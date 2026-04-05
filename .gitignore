@@ -1,0 +1,38 @@
+# Dependencies
+node_modules/
+
+# Build output
+.svelte-kit/
+build/
+dist/
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Playwright MCP artifacts
+.playwright-mcp/
+
+# Screenshots (generated during testing)
+*.png
+*.jpeg
+
+# Claude
+.claude/
+
+# Vite
+app/node_modules/
+app/.svelte-kit/
+app/build/
+app/.vite/

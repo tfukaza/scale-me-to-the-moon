@@ -1,0 +1,49 @@
+/* ─── Scale to the Moon — Design Tokens ─── */
+
+:root {
+	/* Fonts */
+	--font-heading: 'Space Mono', monospace;
+	--font-body: 'Geist', sans-serif;
+	--font-mono: 'Space Mono', monospace;
+
+	/* Base */
+	--bg: #ffffff;
+	--surface: #f6f8fa;
+	--surface-raised: #ffffff;
+	--border: #d1d9e0;
+	--border-active: #1b2332;
+
+	/* Primary — near-black with a hint of blue */
+	--primary: #1b2332;
+	--primary-hover: #2b3545;
+
+	/* Text */
+	--text-primary: #1b2332;
+	--text-secondary: #656d76;
+	--text-dim: #8b949e;
+
+	/* Accents — only used for status/category, not chrome */
+	--blue: #0969da;
+	--green: #2da44e;
+	--orange: #e16f24;
+	--red: #e5534b;
+
+	/* Accent backgrounds (for badges, alerts) */
+	--blue-bg: #ddf4ff;
+	--green-bg: #d1f7c4;
+	--orange-bg: #fff0e0;
+	--red-bg: #ffe1de;
+
+	/* Spacing */
+	--space-xs: 4px;
+	--space-sm: 8px;
+	--space-md: 12px;
+	--space-lg: 16px;
+	--space-xl: 24px;
+	--space-2xl: 32px;
+
+	/* Radii */
+	--radius-sm: 4px;
+	--radius-md: 6px;
+	--radius-lg: 8px;
+}

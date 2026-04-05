@@ -1,0 +1,797 @@
+import { Application, Graphics, Text, TextStyle, Container, TilingSprite, Rectangle } from 'pixi.js';
+import { Simulation } from '../game/simulation';
+import { type Packet, type EdgeDef, getPacketColor } from '../game/types';
+import type { FederatedPointerEvent } from 'pixi.js';
+
+const NODE_WIDTH = 160;
+const NODE_HEIGHT = 100;
+const DOT_RADIUS = 3;
+const GRID_SPACING = 20;
+const QUEUE_BAR_WIDTH = 120;
+const QUEUE_BAR_HEIGHT = 6;
+const PORT_RADIUS = 5;
+/** Vertical offset between the two lines (forward/reverse) of a connection */
+const LINE_OFFSET = 5;
+
+const MIN_ZOOM = 0.25;
+const MAX_ZOOM = 3.0;
+const PAN_FRICTION = 0.92;
+const PAN_VELOCITY_STOP = 0.5;
+const GRID_WORLD_SIZE = 10000;
+
+const COLORS = {
+	bg: 0xffffff,
+	gridDot: 0xd1d9e0,
+	nodeFill: 0xffffff,
+	nodeStroke: 0xd1d9e0,
+	edgeLine: 0xd1d9e0,
+	textPrimary: 0x1b2332,
+	textSecondary: 0x656d76,
+	textDim: 0x8b949e,
+	dot: 0x1b2332,
+	queueBg: 0xe8ecf0,
+	queueFill: 0x1b2332,
+	queueWarn: 0xe16f24,
+	queueFull: 0xe5534b,
+	port: 0xf6f8fa,
+	portStroke: 0xd1d9e0,
+};
+
+const FONT_HEADING = '"Space Mono", monospace';
+
+const labelStyle = new TextStyle({ fontFamily: FONT_HEADING, fontSize: 12, fill: COLORS.textPrimary });
+const statsStyle = new TextStyle({ fontFamily: FONT_HEADING, fontSize: 9, fill: COLORS.textDim });
+const queueLabelStyle = new TextStyle({ fontFamily: FONT_HEADING, fontSize: 8, fill: COLORS.textDim });
+const edgeLabelStyle = new TextStyle({ fontFamily: FONT_HEADING, fontSize: 8, fill: COLORS.textDim });
+const portLabelStyle = new TextStyle({ fontFamily: FONT_HEADING, fontSize: 7, fill: COLORS.textDim });
+
+/** Get the right-side port position (output) of a node */
+function rightPort(node: { x: number; y: number }): { x: number; y: number } {
+	return { x: node.x + NODE_WIDTH / 2, y: node.y };
+}
+
+/** Get the left-side port position (input) of a node */
+function leftPort(node: { x: number; y: number }): { x: number; y: number } {
+	return { x: node.x - NODE_WIDTH / 2, y: node.y };
+}
+
+export class GameRenderer {
+	private app: Application;
+	sim: Simulation;
+	private worldContainer: Container = new Container();
+	private gridTilingSprite!: TilingSprite;
+	private nodeContainers: Map<string, Container> = new Map();
+	private nodeStatTexts: Map<string, Text> = new Map();
+	private nodeQueueBars: Map<string, { bg: Graphics; fill: Graphics; label: Text }> = new Map();
+	private edgeGraphics: Graphics = new Graphics();
+	private portGraphics: Container = new Container();
+	private portContainers: Map<string, Container> = new Map();
+	private edgeLabels: Map<string, Text> = new Map();
+	private dotContainer: Container = new Container();
+	private lastTime = 0;
+	private tickerFn: (() => void) | null = null;
+
+	private smoothedQueueRatios: Map<string, number> = new Map();
+
+	private dragging: string | null = null;
+	private dragOffset = { x: 0, y: 0 };
+	private pointerDownPos = { x: 0, y: 0 };
+	private static readonly DRAG_THRESHOLD = 5;
+
+	private selectedNodeId: string | null = null;
+
+	// Camera state
+	private cameraX = 0;
+	private cameraY = 0;
+	private cameraZoom = 1;
+
+	// Pan state
+	private isPanning = false;
+	private panStartScreen = { x: 0, y: 0 };
+	private panStartCamera = { x: 0, y: 0 };
+	private panVelocity = { x: 0, y: 0 };
+	private lastPanScreen = { x: 0, y: 0 };
+	private isInertiaActive = false;
+
+	/** Time control: 0 = paused, 1 = normal, 2 = fast, 4 = faster */
+	timeScale = 1;
+
+	onStats: ((stats: { served: number; active: number; avgLatency: number; timedOut: number; dropped: number }) => void) | null = null;
+	onNodeSelect: ((nodeId: string | null) => void) | null = null;
+	onPacketClick: ((packet: Packet | null, screenX: number, screenY: number) => void) | null = null;
+	onAdapterClick: ((ip: string, screenX: number, screenY: number) => void) | null = null;
+
+	constructor(app: Application, sim: Simulation) {
+		this.app = app;
+		this.sim = sim;
+
+		this.app.renderer.background.color = COLORS.bg;
+
+		// worldContainer holds all game objects; camera transforms applied to it
+		this.app.stage.addChild(this.worldContainer);
+
+		this.buildGrid();
+		this.worldContainer.addChild(this.gridTilingSprite);
+		this.worldContainer.addChild(this.edgeGraphics);
+		this.buildEdgeLabels();
+		this.worldContainer.addChild(this.dotContainer);
+		this.buildNodes();
+		// Ports render on top of nodes
+		this.worldContainer.addChild(this.portGraphics);
+		this.buildPorts();
+
+		// Initialize camera to frame all nodes
+		this.zoomToFit();
+
+		// Set up input: pan, zoom, drag, click
+		this.setupInputHandlers();
+		this.setupCameraInput();
+
+		this.tickerFn = () => {
+			const now = performance.now();
+			const rawDt = this.lastTime === 0 ? 16 : now - this.lastTime;
+			this.lastTime = now;
+
+			const dt = rawDt * this.timeScale;
+			if (dt > 0) {
+				this.sim.update(dt);
+			}
+			this.updateInertia();
+			this.applyCamera();
+			this.render(); // always render so dragging/selection works while paused
+		};
+		this.app.ticker.add(this.tickerFn);
+		this.app.ticker.start();
+	}
+
+	// ─── Camera ───
+
+	screenToWorld(sx: number, sy: number): { x: number; y: number } {
+		const screenW = this.app.screen.width;
+		const screenH = this.app.screen.height;
+		return {
+			x: (sx - screenW / 2) / this.cameraZoom + this.cameraX,
+			y: (sy - screenH / 2) / this.cameraZoom + this.cameraY,
+		};
+	}
+
+	worldToScreen(wx: number, wy: number): { x: number; y: number } {
+		const screenW = this.app.screen.width;
+		const screenH = this.app.screen.height;
+		return {
+			x: (wx - this.cameraX) * this.cameraZoom + screenW / 2,
+			y: (wy - this.cameraY) * this.cameraZoom + screenH / 2,
+		};
+	}
+
+	private applyCamera(): void {
+		const screenW = this.app.screen.width;
+		const screenH = this.app.screen.height;
+		this.worldContainer.scale.set(this.cameraZoom);
+		this.worldContainer.x = screenW / 2 - this.cameraX * this.cameraZoom;
+		this.worldContainer.y = screenH / 2 - this.cameraY * this.cameraZoom;
+	}
+
+	zoomToFit(): void {
+		const nodes = this.sim.nodes;
+		if (nodes.length === 0) return;
+
+		const padding = 100;
+
+		let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+		for (const node of nodes) {
+			minX = Math.min(minX, node.x - NODE_WIDTH / 2);
+			maxX = Math.max(maxX, node.x + NODE_WIDTH / 2);
+			minY = Math.min(minY, node.y - NODE_HEIGHT / 2);
+			maxY = Math.max(maxY, node.y + NODE_HEIGHT / 2);
+		}
+
+		minX -= padding;
+		minY -= padding;
+		maxX += padding;
+		maxY += padding;
+
+		const worldW = maxX - minX;
+		const worldH = maxY - minY;
+		const screenW = this.app.screen.width;
+		const screenH = this.app.screen.height;
+
+		const zoomX = screenW / worldW;
+		const zoomY = screenH / worldH;
+		this.cameraZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Math.min(zoomX, zoomY)));
+
+		this.cameraX = (minX + maxX) / 2;
+		this.cameraY = (minY + maxY) / 2;
+	}
+
+	// ─── Grid ───
+
+	private buildGrid(): void {
+		const tileGraphics = new Graphics();
+		tileGraphics.circle(GRID_SPACING / 2, GRID_SPACING / 2, 0.5);
+		tileGraphics.fill(COLORS.gridDot);
+
+		const tileTexture = this.app.renderer.generateTexture({
+			target: tileGraphics,
+			frame: new Rectangle(0, 0, GRID_SPACING, GRID_SPACING),
+		});
+
+		this.gridTilingSprite = new TilingSprite({
+			texture: tileTexture,
+			width: GRID_WORLD_SIZE,
+			height: GRID_WORLD_SIZE,
+		});
+		this.gridTilingSprite.x = -GRID_WORLD_SIZE / 2;
+		this.gridTilingSprite.y = -GRID_WORLD_SIZE / 2;
+	}
+
+	// ─── Input ───
+
+	private setupCameraInput(): void {
+		this.app.canvas.addEventListener('wheel', (e: WheelEvent) => {
+			e.preventDefault();
+
+			const bounds = this.app.canvas.getBoundingClientRect();
+			const sx = e.clientX - bounds.left;
+			const sy = e.clientY - bounds.top;
+
+			// World point under cursor before zoom
+			const worldBefore = this.screenToWorld(sx, sy);
+
+			// Adjust zoom
+			const zoomFactor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
+			this.cameraZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, this.cameraZoom * zoomFactor));
+
+			// World point under cursor after zoom (camera pos unchanged)
+			const worldAfter = this.screenToWorld(sx, sy);
+
+			// Adjust camera so worldBefore stays under cursor
+			this.cameraX += worldBefore.x - worldAfter.x;
+			this.cameraY += worldBefore.y - worldAfter.y;
+		}, { passive: false });
+	}
+
+	private setupInputHandlers(): void {
+		this.app.stage.eventMode = 'static';
+		this.worldContainer.eventMode = 'static';
+
+		// Pointermove: handles both node drag and pan
+		this.app.stage.on('pointermove', (e: FederatedPointerEvent) => {
+			if (this.dragging) {
+				const dragNode = this.sim.nodes.find((n) => n.id === this.dragging);
+				if (!dragNode) return;
+				const pos = e.getLocalPosition(this.worldContainer);
+				dragNode.x = pos.x + this.dragOffset.x;
+				dragNode.y = pos.y + this.dragOffset.y;
+				const cont = this.nodeContainers.get(this.dragging);
+				if (cont) {
+					cont.x = dragNode.x;
+					cont.y = dragNode.y;
+				}
+			} else if (this.isPanning) {
+				this.updatePan(e);
+			}
+		});
+
+		// Pointerup: ends drag or pan
+		this.app.stage.on('pointerup', (e: FederatedPointerEvent) => {
+			if (this.dragging) {
+				const pos = e.getLocalPosition(this.worldContainer);
+				const dx = pos.x - this.pointerDownPos.x;
+				const dy = pos.y - this.pointerDownPos.y;
+				const distance = Math.sqrt(dx * dx + dy * dy);
+
+				if (distance < GameRenderer.DRAG_THRESHOLD / this.cameraZoom) {
+					// Click, not drag — select this node
+					this.selectNode(this.dragging);
+				}
+
+				const cont = this.nodeContainers.get(this.dragging);
+				if (cont) cont.cursor = 'grab';
+				this.dragging = null;
+			} else if (this.isPanning) {
+				this.endPan();
+			}
+		});
+
+		// Pointerdown on background: deselect + start pan
+		this.app.stage.on('pointerdown', (e: FederatedPointerEvent) => {
+			const target = e.target;
+			if (target === this.app.stage || target === this.worldContainer || target === this.gridTilingSprite) {
+				this.selectNode(null);
+				this.startPan(e);
+			}
+		});
+	}
+
+	private startPan(e: FederatedPointerEvent): void {
+		this.isPanning = true;
+		this.isInertiaActive = false;
+		const bounds = this.app.canvas.getBoundingClientRect();
+		const sx = e.clientX - bounds.left;
+		const sy = e.clientY - bounds.top;
+		this.panStartScreen = { x: sx, y: sy };
+		this.lastPanScreen = { x: sx, y: sy };
+		this.panStartCamera = { x: this.cameraX, y: this.cameraY };
+		this.panVelocity = { x: 0, y: 0 };
+	}
+
+	private updatePan(e: FederatedPointerEvent): void {
+		if (!this.isPanning) return;
+		const bounds = this.app.canvas.getBoundingClientRect();
+		const sx = e.clientX - bounds.left;
+		const sy = e.clientY - bounds.top;
+
+		const dxScreen = sx - this.panStartScreen.x;
+		const dyScreen = sy - this.panStartScreen.y;
+
+		this.cameraX = this.panStartCamera.x - dxScreen / this.cameraZoom;
+		this.cameraY = this.panStartCamera.y - dyScreen / this.cameraZoom;
+
+		// Track velocity for inertia
+		this.panVelocity.x = (sx - this.lastPanScreen.x) / this.cameraZoom;
+		this.panVelocity.y = (sy - this.lastPanScreen.y) / this.cameraZoom;
+		this.lastPanScreen = { x: sx, y: sy };
+	}
+
+	private endPan(): void {
+		if (!this.isPanning) return;
+		this.isPanning = false;
+
+		const speed = Math.sqrt(this.panVelocity.x ** 2 + this.panVelocity.y ** 2);
+		if (speed > PAN_VELOCITY_STOP) {
+			this.isInertiaActive = true;
+		}
+	}
+
+	private updateInertia(): void {
+		if (!this.isInertiaActive) return;
+
+		this.cameraX -= this.panVelocity.x;
+		this.cameraY -= this.panVelocity.y;
+		this.panVelocity.x *= PAN_FRICTION;
+		this.panVelocity.y *= PAN_FRICTION;
+
+		const speed = Math.sqrt(this.panVelocity.x ** 2 + this.panVelocity.y ** 2);
+		if (speed < PAN_VELOCITY_STOP) {
+			this.isInertiaActive = false;
+		}
+	}
+
+	// ─── Build ───
+
+	private buildEdgeLabels(): void {
+		for (const edge of this.sim.edges) {
+			const label = new Text({ text: '', style: edgeLabelStyle });
+			label.anchor.set(0.5, 0);
+			this.worldContainer.addChild(label);
+			this.edgeLabels.set(edge.id, label);
+		}
+	}
+
+	private buildNodes(): void {
+		for (const node of this.sim.nodes) {
+			const container = new Container();
+			container.x = node.x;
+			container.y = node.y;
+			container.eventMode = 'static';
+			container.cursor = 'grab';
+
+			const hw = NODE_WIDTH / 2;
+			const hh = NODE_HEIGHT / 2;
+
+			// Node body
+			const body = new Graphics();
+			body.roundRect(-hw, -hh, NODE_WIDTH, NODE_HEIGHT, 8);
+			body.fill(COLORS.nodeFill);
+			body.stroke({ color: COLORS.nodeStroke, width: 1.5 });
+			container.addChild(body);
+
+			// Icon
+			const icon = new Graphics();
+			this.drawIcon(icon, node.type);
+			container.addChild(icon);
+
+			// Label
+			const label = new Text({ text: node.label, style: labelStyle });
+			label.anchor.set(0.5, 0);
+			label.y = -16;
+			container.addChild(label);
+
+			// Stats text
+			const statText = new Text({ text: '', style: statsStyle });
+			statText.anchor.set(0.5, 0);
+			statText.y = 0;
+			container.addChild(statText);
+			this.nodeStatTexts.set(node.id, statText);
+
+			// Queue bar (not for internet)
+			if (node.type !== 'internet') {
+				const barY = 18;
+				const barX = -QUEUE_BAR_WIDTH / 2;
+
+				const qBg = new Graphics();
+				qBg.roundRect(barX, barY, QUEUE_BAR_WIDTH, QUEUE_BAR_HEIGHT, 2);
+				qBg.fill(COLORS.queueBg);
+				container.addChild(qBg);
+
+				const qFill = new Graphics();
+				container.addChild(qFill);
+
+				const qLabel = new Text({ text: '', style: queueLabelStyle });
+				qLabel.anchor.set(0.5, 0);
+				qLabel.y = barY + QUEUE_BAR_HEIGHT + 2;
+				container.addChild(qLabel);
+
+				this.nodeQueueBars.set(node.id, { bg: qBg, fill: qFill, label: qLabel });
+				this.smoothedQueueRatios.set(node.id, 0);
+			}
+
+			// Per-node pointerdown: start drag
+			container.on('pointerdown', (e) => {
+				this.dragging = node.id;
+				const pos = e.getLocalPosition(this.worldContainer);
+				this.dragOffset.x = node.x - pos.x;
+				this.dragOffset.y = node.y - pos.y;
+				this.pointerDownPos = { x: pos.x, y: pos.y };
+				container.cursor = 'grabbing';
+				e.stopPropagation();
+			});
+
+			this.worldContainer.addChild(container);
+			this.nodeContainers.set(node.id, container);
+		}
+	}
+
+	selectNode(nodeId: string | null): void {
+		if (this.selectedNodeId) {
+			this.updateNodeBorder(this.selectedNodeId, false);
+		}
+		this.selectedNodeId = nodeId;
+		if (nodeId) {
+			this.updateNodeBorder(nodeId, true);
+		}
+		this.onNodeSelect?.(nodeId);
+	}
+
+	private updateNodeBorder(nodeId: string, selected: boolean): void {
+		const container = this.nodeContainers.get(nodeId);
+		if (!container) return;
+		const body = container.getChildAt(0) as Graphics;
+		const hw = NODE_WIDTH / 2;
+		const hh = NODE_HEIGHT / 2;
+		body.clear();
+		body.roundRect(-hw, -hh, NODE_WIDTH, NODE_HEIGHT, 8);
+		body.fill(COLORS.nodeFill);
+		body.stroke({
+			color: selected ? COLORS.textPrimary : COLORS.nodeStroke,
+			width: selected ? 2 : 1.5,
+		});
+	}
+
+	private drawIcon(g: Graphics, type: string): void {
+		g.y = -34;
+		const c = COLORS.textSecondary;
+		const sw = 1.5;
+
+		switch (type) {
+			case 'internet': {
+				const r = 10;
+				g.circle(0, 0, r);
+				g.stroke({ color: c, width: sw });
+				g.moveTo(-r, 0); g.lineTo(r, 0);
+				g.stroke({ color: c, width: sw });
+				g.ellipse(0, 0, r * 0.4, r);
+				g.stroke({ color: c, width: sw });
+				g.ellipse(0, -r * 0.45, r * 0.82, r * 0.15);
+				g.stroke({ color: c, width: sw });
+				g.ellipse(0, r * 0.45, r * 0.82, r * 0.15);
+				g.stroke({ color: c, width: sw });
+				break;
+			}
+			case 'gateway':
+				g.moveTo(0, -10); g.lineTo(9, -5); g.lineTo(9, 3);
+				g.quadraticCurveTo(0, 12, 0, 12);
+				g.quadraticCurveTo(0, 12, -9, 3);
+				g.lineTo(-9, -5); g.closePath();
+				g.stroke({ color: c, width: sw });
+				break;
+			case 'server':
+				g.roundRect(-10, -10, 20, 6, 1); g.stroke({ color: c, width: sw });
+				g.roundRect(-10, -2, 20, 6, 1); g.stroke({ color: c, width: sw });
+				g.roundRect(-10, 6, 20, 6, 1); g.stroke({ color: c, width: sw });
+				g.circle(6, -7, 1); g.fill(c);
+				g.circle(6, 1, 1); g.fill(c);
+				g.circle(6, 9, 1); g.fill(c);
+				break;
+			case 'database':
+				g.ellipse(0, -7, 10, 4); g.stroke({ color: c, width: sw });
+				g.moveTo(-10, -7); g.lineTo(-10, 7); g.stroke({ color: c, width: sw });
+				g.moveTo(10, -7); g.lineTo(10, 7); g.stroke({ color: c, width: sw });
+				g.ellipse(0, 7, 10, 4); g.stroke({ color: c, width: sw });
+				break;
+			case 'firewall':
+				g.moveTo(0, -10); g.lineTo(9, -5); g.lineTo(9, 3);
+				g.quadraticCurveTo(0, 12, 0, 12);
+				g.quadraticCurveTo(0, 12, -9, 3);
+				g.lineTo(-9, -5); g.closePath();
+				g.stroke({ color: c, width: sw });
+				g.moveTo(-3, 1); g.lineTo(-1, 4); g.lineTo(4, -3);
+				g.stroke({ color: c, width: sw });
+				break;
+			case 'loadbalancer':
+				g.moveTo(-8, 0); g.lineTo(0, 0); g.stroke({ color: c, width: sw });
+				g.moveTo(0, 0); g.lineTo(8, -7); g.stroke({ color: c, width: sw });
+				g.moveTo(0, 0); g.lineTo(8, 0); g.stroke({ color: c, width: sw });
+				g.moveTo(0, 0); g.lineTo(8, 7); g.stroke({ color: c, width: sw });
+				g.circle(0, 0, 2); g.fill(c);
+				break;
+			case 'cache':
+				g.moveTo(2, -10); g.lineTo(-4, 1); g.lineTo(1, 1);
+				g.lineTo(-2, 10); g.lineTo(4, -1); g.lineTo(-1, -1);
+				g.closePath();
+				g.stroke({ color: c, width: sw });
+				break;
+			case 'queue':
+				g.moveTo(-8, -6); g.lineTo(8, -6); g.stroke({ color: c, width: sw });
+				g.moveTo(-8, -2); g.lineTo(8, -2); g.stroke({ color: c, width: sw });
+				g.moveTo(-8, 2); g.lineTo(8, 2); g.stroke({ color: c, width: sw });
+				g.moveTo(-8, 6); g.lineTo(8, 6); g.stroke({ color: c, width: sw });
+				break;
+			case 'worker':
+				g.circle(0, 0, 5); g.stroke({ color: c, width: sw });
+				for (let i = 0; i < 6; i++) {
+					const a = (i / 6) * Math.PI * 2;
+					g.moveTo(Math.cos(a) * 5, Math.sin(a) * 5);
+					g.lineTo(Math.cos(a) * 9, Math.sin(a) * 9);
+					g.stroke({ color: c, width: sw });
+				}
+				break;
+			case 'cdn':
+				g.circle(0, 0, 8); g.stroke({ color: c, width: sw });
+				g.moveTo(-8, 0); g.lineTo(8, 0); g.stroke({ color: c, width: sw });
+				g.moveTo(4, -6); g.lineTo(8, -3); g.lineTo(4, 0);
+				g.stroke({ color: c, width: sw });
+				break;
+		}
+	}
+
+	// ─── Render ───
+
+	private render(): void {
+		this.drawEdges();
+		this.updatePortPositions();
+		this.drawDots();
+		this.updateNodeStats();
+		this.updateQueueBars();
+		this.updateEdgeLabels();
+		this.emitStats();
+	}
+
+	private drawEdges(): void {
+		this.edgeGraphics.clear();
+
+		for (const edge of this.sim.edges) {
+			const fromNode = this.sim.nodes.find((n) => n.id === edge.from)!;
+			const toNode = this.sim.nodes.find((n) => n.id === edge.to)!;
+
+			const fromPort = rightPort(fromNode);
+			const toPort = leftPort(toNode);
+
+			// Forward line (request direction): from-adapter output → to-adapter input
+			this.edgeGraphics.moveTo(fromPort.x, fromPort.y - LINE_OFFSET);
+			this.edgeGraphics.lineTo(toPort.x, toPort.y - LINE_OFFSET);
+			this.edgeGraphics.stroke({ color: COLORS.edgeLine, width: 1.5 });
+
+			// Reverse line (response direction): to-adapter output → from-adapter input
+			this.edgeGraphics.moveTo(toPort.x, toPort.y + LINE_OFFSET);
+			this.edgeGraphics.lineTo(fromPort.x, fromPort.y + LINE_OFFSET);
+			this.edgeGraphics.stroke({ color: COLORS.edgeLine, width: 1.5 });
+		}
+	}
+
+	private buildPorts(): void {
+		for (const edge of this.sim.edges) {
+			// From-adapter port
+			const fromPort = this.createPortContainer(edge.fromAdapterIp);
+			this.portGraphics.addChild(fromPort);
+			this.portContainers.set(`${edge.id}-from`, fromPort);
+
+			// To-adapter port
+			const toPort = this.createPortContainer(edge.toAdapterIp);
+			this.portGraphics.addChild(toPort);
+			this.portContainers.set(`${edge.id}-to`, toPort);
+		}
+	}
+
+	private createPortContainer(ip: string): Container {
+		const c = new Container();
+		c.eventMode = 'static';
+		c.cursor = 'pointer';
+
+		const circle = new Graphics();
+		circle.circle(0, 0, PORT_RADIUS);
+		circle.fill(COLORS.port);
+		circle.stroke({ color: COLORS.portStroke, width: 1 });
+		c.addChild(circle);
+
+		// Larger hit area
+		const hit = new Graphics();
+		hit.circle(0, 0, 12);
+		hit.fill({ color: 0x000000, alpha: 0.001 });
+		c.addChild(hit);
+
+		c.on('pointerdown', (e) => {
+			e.stopPropagation();
+			const screen = this.worldToScreen(c.x, c.y);
+			const bounds = this.app.canvas.getBoundingClientRect();
+			this.onAdapterClick?.(ip, bounds.left + screen.x, bounds.top + screen.y);
+		});
+
+		return c;
+	}
+
+	private updatePortPositions(): void {
+		for (const edge of this.sim.edges) {
+			const fromNode = this.sim.nodes.find((n) => n.id === edge.from)!;
+			const toNode = this.sim.nodes.find((n) => n.id === edge.to)!;
+
+			const fp = rightPort(fromNode);
+			const tp = leftPort(toNode);
+
+			const fromC = this.portContainers.get(`${edge.id}-from`);
+			if (fromC) { fromC.x = fp.x; fromC.y = fp.y; }
+
+			const toC = this.portContainers.get(`${edge.id}-to`);
+			if (toC) { toC.x = tp.x; toC.y = tp.y; }
+		}
+	}
+
+	private drawDots(): void {
+		this.dotContainer.removeChildren();
+
+		for (const pkt of this.sim.packets) {
+			const edge = this.sim.edges.find((e) => e.id === pkt.edgeId);
+			if (!edge) continue;
+
+			const fromNode = this.sim.nodes.find((n) => n.id === edge.from)!;
+			const toNode = this.sim.nodes.find((n) => n.id === edge.to)!;
+			const t = pkt.progress;
+
+			let x: number, y: number;
+
+			if (pkt.direction === 'forward') {
+				const fp = rightPort(fromNode);
+				const tp = leftPort(toNode);
+				x = fp.x + (tp.x - fp.x) * t;
+				y = fp.y + (tp.y - fp.y) * t - LINE_OFFSET;
+			} else {
+				const tp = leftPort(toNode);
+				const fp = rightPort(fromNode);
+				// Reverse: from to-node's left port back to from-node's right port
+				x = tp.x + (fp.x - tp.x) * t;
+				y = tp.y + (fp.y - tp.y) * t + LINE_OFFSET;
+			}
+
+			const color = getPacketColor(pkt.meta);
+			const dotContainer = new Container();
+			dotContainer.x = x;
+			dotContainer.y = y;
+
+			// Visible dot
+			const dot = new Graphics();
+			dot.circle(0, 0, DOT_RADIUS);
+			dot.fill({ color, alpha: 0.55 });
+			dotContainer.addChild(dot);
+
+			// Larger invisible hit area for clicking
+			const hitArea = new Graphics();
+			hitArea.circle(0, 0, 10);
+			hitArea.fill({ color: 0x000000, alpha: 0.001 });
+			hitArea.eventMode = 'static';
+			hitArea.cursor = 'pointer';
+			const capturedPkt = pkt;
+			const capturedX = x;
+			const capturedY = y;
+			hitArea.on('pointerdown', (e) => {
+				e.stopPropagation();
+				const screen = this.worldToScreen(capturedX, capturedY);
+				const bounds = this.app.canvas.getBoundingClientRect();
+				this.onPacketClick?.(capturedPkt, bounds.left + screen.x, bounds.top + screen.y);
+			});
+			dotContainer.addChild(hitArea);
+
+			this.dotContainer.addChild(dotContainer);
+		}
+	}
+
+	private updateNodeStats(): void {
+		for (const node of this.sim.nodes) {
+			const text = this.nodeStatTexts.get(node.id);
+			if (!text) continue;
+			const stats = this.sim.nodeStats.get(node.id);
+			if (!stats) continue;
+
+			if (node.type === 'internet') {
+				text.text = `${this.sim.activeRequests} waiting · ${this.sim.totalTimedOut} timeout`;
+			} else if (node.type === 'cache') {
+				text.text = `${stats.throughput.toFixed(1)}/s · ${(stats.cacheHitRate * 100).toFixed(0)}% hit · ${stats.storeUsedBytes}/${stats.storeMaxBytes}B`;
+			} else if (node.type === 'database') {
+				text.text = `${stats.throughput.toFixed(1)}/s · ${stats.storeUsedBytes}/${stats.storeMaxBytes}B`;
+			} else {
+				text.text = `${stats.throughput.toFixed(1)}/s · ${stats.totalDropped} drop`;
+			}
+		}
+	}
+
+	private updateQueueBars(): void {
+		const lerpAlpha = 0.02;
+
+		for (const node of this.sim.nodes) {
+			const bar = this.nodeQueueBars.get(node.id);
+			if (!bar) continue;
+			const stats = this.sim.nodeStats.get(node.id);
+			if (!stats) continue;
+
+			const targetRatio = stats.maxQueue > 0 ? stats.queueDepth / stats.maxQueue : 0;
+			const prev = this.smoothedQueueRatios.get(node.id) ?? 0;
+			const smoothed = prev + (targetRatio - prev) * lerpAlpha;
+			this.smoothedQueueRatios.set(node.id, smoothed);
+
+			const fillWidth = Math.max(0, Math.min(QUEUE_BAR_WIDTH, QUEUE_BAR_WIDTH * smoothed));
+			const barX = -QUEUE_BAR_WIDTH / 2;
+			const barY = 18;
+
+			let fillColor = COLORS.queueFill;
+			if (smoothed > 0.8) fillColor = COLORS.queueFull;
+			else if (smoothed > 0.5) fillColor = COLORS.queueWarn;
+
+			bar.fill.clear();
+			if (fillWidth > 0.5) {
+				bar.fill.roundRect(barX, barY, fillWidth, QUEUE_BAR_HEIGHT, 2);
+				bar.fill.fill(fillColor);
+			}
+
+			bar.label.text = `Q ${stats.queueDepth}/${stats.maxQueue}`;
+		}
+	}
+
+	private updateEdgeLabels(): void {
+		for (const edge of this.sim.edges) {
+			const label = this.edgeLabels.get(edge.id);
+			if (!label) continue;
+			const eStats = this.sim.edgeStats.get(edge.id);
+			if (!eStats) continue;
+
+			const fromNode = this.sim.nodes.find((n) => n.id === edge.from)!;
+			const toNode = this.sim.nodes.find((n) => n.id === edge.to)!;
+			const fp = rightPort(fromNode);
+			const tp = leftPort(toNode);
+
+			label.x = (fp.x + tp.x) / 2;
+			label.y = (fp.y + tp.y) / 2 + 18;
+
+			const fSpd = eStats.fromAdapterSpeed >= 9999 ? '∞' : `${eStats.fromAdapterSpeed}`;
+			const tSpd = eStats.toAdapterSpeed >= 9999 ? '∞' : `${eStats.toAdapterSpeed}`;
+			label.text = `${fSpd}↔${tSpd} B/s · ${eStats.packetsInTransit} pkt · ${edge.latency}ms`;
+		}
+	}
+
+	private emitStats(): void {
+		this.onStats?.({
+			served: this.sim.totalServed,
+			active: this.sim.activeRequests,
+			avgLatency: Math.round(this.sim.avgLatency),
+			timedOut: this.sim.totalTimedOut,
+			dropped: this.sim.totalDropped,
+		});
+	}
+
+	destroy(): void {
+		if (this.tickerFn) {
+			this.app.ticker.remove(this.tickerFn);
+			this.tickerFn = null;
+		}
+		this.app.stage.removeChildren();
+	}
+}
