@@ -103,6 +103,18 @@
 						<span class="stat-label">Hit Rate</span>
 					</div>
 				{/if}
+				{#if nodeStats.maxConnectionsLimit > 0}
+					<div class="stat">
+						<span class="stat-value">{nodeStats.activeConnections}/{nodeStats.maxConnectionsLimit}</span>
+						<span class="stat-label">Connections</span>
+					</div>
+				{/if}
+				{#if nodeStats.cpuThreadCount > 0}
+					<div class="stat">
+						<span class="stat-value">{nodeStats.cpuThreadCount}</span>
+						<span class="stat-label">CPU Threads</span>
+					</div>
+				{/if}
 			</div>
 		</div>
 	{/if}

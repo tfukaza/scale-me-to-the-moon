@@ -1,4 +1,4 @@
-# Scale to the Moon: POC
+# Scale Me to the Moon: POC
 
 ## Goal
 

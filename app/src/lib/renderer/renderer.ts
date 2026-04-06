@@ -1,17 +1,21 @@
 import { Application, Graphics, Text, TextStyle, Container, TilingSprite, Rectangle } from 'pixi.js';
-import { Simulation } from '../game/simulation';
-import { type Packet, type EdgeDef, getPacketColor } from '../game/types';
+import { Simulation } from '../game/simulation-v2';
+import { type Packet, type EdgeDef, getPacketColor, DISPLAY_TIME_SCALE } from '../game/types';
+import { snapToGrid, computePortPositions, type PortInfo } from '../game/grid';
+import { computeSimplePath, interpolatePolyline, offsetPolyline, segmentOffset, type Point } from '../game/polyline';
 import type { FederatedPointerEvent } from 'pixi.js';
 
 const NODE_WIDTH = 160;
-const NODE_HEIGHT = 100;
+const NODE_HEIGHT = 120;
 const DOT_RADIUS = 3;
 const GRID_SPACING = 20;
 const QUEUE_BAR_WIDTH = 120;
 const QUEUE_BAR_HEIGHT = 6;
 const PORT_RADIUS = 5;
-/** Vertical offset between the two lines (forward/reverse) of a connection */
+/** Perpendicular offset between the two lines (forward/reverse) of a connection */
 const LINE_OFFSET = 5;
+/** Radius for rounded corners on wire paths */
+const CORNER_RADIUS = 4;
 
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 3.0;
@@ -39,21 +43,11 @@ const COLORS = {
 
 const FONT_HEADING = '"Space Mono", monospace';
 
-const labelStyle = new TextStyle({ fontFamily: FONT_HEADING, fontSize: 12, fill: COLORS.textPrimary });
-const statsStyle = new TextStyle({ fontFamily: FONT_HEADING, fontSize: 9, fill: COLORS.textDim });
-const queueLabelStyle = new TextStyle({ fontFamily: FONT_HEADING, fontSize: 8, fill: COLORS.textDim });
-const edgeLabelStyle = new TextStyle({ fontFamily: FONT_HEADING, fontSize: 8, fill: COLORS.textDim });
-const portLabelStyle = new TextStyle({ fontFamily: FONT_HEADING, fontSize: 7, fill: COLORS.textDim });
-
-/** Get the right-side port position (output) of a node */
-function rightPort(node: { x: number; y: number }): { x: number; y: number } {
-	return { x: node.x + NODE_WIDTH / 2, y: node.y };
-}
-
-/** Get the left-side port position (input) of a node */
-function leftPort(node: { x: number; y: number }): { x: number; y: number } {
-	return { x: node.x - NODE_WIDTH / 2, y: node.y };
-}
+const labelStyle = new TextStyle({ fontFamily: FONT_HEADING, fontSize: 14, fill: COLORS.textPrimary });
+const statsStyle = new TextStyle({ fontFamily: FONT_HEADING, fontSize: 11, fill: COLORS.textDim });
+const queueLabelStyle = new TextStyle({ fontFamily: FONT_HEADING, fontSize: 10, fill: COLORS.textDim });
+const edgeLabelStyle = new TextStyle({ fontFamily: FONT_HEADING, fontSize: 10, fill: COLORS.textDim });
+const portLabelStyle = new TextStyle({ fontFamily: FONT_HEADING, fontSize: 9, fill: COLORS.textDim });
 
 export class GameRenderer {
 	private app: Application;
@@ -68,10 +62,18 @@ export class GameRenderer {
 	private portContainers: Map<string, Container> = new Map();
 	private edgeLabels: Map<string, Text> = new Map();
 	private dotContainer: Container = new Container();
+	private portPositions: Map<string, PortInfo> = new Map();
+	private edgePaths: Map<string, Point[]> = new Map();
+	private edgeForwardPaths: Map<string, Point[]> = new Map();
+	private edgeReversePaths: Map<string, Point[]> = new Map();
 	private lastTime = 0;
 	private tickerFn: (() => void) | null = null;
 
 	private smoothedQueueRatios: Map<string, number> = new Map();
+
+	/** Object pool for dot graphics to avoid creating/destroying them every frame */
+	private dotPool: Container[] = [];
+	private dotPoolIndex = 0;
 
 	private dragging: string | null = null;
 	private dragOffset = { x: 0, y: 0 };
@@ -96,7 +98,7 @@ export class GameRenderer {
 	/** Time control: 0 = paused, 1 = normal, 2 = fast, 4 = faster */
 	timeScale = 1;
 
-	onStats: ((stats: { served: number; active: number; avgLatency: number; timedOut: number; dropped: number }) => void) | null = null;
+	onStats: ((stats: { served: number; active: number; avgLatency: number; timedOut: number; dropped: number; badLatency: number }) => void) | null = null;
 	onNodeSelect: ((nodeId: string | null) => void) | null = null;
 	onPacketClick: ((packet: Packet | null, screenX: number, screenY: number) => void) | null = null;
 	onAdapterClick: ((ip: string, screenX: number, screenY: number) => void) | null = null;
@@ -119,6 +121,7 @@ export class GameRenderer {
 		// Ports render on top of nodes
 		this.worldContainer.addChild(this.portGraphics);
 		this.buildPorts();
+		this.recomputePorts();
 
 		// Initialize camera to frame all nodes
 		this.zoomToFit();
@@ -204,6 +207,35 @@ export class GameRenderer {
 		this.cameraY = (minY + maxY) / 2;
 	}
 
+	private recomputePorts(): void {
+		this.portPositions = computePortPositions(this.sim.nodes, this.sim.edges);
+		this.recomputePaths();
+	}
+
+	private recomputePaths(): void {
+		this.edgePaths.clear();
+		this.edgeForwardPaths.clear();
+		this.edgeReversePaths.clear();
+
+		for (const edge of this.sim.edges) {
+			const fpInfo = this.portPositions.get(`${edge.id}-from`);
+			const tpInfo = this.portPositions.get(`${edge.id}-to`);
+			if (!fpInfo || !tpInfo) continue;
+
+			const basePath = computeSimplePath(fpInfo, fpInfo.side, tpInfo, tpInfo.side);
+			this.edgePaths.set(edge.id, basePath);
+			this.edgeForwardPaths.set(edge.id, offsetPolyline(basePath, LINE_OFFSET));
+			// Reverse path: offset the other way, then reverse point order
+			this.edgeReversePaths.set(edge.id, offsetPolyline(basePath, -LINE_OFFSET).reverse());
+		}
+	}
+
+	/** Get port position for an edge endpoint, falling back to node center if not computed. */
+	private getPort(edgeId: string, end: 'from' | 'to', node: { x: number; y: number }): { x: number; y: number } {
+		const info = this.portPositions.get(`${edgeId}-${end}`);
+		return info ? { x: info.x, y: info.y } : { x: node.x, y: node.y };
+	}
+
 	// ─── Grid ───
 
 	private buildGrid(): void {
@@ -261,13 +293,14 @@ export class GameRenderer {
 				const dragNode = this.sim.nodes.find((n) => n.id === this.dragging);
 				if (!dragNode) return;
 				const pos = e.getLocalPosition(this.worldContainer);
-				dragNode.x = pos.x + this.dragOffset.x;
-				dragNode.y = pos.y + this.dragOffset.y;
+				dragNode.x = snapToGrid(pos.x + this.dragOffset.x);
+				dragNode.y = snapToGrid(pos.y + this.dragOffset.y);
 				const cont = this.nodeContainers.get(this.dragging);
 				if (cont) {
 					cont.x = dragNode.x;
 					cont.y = dragNode.y;
 				}
+				this.recomputePorts();
 			} else if (this.isPanning) {
 				this.updatePan(e);
 			}
@@ -395,19 +428,19 @@ export class GameRenderer {
 			// Label
 			const label = new Text({ text: node.label, style: labelStyle });
 			label.anchor.set(0.5, 0);
-			label.y = -16;
+			label.y = -18;
 			container.addChild(label);
 
 			// Stats text
 			const statText = new Text({ text: '', style: statsStyle });
 			statText.anchor.set(0.5, 0);
-			statText.y = 0;
+			statText.y = 2;
 			container.addChild(statText);
 			this.nodeStatTexts.set(node.id, statText);
 
 			// Queue bar (not for internet)
 			if (node.type !== 'internet') {
-				const barY = 18;
+				const barY = 16;
 				const barX = -QUEUE_BAR_WIDTH / 2;
 
 				const qBg = new Graphics();
@@ -470,7 +503,7 @@ export class GameRenderer {
 	}
 
 	private drawIcon(g: Graphics, type: string): void {
-		g.y = -34;
+		g.y = -40;
 		const c = COLORS.textSecondary;
 		const sw = 1.5;
 
@@ -572,22 +605,57 @@ export class GameRenderer {
 		this.edgeGraphics.clear();
 
 		for (const edge of this.sim.edges) {
-			const fromNode = this.sim.nodes.find((n) => n.id === edge.from)!;
-			const toNode = this.sim.nodes.find((n) => n.id === edge.to)!;
+			const basePath = this.edgePaths.get(edge.id);
+			if (!basePath || basePath.length < 2) continue;
 
-			const fromPort = rightPort(fromNode);
-			const toPort = leftPort(toNode);
-
-			// Forward line (request direction): from-adapter output → to-adapter input
-			this.edgeGraphics.moveTo(fromPort.x, fromPort.y - LINE_OFFSET);
-			this.edgeGraphics.lineTo(toPort.x, toPort.y - LINE_OFFSET);
-			this.edgeGraphics.stroke({ color: COLORS.edgeLine, width: 1.5 });
-
-			// Reverse line (response direction): to-adapter output → from-adapter input
-			this.edgeGraphics.moveTo(toPort.x, toPort.y + LINE_OFFSET);
-			this.edgeGraphics.lineTo(fromPort.x, fromPort.y + LINE_OFFSET);
-			this.edgeGraphics.stroke({ color: COLORS.edgeLine, width: 1.5 });
+			// Forward (left of travel) and reverse (right of travel)
+			this.drawOffsetPolyline(basePath, LINE_OFFSET);
+			this.drawOffsetPolyline(basePath, -LINE_OFFSET);
 		}
+	}
+
+	/**
+	 * Draw a polyline offset perpendicular to each segment.
+	 * Outer corners get a smooth arc; inner corners get a sharp point.
+	 */
+	private drawOffsetPolyline(basePath: Point[], offset: number): void {
+		const firstOff = segmentOffset(basePath[0], basePath[1], offset);
+		this.edgeGraphics.moveTo(basePath[0].x + firstOff.ox, basePath[0].y + firstOff.oy);
+
+		for (let i = 1; i < basePath.length; i++) {
+			const inOff = segmentOffset(basePath[i - 1], basePath[i], offset);
+
+			if (i < basePath.length - 1) {
+				const outOff = segmentOffset(basePath[i], basePath[i + 1], offset);
+
+				// Cross product of incoming and outgoing directions determines turn sense
+				const inDx = basePath[i].x - basePath[i - 1].x;
+				const inDy = basePath[i].y - basePath[i - 1].y;
+				const outDx = basePath[i + 1].x - basePath[i].x;
+				const outDy = basePath[i + 1].y - basePath[i].y;
+				const cross = inDx * outDy - inDy * outDx;
+
+				const sharp = {
+					x: basePath[i].x + inOff.ox + outOff.ox,
+					y: basePath[i].y + inOff.oy + outOff.oy,
+				};
+
+				if (cross * offset > 0) {
+					// Outer corner — arc from entry to exit
+					const entry = { x: basePath[i].x + inOff.ox, y: basePath[i].y + inOff.oy };
+					const exit = { x: basePath[i].x + outOff.ox, y: basePath[i].y + outOff.oy };
+					this.edgeGraphics.lineTo(entry.x, entry.y);
+					this.edgeGraphics.arcTo(sharp.x, sharp.y, exit.x, exit.y, Math.abs(offset));
+				} else {
+					// Inner corner — just a sharp point
+					this.edgeGraphics.lineTo(sharp.x, sharp.y);
+				}
+			} else {
+				this.edgeGraphics.lineTo(basePath[i].x + inOff.ox, basePath[i].y + inOff.oy);
+			}
+		}
+
+		this.edgeGraphics.stroke({ color: COLORS.edgeLine, width: 1.5 });
 	}
 
 	private buildPorts(): void {
@@ -636,8 +704,8 @@ export class GameRenderer {
 			const fromNode = this.sim.nodes.find((n) => n.id === edge.from)!;
 			const toNode = this.sim.nodes.find((n) => n.id === edge.to)!;
 
-			const fp = rightPort(fromNode);
-			const tp = leftPort(toNode);
+			const fp = this.getPort(edge.id, 'from', fromNode);
+			const tp = this.getPort(edge.id, 'to', toNode);
 
 			const fromC = this.portContainers.get(`${edge.id}-from`);
 			if (fromC) { fromC.x = fp.x; fromC.y = fp.y; }
@@ -647,61 +715,84 @@ export class GameRenderer {
 		}
 	}
 
+	/** Get or create a pooled dot container */
+	private getDotFromPool(): Container {
+		if (this.dotPoolIndex < this.dotPool.length) {
+			const c = this.dotPool[this.dotPoolIndex++];
+			c.visible = true;
+			return c;
+		}
+		// Create new dot container with Graphics children
+		const c = new Container();
+		const dot = new Graphics();
+		dot.circle(0, 0, DOT_RADIUS);
+		dot.fill({ color: 0x1b2332, alpha: 0.55 });
+		c.addChild(dot);
+
+		const hitArea = new Graphics();
+		hitArea.circle(0, 0, 10);
+		hitArea.fill({ color: 0x000000, alpha: 0.001 });
+		hitArea.eventMode = 'static';
+		hitArea.cursor = 'pointer';
+		c.addChild(hitArea);
+
+		this.dotContainer.addChild(c);
+		this.dotPool.push(c);
+		this.dotPoolIndex++;
+		return c;
+	}
+
 	private drawDots(): void {
-		this.dotContainer.removeChildren();
+		// Reset pool index — reuse existing objects
+		this.dotPoolIndex = 0;
+
+		// Build edge lookup once
+		const edgeMap = new Map(this.sim.edges.map((e) => [e.id, e]));
 
 		for (const pkt of this.sim.packets) {
-			const edge = this.sim.edges.find((e) => e.id === pkt.edgeId);
+			const edge = edgeMap.get(pkt.edgeId);
 			if (!edge) continue;
 
-			const fromNode = this.sim.nodes.find((n) => n.id === edge.from)!;
-			const toNode = this.sim.nodes.find((n) => n.id === edge.to)!;
-			const t = pkt.progress;
-
-			let x: number, y: number;
+			let point: Point;
 
 			if (pkt.direction === 'forward') {
-				const fp = rightPort(fromNode);
-				const tp = leftPort(toNode);
-				x = fp.x + (tp.x - fp.x) * t;
-				y = fp.y + (tp.y - fp.y) * t - LINE_OFFSET;
+				const fwdPath = this.edgeForwardPaths.get(edge.id);
+				if (!fwdPath || fwdPath.length < 2) continue;
+				point = interpolatePolyline(fwdPath, pkt.progress);
 			} else {
-				const tp = leftPort(toNode);
-				const fp = rightPort(fromNode);
-				// Reverse: from to-node's left port back to from-node's right port
-				x = tp.x + (fp.x - tp.x) * t;
-				y = tp.y + (fp.y - tp.y) * t + LINE_OFFSET;
+				const revPath = this.edgeReversePaths.get(edge.id);
+				if (!revPath || revPath.length < 2) continue;
+				point = interpolatePolyline(revPath, pkt.progress);
 			}
 
-			const color = getPacketColor(pkt.meta);
-			const dotContainer = new Container();
-			dotContainer.x = x;
-			dotContainer.y = y;
+			const c = this.getDotFromPool();
+			c.x = point.x;
+			c.y = point.y;
 
-			// Visible dot
-			const dot = new Graphics();
+			// Update dot color (child 0 is the visible dot)
+			const dot = c.getChildAt(0) as Graphics;
+			const color = getPacketColor(pkt.meta);
+			dot.clear();
 			dot.circle(0, 0, DOT_RADIUS);
 			dot.fill({ color, alpha: 0.55 });
-			dotContainer.addChild(dot);
 
-			// Larger invisible hit area for clicking
-			const hitArea = new Graphics();
-			hitArea.circle(0, 0, 10);
-			hitArea.fill({ color: 0x000000, alpha: 0.001 });
-			hitArea.eventMode = 'static';
-			hitArea.cursor = 'pointer';
+			// Update hit area click handler (child 1)
+			const hitArea = c.getChildAt(1) as Graphics;
+			hitArea.removeAllListeners();
 			const capturedPkt = pkt;
-			const capturedX = x;
-			const capturedY = y;
-			hitArea.on('pointerdown', (e) => {
-				e.stopPropagation();
+			const capturedX = point.x;
+			const capturedY = point.y;
+			hitArea.on('pointerdown', (e: Event) => {
+				(e as any).stopPropagation();
 				const screen = this.worldToScreen(capturedX, capturedY);
 				const bounds = this.app.canvas.getBoundingClientRect();
 				this.onPacketClick?.(capturedPkt, bounds.left + screen.x, bounds.top + screen.y);
 			});
-			dotContainer.addChild(hitArea);
+		}
 
-			this.dotContainer.addChild(dotContainer);
+		// Hide unused pool entries
+		for (let i = this.dotPoolIndex; i < this.dotPool.length; i++) {
+			this.dotPool[i].visible = false;
 		}
 	}
 
@@ -717,7 +808,8 @@ export class GameRenderer {
 			} else if (node.type === 'cache') {
 				text.text = `${stats.throughput.toFixed(1)}/s · ${(stats.cacheHitRate * 100).toFixed(0)}% hit · ${stats.storeUsedBytes}/${stats.storeMaxBytes}B`;
 			} else if (node.type === 'database') {
-				text.text = `${stats.throughput.toFixed(1)}/s · ${stats.storeUsedBytes}/${stats.storeMaxBytes}B`;
+				const connInfo = stats.maxConnectionsLimit > 0 ? ` · ${stats.activeConnections}/${stats.maxConnectionsLimit} conn` : '';
+				text.text = `${stats.throughput.toFixed(1)}/s · ${stats.storeUsedBytes}/${stats.storeMaxBytes}B${connInfo}`;
 			} else {
 				text.text = `${stats.throughput.toFixed(1)}/s · ${stats.totalDropped} drop`;
 			}
@@ -725,7 +817,7 @@ export class GameRenderer {
 	}
 
 	private updateQueueBars(): void {
-		const lerpAlpha = 0.02;
+		const lerpAlpha = 0.08;
 
 		for (const node of this.sim.nodes) {
 			const bar = this.nodeQueueBars.get(node.id);
@@ -740,7 +832,7 @@ export class GameRenderer {
 
 			const fillWidth = Math.max(0, Math.min(QUEUE_BAR_WIDTH, QUEUE_BAR_WIDTH * smoothed));
 			const barX = -QUEUE_BAR_WIDTH / 2;
-			const barY = 18;
+			const barY = 16;
 
 			let fillColor = COLORS.queueFill;
 			if (smoothed > 0.8) fillColor = COLORS.queueFull;
@@ -763,17 +855,17 @@ export class GameRenderer {
 			const eStats = this.sim.edgeStats.get(edge.id);
 			if (!eStats) continue;
 
-			const fromNode = this.sim.nodes.find((n) => n.id === edge.from)!;
-			const toNode = this.sim.nodes.find((n) => n.id === edge.to)!;
-			const fp = rightPort(fromNode);
-			const tp = leftPort(toNode);
+			const basePath = this.edgePaths.get(edge.id);
+			if (!basePath || basePath.length < 2) continue;
+			const mid = interpolatePolyline(basePath, 0.5);
 
-			label.x = (fp.x + tp.x) / 2;
-			label.y = (fp.y + tp.y) / 2 + 18;
+			label.x = mid.x;
+			label.y = mid.y + 18;
 
 			const fSpd = eStats.fromAdapterSpeed >= 9999 ? '∞' : `${eStats.fromAdapterSpeed}`;
 			const tSpd = eStats.toAdapterSpeed >= 9999 ? '∞' : `${eStats.toAdapterSpeed}`;
-			label.text = `${fSpd}↔${tSpd} B/s · ${eStats.packetsInTransit} pkt · ${edge.latency}ms`;
+			const displayLatency = (edge.latency / DISPLAY_TIME_SCALE).toFixed(1);
+			label.text = `${fSpd}↔${tSpd} B/s · ${eStats.packetsInTransit} pkt · ${displayLatency}ms`;
 		}
 	}
 
@@ -781,9 +873,10 @@ export class GameRenderer {
 		this.onStats?.({
 			served: this.sim.totalServed,
 			active: this.sim.activeRequests,
-			avgLatency: Math.round(this.sim.avgLatency),
+			avgLatency: Math.round(this.sim.avgLatency / DISPLAY_TIME_SCALE),
 			timedOut: this.sim.totalTimedOut,
 			dropped: this.sim.totalDropped,
+			badLatency: this.sim.totalBadLatency,
 		});
 	}
 

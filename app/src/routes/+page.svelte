@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount, onDestroy } from 'svelte';
 	import { Application } from 'pixi.js';
-	import { Simulation } from '$lib/game/simulation';
+	import { Simulation } from '$lib/game/simulation-v2';
 	import { GameRenderer } from '$lib/renderer/renderer';
 	import type { NodeStats, RoutingRule, Packet } from '$lib/game/types';
 	import { SCENARIOS, getScenario } from '$lib/game/scenarios';
@@ -146,7 +146,7 @@
 </script>
 
 <svelte:head>
-	<title>Scale to the Moon</title>
+	<title>Scale Me to the Moon</title>
 </svelte:head>
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -164,6 +164,7 @@
 		</label>
 	</div>
 	<button class="fit-btn" onclick={handleZoomToFit} title="Zoom to fit all nodes">FIT</button>
+	<a href="/guide" class="guide-link" title="Open the guide">GUIDE</a>
 </div>
 
 {#if clickedPacket && renderer}
@@ -242,7 +243,7 @@
 		accent-color: var(--primary);
 	}
 
-	.fit-btn {
+	.fit-btn, .guide-link {
 		background: var(--surface);
 		border: 1px solid var(--border);
 		border-radius: var(--radius-lg);
@@ -251,9 +252,10 @@
 		font-size: 11px;
 		color: var(--text-dim);
 		cursor: pointer;
+		text-decoration: none;
 	}
 
-	.fit-btn:hover {
+	.fit-btn:hover, .guide-link:hover {
 		color: var(--text-primary);
 		border-color: var(--text-dim);
 	}

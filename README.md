@@ -1,4 +1,4 @@
-# Scale to the Moon
+# Scale Me to the Moon
 
 A real-time strategy game where you build, scale, and defend backend infrastructure. Think Factorio, but instead of conveyor belts and assembly machines, you're wiring up the backend systems that power the internet.
 

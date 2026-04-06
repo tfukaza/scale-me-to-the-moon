@@ -1,61 +1,69 @@
 import type { ScenarioDef, RoutingRule } from '../types';
 
+/**
+ * The Moonberry Pi monolith: one server does everything.
+ * Receives requests from the internet, processes them internally
+ * (embedded database), and sends responses back. No separate
+ * gateway, no external database — just a single box.
+ */
+
 const serverRules: RoutingRule[] = [
 	{
 		id: 'rule-1',
 		match: { httpMethod: 'POST', endpoint: '/api/blog/upload', purpose: 'request' },
-		action: { purpose: 'write', targetIp: '10.0.2.2', color: '#e5534b' },
+		action: { purpose: 'response', targetIp: '10.0.0.1', color: '#e5534b' },
 	},
 	{
 		id: 'rule-2',
 		match: { httpMethod: 'GET', endpoint: '/api/blog/read', purpose: 'request' },
-		action: { purpose: 'query', targetIp: '10.0.2.2', color: '#2da44e' },
-	},
-	{
-		id: 'rule-3',
-		match: { purpose: 'query_response' },
-		action: { purpose: 'response', targetIp: '10.0.1.1' },
-	},
-	{
-		id: 'rule-4',
-		match: { purpose: 'write_ack' },
-		action: { purpose: 'response', targetIp: '10.0.1.1' },
+		action: { purpose: 'response', targetIp: '10.0.0.1', color: '#2da44e' },
 	},
 ];
 
 export const basicBlogScenario: ScenarioDef = {
 	id: 'basic-blog',
 	name: 'Basic Blog',
-	description: 'Simple blog with one server and one database. The starting point.',
+	description: 'A Moonberry Pi running your blog. One server does everything — the simplest possible setup.',
 	nodes: [
-		{ id: 'internet', type: 'internet', label: 'Internet', x: 100, y: 300, maxQueueSize: 9999 },
-		{ id: 'gateway', type: 'gateway', label: 'Gateway', x: 350, y: 300, maxQueueSize: 20 },
+		{ id: 'internet', type: 'internet', label: 'Internet', x: 200, y: 300, maxQueueSize: 9999 },
 		{
-			id: 'server', type: 'server', label: 'Server', x: 600, y: 300, maxQueueSize: 10,
+			id: 'server', type: 'server', label: 'Moonberry Pi', x: 560, y: 300, maxQueueSize: 6,
 			routingRules: serverRules,
+			maxStoreBytes: 64,
+			cpuSpeed: 20, connectionMode: 'direct',
 		},
-		{ id: 'database', type: 'database', label: 'Database', x: 850, y: 300, maxQueueSize: 8, maxStoreBytes: 256 },
 	],
 	edges: [
 		{
-			id: 'e-internet-gateway', from: 'internet', to: 'gateway',
-			latency: 2400, fromAdapterSpeed: 9999, toAdapterSpeed: 128,
+			id: 'e-internet-server', from: 'internet', to: 'server',
+			latency: 3600, fromAdapterSpeed: 9999, toAdapterSpeed: 32,
 			fromAdapterIp: '10.0.0.1', toAdapterIp: '10.0.0.2',
-		},
-		{
-			id: 'e-gateway-server', from: 'gateway', to: 'server',
-			latency: 500, fromAdapterSpeed: 128, toAdapterSpeed: 64,
-			fromAdapterIp: '10.0.1.1', toAdapterIp: '10.0.1.2',
-		},
-		{
-			id: 'e-server-database', from: 'server', to: 'database',
-			latency: 500, fromAdapterSpeed: 64, toAdapterSpeed: 64,
-			fromAdapterIp: '10.0.2.1', toAdapterIp: '10.0.2.2',
 		},
 	],
 	requestTypes: ['upload_post', 'read_blog'],
-	users: ['Alice', 'Bob', 'Charlie'],
-	requestWeights: { upload_post: 0.5, read_blog: 0.5 },
+	userProfiles: [
+		{
+			id: 'reader',
+			name: 'Reader',
+			count: 2,
+			pattern: 'steady',
+			requestInterval: 4000,
+			requestWeights: { upload_post: 0.1, read_blog: 0.9 },
+			latencyTolerance: 20000,
+			timeout: 30000,
+		},
+		{
+			id: 'author',
+			name: 'Author',
+			count: 1,
+			pattern: 'steady',
+			requestInterval: 6000,
+			requestWeights: { upload_post: 0.8, read_blog: 0.2 },
+			latencyTolerance: 15000,
+			timeout: 30000,
+		},
+	],
+	requestWeights: { upload_post: 0.3, read_blog: 0.7 },
 	defaultRps: 1,
 	endpointMap: {
 		upload_post: { method: 'POST', endpoint: '/api/blog/upload' },

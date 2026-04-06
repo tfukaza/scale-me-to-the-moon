@@ -1,4 +1,4 @@
-# Scale to the Moon: Design System
+# Scale Me to the Moon: Design System
 
 ## Philosophy
 

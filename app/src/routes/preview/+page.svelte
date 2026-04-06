@@ -63,7 +63,7 @@
 </script>
 
 <svelte:head>
-	<title>Design Preview — Scale to the Moon</title>
+	<title>Design Preview — Scale Me to the Moon</title>
 	<link rel="preconnect" href="https://fonts.googleapis.com">
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous">
 	<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
@@ -71,7 +71,7 @@
 
 <div class="preview">
 	<header class="preview-header">
-		<h1>Scale to the Moon</h1>
+		<h1>Scale Me to the Moon</h1>
 		<p class="subtitle">Design System Preview — typography, palette, components, and node UI</p>
 	</header>
 
@@ -415,7 +415,7 @@
 		background: var(--bg);
 		color: var(--text-primary);
 		font-family: var(--font-body);
-		font-size: 13px;
+		font-size: 17px;
 		line-height: 1.5;
 	}
 
@@ -441,65 +441,65 @@
 		margin: 0 0 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border);
 	}
 
-	h3 { font-family: var(--font-heading); font-size: 12px; font-weight: 400; color: var(--text-secondary); margin: 16px 0 8px; }
+	h3 { font-family: var(--font-heading); font-size: 16px; font-weight: 400; color: var(--text-secondary); margin: 16px 0 8px; }
 	.section-desc { color: var(--text-secondary); margin: 4px 0 16px; }
 	.row { display: flex; gap: 8px; flex-wrap: wrap; }
-	.caption { font-size: 11px; color: var(--text-dim); margin-top: 8px; display: block; }
+	.caption { font-size: 17px; color: var(--text-dim); margin-top: 8px; display: block; }
 
 	/* ─── Typography samples ─── */
 	.type-samples { display: flex; flex-direction: column; gap: 12px; }
 	.type-row { display: flex; flex-direction: column; gap: 4px; padding: 12px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }
-	.type-label { font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); }
+	.type-label { font-family: var(--font-mono); font-size: 17px; color: var(--text-dim); }
 	.type-sample.title { font-family: var(--font-heading); font-size: 20px; font-weight: 400; }
-	.type-sample.heading { font-family: var(--font-heading); font-size: 15px; font-weight: 400; }
-	.type-sample.body-text { font-family: var(--font-body); font-size: 13px; color: var(--text-secondary); }
-	.type-sample.label-text { font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); letter-spacing: 0.5px; }
+	.type-sample.heading { font-family: var(--font-heading); font-size: 17px; font-weight: 400; }
+	.type-sample.body-text { font-family: var(--font-body); font-size: 17px; color: var(--text-secondary); }
+	.type-sample.label-text { font-family: var(--font-mono); font-size: 17px; color: var(--text-secondary); letter-spacing: 0.5px; }
 	.type-sample.metric-value { font-family: var(--font-mono); font-size: 18px; }
-	.metric-label-inline { font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); }
-	.code-text { font-family: var(--font-mono); font-size: 12px; color: var(--blue); }
+	.metric-label-inline { font-family: var(--font-mono); font-size: 17px; color: var(--text-dim); }
+	.code-text { font-family: var(--font-mono); font-size: 16px; color: var(--blue); }
 
 	/* ─── Color swatches ─── */
 	.color-grid { display: flex; gap: 8px; flex-wrap: wrap; }
 	.color-swatch { width: 140px; height: 72px; border-radius: var(--radius-lg); display: flex; flex-direction: column; justify-content: flex-end; padding: 8px 10px; }
 	.bordered { border: 1px solid var(--border); }
-	.swatch-name { font-family: var(--font-mono); font-size: 11px; color: #ffffff; }
+	.swatch-name { font-family: var(--font-mono); font-size: 17px; color: #ffffff; }
 	.swatch-name.dark { color: var(--text-primary); }
-	.swatch-hex { font-family: var(--font-mono); font-size: 10px; color: #ffffffcc; }
+	.swatch-hex { font-family: var(--font-mono); font-size: 16px; color: #ffffffcc; }
 	.swatch-hex.dark { color: var(--text-secondary); }
 
 	.dot-preview-row { display: flex; gap: 24px; margin-top: 8px; }
-	.dot-preview { display: flex; align-items: center; gap: 10px; color: var(--text-secondary); font-size: 13px; }
+	.dot-preview { display: flex; align-items: center; gap: 10px; color: var(--text-secondary); font-size: 17px; }
 	.dot-circle { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
 
 	/* ─── Icons ─── */
 	.icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px; }
-	.icon-item { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: var(--radius-md); color: var(--text-secondary); font-family: var(--font-mono); font-size: 11px; }
+	.icon-item { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: var(--radius-md); color: var(--text-secondary); font-family: var(--font-mono); font-size: 17px; }
 	.icon-item:hover { background: var(--surface); }
 	.icon-item :global(svg) { color: var(--text-primary); flex-shrink: 0; }
 
 	/* ─── Cards (internal layout) ─── */
 	.card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-top: 12px; }
-	.card-header { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; font-family: var(--font-heading); font-weight: 400; font-size: 13px; }
+	.card-header { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; font-family: var(--font-heading); font-weight: 400; font-size: 17px; }
 	.card-header :global(svg) { color: var(--text-secondary); }
 	.card-metrics { display: flex; gap: 16px; }
 	.card-metric { display: flex; flex-direction: column; gap: 2px; }
 	.card-metric-value { font-family: var(--font-mono); font-size: 18px; font-weight: 400; }
-	.card-metric-label { font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); }
+	.card-metric-label { font-family: var(--font-mono); font-size: 17px; color: var(--text-dim); }
 
 	/* ─── List ─── */
 	.list-container { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; margin-top: 12px; }
-	.list-header { display: flex; padding: 10px 16px; border-bottom: 1px solid var(--border); font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); }
-	.list-row { display: flex; padding: 10px 16px; border-bottom: 1px solid var(--border); align-items: center; transition: background 150ms ease; font-size: 13px; color: var(--text-secondary); }
+	.list-header { display: flex; padding: 10px 16px; border-bottom: 1px solid var(--border); font-family: var(--font-mono); font-size: 17px; color: var(--text-dim); }
+	.list-row { display: flex; padding: 10px 16px; border-bottom: 1px solid var(--border); align-items: center; transition: background 150ms ease; font-size: 17px; color: var(--text-secondary); }
 	.list-row:last-child { border-bottom: none; }
 	.list-row:hover { background: var(--bg); }
 	.list-col { flex: 1; display: flex; align-items: center; gap: 8px; }
-	.name-col { flex: 2; font-family: var(--font-mono); font-size: 12px; }
+	.name-col { flex: 2; font-family: var(--font-mono); font-size: 16px; }
 	.list-col :global(svg) { color: var(--text-dim); }
 
 	/* ─── Tooltip ─── */
 	.tooltip-box { background: var(--primary); border-radius: var(--radius-md); padding: 10px 14px; max-width: 250px; position: relative; margin-top: 12px; }
-	.tooltip-title { font-family: var(--font-mono); font-weight: 400; font-size: 12px; margin-bottom: 6px; color: #ffffff; }
-	.tooltip-row { display: flex; justify-content: space-between; gap: 16px; font-size: 11px; padding: 2px 0; }
+	.tooltip-title { font-family: var(--font-mono); font-weight: 400; font-size: 16px; margin-bottom: 6px; color: #ffffff; }
+	.tooltip-row { display: flex; justify-content: space-between; gap: 16px; font-size: 17px; padding: 2px 0; }
 	.tooltip-key { color: #8b949e; }
 	.tooltip-val { color: #e6edf3; }
 	.tooltip-box .code-text { color: #6cb6ff; }
@@ -539,13 +539,13 @@
 
 	.mock-node-label {
 		font-family: var(--font-mono);
-		font-size: 12px;
+		font-size: 16px;
 		color: var(--text-primary);
 	}
 
 	.mock-node-stats {
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: 16px;
 		color: var(--text-dim);
 	}
 
@@ -571,7 +571,7 @@
 	.mock-annotation {
 		position: absolute;
 		font-family: var(--font-mono);
-		font-size: 10px;
+		font-size: 16px;
 		color: var(--text-dim);
 	}
 
