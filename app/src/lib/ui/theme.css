@@ -8,9 +8,9 @@
 
 	/* Base */
 	--bg: #ffffff;
-	--surface: #f6f8fa;
+	--surface: #f9fafb;
 	--surface-raised: #ffffff;
-	--border: #d1d9e0;
+	--border: #dce3ea;
 	--border-active: #1b2332;
 
 	/* Primary — near-black with a hint of blue */
@@ -22,17 +22,23 @@
 	--text-secondary: #656d76;
 	--text-dim: #8b949e;
 
-	/* Accents — only used for status/category, not chrome */
-	--blue: #0969da;
-	--green: #2da44e;
-	--orange: #e16f24;
-	--red: #e5534b;
+	/* Accents — neon status colors (for backgrounds, highlights) */
+	--blue: #00c8ff;
+	--green: #39ff14;
+	--orange: #ff8800;
+	--red: #ff1744;
 
-	/* Accent backgrounds (for badges, alerts) */
-	--blue-bg: #ddf4ff;
-	--green-bg: #d1f7c4;
-	--orange-bg: #fff0e0;
-	--red-bg: #ffe1de;
+	/* Accent darks — for text on light backgrounds */
+	--blue-dark: #006680;
+	--green-dark: #1a7a0a;
+	--orange-dark: #6b2f00;
+	--red-dark: #7a0020;
+
+	/* Accent backgrounds — very dark tints */
+	--blue-bg: #0a1a20;
+	--green-bg: #0a1a0a;
+	--orange-bg: #1a120a;
+	--red-bg: #1a0a10;
 
 	/* Spacing */
 	--space-xs: 4px;

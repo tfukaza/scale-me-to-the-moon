@@ -17,7 +17,7 @@
 
 <style>
 	.btn {
-		font-family: var(--font-body);
+		font-family: var(--font-mono);
 		font-size: 13px;
 		font-weight: 500;
 		border: 1px solid transparent;

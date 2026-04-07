@@ -21,8 +21,8 @@ const serverRules: RoutingRule[] = [
 ];
 
 export const basicBlogScenario: ScenarioDef = {
-	id: 'basic-blog',
-	name: 'Basic Blog',
+	id: 'moonberry-pi',
+	name: 'Moonberry Pi',
 	description: 'A Moonberry Pi running your blog. One server does everything — the simplest possible setup.',
 	nodes: [
 		{ id: 'internet', type: 'internet', label: 'Internet', x: 200, y: 300, maxQueueSize: 9999 },

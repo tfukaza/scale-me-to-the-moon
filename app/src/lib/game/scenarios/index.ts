@@ -13,6 +13,6 @@ export function getScenario(id: string): ScenarioDef {
 	return SCENARIOS.find((s) => s.id === id) ?? basicBlogScenario;
 }
 
-export const DEFAULT_SCENARIO_ID = 'basic-blog';
+export const DEFAULT_SCENARIO_ID = 'moonberry-pi';
 
 export { basicBlogScenario, intermediateBlogScenario, blogPlatformScenario };

@@ -73,6 +73,11 @@
 	<header class="preview-header">
 		<h1>Scale Me to the Moon</h1>
 		<p class="subtitle">Design System Preview — typography, palette, components, and node UI</p>
+		<div class="mockup-links">
+			<a href="/preview/server-popup" class="mockup-link">Server Popup (Advanced)</a>
+			<a href="/preview/server-popup-simple" class="mockup-link">Server Popup (Beginner)</a>
+		<a href="/preview/schema-editor" class="mockup-link">Schema Editor</a>
+		</div>
 	</header>
 
 	<!-- ─── TYPOGRAPHY ─── -->
@@ -152,14 +157,18 @@
 		<h3>Accent Colors (status &amp; categorization only)</h3>
 		<div class="color-grid">
 			{#each [
-				{ name: 'Blue', hex: '#0969da' },
-				{ name: 'Green', hex: '#2da44e' },
-				{ name: 'Orange', hex: '#e16f24' },
-				{ name: 'Red', hex: '#e5534b' },
+				{ name: 'Blue', hex: '#00c8ff', dark: '#006680' },
+				{ name: 'Green', hex: '#39ff14', dark: '#1a7a0a' },
+				{ name: 'Orange', hex: '#ff8800', dark: '#6b2f00' },
+				{ name: 'Red', hex: '#ff1744', dark: '#7a0020' },
 			] as color}
 				<div class="color-swatch" style="background: {color.hex};">
-					<span class="swatch-name">{color.name}</span>
-					<span class="swatch-hex">{color.hex}</span>
+					<span class="swatch-name" style="color: {color.dark};">{color.name}</span>
+					<span class="swatch-hex" style="color: {color.dark};">{color.hex}</span>
+				</div>
+				<div class="color-swatch" style="background: {color.dark};">
+					<span class="swatch-name">{color.name} Dark</span>
+					<span class="swatch-hex">{color.dark}</span>
 				</div>
 			{/each}
 		</div>
@@ -327,85 +336,6 @@
 		<Toggle label="Auto-scaling enabled" bind:checked={toggleChecked} />
 	</section>
 
-	<!-- ─── NODE UI MOCKUP ─── -->
-	<section>
-		<h2>Node-Based UI (Canvas Mockup)</h2>
-		<p class="section-desc">Visual reference for how infrastructure nodes, edges, and traffic dots will appear on the PixiJS canvas.</p>
-
-		<div class="canvas-mockup">
-			<!-- Internet node -->
-			<div class="mock-node internet" style="left: 40px; top: 100px;">
-				<Cloud size={18} />
-				<span class="mock-node-label">Internet</span>
-				<span class="mock-node-stats">3 users</span>
-			</div>
-
-			<!-- Edge: Internet → Gateway -->
-			<svg class="mock-edge" style="left: 160px; top: 128px; width: 100px; height: 2px;">
-				<line x1="0" y1="1" x2="100" y2="1" stroke="#d1d9e0" stroke-width="1.5"/>
-			</svg>
-			<!-- Dots on edge — all uniform black -->
-			<span class="mock-dot" style="left: 185px; top: 122px;"></span>
-			<span class="mock-dot" style="left: 200px; top: 122px;"></span>
-			<span class="mock-dot" style="left: 220px; top: 134px;"></span>
-			<span class="mock-dot" style="left: 235px; top: 122px;"></span>
-
-			<!-- Gateway node -->
-			<div class="mock-node" style="left: 270px; top: 100px;">
-				<DoorOpen size={18} />
-				<span class="mock-node-label">Gateway</span>
-				<span class="mock-node-stats">42 req/s</span>
-			</div>
-
-			<!-- Edge: Gateway → Server -->
-			<svg class="mock-edge" style="left: 410px; top: 128px; width: 100px; height: 2px;">
-				<line x1="0" y1="1" x2="100" y2="1" stroke="#d1d9e0" stroke-width="1.5"/>
-			</svg>
-			<span class="mock-dot" style="left: 435px; top: 122px;"></span>
-			<span class="mock-dot" style="left: 455px; top: 134px;"></span>
-			<span class="mock-dot" style="left: 470px; top: 122px;"></span>
-
-			<!-- Server node (active — green border) -->
-			<div class="mock-node active-green" style="left: 520px; top: 100px;">
-				<Server size={18} />
-				<span class="mock-node-label">Server</span>
-				<span class="mock-node-stats">24 conn · 45ms</span>
-			</div>
-
-			<!-- Edge: Server → Database -->
-			<svg class="mock-edge" style="left: 660px; top: 128px; width: 100px; height: 2px;">
-				<line x1="0" y1="1" x2="100" y2="1" stroke="#d1d9e0" stroke-width="1.5"/>
-			</svg>
-			<span class="mock-dot" style="left: 690px; top: 122px;"></span>
-			<span class="mock-dot" style="left: 715px; top: 134px;"></span>
-
-			<!-- Database node (selected — primary border) -->
-			<div class="mock-node selected" style="left: 770px; top: 100px;">
-				<Database size={18} />
-				<span class="mock-node-label">Database</span>
-				<span class="mock-node-stats">12 qps · 8ms</span>
-			</div>
-
-			<!-- Second row: stressed node example -->
-			<div class="mock-node active-orange" style="left: 270px; top: 230px;">
-				<Server size={18} />
-				<span class="mock-node-label">Server-02</span>
-				<span class="mock-node-stats">89 conn · 210ms</span>
-			</div>
-
-			<!-- Error node example -->
-			<div class="mock-node active-red" style="left: 520px; top: 230px;">
-				<Database size={18} />
-				<span class="mock-node-label">DB Replica</span>
-				<span class="mock-node-stats">offline</span>
-			</div>
-
-			<!-- Labels -->
-			<span class="mock-annotation" style="left: 270px; top: 310px;">Stressed (orange border)</span>
-			<span class="mock-annotation" style="left: 520px; top: 310px;">Down (red border)</span>
-			<span class="mock-annotation" style="left: 770px; top: 180px;">Selected (primary border)</span>
-		</div>
-	</section>
 </div>
 
 <style>
@@ -434,6 +364,10 @@
 	.preview-header h1 { font-family: var(--font-heading); font-size: 36px; font-weight: 400; margin: 0 0 12px; letter-spacing: -0.5px; }
 	.subtitle { color: var(--text-secondary); margin: 0; }
 
+	.mockup-links { display: flex; gap: var(--space-sm); margin-top: var(--space-md); }
+	.mockup-link { font-family: var(--font-mono); font-size: 12px; color: var(--text-dim); text-decoration: none; border: 1px solid var(--border); border-radius: var(--radius-md); padding: 4px 12px; }
+	.mockup-link:hover { color: var(--text-primary); border-color: var(--primary); }
+
 	section { margin-bottom: 48px; }
 
 	h2 {
@@ -444,62 +378,62 @@
 	h3 { font-family: var(--font-heading); font-size: 16px; font-weight: 400; color: var(--text-secondary); margin: 16px 0 8px; }
 	.section-desc { color: var(--text-secondary); margin: 4px 0 16px; }
 	.row { display: flex; gap: 8px; flex-wrap: wrap; }
-	.caption { font-size: 17px; color: var(--text-dim); margin-top: 8px; display: block; }
+	.caption { font-size: 12px; color: var(--text-dim); margin-top: 8px; display: block; }
 
 	/* ─── Typography samples ─── */
 	.type-samples { display: flex; flex-direction: column; gap: 12px; }
 	.type-row { display: flex; flex-direction: column; gap: 4px; padding: 12px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }
-	.type-label { font-family: var(--font-mono); font-size: 17px; color: var(--text-dim); }
+	.type-label { font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); }
 	.type-sample.title { font-family: var(--font-heading); font-size: 20px; font-weight: 400; }
-	.type-sample.heading { font-family: var(--font-heading); font-size: 17px; font-weight: 400; }
-	.type-sample.body-text { font-family: var(--font-body); font-size: 17px; color: var(--text-secondary); }
-	.type-sample.label-text { font-family: var(--font-mono); font-size: 17px; color: var(--text-secondary); letter-spacing: 0.5px; }
+	.type-sample.heading { font-family: var(--font-heading); font-size: 15px; font-weight: 400; }
+	.type-sample.body-text { font-family: var(--font-body); font-size: 13px; color: var(--text-secondary); }
+	.type-sample.label-text { font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); letter-spacing: 0.5px; }
 	.type-sample.metric-value { font-family: var(--font-mono); font-size: 18px; }
-	.metric-label-inline { font-family: var(--font-mono); font-size: 17px; color: var(--text-dim); }
-	.code-text { font-family: var(--font-mono); font-size: 16px; color: var(--blue); }
+	.metric-label-inline { font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); }
+	.code-text { font-family: var(--font-mono); font-size: 12px; color: var(--blue); }
 
 	/* ─── Color swatches ─── */
 	.color-grid { display: flex; gap: 8px; flex-wrap: wrap; }
 	.color-swatch { width: 140px; height: 72px; border-radius: var(--radius-lg); display: flex; flex-direction: column; justify-content: flex-end; padding: 8px 10px; }
 	.bordered { border: 1px solid var(--border); }
-	.swatch-name { font-family: var(--font-mono); font-size: 17px; color: #ffffff; }
+	.swatch-name { font-family: var(--font-mono); font-size: 11px; color: #ffffff; }
 	.swatch-name.dark { color: var(--text-primary); }
-	.swatch-hex { font-family: var(--font-mono); font-size: 16px; color: #ffffffcc; }
+	.swatch-hex { font-family: var(--font-mono); font-size: 10px; color: #ffffffcc; }
 	.swatch-hex.dark { color: var(--text-secondary); }
 
 	.dot-preview-row { display: flex; gap: 24px; margin-top: 8px; }
-	.dot-preview { display: flex; align-items: center; gap: 10px; color: var(--text-secondary); font-size: 17px; }
+	.dot-preview { display: flex; align-items: center; gap: 10px; color: var(--text-secondary); font-size: 13px; }
 	.dot-circle { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
 
 	/* ─── Icons ─── */
 	.icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px; }
-	.icon-item { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: var(--radius-md); color: var(--text-secondary); font-family: var(--font-mono); font-size: 17px; }
+	.icon-item { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: var(--radius-md); color: var(--text-secondary); font-family: var(--font-mono); font-size: 11px; }
 	.icon-item:hover { background: var(--surface); }
 	.icon-item :global(svg) { color: var(--text-primary); flex-shrink: 0; }
 
 	/* ─── Cards (internal layout) ─── */
 	.card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-top: 12px; }
-	.card-header { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; font-family: var(--font-heading); font-weight: 400; font-size: 17px; }
+	.card-header { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; font-family: var(--font-heading); font-weight: 400; font-size: 13px; }
 	.card-header :global(svg) { color: var(--text-secondary); }
 	.card-metrics { display: flex; gap: 16px; }
 	.card-metric { display: flex; flex-direction: column; gap: 2px; }
 	.card-metric-value { font-family: var(--font-mono); font-size: 18px; font-weight: 400; }
-	.card-metric-label { font-family: var(--font-mono); font-size: 17px; color: var(--text-dim); }
+	.card-metric-label { font-family: var(--font-mono); font-size: 10px; color: var(--text-dim); }
 
 	/* ─── List ─── */
 	.list-container { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; margin-top: 12px; }
-	.list-header { display: flex; padding: 10px 16px; border-bottom: 1px solid var(--border); font-family: var(--font-mono); font-size: 17px; color: var(--text-dim); }
-	.list-row { display: flex; padding: 10px 16px; border-bottom: 1px solid var(--border); align-items: center; transition: background 150ms ease; font-size: 17px; color: var(--text-secondary); }
+	.list-header { display: flex; padding: 10px 16px; border-bottom: 1px solid var(--border); font-family: var(--font-mono); font-size: 11px; color: var(--text-dim); }
+	.list-row { display: flex; padding: 10px 16px; border-bottom: 1px solid var(--border); align-items: center; transition: background 150ms ease; font-size: 13px; color: var(--text-secondary); }
 	.list-row:last-child { border-bottom: none; }
 	.list-row:hover { background: var(--bg); }
 	.list-col { flex: 1; display: flex; align-items: center; gap: 8px; }
-	.name-col { flex: 2; font-family: var(--font-mono); font-size: 16px; }
+	.name-col { flex: 2; font-family: var(--font-mono); font-size: 12px; }
 	.list-col :global(svg) { color: var(--text-dim); }
 
 	/* ─── Tooltip ─── */
 	.tooltip-box { background: var(--primary); border-radius: var(--radius-md); padding: 10px 14px; max-width: 250px; position: relative; margin-top: 12px; }
-	.tooltip-title { font-family: var(--font-mono); font-weight: 400; font-size: 16px; margin-bottom: 6px; color: #ffffff; }
-	.tooltip-row { display: flex; justify-content: space-between; gap: 16px; font-size: 17px; padding: 2px 0; }
+	.tooltip-title { font-family: var(--font-mono); font-weight: 400; font-size: 12px; margin-bottom: 6px; color: #ffffff; }
+	.tooltip-row { display: flex; justify-content: space-between; gap: 16px; font-size: 11px; padding: 2px 0; }
 	.tooltip-key { color: #8b949e; }
 	.tooltip-val { color: #e6edf3; }
 	.tooltip-box .code-text { color: #6cb6ff; }
@@ -507,73 +441,6 @@
 
 	/* ─── Alerts ─── */
 	.alert-stack { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
-
-	/* ─── Node UI Mockup ─── */
-	.canvas-mockup {
-		position: relative;
-		background: var(--bg);
-		background-image: radial-gradient(circle, #d1d9e0 0.5px, transparent 0.5px);
-		background-size: 20px 20px;
-		border: 1px solid var(--border);
-		border-radius: var(--radius-lg);
-		height: 360px;
-		margin-top: 12px;
-		overflow: hidden;
-	}
-
-	.mock-node {
-		position: absolute;
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: 4px;
-		padding: 12px 20px;
-		background: var(--bg);
-		border: 1.5px solid var(--border);
-		border-radius: var(--radius-lg);
-		min-width: 120px;
-		text-align: center;
-	}
-
-	.mock-node :global(svg) { color: var(--text-secondary); }
-
-	.mock-node-label {
-		font-family: var(--font-mono);
-		font-size: 16px;
-		color: var(--text-primary);
-	}
-
-	.mock-node-stats {
-		font-family: var(--font-mono);
-		font-size: 16px;
-		color: var(--text-dim);
-	}
-
-	.mock-node.active-green { border-color: var(--green); }
-	.mock-node.active-orange { border-color: var(--orange); }
-	.mock-node.active-red { border-color: var(--red); }
-	.mock-node.selected { border-color: var(--primary); border-width: 2px; }
-	.mock-node.internet { border-style: dashed; }
-
-	.mock-edge {
-		position: absolute;
-		overflow: visible;
-	}
-
-	.mock-dot {
-		position: absolute;
-		width: 6px;
-		height: 6px;
-		border-radius: 50%;
-		background: var(--text-primary);
-	}
-
-	.mock-annotation {
-		position: absolute;
-		font-family: var(--font-mono);
-		font-size: 16px;
-		color: var(--text-dim);
-	}
 
 	/* ─── Scrollbar ─── */
 	:global(::-webkit-scrollbar) { width: 6px; }

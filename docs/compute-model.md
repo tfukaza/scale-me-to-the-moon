@@ -185,6 +185,31 @@ The monolith advantage becomes concrete: everything is in-process, so there's no
 
 ---
 
+## Per-Step Overhead Cost (Anti-Monolith Incentive)
+
+Every action step in a process pipeline carries a small **overhead cost** in vHz cycles, on top of its functional compute cost. This overhead represents the real-world cost of data marshaling, context switching, and pipeline coordination.
+
+| Step Type | Functional Cost | Overhead Cost | Total |
+|-----------|----------------|---------------|-------|
+| Extract & Format | 4 cycles | +0.5 cycles | 4.5 |
+| Query Database (emit) | 1-4 cycles | +0.5 cycles | 1.5-4.5 |
+| Send Response | 2 cycles | +0.5 cycles | 2.5 |
+
+The overhead is small enough that a 3-step pipeline barely notices it (1.5 cycles total overhead). But a 10-step monolithic process accumulates 5 cycles of pure overhead — which starts to matter on a 20 vHz CPU.
+
+**Why this matters for gameplay:**
+
+A player who builds one massive process with 8 steps that does everything (extract, validate, transform, query DB1, query DB2, aggregate, format, respond) pays `8 × 0.5 = 4 cycles` of overhead per request. The same work split into two 4-step processes running in parallel pays `2 × (4 × 0.5) = 4 cycles` total overhead — but because they run concurrently, the wall-clock time is halved.
+
+This creates a natural incentive to:
+1. **Split large processes** into smaller, focused ones
+2. **Enable parallelism** — two short processes can run on different CPU slots simultaneously
+3. **Discover microservice patterns** organically — smaller processes are more efficient and independently scalable
+
+The overhead is intentionally small enough that beginners don't notice it, but advanced players optimizing throughput will discover that splitting processes improves performance.
+
+---
+
 ## Visual Representation
 
 On each server node, in addition to the existing queue bar:

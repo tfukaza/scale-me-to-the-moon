@@ -91,7 +91,8 @@ export class StatsCollector {
 			const stats = this.nodeStats.get(nodeId);
 			if (!stats) continue;
 
-			stats.queueDepth = node.queue.depth;
+			// Servers use ComputeEngine instead of ProcessingQueue
+			stats.queueDepth = hasCompute(node) ? node.compute.taskCount : node.queue.depth;
 			stats.maxQueue = node.def.maxQueueSize;
 			stats.totalProcessed = node.totalProcessed;
 			stats.totalDropped = node.totalDropped;

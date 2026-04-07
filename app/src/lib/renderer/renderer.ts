@@ -100,6 +100,11 @@ export class GameRenderer {
 
 	onStats: ((stats: { served: number; active: number; avgLatency: number; timedOut: number; dropped: number; badLatency: number }) => void) | null = null;
 	onNodeSelect: ((nodeId: string | null) => void) | null = null;
+	onNodeDoubleClick: ((nodeId: string) => void) | null = null;
+
+	private lastClickTime: number = 0;
+	private lastClickNodeId: string | null = null;
+	private static readonly DOUBLE_CLICK_MS = 350;
 	onPacketClick: ((packet: Packet | null, screenX: number, screenY: number) => void) | null = null;
 	onAdapterClick: ((ip: string, screenX: number, screenY: number) => void) | null = null;
 
@@ -315,8 +320,18 @@ export class GameRenderer {
 				const distance = Math.sqrt(dx * dx + dy * dy);
 
 				if (distance < GameRenderer.DRAG_THRESHOLD / this.cameraZoom) {
-					// Click, not drag — select this node
-					this.selectNode(this.dragging);
+					// Click, not drag — check for double click
+					const now = performance.now();
+					if (this.lastClickNodeId === this.dragging && now - this.lastClickTime < GameRenderer.DOUBLE_CLICK_MS) {
+						// Double click → open popup
+						this.onNodeDoubleClick?.(this.dragging);
+						this.lastClickNodeId = null;
+					} else {
+						// Single click → select
+						this.selectNode(this.dragging);
+						this.lastClickNodeId = this.dragging;
+						this.lastClickTime = now;
+					}
 				}
 
 				const cont = this.nodeContainers.get(this.dragging);

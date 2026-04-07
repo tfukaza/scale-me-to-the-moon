@@ -24,7 +24,8 @@ Thumbs.db
 # Playwright MCP artifacts
 .playwright-mcp/
 
-# Screenshots (generated during testing)
+# Screenshots (generated during testing/debugging)
+screenshots/
 *.png
 *.jpeg
 

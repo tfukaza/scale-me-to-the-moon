@@ -146,6 +146,15 @@ if (!this.writtenKeysSet.has(key)) {
 - Test edge cases: buffer full, queue full, pool exhausted, budget compounding.
 - Run with `npx vitest run` (from the `app/` directory).
 
+### Visual/integration testing with Playwright MCP
+- **PixiJS canvas interactions cannot be tested via Playwright.** PixiJS uses WebGL hit testing and its own pointer event system. DOM-level `click()`, `dblclick()`, or `dispatchEvent(new PointerEvent(...))` do NOT reach PixiJS node containers. Playwright's `page.click()` fires DOM events that PixiJS ignores.
+- **Workaround for testing PixiJS-triggered UI:** Add temporary keyboard shortcuts (e.g., press 'o' to force open a popup) to trigger Svelte state changes without going through PixiJS. Verify the UI renders, then remove the shortcuts.
+- **What Playwright CAN test:** DOM overlays (HUD, tooltips, side panels, popups), scenario switching via `<select>` elements, slider inputs, page navigation, and screenshot verification.
+- **What requires manual testing:** Node clicking/dragging, double-click to open popup, packet clicking for tooltips, adapter port clicking, canvas panning/zooming.
+- **Use `browser_take_screenshot`** to verify visual state. Use `browser_console_messages` to check for errors. Use `browser_run_code` for complex interactions.
+- **Use `browser_fill_form`** with `type: "slider"` to change the traffic rate slider programmatically.
+- **Always `sleep` after navigation** before taking screenshots — give the simulation a few seconds to generate visible traffic.
+
 ### Scenarios
 - Scenarios are pure data (no logic). They define nodes, edges, user profiles, and routing rules.
 - Each scenario has a `ScenarioDef` with all the information needed to instantiate a simulation.

@@ -6,7 +6,7 @@
 	import type { NodeStats, RoutingRule, Packet } from '$lib/game/types';
 	import { SCENARIOS, getScenario } from '$lib/game/scenarios';
 	import GameHUD from '$lib/ui/GameHUD.svelte';
-	import NodeSidePanel from '$lib/ui/NodeSidePanel.svelte';
+	import NodePopup from '$lib/ui/NodePopup.svelte';
 	import TimeControls from '$lib/ui/TimeControls.svelte';
 	import PacketTooltip from '$lib/ui/PacketTooltip.svelte';
 	import AdapterTooltip from '$lib/ui/AdapterTooltip.svelte';
@@ -24,20 +24,25 @@
 	let dropped = $state(0);
 	let rps = $state(1);
 	let timeScale = $state(1);
-	let scenarioId = $state('basic-blog');
+	let scenarioId = $state('moonberry-pi');
 
 	let selectedNodeId = $state<string | null>(null);
-	let selectedNode = $derived(
-		selectedNodeId && renderer ? renderer.sim.nodes.find((n) => n.id === selectedNodeId) ?? null : null
+
+	// Popup state (double-click opens)
+	let popupNodeId = $state<string | null>(null);
+	let popupNode = $derived(
+		popupNodeId && renderer ? renderer.sim.nodes.find((n) => n.id === popupNodeId) ?? null : null
 	);
-	let selectedNodeStats = $derived<NodeStats | null>(
-		selectedNodeId && renderer ? renderer.sim.nodeStats.get(selectedNodeId) ?? null : null
+	let popupNodeStats = $derived<NodeStats | null>(
+		popupNodeId && renderer ? renderer.sim.nodeStats.get(popupNodeId) ?? null : null
 	);
 
 	let clickedPacket = $state<Packet | null>(null);
 	let clickedAdapterIp = $state<string | null>(null);
 	let tooltipX = $state(0);
 	let tooltipY = $state(0);
+
+	let showAbout = $state(false);
 
 	function onRpsChange(e: Event) {
 		const val = parseFloat((e.target as HTMLInputElement).value);
@@ -56,10 +61,6 @@
 		if (node) node.routingRules = rules;
 	}
 
-	function handlePanelClose() {
-		selectedNodeId = null;
-		renderer?.selectNode(null);
-	}
 
 	function handleCanvasClick() {
 		clickedPacket = null;
@@ -80,6 +81,11 @@
 		};
 		r.onNodeSelect = (nodeId) => {
 			selectedNodeId = nodeId;
+			clickedPacket = null;
+			clickedAdapterIp = null;
+		};
+		r.onNodeDoubleClick = (nodeId) => {
+			popupNodeId = nodeId;
 			clickedPacket = null;
 			clickedAdapterIp = null;
 		};
@@ -109,6 +115,7 @@
 
 		// Reset UI state
 		selectedNodeId = null;
+		popupNodeId = null;
 		clickedPacket = null;
 		clickedAdapterIp = null;
 		served = 0; active = 0; avgLatency = 0; timedOut = 0; dropped = 0;
@@ -143,6 +150,8 @@
 		renderer?.destroy();
 		app?.destroy(true);
 	});
+
+
 </script>
 
 <svelte:head>
@@ -165,6 +174,7 @@
 	</div>
 	<button class="fit-btn" onclick={handleZoomToFit} title="Zoom to fit all nodes">FIT</button>
 	<a href="/guide" class="guide-link" title="Open the guide">GUIDE</a>
+	<button class="fit-btn" onclick={() => { showAbout = true; }} title="About this game">ABOUT</button>
 </div>
 
 {#if clickedPacket && renderer}
@@ -175,18 +185,32 @@
 	<AdapterTooltip ip={clickedAdapterIp} edges={renderer.sim.edges} x={tooltipX} y={tooltipY} />
 {/if}
 
-{#if selectedNode && renderer}
-	<NodeSidePanel
-		node={selectedNode}
+{#if popupNode && renderer}
+	<NodePopup
+		node={popupNode}
 		nodes={renderer.sim.nodes}
 		edges={renderer.sim.edges}
-		nodeStats={selectedNodeStats}
+		nodeStats={popupNodeStats}
 		onRulesChange={handleRulesChange}
-		onClose={handlePanelClose}
+		onClose={() => { popupNodeId = null; }}
 	/>
 {/if}
 
 <GameHUD {served} {active} {avgLatency} {timedOut} {dropped} />
+
+{#if showAbout}
+<!-- svelte-ignore a11y_click_events_have_key_events -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="about-overlay" onclick={() => { showAbout = false; }}>
+	<!-- svelte-ignore a11y_click_events_have_key_events -->
+	<!-- svelte-ignore a11y_no_static_element_interactions -->
+	<div class="about-modal" onclick={(e) => e.stopPropagation()}>
+		<div class="about-logo">scale me<br/>to the moon</div>
+		<div class="about-version">v0.1</div>
+		<button class="about-close" onclick={() => { showAbout = false; }}>Close</button>
+	</div>
+</div>
+{/if}
 
 <style>
 	:global(body) {
@@ -256,6 +280,61 @@
 	}
 
 	.fit-btn:hover, .guide-link:hover {
+		color: var(--text-primary);
+		border-color: var(--text-dim);
+	}
+
+	.about-overlay {
+		position: fixed;
+		inset: 0;
+		background: rgba(0, 0, 0, 0.5);
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		z-index: 100;
+	}
+
+	.about-modal {
+		background: var(--surface);
+		border: 1px solid var(--border);
+		border-radius: var(--radius-lg);
+		padding: 48px 64px;
+		text-align: center;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 16px;
+	}
+
+	.about-logo {
+		font-family: var(--font-mono);
+		font-size: 48px;
+		font-weight: 400;
+		letter-spacing: -0.03em;
+		line-height: 1.1;
+		color: var(--text-primary);
+		text-align: center;
+	}
+
+	.about-version {
+		font-family: var(--font-mono);
+		font-size: 11px;
+		color: var(--text-dim);
+	}
+
+	.about-close {
+		margin-top: 16px;
+		background: var(--surface);
+		border: 1px solid var(--border);
+		border-radius: var(--radius-lg);
+		padding: 8px 24px;
+		font-family: var(--font-mono);
+		font-size: 11px;
+		color: var(--text-dim);
+		cursor: pointer;
+	}
+
+	.about-close:hover {
 		color: var(--text-primary);
 		border-color: var(--text-dim);
 	}

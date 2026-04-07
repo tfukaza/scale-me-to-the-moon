@@ -91,3 +91,4 @@ Errors in this game are structural: something is down, full, misconfigured, or t
 - Observability tools (monitoring, alerts, dashboards)
 - DNS service discovery (IPs are hardcoded)
 - Progression or stages
+
