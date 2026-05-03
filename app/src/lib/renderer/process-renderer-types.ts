@@ -1,0 +1,127 @@
+/**
+ * Shared data types for the process pipeline canvas.
+ *
+ * These types describe the *visual graph* of a server's request-handling
+ * pipeline (Trigger → Extract → Build → Query → Respond). They live in a
+ * separate file from the renderer itself so that pure-logic code (e.g.
+ * `process-graph.ts` in the game module) can import them without dragging
+ * PixiJS in. The renderer re-exports them for backwards compatibility.
+ */
+
+export type ProcessNodeType =
+	| 'adapter'
+	| 'trigger'
+	| 'splitter'
+	| 'constructor'
+	| 'send'
+	| 'event'
+	| 'ok'
+	| 'relay'
+	| 'embedded-db';
+
+export interface ProcessNodeDef {
+	id: string;
+	x: number;
+	y: number;
+	type: ProcessNodeType;
+	label: string;
+	sublabel?: string;
+	/** Extra data for rendering (e.g. fields, method, query text) */
+	meta?: Record<string, string | string[]>;
+}
+
+export type ProcessPort = 'right' | 'top' | 'bottom' | 'left' | `right-${number}` | `left-${number}`;
+
+export interface ProcessConnectionDef {
+	from: string;
+	to: string;
+	fromPort?: 'right' | 'top' | 'bottom' | `right-${number}`;
+	toPort?: 'left' | 'top' | 'bottom' | `left-${number}`;
+	dotType: 'packet' | 'fields' | 'query' | 'response';
+	dashed?: boolean;
+}
+
+/**
+ * A logical compute segment within a pipeline. Segments are the unit at
+ * which the ComputeEngine measures progress: a single segment runs from
+ * the trigger (or post-hibernation resume point) up to the next external
+ * call (or the end of the pipeline). Embedded-DB pipelines have exactly
+ * one segment because the store op is synchronous; external-DB pipelines
+ * have N+1 segments separated by hibernation points.
+ */
+export interface SegmentDef {
+	index: number;
+	/**
+	 * Indices into `PipelineDef.connections` that form this segment's
+	 * polyline. The renderer interpolates a dot along the concatenation
+	 * of these connections in order, scaled by `progressInSegment`.
+	 */
+	connectionIndices: number[];
+	/**
+	 * Optional fan-out bands within the segment. While the live dot is
+	 * within a fan-out band's progress range, the renderer also draws sister
+	 * dots on the parallel "lane" connections — visualizing the splitter →
+	 * constructor field-level fan-out (and recombination at the end of the
+	 * band).
+	 */
+	fanOuts?: FanOutDef[];
+	/** Sum of constituent process-node vHz costs. */
+	totalCost: number;
+}
+
+export interface FanOutDef {
+	/**
+	 * Position WITHIN this segment's `connectionIndices` list of the spine
+	 * connection that triggers the fan-out. The spine connection is the
+	 * "main lane"; sister connections are extra parallel paths that the
+	 * dot is conceptually traveling on simultaneously.
+	 */
+	spineConnectionPosition: number;
+	/**
+	 * Indices into `PipelineDef.connections` of the sister lanes (NOT
+	 * including the spine connection — that's already in connectionIndices).
+	 */
+	sisterConnectionIndices: number[];
+}
+
+/**
+ * One self-contained pipeline derived from a single routing rule with
+ * `match.purpose === 'request'`. Pipelines render as independent rows
+ * stacked vertically inside the same canvas.
+ */
+export interface PipelineDef {
+	/** RoutingRule.id of the trigger rule this pipeline was derived from. */
+	ruleId: string;
+	/** HTTP method + endpoint of the trigger, for live-task lookup. */
+	trigger: { httpMethod: string; endpoint: string };
+	nodes: ProcessNodeDef[];
+	connections: ProcessConnectionDef[];
+	segments: SegmentDef[];
+}
+
+/**
+ * The full visual graph for a server: a set of pipelines plus any nodes
+ * that are shared across all of them (e.g., the inbound network adapter).
+ *
+ * Shared nodes are rendered once. Each pipeline's `connections` may
+ * reference a shared node id by string; the renderer resolves the
+ * reference against the union of shared nodes + every pipeline's nodes.
+ */
+export interface ProcessGraph {
+	sharedNodes: ProcessNodeDef[];
+	pipelines: PipelineDef[];
+}
+
+/**
+ * Live state for one in-flight ComputeEngine task. The popup pump
+ * computes one of these per task per frame and hands the array to
+ * `ProcessRenderer.setLiveTasks(...)` to drive dot positions.
+ */
+export interface LiveTaskState {
+	taskId: string;
+	ruleId: string;
+	segmentIndex: number;
+	/** 0..1 progress within the current segment. */
+	progressInSegment: number;
+	phase: 'parse' | 'waiting' | 'respond';
+}

@@ -38,8 +38,17 @@ export class UserManager {
 	/** Ordered list for random selection (Set doesn't support random access) */
 	private writtenKeysList: string[] = [];
 
-	/** Global RPS multiplier */
+	/** Global traffic multiplier (slider value). Scales user-spawn timers. */
 	rpsMultiplier: number = 1;
+
+	/**
+	 * Sliding window of emission timestamps (ms in scaled-game time).
+	 * Used by `currentRps` to expose the actual request generation rate
+	 * — what the user is really sending vs. what the slider suggests.
+	 */
+	private emissionTimestamps: number[] = [];
+	private gameTime: number = 0;
+	private static readonly RPS_WINDOW_MS = 8000;
 
 	constructor(profiles: UserProfile[]) {
 		for (const profile of profiles) {
@@ -68,6 +77,7 @@ export class UserManager {
 		tracker: RequestTracker,
 		internetEdgeId: string,
 	): { meta: PacketMeta; requestId: string }[] {
+		this.gameTime += dt;
 		const results: { meta: PacketMeta; requestId: string }[] = [];
 		const scaledDt = dt * this.rpsMultiplier;
 
@@ -123,7 +133,37 @@ export class UserManager {
 			}
 		}
 
+		// Record this tick's emissions for the rolling rate window.
+		for (let i = 0; i < results.length; i++) {
+			this.emissionTimestamps.push(this.gameTime);
+		}
+		// Lazy-compact when more than half the buffer is stale.
+		const cutoff = this.gameTime - UserManager.RPS_WINDOW_MS;
+		let firstValid = 0;
+		while (firstValid < this.emissionTimestamps.length && this.emissionTimestamps[firstValid] < cutoff) {
+			firstValid++;
+		}
+		if (firstValid > this.emissionTimestamps.length / 2) {
+			this.emissionTimestamps.splice(0, firstValid);
+		}
+
 		return results;
+	}
+
+	/**
+	 * Empirical request emission rate (req/sec, in scaled game time) over the
+	 * last RPS_WINDOW_MS. This is what's actually arriving at the simulation —
+	 * the slider's "TRAFFIC ×" value is just a multiplier on user-profile
+	 * spawn timers, not a true req/sec setting.
+	 */
+	get currentRps(): number {
+		const cutoff = this.gameTime - UserManager.RPS_WINDOW_MS;
+		let firstValid = 0;
+		while (firstValid < this.emissionTimestamps.length && this.emissionTimestamps[firstValid] < cutoff) {
+			firstValid++;
+		}
+		const count = this.emissionTimestamps.length - firstValid;
+		return (count / UserManager.RPS_WINDOW_MS) * 1000;
 	}
 
 	private pickRequestType(profile: UserProfile, scenario: ScenarioDef): RequestType {

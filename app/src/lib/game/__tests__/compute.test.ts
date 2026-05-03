@@ -41,6 +41,11 @@ describe('ComputeEngine', () => {
 			// 1 task gets all 10 cycles → should finish
 			const finished = engine.tick(100);
 			expect(finished.length).toBe(1);
+			// Task is still in this.tasks until next tick auto-compacts (or
+			// caller invokes removeCompletedTasks). New contract: callers
+			// have a window to transition tasks (suspend / waiting) before
+			// they're removed. See compute.ts doc on tick().
+			engine.removeCompletedTasks();
 			expect(engine.taskCount).toBe(0);
 		});
 
@@ -94,7 +99,7 @@ describe('ComputeEngine', () => {
 	describe('suspend / resume', () => {
 		it('suspended tasks do not consume CPU budget', () => {
 			const engine = new ComputeEngine(50); // 50 vHz
-			const id1 = engine.addTask(makePacket('active'), 10)!;
+			engine.addTask(makePacket('active'), 10)!;
 			const id2 = engine.addTask(makePacket('suspend'), 10)!;
 
 			// Suspend the second task
@@ -110,7 +115,9 @@ describe('ComputeEngine', () => {
 			expect(finished.length).toBe(1);
 			expect(finished[0].packet.id).toBe('pkt-active');
 
-			// Suspended task is still there, untouched
+			// After auto-compaction (or removeCompletedTasks), only the
+			// suspended task remains.
+			engine.removeCompletedTasks();
 			expect(engine.taskCount).toBe(1);
 			expect(engine.suspendedTaskCount).toBe(1);
 		});
@@ -133,6 +140,55 @@ describe('ComputeEngine', () => {
 			const finished = engine.tick(100);
 			expect(finished.length).toBe(1);
 			expect(finished[0].phase).toBe('respond');
+		});
+	});
+
+	describe('multi-core parallelism', () => {
+		it('1 core, 4 tasks: each task gets 1/4 of cpuSpeed', () => {
+			const engine = new ComputeEngine(100, 100, 1); // 100 vHz, 1 core
+			for (let i = 0; i < 4; i++) engine.addTask(makePacket(`${i}`), 4);
+
+			// 100ms frame: budget per task = (1/4) * 100 * 0.1 = 2.5 cycles
+			engine.tick(100);
+			for (const t of engine.allTasks) {
+				expect(t.cyclesRemaining).toBeCloseTo(4 - 2.5, 5);
+			}
+		});
+
+		it('4 cores, 4 tasks: each task gets full cpuSpeed (true parallel)', () => {
+			const engine = new ComputeEngine(100, 100, 4); // 100 vHz, 4 cores
+			for (let i = 0; i < 4; i++) engine.addTask(makePacket(`${i}`), 4);
+
+			// 100ms frame: budget per task = full single-core = 100 * 0.1 = 10 cycles
+			// All 4 tasks finish in this single frame.
+			const finished = engine.tick(100);
+			expect(finished.length).toBe(4);
+		});
+
+		it('4 cores, 8 tasks: each task gets cpuSpeed * (4/8) = half', () => {
+			const engine = new ComputeEngine(100, 100, 4);
+			for (let i = 0; i < 8; i++) engine.addTask(makePacket(`${i}`), 4);
+
+			// Per task: min(1, 4/8) * 100 * 0.1 = 0.5 * 10 = 5 cycles
+			engine.tick(100);
+			for (const t of engine.allTasks) {
+				expect(t.cyclesRemaining).toBeCloseTo(4 - 5, 5); // -1 (overshoot)
+			}
+		});
+
+		it('cpuUtilization = M/C when undersaturated, 1.0 when saturated', () => {
+			// Undersaturated: 2 tasks on 4 cores
+			const engine1 = new ComputeEngine(100, 100, 4);
+			engine1.addTask(makePacket('a'), 100);
+			engine1.addTask(makePacket('b'), 100);
+			engine1.tick(100);
+			expect(engine1.cpuUtilization).toBeCloseTo(0.5, 5); // 2 of 4 cores
+
+			// Saturated: 8 tasks on 4 cores
+			const engine2 = new ComputeEngine(100, 100, 4);
+			for (let i = 0; i < 8; i++) engine2.addTask(makePacket(`${i}`), 100);
+			engine2.tick(100);
+			expect(engine2.cpuUtilization).toBeCloseTo(1.0, 5);
 		});
 	});
 
@@ -222,6 +278,7 @@ describe('ComputeEngine — budget model precision', () => {
 		engine.addTask(makePacket(), 1.6);
 		const finished = engine.tick(16);
 		expect(finished.length).toBe(1);
+		engine.removeCompletedTasks();
 		expect(engine.taskCount).toBe(0);
 	});
 
@@ -235,6 +292,7 @@ describe('ComputeEngine — budget model precision', () => {
 
 		finished = engine.tick(16); // budget=1.6, remaining=0
 		expect(finished.length).toBe(1);
+		engine.removeCompletedTasks();
 		expect(engine.taskCount).toBe(0);
 	});
 
@@ -251,6 +309,7 @@ describe('ComputeEngine — budget model precision', () => {
 		// Frame 2: budget=1.6, 2 tasks, each gets 0.8. remaining=0 each
 		finished = engine.tick(16);
 		expect(finished.length).toBe(2);
+		engine.removeCompletedTasks();
 		expect(engine.taskCount).toBe(0);
 	});
 });
@@ -398,14 +457,17 @@ describe('ComputeEngine — suspend/resume lifecycle', () => {
 		expect(engine.suspendedTaskCount).toBe(1);
 	});
 
-	it('resume task that was never suspended -> no crash', () => {
+	it('resume now wakes any task by id (used for both async-suspended and sync-waiting)', () => {
 		const engine = new ComputeEngine(100);
 		const id = engine.addTask(makePacket(), 10)!;
-		// Task is active, not suspended — resumeTask should do nothing
+		// resumeTask used to require the task be 'suspended', but the new
+		// contract supports the sync-mode waiting path too: a task whose
+		// cyclesRemaining was set to Infinity is woken by resumeTask. So
+		// calling it on an active task replaces its cost. This is the
+		// intended behavior — see compute.ts resumeTask docs.
 		expect(() => engine.resumeTask(id, 5)).not.toThrow();
-		// Task should still be active with original cost
 		const task = engine.findTaskByRequestId('ur-test');
-		expect(task!.cyclesRemaining).toBe(10);
+		expect(task!.cyclesRemaining).toBe(5);
 	});
 
 	it('suspended task survives across many ticks without being modified', () => {
@@ -462,6 +524,7 @@ describe('ComputeEngine — two-phase server simulation', () => {
 		expect(finished[0].phase).toBe('respond');
 
 		// Total lifecycle: 4 + 4 = 8 cycles across two phases
+		engine.removeCompletedTasks();
 		expect(engine.taskCount).toBe(0);
 	});
 

@@ -16,6 +16,13 @@ export abstract class GameNode {
 	totalProcessed: number = 0;
 	totalDropped: number = 0;
 
+	/**
+	 * Fired whenever this node refuses a packet (queue full, thread cap, no
+	 * matching rule, etc.). The sim wires this so the renderer can spawn a
+	 * floating bubble at the node. Set to null to disable.
+	 */
+	onDrop: ((nodeId: string) => void) | null = null;
+
 	constructor(def: NodeDef) {
 		this.def = def;
 		this.queue = new ProcessingQueue(
@@ -35,9 +42,10 @@ export abstract class GameNode {
 	/** Called when a packet finishes processing. Returns emit results. */
 	abstract onPacketProcessed(packet: Packet, edges: EdgeDef[]): EmitResult[];
 
-	/** Convenience: increment drop counter */
+	/** Convenience: increment drop counter + notify any listener. */
 	drop(): void {
 		this.totalDropped++;
+		this.onDrop?.(this.def.id);
 	}
 
 	// ─── Edge lookup helpers (shared by all node types) ───

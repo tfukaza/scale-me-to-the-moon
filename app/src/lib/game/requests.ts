@@ -14,6 +14,9 @@ export class RequestTracker {
 	totalBadLatency: number = 0;
 	latencySum: number = 0;
 
+	/** Reusable buffer for `checkTimeouts` — avoids per-tick allocation. */
+	private _timedOutBuf: UserRequest[] = [];
+
 	/** All active and recently-completed requests */
 	get allRequests(): readonly UserRequest[] {
 		return this.requests;
@@ -74,16 +77,24 @@ export class RequestTracker {
 		}
 	}
 
-	/** Check for timed-out requests */
-	checkTimeouts(): void {
+	/**
+	 * Check for timed-out requests. Returns a reusable read-only view of
+	 * the requests that flipped to `failed` on this tick (empty most ticks);
+	 * the sim layer fans them out to listeners. The buffer is reused across
+	 * calls — copy if you need to retain it past the next tick.
+	 */
+	checkTimeouts(): readonly UserRequest[] {
+		this._timedOutBuf.length = 0;
 		for (const req of this.requests) {
 			if (req.state !== 'waiting') continue;
 			if (this.gameTime - req.createdAt > req.timeout) {
 				req.state = 'failed';
 				req.completedAt = this.gameTime;
 				this.totalTimedOut++;
+				this._timedOutBuf.push(req);
 			}
 		}
+		return this._timedOutBuf;
 	}
 
 	/** Clean up old completed/failed requests */

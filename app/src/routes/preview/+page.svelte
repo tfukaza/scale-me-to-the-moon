@@ -77,6 +77,7 @@
 			<a href="/preview/server-popup" class="mockup-link">Server Popup (Advanced)</a>
 			<a href="/preview/server-popup-simple" class="mockup-link">Server Popup (Beginner)</a>
 		<a href="/preview/schema-editor" class="mockup-link">Schema Editor</a>
+		<a href="/preview/server-popup-node-ui" class="mockup-link">Server Popup (Node UI)</a>
 		</div>
 	</header>
 

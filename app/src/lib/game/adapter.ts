@@ -3,27 +3,37 @@ import { ADAPTER_BUFFER_MAX } from './types';
 
 export class Adapter {
 	readonly ip: string;
-	readonly speed: number; // bytes per second
+	speed: number; // bytes per second — mutable so the UI can tune it live
+	bufferMax: number; // packet count cap, also live-tunable
 	private sendBuffer: Packet[] = [];
 	private recvBuffer: Packet[] = [];
 	private sendBudget: number = 0;
 	private recvBudget: number = 0;
 
-	constructor(ip: string, speed: number) {
+	constructor(ip: string, speed: number, bufferMax: number = ADAPTER_BUFFER_MAX) {
 		this.ip = ip;
 		this.speed = speed;
+		this.bufferMax = bufferMax;
+	}
+
+	setSpeed(speed: number): void {
+		this.speed = speed;
+	}
+
+	setBufferMax(bufferMax: number): void {
+		this.bufferMax = bufferMax;
 	}
 
 	/** Enqueue packet for sending. Returns false if buffer full. */
 	enqueueSend(packet: Packet): boolean {
-		if (this.sendBuffer.length >= ADAPTER_BUFFER_MAX) return false;
+		if (this.sendBuffer.length >= this.bufferMax) return false;
 		this.sendBuffer.push(packet);
 		return true;
 	}
 
 	/** Accept packet from wire. Returns false if buffer full. */
 	receiveFromWire(packet: Packet): boolean {
-		if (this.recvBuffer.length >= ADAPTER_BUFFER_MAX) return false;
+		if (this.recvBuffer.length >= this.bufferMax) return false;
 		this.recvBuffer.push(packet);
 		return true;
 	}

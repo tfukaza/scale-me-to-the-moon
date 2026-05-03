@@ -1,0 +1,17 @@
+{
+  "name": "moonberry-mcp-dev",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Local MCP server for Moonberry Pi dev observability + control. Bridges Claude Code <-> running browser game over a localhost WebSocket.",
+  "type": "module",
+  "bin": {
+    "moonberry-mcp-dev": "./server.mjs"
+  },
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.4",
+    "ws": "^8.18.0"
+  }
+}

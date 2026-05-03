@@ -210,6 +210,144 @@ The overhead is intentionally small enough that beginners don't notice it, but a
 
 ---
 
+## Process Segment Execution
+
+When players design their own request-handling pipelines as node graphs (e.g., Trigger → Extract Fields → Build Query → Query DB → Send 200 OK), the system derives compute costs automatically from the process definition instead of using hardcoded `COMPUTE_COSTS` values.
+
+### Automatic segmentation at external-request nodes
+
+When a process contains a node that emits an external request (e.g., Query DB to a remote IP), that node is a **split point**. Nodes before the split form segment 1, nodes after form segment 2. Between segments, the compute task **hibernates** — consuming zero vHz (async mode) or blocking a thread (sync mode), exactly like `await queryDB()` in real code.
+
+```
+Trigger → Extract Fields → Build Query → [QUERY DB] → Send 200 OK
+         ╰──────────── Segment 1 ───────────────╯     ╰─ Segment 2 ─╯
+              (before external call)                   (after response)
+```
+
+### Per-node vHz cost
+
+Each process node type carries a small vHz cost:
+
+| Node Type | vHz Cost | Notes |
+|-----------|----------|-------|
+| Trigger | 0 | Match only, no compute |
+| Extract Fields (splitter) | 1 | Parse packet body |
+| Build Query (constructor) | 1 | Serialize fields into query |
+| Query DB (send, emit) | 1 | Serialize + send |
+| On Response (event) | 0 | Resume point, no compute |
+| Send Response | 1 | Build HTTP response |
+| Per-step overhead | +0.5 | Pipeline coordination (see above) |
+
+**Segment cost formula**: `sum(node costs) + (stepCount × 0.5)`
+
+### Worked example — Upload Blog Post
+
+```
+Trigger → Extract Fields → Build Query → [Query DB] → Send 200 OK
+         ╰──────────── Segment 1 ───────────────╯     ╰─ Segment 2 ─╯
+
+Segment 1: Trigger(0) + Extract(1) + Build(1) + QueryDB(1) + 4×0.5 overhead = 5 vHz cycles
+Segment 2: OnResponse(0) + Send200(1) + 2×0.5 overhead = 2 vHz cycles
+```
+
+### Execution mapping to ComputeEngine
+
+The segment model maps directly to the existing `ComputeEngine` API in `compute.ts`:
+
+1. Packet arrives matching trigger → `compute.addTask(packet, segment1Cost, 'parse')`
+2. Segment 1 finishes → emit query packet with correlation ID, `compute.suspendTask(taskId)`
+3. DB response arrives carrying correlation ID → `compute.resumeTask(taskId, segment2Cost, 'respond')`
+4. Segment 2 finishes → emit HTTP response
+
+No changes to the ComputeEngine class itself — the only difference is that segment costs are computed from the process graph rather than hardcoded.
+
+### Query correlation ID
+
+Each outbound query packet gets a unique **correlation ID** (e.g., `qcid-{taskId}-{segmentIdx}`) stamped into `PacketMeta`. This ID is opaque — never exposed to the player or the process UI. When a DB response arrives carrying this correlation ID, the server looks up which compute task to resume and which segment to start next.
+
+This mirrors how real async runtimes (tokio, libuv, etc.) use internal futures/handles to wake the correct coroutine when I/O completes. The correlation ID is the "future handle", and the DB response arriving is the "future resolving" that wakes the process.
+
+```
+Process A: Trigger → Extract → [Query DB1] → Transform → [Query DB2] → Send OK
+                                  │                         │
+                          emits qcid-7-1              emits qcid-7-2
+                                  │                         │
+                      DB1 response ─┘             DB2 response ─┘
+                      carries qcid-7-1            carries qcid-7-2
+                      → resume task-7             → resume task-7
+                        start segment 2             start segment 3
+```
+
+**What changes in ServerNode**:
+- `waitingTasks` map re-keyed from `userRequestId → taskId` to `queryCorrelationId → { taskId, nextSegmentIndex }`
+- Outbound query packets get a `queryCorrelationId` field in `PacketMeta`
+- `handleDbResponse` looks up by correlation ID instead of `userRequestId`
+- Multiple concurrent processes for the same user request each get independent correlation IDs
+
+### Multiple split points
+
+A process with N external calls produces N+1 segments:
+
+```
+Trigger → Extract → [Query DB1] → Transform → [Query DB2] → Send OK
+         ╰─ Seg 1 ─╯             ╰── Seg 2 ──╯             ╰ Seg 3 ╯
+```
+
+Three segments, two hibernation points. Each segment's cost is independently calculated from its constituent nodes.
+
+### Embedded DB (127.0.0.1) — no split
+
+When Query DB targets `127.0.0.1` (embedded DataStore), the read/write happens synchronously within the same compute tick. No external packet, no correlation ID, no hibernation. The entire process is a single segment:
+
+```
+Trigger → Extract → Build → Query DB(embedded) → Send OK
+         ╰─────────── Single segment ──────────────────╯
+```
+
+The embedded DB node still has its vHz cost (1 cycle), but the process never hibernates.
+
+### Animation in the process UI canvas
+
+Inside the process node-UI canvas, dot animation speed directly represents compute time:
+
+- Dot traversal time per segment = `segmentCost / cpuSpeed` seconds
+- Between segments (hibernation), the process canvas shows a "waiting" state — no dots move
+- Faster CPU = faster dot animation
+
+The animation is not cosmetic — it is a 1:1 representation of how long the virtual CPU takes to process each segment.
+
+### Per-process thread limit (trigger node)
+
+Each process trigger has a configurable **max threads** value (1–16). This controls how many concurrent instances of this process can execute simultaneously on the server's CPU.
+
+- **Low thread count** (e.g., 1–2): safe, each request gets full CPU attention, but throughput is limited. New requests queue up waiting for a free thread.
+- **High thread count** (e.g., 8–16): more parallelism, but all threads share the same vHz CPU budget. If `activeThreads × segmentCost > cpuBudget`, all threads slow down proportionally (CPU saturation). The server visibly grinds under load.
+
+This is the vertical scaling knob: the player is allocating how much of their server's capacity this process can consume. A 20 vHz CPU with 16 threads for a 5-cycle segment means each thread gets `20/16 = 1.25 cycles/frame` — which is below the 5-cycle cost, so each request takes ~4 frames instead of ~1. The player learns that more threads ≠ more throughput once the CPU saturates.
+
+The thread count maps directly to `ComputeEngine.maxSlots` (or a per-process subset of it). The trigger node in the process canvas displays this as an interactive +/- counter.
+
+### Thread instances and dot identity
+
+Each trigger invocation creates a **thread instance** identified by a UUID. This UUID is the identity of that request as it flows through the process pipeline:
+
+- When the trigger fires, a dot appears with a new UUID (e.g., `thread-a3f2`)
+- The dot carries this UUID as it moves through the pipeline
+- When it reaches a splitter node (e.g., Extract Fields), the single dot splits into N child dots — one per field. All child dots **inherit the parent's UUID**. They have different values (title, body, etc.) but belong to the same thread instance
+- When the child dots reach a constructor node (e.g., Build Query), the constructor waits until all N dots with the same UUID have arrived, then recombines them into a single dot. The UUID persists
+- The dot continues through the rest of the pipeline with the same UUID until the response is sent
+
+**Why UUIDs matter:**
+- **Recombination**: The constructor node needs to know which field dots belong together. Without UUIDs, fields from different concurrent requests could get mixed up
+- **Debugging**: The player can click a dot to see its UUID, trace it back to the original request, and understand the full lifecycle
+- **Metrics**: Per-thread latency tracking — how long from trigger to response for each UUID
+
+**Visual representation**: The process canvas shows one pipeline graph, but multiple concurrent flows of dots moving through it. Each flow is a thread instance. At high thread counts, the canvas fills with dots — some at the splitter, some at the DB query, some returning — giving the player an intuitive sense of concurrency and pipeline utilization.
+
+This is analogous to how stateless serverless functions work: one function definition, many concurrent invocations, each with its own request context.
+
+---
+
 ## Visual Representation
 
 On each server node, in addition to the existing queue bar:

@@ -3,6 +3,7 @@ import { Simulation } from '../game/simulation-v2';
 import { type Packet, type EdgeDef, getPacketColor, DISPLAY_TIME_SCALE } from '../game/types';
 import { snapToGrid, computePortPositions, type PortInfo } from '../game/grid';
 import { computeSimplePath, interpolatePolyline, offsetPolyline, segmentOffset, type Point } from '../game/polyline';
+import { loadSfx, playSfx } from '../audio/sfx';
 import type { FederatedPointerEvent } from 'pixi.js';
 
 const NODE_WIDTH = 160;
@@ -48,6 +49,46 @@ const statsStyle = new TextStyle({ fontFamily: FONT_HEADING, fontSize: 11, fill:
 const queueLabelStyle = new TextStyle({ fontFamily: FONT_HEADING, fontSize: 10, fill: COLORS.textDim });
 const edgeLabelStyle = new TextStyle({ fontFamily: FONT_HEADING, fontSize: 10, fill: COLORS.textDim });
 const portLabelStyle = new TextStyle({ fontFamily: FONT_HEADING, fontSize: 9, fill: COLORS.textDim });
+const bubbleStyle = new TextStyle({ fontFamily: FONT_HEADING, fontSize: 10, fontWeight: '700', fill: 0xffffff });
+
+/**
+ * Generic floating-bubble primitive. Used for adapter-drop notifications and
+ * fulfilled-request "200" notifications; can be extended for other transient
+ * events. Each bubble carries its own anchor + format function so spawn sites
+ * stay decoupled from the animation/coalescing code.
+ */
+interface Bubble {
+	container: Container;
+	bg: Graphics;
+	text: Text;
+	/** Coalesce key — drops within COALESCE_MS sharing this key bump count. */
+	key: string;
+	/** Per-frame anchor lookup. Returns null if the anchor went away. */
+	anchor: () => { x: number; y: number } | null;
+	/** Render label given the running coalesced count. */
+	formatLabel: (count: number) => string;
+	bgColor: number;
+	count: number;
+	/** ms since spawn (real time — bubbles ignore sim pause/timescale). */
+	age: number;
+}
+
+/** Status → bubble background color. 2xx green, 4xx orange, 5xx red. */
+function statusBubbleColor(status: number): number {
+	if (status >= 500) return BUBBLE_RED;
+	if (status >= 400) return BUBBLE_ORANGE;
+	return BUBBLE_GREEN;
+}
+
+/** Bubble visual constants — shared across drop / success / future variants. */
+const BUBBLE_TTL_MS = 900;          // total lifetime (in sim time)
+const BUBBLE_RISE_PX = 18;          // float-up distance over lifetime (world coords)
+const BUBBLE_PORT_OFFSET_Y = -14;   // drop bubbles start this far above the port
+const BUBBLE_COALESCE_MS = 250;     // bumps within this window merge into one bubble
+/** Vivid color palette — picked to read clearly against the white canvas. */
+const BUBBLE_RED = 0xef4444;        // drops, 5xx
+const BUBBLE_ORANGE = 0xf97316;     // 4xx
+const BUBBLE_GREEN = 0x22c55e;      // 2xx
 
 export class GameRenderer {
 	private app: Application;
@@ -75,6 +116,10 @@ export class GameRenderer {
 	private dotPool: Container[] = [];
 	private dotPoolIndex = 0;
 
+	/** Floating notification bubbles (adapter drops, request fulfillments, ...) */
+	private bubbleContainer: Container = new Container();
+	private bubbles: Bubble[] = [];
+
 	private dragging: string | null = null;
 	private dragOffset = { x: 0, y: 0 };
 	private pointerDownPos = { x: 0, y: 0 };
@@ -98,7 +143,9 @@ export class GameRenderer {
 	/** Time control: 0 = paused, 1 = normal, 2 = fast, 4 = faster */
 	timeScale = 1;
 
-	onStats: ((stats: { served: number; active: number; avgLatency: number; timedOut: number; dropped: number; badLatency: number }) => void) | null = null;
+	onStats: ((stats: { served: number; active: number; avgLatency: number; timedOut: number; dropped: number; badLatency: number; currentGeneratedRps: number }) => void) | null = null;
+	/** Optional per-frame hook for agent simulation (Phase D — agent-driven scenarios). */
+	onAgentTick: ((scaledDtMs: number) => void) | null = null;
 	onNodeSelect: ((nodeId: string | null) => void) | null = null;
 	onNodeDoubleClick: ((nodeId: string) => void) | null = null;
 
@@ -127,6 +174,21 @@ export class GameRenderer {
 		this.worldContainer.addChild(this.portGraphics);
 		this.buildPorts();
 		this.recomputePorts();
+		// Notification bubbles float above everything else
+		this.worldContainer.addChild(this.bubbleContainer);
+
+		// Subscribe to sim events. Re-bound on scenario reload because
+		// +page.svelte builds a new GameRenderer + Simulation each time.
+		this.sim.onAdapterDrop = (edgeId, role) => this.spawnDropBubble(edgeId, role);
+		this.sim.onNodeDrop = (nodeId) => this.spawnNodeDropBubble(nodeId);
+		this.sim.onRequestFulfilled = (nodeId, status) => this.spawnRequestBubble(nodeId, status);
+		this.sim.onRequestTimeout = (nodeId) => this.spawnTimeoutBubble(nodeId);
+
+		// Preload notification sounds. Idempotent across renderer rebuilds
+		// (scenario switches), and silent if any asset is missing.
+		void loadSfx('200_notif', '/sounds/200_notif.mp3');
+		void loadSfx('404', '/sounds/404.mp3');
+		void loadSfx('error', '/sounds/error.mp3');
 
 		// Initialize camera to frame all nodes
 		this.zoomToFit();
@@ -137,13 +199,30 @@ export class GameRenderer {
 
 		this.tickerFn = () => {
 			const now = performance.now();
-			const rawDt = this.lastTime === 0 ? 16 : now - this.lastTime;
+			let rawDt = this.lastTime === 0 ? 16 : now - this.lastTime;
 			this.lastTime = now;
+
+			// Browsers throttle requestAnimationFrame when the tab is hidden,
+			// then deliver one huge accumulated dt on resume. That dt would
+			// advance the sim by seconds in a single frame, saturating
+			// every buffer in sight (visible as "ghost drops" right after
+			// switching back to the tab). Cap the per-frame raw dt to ~64ms
+			// — agents and packets still advance smoothly when visible, and
+			// after a long away period we just drop the missing wall-clock
+			// time on the floor instead of dumping it into the sim at once.
+			if (rawDt > 64) rawDt = 64;
 
 			const dt = rawDt * this.timeScale;
 			if (dt > 0) {
 				this.sim.update(dt);
+				// Drive the agent system on the same scaled clock as the sim,
+				// so pause/speed controls + popup-open slowdown all apply.
+				this.onAgentTick?.(dt);
 			}
+			// Bubbles tick on sim time so they speed up / slow down / freeze
+			// in lockstep with the simulation (e.g. while paused, a bubble
+			// holds at its current pose; at 4× speed it floats away faster).
+			this.updateBubbles(dt);
 			this.updateInertia();
 			this.applyCamera();
 			this.render(); // always render so dragging/selection works while paused
@@ -811,6 +890,168 @@ export class GameRenderer {
 		}
 	}
 
+	/**
+	 * Generic spawn: coalesce into a same-key bubble if one is still young,
+	 * otherwise create a new one. Returns true if a fresh bubble was
+	 * created, false if it merged into an existing one — callers use this
+	 * to gate one-shot side effects (sound, haptics) on visible spawns.
+	 */
+	private spawnBubble(opts: {
+		key: string;
+		anchor: () => { x: number; y: number } | null;
+		formatLabel: (count: number) => string;
+		bgColor: number;
+	}): boolean {
+		for (let i = this.bubbles.length - 1; i >= 0; i--) {
+			const b = this.bubbles[i];
+			if (b.key === opts.key && b.age < BUBBLE_COALESCE_MS) {
+				b.count++;
+				b.age = 0;
+				this.redrawBubble(b);
+				return false;
+			}
+		}
+
+		const c = new Container();
+		const bg = new Graphics();
+		const text = new Text({ text: '', style: bubbleStyle });
+		text.anchor.set(0.5, 0.5);
+		c.addChild(bg);
+		c.addChild(text);
+		this.bubbleContainer.addChild(c);
+
+		const bubble: Bubble = {
+			container: c, bg, text,
+			key: opts.key, anchor: opts.anchor,
+			formatLabel: opts.formatLabel, bgColor: opts.bgColor,
+			count: 1, age: 0,
+		};
+		this.redrawBubble(bubble);
+		this.bubbles.push(bubble);
+		return true;
+	}
+
+	/**
+	 * Drop bubble at a node that refused a packet (queue full, thread cap,
+	 * no routing match, etc.). Anchors top-left of the node so it doesn't
+	 * collide with the top-right success/timeout bubbles.
+	 */
+	private spawnNodeDropBubble(nodeId: string): void {
+		const wasNew = this.spawnBubble({
+			key: `nodeDrop:${nodeId}`,
+			anchor: () => {
+				const c = this.nodeContainers.get(nodeId);
+				return c ? { x: c.x - NODE_WIDTH / 2 + 8, y: c.y - NODE_HEIGHT / 2 + 8 } : null;
+			},
+			formatLabel: (n) => (n === 1 ? 'Drop' : `${n} Drop`),
+			bgColor: BUBBLE_RED,
+		});
+		if (wasNew) playSfx('error');
+	}
+
+	/** Drop bubble at the adapter port that refused a packet. */
+	private spawnDropBubble(edgeId: string, role: 'from' | 'to'): void {
+		const portKey = `${edgeId}-${role}`;
+		const wasNew = this.spawnBubble({
+			key: `drop:${portKey}`,
+			anchor: () => {
+				const p = this.portContainers.get(portKey);
+				return p ? { x: p.x, y: p.y + BUBBLE_PORT_OFFSET_Y } : null;
+			},
+			formatLabel: (n) => `${n} Drop`,
+			bgColor: BUBBLE_RED,
+		});
+		if (wasNew) playSfx('error');
+	}
+
+	/**
+	 * Success bubble at the top-right of the node that just received a
+	 * fulfilled response (the internet node, in practice). Coalesces by
+	 * status so 200s and 404s in the same burst stay separate. Plays the
+	 * notification sound only when a *new* bubble appears — within a
+	 * coalesce window, the sound is suppressed alongside the visual.
+	 */
+	private spawnRequestBubble(nodeId: string, status: number): void {
+		const wasNew = this.spawnBubble({
+			key: `ok:${nodeId}:${status}`,
+			anchor: () => {
+				const c = this.nodeContainers.get(nodeId);
+				return c ? { x: c.x + NODE_WIDTH / 2 - 8, y: c.y - NODE_HEIGHT / 2 + 8 } : null;
+			},
+			formatLabel: (n) => (n === 1 ? `${status}` : `${n}× ${status}`),
+			bgColor: statusBubbleColor(status),
+		});
+		if (wasNew) {
+			if (status >= 200 && status < 300) playSfx('200_notif');
+			else if (status >= 400 && status < 500) playSfx('404');
+		}
+	}
+
+	/**
+	 * Timeout bubble at the internet node — fires when a user gives up
+	 * waiting for a response. Reuses the 404 sound for now (no dedicated
+	 * timeout sfx yet). Coalesces so a burst becomes "5× Timeout".
+	 */
+	private spawnTimeoutBubble(nodeId: string): void {
+		const wasNew = this.spawnBubble({
+			key: `timeout:${nodeId}`,
+			anchor: () => {
+				const c = this.nodeContainers.get(nodeId);
+				return c ? { x: c.x + NODE_WIDTH / 2 - 8, y: c.y - NODE_HEIGHT / 2 + 8 } : null;
+			},
+			formatLabel: (n) => (n === 1 ? 'Timeout' : `${n}× Timeout`),
+			bgColor: BUBBLE_RED,
+		});
+		if (wasNew) playSfx('404');
+	}
+
+	private redrawBubble(b: Bubble): void {
+		b.text.text = b.formatLabel(b.count);
+		const padX = 7;
+		const padY = 3;
+		const w = b.text.width + padX * 2;
+		const h = b.text.height + padY * 2;
+		// Pill shape: corner radius = half the height makes the ends fully
+		// rounded regardless of label length.
+		const radius = h / 2;
+
+		b.bg.clear();
+		b.bg.roundRect(-w / 2, -h / 2, w, h, radius);
+		b.bg.fill({ color: b.bgColor });
+	}
+
+	/**
+	 * Animate active bubbles: float up, fade out, retire when expired.
+	 * In-place compaction (writeIdx) keeps the array allocation-free.
+	 * Driven by sim-time dt so pause/timescale carry through.
+	 */
+	private updateBubbles(simDtMs: number): void {
+		if (this.bubbles.length === 0) return;
+
+		let writeIdx = 0;
+		for (let i = 0; i < this.bubbles.length; i++) {
+			const b = this.bubbles[i];
+			b.age += simDtMs;
+
+			const anchor = b.age < BUBBLE_TTL_MS ? b.anchor() : null;
+			if (!anchor) {
+				// Expired or anchor went away (scenario reload edge case).
+				this.bubbleContainer.removeChild(b.container);
+				b.container.destroy({ children: true });
+				continue;
+			}
+
+			const t = b.age / BUBBLE_TTL_MS;
+			b.container.x = anchor.x;
+			b.container.y = anchor.y - BUBBLE_RISE_PX * t;
+			// Hold full opacity for the first 70%, fade over the last 30%.
+			b.container.alpha = t < 0.7 ? 1 : 1 - (t - 0.7) / 0.3;
+
+			this.bubbles[writeIdx++] = b;
+		}
+		this.bubbles.length = writeIdx;
+	}
+
 	private updateNodeStats(): void {
 		for (const node of this.sim.nodes) {
 			const text = this.nodeStatTexts.get(node.id);
@@ -892,6 +1133,7 @@ export class GameRenderer {
 			timedOut: this.sim.totalTimedOut,
 			dropped: this.sim.totalDropped,
 			badLatency: this.sim.totalBadLatency,
+			currentGeneratedRps: this.sim.currentGeneratedRps,
 		});
 	}
 

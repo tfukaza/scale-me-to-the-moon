@@ -1,5 +1,15 @@
 import type { PacketMeta, RoutingRule, EdgeDef } from './types';
 
+/**
+ * Loopback IP for the embedded DataStore.
+ *
+ * When a routing rule's action.targetIp matches this, the server performs
+ * the DataStore op synchronously within the same compute tick, with no
+ * external packet, no correlation ID, and no hibernation. See
+ * docs/compute-model.md §"Embedded DB (127.0.0.1) — no split".
+ */
+export const LOOPBACK_IP = '127.0.0.1';
+
 export interface RouteTarget {
 	edgeId: string;
 	side: 'from' | 'to';

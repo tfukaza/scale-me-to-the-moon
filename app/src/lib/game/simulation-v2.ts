@@ -11,6 +11,7 @@ import { StatsCollector } from './stats';
 import { GameNode, type EmitResult } from './nodes/base';
 import { ServerNode } from './nodes/server';
 import { createNode } from './nodes/index';
+import { logEvent } from '../dev/event-log';
 
 const NET_TICK = 100;
 
@@ -37,6 +38,149 @@ export class Simulation {
 
 	get requestsPerSecond(): number { return this.userManager.rpsMultiplier; }
 	set requestsPerSecond(rps: number) { this.userManager.rpsMultiplier = Math.max(0.1, rps); }
+
+	/** Empirically measured request emission rate (req/sec). */
+	get currentGeneratedRps(): number { return this.userManager.currentRps; }
+
+	/**
+	 * Read access to a GameNode instance by its NodeDef id. Used by UI layers
+	 * (e.g. NodePopup) that need to inspect richer node state beyond NodeStats —
+	 * for example, ServerNode.compute.allTasks for live-dot animation.
+	 */
+	getGameNode(nodeId: string): GameNode | null {
+		return this.gameNodes.get(nodeId) ?? null;
+	}
+
+	/**
+	 * Fired when a response packet arrives at the internet node — i.e. when
+	 * the request initiated by `requestId` has completed its round-trip.
+	 * Used by the agent-prototype RequestBridge (Phase C) to resolve the
+	 * agent's pending RequestHandle. Set to null to disable.
+	 */
+	onResponseArrival: ((requestId: string, packet: Packet) => void) | null = null;
+
+	/**
+	 * Fired whenever an adapter (per-edge NIC) refuses a packet because its
+	 * send or recv buffer is full. The renderer uses this to spawn a
+	 * floating "N Drop" bubble at the port. Call site is fire-and-forget;
+	 * exceptions in the listener must not break sim ticks.
+	 */
+	onAdapterDrop: ((edgeId: string, role: 'from' | 'to') => void) | null = null;
+
+	/**
+	 * Fired whenever a GameNode itself refuses a packet (queue full, thread
+	 * cap exceeded, no matching routing rule, etc.) — i.e. an in-node drop,
+	 * distinct from the wire-level adapter drops above. Renderer uses this
+	 * to spawn a "Drop" bubble anchored at the node.
+	 */
+	onNodeDrop: ((nodeId: string) => void) | null = null;
+
+	/**
+	 * Fired when a response packet completes its round-trip and arrives at
+	 * the internet node — i.e. the user got an answer. The renderer uses
+	 * this to spawn a green "200" bubble on the internet node corner.
+	 */
+	onRequestFulfilled: ((nodeId: string, httpStatus: number) => void) | null = null;
+
+	/**
+	 * Fired when a user request gives up waiting (timeout > deadline). The
+	 * renderer anchors a "Timeout" bubble at the internet node, since that's
+	 * where the user "lives" in this model.
+	 */
+	onRequestTimeout: ((nodeId: string) => void) | null = null;
+
+	/** Cached internet→server edge id (resolved once). */
+	private cachedInternetEdgeId: string | null = null;
+	/** Cached internet node id (resolved once). */
+	private cachedInternetNodeId: string | null = null;
+
+	private getInternetNodeId(): string | null {
+		if (this.cachedInternetNodeId) return this.cachedInternetNodeId;
+		const internetNode = this.nodes.find((n) => n.type === 'internet');
+		this.cachedInternetNodeId = internetNode?.id ?? null;
+		return this.cachedInternetNodeId;
+	}
+
+	/** Resolve the outbound edge from the internet node, skipping CDN if any. */
+	private getInternetEdgeId(): string | null {
+		if (this.cachedInternetEdgeId) return this.cachedInternetEdgeId;
+		const internetNode = this.nodes.find((n) => n.type === 'internet');
+		if (!internetNode) return null;
+		const edge = this.edges.find((e) => {
+			if (e.from !== internetNode.id) return false;
+			const toNode = this.nodeMap.get(e.to);
+			return toNode?.type !== 'cdn';
+		}) ?? this.edges.find((e) => e.from === internetNode.id);
+		if (!edge) return null;
+		this.cachedInternetEdgeId = edge.id;
+		return edge.id;
+	}
+
+	/**
+	 * Public seam for traffic sources (UserManager today, AgentSimulation
+	 * tomorrow) to inject a new request packet onto the internet→server edge.
+	 *
+	 * `meta.userRequestId` will be overwritten with `requestId`. Callers
+	 * choose their own id namespace (e.g. `user-N`, `agent-N`). Returns
+	 * true if the packet was admitted to the adapter, false if the buffer
+	 * was full (the global drop counter is incremented automatically).
+	 */
+	emitRequest(meta: PacketMeta, requestId: string): boolean {
+		const edgeId = this.getInternetEdgeId();
+		if (!edgeId) return false;
+		const stampedMeta: PacketMeta = { ...meta, userRequestId: requestId };
+		const size = getPacketSize(stampedMeta.requestType, stampedMeta.purpose);
+		const pkt: Packet = {
+			id: `pkt-${requestId}`,
+			edgeId,
+			progress: 0,
+			direction: 'forward',
+			size,
+			meta: stampedMeta,
+		};
+		const edgeAdapters = this.adapters.get(edgeId);
+		if (!edgeAdapters || !edgeAdapters.from.enqueueSend(pkt)) {
+			this.globalDropped++;
+			if (edgeAdapters) this.onAdapterDrop?.(edgeId, 'from');
+			logEvent('adapter.buffer_full', 'warn', {
+				edgeId, role: 'from', requestId, endpoint: stampedMeta.endpoint,
+			});
+			return false;
+		}
+		return true;
+	}
+
+	/**
+	 * Live-tune an edge adapter's bytes/sec speed. Mutates both the running
+	 * Adapter (so subsequent ticks use the new budget cap) and the EdgeDef
+	 * (so any UI reading from `sim.edges` re-derives the new value).
+	 */
+	setEdgeAdapterSpeed(edgeId: string, role: 'from' | 'to', speed: number): void {
+		const edgeAdapters = this.adapters.get(edgeId);
+		if (!edgeAdapters) return;
+		(role === 'from' ? edgeAdapters.from : edgeAdapters.to).setSpeed(speed);
+		const edge = this.edges.find((e) => e.id === edgeId);
+		if (edge) {
+			if (role === 'from') edge.fromAdapterSpeed = speed;
+			else edge.toAdapterSpeed = speed;
+		}
+	}
+
+	/**
+	 * Live-tune an edge adapter's per-instance buffer cap (packets). Mirrors
+	 * setEdgeAdapterSpeed — updates both the running Adapter and the EdgeDef
+	 * so the UI re-derives the new value on next read.
+	 */
+	setEdgeAdapterBuffer(edgeId: string, role: 'from' | 'to', bufferMax: number): void {
+		const edgeAdapters = this.adapters.get(edgeId);
+		if (!edgeAdapters) return;
+		(role === 'from' ? edgeAdapters.from : edgeAdapters.to).setBufferMax(bufferMax);
+		const edge = this.edges.find((e) => e.id === edgeId);
+		if (edge) {
+			if (role === 'from') edge.fromAdapterBufferMax = bufferMax;
+			else edge.toAdapterBufferMax = bufferMax;
+		}
+	}
 
 	// ─── Subsystems ───
 	private gameNodes: Map<string, GameNode> = new Map();
@@ -70,17 +214,22 @@ export class Simulation {
 		for (const n of this.nodes) this.nodeMap.set(n.id, n);
 		for (const e of this.edges) this.edgeMap.set(e.id, e);
 
-		// Create game node instances
+		// Create game node instances. Wire each node's `onDrop` to fan out
+		// to our `onNodeDrop` listener — the bound closure captures `this`
+		// once at construction; `node.drop()` checks for null so unbound
+		// calls (in tests) are still safe.
 		for (const nodeDef of this.nodes) {
 			const node = createNode(nodeDef);
+			node.onDrop = (id) => this.onNodeDrop?.(id);
 			this.gameNodes.set(nodeDef.id, node);
 		}
 
-		// Create adapters per edge
+		// Create adapters per edge — `Adapter` falls back to ADAPTER_BUFFER_MAX
+		// when bufferMax is undefined, so per-edge overrides are opt-in.
 		for (const edge of this.edges) {
 			this.adapters.set(edge.id, {
-				from: new Adapter(edge.fromAdapterIp, edge.fromAdapterSpeed),
-				to: new Adapter(edge.toAdapterIp, edge.toAdapterSpeed),
+				from: new Adapter(edge.fromAdapterIp, edge.fromAdapterSpeed, edge.fromAdapterBufferMax),
+				to: new Adapter(edge.toAdapterIp, edge.toAdapterSpeed, edge.toAdapterBufferMax),
 			});
 		}
 
@@ -101,8 +250,17 @@ export class Simulation {
 		// 1. Users generate requests
 		this.spawnRequests(dt);
 
-		// 2. Check timeouts
-		this.tracker.checkTimeouts();
+		// 2. Check timeouts — fan each one out to listeners. The buffer is
+		//    reused by the tracker, so don't retain it past this loop.
+		const timedOut = this.tracker.checkTimeouts();
+		if (timedOut.length > 0 && this.onRequestTimeout) {
+			const internetId = this.getInternetNodeId();
+			if (internetId) {
+				for (let i = 0; i < timedOut.length; i++) {
+					this.onRequestTimeout(internetId);
+				}
+			}
+		}
 
 		// 3. Move packets along wires (smooth, every frame)
 		const arrivedPackets = this.transport.tick(dt, this.edges);
@@ -144,35 +302,16 @@ export class Simulation {
 	// ─── Request spawning ───
 
 	private spawnRequests(dt: number): void {
-		// Find the edge from internet (skip CDN)
-		const internetNode = this.nodes.find((n) => n.type === 'internet');
-		if (!internetNode) return;
-		const internetEdge = this.edges.find((e) => {
-			if (e.from !== internetNode.id) return false;
-			const toNode = this.nodes.find((n) => n.id === e.to);
-			return toNode?.type !== 'cdn';
-		}) ?? this.edges.find((e) => e.from === internetNode.id);
-		if (!internetEdge) return;
+		// Agent-driven scenarios route their own traffic via Simulation.emitRequest
+		// from outside this method. Skip UserManager entirely for them.
+		if (this.scenario.agentDriven) return;
 
-		const newRequests = this.userManager.tick(dt, this.scenario, this.tracker, internetEdge.id);
+		const edgeId = this.getInternetEdgeId();
+		if (!edgeId) return;
 
+		const newRequests = this.userManager.tick(dt, this.scenario, this.tracker, edgeId);
 		for (const { meta, requestId } of newRequests) {
-			const size = getPacketSize(meta.requestType, meta.purpose);
-			const pkt: Packet = {
-				id: `pkt-${requestId}`,
-				edgeId: internetEdge.id,
-				progress: 0,
-				direction: 'forward',
-				size,
-				meta,
-			};
-
-			// Enqueue to internet's send adapter
-			const edgeAdapters = this.adapters.get(internetEdge.id);
-			if (edgeAdapters && !edgeAdapters.from.enqueueSend(pkt)) {
-				// Buffer full — drop
-				this.globalDropped++;
-			}
+			this.emitRequest(meta, requestId);
 		}
 	}
 
@@ -206,9 +345,15 @@ export class Simulation {
 		if (!edgeAdapters) return;
 
 		// Forward packets arrive at 'to' adapter, reverse at 'from' adapter
-		const adapter = pkt.direction === 'forward' ? edgeAdapters.to : edgeAdapters.from;
+		const role: 'from' | 'to' = pkt.direction === 'forward' ? 'to' : 'from';
+		const adapter = role === 'to' ? edgeAdapters.to : edgeAdapters.from;
 		if (!adapter.receiveFromWire(pkt)) {
 			this.globalDropped++;
+			this.onAdapterDrop?.(pkt.edgeId, role);
+			logEvent('adapter.buffer_full', 'warn', {
+				edgeId: pkt.edgeId, role, purpose: pkt.meta.purpose,
+				requestId: pkt.meta.userRequestId, phase: 'recv',
+			});
 		}
 	}
 
@@ -222,6 +367,9 @@ export class Simulation {
 		// Special case: internet node receives responses → fulfill request
 		if (node.def.type === 'internet' && pkt.meta.purpose === 'response' && pkt.meta.httpStatus) {
 			this.tracker.fulfill(pkt.meta.userRequestId, this.scenario.userProfiles);
+			// Fan out to anyone listening (Phase C: agent RequestBridge).
+			this.onResponseArrival?.(pkt.meta.userRequestId, pkt);
+			this.onRequestFulfilled?.(nodeId, pkt.meta.httpStatus);
 			return;
 		}
 
@@ -293,12 +441,19 @@ export class Simulation {
 		};
 
 		// Choose which adapter to send through based on direction
-		const adapter = result.direction === 'forward' ? edgeAdapters.from : edgeAdapters.to;
+		const role: 'from' | 'to' = result.direction === 'forward' ? 'from' : 'to';
+		const adapter = role === 'from' ? edgeAdapters.from : edgeAdapters.to;
 		if (!adapter.enqueueSend(pkt)) {
 			// Adapter buffer full — drop
 			const node = this.gameNodes.get(sourceNodeId);
 			if (node) node.drop();
 			else this.globalDropped++;
+			this.onAdapterDrop?.(result.edgeId, role);
+			logEvent('adapter.buffer_full', 'warn', {
+				edgeId: result.edgeId, role, sourceNodeId,
+				purpose: result.meta.purpose, requestId: result.meta.userRequestId,
+				phase: 'emit',
+			});
 		}
 	}
 

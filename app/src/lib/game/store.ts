@@ -1,4 +1,5 @@
 import type { DataEntry } from './types';
+import { logEvent } from '../dev/event-log';
 
 export type EvictionPolicy = 'fifo' | 'lru';
 
@@ -27,7 +28,13 @@ export class DataStore {
 		while (this.usedBytes + size > this.maxBytes && this.entries.length > 0) {
 			// Both FIFO and LRU evict from front (index 0)
 			// LRU works because read() moves accessed entries to the end
-			this.entries.shift();
+			const evicted = this.entries.shift()!;
+			logEvent('store.evicted', 'info', {
+				key: evicted.key, size: evicted.size,
+				policy: this.evictionPolicy,
+				causeKey: key, causeSize: size,
+				usedAfter: this.usedBytes,
+			});
 		}
 
 		this.entries.push({ key, size });

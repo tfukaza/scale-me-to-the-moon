@@ -1,9 +1,11 @@
-import type { Packet, PacketMeta, NodeDef, EdgeDef } from '../types';
-import { RoutingEngine } from '../routing';
+import type { Packet, PacketMeta, NodeDef, EdgeDef, RoutingRule, HttpStatus } from '../types';
+import { DEFAULT_MAX_THREADS } from '../types';
+import { RoutingEngine, LOOPBACK_IP } from '../routing';
 import { ConnectionPool } from '../pool';
 import { DataStore } from '../store';
 import { ComputeEngine, COMPUTE_COSTS, type ComputeTask } from '../compute';
 import { GameNode, type EmitResult } from './base';
+import { logEvent } from '../../dev/event-log';
 
 /**
  * Server node — application server with virtual CPU (vHz) compute model.
@@ -34,8 +36,21 @@ export class ServerNode extends GameNode {
 	/**
 	 * Tasks waiting for a DB response. Keyed by userRequestId so we can
 	 * find the task when the response arrives.
+	 *
+	 * Future (process segment model): will be re-keyed by queryCorrelationId
+	 * instead of userRequestId, enabling multiple concurrent queries per process
+	 * and multiple processes per user request. See docs/compute-model.md
+	 * "Query correlation ID" section.
 	 */
 	private waitingTasks: Map<string, string> = new Map(); // userRequestId → taskId
+
+	/**
+	 * Per-rule active task counter. Enforces RoutingRule.maxThreads — when a
+	 * request matches a rule whose active count is already at the cap, the
+	 * packet is dropped instead of admitted. Decrements on task completion.
+	 * See docs/compute-model.md §"Per-process thread limit (trigger node)".
+	 */
+	private activeByRuleId: Map<string, number> = new Map();
 
 	constructor(def: NodeDef) {
 		super(def);
@@ -47,6 +62,7 @@ export class ServerNode extends GameNode {
 		this.compute = new ComputeEngine(
 			def.cpuSpeed ?? 50,
 			def.maxQueueSize, // max concurrent tasks = queue size
+			def.coreCount ?? 1,
 		);
 
 		// Connection pools
@@ -56,8 +72,12 @@ export class ServerNode extends GameNode {
 			}
 		}
 
-		// Embedded data store
-		this.store = def.maxStoreBytes ? new DataStore(def.maxStoreBytes, 'fifo') : null;
+		// Embedded data store. Eviction policy defaults to FIFO for legacy
+		// scenarios; agent-driven scenarios with frequently-read foundational
+		// records (Moonberry Pi blogger entries) should opt into LRU.
+		this.store = def.maxStoreBytes
+			? new DataStore(def.maxStoreBytes, def.evictionPolicy ?? 'fifo')
+			: null;
 	}
 
 	/**
@@ -79,18 +99,58 @@ export class ServerNode extends GameNode {
 			return this.handleDbResponse(packet);
 		}
 
-		// Phase 1: new request — add to compute engine with parse cost
-		let computeCost = COMPUTE_COSTS.parseRequest;
+		// Pre-match the rule so we can (a) enforce the per-rule thread cap and
+		// (b) size the compute cost correctly. Embedded loopback paths run as a
+		// single segment within one tick, so the full segment cost is charged
+		// up front. See docs/compute-model.md §"Embedded DB" and §"Per-process
+		// thread limit".
+		const previewRule = this.router.match(packet.meta);
 
-		// Direct connection mode adds setup overhead
-		if (this.connectionMode === 'direct') {
-			computeCost += COMPUTE_COSTS.connectionSetup;
+		// Enforce the rule's per-process thread cap (RoutingRule.maxThreads).
+		// At capacity → drop. Phase 1 doesn't queue across the cap.
+		if (previewRule) {
+			const cap = previewRule.maxThreads ?? DEFAULT_MAX_THREADS;
+			const active = this.activeByRuleId.get(previewRule.id) ?? 0;
+			if (active >= cap) {
+				logEvent('server.thread_cap_drop', 'warn', {
+					nodeId: this.def.id, ruleId: previewRule.id,
+					active, cap, requestId: packet.meta.userRequestId,
+				});
+				this.drop();
+				return false;
+			}
 		}
 
-		const taskId = this.compute.addTask(packet, computeCost, 'parse');
+		const isLoopback = previewRule?.action.targetIp === LOOPBACK_IP;
+
+		let computeCost: number;
+		if (isLoopback) {
+			computeCost =
+				COMPUTE_COSTS.parseRequest +
+				COMPUTE_COSTS.embeddedStoreOp +
+				COMPUTE_COSTS.buildResponse;
+		} else {
+			// Future (process segment model): this becomes segment 1 cost, derived
+			// from the process node graph. See docs/compute-model.md "Process Segment Execution".
+			computeCost = COMPUTE_COSTS.parseRequest;
+			if (this.connectionMode === 'direct') {
+				computeCost += COMPUTE_COSTS.connectionSetup;
+			}
+		}
+
+		const taskId = this.compute.addTask(packet, computeCost, 'parse', previewRule?.id);
 		if (taskId === null) {
+			logEvent('server.compute_full', 'warn', {
+				nodeId: this.def.id, ruleId: previewRule?.id,
+				maxSlots: this.compute.maxSlots, taskCount: this.compute.taskCount,
+				requestId: packet.meta.userRequestId,
+			});
 			this.drop();
 			return false;
+		}
+
+		if (previewRule) {
+			this.activeByRuleId.set(previewRule.id, (this.activeByRuleId.get(previewRule.id) ?? 0) + 1);
 		}
 		return true;
 	}
@@ -122,7 +182,59 @@ export class ServerNode extends GameNode {
 			}
 		}
 
+		// Compute.tick() left finished tasks in place so routePacket /
+		// buildResponse could transition them (suspend for async hibernation,
+		// or set cyclesRemaining = Infinity for sync waiting). Now compact
+		// out anything still flagged as completed-and-untouched (loopback
+		// returns, respond-phase finishers).
+		this.compute.removeCompletedTasks();
+
+		// Reconcile the per-rule active counter against live engine state.
+		// Tasks that have left the engine (finished or unwound) free their
+		// slot here. Doing it as a sweep avoids subtle bugs where a phase
+		// transition or hibernation path forgets to decrement explicitly.
+		this.reconcileActiveByRule();
+
 		return allEmits;
+	}
+
+	/** Rebuild activeByRuleId from the engine's current task list. */
+	private reconcileActiveByRule(): void {
+		this.activeByRuleId.clear();
+		for (const task of this.compute.allTasks) {
+			if (task.ruleId) {
+				this.activeByRuleId.set(task.ruleId, (this.activeByRuleId.get(task.ruleId) ?? 0) + 1);
+			}
+		}
+	}
+
+	/**
+	 * Replace the server's routing rules at runtime. Updates the underlying
+	 * RoutingEngine so subsequent matches use the new rules, and mutates
+	 * `def.routingRules` so external readers (UI, stats) see the same state.
+	 *
+	 * Without this, `node.routingRules = newRules` on the NodeDef alone
+	 * leaves the RoutingEngine pointing at the original array — any change
+	 * (including the per-process thread count) would have no effect on the
+	 * running simulation.
+	 */
+	setRoutingRules(rules: RoutingRule[]): void {
+		this.def.routingRules = rules;
+		this.router.setRules(rules);
+	}
+
+	/** Update the per-core CPU speed at runtime (player-adjustable). */
+	setCpuSpeed(vHz: number): void {
+		const clamped = Math.max(1, Math.floor(vHz));
+		this.def.cpuSpeed = clamped;
+		this.compute.cpuSpeed = clamped;
+	}
+
+	/** Update the core count at runtime — enables true parallel execution. */
+	setCoreCount(cores: number): void {
+		const clamped = Math.max(1, Math.floor(cores));
+		this.def.coreCount = clamped;
+		this.compute.coreCount = clamped;
 	}
 
 	/** Release a connection pool slot (called by simulation when response arrives) */
@@ -138,6 +250,15 @@ export class ServerNode extends GameNode {
 		if (!rule) {
 			this.drop();
 			return [];
+		}
+
+		// Embedded-DB loopback: the rule targets this server's own DataStore.
+		// Run the store op + response synthesis synchronously in one tick.
+		// Do NOT route through the external-DB code path below — that would
+		// bump the connection pool, populate waitingTasks, and try to
+		// hibernate, none of which apply to loopback. See plan §1 risks.
+		if (rule.action.targetIp === LOOPBACK_IP) {
+			return this.handleLoopback(task, rule, edges);
 		}
 
 		const target = RoutingEngine.resolveTarget(this.def.id, rule.action.targetIp, edges);
@@ -184,6 +305,115 @@ export class ServerNode extends GameNode {
 		return [{ edgeId: target.edgeId, direction: target.direction, meta: newMeta }];
 	}
 
+	/**
+	 * Embedded loopback handler. Runs synchronously in the same compute tick:
+	 *
+	 *   1. Apply the store op (write or read).
+	 *   2. Synthesize the matching ack meta (write_ack / query_response),
+	 *      including a 404 httpStatus on a read miss.
+	 *   3. Re-match against this server's own rules to find the response rule.
+	 *   4. Emit a single response packet, preserving any non-200 httpStatus.
+	 *
+	 * Pool slots are NOT bumped — there is no remote target, and no
+	 * releasePoolSlot will ever fire. waitingTasks is NOT populated —
+	 * the task completes within one tick and never hibernates.
+	 *
+	 * If the synthesized ack has no matching response rule, drop ONCE — the
+	 * original request rule succeeded; only the response rule was missing.
+	 */
+	private handleLoopback(task: ComputeTask, rule: RoutingRule, edges: EdgeDef[]): EmitResult[] {
+		if (!this.store) {
+			// Server declared a loopback rule but has no DataStore — config error.
+			this.drop();
+			return [];
+		}
+
+		const meta = task.packet.meta;
+		let synthPurpose: 'write_ack' | 'query_response';
+		let httpStatus: HttpStatus | undefined;
+
+		if (rule.action.purpose === 'write') {
+			const key = meta.dataKey ?? `auto-${task.id}`;
+			const size = meta.dataSize ?? 4;
+			this.store.write(key, size);
+			logEvent('server.loopback.write', 'debug', {
+				nodeId: this.def.id, key, size,
+				storeUsed: this.store.usedBytes, storeMax: this.store.maxBytes,
+				requestId: meta.userRequestId,
+			});
+			synthPurpose = 'write_ack';
+		} else if (rule.action.purpose === 'query') {
+			synthPurpose = 'query_response';
+			if (meta.dataKey) {
+				// Specific-key lookup. Miss = 404 — a legit application
+				// outcome, not a drop.
+				if (!this.store.read(meta.dataKey)) {
+					httpStatus = 404;
+					logEvent('server.loopback.query.miss', 'warn', {
+						nodeId: this.def.id, key: meta.dataKey,
+						storeUsed: this.store.usedBytes, storeEntries: this.store.entryCount,
+						requestId: meta.userRequestId,
+					});
+				} else {
+					logEvent('server.loopback.query.hit', 'debug', {
+						nodeId: this.def.id, key: meta.dataKey,
+						requestId: meta.userRequestId,
+					});
+				}
+			} else {
+				// No dataKey → collection read (e.g. list_bloggers, search).
+				// Always succeed — the read still consumed CPU cycles via the
+				// parseRequest + embeddedStoreOp segment cost. Returning 404 here
+				// would be wrong because there's no key to be missing.
+				logEvent('server.loopback.query.collection', 'debug', {
+					nodeId: this.def.id, requestId: meta.userRequestId,
+				});
+			}
+		} else {
+			// Loopback rule with a non-store purpose (e.g., 'response' or 'request')
+			// is meaningless. Treat as a config error.
+			this.drop();
+			return [];
+		}
+
+		const synthMeta: PacketMeta = {
+			...meta,
+			purpose: synthPurpose,
+			...(httpStatus !== undefined ? { httpStatus } : {}),
+		};
+
+		const responseRule = this.router.match(synthMeta);
+		if (!responseRule) {
+			logEvent('server.loopback.no_response_rule', 'error', {
+				nodeId: this.def.id, synthPurpose,
+				requestId: meta.userRequestId,
+			});
+			this.drop();
+			return [];
+		}
+
+		const target = RoutingEngine.resolveTarget(this.def.id, responseRule.action.targetIp, edges);
+		if (!target) {
+			this.drop();
+			return [];
+		}
+
+		const responseMeta: PacketMeta = {
+			...synthMeta,
+			purpose: responseRule.action.purpose,
+			color: responseRule.action.color,
+		};
+		// Preserve a non-200 httpStatus from the synthesis stage (e.g. 404 on a
+		// read miss). Only default to 200 when nothing was set. Note: the older
+		// emitFromRule helper unconditionally clobbers to 200 — we deliberately
+		// don't reuse it here.
+		if (responseMeta.purpose === 'response' && responseMeta.httpStatus === undefined) {
+			responseMeta.httpStatus = 200;
+		}
+
+		return [{ edgeId: target.edgeId, direction: target.direction, meta: responseMeta }];
+	}
+
 	private handleDbResponse(packet: Packet): boolean {
 		const taskId = this.waitingTasks.get(packet.meta.userRequestId);
 		if (!taskId) {
@@ -195,6 +425,8 @@ export class ServerNode extends GameNode {
 		}
 
 		// Resume the waiting task with response processing cost
+		// Future (process segment model): this becomes segment 2 cost, derived
+		// from process nodes after the split point. See docs/compute-model.md.
 		const cost = COMPUTE_COSTS.processDbResponse + COMPUTE_COSTS.buildResponse;
 
 		if (this.connectionMode === 'direct') {

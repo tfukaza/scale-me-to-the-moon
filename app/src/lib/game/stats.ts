@@ -1,20 +1,9 @@
 import type { NodeDef, EdgeDef, NodeStats, EdgeStats } from './types';
-import { DEFAULT_STORE_BYTES } from './types';
+import { DEFAULT_STORE_BYTES, ADAPTER_BUFFER_MAX } from './types';
 import type { GameNode } from './nodes/base';
-import type { DataStore } from './store';
-import type { ComputeEngine } from './compute';
+import { hasStore, hasCompute } from './nodes/guards';
 import { Adapter } from './adapter';
 import { PacketTransport } from './transport';
-
-/** Type guard: node has a data store */
-function hasStore(node: GameNode): node is GameNode & { store: DataStore } {
-	return 'store' in node && (node as any).store !== null;
-}
-
-/** Type guard: node has a compute engine */
-function hasCompute(node: GameNode): node is GameNode & { compute: ComputeEngine } {
-	return 'compute' in node;
-}
 
 /** Type guard: node has cache hit/miss tracking */
 function hasCacheStats(node: GameNode): node is GameNode & { hitCount: number; missCount: number } {
@@ -66,6 +55,8 @@ export class StatsCollector {
 				toRecvDepth: 0,
 				fromAdapterSpeed: edge.fromAdapterSpeed,
 				toAdapterSpeed: edge.toAdapterSpeed,
+				fromAdapterBufferMax: edge.fromAdapterBufferMax ?? ADAPTER_BUFFER_MAX,
+				toAdapterBufferMax: edge.toAdapterBufferMax ?? ADAPTER_BUFFER_MAX,
 			});
 		}
 	}
@@ -161,6 +152,8 @@ export class StatsCollector {
 				eStats.fromRecvDepth = edgeAdapters.from.recvBufferDepth;
 				eStats.toSendDepth = edgeAdapters.to.sendBufferDepth;
 				eStats.toRecvDepth = edgeAdapters.to.recvBufferDepth;
+				eStats.fromAdapterBufferMax = edgeAdapters.from.bufferMax;
+				eStats.toAdapterBufferMax = edgeAdapters.to.bufferMax;
 			}
 		}
 	}
