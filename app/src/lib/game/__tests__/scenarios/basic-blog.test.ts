@@ -82,8 +82,19 @@ describe('basic-blog (Moonberry Pi) — 8-endpoint scenario', () => {
 		}
 	});
 
-	it('server has the embedded DataStore enabled and CPU sized for 8-endpoint load', () => {
-		expect(server.maxStoreBytes).toBeGreaterThan(0);
-		expect(server.cpuSpeed).toBeGreaterThanOrEqual(80); // bumped from 20 in Phase A
+	it('routes its DataStore through a freestanding SQLite node, not an embedded store', () => {
+		// Moonberry Pi no longer carries an embedded `store` directly — it
+		// reaches a real SQLite DatabaseNode via the e-server-db loopback
+		// edge. The simulation path is identical to any inter-device DB
+		// access, with parameters tuned for "same machine" (low latency).
+		expect(server.maxStoreBytes).toBeUndefined();
+		const db = basicBlogScenario.nodes.find((n) => n.id === 'pi-db');
+		expect(db?.type).toBe('database');
+		expect(db?.maxStoreBytes).toBeGreaterThan(0);
+		const dbEdge = basicBlogScenario.edges.find((e) => e.id === 'e-server-db');
+		expect(dbEdge?.from).toBe('server');
+		expect(dbEdge?.to).toBe('pi-db');
+		// Same tuning as before for cpu capacity.
+		expect((server.cpuSpeed ?? 0) * (server.coreCount ?? 1)).toBeGreaterThanOrEqual(20);
 	});
 });

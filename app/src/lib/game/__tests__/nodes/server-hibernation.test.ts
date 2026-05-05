@@ -50,12 +50,12 @@ function makeEdges(): EdgeDef[] {
 	return [
 		{
 			id: 'e-gw-server', from: 'gateway', to: 'server',
-			latency: 100, fromAdapterSpeed: 64, toAdapterSpeed: 64,
+			linkType: 'lan', fromAdapterSpeed: 64, toAdapterSpeed: 64,
 			fromAdapterIp: '10.0.0.1', toAdapterIp: '10.0.0.2',
 		},
 		{
 			id: 'e-server-db', from: 'server', to: 'db',
-			latency: 100, fromAdapterSpeed: 64, toAdapterSpeed: 64,
+			linkType: 'lan', fromAdapterSpeed: 64, toAdapterSpeed: 64,
 			fromAdapterIp: '10.0.2.1', toAdapterIp: '10.0.2.2',
 		},
 	];

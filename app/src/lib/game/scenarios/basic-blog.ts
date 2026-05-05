@@ -1,5 +1,12 @@
 import type { ScenarioDef, RoutingRule } from '../types';
 import { LOOPBACK_IP } from '../routing';
+import { pipelineCenterY } from '../layout';
+
+// Server containerSize. Height was tuned (Phase 3) to accommodate the
+// 8-pipeline stack at 1:1 — fitWorld no longer scales it down. The
+// boundary adapter sits on the left edge aligned with the pipeline
+// midpoint; the loopback adapter + SQLite DB sit below.
+const SERVER_SIZE = { width: 1080, height: 1300 };
 
 /**
  * The Moonberry Pi monolith: one server does everything.
@@ -20,13 +27,12 @@ const CLIENT_IP = '10.0.0.1';
  * HTTP response back to the client.
  */
 /**
- * Per-rule thread cap. With population scaling, traffic 30× spawns ~270
- * agents. Each agent has at most one in-flight request at a time, so the
- * worst-case fan-out per rule is the population. Set the cap well above
- * that so we don't bottleneck on the per-rule limit by default; the player
- * can dial it down via the popup to feel that bottleneck deliberately.
+ * Per-rule thread cap. Tuned so that 1× traffic comfortably stays under the
+ * cap (~9 agents, peaks ~2 active per rule) but a few × beyond starts hitting
+ * caps on hot endpoints. The whole demo is a "tight Pi" — comfortable at 1×
+ * with ~40% headroom, falls over by ~2-3×.
  */
-const HIGH_THREAD_CAP = 512;
+const HIGH_THREAD_CAP = 8;
 
 const serverRules: RoutingRule[] = [
 	// ─── Auth ───
@@ -99,39 +105,89 @@ export const basicBlogScenario: ScenarioDef = {
 	description: 'A Moonberry Pi running your blog. One server does everything — the simplest possible setup.',
 	agentDriven: true,
 	nodes: [
-		{ id: 'internet', type: 'internet', label: 'Internet', x: 200, y: 300, maxQueueSize: 9999 },
 		{
-			id: 'server', type: 'server', label: 'Moonberry Pi', x: 560, y: 300,
-			// Big enough that 30× traffic (≈270 agents, each with ≤1 in-flight)
-			// fits in the engine without spilling.
-			maxQueueSize: 1024,
+			id: 'internet', type: 'internet', label: 'Internet',
+			// Big enough to hold the agent grid + 8 frontend buttons + Beziers
+			// inside, with internal scroll handling 30× population.
+			x: 400, y: 350, maxQueueSize: 9999,
+			containerSize: { width: 720, height: 460 },
+		},
+		{
+			id: 'server', type: 'server', label: 'Moonberry Pi',
+			// Wide enough for an 8-pipeline stack with extract-fields fanout.
+			// Tall enough for 8 stacked rows of pipeline (upper portion) PLUS
+			// the embedded SQLite database in the lower portion of the box.
+			x: 1440, y: 430,
+			containerSize: SERVER_SIZE,
+			// Boundary 10.0.0.2 NIC sits on the LEFT edge aligned with the
+			// pipeline area's vertical center, so the wire from internet
+			// terminates AT the boundary adapter circle (not the box center).
+			ports: {
+				'in@10.0.0.2': {
+					kind: 'side',
+					side: 'left',
+					align: pipelineCenterY(SERVER_SIZE, 'server'),
+				},
+			},
+			// Tight queue: at saturation (CPU ≥ 100%), surplus arrivals fill
+			// this within a couple of seconds, then `compute_full` drops fire
+			// visibly.
+			maxQueueSize: 16,
 			routingRules: serverRules,
-			// Big store + LRU so foundational records (user:*, blogger:*) stay
-			// hot through reads. With FIFO and a small store, blogger records
-			// were getting evicted as posts piled up, causing fetch_feed to
-			// 404 on a known-good blogger_id.
+			// "Tight Pi" — total capacity = cores × cpuSpeed = 30 vHz.
+			// Each loopback request costs ~7 vHz (parse 4 + store 1 + respond 2).
+			// At 1× traffic ≈ 2.4 req/s × 7 = ~17 vHz → ~57% util (40% margin).
+			// At 2-3× traffic the system saturates and starts shedding load.
+			cpuSpeed: 15,
+			coreCount: 2,
+			connectionMode: 'direct',
+			// Storage is no longer embedded synchronously — the SQLite is its
+			// own DatabaseNode reachable via the e-server-db edge. ServerNode
+			// uses the canonical external-DB code path, with very low edge
+			// latency simulating same-device IPC.
+		},
+		{
+			// Embedded SQLite — modeled as a real database node connected to
+			// the Moonberry Pi via a low-latency loopback edge. Conceptually
+			// identical to inter-device DB access (same simulation code),
+			// just with parameters tuned for "same machine" (latency ≈ 0,
+			// bandwidth effectively unlimited). Visually placed inside the
+			// Moonberry Pi container; the e-server-db wire is rendered as
+			// an internal "loopback ethernet" line.
+			id: 'pi-db', type: 'database', label: 'SQLite',
+			// y positioned so the DB sits BELOW the in-container loopback
+			// adapter (~world y 922 with the 1300-tall server) and inside
+			// the server's bottom edge (world y 1080).
+			x: 1440, y: 1010, maxQueueSize: 32,
 			maxStoreBytes: 4096,
 			evictionPolicy: 'lru',
-			// Sized so the demo is sustainable at TRAFFIC × 30 out of the box.
-			// Player can dial cpuSpeed down (or drop coreCount to 1) via the
-			// popup to deliberately feel saturation as a teaching moment.
-			cpuSpeed: 200,
-			coreCount: 4,
-			connectionMode: 'direct',
 		},
 	],
 	edges: [
 		{
 			id: 'e-internet-server', from: 'internet', to: 'server',
-			latency: 3600, fromAdapterSpeed: 9999, toAdapterSpeed: 256,
+			linkType: 'internet', fromAdapterSpeed: 9999, toAdapterSpeed: 9999,
 			fromAdapterIp: CLIENT_IP, toAdapterIp: '10.0.0.2',
+			toPortId: 'in@10.0.0.2',
 			// "The internet" is effectively unbounded — bump its NIC buffer
 			// well above the default 32 packets so saturation drops show up
-			// at the constrained server NIC, not the user side.
+			// at the constrained server, not the user side.
 			fromAdapterBufferMax: 4096,
-			// Server-side recv buffer also needs to be generous at 30× — the
-			// internet sends a flurry of packets at the server's NIC; default
-			// (~32) overflows immediately.
+			// Tight server-side buffer so once the CPU can't keep up, the
+			// queue + NIC fill within seconds and `adapter_drop`/`admit_drop`
+			// fires visibly.
+			toAdapterBufferMax: 64,
+		},
+		{
+			// Server ↔ SQLite loopback edge — same simulation mechanism as any
+			// inter-device DB edge, but the `loopback` link type carries a
+			// negligible propagation delay (no real cable on a single machine)
+			// and adapter speed is set effectively unlimited. Adapter IPs are
+			// both 127.0.0.1 to reflect the loopback semantics.
+			id: 'e-server-db', from: 'server', to: 'pi-db',
+			linkType: 'loopback', fromAdapterSpeed: 99999, toAdapterSpeed: 99999,
+			fromAdapterIp: LOOPBACK_IP, toAdapterIp: LOOPBACK_IP,
+			fromAdapterBufferMax: 1024,
 			toAdapterBufferMax: 1024,
 		},
 	],

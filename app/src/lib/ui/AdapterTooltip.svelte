@@ -1,5 +1,7 @@
 <script lang="ts">
 	import type { EdgeDef } from '$lib/game/types';
+	import { propagationMsFor } from '$lib/game/link';
+	import { DISPLAY_TIME_SCALE } from '$lib/game/types';
 
 	interface Props {
 		ip: string;
@@ -14,6 +16,10 @@
 	let side = $derived(edge?.fromAdapterIp === ip ? 'from' : 'to');
 	let speed = $derived(edge ? (side === 'from' ? edge.fromAdapterSpeed : edge.toAdapterSpeed) : 0);
 	let speedLabel = $derived(speed >= 9999 ? '∞' : `${speed}`);
+	let linkLabel = $derived(edge ? edge.linkType : '');
+	let propagationDisplayMs = $derived(
+		edge ? (propagationMsFor(edge.linkType) / DISPLAY_TIME_SCALE).toFixed(1) : '',
+	);
 </script>
 
 <div class="tooltip" style="left: {x}px; top: {y}px;">
@@ -29,8 +35,12 @@
 		</div>
 		{#if edge}
 			<div class="row">
-				<span class="key">Latency</span>
-				<span class="val">{edge.latency}ms</span>
+				<span class="key">Link</span>
+				<span class="val">{linkLabel}</span>
+			</div>
+			<div class="row">
+				<span class="key">Propagation</span>
+				<span class="val">{propagationDisplayMs}ms</span>
 			</div>
 		{/if}
 	</div>

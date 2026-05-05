@@ -37,12 +37,22 @@ import type {
 
 /** Stable id for the inbound network adapter shared across all pipelines. */
 export const SHARED_ADAPTER_ID = '__shared__adapter-in';
+/** Stable id for the server-wide compute queue rendered between adapter and triggers. */
+export const SHARED_QUEUE_ID = '__shared__queue';
 
-const ROW_HEIGHT = 260;
+// Layout tuned for the inline server-container view: 8 pipelines must fit
+// vertically inside the server box's interior with enough room for nodes
+// and the relay-loop node beneath each trigger. Tightening ROW_HEIGHT here
+// directly improves the inline readability since the auto-fit scale becomes
+// closer to 1:1.
+const ROW_HEIGHT = 80;
 const X_START = 80;
-const X_SPACING = 130;
-const RELAY_DY = 110;
-const ROW_TOP = 100;
+// Pipelines now have one extra column (the shared queue between adapter and
+// triggers), so X_SPACING is tightened to keep the full chain inside the
+// server box's interior. 7 columns × 110 + 2×80 padding ≈ 930, fits 1080.
+const X_SPACING = 110;
+const RELAY_DY = 40;
+const ROW_TOP = 60;
 
 /**
  * Field sets used to populate Extract Fields / Build Query nodes per
@@ -91,15 +101,27 @@ export function deriveProcessGraph(node: NodeDef, edges: EdgeDef[]): ProcessGrap
 	}
 
 	// Place the shared adapter vertically centered relative to the pipeline rows.
-	const sharedAdapterY = ROW_TOP + ((requestRules.length - 1) * ROW_HEIGHT) / 2;
+	const sharedY = ROW_TOP + ((requestRules.length - 1) * ROW_HEIGHT) / 2;
 	const sharedAdapter: ProcessNodeDef = {
 		id: SHARED_ADAPTER_ID,
 		x: X_START,
-		y: sharedAdapterY,
+		y: sharedY,
 		type: 'adapter',
 		label: inboundAdapterIp,
 		sublabel: inboundPeerLabel,
 		meta: { arrow: '↔' },
+	};
+	// Shared queue — server-wide compute queue rendered as a single node
+	// between the adapter and the column of triggers. All pipelines fan out
+	// from here. Eventually optional (player can wire adapter → trigger
+	// directly to skip queueing); the queued path is the recommended default.
+	const sharedQueue: ProcessNodeDef = {
+		id: SHARED_QUEUE_ID,
+		x: X_START + X_SPACING,
+		y: sharedY,
+		type: 'queue-buffer',
+		label: 'Queue',
+		sublabel: 'server-wide',
 	};
 
 	const pipelines: PipelineDef[] = [];
@@ -109,7 +131,16 @@ export function deriveProcessGraph(node: NodeDef, edges: EdgeDef[]): ProcessGrap
 		const pipeline = buildPipelineForRule(rule, yOffset);
 		if (pipeline) pipelines.push(pipeline);
 	}
-	return { sharedNodes: [sharedAdapter], pipelines };
+	// Shared adapter→queue connection rendered once. Per-pipeline lists carry
+	// their own queue→trigger and relay→adapter connections.
+	const sharedConnections: ProcessConnectionDef[] = [
+		{ from: SHARED_ADAPTER_ID, to: SHARED_QUEUE_ID, dotType: 'packet' },
+	];
+	return {
+		sharedNodes: [sharedAdapter, sharedQueue],
+		sharedConnections,
+		pipelines,
+	};
 }
 
 /**
@@ -167,42 +198,47 @@ function buildLoopbackPipeline(
 	const fields = LOOPBACK_FIELDS[storePurpose];
 	const queryTemplate = LOOPBACK_QUERY_TEMPLATES[storePurpose];
 
+	// Layout (left → right): adapter (shared) → queue (shared) → trigger →
+	// splitter → constructor → embedded-db → on-response → send-ok. The
+	// shared queue sits between the adapter and ALL triggers as a single
+	// server-wide compute queue. Each pipeline's `trigger` connects to the
+	// shared queue rather than directly to the adapter.
 	const trigger: ProcessNodeDef = {
-		id: `${prefix}__trigger`, x: X_START + X_SPACING, y: yOffset,
+		id: `${prefix}__trigger`, x: X_START + X_SPACING * 2, y: yOffset,
 		type: 'trigger', label: 'TRIGGER', sublabel: `${httpMethod} ${endpoint}`,
 		meta: { method: httpMethod, endpoint },
 	};
 	const splitter: ProcessNodeDef = {
-		id: `${prefix}__extract`, x: X_START + X_SPACING * 2, y: yOffset,
+		id: `${prefix}__extract`, x: X_START + X_SPACING * 3, y: yOffset,
 		type: 'splitter',
 		label: 'Extract Fields',
 		sublabel: storePurpose === 'write' ? 'Parse body → fields' : 'Parse query → fields',
 		meta: { fields },
 	};
 	const builder: ProcessNodeDef = {
-		id: `${prefix}__build`, x: X_START + X_SPACING * 3, y: yOffset,
+		id: `${prefix}__build`, x: X_START + X_SPACING * 4, y: yOffset,
 		type: 'constructor',
 		label: 'Build Query',
 		meta: { fields, query: queryTemplate },
 	};
 	const embeddedDb: ProcessNodeDef = {
-		id: `${prefix}__embedded-db`, x: X_START + X_SPACING * 4, y: yOffset,
+		id: `${prefix}__embedded-db`, x: X_START + X_SPACING * 5, y: yOffset,
 		type: 'embedded-db',
 		label: storePurpose === 'write' ? 'Write' : 'Read',
 		sublabel: '127.0.0.1',
 	};
 	const onResponse: ProcessNodeDef = {
-		id: `${prefix}__on-response`, x: X_START + X_SPACING * 5, y: yOffset,
+		id: `${prefix}__on-response`, x: X_START + X_SPACING * 6, y: yOffset,
 		type: 'event', label: 'On Response',
 		sublabel: storePurpose === 'write' ? 'write_ack' : 'query_response',
 	};
 	const sendOk: ProcessNodeDef = {
-		id: `${prefix}__send-ok`, x: X_START + X_SPACING * 6, y: yOffset,
+		id: `${prefix}__send-ok`, x: X_START + X_SPACING * 7, y: yOffset,
 		type: 'ok', label: 'Send 200 OK',
 		sublabel: '→ original sender',
 	};
 	const relay: ProcessNodeDef = {
-		id: `${prefix}__relay`, x: X_START + X_SPACING, y: yOffset + RELAY_DY,
+		id: `${prefix}__relay`, x: X_START + X_SPACING * 2, y: yOffset + RELAY_DY,
 		type: 'relay', label: '',
 	};
 
@@ -217,8 +253,8 @@ function buildLoopbackPipeline(
 	// Phase 4 (segment-model split + recombination) will animate them properly.
 	const connections: ProcessConnectionDef[] = [];
 
-	connections.push({ from: SHARED_ADAPTER_ID, to: trigger.id, dotType: 'packet' }); // 0
-	connections.push({ from: trigger.id,        to: splitter.id, dotType: 'packet' }); // 1
+	connections.push({ from: SHARED_QUEUE_ID, to: trigger.id,  dotType: 'packet' }); // 0: queue → trigger
+	connections.push({ from: trigger.id,      to: splitter.id, dotType: 'packet' }); // 1: trigger → splitter
 
 	// One parallel "fields" connection per field.
 	const firstFieldConnIdx = connections.length;                                      // 2
@@ -245,7 +281,7 @@ function buildLoopbackPipeline(
 	// Spine = the connection sequence the live dot traverses. Skip parallel
 	// field connections except the first one.
 	const segmentConnections = [
-		0,                  // adapter → trigger
+		0,                  // shared-queue → trigger
 		1,                  // trigger → splitter
 		firstFieldConnIdx,  // splitter → constructor (one of the field lanes)
 		buildToDbIdx,

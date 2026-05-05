@@ -142,91 +142,91 @@ export const blogPlatformScenario: ScenarioDef = {
 
 	edges: [
 		// ── Internet to Edge ──
-		{ id: 'e-inet-cdn', from: 'internet', to: 'cdn', latency: 1200,
+		{ id: 'e-inet-cdn', from: 'internet', to: 'cdn', linkType: 'cdn-edge',
 			fromAdapterSpeed: 9999, toAdapterSpeed: 256,
 			fromAdapterIp: '203.0.113.1', toAdapterIp: '10.0.1.10' },
-		{ id: 'e-inet-fw', from: 'internet', to: 'firewall', latency: 3600,
+		{ id: 'e-inet-fw', from: 'internet', to: 'firewall', linkType: 'internet',
 			fromAdapterSpeed: 9999, toAdapterSpeed: 256,
 			fromAdapterIp: '203.0.113.2', toAdapterIp: '10.0.1.1' },
 
 		// ── Firewall to LB ──
-		{ id: 'e-fw-lb', from: 'firewall', to: 'loadbalancer', latency: 225,
+		{ id: 'e-fw-lb', from: 'firewall', to: 'loadbalancer', linkType: 'lan',
 			fromAdapterSpeed: 256, toAdapterSpeed: 256,
 			fromAdapterIp: '10.0.1.2', toAdapterIp: '10.0.1.20' },
 
 		// ── LB to API Gateway ──
-		{ id: 'e-lb-apigw', from: 'loadbalancer', to: 'api-gateway', latency: 225,
+		{ id: 'e-lb-apigw', from: 'loadbalancer', to: 'api-gateway', linkType: 'lan',
 			fromAdapterSpeed: 256, toAdapterSpeed: 128,
 			fromAdapterIp: '10.0.1.21', toAdapterIp: '10.0.2.1' },
 
 		// ── API Gateway to Microservices ──
-		{ id: 'e-apigw-blog1', from: 'api-gateway', to: 'blog-service-1', latency: 450,
+		{ id: 'e-apigw-blog1', from: 'api-gateway', to: 'blog-service-1', linkType: 'lan',
 			fromAdapterSpeed: 128, toAdapterSpeed: 64,
 			fromAdapterIp: '10.0.2.2', toAdapterIp: '10.0.2.10' },
-		{ id: 'e-apigw-blog2', from: 'api-gateway', to: 'blog-service-2', latency: 450,
+		{ id: 'e-apigw-blog2', from: 'api-gateway', to: 'blog-service-2', linkType: 'lan',
 			fromAdapterSpeed: 128, toAdapterSpeed: 64,
 			fromAdapterIp: '10.0.2.3', toAdapterIp: '10.0.2.11' },
-		{ id: 'e-apigw-user1', from: 'api-gateway', to: 'user-service-1', latency: 450,
+		{ id: 'e-apigw-user1', from: 'api-gateway', to: 'user-service-1', linkType: 'lan',
 			fromAdapterSpeed: 128, toAdapterSpeed: 64,
 			fromAdapterIp: '10.0.2.4', toAdapterIp: '10.0.2.20' },
-		{ id: 'e-apigw-user2', from: 'api-gateway', to: 'user-service-2', latency: 450,
+		{ id: 'e-apigw-user2', from: 'api-gateway', to: 'user-service-2', linkType: 'lan',
 			fromAdapterSpeed: 128, toAdapterSpeed: 64,
 			fromAdapterIp: '10.0.2.5', toAdapterIp: '10.0.2.21' },
-		{ id: 'e-apigw-search', from: 'api-gateway', to: 'search-service', latency: 450,
+		{ id: 'e-apigw-search', from: 'api-gateway', to: 'search-service', linkType: 'lan',
 			fromAdapterSpeed: 128, toAdapterSpeed: 64,
 			fromAdapterIp: '10.0.2.6', toAdapterIp: '10.0.2.30' },
 
 		// ── Blog Services to Cache ──
-		{ id: 'e-blog1-cache', from: 'blog-service-1', to: 'redis-cache', latency: 225,
+		{ id: 'e-blog1-cache', from: 'blog-service-1', to: 'redis-cache', linkType: 'lan',
 			fromAdapterSpeed: 64, toAdapterSpeed: 128,
 			fromAdapterIp: '10.0.2.12', toAdapterIp: '10.0.3.10' },
-		{ id: 'e-blog2-cache', from: 'blog-service-2', to: 'redis-cache', latency: 225,
+		{ id: 'e-blog2-cache', from: 'blog-service-2', to: 'redis-cache', linkType: 'lan',
 			fromAdapterSpeed: 64, toAdapterSpeed: 128,
 			fromAdapterIp: '10.0.2.13', toAdapterIp: '10.0.3.11' },
 
 		// ── Blog Service 1 direct to NoSQL (write path bypasses cache) ──
-		{ id: 'e-blog1-nosql1', from: 'blog-service-1', to: 'nosql-shard-1', latency: 600,
+		{ id: 'e-blog1-nosql1', from: 'blog-service-1', to: 'nosql-shard-1', linkType: 'lan',
 			fromAdapterSpeed: 64, toAdapterSpeed: 64,
 			fromAdapterIp: '10.0.2.14', toAdapterIp: '10.0.4.12' },
 
 		// ── Cache to NoSQL (miss path) ──
-		{ id: 'e-cache-nosql1', from: 'redis-cache', to: 'nosql-shard-1', latency: 450,
+		{ id: 'e-cache-nosql1', from: 'redis-cache', to: 'nosql-shard-1', linkType: 'lan',
 			fromAdapterSpeed: 128, toAdapterSpeed: 64,
 			fromAdapterIp: '10.0.3.12', toAdapterIp: '10.0.4.10' },
-		{ id: 'e-cache-nosql2', from: 'redis-cache', to: 'nosql-shard-2', latency: 450,
+		{ id: 'e-cache-nosql2', from: 'redis-cache', to: 'nosql-shard-2', linkType: 'lan',
 			fromAdapterSpeed: 128, toAdapterSpeed: 64,
 			fromAdapterIp: '10.0.3.13', toAdapterIp: '10.0.4.11' },
 
 		// ── User Services to SQL ──
-		{ id: 'e-user1-sqlreplica', from: 'user-service-1', to: 'sql-replica', latency: 600,
+		{ id: 'e-user1-sqlreplica', from: 'user-service-1', to: 'sql-replica', linkType: 'lan',
 			fromAdapterSpeed: 64, toAdapterSpeed: 64,
 			fromAdapterIp: '10.0.2.24', toAdapterIp: '10.0.4.30' },
-		{ id: 'e-user2-sqlreplica', from: 'user-service-2', to: 'sql-replica', latency: 600,
+		{ id: 'e-user2-sqlreplica', from: 'user-service-2', to: 'sql-replica', linkType: 'lan',
 			fromAdapterSpeed: 64, toAdapterSpeed: 64,
 			fromAdapterIp: '10.0.2.25', toAdapterIp: '10.0.4.31' },
 
 		// ── Search Service to SQL Replica (slow JOIN path) ──
-		{ id: 'e-search-sqlreplica', from: 'search-service', to: 'sql-replica', latency: 750,
+		{ id: 'e-search-sqlreplica', from: 'search-service', to: 'sql-replica', linkType: 'lan',
 			fromAdapterSpeed: 64, toAdapterSpeed: 64,
 			fromAdapterIp: '10.0.2.33', toAdapterIp: '10.0.4.32' },
 
 		// ── Blog Services to Message Queue (async notifications) ──
-		{ id: 'e-blog1-queue', from: 'blog-service-1', to: 'message-queue', latency: 225,
+		{ id: 'e-blog1-queue', from: 'blog-service-1', to: 'message-queue', linkType: 'lan',
 			fromAdapterSpeed: 64, toAdapterSpeed: 128,
 			fromAdapterIp: '10.0.2.18', toAdapterIp: '10.0.3.50' },
 
 		// ── Message Queue to Worker ──
-		{ id: 'e-queue-worker', from: 'message-queue', to: 'notif-worker', latency: 450,
+		{ id: 'e-queue-worker', from: 'message-queue', to: 'notif-worker', linkType: 'lan',
 			fromAdapterSpeed: 128, toAdapterSpeed: 32,
 			fromAdapterIp: '10.0.3.52', toAdapterIp: '10.0.4.50' },
 
 		// ── SQL Replication ──
-		{ id: 'e-sql-replication', from: 'sql-primary', to: 'sql-replica', latency: 450,
+		{ id: 'e-sql-replication', from: 'sql-primary', to: 'sql-replica', linkType: 'lan',
 			fromAdapterSpeed: 64, toAdapterSpeed: 64,
 			fromAdapterIp: '10.0.4.22', toAdapterIp: '10.0.4.33' },
 
 		// ── Search Service to Search Index ──
-		{ id: 'e-search-searchindex', from: 'search-service', to: 'search-index', latency: 450,
+		{ id: 'e-search-searchindex', from: 'search-service', to: 'search-index', linkType: 'lan',
 			fromAdapterSpeed: 64, toAdapterSpeed: 64,
 			fromAdapterIp: '10.0.2.34', toAdapterIp: '10.0.3.40' },
 	],

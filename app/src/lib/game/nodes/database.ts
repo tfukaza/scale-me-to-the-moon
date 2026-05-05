@@ -1,4 +1,4 @@
-import type { Packet, NodeDef, EdgeDef } from '../types';
+import type { Packet, NodeDef, EdgeDef, HttpStatus } from '../types';
 import { DEFAULT_STORE_BYTES } from '../types';
 import { DataStore } from '../store';
 import { GameNode, type EmitResult } from './base';
@@ -26,6 +26,7 @@ export class DatabaseNode extends GameNode {
 
 	onPacketProcessed(packet: Packet, edges: EdgeDef[]): EmitResult[] {
 		const meta = packet.meta;
+		let httpStatus: HttpStatus | undefined;
 
 		if (meta.purpose === 'write' && meta.dataKey) {
 			const entrySize = meta.dataSize ?? 4;
@@ -39,6 +40,12 @@ export class DatabaseNode extends GameNode {
 					if (first) this.writtenKeys.delete(first);
 				}
 			}
+		} else if (meta.purpose === 'query' && meta.dataKey) {
+			// Specific-key lookup. Miss = 404 (parity with embedded loopback).
+			// Collection reads (no dataKey) succeed without touching the store.
+			if (!this.store.read(meta.dataKey)) {
+				httpStatus = 404;
+			}
 		}
 
 		// Respond back on the edge the packet arrived from
@@ -46,7 +53,10 @@ export class DatabaseNode extends GameNode {
 		const srcEdge = this.findArrivalEdge(edges, meta.sourceEdgeId);
 
 		if (srcEdge) {
-			return [this.emitBack(srcEdge, { ...meta, purpose })];
+			const responseMeta = httpStatus !== undefined
+				? { ...meta, purpose, httpStatus }
+				: { ...meta, purpose };
+			return [this.emitBack(srcEdge, responseMeta)];
 		}
 
 		return [];

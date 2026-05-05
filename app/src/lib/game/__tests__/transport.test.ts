@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { PacketTransport } from '../transport';
+import { Link, type LinkType } from '../link';
 import type { Packet, EdgeDef } from '../types';
 
 function makePacket(overrides: Partial<Packet> = {}): Packet {
@@ -19,7 +20,7 @@ function makeEdge(overrides: Partial<EdgeDef> = {}): EdgeDef {
 		id: 'e1',
 		from: 'nodeA',
 		to: 'nodeB',
-		latency: 1000,
+		linkType: 'wan',
 		fromAdapterSpeed: 64,
 		toAdapterSpeed: 64,
 		fromAdapterIp: '10.0.0.1',
@@ -28,26 +29,41 @@ function makeEdge(overrides: Partial<EdgeDef> = {}): EdgeDef {
 	};
 }
 
+/**
+ * Build a Link map from a list of edges. Uses each edge's `linkType` —
+ * propagation values come from the production `Link` class (no test
+ * back-doors that would dictate latency from the outside).
+ *
+ * Reference propagation values from `link.ts`:
+ *   loopback 5  | lan 100  | cdn-edge 600  | wan 1000  | internet 3500
+ */
+function makeLinks(edges: EdgeDef[]): Map<string, Link> {
+	const map = new Map<string, Link>();
+	for (const e of edges) map.set(e.id, new Link(e.linkType));
+	return map;
+}
+
 describe('PacketTransport — basic movement', () => {
-	it('packet at progress 0 moves toward 1 based on edge latency', () => {
+	it('packet at progress 0 advances proportionally to dt / propagation', () => {
 		const transport = new PacketTransport();
 		const pkt = makePacket();
 		transport.send(pkt);
 
-		const edges = [makeEdge({ latency: 1000 })];
-		transport.tick(100, edges); // 100ms on 1000ms edge -> progress = 0.1
+		// wan link = 1000ms propagation. 100ms dt → progress 0.1.
+		const edges = [makeEdge({ linkType: 'wan' })];
+		transport.tick(100, makeLinks(edges));
 
 		expect(transport.inFlightPackets.length).toBe(1);
 		expect(transport.inFlightPackets[0].progress).toBeCloseTo(0.1, 10);
 	});
 
-	it('packet with latency 1000: after 500ms dt, progress = 0.5', () => {
+	it('on wan link (1000ms): after 500ms dt, progress = 0.5', () => {
 		const transport = new PacketTransport();
 		const pkt = makePacket();
 		transport.send(pkt);
 
-		const edges = [makeEdge({ latency: 1000 })];
-		transport.tick(500, edges);
+		const edges = [makeEdge({ linkType: 'wan' })];
+		transport.tick(500, makeLinks(edges));
 
 		expect(transport.inFlightPackets.length).toBe(1);
 		expect(transport.inFlightPackets[0].progress).toBeCloseTo(0.5, 10);
@@ -57,8 +73,8 @@ describe('PacketTransport — basic movement', () => {
 		const transport = new PacketTransport();
 		transport.send(makePacket());
 
-		const edges = [makeEdge({ latency: 1000 })];
-		const arrived = transport.tick(1000, edges);
+		const edges = [makeEdge({ linkType: 'wan' })];
+		const arrived = transport.tick(1000, makeLinks(edges));
 
 		expect(arrived.length).toBe(1);
 		expect(arrived[0].id).toBe('test-pkt');
@@ -69,8 +85,8 @@ describe('PacketTransport — basic movement', () => {
 		const transport = new PacketTransport();
 		transport.send(makePacket());
 
-		const edges = [makeEdge({ latency: 1000 })];
-		transport.tick(1000, edges);
+		const edges = [makeEdge({ linkType: 'wan' })];
+		transport.tick(1000, makeLinks(edges));
 
 		expect(transport.inFlightPackets.length).toBe(0);
 		expect(transport.totalInFlight).toBe(0);
@@ -81,8 +97,8 @@ describe('PacketTransport — basic movement', () => {
 		transport.send(makePacket({ id: 'pkt-1', progress: 0 }));
 		transport.send(makePacket({ id: 'pkt-2', progress: 0 }));
 
-		const edges = [makeEdge({ latency: 1000 })];
-		transport.tick(300, edges); // 300ms -> progress = 0.3
+		const edges = [makeEdge({ linkType: 'wan' })];
+		transport.tick(300, makeLinks(edges)); // 300/1000 = 0.3
 
 		expect(transport.inFlightPackets.length).toBe(2);
 		expect(transport.inFlightPackets[0].progress).toBeCloseTo(0.3, 10);
@@ -90,61 +106,62 @@ describe('PacketTransport — basic movement', () => {
 	});
 });
 
-describe('PacketTransport — different latencies', () => {
-	it('fast edge (100ms): packet arrives quickly', () => {
+describe('PacketTransport — different link types', () => {
+	it('fast lan link: packet arrives quickly', () => {
 		const transport = new PacketTransport();
 		transport.send(makePacket({ edgeId: 'fast' }));
 
-		const edges = [makeEdge({ id: 'fast', latency: 100 })];
-		const arrived = transport.tick(100, edges);
+		// lan = 100ms propagation
+		const edges = [makeEdge({ id: 'fast', linkType: 'lan' })];
+		const arrived = transport.tick(100, makeLinks(edges));
 
 		expect(arrived.length).toBe(1);
 	});
 
-	it('slow edge (3600ms): packet takes many frames', () => {
+	it('slow internet link: packet takes many frames', () => {
 		const transport = new PacketTransport();
 		transport.send(makePacket({ edgeId: 'slow' }));
 
-		const edges = [makeEdge({ id: 'slow', latency: 3600 })];
+		// internet = 3500ms propagation
+		const edges = [makeEdge({ id: 'slow', linkType: 'internet' })];
+		const links = makeLinks(edges);
 
-		// After 1000ms: progress = 1000/3600 ~= 0.278
-		transport.tick(1000, edges);
+		transport.tick(1000, links);
 		expect(transport.inFlightPackets.length).toBe(1);
-		expect(transport.inFlightPackets[0].progress).toBeCloseTo(1000 / 3600, 5);
+		expect(transport.inFlightPackets[0].progress).toBeCloseTo(1000 / 3500, 5);
 
-		// After another 1000ms: progress ~= 0.556
-		transport.tick(1000, edges);
-		expect(transport.inFlightPackets.length).toBe(1);
-
-		// After another 1000ms: progress ~= 0.833
-		transport.tick(1000, edges);
+		transport.tick(1000, links);
 		expect(transport.inFlightPackets.length).toBe(1);
 
-		// After another 1000ms: progress ~= 1.111 -> arrives
-		const arrived = transport.tick(1000, edges);
+		transport.tick(1000, links);
+		expect(transport.inFlightPackets.length).toBe(1);
+
+		// 4 × 1000 = 4000ms > 3500ms → arrives
+		const arrived = transport.tick(1000, links);
 		expect(arrived.length).toBe(1);
 		expect(transport.inFlightPackets.length).toBe(0);
 	});
 
-	it('packets on different edges arrive at different times', () => {
+	it('packets on different link types arrive at different times', () => {
 		const transport = new PacketTransport();
 		transport.send(makePacket({ id: 'fast-pkt', edgeId: 'fast' }));
 		transport.send(makePacket({ id: 'slow-pkt', edgeId: 'slow' }));
 
 		const edges = [
-			makeEdge({ id: 'fast', latency: 200 }),
-			makeEdge({ id: 'slow', latency: 1000 }),
+			makeEdge({ id: 'fast', linkType: 'lan' }),     // 100ms
+			makeEdge({ id: 'slow', linkType: 'wan' }),     // 1000ms
 		];
+		const links = makeLinks(edges);
 
-		// After 200ms: fast arrives, slow at 0.2
-		const arrived1 = transport.tick(200, edges);
+		// After 100ms: fast arrives, slow at 0.1
+		const arrived1 = transport.tick(100, links);
 		expect(arrived1.length).toBe(1);
 		expect(arrived1[0].id).toBe('fast-pkt');
 		expect(transport.inFlightPackets.length).toBe(1);
 		expect(transport.inFlightPackets[0].id).toBe('slow-pkt');
 
-		// After 800ms more: slow arrives (total 1000ms)
-		const arrived2 = transport.tick(800, edges);
+		// After 900ms more: slow arrives (total 1000ms)
+		const arrived2 = transport.tick(900, links);
 		expect(arrived2.length).toBe(1);
 		expect(arrived2[0].id).toBe('slow-pkt');
 		expect(transport.inFlightPackets.length).toBe(0);
@@ -156,8 +173,8 @@ describe('PacketTransport — edge cases', () => {
 		const transport = new PacketTransport();
 		transport.send(makePacket());
 
-		const edges = [makeEdge({ latency: 1000 })];
-		const arrived = transport.tick(0, edges);
+		const edges = [makeEdge({ linkType: 'wan' })];
+		const arrived = transport.tick(0, makeLinks(edges));
 
 		expect(arrived.length).toBe(0);
 		expect(transport.inFlightPackets.length).toBe(1);
@@ -170,13 +187,10 @@ describe('PacketTransport — edge cases', () => {
 		transport.send(makePacket({ id: 'p2', edgeId: 'e2' }));
 		transport.send(makePacket({ id: 'p3', edgeId: 'e3' }));
 
-		const edges = [
-			makeEdge({ id: 'e1', latency: 100 }),
-			makeEdge({ id: 'e2', latency: 5000 }),
-			makeEdge({ id: 'e3', latency: 10000 }),
-		];
+		const types: LinkType[] = ['loopback', 'wan', 'internet'];
+		const edges = types.map((linkType, i) => makeEdge({ id: `e${i + 1}`, linkType }));
 
-		const arrived = transport.tick(100000, edges); // 100 seconds
+		const arrived = transport.tick(100000, makeLinks(edges)); // 100 seconds — well past any propagation
 		expect(arrived.length).toBe(3);
 		expect(transport.totalInFlight).toBe(0);
 	});
@@ -185,11 +199,9 @@ describe('PacketTransport — edge cases', () => {
 		const transport = new PacketTransport();
 		transport.send(makePacket({ edgeId: 'nonexistent-edge' }));
 
-		// Provide edges that don't include 'nonexistent-edge'
-		const edges = [makeEdge({ id: 'e1', latency: 1000 })];
-		const arrived = transport.tick(100, edges);
+		const edges = [makeEdge({ id: 'e1', linkType: 'wan' })];
+		const arrived = transport.tick(100, makeLinks(edges));
 
-		// Packet with unknown edge should be removed (not in arrived, not in flight)
 		expect(arrived.length).toBe(0);
 		expect(transport.totalInFlight).toBe(0);
 	});
@@ -197,7 +209,7 @@ describe('PacketTransport — edge cases', () => {
 	it('empty transport: tick returns empty array', () => {
 		const transport = new PacketTransport();
 		const edges = [makeEdge()];
-		const arrived = transport.tick(100, edges);
+		const arrived = transport.tick(100, makeLinks(edges));
 
 		expect(arrived.length).toBe(0);
 		expect(transport.totalInFlight).toBe(0);
@@ -207,8 +219,9 @@ describe('PacketTransport — edge cases', () => {
 		const transport = new PacketTransport();
 		transport.send(makePacket());
 
-		const edges = [makeEdge({ latency: 500 })];
-		const arrived = transport.tick(500, edges);
+		// lan = 100ms; one tick of 100ms drives progress to 1.
+		const edges = [makeEdge({ linkType: 'lan' })];
+		const arrived = transport.tick(100, makeLinks(edges));
 
 		expect(arrived.length).toBe(1);
 		expect(arrived[0].progress).toBe(1);
@@ -262,9 +275,9 @@ describe('PacketTransport — counting', () => {
 		expect(transport.bytesOnEdge('e1')).toBe(12);
 		expect(transport.totalInFlight).toBe(2);
 
-		// Deliver all packets
-		const edges = [makeEdge({ id: 'e1', latency: 100 })];
-		transport.tick(100, edges);
+		// lan = 100ms; one full tick delivers both packets.
+		const edges = [makeEdge({ id: 'e1', linkType: 'lan' })];
+		transport.tick(100, makeLinks(edges));
 
 		expect(transport.countOnEdge('e1')).toBe(0);
 		expect(transport.bytesOnEdge('e1')).toBe(0);

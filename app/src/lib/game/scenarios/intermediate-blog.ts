@@ -40,17 +40,17 @@ export const basicBlogScenario: ScenarioDef = {
 	edges: [
 		{
 			id: 'e-internet-gateway', from: 'internet', to: 'gateway',
-			latency: 3600, fromAdapterSpeed: 9999, toAdapterSpeed: 128,
+			linkType: 'internet', fromAdapterSpeed: 9999, toAdapterSpeed: 128,
 			fromAdapterIp: '10.0.0.1', toAdapterIp: '10.0.0.2',
 		},
 		{
 			id: 'e-gateway-server', from: 'gateway', to: 'server',
-			latency: 750, fromAdapterSpeed: 128, toAdapterSpeed: 64,
+			linkType: 'lan', fromAdapterSpeed: 128, toAdapterSpeed: 64,
 			fromAdapterIp: '10.0.1.1', toAdapterIp: '10.0.1.2',
 		},
 		{
 			id: 'e-server-database', from: 'server', to: 'database',
-			latency: 750, fromAdapterSpeed: 64, toAdapterSpeed: 64,
+			linkType: 'lan', fromAdapterSpeed: 64, toAdapterSpeed: 64,
 			fromAdapterIp: '10.0.2.1', toAdapterIp: '10.0.2.2',
 		},
 	],

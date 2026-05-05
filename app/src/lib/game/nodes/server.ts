@@ -52,6 +52,45 @@ export class ServerNode extends GameNode {
 	 */
 	private activeByRuleId: Map<string, number> = new Map();
 
+	/**
+	 * Monitoring: ring buffer of per-rule concurrency over recent ticks. The
+	 * UI reads this via {@link getMonitoringSnapshot} to render sparklines —
+	 * Svelte does no aggregation, just rendering. Sampled in `computeTick`.
+	 */
+	private static readonly MONITORING_HISTORY_LEN = 60;
+	/** Game-time ms between samples — keeps the buffer cheap and span ~3 sec. */
+	private static readonly MONITORING_SAMPLE_INTERVAL_MS = 50;
+	/** Per-rule history of in-flight task counts (newest last). */
+	private ruleHistory: Map<string, number[]> = new Map();
+	/**
+	 * Per-rule history of CPU-cycle share (0..1) — what fraction of total
+	 * `cores * cpuSpeed` capacity this rule consumed at each sample. Driving
+	 * the popup's stacked-area cycles chart, with the trend visible across
+	 * the same window as `ruleHistory`.
+	 */
+	private ruleCyclesHistory: Map<string, number[]> = new Map();
+	/**
+	 * Total CPU utilization (0..1) at each sample. Sum of all rules' cycle
+	 * shares, pre-aggregated here so the renderer doesn't have to.
+	 */
+	private cpuUtilizationHistory: number[] = new Array(60).fill(0);
+
+	/**
+	 * Fired when a packet is dropped at the engine boundary, with the reason
+	 * + matched ruleId (if any). Lets the renderer anchor drop bubbles at the
+	 * actual drop site (queue node for `compute_full`, trigger for
+	 * `thread_cap`) instead of just the server-box corner.
+	 */
+	onComputeDropDetail: ((info: { nodeId: string; reason: 'thread_cap' | 'compute_full'; ruleId?: string }) => void) | null = null;
+
+	/**
+	 * Queue depth (0..1) at each sample = `compute.taskCount / maxSlots`.
+	 * Driven on the same sample cadence as `cpuUtilizationHistory` so the
+	 * popup can render both charts on a synchronized x-axis.
+	 */
+	private queueDepthHistory: number[] = new Array(60).fill(0);
+	private msSinceLastSample = 0;
+
 	constructor(def: NodeDef) {
 		super(def);
 
@@ -116,6 +155,7 @@ export class ServerNode extends GameNode {
 					nodeId: this.def.id, ruleId: previewRule.id,
 					active, cap, requestId: packet.meta.userRequestId,
 				});
+				this.onComputeDropDetail?.({ nodeId: this.def.id, reason: 'thread_cap', ruleId: previewRule.id });
 				this.drop();
 				return false;
 			}
@@ -145,6 +185,7 @@ export class ServerNode extends GameNode {
 				maxSlots: this.compute.maxSlots, taskCount: this.compute.taskCount,
 				requestId: packet.meta.userRequestId,
 			});
+			this.onComputeDropDetail?.({ nodeId: this.def.id, reason: 'compute_full', ruleId: previewRule?.id });
 			this.drop();
 			return false;
 		}
@@ -195,7 +236,165 @@ export class ServerNode extends GameNode {
 		// transition or hibernation path forgets to decrement explicitly.
 		this.reconcileActiveByRule();
 
+		// Sample monitoring history. Throttled to a fixed game-time interval
+		// so history-buffer span stays meaningful regardless of frame rate or
+		// time-scale. The UI just reads `getMonitoringSnapshot()` — all
+		// aggregation lives here.
+		this.msSinceLastSample += dt;
+		if (this.msSinceLastSample >= ServerNode.MONITORING_SAMPLE_INTERVAL_MS) {
+			this.msSinceLastSample = 0;
+			this.sampleMonitoring();
+		}
+
 		return allEmits;
+	}
+
+	/** Push current per-rule active counts + cycle shares into each rule's ring buffer. */
+	private sampleMonitoring(): void {
+		const rules = this.def.routingRules ?? [];
+
+		// Per-rule active task counts (drives in-flight + cycle share).
+		const tasks = this.compute.allTasks;
+		let activeTotal = 0;
+		const activeByRule = new Map<string, number>();
+		for (const t of tasks) {
+			if (t.state !== 'active') continue;
+			activeTotal++;
+			const matchedRule = rules.find(
+				(r) =>
+					(r.match.purpose === undefined || r.match.purpose === 'request') &&
+					(r.match.httpMethod ?? 'ANY') === (t.packet.meta.httpMethod ?? 'ANY') &&
+					(r.match.endpoint ?? '*') === (t.packet.meta.endpoint ?? '*'),
+			);
+			if (matchedRule) {
+				activeByRule.set(matchedRule.id, (activeByRule.get(matchedRule.id) ?? 0) + 1);
+			}
+		}
+		const C = this.def.coreCount ?? 1;
+		const sharePerActive = activeTotal > 0 ? Math.min(1 / C, 1 / activeTotal) : 0;
+
+		// Total CPU utilization at this sample = activeTotal * sharePerActive,
+		// equivalently min(1, M/C). Mirrors ComputeEngine.cpuUtilization for
+		// the live frame; we keep our own history independently so it stays in
+		// sync with `ruleCyclesHistory` and the stacked-area chart's totals.
+		const utilization = Math.min(1, activeTotal * sharePerActive);
+		this.cpuUtilizationHistory.push(utilization);
+		if (this.cpuUtilizationHistory.length > ServerNode.MONITORING_HISTORY_LEN) {
+			this.cpuUtilizationHistory.shift();
+		}
+
+		// Queue depth as a fraction of capacity. taskCount includes both
+		// active and waiting tasks — the full breadth of "stuff parked in
+		// this server". maxSlots = maxQueueSize from the def.
+		const slots = this.compute.maxSlots ?? 1;
+		const depth = Math.min(1, this.compute.taskCount / Math.max(1, slots));
+		this.queueDepthHistory.push(depth);
+		if (this.queueDepthHistory.length > ServerNode.MONITORING_HISTORY_LEN) {
+			this.queueDepthHistory.shift();
+		}
+
+		for (const rule of rules) {
+			if (rule.match.purpose !== undefined && rule.match.purpose !== 'request') continue;
+
+			let history = this.ruleHistory.get(rule.id);
+			if (!history) {
+				history = new Array(ServerNode.MONITORING_HISTORY_LEN).fill(0);
+				this.ruleHistory.set(rule.id, history);
+			}
+			history.push(this.activeByRuleId.get(rule.id) ?? 0);
+			if (history.length > ServerNode.MONITORING_HISTORY_LEN) history.shift();
+
+			let cyclesHist = this.ruleCyclesHistory.get(rule.id);
+			if (!cyclesHist) {
+				cyclesHist = new Array(ServerNode.MONITORING_HISTORY_LEN).fill(0);
+				this.ruleCyclesHistory.set(rule.id, cyclesHist);
+			}
+			const ruleCycles = (activeByRule.get(rule.id) ?? 0) * sharePerActive;
+			cyclesHist.push(ruleCycles);
+			if (cyclesHist.length > ServerNode.MONITORING_HISTORY_LEN) cyclesHist.shift();
+		}
+	}
+
+	/**
+	 * Cheap per-frame query for renderers that only need the live queue
+	 * fullness (no history). The full {@link getMonitoringSnapshot} is too
+	 * expensive to call every frame because of the array copies.
+	 */
+	getQueueState(): { depth: number; maxSlots: number } {
+		return {
+			depth: this.compute.taskCount,
+			maxSlots: this.compute.maxSlots ?? 1,
+		};
+	}
+
+	/**
+	 * Snapshot of per-rule concurrency history + per-task cycle slices for
+	 * the monitoring panel. Returns a fresh object (so Svelte sees a new ref)
+	 * with copied history arrays (so the UI never mutates internal state).
+	 */
+	getMonitoringSnapshot(): {
+		cpuUtilization: number;
+		coreCount: number;
+		cpuSpeed: number;
+		/** Length of the history arrays. Useful for x-axis labeling. */
+		historyLen: number;
+		/** ms of game time between consecutive history samples. */
+		sampleIntervalMs: number;
+		/** Total CPU utilization (0..1) at each sample, pre-aggregated. */
+		cpuUtilizationHistory: number[];
+		/** Queue depth (0..1 = taskCount/maxSlots) at each sample. */
+		queueDepthHistory: number[];
+		/** Live current values — drives the headline indicators. */
+		queueDepth: number;
+		queueMaxSlots: number;
+		/** Total drops since scenario start. */
+		totalDropped: number;
+		rules: Array<{
+			id: string;
+			label: string;
+			method: string;
+			endpoint: string;
+			inFlight: number;
+			/** In-flight task count at each sample, newest last. */
+			history: number[];
+			/** Fraction of total cycles (0..1) consumed at each sample. */
+			cyclesHistory: number[];
+		}>;
+	} {
+		const rules = (this.def.routingRules ?? []).filter(
+			(r) => r.match.purpose === undefined || r.match.purpose === 'request',
+		);
+		const fill = () => new Array(ServerNode.MONITORING_HISTORY_LEN).fill(0);
+		const rulesOut = rules.map((r) => {
+			const method = r.match.httpMethod ?? 'ANY';
+			const endpoint = r.match.endpoint ?? '*';
+			const history = this.ruleHistory.get(r.id);
+			const cyclesHistory = this.ruleCyclesHistory.get(r.id);
+			return {
+				id: r.id,
+				label: `${method} ${endpoint}`,
+				method,
+				endpoint,
+				inFlight: this.activeByRuleId.get(r.id) ?? 0,
+				history: history ? history.slice() : fill(),
+				cyclesHistory: cyclesHistory ? cyclesHistory.slice() : fill(),
+			};
+		});
+
+		const slots = this.compute.maxSlots ?? 1;
+		return {
+			cpuUtilization: this.compute.cpuUtilization,
+			coreCount: this.def.coreCount ?? 1,
+			cpuSpeed: this.def.cpuSpeed ?? 50,
+			historyLen: ServerNode.MONITORING_HISTORY_LEN,
+			sampleIntervalMs: ServerNode.MONITORING_SAMPLE_INTERVAL_MS,
+			cpuUtilizationHistory: this.cpuUtilizationHistory.slice(),
+			queueDepthHistory: this.queueDepthHistory.slice(),
+			queueDepth: this.compute.taskCount,
+			queueMaxSlots: slots,
+			totalDropped: this.totalDropped,
+			rules: rulesOut,
+		};
 	}
 
 	/** Rebuild activeByRuleId from the engine's current task list. */
@@ -252,17 +451,21 @@ export class ServerNode extends GameNode {
 			return [];
 		}
 
-		// Embedded-DB loopback: the rule targets this server's own DataStore.
-		// Run the store op + response synthesis synchronously in one tick.
-		// Do NOT route through the external-DB code path below — that would
-		// bump the connection pool, populate waitingTasks, and try to
-		// hibernate, none of which apply to loopback. See plan §1 risks.
-		if (rule.action.targetIp === LOOPBACK_IP) {
-			return this.handleLoopback(task, rule, edges);
-		}
-
+		// Try the normal external-DB path first — if a real edge exists to the
+		// target IP, send a packet down it. This is the canonical path used
+		// by every scenario, including Moonberry Pi's "internal SQLite":
+		// there's a 127.0.0.1 edge to a real DB node *inside the server box*,
+		// just with very low latency representing same-device IPC.
 		const target = RoutingEngine.resolveTarget(this.def.id, rule.action.targetIp, edges);
 		if (!target) {
+			// No edge to the target IP. Fall back to the embedded synchronous
+			// store path *only* if the rule targets the loopback IP and this
+			// server actually has a `store` configured. Lets older scenarios
+			// keep working while letting Moonberry Pi route through a real DB
+			// node by simply adding the edge.
+			if (rule.action.targetIp === LOOPBACK_IP && this.store) {
+				return this.handleLoopback(task, rule, edges);
+			}
 			this.drop();
 			return [];
 		}

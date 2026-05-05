@@ -1,8 +1,13 @@
-import type { NodeDef, EdgeDef } from './types';
+import type { NodeDef, EdgeDef, PortSpec, PortSideRef } from './types';
 
 const GRID_SPACING = 20;
-const NODE_WIDTH = 160;
-const NODE_HEIGHT = 120;
+const DEFAULT_NODE_WIDTH = 160;
+const DEFAULT_NODE_HEIGHT = 120;
+
+/** Effective rendered width × height — honors NodeDef.containerSize. */
+export function getNodeDims(node: NodeDef): { width: number; height: number } {
+	return node.containerSize ?? { width: DEFAULT_NODE_WIDTH, height: DEFAULT_NODE_HEIGHT };
+}
 
 export type PortSide = 'left' | 'right' | 'top' | 'bottom';
 
@@ -37,11 +42,12 @@ export function assignPortSide(
 
 /** Get the fixed coordinate and range of grid-aligned slots for a port side. */
 function sideSlots(
-	node: { x: number; y: number },
+	node: NodeDef,
 	side: PortSide,
 ): { fixed: 'x' | 'y'; fixedValue: number; varying: 'x' | 'y'; min: number; max: number } {
-	const hw = NODE_WIDTH / 2;  // 80
-	const hh = NODE_HEIGHT / 2; // 60
+	const dims = getNodeDims(node);
+	const hw = dims.width / 2;
+	const hh = dims.height / 2;
 	switch (side) {
 		case 'right':
 			return { fixed: 'x', fixedValue: node.x + hw, varying: 'y', min: node.y - hh, max: node.y + hh };
@@ -69,8 +75,34 @@ export interface PortInfo {
 }
 
 /**
+ * Resolve a declarative PortSpec to a world-space PortInfo on a given node.
+ * Used to pre-place ports declared in `node.ports` before default
+ * distribution runs over the remaining edges.
+ */
+export function resolvePortSpec(node: NodeDef, spec: PortSpec): PortInfo {
+	const dims = getNodeDims(node);
+	const hw = dims.width / 2;
+	const hh = dims.height / 2;
+	if (spec.kind === 'inside') {
+		return { x: node.x + spec.x, y: node.y + spec.y, side: spec.side };
+	}
+	// kind === 'side'
+	const align = spec.align ?? 0;
+	switch (spec.side) {
+		case 'left':   return { x: node.x - hw, y: node.y + align, side: 'left' };
+		case 'right':  return { x: node.x + hw, y: node.y + align, side: 'right' };
+		case 'top':    return { x: node.x + align, y: node.y - hh, side: 'top' };
+		case 'bottom': return { x: node.x + align, y: node.y + hh, side: 'bottom' };
+	}
+}
+
+/**
  * Compute world-space port positions and sides for all edges.
  * Returns a map keyed by "${edgeId}-from" and "${edgeId}-to".
+ *
+ * Edges that reference a declared port via `fromPortId` / `toPortId` are
+ * resolved against `node.ports[portId]` and skip default distribution.
+ * Remaining edges are distributed evenly along their assigned side.
  */
 export function computePortPositions(
 	nodes: NodeDef[],
@@ -78,6 +110,28 @@ export function computePortPositions(
 ): Map<string, PortInfo> {
 	const nodeMap = new Map(nodes.map((n) => [n.id, n]));
 	const result = new Map<string, PortInfo>();
+
+	// Step 0: Resolve declared ports first. Remember which (edgeId, end)
+	// pairs are resolved so default distribution skips them.
+	const resolved = new Set<string>();
+	const sideOverride = new Map<string, PortSideRef>();
+	for (const edge of edges) {
+		const fromNode = nodeMap.get(edge.from);
+		const toNode = nodeMap.get(edge.to);
+		if (!fromNode || !toNode) continue;
+		if (edge.fromPortId && fromNode.ports?.[edge.fromPortId]) {
+			const info = resolvePortSpec(fromNode, fromNode.ports[edge.fromPortId]);
+			result.set(`${edge.id}-from`, info);
+			resolved.add(`${edge.id}-from`);
+			sideOverride.set(`${edge.id}-from`, info.side);
+		}
+		if (edge.toPortId && toNode.ports?.[edge.toPortId]) {
+			const info = resolvePortSpec(toNode, toNode.ports[edge.toPortId]);
+			result.set(`${edge.id}-to`, info);
+			resolved.add(`${edge.id}-to`);
+			sideOverride.set(`${edge.id}-to`, info.side);
+		}
+	}
 
 	// Step 1: Assign sides and collect port assignments grouped by (nodeId, side)
 	const groups = new Map<string, PortAssignment[]>();
@@ -92,22 +146,26 @@ export function computePortPositions(
 		const fromKey = `${edge.from}:${fromSide}`;
 		const toKey = `${edge.to}:${toSide}`;
 
-		if (!groups.has(fromKey)) groups.set(fromKey, []);
-		groups.get(fromKey)!.push({
-			edgeId: edge.id,
-			end: 'from',
-			side: fromSide,
-			// Sort by the peer's position along the varying axis
-			peerSortValue: fromSide === 'right' || fromSide === 'left' ? toNode.y : toNode.x,
-		});
+		if (!resolved.has(`${edge.id}-from`)) {
+			if (!groups.has(fromKey)) groups.set(fromKey, []);
+			groups.get(fromKey)!.push({
+				edgeId: edge.id,
+				end: 'from',
+				side: fromSide,
+				// Sort by the peer's position along the varying axis
+				peerSortValue: fromSide === 'right' || fromSide === 'left' ? toNode.y : toNode.x,
+			});
+		}
 
-		if (!groups.has(toKey)) groups.set(toKey, []);
-		groups.get(toKey)!.push({
-			edgeId: edge.id,
-			end: 'to',
-			side: toSide,
-			peerSortValue: toSide === 'right' || toSide === 'left' ? fromNode.y : fromNode.x,
-		});
+		if (!resolved.has(`${edge.id}-to`)) {
+			if (!groups.has(toKey)) groups.set(toKey, []);
+			groups.get(toKey)!.push({
+				edgeId: edge.id,
+				end: 'to',
+				side: toSide,
+				peerSortValue: toSide === 'right' || toSide === 'left' ? fromNode.y : fromNode.x,
+			});
+		}
 	}
 
 	// Step 2: For each group, distribute ports evenly along the side

@@ -10,6 +10,29 @@ export type NodeType =
 	| 'internet' | 'gateway' | 'server' | 'database'
 	| 'firewall' | 'loadbalancer' | 'cache' | 'queue' | 'worker' | 'cdn';
 
+/**
+ * Side of a node a port attaches to. Mirrors grid.ts PortSide; declared here
+ * so PortSpec can live alongside NodeDef without a circular import.
+ */
+export type PortSideRef = 'left' | 'right' | 'top' | 'bottom';
+
+/**
+ * Declarative port placement. Resolved by computePortPositions in grid.ts.
+ *
+ * - `side`: port sits on a node edge. `align` (optional, in node-local
+ *   coords relative to the node's center) overrides the grid's evenly-spread
+ *   default along the varying axis. Phase 1 uses this for the boundary
+ *   adapter port that today goes through alignPortToContainerAdapter.
+ * - `inside`: port sits inside the node's container at a specific local
+ *   coord. Used by adapters embedded in container interiors (e.g., 127.0.0.1
+ *   loopback adapter inside the server's storage area).
+ *
+ * Future kinds (`corner`, `proxy`) land in phase 5 with the slot system.
+ */
+export type PortSpec =
+	| { kind: 'side'; side: PortSideRef; align?: number }
+	| { kind: 'inside'; x: number; y: number; side: PortSideRef };
+
 /** Valid packet sizes in game bytes */
 export type PacketSize = 1 | 2 | 4 | 8;
 
@@ -326,6 +349,26 @@ export interface NodeDef {
 	 */
 	evictionPolicy?: 'fifo' | 'lru';
 	/**
+	 * Override the default 160×120 node visual with a larger bounded
+	 * rectangle. When set, GameRenderer renders the node as a "container"
+	 * — a big bordered box with a header bar along the top and an
+	 * `interior` Container exposed for sub-renderers (process pipelines
+	 * inside servers, agent grid inside internet, etc.). Edges attach to
+	 * the box boundary instead of the center.
+	 */
+	containerSize?: { width: number; height: number };
+	/**
+	 * Visual-only mirror: when set, this node displays the live store stats
+	 * of the referenced node instead of computing its own. Used to surface
+	 * a server's *embedded* DataStore as a freestanding "database" node on
+	 * the canvas — the simulation routes packets through the embedded store
+	 * as before, but the player sees the storage as its own visual element.
+	 *
+	 * The mirror node should have no edges and no traffic; its stats display
+	 * is driven entirely by the GameRenderer reading from `mirrorsNodeId`.
+	 */
+	mirrorsNodeId?: string;
+	/**
 	 * Max concurrent connections this node accepts (databases).
 	 * Packets beyond this limit wait in queue — their timer doesn't start.
 	 * 0 or undefined = unlimited (legacy behavior).
@@ -364,6 +407,15 @@ export interface NodeDef {
 	 * - 'pool-async': connection pool, async coroutines (CPU freed during wait)
 	 */
 	connectionMode?: 'direct' | 'pool-sync' | 'pool-async';
+	/**
+	 * Declarative named-port positions for this node. When an edge references
+	 * a port by `fromPortId`/`toPortId`, computePortPositions resolves the
+	 * port from this map instead of using the default grid distribution.
+	 *
+	 * Replaces the per-renderer `alignPortToContainerAdapter` Y override. See
+	 * docs/TODO-rendering-framework.md.
+	 */
+	ports?: Record<string, PortSpec>;
 }
 
 /**
@@ -382,7 +434,12 @@ export interface EdgeDef {
 	id: string;
 	from: string;
 	to: string;
-	latency: number;
+	/**
+	 * Physical kind of the cable. Drives propagation delay via the `Link`
+	 * class — see `link.ts`. Latency is NOT a number you set here; it
+	 * emerges from `linkType` (propagation) plus per-end `Adapter` bandwidth.
+	 */
+	linkType: import('./link').LinkType;
 	fromAdapterSpeed: number;
 	toAdapterSpeed: number;
 	fromAdapterIp: string;
@@ -390,6 +447,13 @@ export interface EdgeDef {
 	/** Per-adapter packet buffer caps. Falls back to ADAPTER_BUFFER_MAX. */
 	fromAdapterBufferMax?: number;
 	toAdapterBufferMax?: number;
+	/**
+	 * Optional named-port references. When set, computePortPositions resolves
+	 * the port from `node.ports[fromPortId]` (or toPortId) instead of using
+	 * default grid distribution for this edge end.
+	 */
+	fromPortId?: string;
+	toPortId?: string;
 }
 
 export interface EdgeAdapterState {

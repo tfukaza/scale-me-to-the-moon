@@ -44,16 +44,20 @@ describe('deriveProcessGraph — Moonberry Pi (basic-blog)', () => {
 		]);
 	});
 
-	it('exposes a single shared inbound adapter and every pipeline references it', () => {
-		expect(graph.sharedNodes.length).toBe(1);
-		const adapter = graph.sharedNodes[0];
-		expect(adapter.type).toBe('adapter');
-		expect(adapter.id).toBe(SHARED_ADAPTER_ID);
+	it('exposes a shared inbound adapter + a server-wide queue, and every pipeline returns to the adapter', () => {
+		// Two shared nodes now: adapter (entry) + queue-buffer (server-wide queue).
+		expect(graph.sharedNodes.length).toBe(2);
+		const adapter = graph.sharedNodes.find((n) => n.id === SHARED_ADAPTER_ID);
+		expect(adapter?.type).toBe('adapter');
+		const queue = graph.sharedNodes.find((n) => n.type === 'queue-buffer');
+		expect(queue).toBeDefined();
 
+		// Per-pipeline relay still loops back to the adapter.
 		for (const p of pipelines) {
-			expect(p.connections.find((c) => c.from === SHARED_ADAPTER_ID)).toBeDefined();
 			expect(p.connections.find((c) => c.to === SHARED_ADAPTER_ID)).toBeDefined();
 		}
+		// Shared adapter→queue connection is rendered once.
+		expect(graph.sharedConnections?.find((c) => c.from === SHARED_ADAPTER_ID && c.to === queue!.id)).toBeDefined();
 	});
 
 	it('write pipelines carry blog-post fields, query pipelines carry a single key', () => {
@@ -149,7 +153,7 @@ describe('deriveProcessGraph — Moonberry Pi (basic-blog)', () => {
 	});
 
 	it('shared adapter is vertically centered across the pipeline rows', () => {
-		const adapter = graph.sharedNodes[0];
+		const adapter = graph.sharedNodes.find((n) => n.id === SHARED_ADAPTER_ID)!;
 		const triggerYs = pipelines.map((p) => p.nodes.find((n) => n.type === 'trigger')!.y);
 		const expectedY = (Math.min(...triggerYs) + Math.max(...triggerYs)) / 2;
 		expect(adapter.y).toBe(expectedY);

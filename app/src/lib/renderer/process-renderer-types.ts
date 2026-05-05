@@ -10,6 +10,7 @@
 
 export type ProcessNodeType =
 	| 'adapter'
+	| 'queue-buffer'
 	| 'trigger'
 	| 'splitter'
 	| 'constructor'
@@ -109,6 +110,12 @@ export interface PipelineDef {
  */
 export interface ProcessGraph {
 	sharedNodes: ProcessNodeDef[];
+	/**
+	 * Connections rendered once across the whole graph (vs. per-pipeline).
+	 * Used for the inbound `adapter → queue` link, since both endpoints are
+	 * shared. Per-pipeline connections are still in each `PipelineDef`.
+	 */
+	sharedConnections?: ProcessConnectionDef[];
 	pipelines: PipelineDef[];
 }
 

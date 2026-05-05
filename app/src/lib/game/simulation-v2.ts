@@ -4,6 +4,7 @@ import type {
 } from './types';
 import { PROCESSING_DELAYS, getPacketSize } from './types';
 import { Adapter } from './adapter';
+import { Link } from './link';
 import { PacketTransport } from './transport';
 import { UserManager } from './users';
 import { RequestTracker } from './requests';
@@ -74,6 +75,14 @@ export class Simulation {
 	 * to spawn a "Drop" bubble anchored at the node.
 	 */
 	onNodeDrop: ((nodeId: string) => void) | null = null;
+
+	/**
+	 * Fired specifically for ComputeEngine drops (servers only), with the
+	 * reason and matched ruleId so the renderer can anchor the bubble at
+	 * the actual drop site (queue for `compute_full`, trigger node for
+	 * `thread_cap`) instead of the server-box corner.
+	 */
+	onComputeDropDetail: ((info: { nodeId: string; reason: 'thread_cap' | 'compute_full'; ruleId?: string }) => void) | null = null;
 
 	/**
 	 * Fired when a response packet completes its round-trip and arrives at
@@ -185,6 +194,7 @@ export class Simulation {
 	// ─── Subsystems ───
 	private gameNodes: Map<string, GameNode> = new Map();
 	private adapters: Map<string, { from: Adapter; to: Adapter }> = new Map();
+	private links: Map<string, Link> = new Map();
 	private transport: PacketTransport = new PacketTransport();
 	private userManager: UserManager;
 	private tracker: RequestTracker = new RequestTracker();
@@ -221,16 +231,25 @@ export class Simulation {
 		for (const nodeDef of this.nodes) {
 			const node = createNode(nodeDef);
 			node.onDrop = (id) => this.onNodeDrop?.(id);
+			// ServerNode emits richer drop events via onComputeDropDetail.
+			// Fan it out to the simulation-level callback so renderers can
+			// place bubbles at the actual drop site.
+			if ('onComputeDropDetail' in node) {
+				(node as { onComputeDropDetail: ((info: { nodeId: string; reason: 'thread_cap' | 'compute_full'; ruleId?: string }) => void) | null })
+					.onComputeDropDetail = (info) => this.onComputeDropDetail?.(info);
+			}
 			this.gameNodes.set(nodeDef.id, node);
 		}
 
 		// Create adapters per edge — `Adapter` falls back to ADAPTER_BUFFER_MAX
 		// when bufferMax is undefined, so per-edge overrides are opt-in.
+		// Create one Link per edge for propagation delay (the cable).
 		for (const edge of this.edges) {
 			this.adapters.set(edge.id, {
 				from: new Adapter(edge.fromAdapterIp, edge.fromAdapterSpeed, edge.fromAdapterBufferMax),
 				to: new Adapter(edge.toAdapterIp, edge.toAdapterSpeed, edge.toAdapterBufferMax),
 			});
+			this.links.set(edge.id, new Link(edge.linkType));
 		}
 
 		// Create user manager
@@ -263,7 +282,7 @@ export class Simulation {
 		}
 
 		// 3. Move packets along wires (smooth, every frame)
-		const arrivedPackets = this.transport.tick(dt, this.edges);
+		const arrivedPackets = this.transport.tick(dt, this.links);
 
 		// 4. Deliver arrived packets to destination adapters
 		for (const pkt of arrivedPackets) {

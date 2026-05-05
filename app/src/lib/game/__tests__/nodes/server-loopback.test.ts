@@ -58,7 +58,7 @@ function makeEdges(): EdgeDef[] {
 			id: 'e-client-server',
 			from: 'client',
 			to: 'server',
-			latency: 100,
+			linkType: 'lan',
 			fromAdapterSpeed: 64,
 			toAdapterSpeed: 64,
 			fromAdapterIp: '10.0.0.1',

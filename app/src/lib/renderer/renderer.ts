@@ -1,22 +1,32 @@
 import { Application, Graphics, Text, TextStyle, Container, TilingSprite, Rectangle } from 'pixi.js';
 import { Simulation } from '../game/simulation-v2';
-import { type Packet, type EdgeDef, getPacketColor, DISPLAY_TIME_SCALE } from '../game/types';
-import { snapToGrid, computePortPositions, type PortInfo } from '../game/grid';
-import { computeSimplePath, interpolatePolyline, offsetPolyline, segmentOffset, type Point } from '../game/polyline';
-import { loadSfx, playSfx } from '../audio/sfx';
+import { type Packet, type EdgeDef, type NodeType, getPacketColor, DISPLAY_TIME_SCALE } from '../game/types';
+import { propagationMsFor } from '../game/link';
+import { snapToGrid, computePortPositions, getNodeDims, type PortInfo } from '../game/grid';
+import { CONTAINER_HEADER_H, PIPELINE_BOTTOM_RESERVE, pipelineCenterY } from '../game/layout';
+import { loadSfx, playSfxThrottled } from '../audio/sfx';
+import { deriveProcessGraph } from '../game/process-graph';
+import { ProcessRenderer } from './process-renderer';
+import type { LiveTaskState } from './process-renderer-types';
+import { InternetBoxRenderer } from './internet-box-renderer';
+import { Connection } from './framework/connection';
+import { AdapterNode, type AdapterSnapshot } from './framework/adapter-node';
+import { QueueBarVisual } from './framework/queue-bar-visual';
+import { drawNodeIcon } from './framework/node-icons';
+import { CORNER_RADIUS } from './framework/visual-rules';
+import { hasCompute } from '../game/nodes/guards';
+import type { AgentSimulation } from '../agent-prototype/AgentSimulation';
+import type { AgentBackend } from '../agent-prototype/agent-types';
 import type { FederatedPointerEvent } from 'pixi.js';
 
 const NODE_WIDTH = 160;
 const NODE_HEIGHT = 120;
 const DOT_RADIUS = 3;
 const GRID_SPACING = 20;
-const QUEUE_BAR_WIDTH = 120;
-const QUEUE_BAR_HEIGHT = 6;
+// QUEUE_BAR_WIDTH / HEIGHT moved into framework/queue-bar-visual.ts
 const PORT_RADIUS = 5;
 /** Perpendicular offset between the two lines (forward/reverse) of a connection */
 const LINE_OFFSET = 5;
-/** Radius for rounded corners on wire paths */
-const CORNER_RADIUS = 4;
 
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 3.0;
@@ -40,13 +50,14 @@ const COLORS = {
 	queueFull: 0xe5534b,
 	port: 0xf6f8fa,
 	portStroke: 0xd1d9e0,
+	headerBg: 0xf6f8fa,
 };
 
 const FONT_HEADING = '"Space Mono", monospace';
 
 const labelStyle = new TextStyle({ fontFamily: FONT_HEADING, fontSize: 14, fill: COLORS.textPrimary });
 const statsStyle = new TextStyle({ fontFamily: FONT_HEADING, fontSize: 11, fill: COLORS.textDim });
-const queueLabelStyle = new TextStyle({ fontFamily: FONT_HEADING, fontSize: 10, fill: COLORS.textDim });
+// queueLabelStyle moved into framework/queue-bar-visual.ts
 const edgeLabelStyle = new TextStyle({ fontFamily: FONT_HEADING, fontSize: 10, fill: COLORS.textDim });
 const portLabelStyle = new TextStyle({ fontFamily: FONT_HEADING, fontSize: 9, fill: COLORS.textDim });
 const bubbleStyle = new TextStyle({ fontFamily: FONT_HEADING, fontSize: 10, fontWeight: '700', fill: 0xffffff });
@@ -97,20 +108,43 @@ export class GameRenderer {
 	private gridTilingSprite!: TilingSprite;
 	private nodeContainers: Map<string, Container> = new Map();
 	private nodeStatTexts: Map<string, Text> = new Map();
-	private nodeQueueBars: Map<string, { bg: Graphics; fill: Graphics; label: Text }> = new Map();
-	private edgeGraphics: Graphics = new Graphics();
+	private nodeQueueBars: Map<string, QueueBarVisual> = new Map();
+	/** Interior Container for "container" nodes — sub-renderers attach here. */
+	private nodeInteriors: Map<string, { container: Container; width: number; height: number }> = new Map();
+	/**
+	 * Per-server boundary adapter Graphics (for 10.0.0.2-style external NICs).
+	 * Rendered above the server box body so the wire visually terminates at
+	 * the adapter circle straddling the boundary. Driven by the queue state.
+	 */
+	private adapterVisuals: Map<string, AdapterNode> = new Map();
+	/** ProcessRenderer per server with a containerSize. Owns the inline pipeline canvas. */
+	private serverProcessRenderers: Map<string, ProcessRenderer> = new Map();
+	/**
+	 * Per-server map of "trigger key" → ruleId, used by the live-task pump to
+	 * translate ComputeEngine task packets into LiveTaskState entries.
+	 */
+	private serverTriggerLookups: Map<string, Map<string, string>> = new Map();
+	/** InternetBoxRenderer for an internet node with a containerSize. */
+	private internetBoxRenderer: InternetBoxRenderer | null = null;
+	private edgeContainer: Container = new Container();
 	private portGraphics: Container = new Container();
 	private portContainers: Map<string, Container> = new Map();
 	private edgeLabels: Map<string, Text> = new Map();
 	private dotContainer: Container = new Container();
 	private portPositions: Map<string, PortInfo> = new Map();
-	private edgePaths: Map<string, Point[]> = new Map();
-	private edgeForwardPaths: Map<string, Point[]> = new Map();
-	private edgeReversePaths: Map<string, Point[]> = new Map();
+	private edgeConnections: Map<string, Connection> = new Map();
 	private lastTime = 0;
 	private tickerFn: (() => void) | null = null;
 
-	private smoothedQueueRatios: Map<string, number> = new Map();
+	// smoothedQueueRatios is gone — each QueueBarVisual maintains its own
+	// smoothed ratio internally (Phase 4.2).
+
+	/** Set right before ServerNode's generic `drop()` fires when a detailed
+	 *  compute-drop event already placed the bubble at the actual site. */
+	private skipNextNodeDropFor: string | null = null;
+
+	/** Per-server "boundary adapter → queue" stub Graphics, redrawn each frame. */
+	private boundaryStubConnections: Map<string, { forward: Connection; reverse: Connection }> = new Map();
 
 	/** Object pool for dot graphics to avoid creating/destroying them every frame */
 	private dotPool: Container[] = [];
@@ -140,8 +174,8 @@ export class GameRenderer {
 	private lastPanScreen = { x: 0, y: 0 };
 	private isInertiaActive = false;
 
-	/** Time control: 0 = paused, 1 = normal, 2 = fast, 4 = faster */
-	timeScale = 1;
+	/** Time control: 0 = paused, 0.25 = normal, 1 = fast, 4 = faster */
+	timeScale = 0.25;
 
 	onStats: ((stats: { served: number; active: number; avgLatency: number; timedOut: number; dropped: number; badLatency: number; currentGeneratedRps: number }) => void) | null = null;
 	/** Optional per-frame hook for agent simulation (Phase D — agent-driven scenarios). */
@@ -166,10 +200,13 @@ export class GameRenderer {
 
 		this.buildGrid();
 		this.worldContainer.addChild(this.gridTilingSprite);
-		this.worldContainer.addChild(this.edgeGraphics);
+		this.worldContainer.addChild(this.edgeContainer);
 		this.buildEdgeLabels();
 		this.worldContainer.addChild(this.dotContainer);
 		this.buildNodes();
+		// Mount inline ProcessRenderer for each server with a containerSize.
+		// Must run after buildNodes so the interior Containers exist.
+		this.mountServerProcessRenderers();
 		// Ports render on top of nodes
 		this.worldContainer.addChild(this.portGraphics);
 		this.buildPorts();
@@ -180,7 +217,21 @@ export class GameRenderer {
 		// Subscribe to sim events. Re-bound on scenario reload because
 		// +page.svelte builds a new GameRenderer + Simulation each time.
 		this.sim.onAdapterDrop = (edgeId, role) => this.spawnDropBubble(edgeId, role);
-		this.sim.onNodeDrop = (nodeId) => this.spawnNodeDropBubble(nodeId);
+		// Detailed compute-drop events fire from ServerNode BEFORE the generic
+		// onNodeDrop. We claim the drop here (placing the bubble at the actual
+		// drop site) and set a "skip-next" guard so the generic handler doesn't
+		// double-spawn.
+		this.sim.onComputeDropDetail = (info) => {
+			this.skipNextNodeDropFor = info.nodeId;
+			this.spawnComputeDropBubble(info);
+		};
+		this.sim.onNodeDrop = (nodeId) => {
+			if (this.skipNextNodeDropFor === nodeId) {
+				this.skipNextNodeDropFor = null;
+				return;
+			}
+			this.spawnNodeDropBubble(nodeId);
+		};
 		this.sim.onRequestFulfilled = (nodeId, status) => this.spawnRequestBubble(nodeId, status);
 		this.sim.onRequestTimeout = (nodeId) => this.spawnTimeoutBubble(nodeId);
 
@@ -225,6 +276,7 @@ export class GameRenderer {
 			this.updateBubbles(dt);
 			this.updateInertia();
 			this.applyCamera();
+			this.updateServerLiveTasks();
 			this.render(); // always render so dragging/selection works while paused
 		};
 		this.app.ticker.add(this.tickerFn);
@@ -267,10 +319,11 @@ export class GameRenderer {
 
 		let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
 		for (const node of nodes) {
-			minX = Math.min(minX, node.x - NODE_WIDTH / 2);
-			maxX = Math.max(maxX, node.x + NODE_WIDTH / 2);
-			minY = Math.min(minY, node.y - NODE_HEIGHT / 2);
-			maxY = Math.max(maxY, node.y + NODE_HEIGHT / 2);
+			const dims = getNodeDims(node);
+			minX = Math.min(minX, node.x - dims.width / 2);
+			maxX = Math.max(maxX, node.x + dims.width / 2);
+			minY = Math.min(minY, node.y - dims.height / 2);
+			maxY = Math.max(maxY, node.y + dims.height / 2);
 		}
 
 		minX -= padding;
@@ -297,20 +350,33 @@ export class GameRenderer {
 	}
 
 	private recomputePaths(): void {
-		this.edgePaths.clear();
-		this.edgeForwardPaths.clear();
-		this.edgeReversePaths.clear();
-
+		const seen = new Set<string>();
 		for (const edge of this.sim.edges) {
 			const fpInfo = this.portPositions.get(`${edge.id}-from`);
 			const tpInfo = this.portPositions.get(`${edge.id}-to`);
 			if (!fpInfo || !tpInfo) continue;
+			seen.add(edge.id);
 
-			const basePath = computeSimplePath(fpInfo, fpInfo.side, tpInfo, tpInfo.side);
-			this.edgePaths.set(edge.id, basePath);
-			this.edgeForwardPaths.set(edge.id, offsetPolyline(basePath, LINE_OFFSET));
-			// Reverse path: offset the other way, then reverse point order
-			this.edgeReversePaths.set(edge.id, offsetPolyline(basePath, -LINE_OFFSET).reverse());
+			const existing = this.edgeConnections.get(edge.id);
+			if (existing) {
+				existing.update(fpInfo, tpInfo);
+				continue;
+			}
+			const conn = new Connection({
+				from: fpInfo,
+				to: tpInfo,
+				style: { color: COLORS.edgeLine, width: 1.5 },
+				pair: { offset: LINE_OFFSET },
+			});
+			this.edgeContainer.addChild(conn.container);
+			this.edgeConnections.set(edge.id, conn);
+		}
+		// Remove stale connections (edges that no longer exist).
+		for (const [id, conn] of this.edgeConnections) {
+			if (!seen.has(id)) {
+				conn.destroy();
+				this.edgeConnections.delete(id);
+			}
 		}
 	}
 
@@ -504,58 +570,21 @@ export class GameRenderer {
 			container.eventMode = 'static';
 			container.cursor = 'grab';
 
-			const hw = NODE_WIDTH / 2;
-			const hh = NODE_HEIGHT / 2;
-
-			// Node body
-			const body = new Graphics();
-			body.roundRect(-hw, -hh, NODE_WIDTH, NODE_HEIGHT, 8);
-			body.fill(COLORS.nodeFill);
-			body.stroke({ color: COLORS.nodeStroke, width: 1.5 });
-			container.addChild(body);
-
-			// Icon
-			const icon = new Graphics();
-			this.drawIcon(icon, node.type);
-			container.addChild(icon);
-
-			// Label
-			const label = new Text({ text: node.label, style: labelStyle });
-			label.anchor.set(0.5, 0);
-			label.y = -18;
-			container.addChild(label);
-
-			// Stats text
-			const statText = new Text({ text: '', style: statsStyle });
-			statText.anchor.set(0.5, 0);
-			statText.y = 2;
-			container.addChild(statText);
-			this.nodeStatTexts.set(node.id, statText);
-
-			// Queue bar (not for internet)
-			if (node.type !== 'internet') {
-				const barY = 16;
-				const barX = -QUEUE_BAR_WIDTH / 2;
-
-				const qBg = new Graphics();
-				qBg.roundRect(barX, barY, QUEUE_BAR_WIDTH, QUEUE_BAR_HEIGHT, 2);
-				qBg.fill(COLORS.queueBg);
-				container.addChild(qBg);
-
-				const qFill = new Graphics();
-				container.addChild(qFill);
-
-				const qLabel = new Text({ text: '', style: queueLabelStyle });
-				qLabel.anchor.set(0.5, 0);
-				qLabel.y = barY + QUEUE_BAR_HEIGHT + 2;
-				container.addChild(qLabel);
-
-				this.nodeQueueBars.set(node.id, { bg: qBg, fill: qFill, label: qLabel });
-				this.smoothedQueueRatios.set(node.id, 0);
+			if (node.containerSize) {
+				this.buildContainerNode(container, node);
+			} else {
+				this.buildSimpleNode(container, node);
 			}
 
-			// Per-node pointerdown: start drag
+			// Per-node pointerdown: start drag.
+			// Container nodes only initiate drag from their header bar so the
+			// interior remains free for sub-renderer interactions.
 			container.on('pointerdown', (e) => {
+				if (node.containerSize) {
+					const pos = e.getLocalPosition(container);
+					const headerBottom = -node.containerSize.height / 2 + CONTAINER_HEADER_H;
+					if (pos.y > headerBottom) return; // click in interior — let it bubble
+				}
 				this.dragging = node.id;
 				const pos = e.getLocalPosition(this.worldContainer);
 				this.dragOffset.x = node.x - pos.x;
@@ -567,6 +596,409 @@ export class GameRenderer {
 
 			this.worldContainer.addChild(container);
 			this.nodeContainers.set(node.id, container);
+		}
+	}
+
+	/** The original 160×120 node rendering (icon + label + stats + queue bar). */
+	private buildSimpleNode(container: Container, node: { id: string; type: NodeType; label: string }): void {
+		const hw = NODE_WIDTH / 2;
+		const hh = NODE_HEIGHT / 2;
+
+		const body = new Graphics();
+		body.roundRect(-hw, -hh, NODE_WIDTH, NODE_HEIGHT, CORNER_RADIUS);
+		body.fill(COLORS.nodeFill);
+		body.stroke({ color: COLORS.nodeStroke, width: 1.5 });
+		container.addChild(body);
+
+		const icon = new Graphics();
+		icon.y = -40;  // above the label, in the simple-node icon area
+		drawNodeIcon(icon, node.type, COLORS.textSecondary);
+		container.addChild(icon);
+
+		const label = new Text({ text: node.label, style: labelStyle });
+		label.anchor.set(0.5, 0);
+		label.y = -18;
+		container.addChild(label);
+
+		const statText = new Text({ text: '', style: statsStyle });
+		statText.anchor.set(0.5, 0);
+		statText.y = 2;
+		container.addChild(statText);
+		this.nodeStatTexts.set(node.id, statText);
+
+		if (node.type !== 'internet') {
+			const queueBar = new QueueBarVisual();
+			container.addChild(queueBar.container);
+			this.nodeQueueBars.set(node.id, queueBar);
+		}
+	}
+
+	/**
+	 * "Container" node rendering — a large bordered rectangle with a
+	 * header bar across the top (label, type, key stats) and a clipped
+	 * interior Container that sub-renderers attach into. Coordinates inside
+	 * the interior are local to its top-left corner.
+	 */
+	private buildContainerNode(container: Container, node: import('../game/types').NodeDef): void {
+		const dims = node.containerSize!;
+		const hw = dims.width / 2;
+		const hh = dims.height / 2;
+
+		// Body
+		const body = new Graphics();
+		body.roundRect(-hw, -hh, dims.width, dims.height, CORNER_RADIUS);
+		body.fill(COLORS.nodeFill);
+		body.stroke({ color: COLORS.nodeStroke, width: 2 });
+		container.addChild(body);
+
+		// Header bar — rounded top corners, squared-off bottom (overlay rect
+		// covers the bottom half of the rounded portion).
+		const header = new Graphics();
+		header.roundRect(-hw, -hh, dims.width, CONTAINER_HEADER_H, CORNER_RADIUS);
+		header.rect(-hw, -hh + CORNER_RADIUS / 2, dims.width, CONTAINER_HEADER_H - CORNER_RADIUS / 2);
+		header.fill(COLORS.headerBg);
+		container.addChild(header);
+
+		// Header divider
+		const divider = new Graphics();
+		divider.moveTo(-hw + 8, -hh + CONTAINER_HEADER_H);
+		divider.lineTo(hw - 8, -hh + CONTAINER_HEADER_H);
+		divider.stroke({ color: COLORS.nodeStroke, width: 1 });
+		container.addChild(divider);
+
+		// Icon (small, in the header)
+		const iconContainer = new Container();
+		iconContainer.x = -hw + 14;
+		iconContainer.y = -hh + CONTAINER_HEADER_H / 2;
+		const icon = new Graphics();
+		// Container header places its icon at (0, 0) inside iconContainer
+		// (which is positioned at the header). drawNodeIcon paints at the
+		// graphics's local origin.
+		drawNodeIcon(icon, node.type, COLORS.textSecondary);
+		icon.scale.set(0.6); // smaller in the header
+		iconContainer.addChild(icon);
+		container.addChild(iconContainer);
+
+		// Label
+		const label = new Text({
+			text: node.label,
+			style: new TextStyle({ fontFamily: FONT_HEADING, fontSize: 13, fill: COLORS.textPrimary, fontWeight: '700' }),
+		});
+		label.anchor.set(0, 0.5);
+		label.x = -hw + 28;
+		label.y = -hh + CONTAINER_HEADER_H / 2;
+		container.addChild(label);
+
+		// Stats text (right-aligned in header)
+		const statText = new Text({ text: '', style: statsStyle });
+		statText.anchor.set(1, 0.5);
+		statText.x = hw - 12;
+		statText.y = -hh + CONTAINER_HEADER_H / 2;
+		container.addChild(statText);
+		this.nodeStatTexts.set(node.id, statText);
+
+		// Interior: where sub-renderers (process pipelines, agent grid, etc.)
+		// attach their content. Coordinates are local to top-left of interior.
+		const interior = new Container();
+		interior.x = -hw;
+		interior.y = -hh + CONTAINER_HEADER_H;
+
+		// Mask the interior to its bounds so sub-renderer overflow gets clipped.
+		const interiorW = dims.width;
+		const interiorH = dims.height - CONTAINER_HEADER_H;
+		const mask = new Graphics();
+		mask.rect(0, 0, interiorW, interiorH);
+		mask.fill(0xffffff);
+		interior.addChild(mask);
+		interior.mask = mask;
+
+		container.addChild(interior);
+		this.nodeInteriors.set(node.id, { container: interior, width: interiorW, height: interiorH });
+
+		// Adapter visuals for each edge attached to this container node.
+		// Added LAST so they render above body + interior content.
+		this.buildContainerAdapters(container, node, hw, hh, interiorH);
+	}
+
+	/**
+	 * Render an "adapter" circle for each edge endpoint on a container node.
+	 *
+	 * - External-facing (e.g., 10.0.0.2): straddles the LEFT BORDER of the
+	 *   box, drawn above all other content with a queue ring overlay driven
+	 *   by the server's compute queue.
+	 * - Loopback (127.0.0.1): rendered INSIDE the interior near the bottom
+	 *   edge, since it's localhost — the wire to the SQLite DB exits the
+	 *   bottom of the box but the adapter visual stays inside.
+	 */
+	private buildContainerAdapters(
+		container: Container,
+		node: import('../game/types').NodeDef,
+		hw: number,
+		hh: number,
+		interiorH: number,
+	): void {
+		const headerH = CONTAINER_HEADER_H;
+		// Pipeline area sits in the *upper* portion of the interior; the
+		// boundary adapter aligns with the pipelines' vertical center, not
+		// the full interior center, so the wire visually lands in the same
+		// row as the trigger column.
+		const pipelineH = Math.max(120, interiorH - (node.type === 'server' ? PIPELINE_BOTTOM_RESERVE : 0));
+		const midY = -hh + headerH + pipelineH / 2;
+		const isLoopback = (ip: string) => ip === '127.0.0.1';
+
+		for (const edge of this.sim.edges) {
+			let attachedIp: string | null = null;
+			let role: 'from' | 'to' | null = null;
+			if (edge.from === node.id) { attachedIp = edge.fromAdapterIp; role = 'from'; }
+			else if (edge.to === node.id) { attachedIp = edge.toAdapterIp; role = 'to'; }
+			if (attachedIp === null || role === null) continue;
+
+			if (isLoopback(attachedIp)) {
+				// Loopback adapter — INSIDE the interior, in the reserved
+				// bottom area between the pipelines and the embedded SQLite
+				// node. Drawn ABOVE the body and the wire's natural path so
+				// the connection from triggers to DB reads as a single flow.
+				// Self-contained AdapterNode (no ring, vertical arrow ↕) sized
+				// identically to the boundary variant.
+				const adapterY = -hh + headerH + pipelineH + 42;
+				const adapter = new AdapterNode({ variant: 'loopback', ip: attachedIp });
+				adapter.container.x = 0;
+				adapter.container.y = adapterY;
+				container.addChild(adapter.container);
+				this.adapterVisuals.set(`${node.id}|${attachedIp}`, adapter);
+
+				// Internal "loopback ethernet" line — visualizes the
+				// e-server-db wire as a tidy local connection inside the box.
+				// Goes from the adapter's bottom edge to the DB partner's top.
+				const partnerId = role === 'from' ? edge.to : edge.from;
+				const partner = this.sim.nodes.find((n) => n.id === partnerId);
+				if (partner) {
+					// Partner's container coords (DB is centered on its own
+					// position, default node is 120 tall, so its top is -60).
+					const partnerLocalX = partner.x - node.x;
+					const partnerLocalY = (partner.y - node.y) - NODE_HEIGHT / 2;
+					const loopback = new Connection({
+						from: { x: 0, y: adapterY + 14, side: 'bottom' },
+						to:   { x: partnerLocalX, y: partnerLocalY, side: 'top' },
+						geometry: 'straight',
+						style: { color: COLORS.nodeStroke, width: 2, alpha: 0.7 },
+					});
+					container.addChild(loopback.container);
+				}
+			} else {
+				// External adapter — locked on the LEFT BORDER, straddling it,
+				// with a queue ring driven by the server's compute engine.
+				// Self-contained AdapterNode owns its circle, ring, label, and
+				// arrow as children. The ring updates each frame from the
+				// server's queue ratio via updateAdapterVisuals.
+				const adapter = new AdapterNode({ variant: 'boundary', ip: attachedIp });
+				adapter.container.x = -hw;
+				adapter.container.y = midY;
+				container.addChild(adapter.container);
+				this.adapterVisuals.set(`${node.id}|${attachedIp}`, adapter);
+			}
+		}
+	}
+
+	/** Public accessor for sub-renderers (process pipelines, agent grid). */
+	getNodeInterior(nodeId: string): { container: Container; width: number; height: number } | null {
+		return this.nodeInteriors.get(nodeId) ?? null;
+	}
+
+	/**
+	 * Push a fresh snapshot into the server's boundary AdapterNode so its
+	 * queue ring redraws this frame. Replaces drawBoundaryAdapterRing —
+	 * the ring is now a child of the AdapterNode container, not a
+	 * separately-tracked Graphics in a Map.
+	 */
+	private updateBoundaryAdapter(nodeId: string, ratio: number): void {
+		// Server can have multiple adapters (one per attached edge). Find
+		// the one with variant='boundary' — that's the only ring-bearing
+		// flavor today. Map is small (a handful of entries) so the linear
+		// scan is fine.
+		for (const [key, visual] of this.adapterVisuals) {
+			if (visual.variant === 'boundary' && key.startsWith(`${nodeId}|`)) {
+				visual.update({ queueRatio: ratio });
+				return;
+			}
+		}
+	}
+
+	/**
+	 * For each server with a containerSize, derive its ProcessGraph and
+	 * instantiate a ProcessRenderer that draws into the server node's
+	 * `interior` Container. The renderer auto-fits the pipeline layout to
+	 * the interior bounds.
+	 */
+	private mountServerProcessRenderers(): void {
+		for (const node of this.sim.nodes) {
+			if (node.type !== 'server' || !node.containerSize) continue;
+			const interior = this.nodeInteriors.get(node.id);
+			if (!interior) continue;
+
+			const graph = deriveProcessGraph(node, this.sim.edges);
+			if (graph.pipelines.length === 0) continue;
+
+			// Reserve the bottom portion of the interior for the embedded
+			// SQLite + 127.0.0.1 loopback adapter visuals. Pipelines fit into
+			// the upper rectangle only.
+			const pipelineHeight = Math.max(120, interior.height - PIPELINE_BOTTOM_RESERVE);
+			const pr = new ProcessRenderer(
+				interior.container,
+				this.app.ticker,
+				graph,
+				{ width: interior.width, height: pipelineHeight },
+				{ showLiveDots: true },
+			);
+			this.serverProcessRenderers.set(node.id, pr);
+
+			// Build the trigger lookup once per server (mirrors NodePopup's pump).
+			const lookup = new Map<string, string>();
+			for (const p of graph.pipelines) {
+				lookup.set(`${p.trigger.httpMethod}|${p.trigger.endpoint}`, p.ruleId);
+			}
+			this.serverTriggerLookups.set(node.id, lookup);
+		}
+	}
+
+	/**
+	 * Per-frame: route both the forward (boundary adapter → queue) and return
+	 * (inner adapter → boundary) stub lines through the unified `Connection`
+	 * primitive. Lazily creates Connection instances on first call (port
+	 * positions need ProcessRenderer to have run at least once). Together
+	 * with the connections drawn inside ProcessRenderer, this gives a
+	 * continuous visual flow:
+	 *   wire → 10.0.0.2 → queue → triggers → ... → relay → (back to) 10.0.0.2 → wire
+	 *
+	 * Will delete entirely in framework Phase 3 when the boundary stub
+	 * becomes a regular declared edge.
+	 */
+	private updateBoundaryStubLine(serverId: string, pr: ProcessRenderer): void {
+		const serverNode = this.sim.nodes.find((n) => n.id === serverId);
+		if (!serverNode || !serverNode.containerSize) return;
+		const queuePos = pr.getNodeWorldPos('__shared__queue');
+		const innerAdapterPos = pr.getNodeWorldPos('__shared__adapter-in');
+		if (!queuePos || !innerAdapterPos) return;
+
+		const hw = serverNode.containerSize.width / 2;
+		const midY = pipelineCenterY(serverNode.containerSize, serverNode.type);
+
+		const boundaryRim = { x: -hw + 26, y: midY };
+		const queueLocal = { x: queuePos.x - serverNode.x, y: queuePos.y - serverNode.y };
+		const innerAdapterLocal = {
+			x: innerAdapterPos.x - serverNode.x,
+			y: innerAdapterPos.y - serverNode.y,
+		};
+
+		// Match the style of the pipeline's normal connection lines (process-
+		// renderer.ts COLORS.connLine = 0xc0c8d0, width 1.5).
+		const STYLE = { color: 0xc0c8d0, width: 1.5 };
+
+		let stub = this.boundaryStubConnections.get(serverId);
+		if (!stub) {
+			stub = {
+				forward: new Connection({
+					from: { ...boundaryRim, side: 'right' },
+					to:   { ...queueLocal, side: 'left' },
+					style: STYLE,
+				}),
+				reverse: new Connection({
+					from: { ...innerAdapterLocal, side: 'left' },
+					to:   { ...boundaryRim, side: 'right' },
+					style: STYLE,
+				}),
+			};
+			const container = this.nodeContainers.get(serverId);
+			if (container) {
+				container.addChild(stub.forward.container);
+				container.addChild(stub.reverse.container);
+			}
+			this.boundaryStubConnections.set(serverId, stub);
+			return;
+		}
+
+		stub.forward.update(
+			{ ...boundaryRim, side: 'right' },
+			{ ...queueLocal, side: 'left' },
+		);
+		stub.reverse.update(
+			{ ...innerAdapterLocal, side: 'left' },
+			{ ...boundaryRim, side: 'right' },
+		);
+	}
+
+	/**
+	 * Mount the inline switchboard renderer on the internet node (if it has a
+	 * containerSize). Called by the page after constructing the AgentSimulation
+	 * and frontend. Idempotent — destroys any previously mounted instance so
+	 * scenario reloads stay clean.
+	 */
+	mountInternetBoxRenderer(agentSim: AgentSimulation, frontend: AgentBackend): void {
+		if (this.internetBoxRenderer) {
+			try { this.internetBoxRenderer.destroy(); } catch (e) { console.warn('internet-box destroy', e); }
+			this.internetBoxRenderer = null;
+		}
+		const internet = this.sim.nodes.find((n) => n.type === 'internet' && n.containerSize);
+		if (!internet) return;
+		const interior = this.nodeInteriors.get(internet.id);
+		if (!interior) return;
+		this.internetBoxRenderer = new InternetBoxRenderer(
+			interior.container,
+			this.app.ticker,
+			agentSim,
+			frontend,
+			{ width: interior.width, height: interior.height },
+		);
+	}
+
+	/**
+	 * Per-frame: snapshot ComputeEngine tasks for each server-with-pipelines and
+	 * push them into its ProcessRenderer. Mirrors the pump that used to live in
+	 * NodePopup's $effect.
+	 */
+	private updateServerLiveTasks(): void {
+		for (const [nodeId, pr] of this.serverProcessRenderers) {
+			const lookup = this.serverTriggerLookups.get(nodeId);
+			const gameNode = this.sim.getGameNode(nodeId);
+			const states: LiveTaskState[] = [];
+			if (lookup && gameNode && hasCompute(gameNode)) {
+				for (const task of gameNode.compute.allTasks) {
+					const meta = task.packet.meta;
+					const triggerKey = `${meta.httpMethod}|${meta.endpoint}`;
+					const ruleId = lookup.get(triggerKey);
+					if (!ruleId) continue;
+					const progress = task.totalCost > 0
+						? Math.max(0, Math.min(1, 1 - task.cyclesRemaining / task.totalCost))
+						: 0;
+					states.push({
+						taskId: task.id,
+						ruleId,
+						segmentIndex: 0,
+						progressInSegment: progress,
+						phase: task.phase,
+					});
+				}
+			}
+			pr.setLiveTasks(states);
+
+			// Push queue state into the renderer so the adapter ring + queue
+			// node fill stay in sync with the simulator's compute engine.
+			// Uses a lightweight getter (no history-array copies) since this
+			// runs every frame.
+			if (gameNode && 'getQueueState' in gameNode) {
+				const qs = (gameNode as { getQueueState: () => { depth: number; maxSlots: number } })
+					.getQueueState();
+				const ratio = qs.maxSlots > 0 ? qs.depth / qs.maxSlots : 0;
+				pr.setQueueState(ratio, qs.depth);
+				// Boundary adapter ring on the server's box boundary.
+				this.updateBoundaryAdapter(nodeId, ratio);
+			}
+
+			// Redraw the boundary-adapter → queue stub line. Per-frame so it
+			// stays correct after Pixi transforms have been applied to the
+			// pipeline canvas.
+			this.updateBoundaryStubLine(nodeId, pr);
+
 		}
 	}
 
@@ -584,109 +1016,30 @@ export class GameRenderer {
 	private updateNodeBorder(nodeId: string, selected: boolean): void {
 		const container = this.nodeContainers.get(nodeId);
 		if (!container) return;
+		const node = this.sim.nodes.find((n) => n.id === nodeId);
+		if (!node) return;
+		const dims = getNodeDims(node);
+		const isContainer = !!node.containerSize;
 		const body = container.getChildAt(0) as Graphics;
-		const hw = NODE_WIDTH / 2;
-		const hh = NODE_HEIGHT / 2;
+		const hw = dims.width / 2;
+		const hh = dims.height / 2;
 		body.clear();
-		body.roundRect(-hw, -hh, NODE_WIDTH, NODE_HEIGHT, 8);
+		body.roundRect(-hw, -hh, dims.width, dims.height, CORNER_RADIUS);
 		body.fill(COLORS.nodeFill);
 		body.stroke({
 			color: selected ? COLORS.textPrimary : COLORS.nodeStroke,
-			width: selected ? 2 : 1.5,
+			width: selected ? (isContainer ? 3 : 2) : (isContainer ? 2 : 1.5),
 		});
 	}
 
-	private drawIcon(g: Graphics, type: string): void {
-		g.y = -40;
-		const c = COLORS.textSecondary;
-		const sw = 1.5;
-
-		switch (type) {
-			case 'internet': {
-				const r = 10;
-				g.circle(0, 0, r);
-				g.stroke({ color: c, width: sw });
-				g.moveTo(-r, 0); g.lineTo(r, 0);
-				g.stroke({ color: c, width: sw });
-				g.ellipse(0, 0, r * 0.4, r);
-				g.stroke({ color: c, width: sw });
-				g.ellipse(0, -r * 0.45, r * 0.82, r * 0.15);
-				g.stroke({ color: c, width: sw });
-				g.ellipse(0, r * 0.45, r * 0.82, r * 0.15);
-				g.stroke({ color: c, width: sw });
-				break;
-			}
-			case 'gateway':
-				g.moveTo(0, -10); g.lineTo(9, -5); g.lineTo(9, 3);
-				g.quadraticCurveTo(0, 12, 0, 12);
-				g.quadraticCurveTo(0, 12, -9, 3);
-				g.lineTo(-9, -5); g.closePath();
-				g.stroke({ color: c, width: sw });
-				break;
-			case 'server':
-				g.roundRect(-10, -10, 20, 6, 1); g.stroke({ color: c, width: sw });
-				g.roundRect(-10, -2, 20, 6, 1); g.stroke({ color: c, width: sw });
-				g.roundRect(-10, 6, 20, 6, 1); g.stroke({ color: c, width: sw });
-				g.circle(6, -7, 1); g.fill(c);
-				g.circle(6, 1, 1); g.fill(c);
-				g.circle(6, 9, 1); g.fill(c);
-				break;
-			case 'database':
-				g.ellipse(0, -7, 10, 4); g.stroke({ color: c, width: sw });
-				g.moveTo(-10, -7); g.lineTo(-10, 7); g.stroke({ color: c, width: sw });
-				g.moveTo(10, -7); g.lineTo(10, 7); g.stroke({ color: c, width: sw });
-				g.ellipse(0, 7, 10, 4); g.stroke({ color: c, width: sw });
-				break;
-			case 'firewall':
-				g.moveTo(0, -10); g.lineTo(9, -5); g.lineTo(9, 3);
-				g.quadraticCurveTo(0, 12, 0, 12);
-				g.quadraticCurveTo(0, 12, -9, 3);
-				g.lineTo(-9, -5); g.closePath();
-				g.stroke({ color: c, width: sw });
-				g.moveTo(-3, 1); g.lineTo(-1, 4); g.lineTo(4, -3);
-				g.stroke({ color: c, width: sw });
-				break;
-			case 'loadbalancer':
-				g.moveTo(-8, 0); g.lineTo(0, 0); g.stroke({ color: c, width: sw });
-				g.moveTo(0, 0); g.lineTo(8, -7); g.stroke({ color: c, width: sw });
-				g.moveTo(0, 0); g.lineTo(8, 0); g.stroke({ color: c, width: sw });
-				g.moveTo(0, 0); g.lineTo(8, 7); g.stroke({ color: c, width: sw });
-				g.circle(0, 0, 2); g.fill(c);
-				break;
-			case 'cache':
-				g.moveTo(2, -10); g.lineTo(-4, 1); g.lineTo(1, 1);
-				g.lineTo(-2, 10); g.lineTo(4, -1); g.lineTo(-1, -1);
-				g.closePath();
-				g.stroke({ color: c, width: sw });
-				break;
-			case 'queue':
-				g.moveTo(-8, -6); g.lineTo(8, -6); g.stroke({ color: c, width: sw });
-				g.moveTo(-8, -2); g.lineTo(8, -2); g.stroke({ color: c, width: sw });
-				g.moveTo(-8, 2); g.lineTo(8, 2); g.stroke({ color: c, width: sw });
-				g.moveTo(-8, 6); g.lineTo(8, 6); g.stroke({ color: c, width: sw });
-				break;
-			case 'worker':
-				g.circle(0, 0, 5); g.stroke({ color: c, width: sw });
-				for (let i = 0; i < 6; i++) {
-					const a = (i / 6) * Math.PI * 2;
-					g.moveTo(Math.cos(a) * 5, Math.sin(a) * 5);
-					g.lineTo(Math.cos(a) * 9, Math.sin(a) * 9);
-					g.stroke({ color: c, width: sw });
-				}
-				break;
-			case 'cdn':
-				g.circle(0, 0, 8); g.stroke({ color: c, width: sw });
-				g.moveTo(-8, 0); g.lineTo(8, 0); g.stroke({ color: c, width: sw });
-				g.moveTo(4, -6); g.lineTo(8, -3); g.lineTo(4, 0);
-				g.stroke({ color: c, width: sw });
-				break;
-		}
-	}
+	// drawIcon moved to framework/node-icons.ts (Phase 4.2). Callers use
+	// drawNodeIcon(graphics, type, color) directly. The icons module is
+	// the single source of truth for per-NodeType glyphs — adding a new
+	// node type means adding an entry there, not editing a switch here.
 
 	// ─── Render ───
 
 	private render(): void {
-		this.drawEdges();
 		this.updatePortPositions();
 		this.drawDots();
 		this.updateNodeStats();
@@ -695,87 +1048,43 @@ export class GameRenderer {
 		this.emitStats();
 	}
 
-	private drawEdges(): void {
-		this.edgeGraphics.clear();
-
-		for (const edge of this.sim.edges) {
-			const basePath = this.edgePaths.get(edge.id);
-			if (!basePath || basePath.length < 2) continue;
-
-			// Forward (left of travel) and reverse (right of travel)
-			this.drawOffsetPolyline(basePath, LINE_OFFSET);
-			this.drawOffsetPolyline(basePath, -LINE_OFFSET);
-		}
-	}
-
-	/**
-	 * Draw a polyline offset perpendicular to each segment.
-	 * Outer corners get a smooth arc; inner corners get a sharp point.
-	 */
-	private drawOffsetPolyline(basePath: Point[], offset: number): void {
-		const firstOff = segmentOffset(basePath[0], basePath[1], offset);
-		this.edgeGraphics.moveTo(basePath[0].x + firstOff.ox, basePath[0].y + firstOff.oy);
-
-		for (let i = 1; i < basePath.length; i++) {
-			const inOff = segmentOffset(basePath[i - 1], basePath[i], offset);
-
-			if (i < basePath.length - 1) {
-				const outOff = segmentOffset(basePath[i], basePath[i + 1], offset);
-
-				// Cross product of incoming and outgoing directions determines turn sense
-				const inDx = basePath[i].x - basePath[i - 1].x;
-				const inDy = basePath[i].y - basePath[i - 1].y;
-				const outDx = basePath[i + 1].x - basePath[i].x;
-				const outDy = basePath[i + 1].y - basePath[i].y;
-				const cross = inDx * outDy - inDy * outDx;
-
-				const sharp = {
-					x: basePath[i].x + inOff.ox + outOff.ox,
-					y: basePath[i].y + inOff.oy + outOff.oy,
-				};
-
-				if (cross * offset > 0) {
-					// Outer corner — arc from entry to exit
-					const entry = { x: basePath[i].x + inOff.ox, y: basePath[i].y + inOff.oy };
-					const exit = { x: basePath[i].x + outOff.ox, y: basePath[i].y + outOff.oy };
-					this.edgeGraphics.lineTo(entry.x, entry.y);
-					this.edgeGraphics.arcTo(sharp.x, sharp.y, exit.x, exit.y, Math.abs(offset));
-				} else {
-					// Inner corner — just a sharp point
-					this.edgeGraphics.lineTo(sharp.x, sharp.y);
-				}
-			} else {
-				this.edgeGraphics.lineTo(basePath[i].x + inOff.ox, basePath[i].y + inOff.oy);
-			}
-		}
-
-		this.edgeGraphics.stroke({ color: COLORS.edgeLine, width: 1.5 });
-	}
-
 	private buildPorts(): void {
 		for (const edge of this.sim.edges) {
-			// From-adapter port
-			const fromPort = this.createPortContainer(edge.fromAdapterIp);
+			const fromNode = this.sim.nodes.find((n) => n.id === edge.from);
+			const toNode = this.sim.nodes.find((n) => n.id === edge.to);
+			// On container-sized nodes (Moonberry Pi, Internet) the entry
+			// adapter is rendered as a *bigger* visual element inside the box
+			// (e.g., the 10.0.0.2 ring + queue-buffer chain on the server).
+			// Suppressing the small port circle here unifies the look — the
+			// wire visually terminates at the inner adapter.
+			const fromHidden = !!fromNode?.containerSize;
+			const toHidden = !!toNode?.containerSize;
+
+			const fromPort = this.createPortContainer(edge.fromAdapterIp, fromHidden);
 			this.portGraphics.addChild(fromPort);
 			this.portContainers.set(`${edge.id}-from`, fromPort);
 
-			// To-adapter port
-			const toPort = this.createPortContainer(edge.toAdapterIp);
+			const toPort = this.createPortContainer(edge.toAdapterIp, toHidden);
 			this.portGraphics.addChild(toPort);
 			this.portContainers.set(`${edge.id}-to`, toPort);
 		}
 	}
 
-	private createPortContainer(ip: string): Container {
+	private createPortContainer(ip: string, hideVisual = false): Container {
 		const c = new Container();
 		c.eventMode = 'static';
 		c.cursor = 'pointer';
 
-		const circle = new Graphics();
-		circle.circle(0, 0, PORT_RADIUS);
-		circle.fill(COLORS.port);
-		circle.stroke({ color: COLORS.portStroke, width: 1 });
-		c.addChild(circle);
+		// Visible circle is hidden on container-node boundaries since the
+		// in-box adapter takes over the role. We still keep the (transparent)
+		// hit area so adapter-click for tooltips works at the boundary.
+		if (!hideVisual) {
+			const circle = new Graphics();
+			circle.circle(0, 0, PORT_RADIUS);
+			circle.fill(COLORS.port);
+			circle.stroke({ color: COLORS.portStroke, width: 1 });
+			c.addChild(circle);
+		}
 
 		// Larger hit area
 		const hit = new Graphics();
@@ -847,17 +1156,9 @@ export class GameRenderer {
 			const edge = edgeMap.get(pkt.edgeId);
 			if (!edge) continue;
 
-			let point: Point;
-
-			if (pkt.direction === 'forward') {
-				const fwdPath = this.edgeForwardPaths.get(edge.id);
-				if (!fwdPath || fwdPath.length < 2) continue;
-				point = interpolatePolyline(fwdPath, pkt.progress);
-			} else {
-				const revPath = this.edgeReversePaths.get(edge.id);
-				if (!revPath || revPath.length < 2) continue;
-				point = interpolatePolyline(revPath, pkt.progress);
-			}
+			const conn = this.edgeConnections.get(edge.id);
+			if (!conn) continue;
+			const point = conn.pointAt(pkt.progress, pkt.direction);
 
 			const c = this.getDotFromPool();
 			c.x = point.x;
@@ -932,27 +1233,93 @@ export class GameRenderer {
 	}
 
 	/**
+	 * Real-ms interval between accepted sound plays for an event stream.
+	 *
+	 * Cadence scales with `timeScale × 10` plays per real-second — i.e. at
+	 * 1× sim speed the player hears at most ~10 clicks/sec for a sustained
+	 * burst, at 4× ~40/sec, at 16× ~160/sec. Pause (`timeScale === 0`)
+	 * returns Infinity, which `playSfxThrottled` interprets as "fully
+	 * suppressed" — silence while the sim is paused.
+	 *
+	 * Why per-real-second and not per-event: a saturation burst can dump
+	 * thousands of drops in a single frame; gating by event count would
+	 * still produce a single blip. Gating by real-time spreads the
+	 * cadence over the burst, so 3000 drops becomes a continuous machine-
+	 * gun click rather than one coalesced "thunk".
+	 */
+	private getSfxInterval(): number {
+		const ts = this.timeScale;
+		if (ts <= 0) return Infinity;
+		return 1000 / (ts * 10);
+	}
+
+	/**
 	 * Drop bubble at a node that refused a packet (queue full, thread cap,
 	 * no routing match, etc.). Anchors top-left of the node so it doesn't
 	 * collide with the top-right success/timeout bubbles.
 	 */
 	private spawnNodeDropBubble(nodeId: string): void {
-		const wasNew = this.spawnBubble({
+		this.spawnBubble({
 			key: `nodeDrop:${nodeId}`,
 			anchor: () => {
 				const c = this.nodeContainers.get(nodeId);
-				return c ? { x: c.x - NODE_WIDTH / 2 + 8, y: c.y - NODE_HEIGHT / 2 + 8 } : null;
+				if (!c) return null;
+				const node = this.sim.nodes.find((n) => n.id === nodeId);
+				const dims = node ? getNodeDims(node) : { width: NODE_WIDTH, height: NODE_HEIGHT };
+				// Top-left of the node's actual bounds — anchored OUTSIDE the
+				// box on container-sized nodes so the bubble doesn't disappear
+				// inside the server's interior content.
+				return { x: c.x - dims.width / 2 + 12, y: c.y - dims.height / 2 - 4 };
 			},
-			formatLabel: (n) => (n === 1 ? 'Drop' : `${n} Drop`),
+			formatLabel: (n) => (n === 1 ? 'DROP' : `${n}× DROP`),
 			bgColor: BUBBLE_RED,
 		});
-		if (wasNew) playSfx('error');
+		// Sounds are rate-limited per real-second instead of gated on
+		// `wasNew` — under heavy saturation we want the player to *hear*
+		// the activity at a controlled cadence, not a single coalesced
+		// click. See `getSfxInterval` for the scaling rule.
+		playSfxThrottled('error', this.getSfxInterval());
+	}
+
+	/**
+	 * Spawn a drop bubble anchored at the *actual* drop site inside a server's
+	 * pipeline canvas — the queue node for `compute_full`, the rule's trigger
+	 * for `thread_cap`. Falls back to top-left of the server box if the
+	 * targeted process node isn't found.
+	 */
+	private spawnComputeDropBubble(info: { nodeId: string; reason: 'thread_cap' | 'compute_full'; ruleId?: string }): void {
+		const { nodeId, reason, ruleId } = info;
+		const pr = this.serverProcessRenderers.get(nodeId);
+		// Pick the target process node by reason.
+		const targetProcessNodeId = reason === 'thread_cap' && ruleId
+			? `${ruleId}__trigger`
+			: '__shared__queue';
+		const label = reason === 'thread_cap' ? 'THREAD CAP' : 'QUEUE FULL';
+
+		this.spawnBubble({
+			key: `nodeDrop:${nodeId}:${reason}:${ruleId ?? ''}`,
+			anchor: () => {
+				if (pr) {
+					const wp = pr.getNodeWorldPos(targetProcessNodeId);
+					if (wp) return { x: wp.x, y: wp.y - 18 };
+				}
+				// Fallback: top-left of the server container.
+				const c = this.nodeContainers.get(nodeId);
+				if (!c) return null;
+				const node = this.sim.nodes.find((n) => n.id === nodeId);
+				const dims = node ? getNodeDims(node) : { width: NODE_WIDTH, height: NODE_HEIGHT };
+				return { x: c.x - dims.width / 2 + 12, y: c.y - dims.height / 2 - 4 };
+			},
+			formatLabel: (n) => (n === 1 ? label : `${n}× ${label}`),
+			bgColor: BUBBLE_RED,
+		});
+		playSfxThrottled('error', this.getSfxInterval());
 	}
 
 	/** Drop bubble at the adapter port that refused a packet. */
 	private spawnDropBubble(edgeId: string, role: 'from' | 'to'): void {
 		const portKey = `${edgeId}-${role}`;
-		const wasNew = this.spawnBubble({
+		this.spawnBubble({
 			key: `drop:${portKey}`,
 			anchor: () => {
 				const p = this.portContainers.get(portKey);
@@ -961,18 +1328,34 @@ export class GameRenderer {
 			formatLabel: (n) => `${n} Drop`,
 			bgColor: BUBBLE_RED,
 		});
-		if (wasNew) playSfx('error');
+		playSfxThrottled('error', this.getSfxInterval());
 	}
 
 	/**
 	 * Success bubble at the top-right of the node that just received a
 	 * fulfilled response (the internet node, in practice). Coalesces by
-	 * status so 200s and 404s in the same burst stay separate. Plays the
-	 * notification sound only when a *new* bubble appears — within a
-	 * coalesce window, the sound is suppressed alongside the visual.
+	 * status so 200s and 404s in the same burst stay separate. Sound is
+	 * rate-limited rather than gated on `wasNew` so big bursts read as a
+	 * machine-gun click instead of a single thunk.
 	 */
 	private spawnRequestBubble(nodeId: string, status: number): void {
-		const wasNew = this.spawnBubble({
+		const sfxInterval = this.getSfxInterval();
+		const playStatusSfx = () => {
+			if (status >= 200 && status < 300) playSfxThrottled('200_notif', sfxInterval);
+			else if (status >= 400 && status < 500) playSfxThrottled('404', sfxInterval);
+		};
+
+		// When the inline InternetBoxRenderer is mounted on this node, it
+		// spawns per-agent bubbles directly at each agent's grid position.
+		// The center-anchored bubble would be a redundant + misleading
+		// visual ("the whole internet succeeded" vs. "this agent's call did").
+		const isInternetWithIBR = this.internetBoxRenderer
+			&& this.sim.nodes.find((n) => n.id === nodeId)?.type === 'internet';
+		if (isInternetWithIBR) {
+			playStatusSfx();
+			return;
+		}
+		this.spawnBubble({
 			key: `ok:${nodeId}:${status}`,
 			anchor: () => {
 				const c = this.nodeContainers.get(nodeId);
@@ -981,10 +1364,7 @@ export class GameRenderer {
 			formatLabel: (n) => (n === 1 ? `${status}` : `${n}× ${status}`),
 			bgColor: statusBubbleColor(status),
 		});
-		if (wasNew) {
-			if (status >= 200 && status < 300) playSfx('200_notif');
-			else if (status >= 400 && status < 500) playSfx('404');
-		}
+		playStatusSfx();
 	}
 
 	/**
@@ -993,7 +1373,7 @@ export class GameRenderer {
 	 * timeout sfx yet). Coalesces so a burst becomes "5× Timeout".
 	 */
 	private spawnTimeoutBubble(nodeId: string): void {
-		const wasNew = this.spawnBubble({
+		this.spawnBubble({
 			key: `timeout:${nodeId}`,
 			anchor: () => {
 				const c = this.nodeContainers.get(nodeId);
@@ -1002,7 +1382,22 @@ export class GameRenderer {
 			formatLabel: (n) => (n === 1 ? 'Timeout' : `${n}× Timeout`),
 			bgColor: BUBBLE_RED,
 		});
-		if (wasNew) playSfx('404');
+		playSfxThrottled('404', this.getSfxInterval());
+	}
+
+	/**
+	 * Bubble container scale grows logarithmically with the coalesced count
+	 * — small at "1", big at "1000+", capped at 3× so a sustained burst
+	 * doesn't swallow the screen. Logarithmic is the right curve for two
+	 * reasons:
+	 *   - The eye's sense of "urgency" is closer to log than linear; going
+	 *     from 1 → 10 should feel as significant as 100 → 1000.
+	 *   - At very high counts (saturation) the bubble plateaus, so the
+	 *     player knows "things are bad" without the visual exploding.
+	 */
+	private static bubbleScaleForCount(count: number): number {
+		if (count <= 1) return 1;
+		return 1 + Math.min(2, Math.log10(count) * 0.4);
 	}
 
 	private redrawBubble(b: Bubble): void {
@@ -1018,6 +1413,12 @@ export class GameRenderer {
 		b.bg.clear();
 		b.bg.roundRect(-w / 2, -h / 2, w, h, radius);
 		b.bg.fill({ color: b.bgColor });
+
+		// Scale the whole container so the bubble grows with the urgency.
+		// Cheap: a single scalar set; PixiJS multiplies it into the
+		// transform without re-rasterizing the bg or text.
+		const s = GameRenderer.bubbleScaleForCount(b.count);
+		b.container.scale.set(s);
 	}
 
 	/**
@@ -1056,6 +1457,21 @@ export class GameRenderer {
 		for (const node of this.sim.nodes) {
 			const text = this.nodeStatTexts.get(node.id);
 			if (!text) continue;
+
+			// Mirror nodes pull live store stats from their referenced node.
+			// Used for the freestanding "SQLite" visual on Moonberry Pi —
+			// no traffic flows to it, so its own NodeStats are empty.
+			if (node.mirrorsNodeId) {
+				const target = this.sim.getGameNode(node.mirrorsNodeId);
+				if (target && 'store' in target && (target as { store: { usedBytes: number; maxBytes: number; entryCount: number } | null }).store) {
+					const s = (target as { store: { usedBytes: number; maxBytes: number; entryCount: number } }).store;
+					text.text = `${s.usedBytes}/${s.maxBytes}B · ${s.entryCount} rows`;
+				} else {
+					text.text = '—';
+				}
+				continue;
+			}
+
 			const stats = this.sim.nodeStats.get(node.id);
 			if (!stats) continue;
 
@@ -1073,34 +1489,15 @@ export class GameRenderer {
 	}
 
 	private updateQueueBars(): void {
-		const lerpAlpha = 0.08;
-
+		// QueueBarVisual.update owns the smoothing + fill + label. We just
+		// dispatch the snapshot per node; each visual maintains its own
+		// smoothedRatio across calls.
 		for (const node of this.sim.nodes) {
 			const bar = this.nodeQueueBars.get(node.id);
 			if (!bar) continue;
 			const stats = this.sim.nodeStats.get(node.id);
 			if (!stats) continue;
-
-			const targetRatio = stats.maxQueue > 0 ? stats.queueDepth / stats.maxQueue : 0;
-			const prev = this.smoothedQueueRatios.get(node.id) ?? 0;
-			const smoothed = prev + (targetRatio - prev) * lerpAlpha;
-			this.smoothedQueueRatios.set(node.id, smoothed);
-
-			const fillWidth = Math.max(0, Math.min(QUEUE_BAR_WIDTH, QUEUE_BAR_WIDTH * smoothed));
-			const barX = -QUEUE_BAR_WIDTH / 2;
-			const barY = 16;
-
-			let fillColor = COLORS.queueFill;
-			if (smoothed > 0.8) fillColor = COLORS.queueFull;
-			else if (smoothed > 0.5) fillColor = COLORS.queueWarn;
-
-			bar.fill.clear();
-			if (fillWidth > 0.5) {
-				bar.fill.roundRect(barX, barY, fillWidth, QUEUE_BAR_HEIGHT, 2);
-				bar.fill.fill(fillColor);
-			}
-
-			bar.label.text = `Q ${stats.queueDepth}/${stats.maxQueue}`;
+			bar.update({ depth: stats.queueDepth, maxQueue: stats.maxQueue });
 		}
 	}
 
@@ -1111,16 +1508,17 @@ export class GameRenderer {
 			const eStats = this.sim.edgeStats.get(edge.id);
 			if (!eStats) continue;
 
-			const basePath = this.edgePaths.get(edge.id);
-			if (!basePath || basePath.length < 2) continue;
-			const mid = interpolatePolyline(basePath, 0.5);
+			const conn = this.edgeConnections.get(edge.id);
+			if (!conn) continue;
+			const mid = conn.centerlinePointAt(0.5);
 
 			label.x = mid.x;
 			label.y = mid.y + 18;
 
 			const fSpd = eStats.fromAdapterSpeed >= 9999 ? '∞' : `${eStats.fromAdapterSpeed}`;
 			const tSpd = eStats.toAdapterSpeed >= 9999 ? '∞' : `${eStats.toAdapterSpeed}`;
-			const displayLatency = (edge.latency / DISPLAY_TIME_SCALE).toFixed(1);
+			const propagationMs = propagationMsFor(edge.linkType);
+			const displayLatency = (propagationMs / DISPLAY_TIME_SCALE).toFixed(1);
 			label.text = `${fSpd}↔${tSpd} B/s · ${eStats.packetsInTransit} pkt · ${displayLatency}ms`;
 		}
 	}
@@ -1141,6 +1539,26 @@ export class GameRenderer {
 		if (this.tickerFn) {
 			this.app.ticker.remove(this.tickerFn);
 			this.tickerFn = null;
+		}
+		// Tear down sub-renderers BEFORE clearing the stage so they detach
+		// their ticker callbacks and stage handlers cleanly.
+		for (const pr of this.serverProcessRenderers.values()) {
+			try { pr.destroy(); } catch (e) { console.warn('process-renderer destroy', e); }
+		}
+		this.serverProcessRenderers.clear();
+		this.serverTriggerLookups.clear();
+		for (const stub of this.boundaryStubConnections.values()) {
+			stub.forward.destroy();
+			stub.reverse.destroy();
+		}
+		this.boundaryStubConnections.clear();
+		// Adapter NodeVisuals are children of their server's container, so the
+		// stage.removeChildren() below tears them down with the parent. Just
+		// clear the lookup map.
+		this.adapterVisuals.clear();
+		if (this.internetBoxRenderer) {
+			try { this.internetBoxRenderer.destroy(); } catch (e) { console.warn('internet-box destroy', e); }
+			this.internetBoxRenderer = null;
 		}
 		this.app.stage.removeChildren();
 	}
