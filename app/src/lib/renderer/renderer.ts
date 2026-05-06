@@ -14,6 +14,9 @@ import { AdapterNode, type AdapterSnapshot } from './framework/adapter-node';
 import { QueueBarVisual } from './framework/queue-bar-visual';
 import { drawNodeIcon } from './framework/node-icons';
 import { CORNER_RADIUS } from './framework/visual-rules';
+import { getNodeSchema, FALLBACK_SIMPLE_SCHEMA } from './framework/node-registry';
+import { resolveSlots, type ResolvedSlot } from './framework/slots';
+import './framework/built-in-nodes'; // populates the node registry
 import { hasCompute } from '../game/nodes/guards';
 import type { AgentSimulation } from '../agent-prototype/AgentSimulation';
 import type { AgentBackend } from '../agent-prototype/agent-types';
@@ -111,6 +114,17 @@ export class GameRenderer {
 	private nodeQueueBars: Map<string, QueueBarVisual> = new Map();
 	/** Interior Container for "container" nodes — sub-renderers attach here. */
 	private nodeInteriors: Map<string, { container: Container; width: number; height: number }> = new Map();
+	/**
+	 * Per-node slot containers, populated by `buildContainerNode` from the
+	 * NodeSchema's `slots`. Each slot is a sub-Container of the interior
+	 * positioned + sized to the slot's resolved bounds. Sub-renderers ask
+	 * for a specific slot by name (Phase 5.2 — replaces sub-renderers
+	 * computing their own bounds inline).
+	 *
+	 * Outer key: nodeId. Inner key: slot name. Value: { container, bounds
+	 * (interior-relative) }.
+	 */
+	private nodeSlots: Map<string, Map<string, { container: Container; bounds: ResolvedSlot['bounds'] }>> = new Map();
 	/**
 	 * Per-server boundary adapter Graphics (for 10.0.0.2-style external NICs).
 	 * Rendered above the server box body so the wire visually terminates at
@@ -570,7 +584,13 @@ export class GameRenderer {
 			container.eventMode = 'static';
 			container.cursor = 'grab';
 
-			if (node.containerSize) {
+			// Dispatch via the framework registry (Phase 5.1). If a NodeType has
+			// no entry, fall back to a 160×120 simple node — same visual as
+			// before. The container vs simple distinction now comes from the
+			// schema's `layout` field, not from `node.containerSize` directly,
+			// though scenarios can still override the size via containerSize.
+			const schema = getNodeSchema(node.type) ?? FALLBACK_SIMPLE_SCHEMA;
+			if (schema.layout === 'container') {
 				this.buildContainerNode(container, node);
 			} else {
 				this.buildSimpleNode(container, node);
@@ -715,6 +735,25 @@ export class GameRenderer {
 		container.addChild(interior);
 		this.nodeInteriors.set(node.id, { container: interior, width: interiorW, height: interiorH });
 
+		// Phase 5.2: resolve slots from the registry schema and create a
+		// Container per slot. Sub-renderers (ProcessRenderer, etc.) ask for
+		// a specific slot via `getNodeSlot` instead of computing their own
+		// bounds inline. Slot containers are positioned in interior-local
+		// coords (origin at top-left of interior).
+		const schema = getNodeSchema(node.type);
+		if (schema?.slots) {
+			const resolved = resolveSlots({ width: interiorW, height: interiorH }, schema.slots);
+			const slotMap = new Map<string, { container: Container; bounds: ResolvedSlot['bounds'] }>();
+			for (const [name, slot] of resolved) {
+				const slotContainer = new Container();
+				slotContainer.x = slot.bounds.x;
+				slotContainer.y = slot.bounds.y;
+				interior.addChild(slotContainer);
+				slotMap.set(name, { container: slotContainer, bounds: slot.bounds });
+			}
+			this.nodeSlots.set(node.id, slotMap);
+		}
+
 		// Adapter visuals for each edge attached to this container node.
 		// Added LAST so they render above body + interior content.
 		this.buildContainerAdapters(container, node, hw, hh, interiorH);
@@ -806,6 +845,21 @@ export class GameRenderer {
 	}
 
 	/**
+	 * Public accessor for a named slot inside a container node. Returns the
+	 * slot's Container (already positioned + sized to the slot's resolved
+	 * bounds) plus the bounds themselves. Sub-renderers should prefer this
+	 * over `getNodeInterior` so they get a region whose size matches their
+	 * intended footprint (e.g. ProcessRenderer asks for the `'pipelines'`
+	 * slot, not the whole interior).
+	 */
+	getNodeSlot(
+		nodeId: string,
+		slotName: string,
+	): { container: Container; bounds: ResolvedSlot['bounds'] } | null {
+		return this.nodeSlots.get(nodeId)?.get(slotName) ?? null;
+	}
+
+	/**
 	 * Push a fresh snapshot into the server's boundary AdapterNode so its
 	 * queue ring redraws this frame. Replaces drawBoundaryAdapterRing —
 	 * the ring is now a child of the AdapterNode container, not a
@@ -833,21 +887,34 @@ export class GameRenderer {
 	private mountServerProcessRenderers(): void {
 		for (const node of this.sim.nodes) {
 			if (node.type !== 'server' || !node.containerSize) continue;
-			const interior = this.nodeInteriors.get(node.id);
-			if (!interior) continue;
 
 			const graph = deriveProcessGraph(node, this.sim.edges);
 			if (graph.pipelines.length === 0) continue;
 
-			// Reserve the bottom portion of the interior for the embedded
-			// SQLite + 127.0.0.1 loopback adapter visuals. Pipelines fit into
-			// the upper rectangle only.
-			const pipelineHeight = Math.max(120, interior.height - PIPELINE_BOTTOM_RESERVE);
+			// Phase 5.2: mount ProcessRenderer into the server's `pipelines`
+			// slot. The slot's bounds already exclude the storage reserve and
+			// header, so we no longer compute pipelineHeight inline. Falls
+			// back to the full interior for nodes without slot definitions
+			// (defensive — every container in built-in-nodes.ts has slots).
+			const pipelinesSlot = this.getNodeSlot(node.id, 'pipelines');
+			let parent: Container;
+			let bounds: { width: number; height: number };
+			if (pipelinesSlot) {
+				parent = pipelinesSlot.container;
+				bounds = { width: pipelinesSlot.bounds.width, height: pipelinesSlot.bounds.height };
+			} else {
+				const interior = this.nodeInteriors.get(node.id);
+				if (!interior) continue;
+				const pipelineHeight = Math.max(120, interior.height - PIPELINE_BOTTOM_RESERVE);
+				parent = interior.container;
+				bounds = { width: interior.width, height: pipelineHeight };
+			}
+
 			const pr = new ProcessRenderer(
-				interior.container,
+				parent,
 				this.app.ticker,
 				graph,
-				{ width: interior.width, height: pipelineHeight },
+				bounds,
 				{ showLiveDots: true },
 			);
 			this.serverProcessRenderers.set(node.id, pr);
@@ -940,14 +1007,23 @@ export class GameRenderer {
 		}
 		const internet = this.sim.nodes.find((n) => n.type === 'internet' && n.containerSize);
 		if (!internet) return;
-		const interior = this.nodeInteriors.get(internet.id);
-		if (!interior) return;
+		// Phase 5.2: prefer the internet's `body` slot. Falls back to the
+		// full interior if the schema didn't declare a body slot.
+		const bodySlot = this.getNodeSlot(internet.id, 'body');
+		const parent = bodySlot?.container ?? this.nodeInteriors.get(internet.id)?.container;
+		const bounds = bodySlot
+			? { width: bodySlot.bounds.width, height: bodySlot.bounds.height }
+			: (() => {
+				const i = this.nodeInteriors.get(internet.id);
+				return i ? { width: i.width, height: i.height } : null;
+			})();
+		if (!parent || !bounds) return;
 		this.internetBoxRenderer = new InternetBoxRenderer(
-			interior.container,
+			parent,
 			this.app.ticker,
 			agentSim,
 			frontend,
-			{ width: interior.width, height: interior.height },
+			bounds,
 		);
 	}
 

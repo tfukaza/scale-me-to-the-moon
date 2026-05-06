@@ -86,6 +86,20 @@ export function resolvePortSpec(node: NodeDef, spec: PortSpec): PortInfo {
 	if (spec.kind === 'inside') {
 		return { x: node.x + spec.x, y: node.y + spec.y, side: spec.side };
 	}
+	if (spec.kind === 'corner') {
+		switch (spec.corner) {
+			case 'tl': return { x: node.x - hw, y: node.y - hh, side: 'top' };
+			case 'tr': return { x: node.x + hw, y: node.y - hh, side: 'top' };
+			case 'bl': return { x: node.x - hw, y: node.y + hh, side: 'bottom' };
+			case 'br': return { x: node.x + hw, y: node.y + hh, side: 'bottom' };
+		}
+	}
+	if (spec.kind === 'proxy') {
+		// Proxy resolution happens at edge build time, not here. The Phase 5.1
+		// kind is defined; the resolver is wired up in Phase 5.2. For now,
+		// fall through to the node's center (visually broken but type-safe).
+		return { x: node.x, y: node.y, side: 'right' };
+	}
 	// kind === 'side'
 	const align = spec.align ?? 0;
 	switch (spec.side) {

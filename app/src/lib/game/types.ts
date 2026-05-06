@@ -21,17 +21,26 @@ export type PortSideRef = 'left' | 'right' | 'top' | 'bottom';
  *
  * - `side`: port sits on a node edge. `align` (optional, in node-local
  *   coords relative to the node's center) overrides the grid's evenly-spread
- *   default along the varying axis. Phase 1 uses this for the boundary
- *   adapter port that today goes through alignPortToContainerAdapter.
+ *   default along the varying axis.
  * - `inside`: port sits inside the node's container at a specific local
- *   coord. Used by adapters embedded in container interiors (e.g., 127.0.0.1
+ *   coord. Used by adapters embedded in container interiors (e.g. 127.0.0.1
  *   loopback adapter inside the server's storage area).
+ * - `corner`: port at one of the node's four corners. Useful for tooltip
+ *   anchors, hover indicators, and debug overlays.
+ * - `proxy`: port forwards to another node's port — resolved at edge-build
+ *   time. Used to make a container expose a child node's port as one of
+ *   its own top-level ports (e.g. `server.in@10.0.0.2` proxies to the
+ *   inner shared adapter's `outside` port), eliminating the need for a
+ *   boundary-stub Connection. `through` is `'<nodeId>.<portId>'`.
  *
- * Future kinds (`corner`, `proxy`) land in phase 5 with the slot system.
+ * Phase 5.1 introduces `corner` and `proxy` as defined types; wiring
+ * `proxy` resolution into computePortPositions is Phase 5.2.
  */
 export type PortSpec =
 	| { kind: 'side'; side: PortSideRef; align?: number }
-	| { kind: 'inside'; x: number; y: number; side: PortSideRef };
+	| { kind: 'inside'; x: number; y: number; side: PortSideRef }
+	| { kind: 'corner'; corner: 'tl' | 'tr' | 'bl' | 'br' }
+	| { kind: 'proxy'; through: string };
 
 /** Valid packet sizes in game bytes */
 export type PacketSize = 1 | 2 | 4 | 8;

@@ -34,25 +34,18 @@ import type {
 	SegmentDef,
 	FanOutDef,
 } from '../renderer/process-renderer-types';
+import {
+	columnX, rowsCenterY, relayYFromRow, layoutFlowRows,
+} from '../renderer/framework/layouts/flow-rows';
 
 /** Stable id for the inbound network adapter shared across all pipelines. */
 export const SHARED_ADAPTER_ID = '__shared__adapter-in';
 /** Stable id for the server-wide compute queue rendered between adapter and triggers. */
 export const SHARED_QUEUE_ID = '__shared__queue';
 
-// Layout tuned for the inline server-container view: 8 pipelines must fit
-// vertically inside the server box's interior with enough room for nodes
-// and the relay-loop node beneath each trigger. Tightening ROW_HEIGHT here
-// directly improves the inline readability since the auto-fit scale becomes
-// closer to 1:1.
-const ROW_HEIGHT = 80;
-const X_START = 80;
-// Pipelines now have one extra column (the shared queue between adapter and
-// triggers), so X_SPACING is tightened to keep the full chain inside the
-// server box's interior. 7 columns × 110 + 2×80 padding ≈ 930, fits 1080.
-const X_SPACING = 110;
-const RELAY_DY = 40;
-const ROW_TOP = 60;
+// Pipeline row math is the framework's `flow-rows` layout strategy
+// (see app/src/lib/renderer/framework/layouts/flow-rows.ts). Defaults
+// fit 8 stacked pipelines inside the server's pipelines slot at 1:1.
 
 /**
  * Field sets used to populate Extract Fields / Build Query nodes per
@@ -101,10 +94,10 @@ export function deriveProcessGraph(node: NodeDef, edges: EdgeDef[]): ProcessGrap
 	}
 
 	// Place the shared adapter vertically centered relative to the pipeline rows.
-	const sharedY = ROW_TOP + ((requestRules.length - 1) * ROW_HEIGHT) / 2;
+	const sharedY = rowsCenterY(requestRules.length);
 	const sharedAdapter: ProcessNodeDef = {
 		id: SHARED_ADAPTER_ID,
-		x: X_START,
+		x: columnX(0),
 		y: sharedY,
 		type: 'adapter',
 		label: inboundAdapterIp,
@@ -117,7 +110,7 @@ export function deriveProcessGraph(node: NodeDef, edges: EdgeDef[]): ProcessGrap
 	// directly to skip queueing); the queued path is the recommended default.
 	const sharedQueue: ProcessNodeDef = {
 		id: SHARED_QUEUE_ID,
-		x: X_START + X_SPACING,
+		x: columnX(1),
 		y: sharedY,
 		type: 'queue-buffer',
 		label: 'Queue',
@@ -125,12 +118,10 @@ export function deriveProcessGraph(node: NodeDef, edges: EdgeDef[]): ProcessGrap
 	};
 
 	const pipelines: PipelineDef[] = [];
-	for (let i = 0; i < requestRules.length; i++) {
-		const rule = requestRules[i];
-		const yOffset = ROW_TOP + i * ROW_HEIGHT;
+	layoutFlowRows(requestRules, (rule, yOffset) => {
 		const pipeline = buildPipelineForRule(rule, yOffset);
 		if (pipeline) pipelines.push(pipeline);
-	}
+	});
 	// Shared adapter→queue connection rendered once. Per-pipeline lists carry
 	// their own queue→trigger and relay→adapter connections.
 	const sharedConnections: ProcessConnectionDef[] = [
@@ -204,41 +195,41 @@ function buildLoopbackPipeline(
 	// server-wide compute queue. Each pipeline's `trigger` connects to the
 	// shared queue rather than directly to the adapter.
 	const trigger: ProcessNodeDef = {
-		id: `${prefix}__trigger`, x: X_START + X_SPACING * 2, y: yOffset,
+		id: `${prefix}__trigger`, x: columnX(2), y: yOffset,
 		type: 'trigger', label: 'TRIGGER', sublabel: `${httpMethod} ${endpoint}`,
 		meta: { method: httpMethod, endpoint },
 	};
 	const splitter: ProcessNodeDef = {
-		id: `${prefix}__extract`, x: X_START + X_SPACING * 3, y: yOffset,
+		id: `${prefix}__extract`, x: columnX(3), y: yOffset,
 		type: 'splitter',
 		label: 'Extract Fields',
 		sublabel: storePurpose === 'write' ? 'Parse body → fields' : 'Parse query → fields',
 		meta: { fields },
 	};
 	const builder: ProcessNodeDef = {
-		id: `${prefix}__build`, x: X_START + X_SPACING * 4, y: yOffset,
+		id: `${prefix}__build`, x: columnX(4), y: yOffset,
 		type: 'constructor',
 		label: 'Build Query',
 		meta: { fields, query: queryTemplate },
 	};
 	const embeddedDb: ProcessNodeDef = {
-		id: `${prefix}__embedded-db`, x: X_START + X_SPACING * 5, y: yOffset,
+		id: `${prefix}__embedded-db`, x: columnX(5), y: yOffset,
 		type: 'embedded-db',
 		label: storePurpose === 'write' ? 'Write' : 'Read',
 		sublabel: '127.0.0.1',
 	};
 	const onResponse: ProcessNodeDef = {
-		id: `${prefix}__on-response`, x: X_START + X_SPACING * 6, y: yOffset,
+		id: `${prefix}__on-response`, x: columnX(6), y: yOffset,
 		type: 'event', label: 'On Response',
 		sublabel: storePurpose === 'write' ? 'write_ack' : 'query_response',
 	};
 	const sendOk: ProcessNodeDef = {
-		id: `${prefix}__send-ok`, x: X_START + X_SPACING * 7, y: yOffset,
+		id: `${prefix}__send-ok`, x: columnX(7), y: yOffset,
 		type: 'ok', label: 'Send 200 OK',
 		sublabel: '→ original sender',
 	};
 	const relay: ProcessNodeDef = {
-		id: `${prefix}__relay`, x: X_START + X_SPACING * 2, y: yOffset + RELAY_DY,
+		id: `${prefix}__relay`, x: columnX(2), y: relayYFromRow(yOffset),
 		type: 'relay', label: '',
 	};
 
@@ -334,16 +325,16 @@ function buildDirectResponsePipeline(
 	yOffset: number,
 ): PipelineDef {
 	const trigger: ProcessNodeDef = {
-		id: `${prefix}__trigger`, x: X_START + X_SPACING, y: yOffset,
+		id: `${prefix}__trigger`, x: columnX(1), y: yOffset,
 		type: 'trigger', label: 'TRIGGER', sublabel: `${httpMethod} ${endpoint}`,
 		meta: { method: httpMethod, endpoint },
 	};
 	const sendOk: ProcessNodeDef = {
-		id: `${prefix}__send-ok`, x: X_START + X_SPACING * 2, y: yOffset,
+		id: `${prefix}__send-ok`, x: columnX(2), y: yOffset,
 		type: 'ok', label: 'Send 200 OK', sublabel: '→ original sender',
 	};
 	const relay: ProcessNodeDef = {
-		id: `${prefix}__relay`, x: X_START + X_SPACING, y: yOffset + RELAY_DY,
+		id: `${prefix}__relay`, x: columnX(1), y: relayYFromRow(yOffset),
 		type: 'relay', label: '',
 	};
 
@@ -379,24 +370,24 @@ function buildExternalDbPipeline(
 	// phase will split this into two segments around the hibernation point at
 	// the DB adapter. For now, this is a reasonable visualization.
 	const trigger: ProcessNodeDef = {
-		id: `${prefix}__trigger`, x: X_START + X_SPACING, y: yOffset,
+		id: `${prefix}__trigger`, x: columnX(1), y: yOffset,
 		type: 'trigger', label: 'TRIGGER', sublabel: `${httpMethod} ${endpoint}`,
 		meta: { method: httpMethod, endpoint },
 	};
 	const sendQuery: ProcessNodeDef = {
-		id: `${prefix}__send-query`, x: X_START + X_SPACING * 2, y: yOffset,
+		id: `${prefix}__send-query`, x: columnX(2), y: yOffset,
 		type: 'send', label: storePurpose === 'write' ? 'Write DB' : 'Query DB', sublabel: dbIp,
 	};
 	const onResponse: ProcessNodeDef = {
-		id: `${prefix}__on-response`, x: X_START + X_SPACING * 3, y: yOffset,
+		id: `${prefix}__on-response`, x: columnX(3), y: yOffset,
 		type: 'event', label: 'On Response',
 	};
 	const sendOk: ProcessNodeDef = {
-		id: `${prefix}__send-ok`, x: X_START + X_SPACING * 4, y: yOffset,
+		id: `${prefix}__send-ok`, x: columnX(4), y: yOffset,
 		type: 'ok', label: 'Send 200 OK',
 	};
 	const relay: ProcessNodeDef = {
-		id: `${prefix}__relay`, x: X_START + X_SPACING, y: yOffset + RELAY_DY,
+		id: `${prefix}__relay`, x: columnX(1), y: relayYFromRow(yOffset),
 		type: 'relay', label: '',
 	};
 

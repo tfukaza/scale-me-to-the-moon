@@ -49,6 +49,19 @@ describe('resolvePortSpec', () => {
 		const info = resolvePortSpec(node, { kind: 'inside', x: 30, y: -40, side: 'right' });
 		expect(info).toEqual({ x: 130, y: 160, side: 'right' });
 	});
+
+	it('places a corner-kind port at the matching corner', () => {
+		// node center (100, 200), size 400x300 → tl=(-100, 50), tr=(300, 50), bl=(-100, 350), br=(300, 350)
+		expect(resolvePortSpec(node, { kind: 'corner', corner: 'tl' })).toEqual({ x: -100, y: 50, side: 'top' });
+		expect(resolvePortSpec(node, { kind: 'corner', corner: 'tr' })).toEqual({ x: 300, y: 50, side: 'top' });
+		expect(resolvePortSpec(node, { kind: 'corner', corner: 'bl' })).toEqual({ x: -100, y: 350, side: 'bottom' });
+		expect(resolvePortSpec(node, { kind: 'corner', corner: 'br' })).toEqual({ x: 300, y: 350, side: 'bottom' });
+	});
+
+	it('proxy-kind falls through to node center for now (Phase 5.2 wires resolution)', () => {
+		const info = resolvePortSpec(node, { kind: 'proxy', through: 'other.outside' });
+		expect(info).toEqual({ x: 100, y: 200, side: 'right' });
+	});
 });
 
 describe('computePortPositions — declared ports', () => {
