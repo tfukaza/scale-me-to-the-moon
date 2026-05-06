@@ -3,14 +3,14 @@ import { Simulation } from '../game/simulation-v2';
 import { type Packet, type EdgeDef, type NodeType, getPacketColor, DISPLAY_TIME_SCALE } from '../game/types';
 import { propagationMsFor } from '../game/link';
 import { snapToGrid, computePortPositions, getNodeDims, type PortInfo } from '../game/grid';
-import { CONTAINER_HEADER_H, PIPELINE_BOTTOM_RESERVE, pipelineCenterY } from '../game/layout';
+import { CONTAINER_HEADER_H, PIPELINE_BOTTOM_RESERVE } from '../game/layout';
 import { loadSfx, playSfxThrottled } from '../audio/sfx';
 import { deriveProcessGraph } from '../game/process-graph';
 import { ProcessRenderer } from './process-renderer';
 import type { LiveTaskState } from './process-renderer-types';
 import { InternetBoxRenderer } from './internet-box-renderer';
 import { Connection } from './framework/connection';
-import { AdapterNode, type AdapterSnapshot } from './framework/adapter-node';
+import { AdapterNode } from './framework/adapter-node';
 import { QueueBarVisual } from './framework/queue-bar-visual';
 import { drawNodeIcon } from './framework/node-icons';
 import { CORNER_RADIUS } from './framework/visual-rules';
@@ -130,7 +130,9 @@ export class GameRenderer {
 	 * Rendered above the server box body so the wire visually terminates at
 	 * the adapter circle straddling the boundary. Driven by the queue state.
 	 */
-	private adapterVisuals: Map<string, AdapterNode> = new Map();
+	// adapterVisuals deleted — boundary adapters are gone (Phase 5.3) and the
+	// loopback AdapterNode is added directly to the server's container; Pixi
+	// destroys it via the parent on scene rebuild.
 	/** ProcessRenderer per server with a containerSize. Owns the inline pipeline canvas. */
 	private serverProcessRenderers: Map<string, ProcessRenderer> = new Map();
 	/**
@@ -158,7 +160,8 @@ export class GameRenderer {
 	private skipNextNodeDropFor: string | null = null;
 
 	/** Per-server "boundary adapter → queue" stub Graphics, redrawn each frame. */
-	private boundaryStubConnections: Map<string, { forward: Connection; reverse: Connection }> = new Map();
+	// boundaryStubConnections deleted (Phase 5.3) — wire from internet
+	// terminates at the inner shared adapter directly via proxy ports.
 
 	/** Object pool for dot graphics to avoid creating/destroying them every frame */
 	private dotPool: Container[] = [];
@@ -360,7 +363,66 @@ export class GameRenderer {
 
 	private recomputePorts(): void {
 		this.portPositions = computePortPositions(this.sim.nodes, this.sim.edges);
+		this.resolveProxyPorts();
 		this.recomputePaths();
+	}
+
+	/**
+	 * Phase 5.3: post-process portPositions, replacing entries for edges
+	 * whose declared port is `kind: 'proxy'` with the resolved target's
+	 * world position. Allows a container to expose a child's port
+	 * (e.g., the inner shared adapter) as one of its own top-level ports
+	 * — the wire terminates at the resolved target directly, eliminating
+	 * the need for a separate boundary-stub Connection.
+	 */
+	private resolveProxyPorts(): void {
+		for (const node of this.sim.nodes) {
+			if (!node.ports) continue;
+			for (const [portId, spec] of Object.entries(node.ports)) {
+				if (spec.kind !== 'proxy') continue;
+				const resolved = this.resolveProxy(node.id, spec.through);
+				if (!resolved) continue;
+				// Update every edge that uses this port.
+				for (const edge of this.sim.edges) {
+					if (edge.from === node.id && edge.fromPortId === portId) {
+						this.portPositions.set(`${edge.id}-from`, resolved);
+					}
+					if (edge.to === node.id && edge.toPortId === portId) {
+						this.portPositions.set(`${edge.id}-to`, resolved);
+					}
+				}
+			}
+		}
+	}
+
+	/**
+	 * Look up a proxy target. Format: `<targetNodeId>.<targetPortId>` —
+	 * the target node is searched first in this container's ProcessRenderer
+	 * (process-graph nodes), then in the top-level sim graph.
+	 *
+	 * For inner-adapter targets, returns the adapter's world position
+	 * (which lives in ProcessRenderer's worldContainer coords). The
+	 * `targetPortId` is currently advisory — adapters are circular so the
+	 * port position is the same regardless of side.
+	 */
+	private resolveProxy(containerId: string, through: string): PortInfo | null {
+		const dot = through.indexOf('.');
+		if (dot < 0) return null;
+		const targetNodeId = through.slice(0, dot);
+		// Try the container's ProcessRenderer first.
+		const pr = this.serverProcessRenderers.get(containerId);
+		if (pr) {
+			const worldPos = pr.getNodeWorldPos(targetNodeId);
+			if (worldPos) {
+				// Side defaults to 'left' since proxy targets are typically
+				// adapters that the wire enters from outside.
+				return { x: worldPos.x, y: worldPos.y, side: 'left' };
+			}
+		}
+		// Fallback: top-level sim node (rare).
+		const target = this.sim.nodes.find((n) => n.id === targetNodeId);
+		if (target) return { x: target.x, y: target.y, side: 'left' };
+		return null;
 	}
 
 	private recomputePaths(): void {
@@ -777,12 +839,8 @@ export class GameRenderer {
 		interiorH: number,
 	): void {
 		const headerH = CONTAINER_HEADER_H;
-		// Pipeline area sits in the *upper* portion of the interior; the
-		// boundary adapter aligns with the pipelines' vertical center, not
-		// the full interior center, so the wire visually lands in the same
-		// row as the trigger column.
+		// Reserved bottom strip for the loopback adapter + DB visual.
 		const pipelineH = Math.max(120, interiorH - (node.type === 'server' ? PIPELINE_BOTTOM_RESERVE : 0));
-		const midY = -hh + headerH + pipelineH / 2;
 		const isLoopback = (ip: string) => ip === '127.0.0.1';
 
 		for (const edge of this.sim.edges) {
@@ -804,7 +862,6 @@ export class GameRenderer {
 				adapter.container.x = 0;
 				adapter.container.y = adapterY;
 				container.addChild(adapter.container);
-				this.adapterVisuals.set(`${node.id}|${attachedIp}`, adapter);
 
 				// Internal "loopback ethernet" line — visualizes the
 				// e-server-db wire as a tidy local connection inside the box.
@@ -824,18 +881,15 @@ export class GameRenderer {
 					});
 					container.addChild(loopback.container);
 				}
-			} else {
-				// External adapter — locked on the LEFT BORDER, straddling it,
-				// with a queue ring driven by the server's compute engine.
-				// Self-contained AdapterNode owns its circle, ring, label, and
-				// arrow as children. The ring updates each frame from the
-				// server's queue ratio via updateAdapterVisuals.
-				const adapter = new AdapterNode({ variant: 'boundary', ip: attachedIp });
-				adapter.container.x = -hw;
-				adapter.container.y = midY;
-				container.addChild(adapter.container);
-				this.adapterVisuals.set(`${node.id}|${attachedIp}`, adapter);
 			}
+			// Phase 5.3: external (non-loopback) adapters used to render here
+			// as a circle straddling the box's left edge, with a separate
+			// boundary-stub Connection bridging it to the inner shared
+			// adapter inside the pipelines slot. That whole construct is
+			// gone now — the wire from internet → server proxies its port
+			// through to the inner adapter directly (see resolveProxyPorts),
+			// and the inner adapter inside ProcessRenderer is the visible
+			// NIC.
 		}
 	}
 
@@ -859,24 +913,9 @@ export class GameRenderer {
 		return this.nodeSlots.get(nodeId)?.get(slotName) ?? null;
 	}
 
-	/**
-	 * Push a fresh snapshot into the server's boundary AdapterNode so its
-	 * queue ring redraws this frame. Replaces drawBoundaryAdapterRing —
-	 * the ring is now a child of the AdapterNode container, not a
-	 * separately-tracked Graphics in a Map.
-	 */
-	private updateBoundaryAdapter(nodeId: string, ratio: number): void {
-		// Server can have multiple adapters (one per attached edge). Find
-		// the one with variant='boundary' — that's the only ring-bearing
-		// flavor today. Map is small (a handful of entries) so the linear
-		// scan is fine.
-		for (const [key, visual] of this.adapterVisuals) {
-			if (visual.variant === 'boundary' && key.startsWith(`${nodeId}|`)) {
-				visual.update({ queueRatio: ratio });
-				return;
-			}
-		}
-	}
+	// updateBoundaryAdapter is gone — the ring lives on the inner shared
+	// AdapterNode inside ProcessRenderer (Phase 5.3). The ring updates
+	// itself from `setQueueState` via updateNodeVisuals().
 
 	/**
 	 * For each server with a containerSize, derive its ProcessGraph and
@@ -928,71 +967,13 @@ export class GameRenderer {
 		}
 	}
 
-	/**
-	 * Per-frame: route both the forward (boundary adapter → queue) and return
-	 * (inner adapter → boundary) stub lines through the unified `Connection`
-	 * primitive. Lazily creates Connection instances on first call (port
-	 * positions need ProcessRenderer to have run at least once). Together
-	 * with the connections drawn inside ProcessRenderer, this gives a
-	 * continuous visual flow:
-	 *   wire → 10.0.0.2 → queue → triggers → ... → relay → (back to) 10.0.0.2 → wire
-	 *
-	 * Will delete entirely in framework Phase 3 when the boundary stub
-	 * becomes a regular declared edge.
-	 */
-	private updateBoundaryStubLine(serverId: string, pr: ProcessRenderer): void {
-		const serverNode = this.sim.nodes.find((n) => n.id === serverId);
-		if (!serverNode || !serverNode.containerSize) return;
-		const queuePos = pr.getNodeWorldPos('__shared__queue');
-		const innerAdapterPos = pr.getNodeWorldPos('__shared__adapter-in');
-		if (!queuePos || !innerAdapterPos) return;
-
-		const hw = serverNode.containerSize.width / 2;
-		const midY = pipelineCenterY(serverNode.containerSize, serverNode.type);
-
-		const boundaryRim = { x: -hw + 26, y: midY };
-		const queueLocal = { x: queuePos.x - serverNode.x, y: queuePos.y - serverNode.y };
-		const innerAdapterLocal = {
-			x: innerAdapterPos.x - serverNode.x,
-			y: innerAdapterPos.y - serverNode.y,
-		};
-
-		// Match the style of the pipeline's normal connection lines (process-
-		// renderer.ts COLORS.connLine = 0xc0c8d0, width 1.5).
-		const STYLE = { color: 0xc0c8d0, width: 1.5 };
-
-		let stub = this.boundaryStubConnections.get(serverId);
-		if (!stub) {
-			stub = {
-				forward: new Connection({
-					from: { ...boundaryRim, side: 'right' },
-					to:   { ...queueLocal, side: 'left' },
-					style: STYLE,
-				}),
-				reverse: new Connection({
-					from: { ...innerAdapterLocal, side: 'left' },
-					to:   { ...boundaryRim, side: 'right' },
-					style: STYLE,
-				}),
-			};
-			const container = this.nodeContainers.get(serverId);
-			if (container) {
-				container.addChild(stub.forward.container);
-				container.addChild(stub.reverse.container);
-			}
-			this.boundaryStubConnections.set(serverId, stub);
-			return;
-		}
-
-		stub.forward.update(
-			{ ...boundaryRim, side: 'right' },
-			{ ...queueLocal, side: 'left' },
-		);
-		stub.reverse.update(
-			{ ...innerAdapterLocal, side: 'left' },
-			{ ...boundaryRim, side: 'right' },
-		);
-	}
+	// updateBoundaryStubLine + boundaryStubConnections are gone. The
+	// wire from internet → server now terminates at the inner shared
+	// adapter directly via the proxy port mechanism (see resolveProxyPorts
+	// + the server's port spec in basic-blog.ts). The "stub" between the
+	// box edge and the shared queue no longer exists — the regular
+	// pipeline connections inside ProcessRenderer handle adapter → queue
+	// already.
 
 	/**
 	 * Mount the inline switchboard renderer on the internet node (if it has a
@@ -1066,15 +1047,9 @@ export class GameRenderer {
 					.getQueueState();
 				const ratio = qs.maxSlots > 0 ? qs.depth / qs.maxSlots : 0;
 				pr.setQueueState(ratio, qs.depth);
-				// Boundary adapter ring on the server's box boundary.
-				this.updateBoundaryAdapter(nodeId, ratio);
+				// The queue ring lives on the inner shared AdapterNode now
+				// (Phase 5.3) and updates itself via setQueueState above.
 			}
-
-			// Redraw the boundary-adapter → queue stub line. Per-frame so it
-			// stays correct after Pixi transforms have been applied to the
-			// pipeline canvas.
-			this.updateBoundaryStubLine(nodeId, pr);
-
 		}
 	}
 
@@ -1623,15 +1598,10 @@ export class GameRenderer {
 		}
 		this.serverProcessRenderers.clear();
 		this.serverTriggerLookups.clear();
-		for (const stub of this.boundaryStubConnections.values()) {
-			stub.forward.destroy();
-			stub.reverse.destroy();
-		}
-		this.boundaryStubConnections.clear();
-		// Adapter NodeVisuals are children of their server's container, so the
-		// stage.removeChildren() below tears them down with the parent. Just
-		// clear the lookup map.
-		this.adapterVisuals.clear();
+		// boundaryStubConnections + adapterVisuals are gone (Phase 5.3).
+		// Inner shared adapter and loopback AdapterNode are children of
+		// their server's container; stage.removeChildren() below tears them
+		// down with the parent.
 		if (this.internetBoxRenderer) {
 			try { this.internetBoxRenderer.destroy(); } catch (e) { console.warn('internet-box destroy', e); }
 			this.internetBoxRenderer = null;

@@ -1,6 +1,7 @@
 import type { ScenarioDef, RoutingRule } from '../types';
 import { LOOPBACK_IP } from '../routing';
-import { pipelineCenterY } from '../layout';
+// pipelineCenterY no longer needed — port placement uses a proxy
+// through the inner shared adapter (Phase 5.3).
 
 // Server containerSize. Height was tuned (Phase 3) to accommodate the
 // 8-pipeline stack at 1:1 — fitWorld no longer scales it down. The
@@ -123,10 +124,13 @@ export const basicBlogScenario: ScenarioDef = {
 			// pipeline area's vertical center, so the wire from internet
 			// terminates AT the boundary adapter circle (not the box center).
 			ports: {
+				// Phase 5.3: proxy through to the shared inbound adapter inside
+				// the pipelines slot. The wire from internet terminates AT the
+				// inner adapter directly — eliminating the boundary-stub
+				// Connection that used to bridge the two coord systems.
 				'in@10.0.0.2': {
-					kind: 'side',
-					side: 'left',
-					align: pipelineCenterY(SERVER_SIZE, 'server'),
+					kind: 'proxy',
+					through: '__shared__adapter-in.outside',
 				},
 			},
 			// Tight queue: at saturation (CPU ≥ 100%), surplus arrivals fill

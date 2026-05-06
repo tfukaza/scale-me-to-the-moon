@@ -5,6 +5,7 @@ import { snapToGrid, type PortSide } from '../game/grid';
 import { Connection } from './framework/connection';
 import { LandmarkNodeVisual, pulseAlphaFor } from './framework/landmark-node';
 import { QueueBufferNodeVisual } from './framework/queue-buffer-node';
+import { AdapterNode } from './framework/adapter-node';
 import type { NodeVisual } from './framework/node-visual';
 import { CORNER_RADIUS } from './framework/visual-rules';
 
@@ -359,6 +360,10 @@ export class ProcessRenderer {
 				});
 			} else if (visual instanceof QueueBufferNodeVisual) {
 				visual.update({ ratio: this.queueRatio, depth: this.queueDepth });
+			} else if (visual instanceof AdapterNode) {
+				// Inner shared adapter mirrors the server's compute-queue load
+				// — same ratio that drives the QueueBufferNodeVisual fill bar.
+				visual.update({ queueRatio: this.queueRatio });
 			}
 		}
 	}
@@ -608,12 +613,15 @@ export class ProcessRenderer {
 		}
 	}
 
-	private buildAdapterNode(_container: Container, _node: ProcessNodeDef): void {
-		// Empty: the shared inbound adapter is now rendered by GameRenderer at
-		// the server's BOUNDARY (z-index above the box body), and the
-		// 127.0.0.1 loopback adapter is rendered inside the interior by
-		// GameRenderer too. ProcessRenderer keeps the *node* in its graph for
-		// connection routing, but no visual is drawn here.
+	private buildAdapterNode(container: Container, node: ProcessNodeDef): void {
+		// Phase 5.3: render the shared inbound adapter visibly here, at its
+		// process-graph position (inside the pipelines slot). Variant
+		// 'boundary' so it gets the queue-fill ring; the IP label comes from
+		// the node's `label` field. Sub-renderer-side ring updates happen
+		// in setQueueState (which sets queueRatio).
+		const visual = new AdapterNode({ variant: 'boundary', ip: node.label });
+		container.addChild(visual.container);
+		this.nodeVisuals.set(node.id, visual);
 	}
 
 	/**
