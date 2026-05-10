@@ -1,7 +1,10 @@
 import { Graphics, Text, TextStyle, Container, CanvasTextMetrics } from 'pixi.js';
 import type { FederatedPointerEvent, Ticker } from 'pixi.js';
-import { interpolatePolyline, polylineLength, type Point } from '../game/polyline';
+import type { Point } from '../game/polyline';
 import { snapToGrid } from '../game/grid';
+import { COMPUTE_COSTS } from '../game/compute';
+import { PIPELINE_LINK_COST, PIPELINE_LINK_SPEED } from '../game/nodes/server';
+import type { ComputeCost } from './visuals/process-body-node';
 import { Canvas } from './framework/canvas';
 import { Adapter } from './framework/adapter';
 import { Link } from './framework/link';
@@ -40,6 +43,117 @@ export type {
 
 const DOT_RADIUS = 3.5;
 const FIELD_DOT_RADIUS = 2;
+
+/**
+ * Entry/exit animation duration (ms) for a packet hopping into a
+ * pipeline node. `a` in the model:
+ *
+ *   first `a` ms          : entry anim — dot lerps from incoming
+ *                           link's adapter point → grid slot
+ *   middle (N − 2a) ms    : dot sits at grid slot
+ *   last `a` ms           : exit anim — dot lerps from grid slot →
+ *                           outgoing link's adapter point
+ *
+ * Where N is the node's actual residence time. When N < 2a the
+ * windows shrink so they fit (a_eff = N/2; no dwell phase). For
+ * unknown remaining (waiting state, no host pool wired) the dot just
+ * sits at its slot.
+ */
+const NODE_ANIM_A_MS = 80;
+
+/** ms a link flash stays bright after the last packet leaves it. */
+const LINK_FLASH_DECAY_MS = 220;
+/** Stroke width of the link-flash overlay. */
+const LINK_FLASH_WIDTH = 3.5;
+/** Color of the link-flash overlay. */
+const LINK_FLASH_COLOR = 0xff5252;
+
+/**
+ * Grid slot offset table — packets sharing a node spread out into a
+ * small 3×3-ish grid centered on the node so multiple residents are
+ * visually distinguishable. Filled in priority order; if more
+ * visitors arrive than slots, extras stack at the last slot.
+ */
+const NODE_SLOT_SPACING = 9;
+const NODE_SLOT_OFFSETS: ReadonlyArray<{ dx: number; dy: number }> = [
+	{ dx: 0,                 dy: 0 },
+	{ dx: -NODE_SLOT_SPACING, dy: 0 },
+	{ dx:  NODE_SLOT_SPACING, dy: 0 },
+	{ dx: 0,                 dy: -NODE_SLOT_SPACING },
+	{ dx: 0,                 dy:  NODE_SLOT_SPACING },
+	{ dx: -NODE_SLOT_SPACING, dy: -NODE_SLOT_SPACING },
+	{ dx:  NODE_SLOT_SPACING, dy: -NODE_SLOT_SPACING },
+	{ dx: -NODE_SLOT_SPACING, dy:  NODE_SLOT_SPACING },
+	{ dx:  NODE_SLOT_SPACING, dy:  NODE_SLOT_SPACING },
+];
+
+function slotOffset(index: number): { dx: number; dy: number } {
+	return NODE_SLOT_OFFSETS[Math.min(index, NODE_SLOT_OFFSETS.length - 1)];
+}
+
+function lerpPoint(a: Point, b: Point, t: number): Point {
+	const tt = Math.max(0, Math.min(1, t));
+	return { x: a.x + (b.x - a.x) * tt, y: a.y + (b.y - a.y) * tt };
+}
+
+/** Walker entity id → visual lookup for one pipeline. */
+interface EntityVisual {
+	kind: 'node' | 'link' | 'passive';
+	/** When kind === 'node', the visual node id. */
+	nodeId?: string;
+	/**
+	 * When kind === 'link', the global indices into `connectionPaths`
+	 * that this walker link maps to (multiple for fan-out lanes — e.g.
+	 * trigger → embedded-db over per-field lanes).
+	 */
+	connectionGlobalIndices?: number[];
+}
+
+/** Per-frame derived state for a packet sitting on a node. */
+interface NodeDotState {
+	taskId: string;
+	ruleId: string;
+	nodeId: string;
+	slotIndex: number;
+	elapsedMs: number;
+	/** null means unknown — dot stays at slot, no exit lerp. */
+	predictedRemainingMs: number | null;
+	prevConnIdx?: number;
+	nextConnIdx?: number;
+	/** Distinguishes color (red request, green response, gray waiting). */
+	purpose: 'request' | 'response' | 'waiting';
+}
+
+/**
+ * Per-node-type vHz cost. Most landmark nodes have a single value
+ * mirroring the segment-level breakdown in `process-graph.ts`:
+ *   - trigger      → parseRequest        (segment 0 work)
+ *   - ok           → buildResponse       (segment 1 server-side work building the 200 OK)
+ *
+ * The embedded-db node has TWO legs because the server burns cycles
+ * on both ends of the DB hop:
+ *   - primary (send)    = serializeQuery       — assembling the query packet
+ *   - secondary (recv)  = processDbResponse    — handling the DB return
+ *
+ * Relays, adapters, and queue nodes are passive and report 0.
+ */
+function cycleCostFor(type: ProcessNodeDef['type']): ComputeCost {
+	switch (type) {
+		case 'trigger':
+			return { primary: COMPUTE_COSTS.parseRequest };
+		case 'embedded-db':
+			return {
+				primary:        COMPUTE_COSTS.serializeQuery,
+				primaryLabel:   'send',
+				secondary:      COMPUTE_COSTS.processDbResponse,
+				secondaryLabel: 'recv',
+			};
+		case 'ok':
+			return { primary: COMPUTE_COSTS.buildResponse };
+		default:
+			return { primary: 0 };
+	}
+}
 
 const COLORS = {
 	bg: 0xffffff,
@@ -92,52 +206,139 @@ const triggerEndpointStyle = new TextStyle({
 	fontFamily: FONT, fontSize: 10, fill: COLORS.textPrimary, fontWeight: '700',
 });
 
-// ─── Live-task dot ───
+// ─── Live-task animation ───
 //
-// One LiveDot per in-flight ComputeEngine task. Each frame, the popup pump
-// calls `setLiveTasks(states)` and the renderer reconciles its dot pool
-// against the incoming state set: existing dots update their progress,
-// new tasks get a new dot, completed tasks vanish.
+// Visual model (replaces the polyline dot-traversal model):
 //
-// The "wave" / decorative-particle system that this replaces is intentionally
-// gone — dot motion now represents real CPU work (`progressInSegment` derives
-// from `1 - cyclesRemaining/totalCost` in the ComputeEngine).
+//   - When a packet sits on a pipeline NODE (trigger / embedded-db /
+//     send-ok), a small dot animates entry → grid slot → exit inside the
+//     node body. Driven by walker `elapsedMsOnEntity` and
+//     `predictedRemainingMs`. Multi-resident nodes lay out across a 3×3
+//     grid centered on the node so concurrency is legible.
+//
+//   - When a packet sits on a pipeline LINK (the IPC wires connecting
+//     stages), the renderer flashes the connecting line and DOES NOT
+//     draw a traveling dot. Intra-server links are deliberately near-
+//     instantaneous in the sim (~5 ms transit at PIPELINE_LINK_COST =
+//     0.25 / PIPELINE_LINK_SPEED = 50) — they model IPC, not network.
+//     The flash decays over LINK_FLASH_DECAY_MS so the cue stays
+//     readable even when the underlying transit is too brief to perceive.
 
-interface LiveDot {
-	taskId: string;
-	color: number;
-	radius: number;
-	/** Cached polyline for the current segment — concatenated connection paths. */
-	polyline: Point[];
-	/**
-	 * Cache key for looking up fan-out bands belonging to this dot's segment.
-	 * Format: `${ruleId}::${segmentIndex}`.
-	 */
-	polylineKey: string;
-	/** 0..1 along the polyline; -1 means parked (waiting/hibernation). */
-	progress: number;
-	/** True if the dot should sit at the polyline's end (e.g., during 'waiting'). */
-	parked: boolean;
-}
-
-/**
- * Precomputed fan-out band for a segment. While a dot's progress is in
- * [startProgress, endProgress], the renderer also draws sister dots —
- * one per sister polyline — at the corresponding lane progress.
- */
-interface FanOutBand {
-	startProgress: number;
-	endProgress: number;
-	sisterPolylines: Point[][];
-}
-
-/**
-/** Internal per-pipeline metadata used to map LiveTaskState → polyline. */
+/** Internal per-pipeline metadata. */
 interface PipelineMeta {
 	ruleId: string;
 	/** Indices into the flat `connections` array, in pipeline order. */
 	connectionGlobalIndices: number[];
 	segments: SegmentDef[];
+	/**
+	 * walker entity id → visual lookup. Built per pipeline by inspecting
+	 * the pipeline's nodes (by type) and connections (by from→to). Used
+	 * by `setLiveTasks` to translate the walker snapshot into per-node
+	 * dot state and per-link flash state.
+	 */
+	entityVisuals: Map<string, EntityVisual>;
+}
+
+/**
+ * Walker pipeline order — fixed by `ServerNode.installPipelineForRule`.
+ * Drives `pickAdjacentConnIdx` so a node visitor can look up the
+ * connection polyline of the link entity preceding/following it.
+ */
+const WALKER_ENTITY_ORDER = ['queue', 'link0', 'trigger', 'link1', 'db', 'link2', 'ok'] as const;
+
+/**
+ * Build the walker entity id → visual lookup for one pipeline.
+ *
+ * The walker pipeline (queue → link0 → trigger → link1 → db → link2 →
+ * ok) is the same regardless of pipeline shape; the visual graph
+ * varies (3 nodes for loopback, 2 for direct response, 4 for external
+ * DB). We map by node type and link from/to:
+ *
+ *   trigger        → ProcessNodeDef of type 'trigger'
+ *   db             → 'embedded-db' (loopback) or 'send'/'event'
+ *                    (external DB; closest visual peer for the walker
+ *                    db entity)
+ *   ok             → 'ok'
+ *   link0          → connection(s) ending at the trigger node
+ *   link1          → connection(s) from trigger to the db-or-ok node
+ *   link2          → connection(s) from the db node to the ok node
+ *
+ * Walker entities without a visual peer (e.g. db on a direct-response
+ * pipeline that has no embedded-db node) are not mapped — the
+ * renderer silently skips packets sitting on them.
+ */
+function buildEntityVisuals(
+	p: PipelineDef,
+	connectionGlobalIndices: number[],
+): Map<string, EntityVisual> {
+	const m = new Map<string, EntityVisual>();
+	const ruleId = p.ruleId;
+
+	const triggerNode = p.nodes.find(n => n.type === 'trigger');
+	const dbNode =
+		p.nodes.find(n => n.type === 'embedded-db')
+		?? p.nodes.find(n => n.type === 'send')
+		?? p.nodes.find(n => n.type === 'event');
+	const okNode = p.nodes.find(n => n.type === 'ok');
+
+	if (triggerNode) m.set(`${ruleId}::trigger`, { kind: 'node', nodeId: triggerNode.id });
+	if (dbNode)      m.set(`${ruleId}::db`,      { kind: 'node', nodeId: dbNode.id });
+	if (okNode)      m.set(`${ruleId}::ok`,      { kind: 'node', nodeId: okNode.id });
+
+	const link0Idxs: number[] = [];
+	const link1Idxs: number[] = [];
+	const link2Idxs: number[] = [];
+
+	for (let i = 0; i < p.connections.length; i++) {
+		const c = p.connections[i];
+		const gIdx = connectionGlobalIndices[i];
+		if (gIdx === undefined) continue;
+		if (triggerNode && c.to === triggerNode.id) {
+			link0Idxs.push(gIdx);
+		} else if (triggerNode && c.from === triggerNode.id && dbNode && c.to === dbNode.id) {
+			link1Idxs.push(gIdx);
+		} else if (triggerNode && c.from === triggerNode.id && okNode && c.to === okNode.id) {
+			// Direct-response pipelines collapse link1+db+link2 into one
+			// visual edge. Tag it as link1 so the dot's flash matches.
+			link1Idxs.push(gIdx);
+		} else if (dbNode && c.from === dbNode.id && okNode && c.to === okNode.id) {
+			link2Idxs.push(gIdx);
+		}
+	}
+
+	if (link0Idxs.length > 0) m.set(`${ruleId}::link0`, { kind: 'link', connectionGlobalIndices: link0Idxs });
+	if (link1Idxs.length > 0) m.set(`${ruleId}::link1`, { kind: 'link', connectionGlobalIndices: link1Idxs });
+	if (link2Idxs.length > 0) m.set(`${ruleId}::link2`, { kind: 'link', connectionGlobalIndices: link2Idxs });
+
+	m.set(`${ruleId}::queue`, { kind: 'passive' });
+
+	return m;
+}
+
+/**
+ * Find the connection global index of the walker link entity
+ * preceding (or following) `entityId` in the walker pipeline order.
+ * Used by `setLiveTasks` to derive entry / exit screen points for a
+ * dot animating inside a node body. Returns undefined if the
+ * neighbouring entity is not a link or has no visual mapping (e.g.
+ * `ok` has no following entity).
+ */
+function pickAdjacentConnIdx(
+	meta: PipelineMeta,
+	entityId: string,
+	dir: 'prev' | 'next',
+): number | undefined {
+	const prefix = `${meta.ruleId}::`;
+	if (!entityId.startsWith(prefix)) return undefined;
+	const suffix = entityId.slice(prefix.length);
+	const idx = (WALKER_ENTITY_ORDER as readonly string[]).indexOf(suffix);
+	if (idx < 0) return undefined;
+	const neighbour = dir === 'prev' ? idx - 1 : idx + 1;
+	if (neighbour < 0 || neighbour >= WALKER_ENTITY_ORDER.length) return undefined;
+	const sibId = `${meta.ruleId}::${WALKER_ENTITY_ORDER[neighbour]}`;
+	const v = meta.entityVisuals.get(sibId);
+	if (!v || v.kind !== 'link') return undefined;
+	return v.connectionGlobalIndices?.[0];
 }
 
 /**
@@ -160,6 +361,14 @@ export class ProcessRenderer {
 	private connectionContainer = new Container();
 	/** Framework Links — replace the deleted `Connection` instances. */
 	private linkInstances: (Link | undefined)[] = [];
+	/**
+	 * Per-link "cy · ms" debug label, parallel to `linkInstances`.
+	 * Positioned at each Link's centerline midpoint and reused across
+	 * recomputes. Pipeline links carry a constant cost / speed
+	 * (`PIPELINE_LINK_COST` / `PIPELINE_LINK_SPEED`) so the text is
+	 * static; only the position needs updating each frame.
+	 */
+	private linkLabels: (Text | undefined)[] = [];
 	private dotContainer = new Container();
 	/** Framework canvas: tracks every Adapter under us so worldPos() resolves. */
 	private canvas: Canvas;
@@ -172,25 +381,35 @@ export class ProcessRenderer {
 	private adapterForNode: Map<string, Adapter> = new Map();
 	/**
 	 * Global connection index → the compute phase the connection belongs
-	 * to (`'parse'` for segment 1, `'respond'` for segment 2). Drives the
+	 * to (`'parse'` for segment 0, `'respond'` for segment 1). Drives the
 	 * per-phase blue/green colouring in `computePaths`. Connections not
 	 * present here aren't part of any segment bundle and stay grey.
 	 */
-	private segmentConnectionGlobalIndices: Map<number, 'parse' | 'waiting' | 'respond'> = new Map();
+	private segmentConnectionGlobalIndices: Map<number, 'parse' | 'respond'> = new Map();
 
 	private pipelines: PipelineDef[];
 	/** Flattened across all pipelines for ease of rendering. */
 	private nodes: ProcessNodeDef[];
 	private connections: ProcessConnectionDef[];
 	private connectionPaths: Point[][] = [];
-	/** ruleId → metadata (connection-global-indices, segments) for live-task lookup. */
+	/** ruleId → metadata (connection-global-indices, segments, entity map). */
 	private pipelineMetas: Map<string, PipelineMeta> = new Map();
-	/** Pre-computed concatenated polyline per (ruleId, segmentIndex). */
-	private segmentPolylines: Map<string, Point[]> = new Map();
-	/** Pre-computed fan-out bands per (ruleId, segmentIndex). */
-	private segmentFanOuts: Map<string, FanOutBand[]> = new Map();
 
-	private liveDots: Map<string, LiveDot> = new Map();
+	/**
+	 * Per-frame: in-flight packets sitting on pipeline nodes. Rebuilt
+	 * each `setLiveTasks` call. Drives the entry/dwell/exit dot anim in
+	 * `drawNodeDots`.
+	 */
+	private nodeDotStates: Map<string, NodeDotState> = new Map();
+	/**
+	 * Per-link "flash until" timestamps (perf.now ms). Set by
+	 * `setLiveTasks` whenever a packet is on the link's walker peer;
+	 * `updateLinkFlashes` draws/decays the overlay each frame.
+	 */
+	private linkFlashUntil: Map<number, number> = new Map();
+	/** Per-connection flash overlay graphics, parallel to `linkInstances`. */
+	private linkFlashOverlays: (Graphics | undefined)[] = [];
+
 	private dotPool: Graphics[] = [];
 	private dotPoolIndex = 0;
 
@@ -288,24 +507,24 @@ export class ProcessRenderer {
 				ruleId: p.ruleId,
 				connectionGlobalIndices,
 				segments: p.segments,
+				entityVisuals: buildEntityVisuals(p, connectionGlobalIndices),
 			});
-			// Mark every connection that belongs to a SegmentDef. The
-			// walker now drives dot positions per-entity, so the old
-			// per-phase tagging (parse / respond / waiting splits along
-			// the polyline) is gone — each connection just gets a flat
-			// 'parse' tag for any styling that still keys off the phase
-			// enum. The visible parse-vs-respond split now comes from
-			// the walker's queue→trigger→db (parse-flavored) vs db→ok
-			// (respond-flavored) topology.
+			// Tag every in-segment connection with its segment's role —
+			// segment 0 = `parse` (trigger work, blue), segment 1 =
+			// `respond` (DB-return processing + send 200 OK, green).
+			// Two-segment pipelines (Moonberry Pi: trigger→db then db→ok
+			// after hibernation) light up as two distinct compute
+			// bundles; single-segment pipelines (sync handleLoopback
+			// fallback) all show up as parse-coloured. Connections not
+			// in any segment (e.g. queue→trigger) stay grey — they're
+			// queue residency, not compute work.
 			for (const seg of p.segments) {
-				const phaseAt = (_position: number): 'parse' | 'waiting' | 'respond' => 'parse';
-				for (let position = 0; position < seg.connectionIndices.length; position++) {
-					const globalIdx = connectionGlobalIndices[seg.connectionIndices[position]];
-					this.segmentConnectionGlobalIndices.set(globalIdx, phaseAt(position));
+				const phase: 'parse' | 'respond' = seg.index === 0 ? 'parse' : 'respond';
+				for (const localIdx of seg.connectionIndices) {
+					this.segmentConnectionGlobalIndices.set(connectionGlobalIndices[localIdx], phase);
 				}
 				if (seg.fanOuts) {
 					for (const fan of seg.fanOuts) {
-						const phase = phaseAt(fan.spineConnectionPosition);
 						for (const localIdx of fan.sisterConnectionIndices) {
 							this.segmentConnectionGlobalIndices.set(connectionGlobalIndices[localIdx], phase);
 						}
@@ -324,12 +543,12 @@ export class ProcessRenderer {
 		this.canvas = opts.canvas ?? new Canvas({ worldContainer: this.worldContainer });
 		this.buildNodes();
 		this.computePaths();
-		this.buildSegmentPolylines();
 		if (fitTo) this.fitWorld(fitTo);
 		this.setupInput();
 
 		this.tickerFn = () => {
-			if (this.showLiveDots) this.drawLiveDots();
+			this.updateLinkFlashes();
+			if (this.showLiveDots) this.drawNodeDots();
 			this.updateNodeVisuals();
 		};
 		this.ticker.add(this.tickerFn);
@@ -442,25 +661,31 @@ export class ProcessRenderer {
 	}
 
 	/**
-	 * Update the renderer with the current set of live ComputeEngine tasks.
-	 * Called every frame from the popup. Reconciles the dot pool against the
-	 * incoming taskId set:
-	 *   - new task → new dot (with the right polyline for its segment)
-	 *   - existing task → update progress / segment / parked-flag
-	 *   - missing task → dot is removed (vanishes without flicker)
+	 * Update the renderer with the current set of in-flight pipeline-walker
+	 * visitors. Called every frame from the GameRenderer's snapshot pump.
+	 * Translates the walker snapshot into:
+	 *
+	 *   - per-node dot states (entry/dwell/exit anim, drawn in
+	 *     `drawNodeDots`)
+	 *   - per-link flash-until timestamps (drawn/decayed in
+	 *     `updateLinkFlashes`)
+	 *
+	 * Also drives the legacy landmark glow pulse and the per-rule
+	 * concurrency counter that feeds LandmarkNodeVisual headers.
 	 */
 	setLiveTasks(states: readonly LiveTaskState[]): void {
 		const seen = new Set<string>();
 		const now = performance.now();
-		// Per-rule live concurrency. Drives the counter shown in landmark
-		// node headers ("× 4" = 4 tasks currently in this pipeline).
 		const concurrency = new Map<string, number>();
+		const newNodeStates = new Map<string, NodeDotState>();
+		// Per-node residence count this frame, used to assign distinct
+		// grid slots to multi-resident packets.
+		const nodeResidentCount = new Map<string, number>();
 
 		for (const state of states) {
 			seen.add(state.taskId);
 			concurrency.set(state.ruleId, (concurrency.get(state.ruleId) ?? 0) + 1);
 
-			// Detect transitions (fires the glow pulse on the relevant landmark).
 			const isNewTask = !this.taskRuleIds.has(state.taskId);
 			const prev = this.taskPrevProgress.get(state.taskId) ?? 0;
 			const cur = Math.max(0, Math.min(1, state.progressInSegment));
@@ -468,60 +693,70 @@ export class ProcessRenderer {
 				this.pulseLandmark(state.ruleId, 'trigger', now);
 				this.taskRuleIds.set(state.taskId, state.ruleId);
 			}
-			// Halfway crossing → "the request hit the DB" — works for both
-			// loopback (synchronous, progress sweeps 0→1) and external (segment
-			// changes around hibernation).
 			if (prev < 0.5 && cur >= 0.5) {
 				this.pulseLandmark(state.ruleId, 'embedded-db', now);
 			}
 			this.taskPrevProgress.set(state.taskId, cur);
 
-			// Existing dot bookkeeping (only matters if dots are visible).
 			if (!this.showLiveDots) continue;
 			const meta = this.pipelineMetas.get(state.ruleId);
 			if (!meta) continue;
-			const segment = meta.segments[state.segmentIndex];
-			if (!segment) continue;
 
-			const polylineKey = `${state.ruleId}::${state.segmentIndex}`;
-			const polyline = this.segmentPolylines.get(polylineKey);
-			if (!polyline || polyline.length < 2) continue;
+			const visual = meta.entityVisuals.get(state.entityId);
+			if (!visual) continue;
 
-			let dot = this.liveDots.get(state.taskId);
-			if (!dot) {
-				dot = {
-					taskId: state.taskId,
-					color: COLORS.dotPacket,
-					radius: DOT_RADIUS,
-					polyline,
-					polylineKey,
-					progress: 0,
-					parked: false,
-				};
-				this.liveDots.set(state.taskId, dot);
-			} else {
-				// Polyline reference may shift if the task crossed a segment boundary
-				dot.polyline = polyline;
-				dot.polylineKey = polylineKey;
+			if (visual.kind === 'link') {
+				// Bump the flash deadline for every connection this walker
+				// link maps to (handles fan-out lanes — multiple visual
+				// connections share the same walker entity).
+				const until = now + LINK_FLASH_DECAY_MS;
+				for (const idx of visual.connectionGlobalIndices ?? []) {
+					const cur = this.linkFlashUntil.get(idx) ?? 0;
+					if (until > cur) this.linkFlashUntil.set(idx, until);
+				}
+				continue;
 			}
 
-			dot.progress = cur;
-			dot.parked = state.phase === 'waiting';
+			if (visual.kind === 'passive') continue;
+
+			// Node residence: build a NodeDotState for this packet.
+			const nodeId = visual.nodeId;
+			if (!nodeId) continue;
+			const slotIndex = nodeResidentCount.get(nodeId) ?? 0;
+			nodeResidentCount.set(nodeId, slotIndex + 1);
+
+			// Adjacent walker entities (preceding link, succeeding link) so
+			// we can derive entry/exit screen points from those connection
+			// polylines.
+			const prevConnIdx = pickAdjacentConnIdx(meta, state.entityId, 'prev');
+			const nextConnIdx = pickAdjacentConnIdx(meta, state.entityId, 'next');
+
+			const purpose: 'request' | 'response' | 'waiting' =
+				state.phase === 'waiting' ? 'waiting'
+				: state.phase === 'respond' ? 'response'
+				: 'request';
+
+			newNodeStates.set(state.taskId, {
+				taskId: state.taskId,
+				ruleId: state.ruleId,
+				nodeId,
+				slotIndex,
+				elapsedMs: state.elapsedMsOnEntity,
+				predictedRemainingMs: state.predictedRemainingMs,
+				prevConnIdx,
+				nextConnIdx,
+				purpose,
+			});
 		}
 
-		// Remove dots and dispatch completion pulses for tasks that left.
 		for (const [taskId, ruleId] of this.taskRuleIds) {
 			if (seen.has(taskId)) continue;
 			this.pulseLandmark(ruleId, 'ok', now);
 			this.taskRuleIds.delete(taskId);
 			this.taskPrevProgress.delete(taskId);
 		}
-		for (const taskId of this.liveDots.keys()) {
-			if (!seen.has(taskId)) this.liveDots.delete(taskId);
-		}
 
-		// Cache concurrency by ruleId — the per-frame `updateNodeVisuals`
-		// walk reads this to populate each LandmarkNodeVisual's snapshot.
+		this.nodeDotStates = newNodeStates;
 		this.lastConcurrency = concurrency;
 	}
 
@@ -622,10 +857,9 @@ export class ProcessRenderer {
 			cont.x = node.x;
 			cont.y = node.y;
 		}
-		// Connections and dot polylines reference node positions via getPortPos.
-		// Recompute both so wires + dots follow the node in real time.
+		// Recompute connection polylines so wires + entry/exit anchor
+		// points follow the node in real time.
 		this.computePaths();
-		this.buildSegmentPolylines();
 	}
 
 	private endDrag(e: FederatedPointerEvent): void {
@@ -748,7 +982,30 @@ export class ProcessRenderer {
 		// (registered via the framework `addChild`) so each per-field port
 		// becomes a canvas-aware Adapter for `worldPos()` resolution.
 		this.canvas.adopt(visual);
+		// Seed the per-node cycle cost. Latency text gets filled in once
+		// the GameRenderer pipes through the server's current cpuSpeed
+		// via `setComputeContext`.
+		visual.setComputeContext(cycleCostFor(node.type), this.cpuSpeed);
 	}
+
+	/**
+	 * Push the server's current `cpuSpeed` (vHz cycles/sec/core) into
+	 * the renderer so each compute node's "cy · ms" badge can recompute
+	 * its latency. Called by GameRenderer each frame and on slider
+	 * changes.
+	 */
+	setComputeContext(cpuSpeed: number): void {
+		this.cpuSpeed = cpuSpeed;
+		for (const [id, visual] of this.nodeVisuals) {
+			if (visual instanceof ProcessBodyNodeVisual) {
+				const node = this.nodes.find((n) => n.id === id);
+				if (!node) continue;
+				visual.setComputeContext(cycleCostFor(node.type), cpuSpeed);
+			}
+		}
+	}
+
+	private cpuSpeed = 0;
 
 
 	// ─── Connections ───
@@ -761,6 +1018,10 @@ export class ProcessRenderer {
 		while (this.linkInstances.length > this.connections.length) {
 			const inst = this.linkInstances.pop();
 			inst?.destroy();
+		}
+		while (this.linkLabels.length > this.connections.length) {
+			const lbl = this.linkLabels.pop();
+			lbl?.destroy();
 		}
 
 		for (let i = 0; i < this.connections.length; i++) {
@@ -808,6 +1069,28 @@ export class ProcessRenderer {
 			}
 			instance.recompute();
 
+			// Per-link "cy · ms" debug label at the centerline midpoint.
+			// Pipeline links carry a constant cost / speed (set in
+			// `server.ts`), so latency = cost / speed * 1000 ms in
+			// game time. Created once and re-positioned on each
+			// recompute so it follows endpoint drag.
+			let label = this.linkLabels[i];
+			if (!label) {
+				const ms = (PIPELINE_LINK_COST / PIPELINE_LINK_SPEED) * 1000;
+				label = new Text({
+					text: `${PIPELINE_LINK_COST}cy · ${ms.toFixed(0)}ms`,
+					style: new TextStyle({
+						fontFamily: FONT, fontSize: 8, fill: COLORS.textDim,
+					}),
+				});
+				label.anchor.set(0.5, 0.5);
+				this.connectionContainer.addChild(label);
+				this.linkLabels[i] = label;
+			}
+			const mid = instance.centerlinePointAt(0.5);
+			label.x = mid.x;
+			label.y = mid.y - 7;
+
 			// Mirror the freshly-computed centerline so buildSegmentPolylines and
 			// sister-path lookups can chain segments without re-resolving ports.
 			this.connectionPaths.push(instance.path as Point[]);
@@ -840,81 +1123,7 @@ export class ProcessRenderer {
 	// are gone — every pipeline link is now a `Connection` instance owning
 	// its own Graphics. See computePaths.
 
-	// ─── Segment polylines ───
-
-	/**
-	 * Pre-compute the concatenated path for each (ruleId, segmentIndex) plus
-	 * the fan-out bands within each segment. Called after `computePaths`,
-	 * including on every drag tick so dots and sister dots follow node
-	 * position changes.
-	 */
-	private buildSegmentPolylines(): void {
-		this.segmentPolylines.clear();
-		this.segmentFanOuts.clear();
-		for (const meta of this.pipelineMetas.values()) {
-			for (const segment of meta.segments) {
-				const key = `${meta.ruleId}::${segment.index}`;
-
-				// Build the spine polyline + cumulative length at the start of
-				// each spine connection. We need both for fan-out math below.
-				const points: Point[] = [];
-				const spineConnStartLengths: number[] = [];
-				const spineConnLengths: number[] = [];
-				let cumulative = 0;
-				for (const segConnLocalIdx of segment.connectionIndices) {
-					const globalIdx = meta.connectionGlobalIndices[segConnLocalIdx];
-					if (globalIdx === undefined) {
-						spineConnStartLengths.push(cumulative);
-						spineConnLengths.push(0);
-						continue;
-					}
-					const path = this.connectionPaths[globalIdx];
-					if (!path || path.length < 2) {
-						spineConnStartLengths.push(cumulative);
-						spineConnLengths.push(0);
-						continue;
-					}
-					spineConnStartLengths.push(cumulative);
-					const segLen = polylineLength(path);
-					spineConnLengths.push(segLen);
-					cumulative += segLen;
-					if (points.length === 0) points.push(...path);
-					else points.push(...path.slice(1));
-				}
-				const totalLen = cumulative;
-				this.segmentPolylines.set(key, points);
-
-				// Pre-compute fan-out bands. Progress range is the slice of the
-				// spine polyline occupied by the spine connection that triggers
-				// the fan-out; sister polylines are stored as-is for laneT
-				// interpolation at draw time.
-				const bands: FanOutBand[] = [];
-				if (segment.fanOuts && totalLen > 0) {
-					for (const fanOut of segment.fanOuts) {
-						const pos = fanOut.spineConnectionPosition;
-						const startLen = spineConnStartLengths[pos] ?? 0;
-						const laneLen = spineConnLengths[pos] ?? 0;
-						if (laneLen <= 0) continue;
-						const startProgress = startLen / totalLen;
-						const endProgress = (startLen + laneLen) / totalLen;
-						const sisterPolylines: Point[][] = [];
-						for (const sisterLocalIdx of fanOut.sisterConnectionIndices) {
-							const sisterGlobalIdx = meta.connectionGlobalIndices[sisterLocalIdx];
-							if (sisterGlobalIdx === undefined) continue;
-							const sisterPath = this.connectionPaths[sisterGlobalIdx];
-							if (sisterPath && sisterPath.length >= 2) sisterPolylines.push(sisterPath);
-						}
-						if (sisterPolylines.length > 0) {
-							bands.push({ startProgress, endProgress, sisterPolylines });
-						}
-					}
-				}
-				this.segmentFanOuts.set(key, bands);
-			}
-		}
-	}
-
-	// ─── Render dots ───
+	// ─── Render dots + flashes ───
 
 	private getDotFromPool(): Graphics {
 		if (this.dotPoolIndex < this.dotPool.length) {
@@ -929,56 +1138,128 @@ export class ProcessRenderer {
 		return g;
 	}
 
-	private drawLiveDots(): void {
-		this.dotPoolIndex = 0;
-
-		for (const dot of this.liveDots.values()) {
-			if (dot.polyline.length < 2) continue;
-
-			// Parked dots (e.g. waiting for an external DB response) sit at the
-			// segment's end node — no movement during hibernation.
-			const t = dot.parked ? 1 : Math.max(0, Math.min(1, dot.progress));
-
-			// Fan-out: while progress is within a band, the packet
-			// "deconstructs" into per-field sub-packets — N small blue
-			// dots travelling the parallel lanes. Outside the band the
-			// dot is the unified red packet again. So during a band:
-			//   - the spine (first lane) gets a small blue dot
-			//   - each sister lane gets a small blue dot
-			//   - no red dot is drawn
-			// Outside a band the red dot rides the spine as usual.
-			const bands = this.segmentFanOuts.get(dot.polylineKey);
-			const inBand = bands?.find(
-				(b) => t >= b.startProgress && t <= b.endProgress,
-			) ?? null;
-
-			if (inBand) {
-				const span = inBand.endProgress - inBand.startProgress;
-				const laneT = span > 0 ? (t - inBand.startProgress) / span : 0;
-				// Spine lane sub-packet (first field).
-				const spinePoint = interpolatePolyline(dot.polyline, t);
-				const sg0 = this.getDotFromPool();
-				sg0.clear();
-				sg0.circle(spinePoint.x, spinePoint.y, FIELD_DOT_RADIUS);
-				sg0.fill({ color: COLORS.dotField, alpha: 0.85 });
-				// Sister-lane sub-packets.
-				for (const sisterPath of inBand.sisterPolylines) {
-					const sisterPoint = interpolatePolyline(sisterPath, laneT);
-					const sg = this.getDotFromPool();
-					sg.clear();
-					sg.circle(sisterPoint.x, sisterPoint.y, FIELD_DOT_RADIUS);
-					sg.fill({ color: COLORS.dotField, alpha: 0.85 });
-				}
-			} else {
-				const point = interpolatePolyline(dot.polyline, t);
-				const g = this.getDotFromPool();
-				g.clear();
-				g.circle(point.x, point.y, dot.radius);
-				g.fill({ color: dot.color, alpha: 0.9 });
-			}
+	/**
+	 * Update per-link flash overlays. For each connection in
+	 * `linkFlashUntil` whose deadline is still in the future, draw a
+	 * thicker brighter line on top of the link's centerline at an
+	 * intensity that decays linearly with remaining time. Once the
+	 * deadline passes, the overlay is hidden and the entry removed.
+	 */
+	private updateLinkFlashes(): void {
+		const now = performance.now();
+		// Trim overlays array if connection count shrank.
+		while (this.linkFlashOverlays.length > this.connections.length) {
+			const g = this.linkFlashOverlays.pop();
+			g?.destroy();
 		}
 
-		// Hide unused pooled graphics
+		// Hide all overlays first; populated below for active flashes.
+		for (const g of this.linkFlashOverlays) {
+			if (g) g.visible = false;
+		}
+
+		const expired: number[] = [];
+		for (const [connIdx, until] of this.linkFlashUntil) {
+			if (until <= now) {
+				expired.push(connIdx);
+				continue;
+			}
+			const path = this.connectionPaths[connIdx];
+			if (!path || path.length < 2) continue;
+			let g = this.linkFlashOverlays[connIdx];
+			if (!g) {
+				g = new Graphics();
+				this.connectionContainer.addChild(g);
+				this.linkFlashOverlays[connIdx] = g;
+			}
+			const remaining = until - now;
+			const intensity = Math.max(0, Math.min(1, remaining / LINK_FLASH_DECAY_MS));
+			g.clear();
+			g.moveTo(path[0].x, path[0].y);
+			for (let i = 1; i < path.length; i++) {
+				g.lineTo(path[i].x, path[i].y);
+			}
+			g.stroke({
+				color: LINK_FLASH_COLOR,
+				width: LINK_FLASH_WIDTH,
+				alpha: 0.25 + 0.55 * intensity,
+			});
+			g.visible = true;
+		}
+		for (const idx of expired) this.linkFlashUntil.delete(idx);
+	}
+
+	/**
+	 * Animate dots inside pipeline nodes — entry → grid slot → exit.
+	 *
+	 * For each NodeDotState built in `setLiveTasks`:
+	 *   - resolve entry point (incoming connection's terminal vertex
+	 *     nearest the node) and exit point (outgoing connection's
+	 *     starting vertex)
+	 *   - resolve slot center (node's screen pos + per-slot offset)
+	 *   - pick anim phase based on elapsedMs / predictedRemainingMs
+	 *     vs `a` (NODE_ANIM_A_MS); fall back to slot when remaining
+	 *     is unknown (waiting state)
+	 *   - draw dot at the lerped position
+	 */
+	private drawNodeDots(): void {
+		this.dotPoolIndex = 0;
+		for (const dot of this.nodeDotStates.values()) {
+			const nodeContainer = this.nodeContainers.get(dot.nodeId);
+			if (!nodeContainer) continue;
+
+			const center: Point = { x: nodeContainer.x, y: nodeContainer.y };
+			const entryPath = dot.prevConnIdx !== undefined
+				? this.connectionPaths[dot.prevConnIdx]
+				: null;
+			const exitPath = dot.nextConnIdx !== undefined
+				? this.connectionPaths[dot.nextConnIdx]
+				: null;
+
+			const entryPoint: Point = entryPath && entryPath.length > 0
+				? entryPath[entryPath.length - 1]
+				: center;
+			const exitPoint: Point = exitPath && exitPath.length > 0
+				? exitPath[0]
+				: center;
+
+			const slot = slotOffset(dot.slotIndex);
+			const slotPos: Point = { x: center.x + slot.dx, y: center.y + slot.dy };
+
+			// Phase math: clamp `a` to half the (predicted) total residence
+			// so the windows always fit. When remaining is unknown (waiting,
+			// no host pool wired) just sit at the slot.
+			let pos: Point;
+			const elapsed = Math.max(0, dot.elapsedMs);
+			const remaining = dot.predictedRemainingMs;
+			if (remaining === null) {
+				pos = slotPos;
+			} else {
+				const totalEstimate = elapsed + remaining;
+				const a = totalEstimate <= 0
+					? 0
+					: Math.max(1, Math.min(NODE_ANIM_A_MS, totalEstimate / 2));
+				if (a <= 0) {
+					pos = slotPos;
+				} else if (elapsed < a) {
+					pos = lerpPoint(entryPoint, slotPos, elapsed / a);
+				} else if (remaining < a) {
+					pos = lerpPoint(slotPos, exitPoint, 1 - remaining / a);
+				} else {
+					pos = slotPos;
+				}
+			}
+
+			const color = dot.purpose === 'response' ? COLORS.dotResponse
+				: dot.purpose === 'waiting' ? COLORS.dotQuery
+				: COLORS.dotPacket;
+
+			const g = this.getDotFromPool();
+			g.clear();
+			g.circle(pos.x, pos.y, DOT_RADIUS);
+			g.fill({ color, alpha: 0.9 });
+		}
+
 		for (let i = this.dotPoolIndex; i < this.dotPool.length; i++) {
 			this.dotPool[i].visible = false;
 		}
@@ -1011,6 +1292,8 @@ export class ProcessRenderer {
 			this.worldContainer.parent.removeChild(this.worldContainer);
 		}
 		this.worldContainer.destroy({ children: true });
-		this.liveDots.clear();
+		this.nodeDotStates.clear();
+		this.linkFlashUntil.clear();
+		this.linkFlashOverlays.length = 0;
 	}
 }

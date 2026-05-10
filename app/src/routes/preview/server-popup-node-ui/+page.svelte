@@ -132,12 +132,31 @@
 			for (let w = 0; w < waveCount; w++) {
 				const offset = (w * cycleMs) / Math.max(1, waveCount);
 				const t = (((now - start) + offset) % cycleMs) / cycleMs;
+				// Synthetic walker entity: cycle through trigger → link1 → db → link2 → ok
+				// over the demo cycleMs so the preview exercises both node anim
+				// and link flash without a real walker behind it.
+				const ruleId = previewPipeline.ruleId;
+				const stops: Array<{ id: string; kind: 'compute' | 'link' }> = [
+					{ id: `${ruleId}::trigger`, kind: 'compute' },
+					{ id: `${ruleId}::link1`,   kind: 'link'    },
+					{ id: `${ruleId}::db`,      kind: 'compute' },
+					{ id: `${ruleId}::link2`,   kind: 'link'    },
+					{ id: `${ruleId}::ok`,      kind: 'compute' },
+				];
+				const stopMs = cycleMs / stops.length;
+				const stopIdx = Math.min(stops.length - 1, Math.floor(t * stops.length));
+				const stop = stops[stopIdx];
+				const elapsedInStop = (t * cycleMs) - stopIdx * stopMs;
 				states.push({
 					taskId: `demo-${w}`,
-					ruleId: previewPipeline.ruleId,
+					ruleId,
 					segmentIndex: 0,
 					progressInSegment: t,
 					phase: 'parse',
+					entityId: stop.id,
+					entityKind: stop.kind,
+					elapsedMsOnEntity: elapsedInStop,
+					predictedRemainingMs: stopMs - elapsedInStop,
 				});
 			}
 			renderer.setLiveTasks(states);

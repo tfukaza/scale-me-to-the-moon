@@ -1432,6 +1432,10 @@ export class GameRenderer {
 								: p.currentEntityId.endsWith('::ok')
 									? 'respond'
 									: 'parse',
+						entityId: p.currentEntityId,
+						entityKind: p.currentEntityKind,
+						elapsedMsOnEntity: p.elapsedMsOnEntity,
+						predictedRemainingMs: p.predictedRemainingMs,
 					});
 				}
 			}
@@ -1450,6 +1454,10 @@ export class GameRenderer {
 				// same ratio.
 				this.updateBoundaryAdapter(nodeId, ratio);
 			}
+			// Push current cpuSpeed so each compute node's cycle/latency
+			// badge stays accurate as the player adjusts the slider.
+			const cpuSpeed = (gameNode as { compute?: { cpuSpeed: number } } | undefined)?.compute?.cpuSpeed;
+			if (cpuSpeed !== undefined) pr.setComputeContext(cpuSpeed);
 		}
 		// Re-resolve every managed framework Link in one pass — keeps
 		// boundary-adapter stubs correct after server/adapter drags or

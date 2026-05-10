@@ -74,6 +74,21 @@ export interface WalkerSnapshotPacket {
 	currentEntityKind: 'compute' | 'link' | 'passive';
 	/** 0..1 — how far the packet is through the current entity. */
 	progress: number;
+	/**
+	 * Wall-clock game-ms the packet has spent on its current entity.
+	 * Reset to 0 on every entity hop. The visual reads this to drive
+	 * fixed-duration animations (e.g. node entry/exit anim windows)
+	 * that don't squeeze with concurrency.
+	 */
+	elapsedMsOnEntity: number;
+	/**
+	 * Predicted ms remaining on the current entity, given the live host
+	 * share / link speed. Drives the visual's exit-anim window — when
+	 * `predictedRemainingMs < a` the renderer starts the slot → exit
+	 * lerp. `null` when no host is wired (compute entity parked) or the
+	 * packet is in `'waiting'`.
+	 */
+	predictedRemainingMs: number | null;
 	state: WalkerState;
 	purpose: Packet['meta']['purpose'];
 }
@@ -378,6 +393,24 @@ export class PipelineWalker {
 		const packets: WalkerSnapshotPacket[] = [];
 		let computeVisitorCount = 0;
 		let waitingCount = 0;
+
+		// Pre-count compute visitors so we can compute each visitor's
+		// predicted-remaining-ms based on the same host-share rule the
+		// tick loop uses.
+		const host = this.getHost ? this.getHost() : null;
+		let computeVisitors = 0;
+		if (host) {
+			for (const inflight of this.inFlight.values()) {
+				if (inflight.state !== 'compute') continue;
+				const e = this.entities.get(inflight.currentEntityId);
+				if (e?.capacity.kind === 'compute') computeVisitors++;
+			}
+		}
+		const M = computeVisitors;
+		const C = host ? Math.max(1, host.coreCount) : 1;
+		const computeShareCyclesPerSec =
+			host && M > 0 ? Math.min(1, C / M) * host.vHz : 0;
+
 		for (const inflight of this.inFlight.values()) {
 			const cur = this.entities.get(inflight.currentEntityId);
 			if (!cur) continue;
@@ -385,21 +418,24 @@ export class PipelineWalker {
 			if (kind === 'compute' && inflight.state === 'compute') computeVisitorCount++;
 			if (inflight.state === 'waiting') waitingCount++;
 			let progress: number;
+			let predictedRemainingMs: number | null = null;
 			if (kind === 'link' && cur.capacity.kind === 'link') {
 				const cost = cur.costFor(inflight.packet);
 				const traversalMs = cost > 0 ? (cost / cur.capacity.linkSpeed) * 1000 : 0;
 				if (traversalMs <= 0) progress = 1;
 				else progress = Math.max(0, Math.min(1, (this.gameTime - inflight.entryTime) / traversalMs));
+				predictedRemainingMs = Math.max(0, traversalMs - (this.gameTime - inflight.entryTime));
 			} else if (kind === 'compute') {
-				// On-node residency progress = `1 - cyclesRemaining/totalCost`.
-				// Useful for sub-node dot placement once the renderer
-				// supports it; for parked dots it just stays 0.
 				progress = inflight.totalCostOnCurrent > 0
 					? Math.max(0, Math.min(1, 1 - inflight.cyclesRemaining / inflight.totalCostOnCurrent))
 					: 0;
+				if (inflight.state === 'compute' && computeShareCyclesPerSec > 0) {
+					predictedRemainingMs = (inflight.cyclesRemaining / computeShareCyclesPerSec) * 1000;
+				}
 			} else {
 				// passive: instantaneous hop, no in-entity progress.
 				progress = 0;
+				predictedRemainingMs = 0;
 			}
 			packets.push({
 				id: inflight.id,
@@ -408,6 +444,8 @@ export class PipelineWalker {
 				currentEntityId: inflight.currentEntityId,
 				currentEntityKind: kind,
 				progress,
+				elapsedMsOnEntity: Math.max(0, this.gameTime - inflight.entryTime),
+				predictedRemainingMs,
 				state: inflight.state,
 				purpose: inflight.packet.meta.purpose,
 			});

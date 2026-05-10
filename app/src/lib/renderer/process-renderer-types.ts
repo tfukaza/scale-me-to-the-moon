@@ -120,15 +120,47 @@ export interface ProcessGraph {
 }
 
 /**
- * Live state for one in-flight ComputeEngine task. The popup pump
- * computes one of these per task per frame and hands the array to
- * `ProcessRenderer.setLiveTasks(...)` to drive dot positions.
+ * Live state for one in-flight pipeline-walker visitor. The popup pump
+ * computes one of these per packet per frame and hands the array to
+ * `ProcessRenderer.setLiveTasks(...)` to drive dot positions and link
+ * flashes.
+ *
+ * The visual model:
+ *   - When a packet sits on a pipeline **node**, a dot animates
+ *     entry → grid slot → exit inside that node, driven by
+ *     `elapsedMsOnEntity`. The line connecting two nodes never carries
+ *     a traveling dot.
+ *   - When a packet sits on a pipeline **link**, the link line flashes
+ *     (intra-server IPC is fast — orders of magnitude faster than
+ *     network — so we don't traverse it with a dot, we just blink the
+ *     wire to communicate "data crossed here").
  */
 export interface LiveTaskState {
 	taskId: string;
 	ruleId: string;
 	segmentIndex: number;
-	/** 0..1 progress within the current segment. */
+	/** 0..1 progress within the current segment (legacy, retained for tests). */
 	progressInSegment: number;
 	phase: 'parse' | 'waiting' | 'respond';
+	/**
+	 * Walker entity id this packet currently sits on. Used by the
+	 * renderer to look up which node body / link line drives the dot's
+	 * position this frame.
+	 */
+	entityId: string;
+	entityKind: 'compute' | 'link' | 'passive';
+	/**
+	 * Wall-clock ms the packet has spent on its current entity. Drives
+	 * fixed-duration entry/exit anim windows on nodes. Independent of
+	 * concurrency — same value for the same packet whether the host CPU
+	 * has 1 visitor or 100.
+	 */
+	elapsedMsOnEntity: number;
+	/**
+	 * Predicted ms remaining on the current entity. Drives the slot →
+	 * exit lerp (when remaining < `a`, animate dot toward outgoing
+	 * adapter). `null` when unknown — e.g. waiting state, or the host
+	 * pool isn't wired (compute parked).
+	 */
+	predictedRemainingMs: number | null;
 }

@@ -14,11 +14,14 @@ import { logEvent } from '../../dev/event-log';
 // Per-link cost (cycles) and link speed (cycles/sec) for the in-server
 // pipeline. Link traversal time = cost / linkSpeed, applied privately
 // per visitor (the user's hard rule: "same link → same dot speed,
-// always" — never shared with the server's CPU pool). Calibrated so a
-// typical link visit takes ~250 ms — visibly fast but not
-// instantaneous, keeping the dot animation legible.
-const PIPELINE_LINK_COST = 1;
-const PIPELINE_LINK_SPEED = 50;
+// always" — never shared with the server's CPU pool). Intra-server
+// links model IPC between processor stages on a single CPU — orders of
+// magnitude faster than network. The visual no longer traverses these
+// with a dot; instead the line flashes when a packet crosses it. Cost
+// stays low (5 ms transit at speed 50) so packets functionally hop
+// between stages while the flash gives the visual cue.
+export const PIPELINE_LINK_COST = 0.25;
+export const PIPELINE_LINK_SPEED = 50;
 
 /**
  * Server node — application server with virtual CPU (vHz) compute model.
