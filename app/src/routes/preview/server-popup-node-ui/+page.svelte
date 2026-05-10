@@ -157,6 +157,7 @@
 					entityKind: stop.kind,
 					elapsedMsOnEntity: elapsedInStop,
 					predictedRemainingMs: stopMs - elapsedInStop,
+					packetPurpose: 'request',
 				});
 			}
 			renderer.setLiveTasks(states);

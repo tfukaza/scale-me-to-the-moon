@@ -124,13 +124,17 @@ interface NodeDotState {
 	purpose: 'request' | 'response' | 'waiting';
 	/**
 	 * Walker-pipeline role. Lets the renderer apply special cases:
-	 *   - `db` waiting: dot animates to the bottom port (toward the
-	 *     external DB dispatch leg) and parks there until the response.
+	 *   - `db` dispatching: dot animates to the bottom port (toward
+	 *     the external DB dispatch leg) and parks there.
+	 *   - `db` returning: dot enters from the bottom port (response
+	 *     just arrived), animates to slot, then exits to right port.
 	 *   - `ok` exit: when there's no nextConn (terminal entity), the
 	 *     exit lerp targets the node's right port instead of its
 	 *     centre, so the dot visibly heads toward the response leg.
 	 */
 	entityRole: 'trigger' | 'db' | 'ok' | 'other';
+	/** Raw walker meta.purpose — `request` / `query_response` / etc. */
+	packetPurpose: string;
 }
 
 /**
@@ -764,6 +768,7 @@ export class ProcessRenderer {
 				nextConnIdx,
 				purpose,
 				entityRole,
+				packetPurpose: state.packetPurpose,
 			});
 		}
 
@@ -1234,16 +1239,16 @@ export class ProcessRenderer {
 				? this.connectionPaths[dot.nextConnIdx]
 				: null;
 
-			const entryPoint: Point = entryPath && entryPath.length > 0
+			// Default entry point — terminal vertex of the preceding
+			// walker link (e.g. link1 → db arrives at db's left port).
+			let entryPoint: Point = entryPath && entryPath.length > 0
 				? entryPath[entryPath.length - 1]
 				: center;
 
-			// Resolve exit point with role-aware fallback:
-			//   - ok is the terminal walker entity (no link follows it
-			//     inside the pipeline). Without a fallback the exit lerp
-			//     would target node centre — invisible. Use the node's
-			//     right port instead so the dot visibly heads toward the
-			//     response leg the GameRenderer overlays from there.
+			// Resolve exit point with role-aware fallback. ok is
+			// terminal in the walker pipeline so its standard lerp
+			// would target node centre — use the right port instead so
+			// the dot visibly heads toward the response leg.
 			let exitPoint: Point;
 			if (exitPath && exitPath.length > 0) {
 				exitPoint = exitPath[0];
@@ -1260,12 +1265,37 @@ export class ProcessRenderer {
 			const elapsed = Math.max(0, dot.elapsedMs);
 			const remaining = dot.predictedRemainingMs;
 
-			// Special case: db node in 'waiting' state (external DB
-			// dispatch in flight). The walker has parked the visitor;
-			// visually the dot heads to the bottom port — where the
-			// dispatch leg drops down to the loopback adapter — and
-			// stays there until the response resumes the walker.
-			if (dot.entityRole === 'db' && dot.purpose === 'waiting') {
+			// db has three phases that need distinct animation:
+			//
+			//   1. dispatching — the visitor has emitted a query packet
+			//      to the external DB and is parked at db. In sync /
+			//      direct mode it's a CPU "zombie" (cyclesRemaining =
+			//      Infinity → predictedRemainingMs is null/Infinity).
+			//      In async mode walker.state==='waiting'. Either way:
+			//      animate slot → bottom port (where the dispatch leg
+			//      drops to the loopback adapter) and park there.
+			//
+			//   2. returning — the response just arrived. Walker reset
+			//      cycles to processDbResponse and replaced the meta
+			//      with the response packet (purpose === 'query_response'
+			//      or 'write_ack'). Animate bottom port → slot → right
+			//      port (toward link2 → ok). Standard entry/dwell/exit
+			//      with entryPoint overridden to bottom port.
+			//
+			//   3. fresh entry — the visitor just arrived from link1.
+			//      Standard entry/dwell/exit, no override.
+			const dbDispatching =
+				dot.entityRole === 'db' &&
+				(dot.purpose === 'waiting' ||
+					remaining === null ||
+					!Number.isFinite(remaining ?? 0));
+			const dbReturning =
+				dot.entityRole === 'db' &&
+				!dbDispatching &&
+				(dot.packetPurpose === 'query_response' ||
+					dot.packetPurpose === 'write_ack');
+
+			if (dbDispatching) {
 				const bottomPort = this.nodePortPos(dot.nodeId, 'bottom') ?? slotPos;
 				const a = NODE_ANIM_A_MS;
 				if (elapsed < a) {
@@ -1273,24 +1303,26 @@ export class ProcessRenderer {
 				} else {
 					pos = bottomPort;
 				}
-			} else if (remaining === null) {
-				// Unknown remaining (e.g. paused host) — just sit at slot.
-				pos = slotPos;
 			} else {
-				// Phase math: clamp `a` to half the (predicted) total
-				// residence so the entry/exit windows always fit.
-				const totalEstimate = elapsed + remaining;
-				const a = totalEstimate <= 0
-					? 0
-					: Math.max(1, Math.min(NODE_ANIM_A_MS, totalEstimate / 2));
-				if (a <= 0) {
+				if (dbReturning) {
+					entryPoint = this.nodePortPos(dot.nodeId, 'bottom') ?? entryPoint;
+				}
+				if (remaining === null) {
 					pos = slotPos;
-				} else if (elapsed < a) {
-					pos = lerpPoint(entryPoint, slotPos, elapsed / a);
-				} else if (remaining < a) {
-					pos = lerpPoint(slotPos, exitPoint, 1 - remaining / a);
 				} else {
-					pos = slotPos;
+					const totalEstimate = elapsed + remaining;
+					const a = totalEstimate <= 0
+						? 0
+						: Math.max(1, Math.min(NODE_ANIM_A_MS, totalEstimate / 2));
+					if (a <= 0) {
+						pos = slotPos;
+					} else if (elapsed < a) {
+						pos = lerpPoint(entryPoint, slotPos, elapsed / a);
+					} else if (remaining < a) {
+						pos = lerpPoint(slotPos, exitPoint, 1 - remaining / a);
+					} else {
+						pos = slotPos;
+					}
 				}
 			}
 

@@ -1454,6 +1454,7 @@ export class GameRenderer {
 						entityKind: p.currentEntityKind,
 						elapsedMsOnEntity: p.elapsedMsOnEntity,
 						predictedRemainingMs: p.predictedRemainingMs,
+						packetPurpose: p.purpose,
 					});
 
 					// Bump overlay-link flash deadlines based on which

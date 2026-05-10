@@ -256,6 +256,29 @@ export class PipelineWalker {
 	}
 
 	/**
+	 * Resume a packet at its CURRENT entity (no hop). Replaces the
+	 * visitor's cycle budget with `cycles`, resets `entryTime`, flips
+	 * state to `'compute'`, and optionally swaps in new packet meta
+	 * (e.g. the DB response). Use when an external dispatch returns
+	 * and you want the walker to spend a brief moment "processing the
+	 * response" at the same entity before naturally hopping forward.
+	 *
+	 * Distinct from `resume()`, which hops immediately.
+	 */
+	resumeInPlace(requestId: string, cycles: number, packetMeta?: Packet['meta']): boolean {
+		const inflight = this.findByRequestId(requestId);
+		if (!inflight) return false;
+		inflight.state = 'compute';
+		if (packetMeta) {
+			inflight.packet = { ...inflight.packet, meta: packetMeta };
+		}
+		inflight.cyclesRemaining = cycles;
+		inflight.totalCostOnCurrent = cycles;
+		inflight.entryTime = this.gameTime;
+		return true;
+	}
+
+	/**
 	 * Resume a packet from `'waiting'` and hop to the next entity. If
 	 * `packetMeta` is given, the in-flight packet's metadata is replaced
 	 * (e.g. with the just-arrived response meta).

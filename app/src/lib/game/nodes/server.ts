@@ -180,12 +180,16 @@ export class ServerNode extends GameNode {
 			return target ? 0 : COMPUTE_COSTS.embeddedStoreOp;
 		};
 
-		const okCostFn = (): number => {
-			const target = RoutingEngine.resolveTarget(this.def.id, rule.action.targetIp, this.currentEdges);
-			return target
-				? COMPUTE_COSTS.processDbResponse + COMPUTE_COSTS.buildResponse
-				: COMPUTE_COSTS.buildResponse;
-		};
+		// External-DB pipelines used to charge processDbResponse on the
+		// `ok` node alongside buildResponse. We've moved that cycle cost
+		// to the db node's RETURN phase (charged in `handleDbResponse`
+		// via `walker.resumeInPlace`) so the visitor lingers at db long
+		// enough for the visual return animation (bottom port → slot →
+		// right port) to play. Total per-request work is unchanged:
+		//   trigger:        parseRequest
+		//   db (return):    processDbResponse  (was on ok)
+		//   ok:             buildResponse      (was on ok plus the above)
+		const okCostFn = (): number => COMPUTE_COSTS.buildResponse;
 
 		const passive: SimEntity = { id: queueId,   capacity: { kind: 'passive' },                            costFor: () => 0 };
 		const link0:   SimEntity = { id: link0Id,   capacity: { kind: 'link', linkSpeed: PIPELINE_LINK_SPEED }, costFor: () => PIPELINE_LINK_COST };
@@ -439,10 +443,13 @@ export class ServerNode extends GameNode {
 
 	/**
 	 * DB response handler — wakes the in-flight packet parked at db.
-	 * In async mode the visitor was state='waiting'; resume hops it
-	 * onto link2. In sync/direct mode the visitor was state='compute'
-	 * with cyclesRemaining=Infinity; we set cycles to 0 and force a
-	 * hop forward.
+	 *
+	 * Both connection modes (async waiting / sync zombie) converge on
+	 * the same path: keep the visitor parked AT db for a brief
+	 * `processDbResponse` cycle budget so the visual can animate the
+	 * dot's return through the body (bottom port → slot → right port,
+	 * then natural hop onto link2). The walker's tick loop burns the
+	 * cycles at host-share rate and advances on its own.
 	 */
 	private handleDbResponse(packet: Packet): boolean {
 		const inflight = this.walker.findByRequestId(packet.meta.userRequestId);
@@ -450,14 +457,11 @@ export class ServerNode extends GameNode {
 			// Request already gone (timeout, server reset, etc.).
 			return false;
 		}
-		if (inflight.state === 'waiting') {
-			return this.walker.resume(packet.meta.userRequestId, packet.meta);
-		}
-		// Sync/direct: infinite-cycle zombie at db. Reset, force advance.
-		inflight.packet = { ...inflight.packet, meta: packet.meta };
-		inflight.cyclesRemaining = 0;
-		inflight.totalCostOnCurrent = 0;
-		return this.walker.advanceFromNode(packet.meta.userRequestId);
+		return this.walker.resumeInPlace(
+			packet.meta.userRequestId,
+			COMPUTE_COSTS.processDbResponse,
+			packet.meta,
+		);
 	}
 
 	private sampleMonitoring(): void {

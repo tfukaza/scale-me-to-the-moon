@@ -163,4 +163,12 @@ export interface LiveTaskState {
 	 * pool isn't wired (compute parked).
 	 */
 	predictedRemainingMs: number | null;
+	/**
+	 * The packet's `meta.purpose` as the walker sees it. Distinct from
+	 * the rendering color category — this is the raw simulation-layer
+	 * purpose (`request`, `query`, `query_response`, `write_ack`,
+	 * `response`, etc.). Used by the renderer to distinguish the db
+	 * node's three phases (entry / dispatching / returning).
+	 */
+	packetPurpose: string;
 }
