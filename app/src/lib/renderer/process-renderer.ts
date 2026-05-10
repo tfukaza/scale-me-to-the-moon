@@ -404,11 +404,10 @@ export class ProcessRenderer {
 	/**
 	 * Per-link "flash until" timestamps (perf.now ms). Set by
 	 * `setLiveTasks` whenever a packet is on the link's walker peer;
-	 * `updateLinkFlashes` draws/decays the overlay each frame.
+	 * `updateLinkFlashes` consumes the timestamps each frame and pushes
+	 * a `LinkHighlight` into the framework Link (cleared when expired).
 	 */
 	private linkFlashUntil: Map<number, number> = new Map();
-	/** Per-connection flash overlay graphics, parallel to `linkInstances`. */
-	private linkFlashOverlays: (Graphics | undefined)[] = [];
 
 	private dotPool: Graphics[] = [];
 	private dotPoolIndex = 0;
@@ -535,13 +534,16 @@ export class ProcessRenderer {
 
 		this.parent.addChild(this.worldContainer);
 		this.worldContainer.addChild(this.connectionContainer);
-		this.worldContainer.addChild(this.dotContainer);
 		// Caller can pass a shared Canvas (so adapters in this pipeline live
 		// in the same coord system as the GameRenderer's top-level adapters,
 		// letting framework Links cross between layers without translation).
 		// Standalone use (preview pages) gets a fresh local canvas.
 		this.canvas = opts.canvas ?? new Canvas({ worldContainer: this.worldContainer });
 		this.buildNodes();
+		// dotContainer added AFTER node containers so dots draw on top of
+		// node body fills (the dots animate inside the nodes — they're
+		// "parked" on the node body, not floating between them).
+		this.worldContainer.addChild(this.dotContainer);
 		this.computePaths();
 		if (fitTo) this.fitWorld(fitTo);
 		this.setupInput();
@@ -1139,52 +1141,34 @@ export class ProcessRenderer {
 	}
 
 	/**
-	 * Update per-link flash overlays. For each connection in
-	 * `linkFlashUntil` whose deadline is still in the future, draw a
-	 * thicker brighter line on top of the link's centerline at an
-	 * intensity that decays linearly with remaining time. Once the
-	 * deadline passes, the overlay is hidden and the entry removed.
+	 * Per-frame: push the current flash state into each pipeline Link.
+	 * A walker visitor on a link entity bumps the flash deadline
+	 * (`setLiveTasks` → `linkFlashUntil[connIdx] = now + decay`); this
+	 * loop translates the deadline into a `LinkHighlight` whose alpha
+	 * decays linearly with remaining time. The Link composes the
+	 * highlight on top of its base style — no overlay graphics.
 	 */
 	private updateLinkFlashes(): void {
 		const now = performance.now();
-		// Trim overlays array if connection count shrank.
-		while (this.linkFlashOverlays.length > this.connections.length) {
-			const g = this.linkFlashOverlays.pop();
-			g?.destroy();
-		}
-
-		// Hide all overlays first; populated below for active flashes.
-		for (const g of this.linkFlashOverlays) {
-			if (g) g.visible = false;
-		}
-
 		const expired: number[] = [];
 		for (const [connIdx, until] of this.linkFlashUntil) {
-			if (until <= now) {
+			const link = this.linkInstances[connIdx];
+			if (!link) {
 				expired.push(connIdx);
 				continue;
 			}
-			const path = this.connectionPaths[connIdx];
-			if (!path || path.length < 2) continue;
-			let g = this.linkFlashOverlays[connIdx];
-			if (!g) {
-				g = new Graphics();
-				this.connectionContainer.addChild(g);
-				this.linkFlashOverlays[connIdx] = g;
+			if (until <= now) {
+				link.setHighlight(null);
+				expired.push(connIdx);
+				continue;
 			}
 			const remaining = until - now;
 			const intensity = Math.max(0, Math.min(1, remaining / LINK_FLASH_DECAY_MS));
-			g.clear();
-			g.moveTo(path[0].x, path[0].y);
-			for (let i = 1; i < path.length; i++) {
-				g.lineTo(path[i].x, path[i].y);
-			}
-			g.stroke({
+			link.setHighlight({
 				color: LINK_FLASH_COLOR,
 				width: LINK_FLASH_WIDTH,
-				alpha: 0.25 + 0.55 * intensity,
+				alpha: 0.35 + 0.55 * intensity,
 			});
-			g.visible = true;
 		}
 		for (const idx of expired) this.linkFlashUntil.delete(idx);
 	}
@@ -1294,6 +1278,5 @@ export class ProcessRenderer {
 		this.worldContainer.destroy({ children: true });
 		this.nodeDotStates.clear();
 		this.linkFlashUntil.clear();
-		this.linkFlashOverlays.length = 0;
 	}
 }
