@@ -1465,17 +1465,28 @@ export class GameRenderer {
 					const eid = p.currentEntityId;
 					const until = flashNow + FLASH_DECAY_MS;
 					if (eid.endsWith('::queue') || eid.endsWith('::link0')) {
-						// Find the boundary IP for this server and bump
-						// `stub:<serverId>|<ip>`. Multiple boundaries are
-						// rare; bump them all.
 						for (const k of this.links.keys()) {
 							if (k.startsWith(`stub:${nodeId}|`)) {
 								this.bumpOverlayFlash(k, until);
 							}
 						}
 					}
-					if (eid.endsWith('::db') && p.state === 'waiting') {
-						this.bumpOverlayFlash(`dbop:${nodeId}|${p.ruleId}`, until);
+					// dbop leg flashes in three cases — it's lit any time
+					// data is on it, in either direction:
+					//   - async waiting (state='waiting')
+					//   - direct/sync dispatching (cyclesRemaining =
+					//     Infinity → predictedRemainingMs is non-finite)
+					//   - returning (response just arrived, walker meta
+					//     is now query_response / write_ack)
+					if (eid.endsWith('::db')) {
+						const dispatching = p.state === 'waiting'
+							|| (p.predictedRemainingMs !== null
+								&& !Number.isFinite(p.predictedRemainingMs));
+						const returning = p.purpose === 'query_response'
+							|| p.purpose === 'write_ack';
+						if (dispatching || returning) {
+							this.bumpOverlayFlash(`dbop:${nodeId}|${p.ruleId}`, until);
+						}
 					}
 					if (eid.endsWith('::link2') || eid.endsWith('::ok')) {
 						this.bumpOverlayFlash(`response:${nodeId}|${p.ruleId}`, until);

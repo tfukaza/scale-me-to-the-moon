@@ -1301,7 +1301,13 @@ export class ProcessRenderer {
 				if (elapsed < a) {
 					pos = lerpPoint(slotPos, bottomPort, elapsed / a);
 				} else {
-					pos = bottomPort;
+					// Reached the bottom port — packet has logically left
+					// the server via the dispatch leg. The on-the-wire
+					// transport packet visualises the rest of the trip
+					// (server → loopback adapter → SQLite). Skip drawing
+					// so the walker dot doesn't linger inside the node
+					// while the transport dot crosses the dbop line.
+					continue;
 				}
 			} else {
 				if (dbReturning) {
