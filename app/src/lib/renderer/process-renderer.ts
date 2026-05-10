@@ -122,6 +122,15 @@ interface NodeDotState {
 	nextConnIdx?: number;
 	/** Distinguishes color (red request, green response, gray waiting). */
 	purpose: 'request' | 'response' | 'waiting';
+	/**
+	 * Walker-pipeline role. Lets the renderer apply special cases:
+	 *   - `db` waiting: dot animates to the bottom port (toward the
+	 *     external DB dispatch leg) and parks there until the response.
+	 *   - `ok` exit: when there's no nextConn (terminal entity), the
+	 *     exit lerp targets the node's right port instead of its
+	 *     centre, so the dot visibly heads toward the response leg.
+	 */
+	entityRole: 'trigger' | 'db' | 'ok' | 'other';
 }
 
 /**
@@ -738,6 +747,12 @@ export class ProcessRenderer {
 				: state.phase === 'respond' ? 'response'
 				: 'request';
 
+			const entityRole: NodeDotState['entityRole'] =
+				state.entityId.endsWith('::trigger') ? 'trigger'
+				: state.entityId.endsWith('::db')      ? 'db'
+				: state.entityId.endsWith('::ok')      ? 'ok'
+				: 'other';
+
 			newNodeStates.set(state.taskId, {
 				taskId: state.taskId,
 				ruleId: state.ruleId,
@@ -748,6 +763,7 @@ export class ProcessRenderer {
 				prevConnIdx,
 				nextConnIdx,
 				purpose,
+				entityRole,
 			});
 		}
 
@@ -1118,6 +1134,24 @@ export class ProcessRenderer {
 		return this.adapterForNode.get(node.id) ?? null;
 	}
 
+	/**
+	 * Resolve a node's named port to a position in this renderer's
+	 * worldContainer space. Used by `drawNodeDots` for role-aware exit
+	 * targets (ok → right port toward response leg; db waiting →
+	 * bottom port toward dispatch leg).
+	 */
+	private nodePortPos(nodeId: string, portName: string): Point | null {
+		const c = this.nodeContainers.get(nodeId);
+		const visual = this.nodeVisuals.get(nodeId);
+		if (!c || !visual) return null;
+		// Only ProcessBodyNodeVisual exposes named ports we care about
+		// here — the trigger / db / ok bodies all derive from it.
+		if (!(visual instanceof ProcessBodyNodeVisual)) return null;
+		const local = visual.portLocalPos(portName);
+		if (!local) return null;
+		return { x: c.x + local.x, y: c.y + local.y };
+	}
+
 	// computeOrthogonalPath is gone — Connection's geometry='orthogonal'
 	// (default) handles every routing case via polyline.computeSimplePath.
 
@@ -1203,22 +1237,48 @@ export class ProcessRenderer {
 			const entryPoint: Point = entryPath && entryPath.length > 0
 				? entryPath[entryPath.length - 1]
 				: center;
-			const exitPoint: Point = exitPath && exitPath.length > 0
-				? exitPath[0]
-				: center;
+
+			// Resolve exit point with role-aware fallback:
+			//   - ok is the terminal walker entity (no link follows it
+			//     inside the pipeline). Without a fallback the exit lerp
+			//     would target node centre — invisible. Use the node's
+			//     right port instead so the dot visibly heads toward the
+			//     response leg the GameRenderer overlays from there.
+			let exitPoint: Point;
+			if (exitPath && exitPath.length > 0) {
+				exitPoint = exitPath[0];
+			} else if (dot.entityRole === 'ok') {
+				exitPoint = this.nodePortPos(dot.nodeId, 'right') ?? center;
+			} else {
+				exitPoint = center;
+			}
 
 			const slot = slotOffset(dot.slotIndex);
 			const slotPos: Point = { x: center.x + slot.dx, y: center.y + slot.dy };
 
-			// Phase math: clamp `a` to half the (predicted) total residence
-			// so the windows always fit. When remaining is unknown (waiting,
-			// no host pool wired) just sit at the slot.
 			let pos: Point;
 			const elapsed = Math.max(0, dot.elapsedMs);
 			const remaining = dot.predictedRemainingMs;
-			if (remaining === null) {
+
+			// Special case: db node in 'waiting' state (external DB
+			// dispatch in flight). The walker has parked the visitor;
+			// visually the dot heads to the bottom port — where the
+			// dispatch leg drops down to the loopback adapter — and
+			// stays there until the response resumes the walker.
+			if (dot.entityRole === 'db' && dot.purpose === 'waiting') {
+				const bottomPort = this.nodePortPos(dot.nodeId, 'bottom') ?? slotPos;
+				const a = NODE_ANIM_A_MS;
+				if (elapsed < a) {
+					pos = lerpPoint(slotPos, bottomPort, elapsed / a);
+				} else {
+					pos = bottomPort;
+				}
+			} else if (remaining === null) {
+				// Unknown remaining (e.g. paused host) — just sit at slot.
 				pos = slotPos;
 			} else {
+				// Phase math: clamp `a` to half the (predicted) total
+				// residence so the entry/exit windows always fit.
 				const totalEstimate = elapsed + remaining;
 				const a = totalEstimate <= 0
 					? 0

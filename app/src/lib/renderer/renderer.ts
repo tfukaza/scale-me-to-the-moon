@@ -228,6 +228,22 @@ export class GameRenderer {
 	 * registry can hold any other framework Link the renderer needs.
 	 */
 	private links: Map<string, Link> = new Map();
+	/**
+	 * Per-overlay-link flash deadlines (perf.now ms). Mirrors the
+	 * pipeline-internal flash mechanism in `ProcessRenderer` for the
+	 * three overlay legs the GameRenderer owns:
+	 *
+	 *   - `stub:<serverId>|<ip>`         boundary adapter → Queue
+	 *   - `dbop:<serverId>|<ruleId>`     db bottom port → loopback adapter
+	 *   - `response:<serverId>|<ruleId>` send-ok → boundary adapter
+	 *
+	 * Each frame `updateServerLiveTasks` bumps the deadline based on
+	 * the walker snapshot (visitor on `::queue`/`::link0` → stub,
+	 * waiting at `::db` → dbop, on `::ok`/`::link2` → response).
+	 * `updateOverlayLinkFlashes` reads the deadlines and pushes
+	 * highlights into the framework Link.
+	 */
+	private overlayLinkFlashUntil: Map<string, number> = new Map();
 
 	/** Object pool for dot graphics to avoid creating/destroying them every frame */
 	private dotPool: Container[] = [];
@@ -1414,6 +1430,8 @@ export class GameRenderer {
 	 * pixels-per-second regardless of CPU concurrency.
 	 */
 	private updateServerLiveTasks(): void {
+		const flashNow = performance.now();
+		const FLASH_DECAY_MS = 220;
 		for (const [nodeId, pr] of this.serverProcessRenderers) {
 			const gameNode = this.sim.getGameNode(nodeId);
 			const states: LiveTaskState[] = [];
@@ -1437,6 +1455,30 @@ export class GameRenderer {
 						elapsedMsOnEntity: p.elapsedMsOnEntity,
 						predictedRemainingMs: p.predictedRemainingMs,
 					});
+
+					// Bump overlay-link flash deadlines based on which
+					// walker entity the packet sits on. The overlay legs
+					// (boundary stub, db dispatch, response leg) live in
+					// the GameRenderer outside the ProcessRenderer's
+					// internal pipeline, so we drive their flashes here.
+					const eid = p.currentEntityId;
+					const until = flashNow + FLASH_DECAY_MS;
+					if (eid.endsWith('::queue') || eid.endsWith('::link0')) {
+						// Find the boundary IP for this server and bump
+						// `stub:<serverId>|<ip>`. Multiple boundaries are
+						// rare; bump them all.
+						for (const k of this.links.keys()) {
+							if (k.startsWith(`stub:${nodeId}|`)) {
+								this.bumpOverlayFlash(k, until);
+							}
+						}
+					}
+					if (eid.endsWith('::db') && p.state === 'waiting') {
+						this.bumpOverlayFlash(`dbop:${nodeId}|${p.ruleId}`, until);
+					}
+					if (eid.endsWith('::link2') || eid.endsWith('::ok')) {
+						this.bumpOverlayFlash(`response:${nodeId}|${p.ruleId}`, until);
+					}
 				}
 			}
 			pr.setLiveTasks(states);
@@ -1463,6 +1505,47 @@ export class GameRenderer {
 		// boundary-adapter stubs correct after server/adapter drags or
 		// process-renderer reflow.
 		this.updateLinks();
+		// Apply the overlay-link flash deadlines bumped above. Links
+		// without an active flash get setHighlight(null) so the base
+		// stroke comes back.
+		this.updateOverlayLinkFlashes(flashNow, FLASH_DECAY_MS);
+	}
+
+	private bumpOverlayFlash(key: string, until: number): void {
+		const cur = this.overlayLinkFlashUntil.get(key) ?? 0;
+		if (until > cur) this.overlayLinkFlashUntil.set(key, until);
+	}
+
+	/**
+	 * Apply current overlay-link flash deadlines to the framework Links.
+	 * Links with `until > now` get a red highlight whose alpha decays
+	 * linearly with remaining time; expired entries get
+	 * `setHighlight(null)` and are dropped.
+	 */
+	private updateOverlayLinkFlashes(now: number, decayMs: number): void {
+		const FLASH_COLOR = 0xff5252;
+		const FLASH_WIDTH = 3.5;
+		const expired: string[] = [];
+		for (const [key, until] of this.overlayLinkFlashUntil) {
+			const link = this.links.get(key);
+			if (!link) {
+				expired.push(key);
+				continue;
+			}
+			if (until <= now) {
+				link.setHighlight(null);
+				expired.push(key);
+				continue;
+			}
+			const remaining = until - now;
+			const intensity = Math.max(0, Math.min(1, remaining / decayMs));
+			link.setHighlight({
+				color: FLASH_COLOR,
+				width: FLASH_WIDTH,
+				alpha: 0.35 + 0.55 * intensity,
+			});
+		}
+		for (const k of expired) this.overlayLinkFlashUntil.delete(k);
 	}
 
 	selectNode(nodeId: string | null): void {
