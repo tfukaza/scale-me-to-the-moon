@@ -2,7 +2,7 @@ import { Container, Graphics, Text, TextStyle } from 'pixi.js';
 import type { Ticker } from 'pixi.js';
 import type { AgentSimulation } from '../agent-prototype/AgentSimulation';
 import type { AgentBackend, ButtonClick, ButtonName, RequestSent } from '../agent-prototype/agent-types';
-import { Connection } from './framework/connection';
+import { Connection } from './visuals/connection';
 
 /**
  * InternetBoxRenderer — PixiJS port of the agent-dashboard switchboard.

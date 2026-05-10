@@ -1,7 +1,15 @@
 import type { Packet } from './types';
 import { ADAPTER_BUFFER_MAX } from './types';
+import type { SimEntity, Capacity } from './sim-entity';
 
-export class Adapter {
+/**
+ * Network adapter (NIC). Implements `SimEntity` with a `link` capacity:
+ * `linkSpeed = bytes/sec`, `costFor(packet) = packet.size` bytes.
+ * Time-to-serialize a packet emerges as `size / speed` seconds — the
+ * same shape as every other link entity in the codebase, even though
+ * the underlying drain mechanism is a token-bucket budget.
+ */
+export class Adapter implements SimEntity {
 	readonly ip: string;
 	speed: number; // bytes per second — mutable so the UI can tune it live
 	bufferMax: number; // packet count cap, also live-tunable
@@ -14,6 +22,17 @@ export class Adapter {
 		this.ip = ip;
 		this.speed = speed;
 		this.bufferMax = bufferMax;
+	}
+
+	// ─── SimEntity ───
+	get id(): string {
+		return this.ip;
+	}
+	get capacity(): Capacity {
+		return { kind: 'link', linkSpeed: this.speed };
+	}
+	costFor(packet: Packet): number {
+		return packet.size;
 	}
 
 	setSpeed(speed: number): void {

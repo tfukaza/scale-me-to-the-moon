@@ -116,7 +116,8 @@
 			sharedNodes: [],
 			pipelines: [previewPipeline],
 		};
-		renderer = new ProcessRenderer(app, previewGraph);
+		renderer = new ProcessRenderer(app.stage, app.ticker, previewGraph);
+		app.ticker.start();
 
 		// Demo loop: synthesize a moving set of LiveTaskStates so the preview
 		// shows animated dots without a real ComputeEngine. Replaces the old

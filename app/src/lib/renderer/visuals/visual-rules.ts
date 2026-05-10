@@ -4,7 +4,7 @@
  * scattered as magic constants in renderer.ts, process-renderer.ts, and
  * internet-box-renderer.ts — Phase 4.3 collapses them.
  *
- * See docs/TODO-rendering-framework.md "Visual consistency rules" for
+ * See docs/game/rendering-framework.md "Visual consistency rules" for
  * the design rationale. The short version: one number per rule, no
  * per-node-type overrides, the framework enforces it so it can't drift.
  */

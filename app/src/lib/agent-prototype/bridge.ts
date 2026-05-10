@@ -20,7 +20,7 @@
 import type { PacketMeta, Packet, PacketSize, RequestType, HttpMethod } from '../game/types';
 import { DISPLAY_TIME_SCALE } from '../game/types';
 import type { Simulation } from '../game/simulation-v2';
-import type { ButtonName, ButtonClick, ClickListener, RequestHandle } from './agent-types';
+import type { ButtonName, ButtonClick, ClickListener, RequestHandle, RequestSent, RequestSentListener } from './agent-types';
 import type { Result } from './MockBackend';
 import { logEvent } from '../dev/event-log';
 
@@ -46,6 +46,7 @@ export class RequestBridge {
 	private gameTime: number = 0;
 	private timeoutMs: number;
 	private listeners: ClickListener[] = [];
+	private sentListeners: RequestSentListener[] = [];
 
 	constructor(private sim: Simulation, opts: BridgeOptions = {}) {
 		this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
@@ -60,6 +61,18 @@ export class RequestBridge {
 		this.listeners.push(listener);
 		return () => {
 			this.listeners = this.listeners.filter((l) => l !== listener);
+		};
+	}
+
+	/**
+	 * Subscribe to "request sent" events. Fires immediately when an agent
+	 * dispatches a request (before the network round-trip), letting the UI
+	 * draw outgoing animations without waiting for completion.
+	 */
+	onRequestSent(listener: RequestSentListener): () => void {
+		this.sentListeners.push(listener);
+		return () => {
+			this.sentListeners = this.sentListeners.filter((l) => l !== listener);
 		};
 	}
 
@@ -107,6 +120,17 @@ export class RequestBridge {
 			...(args.dataKey != null ? { dataKey: args.dataKey } : {}),
 			...(args.dataSize != null ? { dataSize: args.dataSize } : {}),
 		};
+
+		// Fire the "request sent" event up front. Even if the adapter rejects
+		// the packet, the agent did *try* to send — and the renderer's outgoing
+		// line is a UI cue that the click happened.
+		const sent: RequestSent = {
+			timestamp: this.gameTime / 1000,
+			agent_id: args.agentId,
+			button: args.button,
+			requestId,
+		};
+		for (const l of this.sentListeners) l(sent);
 
 		const accepted = this.sim.emitRequest(meta, requestId);
 		if (!accepted) {

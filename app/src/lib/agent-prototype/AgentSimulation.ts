@@ -60,17 +60,21 @@ export class AgentSimulation {
 	}
 
 	private spawnInitialPopulation(): void {
+		// Spawn times are randomly distributed across the ramp window rather
+		// than evenly spaced. The deterministic schedule (i/N × ramp) caused
+		// all agents to hit the `register` endpoint in lockstep, especially
+		// with maybeSpawnExtras adding more bursty arrivals on slider changes.
+		// Random offsets within [0, ramp] decorrelate the registers and let
+		// the server's per-rule thread cap absorb traffic without timing out.
 		const posterRamp = this.config.posterRampSeconds;
 		for (let i = 0; i < this.config.posterCount; i++) {
-			const spawnAt = (i / Math.max(1, this.config.posterCount - 1)) * posterRamp;
-			this.spawnPoster(spawnAt);
+			this.spawnPoster(Math.random() * posterRamp);
 		}
 
 		const readerStart = this.config.readerStartDelay;
 		const readerRamp = this.config.readerRampSeconds;
 		for (let i = 0; i < this.config.readerCount; i++) {
-			const spawnAt = readerStart + (i / Math.max(1, this.config.readerCount - 1)) * readerRamp;
-			this.spawnReader(spawnAt);
+			this.spawnReader(readerStart + Math.random() * readerRamp);
 		}
 	}
 
@@ -102,13 +106,18 @@ export class AgentSimulation {
 		const havePoster = this.posterIdx;
 		const haveReader = this.readerIdx;
 
-		// New arrivals appear over the next 1–2 seconds so they don't all
-		// fire at once.
+		// New arrivals appear over a wide jittered window so the traffic-bump
+		// doesn't immediately hammer `register`. Each register holds a per-rule
+		// thread for the full network round-trip (~3.6s), so the cap of 8 only
+		// admits ~2 registers/sec — anything above that backs up. Spreading
+		// arrivals over ~15s keeps the register stream sustainable up to ~3×.
+		const POSTER_SPREAD = 12;
+		const READER_SPREAD = 15;
 		for (let i = havePoster; i < targetPoster; i++) {
-			this.spawnPoster(this.now + Math.random() * 2);
+			this.spawnPoster(this.now + Math.random() * POSTER_SPREAD);
 		}
 		for (let i = haveReader; i < targetReader; i++) {
-			this.spawnReader(this.now + 0.5 + Math.random() * 2);
+			this.spawnReader(this.now + 0.5 + Math.random() * READER_SPREAD);
 		}
 	}
 

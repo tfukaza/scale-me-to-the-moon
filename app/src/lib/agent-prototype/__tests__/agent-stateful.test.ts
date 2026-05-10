@@ -22,6 +22,11 @@ class FakeBackend implements AgentBackend {
 		return () => { this.listeners = this.listeners.filter((l) => l !== listener); };
 	}
 
+	onRequestSent(): () => void {
+		// Tests don't exercise outgoing-line hooks; no-op subscription.
+		return () => {};
+	}
+
 	private issue<T>(button: ButtonName, agentId: string, args: Record<string, unknown>): RequestHandle<T> {
 		const handle: RequestHandle<T> = {
 			button, requestId: `fake-${this.nextId++}`,

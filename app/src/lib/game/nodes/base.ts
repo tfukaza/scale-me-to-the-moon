@@ -1,6 +1,7 @@
 import type { Packet, PacketMeta, NodeDef, EdgeDef } from '../types';
 import { ProcessingQueue } from '../queue';
 import { PROCESSING_DELAYS } from '../types';
+import type { SimEntity, Capacity } from '../sim-entity';
 
 export interface EmitResult {
 	edgeId: string;
@@ -8,7 +9,24 @@ export interface EmitResult {
 	meta: PacketMeta;
 }
 
-export abstract class GameNode {
+/**
+ * Every game node implements `SimEntity` — the universal sim-peer
+ * shape. Default capacity is `passive` (no compute pool, just queue/
+ * admission) and default `costFor` returns 0 (no per-op cycles).
+ * Subclasses override to declare their own vHz or op-typed costs:
+ *
+ * - `DatabaseNode` → `{ kind: 'compute', vHz: dbSpeed }`, `costFor`
+ *   returns more cycles for write than read.
+ * - `ServerNode` → currently still routes through `ComputeEngine`; the
+ *   universal hookup lands when the walker fully replaces the cycle
+ *   burner.
+ * - Gateway / firewall / loadbalancer / cache / cdn / worker / queue /
+ *   internet → passive defaults today; can override as their
+ *   simulation models tighten up.
+ *
+ * See memory: feedback_universal_sim_peer.
+ */
+export abstract class GameNode implements SimEntity {
 	readonly def: NodeDef;
 	readonly queue: ProcessingQueue;
 
@@ -37,6 +55,27 @@ export abstract class GameNode {
 		const delay = PROCESSING_DELAYS[this.def.type];
 		if (!delay) return 0;
 		return delay.min + Math.random() * (delay.max - delay.min);
+	}
+
+	// ─── SimEntity ───
+	//
+	// Default implementation: every node is its own SimEntity with a
+	// `passive` capacity (no compute pool) and zero `costFor`. Compute-
+	// bound subclasses (e.g. `DatabaseNode`) override these to declare
+	// their own vHz and op-typed costs. The presence of these members
+	// on the base class is what makes the architecture universal —
+	// every visual entity has a sim peer with the same shape.
+
+	get id(): string {
+		return this.def.id;
+	}
+
+	get capacity(): Capacity {
+		return { kind: 'passive' };
+	}
+
+	costFor(_packet: Packet): number {
+		return 0;
 	}
 
 	/** Called when a packet finishes processing. Returns emit results. */

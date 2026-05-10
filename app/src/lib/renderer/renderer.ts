@@ -3,21 +3,25 @@ import { Simulation } from '../game/simulation-v2';
 import { type Packet, type EdgeDef, type NodeType, getPacketColor, DISPLAY_TIME_SCALE } from '../game/types';
 import { propagationMsFor } from '../game/link';
 import { snapToGrid, computePortPositions, getNodeDims, type PortInfo } from '../game/grid';
-import { CONTAINER_HEADER_H, PIPELINE_BOTTOM_RESERVE } from '../game/layout';
+import { CONTAINER_HEADER_H, PIPELINE_BOTTOM_RESERVE, pipelineCenterY } from '../game/layout';
 import { loadSfx, playSfxThrottled } from '../audio/sfx';
 import { deriveProcessGraph } from '../game/process-graph';
 import { ProcessRenderer } from './process-renderer';
 import type { LiveTaskState } from './process-renderer-types';
 import { InternetBoxRenderer } from './internet-box-renderer';
-import { Connection } from './framework/connection';
-import { AdapterNode } from './framework/adapter-node';
-import { QueueBarVisual } from './framework/queue-bar-visual';
-import { drawNodeIcon } from './framework/node-icons';
-import { CORNER_RADIUS } from './framework/visual-rules';
-import { getNodeSchema, FALLBACK_SIMPLE_SCHEMA } from './framework/node-registry';
-import { resolveSlots, type ResolvedSlot } from './framework/slots';
-import './framework/built-in-nodes'; // populates the node registry
-import { hasCompute } from '../game/nodes/guards';
+import { AdapterNode, ADAPTER_RADIUS, type AdapterSnapshot } from './visuals/adapter-node';
+import { PerimeterMount } from './visuals/perimeter-mount';
+import { Canvas } from './framework/canvas';
+import { Link } from './framework/link';
+import { Adapter } from './framework/adapter';
+import { SimEdgePortAdapter } from './visuals/sim-edge-port';
+import { QueueBarVisual } from './visuals/queue-bar-visual';
+import { drawNodeIcon } from './visuals/node-icons';
+import { CORNER_RADIUS } from './visuals/visual-rules';
+import { getNodeSchema, FALLBACK_SIMPLE_SCHEMA } from './visuals/node-registry';
+import { resolveSlots, type ResolvedSlot } from './visuals/slots';
+import './visuals/built-in-nodes'; // populates the node registry
+import { hasWalker } from '../game/nodes/guards';
 import type { AgentSimulation } from '../agent-prototype/AgentSimulation';
 import type { AgentBackend } from '../agent-prototype/agent-types';
 import type { FederatedPointerEvent } from 'pixi.js';
@@ -25,6 +29,28 @@ import type { FederatedPointerEvent } from 'pixi.js';
 const NODE_WIDTH = 160;
 const NODE_HEIGHT = 120;
 const DOT_RADIUS = 3;
+
+/**
+ * Map a walker entity id to its 0..1 polyline t along the segment.
+ *
+ * The pipeline path is `queue → link0 → trigger → link1 → db → link2 →
+ * ok` (3 nodes between 3 links — total 6 stops to visit, ignoring the
+ * passive queue and ok endpoint). Each link covers 1/3 of the segment
+ * polyline, with nodes parked at the boundaries. This matches what the
+ * process-graph derivation lays out (3 connections per segment) while
+ * giving the walker direct, unambiguous control over which leg the dot
+ * is on at any given instant — and therefore over its speed.
+ */
+function progressFromWalkerEntity(entityId: string, intra: number): number {
+	if (entityId.endsWith('::queue')) return 0;
+	if (entityId.endsWith('::link0')) return intra / 3;
+	if (entityId.endsWith('::trigger')) return 1 / 3;
+	if (entityId.endsWith('::link1')) return (1 + intra) / 3;
+	if (entityId.endsWith('::db')) return 2 / 3;
+	if (entityId.endsWith('::link2')) return (2 + intra) / 3;
+	if (entityId.endsWith('::ok')) return 1;
+	return 0;
+}
 const GRID_SPACING = 20;
 // QUEUE_BAR_WIDTH / HEIGHT moved into framework/queue-bar-visual.ts
 const PORT_RADIUS = 5;
@@ -148,7 +174,12 @@ export class GameRenderer {
 	private edgeLabels: Map<string, Text> = new Map();
 	private dotContainer: Container = new Container();
 	private portPositions: Map<string, PortInfo> = new Map();
-	private edgeConnections: Map<string, Connection> = new Map();
+	/** Per-edge framework `Link` for top-level sim graph wires (paired forward/reverse). */
+	private edgeLinks: Map<string, Link> = new Map();
+	/** Per-edge endpoint Adapters (`${edge.id}-from` / `${edge.id}-to`). */
+	private edgePortAdapters: Map<string, SimEdgePortAdapter> = new Map();
+	/** Single framework Canvas — adopts every Adapter under this renderer's tree. */
+	private canvas: Canvas;
 	private lastTime = 0;
 	private tickerFn: (() => void) | null = null;
 
@@ -159,9 +190,44 @@ export class GameRenderer {
 	 *  compute-drop event already placed the bubble at the actual site. */
 	private skipNextNodeDropFor: string | null = null;
 
-	/** Per-server "boundary adapter → queue" stub Graphics, redrawn each frame. */
-	// boundaryStubConnections deleted (Phase 5.3) — wire from internet
-	// terminates at the inner shared adapter directly via proxy ports.
+	/**
+	 * Per-server boundary adapter — the external NIC visual whose centre
+	 * straddles the server container's perimeter. Wraps a draggable
+	 * `PerimeterMount<AdapterSnapshot>` (framework primitive) bound to an
+	 * AdapterNode visual. The mount's position drives both the proxy-port
+	 * resolution (so the Internet→server wire terminates here) and the
+	 * stub Connection that bridges it to the inner shared adapter.
+	 *
+	 * Keyed by `${serverId}|${attachedIp}`; one entry per non-loopback edge.
+	 */
+	private boundaryAdapters: Map<string, {
+		mount: PerimeterMount<AdapterSnapshot>;
+		serverId: string;
+		ip: string;
+	}> = new Map();
+	/**
+	 * Per-server loopback adapter tracking. The loopback (`127.0.0.1`)
+	 * sits inside the container above the embedded DB. We keep a
+	 * reference so renderer-level overlay Links can target it (e.g. the
+	 * write/read → loopback drop) and so it can be made draggable.
+	 *
+	 * `localPos` is in the server-container's local coords (origin at
+	 * the container centre). The consumer drags by setting `localPos`
+	 * and updating the visual's container position.
+	 */
+	private loopbackAdapters: Map<string, {
+		visual: AdapterNode;
+		serverId: string;
+		ip: string;
+		localPos: { x: number; y: number };
+	}> = new Map();
+	/**
+	 * Managed framework Links by id. The renderer creates a Link per
+	 * boundary adapter (key: `stub:${serverId}|${ip}`) bridging the
+	 * adapter to the server's Queue, and updates each frame. The same
+	 * registry can hold any other framework Link the renderer needs.
+	 */
+	private links: Map<string, Link> = new Map();
 
 	/** Object pool for dot graphics to avoid creating/destroying them every frame */
 	private dotPool: Container[] = [];
@@ -175,6 +241,17 @@ export class GameRenderer {
 	private dragOffset = { x: 0, y: 0 };
 	private pointerDownPos = { x: 0, y: 0 };
 	private static readonly DRAG_THRESHOLD = 5;
+	/** The PerimeterMount currently being dragged, or null. */
+	private draggingMount: PerimeterMount<AdapterSnapshot> | null = null;
+	/** Server id whose boundary adapter is being dragged (for parent-world lookup). */
+	private draggingMountServerId: string | null = null;
+	/** Loopback adapter currently being free-dragged inside its server, or null. */
+	private draggingLoopback: {
+		visual: AdapterNode;
+		serverId: string;
+		ip: string;
+		localPos: { x: number; y: number };
+	} | null = null;
 
 	private selectedNodeId: string | null = null;
 
@@ -214,6 +291,11 @@ export class GameRenderer {
 
 		// worldContainer holds all game objects; camera transforms applied to it
 		this.app.stage.addChild(this.worldContainer);
+		// Single framework Canvas — every Adapter under us (sim-edge ports,
+		// boundary mounts, loopback adapters, in-pipeline NodePorts) gets
+		// adopted into this canvas so framework Links resolve worldPos in a
+		// single shared coord system.
+		this.canvas = new Canvas({ worldContainer: this.worldContainer });
 
 		this.buildGrid();
 		this.worldContainer.addChild(this.gridTilingSprite);
@@ -400,15 +482,31 @@ export class GameRenderer {
 	 * the target node is searched first in this container's ProcessRenderer
 	 * (process-graph nodes), then in the top-level sim graph.
 	 *
-	 * For inner-adapter targets, returns the adapter's world position
-	 * (which lives in ProcessRenderer's worldContainer coords). The
-	 * `targetPortId` is currently advisory — adapters are circular so the
-	 * port position is the same regardless of side.
+	 * If the container has a boundary adapter, the wire from outside should
+	 * terminate AT that draggable circle on the perimeter — not at the
+	 * inner adapter buried inside the pipelines slot. The stub Connection
+	 * (a framework Link, see updateLinks) bridges the boundary adapter to the
+	 * inner adapter so the visual flow stays continuous.
 	 */
 	private resolveProxy(containerId: string, through: string): PortInfo | null {
 		const dot = through.indexOf('.');
 		if (dot < 0) return null;
 		const targetNodeId = through.slice(0, dot);
+
+		// Boundary adapter takes precedence: any wire that would otherwise
+		// land on the inner shared adapter lands on the draggable boundary
+		// circle instead. The PerimeterMount knows its current world
+		// position and side; the renderer just translates that into a
+		// PortInfo for the wire's terminal.
+		const serverNode = this.sim.nodes.find((n) => n.id === containerId);
+		if (serverNode) {
+			const entry = this.findBoundaryEntry(containerId);
+			if (entry) {
+				const wp = entry.mount.worldPos({ x: serverNode.x, y: serverNode.y });
+				return { x: wp.x, y: wp.y, side: entry.mount.side };
+			}
+		}
+
 		// Try the container's ProcessRenderer first.
 		const pr = this.serverProcessRenderers.get(containerId);
 		if (pr) {
@@ -428,32 +526,62 @@ export class GameRenderer {
 	private recomputePaths(): void {
 		const seen = new Set<string>();
 		for (const edge of this.sim.edges) {
+			// Loopback edges (e.g. server ↔ embedded SQLite over `127.0.0.1`)
+			// are visualised by the in-server "loopback ethernet" Link — a
+			// single thin line drawn inside the server container — instead
+			// of the paired network style. The Link is created in
+			// buildContainerNode and stored under `edgeLinks`; we just
+			// recompute it here so it tracks server / partner drag.
+			if (edge.linkType === 'loopback') {
+				seen.add(edge.id);
+				this.edgeLinks.get(edge.id)?.recompute();
+				continue;
+			}
+
 			const fpInfo = this.portPositions.get(`${edge.id}-from`);
 			const tpInfo = this.portPositions.get(`${edge.id}-to`);
 			if (!fpInfo || !tpInfo) continue;
 			seen.add(edge.id);
 
-			const existing = this.edgeConnections.get(edge.id);
-			if (existing) {
-				existing.update(fpInfo, tpInfo);
-				continue;
+			let link = this.edgeLinks.get(edge.id);
+			if (!link) {
+				const fromAdapter = this.simEdgeAdapter(edge.id, 'from');
+				const toAdapter   = this.simEdgeAdapter(edge.id, 'to');
+				link = new Link({
+					adapters: [fromAdapter, toAdapter],
+					style: { color: COLORS.edgeLine, width: 1.5 },
+					pair: { offset: LINE_OFFSET },
+				});
+				this.edgeContainer.addChild(link.container);
+				this.edgeLinks.set(edge.id, link);
 			}
-			const conn = new Connection({
-				from: fpInfo,
-				to: tpInfo,
-				style: { color: COLORS.edgeLine, width: 1.5 },
-				pair: { offset: LINE_OFFSET },
-			});
-			this.edgeContainer.addChild(conn.container);
-			this.edgeConnections.set(edge.id, conn);
+			link.recompute();
 		}
-		// Remove stale connections (edges that no longer exist).
-		for (const [id, conn] of this.edgeConnections) {
+		// Remove stale links (edges that no longer exist).
+		for (const [id, link] of this.edgeLinks) {
 			if (!seen.has(id)) {
-				conn.destroy();
-				this.edgeConnections.delete(id);
+				link.destroy();
+				this.edgeLinks.delete(id);
+				this.edgePortAdapters.delete(`${id}-from`);
+				this.edgePortAdapters.delete(`${id}-to`);
 			}
 		}
+	}
+
+	/**
+	 * Get-or-create a `SimEdgePortAdapter` for one end of a sim edge.
+	 * The adapter pulls live `PortInfo` from `portPositions` each time
+	 * its `worldPos()` runs, so node-drag updates flow into Link.recompute
+	 * without the renderer having to push positions per edge.
+	 */
+	private simEdgeAdapter(edgeId: string, end: 'from' | 'to'): SimEdgePortAdapter {
+		const key = `${edgeId}-${end}`;
+		const existing = this.edgePortAdapters.get(key);
+		if (existing) return existing;
+		const adapter = new SimEdgePortAdapter(() => this.portPositions.get(key));
+		this.canvas.adopt(adapter);
+		this.edgePortAdapters.set(key, adapter);
+		return adapter;
 	}
 
 	/** Get port position for an edge endpoint, falling back to node center if not computed. */
@@ -513,8 +641,31 @@ export class GameRenderer {
 		this.app.stage.eventMode = 'static';
 		this.worldContainer.eventMode = 'static';
 
-		// Pointermove: handles both node drag and pan
+		// Pointermove: handles boundary-adapter drag, loopback adapter drag, node drag, and pan.
 		this.app.stage.on('pointermove', (e: FederatedPointerEvent) => {
+			if (this.draggingMount && this.draggingMountServerId) {
+				const serverNode = this.sim.nodes.find((n) => n.id === this.draggingMountServerId);
+				if (!serverNode) return;
+				const world = e.getLocalPosition(this.worldContainer);
+				this.draggingMount.setLocalFromWorld(world, { x: serverNode.x, y: serverNode.y });
+				return;
+			}
+			if (this.draggingLoopback) {
+				const lp = this.draggingLoopback;
+				const serverNode = this.sim.nodes.find((n) => n.id === lp.serverId);
+				if (!serverNode) return;
+				const world = e.getLocalPosition(this.worldContainer);
+				lp.localPos.x = world.x - serverNode.x;
+				lp.localPos.y = world.y - serverNode.y;
+				lp.visual.container.x = lp.localPos.x;
+				lp.visual.container.y = lp.localPos.y;
+				// The loopback ethernet Link (server-side AdapterNode →
+				// SQLite SimEdgePortAdapter) lives in `edgeLinks`, which
+				// only recomputes inside `recomputePaths`. Trigger that so
+				// the line tracks the adapter while it's being dragged.
+				this.recomputePaths();
+				return;
+			}
 			if (this.dragging) {
 				const dragNode = this.sim.nodes.find((n) => n.id === this.dragging);
 				if (!dragNode) return;
@@ -534,6 +685,17 @@ export class GameRenderer {
 
 		// Pointerup: ends drag or pan
 		this.app.stage.on('pointerup', (e: FederatedPointerEvent) => {
+			if (this.draggingMount) {
+				this.draggingMount.endDrag();
+				this.draggingMount = null;
+				this.draggingMountServerId = null;
+				return;
+			}
+			if (this.draggingLoopback) {
+				this.draggingLoopback.visual.container.cursor = 'grab';
+				this.draggingLoopback = null;
+				return;
+			}
 			if (this.dragging) {
 				const pos = e.getLocalPosition(this.worldContainer);
 				const dx = pos.x - this.pointerDownPos.x;
@@ -843,6 +1005,24 @@ export class GameRenderer {
 		const pipelineH = Math.max(120, interiorH - (node.type === 'server' ? PIPELINE_BOTTOM_RESERVE : 0));
 		const isLoopback = (ip: string) => ip === '127.0.0.1';
 
+		// First pass: collect all boundary-adapter IPs so we can spread
+		// multiple adapters evenly along the left edge instead of stacking
+		// them at the same default Y.
+		const boundaryIps: string[] = [];
+		for (const edge of this.sim.edges) {
+			let ip: string | null = null;
+			if (edge.from === node.id) ip = edge.fromAdapterIp;
+			else if (edge.to === node.id) ip = edge.toAdapterIp;
+			if (!ip || isLoopback(ip)) continue;
+			if (!this.hasProxyPortFor(node, ip)) continue;
+			if (!boundaryIps.includes(ip)) boundaryIps.push(ip);
+		}
+		const boundaryDefaults = this.spreadAlongLeftEdge(boundaryIps.length, hw, hh, headerH, pipelineH, node.type);
+		const boundaryDefaultByIp = new Map<string, { x: number; y: number }>();
+		for (let i = 0; i < boundaryIps.length; i++) {
+			boundaryDefaultByIp.set(boundaryIps[i], boundaryDefaults[i]);
+		}
+
 		for (const edge of this.sim.edges) {
 			let attachedIp: string | null = null;
 			let role: 'from' | 'to' | null = null;
@@ -853,44 +1033,144 @@ export class GameRenderer {
 			if (isLoopback(attachedIp)) {
 				// Loopback adapter — INSIDE the interior, in the reserved
 				// bottom area between the pipelines and the embedded SQLite
-				// node. Drawn ABOVE the body and the wire's natural path so
-				// the connection from triggers to DB reads as a single flow.
-				// Self-contained AdapterNode (no ring, vertical arrow ↕) sized
-				// identically to the boundary variant.
+				// node. Self-contained AdapterNode (no ring, vertical arrow
+				// ↕). Tracked in `loopbackAdapters` so it can be a target
+				// for renderer-level overlay Links (e.g. write/read drop)
+				// AND so it can be free-dragged inside the container.
 				const adapterY = -hh + headerH + pipelineH + 42;
 				const adapter = new AdapterNode({ variant: 'loopback', ip: attachedIp });
 				adapter.container.x = 0;
 				adapter.container.y = adapterY;
+				adapter.container.eventMode = 'static';
+				adapter.container.cursor = 'grab';
+				adapter.container.hitArea = new Rectangle(
+					-ADAPTER_RADIUS, -ADAPTER_RADIUS,
+					ADAPTER_RADIUS * 2, ADAPTER_RADIUS * 2,
+				);
 				container.addChild(adapter.container);
+				this.canvas.adopt(adapter);
+				const entry = {
+					visual: adapter,
+					serverId: node.id,
+					ip: attachedIp,
+					localPos: { x: 0, y: adapterY },
+				};
+				this.loopbackAdapters.set(`${node.id}|${attachedIp}`, entry);
+				// Free-drag inside the container — the loopback isn't
+				// pinned to the perimeter, the player slides it wherever
+				// they want within the parent. The framework owns
+				// pointer-event plumbing; the consumer (this block)
+				// chooses the drag policy (spec §2.3 "Drag behaviour").
+				adapter.container.on('pointerdown', (e: FederatedPointerEvent) => {
+					this.draggingLoopback = entry;
+					adapter.container.cursor = 'grabbing';
+					e.stopPropagation();
+				});
 
-				// Internal "loopback ethernet" line — visualizes the
-				// e-server-db wire as a tidy local connection inside the box.
-				// Goes from the adapter's bottom edge to the DB partner's top.
-				const partnerId = role === 'from' ? edge.to : edge.from;
-				const partner = this.sim.nodes.find((n) => n.id === partnerId);
-				if (partner) {
-					// Partner's container coords (DB is centered on its own
-					// position, default node is 120 tall, so its top is -60).
-					const partnerLocalX = partner.x - node.x;
-					const partnerLocalY = (partner.y - node.y) - NODE_HEIGHT / 2;
-					const loopback = new Connection({
-						from: { x: 0, y: adapterY + 14, side: 'bottom' },
-						to:   { x: partnerLocalX, y: partnerLocalY, side: 'top' },
-						geometry: 'straight',
-						style: { color: COLORS.nodeStroke, width: 2, alpha: 0.7 },
-					});
-					container.addChild(loopback.container);
-				}
+				// Loopback ethernet line — single line (no paired offset
+				// since this isn't a network hop) connecting the loopback
+				// AdapterNode (server side) to the partner sim node's own
+				// edge-port Adapter (the SimEdgePortAdapter for the
+				// SQLite end of e-server-db). Mounted inside the server's
+				// container so it renders above the body fill (the
+				// renderer's top-level edgeContainer is layered beneath
+				// the node containers and would be hidden).
+				const partnerEnd: 'from' | 'to' = role === 'from' ? 'to' : 'from';
+				const partnerAdapter = this.simEdgeAdapter(edge.id, partnerEnd);
+				const ethernet = new Link({
+					adapters: [adapter, partnerAdapter],
+					style: { color: COLORS.nodeStroke, width: 2, alpha: 0.7 },
+				});
+				container.addChild(ethernet.container);
+				ethernet.recompute();
+				this.edgeLinks.set(edge.id, ethernet);
+			} else if (this.hasProxyPortFor(node, attachedIp)) {
+				// External adapter — a draggable AdapterNode pinned to the
+				// container's perimeter via a framework PerimeterMount.
+				// Materialised only when this attached IP is the target of
+				// a `kind: 'proxy'` port on this node: the boundary adapter
+				// is the visual face of a proxy port, so without one the
+				// container's wire endpoint is just a regular port and
+				// shouldn't be draggable.
+				const defaultPos = boundaryDefaultByIp.get(attachedIp)
+					?? { x: -hw, y: 0 };
+				const key = `${node.id}|${attachedIp}`;
+				if (this.boundaryAdapters.has(key)) continue;
+				const boundaryAdapter = new AdapterNode({ variant: 'boundary', ip: attachedIp });
+				const mount = new PerimeterMount<AdapterSnapshot>({
+					visual: boundaryAdapter,
+					parent: container,
+					rect: { hw, hh },
+					initial: defaultPos,
+					hitRadius: ADAPTER_RADIUS,
+					onChange: () => this.recomputePorts(),
+					onDragStart: (m) => {
+						this.draggingMount = m;
+						this.draggingMountServerId = node.id;
+					},
+				});
+				this.canvas.adopt(boundaryAdapter);
+				this.boundaryAdapters.set(key, {
+					mount,
+					serverId: node.id,
+					ip: attachedIp,
+				});
+
+				// Stub line (boundary adapter → server's shared Queue) is
+				// built later in `buildPipelineOverlayLinks` so the queue's
+				// NodePort Adapter exists by the time the framework Link is
+				// constructed (ProcessRenderer mounts after this pass).
 			}
-			// Phase 5.3: external (non-loopback) adapters used to render here
-			// as a circle straddling the box's left edge, with a separate
-			// boundary-stub Connection bridging it to the inner shared
-			// adapter inside the pipelines slot. That whole construct is
-			// gone now — the wire from internet → server proxies its port
-			// through to the inner adapter directly (see resolveProxyPorts),
-			// and the inner adapter inside ProcessRenderer is the visible
-			// NIC.
 		}
+	}
+
+	/**
+	 * Distribute N points evenly along the left edge of a container,
+	 * within the pipeline-area vertical band (so adapters sit aligned with
+	 * the pipelines' rows, not in the storage strip below). Used as the
+	 * initial position for multiple boundary adapters on the same server
+	 * — the user can then drag each one wherever they like.
+	 */
+	private spreadAlongLeftEdge(
+		count: number, hw: number, hh: number, headerH: number, pipelineH: number,
+		_type: import('../game/types').NodeType,
+	): { x: number; y: number }[] {
+		const result: { x: number; y: number }[] = [];
+		if (count <= 0) return result;
+		const top = -hh + headerH;
+		const bottom = top + pipelineH;
+		const span = bottom - top;
+		// Evenly partition the band into `count + 1` gaps so the first
+		// adapter is below the top of the pipeline area and the last sits
+		// above the bottom (rather than flush with the corners).
+		for (let i = 0; i < count; i++) {
+			const t = (i + 1) / (count + 1);
+			result.push({ x: -hw, y: top + span * t });
+		}
+		return result;
+	}
+
+	/**
+	 * Does this container declare a `kind: 'proxy'` port for the given
+	 * adapter IP? Port ids follow the convention `<dir>@<ip>` (e.g.
+	 * `'in@10.0.0.2'`), so we match against the IP suffix.
+	 */
+	private hasProxyPortFor(
+		node: import('../game/types').NodeDef, ip: string,
+	): boolean {
+		if (!node.ports) return false;
+		for (const [portId, spec] of Object.entries(node.ports)) {
+			if (spec.kind !== 'proxy') continue;
+			const at = portId.indexOf('@');
+			if (at < 0) continue;
+			if (portId.slice(at + 1) === ip) return true;
+		}
+		return false;
+	}
+
+	/** True if any boundary adapter has been mounted for this server. */
+	private serverHasBoundaryAdapter(node: import('../game/types').NodeDef): boolean {
+		return this.findBoundaryEntry(node.id) !== null;
 	}
 
 	/** Public accessor for sub-renderers (process pipelines, agent grid). */
@@ -949,12 +1229,18 @@ export class GameRenderer {
 				bounds = { width: interior.width, height: pipelineHeight };
 			}
 
+			// When the server has a draggable boundary adapter on its
+			// perimeter, the inner shared adapter is redundant — the
+			// boundary visual is the single NIC the player sees. Strip
+			// it from the process graph rendering so the wire goes
+			// straight from the boundary adapter to the Queue.
+			const hasBoundary = this.serverHasBoundaryAdapter(node);
 			const pr = new ProcessRenderer(
 				parent,
 				this.app.ticker,
 				graph,
 				bounds,
-				{ showLiveDots: true },
+				{ showLiveDots: true, canvas: this.canvas },
 			);
 			this.serverProcessRenderers.set(node.id, pr);
 
@@ -964,16 +1250,128 @@ export class GameRenderer {
 				lookup.set(`${p.trigger.httpMethod}|${p.trigger.endpoint}`, p.ruleId);
 			}
 			this.serverTriggerLookups.set(node.id, lookup);
+
+			// Build renderer-level overlay Links per pipeline so the
+			// response leg lands on the *boundary* adapter (not the inner
+			// queue) and the DB-op leg drops down to the loopback adapter.
+			// These are spec-level visual lines that the consumer adds on
+			// top of the pipeline rendering — they don't touch sim state.
+			if (hasBoundary) this.buildPipelineOverlayLinks(node.id, graph.pipelines);
 		}
 	}
 
-	// updateBoundaryStubLine + boundaryStubConnections are gone. The
-	// wire from internet → server now terminates at the inner shared
-	// adapter directly via the proxy port mechanism (see resolveProxyPorts
-	// + the server's port spec in basic-blog.ts). The "stub" between the
-	// box edge and the shared queue no longer exists — the regular
-	// pipeline connections inside ProcessRenderer handle adapter → queue
-	// already.
+	/**
+	 * Re-resolve every framework Link this renderer manages. Each Link
+	 * decides for itself whether its endpoints are positioned and either
+	 * redraws or hides. Cheap — pure pointer arithmetic per Link.
+	 */
+	private updateLinks(): void {
+		for (const link of this.links.values()) link.recompute();
+	}
+
+	/**
+	 * Build the per-pipeline renderer-level overlay Links for a server:
+	 *   - Each pipeline's `send-ok` → boundary adapter (response leg out
+	 *     of the server, replacing the deleted relay→adapter line).
+	 *   - Each pipeline's `send-query` (Write/Read) bottom → loopback
+	 *     adapter (visualises the DB hop through 127.0.0.1).
+	 *
+	 * Both Links are spec-level framework Links parented at world level
+	 * so they track the boundary/loopback adapters even when the server
+	 * is dragged or the user repositions the adapters.
+	 */
+	private buildPipelineOverlayLinks(
+		serverId: string,
+		pipelines: import('./process-renderer-types').PipelineDef[],
+	): void {
+		const boundary = this.findBoundaryEntry(serverId);
+		const loopback = this.findLoopbackEntry(serverId);
+		const pr = this.serverProcessRenderers.get(serverId);
+		if (!pr) return;
+		const STYLE = { color: 0xc0c8d0, width: 1.5 };
+
+		// Stub line: boundary adapter → server's shared Queue (left port).
+		// Created once per boundary mount, after the ProcessRenderer has
+		// mounted so the queue's NodePort exists as a framework Adapter.
+		if (boundary) {
+			const queueAdapter = pr.getPortAdapter('__shared__queue', 'left');
+			if (queueAdapter) {
+				const stub = new Link({
+					adapters: [boundary.mount.visual as Adapter, queueAdapter],
+					style: STYLE,
+				});
+				this.worldContainer.addChild(stub.container);
+				stub.recompute();
+				this.links.set(`stub:${serverId}|${boundary.ip}`, stub);
+			}
+		}
+
+		for (const pipeline of pipelines) {
+			const sendOkId = pipeline.nodes.find((n) => n.type === 'ok')?.id;
+			// "Write/Read" — `send` for external-DB pipelines, `embedded-db`
+			// for loopback pipelines. Either way the visible bottom port
+			// drops to the loopback adapter.
+			const writeReadId = pipeline.nodes.find(
+				(n) => n.type === 'send' || n.type === 'embedded-db',
+			)?.id;
+
+			// Response leg: send-ok right port → boundary AdapterNode.
+			if (boundary && sendOkId) {
+				const sendOkAdapter = pr.getPortAdapter(sendOkId, 'right');
+				if (sendOkAdapter) {
+					const link = new Link({
+						adapters: [sendOkAdapter, boundary.mount.visual as Adapter],
+						style: STYLE,
+					});
+					this.worldContainer.addChild(link.container);
+					link.recompute();
+					this.links.set(`response:${serverId}|${pipeline.ruleId}`, link);
+				}
+			}
+
+			// DB-op leg: write/read bottom port → loopback AdapterNode.
+			if (loopback && writeReadId) {
+				const dbAdapter = pr.getPortAdapter(writeReadId, 'bottom');
+				if (dbAdapter) {
+					const link = new Link({
+						adapters: [dbAdapter, loopback.visual],
+						style: STYLE,
+					});
+					this.worldContainer.addChild(link.container);
+					link.recompute();
+					this.links.set(`dbop:${serverId}|${pipeline.ruleId}`, link);
+				}
+			}
+		}
+	}
+
+	/** Look up the loopback-adapter entry for a server. */
+	private findLoopbackEntry(serverId: string):
+		| { visual: AdapterNode; serverId: string; ip: string; localPos: { x: number; y: number } }
+		| null {
+		for (const entry of this.loopbackAdapters.values()) {
+			if (entry.serverId === serverId) return entry;
+		}
+		return null;
+	}
+
+	/** Look up the boundary-adapter entry for a server. O(boundaryAdapters). */
+	private findBoundaryEntry(serverId: string):
+		{ mount: PerimeterMount<AdapterSnapshot>; serverId: string; ip: string } | null {
+		for (const entry of this.boundaryAdapters.values()) {
+			if (entry.serverId === serverId) return entry;
+		}
+		return null;
+	}
+
+	/**
+	 * Push the server's compute queue ratio into its boundary adapter so
+	 * the ring redraws. Called from updateServerLiveTasks each tick.
+	 */
+	private updateBoundaryAdapter(serverId: string, ratio: number): void {
+		const entry = this.findBoundaryEntry(serverId);
+		if (entry) entry.mount.updateVisual({ queueRatio: ratio });
+	}
 
 	/**
 	 * Mount the inline switchboard renderer on the internet node (if it has a
@@ -1009,30 +1407,31 @@ export class GameRenderer {
 	}
 
 	/**
-	 * Per-frame: snapshot ComputeEngine tasks for each server-with-pipelines and
-	 * push them into its ProcessRenderer. Mirrors the pump that used to live in
-	 * NodePopup's $effect.
+	 * Per-frame: snapshot the walker for each server-with-pipelines and
+	 * push the resulting per-packet positions into its ProcessRenderer.
+	 * The walker advances dots on links by wall-time at private link
+	 * speeds, so two dots on the same link always move at the same
+	 * pixels-per-second regardless of CPU concurrency.
 	 */
 	private updateServerLiveTasks(): void {
 		for (const [nodeId, pr] of this.serverProcessRenderers) {
-			const lookup = this.serverTriggerLookups.get(nodeId);
 			const gameNode = this.sim.getGameNode(nodeId);
 			const states: LiveTaskState[] = [];
-			if (lookup && gameNode && hasCompute(gameNode)) {
-				for (const task of gameNode.compute.allTasks) {
-					const meta = task.packet.meta;
-					const triggerKey = `${meta.httpMethod}|${meta.endpoint}`;
-					const ruleId = lookup.get(triggerKey);
-					if (!ruleId) continue;
-					const progress = task.totalCost > 0
-						? Math.max(0, Math.min(1, 1 - task.cyclesRemaining / task.totalCost))
-						: 0;
+			if (gameNode && hasWalker(gameNode)) {
+				const snap = gameNode.walker.getSnapshot();
+				for (const p of snap.packets) {
+					if (!p.ruleId) continue;
 					states.push({
-						taskId: task.id,
-						ruleId,
+						taskId: p.id,
+						ruleId: p.ruleId,
 						segmentIndex: 0,
-						progressInSegment: progress,
-						phase: task.phase,
+						progressInSegment: progressFromWalkerEntity(p.currentEntityId, p.progress),
+						phase:
+							p.state === 'waiting'
+								? 'waiting'
+								: p.currentEntityId.endsWith('::ok')
+									? 'respond'
+									: 'parse',
 					});
 				}
 			}
@@ -1047,10 +1446,15 @@ export class GameRenderer {
 					.getQueueState();
 				const ratio = qs.maxSlots > 0 ? qs.depth / qs.maxSlots : 0;
 				pr.setQueueState(ratio, qs.depth);
-				// The queue ring lives on the inner shared AdapterNode now
-				// (Phase 5.3) and updates itself via setQueueState above.
+				// Drive the boundary adapter's queue-fill ring with the
+				// same ratio.
+				this.updateBoundaryAdapter(nodeId, ratio);
 			}
 		}
+		// Re-resolve every managed framework Link in one pass — keeps
+		// boundary-adapter stubs correct after server/adapter drags or
+		// process-renderer reflow.
+		this.updateLinks();
 	}
 
 	selectNode(nodeId: string | null): void {
@@ -1207,9 +1611,9 @@ export class GameRenderer {
 			const edge = edgeMap.get(pkt.edgeId);
 			if (!edge) continue;
 
-			const conn = this.edgeConnections.get(edge.id);
-			if (!conn) continue;
-			const point = conn.pointAt(pkt.progress, pkt.direction);
+			const link = this.edgeLinks.get(edge.id);
+			if (!link) continue;
+			const point = link.pointAt(pkt.progress, { direction: pkt.direction });
 
 			const c = this.getDotFromPool();
 			c.x = point.x;
@@ -1559,9 +1963,9 @@ export class GameRenderer {
 			const eStats = this.sim.edgeStats.get(edge.id);
 			if (!eStats) continue;
 
-			const conn = this.edgeConnections.get(edge.id);
-			if (!conn) continue;
-			const mid = conn.centerlinePointAt(0.5);
+			const link = this.edgeLinks.get(edge.id);
+			if (!link) continue;
+			const mid = link.centerlinePointAt(0.5);
 
 			label.x = mid.x;
 			label.y = mid.y + 18;
@@ -1598,10 +2002,14 @@ export class GameRenderer {
 		}
 		this.serverProcessRenderers.clear();
 		this.serverTriggerLookups.clear();
-		// boundaryStubConnections + adapterVisuals are gone (Phase 5.3).
-		// Inner shared adapter and loopback AdapterNode are children of
-		// their server's container; stage.removeChildren() below tears them
-		// down with the parent.
+		// Boundary adapters are children of their server's container, so
+		// `stage.removeChildren()` below tears them down with the parent.
+		// Links live on `worldContainer`; destroy them explicitly so the
+		// underlying Connection containers are freed before the stage is
+		// emptied.
+		this.boundaryAdapters.clear();
+		for (const link of this.links.values()) link.destroy();
+		this.links.clear();
 		if (this.internetBoxRenderer) {
 			try { this.internetBoxRenderer.destroy(); } catch (e) { console.warn('internet-box destroy', e); }
 			this.internetBoxRenderer = null;

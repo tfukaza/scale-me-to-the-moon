@@ -8,20 +8,12 @@ The full specification is split into focused documents:
 
 | Document | What it covers |
 |----------|---------------|
-| [Vision & Philosophy](docs/vision.md) | Elevator pitch, why the game exists, time/scale design, scope boundaries |
-| [Scenarios](docs/scenarios.md) | Predefined challenges (blog, food delivery, FPS, social media, etc.) |
-| [Progression & Tech Tree](docs/progression.md) | No locked tech tree — the player is the research |
-| [Metrics & Scoring](docs/metrics.md) | Throughput, uptime, latency, cost efficiency, scoring philosophy |
-| [Components](docs/components.md) | All node types: networking, compute, storage, caching, messaging, resilience |
-| [Scaling & Economy](docs/scaling.md) | Vertical vs horizontal scaling, costs, revenue, real-time constraints |
-| [Traffic & Events](docs/traffic.md) | Request types, traffic patterns, outages, attacks, configuration |
-| [Observability](docs/observability.md) | Manual inspection → metrics → dashboards → auto-remediation |
-| [Server Architecture](docs/server-architecture.md) | Actions, cron jobs, embedded databases, monolith vs microservices |
-| [Compute Model](docs/compute-model.md) | Virtual CPU (vHz), connection pooling tiers, sync vs async, coroutines |
-| [Database Design](docs/database-design.md) | Normalization, SQL vs NoSQL tradeoffs, OLTP vs OLAP, indexes (future) |
-| [Security & Threats](docs/security.md) | Malicious users, network segmentation, firewalls, breach consequences |
-| [User Satisfaction](docs/user-satisfaction.md) | RollerCoaster Tycoon-style peep dashboard, mood states, churn |
-| [Multiplayer](docs/multiplayer.md) | Co-op, competitive, and shared incident modes (stretch goal) |
+| [Vision & Philosophy](docs/game/vision.md) | Elevator pitch, why the game exists, time/scale design, scope boundaries |
+| [Gameplay](docs/game/gameplay.md) | Scenarios, progression (no tech tree), metrics & scoring, components catalog, multiplayer |
+| [Infrastructure](docs/game/infrastructure.md) | Compute model (vHz), server architecture (actions, cron, embedded DB), scaling & economy, traffic, database design |
+| [Security & Observability](docs/game/security-observability.md) | Threats, network segmentation, firewalls, monitoring progression arc |
+| [User System](docs/game/user-system.md) | Agent engine, satisfaction & player-facing UX, blog scenario worked example, satisfaction math |
+| [Rendering Framework](docs/game/rendering-framework.md) | Unified node + connection rendering: design (what/why) and phased implementation plan |
 | [Design System](DESIGN.md) | Visual language, typography, colors, canvas styling |
 | [POC Scope](POC.md) | Current proof-of-concept implementation boundaries |
 

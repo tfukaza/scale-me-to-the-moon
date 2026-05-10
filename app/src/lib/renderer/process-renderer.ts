@@ -1,25 +1,20 @@
-import { Graphics, Text, TextStyle, Container } from 'pixi.js';
+import { Graphics, Text, TextStyle, Container, CanvasTextMetrics } from 'pixi.js';
 import type { FederatedPointerEvent, Ticker } from 'pixi.js';
 import { interpolatePolyline, polylineLength, type Point } from '../game/polyline';
-import { snapToGrid, type PortSide } from '../game/grid';
-import { Connection } from './framework/connection';
-import { LandmarkNodeVisual, pulseAlphaFor } from './framework/landmark-node';
-import { QueueBufferNodeVisual } from './framework/queue-buffer-node';
-import { AdapterNode } from './framework/adapter-node';
-import type { NodeVisual } from './framework/node-visual';
-import { CORNER_RADIUS } from './framework/visual-rules';
+import { snapToGrid } from '../game/grid';
+import { Canvas } from './framework/canvas';
+import { Adapter } from './framework/adapter';
+import { Link } from './framework/link';
+import { LandmarkNodeVisual, pulseAlphaFor } from './visuals/landmark-node';
+import { QueueBufferNodeVisual } from './visuals/queue-buffer-node';
+import { AdapterNode } from './visuals/adapter-node';
+import {
+	ProcessBodyNodeVisual, isLandmarkProcessType, landmarkColorFor,
+	processNodeWidth, processNodeHeight,
+} from './visuals/process-body-node';
+import type { NodeVisual } from './visuals/node-visual';
+import { CORNER_RADIUS } from './visuals/visual-rules';
 
-/**
- * Strip the optional `-N` suffix from a process-renderer port name and
- * return the matching grid PortSide. E.g. 'right-3' → 'right'.
- */
-function portSideFromName(port: string): PortSide {
-	if (port.startsWith('left'))  return 'left';
-	if (port.startsWith('right')) return 'right';
-	if (port === 'top')           return 'top';
-	if (port === 'bottom')        return 'bottom';
-	return 'right';
-}
 import type {
 	ProcessNodeDef,
 	ProcessConnectionDef,
@@ -43,13 +38,6 @@ export type {
 
 // ─── Layout constants ───
 
-const ADAPTER_RADIUS = 36;
-const ADAPTER_RING_RADIUS = 44;
-const QUEUE_BUFFER_W = 50;
-const QUEUE_BUFFER_H = 38;
-// NODE_CORNER_RADIUS is gone — Phase 4.3 unified all node-body radii to
-// the framework's CORNER_RADIUS (8). Imported from visual-rules.ts.
-const PORT_RADIUS = 5;
 const DOT_RADIUS = 3.5;
 const FIELD_DOT_RADIUS = 2;
 
@@ -64,6 +52,10 @@ const COLORS = {
 	adapterStroke: 0xdce3ea,
 	connLine: 0xc0c8d0,
 	connDash: 0xa0a8b0,
+	/** Segment-1 (parse phase) compute bundle — request decode + query assembly. */
+	connSegmentParse: 0x2563eb,
+	/** Segment-2 (respond phase) compute bundle — DB return processing + response build. */
+	connSegmentRespond: 0x16a34a,
 
 	// trigger node (only node with color accent)
 	triggerBg: 0xfff0f2,
@@ -90,6 +82,15 @@ const bodyStyle = new TextStyle({ fontFamily: FONT, fontSize: 9, fill: COLORS.te
 const chipStyle = new TextStyle({ fontFamily: FONT, fontSize: 8, fill: COLORS.textSecondary });
 const adapterLabelStyle = new TextStyle({ fontFamily: FONT, fontSize: 11, fill: COLORS.textPrimary, fontWeight: '700' });
 const adapterSublabelStyle = new TextStyle({ fontFamily: FONT, fontSize: 9, fill: COLORS.textDim });
+
+/**
+ * TextStyle used to render the endpoint text in a trigger node's header.
+ * Kept as a module-level constant so `getNodeWidth` can measure the same
+ * style without re-allocating per call.
+ */
+const triggerEndpointStyle = new TextStyle({
+	fontFamily: FONT, fontSize: 10, fill: COLORS.textPrimary, fontWeight: '700',
+});
 
 // ─── Live-task dot ───
 //
@@ -130,6 +131,7 @@ interface FanOutBand {
 	sisterPolylines: Point[][];
 }
 
+/**
 /** Internal per-pipeline metadata used to map LiveTaskState → polyline. */
 interface PipelineMeta {
 	ruleId: string;
@@ -146,7 +148,7 @@ interface PipelineMeta {
  * Between segments (hibernation while waiting for DB), no dots move.
  * Faster CPU = faster dots. This is not cosmetic — it's a 1:1 representation
  * of how long the virtual CPU takes to process each segment.
- * See docs/compute-model.md "Process Segment Execution" for the full model.
+ * See docs/game/infrastructure.md "Process Segment Execution" for the full model.
  */
 export class ProcessRenderer {
 	/** Parent provided by the owner — main canvas's server-interior, or the preview's app.stage. */
@@ -156,8 +158,25 @@ export class ProcessRenderer {
 	private worldContainer = new Container();
 	private nodeContainers = new Map<string, Container>();
 	private connectionContainer = new Container();
-	private connectionInstances: Connection[] = [];
+	/** Framework Links — replace the deleted `Connection` instances. */
+	private linkInstances: (Link | undefined)[] = [];
 	private dotContainer = new Container();
+	/** Framework canvas: tracks every Adapter under us so worldPos() resolves. */
+	private canvas: Canvas;
+	/**
+	 * Per-node "main adapter" for nodes whose entire visual is itself a
+	 * single Adapter (process-graph `adapter` and `relay` types). Body /
+	 * queue-buffer nodes expose multiple ports via `port(name)` on the
+	 * NodeVisual, so they don't appear here.
+	 */
+	private adapterForNode: Map<string, Adapter> = new Map();
+	/**
+	 * Global connection index → the compute phase the connection belongs
+	 * to (`'parse'` for segment 1, `'respond'` for segment 2). Drives the
+	 * per-phase blue/green colouring in `computePaths`. Connections not
+	 * present here aren't part of any segment bundle and stay grey.
+	 */
+	private segmentConnectionGlobalIndices: Map<number, 'parse' | 'waiting' | 'respond'> = new Map();
 
 	private pipelines: PipelineDef[];
 	/** Flattened across all pipelines for ease of rendering. */
@@ -243,22 +262,20 @@ export class ProcessRenderer {
 		ticker: Ticker,
 		graph: ProcessGraph,
 		fitTo?: { width: number; height: number },
-		opts: { showLiveDots?: boolean } = {},
+		opts: { showLiveDots?: boolean; canvas?: Canvas } = {},
 	) {
 		this.parent = parent;
 		this.ticker = ticker;
 		this.pipelines = graph.pipelines;
 		this.showLiveDots = opts.showLiveDots ?? true;
 
-		// Flatten shared nodes + every pipeline's nodes into a single array.
-		// Connections may reference shared node ids by string — that's fine
-		// because we resolve them against this combined node list. Live-task
-		// metadata is per-pipeline; shared nodes participate in no segments.
+		// Flatten shared nodes + every pipeline's nodes into a single
+		// array. The graph's shared nodes today are just the queue —
+		// the network adapter is rendered exclusively as the boundary
+		// adapter on the parent container's perimeter (one adapter in
+		// the sim, one adapter in the UI).
 		this.nodes = [...graph.sharedNodes];
 		this.connections = [];
-		// Shared connections (e.g. adapter → queue) come first so per-pipeline
-		// connection indices stay stable. They're not part of any segment, so
-		// live dots ignore them — pure decoration.
 		if (graph.sharedConnections) {
 			this.connections.push(...graph.sharedConnections);
 		}
@@ -272,11 +289,39 @@ export class ProcessRenderer {
 				connectionGlobalIndices,
 				segments: p.segments,
 			});
+			// Mark every connection that belongs to a SegmentDef. The
+			// walker now drives dot positions per-entity, so the old
+			// per-phase tagging (parse / respond / waiting splits along
+			// the polyline) is gone — each connection just gets a flat
+			// 'parse' tag for any styling that still keys off the phase
+			// enum. The visible parse-vs-respond split now comes from
+			// the walker's queue→trigger→db (parse-flavored) vs db→ok
+			// (respond-flavored) topology.
+			for (const seg of p.segments) {
+				const phaseAt = (_position: number): 'parse' | 'waiting' | 'respond' => 'parse';
+				for (let position = 0; position < seg.connectionIndices.length; position++) {
+					const globalIdx = connectionGlobalIndices[seg.connectionIndices[position]];
+					this.segmentConnectionGlobalIndices.set(globalIdx, phaseAt(position));
+				}
+				if (seg.fanOuts) {
+					for (const fan of seg.fanOuts) {
+						const phase = phaseAt(fan.spineConnectionPosition);
+						for (const localIdx of fan.sisterConnectionIndices) {
+							this.segmentConnectionGlobalIndices.set(connectionGlobalIndices[localIdx], phase);
+						}
+					}
+				}
+			}
 		}
 
 		this.parent.addChild(this.worldContainer);
 		this.worldContainer.addChild(this.connectionContainer);
 		this.worldContainer.addChild(this.dotContainer);
+		// Caller can pass a shared Canvas (so adapters in this pipeline live
+		// in the same coord system as the GameRenderer's top-level adapters,
+		// letting framework Links cross between layers without translation).
+		// Standalone use (preview pages) gets a fresh local canvas.
+		this.canvas = opts.canvas ?? new Canvas({ worldContainer: this.worldContainer });
 		this.buildNodes();
 		this.computePaths();
 		this.buildSegmentPolylines();
@@ -311,27 +356,59 @@ export class ProcessRenderer {
 	getNodeWorldPos(nodeId: string): { x: number; y: number } | null {
 		const c = this.nodeContainers.get(nodeId);
 		if (!c) return null;
-		// `toGlobal` walks the parent chain to screen coords. We want a
-		// position in the GameRenderer's `worldContainer`, which is the parent
-		// of every other Pixi container in the game tree. `toLocal` against
-		// the game world container would be ideal but we don't have a handle
-		// to it — instead, walk up to the topmost Container ourselves.
+		return this.containerToWorldPos(c, { x: 0, y: 0 });
+	}
+
+	/**
+	 * World-coord position of a named port on a process node, if its
+	 * NodeVisual exposes that port via `portLocalPos`. Used by Link
+	 * anchors so a stub line lands on the visible attachment circle
+	 * rather than the node's centre. Returns null if the node has no
+	 * such port (callers should fall back to the centre).
+	 *
+	 * Returned object also carries the port's `side` so orthogonal
+	 * routing can orient the line correctly.
+	 */
+	getNodePortWorldPos(
+		nodeId: string, portName: string,
+	): { x: number; y: number; side: 'left' | 'right' | 'top' | 'bottom' } | null {
+		const c = this.nodeContainers.get(nodeId);
+		const visual = this.nodeVisuals.get(nodeId);
+		if (!c || !visual) return null;
+		const local = visual.portLocalPos(portName);
+		if (!local) return null;
+		const wp = this.containerToWorldPos(c, { x: local.x, y: local.y });
+		if (!wp) return null;
+		return { x: wp.x, y: wp.y, side: local.side };
+	}
+
+	/**
+	 * Resolve a (node-id, port-name) pair to the framework `Adapter` the
+	 * port is implemented as. The GameRenderer uses this to wire its
+	 * overlay Links (boundary stub, response leg, db-op leg) directly
+	 * to in-pipeline ports without going through anchor resolvers.
+	 */
+	getPortAdapter(nodeId: string, portName: string): Adapter | null {
+		const visual = this.nodeVisuals.get(nodeId);
+		if (visual instanceof ProcessBodyNodeVisual) return visual.port(portName);
+		if (visual instanceof QueueBufferNodeVisual) return visual.port(portName);
+		return this.adapterForNode.get(nodeId) ?? null;
+	}
+
+	/**
+	 * Convert a point in `c`'s local space to the GameRenderer's world
+	 * container coords. Walks the parent chain via `toGlobal` then maps
+	 * back through the world container's inverse transform.
+	 */
+	private containerToWorldPos(c: Container, local: { x: number; y: number }): { x: number; y: number } | null {
 		let root: Container = c;
 		while (root.parent) root = root.parent;
-		const screen = c.toGlobal({ x: 0, y: 0 });
-		// Convert screen → game world via the topmost container's inverse
-		// transform. Pixi's Container.toLocal does exactly that.
-		// (`root` is the Pixi stage; the game's worldContainer is its only
-		// child, so toLocal against the worldContainer's child works too.)
-		// We delegate to the public API: take the screen point and ask the
-		// owning game-world container for its local mapping. The renderer's
-		// `worldContainer.toLocal` is the inverse of `toGlobal`.
-		// Find the worldContainer (the only child of stage that isn't a HUD).
+		const screen = c.toGlobal(local);
 		const stage = root;
 		const world = stage.children[0] as Container | undefined;
 		if (!world) return null;
-		const local = world.toLocal({ x: screen.x, y: screen.y });
-		return { x: local.x, y: local.y };
+		const w = world.toLocal({ x: screen.x, y: screen.y });
+		return { x: w.x, y: w.y };
 	}
 
 	/**
@@ -344,19 +421,15 @@ export class ProcessRenderer {
 	private updateNodeVisuals(): void {
 		const now = performance.now();
 		for (const [nodeId, visual] of this.nodeVisuals) {
-			if (visual instanceof LandmarkNodeVisual) {
-				const node = this.nodes.find((n) => n.id === nodeId);
-				if (!node) continue;
+			if (visual instanceof ProcessBodyNodeVisual) {
+				if (!visual.isLandmark) continue;
 				const until = this.nodePulseUntil.get(nodeId) ?? 0;
 				const ruleId = this.ruleIdFromNodeId(nodeId);
 				const count = ruleId ? (this.lastConcurrency.get(ruleId) ?? 0) : 0;
 				visual.update({
 					pulseAlpha: pulseAlphaFor(until - now, ProcessRenderer.PULSE_MS),
 					count,
-					glowColor: this.landmarkColorFor(node.type),
-					bodyW: this.getNodeWidth(node),
-					bodyH: this.getNodeHeight(node),
-					headerH: 22,
+					glowColor: landmarkColorFor(visual.node.type),
 				});
 			} else if (visual instanceof QueueBufferNodeVisual) {
 				visual.update({ ratio: this.queueRatio, depth: this.queueDepth });
@@ -541,7 +614,7 @@ export class ProcessRenderer {
 		const pos = e.getLocalPosition(this.worldContainer);
 		// Match the top-level GameRenderer drag behavior — every node
 		// position lands on the 20-px grid. See visual consistency rules in
-		// docs/TODO-rendering-framework.md.
+		// docs/game/rendering-framework.md.
 		node.x = snapToGrid(pos.x + this.dragOffset.x);
 		node.y = snapToGrid(pos.y + this.dragOffset.y);
 		const cont = this.nodeContainers.get(node.id);
@@ -614,414 +687,69 @@ export class ProcessRenderer {
 	}
 
 	private buildAdapterNode(container: Container, node: ProcessNodeDef): void {
-		// Phase 5.3: render the shared inbound adapter visibly here, at its
-		// process-graph position (inside the pipelines slot). Variant
-		// 'boundary' so it gets the queue-fill ring; the IP label comes from
-		// the node's `label` field. Sub-renderer-side ring updates happen
-		// in setQueueState (which sets queueRatio).
+		// Render the inbound adapter as a real framework Adapter (subclass
+		// AdapterNode). Direction='auto' so links from either side resolve
+		// the cardinal that points at the partner.
 		const visual = new AdapterNode({ variant: 'boundary', ip: node.label });
 		container.addChild(visual.container);
 		this.nodeVisuals.set(node.id, visual);
+		this.adapterForNode.set(node.id, visual);
+		this.canvas.adopt(visual);
 	}
 
 	/**
-	 * Queue-buffer node — renders between the entry adapter and each trigger.
-	 * Visually represents the *server-wide* compute queue, so all queue-buffer
-	 * nodes in the popup show the same fill ratio. Driven by `setQueueRatio`.
+	 * Queue-buffer node — the server-wide compute queue. Single NodeVisual
+	 * owning body, label, fill bar, depth counter, AND framework Adapter
+	 * children for left / right / bottom snap ports.
 	 */
 	private buildQueueBufferNode(container: Container, node: ProcessNodeDef): void {
-		const w = QUEUE_BUFFER_W;
-		const h = QUEUE_BUFFER_H;
-		const hw = w / 2;
-		const hh = h / 2;
-
-		const body = new Graphics();
-		body.roundRect(-hw, -hh, w, h, CORNER_RADIUS);
-		body.fill(0xffffff);
-		body.stroke({ color: COLORS.processBorder, width: 1.5 });
-		container.addChild(body);
-
-		// Label above so it stays readable as the fill grows.
-		const label = new Text({
-			text: 'Queue',
-			style: new TextStyle({
-				fontFamily: FONT, fontSize: 9, fill: COLORS.textDim, fontWeight: '700',
-			}),
-		});
-		label.anchor.set(0.5, 0.5);
-		label.y = -hh - 8;
-		container.addChild(label);
-
-		// QueueBufferNodeVisual owns the fill bar + depth label as private
-		// children of its own container. Mounted here so it sits in the
-		// node's local coord system.
 		const visual = new QueueBufferNodeVisual();
 		container.addChild(visual.container);
 		this.nodeVisuals.set(node.id, visual);
+		this.canvas.adopt(visual);
 	}
 
-	private buildRelayNode(container: Container, _node: ProcessNodeDef): void {
+	private buildRelayNode(container: Container, node: ProcessNodeDef): void {
 		const r = 6;
+		// Visual circle.
 		const circle = new Graphics();
 		circle.circle(0, 0, r);
 		circle.fill(COLORS.nodeFill);
 		circle.stroke({ color: COLORS.processBorder, width: 1.5 });
 		container.addChild(circle);
-
-		// Inner dot
 		const dot = new Graphics();
 		dot.circle(0, 0, 2);
 		dot.fill(COLORS.processBorder);
 		container.addChild(dot);
+
+		// Framework Adapter for the relay — spec §2.3: relays carry the
+		// adapter contract (links attach to them) but are tagged isRelay
+		// so any logic-layer enumeration ignores them, and direction
+		// defaults to 'auto' so the relay routes each link toward its
+		// partner regardless of which way the relay sits.
+		const adapter = new Adapter({ isRelay: true, hitRadius: r });
+		container.addChild(adapter.container);
+		this.adapterForNode.set(node.id, adapter);
+		this.canvas.adopt(adapter);
 	}
 
+	/**
+	 * Generic process-graph node — trigger, splitter, constructor, send,
+	 * event, ok, embedded-db. Delegates the entire visual (body, header,
+	 * body content, snap ports, landmark glow) to the framework's
+	 * `ProcessBodyNodeVisual`. Connection rendering reads port positions
+	 * via `visual.portLocalPos` so lines land on the visible port circles.
+	 */
 	private buildProcessNode(container: Container, node: ProcessNodeDef): void {
-		const { bgColor, borderColor, accentColor } = this.getNodeColors(node.type);
-		const w = this.getNodeWidth(node);
-		const h = this.getNodeHeight(node);
-		const hw = w / 2;
-		const hh = h / 2;
-
-		// Body
-		const body = new Graphics();
-		body.roundRect(-hw, -hh, w, h, CORNER_RADIUS);
-		body.fill(bgColor);
-		body.stroke({ color: borderColor, width: 1.5 });
-		container.addChild(body);
-
-		// Header bar — rounded top corners, squared-off bottom (overlay rect
-		// covers the bottom half of the rounded portion).
-		const headerH = 22;
-		const header = new Graphics();
-		header.roundRect(-hw, -hh, w, headerH, CORNER_RADIUS);
-		header.rect(-hw, -hh + CORNER_RADIUS, w, headerH - CORNER_RADIUS);
-		header.fill(node.type === 'trigger' ? borderColor : COLORS.processHeaderBg);
-		container.addChild(header);
-
-		// Header icon
-		const icon = new Text({
-			text: this.getNodeIcon(node.type),
-			style: new TextStyle({ fontFamily: FONT, fontSize: 10, fill: COLORS.textPrimary }),
-		});
-		icon.anchor.set(0, 0.5);
-		icon.x = -hw + 8;
-		icon.y = -hh + headerH / 2;
-		container.addChild(icon);
-
-		// Header label
-		const hLabel = new Text({
-			text: node.label,
-			style: new TextStyle({ fontFamily: FONT, fontSize: 10, fill: COLORS.textPrimary, fontWeight: '700' }),
-		});
-		hLabel.anchor.set(0, 0.5);
-		hLabel.x = -hw + 22;
-		hLabel.y = -hh + headerH / 2;
-		container.addChild(hLabel);
-
-		// Body content
-		const bodyY = -hh + headerH + 8;
-		this.buildNodeBody(container, node, -hw + 8, bodyY, w - 16);
-
-		// Ports (small circles on edges)
-		this.buildNodePorts(container, node, hw, hh);
-
-		// Landmark nodes (trigger, embedded-db, send-ok) get a glow overlay
-		// + a concurrency counter in the header. Other nodes stay plain.
-		// LandmarkNodeVisual owns both decorations as children of its
-		// own container; we add that container to the node's body container.
-		if (this.isLandmarkType(node.type)) {
-			const visual = new LandmarkNodeVisual({ headerH, halfW: hw });
-			container.addChild(visual.container);
-			this.nodeVisuals.set(node.id, visual);
-		}
+		const visual = new ProcessBodyNodeVisual(node);
+		container.addChild(visual.container);
+		this.nodeVisuals.set(node.id, visual);
+		// Adopting the visual into the canvas walks its NodePort children
+		// (registered via the framework `addChild`) so each per-field port
+		// becomes a canvas-aware Adapter for `worldPos()` resolution.
+		this.canvas.adopt(visual);
 	}
 
-	private isLandmarkType(t: ProcessNodeDef['type']): boolean {
-		return t === 'trigger' || t === 'embedded-db' || t === 'ok';
-	}
-
-	private landmarkColorFor(t: ProcessNodeDef['type']): number {
-		switch (t) {
-			case 'trigger': return COLORS.dotPacket;       // request entering
-			case 'embedded-db': return COLORS.dotQuery;    // db op
-			case 'ok': return COLORS.dotResponse;          // response leaving
-			default: return COLORS.textDim;
-		}
-	}
-
-	private buildNodeBody(container: Container, node: ProcessNodeDef, x: number, y: number, maxW: number): void {
-		switch (node.type) {
-			case 'trigger': {
-				// Method badge
-				const badge = new Graphics();
-				badge.roundRect(x, y, 32, 14, 3);
-				badge.fill(COLORS.triggerAccent);
-				container.addChild(badge);
-				const badgeText = new Text({
-					text: node.meta?.method as string || 'POST',
-					style: new TextStyle({ fontFamily: FONT, fontSize: 9, fill: 0xffffff, fontWeight: '700' }),
-				});
-				badgeText.anchor.set(0.5, 0.5);
-				badgeText.x = x + 16;
-				badgeText.y = y + 7;
-				container.addChild(badgeText);
-
-				// Endpoint
-				const ep = new Text({
-					text: node.meta?.endpoint as string || '',
-					style: new TextStyle({ fontFamily: FONT, fontSize: 9, fill: COLORS.textSecondary }),
-				});
-				ep.x = x;
-				ep.y = y + 18;
-				container.addChild(ep);
-
-				break;
-			}
-			case 'splitter': {
-				const fields = (node.meta?.fields as unknown as string[]) || [];
-				for (let i = 0; i < fields.length; i++) {
-					const rowY = y + i * 20;
-					// Separator line between rows
-					if (i > 0) {
-						const sep = new Graphics();
-						sep.moveTo(x - 4, rowY - 4);
-						sep.lineTo(x + maxW + 4, rowY - 4);
-						sep.stroke({ color: COLORS.processBorder, width: 0.5 });
-						container.addChild(sep);
-					}
-					const ft = new Text({
-						text: fields[i],
-						style: new TextStyle({ fontFamily: FONT, fontSize: 9, fill: COLORS.textSecondary }),
-					});
-					ft.x = x;
-					ft.y = rowY;
-					container.addChild(ft);
-				}
-				break;
-			}
-			case 'constructor': {
-				const fields = (node.meta?.fields as unknown as string[]) || [];
-				for (let i = 0; i < fields.length; i++) {
-					const rowY = y + i * 20;
-					if (i > 0) {
-						const sep = new Graphics();
-						sep.moveTo(x - 4, rowY - 4);
-						sep.lineTo(x + maxW + 4, rowY - 4);
-						sep.stroke({ color: COLORS.processBorder, width: 0.5 });
-						container.addChild(sep);
-					}
-					const ft = new Text({
-						text: fields[i],
-						style: new TextStyle({ fontFamily: FONT, fontSize: 9, fill: COLORS.textSecondary }),
-					});
-					ft.x = x + 10; // indent to leave room for left ports
-					ft.y = rowY;
-					container.addChild(ft);
-				}
-				// Query label at bottom
-				if (node.meta?.query) {
-					const qt = new Text({
-						text: '→ ' + (node.meta.query as string),
-						style: new TextStyle({ fontFamily: FONT, fontSize: 8, fill: COLORS.textDim }),
-					});
-					qt.x = x;
-					qt.y = y + fields.length * 20 + 2;
-					container.addChild(qt);
-				}
-				break;
-			}
-			case 'send': {
-				const st = new Text({
-					text: node.sublabel || '',
-					style: new TextStyle({ fontFamily: FONT, fontSize: 9, fill: COLORS.textSecondary }),
-				});
-				st.x = x;
-				st.y = y;
-				container.addChild(st);
-
-				if (node.meta?.tier) {
-					const tt = new Text({
-						text: node.meta.tier as string,
-						style: new TextStyle({ fontFamily: FONT, fontSize: 8, fill: COLORS.textDim }),
-					});
-					tt.x = x;
-					tt.y = y + 14;
-					container.addChild(tt);
-				}
-				break;
-			}
-			case 'event': {
-				const et = new Text({
-					text: node.sublabel || '',
-					style: new TextStyle({ fontFamily: FONT, fontSize: 9, fill: COLORS.textDim }),
-				});
-				et.x = x;
-				et.y = y;
-				container.addChild(et);
-				break;
-			}
-			case 'embedded-db': {
-				const st = new Text({
-					text: node.sublabel || '',
-					style: new TextStyle({ fontFamily: FONT, fontSize: 9, fill: COLORS.textSecondary }),
-				});
-				st.x = x;
-				st.y = y;
-				container.addChild(st);
-				break;
-			}
-			case 'ok': {
-				// Status badge
-				const badge = new Graphics();
-				badge.roundRect(x, y, 28, 14, 3);
-				badge.fill(COLORS.textPrimary);
-				container.addChild(badge);
-				const bt = new Text({
-					text: '200',
-					style: new TextStyle({ fontFamily: FONT, fontSize: 9, fill: 0xffffff, fontWeight: '700' }),
-				});
-				bt.anchor.set(0.5, 0.5);
-				bt.x = x + 14;
-				bt.y = y + 7;
-				container.addChild(bt);
-
-				const detail = new Text({
-					text: node.sublabel || '→ original sender',
-					style: new TextStyle({ fontFamily: FONT, fontSize: 9, fill: COLORS.textSecondary }),
-				});
-				detail.x = x;
-				detail.y = y + 18;
-				container.addChild(detail);
-				break;
-			}
-		}
-	}
-
-	private buildNodePorts(container: Container, node: ProcessNodeDef, hw: number, hh: number): void {
-		const borderColor = this.getNodeColors(node.type).borderColor;
-		const fields = (node.meta?.fields as unknown as string[]) || [];
-		const headerH = 22;
-
-		if (node.type === 'splitter' && fields.length > 0) {
-			// Left port (single input)
-			const leftPort = new Graphics();
-			leftPort.circle(-hw, 0, PORT_RADIUS);
-			leftPort.fill(COLORS.nodeFill);
-			leftPort.stroke({ color: borderColor, width: 1.5 });
-			container.addChild(leftPort);
-
-			// Right ports — one per field
-			for (let i = 0; i < fields.length; i++) {
-				const portY = -hh + headerH + 8 + i * 20 + 6; // centered on row
-				const port = new Graphics();
-				port.circle(hw, portY, PORT_RADIUS);
-				port.fill(COLORS.nodeFill);
-				port.stroke({ color: borderColor, width: 1.5 });
-				container.addChild(port);
-			}
-			return;
-		}
-
-		if (node.type === 'constructor' && fields.length > 0) {
-			// Left ports — one per field
-			for (let i = 0; i < fields.length; i++) {
-				const portY = -hh + headerH + 8 + i * 20 + 6;
-				const port = new Graphics();
-				port.circle(-hw, portY, PORT_RADIUS);
-				port.fill(COLORS.nodeFill);
-				port.stroke({ color: borderColor, width: 1.5 });
-				container.addChild(port);
-			}
-
-			// Right port (single output)
-			const rightPort = new Graphics();
-			rightPort.circle(hw, 0, PORT_RADIUS);
-			rightPort.fill(COLORS.nodeFill);
-			rightPort.stroke({ color: borderColor, width: 1.5 });
-			container.addChild(rightPort);
-			return;
-		}
-
-		// Default: single left + right ports
-		const leftPort = new Graphics();
-		leftPort.circle(-hw, 0, PORT_RADIUS);
-		leftPort.fill(COLORS.nodeFill);
-		leftPort.stroke({ color: borderColor, width: 1.5 });
-		container.addChild(leftPort);
-
-		const rightPort = new Graphics();
-		rightPort.circle(hw, 0, PORT_RADIUS);
-		rightPort.fill(COLORS.nodeFill);
-		rightPort.stroke({ color: borderColor, width: 1.5 });
-		container.addChild(rightPort);
-
-		if (node.type === 'send') {
-			const topPort = new Graphics();
-			topPort.circle(0, -hh, PORT_RADIUS);
-			topPort.fill(COLORS.nodeFill);
-			topPort.stroke({ color: COLORS.processBorder, width: 1.5 });
-			container.addChild(topPort);
-
-			const bottomPort = new Graphics();
-			bottomPort.circle(0, hh, PORT_RADIUS);
-			bottomPort.fill(COLORS.nodeFill);
-			bottomPort.stroke({ color: COLORS.processBorder, width: 1.5 });
-			container.addChild(bottomPort);
-		}
-	}
-
-	private getNodeWidth(node: ProcessNodeDef): number {
-		switch (node.type) {
-			case 'trigger': return 130;
-			case 'splitter': return 95;
-			case 'constructor': return 115;
-			case 'send': return 120;
-			case 'event': return 120;
-			case 'ok': return 130;
-			case 'embedded-db': return 110;
-			default: return 120;
-		}
-	}
-
-	private getNodeHeight(node: ProcessNodeDef): number {
-		switch (node.type) {
-			case 'splitter': {
-				const fields = (node.meta?.fields as unknown as string[]) || [];
-				return 22 + fields.length * 20 + 8; // header + rows + padding
-			}
-			case 'constructor': {
-				const fields = (node.meta?.fields as unknown as string[]) || [];
-				return 22 + fields.length * 20 + 18; // extra space for query label
-			}
-			case 'trigger': return 54;
-			case 'send': return 58;
-			case 'event': return 50;
-			case 'ok': return 60;
-			case 'embedded-db': return 50;
-			default: return 50;
-		}
-	}
-
-	private getNodeColors(type: string): { bgColor: number; borderColor: number; accentColor: number } {
-		if (type === 'trigger') {
-			return { bgColor: COLORS.triggerBg, borderColor: COLORS.triggerBorder, accentColor: COLORS.triggerAccent };
-		}
-		// All other nodes use monochrome palette (same as main game UI)
-		return { bgColor: COLORS.processBg, borderColor: COLORS.processBorder, accentColor: COLORS.textSecondary };
-	}
-
-	private getNodeIcon(type: string): string {
-		switch (type) {
-			case 'trigger': return '⚡';
-			case 'splitter': return '◇';
-			case 'constructor': return '⬡';
-			case 'send': return '↗';
-			case 'event': return '↩';
-			case 'ok': return '✓';
-			case 'embedded-db': return '▤';
-			default: return '•';
-		}
-	}
 
 	// ─── Connections ───
 
@@ -1029,9 +757,9 @@ export class ProcessRenderer {
 		this.connectionPaths = [];
 		const nodeMap = new Map(this.nodes.map(n => [n.id, n]));
 
-		// Trim Connection instances if connection count shrank.
-		while (this.connectionInstances.length > this.connections.length) {
-			const inst = this.connectionInstances.pop();
+		// Trim Link instances if connection count shrank.
+		while (this.linkInstances.length > this.connections.length) {
+			const inst = this.linkInstances.pop();
 			inst?.destroy();
 		}
 
@@ -1041,89 +769,68 @@ export class ProcessRenderer {
 			const to = nodeMap.get(conn.to);
 			if (!from || !to) {
 				this.connectionPaths.push([]);
-				const stale = this.connectionInstances[i];
+				const stale = this.linkInstances[i];
 				if (stale) {
 					stale.destroy();
-					this.connectionInstances[i] = undefined as unknown as Connection;
+					this.linkInstances[i] = undefined;
 				}
 				continue;
 			}
 
 			const fromPort = conn.fromPort || 'right';
 			const toPort = conn.toPort || 'left';
-			const fp = this.getPortPos(from, fromPort);
-			const tp = this.getPortPos(to, toPort);
-			const fromEnd = { x: fp.x, y: fp.y, side: portSideFromName(fromPort) };
-			const toEnd   = { x: tp.x, y: tp.y, side: portSideFromName(toPort) };
+			const adapterA = this.adapterFor(from, fromPort);
+			const adapterB = this.adapterFor(to, toPort);
+			if (!adapterA || !adapterB) {
+				this.connectionPaths.push([]);
+				continue;
+			}
 
-			let instance = this.connectionInstances[i];
-			if (instance) {
-				instance.update(fromEnd, toEnd);
-			} else {
-				instance = new Connection({
-					from: fromEnd,
-					to:   toEnd,
+			let instance = this.linkInstances[i];
+			if (!instance) {
+				const segPhase = this.segmentConnectionGlobalIndices.get(i);
+				const color = conn.dashed
+					? COLORS.connDash
+					: segPhase === 'parse'   ? COLORS.connSegmentParse
+					: segPhase === 'respond' ? COLORS.connSegmentRespond
+					: COLORS.connLine;
+				instance = new Link({
+					adapters: [adapterA, adapterB],
 					style: {
-						color: conn.dashed ? COLORS.connDash : COLORS.connLine,
+						color,
 						width: 1.5,
 						...(conn.dashed ? { dash: { len: 6, gap: 4 } } : {}),
 					},
 					arrow: { at: 'end', size: 6 },
 				});
 				this.connectionContainer.addChild(instance.container);
-				this.connectionInstances[i] = instance;
+				this.linkInstances[i] = instance;
 			}
+			instance.recompute();
 
 			// Mirror the freshly-computed centerline so buildSegmentPolylines and
 			// sister-path lookups can chain segments without re-resolving ports.
-			this.connectionPaths.push(instance.centerline as Point[]);
+			this.connectionPaths.push(instance.path as Point[]);
 		}
 	}
 
-	private getPortPos(node: ProcessNodeDef, port: string): Point {
-		if (node.type === 'adapter') {
-			switch (port) {
-				case 'right': return { x: node.x + ADAPTER_RADIUS, y: node.y };
-				case 'left': return { x: node.x - ADAPTER_RADIUS, y: node.y };
-				case 'top': return { x: node.x, y: node.y - ADAPTER_RADIUS };
-				case 'bottom': return { x: node.x, y: node.y + ADAPTER_RADIUS };
-			}
+	/**
+	 * Resolve a (node, port) pair to a framework `Adapter` so a Link can
+	 * connect to it. NodeVisual subclasses that own multiple snap ports
+	 * (process bodies, queue buffers) expose them via `port(name)`; node
+	 * visuals whose entire body is a single Adapter (adapter / relay
+	 * types) expose themselves directly via `adapterForNode`.
+	 */
+	private adapterFor(node: ProcessNodeDef, port: string): Adapter | null {
+		const visual = this.nodeVisuals.get(node.id);
+		if (visual instanceof ProcessBodyNodeVisual) {
+			return visual.port(port);
 		}
-		if (node.type === 'relay') {
-			const r = 6;
-			switch (port) {
-				case 'right': return { x: node.x + r, y: node.y };
-				case 'left': return { x: node.x - r, y: node.y };
-				case 'top': return { x: node.x, y: node.y - r };
-				case 'bottom': return { x: node.x, y: node.y + r };
-			}
+		if (visual instanceof QueueBufferNodeVisual) {
+			return visual.port(port);
 		}
-		const w = this.getNodeWidth(node);
-		const h = this.getNodeHeight(node);
-		const hw = w / 2;
-		const hh = h / 2;
-
-		// Indexed ports: "right-0", "right-1", "left-0", "left-1" etc.
-		// Used for per-field ports on splitter (right-N) and constructor (left-N)
-		const indexedMatch = port.match(/^(right|left)-(\d+)$/);
-		if (indexedMatch) {
-			const side = indexedMatch[1];
-			const idx = parseInt(indexedMatch[2]);
-			const headerH = 22;
-			const portY = node.y - hh + headerH + 8 + idx * 20 + 6;
-			return {
-				x: side === 'right' ? node.x + hw : node.x - hw,
-				y: portY,
-			};
-		}
-
-		switch (port) {
-			case 'right': return { x: node.x + hw, y: node.y };
-			case 'left': return { x: node.x - hw, y: node.y };
-			case 'top': return { x: node.x, y: node.y - hh };
-			case 'bottom': return { x: node.x, y: node.y + hh };
-		}
-		return { x: node.x, y: node.y };
+		// adapter / relay types have a single Adapter at their center.
+		return this.adapterForNode.get(node.id) ?? null;
 	}
 
 	// computeOrthogonalPath is gone — Connection's geometry='orthogonal'
@@ -1231,29 +938,43 @@ export class ProcessRenderer {
 			// Parked dots (e.g. waiting for an external DB response) sit at the
 			// segment's end node — no movement during hibernation.
 			const t = dot.parked ? 1 : Math.max(0, Math.min(1, dot.progress));
-			const point = interpolatePolyline(dot.polyline, t);
-			const g = this.getDotFromPool();
-			g.clear();
-			g.circle(point.x, point.y, dot.radius);
-			g.fill({ color: dot.color, alpha: 0.9 });
 
-			// Fan-out: while progress is within a band, also render sister dots
-			// on each parallel lane at the corresponding lane progress. This
-			// gives the splitter→constructor visual its multi-field flow:
-			// one parent dot fans out into N child dots and recombines.
+			// Fan-out: while progress is within a band, the packet
+			// "deconstructs" into per-field sub-packets — N small blue
+			// dots travelling the parallel lanes. Outside the band the
+			// dot is the unified red packet again. So during a band:
+			//   - the spine (first lane) gets a small blue dot
+			//   - each sister lane gets a small blue dot
+			//   - no red dot is drawn
+			// Outside a band the red dot rides the spine as usual.
 			const bands = this.segmentFanOuts.get(dot.polylineKey);
-			if (!bands || bands.length === 0) continue;
-			for (const band of bands) {
-				if (t < band.startProgress || t > band.endProgress) continue;
-				const span = band.endProgress - band.startProgress;
-				const laneT = span > 0 ? (t - band.startProgress) / span : 0;
-				for (const sisterPath of band.sisterPolylines) {
+			const inBand = bands?.find(
+				(b) => t >= b.startProgress && t <= b.endProgress,
+			) ?? null;
+
+			if (inBand) {
+				const span = inBand.endProgress - inBand.startProgress;
+				const laneT = span > 0 ? (t - inBand.startProgress) / span : 0;
+				// Spine lane sub-packet (first field).
+				const spinePoint = interpolatePolyline(dot.polyline, t);
+				const sg0 = this.getDotFromPool();
+				sg0.clear();
+				sg0.circle(spinePoint.x, spinePoint.y, FIELD_DOT_RADIUS);
+				sg0.fill({ color: COLORS.dotField, alpha: 0.85 });
+				// Sister-lane sub-packets.
+				for (const sisterPath of inBand.sisterPolylines) {
 					const sisterPoint = interpolatePolyline(sisterPath, laneT);
 					const sg = this.getDotFromPool();
 					sg.clear();
 					sg.circle(sisterPoint.x, sisterPoint.y, FIELD_DOT_RADIUS);
 					sg.fill({ color: COLORS.dotField, alpha: 0.85 });
 				}
+			} else {
+				const point = interpolatePolyline(dot.polyline, t);
+				const g = this.getDotFromPool();
+				g.clear();
+				g.circle(point.x, point.y, dot.radius);
+				g.fill({ color: dot.color, alpha: 0.9 });
 			}
 		}
 

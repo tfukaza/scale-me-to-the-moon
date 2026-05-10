@@ -94,7 +94,7 @@ export interface RoutingRule {
 	 * Per-process thread cap (1–16). When set on a rule whose match.purpose
 	 * is 'request' (or undefined), the server admits at most this many
 	 * concurrent in-flight tasks for that rule. Excess requests are dropped
-	 * (Phase 1). Maps to docs/compute-model.md §"Per-process thread limit".
+	 * (Phase 1). Maps to docs/game/infrastructure.md §"Per-process thread limit".
 	 */
 	maxThreads?: number;
 }
@@ -403,6 +403,15 @@ export interface NodeDef {
 	 */
 	cpuSpeed?: number;
 	/**
+	 * Database vHz (cycles per second) — only meaningful for `database`
+	 * nodes. Combined with the per-op cycle costs in
+	 * `DATABASE_OP_CYCLES`, gives an emergent processing time per
+	 * packet (`cycles / dbSpeed`). Writes cost more cycles than reads,
+	 * so writes take longer for the same dbSpeed. Defaults to 10 if
+	 * unset (≈ 800ms write / 400ms read at the standard cycle costs).
+	 */
+	dbSpeed?: number;
+	/**
 	 * Number of CPU cores. Tasks beyond `coreCount` share the cores —
 	 * each task's effective speed is `cpuSpeed * min(1, cores / activeTasks)`.
 	 * Allows true parallelism: with 4 cores and 4 active tasks, all four
@@ -422,7 +431,7 @@ export interface NodeDef {
 	 * port from this map instead of using the default grid distribution.
 	 *
 	 * Replaces the per-renderer `alignPortToContainerAdapter` Y override. See
-	 * docs/TODO-rendering-framework.md.
+	 * docs/game/rendering-framework.md.
 	 */
 	ports?: Record<string, PortSpec>;
 }
@@ -607,3 +616,22 @@ export const DEFAULT_STORE_BYTES: Record<string, number> = {
 	database: 256,
 	cache: 64,
 };
+
+/**
+ * Per-op cycle costs at a database node. Writes do more work than
+ * reads (logging, durability, eviction) so they cost more cycles.
+ * Combined with `NodeDef.dbSpeed` (vHz, defaults to 10), the emergent
+ * processing time is `cycles / dbSpeed` seconds.
+ *
+ * Calibrated to land in the same range as the previous `PROCESSING_DELAYS['database']`
+ * window (375–1200 ms) so existing scenarios stay balanced:
+ *   write @ dbSpeed=10 → 800 ms
+ *   read  @ dbSpeed=10 → 400 ms
+ */
+export const DATABASE_OP_CYCLES = {
+	write: 8,
+	read: 4,
+};
+
+/** Default database vHz when `NodeDef.dbSpeed` is unset. */
+export const DEFAULT_DB_SPEED = 10;

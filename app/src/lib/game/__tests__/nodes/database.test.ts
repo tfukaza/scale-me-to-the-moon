@@ -49,6 +49,45 @@ function makePacket(metaOverrides?: Partial<PacketMeta>): Packet {
 	};
 }
 
+describe('DatabaseNode SimEntity (vHz + op-typed costs)', () => {
+	it('exposes a compute capacity carrying dbSpeed (defaults to 10 when unset)', () => {
+		const def = makeDbDef();
+		const node = new DatabaseNode(def);
+		expect(node.capacity.kind).toBe('compute');
+		expect(node.capacity.vHz).toBe(10);
+		const def2 = makeDbDef({ dbSpeed: 25 });
+		const node2 = new DatabaseNode(def2);
+		expect(node2.capacity.vHz).toBe(25);
+	});
+
+	it('costFor returns more cycles for write than read (SQLite write > read)', () => {
+		// User's explicit example: SQLite write should take a little
+		// longer than a read. The cost lives on the entity, dispatched
+		// on packet.meta.purpose.
+		const node = new DatabaseNode(makeDbDef());
+		const writePkt = makePacket({ purpose: 'write' });
+		const readPkt = makePacket({ purpose: 'query' });
+		expect(node.costFor(writePkt)).toBeGreaterThan(node.costFor(readPkt));
+	});
+
+	it('getProcessingDelay derives time from cycles / dbSpeed (write takes longer than read)', () => {
+		// Time emerges — never a pre-set ms field. Higher dbSpeed →
+		// faster processing. Write costs more cycles → longer delay
+		// for the same dbSpeed.
+		const node = new DatabaseNode(makeDbDef({ dbSpeed: 10 }));
+		const writeDelay = node.getProcessingDelay(makePacket({ purpose: 'write' }));
+		const readDelay = node.getProcessingDelay(makePacket({ purpose: 'query' }));
+		expect(writeDelay).toBe(800); // 8 cycles / 10 vHz = 0.8s
+		expect(readDelay).toBe(400);  // 4 cycles / 10 vHz = 0.4s
+		expect(writeDelay).toBeGreaterThan(readDelay);
+
+		// Doubling dbSpeed halves the processing time (the
+		// component-owned-timing rule: capacity dictates speed).
+		const fast = new DatabaseNode(makeDbDef({ dbSpeed: 20 }));
+		expect(fast.getProcessingDelay(makePacket({ purpose: 'write' }))).toBe(400);
+	});
+});
+
 describe('DatabaseNode', () => {
 	it('write stores entry in DataStore', () => {
 		const node = new DatabaseNode(makeDbDef());

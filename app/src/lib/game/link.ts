@@ -1,4 +1,5 @@
 import type { Packet } from './types';
+import type { SimEntity, Capacity } from './sim-entity';
 
 /**
  * The kind of physical link between two adapters. Each kind seeds the link's
@@ -51,7 +52,7 @@ export function propagationMsFor(linkType: LinkType): number {
  * Latency is NEVER configured here directly. The link declares its kind; the
  * propagation delay falls out of the kind. See docs (later) for the rationale.
  */
-export class Link {
+export class Link implements SimEntity {
 	readonly type: LinkType;
 	private readonly profile: PropagationProfile;
 
@@ -69,5 +70,25 @@ export class Link {
 	 */
 	propagationDelayFor(_packet: Packet): number {
 		return this.profile.propagationMs;
+	}
+
+	// ─── SimEntity ───
+	//
+	// Network links join the universal pattern: capacity declares
+	// `linkSpeed = 1000 / propagationMs` (cycles/sec), cost is a unit
+	// per packet, so `time = cost / linkSpeed = propagationMs / 1000s`.
+	// Same shape as the intra-server pipeline links — every link in
+	// the codebase now exposes capacity + costFor uniformly. Two
+	// packets on the same wire propagate in identical time
+	// (no sharing), exactly as the user requires for any link.
+
+	get id(): string {
+		return `link:${this.type}`;
+	}
+	get capacity(): Capacity {
+		return { kind: 'link', linkSpeed: 1000 / this.profile.propagationMs };
+	}
+	costFor(_packet: Packet): number {
+		return 1;
 	}
 }

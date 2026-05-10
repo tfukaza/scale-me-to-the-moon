@@ -1,60 +1,35 @@
 <script lang="ts">
 	import '$lib/ui/theme.css';
-	import { Application } from 'pixi.js';
 	import {
 		X, Cloud, DoorOpen, Server, Database, ShieldCheck,
 		GitBranch, Zap, Layers, Settings, Globe,
-		HardDrive, ArrowRightLeft, ChevronRight,
+		HardDrive,
 	} from 'lucide-svelte';
 	import type { NodeDef, EdgeDef, NodeStats, RoutingRule } from '$lib/game/types';
-	import { getNodeIps, getReachableTargets, DEFAULT_MAX_THREADS, DEFAULT_CORE_COUNT, ADAPTER_BUFFER_MAX } from '$lib/game/types';
-	import { deriveProcessGraph } from '$lib/game/process-graph';
+	import { getNodeIps, getReachableTargets, DEFAULT_CORE_COUNT, ADAPTER_BUFFER_MAX } from '$lib/game/types';
 	import { hasCompute } from '$lib/game/nodes/guards';
-	import { ProcessRenderer } from '$lib/renderer/process-renderer';
-	import type { LiveTaskState, PipelineDef, ProcessGraph } from '$lib/renderer/process-renderer';
 	import type { Simulation } from '$lib/game/simulation-v2';
-	import type { AgentSimulation } from '$lib/agent-prototype/AgentSimulation';
-	import type { AgentBackend } from '$lib/agent-prototype/agent-types';
-	import type { MockBackend } from '$lib/agent-prototype/MockBackend';
 	import AdapterCard from './AdapterCard.svelte';
-	import ProcessCard from './ProcessCard.svelte';
-	import AgentDashboard from './AgentDashboard.svelte';
 
 	interface Props {
 		node: NodeDef;
 		nodes: NodeDef[];
 		edges: EdgeDef[];
 		nodeStats: NodeStats | null;
-		sim: Simulation | null;
-		onRulesChange: (nodeId: string, rules: RoutingRule[]) => void;
+		/** Live simulation handle for the monitoring panel. */
+		sim?: Simulation | null;
 		onCpuSpeedChange?: (nodeId: string, vHz: number) => void;
 		onCoreCountChange?: (nodeId: string, cores: number) => void;
 		onAdapterSpeedChange?: (edgeId: string, role: 'from' | 'to', speed: number) => void;
 		onAdapterBufferChange?: (edgeId: string, role: 'from' | 'to', bufferMax: number) => void;
-		/** Agent system context, only present for agent-driven scenarios. */
-		agentSimContext?: {
-			agentSim: AgentSimulation;
-			frontend: AgentBackend;
-			mockBackend: MockBackend;
-			tickCounter: number;
-			/** Current TRAFFIC multiplier (top-bar value). */
-			trafficMultiplier: number;
-			/** Two-way binding back to the parent's slider state. */
-			onTrafficChange: (value: number) => void;
-			/** Empirically measured generated req/s. */
-			generatedRps: number;
-		};
 		onClose: () => void;
 	}
 
 	let {
 		node, nodes, edges, nodeStats, sim,
-		onRulesChange, onCpuSpeedChange, onCoreCountChange, onAdapterSpeedChange, onAdapterBufferChange,
-		agentSimContext, onClose,
+		onCpuSpeedChange, onCoreCountChange, onAdapterSpeedChange, onAdapterBufferChange,
+		onClose,
 	}: Props = $props();
-
-	let isInternet = $derived(node.type === 'internet');
-	let showAgentDashboard = $derived(isInternet && agentSimContext != null);
 
 	const iconMap: Record<string, typeof Cloud> = {
 		internet: Cloud, gateway: DoorOpen, server: Server, database: Database,
@@ -63,24 +38,11 @@
 	};
 
 	let isServer = $derived(node.type === 'server');
-
-	let hasRules = $derived(
-		node.type === 'server' || node.type === 'gateway' ||
-		node.type === 'firewall' || node.type === 'loadbalancer' ||
-		(node.routingRules != null && node.routingRules.length > 0)
-	);
+	/** Show the monitoring panel only on nodes that have a real ComputeEngine. */
+	let showMonitoring = $derived(isServer && sim != null);
 
 	let ips = $derived(getNodeIps(node.id, edges));
 	let reachableTargets = $derived(getReachableTargets(node.id, nodes, edges));
-
-	// Local mirror of the rule list. Svelte 5 props don't react to property
-	// mutations on the parent's plain objects (the parent assigns
-	// `node.routingRules = newArray`, but `node` is the same prop reference,
-	// so any $derived that reads `node.routingRules` won't re-run). We keep
-	// our own $state copy that the UI binds to, mutate it locally, and
-	// propagate up via onRulesChange. See plan §"Risks".
-	let localRules = $state<RoutingRule[]>(node.routingRules ?? []);
-	let rules = $derived(localRules);
 
 	/* Build adapter info from edges */
 	interface AdapterInfo {
@@ -119,100 +81,6 @@
 		return result;
 	});
 
-	/* ─── Process list for servers ─── */
-	interface ProcessInfo {
-		id: string;
-		name: string;
-		icon: typeof Server;
-		type: 'handler' | 'database' | 'cron';
-		/** For handlers: the associated routing rule index */
-		ruleIndex?: number;
-		/** For database: embedded store info */
-		storeInfo?: string;
-	}
-
-	let processes = $derived.by((): ProcessInfo[] => {
-		if (!isServer) return [];
-		const result: ProcessInfo[] = [];
-
-		// Each routing rule with purpose 'request' is a request handler process
-		for (let i = 0; i < rules.length; i++) {
-			const rule = rules[i];
-			if (rule.match.purpose === 'request' || !rule.match.purpose) {
-				const method = rule.match.httpMethod ?? 'ANY';
-				const endpoint = rule.match.endpoint ?? '*';
-				result.push({
-					id: `handler-${i}`,
-					name: `${method} ${endpoint}`,
-					icon: ArrowRightLeft,
-					type: 'handler',
-					ruleIndex: i,
-				});
-			}
-		}
-
-		// If the server has an embedded data store, show it as a database process
-		if (node.maxStoreBytes && node.maxStoreBytes > 0) {
-			const used = nodeStats?.storeUsedBytes ?? 0;
-			const max = nodeStats?.storeMaxBytes ?? node.maxStoreBytes;
-			result.push({
-				id: 'embedded-db',
-				name: 'SQLite Database',
-				icon: HardDrive,
-				type: 'database',
-				storeInfo: `${used}/${max}B · ${nodeStats?.storeEntryCount ?? 0} entries`,
-			});
-		}
-
-		return result;
-	});
-
-	let selectedProcessId = $state<string | null>(null);
-	let selectedProcess = $derived(processes.find((p) => p.id === selectedProcessId) ?? null);
-	let selectedRule = $derived(
-		selectedProcess?.ruleIndex != null ? rules[selectedProcess.ruleIndex] ?? null : null
-	);
-
-	/* ─── Rule editing ─── */
-	let nextRuleId = 100;
-
-	function handleRuleChange(index: number, updated: RoutingRule) {
-		const newRules = localRules.map((r, i) => (i === index ? updated : r));
-		localRules = newRules;
-		onRulesChange(node.id, newRules);
-	}
-
-	function handleRuleDelete(index: number) {
-		const newRules = localRules.filter((_, i) => i !== index);
-		localRules = newRules;
-		onRulesChange(node.id, newRules);
-		selectedProcessId = null;
-	}
-
-	function handleAddRule() {
-		const defaultTarget = reachableTargets[0]?.ip ?? '';
-		const newRule: RoutingRule = {
-			id: `rule-new-${nextRuleId++}`,
-			match: { purpose: 'request' },
-			action: { purpose: 'query', targetIp: defaultTarget },
-		};
-		const newRules = [...localRules, newRule];
-		localRules = newRules;
-		onRulesChange(node.id, newRules);
-	}
-
-	const MIN_THREADS = 1;
-	const MAX_THREADS = 16;
-
-	function handleThreadAdjust(delta: number) {
-		if (selectedProcess?.ruleIndex == null || !selectedRule) return;
-		const current = selectedRule.maxThreads ?? DEFAULT_MAX_THREADS;
-		const next = Math.max(MIN_THREADS, Math.min(MAX_THREADS, current + delta));
-		if (next === current) return;
-		const updated: RoutingRule = { ...selectedRule, maxThreads: next };
-		handleRuleChange(selectedProcess.ruleIndex, updated);
-	}
-
 	const MIN_CPU_SPEED = 1;
 	const MAX_CPU_SPEED = 200;
 	const MIN_CORES = 1;
@@ -243,151 +111,184 @@
 		if (e.target === e.currentTarget) onClose();
 	}
 
-	/* ─── Process canvas mount + live-task pump ─── */
+	/* ─── Monitoring: read snapshot from the simulator and render ─── */
 
-	let canvasEl: HTMLCanvasElement | undefined = $state();
-	let pixiApp: Application | null = null;
-	let processRenderer: ProcessRenderer | null = null;
-	let rafId: number | null = null;
-	let pumpRuleByTrigger: Map<string, string> = new Map();
+	// Architecture: ALL aggregation lives in the simulator (ServerNode.
+	// getMonitoringSnapshot). The popup is a pure renderer — one rAF that
+	// calls the snapshot method and assigns the result to a single $state
+	// reference, triggering exactly one Svelte update per frame. No data
+	// processing, no derived calculations, no history tracking here.
+	type MonitoringSnapshot = ReturnType<
+		import('$lib/game/nodes/server').ServerNode['getMonitoringSnapshot']
+	>;
+	let snapshot = $state<MonitoringSnapshot | null>(null);
+	let cyclesView = $derived(
+		snapshot ? stackedCyclesPaths(snapshot.rules, snapshot.cpuUtilizationHistory, 200, 60) : null,
+	);
+	let queueAreaPath = $derived(snapshot ? areaPath(snapshot.queueDepthHistory, 200, 60) : '');
+	let queueSaturationRanges = $derived(
+		snapshot ? saturationRanges(snapshot.queueDepthHistory, 0.999, 200) : [],
+	);
+	// 12-color palette — assigned by index in the rendered template, so the
+	// snapshot itself stays color-agnostic.
+	const RULE_COLORS = [
+		'#2563eb', '#16a34a', '#e16f24', '#a855f7',
+		'#0891b2', '#ea580c', '#65a30d', '#dc2626',
+		'#0284c7', '#7c3aed', '#059669', '#d946ef',
+	];
 
+	// Poll the snapshot at 10Hz wall-clock. The simulator-side history buffer
+	// only advances every 50ms of *game* time anyway, and Svelte rerenders
+	// the whole popup template on every snapshot ref change — polling at 60Hz
+	// was the source of the lag. 100ms gives smooth-enough chart updates and
+	// drops popup-driven CPU by ~6×.
 	$effect(() => {
-		// Re-mount whenever the canvas element appears (it does once when the
-		// popup opens for a server). The cleanup handler tears everything down
-		// when the popup closes or the user switches to a different node.
-		if (!isServer || !canvasEl) return;
-
-		const canvas = canvasEl;
-		let cancelled = false;
-		const graph: ProcessGraph = deriveProcessGraph(node, edges);
-		pumpRuleByTrigger = buildTriggerLookup(graph.pipelines);
-
-		const setup = async () => {
-			const app = new Application();
-			await app.init({
-				canvas,
-				width: canvas.parentElement?.clientWidth ?? 800,
-				height: canvas.parentElement?.clientHeight ?? 480,
-				antialias: true,
-				resolution: window.devicePixelRatio || 1,
-				autoDensity: true,
-				background: 0xffffff,
-			});
-			if (cancelled) {
-				app.destroy(true);
-				return;
+		if (!showMonitoring || !sim) return;
+		const POLL_MS = 100;
+		const id = setInterval(() => {
+			const gn = sim?.getGameNode(node.id);
+			if (gn && hasCompute(gn) && 'getMonitoringSnapshot' in gn) {
+				snapshot = (gn as { getMonitoringSnapshot: () => MonitoringSnapshot })
+					.getMonitoringSnapshot();
 			}
-			pixiApp = app;
-			processRenderer = new ProcessRenderer(app, graph);
-			processRenderer.onNodeClick = (nodeId) => handleCanvasNodeClick(nodeId);
-			startPump();
-		};
-		void setup();
-
-		return () => {
-			cancelled = true;
-			stopPump();
-			// Capture references and null out fields immediately so any
-			// in-flight pump/ticker sees null and bails out before destroy.
-			const rendererToDestroy = processRenderer;
-			const appToDestroy = pixiApp;
-			processRenderer = null;
-			pixiApp = null;
-
-			// Defer the actual destroy to the next microtask. PixiJS v8 has a
-			// known bug where TexturePool.returnTexture crashes ("Cannot read
-			// properties of undefined (reading 'push')") when Text textures
-			// from multiple Applications (main canvas + popup canvas) are
-			// returned to the shared singleton pool — the pool's per-dimension
-			// stack hasn't been initialized for the dimensions our Text
-			// produces. Two mitigations:
-			//   1. `texture: false` — don't try to return textures to the pool
-			//      at all. They leak briefly until GC, no crash.
-			//   2. Wrap in try/catch — anything else that throws during teardown
-			//      shouldn't take down the surrounding game canvas.
-			queueMicrotask(() => {
-				try { rendererToDestroy?.destroy(); } catch (e) { console.warn('renderer destroy', e); }
-				try {
-					// removeView: false — Svelte already detaches the canvas
-					// when this component unmounts; asking PixiJS to do it
-					// again races with the DOM mutation.
-					appToDestroy?.destroy(false, { children: true, texture: false });
-				} catch (e) { console.warn('pixi app destroy', e); }
-			});
-		};
+		}, POLL_MS);
+		return () => clearInterval(id);
 	});
 
-	function buildTriggerLookup(pipelines: PipelineDef[]): Map<string, string> {
-		const m = new Map<string, string>();
-		for (const p of pipelines) {
-			m.set(`${p.trigger.httpMethod}|${p.trigger.endpoint}`, p.ruleId);
+	/** Filled-area path from a 0..1 history series. y=0 at top, y=height at bottom. */
+	function areaPath(history: number[], width: number, height: number): string {
+		const n = history.length;
+		if (n < 2) return '';
+		const dx = width / (n - 1);
+		let d = `M 0 ${height.toFixed(1)}`;
+		for (let i = 0; i < n; i++) {
+			const x = i * dx;
+			const y = height - Math.max(0, Math.min(1, history[i])) * height;
+			d += ` L ${x.toFixed(1)} ${y.toFixed(1)}`;
 		}
-		return m;
+		d += ` L ${width.toFixed(1)} ${height.toFixed(1)} Z`;
+		return d;
+	}
+
+	/** Contiguous x-ranges where `history[i] >= threshold`. */
+	function saturationRanges(history: number[], threshold: number, width: number): { x: number; w: number }[] {
+		const n = history.length;
+		if (n < 2) return [];
+		const dx = width / (n - 1);
+		const out: { x: number; w: number }[] = [];
+		let runStart = -1;
+		for (let i = 0; i < n; i++) {
+			const sat = history[i] >= threshold;
+			if (sat && runStart < 0) runStart = i;
+			if (!sat && runStart >= 0) {
+				out.push({ x: runStart * dx, w: (i - runStart) * dx });
+				runStart = -1;
+			}
+		}
+		if (runStart >= 0) out.push({ x: runStart * dx, w: (n - 1 - runStart) * dx + dx });
+		return out;
+	}
+
+	function sparklinePath(history: number[], width: number, height: number): string {
+		if (history.length === 0) return '';
+		let max = 1;
+		for (const v of history) if (v > max) max = v;
+		const dx = width / Math.max(1, history.length - 1);
+		let d = '';
+		for (let i = 0; i < history.length; i++) {
+			const x = i * dx;
+			const y = height - (history[i] / max) * height;
+			d += i === 0 ? `M ${x.toFixed(1)} ${y.toFixed(1)}` : ` L ${x.toFixed(1)} ${y.toFixed(1)}`;
+		}
+		return d;
 	}
 
 	/**
-	 * Translate a click on a canvas node into a side-panel selection. Trigger
-	 * nodes carry the id pattern `<ruleId>__trigger`. Other node types are
-	 * a no-op for now (Phase 2 will give them their own detail UIs).
+	 * Build SVG paths for a stacked-area chart of cycle utilization.
+	 * Each rule contributes a band whose top edge = sum of its share + all
+	 * higher-priority rules' shares. Bands are rendered bottom-up; total fill
+	 * height = total CPU utilization. Sized to fit fully within `[0, height]`
+	 * (clamped per sample at total = 1.0 to guard against floating drift).
+	 *
+	 * Also returns saturation bands — contiguous x-ranges where the total
+	 * utilization at every sample is at the cap. The popup paints those
+	 * ranges with a red background to flag CPU saturation at a glance.
 	 */
-	function handleCanvasNodeClick(nodeId: string) {
-		const triggerSuffix = '__trigger';
-		if (!nodeId.endsWith(triggerSuffix)) return;
-		const ruleId = nodeId.slice(0, -triggerSuffix.length);
-		const ruleIndex = rules.findIndex((r) => r.id === ruleId);
-		if (ruleIndex < 0) return;
-		const procId = `handler-${ruleIndex}`;
-		selectedProcessId = procId;
-	}
+	/**
+	 * Convert the simulator-aggregated history arrays into SVG paths for the
+	 * stacked-area chart, plus the x-ranges where total utilization is at
+	 * saturation. No aggregation here — totals come from
+	 * `cpuUtilizationHistory`, which the simulator pre-computes.
+	 */
+	function stackedCyclesPaths(
+		rules: { id: string; cyclesHistory: number[] }[],
+		utilizationHistory: number[],
+		width: number,
+		height: number,
+	): { bands: { ruleId: string; d: string }[]; saturationRanges: { x: number; w: number }[] } {
+		const n = rules[0]?.cyclesHistory.length ?? 0;
+		if (n < 2) return { bands: rules.map((r) => ({ ruleId: r.id, d: '' })), saturationRanges: [] };
+		const dx = width / (n - 1);
 
-	function startPump() {
-		const tick = () => {
-			if (!processRenderer) return;
-			const states: LiveTaskState[] = [];
-			const gameNode = sim?.getGameNode(node.id);
-			if (gameNode && hasCompute(gameNode)) {
-				for (const task of gameNode.compute.allTasks) {
-					const meta = task.packet.meta;
-					const triggerKey = `${meta.httpMethod}|${meta.endpoint}`;
-					const ruleId = pumpRuleByTrigger.get(triggerKey);
-					if (!ruleId) continue;
-					const progress = task.totalCost > 0
-						? Math.max(0, Math.min(1, 1 - task.cyclesRemaining / task.totalCost))
-						: 0;
-					states.push({
-						taskId: task.id,
-						ruleId,
-						segmentIndex: 0, // Phase 1: pipelines are single-segment
-						progressInSegment: progress,
-						phase: task.phase,
-					});
-				}
+		// Threshold below which we don't call it saturation (floating drift +
+		// the engine reports utilization clamped to 1, so the simulator total
+		// can be very slightly under 1.0 even when truly saturated).
+		const SAT_THRESHOLD = 0.98;
+
+		// Cumulative top edges per rule, per sample. Per-rule cycles already
+		// pre-aggregated by the simulator — we just stack them into bands.
+		const tops: number[][] = rules.map(() => new Array(n).fill(0));
+		for (let i = 0; i < n; i++) {
+			let sum = 0;
+			for (let r = 0; r < rules.length; r++) {
+				sum += rules[r].cyclesHistory[i];
+				tops[r][i] = Math.min(1, sum);
 			}
-			processRenderer.setLiveTasks(states);
-			rafId = requestAnimationFrame(tick);
-		};
-		rafId = requestAnimationFrame(tick);
+		}
+
+		const bands: { ruleId: string; d: string }[] = [];
+		for (let r = 0; r < rules.length; r++) {
+			let d = '';
+			for (let i = 0; i < n; i++) {
+				const x = i * dx;
+				const y = height - tops[r][i] * height;
+				d += i === 0 ? `M ${x.toFixed(1)} ${y.toFixed(1)}` : ` L ${x.toFixed(1)} ${y.toFixed(1)}`;
+			}
+			for (let i = n - 1; i >= 0; i--) {
+				const x = i * dx;
+				const yPrev = r === 0 ? height : height - tops[r - 1][i] * height;
+				d += ` L ${x.toFixed(1)} ${yPrev.toFixed(1)}`;
+			}
+			d += ' Z';
+			bands.push({ ruleId: rules[r].id, d });
+		}
+
+		// Saturation bands: contiguous spans where simulator-reported total
+		// utilization is at the cap. Purely visual rectangle layout.
+		const saturationRanges: { x: number; w: number }[] = [];
+		let runStart = -1;
+		for (let i = 0; i < n; i++) {
+			const sat = (utilizationHistory[i] ?? 0) >= SAT_THRESHOLD;
+			if (sat && runStart < 0) runStart = i;
+			if (!sat && runStart >= 0) {
+				saturationRanges.push({ x: runStart * dx, w: (i - runStart) * dx });
+				runStart = -1;
+			}
+		}
+		if (runStart >= 0) {
+			saturationRanges.push({ x: runStart * dx, w: (n - 1 - runStart) * dx + dx });
+		}
+
+		return { bands, saturationRanges };
 	}
 
-	function stopPump() {
-		if (rafId !== null) cancelAnimationFrame(rafId);
-		rafId = null;
-	}
-
-	// No onDestroy needed — the $effect cleanup above runs on both dep
-	// changes AND component unmount, and a duplicate cleanup path was
-	// making it possible to double-destroy the PixiJS stage.
 </script>
 
 <svelte:window onkeydown={handleKeydown} />
 
 <!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
 <div class="overlay" onclick={handleOverlayClick}>
-	<div class="popup"
-		class:popup--server={isServer}
-		class:popup--wide={hasRules && !isServer && !showAgentDashboard}
-		class:popup--internet={showAgentDashboard}
-	>
+	<div class="popup" class:popup--wide={showMonitoring}>
 		<!-- Header -->
 		<div class="popup-header">
 			<div class="popup-title">
@@ -524,176 +425,87 @@
 		{/snippet}
 
 		<!-- Body -->
-		{#if isServer}
-			<div class="popup-body popup-body--server-canvas">
-				<!-- Top: adapters/stats rail | process pipeline canvas -->
-				<div class="server-top">
-					<div class="server-rail">
-						{@render adaptersAndStats()}
-					</div>
-					<div class="server-canvas-wrap">
-						<canvas bind:this={canvasEl} class="server-canvas"></canvas>
-					</div>
-				</div>
+		<div class="popup-body" class:popup-body--two-col={showMonitoring}>
+			<div class="popup-col col-adapters">
+				{@render adaptersAndStats()}
+			</div>
 
-				<!-- Bottom: editor strip (process list | selected detail). -->
-				<!-- Phase 2 will fold this into the canvas itself. -->
-				<div class="server-editor">
-					<div class="popup-col col-processes">
-						<div class="popup-section">
-							<div class="section-label">PROCESSES</div>
-							<div class="process-list">
-								{#each processes as proc}
-									<!-- svelte-ignore a11y_click_events_have_key_events a11y_no_static_element_interactions -->
-									<div
-										class="process-item"
-										class:process-item--selected={selectedProcessId === proc.id}
-										onclick={() => selectedProcessId = selectedProcessId === proc.id ? null : proc.id}
-									>
-										<svelte:component this={proc.icon} size={14} />
-										<div class="process-info">
-											<span class="process-name">{proc.name}</span>
-											{#if proc.type === 'database' && proc.storeInfo}
-												<span class="process-detail">{proc.storeInfo}</span>
-											{:else if proc.type === 'handler'}
-												<span class="process-detail">Request handler</span>
-											{/if}
-										</div>
-										<ChevronRight size={12} class="process-chevron" />
-									</div>
+			{#if showMonitoring && snapshot}
+				<div class="popup-col popup-col--monitor">
+					<!-- ── CYCLES: stacked-area trend of per-rule CPU consumption ── -->
+					<div class="popup-section">
+						<div class="section-label">CYCLES <span class="util-tag">{(snapshot.cpuUtilization * 100).toFixed(0)}%</span></div>
+						<p class="section-desc">Per-process share of total {(snapshot.coreCount * snapshot.cpuSpeed)} vHz over the last {((snapshot.historyLen * snapshot.sampleIntervalMs) / 1000).toFixed(0)}s.</p>
+						<svg class="cycles-chart" viewBox="0 0 200 60" preserveAspectRatio="none">
+							{#if cyclesView}
+								<!-- Saturation tint (drawn first; chart sits on top). -->
+								{#each cyclesView.saturationRanges as r, i (i)}
+									<rect x={r.x} y="0" width={r.w} height="60" fill="#ef4444" fill-opacity="0.20" />
 								{/each}
-							</div>
-							<button class="add-process-btn" onclick={handleAddRule}>+ Add Process</button>
+								<!-- Baseline + 50%/100% gridlines -->
+								<line x1="0" y1="60" x2="200" y2="60" stroke="#d1d9e0" stroke-width="0.5" vector-effect="non-scaling-stroke" />
+								<line x1="0" y1="30" x2="200" y2="30" stroke="#e2e8f0" stroke-width="0.5" stroke-dasharray="2,2" vector-effect="non-scaling-stroke" />
+								<line x1="0" y1="0" x2="200" y2="0" stroke="#e2e8f0" stroke-width="0.5" stroke-dasharray="2,2" vector-effect="non-scaling-stroke" />
+								{#each cyclesView.bands as band, i (band.ruleId)}
+									<path d={band.d} fill={RULE_COLORS[i % RULE_COLORS.length]} fill-opacity="0.85" />
+								{/each}
+							{/if}
+						</svg>
+					</div>
+
+					<!-- ── QUEUE: depth-over-time (same x-axis as CYCLES) ── -->
+					<div class="popup-section">
+						<div class="section-label">QUEUE
+							<span class="util-tag" class:tag-bad={snapshot.queueDepth >= snapshot.queueMaxSlots}>
+								{snapshot.queueDepth}/{snapshot.queueMaxSlots}
+							</span>
+							{#if snapshot.totalDropped > 0}
+								<span class="util-tag tag-bad">DROPS {snapshot.totalDropped}</span>
+							{/if}
+						</div>
+						<p class="section-desc">Tasks parked in the engine. Once full, new arrivals are dropped.</p>
+						<svg class="cycles-chart" viewBox="0 0 200 60" preserveAspectRatio="none">
+							<!-- Tint where queue depth hit 100% (drops were firing). -->
+							{#each queueSaturationRanges as r, i (i)}
+								<rect x={r.x} y="0" width={r.w} height="60" fill="#ef4444" fill-opacity="0.20" />
+							{/each}
+							<!-- Gridlines -->
+							<line x1="0" y1="60" x2="200" y2="60" stroke="#d1d9e0" stroke-width="0.5" vector-effect="non-scaling-stroke" />
+							<line x1="0" y1="30" x2="200" y2="30" stroke="#e2e8f0" stroke-width="0.5" stroke-dasharray="2,2" vector-effect="non-scaling-stroke" />
+							<line x1="0" y1="0" x2="200" y2="0" stroke="#e2e8f0" stroke-width="0.5" stroke-dasharray="2,2" vector-effect="non-scaling-stroke" />
+							<path d={queueAreaPath} fill="#1b2332" fill-opacity="0.65" />
+						</svg>
+					</div>
+
+					<!-- ── THROUGHPUT: per-rule live concurrency + sparkline ── -->
+					<div class="popup-section">
+						<div class="section-label">THROUGHPUT</div>
+						<p class="section-desc">Live concurrent threads per process.</p>
+						<div class="rule-rows">
+							{#each snapshot.rules as rm, i (rm.id)}
+								<div class="rule-row">
+									<span class="rule-swatch" style="background: {RULE_COLORS[i % RULE_COLORS.length]};"></span>
+									<span class="rule-name">{rm.label}</span>
+									<span class="rule-count">{rm.inFlight}</span>
+									<svg class="rule-spark" viewBox="0 0 100 16" preserveAspectRatio="none">
+										<path
+											d={sparklinePath(rm.history, 100, 16)}
+											stroke={RULE_COLORS[i % RULE_COLORS.length]}
+											stroke-width="1.2"
+											fill="none"
+											vector-effect="non-scaling-stroke"
+										/>
+									</svg>
+								</div>
+							{/each}
+							{#if snapshot.rules.length === 0}
+								<div class="empty-note">No request rules.</div>
+							{/if}
 						</div>
 					</div>
-
-					<div class="popup-col col-detail">
-						{#if selectedProcess && selectedRule != null && selectedProcess.ruleIndex != null}
-							<div class="popup-section">
-								<div class="section-label">PROCESS DETAIL</div>
-								<div class="detail-header">
-									<span class="detail-name">{selectedProcess.name}</span>
-								</div>
-								<div class="detail-body">
-									<div class="thread-adjuster">
-										<div class="thread-label">THREADS</div>
-										<div class="thread-controls">
-											<button
-												type="button"
-												class="thread-btn"
-												aria-label="Decrease threads"
-												onclick={() => handleThreadAdjust(-1)}
-												disabled={(selectedRule.maxThreads ?? DEFAULT_MAX_THREADS) <= MIN_THREADS}
-											>−</button>
-											<span class="thread-value">{selectedRule.maxThreads ?? DEFAULT_MAX_THREADS}</span>
-											<button
-												type="button"
-												class="thread-btn"
-												aria-label="Increase threads"
-												onclick={() => handleThreadAdjust(1)}
-												disabled={(selectedRule.maxThreads ?? DEFAULT_MAX_THREADS) >= MAX_THREADS}
-											>+</button>
-										</div>
-										<div class="thread-hint">
-											Concurrent in-flight requests for this process. Excess requests are dropped while the threads are full.
-										</div>
-									</div>
-								</div>
-							</div>
-						{:else if selectedProcess && selectedProcess.type === 'database'}
-							<div class="popup-section">
-								<div class="section-label">DATABASE PROCESS</div>
-								<div class="detail-header">
-									<HardDrive size={14} />
-									<span class="detail-name">{selectedProcess.name}</span>
-								</div>
-								<div class="detail-body">
-									<div class="config-grid">
-										<div class="config-row">
-											<span class="config-key">Capacity</span>
-											<span class="config-val">{node.maxStoreBytes ?? 0} B</span>
-										</div>
-										<div class="config-row">
-											<span class="config-key">Used</span>
-											<span class="config-val">{nodeStats?.storeUsedBytes ?? 0} B</span>
-										</div>
-										<div class="config-row">
-											<span class="config-key">Entries</span>
-											<span class="config-val">{nodeStats?.storeEntryCount ?? 0}</span>
-										</div>
-										<div class="config-row">
-											<span class="config-key">Eviction</span>
-											<span class="config-val">FIFO</span>
-										</div>
-									</div>
-								</div>
-							</div>
-						{:else}
-							<div class="popup-section">
-								<div class="empty-detail">
-									<span class="empty-detail-text">Select a process to view details</span>
-								</div>
-							</div>
-						{/if}
-					</div>
 				</div>
-			</div>
-		{:else if showAgentDashboard && agentSimContext}
-			<!-- Internet node, agent-driven scenario: show the agent dashboard. -->
-			<div class="popup-body popup-body--internet">
-				<div class="internet-rail">
-					{@render adaptersAndStats()}
-				</div>
-				<div class="internet-dashboard">
-					<div class="dashboard-traffic">
-						<label class="dash-traffic-label">
-							<span class="dash-control-label">TRAFFIC</span>
-							<input
-								type="range" min="0.1" max="50" step="0.1"
-								value={agentSimContext.trafficMultiplier}
-								oninput={(e) => agentSimContext?.onTrafficChange(parseFloat((e.target as HTMLInputElement).value))}
-							/>
-							<span class="dash-control-value">{agentSimContext.trafficMultiplier.toFixed(1)}×</span>
-						</label>
-						<span class="dash-traffic-actual" title="Measured request generation rate (avg over last 8s)">
-							{agentSimContext.generatedRps.toFixed(1)} req/s
-						</span>
-					</div>
-					<AgentDashboard
-						sim={agentSimContext.agentSim}
-						frontend={agentSimContext.frontend}
-						mockBackend={agentSimContext.mockBackend}
-						tickCounter={agentSimContext.tickCounter}
-					/>
-				</div>
-			</div>
-		{:else}
-			<div class="popup-body" class:popup-body--two-col={hasRules}>
-				<div class="popup-col col-adapters">
-					{@render adaptersAndStats()}
-				</div>
-
-				{#if hasRules}
-					<div class="popup-col popup-col--rules">
-						<div class="popup-section">
-							<div class="section-label">ROUTING RULES</div>
-							<p class="section-desc">First matching rule wins. No match = packet dropped.</p>
-							<div class="rules-list">
-								{#each rules as rule, i (rule.id)}
-									<ProcessCard
-										{rule}
-										{reachableTargets}
-										onchange={(updated) => handleRuleChange(i, updated)}
-										ondelete={() => handleRuleDelete(i)}
-									/>
-								{/each}
-							</div>
-							<button class="add-rule-btn" onclick={handleAddRule}>+ Add Rule</button>
-						</div>
-					</div>
-				{/if}
-			</div>
-		{/if}
+			{/if}
+		</div>
 	</div>
 </div>
 
@@ -723,83 +535,6 @@
 	}
 
 	.popup--wide { max-width: 800px; }
-	.popup--server { max-width: 1050px; }
-	.popup--internet { max-width: 1400px; }
-
-	/* ─── Internet popup layout (agent dashboard) ─── */
-	.popup-body--internet {
-		display: grid;
-		grid-template-columns: 220px 1fr;
-		gap: 0;
-		padding: 0;
-		min-height: 0;
-		max-height: calc(85vh - 60px);
-		overflow: hidden;
-	}
-
-	.internet-rail {
-		padding: var(--space-lg);
-		border-right: 1px solid var(--border);
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-lg);
-		overflow-y: auto;
-	}
-
-	.internet-dashboard {
-		padding: var(--space-md) var(--space-lg);
-		overflow-y: auto;
-		min-width: 0;
-	}
-
-	.dashboard-traffic {
-		display: flex;
-		align-items: center;
-		gap: var(--space-md);
-		padding: var(--space-sm) var(--space-md);
-		background: var(--surface);
-		border: 1px solid var(--border);
-		border-radius: var(--radius-md);
-		margin-bottom: var(--space-md);
-	}
-
-	.dash-traffic-label {
-		display: flex;
-		align-items: center;
-		gap: var(--space-sm);
-		flex: 1;
-	}
-
-	.dash-control-label {
-		font-family: var(--font-mono);
-		font-size: 11px;
-		color: var(--text-dim);
-	}
-
-	.dashboard-traffic input[type="range"] {
-		flex: 1;
-		max-width: 320px;
-		accent-color: var(--primary);
-	}
-
-	.dash-control-value {
-		font-family: var(--font-mono);
-		font-size: 13px;
-		font-weight: 700;
-		color: var(--text-primary);
-		min-width: 48px;
-		text-align: right;
-	}
-
-	.dash-traffic-actual {
-		font-family: var(--font-mono);
-		font-size: 11px;
-		color: var(--text-dim);
-		padding-left: var(--space-md);
-		border-left: 1px solid var(--border);
-		min-width: 78px;
-		text-align: right;
-	}
 
 	/* ─── Header ─── */
 	.popup-header {
@@ -862,65 +597,6 @@
 		display: grid;
 		grid-template-columns: 220px 200px 1fr;
 		gap: 0;
-	}
-
-	/* ─── Server canvas layout ─── */
-	.popup-body--server-canvas {
-		padding: 0;
-		display: flex;
-		flex-direction: column;
-		min-height: 0;
-	}
-
-	.server-top {
-		display: grid;
-		grid-template-columns: 220px 1fr;
-		gap: 0;
-		min-height: 460px;
-		flex: 1 1 auto;
-		min-height: 0;
-	}
-
-	.server-rail {
-		padding: var(--space-lg);
-		border-right: 1px solid var(--border);
-		display: flex;
-		flex-direction: column;
-		gap: var(--space-lg);
-		overflow-y: auto;
-	}
-
-	.server-canvas-wrap {
-		position: relative;
-		background: var(--bg);
-		min-height: 460px;
-		min-width: 0;
-	}
-
-	.server-canvas {
-		display: block;
-		width: 100%;
-		height: 100%;
-	}
-
-	.server-editor {
-		display: grid;
-		grid-template-columns: 220px 1fr;
-		gap: 0;
-		border-top: 1px solid var(--border);
-		max-height: 260px;
-		overflow: hidden;
-	}
-
-	.server-editor .col-processes {
-		padding: var(--space-md) var(--space-lg);
-		border-right: 1px solid var(--border);
-		overflow-y: auto;
-	}
-
-	.server-editor .col-detail {
-		padding: var(--space-md) var(--space-lg);
-		overflow-y: auto;
 	}
 
 	/* ─── Hardware (server-level) ─── */
@@ -1039,9 +715,73 @@
 		padding-left: var(--space-lg);
 	}
 
-	.popup-col--rules {
+	.popup-col--monitor {
 		border-left: 1px solid var(--border);
 		padding-left: var(--space-xl);
+		gap: var(--space-xl);
+	}
+
+	/* ─── CYCLES chart ─── */
+	.util-tag {
+		font-family: var(--font-mono);
+		font-size: 10px;
+		color: var(--text-primary);
+		background: var(--surface);
+		border: 1px solid var(--border);
+		border-radius: var(--radius-sm);
+		padding: 1px 5px;
+		margin-left: var(--space-xs);
+		font-weight: 700;
+	}
+	.util-tag.tag-bad {
+		color: #fff;
+		background: #ef4444;
+		border-color: #ef4444;
+	}
+	.cycles-chart {
+		width: 100%;
+		height: 80px;
+		display: block;
+		background: var(--surface);
+		border: 1px solid var(--border);
+		border-radius: var(--radius-sm);
+	}
+
+	/* ─── THROUGHPUT rows ─── */
+	.rule-rows {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+	.rule-row {
+		display: grid;
+		grid-template-columns: 10px 1fr 30px 80px;
+		gap: var(--space-sm);
+		align-items: center;
+	}
+	.rule-swatch {
+		width: 10px;
+		height: 10px;
+		border-radius: 2px;
+	}
+	.rule-name {
+		font-family: var(--font-mono);
+		font-size: 11px;
+		color: var(--text-primary);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.rule-count {
+		font-family: var(--font-mono);
+		font-size: 12px;
+		color: var(--text-primary);
+		font-weight: 700;
+		text-align: right;
+	}
+	.rule-spark {
+		width: 80px;
+		height: 16px;
 	}
 
 	/* ─── Sections ─── */
@@ -1074,76 +814,6 @@
 	.stat-value { font-family: var(--font-mono); font-size: 14px; color: var(--text-primary); }
 	.stat-bad { color: var(--red); }
 	.stat-label { font-family: var(--font-mono); font-size: 10px; color: var(--text-dim); }
-
-	/* ─── Process List ─── */
-	.process-list {
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-		margin-bottom: var(--space-sm);
-	}
-
-	.process-item {
-		display: flex;
-		align-items: center;
-		gap: var(--space-sm);
-		padding: var(--space-sm) var(--space-md);
-		border-radius: var(--radius-md);
-		cursor: pointer;
-		transition: background 100ms ease;
-	}
-
-	.process-item:hover { background: var(--surface); }
-	.process-item--selected {
-		background: var(--surface);
-		border: 1px solid var(--border);
-	}
-
-	.process-item :global(svg) { color: var(--text-dim); flex-shrink: 0; }
-	.process-item--selected :global(svg) { color: var(--text-primary); }
-
-	.process-info {
-		flex: 1;
-		display: flex;
-		flex-direction: column;
-		min-width: 0;
-	}
-
-	.process-name {
-		font-family: var(--font-mono);
-		font-size: 11px;
-		color: var(--text-primary);
-		white-space: nowrap;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
-
-	.process-detail {
-		font-family: var(--font-body);
-		font-size: 10px;
-		color: var(--text-dim);
-	}
-
-	.process-item :global(.process-chevron) {
-		color: var(--text-dim);
-		opacity: 0;
-		transition: opacity 100ms ease;
-	}
-	.process-item:hover :global(.process-chevron),
-	.process-item--selected :global(.process-chevron) { opacity: 1; }
-
-	.add-process-btn {
-		font-family: var(--font-mono);
-		font-size: 11px;
-		background: none;
-		border: 1px dashed var(--border);
-		border-radius: var(--radius-md);
-		padding: var(--space-sm) var(--space-md);
-		color: var(--text-dim);
-		cursor: pointer;
-		width: 100%;
-	}
-	.add-process-btn:hover { border-color: var(--primary); color: var(--text-primary); }
 
 	/* ─── Detail Panel ─── */
 	.detail-header {
@@ -1190,18 +860,4 @@
 	.config-key { font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary); }
 	.config-val { font-family: var(--font-mono); font-size: 12px; color: var(--text-primary); }
 
-	/* ─── Rules (non-server) ─── */
-	.rules-list { display: flex; flex-direction: column; gap: var(--space-sm); margin-bottom: var(--space-sm); }
-	.add-rule-btn {
-		font-family: var(--font-mono);
-		font-size: 11px;
-		background: none;
-		border: 1px dashed var(--border);
-		border-radius: var(--radius-md);
-		padding: var(--space-sm) var(--space-md);
-		color: var(--text-dim);
-		cursor: pointer;
-		width: 100%;
-	}
-	.add-rule-btn:hover { border-color: var(--primary); color: var(--text-primary); }
 </style>

@@ -39,6 +39,14 @@ backend_game/
 ### Simulation is pure logic, rendering is separate
 The game simulation (`src/lib/game/`) has zero dependencies on PixiJS, Svelte, or DOM. It operates on plain TypeScript classes and interfaces. The renderer (`src/lib/renderer/`) reads simulation state and draws it. UI components (`src/lib/ui/`) overlay the canvas as Svelte components.
 
+**This separation is strict: simulation owns the state + the math, the visual layer is read-only.** Any aggregation, history tracking, derived statistics, or counter advancement must live inside the simulator (typically the relevant node class, e.g. `ServerNode.getMonitoringSnapshot()`). PixiJS / Svelte do not "compute" anything — they consume snapshot objects and draw them. Concretely:
+- ❌ Don't iterate `compute.allTasks` from a Svelte `$effect` to compute per-rule counts. The popup brought itself to its knees once doing exactly this — every push/shift on a $state ring buffer fired a notification per element.
+- ✅ Add a method like `ServerNode.getMonitoringSnapshot()` that returns a fresh, fully-aggregated object. The popup runs one rAF, calls the method, assigns to a single `$state`, and renders.
+- ❌ Don't keep `ruleHistory` arrays inside Svelte components. They're sim state.
+- ✅ Keep ring buffers in the node, sample them on the sim's tick, expose via the snapshot.
+
+This rule extends to PixiJS too: renderers like `ProcessRenderer` and `InternetBoxRenderer` read `compute.allTasks` and the agent simulation each frame, but they never *advance* state. If a renderer needs derived data (e.g. live concurrency per rule), expose it from the simulator.
+
 ### Modular classes with clean interfaces
 Each game concept is its own class with a clear API:
 - `Adapter.enqueueSend(packet)` returns `boolean` (true if accepted, false if buffer full)

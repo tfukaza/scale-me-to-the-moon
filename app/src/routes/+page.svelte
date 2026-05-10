@@ -38,7 +38,7 @@
 	let dropped = $state(0);
 	let rps = $state(1);
 	let generatedRps = $state(0);
-	let timeScale = $state(1);
+	let timeScale = $state(0.25);
 	let scenarioId = $state('moonberry-pi');
 
 	let selectedNodeId = $state<string | null>(null);
@@ -49,7 +49,15 @@
 		popupNodeId && renderer ? renderer.sim.nodes.find((n) => n.id === popupNodeId) ?? null : null
 	);
 	let popupNodeStats = $derived<NodeStats | null>(
-		popupNodeId && renderer ? renderer.sim.nodeStats.get(popupNodeId) ?? null : null
+		(() => {
+			if (!popupNodeId || !renderer) return null;
+			const node = renderer.sim.nodes.find((n) => n.id === popupNodeId);
+			// Mirror nodes show stats from the node they reference (the
+			// freestanding "SQLite" visual mirrors the server's embedded
+			// store, since the storage actually lives in the server).
+			const sourceId = node?.mirrorsNodeId ?? popupNodeId;
+			return renderer.sim.nodeStats.get(sourceId) ?? null;
+		})()
 	);
 
 	let clickedPacket = $state<Packet | null>(null);
@@ -218,6 +226,9 @@
 				agentSim?.tick(dtMs / 1000);
 				agentTickCounter++;
 			};
+			// Mount the inline agent switchboard on the internet container.
+			// Replaces the popup-mounted AgentDashboard for the flattened layout.
+			renderer.mountInternetBoxRenderer(agentSim, agentFrontend);
 		} else {
 			renderer.onAgentTick = null;
 		}
@@ -228,25 +239,12 @@
 		await loadScenario(id);
 	}
 
-	// Slow time to 10% while a node popup is open. Restore the user's chosen
-	// timeScale on close. The user-facing TimeControls value is left untouched
-	// so the original speed can come back exactly.
-	//
-	// Read both signals BEFORE any short-circuit return so Svelte's $effect
-	// tracker registers them as dependencies — otherwise the effect runs
-	// once at boot (when renderer is null), early-returns, and never
-	// re-runs because no signals were actually read.
-	$effect(() => {
-		const popupOpen = popupNodeId !== null;
-		const userScale = timeScale;
-		// The internet popup hosts the agent dashboard — that's meant for
-		// LIVE observation (watching agents transact in real time), so we
-		// don't slow it down. All other popups (server, db, etc.) are
-		// inspection surfaces and benefit from the 10% slow-mo.
-		const isInternetPopup = popupNode?.type === 'internet';
-		if (!renderer) return;
-		renderer.timeScale = popupOpen && !isInternetPopup ? 0.1 : userScale;
-	});
+	// Popups used to host inspection-style canvases (process pipelines, agent
+	// dashboard) and the slowdown gave the player time to read them. Now that
+	// every popup is just hardware controls + a live monitoring chart sourced
+	// from the simulator, slowing down the sim would actually *prevent* the
+	// player from observing real-time behavior. Time-scale stays under the
+	// user's TimeControls only.
 
 	onMount(async () => {
 		app = new Application();
@@ -396,16 +394,6 @@
 		edges={renderer.sim.edges}
 		nodeStats={popupNodeStats}
 		sim={renderer.sim}
-		agentSimContext={agentSim && agentFrontend && agentMockBackend ? {
-			agentSim,
-			frontend: agentFrontend,
-			mockBackend: agentMockBackend,
-			tickCounter: agentTickCounter,
-			trafficMultiplier: rps,
-			onTrafficChange: setTraffic,
-			generatedRps,
-		} : undefined}
-		onRulesChange={handleRulesChange}
 		onCpuSpeedChange={handleCpuSpeedChange}
 		onCoreCountChange={handleCoreCountChange}
 		onAdapterSpeedChange={handleAdapterSpeedChange}

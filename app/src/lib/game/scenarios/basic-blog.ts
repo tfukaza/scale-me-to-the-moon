@@ -165,6 +165,13 @@ export const basicBlogScenario: ScenarioDef = {
 			x: 1440, y: 1010, maxQueueSize: 32,
 			maxStoreBytes: 4096,
 			evictionPolicy: 'lru',
+			// Database vHz pool — independent of the server's CPU.
+			// Combined with the per-op cycle costs in DATABASE_OP_CYCLES
+			// this gives ~800ms write / ~400ms read at the default
+			// dbSpeed of 10. Bumping this here so SQLite isn't quite
+			// as slow as the legacy fixed-range default; the
+			// write-vs-read asymmetry is the visible behavior change.
+			dbSpeed: 12,
 		},
 	],
 	edges: [

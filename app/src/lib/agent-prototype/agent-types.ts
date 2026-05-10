@@ -31,6 +31,22 @@ export interface ButtonClick {
 export type ClickListener = (click: ButtonClick) => void;
 
 /**
+ * Fired the moment an agent issues a request — *before* the network round-trip.
+ * Symmetric with ButtonClick (which fires on completion). Lets the renderer
+ * draw outgoing Bezier lines as soon as the click happens, without waiting
+ * for the response to arrive.
+ */
+export interface RequestSent {
+	/** Sim time in seconds, matching ButtonClick.timestamp. */
+	timestamp: number;
+	agent_id: string;
+	button: ButtonName;
+	requestId: string;
+}
+
+export type RequestSentListener = (sent: RequestSent) => void;
+
+/**
  * Handle to an in-flight request. Sync backends return handles whose
  * `resolved` is already true. Network backends return handles that get
  * resolved later when the round-trip packet returns. Agents poll
@@ -53,6 +69,8 @@ export interface RequestHandle<T> {
  */
 export interface AgentBackend {
 	onClick(listener: ClickListener): () => void;
+	/** Subscribe to "request issued" events (fires immediately on dispatch). */
+	onRequestSent(listener: RequestSentListener): () => void;
 
 	register(agent_id: string, now: number, args: { username: string; password: string }): RequestHandle<{ username: string }>;
 	login(agent_id: string, now: number, args: { username: string; password: string }): RequestHandle<{ username: string }>;

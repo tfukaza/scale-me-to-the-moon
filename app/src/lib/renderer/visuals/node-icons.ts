@@ -13,7 +13,7 @@ import type { NodeType } from '../../game/types';
  *
  * Style note: the current icons are hand-drawn Graphics paths in the
  * monochrome palette. The visual consistency rules in
- * docs/TODO-rendering-framework.md call out emoji-as-Text as the long-
+ * docs/game/rendering-framework.md call out emoji-as-Text as the long-
  * term simplification — but the visible refactor is deferred to a
  * future pass. This module is the "single source of truth" for icons
  * regardless of which form they take.

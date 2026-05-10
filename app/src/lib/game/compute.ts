@@ -8,7 +8,7 @@ import type { Packet } from './types';
  * Future: when processes are defined as node graphs (Trigger → Extract → Query DB → Send OK),
  * costs will be derived from the process definition using the segment model.
  * Each process node type has a vHz cost; the system sums them per segment.
- * See docs/compute-model.md "Process Segment Execution" for the full spec.
+ * See docs/game/infrastructure.md "Process Segment Execution" for the full spec.
  */
 export const COMPUTE_COSTS = {
 	parseRequest: 4,
@@ -161,7 +161,7 @@ export class ComputeEngine {
 	 * The caller must call `removeCompletedTasks()` after it has had a chance
 	 * to transition any of them via `suspendTask()` (async hibernation) or
 	 * by mutating phase/cyclesRemaining (sync waiting). This ordering is
-	 * what makes the docs/compute-model.md §"What Consumes CPU vs What Doesn't"
+	 * what makes the docs/game/infrastructure.md §"What Consumes CPU vs What Doesn't"
 	 * spec work end-to-end: a task that should hibernate after the parse
 	 * phase needs to still be in the engine when the orchestrator decides
 	 * to hibernate it.

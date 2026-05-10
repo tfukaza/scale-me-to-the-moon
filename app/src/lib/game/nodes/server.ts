@@ -4,8 +4,27 @@ import { RoutingEngine, LOOPBACK_IP } from '../routing';
 import { ConnectionPool } from '../pool';
 import { DataStore } from '../store';
 import { ComputeEngine, COMPUTE_COSTS, type ComputeTask } from '../compute';
+import { PipelineWalker } from '../pipeline-walker';
+import type { SimEntity, Capacity } from '../sim-entity';
 import { GameNode, type EmitResult } from './base';
 import { logEvent } from '../../dev/event-log';
+
+// ─── Pipeline visual constants ───
+//
+// Per-link work cost (cycles) and link speed (cycles/sec) for the
+// in-server pipeline. Link traversal time = cost / linkSpeed, applied
+// privately per visitor (the user's hard rule: "same link → same dot
+// speed, always" — never shared with the server's CPU pool). Calibrated
+// so a typical link visit takes a few hundred game-ms — visibly fast
+// but not instantaneous, keeping the dot animation legible.
+const PIPELINE_LINK_COST = 1;
+const PIPELINE_LINK_SPEED = 4; // 1/4 = 250ms traversal at game time
+// Per-pipeline-node cycle costs come straight from `COMPUTE_COSTS` so
+// the entities expose the real sim cycle figures (e.g. trigger = 4 from
+// parseRequest, ok = 2 from buildResponse). Today these are
+// informational — `ComputeEngine` is still authoritative for cycle
+// burning — but they make the SimEntity contract honest: any consumer
+// inspecting an entity sees its actual work cost, not a placeholder.
 
 /**
  * Server node — application server with virtual CPU (vHz) compute model.
@@ -28,6 +47,23 @@ export class ServerNode extends GameNode {
 	readonly connectionMode: 'direct' | 'pool-sync' | 'pool-async';
 
 	/**
+	 * Visual walker — tracks each in-flight packet's pipeline position
+	 * for the renderer. Independent timing on links (private speed,
+	 * constant per visitor) decouples link transit from the server CPU
+	 * pool, so two dots on the same link always move at the same
+	 * pixels-per-second regardless of how busy the CPU is. The walker
+	 * is currently a parallel observer; ComputeEngine remains the sim
+	 * source of truth (see plan: federated-zooming-lantern).
+	 */
+	readonly walker: PipelineWalker = new PipelineWalker();
+	/** Per-rule visual path through the pipeline (entity ids). */
+	private pathByRuleId: Map<string, readonly string[]> = new Map();
+	/** Entity id of the embedded-db node per rule (for parking on dispatch). */
+	private dbEntityByRuleId: Map<string, string> = new Map();
+	/** Entity id of the ok node per rule (for fast-forward on loopback completion). */
+	private okEntityByRuleId: Map<string, string> = new Map();
+
+	/**
 	 * Pending emits: when a task finishes its parse phase, these are the
 	 * emit results to send. Keyed by task ID.
 	 */
@@ -39,7 +75,7 @@ export class ServerNode extends GameNode {
 	 *
 	 * Future (process segment model): will be re-keyed by queryCorrelationId
 	 * instead of userRequestId, enabling multiple concurrent queries per process
-	 * and multiple processes per user request. See docs/compute-model.md
+	 * and multiple processes per user request. See docs/game/infrastructure.md
 	 * "Query correlation ID" section.
 	 */
 	private waitingTasks: Map<string, string> = new Map(); // userRequestId → taskId
@@ -48,7 +84,7 @@ export class ServerNode extends GameNode {
 	 * Per-rule active task counter. Enforces RoutingRule.maxThreads — when a
 	 * request matches a rule whose active count is already at the cap, the
 	 * packet is dropped instead of admitted. Decrements on task completion.
-	 * See docs/compute-model.md §"Per-process thread limit (trigger node)".
+	 * See docs/game/infrastructure.md §"Per-process thread limit (trigger node)".
 	 */
 	private activeByRuleId: Map<string, number> = new Map();
 
@@ -117,6 +153,54 @@ export class ServerNode extends GameNode {
 		this.store = def.maxStoreBytes
 			? new DataStore(def.maxStoreBytes, def.evictionPolicy ?? 'fifo')
 			: null;
+
+		// Build the per-rule visual pipelines (queue → link → trigger →
+		// link → embedded-db → link → ok). Entities are SimEntity peers
+		// with explicit Capacity (compute / link / passive) so the walker
+		// can apply the right pacing rules per entity kind.
+		const rules = def.routingRules ?? [];
+		for (const rule of rules) {
+			if (rule.match.purpose !== undefined && rule.match.purpose !== 'request') continue;
+			this.installPipelineForRule(rule);
+		}
+	}
+
+	/**
+	 * Build the visual pipeline (entities + path) for a single request
+	 * rule and register it with the walker. Topology mirrors what
+	 * `process-graph.ts` derives for the renderer.
+	 */
+	private installPipelineForRule(rule: RoutingRule): void {
+		const ruleId = rule.id;
+		const queueId   = `${ruleId}::queue`;
+		const link0Id   = `${ruleId}::link0`;
+		const triggerId = `${ruleId}::trigger`;
+		const link1Id   = `${ruleId}::link1`;
+		const dbId      = `${ruleId}::db`;
+		const link2Id   = `${ruleId}::link2`;
+		const okId      = `${ruleId}::ok`;
+
+		// Compute entities here carry `vHz: 0` as a marker: their
+		// actual capacity is the *host* server's CPU pool (each visit
+		// shares the server's `cpuSpeed × coreCount` via ComputeEngine).
+		// `costFor` returns the real per-node cycle cost from
+		// `COMPUTE_COSTS` — same numbers ComputeEngine charges for
+		// each piece of work.
+		const passive: SimEntity = { id: queueId,   capacity: { kind: 'passive' },                            costFor: () => 0 };
+		const link0:   SimEntity = { id: link0Id,   capacity: { kind: 'link', linkSpeed: PIPELINE_LINK_SPEED }, costFor: () => PIPELINE_LINK_COST };
+		const trigger: SimEntity = { id: triggerId, capacity: { kind: 'compute', vHz: 0 },                    costFor: () => COMPUTE_COSTS.parseRequest };
+		const link1:   SimEntity = { id: link1Id,   capacity: { kind: 'link', linkSpeed: PIPELINE_LINK_SPEED }, costFor: () => PIPELINE_LINK_COST };
+		const db:      SimEntity = { id: dbId,      capacity: { kind: 'compute', vHz: 0 },                    costFor: () => COMPUTE_COSTS.embeddedStoreOp };
+		const link2:   SimEntity = { id: link2Id,   capacity: { kind: 'link', linkSpeed: PIPELINE_LINK_SPEED }, costFor: () => PIPELINE_LINK_COST };
+		const ok:      SimEntity = { id: okId,      capacity: { kind: 'compute', vHz: 0 },                    costFor: () => COMPUTE_COSTS.buildResponse };
+
+		for (const e of [passive, link0, trigger, link1, db, link2, ok]) {
+			this.walker.setEntity(e);
+		}
+		const path: readonly string[] = [queueId, link0Id, triggerId, link1Id, dbId, link2Id, okId];
+		this.pathByRuleId.set(ruleId, path);
+		this.dbEntityByRuleId.set(ruleId, dbId);
+		this.okEntityByRuleId.set(ruleId, okId);
 	}
 
 	/**
@@ -138,11 +222,16 @@ export class ServerNode extends GameNode {
 			return this.handleDbResponse(packet);
 		}
 
-		// Pre-match the rule so we can (a) enforce the per-rule thread cap and
-		// (b) size the compute cost correctly. Embedded loopback paths run as a
-		// single segment within one tick, so the full segment cost is charged
-		// up front. See docs/compute-model.md §"Embedded DB" and §"Per-process
-		// thread limit".
+		// Pre-match the rule so we can enforce the per-rule thread cap. The
+		// segment-1 cost (`parseRequest`) is the only thing charged upfront
+		// here; segment 2 (`processDbResponse + buildResponse`) is charged
+		// later by `handleDbResponse` when the DB reply arrives. This is
+		// the spec's two-segment process model — the parse segment hibernates
+		// while the DB hop happens, so the CPU isn't wasted reserving cycles
+		// for response work that hasn't started yet. Loopback rules going
+		// through a real edge (e.g. Moonberry Pi → embedded SQLite) take
+		// the same two-segment path; only the synchronous handleLoopback
+		// fallback (no real edge) collapses both into one tick.
 		const previewRule = this.router.match(packet.meta);
 
 		// Enforce the rule's per-process thread cap (RoutingRule.maxThreads).
@@ -161,21 +250,12 @@ export class ServerNode extends GameNode {
 			}
 		}
 
-		const isLoopback = previewRule?.action.targetIp === LOOPBACK_IP;
-
-		let computeCost: number;
-		if (isLoopback) {
-			computeCost =
-				COMPUTE_COSTS.parseRequest +
-				COMPUTE_COSTS.embeddedStoreOp +
-				COMPUTE_COSTS.buildResponse;
-		} else {
-			// Future (process segment model): this becomes segment 1 cost, derived
-			// from the process node graph. See docs/compute-model.md "Process Segment Execution".
-			computeCost = COMPUTE_COSTS.parseRequest;
-			if (this.connectionMode === 'direct') {
-				computeCost += COMPUTE_COSTS.connectionSetup;
-			}
+		// Segment 1 cost — `parseRequest` (the trigger node's work) plus
+		// `connectionSetup` for direct-mode pools. Segment 2's cost is
+		// charged separately on DB response (see `handleDbResponse`).
+		let computeCost = COMPUTE_COSTS.parseRequest;
+		if (this.connectionMode === 'direct') {
+			computeCost += COMPUTE_COSTS.connectionSetup;
 		}
 
 		const taskId = this.compute.addTask(packet, computeCost, 'parse', previewRule?.id);
@@ -192,6 +272,12 @@ export class ServerNode extends GameNode {
 
 		if (previewRule) {
 			this.activeByRuleId.set(previewRule.id, (this.activeByRuleId.get(previewRule.id) ?? 0) + 1);
+			// Mirror into the visual walker so the renderer can place the
+			// dot on the pipeline. Walker auto-walks through the leading
+			// passive (queue) and the first link, parking at the trigger
+			// node (a compute entity) until the sim signals advance.
+			const path = this.pathByRuleId.get(previewRule.id);
+			if (path) this.walker.admit({ packet, path, ruleId: previewRule.id });
 		}
 		return true;
 	}
@@ -205,21 +291,31 @@ export class ServerNode extends GameNode {
 
 		// Tick the compute engine
 		const finished = this.compute.tick(dt);
+		// Tick the visual walker — advances dots autonomously through link
+		// entities at private link speeds. Compute-node hops are signaled
+		// below as ComputeEngine phases complete.
+		this.walker.tick(dt);
 
 		for (const task of finished) {
 			this.totalProcessed++;
 
 			if (task.phase === 'parse') {
-				// Parse phase complete — apply routing rules and emit
+				// Parse phase complete — signal the walker that the
+				// trigger node is done so the dot can advance through
+				// link1 toward embedded-db, then apply routing rules.
+				this.walker.advanceFromNode(task.packet.meta.userRequestId);
 				const emits = this.routePacket(task, edges);
 				allEmits.push(...emits);
 			} else if (task.phase === 'respond') {
-				// Response phase complete — emit HTTP response
+				// Response phase complete — emit HTTP response and let
+				// the walker run the dot off the end of its path.
+				this.walker.advanceFromNode(task.packet.meta.userRequestId);
 				const emits = this.buildResponse(task, edges);
 				allEmits.push(...emits);
 
 				// Clean up waiting task tracking
 				this.waitingTasks.delete(task.packet.meta.userRequestId);
+				this.walker.dropByRequestId(task.packet.meta.userRequestId);
 			}
 		}
 
@@ -422,6 +518,23 @@ export class ServerNode extends GameNode {
 		this.router.setRules(rules);
 	}
 
+	// ─── SimEntity override ───
+	//
+	// ServerNode owns a compute pool — `cpuSpeed × coreCount` total
+	// vHz, capped per-tick by `coreCount`. This is independent of any
+	// other compute entity (DatabaseNode, future workers, etc.); each
+	// node has its own pool. Today the cycle accounting still flows
+	// through `ComputeEngine`, but the capacity declaration here is
+	// the canonical single source of truth and matches what the walker
+	// exposes.
+	override get capacity(): Capacity {
+		return {
+			kind: 'compute',
+			vHz: (this.def.cpuSpeed ?? 50) * (this.def.coreCount ?? 1),
+			coreCount: this.def.coreCount ?? 1,
+		};
+	}
+
 	/** Update the per-core CPU speed at runtime (player-adjustable). */
 	setCpuSpeed(vHz: number): void {
 		const clamped = Math.max(1, Math.floor(vHz));
@@ -494,6 +607,12 @@ export class ServerNode extends GameNode {
 
 			// Track which task is waiting for which request
 			this.waitingTasks.set(task.packet.meta.userRequestId, task.id);
+
+			// Visual sync: park the dot on the embedded-db node with
+			// state='waiting'. The walker will hold there until the DB
+			// response arrives.
+			const dbId = task.ruleId ? this.dbEntityByRuleId.get(task.ruleId) : undefined;
+			if (dbId) this.walker.parkAt(task.packet.meta.userRequestId, dbId, 'waiting');
 		}
 
 		const newMeta: PacketMeta = {
@@ -585,6 +704,14 @@ export class ServerNode extends GameNode {
 			...(httpStatus !== undefined ? { httpStatus } : {}),
 		};
 
+		// Loopback completes within one tick — fast-forward the dot to
+		// the ok node and let the walker drop it on terminal hop. This
+		// is the simplest faithful visualisation of "all phases ran in
+		// one tick"; the dot zips through.
+		const okId = task.ruleId ? this.okEntityByRuleId.get(task.ruleId) : undefined;
+		if (okId) this.walker.parkAt(meta.userRequestId, okId, 'compute');
+		this.walker.dropByRequestId(meta.userRequestId);
+
 		const responseRule = this.router.match(synthMeta);
 		if (!responseRule) {
 			logEvent('server.loopback.no_response_rule', 'error', {
@@ -629,7 +756,7 @@ export class ServerNode extends GameNode {
 
 		// Resume the waiting task with response processing cost
 		// Future (process segment model): this becomes segment 2 cost, derived
-		// from process nodes after the split point. See docs/compute-model.md.
+		// from process nodes after the split point. See docs/game/infrastructure.md.
 		const cost = COMPUTE_COSTS.processDbResponse + COMPUTE_COSTS.buildResponse;
 
 		if (this.connectionMode === 'direct') {
@@ -644,6 +771,11 @@ export class ServerNode extends GameNode {
 		if (task) {
 			task.packet = packet;
 		}
+
+		// Visual sync: resume the dot from the embedded-db waiting park,
+		// hopping it onto link2 so it walks toward the ok node at constant
+		// per-link speed.
+		this.walker.resume(packet.meta.userRequestId, packet.meta);
 
 		return true;
 	}

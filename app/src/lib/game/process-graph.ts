@@ -35,12 +35,10 @@ import type {
 	FanOutDef,
 } from '../renderer/process-renderer-types';
 import {
-	columnX, rowsCenterY, relayYFromRow, layoutFlowRows,
-} from '../renderer/framework/layouts/flow-rows';
+	columnX, rowsCenterY, layoutFlowRows,
+} from '../renderer/visuals/layouts/flow-rows';
 
-/** Stable id for the inbound network adapter shared across all pipelines. */
-export const SHARED_ADAPTER_ID = '__shared__adapter-in';
-/** Stable id for the server-wide compute queue rendered between adapter and triggers. */
+/** Stable id for the server-wide compute queue rendered before the trigger column. */
 export const SHARED_QUEUE_ID = '__shared__queue';
 
 // Pipeline row math is the framework's `flow-rows` layout strategy
@@ -65,25 +63,25 @@ const LOOPBACK_QUERY_TEMPLATES: Record<'write' | 'query', string> = {
 };
 
 /**
- * Derive a ProcessGraph for the given server node: one pipeline per request-
- * handling routing rule, plus a single shared inbound adapter that every
- * pipeline's trigger connects to (and every relay returns to).
+ * Derive a ProcessGraph for the given server node: one pipeline per
+ * request-handling routing rule, plus the single shared compute queue
+ * every pipeline's trigger fans out from.
  *
- * The shared adapter is positioned vertically centered between the pipeline
- * rows so connections fan out symmetrically.
+ * The simulation has exactly one network adapter per server (e.g.
+ * `10.0.0.2`); the renderer materialises that adapter as the
+ * **boundary adapter** on the container's perimeter (spec §2.3) and
+ * draws the wire from outside terminating there. Inside the container
+ * there is no second adapter — pipelines connect directly to the
+ * Queue, and the response leg goes back to the boundary adapter via a
+ * renderer-level overlay Link.
  *
- * Returns an empty graph for non-server nodes or servers with no request rules.
+ * Returns an empty graph for non-server nodes or servers with no
+ * request rules.
  */
 export function deriveProcessGraph(node: NodeDef, edges: EdgeDef[]): ProcessGraph {
 	if (node.type !== 'server' || !node.routingRules) {
 		return { sharedNodes: [], pipelines: [] };
 	}
-
-	// Inbound edge — the edge whose `to` side is this server. Used to label
-	// the shared adapter.
-	const inboundEdge = edges.find((e) => e.to === node.id);
-	const inboundAdapterIp = inboundEdge?.toAdapterIp ?? '?';
-	const inboundPeerLabel = inboundEdge ? labelForNode(inboundEdge.from) : 'Client';
 
 	const requestRules = node.routingRules.filter((r) => {
 		const p = r.match.purpose;
@@ -93,21 +91,11 @@ export function deriveProcessGraph(node: NodeDef, edges: EdgeDef[]): ProcessGrap
 		return { sharedNodes: [], pipelines: [] };
 	}
 
-	// Place the shared adapter vertically centered relative to the pipeline rows.
 	const sharedY = rowsCenterY(requestRules.length);
-	const sharedAdapter: ProcessNodeDef = {
-		id: SHARED_ADAPTER_ID,
-		x: columnX(0),
-		y: sharedY,
-		type: 'adapter',
-		label: inboundAdapterIp,
-		sublabel: inboundPeerLabel,
-		meta: { arrow: '↔' },
-	};
-	// Shared queue — server-wide compute queue rendered as a single node
-	// between the adapter and the column of triggers. All pipelines fan out
-	// from here. Eventually optional (player can wire adapter → trigger
-	// directly to skip queueing); the queued path is the recommended default.
+	// Shared queue — server-wide compute queue. Sole entry point every
+	// pipeline fans out from. Positioned at column 1 (column 0 is left
+	// empty so the renderer's overlay stub from the boundary adapter
+	// has somewhere to land).
 	const sharedQueue: ProcessNodeDef = {
 		id: SHARED_QUEUE_ID,
 		x: columnX(1),
@@ -119,19 +107,36 @@ export function deriveProcessGraph(node: NodeDef, edges: EdgeDef[]): ProcessGrap
 
 	const pipelines: PipelineDef[] = [];
 	layoutFlowRows(requestRules, (rule, yOffset) => {
-		const pipeline = buildPipelineForRule(rule, yOffset);
+		const pipeline = buildPipelineForRule(rule, yOffset, node.id, edges);
 		if (pipeline) pipelines.push(pipeline);
 	});
-	// Shared adapter→queue connection rendered once. Per-pipeline lists carry
-	// their own queue→trigger and relay→adapter connections.
-	const sharedConnections: ProcessConnectionDef[] = [
-		{ from: SHARED_ADAPTER_ID, to: SHARED_QUEUE_ID, dotType: 'packet' },
-	];
 	return {
-		sharedNodes: [sharedAdapter, sharedQueue],
-		sharedConnections,
+		sharedNodes: [sharedQueue],
 		pipelines,
 	};
+}
+
+/**
+ * Does the rule's target IP resolve to a real outgoing edge from the
+ * server? When yes, the simulation routes the request out through
+ * that edge, hibernating the compute task until the response packet
+ * arrives — i.e. the task is **multi-phase** (`parse` → `waiting` →
+ * `respond`). When no real edge exists the server falls back to its
+ * synchronous embedded store (`handleLoopback`), which is **single-
+ * phase** (`parse` only, totalCost covers the whole flow).
+ *
+ * The process-graph builder uses this to decide whether to declare
+ * `phases` metadata on the segment so the renderer can map task
+ * progress onto a phase-aware visual range.
+ */
+function ruleHasExternalDbEdge(
+	serverId: string, targetIp: string, edges: EdgeDef[],
+): boolean {
+	for (const e of edges) {
+		if (e.from === serverId && e.toAdapterIp === targetIp) return true;
+		if (e.to === serverId && e.fromAdapterIp === targetIp) return true;
+	}
+	return false;
 }
 
 /**
@@ -146,6 +151,8 @@ export function derivePipelines(node: NodeDef, edges: EdgeDef[]): PipelineDef[] 
 function buildPipelineForRule(
 	rule: NonNullable<NodeDef['routingRules']>[number],
 	yOffset: number,
+	serverId: string,
+	edges: EdgeDef[],
 ): PipelineDef | null {
 	const httpMethod = rule.match.httpMethod ?? 'ANY';
 	const endpoint = rule.match.endpoint ?? '*';
@@ -156,7 +163,15 @@ function buildPipelineForRule(
 	const storeOpPurpose = purpose === 'write' || purpose === 'query' ? purpose : null;
 
 	if (isLoopback && storeOpPurpose) {
-		return buildLoopbackPipeline(rule.id, idPrefix, httpMethod, endpoint, storeOpPurpose, yOffset);
+		// If a real edge exists for the loopback IP (e.g. Moonberry Pi's
+		// `e-server-db` to a SQLite node), the simulation actually
+		// routes the request out and the task hibernates — multi-phase
+		// even though the visual shape is "loopback". Pass the flag
+		// down so `buildLoopbackPipeline` can declare phase ranges.
+		const multiPhase = ruleHasExternalDbEdge(serverId, rule.action.targetIp, edges);
+		return buildLoopbackPipeline(
+			rule.id, idPrefix, httpMethod, endpoint, storeOpPurpose, yOffset, multiPhase,
+		);
 	}
 
 	if (purpose === 'response') {
@@ -164,9 +179,9 @@ function buildPipelineForRule(
 	}
 
 	if (storeOpPurpose) {
-		// External DB — placeholder shape (single segment for now). Future phase
-		// will split into two segments around the hibernation point.
-		return buildExternalDbPipeline(rule.id, idPrefix, httpMethod, endpoint, storeOpPurpose, rule.action.targetIp, yOffset);
+		return buildExternalDbPipeline(
+			rule.id, idPrefix, httpMethod, endpoint, storeOpPurpose, rule.action.targetIp, yOffset,
+		);
 	}
 
 	return null;
@@ -181,130 +196,100 @@ function buildLoopbackPipeline(
 	endpoint: string,
 	storePurpose: 'write' | 'query',
 	yOffset: number,
+	multiPhase: boolean,
 ): PipelineDef {
-	// Layout (left → right): trigger, splitter (Extract Fields),
-	// constructor (Build Query, field-port wiry), embedded-db, on-response,
-	// send-ok. The inbound adapter is shared across all pipelines (rendered
-	// once, vertically centered) — connections reference SHARED_ADAPTER_ID.
+	// Layout (left → right): queue (shared) → trigger (with per-field
+	// output ports) → embedded-db (absorbs Build Query template + the
+	// post-DB On Response sublabel) → send-ok. The response leg back
+	// to the boundary adapter is rendered as an overlay Link by the
+	// GameRenderer (not part of this graph).
 	const fields = LOOPBACK_FIELDS[storePurpose];
 	const queryTemplate = LOOPBACK_QUERY_TEMPLATES[storePurpose];
+	const ackPurpose = storePurpose === 'write' ? 'write_ack' : 'query_response';
 
-	// Layout (left → right): adapter (shared) → queue (shared) → trigger →
-	// splitter → constructor → embedded-db → on-response → send-ok. The
-	// shared queue sits between the adapter and ALL triggers as a single
-	// server-wide compute queue. Each pipeline's `trigger` connects to the
-	// shared queue rather than directly to the adapter.
 	const trigger: ProcessNodeDef = {
 		id: `${prefix}__trigger`, x: columnX(2), y: yOffset,
 		type: 'trigger', label: 'TRIGGER', sublabel: `${httpMethod} ${endpoint}`,
-		meta: { method: httpMethod, endpoint },
-	};
-	const splitter: ProcessNodeDef = {
-		id: `${prefix}__extract`, x: columnX(3), y: yOffset,
-		type: 'splitter',
-		label: 'Extract Fields',
-		sublabel: storePurpose === 'write' ? 'Parse body → fields' : 'Parse query → fields',
-		meta: { fields },
-	};
-	const builder: ProcessNodeDef = {
-		id: `${prefix}__build`, x: columnX(4), y: yOffset,
-		type: 'constructor',
-		label: 'Build Query',
-		meta: { fields, query: queryTemplate },
+		meta: { method: httpMethod, endpoint, fields },
 	};
 	const embeddedDb: ProcessNodeDef = {
-		id: `${prefix}__embedded-db`, x: columnX(5), y: yOffset,
+		id: `${prefix}__embedded-db`, x: columnX(4), y: yOffset,
 		type: 'embedded-db',
 		label: storePurpose === 'write' ? 'Write' : 'Read',
-		sublabel: '127.0.0.1',
-	};
-	const onResponse: ProcessNodeDef = {
-		id: `${prefix}__on-response`, x: columnX(6), y: yOffset,
-		type: 'event', label: 'On Response',
-		sublabel: storePurpose === 'write' ? 'write_ack' : 'query_response',
+		sublabel: ackPurpose,
+		meta: { fields, query: queryTemplate },
 	};
 	const sendOk: ProcessNodeDef = {
-		id: `${prefix}__send-ok`, x: columnX(7), y: yOffset,
+		id: `${prefix}__send-ok`, x: columnX(6), y: yOffset,
 		type: 'ok', label: 'Send 200 OK',
 		sublabel: '→ original sender',
 	};
-	const relay: ProcessNodeDef = {
-		id: `${prefix}__relay`, x: columnX(2), y: relayYFromRow(yOffset),
-		type: 'relay', label: '',
-	};
 
-	const nodes: ProcessNodeDef[] = [
-		trigger, splitter, builder, embeddedDb, onResponse, sendOk, relay,
-	];
+	const nodes: ProcessNodeDef[] = [trigger, embeddedDb, sendOk];
 
-	// Connection list. Indices are referenced by `segment.connectionIndices`
-	// to drive live-dot animation. Field connections (splitter → constructor)
-	// are parallel: one per field. The dot follows only the first one for
-	// Phase 1; the rest are visual decoration showing the multi-field shape.
-	// Phase 4 (segment-model split + recombination) will animate them properly.
 	const connections: ProcessConnectionDef[] = [];
 
-	connections.push({ from: SHARED_QUEUE_ID, to: trigger.id,  dotType: 'packet' }); // 0: queue → trigger
-	connections.push({ from: trigger.id,      to: splitter.id, dotType: 'packet' }); // 1: trigger → splitter
+	connections.push({ from: SHARED_QUEUE_ID, to: trigger.id, dotType: 'packet' }); // 0
 
-	// One parallel "fields" connection per field.
-	const firstFieldConnIdx = connections.length;                                      // 2
+	const firstFieldConnIdx = connections.length;                                    // 1
 	for (let i = 0; i < fields.length; i++) {
 		connections.push({
-			from: splitter.id, to: builder.id,
+			from: trigger.id, to: embeddedDb.id,
 			dotType: 'fields',
 			fromPort: `right-${i}`,
 			toPort: `left-${i}`,
 		});
 	}
 
-	const buildToDbIdx = connections.length;
-	connections.push({ from: builder.id,    to: embeddedDb.id, dotType: 'query' });
-	const dbToOnRespIdx = connections.length;
-	connections.push({ from: embeddedDb.id, to: onResponse.id, dotType: 'response', dashed: true });
-	const onRespToOkIdx = connections.length;
-	connections.push({ from: onResponse.id, to: sendOk.id,     dotType: 'response' });
-	const okToRelayIdx = connections.length;
-	connections.push({ from: sendOk.id,     to: relay.id,      dotType: 'response' });
-	const relayToAdapterIdx = connections.length;
-	connections.push({ from: relay.id, to: SHARED_ADAPTER_ID,  dotType: 'response', toPort: 'bottom' });
+	const dbToOkIdx = connections.length;
+	connections.push({ from: embeddedDb.id, to: sendOk.id, dotType: 'response' });
 
-	// Spine = the connection sequence the live dot traverses. Skip parallel
-	// field connections except the first one.
+	// Spine: trigger→db (first field lane), db→ok. The queue→trigger
+	// wire is intentionally NOT in the segment — it represents the
+	// packet sitting in the queue waiting to be picked up, not compute
+	// work. The segment's `totalCost` covers cycles burned at trigger
+	// and beyond.
 	const segmentConnections = [
-		0,                  // shared-queue → trigger
-		1,                  // trigger → splitter
-		firstFieldConnIdx,  // splitter → constructor (one of the field lanes)
-		buildToDbIdx,
-		dbToOnRespIdx,
-		onRespToOkIdx,
-		okToRelayIdx,
-		relayToAdapterIdx,
+		firstFieldConnIdx,  // trigger → embedded-db (one of the field lanes)
+		dbToOkIdx,
 	];
 
-	// Fan-out: while the spine dot is on the splitter→constructor lane,
-	// also render sister dots on the other field lanes. The dots recombine
-	// once progress passes through the constructor.
 	const sisterConnectionIndices: number[] = [];
 	for (let i = 1; i < fields.length; i++) {
 		sisterConnectionIndices.push(firstFieldConnIdx + i);
 	}
 	const fanOuts: FanOutDef[] = sisterConnectionIndices.length > 0
 		? [{
-			spineConnectionPosition: 2, // index of firstFieldConnIdx in segmentConnections
+			spineConnectionPosition: 0, // firstFieldConnIdx is now position 0 in the spine
 			sisterConnectionIndices,
 		}]
 		: [];
+
+	// Phase ranges only when the simulation will actually run multi-
+	// phase (real DB edge → task hibernates parse→waiting→respond).
+	// Total CPU cycles charged on the server for this rule. Two segments
+	// when the DB is reached over a real edge (Moonberry Pi):
+	//   segment 1 (parse phase)   = parseRequest        — trigger work
+	//   segment 2 (respond phase) = processDbResponse + buildResponse
+	// totalling 8 cycles. The DB op itself runs on the DB node and is
+	// accounted there, not folded into the server's segment.
+	//
+	// When the rule falls back to the synchronous handleLoopback path
+	// (no real edge), only segment 1 burns cycles on the server (the
+	// embedded store + response synthesis happen inline without further
+	// cycle accounting).
+	const totalCost = multiPhase
+		? COMPUTE_COSTS.parseRequest
+			+ COMPUTE_COSTS.processDbResponse
+			+ COMPUTE_COSTS.buildResponse
+		: COMPUTE_COSTS.parseRequest;
 
 	const segments: SegmentDef[] = [
 		{
 			index: 0,
 			connectionIndices: segmentConnections,
 			fanOuts,
-			totalCost:
-				COMPUTE_COSTS.parseRequest +
-				COMPUTE_COSTS.embeddedStoreOp +
-				COMPUTE_COSTS.buildResponse,
+			totalCost,
 		},
 	];
 
@@ -333,23 +318,17 @@ function buildDirectResponsePipeline(
 		id: `${prefix}__send-ok`, x: columnX(2), y: yOffset,
 		type: 'ok', label: 'Send 200 OK', sublabel: '→ original sender',
 	};
-	const relay: ProcessNodeDef = {
-		id: `${prefix}__relay`, x: columnX(1), y: relayYFromRow(yOffset),
-		type: 'relay', label: '',
-	};
 
-	const nodes = [trigger, sendOk, relay];
+	const nodes = [trigger, sendOk];
 	const connections: ProcessConnectionDef[] = [
-		{ from: SHARED_ADAPTER_ID, to: trigger.id, dotType: 'packet' },
-		{ from: trigger.id,        to: sendOk.id,  dotType: 'response' },
-		{ from: sendOk.id,         to: relay.id,   dotType: 'response' },
-		{ from: relay.id, to: SHARED_ADAPTER_ID,   dotType: 'response', toPort: 'bottom' },
+		{ from: SHARED_QUEUE_ID, to: trigger.id, dotType: 'packet' },
+		{ from: trigger.id,      to: sendOk.id,  dotType: 'response' },
 	];
 
 	const segments: SegmentDef[] = [
 		{
 			index: 0,
-			connectionIndices: [0, 1, 2, 3],
+			connectionIndices: [0, 1],
 			totalCost: COMPUTE_COSTS.parseRequest + COMPUTE_COSTS.buildResponse,
 		},
 	];
@@ -386,25 +365,19 @@ function buildExternalDbPipeline(
 		id: `${prefix}__send-ok`, x: columnX(4), y: yOffset,
 		type: 'ok', label: 'Send 200 OK',
 	};
-	const relay: ProcessNodeDef = {
-		id: `${prefix}__relay`, x: columnX(1), y: relayYFromRow(yOffset),
-		type: 'relay', label: '',
-	};
 
-	const nodes = [trigger, sendQuery, onResponse, sendOk, relay];
+	const nodes = [trigger, sendQuery, onResponse, sendOk];
 	const connections: ProcessConnectionDef[] = [
-		{ from: SHARED_ADAPTER_ID, to: trigger.id,    dotType: 'packet' },
-		{ from: trigger.id,        to: sendQuery.id,  dotType: 'packet' },
-		{ from: sendQuery.id,      to: onResponse.id, dotType: 'query', dashed: true },
-		{ from: onResponse.id,     to: sendOk.id,     dotType: 'response' },
-		{ from: sendOk.id,         to: relay.id,      dotType: 'response' },
-		{ from: relay.id, to: SHARED_ADAPTER_ID,      dotType: 'response', toPort: 'bottom' },
+		{ from: SHARED_QUEUE_ID, to: trigger.id,    dotType: 'packet' },
+		{ from: trigger.id,      to: sendQuery.id,  dotType: 'packet' },
+		{ from: sendQuery.id,    to: onResponse.id, dotType: 'query', dashed: true },
+		{ from: onResponse.id,   to: sendOk.id,     dotType: 'response' },
 	];
 
 	const segments: SegmentDef[] = [
 		{
 			index: 0,
-			connectionIndices: [0, 1, 2, 3, 4, 5],
+			connectionIndices: [0, 1, 2, 3],
 			totalCost:
 				COMPUTE_COSTS.parseRequest +
 				COMPUTE_COSTS.serializeQuery +

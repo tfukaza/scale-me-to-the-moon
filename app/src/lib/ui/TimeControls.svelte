@@ -10,9 +10,9 @@
 
 	const speeds = [
 		{ scale: 0, icon: Pause, label: 'Pause' },
-		{ scale: 1, icon: Play, label: '1×' },
-		{ scale: 4, icon: FastForward, label: '4×' },
-		{ scale: 16, icon: ChevronsRight, label: '16×' },
+		{ scale: 0.25, icon: Play, label: '0.25×' },
+		{ scale: 1, icon: FastForward, label: '1×' },
+		{ scale: 4, icon: ChevronsRight, label: '4×' },
 	];
 </script>
 

@@ -9,7 +9,7 @@
  * so it can be parameterized per container type. The pure functions here
  * are unit-testable without Pixi.
  *
- * See docs/TODO-rendering-framework.md "ContainerNode + slots" — `flow-rows`
+ * See docs/game/rendering-framework.md "ContainerNode + slots" — `flow-rows`
  * is one of the slot layout strategies the framework offers.
  */
 

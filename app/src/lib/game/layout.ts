@@ -12,7 +12,7 @@ import type { NodeType } from './types';
  * scenarios so port placement (e.g. the boundary 10.0.0.2 adapter) can be
  * declared up front instead of overridden per-frame.
  *
- * See docs/TODO-rendering-framework.md.
+ * See docs/game/rendering-framework.md.
  */
 export const CONTAINER_HEADER_H = 32;
 export const PIPELINE_BOTTOM_RESERVE = 200;

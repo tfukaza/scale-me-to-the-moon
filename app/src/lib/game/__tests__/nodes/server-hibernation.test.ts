@@ -1,6 +1,6 @@
 /**
  * Verifies the external-DB hibernation behavior described in
- * docs/compute-model.md §"What Consumes CPU vs What Doesn't":
+ * docs/game/infrastructure.md §"What Consumes CPU vs What Doesn't":
  *
  *   | Activity                        | Sync thread          | Async coroutine     |
  *   | Waiting for DB response         | Consumes cycles      | Does NOT consume    |
@@ -93,7 +93,7 @@ function tickUntilEmit(node: ServerNode, edges: EdgeDef[], maxFrames = 200): Ret
 	return [];
 }
 
-describe('External DB hibernation (per docs/compute-model.md)', () => {
+describe('External DB hibernation (per docs/game/infrastructure.md)', () => {
 	it('async mode: task stays in the engine as "suspended" while awaiting the DB', () => {
 		const node = new ServerNode(makeServerDef());
 		const edges = makeEdges();

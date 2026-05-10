@@ -11,7 +11,7 @@
 import type { RequestType } from '../game/types';
 import type { MockBackend } from './MockBackend';
 import type {
-	AgentBackend, ClickListener,
+	AgentBackend, ClickListener, RequestSentListener,
 } from './agent-types';
 import type { RequestBridge } from './bridge';
 import { logEvent } from '../dev/event-log';
@@ -32,6 +32,10 @@ export class NetworkFrontend implements AgentBackend {
 
 	onClick(listener: ClickListener): () => void {
 		return this.bridge.onClick(listener);
+	}
+
+	onRequestSent(listener: RequestSentListener): () => void {
+		return this.bridge.onRequestSent(listener);
 	}
 
 	register(agent_id: string, _now: number, args: { username: string; password: string }) {

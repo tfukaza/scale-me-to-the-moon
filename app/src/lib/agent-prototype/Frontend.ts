@@ -6,6 +6,7 @@
 import type { MockBackend, Result } from './MockBackend';
 import type {
 	ButtonName, ButtonClick, ClickListener, RequestHandle, AgentBackend,
+	RequestSent, RequestSentListener,
 } from './agent-types';
 
 // Re-export the shared types so existing import sites keep working.
@@ -13,6 +14,7 @@ export type { ButtonName, ButtonClick, ClickListener, AgentBackend, RequestHandl
 
 export class SyncFrontend implements AgentBackend {
 	private listeners: ClickListener[] = [];
+	private sentListeners: RequestSentListener[] = [];
 	private nextId: number = 0;
 
 	constructor(private backend: MockBackend) {}
@@ -22,6 +24,17 @@ export class SyncFrontend implements AgentBackend {
 		return () => {
 			this.listeners = this.listeners.filter((l) => l !== listener);
 		};
+	}
+
+	onRequestSent(listener: RequestSentListener): () => void {
+		this.sentListeners.push(listener);
+		return () => {
+			this.sentListeners = this.sentListeners.filter((l) => l !== listener);
+		};
+	}
+
+	private emitSent(sent: RequestSent): void {
+		for (const l of this.sentListeners) l(sent);
 	}
 
 	private emit(click: ButtonClick): void {
@@ -36,11 +49,15 @@ export class SyncFrontend implements AgentBackend {
 		summaryFor: (r: Result<T>) => string,
 		result: Result<T>,
 	): RequestHandle<T> {
+		const requestId = `sync-${this.nextId++}`;
 		const handle: RequestHandle<T> = {
-			button, requestId: `sync-${this.nextId++}`,
+			button, requestId,
 			agentId, args, issuedAt: now,
 			resolved: true, result,
 		};
+		// Sync mode collapses send + complete into one tick; fire both anyway so
+		// downstream listeners see a consistent event sequence.
+		this.emitSent({ timestamp: now, agent_id: agentId, button, requestId });
 		this.emit({
 			timestamp: now, agent_id: agentId, button, args,
 			ok: result.ok, latency_ms: result.latency_ms,
