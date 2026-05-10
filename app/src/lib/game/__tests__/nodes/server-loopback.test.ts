@@ -229,20 +229,26 @@ describe('ServerNode -- embedded loopback', () => {
 		expect(pool!.used).toBe(0);
 	});
 
-	it('loopback uses embedded segment cost (parse + storeOp + buildResponse)', () => {
-		// With cpuSpeed = 1000 and 100ms per frame, budget per frame is 100 cycles.
-		// Embedded cost is 4 + 1 + 2 = 7 cycles, so it should finish in 1 frame.
-		// Standard external cost (direct mode) is 4 + 3 = 7 cycles for parse only,
-		// so that path also finishes quickly — but the relevant assertion is that
-		// the loopback task DOES finish, not hibernate.
+	it('loopback uses embedded segment cost (parse + storeOp + buildResponse), no hibernation', () => {
+		// Loopback path walks queue → trigger (4 cycles) → db (1
+		// cycle, embedded store op runs inline) → ok (2 cycles) → done.
+		// Total compute = 7 cycles. With the walker driving timing,
+		// per-entity hops happen one-per-tick rather than collapsed
+		// into a single tick, but the key invariant is the same: the
+		// task completes within a few ticks, never hibernates, never
+		// transitions to a `waiting` state.
 		const node = new ServerNode(makeServerDef());
 		const edges = makeEdges();
 
 		node.acceptPacket(makeRequestPacket());
-		const results = node.computeTick(100, edges);
+		const results = tickUntilEmit(node, edges);
 
-		expect(results.length).toBe(1);
-		// Single tick complete -- no hibernation, no waiting phase
+		expect(results.length).toBeGreaterThanOrEqual(1);
+		expect(results[0].meta.purpose).toBe('response');
+		// No suspended visitors at any point — loopback never parks.
+		expect(node.compute.suspendedTaskCount).toBe(0);
+		// Drain remaining ticks; task should fully exit the walker.
+		for (let i = 0; i < 10; i++) node.computeTick(100, edges);
 		expect(node.compute.taskCount).toBe(0);
 	});
 

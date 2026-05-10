@@ -154,19 +154,26 @@ describe('ServerNode -- routing', () => {
 	});
 
 	it('response rule sets httpStatus = 200', () => {
-		const node = new ServerNode(makeServerDef());
+		// Real round-trip: admit a request, drain its parse phase to
+		// emit the DB query, ack the DB, drain the respond phase to
+		// emit the HTTP response. The response rule applies and
+		// httpStatus defaults to 200.
+		const node = new ServerNode(makeServerDef({ cpuSpeed: 1000 }));
 		const edges = makeEdges();
 
-		// Feed a query_response to trigger the respond phase
+		node.acceptPacket(makeRequestPacket({ userRequestId: 'ur-rt' }));
+		// Drain parse phase + DB dispatch.
+		tickUntilEmit(node, edges);
+
+		// DB ack arrives.
 		const dbResponse = makeRequestPacket({
-			userRequestId: 'ur-standalone',
+			userRequestId: 'ur-rt',
 			purpose: 'query_response',
 			sourceEdgeId: 'e-server-db',
 		});
 		node.acceptPacket(dbResponse);
 
 		const results = tickUntilEmit(node, edges);
-
 		expect(results.length).toBeGreaterThanOrEqual(1);
 		const emit = results[0];
 		expect(emit.meta.purpose).toBe('response');
@@ -199,29 +206,23 @@ describe('ServerNode -- compute model', () => {
 		expect(results[0].meta.purpose).toBe('query');
 	});
 
-	it('acceptPacket with query_response (standalone) creates respond-phase task', () => {
+	it('acceptPacket with query_response (standalone) is dropped', () => {
+		// With the walker as sim source-of-truth, a DB response that
+		// has no in-flight visitor parked at db has nowhere to go —
+		// the original request already timed out / was dropped, so the
+		// reply is a no-op. The old ComputeEngine fallback that
+		// created a respond-phase task on the fly was wasted CPU; the
+		// walker just refuses the orphaned ack.
 		const node = new ServerNode(makeServerDef({ cpuSpeed: 1000 }));
-		const edges = makeEdges();
 
-		// Send a standalone query_response (no prior parse phase waiting for it).
-		// This simulates a DB response arriving for a request that already timed
-		// out or was dropped. handleDbResponse falls through to creating a new task.
 		const dbResponse = makeRequestPacket({
-			userRequestId: 'ur-standalone-resp',
+			userRequestId: 'ur-orphan',
 			purpose: 'query_response',
 			sourceEdgeId: 'e-server-db',
 		});
 		const accepted = node.acceptPacket(dbResponse);
-		expect(accepted).toBe(true);
-
-		// A respond-phase task should now exist in the compute engine
-		expect(node.compute.taskCount).toBe(1);
-
-		// Tick until the respond phase completes and emits an HTTP response
-		const respondResults = tickUntilEmit(node, edges);
-		expect(respondResults.length).toBeGreaterThanOrEqual(1);
-		expect(respondResults[0].meta.purpose).toBe('response');
-		expect(respondResults[0].meta.httpStatus).toBe(200);
+		expect(accepted).toBe(false);
+		expect(node.compute.taskCount).toBe(0);
 	});
 
 	it('pool.used increments on query/write emit', () => {

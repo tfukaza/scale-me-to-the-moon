@@ -90,8 +90,7 @@ describe('SimEntity universal application', () => {
 			expect(ad.capacity.linkSpeed).toBe(100);
 		}
 		const pkt = makePacket();
-		pkt.size = 50;
-		expect(ad.costFor(pkt)).toBe(50);
+		expect(ad.costFor(pkt)).toBe(pkt.size);
 	});
 
 	it('network Link is SimEntity-shaped: link capacity derived from propagation', () => {
