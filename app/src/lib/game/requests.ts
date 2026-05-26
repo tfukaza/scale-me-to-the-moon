@@ -56,8 +56,12 @@ export class RequestTracker {
 		return req;
 	}
 
-	/** Mark a request as fulfilled and compute latency */
-	fulfill(userRequestId: string, profiles: UserProfile[]): void {
+	/**
+	 * Mark a request as fulfilled and compute latency. Returns the request
+	 * (with `latencyAcceptable` resolved) so the caller can fold the outcome
+	 * into per-user satisfaction; returns null if it wasn't a fresh fulfill.
+	 */
+	fulfill(userRequestId: string, profiles: UserProfile[]): UserRequest | null {
 		const req = this.requests.find((r) => r.id === userRequestId);
 		if (req && req.state === 'waiting') {
 			req.state = 'fulfilled';
@@ -74,7 +78,9 @@ export class RequestTracker {
 					this.totalBadLatency++;
 				}
 			}
+			return req;
 		}
+		return null;
 	}
 
 	/**

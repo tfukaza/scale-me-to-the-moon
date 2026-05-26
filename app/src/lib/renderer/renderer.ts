@@ -9,6 +9,8 @@ import { deriveProcessGraph } from '../game/process-graph';
 import { ProcessRenderer } from './process-renderer';
 import type { LiveTaskState } from './process-renderer-types';
 import { InternetBoxRenderer } from './internet-box-renderer';
+import { UserPopulationRenderer } from './user-population-renderer';
+import type { UserPopulationMember } from '../game/users';
 import { AdapterNode, ADAPTER_RADIUS, type AdapterSnapshot } from './visuals/adapter-node';
 import { PerimeterMount } from './visuals/perimeter-mount';
 import { Canvas } from './framework/canvas';
@@ -168,6 +170,7 @@ export class GameRenderer {
 	private serverTriggerLookups: Map<string, Map<string, string>> = new Map();
 	/** InternetBoxRenderer for an internet node with a containerSize. */
 	private internetBoxRenderer: InternetBoxRenderer | null = null;
+	private userPopulationRenderer: UserPopulationRenderer | null = null;
 	private edgeContainer: Container = new Container();
 	private portGraphics: Container = new Container();
 	private portContainers: Map<string, Container> = new Map();
@@ -462,7 +465,42 @@ export class GameRenderer {
 	private recomputePorts(): void {
 		this.portPositions = computePortPositions(this.sim.nodes, this.sim.edges);
 		this.resolveProxyPorts();
+		this.resolveBoundaryAdapterPorts();
 		this.recomputePaths();
+	}
+
+	/**
+	 * Terminate every network wire AT its node's ethernet (NIC) adapter.
+	 *
+	 * A boundary AdapterNode is auto-created for each non-loopback edge
+	 * endpoint on a container node (see `buildContainerAdapters`). Wherever
+	 * one exists, the wire's terminal must land on that draggable circle
+	 * rather than the bare box border — so we override the computed port
+	 * position with the adapter's live world position. This runs after
+	 * `resolveProxyPorts` so it also covers edges that opted into an
+	 * explicit `kind: 'proxy'` port (the boundary adapter is the single
+	 * source of truth for where a network wire ends).
+	 *
+	 * Keyed by `${nodeId}|${ip}` so a node with several NICs routes each
+	 * wire to its own adapter. Cheap pointer arithmetic; safe to re-run
+	 * every recompute (server drag, adapter drag, scenario load).
+	 */
+	private resolveBoundaryAdapterPorts(): void {
+		for (const edge of this.sim.edges) {
+			this.snapEndpointToBoundaryAdapter(edge.id, 'from', edge.from, edge.fromAdapterIp);
+			this.snapEndpointToBoundaryAdapter(edge.id, 'to', edge.to, edge.toAdapterIp);
+		}
+	}
+
+	private snapEndpointToBoundaryAdapter(
+		edgeId: string, end: 'from' | 'to', nodeId: string, ip: string,
+	): void {
+		const entry = this.boundaryAdapters.get(`${nodeId}|${ip}`);
+		if (!entry) return;
+		const node = this.sim.nodes.find((n) => n.id === nodeId);
+		if (!node) return;
+		const wp = entry.mount.worldPos({ x: node.x, y: node.y });
+		this.portPositions.set(`${edgeId}-${end}`, { x: wp.x, y: wp.y, side: entry.mount.side });
 	}
 
 	/**
@@ -1030,7 +1068,7 @@ export class GameRenderer {
 			if (edge.from === node.id) ip = edge.fromAdapterIp;
 			else if (edge.to === node.id) ip = edge.toAdapterIp;
 			if (!ip || isLoopback(ip)) continue;
-			if (!this.hasProxyPortFor(node, ip)) continue;
+			if (!this.needsBoundaryAdapter(node, ip)) continue;
 			if (!boundaryIps.includes(ip)) boundaryIps.push(ip);
 		}
 		const boundaryDefaults = this.spreadAlongLeftEdge(boundaryIps.length, hw, hh, headerH, pipelineH, node.type);
@@ -1100,14 +1138,14 @@ export class GameRenderer {
 				container.addChild(ethernet.container);
 				ethernet.recompute();
 				this.edgeLinks.set(edge.id, ethernet);
-			} else if (this.hasProxyPortFor(node, attachedIp)) {
+			} else if (this.needsBoundaryAdapter(node, attachedIp)) {
 				// External adapter — a draggable AdapterNode pinned to the
 				// container's perimeter via a framework PerimeterMount.
-				// Materialised only when this attached IP is the target of
-				// a `kind: 'proxy'` port on this node: the boundary adapter
-				// is the visual face of a proxy port, so without one the
-				// container's wire endpoint is just a regular port and
-				// shouldn't be draggable.
+				// Auto-materialised for EVERY non-loopback network edge that
+				// lands on this container: the edge's adapter fields (ip /
+				// speed / buffer) ARE a NIC, so its visual is derived from
+				// the edge, never hand-declared. The wire is snapped onto
+				// this circle in `resolveBoundaryAdapterPorts`.
 				const defaultPos = boundaryDefaultByIp.get(attachedIp)
 					?? { x: -hw, y: 0 };
 				const key = `${node.id}|${attachedIp}`;
@@ -1167,21 +1205,28 @@ export class GameRenderer {
 	}
 
 	/**
-	 * Does this container declare a `kind: 'proxy'` port for the given
-	 * adapter IP? Port ids follow the convention `<dir>@<ip>` (e.g.
-	 * `'in@10.0.0.2'`), so we match against the IP suffix.
+	 * Does this edge endpoint require an ethernet (NIC) adapter circle?
+	 *
+	 * THE RULE — and the whole point of deriving adapters from edges: any
+	 * non-loopback network edge that lands on a container node gets a NIC,
+	 * automatically. You cannot wire a server to the internet (or a LAN)
+	 * and forget the adapter, because the adapter isn't something you
+	 * declare — it's the visual face of the edge's own adapter fields
+	 * (ip / speed / buffer), which every edge already carries.
+	 *
+	 * Two endpoints are excluded:
+	 *  - Loopback (127.0.0.1): rendered as an interior adapter, not a
+	 *    perimeter NIC — localhost has no physical network interface.
+	 *  - The Internet container: it's the abstract "cloud" / traffic
+	 *    source and shows no NIC of its own; the NIC belongs to whatever
+	 *    machine connects TO it.
 	 */
-	private hasProxyPortFor(
+	private needsBoundaryAdapter(
 		node: import('../game/types').NodeDef, ip: string,
 	): boolean {
-		if (!node.ports) return false;
-		for (const [portId, spec] of Object.entries(node.ports)) {
-			if (spec.kind !== 'proxy') continue;
-			const at = portId.indexOf('@');
-			if (at < 0) continue;
-			if (portId.slice(at + 1) === ip) return true;
-		}
-		return false;
+		if (ip === '127.0.0.1') return false;
+		if (node.type === 'internet') return false;
+		return true;
 	}
 
 	/** True if any boundary adapter has been mounted for this server. */
@@ -1400,26 +1445,51 @@ export class GameRenderer {
 			try { this.internetBoxRenderer.destroy(); } catch (e) { console.warn('internet-box destroy', e); }
 			this.internetBoxRenderer = null;
 		}
-		const internet = this.sim.nodes.find((n) => n.type === 'internet' && n.containerSize);
-		if (!internet) return;
-		// Phase 5.2: prefer the internet's `body` slot. Falls back to the
-		// full interior if the schema didn't declare a body slot.
-		const bodySlot = this.getNodeSlot(internet.id, 'body');
-		const parent = bodySlot?.container ?? this.nodeInteriors.get(internet.id)?.container;
-		const bounds = bodySlot
-			? { width: bodySlot.bounds.width, height: bodySlot.bounds.height }
-			: (() => {
-				const i = this.nodeInteriors.get(internet.id);
-				return i ? { width: i.width, height: i.height } : null;
-			})();
-		if (!parent || !bounds) return;
+		const slot = this.resolveInternetBodySlot();
+		if (!slot) return;
 		this.internetBoxRenderer = new InternetBoxRenderer(
-			parent,
+			slot.parent,
 			this.app.ticker,
 			agentSim,
 			frontend,
-			bounds,
+			slot.bounds,
 		);
+	}
+
+	/**
+	 * Mount the user-population renderer (emoji faces) on the internet node
+	 * for UserManager-driven scenarios. The non-agent counterpart to
+	 * `mountInternetBoxRenderer` — same slot, same lifecycle. Idempotent.
+	 */
+	mountUserPopulationRenderer(getSnapshot: () => UserPopulationMember[]): void {
+		if (this.userPopulationRenderer) {
+			try { this.userPopulationRenderer.destroy(); } catch (e) { console.warn('user-pop destroy', e); }
+			this.userPopulationRenderer = null;
+		}
+		const slot = this.resolveInternetBodySlot();
+		if (!slot) return;
+		this.userPopulationRenderer = new UserPopulationRenderer(
+			slot.parent,
+			this.app.ticker,
+			getSnapshot,
+			slot.bounds,
+		);
+	}
+
+	/**
+	 * Resolve the internet node's `body` slot Container + bounds (falls back
+	 * to the full interior). Shared by the agent grid and user-population
+	 * renderers so both mount into the same region.
+	 */
+	private resolveInternetBodySlot(): { parent: Container; bounds: { width: number; height: number } } | null {
+		const internet = this.sim.nodes.find((n) => n.type === 'internet' && n.containerSize);
+		if (!internet) return null;
+		const bodySlot = this.getNodeSlot(internet.id, 'body');
+		const parent = bodySlot?.container ?? this.nodeInteriors.get(internet.id)?.container;
+		if (!parent) return null;
+		if (bodySlot) return { parent, bounds: { width: bodySlot.bounds.width, height: bodySlot.bounds.height } };
+		const i = this.nodeInteriors.get(internet.id);
+		return i ? { parent, bounds: { width: i.width, height: i.height } } : null;
 	}
 
 	/**
@@ -2116,6 +2186,10 @@ export class GameRenderer {
 		if (this.internetBoxRenderer) {
 			try { this.internetBoxRenderer.destroy(); } catch (e) { console.warn('internet-box destroy', e); }
 			this.internetBoxRenderer = null;
+		}
+		if (this.userPopulationRenderer) {
+			try { this.userPopulationRenderer.destroy(); } catch (e) { console.warn('user-pop destroy', e); }
+			this.userPopulationRenderer = null;
 		}
 		this.app.stage.removeChildren();
 	}

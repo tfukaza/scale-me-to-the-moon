@@ -1,18 +1,20 @@
 import type { ScenarioDef } from '../types';
+import { guestbookScenario } from './guestbook';
 import { basicBlogScenario } from './basic-blog';
 import { basicBlogScenario as intermediateBlogScenario } from './intermediate-blog';
 import { blogPlatformScenario } from './blog-platform';
 
 export const SCENARIOS: ScenarioDef[] = [
+	guestbookScenario,
 	basicBlogScenario,
 	intermediateBlogScenario,
 	blogPlatformScenario,
 ];
 
 export function getScenario(id: string): ScenarioDef {
-	return SCENARIOS.find((s) => s.id === id) ?? basicBlogScenario;
+	return SCENARIOS.find((s) => s.id === id) ?? guestbookScenario;
 }
 
-export const DEFAULT_SCENARIO_ID = 'moonberry-pi';
+export const DEFAULT_SCENARIO_ID = 'guestbook';
 
-export { basicBlogScenario, intermediateBlogScenario, blogPlatformScenario };
+export { guestbookScenario, basicBlogScenario, intermediateBlogScenario, blogPlatformScenario };

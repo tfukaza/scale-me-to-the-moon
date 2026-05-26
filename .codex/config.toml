@@ -1,0 +1,6 @@
+[mcp_servers.moonberry-dev]
+args = ["tools/mcp/server.mjs"]
+command = "node"
+
+[mcp_servers.moonberry-dev.env]
+MCP_DEV_PORT = "8765"

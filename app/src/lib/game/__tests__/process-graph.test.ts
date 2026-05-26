@@ -31,8 +31,12 @@ describe('deriveProcessGraph — Moonberry Pi (basic-blog)', () => {
 		expect(fetchPostPipe.trigger).toEqual({ httpMethod: 'GET', endpoint: '/api/posts' });
 	});
 
-	it('builds a single-segment loopback shape with fields fanning trigger → embedded-db', () => {
-		expect(publishPostPipe.segments.length).toBe(1);
+	it('builds a two-segment loopback shape (parse + respond) with fields fanning trigger → embedded-db', () => {
+		// Moonberry Pi has a real DB edge → two compute segments
+		// hibernating across the DB hop. Sync handleLoopback fallback
+		// (no real edge) collapses to one segment; that's covered
+		// elsewhere.
+		expect(publishPostPipe.segments.length).toBe(2);
 
 		// 3 nodes per pipeline: trigger (carries fields), embedded-db
 		// (absorbs Build Query template + On Response sublabel), ok.
@@ -114,13 +118,17 @@ describe('deriveProcessGraph — Moonberry Pi (basic-blog)', () => {
 		expect(queryDb.label).toBe('Read');
 	});
 
-	it('every segment costs parseRequest + processDbResponse + buildResponse (= 8 cycles total across the two compute phases)', () => {
-		// Moonberry Pi has a real DB edge → two-segment process model:
-		//   segment 1 (parse)   = parseRequest        = 4
-		//   segment 2 (respond) = processDbResponse + buildResponse = 4
-		// Embedded store op cost lives on the DB node, not the server.
+	it('splits each pipeline into two compute segments — parseRequest (segment 0) and processDbResponse + buildResponse (segment 1)', () => {
+		// Moonberry Pi has a real DB edge → two-segment process model.
+		// The two segments compete for vHz separately: segment 0 burns
+		// while parsing the request, the task hibernates while the DB
+		// op runs off-CPU, then segment 1 burns processing the return
+		// + building the 200 OK. Embedded store op cost lives on the
+		// DB node, not the server.
 		for (const p of pipelines) {
-			expect(p.segments[0].totalCost).toBe(8);
+			expect(p.segments).toHaveLength(2);
+			expect(p.segments[0].totalCost).toBe(4); // parseRequest
+			expect(p.segments[1].totalCost).toBe(4); // processDbResponse + buildResponse
 		}
 	});
 
@@ -131,18 +139,17 @@ describe('deriveProcessGraph — Moonberry Pi (basic-blog)', () => {
 	// the replacement coverage (constant per-link traversal time;
 	// parked nodes; resume-from-waiting).
 
-	it('write segment spine starts at trigger→db and skips parallel field connections except the first', () => {
-		const seg = publishPostPipe.segments[0];
-
+	it('segment 0 spine = trigger→db (first field lane); segment 1 spine = db→ok', () => {
 		// Total connections in a write pipeline:
 		// queue→trigger, 4 field lanes (trigger→db), db→ok = 6.
 		expect(publishPostPipe.connections.length).toBe(6);
 
-		// Spine excludes queue→trigger (queue residency, not compute work).
-		// Just trigger→db (first field lane) and db→ok = 2 indices.
-		expect(seg.connectionIndices.length).toBe(2);
-		expect(seg.connectionIndices[0]).toBe(1); // trigger→db (first field lane)
-		expect(seg.connectionIndices[1]).toBe(5); // db→ok
+		const [parseSeg, respondSeg] = publishPostPipe.segments;
+		// Segment 0 (parse): just the first trigger→db field lane;
+		// the other 3 field lanes are sister fan-outs, not spine.
+		expect(parseSeg.connectionIndices).toEqual([1]);
+		// Segment 1 (respond): the db→ok wire.
+		expect(respondSeg.connectionIndices).toEqual([5]);
 	});
 
 	it('positions pipelines in stacked rows (8 distinct y bands)', () => {

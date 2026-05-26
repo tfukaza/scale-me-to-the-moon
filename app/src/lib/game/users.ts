@@ -7,6 +7,7 @@ import { RequestTracker } from './requests';
 
 /** Runtime state for a single user instance */
 interface UserInstance {
+	id: string;
 	profileId: string;
 	name: string;
 	profile: UserProfile;
@@ -14,6 +15,33 @@ interface UserInstance {
 	burstRemaining: number;
 	activeSequence: ActiveSequence | null;
 	lastWrittenKey: string | null;
+	/**
+	 * Happiness 0–100. Starts content; climbs on fast responses, dips when
+	 * responses are slow (over the profile's latencyTolerance), and drops
+	 * hard on a timeout. Drives the user's emoji face. This is sim state —
+	 * the renderer only reads the snapshot (see CLAUDE.md: sim owns state).
+	 */
+	satisfaction: number;
+	/** Latched once satisfaction bottoms out; clears with hysteresis. */
+	churned: boolean;
+	/** gameTime (inflated ms) of this user's most recent request emission. */
+	lastEmitAt: number;
+}
+
+/**
+ * One member of the internet node's user population. A fresh, fully-aggregated
+ * view the renderer consumes each frame — no live references into UserManager.
+ */
+export interface UserPopulationMember {
+	id: string;
+	name: string;
+	profileId: string;
+	/** 0–100 happiness, drives the face bucket. */
+	satisfaction: number;
+	/** True when the user has given up (face shows a tombstone). */
+	churned: boolean;
+	/** Inflated game-ms since this user last fired a request (for an activity pulse). */
+	msSinceEmit: number;
 }
 
 interface ActiveSequence {
@@ -50,11 +78,23 @@ export class UserManager {
 	private gameTime: number = 0;
 	private static readonly RPS_WINDOW_MS = 8000;
 
+	/** Name → instance, for O(1) outcome attribution from request results. */
+	private instancesByName: Map<string, UserInstance> = new Map();
+
+	// ─── Satisfaction model (sim-owned) ───
+	private static readonly SAT_START = 100;
+	private static readonly SAT_RECOVER_OK = 6;       // fast, in-tolerance response
+	private static readonly SAT_PENALTY_SLOW = 12;    // served, but over tolerance
+	private static readonly SAT_PENALTY_TIMEOUT = 30; // user waited and got nothing
+	private static readonly CHURN_AT = 0;
+	private static readonly UNCHURN_ABOVE = 35;       // hysteresis so 💀 doesn't flicker
+
 	constructor(profiles: UserProfile[]) {
 		for (const profile of profiles) {
 			for (let i = 0; i < profile.count; i++) {
 				const name = profile.count > 1 ? `${profile.name} ${i + 1}` : profile.name;
-				this.instances.push({
+				const inst: UserInstance = {
+					id: `${profile.id}#${i}`,
 					profileId: profile.id,
 					name,
 					profile,
@@ -62,9 +102,55 @@ export class UserManager {
 					burstRemaining: 0,
 					activeSequence: null,
 					lastWrittenKey: null,
-				});
+					satisfaction: UserManager.SAT_START,
+					churned: false,
+					lastEmitAt: -Infinity,
+				};
+				this.instances.push(inst);
+				this.instancesByName.set(name, inst);
 			}
 		}
+	}
+
+	/**
+	 * Fold a completed request's outcome into its user's satisfaction.
+	 * Called by the Simulation when a request is fulfilled or times out;
+	 * `userName` is matched against the instance that issued it (agent-driven
+	 * requests carry names we don't own, so they harmlessly no-op).
+	 */
+	applyOutcome(userName: string, fulfilled: boolean, latencyAcceptable: boolean): void {
+		const inst = this.instancesByName.get(userName);
+		if (!inst) return;
+		if (fulfilled) {
+			inst.satisfaction += latencyAcceptable
+				? UserManager.SAT_RECOVER_OK
+				: -UserManager.SAT_PENALTY_SLOW;
+		} else {
+			inst.satisfaction -= UserManager.SAT_PENALTY_TIMEOUT;
+		}
+		inst.satisfaction = Math.max(0, Math.min(100, inst.satisfaction));
+		if (inst.satisfaction <= UserManager.CHURN_AT) inst.churned = true;
+		else if (inst.churned && inst.satisfaction >= UserManager.UNCHURN_ABOVE) inst.churned = false;
+	}
+
+	/**
+	 * Fresh, fully-aggregated snapshot of the user population for the
+	 * renderer. Allocates a new array each call — invoked once per frame by
+	 * the population renderer, never in a hot per-packet loop.
+	 */
+	getPopulationSnapshot(): UserPopulationMember[] {
+		const out: UserPopulationMember[] = [];
+		for (const inst of this.instances) {
+			out.push({
+				id: inst.id,
+				name: inst.name,
+				profileId: inst.profileId,
+				satisfaction: inst.satisfaction,
+				churned: inst.churned,
+				msSinceEmit: this.gameTime - inst.lastEmitAt,
+			});
+		}
+		return out;
 	}
 
 	/**
@@ -224,6 +310,7 @@ export class UserManager {
 		// Create tracked request
 		const timeout = stepDef?.latencyTolerance ?? inst.profile.timeout;
 		const req = tracker.create(requestId, type, inst.profileId, inst.name, timeout);
+		inst.lastEmitAt = this.gameTime;
 
 		// Track written key
 		if (httpMethod === 'POST' && dataKey) {

@@ -35,7 +35,7 @@ function makeEdge(overrides: Partial<EdgeDef> = {}): EdgeDef {
  * back-doors that would dictate latency from the outside).
  *
  * Reference propagation values from `link.ts`:
- *   loopback 5  | lan 100  | cdn-edge 600  | wan 1000  | internet 3500
+ *   loopback 5  | lan 100  | cdn-edge 600  | wan 1000  | internet 1750
  */
 function makeLinks(edges: EdgeDef[]): Map<string, Link> {
 	const map = new Map<string, Link>();
@@ -122,22 +122,22 @@ describe('PacketTransport — different link types', () => {
 		const transport = new PacketTransport();
 		transport.send(makePacket({ edgeId: 'slow' }));
 
-		// internet = 3500ms propagation
+		// internet = 1750ms propagation
 		const edges = [makeEdge({ id: 'slow', linkType: 'internet' })];
 		const links = makeLinks(edges);
 
-		transport.tick(1000, links);
+		transport.tick(500, links);
 		expect(transport.inFlightPackets.length).toBe(1);
-		expect(transport.inFlightPackets[0].progress).toBeCloseTo(1000 / 3500, 5);
+		expect(transport.inFlightPackets[0].progress).toBeCloseTo(500 / 1750, 5);
 
-		transport.tick(1000, links);
-		expect(transport.inFlightPackets.length).toBe(1);
-
-		transport.tick(1000, links);
+		transport.tick(500, links);
 		expect(transport.inFlightPackets.length).toBe(1);
 
-		// 4 × 1000 = 4000ms > 3500ms → arrives
-		const arrived = transport.tick(1000, links);
+		transport.tick(500, links);
+		expect(transport.inFlightPackets.length).toBe(1);
+
+		// 4 × 500 = 2000ms > 1750ms → arrives
+		const arrived = transport.tick(500, links);
 		expect(arrived.length).toBe(1);
 		expect(transport.inFlightPackets.length).toBe(0);
 	});

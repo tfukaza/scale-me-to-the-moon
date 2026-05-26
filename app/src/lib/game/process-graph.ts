@@ -244,54 +244,50 @@ function buildLoopbackPipeline(
 	const dbToOkIdx = connections.length;
 	connections.push({ from: embeddedDb.id, to: sendOk.id, dotType: 'response' });
 
-	// Spine: trigger→db (first field lane), db→ok. The queue→trigger
-	// wire is intentionally NOT in the segment — it represents the
-	// packet sitting in the queue waiting to be picked up, not compute
-	// work. The segment's `totalCost` covers cycles burned at trigger
-	// and beyond.
-	const segmentConnections = [
-		firstFieldConnIdx,  // trigger → embedded-db (one of the field lanes)
-		dbToOkIdx,
-	];
-
+	// Two compute segments per request when the DB is reached over a
+	// real edge (Moonberry Pi):
+	//   segment 0 (parse, trigger→db)        cost = parseRequest        = 4
+	//   segment 1 (respond, db→ok)           cost = processDbResponse +
+	//                                              buildResponse        = 4
+	// The two segments compete for vHz separately — segment 0 finishes,
+	// the task hibernates while the DB hop happens off-CPU, then a fresh
+	// task is resumed for segment 1. The queue→trigger wire is NOT in
+	// any segment; it represents queue residency, not compute work.
+	//
+	// When the rule falls back to the synchronous handleLoopback path
+	// (no real edge), the whole flow collapses into segment 0 and
+	// segment 1 doesn't exist on the server — embedded store + response
+	// synthesis happen inline.
 	const sisterConnectionIndices: number[] = [];
 	for (let i = 1; i < fields.length; i++) {
 		sisterConnectionIndices.push(firstFieldConnIdx + i);
 	}
-	const fanOuts: FanOutDef[] = sisterConnectionIndices.length > 0
-		? [{
-			spineConnectionPosition: 0, // firstFieldConnIdx is now position 0 in the spine
-			sisterConnectionIndices,
-		}]
+	const parseFanOuts: FanOutDef[] = sisterConnectionIndices.length > 0
+		? [{ spineConnectionPosition: 0, sisterConnectionIndices }]
 		: [];
 
-	// Phase ranges only when the simulation will actually run multi-
-	// phase (real DB edge → task hibernates parse→waiting→respond).
-	// Total CPU cycles charged on the server for this rule. Two segments
-	// when the DB is reached over a real edge (Moonberry Pi):
-	//   segment 1 (parse phase)   = parseRequest        — trigger work
-	//   segment 2 (respond phase) = processDbResponse + buildResponse
-	// totalling 8 cycles. The DB op itself runs on the DB node and is
-	// accounted there, not folded into the server's segment.
-	//
-	// When the rule falls back to the synchronous handleLoopback path
-	// (no real edge), only segment 1 burns cycles on the server (the
-	// embedded store + response synthesis happen inline without further
-	// cycle accounting).
-	const totalCost = multiPhase
-		? COMPUTE_COSTS.parseRequest
-			+ COMPUTE_COSTS.processDbResponse
-			+ COMPUTE_COSTS.buildResponse
-		: COMPUTE_COSTS.parseRequest;
-
-	const segments: SegmentDef[] = [
-		{
-			index: 0,
-			connectionIndices: segmentConnections,
-			fanOuts,
-			totalCost,
-		},
-	];
+	const segments: SegmentDef[] = multiPhase
+		? [
+			{
+				index: 0,
+				connectionIndices: [firstFieldConnIdx],
+				fanOuts: parseFanOuts,
+				totalCost: COMPUTE_COSTS.parseRequest,
+			},
+			{
+				index: 1,
+				connectionIndices: [dbToOkIdx],
+				totalCost: COMPUTE_COSTS.processDbResponse + COMPUTE_COSTS.buildResponse,
+			},
+		]
+		: [
+			{
+				index: 0,
+				connectionIndices: [firstFieldConnIdx, dbToOkIdx],
+				fanOuts: parseFanOuts,
+				totalCost: COMPUTE_COSTS.parseRequest,
+			},
+		];
 
 	return {
 		ruleId,

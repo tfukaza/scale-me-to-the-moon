@@ -6,7 +6,7 @@ import { PROCESSING_DELAYS, getPacketSize } from './types';
 import { Adapter } from './adapter';
 import { Link } from './link';
 import { PacketTransport } from './transport';
-import { UserManager } from './users';
+import { UserManager, type UserPopulationMember } from './users';
 import { RequestTracker } from './requests';
 import { StatsCollector } from './stats';
 import { GameNode, type EmitResult } from './nodes/base';
@@ -42,6 +42,14 @@ export class Simulation {
 
 	/** Empirically measured request emission rate (req/sec). */
 	get currentGeneratedRps(): number { return this.userManager.currentRps; }
+
+	/**
+	 * Fresh snapshot of the UserManager-driven user population (id, name,
+	 * satisfaction, churn, recent activity) for the internet-box renderer.
+	 * Empty for agent-driven scenarios — those users come from the agent
+	 * system, which has its own population renderer.
+	 */
+	getUserPopulation(): UserPopulationMember[] { return this.userManager.getPopulationSnapshot(); }
 
 	/**
 	 * Read access to a GameNode instance by its NodeDef id. Used by UI layers
@@ -272,12 +280,12 @@ export class Simulation {
 		// 2. Check timeouts — fan each one out to listeners. The buffer is
 		//    reused by the tracker, so don't retain it past this loop.
 		const timedOut = this.tracker.checkTimeouts();
-		if (timedOut.length > 0 && this.onRequestTimeout) {
-			const internetId = this.getInternetNodeId();
-			if (internetId) {
-				for (let i = 0; i < timedOut.length; i++) {
-					this.onRequestTimeout(internetId);
-				}
+		if (timedOut.length > 0) {
+			const internetId = this.onRequestTimeout ? this.getInternetNodeId() : null;
+			for (let i = 0; i < timedOut.length; i++) {
+				// A timeout is the worst outcome — drop the user's mood hard.
+				this.userManager.applyOutcome(timedOut[i].userName, false, false);
+				if (internetId) this.onRequestTimeout?.(internetId);
 			}
 		}
 
@@ -385,7 +393,8 @@ export class Simulation {
 
 		// Special case: internet node receives responses → fulfill request
 		if (node.def.type === 'internet' && pkt.meta.purpose === 'response' && pkt.meta.httpStatus) {
-			this.tracker.fulfill(pkt.meta.userRequestId, this.scenario.userProfiles);
+			const req = this.tracker.fulfill(pkt.meta.userRequestId, this.scenario.userProfiles);
+			if (req) this.userManager.applyOutcome(req.userName, true, req.latencyAcceptable ?? true);
 			// Fan out to anyone listening (Phase C: agent RequestBridge).
 			this.onResponseArrival?.(pkt.meta.userRequestId, pkt);
 			this.onRequestFulfilled?.(nodeId, pkt.meta.httpStatus);

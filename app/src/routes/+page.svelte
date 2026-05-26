@@ -4,7 +4,7 @@
 	import { Simulation } from '$lib/game/simulation-v2';
 	import { GameRenderer } from '$lib/renderer/renderer';
 	import type { NodeStats, RoutingRule, Packet } from '$lib/game/types';
-	import { SCENARIOS, getScenario } from '$lib/game/scenarios';
+	import { SCENARIOS, getScenario, DEFAULT_SCENARIO_ID } from '$lib/game/scenarios';
 	import GameHUD from '$lib/ui/GameHUD.svelte';
 	import NodePopup from '$lib/ui/NodePopup.svelte';
 	import TimeControls from '$lib/ui/TimeControls.svelte';
@@ -39,7 +39,7 @@
 	let rps = $state(1);
 	let generatedRps = $state(0);
 	let timeScale = $state(0.25);
-	let scenarioId = $state('moonberry-pi');
+	let scenarioId = $state(DEFAULT_SCENARIO_ID);
 
 	let selectedNodeId = $state<string | null>(null);
 
@@ -231,6 +231,9 @@
 			renderer.mountInternetBoxRenderer(agentSim, agentFrontend);
 		} else {
 			renderer.onAgentTick = null;
+			// UserManager-driven scenario: render its users as emoji faces in
+			// the internet box (the non-agent counterpart to the agent grid).
+			renderer.mountUserPopulationRenderer(() => sim.getUserPopulation());
 		}
 	}
 

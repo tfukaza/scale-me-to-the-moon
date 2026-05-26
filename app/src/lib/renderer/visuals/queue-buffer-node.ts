@@ -52,7 +52,6 @@ export class QueueBufferNodeVisual extends NodeVisual<QueueBufferSnapshot> {
 	private depth: Text;
 	readonly leftPort: NodePort;
 	readonly rightPort: NodePort;
-	readonly bottomPort: NodePort;
 	private lastRatio = -1;
 	private lastDepth = -1;
 
@@ -88,18 +87,18 @@ export class QueueBufferNodeVisual extends NodeVisual<QueueBufferSnapshot> {
 		this.depth.anchor.set(0.5, 0.5);
 		this.container.addChild(this.depth);
 
-		// Snap ports — small circles on the left, right, and bottom edges.
-		// Left = inbound from the boundary adapter. Right = outbound to the
-		// trigger column. Bottom = response leg landing from the relay row
-		// below (the response loop closes here).
+		// Snap ports — small circles on the left and right edges.
+		// Left = inbound from the boundary adapter. Right = outbound to
+		// the trigger column. (No bottom port: the old response leg
+		// looped back through here via a relay row, but the response
+		// path now goes directly send-ok → boundary adapter as an
+		// overlay Link in the GameRenderer.)
 		this.leftPort = new NodePort({ x: -hw, y: 0, side: 'left', borderColor: BORDER_COLOR });
 		this.rightPort = new NodePort({ x: hw, y: 0, side: 'right', borderColor: BORDER_COLOR });
-		this.bottomPort = new NodePort({ x: 0, y: hh, side: 'bottom', borderColor: BORDER_COLOR });
 		// Framework `addChild` so Canvas adoption registers each NodePort
 		// (otherwise their worldPos() returns null without a canvas link).
 		this.addChild(this.leftPort);
 		this.addChild(this.rightPort);
-		this.addChild(this.bottomPort);
 	}
 
 	update(snap: QueueBufferSnapshot): void {
@@ -128,7 +127,6 @@ export class QueueBufferNodeVisual extends NodeVisual<QueueBufferSnapshot> {
 	override portLocalPos(name: string): { x: number; y: number; side: PerimeterSide } | null {
 		if (name === 'left') return { x: this.leftPort.localX, y: this.leftPort.localY, side: 'left' };
 		if (name === 'right') return { x: this.rightPort.localX, y: this.rightPort.localY, side: 'right' };
-		if (name === 'bottom') return { x: this.bottomPort.localX, y: this.bottomPort.localY, side: 'bottom' };
 		return null;
 	}
 
@@ -136,7 +134,6 @@ export class QueueBufferNodeVisual extends NodeVisual<QueueBufferSnapshot> {
 	port(name: string): NodePort | null {
 		if (name === 'left') return this.leftPort;
 		if (name === 'right') return this.rightPort;
-		if (name === 'bottom') return this.bottomPort;
 		return null;
 	}
 }

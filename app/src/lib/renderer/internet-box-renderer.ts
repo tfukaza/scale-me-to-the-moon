@@ -2,7 +2,41 @@ import { Container, Graphics, Text, TextStyle } from 'pixi.js';
 import type { Ticker } from 'pixi.js';
 import type { AgentSimulation } from '../agent-prototype/AgentSimulation';
 import type { AgentBackend, ButtonClick, ButtonName, RequestSent } from '../agent-prototype/agent-types';
-import { Connection } from './visuals/connection';
+import { Canvas } from './framework/canvas';
+import { Adapter, type CardinalDirection } from './framework/adapter';
+import { Link } from './framework/link';
+
+/**
+ * Adapter for an agent dot inside the agent grid. The grid reflows
+ * when population changes, so the dot's world position is computed
+ * on every `worldPos()` call from the live grid math (see
+ * `InternetBoxRenderer.dotPositionFor`).
+ */
+class AgentDotAdapter extends Adapter {
+	constructor(private readonly resolve: () => { x: number; y: number } | null) {
+		super({ direction: 'right' });
+	}
+	override worldPos(): { x: number; y: number } | null {
+		return this.resolve();
+	}
+	override resolveDirectionFor(): CardinalDirection { return 'right'; }
+}
+
+/**
+ * Adapter pinned at one of the eight frontend buttons. Position is set
+ * once at layout time and never moves; the adapter overrides
+ * `worldPos()` to return the cached point.
+ */
+class ButtonAdapter extends Adapter {
+	constructor(
+		private readonly side: CardinalDirection,
+		private readonly point: { x: number; y: number },
+	) {
+		super({ direction: side });
+	}
+	override worldPos(): { x: number; y: number } { return this.point; }
+	override resolveDirectionFor(): CardinalDirection { return this.side; }
+}
 
 /**
  * InternetBoxRenderer — PixiJS port of the agent-dashboard switchboard.
@@ -43,7 +77,8 @@ interface ActiveLine {
 	direction: 'sent' | 'received';
 	startedAt: number;  // sim.now (sec) when event happened
 	expiresAt: number;
-	connection: Connection;
+	link: Link;
+	dotAdapter: AgentDotAdapter;
 }
 
 interface ResultBubble {
@@ -113,10 +148,16 @@ export class InternetBoxRenderer {
 	private linesContainer = new Container();
 	private buttonLayer = new Container();
 	private bubbleLayer = new Container();
-	private convergenceConnections: Connection[] = [];
+	private convergenceLinks: Link[] = [];
 	private buttonCountTexts: Map<ButtonName, Text> = new Map();
 	/** Pre-computed center positions for each button row, in interior-local coords. */
 	private buttonPositions: Map<ButtonName, { x: number; y: number }> = new Map();
+	/** Permanent left-side adapter per button (entry point for transient agent → button lines). */
+	private buttonLeftAdapters: Map<ButtonName, ButtonAdapter> = new Map();
+	/** Single framework Canvas — adopts every Adapter under this renderer. */
+	private canvas: Canvas;
+	/** Convergence point Adapter (right-edge target for the static button stubs). */
+	private convergenceAdapter: ButtonAdapter | null = null;
 
 	private activeLines: ActiveLine[] = [];
 	private nextLineKey = 0;
@@ -160,6 +201,10 @@ export class InternetBoxRenderer {
 		this.root.addChild(this.linesContainer);
 		this.root.addChild(this.buttonLayer);
 		this.root.addChild(this.bubbleLayer);
+		// Single canvas for every Adapter under this renderer.
+		this.canvas = new Canvas({ worldContainer: this.root });
+		this.convergenceAdapter = new ButtonAdapter('left', this.convergence);
+		this.canvas.adopt(this.convergenceAdapter);
 
 		this.buildHeader();
 		this.buildButtons();
@@ -219,6 +264,12 @@ export class InternetBoxRenderer {
 			const cx = this.buttonArea.x + this.buttonArea.w / 2;
 			this.buttonPositions.set(BUTTONS[i].name, { x: cx, y: cy });
 
+			// Permanent left-side adapter — agent → button transient lines
+			// land here; orientation 'left' so they arrive moving rightward.
+			const leftAdapter = new ButtonAdapter('left', { x: cx, y: cy });
+			this.canvas.adopt(leftAdapter);
+			this.buttonLeftAdapters.set(BUTTONS[i].name, leftAdapter);
+
 			const bg = new Graphics();
 			bg.roundRect(this.buttonArea.x, cy - rowH / 2 + 2, this.buttonArea.w, rowH - 4, 4);
 			bg.fill(COLORS.buttonBg);
@@ -272,21 +323,26 @@ export class InternetBoxRenderer {
 		direction: 'sent' | 'received';
 		startedAt: number;
 	}): void {
-		const a = this.dotPositionFor(args.agentId);
-		const b = this.buttonPositions.get(args.button);
-		if (!a || !b) return;
+		const buttonAdapter = this.buttonLeftAdapters.get(args.button);
+		if (!buttonAdapter) return;
+		// Sanity-check that the agent has a position right now — if the
+		// grid hasn't laid out yet there's nothing to draw.
+		if (!this.dotPositionFor(args.agentId)) return;
+
 		const color = args.direction === 'sent'
 			? COLORS.rolePoster
 			: (args.ok ? COLORS.beziearOk : COLORS.beziearErr);
 		const width = args.direction === 'sent' ? 1 : 1.5;
-		const conn = new Connection({
-			from: { x: a.x, y: a.y, side: 'right' },
-			to:   { x: b.x, y: b.y, side: 'left' },
+		const dotAdapter = new AgentDotAdapter(() => this.dotPositionFor(args.agentId));
+		this.canvas.adopt(dotAdapter);
+		const link = new Link({
+			adapters: [dotAdapter, buttonAdapter],
 			geometry: 'bezier',
 			bezierSamples: 16,
 			style: { color, width },
 		});
-		this.linesContainer.addChild(conn.container);
+		this.linesContainer.addChild(link.container);
+		link.recompute();
 		this.activeLines.push({
 			key: ++this.nextLineKey,
 			agentId: args.agentId,
@@ -295,7 +351,8 @@ export class InternetBoxRenderer {
 			direction: args.direction,
 			startedAt: args.startedAt,
 			expiresAt: args.startedAt + LINE_LIFETIME,
-			connection: conn,
+			link,
+			dotAdapter,
 		});
 		this.capLines();
 	}
@@ -305,7 +362,8 @@ export class InternetBoxRenderer {
 		// for both directions (sent + received) per agent at peak.
 		while (this.activeLines.length > 512) {
 			const old = this.activeLines.shift()!;
-			old.connection.destroy();
+			old.link.destroy();
+			old.dotAdapter.destroy();
 		}
 	}
 
@@ -472,15 +530,18 @@ export class InternetBoxRenderer {
 	private buildConvergenceStubs(): void {
 		// Eight straight stubs from each button's right edge to the convergence
 		// point on the right boundary. Static — built once.
+		if (!this.convergenceAdapter) return;
 		for (const pos of this.buttonPositions.values()) {
-			const stub = new Connection({
-				from: { x: pos.x + 60, y: pos.y, side: 'right' },
-				to:   { x: this.convergence.x, y: this.convergence.y, side: 'left' },
+			const buttonRight = new ButtonAdapter('right', { x: pos.x + 60, y: pos.y });
+			this.canvas.adopt(buttonRight);
+			const stub = new Link({
+				adapters: [buttonRight, this.convergenceAdapter],
 				geometry: 'straight',
 				style: { color: COLORS.border, width: 1, alpha: 0.5 },
 			});
 			this.linesContainer.addChild(stub.container);
-			this.convergenceConnections.push(stub);
+			stub.recompute();
+			this.convergenceLinks.push(stub);
 		}
 	}
 
@@ -494,7 +555,8 @@ export class InternetBoxRenderer {
 		for (let i = 0; i < this.activeLines.length; i++) {
 			const line = this.activeLines[i];
 			if (line.expiresAt <= t) {
-				line.connection.destroy();
+				line.link.destroy();
+				line.dotAdapter.destroy();
 				continue;
 			}
 			this.activeLines[writeIdx++] = line;
@@ -502,17 +564,11 @@ export class InternetBoxRenderer {
 			const age = t - line.startedAt;
 			const totalLife = line.expiresAt - line.startedAt;
 			const opacity = Math.max(0, 1 - age / totalLife);
-			line.connection.container.alpha = opacity;
+			line.link.container.alpha = opacity;
 
-			// Re-route in case the agent grid reflowed (population grew).
-			const a = this.dotPositionFor(line.agentId);
-			const b = this.buttonPositions.get(line.button);
-			if (a && b) {
-				line.connection.update(
-					{ x: a.x, y: a.y, side: 'right' },
-					{ x: b.x, y: b.y, side: 'left' },
-				);
-			}
+			// Recompute every frame so the bezier tracks any agent grid
+			// reflow (the AgentDotAdapter's worldPos pulls live position).
+			line.link.recompute();
 		}
 		this.activeLines.length = writeIdx;
 	}
@@ -533,10 +589,13 @@ export class InternetBoxRenderer {
 		this.unsubClick = null;
 		this.unsubSent?.();
 		this.unsubSent = null;
-		// Destroying root.children cascades into Connection containers, but
-		// explicitly tear down Connections so their bookkeeping clears too.
-		for (const line of this.activeLines) line.connection.destroy();
-		for (const stub of this.convergenceConnections) stub.destroy();
+		// Destroying root.children cascades into Link containers, but
+		// explicitly tear down Links so their bookkeeping clears too.
+		for (const line of this.activeLines) {
+			line.link.destroy();
+			line.dotAdapter.destroy();
+		}
+		for (const stub of this.convergenceLinks) stub.destroy();
 		if (this.root.parent) this.root.parent.removeChild(this.root);
 		this.root.destroy({ children: true });
 		this.agentFaces.clear();
@@ -544,7 +603,7 @@ export class InternetBoxRenderer {
 		this.buttonCountTexts.clear();
 		this.buttonPositions.clear();
 		this.activeLines.length = 0;
-		this.convergenceConnections.length = 0;
+		this.convergenceLinks.length = 0;
 		this.bubbles.length = 0;
 	}
 }
