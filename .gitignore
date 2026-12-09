@@ -37,3 +37,6 @@ app/node_modules/
 app/.svelte-kit/
 app/build/
 app/.vite/
+
+# Hand-drawn game assets
+!app/static/machines/*.png

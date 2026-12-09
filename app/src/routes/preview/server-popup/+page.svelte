@@ -34,7 +34,7 @@
 
 	interface MockStep {
 		id: string;
-		type: 'extract-format' | 'query-database' | 'send-response';
+		type: 'extract-format' | 'query-database' | 'format-response' | 'send-response';
 		label: string;
 		queryType?: 'read' | 'write';
 		inputSchema?: string;   // schema of incoming data (from trigger)

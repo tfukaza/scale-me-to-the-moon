@@ -36,7 +36,7 @@
 		onchange(updated);
 	}
 
-	function updateAction(field: string, value: string) {
+	function updateAction(field: string, value: string | undefined) {
 		const updated = { ...rule, action: { ...rule.action, [field]: value } };
 		onchange(updated);
 	}
