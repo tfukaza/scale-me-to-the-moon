@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Activity, Route, Cable, Database, Users, Pin } from 'lucide-svelte';
+	import PixelIcon from '$lib/factory/PixelIcon.svelte';
 	import type { Sandbox } from './sandbox';
 	import { cohortKeys, cohortNames } from './app-growth';
 	import { compareCampaign } from './link-experiment';
@@ -10,10 +10,10 @@
 		step,
 	}: { sim: Sandbox; revision: number; commit: () => void; step: () => void } = $props();
 	const tabs = [
-		{ title: 'Click journeys', icon: Route },
-		{ title: 'Network links', icon: Cable },
-		{ title: 'Database pools', icon: Database },
-		{ title: 'Audience', icon: Users },
+		{ title: 'Click journeys', icon: 'Route' as const },
+		{ title: 'Network links', icon: 'Cable' as const },
+		{ title: 'Database pools', icon: 'Database' as const },
+		{ title: 'Audience', icon: 'Users' as const },
 	] as const;
 	let tab = $state<string>('Click journeys'),
 		wireId = $state(''),
@@ -50,7 +50,7 @@
 
 <section bind:this={section} class="panel ops" aria-label="Operations bench">
 	<div class="panel-title">
-		<Activity size={16} />
+		<PixelIcon name="Activity" size={16} />
 		<h2>Operations bench</h2>
 		<button class="secondary bench-step" aria-label="Advance operations one second" onclick={step}>
 			Step 1s
@@ -62,7 +62,7 @@
 				aria-pressed={tab === item.title}
 				onclick={() => (tab = item.title)}
 			>
-				<item.icon size={14} />{item.title}
+				<PixelIcon name={item.icon} size={14} />{item.title}
 			</button>{/each}
 	</nav>
 	<div class="body">
@@ -89,7 +89,7 @@
 						commit();
 					}}
 				>
-					<Pin size={13} />{data.armed ? 'Waiting for next click' : 'Pin next click'}
+					<PixelIcon name="Pin" size={13} />{data.armed ? 'Waiting for next click' : 'Pin next click'}
 				</button>
 			</div>
 			{#if trace}<div class="trail">
@@ -165,6 +165,9 @@
 					<div>
 						<strong>{wire.lastSent} / {wire.bandwidth}</strong><small>Sent last second</small>
 					</div>
+					{#if 'replies' in wire && wire.replies}
+						<div><strong>{wire.replies.lastSent} / {wire.replies.lastDrops}</strong><small>Replies sent / dropped last second</small></div>
+					{/if}
 					<div>
 						<strong>{wire.queued}</strong><small>
 							{wire.reporting ? 'In send buffer' : 'Peak send queue'}
@@ -310,9 +313,9 @@
 		cursor: pointer;
 	}
 	.ops nav button.active {
-		border-color: #587165;
-		color: #d4edda;
-		background: #303d36;
+		border-color: var(--lunar-rim);
+		color: var(--lunar-light);
+		background: var(--lunar-raised);
 	}
 	.body {
 		padding: 12px 16px;
@@ -341,7 +344,7 @@
 	}
 	.trail {
 		gap: 0;
-		background: #252d30;
+		background: var(--lunar-panel);
 		border: 1px solid var(--edge);
 		border-radius: 4px;
 	}
@@ -377,7 +380,7 @@
 		font-size: 12px;
 	}
 	time {
-		color: #acc7b4;
+		color: var(--lunar-muted);
 		margin-right: 12px;
 	}
 	.table-wrap {
@@ -405,7 +408,7 @@
 		align-items: center;
 		gap: 5px;
 		padding: 9px;
-		background: #252d30;
+		background: var(--lunar-panel);
 		border-radius: 4px;
 	}
 	.mood small {

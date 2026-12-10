@@ -1,0 +1,44 @@
+@import '../../routes/factory.css';
+.campaign { min-height:100dvh; background:var(--lunar-inset); color:#f4f0e6; padding:clamp(16px,5vw,64px); font:16px/1.5 var(--body); }
+.campaign > article { max-width:760px; margin:0 auto; }
+.campaign.mission-page { --campaign-reading: var(--lunar-pixel); }
+.campaign.mission-page > article { max-width:920px; }
+.campaign .mission-bar {
+	display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
+	gap:10px 20px; padding-bottom:12px; border-bottom:1px solid var(--lunar-track);
+	font:14px/1.4 var(--campaign-reading);
+}
+.campaign .mission-bar button { padding-inline:8px; }
+.campaign .mission-bar [data-audio-controls] { margin-inline-start:auto; }
+.campaign h1,.campaign h2 { font-family:var(--display); line-height:1.1; margin:.55em 0; }
+.campaign h1 { font-size:clamp(28px,5vw,46px); }
+.campaign a { color:#f2c393; text-decoration:underline; text-underline-offset:3px; }
+.campaign .eyebrow,.campaign td { font:13px/1.5 var(--mono); }
+.campaign .objective { font-size:19px; max-width:55ch; }
+.campaign form,.campaign dl,.campaign ol { display:grid; gap:12px; }
+.campaign form { padding:14px; border:1px solid var(--lunar-rim); background:var(--lunar-panel); margin:12px 0; }
+.campaign label { display:grid; gap:5px; }
+.campaign select { color:#f4f0e6; background:var(--lunar-inset); padding:7px; border:1px solid var(--lunar-rim); font:inherit; }
+.campaign small { color:var(--lunar-text); }
+.campaign button { justify-self:start; padding:8px 16px; }
+.campaign table { width:100%; border-collapse:collapse; }
+.campaign th,.campaign td { padding:8px 4px; border-bottom:1px solid var(--lunar-edge); text-align:left; }
+.campaign table caption { padding-block:4px; text-align:left; font-weight:600; }
+.campaign table td { font-variant-numeric:tabular-nums; }
+.campaign .evidence-table { max-width:100%; overflow-x:auto; }
+.campaign .evidence-table table { min-width:32rem; }
+.campaign dl div,.campaign nav { display:flex; gap:12px; justify-content:space-between; }
+.campaign details,.campaign nav { margin:18px 0; }
+.campaign summary { cursor:pointer; }
+.campaign ol { padding-left:22px; }
+.campaign .complete { color:#a4d8bd; }
+
+.campaign { height:100dvh; overflow:auto; box-sizing:border-box; }
+.campaign h2 { font-size:22px; }
+.campaign progress { width:100%; accent-color:var(--lunar-sand); }
+.campaign form h2,.campaign form p { margin:0; }
+.campaign li a { display:inline-block; padding:4px 0; }
+@media (max-width:450px) {
+	.campaign form { padding:12px; }
+	.campaign th,.campaign td { padding:6px 2px; font-size:12px; }
+}

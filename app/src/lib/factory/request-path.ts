@@ -1,0 +1,108 @@
+import { ReturnDelivery } from '../game/return-delivery';
+import { WebTransport } from './web-transport';
+import type { RequestLinks } from './request-links';
+import type { Connections, InstalledHop } from './connections';
+import type { Machine } from './topology';
+import type { Trace } from './workload';
+import type { StoredRecord } from './records';
+
+export interface Hop {
+	node: string;
+	role: 'web' | 'lookup' | 'store';
+	app?: string;
+	cache?: string;
+	aside?: Cable;
+	reason: string;
+}
+type Cable = NonNullable<Trace['path']>[number];
+export interface CacheFill {
+	cache: string;
+	dataset: string;
+	key: number;
+	record: StoredRecord;
+	aside?: Cable;
+}
+export type WebEvent =
+	| { kind: 'arrival' | 'processed'; trace: Trace; hop: Hop }
+	| { kind: 'sendReply' | 'reply'; trace: Trace; index: number; miss?: boolean; fill?: CacheFill }
+	| { kind: 'fill' | 'fillAck'; fill: CacheFill; cable: Cable; deadline?: number };
+
+export interface RequestEquipment {
+	graph: Connections;
+	links: RequestLinks;
+	online(id: string, at: number): boolean;
+	cableOnline?(link: InstalledHop, at: number): boolean;
+	deadline(trace: Trace): number;
+	process(trace: Trace, node: Machine, at: number, hop: Hop): void;
+	finish(trace: Trace, at: number, ok: boolean): void;
+	schedule(at: number, event: WebEvent): void;
+	sent?(cable: string): void;
+	replied?(cable: InstalledHop): void;
+}
+export type ReplyEvent = Extract<WebEvent, { index: number }>;
+type ReplyContext = Pick<ReplyEvent, 'fill' | 'miss'>;
+type Background = Extract<WebEvent, { cable: InstalledHop }>;
+interface Application {
+	processed(trace: Trace, node: Machine, at: number, hop: Hop): void;
+	returned?(trace: Trace, at: number, event: ReplyContext, link: InstalledHop): boolean;
+	background?(event: Background, at: number): void;
+}
+
+/** Owns admission to links, arrival at equipment and the complete return trip. Installed services
+ * decide what the request does after processing. Replies retain the identity of every installation. */
+export class RequestPath {
+	readonly transport: WebTransport;
+	private readonly returns: ReturnDelivery<Trace, InstalledHop, ReplyContext>;
+	constructor(private readonly equipment: RequestEquipment, private readonly application: Application) {
+		this.transport = new WebTransport(equipment.graph, equipment.links);
+		this.returns = new ReturnDelivery({
+			send: (t, wire, at) => this.transport.sendReply(t, wire, at, equipment.deadline(t)),
+			receive: (t, wire, at) => {
+				const online = equipment.online(wire.from, at) && equipment.online(wire.to, at)
+					&& (equipment.cableOnline?.(wire, at) ?? true);
+				if (!this.transport.receiveReply(t, wire, at, online)) return false;
+				equipment.replied?.(wire);
+				return true;
+			},
+			schedule: (trace, index, at, context) => equipment.schedule(at, { kind: 'reply', trace, index, fill: context.fill, miss: context.miss }),
+			consumed: (trace, wire, at, context) => application.returned?.(trace, at, context, wire) ?? false,
+			finish: (trace, at, delivered) => equipment.finish(trace, at, delivered && !trace.failure),
+		});
+	}
+	hop(t: Trace, a: Machine, b: Machine, at: number, hop: Omit<Hop, 'node'>) {
+		const cable = a.id + '>' + b.id;
+		const arrival = this.transport.forward(t, a, b, at, this.equipment.deadline(t));
+		if (arrival === null) return this.fail(t, at, 'Cable buffer full or request deadline exceeded.');
+		this.equipment.sent?.(cable);
+		this.equipment.schedule(arrival, {kind: 'arrival', trace: t, hop: { ...hop, node: b.id }});
+	}
+	fail(t: Trace, at: number, reason: string) {
+		t.failure = reason;
+		this.equipment.finish(t, at, false);
+	}
+	reply(t: Trace, at: number, fill?: CacheFill, miss = false) {
+		const path = t.path ?? [];
+		this.returns.send(t, path, path.length - 1, at, { fill, miss });
+	}
+	reject(t: Trace, at: number, reason: string) {
+		t.failure = reason;
+		this.reply(t, at);
+	}
+	dispatch(at: number, event: WebEvent) {
+		if ('cable' in event) return this.application.background?.(event, at);
+		const t = event.trace;
+		if (at > this.equipment.deadline(t)) return this.fail(t, at, t.committed ? 'Commit acknowledgement timed out.' : 'Request timed out.');
+		if (event.kind === 'sendReply') return this.returns.send(t, t.path ?? [], event.index, at, event);
+		if ('index' in event) return this.returns.arrive(t, t.path ?? [], event.index, at, event);
+		const n = this.equipment.graph.machine(event.hop.node);
+		if (!n) return this.fail(t, at, 'Machine removed before completion.');
+		if (event.kind === 'arrival') {
+			const wire = t.path?.at(-1);
+			if (!wire || !this.equipment.graph.installed(wire) || this.equipment.cableOnline?.(wire, at) === false)
+				return this.fail(t, at, 'Cable cut during transmission.');
+			return this.equipment.process(t, n, at, event.hop);
+		}
+		if (!this.equipment.online(n.id, at)) return this.fail(t, at, n.label + ' offline.');
+		this.application.processed(t, n, at, event.hop);
+	}
+}

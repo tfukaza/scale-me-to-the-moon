@@ -1,14 +1,28 @@
 <script lang="ts">
-	import favicon from '$lib/assets/favicon.svg';
-
+	import { page } from '$app/state';
+	import { mountMixer, setMusicTrack } from '$lib/audio/mixer';
+	import { playCue } from '$lib/audio/cues';
+	import '$lib/ui/lunar.css';
 	let { children } = $props();
+	const gamePage = $derived(!/^\/(guide|preview)(\/|$)/.test(page.url.pathname));
+	const scenarioPage = $derived(/^\/(access|clickstream|database|everything|factory|incidents|link-exchange|queues|scaling|scenarios|tutorial|video|workshops)(\/|$)/.test(page.url.pathname));
+	$effect(() => setMusicTrack(scenarioPage ? 'scenario' : 'title'));
+	$effect(() => {
+		if (!gamePage) return;
+		const teardown = mountMixer();
+		function select(event: MouseEvent) {
+			const target = event.target;
+			if (!(target instanceof Element) || target.closest('[data-audio-controls]')) return;
+			if (target.closest('button:enabled, a[href], summary')) playCue('select');
+		}
+		window.addEventListener('click', select);
+		return () => { window.removeEventListener('click', select); teardown(); };
+	});
 </script>
 
 <svelte:head>
-	<link rel="icon" href={favicon} />
-	<link rel="preconnect" href="https://fonts.googleapis.com">
-	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous">
-	<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+	<link rel="preload" href="/fonts/SuperPixelBitmap-Regular.woff2" as="font" type="font/woff2" crossorigin="anonymous" />
+	<link rel="icon" href="/machines/mark.png" />
 </svelte:head>
 
 {@render children()}

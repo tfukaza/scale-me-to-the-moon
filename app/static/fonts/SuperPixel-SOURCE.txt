@@ -1,0 +1,4 @@
+Super Pixel Bitmap Regular 1.001
+Designer: Font Maker concept study
+Source: https://github.com/tfukaza/font-maker/tree/a5aee66567ebd46538cebb2b78f1c8f3898f2347/fonts/super-pixel-bitmap
+Distributed with the upstream license in SuperPixel-LICENSE.txt.

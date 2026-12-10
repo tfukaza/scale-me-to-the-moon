@@ -1,12 +1,16 @@
+import type { FaultWindow } from '../redundancy/fault';
+import { newService, restoreService } from './service';
 import { starterPipeline, type Pipeline } from './clickstream';
 import { newJourneyState } from './journeys';
 import type { LinkStats } from './report-channel';
-import { newProduct, newCohorts } from './app-growth';
+import { cohortKeys, newProduct, newCohorts, newQualification, qualificationWaves, type Qualification } from './app-growth';
 import { scheduleFault, type WorldIncident } from './world-events';
 import { emptyNetwork } from './sandbox-network';
-import { identifyInstallations, starter } from './topology';
+import { identifyInstallations, restoreBoardLayout, starter } from './topology';
 import { installReporting } from './reporting';
 import type { Job, Policy } from './video';
+import type { MonitorState } from './monitor';
+import type { TimingHistogram } from './scorecard';
 export const waveSeconds = 60;
 export const totals = () => ({
 	web: 0,
@@ -26,8 +30,27 @@ export const totals = () => ({
 	shopServed: 0,
 });
 export type Totals = ReturnType<typeof totals>;
+export interface ObservedUptime { demandSeconds: number; replySeconds: number }
+const newUptime = (): ObservedUptime => ({ demandSeconds: 0, replySeconds: 0 });
+export function newWaveMeter(complete = true) {
+	const uptime = complete ? { feed: newUptime(), shop: newUptime(), links: newUptime(), video: newUptime() } : undefined;
+	return { peakLease: 0, rentSeconds: 0, timing: {} as TimingHistogram, uptime };
+}
+export interface SandboxWaveRecord extends ReturnType<typeof newWaveMeter> {
+	modelVersion?: number;
+	wave: number;
+	workload: string;
+	seed: number;
+	demand: number;
+	incidents: boolean;
+	design: string;
+	outcomes: Totals;
+	standard: boolean;
+	qualified: boolean;
+}
 interface Report {
 	lateDelivered: number;
+	lateReads?: number;
 	lastLateWave: number;
 	wave: number;
 	name: string;
@@ -39,9 +62,9 @@ interface Report {
 	counted: number;
 	backlog: number;
 }
+export const sandboxModelVersion = 3;
 export function freshState(seed: number) {
 	const board = starter();
-	board.nodes.find((n) => n.kind === 'client')!.x = 65;
 	board.nodes.find((n) => n.kind === 'balance')!.x = 413;
 	board.nodes.push({
 		id: 'router1',
@@ -51,35 +74,49 @@ export function freshState(seed: number) {
 		y: 185,
 		level: 1,
 	});
-	board.links.splice(0, 1, ['clients', 'router1'], ['router1', 'lb1']);
+	board.links.unshift(['router1', 'lb1']);
 	const faultClock = { rng: (seed ^ 0x9e3779b9) >>> 0, nextAt: 0 };
 	scheduleFault(faultClock, 0, 250, board);
 	for (const app of board.nodes.filter((n) => n.kind === 'app')) app.level = 2;
+	restoreBoardLayout(board);
 	identifyInstallations(board);
 	installReporting(board, false);
 	return {
 		version: 4 as const,
+		modelVersion: sandboxModelVersion,
+		service: newService('online'),
+		growthFromWave: null as number | null,
 		journeys: newJourneyState(),
 		channels: {} as Record<string, LinkStats>,
 		waveFirstUpload: 1,
 		product: newProduct(),
+		qualification: newQualification(),
+		previousQualification: false,
 		faultClock,
 		seed,
 		rng: seed >>> 0,
 		time: 0,
 		board,
 		network: emptyNetwork(),
-		jobs: [] as Job[],
+		monitor: undefined as MonitorState | undefined,
+		lastStale: 0,
+		lastReadFailures: 0,
+		jobs: [] as Job<string>[],
 		nextUpload: 1,
 		videoSlots: 1,
 		policy: 'Previews first' as Policy,
 		pipeline: { ...starterPipeline(), workers: 1, mode: 'buffered' } as Pipeline,
 		clickQueue: [] as number[],
+		outstandingClicks: [] as number[],
 		demand: 1,
 		incidents: true,
+		hardwareFaults: false,
 		total: totals(),
 		since: totals(),
+		waveMeter: newWaveMeter(),
+		lastWave: null as SandboxWaveRecord | null,
 		incident: null as WorldIncident | null,
+		drillWindow: null as FaultWindow | null,
 		recent: [] as Report[],
 		log: [] as { time: number; text: string }[],
 		trend: [] as number[],
@@ -155,6 +192,8 @@ export function readSave(json: string | null) {
 			raw.version = 4;
 		}
 		const s: Save = raw;
+		s.drillWindow ??= null;
+		s.hardwareFaults ??= false;
 		if (
 			s.version !== 4 ||
 			!s.product?.live ||
@@ -170,6 +209,28 @@ export function readSave(json: string | null) {
 			!s.pipeline
 		)
 			return null;
+		for (const job of s.jobs) if (typeof job.worker === 'number') job.worker = null;
+		if (s.growthFromWave === undefined) s.growthFromWave = s.total.served > 0 ? 0 : null;
+		s.waveMeter ??= newWaveMeter(s.time % waveSeconds === 0);
+		if (!s.waveMeter.uptime && s.time % waveSeconds === 0) s.waveMeter.uptime = newWaveMeter().uptime;
+		s.lastWave ??= null;
+		const saved: Qualification | undefined = s.qualification;
+		s.modelVersion ??= 1;
+		if (!saved || !Array.isArray(saved.waves) || !saved.waves.every(wave => wave && cohortKeys.every(key =>
+			Number.isSafeInteger(wave[key]?.met) && wave[key].met >= 0 &&
+			Number.isSafeInteger(wave[key]?.offered) && wave[key].offered >= 0))) {
+			s.qualification = { ...newQualification(), waveEligible: s.time % waveSeconds === 0 };
+		} else {
+			s.qualification = { achieved: saved.achieved === true, waveEligible: saved.waveEligible === true,
+				waves: saved.waves.slice(-qualificationWaves) };
+		}
+		if (s.modelVersion < sandboxModelVersion) {
+			s.previousQualification = s.qualification.achieved || (s.previousQualification ?? false);
+			s.qualification = { ...newQualification(), waveEligible: s.time % waveSeconds === 0 };
+			s.modelVersion = sandboxModelVersion;
+		}
+		s.service = restoreService(s.service, s.time > 0);
+		restoreBoardLayout(s.board);
 		return s;
 	} catch {
 		return null;

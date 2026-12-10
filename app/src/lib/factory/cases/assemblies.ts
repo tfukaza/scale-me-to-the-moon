@@ -10,7 +10,6 @@ export const publicEdge: Installation[] = [
 			repair: '$crew',
 			externalDns: '$authority',
 			sites: '$sites',
-			mainRate: 48,
 			siteRate: 12,
 		},
 	},
@@ -21,8 +20,9 @@ export const publicEdge: Installation[] = [
 	},
 	{
 		id: 'edge',
-		kind: 'service',
-		inputs: { requests: 'dns.resolved', capacity: 'transit.capacity' },
+		kind: 'servingSites',
+		inputs: { requests: 'dns.resolved', sites: '$sites', mainOnline: 'transit.mainOnline',
+			mainRate: 48, siteRate: 12, arrivalWindowMs: 800 },
 	},
 ];
 /** Downloads and uploads may enter through different paths. Both share the fallback cell. */

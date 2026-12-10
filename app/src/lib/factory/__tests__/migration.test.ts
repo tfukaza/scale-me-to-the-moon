@@ -1,3 +1,4 @@
+import { connectedSandbox } from './connected-sandbox';
 import { describe, it, expect } from 'vitest';
 import { Sandbox } from '../sandbox';
 import { advanceSeconds } from '../clock';
@@ -6,7 +7,7 @@ import { copyBoard, offers } from '../topology';
 
 describe('shared routing and customer promises', () => {
 	it('serves the same public graph in contract and sandbox, including author rereads', () => {
-		const s = new Sandbox(19);
+		const s = connectedSandbox(19);
 		s.setIncidents(false);
 		const f = new Factory(copyBoard(s.state.board), offers[0]);
 		f.customer('edit', 'published');
@@ -24,7 +25,7 @@ describe('shared routing and customer promises', () => {
 		expect(s.state.lastServed).toBe(0);
 	});
 	it('keeps private work running during a public cut and freezes only delivery during a private cut', () => {
-		const s = new Sandbox(90);
+		const s = connectedSandbox(90);
 		s.state.pipeline.workers = 0;
 		s.state.videoSlots = 0;
 		advanceSeconds(s, 12);
@@ -49,6 +50,7 @@ describe('shared routing and customer promises', () => {
 		expect(s.state.clickQueue.length).toBeGreaterThan(depth);
 		expect(s.state.lastServed).toBeGreaterThan(0);
 		s.setMirror(true);
+		s.connect(s.state.board.nodes.find(n => n.kind === 'counter')!.id, s.state.board.nodes.find(n => n.role === 'mirror')!.id);
 		s.tick();
 		expect(s.state.total.counted).toBeGreaterThan(count);
 		const copy = Sandbox.restore(JSON.stringify(s.state))!;
@@ -57,7 +59,7 @@ describe('shared routing and customer promises', () => {
 		expect(copy.state).toEqual(s.state);
 	});
 	it('keeps an outage attached to the original installation after a cable or router is replaced', () => {
-		const s = new Sandbox(90);
+		const s = connectedSandbox(90);
 		s.startFault(true);
 		const [from, to] = s.event!.link!;
 		const previous = s.event!.wireId;
@@ -70,11 +72,13 @@ describe('shared routing and customer promises', () => {
 		s.remove('router1');
 		const replacement = s.install('router', 250, 185)!;
 		expect(replacement.id).not.toBe('router1');
+		s.connect(replacement.id, 'lb1');
+		expect(s.connect('clients', replacement.id)).toBe(true);
 		s.tick();
 		expect(s.state.lastServed).toBeGreaterThan(0);
 	});
 	it('delivers carried work without crediting a new cohort', () => {
-		const s = new Sandbox(99);
+		const s = connectedSandbox(99);
 		s.setIncidents(false);
 		s.state.pipeline.workers = 0;
 		s.state.videoSlots = 0;
@@ -90,7 +94,7 @@ describe('shared routing and customer promises', () => {
 		expect(s.state.since.timelyClicks).toBe(0);
 	});
 	it('migrates a v2 save with an active cut and durable work', () => {
-		const s = new Sandbox(30);
+		const s = connectedSandbox(30);
 		s.state.pipeline.workers = 0;
 		s.state.videoSlots = 0;
 		advanceSeconds(s, 12);
@@ -116,4 +120,38 @@ describe('shared routing and customer promises', () => {
 		copy.tick();
 		expect(copy.state.clickQueue.length).toBeLessThan(v2.clickQueue.length);
 	});
+});
+
+it('carries replies across identical installed cables in both deployments, with and without an edge router', async () => {
+	const { emptyNetwork, NetworkSecond } = await import('../sandbox-network');
+	const { starter, place, link } = await import('../topology');
+	for (const routed of [false, true]) {
+		const board = starter('connected');
+		if (routed) {
+			const client = board.nodes.find(n => n.kind === 'client')!;
+			const balance = board.nodes.find(n => n.kind === 'balance')!;
+			const router = place(board, 'router', 200, 170)!;
+			board.links = board.links.filter(([from]) => from !== client.id);
+			link(board, client, router);
+			link(board, router, balance);
+		}
+		const factory = new Factory(copyBoard(board), offers[0]);
+		factory.customer('read');
+		factory.tick('manual');
+		const memory = emptyNetwork();
+		const slots = new Map(board.nodes.filter(n => n.kind === 'app').map(n => [n.id, 1]));
+		const deployed = new NetworkSecond(board, memory, 0, null, slots);
+		deployed.admit(0, 1, 'read', 0);
+		deployed.finishSecond();
+		const contract = factory.lastCustomer!, worker = memory.lastTrace!;
+		expect([contract.ok, worker.ok]).toEqual([true, true]);
+		expect(contract.path).toEqual(worker.path);
+		expect(contract.dataset).toBe(worker.dataset);
+		expect(contract.version).toBe(worker.version);
+		const returnTrip = (trace: typeof worker) => trace.replies!.map(hop => ({
+			from: hop.from, to: hop.to, elapsed: hop.at - trace.replies![0].at,
+		}));
+		expect(returnTrip(contract)).toEqual(returnTrip(worker));
+		expect(contract.path).toHaveLength(routed ? 4 : 3);
+	}
 });

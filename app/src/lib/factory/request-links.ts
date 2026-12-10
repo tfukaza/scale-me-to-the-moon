@@ -1,45 +1,108 @@
-import type { Board } from './topology';
-export const newRequestLink = () => ({
-	bandwidth: 512,
-	buffer: 16,
-	sent: 0,
-	drops: 0,
-	lastSent: 0,
-	lastDrops: 0,
-	peakQueue: 0,
-});
+import type { Board, Machine } from './topology';
+
+interface Slot { ready: number; start: number; end: number }
+interface Lane {
+	slots: Slot[];
+	departures?: number[];
+	sent: number;
+	drops: number;
+	lastSent: number;
+	lastDrops: number;
+	peakQueue: number;
+}
+const newLane = (): Lane => ({ slots: [], sent: 0, drops: 0, lastSent: 0, lastDrops: 0, peakQueue: 0 });
+export const newRequestLink = () => ({ ...newLane(), bandwidth: 512, buffer: 16, replies: newLane() });
 export type RequestLink = ReturnType<typeof newRequestLink>;
-/** Requests carry a one-second deadline. FIFO reservations give every accepted hop a finish time. */
+
+function beginSecond(lane: Lane, now: number, bandwidth: number) {
+	lane.lastSent = lane.lastDrops = lane.peakQueue = 0;
+	if (!lane.slots) {
+		lane.slots = (lane.departures ?? []).map(end => ({ ready: now, start: end - 1000 / bandwidth, end }));
+		delete lane.departures;
+	}
+	pruneSlots(lane, now);
+}
+function pruneSlots(lane: Lane, now: number) {
+	let expired = 0;
+	while (expired < lane.slots.length && lane.slots[expired].end <= now) expired++;
+	if (expired) lane.slots.splice(0, expired);
+}
+
+/** Each installed cable has independent full-duplex FIFO reservations under one request deadline. */
 export class RequestLinks {
-	private wires = new Map<string, { state: RequestLink; departures: number[] }>();
-	constructor(
-		board: Board,
-		memory: Record<string, RequestLink>,
-		private deadline: number,
-	) {
+	readonly flow = new Map<string, number>();
+	readonly replyFlow = new Map<string, number>();
+	private wires = new Map<string, { state: RequestLink; blocked: boolean }>();
+
+	constructor(board: Board, memory: Record<string, RequestLink>, deadline: number) {
 		const counter = board.nodes.find((n) => n.kind === 'counter');
-		for (const [from, to, id] of board.links) {
-			if (!id || from === counter?.id) continue;
-			const state = (memory[id] ??= newRequestLink());
-			state.lastSent = state.lastDrops = state.peakQueue = 0;
-			this.wires.set(from + '>' + to, { state, departures: [] });
+		for (const [from, to, id, policy] of board.links) {
+			if (from === counter?.id) continue;
+			const key = from + '>' + to;
+			const state = memory[id ?? key] ??= newRequestLink();
+			state.replies ??= newLane();
+			beginSecond(state, deadline - 1000, state.bandwidth);
+			beginSecond(state.replies, deadline - 1000, state.bandwidth);
+			this.wires.set(key, { state, blocked: policy === 'block' });
 		}
 	}
-	send(from: string, to: string, arrival: number) {
-		const wire = this.wires.get(from + '>' + to);
-		if (!wire) return arrival;
-		const { state, departures } = wire;
-		while (departures.length && departures[0] <= arrival) departures.shift();
-		const end = Math.max(arrival, departures.at(-1) ?? arrival) + 1000 / state.bandwidth;
-		if ((departures.length && departures.length - 1 >= state.buffer) || end > this.deadline) {
-			state.drops++;
-			state.lastDrops++;
+
+	send(from: string, to: string, arrival: number, deadline = arrival + 1000, reply = false) {
+		const key = from + '>' + to;
+		const wire = this.wires.get(key);
+		if (!wire) return null;
+		const { state } = wire;
+		const lane = reply ? state.replies : state;
+		const slots = lane.slots;
+		const duration = 1000 / state.bandwidth;
+		let lo = 0, hi = slots.length;
+		while (lo < hi) {
+			const mid = (lo + hi) >>> 1;
+			if (slots[mid].end <= arrival) lo = mid + 1;
+			else hi = mid;
+		}
+		// Web arrivals are chronological. Batched uploads and clicks may reserve an earlier
+		// idle interval, but cannot displace a transmission or jump a waiting sender.
+		let start = arrival, index = lo, busy = 0;
+		while (index < slots.length) {
+			const slot = slots[index];
+			if (slot.ready > arrival && start + duration <= slot.start) break;
+			if (slot.ready <= arrival) busy++;
+			start = slot.end;
+			index++;
+		}
+		const end = start + duration;
+		const waiting = start > arrival ? Math.max(1, busy) : 0;
+		if ((reply && wire.blocked) || waiting > state.buffer || end > deadline) {
+			lane.drops++;
+			lane.lastDrops++;
 			return null;
 		}
-		departures.push(end);
-		state.sent++;
-		state.lastSent++;
-		state.peakQueue = Math.max(state.peakQueue, departures.length - 1);
+		const reservation = { ready: arrival, start, end };
+		if (index === slots.length) slots.push(reservation);
+		else slots.splice(index, 0, reservation);
+		lane.sent++;
+		lane.lastSent++;
+		(reply ? this.replyFlow : this.flow).set(key, lane.lastSent);
+		lane.peakQueue = Math.max(lane.peakQueue, waiting);
 		return end;
+	}
+
+	finish(until: number) {
+		for (const {state} of this.wires.values()) {
+			pruneSlots(state, until);
+			pruneSlots(state.replies, until);
+		}
+	}
+
+	traverse(path: readonly Machine[], start: number, deadline: number, reply = false) {
+		let at = start;
+		for (let step = 1; step < path.length; step++) {
+			const i = reply ? path.length - step : step;
+			const end = this.send(path[i - 1].id, path[i].id, at, deadline, reply);
+			if (end === null) return null;
+			at = end;
+		}
+		return at;
 	}
 }

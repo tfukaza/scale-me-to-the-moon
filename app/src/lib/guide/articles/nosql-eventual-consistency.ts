@@ -4,21 +4,18 @@ export const article: GuideArticle = {
 	id: 'nosql-eventual-consistency',
 	title: 'NoSQL Databases and Eventual Consistency',
 	category: 'databases',
-	summary: 'Why NoSQL databases trade consistency for speed, and what "eventually consistent" actually means.',
+	summary: 'How replica coordination, consistency levels, and network partitions affect what applications can read.',
 	sections: [
 		{
-			heading: 'SQL vs NoSQL: the core difference',
-			body: `In the real world, there are two broad families of databases.
+			heading: 'Where a stale read comes from',
+			body: `A PostgreSQL read from an asynchronous replica can lag a committed write. Cassandra lets the application choose how many replicas acknowledge an operation. A MongoDB application can also read a copied field from a document while the process responsible for updating that copy is still running.
 
-**SQL databases** (PostgreSQL, MySQL) store data in tables with rows and columns and a fixed schema. They support complex queries that join data across tables — for example, "find all blog posts by users who signed up last month." They guarantee strong consistency: once a write succeeds, every subsequent read sees it.
-
-**NoSQL databases** (MongoDB, DynamoDB, Cassandra) store data in more flexible formats — documents, key-value pairs, or wide columns. They're optimized for fast single-key lookups and high write throughput. They often sacrifice some consistency guarantees to achieve this speed.
-
-Neither is "better." They solve different problems. The choice depends on your access patterns and scale requirements.`,
+Check where a read goes, when a write is acknowledged, and how the data reaches the copy that serves the read.`,
+			links: [{ href: '/guide/sql-vs-nosql', label: 'Choosing Between SQL and NoSQL Databases' }],
 		},
 		{
 			heading: 'Why would you have multiple copies of data?',
-			body: `Eventual consistency only matters when you have **multiple copies of the same data** — a distributed database running on multiple servers (nodes). Why would you do this?
+			body: `A distributed database may keep multiple copies of data on different servers. Each copy is called a replica. Why would you do this?
 
 1. **Redundancy**: If one server dies, others still have the data. Your blog posts don't vanish because a hard drive failed.
 2. **Performance**: Reads can be served from the nearest or least-busy node instead of all hitting one server.
@@ -36,35 +33,28 @@ For a profile picture, nobody cares about a few seconds of staleness. For a bank
 		},
 		{
 			heading: 'The alternative: strong consistency',
-			body: `A **strongly consistent** system guarantees that after a write succeeds, every subsequent read — from any node in the cluster — sees that write. No stale data, ever.
+			body: `With **linearizable** reads and writes, a read that starts after an acknowledged write sees that write or a later one. The system must ensure that a replica asked to serve such a read can prove it has the current value.
 
-The cost: strong consistency requires **coordination between nodes** before confirming a write. The primary node has to wait until replicas acknowledge the update. This adds latency to every write — and if a replica is slow or unreachable, the write might block entirely.
-
-This is why SQL databases with synchronous replication are slower under heavy write load: every write has to wait for the replica to confirm.`,
+Coordination can involve a leader, a quorum, or another protocol. It adds work and may prevent successful operations when the required participants are unreachable. Waiting for synchronous replication is one part of some systems’ write guarantees. Read routing and failover also have to uphold the promise.`,
 		},
 		{
 			heading: 'The CAP theorem',
-			body: `This tradeoff is formalized by the **CAP theorem**, which says a distributed system can only fully guarantee two of three properties:
+			body: `During a partition, some live nodes cannot communicate. The CAP theorem says an asynchronous replicated read/write service cannot guarantee both linearizability and successful responses to every request at every non-failing node under those conditions.
 
-- **C — Consistency**: Every read gets the most recent write.
-- **A — Availability**: Every request gets a response (even if it might be stale).
-- **P — Partition tolerance**: The system keeps working even if network connections between nodes are broken.
+A service can reject an operation when the required replicas cannot coordinate. It can also permit an operation with a weaker guarantee, such as a read that may be stale. Policies can vary by operation. Different operations in the same application may tolerate different outcomes.
 
-In practice, network partitions *do* happen (cables get cut, switches fail, data centers lose connectivity). So you have to tolerate **P**. That forces a choice between **C** and **A**.
+Cassandra illustrates **tunable consistency**. With three replicas, a write at ONE can be acknowledged by one replica. A read at ONE can use a different replica and miss that write. At QUORUM for both operations, each waits for two replicas, and those sets overlap. Under an outage that leaves only one replica reachable, QUORUM is unavailable. Recent Activity lets you compare those settings and inspect which copies replied.
 
-- **CP systems** (strong consistency): Refuse to answer reads during a partition rather than return stale data. PostgreSQL with synchronous replicas behaves this way.
-- **AP systems** (eventual consistency): Keep serving reads during a partition, even if the data might be stale. Cassandra, DynamoDB, and most NoSQL databases choose this.
-
-There is no right answer. It depends on what your application can tolerate.`,
+[Gilbert and Lynch’s CAP paper](https://groups.csail.mit.edu/tds/papers/Gilbert/Brewer2.pdf) and [Cassandra’s consistency documentation](https://cassandra.apache.org/doc/stable/cassandra/architecture/dynamo.html) describe these guarantees in more detail.`,
 		},
 		{
 			heading: 'When to use what',
-			body: `**Use SQL / strong consistency when:**
+			body: `**Prioritize stronger guarantees when:**
 - Correctness matters more than speed (financial transactions, inventory counts, user authentication)
 - You need complex queries that join multiple tables
 - Your write volume is moderate
 
-**Use NoSQL / eventual consistency when:**
+**Consider weaker replica guarantees when:**
 - You need very high read/write throughput
 - Your access pattern is simple (get by key, put by key)
 - Your application can tolerate briefly stale data (social feeds, analytics, content delivery)

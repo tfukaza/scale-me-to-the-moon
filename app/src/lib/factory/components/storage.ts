@@ -104,7 +104,7 @@ export const cachedRead = component(
 );
 export const stagedWrite = component(
 	['arrivals', 'primaryRate', 'reserved', 'remaining', 'buffer'],
-	['placed', 'pending'],
+	['placed', 'pending', 'rejected'],
 	{
 		queue: {
 			name: 'Upload staging',
@@ -120,7 +120,7 @@ export const stagedWrite = component(
 			pending = Math.min(p.buffer, due - placed);
 			const rejected = due - placed - pending;
 			return {
-				ports: { placed, pending },
+				ports: { placed, pending, rejected },
 				status: { queue: status(pending + ' queued · ' + rejected + ' rejected', rejected === 0) },
 			};
 		};

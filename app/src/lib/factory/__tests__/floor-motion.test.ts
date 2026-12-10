@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest';
+import { FloorMotion } from '../floor-motion';
+import { machineSprite } from '../machine-sprites';
+
+const server = { id: 'server', kind: 'app' as const, x: 50, y: 60, sprite: machineSprite('app') };
+
+describe('equipment transitions', () => {
+	it('drops only new machines, including while the simulation clock is paused', () => {
+		const motion = new FloorMotion();
+		const nodes = [server, { ...server, id: 'new' }];
+		motion.update([server], 0, 0, false);
+		expect(motion.transitioning).toBe(false);
+		motion.update(nodes, 50, 0, false);
+		expect(motion.poses.get('new')?.dy).toBe(-46);
+		motion.update(nodes, 270, 0, false);
+		expect(motion.poses.get('new')?.dy).toBeCloseTo(0);
+		let chips = 0;
+		motion.paint(270, () => chips++);
+		expect(chips).toBeGreaterThan(0);
+		motion.update([], 900, 0, false);
+		expect(motion.poses.size).toBe(0);
+		expect(motion.transitioning).toBe(true);
+		motion.update([], 1400, 0, false);
+		expect(motion.transitioning).toBe(false);
+	});
+
+	it('drops a new Pod sprite and settles only the sprites above a removed Pod', () => {
+		const motion = new FloorMotion();
+		const host = (...ids: number[]) => [{ ...server, cluster: { kind: 'host' as const,
+			pods: ids.map(id => ({ id, workload: 'web' as const, revision: 1, phase: 'ready' as const, remaining: 0 })),
+		} }];
+		const y = (id: number) => motion.poses.get(server.id)!.pods!.get(id)!.y;
+		motion.update(host(1, 2), 0, 0, false);
+		motion.update(host(1, 2, 3), 10, 0, false);
+		expect(y(3)).toBeLessThan(18);
+		motion.update(host(1, 2, 3), 400, 0, false);
+		expect(y(3)).toBe(18);
+		motion.update(host(1, 3), 420, 0, false);
+		motion.update(host(1, 3), 540, 0, false);
+		expect(y(3)).toBeGreaterThan(18);
+		expect(y(3)).toBeLessThan(34);
+		expect(y(1)).toBe(50);
+		motion.update(host(1, 3), 541, 0, true);
+		expect(y(3)).toBe(34);
+	});
+
+	it('shudders only during overload and holds a warning pose under reduced motion', () => {
+		const motion = new FloorMotion();
+		const nodes = [{ ...server, smoking: true }];
+		const offsets = new Set<number>();
+		for (let t = 0; t < 600; t += 50) {
+			motion.update(nodes, t, t, false);
+			offsets.add(motion.poses.get(server.id)!.dx);
+		}
+		expect(offsets).toEqual(new Set([-2, -1, 0, 1, 2]));
+		motion.update(nodes, 700, 700, true);
+		expect(motion.poses.get(server.id)).toMatchObject({ dx: 0, frame: 12 });
+		motion.update([server], 750, 750, false);
+		expect(motion.poses.get(server.id)?.dx).toBe(0);
+	});
+
+	it('keeps placement and removal still under reduced motion', () => {
+		const motion = new FloorMotion();
+		motion.update([], 0, 0, true);
+		motion.update([server], 10, 0, true);
+		expect(motion.poses.get('server')).toMatchObject({ frame: 0, dy: 0 });
+		motion.update([], 20, 0, true);
+		expect(motion.transitioning).toBe(false);
+	});
+});

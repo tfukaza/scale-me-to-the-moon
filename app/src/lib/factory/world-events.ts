@@ -3,6 +3,7 @@ import { shardRecoverySeconds } from './components/shard-routing';
 import { storageRecoverySeconds } from './components/storage-recovery';
 import type { Incident } from './incidents';
 import type { Board } from './topology';
+import { publicFaultTargets } from './fault-targets';
 
 // Insertion order and weights preserve seeded worlds' random draws.
 const faultCatalog = {
@@ -50,6 +51,8 @@ const faultCatalog = {
 		action: 'Restart object storage',
 	},
 	'sink-outage': { name: 'Reporting store disconnected', target: 'sink', weight: 1 },
+	'device-down': { name:'Device offline', target:'device', weight:1, advanced:true },
+	'cable-down': { name:'Cable offline', target:'cable', weight:1, advanced:true },
 } as const;
 type Kind = keyof typeof faultCatalog;
 const kinds = Object.keys(faultCatalog) as Kind[];
@@ -57,28 +60,33 @@ type Definition = (typeof faultCatalog)[Kind];
 export type WorldDrill = Extract<Definition, { drill: string }>['drill'];
 export type WorldIncident = Omit<Incident, 'kind'> & {
 	kind: Kind;
+	manual?: boolean;
 	link?: [string, string];
 	wireId?: string;
 };
-export const faultNames = Object.fromEntries(kinds.map((k) => [k, faultCatalog[k].name])) as Record<
-	Kind,
-	string
->;
+export const faultNames = Object.fromEntries(kinds.map(k => [k, faultCatalog[k].name])) as Record<Kind,string>;
 type Target = Pick<WorldIncident, 'target' | 'label' | 'link' | 'wireId'>;
-function faultTargets(board: Board) {
+function faultTargets(board: Board, assigned?: ReadonlySet<string>) {
 	const nodes = new Map(board.nodes.map((n) => [n.id, n]));
+	const { apps, writers, counters, webLinks } = publicFaultTargets(board);
+	const servingIds = new Set([...webLinks].flatMap(key=>key.split('>')));
 	const targets: Record<Definition['target'], Target[]> = {
 		app: [],
 		primary: [],
 		counter: [],
 		routerLink: [],
 		privateLink: [],
-		backbone: [{ target: 'backbone', label: 'Main transit and authoritative DNS route' }],
-		sink: [{ target: 'sink', label: 'Reporting store' }],
+		backbone: apps.size ? [{ target: 'backbone', label: 'Main transit and authoritative DNS route' }] : [],
+		sink: [], device: [], cable: [],
 	};
-	for (const n of board.nodes)
-		if (n.kind === 'app' || n.kind === 'primary' || n.kind === 'counter')
-			targets[n.kind].push({ target: n.id, label: n.label });
+	for (const n of board.nodes) {
+		const target = { target: n.id, label: n.label };
+		if (writers.has(n) || (servingIds.has(n.id) && ['client','router','balance'].includes(n.kind))) targets.device.push(target);
+		if (n.kind === 'app') {
+			if (apps.has(n) || assigned?.has(n.id)) targets.app.push(target);
+		} else if (writers.has(n)) targets.primary.push(target);
+		else if (counters.has(n)) targets.counter.push(target);
+	}
 	for (const [a, b, wireId] of board.links) {
 		const from = nodes.get(a),
 			to = nodes.get(b);
@@ -89,8 +97,14 @@ function faultTargets(board: Board) {
 			target: a + '>' + b,
 			label: from.label + ' → ' + to.label,
 		};
-		if (from.kind === 'router' || to.kind === 'router') targets.routerLink.push(wire);
-		if (from.kind === 'counter') targets.privateLink.push(wire);
+		if (webLinks.has(wire.target) || (apps.has(from) && writers.has(to))) targets.cable.push(wire);
+		if ((from.kind === 'router' || to.kind === 'router') && webLinks.has(wire.target))
+			targets.routerLink.push(wire);
+		if (counters.has(from) && to.kind === 'report') {
+			targets.privateLink.push(wire);
+			if (to.role !== 'mirror' && !targets.sink.length)
+				targets.sink.push({ target: 'sink', label: to.label });
+		}
 	}
 	return targets;
 }
@@ -124,10 +138,13 @@ export function drawFault(
 	now: number,
 	drill: WorldDrill | false = false,
 	advanced = false,
+	assigned?: ReadonlySet<string>,
+	equipmentFailures = false,
 ): WorldIncident | null {
-	const targets = faultTargets(board);
+	const targets = faultTargets(board, assigned);
 	const eligible = kinds.filter((k) => {
 		const def = faultCatalog[k];
+		if (k === 'device-down' || k === 'cable-down') return !drill && equipmentFailures && targets[def.target].length>0;
 		return (
 			targets[def.target].length &&
 			(drill ? 'drill' in def && def.drill === drill : advanced || !('advanced' in def))
@@ -142,6 +159,7 @@ export function drawFault(
 	const pool = targets[def.target];
 	// Installed links and machines are sampled. Fleet-level faults use the designated service.
 	const choose =
+		def.target === 'device' || def.target === 'cable' ||
 		def.target === 'primary' ||
 		def.target === 'app' ||
 		def.target === 'routerLink' ||

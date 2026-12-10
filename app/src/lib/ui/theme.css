@@ -2,31 +2,31 @@
 
 :root {
 	/* Fonts */
-	--font-heading: 'Space Mono', monospace;
-	--font-body: 'Geist', sans-serif;
-	--font-mono: 'Space Mono', monospace;
+	--font-heading: var(--lunar-pixel);
+	--font-body: var(--lunar-pixel);
+	--font-mono: var(--lunar-pixel);
 
 	/* Base */
-	--bg: #ffffff;
-	--surface: #f9fafb;
-	--surface-raised: #ffffff;
-	--border: #dce3ea;
-	--border-active: #1b2332;
+	--bg: #f7f7f4;
+	--surface: #edeeeb;
+	--surface-raised: #f7f7f4;
+	--border: #c6c9c6;
+	--border-active: #303332;
 
-	/* Primary — near-black with a hint of blue */
-	--primary: #1b2332;
-	--primary-hover: #2b3545;
+	/* Primary — graphite */
+	--primary: #303332;
+	--primary-hover: #414544;
 
 	/* Text */
-	--text-primary: #1b2332;
-	--text-secondary: #656d76;
-	--text-dim: #8b949e;
+	--text-primary: #303332;
+	--text-secondary: #595e5b;
+	--text-dim: #646a66;
 
-	/* Accents — neon status colors (for backgrounds, highlights) */
-	--blue: #00c8ff;
-	--green: #39ff14;
-	--orange: #ff8800;
-	--red: #ff1744;
+	/* Accents — status colors (for backgrounds, highlights) */
+	--blue: #90b9c4;
+	--green: #abc09b;
+	--orange: #dfa668;
+	--red: #e7907c;
 
 	/* Accent darks — for text on light backgrounds */
 	--blue-dark: #006680;

@@ -37,6 +37,28 @@ app/node_modules/
 app/.svelte-kit/
 app/build/
 app/.vite/
+/.vite/
 
 # Hand-drawn game assets
 !app/static/machines/*.png
+!app/static/machines/stack/**/*.png
+!app/static/factory-floor.png
+!app/static/deck-plates.png
+!app/static/tutorial-deck.png
+!app/static/hud-finish.png
+!app/static/menu-fade.png
+!app/static/toolbelt.png
+!app/static/lab-plate.png
+!app/static/orbital-moon.png
+!app/static/station-small.png
+!app/static/fiber-tail.png
+!app/static/fiber-elbow.png
+!app/static/fiber-drop.png
+!app/static/fiber-tail-small.png
+
+!app/static/machines/pods/*.png
+!app/static/machines/motion/*.png
+
+!app/static/ethernet-*.png
+!app/static/orbital-shuttle.png
+!app/static/scenario-thumbnails/*.png

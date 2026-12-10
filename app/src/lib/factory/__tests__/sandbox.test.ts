@@ -1,13 +1,96 @@
+import { wiredMachine } from './wired-machine';
+import { connectedSandbox } from './connected-sandbox';
 import { describe, it, expect } from 'vitest';
 import { Sandbox, featureAt } from '../sandbox';
-import { place, starter } from '../topology';
+import { place, resizeMachine, starter } from '../topology';
 import { scheduleFault } from '../world-events';
+import { changeService } from '../service';
 const run = (sim: Sandbox, seconds: number) => {
 	for (let i = 0; i < seconds; i++) sim.tick();
 };
 describe('continuous sandbox', () => {
+	it('separates population growth from service qualification and rejects an assisted wave', () => {
+		function build(video: number, appLevel: number, primaryLevel: number, counting: number) {
+			const sim = connectedSandbox(7143);
+			const board = sim.state.board;
+			for (const n of board.nodes) {
+				if (n.kind === 'app') resizeMachine(n, appLevel - n.level);
+				if (n.kind === 'primary') resizeMachine(n, primaryLevel - n.level);
+			}
+			const cache = wiredMachine(board, 'cache', 780, 70)!;
+			expect(cache).toBeTruthy();
+			sim.state.videoSlots = video;
+			sim.state.pipeline.workers = counting;
+			sim.state.pipeline.buffer = 240;
+			const counterApp = place(board, 'app', 896, 256)!;
+			resizeMachine(counterApp, counting - 1);
+			expect(sim.connect(counterApp.id, 'counter1')).toBe(true);
+			for (const [, , id] of board.links) {
+				if (!id) continue;
+				sim.tuneLink(id, 'bandwidth', 1024);
+				sim.tuneLink(id, 'buffer', 256);
+			}
+			for (const module of ['shop', 'video', 'links'] as const) sim.launch(module);
+			return sim;
+		}
+		const decoy = build(0, 3, 2, 3);
+		run(decoy, 35 * 60);
+		expect(decoy.state.product.achieved).toBe(true);
+		expect(decoy.state.total.previews).toBe(0);
+		expect(decoy.qualification.achieved).toBe(false);
+		expect(decoy.qualification.rows.find(row => row.key === 'creators')).toMatchObject({ percent: 0, passed: false });
+		const healthy = build(2, 4, 3, 4);
+		run(healthy, 18 * 60);
+		expect(healthy.rent).toBe(164);
+		expect(healthy.qualification).toMatchObject({ achieved: true, waves: 6 });
+		expect(Sandbox.restore(JSON.stringify(healthy.state))?.qualification).toEqual(healthy.qualification);
+		healthy.setDemand(0.5);
+		healthy.tick();
+		healthy.setDemand(1);
+		run(healthy, 59);
+		expect(healthy.qualification.waves).toBe(0);
+	}, 20000);
+	it('never targets an unwired primary in the storage drill', () => {
+		const sim = connectedSandbox(7143);
+		const decoy = sim.install('primary', 800, 420)!;
+		expect(sim.startFault('storage')).toBe(true);
+		expect(sim.event?.target).toBe('db1');
+		expect(sim.event?.target).not.toBe(decoy.id);
+		run(sim, 10);
+		expect(sim.state.total.served).toBe(0);
+	});
+	it('reports promise and affected counts for the same window, including traffic turned away while offline', () => {
+		const sim = connectedSandbox(7143);
+		sim.setIncidents(false);
+		sim.state.videoSlots = 0;
+		run(sim, 5);
+		const good = sim.state.lastServed;
+		expect(good).toBeGreaterThan(0);
+		expect(sim.monitorSnapshot().metrics.slice(0, 3)).toMatchObject([
+			{ id: 'promise', value: good + ' / ' + good },
+			{ id: 'affected', value: 0 },
+			{ id: 'health', value: 'Serving public reads' },
+		]);
+		const arrivedEarlier = new Set(sim.state.network.scheduled?.flatMap(({ value }) =>
+			'trace' in value && value.trace.kind === 'read' ? [value.trace.id] : [])).size;
+		expect(arrivedEarlier).toBeGreaterThan(0);
+		changeService(sim.state.service);
+		sim.tick();
+		const affected = sim.state.lastWeb + arrivedEarlier;
+		expect(sim.monitorSnapshot().metrics.slice(0, 3)).toMatchObject([
+			{ id: 'promise', value: '0 / ' + affected },
+			{ id: 'affected', value: affected },
+			{ id: 'health', value: 'Offline' },
+		]);
+		expect(sim.state.waveMeter.uptime).toMatchObject({
+			feed: { demandSeconds: 6, replySeconds: 5 },
+			shop: { demandSeconds: 6, replySeconds: 5 },
+			links: { demandSeconds: 6, replySeconds: 5 },
+			video: { demandSeconds: 0, replySeconds: 0 },
+		});
+	});
 	it('visits all six customers in every tour without stopping', () => {
-		const sim = new Sandbox(77);
+		const sim = connectedSandbox(77);
 		for (let tour = 0; tour < 3; tour++) {
 			const featured = new Set<number>();
 			for (let wave = 0; wave < 6; wave++) {
@@ -24,7 +107,7 @@ describe('continuous sandbox', () => {
 		expect(sim.state.total.counted).toBeGreaterThan(0);
 	});
 	it('preserves every queued job, accepted click and setting across wave boundaries and reloads', () => {
-		const sim = new Sandbox(13);
+		const sim = connectedSandbox(13);
 		sim.setIncidents(false);
 		sim.state.videoSlots = 0;
 		sim.state.pipeline.workers = 0;
@@ -45,8 +128,8 @@ describe('continuous sandbox', () => {
 		);
 	});
 	it('makes shared compute change customer outcomes on the same traffic', () => {
-		const web = new Sandbox(3),
-			render = new Sandbox(3);
+		const web = connectedSandbox(3),
+			render = connectedSandbox(3);
 		web.setIncidents(false);
 		render.setIncidents(false);
 		web.state.videoSlots = 0;
@@ -57,14 +140,14 @@ describe('continuous sandbox', () => {
 		expect(web.state.total.served).toBeGreaterThan(render.state.total.served);
 		expect(web.state.total.previews).toBe(0);
 		expect(render.state.total.previews).toBeGreaterThan(0);
-		const app = place(render.state.board, 'app', 500, 100)!;
+		const app = wiredMachine(render.state.board, 'app', 500, 100)!;
 		expect(render.allocation.total).toBe(5);
 		render.state.board.links = render.state.board.links.filter(([, to]) => to !== app.id);
 		expect(render.allocation.total).toBe(5);
 		expect(render.allocation.ingressSlots).toBe(4);
 	});
 	it('schedules varied outages independent of waves and restores the affected services', () => {
-		const sim = new Sandbox(999);
+		const sim = connectedSandbox(999);
 		const seen = new Set<string>();
 		const starts: number[] = [];
 		for (let i = 0; i < 3000; i++) {
@@ -93,7 +176,7 @@ describe('continuous sandbox', () => {
 		expect(high.nextAt).toBeLessThan(low.nextAt);
 	});
 	it('drops only the failed port and sends real requests over a surviving route', () => {
-		const sim = new Sandbox(90),
+		const sim = connectedSandbox(90),
 			board = sim.state.board;
 		run(sim, 7);
 		expect(sim.startFault(true)).toBe(true);
@@ -108,7 +191,8 @@ describe('continuous sandbox', () => {
 		expect(sim.state.total.refused).toBe(1);
 		expect(sim.state.total.accepted).toBe(accepted);
 		expect(sim.flow.has(e.target)).toBe(false);
-		const router = place(board, 'router', 200, 300)!;
+		const router = wiredMachine(board, 'router', 200, 300)!;
+		expect(sim.connect('clients', router.id)).toBe(true);
 		sim.tick();
 		expect(sim.state.lastServed).toBeGreaterThan(0);
 		expect(sim.flow.has('clients>' + router.id)).toBe(true);
@@ -122,8 +206,8 @@ describe('continuous sandbox', () => {
 		expect(sim.flow.has(e.target)).toBe(true);
 	});
 	it('carries an existing factory into the everything app sandbox', () => {
-		const old = new Sandbox(84);
-		old.state.board = starter();
+		const old = connectedSandbox(84);
+		old.state.board = starter('connected');
 		run(old, 17);
 		const { product, faultClock, ...legacy } = old.state;
 		const migrated = Sandbox.restore(JSON.stringify({ ...legacy, version: 1 }))!;
@@ -137,9 +221,9 @@ describe('continuous sandbox', () => {
 		expect(migrated.allocation.total).toBe(2);
 	});
 	it('changes demand on release and sustains growth past the launch milestone', () => {
-		const beta = new Sandbox(56),
-			live = new Sandbox(56),
-			broken = new Sandbox(56);
+		const beta = connectedSandbox(56),
+			live = connectedSandbox(56),
+			broken = connectedSandbox(56);
 		for (const sim of [beta, live, broken]) sim.setIncidents(false);
 		for (const sim of [live, broken])
 			for (const feature of ['shop', 'links', 'video'] as const) sim.launch(feature);
@@ -153,8 +237,8 @@ describe('continuous sandbox', () => {
 		expect(live.state.total.web).toBeGreaterThan(beta.state.total.web);
 		expect(live.state.total.uploads).toBeGreaterThan(beta.state.total.uploads);
 		expect(live.state.total.clicks).toBeGreaterThan(beta.state.total.clicks);
-		expect(live.state.product.users).toBeGreaterThan(250);
-		expect(broken.state.product.users).toBeLessThan(250);
+		expect(live.state.product.users).toBe(250);
+		expect(broken.state.product.users).toBe(250);
 		run(live, 60 * 17);
 		expect(live.state.product.achieved).toBe(true);
 		const before = live.state.product.users;
@@ -162,7 +246,7 @@ describe('continuous sandbox', () => {
 		expect(live.state.product.users).toBeGreaterThan(before);
 	});
 	it('keeps stock network and click settings isolated and bounds prolonged starvation', () => {
-		const sim = new Sandbox(18);
+		const sim = connectedSandbox(18);
 		sim.setIncidents(false);
 		sim.state.videoSlots = 0;
 		sim.state.pipeline.workers = 0;
@@ -171,15 +255,15 @@ describe('continuous sandbox', () => {
 		expect(sim.state.total.served).toBe(0);
 		expect(sim.state.jobs.length).toBeLessThanOrEqual(256);
 		expect(sim.state.total.refused).toBeGreaterThan(0);
-		expect(new Sandbox(18).state.board.links.length).toBeGreaterThan(0);
+		expect(connectedSandbox(18).state.board.links.length).toBeGreaterThan(0);
 		expect(Sandbox.restore('invalid')).toBeNull();
 		expect(featureAt(0, 5)).toBe(0);
 	});
 });
 it('turns additional hot reads into downstream click traffic', () => {
-	const plain = new Sandbox(2),
-		cached = new Sandbox(2);
-	place(cached.state.board, 'cache', 720, 100);
+	const plain = connectedSandbox(2),
+		cached = connectedSandbox(2);
+	wiredMachine(cached.state.board, 'cache', 720, 100);
 	run(cached, 43);
 	run(plain, 43);
 	expect(cached.state.total.served).toBeGreaterThan(plain.state.total.served);
@@ -188,11 +272,12 @@ it('turns additional hot reads into downstream click traffic', () => {
 	);
 });
 it('keeps the author promise and six-second premiere opening observable', () => {
-	const secure = new Sandbox(1),
-		stale = new Sandbox(1);
+	const secure = connectedSandbox(1),
+		stale = connectedSandbox(1);
 	for (const sim of [secure, stale]) {
 		sim.setIncidents(false);
-		place(sim.state.board, 'replica', 800, 80);
+		sim.state.pipeline.workers = 0;
+		wiredMachine(sim.state.board, 'replica', 800, 80);
 		sim.state.board.replicaShare = 100;
 	}
 	stale.state.board.authorPrimary = false;
@@ -200,8 +285,57 @@ it('keeps the author promise and six-second premiere opening observable', () => 
 	run(secure, 60);
 	expect(stale.state.total.fresh).toBe(0);
 	expect(secure.state.total.fresh).toBe(2);
-	secure.state.videoSlots = 2;
+	secure.state.videoSlots = 3;
 	run(secure, 76);
 	expect(secure.state.openingChecked).toBe(true);
 	expect(secure.state.openingPreviews).toBe(8);
+});
+
+it('makes the premiere deadline sensitive to a narrow upload connection', () => {
+	const fast = connectedSandbox(7143);
+	fast.setIncidents(false);
+	fast.state.pipeline.workers = 0;
+	fast.state.videoSlots = 5;
+	const app = fast.state.board.nodes.find(n => n.id === 'app1')!;
+	app.level = 3;
+	run(fast, 130);
+	const slow = Sandbox.restore(JSON.stringify(fast.state))!;
+	const wire = slow.state.board.links.find(([from]) => from === 'clients')!;
+	slow.tuneLink(wire[2]!, 'bandwidth', 8);
+	run(fast, 6);
+	run(slow, 6);
+	expect(fast.state.openingPreviews).toBe(8);
+	expect(slow.state.openingPreviews).toBeLessThan(8);
+});
+
+it('checks upload placement at the writer reached by each physical path', () => {
+	const sim = connectedSandbox(9);
+	sim.state.pipeline.workers = 4;
+	const other = sim.install('primary', 832, 448)!;
+	expect(sim.connect('app2', other.id)).toBe(true);
+	sim.state.board.nodes.find(n => n.id === 'app2')!.writerId = other.id;
+	sim.launch('video');
+	run(sim, 10);
+	sim.state.incident = { kind:'storage-restart', label:'Writer restart', target:'db1', seed:9, start:10, end:32, manual:true };
+	sim.tick();
+	expect(sim.state.total.uploads).toBeGreaterThanOrEqual(3);
+	expect(sim.state.total.refused).toBe(0);
+	expect(sim.flow.get('app2>' + other.id)).toBeGreaterThanOrEqual(3);
+	expect(sim.flow.has('app1>db1')).toBe(false);
+});
+
+it('cannot use nominal premiere capacity before accepted uploads enter the render queue', () => {
+	const sim = connectedSandbox(7143);
+	sim.setIncidents(false);
+	sim.state.pipeline.workers = 0;
+	sim.state.videoSlots = 5;
+	sim.state.policy = 'Arrival order';
+	sim.state.board.nodes.find(n => n.id === 'app1')!.level = 3;
+	run(sim, 130);
+	const wire = sim.state.board.links.find(([from]) => from === 'clients')!;
+	sim.tuneLink(wire[2]!, 'bandwidth', 9);
+	const refused = sim.state.total.refused;
+	run(sim, 6);
+	expect(sim.state.total.refused).toBe(refused);
+	expect(sim.state.openingPreviews).toBe(6);
 });

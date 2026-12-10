@@ -5,6 +5,7 @@ export const article: GuideArticle = {
 	title: 'Message Queues and Async Processing',
 	category: 'async',
 	summary: 'How message queues decouple slow work from the request path, and why delivery guarantees, backpressure, and dead letter queues matter at scale.',
+	practice: { href: '/queues', label: 'Play the Queue Workshop' },
 	sections: [
 		{
 			heading: 'Why async processing exists',
@@ -22,7 +23,7 @@ This is the fundamental insight: **decouple the acceptance of work from the exec
 
 **Producers** are the services that create messages. A message is just a blob of data describing work to be done — "send welcome email to user 4821" or "resize image abc.jpg to 200x200." The producer publishes the message to the queue and moves on.
 
-**The queue** is a buffer that holds messages in order until a consumer is ready to process them. It's a durable middleman. If the consumer is busy, the messages wait. If the consumer crashes, the messages aren't lost (assuming the queue is configured for durability). The queue decouples the producer's speed from the consumer's speed.
+**The queue** buffers messages until a consumer is ready. The broker can confirm that it accepted a publish before any worker has seen the message. Delivery order and durability depend on the queue and its configuration.
 
 **Consumers** (also called workers) pull messages from the queue and process them. A consumer reads a message, does the work, and then **acknowledges** the message — telling the queue "I handled this, you can delete it." If the consumer crashes before acknowledging, the queue assumes the message wasn't processed and makes it available again.
 
@@ -50,9 +51,15 @@ Every queue has a **buffer limit** — a maximum number of messages (or total by
 2. **Drop oldest messages**: The queue evicts old messages to make room for new ones. This makes sense when freshness matters more than completeness — live dashboards, real-time bidding, sensor data where only the latest reading matters.
 3. **Block the producer**: The producer's publish call blocks until space is available. This automatically throttles the producer to match the consumer's speed, but it can stall your entire upstream pipeline if you're not careful.
 
-The real solution to sustained backpressure isn't a cleverer queue policy — it's **scaling your consumers**. If one worker can't keep up, run ten. Message queues are designed to fan out work across a pool of consumers. Adding more workers is the horizontal scaling answer to backpressure.
+To handle sustained overload, increase processing capacity or reduce the arrival rate. More workers help when jobs can run in parallel and downstream services can keep up. A single ordering group or a slow destination can cap throughput even as the worker pool grows.
 
-Monitoring your **queue depth** (the number of unprocessed messages) is one of the most important operational metrics. A steadily growing queue depth means your consumers can't keep up, and you need to either add workers or reduce the inflow.`,
+Watch both **queue depth** (how much work is waiting) and **oldest message age** (how long it has waited). A bigger buffer can absorb a short burst. During sustained overload, keep completion deadlines by increasing processing capacity or reducing admission.`,
+		},
+		{
+			heading: 'Choosing what a worker takes next',
+			body: `Parallel workers can finish jobs in a different order from the order they received them. If a shipment needs a reservation first, a FIFO group for each order lets that order proceed sequentially while other orders run on other workers. A single global group serializes every order, even when there are idle workers.
+
+A priority queue can dispatch urgent messages ahead of queued routine work. Strict priority delays routine jobs as long as there is urgent work waiting. Weighted scheduling gives routine work a share of dispatches when both classes are backlogged. Workers in the workshop finish their current job before taking a higher-priority one.`,
 		},
 		{
 			heading: 'Dead letter queues: where failed messages go',
@@ -76,7 +83,7 @@ In a well-run system, the DLQ is monitored with alerts. When messages land there
 
 **Apache Kafka** is a distributed event streaming platform designed for **extremely high throughput**. Instead of deleting messages after consumption, Kafka retains them for a configurable period (hours, days, or forever). This means multiple consumers can independently read the same stream of events at their own pace. Kafka is optimized for use cases like real-time analytics pipelines, event sourcing, and log aggregation — anywhere you need to process millions of events per second and potentially replay history.
 
-**Amazon SQS** (Simple Queue Service) is a fully managed queue service in AWS. You don't operate any infrastructure — no brokers to patch, no disks to monitor. It offers two flavors: **Standard queues** with at-least-once delivery and nearly unlimited throughput, and **FIFO queues** with exactly-once processing and strict ordering (but lower throughput). SQS is the pragmatic choice when you want a reliable queue without operational overhead.
+**Amazon SQS** (Simple Queue Service) is a fully managed queue service in AWS. Standard queues offer at-least-once delivery and best-effort ordering. FIFO queues add producer-side deduplication and ordering within message groups. A worker can still receive a message again after its visibility timeout, so external writes need their own idempotency strategy.
 
 **Which should you choose?** If you need sophisticated routing logic, RabbitMQ. If you need massive throughput, event replay, or stream processing, Kafka. If you want zero operational burden and you're on AWS, SQS. Many large systems use more than one — Kafka for the high-volume event backbone, SQS or RabbitMQ for task-specific job queues.`,
 		},

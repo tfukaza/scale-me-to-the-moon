@@ -1,18 +1,45 @@
+import { reserveService, type WorkerBudget } from './machine-service';
+import { SimulationWorld, type WorldEvent } from '../game/world';
+import { defaultCachePolicy } from './cache-policy';
 import { storageRecovery } from './components/storage-recovery';
+import { WebRequests, type WebEvent, type Hop, type CacheItems, type CacheMeter } from './web-requests';
 import { RequestLinks, type RequestLink } from './request-links';
 import { Connections } from './connections';
-import { machines, type Board, type Machine } from './topology';
+import { machines, serviceCapacity, type Board, type Machine } from './topology';
 import type { WorldIncident } from './world-events';
-import { newPool, beginPoolSecond, acquire, type DatabasePool } from './database-pool';
+import { newPool, beginPoolSecond, type DatabasePool } from './database-pool';
+import { Records, newStorage, type StorageState } from './records';
+import { type Trace } from './workload';
+import { recordTiming, type TimingHistogram } from './scorecard';
+
+type Cable = NonNullable<Trace['path']>[number];
+interface WebJob {
+	trace: Trace;
+	catalog: boolean;
+	app?: string;
+	cache?: string;
+	wire?: Cable;
+	aside?: Cable;
+}
+type LegacyEvent = { kind: 'arrive' | 'database' | 'reply' | 'replyArrival' | 'fill' | 'start'; job: WebJob; node: string; index?: number; miss?: boolean };
+type OfferEvent = { kind: 'offer'; trace: Trace; node: string };
+type NetworkEvent = WebEvent | OfferEvent;
 export interface RecordCopy {
 	key: number;
 	version: number;
 	expires: number;
+	dataset?: string;
 }
 export interface NetworkMemory {
 	caches: Record<string, RecordCopy[]>;
 	pools: Record<string, DatabasePool>;
 	wires: Record<string, RequestLink>;
+	storage?: StorageState;
+	scheduled?: WorldEvent<NetworkEvent | LegacyEvent>[];
+	forwardedByNode?: Record<string, number>;
+	lastTrace?: Trace;
+	lastFailedRead?: Trace;
+	lastStaleRead?: Trace;
 	version: number;
 	replicaVersion: number;
 	replicateAt: number;
@@ -27,121 +54,216 @@ export const emptyNetwork = (): NetworkMemory => ({
 });
 /** Per-second service budgets. Requests exceeding a node's budget miss this interval's deadline. */
 export class NetworkSecond {
-	flow = new Set<string>();
 	blocked: Record<string, number> = {};
-	private remaining = new Map<string, number>();
+	private readonly budgets = new Map<string, WorkerBudget>();
+	private readonly forwardedByNode: Record<string, number>;
 
 	private client: Machine | undefined;
 	readonly links: RequestLinks;
-	private arrival = 0;
+	private readonly web: WebRequests;
+	private readonly cacheItems = new Map<string, CacheItems>();
+	private readonly meters = new Map<string, CacheMeter>();
+	private records: Records;
+	private readonly world: SimulationWorld<NetworkMemory, NetworkEvent | LegacyEvent, Trace | undefined>;
+	private online = true;
+	private onRead?: (at: number) => void;
+	readonly delivered = { reads: 0, shop: 0, fresh: 0, previousReads: 0, previousShop: 0, stale: 0, failed: 0, failedShop: 0 };
 
 	constructor(
 		private board: Board,
 		private memory: NetworkMemory,
 		private time: number,
-		incident: WorldIncident | null,
-		private webSlots: number,
+		private incident: WorldIncident | null,
+		webSlots: ReadonlyMap<string, number>,
 		private routes = new Connections(board, incident),
+		private responseTiming?: TimingHistogram,
+		private faultWindow?: { start: number; end: number; replies: number; lateReplies?: number },
 	) {
+		this.world = new SimulationWorld({
+			initial: () => memory,
+			handle: (_, event, world) => this.dispatch(world.timeMs, event),
+			view: state => state.lastTrace,
+		}, { timeMs: time * 1000, nextId: 1, randomState: 0, data: memory, events: memory.scheduled ??= [] });
+		this.forwardedByNode = memory.forwardedByNode ??= {};
+		const legacy = !memory.storage;
+		this.records = new Records(memory.storage ??= newStorage());
+		const first = board.nodes.find(n => n.kind === 'primary');
+		if (legacy && first && memory.version > 1) {
+			this.records.seed(first.id, 0, { version: memory.replicaVersion });
+			if (memory.replicaVersion < memory.version) {
+				const record = { version: memory.version };
+				memory.storage.databases[first.id].records[0] = record;
+				memory.storage.pending.push({source: first.id, key: 0, record, due: memory.replicateAt * 1000});
+			}
+		}
 		this.links = new RequestLinks(board, memory.wires, (time + 1) * 1000);
+		this.web = new WebRequests({
+			board, graph: routes, links: this.links, records: this.records, receipts: new Map(),
+			sharedPublication: false, route: () => routes,
+			cursor: id => {
+				const cursor = this.forwardedByNode[id] ?? 0;
+				this.forwardedByNode[id] = cursor + 1;
+				return cursor;
+			},
+			cache: id => this.cache(id), cacheMeter: id => {
+				let meter = this.meters.get(id);
+				if (!meter) this.meters.set(id, meter = { hits: 0, misses: 0, expired: 0, evicted: 0 });
+				return meter;
+			},
+			advanceRecords: at => this.advanceReplication(at),
+			online: id => incident?.target !== id || !(incident.kind === 'device-down' || incident.kind === 'app-outage' ||
+				(incident.kind === 'storage-restart' && !storageRecovery(time - incident.start).index)),
+			deadline: trace => trace.start + 1000,
+			process: (trace, node, at, hop) => this.process(trace, node, at, hop),
+			schedule: (at, e) => this.world.schedule(at, e),
+			finish: (trace, at, ok) => this.finish(trace, at, ok),
+			lookup: (trace, hit) => { trace.steps.at(-1)!.operation = hit ? 'Cache hit' : 'Cache miss'; },
+		});
+		this.advanceReplication(time * 1000);
 		this.client = board.nodes.find((n) => n.kind === 'client');
 		for (const n of board.nodes) {
+			if (n.kind === 'cache') {
+				const entries = memory.caches[n.id];
+				const limit = (n.cachePolicy ?? defaultCachePolicy).entries;
+				if (entries && entries.length > limit) entries.splice(0, entries.length - limit);
+			}
 			if (n.kind === 'primary' || n.kind === 'replica')
 				beginPoolSecond((memory.pools[n.id] ??= newPool()), time * 1000);
-			let cap = machines[n.kind].capacity * n.level;
+			let cap = serviceCapacity(n);
+			if (n.kind === 'app')
+				cap = Math.min(cap, (webSlots.get(n.id) ?? 0) * machines.app.capacity);
 			if (incident?.target === n.id) {
 				if (incident.kind === 'storage-restart')
 					cap = storageRecovery(time - incident.start).index ? cap : 0;
 				else if (incident.kind === 'disk-pressure') cap /= 4;
-				else if (incident.kind === 'app-outage') cap = 0;
+				else if (incident.kind === 'app-outage' || incident.kind === 'device-down') cap = 0;
 			}
-			this.remaining.set(n.id, Math.floor(cap));
-		}
-		if (memory.replicateAt >= 0 && time >= memory.replicateAt) {
-			memory.replicaVersion = memory.version;
-			memory.replicateAt = -1;
+			this.budgets.set(n.id, { remaining: Math.floor(cap) });
 		}
 	}
-	private targets(n: Machine) {
-		return this.routes.from(n.id);
+	get timeMs() { return this.world.timeMs; }
+	admit(key: number, sequence: number, op: Trace['kind'], offset: number, catalog = false) {
+		const start = this.time * 1000 + offset;
+		const trace: Trace = { catalog, id:sequence, kind:op, key, start, steps:[], version:0, expected:1, ok:false, ms:0, path:[] };
+		this.world.schedule(start, {kind:'offer', trace, node:this.client?.id ?? ''});
 	}
-	private take(n: Machine, from: Machine) {
-		const end = this.links.send(from.id, n.id, this.arrival);
-		if (end === null) return false;
-		this.arrival = end;
-		this.flow.add(from.id + '>' + n.id);
-		const left = this.remaining.get(n.id) ?? 0;
-		const pool = this.memory.pools[n.id];
-		if (left < 1 || (pool && !acquire(pool, n.level, this.arrival))) {
-			this.block(n);
-			return false;
+	advance(until: number, online: boolean, onRead?: (at: number) => void) {
+		this.online = online;
+		this.onRead = onRead;
+		if (until < (this.time + 1) * 1000) {
+			this.world.advanceTo(until);
+			return;
 		}
-		this.remaining.set(n.id, left - 1);
-		return true;
+		this.world.advanceBefore(until);
+		for (const [id, items] of this.cacheItems) {
+			const entries = this.memory.caches[id] ??= [];
+			entries.length = 0;
+			for (const [key, item] of items) entries.push({ key: Number(key.slice(key.lastIndexOf('/') + 1)),
+				version: item.record.version, dataset: item.dataset, expires: item.expires / 1000 });
+		}
 	}
-	private block(n: Machine) {
+	finishSecond(online = true) {
+		this.advance((this.time + 1) * 1000, online);
+		return this.delivered;
+	}
+	private cache(id: string): CacheItems {
+		let items = this.cacheItems.get(id);
+		if (items) return items;
+		items = new Map();
+		for (const entry of this.memory.caches[id] ?? []) items.set((entry.dataset ?? '') + '/' + entry.key,
+			{ record: { version: entry.version }, dataset: entry.dataset ?? '', expires: entry.expires * 1000 });
+		this.cacheItems.set(id, items);
+		return items;
+	}
+	private finish(t: Trace, at: number, ok: boolean) {
+		t.ms = Math.round(at - t.start);
+		t.ok = ok && this.online;
+		if (ok && !this.online) t.failure = 'Public service offline.';
+		this.records.observeReply(t);
+		if (!t.ok) {
+			if (t.kind === 'read') {
+				this.delivered.failed++;
+				if (t.catalog) this.delivered.failedShop++;
+				this.memory.lastFailedRead = t;
+			}
+			this.memory.lastTrace = t;
+			return;
+		}
+		if (!this.memory.lastTrace || t.kind !== 'read' || t.id % 31 === 0) this.memory.lastTrace = t;
+		if (t.kind === 'edit') {
+			const author: Trace = {id:t.id, key:t.key, kind:'author', start:at, steps:[], path:[], expectedDataset:t.dataset,
+				expected:t.version, version:0, ms:0, ok:false};
+			this.world.schedule(at, { kind: 'offer', trace: author, node: this.client?.id ?? '' });
+		} else if (t.kind === 'author') {
+			if (t.dataset === t.expectedDataset && t.version >= t.expected) this.delivered.fresh++;
+		} else {
+			if (this.responseTiming) recordTiming(this.responseTiming, t.ms);
+			if (t.stale) {
+				this.delivered.stale++;
+				this.memory.lastStaleRead = t;
+			}
+			this.onRead?.(at);
+			this.delivered.reads++;
+			const fault = this.faultWindow;
+			if (fault && t.start >= fault.start * 1000 && t.start < fault.end * 1000) {
+				if (at <= fault.end * 1000) fault.replies++;
+				else fault.lateReplies = (fault.lateReplies ?? 0) + 1;
+			}
+			if (t.catalog) this.delivered.shop++;
+			if (Math.floor(t.start / 60000) < Math.floor(this.time / 60)) {
+				this.delivered.previousReads++; if (t.catalog) this.delivered.previousShop++;
+			}
+		}
+	}
+	private process(trace: Trace, node: Machine, at: number, hop: Hop) {
+		const slot = reserveService({ workers: this.budgets.get(node.id), pool: this.memory.pools[node.id] },
+			at, serviceCapacity(node), trace.start + 1000, node.level);
+		if (typeof slot === 'string')
+			return this.rejectCapacity(trace, node, at, node.label + (slot === 'pool' ? ' connection wait exceeded 150 ms.' : ' has no available capacity.'));
+		trace.steps.push({ name: node.label, node: node.id, kind: node.kind, wait: Math.round(slot.start - at), operation: hop.reason });
+		this.world.schedule(slot.end, { kind: 'processed', trace, hop });
+	}
+	private rejectCapacity(t: Trace, n: Machine, at: number, reason: string) {
 		this.blocked[n.id] = (this.blocked[n.id] ?? 0) + 1;
+		t.failure = reason;
+		this.finish(t, at, false);
 	}
-	request(key: number, sequence: number, op: 'read' | 'edit' | 'author' = 'read', offsetMs = 0) {
-		this.arrival = this.time * 1000 + offsetMs;
-		if (!this.client) return false;
-		let parent = this.client;
-		let app: Machine | undefined;
-		let routeIndex = sequence;
-		while (parent.kind !== 'app') {
-			const next = this.routes.next(parent.id);
-			if (!next.length) return false;
-			app = next[routeIndex % next.length];
-			routeIndex = Math.floor(routeIndex / next.length);
-			if (app.kind === 'app') break;
-			if (!this.take(app, parent)) return false;
-			parent = app;
+	private dispatch(at: number, saved: NetworkEvent | LegacyEvent) {
+		const event = 'job' in saved ? this.restoreEvent(saved) : saved;
+		if (!event) return;
+		if (event.kind !== 'offer') return this.web.dispatch(at, event);
+		const t = event.trace;
+		if (t.kind === 'read') this.records.trackRead(t);
+		const n = this.routes.machine(event.node);
+		if (!n) {
+			t.failure = 'Destination removed.';
+			return this.finish(t, at, false);
 		}
-		if (!app || app.kind !== 'app') return false;
-		if (this.webSlots <= 0) {
-			this.block(app);
-			return false;
-		}
-		if (!this.take(app, parent)) return false;
-		this.webSlots--;
-		const safe = op === 'edit' || (op === 'author' && this.board.authorPrimary);
-		let routes = this.targets(app),
-			source = app;
-		let entries: RecordCopy[] | undefined;
-		const caches = routes.filter((n) => n.kind === 'cache');
-		const cache = caches[sequence % caches.length];
-		if (!safe && cache) {
-			if (!this.take(cache, app)) return false;
-			entries = this.memory.caches[cache.id] ??= [];
-			const i = entries.findIndex((e) => e.key === key);
-			if (i >= 0) {
-				const entry = entries.splice(i, 1)[0];
-				if (entry.expires > this.time) {
-					entries.push(entry);
-					return op !== 'author' || entry.version === this.memory.version;
-				}
-			}
-			routes = this.targets(cache);
-			source = cache;
-		}
-		const replicas = routes.filter((n) => n.kind === 'replica');
-		const replica = replicas[sequence % replicas.length];
-		const db =
-			!safe && replica && (sequence * 37) % 100 < this.board.replicaShare
-				? replica
-				: routes.find((n) => n.kind === 'primary');
-		if (!db || !this.take(db, source)) return false;
-		if (op === 'edit') {
-			this.memory.version++;
-			this.memory.replicateAt = this.time + 2;
-			return true;
-		}
-		const version =
-			key === 0 ? (db.kind === 'replica' ? this.memory.replicaVersion : this.memory.version) : 1;
-		if (entries) {
-			entries.push({ key, version, expires: this.time + 8 });
-			if (entries.length > 32) entries.shift();
-		}
-		return op !== 'author' || version === this.memory.version;
+		t.steps.push({ name: n.label, node: n.id, kind: n.kind, wait: 0, operation: t.kind });
+		this.web.forward(t, n, at);
 	}
+	/** Convert pending jobs from earlier Sandbox saves at the delivery boundary. */
+	private restoreEvent(event: LegacyEvent): NetworkEvent | undefined {
+		const { job, node } = event, { trace, cache, aside } = job;
+		trace.catalog = job.catalog;
+		if (event.kind === 'start') return { kind: 'offer', trace, node };
+		const fill = cache && trace.dataset ? { cache, dataset: trace.dataset, key: trace.key,
+			record: { version: trace.version, headline: trace.headline }, aside } : undefined;
+		if (event.kind === 'fill') return fill && aside ? { kind: 'fill', cable: aside, fill, deadline: trace.start + 1000 } : undefined;
+		if (event.kind === 'reply' || event.kind === 'replyArrival')
+			return { kind: event.kind === 'reply' ? 'sendReply' : 'reply', trace, index: event.index!, fill, miss: event.miss };
+		const dest = this.routes.machine(node);
+		const role = event.kind === 'database' || dest?.kind === 'primary' || dest?.kind === 'replica' ? 'store'
+			: dest?.kind === 'cache' ? 'lookup' : 'web';
+		return { kind: event.kind === 'database' ? 'processed' : 'arrival', trace,
+			hop: { node, role, app: job.app, cache, aside, reason: trace.kind } };
+	}
+	private advanceReplication(at: number) {
+		const incident = this.incident;
+		const offlineSource = incident?.kind === 'device-down' ? incident.target : incident?.kind === 'storage-restart' &&
+			!storageRecovery(this.time - incident.start).index ? incident.target : undefined;
+		this.records.advance(at, this.board, incident?.wireId, offlineSource, this.sendReplication);
+	}
+	private sendReplication = (source: string, target: string, at: number) =>
+		this.links.send(source, target, at, at + 5000);
 }

@@ -54,18 +54,66 @@ interface Outcomes {
 	authors: number;
 	fresh: number;
 }
+function promises(outcomes: Outcomes) {
+	return {
+		readers: { met: outcomes.served - outcomes.shopServed, offered: outcomes.web - outcomes.shopReads },
+		authors: { met: outcomes.fresh, offered: outcomes.authors },
+		shoppers: { met: outcomes.shopServed, offered: outcomes.shopReads },
+		creators: { met: outcomes.timelyPreviews, offered: outcomes.uploads },
+		visitors: { met: outcomes.accepted, offered: outcomes.clicks },
+		advertisers: { met: outcomes.timelyClicks, offered: outcomes.clicks },
+	};
+}
+export const qualificationWaves = 6;
+const qualificationRules: Record<Cohort, { min: number; goal: number }> = {
+	readers: { min: 600, goal: 50 },
+	authors: { min: 12, goal: 75 },
+	shoppers: { min: 600, goal: 50 },
+	creators: { min: 12, goal: 80 },
+	visitors: { min: 120, goal: 70 },
+	advertisers: { min: 120, goal: 70 },
+};
+export function newQualification() {
+	return { waves: [] as ReturnType<typeof promises>[], waveEligible: true, achieved: false };
+}
+export type Qualification = ReturnType<typeof newQualification>;
+export function qualificationSnapshot(record: Qualification) {
+	const rows = cohortKeys.map(key => {
+		let met = 0, offered = 0;
+		for (const wave of record.waves) {
+			met += wave[key].met;
+			offered += wave[key].offered;
+		}
+		const { min, goal } = qualificationRules[key];
+		const percent = offered ? Math.min(100, 100 * met / offered) : null;
+		return { key, label: cohortNames[key], met, offered, min, goal, percent,
+			passed: offered >= min && percent !== null && percent >= goal };
+	});
+	return { rows, waves: record.waves.length, achieved: record.achieved };
+}
+export function finishQualificationWave(record: Qualification, outcomes: Outcomes, users: number) {
+	if (record.waveEligible) {
+		record.waves.push(promises(outcomes));
+		if (record.waves.length > qualificationWaves) record.waves.shift();
+		if (!record.achieved && users >= audienceGoal && record.waves.length === qualificationWaves
+			&& qualificationSnapshot(record).rows.every(row => row.passed)) record.achieved = true;
+	} else record.waves.length = 0;
+	record.waveEligible = true;
+}
 export function grow(product: Product, outcomes: Outcomes) {
 	const fraction = (done: number, requested: number) =>
 		requested ? Math.min(1, done / requested) : 1;
+	const sample = promises(outcomes);
+	const rate = (key: Cohort) => fraction(sample[key].met, sample[key].offered);
 	const results: Partial<Record<Cohort, number>> = {
-		readers: fraction(outcomes.served - outcomes.shopServed, outcomes.web - outcomes.shopReads),
-		authors: fraction(outcomes.fresh, outcomes.authors),
+		readers: rate('readers'),
+		authors: rate('authors'),
 	};
-	if (product.live.shop) results.shoppers = fraction(outcomes.shopServed, outcomes.shopReads);
-	if (product.live.video) results.creators = fraction(outcomes.timelyPreviews, outcomes.uploads);
+	if (product.live.shop) results.shoppers = rate('shoppers');
+	if (product.live.video) results.creators = rate('creators');
 	if (product.live.links) {
-		results.visitors = fraction(outcomes.accepted, outcomes.clicks);
-		results.advertisers = fraction(outcomes.timelyClicks, outcomes.clicks);
+		results.visitors = rate('visitors');
+		results.advertisers = rate('advertisers');
 	}
 	let satisfaction = 0,
 		active = 0;

@@ -1,28 +1,28 @@
 # Scale Me to the Moon
 
+Current release **v0.1.1**. [Release history](CHANGELOG.md)
+
 A real-time strategy game where you build, scale, and defend backend infrastructure. Think Factorio, but instead of conveyor belts and assembly machines, you're wiring up the backend systems that power the internet.
+
+[Simulation architecture and scenario inventory](docs/game/simulation-engine.md)
 
 ## Play the factory
 
-The workspace opens with a running publishing service. Place machines, change connections, and inspect requests as traffic passes through the network. Run a one-minute contract trial to see how the factory handles a surge. The results show deadline performance, author freshness, and hourly cost.
+Choose **Scenarios** to pick a challenge. The brief and the play screen show what it takes to win. Press **Measure** to run the current design against the scenario workload, watch the goal bars against their target markers, and see the final score. Make a change and measure again. The game menu has optional hints, live playback controls, and statistics. **Play Tutorial** teaches building and wiring from the first machine.
 
-- **The viral blog** sends most reads to one post. Try a cache, a bigger primary, or a read replica. Select the clients to publish an edit and see which version comes back.
-- **Catalog launch** shares the publishing equipment and spreads reads across 1,600 products. Open Contracts to switch workloads.
-- **Premiere night** gives eight filmmakers access to a shared render farm. Choose a worker count and scheduling policy, then check which previews and HD renditions are available at opening.
+- **The viral blog** sends most reads to one post. Measure a 30-second surge, wire a cache, and see how many reads now meet the 200 ms deadline.
+- **Catalog launch** spreads reads across 1,600 products. Measure the starting design, inspect the primary database, and compare the effect of extra capacity and its hourly cost.
+- **Premiere night** asks for eight playable previews in six seconds. Change the workers or scheduling policy and measure what is ready at opening.
 
-Open **Sandbox** to grow an everything app. Start with a public feed and 250 active users. Launch the marketplace, video and links whenever your backend can handle the extra traffic. Every minute features one of the six workloads. Successful reads generate clicks, and the services share compute. Reliable service attracts users while missed requests and unfinished work cause churn. The first milestone is 10,000 active users with all four services live. Play continues afterward.
+Under **Scenarios → New Grad → Workshops**, choose from five interactive workshops. The workshops teach concepts through interactive examples and measurements on the floor. The menu tracks which workshops you have passed. Junior, Mid-level, Senior, and Staff are marked **Coming soon**. [Campaign curriculum and authoring](docs/game/campaign.md)
 
-The sandbox rolls incidents on its own clock. Larger audiences and installations shorten the time between failures. An app can crash, a database can slow down, the reporting store can go offline, or a router can lose one link. Select a failed connection to inspect its endpoints. Try **World settings → Trip a router port** with accepted work in the buffer. New visitors can lose access while private workers drain the backlog. Then choose **Cut a reporting link** and watch clicks accumulate until the connection recovers or a reporting mirror takes over. The link visitor needs a redirect in the arrival second. The advertiser needs that click counted by the end of its originating wave. Jobs, buffers, equipment, audience and active incidents survive browser reloads in the sandbox’s own local save.
+Open a scenario’s **Scorecard** to compare recent attempts. It keeps the workload and applied settings with the results. Alongside the scenario’s customer promises, it shows cost, delivered replies, observed uptime, response times, and data quality where those are measured. On the Everything Floor, **Compare designs** starts a paired checkpoint, and **Save and end comparison** archives the measured interval.
 
-The sandbox **Operations bench** samples visitors and lets you pin the next click, follow its redirect and delivery, and inspect late settlement in the original wave. Inspect a network link to tune bandwidth or send-buffer space. The campaign comparison replays the same burst through three designs. The database pool view shows occupied connections, queueing and timeouts. Audience tracks each cohort’s satisfaction across waves and its effect on growth.
+The [Incident lab](docs/game/incident-casebook.md) is available at `/incidents`. Replay the Facebook backbone, Amazon S3 index and Amazon Kinesis shard-map incidents as feed, photo storage and click aggregation contracts. The **Photo wire** compound drill connects the feed’s public ingress to the photo store while staff upload over a private path. Each contract declares its components, incident clocks, customer promises and budget in a [scenario recipe](docs/game/incident-casebook.md#authoring-a-scenario).
 
-The advanced contracts add **Orbital relay** (app-server outage), **Archive night** (primary storage slowdown), and **Clickstream relay** (reporting-store outage). Open Contracts to choose a drill. Each offers a reproducible incident and an eight-forecast stress test. See [Advanced contracts and incidents](docs/game/incident-design.md) for the mechanics, tuning experiments, and planned levels.
+Continue restores the live factory clock, surge progress, published records, equipment, and contract results from a local save. Each factory contract keeps its own checkpoint. Continue restores queued work and resident caches from live checkpoints. Time advances only while playing.
 
-Open **Contracts → Real-world outage scenarios** to play the [Incident lab](docs/game/incident-casebook.md). Replay the Facebook backbone, Amazon S3 index and Amazon Kinesis shard-map incidents as feed, photo storage and click aggregation contracts. The **Photo wire** compound drill connects the feed’s public ingress to the photo store while staff upload over a private path. Each contract declares its components, incident clocks, customer promises and budget in a [scenario recipe](docs/game/incident-casebook.md#authoring-a-scenario). The same incident families can occur in an endless world after it reaches 1,000 active users, or immediately from World settings.
-
-A trial can be paused and rewired. Replay an edited design against the full forecast before claiming a contract. Deploy its equipment to the live service or return to the previous layout. The browser saves live layouts and contract results locally.
-
-The original packet simulator is available at `/classic` and the system design reference at `/guide`.
+The system design concepts are taught within the workshops. The previous packet simulator is preserved in the [Classic source archive](archive/classic/README.md).
 
 ## Tech stack
 
@@ -41,23 +41,30 @@ npm run dev
 
 Open http://localhost:5173
 
+## Play with a browser agent
+
+Tutorial, Factory, and Everything Floor expose native WebMCP tools on the active tab. Agent actions update the visible game and use its normal saves.
+
+1. In Chrome 158 or newer, enable `chrome://flags/#enable-webmcp-testing` and relaunch Chrome.
+2. Open the local game in a WebMCP-capable browser agent. To try the tools yourself, open **DevTools → Application → WebMCP**.
+3. Call `moon_get_state` for the current objective. From the main menu, call `moon_open_mode` with `tutorial`, `factory`, or `everything` and discover the tools again. [Chrome DevTools WebMCP guide](https://developer.chrome.com/docs/devtools/application/webmcp)
+
+`moon_inspect` reads topology, traces, scorecards, and mode-specific details. `moon_build` applies up to 12 ordered edits. `moon_configure` changes settings, `moon_play` runs actions such as factory measurements (`measure`) and incident drills, and `moon_advance` pauses and advances 1–60 simulated seconds. A rejected build edit reports its zero-based index and the edits already applied.
+
+On a fresh Tutorial board, this `moon_build` input places the app server at the suggested spot and wires it to the fiber handoff.
+
+```json
+{
+  "edits": [
+    { "action": "place", "kind": "app", "as": "app" },
+    { "action": "wire", "from": "clients", "to": "$app" }
+  ]
+}
+```
+
 ## Project structure
 
-```
-├── SPEC.md              # Game specification
-├── DESIGN.md            # Design system documentation
-├── POC.md               # Proof of concept scope
-├── app/
-│   ├── src/
-│   │   ├── lib/
-│   │   │   ├── game/
-│   │   │   │   ├── types.ts          # Core types, interfaces, constants
-│   │   │   │   ├── simulation.ts     # Game simulation engine
-│   │   │   │   └── scenarios/        # Scenario definitions
-│   │   │   ├── renderer/
-│   │   │   │   └── renderer.ts       # PixiJS rendering
-│   │   │   └── ui/                   # Svelte UI components
-│   │   └── routes/
-│   │       ├── +page.svelte          # Main game page
-│   │       └── preview/              # Design system preview
-```
+- `app/src/lib/game` contains the common simulation clock, events and reply delivery.
+- `app/src/lib/factory`, `campaign` and `redundancy` contain the equipment, workloads and scenarios.
+- `app/src/routes` contains the title screen, tutorial, playable sessions and guide.
+- `archive/classic` stores the retired simulator source.

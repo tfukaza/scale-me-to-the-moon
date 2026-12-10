@@ -1,5 +1,5 @@
 import { ReportChannel, newChannel } from './report-channel';
-import { place, uninstall, type Board } from './topology';
+import { link, place, uninstall, type Board } from './topology';
 import type { Connections } from './connections';
 import type { WorldIncident } from './world-events';
 
@@ -18,14 +18,18 @@ export function installReporting(board: Board, mirror: boolean) {
 	worker.label = 'Click workers';
 	const sink = place(board, 'report', 905, 287)!;
 	sink.label = 'Reporting store';
-	setReportingMirror(board, mirror);
+	for (const app of board.nodes) if (app.kind === 'app') link(board, app, worker);
+	link(board, worker, sink);
+	setReportingMirror(board, mirror, true);
 }
-export function setReportingMirror(board: Board, enabled: boolean) {
+export function setReportingMirror(board: Board, enabled: boolean, prewired = false) {
 	const existing = board.nodes.find((n) => n.role === 'mirror');
 	if (enabled && !existing) {
 		const mirror = place(board, 'report', 905, 66)!;
 		mirror.role = 'mirror';
 		mirror.label = 'Reporting mirror';
+		const worker = board.nodes.find(n => n.kind === 'counter');
+		if (prewired && worker) link(board, worker, mirror);
 	} else if (!enabled && existing) uninstall(board, existing.id);
 }
 export function reportingDestination(
@@ -42,7 +46,7 @@ export function reportingDestination(
 	);
 }
 export interface ClickObserver {
-	arrival(id: number, accepted: boolean, reason: string): void;
+	arrival(id: number, accepted: boolean, reason: string, submitted: boolean): void;
 	transit(
 		id: number,
 		channel: ReportChannel,
@@ -50,8 +54,24 @@ export interface ClickObserver {
 	): void;
 	settled(id: number, channel: ReportChannel): void;
 }
+export class ClickReceipts {
+	// Only outstanding acknowledgements occupy memory. A second delivery of a
+	// settled ID cannot produce another receipt, even through a mirror.
+	readonly outstanding = new Set<number>();
+	duplicateReceipts = 0;
+	lastReceipt: number | null = null;
+	settle(id: number) {
+		if (!this.outstanding.delete(id)) {
+			this.duplicateReceipts++;
+			return false;
+		}
+		this.lastReceipt = id;
+		return true;
+	}
+}
+
 /** A durable event leaves the worker queue once a reporting adapter accepts it. */
-export class ClickLedger {
+export class ClickLedger extends ClickReceipts {
 	queue: number[] = [];
 	arrived = 0;
 	acknowledged = 0;
@@ -62,9 +82,9 @@ export class ClickLedger {
 	lastOnTime = 0;
 	process(
 		config: { mode: 'inline' | 'buffered'; buffer: number },
-		volume: number,
+		volume: number | ((receive: (at: number) => void) => void),
 		workers: number,
-		ingress: boolean | ((id: number) => boolean),
+		ingress: boolean | ((id: number, at: number) => boolean),
 		delivery: boolean,
 		firstId: number,
 		incident: boolean,
@@ -73,6 +93,7 @@ export class ClickLedger {
 			route?: ReportChannel;
 			maxAttempts?: number;
 			observer?: ClickObserver;
+			redirect?: () => boolean;
 		},
 	) {
 		const direct = transport
@@ -82,9 +103,9 @@ export class ClickLedger {
 			observer = transport?.observer;
 		let attempts = Math.min(workers * 8, transport?.maxAttempts ?? Infinity);
 		this.lastCounted = this.lastOnTime = 0;
-		for (let i = 0; i < volume; i++) {
+		const receive = (at: number) => {
 			const id = ++this.arrived;
-			const reachable = typeof ingress === 'boolean' ? ingress : ingress(id);
+			const reachable = typeof ingress === 'boolean' ? ingress : ingress(id, at);
 			let accepted = false,
 				reason = 'No public route';
 			if (reachable && config.mode === 'buffered') {
@@ -101,10 +122,19 @@ export class ClickLedger {
 						: 'Rejected · link bandwidth exhausted';
 				}
 			}
-			if (accepted) this.acknowledged++;
-			else if (incident) this.incidentMisses++;
-			observer?.arrival(id, accepted, reason);
-		}
+			const submitted = accepted;
+			if (submitted) {
+				this.outstanding.add(id);
+				accepted = transport?.redirect?.() ?? true;
+				if (accepted) this.acknowledged++;
+				else reason = 'Click accepted · redirect reply lost';
+			}
+			if (!accepted && incident) this.incidentMisses++;
+			observer?.arrival(id, accepted, reason, submitted);
+		};
+		if (typeof volume === 'number') {
+			for (let i = 0; i < volume; i++) receive(i);
+		} else volume(receive);
 		this.peakBacklog = Math.max(this.peakBacklog, this.queue.length);
 		if (route?.online) {
 			const offered = this.queue.splice(0, attempts),
@@ -118,6 +148,7 @@ export class ClickLedger {
 		}
 		for (const channel of transport?.channels ?? (direct ? [direct] : [])) {
 			for (const id of channel.delivered) {
+				if (!this.settle(id)) continue;
 				this.lastCounted++;
 				if (id >= firstId) this.lastOnTime++;
 				observer?.settled(id, channel);

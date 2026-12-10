@@ -1,17 +1,22 @@
+import { nextRandomState } from '../game/world';
+import { newService, sampleService, audienceRow, serviceHealth } from './service';
 import { shardRouting } from './components/shard-routing';
 import { storageRecovery } from './components/storage-recovery';
-import { drawFault, scheduleFault, faultNames, type WorldDrill } from './world-events';
-import { grow, services, type Service } from './app-growth';
+import { beginWindow, targetFault } from '../redundancy/fault';
+import { drawFault, scheduleFault, faultNames, type WorldDrill, type WorldIncident } from './world-events';
+import { cohortKeys, cohortNames, finishQualificationWave, grow, qualificationSnapshot, services, type Service } from './app-growth';
+import { CustomerMonitor } from './monitor';
 import { newRequestLink } from './request-links';
 import { pendingClicks, runClicks, syncChannels, reportingWires } from './sandbox-clicks';
 import { newPool, defaultLimit } from './database-pool';
+import { Records } from './records';
 import { NetworkSecond } from './sandbox-network';
 import { Connections } from './connections';
 import { ClickLedger, setReportingMirror, reportingDestination } from './reporting';
-import { hourly, place, link, uninstall, type Kind, type Machine } from './topology';
-import { advanceRenders, enqueueUploads } from './video';
-import { freshState, readSave, totals, waveSeconds, type Save, type Totals } from './sandbox-state';
-import { allocateWorkers } from './worker-pool';
+import { hourly, place, link, uninstall, type CableRims, type Connection, type Kind, type Machine } from './topology';
+import { advanceRenderPool, enqueueUploads } from './video';
+import { freshState, newWaveMeter, readSave, totals, waveSeconds, type ObservedUptime, type Save, type Totals } from './sandbox-state';
+import { allocateWorkers, placementReady } from './worker-pool';
 const waves = [
 	{ name: 'The viral blog', detail: 'A front-page feature concentrates reads on the same post.' },
 	{ name: 'Catalog launch', detail: 'A product launch spreads reads across the catalog.' },
@@ -27,6 +32,11 @@ const waves = [
 	},
 ];
 export { waveSeconds } from './sandbox-state';
+function sampleUptime(sample: ObservedUptime, offered: number, replied: number) {
+	if (!offered) return;
+	sample.demandSeconds++;
+	if (replied) sample.replySeconds++;
+}
 export function featureAt(wave: number, seed: number) {
 	const cycle = Math.floor(wave / waves.length);
 	// Rotate and reverse later tours. Every six-wave tour still visits every customer.
@@ -35,17 +45,104 @@ export function featureAt(wave: number, seed: number) {
 }
 export class Sandbox {
 	readonly trial = false;
-	flow = new Set<string>();
+	flow = new Map<string, number>();
+	replyFlow = new Map<string, number>();
 	private blocked: Record<string, number> = {};
 	readonly state: Save;
 	private accounting = new ClickLedger();
+	private readonly monitor: CustomerMonitor;
 	constructor(seed: number, saved?: Save) {
 		this.state = saved ?? freshState(seed);
+		this.monitor = new CustomerMonitor(this.state.monitor);
 
 		syncChannels(this.state);
 		this.accounting.queue = this.state.clickQueue;
 		this.accounting.arrived = this.state.total.clicks;
+		const pending = this.state.outstandingClicks ?? [...this.state.clickQueue, ...Object.values(this.state.channels).flatMap(ch => ch.queue)];
+		for (const id of pending) this.accounting.outstanding.add(id);
+		this.state.outstandingClicks = pending;
 		if (!saved) this.beginWave();
+	}
+	static workshop(seed: number) {
+		const world = new Sandbox(seed);
+		world.state.service = newService();
+		return world;
+	}
+	get audienceRows() {
+		const { total: t, product } = this.state;
+		const rows = [audienceRow('Readers', t.web - t.shopReads, t.served - t.shopServed),
+			audienceRow('Authors', t.authors, t.fresh), audienceRow('Shoppers', t.shopReads, t.shopServed),
+			audienceRow('Link visitors', t.clicks, t.accepted)];
+		if (product.live.video || t.uploads) rows.push(audienceRow('Creators', t.uploads, t.timelyPreviews));
+		return rows;
+	}
+	get qualification() {
+		return qualificationSnapshot(this.state.qualification);
+	}
+	monitorSnapshot() {
+		const s = this.state;
+		const failed = s.lastReadFailures ?? 0;
+		const stale = s.lastStale ?? 0;
+		const completed = s.lastServed + failed;
+		return this.monitor.snapshot([
+			{ id: 'promise', label: 'Fresh public reads served · last second',
+				value: completed ? (s.lastServed - stale) + ' / ' + completed : '—' },
+			{ id: 'affected', label: 'Affected public reads · last second', value: failed + stale },
+			{ id: 'health', label: 'Service health', value: serviceHealth(s.service, s.lastServed) },
+			{ id: 'audience', label: 'Audience', value: s.product.users.toLocaleString() },
+			{ id: 'served', label: 'Public replies', value: s.lastServed + '/s' },
+			{ id: 'stale', label: 'Stale replies', value: s.lastStale ?? 0 },
+			{ id: 'backlog', label: 'Click backlog', value: this.pendingClicks },
+			{ id: 'lease', label: 'Lease', value: '$' + this.rent + '/hr' },
+		], s.time);
+	}
+	private sampleMonitor(second: Totals, finished: NetworkSecond['delivered'], event: WorldIncident | null) {
+		const s = this.state, time = s.time;
+		s.lastStale = finished.stale;
+		const offline = s.service.phase === 'offline';
+		s.lastReadFailures = finished.failed + (offline ? second.web : 0);
+		if (offline) this.monitor.observe(time, {
+			key: 'service', message: 'Public service offline · ' + second.web + ' reads could not enter this second.',
+			target: 'node:' + (s.board.nodes.find(n => n.kind === 'client')?.id ?? 'clients'), critical: true,
+		});
+		else if (second.served) this.monitor.resolve(time, 'service', 'The public service is serving reads again.');
+		if (event) this.monitor.observe(time, {
+			key: 'incident', message: faultNames[event.kind] + ' · ' + event.label,
+			target: event.wireId ? 'wire:' + event.wireId : 'node:' + event.target,
+			detail: Math.max(0, event.end - time) + 's until recovery.', critical: true,
+		});
+		else this.monitor.resolve(time, 'incident', 'The infrastructure incident ended.');
+
+		if (finished.failed) {
+			const readers = finished.failed - finished.failedShop;
+			const affected = [readers ? readers + ' feed reads' : '', finished.failedShop ? finished.failedShop + ' marketplace reads' : ''].filter(Boolean).join(' and ');
+			this.monitor.observe(time, {
+				key: 'reads', message: affected + ' failed.',
+				target: 'trace:request', detail: s.network.lastFailedRead?.failure,
+			});
+		} else if (second.served) this.monitor.resolve(time, 'reads', 'No public reads failed in the latest sample.');
+		if (finished.stale) this.monitor.observe(time, {
+			key: 'freshness', message: finished.stale + ' of ' + second.served + ' public replies returned stale data.',
+			target: 'trace:stale', detail: 'Inspect the reply and its acknowledged version at request start.',
+		});
+		else if (second.served) this.monitor.resolve(time, 'freshness', 'The latest public replies were fresh.');
+
+		const backlog = this.pendingClicks;
+		if (backlog) this.monitor.observe(time, {
+			key: 'backlog', message: backlog + ' accepted clicks still await advertiser accounting.',
+			target: 'operations', detail: 'Inspect the reporting links and worker queue.',
+		});
+		else this.monitor.resolve(time, 'backlog', 'The click reporting backlog drained.');
+		if (this.phase === 0 && s.growthFromWave !== null && this.wave - 1 >= s.growthFromWave) {
+			const { product } = s;
+			const affected = cohortKeys.filter(key => product.cohorts[key].atRisk).map(key => cohortNames[key]);
+			if (product.change < 0 || affected.length) this.monitor.observe(time, {
+				key: 'audience', message: product.change < 0 ? 'Audience shrank by ' + (-product.change) + ' users this wave.' : 'Customer cohorts are at risk.',
+				target: 'services', detail: affected.length ? 'At risk · ' + affected.join(', ') : undefined,
+			});
+			else this.monitor.resolve(time, 'audience', 'The latest wave ended without audience loss or an at-risk cohort.');
+		}
+		s.monitor = this.monitor.save();
 	}
 	static restore(json: string | null) {
 		const saved = readSave(json);
@@ -70,7 +167,39 @@ export class Sandbox {
 	get event() {
 		const s = this.state,
 			e = s.incident;
-		return s.incidents && e && s.time >= e.start && s.time < e.end ? e : null;
+		return e && (e.manual || s.incidents) && s.time >= e.start && s.time < e.end ? e : null;
+	}
+	promote(id: string) {
+		const n = this.state.board.nodes.find(n => n.id === id);
+		const storage = this.state.network.storage;
+		if (!n || !storage) return false;
+		const records = new Records(storage);
+		const fault = this.event;
+		if (fault?.kind === 'device-down' && fault.target === n.id) return false;
+		const source = n.sourceId;
+		const board = this.state.board;
+		const replication = board.links.find(([from, to]) => from === source && to === id);
+		const recovery = source && fault && ((fault.kind === 'device-down' && source === fault.target)
+			|| (!!fault.wireId && fault.wireId === replication?.[2]));
+		if (recovery) {
+			const graph = new Connections(board, fault);
+			const fiber = board.nodes.find(node => node.kind === 'client');
+			const reachable = fiber && graph.reachableApps(fiber.id).some(app =>
+				graph.from(app.id).includes(n) && !graph.repliesBlocked(app.id, id));
+			if (!reachable || !records.failover(board, n, source)) return false;
+			const lost = records.state.lastFailover!.lost;
+			this.note(n.label + ' · Former writer fenced · ' + (lost.length
+				? lost.map(row => 'key ' + row.key + ' recovered v' + row.recovered + ' of acknowledged v' + row.acknowledged).join(', ')
+				: 'all acknowledged edits present'));
+			return true;
+		}
+		return records.promote(n);
+	}
+	inspectRouting(id: string) {
+		const n = this.state.board.nodes.find(n => n.id === id);
+		if (!n) return null;
+		const storage = this.state.network.storage;
+		return new Connections(this.state.board, this.event).inspect(n, n.kind === 'replica' && storage ? new Records(storage).read(n, 0)?.version : undefined);
 	}
 	condition(id: string) {
 		const e = this.event;
@@ -104,7 +233,7 @@ export class Sandbox {
 			if (n?.kind === 'client' && !n.externalAuthority) return 'DNS route withdrawn';
 		}
 		if (e?.target !== id) return this.blocked[id] ? 'Saturated' : '';
-		return e.kind === 'app-outage' ? 'Offline' : 'Throttled';
+		return e.kind === 'app-outage' || e.kind === 'device-down' ? 'Offline' : 'Throttled';
 	}
 	queue(n: Machine) {
 		return this.blocked[n.id] ?? 0;
@@ -116,12 +245,15 @@ export class Sandbox {
 	install(kind: Kind, x: number, y: number) {
 		return place(this.state.board, kind, x, y);
 	}
-	connect(from: string, to: string) {
+	connect(from: string, to: string, replace?: Connection, rims?: CableRims) {
 		const b = this.state.board,
 			a = b.nodes.find((n) => n.id === from),
 			c = b.nodes.find((n) => n.id === to);
-		const connected = !!a && !!c && link(b, a, c);
-		if (connected) syncChannels(this.state);
+		const connected = !!a && !!c && link(b, a, c, replace, rims);
+		if (connected) {
+			if (replace?.[2] && !b.links.some(wire => wire[2] === replace[2])) delete this.state.network.wires[replace[2]];
+			syncChannels(this.state);
+		}
 		return connected;
 	}
 	disconnect(from: string, to: string) {
@@ -132,11 +264,13 @@ export class Sandbox {
 		syncChannels(this.state);
 	}
 	remove(id: string) {
-		for (const [a, b, wire] of this.state.board.links)
+		const installed = this.state.board.links;
+		if (!uninstall(this.state.board, id)) return;
+		for (const [a, b, wire] of installed)
 			if (wire && (a === id || b === id)) delete this.state.network.wires[wire];
-		uninstall(this.state.board, id);
 		delete this.state.network.caches[id];
 		delete this.state.network.pools[id];
+		if (this.state.network.forwardedByNode) delete this.state.network.forwardedByNode[id];
 		syncChannels(this.state);
 	}
 	setMirror(enabled: boolean) {
@@ -260,6 +394,7 @@ export class Sandbox {
 	private beginWave() {
 		const s = this.state;
 		s.since = totals();
+		s.waveMeter = newWaveMeter();
 		s.waveFirstUpload = s.nextUpload;
 		s.featuredStart = 0;
 		s.openingPreviews = 0;
@@ -280,19 +415,44 @@ export class Sandbox {
 		const s = this.state;
 		if (enabled === s.incidents) return;
 		s.incidents = enabled;
-		if (s.incident) this.note(s.incident.label + ' restored.');
-		s.incident = null;
+		if (!enabled) s.qualification.waveEligible = false;
+		if (s.incident && !s.incident.manual) {
+			this.note(s.incident.label + ' restored.');
+			s.incident = null;
+		}
 		this.planNext();
+	}
+	setDemand(demand: number) {
+		this.state.demand = demand;
+		if (demand !== 1) this.state.qualification.waveEligible = false;
+	}
+	tripTarget(id:string) {
+		const s=this.state;
+		if (s.service.phase === 'preparing' || this.event) return false;
+		const node=s.board.nodes.find(n=>n.id===id);
+		const wire=s.board.links.find(l=>l[2]===id);
+		if (!node && !wire) return false;
+		const fault=targetFault(id,node?.label ?? wire![0]+' → '+wire![1],s.time);
+		s.incident={...fault,seed:s.seed,kind:node?.kind==='app'?'app-outage':node?'device-down':'cable-down',manual:true,
+			...(wire ? {wireId:id,link:[wire[0],wire[1]]} : {})};
+		s.drillWindow = beginWindow(fault);
+		s.qualification.waveEligible=false;
+		this.note('Drill · '+fault.label+' offline.');
+		return true;
 	}
 	startFault(drill: boolean | WorldDrill = false) {
 		const s = this.state;
-		if (!s.incidents || this.event) return false;
+		if (s.service.phase === 'preparing' || !s.incidents || this.event) return false;
+		const assigned = new Set<string>();
+		allocateWorkers(s, new Connections(s.board), null, assigned);
 		s.incident = drawFault(
 			s.faultClock,
 			s.board,
 			s.time,
 			drill === true ? 'public' : drill,
 			s.product.users >= 1000,
+			assigned,
+			s.hardwareFaults || s.qualification.achieved,
 		);
 		if (!s.incident) return false;
 		this.note((drill ? 'Drill · ' : '') + faultNames[s.incident.kind] + ' · ' + s.incident.label);
@@ -300,45 +460,81 @@ export class Sandbox {
 	}
 	private updateFaults() {
 		const s = this.state;
-		if (!s.incidents) return;
 		if (s.incident && s.time >= s.incident.end) {
 			this.note(s.incident.label + ' recovered.');
 			s.incident = null;
 			this.planNext();
 		}
-		if (!s.incident && s.time >= s.faultClock.nextAt) this.startFault();
+		if (s.incidents && !s.incident && s.time >= s.faultClock.nextAt && !this.startFault()) this.planNext();
 	}
 	private random() {
 		const s = this.state;
-		s.rng = (Math.imul(s.rng, 1664525) + 1013904223) >>> 0;
+		s.rng = nextRandomState(s.rng);
 		return s.rng / 4294967296;
 	}
 	tick() {
+		if (this.state.service.phase === 'preparing') {
+			this.state.service.preparation++;
+			return;
+		}
+		this.simulateWorkloads();
+	}
+
+	bench(seed: number) {
+		const fresh = freshState(seed);
+		fresh.board = structuredClone(this.state.board);
+		fresh.policy = this.state.policy;
+		fresh.pipeline = { ...this.state.pipeline };
+		fresh.videoSlots = this.state.videoSlots;
+		fresh.product.live = { ...this.state.product.live };
+		fresh.incidents = this.state.incidents;
+		fresh.hardwareFaults = this.state.hardwareFaults;
+		fresh.demand = this.state.demand;
+		return new Sandbox(seed, fresh);
+	}
+	testTraffic(role: string, count: 1 | 5) {
+		const test = this.bench(this.state.seed);
+		test.simulateWorkloads({ role, count });
+		for (let i = 0; i < 8; i++) test.simulateWorkloads({ role, count: 0 });
+		const result = test.state.total;
+		const met = role === 'Author' ? result.fresh : role === 'Link visitor' ? result.accepted :
+			role === 'Creator' ? result.timelyPreviews : role === 'Shopper' ? result.shopServed : result.served;
+		return [role + ' · ' + met + '/' + count + (role === 'Author' ? ' fresh rereads' : role === 'Creator' ? ' timely previews' : ' served')];
+	}
+	private simulateWorkloads(test?: { role: string; count: number }) {
 		const s = this.state,
 			phase = this.phase,
 			feature = this.feature,
 			event = this.event,
 			routes = new Connections(s.board, event),
 			allocation = allocateWorkers(s, routes, event);
+		const live = s.product.live;
+		s.qualification.waveEligible &&= !event?.manual && s.demand === 1 && s.incidents && live.feed && live.shop && live.video && live.links;
+		const lease = this.rent;
+		s.waveMeter.peakLease = Math.max(s.waveMeter.peakLease, lease);
+		s.waveMeter.rentSeconds += lease;
 		const amount =
 			s.demand * (1 + Math.min(7, Math.max(0, Math.log2(s.product.users / 250)) * 0.36));
 		const peak = phase >= 10 && phase < 43;
-		const blog = Math.round(
+		const blog = test ? (test.role === 'Reader' ? test.count : 0) : Math.round(
 			((feature === 0 || feature === 3 || feature === 4) && peak ? 94 : 14) * amount,
 		);
-		const catalog = Math.round(
+		const catalog = test ? (test.role === 'Shopper' ? test.count : 0) : Math.round(
 			(feature === 1 && peak ? 100 : 10) * amount * (s.product.live.shop ? 1 : 0.3),
 		);
-		const campaignClicks = Math.round(
+		const campaignClicks = test ? (test.role === 'Link visitor' ? test.count : 0) : Math.round(
 			(feature === 5 && peak ? 19 : 4) * amount * (s.product.live.links ? 1 : 0.5),
 		);
 		const second = totals();
-		const net = new NetworkSecond(s.board, s.network, s.time, event, allocation.web * 88, routes);
-		if (phase === 24 || phase === 54) {
-			second.authors = 1;
-			if (net.request(0, s.time, 'edit') && net.request(0, s.time + 1, 'author')) second.fresh = 1;
+		let uploadReplies = 0;
+		const net = new NetworkSecond(s.board, s.network, s.time, event, allocation.webByApp, routes, s.waveMeter.timing, s.drillWindow ?? undefined);
+		if (test ? test.role === 'Author' && test.count : phase === 24 || phase === 54) {
+			second.authors = test?.count ?? 1;
+			if (s.service.phase === 'online') for (let i = 0; i < second.authors; i++) net.admit(0,s.time + i,'edit',0);
 		}
 		second.web = blog + catalog;
+		if (s.drillWindow && s.time >= s.drillWindow.start && s.time < s.drillWindow.end)
+			s.drillWindow.arrivals += second.web;
 		second.shopReads = catalog;
 		for (let i = 0; i < second.web; i++) {
 			const isCatalog =
@@ -348,30 +544,40 @@ export class Sandbox {
 				: this.random() < 0.86
 					? 0
 					: 1 + Math.floor(this.random() * 250);
-			if (net.request(key, s.total.web + i, 'read', (i * 1000) / second.web)) {
-				second.served++;
-				if (isCatalog) second.shopServed++;
-			}
+			if (s.service.phase === 'online') net.admit(key,s.total.web+i,'read',(i*1000)/second.web,isCatalog);
 		}
-		this.flow = net.flow;
-		this.blocked = net.blocked;
-		s.lastWeb = second.web;
-		s.lastServed = second.served;
-		if (phase === 10 || phase === 40) {
-			const uploads =
+		if (test ? test.role === 'Creator' && test.count : phase === 10 || phase === 40) {
+			const uploads = test ? test.count :
 				feature === 2 && phase === 10
 					? 8
 					: Math.max(1, Math.round(amount * (s.product.live.video ? 3 : 1)));
 			if (feature === 2 && phase === 10) s.featuredStart = s.nextUpload;
-			const admitted = allocation.uploadIngress
-				? Math.min(uploads, Math.floor((256 - s.jobs.length) / 2))
-				: 0;
-			enqueueUploads(s.jobs, s.nextUpload, admitted);
+			const handoff = s.board.nodes.find(n => n.kind === 'client');
+			const paths = handoff && s.service.phase === 'online' && allocation.uploadIngress
+				? routes.servicePaths(handoff, 'primary').filter(path =>
+					!(event?.kind === 'app-outage' && event.target === path.at(-2)!.id) && placementReady(path.at(-1)!, event, s.time)) : [];
+			let admitted = 0, lostAcks = 0;
+			const deadline = (s.time + 1) * 1000;
+			for (let i = 0; paths.length && i < uploads && s.jobs.length <= 254; i++) {
+				const path = paths[i % paths.length];
+				const arrival = net.links.traverse(path, s.time * 1000, deadline);
+				if (arrival === null) continue;
+				enqueueUploads(s.jobs, s.nextUpload + i, 1, arrival / 1000);
+				admitted++;
+				if (net.links.traverse(path, arrival, deadline, true) === null) lostAcks++;
+			}
+			if (lostAcks) this.note(lostAcks + (lostAcks === 1 ? ' upload acknowledgement lost.' : ' upload acknowledgements lost.') + ' Accepted render jobs continue.');
 			s.nextUpload += uploads;
 			second.uploads = uploads;
 			second.refused = uploads - admitted;
+			uploadReplies = admitted - lostAcks;
 		}
-		for (let i = 1; i <= 4; i++) advanceRenders(s.jobs, allocation.video, s.policy, s.time + i / 4);
+		for (const job of s.jobs) {
+			if (job.worker === null || allocation.renderWorkers.includes(job.worker)) continue;
+			job.worker = null;
+			job.left = job.duration;
+		}
+		advanceRenderPool(s.jobs, allocation.renderWorkers, s.policy, s.time, s.time + 1);
 		s.jobs = s.jobs.filter((job) => {
 			if (job.done === null) return true;
 			if (job.type === 'Preview') {
@@ -396,29 +602,50 @@ export class Sandbox {
 				s.time + 1,
 			);
 		}
-		// Each eight successful page views produce an ad click, alongside the independent campaign.
-		const clicks =
-			campaignClicks +
-			Math.floor((s.total.served + second.served) / 8) -
-			Math.floor(s.total.served / 8);
-		const delivery = runClicks(
-			s,
-			this.accounting,
-			routes,
-			event,
-			clicks,
-			allocation.count,
-			allocation.clickIngress,
-			net.links,
-		);
-		for (const wire of delivery.flowing) this.flow.add(wire);
+		// Interleave campaign visits, earned clicks and web traffic on the same installed cables.
+		const online = s.service.phase === 'online';
+		const delivery = runClicks(s, this.accounting, routes, event, receive => {
+			let served = s.total.served;
+			const onRead = (at: number) => { if (++served % 8 === 0) receive(at); };
+			for (let i = 0; i < campaignClicks; i++) {
+				const at = s.time * 1000 + i * 1000 / campaignClicks;
+				net.advance(at, online, onRead);
+				receive(at);
+			}
+			net.advance((s.time + 1) * 1000, online, onRead);
+		}, allocation.count, online && allocation.clickIngress, net.links);
+		const finished = net.delivered;
+		second.fresh = finished.fresh; second.served = finished.reads; second.shopServed = finished.shop;
+		this.blocked = net.blocked;
+		s.lastWeb = second.web;
+		s.lastServed = second.served;
+		sampleService(s.service, second.served);
+		if (second.served > 0 && s.growthFromWave === null) s.growthFromWave = this.wave + 1;
+		s.outstandingClicks.length = 0;
+		for (const id of this.accounting.outstanding) s.outstandingClicks.push(id);
+		net.links.finish((s.time + 1) * 1000);
+		this.flow = net.links.flow;
+		this.replyFlow = net.links.replyFlow;
 		second.timelyClicks = delivery.timely;
-		second.clicks = clicks;
+		second.clicks = delivery.arrivals;
 		second.accepted = delivery.accepted;
+		const uptime = s.waveMeter.uptime;
+		if (uptime) {
+			sampleUptime(uptime.feed, second.web - second.shopReads, second.served - second.shopServed);
+			sampleUptime(uptime.shop, second.shopReads, second.shopServed);
+			sampleUptime(uptime.links, second.clicks, second.accepted);
+			sampleUptime(uptime.video, second.uploads, uploadReplies);
+		}
 		second.counted = delivery.counted;
 		for (const k of Object.keys(second) as (keyof Totals)[]) {
 			s.total[k] += second[k];
 			s.since[k] += second[k];
+		}
+		if (finished.previousReads) {
+			s.since.served -= finished.previousReads;
+			s.since.shopServed -= finished.previousShop;
+			const previous = s.recent.find(r => r.wave === this.wave);
+			if (previous) previous.lateReads = (previous.lateReads ?? 0) + finished.previousReads;
 		}
 		s.trend.push(second.served);
 		if (s.trend.length > 60) s.trend.shift();
@@ -433,6 +660,7 @@ export class Sandbox {
 				accepted: s.since.accepted,
 				counted: s.since.counted,
 				backlog: this.pendingClicks,
+				lateReads: 0,
 				lateDelivered: 0,
 				lastLateWave: 0,
 			});
@@ -442,14 +670,31 @@ export class Sandbox {
 					i < 8 || openWaves.has(r.wave) || (r.lastLateWave >= this.wave && r.lastLateWave > 0),
 			);
 		}
-		s.time++;
+		s.time = net.timeMs / 1000;
+		this.closeSecond(second, finished, event, feature);
+	}
+
+	private closeSecond(second: Totals, finished: NetworkSecond['delivered'], event: WorldIncident | null, feature: number) {
+		const s = this.state;
 		if (this.phase === 0) {
 			const achieved = s.product.achieved;
-			grow(s.product, s.since);
+			const qualified = s.qualification.achieved;
+			if (s.growthFromWave !== null && this.wave - 1 >= s.growthFromWave) grow(s.product, s.since);
 			if (!achieved && s.product.achieved)
-				this.note('Everything app milestone · 10,000 users and all four services live.');
+				this.note('Population milestone · 10,000 users and all four services live.');
+			const standard = s.qualification.waveEligible;
+			finishQualificationWave(s.qualification, s.since, s.product.users);
+			if (!qualified && s.qualification.achieved)
+				this.note('Standard service qualification · All six customer promises met.');
+			s.lastWave = { ...s.waveMeter, modelVersion: s.modelVersion, wave: this.wave, workload: waves[feature].name, seed: s.seed,
+				demand: s.demand, incidents: s.incidents,
+				design: s.board.nodes.filter(n => n.kind !== 'client').map(n => n.id + ' L' + n.level).join(' · ')
+					+ ' · ' + s.videoSlots + ' render workers · ' + s.pipeline.workers + ' click workers · '
+					+ (s.board.links.map(([from, to]) => from + ' → ' + to).join(', ') || 'No cables'),
+				outcomes: s.since, standard, qualified: s.qualification.achieved };
 			this.beginWave();
 		}
+		this.sampleMonitor(second, finished, event);
 		this.updateFaults();
 	}
 }

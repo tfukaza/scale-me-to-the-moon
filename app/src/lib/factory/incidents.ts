@@ -1,5 +1,8 @@
+import type { TargetFault } from '../redundancy/fault';
+
 /** Trial incidents have their own random stream so a replay keeps the same traffic. */
 export type Hazard = 'app-outage' | 'disk-pressure' | 'sink-outage';
+export const diskPressureSlowdown = 4;
 export const drills = {
 	'app-outage': {
 		name: 'Signal loss',
@@ -22,17 +25,15 @@ export const drills = {
 		duration: 10,
 	},
 } as const;
-export interface Incident {
+export interface Incident extends TargetFault {
 	kind: Hazard;
 	seed: number;
-	target: string;
-	label: string;
-	start: number;
-	end: number;
 }
 export function newSeed() {
 	return Math.floor(Math.random() * 1000000);
 }
+export const earliestPlannedIncident = 19;
+export const latestPlannedIncident = 31;
 export function planIncident(
 	kind: Hazard,
 	seed: number,
@@ -45,7 +46,7 @@ export function planIncident(
 		value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
 		return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
 	}
-	const start = 19 + Math.floor(draw() * 13);
+	const start = earliestPlannedIncident + Math.floor(draw() * (latestPlannedIncident - earliestPlannedIncident + 1));
 	const pool = [...targets].sort((a, b) => a.id.localeCompare(b.id));
 	const target = pool[Math.floor(draw() * pool.length)];
 	return {
@@ -65,6 +66,6 @@ export function endOfService(begin: number, baseMs: number, event: Incident | nu
 	const start = event.start * 1000,
 		end = event.end * 1000;
 	const before = Math.min(baseMs, Math.max(0, start - begin));
-	const slow = Math.min((baseMs - before) * 4, Math.max(0, end - Math.max(begin, start)));
-	return begin + baseMs + slow * 0.75;
+	const slow = Math.min((baseMs - before) * diskPressureSlowdown, Math.max(0, end - Math.max(begin, start)));
+	return begin + baseMs + slow * (1 - 1 / diskPressureSlowdown);
 }

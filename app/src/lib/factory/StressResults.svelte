@@ -1,28 +1,27 @@
 <script lang="ts">
-	import { Play } from 'lucide-svelte';
+	import PixelIcon from '$lib/factory/PixelIcon.svelte';
 	import type { ForecastResult } from './stress';
 	let {
 		rows,
-		metric,
 		replay,
-	}: { rows: ForecastResult[]; metric: string; replay: (s: number) => void } = $props();
+	}: { rows: ForecastResult[]; replay?: (row: ForecastResult) => void } = $props();
 </script>
 
-<h2>Stress test</h2>
+<h2 data-teach="profile-results">Stress test</h2>
 <p>
-	{rows.filter((r) => r.passed).length} of {rows.length} forecasts met every promise on this layout. Replay
-	a seed to inspect its incident.
+	{rows.filter((r) => r.passed).length} of {rows.length} profiles met every promise on this layout.
+	All eight must pass to earn the fulfillment bonus.
 </p>
 <div class="results">
-	{#each rows as r}<button onclick={() => replay(r.seed)} aria-label={'Replay seed ' + r.seed}>
+	{#each rows as r (r.profile.id)}
+		<div class="row">
 			<span class="outcome" class:ok={r.passed}>{r.passed ? 'PASS' : 'MISS'}</span><span
 				class="target"
 			>
-				<strong>{r.asset}</strong><small>Seed {r.seed} · {r.start}–{r.end}s</small>
-			</span><span class="score">{r.performance.toFixed(1)}%<small>{metric}</small></span><Play
-				size={12}
-			/>
-		</button>{/each}
+				<strong>{r.profile.name}</strong><small>Store offline {r.start}–{r.end}s · Peak buffer {r.peakBacklog}</small>
+			</span><span class="score redirect-score">{r.redirects}/{r.offered}<small>within 200 ms</small><small>{r.lateRedirects} late · {r.missingRedirects} missing</small></span>
+			<span class="score count-score">{r.counted}/{r.offered}<small>counted by 01:00</small></span>{#if replay}<button onclick={() => replay?.(r)} aria-label={'Replay ' + r.profile.name}><PixelIcon name="Play" size={12} /></button>{/if}
+		</div>{/each}
 </div>
 
 <style>
@@ -30,26 +29,23 @@
 		display: grid;
 		gap: 5px;
 	}
-	.results button {
+	.row {
 		width: 100%;
 		padding: 9px;
 		display: flex;
 		align-items: center;
 		gap: 9px;
 		text-align: left;
-		background: #293134;
-		border: 1px solid #424c4e;
+		background: var(--lunar-raised);
+		border: 1px solid var(--lunar-track);
 		border-radius: 4px;
-	}
-	.results button:hover {
-		border-color: var(--orange);
 	}
 	.outcome {
 		font: 9px var(--mono);
 		color: #ecb294;
 	}
 	.outcome.ok {
-		color: #a1cfab;
+		color: var(--lunar-muted);
 	}
 	.target strong,
 	.results small {
@@ -60,7 +56,7 @@
 	}
 	.results small {
 		font: 9px var(--mono);
-		color: #adbbba;
+		color: var(--lunar-muted);
 		margin-top: 3px;
 	}
 	.score {
@@ -70,5 +66,17 @@
 	}
 	.results button :global(svg) {
 		color: #d5b193;
+	}
+	@media (max-width: 480px) {
+		.row {
+			display: grid;
+			grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) auto;
+			gap: 6px 9px;
+		}
+		.target { grid-column: 2 / 4; }
+		.score { margin-left: 0; text-align: left; }
+		.redirect-score { grid-area: 2 / 2; }
+		.count-score { grid-area: 2 / 3; }
+		.results button :global(svg) { grid-area: 1 / 4; }
 	}
 </style>

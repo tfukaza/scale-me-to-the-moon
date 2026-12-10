@@ -1,43 +1,15 @@
 # Scale Me to the Moon — Development Conventions
 
-## Project structure
+## Release project structure
 
-```
-backend_game/
-├── SPEC.md, DESIGN.md, POC.md, README.md   — project documentation
-├── docs/                                     — detailed spec documents
-├── app/                                      — SvelteKit application
-│   ├── src/lib/game/                         — simulation engine (pure logic, no rendering)
-│   │   ├── types.ts                          — all interfaces, type aliases, constants
-│   │   ├── simulation-v2.ts                  — thin orchestrator (~200 lines)
-│   │   ├── compute.ts                        — ComputeEngine (vHz CPU budget model)
-│   │   ├── adapter.ts                        — Adapter (per-edge network I/O)
-│   │   ├── queue.ts                          — ProcessingQueue (simple countdown queue)
-│   │   ├── pool.ts                           — ConnectionPool (acquire/release tracking)
-│   │   ├── store.ts                          — DataStore (key-value with LRU/FIFO eviction)
-│   │   ├── routing.ts                        — RoutingEngine (rule matching, IP resolution)
-│   │   ├── transport.ts                      — PacketTransport (wire physics)
-│   │   ├── users.ts                          — UserManager (user profiles, spawn timing)
-│   │   ├── requests.ts                       — RequestTracker (timeouts, fulfillment)
-│   │   ├── stats.ts                          — StatsCollector (per-node/edge metrics)
-│   │   ├── nodes/                            — one class per node type
-│   │   │   ├── base.ts                       — GameNode abstract base class
-│   │   │   ├── server.ts, database.ts, ...   — node implementations
-│   │   │   └── index.ts                      — factory function + re-exports
-│   │   ├── scenarios/                        — scenario definitions (data, not logic)
-│   │   └── __tests__/                        — unit tests (vitest)
-│   ├── src/lib/renderer/                     — PixiJS rendering (canvas)
-│   ├── src/lib/ui/                           — Svelte UI components (DOM overlays)
-│   │   ├── theme.css                         — CSS custom properties (design tokens)
-│   │   └── *.svelte                          — Button, Card, GameHUD, NodeSidePanel, etc.
-│   ├── src/lib/guide/                        — learning guide content
-│   └── src/routes/                           — SvelteKit pages
-```
+The active SvelteKit game lives in `app/`. The simulation clock and event queue live in `src/lib/game/`. Factory equipment, campaign models and redundancy drills live in `src/lib/factory/`, `src/lib/campaign/` and `src/lib/redundancy/`. The floor renderer lives alongside the factory UI. See [the simulation architecture](docs/game/simulation-engine.md) for the current component inventory.
+
+The Classic simulator is a source archive outside the app. Keep its runtime, UI and tests out of active imports and release builds. Historical class names in the examples below refer to that archived implementation.
 
 ## Architecture principles
 
 ### Simulation is pure logic, rendering is separate
-The game simulation (`src/lib/game/`) has zero dependencies on PixiJS, Svelte, or DOM. It operates on plain TypeScript classes and interfaces. The renderer (`src/lib/renderer/`) reads simulation state and draws it. UI components (`src/lib/ui/`) overlay the canvas as Svelte components.
+The game simulation (`src/lib/game/`) has zero dependencies on PixiJS, Svelte, or DOM. It operates on plain TypeScript classes and interfaces. The floor renderer reads simulation state and draws it. UI components (`src/lib/ui/`) overlay the canvas as Svelte components.
 
 **This separation is strict: simulation owns the state + the math, the visual layer is read-only.** Any aggregation, history tracking, derived statistics, or counter advancement must live inside the simulator (typically the relevant node class, e.g. `ServerNode.getMonitoringSnapshot()`). PixiJS / Svelte do not "compute" anything — they consume snapshot objects and draw them. Concretely:
 - ❌ Don't iterate `compute.allTasks` from a Svelte `$effect` to compute per-rule counts. The popup brought itself to its knees once doing exactly this — every push/shift on a $state ring buffer fired a notification per element.
@@ -189,6 +161,6 @@ npm run test:watch   # vitest in watch mode
 
 ## Key pages
 - `/` — main game
-- `/preview` — design system preview
+- `/preview/factory-windows` — factory design preview
 - `/guide` — learning guide (backend concepts)
 - `/guide/[id]` — individual guide article

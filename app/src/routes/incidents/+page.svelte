@@ -1,21 +1,24 @@
 <script lang="ts">
+	import GameWindow from '$lib/ui/GameWindow.svelte';
+	import PracticeTraffic from '$lib/measure/PracticeTraffic.svelte';
+	import { MonitorTransitions, type RunRecorder, type RunLog } from '$lib/measure/run';
+	import { goalReading } from '$lib/factory/scorecard';
+	import { finishRun } from '$lib/factory/finish-run';
+	import { pixelDensity } from '$lib/factory/pixel-density';
+	import MachineBadge from '$lib/factory/MachineBadge.svelte';
+	import GameShell from '$lib/ui/GameShell.svelte';
 	import { onMount } from 'svelte';
-	import {
-		Activity,
-		ArrowLeft,
-		ArrowUpRight,
-		Clock3,
-		FastForward,
-		Pause,
-		Play,
-		RotateCcw,
-		StepForward,
-	} from 'lucide-svelte';
+	import PixelIcon from '$lib/factory/PixelIcon.svelte';
 	import { cases, designFor, type CaseBrief, type Design } from '$lib/factory/cases/catalog';
 	import { IncidentTrial } from '$lib/factory/cases/trial';
 	import { newSeed } from '$lib/factory/incidents';
 	import Plot from '$lib/factory/Plot.svelte';
+	import ScenarioScorecard from '$lib/factory/ScenarioScorecard.svelte';
+	import { countMetric, type Scorecard } from '$lib/factory/scorecard';
 	import '../factory.css';
+	let speed = $state(1);
+	let panel = $state('Recorder');
+
 	let brief = $state<CaseBrief>(cases[0]),
 		seed = $state(7143);
 	let layouts = $state<Record<string, Design>>({});
@@ -26,10 +29,11 @@
 	let series = $state('promise-0');
 	let inspected = $state(-1),
 		previous = $state<ReturnType<typeof summary> | null>(null);
+	let attempt = $state.raw<Scorecard | undefined>(undefined);
 	const view = $derived.by(() => {
 		rev;
 		return {
-			time: sim.time,
+			time: sim.time, dashboard: sim.dashboard,
 			done: sim.done,
 			result: sim.result,
 			phases: sim.phases,
@@ -49,8 +53,51 @@
 		if (remember && sim.done) previous = summary();
 		running = false;
 		inspected = -1;
+		attempt = undefined;
 		sim = new IncidentTrial(brief, design, seed);
 		rev++;
+	}
+	function recordAttempt(log?: RunLog) {
+		if (attempt || !sim.done) return;
+		const result = sim.result;
+		attempt = {
+			log, scenario: 'incidents', stage: brief.id, passed: result.passed,
+			workload: brief.name + ' · Forecast ' + seed + ' · ' + sim.duration + ' s',
+			design: brief.dials.map(d => d.label + ' ' + (d.options?.[sim.design[d.key]] ?? sim.design[d.key])).join(' · '),
+			rows: [
+				...brief.recipe.promises.map((promise, index) =>
+					countMetric('promise-' + index, promise.label, result.achieved[index], result.offered[index])),
+				...result.continuity.map(item => ({
+					id: 'blackout-' + item.promise, label: 'Longest total interruption',
+					value: item.longest + ' / ' + item.allowed + ' s allowed',
+				})),
+				{ id: 'lease', label: 'Lease', value: result.cost + ' / ' + brief.budget, unit: '$/hr' },
+				{ id: 'granularity', label: 'Measurement interval', value: 'One second per recorder sample' },
+			],
+		};
+		attempt = finishRun(attempt) ?? attempt;
+	}
+	let measuring = $state(false);
+	function* measure(_opener: HTMLButtonElement, record: RunRecorder) {
+		const saved = { sim, seed, attempt, inspected };
+		const trial = new IncidentTrial(brief, design, record.log.seed);
+		const monitor = new MonitorTransitions();
+		let complete = false;
+		try {
+			measuring = true; seed = record.log.seed; sim = trial; inspected = -1; attempt = undefined;
+			while (!trial.done) {
+				trial.tick(); rev++;
+				const result = trial.result;
+				const events = monitor.read(trial.dashboard);
+				yield { stage: trial.frames.at(-1)?.phase || brief.name, elapsed: trial.time, total: trial.duration, events,
+					goals: brief.recipe.promises.map((p,i) => goalReading('promise-' + i, p.label, result.scores[i], p.goal, '%')) };
+			}
+			record.log.cases[0].passed = trial.result.passed;
+			recordAttempt(record.log); panel = 'Results'; complete = true;
+		} finally {
+			measuring = false;
+			if (!complete) { sim = saved.sim; seed = saved.seed; attempt = saved.attempt; inspected = saved.inspected; rev++; }
+		}
 	}
 	function select(b: CaseBrief, updateUrl = true) {
 		brief = b;
@@ -77,16 +124,23 @@
 		inspected = -1;
 		sim.tick();
 		rev++;
-		if (sim.done) running = false;
+		if (sim.done) {
+			recordAttempt();
+			running = false;
+			panel = 'Results';
+		}
 	}
 	function finish() {
 		if (sim.done) reset();
 		sim.finish();
+		recordAttempt();
+		panel = 'Results';
 		running = false;
 		inspected = -1;
 		rev++;
 	}
 	function play() {
+		panel = 'Recorder';
 		if (sim.done) reset();
 		inspected = -1;
 		running = !running;
@@ -104,7 +158,7 @@
 			false,
 		);
 		const timer = setInterval(() => {
-			if (running) step();
+			for (let i = 0; i < speed && running; i++) step();
 		}, 350);
 		return () => clearInterval(timer);
 	});
@@ -116,224 +170,271 @@
 		content="Replay service failures and compound incidents against your system design."
 	/>
 </svelte:head>
-<header class="mast">
-	<a class="brand" href="/">
-		<img src="/machines/mark.png" alt="" /><strong>Scale Me to the Moon</strong>
-	</a><a class="back" href="/?desk=contracts"><ArrowLeft size={15} />Contracts</a><a
-		class="back"
-		href="/sandbox"
+<div use:pixelDensity class="game-session">
+	<GameShell factoryDock={{ result: view.done ? () => { panel = 'Results'; } : undefined }} {measure}
+		monitor={view.dashboard} monitorMode={'incidents-' + brief.id}
+		inspectMonitor={target => { const [channel, second] = target.split('/'); series = channel; panel = 'Recorder'; seek(Number(second)); }}
+		mode="Incident lab"
+		title={brief.name}
+		state={view.done ? 'Complete' : running ? 'Running' : view.time ? 'Paused' : 'Planning'}
+		bind:speed
+		views={['Recorder', 'Service design', 'Results']}
+		time={view.time + ' / ' + sim.duration + 's'}
+		toggle={play}
+		stats={[
+			{ label: 'Promise', value: view.time ? view.result.scores[0].toFixed(1) : '—', unit: '%' },
+			{ label: 'Lease', value: '$' + view.result.cost, unit: '/hr' },
+		]}
+		bind:active={panel}
+		objective={brief.recipe.promises[0].label + ' · target ' + brief.recipe.promises[0].goal + '%'}
+		bind:running
+		dismiss={() => {
+			if (panel === 'Recorder') return false;
+			panel = 'Recorder';
+			return true;
+		}}
+		loss={view.time > 0 && !view.done
+			? 'The current trial recording will be lost. Your service design is saved.'
+			: ''}
+		controls="Choose a scenario, adjust Service design, and run the trial. Use the recorder to step through phases. Open Results to compare each customer promise."
 	>
-		Sandbox
-	</a>
-</header>
-<main class="lab">
-	<div class="eyebrow"><span class="bar"></span> Incident lab</div>
-	<h1>{brief.name}</h1>
-	<p class="brief">{brief.brief}</p>
-	<nav aria-label="Incident scenarios">
-		{#each cases as b}<button
-				class:chosen={brief.id === b.id}
-				aria-pressed={brief.id === b.id}
-				onclick={() => select(b)}
+		{#snippet runSetup()}
+			<PracticeTraffic roles={[sim.userType]} send={(_role,count) => sim.testTraffic(count)} />
+			<button
+				onclick={() => {
+					running = false;
+					step();
+				}}><PixelIcon name="StepForward" size={14} />Step 1s</button
 			>
-				{b.workload}
-			</button>{/each}
-	</nav>
-	<div class="columns">
-		<section class="panel rig">
-			<div class="panel-title">
-				<Activity size={16} />
-				<h2>Trial recorder</h2>
-				<span class="clock"><Clock3 size={14} />{view.time} / {sim.duration}s</span>
-			</div>
-			<div class="inside">
-				<div class="runbar">
-					<button class="primary" onclick={play}>
-						{#if running}<Pause size={14} />Pause{:else}<Play size={14} />{view.done
-								? 'Replay'
-								: 'Run trial'}{/if}
-					</button>
-					<button
-						class="secondary"
-						onclick={() => {
-							running = false;
-							step();
-						}}
-					>
-						<StepForward size={14} />Step 1s
-					</button><button class="secondary" onclick={finish}>
-						<FastForward size={14} />Finish trial
-					</button>
-				</div>
-				<div class="forecast">
-					Forecast {seed}{#each sim.schedule as e}
-						· {e.name} at {e.second}s{/each}
-					<button
-						class="text-action"
-						onclick={() => {
-							seed = newSeed();
-							previous = null;
-							reset(false);
-						}}
-					>
-						New forecast
-					</button>
-				</div>
-				<h3>{frame ? frame.phase : 'Awaiting traffic'}</h3>
-				<div class="stages">
-					{#each sim.circuit.monitors as panel}{@const piece = panel.monitor}{@const status =
-							frame?.stages[panel.id]}
-						<div class:impaired={status && !status.up}>
-							<img alt="" src={'/machines/' + piece.art + '.png'} />
-							<div><strong>{piece.name}</strong><small>{status?.detail ?? piece.idle}</small></div>
-						</div>{/each}
-				</div>
-				<div class="chart-label">
-					<label>
-						Recorder channel <select aria-label="Recorder channel" bind:value={series}>
-							{#each sim.channels as channel}<option value={channel.id}>
-									{channel.label}
-								</option>{/each}
-						</select>
-					</label>
-				</div>
-
-				<div class="chart">
-					<Plot
-						values={chartValues}
-						high={sim.channels.find((c) => c.id === series)?.percent
-							? 100
-							: Math.max(1, ...chartValues)}
-						large
-					/>
-				</div>
-				{#if view.time}<label class="scrub">
-						Inspect second {shown}
-						<input
-							aria-label="Inspect recorded second"
-							type="range"
-							min="0"
-							max={view.time - 1}
-							value={shown}
-							oninput={(e) => seek(+e.currentTarget.value)}
-						/>
-					</label>
-					<div class="phasebar">
-						{#each view.phases as p}<button onclick={() => seek(p.second)}>
-								{p.second}s · {p.label}
-							</button>{/each}
-					</div>{/if}
-				{#if frame}<p class="sample">
-						At {shown}s{#each brief.recipe.promises as m, i}
-							· {m.counter ?? m.label}
-							{frame.measures[i].achieved}{m.counter
-								? ''
-								: '/' + frame.measures[i].offered}{/each}{#each brief.recipe.gauges ?? [] as g}
-							· {g.label} {frame.gauges[g.signal]}{/each}
-					</p>{/if}
-			</div>
-		</section>
-		<section class="panel">
-			<div class="panel-title">
-				<h2>Service design</h2>
-				<b class:over={view.result.cost > brief.budget}>
-					${view.result.cost} / ${brief.budget} per hour
-				</b>
-			</div>
-			<div class="inside knobs">
-				{#each brief.dials as d}<label>
-						<span>
-							<strong>{d.label}</strong>{#if !d.options}<b>{design[d.key]} {d.unit}</b>{/if}
-						</span>
-						{#if d.options}<select
-								aria-label={d.label}
-								value={design[d.key]}
-								onchange={(e) => change(d.key, +e.currentTarget.value)}
-							>
-								{#each d.options as option, i}<option value={i}>{option}</option>{/each}
-							</select>{:else}<input
-								aria-label={d.label}
-								type="range"
-								min={d.min ?? 0}
-								max={d.max}
-								step={d.step}
-								value={design[d.key]}
-								oninput={(e) => change(d.key, +e.currentTarget.value)}
-							/>{/if}
-						<small>
-							{d.detail}
-							{d.price ? '$' + d.price + ' per ' + d.step + ' ' + d.unit + '.' : ''}
-						</small>
-					</label>{/each}
-				<button class="text-action" onclick={() => reset()}>
-					<RotateCcw size={13} />Restart this forecast
-				</button>
-			</div>
-		</section>
-	</div>
-	<section class="panel report">
-		<div class="panel-title">
-			<h2>Customer promises</h2>
-			<b>
-				{view.done
-					? view.result.passed
-						? 'Contract met'
-						: 'Contract missed'
-					: 'Measured through ' + view.time + 's'}
-			</b>
-		</div>
-		<div class="scores">
-			{#each brief.recipe.promises as m, i}<div>
-					<small>{m.label}</small><strong>
-						{view.time ? view.result.scores[i].toFixed(1) + '%' : '—'}
-					</strong><span>
-						{view.result.achieved[i]} / {view.result.offered[i]} · target ≥ {m.goal}%
-					</span>
-				</div>{/each}
-		</div>
-		{#if previous}<div class="previous">
-				<strong>Previous design · same forecast</strong><span>
-					{previous.scores.map((s) => s.toFixed(1) + '%').join(' / ')} · ${previous.cost}/hr
-				</span><small>
-					{brief.dials
-						.map(
-							(d) =>
-								d.label + ' ' + (d.options?.[previous!.design[d.key]] ?? previous!.design[d.key]),
-						)
-						.join(' · ')}
-				</small>
-			</div>{/if}
-	</section>
-	<details class="panel research">
-		<summary>{brief.incident}</summary>
-		<p>{brief.finding}</p>
-		<p><strong>Game assumptions.</strong> {brief.assumptions}</p>
-		<div>
-			<a href={brief.source} target="_blank" rel="noreferrer">
-				Operator’s incident report <ArrowUpRight size={14} />
-			</a>{#if brief.additionalSource}<a
-					href={brief.additionalSource.url}
-					target="_blank"
-					rel="noreferrer"
+			<button onclick={finish}><PixelIcon name="FastForward" size={14} />Finish trial</button>
+		{/snippet}
+		{#snippet menuActions(closeMenu)}
+			<label class="case-picker"
+				>Incident scenario
+				<select
+					aria-label="Incident scenario"
+					value={brief.id}
+					onchange={(e) => {
+						const next = cases.find((item) => item.id === e.currentTarget.value);
+						if (next) {
+							closeMenu(false);
+							select(next);
+						}
+					}}
 				>
-					{brief.additionalSource.label}<ArrowUpRight size={14} />
-				</a>{/if}<a href={brief.prompt} target="_blank" rel="noreferrer">
-				Interview problem <ArrowUpRight size={14} />
-			</a>
-		</div>
-	</details>
-</main>
+					{#each cases as item}<option value={item.id}>{item.workload}</option>{/each}
+				</select>
+			</label>
+		{/snippet}
+	</GameShell>
+	<main class="mode-workspace lab">
+		<div class="mode-content">
+			{@render labView('Recorder')}
+			{#if panel !== 'Recorder'}
+				<GameWindow open title={panel === 'Results' ? 'Result' : panel} icon="Activity" size="wide"
+					result={panel === 'Results'} dismiss={() => { panel = 'Recorder'; }}>
+					{@render labView(panel)}
+				</GameWindow>
+			{/if}
+			{#snippet labView(viewName: string)}
+
+			<p class="brief">{brief.brief}</p>
+			{#if brief.recipe.promises.some(promise => promise.maxBlackoutSeconds !== undefined)}
+				<p class="brief">Once the incident begins, the service can go at most one second with demand and no public replies.</p>
+			{/if}
+
+			{#if viewName !== 'Results'}<div class="columns">
+					{#if viewName === 'Recorder'}
+						<section class="panel rig">
+							<div class="panel-title">
+								<PixelIcon name="Activity" size={16} />
+								<h2>Trial recorder</h2>
+								<span class="clock"><PixelIcon name="Clock3" size={14} />{view.time} / {sim.duration}s</span>
+							</div>
+							<div class="inside">
+								<div class="forecast">
+									Forecast {seed}{#each sim.schedule.filter(event => !measuring || event.second < sim.time) as e}
+										· {e.name} at {e.second}s{/each}
+									<button
+										class="text-action"
+										onclick={() => {
+											seed = newSeed();
+											previous = null;
+											reset(false);
+										}}
+									>
+										New forecast
+									</button>
+								</div>
+								<h3 tabindex="-1" data-monitor-evidence>{frame ? frame.phase : 'Awaiting traffic'}</h3>
+								<div class="stages">
+									{#each sim.circuit.monitors as panel}{@const piece =
+											panel.monitor}{@const status = frame?.stages[panel.id]}
+										<div class:impaired={status && !status.up}>
+											<MachineBadge kind={piece.art} />
+											<div>
+												<strong>{piece.name}</strong><small>{status?.detail ?? piece.idle}</small>
+											</div>
+										</div>{/each}
+								</div>
+								<div class="chart-label">
+									<label>
+										Recorder channel <select aria-label="Recorder channel" bind:value={series}>
+											{#each sim.channels as channel}<option value={channel.id}>
+													{channel.label}
+												</option>{/each}
+										</select>
+									</label>
+								</div>
+
+								<div class="chart">
+									<Plot
+										values={chartValues}
+										high={sim.channels.find((c) => c.id === series)?.percent
+											? 100
+											: Math.max(1, ...chartValues)}
+										large
+									/>
+								</div>
+								{#if view.time}<label class="scrub">
+										Inspect second {shown}
+										<input
+											aria-label="Inspect recorded second"
+											type="range"
+											min="0"
+											max={view.time - 1}
+											value={shown}
+											oninput={(e) => seek(+e.currentTarget.value)}
+										/>
+									</label>
+									<div class="phasebar">
+										{#each view.phases as p}<button onclick={() => seek(p.second)}>
+												{p.second}s · {p.label}
+											</button>{/each}
+									</div>{/if}
+								{#if frame && brief.id === 'backbone'}
+									<p class="sample" aria-label="Reader path at second {shown}">
+										At {shown}s · {frame.measures[0].offered} readers arrived ·
+										{frame.measures[0].achieved} had an address ·
+										{frame.measures[1].achieved} received a feed page
+									</p>
+								{:else if frame}<p class="sample">
+										At {shown}s{#each brief.recipe.promises as m, i}
+											· {m.counter ?? m.label}
+											{frame.measures[i].achieved}{m.counter
+												? ''
+												: '/' +
+													frame.measures[i].offered}{/each}{#each brief.recipe.gauges ?? [] as g}
+											· {g.label} {frame.gauges[g.signal]}{/each}
+									</p>{/if}
+							</div>
+						</section>{:else}
+						<section class="panel">
+							<div class="panel-title">
+								<h2>Service design</h2>
+								<b class:over={view.result.cost > brief.budget}>
+									${view.result.cost} / ${brief.budget} per hour
+								</b>
+							</div>
+							<div class="inside knobs">
+								{#each brief.dials as d}<label>
+										<span>
+											<strong>{d.label}</strong>{#if !d.options}<b>{design[d.key]} {d.unit}</b>{/if}
+										</span>
+										{#if d.options}<select
+												aria-label={d.label}
+												value={design[d.key]}
+												onchange={(e) => change(d.key, +e.currentTarget.value)}
+											>
+												{#each d.options as option, i}<option value={i}>{option}</option>{/each}
+											</select>{:else}<input
+												aria-label={d.label}
+												type="range"
+												min={d.min ?? 0}
+												max={d.max}
+												step={d.step}
+												value={design[d.key]}
+												oninput={(e) => change(d.key, +e.currentTarget.value)}
+											/>{/if}
+										<small>
+											{d.detail}
+											{d.price ? '$' + d.price + ' per ' + d.step + ' ' + d.unit + '.' : ''}
+										</small>
+									</label>{/each}
+								<button class="text-action" onclick={() => reset()}>
+									<PixelIcon name="RotateCcw" size={13} />Restart this forecast
+								</button>
+							</div>
+						</section>
+					{/if}
+				</div>{:else}
+				<section class="panel report">
+					<div class="panel-title">
+						<h2>Customer promises</h2>
+						<b>
+							{view.done
+								? view.result.passed
+									? 'Scenario complete'
+									: 'Scenario failed'
+								: 'Measured through ' + view.time + 's'}
+						</b>
+					</div>
+					<div class="scores">
+						{#each brief.recipe.promises as m, i}<div>
+								<small>{m.label}</small><strong>
+									{view.time ? view.result.scores[i].toFixed(1) + '%' : '—'}
+								</strong><span>
+										{view.result.achieved[i]} / {view.result.offered[i]} · target ≥ {m.goal}%
+								</span>
+									{#if m.maxBlackoutSeconds !== undefined}
+										<span>Longest total interruption {view.result.continuity.find(item => item.promise === i)?.longest ?? 0}s · up to {m.maxBlackoutSeconds}s allowed</span>
+									{/if}
+							</div>{/each}
+					</div>
+					{#if previous}<div class="previous">
+							<strong>Previous design · same forecast</strong><span>
+								{previous.scores.map((s) => s.toFixed(1) + '%').join(' / ')} · ${previous.cost}/hr
+							</span><small>
+								{brief.dials
+									.map(
+										(d) =>
+											d.label +
+											' ' +
+											(d.options?.[previous!.design[d.key]] ?? previous!.design[d.key]),
+									)
+									.join(' · ')}
+							</small>
+						</div>{/if}
+				</section>
+				<ScenarioScorecard card={attempt} scenario="incidents" stage={brief.id} />
+				<details class="panel research">
+					<summary>{brief.incident}</summary>
+					<p>{brief.finding}</p>
+					<p><strong>Game assumptions.</strong> {brief.assumptions}</p>
+					<div>
+						<a href={brief.source} target="_blank" rel="noreferrer">
+							Operator’s incident report <PixelIcon name="ArrowUpRight" size={14} />
+						</a>{#if brief.additionalSource}<a
+								href={brief.additionalSource.url}
+								target="_blank"
+								rel="noreferrer"
+							>
+								{brief.additionalSource.label}<PixelIcon name="ArrowUpRight" size={14} />
+							</a>{/if}<a href={brief.prompt} target="_blank" rel="noreferrer">
+							Interview problem <PixelIcon name="ArrowUpRight" size={14} />
+						</a>
+					</div>
+				</details>
+			{/if}
+		{/snippet}</div>
+	</main>
+</div>
 
 <style>
-	.lab {
-		max-width: 1280px;
-		padding-bottom: 40px;
+	.lab .columns {
+		grid-template-columns: minmax(0, 1fr);
 	}
-	.lab h1 {
-		font-size: clamp(30px, 4vw, 48px);
-		letter-spacing: -0.045em;
-		margin: 8px 0;
-	}
+
 	.brief,
 	.inside p,
 	.research p,
@@ -342,8 +443,6 @@
 		color: var(--muted);
 		line-height: 1.55;
 	}
-	.back,
-	.runbar,
 	.clock,
 	.text-action,
 	.research a {
@@ -351,25 +450,25 @@
 		align-items: center;
 		gap: 8px;
 	}
-	.back {
+
+	.case-picker {
+		display: grid;
+		gap: 5px;
+		font: 12px var(--body);
 		color: var(--muted);
+		margin-top: 12px;
 	}
-	nav {
-		display: flex;
-		gap: 8px;
-		flex-wrap: wrap;
-		margin: 21px 0;
+	.case-picker select {
+		background: var(--base);
+		color: var(--ink);
+		padding: 10px;
+		border: 1px solid var(--edge);
 	}
-	nav button,
 	.phasebar button {
 		background: var(--panel);
 		border: 1px solid var(--edge);
 		padding: 9px 15px;
 		border-radius: 4px;
-	}
-	.chosen {
-		color: var(--orange);
-		border-color: var(--orange);
 	}
 	.columns {
 		display: grid;
@@ -391,7 +490,6 @@
 	.impaired strong {
 		color: #f3ae91;
 	}
-	.runbar,
 	.phasebar {
 		display: flex;
 		flex-wrap: wrap;
@@ -421,13 +519,7 @@
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: 6px;
 	}
-	.stages img {
-		width: 38px;
-		height: 38px;
-		object-fit: contain;
-		image-rendering: pixelated;
-		flex-shrink: 0;
-	}
+
 	.knobs select,
 	.chart-label select {
 		background: var(--base);
@@ -442,8 +534,8 @@
 		display: flex;
 		align-items: center;
 		gap: 8px;
-		border-left: 3px solid #91bd9c;
-		background: #2a3234;
+		border-left: 3px solid var(--lunar-muted);
+		background: var(--lunar-raised);
 		padding: 9px;
 	}
 	.stages .impaired {
@@ -540,24 +632,12 @@
 		.scores {
 			align-items: start;
 		}
-		.mast {
-			height: auto;
-			min-height: 62px;
-			flex-wrap: wrap;
-			gap: 12px;
-			padding-block: 10px;
-		}
+
 		.stages {
 			grid-template-columns: 1fr 1fr;
 		}
 		.scores > div {
 			flex: 1;
-		}
-		.brand strong {
-			font-size: 16px;
-		}
-		.runbar button {
-			padding-inline: 8px;
 		}
 	}
 </style>

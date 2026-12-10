@@ -45,7 +45,7 @@ export function runClicks(
 	ledger: ClickLedger,
 	routes: Connections,
 	event: WorldIncident | null,
-	volume: number,
+	arrivals: (receive: (at: number) => void) => void,
 	workers: number,
 	ingress: boolean,
 	links: RequestLinks,
@@ -58,12 +58,23 @@ export function runClicks(
 		(w) =>
 			new ReportChannel(
 				s.channels[w.id],
-				event?.wireId !== w.id && (event?.kind !== 'sink-outage' || w.store.role === 'mirror'),
+				event?.wireId !== w.id && !(event?.kind === 'device-down' && event.target === w.store.id) && (event?.kind !== 'sink-outage' || w.store.role === 'mirror'),
 				w.store.label,
 				w.id,
 			),
 	);
 	const route = channels.find((_, i) => wires[i].store.id === destination?.id);
+	if (route?.online) {
+		for (const channel of channels) {
+			if (channel.online || !channel.state.queue.length) continue;
+			for (const click of channel.state.queue) {
+				step(s.journeys.samples.find(t => t.id === click), s.time,
+					'Reporting path failed · retry through ' + route.label);
+			}
+			s.clickQueue.unshift(...channel.state.queue);
+			channel.state.queue.length = 0;
+		}
+	}
 	const first = ledger.arrived + 1,
 		previous = ledger.acknowledged;
 	const samples = new Map(s.journeys.samples.map((t) => [t.id, t]));
@@ -72,27 +83,23 @@ export function runClicks(
 		event?.kind === 'shard-scaleout'
 			? shardRouting(s.time - event.start, counter?.splitRouting ? 2 : 1).routeRate
 			: undefined;
-	const sources =
-		counter && ingress
-			? routes
-					.reachableApps(s.board.nodes.find((n) => n.kind === 'client')?.id ?? '')
-					.filter(
-						(n) =>
-							!(event?.kind === 'app-outage' && event.target === n.id) &&
-							routes.from(n.id).includes(counter),
-					)
-			: [];
-	const acceptIngress = (id: number) => {
-		const source = sources[(id - first) % sources.length];
-		return (
-			!!source &&
-			!!counter &&
-			links.send(source.id, counter.id, s.time * 1000 + ((id - first) * 1000) / volume) !== null
-		);
+	const handoff = s.board.nodes.find(n => n.kind === 'client');
+	const ingressIssue = handoff && !routes.next(handoff.id).length ? routes.failure(handoff.id)?.reason : undefined;
+	const paths = counter && ingress && handoff ? routes.servicePaths(handoff, 'counter')
+		.filter(path => !(event?.kind === 'app-outage' && event.target === path.at(-2)!.id)) : [];
+	let path: (typeof paths)[number] = [], acceptedAt = 0;
+	const endOfSecond = (s.time + 1) * 1000;
+	const acceptIngress = (id: number, start: number) => {
+		if (!paths.length) return false;
+		path = paths[(id - first) % paths.length];
+		const at = links.traverse(path, start, endOfSecond);
+		if (at === null) return false;
+		acceptedAt = at;
+		return true;
 	};
 	ledger.process(
 		s.pipeline,
-		volume,
+		arrivals,
 		workers,
 		acceptIngress,
 		!!destination,
@@ -100,10 +107,11 @@ export function runClicks(
 		!!event,
 		{
 			maxAttempts: shardRate,
+			redirect: () => links.traverse(path, acceptedAt, endOfSecond, true) !== null,
 			channels,
 			route,
 			observer: {
-				arrival(id, accepted, reason) {
+				arrival(id, accepted, reason, submitted) {
 					const t = recordArrival(
 						s.journeys,
 						id,
@@ -115,9 +123,9 @@ export function runClicks(
 					if (t) {
 						samples.set(id, t);
 						t.redirected = accepted;
-						step(t, s.time, reason);
+						step(t, s.time, reason === 'No public route' ? ingressIssue ?? reason : reason);
 					}
-					if (accepted) s.journeys.origins[id] = wave;
+					if (submitted) s.journeys.origins[id] = wave;
 				},
 				transit(id, ch, result) {
 					const t = samples.get(id);
@@ -156,12 +164,14 @@ export function runClicks(
 							: 'Waiting · no click worker',
 				);
 		}
+	for (const [index, wire] of wires.entries()) {
+		const sent = channels[index].state.lastSent;
+		if (sent) links.flow.set(wire.from + '>' + wire.store.id, sent);
+	}
 	return {
+		arrivals: ledger.arrived - first + 1,
 		accepted: ledger.acknowledged - previous,
 		counted: ledger.lastCounted,
 		timely: ledger.lastOnTime,
-		flowing: wires
-			.filter((_, i) => channels[i].delivered.length)
-			.map((w) => w.from + '>' + w.store.id),
 	};
 }

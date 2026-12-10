@@ -44,7 +44,7 @@ export const shardRouter = component(
 );
 export const eventDelivery = component(
 	['arrivals', 'routeRate', 'workers', 'buffer'],
-	['accepted', 'settled', 'pending'],
+	['accepted', 'settled', 'pending', 'rejected'],
 	{
 		log: {
 			name: 'Producer log',
@@ -76,6 +76,7 @@ export const eventDelivery = component(
 			return {
 				ports: {
 					accepted: ledger.acknowledged - before,
+					rejected: p.arrivals - (ledger.acknowledged - before),
 					settled: ledger.lastCounted,
 					pending: ledger.queue.length,
 				},

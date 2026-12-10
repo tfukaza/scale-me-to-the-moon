@@ -1,4 +1,4 @@
-import type { PortSide } from './grid';
+export type PortSide = 'left' | 'right' | 'top' | 'bottom';
 
 export interface Point {
 	x: number;

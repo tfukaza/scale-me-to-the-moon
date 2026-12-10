@@ -21,16 +21,29 @@ export const newPool = (): DatabasePool => ({
 	peakWaiting: 0,
 });
 export const defaultLimit = (level: number) => 8 * level;
+function pruneAndCount(pool: DatabasePool, now: number) {
+	let live = 0, active = 0;
+	for (const lease of pool.leases) {
+		if (lease.end <= now) continue;
+		pool.leases[live++] = lease;
+		if (lease.start <= now) active++;
+	}
+	pool.leases.length = live;
+	return active;
+}
 export function beginPoolSecond(pool: DatabasePool, now: number) {
-	pool.leases = pool.leases.filter((l) => l.end > now);
+	const active = pruneAndCount(pool, now);
 	pool.waited = pool.timeouts = pool.longestWait = 0;
-	pool.peakActive = pool.leases.filter((l) => l.start <= now).length;
+	pool.peakActive = active;
 	pool.peakWaiting = pool.leases.length - pool.peakActive;
 }
 /** Read queries occupy a connection for 100 ms. Callers give up after 150 ms waiting. */
 export function acquire(pool: DatabasePool, level: number, arrival: number) {
+	return reserveConnection(pool, level, arrival) !== null;
+}
+export function reserveConnection(pool: DatabasePool, level: number, arrival: number): Lease | null {
 	const limit = pool.limit || defaultLimit(level);
-	pool.leases = pool.leases.filter((l) => l.end > arrival);
+	const previousActive = pruneAndCount(pool, arrival);
 	// FIFO reservations remain ordered by completion because all queries hold a slot for the same time.
 	const start = pool.leases.length >= limit ? pool.leases[pool.leases.length - limit].end : arrival;
 	const wait = start - arrival;
@@ -40,14 +53,14 @@ export function acquire(pool: DatabasePool, level: number, arrival: number) {
 	}
 	if (wait > 150) {
 		pool.timeouts++;
-		return false;
+		return null;
 	}
 	const lease = { start, end: start + 100 };
 	const later = pool.leases.findIndex((l) => l.end > lease.end);
 	if (later < 0) pool.leases.push(lease);
 	else pool.leases.splice(later, 0, lease);
-	const active = pool.leases.filter((l) => l.start <= arrival).length;
+	const active = previousActive + Number(start <= arrival);
 	pool.peakActive = Math.max(pool.peakActive, active);
 	pool.peakWaiting = Math.max(pool.peakWaiting, pool.leases.length - active);
-	return true;
+	return lease;
 }

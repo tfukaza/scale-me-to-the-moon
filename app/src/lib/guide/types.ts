@@ -4,6 +4,7 @@ export interface GuideArticle {
 	category: string;
 	/** Short description shown in the article list */
 	summary: string;
+	practice?: { href: string; label: string };
 	/** Ordered content sections */
 	sections: GuideSection[];
 }
@@ -16,6 +17,7 @@ export interface GuideTable {
 export interface GuideSection {
 	heading: string;
 	body: string;
+	links?: { href: string; label: string }[];
 	tables?: Record<string, GuideTable>;
 }
 
@@ -26,8 +28,6 @@ export interface GuideCategory {
 }
 
 export const GUIDE_CATEGORIES: GuideCategory[] = [
-	{ id: 'tutorial', title: 'Tutorial', description: 'A step-by-step guide through the blog platform — from a Moonberry Pi to a distributed system. Each level introduces one new backend concept.' },
-	{ id: 'scenarios', title: 'Scenario Walkthroughs', description: 'Deep dives into each scenario — the situation, requirements, and why the architecture was designed this way.' },
 	{ id: 'databases', title: 'Databases', description: 'How data is stored, queried, replicated, and scaled.' },
 	{ id: 'networking', title: 'Networking', description: 'How traffic moves between systems — routing, bandwidth, latency.' },
 	{ id: 'scaling', title: 'Scaling', description: 'Vertical vs horizontal scaling, load balancing, and capacity planning.' },

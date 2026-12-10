@@ -1,0 +1,287 @@
+import { nextRandomState } from '../game/world';
+import { IntervalSystems, type RunEvidence } from '../game/runtime';
+import { CustomerMonitor } from './monitor';
+import { DISPLAY_TIME_SCALE } from '../game/runtime';
+import { DatabaseDisk, FieldStore } from './field-db/storage';
+import { linkIndexDef, linkQuery, keepNewest, otherGroup, partitions, preset, type LinkLayout, type LinkRecord } from './link-index';
+import { countMetric, timingMetrics, type Scorecard } from './scorecard';
+export { preset, type LinkLayout, type StorageFamily } from './link-index';
+
+// Request costs are discrete storage work units. The scheduler serves four independent partitions.
+export const exchangeWaves = [
+	{ name: 'Launch day', request: 'Take visitors to the right link within 200 ms.' },
+	{ name: 'Creator pages', request: 'Show creators their ten newest links within 200 ms.' },
+	{ name: 'The big publisher', request: 'Launch Desk is flooding the store. Keep creator pages current and redirects fast.' },
+] as const;
+export const exchangeWinKey = 'moon-campaign-v3:link-exchange:won-v2';
+const intakeSeconds = 16;
+export const waveSeconds = intakeSeconds + 2;
+const second = 1000 * DISPLAY_TIME_SCALE;
+const quantum = 10 * DISPLAY_TIME_SCALE;
+export type Operation = 'Redirect' | 'Creator page' | 'Publish';
+const operations = ['Redirect', 'Creator page', 'Publish'] as const;
+export interface Trace {
+	operation: Operation; input: string; rows: number; partitions: number[]; result: string[];
+	latency: number; fresh: boolean; storageWrites?: number;
+}
+const creatorName = (n: number) => n === 0 ? 'Launch Desk' : 'Studio ' + n;
+function record(id: number, creator: string, created: number): LinkRecord {
+	const code = 'k' + id.toString(36);
+	return { code, creator, created, destination: '/story/' + code };
+}
+export function openingCatalog() {
+	return Array.from({ length: 800 }, (_, i) => record(i, creatorName(i % 32), Math.floor(i / 3)));
+}
+export class LinkExchange {
+	readonly layout: Readonly<LinkLayout>;
+	private readonly store: FieldStore<LinkRecord>;
+	private readonly catalog = new Map<string, LinkRecord>();
+	private readonly latest = new Map<string, LinkRecord[]>();
+	private readonly disk = new DatabaseDisk();
+	private rng: number;
+	private readonly runtime = new IntervalSystems(1);
+	private get now() { return this.runtime.time; }
+	private serial = 0;
+	private pendingIndex = 0;
+	private readonly publishedCodes: string[] = [];
+	private immediateRedirect = 0;
+	private readonly probeEvents: string[][] = [];
+	private sameWaveRedirects = 0;
+	private readonly monitor = new CustomerMonitor();
+	private readonly failed = { Redirect: 0, 'Creator page': 0, Publish: 0 };
+	private readonly missedExamples = new Map<Operation, Trace>();
+	private readonly evidence = new Map<string, Trace>();
+	evidenceFor(target: string) { return this.evidence.get(target); }
+	indexProbeEvidence(): RunEvidence[] {
+		return this.probeEvents.length ? [{
+			title: 'Redirect immediately after publish', columns: ['Event', 'Run time (ms)', 'Result'], rows: this.probeEvents,
+		}] : [];
+	}
+	private probeEvent(event: string, result: string) {
+		this.probeEvents.push([event, String(this.now / DISPLAY_TIME_SCALE), result]);
+	}
+	private readonly reports = new Map<Operation, Trace>();
+	private readonly sent = { Redirect: 0, 'Creator page': 0, Publish: 0 };
+	private readonly good = { ...this.sent };
+	private readonly replies = { ...this.sent };
+	private readonly correct = { ...this.sent };
+	private readonly late = { ...this.sent };
+	private readonly observed = { Redirect: new Set<number>(), 'Creator page': new Set<number>(), Publish: new Set<number>() };
+	private readonly serving = { Redirect: new Set<number>(), 'Creator page': new Set<number>(), Publish: new Set<number>() };
+	private readonly responseTimes = { Redirect: [] as number[], 'Creator page': [] as number[], Publish: [] as number[] };
+	private slowPage?: Trace;
+	private stalePages = 0;
+	readonly flow = new Map<string, number>();
+	readonly replyFlow = new Map<string, number>();
+	constructor(readonly wave = 0, layout = preset('Key-value'), readonly initial: readonly LinkRecord[] = openingCatalog(),
+		private readonly checkIndexOnAck = false, readonly seed = 7143 + wave) {
+		this.runtime.install(() => this.disk.step(this.layout.capacity === 'Expanded' ? 12 : 5));
+		this.layout = { ...layout };
+		this.rng = seed;
+		this.store = new FieldStore(linkIndexDef(layout.group, layout),
+			layout.secondary ? linkIndexDef(otherGroup(layout.group), layout) : undefined);
+		for (const row of initial) {
+			this.commit(row);
+			this.store.seed(row);
+		}
+	}
+	private commit(row: LinkRecord) {
+		this.catalog.set(row.code, row);
+		let first = this.latest.get(row.creator);
+		if (!first) this.latest.set(row.creator, first = []);
+		keepNewest(first, row);
+	}
+	private draw(max: number) {
+		this.rng = nextRandomState(this.rng);
+		return Math.floor(this.rng / 4294967296 * max);
+	}
+	private traffic(counts: Map<string, number>, edge: string) { counts.set(edge, (counts.get(edge) ?? 0) + 1); }
+	private enqueue(index: number, units: number, fast: boolean, finish: () => void) {
+		this.traffic(this.flow, 'store>p' + index);
+		this.disk.enqueue(index, units, fast, () => {
+			this.traffic(this.replyFlow, 'store>p' + index);
+			finish();
+		});
+	}
+	private finish(trace: Trace, began: number, probe = false) {
+		trace.latency = (this.now - began + quantum) / DISPLAY_TIME_SCALE;
+		this.replies[trace.operation]++;
+		this.correct[trace.operation] += Number(trace.fresh);
+		this.late[trace.operation] += Number(trace.latency > 200);
+		this.responseTimes[trace.operation].push(trace.latency);
+		this.serving[trace.operation].add(Math.floor(began / second));
+		if (trace.fresh && trace.latency <= 200) this.good[trace.operation]++;
+		else {
+			this.failed[trace.operation]++;
+			this.missedExamples.set(trace.operation, trace);
+		}
+		this.reports.set(trace.operation, trace);
+		if (probe) {
+			this.immediateRedirect = Number(trace.fresh && trace.latency <= 200);
+			this.probeEvent('Redirect replied', trace.result[0] ?? 'Missing destination');
+		}
+		if (trace.operation === 'Creator page') {
+			if (!trace.fresh) this.stalePages++;
+			if (!this.slowPage || trace.latency > this.slowPage.latency) this.slowPage = trace;
+		}
+		this.traffic(this.replyFlow, 'edge>store');
+		this.traffic(this.replyFlow, 'clients>edge');
+	}
+	private read(operation: 'Redirect' | 'Creator page', key: string, probe = false) {
+		const plan = this.store.read(linkQuery(operation, key));
+		// Compare against authoritative data at request arrival, including ordering and ties.
+		const expected = operation === 'Creator page' ? this.latest.get(key) ?? [] : undefined;
+		const fresh = expected ? expected.length === plan.found.length && expected.every((r, i) => r.code === plan.found[i].code)
+			: plan.found.length === 1 && plan.found[0].destination === this.catalog.get(key)?.destination;
+		const result = plan.found.map(r => operation === 'Redirect' ? r.destination : r.code);
+		if (probe)
+			this.probeEvent('Short-code lookup started', key + ' · ' + (result[0] ?? 'No matching record yet'));
+		const began = this.now;
+		let remaining = plan.nodes.length;
+		const trace = { operation, input: key, rows: plan.rows, partitions: plan.nodes, result, latency: 0, fresh };
+		for (let i = 0; i < plan.nodes.length; i++)
+			this.enqueue(plan.nodes[i], plan.work[i], operation === 'Redirect' && plan.nodes.length === 1, () => {
+				if (--remaining === 0) this.finish(trace, began, probe);
+			});
+	}
+	private publish(row: LinkRecord, probe = false) {
+		this.publishedCodes.push(row.code);
+		const began = this.now;
+		this.store.write(row, this.layout.family === 'Key-value',
+			(p, units, finish) => this.enqueue(p, units, false, finish),
+			nodes => {
+				this.commit(row);
+				this.finish({ operation: 'Publish', input: row.code, rows: 1, partitions: nodes,
+					result: [row.code], latency: 0, fresh: true, storageWrites: this.store.secondary ? 2 : 1 }, began);
+				if (probe) {
+					this.probeEvent('Publish acknowledged', row.code);
+					this.offer('Redirect', row.code, true);
+				}
+			}, delta => this.pendingIndex += delta);
+	}
+	get roles() { return ['Link visitor','Profile visitor','Link creator']; }
+	testTraffic(role: string, count: 1 | 5) {
+		const names: Record<Operation,string> = {Redirect:'Link visitor', 'Creator page':'Profile visitor', Publish:'Link creator'};
+		const op = operations.find(operation => operation === role || names[operation] === role);
+		if (!op) return [];
+		const trial = this.replay();
+		for (let i = 0; i < count; i++) trial.offer(op);
+		for (let i = 0; i < waveSeconds * second / quantum && trial.replies[op] < count; i++) trial.runtime.advance(quantum);
+		return [trial.replies[op] + '/' + count + ' replies · ' + trial.good[op] + ' correct within 200 ms',
+			...trial.responseTimes[op].map((ms,i) => 'Reply ' + (i + 1) + ' · ' + ms + ' ms')];
+	}
+	private offer(operation: Operation, code?: string, probe = false) {
+		this.sent[operation]++;
+		this.observed[operation].add(Math.floor(this.time));
+		this.traffic(this.flow, 'clients>edge');
+		this.traffic(this.flow, 'edge>store');
+		if (operation === 'Redirect') {
+			const original = this.initial[this.draw(this.initial.length)].code;
+			const recent = this.wave === 2 && this.sent.Redirect % 4 === 0 ? this.publishedCodes.at(-10) : undefined;
+			if (code || recent) this.sameWaveRedirects++;
+			this.read(operation, code ?? recent ?? original, probe);
+		} else {
+			const creator = this.wave === 2 && this.draw(10) < 9 ? creatorName(0) : creatorName(this.draw(32));
+			if (operation === 'Creator page') this.read(operation, creator);
+			else {
+				const base = 10000 * (this.wave + 1);
+				const created = base + Math.floor(this.now / (second / 10));
+				this.publish(record(base + this.serial++, creator, created));
+			}
+		}
+	}
+	get time() { return this.now / second; }
+	get done() { return this.time >= waveSeconds; }
+	get cost() { return layoutCost(this.layout); }
+	queue(index: number) { return this.disk.queue(index); }
+	tick() {
+		if (this.done) return;
+		this.flow.clear(); this.replyFlow.clear();
+		this.missedExamples.clear();
+		const previous = { ...this.good };
+		for (let step = 0; step < second / quantum; step++) {
+			if (this.now < intakeSeconds * second) {
+				if (this.checkIndexOnAck && this.now === 0) {
+					this.sent.Publish++;
+					this.observed.Publish.add(0);
+					this.publish(record(9999, creatorName(0), 9999), true);
+				}
+				if (step % 5 === 0) this.offer('Redirect');
+				if (this.wave === 2 ? step % 20 < 10 : step % 20 === 0) this.offer('Publish');
+				if (this.wave && step % 20 === 19) this.offer('Creator page');
+			}
+			this.runtime.advance(quantum);
+		}
+		for (const op of operations) {
+			const missed = this.missedExamples.get(op);
+			const example = missed ?? this.reports.get(op);
+			if (!example || (!missed && previous[op] === this.good[op])) continue;
+			const target = op + '/' + this.time;
+			this.evidence.set(target, example); // Three operations per second in an 18-second wave.
+			if (missed) this.monitor.observe(this.time, { key: op, target,
+				message: op === 'Creator page' ? this.failed[op] + ' creator pages arrived late or with the wrong links.'
+					: op === 'Publish' ? this.failed[op] + ' publishing requests missed their deadline.'
+					: this.failed[op] + ' redirects arrived late or with the wrong destination.',
+				detail: example.input + ' · ' + example.latency + ' ms' + (example.fresh ? '' : ' · wrong result') });
+			else this.monitor.resolve(this.time, op, 'All completed ' + op.toLowerCase() + ' requests met their promise this second.', target);
+		}
+		if (this.done) {
+			const unfinished = Object.values(this.sent).reduce((a,b) => a+b, 0) - this.metCount - this.missedCount;
+			if (unfinished > 0) this.monitor.observe(this.time, { key: 'unfinished', target: 'result', message: unfinished + ' requests still awaited replies at closing.' });
+		}
+	}
+	private get metCount() { return this.good.Redirect + this.good.Publish + this.good['Creator page']; }
+	private get missedCount() { return this.failed.Redirect + this.failed.Publish + this.failed['Creator page']; }
+	private percent(op: Operation) { return this.sent[op] ? this.good[op] * 100 / this.sent[op] : null; }
+	private get passed() {
+		return this.done && (this.percent('Redirect') ?? 0) >= 95 && (this.percent('Publish') ?? 0) >= 95
+			&& (!this.wave || (this.percent('Creator page') ?? 0) >= 95);
+	}
+	scorecard(): Scorecard {
+		const { family, group, secondary, order, buckets, capacity } = this.layout;
+		return {
+			scenario: 'link-exchange', stage: String(this.wave + 1),
+			workload: `${exchangeWaves[this.wave].name} · seed ${this.seed} · ${this.time}s`,
+			design: `${family} · ${group} primary · ${secondary ? 'Two lookups' : 'One lookup'} · ${order} order · ${buckets} creator ${buckets === 1 ? 'bucket' : 'buckets'} · ${capacity}`,
+			passed: this.done ? this.passed : undefined,
+			rows: [
+				{ id: 'cost', label: 'Hourly lease', value: '$' + this.cost, unit: '/ hr' },
+				{ id: 'same-wave-redirects', label: 'Redirects to links published this wave', value: this.sameWaveRedirects },
+				...operations.filter(op => this.sent[op]).flatMap(op => [
+					countMetric(op + '-goal', op + ' · Promise met', this.good[op], this.sent[op]),
+					countMetric(op + '-replied', op + ' · Replies delivered', this.replies[op], this.sent[op]),
+					countMetric(op + '-uptime', op + ' · Observed uptime', this.serving[op].size, this.observed[op].size),
+					countMetric(op + '-correct', op + (op === 'Creator page' ? ' · Current pages' : ' · Correct replies'), this.correct[op], this.replies[op]),
+					{ id: op + '-late', label: op + ' · Late replies', value: this.late[op] },
+					{ id: op + '-missing', label: op + ' · Missing replies', value: this.sent[op] - this.replies[op] },
+					...timingMetrics(this.responseTimes[op], op + ' response time'),
+				]),
+			],
+		};
+	}
+	snapshot() {
+		const redirects = this.percent('Redirect'), pages = this.percent('Creator page'), writes = this.percent('Publish');
+		const sample = this.reports.get('Redirect');
+		const example = sample && this.catalog.get(sample.input);
+		const offered = this.sent.Redirect + this.sent.Publish + this.sent['Creator page'];
+		const monitor = this.monitor.snapshot([
+			{ id: 'met', label: 'Correct replies within 200 ms', value: this.metCount },
+			{ id: 'affected', label: 'Missed promises', value: this.done ? offered - this.metCount : this.missedCount },
+			{ id: 'waiting', label: 'Requests awaiting a reply', value: offered - this.metCount - this.missedCount },
+			{ id: 'stale', label: 'Outdated creator pages', value: this.stalePages },
+		], this.time);
+		return { monitor, redirects, pages, writes, example: example ?? this.initial[0], cost: this.cost, economyWin: this.cost <= 15, pendingIndex: this.pendingIndex,
+			passed: this.passed, immediateRedirect: this.immediateRedirect, sameWaveRedirects: this.sameWaveRedirects,
+			last: Object.fromEntries(this.reports) as Partial<Record<Operation, Trace>>,
+			slowPage: this.slowPage, stalePages: this.stalePages, queues: partitions.map(i => this.queue(i)) };
+	}
+	replay(layout = this.layout, seed = this.seed) { return new LinkExchange(this.wave, layout, this.initial, this.checkIndexOnAck, seed); }
+	next(layout = this.layout) {
+		if (!this.snapshot().passed || this.wave === exchangeWaves.length - 1) return null;
+		return new LinkExchange(this.wave + 1, layout, Array.from(this.catalog.values()));
+	}
+}
+
+export function layoutCost(layout: LinkLayout) {
+	return 12 + (layout.secondary ? 3 : 0) + (layout.capacity === 'Expanded' ? 8 : 0);
+}

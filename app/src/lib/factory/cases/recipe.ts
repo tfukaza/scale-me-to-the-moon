@@ -15,6 +15,9 @@ export interface PromiseMeter {
 	served: string;
 	offered: string;
 	counter?: string;
+	settleByClose?: boolean;
+	/** Longest permitted complete interruption after the first incident begins. */
+	maxBlackoutSeconds?: number;
 }
 export interface Recipe {
 	forecast?: { duration: number; onset: [number, number] };

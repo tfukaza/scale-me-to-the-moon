@@ -1,0 +1,23 @@
+import type { StackArt } from './stack-art';
+
+export const serviceArt = [
+	'cache-bank',
+	'log',
+	'analytics',
+	'search',
+	'chat',
+	'object-store',
+	'worker',
+	'vault',
+	'kube-service',
+	'pod',
+	'virtual-db',
+	'firewall',
+	'dish',
+	'terminal',
+	'node-mount',
+	'node-server',
+	'node-cloud',
+] as const;
+export type ServiceArt = (typeof serviceArt)[number] | StackArt;
+export type InstancePhase = 'ready' | 'starting' | 'draining' | 'failed' | 'offline';

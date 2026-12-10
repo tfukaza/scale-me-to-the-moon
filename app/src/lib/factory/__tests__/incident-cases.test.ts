@@ -1,3 +1,4 @@
+import { connectedSandbox } from './connected-sandbox';
 import { describe, expect, it } from 'vitest';
 import { cases, designFor, type Design } from '../cases/catalog';
 import { IncidentTrial } from '../cases/trial';
@@ -13,11 +14,11 @@ const play = (id: string, config: Design = {}, seed = 7143) => {
 };
 describe('incident contracts', () => {
 	for (const [id, designs] of Object.entries({
-		backbone: [{ crew: 3 }, { sites: 2, authority: 1 }],
+		backbone: [{ sites: 1, ttl: 12, crew: 2 }, { sites: 2, authority: 1 }],
 		objects: [{ cache: 16, spool: 120 }, { replica: 32 }],
 		'photo-wire': [
 			{ authority: 1, sites: 2, replica: 32 },
-			{ crew: 3, cache: 16, spool: 80, replica: 8 },
+			{ sites: 1, ttl: 12, crew: 2, cache: 8, replica: 8, uploadsFirst: 1 },
 		],
 		shards: [{ log: 256, workers: 3 }, { threads: 4 }, { cells: 2 }],
 	} as Record<string, Design[]>)) {
@@ -34,11 +35,34 @@ describe('incident contracts', () => {
 			}
 		});
 	}
+	it('rejects total public blackouts when the blended rate and budget still pass', () => {
+		const backbone = play('backbone', { crew: 3, ttl: 0 });
+		const photos = play('photo-wire', { crew: 3, ttl: 0, cache: 8, replica: 8, uploadsFirst: 1 });
+		for (const trial of [backbone, photos]) {
+			expect(trial.result.scores.every((score, i) => score >= trial.brief.recipe.promises[i].goal)).toBe(true);
+			expect(trial.result.cost).toBeLessThanOrEqual(trial.brief.budget);
+			expect(trial.result.continuity[0]).toMatchObject({ longest: 3, allowed: 1 });
+			expect(trial.result.passed).toBe(false);
+		}
+		const delayedUploads = play('objects', { cache: 8, spool: 120 });
+		expect(delayedUploads.frames[delayedUploads.start].measures[1].achieved).toBe(0);
+		expect(delayedUploads.result.continuity).toEqual([]);
+		expect(delayedUploads.result.passed).toBe(true);
+	});
 	it('distinguishes resolving a name from reaching an origin', () => {
 		const t = play('backbone', { authority: 1 });
 		const cut = t.frames[t.start];
 		expect(cut.measures[0].achieved).toBe(cut.measures[0].offered);
 		expect(cut.measures[1].achieved).toBe(0);
+		expect(cut.stages['transit.transit']).toEqual({
+			up: false, detail: 'Main transit isolated · independent transit unconfigured',
+		});
+		const independent = play('backbone', { authority: 1, sites: 2 });
+		const failover = independent.frames[independent.start];
+		expect(failover.measures[1].achieved).toBeGreaterThan(0);
+		expect(failover.stages['transit.transit']).toEqual({
+			up: true, detail: 'Main transit isolated · independent transit 24 requests/s',
+		});
 		const cached = play('backbone', { ttl: 36, sites: 2 });
 		expect(cached.frames[cached.start].measures[1].achieved).toBeGreaterThan(0);
 		expect(
@@ -84,7 +108,7 @@ describe('incident contracts', () => {
 });
 describe('live incident drills', () => {
 	it('needs independent DNS and a wired independent ingress. Private work stays online.', () => {
-		const s = new Sandbox(21);
+		const s = connectedSandbox(21);
 		expect(s.startFault('backbone')).toBe(true);
 		const client = s.state.board.nodes.find((n) => n.kind === 'client')!,
 			router = s.state.board.nodes.find((n) => n.kind === 'router')!;
@@ -104,7 +128,7 @@ describe('live incident drills', () => {
 		expect(s.state.lastServed).toBe(0);
 	});
 	it('restores the primary read path before accepting new media', () => {
-		const s = new Sandbox(9);
+		const s = connectedSandbox(9);
 		s.startFault('storage');
 		s.tick();
 		expect(s.state.lastServed).toBe(0);
@@ -116,7 +140,7 @@ describe('live incident drills', () => {
 		expect(s.allocation.uploadIngress).toBe(true);
 	});
 	it('buffers through a shard event and can restore routing with an independent cell', () => {
-		const s = new Sandbox(44);
+		const s = connectedSandbox(44);
 		s.startFault('shards');
 		s.tick();
 		expect(s.state.total.accepted).toBeGreaterThan(0);
@@ -127,7 +151,7 @@ describe('live incident drills', () => {
 		expect(s.state.total.counted).toBeGreaterThan(0);
 	});
 	it('adds the three incident families to the advanced random draw', () => {
-		const s = new Sandbox(33),
+		const s = connectedSandbox(33),
 			clock = { rng: 3, nextAt: 0 };
 		const sample = (advanced: boolean) =>
 			new Set(

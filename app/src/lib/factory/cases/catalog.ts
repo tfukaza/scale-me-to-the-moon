@@ -166,6 +166,7 @@ const downloads = {
 	offered: 'traffic',
 };
 const uploadSettlement = {
+	settleByClose: true,
 	label: 'Uploads placed by close',
 	goal: 98,
 	counter: 'Uploads placed',
@@ -194,6 +195,7 @@ export const cases: CaseBrief[] = [
 					counter: 'Feed pages served',
 					served: 'edge.served',
 					offered: 'traffic',
+					maxBlackoutSeconds: 1,
 				},
 			],
 		},
@@ -218,7 +220,7 @@ export const cases: CaseBrief[] = [
 			events: { restart: 0 },
 			parts: photoStorage('traffic', 'traffic'),
 			promises: [downloads, uploadSettlement],
-			gauges: [{ label: 'Pending work', signal: 'writes.pending' }],
+			gauges: [{ label: 'Pending uploads', signal: 'writes.pending' }, { label: 'Rejected uploads / s', signal: 'writes.rejected' }],
 		},
 		brief:
 			'Serve downloads from a shared photo library and keep incoming uploads safe while regional storage restarts.',
@@ -249,13 +251,14 @@ export const cases: CaseBrief[] = [
 				},
 				{
 					label: 'Clicks counted by close',
+					settleByClose: true,
 					goal: 99,
 					counter: 'Clicks counted',
 					served: 'events.settled',
 					offered: 'traffic',
 				},
 			],
-			gauges: [{ label: 'Pending work', signal: 'events.pending' }],
+			gauges: [{ label: 'Pending events', signal: 'events.pending' }, { label: 'Rejected events / s', signal: 'events.rejected' }],
 		},
 		brief:
 			'A campaign is scaling out. Keep accepting clicks and settle the advertiser’s count while the front-end fleet discovers new peers.',
@@ -289,7 +292,7 @@ export const cases: CaseBrief[] = [
 			events: { isolation: 0, restart: 9 },
 			parts: [...publicEdge, ...photoStorage('edge.served', 'traffic')],
 			promises: [
-				{ ...downloads, goal: 90 },
+				{ ...downloads, goal: 90, maxBlackoutSeconds: 1 },
 				uploadSettlement,
 				{
 					label: 'Readers resolving the photo desk',
@@ -300,6 +303,7 @@ export const cases: CaseBrief[] = [
 			],
 			gauges: [
 				{ label: 'Pending uploads', signal: 'writes.pending' },
+				{ label: 'Rejected uploads / s', signal: 'writes.rejected' },
 				{ label: 'Requests reaching the edge / s', signal: 'edge.served' },
 			],
 		},

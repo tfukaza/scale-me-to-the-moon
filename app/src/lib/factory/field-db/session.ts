@@ -1,0 +1,393 @@
+import { createWorld } from '../../game/world';
+import { CustomerMonitor } from '../monitor';
+import { DISPLAY_TIME_SCALE } from '../../game/runtime';
+import { DatabaseDisk, FieldStore, partitions, type Row, type Value } from './storage';
+import { allows, defaults, field, operand, validate, type Arrival, type DatabaseScenario, type Expected,
+	type Mutation, type Page, type Settings } from './rules';
+
+const quantum = 10 * DISPLAY_TIME_SCALE;
+const deadline = 200;
+const commitOrder = '$commitOrder';
+interface Receipt extends Expected {
+	id: string; logicalId: string; op: string; incident: string; input: Row; at: number; readAt: number; commitAt: number;
+	read?: Row; before?: Row; after?: Row; latency: number; deliveryLatency?: number; correct: boolean; lost: boolean;
+	cursor?: Value[]; watermark?: number; rows?: number; partitions: number[]; expected: Expected;
+}
+interface ClientPage { after?: Value[]; max: number }
+interface Customer { op: string; first: number; correct: boolean; delivered: boolean; firstCorrect?: number }
+function describeReply(r: Receipt) {
+	if (r.op === 'Bid' && r.status === 'accepted' && r.expected.status === 'declined'
+		&& typeof r.before?.highBid === 'number' && typeof r.input.amount === 'number' && r.before.highBid > r.input.amount)
+		return String(r.input.bidder) + ' replaced a higher bid with a lower one.';
+	if (r.status !== r.expected.status)
+		return r.op + ' was ' + r.status + '. The customer expected ' + r.expected.status + '.';
+	if (r.status === 'page') return 'The reader received the wrong set or order of messages.';
+	return r.op + ' returned different data than the customer expected.';
+}
+const same = (a: Value[] = [], b: Value[] = []) => a.length === b.length && a.every((v, i) => v === b[i]);
+const bump = (map: Map<string, number>, key: string) => map.set(key, (map.get(key) ?? 0) + 1);
+
+type FieldEvent = { kind: 'disk' } | { kind: 'arrival' | 'read' | 'write' | 'reply'; id: string };
+interface Attempt {
+	arrival: Arrival;
+	trace: Receipt;
+	lock?: string;
+	key?: Value;
+	partition?: number;
+}
+
+export class FieldSession {
+	private readonly monitor = new CustomerMonitor();
+	private readonly affected = new Set<string>();
+	readonly settings: Settings;
+	readonly wave;
+	readonly flow = new Map<string, number>();
+	readonly replyFlow = new Map<string, number>();
+	private readonly world = createWorld<null, FieldEvent, null>({
+		initial: () => null, view: () => null,
+		handle: (_, event) => this.dispatch(event),
+	}, 7143);
+	private readonly arrivals = new Map<string, Arrival>();
+	private readonly attempts = new Map<string, Attempt>();
+	private readonly disk = new DatabaseDisk();
+	private readonly store: FieldStore<Row>;
+	private readonly customers = new Map<string, Customer>();
+	private readonly pages = new Map<string, ClientPage>();
+	private commitSequence = 0;
+	private readonly locks = new Map<string, string[]>();
+	private readonly completed = new Set<string>();
+	private readonly waiting = new Map<string, string[]>();
+	private readonly receipts: Receipt[] = [];
+	private readonly bids = new Map<string, Receipt>();
+	readonly duration: number;
+	private get clock() { return this.world.timeMs; }
+	private stateErrors = 0;
+	private finalProblem = '';
+	constructor(readonly definition: DatabaseScenario, readonly stage = 0, settings = defaults(definition)) {
+		validate(definition);
+		this.settings = { ...settings };
+		for (const s of definition.slots) {
+			if (!s.options.some(([v]) => v === settings[s.id])) throw new Error('Unknown choice for ' + s.label);
+			if ((s.unlock ?? 0) > stage) this.settings[s.id] = s.options[0][0];
+		}
+		this.wave = definition.waves[stage];
+		const id = definition.idField;
+		this.store = new FieldStore({ id, group: field(definition.group ?? id, this.settings), buckets: 1,
+			order: definition.orderedSlot && this.settings[definition.orderedSlot] === 'off' ? [{ field: id }] : definition.order ?? [] });
+		for (const row of this.wave.initial) this.put(row);
+		let last = 0;
+		for (const a of this.wave.arrivals) {
+			last = Math.max(last, a.at);
+			const logical = a.logicalId ?? a.id;
+			if (!this.customers.has(logical))
+				this.customers.set(logical, { op: a.op, first: Infinity, delivered: false, correct: true });
+			this.arrivals.set(a.id, a);
+			this.world.schedule(a.at * DISPLAY_TIME_SCALE, { kind: 'arrival', id: a.id });
+		}
+		this.duration = last + 2200;
+		this.world.schedule(0, { kind: 'disk' }, 'sample');
+	}
+	get time() { return this.clock / DISPLAY_TIME_SCALE; }
+	get done() { return this.time >= this.duration; }
+	queue(p: number) { return this.disk.queue(p); }
+	private later(ms: number, event: FieldEvent) { this.world.schedule(this.clock + ms * DISPLAY_TIME_SCALE, event); }
+	private dispatch(event: FieldEvent) {
+		if (event.kind === 'disk') {
+			this.disk.step(5);
+			if (this.time + 10 < this.duration) this.world.schedule(this.clock + quantum, event, 'sample');
+			return;
+		}
+		if (event.kind === 'arrival') {
+			const a = this.arrivals.get(event.id)!;
+			if (!a.after || this.completed.has(a.after)) this.arrive(a);
+			else {
+				let list = this.waiting.get(a.after);
+				if (!list) this.waiting.set(a.after, list = []);
+				list.push(a.id);
+			}
+			return;
+		}
+		const attempt = this.attempts.get(event.id)!;
+		const { arrival, trace } = attempt;
+		const op = this.definition.operations[arrival.op];
+		switch (event.kind) {
+			case 'read':
+				if (op.kind === 'page') this.readPage(op, arrival, trace);
+				else this.readWrite(op, arrival, trace, attempt.key!);
+				break;
+			case 'write':
+				if (op.kind !== 'page') this.enqueue(attempt.partition!, 4, () => this.commit(op, attempt));
+				break;
+			case 'reply': this.deliver(arrival, trace); this.attempts.delete(event.id); break;
+		}
+	}
+	private release(id: string) {
+		const lock = this.attempts.get(id)?.lock;
+		if (!lock) return;
+		const next = this.locks.get(lock)!.shift();
+		if (next) this.later(10, { kind: 'read', id: next });
+		else this.locks.delete(lock);
+	}
+	private put(row: Row) {
+		this.store.seed({ ...row, [commitOrder]: ++this.commitSequence });
+	}
+	private enqueue(partition: number, work: number, finish: () => void) {
+		bump(this.flow, 'store>p' + partition);
+		this.disk.enqueue(partition, work, false, () => {
+			bump(this.replyFlow, 'store>p' + partition);
+			finish();
+		});
+	}
+	private arrive(a: Arrival) {
+		const at = this.time;
+		const customer = this.customers.get(a.logicalId ?? a.id)!;
+		customer.first = Math.min(at, customer.first);
+		bump(this.flow, 'clients>edge');
+		const r: Receipt = { id: a.id, logicalId: a.logicalId ?? a.id, op: a.op, incident: a.incident, input: a.input, at, readAt: at, commitAt: at,
+			status: 'declined', expected: a.expect, latency: 0, correct: false, lost: !!a.lost, partitions: [] };
+		if (a.op === 'Bid') this.bids.set(a.id, r);
+		const op = this.definition.operations[a.op];
+		const attempt: Attempt = { arrival: a, trace: r };
+		this.attempts.set(a.id, attempt);
+		if (op.kind === 'page') { this.later(10, { kind: 'read', id: a.id }); return; }
+		const key = a.input[field(op.key, this.settings)];
+		const queue = op.queueSlot && this.settings[op.queueSlot];
+		const lock = queue === 'single' ? '*' : queue === 'perKey' ? JSON.stringify([key]) : undefined;
+		attempt.key = key;
+		attempt.lock = lock;
+		if (lock && this.locks.has(lock)) this.locks.get(lock)!.push(a.id);
+		else {
+			if (lock) this.locks.set(lock, []);
+			this.later(10, { kind: 'read', id: a.id });
+		}
+	}
+	private readWrite(op: Mutation, a: Arrival, trace: Receipt, key: Value) {
+		const read = this.store.primary.get(key);
+		trace.read = read; trace.readAt = this.time;
+		const checkedAtRead = op.timing && this.settings[op.timing] === 'read';
+		const allowed = (checkedAtRead || op.rejectKnownFailures) && allows(op, read, a.input, this.time, this.settings);
+		if (op.rejectKnownFailures && !allowed) {
+			trace.commitAt = this.time;
+			trace.before = trace.after = read;
+			this.release(a.id);
+			this.reply(a, trace);
+			return;
+		}
+		const group = this.store.primary.def.group;
+		const destination = { ...read, [this.definition.idField]: key };
+		if (op.set[group] !== undefined) {
+			const value = operand(op.set[group], read, a.input, this.time, this.settings);
+			if (value !== undefined) destination[group] = value;
+		}
+		const partition = this.store.primary.partition(destination);
+		bump(this.flow, 'edge>store');
+		this.attempts.get(a.id)!.partition = partition;
+		this.later(30, { kind: 'write', id: a.id });
+	}
+	private commit(op: Mutation, attempt: Attempt) {
+		const { arrival: a, trace } = attempt;
+		const key = attempt.key!, partition = attempt.partition!, read = trace.read;
+		const checkedAtRead = op.timing && this.settings[op.timing] === 'read';
+		const allowed = checkedAtRead && allows(op, read, a.input, trace.readAt, this.settings);
+		const current = this.store.primary.get(key);
+		trace.partitions.push(partition); trace.commitAt = this.time; trace.before = current;
+		trace.after = current;
+		if (op.kind === 'receipt' && current) {
+			const matches = op.match?.every(ref => {
+				const k = field(ref, this.settings);
+				return current[k] === a.input[k];
+			}) ?? true;
+			trace.status = matches ? 'accepted' : 'conflict';
+		} else if (checkedAtRead ? allowed : allows(op, current, a.input, this.time, this.settings)) {
+			const updated = { ...current, [this.definition.idField]: key };
+			for (const [k, ref] of Object.entries(op.set)) {
+				const value = operand(ref, checkedAtRead ? read : current, a.input, this.time, this.settings);
+				if (value === undefined) throw new Error('Missing assignment value for ' + k);
+				updated[k] = value;
+			}
+			this.put(updated);
+			trace.after = updated; trace.status = 'accepted';
+		}
+		if (trace.status === 'accepted' && op.result && trace.after) trace.result = [trace.after[op.result]];
+		this.release(a.id);
+		this.reply(a, trace);
+	}
+	private readPage(op: Page, a: Arrival, trace: Receipt) {
+		const session = JSON.stringify([a.op, a.input[op.session], a.input[op.group]]);
+		const cursor = (!a.refresh && this.pages.get(session)) || { max: this.commitSequence };
+		trace.readAt = this.time; trace.cursor = cursor.after; trace.watermark = cursor.max;
+		const plan = this.store.read({ field: op.group, value: a.input[op.group], order: op.order, limit: op.limit,
+			after: cursor.after, watermark: { field: commitOrder, max: cursor.max } });
+		trace.partitions = plan.nodes; trace.rows = plan.rows;
+		trace.result = plan.found.map(row => row[this.definition.idField]);
+		trace.status = 'page';
+		bump(this.flow, 'edge>store');
+		let remaining = plan.nodes.length;
+		for (let i = 0; i < plan.nodes.length; i++) this.enqueue(plan.nodes[i], plan.work[i], () => {
+			if (--remaining) return;
+			trace.commitAt = this.time;
+			const last = plan.found.at(-1);
+			if (last && !a.lost) this.pages.set(session, { max: cursor.max,
+				after: op.order.slice(0, Number(this.settings[op.cursorSlot])).map(o => last[o.field]) });
+			this.reply(a, trace);
+		});
+	}
+	private reply(a: Arrival, r: Receipt) {
+		bump(this.replyFlow, 'edge>store');
+		this.later(10, { kind: 'reply', id: a.id });
+	}
+	private deliver(a: Arrival, r: Receipt) {
+		r.latency = this.time - r.at;
+		r.correct = r.status === a.expect.status && same(r.result, a.expect.result);
+		const customer = this.customers.get(a.logicalId ?? a.id)!;
+		customer.correct &&= r.correct;
+		if (!r.lost) {
+			bump(this.replyFlow, 'clients>edge');
+			r.deliveryLatency = this.time - customer.first;
+			if (r.correct) customer.firstCorrect ??= r.deliveryLatency;
+			customer.delivered = true;
+		}
+		const cohort = [a.op, a.incident, a.expect.status].join('/');
+		const time = this.time / 1000;
+		const incorrect = !r.correct;
+		const late = r.deliveryLatency !== undefined && (customer.firstCorrect ?? 0) > deadline;
+		if (incorrect || late) {
+			this.affected.add(a.logicalId ?? a.id);
+			if (incorrect) this.monitor.observe(time, {
+				key: cohort + '/incorrect', target: a.id, message: describeReply(r),
+				detail: a.incident + ' · expected ' + [a.expect.status, ...(a.expect.result ?? [])].join(' ') +
+					', received ' + [r.status, ...(r.result ?? [])].join(' '),
+			});
+			if (late) this.monitor.observe(time, {
+				key: cohort + '/late', target: a.id, message: a.op + ' took ' + customer.firstCorrect + ' ms.',
+				detail: a.incident + ' · 200 ms deadline',
+			});
+		} else if (!r.lost && customer.correct) {
+			const recovered = a.incident + ' · a comparable ' + a.op + ' met its promise.';
+			this.monitor.resolve(time, cohort + '/incorrect', recovered, a.id);
+			this.monitor.resolve(time, cohort + '/late', recovered, a.id);
+		}
+		this.receipts.push(r); // At most one receipt per authored arrival.
+		this.completed.add(a.id);
+		for (const id of this.waiting.get(a.id) ?? []) this.arrive(this.arrivals.get(id)!);
+		this.waiting.delete(a.id);
+	}
+	tick(ms = 100) {
+		if (this.done) return;
+		this.flow.clear(); this.replyFlow.clear();
+		const end = Math.min(this.duration, this.time + 10 * Math.ceil(ms / 10));
+		this.world.advanceBefore(end * DISPLAY_TIME_SCALE);
+		if (this.done) this.closeWave();
+	}
+	private closeWave() {
+		let unanswered = 0;
+		for (const [id, customer] of this.customers) {
+			if (customer.delivered) continue;
+			this.affected.add(id);
+			unanswered++;
+		}
+		if (unanswered) this.monitor.observe(this.time / 1000, { key: 'unanswered', target: 'result',
+			message: unanswered + ' requests ended the wave without a reply.' });
+		const records = Array.from(this.store.primary.values());
+		if (this.wave.exactCount !== undefined && records.length !== this.wave.exactCount) {
+			this.stateErrors++;
+			this.finalProblem = 'Expected ' + this.wave.exactCount + ' stored records, found ' + records.length + '.';
+		}
+		for (const expected of this.wave.final) {
+			if (records.some(row => Object.entries(expected).every(([k,v]) => row[k] === v))) continue;
+			this.stateErrors++;
+			const key = expected[this.definition.idField];
+			const actual = this.store.primary.get(key);
+			this.finalProblem ||= this.definition.storeName + ' · expected ' + JSON.stringify(expected)
+				+ ' · stored ' + (actual ? JSON.stringify(actual) : 'no record');
+		}
+		if (this.stateErrors) this.monitor.observe(this.time / 1000, { key: 'records', target: 'result',
+			message: 'The final records broke ' + this.stateErrors + (this.stateErrors === 1 ? ' promise.' : ' promises.'), detail: this.finalProblem });
+	}
+	private userType(op: string) {
+		const profiles: Record<string,string> = {Bid:'Bidder', Hold:'Seat holder', Checkout:'Ticket buyer', Charge:'Shopper', Page:'Chat reader', Post:'Chat author'};
+		return profiles[op] ?? op;
+	}
+	get roles() { return [...new Set(this.wave.arrivals.map(a => this.userType(a.op)))]; }
+	testTraffic(role: string, count: 1 | 5, settings = this.settings) {
+		const examples = this.wave.arrivals.filter(a => this.userType(a.op) === role || a.op === role);
+		if (!examples.length) return [];
+		const arrivals = Array.from({ length: count }, (_,i) => ({ ...examples[i % examples.length], id: 'test-' + i,
+			logicalId: 'test-' + i, after: undefined, lost: false, at: 0 }));
+		const wave = { ...this.wave, arrivals };
+		const trial = new FieldSession({ ...this.definition, waves: this.definition.waves.map((w,i) => i === this.stage ? wave : w) }, this.stage, settings);
+		trial.tick(trial.duration);
+		return trial.snapshot().receipts.map(r => r.op + ' · ' + r.status + (r.deliveryLatency === undefined ? '' : ' · ' + r.deliveryLatency + ' ms'));
+	}
+	replay(settings = this.settings) { return new FieldSession(this.definition, this.stage, settings); }
+	next() {
+		return this.stage + 1 < this.definition.waves.length && this.snapshot().passed
+			? new FieldSession(this.definition, this.stage + 1, this.settings) : null;
+	}
+	snapshot() {
+		const classes = new Map<string, { op: string; offered: number; good: number }>();
+		const outcomes = { incorrect: 0, late: 0, unanswered: 0 };
+		const latencies: number[] = [];
+		let errors = 0;
+		for (const c of this.customers.values()) {
+			let group = classes.get(c.op);
+			if (!group) classes.set(c.op, group = { op: c.op, offered: 0, good: 0 });
+			group.offered++;
+			const unanswered = this.done && !c.delivered;
+			if (!c.correct || unanswered) errors++;
+			if (!c.correct) outcomes.incorrect++;
+			if (unanswered) outcomes.unanswered++;
+			if (c.firstCorrect !== undefined) {
+				latencies.push(c.firstCorrect);
+				if (c.firstCorrect > deadline) outcomes.late++;
+				else if (c.correct) group.good++;
+			}
+		}
+		const stateErrors = this.stateErrors;
+		const stats = [...classes.values()];
+		const incidents = new Map<string, Receipt[]>();
+		for (const receipt of this.receipts) {
+			let group = incidents.get(receipt.incident);
+			if (!group) incidents.set(receipt.incident, group = []);
+			group.push(receipt);
+		}
+		const problem = this.receipts.find(r => !r.correct)
+			?? this.receipts.find(r => r.deliveryLatency !== undefined && r.deliveryLatency > deadline
+				&& this.affected.has(r.logicalId));
+		const monitor = this.monitor.snapshot([
+			{ id: 'met', label: 'Correct replies within 200 ms', value: stats.reduce((sum, c) => sum + c.good, 0) },
+			{ id: 'affected', label: 'Affected logical requests', value: this.affected.size },
+			{ id: 'late', label: 'Late first correct replies', value: outcomes.late },
+			{ id: 'late-attempts', label: 'Attempts answered after the customer deadline',
+				value: this.receipts.filter(r => (r.deliveryLatency ?? 0) > deadline).length },
+			{ id: 'incorrect', label: 'Incorrect outcomes', value: outcomes.incorrect },
+			{ id: 'unanswered', label: 'Unanswered requests', value: this.done ? outcomes.unanswered : 'In progress' },
+			{ id: 'records', label: 'Final state discrepancies', value: this.done ? stateErrors : 'Awaiting final state' },
+			{ id: 'receipts', label: 'Requests processed', value: this.receipts.length },
+		], this.time / 1000);
+		const bell = this.wave.initial[0]?.closesAt;
+		const position = (ms: number) => (ms - (Number(bell) - 100)) / 2;
+		const auction = typeof bell === 'number' && this.definition.operations.Bid ? {
+			bell, closed: this.time >= bell,
+			storageChecks: [...this.bids.values()].filter(bid => bid.partitions.length > 0).length,
+			bids: [...this.bids.values()].map(bid => ({
+				id: bid.id, lot: String(bid.input.auctionId), bidder: String(bid.input.bidder), amount: bid.input.amount,
+				incident: bid.incident, at: bid.at, read: bid.read ? bid.readAt : undefined, highBidRead: bid.read?.highBid,
+				commit: bid.partitions.length ? bid.commitAt : undefined, winner: bid.after?.winner, highBid: bid.after?.highBid,
+				markers: ['In flight at closing','After closing'].includes(bid.incident) ? [
+					{ label: 'Arrival', at: bid.at, position: position(bid.at) },
+					...(bid.read ? [{ label: 'Read', at: bid.readAt, position: position(bid.readAt) }] : []),
+					...(bid.partitions.length ? [{ label: 'Storage decision', at: bid.commitAt, position: position(bid.commitAt) }] : []),
+				] : [],
+				status: bid.deliveryLatency === undefined ? 'Waiting for reply' : bid.status === 'accepted' ? 'Accepted' :
+					(this.settings.closing === 'on' && (bid.partitions.length ? bid.commitAt : bid.readAt) >= bell ? 'Closed' : 'Outbid'),
+				expected: bid.expected.status, correct: bid.deliveryLatency === undefined ? undefined : bid.correct,
+				delivery: bid.deliveryLatency,
+			})),
+		} : undefined;
+		return { monitor, stats, outcomes, latencies, finalProblem: this.finalProblem, errors: errors + stateErrors, stateErrors, time: this.time, done: this.done,
+			auction,
+			passed: this.done && !errors && !stateErrors && stats.every(c => c.good >= c.offered * 0.95),
+			incidents, receipts: this.receipts.slice(), queues: partitions.map(p => this.queue(p)), problem };
+	}
+}

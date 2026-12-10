@@ -1,4 +1,7 @@
+import type { InstancePhase, ServiceArt } from './service-art';
+import type { AssignedPod } from './cluster';
 import type { Hazard } from './incidents';
+import type { AppModuleSnapshot } from './app-modules';
 export const machines = {
 	counter: {
 		name: 'Click workers',
@@ -22,11 +25,11 @@ export const machines = {
 		desc: 'Forwards client traffic through connected ports. A second ingress path can keep service available during a port outage.',
 	},
 	client: {
-		name: 'Clients',
+		name: 'Modem',
 		group: 'Traffic',
 		price: 0,
 		capacity: 500,
-		desc: 'Readers and authors generate requests for the application.',
+		desc: 'Public requests enter here through the provider’s fiber. Wire the socket to a router, load balancer, or app server.',
 	},
 	balance: {
 		name: 'Load balancer',
@@ -54,7 +57,7 @@ export const machines = {
 		group: 'Storage',
 		price: 5,
 		capacity: 320,
-		desc: 'Keeps the last 32 requested records in memory. Cached copies expire after 8 seconds.',
+		desc: 'Serves repeat reads from memory. Cache lifetime (TTL) controls when copies expire.',
 	},
 	replica: {
 		name: 'Read replica',
@@ -65,24 +68,53 @@ export const machines = {
 	},
 } as const;
 export type Kind = keyof typeof machines;
+/** Service completions per simulated second at the installed level. */
+export function serviceCapacity(machine: Machine) {
+	return (machine.baseCapacity ?? machines[machine.kind].capacity) * machine.level;
+}
 export interface Machine {
+	baseCapacity?: number;
 	id: string;
 	kind: Kind;
 	label: string;
 	x: number;
 	y: number;
 	level: number;
+	art?: ServiceArt;
+	modules?: readonly AppModuleSnapshot[];
+	instancePhase?: InstancePhase;
+	fixed?: boolean;
+	copies?: readonly InstancePhase[];
+	cluster?: { kind: 'socket' } | { kind: 'host'; pods: readonly AssignedPod[] };
 	healthChecks?: boolean;
+	writerId?: string;
+	datasetId?: string;
+	sourceId?: string;
+	replicationPaused?: boolean;
+	replicationCable?: boolean;
 	role?: 'mirror';
 	externalAuthority?: boolean;
 	independentTransit?: boolean;
 	splitRouting?: boolean;
+	fiberSlot?: number;
+	cachePolicy?: { ttl: number; entries: number };
 }
 // The first two fields preserve the endpoint-pair format of earlier blueprints.
-export type Connection = [from: string, to: string, installation?: string];
+export interface RimPort {
+	side: 'left' | 'right' | 'top' | 'bottom';
+	offset: number;
+}
+export type CableRims = Partial<Record<string, RimPort>>;
+export type Connection = [from: string, to: string, installation?: string, replyPolicy?: 'block', rims?: CableRims];
 export const machineArt = (kind: Kind) =>
 	kind === 'counter' ? 'app' : kind === 'report' ? 'primary' : kind;
+export interface PlatformBounds {x:number; y:number; width:number; height:number}
 export interface Board {
+	publicIngress?: { id: string; next?: string; status: '' | 'Offline' | 'Cable offline' | 'Disconnected' };
+	platforms?: PlatformBounds[];
+	bays?: (PlatformBounds & { id:string; label:string; anchor:string })[];
+	squareDeck?: boolean;
+	deckLength?: number;
 	nodes: Machine[];
 	links: Connection[];
 	nextDevice?: Partial<Record<Kind, number>>;
@@ -103,6 +135,8 @@ export interface Offer {
 	reward: number;
 	mix: string;
 	hazard?: Hazard;
+	requireFreshReads?: boolean;
+	sharedPublication?: boolean;
 }
 export const offers: Offer[] = [
 	{
@@ -161,20 +195,109 @@ export const offers: Offer[] = [
 		budget: 56,
 		reward: 510,
 		hazard: 'disk-pressure',
+		requireFreshReads: true,
 		mix: 'Nine in ten readers open the same dispatch. Rare requests spread across the archive.',
 	},
 ];
-export function starter(): Board {
+export const fiberMount = { x: 0, y: 177.5 } as const;
+export const fiberSockets = [0, 112, -112] as const;
+export function fiberSocket(slot = 0) {
+	return { x: fiberMount.x, y: fiberMount.y + (fiberSockets[slot] ?? 0) };
+}
+
+export const tileSize = 32;
+export const machineRadius = 1.5 * tileSize;
+export function footprintRadius(kind: Kind, art?: string) {
+	return kind === 'client' && (!art || art === 'client') ? tileSize / 2 : machineRadius;
+}
+export function footprintOccupied(board: Board, target: { x: number; y: number }, except?: string) {
+	return board.nodes.some(n => {
+		const distance = machineRadius + footprintRadius(n.kind,n.art);
+		return n.id !== except && Math.abs(n.x - target.x) < distance && Math.abs(n.y - target.y) < distance;
+	});
+}
+
+// Tile centers are measured from the deck edge, before isometric projection.
+export function tileCenter(value: number, edge = 0) {
+	return edge + (Math.floor((value - edge) / tileSize) + 0.5) * tileSize;
+}
+
+export const extensionLength = 160;
+export function deckBounds(board: Board) {
+	const height = board.squareDeck ? 576 : 355;
+	const base = board.squareDeck ? height : 1000;
+	const length = board.deckLength;
+	const width = length && Number.isSafeInteger(length) && length > base ? length : base;
+	return { x: 0, y: fiberMount.y - height / 2, width, height, base };
+}
+
+export function nearestOpenTile(board: Board, preferred: { x: number; y: number }) {
+	const { width, y, height } = deckBounds(board);
+	let nearest: { x: number; y: number } | undefined;
+	let distance = Infinity;
+	for (let x = machineRadius; x <= width - machineRadius; x += tileSize) {
+		for (let row = y + machineRadius; row <= y + height - machineRadius; row += tileSize) {
+			const candidateDistance = Math.hypot(x - preferred.x, row - preferred.y);
+			if (candidateDistance >= distance || footprintOccupied(board, { x, y: row })) continue;
+			nearest = { x, y: row };
+			distance = candidateDistance;
+		}
+	}
+	return nearest;
+}
+
+export function restoreBoardLayout(board: Board) {
+	const top = deckBounds(board).y;
+	for (const node of board.nodes) {
+		if (node.kind === 'client') {
+			Object.assign(node, fiberSocket(node.fiberSlot));
+			if (node.label === 'Clients' || node.label === 'Fiber handoff') node.label = machines.client.name;
+		} else moveMachine(node, node.x, node.y, top);
+	}
+	const byId = new Map(board.nodes.map((node) => [node.id, node]));
+	const connected = new Set(board.links.map(([from, to]) => from + '>' + to));
+	board.links = board.links.filter((cable) => {
+		const [from, to] = cable;
+		const machine = byId.get(from), fiber = byId.get(to);
+		if (fiber?.kind !== 'client' || !machine || cableDirection(machine, fiber)[0] !== fiber) return true;
+		const key = to + '>' + from;
+		if (connected.has(key)) return false;
+		connected.add(key);
+		cable[0] = to;
+		cable[1] = from;
+		return true;
+	});
+}
+
+export function fiberConnection(board: Board, id?: string) {
+	const source = board.nodes.find((n) => n.kind === 'client' && (id === undefined || n.id === id));
+	const connected = !!source && board.links.some(([from, to]) =>
+		from === source.id && board.nodes.some((node) => node.id === to && compatible('client', node.kind)),
+	);
+	const destination = board.nodes.find((n) => n.kind === 'router')
+		?? board.nodes.find((n) => n.kind === 'balance')
+		?? board.nodes.find((n) => n.kind === 'app');
+	return { source, connected, destination };
+}
+
+export function fiberInstruction(board: Board) {
+	const { connected, destination } = fiberConnection(board);
+	if (connected) return '';
+	return destination
+		? 'Use Connect to wire the modem to the ' + machines[destination.kind].name.toLowerCase() + '.'
+		: 'Build a router, load balancer, or app server to connect the modem.';
+}
+
+export function starter(ingress: 'disconnected' | 'connected' = 'disconnected'): Board {
 	const board: Board = {
 		nodes: [
-			{ id: 'clients', kind: 'client', label: 'Clients', x: 105, y: 185, level: 1 },
+			{ id: 'clients', kind: 'client', label: machines.client.name, ...fiberMount, level: 1 },
 			{ id: 'lb1', kind: 'balance', label: 'Load balancer', x: 325, y: 185, level: 1 },
 			{ id: 'app1', kind: 'app', label: 'App server 01', x: 570, y: 96, level: 1 },
 			{ id: 'app2', kind: 'app', label: 'App server 02', x: 570, y: 278, level: 1 },
 			{ id: 'db1', kind: 'primary', label: 'Primary database', x: 862, y: 185, level: 1 },
 		],
 		links: [
-			['clients', 'lb1'],
 			['lb1', 'app1'],
 			['lb1', 'app2'],
 			['app1', 'db1'],
@@ -183,9 +306,33 @@ export function starter(): Board {
 		authorPrimary: true,
 		replicaShare: 50,
 	};
+	if (ingress === 'connected') board.links.unshift(['clients', 'lb1']);
+	restoreBoardLayout(board);
 	identifyInstallations(board);
 	return board;
 }
+
+export function publishingStarter(withCache: boolean): Board {
+	const board: Board = {
+		nodes: [
+			{ id: 'clients', kind: 'client', label: machines.client.name, ...fiberMount, level: 1 },
+			{ id: 'app1', kind: 'app', label: machines.app.name, x: 320, y: 180, level: 2 },
+			{ id: 'db1', kind: 'primary', label: machines.primary.name, x: 700, y: 180, level: 1 },
+		],
+		links: [['clients', 'app1'], ['app1', 'db1']],
+		authorPrimary: true,
+		replicaShare: 50,
+	};
+	restoreBoardLayout(board);
+	identifyInstallations(board);
+	if (withCache) {
+		const cache = place(board, 'cache', 550, 50)!;
+		link(board, board.nodes[1], cache);
+		link(board, cache, board.nodes[2]);
+	}
+	return board;
+}
+
 export const copyBoard = (b: Board): Board => JSON.parse(JSON.stringify(b));
 export const hourly = (b: Board) =>
 	b.nodes.reduce((sum, n) => sum + machines[n.kind].price * n.level, 0);
@@ -193,6 +340,7 @@ export function compatible(a: Kind, b: Kind) {
 	return (
 		(a === 'client' && (b === 'router' || b === 'balance' || b === 'app')) ||
 		(a === 'router' && (b === 'balance' || b === 'app')) ||
+		(a === 'primary' && b === 'replica') ||
 		(a === 'counter' && b === 'report') ||
 		(a === 'app' && b === 'counter') ||
 		(a === 'balance' && b === 'app') ||
@@ -200,14 +348,67 @@ export function compatible(a: Kind, b: Kind) {
 		(a === 'cache' && (b === 'primary' || b === 'replica'))
 	);
 }
-export function link(b: Board, a: Machine, c: Machine) {
-	if (!compatible(a.kind, c.kind) || b.links.some(([x, y]) => x === a.id && y === c.id))
-		return false;
-	b.links.push([a.id, c.id, nextLinkId(b)]);
+
+// The fiber is the public traffic source regardless of which handle starts the drag.
+export function cableDirection(from: Machine, to: Machine): [Machine, Machine] {
+	return to.kind === 'client' && compatible(to.kind, from.kind) ? [to, from] : [from, to];
+}
+
+export function cableMismatch(a: Machine, b: Machine) {
+	if (compatible(a.kind, b.kind)) return '';
+	if (a.kind === 'client' || a.kind === 'balance' || a.kind === 'router')
+		return b.label + ' cannot accept web requests from ' + a.label + '. ' +
+			(b.kind === 'cache' ? 'Cache accepts key lookups.' : b.kind === 'primary' || b.kind === 'replica' ? 'Database accepts queries.' : '');
+	return a.label + ' has no operation that uses ' + b.label + ' on this cable.';
+}
+
+// Replication and reporting delivery are one-way workloads. Web, cache and query calls expect replies.
+export function carriesReplies(source: Machine, target: Machine) {
+	return compatible(source.kind, target.kind) && source.kind !== 'primary' &&
+		source.kind !== 'counter';
+}
+
+export function setReplyBlock(board: Board, installation: string, blocked: boolean) {
+	const wire = board.links.find(link => link[2] === installation);
+	if (!wire) return;
+	if (blocked) wire[3] = 'block';
+	else if (wire[4]) wire[3] = undefined;
+	else wire.length = 3;
+}
+
+export function wireExplanation(board: Board, from: string, to: string) {
+	const a = board.nodes.find(n => n.id === from);
+	const b = board.nodes.find(n => n.id === to);
+	return a && b ? cableMismatch(...cableDirection(a, b)) : '';
+}
+
+export function link(b: Board, a: Machine, c: Machine, replace?: Connection, rims?: CableRims) {
+	const [source, destination] = cableDirection(a, c);
+	if (source.id === destination.id) return false;
+	const existing = b.links.find(([from, to]) => from === source.id && to === destination.id);
+	if (existing) {
+		if (!replace || existing[2] !== replace[2] || existing[0] !== replace[0] || existing[1] !== replace[1] || !rims) return false;
+		existing[4] = rims;
+		return true;
+	}
+	const index = replace
+		? b.links.findIndex(([from, to, id]) => from === replace[0] && to === replace[1] && id === replace[2])
+		: b.links.length;
+	if (index === -1) return false;
+	if (source.kind === 'primary' && destination.kind === 'replica') {
+		if (!destination.replicationCable) destination.sourceId = source.id;
+		destination.replicationCable = true;
+	}
+	if ((source.kind === 'app' || source.kind === 'cache') && destination.kind === 'primary' && !source.writerId)
+		source.writerId = b.links.find(([from, to]) => from === source.id && b.nodes.some(n => n.id === to && n.kind === 'primary'))?.[1] ?? destination.id;
+	const wire: Connection = [source.id, destination.id, nextLinkId(b)];
+	if (rims) wire[4] = rims;
+	b.links[index] = wire;
 	return true;
 }
 export function place(b: Board, kind: Kind, x: number, y: number) {
-	if (kind === 'primary' && b.nodes.some((n) => n.kind === kind)) return null;
+	if (kind === 'client') return null;
+
 	b.nextDevice ??= {};
 	let i = b.nextDevice[kind] ?? 1;
 	while (b.nodes.some((n) => n.id === kind + i)) i++;
@@ -216,27 +417,14 @@ export function place(b: Board, kind: Kind, x: number, y: number) {
 		id: kind + i,
 		kind,
 		label: machines[kind].name + ' ' + String(i).padStart(2, '0'),
-		x,
-		y,
+		x: tileCenter(x),
+		y: tileCenter(y, deckBounds(b).y),
 		level: 1,
 	};
-	for (const other of b.nodes) {
-		if (
-			((kind === 'app' && (other.kind === 'client' || other.kind === 'router')) ||
-				(kind === 'router' && other.kind === 'app')) &&
-			b.nodes.some((m) => m.kind === 'balance')
-		)
-			continue;
-		if (
-			(kind === 'app' || kind === 'balance') &&
-			other.kind === 'client' &&
-			b.nodes.some((m) => m.kind === 'router')
-		)
-			continue;
-		link(b, other, n);
-		link(b, n, other);
-	}
+	if (kind === 'replica') n.sourceId = b.nodes.find(m => m.kind === 'primary')?.id;
 	b.nodes.push(n);
+	const { width } = deckBounds(b);
+	if (n.x > width) b.deckLength = width + Math.ceil((n.x - width + 48) / extensionLength) * extensionLength;
 	return n;
 }
 
@@ -250,9 +438,29 @@ export function identifyInstallations(board: Board) {
 		const serial = Number(node.id.match(/\d+$/)?.[0] ?? 0);
 		board.nextDevice[node.kind] = Math.max(board.nextDevice[node.kind] ?? 1, serial + 1);
 	}
-	for (const wire of board.links) wire[2] ??= nextLinkId(board);
+	for (const wire of board.links) {
+		wire[2] ??= nextLinkId(board);
+		const from = board.nodes.find(n => n.id === wire[0]);
+		if (from && (from.kind === 'app' || from.kind === 'cache') && board.nodes.some(n => n.id === wire[1] && n.kind === 'primary'))
+			from.writerId ??= wire[1];
+	}
+	for (const reader of board.nodes) if (reader.kind === 'replica')
+		reader.sourceId ??= board.nodes.find(n => n.kind === 'primary')?.id;
 }
+export function moveMachine(node: Machine, x: number, y: number, top = 0) {
+	if (node.kind === 'client') return;
+	node.x = tileCenter(x);
+	node.y = tileCenter(y, top);
+}
+
+export function resizeMachine(node: Machine, amount: number) {
+	if (node.kind === 'client') return;
+	node.level = Math.max(1, Math.min(4, node.level + amount));
+}
+
 export function uninstall(board: Board, id: string) {
+	if (board.nodes.find((n) => n.id === id)?.kind === 'client') return false;
 	board.nodes = board.nodes.filter((n) => n.id !== id);
 	board.links = board.links.filter(([a, b]) => a !== id && b !== id);
+	return true;
 }

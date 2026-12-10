@@ -1,3 +1,5 @@
+import { wiredMachine } from './wired-machine';
+import { connectedSandbox } from './connected-sandbox';
 import { describe, it, expect } from 'vitest';
 import { Sandbox } from '../sandbox';
 import { advanceSeconds } from '../clock';
@@ -5,7 +7,7 @@ import { compareCampaign } from '../link-experiment';
 import { grow, newProduct } from '../app-growth';
 import { totals } from '../sandbox-state';
 const world = () => {
-	const s = new Sandbox(96);
+	const s = connectedSandbox(96);
 	s.setIncidents(false);
 	return s;
 };
@@ -55,13 +57,14 @@ describe('operations bench', () => {
 		expect(link.queue.length).toBe(4);
 		expect(link.drops).toBeGreaterThan(0);
 		const [a, b] = s.state.board.links.find((w) => w[2] === wire.id)!;
+		expect(s.flow.get(a + '>' + b)).toBe(link.lastSent);
 		const pending = s.pendingClicks;
 		s.disconnect(a, b);
 		expect(s.pendingClicks).toBe(pending);
 		s.connect(a, b);
 		expect(s.reportingLinks[0].id).not.toBe(wire.id);
 		advanceSeconds(s, 20);
-		expect(s.state.total.accepted - s.state.total.counted).toBe(s.pendingClicks);
+		expect(s.state.outstandingClicks).toHaveLength(s.pendingClicks);
 	});
 	it('enforces capacity on public links and exposes drops on the exact installation', () => {
 		const s = world(),
@@ -72,6 +75,8 @@ describe('operations bench', () => {
 		const narrow = s.state.lastServed;
 		expect(narrow).toBeLessThanOrEqual(4);
 		expect(s.state.network.wires[wire].lastDrops).toBeGreaterThan(0);
+		const ingress = s.state.board.links.find((edge) => edge[2] === wire)!;
+		expect(s.flow.get(ingress[0] + '>' + ingress[1])).toBe(s.state.network.wires[wire].lastSent);
 		s.tuneLink(wire, 'bandwidth', 512);
 		s.tick();
 		expect(s.state.lastServed).toBeGreaterThan(narrow);
@@ -88,7 +93,7 @@ describe('operations bench', () => {
 		advanceSeconds(copy, 95);
 		advanceSeconds(s, 95);
 		expect(copy.state).toEqual(s.state);
-		expect(s.pendingClicks).toBe(s.state.total.accepted - s.state.total.counted);
+		expect(s.pendingClicks).toBe(s.state.outstandingClicks.length);
 	});
 	it('uses real database leases, records waiting and timeouts, and allows a cache to bypass contention', () => {
 		const limited = world(),
@@ -96,7 +101,7 @@ describe('operations bench', () => {
 			cached = world();
 		limited.tunePool('db1', 1);
 		cached.tunePool('db1', 1);
-		cached.install('cache', 730, 90);
+		wiredMachine(cached.state.board, 'cache', 730, 90);
 		for (const s of [limited, open, cached]) advanceSeconds(s, 22);
 		const pool = limited.databasePools[0];
 		expect(pool.peakActive).toBe(1);
@@ -146,4 +151,27 @@ describe('operations bench', () => {
 		advanceSeconds(copy, 10);
 		expect(copy.state.total.counted).toBeGreaterThan(0);
 	});
+});
+
+it('retries unacknowledged adapter work through a connected mirror after a cut', () => {
+	const sim = world();
+	const wire = sim.reportingLinks[0];
+	sim.tuneLink(wire.id, 'bandwidth', 1);
+	sim.tuneLink(wire.id, 'buffer', 4);
+	advanceSeconds(sim, 9);
+	const queued = [...sim.state.channels[wire.id].queue];
+	expect(queued).toHaveLength(4);
+	const mirror = sim.install('report', 904, 480)!;
+	mirror.role = 'mirror';
+	expect(sim.connect('counter1', mirror.id)).toBe(true);
+	expect(sim.tripTarget(wire.id)).toBe(true);
+	const restored = Sandbox.restore(JSON.stringify(sim.state))!;
+	for (const world of [sim, restored]) {
+		advanceSeconds(world, 3);
+		expect(world.state.channels[wire.id].queue).toHaveLength(0);
+		expect(queued.every(id => !world.state.outstandingClicks.includes(id))).toBe(true);
+		const alternate = world.reportingLinks.find(link => link.id !== wire.id)!;
+		expect(world.state.channels[alternate.id].sent).toBeGreaterThanOrEqual(queued.length);
+	}
+	expect(restored.state).toEqual(sim.state);
 });

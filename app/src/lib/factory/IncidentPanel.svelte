@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Radio, Shuffle } from 'lucide-svelte';
+	import PixelIcon from '$lib/factory/PixelIcon.svelte';
 	import { drills, type Hazard, type Incident } from './incidents';
 	let {
 		hazard,
@@ -33,7 +33,7 @@
 	class:active={phase === 'Incident active'}
 	aria-label="Incident forecast"
 >
-	<Radio size={19} />
+	<PixelIcon name="Radio" size={19} />
 	<div>
 		<div class="micro">{phase.toUpperCase()} · SEED {seed}</div>
 		<strong>{drills[hazard].name}</strong>
@@ -51,7 +51,7 @@
 				class="secondary"
 				onclick={reroll}
 			>
-				<Shuffle size={13} />New forecast
+				<PixelIcon name="Shuffle" size={13} />New forecast
 			</button>
 		</div>{:else if time < incident.end}<button
 			class="secondary"
@@ -69,7 +69,7 @@
 		border: 1px solid #565042;
 		border-left: 3px solid #c99b70;
 		border-radius: 5px;
-		background: #2b2b28;
+		background: var(--lunar-panel);
 		padding: 12px 16px;
 		margin: 0 0 14px;
 		color: #e0b48d;

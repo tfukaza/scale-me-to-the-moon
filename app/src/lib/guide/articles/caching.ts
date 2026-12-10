@@ -94,21 +94,19 @@ Strategies for warming:
 		},
 		{
 			heading: 'TTL (Time to Live): balancing freshness and performance',
-			body: `Every cache entry typically has a **TTL — a countdown timer** that determines how long the entry lives before it's considered expired. Once the TTL runs out, the entry is evicted (or marked stale), and the next request triggers a fresh database read.
+			body: `A cache entry's **time to live (TTL)** sets when the stored copy expires. It can carry an older version even while its timer is running. After expiration, a cache-aside read misses and goes back to the source. Capacity eviction can remove a copy earlier to make room for other entries.
 
 TTL is the simplest form of cache invalidation, and it forces you to make a tradeoff:
 
 **Short TTL (seconds to low minutes)**:
-- Data stays fresh — users almost always see recent content
-- Hit rate is lower because entries expire quickly and need to be re-fetched
-- More database load because misses happen more frequently
+- A changed record can become visible sooner
+- Frequently read records may need more refills, increasing database load
 
 **Long TTL (many minutes to hours)**:
-- Hit rate is high — entries stay cached for a long time, absorbing many requests
-- Data can be stale — a user edits their post, and readers might see the old version for a while
-- Database load is low because entries rarely expire
+- Frequently read records can absorb more requests before refilling
+- After an edit, readers may see the old version until that copy expires
 
-The right TTL depends on the data. User session tokens might need a short TTL for security. A blog post that rarely changes can have a long TTL. A real-time leaderboard might need a TTL of just a few seconds.
+The right lifetime depends on how often a key is read, how often it changes, and how fresh the application promises to be. The publishing tutorial shows this by comparing freshness and primary load under the same demand.
 
 A common pattern is to combine TTL with explicit invalidation: set a generous TTL (say, 1 hour) as a safety net, but explicitly delete the cache entry whenever the underlying data is updated. This way, you get the high hit rate of a long TTL with the freshness of on-demand invalidation.`,
 		},

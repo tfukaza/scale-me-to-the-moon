@@ -1,15 +1,14 @@
 :root {
+	--hud-gap: clamp(12px, 2.1vmin, 28px);
 	color-scheme: dark;
-	--base: #171b1e;
-	--panel: #22282c;
-	--panel2: #252c30;
-	--edge: #394145;
-	--ink: #edf0ec;
-	--muted: #a6b0b2;
-	--faint: #879396;
-	--orange: #f1aa72;
-	--mono: 'Space Mono', 'DejaVu Sans Mono', monospace;
-	--body: Geist, Inter, Arial, sans-serif;
+	--base: var(--lunar-night);
+	--panel: var(--lunar-panel);
+	--panel2: var(--lunar-raised);
+	--edge: var(--lunar-edge);
+	--ink: var(--lunar-light);
+	--muted: var(--lunar-muted);
+	--faint: var(--lunar-stone);
+	--orange: var(--lunar-sand);
 }
 * {
 	box-sizing: border-box;
@@ -68,7 +67,7 @@ a svg {
 }
 .mast {
 	height: 62px;
-	background: #202528;
+	background: var(--lunar-panel);
 	border-bottom: 1px solid var(--edge);
 	display: flex;
 	align-items: center;
@@ -101,7 +100,7 @@ a svg {
 	background: none;
 	display: flex;
 	align-items: center;
-	color: #aeb8b8;
+	color: var(--lunar-muted);
 	gap: 7px;
 	font-size: 13px;
 	padding: 0 2px;
@@ -128,14 +127,14 @@ a svg {
 	margin-left: auto;
 	font: 9px var(--mono);
 	letter-spacing: 1.4px;
-	color: #b0beb3;
+	color: var(--lunar-muted);
 }
 .led {
 	display: inline-block;
 	width: 6px;
 	height: 6px;
 	border-radius: 50%;
-	background: #9cc8a5;
+	background: var(--lunar-muted);
 	flex-shrink: 0;
 }
 .led.orange {
@@ -166,7 +165,7 @@ main {
 	color: var(--orange);
 }
 .eyebrow span:last-child:not(.bar) {
-	color: #a5afb0;
+	color: var(--lunar-muted);
 }
 .bar {
 	width: 14px;
@@ -174,7 +173,7 @@ main {
 	background: var(--orange);
 }
 .slash {
-	color: #667274;
+	color: var(--lunar-rim);
 }
 h1 {
 	font-size: clamp(31px, 2.6vw, 45px);
@@ -212,22 +211,22 @@ h1 {
 	white-space: nowrap;
 }
 .primary {
-	background: #f1aa72;
-	color: #29251f;
-	border: 1px solid #f3b483;
+	background: var(--lunar-cyan);
+	color: var(--lunar-night);
+	border: 1px solid #bbebf5;
 }
 .primary:hover {
-	background: #ffc18a;
+	background: var(--lunar-light);
 }
 .secondary {
-	background: #282e31;
-	color: #d6dcda;
-	border: 1px solid #434b4e;
+	background: var(--lunar-panel);
+	color: var(--lunar-text);
+	border: 1px solid var(--lunar-track);
 }
 .secondary:hover,
 .secondary.current {
-	background: #35403e;
-	border-color: #77867b;
+	background: var(--lunar-track);
+	border-color: var(--lunar-rim);
 }
 .metrics {
 	display: grid;
@@ -250,7 +249,7 @@ h1 {
 	display: flex;
 	align-items: center;
 	gap: 7px;
-	color: #b8c2c2;
+	color: var(--lunar-muted);
 	font-size: 12px;
 }
 .mrow {
@@ -265,7 +264,7 @@ h1 {
 }
 .mrow > span {
 	font: 11px var(--mono);
-	color: #a6b0af;
+	color: var(--lunar-muted);
 }
 .spark {
 	margin: auto 0 0 auto;
@@ -291,10 +290,10 @@ h1 {
 	gap: 9px;
 	padding: 0 16px;
 	border-bottom: 1px solid var(--edge);
-	color: #b3bfbd;
+	color: var(--lunar-muted);
 }
 .panel-title h2 {
-	color: #e4e8e5;
+	color: var(--lunar-light);
 	font-size: 14px;
 	letter-spacing: -0.3px;
 	font-weight: 620;
@@ -309,7 +308,7 @@ h1 {
 }
 .micro {
 	font-size: 9px;
-	color: #93a09f;
+	color: var(--lunar-stone);
 }
 .lib-inner > .micro {
 	margin: 0 5px 9px;
@@ -325,10 +324,19 @@ h1 {
 	text-align: left;
 	border: 1px solid transparent;
 }
+.lib-inner > .build-item:only-child {
+	grid-column: 1 / -1;
+	flex-direction: row;
+	min-height: 44px;
+	gap: 10px;
+	padding: 7px 9px;
+	text-align: start;
+}
+.lib-inner > .build-item:only-child strong { font-size: 12px; }
 .build-item:hover,
 .build-item.armed {
-	background: #303735;
-	border-color: #48534e;
+	background: var(--lunar-raised);
+	border-color: var(--lunar-edge);
 }
 .build-item .iconbox {
 	width: 35px;
@@ -336,8 +344,8 @@ h1 {
 	display: grid;
 	place-items: center;
 	color: var(--acc);
-	background: color-mix(in srgb, var(--acc) 10%, #22282c);
-	border: 1px solid color-mix(in srgb, var(--acc) 22%, #22282c);
+	background: color-mix(in srgb, var(--acc) 10%, var(--lunar-panel));
+	border: 1px solid color-mix(in srgb, var(--acc) 22%, var(--lunar-panel));
 	border-radius: 5px;
 }
 .build-item strong,
@@ -350,12 +358,12 @@ h1 {
 }
 .build-item small {
 	font: 10px var(--mono);
-	color: #a0abad;
+	color: var(--lunar-muted);
 	margin-top: 3px;
 }
 .add-icon {
 	margin-left: auto;
-	color: #788486;
+	color: var(--lunar-rim);
 }
 .build-foot {
 	margin: auto 14px 14px;
@@ -364,7 +372,7 @@ h1 {
 	display: flex;
 	align-items: flex-start;
 	gap: 8px;
-	color: #a7b1b1;
+	color: var(--lunar-muted);
 	font-size: 11px;
 	line-height: 1.5;
 }
@@ -378,7 +386,7 @@ h1 {
 }
 .nodecount {
 	font: 10px var(--mono);
-	color: #98a4a4;
+	color: var(--lunar-stone);
 	margin-left: 3px;
 }
 .nodecount b {
@@ -402,7 +410,7 @@ h1 {
 	justify-content: center;
 	gap: 5px;
 	background: none;
-	color: #b5bfbf;
+	color: var(--lunar-muted);
 	border-radius: 3px;
 }
 .playback button {
@@ -420,8 +428,8 @@ h1 {
 .close:hover,
 .subtle:hover,
 .mapfoot button:hover {
-	background: #35403e;
-	color: #eff3ef;
+	background: var(--lunar-track);
+	color: var(--lunar-light);
 }
 .mapfoot {
 	display: flex;
@@ -431,7 +439,7 @@ h1 {
 	height: 29px;
 	border-top: 1px solid var(--edge);
 	font: 9px var(--mono);
-	color: #a3b0af;
+	color: var(--lunar-muted);
 	flex-shrink: 0;
 }
 .mapfoot > span,
@@ -458,20 +466,20 @@ footer span {
 	height: 40px;
 }
 .tabs {
-	border: 1px solid #3e484a;
+	border: 1px solid var(--lunar-track);
 	border-radius: 4px;
 	padding: 2px;
 }
 .tabs button {
 	background: none;
-	color: #9ca9a9;
+	color: var(--lunar-stone);
 	font-size: 10px;
 	padding: 3px 8px;
 	border-radius: 2px;
 }
 .tabs .tabon {
-	color: #e1e8e1;
-	background: #3b4545;
+	color: var(--lunar-light);
+	background: var(--lunar-track);
 }
 .plot-wrap {
 	height: 70px;
@@ -482,7 +490,7 @@ footer span {
 .chart-axis,
 .chart-caption {
 	font: 9px var(--mono);
-	color: #98a5a5;
+	color: var(--lunar-stone);
 }
 .chart-axis {
 	display: flex;
@@ -518,7 +526,7 @@ footer span {
 	gap: 9px;
 	min-height: 32px;
 	font-size: 11px;
-	border-bottom: 1px solid #323b3e;
+	border-bottom: 1px solid var(--lunar-raised);
 }
 .logrow:last-child {
 	border: 0;
@@ -526,13 +534,13 @@ footer span {
 .logrow time,
 .event-list time {
 	font: 10px var(--mono);
-	color: #98a7a9;
+	color: var(--lunar-stone);
 }
 .logrow b,
 .event-list b {
 	border-radius: 3px;
-	background: #33433d;
-	color: #b2cbb5;
+	background: var(--lunar-track);
+	color: var(--lunar-muted);
 	font: 8px var(--mono);
 	letter-spacing: 0.5px;
 	padding: 3px 5px;
@@ -542,7 +550,7 @@ footer span {
 	background: #443c34;
 }
 .logrow span {
-	color: #c0c9c8;
+	color: var(--lunar-muted);
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	overflow: hidden;
@@ -552,7 +560,7 @@ footer {
 	justify-content: space-between;
 	margin: 14px 0 15px;
 	font: 9px var(--mono);
-	color: #899695;
+	color: var(--lunar-stone);
 }
 footer .led {
 	width: 4px;
@@ -572,8 +580,8 @@ footer .led {
 	right: 0;
 	bottom: 28px;
 	width: 255px;
-	background: #242c2e;
-	border-left: 1px solid #53615d;
+	background: var(--lunar-panel);
+	border-left: 1px solid var(--lunar-edge);
 	overflow: auto;
 	z-index: 2;
 }
@@ -581,7 +589,7 @@ footer .led {
 	height: 34px;
 	position: sticky;
 	top: 0;
-	background: #2a3334;
+	background: var(--lunar-raised);
 	z-index: 1;
 }
 .smallclose {
@@ -618,11 +626,11 @@ footer .led {
 .wire-row {
 	font-size: 11px;
 	margin: 6px 0;
-	color: #b6c2c0;
+	color: var(--lunar-muted);
 }
 .data-line b {
 	font: 10px var(--mono);
-	color: #e1e5dd;
+	color: var(--lunar-light);
 }
 .resize {
 	margin: 10px 0;
@@ -637,7 +645,7 @@ footer .led {
 .range {
 	display: block;
 	font-size: 11px;
-	color: #cbd1cd;
+	color: var(--lunar-text);
 	margin: 10px 0;
 }
 .checkrow input,
@@ -660,21 +668,6 @@ footer .led {
 	padding: 5px 0;
 	font-size: 11px;
 }
-.toast {
-	position: fixed;
-	bottom: 20px;
-	left: 50%;
-	transform: translateX(-50%);
-	padding: 10px 15px;
-	background: #34443f;
-	border: 1px solid #677a6e;
-	border-radius: 5px;
-	z-index: 15;
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	font-size: 12px;
-}
 .scrim {
 	position: fixed;
 	inset: 0;
@@ -686,7 +679,7 @@ footer .led {
 .backdrop {
 	position: absolute;
 	inset: 0;
-	background: #0b1014ba;
+	background: color-mix(in srgb, var(--lunar-night) 73%, transparent);
 }
 .dialog {
 	position: relative;
@@ -694,7 +687,7 @@ footer .led {
 	padding: 23px;
 	max-height: 85dvh;
 	overflow: auto;
-	border-color: #4b5758;
+	border-color: var(--lunar-edge);
 }
 .dialog-top,
 .offer,
@@ -730,7 +723,7 @@ footer .led {
 .briefbox,
 .reportrows,
 .trace-card {
-	background: #1e2528;
+	background: var(--lunar-panel);
 	border: 1px solid var(--edge);
 	border-radius: 5px;
 	padding: 13px;
@@ -747,14 +740,14 @@ footer .led {
 .offer small,
 .offer em {
 	font: 10px var(--mono);
-	color: #9eabaa;
+	color: var(--lunar-muted);
 }
 .forecast strong,
 .offer strong {
 	display: block;
 	font: 600 13px var(--body);
 	margin-top: 4px;
-	color: #e4e8df;
+	color: var(--lunar-light);
 }
 .facts {
 	padding: 0;
@@ -762,7 +755,7 @@ footer .led {
 }
 .facts li {
 	margin: 10px 0;
-	color: #ccd5cc;
+	color: var(--lunar-text);
 	font-size: 13px;
 }
 .facts svg,
@@ -774,8 +767,8 @@ footer .led {
 .offer {
 	width: 100%;
 	text-align: left;
-	background: #293134;
-	border: 1px solid #424c4e;
+	background: var(--lunar-raised);
+	border: 1px solid var(--lunar-track);
 	border-radius: 5px;
 	padding: 12px;
 	margin-top: 9px;
@@ -800,7 +793,7 @@ footer .led {
 }
 .offerstate {
 	margin-left: auto;
-	color: #b8d2bb;
+	color: var(--lunar-muted);
 	font-size: 10px;
 }
 .offer > svg:last-child {
@@ -822,13 +815,13 @@ footer .led {
 	color: #e7ab80;
 }
 .reportrows strong.pass {
-	color: #a9cfad;
+	color: var(--lunar-muted);
 }
 .reportrows small,
 .trace-card small,
 .trace-card span {
 	font: 10px var(--mono);
-	color: #afbcbb;
+	color: var(--lunar-muted);
 }
 .actionrow {
 	margin-top: 14px;
@@ -850,7 +843,7 @@ footer .led {
 	margin-left: auto;
 }
 .actionrow select {
-	background: #343e40;
+	background: var(--lunar-track);
 	color: var(--ink);
 	border-radius: 4px;
 	font-size: 11px;
@@ -1029,16 +1022,6 @@ footer .led {
 	footer {
 		font-size: 8px;
 	}
-	.map-panel .viewport {
-		overflow: auto;
-	}
-	.map-panel .world {
-		left: 50%;
-	}
-	.toast {
-		max-width: 90%;
-		width: max-content;
-	}
 	.logrow {
 		font-size: 10px;
 	}
@@ -1048,24 +1031,6 @@ footer .led {
 		scroll-behavior: auto !important;
 		animation-duration: 0.001ms !important;
 	}
-}
-.customer-edit {
-	margin-top: 22px;
-	display: flex;
-	gap: 9px;
-	align-items: flex-start;
-	flex-direction: column;
-}
-.customer-edit input {
-	width: 100%;
-	border: 1px solid var(--edge);
-	border-radius: 4px;
-	padding: 9px;
-	background: var(--base);
-	color: var(--ink);
-}
-.customer-edit label {
-	font-size: 12px;
 }
 .headline {
 	margin: 10px 0;
@@ -1086,5 +1051,145 @@ footer .led {
 @media (max-width: 700px) {
 	.nav .sandbox-nav {
 		font-size: 12px;
+	}
+}
+
+/* The scene and console share the viewport; only secondary workspaces scroll. */
+:root {
+	--finish: url('/hud-finish.png') top left / calc(8 * var(--art-unit,1px)) calc(64 * var(--art-unit,1px)) repeat-x;
+}
+.game-session {
+	position: fixed;
+	inset: 0;
+	display: grid;
+	grid-template-rows: minmax(0, 1fr);
+	isolation: isolate;
+	background: var(--lunar-inset);
+}
+.game-session > main {
+	grid-row: 1;
+	position: relative;
+	min-height: 0;
+	max-width: none;
+	margin: 0;
+	padding: 0;
+	overflow: hidden;
+}
+main.mode-workspace {
+	background: var(--orbital-scene);
+}
+.mode-content {
+	position: absolute;
+	inset: var(--hud-gap) var(--hud-gap) calc(var(--dock-clearance, 95px) + 8px);
+	overflow: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+}
+.mode-content .panel {
+	background-color: var(--lunar-panel);
+}
+.game-session .panel-title,
+.dialog-top,
+.dialog .offericon,
+.build-item .iconbox {
+	background-image: url('/hud-finish.png');
+	background-size: calc(8 * var(--art-unit,1px)) calc(64 * var(--art-unit,1px));
+	image-rendering: pixelated;
+}
+.game-session .panel,
+.dialog,
+.game-session .primary,
+.game-session .secondary {
+	border-radius: 1px;
+}
+.game-session .primary,
+.game-session .secondary {
+	background-image: url('/hud-finish.png');
+	background-size: calc(8 * var(--art-unit,1px)) calc(64 * var(--art-unit,1px));
+}
+.game-session [data-hud-tip] {
+	position: relative;
+}
+.game-session [data-hud-tip]::after {
+	content: attr(data-hud-tip);
+	display: none;
+	position: absolute;
+	z-index: 2;
+	bottom: calc(100% + 8px);
+	left: 50%;
+	translate: -50% 0;
+	width: max-content;
+	max-width: min(200px, calc(100vw - 24px));
+	padding: 6px 8px;
+	background: var(--lunar-night);
+	border: 1px solid var(--lunar-rim);
+	color: var(--lunar-light);
+	font: 12px/1.3 var(--body);
+	white-space: normal;
+	text-align: center;
+	pointer-events: none;
+}
+.game-session [data-hud-tip]:focus-visible::after { display: block; }
+@media (hover: hover) {
+	.game-session [data-hud-tip]:hover::after { display: block; }
+}
+.game-session [data-teach='menu'][data-hud-tip]::after { left: 0; translate: none; }
+.game-session .camera-keys button:last-child::after { left: auto; right: 0; translate: none; }
+
+.inspector .machine-icon { width: 32px; height: 30px; object-fit: contain; image-rendering: pixelated; }
+.inspector .panel-title h2 { text-transform: none; letter-spacing: 0; font: 600 14px var(--body); }
+
+.mode-workspace { image-rendering:pixelated; }
+.game-session progress { appearance:none; border:0; border-radius:0; background:var(--lunar-raised); }
+.game-session progress::-webkit-progress-bar { background:var(--lunar-raised); }
+.game-session progress::-webkit-progress-value { background:#d3a578; }
+.game-session progress::-moz-progress-bar { background:#d3a578; }
+
+.title-screen, .game-session, .viewport {
+	--orbital-scene: url('/orbital-moon.png') right 12% top 9% / min(29vw, calc(189 * var(--art-unit,1px))) auto no-repeat,
+		var(--lunar-inset) url('/orbital-sky.webp') center / calc(960 * var(--art-unit,1px)) auto repeat;
+}
+
+/* Floor inspectors keep their controls reachable while the evidence scrolls. */
+.game-session :is(.inspector, .monitor-drawer, .library, .palette, .access-panel) {
+	scrollbar-width: thin;
+	scrollbar-color: var(--lunar-rim) var(--lunar-inset);
+	overscroll-behavior: contain;
+}
+.game-session :is(.inspector, .monitor-drawer, .library, .palette, .access-panel) > .panel-title {
+	position: sticky;
+	z-index: 2;
+	top: 0;
+	min-height: 36px;
+	height: auto;
+	padding: 4px 9px;
+	background-color: var(--lunar-raised);
+	border-bottom-color: var(--lunar-rim);
+}
+.game-session :is(.inspector, .monitor-drawer, .library, .palette, .access-panel) > .panel-title > svg {
+	color: var(--lunar-cyan);
+	flex: none;
+}
+.game-session :is(.inspector, .monitor-drawer, .library, .palette, .access-panel) > .panel-title .close {
+	flex: none;
+	width: 32px;
+	height: 32px;
+	border: 1px solid var(--lunar-edge);
+	border-radius: 0;
+	background: var(--lunar-inset);
+}
+.game-session :is(.inspector, .monitor-drawer, .library, .palette, .access-panel) > .panel-title .close:hover {
+	border-color: var(--lunar-coral);
+	color: var(--lunar-coral);
+}
+
+.game-session:has(.viewport .hint) [data-hud-tip]::after,
+.game-session:has(.lesson-target) [data-hud-tip]::after { display: none; }
+
+.game-session:has(.viewport .hint) [data-game-notice] { bottom: calc(100% + 58px); }
+
+@media (max-width: 680px) {
+	.game-session:has(dialog.frame-backdrop[open]) .viewport .camera {
+		bottom: calc(min(24rem, 72dvh) + max(12px, env(safe-area-inset-bottom)));
 	}
 }
