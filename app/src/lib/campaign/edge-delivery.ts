@@ -2,12 +2,12 @@ import { CacheWindow } from '../factory/cache-window';
 import { Connections } from '../factory/connections';
 import type { FloorState } from '../factory/floor-state';
 import { RequestLinks, type RequestLink } from '../factory/request-links';
-import type { Hop, WebEvent } from '../factory/request-path';
+import type { WebEvent } from '../factory/request-path';
 import { serviceCapacity, type Board, type Machine } from '../factory/topology';
 import type { Trace } from '../factory/workload';
 import { Engine } from '../game/engine/engine';
-import { Faults } from '../game/engine/faults';
 import type { Service, ServiceState } from '../game/engine/kernel';
+import { steadyService } from '../game/engine/service';
 import { Stations } from '../game/engine/stations';
 import { assetStations, type AssetFloor } from '../game/stations/cdn';
 import type { Installation } from './equipment';
@@ -88,12 +88,7 @@ export class EdgeDelivery {
 	private readonly links: RequestLinks;
 	private readonly web: Stations<AssetFloor, Service>;
 	private readonly engine: Engine<EdgeEvent, undefined, ServiceState>;
-	private readonly service: Service = {
-		faults: new Faults(() => null),
-		machine: id => this.processor(id),
-		second: () => this.engine.interval,
-		patience: () => Infinity,
-	};
+	private readonly service: Service;
 
 	constructor(readonly board: Board, readonly scenario: EdgeScenario, readonly policy: EdgePolicy) {
 		this.fetches = scenario.regions.map(() => 0);
@@ -110,6 +105,7 @@ export class EdgeDelivery {
 			},
 			handle: (at, event) => this.handle(at, event),
 		}, 7143, { commands: [{ at: scenario.correctionAt, event: { kind: 'correct' } }, ...purges] });
+		this.service = steadyService(this.engine);
 		// A CDN stands in the request path and forwards what it cannot answer, so it is routed as a proxy.
 		this.cdns = new Set(board.nodes.filter(node => node.kind === 'cache').map(node => node.id));
 		const routed: Board = { ...board, nodes: board.nodes.map(node => this.cdns.has(node.id) ? { ...node, kind: 'balance' } : node) };
@@ -124,7 +120,7 @@ export class EdgeDelivery {
 			online: () => true,
 			deadline: () => Infinity,
 			schedule: (at, event) => this.engine.schedule(at, event),
-			process: (trace, node, at, hop) => this.arrive(trace, node, at, hop),
+			process: (trace, node, at, hop) => { this.web.arrive(trace, node, at, hop, this.service); },
 			finish: (trace, at, ok) => this.finish(trace, at, ok),
 			sent: key => this.engine.traffic.count(key),
 			replied: link => this.engine.traffic.countReply(link.from + '>' + link.to),
@@ -163,17 +159,11 @@ export class EdgeDelivery {
 		const traffic = this.engine.traffic;
 		return {
 			board: this.board, flow: traffic.flow, replyFlow: traffic.replyFlow, traffic,
-			queue: node => Math.max(0, Math.ceil((this.processor(node.id).free - this.engine.now)
+			queue: node => Math.max(0, Math.ceil((this.service.machine(node.id).free - this.engine.now)
 				* serviceCapacity(this.graph.machine(node.id) ?? node) / 1000)),
 			condition: () => '',
 			cache: id => this.policy.delivery !== 'origin' && this.cdns.has(id) ? this.lookups.read(this.engine.interval) : undefined,
 		};
-	}
-
-	private processor(id: string) {
-		let state = this.engine.states.get(id);
-		if (!state) this.engine.states.set(id, state = { free: 0 });
-		return state;
 	}
 
 	private handle(at: number, event: EdgeEvent) {
@@ -199,19 +189,6 @@ export class EdgeDelivery {
 		if (!entry) return this.finish(trace, at, false);
 		trace.steps.push({ name: entry.label, node: entry.id, kind: entry.kind, wait: 0 });
 		this.web.enter(trace, entry, at);
-	}
-
-	/** A request reaches a machine and waits its turn there. */
-	private arrive(trace: Trace, node: Machine, at: number, hop: Hop) {
-		const granted = this.web.admit(trace, node, at, hop, this.service);
-		if ('failure' in granted) {
-			this.engine.traffic.stay(trace, node.id, at, at, at, { rejected: true });
-			trace.failure = granted.failure;
-			return this.finish(trace, at, false);
-		}
-		this.engine.traffic.stay(trace, node.id, at, granted.start, granted.end);
-		trace.steps.push({ name: node.label, node: node.id, kind: node.kind, wait: Math.round(granted.start - at), operation: hop.reason });
-		this.engine.schedule(granted.end, { kind: 'processed', trace, hop });
 	}
 
 	private finish(trace: Trace, at: number, ok: boolean) {

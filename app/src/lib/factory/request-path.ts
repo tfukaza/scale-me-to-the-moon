@@ -38,6 +38,8 @@ export interface BufferedWrite {
 }
 export type WebEvent =
 	| { kind: 'arrival' | 'processed'; trace: Trace; hop: Hop }
+	/** The machine holding the request lost power: the request ends there, with the reason already on it. */
+	| { kind: 'failed'; trace: Trace }
 	| { kind: 'sendReply' | 'reply'; trace: Trace; index: number; miss?: boolean; fill?: CacheFill }
 	| { kind: 'fill' | 'fillAck' | 'evict'; fill: CacheFill; cable: Cable; deadline?: number }
 	| { kind: 'flush'; write: BufferedWrite; cache: string; cable: Cable };
@@ -52,7 +54,8 @@ export interface RequestEquipment {
 	finish(trace: Trace, at: number, ok: boolean): void;
 	schedule(at: number, event: WebEvent): void;
 	sent?(cable: string): void;
-	replied?(cable: InstalledHop): void;
+	/** A reply crossed `cable`. `trace` is the request it answers; a cache fill's acknowledgement has none. */
+	replied?(cable: InstalledHop, trace?: Trace): void;
 	/** The shared record every crossing is written to. */
 	traffic?: Traffic;
 	/** One-way crossing time of a cable for a packet, in ms, where the level sets one (see `WebTransport`). */
@@ -81,7 +84,7 @@ export class RequestPath {
 				const online = equipment.online(wire.from, at) && equipment.online(wire.to, at)
 					&& (equipment.cableOnline?.(wire, at) ?? true);
 				if (!this.transport.receiveReply(t, wire, at, online)) return false;
-				equipment.replied?.(wire);
+				equipment.replied?.(wire, t);
 				return true;
 			},
 			schedule: (trace, index, at, context) => equipment.schedule(at, { kind: 'reply', trace, index, fill: context.fill, miss: context.miss }),
@@ -89,12 +92,17 @@ export class RequestPath {
 			finish: (trace, at, delivered) => equipment.finish(trace, at, delivered && !trace.failure),
 		});
 	}
-	hop(t: Trace, a: Machine, b: Machine, at: number, hop: Omit<Hop, 'node'>) {
-		const cable = a.id + '>' + b.id;
+	/** Sends the request over the cable from `a` to `b`. False when the cable cannot take it: `a` still holds the request. */
+	offer(t: Trace, a: Machine, b: Machine, at: number, hop: Omit<Hop, 'node'>) {
 		const arrival = this.transport.forward(t, a, b, at, this.equipment.deadline(t));
-		if (arrival === null) return this.fail(t, at, 'Cable buffer full or request deadline exceeded.');
-		this.equipment.sent?.(cable);
+		if (arrival === null) return false;
+		this.equipment.sent?.(a.id + '>' + b.id);
 		this.equipment.schedule(arrival, {kind: 'arrival', trace: t, hop: { ...hop, node: b.id }});
+		return true;
+	}
+	/** Sends the request from `a` to `b`. A cable that cannot take it loses the request. */
+	hop(t: Trace, a: Machine, b: Machine, at: number, hop: Omit<Hop, 'node'>) {
+		if (!this.offer(t, a, b, at, hop)) this.fail(t, at, 'Cable buffer full or request deadline exceeded.');
 	}
 	fail(t: Trace, at: number, reason: string) {
 		t.failure = reason;
@@ -111,6 +119,7 @@ export class RequestPath {
 	dispatch(at: number, event: WebEvent) {
 		if ('cable' in event) return this.application.background?.(event, at);
 		const t = event.trace;
+		if (event.kind === 'failed') return this.equipment.finish(t, at, false);
 		if (at > this.equipment.deadline(t)) return this.fail(t, at, t.committed ? 'Commit acknowledgement timed out.' : 'Request timed out.');
 		if (event.kind === 'sendReply') return this.returns.send(t, t.path ?? [], event.index, at, event);
 		if ('index' in event) return this.returns.arrive(t, t.path ?? [], event.index, at, event);

@@ -8,7 +8,12 @@ import type { Capacity, Floor, Kernel, Service } from './kernel';
 /** Service a machine granted a request. `waitsAt` names the machine whose connection the request waited for. */
 export type Granted = ServiceSlot & { readonly waitsAt?: string };
 /** A request the machine turned away, and how long it would have waited there. */
-export interface Rejection { readonly failure: string; readonly wait: number }
+export interface Rejection {
+	readonly failure: string;
+	readonly wait: number;
+	/** The machine answers the request with this HTTP status at the door. Without one, the request is lost there. */
+	readonly status?: number;
+}
 export type Admission = Granted | Rejection;
 
 export type ReplyContext = Pick<ReplyEvent, 'fill' | 'miss'>;

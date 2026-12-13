@@ -18,6 +18,8 @@ export type WriteReceipt = { dataset: string; key: number; record: StoredRecord 
 /** One machine's processor and how many requests it turned away this second. Plain data, saved with the run. */
 export interface ServiceState extends Processor {
 	rejections?: { second: number; count: number };
+	/** Requests a machine with an admission limit has let in this second. */
+	admitted?: { second: number; count: number };
 }
 /** A machine of a publishing floor: its processor, its counters and, for a cache, its copies. */
 export interface MachineState extends ServiceState {

@@ -666,28 +666,28 @@
 		"metrics": {
 			"Requests routed to their service": 4
 		},
-		"digest": "b8a2b4e4291c44ff"
+		"digest": "470765ba51b81676"
 	},
 	"api-gateway | - | starter | 4919": {
 		"passed": false,
 		"metrics": {
 			"Requests routed to their service": 4
 		},
-		"digest": "b8a2b4e4291c44ff"
+		"digest": "470765ba51b81676"
 	},
 	"api-gateway | - | solved | 7143": {
 		"passed": true,
 		"metrics": {
 			"Requests routed to their service": 8
 		},
-		"digest": "4e3a7d6639bd0afb"
+		"digest": "dcb67dea187c9dc8"
 	},
 	"api-gateway | - | solved | 4919": {
 		"passed": true,
 		"metrics": {
 			"Requests routed to their service": 8
 		},
-		"digest": "4e3a7d6639bd0afb"
+		"digest": "dcb67dea187c9dc8"
 	},
 	"the-night-shift-policy | - | starter | 7143": {
 		"passed": false,

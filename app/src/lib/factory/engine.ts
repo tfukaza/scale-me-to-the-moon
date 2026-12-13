@@ -25,8 +25,7 @@ const maxQueueWaitMs = 2000;
 
 type Scheduled = WebEvent
 	| { kind: 'start'; op: Trace['kind']; key: number; manual?: boolean; expected?: number; dataset?: string; headline?: string; probeAt?: number; token?: string; audienceAt?: number }
-	| { kind: 'ingress'; trace: Trace; id: string }
-	| { kind: 'failed'; trace: Trace };
+	| { kind: 'ingress'; trace: Trace; id: string };
 /** What a second was opened with. Its close needs it, and it travels with the close so a save inside the second is complete. */
 interface SecondPlan { count: number; offset: number; event: Incident | null }
 
@@ -516,29 +515,7 @@ export class Factory {
 	private step(t: Trace, n: Machine, at: number, hop: Hop) {
 		const s = this.state(n.id);
 		s.arrivals++;
-		const granted = this.web.admit(t, n, at, hop, this.capacity);
-		if ('failure' in granted) {
-			this.traffic.stay(t, n.id, at, at, at, { rejected: true });
-			t.steps.push({ name: n.label, node: n.id, kind: n.kind, wait: granted.wait, rejected: true });
-			t.failure = granted.failure;
-			return this.finish(t, at, false);
-		}
-		const { start: begin, end } = granted;
-		const lostAt = this.faults.lostAt(n.id, at, end);
-		if (lostAt !== undefined) {
-			// The machine drops the work it holds: its processor is free from the moment the power goes.
-			if (at < lostAt) s.free = Math.min(end, lostAt);
-			const begins = Math.min(begin, lostAt);
-			this.traffic.stay(t, n.id, at, begins, lostAt);
-			t.steps.push({ name: n.label, node: n.id, kind: n.kind, wait: Math.round(Math.max(0, begins - at)), operation: hop.reason });
-			t.failure = n.label + ' was offline during signal loss.';
-			this.engine.schedule(lostAt, {kind: 'failed', trace: t});
-			return;
-		}
-		s.processed++;
-		this.traffic.stay(t, n.id, at, begin, end, granted.waitsAt ? { waitsAt: granted.waitsAt } : undefined);
-		t.steps.push({ name: n.label, node: n.id, kind: n.kind, wait: Math.round(begin - at), operation: hop.reason });
-		this.engine.schedule(end, { kind: 'processed', trace: t, hop });
+		if (this.web.arrive(t, n, at, hop, this.capacity)) s.processed++;
 	}
 	private fail(t: Trace, at: number, reason: string) {
 		t.failure = reason;

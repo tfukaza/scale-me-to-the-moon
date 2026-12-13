@@ -246,7 +246,7 @@ const nativeBindings: Readonly<Partial<Record<Extract<Experiment['model'], strin
 		component({ board, settings }) {
 			const endpoints = Object.fromEntries(board.nodes.filter(node => node.tool === 'app')
 				.map(node => [node.id, node.settings.endpoint ?? '/api/feed']));
-			return gatewayLesson(settings.route === 'Match endpoint', false, false, { board: webBoard(board), endpoints });
+			return gatewayLesson(settings.route === 'Match endpoint', { board: webBoard(board), endpoints });
 		},
 	},
 };

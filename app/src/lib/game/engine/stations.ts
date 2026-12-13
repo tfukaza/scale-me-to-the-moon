@@ -36,6 +36,47 @@ export class Stations<F extends Floor = Host, C extends Service = Capacity> {
 		return this.stationOf(node).admit(trace, node, at, hop, this.kernel, capacity);
 	}
 
+	/**
+	 * A request reaches `node`. Its station grants service or turns the request away; a granted request waits its
+	 * turn there and is served when the work ends. Returns true when the machine will finish the work.
+	 */
+	arrive(trace: Trace, node: Machine, at: number, hop: Hop, capacity: C) {
+		const k = this.kernel;
+		const granted = this.admit(trace, node, at, hop, capacity);
+		if ('failure' in granted) {
+			if (granted.status !== undefined) {
+				// Answered at the door: the machine does no work on the request.
+				trace.status = granted.status;
+				this.path.reply(trace, at);
+				return false;
+			}
+			k.traffic?.stay(trace, node.id, at, at, at, { rejected: true });
+			trace.steps.push({ name: node.label, node: node.id, kind: node.kind, wait: granted.wait, rejected: true });
+			trace.failure = granted.failure;
+			k.finish(trace, at, false);
+			return false;
+		}
+		const { start, end } = granted;
+		const lostAt = capacity.faults.lostAt(node.id, at, end);
+		if (lostAt !== undefined) {
+			// The machine drops the work it holds: its processor is free from the moment the power goes.
+			if (at < lostAt) {
+				const state = capacity.machine(node.id);
+				state.free = Math.min(end, lostAt);
+			}
+			const begins = Math.min(start, lostAt);
+			k.traffic?.stay(trace, node.id, at, begins, lostAt);
+			trace.steps.push({ name: node.label, node: node.id, kind: node.kind, wait: Math.round(Math.max(0, begins - at)), operation: hop.reason });
+			trace.failure = node.label + ' was offline during signal loss.';
+			k.schedule(lostAt, { kind: 'failed', trace });
+			return false;
+		}
+		k.traffic?.stay(trace, node.id, at, start, end, granted.waitsAt ? { waitsAt: granted.waitsAt } : undefined);
+		trace.steps.push({ name: node.label, node: node.id, kind: node.kind, wait: Math.round(start - at), operation: hop.reason });
+		k.schedule(end, { kind: 'processed', trace, hop });
+		return true;
+	}
+
 	/** The clock reached a whole second: every machine with timed work does it, in installation order. */
 	wake(at: number) {
 		for (const node of this.kernel.board.nodes) this.stationOf(node).wake?.(node, at, this.kernel);
