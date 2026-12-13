@@ -113,4 +113,25 @@ describe('WorkerSlots', () => {
 		slots.add('worker', [jobs], 2);
 		expect(slots.slots.map(slot => slot.node + ' ' + slot.index)).toEqual(['worker 0', 'worker 1', 'encoder 0', 'worker 2', 'worker 3']);
 	});
+
+	it('stops the work a caller names, frees those slots at once and leaves the others working', () => {
+		const jobs = queue(), slots = new WorkerSlots<Work, BrokerQueue<Work>>();
+		slots.add('worker', [jobs], 3);
+		const a = work('primary', 1000), b = work('mirror', 1000), c = work('primary', 1000), d = work('mirror', 1000);
+		for (const job of [a, b, c, d]) jobs.admit(job);
+		slots.dispatch(0, () => true, job => job.ms);
+		// The primary store goes away 400 ms in: its writes wait again, the write to the mirror carries on.
+		slots.interrupt(400, (job, _slot, owner) => {
+			if (job.kind !== 'primary') return false;
+			owner.fail(job, 400);
+			return true;
+		});
+		expect(slots.slots.map(slot => slot.job?.kind)).toEqual([undefined, 'mirror', undefined]);
+		expect([a.state, b.state, c.state]).toEqual(['waiting', 'working', 'waiting']);
+		expect(slots.workedBy(400)).toBe(3 * 400);
+		const done: string[] = [];
+		slots.finish(1000, job => done.push(job.kind));
+		expect(done).toEqual(['mirror']);
+		expect(slots.workedBy(1000)).toBe(400 + 1000 + 400);
+	});
 });

@@ -8,7 +8,8 @@
 	import MachineBadge from '$lib/factory/MachineBadge.svelte';
 	import { pixelDensity } from '$lib/factory/pixel-density';
 	import GameShell from '$lib/ui/GameShell.svelte';
-	import { advanceSeconds } from '$lib/factory/clock';
+	import type { LiveModel } from '$lib/ui/pace-loop';
+	import { jobTiming, PaceClock } from '$lib/game/pace';
 	import { linkVisitor, advertiser } from '$lib/factory/reporting';
 	import { onMount } from 'svelte';
 	import PixelIcon from '$lib/factory/PixelIcon.svelte';
@@ -153,6 +154,7 @@
 		}
 		running = false;
 		sim = new Clickstream({ ...config }, seed, 0, profile);
+		playhead.reset();
 		rev++;
 		save();
 	}
@@ -161,6 +163,7 @@
 		seed = row.seed;
 		attempt = undefined;
 		sim = new Clickstream({ ...config }, seed, 0, profile);
+		playhead.reset();
 		panel = 'Pipeline';
 		rev++;
 		running = true;
@@ -171,10 +174,25 @@
 			localStorage.setItem('moon-campaign-v3:clickstream', JSON.stringify({ config, seed, benchmarkSeed, previous, won, profile: profile?.id, version: 2 }));
 		} catch {}
 	}
+	const playhead = new PaceClock();
+	/** The trial plays whole seconds on the shell's loop: a second is played once the playhead has crossed it. */
+	const live: LiveModel = {
+		active: () => running && !sim.done,
+		pace: () => jobTiming.pace,
+		traffic: () => undefined,
+		busy: () => true,
+		now: () => sim.reached,
+		advance(target) {
+			const seconds = Math.floor((target - sim.reached) / 1000);
+			if (seconds > 0) advance(seconds);
+			return sim.done ? sim.reached : target;
+		},
+		changed() {},
+	};
 	function advance(seconds: number) {
 		if (sim.done) return;
-		if (!snapshot.time) sim = new Clickstream({ ...config }, seed, 0, profile);
-		advanceSeconds(sim, seconds);
+		if (!sim.reached) sim = new Clickstream({ ...config }, seed, 0, profile);
+		sim.advanceTo(sim.reached + seconds * 1000);
 		if (sim.done) {
 			panel = 'Monitor';
 			running = false;
@@ -197,10 +215,7 @@
 			} else seed = benchmarkSeed = newSeed();
 		} catch {}
 		sim = new Clickstream({ ...config }, seed, 0, profile);
-		const t = setInterval(() => {
-			if (running) advance(speed);
-		}, 1000);
-		return () => clearInterval(t);
+		playhead.reset();
 	});
 </script>
 
@@ -213,7 +228,7 @@
 		mode="Scenario 06 / Apogee Ads"
 		title="Clickstream relay"
 		state={snapshot.done ? 'Complete' : !running ? snapshot.time ? 'Paused' : 'Planning' : snapshot.time >= 60 ? 'Closing redirects' : 'Running'}
-		bind:speed
+		bind:speed {live} clock={playhead}
 		speeds={[1, 4]}
 		views={['Pipeline', 'Delivery settings', 'Monitor', 'Benchmark']}
 		time={clock(Math.min(snapshot.time, 60))}
@@ -364,6 +379,7 @@
 										advance(
 											snapshot.time < sim.incident.start ? sim.incident.start - snapshot.time : 61 - snapshot.time,
 										);
+										playhead.reset(sim.reached);
 									}}
 								>
 									<PixelIcon name="FastForward" size={13} />{snapshot.time < sim.incident.start

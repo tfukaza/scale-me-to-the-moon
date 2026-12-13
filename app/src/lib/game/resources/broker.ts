@@ -93,6 +93,12 @@ export class BrokerQueue<J extends Delivery> {
 		this.forget(job);
 	}
 
+	/** Withdraws a delivery nobody is waiting for any more, such as a request whose caller has given up. */
+	drop(job: J) {
+		job.state = 'lost';
+		this.forget(job);
+	}
+
 	/**
 	 * The attempt ended without a confirmation. A queue that let go at handoff has lost the delivery; one that
 	 * waits for confirmation hands it out again from `retryAt`, until it is out of attempts.

@@ -46,6 +46,18 @@ export class WorkerSlots<J, Q extends WorkSource<J>> {
 		}
 	}
 
+	/**
+	 * Stops the work under way on each slot for which `lost` says so, at `at`: what it was writing to went away.
+	 * The slot is free at once, and `lost` decides what becomes of the work.
+	 */
+	interrupt(at: number, lost: (job: J, slot: WorkerSlot<J, Q>, owner: Q) => boolean) {
+		for (const slot of this.slots) {
+			if (slot.job === undefined || !lost(slot.job, slot, slot.owner!)) continue;
+			this.workedMs += Math.min(at, slot.due) - slot.started;
+			slot.job = slot.owner = undefined;
+		}
+	}
+
 	/** Frees every slot whose work is due by `at`, in slot order, and hands each piece of work to `done`. */
 	finish(at: number, done: (job: J, slot: WorkerSlot<J, Q>, owner: Q) => void) {
 		for (const slot of this.slots) {

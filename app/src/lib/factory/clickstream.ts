@@ -1,4 +1,8 @@
-import { createWorld } from '../game/world';
+import { Engine } from '../game/engine/engine';
+import { Wakes } from '../game/engine/wakes';
+import { BrokerQueue, type Delivery } from '../game/resources/broker';
+import { WorkerSlots } from '../game/resources/workers';
+import { fifo } from '../game/work-queue';
 import { CustomerMonitor } from './monitor';
 import { Connections } from './connections';
 import { starter, type Machine } from './topology';
@@ -63,40 +67,54 @@ export const clickProfiles = [
 const standardDemand = clickProfiles[0];
 const inside = (second: number, window: DemandWindow) => second >= window.start && second < window.end;
 
-interface Click {
-	id: number;
-	at: number;
-	buffered: boolean;
-	duringOutage: boolean;
-}
-interface Count {
-	click: Click;
-	store: string;
-	mirror: boolean;
+/** One visitor's click: a redirect owed to the visitor and a count owed to the advertiser. */
+interface Click extends Delivery {
+	readonly at: number;
+	readonly buffered: boolean;
+	readonly duringOutage: boolean;
+	/** The store its count is being written to, while a worker has it. */
+	store?: string;
+	mirror?: boolean;
 }
 type PipelineEvent =
-	| { kind: 'count'; count: Count }
+	/** A visitor arrives. Arrivals and the opening handout come after everything else due at their moment. */
+	| { kind: 'arrive' | 'open' }
+	/** Counts come due: their workers are free for the next clicks. */
+	| { kind: 'round' }
 	| { kind: 'redirect' | 'expire'; click: Click };
+/** What a second's opening hands to its close. */
+interface Second {
+	readonly volume: number;
+	readonly missesBefore: number;
+}
 
 export class Clickstream extends ClickReceipts {
 	private readonly monitor = new CustomerMonitor();
 	private readonly board = starter('connected');
 	private graph: Connections;
 	private availableStore?: Machine;
-	private readonly world = createWorld<Click[], PipelineEvent, number>({
-		initial: () => [],
-		handle: (_, event, world) => this.handle(world.timeMs, event),
-		view: waiting => waiting.length,
-	}, 7143);
-	private get waiting() { return this.world.data; }
-	private readonly active = new Set<Count>();
+	/**
+	 * One clock for the pipeline. A second opens by reading the reporting link and planning its arrivals, and
+	 * closes by sampling the backlog; redirects, counts and deadlines fall at their exact milliseconds between.
+	 */
+	private readonly engine: Engine<PipelineEvent, Second>;
+	private readonly wakes: Wakes;
+	/** Clicks that wait for a worker or are with one. What may wait is the pipeline's own rule, so the queue has no limit. */
+	private readonly queue = new BrokerQueue<Click>({ capacity: Infinity, policy: fifo, ack: 'commit', deliveries: Infinity });
+	private readonly workers = new WorkerSlots<Click, BrokerQueue<Click>>();
+	/** Whether the reporting link was down when the current second opened. */
+	private opening = false;
+	/** A volume for the next second in place of the profile's, for practice traffic. */
+	private override?: number;
 	private cutUntil = 0;
 	private arrivedDuringOutage = 0;
 	private onTimeDuringOutage = 0;
 	readonly redirectTimes: number[] = [];
 	readonly settlementWait: number[] = [];
 	readonly incident;
-	get time() { return Math.floor(this.world.timeMs / 1000); }
+	get time() { return Math.floor(this.engine.now / 1000); }
+	/** The simulated ms the pipeline has played up to. */
+	get reached() { return this.engine.now; }
 	arrived = 0;
 	acknowledged = 0;
 	onTime = 0;
@@ -117,6 +135,13 @@ export class Clickstream extends ClickReceipts {
 		readonly profile?: ClickProfile,
 	) {
 		super();
+		this.engine = new Engine<PipelineEvent, Second>({
+			open: index => this.open(index),
+			close: (_index, second) => this.close(second),
+			handle: (at, event) => this.handle(at, event),
+		}, 7143, { durationMs: (closeSecond + Math.max(1, drainSeconds)) * 1000 });
+		this.wakes = new Wakes(at => this.engine.schedule(at, { kind: 'round' }));
+		this.workers.add('workers', [this.queue], config.workers);
 		installReporting(this.board, config.mirror);
 		this.graph = new Connections(this.board);
 		const incident = planIncident('sink-outage', seed, [{ id: 'sink', label: 'Reporting store' }]);
@@ -159,9 +184,9 @@ export class Clickstream extends ClickReceipts {
 		return inside(second, profile.surge) ? profile.surge.rate : profile.base;
 	}
 	private receive(at: number, offline: boolean) {
-		const click = {
-			id: ++this.arrived, at, buffered: this.config.mode === 'buffered', duringOutage: offline,
-		};
+		const id = ++this.arrived;
+		const click: Click = { id, kind: 'click', key: id, eligible: at, attempts: 0, state: 'waiting',
+			at, buffered: this.config.mode === 'buffered', duringOutage: offline };
 		if (click.duringOutage) this.arrivedDuringOutage++;
 		if (click.buffered) {
 			if (this.backlog >= this.config.buffer) {
@@ -171,66 +196,73 @@ export class Clickstream extends ClickReceipts {
 			this.outstanding.add(click.id);
 			this.backlog++;
 			this.peakBacklog = Math.max(this.peakBacklog, this.backlog);
-			this.world.schedule(at + bufferedReplyMs, { kind: 'redirect', click });
+			this.engine.schedule(at + bufferedReplyMs, { kind: 'redirect', click });
 		} else {
 			if (!this.availableStore) {
 				this.missing++;
 				return;
 			}
 			// The start deadline is inclusive. At the next millisecond the request expires.
-			this.world.schedule(at + clickRedirectDeadline + 1, { kind: 'expire', click }, 'deadline');
+			this.engine.schedule(at + clickRedirectDeadline + 1, { kind: 'expire', click }, 'deadline');
 		}
-		this.waiting.push(click);
+		this.queue.admit(click);
 		this.dispatch(at);
 	}
+	/** Each free worker takes the next click in line and starts writing its count to the store in reach. */
 	private dispatch(at: number) {
-		if (!this.waiting.length || this.active.size >= this.config.workers) return;
 		const store = this.availableStore;
 		if (!store) return;
-		while (this.waiting.length && this.active.size < this.config.workers) {
-			const click = this.waiting.shift()!;
-			if (!click.buffered && at - click.at > clickRedirectDeadline) {
-				this.missing++;
-				continue;
-			}
-			if (!click.buffered) this.outstanding.add(click.id);
-			const count = { click, store: store.id, mirror: store.role === 'mirror' };
-			this.active.add(count);
-			this.world.schedule(at + countMs, { kind: 'count', count });
-		}
+		this.workers.dispatch(at,
+			// A visitor past the deadline has left: the worker takes the next click, and the deadline clears this one.
+			(_slot, click) => click.buffered || at - click.at <= clickRedirectDeadline,
+			click => {
+				if (!click.buffered) this.outstanding.add(click.id);
+				click.store = store.id;
+				click.mirror = store.role === 'mirror';
+				this.wakes.at(at + countMs);
+				return countMs;
+			});
 	}
-	private interruptCounts(offline: boolean) {
-		for (const count of this.active) {
-			if (count.mirror ? this.graph.machine(count.store) : !offline) continue;
-			this.active.delete(count);
-			const click = count.click;
-			if (click.buffered) {
-				const next = this.waiting.findIndex(job => job.id > click.id);
-				this.waiting.splice(next < 0 ? this.waiting.length : next, 0, click);
-			} else {
+	/** Counts on their way to a store that is no longer in reach stop: a buffered click waits again, an inline visitor gets nothing. */
+	private interruptCounts(at: number, offline: boolean) {
+		this.workers.interrupt(at, click => {
+			if (click.mirror ? this.graph.machine(click.store!) : !offline) return false;
+			if (click.buffered) this.queue.fail(click, at);
+			else {
+				this.queue.drop(click);
 				this.outstanding.delete(click.id);
 				this.missing++;
 			}
-		}
+			return true;
+		});
 	}
-	private readonly handle = (at: number, event: PipelineEvent) => {
+	/** The counts due at `at` land in the store, in the order their workers took them. */
+	private finishCounts(at: number) {
+		this.workers.finish(at, click => {
+			this.queue.settle(click);
+			if (!this.settle(click.id)) return;
+			this.counted++;
+			if (at <= closeSecond * 1000) this.countedByClose++;
+			if (click.mirror) this.lastMirrorCounts++;
+			else this.lastPrimaryCounts++;
+			this.settlementWait.push(at - click.at);
+			if (click.buffered) this.backlog--;
+			else this.engine.schedule(at + inlineReplyMs, { kind: 'redirect', click });
+		});
+	}
+	private handle(at: number, event: PipelineEvent) {
 		switch (event.kind) {
-			case 'count': {
-				const { count } = event;
-				if (!this.active.delete(count)) return;
-				const { click } = count;
-				if (this.settle(click.id)) {
-					this.counted++;
-					if (at <= closeSecond * 1000) this.countedByClose++;
-					if (count.mirror) this.lastMirrorCounts++;
-					else this.lastPrimaryCounts++;
-					this.settlementWait.push(at - click.at);
-					if (click.buffered) this.backlog--;
-					else this.world.schedule(at + inlineReplyMs, { kind: 'redirect', click });
-				}
+			case 'round':
+				this.wakes.begin(at);
+				this.finishCounts(at);
 				this.dispatch(at);
 				return;
-			}
+			case 'open':
+				this.dispatch(at);
+				return;
+			case 'arrive':
+				this.receive(at, this.opening);
+				return;
 			case 'redirect': {
 				const elapsed = at - event.click.at;
 				this.redirectTimes.push(elapsed);
@@ -242,32 +274,29 @@ export class Clickstream extends ClickReceipts {
 				return;
 			}
 			case 'expire': {
-				const index = this.waiting.indexOf(event.click);
-				if (index < 0) return;
-				this.waiting.splice(index, 1);
+				if (event.click.state !== 'waiting') return;
+				this.queue.drop(event.click);
 				this.missing++;
 			}
 		}
-	};
-	tick(volumeOverride?: number) {
-		if (this.done) return;
-		const start = this.time * 1000, volume = volumeOverride ?? this.demandAt(this.time);
-		const offline = this.offline;
+	}
+	/** A second opens: the reporting link is read once, counts out of reach stop, and the second's visitors are planned. */
+	private open(index: number): Second {
+		const start = index * 1000, volume = this.override ?? this.demandAt(index);
+		this.override = undefined;
+		const offline = this.opening = this.offline;
 		this.availableStore = reportingDestination(this.board, this.graph, offline ? this.incident : null);
-		const beforeMisses = this.missing + this.lateRedirects;
+		const missesBefore = this.missing + this.lateRedirects;
 		this.lastPrimaryCounts = this.lastMirrorCounts = 0;
-		this.interruptCounts(offline);
-		this.world.advanceTo(start);
-		this.dispatch(start);
-		for (let i = 0; i < volume; i++) {
-			const at = start + Math.floor(1000 * i / volume);
-			this.world.advanceTo(at);
-			this.receive(at, offline);
-		}
-
-		this.world.advanceBefore(start + 1000);
+		this.interruptCounts(start, offline);
+		this.engine.schedule(start, { kind: 'open' }, 'sample');
+		for (let i = 0; i < volume; i++) this.engine.schedule(start + Math.floor(1000 * i / volume), { kind: 'arrive' }, 'sample');
+		return { volume, missesBefore };
+	}
+	/** A second closes: the backlog is sampled and the monitor hears what the second cost. */
+	private close({ volume, missesBefore }: Second) {
 		this.history.push({ backlog: this.backlog });
-		const missed = this.missing + this.lateRedirects - beforeMisses;
+		const missed = this.missing + this.lateRedirects - missesBefore;
 		if (missed) this.monitor.observe(this.time, { key: 'redirect', message: missed + ' link requests missed their 200 ms deadline.', target: 'Monitor' });
 		else if (volume) this.monitor.resolve(this.time, 'redirect', 'No redirect misses recorded this second.');
 		if (this.offline) this.monitor.observe(this.time, { key: 'store', message: 'The primary reporting link is offline.', target: 'Monitor' });
@@ -279,6 +308,16 @@ export class Clickstream extends ClickReceipts {
 			this.events.unshift({ time: this.time, message: 'Primary reporting store disconnected.' });
 		if (this.time === this.incident.end)
 			this.events.unshift({ time: this.time, message: 'Store recovered. Writes resumed.' });
+	}
+	/** Plays the next second, with `volumeOverride` visitors in place of the profile's when given. */
+	tick(volumeOverride?: number) {
+		if (this.done) return;
+		this.override = volumeOverride;
+		this.engine.advanceTo(this.engine.now + 1000);
+	}
+	/** Plays every whole second that ends by `until` ms. */
+	advanceTo(until: number) {
+		while (!this.done && this.engine.now + 1000 <= until) this.tick();
 	}
 	result() {
 		const fast = this.arrived ? (100 * this.onTime) / this.arrived : 0;

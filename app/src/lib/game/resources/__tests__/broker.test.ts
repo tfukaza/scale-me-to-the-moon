@@ -138,4 +138,15 @@ describe('BrokerQueue', () => {
 		expect(queue.take(0)).toBe(preview);
 		expect(queue.take(0)).toBe(second);
 	});
+
+	it('withdraws a delivery nobody waits for any more and keeps the rest in order', () => {
+		const queue = new BrokerQueue(rules());
+		const first = job(), gone = job(), last = job();
+		for (const waiting of [first, gone, last]) queue.admit(waiting);
+		queue.drop(gone);
+		expect(gone.state).toBe('lost');
+		expect(queue.depth).toBe(2);
+		expect(queue.take(0)).toBe(first);
+		expect(queue.take(0)).toBe(last);
+	});
 });
