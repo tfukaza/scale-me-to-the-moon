@@ -105,6 +105,18 @@ describe('BrokerQueue', () => {
 		expect(queue.depth).toBe(0);
 	});
 
+	it('holds only the deliveries that have not ended', () => {
+		const queue = new BrokerQueue(rules({ deliveries: 1 }));
+		const kept = job(), confirmed = job(), dead = job();
+		for (const work of [kept, confirmed, dead]) queue.admit(work);
+		queue.take(0);
+		queue.take(0);
+		queue.take(0);
+		queue.settle(confirmed);
+		queue.fail(dead, 1000);
+		expect(queue.jobs).toEqual([kept]);
+	});
+
 	it('pushes due work to the consumers it is told of, oldest first, and keeps what none can take', () => {
 		const queue = new BrokerQueue(rules());
 		const first = job(), second = job(), third = job('job', 'later', 900);

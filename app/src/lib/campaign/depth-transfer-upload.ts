@@ -1,7 +1,13 @@
 import type { Model } from './experiment';
+import { Engine } from '../game/engine/engine';
+import { Wakes } from '../game/engine/wakes';
+import { BrokerQueue, type Delivery } from '../game/resources/broker';
+import { WorkerSlots } from '../game/resources/workers';
 import type { RunEvidence, SimulationComponent } from '../game/runtime';
+import { fifo } from '../game/work-queue';
 import type { Settings } from './runtime';
 
+/** A client sends one chunk of this size every `uploadTick` ms. */
 const chunkMiB = 2;
 export const uploadTick = 250;
 
@@ -24,33 +30,55 @@ interface Upload {
 const file = (name: string, size: number, start: number, cancelAt?: number): Upload =>
 	({ name, size, start, cancelAt, received: 0, staged: 0, buffer: 0, state: 'uploading' });
 
-function uploadBatch(settings: Settings, files: Upload[]): SimulationComponent<string> {
+/** A complete file waiting for, or with, a processing worker. */
+interface Handoff extends Delivery { readonly upload: Upload }
+const round = { kind: 'round' } as const;
+
+/**
+ * Files arriving at the API in chunks, staged, and handed to processing workers. Each client sends a chunk on
+ * its own cadence and each worker finishes at its own moment, as rounds on the engine's clock.
+ */
+function uploadBatch(settings: Settings, files: Upload[]): SimulationComponent<string> & { advanceTo(until: number): void } {
 	const large = settings.batch === 'large';
 	const memoryBudget = 8;
 	const streaming = settings.transport === 'Stream chunks';
 	const queued = settings.mode !== 'Inline';
 	const early = settings.mode === 'Before handoff';
-	const slots = Number(settings.connectedWorkers ?? 2);
+	const processMs = large ? 1250 : 1000;
+	const queue = new BrokerQueue<Handoff>({ capacity: Infinity, policy: fifo, ack: 'handoff', deliveries: 1 });
+	const workers = new WorkerSlots<Handoff, BrokerQueue<Handoff>>();
+	workers.add('worker', [queue], Number(settings.connectedWorkers ?? 2));
+	const engine: Engine<typeof round> = new Engine<typeof round>({
+		open: () => undefined,
+		close() {},
+		handle: at => play(at),
+	}, 7143, { intervalMs: uploadTick });
+	const wakes = new Wakes(at => engine.schedule(at, round));
+	for (const upload of files) wakes.at(upload.start);
 	let stageWrites = 0;
 	let peak = 0;
 	let memoryFile = '';
 	let peakAt = 0;
-	let now = 0;
 
+	/** The client's next chunk is due now. */
+	const sending = (upload: Upload, at: number) =>
+		upload.state === 'uploading' && at >= upload.start && (at - upload.start) % uploadTick === 0;
 	function completeBody(upload: Upload, time: number) {
 		if (!streaming) stageWrites++;
 		upload.completeBody = time;
 		upload.staged = upload.size;
 		upload.buffer = 0;
 		upload.state = 'queued';
+		queue.admit({ id: files.indexOf(upload) + 1, kind: 'upload', key: upload.name, eligible: time, attempts: 0, state: 'waiting', upload });
 		if (queued && !early) upload.receipt = time;
 	}
-	function step(time: number) {
-		now = time;
+	/** Everything due at `time`: chunks that arrive, the service's flush, work that ends, then free workers taking files. */
+	function play(time: number) {
+		wakes.begin(time);
 		let held = 0;
-		// All active clients deliver one chunk before the service flushes this round.
+		// All clients whose chunk is due deliver it before the service flushes this round.
 		for (const upload of files) {
-			if (upload.state === 'uploading' && time >= upload.start) {
+			if (sending(upload, time)) {
 				const incoming = Math.min(chunkMiB, upload.size - upload.received);
 				upload.received += incoming;
 				upload.buffer += incoming;
@@ -64,35 +92,34 @@ function uploadBatch(settings: Settings, files: Upload[]): SimulationComponent<s
 			peakAt = time;
 		}
 		for (const upload of files) {
-			if (upload.state === 'uploading' && time >= upload.start) {
-				if (streaming) {
-					stageWrites++;
-					upload.staged += upload.buffer;
-					upload.buffer = 0;
-				}
-				if (upload.cancelAt !== undefined && upload.received >= upload.cancelAt) {
-					upload.state = 'aborted';
-					upload.buffer = 0;
-					if (settings.cleanup === 'Discard staged chunks') upload.staged = 0;
-				} else if (upload.received === upload.size) completeBody(upload, time);
+			if (!sending(upload, time)) continue;
+			if (streaming) {
+				stageWrites++;
+				upload.staged += upload.buffer;
+				upload.buffer = 0;
 			}
-			if (upload.state === 'working' && time >= upload.finish!) {
-				upload.state = 'ready';
-				upload.ready = time;
-				if (!queued) upload.receipt = time;
-			}
+			if (upload.cancelAt !== undefined && upload.received >= upload.cancelAt) {
+				upload.state = 'aborted';
+				upload.buffer = 0;
+				if (settings.cleanup === 'Discard staged chunks') upload.staged = 0;
+			} else if (upload.received === upload.size) completeBody(upload, time);
+			else wakes.at(time + uploadTick);
 		}
-		let busy = 0;
-		for (const upload of files) if (upload.state === 'working') busy++;
-		for (const upload of files) {
-			if (busy < slots && upload.state === 'queued') {
-				upload.state = 'working';
-				upload.finish = time + (large ? 1250 : 1000);
-				busy++;
-			}
-			// The client immediately follows its receipt with GET /jobs/{id}.
+		workers.finish(time, job => {
+			queue.settle(job);
+			job.upload.state = 'ready';
+			job.upload.ready = time;
+			if (!queued) job.upload.receipt = time;
+		});
+		workers.dispatch(time, () => true, job => {
+			job.upload.state = 'working';
+			job.upload.finish = time + processMs;
+			wakes.at(time + processMs);
+			return processMs;
+		});
+		// The client immediately follows its receipt with GET /jobs/{id}.
+		for (const upload of files)
 			if (upload.receipt === time) upload.poll = upload.state === 'uploading' || upload.state === 'aborted' ? '404 · unknown job' : upload.state;
-		}
 	}
 	const required = files.filter(upload => upload.cancelAt === undefined);
 	const deadline = large ? 6000 : 4500;
@@ -107,10 +134,10 @@ function uploadBatch(settings: Settings, files: Upload[]): SimulationComponent<s
 		const partial = files.find(upload => upload.state === 'aborted' && upload.staged > 0);
 		if (partial) return partial.name + ' disconnected after ' + partial.received + ' MiB. Its ' + partial.staged + ' MiB of staged data remain on disk.';
 		const delayed = required.find(upload => upload.ready === undefined || upload.ready > deadline);
-		if (now >= deadline && delayed) return delayed.name + ' missed the processing deadline.';
+		if (engine.now > deadline && delayed) return delayed.name + ' missed the processing deadline.';
 	}
 	const timeLabel = (time?: number) => time === undefined ? '—' : (time / 1000) + ' s';
-	return { step, apply() {}, metrics() {
+	return { step: time => { engine.advanceTo(time + uploadTick); }, advanceTo: until => { engine.advanceTo(until); }, apply() {}, metrics() {
 		let timelyReceipts = 0, readyByDeadline = 0, missingJobs = 0, abandoned = 0, incomplete = 0, lastReady = 0;
 		for (const upload of files) {
 			if (upload.cancelAt === undefined) {
@@ -164,8 +191,8 @@ export const uploadIntake: Model = settings => {
 		practice(role, count) {
 			const samples = Array.from({ length: count }, (_, i) => file('Practice ' + (i + 1), large ? 16 : 4, 0,
 				role === 'Interrupted upload' ? 6 : undefined));
-			const practice = uploadBatch(settings, samples);
-			for (let time = 0; time <= 9000; time += uploadTick) practice.step(time);
+			// A quick try on a fresh copy of the same service: every sample starts at once.
+			uploadBatch(settings, samples).advanceTo(9000 + uploadTick);
 			return samples.map(upload => upload.state === 'aborted'
 				? upload.name + ' · disconnected at ' + upload.received + ' MiB · ' + upload.staged + ' MiB retained'
 				: upload.name + ' · first poll ' + (upload.poll ?? 'no receipt') + ' · ' + (upload.ready === undefined ? 'unfinished' : 'ready at ' + upload.ready + ' ms'));

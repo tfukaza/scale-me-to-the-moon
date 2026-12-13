@@ -32,7 +32,7 @@ export interface BrokerRules {
  * of a delivery and how often it retries one.
  */
 export class BrokerQueue<J extends Delivery> {
-	/** Every delivery the queue has accepted, in arrival order. */
+	/** The deliveries the queue holds, waiting or with a worker, in arrival order. One that ends leaves the list. */
 	readonly jobs: J[] = [];
 	private readonly dispatcher = new WorkDispatcher();
 	private readonly inFlight = new Set<string | number>();
@@ -89,6 +89,7 @@ export class BrokerQueue<J extends Delivery> {
 	/** The worker confirmed the delivery, whatever became of the work. */
 	settle(job: J) {
 		job.state = 'done';
+		this.forget(job);
 	}
 
 	/**
@@ -96,10 +97,21 @@ export class BrokerQueue<J extends Delivery> {
 	 * waits for confirmation hands it out again from `retryAt`, until it is out of attempts.
 	 */
 	fail(job: J, retryAt: number): 'retry' | 'lost' | 'dead' {
-		if (this.rules.ack === 'handoff') return job.state = 'lost';
-		if (job.attempts >= this.rules.deliveries) return job.state = 'dead';
+		if (this.rules.ack === 'handoff' || job.attempts >= this.rules.deliveries) {
+			job.state = this.rules.ack === 'handoff' ? 'lost' : 'dead';
+			this.forget(job);
+			return job.state;
+		}
 		job.state = 'waiting';
 		job.eligible = retryAt;
 		return 'retry';
+	}
+
+	/** Drops a delivery that has ended, keeping the order of the rest, so the list never outgrows what is in the queue. */
+	private forget(job: J) {
+		const jobs = this.jobs;
+		let write = 0;
+		for (let read = 0; read < jobs.length; read++) if (jobs[read] !== job) jobs[write++] = jobs[read];
+		jobs.length = write;
 	}
 }

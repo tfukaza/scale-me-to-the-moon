@@ -1,5 +1,6 @@
 import { stackNames } from '../technologies';
 import { transferRecipes } from './depth-transfer-catalog';
+import { computeSampleMs } from './depth-capacity-compute';
 import type { Experiment } from './experiment';
 import { models } from './models';
 import { cacheStaleLimit } from './cache-walkthrough';
@@ -254,7 +255,7 @@ const sharedComputeGoals = ['shared-workers-opening', 'shared-workers'].map(id =
 			dial('allocation','Idle render slots',['Fixed reservation','Lend idle slots'],'Lent slots can serve web requests once the render backlog clears.'),
 			dial('pool','Total workers',['3','4'],'The fourth worker costs one more lease credit and is available to web traffic.')],
 		[goal('Regular previews by 2 s',2),goal('Premiere previews by 2 s',4),
-			goal('Regular timely web replies (%)',95),goal('Premiere timely web replies (%)',95),goal('Worker lease (credits)',opening ? 3 : 4,true)], { rush: opening ? 'At opening' : 'Overlaps rendering' }), interval:100,
+			goal('Regular timely web replies (%)',95),goal('Premiere timely web replies (%)',95),goal('Worker lease (credits)',opening ? 3 : 4,true)], { rush: opening ? 'At opening' : 'Overlaps rendering' }), interval: computeSampleMs,
 		observations:['Premiere late or unfinished web requests','Premiere web requests offered','Premiere web rush starts (s)','Regular web requests offered','Regular web replies delivered','Regular late or unfinished web requests',
 			'Premiere web replies delivered'], measurementVersion: 5};
 });
