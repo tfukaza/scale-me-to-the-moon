@@ -7,6 +7,7 @@ import { ScalingTrial, initialPolicy, hasDatabaseChallenge, type Contract, type 
 import { RenderFarm, type Policy } from '../video';
 import { fiberMount, machines, restoreBoardLayout, type Board, type Connection, type Kind, type Machine } from '../topology';
 import { action, choice, noFlow, panel, type FloorSetting, type FloorTrial, type FloorView } from './trial';
+import type { MountNames, TrafficView } from '../../game/traffic';
 
 const seed = 7143;
 
@@ -37,6 +38,10 @@ export class RenderDistrict extends Workshop {
 	readonly farm: RenderFarm;
 	readonly board = deck([], []);
 	readonly flow = new Map<string, number>();
+	/** The farm's jobs as packets, as of the last step. The farm calls its queue `intake`. */
+	traffic?: TrafficView;
+	readonly trafficNames: MountNames = { node: id => id === 'intake' ? 'queue' : id };
+	private readonly workerIds: string[] = [];
 	constructor(workers = 2, policy: Policy = 'Arrival order') {
 		super();
 		this.farm = new RenderFarm(workers, policy);
@@ -63,6 +68,9 @@ export class RenderDistrict extends Workshop {
 	tick() {
 		for (let quarter = 0; quarter < 4; quarter++) this.farm.step();
 		this.refresh();
+		this.workerIds.length = 0;
+		for (let index = 1; index <= this.farm.workers; index++) this.workerIds.push('worker-' + index);
+		this.traffic = this.farm.floorActivity(this.workerIds).traffic;
 	}
 	queue(node: Machine) {
 		return node.id === 'queue' ? this.farm.jobs.filter(job => job.worker === null).length : 0;
@@ -288,6 +296,7 @@ export class ActivityDistrict extends Workshop {
 	}
 }
 
+const storagePath = ['storage'], servicePath = ['service'];
 export class ComputeDistrict extends Workshop {
 	// Reserve a fixed column for four Pods plus a rollout surge Pod.
 	readonly baySize = { columns: 5, rows: 4 };
@@ -296,6 +305,13 @@ export class ComputeDistrict extends Workshop {
 	readonly flow = new Map<string, number>();
 	readonly replyFlow = new Map<string, number>();
 	sim: ScalingTrial;
+	get traffic() { return this.sim.traffic; }
+	/** The trial sends from `client` to `app0`… and from `apps` to its stores; the bay draws one host, a Service and a pool. */
+	readonly trafficNames: MountNames = {
+		node: id => id === 'client' ? 'clients' : id.startsWith('app') ? 'app-host' : id === 'primary' ? 'writer'
+			: id.startsWith('replica') ? 'reader-' + id.slice(7) : undefined,
+		between: from => from === 'apps' ? storagePath : this.stack === 'kubernetes' ? servicePath : undefined,
+	};
 
 	constructor(private stack: 'monolith' | 'kubernetes' = 'kubernetes', automatic = false, private target = 2, readonly contract: Contract = 'feature') {
 		super();
@@ -481,9 +497,17 @@ export class IncidentDistrict extends Workshop {
 		this.brief = brief;
 		this.sim = new IncidentTrial(brief, design, seed);
 		this.board = incidentBoard(this.sim);
+		for (const node of this.board.nodes) {
+			const part = node.id.split('.')[0];
+			if (!this.places.has(part)) this.places.set(part, node.id);
+		}
 	}
 	get time() { return this.sim.time; }
 	get done() { return this.sim.done; }
+	get traffic() { return this.sim.traffic; }
+	/** The trial names its parts; the bay draws one machine per monitor, so a part's packets show at its first one. */
+	readonly trafficNames: MountNames = { node: id => this.places.get(id) };
+	private readonly places = new Map<string, string>();
 	tick() { this.sim.tick(); }
 	condition(id: string) {
 		const status = this.sim.frames.at(-1)?.stages[id];

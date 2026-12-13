@@ -77,6 +77,7 @@ export class FactoryDistrict implements FloorTrial {
 	get done() { return this.time >= 60; }
 	get flow() { return this.engine.flow; }
 	get replyFlow() { return this.engine.replyFlow; }
+	get traffic() { return this.engine.traffic; }
 	get downLink() {
 		const fiber = this.ingress?.snapshot(this.time).find(line => line.offline);
 		const wire = fiber && this.board.links.find(([from]) => from === fiber.id);

@@ -30,6 +30,9 @@ export class FieldDistrict implements FloorTrial {
 	get replyFlow() {
 		return this.sim.replyFlow;
 	}
+	get traffic() {
+		return this.sim.traffic;
+	}
 	tick() {
 		this.sim.tick(1000);
 	}

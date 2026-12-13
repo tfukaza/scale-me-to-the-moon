@@ -120,20 +120,25 @@ export class TrafficPlayback {
 		const now = f.playhead, previous = Math.min(f.previous, now);
 		this.track(now, f.realNow ?? performance.now());
 		this.landing.clear();
-		if (!f.still) this.paintLegs(view.legs, now, f.scale, painter);
-		this.paintStays(view.stays, now, previous, f.scale, painter, f.slots);
+		if (!f.still) this.paintLegs(view, now, f.scale, painter);
+		this.paintStays(view, now, previous, f.scale, painter, f.slots);
 	}
 
 	/** Machines with a packet on them or arriving or leaving at `at`. For the floor's busy animation. */
 	static busy(view: TrafficView | undefined, at: number, windowMs: number, into: Set<string>) {
 		into.clear();
 		if (!view) return into;
+		TrafficPlayback.addBusy(view, at, windowMs, into);
+		if (view.mounted) for (const mounted of view.mounted) TrafficPlayback.addBusy(mounted, at, windowMs, into);
+		return into;
+	}
+
+	private static addBusy(view: TrafficView, at: number, windowMs: number, into: Set<string>) {
 		for (const stay of view.stays) if (stay.arrive <= at && stay.end >= at - windowMs) into.add(stay.node);
 		for (const leg of view.legs) if (leg.t0 <= at && leg.t1 >= at - windowMs) {
 			into.add(leg.from);
 			into.add(leg.to);
 		}
-		return into;
 	}
 
 	private index(f: PlaybackFrame) {
@@ -161,21 +166,34 @@ export class TrafficPlayback {
 		this.lastReal = real;
 	}
 
-	private paintLegs(legs: readonly TrafficLeg[], now: number, scale: number, painter: TrafficPainter) {
+	/** The legs of the floor and of every floor mounted on it. */
+	private paintLegs(view: TrafficView, now: number, scale: number, painter: TrafficPainter) {
 		const stretch = minCrossMs * this.rate, window = glowWindowMs * this.rate;
+		this.crossed.clear();
+		this.crossedBack.clear();
+		this.flying.clear();
+		this.flyingBack.clear();
+		this.countLegs(view.legs, now, stretch, window);
+		if (view.mounted) for (const mounted of view.mounted) this.countLegs(mounted.legs, now, stretch, window);
+		// The glow goes down first so the travelling dots sit on top of it.
+		this.glow(this.crossed, false, scale, painter);
+		this.glow(this.crossedBack, true, scale, painter);
+		this.drawLegs(view.legs, now, stretch, scale, painter);
+		if (view.mounted) for (const mounted of view.mounted) this.drawLegs(mounted.legs, now, stretch, scale, painter);
+	}
+
+	/** Counts, per cable and direction, the legs in flight and those that crossed lately. */
+	private countLegs(legs: readonly TrafficLeg[], now: number, stretch: number, window: number) {
 		const crossed = this.crossed, back = this.crossedBack, flying = this.flying, flyingBack = this.flyingBack;
-		crossed.clear();
-		back.clear();
-		flying.clear();
-		flyingBack.clear();
 		for (const leg of legs) {
 			if (leg.t0 > now || !this.open(leg.cable)) continue;
 			if (now < leg.t0 + Math.max(leg.t1 - leg.t0, stretch)) bump(leg.reply ? flyingBack : flying, leg.cable);
 			if (leg.t1 <= now && leg.t1 > now - window) bump(leg.reply ? back : crossed, leg.cable);
 		}
-		// The glow goes down first so the travelling dots sit on top of it.
-		this.glow(crossed, false, scale, painter);
-		this.glow(back, true, scale, painter);
+	}
+
+	private drawLegs(legs: readonly TrafficLeg[], now: number, stretch: number, scale: number, painter: TrafficPainter) {
+		const flying = this.flying, flyingBack = this.flyingBack;
 		for (const leg of legs) {
 			if (leg.t0 > now) continue;
 			const crossing = leg.t1 - leg.t0, shown = Math.max(crossing, stretch);
@@ -240,26 +258,14 @@ export class TrafficPlayback {
 		p.y = y;
 	}
 
-	private paintStays(stays: readonly TrafficStay[], now: number, previous: number, scale: number, painter: TrafficPainter,
+	/** The packets at the machines of the floor and of every floor mounted on it. */
+	private paintStays(view: TrafficView, now: number, previous: number, scale: number, painter: TrafficPainter,
 		slots?: PlaybackFrame['slots']) {
 		const occupants = this.occupants;
 		for (const o of occupants.values()) this.spare.push(o);
 		occupants.clear();
-		for (const stay of stays) {
-			if (stay.arrive > now) continue;
-			// A packet still drawn travelling toward this machine has not landed on it yet.
-			if (stay.end > now && (this.landing.get(stay.id) ?? -Infinity) > now) continue;
-			if (stay.rejected) {
-				if (stay.arrive > previous - rejectFlashMs) this.occupant(stay.node).rejected++;
-				continue;
-			}
-			if (stay.end > now) {
-				const waiting = stay.start > now;
-				const o = this.occupant(waiting && stay.waitsAt ? stay.waitsAt : stay.node);
-				if (waiting) o.waiting++;
-				else o.serving++;
-			} else if (stay.end > previous) this.occupant(stay.node).passed++;
-		}
+		this.occupy(view.stays, now, previous);
+		if (view.mounted) for (const mounted of view.mounted) this.occupy(mounted.stays, now, previous);
 		const size = dotSize(scale), step = size + Math.max(1, Math.round(2 / scale));
 		if (slots && painter.slot) this.paintSlots(slots, step, painter);
 		for (const [id, o] of occupants) {
@@ -275,6 +281,25 @@ export class TrafficPlayback {
 			for (let n = 0; n < serving && i < shown; n++) painter.dot(left + step * i++, y, 'request');
 			for (let n = 0; n < o.waiting && i < shown; n++) painter.dot(left + step * i++, y, 'waiting');
 			if (total > shown) painter.more(left + step * shown, y, total - shown);
+		}
+	}
+
+	/** Counts the packets at each machine at `now`: served, waiting, just refused or just passed through. */
+	private occupy(stays: readonly TrafficStay[], now: number, previous: number) {
+		for (const stay of stays) {
+			if (stay.arrive > now) continue;
+			// A packet still drawn travelling toward this machine has not landed on it yet.
+			if (stay.end > now && (this.landing.get(stay.id) ?? -Infinity) > now) continue;
+			if (stay.rejected) {
+				if (stay.arrive > previous - rejectFlashMs) this.occupant(stay.node).rejected++;
+				continue;
+			}
+			if (stay.end > now) {
+				const waiting = stay.start > now;
+				const o = this.occupant(waiting && stay.waitsAt ? stay.waitsAt : stay.node);
+				if (waiting) o.waiting++;
+				else o.serving++;
+			} else if (stay.end > previous) this.occupant(stay.node).passed++;
 		}
 	}
 

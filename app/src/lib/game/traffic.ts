@@ -45,6 +45,8 @@ export interface TrafficView {
 	readonly stays: readonly TrafficStay[];
 	/** The simulated time up to which entries are complete. */
 	readonly now: number;
+	/** The records of floors mounted on this one, already in this floor's machine ids and on its clock. */
+	readonly mounted?: readonly TrafficView[];
 }
 type Entry = TrafficLeg | TrafficStay;
 const endOf = (e: Entry) => ('t1' in e ? e.t1 : e.end);
@@ -303,21 +305,121 @@ export class Traffic implements TrafficView {
 	}
 }
 
-/** Several models' records shown on one floor, such as the racks of a city district. */
-export class MergedTraffic implements TrafficView {
+/** `view` together with the records of the floors mounted on it. It stays live: it reads `view` each time. */
+export function withMounted(view: TrafficView, mounted: readonly TrafficView[]): TrafficView {
+	return {
+		get legs() { return view.legs; },
+		get stays() { return view.stays; },
+		get now() { return view.now; },
+		mounted,
+	};
+}
+
+/** Packet ids of one mounted floor are set apart from every other floor's by a multiple of this. */
+const mountedIdSpan = 2 ** 32;
+
+/** Where a mounted floor's clock sits on its host's: its moment `since` is the host's `at`, and its ms last `scale` host ms. */
+export interface MountTime {
+	since: number;
+	at: number;
+	scale: number;
+}
+
+/** How a mounted floor's record reads on the board drawn for it, when the two name machines differently. */
+export interface MountNames {
+	/** The board's machine for the record's machine `id`. Nothing when the board does not draw it. */
+	node(id: string): string | undefined;
+	/** Machines the board draws between two machines of the record, in order, e.g. a balancer before the apps. */
+	between?(from: string, to: string): readonly string[] | undefined;
+}
+
+/**
+ * The records of several floors that stand on a larger one, e.g. the bays of the Everything Floor. Each floor
+ * keeps its own record on its own clock; an assembly copies what is still to play into the host's machine ids and
+ * onto the host's clock. It is assembled when a floor has stepped, never per frame.
+ */
+export class MountedTraffic implements TrafficView {
 	readonly legs: TrafficLeg[] = [];
 	readonly stays: TrafficStay[] = [];
 	now = 0;
-	/** Rebuilds the merged lists. Call once per simulation step, not per frame. */
-	collect(views: Iterable<TrafficView | undefined>) {
+	private readonly spareLegs: TrafficLeg[] = [];
+	private readonly spareStays: TrafficStay[] = [];
+	/** Names built once per assembly: `prefix + id`, and `from>to` for a cable. */
+	private readonly names = new Map<string, Map<string, string>>();
+	private readonly cables = new Map<string, Map<string, string>>();
+	private readonly path: string[] = [];
+
+	/** Starts an assembly. The entries of the last one go back to the pool. */
+	begin() {
+		for (const leg of this.legs) this.spareLegs.push(leg);
+		for (const stay of this.stays) this.spareStays.push(stay);
 		this.legs.length = this.stays.length = 0;
-		let now = Infinity;
-		for (const view of views) {
-			if (!view) continue;
-			for (const leg of view.legs) this.legs.push(leg);
-			for (const stay of view.stays) this.stays.push(stay);
-			now = Math.min(now, view.now);
+		this.names.clear();
+		this.cables.clear();
+		this.now = 0;
+	}
+
+	/**
+	 * Adds a floor's entries that end at or after `time.since` on its own clock. Its machines appear under `prefix`
+	 * and `slot` (a whole number from 0, one per floor) keeps its packet ids apart from the other floors'.
+	 */
+	add(view: TrafficView, prefix: string, slot: number, time: MountTime, names?: MountNames) {
+		const base = (slot + 1) * mountedIdSpan, { since, at, scale } = time;
+		const path = this.path;
+		for (const from of view.legs) {
+			if (from.t1 < since) continue;
+			const a = names ? names.node(from.from) : from.from, b = names ? names.node(from.to) : from.to;
+			if (a === undefined || b === undefined) continue;
+			path.length = 0;
+			path.push(this.name(this.names, prefix, '', a));
+			const between = names?.between?.(from.from, from.to);
+			if (between) for (const id of between) path.push(this.name(this.names, prefix, '', id));
+			path.push(this.name(this.names, prefix, '', b));
+			// A crossing the board draws through other machines is split evenly between its cables. A reply
+			// crosses them backwards.
+			const hops = path.length - 1, t0 = at + (from.t0 - since) * scale, each = (from.t1 - from.t0) * scale / hops;
+			for (let hop = 0; hop < hops; hop++) {
+				const cable = from.reply ? hops - 1 - hop : hop;
+				const leg = this.spareLegs.pop() ?? ({} as TrafficLeg);
+				leg.id = from.id + base;
+				leg.kind = from.kind;
+				leg.key = from.key;
+				leg.from = path[cable];
+				leg.to = path[cable + 1];
+				leg.cable = this.name(this.cables, leg.from, '>', leg.to);
+				leg.t0 = t0 + each * hop;
+				leg.t1 = t0 + each * (hop + 1);
+				leg.reply = from.reply;
+				leg.lost = from.lost;
+				this.legs.push(leg);
+			}
 		}
-		this.now = Number.isFinite(now) ? now : 0;
+		for (const from of view.stays) {
+			if (from.end < since) continue;
+			const node = names ? names.node(from.node) : from.node;
+			if (node === undefined) continue;
+			const waitsAt = from.waitsAt === undefined ? undefined : names ? names.node(from.waitsAt) : from.waitsAt;
+			const stay = this.spareStays.pop() ?? ({} as TrafficStay);
+			stay.id = from.id + base;
+			stay.kind = from.kind;
+			stay.key = from.key;
+			stay.node = this.name(this.names, prefix, '', node);
+			stay.arrive = at + (from.arrive - since) * scale;
+			stay.start = at + (from.start - since) * scale;
+			stay.end = at + (from.end - since) * scale;
+			stay.rejected = from.rejected;
+			stay.lost = from.lost;
+			stay.waitsAt = waitsAt === undefined ? undefined : this.name(this.names, prefix, '', waitsAt);
+			this.stays.push(stay);
+		}
+		this.now = Math.max(this.now, at + (view.now - since) * scale);
+	}
+
+	private name(known: Map<string, Map<string, string>>, first: string, between: string, second: string) {
+		let under = known.get(first);
+		if (!under) known.set(first, under = new Map());
+		let name = under.get(second);
+		if (name === undefined) under.set(second, name = first + between + second);
+		return name;
 	}
 }

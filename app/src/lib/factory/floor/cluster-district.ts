@@ -25,6 +25,7 @@ export class ClusterDistrict implements FloorTrial {
 	/** The cables' meters are the cluster's own: what crossed each one in the last second. */
 	get flow() { return this.sim.traffic.flow; }
 	get replyFlow() { return this.sim.traffic.replyFlow; }
+	get traffic() { return this.sim.traffic; }
 	frame = this.sim.snapshot();
 
 	constructor() { this.refresh(); }

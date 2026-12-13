@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Traffic } from '../../game/traffic';
+import { Traffic, withMounted } from '../../game/traffic';
 import { dotsPerCable, dotsPerMachine, glowAlpha, minCrossMs, TrafficPlayback, type DotStyle, type PlaybackFrame } from '../traffic-playback';
 
 const routes = [{ id: 'app>db', pts: [{ x: 0, y: 0 }, { x: 100, y: 0 }], length: 100, down: false }];
@@ -101,5 +101,25 @@ describe('TrafficPlayback', () => {
 		const busy = TrafficPlayback.busy(t, 2, 100, new Set());
 		expect([...busy].sort()).toEqual(['app', 'db']);
 		expect(TrafficPlayback.busy(t, 500, 100, new Set()).size).toBe(0);
+	});
+
+	it('plays the floors mounted on the floor together with its own packets', () => {
+		const host = new Traffic(), bay = new Traffic();
+		host.stay(read(1), 'app', 0, 0, 50);
+		bay.leg(read(2), 'app', 'db', 0, 400);
+		bay.stay(read(3), 'db', 0, 0, 50);
+		bay.stay(read(4), 'db', 0, Infinity, Infinity);
+		const view = withMounted(host, [bay]);
+		const streaks: number[] = [], dots: { x: number; style: DotStyle }[] = [];
+		new TrafficPlayback().paint({ routes, nodes, traffic: view, playhead: 20, previous: 20, scale: 1, realNow: 0 }, {
+			streak: (_points, _count, style) => streaks.push(style.alpha),
+			dot: (x, _y, style) => dots.push({ x, style }),
+			more: () => {},
+		});
+		// One dot travelling on the cable, one served at each machine and one waiting at the database.
+		expect(dots.filter(dot => dot.style === 'request')).toHaveLength(3);
+		expect(dots.filter(dot => dot.style === 'waiting')).toHaveLength(1);
+		expect(dots.some(dot => dot.x > 0 && dot.x < 100)).toBe(true);
+		expect([...TrafficPlayback.busy(view, 20, 0, new Set())].sort()).toEqual(['app', 'db']);
 	});
 });

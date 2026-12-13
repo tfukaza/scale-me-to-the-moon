@@ -28,6 +28,7 @@ export class GrowthDistrict implements FloorTrial {
 	get done() { return this.time >= 360; }
 	get flow() { return this.sim.flow; }
 	get replyFlow() { return this.sim.replyFlow; }
+	get traffic() { return this.sim.traffic; }
 	get downLink() {
 		const wire = this.sim.failedWire;
 		return wire ? wire[0] + '>' + wire[1] : null;

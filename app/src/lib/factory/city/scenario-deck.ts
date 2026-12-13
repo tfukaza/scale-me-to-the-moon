@@ -10,6 +10,7 @@ import { HttpDistrict, serviceBays } from '../floor/http-district';
 import { ExchangeDistrict } from '../floor/exchange-district';
 import { makeTrial } from '../floor/session';
 import type { FloorTrial, FloorView } from '../floor/trial';
+import { MountedTraffic, type MountTime, type TrafficView } from '../../game/traffic';
 import { contracts, type Contract } from '../scaling';
 import { offers, type Board, type Machine } from '../topology';
 import type { ServiceArt } from '../service-art';
@@ -158,6 +159,10 @@ export class ScenarioRack {
 	sent = false;
 	lastReport: number | null = null;
 	save: BaySave = { ticks: 0, edits: [] };
+	/** Where the trial's last step sits on the clock of the floor that hosts it, and the record that step wrote. */
+	placed?: MountTime & { record: TrafficView };
+	/** Counts every step, restart and edit, so the host knows when its copy of the packets is out of date. */
+	changes = 0;
 	constructor(
 		readonly spec: ScenarioBay,
 		index: number,
@@ -202,19 +207,29 @@ export class ScenarioRack {
 			this.lastReport = saved.lastReport ?? null;
 		}
 	}
-	tick() {
+	/** Plays one step of the trial. With `at`, the host's clock in ms, the step's packets play from that moment on. */
+	tick(at?: number) {
 		this.active = false;
+		this.placed = undefined;
+		this.changes++;
 		if (this.trial instanceof ClusterDistrict && (!this.trial.started || this.trial.done)) return;
 		if (this.trial.done) {
 			if (this.save.edits.length) return;
 			this.restart();
 		}
+		const since = this.trial.traffic?.now ?? 0;
 		this.trial.tick();
 		this.active = true;
 		this.syncSlots();
 		this.save.ticks++;
+		// A trial's step may cover less than a second of its own clock: it is stretched over the host's second.
+		const record = this.trial.traffic;
+		if (at !== undefined && record && record.now > since)
+			this.placed = { record, since, at, scale: 1000 / (record.now - since) };
 	}
 	restart() {
+		this.placed = undefined;
+		this.changes++;
 		this.trial = this.spec.create();
 		this.save = { modelVersion: this.trial instanceof TutorialDistrict ? cacheTutorialVersion : this.save.modelVersion, ticks: 0, edits: [] };
 		this.slots.clear();
@@ -235,6 +250,7 @@ export class ScenarioRack {
 		}
 		this.save.edits.push({ ...edit });
 		this.syncSlots();
+		this.changes++;
 		return true;
 	}
 	private syncSlots() {
@@ -314,12 +330,37 @@ export class ScenarioDeck {
 		if (this.legacyDeployment) saved['deployment-legacy'] = this.legacyDeployment;
 		return saved;
 	}
+	private readonly packets = new MountedTraffic();
+	private assembled = -1;
+	/**
+	 * Every rack's packets in the city's machine ids and on the city's clock. Each rack keeps its own record on its
+	 * own clock; the copy here is made afresh only when a rack has stepped, restarted or been edited.
+	 */
+	mounted(): TrafficView {
+		let changes = 0;
+		for (const rack of this.racks) changes += rack.changes;
+		if (changes === this.assembled) return this.packets;
+		this.assembled = changes;
+		this.packets.begin();
+		for (let i = 0; i < this.racks.length; i++) {
+			const rack = this.racks[i], placed = rack.placed;
+			// A setting that rebuilt the trial left the step's record behind: its packets are gone with it.
+			if (placed && rack.trial.traffic === placed.record)
+				this.packets.add(placed.record, rack.spec.id + '/', i, placed, rack.trial.trafficNames);
+		}
+		return this.packets;
+	}
+	/** One second of the city has ended at `world.now`: every rack plays its next step, shown from that moment. */
 	tick(world: CityWorld, baseline?: CityWorld | null) {
 		const online = world.s.layout.sites[0].online;
 		for (let i = 0; i < this.racks.length; i++) {
 			const rack = this.racks[i];
 			rack.sent = false;
-			if (online) rack.tick();
+			if (online) rack.tick(world.now);
+			else if (rack.placed) {
+				rack.placed = undefined;
+				rack.changes++;
+			}
 			if ((world.s.time + i) % 6 !== 0) continue;
 			const count = rack.trial.board.nodes.filter((node) => node.cluster?.kind !== 'socket').length;
 			if (online && world.reportHealth(rack.relay, count)) {

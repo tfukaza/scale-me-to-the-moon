@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MergedTraffic, messageHopMs, Traffic } from '../traffic';
+import { messageHopMs, MountedTraffic, Traffic, withMounted } from '../traffic';
 
 const read = (id: number) => ({ id, kind: 'read' as const });
 
@@ -88,16 +88,100 @@ describe('Traffic', () => {
 		expect(t.legs.length).toBeLessThan(2000);
 		expect(t.legs.at(-1)!.t0).toBe(199_999);
 	});
+});
 
-	it('merges several records into one view', () => {
-		const a = new Traffic(), b = new Traffic(), merged = new MergedTraffic();
-		a.leg(read(1), 'x', 'y', 0, 4);
-		b.stay(read(2), 'z', 0, 0, 10);
-		a.advance(50);
-		b.advance(30);
-		merged.collect([a, b, undefined]);
-		expect(merged.legs).toHaveLength(1);
-		expect(merged.stays).toHaveLength(1);
-		expect(merged.now).toBe(30);
+describe('MountedTraffic', () => {
+	const read = (id: number) => ({ id, kind: 'read' as const, key: 'k' + id });
+	/** A small floor: one request out to `db` and back, and one still waiting at `db`. */
+	function bay() {
+		const t = new Traffic();
+		t.leg(read(1), 'app', 'db', 100, 104);
+		t.stay(read(1), 'db', 104, 110, 140);
+		t.leg(read(1), 'app', 'db', 140, 144, true);
+		t.enqueue(read(2), 'db', 120);
+		t.advance(200);
+		return t;
+	}
+
+	it('copies a floor into its host: machines under a prefix, times on the host clock', () => {
+		const mounted = new MountedTraffic();
+		mounted.begin();
+		mounted.add(bay(), 'bay/', 0, { since: 0, at: 5000, scale: 1 });
+		expect(mounted.legs.map(leg => [leg.cable, leg.from, leg.to, leg.t0, leg.t1, leg.reply])).toEqual([
+			['bay/app>bay/db', 'bay/app', 'bay/db', 5100, 5104, false],
+			['bay/app>bay/db', 'bay/app', 'bay/db', 5140, 5144, true],
+		]);
+		expect(mounted.stays.map(stay => [stay.node, stay.arrive, stay.start, stay.end])).toEqual([
+			['bay/db', 5104, 5110, 5140],
+			['bay/db', 5120, Infinity, Infinity],
+		]);
+		expect(mounted.legs[0]).toMatchObject({ kind: 'read', key: 'k1', lost: false });
+		expect(mounted.now).toBe(5200);
+	});
+
+	it('stretches a floor whose step covers less than its host\'s, and leaves out what ended before the step', () => {
+		const mounted = new MountedTraffic();
+		mounted.begin();
+		// The floor's 100 ms from 100 on play over the host's second from 7000 on.
+		mounted.add(bay(), 'bay/', 0, { since: 100, at: 7000, scale: 10 });
+		expect(mounted.legs.map(leg => [leg.t0, leg.t1])).toEqual([[7000, 7040], [7400, 7440]]);
+		mounted.begin();
+		mounted.add(bay(), 'bay/', 0, { since: 141, at: 7000, scale: 10 });
+		expect(mounted.legs.map(leg => leg.reply)).toEqual([true]);
+		// The request that is still waiting stays; the one that left at 140 is gone.
+		expect(mounted.stays.map(stay => stay.end)).toEqual([Infinity]);
+	});
+
+	it('keeps the packet ids of two floors apart, and apart from the host\'s own', () => {
+		const mounted = new MountedTraffic();
+		mounted.begin();
+		mounted.add(bay(), 'a/', 0, { since: 0, at: 0, scale: 1 });
+		mounted.add(bay(), 'b/', 1, { since: 0, at: 0, scale: 1 });
+		const ids = new Set(mounted.legs.map(leg => leg.id));
+		expect(ids.size).toBe(2);
+		expect(ids.has(1)).toBe(false);
+		// The same packet keeps one id across its legs and stays, and the low bits a painter hashes are unchanged.
+		expect(mounted.stays[0].id).toBe(mounted.legs[0].id);
+		expect(mounted.legs[0].id | 0).toBe(1);
+	});
+
+	it('reads a floor on a board that names and draws its machines differently', () => {
+		const mounted = new MountedTraffic(), view = bay();
+		view.stay(read(3), 'hidden', 150, 150, 160);
+		mounted.begin();
+		mounted.add(view, 'bay/', 0, { since: 0, at: 0, scale: 1 }, {
+			node: id => id === 'hidden' ? undefined : id === 'db' ? 'writer' : id,
+			between: () => ['pool'],
+		});
+		// A crossing through a machine the board draws in between is split evenly; a reply runs it backwards.
+		expect(mounted.legs.map(leg => [leg.cable, leg.t0, leg.t1, leg.reply])).toEqual([
+			['bay/app>bay/pool', 100, 102, false],
+			['bay/pool>bay/writer', 102, 104, false],
+			['bay/pool>bay/writer', 140, 142, true],
+			['bay/app>bay/pool', 142, 144, true],
+		]);
+		expect(new Set(mounted.stays.map(stay => stay.node))).toEqual(new Set(['bay/writer']));
+	});
+
+	it('starts each assembly afresh and reuses its entries', () => {
+		const mounted = new MountedTraffic();
+		mounted.begin();
+		mounted.add(bay(), 'bay/', 0, { since: 0, at: 0, scale: 1 });
+		const first = mounted.legs[0];
+		mounted.begin();
+		expect([mounted.legs.length, mounted.stays.length, mounted.now]).toEqual([0, 0, 0]);
+		mounted.add(bay(), 'other/', 0, { since: 0, at: 0, scale: 1 });
+		expect(mounted.legs).toContain(first);
+		expect(first.from).toBe('other/app');
+	});
+
+	it('rides along with its host\'s live record', () => {
+		const host = new Traffic(), mounted = new MountedTraffic();
+		const view = withMounted(host, [mounted]);
+		host.leg(read(9), 'a', 'b', 0, 4);
+		host.advance(50);
+		expect([view.legs.length, view.now, view.mounted]).toEqual([1, 50, [mounted]]);
+		expect(view.legs).toBe(host.legs);
 	});
 });
+

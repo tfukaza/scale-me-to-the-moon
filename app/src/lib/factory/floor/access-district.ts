@@ -17,6 +17,7 @@ export class AccessDistrict implements FloorTrial {
 	get time() { return this.session.time; }
 	get flow() { return this.session.flow; }
 	get replyFlow() { return this.session.replyFlow; }
+	get traffic() { return this.session.traffic; }
 	tick() { this.session.tick(); }
 	queue() { return 0; }
 	condition() { return ''; }

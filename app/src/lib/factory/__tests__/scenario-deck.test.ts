@@ -9,6 +9,7 @@ import { serviceBays } from '../floor/http-district';
 import { contracts } from '../scaling';
 import { cases } from '../cases/catalog';
 import { clusterStartLabel } from '../floor/cluster-district';
+import type { TrafficView } from '../../game/traffic';
 
 function floor() {
 	const world = new CityWorld();
@@ -284,3 +285,91 @@ describe('populated Everything Floor', () => {
 		expect(world.save()).toEqual(saved);
 	});
 });
+
+describe('the racks\' packets on the Everything Floor', () => {
+	/** A floor that has played `seconds`, each ending with a step of every rack. */
+	function played(seconds: number) {
+		const deck = new ScenarioDeck(), world = fitScenarioDeck(new CityWorld(), deck);
+		for (let second = 0; second < seconds; second++) {
+			world.tick();
+			deck.tick(world);
+		}
+		return { world, deck };
+	}
+	const of = (view: TrafficView, bay: string) => view.legs.filter(leg => leg.from.startsWith(bay + '/'));
+
+	it('plays each rack\'s own record on the cables and machines the city draws for it, over the second that follows', () => {
+		const { world, deck } = played(8);
+		const scene = cityMap(world, deck), view = scene.sim.traffic;
+		expect(view.legs).toBe(world.packets.legs);
+		const [racks] = view.mounted!;
+		const cables = new Set(scene.board.links.map(([a, b]) => a + '>' + b)), machines = new Set(scene.board.nodes.map(node => node.id));
+		expect(racks.legs.length).toBeGreaterThan(1000);
+		for (const leg of racks.legs) expect(cables.has(leg.cable), leg.cable).toBe(true);
+		for (const stay of racks.stays) expect(machines.has(stay.node), stay.node).toBe(true);
+		// The step a rack played when the city's second ended is shown from that moment on.
+		const catalog = of(racks, 'catalog');
+		expect(catalog.length).toBeGreaterThan(100);
+		expect(Math.min(...catalog.map(leg => leg.t1))).toBeGreaterThanOrEqual(world.now);
+		const within = catalog.filter(leg => leg.t0 >= world.now && leg.t0 < world.now + 1000);
+		expect(within.length / catalog.length).toBeGreaterThan(0.9);
+		// A rack whose step covers a tenth of a second plays it over the city's whole second.
+		const exchange = of(racks, 'link-exchange');
+		expect(Math.max(...exchange.map(leg => leg.t0)) - world.now).toBeGreaterThan(500);
+	});
+
+	it('copies the records only when a rack has stepped, restarted or been edited', () => {
+		const { world, deck } = played(5);
+		const first = deck.mounted(), entry = first.legs[0], count = first.legs.length;
+		expect(deck.mounted().legs[0]).toBe(entry);
+		expect(cityMap(world, deck).sim.traffic.mounted![0].legs).toHaveLength(count);
+		// A restarted rack has nothing to show until it steps again; the others play on.
+		deck.byId.get('catalog')!.restart();
+		const after = deck.mounted();
+		expect(of(after, 'catalog')).toHaveLength(0);
+		expect(of(after, 'blog').length).toBeGreaterThan(0);
+		// So has a rack whose setting rebuilt its trial.
+		const exchange = deck.byId.get('link-exchange')!;
+		expect(of(after, 'link-exchange').length).toBeGreaterThan(0);
+		expect(exchange.apply({ at: exchange.save.ticks, node: '', label: 'Database engine', value: 'Indexed SQL' })).toBe(true);
+		expect(of(deck.mounted(), 'link-exchange')).toHaveLength(0);
+		world.tick();
+		deck.tick(world);
+		expect(of(deck.mounted(), 'catalog').length).toBeGreaterThan(0);
+		expect(of(deck.mounted(), 'link-exchange').length).toBeGreaterThan(0);
+	});
+
+	it('shows nothing for racks that did not step: a site that is offline, a cluster not yet started', () => {
+		const { world, deck } = played(4);
+		expect(of(deck.mounted(), 'deployment')).toHaveLength(0);
+		world.s.layout.sites[0].online = false;
+		world.tick();
+		deck.tick(world);
+		expect(deck.mounted().legs).toHaveLength(0);
+		expect(deck.mounted().stays).toHaveLength(0);
+	});
+
+	it('reads the compute, incident and render bays on the boards drawn for them', () => {
+		const { world, deck } = played(14);
+		const racks = deck.mounted();
+		const cablesOf = (bay: string) => new Set(of(racks, bay).map(leg => leg.cable));
+		// Kubernetes: visitors reach the Pods through the Service, and the Pods their stores through the pool.
+		const readers = [...cablesOf('readers')].map(cable => cable.replaceAll('readers/', '')).sort();
+		expect(readers).toEqual(expect.arrayContaining(['clients>service', 'service>app-host', 'app-host>storage']));
+		expect(readers.filter(cable => cable.startsWith('storage>')).length).toBeGreaterThan(0);
+		expect(readers.every(cable => /^(clients>service|service>app-host|app-host>storage|storage>(writer|reader-\d))$/.test(cable))).toBe(true);
+		const service = of(racks, 'readers').filter(leg => !leg.reply && leg.cable.endsWith('/service'))[0];
+		const pod = of(racks, 'readers').find(leg => leg.id === service.id && !leg.reply && leg.from.endsWith('/service'))!;
+		expect(pod.t0).toBe(service.t1);
+		// Films wait at the upload queue and render on the workers.
+		const render = new Set(racks.stays.filter(stay => stay.node.startsWith('render/')).map(stay => stay.node));
+		expect([...render]).toEqual(expect.arrayContaining(['render/queue', 'render/worker-1']));
+		expect([...render].every(node => /^render\/(queue|worker-\d)$/.test(node))).toBe(true);
+		// An incident's requests show at the first monitor of the part that holds them.
+		const shown = new Set(racks.stays.filter(stay => stay.node.startsWith('objects/')).map(stay => stay.node));
+		expect(shown.size).toBeGreaterThan(0);
+		for (const node of shown) expect(deck.byId.get('objects')!.trial.board.nodes.some(n => 'objects/' + n.id === node)).toBe(true);
+		expect(world.s.time).toBe(14);
+	});
+});
+

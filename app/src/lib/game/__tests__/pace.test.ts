@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { idlePace, jobTiming, PaceClock, trafficAhead, webTiming } from '../pace';
-import { Traffic } from '../traffic';
+import { Traffic, withMounted } from '../traffic';
 
 describe('PaceClock', () => {
 	it('plays busy floors at pace × speed and remembers the previous frame', () => {
@@ -46,5 +46,12 @@ describe('PaceClock', () => {
 		expect(trafficAhead(t, 15)).toBe(false);
 		t.stay({ id: 1, kind: 'read' }, 'b', 14, 14, 40);
 		expect(trafficAhead(t, 30)).toBe(true);
+	});
+
+	it('counts the traffic of floors mounted on the floor', () => {
+		const host = new Traffic(), bay = new Traffic();
+		bay.leg({ id: 1, kind: 'read' }, 'a', 'b', 100, 104);
+		expect(trafficAhead(withMounted(host, [bay]), 50)).toBe(true);
+		expect(trafficAhead(withMounted(host, [bay]), 105)).toBe(false);
 	});
 });

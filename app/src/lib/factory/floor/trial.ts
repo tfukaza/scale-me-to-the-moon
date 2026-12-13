@@ -1,4 +1,5 @@
 import type { Board, Kind, Machine } from '../topology';
+import type { MountNames, TrafficView } from '../../game/traffic';
 import { cacheLifetimeLabel, cacheLifetimes } from '../cache-policy';
 
 export interface FloorStat {
@@ -40,6 +41,10 @@ export interface FloorTrial {
 	readonly palette?: readonly Kind[];
 	readonly flow: ReadonlyMap<string, number>;
 	readonly replyFlow?: ReadonlyMap<string, number>;
+	/** Every packet of the trial on its own clock, for the floor that hosts it to play. */
+	readonly traffic?: TrafficView;
+	/** How that record reads on `board`, when the model names its machines differently. */
+	readonly trafficNames?: MountNames;
 	readonly downLink?: string | null;
 	queue(node: Machine): number;
 	condition(id: string): string;

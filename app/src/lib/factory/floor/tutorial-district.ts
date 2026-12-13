@@ -26,6 +26,9 @@ export class TutorialDistrict implements FloorTrial {
 	get replyFlow() {
 		return this.sim.replyFlow;
 	}
+	get traffic() {
+		return this.sim.traffic;
+	}
 	tick() {
 		this.lesson.tick(this.sim);
 	}

@@ -3,6 +3,7 @@ import type { ServiceArt } from '../service-art';
 import { equipment, mismatch, type Role } from './network';
 import type { CityWorld } from './world';
 import type { Board, Connection, Machine } from '../topology';
+import { withMounted, type TrafficView } from '../../game/traffic';
 
 export const cityArt: Partial<Record<Role, ServiceArt>> = {
 	uplink: 'dish',
@@ -71,13 +72,15 @@ export function cityMap(world: CityWorld, deck?: ScenarioDeck) {
 		if (replies) replyFlow.set(key, replies);
 	}
 	const racks = deck?.project(board, layout.sites[0], flow, replyFlow);
+	// The racks' packets play on the same clock as the city's own.
+	const traffic: TrafficView = deck ? withMounted(world.packets, [deck.mounted()]) : world.packets;
 	return {
 		activeCables: new Set([...flow.keys(), ...replyFlow.keys()]).size,
 		board,
 		sim: {
 			flow,
 			replyFlow,
-			traffic: world.packets,
+			traffic,
 			queue(n: Machine) {
 				return world.s.objects[n.id]?.jobs.length ?? 0;
 			},
