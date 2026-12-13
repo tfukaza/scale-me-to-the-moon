@@ -2,7 +2,8 @@ import { nextRandomState } from '../game/world';
 import { IntervalSystems, type RunEvidence } from '../game/runtime';
 import { CustomerMonitor } from './monitor';
 import { DISPLAY_TIME_SCALE } from '../game/runtime';
-import { DatabaseDisk, FieldStore } from './field-db/storage';
+import { RowStore } from '../game/resources/rows';
+import { WorkLanes } from '../game/resources/lanes';
 import { messageHopMs, Traffic, type Packet } from '../game/traffic';
 import { linkIndexDef, linkQuery, keepNewest, otherGroup, partitions, preset, type LinkLayout, type LinkRecord } from './link-index';
 import { countMetric, timingMetrics, type Scorecard } from './scorecard';
@@ -35,12 +36,12 @@ export function openingCatalog() {
 }
 export class LinkExchange {
 	readonly layout: Readonly<LinkLayout>;
-	private readonly store: FieldStore<LinkRecord>;
+	private readonly store: RowStore<LinkRecord>;
 	private readonly catalog = new Map<string, LinkRecord>();
 	private readonly latest = new Map<string, LinkRecord[]>();
 	/** Every request as it crosses the floor, in displayed milliseconds. */
 	readonly traffic = new Traffic();
-	private readonly disk = new DatabaseDisk(this.traffic, () => this.now / DISPLAY_TIME_SCALE);
+	private readonly disk = new WorkLanes(partitions.map(p => 'p' + p), 'store', this.traffic, () => this.now / DISPLAY_TIME_SCALE);
 	/** The request being offered; reads and writes it starts carry it. */
 	private current: Packet = { id: 0, kind: 'read' };
 	private packets = 0;
@@ -84,7 +85,7 @@ export class LinkExchange {
 		this.runtime.install(() => this.disk.step(this.layout.capacity === 'Expanded' ? 12 : 5));
 		this.layout = { ...layout };
 		this.rng = seed;
-		this.store = new FieldStore(linkIndexDef(layout.group, layout),
+		this.store = new RowStore(linkIndexDef(layout.group, layout),
 			layout.secondary ? linkIndexDef(otherGroup(layout.group), layout) : undefined);
 		for (const row of initial) {
 			this.commit(row);
@@ -205,7 +206,7 @@ export class LinkExchange {
 	get time() { return this.now / second; }
 	get done() { return this.time >= waveSeconds; }
 	get cost() { return layoutCost(this.layout); }
-	queue(index: number) { return this.disk.queue(index); }
+	queue(index: number) { return this.disk.depth(index); }
 	tick() {
 		if (this.done) return;
 		this.missedExamples.clear();

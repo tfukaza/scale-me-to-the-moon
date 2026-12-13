@@ -1,5 +1,5 @@
 import type { Arrival, DatabaseScenario, Expected, Slot, Wave } from './rules';
-import type { Row } from './storage';
+import type { Row } from '../../game/resources/rows';
 
 const accepted: Expected = { status: 'accepted' }, declined: Expected = { status: 'declined' };
 function request(at: number, id: string, op: string, input: Row, expect: Expected, incident: string): Arrival {

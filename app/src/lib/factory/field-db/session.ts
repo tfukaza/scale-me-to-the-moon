@@ -1,12 +1,15 @@
-import { createWorld } from '../../game/world';
-import { messageHopMs, Traffic, type Packet } from '../../game/traffic';
+import { Engine } from '../../game/engine/engine';
+import { messageHopMs, type Packet } from '../../game/traffic';
+import { WorkLanes } from '../../game/resources/lanes';
+import { LockTable } from '../../game/resources/locks';
+import { partitions, RowStore, type Row, type Value } from '../../game/resources/rows';
 import { CustomerMonitor } from '../monitor';
-import { DISPLAY_TIME_SCALE } from '../../game/runtime';
-import { DatabaseDisk, FieldStore, partitions, type Row, type Value } from './storage';
 import { allows, defaults, field, operand, validate, type Arrival, type DatabaseScenario, type Expected,
 	type Mutation, type Page, type Settings } from './rules';
 
-const quantum = 10 * DISPLAY_TIME_SCALE;
+/** The disk does one round of work every ten milliseconds, five units per partition. */
+const quantum = 10;
+const diskBudget = 5;
 const deadline = 200;
 const commitOrder = '$commitOrder';
 interface Receipt extends Expected {
@@ -41,29 +44,30 @@ export class FieldSession {
 	private readonly affected = new Set<string>();
 	readonly settings: Settings;
 	readonly wave;
-	/** Every request as it crosses the floor, in displayed milliseconds. */
-	readonly traffic = new Traffic();
+	/**
+	 * The session's clock. Arrivals, reads, writes and replies are events at their exact milliseconds; the disk
+	 * does a round of work after everything else due at each tenth millisecond.
+	 */
+	private readonly engine: Engine<FieldEvent>;
+	/** Every request as it crosses the floor. */
+	get traffic() { return this.engine.traffic; }
 	get flow() { return this.traffic.flow; }
 	get replyFlow() { return this.traffic.replyFlow; }
 	private readonly packets = new Map<string, Packet>();
-	private readonly world = createWorld<null, FieldEvent, null>({
-		initial: () => null, view: () => null,
-		handle: (_, event) => this.dispatch(event),
-	}, 7143);
 	private readonly arrivals = new Map<string, Arrival>();
 	private readonly attempts = new Map<string, Attempt>();
-	private readonly disk = new DatabaseDisk(this.traffic, () => this.time);
-	private readonly store: FieldStore<Row>;
+	private readonly disk: WorkLanes;
+	private readonly store: RowStore<Row>;
 	private readonly customers = new Map<string, Customer>();
 	private readonly pages = new Map<string, ClientPage>();
 	private commitSequence = 0;
-	private readonly locks = new Map<string, string[]>();
+	/** One writer at a time per lock: a lock per key, or one for the whole store. */
+	private readonly locks = new LockTable<string>();
 	private readonly completed = new Set<string>();
 	private readonly waiting = new Map<string, string[]>();
 	private readonly receipts: Receipt[] = [];
 	private readonly bids = new Map<string, Receipt>();
 	readonly duration: number;
-	private get clock() { return this.world.timeMs; }
 	private stateErrors = 0;
 	private finalProblem = '';
 	constructor(readonly definition: DatabaseScenario, readonly stage = 0, settings = defaults(definition)) {
@@ -74,29 +78,36 @@ export class FieldSession {
 		}
 		this.wave = definition.waves[stage];
 		const id = definition.idField;
-		this.store = new FieldStore({ id, group: field(definition.group ?? id, this.settings), buckets: 1,
+		this.store = new RowStore({ id, group: field(definition.group ?? id, this.settings), buckets: 1,
 			order: definition.orderedSlot && this.settings[definition.orderedSlot] === 'off' ? [{ field: id }] : definition.order ?? [] });
 		for (const row of this.wave.initial) this.put(row);
 		let last = 0;
+		for (const a of this.wave.arrivals) last = Math.max(last, a.at);
+		this.duration = last + 2200;
+		this.engine = new Engine<FieldEvent>({
+			open: () => undefined,
+			close() {},
+			handle: (_at, event) => this.dispatch(event),
+		}, 7143, { durationMs: this.duration });
+		this.disk = new WorkLanes(partitions.map(p => 'p' + p), 'store', this.engine.traffic, () => this.engine.now);
 		for (const a of this.wave.arrivals) {
-			last = Math.max(last, a.at);
 			const logical = a.logicalId ?? a.id;
 			if (!this.customers.has(logical))
 				this.customers.set(logical, { op: a.op, first: Infinity, delivered: false, correct: true });
 			this.arrivals.set(a.id, a);
-			this.world.schedule(a.at * DISPLAY_TIME_SCALE, { kind: 'arrival', id: a.id });
+			this.engine.schedule(a.at, { kind: 'arrival', id: a.id });
 		}
-		this.duration = last + 2200;
-		this.world.schedule(0, { kind: 'disk' }, 'sample');
+		this.engine.schedule(0, { kind: 'disk' }, 'sample');
 	}
-	get time() { return this.clock / DISPLAY_TIME_SCALE; }
+	/** The simulated ms the session has played up to. */
+	get time() { return this.engine.now; }
 	get done() { return this.time >= this.duration; }
-	queue(p: number) { return this.disk.queue(p); }
-	private later(ms: number, event: FieldEvent) { this.world.schedule(this.clock + ms * DISPLAY_TIME_SCALE, event); }
+	queue(p: number) { return this.disk.depth(p); }
+	private later(ms: number, event: FieldEvent) { this.engine.schedule(this.time + ms, event); }
 	private dispatch(event: FieldEvent) {
 		if (event.kind === 'disk') {
-			this.disk.step(5);
-			if (this.time + 10 < this.duration) this.world.schedule(this.clock + quantum, event, 'sample');
+			this.disk.step(diskBudget);
+			if (this.time + quantum < this.duration) this.engine.schedule(this.time + quantum, event, 'sample');
 			return;
 		}
 		if (event.kind === 'arrival') {
@@ -132,9 +143,8 @@ export class FieldSession {
 	private release(id: string) {
 		const lock = this.attempts.get(id)?.lock;
 		if (!lock) return;
-		const next = this.locks.get(lock)!.shift();
-		if (next) this.later(10, { kind: 'read', id: next });
-		else this.locks.delete(lock);
+		const next = this.locks.release(lock);
+		if (next !== undefined) this.later(10, { kind: 'read', id: next });
 	}
 	private put(row: Row) {
 		this.store.seed({ ...row, [commitOrder]: ++this.commitSequence });
@@ -173,11 +183,8 @@ export class FieldSession {
 		const lock = queue === 'single' ? '*' : queue === 'perKey' ? JSON.stringify([key]) : undefined;
 		attempt.key = key;
 		attempt.lock = lock;
-		if (lock && this.locks.has(lock)) this.locks.get(lock)!.push(a.id);
-		else {
-			if (lock) this.locks.set(lock, []);
-			this.later(10, { kind: 'read', id: a.id });
-		}
+		// A request that finds its lock held waits in that lock's line and reads when its turn comes.
+		if (!lock || this.locks.acquire(lock, a.id)) this.later(10, { kind: 'read', id: a.id });
 	}
 	private readWrite(op: Mutation, a: Arrival, trace: Receipt, key: Value) {
 		const read = this.store.primary.get(key);
@@ -296,9 +303,7 @@ export class FieldSession {
 	}
 	tick(ms = 100) {
 		if (this.done) return;
-		const end = Math.min(this.duration, this.time + 10 * Math.ceil(ms / 10));
-		this.world.advanceBefore(end * DISPLAY_TIME_SCALE);
-		this.traffic.advance(this.time);
+		this.engine.advanceTo(this.time + quantum * Math.ceil(ms / quantum));
 		this.traffic.roll();
 		if (this.done) this.closeWave();
 	}

@@ -8,6 +8,8 @@
 	let gameConsole: GameShell;
 	import { onMount, untrack } from 'svelte';
 	import GameShell from '$lib/ui/GameShell.svelte';
+	import type { LiveModel } from '$lib/ui/pace-loop';
+	import { PaceClock } from '$lib/game/pace';
 	import MapView from './Map.svelte';
 	import AuctionClock from './AuctionClock.svelte';
 	import PixelIcon from './PixelIcon.svelte';
@@ -18,7 +20,7 @@
 	import { FieldSession } from './field-db/session';
 	import { winKey } from './field-db/scenarios';
 	import { defaults, expression, field, type DatabaseScenario } from './field-db/rules';
-	import type { Row } from './field-db/storage';
+	import type { Row } from '$lib/game/resources/rows';
 	import { countMetric, readScorecards, timingMetrics, type Scorecard } from './scorecard';
 	import { scenarioById, type GoalProgress } from './scenario-menu';
 
@@ -93,6 +95,7 @@
 	function replay() {
 
 		sim = sim.replay({ ...draft }); revision++;
+		pace.reset();
 		saveOpenedWave();
 		pinned = ''; offset = 0; ready = running = true;
 		if (selected === 'result') selected = 'store';
@@ -103,6 +106,7 @@
 		const following = sim.next();
 		if (!following) return;
 		sim = following; draft = { ...following.settings }; revision++;
+		pace.reset();
 		saveOpenedWave();
 		pinned = ''; offset = 0; selected = ''; running = true;
 	}
@@ -143,6 +147,30 @@
 		}
 	}
 
+	const pace = new PaceClock();
+	/**
+	 * The session plays on the shell's loop in real time: one simulated millisecond per real one at 1×, also
+	 * between requests, so the auction clock runs evenly. It moves in ten-millisecond rounds and plays every
+	 * round the playhead has entered.
+	 */
+	const live: LiveModel = {
+		active: () => ready && running && !sim.done,
+		pace: () => 1,
+		traffic: () => sim.traffic,
+		busy: () => true,
+		now: () => sim.time,
+		advance(target) {
+			if (target > sim.time) {
+				sim.tick(target - sim.time);
+				if (sim.done) {
+					finishWave();
+					if (!selected) selected = 'result';
+				}
+			}
+			return sim.time;
+		},
+		changed() { revision++; },
+	};
 	function* measure(_opener: HTMLButtonElement, recording: RunRecorder) {
 		const trial = sim.replay({ ...draft });
 		const practice = sim;
@@ -164,18 +192,10 @@
 			if (opened && Number.isInteger(opened.stage) && opened.stage >= 0 && opened.stage < definition.waves.length) {
 				sim = new FieldSession(definition, opened.stage, opened.settings);
 				draft = { ...sim.settings };
+				pace.reset();
 				revision++;
 			}
 		} catch { /* Start at the first wave when the saved rules cannot be used. */ }
-		const clock = setInterval(() => {
-			if (!ready || !running || sim.done) return;
-			sim.tick(speed * 100); revision++;
-			if (sim.done) {
-				finishWave();
-				if (!selected) selected = 'result';
-			}
-		}, 100);
-		return () => clearInterval(clock);
 	});
 	let map = $state<MapView>();
 </script>
@@ -189,7 +209,7 @@
 			inspectBid(target);
 		}}
 		{measure} measureHint="Run this wave with the selected database rules"
-		objective={sim.wave.objective + ' Return correct results and serve 95% of each request type within 200 ms.'} bind:running bind:speed time={(frame.time / 1000).toFixed(1) + ' s'} {stats} locked={frame.done}
+		objective={sim.wave.objective + ' Return correct results and serve 95% of each request type within 200 ms.'} bind:running bind:speed {live} clock={pace} measureClock={() => sim.time} time={(frame.time / 1000).toFixed(1) + ' s'} {stats} locked={frame.done}
 		service={!ready ? preparing : undefined} serviceAction={replay} dismiss={close}
 		controls="Press Ready to admit customers. Inspect the database to see individual requests and change the rule. Replay sends the same traffic.">
 		{#snippet runSetup(closeMenu)}
@@ -202,7 +222,7 @@
 		{/snippet}
 	</GameShell>
 	<main>
-		<MapView bind:this={map} dockCamera {board} sim={scene} {revision} paused={!ready || !running} {speed} placing={null} editable={false} followSelection={false} schematic
+		<MapView bind:this={map} dockCamera {board} sim={scene} {revision} clock={pace} paused={!ready || !running} {speed} placing={null} editable={false} followSelection={false} schematic
 			inspect={n => inspect(n.id)} selected={machine?.id ?? ''} put={noop} connect={noop} move={noop} cancel={noop}/>
 		{#if frame.done && card?.passed}{#key card}<ResultConfetti small={!last} />{/key}{/if}
 		<div class="wave"><PixelIcon name="Radio"/><span>{sim.stage + 1} / {definition.waves.length}</span>{name}</div>

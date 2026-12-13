@@ -1,5 +1,5 @@
-import { FieldIndex, hash, type Query, type IndexDef } from './field-db/storage';
-export { partitions } from './field-db/storage';
+import { RowIndex, hash, type Query, type IndexDef } from '../game/resources/rows';
+export { partitions } from '../game/resources/rows';
 export type StorageFamily = 'Key-value' | 'Indexed SQL';
 export const storageFamilyLabels: Record<StorageFamily, string> = {
 	'Key-value': 'Key-value (DynamoDB example)',
@@ -42,9 +42,9 @@ export function linkQuery(operation: 'Redirect' | 'Creator page', value: string)
 		: { field: 'creator', value, order: newestOrder, limit };
 }
 export class LinkIndex {
-	private readonly index: FieldIndex<LinkRecord>;
+	private readonly index: RowIndex<LinkRecord>;
 	constructor(readonly group: GroupKey, layout: Readonly<LinkLayout>) {
-		this.index = new FieldIndex(linkIndexDef(group, layout));
+		this.index = new RowIndex(linkIndexDef(group, layout));
 	}
 	partition(row: LinkRecord) { return this.index.partition(row); }
 	add(row: LinkRecord) { this.index.add(row); }

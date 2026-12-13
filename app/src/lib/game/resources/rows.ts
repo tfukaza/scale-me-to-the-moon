@@ -1,6 +1,4 @@
-import { messageHopMs, type Packet, type Traffic } from '../../game/traffic';
-
-// All partition work, including index maintenance, runs on this bounded wave's clock.
+/** The partitions a store spreads its rows over. Reads and writes cost work units on the partitions they touch. */
 export const partitions = [0, 1, 2, 3] as const;
 export type Value = string | number | boolean;
 export type Row = Record<string, Value>;
@@ -37,7 +35,12 @@ function compareRows<R extends Row>(a: R, b: R, order: readonly Order<R>[]) {
 	return 0;
 }
 
-export class FieldIndex<R extends Row> {
+/**
+ * One way a store keeps its rows findable: by id, and grouped and ordered for range reads. A read returns the
+ * rows found and a plan of the partitions it touched and the work each cost, so a layout's speed follows from
+ * how many rows it had to examine.
+ */
+export class RowIndex<R extends Row> {
 	private readonly records = new Map<Value, R>();
 	private readonly groups = new Map<Value, Map<number, R[]>>();
 	private readonly counts = partitions.map(() => 0);
@@ -129,64 +132,17 @@ export class FieldIndex<R extends Row> {
 	}
 }
 
-interface Job { remaining: number; finish: () => void }
-class WorkQueue {
-	private jobs: Job[] = [];
-	private head = 0;
-	get length() { return this.jobs.length - this.head; }
-	add(remaining: number, finish: () => void) { this.jobs.push({ remaining, finish }); }
-	serve(budget: number) {
-		while (this.length && budget > 0) {
-			const job = this.jobs[this.head];
-			const work = Math.min(job.remaining, budget);
-			job.remaining -= work;
-			budget -= work;
-			if (!job.remaining) { this.head++; job.finish(); }
-		}
-		if (this.head && this.head * 2 >= this.jobs.length) {
-			this.jobs.splice(0, this.head);
-			this.head = 0;
-		}
-		return budget;
-	}
-}
-
-export class DatabaseDisk {
-	private readonly lanes = partitions.map(() => ({ quick: new WorkQueue(), regular: new WorkQueue() }));
-	/** `traffic` records each piece of work as it crosses from the store to partition `pN` and waits there. */
-	constructor(private readonly traffic?: Traffic, private readonly now: () => number = () => 0) {}
-	queue(p: number) { return this.lanes[p].regular.length + this.lanes[p].quick.length; }
-	enqueue(p: number, work: number, quick: boolean, finish: () => void, packet?: Packet) {
-		const lane = this.lanes[p];
-		const traffic = this.traffic;
-		if (!traffic || !packet) {
-			(quick ? lane.quick : lane.regular).add(work, finish);
-			return;
-		}
-		const node = 'p' + p, at = this.now();
-		traffic.count('store>' + node);
-		traffic.leg(packet, 'store', node, at, at + messageHopMs);
-		const stay = traffic.stay(packet, node, at + messageHopMs, Infinity, Infinity);
-		(quick ? lane.quick : lane.regular).add(work, () => {
-			const done = this.now();
-			traffic.settle(stay, stay.arrive, done);
-			traffic.countReply('store>' + node);
-			traffic.leg(packet, 'store', node, done, done + messageHopMs, true);
-			finish();
-		});
-	}
-	step(budget: number) {
-		for (const lane of this.lanes) lane.regular.serve(lane.quick.serve(budget));
-	}
-}
-
-// Calling commit once publishes all of the fields of a row together.
-export class FieldStore<R extends Row> {
-	readonly primary: FieldIndex<R>;
-	readonly secondary?: FieldIndex<R>;
+/**
+ * Rows behind a primary index and an optional second lookup. Every table of rows in the game is one of these.
+ * A write publishes all the fields of a row together; a second lookup is maintained in the same write, or
+ * afterwards when the store acknowledges first and indexes later.
+ */
+export class RowStore<R extends Row> {
+	readonly primary: RowIndex<R>;
+	readonly secondary?: RowIndex<R>;
 	constructor(primary: IndexDef<R>, secondary?: IndexDef<R>) {
-		this.primary = new FieldIndex(primary);
-		if (secondary) this.secondary = new FieldIndex(secondary);
+		this.primary = new RowIndex(primary);
+		if (secondary) this.secondary = new RowIndex(secondary);
 	}
 	seed(row: R) { this.primary.add(row); this.secondary?.add(row); }
 	read(query: Query<R>) {

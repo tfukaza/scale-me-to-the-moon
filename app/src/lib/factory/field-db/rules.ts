@@ -1,4 +1,4 @@
-import type { Row, Value, Order } from './storage';
+import type { Row, Value, Order } from '../../game/resources/rows';
 
 export type Fields = Record<string, 'string' | 'number' | 'boolean'>;
 export type Settings = Record<string, string>;
