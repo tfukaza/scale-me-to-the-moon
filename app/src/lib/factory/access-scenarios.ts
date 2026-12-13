@@ -60,6 +60,8 @@ export const accessRuleLabels: Record<AccessRule, string> = {
 };
 
 const allRules = Object.keys(accessRuleLabels) as AccessRule[];
+/** The rule a setting names, for levels whose controls show the rule's label. */
+export const accessRuleByLabel: ReadonlyMap<string, AccessRule> = new Map(allRules.map(rule => [accessRuleLabels[rule], rule]));
 
 const guest: AccessIdentity = { id: 'guest', authentication: 'anonymous', roles: [] };
 const ada: AccessIdentity = { id: 'ada', authentication: 'authenticated', roles: ['merchant'] };

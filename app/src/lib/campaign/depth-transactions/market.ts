@@ -1,6 +1,8 @@
 import type { Installation, Installed } from '../equipment';
-import { Traffic } from '../../game/traffic';
+import { Engine } from '../../game/engine/engine';
+import { evaluateAccess, type AccessIdentity } from '../../game/resources/policy';
 import type { RunEvidence, RunVisual } from '../../game/runtime';
+import { accessRuleByLabel } from '../../factory/access-scenarios';
 import type { SimulationComponent } from '../runtime';
 import { missingPath } from '../simulation-profile';
 import { InstalledGraph, recipeControl } from '../workshop-design';
@@ -51,12 +53,18 @@ interface ListingTrial {
 	admittedOwner: string;
 	admitted: boolean;
 }
+/** Who sends the market's requests. Ada and Bo are signed-in merchants; the guest has no session. */
+const people: Readonly<Record<string, AccessIdentity>> = {
+	Guest: { id: 'Guest', authentication: 'anonymous', roles: [] },
+	Ada: { id: 'Ada', authentication: 'authenticated', roles: ['merchant'] },
+	Bo: { id: 'Bo', authentication: 'authenticated', roles: ['merchant'] },
+};
+/** Whether the rule the application's setting names lets `actor` through, for a listing `owner` holds. */
 function permitted(rule: string, actor: string, owner: string) {
-	if (rule === 'Anyone') return true;
-	if (rule === 'Nobody' || actor === 'Guest') return false;
-	if (rule === 'Listing owner') return actor === owner;
-	return rule === 'Merchants' || rule === 'Signed-in users';
+	return evaluateAccess(accessRuleByLabel.get(rule) ?? 'deny', people[actor], owner) === 'allowed';
 }
+/** A scripted request goes out on every public route each half second. */
+const stepMs = 500;
 
 export function market(board: Installation, transfer: boolean): SimulationComponent<string> {
 	const paths = new InstalledGraph(board);
@@ -66,9 +74,17 @@ export function market(board: Installation, transfer: boolean): SimulationCompon
 		route, store: paths.downstream(route.app, 'db'), owner: 'Ada', title: 'Moon mug', admittedOwner: '', admitted: false,
 	}));
 	const rows: MarketReply[] = [];
-	let completed = 0;
-	const traffic = new Traffic();
-	let now = 0, sent = 0;
+	const script = transfer ? 8 : 2;
+	/** The level's clock: each half second opens with the next scripted request on every public route. */
+	const engine: Engine<never> = new Engine<never>({
+		open(index) {
+			if (index < script) for (const trial of trials) advance(trial, index);
+			return undefined;
+		},
+		close() { engine.traffic.roll(); },
+		handle() {},
+	}, 7143, { intervalMs: stepMs });
+	const traffic = engine.traffic;
 	function reply(t: ListingTrial, request: string, actor: string, expected: number, actual: number, admittedOwner = t.owner, issue = '') {
 		const hops = t.route.hops;
 		const blockedIndex = request.includes('/staff') && t.route.filtered
@@ -78,8 +94,8 @@ export function market(board: Installation, transfer: boolean): SimulationCompon
 		const path = hops.slice(0, end);
 		if (transfer && actual !== 503 && !request.includes('/staff') && t.store) path.push(t.store.id);
 		// Requests in one step leave a little apart so each can be followed.
-		const id = ++sent;
-		traffic.trip({ id, kind: request.startsWith('GET') ? 'read' : 'edit' }, path, now + (id % 8) * 40);
+		const id = engine.allocateId();
+		traffic.trip({ id, kind: request.startsWith('GET') ? 'read' : 'edit' }, path, engine.now + (id % 8) * 40);
 		rows.push({ request, actor, path: hops.slice(0, end).join(' → '), admittedOwner, commitOwner: t.owner,
 			actual, expected, listing: t.title, outcome: issue || (actual === expected ? 'Met' : 'Wrong reply') });
 	}
@@ -126,13 +142,7 @@ export function market(board: Installation, transfer: boolean): SimulationCompon
 		}
 	}
 	return {
-		apply() {}, step(time) {
-			now = time;
-			const end = Math.min(transfer ? 8 : 2, Math.floor(time / 500) + 1);
-			while (completed < end) { for (const trial of trials) advance(trial, completed); completed++; }
-			traffic.advance(time);
-			traffic.roll();
-		},
+		apply() {}, step(time) { engine.advanceTo(time + stepMs); },
 		floor: () => ({ board, flow: traffic.flow, replyFlow: traffic.replyFlow, traffic, condition: () => '', queue: () => 0 }),
 		metrics() {
 			const bad = rows.filter(row => row.outcome !== 'Met');
