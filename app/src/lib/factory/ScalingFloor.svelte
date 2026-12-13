@@ -14,6 +14,7 @@
 		database,
 		running,
 		speed,
+		clock,
 		drawing,
 		select,
 		place,
@@ -23,6 +24,8 @@
 		database: boolean;
 		running: boolean;
 		speed: number;
+		/** The simulated time the floor plays packets at, when the host paces it. Defaults to the trial's own clock. */
+		clock?: { readonly playhead: number; readonly previous: number };
 		drawing: Group | null;
 		select: (group: Group) => void;
 		place: (group: Group, slots: number) => void;
@@ -78,7 +81,7 @@
 				else wire('apps>' + id, [storage, { x: storage.x, y: pos.y }, pos], c.requests, c.replies);
 			}
 		}
-		return { nodes, routes, flow, replyFlow, traffic: snap.traffic, frame: { left: 0, top: 0, width, height }, speed, paused: !running };
+		return { nodes, routes, flow, replyFlow, traffic: snap.traffic, clock, frame: { left: 0, top: 0, width, height }, speed, paused: !running };
 	});
 	onMount(() => {
 		const controller = new AbortController();

@@ -1,12 +1,13 @@
 <script lang="ts">
 	import GameShell from '$lib/ui/GameShell.svelte';
+	import type { LiveModel } from '$lib/ui/pace-loop';
+	import { PaceClock } from '$lib/game/pace';
 	import PracticeTraffic from '$lib/measure/PracticeTraffic.svelte';
 	import GameWindow from '$lib/ui/GameWindow.svelte';
 	import MeasurementResult from '$lib/measure/MeasurementResult.svelte';
 	import { MonitorTransitions, type RunRecorder, type RunLog } from '$lib/measure/run';
 	import { finishRun } from '$lib/factory/finish-run';
 	import { pixelDensity } from '$lib/factory/pixel-density';
-	import { onMount } from 'svelte';
 	import PixelIcon from '$lib/factory/PixelIcon.svelte';
 	import ScalingFloor from '$lib/factory/ScalingFloor.svelte';
 	import { countMetric, goalReading, histogramMetrics, type Scorecard } from '$lib/factory/scorecard';
@@ -43,6 +44,7 @@
 		running = false;
 		drawing = null;
 		trial = new ScalingTrial(contract, $state.snapshot(policy));
+		pace.reset();
 		snap = trial.snapshot();
 		attempt = undefined;
 	}
@@ -74,9 +76,34 @@
 			snap = trial.snapshot();
 		}
 	}
+	const pace = new PaceClock();
+	/**
+	 * The trial plays on the shell's loop at one simulated second per real second at 1×: a second's requests exist
+	 * as the playhead enters it, so the floor shows them crossing, and the second is settled as the playhead leaves it.
+	 */
+	const live: LiveModel = {
+		active: () => running && !snap.done,
+		pace: () => 1,
+		traffic: () => trial.traffic,
+		busy: () => true,
+		now: () => trial.now,
+		advance(target) {
+			const seconds = trial.time;
+			trial.advanceTo(target);
+			if (trial.time !== seconds) settle();
+			return trial.now;
+		},
+		changed() {},
+	};
+	/** Plays to the end of the current second. */
 	function tick() { step(); }
 	function step(log?: RunLog) {
 		if (!trial.snapshot().done) trial.tick();
+		pace.reset(trial.now);
+		settle(log);
+	}
+	/** Reads the trial after a second has ended and records the result when it was the last. */
+	function settle(log?: RunLog) {
 		snap = trial.snapshot();
 		if (!snap.done) return;
 		running = false;
@@ -130,19 +157,13 @@
 		drawing = null;
 		running = !running;
 	}
-	onMount(() => {
-		const timer = window.setInterval(() => {
-			if (running) for (let i = 0; i < speed && !snap.done; i++) tick();
-		}, 1000);
-		return () => clearInterval(timer);
-	});
 </script>
 
 <svelte:head><title>Front-page feature · Scaling workshop</title></svelte:head>
 <div class="game-session" use:pixelDensity>
 	<GameShell title={info.name} mode="Scaling workshop" state={running ? 'Simulating' : 'Paused'}
 		objective={info.brief} controls="Inspect the deployment to tune its capacity, then measure the crowd."
-		time={snap.time + ' / ' + duration + ' s'} bind:running bind:speed speeds={[1, 4, 10]} locked={snap.done} {toggle}
+		time={snap.time + ' / ' + duration + ' s'} bind:running bind:speed speeds={[1, 4, 10]} {live} clock={pace} measureClock={() => trial.now} locked={snap.done} {toggle}
 		factoryDock={{ build: editable ? () => { policyOpen = true; } : undefined,
 			result: attempt ? () => { trend = true; } : undefined }}
 		monitor={snap.monitor} inspectMonitor={() => { monitorOpen = true; }}
@@ -171,6 +192,7 @@
 					{database}
 					{speed}
 					{running}
+					clock={pace}
 					{drawing}
 					select={(g) => {
 						selected = g;

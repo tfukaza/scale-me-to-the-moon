@@ -152,3 +152,62 @@ it('locks the reservation from the start of traffic until the close', () => {
 	p.committed = 0;
 	expect(run(trial)).toMatchObject({ cost: 6, commitment: 6, reserved: 1, burst: 0 });
 });
+
+describe('the trial clock', () => {
+	const reading = (trial: ScalingTrial) => {
+		const { traffic, monitor, ...snap } = trial.snapshot();
+		return { snap, monitor: monitor.history.length, legs: traffic.legs.length };
+	};
+
+	it('gives the same run whether it is played by the second or in small steps', () => {
+		for (const contract of ['feature', 'readers'] as const) {
+			const policy = initialPolicy(contract);
+			policy.app = { columns: 1, rows: 4, minimum: 1, maximum: 4, auto: true };
+			const bySecond = new ScalingTrial(contract, structuredClone(policy)), fine = new ScalingTrial(contract, structuredClone(policy));
+			for (let at = 1; at <= duration; at++) {
+				bySecond.tick();
+				for (let ms = (at - 1) * 1000 + 7; ms < at * 1000; ms += 331) fine.advanceTo(ms);
+				fine.advanceTo(at * 1000);
+				expect(reading(fine)).toEqual(reading(bySecond));
+			}
+			expect(fine.snapshot().done).toBe(true);
+		}
+	});
+
+	it('opens a second as the clock enters it and settles it as the clock reaches its end', () => {
+		const trial = new ScalingTrial('feature', initialPolicy('feature'));
+		trial.advanceTo(1);
+		// The first second's 42 readers have all been given their place, so the floor can show them crossing.
+		expect(trial.total).toBe(42);
+		expect(trial.time).toBe(0);
+		expect(trial.snapshot().monitor.history).toHaveLength(0);
+		trial.advanceTo(999);
+		expect(trial.total).toBe(42);
+		trial.advanceTo(1000);
+		expect(trial.time).toBe(1);
+		expect(trial.total).toBe(42);
+	});
+
+	it('counts what the player does during a second from the start of that second', () => {
+		const whole = new ScalingTrial('feature', { ...initialPolicy('feature'), app: { columns: 1, rows: 3, minimum: 1, maximum: 3, auto: false } });
+		const mid = new ScalingTrial('feature', { ...initialPolicy('feature'), app: { columns: 1, rows: 3, minimum: 1, maximum: 3, auto: false } });
+		run(whole, 3);
+		whole.addCopy();
+		mid.advanceTo(3600);
+		mid.addCopy();
+		expect(mid.changes).toEqual([{ at: 3, action: 'Started app copy' }]);
+		run(whole, 9);
+		while (mid.time < 9) mid.tick();
+		expect(mid.snapshot().apps).toEqual(whole.snapshot().apps);
+		expect(mid.snapshot().apps.map(copy => copy.phase)).toEqual(['ready', 'ready']);
+	});
+
+	it('stops at the end of the contract', () => {
+		const trial = new ScalingTrial('feature', initialPolicy('feature'));
+		trial.advanceTo(90_000);
+		expect(trial.now).toBe(60_000);
+		expect(trial.snapshot().done).toBe(true);
+		trial.tick();
+		expect(trial.time).toBe(duration);
+	});
+});
