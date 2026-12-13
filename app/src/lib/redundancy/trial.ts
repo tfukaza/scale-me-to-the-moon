@@ -1,5 +1,4 @@
 import { Traffic } from '../game/traffic';
-import { SecondSlices } from '../game/second-slices';
 import { reserveService, type Processor } from '../factory/machine-service';
 import { RequestLinks, type RequestLink } from '../factory/request-links';
 import { RequestPath, type WebEvent, type Hop } from '../factory/request-path';
@@ -100,7 +99,10 @@ type TrialEvent = WebEvent
 	| { kind: 'offer'; write: boolean }
 	| { kind: 'ingress'; trace: Trace; to: string }
 	| { kind: 'copy'; copy: ReplicaCopy }
-	| { kind: 'confirm'; trace: Trace; confirmation: WriteConfirmation };
+	| { kind: 'confirm'; trace: Trace; confirmation: WriteConfirmation }
+	/** A simulated second begins, and the one that began at `sec` ends. */
+	| { kind: 'open' }
+	| { kind: 'close'; sec: number };
 
 export interface Sample {
 	path: string[];
@@ -135,18 +137,6 @@ export class RedundancyTrial {
 	readonly traffic = new Traffic();
 	get flow() { return this.traffic.flow; }
 	get replyFlow() { return this.traffic.replyFlow; }
-	private readonly seconds = new SecondSlices({
-		now: () => this.world.timeMs,
-		open: sec => this.second(sec),
-		advanceBefore: until => {
-			this.world.advanceBefore(until);
-			this.traffic.advance(until);
-		},
-		close: sec => {
-			this.traffic.roll();
-			this.observeBoundary(sec + 1);
-		},
-	});
 	readonly events: string[] = [];
 	readonly journal: import('../measure/run').RunEvent[] = [];
 	private readonly graph: Connections;
@@ -179,6 +169,7 @@ export class RedundancyTrial {
 			handle: (_, event, world) => this.dispatch(event, world.timeMs),
 			view: () => this.snapshot(),
 		}, seed);
+		this.world.apply({ kind: 'open' });
 		this.graph = new Connections(design.board);
 		this.fibers = design.board.nodes.filter((n) => n.kind === 'client');
 		this.storage = new Publication(
@@ -223,11 +214,17 @@ export class RedundancyTrial {
 	/** Simulates the rest of the current second. */
 	step() {
 		if (this.done) return;
-		this.seconds.advanceTo((this.time + 1) * 1000);
+		this.advanceTo((this.time + 1) * 1000);
 	}
-	/** Simulates up to `until` ms, possibly stopping inside a second. */
+	/**
+	 * Simulates up to `until` ms, possibly stopping inside a second. A second that ends exactly there is closed
+	 * and the next has not begun.
+	 */
 	advanceTo(until: number) {
-		this.seconds.advanceTo(Math.min(until, finishAt * 1000));
+		const stop = Math.min(until, finishAt * 1000);
+		if (stop <= this.world.timeMs) return;
+		this.world.advanceBefore(stop);
+		this.traffic.advance(stop);
 	}
 	finish() {
 		while (!this.done) this.step();
@@ -434,6 +431,16 @@ export class RedundancyTrial {
 	}
 	private dispatch(event: TrialEvent, at: number) {
 		switch (event.kind) {
+			case 'open': {
+				const sec = this.time;
+				this.second(sec);
+				return this.world.schedule((sec + 1) * 1000, { kind: 'close', sec }, 'boundary');
+			}
+			case 'close':
+				this.traffic.advance(at);
+				this.traffic.roll();
+				this.observeBoundary(event.sec + 1);
+				return this.world.apply({ kind: 'open' });
 			case 'offer': return this.offer(at, event.write);
 			case 'ingress': return this.forward(event.trace, this.graph.machine(event.to)!, at,
 				{ node: event.to, role: 'web', reason: 'Public fiber' });

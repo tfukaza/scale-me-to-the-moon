@@ -9,13 +9,12 @@ import { webStation } from '../game/stations';
 import { RequestLinks } from './request-links';
 import { createWorld } from '../game/world';
 import { Traffic } from '../game/traffic';
-import { SecondSlices } from '../game/second-slices';
 import { audienceRow, newService, RecentAudience, restoreService, sampleService, serviceHealth, type ServiceRecord } from './service';
 import { Records, newStorage } from './records';
 import { eligibleSurgeTargets, faultOnsets, surgeLength, Surges, type ForecastFault } from './surges';
 import { CustomerMonitor } from './monitor';
 import { AvailabilityMonitor, MonitorTransitions, type RunEvent } from '../measure/run';
-import { inWindow } from './incidents';
+import { inWindow, type Incident } from './incidents';
 import { Connections } from './connections';
 import type { PublicIngress } from './public-ingress';
 import { isPooler, serviceCapacity, hourly, type Board, type Machine, type Offer } from './topology';
@@ -28,7 +27,12 @@ const maxQueueWaitMs = 2000;
 type Scheduled = WebEvent
 	| { kind: 'start'; op: Trace['kind']; key: number; manual?: boolean; expected?: number; dataset?: string; headline?: string; probeAt?: number; token?: string; audienceAt?: number }
 	| { kind: 'ingress'; trace: Trace; id: string }
-	| { kind: 'failed'; trace: Trace };
+	| { kind: 'failed'; trace: Trace }
+	/** A simulated second begins: its arrivals are scheduled and the routes in force are rebuilt from the board. */
+	| { kind: 'open' }
+	/** The second that began at `sec` ends. It carries what that second was opened with, so a save inside it is complete. */
+	| SecondEnd;
+interface SecondEnd { kind: 'close'; sec: number; count: number; offset: number; event: Incident | null }
 
 export interface FactoryWorkload {
 	readsPerSecond: () => number;
@@ -53,8 +57,6 @@ export class Factory {
 	get time() { return Math.floor(this.world.timeMs / 1000); }
 	/** The simulated clock in milliseconds. It can stand inside a second while the floor plays slowly. */
 	get now() { return this.world.timeMs; }
-	/** True between seconds, the only moments a checkpoint can be taken. */
-	get settled() { return this.seconds.settled; }
 	get arrivals() { return this.world.nextId - 1; }
 	reads = 0;
 	onTime = 0;
@@ -133,29 +135,20 @@ export class Factory {
 	get flow() { return this.traffic.flow; }
 	/** Replies carried on each cable in the last simulated second. */
 	get replyFlow() { return this.traffic.replyFlow; }
-	/** The second being simulated, while the clock is inside it. */
-	private opened?: { sec: number; count: number; offset: number; event: Factory['incident'] };
+	/** Whether the seconds that open during the current advance carry public traffic. */
 	private openTraffic: 'live' | 'manual' = 'live';
-	private readonly seconds = new SecondSlices({
-		now: () => this.world.timeMs,
-		open: () => this.openSecond(this.openTraffic),
-		advanceBefore: until => {
-			this.world.advanceBefore(until);
-			this.traffic.advance(until);
-		},
-		close: () => this.closeSecond(this.opened!),
-	});
+	private closedSeconds = 0;
 	private get states() { return this.world.data; }
 	private cacheCounters = new Map<string, CacheMeter>();
 	/** Edits each write-behind cache has acknowledged but not yet written to its database. */
 	private writeBuffers = new Map<string, WriteBuffer>();
-	/** Recent reader lookups per cache, for the floor's hit-ratio bar. Visual only, so not persisted. */
+	/** Recent reader lookups per cache, for the floor's hit-ratio bar. */
 	private cacheWindows = new Map<string, CacheWindow>();
 	/** Connection pools keyed `caller>database`: each app's own pool, or a PgBouncer's server pool. */
 	private pools = new Map<string, ConnectionPool>();
 	/** Backend connections each database holds open, summed over every pool that reaches it. */
 	private dbConnections = new Map<string, number>();
-	/** Recent queries per database, for its inspector readings. Visual only, so not persisted. */
+	/** Recent queries per database, for its inspector readings and the surge's peak figures. */
 	private dbWindows = new Map<string, DatabaseWindow>();
 	/** Each database's reading at the busiest second of the surge, so the evidence outlives the run. */
 	private dbPeaks = new Map<string, ConnectionReading>();
@@ -182,6 +175,7 @@ export class Factory {
 		},
 	};
 
+	/** Running totals of the second under way. They reset when it closes. */
 	private readonly samples: number[] = [];
 	private recentFailed = 0;
 	private recentDone = 0;
@@ -194,12 +188,18 @@ export class Factory {
 		private readonly ingress?: PublicIngress,
 	) {
 		this.world = this.createEngine(forecastSeed);
+		this.world.apply({ kind: 'open' });
 		this.note('SYSTEM', service.phase === 'preparing' ? 'Factory ready for construction.' : 'Factory online.');
 	}
+	/** Everything a fresh Factory on the same board needs to continue this run, at any moment of the clock. */
 	checkpoint() {
-		if (this.opened) throw new Error('Checkpoint requires the clock at a whole second');
 		return structuredClone({
 			time: this.time,
+			now: this.world.timeMs,
+			second: { samples: this.samples, recentFailed: this.recentFailed, recentDone: this.recentDone,
+				deliveredReads: this.deliveredReads, publicSample: this.publicSample },
+			windows: { database: [...this.dbWindows].map(([id, window]) => [id, window.save()] as const),
+				cache: [...this.cacheWindows].map(([id, window]) => [id, window.save()] as const) },
 			service: { ...this.service },
 			audience: { ...this.audience },
 			recentAudience: this.recentAudience.save(),
@@ -214,6 +214,7 @@ export class Factory {
 			writeBuffers: [...this.writeBuffers].map(([id, buffer]) => [id, [...buffer]] as const),
 			pools: [...this.pools].map(([key, pool]) => [key, pool.save()] as const),
 			telemetry: { events: this.events, traces: this.traces, flow: [...this.flow], replyFlow: [...this.replyFlow],
+				counting: this.traffic.counting(),
 				worst: this.worst, lastAuthor: this.lastAuthor, lastCacheHit: this.lastCacheHit,
 				lastSurgeStaleRead: this.lastSurgeStaleRead, incidentExample: this.incidentExample },
 			pendingCustomer: this.pendingCustomer,
@@ -238,6 +239,7 @@ export class Factory {
 		if (
 			!Number.isSafeInteger(data?.time) ||
 			data.time < 0 ||
+			(data.now !== undefined && (!Number.isFinite(data.now) || Math.floor(data.now / 1000) !== data.time)) ||
 			!Number.isSafeInteger(data.arrivals) ||
 			!Number.isSafeInteger(data.rng) ||
 			!data.surges?.counts ||
@@ -247,17 +249,26 @@ export class Factory {
 			return;
 		try {
 			data = structuredClone(data);
+			const timeMs = data.now ?? data.time * 1000, events = data.scheduled ?? [];
+			// A save from before seconds were events was taken between two of them: its next second opens first.
+			if (!events.some(({ value }) => value.kind === 'open' || value.kind === 'close'))
+				events.unshift({ at: timeMs, value: { kind: 'open' }, phase: 'command' });
 			this.world.restore({
-				timeMs: data.time * 1000, nextId: data.arrivals + 1, randomState: data.rng,
-				events: data.scheduled ?? [],
+				timeMs, nextId: data.arrivals + 1, randomState: data.rng, events,
 				data: new Map((data.states ?? []).map(s => [s.id, { ...s, cache: new Map(s.cache) }])),
 			});
 		} catch {
 			return;
 		}
-		this.opened = undefined;
-		this.seconds.reset();
 		this.traffic.clear();
+		this.samples.length = 0;
+		this.samples.push(...(data.second?.samples ?? []));
+		this.recentFailed = data.second?.recentFailed ?? 0;
+		this.recentDone = data.second?.recentDone ?? 0;
+		this.deliveredReads = data.second?.deliveredReads ?? 0;
+		this.publicSample = data.second?.publicSample ?? { completed: 0, met: 0, missed: 0, stale: 0, slow: null };
+		this.dbWindows = new Map((data.windows?.database ?? []).map(([id, saved]) => [id, DatabaseWindow.restore(saved)]));
+		this.cacheWindows = new Map((data.windows?.cache ?? []).map(([id, saved]) => [id, CacheWindow.restore(saved)]));
 		this.service = restoreService(data.service, data.time > 0);
 		if (data.audience && Object.values(data.audience).every(n => Number.isSafeInteger(n) && n >= 0))
 			this.audience = { ...data.audience };
@@ -279,7 +290,7 @@ export class Factory {
 			const history = data.telemetry;
 			this.events = history.events.slice(0, 80);
 			this.traces = history.traces.slice(0, 40);
-			this.traffic.restoreMeters(history.flow, history.replyFlow);
+			this.traffic.restoreMeters(history.flow, history.replyFlow, history.counting);
 			this.worst = history.worst;
 			this.lastAuthor = history.lastAuthor;
 			this.lastCacheHit = history.lastCacheHit;
@@ -312,6 +323,11 @@ export class Factory {
 			this.lastRate = latest.rate;
 			this.p95 = latest.latency;
 			this.served = latest.success;
+		}
+		// A save taken inside a second resumes on that second's routes, which only its opening builds.
+		if (!this.world.pendingEvents().some(({ value }) => value.kind === 'open')) {
+			this.route();
+			this.connect(this.time, true);
 		}
 	}
 	note(tag: string, text: string, trace?: Trace) {
@@ -545,6 +561,8 @@ export class Factory {
 			return this.web.enter(t, fiber, at);
 		}
 		if (event.kind === 'failed') { this.impact.faults++; this.finish(event.trace, at, false); return; }
+		if (event.kind === 'open') return this.openSecond(this.openTraffic);
+		if (event.kind === 'close') return this.closeSecond(event);
 		this.web.dispatch(at, event);
 	};
 	private finish(t: Trace, at: number, ok = true) {
@@ -790,18 +808,27 @@ export class Factory {
 	}
 	/**
 	 * Runs the simulation up to `until` ms. A second's arrivals are scheduled when the clock enters it and its
-	 * statistics close when the clock leaves it, so stopping inside a second changes no outcome.
+	 * statistics close when the clock reaches its end, both as events of the one world, so stopping inside a
+	 * second changes no outcome. A second that ends exactly at `until` is closed; the next has not begun.
 	 * Returns how many seconds closed.
 	 */
 	advanceTo(until: number, traffic: 'live' | 'manual' = 'live') {
 		this.openTraffic = traffic;
-		return this.seconds.advanceTo(until);
+		if (until <= this.world.timeMs) return 0;
+		const closed = this.closedSeconds;
+		this.world.advanceBefore(until);
+		this.traffic.advance(until);
+		return this.closedSeconds - closed;
+	}
+	/** Reads the installed board into the routes in force, and those in force while the incident's target is out. */
+	private route() {
+		this.graph = new Connections(this.board);
+		this.faultGraph = this.incident ? new Connections(this.board, null, id => this.faults.strikes(id)) : this.graph;
 	}
 	private openSecond(traffic: 'live' | 'manual') {
 		this.surges.activate(this.time, this.board);
-		this.graph = new Connections(this.board);
+		this.route();
 		this.prunePools();
-		this.faultGraph = this.incident ? new Connections(this.board, null, id => this.faults.strikes(id)) : this.graph;
 		const sec = this.time;
 		this.ingress?.begin(this.board, node => this.graph.from(node.id).length > 0, sec);
 		const event = this.incident;
@@ -829,7 +856,15 @@ export class Factory {
 		}
 		if (offset === 0) this.note('SURGE', 'Featured traffic has arrived.');
 		if (offset === surgeLength) this.note('TRAFFIC', 'Traffic returned to baseline.');
-		this.links = new RequestLinks(this.board, this.records.state.wires ??= {}, (sec + 1) * 1000);
+		this.connect(sec);
+		this.advanceRecords(sec * 1000);
+		this.dropMemory(sec * 1000);
+		this.web.wake(sec * 1000);
+		this.world.schedule((sec + 1) * 1000, { kind: 'close', sec, count, offset, event }, 'boundary');
+	}
+	/** Puts the stations on the routes in force for the second `sec`. `resume` continues a second already under way. */
+	private connect(sec: number, resume = false) {
+		this.links = new RequestLinks(this.board, this.records.state.wires ??= {}, (sec + 1) * 1000, resume);
 		this.web = new Stations({
 			board: this.board, graph: this.graph, links: this.links, records: this.records, receipts: this.receipts,
 			sharedPublication: this.sharedPublication,
@@ -861,14 +896,9 @@ export class Factory {
 			invalidated: (_, at) => { if (this.surges.peak(at / 1000)) this.surges.counts.invalidations++; },
 			lost: (cache, writes) => this.loseWrites(cache, writes),
 		}, webStation);
-		this.advanceRecords(sec * 1000);
-		this.dropMemory(sec * 1000);
-		this.web.wake(sec * 1000);
-
-		this.opened = { sec, count, offset, event };
 	}
-	private closeSecond({ sec, count, offset, event }: NonNullable<Factory['opened']>) {
-		this.opened = undefined;
+	private closeSecond({ sec, count, offset, event }: SecondEnd) {
+		this.traffic.advance((sec + 1) * 1000);
 		this.recordDatabasePeak(sec);
 		this.recentAudience.advance(this.time);
 		if (event?.target && this.time === event.end)
@@ -913,6 +943,8 @@ export class Factory {
 		this.recentDone = 0;
 		this.traffic.roll();
 		if (sec % 8 === 0) this.note('TRAFFIC', count + ' requests/s entering the network.');
+		this.closedSeconds++;
+		this.world.apply({ kind: 'open' });
 	}
 }
 

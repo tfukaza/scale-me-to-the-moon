@@ -52,13 +52,4 @@ describe('the factory traffic record', () => {
 		expect(matched).toBeGreaterThan(0);
 	});
 
-	it('only saves at whole seconds', () => {
-		const sim = new Factory(starter('connected'), offers[0], 7143);
-		sim.advanceTo(1500);
-		expect(sim.settled).toBe(false);
-		expect(() => sim.checkpoint()).toThrow();
-		sim.advanceTo(2000);
-		expect(sim.settled).toBe(true);
-		expect(() => sim.checkpoint()).not.toThrow();
-	});
 });

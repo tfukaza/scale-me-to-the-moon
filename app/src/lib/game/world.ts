@@ -1,6 +1,12 @@
-/** All world timestamps are in simulated milliseconds. Events at the same phase and time are FIFO. */
-export type Phase = 'command' | 'delivery' | 'deadline' | 'sample';
-const priority: Record<Phase, number> = { command: 0, delivery: 1, deadline: 2, sample: 3 };
+/**
+ * All world timestamps are in simulated milliseconds. Events at the same phase and time are FIFO.
+ *
+ * A `boundary` event closes the interval that ends at its time, such as a simulated second: it runs before
+ * everything else at that time, and `advanceBefore` includes it, so a caller that stops at a boundary finds the
+ * interval already closed and the next one not yet begun.
+ */
+export type Phase = 'boundary' | 'command' | 'delivery' | 'deadline' | 'sample';
+const priority: Record<Phase, number> = { boundary: 0, command: 1, delivery: 2, deadline: 3, sample: 4 };
 
 export function nextRandomState(state: number) {
 	return (Math.imul(state, 1664525) + 1013904223) >>> 0;
@@ -73,7 +79,10 @@ export class SimulationWorld<S, E, V> {
 
 	advanceTo(until: number) { this.drain(until, true); }
 
-	/** Stop before events at the boundary so callers can install the next interval's commands. */
+	/**
+	 * Stops before the commands and deliveries at `until`, so a caller can install the next interval's commands
+	 * first. Boundary events at `until` do run: they belong to the interval that ends there.
+	 */
 	advanceBefore(until: number) { this.drain(until, false); }
 
 	private drain(until: number, inclusive: boolean) {
@@ -84,7 +93,7 @@ export class SimulationWorld<S, E, V> {
 		try {
 			while (this.head < events.length) {
 				const next = events[this.head].at;
-				if (next > until || (!inclusive && next === until)) break;
+				if (next > until || (!inclusive && next === until && events[this.head].phase !== 'boundary')) break;
 				const event = events[this.head++];
 				this.state.timeMs = event.at;
 				this.activePhase = event.phase ?? 'delivery';

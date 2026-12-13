@@ -227,12 +227,21 @@ export class Traffic implements TrafficView {
 		this.pendingReplies = replies;
 	}
 
-	/** Restores the published meters, e.g. from a saved game. */
-	restoreMeters(flow: Iterable<[string, number]>, replies: Iterable<[string, number]>) {
+	/** The counts of the interval under way, which `roll()` has not published yet, and the next background id. */
+	counting() {
+		return { flow: [...this.pendingFlow], replies: [...this.pendingReplies], background: this.nextBackground };
+	}
+
+	/**
+	 * Restores the published meters, e.g. from a saved game. With `counting`, also the counts of the interval
+	 * under way, and background ids carry on where the saved run left off.
+	 */
+	restoreMeters(flow: Iterable<[string, number]>, replies: Iterable<[string, number]>, counting?: ReturnType<Traffic['counting']>) {
 		this.flow = new Map(flow);
 		this.replyFlow = new Map(replies);
-		this.pendingFlow.clear();
-		this.pendingReplies.clear();
+		this.pendingFlow = new Map(counting?.flow);
+		this.pendingReplies = new Map(counting?.replies);
+		if (counting && Number.isSafeInteger(counting.background) && counting.background < 0) this.nextBackground = counting.background;
 	}
 
 	/** Entries are complete up to `at`. */

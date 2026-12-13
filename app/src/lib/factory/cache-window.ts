@@ -20,6 +20,18 @@ export class CacheWindow {
 		this.misses = new Uint32Array(span);
 	}
 
+	save() {
+		return { span: this.span, seconds: [...this.seconds], hits: [...this.hits], misses: [...this.misses] };
+	}
+
+	static restore(saved: ReturnType<CacheWindow['save']>) {
+		const window = new CacheWindow(saved.span);
+		window.seconds.set(saved.seconds);
+		window.hits.set(saved.hits);
+		window.misses.set(saved.misses);
+		return window;
+	}
+
 	record(second: number, hit: boolean) {
 		const i = second % this.span;
 		if (this.seconds[i] !== second) {

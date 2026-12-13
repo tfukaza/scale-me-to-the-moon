@@ -35,15 +35,18 @@ export class RequestLinks {
 	readonly replyFlow = new Map<string, number>();
 	private wires = new Map<string, { state: RequestLink; blocked: boolean }>();
 
-	constructor(board: Board, memory: Record<string, RequestLink>, deadline: number) {
+	/** @param resume continue the second that ends at `deadline` instead of beginning it, keeping its meters */
+	constructor(board: Board, memory: Record<string, RequestLink>, deadline: number, resume = false) {
 		const counter = board.nodes.find((n) => n.kind === 'counter');
 		for (const [from, to, id, policy] of board.links) {
 			if (from === counter?.id) continue;
 			const key = from + '>' + to;
 			const state = memory[id ?? key] ??= newRequestLink();
 			state.replies ??= newLane();
-			beginSecond(state, deadline - 1000, state.bandwidth);
-			beginSecond(state.replies, deadline - 1000, state.bandwidth);
+			if (!resume) {
+				beginSecond(state, deadline - 1000, state.bandwidth);
+				beginSecond(state.replies, deadline - 1000, state.bandwidth);
+			}
 			this.wires.set(key, { state, blocked: policy === 'block' });
 		}
 	}

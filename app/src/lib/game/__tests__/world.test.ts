@@ -26,6 +26,35 @@ describe('simulation world', () => {
 		expect(world.snapshot().log.map(event => event.name)).toEqual(['cut', 'arrive', 'other arrival', 'reply', 'timeout', 'sample']);
 		expect(world.pendingEvents()).toHaveLength(0);
 	});
+	it('closes an interval at its boundary before anything else at that time, even when stopping there', () => {
+		const world = session();
+		world.schedule(20, { name: 'arrive' });
+		world.apply({ name: 'begin next' }, 20);
+		world.schedule(20, { name: 'close', follow: 'left for the next advance' }, 'boundary');
+		world.schedule(19, { name: 'last of the interval' });
+		world.advanceBefore(20);
+		expect(world.timeMs).toBe(20);
+		expect(world.snapshot().log.map(event => event.name)).toEqual(['last of the interval', 'close']);
+		expect(world.pendingEvents().map(event => event.value.name)).toEqual(['begin next', 'arrive', 'left for the next advance']);
+		// Advancing again from the boundary does not repeat it.
+		world.advanceBefore(20);
+		expect(world.snapshot().log).toHaveLength(2);
+		world.advanceTo(20);
+		expect(world.snapshot().log.map(event => event.name)).toEqual(
+			['last of the interval', 'close', 'begin next', 'arrive', 'left for the next advance']);
+	});
+	it('keeps a boundary event across a save', () => {
+		const world = session();
+		world.schedule(1000, { name: 'close' }, 'boundary');
+		world.schedule(1000, { name: 'arrive' });
+		world.advanceTo(400);
+		const resumed = session();
+		resumed.restore(JSON.parse(JSON.stringify(world.checkpoint())));
+		resumed.advanceBefore(1000);
+		expect(resumed.snapshot().log.map(event => event.name)).toEqual(['close']);
+		expect(() => resumed.restore({ ...world.checkpoint(), events: [
+			{ at: 1000, value: { name: 'arrive' } }, { at: 1000, value: { name: 'close' }, phase: 'boundary' }] })).toThrow();
+	});
 	it('replays in-flight work, ids and random draws identically across a JSON save and different advances', () => {
 		const live = session();
 		for (let i = 1; i < 6; i++) live.schedule(i * 10, { name: String(i), follow: 'reply ' + i });

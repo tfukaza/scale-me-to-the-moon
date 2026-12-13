@@ -30,6 +30,21 @@ export class DatabaseWindow {
 		this.speedSum = new Float64Array(span);
 	}
 
+	save() {
+		return { span: this.span, seconds: [...this.seconds], asked: [...this.asked], answered: [...this.answered],
+			coreMs: [...this.coreMs], speedSum: [...this.speedSum] };
+	}
+
+	static restore(saved: ReturnType<DatabaseWindow['save']>) {
+		const window = new DatabaseWindow(saved.span);
+		window.seconds.set(saved.seconds);
+		window.asked.set(saved.asked);
+		window.answered.set(saved.answered);
+		window.coreMs.set(saved.coreMs);
+		window.speedSum.set(saved.speedSum);
+		return window;
+	}
+
 	private bucket(second: number) {
 		const i = second % this.span;
 		if (this.seconds[i] !== second) {
