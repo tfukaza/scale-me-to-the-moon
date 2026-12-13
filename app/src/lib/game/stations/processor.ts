@@ -11,6 +11,21 @@ export function serveInTurn(trace: Trace, node: Machine, at: number, c: Service)
 	return typeof slot === 'string' ? queueFull(node, at, c) : slot;
 }
 
+/**
+ * Reserves a core for a request unless the machine already holds `limit` requests, waiting or running. Past the
+ * limit the machine turns the request away.
+ */
+export function serveWithinLimit(trace: Trace, node: Machine, at: number, c: Service, limit: number): Admission {
+	const state = c.machine(node.id), held = state.held ??= [];
+	let kept = 0;
+	for (let i = 0; i < held.length; i++) if (held[i] > at) held[kept++] = held[i];
+	held.length = kept;
+	if (kept >= limit) return queueFull(node, at, c);
+	const granted = serveInTurn(trace, node, at, c);
+	if (!('failure' in granted)) held.push(granted.end);
+	return granted;
+}
+
 /** The request would wait past its patience: the machine turns it away and counts the rejection. */
 export function queueFull(node: Machine, at: number, c: Service): Rejection {
 	const state = c.machine(node.id), second = c.second();

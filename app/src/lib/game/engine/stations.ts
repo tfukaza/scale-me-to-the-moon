@@ -2,7 +2,7 @@ import { RequestPath, type Hop, type WebEvent } from '../../factory/request-path
 import type { Machine } from '../../factory/topology';
 import type { Trace } from '../../factory/workload';
 import type { Capacity, Floor, Host, Kernel, Service } from './kernel';
-import type { Admission, Message, Station } from './station';
+import type { Admission, Granted, Message, Station } from './station';
 
 /**
  * Runs requests through the installed machines. Each machine's station says what it does with a request, a
@@ -38,9 +38,9 @@ export class Stations<F extends Floor = Host, C extends Service = Capacity> {
 
 	/**
 	 * A request reaches `node`. Its station grants service or turns the request away; a granted request waits its
-	 * turn there and is served when the work ends. Returns true when the machine will finish the work.
+	 * turn there and is served when the work ends. Returns the service granted when the machine will finish the work.
 	 */
-	arrive(trace: Trace, node: Machine, at: number, hop: Hop, capacity: C) {
+	arrive(trace: Trace, node: Machine, at: number, hop: Hop, capacity: C): Granted | undefined {
 		const k = this.kernel;
 		const granted = this.admit(trace, node, at, hop, capacity);
 		if ('failure' in granted) {
@@ -48,13 +48,13 @@ export class Stations<F extends Floor = Host, C extends Service = Capacity> {
 				// Answered at the door: the machine does no work on the request.
 				trace.status = granted.status;
 				this.path.reply(trace, at);
-				return false;
+				return undefined;
 			}
 			k.traffic?.stay(trace, node.id, at, at, at, { rejected: true });
 			trace.steps.push({ name: node.label, node: node.id, kind: node.kind, wait: granted.wait, rejected: true });
 			trace.failure = granted.failure;
 			k.finish(trace, at, false);
-			return false;
+			return undefined;
 		}
 		const { start, end } = granted;
 		const lostAt = capacity.faults.lostAt(node.id, at, end);
@@ -69,12 +69,12 @@ export class Stations<F extends Floor = Host, C extends Service = Capacity> {
 			trace.steps.push({ name: node.label, node: node.id, kind: node.kind, wait: Math.round(Math.max(0, begins - at)), operation: hop.reason });
 			trace.failure = node.label + ' was offline during signal loss.';
 			k.schedule(lostAt, { kind: 'failed', trace });
-			return false;
+			return undefined;
 		}
 		k.traffic?.stay(trace, node.id, at, start, end, granted.waitsAt ? { waitsAt: granted.waitsAt } : undefined);
 		trace.steps.push({ name: node.label, node: node.id, kind: node.kind, wait: Math.round(start - at), operation: hop.reason });
 		k.schedule(end, { kind: 'processed', trace, hop });
-		return true;
+		return granted;
 	}
 
 	/** The clock reached a whole second: every machine with timed work does it, in installation order. */

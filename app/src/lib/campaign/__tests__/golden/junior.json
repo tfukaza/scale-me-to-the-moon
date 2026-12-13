@@ -94,7 +94,7 @@
 			"Lease credits": 7,
 			"Deadline headroom (ms)": 0
 		},
-		"digest": "20cdee548d81b2cd"
+		"digest": "d7ed4e7237ec9dcb"
 	},
 	"network-bandwidth | - | starter | 4919": {
 		"passed": false,
@@ -111,7 +111,7 @@
 			"Lease credits": 7,
 			"Deadline headroom (ms)": 0
 		},
-		"digest": "20cdee548d81b2cd"
+		"digest": "d7ed4e7237ec9dcb"
 	},
 	"network-bandwidth | - | solved | 7143": {
 		"passed": true,
@@ -128,7 +128,7 @@
 			"Lease credits": 17,
 			"Deadline headroom (ms)": 0
 		},
-		"digest": "b89bda416a4d4a78"
+		"digest": "4e06ea55f919ed1e"
 	},
 	"network-bandwidth | - | solved | 4919": {
 		"passed": true,
@@ -145,7 +145,7 @@
 			"Lease credits": 17,
 			"Deadline headroom (ms)": 0
 		},
-		"digest": "b89bda416a4d4a78"
+		"digest": "4e06ea55f919ed1e"
 	},
 	"server-queue | - | starter | 7143": {
 		"passed": false,
@@ -162,7 +162,7 @@
 			"Lease credits": 17,
 			"Deadline headroom (ms)": 0
 		},
-		"digest": "afa43f74fc4713b2"
+		"digest": "4d5caaed1b5041ac"
 	},
 	"server-queue | - | starter | 4919": {
 		"passed": false,
@@ -179,7 +179,7 @@
 			"Lease credits": 17,
 			"Deadline headroom (ms)": 0
 		},
-		"digest": "afa43f74fc4713b2"
+		"digest": "4d5caaed1b5041ac"
 	},
 	"server-queue | - | solved | 7143": {
 		"passed": true,
@@ -196,7 +196,7 @@
 			"Lease credits": 20,
 			"Deadline headroom (ms)": 0
 		},
-		"digest": "f5f9ddbceae191ba"
+		"digest": "6529df15cd11d7ff"
 	},
 	"server-queue | - | solved | 4919": {
 		"passed": true,
@@ -213,7 +213,7 @@
 			"Lease credits": 20,
 			"Deadline headroom (ms)": 0
 		},
-		"digest": "f5f9ddbceae191ba"
+		"digest": "6529df15cd11d7ff"
 	},
 	"packet-budget | Sharp burst | starter | 7143": {
 		"passed": false,
@@ -230,7 +230,7 @@
 			"Lease credits": 20,
 			"Deadline headroom (ms)": 1000
 		},
-		"digest": "3db2087d9a7f26e8"
+		"digest": "8a3737283bace2a0"
 	},
 	"packet-budget | Sharp burst | starter | 4919": {
 		"passed": false,
@@ -247,7 +247,7 @@
 			"Lease credits": 20,
 			"Deadline headroom (ms)": 1000
 		},
-		"digest": "3db2087d9a7f26e8"
+		"digest": "8a3737283bace2a0"
 	},
 	"packet-budget | Sharp burst | solved | 7143": {
 		"passed": true,
@@ -264,7 +264,7 @@
 			"Lease credits": 12,
 			"Deadline headroom (ms)": 0
 		},
-		"digest": "b5f193020207a8de"
+		"digest": "58d4e65d05d54e36"
 	},
 	"packet-budget | Sharp burst | solved | 4919": {
 		"passed": true,
@@ -281,7 +281,7 @@
 			"Lease credits": 12,
 			"Deadline headroom (ms)": 0
 		},
-		"digest": "b5f193020207a8de"
+		"digest": "58d4e65d05d54e36"
 	},
 	"packet-budget | Paced | starter | 7143": {
 		"passed": false,
@@ -298,7 +298,7 @@
 			"Lease credits": 20,
 			"Deadline headroom (ms)": 1000
 		},
-		"digest": "8ba16fe750a654a4"
+		"digest": "3078b67b7b0a5a2b"
 	},
 	"packet-budget | Paced | starter | 4919": {
 		"passed": false,
@@ -315,7 +315,7 @@
 			"Lease credits": 20,
 			"Deadline headroom (ms)": 1000
 		},
-		"digest": "8ba16fe750a654a4"
+		"digest": "3078b67b7b0a5a2b"
 	},
 	"packet-budget | Paced | solved | 7143": {
 		"passed": true,
@@ -332,7 +332,7 @@
 			"Lease credits": 12,
 			"Deadline headroom (ms)": 0
 		},
-		"digest": "16dbc1c4fe4034ac"
+		"digest": "54054908a9086a6c"
 	},
 	"packet-budget | Paced | solved | 4919": {
 		"passed": true,
@@ -349,7 +349,7 @@
 			"Lease credits": 12,
 			"Deadline headroom (ms)": 0
 		},
-		"digest": "16dbc1c4fe4034ac"
+		"digest": "54054908a9086a6c"
 	},
 	"shared-workers-opening | - | starter | 7143": {
 		"passed": false,

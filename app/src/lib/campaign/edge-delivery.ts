@@ -124,13 +124,13 @@ export class EdgeDelivery {
 			finish: (trace, at, ok) => this.finish(trace, at, ok),
 			sent: key => this.engine.traffic.count(key),
 			replied: link => this.engine.traffic.countReply(link.from + '>' + link.to),
-			distance: (link, packet) => {
+			cables: { distance: (link, packet) => {
 				const delivery = packet && this.byPacket.get(packet.id);
 				if (!delivery) return undefined;
 				const region = scenario.regions[delivery.region];
 				if (this.graph.machine(link.from)?.kind !== 'client') return region.originMs;
 				return this.cdns.has(link.to) ? region.edgeMs : region.directMs;
-			},
+			} },
 			url: trace => this.byPacket.get(trace.id)!.url,
 			copies: trace => caching ? this.copies[this.byPacket.get(trace.id)!.region] : undefined,
 			current: trace => policy.delivery === 'versioned' ? this.byPacket.get(trace.id)!.keyVersion : this.versions[trace.key],

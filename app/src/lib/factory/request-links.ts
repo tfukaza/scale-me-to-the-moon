@@ -51,14 +51,24 @@ export class RequestLinks {
 		}
 	}
 
+	/** Sends one message. Returns when its last byte has crossed, or null when the cable refuses it. */
 	send(from: string, to: string, arrival: number, deadline = arrival + 1000, reply = false) {
+		return this.reserve(from, to, arrival, deadline, reply)?.end ?? null;
+	}
+
+	/**
+	 * Reserves the cable for a message of `size`, in the units its bandwidth is given in per second. The message
+	 * waits in the sender's buffer from `ready` and is on the wire from `start` to `end`. Null when the buffer is
+	 * full, replies are blocked or the message would miss `deadline`.
+	 */
+	reserve(from: string, to: string, arrival: number, deadline = arrival + 1000, reply = false, size = 1) {
 		const key = from + '>' + to;
 		const wire = this.wires.get(key);
 		if (!wire) return null;
 		const { state } = wire;
 		const lane = reply ? state.replies : state;
 		const slots = lane.slots;
-		const duration = 1000 / state.bandwidth;
+		const duration = size * 1000 / state.bandwidth;
 		let lo = 0, hi = slots.length;
 		while (lo < hi) {
 			const mid = (lo + hi) >>> 1;
@@ -89,7 +99,14 @@ export class RequestLinks {
 		lane.lastSent++;
 		(reply ? this.replyFlow : this.flow).set(key, lane.lastSent);
 		lane.peakQueue = Math.max(lane.peakQueue, waiting);
-		return end;
+		return reservation;
+	}
+
+	/** Requests in the send buffer of the cable from `from` to `to` at `at`, including the one on the wire. */
+	occupancy(from: string, to: string, at: number) {
+		let held = 0;
+		for (const slot of this.wires.get(from + '>' + to)?.state.slots ?? []) if (slot.ready <= at && slot.end > at) held++;
+		return held;
 	}
 
 	finish(until: number) {

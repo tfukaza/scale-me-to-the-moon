@@ -1,11 +1,11 @@
 import { ReturnDelivery } from '../game/return-delivery';
-import { WebTransport } from './web-transport';
+import { WebTransport, type CableProfile } from './web-transport';
 import type { RequestLinks } from './request-links';
 import type { Connections, InstalledHop } from './connections';
 import type { Machine } from './topology';
 import type { Trace } from './workload';
 import type { StoredRecord } from './records';
-import type { Packet, Traffic } from '../game/traffic';
+import type { Traffic } from '../game/traffic';
 
 export interface Hop {
 	node: string;
@@ -58,8 +58,8 @@ export interface RequestEquipment {
 	replied?(cable: InstalledHop, trace?: Trace): void;
 	/** The shared record every crossing is written to. */
 	traffic?: Traffic;
-	/** One-way crossing time of a cable for a packet, in ms, where the level sets one (see `WebTransport`). */
-	distance?(link: InstalledHop, packet?: Packet): number | undefined;
+	/** Where the level's cables differ from the usual: distance, message size, a visible send buffer. */
+	cables?: CableProfile;
 }
 export type ReplyEvent = Extract<WebEvent, { index: number }>;
 type ReplyContext = Pick<ReplyEvent, 'fill' | 'miss'>;
@@ -76,8 +76,7 @@ export class RequestPath {
 	readonly transport: WebTransport;
 	private readonly returns: ReturnDelivery<Trace, InstalledHop, ReplyContext>;
 	constructor(private readonly equipment: RequestEquipment, private readonly application: Application) {
-		this.transport = new WebTransport(equipment.graph, equipment.links, equipment.traffic,
-			equipment.distance && ((link, packet) => equipment.distance!(link, packet)));
+		this.transport = new WebTransport(equipment.graph, equipment.links, equipment.traffic, equipment.cables);
 		this.returns = new ReturnDelivery({
 			send: (t, wire, at) => this.transport.sendReply(t, wire, at, equipment.deadline(t)),
 			receive: (t, wire, at) => {
