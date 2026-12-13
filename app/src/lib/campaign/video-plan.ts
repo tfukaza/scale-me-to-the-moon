@@ -1,32 +1,10 @@
-import { ClassStats, egressHourly } from '../factory/class-stats';
-import { Factory } from '../factory/engine';
-import { newService } from '../factory/service';
-import type { Board, Offer } from '../factory/topology';
-import type { Trace } from '../factory/workload';
+import { egressHourly } from '../factory/class-stats';
 import type { SiteOutage } from '../game/engine/faults';
-import { lease, type Installation } from './equipment';
-import { webBoard } from './installed-systems';
+import { classPercentile as percentile, classRun } from './class-run';
+import type { Installation } from './equipment';
 import type { SimulationPlan } from './simulation-profile';
 import { webInterval, webPace, webSpeeds } from './simulation-profile';
 import { hoursPerMonth, videoMetrics as m, type VideoAct } from './video-acts';
-
-/** Tools of a video site the floor engine runs, beyond the web machines `webBoard` keeps. */
-const mediaTools: Readonly<Partial<Record<Installation['nodes'][number]['tool'], Board['nodes'][number]['kind']>>> = {
-	object: 'object',
-	queue: 'broker',
-	encode: 'encoder',
-	cdn: 'edge',
-	log: 'stream',
-	report: 'olap',
-};
-
-/** The installed floor as the engine runs it: the web machines plus the media machines, under their engine kinds. */
-export function videoBoard(board: Installation): Board {
-	const web = webBoard(board);
-	const media = board.nodes.filter(n => mediaTools[n.tool]).map(n => ({ ...n, kind: mediaTools[n.tool]! }));
-	const ids = new Set([...web.nodes, ...media].map(n => n.id));
-	return { ...web, nodes: [...web.nodes, ...media], links: board.links.filter(([a, b]) => ids.has(a) && ids.has(b)) };
-}
 
 /**
  * Machines that sit in one site and go down with it. The edge network, object storage and the managed queue, log,
@@ -41,11 +19,6 @@ export function drillOutages(act: VideoAct, board: Installation): SiteOutage[] {
 		machines: new Set(board.nodes.filter(n => zonal.has(n.tool) && (n.settings.site ?? 'Site A') === site).map(n => n.id)),
 	}));
 }
-
-const offerFor = (act: VideoAct): Offer => ({
-	id: act.id, name: act.title, client: 'Copper Pot', number: '', description: act.objective,
-	peak: 0, hot: 0, keys: act.videos, budget: act.budget, reward: 0, mix: '',
-});
 
 /** What each scorecard row grades: an area of the design and the targets that measure it. */
 export const scorecardAreas: readonly { readonly area: string; readonly metrics: readonly string[] }[] = [
@@ -81,22 +54,13 @@ function scorecard(act: VideoAct, metrics: Readonly<Record<string, number>>) {
 	};
 }
 
-/** A request class's percentile, or NaN before any of its requests has replied, so an empty run never passes. */
-function percentile(stats: ClassStats, id: string, p: number) {
-	return stats.completed(id) - stats.failed(id) > 0 ? stats.percentile(id, p) : NaN;
-}
-
 /**
  * Runs one act of the video site on the installed floor. Every request is a real one on the shared factory engine,
  * so an upload transcoded on an app server holds the same processor the watch pages need.
  */
 export function videoPlan(act: VideoAct, board: Installation, seed: number): SimulationPlan {
-	const sim = new Factory(videoBoard(board), offerFor(act), seed, newService('online'), {
-		readsPerSecond: () => 0, hot: 0, classes: act.classes, outages: drillOutages(act, board),
-	});
-	const stats = new ClassStats(act.classes);
-	sim.workloadReplyObserved = (trace: Trace) => stats.observe(trace);
-	const rent = lease(board);
+	const { sim, stats, rent, floor } = classRun({ id: act.id, title: act.title, objective: act.objective, client: 'Copper Pot',
+		keys: act.videos, budget: act.budget, classes: act.classes }, board, seed, drillOutages(act, board));
 	const duration = act.seconds * 1000;
 	const readMetrics = (): Record<string, number> => {
 		const seconds = Math.max(1, Math.min(sim.now, duration) / 1000);
@@ -138,17 +102,7 @@ export function videoPlan(act: VideoAct, board: Installation, seed: number): Sim
 					}),
 				}];
 			},
-			floor: () => ({
-				board,
-				flow: sim.flow,
-				replyFlow: sim.replyFlow,
-				traffic: sim.traffic,
-				// The floor shows the campaign's machines; the engine's own copy carries the kind it runs as.
-				queue: n => sim.queue(sim.board.nodes.find(node => node.id === n.id) ?? n),
-				condition: id => sim.condition(id),
-				cache: id => sim.cacheReading(id),
-				connections: id => sim.connectionReading(id),
-			}),
+			floor,
 		},
 		interval: webInterval, pace: webPace, speeds: webSpeeds, duration,
 	};

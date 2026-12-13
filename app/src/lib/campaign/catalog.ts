@@ -1,6 +1,5 @@
 import { stackNames } from '../technologies';
 import { transferRecipes } from './depth-transfer-catalog';
-import { computeSampleMs } from './depth-capacity-compute';
 import type { Experiment } from './experiment';
 import { models } from './models';
 import { cacheStaleLimit } from './cache-walkthrough';
@@ -250,25 +249,10 @@ for (const brief of cases.filter(c => c.id !== 'photo-wire')) {
 			[control],[target],focus.configuration), ...siteGrading[brief.id]});
 	}
 }
-const sharedComputeGoals = ['shared-workers-opening', 'shared-workers'].map(id => {
-	const opening = id === 'shared-workers-opening';
-	const premise = opening
-		? 'The cinema publishes four previews before ticket sales open. At 2 s its 75 ticket buyers join ten advance readers. Get all previews ready, serve at least 95% of readers within 300 ms on both days, and spend at most three worker credits.'
-		: 'A partner starts ticket sales 400 ms early. The same 75 buyers arrive while previews are still rendering. Keep the opening and reader promises on both days with up to four worker credits.';
-	return {...exercise('Junior','sharedCompute',['Node.js','FFmpeg','Resource allocation'],5)(id, opening ? 'Schedule work before opening' : 'Move the ticket rush earlier', premise,
-		[dial('slots','Slots reserved for rendering',['0','1','2','3'],'Each preview occupies one worker for a second.'),
-			dial('allocation','Idle render slots',['Fixed reservation','Lend idle slots'],'Lent slots can serve web requests once the render backlog clears.'),
-			dial('pool','Total workers',['3','4'],'The fourth worker costs one more lease credit and is available to web traffic.')],
-		[goal('Regular previews by 2 s',2),goal('Premiere previews by 2 s',4),
-			goal('Regular timely web replies (%)',95),goal('Premiere timely web replies (%)',95),goal('Worker lease (credits)',opening ? 3 : 4,true)], { rush: opening ? 'At opening' : 'Overlaps rendering' }), interval: computeSampleMs,
-		observations:['Premiere late or unfinished web requests','Premiere web requests offered','Premiere web rush starts (s)','Regular web requests offered','Regular web replies delivered','Regular late or unfinished web requests',
-			'Premiere web replies delivered'], measurementVersion: 5};
-});
 recipes.push(
 	exercise('Senior','loadBalancer',['NGINX','Load balancer','Health checks','Redundancy'],36)('load-balancer-health','Load balancer health checks',
 		'An application server loses power during the surge. Meet the public read deadline in all thirty demand seconds.',
 		[dial('checks','Backend selection',['Route to both servers','Probe each server'],'The balancer probes backends to remove a failed server from rotation.')],[goal('Seconds meeting the deadline',30)]),
-	...sharedComputeGoals,
 	{...exercise('Senior','replication',['Synchronous replication','Asynchronous replication'],7)('remote-commit','Remote commit acknowledgement',
 		'An editor publishes before and during a replica link cut. Then the writer fails. Recover the healthy edit and preserve every edit you acknowledged.',
 		[dial('commit','Commit acknowledgement',['Acknowledge locally','Wait for replica'],'Local acknowledgements can continue during the cut. Remote acknowledgements require a working replica path.')],

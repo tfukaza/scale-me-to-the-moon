@@ -38,4 +38,32 @@ describe('MediaJobs', () => {
 		jobs.sync(floor(2), new Connections(floor(2)));
 		expect(jobs.depth('q')).toBe(1);
 	});
+	it('runs a worker\'s own slot count per level', () => {
+		const board = floor(2);
+		board.nodes[1] = { ...board.nodes[1], slots: 1 };
+		const jobs = new MediaJobs(() => 1);
+		jobs.sync(board, new Connections(board));
+		for (let i = 0; i < 4; i++) jobs.queue('q').admit(job(i));
+		jobs.dispatch(0, () => 500);
+		expect(jobs.busy('ffmpeg', 1)).toBe(2);
+	});
+	it('lets a worker check its preferred lane first, then lend its slot to the other queue', () => {
+		const lanes = (first: string): Board => ({
+			nodes: [{ ...machine('finals', 'broker'), lane: 'final' }, { ...machine('previews', 'broker'), lane: 'preview' },
+				{ ...machine('node', 'encoder'), slots: 1, first }, machine('s3', 'object')],
+			links: [['finals', 'node', 'w1'], ['previews', 'node', 'w2'], ['node', 's3', 'w3']], authorPrimary: true, replicaShare: 0 });
+		for (const [first, expected] of [['final', 1], ['preview', 2]] as const) {
+			const jobs = new MediaJobs(() => 1), board = lanes(first);
+			jobs.sync(board, new Connections(board));
+			jobs.queue('finals').admit(job(1));
+			jobs.queue('previews').admit(job(2));
+			const started: number[] = [];
+			jobs.dispatch(0, j => { started.push(j.id); return 500; });
+			expect(started).toEqual([expected]);
+			// With its preferred queue empty, the node takes the other lane's job.
+			jobs.finish(500, () => undefined);
+			jobs.dispatch(500, j => { started.push(j.id); return 500; });
+			expect(started).toEqual([expected, 3 - expected]);
+		}
+	});
 });

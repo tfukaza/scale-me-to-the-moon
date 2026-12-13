@@ -23,7 +23,7 @@ Choose a difficulty tab in **Scenarios**. The standalone boards are temporarily 
 
 **Blog data** follows the same publication through a 34-post import, a featured-author read surge, and an urgent byline correction. The results report index-maintenance work, read deadlines, and freshness after acknowledgement. Both indexed PostgreSQL and referenced MongoDB can satisfy the rename. The work saved by embedding a name during the surge becomes work owed on a correction.
 
-**Size the request path** delivers the same sixteen requests at different times, then qualifies a design under a 17-credit lease. **Shared compute** moves the same web rush earlier relative to the preview renders.
+**Size the request path** delivers the same sixteen requests at different times, then qualifies a design under a 17-credit lease. **Shared render farm** keeps the same finals and previews and moves the artists’ review rush: after the finals (lend toward the short jobs), then during them (reserve capacity, because a busy node cannot lend).
 
 ### Authoring
 

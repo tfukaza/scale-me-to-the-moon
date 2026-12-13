@@ -184,6 +184,12 @@ export interface Machine {
 	flushMs?: number;
 	/** Connection pool a caller keeps per database: PgBouncer's server pool size and how long clients may wait. */
 	connections?: { pool: number; waitMs: number };
+	/** A job queue's lane: it takes only jobs of this lane. Unset, it takes every job. */
+	lane?: string;
+	/** A worker's preferred lane: its slots check a queue of this lane before the other queues cabled to it. */
+	first?: string;
+	/** Job slots a worker runs per capacity level. Unset, a worker runs `slotsPerLevel` (an FFmpeg runs one per core). */
+	slots?: number;
 	/** PostgreSQL `max_connections`: open connections the database accepts before it refuses new ones. */
 	maxConnections?: number;
 }

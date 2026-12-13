@@ -756,6 +756,11 @@ export class Factory {
 			t.cls = requestClass.id;
 			t.op = requestClass.op;
 			t.sizeMB = requestClass.sizeMB;
+			if (requestClass.op === 'render') {
+				t.lane = requestClass.lane;
+				t.workMs = requestClass.workMs;
+				t.waits = requestClass.waits;
+			}
 		}
 		if (!manual && (kind === 'read' || kind === 'edit'))
 			this.recentAudience.offer(kind === 'read' ? 'public' : 'author', at);

@@ -11,9 +11,9 @@ export const receiveWorkPerMB = 0.02;
 /** Small requests' worth of app processing to take a view: a tiny POST with nothing to render. */
 export const viewWork = 0.1;
 
-/** The job queue an app hands uploads to, when one is cabled. */
-export function jobQueue(k: Kernel, app: Machine) {
-	return targets(k, app).find(n => n.kind === 'broker');
+/** The job queue an app hands a job of `lane` to, when one is cabled: the first that takes every lane or that one. */
+export function jobQueue(k: Kernel, app: Machine, lane?: string) {
+	return targets(k, app).find(n => n.kind === 'broker' && (n.lane === undefined || n.lane === lane));
 }
 
 /**
@@ -38,12 +38,20 @@ export function objectStore(k: Kernel, app: Machine) {
  */
 export function routeMedia(k: Kernel, t: Trace, app: Machine, at: number) {
 	if (t.op === 'view') return routeView(k, t, app, at);
+	if (t.op === 'render') return routeRender(k, t, app, at);
 	const queue = t.op === 'upload' ? jobQueue(k, app) : undefined;
 	if (queue) return k.path.hop(t, app, queue, at, { role: 'web', reason: 'Queue transcode of video ' + t.key });
 	const store = objectStore(k, app);
 	if (!store) return k.path.reject(t, at, app.label + ' has no object storage connected for video files.');
 	const reason = t.op === 'upload' ? 'Store transcoded video ' + t.key : 'Fetch segment of video ' + t.key;
 	k.path.hop(t, app, store, at, { role: 'store', via: app.id, reason });
+}
+
+/** Sends a render job to the queue cabled to the app that takes its lane. A job no queue takes is refused. */
+function routeRender(k: Kernel, t: Trace, app: Machine, at: number) {
+	const queue = jobQueue(k, app, t.lane);
+	if (!queue) return k.path.reject(t, at, app.label + ' has no queue cabled that takes ' + (t.lane ?? 'render') + ' jobs.');
+	k.path.hop(t, app, queue, at, { role: 'web', reason: 'Queue ' + (t.lane ? t.lane + ' ' : '') + 'render of shot ' + t.key });
 }
 
 /**

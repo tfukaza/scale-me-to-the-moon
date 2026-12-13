@@ -49,6 +49,8 @@ export const equipment = {
 	pool: device('pgbouncer', 'balance', 3, ['query'], ['query']),
 	queue: device('rabbitmq', 'balance', 0, ['job', 'event'], ['job']),
 	encode: device('ffmpeg', 'app', 8, ['job'], ['result']),
+	// A render node renders one job at a time per level: a final frame set or a quick preview.
+	render: device('blender', 'app', 6, ['job'], ['result'], 'Junior'),
 	worker: device('celery', 'app', 5, ['job', 'event'], ['record', 'query', 'result']),
 	object: device('s3', 'primary', 3, ['result', 'record'], []),
 	log: device('kafka', 'balance', 7, ['event', 'record'], ['event', 'job']),

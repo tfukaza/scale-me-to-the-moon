@@ -17,6 +17,7 @@ import type { Dial, Settings, Tier } from './runtime';
 import type { Experiment } from './experiment';
 import { defaultPoolWaitMs } from '../factory/connection-pool';
 import { videoStarter } from './video-designs';
+import { renderStarter } from './render-designs';
 import { fiberMount, type CacheWrites } from '../factory/topology';
 
 export const recipeById = new Map(recipes.map((r) => [r.id, r]));
@@ -50,7 +51,6 @@ const domainTools: Partial<Record<Extract<Experiment['model'], string>, Tool>> =
 	network: 'router',
 	telemetry: 'collector',
 	partitioning: 'log',
-	sharedCompute: 'app',
 	staticAssets: 'cdn',
 	loadBalancer: 'gateway',
 };
@@ -104,7 +104,6 @@ for (const tool of ['fiber', 'router', 'gateway', 'app', 'db', 'replica', 'cache
 for (const [id, tool, keys] of [
 	['network-bandwidth', 'fiber', ['bandwidth']],
 	['send-buffer', 'fiber', ['buffer']],
-	['shared-workers', 'encode', ['slots', 'allocation']],
 	['blog-schema-design', 'mongo', ['layout', 'index']],
 	['blog-author-rename', 'mongo', ['copies']],
 ] as const) {
@@ -119,6 +118,11 @@ add('app', setting('schemaStore', 'Publishing store', ['PostgreSQL', 'MongoDB'])
 add('app', setting('queue', 'Service queue', ['Independent servers', 'One queue', 'Per auction']), 'Junior');
 add('app', setting('marketRoutes', 'Public HTTP routes', ['All handlers', 'Catalog and listings']));
 add('db', setting('ownershipCheck', 'Evaluate listing ownership', ['At admission', 'At commit']));
+// Render farm lanes: a queue takes every job or one lane, and a render node checks one lane's queue first.
+add('queue', setting('lane', 'Takes', ['All jobs', 'Final renders', 'Preview renders'],
+	'A queue that takes one lane holds only those jobs. Node.js sends each job to the first queue cabled to it that takes it.'), 'Junior');
+add('render', setting('first', 'Checks first', ['Final queue', 'Preview queue'],
+	'When a render node is free, it takes the next job from this queue. Only when that queue is empty does it take a job from another queue cabled to it.'), 'Junior');
 add('queue', setting('retrySpacing', 'Retry delay (s)', ['0', '2', '4']), 'Junior');
 add('gateway', setting('probe', 'Health probe interval (s)', ['0', '1', '2', '4']));
 add('gateway', setting('misses', 'Failed probes before removal', ['1', '2', '3']));
@@ -209,7 +213,8 @@ const layouts: Record<string, Layout> = {
 	'upload-intake': [['fiber', 'app', 'queue', 'worker'], ['app', 'worker']],
 	'worker-recovery': [['fiber', 'app', 'queue', 'worker', 'db']],
 	'request-path': [['fiber', 'app']],
-	'shared-workers': [['fiber', 'app', 'encode']],
+	// One RabbitMQ feeds three render nodes, which store finished frames in S3. The player splits the lanes.
+	'render-farm': [['fiber', 'app', 'queue', 'render']],
 	'auction-night': [['fiber', 'gateway', 'app', 'db']],
 	'app-outages': [['fiber', 'gateway', 'app', 'db']],
 	relay: [['fiber', 'gateway', 'app', 'db']],
@@ -305,6 +310,17 @@ export function starterInstallation(chapter: Chapter, workload: string): Install
 		if (chapter.id === 'receipts') attach(board, worker, first.get('db')!);
 	}
 	if (chapter.id === 'chat') attach(board, first.get('log')!, install(board, 'worker', 640, 365));
+	if (chapter.id === 'render-farm') {
+		// A column of three render nodes beside the queue, each storing its frames in S3 at the far edge.
+		const queue = first.get('queue')!, top = first.get('render')!;
+		const store = install(board, 'object', top.x + 184, 370);
+		attach(board, top, store);
+		for (const y of [370, 530]) {
+			const node = install(board, 'render', top.x, y);
+			attach(board, queue, node);
+			attach(board, node, store);
+		}
+	}
 	if (chapter.id === 'catalog' || chapter.id === 'blog') first.get('app')!.level = 2;
 	// The flash sale starts from the launch answer: PostgreSQL at 2×.
 	if (workload === 'connection-pool') first.get('db')!.level = 2;
@@ -330,11 +346,6 @@ export function starterInstallation(chapter: Chapter, workload: string): Install
 			fiber.settings[recipeControl('network-bandwidth', 'bandwidth')] = '128';
 			app.settings[recipeControl('cpu-contention', 'threads')] = '16';
 		}
-	}
-	if (workload === 'shared-workers') {
-		const encoder = first.get('encode')!;
-		encoder.settings[recipeControl('shared-workers', 'slots')] = '2';
-		encoder.settings[recipeControl('shared-workers', 'allocation')] = 'Lend idle slots';
 	}
 	if (workload === 'survivor-capacity') {
 		const primary = first.get('db')!;
@@ -364,6 +375,7 @@ export function starterInstallation(chapter: Chapter, workload: string): Install
 	}
 	// A capstone act starts from the reference answers to the acts before it.
 	if (chapter.id === 'video-site') videoStarter(board, chapter.workloads.indexOf(workload));
+	if (chapter.id === 'render-farm') renderStarter(board, chapter.workloads.indexOf(workload));
 	return board;
 }
 

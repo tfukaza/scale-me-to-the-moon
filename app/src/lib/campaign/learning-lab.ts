@@ -7,6 +7,7 @@ import { capacityField, recipeControl } from './inspector-profiles';
 import { measure } from './runtime';
 
 import { videoReferences } from './video-designs';
+import { lendToFinals, lendToPreviews, previewNode, quickLane } from './render-designs';
 import { lab, node, policy, wire, type Lesson, type LessonHandoff } from './lesson-design';
 import { labLessons, labHandoffs } from './lab-lessons';
 
@@ -474,6 +475,39 @@ export const lessons: Readonly<Record<string, Lesson>> = {
 			node(b, 'db').settings.commit = i ? 'Wait for replica' : 'Acknowledge locally';
 		},
 	),
+	'render-lane': lab(
+		'Share every node, or keep a quick lane?',
+		'A render node cannot stop a final halfway. When every node takes every job, the finals queued first take all of them, and a preview waits until one finishes. A quick lane is a node that takes only previews, so one is always free for them.',
+		'Four finals queue at the start and artists preview one shot a second. Only how the three nodes split the work changes.',
+		'Render lanes',
+		['One shared queue', 'Quick lane'],
+		'Previews within 1.5 s (%)',
+		'Shared, all three nodes start finals at once and previews wait up to six seconds. With a quick lane, previews always find their node free, and the two final nodes still finish well before the dailies.',
+		'Add a second RabbitMQ, set it to take preview renders and the first to take final renders, connect Node.js to both, and cable the third render node to the preview queue only.',
+		(b, i) => { if (i) quickLane(b); },
+	),
+	'render-lending': lab(
+		'Which way may a node lend?',
+		'A free node can take work from another lane, but it is not free again until that job ends. A final keeps a node for six seconds; a preview, half a second. Lend a node only to work that is short compared with how soon you need the node back.',
+		'The team reviews at once after the finals are done. Keep the quick lane and change only which way the nodes lend.',
+		'Lending',
+		['Quick node lends to finals', 'Final nodes lend to previews'],
+		'Previews within 1.5 s (%)',
+		'When the quick node lends to finals, a final holds it just as previews arrive. When the final nodes lend to previews, they finish their finals first, then help with the rush and are back within half a second.',
+		'Cable the preview queue to both final nodes and keep their Checks first on Final queue. Leave the quick node on the preview queue only.',
+		(b, i) => { if (i) lendToPreviews(b); else lendToFinals(b); },
+	),
+	'render-review': lab(
+		'Lend, or reserve more?',
+		'Lending helps only when the lender is idle. If the rush comes while every final node is mid-render, nobody can lend. Then previews need more capacity of their own: another node, or a bigger one.',
+		'The review moves to 6 s, while every final is still rendering. Keep the lanes and lending, and change only the preview capacity.',
+		'Preview capacity',
+		['One quick node', 'A second quick node'],
+		'Previews within 1.5 s (%)',
+		'With one quick node, the rush queues behind it and the final nodes cannot help until their finals end. A second node on the preview queue takes half the rush.',
+		'Build a fourth render node and cable the preview queue to it and it to S3, or raise the quick node to 2×.',
+		(b, i) => { if (i) previewNode(b); },
+	),
 	'video-first-design': lab(
 		'Where does the watch page wait?',
 		'A video site serves three kinds of request at once. Watch pages read a row from PostgreSQL, segments stream megabytes from S3, and uploads are transcoded on the app before they are stored. They all pass through Node.js, so the busiest machine sets everyone’s reply time.',
@@ -614,6 +648,9 @@ export const lessonHandoffs: Readonly<Record<string, LessonHandoff>> = {
 	'replica-routing': { tool: 'app', field: recipeControl('replica-routing', 'route') },
 	'reader-failover': { tool: 'replica' },
 	'remote-commit': { tool: 'db', field: 'commit' },
+	'render-lane': { tool: 'queue', field: 'lane' },
+	'render-lending': { tool: 'render', field: 'first' },
+	'render-review': { tool: 'render', field: capacityField },
 	'video-first-design': { tool: 'app', field: capacityField },
 	'video-uploads': { tool: 'queue' },
 	'video-viral': { tool: 'cdn' },

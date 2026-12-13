@@ -15,12 +15,6 @@ function packet(board: Installation, bandwidth: number, buffer: number, depth: n
 	policy(board, 'cpu-contention', 'app', 'threads', String(threads));
 }
 
-function workers(board: Installation, pool: number, lend: boolean) {
-	policy(board, 'shared-workers', 'app', 'pool', String(pool));
-	policy(board, 'shared-workers', 'encode', 'slots', '2');
-	policy(board, 'shared-workers', 'encode', 'allocation', lend ? 'Lend idle slots' : 'Fixed reservation');
-}
-
 export const capacityLessons: Readonly<Record<string, Lesson>> = {
 	'three-tier-blog': {
 		...lab('What does the feed index cost an editor?',
@@ -79,26 +73,5 @@ export const capacityLessons: Readonly<Record<string, Lesson>> = {
 			'Both designs meet the deadline. Even the slower link leaves this lease one credit over budget. The last completion shows how much time is available to trade for another resource.',
 			'Decide which capacity is worth keeping under the new ceiling. Inspect the lease breakdown and the slowest completed request.', (b,i) => packet(b,i ? 128:64,16,16,16)),
 		comparison: [{metric:'Lease credits',label:'Credits'}, {metric:'Last completion (s)',label:'Last reply',unit:' s'}],
-	},
-	'shared-workers-opening': {
-		...lab('When can a reserved worker lend its slot?',
-			'The cinema uses the same workers for HTTP requests and FFmpeg previews. Rendering one clip occupies a worker for one uninterrupted second. Once its render queue empties, that worker can accept another kind of job if the reservation permits it.',
-			'The same ten advance readers and 75 ticket buyers visit on both runs. Two of three slots are reserved for previews. Ticket sales begin at the opening.',
-			'Idle render capacity', ['Fixed reservation','Lend idle slots'], 'Premiere timely web replies (%)',
-			'After all four previews complete, a fixed reservation can leave workers idle while readers wait. The worker schedule shows which jobs each slot takes at the opening.',
-			'Meet the preview deadline on both days while keeping the three-credit lease.', (b,i) => workers(b,3,!!i)),
-		comparison: [{metric:'Premiere previews by 2 s',label:'Previews'}, {metric:'Premiere timely web replies (%)',label:'Timely readers',unit:'%'}],
-	},
-	'shared-workers': {
-		...lab('What if ticket sales start before the previews finish?',
-			'Lending can use idle slots immediately. A worker already encoding a clip finishes that clip before switching to a web request. A burst arriving during a render can spend its entire latency budget waiting.',
-			'The same 75 buyers arrive 400 ms earlier. Keep three workers and let them lend idle slots. Change how many can start a preview together.',
-			'Slots reserved for renders',['Two of three','Three of three'],'Premiere timely web replies (%)',
-			'Inspect the worker schedule at 1.6 s. It identifies which previews still occupy slots when the first buyers arrive and which slot can immediately answer a reader.',
-			'Compare timely web replies, previews delivered and worker credits across the two days.', (board, choice) => {
-				workers(board, 3, true);
-				policy(board, 'shared-workers', 'encode', 'slots', String(choice + 2));
-			}),
-		comparison: [{metric:'Premiere previews by 2 s',label:'Previews'}, {metric:'Premiere web requests offered',label:'Readers'}, {metric:'Premiere timely web replies (%)',label:'Timely',unit:'%'}],
 	},
 };

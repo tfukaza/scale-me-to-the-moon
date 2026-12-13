@@ -1,4 +1,5 @@
 import { videoReferences } from '../video-designs';
+import { renderReferences } from '../render-designs';
 import { expect } from 'vitest';
 import { footprintOccupied } from '../../factory/topology';
 import { attach, install, installSqlite, type Installation, type Installed, type Tool } from '../equipment';
@@ -81,12 +82,6 @@ export function prepare(id: string, board: Installation) {
 			policy('fiber', 'buffer', '16', 'send-buffer');
 			policy('app', 'depth', '8', 'server-queue');
 			policy('app', 'threads', '8', 'cpu-contention');
-			break;
-		case 'shared-workers-opening':
-		case 'shared-workers':
-			policy('encode', 'slots', '2');
-			policy('encode', 'allocation', 'Lend idle slots');
-			policy('app', 'pool', id === 'shared-workers' ? '4' : '3');
 			break;
 		case 'auction-night-check': set('db', 'check', 'Database commit'); break;
 		case 'auction-night-queue':
@@ -293,6 +288,16 @@ export function solve(id: string, b: Installation) {
 			break;
 		case 'video-viral':
 			videoReferences[2](b);
+			break;
+		// The starter holds the earlier goals' designs; each goal adds its own.
+		case 'render-lane':
+			renderReferences[0](b);
+			break;
+		case 'render-lending':
+			renderReferences[1](b);
+			break;
+		case 'render-review':
+			renderReferences[2](b);
 			break;
 		case 'video-views':
 			videoReferences[3](b);

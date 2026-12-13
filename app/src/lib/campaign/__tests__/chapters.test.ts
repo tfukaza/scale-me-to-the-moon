@@ -14,7 +14,7 @@ describe('curriculum', () => {
 		expect(ids('New Grad')).toEqual(['catalog', 'guestbook', 'edge-cdn', 'dispatch', 'public-market']);
 		// Scaling and design concepts, not specific stacks.
 		expect(ids('Junior')).toEqual([
-			'app-outages', 'request-path', 'shared-workers', 'upload-intake',
+			'app-outages', 'request-path', 'render-farm', 'upload-intake',
 			'worker-recovery', 'receipts', 'indexes', 'auction-night', 'midnight-drop', 'on-call',
 		]);
 		// One full interview prompt per chapter; Blog data and Stay online fold into its acts.

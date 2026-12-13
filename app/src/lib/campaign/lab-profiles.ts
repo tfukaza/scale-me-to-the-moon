@@ -57,15 +57,6 @@ export const labProfiles: Readonly<Record<string, LabProfile>> = {
 	'network-bandwidth': { tools: packets, fields: { fiber: [packetLink], app: [packetThreads] } },
 	'server-queue': { tools: packets, fields: { fiber: [packetLink, packetBuffer], app: [packetDepth, packetThreads] } },
 	'packet-budget': { tools: packets, fields: { fiber: [packetLink, packetBuffer], app: [packetDepth, packetThreads] } },
-	'shared-workers-opening': {
-		tools: ['fiber','app','encode'], fields: { app: [recipe('shared-workers','pool')], encode: [recipe('shared-workers','slots'), recipe('shared-workers','allocation')] },
-	},
-	'shared-workers': {
-		tools: ['fiber', 'app', 'encode'], fields: {
-			app: [recipe('shared-workers', 'pool')],
-			encode: [recipe('shared-workers', 'slots'), recipe('shared-workers', 'allocation')],
-		},
-	},
 	'auction-night-check': { tools: stack, fields: { db: ['check'] } },
 	'auction-night-queue': { tools: stack, fields: { app: ['queue'], db: ['check'] } },
 	'auction-night-closing': { tools: stack, fields: { app: ['queue'], db: ['check', 'closing'] } },

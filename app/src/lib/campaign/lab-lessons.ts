@@ -58,8 +58,6 @@ export const labHandoffs: Readonly<Record<string, LessonHandoff>> = {
 	'network-bandwidth': { tool: 'fiber', field: recipeControl('network-bandwidth', 'bandwidth') },
 	'server-queue': { tool: 'fiber', field: recipeControl('send-buffer', 'buffer') },
 	'packet-budget': { tool: 'fiber', field: recipeControl('network-bandwidth', 'bandwidth') },
-	'shared-workers-opening': { tool: 'encode', field: recipeControl('shared-workers', 'slots') },
-	'shared-workers': { tool: 'app', field: recipeControl('shared-workers', 'pool') },
 	'auction-night-check': { tool: 'db', field: 'check' },
 	'auction-night-queue': { tool: 'app', field: 'queue' },
 	'auction-night-closing': { tool: 'db', field: 'closing' },

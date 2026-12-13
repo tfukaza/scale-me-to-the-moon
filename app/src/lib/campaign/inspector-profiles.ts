@@ -5,7 +5,7 @@ import { capacityField, evictionEntries, policiesFor, recipeControl } from './wo
 import { labProfiles, type ProfileField as Field, type ProfileFields as Profile } from './lab-profiles';
 export { capacityField, recipeControl };
 
-const scalable = new Set<Tool>(['app', 'db', 'replica', 'encode', 'worker', 'cache', 'dynamo', 'mysql']);
+const scalable = new Set<Tool>(['app', 'db', 'replica', 'encode', 'render', 'worker', 'cache', 'dynamo', 'mysql']);
 const levels = ['1', '2', '3', '4'];
 const capacity: Dial = {
 	key: capacityField,
@@ -51,6 +51,9 @@ export const inspectorProfiles: Readonly<Record<string, Profile>> = {
 	'video-views': { app: webCapacity, db: webCapacity, encode: webCapacity },
 	'video-zone-failure': { app: [capacityField, 'site'], db: [capacityField, 'site'], replica: [capacityField, 'site'], cache: ['site'] },
 	'video-debrief': { app: [capacityField, 'site'], db: [capacityField, 'site'], replica: [capacityField, 'site'], cache: ['site'], encode: webCapacity },
+	'render-lane': { queue: ['lane'], render: [capacityField, 'first'] },
+	'render-lending': { queue: ['lane'], render: [capacityField, 'first'] },
+	'render-review': { queue: ['lane'], render: [capacityField, 'first'] },
 	'watch-party': webServing,
 	'wide-surge': midnightDrop,
 	'oncall-alert': midnightDrop,

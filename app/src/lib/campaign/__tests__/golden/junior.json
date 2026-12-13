@@ -351,221 +351,161 @@
 		},
 		"digest": "54054908a9086a6c"
 	},
-	"shared-workers-opening | - | starter | 7143": {
+	"render-lane | - | starter | 7143": {
 		"passed": false,
 		"metrics": {
-			"Regular timely web replies (%)": 100,
-			"Premiere timely web replies (%)": 100,
-			"Worker lease (credits)": 3,
-			"Premiere web rush starts (s)": 2,
-			"Regular previews by 2 s": 0,
-			"Premiere previews by 2 s": 0,
-			"Regular web requests offered": 45,
-			"Premiere web requests offered": 85,
-			"Regular web replies delivered": 45,
-			"Premiere web replies delivered": 85,
-			"Regular late or unfinished web requests": 0,
-			"Premiere late or unfinished web requests": 0
+			"Previews within 1.5 s (%)": 83.3,
+			"Preview p95 (s)": 3.4,
+			"Finals ready for dailies": 4,
+			"Finals late or unfinished": 0,
+			"Last final ready (s)": 12.1,
+			"Previews sent": 24,
+			"Farm lease ($/hr)": 29
 		},
-		"digest": "b90471c12404dcc9"
+		"digest": "5482a842db185963"
 	},
-	"shared-workers-opening | - | starter | 4919": {
+	"render-lane | - | starter | 4919": {
 		"passed": false,
 		"metrics": {
-			"Regular timely web replies (%)": 100,
-			"Premiere timely web replies (%)": 100,
-			"Worker lease (credits)": 3,
-			"Premiere web rush starts (s)": 2,
-			"Regular previews by 2 s": 0,
-			"Premiere previews by 2 s": 0,
-			"Regular web requests offered": 45,
-			"Premiere web requests offered": 85,
-			"Regular web replies delivered": 45,
-			"Premiere web replies delivered": 85,
-			"Regular late or unfinished web requests": 0,
-			"Premiere late or unfinished web requests": 0
+			"Previews within 1.5 s (%)": 83.3,
+			"Preview p95 (s)": 3.4,
+			"Finals ready for dailies": 4,
+			"Finals late or unfinished": 0,
+			"Last final ready (s)": 12.1,
+			"Previews sent": 24,
+			"Farm lease ($/hr)": 29
 		},
-		"digest": "b90471c12404dcc9"
+		"digest": "5482a842db185963"
 	},
-	"shared-workers-opening | - | solved | 7143": {
+	"render-lane | - | solved | 7143": {
 		"passed": true,
 		"metrics": {
-			"Regular timely web replies (%)": 100,
-			"Premiere timely web replies (%)": 100,
-			"Worker lease (credits)": 3,
-			"Premiere web rush starts (s)": 2,
-			"Regular previews by 2 s": 2,
-			"Premiere previews by 2 s": 4,
-			"Regular web requests offered": 45,
-			"Premiere web requests offered": 85,
-			"Regular web replies delivered": 45,
-			"Premiere web replies delivered": 85,
-			"Regular late or unfinished web requests": 0,
-			"Premiere late or unfinished web requests": 0
+			"Previews within 1.5 s (%)": 100,
+			"Preview p95 (s)": 0.5,
+			"Finals ready for dailies": 4,
+			"Finals late or unfinished": 0,
+			"Last final ready (s)": 12.4,
+			"Previews sent": 24,
+			"Farm lease ($/hr)": 29
 		},
-		"digest": "7d631fe370f75c86"
+		"digest": "f67970ca201e6678"
 	},
-	"shared-workers-opening | - | solved | 4919": {
+	"render-lane | - | solved | 4919": {
 		"passed": true,
 		"metrics": {
-			"Regular timely web replies (%)": 100,
-			"Premiere timely web replies (%)": 100,
-			"Worker lease (credits)": 3,
-			"Premiere web rush starts (s)": 2,
-			"Regular previews by 2 s": 2,
-			"Premiere previews by 2 s": 4,
-			"Regular web requests offered": 45,
-			"Premiere web requests offered": 85,
-			"Regular web replies delivered": 45,
-			"Premiere web replies delivered": 85,
-			"Regular late or unfinished web requests": 0,
-			"Premiere late or unfinished web requests": 0
+			"Previews within 1.5 s (%)": 100,
+			"Preview p95 (s)": 0.5,
+			"Finals ready for dailies": 4,
+			"Finals late or unfinished": 0,
+			"Last final ready (s)": 12.4,
+			"Previews sent": 24,
+			"Farm lease ($/hr)": 29
 		},
-		"digest": "7d631fe370f75c86"
+		"digest": "f67970ca201e6678"
 	},
-	"shared-workers | Overlaps rendering | starter | 7143": {
+	"render-lending | - | starter | 7143": {
 		"passed": false,
 		"metrics": {
-			"Regular timely web replies (%)": 100,
-			"Premiere timely web replies (%)": 12.941176470588236,
-			"Worker lease (credits)": 3,
-			"Premiere web rush starts (s)": 1.6,
-			"Regular previews by 2 s": 2,
-			"Premiere previews by 2 s": 4,
-			"Regular web requests offered": 45,
-			"Premiere web requests offered": 85,
-			"Regular web replies delivered": 45,
-			"Premiere web replies delivered": 85,
-			"Regular late or unfinished web requests": 0,
-			"Premiere late or unfinished web requests": 74
+			"Previews within 1.5 s (%)": 50,
+			"Preview p95 (s)": 4.5,
+			"Finals ready for dailies": 4,
+			"Finals late or unfinished": 0,
+			"Last final ready (s)": 12.4,
+			"Previews sent": 36,
+			"Farm lease ($/hr)": 29
 		},
-		"digest": "a8424935921d2973"
+		"digest": "38489d270a109387"
 	},
-	"shared-workers | Overlaps rendering | starter | 4919": {
+	"render-lending | - | starter | 4919": {
 		"passed": false,
 		"metrics": {
-			"Regular timely web replies (%)": 100,
-			"Premiere timely web replies (%)": 12.941176470588236,
-			"Worker lease (credits)": 3,
-			"Premiere web rush starts (s)": 1.6,
-			"Regular previews by 2 s": 2,
-			"Premiere previews by 2 s": 4,
-			"Regular web requests offered": 45,
-			"Premiere web requests offered": 85,
-			"Regular web replies delivered": 45,
-			"Premiere web replies delivered": 85,
-			"Regular late or unfinished web requests": 0,
-			"Premiere late or unfinished web requests": 74
+			"Previews within 1.5 s (%)": 50,
+			"Preview p95 (s)": 4.5,
+			"Finals ready for dailies": 4,
+			"Finals late or unfinished": 0,
+			"Last final ready (s)": 12.4,
+			"Previews sent": 36,
+			"Farm lease ($/hr)": 29
 		},
-		"digest": "a8424935921d2973"
+		"digest": "38489d270a109387"
 	},
-	"shared-workers | Overlaps rendering | solved | 7143": {
+	"render-lending | - | solved | 7143": {
 		"passed": true,
 		"metrics": {
-			"Regular timely web replies (%)": 100,
-			"Premiere timely web replies (%)": 100,
-			"Worker lease (credits)": 4,
-			"Premiere web rush starts (s)": 1.6,
-			"Regular previews by 2 s": 2,
-			"Premiere previews by 2 s": 4,
-			"Regular web requests offered": 45,
-			"Premiere web requests offered": 85,
-			"Regular web replies delivered": 45,
-			"Premiere web replies delivered": 85,
-			"Regular late or unfinished web requests": 0,
-			"Premiere late or unfinished web requests": 0
+			"Previews within 1.5 s (%)": 100,
+			"Preview p95 (s)": 0.5,
+			"Finals ready for dailies": 4,
+			"Finals late or unfinished": 0,
+			"Last final ready (s)": 12.4,
+			"Previews sent": 36,
+			"Farm lease ($/hr)": 29
 		},
-		"digest": "49cf27945fb93cf9"
+		"digest": "3b5695b74c264710"
 	},
-	"shared-workers | Overlaps rendering | solved | 4919": {
+	"render-lending | - | solved | 4919": {
 		"passed": true,
 		"metrics": {
-			"Regular timely web replies (%)": 100,
-			"Premiere timely web replies (%)": 100,
-			"Worker lease (credits)": 4,
-			"Premiere web rush starts (s)": 1.6,
-			"Regular previews by 2 s": 2,
-			"Premiere previews by 2 s": 4,
-			"Regular web requests offered": 45,
-			"Premiere web requests offered": 85,
-			"Regular web replies delivered": 45,
-			"Premiere web replies delivered": 85,
-			"Regular late or unfinished web requests": 0,
-			"Premiere late or unfinished web requests": 0
+			"Previews within 1.5 s (%)": 100,
+			"Preview p95 (s)": 0.5,
+			"Finals ready for dailies": 4,
+			"Finals late or unfinished": 0,
+			"Last final ready (s)": 12.4,
+			"Previews sent": 36,
+			"Farm lease ($/hr)": 29
 		},
-		"digest": "49cf27945fb93cf9"
+		"digest": "3b5695b74c264710"
 	},
-	"shared-workers | At opening | starter | 7143": {
+	"render-review | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Previews within 1.5 s (%)": 61.1,
+			"Preview p95 (s)": 4,
+			"Finals ready for dailies": 4,
+			"Finals late or unfinished": 0,
+			"Last final ready (s)": 12.4,
+			"Previews sent": 36,
+			"Farm lease ($/hr)": 29
+		},
+		"digest": "925e05a05ae03e50"
+	},
+	"render-review | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Previews within 1.5 s (%)": 61.1,
+			"Preview p95 (s)": 4,
+			"Finals ready for dailies": 4,
+			"Finals late or unfinished": 0,
+			"Last final ready (s)": 12.4,
+			"Previews sent": 36,
+			"Farm lease ($/hr)": 29
+		},
+		"digest": "925e05a05ae03e50"
+	},
+	"render-review | - | solved | 7143": {
 		"passed": true,
 		"metrics": {
-			"Regular timely web replies (%)": 100,
-			"Premiere timely web replies (%)": 100,
-			"Worker lease (credits)": 3,
-			"Premiere web rush starts (s)": 2,
-			"Regular previews by 2 s": 2,
-			"Premiere previews by 2 s": 4,
-			"Regular web requests offered": 45,
-			"Premiere web requests offered": 85,
-			"Regular web replies delivered": 45,
-			"Premiere web replies delivered": 85,
-			"Regular late or unfinished web requests": 0,
-			"Premiere late or unfinished web requests": 0
+			"Previews within 1.5 s (%)": 100,
+			"Preview p95 (s)": 1.1,
+			"Finals ready for dailies": 4,
+			"Finals late or unfinished": 0,
+			"Last final ready (s)": 12.4,
+			"Previews sent": 36,
+			"Farm lease ($/hr)": 35
 		},
-		"digest": "7d631fe370f75c86"
+		"digest": "17fbb7efbcf32d00"
 	},
-	"shared-workers | At opening | starter | 4919": {
+	"render-review | - | solved | 4919": {
 		"passed": true,
 		"metrics": {
-			"Regular timely web replies (%)": 100,
-			"Premiere timely web replies (%)": 100,
-			"Worker lease (credits)": 3,
-			"Premiere web rush starts (s)": 2,
-			"Regular previews by 2 s": 2,
-			"Premiere previews by 2 s": 4,
-			"Regular web requests offered": 45,
-			"Premiere web requests offered": 85,
-			"Regular web replies delivered": 45,
-			"Premiere web replies delivered": 85,
-			"Regular late or unfinished web requests": 0,
-			"Premiere late or unfinished web requests": 0
+			"Previews within 1.5 s (%)": 100,
+			"Preview p95 (s)": 1.1,
+			"Finals ready for dailies": 4,
+			"Finals late or unfinished": 0,
+			"Last final ready (s)": 12.4,
+			"Previews sent": 36,
+			"Farm lease ($/hr)": 35
 		},
-		"digest": "7d631fe370f75c86"
-	},
-	"shared-workers | At opening | solved | 7143": {
-		"passed": true,
-		"metrics": {
-			"Regular timely web replies (%)": 100,
-			"Premiere timely web replies (%)": 100,
-			"Worker lease (credits)": 4,
-			"Premiere web rush starts (s)": 2,
-			"Regular previews by 2 s": 2,
-			"Premiere previews by 2 s": 4,
-			"Regular web requests offered": 45,
-			"Premiere web requests offered": 85,
-			"Regular web replies delivered": 45,
-			"Premiere web replies delivered": 85,
-			"Regular late or unfinished web requests": 0,
-			"Premiere late or unfinished web requests": 0
-		},
-		"digest": "9d4a746b02d717bc"
-	},
-	"shared-workers | At opening | solved | 4919": {
-		"passed": true,
-		"metrics": {
-			"Regular timely web replies (%)": 100,
-			"Premiere timely web replies (%)": 100,
-			"Worker lease (credits)": 4,
-			"Premiere web rush starts (s)": 2,
-			"Regular previews by 2 s": 2,
-			"Premiere previews by 2 s": 4,
-			"Regular web requests offered": 45,
-			"Premiere web requests offered": 85,
-			"Regular web replies delivered": 45,
-			"Premiere web replies delivered": 85,
-			"Regular late or unfinished web requests": 0,
-			"Premiere late or unfinished web requests": 0
-		},
-		"digest": "9d4a746b02d717bc"
+		"digest": "17fbb7efbcf32d00"
 	},
 	"buffer-admission | - | starter | 7143": {
 		"passed": false,

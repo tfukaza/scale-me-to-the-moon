@@ -8,8 +8,9 @@ import { serveInTurn } from './processor';
 import { startJobs } from './encoder';
 
 /**
- * A job queue such as RabbitMQ. It takes an upload's transcode as a job, confirms it to the sender at once with
- * a receipt, and holds it until a worker slot is free. A full queue turns the job away.
+ * A job queue such as RabbitMQ. It takes an upload's transcode or a render as a job and holds it until a worker
+ * slot is free. The sender gets a receipt at once, unless its job's class waits for the result. A full queue turns
+ * the job away.
  */
 export class BrokerStation implements Station {
 	admit(trace: Trace, node: Machine, at: number, _hop: Hop, _k: Kernel, capacity: Capacity) {
@@ -19,10 +20,11 @@ export class BrokerStation implements Station {
 	serve(t: Trace, node: Machine, at: number, _hop: Hop, k: Kernel) {
 		const jobs = k.jobs;
 		if (!jobs) return k.path.reject(t, at, node.label + ' has no workers on this floor.');
-		const job: MediaJob = { id: t.id, kind: 'transcode', key: t.key, eligible: at, attempts: 0, state: 'waiting',
-			sizeMB: t.sizeMB ?? 0, origin: t.start, cls: t.cls };
+		const job: MediaJob = { id: t.id, kind: t.op === 'render' ? 'render' : 'transcode', key: t.key, eligible: at, attempts: 0,
+			state: 'waiting', sizeMB: t.sizeMB ?? 0, origin: t.start, cls: t.cls, workMs: t.workMs, waiter: t.waits ? t : undefined };
 		if (!jobs.queue(node.id).admit(job)) return k.path.reject(t, at, node.label + ' queue is full.');
-		k.path.reply(t, at);
+		// A sender that waits for the result is answered by the worker that finishes the job.
+		if (!t.waits) k.path.reply(t, at);
 		startJobs(k, at);
 	}
 }

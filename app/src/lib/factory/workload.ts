@@ -12,7 +12,7 @@ export function rate(second: number, offer: Offer, peak: boolean, surgeOffset = 
  * What one class of request asks of the floor. A level that serves several kinds of request at once (a watch page,
  * a video segment, an upload) lists them as profile data; the stations decide by `op` where each one goes.
  */
-export type RequestOp = 'page' | 'segment' | 'upload' | 'view' | 'store' | 'count';
+export type RequestOp = 'page' | 'segment' | 'upload' | 'view' | 'store' | 'count' | 'render';
 export interface RequestClass {
 	readonly id: string;
 	readonly label: string;
@@ -21,6 +21,8 @@ export interface RequestClass {
 	readonly perSecond: number;
 	readonly from?: number;
 	readonly until?: number;
+	/** Extra arrivals on top of `perSecond`, each at its own rate from `from` (s) until `until` (s): a rush of the same requests. */
+	readonly rushes?: readonly { readonly perSecond: number; readonly from: number; readonly until: number }[];
 	/** Megabytes the request carries or fetches. Machines that move bytes work in proportion to it. */
 	readonly sizeMB: number;
 	/** Share of requests for the most popular key (key 0); the rest spread evenly over `keys`. */
@@ -28,12 +30,24 @@ export interface RequestClass {
 	readonly keys: number;
 	/** The reply time the customer was promised, in ms. */
 	readonly promiseMs: number;
+	/** For a job a worker runs, such as a render: how long it keeps one worker slot, in ms. Unset, a transcode's time follows its size. */
+	readonly workMs?: number;
+	/** Whether the sender waits for the job to finish before its reply, instead of taking a receipt once it is queued. */
+	readonly waits?: boolean;
+	/** For a job: the simulated second by which it must be finished and stored. */
+	readonly dueBy?: number;
+	/** The queue lane the job belongs to. A queue set to one lane takes only that lane's jobs; an unset queue takes all. */
+	readonly lane?: string;
 }
 /** How many requests of class `c` arrive in simulated second `sec`. Fractional rates accumulate across seconds. */
 export function classArrivals(c: RequestClass, sec: number) {
-	const from = c.from ?? 0;
-	if (sec < from || (c.until !== undefined && sec >= c.until)) return 0;
-	return Math.floor((sec + 1 - from) * c.perSecond + 1e-9) - Math.floor((sec - from) * c.perSecond + 1e-9);
+	let count = windowArrivals(c.perSecond, c.from ?? 0, c.until, sec);
+	if (c.rushes) for (const rush of c.rushes) count += windowArrivals(rush.perSecond, rush.from, rush.until, sec);
+	return count;
+}
+function windowArrivals(perSecond: number, from: number, until: number | undefined, sec: number) {
+	if (sec < from || (until !== undefined && sec >= until)) return 0;
+	return Math.floor((sec + 1 - from) * perSecond + 1e-9) - Math.floor((sec - from) * perSecond + 1e-9);
 }
 export interface Trace {
 	manual?: boolean;
@@ -41,6 +55,10 @@ export interface Trace {
 	cls?: string;
 	op?: RequestOp;
 	sizeMB?: number;
+	/** A job's queue lane, slot time in ms, and whether its sender waits for it to finish. See `RequestClass`. */
+	lane?: string;
+	workMs?: number;
+	waits?: boolean;
 	/** When the customer's request began, for work carried on after its reply, such as a transcode stored later. */
 	origin?: number;
 	/** Views a batch carries from an event log to the store that counts them. */

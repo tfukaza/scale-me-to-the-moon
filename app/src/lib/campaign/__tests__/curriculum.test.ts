@@ -146,29 +146,6 @@ describe('Junior customer promises', () => {
 
 
 
-	it('keeps the render slots when films need them and lends them back in time for web traffic', () => {
-		const mission = modelMission('shared-workers-opening');
-		const fixed = measure(mission, { ...initialSettings(mission), slots: '2', allocation: 'Fixed reservation' });
-		const flexible = measure(mission, { ...initialSettings(mission), slots: '2', allocation: 'Lend idle slots' });
-		expect(fixed).toMatchObject({ passed: false, metrics: {
-			'Regular previews by 2 s': 2, 'Premiere previews by 2 s': 4, 'Premiere late or unfinished web requests': 71,
-		} });
-		expect(flexible).toMatchObject({ passed: true, metrics: {
-			'Regular previews by 2 s': 2, 'Premiere previews by 2 s': 4, 'Premiere late or unfinished web requests': 0,
-		} });
-	});
-
-	it('requires spare web capacity when the premiere rush overlaps the render jobs', () => {
-		const mission = modelMission('shared-workers');
-		const design = { slots: '2', allocation: 'Lend idle slots', rush: 'Overlaps rendering' };
-		const shared = measure(mission, { ...design, pool: '3' });
-		const extra = measure(mission, { ...design, pool: '4' });
-		expect(shared).toMatchObject({ passed: false, metrics: { 'Premiere previews by 2 s': 4,
-			'Premiere web requests offered': 85, 'Premiere late or unfinished web requests': 74, 'Worker lease (credits)': 3 } });
-		expect(extra).toMatchObject({ passed: true, metrics: { 'Premiere previews by 2 s': 4,
-			'Premiere web requests offered': 85, 'Premiere late or unfinished web requests': 0, 'Worker lease (credits)': 4 } });
-	});
-
 	it('replays a sharp burst against the same packet design and budget', () => {
 		const mission = modelMission('packet-budget');
 		const design = { bandwidth: '128', buffer: '4', depth: '16', threads: '8' };

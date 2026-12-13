@@ -28,7 +28,7 @@ The pieces are `guidedScripts[workload]` (data), `ObjectivePanel.svelte`, `Story
 | Rank | Visible | Hidden (kept, not listed) |
 | --- | --- | --- |
 | New Grad | Catalog launch → Guestbook → Festival poster → Dispatch desk → Public market | Viral blog, Night shift, Premiere Night, Last seat |
-| Junior | App outages → Size the request path → Shared compute → Upload intake → Worker recovery → Lost receipt → Index updates → Auction Night → Midnight Drop → On call | Launch day, Chat catch-up |
+| Junior | App outages → Size the request path → Shared render farm → Upload intake → Worker recovery → Lost receipt → Index updates → Auction Night → Midnight Drop → On call | Launch day, Chat catch-up |
 | Senior | Make a video site (six acts) | Blog data, Stay online |
 
 Hidden chapters predate the lesson format; their cards had bespoke art rather than the graduation cap. Catalog launch is the exception: it was rebuilt to the quality bar and opens New Grad because it introduces a regular database (PostgreSQL) before Guestbook offers SQLite as the simpler alternative.

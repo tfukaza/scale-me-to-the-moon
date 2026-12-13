@@ -18,15 +18,15 @@ const run = (id: string, board: Installation, variant?: string) => measure(insta
 
 const criticalDestinations: Partial<Record<string, Tool>> = {
 	'three-tier-blog': 'db', 'firewall-rules': 'app', 'async-receipt': 'worker', 'buffer-admission': 'worker',
-	'worker-ack': 'db', 'dead-letters': 'db', 'edge-ticket': 'cdn', 'edge-cdn': 'cdn', 'shared-workers': 'encode',
+	'worker-ack': 'db', 'dead-letters': 'db', 'edge-ticket': 'cdn', 'edge-cdn': 'cdn',
 };
 
 describe('Lab workshops', () => {
 	const labChapters = chapters.filter(chapter => chapter.workloads.every(isLabWorkload));
 	const goals = labChapters.flatMap(chapter => chapter.workloads.map(id => ({ chapter, id })));
-	it('profiles the tools and settings for all 21 goals', () => {
-		expect(labChapters).toHaveLength(9);
-		expect(goals).toHaveLength(21);
+	it('profiles the tools and settings for all 19 goals', () => {
+		expect(labChapters).toHaveLength(8);
+		expect(goals).toHaveLength(19);
 		expect(Object.keys(labProfiles).sort()).toEqual(goals.map(goal => goal.id).sort());
 		for (const { chapter, id } of goals) {
 			const actual = starterInstallation(chapter, id);

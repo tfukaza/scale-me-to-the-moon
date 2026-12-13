@@ -1,4 +1,3 @@
-import { sharedCompute } from './depth-capacity-compute';
 import { MonitorTransitions } from '../measure/run';
 import { Factory } from '../factory/engine';
 import { offers, starter } from '../factory/topology';
@@ -63,4 +62,4 @@ const telemetry: Model = s => {
 	},metrics: () => ({'Health reports received':received})};
 };
 
-export const operationModels = { loadBalancer, sharedCompute, gateway, telemetry };
+export const operationModels = { loadBalancer, gateway, telemetry };

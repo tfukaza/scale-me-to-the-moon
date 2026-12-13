@@ -16,8 +16,8 @@ const primers = {
 		decision: 'A queued message can refer to a file after its complete body has been staged. On redelivery, a different worker can receive the same operation. The destination needs a stable operation key to recognize an effect that already committed.',
 	},
 	render: {
-		name: 'FFmpeg and shared workers',
-		description: 'FFmpeg processes media into deliverable previews. This service schedules render jobs and web requests onto a shared pool of worker slots. A running render holds its slot until it finishes.',
+		name: 'Render farms and shared nodes',
+		description: 'A render farm is a pool of machines that turn a film’s scenes into frames. Every node can take any job, but a job holds its node until it ends: a render cannot be paused halfway. Queues decide which nodes take which jobs.',
 		decision: 'A reservation protects preview capacity. Lending an idle reserved slot gives a reader a turn. An earlier rush can arrive while every reserved slot is still busy, even with exactly the same number of readers.',
 	},
 	bids: {
@@ -30,7 +30,7 @@ const primers = {
 const chapterPrimers: Readonly<Record<string, keyof typeof primers>> = {
 	'blog-data': 'stores',
 	'upload-intake': 'jobs', 'worker-recovery': 'jobs',
-	'shared-workers': 'render', 'auction-night': 'bids',
+	'render-farm': 'render', 'auction-night': 'bids',
 };
 
 export function labPrimer(chapter: string) {

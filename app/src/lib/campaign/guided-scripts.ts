@@ -7,6 +7,7 @@ import { outageScripts } from './outage-scripts';
 import { onCallScripts } from './oncall-scripts';
 import { packetScripts } from './packet-scripts';
 import { videoScripts } from './video-scripts';
+import { renderFarmScripts } from './render-farm-scripts';
 
 export interface ObjectiveStep {
 	title: string;
@@ -618,6 +619,7 @@ export const guidedScripts: Readonly<Record<string, GuidedScript>> = {
 	...onCallScripts,
 	...packetScripts,
 	...videoScripts,
+	...renderFarmScripts,
 	'primary-capacity': {
 		opening: [
 			{

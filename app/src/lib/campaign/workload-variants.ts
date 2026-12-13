@@ -13,7 +13,6 @@ export const workloadVariants: Readonly<Partial<Record<string, WorkloadVariant>>
 	'edge-cdn': { key: 'regions', label: 'Audience', graded: 'Two locations', choices: ['Two locations', 'One location'] },
 	'send-buffer': packetArrivals,
 	'packet-budget': packetArrivals,
-	'shared-workers': { key: 'rush', label: 'Premiere web rush', graded: 'Overlaps rendering', choices: ['Overlaps rendering', 'At opening'] },
 };
 
 export function variantSettings(variant: WorkloadVariant | undefined, choice: string | undefined) {

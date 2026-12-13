@@ -617,42 +617,6 @@
 		"Route to both servers": "fail b3039b4f07df3f73",
 		"Probe each server": "pass d742c50888707b88"
 	},
-	"shared-workers-opening": {
-		"0 · Fixed reservation · 3": "fail 07429906967eb0d7",
-		"0 · Fixed reservation · 4": "fail f8b012086f09ce75",
-		"0 · Lend idle slots · 3": "fail 07429906967eb0d7",
-		"0 · Lend idle slots · 4": "fail f8b012086f09ce75",
-		"1 · Fixed reservation · 3": "fail 925cf81f4be68e30",
-		"1 · Fixed reservation · 4": "fail 6d99a5bc4e93666d",
-		"1 · Lend idle slots · 3": "fail ac6af817eb55f0ee",
-		"1 · Lend idle slots · 4": "fail f771088432318275",
-		"2 · Fixed reservation · 3": "fail 6ba214ebc35a7040",
-		"2 · Fixed reservation · 4": "fail ee774665e78c5c33",
-		"2 · Lend idle slots · 3": "pass b4fa43d4bf8dae4f",
-		"2 · Lend idle slots · 4": "fail 8da25426b403c6ec",
-		"3 · Fixed reservation · 3": "fail d299367ec89f838b",
-		"3 · Fixed reservation · 4": "fail a1e348251948a534",
-		"3 · Lend idle slots · 3": "fail 1562dd86e5091dba",
-		"3 · Lend idle slots · 4": "fail a4d25426f9522366"
-	},
-	"shared-workers": {
-		"0 · Fixed reservation · 3": "fail 85d66056f68b951b",
-		"0 · Fixed reservation · 4": "fail d954a5c2f892b7c2",
-		"0 · Lend idle slots · 3": "fail 85d66056f68b951b",
-		"0 · Lend idle slots · 4": "fail d954a5c2f892b7c2",
-		"1 · Fixed reservation · 3": "fail 9684ddf0d173f36d",
-		"1 · Fixed reservation · 4": "fail b41d3a6c7a53aa29",
-		"1 · Lend idle slots · 3": "fail 009a5df0e4f9925f",
-		"1 · Lend idle slots · 4": "fail e84278b33cde951f",
-		"2 · Fixed reservation · 3": "fail 7622681cb0b77902",
-		"2 · Fixed reservation · 4": "fail 3aa11bb35d6c7fa2",
-		"2 · Lend idle slots · 3": "fail 35997132959d04fa",
-		"2 · Lend idle slots · 4": "pass a3b387e03eeb39ac",
-		"3 · Fixed reservation · 3": "fail dbff52dc413c0689",
-		"3 · Fixed reservation · 4": "fail 73c92f530b4b8941",
-		"3 · Lend idle slots · 3": "fail 85a1e8c3fdec3f46",
-		"3 · Lend idle slots · 4": "pass e4ed9ea004299876"
-	},
 	"direct-key-lookup": {
 		"Creator": "fail 3146bb4c6ac5ac66",
 		"Short code": "pass 65a1620bf25eda75"

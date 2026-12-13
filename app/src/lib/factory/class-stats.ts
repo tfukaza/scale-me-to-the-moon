@@ -17,6 +17,10 @@ interface ClassTally {
 	sortedAt: number;
 	/** The slowest or first failed reply, for the evidence. */
 	worst?: Trace;
+	/** Jobs of this class finished and stored, those stored by the class's `dueBy`, and when the last one was stored (ms). */
+	stored: number;
+	byDue: number;
+	lastStored: number;
 }
 
 /**
@@ -43,7 +47,8 @@ export class ClassStats {
 
 	constructor(classes: readonly RequestClass[]) {
 		for (const spec of classes)
-			this.tallies.set(spec.id, { spec, completed: 0, failed: 0, onTime: 0, samples: [], next: 0, sorted: [], sortedAt: -1 });
+			this.tallies.set(spec.id, { spec, completed: 0, failed: 0, onTime: 0, samples: [], next: 0, sorted: [], sortedAt: -1,
+				stored: 0, byDue: 0, lastStored: 0 });
 	}
 
 	observe(t: Trace) {
@@ -56,6 +61,13 @@ export class ClassStats {
 			// A transcode finished after its upload had its receipt: the video is ready once it is stored.
 			if (t.ok) this.readyAt(t.ms + t.start - (t.origin ?? t.start));
 			else this.lostAfterReceipt++;
+			const job = t.ok && t.cls !== undefined ? this.tallies.get(t.cls) : undefined;
+			if (job) {
+				const done = t.start + t.ms;
+				job.stored++;
+				if (job.spec.dueBy !== undefined && done <= job.spec.dueBy * 1000) job.byDue++;
+				if (done > job.lastStored) job.lastStored = done;
+			}
 			return;
 		}
 		const tally = t.cls === undefined ? undefined : this.tallies.get(t.cls);
@@ -127,6 +139,10 @@ export class ClassStats {
 	failed(id: string) { return this.tallies.get(id)?.failed ?? 0; }
 	onTime(id: string) { return this.tallies.get(id)?.onTime ?? 0; }
 	worst(id: string) { return this.tallies.get(id)?.worst; }
+	/** Jobs of class `id` stored, stored by the class's deadline, and the time the last was stored (ms, 0 before any). */
+	stored(id: string) { return this.tallies.get(id)?.stored ?? 0; }
+	storedByDue(id: string) { return this.tallies.get(id)?.byDue ?? 0; }
+	lastStored(id: string) { return this.tallies.get(id)?.lastStored ?? 0; }
 
 	/** Failed requests across every class, as a share of those that finished, in percent. */
 	failedShare() {

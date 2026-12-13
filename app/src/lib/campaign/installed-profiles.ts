@@ -19,6 +19,8 @@ import { startSimulation, type SimulationProfile } from './simulation-profile';
 import { recipeById } from './workshop-design';
 import { videoActs } from './video-acts';
 import { videoPlan } from './video-plan';
+import { renderActs } from './render-acts';
+import { renderPlan } from './render-plan';
 import { variantSettings, workloadVariants, type WorkloadVariant } from './workload-variants';
 
 interface InstalledInputs {
@@ -194,6 +196,12 @@ for (const act of videoActs)
 		id: act.id, title: act.title, tier: 'Senior', stack: act.stack, dials: [], objective: act.objective,
 		targets: act.targets, observations: act.observations, gradingVersion: 1, measurementVersion: 1,
 	}, ({ board }, seed) => videoPlan(act, board, seed));
+// The render farm's goals run their finals and previews as job classes on the factory engine.
+for (const act of renderActs)
+	register({
+		id: act.id, title: act.title, tier: 'Junior', stack: act.stack, dials: [], objective: act.objective,
+		targets: act.targets, observations: act.observations, gradingVersion: 1, measurementVersion: 1,
+	}, ({ board }, seed) => renderPlan(act, board, seed));
 // Campaign-only offers without a recipe take their rank from their chapter.
 for (const [id, offer] of Object.entries(chapterOffers)) {
 	const tier = chapterLocation(id)?.chapter.tier;

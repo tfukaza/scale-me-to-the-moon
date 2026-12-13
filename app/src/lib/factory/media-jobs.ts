@@ -13,6 +13,10 @@ export interface MediaJob extends Delivery {
 	/** When the upload that asked for it began. */
 	readonly origin: number;
 	readonly cls?: string;
+	/** The job's slot time in ms, when it is not a transcode whose time follows its size. */
+	readonly workMs?: number;
+	/** The request waiting for this job to finish, which replies when it does. Unset, the sender had a receipt. */
+	readonly waiter?: Trace;
 	/** The request that carries the result to object storage, made when a slot starts the job. */
 	trace?: Trace;
 }
@@ -60,15 +64,19 @@ export class MediaJobs {
 	 */
 	sync(board: Board, graph: Connections) {
 		const workers = board.nodes.filter(node => node.kind === 'encoder');
-		const sources = (worker: Machine) => board.nodes.filter(node => node.kind === 'broker' && graph.from(node.id).some(target => target.id === worker.id));
-		const signature = workers.map(worker => worker.id + ':' + worker.level + ':' + sources(worker).map(q => q.id).join('+')).join(',');
+		// A worker checks the queues of its preferred lane first, then the rest in board order.
+		const sources = (worker: Machine) => board.nodes
+			.filter(node => node.kind === 'broker' && graph.from(node.id).some(target => target.id === worker.id))
+			.sort((a, b) => Number(worker.first !== undefined && b.lane === worker.first) - Number(worker.first !== undefined && a.lane === worker.first));
+		const signature = workers.map(worker => worker.id + ':' + worker.level + ':' + (worker.slots ?? slotsPerLevel) + ':' +
+			sources(worker).map(q => q.id + '=' + (q.lane ?? '')).join('+')).join(',');
 		if (signature === this.signature) return;
 		this.signature = signature;
 		for (const slot of this.slots.slots) if (slot.job) slot.owner?.fail(slot.job, 0);
 		this.slots = new WorkerSlots<MediaJob, Queue>();
 		for (const worker of workers) {
 			const from = sources(worker).map(queue => this.queue(queue.id));
-			if (from.length) this.slots.add(worker.id, from, worker.level * slotsPerLevel);
+			if (from.length) this.slots.add(worker.id, from, worker.level * (worker.slots ?? slotsPerLevel));
 		}
 	}
 
@@ -84,6 +92,11 @@ export class MediaJobs {
 			done(job, slot, queue);
 		});
 	}
+}
+
+/** How long one slot takes on `job`: its own slot time, or a transcode's time for its size. */
+export function jobMs(job: MediaJob) {
+	return job.workMs ?? transcodeMs(job.sizeMB);
 }
 
 /** How long one slot takes to transcode `sizeMB`. A larger worker has more slots, not faster ones. */

@@ -18,7 +18,7 @@ FAMILIES = [
     ("elasticsearch", 0, 1), ("clickhouse", 0, 1), ("ffmpeg", 0, 1),
     ("pgbouncer", 0, 1), ("otel", 0, 1), ("dynamodb", 0, 1),
     ("frr", 13, 4), ("cloudflare", 0, 1), ("nftables", 0, 1),
-    ("mysql", 14, 4), ("celery", 0, 1), ("envoy", 0, 1),
+    ("mysql", 14, 4), ("celery", 0, 1), ("envoy", 0, 1), ("blender", 0, 1),
 ]
 
 
@@ -213,6 +213,16 @@ def lid(art, top):
             pixel_panel([(x+dx-7,y+dy-21),(x+dx,y+dy-25),(x+dx+12,y+dy-13),
                          (x+dx,y+dy),(x+dx-6,y+dy-3),(x+dx+3,y+dy-13)],m.PURPLE[0])
         m.box(-14+phase*5,5,4,4,top+1,3,GOLD)
+    elif art == "blender":
+        # A render node: a lit sphere in an orbit ring above a frame that fills bucket by bucket.
+        m.box(-18,-8,36,12,top,10,m.STEEL)
+        for j in range(6):
+            m.face(-16+j*6,4,top+3,5,5,m.ORANGE[0] if j <= phase else m.STEEL[2])
+        cx, cy = m.p(0,-2,top+26)
+        m.draw.ellipse((cx-17,cy-7,cx+17,cy+7),outline=m.ORANGE[0],width=3)
+        m.draw.ellipse((cx-8,cy-8,cx+8,cy+8),fill=BLUE[1],outline=m.INK)
+        m.draw.ellipse((cx-5,cy-6,cx,cy-1),fill=BLUE[0])
+        m.draw.arc((cx-17,cy-7,cx+17,cy+7),200,340,m.ORANGE[0],3)
 
 
 def pose(art, tier, pitch):

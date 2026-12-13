@@ -36,25 +36,6 @@ describe('Junior matched workloads', () => {
 		expect(run(board, rename).passed).toBe(true);
 	});
 
-	it('uses the same readers and clip sizes when the ticket rush changes time', () => {
-		const opening = 'shared-workers-opening', early = 'shared-workers';
-		const board = fresh(opening);
-		policy(board, early, 'encode', 'slots', '2');
-		policy(board, early, 'encode', 'allocation', 'Lend idle slots');
-		const atOpening = run(board, opening), overlap = run(board, early);
-		for (const result of [atOpening, overlap]) {
-			expect(result.metrics['Premiere web requests offered']).toBe(85);
-			expect(result.metrics['Regular web requests offered']).toBe(45);
-			expect(result.metrics['Premiere previews by 2 s']).toBe(4);
-		}
-		expect(atOpening.passed).toBe(true);
-		expect(overlap.passed).toBe(false);
-		expect(overlap.evidence?.[0].rows).toContainEqual(['Worker 1','Rendering preview 3 until 2000 ms']);
-		policy(board, early, 'app','pool','4');
-		expect(run(board, early).passed).toBe(true);
-		expect(run(board, opening).passed).toBe(false);
-	});
-
 	it('preserves both capstone leases and reconciles each one to its sixteen customer receipts', () => {
 		const id = 'packet-budget';
 		for (const [bandwidth, depth, credits, lastReply] of [[64,8,12,3000],[128,16,16,2500]]) {

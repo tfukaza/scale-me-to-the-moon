@@ -59,14 +59,6 @@ function burst(...controls: (keyof typeof packetControls)[]): BoardBinding {
 	};
 }
 
-function sharedCompute({ paths, recipe, settings }: BoardInputs) {
-		const app = paths.receiver('app');
-		const encode = app && paths.downstream(app, 'encode');
-		if (!encode) return missingPath('Connect a serving Node.js application to the FFmpeg render station.');
-		return models.sharedCompute({ ...settings, pool: policy('shared-workers', 'pool', app),
-			slots: policy('shared-workers', 'slots', encode), allocation: policy('shared-workers', 'allocation', encode) });
-}
-
 const edgeDelivery: BoardBinding = ({ board, paths, settings, recipe }) => {
 	const cdn = paths.receiver('cdn');
 	const assets = policy(recipe.id, 'assets', cdn ?? board.nodes.find(node => node.tool === 'cdn'));
@@ -99,8 +91,6 @@ export const boardBindings: Readonly<Partial<Record<string, BoardBinding>>> = {
 	'async-receipt': uploadDelivery,
 	'edge-ticket': edgeDelivery,
 	'edge-cdn': edgeDelivery,
-	'shared-workers-opening': sharedCompute,
-	'shared-workers': sharedCompute,
 	'network-bandwidth': burst('bandwidth', 'threads'),
 	'send-buffer': burst('buffer'),
 	'server-queue': burst('bandwidth', 'buffer', 'depth', 'threads'),
