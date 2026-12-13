@@ -70,7 +70,7 @@ it('registers the active mode, validates stepping, and detaches tools on route e
 	const tools = browser();
 	const navigate = vi.fn(async () => {});
 	const sandbox = Sandbox.workshop(800);
-	const expected = Sandbox.restore(JSON.stringify(sandbox.state))!;
+	const expected = Sandbox.restore(JSON.stringify(sandbox.save()))!;
 	const unmount = mountMoonTools('tutorial', navigate, {
 		state: () => ({ seconds: sandbox.state.time }),
 		inspect: { topology: () => sandbox.state.board },

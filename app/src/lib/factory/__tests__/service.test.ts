@@ -53,6 +53,6 @@ it('starts sandbox waves on Ready and counts outages after restoration', () => {
 	changeService(world.state.service);
 	world.tick();
 	expect(world.state.lastServed).toBe(0);
-	const resumed = Sandbox.restore(JSON.stringify(world.state))!;
+	const resumed = Sandbox.restore(JSON.stringify(world.save()))!;
 	expect(serviceSnapshot(resumed.state.service)).toMatchObject({ phase: 'offline', uptime: 50 });
 });
