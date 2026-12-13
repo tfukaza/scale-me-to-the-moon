@@ -1,48 +1,25 @@
 import { nextRandomState } from '../game/world';
-import { newService, sampleService, audienceRow, serviceHealth } from './service';
+import { newService, audienceRow, serviceHealth } from './service';
 import { shardRouting } from './components/shard-routing';
 import { storageRecovery } from './components/storage-recovery';
 import { beginWindow, targetFault } from '../redundancy/fault';
 import { drawFault, scheduleFault, faultNames, type WorldDrill, type WorldIncident } from './world-events';
-import { cohortKeys, cohortNames, finishQualificationWave, grow, qualificationSnapshot, services, type Service } from './app-growth';
+import { cohortKeys, cohortNames, qualificationSnapshot, services, type Service } from './app-growth';
 import { CustomerMonitor } from './monitor';
 import { newRequestLink } from './request-links';
 import { beginClicks, pendingClicks, syncChannels, reportingWires, type ClickProgress, type ClickSecond } from './sandbox-clicks';
 import { newPool, defaultLimit } from './database-pool';
 import { Records } from './records';
 import { ServiceNetwork, type NetworkTally } from './sandbox-network';
+import { WaveEconomy } from './sandbox-waves';
 import { Connections } from './connections';
 import { ClickLedger, setReportingMirror, reportingDestination } from './reporting';
 import { hourly, place, link, uninstall, type CableRims, type Connection, type Kind, type Machine } from './topology';
 import { advanceRenderPool, enqueueUploads } from './video';
-import { freshState, newWaveMeter, readSave, totals, waveSeconds, type ObservedUptime, type SandboxEvent, type Save, type SecondPlan, type Totals } from './sandbox-state';
+import { freshState, readSave, totals, type SandboxEvent, type Save, type SecondPlan, type Totals } from './sandbox-state';
 import { allocateWorkers, placementReady } from './worker-pool';
-const waves = [
-	{ name: 'The viral blog', detail: 'A front-page feature concentrates reads on the same post.' },
-	{ name: 'Catalog launch', detail: 'A product launch spreads reads across the catalog.' },
-	{ name: 'Premiere night', detail: 'Eight festival uploads arrive together at 00:10.' },
-	{ name: 'Orbital relay', detail: 'Broadcast viewers arrive together to follow the live feed.' },
-	{
-		name: 'Archive night',
-		detail: 'Readers rediscover a popular dispatch in the archive.',
-	},
-	{
-		name: 'Clickstream relay',
-		detail: 'A link campaign sends a burst of events to the reporting store.',
-	},
-];
 export { waveSeconds } from './sandbox-state';
-function sampleUptime(sample: ObservedUptime, offered: number, replied: number) {
-	if (!offered) return;
-	sample.demandSeconds++;
-	if (replied) sample.replySeconds++;
-}
-export function featureAt(wave: number, seed: number) {
-	const cycle = Math.floor(wave / waves.length);
-	// Rotate and reverse later tours. Every six-wave tour still visits every customer.
-	const offset = cycle ? (Math.imul(cycle, 2654435761) ^ seed) >>> 0 : 0;
-	return ((offset % 6) + (cycle % 2 ? 5 : 1) * (wave % 6)) % 6;
-}
+export { featureAt } from './sandbox-waves';
 import { Engine } from '../game/engine/engine';
 
 /** Upload packets get ids far above the web requests a second allocates. */
@@ -62,6 +39,8 @@ export class Sandbox {
 	private readonly monitor: CustomerMonitor;
 	private readonly engine: Engine<SandboxEvent, SecondPlan>;
 	private readonly network: ServiceNetwork;
+	/** Reads each closed second and settles each wave: growth and the customer promises. */
+	private readonly economy: WaveEconomy;
 	/** The click pipeline of the second under way. */
 	private clicks?: ClickSecond;
 	/** Hand-sent visitors that replace the public traffic of the next seconds, on a bench copy of the floor. */
@@ -71,6 +50,7 @@ export class Sandbox {
 	constructor(seed: number, saved?: Save) {
 		this.state = saved ?? freshState(seed);
 		this.monitor = new CustomerMonitor(this.state.monitor);
+		this.economy = new WaveEconomy(this.state, text => this.note(text));
 		this.engine = new Engine<SandboxEvent, SecondPlan>({
 			open: () => this.open(),
 			close: (_, plan) => this.close(plan),
@@ -93,7 +73,7 @@ export class Sandbox {
 		const pending = this.state.outstandingClicks ?? [...this.state.clickQueue, ...Object.values(this.state.channels).flatMap(ch => ch.queue)];
 		for (const id of pending) this.accounting.outstanding.add(id);
 		this.state.outstandingClicks = pending;
-		if (!saved) this.beginWave();
+		if (!saved) this.economy.begin();
 		// A save taken inside a second goes on with that second.
 		const clicking = this.state.clicking;
 		if (clicking) {
@@ -247,21 +227,11 @@ export class Sandbox {
 		net.onRead = at => { if ((s.total.served + net.tally.reads + 1) % 8 === 0) clicks.receive(at); };
 	}
 
-	get wave() {
-		return Math.floor(this.state.time / waveSeconds);
-	}
-	get phase() {
-		return this.state.time % waveSeconds;
-	}
-	get feature() {
-		return featureAt(this.wave, this.state.seed);
-	}
-	get current() {
-		return waves[this.feature];
-	}
-	get next() {
-		return waves[featureAt(this.wave + 1, this.state.seed)];
-	}
+	get wave() { return this.economy.wave; }
+	get phase() { return this.economy.phase; }
+	get feature() { return this.economy.feature; }
+	get current() { return this.economy.current; }
+	get next() { return this.economy.next; }
 	get event() {
 		const s = this.state,
 			e = s.incident;
@@ -496,17 +466,6 @@ export class Sandbox {
 		this.state.log.unshift({ time, text });
 		this.state.log.length = Math.min(20, this.state.log.length);
 	}
-	private beginWave() {
-		const s = this.state;
-		s.since = totals();
-		s.waveMeter = newWaveMeter();
-		s.waveFirstUpload = s.nextUpload;
-		s.featuredStart = 0;
-		s.openingPreviews = 0;
-		s.openingHd = 0;
-		s.openingChecked = false;
-		this.note('Wave ' + (this.wave + 1) + ' · ' + this.current.name);
-	}
 	launch(service: Service) {
 		if (this.state.product.live[service]) return;
 		this.state.product.live[service] = true;
@@ -722,91 +681,27 @@ export class Sandbox {
 	}
 	/** The second ends: the click workers deliver, and the economy reads what the second served. */
 	private close({ second, uploadReplies, feature }: SecondPlan) {
-		const s = this.state, net = this.network, phase = this.phase, event = this.event;
+		const s = this.state, net = this.network, event = this.event;
 		if (s.drillWindow && s.time >= s.drillWindow.start && s.time < s.drillWindow.end)
 			s.drillWindow.arrivals += second.web;
 		const finished = net.close();
 		const delivery = this.clicks!.finish();
 		this.clicks = undefined;
 		second.fresh = finished.fresh; second.served = finished.reads; second.shopServed = finished.shop;
+		second.timelyClicks = delivery.timely;
+		second.clicks = delivery.arrivals;
+		second.accepted = delivery.accepted;
+		second.counted = delivery.counted;
 		this.blocked = net.blocked;
-		s.lastWeb = second.web;
-		s.lastServed = second.served;
-		sampleService(s.service, second.served);
-		if (second.served > 0 && s.growthFromWave === null) s.growthFromWave = this.wave + 1;
 		s.outstandingClicks.length = 0;
 		for (const id of this.accounting.outstanding) s.outstandingClicks.push(id);
 		net.links.finish((s.time + 1) * 1000);
 		this.flow = net.links.flow;
 		this.replyFlow = net.links.replyFlow;
-		second.timelyClicks = delivery.timely;
-		second.clicks = delivery.arrivals;
-		second.accepted = delivery.accepted;
-		const uptime = s.waveMeter.uptime;
-		if (uptime) {
-			sampleUptime(uptime.feed, second.web - second.shopReads, second.served - second.shopServed);
-			sampleUptime(uptime.shop, second.shopReads, second.shopServed);
-			sampleUptime(uptime.links, second.clicks, second.accepted);
-			sampleUptime(uptime.video, second.uploads, uploadReplies);
-		}
-		second.counted = delivery.counted;
-		for (const k of Object.keys(second) as (keyof Totals)[]) {
-			s.total[k] += second[k];
-			s.since[k] += second[k];
-		}
-		if (finished.previousReads) {
-			s.since.served -= finished.previousReads;
-			s.since.shopServed -= finished.previousShop;
-			const previous = s.recent.find(r => r.wave === this.wave);
-			if (previous) previous.lateReads = (previous.lateReads ?? 0) + finished.previousReads;
-		}
-		s.trend.push(second.served);
-		if (s.trend.length > 60) s.trend.shift();
-		if (phase === 59) {
-			s.recent.unshift({
-				wave: this.wave + 1,
-				name: this.current.name,
-				served: s.since.served,
-				reads: s.since.web,
-				previews: s.since.previews,
-				hd: s.since.hd,
-				accepted: s.since.accepted,
-				counted: s.since.counted,
-				backlog: this.pendingClicks,
-				lateReads: 0,
-				lateDelivered: 0,
-				lastLateWave: 0,
-			});
-			const openWaves = new Set(Object.values(s.journeys.origins));
-			s.recent = s.recent.filter(
-				(r, i) =>
-					i < 8 || openWaves.has(r.wave) || (r.lastLateWave >= this.wave && r.lastLateWave > 0),
-			);
-		}
+		// The economy reads the second's tallies. When the clock moves onto a new wave it settles the one that ended.
+		this.economy.tally(second, finished, uploadReplies, this.pendingClicks);
 		s.time++;
-		this.closeSecond(second, finished, event, feature);
-	}
-
-	private closeSecond(second: Totals, finished: NetworkTally, event: WorldIncident | null, feature: number) {
-		const s = this.state;
-		if (this.phase === 0) {
-			const achieved = s.product.achieved;
-			const qualified = s.qualification.achieved;
-			if (s.growthFromWave !== null && this.wave - 1 >= s.growthFromWave) grow(s.product, s.since);
-			if (!achieved && s.product.achieved)
-				this.note('Population milestone · 10,000 users and all four services live.');
-			const standard = s.qualification.waveEligible;
-			finishQualificationWave(s.qualification, s.since, s.product.users);
-			if (!qualified && s.qualification.achieved)
-				this.note('Standard service qualification · All six customer promises met.');
-			s.lastWave = { ...s.waveMeter, modelVersion: s.modelVersion, wave: this.wave, workload: waves[feature].name, seed: s.seed,
-				demand: s.demand, incidents: s.incidents,
-				design: s.board.nodes.filter(n => n.kind !== 'client').map(n => n.id + ' L' + n.level).join(' · ')
-					+ ' · ' + s.videoSlots + ' render workers · ' + s.pipeline.workers + ' click workers · '
-					+ (s.board.links.map(([from, to]) => from + ' → ' + to).join(', ') || 'No cables'),
-				outcomes: s.since, standard, qualified: s.qualification.achieved };
-			this.beginWave();
-		}
+		if (this.phase === 0) this.economy.settle(feature);
 		this.sampleMonitor(second, finished, event);
 		this.updateFaults();
 	}
