@@ -1,7 +1,11 @@
 import { buildReadiness, buildSignature } from './build-readiness';
-import { busyLanes, queuedTasks, reserveService, setLanes } from './machine-service';
+import { queuedTasks } from './machine-service';
 import { DatabaseWindow, type DatabaseActivity } from './database-window';
-import { WebRequests, type WebEvent, type Hop, type CacheItems, type CacheMeter, type WriteReceipt, type WriteBuffer, type BufferedWrite } from './web-requests';
+import type { WebEvent, Hop, BufferedWrite } from './request-path';
+import type { Capacity, CacheMeter, MachineState, WriteBuffer, WriteReceipt } from '../game/engine/kernel';
+import { Faults } from '../game/engine/faults';
+import { Stations } from '../game/engine/stations';
+import { webStation } from '../game/stations';
 import { RequestLinks } from './request-links';
 import { createWorld } from '../game/world';
 import { Traffic } from '../game/traffic';
@@ -18,7 +22,7 @@ import { isPooler, serviceCapacity, hourly, type Board, type Machine, type Offer
 import { rate, type Trace, type Entry } from './workload';
 import { cacheIsLive } from './cache-policy';
 import { CacheWindow, type CacheReading } from './cache-window';
-import { appPoolSize, appPoolWaitMs, connectionEfficiency, ConnectionPool, coresPerLevel, defaultMaxConnections, defaultPooler, efficientConnectionsPerLevel, type ConnectionReading } from './connection-pool';
+import { ConnectionPool, coresPerLevel, defaultMaxConnections, defaultPooler, efficientConnectionsPerLevel, type ConnectionReading } from './connection-pool';
 const maxQueueWaitMs = 2000;
 
 type Scheduled = WebEvent
@@ -26,18 +30,6 @@ type Scheduled = WebEvent
 	| { kind: 'ingress'; trace: Trace; id: string }
 	| { kind: 'failed'; trace: Trace };
 
-interface Runtime {
-	free: number;
-	/** A database's cores, when each is next free. Other machines run one task at a time on `free`. */
-	lanes?: number[];
-	processed: number;
-	arrivals: number;
-	incoming: number;
-	rejections?: { second: number; count: number };
-	refusals?: { second: number; count: number };
-	cache: CacheItems;
-	forwarded: number;
-}
 export interface FactoryWorkload {
 	readsPerSecond: () => number;
 	hot: number;
@@ -53,7 +45,7 @@ export class Factory {
 	impact = { reads: 0, onTime: 0, faults: 0 };
 	incidentExample: Trace | null = null;
 	private readonly world;
-	private createEngine(seed: number) { return createWorld<Map<string, Runtime>, Scheduled, number>({
+	private createEngine(seed: number) { return createWorld<Map<string, MachineState>, Scheduled, number>({
 		initial: () => new Map(),
 		handle: (_, event, world) => this.dispatch(world.timeMs, event),
 		view: states => states.size,
@@ -167,6 +159,28 @@ export class Factory {
 	private dbWindows = new Map<string, DatabaseWindow>();
 	/** Each database's reading at the busiest second of the surge, so the evidence outlives the run. */
 	private dbPeaks = new Map<string, ConnectionReading>();
+
+	/** The outage and slowdown in force: the surge's incident, and any public fiber that is down. */
+	private readonly faults = new Faults(() => this.incident, (id, at) => !!this.ingress?.offline(id, at));
+	/** What stations reserve service on. Surge counters are fed from here, so stations never see the surge. */
+	private readonly capacity: Capacity = {
+		faults: this.faults,
+		machine: id => this.state(id),
+		second: () => this.time,
+		patience: trace => trace.start + maxQueueWaitMs,
+		pool: (caller, db, shape) => this.connectionPool(caller + '>' + db, shape),
+		activeConnections: (db, at) => this.activeConnections(db, at),
+		opened: db => this.dbConnections.get(db) ?? 0,
+		open: db => { this.dbConnections.set(db, (this.dbConnections.get(db) ?? 0) + 1); },
+		window: db => this.databaseWindow(db),
+		refused: (trace, reason) => {
+			if (!trace.manual && this.surges.peak(trace.start / 1000)) this.surges.counts[reason]++;
+		},
+		pooled: (trace, db) => {
+			if (trace.manual || !this.surges.peak(trace.start / 1000)) return;
+			this.surges.counts.peakDbConnections = Math.max(this.surges.counts.peakDbConnections, this.dbConnections.get(db) ?? 0);
+		},
+	};
 
 	private readonly samples: number[] = [];
 	private recentFailed = 0;
@@ -380,14 +394,11 @@ export class Factory {
 			+ ' it had not written to the database yet.');
 	}
 	/**
-	 * Caches keep their data only in memory. One that is offline, or was removed, restarts empty, and the edits it
-	 * held for write-behind are lost.
+	 * A machine without power keeps nothing it held in memory. A cache that is offline, or was removed, restarts
+	 * empty, and the edits it held for write-behind are lost.
 	 */
-	private crashCaches() {
-		for (const n of this.board.nodes) {
-			if (n.kind !== 'cache' || !this.offline(n.id)) continue;
-			if (this.states.get(n.id)?.cache.size || this.writeBuffers.get(n.id)?.size) this.loseWrites(n.id, this.web.crash(n.id));
-		}
+	private dropMemory(at: number) {
+		for (const n of this.board.nodes) if (this.offline(n.id)) this.web.powerLost(n, at);
 		for (const [id, buffer] of this.writeBuffers) {
 			if (this.graph.machine(id)) continue;
 			this.loseWrites(id, [...buffer.values()]);
@@ -459,10 +470,9 @@ export class Factory {
 				} } });
 		}
 	}
-	private connectionPool(via: Machine, db: Machine) {
-		const key = via.id + '>' + db.id;
+	/** The pool keyed `caller>database`, resized to `shape` in case its caller was edited. */
+	private connectionPool(key: string, shape: { readonly pool: number; readonly waitMs: number }) {
 		let pool = this.pools.get(key);
-		const shape = isPooler(via) ? via.connections ?? defaultPooler : { pool: appPoolSize * via.level, waitMs: appPoolWaitMs };
 		if (!pool) this.pools.set(key, pool = new ConnectionPool(shape.pool, shape.waitMs));
 		pool.size = shape.pool;
 		pool.waitMs = shape.waitMs;
@@ -491,82 +501,31 @@ export class Factory {
 		}
 		if (removed) this.countConnections();
 	}
-	private rejectQuery(t: Trace, n: Machine, at: number, failure: string, count: 'connectionRefusals' | 'poolTimeouts') {
-		this.traffic.stay(t, n.id, at, at, at, { rejected: true });
-		if (!t.manual && this.surges.peak(t.start / 1000)) this.surges.counts[count]++;
-		if (count === 'connectionRefusals') {
-			const s = this.state(n.id), second = this.time;
-			if (s.refusals?.second === second) s.refusals.count++;
-			else s.refusals = { second, count: 1 };
-		}
-		t.steps.push({ name: n.label, node: n.id, kind: n.kind, wait: 0, rejected: true });
-		t.failure = failure;
-		return this.finish(t, at, false);
-	}
+	/** A request arrives at `n`: its station grants service or turns it away, and the request waits its turn there. */
 	private step(t: Trace, n: Machine, at: number, hop: Hop) {
 		const s = this.state(n.id);
 		s.arrivals++;
-		if (isPooler(n)) {
-			// PgBouncer costs its clients only the wait for a server connection, charged at the database.
-			s.processed++;
-			this.traffic.stay(t, n.id, at);
-			t.steps.push({ name: n.label, node: n.id, kind: n.kind, wait: 0, operation: hop.reason });
-			this.world.schedule(at, { kind: 'processed', trace: t, hop });
-			return;
-		}
-		const via = hop.via && (n.kind === 'primary' || n.kind === 'replica') ? this.graph.machine(hop.via) : undefined;
-		const pool = via && this.connectionPool(via, n);
-		const grant = pool ? pool.reserve(at) : undefined;
-		if (pool && via && !grant)
-			return this.rejectQuery(t, n, at, via.label + ' waited too long for a free database connection.', 'poolTimeouts');
-		const opened = this.dbConnections.get(n.id) ?? 0;
-		if (grant && grant.slot < 0) {
-			if (opened >= (n.maxConnections ?? defaultMaxConnections))
-				return this.rejectQuery(t, n, at, n.label + ' refused a new connection: too many clients already.', 'connectionRefusals');
-			this.dbConnections.set(n.id, opened + 1);
-		}
-		if (pool && !t.manual && this.surges.peak(t.start / 1000))
-			this.surges.counts.peakDbConnections = Math.max(this.surges.counts.peakDbConnections, this.dbConnections.get(n.id) ?? 0);
-		const start = grant?.start ?? at;
-		const database = n.kind === 'primary' || n.kind === 'replica';
-		if (database) {
-			const cores = coresPerLevel * n.level;
-			if (s.lanes?.length !== cores) setLanes(s, cores, at);
-			this.databaseWindow(n.id).ask(Math.floor(at / 1000));
-		}
-		const efficiency = pool ? connectionEfficiency(this.activeConnections(n.id, start), n.level) : 1;
-		const speed = serviceCapacity(n) * efficiency;
-		const slot = reserveService({ processor: s }, start, speed, t.start + maxQueueWaitMs, n.level, this.incident, n.id);
-		if (database && typeof slot !== 'string')
-			this.databaseWindow(n.id).serve(Math.floor(slot.start / 1000), slot.end - slot.start, efficiency);
-		if (grant) pool!.commit(grant, typeof slot === 'string' ? start : slot.end);
-		if (typeof slot === 'string') {
-			const second = this.time;
-			if (s.rejections?.second === second) s.rejections.count++;
-			else s.rejections = { second, count: 1 };
+		const granted = this.web.admit(t, n, at, hop, this.capacity);
+		if ('failure' in granted) {
 			this.traffic.stay(t, n.id, at, at, at, { rejected: true });
-			t.steps.push({ name: n.label, node: n.id, kind: n.kind, wait: Math.round(Math.max(at, s.free) - at), rejected: true });
-			t.failure = n.label + ' queue is full.';
+			t.steps.push({ name: n.label, node: n.id, kind: n.kind, wait: granted.wait, rejected: true });
+			t.failure = granted.failure;
 			return this.finish(t, at, false);
 		}
-		const { start: begin, end } = slot;
-		const fault = this.incident;
-		if (
-			fault?.kind === 'app-outage' &&
-			fault.target === n.id &&
-			at < fault.end * 1000 &&
-			end > fault.start * 1000
-		) {
-			const failedAt = Math.max(at, fault.start * 1000);
-			if (at < fault.start * 1000) s.free = Math.min(end, failedAt);
-			this.traffic.stay(t, n.id, at, Math.min(begin, failedAt), failedAt);
-			t.steps.push({ name: n.label, node: n.id, kind: n.kind, wait: Math.round(Math.max(0, Math.min(begin, failedAt) - at)), operation: hop.reason });
+		const { start: begin, end } = granted;
+		const lostAt = this.faults.lostAt(n.id, at, end);
+		if (lostAt !== undefined) {
+			// The machine drops the work it holds: its processor is free from the moment the power goes.
+			if (at < lostAt) s.free = Math.min(end, lostAt);
+			const begins = Math.min(begin, lostAt);
+			this.traffic.stay(t, n.id, at, begins, lostAt);
+			t.steps.push({ name: n.label, node: n.id, kind: n.kind, wait: Math.round(Math.max(0, begins - at)), operation: hop.reason });
 			t.failure = n.label + ' was offline during signal loss.';
-			this.world.schedule(failedAt, {kind: 'failed', trace: t});
+			this.world.schedule(lostAt, {kind: 'failed', trace: t});
 			return;
 		}
 		s.processed++;
-		this.traffic.stay(t, n.id, at, begin, end, grant && grant.start > at ? { waitsAt: via!.id } : undefined);
+		this.traffic.stay(t, n.id, at, begin, end, granted.waitsAt ? { waitsAt: granted.waitsAt } : undefined);
 		t.steps.push({ name: n.label, node: n.id, kind: n.kind, wait: Math.round(begin - at), operation: hop.reason });
 		this.world.schedule(end, { kind: 'processed', trace: t, hop });
 	}
@@ -583,7 +542,7 @@ export class Factory {
 			const t = event.trace;
 			const fiber = this.graph.machine(event.id);
 			if (!fiber || this.offline(event.id, at)) return this.fail(t, at, 'Public fiber unavailable.');
-			return this.web.forward(t, fiber, at);
+			return this.web.enter(t, fiber, at);
 		}
 		if (event.kind === 'failed') { this.impact.faults++; this.finish(event.trace, at, false); return; }
 		this.web.dispatch(at, event);
@@ -736,7 +695,7 @@ export class Factory {
 		sample.slow = null;
 	}
 	private links!: RequestLinks;
-	private web!: WebRequests;
+	private web!: Stations;
 	private sendReplication = (source: string, target: string, at: number) => {
 		const end = this.links.send(source, target, at, at + 5000);
 		if (end !== null) {
@@ -795,26 +754,16 @@ export class Factory {
 		const c = this.board.nodes.find((n) => n.kind === 'client');
 		if (!c) return this.finish(t, at, false);
 		t.steps.push({ name: c.label, node: c.id, kind: c.kind, wait: 0 });
-		this.web.forward(t, c, at);
+		this.web.enter(t, c, at);
 	}
 
 	private faultGraph!: Connections;
 	offline(id: string, at = this.world.timeMs) {
-		if (this.ingress?.offline(id, at)) return true;
-		return (
-			this.incident?.kind === 'app-outage' &&
-			this.incident.target === id &&
-			inWindow(this.incident, at)
-		);
+		return this.faults.down(id, at);
 	}
 	condition(id: string) {
 		if (this.offline(id)) return 'Offline';
-		if (
-			this.incident?.kind === 'disk-pressure' &&
-			this.incident.target === id &&
-			inWindow(this.incident, this.time * 1000)
-		)
-			return 'Throttled';
+		if (this.faults.throttled(id, this.time * 1000)) return 'Throttled';
 		const refused = this.states.get(id)?.refusals;
 		if (refused && refused.second >= this.time - 1) return 'Refusing connections';
 		const unwritten = this.writeBuffers.get(id)?.size;
@@ -852,13 +801,7 @@ export class Factory {
 		this.surges.activate(this.time, this.board);
 		this.graph = new Connections(this.board);
 		this.prunePools();
-		this.faultGraph = this.incident
-			? new Connections(
-					this.board,
-					null,
-					(id) => this.incident?.kind === 'app-outage' && this.incident.target === id,
-				)
-			: this.graph;
+		this.faultGraph = this.incident ? new Connections(this.board, null, id => this.faults.strikes(id)) : this.graph;
 		const sec = this.time;
 		this.ingress?.begin(this.board, node => this.graph.from(node.id).length > 0, sec);
 		const event = this.incident;
@@ -887,10 +830,10 @@ export class Factory {
 		if (offset === 0) this.note('SURGE', 'Featured traffic has arrived.');
 		if (offset === surgeLength) this.note('TRAFFIC', 'Traffic returned to baseline.');
 		this.links = new RequestLinks(this.board, this.records.state.wires ??= {}, (sec + 1) * 1000);
-		this.web = new WebRequests({
+		this.web = new Stations({
 			board: this.board, graph: this.graph, links: this.links, records: this.records, receipts: this.receipts,
 			sharedPublication: this.sharedPublication,
-			route: at => event && at >= event.start * 1000 + 25 && at < event.end * 1000 + 25 ? this.faultGraph : this.graph,
+			route: at => this.faults.rerouted(at) ? this.faultGraph : this.graph,
 			cursor: id => this.state(id).forwarded++,
 			cache: id => this.state(id).cache, cacheMeter: id => this.cacheMeter(id),
 			advanceRecords: at => this.advanceRecords(at), online: (id, at) => !this.offline(id, at), deadline: () => Infinity,
@@ -917,10 +860,10 @@ export class Factory {
 			writeBuffer: id => this.writeBuffer(id),
 			invalidated: (_, at) => { if (this.surges.peak(at / 1000)) this.surges.counts.invalidations++; },
 			lost: (cache, writes) => this.loseWrites(cache, writes),
-		});
+		}, webStation);
 		this.advanceRecords(sec * 1000);
-		this.crashCaches();
-		this.web.flushDue(sec * 1000);
+		this.dropMemory(sec * 1000);
+		this.web.wake(sec * 1000);
 
 		this.opened = { sec, count, offset, event };
 	}

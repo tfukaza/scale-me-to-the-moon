@@ -1,0 +1,90 @@
+import { appPoolSize, appPoolWaitMs, connectionEfficiency, coresPerLevel, defaultMaxConnections, defaultPooler } from '../../factory/connection-pool';
+import { reserveService, setLanes } from '../../factory/machine-service';
+import { machineDataset, type StoredRecord } from '../../factory/records';
+import type { Hop } from '../../factory/request-path';
+import { isPooler, serviceCapacity, type Machine } from '../../factory/topology';
+import type { Trace } from '../../factory/workload';
+import type { Capacity, Kernel } from '../engine/kernel';
+import type { Admission, Message, Station } from '../engine/station';
+import { queueFull } from './processor';
+
+/** The pool a caller keeps to each database: a pooler's server pool, or one pool per application process. */
+function callerPool(caller: Machine) {
+	return isPooler(caller) ? caller.connections ?? defaultPooler : { pool: appPoolSize * caller.level, waitMs: appPoolWaitMs };
+}
+
+/**
+ * A database: a primary or a read replica. A query arrives on one of its caller's pooled connections, runs on
+ * one core, and slows down when more connections are busy than the database serves at full speed.
+ */
+export class DatabaseStation implements Station {
+	admit(t: Trace, db: Machine, at: number, hop: Hop, k: Kernel, c: Capacity): Admission {
+		const state = c.machine(db.id);
+		const via = hop.via ? k.graph.machine(hop.via) : undefined;
+		const pool = via && c.pool(via.id, db.id, callerPool(via));
+		const grant = pool ? pool.reserve(at) : undefined;
+		if (pool && via && !grant) {
+			c.refused(t, 'poolTimeouts');
+			return { failure: via.label + ' waited too long for a free database connection.', wait: 0 };
+		}
+		if (grant && grant.slot < 0) {
+			// The caller has to open a new connection, and the database has to accept it.
+			if (c.opened(db.id) >= (db.maxConnections ?? defaultMaxConnections)) {
+				const second = c.second();
+				if (state.refusals?.second === second) state.refusals.count++;
+				else state.refusals = { second, count: 1 };
+				c.refused(t, 'connectionRefusals');
+				return { failure: db.label + ' refused a new connection: too many clients already.', wait: 0 };
+			}
+			c.open(db.id);
+		}
+		if (pool) c.pooled(t, db.id);
+		const start = grant?.start ?? at;
+		const cores = coresPerLevel * db.level;
+		if (state.lanes?.length !== cores) setLanes(state, cores, at);
+		c.window(db.id).ask(Math.floor(at / 1000));
+		const efficiency = pool ? connectionEfficiency(c.activeConnections(db.id, start), db.level) : 1;
+		const slot = reserveService({ processor: state }, start, serviceCapacity(db) * efficiency, c.patience(t),
+			db.level, c.faults.incident, db.id);
+		if (typeof slot === 'string') {
+			if (grant) pool!.commit(grant, start);
+			return queueFull(db, at, c);
+		}
+		c.window(db.id).serve(Math.floor(slot.start / 1000), slot.end - slot.start, efficiency);
+		if (grant) pool!.commit(grant, slot.end);
+		return grant && grant.start > at ? { ...slot, waitsAt: via!.id } : slot;
+	}
+
+	serve(t: Trace, db: Machine, at: number, hop: Hop, k: Kernel) {
+		k.advanceRecords(at);
+		t.dataset = machineDataset(db, k.board);
+		let record: StoredRecord | undefined;
+		if (t.kind === 'edit') {
+			if (db.kind !== 'primary') return k.path.reject(t, at, 'Former writer fenced before commit.');
+			const receipt = t.idempotencyKey ? k.receipts.get(t.idempotencyKey) : undefined;
+			if (receipt && (receipt.dataset !== db.id || receipt.key !== t.key))
+				return k.path.reject(t, at, 'Retry key belongs to a different record.');
+			record = receipt?.record ?? k.records.write(db.id, t.key, at, t.headline);
+			if (t.idempotencyKey) k.receipts.set(t.idempotencyKey, { dataset: db.id, key: t.key, record });
+			t.committed = true;
+			t.version = record.version;
+			k.commit?.(t, !!receipt);
+		} else record = k.records.read(db, t.key);
+		if (!record) return k.path.reject(t, at, 'Replica is initializing.');
+		t.version = record.version;
+		t.headline = record.headline;
+		if (t.kind === 'author' && k.board.authorPrimary && t.expectedDataset && t.expectedDataset !== t.dataset)
+			return k.path.reject(t, at, 'Connected writer belongs to another dataset.');
+		k.path.reply(t, at, hop.cache && t.dataset ? { cache: hop.cache, aside: hop.aside, dataset: t.dataset, key: t.key, record } : undefined);
+	}
+
+	/** A flushed edit from a write-behind cache is written when it reaches the primary it was meant for. */
+	receive(message: Message, db: Machine, at: number, k: Kernel) {
+		if (message.kind !== 'flush' || !k.online(db.id, at)) return false;
+		const { write } = message;
+		if (db.id !== write.writer || db.kind !== 'primary') return false;
+		k.advanceRecords(at);
+		k.records.put(write.writer, write.key, write.record, at);
+		return true;
+	}
+}

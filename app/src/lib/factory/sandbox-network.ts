@@ -4,7 +4,10 @@ import type { Traffic } from '../game/traffic';
 import { SimulationWorld, type WorldEvent } from '../game/world';
 import { defaultCachePolicy } from './cache-policy';
 import { storageRecovery } from './components/storage-recovery';
-import { WebRequests, type WebEvent, type Hop, type CacheItems, type CacheMeter, type WriteBuffer, type BufferedWrite } from './web-requests';
+import type { WebEvent, Hop, BufferedWrite } from './request-path';
+import type { CacheItems, CacheMeter, WriteBuffer } from '../game/engine/kernel';
+import { Stations } from '../game/engine/stations';
+import { webStation } from '../game/stations';
 import { RequestLinks, type RequestLink } from './request-links';
 import { Connections } from './connections';
 import { machines, serviceCapacity, type Board, type Machine } from './topology';
@@ -66,7 +69,7 @@ export class NetworkSecond {
 
 	private client: Machine | undefined;
 	readonly links: RequestLinks;
-	private readonly web: WebRequests;
+	private readonly web: Stations;
 	private readonly cacheItems = new Map<string, CacheItems>();
 	private readonly meters = new Map<string, CacheMeter>();
 	private readonly buffers = new Map<string, WriteBuffer>();
@@ -105,7 +108,7 @@ export class NetworkSecond {
 			}
 		}
 		this.links = new RequestLinks(board, memory.wires, (time + 1) * 1000);
-		this.web = new WebRequests({
+		this.web = new Stations({
 			board, graph: routes, links: this.links, records: this.records, receipts: new Map(), traffic,
 			sharedPublication: false, route: () => routes,
 			cursor: id => {
@@ -128,18 +131,15 @@ export class NetworkSecond {
 			lookup: (trace, hit) => { trace.steps.at(-1)!.operation = hit ? 'Cache hit' : 'Cache miss'; },
 			writeBuffer: id => this.writeBuffer(id),
 			lost: (_, writes) => { memory.lostWrites = (memory.lostWrites ?? 0) + writes.length; },
-		});
+		}, webStation);
 		this.advanceReplication(time * 1000);
 		// A cache that is down restarts empty: its copies and any unwritten edits are gone.
-		for (const n of board.nodes) if (n.kind === 'cache' && incident?.target === n.id && incident.kind === 'device-down') {
-			const lost = this.web.crash(n.id).length;
-			if (lost) memory.lostWrites = (memory.lostWrites ?? 0) + lost;
-		}
+		for (const n of board.nodes) if (incident?.target === n.id && incident.kind === 'device-down') this.web.powerLost(n, time * 1000);
 		for (const id in memory.unwritten ?? {}) if (!board.nodes.some(n => n.id === id)) {
 			memory.lostWrites = (memory.lostWrites ?? 0) + memory.unwritten![id].length;
 			delete memory.unwritten![id];
 		}
-		this.web.flushDue(time * 1000);
+		this.web.wake(time * 1000);
 		this.client = board.nodes.find((n) => n.kind === 'client');
 		for (const n of board.nodes) {
 			if (n.kind === 'cache') {
@@ -268,7 +268,7 @@ export class NetworkSecond {
 			return this.finish(t, at, false);
 		}
 		t.steps.push({ name: n.label, node: n.id, kind: n.kind, wait: 0, operation: t.kind });
-		this.web.forward(t, n, at);
+		this.web.enter(t, n, at);
 	}
 	/** Convert pending jobs from earlier Sandbox saves at the delivery boundary. */
 	private restoreEvent(event: LegacyEvent): NetworkEvent | undefined {
