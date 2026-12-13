@@ -79,8 +79,10 @@ export type NetworkTally = { reads: number; shop: number; fresh: number; previou
  * `resume` reads the floor again inside a second, after an edit or a restored save.
  */
 export class ServiceNetwork {
-	/** A public read was answered: called with the time of the reply, before it is counted. */
-	onRead?: (at: number) => void;
+	/** A public read was answered: called with the time of the reply and the request's id, before it is counted. */
+	onRead?: (at: number, id: number) => void;
+	/** A public read failed at `at`. */
+	onFailedRead?: (at: number, id: number) => void;
 	links!: RequestLinks;
 	private budgets: Record<string, WorkerBudget> = {};
 	private forwardedByNode: Record<string, number> = {};
@@ -252,6 +254,7 @@ export class ServiceNetwork {
 		this.records.observeReply(t);
 		if (!t.ok) {
 			if (t.kind === 'read') {
+				this.onFailedRead?.(at, t.id);
 				this.delivered.failed++;
 				if (t.catalog) this.delivered.failedShop++;
 				this.memory.lastFailedRead = t;
@@ -272,7 +275,7 @@ export class ServiceNetwork {
 				this.delivered.stale++;
 				this.memory.lastStaleRead = t;
 			}
-			this.onRead?.(at);
+			this.onRead?.(at, t.id);
 			this.delivered.reads++;
 			const fault = this.faultWindow;
 			if (fault && t.start >= fault.start * 1000 && t.start < fault.end * 1000) {

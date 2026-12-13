@@ -56,17 +56,22 @@ export const resolver = component(
 	() => {
 		const address = 'feed';
 		let cache: DnsCache | undefined;
-		return (p, second) => {
+		return (p, second, { ids }) => {
 			cache ??= new DnsCache(12, address, p.ttl);
 			let misses = 0, resolved = 0;
+			const passed: number[] = [], failed: number[] = [];
 			const resolve = () => {
 				misses++;
 				return p.authority ? address : undefined;
 			};
 			for (let i = 0; i < p.requests; i++) {
-				if (cache.lookup(second, p.ttl, resolve) !== undefined) resolved++;
+				if (cache.lookup(second, p.ttl, resolve) !== undefined) {
+					resolved++;
+					passed.push(ids[i]);
+				} else failed.push(ids[i]);
 			}
 			return {
+				handled: { passed, failed },
 				ports: { resolved },
 				status: {
 					resolvers: status(
@@ -77,13 +82,18 @@ export const resolver = component(
 			};
 		};
 	},
+	['requests', 'resolved'],
 );
-export const service = component(['requests', 'capacity'], ['served'], {}, () => (p) => ({
-	ports: { served: Math.min(p.requests, p.capacity) },
-}));
-export const sampleEvery = component(['requests', 'per'], ['arrivals'], {}, () => (p) => ({
-	ports: { arrivals: Math.ceil(p.requests / p.per) },
-}));
+/** Serves the first requests to arrive, up to its capacity for the second. */
+export const service = component(['requests', 'capacity'], ['served'], {}, () => (p, _second, { ids }) => {
+	const served = Math.min(p.requests, p.capacity);
+	return { ports: { served }, handled: { passed: ids.slice(0, served), failed: ids.slice(served, p.requests) } };
+}, ['requests', 'served']);
+/** One request of its own for every `per` that pass by. */
+export const sampleEvery = component(['requests', 'per'], ['arrivals'], {}, () => (p, _second, { spawn }) => {
+	const started = Array.from({ length: Math.ceil(p.requests / p.per) }, spawn);
+	return { ports: { arrivals: started.length }, handled: { entered: started, passed: started, failed: [] } };
+}, ['requests', 'arrivals']);
 
 /** Install a distinct app and feed copy behind each transit link. */
 function servingBoard(sites: number, mainRate: number, siteRate: number) {
@@ -109,17 +119,37 @@ export const servingSites = component(
 		let installed: ReturnType<typeof servingBoard> | undefined;
 		const sites = new NetworkTrial();
 		let sequence = 0;
-		return (p, second) => {
+		// The sites number their own requests. A page asked for late in a second is answered early in the next: its
+		// request goes on then.
+		const requestOf = new Map<number, number>();
+		let passed: number[] = [], failed: number[] = [], leftAt: number[] = [], opened = 0;
+		const ended = (asked: number, into: number[]) => {
+			const request = requestOf.get(asked);
+			if (request === undefined) return false;
+			requestOf.delete(asked);
+			into.push(request);
+			return true;
+		};
+		sites.network.onRead = (at, asked) => { if (ended(asked, passed)) leftAt.push(at - opened); };
+		sites.network.onFailedRead = (_at, asked) => { ended(asked, failed); };
+		return (p, second, { ids }) => {
 			const { board, slots } = installed ??= servingBoard(p.sites, p.mainRate, p.siteRate);
 			const fault: WorldIncident | null = p.mainOnline ? null : {
 				kind: 'cable-down', target: 'transit-0', wireId: 'transit-0', label: 'Main transit',
 				start: second, end: second + 1, seed,
 			};
+			passed = [];
+			failed = [];
+			leftAt = [];
+			opened = second * 1000;
 			const delivered = sites.second({ board, time: second, incident: fault, webSlots: slots }, network => {
-				for (let i = 0; i < p.requests; i++)
+				for (let i = 0; i < p.requests; i++) {
+					requestOf.set(sequence, ids[i]);
 					network.admit(0, sequence++, 'read', i * p.arrivalWindowMs / p.requests);
+				}
 			});
-			return { ports: { served: delivered.reads } };
+			return { ports: { served: delivered.reads }, handled: { passed, failed, leftAt } };
 		};
 	},
+	['requests', 'served'],
 );

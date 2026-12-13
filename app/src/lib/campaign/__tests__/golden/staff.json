@@ -194,7 +194,7 @@
 			"Feed pages served on arrival blackout (s)": 22,
 			"Customer promises met": 0
 		},
-		"digest": "46bbd2f6840b32d3"
+		"digest": "cf199547b137b9be"
 	},
 	"backbone | - | starter | 4919": {
 		"passed": false,
@@ -205,7 +205,7 @@
 			"Feed pages served on arrival blackout (s)": 22,
 			"Customer promises met": 0
 		},
-		"digest": "4ae5ac4e68e9af87"
+		"digest": "30c2eb8e2e8dcabd"
 	},
 	"objects | - | starter | 7143": {
 		"passed": false,
@@ -215,7 +215,7 @@
 			"Hourly cost": 0,
 			"Customer promises met": 0
 		},
-		"digest": "4fafbdaf175d88a3"
+		"digest": "314b0202bd758f96"
 	},
 	"objects | - | starter | 4919": {
 		"passed": false,
@@ -225,7 +225,7 @@
 			"Hourly cost": 0,
 			"Customer promises met": 0
 		},
-		"digest": "e52f2eaca21c1652"
+		"digest": "6259029398cf53f6"
 	},
 	"shards | - | starter | 7143": {
 		"passed": false,
@@ -235,7 +235,7 @@
 			"Hourly cost": 12,
 			"Customer promises met": 0
 		},
-		"digest": "d2284a2cd416b41a"
+		"digest": "b32e7a804c663f91"
 	},
 	"shards | - | starter | 4919": {
 		"passed": false,
@@ -245,7 +245,7 @@
 			"Hourly cost": 12,
 			"Customer promises met": 0
 		},
-		"digest": "c8827fadbc532e46"
+		"digest": "f8250101c4599746"
 	},
 	"photo-wire | - | starter | 7143": {
 		"passed": false,
@@ -257,7 +257,7 @@
 			"Downloads served on arrival blackout (s)": 22,
 			"Customer promises met": 0
 		},
-		"digest": "84ffe1d6d9292b31"
+		"digest": "602c62ea06f3d6b1"
 	},
 	"photo-wire | - | starter | 4919": {
 		"passed": false,
@@ -269,7 +269,7 @@
 			"Downloads served on arrival blackout (s)": 22,
 			"Customer promises met": 0
 		},
-		"digest": "a41307dcd6a93c76"
+		"digest": "ba5dca73dd3c3725"
 	},
 	"resolver-ttl | - | starter | 7143": {
 		"passed": false,
@@ -450,7 +450,7 @@
 			"Feed pages served on arrival blackout (s)": 22,
 			"Customer promises met": 0
 		},
-		"digest": "9b15978b4ae2958a"
+		"digest": "a733d0161bfb47b9"
 	},
 	"backbone-sites | - | starter | 4919": {
 		"passed": false,
@@ -461,7 +461,7 @@
 			"Feed pages served on arrival blackout (s)": 22,
 			"Customer promises met": 0
 		},
-		"digest": "4a0418b16e8009db"
+		"digest": "36c79a97c4de0fe1"
 	},
 	"backbone-authority | - | starter | 7143": {
 		"passed": false,
@@ -472,7 +472,7 @@
 			"Feed pages served on arrival blackout (s)": 22,
 			"Customer promises met": 0
 		},
-		"digest": "46bbd2f6840b32d3"
+		"digest": "cf199547b137b9be"
 	},
 	"backbone-authority | - | starter | 4919": {
 		"passed": false,
@@ -483,7 +483,7 @@
 			"Feed pages served on arrival blackout (s)": 22,
 			"Customer promises met": 0
 		},
-		"digest": "4ae5ac4e68e9af87"
+		"digest": "30c2eb8e2e8dcabd"
 	},
 	"backbone-crew | - | starter | 7143": {
 		"passed": false,
@@ -494,7 +494,7 @@
 			"Feed pages served on arrival blackout (s)": 22,
 			"Customer promises met": 0
 		},
-		"digest": "46bbd2f6840b32d3"
+		"digest": "cf199547b137b9be"
 	},
 	"backbone-crew | - | starter | 4919": {
 		"passed": false,
@@ -505,7 +505,7 @@
 			"Feed pages served on arrival blackout (s)": 22,
 			"Customer promises met": 0
 		},
-		"digest": "4ae5ac4e68e9af87"
+		"digest": "30c2eb8e2e8dcabd"
 	},
 	"objects-cache | - | starter | 7143": {
 		"passed": false,
@@ -515,7 +515,7 @@
 			"Hourly cost": 0,
 			"Customer promises met": 0
 		},
-		"digest": "4fafbdaf175d88a3"
+		"digest": "314b0202bd758f96"
 	},
 	"objects-cache | - | starter | 4919": {
 		"passed": false,
@@ -525,7 +525,7 @@
 			"Hourly cost": 0,
 			"Customer promises met": 0
 		},
-		"digest": "e52f2eaca21c1652"
+		"digest": "6259029398cf53f6"
 	},
 	"objects-spool | - | starter | 7143": {
 		"passed": false,
@@ -535,7 +535,7 @@
 			"Hourly cost": 0,
 			"Customer promises met": 0
 		},
-		"digest": "4fafbdaf175d88a3"
+		"digest": "314b0202bd758f96"
 	},
 	"objects-spool | - | starter | 4919": {
 		"passed": false,
@@ -545,7 +545,7 @@
 			"Hourly cost": 0,
 			"Customer promises met": 0
 		},
-		"digest": "e52f2eaca21c1652"
+		"digest": "6259029398cf53f6"
 	},
 	"objects-replica | - | starter | 7143": {
 		"passed": false,
@@ -555,7 +555,7 @@
 			"Hourly cost": 0,
 			"Customer promises met": 0
 		},
-		"digest": "4fafbdaf175d88a3"
+		"digest": "314b0202bd758f96"
 	},
 	"objects-replica | - | starter | 4919": {
 		"passed": false,
@@ -565,7 +565,7 @@
 			"Hourly cost": 0,
 			"Customer promises met": 0
 		},
-		"digest": "e52f2eaca21c1652"
+		"digest": "6259029398cf53f6"
 	},
 	"objects-uploadsFirst | - | starter | 7143": {
 		"passed": false,
@@ -575,7 +575,7 @@
 			"Hourly cost": 5,
 			"Customer promises met": 0
 		},
-		"digest": "ff28fa47e364efdb"
+		"digest": "a071e99e1f465b3a"
 	},
 	"objects-uploadsFirst | - | starter | 4919": {
 		"passed": false,
@@ -585,7 +585,7 @@
 			"Hourly cost": 5,
 			"Customer promises met": 0
 		},
-		"digest": "031f9581313a1719"
+		"digest": "6cedf77a7d3f578f"
 	},
 	"shards-cells | - | starter | 7143": {
 		"passed": false,
@@ -595,7 +595,7 @@
 			"Hourly cost": 12,
 			"Customer promises met": 0
 		},
-		"digest": "d2284a2cd416b41a"
+		"digest": "b32e7a804c663f91"
 	},
 	"shards-cells | - | starter | 4919": {
 		"passed": false,
@@ -605,7 +605,7 @@
 			"Hourly cost": 12,
 			"Customer promises met": 0
 		},
-		"digest": "c8827fadbc532e46"
+		"digest": "f8250101c4599746"
 	},
 	"shards-threads | - | starter | 7143": {
 		"passed": false,
@@ -615,7 +615,7 @@
 			"Hourly cost": 12,
 			"Customer promises met": 0
 		},
-		"digest": "d2284a2cd416b41a"
+		"digest": "b32e7a804c663f91"
 	},
 	"shards-threads | - | starter | 4919": {
 		"passed": false,
@@ -625,7 +625,7 @@
 			"Hourly cost": 12,
 			"Customer promises met": 0
 		},
-		"digest": "c8827fadbc532e46"
+		"digest": "f8250101c4599746"
 	},
 	"shards-log | - | starter | 7143": {
 		"passed": false,
@@ -635,7 +635,7 @@
 			"Hourly cost": 12,
 			"Customer promises met": 0
 		},
-		"digest": "d2284a2cd416b41a"
+		"digest": "b32e7a804c663f91"
 	},
 	"shards-log | - | starter | 4919": {
 		"passed": false,
@@ -645,7 +645,7 @@
 			"Hourly cost": 12,
 			"Customer promises met": 0
 		},
-		"digest": "c8827fadbc532e46"
+		"digest": "f8250101c4599746"
 	},
 	"sharded-redirect | - | starter | 7143": {
 		"passed": false,

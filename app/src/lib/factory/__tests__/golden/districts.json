@@ -78,7 +78,7 @@
 	"objects": {
 		"done": true,
 		"seconds": 60,
-		"digest": "70cdefaaa91edecd"
+		"digest": "5ae00820ac1a6d73"
 	},
 	"clicks": {
 		"done": true,
@@ -184,16 +184,16 @@
 	"backbone": {
 		"done": true,
 		"seconds": 60,
-		"digest": "c3c3a6541b856051"
+		"digest": "e0c57736fef9cede"
 	},
 	"shards": {
 		"done": true,
 		"seconds": 60,
-		"digest": "cf4f66162f8f6232"
+		"digest": "5df0e8ca3a883837"
 	},
 	"photo-wire": {
 		"done": true,
 		"seconds": 60,
-		"digest": "d1628524c7481527"
+		"digest": "6c29b4d5abc8e62b"
 	}
 }

@@ -2,39 +2,7 @@ import type { FloorState } from '../factory/floor-state';
 /** A run without its own pace plays one interval every 250 real ms at 1×. */
 const defaultStepRealMs = 250;
 const defaultSpeeds: readonly number[] = [1, 2, 4];
-import { createWorld, type SimulationWorld } from './world';
 import { Engine } from './engine/engine';
-
-type IntervalEvent = { phase: 'start' | 'end'; delta: number };
-type IntervalSystem = (time: number, delta: number) => void;
-
-/** Drive installed equipment from the world clock. Existing workloads declare their time unit. */
-export class IntervalSystems {
-	private readonly systems = { start: [] as IntervalSystem[], end: [] as IntervalSystem[] };
-	private readonly world: SimulationWorld<null, IntervalEvent, null>;
-	constructor(private readonly millisecondsPerUnit: number, saved?: { time: number }) {
-		if (!(millisecondsPerUnit > 0) || !Number.isFinite(millisecondsPerUnit)) throw new RangeError('Invalid time unit');
-		this.world = createWorld<null, IntervalEvent, null>({
-			initial: () => null,
-			handle: (_, event, world) => {
-				const time = world.timeMs / millisecondsPerUnit;
-				if (saved) saved.time = time;
-				for (const system of this.systems[event.phase]) system(time, event.delta);
-			},
-			view: () => null,
-		}, 7143);
-		if (saved) this.world.advanceTo(saved.time * millisecondsPerUnit);
-	}
-	get time() { return this.world.timeMs / this.millisecondsPerUnit; }
-	install(system: IntervalSystem, phase: 'start' | 'end' = 'start') { this.systems[phase].push(system); }
-	advance(delta: number) {
-		if (!Number.isFinite(delta) || delta < 0) throw new RangeError('Invalid simulated duration');
-		const end = this.world.timeMs + delta * this.millisecondsPerUnit;
-		if (this.systems.start.length) this.world.apply({ phase: 'start', delta });
-		this.world.schedule(end, { phase: 'end', delta }, 'sample');
-		this.world.advanceTo(end);
-	}
-}
 
 // Time is expressed in simulated milliseconds. Rendering and playback speed are external.
 export interface ScheduledAction<Action> { at: number; action: Action }

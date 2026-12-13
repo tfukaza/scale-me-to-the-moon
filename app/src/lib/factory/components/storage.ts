@@ -73,10 +73,11 @@ export const cachedRead = component(
 			rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0;
 			return rng / 4294967296;
 		}
-		return (p) => {
+		return (p, _second, { ids }) => {
 			let served = 0,
 				hits = 0,
 				remaining = p.fallback;
+			const passed: number[] = [], failed: number[] = [];
 			for (let i = 0; i < p.offered; i++) {
 				const key =
 					draw() < p.hotShare
@@ -86,21 +87,27 @@ export const cachedRead = component(
 				if (i >= p.requests) continue;
 				if (cache.delete(key)) hits++;
 				else if (!p.primary) {
-					if (!remaining) continue;
+					if (!remaining) {
+						failed.push(ids[i]);
+						continue;
+					}
 					remaining--;
 				}
 				served++;
+				passed.push(ids[i]);
 				if (p.size) {
 					cache.set(key, true);
 					if (cache.size > p.size) cache.delete(cache.keys().next().value!);
 				}
 			}
 			return {
+				handled: { passed, failed },
 				ports: { served, remaining },
 				status: { cache: status(hits + ' hits / ' + p.requests + ' reads') },
 			};
 		};
 	},
+	['requests', 'served'],
 );
 export const stagedWrite = component(
 	['arrivals', 'primaryRate', 'reserved', 'remaining', 'buffer'],
@@ -114,15 +121,21 @@ export const stagedWrite = component(
 	},
 	() => {
 		let pending = 0;
-		return (p) => {
+		// The staged uploads, oldest first: placement takes from the front and a full buffer turns the newest away.
+		let staged: number[] = [];
+		return (p, _second, { ids }) => {
 			const due = pending + p.arrivals,
 				placed = Math.min(due, p.primaryRate + p.reserved + p.remaining);
 			pending = Math.min(p.buffer, due - placed);
 			const rejected = due - placed - pending;
+			const waiting = staged.concat(ids.slice(0, p.arrivals));
+			staged = waiting.slice(placed, placed + pending);
 			return {
+				handled: { passed: waiting.slice(0, placed), failed: waiting.slice(placed + pending) },
 				ports: { placed, pending, rejected },
 				status: { queue: status(pending + ' queued · ' + rejected + ' rejected', rejected === 0) },
 			};
 		};
 	},
+	['arrivals', 'placed'],
 );

@@ -55,7 +55,24 @@ export const eventDelivery = component(
 	},
 	() => {
 		const ledger = new ClickLedger();
-		return (p) => {
+		// The ledger numbers events as they arrive. An event is known by its request until it is counted or refused.
+		const requestOf = new Map<number, number>();
+		let entering: readonly number[] = [], index = 0, passed: number[] = [], failed: number[] = [];
+		const observer = {
+			arrival(event: number, accepted: boolean) {
+				const request = entering[index++];
+				if (accepted) requestOf.set(event, request);
+				else failed.push(request);
+			},
+			transit() {},
+			settled(event: number) {
+				const request = requestOf.get(event);
+				if (request === undefined) return;
+				requestOf.delete(event);
+				passed.push(request);
+			},
+		};
+		return (p, _second, { ids }) => {
 			const ch = new ReportChannel(
 				newChannel(p.routeRate, 0),
 				p.routeRate > 0,
@@ -63,6 +80,10 @@ export const eventDelivery = component(
 				'route',
 			);
 			const before = ledger.acknowledged;
+			entering = ids;
+			index = 0;
+			passed = [];
+			failed = [];
 			ledger.process(
 				{ mode: p.buffer ? 'buffered' : 'inline', buffer: p.buffer },
 				p.arrivals,
@@ -71,9 +92,10 @@ export const eventDelivery = component(
 				ch.online,
 				1,
 				!ch.online,
-				{ channels: [ch], route: ch },
+				{ channels: [ch], route: ch, observer },
 			);
 			return {
+				handled: { passed, failed },
 				ports: {
 					accepted: ledger.acknowledged - before,
 					rejected: p.arrivals - (ledger.acknowledged - before),
@@ -87,4 +109,5 @@ export const eventDelivery = component(
 			};
 		};
 	},
+	['arrivals', 'settled'],
 );

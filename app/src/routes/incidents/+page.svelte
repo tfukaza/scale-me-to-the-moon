@@ -8,6 +8,8 @@
 	import { pixelDensity } from '$lib/factory/pixel-density';
 	import MachineBadge from '$lib/factory/MachineBadge.svelte';
 	import GameShell from '$lib/ui/GameShell.svelte';
+	import type { LiveModel } from '$lib/ui/pace-loop';
+	import { PaceClock } from '$lib/game/pace';
 	import { onMount } from 'svelte';
 	import PixelIcon from '$lib/factory/PixelIcon.svelte';
 	import { cases, designFor, type CaseBrief, type Design } from '$lib/factory/cases/catalog';
@@ -31,6 +33,22 @@
 	let inspected = $state(-1),
 		previous = $state<ReturnType<typeof summary> | null>(null);
 	let attempt = $state.raw<Scorecard | undefined>(undefined);
+	// The recorder plays on the shell's loop: about three simulated seconds a second at 1×, as before.
+	const pace = new PaceClock();
+	const live: LiveModel = {
+		active: () => running && !sim.done,
+		pace: () => 1000 / 350,
+		traffic: () => sim.traffic,
+		busy: () => true,
+		now: () => sim.now,
+		advance(target) {
+			const seconds = sim.time;
+			sim.advanceTo(target);
+			if (sim.time !== seconds) settle();
+			return sim.now;
+		},
+		changed() {},
+	};
 	const view = $derived.by(() => {
 		rev;
 		return {
@@ -56,6 +74,7 @@
 		inspected = -1;
 		attempt = undefined;
 		sim = new IncidentTrial(brief, design, seed);
+		pace.reset();
 		rev++;
 	}
 	function recordAttempt(log?: RunLog) {
@@ -98,6 +117,7 @@
 		} finally {
 			measuring = false;
 			if (!complete) { sim = saved.sim; seed = saved.seed; attempt = saved.attempt; inspected = saved.inspected; rev++; }
+			pace.reset(sim.now);
 		}
 	}
 	function select(b: CaseBrief, updateUrl = true) {
@@ -120,10 +140,16 @@
 			localStorage.setItem('moon-incident-designs-v1', JSON.stringify(layouts));
 		} catch {}
 	}
+	/** Plays to the end of the second under way. */
 	function step() {
 		if (sim.done) reset();
-		inspected = -1;
 		sim.tick();
+		pace.reset(sim.now);
+		settle();
+	}
+	/** Reads the trial after a second has ended, and records the result when it was the last. */
+	function settle() {
+		inspected = -1;
 		rev++;
 		if (sim.done) {
 			recordAttempt();
@@ -134,11 +160,9 @@
 	function finish() {
 		if (sim.done) reset();
 		sim.finish();
-		recordAttempt();
-		panel = 'Results';
+		pace.reset(sim.now);
 		running = false;
-		inspected = -1;
-		rev++;
+		settle();
 	}
 	function play() {
 		panel = 'Recorder';
@@ -158,10 +182,6 @@
 			cases.find((b) => b.id === new URL(location.href).searchParams.get('case')) ?? cases[0],
 			false,
 		);
-		const timer = setInterval(() => {
-			for (let i = 0; i < speed && running; i++) step();
-		}, 350);
-		return () => clearInterval(timer);
 	});
 </script>
 
@@ -178,7 +198,7 @@
 		mode="Incident lab"
 		title={brief.name}
 		state={view.done ? 'Complete' : running ? 'Running' : view.time ? 'Paused' : 'Planning'}
-		bind:speed
+		bind:speed {live} clock={pace} measureClock={() => sim.now}
 		views={['Recorder', 'Service design', 'Results']}
 		time={view.time + ' / ' + sim.duration + 's'}
 		toggle={play}

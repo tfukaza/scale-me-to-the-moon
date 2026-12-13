@@ -93,9 +93,10 @@ export function incidentFloor(sim: IncidentTrial) {
 		for (const source of sources) links.push([source, part.id]);
 	}
 	const board = { nodes, links, squareDeck: true, deckLength: 832, authorPrimary: false, replicaShare: 0 };
+	// Requests cross the cables between the parts that handle them. A cable that only carries a signal stays quiet.
 	return (): FloorState => {
-		const stages = sim.frames.at(-1)?.stages;
-		return { board, controlOwners, flow: new Map(), replyFlow: new Map(),
-			queue: () => 0, condition: id => stages?.[id]?.detail ?? '' };
+		const stages = sim.stages;
+		return { board, controlOwners, flow: sim.traffic.flow, replyFlow: sim.traffic.replyFlow, traffic: sim.traffic,
+			queue: node => sim.queued(node.id), condition: id => stages?.[id]?.detail ?? '' };
 	};
 }
