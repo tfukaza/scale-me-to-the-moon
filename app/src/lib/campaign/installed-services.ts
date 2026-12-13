@@ -3,7 +3,7 @@ import { webTiming } from '../game/pace';
 import { initialRecord } from '../factory/app-modules';
 import { Connections } from '../factory/connections';
 import type { Board } from '../factory/topology';
-import { Publication, type ReplicaCopy } from '../redundancy/replication';
+import { Publication, type CopyShipment } from '../factory/publication';
 import type { SimulationComponent } from './runtime';
 
 export function redirectRush(board: Board, limits: Record<string, number>): SimulationComponent<string> {
@@ -57,30 +57,22 @@ export function commitDuringCut(board: Board, writer: string, synchronous: boole
 		latestAck = 0,
 		isolatedAcks = 0,
 		recovered = 0;
-	const scheduled: { at: number; copy: ReplicaCopy }[] = [];
+	const shipped: CopyShipment[] = [];
 	const trace: string[][] = [];
 	// The failed machine is fenced. Only a peer with a readable replicated version can recover the edit.
-	const publication = new Publication(
-		{
-			board: { ...board, nodes: [graph.machine(writer)!, ...board.nodes.filter((n) => n.id !== writer)] },
-			sites: {},
-			probe: 0,
-			misses: 1,
-			successes: 1,
-			promote: true,
-			synchronous,
-		},
-		graph,
-		(at, copy) => scheduled.push({ at, copy }),
-		(id) => failed && id === writer,
-		(a, b) => !cut && !!graph.from(a).find((n) => n.id === b),
-	);
+	const publication = new Publication(graph.machine(writer)!, graph.from(writer).filter((n) => n.kind === 'replica'),
+		{ promote: true, synchronous }, {
+			down: (id) => failed && id === writer,
+			cable: (a, b) => !cut && !!graph.from(a).find((n) => n.id === b),
+			sent: copy => { shipped.push(copy); },
+		});
 	return {
 		step(ms) {
 			now = ms;
-			for (const event of scheduled) publication.applyCopy(event.copy, event.at);
-			scheduled.length = 0;
-			publication.tick(ms / 1000, false, () => false);
+			// What the writer sent in the last step has reached the copies by now, unless the cable was cut meanwhile.
+			for (const copy of shipped) publication.arrive(copy, copy.due);
+			shipped.length = 0;
+			publication.tick(ms, false, () => false);
 		},
 		apply(action) {
 			if (action === 'cut-replica') {
@@ -89,7 +81,7 @@ export function commitDuringCut(board: Board, writer: string, synchronous: boole
 			}
 			if (action === 'recover-publication') {
 				failed = true;
-				publication.tick(now / 1000, true, (id) => !!graph.machine(id));
+				publication.tick(now, true, (id) => !!graph.machine(id));
 				recovered = publication.promoted ? (publication.read(publication.writer) ?? 0) : 0;
 				trace.push(['Recovery', publication.writer, 'Version ' + recovered]);
 				return;

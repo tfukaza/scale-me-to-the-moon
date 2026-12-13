@@ -294,3 +294,23 @@ it('returns the actual publication made before the writer outage', () => {
 	expect(result.arrivals).toBe(result.total);
 	expect(result.replies).toBeGreaterThan(0);
 });
+
+it('sends the writer’s changes to each copy over the replication cable, where the floor shows them', () => {
+	const drill = drills.find(d => d.id === 'writer-recovery')!, d = complete(drill);
+	const replicas = d.board.nodes.filter(n => n.kind === 'replica').map(n => n.id);
+	const trial = new RedundancyTrial(d, drill, faultTargets(d, drill).find(fault => fault.target === 'db1')!);
+	trial.step();
+	const copies = trial.traffic.legs.filter(leg => leg.kind === 'background');
+	// One shipment to each copy as the first second opens: it crosses the cable, and the copy shows it 350 ms after it left.
+	expect(copies.map(leg => [leg.from, leg.to, leg.t0, leg.reply])).toEqual(replicas.map(id => ['db1', id, 0, false]));
+	for (const leg of copies) {
+		expect(leg.t1).toBeGreaterThan(0);
+		expect(trial.traffic.stays.find(stay => stay.id === leg.id)).toMatchObject({ node: leg.to, arrive: leg.t1, end: 350 });
+	}
+	// After the writer fails and a copy is promoted, the former writer is sent to against the cable’s direction.
+	const result = trial.finish();
+	expect(result.passed).toBe(true);
+	const back = trial.traffic.legs.filter(leg => leg.kind === 'background' && leg.reply);
+	expect(back.length).toBeGreaterThan(0);
+	expect(new Set(back.map(leg => leg.from))).toEqual(new Set(['db1']));
+});

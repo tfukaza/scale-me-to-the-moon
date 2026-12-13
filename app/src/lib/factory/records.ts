@@ -13,13 +13,27 @@ interface Database {
 	generation: number;
 	versionFloor?: Record<number, number>;
 }
+interface Transfer { installation?: string; due: number; generation: number; records: Table }
 interface Reader {
 	source: string;
 	generation: number;
 	records: Table;
 	readyAt: number;
-	transfer?: { installation?: string; due: number; generation: number; records: Table };
+	transfer?: Transfer;
+	/** Records the copy confirmed to its writer one by one, which a transfer sent earlier must not undo. */
+	confirmed?: Table;
 }
+/** How a database's copies trail it. Profile data. */
+export interface CopyTiming {
+	/** How long an edit stays out of what is sent to the copies. */
+	readonly settleMs: number;
+	/** How long a new copy prepares before its first transfer. */
+	readonly warmupMs: number;
+}
+/** A replica that copies what is two seconds old, two seconds after it is installed. */
+export const snapshotCopies: CopyTiming = { settleMs: 2000, warmupMs: 2000 };
+/** A copy that follows its writer as fast as its cable carries the changes. */
+export const streamedCopies: CopyTiming = { settleMs: 0, warmupMs: 0 };
 export interface StorageState {
 	databases: Record<string, Database>;
 	readers: Record<string, Reader>;
@@ -72,7 +86,7 @@ export function datasetFor(source: Machine, targets: readonly Machine[], board: 
 }
 export class Records {
 	private readonly eligible: Machine[] = [];
-	constructor(readonly state: StorageState) {}
+	constructor(readonly state: StorageState, private readonly timing: CopyTiming = snapshotCopies) {}
 	trackRead(trace: Trace, sharedPublication = false) {
 		trace.acknowledgedVersions = this.state.acknowledged?.[trace.key];
 		if (!sharedPublication) return;
@@ -91,12 +105,7 @@ export class Records {
 	}
 	observeReply(trace: Trace) {
 		if (trace.kind === 'edit' && trace.committed && trace.ok && trace.dataset) {
-			const acknowledged = this.state.acknowledged ??= {};
-			const previous = acknowledged[trace.key];
-			if ((previous?.[trace.dataset] ?? 1) < trace.version) {
-				acknowledged[trace.key] = { ...previous, [trace.dataset]: trace.version };
-				(this.state.publication ??= {})[trace.key] = trace.dataset;
-			}
+			this.acknowledge(trace.key, trace.dataset, trace.version);
 		} else if (trace.kind === 'read') {
 			const source = trace.expectedDataset ?? trace.dataset;
 			trace.expectedDataset = source;
@@ -104,6 +113,14 @@ export class Records {
 			delete trace.acknowledgedVersions;
 			trace.stale = trace.ok && (trace.dataset !== source || trace.version < trace.expected);
 		}
+	}
+	/** A client was told that `version` of `key` is saved in `dataset`. An older version than one already acknowledged changes nothing. */
+	acknowledge(key: number, dataset: string, version: number) {
+		const acknowledged = this.state.acknowledged ??= {};
+		const previous = acknowledged[key];
+		if ((previous?.[dataset] ?? 1) >= version) return;
+		acknowledged[key] = { ...previous, [dataset]: version };
+		(this.state.publication ??= {})[key] = dataset;
 	}
 	private database(id: string) {
 		return (this.state.databases[id] ??= { records: {}, mature: {}, generation: 0 });
@@ -116,7 +133,7 @@ export class Records {
 	write(id: string, key: number, now: number, headline?: string) {
 		const record = { version: this.nextVersion(id, key), headline };
 		this.database(id).records[key] = record;
-		this.state.pending.push({ source: id, key, record, due: now + 2000 });
+		this.state.pending.push({ source: id, key, record, due: now + this.timing.settleMs });
 		return record;
 	}
 	/** The version the next edit of `key` in database `id` receives. Versions handed out are never reused. */
@@ -138,7 +155,7 @@ export class Records {
 		const db = this.database(id);
 		if ((db.records[key]?.version ?? 1) >= record.version) return false;
 		db.records[key] = record;
-		this.state.pending.push({ source: id, key, record, due: now + 2000 });
+		this.state.pending.push({ source: id, key, record, due: now + this.timing.settleMs });
 		return true;
 	}
 	advance(
@@ -174,7 +191,7 @@ export class Records {
 					source,
 					generation: -1,
 					records: {},
-					readyAt: now + 2000,
+					readyAt: now + this.timing.warmupMs,
 				};
 			const wire = node.replicationCable
 				? board.links.find(([from, to, id]) => from === source && to === node.id && (!failedWire || id !== failedWire))
@@ -182,7 +199,7 @@ export class Records {
 			const live = source !== offlineSource && (!node.replicationCable || !!wire) && !node.replicationPaused;
 			if (!live) {
 				delete reader.transfer;
-				if (reader.generation < 0) reader.readyAt = now + 2000;
+				if (reader.generation < 0) reader.readyAt = now + this.timing.warmupMs;
 				continue;
 			}
 			const transfer = reader.transfer;
@@ -190,9 +207,7 @@ export class Records {
 				if (transfer.installation !== wire?.[2]) delete reader.transfer;
 				else {
 					if (transfer.due > now) continue;
-					reader.records = transfer.records;
-					reader.generation = transfer.generation;
-					delete reader.transfer;
+					this.land(reader, transfer);
 				}
 			}
 			if (now < reader.readyAt || reader.generation === db.generation) continue;
@@ -204,6 +219,50 @@ export class Records {
 				reader.generation = db.generation;
 			}
 		}
+	}
+	/** A transfer reaches its copy, which now holds what the writer sent and anything it confirmed since. */
+	private land(reader: Reader, transfer: Transfer) {
+		reader.records = transfer.records;
+		reader.generation = transfer.generation;
+		delete reader.transfer;
+		const confirmed = reader.confirmed;
+		if (!confirmed) return;
+		let newer = false;
+		for (const name in confirmed) {
+			const key = Number(name);
+			if (confirmed[key].version > (reader.records[key]?.version ?? 0)) {
+				reader.records[key] = confirmed[key];
+				newer = true;
+			} else delete confirmed[key];
+		}
+		if (!newer) delete reader.confirmed;
+	}
+	/**
+	 * The transfer on its way to copy `id` arrives at `now`, for a host that acts at the moment a transfer is due
+	 * instead of waiting for the next `advance`. With `live` false its cable or its writer went away on the
+	 * way, and the transfer is lost. True when the copy took it.
+	 */
+	deliver(id: string, now: number, live = true) {
+		const reader = this.state.readers[id], transfer = reader?.transfer;
+		if (!transfer || transfer.due > now) return false;
+		if (!live) {
+			delete reader.transfer;
+			return false;
+		}
+		this.land(reader, transfer);
+		return true;
+	}
+	/**
+	 * A synchronous commit: copy `id` takes `key` as its writer `source` holds it now and confirms it, without
+	 * waiting for the next transfer. False when `id` is not a copy of `source`.
+	 */
+	confirm(source: string, id: string, key: number) {
+		const reader = this.state.readers[id], record = this.state.databases[source]?.records[key];
+		if (!reader || reader.source !== source || !record) return false;
+		if ((reader.records[key]?.version ?? 0) >= record.version) return true;
+		reader.records[key] = record;
+		(reader.confirmed ??= {})[key] = record;
+		return true;
 	}
 	promote(node: Machine) {
 		const reader = this.state.readers[node.id];

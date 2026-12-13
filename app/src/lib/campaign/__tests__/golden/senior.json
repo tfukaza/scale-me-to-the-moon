@@ -605,7 +605,7 @@
 			"Installed lease ($/hr)": 43,
 			"Qualified fault cases (%)": 100
 		},
-		"digest": "d0125d278f551e7d"
+		"digest": "f3eeef053bd3aa8d"
 	},
 	"reader-failover | - | solved | 4919": {
 		"passed": true,
@@ -613,7 +613,7 @@
 			"Installed lease ($/hr)": 43,
 			"Qualified fault cases (%)": 100
 		},
-		"digest": "d0125d278f551e7d"
+		"digest": "f3eeef053bd3aa8d"
 	},
 	"remote-commit | - | starter | 7143": {
 		"passed": false,

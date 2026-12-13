@@ -7,7 +7,7 @@ import { Connections, forwardingTarget } from '../factory/connections';
 import { PublicIngress } from '../factory/public-ingress';
 import { hourly, machines, serviceCapacity, type Machine } from '../factory/topology';
 import { targetFault, type FaultReading, type TargetFault } from './fault';
-import { Publication, type ReplicaCopy, type WriteConfirmation } from './replication';
+import { Publication, type CopyShipment, type WriteConfirmation } from '../factory/publication';
 import type { Design, Drill } from './scenarios';
 
 export const tripAt = 6,
@@ -97,7 +97,7 @@ export function capacityAfterAppLoss({ board }: Pick<Design, 'board'>) {
 type TrialEvent = WebEvent
 	| { kind: 'offer'; write: boolean }
 	| { kind: 'ingress'; trace: Trace; to: string }
-	| { kind: 'copy'; copy: ReplicaCopy }
+	| { kind: 'copy'; copy: CopyShipment }
 	| { kind: 'confirm'; trace: Trace; confirmation: WriteConfirmation };
 
 export interface Sample {
@@ -139,6 +139,8 @@ export class RedundancyTrial {
 	private readonly graph: Connections;
 	private readonly wires: Record<string, RequestLink> = {};
 	private path!: RequestPath;
+	/** The cables of the second under way, which replication crosses like any other message. */
+	private links!: RequestLinks;
 	private readonly ingress = new PublicIngress(2);
 	private readonly fibers: Machine[];
 	private readonly storage: Publication;
@@ -171,13 +173,12 @@ export class RedundancyTrial {
 		}, seed, { durationMs: finishAt * 1000 });
 		this.graph = new Connections(design.board);
 		this.fibers = design.board.nodes.filter((n) => n.kind === 'client');
-		this.storage = new Publication(
-			design,
-			this.graph,
-			(at, copy) => this.engine.schedule(at, { kind: 'copy', copy }),
-			(id, at) => this.down(id, at),
-			(a, b, at) => this.cable(a, b, at),
-		);
+		const writer = design.board.nodes.find((n) => n.kind === 'primary')!;
+		this.storage = new Publication(writer, this.graph.from(writer.id).filter((n) => n.kind === 'replica'), design, {
+			down: (id, at) => this.down(id, at),
+			cable: (a, b, at) => this.cable(a, b, at),
+			sent: copy => this.shipCopy(copy),
+		});
 		for (const n of design.board.nodes) {
 			if (n.id === fault.target || siteOf(design, n.id) === fault.target) this.faultMembers.add(n.id);
 			for (const dest of this.graph.from(n.id))
@@ -308,8 +309,9 @@ export class RedundancyTrial {
 	}
 	private second(sec: number) {
 		this.ready.clear();
+		const links = new RequestLinks(this.design.board, this.wires, (sec + 1) * 1000);
 		this.path = new RequestPath({
-			graph: this.graph, links: new RequestLinks(this.design.board, this.wires, (sec + 1) * 1000),
+			graph: this.graph, links,
 			online: (id, at) => !this.down(id, at), cableOnline: (wire, at) => this.cable(wire.from, wire.to, at),
 			deadline: () => Infinity, schedule: (at, event) => this.engine.schedule(at, event),
 			process: (trace, node, at, hop) => this.forward(trace, node, at, hop),
@@ -321,7 +323,8 @@ export class RedundancyTrial {
 			sent: key => this.traffic.count(key),
 			replied: wire => this.traffic.countReply(linkId(wire.from, wire.to)),
 		}, { processed: (trace, node, at) => this.process(trace, node, at) });
-		const storageEvent = this.storage.tick(sec, sec > this.fault.start, id => this.hasWriterPath(id, sec * 1000));
+		this.links = links;
+		const storageEvent = this.storage.tick(sec * 1000, sec > this.fault.start, id => this.hasWriterPath(id, sec * 1000));
 		if (storageEvent) this.log(sec, storageEvent);
 		this.ingress.begin(this.design.board, (n) => this.entryPath(n, sec * 1000), sec);
 		if (sec === this.fault.start)
@@ -430,13 +433,31 @@ export class RedundancyTrial {
 			case 'offer': return this.offer(at, event.write);
 			case 'ingress': return this.forward(event.trace, this.graph.machine(event.to)!, at,
 				{ node: event.to, role: 'web', reason: 'Public fiber' });
-			case 'copy': return this.storage.applyCopy(event.copy, at);
+			case 'copy':
+				this.storage.arrive(event.copy, at);
+				return;
 			case 'confirm':
 				if (!this.storage.confirm(event.confirmation, at))
 					return this.end(event.trace, at, 'Replica acknowledgement unavailable.');
 				return this.path.reply(event.trace, at);
 			default: return this.path.dispatch(at, event);
 		}
+	}
+	/**
+	 * The writer's changes leave for a copy along the replication cable, which always runs from the first writer:
+	 * a promoted copy sends back along it. The copy shows them once it has applied them.
+	 */
+	private shipCopy(copy: CopyShipment) {
+		const back = copy.reader === this.storage.original;
+		const from = back ? copy.reader : copy.writer, to = back ? copy.writer : copy.reader;
+		const crossed = this.links.send(from, to, copy.sent, copy.due, back);
+		if (crossed === null) return false;
+		const packet = this.traffic.background();
+		this.traffic.leg(packet, from, to, copy.sent, crossed, back);
+		this.traffic.stay(packet, copy.reader, crossed, crossed, copy.due);
+		this.traffic.end(packet.id, copy.due, false);
+		this.engine.schedule(copy.due, { kind: 'copy', copy });
+		return true;
 	}
 	private store(r: Trace, n: Machine, at: number) {
 		if (r.kind === 'edit') {
