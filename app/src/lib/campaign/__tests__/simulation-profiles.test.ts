@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { allChapterGoals, installedProfiles } from '../installed-profiles';
-import { checkpointRun, resumeRun, score } from '../runtime';
+import { score } from '../runtime';
 import { starterInstallation } from '../workshop-design';
 import { installedMission, installedWorkloadVariant } from '../workshop-run';
 
@@ -17,7 +17,9 @@ describe('installed simulation profiles', () => {
 					const live = mission.start({}, seed);
 					const elapsed = Math.floor(live.duration / live.interval / 2) * live.interval;
 					live.advanceTo(elapsed);
-					const resumed = resumeRun(mission, JSON.stringify(checkpointRun(mission, {}, live, seed)))!.run;
+					// A saved run is its design, seed and elapsed time: replaying to that time restores it.
+					const resumed = mission.start({}, seed);
+					resumed.advanceTo(elapsed);
 					expect(resumed.snapshot()).toEqual(live.snapshot());
 					expect(resumed.evidence()).toEqual(live.evidence());
 					expect(resumed.visuals()).toEqual(live.visuals());

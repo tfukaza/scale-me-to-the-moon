@@ -43,7 +43,7 @@ Not yet recording: the Everything Floor's scenario racks and district trials (`f
 | Workshop chapters | Chapter data (`chapters.ts`) defines each rank's chapters, their order and workload IDs. The installed profile registry covers all four ranks and binds equipment, graded demand, practice variants and targets. | `installedMission`, `starterInstallation` |
 | Queued deliveries | `game/work-queue.ts` selects eligible jobs using FIFO, strict priority or weighted dispatch. `campaign/job-network.ts` supplies the connected consumers, delivery attempts and destination effects. | `WorkDispatcher.take`, `JobNetwork` |
 | Single-processor service | `game/service-queue.ts` handles FIFO waiting and completion. Blog data supplies arrivals, service costs, record updates and freshness grading. | `ServiceQueue`, `blogSimulation` |
-| Campaign scenarios and workshop exercises | `campaign/catalog.ts` compiles the mission data against the installed model registry | `mission.start`, `measure`, `resumeRun` |
+| Campaign scenarios and workshop exercises | `campaign/catalog.ts` holds each recipe's policies, targets and timed actions. `campaign/installed-profiles.ts` binds every recipe to the installed floor and the model registry. | `installedMission`, `measure` |
 | Publishing contracts, fiber and tutorial | Factory, public ingress, records, web requests and dedicated processors | Factory measurement, fault forecasts and checkpoints |
 | Service growth (standalone Sandbox disabled in v0.1) | Public web requests, per-app worker grants, database pools, render jobs, click ledger and fault schedule | Sandbox ticks, wave qualification and save restoration |
 | Incident Lab and compound recovery | Component circuit with a workload, installed dependencies and measured promises | Incident trial and seeded design comparisons |
@@ -65,6 +65,19 @@ Finite campaign saves contain the mission ID, measurement version, selected desi
 
 ## Verification
 
-From `app/`, run `npm test`, `npm run check` and `npm run build`. The campaign replay suite enumerates the live catalog and compares the complete score and evidence after stepped playback, fast-forward and JSON checkpoint recovery. Transport tests exercise direct paths, routers, replaced cables, lost acknowledgements, retries and carried work. The world tests cover FIFO, phase ordering, clock validation, random draws and checkpoint isolation.
+From `app/`, run `npm test`, `npm run check` and `npm run build`. The installed-profile suite replays every ranked chapter goal to its save boundary and compares the complete score and evidence with an uninterrupted run. Transport tests exercise direct paths, routers, replaced cables, lost acknowledgements, retries and carried work. The world tests cover FIFO, phase ordering, clock validation, random draws and checkpoint isolation.
 
 Run `npx vitest bench --run src/lib/game/__tests__/world.bench.ts` for fresh-world publishing and Everything Floor timings. These are headless elapsed times and exclude rendering.
+
+### Golden outcomes
+
+The golden suites fingerprint every simulation so that a refactor can prove it changed nothing. A fingerprint folds in the metrics at every step, every packet movement in the order it was recorded and the final score. The results are stored in `__tests__/golden/*.json` next to each suite.
+
+| Suite | Covers |
+| --- | --- |
+| `factory/__tests__/golden-factory.test.ts` | The web engine: every offer on eleven designs and two seeds, every finished request, and the fault cases |
+| `campaign/__tests__/golden-outcomes.test.ts` | Every installed level in all four ranks, on its starter floor and its known passing floor, for each workload variant and two seeds |
+| `campaign/__tests__/golden-models.test.ts` | Every recipe's model across its policy choices, with pass or fail for each design |
+| `factory/__tests__/golden-standalone.test.ts` | Sandbox, the Everything Floor and its district drills, the Incident Lab, the tutorial and open-ended live play, including a save and reload mid-run |
+
+A change that is not meant to move numbers must leave these files untouched. A change that moves a level's numbers updates the files with `npx vitest run -u`, bumps that level's grading version and states the reason. In the model matrix the pass and fail columns should survive such a change even when the fingerprints do not.

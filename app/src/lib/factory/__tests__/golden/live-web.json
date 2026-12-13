@@ -1,0 +1,52 @@
+{
+	"tutorial, 90 s | 7143": {
+		"arrivals": 2386,
+		"task": "observe",
+		"digest": "da2acf5e81a9e32f"
+	},
+	"live play, blog, 150 s | 7143": {
+		"finished": 8621,
+		"surge": 100,
+		"digest": "21c8b6950f1201b4"
+	},
+	"live play, catalog, 150 s | 7143": {
+		"finished": 8920,
+		"surge": 4.7838086476540935,
+		"digest": "142f6cd365c091b2"
+	},
+	"live play, relay, 150 s | 7143": {
+		"finished": 9221,
+		"surge": 58.39929639401935,
+		"digest": "81655f991e8f041f"
+	},
+	"live play, archive, 150 s | 7143": {
+		"finished": 7601,
+		"surge": 89.3118031526336,
+		"digest": "c37b448d0809005f"
+	},
+	"tutorial, 90 s | 4919": {
+		"arrivals": 2386,
+		"task": "observe",
+		"digest": "da2acf5e81a9e32f"
+	},
+	"live play, blog, 150 s | 4919": {
+		"finished": 8621,
+		"surge": 100,
+		"digest": "9ed21d252cf97879"
+	},
+	"live play, catalog, 150 s | 4919": {
+		"finished": 8919,
+		"surge": 4.6918123275068995,
+		"digest": "2cb9348e3ea99e2f"
+	},
+	"live play, relay, 150 s | 4919": {
+		"finished": 9220,
+		"surge": 52.71181471709176,
+		"digest": "f22fb8282c4ecea3"
+	},
+	"live play, archive, 150 s | 4919": {
+		"finished": 7600,
+		"surge": 87.9277201076509,
+		"digest": "38bb0f5c7e89f02c"
+	}
+}

@@ -1,0 +1,908 @@
+{
+	"primary-capacity | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Timely reads (%)": 0.5519779208831647,
+			"Fresh author rereads": 0,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 20,
+			"Database query speed at peak (%)": 59,
+			"Database cores busy at peak (%)": 100,
+			"Database asked at peak (/s)": 114,
+			"Database answered at peak (/s)": 36,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 28
+		},
+		"digest": "a905079f9392a4d7"
+	},
+	"primary-capacity | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Timely reads (%)": 0.5519779208831647,
+			"Fresh author rereads": 0,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 20,
+			"Database query speed at peak (%)": 59,
+			"Database cores busy at peak (%)": 100,
+			"Database asked at peak (/s)": 114,
+			"Database answered at peak (/s)": 36,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 28
+		},
+		"digest": "a905079f9392a4d7"
+	},
+	"primary-capacity | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Timely reads (%)": 100,
+			"Fresh author rereads": 2,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 6,
+			"Database query speed at peak (%)": 100,
+			"Database cores busy at peak (%)": 95,
+			"Database asked at peak (/s)": 114,
+			"Database answered at peak (/s)": 114,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 40
+		},
+		"digest": "93d0d751158d5273"
+	},
+	"primary-capacity | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Timely reads (%)": 100,
+			"Fresh author rereads": 2,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 6,
+			"Database query speed at peak (%)": 100,
+			"Database cores busy at peak (%)": 95,
+			"Database asked at peak (/s)": 114,
+			"Database answered at peak (/s)": 114,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 40
+		},
+		"digest": "93d0d751158d5273"
+	},
+	"connection-pool | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Timely reads (%)": 2.2620169651272386,
+			"Fresh author rereads": 1,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 20,
+			"Database query speed at peak (%)": 69,
+			"Database cores busy at peak (%)": 100,
+			"Database asked at peak (/s)": 144,
+			"Database answered at peak (/s)": 102,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 40
+		},
+		"digest": "66440f2273979d27"
+	},
+	"connection-pool | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Timely reads (%)": 2.2620169651272386,
+			"Fresh author rereads": 1,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 20,
+			"Database query speed at peak (%)": 69,
+			"Database cores busy at peak (%)": 100,
+			"Database asked at peak (/s)": 144,
+			"Database answered at peak (/s)": 102,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 40
+		},
+		"digest": "66440f2273979d27"
+	},
+	"connection-pool | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Timely reads (%)": 97.39239710964499,
+			"Fresh author rereads": 2,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 10,
+			"Database query speed at peak (%)": 100,
+			"Database cores busy at peak (%)": 100,
+			"Database asked at peak (/s)": 143,
+			"Database answered at peak (/s)": 119,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 43
+		},
+		"digest": "0179017553a5ac6d"
+	},
+	"connection-pool | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Timely reads (%)": 97.39239710964499,
+			"Fresh author rereads": 2,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 10,
+			"Database query speed at peak (%)": 100,
+			"Database cores busy at peak (%)": 100,
+			"Database asked at peak (/s)": 143,
+			"Database answered at peak (/s)": 119,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 43
+		},
+		"digest": "0179017553a5ac6d"
+	},
+	"embedded-store | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Write acknowledgements delivered": 1,
+			"Matching records read back": 1,
+			"Separate database servers": 1
+		},
+		"digest": "5d70f8a72f15b2ff"
+	},
+	"embedded-store | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Write acknowledgements delivered": 1,
+			"Matching records read back": 1,
+			"Separate database servers": 1
+		},
+		"digest": "5d70f8a72f15b2ff"
+	},
+	"embedded-store | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Write acknowledgements delivered": 1,
+			"Matching records read back": 1,
+			"Separate database servers": 0
+		},
+		"digest": "06913241b2171b50"
+	},
+	"embedded-store | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Write acknowledgements delivered": 1,
+			"Matching records read back": 1,
+			"Separate database servers": 0
+		},
+		"digest": "06913241b2171b50"
+	},
+	"edge-ticket | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Incorrect replies outside correction window": 0,
+			"Fresh versions delivered": 13,
+			"Fresh asset delivery (%)": 100,
+			"Fast replies within 100 ms": 0,
+			"Origin fetches": 13,
+			"Most origin fetches per location": 8,
+			"Viewer requests offered": 13,
+			"Viewer replies delivered": 13,
+			"Stale viewer replies": 0
+		},
+		"digest": "9d16fd1662d463eb"
+	},
+	"edge-ticket | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Incorrect replies outside correction window": 0,
+			"Fresh versions delivered": 13,
+			"Fresh asset delivery (%)": 100,
+			"Fast replies within 100 ms": 0,
+			"Origin fetches": 13,
+			"Most origin fetches per location": 8,
+			"Viewer requests offered": 13,
+			"Viewer replies delivered": 13,
+			"Stale viewer replies": 0
+		},
+		"digest": "9d16fd1662d463eb"
+	},
+	"edge-ticket | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Incorrect replies outside correction window": 0,
+			"Fresh versions delivered": 12,
+			"Fresh asset delivery (%)": 92.3076923076923,
+			"Fast replies within 100 ms": 8,
+			"Origin fetches": 5,
+			"Most origin fetches per location": 3,
+			"Viewer requests offered": 13,
+			"Viewer replies delivered": 13,
+			"Stale viewer replies": 1
+		},
+		"digest": "4a7333b003fdd977"
+	},
+	"edge-ticket | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Incorrect replies outside correction window": 0,
+			"Fresh versions delivered": 12,
+			"Fresh asset delivery (%)": 92.3076923076923,
+			"Fast replies within 100 ms": 8,
+			"Origin fetches": 5,
+			"Most origin fetches per location": 3,
+			"Viewer requests offered": 13,
+			"Viewer replies delivered": 13,
+			"Stale viewer replies": 1
+		},
+		"digest": "4a7333b003fdd977"
+	},
+	"edge-cdn | Two locations | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Incorrect replies outside correction window": 0,
+			"Fresh versions delivered": 13,
+			"Fresh asset delivery (%)": 100,
+			"Fast replies within 100 ms": 0,
+			"Origin fetches": 13,
+			"Most origin fetches per location": 8,
+			"Viewer requests offered": 13,
+			"Viewer replies delivered": 13,
+			"Stale viewer replies": 0
+		},
+		"digest": "9d16fd1662d463eb"
+	},
+	"edge-cdn | Two locations | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Incorrect replies outside correction window": 0,
+			"Fresh versions delivered": 13,
+			"Fresh asset delivery (%)": 100,
+			"Fast replies within 100 ms": 0,
+			"Origin fetches": 13,
+			"Most origin fetches per location": 8,
+			"Viewer requests offered": 13,
+			"Viewer replies delivered": 13,
+			"Stale viewer replies": 0
+		},
+		"digest": "9d16fd1662d463eb"
+	},
+	"edge-cdn | Two locations | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Incorrect replies outside correction window": 0,
+			"Fresh versions delivered": 13,
+			"Fresh asset delivery (%)": 100,
+			"Fast replies within 100 ms": 8,
+			"Origin fetches": 5,
+			"Most origin fetches per location": 3,
+			"Viewer requests offered": 13,
+			"Viewer replies delivered": 13,
+			"Stale viewer replies": 0
+		},
+		"digest": "cec44abeb9b232ff"
+	},
+	"edge-cdn | Two locations | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Incorrect replies outside correction window": 0,
+			"Fresh versions delivered": 13,
+			"Fresh asset delivery (%)": 100,
+			"Fast replies within 100 ms": 8,
+			"Origin fetches": 5,
+			"Most origin fetches per location": 3,
+			"Viewer requests offered": 13,
+			"Viewer replies delivered": 13,
+			"Stale viewer replies": 0
+		},
+		"digest": "cec44abeb9b232ff"
+	},
+	"edge-cdn | One location | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Incorrect replies outside correction window": 0,
+			"Fresh versions delivered": 8,
+			"Fresh asset delivery (%)": 100,
+			"Fast replies within 100 ms": 0,
+			"Origin fetches": 8,
+			"Most origin fetches per location": 8,
+			"Viewer requests offered": 8,
+			"Viewer replies delivered": 8,
+			"Stale viewer replies": 0
+		},
+		"digest": "ed8d32bf5ecbb5f0"
+	},
+	"edge-cdn | One location | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Incorrect replies outside correction window": 0,
+			"Fresh versions delivered": 8,
+			"Fresh asset delivery (%)": 100,
+			"Fast replies within 100 ms": 0,
+			"Origin fetches": 8,
+			"Most origin fetches per location": 8,
+			"Viewer requests offered": 8,
+			"Viewer replies delivered": 8,
+			"Stale viewer replies": 0
+		},
+		"digest": "ed8d32bf5ecbb5f0"
+	},
+	"edge-cdn | One location | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Incorrect replies outside correction window": 0,
+			"Fresh versions delivered": 8,
+			"Fresh asset delivery (%)": 100,
+			"Fast replies within 100 ms": 5,
+			"Origin fetches": 3,
+			"Most origin fetches per location": 3,
+			"Viewer requests offered": 8,
+			"Viewer replies delivered": 8,
+			"Stale viewer replies": 0
+		},
+		"digest": "5f1eeeac6695fc83"
+	},
+	"edge-cdn | One location | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Incorrect replies outside correction window": 0,
+			"Fresh versions delivered": 8,
+			"Fresh asset delivery (%)": 100,
+			"Fast replies within 100 ms": 5,
+			"Origin fetches": 3,
+			"Most origin fetches per location": 3,
+			"Viewer requests offered": 8,
+			"Viewer replies delivered": 8,
+			"Stale viewer replies": 0
+		},
+		"digest": "5f1eeeac6695fc83"
+	},
+	"priority-fairness | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Urgent scans within 2 s": 0,
+			"Routine scans within 6 s": 8,
+			"Installed lease ($/hr)": 10,
+			"Jobs offered": 18,
+			"Jobs finished": 18,
+			"Worker utilization (%)": 73
+		},
+		"digest": "7866af486afc50e2"
+	},
+	"priority-fairness | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Urgent scans within 2 s": 0,
+			"Routine scans within 6 s": 8,
+			"Installed lease ($/hr)": 10,
+			"Jobs offered": 18,
+			"Jobs finished": 18,
+			"Worker utilization (%)": 73
+		},
+		"digest": "7866af486afc50e2"
+	},
+	"priority-fairness | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Urgent scans within 2 s": 7,
+			"Routine scans within 6 s": 5,
+			"Installed lease ($/hr)": 10,
+			"Jobs offered": 18,
+			"Jobs finished": 18,
+			"Worker utilization (%)": 73
+		},
+		"digest": "f589dc78c65ecbd6"
+	},
+	"priority-fairness | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Urgent scans within 2 s": 7,
+			"Routine scans within 6 s": 5,
+			"Installed lease ($/hr)": 10,
+			"Jobs offered": 18,
+			"Jobs finished": 18,
+			"Worker utilization (%)": 73
+		},
+		"digest": "f589dc78c65ecbd6"
+	},
+	"keyed-order | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Orders shipped by 8 s": 0,
+			"Premature shipments": 3,
+			"Installed lease ($/hr)": 10,
+			"Jobs offered": 6,
+			"Jobs finished": 3,
+			"Worker utilization (%)": 49
+		},
+		"digest": "c3dbc5a6f3e34583"
+	},
+	"keyed-order | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Orders shipped by 8 s": 0,
+			"Premature shipments": 3,
+			"Installed lease ($/hr)": 10,
+			"Jobs offered": 6,
+			"Jobs finished": 3,
+			"Worker utilization (%)": 49
+		},
+		"digest": "c3dbc5a6f3e34583"
+	},
+	"keyed-order | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Orders shipped by 8 s": 3,
+			"Premature shipments": 0,
+			"Installed lease ($/hr)": 10,
+			"Jobs offered": 6,
+			"Jobs finished": 6,
+			"Worker utilization (%)": 49
+		},
+		"digest": "67fd3aace085e5f7"
+	},
+	"keyed-order | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Orders shipped by 8 s": 3,
+			"Premature shipments": 0,
+			"Installed lease ($/hr)": 10,
+			"Jobs offered": 6,
+			"Jobs finished": 6,
+			"Worker utilization (%)": 49
+		},
+		"digest": "67fd3aace085e5f7"
+	},
+	"firewall-rules | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Public paths returning the catalog (%)": 100,
+			"Staff requests leaked": 2,
+			"Public paths tested": 2,
+			"Incorrect responses": 2
+		},
+		"digest": "e805c7ed94c6e5d6"
+	},
+	"firewall-rules | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Public paths returning the catalog (%)": 100,
+			"Staff requests leaked": 2,
+			"Public paths tested": 2,
+			"Incorrect responses": 2
+		},
+		"digest": "e805c7ed94c6e5d6"
+	},
+	"firewall-rules | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Public paths returning the catalog (%)": 100,
+			"Staff requests leaked": 0,
+			"Public paths tested": 2,
+			"Incorrect responses": 0
+		},
+		"digest": "7ffe3f9cd433eaad"
+	},
+	"firewall-rules | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Public paths returning the catalog (%)": 100,
+			"Staff requests leaked": 0,
+			"Public paths tested": 2,
+			"Incorrect responses": 0
+		},
+		"digest": "7ffe3f9cd433eaad"
+	},
+	"market-day-policy | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Public paths returning the catalog (%)": 100,
+			"Staff requests leaked": 0,
+			"Public paths tested": 2,
+			"New owner edits saved (%)": 100,
+			"Former owner edits saved": 2,
+			"Correct listing reads (%)": 50,
+			"Incorrect responses": 4
+		},
+		"digest": "c6b31c146d2eb558"
+	},
+	"market-day-policy | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Public paths returning the catalog (%)": 100,
+			"Staff requests leaked": 0,
+			"Public paths tested": 2,
+			"New owner edits saved (%)": 100,
+			"Former owner edits saved": 2,
+			"Correct listing reads (%)": 50,
+			"Incorrect responses": 4
+		},
+		"digest": "c6b31c146d2eb558"
+	},
+	"market-day-policy | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Public paths returning the catalog (%)": 100,
+			"Staff requests leaked": 0,
+			"Public paths tested": 2,
+			"New owner edits saved (%)": 100,
+			"Former owner edits saved": 0,
+			"Correct listing reads (%)": 100,
+			"Incorrect responses": 0
+		},
+		"digest": "433867c304c883b5"
+	},
+	"market-day-policy | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Public paths returning the catalog (%)": 100,
+			"Staff requests leaked": 0,
+			"Public paths tested": 2,
+			"New owner edits saved (%)": 100,
+			"Former owner edits saved": 0,
+			"Correct listing reads (%)": 100,
+			"Incorrect responses": 0
+		},
+		"digest": "433867c304c883b5"
+	},
+	"redis-hot-key | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Timely reads (%)": 0.6428801028608164,
+			"Fresh author rereads": 0,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 20,
+			"Database query speed at peak (%)": 59,
+			"Database cores busy at peak (%)": 100,
+			"Database asked at peak (/s)": 109,
+			"Database answered at peak (/s)": 35,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 28
+		},
+		"digest": "bcc6db2ab5e78440"
+	},
+	"redis-hot-key | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Timely reads (%)": 0.6428801028608164,
+			"Fresh author rereads": 0,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 20,
+			"Database query speed at peak (%)": 59,
+			"Database cores busy at peak (%)": 100,
+			"Database asked at peak (/s)": 109,
+			"Database answered at peak (/s)": 35,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 28
+		},
+		"digest": "bcc6db2ab5e78440"
+	},
+	"redis-hot-key | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Timely reads (%)": 100,
+			"Fresh author rereads": 2,
+			"Stale public replies": 123,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 5,
+			"Database query speed at peak (%)": 100,
+			"Database cores busy at peak (%)": 42,
+			"Database asked at peak (/s)": 25,
+			"Database answered at peak (/s)": 25,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 33
+		},
+		"digest": "56341c8f753114b8"
+	},
+	"redis-hot-key | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Timely reads (%)": 100,
+			"Fresh author rereads": 2,
+			"Stale public replies": 127,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 5,
+			"Database query speed at peak (%)": 100,
+			"Database cores busy at peak (%)": 47,
+			"Database asked at peak (/s)": 28,
+			"Database answered at peak (/s)": 28,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 33
+		},
+		"digest": "817358d9c27fdfc8"
+	},
+	"cache-eviction | - | starter | 7143": {
+		"passed": false,
+		"metrics": {},
+		"digest": "5aefd8967f9286bc"
+	},
+	"cache-eviction | - | starter | 4919": {
+		"passed": false,
+		"metrics": {},
+		"digest": "5aefd8967f9286bc"
+	},
+	"cache-eviction | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Cache hits": 2,
+			"Cache hits with archive last": 1,
+			"Resident entries": 2,
+			"Redis lease ($/hr)": 5
+		},
+		"digest": "f33db9bd62f8bba9"
+	},
+	"cache-eviction | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Cache hits": 2,
+			"Cache hits with archive last": 1,
+			"Resident entries": 2,
+			"Redis lease ($/hr)": 5
+		},
+		"digest": "f33db9bd62f8bba9"
+	},
+	"api-gateway | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Requests routed to their service": 4
+		},
+		"digest": "b8a2b4e4291c44ff"
+	},
+	"api-gateway | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Requests routed to their service": 4
+		},
+		"digest": "b8a2b4e4291c44ff"
+	},
+	"api-gateway | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Requests routed to their service": 8
+		},
+		"digest": "4e3a7d6639bd0afb"
+	},
+	"api-gateway | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Requests routed to their service": 8
+		},
+		"digest": "4e3a7d6639bd0afb"
+	},
+	"the-night-shift-policy | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Correct requests": 5,
+			"Unauthorized writes": 2,
+			"Protected releases": 4
+		},
+		"digest": "8d3687f45ce79a45"
+	},
+	"the-night-shift-policy | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Correct requests": 5,
+			"Unauthorized writes": 2,
+			"Protected releases": 4
+		},
+		"digest": "8d3687f45ce79a45"
+	},
+	"the-night-shift-policy | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Correct requests": 11,
+			"Unauthorized writes": 0,
+			"Protected releases": 0
+		},
+		"digest": "878b49529d8e4013"
+	},
+	"the-night-shift-policy | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Correct requests": 11,
+			"Unauthorized writes": 0,
+			"Protected releases": 0
+		},
+		"digest": "878b49529d8e4013"
+	},
+	"ingress-rate-limit | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Redirects within 200 ms": 100,
+			"Article reads within 200 ms": 10,
+			"Redirects delivered": 170,
+			"Refusals at ingress": 0,
+			"Other request failures": 240
+		},
+		"digest": "7b1a2a9c57160873"
+	},
+	"ingress-rate-limit | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Redirects within 200 ms": 100,
+			"Article reads within 200 ms": 10,
+			"Redirects delivered": 170,
+			"Refusals at ingress": 0,
+			"Other request failures": 240
+		},
+		"digest": "7b1a2a9c57160873"
+	},
+	"ingress-rate-limit | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Redirects within 200 ms": 40,
+			"Article reads within 200 ms": 20,
+			"Redirects delivered": 40,
+			"Refusals at ingress": 130,
+			"Other request failures": 240
+		},
+		"digest": "1b6968c0b1353669"
+	},
+	"ingress-rate-limit | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Redirects within 200 ms": 40,
+			"Article reads within 200 ms": 20,
+			"Redirects delivered": 40,
+			"Refusals at ingress": 130,
+			"Other request failures": 240
+		},
+		"digest": "1b6968c0b1353669"
+	},
+	"worker-capacity | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Previews by 6 s": 2,
+			"HD copies finished": 8,
+			"Installed lease ($/hr)": 8,
+			"Jobs offered": 16,
+			"Jobs finished": 16,
+			"Worker utilization (%)": 99
+		},
+		"digest": "85490744b7db9e59"
+	},
+	"worker-capacity | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Previews by 6 s": 2,
+			"HD copies finished": 8,
+			"Installed lease ($/hr)": 8,
+			"Jobs offered": 16,
+			"Jobs finished": 16,
+			"Worker utilization (%)": 99
+		},
+		"digest": "85490744b7db9e59"
+	},
+	"worker-capacity | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Previews by 6 s": 8,
+			"HD copies finished": 8,
+			"Installed lease ($/hr)": 16,
+			"Jobs offered": 16,
+			"Jobs finished": 16,
+			"Worker utilization (%)": 50
+		},
+		"digest": "5e0ccdc8f2c1648a"
+	},
+	"worker-capacity | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Previews by 6 s": 8,
+			"HD copies finished": 8,
+			"Installed lease ($/hr)": 16,
+			"Jobs offered": 16,
+			"Jobs finished": 16,
+			"Worker utilization (%)": 50
+		},
+		"digest": "5e0ccdc8f2c1648a"
+	},
+	"private-render | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Published renditions": 0,
+			"Installed lease ($/hr)": 8,
+			"Jobs offered": 2,
+			"Jobs finished": 0,
+			"Worker utilization (%)": 28
+		},
+		"digest": "b272187ed134d203"
+	},
+	"private-render | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Published renditions": 0,
+			"Installed lease ($/hr)": 8,
+			"Jobs offered": 2,
+			"Jobs finished": 0,
+			"Worker utilization (%)": 28
+		},
+		"digest": "b272187ed134d203"
+	},
+	"private-render | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Published renditions": 1,
+			"Installed lease ($/hr)": 11,
+			"Jobs offered": 2,
+			"Jobs finished": 1,
+			"Worker utilization (%)": 28
+		},
+		"digest": "9883fb4bcc1ecc84"
+	},
+	"private-render | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Published renditions": 1,
+			"Installed lease ($/hr)": 11,
+			"Jobs offered": 2,
+			"Jobs finished": 1,
+			"Worker utilization (%)": 28
+		},
+		"digest": "9883fb4bcc1ecc84"
+	},
+	"last-seat-expiry | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Customer promises met": 0,
+			"Wrong replies": 5,
+			"Late replies": 0,
+			"Unanswered requests": 0,
+			"Record errors": 1
+		},
+		"digest": "814dcd3fb9b7f682"
+	},
+	"last-seat-expiry | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Customer promises met": 0,
+			"Wrong replies": 5,
+			"Late replies": 0,
+			"Unanswered requests": 0,
+			"Record errors": 1
+		},
+		"digest": "814dcd3fb9b7f682"
+	},
+	"last-seat-expiry | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Customer promises met": 1,
+			"Wrong replies": 0,
+			"Late replies": 0,
+			"Unanswered requests": 0,
+			"Record errors": 0
+		},
+		"digest": "0d0c9b1a1c1fc04f"
+	},
+	"last-seat-expiry | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Customer promises met": 1,
+			"Wrong replies": 0,
+			"Late replies": 0,
+			"Unanswered requests": 0,
+			"Record errors": 0
+		},
+		"digest": "0d0c9b1a1c1fc04f"
+	}
+}

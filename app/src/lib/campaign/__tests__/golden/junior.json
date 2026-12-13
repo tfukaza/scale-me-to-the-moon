@@ -1,0 +1,1738 @@
+{
+	"lose-an-app | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Installed lease ($/hr)": 24,
+			"Worst-case timely reads (%)": 0,
+			"Worst-case reads offered": 384,
+			"Qualified fault cases (%)": 0
+		},
+		"digest": "89034f5a28130ad1"
+	},
+	"lose-an-app | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Installed lease ($/hr)": 24,
+			"Worst-case timely reads (%)": 0,
+			"Worst-case reads offered": 384,
+			"Qualified fault cases (%)": 0
+		},
+		"digest": "d59b40d85a857451"
+	},
+	"lose-an-app | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Installed lease ($/hr)": 32,
+			"Worst-case timely reads (%)": 100,
+			"Worst-case reads offered": 384,
+			"Qualified fault cases (%)": 100
+		},
+		"digest": "b03d890254cbe8be"
+	},
+	"lose-an-app | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Installed lease ($/hr)": 32,
+			"Worst-case timely reads (%)": 100,
+			"Worst-case reads offered": 384,
+			"Qualified fault cases (%)": 100
+		},
+		"digest": "f405a0e7ab565882"
+	},
+	"survivor-capacity | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Installed lease ($/hr)": 44,
+			"Worst-case timely reads (%)": 3.5416666666666665,
+			"Worst-case reads offered": 1440,
+			"Qualified fault cases (%)": 0
+		},
+		"digest": "46dc3787a6ce08a5"
+	},
+	"survivor-capacity | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Installed lease ($/hr)": 44,
+			"Worst-case timely reads (%)": 3.4722222222222223,
+			"Worst-case reads offered": 1440,
+			"Qualified fault cases (%)": 0
+		},
+		"digest": "15f75dabcb2f9c08"
+	},
+	"survivor-capacity | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Installed lease ($/hr)": 52,
+			"Worst-case timely reads (%)": 100,
+			"Worst-case reads offered": 1440,
+			"Qualified fault cases (%)": 100
+		},
+		"digest": "669a8989e753025d"
+	},
+	"survivor-capacity | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Installed lease ($/hr)": 52,
+			"Worst-case timely reads (%)": 100,
+			"Worst-case reads offered": 1440,
+			"Qualified fault cases (%)": 100
+		},
+		"digest": "a401c1e53f592051"
+	},
+	"network-bandwidth | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Packets admitted": 7,
+			"Requests completed": 2,
+			"Packets transmitted": 7,
+			"Rejected at adapter": 9,
+			"Rejected at server": 0,
+			"Finished after deadline": 5,
+			"Peak adapter backlog": 4,
+			"Peak server backlog": 5,
+			"Last completion (s)": 4.25,
+			"Lease credits": 7,
+			"Deadline headroom (ms)": 0
+		},
+		"digest": "20cdee548d81b2cd"
+	},
+	"network-bandwidth | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Packets admitted": 7,
+			"Requests completed": 2,
+			"Packets transmitted": 7,
+			"Rejected at adapter": 9,
+			"Rejected at server": 0,
+			"Finished after deadline": 5,
+			"Peak adapter backlog": 4,
+			"Peak server backlog": 5,
+			"Last completion (s)": 4.25,
+			"Lease credits": 7,
+			"Deadline headroom (ms)": 0
+		},
+		"digest": "20cdee548d81b2cd"
+	},
+	"network-bandwidth | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Packets admitted": 16,
+			"Requests completed": 16,
+			"Packets transmitted": 16,
+			"Rejected at adapter": 0,
+			"Rejected at server": 0,
+			"Finished after deadline": 0,
+			"Peak adapter backlog": 4,
+			"Peak server backlog": 16,
+			"Last completion (s)": 2,
+			"Lease credits": 17,
+			"Deadline headroom (ms)": 0
+		},
+		"digest": "b89bda416a4d4a78"
+	},
+	"network-bandwidth | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Packets admitted": 16,
+			"Requests completed": 16,
+			"Packets transmitted": 16,
+			"Rejected at adapter": 0,
+			"Rejected at server": 0,
+			"Finished after deadline": 0,
+			"Peak adapter backlog": 4,
+			"Peak server backlog": 16,
+			"Last completion (s)": 2,
+			"Lease credits": 17,
+			"Deadline headroom (ms)": 0
+		},
+		"digest": "b89bda416a4d4a78"
+	},
+	"server-queue | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Packets admitted": 4,
+			"Requests completed": 4,
+			"Packets transmitted": 4,
+			"Rejected at adapter": 12,
+			"Rejected at server": 0,
+			"Finished after deadline": 0,
+			"Peak adapter backlog": 4,
+			"Peak server backlog": 4,
+			"Last completion (s)": 1.25,
+			"Lease credits": 17,
+			"Deadline headroom (ms)": 0
+		},
+		"digest": "afa43f74fc4713b2"
+	},
+	"server-queue | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Packets admitted": 4,
+			"Requests completed": 4,
+			"Packets transmitted": 4,
+			"Rejected at adapter": 12,
+			"Rejected at server": 0,
+			"Finished after deadline": 0,
+			"Peak adapter backlog": 4,
+			"Peak server backlog": 4,
+			"Last completion (s)": 1.25,
+			"Lease credits": 17,
+			"Deadline headroom (ms)": 0
+		},
+		"digest": "afa43f74fc4713b2"
+	},
+	"server-queue | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Packets admitted": 16,
+			"Requests completed": 16,
+			"Packets transmitted": 16,
+			"Rejected at adapter": 0,
+			"Rejected at server": 0,
+			"Finished after deadline": 0,
+			"Peak adapter backlog": 16,
+			"Peak server backlog": 16,
+			"Last completion (s)": 2,
+			"Lease credits": 20,
+			"Deadline headroom (ms)": 0
+		},
+		"digest": "f5f9ddbceae191ba"
+	},
+	"server-queue | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Packets admitted": 16,
+			"Requests completed": 16,
+			"Packets transmitted": 16,
+			"Rejected at adapter": 0,
+			"Rejected at server": 0,
+			"Finished after deadline": 0,
+			"Peak adapter backlog": 16,
+			"Peak server backlog": 16,
+			"Last completion (s)": 2,
+			"Lease credits": 20,
+			"Deadline headroom (ms)": 0
+		},
+		"digest": "f5f9ddbceae191ba"
+	},
+	"packet-budget | Sharp burst | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Packets admitted": 16,
+			"Requests completed": 16,
+			"Packets transmitted": 16,
+			"Rejected at adapter": 0,
+			"Rejected at server": 0,
+			"Finished after deadline": 0,
+			"Peak adapter backlog": 16,
+			"Peak server backlog": 16,
+			"Last completion (s)": 2,
+			"Lease credits": 20,
+			"Deadline headroom (ms)": 1000
+		},
+		"digest": "3db2087d9a7f26e8"
+	},
+	"packet-budget | Sharp burst | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Packets admitted": 16,
+			"Requests completed": 16,
+			"Packets transmitted": 16,
+			"Rejected at adapter": 0,
+			"Rejected at server": 0,
+			"Finished after deadline": 0,
+			"Peak adapter backlog": 16,
+			"Peak server backlog": 16,
+			"Last completion (s)": 2,
+			"Lease credits": 20,
+			"Deadline headroom (ms)": 1000
+		},
+		"digest": "3db2087d9a7f26e8"
+	},
+	"packet-budget | Sharp burst | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Packets admitted": 16,
+			"Requests completed": 16,
+			"Packets transmitted": 16,
+			"Rejected at adapter": 0,
+			"Rejected at server": 0,
+			"Finished after deadline": 0,
+			"Peak adapter backlog": 16,
+			"Peak server backlog": 8,
+			"Last completion (s)": 3,
+			"Lease credits": 12,
+			"Deadline headroom (ms)": 0
+		},
+		"digest": "b5f193020207a8de"
+	},
+	"packet-budget | Sharp burst | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Packets admitted": 16,
+			"Requests completed": 16,
+			"Packets transmitted": 16,
+			"Rejected at adapter": 0,
+			"Rejected at server": 0,
+			"Finished after deadline": 0,
+			"Peak adapter backlog": 16,
+			"Peak server backlog": 8,
+			"Last completion (s)": 3,
+			"Lease credits": 12,
+			"Deadline headroom (ms)": 0
+		},
+		"digest": "b5f193020207a8de"
+	},
+	"packet-budget | Paced | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Packets admitted": 16,
+			"Requests completed": 16,
+			"Packets transmitted": 16,
+			"Rejected at adapter": 0,
+			"Rejected at server": 0,
+			"Finished after deadline": 0,
+			"Peak adapter backlog": 4,
+			"Peak server backlog": 16,
+			"Last completion (s)": 2,
+			"Lease credits": 20,
+			"Deadline headroom (ms)": 1000
+		},
+		"digest": "8ba16fe750a654a4"
+	},
+	"packet-budget | Paced | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Packets admitted": 16,
+			"Requests completed": 16,
+			"Packets transmitted": 16,
+			"Rejected at adapter": 0,
+			"Rejected at server": 0,
+			"Finished after deadline": 0,
+			"Peak adapter backlog": 4,
+			"Peak server backlog": 16,
+			"Last completion (s)": 2,
+			"Lease credits": 20,
+			"Deadline headroom (ms)": 1000
+		},
+		"digest": "8ba16fe750a654a4"
+	},
+	"packet-budget | Paced | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Packets admitted": 16,
+			"Requests completed": 16,
+			"Packets transmitted": 16,
+			"Rejected at adapter": 0,
+			"Rejected at server": 0,
+			"Finished after deadline": 0,
+			"Peak adapter backlog": 10,
+			"Peak server backlog": 8,
+			"Last completion (s)": 3,
+			"Lease credits": 12,
+			"Deadline headroom (ms)": 0
+		},
+		"digest": "16dbc1c4fe4034ac"
+	},
+	"packet-budget | Paced | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Packets admitted": 16,
+			"Requests completed": 16,
+			"Packets transmitted": 16,
+			"Rejected at adapter": 0,
+			"Rejected at server": 0,
+			"Finished after deadline": 0,
+			"Peak adapter backlog": 10,
+			"Peak server backlog": 8,
+			"Last completion (s)": 3,
+			"Lease credits": 12,
+			"Deadline headroom (ms)": 0
+		},
+		"digest": "16dbc1c4fe4034ac"
+	},
+	"shared-workers-opening | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Regular timely web replies (%)": 100,
+			"Premiere timely web replies (%)": 100,
+			"Worker lease (credits)": 3,
+			"Premiere web rush starts (s)": 2,
+			"Regular previews by 2 s": 0,
+			"Premiere previews by 2 s": 0,
+			"Regular web requests offered": 45,
+			"Premiere web requests offered": 85,
+			"Regular web replies delivered": 45,
+			"Premiere web replies delivered": 85,
+			"Regular late or unfinished web requests": 0,
+			"Premiere late or unfinished web requests": 0
+		},
+		"digest": "b90471c12404dcc9"
+	},
+	"shared-workers-opening | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Regular timely web replies (%)": 100,
+			"Premiere timely web replies (%)": 100,
+			"Worker lease (credits)": 3,
+			"Premiere web rush starts (s)": 2,
+			"Regular previews by 2 s": 0,
+			"Premiere previews by 2 s": 0,
+			"Regular web requests offered": 45,
+			"Premiere web requests offered": 85,
+			"Regular web replies delivered": 45,
+			"Premiere web replies delivered": 85,
+			"Regular late or unfinished web requests": 0,
+			"Premiere late or unfinished web requests": 0
+		},
+		"digest": "b90471c12404dcc9"
+	},
+	"shared-workers-opening | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Regular timely web replies (%)": 100,
+			"Premiere timely web replies (%)": 100,
+			"Worker lease (credits)": 3,
+			"Premiere web rush starts (s)": 2,
+			"Regular previews by 2 s": 2,
+			"Premiere previews by 2 s": 4,
+			"Regular web requests offered": 45,
+			"Premiere web requests offered": 85,
+			"Regular web replies delivered": 45,
+			"Premiere web replies delivered": 85,
+			"Regular late or unfinished web requests": 0,
+			"Premiere late or unfinished web requests": 0
+		},
+		"digest": "7d631fe370f75c86"
+	},
+	"shared-workers-opening | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Regular timely web replies (%)": 100,
+			"Premiere timely web replies (%)": 100,
+			"Worker lease (credits)": 3,
+			"Premiere web rush starts (s)": 2,
+			"Regular previews by 2 s": 2,
+			"Premiere previews by 2 s": 4,
+			"Regular web requests offered": 45,
+			"Premiere web requests offered": 85,
+			"Regular web replies delivered": 45,
+			"Premiere web replies delivered": 85,
+			"Regular late or unfinished web requests": 0,
+			"Premiere late or unfinished web requests": 0
+		},
+		"digest": "7d631fe370f75c86"
+	},
+	"shared-workers | Overlaps rendering | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Regular timely web replies (%)": 100,
+			"Premiere timely web replies (%)": 12.941176470588236,
+			"Worker lease (credits)": 3,
+			"Premiere web rush starts (s)": 1.6,
+			"Regular previews by 2 s": 2,
+			"Premiere previews by 2 s": 4,
+			"Regular web requests offered": 45,
+			"Premiere web requests offered": 85,
+			"Regular web replies delivered": 45,
+			"Premiere web replies delivered": 85,
+			"Regular late or unfinished web requests": 0,
+			"Premiere late or unfinished web requests": 74
+		},
+		"digest": "a8424935921d2973"
+	},
+	"shared-workers | Overlaps rendering | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Regular timely web replies (%)": 100,
+			"Premiere timely web replies (%)": 12.941176470588236,
+			"Worker lease (credits)": 3,
+			"Premiere web rush starts (s)": 1.6,
+			"Regular previews by 2 s": 2,
+			"Premiere previews by 2 s": 4,
+			"Regular web requests offered": 45,
+			"Premiere web requests offered": 85,
+			"Regular web replies delivered": 45,
+			"Premiere web replies delivered": 85,
+			"Regular late or unfinished web requests": 0,
+			"Premiere late or unfinished web requests": 74
+		},
+		"digest": "a8424935921d2973"
+	},
+	"shared-workers | Overlaps rendering | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Regular timely web replies (%)": 100,
+			"Premiere timely web replies (%)": 100,
+			"Worker lease (credits)": 4,
+			"Premiere web rush starts (s)": 1.6,
+			"Regular previews by 2 s": 2,
+			"Premiere previews by 2 s": 4,
+			"Regular web requests offered": 45,
+			"Premiere web requests offered": 85,
+			"Regular web replies delivered": 45,
+			"Premiere web replies delivered": 85,
+			"Regular late or unfinished web requests": 0,
+			"Premiere late or unfinished web requests": 0
+		},
+		"digest": "49cf27945fb93cf9"
+	},
+	"shared-workers | Overlaps rendering | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Regular timely web replies (%)": 100,
+			"Premiere timely web replies (%)": 100,
+			"Worker lease (credits)": 4,
+			"Premiere web rush starts (s)": 1.6,
+			"Regular previews by 2 s": 2,
+			"Premiere previews by 2 s": 4,
+			"Regular web requests offered": 45,
+			"Premiere web requests offered": 85,
+			"Regular web replies delivered": 45,
+			"Premiere web replies delivered": 85,
+			"Regular late or unfinished web requests": 0,
+			"Premiere late or unfinished web requests": 0
+		},
+		"digest": "49cf27945fb93cf9"
+	},
+	"shared-workers | At opening | starter | 7143": {
+		"passed": true,
+		"metrics": {
+			"Regular timely web replies (%)": 100,
+			"Premiere timely web replies (%)": 100,
+			"Worker lease (credits)": 3,
+			"Premiere web rush starts (s)": 2,
+			"Regular previews by 2 s": 2,
+			"Premiere previews by 2 s": 4,
+			"Regular web requests offered": 45,
+			"Premiere web requests offered": 85,
+			"Regular web replies delivered": 45,
+			"Premiere web replies delivered": 85,
+			"Regular late or unfinished web requests": 0,
+			"Premiere late or unfinished web requests": 0
+		},
+		"digest": "7d631fe370f75c86"
+	},
+	"shared-workers | At opening | starter | 4919": {
+		"passed": true,
+		"metrics": {
+			"Regular timely web replies (%)": 100,
+			"Premiere timely web replies (%)": 100,
+			"Worker lease (credits)": 3,
+			"Premiere web rush starts (s)": 2,
+			"Regular previews by 2 s": 2,
+			"Premiere previews by 2 s": 4,
+			"Regular web requests offered": 45,
+			"Premiere web requests offered": 85,
+			"Regular web replies delivered": 45,
+			"Premiere web replies delivered": 85,
+			"Regular late or unfinished web requests": 0,
+			"Premiere late or unfinished web requests": 0
+		},
+		"digest": "7d631fe370f75c86"
+	},
+	"shared-workers | At opening | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Regular timely web replies (%)": 100,
+			"Premiere timely web replies (%)": 100,
+			"Worker lease (credits)": 4,
+			"Premiere web rush starts (s)": 2,
+			"Regular previews by 2 s": 2,
+			"Premiere previews by 2 s": 4,
+			"Regular web requests offered": 45,
+			"Premiere web requests offered": 85,
+			"Regular web replies delivered": 45,
+			"Premiere web replies delivered": 85,
+			"Regular late or unfinished web requests": 0,
+			"Premiere late or unfinished web requests": 0
+		},
+		"digest": "9d4a746b02d717bc"
+	},
+	"shared-workers | At opening | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Regular timely web replies (%)": 100,
+			"Premiere timely web replies (%)": 100,
+			"Worker lease (credits)": 4,
+			"Premiere web rush starts (s)": 2,
+			"Regular previews by 2 s": 2,
+			"Premiere previews by 2 s": 4,
+			"Regular web requests offered": 45,
+			"Premiere web requests offered": 85,
+			"Regular web replies delivered": 45,
+			"Premiere web replies delivered": 85,
+			"Regular late or unfinished web requests": 0,
+			"Premiere late or unfinished web requests": 0
+		},
+		"digest": "9d4a746b02d717bc"
+	},
+	"buffer-admission | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Pollable receipts within 500 ms of final byte": 0,
+			"Complete files ready by deadline": 4,
+			"Receipts with missing job state": 0,
+			"Peak API body memory (MiB)": 6,
+			"Staging writes": 4,
+			"Abandoned staging (MiB)": 0,
+			"Incomplete files published": 0,
+			"Last file ready (ms)": 2500
+		},
+		"digest": "33b227cda7fd2a92"
+	},
+	"buffer-admission | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Pollable receipts within 500 ms of final byte": 0,
+			"Complete files ready by deadline": 4,
+			"Receipts with missing job state": 0,
+			"Peak API body memory (MiB)": 6,
+			"Staging writes": 4,
+			"Abandoned staging (MiB)": 0,
+			"Incomplete files published": 0,
+			"Last file ready (ms)": 2500
+		},
+		"digest": "33b227cda7fd2a92"
+	},
+	"buffer-admission | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Pollable receipts within 500 ms of final byte": 4,
+			"Complete files ready by deadline": 4,
+			"Receipts with missing job state": 0,
+			"Peak API body memory (MiB)": 6,
+			"Staging writes": 4,
+			"Abandoned staging (MiB)": 0,
+			"Incomplete files published": 0,
+			"Last file ready (ms)": 2500
+		},
+		"digest": "769a04601cda53dc"
+	},
+	"buffer-admission | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Pollable receipts within 500 ms of final byte": 4,
+			"Complete files ready by deadline": 4,
+			"Receipts with missing job state": 0,
+			"Peak API body memory (MiB)": 6,
+			"Staging writes": 4,
+			"Abandoned staging (MiB)": 0,
+			"Incomplete files published": 0,
+			"Last file ready (ms)": 2500
+		},
+		"digest": "769a04601cda53dc"
+	},
+	"async-receipt | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Pollable receipts within 500 ms of final byte": 0,
+			"Complete files ready by deadline": 3,
+			"Receipts with missing job state": 0,
+			"Peak API body memory (MiB)": 34,
+			"Staging writes": 3,
+			"Abandoned staging (MiB)": 0,
+			"Incomplete files published": 0,
+			"Last file ready (ms)": 3750
+		},
+		"digest": "97c638188cbc3446"
+	},
+	"async-receipt | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Pollable receipts within 500 ms of final byte": 0,
+			"Complete files ready by deadline": 3,
+			"Receipts with missing job state": 0,
+			"Peak API body memory (MiB)": 34,
+			"Staging writes": 3,
+			"Abandoned staging (MiB)": 0,
+			"Incomplete files published": 0,
+			"Last file ready (ms)": 3750
+		},
+		"digest": "97c638188cbc3446"
+	},
+	"async-receipt | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Pollable receipts within 500 ms of final byte": 3,
+			"Complete files ready by deadline": 3,
+			"Receipts with missing job state": 0,
+			"Peak API body memory (MiB)": 8,
+			"Staging writes": 25,
+			"Abandoned staging (MiB)": 0,
+			"Incomplete files published": 0,
+			"Last file ready (ms)": 3750
+		},
+		"digest": "268f1678b0de6358"
+	},
+	"async-receipt | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Pollable receipts within 500 ms of final byte": 3,
+			"Complete files ready by deadline": 3,
+			"Receipts with missing job state": 0,
+			"Peak API body memory (MiB)": 8,
+			"Staging writes": 25,
+			"Abandoned staging (MiB)": 0,
+			"Incomplete files published": 0,
+			"Last file ready (ms)": 3750
+		},
+		"digest": "268f1678b0de6358"
+	},
+	"worker-ack | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Settled valid changes": 5,
+			"Duplicate writes": 0,
+			"Retries suppressed by receipt": 0,
+			"Delivery attempts": 6
+		},
+		"digest": "3e51e200caebcceb"
+	},
+	"worker-ack | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Settled valid changes": 5,
+			"Duplicate writes": 0,
+			"Retries suppressed by receipt": 0,
+			"Delivery attempts": 6
+		},
+		"digest": "3e51e200caebcceb"
+	},
+	"worker-ack | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Settled valid changes": 6,
+			"Duplicate writes": 0,
+			"Retries suppressed by receipt": 1,
+			"Delivery attempts": 8
+		},
+		"digest": "8c4d713ee5e8f853"
+	},
+	"worker-ack | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Settled valid changes": 6,
+			"Duplicate writes": 0,
+			"Retries suppressed by receipt": 1,
+			"Delivery attempts": 8
+		},
+		"digest": "8c4d713ee5e8f853"
+	},
+	"dead-letters | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Settled valid changes": 5,
+			"Duplicate writes": 0,
+			"Valid jobs quarantined": 1,
+			"Malformed job quarantined": 1,
+			"Retries suppressed by receipt": 1,
+			"Delivery attempts": 13
+		},
+		"digest": "51a5008a22dfeb61"
+	},
+	"dead-letters | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Settled valid changes": 5,
+			"Duplicate writes": 0,
+			"Valid jobs quarantined": 1,
+			"Malformed job quarantined": 1,
+			"Retries suppressed by receipt": 1,
+			"Delivery attempts": 13
+		},
+		"digest": "51a5008a22dfeb61"
+	},
+	"dead-letters | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Settled valid changes": 6,
+			"Duplicate writes": 0,
+			"Valid jobs quarantined": 0,
+			"Malformed job quarantined": 1,
+			"Retries suppressed by receipt": 1,
+			"Delivery attempts": 13
+		},
+		"digest": "94940215f3c3dc4e"
+	},
+	"dead-letters | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Settled valid changes": 6,
+			"Duplicate writes": 0,
+			"Valid jobs quarantined": 0,
+			"Malformed job quarantined": 1,
+			"Retries suppressed by receipt": 1,
+			"Delivery attempts": 13
+		},
+		"digest": "94940215f3c3dc4e"
+	},
+	"idempotent-writes | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Settled writes": 5,
+			"Duplicate writes": 0,
+			"Malformed jobs quarantined": 0,
+			"Installed lease ($/hr)": 22,
+			"Jobs offered": 7,
+			"Jobs finished": 5,
+			"Worker utilization (%)": 29
+		},
+		"digest": "87781a6168d2bc9c"
+	},
+	"idempotent-writes | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Settled writes": 5,
+			"Duplicate writes": 0,
+			"Malformed jobs quarantined": 0,
+			"Installed lease ($/hr)": 22,
+			"Jobs offered": 7,
+			"Jobs finished": 5,
+			"Worker utilization (%)": 29
+		},
+		"digest": "87781a6168d2bc9c"
+	},
+	"idempotent-writes | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Settled writes": 6,
+			"Duplicate writes": 0,
+			"Malformed jobs quarantined": 1,
+			"Installed lease ($/hr)": 22,
+			"Jobs offered": 7,
+			"Jobs finished": 6,
+			"Worker utilization (%)": 45
+		},
+		"digest": "8eca52d338affad0"
+	},
+	"idempotent-writes | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Settled writes": 6,
+			"Duplicate writes": 0,
+			"Malformed jobs quarantined": 1,
+			"Installed lease ($/hr)": 22,
+			"Jobs offered": 7,
+			"Jobs finished": 6,
+			"Worker utilization (%)": 45
+		},
+		"digest": "8eca52d338affad0"
+	},
+	"location-index | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Live records delivered": 1,
+			"Audit records delivered": 0,
+			"Latest indexed version": 1,
+			"Distinct pages indexed": 1,
+			"Index writes": 1
+		},
+		"digest": "9750b5b31446fbaf"
+	},
+	"location-index | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Live records delivered": 1,
+			"Audit records delivered": 0,
+			"Latest indexed version": 1,
+			"Distinct pages indexed": 1,
+			"Index writes": 1
+		},
+		"digest": "9750b5b31446fbaf"
+	},
+	"location-index | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Live records delivered": 2,
+			"Audit records delivered": 0,
+			"Latest indexed version": 2,
+			"Distinct pages indexed": 1,
+			"Index writes": 2
+		},
+		"digest": "3705065ddb4169d1"
+	},
+	"location-index | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Live records delivered": 2,
+			"Audit records delivered": 0,
+			"Latest indexed version": 2,
+			"Distinct pages indexed": 1,
+			"Index writes": 2
+		},
+		"digest": "3705065ddb4169d1"
+	},
+	"search-index | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Live records delivered": 0,
+			"Audit records delivered": 0,
+			"Latest indexed version": 0,
+			"Distinct pages indexed": 0,
+			"Index writes": 0
+		},
+		"digest": "c0691888a33f2caf"
+	},
+	"search-index | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Live records delivered": 0,
+			"Audit records delivered": 0,
+			"Latest indexed version": 0,
+			"Distinct pages indexed": 0,
+			"Index writes": 0
+		},
+		"digest": "c0691888a33f2caf"
+	},
+	"search-index | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Live records delivered": 2,
+			"Audit records delivered": 0,
+			"Latest indexed version": 0,
+			"Distinct pages indexed": 1,
+			"Index writes": 1
+		},
+		"digest": "fda0395d685b5ed5"
+	},
+	"search-index | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Live records delivered": 2,
+			"Audit records delivered": 0,
+			"Latest indexed version": 0,
+			"Distinct pages indexed": 1,
+			"Index writes": 1
+		},
+		"digest": "fda0395d685b5ed5"
+	},
+	"auction-night-check | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Customer promises met": 0,
+			"Wrong replies": 1,
+			"Late replies": 0,
+			"Unanswered requests": 0,
+			"Record errors": 0,
+			"Bid checks at storage": 3,
+			"Wrong bidder receipts": 1,
+			"Correct bid replies within 200 ms (%)": 66.66666666666667,
+			"Bid reply p95 (ms)": 50
+		},
+		"digest": "ff62c8c3de90df97"
+	},
+	"auction-night-check | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Customer promises met": 0,
+			"Wrong replies": 1,
+			"Late replies": 0,
+			"Unanswered requests": 0,
+			"Record errors": 0,
+			"Bid checks at storage": 3,
+			"Wrong bidder receipts": 1,
+			"Correct bid replies within 200 ms (%)": 66.66666666666667,
+			"Bid reply p95 (ms)": 50
+		},
+		"digest": "ff62c8c3de90df97"
+	},
+	"auction-night-check | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Customer promises met": 1,
+			"Wrong replies": 0,
+			"Late replies": 0,
+			"Unanswered requests": 0,
+			"Record errors": 0,
+			"Bid checks at storage": 3,
+			"Wrong bidder receipts": 0,
+			"Correct bid replies within 200 ms (%)": 100,
+			"Bid reply p95 (ms)": 50
+		},
+		"digest": "bd47d69db242e194"
+	},
+	"auction-night-check | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Customer promises met": 1,
+			"Wrong replies": 0,
+			"Late replies": 0,
+			"Unanswered requests": 0,
+			"Record errors": 0,
+			"Bid checks at storage": 3,
+			"Wrong bidder receipts": 0,
+			"Correct bid replies within 200 ms (%)": 100,
+			"Bid reply p95 (ms)": 50
+		},
+		"digest": "bd47d69db242e194"
+	},
+	"auction-night-queue | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Customer promises met": 1,
+			"Wrong replies": 0,
+			"Late replies": 0,
+			"Unanswered requests": 0,
+			"Record errors": 0,
+			"Bid checks at storage": 27,
+			"Wrong bidder receipts": 0,
+			"Correct bid replies within 200 ms (%)": 100,
+			"Bid reply p95 (ms)": 65
+		},
+		"digest": "3fb3f2bae5c4f74b"
+	},
+	"auction-night-queue | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Customer promises met": 1,
+			"Wrong replies": 0,
+			"Late replies": 0,
+			"Unanswered requests": 0,
+			"Record errors": 0,
+			"Bid checks at storage": 27,
+			"Wrong bidder receipts": 0,
+			"Correct bid replies within 200 ms (%)": 100,
+			"Bid reply p95 (ms)": 65
+		},
+		"digest": "3fb3f2bae5c4f74b"
+	},
+	"auction-night-queue | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Customer promises met": 1,
+			"Wrong replies": 0,
+			"Late replies": 0,
+			"Unanswered requests": 0,
+			"Record errors": 0,
+			"Bid checks at storage": 23,
+			"Wrong bidder receipts": 0,
+			"Correct bid replies within 200 ms (%)": 100,
+			"Bid reply p95 (ms)": 60
+		},
+		"digest": "3bdc2c68ed96a182"
+	},
+	"auction-night-queue | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Customer promises met": 1,
+			"Wrong replies": 0,
+			"Late replies": 0,
+			"Unanswered requests": 0,
+			"Record errors": 0,
+			"Bid checks at storage": 23,
+			"Wrong bidder receipts": 0,
+			"Correct bid replies within 200 ms (%)": 100,
+			"Bid reply p95 (ms)": 60
+		},
+		"digest": "3bdc2c68ed96a182"
+	},
+	"auction-night-closing | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Customer promises met": 0,
+			"Wrong replies": 1,
+			"Late replies": 0,
+			"Unanswered requests": 0,
+			"Record errors": 1,
+			"Bid checks at storage": 24,
+			"Wrong bidder receipts": 2,
+			"Correct bid replies within 200 ms (%)": 93.10344827586206,
+			"Bid reply p95 (ms)": 60
+		},
+		"digest": "bdd4f422bae2c4b8"
+	},
+	"auction-night-closing | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Customer promises met": 0,
+			"Wrong replies": 1,
+			"Late replies": 0,
+			"Unanswered requests": 0,
+			"Record errors": 1,
+			"Bid checks at storage": 24,
+			"Wrong bidder receipts": 2,
+			"Correct bid replies within 200 ms (%)": 93.10344827586206,
+			"Bid reply p95 (ms)": 60
+		},
+		"digest": "bdd4f422bae2c4b8"
+	},
+	"auction-night-closing | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Customer promises met": 1,
+			"Wrong replies": 0,
+			"Late replies": 0,
+			"Unanswered requests": 0,
+			"Record errors": 0,
+			"Bid checks at storage": 24,
+			"Wrong bidder receipts": 0,
+			"Correct bid replies within 200 ms (%)": 100,
+			"Bid reply p95 (ms)": 60
+		},
+		"digest": "d41496def9ff2116"
+	},
+	"auction-night-closing | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Customer promises met": 1,
+			"Wrong replies": 0,
+			"Late replies": 0,
+			"Unanswered requests": 0,
+			"Record errors": 0,
+			"Bid checks at storage": 24,
+			"Wrong bidder receipts": 0,
+			"Correct bid replies within 200 ms (%)": 100,
+			"Bid reply p95 (ms)": 60
+		},
+		"digest": "d41496def9ff2116"
+	},
+	"wide-surge | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Timely reads (%)": 2.5873221216041395,
+			"Fresh author rereads": 0,
+			"Stale public replies": 0,
+			"Refused connections": 1123,
+			"Pool timeouts": 0,
+			"Peak database connections": 30,
+			"Database query speed at peak (%)": 52,
+			"Database cores busy at peak (%)": 100,
+			"Database asked at peak (/s)": 129,
+			"Database answered at peak (/s)": 103,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 60
+		},
+		"digest": "29bb0e9b5694de5f"
+	},
+	"wide-surge | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Timely reads (%)": 2.5873221216041395,
+			"Fresh author rereads": 0,
+			"Stale public replies": 0,
+			"Refused connections": 1123,
+			"Pool timeouts": 0,
+			"Peak database connections": 30,
+			"Database query speed at peak (%)": 52,
+			"Database cores busy at peak (%)": 100,
+			"Database asked at peak (/s)": 129,
+			"Database answered at peak (/s)": 103,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 60
+		},
+		"digest": "29bb0e9b5694de5f"
+	},
+	"wide-surge | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Timely reads (%)": 98.41526520051747,
+			"Fresh author rereads": 2,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 10,
+			"Database query speed at peak (%)": 100,
+			"Database cores busy at peak (%)": 98,
+			"Database asked at peak (/s)": 138,
+			"Database answered at peak (/s)": 118,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 63
+		},
+		"digest": "a88237597ef598f5"
+	},
+	"wide-surge | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Timely reads (%)": 98.41526520051747,
+			"Fresh author rereads": 2,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 10,
+			"Database query speed at peak (%)": 100,
+			"Database cores busy at peak (%)": 98,
+			"Database asked at peak (/s)": 138,
+			"Database answered at peak (/s)": 118,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 63
+		},
+		"digest": "a88237597ef598f5"
+	},
+	"doorbusters | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Timely reads (%)": 0.5270960303080218,
+			"Fresh author rereads": 0,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 10,
+			"Database query speed at peak (%)": 100,
+			"Database cores busy at peak (%)": 100,
+			"Database asked at peak (/s)": 272,
+			"Database answered at peak (/s)": 119,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 63
+		},
+		"digest": "8d99b0279b580bca"
+	},
+	"doorbusters | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Timely reads (%)": 0.5270960303080218,
+			"Fresh author rereads": 0,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 10,
+			"Database query speed at peak (%)": 100,
+			"Database cores busy at peak (%)": 100,
+			"Database asked at peak (/s)": 272,
+			"Database answered at peak (/s)": 119,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 63
+		},
+		"digest": "8d99b0279b580bca"
+	},
+	"doorbusters | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Timely reads (%)": 100,
+			"Fresh author rereads": 2,
+			"Stale public replies": 801,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 5,
+			"Database query speed at peak (%)": 100,
+			"Database cores busy at peak (%)": 17,
+			"Database asked at peak (/s)": 21,
+			"Database answered at peak (/s)": 21,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 68
+		},
+		"digest": "8d49eb958643aa91"
+	},
+	"doorbusters | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Timely reads (%)": 100,
+			"Fresh author rereads": 2,
+			"Stale public replies": 779,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 4,
+			"Database query speed at peak (%)": 100,
+			"Database cores busy at peak (%)": 16,
+			"Database asked at peak (/s)": 19,
+			"Database answered at peak (/s)": 19,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 68
+		},
+		"digest": "c47075ada8a62aa9"
+	},
+	"oncall-alert | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Timely reads (%)": 2.771362586605081,
+			"Fresh author rereads": 0,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 40,
+			"Database query speed at peak (%)": 41,
+			"Database cores busy at peak (%)": 100,
+			"Database asked at peak (/s)": 134,
+			"Database answered at peak (/s)": 105,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 47
+		},
+		"digest": "70975704f082d7f9"
+	},
+	"oncall-alert | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Timely reads (%)": 2.771362586605081,
+			"Fresh author rereads": 0,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 40,
+			"Database query speed at peak (%)": 41,
+			"Database cores busy at peak (%)": 100,
+			"Database asked at peak (/s)": 134,
+			"Database answered at peak (/s)": 105,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 47
+		},
+		"digest": "70975704f082d7f9"
+	},
+	"oncall-alert | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Timely reads (%)": 99.10920488287694,
+			"Fresh author rereads": 2,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 10,
+			"Database query speed at peak (%)": 100,
+			"Database cores busy at peak (%)": 97,
+			"Database asked at peak (/s)": 134,
+			"Database answered at peak (/s)": 117,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 47
+		},
+		"digest": "acdf7f17e14c632f"
+	},
+	"oncall-alert | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Timely reads (%)": 99.10920488287694,
+			"Fresh author rereads": 2,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 10,
+			"Database query speed at peak (%)": 100,
+			"Database cores busy at peak (%)": 97,
+			"Database asked at peak (/s)": 134,
+			"Database answered at peak (/s)": 117,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 47
+		},
+		"digest": "acdf7f17e14c632f"
+	},
+	"oncall-sale | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Timely reads (%)": 0.5973223480947477,
+			"Fresh author rereads": 0,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 40,
+			"Database query speed at peak (%)": 41,
+			"Database cores busy at peak (%)": 100,
+			"Database asked at peak (/s)": 216,
+			"Database answered at peak (/s)": 76,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 55
+		},
+		"digest": "d37383215bc0357a"
+	},
+	"oncall-sale | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Timely reads (%)": 0.5973223480947477,
+			"Fresh author rereads": 0,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 40,
+			"Database query speed at peak (%)": 41,
+			"Database cores busy at peak (%)": 100,
+			"Database asked at peak (/s)": 216,
+			"Database answered at peak (/s)": 76,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 55
+		},
+		"digest": "d37383215bc0357a"
+	},
+	"oncall-sale | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Timely reads (%)": 95.6745623069001,
+			"Fresh author rereads": 2,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 10,
+			"Database query speed at peak (%)": 100,
+			"Database cores busy at peak (%)": 100,
+			"Database asked at peak (/s)": 216,
+			"Database answered at peak (/s)": 175,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 67
+		},
+		"digest": "d39aabd5641d74d9"
+	},
+	"oncall-sale | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Timely reads (%)": 95.6745623069001,
+			"Fresh author rereads": 2,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 10,
+			"Database query speed at peak (%)": 100,
+			"Database cores busy at peak (%)": 100,
+			"Database asked at peak (/s)": 216,
+			"Database answered at peak (/s)": 175,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 67
+		},
+		"digest": "d39aabd5641d74d9"
+	},
+	"watch-party | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Timely reads (%)": 0.299721687004924,
+			"Fresh author rereads": 0,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 10,
+			"Database query speed at peak (%)": 83,
+			"Database cores busy at peak (%)": 100,
+			"Database asked at peak (/s)": 88,
+			"Database answered at peak (/s)": 0,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 24
+		},
+		"digest": "08d6c764bef634a7"
+	},
+	"watch-party | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Timely reads (%)": 0.299721687004924,
+			"Fresh author rereads": 0,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 10,
+			"Database query speed at peak (%)": 83,
+			"Database cores busy at peak (%)": 100,
+			"Database asked at peak (/s)": 88,
+			"Database answered at peak (/s)": 0,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 24
+		},
+		"digest": "08d6c764bef634a7"
+	},
+	"watch-party | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Timely reads (%)": 100,
+			"Fresh author rereads": 2,
+			"Stale public replies": 75,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 9,
+			"Database query speed at peak (%)": 98,
+			"Database cores busy at peak (%)": 47,
+			"Database asked at peak (/s)": 28,
+			"Database answered at peak (/s)": 28,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 37
+		},
+		"digest": "ca9b3e743ef1972a"
+	},
+	"watch-party | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Timely reads (%)": 100,
+			"Fresh author rereads": 2,
+			"Stale public replies": 232,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 8,
+			"Database query speed at peak (%)": 99,
+			"Database cores busy at peak (%)": 47,
+			"Database asked at peak (/s)": 28,
+			"Database answered at peak (/s)": 28,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 37
+		},
+		"digest": "da094551b23b769b"
+	},
+	"service-growth | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Active users": 250,
+			"Web replies served": 0,
+			"Feed readers satisfaction (%)": 80,
+			"Authors satisfaction (%)": 80,
+			"Shoppers satisfaction (%)": 80,
+			"Video creators satisfaction (%)": 80,
+			"Link visitors satisfaction (%)": 80,
+			"Advertisers satisfaction (%)": 80
+		},
+		"digest": "cc34e36ca84f6737"
+	},
+	"service-growth | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Active users": 250,
+			"Web replies served": 0,
+			"Feed readers satisfaction (%)": 80,
+			"Authors satisfaction (%)": 80,
+			"Shoppers satisfaction (%)": 80,
+			"Video creators satisfaction (%)": 80,
+			"Link visitors satisfaction (%)": 80,
+			"Advertisers satisfaction (%)": 80
+		},
+		"digest": "cc34e36ca84f6737"
+	},
+	"service-growth | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Active users": 490,
+			"Web replies served": 6608,
+			"Feed readers satisfaction (%)": 81,
+			"Authors satisfaction (%)": 88,
+			"Shoppers satisfaction (%)": 73,
+			"Video creators satisfaction (%)": 88,
+			"Link visitors satisfaction (%)": 16,
+			"Advertisers satisfaction (%)": 16
+		},
+		"digest": "bd24e965fcb2d732"
+	},
+	"service-growth | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Active users": 490,
+			"Web replies served": 6608,
+			"Feed readers satisfaction (%)": 81,
+			"Authors satisfaction (%)": 88,
+			"Shoppers satisfaction (%)": 73,
+			"Video creators satisfaction (%)": 88,
+			"Link visitors satisfaction (%)": 16,
+			"Advertisers satisfaction (%)": 16
+		},
+		"digest": "bd24e965fcb2d732"
+	},
+	"fleet-planning | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Opening rush · On time (%)": 55.86267093395403,
+			"Opening rush · Lease credits": 12,
+			"Steady traffic · On time (%)": 55.86267093395403,
+			"Steady traffic · Lease credits": 12
+		},
+		"digest": "077004f5f4cef1de"
+	},
+	"fleet-planning | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Opening rush · On time (%)": 55.86267093395403,
+			"Opening rush · Lease credits": 12,
+			"Steady traffic · On time (%)": 55.86267093395403,
+			"Steady traffic · Lease credits": 12
+		},
+		"digest": "077004f5f4cef1de"
+	},
+	"fleet-planning | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Opening rush · On time (%)": 95.49025312772767,
+			"Opening rush · Lease credits": 28.4,
+			"Steady traffic · On time (%)": 95.49025312772767,
+			"Steady traffic · Lease credits": 16.4
+		},
+		"digest": "2447bcaae9650b93"
+	},
+	"fleet-planning | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Opening rush · On time (%)": 95.49025312772767,
+			"Opening rush · Lease credits": 28.4,
+			"Steady traffic · On time (%)": 95.49025312772767,
+			"Steady traffic · Lease credits": 16.4
+		},
+		"digest": "2447bcaae9650b93"
+	},
+	"graceful-drain | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"In-flight replies lost": 17,
+			"Instances remaining": 1,
+			"Ready instances": 0,
+			"Lease credits": 12
+		},
+		"digest": "5262fc0924ee4946"
+	},
+	"graceful-drain | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"In-flight replies lost": 17,
+			"Instances remaining": 1,
+			"Ready instances": 0,
+			"Lease credits": 12
+		},
+		"digest": "5262fc0924ee4946"
+	},
+	"graceful-drain | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"In-flight replies lost": 0,
+			"Instances remaining": 2,
+			"Ready instances": 2,
+			"Lease credits": 16.8
+		},
+		"digest": "d160ec5a73c93138"
+	},
+	"graceful-drain | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"In-flight replies lost": 0,
+			"Instances remaining": 2,
+			"Ready instances": 2,
+			"Lease credits": 16.8
+		},
+		"digest": "d160ec5a73c93138"
+	},
+	"chat-catch-up-ordered | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Customer promises met": 0,
+			"Wrong replies": 12,
+			"Late replies": 1,
+			"Unanswered requests": 28,
+			"Record errors": 0
+		},
+		"digest": "a2c31bf5ed5f9e17"
+	},
+	"chat-catch-up-ordered | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Customer promises met": 0,
+			"Wrong replies": 12,
+			"Late replies": 1,
+			"Unanswered requests": 28,
+			"Record errors": 0
+		},
+		"digest": "a2c31bf5ed5f9e17"
+	},
+	"chat-catch-up-ordered | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Customer promises met": 1,
+			"Wrong replies": 0,
+			"Late replies": 0,
+			"Unanswered requests": 0,
+			"Record errors": 0
+		},
+		"digest": "9dfb24357be5efc8"
+	},
+	"chat-catch-up-ordered | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Customer promises met": 1,
+			"Wrong replies": 0,
+			"Late replies": 0,
+			"Unanswered requests": 0,
+			"Record errors": 0
+		},
+		"digest": "9dfb24357be5efc8"
+	},
+	"chat-reconnect | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Live records delivered": 1,
+			"Audit records delivered": 0,
+			"Latest indexed version": 0,
+			"Distinct pages indexed": 1,
+			"Index writes": 0
+		},
+		"digest": "3e485e2e48d6273e"
+	},
+	"chat-reconnect | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Live records delivered": 1,
+			"Audit records delivered": 0,
+			"Latest indexed version": 0,
+			"Distinct pages indexed": 1,
+			"Index writes": 0
+		},
+		"digest": "3e485e2e48d6273e"
+	},
+	"chat-reconnect | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Live records delivered": 2,
+			"Audit records delivered": 0,
+			"Latest indexed version": 0,
+			"Distinct pages indexed": 2,
+			"Index writes": 0
+		},
+		"digest": "c0c86f1f673e1077"
+	},
+	"chat-reconnect | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Live records delivered": 2,
+			"Audit records delivered": 0,
+			"Latest indexed version": 0,
+			"Distinct pages indexed": 2,
+			"Index writes": 0
+		},
+		"digest": "c0c86f1f673e1077"
+	},
+	"late-audit | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Live records delivered": 32,
+			"Audit records delivered": 0,
+			"Latest indexed version": 0,
+			"Distinct pages indexed": 32,
+			"Index writes": 0
+		},
+		"digest": "a8441f4f9d66bc63"
+	},
+	"late-audit | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Live records delivered": 32,
+			"Audit records delivered": 0,
+			"Latest indexed version": 0,
+			"Distinct pages indexed": 32,
+			"Index writes": 0
+		},
+		"digest": "a8441f4f9d66bc63"
+	},
+	"late-audit | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Live records delivered": 32,
+			"Audit records delivered": 32,
+			"Latest indexed version": 0,
+			"Distinct pages indexed": 32,
+			"Index writes": 0
+		},
+		"digest": "9227ea5c8966ab8a"
+	},
+	"late-audit | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Live records delivered": 32,
+			"Audit records delivered": 32,
+			"Latest indexed version": 0,
+			"Distinct pages indexed": 32,
+			"Index writes": 0
+		},
+		"digest": "9227ea5c8966ab8a"
+	}
+}

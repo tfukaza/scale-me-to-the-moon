@@ -1,0 +1,1106 @@
+{
+	"three-tier-blog | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Published posts verified": 1,
+			"Index writes on publish": 34,
+			"Publishes offered": 34,
+			"Publishes within 200 ms (%)": 70.58823529411765,
+			"Slowest completed publish (ms)": 278,
+			"Post pages correct and on time (%)": 100,
+			"Post pages offered": 13,
+			"Post pages late": 0,
+			"Post pages missing": 0,
+			"Post pages records examined per reply": 2,
+			"Author pages correct and on time (%)": 100,
+			"Author pages offered": 4,
+			"Author pages late": 0,
+			"Author pages missing": 0,
+			"Author pages records examined per reply": 4.75
+		},
+		"digest": "2369408d224d39c7"
+	},
+	"three-tier-blog | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Published posts verified": 1,
+			"Index writes on publish": 34,
+			"Publishes offered": 34,
+			"Publishes within 200 ms (%)": 70.58823529411765,
+			"Slowest completed publish (ms)": 278,
+			"Post pages correct and on time (%)": 100,
+			"Post pages offered": 13,
+			"Post pages late": 0,
+			"Post pages missing": 0,
+			"Post pages records examined per reply": 2,
+			"Author pages correct and on time (%)": 100,
+			"Author pages offered": 4,
+			"Author pages late": 0,
+			"Author pages missing": 0,
+			"Author pages records examined per reply": 4.75
+		},
+		"digest": "2369408d224d39c7"
+	},
+	"three-tier-blog | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Published posts verified": 1,
+			"Index writes on publish": 0,
+			"Publishes offered": 34,
+			"Publishes within 200 ms (%)": 100,
+			"Slowest completed publish (ms)": 200,
+			"Post pages correct and on time (%)": 100,
+			"Post pages offered": 13,
+			"Post pages late": 0,
+			"Post pages missing": 0,
+			"Post pages records examined per reply": 2,
+			"Author pages correct and on time (%)": 100,
+			"Author pages offered": 4,
+			"Author pages late": 0,
+			"Author pages missing": 0,
+			"Author pages records examined per reply": 37.5
+		},
+		"digest": "9bec8be2a531d755"
+	},
+	"three-tier-blog | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Published posts verified": 1,
+			"Index writes on publish": 0,
+			"Publishes offered": 34,
+			"Publishes within 200 ms (%)": 100,
+			"Slowest completed publish (ms)": 200,
+			"Post pages correct and on time (%)": 100,
+			"Post pages offered": 13,
+			"Post pages late": 0,
+			"Post pages missing": 0,
+			"Post pages records examined per reply": 2,
+			"Author pages correct and on time (%)": 100,
+			"Author pages offered": 4,
+			"Author pages late": 0,
+			"Author pages missing": 0,
+			"Author pages records examined per reply": 37.5
+		},
+		"digest": "9bec8be2a531d755"
+	},
+	"blog-schema-design | Browse | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Published posts verified": 0,
+			"Index writes on publish": 0,
+			"Publishes offered": 1,
+			"Publishes within 200 ms (%)": 0,
+			"Slowest completed publish (ms)": 722,
+			"Post pages correct and on time (%)": 6.122448979591836,
+			"Post pages offered": 49,
+			"Post pages late": 28,
+			"Post pages missing": 18,
+			"Post pages records examined per reply": 2,
+			"Author pages correct and on time (%)": 0,
+			"Author pages offered": 16,
+			"Author pages late": 9,
+			"Author pages missing": 7,
+			"Author pages records examined per reply": 120.66666666666667
+		},
+		"digest": "f6394dce6a7fd30b"
+	},
+	"blog-schema-design | Browse | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Published posts verified": 0,
+			"Index writes on publish": 0,
+			"Publishes offered": 1,
+			"Publishes within 200 ms (%)": 0,
+			"Slowest completed publish (ms)": 722,
+			"Post pages correct and on time (%)": 6.122448979591836,
+			"Post pages offered": 49,
+			"Post pages late": 28,
+			"Post pages missing": 18,
+			"Post pages records examined per reply": 2,
+			"Author pages correct and on time (%)": 0,
+			"Author pages offered": 16,
+			"Author pages late": 9,
+			"Author pages missing": 7,
+			"Author pages records examined per reply": 120.66666666666667
+		},
+		"digest": "f6394dce6a7fd30b"
+	},
+	"blog-schema-design | Browse | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Published posts verified": 1,
+			"Index writes on publish": 1,
+			"Publishes offered": 1,
+			"Publishes within 200 ms (%)": 100,
+			"Slowest completed publish (ms)": 9,
+			"Post pages correct and on time (%)": 100,
+			"Post pages offered": 49,
+			"Post pages late": 0,
+			"Post pages missing": 0,
+			"Post pages records examined per reply": 1,
+			"Author pages correct and on time (%)": 100,
+			"Author pages offered": 16,
+			"Author pages late": 0,
+			"Author pages missing": 0,
+			"Author pages records examined per reply": 5
+		},
+		"digest": "7dc65754043226df"
+	},
+	"blog-schema-design | Browse | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Published posts verified": 1,
+			"Index writes on publish": 1,
+			"Publishes offered": 1,
+			"Publishes within 200 ms (%)": 100,
+			"Slowest completed publish (ms)": 9,
+			"Post pages correct and on time (%)": 100,
+			"Post pages offered": 49,
+			"Post pages late": 0,
+			"Post pages missing": 0,
+			"Post pages records examined per reply": 1,
+			"Author pages correct and on time (%)": 100,
+			"Author pages offered": 16,
+			"Author pages late": 0,
+			"Author pages missing": 0,
+			"Author pages records examined per reply": 5
+		},
+		"digest": "7dc65754043226df"
+	},
+	"blog-schema-design | Read surge | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Published posts verified": 0,
+			"Index writes on publish": 0,
+			"Publishes offered": 1,
+			"Publishes within 200 ms (%)": 0,
+			"Slowest completed publish (ms)": 0,
+			"Post pages correct and on time (%)": 6.626506024096385,
+			"Post pages offered": 166,
+			"Post pages late": 99,
+			"Post pages missing": 56,
+			"Post pages records examined per reply": 2,
+			"Author pages correct and on time (%)": 0,
+			"Author pages offered": 15,
+			"Author pages late": 9,
+			"Author pages missing": 6,
+			"Author pages records examined per reply": 120
+		},
+		"digest": "e94857c15a7f3659"
+	},
+	"blog-schema-design | Read surge | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Published posts verified": 0,
+			"Index writes on publish": 0,
+			"Publishes offered": 1,
+			"Publishes within 200 ms (%)": 0,
+			"Slowest completed publish (ms)": 0,
+			"Post pages correct and on time (%)": 6.626506024096385,
+			"Post pages offered": 166,
+			"Post pages late": 99,
+			"Post pages missing": 56,
+			"Post pages records examined per reply": 2,
+			"Author pages correct and on time (%)": 0,
+			"Author pages offered": 15,
+			"Author pages late": 9,
+			"Author pages missing": 6,
+			"Author pages records examined per reply": 120
+		},
+		"digest": "e94857c15a7f3659"
+	},
+	"blog-schema-design | Read surge | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Published posts verified": 1,
+			"Index writes on publish": 1,
+			"Publishes offered": 1,
+			"Publishes within 200 ms (%)": 100,
+			"Slowest completed publish (ms)": 49,
+			"Post pages correct and on time (%)": 100,
+			"Post pages offered": 166,
+			"Post pages late": 0,
+			"Post pages missing": 0,
+			"Post pages records examined per reply": 1,
+			"Author pages correct and on time (%)": 100,
+			"Author pages offered": 15,
+			"Author pages late": 0,
+			"Author pages missing": 0,
+			"Author pages records examined per reply": 5
+		},
+		"digest": "bf2f5bd83d78f0e6"
+	},
+	"blog-schema-design | Read surge | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Published posts verified": 1,
+			"Index writes on publish": 1,
+			"Publishes offered": 1,
+			"Publishes within 200 ms (%)": 100,
+			"Slowest completed publish (ms)": 49,
+			"Post pages correct and on time (%)": 100,
+			"Post pages offered": 166,
+			"Post pages late": 0,
+			"Post pages missing": 0,
+			"Post pages records examined per reply": 1,
+			"Author pages correct and on time (%)": 100,
+			"Author pages offered": 15,
+			"Author pages late": 0,
+			"Author pages missing": 0,
+			"Author pages records examined per reply": 5
+		},
+		"digest": "bf2f5bd83d78f0e6"
+	},
+	"blog-schema-design | Small blog import | starter | 7143": {
+		"passed": true,
+		"metrics": {
+			"Published posts verified": 1,
+			"Index writes on publish": 0,
+			"Publishes offered": 34,
+			"Publishes within 200 ms (%)": 100,
+			"Slowest completed publish (ms)": 200,
+			"Post pages correct and on time (%)": 100,
+			"Post pages offered": 13,
+			"Post pages late": 0,
+			"Post pages missing": 0,
+			"Post pages records examined per reply": 2,
+			"Author pages correct and on time (%)": 100,
+			"Author pages offered": 4,
+			"Author pages late": 0,
+			"Author pages missing": 0,
+			"Author pages records examined per reply": 37.5
+		},
+		"digest": "9bec8be2a531d755"
+	},
+	"blog-schema-design | Small blog import | starter | 4919": {
+		"passed": true,
+		"metrics": {
+			"Published posts verified": 1,
+			"Index writes on publish": 0,
+			"Publishes offered": 34,
+			"Publishes within 200 ms (%)": 100,
+			"Slowest completed publish (ms)": 200,
+			"Post pages correct and on time (%)": 100,
+			"Post pages offered": 13,
+			"Post pages late": 0,
+			"Post pages missing": 0,
+			"Post pages records examined per reply": 2,
+			"Author pages correct and on time (%)": 100,
+			"Author pages offered": 4,
+			"Author pages late": 0,
+			"Author pages missing": 0,
+			"Author pages records examined per reply": 37.5
+		},
+		"digest": "9bec8be2a531d755"
+	},
+	"blog-schema-design | Small blog import | solved | 7143": {
+		"passed": false,
+		"metrics": {
+			"Published posts verified": 1,
+			"Index writes on publish": 34,
+			"Publishes offered": 34,
+			"Publishes within 200 ms (%)": 70.58823529411765,
+			"Slowest completed publish (ms)": 278,
+			"Post pages correct and on time (%)": 100,
+			"Post pages offered": 13,
+			"Post pages late": 0,
+			"Post pages missing": 0,
+			"Post pages records examined per reply": 1,
+			"Author pages correct and on time (%)": 100,
+			"Author pages offered": 4,
+			"Author pages late": 0,
+			"Author pages missing": 0,
+			"Author pages records examined per reply": 4.75
+		},
+		"digest": "98514f750949533b"
+	},
+	"blog-schema-design | Small blog import | solved | 4919": {
+		"passed": false,
+		"metrics": {
+			"Published posts verified": 1,
+			"Index writes on publish": 34,
+			"Publishes offered": 34,
+			"Publishes within 200 ms (%)": 70.58823529411765,
+			"Slowest completed publish (ms)": 278,
+			"Post pages correct and on time (%)": 100,
+			"Post pages offered": 13,
+			"Post pages late": 0,
+			"Post pages missing": 0,
+			"Post pages records examined per reply": 1,
+			"Author pages correct and on time (%)": 100,
+			"Author pages offered": 4,
+			"Author pages late": 0,
+			"Author pages missing": 0,
+			"Author pages records examined per reply": 4.75
+		},
+		"digest": "98514f750949533b"
+	},
+	"blog-author-rename | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Published posts verified": 1,
+			"Index writes on publish": 1,
+			"Publishes offered": 1,
+			"Publishes within 200 ms (%)": 100,
+			"Slowest completed publish (ms)": 9,
+			"Post pages correct and on time (%)": 84.61538461538461,
+			"Post pages offered": 52,
+			"Post pages late": 0,
+			"Post pages missing": 0,
+			"Post pages records examined per reply": 1,
+			"Author pages correct and on time (%)": 100,
+			"Author pages offered": 16,
+			"Author pages late": 0,
+			"Author pages missing": 0,
+			"Author pages records examined per reply": 5,
+			"Renames acknowledged within 200 ms": 1,
+			"Stale post pages": 8,
+			"Writes per rename": 74,
+			"Rename acknowledgement (ms)": 3
+		},
+		"digest": "3f346ce4b4d7109d"
+	},
+	"blog-author-rename | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Published posts verified": 1,
+			"Index writes on publish": 1,
+			"Publishes offered": 1,
+			"Publishes within 200 ms (%)": 100,
+			"Slowest completed publish (ms)": 9,
+			"Post pages correct and on time (%)": 84.61538461538461,
+			"Post pages offered": 52,
+			"Post pages late": 0,
+			"Post pages missing": 0,
+			"Post pages records examined per reply": 1,
+			"Author pages correct and on time (%)": 100,
+			"Author pages offered": 16,
+			"Author pages late": 0,
+			"Author pages missing": 0,
+			"Author pages records examined per reply": 5,
+			"Renames acknowledged within 200 ms": 1,
+			"Stale post pages": 8,
+			"Writes per rename": 74,
+			"Rename acknowledgement (ms)": 3
+		},
+		"digest": "3f346ce4b4d7109d"
+	},
+	"blog-author-rename | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Published posts verified": 1,
+			"Index writes on publish": 1,
+			"Publishes offered": 1,
+			"Publishes within 200 ms (%)": 100,
+			"Slowest completed publish (ms)": 9,
+			"Post pages correct and on time (%)": 100,
+			"Post pages offered": 52,
+			"Post pages late": 0,
+			"Post pages missing": 0,
+			"Post pages records examined per reply": 2,
+			"Author pages correct and on time (%)": 100,
+			"Author pages offered": 16,
+			"Author pages late": 0,
+			"Author pages missing": 0,
+			"Author pages records examined per reply": 5,
+			"Renames acknowledged within 200 ms": 1,
+			"Stale post pages": 0,
+			"Writes per rename": 1,
+			"Rename acknowledgement (ms)": 3
+		},
+		"digest": "66679fd240c730af"
+	},
+	"blog-author-rename | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Published posts verified": 1,
+			"Index writes on publish": 1,
+			"Publishes offered": 1,
+			"Publishes within 200 ms (%)": 100,
+			"Slowest completed publish (ms)": 9,
+			"Post pages correct and on time (%)": 100,
+			"Post pages offered": 52,
+			"Post pages late": 0,
+			"Post pages missing": 0,
+			"Post pages records examined per reply": 2,
+			"Author pages correct and on time (%)": 100,
+			"Author pages offered": 16,
+			"Author pages late": 0,
+			"Author pages missing": 0,
+			"Author pages records examined per reply": 5,
+			"Renames acknowledged within 200 ms": 1,
+			"Stale post pages": 0,
+			"Writes per rename": 1,
+			"Rename acknowledgement (ms)": 3
+		},
+		"digest": "66679fd240c730af"
+	},
+	"transit-alerts | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Timely reads (%)": 1.4567266495287061,
+			"Fresh author rereads": 0,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 3,
+			"Database query speed at peak (%)": 100,
+			"Database cores busy at peak (%)": 73,
+			"Database asked at peak (/s)": 88,
+			"Database answered at peak (/s)": 0,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 36
+		},
+		"digest": "ead965c5ec5abd95"
+	},
+	"transit-alerts | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Timely reads (%)": 1.4567266495287061,
+			"Fresh author rereads": 0,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 3,
+			"Database query speed at peak (%)": 100,
+			"Database cores busy at peak (%)": 73,
+			"Database asked at peak (/s)": 88,
+			"Database answered at peak (/s)": 0,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 36
+		},
+		"digest": "ead965c5ec5abd95"
+	},
+	"transit-alerts | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Timely reads (%)": 97.85775492716367,
+			"Fresh author rereads": 2,
+			"Stale public replies": 75,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 7,
+			"Database query speed at peak (%)": 100,
+			"Database cores busy at peak (%)": 33,
+			"Database asked at peak (/s)": 20,
+			"Database answered at peak (/s)": 20,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 33
+		},
+		"digest": "b7738e6a09a254d1"
+	},
+	"transit-alerts | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Timely reads (%)": 97.62924878606113,
+			"Fresh author rereads": 2,
+			"Stale public replies": 83,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 7,
+			"Database query speed at peak (%)": 100,
+			"Database cores busy at peak (%)": 35,
+			"Database asked at peak (/s)": 21,
+			"Database answered at peak (/s)": 21,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 33
+		},
+		"digest": "377bf529d089876a"
+	},
+	"ingress-failover | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Installed lease ($/hr)": 36,
+			"Qualified fault cases (%)": 0
+		},
+		"digest": "e3a616e294e53bc0"
+	},
+	"ingress-failover | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Installed lease ($/hr)": 36,
+			"Qualified fault cases (%)": 0
+		},
+		"digest": "e3a616e294e53bc0"
+	},
+	"ingress-failover | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Installed lease ($/hr)": 41,
+			"Qualified fault cases (%)": 100
+		},
+		"digest": "d0a1029ab9244b81"
+	},
+	"ingress-failover | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Installed lease ($/hr)": 41,
+			"Qualified fault cases (%)": 100
+		},
+		"digest": "d0a1029ab9244b81"
+	},
+	"replica-routing | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"On time (%)": 19.799243526331104,
+			"Lease credits": 36,
+			"Customer promises met": 0,
+			"Fresh author rereads": 0
+		},
+		"digest": "3950241101512fd2"
+	},
+	"replica-routing | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"On time (%)": 19.799243526331104,
+			"Lease credits": 36,
+			"Customer promises met": 0,
+			"Fresh author rereads": 0
+		},
+		"digest": "3950241101512fd2"
+	},
+	"replica-routing | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"On time (%)": 100,
+			"Lease credits": 108,
+			"Customer promises met": 0,
+			"Fresh author rereads": 1
+		},
+		"digest": "1706a53c0510ab4e"
+	},
+	"replica-routing | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"On time (%)": 100,
+			"Lease credits": 108,
+			"Customer promises met": 0,
+			"Fresh author rereads": 1
+		},
+		"digest": "1706a53c0510ab4e"
+	},
+	"reader-failover | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Installed lease ($/hr)": 36,
+			"Qualified fault cases (%)": 0
+		},
+		"digest": "0f815c0fa6c12656"
+	},
+	"reader-failover | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Installed lease ($/hr)": 36,
+			"Qualified fault cases (%)": 0
+		},
+		"digest": "0f815c0fa6c12656"
+	},
+	"reader-failover | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Installed lease ($/hr)": 43,
+			"Qualified fault cases (%)": 100
+		},
+		"digest": "d0125d278f551e7d"
+	},
+	"reader-failover | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Installed lease ($/hr)": 43,
+			"Qualified fault cases (%)": 100
+		},
+		"digest": "d0125d278f551e7d"
+	},
+	"remote-commit | - | starter | 7143": {
+		"passed": false,
+		"metrics": {},
+		"digest": "824d81bcb3465b09"
+	},
+	"remote-commit | - | starter | 4919": {
+		"passed": false,
+		"metrics": {},
+		"digest": "824d81bcb3465b09"
+	},
+	"remote-commit | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Healthy edit recovered": 1,
+			"Acknowledged edits lost": 0,
+			"Edits acknowledged during the cut": 0
+		},
+		"digest": "dacfbbcd7ff3e5ca"
+	},
+	"remote-commit | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Healthy edit recovered": 1,
+			"Acknowledged edits lost": 0,
+			"Edits acknowledged during the cut": 0
+		},
+		"digest": "dacfbbcd7ff3e5ca"
+	},
+	"members-preview-policy | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Correct requests": 4,
+			"Unauthorized writes": 0,
+			"Protected releases": 6
+		},
+		"digest": "e1f99686627aeead"
+	},
+	"members-preview-policy | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Correct requests": 4,
+			"Unauthorized writes": 0,
+			"Protected releases": 6
+		},
+		"digest": "e1f99686627aeead"
+	},
+	"checkout-retries-identity | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Customer promises met": 0,
+			"Wrong replies": 1,
+			"Late replies": 0,
+			"Unanswered requests": 0,
+			"Record errors": 1
+		},
+		"digest": "047990041c40ff37"
+	},
+	"checkout-retries-identity | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Customer promises met": 0,
+			"Wrong replies": 1,
+			"Late replies": 0,
+			"Unanswered requests": 0,
+			"Record errors": 1
+		},
+		"digest": "047990041c40ff37"
+	},
+	"checkout-retries-match | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Customer promises met": 0,
+			"Wrong replies": 3,
+			"Late replies": 0,
+			"Unanswered requests": 0,
+			"Record errors": 1
+		},
+		"digest": "2fa70c1ae91fcc5e"
+	},
+	"checkout-retries-match | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Customer promises met": 0,
+			"Wrong replies": 3,
+			"Late replies": 0,
+			"Unanswered requests": 0,
+			"Record errors": 1
+		},
+		"digest": "2fa70c1ae91fcc5e"
+	},
+	"relay | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Timely reads (%)": 1.0554089709762533,
+			"Fresh author rereads": 0,
+			"Qualified fault cases (%)": 0,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 10,
+			"Database query speed at peak (%)": 83,
+			"Database cores busy at peak (%)": 100,
+			"Database asked at peak (/s)": 88,
+			"Database answered at peak (/s)": 0,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 24
+		},
+		"digest": "3dbbe1630454e226"
+	},
+	"relay | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Timely reads (%)": 1.0554089709762533,
+			"Fresh author rereads": 0,
+			"Qualified fault cases (%)": 0,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 10,
+			"Database query speed at peak (%)": 83,
+			"Database cores busy at peak (%)": 100,
+			"Database asked at peak (/s)": 88,
+			"Database answered at peak (/s)": 0,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 24
+		},
+		"digest": "3dbbe1630454e226"
+	},
+	"archive | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Timely reads (%)": 0.922722029988466,
+			"Fresh author rereads": 0,
+			"Qualified fault cases (%)": 0,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 10,
+			"Database query speed at peak (%)": 83,
+			"Database cores busy at peak (%)": 100,
+			"Database asked at peak (/s)": 88,
+			"Database answered at peak (/s)": 50,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 24
+		},
+		"digest": "de0fe64206430bfc"
+	},
+	"archive | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Timely reads (%)": 0.922722029988466,
+			"Fresh author rereads": 0,
+			"Qualified fault cases (%)": 0,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 10,
+			"Database query speed at peak (%)": 83,
+			"Database cores busy at peak (%)": 100,
+			"Database asked at peak (/s)": 88,
+			"Database answered at peak (/s)": 50,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 24
+		},
+		"digest": "de0fe64206430bfc"
+	},
+	"kafka-lag | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Accepted events": 280,
+			"History entries": 120,
+			"Analytics events": 280,
+			"History lag": 76,
+			"Expired offsets": 84,
+			"Replayed writes": 0,
+			"Retained rows rebuilt": 0,
+			"Stale reads": 10,
+			"Incomplete histories": 10,
+			"Unavailable reads": 0
+		},
+		"digest": "98e396ef7374f1cd"
+	},
+	"kafka-lag | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Accepted events": 280,
+			"History entries": 120,
+			"Analytics events": 280,
+			"History lag": 76,
+			"Expired offsets": 84,
+			"Replayed writes": 0,
+			"Retained rows rebuilt": 0,
+			"Stale reads": 10,
+			"Incomplete histories": 10,
+			"Unavailable reads": 0
+		},
+		"digest": "98e396ef7374f1cd"
+	},
+	"kafka-retention | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Accepted events": 280,
+			"History entries": 236,
+			"Analytics events": 280,
+			"History lag": 0,
+			"Expired offsets": 44,
+			"Replayed writes": 0,
+			"Retained rows rebuilt": 0,
+			"Stale reads": 10,
+			"Incomplete histories": 10,
+			"Unavailable reads": 0
+		},
+		"digest": "1fd016efc2c3f6af"
+	},
+	"kafka-retention | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Accepted events": 280,
+			"History entries": 236,
+			"Analytics events": 280,
+			"History lag": 0,
+			"Expired offsets": 44,
+			"Replayed writes": 0,
+			"Retained rows rebuilt": 0,
+			"Stale reads": 10,
+			"Incomplete histories": 10,
+			"Unavailable reads": 0
+		},
+		"digest": "1fd016efc2c3f6af"
+	},
+	"kafka-offsets | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Accepted events": 0,
+			"History entries": 0,
+			"Analytics events": 0,
+			"History lag": 0,
+			"Expired offsets": 0,
+			"Replayed writes": 0,
+			"Retained rows rebuilt": 0,
+			"Stale reads": 0,
+			"Incomplete histories": 0,
+			"Unavailable reads": 0
+		},
+		"digest": "d78d21f70b6beb80"
+	},
+	"kafka-offsets | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Accepted events": 0,
+			"History entries": 0,
+			"Analytics events": 0,
+			"History lag": 0,
+			"Expired offsets": 0,
+			"Replayed writes": 0,
+			"Retained rows rebuilt": 0,
+			"Stale reads": 0,
+			"Incomplete histories": 0,
+			"Unavailable reads": 0
+		},
+		"digest": "d78d21f70b6beb80"
+	},
+	"kafka-replay | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Accepted events": 280,
+			"History entries": 200,
+			"Analytics events": 280,
+			"History lag": 0,
+			"Expired offsets": 0,
+			"Replayed writes": 0,
+			"Retained rows rebuilt": 0,
+			"Stale reads": 14,
+			"Incomplete histories": 14,
+			"Unavailable reads": 0
+		},
+		"digest": "3cf216c701a69461"
+	},
+	"kafka-replay | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Accepted events": 280,
+			"History entries": 200,
+			"Analytics events": 280,
+			"History lag": 0,
+			"Expired offsets": 0,
+			"Replayed writes": 0,
+			"Retained rows rebuilt": 0,
+			"Stale reads": 14,
+			"Incomplete histories": 14,
+			"Unavailable reads": 0
+		},
+		"digest": "3cf216c701a69461"
+	},
+	"cassandra-quorum | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Accepted events": 280,
+			"History entries": 280,
+			"Analytics events": 280,
+			"History lag": 0,
+			"Expired offsets": 0,
+			"Replayed writes": 0,
+			"Retained rows rebuilt": 0,
+			"Stale reads": 14,
+			"Incomplete histories": 14,
+			"Unavailable reads": 0
+		},
+		"digest": "53fad6c75e31f385"
+	},
+	"cassandra-quorum | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Accepted events": 280,
+			"History entries": 280,
+			"Analytics events": 280,
+			"History lag": 0,
+			"Expired offsets": 0,
+			"Replayed writes": 0,
+			"Retained rows rebuilt": 0,
+			"Stale reads": 14,
+			"Incomplete histories": 14,
+			"Unavailable reads": 0
+		},
+		"digest": "53fad6c75e31f385"
+	},
+	"cassandra-availability | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Accepted events": 160,
+			"History entries": 160,
+			"Analytics events": 160,
+			"History lag": 0,
+			"Expired offsets": 0,
+			"Replayed writes": 0,
+			"Retained rows rebuilt": 0,
+			"Stale reads": 10,
+			"Incomplete histories": 10,
+			"Unavailable reads": 0
+		},
+		"digest": "035321f7ae416bc5"
+	},
+	"cassandra-availability | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Accepted events": 160,
+			"History entries": 160,
+			"Analytics events": 160,
+			"History lag": 0,
+			"Expired offsets": 0,
+			"Replayed writes": 0,
+			"Retained rows rebuilt": 0,
+			"Stale reads": 10,
+			"Incomplete histories": 10,
+			"Unavailable reads": 0
+		},
+		"digest": "035321f7ae416bc5"
+	},
+	"recent-activity | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Accepted events": 160,
+			"History entries": 160,
+			"Analytics events": 160,
+			"History lag": 0,
+			"Expired offsets": 0,
+			"Replayed writes": 0,
+			"Retained rows rebuilt": 0,
+			"Stale reads": 10,
+			"Incomplete histories": 10,
+			"Unavailable reads": 0
+		},
+		"digest": "035321f7ae416bc5"
+	},
+	"recent-activity | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Accepted events": 160,
+			"History entries": 160,
+			"Analytics events": 160,
+			"History lag": 0,
+			"Expired offsets": 0,
+			"Replayed writes": 0,
+			"Retained rows rebuilt": 0,
+			"Stale reads": 10,
+			"Incomplete histories": 10,
+			"Unavailable reads": 0
+		},
+		"digest": "035321f7ae416bc5"
+	},
+	"load-balancer-health | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Seconds meeting the deadline": 18,
+			"Failed requests to offline servers": 681
+		},
+		"digest": "8796ee8b645d288e"
+	},
+	"load-balancer-health | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Seconds meeting the deadline": 18,
+			"Failed requests to offline servers": 682
+		},
+		"digest": "0237e0cea48ea82e"
+	},
+	"feed-fanout | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Follower deliveries": 3
+		},
+		"digest": "8435e74bb7436fd0"
+	},
+	"feed-fanout | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Follower deliveries": 3
+		},
+		"digest": "8435e74bb7436fd0"
+	},
+	"kafka-partition-key | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Smallest partition (events)": 0,
+			"Latest entries found by user": 4
+		},
+		"digest": "b56d81a37799a30c"
+	},
+	"kafka-partition-key | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Smallest partition (events)": 0,
+			"Latest entries found by user": 4
+		},
+		"digest": "b56d81a37799a30c"
+	},
+	"cassandra-partition-key | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Smallest partition (events)": 0,
+			"Latest entries found by user": 4
+		},
+		"digest": "b56d81a37799a30c"
+	},
+	"cassandra-partition-key | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Smallest partition (events)": 0,
+			"Latest entries found by user": 4
+		},
+		"digest": "b56d81a37799a30c"
+	},
+	"probe-timing | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Installed lease ($/hr)": 24,
+			"Qualified fault cases (%)": 0
+		},
+		"digest": "828edde6e6f3e94a"
+	},
+	"probe-timing | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Installed lease ($/hr)": 24,
+			"Qualified fault cases (%)": 0
+		},
+		"digest": "828edde6e6f3e94a"
+	},
+	"writer-recovery | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Installed lease ($/hr)": 24,
+			"Qualified fault cases (%)": 0
+		},
+		"digest": "f537ba627d1f71f0"
+	},
+	"writer-recovery | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Installed lease ($/hr)": 24,
+			"Qualified fault cases (%)": 0
+		},
+		"digest": "f537ba627d1f71f0"
+	}
+}

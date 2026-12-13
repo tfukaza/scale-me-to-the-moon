@@ -1,32 +1,21 @@
 import { afterEach, expect, it } from 'vitest';
-import { newGradWorkshops } from '../catalog';
-import { gradedKey, remove, write } from '../progress';
-import { rememberWorkshopProgress, resumeWorkshopLink, workshopPassed } from '../workshop-progress';
+import { remove, write } from '../progress';
+import { guidedWorkshops, rememberWorkshopProgress, resumeWorkshopLink } from '../workshop-progress';
 import { chapterKey, continueChapter, nextChapterWorkload, rememberChapter } from '../chapter-progress';
 import { chapters } from '../chapters';
 
-const [workshop] = newGradWorkshops;
-const pass = (prefix: string) => gradedKey(prefix + workshop.id, 'passed', workshop.gradingVersion);
+const workshop = { id: guidedWorkshops[0] };
 const catalog = chapters.find((chapter) => chapter.id === 'catalog')!;
 
 afterEach(() => {
 	remove('last-workshop');
 	remove(chapterKey(catalog) + ':last');
 	for (const id of catalog.workloads) remove('workload:v1:' + id + ':passed');
-	remove(pass('exercise:'));
-	remove(pass('mission:'));
 });
 
 it('continues the active board through its scenario URL', () => {
 	rememberWorkshopProgress(workshop);
 	expect(resumeWorkshopLink()).toEqual({ title: 'Catalog launch', href: '/workshops/new-grad/catalog' });
-});
-
-it('counts completion from the guided board', () => {
-	write(pass('mission:'), '1');
-	expect(workshopPassed(workshop)).toBe(false);
-	write(pass('exercise:'), '1');
-	expect(workshopPassed(workshop)).toBe(true);
 });
 
 it('resumes at the next goal after a pass and reopens the first goal for replay after completion', () => {

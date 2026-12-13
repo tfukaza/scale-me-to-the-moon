@@ -1,0 +1,949 @@
+{
+	"redis-hot-key": {
+		"Direct reads · 8": "fail 737c7cedce00635d",
+		"Direct reads · 4": "fail 737c7cedce00635d",
+		"Direct reads · 2": "fail 737c7cedce00635d",
+		"Cache popular posts · 8": "fail 48c14ec36d129fc8",
+		"Cache popular posts · 4": "fail 4d0ff0a701cae052",
+		"Cache popular posts · 2": "pass 996946bcab956263"
+	},
+	"primary-capacity": {
+		"1": "fail 46788842ddc2c4a3",
+		"2": "pass 0003787b7c529b38",
+		"3": "pass 546b3188dc81c4bb",
+		"4": "fail 240731880001082d"
+	},
+	"worker-capacity": {
+		"1 · Arrival order": "fail 68abbaca50d5412d",
+		"1 · Previews first": "fail 4457baca7bc654a1",
+		"2 · Arrival order": "fail 41ebbaca6bb68e11",
+		"2 · Previews first": "pass 4b9bbaca216512d7",
+		"4 · Arrival order": "fail 5423baca58ed352d",
+		"4 · Previews first": "fail 7753baca4baf79df"
+	},
+	"edge-ticket": {
+		"Origin": "fail 8bfc58a56d5d23d9",
+		"CDN": "fail a0ac1f9a2b47b562",
+		"CDN + invalidate": "pass 56598428e91b2696",
+		"CDN + versioned URLs": "fail 7aa5c938024fbbb2"
+	},
+	"edge-cdn": {
+		"Origin · One location": "fail 4be869b8498435d2",
+		"Origin · Two locations": "fail 8bfc58a56d5d23d9",
+		"CDN · One location": "fail 29cfcec4dfebee43",
+		"CDN · Two locations": "fail 591c11bbc85cfd4b",
+		"CDN + invalidate · One location": "pass 524d40fbf6e717db",
+		"CDN + invalidate · Two locations": "fail dd978c3259cb36c0",
+		"CDN + versioned URLs · One location": "pass 43972dfb077dcc90",
+		"CDN + versioned URLs · Two locations": "pass 4d421af58e5ae4e8"
+	},
+	"buffer-admission": {
+		"Inline": "fail 1d9288466f60a021",
+		"Before handoff": "fail 065d7c771d454f7c",
+		"Buffered": "pass 9083332362127a87"
+	},
+	"async-receipt": {
+		"Whole body · Inline · Keep staged chunks": "fail cdf62daaa25dd3e0",
+		"Whole body · Inline · Discard staged chunks": "fail cdf62daaa25dd3e0",
+		"Whole body · Before handoff · Keep staged chunks": "fail d80bb9db577a45b0",
+		"Whole body · Before handoff · Discard staged chunks": "fail d80bb9db577a45b0",
+		"Whole body · Buffered · Keep staged chunks": "fail 79b6824189233c9d",
+		"Whole body · Buffered · Discard staged chunks": "fail 79b6824189233c9d",
+		"Stream chunks · Inline · Keep staged chunks": "fail 9338a2fa79f5f4b6",
+		"Stream chunks · Inline · Discard staged chunks": "fail b3e1bcbc431c5171",
+		"Stream chunks · Before handoff · Keep staged chunks": "fail 373c2af94a084296",
+		"Stream chunks · Before handoff · Discard staged chunks": "fail 35b05bb709aea8f4",
+		"Stream chunks · Buffered · Keep staged chunks": "fail 95437dab28af9df6",
+		"Stream chunks · Buffered · Discard staged chunks": "pass bf96695fc8e78e2a"
+	},
+	"worker-ack": {
+		"On handoff · Repeat write": "fail 8d5e3bd4448a1c86",
+		"On handoff · Reuse receipt": "fail 8d5e3bd4448a1c86",
+		"After commit · Repeat write": "fail b05c5142dc17fbef",
+		"After commit · Reuse receipt": "pass 7033b03116726d15"
+	},
+	"dead-letters": {
+		"1": "fail 800c472962ef4862",
+		"3": "pass 7033b03116726d15",
+		"6": "fail e7aaf297cb4a203e"
+	},
+	"keyed-order": {
+		"Parallel": "fail 070b1da7f14eb283",
+		"Global FIFO": "fail 46f11da777ec8b35",
+		"FIFO per order": "pass 842b1da77f3fcec9"
+	},
+	"priority-fairness": {
+		"Arrival order": "fail b43b9ca5b6ae14f2",
+		"Urgent first": "fail 86db9ca5fe618e39",
+		"Weighted": "pass 00439ca56de5e3a4"
+	},
+	"idempotent-writes": {
+		"Repeat write": "fail 2ceedbc7c7d611b2",
+		"Reuse receipt": "pass 36feabf071493832"
+	},
+	"warm-capacity": {
+		"1 · React to traffic": "fail 870259a52bda6912",
+		"1 · Prewarm before each surge": "fail 481d0a7129bb69db",
+		"2 · React to traffic": "pass a72ed02b58362736",
+		"2 · Prewarm before each surge": "fail be889dd624bd6e3c",
+		"3 · React to traffic": "fail 7393681fd13fef47",
+		"3 · Prewarm before each surge": "fail 1b3584f1390c853d"
+	},
+	"replica-routing": {
+		"All reads": "fail 7a72f4701d3415a5",
+		"Public reads": "pass 463c1e5387c0bb10",
+		"Primary only": "fail b9fb64974512e346"
+	},
+	"kafka-lag": {
+		"1": "fail e1fe30ee0c905c37",
+		"2": "fail fb2b30ee1bd564e8",
+		"4": "pass 8231f0eeeaca42d7"
+	},
+	"kafka-retention": {
+		"4": "fail 94a7b0ee2e91a0b2",
+		"20": "pass 8231f0eeeaca42d7"
+	},
+	"kafka-offsets": {
+		"Direct write": "fail 9f8730eee2f5460f",
+		"Kafka event log": "pass e46ab0ee234d9eb6"
+	},
+	"kafka-replay": {
+		"Committed offset": "fail 5630b0ee8b979c4b",
+		"Earliest retained offset": "pass 8aebf0ee4a6cee30"
+	},
+	"cassandra-quorum": {
+		"ONE": "fail b22470eeabe2dc2b",
+		"QUORUM": "pass 115070ee98b2c7e3"
+	},
+	"cassandra-availability": {
+		"QUORUM": "fail 791930eee335ad34",
+		"ONE": "pass 3fb170ee73ee9a5c"
+	},
+	"recent-activity": {
+		"Direct write · 1": "fail 791930eee335ad34",
+		"Direct write · 2": "fail 791930eee335ad34",
+		"Direct write · 4": "fail 791930eee335ad34",
+		"Kafka event log · 1": "fail 7433b0eed7437e51",
+		"Kafka event log · 2": "fail 3b2030ee01239429",
+		"Kafka event log · 4": "pass 187ff0eee5230f20"
+	},
+	"kubernetes-capacity": {
+		"One node": "fail fc1ce2ae0a607952",
+		"Lease cloud node": "pass f2ba4a17311fdb36"
+	},
+	"kubernetes-labels": {
+		"General": "fail 7c3e4a17d0a66b55",
+		"Render": "pass d26a4a17220620cf"
+	},
+	"kubernetes-taints": {
+		"None": "fail da09051787616e10",
+		"Allow dedicated render pool": "pass 4557e81724857fd3"
+	},
+	"kubernetes-cloud": {
+		"Fixed capacity": "fail fc1ce2ae0a607952",
+		"Lease on demand": "pass 6a09d3b5ef0932ae"
+	},
+	"kubernetes-recovery": {
+		"Leave offline": "fail 673c25175fdc73cd",
+		"Recover node": "pass 1cefeb1756e4a371"
+	},
+	"kubernetes-rollout": {
+		"Failing revision": "fail 5d7e4a17aaf1f7e4",
+		"Healthy revision": "pass 208e4a17cf3a645e"
+	},
+	"backbone": {
+		"0 · 0 · 6 · 0": "fail 450a2a620125fa15",
+		"0 · 0 · 0 · 0": "fail f6f36d1eac306e07",
+		"0 · 0 · 12 · 1": "fail 499e6c09d66bf7a4",
+		"0 · 0 · 18 · 2": "fail 4543a4d74367be37",
+		"0 · 0 · 24 · 2": "fail 84880b38d822fa40",
+		"0 · 0 · 30 · 3": "fail 0f1405502de15cfb",
+		"0 · 1 · 6 · 0": "fail ecad42b82947cb26",
+		"0 · 1 · 0 · 0": "fail ecad42b82947cb26",
+		"0 · 1 · 12 · 1": "fail 4507f6cbd871fc46",
+		"0 · 1 · 18 · 2": "fail 8f5d2b3c1adb1834",
+		"0 · 1 · 24 · 2": "fail 8f5d2b3c1adb1834",
+		"0 · 1 · 30 · 3": "fail 668fb83850d718c5",
+		"1 · 0 · 6 · 0": "fail f9a0df61a3a7febd",
+		"1 · 0 · 0 · 0": "fail 14050086a88c1493",
+		"1 · 0 · 12 · 1": "fail 12e5e0b6d692ab7a",
+		"1 · 0 · 18 · 2": "pass a9686b23ccafafd9",
+		"1 · 0 · 24 · 2": "pass 9fb45e744c5b2440",
+		"1 · 0 · 30 · 3": "fail edaf9042b9bc0aec",
+		"1 · 1 · 6 · 0": "fail 7db4a3dd126e491a",
+		"1 · 1 · 0 · 0": "fail 7db4a3dd126e491a",
+		"1 · 1 · 12 · 1": "fail a5d7d9dbf06a8255",
+		"1 · 1 · 18 · 2": "fail 7b41c9ece6d84c68",
+		"1 · 1 · 24 · 2": "fail 7b41c9ece6d84c68",
+		"1 · 1 · 30 · 3": "fail e06e5ad65d27e0c7",
+		"2 · 0 · 6 · 0": "fail cb3193cace27dc41",
+		"2 · 0 · 0 · 0": "fail da6b6d1eef27f086",
+		"2 · 0 · 12 · 1": "fail 071811a2bc5f4a20",
+		"2 · 0 · 18 · 2": "fail 7910761cbd0be709",
+		"2 · 0 · 24 · 2": "fail e4d6b282533f3967",
+		"2 · 0 · 30 · 3": "fail ce52b62e0f1f6e05",
+		"2 · 1 · 6 · 0": "pass d64d7414a85c56ec",
+		"2 · 1 · 0 · 0": "pass d64d7414a85c56ec",
+		"2 · 1 · 12 · 1": "fail aa85ee6aea44429b",
+		"2 · 1 · 18 · 2": "fail c7d57ff8667d1e22",
+		"2 · 1 · 24 · 2": "fail c7d57ff8667d1e22",
+		"2 · 1 · 30 · 3": "fail 9f755151722f3f29",
+		"3 · 0 · 6 · 0": "fail 26a393ca2e4a99b6",
+		"3 · 0 · 0 · 0": "fail e4c56d1e755b517c",
+		"3 · 0 · 12 · 1": "fail f4e411a2e19b904b",
+		"3 · 0 · 18 · 2": "fail 7d6a761c729f4f5a",
+		"3 · 0 · 24 · 2": "fail c1deb2827ba7e452",
+		"3 · 0 · 30 · 3": "fail e0df65a2f37987ff",
+		"3 · 1 · 6 · 0": "fail af52f1aa4165d6a5",
+		"3 · 1 · 0 · 0": "fail af52f1aa4165d6a5",
+		"3 · 1 · 12 · 1": "fail e52df1aac1aa25d9",
+		"3 · 1 · 18 · 2": "fail e47af1aa090a16c3",
+		"3 · 1 · 24 · 2": "fail e47af1aa090a16c3",
+		"3 · 1 · 30 · 3": "fail 0845f1aa704a4ee4"
+	},
+	"objects": {
+		"0 · 0 · 0 · 0": "fail 93f8a87e9dfcb8e9",
+		"0 · 0 · 16 · 1": "fail 437ef7fbf08c4f0b",
+		"0 · 40 · 0 · 0": "fail 962f1950ad25a624",
+		"0 · 40 · 16 · 1": "fail 8bc6f7fb5707ef74",
+		"0 · 80 · 0 · 0": "fail 5317ace6cc7bf36d",
+		"0 · 80 · 24 · 0": "pass 2363625304e5ef9d",
+		"0 · 120 · 0 · 1": "fail f37580f766497de1",
+		"0 · 120 · 24 · 0": "pass cc2f6253b8e12a34",
+		"0 · 160 · 0 · 1": "fail 462580f7b62dd62f",
+		"0 · 160 · 24 · 0": "fail 4a5f62531aea1d6d",
+		"8 · 0 · 8 · 0": "fail fcb5431f74efb9b6",
+		"8 · 0 · 24 · 1": "pass de05aa8271ff181d",
+		"8 · 40 · 8 · 0": "pass 0df1f2480a200c4d",
+		"8 · 40 · 24 · 1": "pass b007aa8278011cd2",
+		"8 · 80 · 8 · 0": "pass 96ddf2489c14fea3",
+		"8 · 80 · 32 · 0": "fail 54e7aa82ad8a50c8",
+		"8 · 120 · 8 · 1": "pass d7678e840dd3d612",
+		"8 · 120 · 32 · 0": "fail 8995aa822a2df251",
+		"8 · 160 · 8 · 1": "pass daa18e84019f7cc5",
+		"8 · 160 · 32 · 0": "fail 342eaa823ff7a8c1",
+		"16 · 0 · 16 · 0": "pass 5ee5aa824a9336c7",
+		"16 · 0 · 32 · 1": "fail 3635aa82788c788d",
+		"16 · 40 · 16 · 0": "pass 6e33aa825efef8f9",
+		"16 · 40 · 32 · 1": "fail 54e7aa82ad8a50c8",
+		"16 · 80 · 16 · 1": "pass 881daa82e62f5780",
+		"16 · 120 · 0 · 0": "pass 07eecc972f2865b8",
+		"16 · 120 · 16 · 1": "fail bb0faa82fcaa2431",
+		"16 · 160 · 0 · 0": "pass ac7ecc97626c91c3",
+		"16 · 160 · 16 · 1": "fail 042daa82868c11ad",
+		"24 · 0 · 0 · 1": "fail 8d65a2bf0a888020",
+		"24 · 0 · 24 · 0": "pass 9585aa824a1a8904",
+		"24 · 40 · 0 · 1": "fail 34f1f5354f6a8130",
+		"24 · 40 · 24 · 0": "fail e773aa825bca863d",
+		"24 · 80 · 0 · 1": "fail 2ee2b1f7b2ebcdd2",
+		"24 · 80 · 24 · 1": "fail d5ddaa82ceb25104",
+		"24 · 120 · 8 · 0": "pass f2b38fc6db2fa7c8",
+		"24 · 120 · 24 · 1": "fail 4f02aa8251af755f",
+		"24 · 160 · 8 · 0": "fail 7e718fc68d816cfc",
+		"24 · 160 · 24 · 1": "fail 6275aa82b6f64382",
+		"32 · 0 · 8 · 1": "pass cbd62ff25f26e184",
+		"32 · 0 · 32 · 0": "fail 8995aa822a2df251",
+		"32 · 40 · 8 · 1": "pass 80282ff2567bcc10",
+		"32 · 40 · 32 · 0": "fail 342eaa823ff7a8c1",
+		"32 · 80 · 8 · 1": "pass 59c22ff2a71b74f0",
+		"32 · 80 · 32 · 1": "fail 2c83aa8232945f31",
+		"32 · 120 · 16 · 0": "fail c203aa82ef2c55b6",
+		"32 · 120 · 32 · 1": "fail a3b2aa82687996cd",
+		"32 · 160 · 16 · 0": "fail f78faa826fc6318f"
+	},
+	"shards": {
+		"1 · 0 · 0 · 2": "fail 0eb41e829551ffe2",
+		"1 · 0 · 128 · 2": "fail da21aa8cf5f46eac",
+		"1 · 0 · 256 · 1": "fail fad118365eae7bd1",
+		"1 · 0 · 384 · 3": "fail 6687c88863360f77",
+		"1 · 2 · 64 · 4": "fail a96551395a2bbf81",
+		"1 · 2 · 192 · 4": "pass 0b94e212c7cc522e",
+		"1 · 2 · 384 · 2": "fail 68eb4b78f8e74d23",
+		"1 · 4 · 64 · 1": "fail 63813bc1985cb395",
+		"1 · 4 · 192 · 3": "pass c7b84bf28181c9bd",
+		"1 · 4 · 320 · 3": "fail d8e04bf25f46316e",
+		"1 · 6 · 0 · 4": "pass 72624bf29b272e1b",
+		"1 · 6 · 192 · 2": "pass c7b84bf28181c9bd",
+		"1 · 6 · 320 · 1": "fail 198c106916270810",
+		"1 · 8 · 0 · 1": "fail dededb062d54ba5f",
+		"1 · 8 · 128 · 3": "fail cad64bf2f87bb078",
+		"1 · 8 · 256 · 4": "fail c1864bf22c293c6d",
+		"2 · 0 · 0 · 2": "pass d9904bf28dc32007",
+		"2 · 0 · 128 · 2": "pass e3b84bf2abf421ad",
+		"2 · 0 · 256 · 1": "fail 6d7f1069918e1f8a",
+		"2 · 0 · 384 · 3": "fail ae804bf2cc662b67",
+		"2 · 2 · 64 · 4": "pass c7b84bf28181c9bd",
+		"2 · 2 · 192 · 4": "fail d8e04bf25f46316e",
+		"2 · 2 · 384 · 2": "fail ae804bf2cc662b67",
+		"2 · 4 · 64 · 1": "fail 29553bc1f83207ed",
+		"2 · 4 · 192 · 3": "fail d8e04bf25f46316e",
+		"2 · 4 · 320 · 3": "fail c1864bf22c293c6d",
+		"2 · 6 · 0 · 4": "fail cad64bf2f87bb078",
+		"2 · 6 · 192 · 2": "fail d8e04bf25f46316e",
+		"2 · 6 · 320 · 1": "fail 556c1069ceb1a916",
+		"2 · 8 · 0 · 1": "fail 21e6db0693595b11",
+		"2 · 8 · 128 · 3": "fail ae804bf2cc662b67",
+		"2 · 8 · 256 · 4": "fail 28284bf25075e28b",
+		"3 · 0 · 0 · 2": "pass e3b84bf2abf421ad",
+		"3 · 0 · 128 · 2": "pass c7b84bf28181c9bd",
+		"3 · 0 · 256 · 1": "fail 198c106916270810",
+		"3 · 0 · 384 · 3": "fail 2b8e4bf2d2aa80b8",
+		"3 · 2 · 64 · 4": "fail d8e04bf25f46316e",
+		"3 · 2 · 192 · 4": "fail c1864bf22c293c6d",
+		"3 · 2 · 384 · 2": "fail 2b8e4bf2d2aa80b8",
+		"3 · 4 · 64 · 1": "fail d6613bc1f9776fa9",
+		"3 · 4 · 192 · 3": "fail c1864bf22c293c6d",
+		"3 · 4 · 320 · 3": "fail 28284bf25075e28b",
+		"3 · 6 · 0 · 4": "fail ae804bf2cc662b67",
+		"3 · 6 · 192 · 2": "fail c1864bf22c293c6d",
+		"3 · 6 · 320 · 1": "fail 55941069cd2d1bdf",
+		"3 · 8 · 0 · 1": "fail a6e1db061a8f0065",
+		"3 · 8 · 128 · 3": "fail 2b8e4bf2d2aa80b8",
+		"3 · 8 · 256 · 4": "fail e1b24bf22cbfeab0"
+	},
+	"photo-wire": {
+		"0 · 0 · 6 · 0 · 0 · 0 · 0 · 0": "fail 6fe638fe2c3aec36",
+		"0 · 0 · 0 · 0 · 24 · 40 · 24 · 0": "fail ac44e70e631c9901",
+		"0 · 0 · 12 · 1 · 8 · 120 · 8 · 1": "fail 02e2d0e1c1bd75d9",
+		"0 · 0 · 18 · 2 · 0 · 0 · 0 · 0": "fail ca0e5e9fbb864e64",
+		"0 · 0 · 24 · 2 · 24 · 40 · 24 · 0": "fail e3848e380c85006a",
+		"0 · 0 · 30 · 3 · 8 · 120 · 8 · 1": "fail 5c8c675f0e87227c",
+		"0 · 1 · 6 · 0 · 0 · 0 · 0 · 0": "fail c72b28306b76e480",
+		"0 · 1 · 0 · 0 · 24 · 40 · 24 · 0": "fail 67a601b4603852a2",
+		"0 · 1 · 12 · 1 · 8 · 120 · 8 · 1": "fail 55f34e0f5c9c3892",
+		"0 · 1 · 18 · 2 · 0 · 0 · 0 · 0": "fail 94452b98b025b336",
+		"0 · 1 · 24 · 2 · 24 · 40 · 24 · 0": "fail a6ed37382bf425f4",
+		"0 · 1 · 30 · 3 · 8 · 120 · 8 · 1": "fail 28e6c617a727ffcb",
+		"1 · 0 · 6 · 0 · 0 · 0 · 0 · 0": "fail c4c0356fcb6f2b2b",
+		"1 · 0 · 0 · 0 · 24 · 40 · 24 · 0": "fail 232346ca839caab6",
+		"1 · 0 · 12 · 1 · 8 · 120 · 8 · 1": "fail cdb184372aebd2ac",
+		"1 · 0 · 18 · 2 · 0 · 0 · 0 · 0": "fail 0209810e01a6d77b",
+		"1 · 0 · 24 · 2 · 24 · 40 · 24 · 0": "fail beaf769c64d5d064",
+		"1 · 0 · 30 · 3 · 8 · 120 · 8 · 1": "pass 7fe3a8300ccfa6be",
+		"1 · 1 · 6 · 0 · 0 · 0 · 0 · 0": "fail fd5308da2b91d142",
+		"1 · 1 · 0 · 0 · 24 · 40 · 24 · 0": "fail b4c551bfa19e9474",
+		"1 · 1 · 12 · 1 · 8 · 120 · 8 · 1": "fail 5bb5a3480192b524",
+		"1 · 1 · 18 · 2 · 0 · 0 · 0 · 0": "fail 0188a545c604a090",
+		"1 · 1 · 24 · 2 · 24 · 40 · 24 · 0": "fail 74505aa80ac2a1e8",
+		"1 · 1 · 30 · 3 · 8 · 120 · 8 · 1": "fail 22783d881226acb3",
+		"2 · 0 · 6 · 0 · 0 · 0 · 0 · 0": "fail e79233023032253e",
+		"2 · 0 · 0 · 0 · 24 · 40 · 24 · 0": "fail 18b8e70e6a922c9f",
+		"2 · 0 · 12 · 1 · 8 · 120 · 8 · 1": "fail 980c1bd6478bfe7d",
+		"2 · 0 · 18 · 2 · 0 · 0 · 0 · 0": "fail ad7018bd05f02507",
+		"2 · 0 · 24 · 2 · 24 · 40 · 24 · 0": "fail d7c15996fd29a171",
+		"2 · 0 · 30 · 3 · 8 · 120 · 8 · 1": "fail 303aed2a9b03f13c",
+		"2 · 1 · 6 · 0 · 0 · 0 · 0 · 0": "fail f50ee6d03c0be467",
+		"2 · 1 · 0 · 0 · 24 · 40 · 24 · 0": "fail 2a660c38b8439139",
+		"2 · 1 · 12 · 1 · 8 · 120 · 8 · 1": "pass 9f98dd4dc6275a34",
+		"2 · 1 · 18 · 2 · 0 · 0 · 0 · 0": "fail 010ee6d04b61c256",
+		"2 · 1 · 24 · 2 · 24 · 40 · 24 · 0": "fail 6423edb4e60b3dbb",
+		"2 · 1 · 30 · 3 · 8 · 120 · 8 · 1": "fail ff579a3a342f6dd4",
+		"3 · 0 · 6 · 0 · 0 · 0 · 0 · 0": "fail b6d4330202ed435e",
+		"3 · 0 · 0 · 0 · 24 · 40 · 24 · 0": "fail 9f46e70e215a5a5e",
+		"3 · 0 · 12 · 1 · 8 · 120 · 8 · 1": "fail 1bce1bd69b3a17c8",
+		"3 · 0 · 18 · 2 · 0 · 0 · 0 · 0": "fail 8b9318bdb9677cd5",
+		"3 · 0 · 24 · 2 · 24 · 40 · 24 · 0": "fail 4d955996b2f4cadd",
+		"3 · 0 · 30 · 3 · 8 · 120 · 8 · 1": "fail 00549f8ba4e22474",
+		"3 · 1 · 6 · 0 · 0 · 0 · 0 · 0": "fail f1464001055e73c8",
+		"3 · 1 · 0 · 0 · 24 · 40 · 24 · 0": "fail adb977921164483b",
+		"3 · 1 · 12 · 1 · 8 · 120 · 8 · 1": "fail fcd979a4ff0338ac",
+		"3 · 1 · 18 · 2 · 0 · 0 · 0 · 0": "fail ea364001d2d93389",
+		"3 · 1 · 24 · 2 · 24 · 40 · 24 · 0": "fail d889f792357c0859",
+		"3 · 1 · 30 · 3 · 8 · 120 · 8 · 1": "fail 479f79a48b761567"
+	},
+	"market-day-policy": {
+		"Anyone · Anyone": "fail 074a5b8d5ba7c9b9",
+		"Anyone · Merchants": "fail 074a5b8d5ba7c9b9",
+		"Anyone · Merchant who owns the listing": "pass 316dc4a1b14376be",
+		"Anyone · Report worker": "fail 6192e5ab7e32d8e4",
+		"Anyone · Pricing staff": "fail 6192e5ab7e32d8e4",
+		"Signed-in users · Anyone": "fail 707e216f28672cce",
+		"Signed-in users · Merchants": "fail 707e216f28672cce",
+		"Signed-in users · Merchant who owns the listing": "fail 3a9c5575ecb97312",
+		"Signed-in users · Report worker": "fail 5429a1801ffe8c32",
+		"Signed-in users · Pricing staff": "fail 5429a1801ffe8c32",
+		"Merchants · Anyone": "fail 707e216f28672cce",
+		"Merchants · Merchants": "fail 707e216f28672cce",
+		"Merchants · Members": "fail 5429a1801ffe8c32",
+		"Merchants · Report worker for this resource": "fail 5429a1801ffe8c32",
+		"Merchants · Nobody": "fail 5429a1801ffe8c32",
+		"Listing owner · Signed-in users": "fail 707e216f28672cce",
+		"Listing owner · Listing owner": "fail 3a9c5575ecb97312",
+		"Listing owner · Members": "fail 5429a1801ffe8c32",
+		"Listing owner · Report worker for this resource": "fail 5429a1801ffe8c32",
+		"Listing owner · Nobody": "fail 5429a1801ffe8c32",
+		"Merchant who owns the listing · Signed-in users": "fail 707e216f28672cce",
+		"Merchant who owns the listing · Listing owner": "fail 3a9c5575ecb97312",
+		"Merchant who owns the listing · Members": "fail 5429a1801ffe8c32",
+		"Merchant who owns the listing · Report worker for this resource": "fail 5429a1801ffe8c32",
+		"Members · Anyone": "fail 707e216f28672cce",
+		"Members · Merchants": "fail 707e216f28672cce",
+		"Members · Merchant who owns the listing": "fail 3a9c5575ecb97312",
+		"Members · Report worker": "fail 5429a1801ffe8c32",
+		"Members · Pricing staff": "fail 5429a1801ffe8c32",
+		"Report worker · Anyone": "fail 707e216f28672cce",
+		"Report worker · Merchants": "fail 707e216f28672cce",
+		"Report worker · Merchant who owns the listing": "fail 3a9c5575ecb97312",
+		"Report worker · Report worker": "fail 5429a1801ffe8c32",
+		"Report worker · Pricing staff": "fail 5429a1801ffe8c32",
+		"Report worker for this resource · Anyone": "fail 707e216f28672cce",
+		"Report worker for this resource · Merchants": "fail 707e216f28672cce",
+		"Report worker for this resource · Members": "fail 5429a1801ffe8c32",
+		"Report worker for this resource · Report worker for this resource": "fail 5429a1801ffe8c32",
+		"Report worker for this resource · Nobody": "fail 5429a1801ffe8c32",
+		"Pricing staff · Signed-in users": "fail 707e216f28672cce",
+		"Pricing staff · Listing owner": "fail 3a9c5575ecb97312",
+		"Pricing staff · Members": "fail 5429a1801ffe8c32",
+		"Pricing staff · Report worker for this resource": "fail 5429a1801ffe8c32",
+		"Pricing staff · Nobody": "fail 5429a1801ffe8c32",
+		"Nobody · Signed-in users": "fail 707e216f28672cce",
+		"Nobody · Listing owner": "fail 3a9c5575ecb97312",
+		"Nobody · Members": "fail 5429a1801ffe8c32",
+		"Nobody · Report worker for this resource": "fail 5429a1801ffe8c32"
+	},
+	"members-preview-policy": {
+		"Anyone · Nobody · On cache miss": "fail ac7a9a8c1b95113b",
+		"Anyone · Signed-in users · On cache miss": "fail ac7a9a8c1b95113b",
+		"Anyone · Listing owner · On cache miss": "fail ac7a9a8c1b95113b",
+		"Anyone · Members · On cache miss": "fail ac7a9a8c1b95113b",
+		"Anyone · Report worker for this resource · On cache miss": "fail ac7a9a8c1b95113b",
+		"Signed-in users · Nobody · On cache miss": "fail ac7a9a8c1b95113b",
+		"Signed-in users · Signed-in users · Before cache lookup": "fail f9b35cef134298cd",
+		"Signed-in users · Listing owner · Before cache lookup": "fail f9b35cef134298cd",
+		"Signed-in users · Members · Before cache lookup": "fail f9b35cef134298cd",
+		"Signed-in users · Report worker for this resource · Before cache lookup": "fail f9b35cef134298cd",
+		"Merchants · Nobody · Before cache lookup": "fail b6c07623f2d1806e",
+		"Merchants · Signed-in users · Before cache lookup": "fail b6c07623f2d1806e",
+		"Merchants · Merchant who owns the listing · On cache miss": "fail 35c1c1dfa50aa255",
+		"Merchants · Report worker · On cache miss": "fail 35c1c1dfa50aa255",
+		"Merchants · Pricing staff · On cache miss": "fail 35c1c1dfa50aa255",
+		"Listing owner · Anyone · On cache miss": "fail 35c1c1dfa50aa255",
+		"Listing owner · Merchants · On cache miss": "fail 35c1c1dfa50aa255",
+		"Listing owner · Merchant who owns the listing · On cache miss": "fail 35c1c1dfa50aa255",
+		"Listing owner · Report worker · Before cache lookup": "fail b6c07623f2d1806e",
+		"Listing owner · Pricing staff · Before cache lookup": "fail b6c07623f2d1806e",
+		"Merchant who owns the listing · Anyone · Before cache lookup": "fail b6c07623f2d1806e",
+		"Merchant who owns the listing · Merchants · Before cache lookup": "fail b6c07623f2d1806e",
+		"Merchant who owns the listing · Merchant who owns the listing · Before cache lookup": "fail b6c07623f2d1806e",
+		"Merchant who owns the listing · Report worker · Before cache lookup": "fail b6c07623f2d1806e",
+		"Members · Nobody · On cache miss": "fail ac7a9a8c1b95113b",
+		"Members · Signed-in users · On cache miss": "fail ac7a9a8c1b95113b",
+		"Members · Listing owner · On cache miss": "fail ac7a9a8c1b95113b",
+		"Members · Members · On cache miss": "fail ac7a9a8c1b95113b",
+		"Members · Report worker for this resource · On cache miss": "fail ac7a9a8c1b95113b",
+		"Report worker · Nobody · On cache miss": "fail 35c1c1dfa50aa255",
+		"Report worker · Signed-in users · Before cache lookup": "fail b6c07623f2d1806e",
+		"Report worker · Listing owner · Before cache lookup": "fail b6c07623f2d1806e",
+		"Report worker · Members · Before cache lookup": "fail b6c07623f2d1806e",
+		"Report worker · Report worker for this resource · Before cache lookup": "fail b6c07623f2d1806e",
+		"Report worker for this resource · Nobody · Before cache lookup": "fail b6c07623f2d1806e",
+		"Report worker for this resource · Signed-in users · Before cache lookup": "fail b6c07623f2d1806e",
+		"Report worker for this resource · Merchant who owns the listing · On cache miss": "fail 35c1c1dfa50aa255",
+		"Report worker for this resource · Report worker · On cache miss": "fail 35c1c1dfa50aa255",
+		"Report worker for this resource · Pricing staff · On cache miss": "fail 35c1c1dfa50aa255",
+		"Pricing staff · Anyone · On cache miss": "fail 35c1c1dfa50aa255",
+		"Pricing staff · Merchants · On cache miss": "fail 35c1c1dfa50aa255",
+		"Pricing staff · Merchant who owns the listing · On cache miss": "fail 35c1c1dfa50aa255",
+		"Pricing staff · Report worker · Before cache lookup": "fail b6c07623f2d1806e",
+		"Pricing staff · Pricing staff · Before cache lookup": "fail b6c07623f2d1806e",
+		"Nobody · Anyone · Before cache lookup": "fail 7d6c98ede0aaedaa",
+		"Nobody · Merchants · Before cache lookup": "fail 7d6c98ede0aaedaa",
+		"Nobody · Merchant who owns the listing · Before cache lookup": "fail 7d6c98ede0aaedaa",
+		"Nobody · Report worker · Before cache lookup": "fail 7d6c98ede0aaedaa"
+	},
+	"the-night-shift-policy": {
+		"Anyone · Report worker": "fail 242825ba67bc0517",
+		"Anyone · Signed-in users": "fail 977bd2080d2e869e",
+		"Anyone · Listing owner": "fail be48f6173951c45d",
+		"Anyone · Members": "fail 81f8ab059890764d",
+		"Anyone · Pricing staff": "fail 81f8ab059890764d",
+		"Signed-in users · Report worker": "fail 9ece356c7033a48f",
+		"Signed-in users · Signed-in users": "fail 921cba1e8d64e044",
+		"Signed-in users · Listing owner": "fail ca8aca2c79cc60e1",
+		"Signed-in users · Members": "fail 69d05bf773afba9a",
+		"Signed-in users · Pricing staff": "fail 69d05bf773afba9a",
+		"Merchants · Report worker": "fail 663f02bdfd5eadd1",
+		"Merchants · Signed-in users": "fail d4f4fc13699b0599",
+		"Merchants · Merchant who owns the listing": "fail 11ec304be20a455d",
+		"Merchants · Report worker for this resource": "fail b2e308f16ffdfb17",
+		"Merchants · Nobody": "fail b2e308f16ffdfb17",
+		"Listing owner · Anyone": "fail d4f4fc13699b0599",
+		"Listing owner · Merchants": "fail 11ec304be20a455d",
+		"Listing owner · Merchant who owns the listing": "fail 11ec304be20a455d",
+		"Listing owner · Report worker for this resource": "fail b2e308f16ffdfb17",
+		"Listing owner · Nobody": "fail b2e308f16ffdfb17",
+		"Merchant who owns the listing · Anyone": "fail d4f4fc13699b0599",
+		"Merchant who owns the listing · Merchants": "fail 11ec304be20a455d",
+		"Merchant who owns the listing · Merchant who owns the listing": "fail 11ec304be20a455d",
+		"Merchant who owns the listing · Report worker for this resource": "fail b2e308f16ffdfb17",
+		"Members · Report worker": "fail 663f02bdfd5eadd1",
+		"Members · Signed-in users": "fail d4f4fc13699b0599",
+		"Members · Listing owner": "fail 11ec304be20a455d",
+		"Members · Members": "fail b2e308f16ffdfb17",
+		"Members · Pricing staff": "fail b2e308f16ffdfb17",
+		"Report worker · Report worker": "fail 9ece356c7033a48f",
+		"Report worker · Signed-in users": "fail 921cba1e8d64e044",
+		"Report worker · Listing owner": "fail ca8aca2c79cc60e1",
+		"Report worker · Members": "fail 69d05bf773afba9a",
+		"Report worker · Pricing staff": "fail 69d05bf773afba9a",
+		"Report worker for this resource · Report worker": "fail a254fdc2b94e8364",
+		"Report worker for this resource · Signed-in users": "fail b666dc20248484c6",
+		"Report worker for this resource · Merchant who owns the listing": "pass a9cdfa22a0aafa2c",
+		"Report worker for this resource · Report worker for this resource": "fail 1d8cdc01ae7c97f1",
+		"Report worker for this resource · Nobody": "fail 1d8cdc01ae7c97f1",
+		"Pricing staff · Anyone": "fail d4f4fc13699b0599",
+		"Pricing staff · Merchants": "fail 11ec304be20a455d",
+		"Pricing staff · Merchant who owns the listing": "fail 11ec304be20a455d",
+		"Pricing staff · Report worker for this resource": "fail b2e308f16ffdfb17",
+		"Pricing staff · Nobody": "fail b2e308f16ffdfb17",
+		"Nobody · Anyone": "fail 8713f491891932d3",
+		"Nobody · Merchants": "fail 567c34032a15df4c",
+		"Nobody · Merchant who owns the listing": "fail 567c34032a15df4c",
+		"Nobody · Report worker for this resource": "fail fb5176c103788eee"
+	},
+	"auction-night-check": {
+		"Server read": "fail c2bc74312ff73706",
+		"Database commit": "pass 26157ced39d1cc7f"
+	},
+	"auction-night-queue": {
+		"Independent servers · Server read": "fail cf3774ebed324baa",
+		"Independent servers · Database commit": "pass 4ba2d909a22f676a",
+		"One queue · Server read": "fail e0a9720a3c6c7d0e",
+		"One queue · Database commit": "fail 57792f810f3b953a",
+		"Per auction · Server read": "fail 31a4a0e09c175305",
+		"Per auction · Database commit": "pass 0900b502db767dbf"
+	},
+	"auction-night-closing": {
+		"Any time · Server read": "fail 030fbfb5a9cebc31",
+		"Any time · Database commit": "fail 030fbfb5a9cebc31",
+		"clock < closesAt · Server read": "fail 31a4a0e09c175305",
+		"clock < closesAt · Database commit": "pass 0900b502db767dbf"
+	},
+	"last-seat-owner": {
+		"Seat ID": "fail 24dd4df6a515eae2",
+		"Seat + hold ID": "pass 376c5ee28e4c75e6"
+	},
+	"last-seat-expiry": {
+		"None": "fail 5c98a4f06485683c",
+		"clock < expiresAt": "pass 376c5ee28e4c75e6"
+	},
+	"checkout-retries-identity": {
+		"Attempt ID": "fail bc1f8d173fc29639",
+		"Customer ID": "fail e75cafb316a5811e",
+		"Purchase ID": "pass 91af3a22229e8237"
+	},
+	"checkout-retries-match": {
+		"Customer": "fail fee5860eb8030b68",
+		"Amount + customer": "pass 05552b46da5824f9"
+	},
+	"chat-catch-up-cursor": {
+		"Sent time": "fail 38a9b42b8d1d1b10",
+		"Sent time + message ID": "pass 4f1a8f34ab5a8aa6"
+	},
+	"chat-catch-up-group": {
+		"Message ID": "fail a58e04ff9a13efff",
+		"Channel": "pass 50217d35c93f7a21"
+	},
+	"chat-catch-up-ordered": {
+		"Message ID": "fail cd2fb14d82d97126",
+		"Sent time + message ID": "pass 50217d35c93f7a21"
+	},
+	"cache-eviction": {
+		"First in, first out": "pass 47a45c12eeefae38",
+		"Least recently used": "pass 829228a3570181c5"
+	},
+	"connection-pool": {
+		"2": "fail c30d6e66a86f11b8",
+		"4": "fail d951d04a47aa40cb",
+		"8": "pass 08dbf50fc8d815d0"
+	},
+	"resolver-ttl": {
+		"2": "pass f3b6bd5b38b7451b",
+		"4": "fail ccfbf9f9d80c48c8",
+		"8": "fail 4eff4ef8e760439e"
+	},
+	"weighted-dns": {
+		"0": "fail 0b4f2664b0c0902d",
+		"1": "pass 046d26647ec61274",
+		"3": "pass e59da664329e0438"
+	},
+	"chat-reconnect": {
+		"Wait for traffic": "fail b181e3836e552838",
+		"Resubscribe": "pass 7305bf784fdd0d87"
+	},
+	"location-index": {
+		"Leave offline": "fail 895133645f509c76",
+		"Reconnect index": "pass 0211336487f87ce5"
+	},
+	"search-index": {
+		"Leave offline": "fail b2d610a60727519a",
+		"Reconnect index": "pass 380610a67c145360"
+	},
+	"restore-backup": {
+		"Keep current data": "fail 9d699753eb1a23a0",
+		"Restore snapshot": "pass cc99975343daa26c"
+	},
+	"writer-failover": {
+		"Wait for primary": "fail b6e07e8596bd8e3b",
+		"Promote replica": "pass 1727453454681af4"
+	},
+	"secondary-index": {
+		"Primary only": "fail 65a1620bf25eda75",
+		"Creator index": "pass 23ed90659393d890"
+	},
+	"hot-partition": {
+		"1": "fail 7e8db2d7d9546ded",
+		"4": "pass f9608bf70b475268"
+	},
+	"embedded-store": {
+		"Remote database": "fail 980cd58915525b27",
+		"Local loopback": "pass 1b7e048f524f01ed"
+	},
+	"api-gateway": {
+		"All traffic to blog": "fail d1ba23802d4fa57a",
+		"Match endpoint": "pass 1de6defc7b37be06"
+	},
+	"firewall-rules": {
+		"Forward everything": "fail 0de0295e7be39e1b",
+		"Public routes only": "pass d6aecc6c1a1d8eee"
+	},
+	"reserved-capacity": {
+		"0": "fail 0130f0d68dbcca7a",
+		"1": "fail dae86158a37eb120",
+		"2": "pass 02e897e5c237348e",
+		"3": "fail eff675b72894a904"
+	},
+	"pod-autoscaling": {
+		"Fixed": "fail 0a4ff9915ff6b69b",
+		"Autoscale": "pass fd8d2f918b8f60bb"
+	},
+	"reporting-mirror": {
+		"Primary only": "fail e8e9dafc40b12e99",
+		"Mirrored store": "pass 67f57c646803c325"
+	},
+	"click-buffer": {
+		"Inline": "fail e8e9dafc40b12e99",
+		"Buffered": "pass e221af986a33bb52"
+	},
+	"backbone-sites": {
+		"0": "fail ecad42b82947cb26",
+		"1": "fail 7db4a3dd126e491a",
+		"2": "pass d64d7414a85c56ec",
+		"3": "pass af52f1aa4165d6a5"
+	},
+	"backbone-authority": {
+		"0": "fail 450a2a620125fa15",
+		"1": "pass ecad42b82947cb26"
+	},
+	"backbone-crew": {
+		"0": "fail 450a2a620125fa15",
+		"1": "fail f768a554585c0744",
+		"2": "fail 30576feea0b6b7d2",
+		"3": "pass c14d42d77b17a17f"
+	},
+	"objects-cache": {
+		"0": "fail 93f8a87e9dfcb8e9",
+		"8": "pass 26b842063c36b4a6",
+		"16": "pass e1d842069b1d4019",
+		"24": "pass 8d65a2bf0a888020",
+		"32": "pass 101da2bf37f90761"
+	},
+	"objects-spool": {
+		"0": "fail 93f8a87e9dfcb8e9",
+		"40": "fail 962f1950ad25a624",
+		"80": "fail 5317ace6cc7bf36d",
+		"120": "pass f37580f766497de1",
+		"160": "pass 462580f7b62dd62f"
+	},
+	"objects-replica": {
+		"0": "fail 93f8a87e9dfcb8e9",
+		"8": "fail 4d7767dc47a433a0",
+		"16": "fail 48928818493bc2e3",
+		"24": "pass d08a6d3f12fcc7b4",
+		"32": "pass 3b0daa82ca298c87"
+	},
+	"objects-uploadsFirst": {
+		"0": "fail 4d7767dc47a433a0",
+		"1": "pass 4ae7b0b4df0a9315"
+	},
+	"shards-cells": {
+		"1": "fail 0eb41e829551ffe2",
+		"2": "pass d9904bf28dc32007",
+		"3": "pass e3b84bf2abf421ad"
+	},
+	"shards-threads": {
+		"0": "fail 0eb41e829551ffe2",
+		"2": "fail e3a81e82d08f58f9",
+		"4": "pass d9904bf28dc32007",
+		"6": "pass 71164bf258ea9f82",
+		"8": "pass e3b84bf2abf421ad"
+	},
+	"shards-log": {
+		"0": "fail 0eb41e829551ffe2",
+		"64": "fail 5f771380d845c837",
+		"128": "fail da21aa8cf5f46eac",
+		"192": "pass 72c94b78d7e7853f",
+		"256": "pass 29534b78c82bfa09",
+		"320": "pass c4914b78f1da823b",
+		"384": "pass 7c074b78dd9d7f06"
+	},
+	"load-balancer-health": {
+		"Route to both servers": "fail b3039b4f07df3f73",
+		"Probe each server": "pass d742c50888707b88"
+	},
+	"shared-workers-opening": {
+		"0 · Fixed reservation · 3": "fail 07429906967eb0d7",
+		"0 · Fixed reservation · 4": "fail f8b012086f09ce75",
+		"0 · Lend idle slots · 3": "fail 07429906967eb0d7",
+		"0 · Lend idle slots · 4": "fail f8b012086f09ce75",
+		"1 · Fixed reservation · 3": "fail 925cf81f4be68e30",
+		"1 · Fixed reservation · 4": "fail 6d99a5bc4e93666d",
+		"1 · Lend idle slots · 3": "fail ac6af817eb55f0ee",
+		"1 · Lend idle slots · 4": "fail f771088432318275",
+		"2 · Fixed reservation · 3": "fail 6ba214ebc35a7040",
+		"2 · Fixed reservation · 4": "fail ee774665e78c5c33",
+		"2 · Lend idle slots · 3": "pass b4fa43d4bf8dae4f",
+		"2 · Lend idle slots · 4": "fail 8da25426b403c6ec",
+		"3 · Fixed reservation · 3": "fail d299367ec89f838b",
+		"3 · Fixed reservation · 4": "fail a1e348251948a534",
+		"3 · Lend idle slots · 3": "fail 1562dd86e5091dba",
+		"3 · Lend idle slots · 4": "fail a4d25426f9522366"
+	},
+	"shared-workers": {
+		"0 · Fixed reservation · 3": "fail 85d66056f68b951b",
+		"0 · Fixed reservation · 4": "fail d954a5c2f892b7c2",
+		"0 · Lend idle slots · 3": "fail 85d66056f68b951b",
+		"0 · Lend idle slots · 4": "fail d954a5c2f892b7c2",
+		"1 · Fixed reservation · 3": "fail 9684ddf0d173f36d",
+		"1 · Fixed reservation · 4": "fail b41d3a6c7a53aa29",
+		"1 · Lend idle slots · 3": "fail 009a5df0e4f9925f",
+		"1 · Lend idle slots · 4": "fail e84278b33cde951f",
+		"2 · Fixed reservation · 3": "fail 7622681cb0b77902",
+		"2 · Fixed reservation · 4": "fail 3aa11bb35d6c7fa2",
+		"2 · Lend idle slots · 3": "fail 35997132959d04fa",
+		"2 · Lend idle slots · 4": "pass a3b387e03eeb39ac",
+		"3 · Fixed reservation · 3": "fail dbff52dc413c0689",
+		"3 · Fixed reservation · 4": "fail 73c92f530b4b8941",
+		"3 · Lend idle slots · 3": "fail 85a1e8c3fdec3f46",
+		"3 · Lend idle slots · 4": "pass e4ed9ea004299876"
+	},
+	"remote-commit": {
+		"Acknowledge locally": "fail 91ff28d8bc1ce70f",
+		"Wait for replica": "pass 9c5a3048eeefda9c"
+	},
+	"sharded-redirect": {
+		"1": "fail f8d39f2fcc20b15b",
+		"2": "pass 232b96f7a594702e"
+	},
+	"private-render": {
+		"Leave offline": "fail 4e7378909113d3b2",
+		"Reconnect storage": "pass 44c3789025369c0b"
+	},
+	"direct-key-lookup": {
+		"Creator": "fail 3146bb4c6ac5ac66",
+		"Short code": "pass 65a1620bf25eda75"
+	},
+	"index-consistency": {
+		"Key-value": "fail 83a7bb1804ea3143",
+		"Indexed SQL": "pass 4431a7d78032e1f1"
+	},
+	"network-bandwidth": {
+		"32 · 2": "fail 4f34834413f596be",
+		"32 · 8": "fail 110a67b3c915c277",
+		"32 · 16": "fail 2601acf60386b9bb",
+		"64 · 2": "fail cb142c6f8ee022a4",
+		"64 · 8": "fail 08c90cbcd58b4bb5",
+		"64 · 16": "fail 78e3a0b592fdd5ac",
+		"128 · 2": "fail f14e9071d8b32931",
+		"128 · 8": "fail d9e1e82158d275b9",
+		"128 · 16": "pass 5b49973a715bc1f2"
+	},
+	"send-buffer": {
+		"4 · Sharp burst": "fail c6efb386b5f631cd",
+		"4 · Paced": "pass 5b49973a715bc1f2",
+		"8 · Sharp burst": "fail 57e8c0c2229fca6f",
+		"8 · Paced": "pass 0ad7e58a640e2eef",
+		"16 · Sharp burst": "pass 6fe890ecc6f44b15",
+		"16 · Paced": "pass 9c5abe306f879c9d"
+	},
+	"server-queue": {
+		"32 · 4 · 4 · 2": "fail 4a61719578613613",
+		"32 · 4 · 4 · 8": "fail 823453db5151d7b6",
+		"32 · 4 · 8 · 2": "fail bcea8ecd4aa6eba4",
+		"32 · 4 · 8 · 16": "fail 9c74c56d5ec5dc30",
+		"32 · 4 · 16 · 2": "fail ba803d8055e4825e",
+		"32 · 4 · 16 · 16": "fail 3fd492646004bf36",
+		"32 · 8 · 4 · 8": "fail 3463092a2d8befda",
+		"32 · 8 · 4 · 16": "fail 13a21d422438acbf",
+		"32 · 8 · 8 · 8": "fail 1fd0e35ed58ff5b0",
+		"32 · 8 · 16 · 2": "fail 5f7e673ff8c1d472",
+		"32 · 8 · 16 · 8": "fail 3eafd9feabb60b0d",
+		"32 · 16 · 4 · 2": "fail c878f81bffe1f099",
+		"32 · 16 · 4 · 16": "fail e0bfc4275e66140e",
+		"32 · 16 · 8 · 2": "fail 9c2cba97487ec035",
+		"32 · 16 · 8 · 16": "fail 9b483bc7db8d1a71",
+		"32 · 16 · 16 · 8": "fail 54991f3f31326afc",
+		"64 · 4 · 4 · 2": "fail db49e36ea001ece1",
+		"64 · 4 · 4 · 8": "fail abdc8dd0d626fde9",
+		"64 · 4 · 8 · 2": "fail 7624d788f611e3b2",
+		"64 · 4 · 8 · 16": "fail 2341d8fcdb5ddbcd",
+		"64 · 4 · 16 · 2": "fail a2867ea1a85e0bfb",
+		"64 · 4 · 16 · 16": "fail d341e031bfc07709",
+		"64 · 8 · 4 · 8": "fail f16de8b7941d5152",
+		"64 · 8 · 4 · 16": "fail 3484c0171c28b5e0",
+		"64 · 8 · 8 · 8": "fail 378258710ebabfb2",
+		"64 · 8 · 16 · 2": "fail 032b222b09a9fc65",
+		"64 · 8 · 16 · 8": "fail 74bffa640a2b6ab0",
+		"64 · 16 · 4 · 2": "fail d3741c69af12a014",
+		"64 · 16 · 4 · 16": "fail a8533d2ec8012813",
+		"64 · 16 · 8 · 2": "fail 29a59e9b5c2d0d98",
+		"64 · 16 · 8 · 16": "fail 3a6476faaaa4259d",
+		"64 · 16 · 16 · 8": "fail 472e0256767138af",
+		"128 · 4 · 4 · 2": "fail 2250ecd3200523c2",
+		"128 · 4 · 4 · 8": "fail 94d998e24f422024",
+		"128 · 4 · 8 · 2": "fail 608906a55fe0e913",
+		"128 · 4 · 8 · 16": "fail 06b66c49f3d99d1a",
+		"128 · 4 · 16 · 2": "fail 2d7dc107bf33c63e",
+		"128 · 4 · 16 · 16": "fail c6efb386b5f631cd",
+		"128 · 8 · 4 · 8": "fail 5889b7b51a0d5a24",
+		"128 · 8 · 4 · 16": "fail 13fcb88acc74ab72",
+		"128 · 8 · 8 · 8": "fail 5e0b26e8cab68f93",
+		"128 · 8 · 16 · 2": "fail f23b0aab144ec104",
+		"128 · 8 · 16 · 8": "fail b08e53c7edfcfbb9",
+		"128 · 16 · 4 · 2": "fail 7517d0cba7019418",
+		"128 · 16 · 4 · 16": "fail 91d2b70dec820f9b",
+		"128 · 16 · 8 · 2": "fail 455c4dbd8f67f311",
+		"128 · 16 · 8 · 16": "fail ccbae0df7d411636",
+		"128 · 16 · 16 · 8": "fail 13ccf762943ccc88"
+	},
+	"cpu-contention": {
+		"2": "fail 3fea368474bb8ba8",
+		"8": "fail 13ccf762943ccc88",
+		"16": "pass 6fe890ecc6f44b15"
+	},
+	"packet-budget": {
+		"32 · 4 · 4 · 2 · Paced": "fail 77d8d389883aa9a6",
+		"32 · 4 · 4 · 8 · Sharp burst": "fail 823453db5151d7b6",
+		"32 · 4 · 8 · 2 · Paced": "fail e2376db74cc0d34b",
+		"32 · 4 · 8 · 16 · Paced": "fail a4f14b111fe2340d",
+		"32 · 4 · 16 · 2 · Sharp burst": "fail 5bbcbfc12b345f4d",
+		"32 · 4 · 16 · 16 · Paced": "fail b8959558994d149e",
+		"32 · 8 · 4 · 8 · Paced": "fail 5cb997b718df4407",
+		"32 · 8 · 4 · 16 · Sharp burst": "fail c32afe9343f439cd",
+		"32 · 8 · 8 · 8 · Sharp burst": "fail cfc6ee0710c1b935",
+		"32 · 8 · 16 · 2 · Paced": "fail e5f26bc48879db12",
+		"32 · 8 · 16 · 8 · Sharp burst": "fail cad533f359c2cc0e",
+		"32 · 16 · 4 · 2 · Sharp burst": "fail 9677ab81c4634b45",
+		"32 · 16 · 4 · 16 · Paced": "fail a8aed73feb3f12f0",
+		"32 · 16 · 8 · 2 · Sharp burst": "fail 5f9263c56f2706be",
+		"32 · 16 · 8 · 16 · Sharp burst": "fail 5b1dfb8bec1aec64",
+		"32 · 16 · 16 · 8 · Paced": "fail 88d7aad723fb8af6",
+		"64 · 4 · 4 · 2 · Paced": "fail a24352c683c20cf6",
+		"64 · 4 · 4 · 8 · Sharp burst": "fail abdc8dd0d626fde9",
+		"64 · 4 · 8 · 2 · Paced": "fail 1d89931054a517b9",
+		"64 · 4 · 8 · 16 · Paced": "fail 7e2d6ce0b1f1d831",
+		"64 · 4 · 16 · 2 · Sharp burst": "fail ee307526492f32db",
+		"64 · 4 · 16 · 16 · Paced": "fail 567a30f570bf30ab",
+		"64 · 8 · 4 · 8 · Paced": "fail b6fd2d7aa74da4b3",
+		"64 · 8 · 4 · 16 · Sharp burst": "fail 3484c0171c28b5e0",
+		"64 · 8 · 8 · 8 · Sharp burst": "fail 378258710ebabfb2",
+		"64 · 8 · 16 · 2 · Paced": "fail 492b56be778e9627",
+		"64 · 8 · 16 · 8 · Sharp burst": "fail 74bffa640a2b6ab0",
+		"64 · 16 · 4 · 2 · Sharp burst": "fail 7bb43203391defc3",
+		"64 · 16 · 4 · 16 · Paced": "fail 8492c4ba774ae3c7",
+		"64 · 16 · 8 · 2 · Sharp burst": "fail 6dd2df39b25f5a9c",
+		"64 · 16 · 8 · 16 · Sharp burst": "pass 616ced79eee6e84f",
+		"64 · 16 · 16 · 8 · Paced": "pass a63e061d535f6599",
+		"128 · 4 · 4 · 2 · Paced": "fail 0d0dd58f53e8be2b",
+		"128 · 4 · 4 · 8 · Sharp burst": "fail 94d998e24f422024",
+		"128 · 4 · 8 · 2 · Paced": "fail 6f842439338d157a",
+		"128 · 4 · 8 · 16 · Paced": "fail 9051941a7cdc0585",
+		"128 · 4 · 16 · 2 · Sharp burst": "fail f67fd732d763a16e",
+		"128 · 4 · 16 · 16 · Paced": "pass a46ed73a07b70257",
+		"128 · 8 · 4 · 8 · Paced": "fail 51a64dcd87f2b562",
+		"128 · 8 · 4 · 16 · Sharp burst": "fail 13fcb88acc74ab72",
+		"128 · 8 · 8 · 8 · Sharp burst": "fail 5e0b26e8cab68f93",
+		"128 · 8 · 16 · 2 · Paced": "fail f59bb66b133ace13",
+		"128 · 8 · 16 · 8 · Sharp burst": "fail b08e53c7edfcfbb9",
+		"128 · 16 · 4 · 2 · Sharp burst": "fail 7eb553e5d4d01bc8",
+		"128 · 16 · 4 · 16 · Paced": "fail 2b130145d1330bca",
+		"128 · 16 · 8 · 2 · Sharp burst": "fail d1f5a6af420a55ae",
+		"128 · 16 · 8 · 16 · Sharp burst": "fail 6377b8f82b7d6611",
+		"128 · 16 · 16 · 8 · Paced": "pass ae5b2541c1b0b751"
+	},
+	"ingress-rate-limit": {
+		"2": "fail 6fb2d419544878f5",
+		"4": "pass d7db5acb36c9c3af",
+		"6": "pass 4a26f49b005f8bc1",
+		"Unlimited": "fail 73c94a96c9f247c3"
+	},
+	"feed-fanout": {
+		"Assemble on read": "fail 6fac305ab4ed019b",
+		"Fan out on write": "pass 6b74b54cbccc098f"
+	},
+	"health-telemetry": {
+		"Leave offline": "fail a3b1cd7cb3dacdc4",
+		"Reconnect collector path": "pass 58b9cd7c78947180"
+	},
+	"late-audit": {
+		"Shared queue": "fail c1cde3e51e83ad58",
+		"8 seconds": "fail 96cfb2b500a8ed4c",
+		"20 seconds": "pass a537b2b511c89311"
+	},
+	"kafka-partition-key": {
+		"Constant": "fail 901bef927308d6b3",
+		"By user": "pass 257bef92f205f4b4"
+	},
+	"cassandra-partition-key": {
+		"Event ID": "fail 901bef927308d6b3",
+		"User ID": "pass 22dfef92ee12877d"
+	},
+	"three-tier-blog": {
+		"Index newest posts by author": "fail d8780297ce839473",
+		"No author index": "pass 640768ca3faaa53d"
+	},
+	"blog-schema-design": {
+		"PostgreSQL tables · No author index · Browse": "fail 63055aa69781e566",
+		"PostgreSQL tables · No author index · Read surge": "fail 45e78bcf89f150df",
+		"PostgreSQL tables · No author index · Small blog import": "pass 640768ca3faaa53d",
+		"PostgreSQL tables · Index newest posts by author · Browse": "pass c355bfb9c8150d9b",
+		"PostgreSQL tables · Index newest posts by author · Read surge": "fail a406b2aea36999c1",
+		"PostgreSQL tables · Index newest posts by author · Small blog import": "fail d8780297ce839473",
+		"MongoDB references · No author index · Browse": "fail 1b4fd3c9c5c6f452",
+		"MongoDB references · No author index · Read surge": "fail b20665be1b5a642f",
+		"MongoDB references · No author index · Small blog import": "pass bde80a95efab7e2d",
+		"MongoDB references · Index newest posts by author · Browse": "pass 2a09a4a1a172d642",
+		"MongoDB references · Index newest posts by author · Read surge": "fail 34fc1ef42151ae74",
+		"MongoDB references · Index newest posts by author · Small blog import": "fail 50b691db9e75071f",
+		"MongoDB embedded author · No author index · Browse": "fail bb52896305195262",
+		"MongoDB embedded author · No author index · Read surge": "fail f3cb0c6c9b04a801",
+		"MongoDB embedded author · No author index · Small blog import": "pass 58dcc8270879db74",
+		"MongoDB embedded author · Index newest posts by author · Browse": "pass e3e43ba7e17c2ed0",
+		"MongoDB embedded author · Index newest posts by author · Read surge": "pass 6d926a0f8dd67283",
+		"MongoDB embedded author · Index newest posts by author · Small blog import": "fail 7884308b8a0fea5a"
+	},
+	"blog-author-rename": {
+		"PostgreSQL tables · No author index · Update copies in background": "fail 080da22722c0c062",
+		"PostgreSQL tables · No author index · Wait for copies": "fail 080da22722c0c062",
+		"PostgreSQL tables · Index newest posts by author · Update copies in background": "pass dc72d97f6bd73ea9",
+		"PostgreSQL tables · Index newest posts by author · Wait for copies": "pass dc72d97f6bd73ea9",
+		"MongoDB references · No author index · Update copies in background": "fail 28bcc87e3319a17d",
+		"MongoDB references · No author index · Wait for copies": "fail 28bcc87e3319a17d",
+		"MongoDB references · Index newest posts by author · Update copies in background": "pass d8d3b5992cde3e0c",
+		"MongoDB references · Index newest posts by author · Wait for copies": "pass d8d3b5992cde3e0c",
+		"MongoDB embedded author · No author index · Update copies in background": "fail 5c52b842c0d1a064",
+		"MongoDB embedded author · No author index · Wait for copies": "fail 4ab6393700f4c050",
+		"MongoDB embedded author · Index newest posts by author · Update copies in background": "fail 760b3245935c2b0d",
+		"MongoDB embedded author · Index newest posts by author · Wait for copies": "fail 70ed72c120b40bb1"
+	},
+	"service-growth": {
+		"Private installation · Launch together": "fail 23206cf2af11c909",
+		"Private installation · Feed first": "fail 23206cf2af11c909",
+		"Connect public fiber · Launch together": "pass d86bef83f32e2047",
+		"Connect public fiber · Feed first": "pass 6b5f4bfe2a21cc9f"
+	},
+	"graceful-drain": {
+		"Terminate immediately": "fail c00128c1f86db6ae",
+		"Drain outstanding work": "pass 7c2d654df998a63b"
+	}
+}

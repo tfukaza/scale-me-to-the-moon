@@ -1,10 +1,10 @@
 import { expect, it } from 'vitest';
-import { newGradWorkshops } from '../catalog';
+import { guidedWorkshops } from '../workshop-progress';
 import { workshopExercises } from '../workshop-exercises';
 import { workshopLessons } from '../workshop-lessons';
 
 it('gives every lesson in every listed New Grad workshop an interactive comparison', () => {
-	for (const { id } of newGradWorkshops) {
+	for (const id of guidedWorkshops) {
 		const lessons = workshopLessons[id] ?? [];
 		const exercises = workshopExercises[id] ?? [];
 		expect(lessons.length, id).toBeGreaterThan(0);

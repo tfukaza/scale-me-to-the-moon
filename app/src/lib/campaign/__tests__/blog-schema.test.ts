@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { blogCopyOptions, blogIndexOptions, blogInterval, blogLayouts, blogSimulation } from '../blog-schema';
 import { blogJobCosts, blogWorkloads } from '../blog-workloads';
-import { missionById } from '../catalog';
+import { modelMission } from './model-run';
 import { initialSettings, measure, SimulationRun, type Settings } from '../runtime';
 
 const [tables, references, embedded] = blogLayouts;
@@ -9,7 +9,7 @@ const [scan, indexed] = blogIndexOptions;
 const [background, wait] = blogCopyOptions;
 
 function run(id: string, settings: Settings) {
-	const mission = missionById.get(id)!;
+	const mission = modelMission(id);
 	return measure(mission, { ...initialSettings(mission), ...settings });
 }
 

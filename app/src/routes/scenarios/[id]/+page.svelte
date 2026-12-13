@@ -1,9 +1,8 @@
 <script lang="ts">
 	import WorkshopGame from '$lib/campaign/WorkshopGame.svelte';
-	import { missionById } from '$lib/campaign/catalog';
-	import { drillById } from '$lib/redundancy/scenarios';
+	import { requireInstalledProfile } from '$lib/campaign/installed-profiles';
 	let {data}=$props();
-	const mission=$derived(missionById.get(data.id) ?? drillById.get(data.id)!);
+	const mission=$derived(requireInstalledProfile(data.id).goal);
 </script>
 <svelte:head><title>{mission.title} · Scale Me to the Moon</title></svelte:head>
 {#key mission.id}

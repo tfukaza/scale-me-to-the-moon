@@ -1,0 +1,754 @@
+{
+	"link-exchange | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Launch waves passed": 1
+		},
+		"digest": "9515067c6dc3ddda"
+	},
+	"link-exchange | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Launch waves passed": 1
+		},
+		"digest": "9515067c6dc3ddda"
+	},
+	"clickstream | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Demand profiles passed": 0,
+			"Installed lease ($/hr)": 21
+		},
+		"digest": "dc33358c0694baa9"
+	},
+	"clickstream | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Demand profiles passed": 0,
+			"Installed lease ($/hr)": 21
+		},
+		"digest": "dc33358c0694baa9"
+	},
+	"kubernetes-capacity | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Render jobs finished": 48,
+			"Ready web Pods": 2,
+			"Ready render Pods": 1,
+			"Pending Pods": 2,
+			"Web requests served": 5992,
+			"Cluster cost": 0,
+			"Serving updated Pods": 0
+		},
+		"digest": "918adca35bdddd63"
+	},
+	"kubernetes-capacity | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Render jobs finished": 48,
+			"Ready web Pods": 2,
+			"Ready render Pods": 1,
+			"Pending Pods": 2,
+			"Web requests served": 5992,
+			"Cluster cost": 0,
+			"Serving updated Pods": 0
+		},
+		"digest": "918adca35bdddd63"
+	},
+	"kubernetes-labels | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Render jobs finished": 48,
+			"Ready web Pods": 3,
+			"Ready render Pods": 1,
+			"Pending Pods": 1,
+			"Web requests served": 6874,
+			"Cluster cost": 24,
+			"Serving updated Pods": 0
+		},
+		"digest": "3f07f0fafe11b236"
+	},
+	"kubernetes-labels | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Render jobs finished": 48,
+			"Ready web Pods": 3,
+			"Ready render Pods": 1,
+			"Pending Pods": 1,
+			"Web requests served": 6874,
+			"Cluster cost": 24,
+			"Serving updated Pods": 0
+		},
+		"digest": "3f07f0fafe11b236"
+	},
+	"kubernetes-taints | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Render jobs finished": 48,
+			"Ready web Pods": 2,
+			"Ready render Pods": 1,
+			"Pending Pods": 2,
+			"Web requests served": 5992,
+			"Cluster cost": 24,
+			"Serving updated Pods": 0
+		},
+		"digest": "5445cbf687c5e377"
+	},
+	"kubernetes-taints | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Render jobs finished": 48,
+			"Ready web Pods": 2,
+			"Ready render Pods": 1,
+			"Pending Pods": 2,
+			"Web requests served": 5992,
+			"Cluster cost": 24,
+			"Serving updated Pods": 0
+		},
+		"digest": "5445cbf687c5e377"
+	},
+	"kubernetes-cloud | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Render jobs finished": 48,
+			"Ready web Pods": 2,
+			"Ready render Pods": 1,
+			"Pending Pods": 2,
+			"Web requests served": 5992,
+			"Cluster cost": 0,
+			"Serving updated Pods": 0
+		},
+		"digest": "918adca35bdddd63"
+	},
+	"kubernetes-cloud | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Render jobs finished": 48,
+			"Ready web Pods": 2,
+			"Ready render Pods": 1,
+			"Pending Pods": 2,
+			"Web requests served": 5992,
+			"Cluster cost": 0,
+			"Serving updated Pods": 0
+		},
+		"digest": "918adca35bdddd63"
+	},
+	"kubernetes-recovery | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Render jobs finished": 51,
+			"Ready web Pods": 2,
+			"Ready render Pods": 1,
+			"Pending Pods": 2,
+			"Web requests served": 6139,
+			"Cluster cost": 24,
+			"Serving updated Pods": 0
+		},
+		"digest": "94152abf4911ab48"
+	},
+	"kubernetes-recovery | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Render jobs finished": 51,
+			"Ready web Pods": 2,
+			"Ready render Pods": 1,
+			"Pending Pods": 2,
+			"Web requests served": 6139,
+			"Cluster cost": 24,
+			"Serving updated Pods": 0
+		},
+		"digest": "94152abf4911ab48"
+	},
+	"kubernetes-rollout | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Render jobs finished": 48,
+			"Ready web Pods": 3,
+			"Ready render Pods": 1,
+			"Pending Pods": 0,
+			"Web requests served": 6874,
+			"Cluster cost": 24,
+			"Serving updated Pods": 0
+		},
+		"digest": "bd27efc6ec9173fa"
+	},
+	"kubernetes-rollout | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Render jobs finished": 48,
+			"Ready web Pods": 3,
+			"Ready render Pods": 1,
+			"Pending Pods": 0,
+			"Web requests served": 6874,
+			"Cluster cost": 24,
+			"Serving updated Pods": 0
+		},
+		"digest": "bd27efc6ec9173fa"
+	},
+	"backbone | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Readers resolving the name (%)": 62.35194585448392,
+			"Feed pages served on arrival (%)": 57.36040609137056,
+			"Hourly cost": 0,
+			"Feed pages served on arrival blackout (s)": 22,
+			"Customer promises met": 0
+		},
+		"digest": "e92e578c6d920f09"
+	},
+	"backbone | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Readers resolving the name (%)": 61.246840775063184,
+			"Feed pages served on arrival (%)": 56.27632687447346,
+			"Hourly cost": 0,
+			"Feed pages served on arrival blackout (s)": 22,
+			"Customer promises met": 0
+		},
+		"digest": "62e95a965cb28c24"
+	},
+	"objects | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Downloads served on arrival (%)": 77.91878172588832,
+			"Uploads placed by close (%)": 58.63636363636363,
+			"Hourly cost": 0,
+			"Customer promises met": 0
+		},
+		"digest": "4fafbdaf175d88a3"
+	},
+	"objects | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Downloads served on arrival (%)": 77.92754844144903,
+			"Uploads placed by close (%)": 57.77777777777778,
+			"Hourly cost": 0,
+			"Customer promises met": 0
+		},
+		"digest": "e52f2eaca21c1652"
+	},
+	"shards | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Clicks accepted on arrival (%)": 74.32835820895522,
+			"Clicks counted by close (%)": 74.32835820895522,
+			"Hourly cost": 12,
+			"Customer promises met": 0
+		},
+		"digest": "d2284a2cd416b41a"
+	},
+	"shards | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Clicks accepted on arrival (%)": 74.22222222222223,
+			"Clicks counted by close (%)": 74.22222222222223,
+			"Hourly cost": 12,
+			"Customer promises met": 0
+		},
+		"digest": "c8827fadbc532e46"
+	},
+	"photo-wire | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Downloads served on arrival (%)": 57.36040609137056,
+			"Uploads placed by close (%)": 63.63636363636363,
+			"Readers resolving the photo desk (%)": 62.35194585448392,
+			"Hourly cost": 0,
+			"Downloads served on arrival blackout (s)": 22,
+			"Customer promises met": 0
+		},
+		"digest": "45996cb07969490d"
+	},
+	"photo-wire | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Downloads served on arrival (%)": 56.27632687447346,
+			"Uploads placed by close (%)": 63.111111111111114,
+			"Readers resolving the photo desk (%)": 61.246840775063184,
+			"Hourly cost": 0,
+			"Downloads served on arrival blackout (s)": 22,
+			"Customer promises met": 0
+		},
+		"digest": "e2fe19521ca0fec3"
+	},
+	"resolver-ttl | - | starter | 7143": {
+		"passed": false,
+		"metrics": {},
+		"digest": "3b142b8c80b720a7"
+	},
+	"resolver-ttl | - | starter | 4919": {
+		"passed": false,
+		"metrics": {},
+		"digest": "3b142b8c80b720a7"
+	},
+	"weighted-dns | - | starter | 7143": {
+		"passed": false,
+		"metrics": {},
+		"digest": "0b99610cdd36f3c9"
+	},
+	"weighted-dns | - | starter | 4919": {
+		"passed": false,
+		"metrics": {},
+		"digest": "0b99610cdd36f3c9"
+	},
+	"restore-backup | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Recovered chat messages": 0,
+			"Indexed location version": 2,
+			"Distinct URLs indexed": 0,
+			"Headline restored": 0,
+			"Available promoted writer": 0
+		},
+		"digest": "73ae678032d7f342"
+	},
+	"restore-backup | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Recovered chat messages": 0,
+			"Indexed location version": 2,
+			"Distinct URLs indexed": 0,
+			"Headline restored": 0,
+			"Available promoted writer": 0
+		},
+		"digest": "73ae678032d7f342"
+	},
+	"writer-failover | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Recovered chat messages": 0,
+			"Indexed location version": 1,
+			"Distinct URLs indexed": 0,
+			"Headline restored": 1,
+			"Available promoted writer": 0
+		},
+		"digest": "3f4891165dec44a0"
+	},
+	"writer-failover | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Recovered chat messages": 0,
+			"Indexed location version": 1,
+			"Distinct URLs indexed": 0,
+			"Headline restored": 1,
+			"Available promoted writer": 0
+		},
+		"digest": "3f4891165dec44a0"
+	},
+	"secondary-index | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"On-time creator pages (%)": 0,
+			"On-time redirects (%)": 100,
+			"Stale creator pages": 0,
+			"Immediate redirects correct": 0,
+			"Partitions read per redirect": 1,
+			"Hourly cost": 12
+		},
+		"digest": "eb6a916f9a396168"
+	},
+	"secondary-index | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"On-time creator pages (%)": 0,
+			"On-time redirects (%)": 100,
+			"Stale creator pages": 0,
+			"Immediate redirects correct": 0,
+			"Partitions read per redirect": 1,
+			"Hourly cost": 12
+		},
+		"digest": "eb6a916f9a396168"
+	},
+	"hot-partition | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"On-time creator pages (%)": 15,
+			"On-time redirects (%)": 77.5,
+			"Stale creator pages": 0,
+			"Immediate redirects correct": 0,
+			"Partitions read per redirect": 1,
+			"Hourly cost": 15
+		},
+		"digest": "33b239bf8c41af31"
+	},
+	"hot-partition | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"On-time creator pages (%)": 15,
+			"On-time redirects (%)": 77.5,
+			"Stale creator pages": 0,
+			"Immediate redirects correct": 0,
+			"Partitions read per redirect": 1,
+			"Hourly cost": 15
+		},
+		"digest": "33b239bf8c41af31"
+	},
+	"pod-autoscaling | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Render jobs finished": 19,
+			"Ready web Pods": 1,
+			"Ready render Pods": 1,
+			"Pending Pods": 0,
+			"Web requests served": 2130,
+			"Cluster cost": 12.4,
+			"Serving updated Pods": 0
+		},
+		"digest": "8c3b9e31fce7e701"
+	},
+	"pod-autoscaling | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Render jobs finished": 19,
+			"Ready web Pods": 1,
+			"Ready render Pods": 1,
+			"Pending Pods": 0,
+			"Web requests served": 2130,
+			"Cluster cost": 12.4,
+			"Serving updated Pods": 0
+		},
+		"digest": "8c3b9e31fce7e701"
+	},
+	"reporting-mirror | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Timely redirects (%)": 73.88888888888889,
+			"Clicks counted by close (%)": 73.88888888888889
+		},
+		"digest": "5c87b801fa4fa6e0"
+	},
+	"reporting-mirror | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Timely redirects (%)": 73.88888888888889,
+			"Clicks counted by close (%)": 73.88888888888889
+		},
+		"digest": "5c87b801fa4fa6e0"
+	},
+	"click-buffer | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Timely redirects (%)": 73.88888888888889,
+			"Clicks counted by close (%)": 73.88888888888889
+		},
+		"digest": "5c87b801fa4fa6e0"
+	},
+	"click-buffer | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Timely redirects (%)": 73.88888888888889,
+			"Clicks counted by close (%)": 73.88888888888889
+		},
+		"digest": "5c87b801fa4fa6e0"
+	},
+	"backbone-sites | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Readers resolving the name (%)": 100,
+			"Feed pages served on arrival (%)": 57.36040609137056,
+			"Hourly cost": 5,
+			"Feed pages served on arrival blackout (s)": 22,
+			"Customer promises met": 0
+		},
+		"digest": "4096dc636852b504"
+	},
+	"backbone-sites | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Readers resolving the name (%)": 100,
+			"Feed pages served on arrival (%)": 56.27632687447346,
+			"Hourly cost": 5,
+			"Feed pages served on arrival blackout (s)": 22,
+			"Customer promises met": 0
+		},
+		"digest": "3b2d281b79d1ec4f"
+	},
+	"backbone-authority | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Readers resolving the name (%)": 62.35194585448392,
+			"Feed pages served on arrival (%)": 57.36040609137056,
+			"Hourly cost": 0,
+			"Feed pages served on arrival blackout (s)": 22,
+			"Customer promises met": 0
+		},
+		"digest": "e92e578c6d920f09"
+	},
+	"backbone-authority | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Readers resolving the name (%)": 61.246840775063184,
+			"Feed pages served on arrival (%)": 56.27632687447346,
+			"Hourly cost": 0,
+			"Feed pages served on arrival blackout (s)": 22,
+			"Customer promises met": 0
+		},
+		"digest": "62e95a965cb28c24"
+	},
+	"backbone-crew | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Readers resolving the name (%)": 62.35194585448392,
+			"Feed pages served on arrival (%)": 57.36040609137056,
+			"Hourly cost": 0,
+			"Feed pages served on arrival blackout (s)": 22,
+			"Customer promises met": 0
+		},
+		"digest": "e92e578c6d920f09"
+	},
+	"backbone-crew | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Readers resolving the name (%)": 61.246840775063184,
+			"Feed pages served on arrival (%)": 56.27632687447346,
+			"Hourly cost": 0,
+			"Feed pages served on arrival blackout (s)": 22,
+			"Customer promises met": 0
+		},
+		"digest": "62e95a965cb28c24"
+	},
+	"objects-cache | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Downloads served on arrival (%)": 77.91878172588832,
+			"Uploads placed by close (%)": 58.63636363636363,
+			"Hourly cost": 0,
+			"Customer promises met": 0
+		},
+		"digest": "4fafbdaf175d88a3"
+	},
+	"objects-cache | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Downloads served on arrival (%)": 77.92754844144903,
+			"Uploads placed by close (%)": 57.77777777777778,
+			"Hourly cost": 0,
+			"Customer promises met": 0
+		},
+		"digest": "e52f2eaca21c1652"
+	},
+	"objects-spool | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Downloads served on arrival (%)": 77.91878172588832,
+			"Uploads placed by close (%)": 58.63636363636363,
+			"Hourly cost": 0,
+			"Customer promises met": 0
+		},
+		"digest": "4fafbdaf175d88a3"
+	},
+	"objects-spool | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Downloads served on arrival (%)": 77.92754844144903,
+			"Uploads placed by close (%)": 57.77777777777778,
+			"Hourly cost": 0,
+			"Customer promises met": 0
+		},
+		"digest": "e52f2eaca21c1652"
+	},
+	"objects-replica | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Downloads served on arrival (%)": 77.91878172588832,
+			"Uploads placed by close (%)": 58.63636363636363,
+			"Hourly cost": 0,
+			"Customer promises met": 0
+		},
+		"digest": "4fafbdaf175d88a3"
+	},
+	"objects-replica | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Downloads served on arrival (%)": 77.92754844144903,
+			"Uploads placed by close (%)": 57.77777777777778,
+			"Hourly cost": 0,
+			"Customer promises met": 0
+		},
+		"digest": "e52f2eaca21c1652"
+	},
+	"objects-uploadsFirst | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Downloads served on arrival (%)": 85.36379018612521,
+			"Uploads placed by close (%)": 79.0909090909091,
+			"Hourly cost": 5,
+			"Customer promises met": 0
+		},
+		"digest": "ff28fa47e364efdb"
+	},
+	"objects-uploadsFirst | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Downloads served on arrival (%)": 85.34119629317607,
+			"Uploads placed by close (%)": 79.11111111111111,
+			"Hourly cost": 5,
+			"Customer promises met": 0
+		},
+		"digest": "031f9581313a1719"
+	},
+	"shards-cells | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Clicks accepted on arrival (%)": 74.32835820895522,
+			"Clicks counted by close (%)": 74.32835820895522,
+			"Hourly cost": 12,
+			"Customer promises met": 0
+		},
+		"digest": "d2284a2cd416b41a"
+	},
+	"shards-cells | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Clicks accepted on arrival (%)": 74.22222222222223,
+			"Clicks counted by close (%)": 74.22222222222223,
+			"Hourly cost": 12,
+			"Customer promises met": 0
+		},
+		"digest": "c8827fadbc532e46"
+	},
+	"shards-threads | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Clicks accepted on arrival (%)": 74.32835820895522,
+			"Clicks counted by close (%)": 74.32835820895522,
+			"Hourly cost": 12,
+			"Customer promises met": 0
+		},
+		"digest": "d2284a2cd416b41a"
+	},
+	"shards-threads | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Clicks accepted on arrival (%)": 74.22222222222223,
+			"Clicks counted by close (%)": 74.22222222222223,
+			"Hourly cost": 12,
+			"Customer promises met": 0
+		},
+		"digest": "c8827fadbc532e46"
+	},
+	"shards-log | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Clicks accepted on arrival (%)": 74.32835820895522,
+			"Clicks counted by close (%)": 74.32835820895522,
+			"Hourly cost": 12,
+			"Customer promises met": 0
+		},
+		"digest": "d2284a2cd416b41a"
+	},
+	"shards-log | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Clicks accepted on arrival (%)": 74.22222222222223,
+			"Clicks counted by close (%)": 74.22222222222223,
+			"Hourly cost": 12,
+			"Customer promises met": 0
+		},
+		"digest": "c8827fadbc532e46"
+	},
+	"sharded-redirect | - | starter | 7143": {
+		"passed": false,
+		"metrics": {},
+		"digest": "7c2de57ceaade4dd"
+	},
+	"sharded-redirect | - | starter | 4919": {
+		"passed": false,
+		"metrics": {},
+		"digest": "7c2de57ceaade4dd"
+	},
+	"direct-key-lookup | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"On-time creator pages (%)": 0,
+			"On-time redirects (%)": 0,
+			"Stale creator pages": 0,
+			"Immediate redirects correct": 0,
+			"Partitions read per redirect": 4,
+			"Hourly cost": 12
+		},
+		"digest": "c113f69a453ba8a7"
+	},
+	"direct-key-lookup | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"On-time creator pages (%)": 0,
+			"On-time redirects (%)": 0,
+			"Stale creator pages": 0,
+			"Immediate redirects correct": 0,
+			"Partitions read per redirect": 4,
+			"Hourly cost": 12
+		},
+		"digest": "c113f69a453ba8a7"
+	},
+	"index-consistency | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"On-time creator pages (%)": 100,
+			"On-time redirects (%)": 99.68847352024922,
+			"Stale creator pages": 0,
+			"Immediate redirects correct": 0,
+			"Partitions read per redirect": 1,
+			"Hourly cost": 15
+		},
+		"digest": "a5a025ee0d5d3c74"
+	},
+	"index-consistency | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"On-time creator pages (%)": 100,
+			"On-time redirects (%)": 99.68847352024922,
+			"Stale creator pages": 0,
+			"Immediate redirects correct": 0,
+			"Partitions read per redirect": 1,
+			"Hourly cost": 15
+		},
+		"digest": "a5a025ee0d5d3c74"
+	},
+	"health-telemetry | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Health reports received": 0
+		},
+		"digest": "2daa7509b85f14fa"
+	},
+	"health-telemetry | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Health reports received": 0
+		},
+		"digest": "2daa7509b85f14fa"
+	},
+	"site-loss | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Installed lease ($/hr)": 24,
+			"Qualified fault cases (%)": 0
+		},
+		"digest": "a927376a42f65b91"
+	},
+	"site-loss | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Installed lease ($/hr)": 24,
+			"Qualified fault cases (%)": 0
+		},
+		"digest": "a927376a42f65b91"
+	},
+	"service-ha | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Installed lease ($/hr)": 24,
+			"Qualified fault cases (%)": 0
+		},
+		"digest": "9e08c61b1b6a1f80"
+	},
+	"service-ha | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Installed lease ($/hr)": 24,
+			"Qualified fault cases (%)": 0
+		},
+		"digest": "9e08c61b1b6a1f80"
+	}
+}

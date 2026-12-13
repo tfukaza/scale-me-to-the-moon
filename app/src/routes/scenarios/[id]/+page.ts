@@ -1,14 +1,13 @@
 import { rankChapterLocation } from '$lib/campaign/rank-chapters';
 import { chapterLocation } from '$lib/campaign/chapters';
-import { drillById } from '$lib/redundancy/scenarios';
 import { requireAvailableTier, requireStandaloneLevel } from '$lib/campaign/availability';
 import { error, redirect } from '@sveltejs/kit';
-import { missionById } from '$lib/campaign/catalog';
+import { installedProfiles } from '$lib/campaign/installed-profiles';
 import type { PageLoad } from './$types';
 export const load: PageLoad = ({ params, url }) => {
 	const chapter = chapterLocation(params.id);
 	if (chapter) redirect(307, chapter.href);
-	const scenario = missionById.get(params.id) ?? drillById.get(params.id);
+	const scenario = installedProfiles.get(params.id)?.goal;
 	if (!scenario) error(404, 'Unknown scenario');
 	requireAvailableTier(scenario.tier);
 	const ranked=rankChapterLocation(scenario.tier,params.id);

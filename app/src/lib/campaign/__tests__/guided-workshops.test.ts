@@ -1,6 +1,5 @@
 import { expect, it } from 'vitest';
 import { cacheLiveGoals, cacheResultGoals, cacheTuningComplete, cacheWorkshopPassed, connectedCache } from '../cache-walkthrough';
-import { GuestbookWorkshop, workshopSignature } from '../guestbook-workshop';
 import { matchingReply } from '../../factory/http-service';
 import { RenderFarm, type Policy } from '../../factory/video';
 import { forecastFactory, measureFactory } from '../../factory/engine';
@@ -59,51 +58,6 @@ it('teaches a cold miss, an author-routing failure, and the longest viable lifet
 	expect(cacheTuningComplete({ 2: short }, 2)).toBe(false);
 	expect(cacheTuningComplete({ 4: middle, 2: short }, 4)).toBe(false);
 	expect(cacheTuningComplete({ 4: middle, 2: short }, 2)).toBe(true);
-});
-
-it('checks a delivered acknowledgement and matching client readback in each storage layout', () => {
-	const remote = new GuestbookWorkshop('remote');
-	remote.readBack();
-	expect(remote.snapshot().read).toBeUndefined();
-	remote.sign();
-	expect(remote.snapshot().signed).toBe(false);
-	remote.advance(1000);
-	remote.readBack();
-	remote.advance(1000);
-	expect(remote.snapshot()).toMatchObject({ verified: true, passed: false, servers: 1 });
-	expect(remote.snapshot().read?.hops).toContain('Database');
-
-	const closed = new GuestbookWorkshop('closed');
-	closed.sign();
-	closed.advance(1000);
-	closed.readBack();
-	expect(closed.snapshot()).toMatchObject({ signed: false, verified: false, passed: false, write: { status: 503 } });
-	expect(closed.snapshot().read).toBeUndefined();
-	expect(closed.service.entries).toBe(1);
-	const board = closed.service.board;
-	const host = board.nodes.find(node => node.kind === 'app')!;
-	expect(host.modules).toMatchObject([{ art: 'sqlite', status: 'File closed' }]);
-	expect(closed.openFile()).toBe(true);
-	expect(closed.service.board).toBe(board);
-	expect(host.modules).toMatchObject([{ art: 'sqlite', status: 'File open' }]);
-	closed.sign();
-	closed.advance(1000);
-	closed.readBack();
-	closed.advance(1000);
-	expect(closed.snapshot()).toMatchObject({ signed: true, verified: true, passed: true, servers: 0 });
-
-	const local = new GuestbookWorkshop('local', true);
-	expect(local.snapshot()).toMatchObject({ signed: true, verified: false, passed: false, servers: 0 });
-	local.readBack();
-	local.advance(1000);
-	expect(local.snapshot()).toMatchObject({
-		verified: true, passed: true,
-		read: { record: workshopSignature, hops: ['Client', 'Web app', 'Client'] },
-	});
-	expect(new GuestbookWorkshop('local', true, true).snapshot()).toEqual(local.snapshot());
-	const unknown = local.service.request({ path: '/posts', method: 'GET', key: 'different-signature' });
-	local.advance(1000);
-	expect(matchingReply(unknown)).toBe(false);
 });
 
 it.each<[number, Policy, number]>([

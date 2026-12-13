@@ -1,23 +1,15 @@
 import { lastChapterLink } from './chapter-progress';
-import { newGradWorkshops } from './catalog';
-import { gradedKey, read, write } from './progress';
-import type { Mission } from './runtime';
+import { write } from './progress';
 
-export function workshopPassed(mission: Mission) {
-	return read(gradedKey('exercise:' + mission.id, 'passed', mission.gradingVersion)) === '1';
-}
+/** The New Grad goals that have a guided walkthrough. */
+export const guidedWorkshops = ['primary-capacity', 'redis-hot-key', 'cache-eviction', 'worker-capacity', 'embedded-store'] as const;
 
-export function rememberWorkshopProgress(mission: Mission) {
-	if (!newGradWorkshops.some(workshop => workshop.id === mission.id)) return;
+export function rememberWorkshopProgress(mission: { readonly id: string }) {
+	if (!guidedWorkshops.some(id => id === mission.id)) return;
 	write('last-workshop', mission.id);
 	try { localStorage.setItem('moon-last-workshop', 'campaign'); } catch { /* Session-only progress. */ }
 }
 
 export function resumeWorkshopLink() {
 	return lastChapterLink();
-}
-
-export function resumeWorkshop() {
-	const last = read('last-workshop');
-	return newGradWorkshops.find(mission => mission.id === last);
 }

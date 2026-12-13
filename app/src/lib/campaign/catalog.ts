@@ -1,6 +1,6 @@
 import { stackNames } from '../technologies';
 import { transferRecipes } from './depth-transfer-catalog';
-import { compile, type Experiment } from './experiment';
+import type { Experiment } from './experiment';
 import { models } from './models';
 import { cacheStaleLimit } from './cache-walkthrough';
 import type { Dial, ScheduledAction, Settings, Target, Tier } from './runtime';
@@ -376,30 +376,3 @@ recipes.push(
 		[goal('In-flight replies lost',0,true),goal('Ready instances',2),goal('Instances remaining',2,true)],{},
 		[event(7,'add'),event(7,'add'),event(30,'remove')]), observations:['Lease credits']},
 );
-const regraded = new Set([
-	'the-night-shift-policy', 'checkout-retries-identity', 'checkout-retries-match', 'last-seat-owner',
-	'last-seat-expiry', 'chat-catch-up-cursor', 'chat-catch-up-group', 'chat-catch-up-ordered',
-	'network-bandwidth', 'server-queue', 'cpu-contention', 'resolver-ttl', 'writer-failover',
-	'kafka-replay', 'cassandra-quorum', 'index-consistency', 'kubernetes-recovery', 'kubernetes-rollout',
-	'load-balancer-health', 'shared-workers', 'buffer-admission', 'async-receipt', 'worker-ack', 'dead-letters',
-	'edge-cdn', 'firewall-rules', 'send-buffer', 'three-tier-blog', 'auction-night-check', 'auction-night-queue', 'auction-night-closing',
-	'redis-hot-key', 'primary-capacity', 'embedded-store',
-]);
-const regradedAgain = new Set(['network-bandwidth','server-queue','cpu-contention','shared-workers']);
-// The packet, serving-path and remote-commit lessons now measure delivery on installed links.
-const changedDelivery = new Set(['api-gateway', 'backbone', 'photo-wire', 'remote-commit']);
-// The request path now runs each exposure on one worker thread in arrival order instead of sharing threads.
-const fifoThreads = new Set(['network-bandwidth', 'send-buffer', 'server-queue', 'cpu-contention', 'packet-budget']);
-const nativeServiceModels = new Set(['guestbook','databaseStack','edgeRouting','httpIngress','burst']);
-export const missions = recipes.map(recipe => {
-	const previous = (recipe.gradingVersion ?? 1) + (regradedAgain.has(recipe.id) ? 2 : Number(regraded.has(recipe.id)));
-	const current = previous + Number(changedDelivery.has(recipe.id)) + Number(fifoThreads.has(recipe.id));
-	if (typeof recipe.model === 'string' && nativeServiceModels.has(recipe.model))
-		return compile({ ...recipe, gradingVersion: current + 1,
-			measurementVersion: (recipe.measurementVersion ?? previous) + Number(changedDelivery.has(recipe.id)) + 1 }, models);
-	if (changedDelivery.has(recipe.id))
-		return compile({ ...recipe, gradingVersion: current, measurementVersion: (recipe.measurementVersion ?? previous) + 1 }, models);
-	return compile(regraded.has(recipe.id) ? { ...recipe, gradingVersion: previous } : recipe, models);
-});
-export const missionById = new Map(missions.map(m => [m.id,m]));
-export const newGradWorkshops = ['primary-capacity', 'redis-hot-key', 'cache-eviction', 'worker-capacity', 'embedded-store'].map(id => missionById.get(id)!);

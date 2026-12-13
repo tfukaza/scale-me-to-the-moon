@@ -1,0 +1,192 @@
+{
+	"backbone | 7143": {
+		"result": {
+			"scores": [
+				62.35194585448392,
+				57.36040609137056
+			],
+			"achieved": [
+				737,
+				678
+			],
+			"offered": [
+				1182,
+				1182
+			],
+			"cost": 0,
+			"continuity": [
+				{
+					"promise": 1,
+					"longest": 22,
+					"allowed": 1
+				}
+			],
+			"passed": false
+		},
+		"digest": "bbec9e6541ef3346"
+	},
+	"backbone | 4919": {
+		"result": {
+			"scores": [
+				61.246840775063184,
+				56.27632687447346
+			],
+			"achieved": [
+				727,
+				668
+			],
+			"offered": [
+				1187,
+				1187
+			],
+			"cost": 0,
+			"continuity": [
+				{
+					"promise": 1,
+					"longest": 22,
+					"allowed": 1
+				}
+			],
+			"passed": false
+		},
+		"digest": "30adc50925fdc93d"
+	},
+	"objects | 7143": {
+		"result": {
+			"scores": [
+				77.91878172588832,
+				58.63636363636363
+			],
+			"achieved": [
+				921,
+				129
+			],
+			"offered": [
+				1182,
+				220
+			],
+			"cost": 0,
+			"continuity": [],
+			"passed": false
+		},
+		"digest": "78a9cc62ac2b575c"
+	},
+	"objects | 4919": {
+		"result": {
+			"scores": [
+				77.92754844144903,
+				57.77777777777778
+			],
+			"achieved": [
+				925,
+				130
+			],
+			"offered": [
+				1187,
+				225
+			],
+			"cost": 0,
+			"continuity": [],
+			"passed": false
+		},
+		"digest": "4d27703dc00e2b6b"
+	},
+	"shards | 7143": {
+		"result": {
+			"scores": [
+				74.32835820895522,
+				74.32835820895522
+			],
+			"achieved": [
+				498,
+				498
+			],
+			"offered": [
+				670,
+				670
+			],
+			"cost": 12,
+			"continuity": [],
+			"passed": false
+		},
+		"digest": "e8a16d88eb4bdf5e"
+	},
+	"shards | 4919": {
+		"result": {
+			"scores": [
+				74.22222222222223,
+				74.22222222222223
+			],
+			"achieved": [
+				501,
+				501
+			],
+			"offered": [
+				675,
+				675
+			],
+			"cost": 12,
+			"continuity": [],
+			"passed": false
+		},
+		"digest": "82a61175b40e0179"
+	},
+	"photo-wire | 7143": {
+		"result": {
+			"scores": [
+				57.36040609137056,
+				63.63636363636363,
+				62.35194585448392
+			],
+			"achieved": [
+				678,
+				140,
+				737
+			],
+			"offered": [
+				1182,
+				220,
+				1182
+			],
+			"cost": 0,
+			"continuity": [
+				{
+					"promise": 0,
+					"longest": 22,
+					"allowed": 1
+				}
+			],
+			"passed": false
+		},
+		"digest": "84cc558e4971f91d"
+	},
+	"photo-wire | 4919": {
+		"result": {
+			"scores": [
+				56.27632687447346,
+				63.111111111111114,
+				61.246840775063184
+			],
+			"achieved": [
+				668,
+				142,
+				727
+			],
+			"offered": [
+				1187,
+				225,
+				1187
+			],
+			"cost": 0,
+			"continuity": [
+				{
+					"promise": 0,
+					"longest": 22,
+					"allowed": 1
+				}
+			],
+			"passed": false
+		},
+		"digest": "89f14b716a3f598b"
+	}
+}

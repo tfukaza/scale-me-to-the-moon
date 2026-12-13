@@ -1,0 +1,176 @@
+{
+	"three products, 20 minutes | 7143": {
+		"wave": 20,
+		"total": {
+			"web": 116340,
+			"served": 74640,
+			"authors": 40,
+			"fresh": 32,
+			"uploads": 228,
+			"refused": 35,
+			"previews": 193,
+			"hd": 187,
+			"clicks": 20934,
+			"accepted": 8804,
+			"counted": 8649,
+			"timelyClicks": 6102,
+			"timelyPreviews": 193,
+			"shopReads": 43125,
+			"shopServed": 20731
+		},
+		"qualification": {
+			"rows": [
+				{
+					"key": "readers",
+					"label": "Feed readers",
+					"met": 15596,
+					"offered": 26766,
+					"min": 600,
+					"goal": 50,
+					"percent": 58.26795187924979,
+					"passed": true
+				},
+				{
+					"key": "authors",
+					"label": "Authors",
+					"met": 8,
+					"offered": 12,
+					"min": 12,
+					"goal": 75,
+					"percent": 66.66666666666667,
+					"passed": false
+				},
+				{
+					"key": "shoppers",
+					"label": "Shoppers",
+					"met": 6382,
+					"offered": 13260,
+					"min": 600,
+					"goal": 50,
+					"percent": 48.12971342383107,
+					"passed": false
+				},
+				{
+					"key": "creators",
+					"label": "Video creators",
+					"met": 62,
+					"offered": 74,
+					"min": 12,
+					"goal": 80,
+					"percent": 83.78378378378379,
+					"passed": true
+				},
+				{
+					"key": "visitors",
+					"label": "Link visitors",
+					"met": 2610,
+					"offered": 6713,
+					"min": 120,
+					"goal": 70,
+					"percent": 38.87978549083867,
+					"passed": false
+				},
+				{
+					"key": "advertisers",
+					"label": "Advertisers",
+					"met": 1690,
+					"offered": 6713,
+					"min": 120,
+					"goal": 70,
+					"percent": 25.17503351705646,
+					"passed": false
+				}
+			],
+			"waves": 6,
+			"achieved": false
+		},
+		"digest": "0117c982d963f77b"
+	},
+	"three products, 20 minutes | 4919": {
+		"wave": 20,
+		"total": {
+			"web": 123378,
+			"served": 83134,
+			"authors": 40,
+			"fresh": 33,
+			"uploads": 243,
+			"refused": 28,
+			"previews": 215,
+			"hd": 214,
+			"clicks": 23810,
+			"accepted": 8960,
+			"counted": 8937,
+			"timelyClicks": 6230,
+			"timelyPreviews": 215,
+			"shopReads": 39714,
+			"shopServed": 20777
+		},
+		"qualification": {
+			"rows": [
+				{
+					"key": "readers",
+					"label": "Feed readers",
+					"met": 17471,
+					"offered": 28776,
+					"min": 600,
+					"goal": 50,
+					"percent": 60.71378926883514,
+					"passed": true
+				},
+				{
+					"key": "authors",
+					"label": "Authors",
+					"met": 7,
+					"offered": 12,
+					"min": 12,
+					"goal": 75,
+					"percent": 58.333333333333336,
+					"passed": false
+				},
+				{
+					"key": "shoppers",
+					"label": "Shoppers",
+					"met": 6056,
+					"offered": 14871,
+					"min": 600,
+					"goal": 50,
+					"percent": 40.723555914195416,
+					"passed": false
+				},
+				{
+					"key": "creators",
+					"label": "Video creators",
+					"met": 64,
+					"offered": 85,
+					"min": 12,
+					"goal": 80,
+					"percent": 75.29411764705883,
+					"passed": false
+				},
+				{
+					"key": "visitors",
+					"label": "Link visitors",
+					"met": 2531,
+					"offered": 7239,
+					"min": 120,
+					"goal": 70,
+					"percent": 34.96339273380301,
+					"passed": false
+				},
+				{
+					"key": "advertisers",
+					"label": "Advertisers",
+					"met": 1887,
+					"offered": 7239,
+					"min": 120,
+					"goal": 70,
+					"percent": 26.067136344799007,
+					"passed": false
+				}
+			],
+			"waves": 6,
+			"achieved": false
+		},
+		"digest": "38325d6155decfcc"
+	}
+}

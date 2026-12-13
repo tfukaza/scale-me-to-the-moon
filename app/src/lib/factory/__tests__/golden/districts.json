@@ -1,0 +1,199 @@
+{
+	"blog": {
+		"done": true,
+		"seconds": 60,
+		"results": [
+			{
+				"label": "Offered",
+				"value": 6160
+			},
+			{
+				"label": "Served",
+				"value": 6160
+			},
+			{
+				"label": "Peak throughput",
+				"value": 142,
+				"unit": "/s"
+			},
+			{
+				"label": "Served within 200 ms",
+				"value": 6160
+			}
+		],
+		"digest": "17c3bde8982e1d7b"
+	},
+	"catalog": {
+		"done": true,
+		"seconds": 60,
+		"results": [
+			{
+				"label": "Offered",
+				"value": 6160
+			},
+			{
+				"label": "Served",
+				"value": 5103
+			},
+			{
+				"label": "Peak throughput",
+				"value": 121,
+				"unit": "/s"
+			},
+			{
+				"label": "Served within 200 ms",
+				"value": 3570
+			}
+		],
+		"digest": "3ed3f79c18bbc9cd"
+	},
+	"growth": {
+		"done": true,
+		"seconds": 360,
+		"digest": "9c6f57131852afb7"
+	},
+	"render": {
+		"done": true,
+		"seconds": 21,
+		"results": [
+			{
+				"label": "Previews ready",
+				"value": 8
+			},
+			{
+				"label": "HD ready",
+				"value": 8
+			},
+			{
+				"label": "Previews at opening",
+				"value": 3
+			},
+			{
+				"label": "HD at opening",
+				"value": 2
+			}
+		],
+		"digest": "93dfcabdf9fb61fc"
+	},
+	"objects": {
+		"done": true,
+		"seconds": 60,
+		"digest": "70cdefaaa91edecd"
+	},
+	"clicks": {
+		"done": true,
+		"seconds": 70,
+		"results": [
+			{
+				"label": "Within 200 ms",
+				"value": 399
+			},
+			{
+				"label": "Late redirects",
+				"value": 0
+			},
+			{
+				"label": "Missing redirects",
+				"value": 141
+			},
+			{
+				"label": "Counted by 01:00",
+				"value": 399
+			},
+			{
+				"label": "Late settlements",
+				"value": 0
+			},
+			{
+				"label": "Peak backlog",
+				"value": 0
+			}
+		],
+		"digest": "817c45c47e6330ab"
+	},
+	"activity": {
+		"done": true,
+		"seconds": 60,
+		"results": [
+			{
+				"label": "Accepted",
+				"value": 280
+			},
+			{
+				"label": "Materialized",
+				"value": 280
+			},
+			{
+				"label": "Analytics",
+				"value": 280
+			},
+			{
+				"label": "Stale reads",
+				"value": 14
+			},
+			{
+				"label": "Unavailable reads",
+				"value": 0
+			}
+		],
+		"digest": "4a7f9de010fa3d0f"
+	},
+	"deployment": {
+		"done": true,
+		"seconds": 60,
+		"results": [
+			{
+				"label": "Web requests served",
+				"value": "55.4%"
+			},
+			{
+				"label": "Render jobs completed",
+				"value": "48 / 54"
+			},
+			{
+				"label": "Cluster cost",
+				"value": "0.0 / 30 cr"
+			}
+		],
+		"digest": "99e0f801d2c3e93e"
+	},
+	"fiber": {
+		"done": true,
+		"seconds": 60,
+		"results": [
+			{
+				"label": "Offered",
+				"value": 30500
+			},
+			{
+				"label": "Served",
+				"value": 21000
+			},
+			{
+				"label": "Peak throughput",
+				"value": 512,
+				"unit": "/s"
+			},
+			{
+				"label": "Served within 200 ms",
+				"value": 21000
+			}
+		],
+		"digest": "d2b6e1d43fad6366"
+	},
+	"backbone": {
+		"done": true,
+		"seconds": 60,
+		"digest": "a9bb57067632b2dd"
+	},
+	"shards": {
+		"done": true,
+		"seconds": 60,
+		"digest": "cf4f66162f8f6232"
+	},
+	"photo-wire": {
+		"done": true,
+		"seconds": 60,
+		"digest": "e0094bc81be33c3b"
+	}
+}

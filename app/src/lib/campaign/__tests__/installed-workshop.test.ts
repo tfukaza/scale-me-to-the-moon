@@ -1,23 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { rankChapters } from '../rank-chapters';
 import { chapters, chapterLocation } from '../chapters';
-import { missions } from '../catalog';
+import { recipes } from '../catalog';
 import { attach, install, installSqlite, toolkit, type Installation, type Tool } from '../equipment';
 import { installedMission } from '../workshop-run';
 import { policiesFor, policyKey, recipeById, starterInstallation } from '../workshop-design';
 import { measure } from '../runtime';
 import { isLabWorkload } from '../lab-profiles';
 import { capacityField, inspectorSettings, recipeControl, setInspectorField } from '../inspector-profiles';
+import { machine, solve, wire } from './lab-solutions';
 
 function boardFor(id: string) {
 	const { chapter, workload } = chapterLocation(id)!;
 	return starterInstallation(chapter, workload);
-}
-function machine(board: Installation, tool: Tool) {
-	return board.nodes.find((n) => n.tool === tool) ?? install(board, tool, 280, 380);
-}
-function wire(board: Installation, ...path: Tool[]) {
-	for (let i = 1; i < path.length; i++) attach(board, machine(board, path[i - 1]), machine(board, path[i]));
 }
 function run(id: string, board: Installation) {
 	return measure(installedMission(id, board), {}, 7143);
@@ -29,7 +24,7 @@ describe('installed workshop', () => {
 		// are retired goals that still define controls used by curriculum workloads.
 		const parts = new Set(['warm-capacity', 'reserved-capacity', 'last-seat-owner', 'chat-catch-up-cursor',
 			'chat-catch-up-group', 'send-buffer', 'cpu-contention']);
-		const unplaced = missions.filter((m) => (m.tier === 'New Grad' || m.tier === 'Junior') && !parts.has(m.id) && !chapterLocation(m.id));
+		const unplaced = recipes.filter((m) => (m.tier === 'New Grad' || m.tier === 'Junior') && !parts.has(m.id) && !chapterLocation(m.id));
 		expect(unplaced.map((m) => m.id)).toEqual([]);
 		for (const c of chapters) for (const w of c.workloads) expect(chapterLocation(w)?.chapter).toBe(c);
 	});
@@ -170,178 +165,7 @@ describe('installed workshop', () => {
 		for (const id of chapter.workloads.filter((id) => !isLabWorkload(id)))
 			it(id + ' has a measurable design that meets its promises', () => {
 				const b = boardFor(id);
-				function set(node: ReturnType<typeof machine>, key: string, value: string) {
-					const field = inspectorSettings(id, chapter.tier, node, b).editable.find(
-						(field) => field.key === key,
-					);
-					expect(field, node.tool + ': ' + key).toBeDefined();
-					expect(setInspectorField(node, field!, value), key + '=' + value).toBe(true);
-				}
-				function tune(tool: Tool, values: Record<string, string>) {
-					const node = machine(b, tool);
-					for (const [key, value] of Object.entries(values)) set(node, key, value);
-				}
-				function dial(key: string, value: string, tool: Tool) {
-					const recipe =
-						id === 'fleet-planning' ? (key === 'reserved' ? 'reserved-capacity' : 'warm-capacity') : id;
-					set(machine(b, tool), recipeControl(recipe, key), value);
-				}
-				switch (id) {
-					case 'worker-capacity':
-						tune('encode', { [capacityField]: '2' });
-						tune('queue', { discipline: 'Strict priority', preferred: 'Preview' });
-						break;
-					case 'private-render':
-						wire(b, 'encode', 'object');
-						break;
-					case 'priority-fairness':
-						tune('queue', { discipline: 'Weighted 2:1', preferred: 'urgent' });
-						break;
-					case 'keyed-order':
-						tune('queue', { ordering: 'FIFO per key' });
-						break;
-					case 'idempotent-writes':
-						tune('queue', { ack: 'After commit' });
-						tune('db', { dedup: 'Reuse receipt' });
-						break;
-					case 'embedded-store':
-						installSqlite(machine(b, 'app'));
-						tune('app', { destination: 'Embedded SQLite' });
-						b.nodes = b.nodes.filter((n) => n.tool !== 'db');
-						b.links = b.links.filter(([, to]) => b.nodes.some((n) => n.id === to));
-						break;
-					case 'primary-capacity':
-						tune('db', { [capacityField]: '2' });
-						break;
-					case 'connection-pool': {
-						wire(b, 'app', 'pool', 'db');
-						const app = machine(b, 'app'), db = machine(b, 'db');
-						b.links = b.links.filter(([from, to]) => from !== app.id || to !== db.id);
-						tune('pool', { connections: '10' });
-						break;
-					}
-					case 'redis-hot-key':
-					case 'watch-party':
-					case 'transit-alerts':
-						tune('app', { [capacityField]: '2' });
-						wire(b, 'app', 'cache', 'db');
-						if (id !== 'watch-party') tune('cache', { ttl: '1' });
-						if (id === 'transit-alerts') {
-							b.nodes = b.nodes.filter((n) => n.tool !== 'gateway');
-							b.links = b.links.filter(
-								([a, c]) => b.nodes.some((n) => n.id === a) && b.nodes.some((n) => n.id === c),
-							);
-							wire(b, 'fiber', 'app');
-							tune('db', { [capacityField]: '1' });
-						}
-						break;
-					case 'wide-surge': {
-						// Both apps share PgBouncer, sized near PostgreSQL's cores rather than its default 20.
-						const db = machine(b, 'db'), pool = install(b, 'pool', 664, 370);
-						for (const app of b.nodes.filter((n) => n.tool === 'app')) {
-							b.links = b.links.filter(([from, to]) => from !== app.id || to !== db.id);
-							attach(b, app, pool);
-						}
-						attach(b, pool, db);
-						tune('pool', { connections: '10' });
-						break;
-					}
-					case 'oncall-alert':
-						// Too many connections: size PgBouncer for PostgreSQL 2×'s cores.
-						tune('pool', { connections: '10' });
-						break;
-					case 'oncall-sale':
-						// Both problems: size PgBouncer, then give PostgreSQL the capacity the sale needs.
-						tune('pool', { connections: '10' });
-						tune('db', { [capacityField]: '3' });
-						break;
-					case 'doorbusters': {
-						const cache = install(b, 'cache', 300, 400);
-						for (const app of b.nodes.filter((n) => n.tool === 'app')) attach(b, app, cache);
-						break;
-					}
-					case 'cache-eviction':
-						wire(b, 'app', 'cache', 'db');
-						tune('cache', { eviction: 'Least recently used' });
-						break;
-					case 'service-growth':
-						tune('app', { [capacityField]: '3' });
-						dial('launch', 'Feed first', 'app');
-						break;
-					case 'fleet-planning':
-						tune('app', { [capacityField]: '3' });
-						dial('minimum', '2', 'app');
-						dial('reserved', '2', 'app');
-						break;
-					case 'graceful-drain':
-						tune('app', { [capacityField]: '3' });
-						dial('remove', 'Drain outstanding work', 'app');
-						break;
-					case 'api-gateway': {
-						const search = install(b, 'app', 300, 420);
-						set(search, 'endpoint', '/api/search');
-						attach(b, machine(b, 'gateway'), search);
-						dial('route', 'Match endpoint', 'gateway');
-						break;
-					}
-					case 'ingress-rate-limit':
-						dial('limit', '4', 'gateway');
-						break;
-					case 'the-night-shift-policy':
-						tune('app', {
-							read: 'Report worker for this resource',
-							write: 'Listing owner',
-						});
-						break;
-					case 'last-seat-expiry':
-						tune('mysql', {
-							check: 'Database commit',
-							owner: 'Seat + hold ID',
-							expiry: 'clock < expiresAt',
-						});
-						break;
-					case 'chat-catch-up-ordered':
-						tune('db', {
-							cursor: 'Sent time + message ID',
-							group: 'Channel',
-							ordered: 'Sent time + message ID',
-						});
-						break;
-					case 'chat-reconnect':
-						tune('worker', { resume: 'Committed offset' });
-						break;
-					case 'late-audit': {
-						tune('log', { storage: '20 seconds' });
-						const auditor = install(b, 'worker', 300, 410);
-						set(auditor, 'group', 'Audit');
-						set(auditor, 'resume', 'Committed offset');
-						attach(b, machine(b, 'log'), auditor);
-						break;
-					}
-					case 'location-index':
-					case 'search-index':
-						tune('index', { resume: 'Committed offset' });
-						if (id === 'search-index') tune('index', { duplicate: 'Ignore indexed version' });
-						break;
-					case 'ingress-failover':
-						attach(b, install(b, 'fiber', 110, 365), machine(b, 'app'));
-						break;
-					case 'replica-routing':
-						tune('app', { [capacityField]: '3' });
-						tune('replica', { [capacityField]: '4' });
-						wire(b, 'db', 'replica');
-						wire(b, 'app', 'replica');
-						dial('route', 'Public reads', 'app');
-						break;
-					case 'reader-failover':
-						wire(b, 'db', 'replica');
-						wire(b, 'app', 'replica');
-						break;
-					case 'remote-commit':
-						wire(b, 'db', 'replica');
-						tune('db', { commit: 'Wait for replica' });
-						break;
-				}
+				solve(id, b);
 				const r = run(id, b);
 				expect(r.passed, JSON.stringify(r.metrics)).toBe(true);
 				b.links.length = 0;

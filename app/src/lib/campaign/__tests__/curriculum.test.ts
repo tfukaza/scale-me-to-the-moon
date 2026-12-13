@@ -1,6 +1,5 @@
-import { cheapestPrimary, evictionWinner } from '../workshop-comparisons';
 import { describe, expect, it } from 'vitest';
-import { missionById, missions } from '../catalog';
+import { modelMission, modelMissions } from './model-run';
 import { initialSettings, measure } from '../runtime';
 import { HttpService } from '../../factory/http-service';
 
@@ -12,9 +11,9 @@ const reference: Record<string, Record<string,string>> = {
 };
 describe('campaign recipes', () => {
 	it('assigns a unique address to every exercise', () => {
-		expect(new Set(missions.map(m => m.id)).size).toBe(missions.length);
+		expect(new Set(modelMissions.map(m => m.id)).size).toBe(modelMissions.length);
 	});
-	for (const mission of missions.filter(mission => mission.targets.length)) it(mission.id, () => {
+	for (const mission of modelMissions.filter(mission => mission.targets.length)) it(mission.id, () => {
 		const initial = initialSettings(mission);
 		const base = measure(mission, initial);
 		expect(base.passed, JSON.stringify(base.metrics)).toBe(false);
@@ -27,7 +26,7 @@ describe('campaign recipes', () => {
 
 describe('Mid-level architecture decisions', () => {
 	it('requires timely replies to both kinds of traffic and accepts two admission limits', () => {
-		const mission = missionById.get('ingress-rate-limit')!;
+		const mission = modelMission('ingress-rate-limit');
 		const [unlimited, tight, balanced, loose] = mission.dials[0].choices.map(limit => measure(mission, { limit }));
 		expect(unlimited.metrics['Redirects within 200 ms']).toBeGreaterThanOrEqual(30);
 		expect(unlimited.metrics['Article reads within 200 ms']).toBeLessThan(18);
@@ -40,7 +39,7 @@ describe('Mid-level architecture decisions', () => {
 	});
 
 	it('checks the surviving copy after the locally acknowledged edit is exposed to writer loss', () => {
-		const mission = missionById.get('remote-commit')!;
+		const mission = modelMission('remote-commit');
 		const local = measure(mission, { commit: 'Acknowledge locally' });
 		const remote = measure(mission, { commit: 'Wait for replica' });
 		expect(local).toMatchObject({ passed: false, metrics: {
@@ -52,7 +51,7 @@ describe('Mid-level architecture decisions', () => {
 	});
 
 	it('distinguishes scan deadlines even when each dispatch policy completes all the work', () => {
-		const mission = missionById.get('priority-fairness')!;
+		const mission = modelMission('priority-fairness');
 		const [arrival, urgent, weighted] = mission.dials[0].choices.map(priority => measure(mission, { priority }));
 		expect([arrival, urgent, weighted].map(result => result.metrics['Jobs completed'])).toEqual([18, 18, 18]);
 		expect(urgent.metrics['Urgent scans within 2 s']).toBeGreaterThan(weighted.metrics['Urgent scans within 2 s']);
@@ -61,7 +60,7 @@ describe('Mid-level architecture decisions', () => {
 	});
 
 	it('prices earlier capacity and a higher warm minimum on the same two surges', () => {
-		const mission = missionById.get('warm-capacity')!;
+		const mission = modelMission('warm-capacity');
 		const reactive = measure(mission, { minimum: '1', provision: 'React to traffic' });
 		const prewarm = measure(mission, { minimum: '1', provision: 'Prewarm before each surge' });
 		const steady = measure(mission, { minimum: '2', provision: 'React to traffic' });
@@ -71,7 +70,7 @@ describe('Mid-level architecture decisions', () => {
 	});
 
 	it('drains the same copy the immediate termination would remove and preserves its accepted work', () => {
-		const mission = missionById.get('graceful-drain')!;
+		const mission = modelMission('graceful-drain');
 		const terminate = measure(mission, { remove: 'Terminate immediately' });
 		const drain = measure(mission, { remove: 'Drain outstanding work' });
 		expect(terminate).toMatchObject({ passed: false, metrics: {'In-flight replies lost': 1, 'Ready instances': 2} });
@@ -82,7 +81,7 @@ describe('Mid-level architecture decisions', () => {
 
 describe('New Grad architecture decisions', () => {
 	it('requires a delivered acknowledgement and the same record back at the visitor', () => {
-		const guestbook = missionById.get('embedded-store')!;
+		const guestbook = modelMission('embedded-store');
 		const local = measure(guestbook, { destination: 'Local loopback' });
 		const remote = measure(guestbook, { destination: 'Remote database' });
 		expect(local).toMatchObject({ passed: true, metrics: { 'Write acknowledgements delivered': 1, 'Matching records read back': 1, 'Separate database servers': 0 } });
@@ -98,20 +97,17 @@ describe('New Grad architecture decisions', () => {
 	});
 
 	it('shares the catalog lease limit and charges for unused capacity', () => {
-		const mission = missionById.get('primary-capacity')!;
+		const mission = modelMission('primary-capacity');
 		const [base, sized, oversized] = ['1', '2', '4'].map(primary => measure(mission, { primary }));
 		expect(base).toMatchObject({ passed: false, metrics: { 'Peak primary queue': 120, 'On-time public reads': 18 } });
 		expect(sized).toMatchObject({ passed: true, metrics: { 'Peak primary queue': 0, 'On-time reads (%)': 100, 'Peak lease ($/hr)': 40 } });
 		expect(oversized).toMatchObject({ passed: false, metrics: { 'On-time reads (%)': 100, 'Peak lease ($/hr)': 64 } });
 		const larger = measure(mission, { primary: '3' });
 		expect(larger.metrics['Public reads offered']).toBe(sized.metrics['Public reads offered']);
-		expect(cheapestPrimary({ 1: base, 2: sized })).toBeUndefined();
-		expect(cheapestPrimary({ 1: base, 2: sized, 3: larger })).toBe('2');
-		expect(cheapestPrimary({ 1: base, 2: sized, 4: oversized })).toBe('2');
 	});
 
 	it('shows the freshness cost of extra cache misses under identical demand', () => {
-		const mission = missionById.get('redis-hot-key')!;
+		const mission = modelMission('redis-hot-key');
 		const long = measure(mission, { cache: 'Cache popular posts', ttl: '8' });
 		const short = measure(mission, { cache: 'Cache popular posts', ttl: '2' });
 		expect([long.passed, short.passed]).toEqual([false, true]);
@@ -121,19 +117,15 @@ describe('New Grad architecture decisions', () => {
 	});
 
 	it('reverses the eviction advantage when only the last key changes', () => {
-		const mission = missionById.get('cache-eviction')!;
+		const mission = modelMission('cache-eviction');
 		const [fifo, lru] = mission.dials[0].choices.map(eviction => measure(mission, { eviction }));
 		expect(fifo.metrics).toMatchObject({ 'Cache hits': 1, 'Cache hits with archive last': 2 });
 		expect(lru.metrics).toMatchObject({ 'Cache hits': 2, 'Cache hits with archive last': 1 });
-		const runs = { 'First in, first out': fifo, 'Least recently used': lru };
-		expect(evictionWinner({ 'First in, first out': fifo }, 0)).toBeUndefined();
-		expect(evictionWinner(runs, 0)).toBe('Least recently used');
-		expect(evictionWinner(runs, 1)).toBe('First in, first out');
 		expect(lru.evidence?.[0].rows[3]).toEqual(['new', 'Origin fetch', 'archive', 'featured', 'new']);
 	});
 
 	it('shows only the featured replay on the eviction floor and contacts origin only on a miss', () => {
-		const mission = missionById.get('cache-eviction')!;
+		const mission = modelMission('cache-eviction');
 		const run = mission.start({ eviction: 'Least recently used' });
 		const initial = run.floor()!;
 		expect(initial.board.links).toEqual([['app', 'cache'], ['cache', 'origin']]);
@@ -154,7 +146,7 @@ describe('New Grad architecture decisions', () => {
 	});
 
 	it('compares opening work and batch close while enforcing the lease limit', () => {
-		const mission = missionById.get('worker-capacity')!;
+		const mission = modelMission('worker-capacity');
 		const [small, large] = ['2', '4'].map(workers => measure(mission, { workers, order: 'Previews first' }));
 		expect(small).toMatchObject({ passed: true, metrics: { 'HD copies ready at 6 s': 0, 'Batch finish (s)': 20, 'Worker lease ($/hr)': 16 } });
 		expect(large).toMatchObject({ passed: false, metrics: { 'HD copies ready at 6 s': 4, 'Batch finish (s)': 10, 'Worker lease ($/hr)': 32 } });
@@ -169,14 +161,14 @@ it('keeps each difficulty available and maps every active floor district to play
 		objects:'objects', clicks:'click-buffer', activity:'recent-activity', deployment:'kubernetes-capacity',
 		fiber:'weighted-dns', backbone:'backbone', shards:'shards', 'photo-wire':'photo-wire',
 	};
-	const ids = new Set(missions.map(mission => mission.id));
+	const ids = new Set(modelMissions.map(mission => mission.id));
 	for (const district of districts) for (const drill of district.drills) expect(ids.has(coverage[drill.id]),drill.name).toBe(true);
-	for (const tier of difficulties) expect(missions.some(mission => mission.tier === tier)).toBe(true);
+	for (const tier of difficulties) expect(modelMissions.some(mission => mission.tier === tier)).toBe(true);
 });
 
 describe('Junior customer promises', () => {
 	it('shows how maintaining the feed index changes write latency during the import', () => {
-		const mission = missionById.get('three-tier-blog')!;
+		const mission = modelMission('three-tier-blog');
 		const indexed = measure(mission, { index: 'Index newest posts by author' });
 		expect(indexed.passed).toBe(false);
 		expect(indexed.metrics['Index writes on publish']).toBe(34);
@@ -186,7 +178,7 @@ describe('Junior customer promises', () => {
 	});
 
 	it('identifies stale edge hits under the same eight requests', () => {
-		const mission = missionById.get('edge-cdn')!;
+		const mission = modelMission('edge-cdn');
 		const results = mission.dials[0].choices.map(assets => measure(mission, { assets, regions: 'One location' }));
 		expect(results.map(result => result.passed)).toEqual([false, false, true, true]);
 		expect(results.map(result => result.metrics['Origin fetches'])).toEqual([8, 2, 3, 3]);
@@ -194,7 +186,7 @@ describe('Junior customer promises', () => {
 	});
 
 	it('warms each edge separately and keeps versioned URLs fresh through a delayed purge', () => {
-		const mission = missionById.get('edge-cdn')!;
+		const mission = modelMission('edge-cdn');
 		const purge = measure(mission, { assets: 'CDN + invalidate', regions: 'Two locations' });
 		const versioned = measure(mission, { assets: 'CDN + versioned URLs', regions: 'Two locations' });
 		expect(purge).toMatchObject({ passed: false, metrics: { 'Stale viewer replies': 1, 'Viewer requests offered': 13 } });
@@ -207,7 +199,7 @@ describe('Junior customer promises', () => {
 	});
 
 	it('grades HTTP gateway allowlisting on delivered replies and requests crossing the boundary', () => {
-		const mission = missionById.get('firewall-rules')!;
+		const mission = modelMission('firewall-rules');
 		const open = measure(mission, { filter: 'Forward everything' });
 		const filtered = measure(mission, { filter: 'Public routes only' });
 		expect(open).toMatchObject({ passed: false, metrics: { 'Public replies delivered': 4, 'Staff requests crossed boundary': 2 } });
@@ -215,7 +207,7 @@ describe('Junior customer promises', () => {
 	});
 
 	it('reports worker acknowledgement separately from a committed write that was quarantined', () => {
-		const result = measure(missionById.get('dead-letters')!, { deliveries: '1' });
+		const result = measure(modelMission('dead-letters'), { deliveries: '1' });
 		expect(result.metrics).toMatchObject({ 'Distinct valid writes committed': 5, 'Valid jobs acknowledged by workers': 4,
 			'Valid jobs committed and acknowledged by 12 s': 4, 'Valid jobs quarantined': 2 });
 		expect(result.metrics).not.toHaveProperty('Jobs completed');
@@ -223,7 +215,7 @@ describe('Junior customer promises', () => {
 	});
 
 	it('keeps the render slots when films need them and lends them back in time for web traffic', () => {
-		const mission = missionById.get('shared-workers-opening')!;
+		const mission = modelMission('shared-workers-opening');
 		const fixed = measure(mission, { ...initialSettings(mission), slots: '2', allocation: 'Fixed reservation' });
 		const flexible = measure(mission, { ...initialSettings(mission), slots: '2', allocation: 'Lend idle slots' });
 		expect(fixed).toMatchObject({ passed: false, metrics: {
@@ -235,7 +227,7 @@ describe('Junior customer promises', () => {
 	});
 
 	it('requires spare web capacity when the premiere rush overlaps the render jobs', () => {
-		const mission = missionById.get('shared-workers')!;
+		const mission = modelMission('shared-workers');
 		const design = { slots: '2', allocation: 'Lend idle slots', rush: 'Overlaps rendering' };
 		const shared = measure(mission, { ...design, pool: '3' });
 		const extra = measure(mission, { ...design, pool: '4' });
@@ -246,7 +238,7 @@ describe('Junior customer promises', () => {
 	});
 
 	it('replays a sharp burst against the same packet design and budget', () => {
-		const mission = missionById.get('packet-budget')!;
+		const mission = modelMission('packet-budget');
 		const design = { bandwidth: '128', buffer: '4', depth: '16', threads: '8' };
 		const paced = measure(mission, { ...design, arrivals: 'Paced' });
 		const sharp = measure(mission, { ...design, arrivals: 'Sharp burst' });
@@ -257,9 +249,9 @@ describe('Junior customer promises', () => {
 	});
 
 	it('separates slow delivery from rejection at each packet stage', () => {
-		const network = measure(missionById.get('network-bandwidth')!, { bandwidth: '128', threads: '2' });
-		const send = measure(missionById.get('send-buffer')!, { buffer: '8', arrivals: 'Sharp burst' });
-		const server = measure(missionById.get('server-queue')!, {depth:'8', bandwidth:'128', buffer:'16', threads:'16'});
+		const network = measure(modelMission('network-bandwidth'), { bandwidth: '128', threads: '2' });
+		const send = measure(modelMission('send-buffer'), { buffer: '8', arrivals: 'Sharp burst' });
+		const server = measure(modelMission('server-queue'), {depth:'8', bandwidth:'128', buffer:'16', threads:'16'});
 		expect([network, send, server].map(({ metrics }) => [
 			metrics['Packets transmitted'], metrics['Rejected at adapter'], metrics['Rejected at server'], metrics['Finished after deadline'],
 		// Two threads calibrate the first two exposures on time; the rest wait their turn and finish late.

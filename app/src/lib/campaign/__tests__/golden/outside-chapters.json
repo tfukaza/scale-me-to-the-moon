@@ -1,0 +1,214 @@
+{
+	"warm-capacity | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"On time (%)": 55.86267093395403,
+			"Lease credits": 12,
+			"Customer promises met": 0,
+			"Fresh author rereads": 0
+		},
+		"digest": "ac9434d0516a5d00"
+	},
+	"warm-capacity | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"On time (%)": 55.86267093395403,
+			"Lease credits": 12,
+			"Customer promises met": 0,
+			"Fresh author rereads": 0
+		},
+		"digest": "ac9434d0516a5d00"
+	},
+	"last-seat-owner | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Customer promises met": 0,
+			"Wrong replies": 2,
+			"Late replies": 0,
+			"Unanswered requests": 0,
+			"Record errors": 1
+		},
+		"digest": "3cc1bd48078deec0"
+	},
+	"last-seat-owner | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Customer promises met": 0,
+			"Wrong replies": 2,
+			"Late replies": 0,
+			"Unanswered requests": 0,
+			"Record errors": 1
+		},
+		"digest": "3cc1bd48078deec0"
+	},
+	"chat-catch-up-cursor | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Customer promises met": 0,
+			"Wrong replies": 1,
+			"Late replies": 0,
+			"Unanswered requests": 0,
+			"Record errors": 0
+		},
+		"digest": "2ec476c4b6d3d7fc"
+	},
+	"chat-catch-up-cursor | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Customer promises met": 0,
+			"Wrong replies": 1,
+			"Late replies": 0,
+			"Unanswered requests": 0,
+			"Record errors": 0
+		},
+		"digest": "2ec476c4b6d3d7fc"
+	},
+	"chat-catch-up-group | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Customer promises met": 0,
+			"Wrong replies": 12,
+			"Late replies": 1,
+			"Unanswered requests": 28,
+			"Record errors": 0
+		},
+		"digest": "a2c31bf5ed5f9e17"
+	},
+	"chat-catch-up-group | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Customer promises met": 0,
+			"Wrong replies": 12,
+			"Late replies": 1,
+			"Unanswered requests": 28,
+			"Record errors": 0
+		},
+		"digest": "a2c31bf5ed5f9e17"
+	},
+	"reserved-capacity | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"On time (%)": 55.86267093395403,
+			"Lease credits": 12,
+			"Customer promises met": 0,
+			"Fresh author rereads": 0
+		},
+		"digest": "ac9434d0516a5d00"
+	},
+	"reserved-capacity | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"On time (%)": 55.86267093395403,
+			"Lease credits": 12,
+			"Customer promises met": 0,
+			"Fresh author rereads": 0
+		},
+		"digest": "ac9434d0516a5d00"
+	},
+	"send-buffer | Sharp burst | starter | 7143": {
+		"passed": false,
+		"metrics": {},
+		"digest": "e6c44a5e76459e89"
+	},
+	"send-buffer | Sharp burst | starter | 4919": {
+		"passed": false,
+		"metrics": {},
+		"digest": "e6c44a5e76459e89"
+	},
+	"send-buffer | Paced | starter | 7143": {
+		"passed": false,
+		"metrics": {},
+		"digest": "e6c44a5e76459e89"
+	},
+	"send-buffer | Paced | starter | 4919": {
+		"passed": false,
+		"metrics": {},
+		"digest": "e6c44a5e76459e89"
+	},
+	"cpu-contention | - | starter | 7143": {
+		"passed": false,
+		"metrics": {},
+		"digest": "e6c44a5e76459e89"
+	},
+	"cpu-contention | - | starter | 4919": {
+		"passed": false,
+		"metrics": {},
+		"digest": "e6c44a5e76459e89"
+	},
+	"blog | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Timely reads (%)": 0.6428801028608164,
+			"Fresh author rereads": 0,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 20,
+			"Database query speed at peak (%)": 59,
+			"Database cores busy at peak (%)": 100,
+			"Database asked at peak (/s)": 109,
+			"Database answered at peak (/s)": 35,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 28
+		},
+		"digest": "bcc6db2ab5e78440"
+	},
+	"blog | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Timely reads (%)": 0.6428801028608164,
+			"Fresh author rereads": 0,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 20,
+			"Database query speed at peak (%)": 59,
+			"Database cores busy at peak (%)": 100,
+			"Database asked at peak (/s)": 109,
+			"Database answered at peak (/s)": 35,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 28
+		},
+		"digest": "bcc6db2ab5e78440"
+	},
+	"catalog | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Timely reads (%)": 0.5519779208831647,
+			"Fresh author rereads": 0,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 20,
+			"Database query speed at peak (%)": 59,
+			"Database cores busy at peak (%)": 100,
+			"Database asked at peak (/s)": 114,
+			"Database answered at peak (/s)": 36,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 28
+		},
+		"digest": "a905079f9392a4d7"
+	},
+	"catalog | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Timely reads (%)": 0.5519779208831647,
+			"Fresh author rereads": 0,
+			"Stale public replies": 0,
+			"Refused connections": 0,
+			"Pool timeouts": 0,
+			"Peak database connections": 20,
+			"Database query speed at peak (%)": 59,
+			"Database cores busy at peak (%)": 100,
+			"Database asked at peak (/s)": 114,
+			"Database answered at peak (/s)": 36,
+			"Cache invalidations": 0,
+			"Lost writes": 0,
+			"Installed lease ($/hr)": 28
+		},
+		"digest": "a905079f9392a4d7"
+	}
+}

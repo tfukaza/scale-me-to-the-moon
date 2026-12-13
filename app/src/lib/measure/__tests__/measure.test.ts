@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { missions } from '../../campaign/catalog';
+import { modelMissions } from '../../campaign/__tests__/model-run';
 import { initialSettings } from '../../campaign/runtime';
 import { IncidentTrial } from '../../factory/cases/trial';
 import { cases, designFor } from '../../factory/cases/catalog';
@@ -8,8 +8,8 @@ import { MeasurePlayback } from '../playback';
 import { CustomerMonitor } from '../../factory/monitor';
 
 describe('Measure', () => {
-	it('offers real practice requests on every campaign mission', () => {
-		for (const mission of missions) {
+	it('offers real practice requests on every campaign model', () => {
+		for (const mission of modelMissions) {
 			const run = mission.start(initialSettings(mission), 7143);
 			expect(run.roles.length, mission.id).toBeGreaterThan(0);
 			for (const role of run.roles) {

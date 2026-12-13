@@ -18,8 +18,7 @@ describe('shared game UI', () => {
 		const families = [
 			'lib/factory/AccessGame.svelte', 'lib/factory/DatabaseGame.svelte',
 			'lib/factory/FactoryGame.svelte', 'lib/factory/RenderGame.svelte', 'lib/factory/SandboxGame.svelte',
-			'lib/campaign/CatalogWorkshop.svelte', 'lib/campaign/GuestbookWorkshop.svelte',
-			'lib/redundancy/BoardDrill.svelte',
+			'lib/campaign/WorkshopGame.svelte',
 			...['clickstream', 'everything', 'incidents', 'link-exchange', 'queues', 'scaling']
 				.map(route => 'routes/' + route + '/+page.svelte'),
 		];
