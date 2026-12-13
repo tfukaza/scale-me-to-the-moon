@@ -8,6 +8,26 @@ const trial = (id: string, design: Design = {}, seed = 7143) => {
 };
 const journey = (t: IncidentTrial, id: number) => t.traffic.legs.filter(leg => leg.id === id)
 	.sort((a, b) => a.t0 - b.t0).map(leg => (leg.reply ? '<' : '>') + leg.cable);
+/** Plays the whole forecast a second at a time, adding up what each cable carried. */
+function carried(t: IncidentTrial) {
+	const flow = new Map<string, number>(), replies = new Map<string, number>();
+	const add = (sum: Map<string, number>, counts: Iterable<[string, number]>) => {
+		for (const [cable, count] of counts) sum.set(cable, (sum.get(cable) ?? 0) + count);
+	};
+	while (!t.done) {
+		t.tick();
+		add(flow, t.traffic.flow);
+		add(replies, t.traffic.replyFlow);
+	}
+	// What crossed after the close, while the floor settled, is counted but never published.
+	const settling = t.traffic.counting();
+	add(flow, settling.flow);
+	add(replies, settling.replies);
+	return { flow, replies };
+}
+/** The requests waiting in `node`'s queue when second `second` closed. */
+const waitingAtClose = (t: IncidentTrial, node: string, second: number) =>
+	t.traffic.stays.filter(stay => stay.node === node && stay.arrive < (second + 1) * 1000 && stay.start >= (second + 1) * 1000);
 
 describe('IncidentTrial on the engine clock', () => {
 	it('plays the same in slices of any size as in whole seconds', () => {
@@ -18,11 +38,11 @@ describe('IncidentTrial on the engine clock', () => {
 				for (let at = second * 1000 + step; at < (second + 1) * 1000; at += step) sliced.advanceTo(at);
 				sliced.advanceTo((second + 1) * 1000);
 				expect(sliced.time).toBe(second + 1);
+				expect(sliced.traffic.flow).toEqual(whole.traffic.flow);
 			}
 			expect(sliced.frames).toEqual(whole.frames);
 			expect(sliced.result).toEqual(whole.result);
 			expect(sliced.dashboard).toEqual(whole.dashboard);
-			expect(sliced.traffic.flow).toEqual(whole.traffic.flow);
 		}
 	});
 
@@ -30,11 +50,12 @@ describe('IncidentTrial on the engine clock', () => {
 		const t = trial('backbone');
 		t.advanceTo(10 * 60_000);
 		expect(t).toMatchObject({ done: true, time: t.duration, now: t.duration * 1000 });
-		const frames = t.frames.length;
+		const frames = t.frames.length, result = t.result;
 		t.tick();
 		t.finish();
 		expect(t.frames).toHaveLength(frames);
 		expect(t.now).toBe(t.duration * 1000);
+		expect(t.result).toEqual(result);
 	});
 
 	it('shows the second under way before it is scored', () => {
@@ -44,6 +65,7 @@ describe('IncidentTrial on the engine clock', () => {
 		// The second has opened: its parts report and its requests are on the floor. Nothing is scored yet.
 		expect(t).toMatchObject({ time: 0, now: 400, frames: [] });
 		expect(t.stages!['transit.authority'].up).toBe(true);
+		expect(t.stages!['dns.resolvers'].detail).toMatch(/^\d+ cache hits · 0 unanswered$/);
 		expect(t.traffic.legs.length).toBeGreaterThan(0);
 		expect(t.result.offered).toEqual([0, 0]);
 		t.advanceTo(1000);
@@ -52,26 +74,55 @@ describe('IncidentTrial on the engine clock', () => {
 		expect(t.stages).toBe(t.frames[0].stages);
 		expect(t.result.offered[0]).toBeGreaterThan(0);
 	});
+
+	it('counts a request in the second it set out in, wherever its answer lands', () => {
+		const t = trial('backbone');
+		t.tick();
+		// The last reader of the second set out late in it: the page comes back in the next one.
+		const [resolving, pages] = t.frames[0].measures;
+		expect(resolving).toEqual({ achieved: resolving.offered, offered: resolving.offered });
+		expect(pages.achieved).toBe(pages.offered - 1);
+		t.tick();
+		expect(t.frames[0].measures[1]).toEqual({ achieved: pages.offered, offered: pages.offered });
+		// So a healthy second never reads short once it is judged, and no alarm is raised for it.
+		t.advanceTo(10_000);
+		expect(t.dashboard.history).toEqual([]);
+		t.finish();
+		// The requests still on the floor at the close are settled too.
+		const last = t.frames.at(-1)!.measures[1];
+		expect(last.achieved).toBe(last.offered);
+	});
+
+	it('raises an alarm for a second once that second is settled, and clears it when a later one is whole', () => {
+		const t = trial('backbone', { sites: 0, authority: 0, ttl: 6, crew: 3 });
+		t.advanceTo(t.start * 1000);
+		expect(t.dashboard.history).toEqual([]);
+		// The isolation's first second has closed with no page served. Its last readers are still on the floor.
+		t.tick();
+		expect(t.frames[t.start].measures[1].achieved).toBe(0);
+		expect(t.dashboard.history.find(item => item.key === 'promise-1')?.target).not.toBe('promise-1/' + t.start);
+		t.tick();
+		expect(t.dashboard.history.find(item => item.key === 'promise-1')).toMatchObject({
+			transition: 'opened', target: 'promise-1/' + t.start,
+		});
+		t.finish();
+		expect(t.dashboard.history.some(item => item.key === 'promise-1' && item.transition === 'recovered')).toBe(true);
+	});
 });
 
 describe('requests of an incident on the floor', () => {
-	it('carries every request across the cables of the parts that handled it, as the circuit counted them', () => {
+	it('carries every request across the cables of the parts that handled it, as the promises counted them', () => {
 		const t = trial('backbone', { sites: 1, authority: 0, ttl: 6, crew: 0 });
-		let unresolved = 0, unserved = 0;
-		for (let second = 0; second < t.duration; second++) {
-			t.tick();
-			const [resolving, pages] = t.frames[second].measures, flow = t.traffic.flow, replies = t.traffic.replyFlow;
-			expect(flow.get('traffic>dns') ?? 0).toBe(resolving.offered);
-			expect(flow.get('dns>edge') ?? 0).toBe(resolving.achieved);
-			// A page served is a reply all the way back to the reader.
-			expect(replies.get('dns>edge') ?? 0).toBe(pages.achieved);
-			expect(replies.get('traffic>dns') ?? 0).toBe(pages.achieved);
-			unresolved += resolving.offered - resolving.achieved;
-			unserved += resolving.achieved - pages.achieved;
-		}
+		const { flow, replies } = carried(t);
+		const [resolved, pages] = t.result.achieved, [offered] = t.result.offered;
+		expect(flow.get('traffic>dns')).toBe(offered);
+		expect(flow.get('dns>edge')).toBe(resolved);
+		// A page served is a reply all the way back to the reader.
+		expect(replies.get('dns>edge')).toBe(pages);
+		expect(replies.get('traffic>dns')).toBe(pages);
 		// The run has both kinds of loss, so both were checked.
-		expect(unresolved).toBeGreaterThan(0);
-		expect(unserved).toBeGreaterThan(0);
+		expect(resolved).toBeLessThan(offered);
+		expect(pages).toBeLessThan(resolved);
 	});
 
 	it('sends an answered request back the way it came, and loses a refused one at the part that refused it', () => {
@@ -98,56 +149,62 @@ describe('requests of an incident on the floor', () => {
 		expect(new Set(starts).size).toBe(starts.length);
 		expect(Math.min(...starts)).toBe(0);
 		expect(Math.max(...starts)).toBeLessThan(1000);
-		expect(Math.max(...starts)).toBeGreaterThan(800);
+		expect(Math.max(...starts)).toBeGreaterThan(900);
 	});
 
-	it('keeps a request that waits in a part on the floor as that part\'s queue until it goes on', () => {
+	it('keeps an event in the log on the floor as its queue, and sends it to a consumer to be counted', () => {
 		const t = trial('shards', { cells: 1, threads: 0, log: 256, workers: 1 });
-		let most = 0;
-		for (let second = 0; second < t.duration; second++) {
+		let most = 0, checked = false;
+		while (!t.done) {
 			t.tick();
-			const pending = t.frames[second].gauges['events.pending'];
-			expect(t.queued('events')).toBe(pending);
+			const second = t.time - 1, pending = t.frames[second].gauges['events.pending'];
+			// Every event still in the log is a queued packet at the log, waiting since it arrived.
+			expect(waitingAtClose(t, 'events', second)).toHaveLength(pending);
+			if (!t.done) expect(t.queued('events')).toBe(pending);
 			most = Math.max(most, pending);
+			if (checked) continue;
+			// The first event that found the consumer busy waited in the log, crossed to the consumer, which had it
+			// for an eighth of a second in all, and came back counted.
+			const waited = t.traffic.stays.find(stay => stay.node === 'events' && stay.end < second * 1000);
+			if (!waited) continue;
+			checked = true;
+			expect(journey(t, waited.id)).toEqual(['>traffic>events', '>events>workers', '<events>workers', '<traffic>events']);
+			const worked = t.traffic.stays.find(stay => stay.id === waited.id && stay.node === 'workers')!;
+			expect(waited.end).toBeGreaterThan(waited.arrive);
+			expect(worked.arrive - waited.end).toBe(4);
+			expect(worked.end - waited.end).toBe(125);
 		}
+		expect(checked).toBe(true);
 		expect(most).toBeGreaterThan(20);
-		// Every event still in the log is a queued packet at the log, waiting since it arrived.
-		const waiting = t.traffic.stays.filter(stay => stay.node === 'events' && stay.end === Infinity);
-		expect(waiting).toHaveLength(t.queued('events'));
-		for (const stay of waiting) expect(t.traffic.isQueued(stay.id)).toBe(true);
-		// A counted event waited from its arrival to the second it was counted, then its count went back.
-		const counted = t.traffic.legs.find(leg => leg.reply && leg.cable === 'traffic>events')!;
-		const waited = t.traffic.stays.find(stay => stay.id === counted.id)!;
-		expect(waited.node).toBe('events');
-		expect(counted.t0).toBe(waited.end);
+		// Once the forecast is over, the log reads as it stood at the close.
+		expect(t.queued('events')).toBe(t.frames.at(-1)!.gauges['events.pending']);
 	});
 
 	it('gives uploads requests of their own beside the downloads, and holds them in staging while storage restarts', () => {
 		const t = trial('objects', { cache: 0, spool: 160, replica: 0, uploadsFirst: 0 });
-		t.tick();
-		const downloads = new Set(t.traffic.legs.filter(leg => leg.cable === 'traffic>reads').map(leg => leg.id));
-		const uploads = new Set(t.traffic.legs.filter(leg => leg.cable === 'traffic>uploads').map(leg => leg.id));
-		expect(uploads.size).toBe(t.frames[0].measures[1].offered);
-		expect(downloads.size).toBe(t.frames[0].measures[0].offered);
-		for (const id of uploads) expect(downloads.has(id)).toBe(false);
-		// An upload crosses to the sampler and on to staging. It is answered once it is placed.
-		const placed = t.traffic.legs.find(leg => leg.reply && leg.cable === 'traffic>uploads')!;
-		expect(journey(t, placed.id)).toEqual(['>traffic>uploads', '>uploads>writes', '<uploads>writes', '<traffic>uploads']);
-		expect(t.queued('writes')).toBe(0);
-		// While placement restarts, uploads wait in staging.
-		for (let second = 1; second < t.start + 12; second++) t.tick();
-		expect(t.queued('writes')).toBe(t.frames.at(-1)!.gauges['writes.pending']);
-		expect(t.queued('writes')).toBeGreaterThan(0);
-		t.finish();
-		expect(t.queued('writes')).toBe(t.frames.at(-1)!.gauges['writes.pending']);
+		const { flow } = carried(t);
+		// One upload for every six downloads, sent by the staff's own machine.
+		expect(flow.get('traffic>reads')).toBe(t.result.offered[0]);
+		expect(flow.get('uploads>writes')).toBe(t.result.offered[1]);
+		expect(t.result.offered[1]).toBe(Math.ceil(t.result.offered[0] / 6));
+		expect(flow.has('traffic>uploads')).toBe(false);
+		// While placement restarts, uploads wait in staging. Every one of them is placed by the close.
+		const restarting = t.frames[t.start + 12];
+		expect(restarting.gauges['writes.pending']).toBeGreaterThan(20);
+		expect(restarting.measures[1].achieved).toBe(0);
+		expect(t.result.achieved[1]).toBe(t.result.offered[1]);
+		expect(flow.get('writes>region')).toBe(t.result.offered[1]);
 	});
 
 	it('is bounded: a finished request leaves nothing behind', () => {
-		const t = trial('photo-wire');
+		const t = trial('photo-wire', { spool: 40 });
+		t.advanceTo((t.start + 20) * 1000);
+		const waiting = t.queued('writes') + t.queued('reads');
+		expect(waiting).toBeGreaterThan(0);
+		const open = t.traffic.stays.filter(stay => stay.end === Infinity);
+		expect(open).toHaveLength(waiting);
 		t.finish();
-		const waiting = t.queued('writes') + t.queued('edge') + t.queued('reads') + t.queued('dns') + t.queued('uploads');
-		const open = t.traffic.stays.filter(stay => stay.end === Infinity).length;
-		expect(open).toBe(waiting);
-		expect(waiting).toBe(t.frames.at(-1)!.gauges['writes.pending']);
+		expect(t.queued('writes')).toBe(t.frames.at(-1)!.gauges['writes.pending']);
+		expect(t.traffic.stays.filter(stay => stay.end === Infinity)).toHaveLength(0);
 	});
 });

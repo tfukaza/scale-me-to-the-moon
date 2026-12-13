@@ -1,6 +1,6 @@
 import { transit, resolver, service, servingSites, sampleEvery } from './network';
-import { storageRegion, reservation, stagedWrite, cachedRead } from './storage';
-import { shardRouter, eventDelivery } from './stream';
+import { storageRegion, storageCell, stagedWrite, cachedRead } from './storage';
+import { shardRouter, producerLog, consumers } from './stream';
 export const library = {
 	transit,
 	resolver,
@@ -8,9 +8,10 @@ export const library = {
 	servingSites,
 	sampleEvery,
 	storageRegion,
-	reservation,
+	storageCell,
 	cachedRead,
 	stagedWrite,
 	shardRouter,
-	eventDelivery,
+	producerLog,
+	consumers,
 };

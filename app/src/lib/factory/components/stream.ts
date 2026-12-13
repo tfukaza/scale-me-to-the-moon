@@ -1,7 +1,9 @@
 import { component, status } from './component';
+import { Crew, buffer } from './held-work';
 import { shardRouting } from './shard-routing';
-import { ClickLedger } from '../reporting';
-import { ReportChannel, newChannel } from '../report-channel';
+import { maxQueueWaitMs } from '../sandbox-network';
+
+/** The front-end fleet's schedule: how many events a second it can route while it learns its new peers. */
 export const shardRouter = component(
 	['age', 'cells', 'threads'],
 	['rate'],
@@ -17,97 +19,85 @@ export const shardRouter = component(
 			idle: 'Maps incoming events to back-end shards.',
 		},
 	},
-	() => (p) => {
-		const r = shardRouting(p.age, p.cells, p.threads);
+	(_seed, host) => {
+		let age = -1, r = shardRouting(-1, 1, 0);
 		return {
-			ports: { rate: r.routeRate },
-			phase:
-				p.age < 0
-					? undefined
-					: r.offline
-						? 'Peer thread limit exceeded'
-						: r.warming
-							? 'Rebuilding shard maps'
-							: 'Fleet routing',
-			status: {
-				membership: status(
-					r.peakThreads + ' threads needed / ' + r.limit + ' per host',
-					!r.offline,
-				),
-				router: status(
-					r.routeRate + ' events/s · ' + r.offline + ' cells offline',
-					r.routeRate > 0,
-				),
+			open() {
+				age = host.read('age');
+				r = shardRouting(Math.floor(age), host.read('cells'), host.read('threads'));
 			},
+			level: () => r.routeRate,
+			phase: () => age < 0
+				? undefined
+				: r.offline
+					? 'Peer thread limit exceeded'
+					: r.warming
+						? 'Rebuilding shard maps'
+						: 'Fleet routing',
+			status: () => ({
+				membership: status(r.peakThreads + ' threads needed / ' + r.limit + ' per host', !r.offline),
+				router: status(r.routeRate + ' events/s · ' + r.offline + ' cells offline', r.routeRate > 0),
+			}),
 		};
 	},
 );
-export const eventDelivery = component(
-	['arrivals', 'routeRate', 'workers', 'buffer'],
-	['accepted', 'settled', 'pending', 'rejected'],
+/** The producers' log: an event waits here until a consumer has counted it. Without a log, an event waits only as long as a request may. */
+export const producerLog = component(
+	['arrivals', 'buffer'],
+	['settled', 'accepted', 'pending', 'rejected'],
 	{
 		log: {
 			name: 'Producer log',
 			art: 'cache',
 			idle: 'Buffers events that still need to be counted.',
 		},
-		consumers: { name: 'Consumers', art: 'app', idle: 'Settle accepted events.' },
 	},
-	() => {
-		const ledger = new ClickLedger();
-		// The ledger numbers events as they arrive. An event is known by its request until it is counted or refused.
-		const requestOf = new Map<number, number>();
-		let entering: readonly number[] = [], index = 0, passed: number[] = [], failed: number[] = [];
-		const observer = {
-			arrival(event: number, accepted: boolean) {
-				const request = entering[index++];
-				if (accepted) requestOf.set(event, request);
-				else failed.push(request);
-			},
-			transit() {},
-			settled(event: number) {
-				const request = requestOf.get(event);
-				if (request === undefined) return;
-				requestOf.delete(event);
-				passed.push(request);
-			},
-		};
-		return (p, _second, { ids }) => {
-			const ch = new ReportChannel(
-				newChannel(p.routeRate, 0),
-				p.routeRate > 0,
-				'Delivery route',
-				'route',
-			);
-			const before = ledger.acknowledged;
-			entering = ids;
-			index = 0;
-			passed = [];
-			failed = [];
-			ledger.process(
-				{ mode: p.buffer ? 'buffered' : 'inline', buffer: p.buffer },
-				p.arrivals,
-				p.workers,
-				true,
-				ch.online,
-				1,
-				!ch.online,
-				{ channels: [ch], route: ch, observer },
-			);
-			return {
-				handled: { passed, failed },
-				ports: {
-					accepted: ledger.acknowledged - before,
-					rejected: p.arrivals - (ledger.acknowledged - before),
-					settled: ledger.lastCounted,
-					pending: ledger.queue.length,
-				},
-				status: {
-					log: status(ledger.queue.length + ' waiting / ' + p.buffer),
-					consumers: status(ledger.lastCounted + ' counted this second'),
-				},
-			};
+	(_seed, host) => {
+		const log = buffer(host, 'event', maxQueueWaitMs);
+		return {
+			held: log.held,
+			arrive: log.arrive,
+			taken: log.taken,
+			wake: log.wake,
+			done: log.done,
+			level: port => port === 'pending' ? log.held.depth : undefined,
+			status: () => ({ log: status(log.held.depth + ' waiting / ' + host.read('buffer')) }),
+			close: log.close,
 		};
 	},
-	['arrivals', 'settled'],
+	{ stream: ['arrivals', 'settled'] },
+);
+/**
+ * The consumers that count events. Each counts one at a time, `workerRate` a second, and an event can be handed
+ * to one only as fast as the fleet routes: `routeRate` a second, none while it is zero.
+ */
+export const consumers = component(
+	['work', 'workers', 'workerRate', 'routeRate'],
+	[],
+	{ consumers: { name: 'Consumers', art: 'app', idle: 'Settle accepted events.' } },
+	(_seed, host) => {
+		let crew: Crew | undefined;
+		let rate = 0, nextRoute = 0, counted = 0;
+		const run = (at: number) => {
+			rate = host.read('routeRate');
+			crew ??= new Crew(host, [host.source('work')], host.read('workers'), {
+				cycleMs: () => 1000 / host.read('workerRate'),
+				ready: now => rate > 0 && now >= nextRoute,
+				started: now => { nextRoute = now + 1000 / rate; },
+				finished: () => { counted++; },
+			});
+			crew.run(at);
+			// A consumer is free and an event waits, but the fleet has no route for it yet.
+			if (rate > 0 && nextRoute > at && crew.idle && host.source('work').depth) crew.wakeAt(nextRoute);
+		};
+		return {
+			// The fleet's rate changes with the second.
+			open() { run(host.now); },
+			work: run,
+			wake: run,
+			status: () => ({ consumers: status(counted + ' counted this second') }),
+			close() { counted = 0; },
+		};
+	},
+	{ takes: ['work'] },
 );

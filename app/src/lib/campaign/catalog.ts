@@ -113,10 +113,11 @@ export const recipes: Experiment[] = [
 		[dial('revision','Rollout candidate',['Failing revision','Healthy revision'],'The service routes requests to Pods after readiness succeeds.')],[goal('Serving updated Pods',3),goal('Web requests served',6800)],{web:'3',render:'1'},[event(10,'deploy')]),
 ];
 /**
- * Grading versions of the incident cases whose readers reach serving sites. Version 2: each site's machines keep
- * a queue of their own, so a page waits its turn there.
+ * Grading version of the incident cases. Version 3: every request is played on its own through each part, so a
+ * promise kept on arrival counts the requests that set out in a second, and a request with no room to wait is
+ * refused after the quarter second any request may wait at a busy machine.
  */
-const siteGrading: Readonly<Record<string, { gradingVersion: number }>> = { backbone: { gradingVersion: 2 }, 'photo-wire': { gradingVersion: 2 } };
+const incidentGrading = { gradingVersion: 3 } as const;
 for (const brief of cases) {
 	const stack = brief.id === 'objects' ? ['Object storage','Amazon S3','Upload staging'] :
 		brief.id === 'shards' ? ['Kinesis','Shard map','Producer log'] : ['DNS','Backbone','Disaster recovery'];
@@ -127,7 +128,7 @@ for (const brief of cases) {
 			return dial(d.key,d.label,choices,d.detail);
 		}),[...brief.recipe.promises.map(p => goal(p.label + ' (%)',p.goal)),
 			...brief.recipe.promises.flatMap(p => p.maxBlackoutSeconds === undefined ? [] :
-				[goal(p.label + ' blackout (s)',p.maxBlackoutSeconds,true)]),goal('Hourly cost',brief.budget,true)]), ...siteGrading[brief.id]});
+				[goal(p.label + ' blackout (s)',p.maxBlackoutSeconds,true)]),goal('Hourly cost',brief.budget,true)]), ...incidentGrading});
 }
 for (const scenario of accessScenarios) {
 	const tier = scenario.cached ? 'Senior' : 'New Grad';
@@ -246,7 +247,7 @@ for (const brief of cases.filter(c => c.id !== 'photo-wire')) {
 		const target = goal(metric + ' (%)',focus.threshold);
 		recipes.push({...exercise('Staff',brief, [...combined.stack,control.label],combined.duration)(
 			brief.id + '-' + control.key, control.label, brief.workload + ' Reach ' + focus.threshold + '% for ' + metric.toLowerCase() + '.',
-			[control],[target],focus.configuration), ...siteGrading[brief.id]});
+			[control],[target],focus.configuration), ...incidentGrading});
 	}
 }
 recipes.push(

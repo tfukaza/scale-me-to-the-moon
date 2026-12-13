@@ -487,35 +487,50 @@ export class ComputeDistrict extends Workshop {
 	}
 }
 
+/** The record's name for the public, whose requests enter the bay at its fiber. */
+const publicTraffic = 'traffic';
+
+/**
+ * The bay of an incident: the public's fiber, one machine for every monitor and one for every part no monitor
+ * names. A part that sends requests of its own stands at a fiber socket, like the public.
+ */
 function incidentBoard(sim: IncidentTrial) {
-	const monitors = sim.circuit.monitors;
-	const nodes = monitors.map(({ id, monitor }, index) =>
-		machine(id, monitor.art in monitorKinds ? monitorKinds[monitor.art as keyof typeof monitorKinds] : 'app',
-			monitor.name, 125 + Math.floor(index / 2) * 212, index % 2 ? 267 : 85));
-	const monitorArt:Record<string,NonNullable<Machine['art']>>={
-		'Authoritative DNS':'dish','Producer log':'log','Regional index':'search','Regional placement':'object-store',
-		'Independent cell':'vault','Upload staging':'object-store','Consumers':'worker','Peer membership':'chat',
+	const monitors = sim.circuit.monitors, visitors = fiber();
+	const nodes: Machine[] = [visitors];
+	const partNodes = new Map<string, Machine[]>([[publicTraffic, [visitors]]]);
+	let placed = 0, sockets = 1;
+	const place = (id: string, kind: Kind, label: string) => {
+		const index = placed++;
+		const node = machine(id, kind, label, 125 + Math.floor(index / 2) * 212, index % 2 ? 267 : 85);
+		node.art = monitorArt[label];
+		return node;
 	};
-	for (const node of nodes) node.art=monitorArt[node.label];
-	const partNodes = new Map<string, Machine[]>();
-	for (const node of nodes) {
-		const prefix = node.id.split('.')[0];
-		const siblings = partNodes.get(prefix) ?? [];
-		siblings.push(node);
-		partNodes.set(prefix, siblings);
+	for (const part of sim.brief.recipe.parts) {
+		const own = monitors.filter(({ id }) => id.split('.')[0] === part.id).map(({ id, monitor }) =>
+			place(id, monitor.art in monitorKinds ? monitorKinds[monitor.art as keyof typeof monitorKinds] : 'app', monitor.name));
+		if (!own.length && sim.circuit.starts(part.id))
+			own.push({ ...machine(part.id, 'client', part.label ?? part.id, 0, 0), fiberSlot: sockets++ });
+		else if (!own.length) own.push(place(part.id, 'app', part.label ?? part.id));
+		nodes.push(...own);
+		partNodes.set(part.id, own);
 	}
 	const wires = new Map<string, Connection>();
 	for (const part of sim.brief.recipe.parts) {
 		const target = partNodes.get(part.id)?.[0];
-		if (!target) continue;
+		// A machine that sends requests of its own is cabled to what it sends them to, and to nothing else.
+		if (!target || target.kind === 'client') continue;
 		for (const input of Object.values(part.inputs)) {
 			if (typeof input !== 'string') continue;
 			const source = partNodes.get(input.split('.')[0])?.[0];
 			if (source && source.id !== target.id) wires.set(source.id + '>' + target.id, [source.id, target.id]);
 		}
 	}
-	return deck(nodes, [...wires.values()], Math.max(1000, Math.ceil(nodes.length / 2) * 212));
+	return deck(nodes, [...wires.values()], Math.max(1000, Math.ceil(placed / 2) * 212));
 }
+const monitorArt: Record<string, NonNullable<Machine['art']>> = {
+	'Authoritative DNS': 'dish', 'Producer log': 'log', 'Regional index': 'search', 'Regional placement': 'object-store',
+	'Independent cell': 'vault', 'Upload staging': 'object-store', 'Consumers': 'worker', 'Peer membership': 'chat',
+};
 const monitorKinds = { router: 'router', app: 'app', primary: 'primary', replica: 'replica', cache: 'cache', balance: 'balance' } as const;
 
 export class IncidentDistrict extends Workshop {
@@ -530,7 +545,7 @@ export class IncidentDistrict extends Workshop {
 		this.sim = new IncidentTrial(brief, design, seed);
 		this.board = incidentBoard(this.sim);
 		for (const node of this.board.nodes) {
-			const part = node.id.split('.')[0];
+			const part = node.id === 'clients' ? publicTraffic : node.id.split('.')[0];
 			if (!this.places.has(part)) this.places.set(part, node.id);
 		}
 	}
@@ -538,12 +553,20 @@ export class IncidentDistrict extends Workshop {
 	get now() { return this.sim.now; }
 	get done() { return this.sim.done; }
 	get traffic() { return this.sim.traffic; }
-	/** The trial names its parts; the bay draws one machine per monitor, so a part's packets show at its first one. */
+	/**
+	 * The trial names its parts and the public; the bay draws a machine for each monitor, so a part's packets show
+	 * at the first of its machines and the public's at the fiber.
+	 */
 	readonly trafficNames: MountNames = { node: id => this.places.get(id) };
 	private readonly places = new Map<string, string>();
 	advanceTo(ms: number) { this.sim.advanceTo(ms); }
+	/** The requests a part holds wait at the first of its machines. */
+	queue(node: Machine) {
+		const part = node.id.split('.')[0];
+		return this.places.get(part) === node.id ? this.sim.queued(part) : 0;
+	}
 	condition(id: string) {
-		const status = this.sim.frames.at(-1)?.stages[id];
+		const status = this.sim.stages?.[id];
 		return status?.up === false ? 'Offline' : '';
 	}
 	view() {

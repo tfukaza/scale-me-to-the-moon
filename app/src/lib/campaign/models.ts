@@ -68,7 +68,7 @@ export function incidentSimulation(brief: CaseBrief, s: Settings) {
 	const design = Object.fromEntries(brief.dials.filter(d => s[d.key] !== undefined).map(d => [d.key, Number(s[d.key])]));
 	const sim = new IncidentTrial(brief, design, Number(s.workloadSeed ?? 7143));
 	const monitor = new MonitorTransitions();
-	return { floor: incidentFloor(sim), events: () => monitor.read(sim.dashboard), advanceTo: byInterval(1000, () => sim.tick()), metrics() {
+	return { floor: incidentFloor(sim), events: () => monitor.read(sim.dashboard), advanceTo: (ms: number) => sim.advanceTo(ms), metrics() {
 		const result = sim.result;
 		return Object.fromEntries([...brief.recipe.promises.map((p, i) => [p.label + ' (%)', result.scores[i]]),
 			['Hourly cost', result.cost], ...result.continuity.map(c => [brief.recipe.promises[c.promise].label + ' blackout (s)',c.longest]), ['Customer promises met', Number(result.passed)]]);

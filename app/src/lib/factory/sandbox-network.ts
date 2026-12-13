@@ -375,10 +375,7 @@ export class ServiceNetwork {
 	};
 }
 
-/**
- * A network that is a whole model of its own, played one second at a time: the Incident Lab's serving sites and
- * the tests of a single floor.
- */
+/** A network that is a whole model of its own, played one second at a time: the tests of a single floor. */
 export class NetworkTrial {
 	readonly network: ServiceNetwork;
 	private readonly engine: Engine<NetworkEvent>;

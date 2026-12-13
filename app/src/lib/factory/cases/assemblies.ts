@@ -21,52 +21,39 @@ export const publicEdge: Installation[] = [
 	{
 		id: 'edge',
 		kind: 'servingSites',
-		inputs: { requests: 'dns.resolved', sites: '$sites', mainOnline: 'transit.mainOnline',
-			mainRate: 48, siteRate: 12, arrivalWindowMs: 800 },
+		label: 'Serving sites',
+		inputs: { requests: 'dns.resolved', sites: '$sites', mainOnline: 'transit.mainOnline', mainRate: 48, siteRate: 12 },
 	},
 ];
-/** Downloads and uploads may enter through different paths. Both share the fallback cell. */
+/**
+ * Downloads and uploads may enter through different paths. The region and the cell both take the downloads the
+ * cache missed and the uploads in staging: the region is offered them first.
+ */
 export function photoStorage(downloads: Signal, uploadSource: Signal): Installation[] {
 	return [
-		{ id: 'uploads', kind: 'sampleEvery', inputs: { requests: uploadSource, per: 6 } },
-		{ id: 'region', kind: 'storageRegion', inputs: { age: 'clock.restart', writeRate: 12 } },
+		{ id: 'uploads', kind: 'sampleEvery', label: 'Staff uploads', inputs: { requests: uploadSource, per: 6 } },
+		{
+			id: 'region',
+			kind: 'storageRegion',
+			inputs: { age: 'clock.restart', writeRate: 12, gets: 'reads', puts: 'writes' },
+		},
 		{
 			id: 'cell',
-			kind: 'reservation',
+			kind: 'storageCell',
 			inputs: {
 				capacity: '$replica',
 				preferredFirst: '$uploadsFirst',
-				primaryRate: 'region.placementRate',
 				primaryReads: 'region.index',
-				arrivals: 'uploads.arrivals',
-				pending: { previous: 'writes.pending' },
+				gets: 'reads',
+				puts: 'writes',
 			},
 		},
 		{
 			id: 'reads',
 			kind: 'cachedRead',
-			inputs: {
-				offered: 'traffic',
-				requests: downloads,
-				primary: 'region.index',
-				fallback: 'cell.available',
-				size: '$cache',
-				hotShare: 0.84,
-				hotKeys: 5,
-				coldKeys: 256,
-			},
+			inputs: { requests: downloads, size: '$cache', hotShare: 0.84, hotKeys: 5, coldKeys: 256 },
 		},
-		{
-			id: 'writes',
-			kind: 'stagedWrite',
-			inputs: {
-				arrivals: 'uploads.arrivals',
-				primaryRate: 'region.placementRate',
-				reserved: 'cell.reserved',
-				remaining: 'reads.remaining',
-				buffer: '$spool',
-			},
-		},
+		{ id: 'writes', kind: 'stagedWrite', inputs: { arrivals: 'uploads.arrivals', buffer: '$spool' } },
 	];
 }
 export const clickPipeline: Installation[] = [
@@ -75,9 +62,10 @@ export const clickPipeline: Installation[] = [
 		kind: 'shardRouter',
 		inputs: { age: 'clock.expansion', cells: '$cells', threads: '$threads' },
 	},
+	{ id: 'events', kind: 'producerLog', inputs: { arrivals: 'traffic', buffer: '$log' } },
 	{
-		id: 'events',
-		kind: 'eventDelivery',
-		inputs: { arrivals: 'traffic', routeRate: 'fleet.rate', workers: '$workers', buffer: '$log' },
+		id: 'workers',
+		kind: 'consumers',
+		inputs: { work: 'events', workers: '$workers', workerRate: 8, routeRate: 'fleet.rate' },
 	},
 ];

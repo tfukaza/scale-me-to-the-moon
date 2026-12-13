@@ -188,88 +188,88 @@
 	"backbone | - | starter | 7143": {
 		"passed": false,
 		"metrics": {
-			"Readers resolving the name (%)": 62.35194585448392,
-			"Feed pages served on arrival (%)": 57.36040609137056,
+			"Readers resolving the name (%)": 63.02876480541455,
+			"Feed pages served on arrival (%)": 57.1912013536379,
 			"Hourly cost": 0,
 			"Feed pages served on arrival blackout (s)": 22,
 			"Customer promises met": 0
 		},
-		"digest": "a5fc289ee3de1a61"
+		"digest": "e36e9f5b539df7f7"
 	},
 	"backbone | - | starter | 4919": {
 		"passed": false,
 		"metrics": {
-			"Readers resolving the name (%)": 61.246840775063184,
-			"Feed pages served on arrival (%)": 56.27632687447346,
+			"Readers resolving the name (%)": 62.34203875315922,
+			"Feed pages served on arrival (%)": 56.1078348778433,
 			"Hourly cost": 0,
 			"Feed pages served on arrival blackout (s)": 22,
 			"Customer promises met": 0
 		},
-		"digest": "4fd19237ced2eb1a"
+		"digest": "53d58a61e2c000c6"
 	},
 	"objects | - | starter | 7143": {
 		"passed": false,
 		"metrics": {
-			"Downloads served on arrival (%)": 77.91878172588832,
-			"Uploads placed by close (%)": 58.63636363636363,
+			"Downloads served on arrival (%)": 78.34179357021996,
+			"Uploads placed by close (%)": 57.36040609137056,
 			"Hourly cost": 0,
 			"Customer promises met": 0
 		},
-		"digest": "314b0202bd758f96"
+		"digest": "bb15732efb456fbc"
 	},
 	"objects | - | starter | 4919": {
 		"passed": false,
 		"metrics": {
-			"Downloads served on arrival (%)": 77.92754844144903,
-			"Uploads placed by close (%)": 57.77777777777778,
+			"Downloads served on arrival (%)": 78.34877843302444,
+			"Uploads placed by close (%)": 56.56565656565657,
 			"Hourly cost": 0,
 			"Customer promises met": 0
 		},
-		"digest": "6259029398cf53f6"
+		"digest": "064043f7709f4419"
 	},
 	"shards | - | starter | 7143": {
 		"passed": false,
 		"metrics": {
-			"Clicks accepted on arrival (%)": 74.32835820895522,
-			"Clicks counted by close (%)": 74.32835820895522,
+			"Clicks accepted on arrival (%)": 74.77611940298507,
+			"Clicks counted by close (%)": 74.77611940298507,
 			"Hourly cost": 12,
 			"Customer promises met": 0
 		},
-		"digest": "b32e7a804c663f91"
+		"digest": "45d6ca489ef43de2"
 	},
 	"shards | - | starter | 4919": {
 		"passed": false,
 		"metrics": {
-			"Clicks accepted on arrival (%)": 74.22222222222223,
-			"Clicks counted by close (%)": 74.22222222222223,
+			"Clicks accepted on arrival (%)": 74.81481481481481,
+			"Clicks counted by close (%)": 74.81481481481481,
 			"Hourly cost": 12,
 			"Customer promises met": 0
 		},
-		"digest": "f8250101c4599746"
+		"digest": "da3eab5826516a9e"
 	},
 	"photo-wire | - | starter | 7143": {
 		"passed": false,
 		"metrics": {
-			"Downloads served on arrival (%)": 57.36040609137056,
-			"Uploads placed by close (%)": 63.63636363636363,
-			"Readers resolving the photo desk (%)": 62.35194585448392,
+			"Downloads served on arrival (%)": 57.1912013536379,
+			"Uploads placed by close (%)": 63.95939086294416,
+			"Readers resolving the photo desk (%)": 63.02876480541455,
 			"Hourly cost": 0,
 			"Downloads served on arrival blackout (s)": 22,
 			"Customer promises met": 0
 		},
-		"digest": "eef4f69a01e62a44"
+		"digest": "6c859f97c41eb667"
 	},
 	"photo-wire | - | starter | 4919": {
 		"passed": false,
 		"metrics": {
-			"Downloads served on arrival (%)": 56.27632687447346,
-			"Uploads placed by close (%)": 63.111111111111114,
-			"Readers resolving the photo desk (%)": 61.246840775063184,
+			"Downloads served on arrival (%)": 56.1078348778433,
+			"Uploads placed by close (%)": 63.13131313131313,
+			"Readers resolving the photo desk (%)": 62.34203875315922,
 			"Hourly cost": 0,
 			"Downloads served on arrival blackout (s)": 22,
 			"Customer promises met": 0
 		},
-		"digest": "3626243bef07b34d"
+		"digest": "01333759f98f50c4"
 	},
 	"resolver-ttl | - | starter | 7143": {
 		"passed": false,
@@ -445,207 +445,207 @@
 		"passed": false,
 		"metrics": {
 			"Readers resolving the name (%)": 100,
-			"Feed pages served on arrival (%)": 57.36040609137056,
+			"Feed pages served on arrival (%)": 57.1912013536379,
 			"Hourly cost": 5,
 			"Feed pages served on arrival blackout (s)": 22,
 			"Customer promises met": 0
 		},
-		"digest": "86d408e166852d44"
+		"digest": "d68d94be8c58ff0e"
 	},
 	"backbone-sites | - | starter | 4919": {
 		"passed": false,
 		"metrics": {
 			"Readers resolving the name (%)": 100,
-			"Feed pages served on arrival (%)": 56.27632687447346,
+			"Feed pages served on arrival (%)": 56.1078348778433,
 			"Hourly cost": 5,
 			"Feed pages served on arrival blackout (s)": 22,
 			"Customer promises met": 0
 		},
-		"digest": "e532aa5eaaa52a86"
+		"digest": "aa4cb04fe1690dd1"
 	},
 	"backbone-authority | - | starter | 7143": {
 		"passed": false,
 		"metrics": {
-			"Readers resolving the name (%)": 62.35194585448392,
-			"Feed pages served on arrival (%)": 57.36040609137056,
+			"Readers resolving the name (%)": 63.02876480541455,
+			"Feed pages served on arrival (%)": 57.1912013536379,
 			"Hourly cost": 0,
 			"Feed pages served on arrival blackout (s)": 22,
 			"Customer promises met": 0
 		},
-		"digest": "a5fc289ee3de1a61"
+		"digest": "e36e9f5b539df7f7"
 	},
 	"backbone-authority | - | starter | 4919": {
 		"passed": false,
 		"metrics": {
-			"Readers resolving the name (%)": 61.246840775063184,
-			"Feed pages served on arrival (%)": 56.27632687447346,
+			"Readers resolving the name (%)": 62.34203875315922,
+			"Feed pages served on arrival (%)": 56.1078348778433,
 			"Hourly cost": 0,
 			"Feed pages served on arrival blackout (s)": 22,
 			"Customer promises met": 0
 		},
-		"digest": "4fd19237ced2eb1a"
+		"digest": "53d58a61e2c000c6"
 	},
 	"backbone-crew | - | starter | 7143": {
 		"passed": false,
 		"metrics": {
-			"Readers resolving the name (%)": 62.35194585448392,
-			"Feed pages served on arrival (%)": 57.36040609137056,
+			"Readers resolving the name (%)": 63.02876480541455,
+			"Feed pages served on arrival (%)": 57.1912013536379,
 			"Hourly cost": 0,
 			"Feed pages served on arrival blackout (s)": 22,
 			"Customer promises met": 0
 		},
-		"digest": "a5fc289ee3de1a61"
+		"digest": "e36e9f5b539df7f7"
 	},
 	"backbone-crew | - | starter | 4919": {
 		"passed": false,
 		"metrics": {
-			"Readers resolving the name (%)": 61.246840775063184,
-			"Feed pages served on arrival (%)": 56.27632687447346,
+			"Readers resolving the name (%)": 62.34203875315922,
+			"Feed pages served on arrival (%)": 56.1078348778433,
 			"Hourly cost": 0,
 			"Feed pages served on arrival blackout (s)": 22,
 			"Customer promises met": 0
 		},
-		"digest": "4fd19237ced2eb1a"
+		"digest": "53d58a61e2c000c6"
 	},
 	"objects-cache | - | starter | 7143": {
 		"passed": false,
 		"metrics": {
-			"Downloads served on arrival (%)": 77.91878172588832,
-			"Uploads placed by close (%)": 58.63636363636363,
+			"Downloads served on arrival (%)": 78.34179357021996,
+			"Uploads placed by close (%)": 57.36040609137056,
 			"Hourly cost": 0,
 			"Customer promises met": 0
 		},
-		"digest": "314b0202bd758f96"
+		"digest": "bb15732efb456fbc"
 	},
 	"objects-cache | - | starter | 4919": {
 		"passed": false,
 		"metrics": {
-			"Downloads served on arrival (%)": 77.92754844144903,
-			"Uploads placed by close (%)": 57.77777777777778,
+			"Downloads served on arrival (%)": 78.34877843302444,
+			"Uploads placed by close (%)": 56.56565656565657,
 			"Hourly cost": 0,
 			"Customer promises met": 0
 		},
-		"digest": "6259029398cf53f6"
+		"digest": "064043f7709f4419"
 	},
 	"objects-spool | - | starter | 7143": {
 		"passed": false,
 		"metrics": {
-			"Downloads served on arrival (%)": 77.91878172588832,
-			"Uploads placed by close (%)": 58.63636363636363,
+			"Downloads served on arrival (%)": 78.34179357021996,
+			"Uploads placed by close (%)": 57.36040609137056,
 			"Hourly cost": 0,
 			"Customer promises met": 0
 		},
-		"digest": "314b0202bd758f96"
+		"digest": "bb15732efb456fbc"
 	},
 	"objects-spool | - | starter | 4919": {
 		"passed": false,
 		"metrics": {
-			"Downloads served on arrival (%)": 77.92754844144903,
-			"Uploads placed by close (%)": 57.77777777777778,
+			"Downloads served on arrival (%)": 78.34877843302444,
+			"Uploads placed by close (%)": 56.56565656565657,
 			"Hourly cost": 0,
 			"Customer promises met": 0
 		},
-		"digest": "6259029398cf53f6"
+		"digest": "064043f7709f4419"
 	},
 	"objects-replica | - | starter | 7143": {
 		"passed": false,
 		"metrics": {
-			"Downloads served on arrival (%)": 77.91878172588832,
-			"Uploads placed by close (%)": 58.63636363636363,
+			"Downloads served on arrival (%)": 78.34179357021996,
+			"Uploads placed by close (%)": 57.36040609137056,
 			"Hourly cost": 0,
 			"Customer promises met": 0
 		},
-		"digest": "314b0202bd758f96"
+		"digest": "bb15732efb456fbc"
 	},
 	"objects-replica | - | starter | 4919": {
 		"passed": false,
 		"metrics": {
-			"Downloads served on arrival (%)": 77.92754844144903,
-			"Uploads placed by close (%)": 57.77777777777778,
+			"Downloads served on arrival (%)": 78.34877843302444,
+			"Uploads placed by close (%)": 56.56565656565657,
 			"Hourly cost": 0,
 			"Customer promises met": 0
 		},
-		"digest": "6259029398cf53f6"
+		"digest": "064043f7709f4419"
 	},
 	"objects-uploadsFirst | - | starter | 7143": {
 		"passed": false,
 		"metrics": {
-			"Downloads served on arrival (%)": 85.36379018612521,
-			"Uploads placed by close (%)": 79.0909090909091,
+			"Downloads served on arrival (%)": 85.78680203045685,
+			"Uploads placed by close (%)": 78.1725888324873,
 			"Hourly cost": 5,
 			"Customer promises met": 0
 		},
-		"digest": "a071e99e1f465b3a"
+		"digest": "1f488f8aecb7d657"
 	},
 	"objects-uploadsFirst | - | starter | 4919": {
 		"passed": false,
 		"metrics": {
-			"Downloads served on arrival (%)": 85.34119629317607,
-			"Uploads placed by close (%)": 79.11111111111111,
+			"Downloads served on arrival (%)": 85.76242628475147,
+			"Uploads placed by close (%)": 78.78787878787878,
 			"Hourly cost": 5,
 			"Customer promises met": 0
 		},
-		"digest": "6cedf77a7d3f578f"
+		"digest": "2d92222e7c62c1b3"
 	},
 	"shards-cells | - | starter | 7143": {
 		"passed": false,
 		"metrics": {
-			"Clicks accepted on arrival (%)": 74.32835820895522,
-			"Clicks counted by close (%)": 74.32835820895522,
+			"Clicks accepted on arrival (%)": 74.77611940298507,
+			"Clicks counted by close (%)": 74.77611940298507,
 			"Hourly cost": 12,
 			"Customer promises met": 0
 		},
-		"digest": "b32e7a804c663f91"
+		"digest": "45d6ca489ef43de2"
 	},
 	"shards-cells | - | starter | 4919": {
 		"passed": false,
 		"metrics": {
-			"Clicks accepted on arrival (%)": 74.22222222222223,
-			"Clicks counted by close (%)": 74.22222222222223,
+			"Clicks accepted on arrival (%)": 74.81481481481481,
+			"Clicks counted by close (%)": 74.81481481481481,
 			"Hourly cost": 12,
 			"Customer promises met": 0
 		},
-		"digest": "f8250101c4599746"
+		"digest": "da3eab5826516a9e"
 	},
 	"shards-threads | - | starter | 7143": {
 		"passed": false,
 		"metrics": {
-			"Clicks accepted on arrival (%)": 74.32835820895522,
-			"Clicks counted by close (%)": 74.32835820895522,
+			"Clicks accepted on arrival (%)": 74.77611940298507,
+			"Clicks counted by close (%)": 74.77611940298507,
 			"Hourly cost": 12,
 			"Customer promises met": 0
 		},
-		"digest": "b32e7a804c663f91"
+		"digest": "45d6ca489ef43de2"
 	},
 	"shards-threads | - | starter | 4919": {
 		"passed": false,
 		"metrics": {
-			"Clicks accepted on arrival (%)": 74.22222222222223,
-			"Clicks counted by close (%)": 74.22222222222223,
+			"Clicks accepted on arrival (%)": 74.81481481481481,
+			"Clicks counted by close (%)": 74.81481481481481,
 			"Hourly cost": 12,
 			"Customer promises met": 0
 		},
-		"digest": "f8250101c4599746"
+		"digest": "da3eab5826516a9e"
 	},
 	"shards-log | - | starter | 7143": {
 		"passed": false,
 		"metrics": {
-			"Clicks accepted on arrival (%)": 74.32835820895522,
-			"Clicks counted by close (%)": 74.32835820895522,
+			"Clicks accepted on arrival (%)": 74.77611940298507,
+			"Clicks counted by close (%)": 74.77611940298507,
 			"Hourly cost": 12,
 			"Customer promises met": 0
 		},
-		"digest": "b32e7a804c663f91"
+		"digest": "45d6ca489ef43de2"
 	},
 	"shards-log | - | starter | 4919": {
 		"passed": false,
 		"metrics": {
-			"Clicks accepted on arrival (%)": 74.22222222222223,
-			"Clicks counted by close (%)": 74.22222222222223,
+			"Clicks accepted on arrival (%)": 74.81481481481481,
+			"Clicks counted by close (%)": 74.81481481481481,
 			"Hourly cost": 12,
 			"Customer promises met": 0
 		},
-		"digest": "f8250101c4599746"
+		"digest": "da3eab5826516a9e"
 	},
 	"sharded-redirect | - | starter | 7143": {
 		"passed": false,

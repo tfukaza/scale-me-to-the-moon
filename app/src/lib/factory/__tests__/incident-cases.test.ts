@@ -91,7 +91,9 @@ describe('incident contracts', () => {
 	});
 	it('retains producer events while routing is down and charges for the design', () => {
 		const t = play('shards', { log: 256, workers: 3 });
-		expect(t.frames[t.start].measures[1].achieved).toBe(0);
+		// The event a consumer was counting when routing stopped is finished. None is counted after it.
+		expect(t.frames[t.start].measures[1].achieved).toBeLessThanOrEqual(1);
+		expect(t.frames[t.start + 1].measures[1].achieved).toBe(0);
 		expect(t.frames[t.start].measures[0].achieved).toBe(t.frames[t.start].measures[0].offered);
 		expect(t.frames[t.start + 10].phase).toBe('Rebuilding shard maps');
 		expect(t.frames.at(-1)?.gauges['events.pending']).toBe(0);

@@ -69,9 +69,15 @@ export function clusterFloor(sim: ClusterTrial): FloorState {
 
 export function incidentFloor(sim: IncidentTrial) {
 	const parts = sim.brief.recipe.parts;
-	const monitors = new Map(sim.circuit.monitors.map(item => [item.id, item.monitor.name]));
+	// A part is named by its recipe, or else by the first of its monitors.
+	const monitors = new Map<string, string>();
+	for (const { id, monitor } of sim.circuit.monitors) {
+		const part = id.split('.')[0];
+		if (!monitors.has(part)) monitors.set(part, monitor.name);
+	}
+	// A part that starts requests of its own is a visitor's machine, like the public's.
 	const nodes = [machine('traffic', 'Public traffic', 'client', 105), ...parts.map((part, index) => ({
-		...machine(part.id, monitors.get(part.id) ?? part.id, 'app', 260 + index % 4 * 140),
+		...machine(part.id, part.label ?? monitors.get(part.id) ?? part.id, sim.circuit.starts(part.id) ? 'client' : 'app', 260 + index % 4 * 140),
 		y: 105 + Math.floor(index / 4) * 100,
 	}))];
 	const ids = new Set(nodes.map(node => node.id));
@@ -81,7 +87,7 @@ export function incidentFloor(sim: IncidentTrial) {
 		const sources = new Set<string>();
 		for (const input of Object.values(part.inputs)) {
 			if (typeof input === 'number') continue;
-			const signal = typeof input === 'string' ? input : input.previous;
+			const signal = input;
 			if (signal.startsWith('$')) {
 				const key = signal.slice(1);
 				if (!controlOwners.has(key)) controlOwners.set(key, part.id);
@@ -93,7 +99,8 @@ export function incidentFloor(sim: IncidentTrial) {
 		for (const source of sources) links.push([source, part.id]);
 	}
 	const board = { nodes, links, squareDeck: true, deckLength: 832, authorPrimary: false, replicaShare: 0 };
-	// Requests cross the cables between the parts that handle them. A cable that only carries a signal stays quiet.
+	// Requests cross the cables between the parts that handle them and to the parts that take their held work. A
+	// cable that only carries a reading stays quiet.
 	return (): FloorState => {
 		const stages = sim.stages;
 		return { board, controlOwners, flow: sim.traffic.flow, replyFlow: sim.traffic.replyFlow, traffic: sim.traffic,
