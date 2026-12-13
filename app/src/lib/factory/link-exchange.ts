@@ -1,10 +1,9 @@
-import { nextRandomState } from '../game/world';
-import { IntervalSystems, type RunEvidence } from '../game/runtime';
+import { Engine } from '../game/engine/engine';
+import type { RunEvidence } from '../game/runtime';
 import { CustomerMonitor } from './monitor';
-import { DISPLAY_TIME_SCALE } from '../game/runtime';
 import { RowStore } from '../game/resources/rows';
 import { WorkLanes } from '../game/resources/lanes';
-import { messageHopMs, Traffic, type Packet } from '../game/traffic';
+import { messageHopMs, type Packet } from '../game/traffic';
 import { linkIndexDef, linkQuery, keepNewest, otherGroup, partitions, preset, type LinkLayout, type LinkRecord } from './link-index';
 import { countMetric, timingMetrics, type Scorecard } from './scorecard';
 export { preset, type LinkLayout, type StorageFamily } from './link-index';
@@ -18,8 +17,10 @@ export const exchangeWaves = [
 export const exchangeWinKey = 'moon-campaign-v3:link-exchange:won-v2';
 const intakeSeconds = 16;
 export const waveSeconds = intakeSeconds + 2;
-const second = 1000 * DISPLAY_TIME_SCALE;
-const quantum = 10 * DISPLAY_TIME_SCALE;
+const second = 1000;
+/** The store's disk does one round of work every ten milliseconds, and the wave's requests arrive on those rounds. */
+const quantum = 10;
+const rounds = second / quantum;
 export type Operation = 'Redirect' | 'Creator page' | 'Publish';
 const operations = ['Redirect', 'Creator page', 'Publish'] as const;
 export interface Trace {
@@ -39,15 +40,22 @@ export class LinkExchange {
 	private readonly store: RowStore<LinkRecord>;
 	private readonly catalog = new Map<string, LinkRecord>();
 	private readonly latest = new Map<string, LinkRecord[]>();
-	/** Every request as it crosses the floor, in displayed milliseconds. */
-	readonly traffic = new Traffic();
-	private readonly disk = new WorkLanes(partitions.map(p => 'p' + p), 'store', this.traffic, () => this.now / DISPLAY_TIME_SCALE);
+	/**
+	 * The wave's clock. Each ten-millisecond round opens with the requests due then and one round of disk work;
+	 * every hundredth round closes a second and reports it to the monitor.
+	 */
+	private readonly engine: Engine<never>;
+	/** Every request as it crosses the floor. */
+	get traffic() { return this.engine.traffic; }
+	private readonly disk: WorkLanes;
 	/** The request being offered; reads and writes it starts carry it. */
 	private current: Packet = { id: 0, kind: 'read' };
 	private packets = 0;
-	private rng: number;
-	private readonly runtime = new IntervalSystems(1);
-	private get now() { return this.runtime.time; }
+	/** False for a practice run, which sends only what it is handed. */
+	private workload = true;
+	/** The promises met when the current second began. */
+	private previous = { Redirect: 0, 'Creator page': 0, Publish: 0 };
+	private get now() { return this.engine.now; }
 	private serial = 0;
 	private pendingIndex = 0;
 	private readonly publishedCodes: string[] = [];
@@ -65,7 +73,7 @@ export class LinkExchange {
 		}] : [];
 	}
 	private probeEvent(event: string, result: string) {
-		this.probeEvents.push([event, String(this.now / DISPLAY_TIME_SCALE), result]);
+		this.probeEvents.push([event, String(this.now), result]);
 	}
 	private readonly reports = new Map<Operation, Trace>();
 	private readonly sent = { Redirect: 0, 'Creator page': 0, Publish: 0 };
@@ -82,9 +90,13 @@ export class LinkExchange {
 	get replyFlow() { return this.traffic.replyFlow; }
 	constructor(readonly wave = 0, layout = preset('Key-value'), readonly initial: readonly LinkRecord[] = openingCatalog(),
 		private readonly checkIndexOnAck = false, readonly seed = 7143 + wave) {
-		this.runtime.install(() => this.disk.step(this.layout.capacity === 'Expanded' ? 12 : 5));
 		this.layout = { ...layout };
-		this.rng = seed;
+		this.engine = new Engine<never>({
+			open: round => this.open(round),
+			close: round => this.close(round),
+			handle() {},
+		}, seed, { intervalMs: quantum, durationMs: waveSeconds * second });
+		this.disk = new WorkLanes(partitions.map(p => 'p' + p), 'store', this.engine.traffic, () => this.now);
 		this.store = new RowStore(linkIndexDef(layout.group, layout),
 			layout.secondary ? linkIndexDef(otherGroup(layout.group), layout) : undefined);
 		for (const row of initial) {
@@ -99,20 +111,20 @@ export class LinkExchange {
 		keepNewest(first, row);
 	}
 	private draw(max: number) {
-		this.rng = nextRandomState(this.rng);
-		return Math.floor(this.rng / 4294967296 * max);
+		return Math.floor(this.engine.random() * max);
 	}
 	/** A new request leaves the clients and crosses the edge to the store. */
 	private send(kind: Packet['kind'], key?: string) {
 		this.current = { id: ++this.packets, kind, key };
-		const at = this.now / DISPLAY_TIME_SCALE;
+		const at = this.now;
 		this.traffic.count('clients>edge');
 		this.traffic.count('edge>store');
 		this.traffic.leg(this.current, 'clients', 'edge', at, at + messageHopMs);
 		this.traffic.leg(this.current, 'edge', 'store', at + messageHopMs, at + 2 * messageHopMs);
 	}
 	private finish(trace: Trace, began: number, probe = false, packet?: Packet) {
-		trace.latency = (this.now - began + quantum) / DISPLAY_TIME_SCALE;
+		// The reply leaves at the end of the round that finished its storage work.
+		trace.latency = this.now - began + quantum;
 		this.replies[trace.operation]++;
 		this.correct[trace.operation] += Number(trace.fresh);
 		this.late[trace.operation] += Number(trace.latency > 200);
@@ -135,7 +147,7 @@ export class LinkExchange {
 		this.traffic.countReply('edge>store');
 		this.traffic.countReply('clients>edge');
 		if (packet) {
-			const at = this.now / DISPLAY_TIME_SCALE;
+			const at = this.now;
 			this.traffic.leg(packet, 'edge', 'store', at, at + messageHopMs, true);
 			this.traffic.leg(packet, 'clients', 'edge', at + messageHopMs, at + 2 * messageHopMs, true);
 			this.traffic.end(packet.id, at + 2 * messageHopMs, false);
@@ -179,8 +191,9 @@ export class LinkExchange {
 		const op = operations.find(operation => operation === role || names[operation] === role);
 		if (!op) return [];
 		const trial = this.replay();
+		trial.workload = false;
 		for (let i = 0; i < count; i++) trial.offer(op);
-		for (let i = 0; i < waveSeconds * second / quantum && trial.replies[op] < count; i++) trial.runtime.advance(quantum);
+		while (!trial.done && trial.replies[op] < count) trial.engine.advanceTo(trial.now + quantum);
 		return [trial.replies[op] + '/' + count + ' replies · ' + trial.good[op] + ' correct within 200 ms',
 			...trial.responseTimes[op].map((ms,i) => 'Reply ' + (i + 1) + ' · ' + ms + ' ms')];
 	}
@@ -207,26 +220,36 @@ export class LinkExchange {
 	get done() { return this.time >= waveSeconds; }
 	get cost() { return layoutCost(this.layout); }
 	queue(index: number) { return this.disk.depth(index); }
+	/** Plays the next second of the wave. */
 	tick() {
 		if (this.done) return;
-		this.missedExamples.clear();
-		const previous = { ...this.good };
-		for (let step = 0; step < second / quantum; step++) {
-			if (this.now < intakeSeconds * second) {
-				if (this.checkIndexOnAck && this.now === 0) {
-					this.sent.Publish++;
-					this.observed.Publish.add(0);
-					this.send('edit');
-					this.publish(record(9999, creatorName(0), 9999), true);
-				}
-				if (step % 5 === 0) this.offer('Redirect');
-				if (this.wave === 2 ? step % 20 < 10 : step % 20 === 0) this.offer('Publish');
-				if (this.wave && step % 20 === 19) this.offer('Creator page');
-			}
-			this.runtime.advance(quantum);
+		this.engine.advanceTo(this.now + second);
+	}
+	/** A round opens: the requests due now are offered, then the disk does its round of work. */
+	private open(round: number): undefined {
+		const step = round % rounds;
+		if (step === 0) {
+			this.missedExamples.clear();
+			this.previous = { ...this.good };
 		}
-		this.traffic.advance(this.now / DISPLAY_TIME_SCALE);
+		if (this.workload && this.now < intakeSeconds * second) {
+			if (this.checkIndexOnAck && this.now === 0) {
+				this.sent.Publish++;
+				this.observed.Publish.add(0);
+				this.send('edit');
+				this.publish(record(9999, creatorName(0), 9999), true);
+			}
+			if (step % 5 === 0) this.offer('Redirect');
+			if (this.wave === 2 ? step % 20 < 10 : step % 20 === 0) this.offer('Publish');
+			if (this.wave && step % 20 === 19) this.offer('Creator page');
+		}
+		this.disk.step(this.layout.capacity === 'Expanded' ? 12 : 5);
+	}
+	/** The last round of a second closes it: the monitor hears which promises the second kept and broke. */
+	private close(round: number) {
+		if ((round + 1) % rounds) return;
 		this.traffic.roll();
+		const previous = this.previous;
 		for (const op of operations) {
 			const missed = this.missedExamples.get(op);
 			const example = missed ?? this.reports.get(op);

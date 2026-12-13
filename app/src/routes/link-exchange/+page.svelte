@@ -9,6 +9,8 @@
 	let gameConsole: GameShell;
 	import { onMount } from 'svelte';
 	import GameShell from '$lib/ui/GameShell.svelte';
+	import type { LiveModel } from '$lib/ui/pace-loop';
+	import { PaceClock } from '$lib/game/pace';
 	import ScenarioScorecard from '$lib/factory/ScenarioScorecard.svelte';
 	import { readScorecards, type Scorecard } from '$lib/factory/scorecard';
 	import MapView from '$lib/factory/Map.svelte';
@@ -79,6 +81,7 @@
 	}
 	function goLive() {
 		sim = sim.replay({ ...draft });
+		pace.reset();
 		previous = { ...sim.layout };
 		ready = running = true;
 	}
@@ -86,10 +89,25 @@
 		const nextWave = sim.next({ ...draft });
 		if (!nextWave) return;
 		sim = nextWave; previous = { ...sim.layout };
+		pace.reset();
 		finishedCard = undefined;
 		operation = sim.wave ? 'Creator page' : 'Redirect';
 		close(); ready = running = true; revision++;
 	}
+	const pace = new PaceClock();
+	/** The wave plays whole seconds on the shell's loop, in real time at 1×: a second is played once the playhead has crossed it. */
+	const live: LiveModel = {
+		active: () => ready && running && !sim.done,
+		pace: () => 1,
+		traffic: () => undefined,
+		busy: () => true,
+		now: () => sim.time * 1000,
+		advance(target) {
+			while (ready && running && !sim.done && (sim.time + 1) * 1000 <= target) step();
+			return sim.done ? sim.time * 1000 : target;
+		},
+		changed() {},
+	};
 	function step() {
 		if (!ready || !running || sim.done) return;
 		sim.tick(); revision++;
@@ -122,8 +140,6 @@
 		const savedWave = exchangeWaves.findIndex((_, index) => readScorecards('link-exchange', String(index + 1)).length > 0);
 		hasHistory = savedWave >= 0;
 		if (hasHistory) historyWave = String(savedWave + 1);
-		const clock = setInterval(() => { for (let i = 0; i < speed; i++) step(); }, 1000);
-		return () => clearInterval(clock);
 	});
 	function sample(op: Operation) {
 		operation = op; pinned = frame.last[op];
@@ -143,7 +159,7 @@
 			if (example) { operation = example.operation; pinned = example; }
 		}}
 		{measure} measureHint="Run the current wave with the selected database layout"
-		objective={wave.request + ' Meet the 200 ms deadline for 95% of each request type.'} bind:running bind:speed time={frame.time + ' s'} {stats} locked={frame.done}
+		objective={wave.request + ' Meet the 200 ms deadline for 95% of each request type.'} bind:running bind:speed {live} clock={pace} time={frame.time + ' s'} {stats} locked={frame.done}
 		service={!ready ? preparing : undefined} serviceAction={goLive} dismiss={close}
 		controls="Press Ready to open the service. Inspect a request in the database. Edit its layout and replay the wave to try the same traffic again.">
 		{#snippet runSetup(closeMenu)}

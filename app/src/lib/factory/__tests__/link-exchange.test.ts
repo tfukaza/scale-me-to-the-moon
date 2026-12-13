@@ -110,3 +110,33 @@ it('exercises an acknowledged short code before the secondary index catches up',
 		expect(result.pages).toBeGreaterThanOrEqual(95);
 	}
 });
+
+describe('the wave clock', () => {
+	it('runs in plain milliseconds: a reply leaves at the end of the ten-millisecond round that finished its work', () => {
+		const sim = new LinkExchange(0, preset('Key-value'));
+		sim.tick();
+		const redirect = sim.snapshot().last.Redirect!;
+		// One lookup of two work units fits in the round it arrives in.
+		expect(redirect.latency).toBe(10);
+		expect(sim.time).toBe(1);
+		expect(sim.traffic.now).toBe(1000);
+	});
+
+	it('ends after eighteen seconds and reports each closed second to the monitor', () => {
+		const sim = new LinkExchange(1, preset('Key-value'));
+		for (let n = 0; n < 40; n++) sim.tick();
+		expect(sim.done).toBe(true);
+		expect(sim.time).toBe(18);
+		// Creator pages scan every partition without a creator lookup, so the monitor has heard of misses.
+		expect(sim.snapshot().monitor.history.length).toBeGreaterThan(0);
+	});
+
+	it('sends only what it is handed in a practice run', () => {
+		const sim = new LinkExchange(2, preset('Key-value'));
+		expect(sim.testTraffic('Link visitor', 5)[0]).toBe('5/5 replies · 5 correct within 200 ms');
+		expect(sim.testTraffic('Link creator', 1)[0]).toBe('1/1 replies · 1 correct within 200 ms');
+		// The live wave is untouched by practice.
+		expect(sim.time).toBe(0);
+		expect(sim.snapshot().monitor.history).toHaveLength(0);
+	});
+});
