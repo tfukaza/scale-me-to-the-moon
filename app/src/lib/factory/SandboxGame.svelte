@@ -477,7 +477,7 @@
 		}));
 	}
 	function inspectPools() {
-		return sim.databasePools.map(({ leases, ...pool }) => pool);
+		return sim.databasePools;
 	}
 	function registerGameplayTools() {
 		const installed = (id: string) => machine(sim.state.board, id);

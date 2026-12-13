@@ -46,7 +46,7 @@ export class DatabaseStation implements Station {
 		c.window(db.id).ask(Math.floor(at / 1000));
 		const efficiency = pool ? connectionEfficiency(c.activeConnections(db.id, start), db.level) : 1;
 		const slot = reserveService({ processor: state }, start, serviceCapacity(db) * efficiency, c.patience(t),
-			db.level, c.faults.incident, db.id, t.work);
+			c.faults.incident, db.id, t.work);
 		if (typeof slot === 'string') {
 			if (grant) pool!.commit(grant, start);
 			return queueFull(db, at, c);

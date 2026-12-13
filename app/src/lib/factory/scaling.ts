@@ -2,7 +2,7 @@ import { Engine } from '../game/engine/engine';
 import { CopyGroup, type ControlStep, type GroupLimits } from '../game/resources/copies';
 import { messageHopMs, type PacketKind, type TrafficView } from '../game/traffic';
 import { CustomerMonitor } from './monitor';
-import { reserveConnection, beginPoolSecond, newPool } from './database-pool';
+import { ConnectionPool, defaultPoolWaitMs, flatQueryMs } from './connection-pool';
 import { machines } from './topology';
 import { recordTiming, type TimingHistogram } from './scorecard';
 
@@ -41,10 +41,12 @@ interface Served {
 	replies: number;
 	pendingReplies: number;
 	pendingTimings: number[];
-	pool: ReturnType<typeof newPool>;
+	/** A read replica's connections. An app copy has none in use. */
+	pool: ConnectionPool;
 }
 const served = (): Served => ({
-	freeAt: 0, queueOverloaded: false, requests: 0, pendingOnTime: 0, replies: 0, pendingReplies: 0, pendingTimings: [], pool: newPool(),
+	freeAt: 0, queueOverloaded: false, requests: 0, pendingOnTime: 0, replies: 0, pendingReplies: 0, pendingTimings: [],
+	pool: new ConnectionPool(machines.replica.capacity / 10, defaultPoolWaitMs),
 });
 type Group = CopyGroup<Served>;
 export interface GroupPolicy extends GroupLimits {
@@ -82,7 +84,7 @@ function beginSecond(group: Group, at: number, timings?: TimingHistogram) {
 		state.pendingOnTime = 0;
 		if (timings) for (const sample of state.pendingTimings) recordTiming(timings, sample);
 		state.pendingTimings.length = 0;
-		beginPoolSecond(state.pool, at);
+		state.pool.beginWindow(at);
 	}
 }
 /** The group's copies as the floor shows them at `at` ms. */
@@ -134,7 +136,7 @@ export class ScalingTrial {
 	private replicaDemand = 0;
 	private offered = 0;
 	private onTimeBefore = 0;
-	private primary = newPool();
+	private readonly primary = new ConnectionPool(machines.primary.capacity / 10, defaultPoolWaitMs);
 	private headlineCommittedAt = 0;
 	private authorEdit = false;
 	private burstSeconds = 0;
@@ -239,8 +241,8 @@ export class ScalingTrial {
 		const committed = this.committedAtStart ??= this.policy.committed;
 		beginSecond(this.apps, now * second, this.replyTimings);
 		beginSecond(this.replicas, now * second);
-		beginPoolSecond(this.primary, now * 1000);
-		this.primary.limit = (machines.primary.capacity * this.policy.primaryLevel) / 10;
+		this.primary.beginWindow(now * 1000);
+		this.primary.resize((machines.primary.capacity * this.policy.primaryLevel) / 10);
 		const rented = this.apps.copies.length - committed;
 		this.burstSeconds += Math.max(0, rented);
 		this.unusedSeconds += Math.max(0, -rented);
@@ -294,12 +296,10 @@ export class ScalingTrial {
 				const store = reader ? 'replica' + reader.slot : 'primary';
 				if (write) packet.kind = 'edit';
 				traffic.leg(packet, 'apps', store, appEnd, appEnd + messageHopMs);
-				if (reader) {
-					pool.limit = machines.replica.capacity / 10;
-					reader.state.requests++;
-				} else this.primaryRequests++;
-				const lease = reserveConnection(pool, 1, appEnd);
-				if (!lease) {
+				if (reader) reader.state.requests++;
+				else this.primaryRequests++;
+				const grant = pool.reserve(appEnd);
+				if (!grant) {
 					traffic.stay(packet, store, appEnd + messageHopMs, appEnd + messageHopMs, appEnd + messageHopMs, { rejected: true }); traffic.end(packet.id, appEnd + messageHopMs, true);
 					this.dbMisses++;
 					if (edit) this.authorTrace = 'The author’s edit timed out before it could be saved.';
@@ -315,9 +315,10 @@ export class ScalingTrial {
 						' connection wait exceeded 150 ms.';
 					continue;
 				}
-				traffic.stay(packet, store, appEnd + messageHopMs, Math.max(appEnd + messageHopMs, lease.start), lease.end);
-				traffic.leg(packet, 'apps', store, lease.end, lease.end + messageHopMs, true);
-				end = lease.end;
+				end = grant.start + flatQueryMs;
+				pool.commit(grant, end);
+				traffic.stay(packet, store, appEnd + messageHopMs, Math.max(appEnd + messageHopMs, grant.start), end);
+				traffic.leg(packet, 'apps', store, end, end + messageHopMs, true);
 				shown = end + messageHopMs;
 				app.busyUntil = Math.max(app.busyUntil, end);
 				if (reader) reader.busyUntil = Math.max(reader.busyUntil, end);

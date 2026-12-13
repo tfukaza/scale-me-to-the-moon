@@ -1,7 +1,7 @@
 import { ReturnDelivery } from '../../game/return-delivery';
 import type { Traffic, Packet } from '../../game/traffic';
 import type { EventScheduler } from '../../game/world';
-import { newPool, reserveConnection } from '../database-pool';
+import { ConnectionPool, defaultPoolWaitMs, flatQueryMs } from '../connection-pool';
 import {
 	equipment,
 	inFlight,
@@ -36,6 +36,8 @@ import {
 /** The engine that hosts the city's requests: its clock, its event queue, its ids and its traffic record. */
 /** How long a rack's health report takes from its machine to the relay beside the bay. */
 const reportHopMs = 3;
+/** Connections a city writer lends its callers at once. */
+const writerConnections = 2;
 
 export interface CityHost extends EventScheduler<CityEvent> {
 	readonly now: number;
@@ -537,12 +539,13 @@ export class CityTraffic implements RenderRecord {
 			}
 			case 'writer': {
 				s.origin++;
-				const pool = (s.pools[n.id] ??= newPool());
-				pool.limit = 2;
-				const lease = reserveConnection(pool, 1, at);
-				if (!lease) return this.fail(r, at + 150, 'Writer connection pool timed out.');
+				const pool = ConnectionPool.over(s.pools[n.id] ??= ConnectionPool.fresh(writerConnections, defaultPoolWaitMs));
+				const grant = pool.reserve(at);
+				if (!grant) return this.fail(r, at + defaultPoolWaitMs, 'Writer connection pool timed out.');
+				const charged = grant.start + flatQueryMs;
+				pool.commit(grant, charged);
 				r.seenStock = s.dbs[n.id].slots;
-				this.host.schedule(lease.end, { kind: 'charge', node: n.id, r });
+				this.host.schedule(charged, { kind: 'charge', node: n.id, r });
 				return;
 			}
 			case 'reader': {

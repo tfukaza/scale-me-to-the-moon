@@ -12,7 +12,7 @@ import { RequestLinks, type RequestLink } from './request-links';
 import { Connections } from './connections';
 import { machines, serviceCapacity, type Board, type Machine } from './topology';
 import type { WorldIncident } from './world-events';
-import { newPool, beginPoolSecond, type DatabasePool } from './database-pool';
+import { ConnectionPool, defaultLimit, defaultPoolWaitMs, type SavedConnectionPool } from './connection-pool';
 import { Records, newStorage, type StorageState } from './records';
 import { type Trace } from './workload';
 import { recordTiming, type TimingHistogram } from './scorecard';
@@ -38,7 +38,9 @@ export interface NetworkProgress {
 }
 export interface NetworkMemory {
 	caches: Record<string, RecordCopy[]>;
-	pools: Record<string, DatabasePool>;
+	pools: Record<string, SavedConnectionPool>;
+	/** The connection limit the player set on a database. One without takes the default for its level. */
+	poolLimits: Record<string, number>;
 	/** Edits each write-behind cache has acknowledged and not yet written. */
 	unwritten?: Record<string, BufferedWrite[]>;
 	/** Acknowledged edits lost with a cache before they reached the database. */
@@ -52,7 +54,7 @@ export interface NetworkMemory {
 	lastFailedRead?: Trace;
 	lastStaleRead?: Trace;
 }
-export const emptyNetwork = (): NetworkMemory => ({ caches: {}, pools: {}, wires: {} });
+export const emptyNetwork = (): NetworkMemory => ({ caches: {}, pools: {}, poolLimits: {}, wires: {} });
 /** What a network plans and reports on: the engine that hosts it. */
 export interface NetworkHost {
 	schedule(at: number, event: NetworkEvent): void;
@@ -148,12 +150,10 @@ export class ServiceNetwork {
 	 * grant that shrank below that leaves less than nothing: the work stays spent if the grant grows back.
 	 */
 	private grant({ board, time, incident, webSlots }: NetworkSetup, progress: NetworkProgress) {
-		const memory = this.memory, granted: NetworkProgress['budgets'] = {};
+		const granted: NetworkProgress['budgets'] = {};
 		for (const n of board.nodes) {
-			if (n.kind === 'primary' || n.kind === 'replica') {
-				const pool = memory.pools[n.id] ??= newPool();
-				if (!progress.budgets[n.id]) beginPoolSecond(pool, time * 1000);
-			}
+			const pool = this.pool(n);
+			if (pool && !progress.budgets[n.id]) pool.beginWindow(time * 1000);
 			let cap = serviceCapacity(n);
 			if (n.kind === 'app')
 				cap = Math.min(cap, (webSlots.get(n.id) ?? 0) * machines.app.capacity);
@@ -289,12 +289,20 @@ export class ServiceNetwork {
 		}
 	}
 	private process(trace: Trace, node: Machine, at: number, hop: Hop) {
-		const slot = reserveService({ workers: this.budgets[node.id], pool: this.memory.pools[node.id] },
-			at, serviceCapacity(node), trace.start + 1000, node.level);
+		const slot = reserveService({ workers: this.budgets[node.id], pool: this.pool(node) },
+			at, serviceCapacity(node), trace.start + 1000);
 		if (typeof slot === 'string')
 			return this.rejectCapacity(trace, node, at, node.label + (slot === 'pool' ? ' connection wait exceeded 150 ms.' : ' has no available capacity.'));
 		trace.steps.push({ name: node.label, node: node.id, kind: node.kind, wait: Math.round(slot.start - at), operation: hop.reason });
 		this.host.schedule(slot.end, { kind: 'processed', trace, hop });
+	}
+	/** A database's connection pool, at the size its player set or its level gives. Other machines have none. */
+	private pool(n: Machine) {
+		if (n.kind !== 'primary' && n.kind !== 'replica') return undefined;
+		const size = this.memory.poolLimits[n.id] || defaultLimit(n.level);
+		const pool = ConnectionPool.over(this.memory.pools[n.id] ??= ConnectionPool.fresh(size, defaultPoolWaitMs));
+		if (pool.size !== size) pool.resize(size);
+		return pool;
 	}
 	private rejectCapacity(t: Trace, n: Machine, at: number, reason: string) {
 		this.blocked[n.id] = (this.blocked[n.id] ?? 0) + 1;

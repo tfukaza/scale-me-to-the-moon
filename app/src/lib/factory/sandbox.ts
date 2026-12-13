@@ -8,7 +8,7 @@ import { cohortKeys, cohortNames, qualificationSnapshot, services, type Service 
 import { CustomerMonitor } from './monitor';
 import { newRequestLink } from './request-links';
 import { beginClicks, pendingClicks, syncChannels, reportingWires, type ClickProgress, type ClickSecond } from './sandbox-clicks';
-import { newPool, defaultLimit } from './database-pool';
+import { ConnectionPool, defaultLimit } from './connection-pool';
 import { Records, writerFor } from './records';
 import { ServiceNetwork, type NetworkTally } from './sandbox-network';
 import { WaveEconomy } from './sandbox-waves';
@@ -366,6 +366,7 @@ export class Sandbox {
 			if (wire && (a === id || b === id)) delete this.state.network.wires[wire];
 		delete this.state.network.caches[id];
 		delete this.state.network.pools[id];
+		delete this.state.network.poolLimits[id];
 		if (this.state.network.forwardedByNode) delete this.state.network.forwardedByNode[id];
 		syncChannels(this.state);
 		this.rewire();
@@ -429,22 +430,27 @@ export class Sandbox {
 			(n) => n.id === id && (n.kind === 'primary' || n.kind === 'replica'),
 		);
 		if (!db || !Number.isInteger(limit) || limit < 0 || limit > 64) return;
-		(this.state.network.pools[id] ??= newPool()).limit = limit;
+		this.state.network.poolLimits[id] = limit;
 	}
 	get databasePools() {
 		return this.state.board.nodes
 			.filter((n) => n.kind === 'primary' || n.kind === 'replica')
 			.map((n) => {
-				const pool = this.state.network.pools[n.id] ?? newPool();
+				const { pools, poolLimits } = this.state.network, now = this.state.time * 1000;
+				const pool = pools[n.id] && ConnectionPool.over(pools[n.id]), limit = poolLimits[n.id] ?? 0;
 				return {
-					...pool,
 					id: n.id,
 					label: n.label,
-					capacity: pool.limit || defaultLimit(n.level),
-					occupied: pool.leases.filter(
-						(l) => l.start <= this.state.time * 1000 && l.end > this.state.time * 1000,
-					).length,
-					waiting: pool.leases.filter((l) => l.start > this.state.time * 1000).length,
+					/** The limit the player set, or 0 for the default at this size. */
+					limit,
+					capacity: limit || defaultLimit(n.level),
+					occupied: pool?.inUse(now) ?? 0,
+					waiting: pool?.queued(now) ?? 0,
+					peakActive: pool?.peakBusy ?? 0,
+					peakWaiting: pool?.peakQueued ?? 0,
+					waited: pool?.waited ?? 0,
+					timeouts: pool?.timeouts ?? 0,
+					longestWait: pool?.longestWait ?? 0,
 				};
 			});
 	}

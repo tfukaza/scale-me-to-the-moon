@@ -15,7 +15,7 @@ import { accessRuleLabels } from '../factory/access-scenarios';
 import { databaseScenarios } from '../factory/field-db/scenarios';
 import type { Dial, Settings, Tier } from './runtime';
 import type { Experiment } from './experiment';
-import { defaultPoolWaitMs } from '../factory/database-pool';
+import { defaultPoolWaitMs } from '../factory/connection-pool';
 import { videoStarter } from './video-designs';
 import { fiberMount, type CacheWrites } from '../factory/topology';
 

@@ -1,7 +1,7 @@
 import type { EngineSave } from '../../game/engine/engine';
 import type { FaultWindow } from '../../redundancy/fault';
 import type { WorldEvent } from '../../game/world';
-import type { DatabasePool } from '../database-pool';
+import type { SavedConnectionPool } from '../connection-pool';
 import type { Layout, Transit } from './network';
 import type {
 	Consumer,
@@ -123,7 +123,7 @@ export function initial(layout: Layout) {
 		logs: {} as Record<string, Stream>,
 		consumers: {} as Record<string, Consumer>,
 		objects: {} as Record<string, Objects>,
-		pools: {} as Record<string, DatabasePool>,
+		pools: {} as Record<string, SavedConnectionPool>,
 		due: {} as Record<string, number>,
 		lastRestored: 0,
 		chargesLost: 0,

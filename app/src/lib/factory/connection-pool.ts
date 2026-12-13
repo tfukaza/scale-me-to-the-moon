@@ -1,11 +1,19 @@
 import type { DatabaseActivity } from './database-window';
 
+/**
+ * A pool as plain data: what a save holds, and what a floor that keeps its state as plain data holds between
+ * calls (see `ConnectionPool.over`).
+ */
 export interface SavedConnectionPool {
 	size: number;
 	/** null stands for an unbounded wait, which JSON cannot hold. */
 	waitMs: number | null;
+	/** When each open connection is next free. Its length is the number of open connections. */
 	free: number[];
+	/** When each caller that had to wait gets its connection, earliest first. Those already served are dropped as the list grows. */
+	queue: number[];
 	peakBusy: number;
+	peakQueued: number;
 	waited: number;
 	timeouts: number;
 	longestWait: number;
@@ -39,68 +47,152 @@ export interface ConnectionGrant {
 	readonly slot: number;
 }
 
+/** The first index of `sorted` whose value is after `at`. */
+function firstAfter(sorted: readonly number[], at: number) {
+	let low = 0, high = sorted.length;
+	while (low < high) {
+		const mid = (low + high) >> 1;
+		if (sorted[mid] > at) high = mid;
+		else low = mid + 1;
+	}
+	return low;
+}
+
+/** The pool over each plain state handed to `ConnectionPool.over`, so a floor gets the same one back. */
+const shared = new WeakMap<SavedConnectionPool, ConnectionPool>();
+
 /**
  * A caller-side database connection pool, like pg.Pool in a Node.js process or PgBouncer's server pool.
  * Connections open lazily, up to `size`, and stay open once opened, so the database keeps counting them
  * even when idle. A query borrows one for its whole time at the database. When every open connection is
  * busy and the pool is full, callers wait for the first one to free, up to `waitMs`.
+ *
+ * Every pool in the game is this class. Its state is one plain object: a floor whose world is plain data
+ * keeps that object and asks for the pool over it.
  */
 export class ConnectionPool {
-	/** When each open connection is next free. Its length is the number of open connections. */
-	private readonly free: number[] = [];
-	peakBusy = 0;
-	waited = 0;
-	timeouts = 0;
-	longestWait = 0;
+	private readonly state: SavedConnectionPool;
 
-	/** `size` can change mid-run when the caller is resized; connections opened above it stay open. */
-	constructor(public size: number, public waitMs: number) {}
+	constructor(size: number, waitMs: number);
+	constructor(state: SavedConnectionPool);
+	constructor(sizeOrState: number | SavedConnectionPool, waitMs = Infinity) {
+		this.state = typeof sizeOrState === 'number' ? ConnectionPool.fresh(sizeOrState, waitMs) : sizeOrState;
+	}
 
-	get opened() { return this.free.length; }
+	/** A new pool's state. */
+	static fresh(size: number, waitMs: number): SavedConnectionPool {
+		return { size, waitMs: Number.isFinite(waitMs) ? waitMs : null, free: [], queue: [], peakBusy: 0, peakQueued: 0,
+			waited: 0, timeouts: 0, longestWait: 0 };
+	}
+
+	/** The pool whose state is `state`. It works on that object itself, which can be saved or cloned at any moment. */
+	static over(state: SavedConnectionPool) {
+		let pool = shared.get(state);
+		if (!pool) shared.set(state, pool = new ConnectionPool(state));
+		return pool;
+	}
+
+	/** `size` can change mid-run when the caller is resized; connections opened above it stay open (see `resize`). */
+	get size() { return this.state.size; }
+	set size(size: number) { this.state.size = size; }
+	get waitMs() { return this.state.waitMs ?? Infinity; }
+	set waitMs(ms: number) { this.state.waitMs = Number.isFinite(ms) ? ms : null; }
+	get opened() { return this.state.free.length; }
+	/** The most connections busy at once, and the most callers queued at once, since the meters began. */
+	get peakBusy() { return this.state.peakBusy; }
+	get peakQueued() { return this.state.peakQueued; }
+	/** Callers that waited and got a connection, and those that gave up, since the meters began. */
+	get waited() { return this.state.waited; }
+	get timeouts() { return this.state.timeouts; }
+	get longestWait() { return this.state.longestWait; }
 
 	/** Connections busy at `at`. */
 	inUse(at: number) {
 		let count = 0;
-		for (const end of this.free) if (end > at) count++;
+		for (const end of this.state.free) if (end > at) count++;
 		return count;
+	}
+
+	/** Callers still waiting for a connection at `at`. */
+	queued(at: number) {
+		return this.state.queue.length - firstAfter(this.state.queue, at);
 	}
 
 	/** When a query arriving at `at` gets a connection, or null when it would wait past `waitMs`. */
 	reserve(at: number): ConnectionGrant | null {
+		const state = this.state, free = state.free;
 		let slot = -1;
-		for (let i = 0; i < this.free.length; i++) if (slot < 0 || this.free[i] < this.free[slot]) slot = i;
-		if (slot >= 0 && this.free[slot] <= at) return { start: at, slot };
-		if (this.free.length < this.size) return { start: at, slot: -1 };
-		const wait = this.free[slot] - at;
+		for (let i = 0; i < free.length; i++) if (slot < 0 || free[i] < free[slot]) slot = i;
+		if (slot >= 0 && free[slot] <= at) return { start: at, slot };
+		if (free.length < state.size) return { start: at, slot: -1 };
+		const start = free[slot], wait = start - at;
 		if (wait > this.waitMs) {
-			this.timeouts++;
+			state.timeouts++;
 			return null;
 		}
-		this.waited++;
-		this.longestWait = Math.max(this.longestWait, wait);
-		return { start: this.free[slot], slot };
+		state.waited++;
+		state.longestWait = Math.max(state.longestWait, wait);
+		this.enqueue(start, at);
+		return { start, slot };
+	}
+
+	/** Counts a caller that arrived at `at` and waits until `start`. */
+	private enqueue(start: number, at: number) {
+		const state = this.state, queue = state.queue;
+		let served = firstAfter(queue, at);
+		// Callers already served sit at the front: drop them once they are half the list.
+		if (served * 2 >= queue.length) {
+			queue.copyWithin(0, served);
+			queue.length -= served;
+			served = 0;
+		}
+		// The first connection to free only ever frees later, so this is the last place unless the pool has grown.
+		let i = queue.length;
+		queue.push(start);
+		for (; i > 0 && queue[i - 1] > start; i--) queue[i] = queue[i - 1];
+		queue[i] = start;
+		state.peakQueued = Math.max(state.peakQueued, queue.length - served);
 	}
 
 	/** Holds the granted connection until `end`, opening it first when the grant asked for a new one. */
 	commit(grant: ConnectionGrant, end: number) {
-		if (grant.slot < 0) this.free.push(end);
-		else this.free[grant.slot] = end;
-		this.peakBusy = Math.max(this.peakBusy, this.inUse(grant.start));
+		const state = this.state;
+		if (grant.slot < 0) state.free.push(end);
+		else state.free[grant.slot] = end;
+		state.peakBusy = Math.max(state.peakBusy, this.inUse(grant.start));
+	}
+
+	/**
+	 * Sets the pool's size and closes the connections above it at once, the ones that free first. A query still
+	 * running on a closed connection finishes, and a caller queued for one keeps its turn, but neither holds a
+	 * place in the pool any longer. Setting `size` alone leaves the surplus open.
+	 */
+	resize(size: number) {
+		const free = this.state.free;
+		this.state.size = size;
+		while (free.length > size) {
+			let first = 0;
+			for (let i = 1; i < free.length; i++) if (free[i] < free[first]) first = i;
+			free[first] = free[free.length - 1];
+			free.length--;
+		}
+	}
+
+	/** Starts the meters again at `at`: the counts return to zero and the peaks to what is busy and queued then. */
+	beginWindow(at: number) {
+		const state = this.state;
+		state.waited = state.timeouts = state.longestWait = 0;
+		state.peakBusy = this.inUse(at);
+		state.peakQueued = this.queued(at);
 	}
 
 	save(): SavedConnectionPool {
-		return { size: this.size, waitMs: Number.isFinite(this.waitMs) ? this.waitMs : null, free: this.free.slice(), peakBusy: this.peakBusy,
-			waited: this.waited, timeouts: this.timeouts, longestWait: this.longestWait };
+		return { ...this.state, free: this.state.free.slice(), queue: this.state.queue.slice() };
 	}
 
 	static restore(saved: SavedConnectionPool) {
-		const pool = new ConnectionPool(saved.size, saved.waitMs ?? Infinity);
-		pool.free.push(...saved.free);
-		pool.peakBusy = saved.peakBusy;
-		pool.waited = saved.waited;
-		pool.timeouts = saved.timeouts;
-		pool.longestWait = saved.longestWait;
-		return pool;
+		// A save from before pools counted their queue has none.
+		return new ConnectionPool({ ...saved, free: saved.free.slice(), queue: (saved.queue ?? []).slice(), peakQueued: saved.peakQueued ?? 0 });
 	}
 }
 
@@ -144,3 +236,12 @@ export const connectionOverhead = 0.05;
 export function connectionEfficiency(active: number, level: number) {
 	return 1 / (1 + connectionOverhead * Math.max(0, active - efficientConnectionsPerLevel * level));
 }
+
+/**
+ * The floors that grant their machines work by the second (the Sandbox, the scaling drill, the city) give every
+ * query the same hold on its connection, whatever the database is doing, and a short wait for one.
+ */
+export const flatQueryMs = 100;
+export const defaultPoolWaitMs = 150;
+/** Those floors' connection limit for a database nobody has tuned. */
+export const defaultLimit = (level: number) => 8 * level;

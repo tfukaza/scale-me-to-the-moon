@@ -147,6 +147,8 @@ export class CityWorld {
 					}
 					for (const [id, c] of Object.entries(restored.consumers))
 						restored.consumers[id] = { ...consumer(), ...c };
+					// A save from before the writers' pools were ConnectionPools holds a list of leases instead.
+					for (const [id, pool] of Object.entries(restored.pools)) if (!Array.isArray(pool.free)) delete restored.pools[id];
 					return new CityWorld(restored);
 				}
 			} catch {

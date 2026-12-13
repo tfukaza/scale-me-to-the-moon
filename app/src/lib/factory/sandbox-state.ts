@@ -92,7 +92,7 @@ export function freshState(seed: number) {
 	identifyInstallations(board);
 	installReporting(board, false);
 	return {
-		version: 5 as const,
+		version: 6 as const,
 		modelVersion: sandboxModelVersion,
 		/** The engine's clock and everything still in flight, written by `Sandbox.save()`. */
 		clock: undefined as EngineSave<SandboxEvent, SecondPlan> | undefined,
@@ -148,9 +148,9 @@ export function readSave(json: string | null) {
 	try {
 		const raw = JSON.parse(json);
 		const s: Save = raw;
-		// Saves from before the Sandbox ran on the engine are not carried over.
+		// Saves from before the databases' pools were the shared ConnectionPool are not carried over.
 		if (
-			s?.version !== 5 ||
+			s?.version !== 6 ||
 			!s.clock || Math.floor(s.clock.now / 1000) !== s.time ||
 			!s.product?.live ||
 			!s.faultClock ||

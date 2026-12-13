@@ -48,6 +48,12 @@ describe('one engine for the whole game', () => {
 		expect(filesWith(/\bSimulationRun\b|\bSimulationComponent\b/)).toEqual([]);
 	});
 
+	it('has one connection pool', () => {
+		// The web engine, the Sandbox, the scaling drill and the city all borrow connections from the same class.
+		expect(filesWith(/export class ConnectionPool\b/)).toEqual(['/src/lib/factory/connection-pool.ts']);
+		expect(filesWith(/\breserveConnection\b|\bDatabasePool\b|database-pool/)).toEqual([]);
+	});
+
 	it('keeps the simulation core free of the renderer and the UI', () => {
 		const core = sources.filter(([path]) => path.startsWith('/src/lib/game/'));
 		expect(core.length).toBeGreaterThan(20);
