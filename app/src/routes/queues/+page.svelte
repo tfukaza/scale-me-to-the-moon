@@ -11,6 +11,8 @@
 	import WorkshopComplete from '$lib/campaign/WorkshopComplete.svelte';
 	import { onMount } from 'svelte';
 	import GameShell from '$lib/ui/GameShell.svelte';
+	import type { LiveModel } from '$lib/ui/pace-loop';
+	import { jobTiming, PaceClock } from '$lib/game/pace';
 	import PixelIcon from '$lib/factory/PixelIcon.svelte';
 	import Plot from '$lib/factory/Plot.svelte';
 	import WorkloadVisuals from '$lib/factory/WorkloadVisuals.svelte';
@@ -74,6 +76,7 @@
 		running = false;
 		design = next;
 		trial = new QueueTrial($state.snapshot(next));
+		clock.reset();
 		snap = trial.snapshot();
 		selectedId = undefined;
 		attempt = comparison = undefined;
@@ -82,6 +85,20 @@
 		observation = '';
 	}
 
+	const clock = new PaceClock();
+	/** The trial plays whole seconds on the shell's loop: each second is played as the playhead enters it. */
+	const live: LiveModel = {
+		active: () => running && !measuring && !trial.done,
+		pace: () => jobTiming.pace,
+		traffic: () => undefined,
+		busy: () => true,
+		now: () => trial.reached,
+		advance(target) {
+			while (running && !trial.done && trial.reached <= target) tick();
+			return trial.reached;
+		},
+		changed() {},
+	};
 	function tick() {
 		trial.tick();
 		snap = trial.snapshot();
@@ -146,10 +163,6 @@
 		if (query.get('stage') === 'receipt') reset(initialQueueDesign('receipt'));
 		else if (query.get('profile') === 'sustained') reset({ ...initialQueueDesign('upload'),
 			mode: 'buffered', capacity: 16, profile: 'sustained' });
-		const timer = window.setInterval(() => {
-			for (let step = 0; step < speed && running; step++) tick();
-		}, 1000);
-		return () => window.clearInterval(timer);
 	});
 </script>
 
@@ -335,7 +348,7 @@
 		objective={contract.promise}
 		controls="Choose a design before starting. Inspect jobs as they pass through the pipeline. Reset to change your design and compare with the previous scorecard."
 		time={snap.time + ' / ' + trial.end + ' s'}
-		bind:running bind:speed
+		bind:running bind:speed {live} {clock}
 		locked={snap.done}
 		toggle={play}
 		stats={[

@@ -140,3 +140,25 @@ describe('late consumers and retention', () => {
 		expect(long.result().card.passed).toBe(true);
 	});
 });
+
+describe('the trial clock', () => {
+	it('plays every whole second that has ended, whatever stride the host takes', () => {
+		const ticked = new QueueTrial(upload), strode = new QueueTrial(upload);
+		for (let n = 0; n < 5; n++) ticked.tick();
+		// 5.9 s have passed: seconds 0 to 4 are over, the sixth is not.
+		strode.advanceTo(5900);
+		expect(strode.reached).toBe(5000);
+		expect(strode.snapshot()).toEqual(ticked.snapshot());
+		strode.advanceTo(5950);
+		expect(strode.snapshot()).toEqual(ticked.snapshot());
+	});
+
+	it('stops at the end of the trial', () => {
+		const trial = new QueueTrial(upload);
+		trial.advanceTo(1_000_000);
+		expect(trial.done).toBe(true);
+		expect(trial.snapshot().time).toBe(trial.end);
+		expect(trial.snapshot().depthHistory.length).toBe(trial.end + 1);
+	});
+});
+

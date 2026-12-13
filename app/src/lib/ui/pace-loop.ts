@@ -8,6 +8,11 @@ export interface PacedModel {
 	pace(): number;
 	speed(): number;
 	traffic(): TrafficView | undefined;
+	/**
+	 * Whether something is in motion, for a model that has no packet record to tell from. While nothing is, the
+	 * clock skips ahead; a model that keeps no record says it is always busy so it plays at its own pace.
+	 */
+	busy?(): boolean | undefined;
 	/** Runs the model until it covers `target` simulated ms and returns how far it got. */
 	advance(target: number): number;
 	/** Tells the UI the model changed. Called at most every `uiIntervalMs`. */
@@ -37,7 +42,8 @@ export function startPaceLoop(model: PacedModel, clock = new PaceClock()) {
 		const dt = last ? now - last : 0;
 		last = now;
 		if (model.active()) {
-			const target = clock.advance(dt, model.pace(), model.speed(), trafficAhead(model.traffic(), clock.playhead));
+			const busy = model.busy?.() ?? trafficAhead(model.traffic(), clock.playhead);
+			const target = clock.advance(dt, model.pace(), model.speed(), busy);
 			const reached = model.advance(target);
 			clock.hold(reached);
 			dirty = true;

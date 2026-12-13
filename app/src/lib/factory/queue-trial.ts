@@ -1,6 +1,9 @@
-import { canDispatch, fifo, WorkDispatcher, type DispatchPolicy } from '../game/work-queue';
-import { IntervalSystems, type RunVisual } from '../game/runtime';
+import { Engine } from '../game/engine/engine';
+import { BrokerQueue, type Delivery } from '../game/resources/broker';
 import { Log } from '../game/resources/log';
+import { WorkerSlots } from '../game/resources/workers';
+import { fifo, type DispatchPolicy } from '../game/work-queue';
+import type { RunVisual } from '../game/runtime';
 import type { Activity } from './activity-history';
 import { describeQueueDesign, queueContracts, queueScoreStage, type QueueDesign } from './queue-contracts';
 import { countMetric, goalReading, timingMetrics, type Scorecard } from './scorecard';
@@ -11,9 +14,11 @@ type Reader = 'history' | 'analytics';
 const readerNames = { history: 'Live view', analytics: 'Audit view' } satisfies Record<Reader, string>;
 const readers = ['history', 'analytics'] as const;
 const auditStart = 12;
+/** A delivery a worker never confirmed becomes visible again this long after it started; a refused one after `retryDelay`. */
 const visibility = 4;
 const retryDelay = 2;
 const shippingDeadline = 8;
+const round = { kind: 'round' } as const;
 
 export const queueJobStatus: Record<Status, string> = {
 	waiting: 'Waiting', working: 'In flight', retry: 'Awaiting retry', complete: 'Complete',
@@ -26,16 +31,14 @@ interface TraceEvent {
 	readonly text: string;
 }
 
-interface Job {
-	readonly id: number;
+/** A job on the trial's floor. Its `status` is what the player reads; the queue keeps its own delivery state. */
+interface Job extends Delivery {
 	readonly offeredAt: number;
 	readonly kind: Kind;
 	readonly label: string;
 	readonly order?: number;
 	readonly trace: TraceEvent[];
 	status: Status;
-	attempts: number;
-	eligibleAt: number;
 	acceptedAt: number | null;
 	completedAt: number | null;
 	workerAcknowledgedAt?: number;
@@ -44,26 +47,24 @@ interface Job {
 	readMask: number;
 }
 
-interface Attempt {
-	job: Job;
-	due: number;
-	started: number;
-}
-
 export class QueueTrial {
 	readonly design: Readonly<QueueDesign>;
 	private readonly jobs = new Map<number, Job>();
-	private readonly workers: (Attempt | null)[];
+	private readonly queue: BrokerQueue<Job>;
+	private readonly workers = new WorkerSlots<Job, BrokerQueue<Job>>();
 	private readonly log?: Log<Activity>;
 	private readonly reserved = new Set<number>();
 	private readonly readerCounts = { history: 0, analytics: 0 };
 	private readonly depthHistory: number[] = [];
 	private readonly ageHistory: number[] = [];
-	private readonly clock = new IntervalSystems(1000);
-	private get time() { return this.clock.time; }
+	/**
+	 * The trial's clock. One round a second plays everything due at that second, and each second closes with a
+	 * sample of the waiting line.
+	 */
+	private readonly engine: Engine<typeof round>;
+	/** The second the trial last played. */
+	private time = 0;
 	private started = false;
-	private readonly dispatcher = new WorkDispatcher();
-	private readonly activeKeys = new Set<number>();
 	private readonly policy: DispatchPolicy;
 	private nextReader: Reader = 'history';
 	private duplicateWrites = 0;
@@ -71,7 +72,12 @@ export class QueueTrial {
 	private redriveEnd?: number;
 
 	constructor(design: QueueDesign, private readonly probe?: { role: string; count: 1 | 5 }) {
-		this.clock.install(() => this.dispatchWork(), 'end');
+		this.engine = new Engine<typeof round>({
+			open: () => undefined,
+			close: () => this.sample(),
+			handle: at => this.play(at),
+		}, 7143);
+		this.engine.schedule(0, round);
 		this.design = { ...design };
 		this.policy = design.dispatch ?? {
 			...fifo, preferred: 'urgent',
@@ -80,9 +86,12 @@ export class QueueTrial {
 			ordering: design.stage === 'order' && design.policy !== 'parallel'
 				? design.policy === 'keyed' ? 'keyed' : 'serial' : 'parallel',
 		};
-		this.workers = design.stage === 'audit' ? [] : Array.from(
-			{ length: design.connectedWorkers ?? (design.stage === 'upload' ? design.workers : 2) }, () => null,
-		);
+		// Admission is the trial's own rule (a full queue refuses, an inline design has no queue), so the queue itself is unbounded.
+		this.queue = new BrokerQueue<Job>({ capacity: Infinity, policy: this.policy,
+			ack: design.stage === 'receipt' && design.ack === 'commit' ? 'commit' : 'handoff',
+			deliveries: design.stage === 'receipt' ? design.deliveries ?? 3 : 3 });
+		if (design.stage !== 'audit')
+			this.workers.add('workers', [this.queue], design.connectedWorkers ?? (design.stage === 'upload' ? design.workers : 2));
 		if (design.stage === 'audit' && design.storage !== 'queue')
 			this.log = new Log<Activity>(design.storage === 'short' ? 8 : 20);
 	}
@@ -97,6 +106,9 @@ export class QueueTrial {
 		if (!this.done || this.design.stage !== 'receipt' || job?.status !== 'dead' || this.redriveEnd !== undefined) return false;
 		this.redriveEnd = this.time + 2;
 		job.status = 'waiting';
+		job.eligible = this.time * 1000;
+		this.queue.admit(job);
+		this.engine.schedule((this.time + 1) * 1000, round);
 		this.trace(job, 'Payload repaired and returned from dead-letter queue');
 		return true;
 	}
@@ -104,29 +116,42 @@ export class QueueTrial {
 	get lease(): number | null {
 		const design = this.design;
 		if (design.stage === 'upload')
-			return this.workers.length * 5 + (design.mode === 'inline' ? 0 : design.capacity === 6 ? 2 : 5);
+			return this.workers.slots.length * 5 + (design.mode === 'inline' ? 0 : design.capacity === 6 ? 2 : 5);
 		if (design.stage === 'audit') return { queue: 4, short: 7, long: 10 }[design.storage];
 		return null;
 	}
 
+	/** Plays the next second of the trial. */
 	tick() {
 		if (this.done) return;
-		this.clock.advance(this.started ? 1 : 0);
+		this.engine.advanceTo(this.engine.now + 1000);
+	}
+	/** The simulated ms the trial has played up to. */
+	get reached() { return this.engine.now; }
+	/** Plays every whole second that ends by `until` ms. */
+	advanceTo(until: number) {
+		while (!this.done && this.engine.now + 1000 <= until) this.tick();
 	}
 
-	private dispatchWork() {
+	/** Everything due at second `at`: attempts that end, retries that come due, arrivals, then free workers taking jobs. */
+	private play(at: number) {
 		this.started = true;
+		this.time = at / 1000;
+		if (this.time < this.end) this.engine.schedule(at + 1000, round);
 		if (this.design.stage === 'audit') this.advanceAudit();
 		else {
-			this.finishAttempts();
+			this.finishAttempts(at);
 			for (const job of this.jobs.values()) {
-				if (job.status !== 'retry' || job.eligibleAt > this.time) continue;
+				if (job.status !== 'retry' || job.eligible > at) continue;
 				job.status = 'waiting';
 				this.trace(job, 'Ready for redelivery');
 			}
 			this.arrive();
-			this.dispatch();
+			this.dispatch(at);
 		}
+	}
+	/** The second just played closes: how long is the line, and how old is its oldest job. */
+	private sample() {
 		const { depth, oldest } = this.waiting();
 		this.depthHistory.push(depth);
 		this.ageHistory.push(oldest);
@@ -137,9 +162,10 @@ export class QueueTrial {
 	}
 
 	private offer(kind: Kind, label: string, order?: number) {
+		const id = this.jobs.size + 1;
 		const job: Job = {
-			id: this.jobs.size + 1, offeredAt: this.time, kind, label, order, trace: [],
-			status: 'waiting', attempts: 0, eligibleAt: this.time, acceptedAt: null,
+			id, key: order ?? id, offeredAt: this.time, kind, label, order, trace: [],
+			status: 'waiting', state: 'waiting', attempts: 0, eligible: this.time * 1000, acceptedAt: null,
 			completedAt: null, written: false, readMask: 0,
 		};
 		this.jobs.set(job.id, job);
@@ -154,6 +180,7 @@ export class QueueTrial {
 
 	private enqueue(kind: Kind, label: string, order?: number) {
 		const job = this.offer(kind, label, order);
+		this.queue.admit(job);
 		this.trace(job, 'Stored in work queue');
 		this.accept(job);
 	}
@@ -181,8 +208,8 @@ export class QueueTrial {
 				: (this.time < 12 ? 3 : 0));
 			if (!volume) return;
 			const inline = design.mode === 'inline';
-			const capacity = inline ? this.workers.length : design.capacity;
-			const busy = this.workers.reduce((count, attempt) => count + Number(attempt !== null), 0);
+			const capacity = inline ? this.workers.slots.length : design.capacity;
+			const busy = this.workers.slots.reduce((count, slot) => count + Number(slot.job !== undefined), 0);
 			let open = capacity - busy - this.waiting().depth;
 			for (let i = 0; i < volume; i++) {
 				const job = this.offer('upload', 'Upload ' + (this.jobs.size + 1));
@@ -192,6 +219,7 @@ export class QueueTrial {
 					continue;
 				}
 				open--;
+				this.queue.admit(job);
 				if (!inline) {
 					this.trace(job, 'Stored in work queue');
 					this.accept(job);
@@ -217,42 +245,23 @@ export class QueueTrial {
 		}
 	}
 
-	private dispatch() {
-		for (let worker = 0; worker < this.workers.length; worker++) {
-			if (this.workers[worker]) continue;
-			const job = this.nextJob();
-			if (!job) return;
+	private dispatch(at: number) {
+		this.workers.dispatch(at, () => true, (job, slot) => {
 			job.status = 'working';
-			job.attempts++;
-			const duration = job.kind === 'upload' ? 2 : job.kind === 'reserve' ? 3 : 1;
-			this.workers[worker] = { job, started: this.time, due: this.time + duration };
-			this.trace(job, 'Worker ' + (worker + 1) + ' started attempt ' + job.attempts);
+			this.trace(job, 'Worker ' + (slot.index + 1) + ' started attempt ' + job.attempts);
 			if (this.design.stage === 'receipt' && this.design.ack === 'handoff') {
 				job.workerAcknowledgedAt = this.time;
 				this.trace(job, 'Worker acknowledged at handoff');
 			}
-		}
+			return (job.kind === 'upload' ? 2 : job.kind === 'reserve' ? 3 : 1) * 1000;
+		});
 	}
 
-	private nextJob() {
-		this.activeKeys.clear();
-		for (const attempt of this.workers) {
-			if (attempt) this.activeKeys.add(attempt.job.order ?? attempt.job.id);
-		}
-		return this.dispatcher.take(this.jobs.values(), this.policy,
-			job => job.status === 'waiting' && canDispatch(this.policy.ordering, job.order ?? job.id, this.activeKeys),
-			job => job.kind,
-			job => (job.status === 'waiting' || job.status === 'working' || job.status === 'retry') ? job.order ?? job.id : undefined);
-	}
-
-	private finishAttempts() {
-		for (let worker = 0; worker < this.workers.length; worker++) {
-			const attempt = this.workers[worker];
-			if (!attempt || attempt.due > this.time) continue;
-			this.workers[worker] = null;
-			const job = attempt.job;
-			if (this.design.stage === 'receipt') this.finishWrite(attempt, this.design);
+	private finishAttempts(at: number) {
+		this.workers.finish(at, (job, slot) => {
+			if (this.design.stage === 'receipt') this.finishWrite(job, slot.started / 1000, this.design);
 			else if (job.kind === 'ship' && job.order !== undefined && !this.reserved.has(job.order)) {
+				this.queue.settle(job);
 				job.status = 'invalid';
 				this.trace(job, 'Destination rejected shipment · reservation is missing');
 				this.trace(job, 'Worker acknowledged terminal failure');
@@ -262,25 +271,27 @@ export class QueueTrial {
 				if (this.design.stage === 'upload' && this.design.mode === 'inline') this.accept(job);
 				else this.trace(job, 'Worker acknowledged completion');
 			}
-		}
+		});
 	}
 
 	private complete(job: Job) {
+		// A job that was only read from a log or a shared queue never went through the work queue.
+		if (job.state === 'working') this.queue.settle(job);
 		job.status = 'complete';
 		job.completedAt = this.time;
 		this.trace(job, 'Work completed');
 	}
 
-	private finishWrite({ job, started }: Attempt, { ack, idempotent, deliveries = 3 }: Extract<QueueDesign, { stage: 'receipt' }>) {
+	private finishWrite(job: Job, started: number, { ack, idempotent, deliveries = 3 }: Extract<QueueDesign, { stage: 'receipt' }>) {
 		const retry = ack === 'commit';
 		if (job.id === 3 && this.redriveEnd === undefined) {
 			this.trace(job, 'Worker rejected malformed payload');
-			this.retryWrite(job, retry, deliveries, this.time + retryDelay);
+			this.retryWrite(job, deliveries, this.time + retryDelay);
 			return;
 		}
 		if (job.id === 1 && job.attempts === 1) {
 			this.trace(job, 'Worker failed before the write');
-			this.retryWrite(job, retry, deliveries, started + visibility);
+			this.retryWrite(job, deliveries, started + visibility);
 			return;
 		}
 		if (job.written && idempotent) {
@@ -295,7 +306,7 @@ export class QueueTrial {
 			this.trace(job, 'Worker failed after the write');
 			if (retry) {
 				this.trace(job, 'Worker acknowledgement lost after commit');
-				this.retryWrite(job, true, deliveries, started + visibility);
+				this.retryWrite(job, deliveries, started + visibility);
 				return;
 			}
 		}
@@ -306,24 +317,20 @@ export class QueueTrial {
 		}
 	}
 
-	private retryWrite(job: Job, retry: boolean, deliveries: number, at: number) {
-		if (!retry) this.lose(job);
-		else if (job.attempts >= deliveries) {
+	/** The attempt ended without a confirmation: the queue loses the job, sets it aside, or redelivers it at second `at`. */
+	private retryWrite(job: Job, deliveries: number, at: number) {
+		const outcome = this.queue.fail(job, at * 1000);
+		if (outcome === 'lost') {
+			job.status = 'lost';
+			this.trace(job, 'Job lost · already acknowledged at handoff');
+		} else if (outcome === 'dead') {
 			job.status = 'dead';
 			job.quarantinedAt = this.time;
 			this.trace(job, 'Moved to dead-letter queue after ' + (deliveries === 3 ? 'three' : deliveries) + ' deliveries');
-		} else this.scheduleRetry(job, at);
-	}
-
-	private lose(job: Job) {
-		job.status = 'lost';
-		this.trace(job, 'Job lost · already acknowledged at handoff');
-	}
-
-	private scheduleRetry(job: Job, at: number) {
-		job.eligibleAt = at;
-		job.status = 'retry';
-		this.trace(job, 'Retry scheduled for ' + at + ' s');
+		} else {
+			job.status = 'retry';
+			this.trace(job, 'Retry scheduled for ' + at + ' s');
+		}
 	}
 
 	private advanceAudit() {
@@ -402,8 +409,8 @@ export class QueueTrial {
 			ageHistory: this.ageHistory.slice(),
 			peakDepth: Math.max(0, ...this.depthHistory),
 			peakAge: Math.max(0, ...this.ageHistory),
-			workers: this.workers.map(attempt => attempt && {
-				jobId: attempt.job.id, label: attempt.job.label, due: attempt.due, attempt: attempt.job.attempts,
+			workers: this.workers.slots.map(slot => slot.job === undefined ? null : {
+				jobId: slot.job.id, label: slot.job.label, due: slot.due / 1000, attempt: slot.job.attempts,
 			}),
 			jobs: jobs.map(({ id, label, status, trace, attempts, written, acceptedAt, completedAt, workerAcknowledgedAt }) =>
 				({ id, label, status, attempts, written, acceptedAt, completedAt, workerAcknowledgedAt, trace: trace.slice() })),

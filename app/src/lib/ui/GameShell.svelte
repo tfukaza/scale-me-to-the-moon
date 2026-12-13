@@ -295,6 +295,7 @@
 		pace: () => live?.pace() ?? pace,
 		speed: () => speed ?? 1,
 		traffic: () => live?.traffic(),
+		busy: () => live?.busy?.(),
 		advance: target => player ? player.advance(target) : live ? live.advance(target) : target,
 		changed() {
 			showMeasurement();
