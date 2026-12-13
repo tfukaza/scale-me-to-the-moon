@@ -377,7 +377,7 @@ export class RedundancyTrial {
 		step.wait = wait;
 		this.ready.set(n.id, Math.max(this.ready.get(n.id) ?? 0, queued));
 		this.result.worstQueue = Math.max(this.result.worstQueue, queued);
-		const slot = reserveService({ processor }, at, serviceCapacity(n), at + 240);
+		const slot = reserveService(processor, at, serviceCapacity(n), at + 240);
 		if (typeof slot === 'string') {
 			this.traffic.stay(r, n.id, at, at, at, { rejected: true });
 			this.queueRejected.set(n.id, (this.queueRejected.get(n.id) ?? 0) + 1);

@@ -9,6 +9,8 @@ describe('shared routing and customer promises', () => {
 	it('serves the same public graph in contract and sandbox, including author rereads', () => {
 		const s = connectedSandbox(19);
 		s.setIncidents(false);
+		// At half demand the starter floor keeps up, so the author's edit and reread are not turned away by a full queue.
+		s.setDemand(0.5);
 		const f = new Factory(copyBoard(s.state.board), offers[0]);
 		f.customer('edit', 'published');
 		advanceSeconds(f, 2);
@@ -38,9 +40,12 @@ describe('shared routing and customer promises', () => {
 		s.startFault(true);
 		s.tick();
 		expect(s.state.total.accepted).toBe(accepted);
-		expect(s.state.lastServed).toBe(0);
+		// A reply that had already passed the cut cable still reaches its reader. Nothing sent after the cut does.
+		expect(s.state.lastServed).toBeLessThanOrEqual(1);
 		expect(s.state.clickQueue).toHaveLength(queued - 8);
 		expect(s.state.jobs.reduce((n, j) => n + j.left, 0)).toBeLessThan(work);
+		s.tick();
+		expect(s.state.lastServed).toBe(0);
 		advanceSeconds(s, s.event!.end - s.state.time);
 		expect(s.startFault('private')).toBe(true);
 		const depth = s.state.clickQueue.length,

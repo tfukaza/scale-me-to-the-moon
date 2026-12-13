@@ -4,9 +4,12 @@ import type { Trace } from '../../factory/workload';
 import type { Service } from '../engine/kernel';
 import type { Admission, Rejection } from '../engine/station';
 
+/** Requests per second `node` serves on the floor `c` describes. */
+export const serviceRate = (node: Machine, c: Service) => c.rate?.(node) ?? serviceCapacity(node);
+
 /** Reserves the machine's one processor for a request, in arrival order. `work` scales its service time. */
 export function serveInTurn(trace: Trace, node: Machine, at: number, c: Service, work = 1): Admission {
-	const slot = reserveService({ processor: c.machine(node.id) }, at, serviceCapacity(node), c.patience(trace),
+	const slot = reserveService(c.machine(node.id), at, serviceRate(node, c), c.patience(trace, at),
 		c.faults.incident, node.id, work);
 	return typeof slot === 'string' ? queueFull(node, at, c) : slot;
 }

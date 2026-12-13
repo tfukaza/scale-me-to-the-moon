@@ -1479,7 +1479,7 @@
 			"Link visitors satisfaction (%)": 80,
 			"Advertisers satisfaction (%)": 80
 		},
-		"digest": "dc18316c69be2a33"
+		"digest": "fae78aa62e9e7ed1"
 	},
 	"service-growth | - | starter | 4919": {
 		"passed": false,
@@ -1493,35 +1493,35 @@
 			"Link visitors satisfaction (%)": 80,
 			"Advertisers satisfaction (%)": 80
 		},
-		"digest": "dc18316c69be2a33"
+		"digest": "fae78aa62e9e7ed1"
 	},
 	"service-growth | - | solved | 7143": {
 		"passed": true,
 		"metrics": {
-			"Active users": 490,
-			"Web replies served": 6608,
-			"Feed readers satisfaction (%)": 81,
-			"Authors satisfaction (%)": 88,
-			"Shoppers satisfaction (%)": 73,
+			"Active users": 461,
+			"Web replies served": 6707,
+			"Feed readers satisfaction (%)": 80,
+			"Authors satisfaction (%)": 72,
+			"Shoppers satisfaction (%)": 75,
 			"Video creators satisfaction (%)": 88,
 			"Link visitors satisfaction (%)": 16,
 			"Advertisers satisfaction (%)": 16
 		},
-		"digest": "f685c49c586bfe72"
+		"digest": "d4aa58c6914588d3"
 	},
 	"service-growth | - | solved | 4919": {
 		"passed": true,
 		"metrics": {
-			"Active users": 490,
-			"Web replies served": 6608,
-			"Feed readers satisfaction (%)": 81,
-			"Authors satisfaction (%)": 88,
-			"Shoppers satisfaction (%)": 73,
+			"Active users": 461,
+			"Web replies served": 6707,
+			"Feed readers satisfaction (%)": 80,
+			"Authors satisfaction (%)": 72,
+			"Shoppers satisfaction (%)": 75,
 			"Video creators satisfaction (%)": 88,
 			"Link visitors satisfaction (%)": 16,
 			"Advertisers satisfaction (%)": 16
 		},
-		"digest": "f685c49c586bfe72"
+		"digest": "d4aa58c6914588d3"
 	},
 	"fleet-planning | - | starter | 7143": {
 		"passed": false,

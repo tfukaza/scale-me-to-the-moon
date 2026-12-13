@@ -34,7 +34,7 @@ describe('continuous sandbox', () => {
 			return sim;
 		}
 		const decoy = build(0, 3, 2, 3);
-		run(decoy, 35 * 60);
+		run(decoy, 45 * 60);
 		expect(decoy.state.product.achieved).toBe(true);
 		expect(decoy.state.total.previews).toBe(0);
 		expect(decoy.qualification.achieved).toBe(false);
@@ -122,7 +122,10 @@ describe('continuous sandbox', () => {
 		run(copy, 311);
 		run(sim, 311);
 		expect(copy.state).toEqual(sim.state);
-		expect(sim.state.total.accepted - sim.state.total.counted).toBe(sim.state.clickQueue.length);
+		// Every click taken in is still waiting or has been counted. A visitor whose redirect reply was lost at the
+		// end of a second is counted all the same, so the count can run ahead of the redirects.
+		expect(sim.state.outstandingClicks).toHaveLength(sim.state.clickQueue.length);
+		expect(sim.state.total.accepted - sim.state.total.counted).toBeLessThanOrEqual(sim.state.clickQueue.length);
 		expect(sim.state.jobs.length + sim.state.total.previews + sim.state.total.hd).toBe(
 			(sim.state.total.uploads - sim.state.total.refused) * 2,
 		);

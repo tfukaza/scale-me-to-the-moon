@@ -2,6 +2,7 @@
 	import PixelIcon from '$lib/factory/PixelIcon.svelte';
 	import type { Sandbox } from './sandbox';
 	import { cohortKeys, cohortNames } from './app-growth';
+	import { defaultPoolWaitMs, efficientConnectionsPerLevel } from './connection-pool';
 	import { compareCampaign } from './link-experiment';
 	let {
 		sim,
@@ -227,7 +228,7 @@
 							}}
 						>
 							<option value={0}>
-								Automatic · 8 per size
+								Automatic · {efficientConnectionsPerLevel} per size
 							</option>{#each [1, 2, 4, 8, 16, 32, 64] as n}<option value={n}>
 									{n} connections
 								</option>{/each}
@@ -247,8 +248,9 @@
 					<div><strong>{pool.timeouts}</strong><small>Pool timeouts</small></div>
 				</div>
 				<p>
-					Last simulated second. Each query holds a connection for 100 ms. Requests give up after
-					150 ms of waiting. Cache hits bypass the database pool.
+					Last simulated second. A query holds its connection while it waits for a core and runs.
+					With more than {efficientConnectionsPerLevel} busy per size, every query slows down. Requests give
+					up after {defaultPoolWaitMs} ms of waiting for a connection. Cache hits bypass the database pool.
 				</p>
 			{:else}<p>Install a primary database or read replica to configure its pool.</p>{/if}
 		{:else}<div class="moods">

@@ -113,17 +113,22 @@ export const recipes: Experiment[] = [
 	kube('kubernetes-rollout','Kubernetes rolling update','Bring the new web revision into service without routing to an unready Pod.',
 		[dial('revision','Rollout candidate',['Failing revision','Healthy revision'],'The service routes requests to Pods after readiness succeeds.')],[goal('Serving updated Pods',3),goal('Web requests served',6800)],{web:'3',render:'1'},[event(10,'deploy')]),
 ];
+/**
+ * Grading versions of the incident cases whose readers reach serving sites. Version 2: each site's machines keep
+ * a queue of their own, so a page waits its turn there.
+ */
+const siteGrading: Readonly<Record<string, { gradingVersion: number }>> = { backbone: { gradingVersion: 2 }, 'photo-wire': { gradingVersion: 2 } };
 for (const brief of cases) {
 	const stack = brief.id === 'objects' ? ['Object storage','Amazon S3','Upload staging'] :
 		brief.id === 'shards' ? ['Kinesis','Shard map','Producer log'] : ['DNS','Backbone','Disaster recovery'];
-	recipes.push(exercise('Staff',brief,stack,brief.recipe.forecast?.duration ?? 60)(brief.id, brief.name, brief.brief,
+	recipes.push({...exercise('Staff',brief,stack,brief.recipe.forecast?.duration ?? 60)(brief.id, brief.name, brief.brief,
 		brief.dials.map(d => {
 			const choices = [String(d.initial)];
 			for (let n = d.min ?? 0; n <= d.max; n += d.step) if (n !== d.initial) choices.push(String(n));
 			return dial(d.key,d.label,choices,d.detail);
 		}),[...brief.recipe.promises.map(p => goal(p.label + ' (%)',p.goal)),
 			...brief.recipe.promises.flatMap(p => p.maxBlackoutSeconds === undefined ? [] :
-				[goal(p.label + ' blackout (s)',p.maxBlackoutSeconds,true)]),goal('Hourly cost',brief.budget,true)]));
+				[goal(p.label + ' blackout (s)',p.maxBlackoutSeconds,true)]),goal('Hourly cost',brief.budget,true)]), ...siteGrading[brief.id]});
 }
 for (const scenario of accessScenarios) {
 	const tier = scenario.cached ? 'Senior' : 'New Grad';
@@ -240,9 +245,9 @@ for (const brief of cases.filter(c => c.id !== 'photo-wire')) {
 		if (!focus) continue;
 		const metric = brief.recipe.promises[focus.promise].label;
 		const target = goal(metric + ' (%)',focus.threshold);
-		recipes.push(exercise('Staff',brief, [...combined.stack,control.label],combined.duration)(
+		recipes.push({...exercise('Staff',brief, [...combined.stack,control.label],combined.duration)(
 			brief.id + '-' + control.key, control.label, brief.workload + ' Reach ' + focus.threshold + '% for ' + metric.toLowerCase() + '.',
-			[control],[target],focus.configuration));
+			[control],[target],focus.configuration), ...siteGrading[brief.id]});
 	}
 }
 const sharedComputeGoals = ['shared-workers-opening', 'shared-workers'].map(id => {
@@ -370,7 +375,7 @@ recipes.push(
 		[dial('ingress','Public access',['Private installation','Connect public fiber'],'Readers need a complete round trip.'),
 			dial('launch','Launch timing',['Launch together','Feed first'],'Staging the release changes when creators, shoppers, and advertisers begin using the service.')],
 		[goal('Active users',251)],{},[event(60,'staged-launch')]),
-		observations: cohortKeys.map(key => cohortNames[key] + ' satisfaction (%)'), gradingVersion: 2},
+		observations: cohortKeys.map(key => cohortNames[key] + ' satisfaction (%)'), gradingVersion: 3},
 	{...exercise('Junior','drain',['Graceful shutdown','Scale-in'],31)('graceful-drain','Drain a serving instance',
 		'Retire one of three instances during traffic. Keep two instances ready and deliver every reply already in flight.',
 		[dial('remove','Scale-in action',['Terminate immediately','Drain outstanding work'],'Draining lets accepted requests finish before an instance is removed.')],

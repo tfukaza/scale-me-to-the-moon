@@ -238,10 +238,14 @@ export function connectionEfficiency(active: number, level: number) {
 }
 
 /**
- * The floors that grant their machines work by the second (the Sandbox, the scaling drill, the city) give every
- * query the same hold on its connection, whatever the database is doing, and a short wait for one.
+ * The floors that grant their machines work by the second (the scaling drill and the city) give every query the
+ * same hold on its connection, whatever the database is doing.
  */
 export const flatQueryMs = 100;
+/** How long a caller waits for a connection on a floor whose databases each lend from one pool of their own. */
 export const defaultPoolWaitMs = 150;
-/** Those floors' connection limit for a database nobody has tuned. */
-export const defaultLimit = (level: number) => 8 * level;
+/**
+ * The Sandbox's connection limit for a database nobody has tuned: as many as it serves at full speed. A higher
+ * limit lets more queries in at once and slows every one of them; a lower one makes callers wait for a turn.
+ */
+export const defaultLimit = (level: number) => efficientConnectionsPerLevel * level;

@@ -1,4 +1,3 @@
-import { flatQueryMs, type ConnectionPool } from './connection-pool';
 import { endOfService, type Incident } from './incidents';
 
 /**
@@ -6,40 +5,28 @@ import { endOfService, type Incident } from './incidents';
  * entry is when that core is next free, one task runs per core, and `free` tracks the earliest of them.
  */
 export interface Processor { free: number; lanes?: number[] }
-export interface WorkerBudget { remaining: number }
-export interface ServiceResources {
-	processor?: Processor;
-	workers?: WorkerBudget;
-	pool?: ConnectionPool;
-}
 export type ServiceSlot = { start: number; end: number; waiting: number };
 
-/** An installed CPU queues work in order. A worker allocation admits its granted work for this
- * interval. A connection pool, when installed, lends the work a connection for a flat hold and keeps it until
- * that ends. `work` is how many ordinary requests' worth of processing this one takes, such as a large upload
- * transcoded on the spot. */
-export function reserveService(resources: ServiceResources, at: number, rate: number, waitUntil: number,
-	incident?: Incident | null, node = '', work = 1): ServiceSlot | 'queue' | 'pool' {
-	const { processor, workers, pool } = resources;
-	if (rate <= 0 || (workers && workers.remaining < 1)) return 'queue';
-	const lanes = processor?.lanes?.length ? processor.lanes : undefined;
+/**
+ * Reserves `processor` for one task arriving at `at`, in arrival order, on a machine that serves `rate` tasks
+ * per second. The task is turned away with 'queue' when it could not start by `waitUntil`. `work` is how many
+ * ordinary requests' worth of processing this one takes, such as a large upload transcoded on the spot.
+ */
+export function reserveService(processor: Processor, at: number, rate: number, waitUntil: number,
+	incident?: Incident | null, node = '', work = 1): ServiceSlot | 'queue' {
+	if (rate <= 0) return 'queue';
+	const lanes = processor.lanes?.length ? processor.lanes : undefined;
 	const lane = lanes ? earliestLane(lanes) : -1;
-	const ready = Math.max(at, lanes ? lanes[lane] : processor?.free ?? at);
-	if (ready > waitUntil) return 'queue';
-	if (workers) workers.remaining--;
-	const grant = pool?.reserve(ready);
-	if (grant === null) return 'pool';
-	const start = grant?.start ?? ready;
-	let held = 0;
-	if (pool && grant) pool.commit(grant, held = start + flatQueryMs);
+	const start = Math.max(at, lanes ? lanes[lane] : processor.free);
+	if (start > waitUntil) return 'queue';
 	// `rate` is the whole machine's; each core runs one task at its share of it.
 	const duration = (lanes?.length ?? 1) * 1000 * work / rate;
-	const cpuEnd = processor ? endOfService(start, duration, incident ?? null, node) : start;
+	const end = endOfService(start, duration, incident ?? null, node);
 	if (lanes) {
-		lanes[lane] = cpuEnd;
-		processor!.free = lanes[earliestLane(lanes)];
-	} else if (processor) processor.free = cpuEnd;
-	return { start, end: Math.max(cpuEnd, held), waiting: Math.ceil((start - at) * (lanes?.length ?? 1) / duration) };
+		lanes[lane] = end;
+		processor.free = lanes[earliestLane(lanes)];
+	} else processor.free = end;
+	return { start, end, waiting: Math.ceil((start - at) * (lanes?.length ?? 1) / duration) };
 }
 
 function earliestLane(lanes: readonly number[]) {

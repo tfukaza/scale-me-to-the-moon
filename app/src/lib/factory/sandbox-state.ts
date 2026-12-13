@@ -72,7 +72,7 @@ export interface SecondPlan {
 	uploadReplies: number;
 	feature: number;
 }
-export const sandboxModelVersion = 3;
+export const sandboxModelVersion = 4;
 export function freshState(seed: number) {
 	const board = starter();
 	board.nodes.find((n) => n.kind === 'balance')!.x = 413;
@@ -92,7 +92,7 @@ export function freshState(seed: number) {
 	identifyInstallations(board);
 	installReporting(board, false);
 	return {
-		version: 6 as const,
+		version: 7 as const,
 		modelVersion: sandboxModelVersion,
 		/** The engine's clock and everything still in flight, written by `Sandbox.save()`. */
 		clock: undefined as EngineSave<SandboxEvent, SecondPlan> | undefined,
@@ -148,9 +148,9 @@ export function readSave(json: string | null) {
 	try {
 		const raw = JSON.parse(json);
 		const s: Save = raw;
-		// Saves from before the databases' pools were the shared ConnectionPool are not carried over.
+		// Saves from before each machine kept a processor and a queue of its own are not carried over.
 		if (
-			s?.version !== 6 ||
+			s?.version !== 7 ||
 			!s.clock || Math.floor(s.clock.now / 1000) !== s.time ||
 			!s.product?.live ||
 			!s.faultClock ||

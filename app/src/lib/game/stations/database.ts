@@ -3,11 +3,11 @@ import { reserveService, setLanes } from '../../factory/machine-service';
 import { machineDataset, type StoredRecord } from '../../factory/records';
 import { rowLockMs } from '../../factory/view-counts';
 import type { Hop } from '../../factory/request-path';
-import { isPooler, serviceCapacity, type Machine } from '../../factory/topology';
+import { isPooler, type Machine } from '../../factory/topology';
 import type { Trace } from '../../factory/workload';
 import type { Capacity, Kernel } from '../engine/kernel';
 import type { Admission, Message, Station } from '../engine/station';
-import { queueFull } from './processor';
+import { queueFull, serviceRate } from './processor';
 
 /** The pool a caller keeps to each database: a pooler's server pool, or one pool per application process. */
 function callerPool(caller: Machine) {
@@ -45,7 +45,7 @@ export class DatabaseStation implements Station {
 		if (state.lanes?.length !== cores) setLanes(state, cores, at);
 		c.window(db.id).ask(Math.floor(at / 1000));
 		const efficiency = pool ? connectionEfficiency(c.activeConnections(db.id, start), db.level) : 1;
-		const slot = reserveService({ processor: state }, start, serviceCapacity(db) * efficiency, c.patience(t),
+		const slot = reserveService(state, start, serviceRate(db, c) * efficiency, c.patience(t, at),
 			c.faults.incident, db.id, t.work);
 		if (typeof slot === 'string') {
 			if (grant) pool!.commit(grant, start);
@@ -53,10 +53,10 @@ export class DatabaseStation implements Station {
 		}
 		c.window(db.id).serve(Math.floor(slot.start / 1000), slot.end - slot.start, efficiency);
 		// A view increment then waits for its video's row lock, still holding its connection, and commits.
-		const end = t.op === 'view' && k.views ? k.views.lockRow(db.id, t.key, slot.end, c.patience(t)) : slot.end;
-		if (grant) pool!.commit(grant, end ?? c.patience(t));
+		const end = t.op === 'view' && k.views ? k.views.lockRow(db.id, t.key, slot.end, c.patience(t, at)) : slot.end;
+		if (grant) pool!.commit(grant, end ?? c.patience(t, at));
 		if (end === undefined)
-			return { failure: db.label + ' timed out waiting for the row lock on video ' + t.key + '.', wait: c.patience(t) - at };
+			return { failure: db.label + ' timed out waiting for the row lock on video ' + t.key + '.', wait: c.patience(t, at) - at };
 		const granted = end === slot.end ? slot : { ...slot, end, waiting: slot.waiting + end - slot.end - rowLockMs };
 		return grant && grant.start > at ? { ...granted, waitsAt: via!.id } : granted;
 	}

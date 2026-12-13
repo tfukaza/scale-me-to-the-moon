@@ -201,7 +201,7 @@ export class Sandbox {
 		for (; this.preparedMs >= 1000; this.preparedMs -= 1000) service.preparation++;
 	}
 	/**
-	 * The floor or a setting changed while a second is under way: the routes, grants and click workers are read
+	 * The floor or a setting changed while a second is under way: the routes, worker slots and click workers are read
 	 * again at once, so an edit shows on the running floor without waiting for the next second.
 	 */
 	rewire() {
@@ -329,8 +329,9 @@ export class Sandbox {
 		if (e?.target !== id) return this.blocked[id] ? 'Saturated' : '';
 		return e.kind === 'app-outage' || e.kind === 'device-down' ? 'Offline' : 'Throttled';
 	}
+	/** Requests waiting for `n`'s processor now. */
 	queue(n: Machine) {
-		return this.blocked[n.id] ?? 0;
+		return this.network.queued(n, this.engine.now);
 	}
 	get allocation() {
 		return allocateWorkers(this.state, new Connections(this.state.board, this.event), this.event);
@@ -365,6 +366,7 @@ export class Sandbox {
 		for (const [a, b, wire] of installed)
 			if (wire && (a === id || b === id)) delete this.state.network.wires[wire];
 		delete this.state.network.caches[id];
+		delete this.state.network.machines[id];
 		delete this.state.network.pools[id];
 		delete this.state.network.poolLimits[id];
 		if (this.state.network.forwardedByNode) delete this.state.network.forwardedByNode[id];

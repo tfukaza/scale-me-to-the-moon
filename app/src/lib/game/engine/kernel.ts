@@ -20,6 +20,8 @@ export type WriteReceipt = { dataset: string; key: number; record: StoredRecord 
 /** One machine's processor and how many requests it turned away this second. Plain data, saved with the run. */
 export interface ServiceState extends Processor {
 	rejections?: { second: number; count: number };
+	/** New connections a database refused this second. */
+	refusals?: { second: number; count: number };
 	/** Requests a machine with an admission limit has let in this second. */
 	admitted?: { second: number; count: number };
 	/** When each request the machine holds will finish, on a machine that refuses arrivals past a number held. */
@@ -30,7 +32,6 @@ export interface MachineState extends ServiceState {
 	processed: number;
 	arrivals: number;
 	incoming: number;
-	refusals?: { second: number; count: number };
 	cache: CacheItems;
 	forwarded: number;
 }
@@ -77,8 +78,13 @@ export interface Service {
 	machine(id: string): ServiceState;
 	/** The simulated second the clock is in, for per-second counters. */
 	second(): number;
-	/** The latest a request may begin service before the machine turns it away. */
-	patience(trace: Trace): number;
+	/** The latest a request that reached a machine at `at` may begin service there before the machine turns it away. */
+	patience(trace: Trace, at: number): number;
+	/**
+	 * Requests per second `node` serves on this floor, when that is not its whole capacity: a floor may put part
+	 * of a machine to other work.
+	 */
+	rate?(node: Machine): number;
 }
 
 /**
@@ -86,8 +92,7 @@ export interface Service {
  * databases. A host that admits requests by its own rules does not supply one.
  */
 export interface Capacity extends Service {
-	machine(id: string): MachineState;
-	/** The pool machine `caller` keeps to database `db`, at the size and wait its station gives. */
+	/** The pool a query from `caller` to database `db` borrows from. `shape` is the size and wait the caller's station gives it. */
 	pool(caller: string, db: string, shape: { readonly pool: number; readonly waitMs: number }): ConnectionPool;
 	/** Backends of `db` running or queued for a query at `at`, across every pool that reaches it. */
 	activeConnections(db: string, at: number): number;

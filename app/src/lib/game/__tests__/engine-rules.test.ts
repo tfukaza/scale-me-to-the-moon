@@ -54,6 +54,18 @@ describe('one engine for the whole game', () => {
 		expect(filesWith(/\breserveConnection\b|\bDatabasePool\b|database-pool/)).toEqual([]);
 	});
 
+	it('admits every web request through a machine\'s station', () => {
+		// No floor grants its machines a second's worth of work at a time: a request waits its turn on a processor.
+		expect(filesWith(/\bWorkerBudget\b/)).toEqual([]);
+		// Processors are reserved by the shared stations, and by the redundancy trial's own probe-aware admission.
+		expect(filesWith(/\breserveService\s*\(/)).toEqual([
+			'/src/lib/factory/machine-service.ts',
+			'/src/lib/game/stations/database.ts',
+			'/src/lib/game/stations/processor.ts',
+			'/src/lib/redundancy/trial.ts',
+		]);
+	});
+
 	it('keeps the simulation core free of the renderer and the UI', () => {
 		const core = sources.filter(([path]) => path.startsWith('/src/lib/game/'));
 		expect(core.length).toBeGreaterThan(20);

@@ -1,11 +1,13 @@
-import { diskPressureSlowdown } from './incidents';
-import { reserveService, type WorkerBudget } from './machine-service';
+import type { Incident } from './incidents';
+import { queuedTasks } from './machine-service';
 import type { Traffic } from '../game/traffic';
 import { Engine } from '../game/engine/engine';
+import { Faults, type SiteOutage } from '../game/engine/faults';
 import { defaultCachePolicy } from './cache-policy';
 import { storageRecovery } from './components/storage-recovery';
+import { DatabaseWindow } from './database-window';
 import type { WebEvent, Hop, BufferedWrite } from './request-path';
-import type { CacheItems, CacheMeter, WriteBuffer } from '../game/engine/kernel';
+import type { CacheItems, CacheMeter, Capacity, ServiceState, WriteBuffer } from '../game/engine/kernel';
 import { Stations } from '../game/engine/stations';
 import { webStation } from '../game/stations';
 import { RequestLinks, type RequestLink } from './request-links';
@@ -29,15 +31,26 @@ export interface RecordCopy {
 	expiresMs?: number;
 	dataset?: string;
 }
-/** The second under way on a network: what each machine has left of its grant, and what has been delivered. */
+/** The second under way on a network: what has been delivered, and what each machine has turned away. */
 export interface NetworkProgress {
-	/** `cap - remaining` is what the machine has spent; `remaining` is below zero after a grant shrank under it. */
-	budgets: Record<string, { cap: number; remaining: number }>;
 	delivered: NetworkTally;
 	blocked: Record<string, number>;
 }
+/** How long a request waits at one busy machine before that machine turns it away. */
+export const maxQueueWaitMs = 250;
+/**
+ * No machine starts work on a request later than this after it was sent. It leaves room for three busy machines
+ * in a row, and for the work and the reply to finish inside the deadline: a machine that took requests any later
+ * would spend its time on answers nobody is waiting for.
+ */
+export const lastStartMs = 750;
+/** A request not answered this long after it was sent has failed. */
+export const requestDeadlineMs = 1000;
 export interface NetworkMemory {
 	caches: Record<string, RecordCopy[]>;
+	/** Each machine's processor: when each of its cores is next free, and what it turned away. */
+	machines: Record<string, ServiceState>;
+	/** Each database's connections, shared by everything that queries it. */
 	pools: Record<string, SavedConnectionPool>;
 	/** The connection limit the player set on a database. One without takes the default for its level. */
 	poolLimits: Record<string, number>;
@@ -54,7 +67,7 @@ export interface NetworkMemory {
 	lastFailedRead?: Trace;
 	lastStaleRead?: Trace;
 }
-export const emptyNetwork = (): NetworkMemory => ({ caches: {}, pools: {}, poolLimits: {}, wires: {} });
+export const emptyNetwork = (): NetworkMemory => ({ caches: {}, machines: {}, pools: {}, poolLimits: {}, wires: {} });
 /** What a network plans and reports on: the engine that hosts it. */
 export interface NetworkHost {
 	schedule(at: number, event: NetworkEvent): void;
@@ -65,6 +78,7 @@ export interface NetworkSetup {
 	board: Board;
 	time: number;
 	incident: WorldIncident | null;
+	/** How many of each application server's worker slots serve web requests. */
 	webSlots: ReadonlyMap<string, number>;
 	routes?: Connections;
 	/** False while the public service is switched off: replies that arrive are not counted as served. */
@@ -74,10 +88,27 @@ export interface NetworkSetup {
 }
 const tally = () => ({ reads: 0, shop: 0, fresh: 0, previousReads: 0, previousShop: 0, stale: 0, failed: 0, failedShop: 0 });
 export type NetworkTally = { reads: number; shop: number; fresh: number; previousReads: number; previousShop: number; stale: number; failed: number; failedShop: number };
+/** The incident as the shared faults read it: the two kinds that take a machine's power or slow its disk. */
+function hazard(incident: WorldIncident | null): Incident | null {
+	return incident && (incident.kind === 'app-outage' || incident.kind === 'disk-pressure') ? { ...incident, kind: incident.kind } : null;
+}
+/** The seconds a machine is wholly out of service under `incident`: a device that is down, or storage rebuilding its index. */
+function outages(incident: WorldIncident | null): readonly SiteOutage[] {
+	if (incident?.kind !== 'device-down' && incident?.kind !== 'storage-restart') return [];
+	let end = incident.end;
+	// Restarting storage answers again from the second its index is back.
+	if (incident.kind === 'storage-restart') {
+		end = incident.start;
+		while (end < incident.end && !storageRecovery(end - incident.start).index) end++;
+	}
+	return [{ site: incident.target, machines: new Set([incident.target]), start: incident.start * 1000, end: end * 1000 }];
+}
+
 /**
- * The web requests of a floor whose machines are granted work by the second. It runs on the engine that hosts
+ * The web requests of a floor that tallies what it served second by second. It runs on the engine that hosts
  * it: `open` reads the floor as a second begins, requests move as events of that engine, and `close` returns
- * what the second delivered. A request past a machine's grant for the second is turned away at once.
+ * what the second delivered. Each machine admits a request through its station, as on every web floor: the
+ * request waits its turn on the machine's processor and is turned away when the wait would be too long.
  * `resume` reads the floor again inside a second, after an edit or a restored save.
  */
 export class ServiceNetwork {
@@ -86,7 +117,12 @@ export class ServiceNetwork {
 	/** A public read failed at `at`. */
 	onFailedRead?: (at: number, id: number) => void;
 	links!: RequestLinks;
-	private budgets: Record<string, WorkerBudget> = {};
+	private webSlots: ReadonlyMap<string, number> = new Map();
+	private faults = new Faults(() => null);
+	/** Recent queries per database, for readings. They hold no outcome, so a save does not keep them. */
+	private readonly windows = new Map<string, DatabaseWindow>();
+	/** What the stations reserve service on. This floor's databases each lend from one pool of their own. */
+	private readonly capacity: Capacity;
 	private forwardedByNode: Record<string, number> = {};
 	private client: Machine | undefined;
 	private web!: Stations;
@@ -105,7 +141,28 @@ export class ServiceNetwork {
 	/** Requests each machine turned away in the second under way. */
 	blocked: Record<string, number> = {};
 
-	constructor(private readonly memory: NetworkMemory, private readonly host: NetworkHost) {}
+	constructor(private readonly memory: NetworkMemory, private readonly host: NetworkHost) {
+		const faults = () => this.faults;
+		this.capacity = {
+			get faults() { return faults(); },
+			machine: id => this.memory.machines[id] ??= { free: 0 },
+			second: () => this.time,
+			patience: (trace, at) => Math.min(at + maxQueueWaitMs, trace.start + lastStartMs),
+			rate: node => this.rate(node),
+			pool: (_caller, db) => this.pool(db),
+			activeConnections: (db, at) => this.pool(db).inUse(at),
+			opened: db => this.pool(db).opened,
+			// The pool counts its own connections as it opens them.
+			open: () => {},
+			window: db => {
+				let window = this.windows.get(db);
+				if (!window) this.windows.set(db, window = new DatabaseWindow());
+				return window;
+			},
+			refused: () => {},
+			pooled: () => {},
+		};
+	}
 
 	/** What the second under way has delivered so far. */
 	get tally(): Readonly<NetworkTally> { return this.delivered; }
@@ -113,9 +170,7 @@ export class ServiceNetwork {
 	/** Second `setup.time` begins. */
 	open(setup: NetworkSetup) {
 		const { board, time, incident } = setup, memory = this.memory;
-		const progress: NetworkProgress = memory.second = { budgets: {}, delivered: tally(), blocked: {} };
-		// Grants are handed out once the floor is awake: work a machine does on waking is not counted against one.
-		this.budgets = progress.budgets;
+		const progress: NetworkProgress = memory.second = { delivered: tally(), blocked: {} };
 		this.cacheItems.clear();
 		this.meters.clear();
 		this.buffers.clear();
@@ -134,40 +189,28 @@ export class ServiceNetwork {
 			const limit = (n.cachePolicy ?? defaultCachePolicy).entries;
 			if (entries && entries.length > limit) entries.splice(0, entries.length - limit);
 		}
-		this.grant(setup, progress);
+		// The databases' pools meter one second at a time.
+		for (const n of board.nodes) if (n.kind === 'primary' || n.kind === 'replica') this.pool(n.id).beginWindow(time * 1000);
 	}
 	/**
 	 * The floor changed inside second `setup.time`, or a save taken inside it was restored: the routes, cables
-	 * and grants are read again and the second goes on with what it had spent and delivered.
+	 * and worker slots are read again and the second goes on with what it had queued and delivered.
 	 */
 	resume(setup: NetworkSetup) {
-		const progress = this.memory.second ??= { budgets: {}, delivered: tally(), blocked: {} };
+		const progress = this.memory.second ??= { delivered: tally(), blocked: {} };
 		this.connect(setup, progress, true);
-		this.grant(setup, progress);
 	}
 	/**
-	 * Each machine's grant for the second. A machine whose grant changed keeps what it has already spent, so a
-	 * grant that shrank below that leaves less than nothing: the work stays spent if the grant grows back.
+	 * Requests per second `n` serves. An application server gives its web requests only the worker slots the
+	 * floor has not put to clicks or renders.
 	 */
-	private grant({ board, time, incident, webSlots }: NetworkSetup, progress: NetworkProgress) {
-		const granted: NetworkProgress['budgets'] = {};
-		for (const n of board.nodes) {
-			const pool = this.pool(n);
-			if (pool && !progress.budgets[n.id]) pool.beginWindow(time * 1000);
-			let cap = serviceCapacity(n);
-			if (n.kind === 'app')
-				cap = Math.min(cap, (webSlots.get(n.id) ?? 0) * machines.app.capacity);
-			if (incident?.target === n.id) {
-				if (incident.kind === 'storage-restart')
-					cap = storageRecovery(time - incident.start).index ? cap : 0;
-				else if (incident.kind === 'disk-pressure') cap /= diskPressureSlowdown;
-				else if (incident.kind === 'app-outage' || incident.kind === 'device-down') cap = 0;
-			}
-			cap = Math.floor(cap);
-			const before = progress.budgets[n.id];
-			granted[n.id] = { cap, remaining: before ? cap - (before.cap - before.remaining) : cap };
-		}
-		this.budgets = progress.budgets = granted;
+	private rate(n: Machine) {
+		const whole = serviceCapacity(n);
+		return n.kind === 'app' ? Math.min(whole, (this.webSlots.get(n.id) ?? 0) * machines.app.capacity) : whole;
+	}
+	/** Requests waiting for `n`'s processor at `at`. */
+	queued(n: Machine, at: number) {
+		return queuedTasks(this.memory.machines[n.id], this.rate(n), at);
 	}
 	private connect(setup: NetworkSetup, progress: NetworkProgress, resume: boolean) {
 		const { board, time, incident } = setup, memory = this.memory, traffic = this.host.traffic;
@@ -175,6 +218,9 @@ export class ServiceNetwork {
 		this.board = board;
 		this.time = time;
 		this.incident = incident;
+		this.webSlots = setup.webSlots;
+		const scheduled = hazard(incident), down = outages(incident);
+		this.faults = new Faults(() => scheduled, undefined, () => down);
 		this.routes = routes;
 		this.online = setup.online ?? true;
 		this.responseTiming = setup.responseTiming;
@@ -199,9 +245,8 @@ export class ServiceNetwork {
 				return meter;
 			},
 			advanceRecords: at => this.advanceReplication(at),
-			online: id => incident?.target !== id || !(incident.kind === 'device-down' || incident.kind === 'app-outage' ||
-				(incident.kind === 'storage-restart' && !storageRecovery(time - incident.start).index)),
-			deadline: trace => trace.start + 1000,
+			online: (id, at) => !this.faults.down(id, at),
+			deadline: trace => trace.start + requestDeadlineMs,
 			process: (trace, node, at, hop) => this.process(trace, node, at, hop),
 			schedule: (at, e) => this.host.schedule(at, e),
 			finish: (trace, at, ok) => this.finish(trace, at, ok),
@@ -288,26 +333,20 @@ export class ServiceNetwork {
 			}
 		}
 	}
+	/** A request arrives at `node`: its station grants service or turns it away, and the request waits its turn there. */
 	private process(trace: Trace, node: Machine, at: number, hop: Hop) {
-		const slot = reserveService({ workers: this.budgets[node.id], pool: this.pool(node) },
-			at, serviceCapacity(node), trace.start + 1000);
-		if (typeof slot === 'string')
-			return this.rejectCapacity(trace, node, at, node.label + (slot === 'pool' ? ' connection wait exceeded 150 ms.' : ' has no available capacity.'));
-		trace.steps.push({ name: node.label, node: node.id, kind: node.kind, wait: Math.round(slot.start - at), operation: hop.reason });
-		this.host.schedule(slot.end, { kind: 'processed', trace, hop });
+		if (this.web.arrive(trace, node, at, hop, this.capacity) || !trace.failure || this.faults.down(node.id, at)) return;
+		this.blocked[node.id] = (this.blocked[node.id] ?? 0) + 1;
 	}
-	/** A database's connection pool, at the size its player set or its level gives. Other machines have none. */
-	private pool(n: Machine) {
-		if (n.kind !== 'primary' && n.kind !== 'replica') return undefined;
-		const size = this.memory.poolLimits[n.id] || defaultLimit(n.level);
-		const pool = ConnectionPool.over(this.memory.pools[n.id] ??= ConnectionPool.fresh(size, defaultPoolWaitMs));
+	/**
+	 * Database `id`'s connections, at the limit its player set or its level gives. Every caller borrows from this
+	 * one pool, so the limit is the database's own.
+	 */
+	private pool(id: string) {
+		const size = this.memory.poolLimits[id] || defaultLimit(this.routes.machine(id)?.level ?? 1);
+		const pool = ConnectionPool.over(this.memory.pools[id] ??= ConnectionPool.fresh(size, defaultPoolWaitMs));
 		if (pool.size !== size) pool.resize(size);
 		return pool;
-	}
-	private rejectCapacity(t: Trace, n: Machine, at: number, reason: string) {
-		this.blocked[n.id] = (this.blocked[n.id] ?? 0) + 1;
-		t.failure = reason;
-		this.finish(t, at, false);
 	}
 	/** An event this network scheduled comes due. */
 	handle(at: number, event: NetworkEvent) {

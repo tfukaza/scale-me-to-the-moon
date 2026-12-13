@@ -897,7 +897,7 @@
 						<div class="panel-title"><h2 tabindex="-1">{t.stale ? 'Stale public read' : 'Failed public read'} #{t.id}</h2>
 							<button class="secondary" onclick={() => (monitoredTrace = undefined)}>Close trace</button></div>
 						<p>Key {t.key}{t.dataset ? ' · dataset ' + t.dataset : ''}</p>
-						<ol>{#each t.steps as step}<li>{step.name} · {step.operation}{step.wait ? ' · ' + step.wait + ' ms waiting' : ''}</li>{/each}</ol>
+						<ol>{#each t.steps as step}<li>{step.name} · {step.rejected ? 'Turned away' : step.operation + (step.wait ? ' · ' + step.wait + ' ms waiting' : '')}</li>{/each}</ol>
 						<ReplyTrace trace={t} />
 						<p>{t.ok ? 'Returned v' + t.version : t.failure} · {t.ms} ms</p>
 						{#if t.stale}<p>Latest acknowledged at request start was v{t.expected}{t.expectedDataset ? ' in ' + t.expectedDataset : ''}.</p>{/if}
@@ -992,7 +992,7 @@
 											{@const t = data.network.lastTrace}
 											<details><summary>Inspect request #{t.id} · {t.kind}</summary>
 												<p>Key {t.key}{t.dataset ? ' · dataset ' + t.dataset : ''}</p>
-												<ol>{#each t.steps as step}<li>{step.name} · {step.operation}{step.wait ? ' · ' + step.wait + ' ms waiting' : ''}</li>{/each}</ol>
+												<ol>{#each t.steps as step}<li>{step.name} · {step.rejected ? 'Turned away' : step.operation + (step.wait ? ' · ' + step.wait + ' ms waiting' : '')}</li>{/each}</ol>
 												<ReplyTrace trace={t} />
 												<p>{t.ok ? 'Returned v' + t.version : t.failure} · {t.ms} ms</p>
 											</details>

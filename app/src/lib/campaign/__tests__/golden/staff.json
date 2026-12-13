@@ -194,7 +194,7 @@
 			"Feed pages served on arrival blackout (s)": 22,
 			"Customer promises met": 0
 		},
-		"digest": "cf199547b137b9be"
+		"digest": "a5fc289ee3de1a61"
 	},
 	"backbone | - | starter | 4919": {
 		"passed": false,
@@ -205,7 +205,7 @@
 			"Feed pages served on arrival blackout (s)": 22,
 			"Customer promises met": 0
 		},
-		"digest": "30c2eb8e2e8dcabd"
+		"digest": "4fd19237ced2eb1a"
 	},
 	"objects | - | starter | 7143": {
 		"passed": false,
@@ -257,7 +257,7 @@
 			"Downloads served on arrival blackout (s)": 22,
 			"Customer promises met": 0
 		},
-		"digest": "602c62ea06f3d6b1"
+		"digest": "eef4f69a01e62a44"
 	},
 	"photo-wire | - | starter | 4919": {
 		"passed": false,
@@ -269,7 +269,7 @@
 			"Downloads served on arrival blackout (s)": 22,
 			"Customer promises met": 0
 		},
-		"digest": "ba5dca73dd3c3725"
+		"digest": "3626243bef07b34d"
 	},
 	"resolver-ttl | - | starter | 7143": {
 		"passed": false,
@@ -450,7 +450,7 @@
 			"Feed pages served on arrival blackout (s)": 22,
 			"Customer promises met": 0
 		},
-		"digest": "a733d0161bfb47b9"
+		"digest": "86d408e166852d44"
 	},
 	"backbone-sites | - | starter | 4919": {
 		"passed": false,
@@ -461,7 +461,7 @@
 			"Feed pages served on arrival blackout (s)": 22,
 			"Customer promises met": 0
 		},
-		"digest": "36c79a97c4de0fe1"
+		"digest": "e532aa5eaaa52a86"
 	},
 	"backbone-authority | - | starter | 7143": {
 		"passed": false,
@@ -472,7 +472,7 @@
 			"Feed pages served on arrival blackout (s)": 22,
 			"Customer promises met": 0
 		},
-		"digest": "cf199547b137b9be"
+		"digest": "a5fc289ee3de1a61"
 	},
 	"backbone-authority | - | starter | 4919": {
 		"passed": false,
@@ -483,7 +483,7 @@
 			"Feed pages served on arrival blackout (s)": 22,
 			"Customer promises met": 0
 		},
-		"digest": "30c2eb8e2e8dcabd"
+		"digest": "4fd19237ced2eb1a"
 	},
 	"backbone-crew | - | starter | 7143": {
 		"passed": false,
@@ -494,7 +494,7 @@
 			"Feed pages served on arrival blackout (s)": 22,
 			"Customer promises met": 0
 		},
-		"digest": "cf199547b137b9be"
+		"digest": "a5fc289ee3de1a61"
 	},
 	"backbone-crew | - | starter | 4919": {
 		"passed": false,
@@ -505,7 +505,7 @@
 			"Feed pages served on arrival blackout (s)": 22,
 			"Customer promises met": 0
 		},
-		"digest": "30c2eb8e2e8dcabd"
+		"digest": "4fd19237ced2eb1a"
 	},
 	"objects-cache | - | starter | 7143": {
 		"passed": false,
