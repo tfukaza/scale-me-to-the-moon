@@ -64,6 +64,9 @@ const goalOverrides: Readonly<Partial<Record<string, { gradingVersion?: number; 
 		{ metric: 'Redis lease ($/hr)', threshold: 10, maximum: true },
 	] },
 	'redis-hot-key': { extraTargets: [{ metric: 'Stale public replies', threshold: 200, maximum: true }] },
+	// Version 2 sends each scan across the installed floor. Grades are unchanged; the reply times in the evidence moved by a few ms.
+	'edge-ticket': { gradingVersion: 2 },
+	'edge-cdn': { gradingVersion: 2 },
 };
 const recipeOverrides: Readonly<Partial<Record<string, (recipe: Experiment) => Prepare>>> = {
 	'ingress-rate-limit': recipe => ({ board }) => ingressPlan(recipe, board),
