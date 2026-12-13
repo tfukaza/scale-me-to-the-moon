@@ -1,4 +1,4 @@
-import { IntervalSystems } from '../game/runtime';
+import { Engine } from '../game/engine/engine';
 import { Log, logPartitions as partitions } from '../game/resources/log';
 export interface Activity {
 	id: number;
@@ -123,8 +123,19 @@ export class ActivityTrial {
 	readonly store = new HistoryStore();
 	readonly history = new Set<number>();
 	readonly analytics = new Set<number>();
-	private readonly clock = new IntervalSystems(1000);
-	get time() { return this.clock.time; }
+	/**
+	 * The trial's clock. Each second opens with one round: replicas catch up, the log expires old records, the
+	 * second's events are produced, the consumer groups poll and a reader probes the history.
+	 */
+	private readonly engine = new Engine<never>({
+		open: second => {
+			this.processEvents(second);
+			return undefined;
+		},
+		close() {},
+		handle() {},
+	}, 7143, { durationMs: 60_000 });
+	get time() { return this.engine.now / 1000; }
 	offered = 0;
 	accepted = 0;
 	replayed = 0;
@@ -136,7 +147,7 @@ export class ActivityTrial {
 	user = 1;
 	pausedHistory = false;
 	last = { produced: 0, saved: 0, counted: 0 };
-	constructor(readonly policy: ActivityPolicy, retention = 20) { this.log = new Log<Activity>(retention); this.clock.install(now => this.processEvents(now)); }
+	constructor(readonly policy: ActivityPolicy, retention = 20) { this.log = new Log<Activity>(retention); }
 
 	get done() { return this.time >= 60; }
 	get activeConsumers() { return Math.min(partitions, this.policy.consumers ?? partitions); }
@@ -153,7 +164,8 @@ export class ActivityTrial {
 		return this.store.read(this.user, this.policy.read, this.time);
 	}
 
-	tick() { if (!this.done) this.clock.advance(1); }
+	/** Plays the next second. */
+	tick() { if (!this.done) this.engine.advanceTo(this.engine.now + 1000); }
 
 	testTraffic(count: 1 | 5) {
 		const test = new ActivityTrial(this.policy);

@@ -75,3 +75,16 @@ it('rebuilds an empty history from the retention floor without disturbing analyt
 	expect(sim.rebuilt).toBe(retained.length);
 	expect(sim.log.snapshot().groups[0].skipped).toBe(0);
 });
+
+it('plays one round a second and stops after its minute', () => {
+	const sim = new ActivityTrial({ pipeline: 'log', read: 'ONE', write: 'QUORUM', workers: 4 });
+	sim.tick();
+	// Four events a second at the start: produced into the log, saved and counted in the same round.
+	expect(sim.time).toBe(1);
+	expect(sim.last).toEqual({ produced: 4, saved: 4, counted: 4 });
+	advanceSeconds(sim, 100);
+	expect(sim.done).toBe(true);
+	expect(sim.time).toBe(60);
+	// 8 s at 4, 14 s at 12, 20 s at 4, then the stream stops at 42 s.
+	expect(sim.offered).toBe(8 * 4 + 14 * 12 + 20 * 4);
+});
