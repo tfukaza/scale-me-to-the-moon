@@ -363,7 +363,7 @@ export class ScenarioDeck {
 			}
 			if ((world.s.time + i) % 6 !== 0) continue;
 			const count = rack.trial.board.nodes.filter((node) => node.cluster?.kind !== 'socket').length;
-			if (online && world.reportHealth(rack.relay, count)) {
+			if (online && world.reportHealth(rack.relay, count, rack.spec.id + '/' + rack.trial.board.nodes[0].id)) {
 				rack.sent = true;
 				rack.lastReport = world.s.time;
 			}

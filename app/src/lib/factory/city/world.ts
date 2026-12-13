@@ -447,8 +447,11 @@ export class CityWorld {
 		this.net.rebuild();
 		return true;
 	}
-	/** Instrumentation shares ordinary cable budgets and log retention with application events. */
-	reportHealth(source: string, machines: number) {
+	/**
+	 * Instrumentation shares ordinary cable budgets and log retention with application events. A report that gets
+	 * through is a packet: from `sender`, the machine that reports to relay `source`, and on along the cables to the log.
+	 */
+	reportHealth(source: string, machines: number, sender?: string) {
 		const queue: { id: string; path: Cable[] }[] = [{ id: source, path: [] }],
 			seen = new Set([source]);
 		for (let i = 0; i < queue.length; i++) {
@@ -461,6 +464,7 @@ export class CityWorld {
 					const route = [...path, ...hop];
 					if (role === 'log' && this.net.send(route)) {
 						append(this.s.logs[target.id], 'health', machines, this.s.time);
+						this.traffic.report(sender, route, this.now);
 						return true;
 					}
 					seen.add(target.id);

@@ -797,7 +797,7 @@
 	},
 	"health-telemetry": {
 		"Leave offline": "fail 43a863c0209f49be",
-		"Reconnect collector path": "pass 12d063c070e99351"
+		"Reconnect collector path": "pass 32f3b5f2abf7de64"
 	},
 	"kafka-partition-key": {
 		"Constant": "fail 901bef927308d6b3",

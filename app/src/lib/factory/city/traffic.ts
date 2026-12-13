@@ -34,6 +34,9 @@ import {
 } from './access';
 
 /** The engine that hosts the city's requests: its clock, its event queue, its ids and its traffic record. */
+/** How long a rack's health report takes from its machine to the relay beside the bay. */
+const reportHopMs = 3;
+
 export interface CityHost extends EventScheduler<CityEvent> {
 	readonly now: number;
 	readonly traffic: Traffic;
@@ -115,6 +118,14 @@ export class CityTraffic implements RenderRecord {
 		advancePrivateWork(this.s, this.net, this.host, (from, kind, value, deleted) =>
 			this.publishEvent(from, kind, value, deleted),
 		this);
+	}
+	/** A health report as a background packet: from `sender` to its relay, then along `route` to the log, from `at`. */
+	report(sender: string | undefined, route: readonly Cable[], at: number) {
+		const packet = this.packets.background();
+		let t = at;
+		if (sender) this.packets.leg(packet, sender, route[0].from, t, t += reportHopMs);
+		for (const c of route) this.packets.leg(packet, c.from, c.to, t, t += c.latency);
+		this.packets.end(packet.id, t, false);
 	}
 	/** Object stores in the order they first rendered, so each store's render packets keep their own ids. */
 	private readonly renderStores = new Map<string, number>();

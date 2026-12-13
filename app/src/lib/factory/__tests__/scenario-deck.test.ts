@@ -242,9 +242,17 @@ describe('populated Everything Floor', () => {
 			reload = new ScenarioDeck(stored);
 		expect(reload.byId.get('deployment')?.trial.board.nodes).toEqual(rack.trial.board.nodes);
 		const relay = world.s.layout.cables.find((c) => c.from === 'floor-relay-0' && c.to === 'log')!;
-		expect(world.reportHealth(rack.relay, 3)).toBe(true);
+		// A report that gets through is a packet from the bay's machine to its relay and on to the log.
+		const reports = () => world.packets.legs.filter(leg => leg.kind === 'background' && leg.to === rack.relay);
+		const before = reports().length, sender = 'deployment/' + rack.trial.board.nodes[0].id;
+		expect(world.reportHealth(rack.relay, 3, sender)).toBe(true);
+		const sent = reports().at(-1)!;
+		expect(reports().length).toBe(before + 1);
+		expect(world.packets.legs.filter(leg => leg.id === sent.id).map(leg => [leg.cable, leg.t0, leg.t1]))
+			.toEqual([[sender + '>' + rack.relay, world.now, world.now + 3], [rack.relay + '>log', world.now + 3, world.now + 3 + relay.latency]]);
 		world.toggle(relay.id);
-		expect(world.reportHealth(rack.relay, 3)).toBe(false);
+		expect(world.reportHealth(rack.relay, 3, sender)).toBe(false);
+		expect(reports().length).toBe(before + 1);
 		const last = rack.lastReport;
 		for (let t = 0; t < 8; t++) {
 			world.tick();
