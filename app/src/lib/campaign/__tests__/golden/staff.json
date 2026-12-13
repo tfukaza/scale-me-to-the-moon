@@ -725,7 +725,7 @@
 			"Installed lease ($/hr)": 24,
 			"Qualified fault cases (%)": 0
 		},
-		"digest": "a927376a42f65b91"
+		"digest": "59a5d06304ba9d70"
 	},
 	"site-loss | - | starter | 4919": {
 		"passed": false,
@@ -733,7 +733,7 @@
 			"Installed lease ($/hr)": 24,
 			"Qualified fault cases (%)": 0
 		},
-		"digest": "a927376a42f65b91"
+		"digest": "907754b0783be194"
 	},
 	"service-ha | - | starter | 7143": {
 		"passed": false,
@@ -741,7 +741,7 @@
 			"Installed lease ($/hr)": 24,
 			"Qualified fault cases (%)": 0
 		},
-		"digest": "9e08c61b1b6a1f80"
+		"digest": "fbaf6057e13fb343"
 	},
 	"service-ha | - | starter | 4919": {
 		"passed": false,
@@ -749,6 +749,6 @@
 			"Installed lease ($/hr)": 24,
 			"Qualified fault cases (%)": 0
 		},
-		"digest": "9e08c61b1b6a1f80"
+		"digest": "9568fadd0586602c"
 	}
 }

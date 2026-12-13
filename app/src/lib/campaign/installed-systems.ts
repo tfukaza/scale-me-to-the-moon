@@ -3,13 +3,14 @@ import type { HttpDesign } from '../factory/http-service';
 import type { Board, Offer } from '../factory/topology';
 import { defaultPooler } from '../factory/connection-pool';
 import type { Drill } from '../redundancy/scenarios';
-import { capacityAfterAppLoss, qualify } from '../redundancy/trial';
+import { capacityAfterAppLoss, finishAt, gradeCases } from '../redundancy/trial';
 import { cacheModeOf, equipment, lease, type Installation, type Installed, type Tool } from './equipment';
 import type { Experiment } from './experiment';
 import { commitDuringCut, redirectRush } from './installed-services';
 import { incidentSimulation, modelFor } from './models';
 import { gatewayLesson } from './network-lessons';
 import type { Settings, SimulationComponent } from './runtime';
+import { OutageCases } from './outage-cases';
 import { missingPath, webInterval, webPace, webSpeeds, type SimulationPlan } from './simulation-profile';
 import { storageProbe } from './storage-probe';
 import { cacheWriteChoices, evictionEntries, InstalledGraph, owner, poolWaitTimes, receiverSettings } from './workshop-design';
@@ -128,7 +129,11 @@ export function factoryPlan(offer: Offer, board: Installation, seed: number): Si
 	};
 }
 
-export function redundancyPlan(drill: Drill, board: Installation): SimulationPlan {
+/**
+ * An outage drill on the installed floor: every fault case plays side by side on the shared loop, the floor shows
+ * the first, and the grade is read when they are over.
+ */
+export function redundancyPlan(drill: Drill, board: Installation, seed: number): SimulationPlan {
 	const graph = new InstalledGraph(board);
 	if (!graph.receiver('db'))
 		return { component: missingPath('No primary can receive the publication.'), interval: 1000, duration: 1000 };
@@ -143,13 +148,18 @@ export function redundancyPlan(drill: Drill, board: Installation): SimulationPla
 		synchronous: graph.receiver('db')?.settings.commit === 'Wait for replica',
 	};
 	const rent = lease(board);
-	let results: ReturnType<typeof qualify> | undefined;
+	const cases = new OutageCases(design, drill, seed);
+	let results: ReturnType<typeof gradeCases> | undefined;
 	return {
 		component: {
-			step() {
-				results = qualify(design, drill);
+			step(time) {
+				cases.step(time);
+				if (cases.done) results = gradeCases(design, drill, cases.trials.map(trial => trial.snapshot()));
 			},
 			apply() {},
+			events: () => cases.events(),
+			// A design with nothing that can fail has no case to show.
+			floor: cases.visible ? () => cases.floor(board) : undefined,
 			metrics: () => ({
 				'Installed lease ($/hr)': rent,
 				'Qualified fault cases (%)': results?.results.length
@@ -166,7 +176,7 @@ export function redundancyPlan(drill: Drill, board: Installation): SimulationPla
 				},
 			],
 		},
-		interval: 1000, duration: 1000,
+		...(cases.visible ? { interval: webInterval, pace: webPace, speeds: webSpeeds, duration: finishAt * 1000 } : { interval: 1000, duration: 1000 }),
 	};
 }
 

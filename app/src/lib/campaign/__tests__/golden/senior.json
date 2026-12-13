@@ -517,7 +517,7 @@
 			"Installed lease ($/hr)": 36,
 			"Qualified fault cases (%)": 0
 		},
-		"digest": "e3a616e294e53bc0"
+		"digest": "f5b358a01cc85550"
 	},
 	"ingress-failover | - | starter | 4919": {
 		"passed": false,
@@ -525,7 +525,7 @@
 			"Installed lease ($/hr)": 36,
 			"Qualified fault cases (%)": 0
 		},
-		"digest": "e3a616e294e53bc0"
+		"digest": "269ba7c07508fcc8"
 	},
 	"ingress-failover | - | solved | 7143": {
 		"passed": true,
@@ -533,7 +533,7 @@
 			"Installed lease ($/hr)": 41,
 			"Qualified fault cases (%)": 100
 		},
-		"digest": "d0a1029ab9244b81"
+		"digest": "5db364e79a842449"
 	},
 	"ingress-failover | - | solved | 4919": {
 		"passed": true,
@@ -541,7 +541,7 @@
 			"Installed lease ($/hr)": 41,
 			"Qualified fault cases (%)": 100
 		},
-		"digest": "d0a1029ab9244b81"
+		"digest": "63811474317006b6"
 	},
 	"replica-routing | - | starter | 7143": {
 		"passed": false,
@@ -589,7 +589,7 @@
 			"Installed lease ($/hr)": 36,
 			"Qualified fault cases (%)": 0
 		},
-		"digest": "0f815c0fa6c12656"
+		"digest": "e7c0a97feb6006a4"
 	},
 	"reader-failover | - | starter | 4919": {
 		"passed": false,
@@ -597,7 +597,7 @@
 			"Installed lease ($/hr)": 36,
 			"Qualified fault cases (%)": 0
 		},
-		"digest": "0f815c0fa6c12656"
+		"digest": "0c3e5dba4e3e4747"
 	},
 	"reader-failover | - | solved | 7143": {
 		"passed": true,
@@ -605,7 +605,7 @@
 			"Installed lease ($/hr)": 43,
 			"Qualified fault cases (%)": 100
 		},
-		"digest": "f3eeef053bd3aa8d"
+		"digest": "18cc8093e5fbf88b"
 	},
 	"reader-failover | - | solved | 4919": {
 		"passed": true,
@@ -613,7 +613,7 @@
 			"Installed lease ($/hr)": 43,
 			"Qualified fault cases (%)": 100
 		},
-		"digest": "f3eeef053bd3aa8d"
+		"digest": "f8178003258c7067"
 	},
 	"remote-commit | - | starter | 7143": {
 		"passed": false,
@@ -1077,7 +1077,7 @@
 			"Installed lease ($/hr)": 24,
 			"Qualified fault cases (%)": 0
 		},
-		"digest": "828edde6e6f3e94a"
+		"digest": "a9b86eb15b547f44"
 	},
 	"probe-timing | - | starter | 4919": {
 		"passed": false,
@@ -1085,7 +1085,7 @@
 			"Installed lease ($/hr)": 24,
 			"Qualified fault cases (%)": 0
 		},
-		"digest": "828edde6e6f3e94a"
+		"digest": "f13416f72c0694b8"
 	},
 	"writer-recovery | - | starter | 7143": {
 		"passed": false,
@@ -1093,7 +1093,7 @@
 			"Installed lease ($/hr)": 24,
 			"Qualified fault cases (%)": 0
 		},
-		"digest": "f537ba627d1f71f0"
+		"digest": "d4fd3e08172b61cb"
 	},
 	"writer-recovery | - | starter | 4919": {
 		"passed": false,
@@ -1101,6 +1101,6 @@
 			"Installed lease ($/hr)": 24,
 			"Qualified fault cases (%)": 0
 		},
-		"digest": "f537ba627d1f71f0"
+		"digest": "acb0dbf7a0003b1d"
 	}
 }
