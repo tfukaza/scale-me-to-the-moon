@@ -59,7 +59,7 @@ export const equipment = {
 	firewall: device('nftables', 'router', 4, ['http'], ['http']),
 	cassandra: device('cassandra', 'primary', 10, ['record', 'query'], ['replication'], 'Senior'),
 	dynamo: device('dynamodb', 'primary', 10, ['query', 'record'], [], 'Senior'),
-	report: device('clickhouse', 'report', 8, ['record', 'event', 'query'], [], 'Staff'),
+	report: device('clickhouse', 'report', 8, ['record', 'event', 'query'], [], 'Senior'),
 	collector: device('otel', 'counter', 4, ['event'], ['event'], 'Staff'),
 	cluster: {
 		name: 'Kubernetes',

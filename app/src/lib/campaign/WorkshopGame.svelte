@@ -181,12 +181,15 @@
 	let measuredBoard = $state.raw<Installation>();
 	// Stations opened while they had readings to show, for objectives about reading the evidence.
 	let inspected = $state.raw<readonly string[]>([]);
+	// Answers to the script's choice objectives, by objective id, and the explanation for the latest wrong pick.
+	let answers = $state.raw<Readonly<Record<string, number>>>({});
+	let choiceFeedback = $state('');
 	/** Each database's reading at the busiest second of the last Measure, kept after Simulate resumes. */
 	let measuredPeaks = $state.raw<Readonly<Record<string, ConnectionReading>>>({});
 	const peaksKey = $derived(scoreId + ':database-peaks');
 	const guideContext = $derived<GuideContext>({
 		board, looked, passed: graded && report?.passed === true && (report.version ?? 1) === gradingVersion,
-		metrics: guideMetrics, measured: Object.keys(guideMetrics).length ? measuredBoard : undefined, inspected,
+		metrics: guideMetrics, measured: Object.keys(guideMetrics).length ? measuredBoard : undefined, inspected, answers,
 	});
 	const objectiveIndex = $derived(script ? currentObjectiveIndex(script, guideContext) : -1);
 	/** "Not quite" pages for a failed run, shown once the result closes. */
@@ -199,7 +202,7 @@
 	})) ?? []);
 	function scriptedStep(o: ScriptedObjective): WorkshopStep | undefined {
 		const cue = o.cue;
-		if (cue.kind === 'look') return;
+		if (cue.kind === 'look' || cue.kind === 'choice') return;
 		if (cue.kind === 'measure') return measureStep(o.detail);
 		if (cue.kind === 'build') return { kind: 'build', tool: cue.tool, text: o.detail };
 		const station = cue.station(board);
@@ -219,6 +222,22 @@
 	function finishLooking() {
 		looked = true;
 		write(guideKey('looked'), '1');
+	}
+	function isAnswers(value: unknown): value is Record<string, number> {
+		return typeof value === 'object' && value !== null && !Array.isArray(value)
+			&& Object.values(value).every(answer => Number.isInteger(answer));
+	}
+	/** The player picks option `pick` for choice objective `o`: the right one is kept, a wrong one is explained. */
+	function choose(o: ScriptedObjective, pick: number) {
+		if (o.cue.kind !== 'choice') return;
+		if (pick !== o.cue.answer) {
+			choiceFeedback = o.cue.explain[pick] ?? '';
+			return;
+		}
+		choiceFeedback = '';
+		notice = o.cue.explain[pick] ?? '';
+		answers = { ...answers, [o.id]: pick };
+		write(guideKey('answers'), JSON.stringify(answers));
 	}
 	// Looking around completes once the player has moved the camera and spent a few seconds on the board.
 	$effect(() => {
@@ -244,7 +263,8 @@
 		} else if (revealedObjective !== o.id) {
 			revealedObjective = o.id;
 			// Leave an open inspector alone before Measure: the player may still be adjusting a second setting.
-			if (o.cue.kind !== 'look' && !(o.cue.kind === 'measure' && untrack(() => selected))) void untrack(revealStep);
+			choiceFeedback = '';
+			if (o.cue.kind !== 'look' && o.cue.kind !== 'choice' && !(o.cue.kind === 'measure' && untrack(() => selected))) void untrack(revealStep);
 		}
 	});
 	function openLesson() {
@@ -584,6 +604,10 @@
 		} catch { measuredBoard = undefined; }
 		inspected = (read(guideKey('inspected')) ?? '').split(',').filter(Boolean);
 		try {
+			const saved: unknown = JSON.parse(read(guideKey('answers')) ?? '{}');
+			answers = isAnswers(saved) ? saved : {};
+		} catch { answers = {}; }
+		try {
 			const peaks: unknown = JSON.parse(read(peaksKey) ?? '{}');
 			if (isConnectionReadings(peaks)) measuredPeaks = peaks;
 		} catch { measuredPeaks = {}; }
@@ -783,6 +807,14 @@
 			{#snippet action()}
 				{#if objective?.cue.kind === 'look'}
 					<button class="secondary" onclick={finishLooking}>I’ve had a look</button>
+				{:else if objective?.cue.kind === 'choice'}
+					{@const current = objective}
+					<div class="choices" role="group" aria-label={current.title}>
+						{#each current.cue.kind === 'choice' ? current.cue.options : [] as option, i (i)}
+							<button class="secondary" onclick={() => choose(current, i)}>{option}</button>
+						{/each}
+					</div>
+					{#if choiceFeedback}<p class="choice-feedback" role="alert">{choiceFeedback}</p>{/if}
 				{/if}
 			{/snippet}
 		</ObjectivePanel>
@@ -1162,6 +1194,18 @@
 </MeasurementResult>
 
 <style>
+	.choices {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		margin-top: 8px;
+	}
+	.choices button { text-align: left; }
+	.choice-feedback {
+		margin: 8px 0 0;
+		padding-left: 8px;
+		border-left: 2px solid var(--lunar-amber);
+	}
 	.place-open {
 		position: fixed;
 		z-index: 4;

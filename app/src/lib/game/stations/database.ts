@@ -1,6 +1,7 @@
 import { appPoolSize, appPoolWaitMs, connectionEfficiency, coresPerLevel, defaultMaxConnections, defaultPooler } from '../../factory/connection-pool';
 import { reserveService, setLanes } from '../../factory/machine-service';
 import { machineDataset, type StoredRecord } from '../../factory/records';
+import { rowLockMs } from '../../factory/view-counts';
 import type { Hop } from '../../factory/request-path';
 import { isPooler, serviceCapacity, type Machine } from '../../factory/topology';
 import type { Trace } from '../../factory/workload';
@@ -45,17 +46,24 @@ export class DatabaseStation implements Station {
 		c.window(db.id).ask(Math.floor(at / 1000));
 		const efficiency = pool ? connectionEfficiency(c.activeConnections(db.id, start), db.level) : 1;
 		const slot = reserveService({ processor: state }, start, serviceCapacity(db) * efficiency, c.patience(t),
-			db.level, c.faults.incident, db.id);
+			db.level, c.faults.incident, db.id, t.work);
 		if (typeof slot === 'string') {
 			if (grant) pool!.commit(grant, start);
 			return queueFull(db, at, c);
 		}
 		c.window(db.id).serve(Math.floor(slot.start / 1000), slot.end - slot.start, efficiency);
-		if (grant) pool!.commit(grant, slot.end);
-		return grant && grant.start > at ? { ...slot, waitsAt: via!.id } : slot;
+		// A view increment then waits for its video's row lock, still holding its connection, and commits.
+		const end = t.op === 'view' && k.views ? k.views.lockRow(db.id, t.key, slot.end, c.patience(t)) : slot.end;
+		if (grant) pool!.commit(grant, end ?? c.patience(t));
+		if (end === undefined)
+			return { failure: db.label + ' timed out waiting for the row lock on video ' + t.key + '.', wait: c.patience(t) - at };
+		const granted = end === slot.end ? slot : { ...slot, end, waiting: slot.waiting + end - slot.end - rowLockMs };
+		return grant && grant.start > at ? { ...granted, waitsAt: via!.id } : granted;
 	}
 
 	serve(t: Trace, db: Machine, at: number, hop: Hop, k: Kernel) {
+		// A view increment or a batch of them commits a counter, not a record the workload reads back.
+		if (t.op === 'view' || t.op === 'count') return k.path.reply(t, at);
 		k.advanceRecords(at);
 		t.dataset = machineDataset(db, k.board);
 		let record: StoredRecord | undefined;

@@ -1,0 +1,59 @@
+import type { Machine } from '../../factory/topology';
+import type { Trace } from '../../factory/workload';
+import type { Kernel } from '../engine/kernel';
+import { targets } from './routing';
+
+/** Small requests' worth of app processing to transcode one megabyte of uploaded video on the spot. */
+export const transcodeWorkPerMB = 0.5;
+/** Small requests' worth of app processing to receive one megabyte and hand it to a job queue. */
+export const receiveWorkPerMB = 0.02;
+
+/** Small requests' worth of app processing to take a view: a tiny POST with nothing to render. */
+export const viewWork = 0.1;
+
+/** The job queue an app hands uploads to, when one is cabled. */
+export function jobQueue(k: Kernel, app: Machine) {
+	return targets(k, app).find(n => n.kind === 'broker');
+}
+
+/**
+ * How much processing a request takes at an app server, in small requests' worth. An upload is transcoded on the
+ * spot unless the app can hand it to a job queue, which costs only receiving it.
+ */
+export function appWork(t: Trace, app: Machine, k: Kernel) {
+	if (t.op === 'view') return viewWork;
+	if (t.op !== 'upload') return 1;
+	const perMB = jobQueue(k, app) ? receiveWorkPerMB : transcodeWorkPerMB;
+	return Math.max(1, (t.sizeMB ?? 0) * perMB);
+}
+
+/** The object storage an app writes uploads to and fetches segments from. */
+export function objectStore(k: Kernel, app: Machine) {
+	return targets(k, app).find(n => n.kind === 'object');
+}
+
+/**
+ * Sends a media request on from an app server. An upload goes to the job queue when one is cabled; otherwise it
+ * was transcoded here (its work was reserved on admission) and is stored. A segment is fetched from storage.
+ */
+export function routeMedia(k: Kernel, t: Trace, app: Machine, at: number) {
+	if (t.op === 'view') return routeView(k, t, app, at);
+	const queue = t.op === 'upload' ? jobQueue(k, app) : undefined;
+	if (queue) return k.path.hop(t, app, queue, at, { role: 'web', reason: 'Queue transcode of video ' + t.key });
+	const store = objectStore(k, app);
+	if (!store) return k.path.reject(t, at, app.label + ' has no object storage connected for video files.');
+	const reason = t.op === 'upload' ? 'Store transcoded video ' + t.key : 'Fetch segment of video ' + t.key;
+	k.path.hop(t, app, store, at, { role: 'store', via: app.id, reason });
+}
+
+/**
+ * Counts a view: appended to the event log when one is cabled, otherwise an increment of the video's row in the
+ * database, which waits for the row lock behind every other view of that video.
+ */
+function routeView(k: Kernel, t: Trace, app: Machine, at: number) {
+	const log = targets(k, app).find(n => n.kind === 'stream');
+	if (log) return k.path.hop(t, app, log, at, { role: 'web', reason: 'Append view of video ' + t.key });
+	const db = targets(k, app).find(n => n.kind === 'primary');
+	if (!db) return k.path.reject(t, at, app.label + ' has nowhere to count views.');
+	k.path.hop(t, app, db, at, { role: 'store', via: app.id, reason: 'Add a view to video ' + t.key });
+}

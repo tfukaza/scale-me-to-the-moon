@@ -16,6 +16,7 @@ import { databaseScenarios } from '../factory/field-db/scenarios';
 import type { Dial, Settings, Tier } from './runtime';
 import type { Experiment } from './experiment';
 import { defaultPoolWaitMs } from '../factory/database-pool';
+import { videoStarter } from './video-designs';
 import { fiberMount, type CacheWrites } from '../factory/topology';
 
 export const recipeById = new Map(recipes.map((r) => [r.id, r]));
@@ -98,7 +99,7 @@ for (const recipe of recipes) {
 	for (const dial of recipe.dials.filter((d) => !(recipe.model === 'growth' && d.key === 'ingress')))
 		add(owner(recipe), { ...dial, key: policyKey(recipe, dial), when: undefined }, recipe.tier);
 }
-for (const tool of ['fiber', 'router', 'gateway', 'app', 'db', 'replica'] as const)
+for (const tool of ['fiber', 'router', 'gateway', 'app', 'db', 'replica', 'cache', 'pool'] as const)
 	add(tool, setting('site', 'Serving site', ['Site A', 'Site B']));
 for (const [id, tool, keys] of [
 	['network-bandwidth', 'fiber', ['bandwidth']],
@@ -232,6 +233,8 @@ const layouts: Record<string, Layout> = {
 	],
 	indexes: [['fiber', 'app', 'log', 'index']],
 	availability: [['fiber', 'gateway', 'app', 'db']],
+	// A capstone starts from a near-blank floor: the player designs the rest.
+	'video-site': [['fiber', 'app']],
 };
 /**
  * Two Node.js servers at 2× each keep a pg.Pool of 10 connections per level: 40 in all. Lumen's
@@ -359,6 +362,8 @@ export function starterInstallation(chapter: Chapter, workload: string): Install
 		first.get('queue')!.settings.deliveries = '3';
 		first.get('worker')!.level = 2;
 	}
+	// A capstone act starts from the reference answers to the acts before it.
+	if (chapter.id === 'video-site') videoStarter(board, chapter.workloads.indexOf(workload));
 	return board;
 }
 

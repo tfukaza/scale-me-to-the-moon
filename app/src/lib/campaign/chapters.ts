@@ -24,9 +24,9 @@ const newGrad = (id: string, title: string, brief: string, workloads: readonly s
 // Junior: design concepts that matter at scale, rather than specific stacks.
 const junior = (id: string, title: string, brief: string, workloads: readonly string[], hidden = false) =>
 	chapter('Junior', id, title, brief, workloads, hidden);
-// Senior: schema design and stronger data guarantees.
-const senior = (id: string, title: string, brief: string, workloads: readonly string[]) =>
-	chapter('Senior', id, title, brief, workloads);
+// Senior: capstones, each one full system design interview on one board (docs/game/senior-capstones.md).
+const senior = (id: string, title: string, brief: string, workloads: readonly string[], hidden = false) =>
+	chapter('Senior', id, title, brief, workloads, hidden);
 
 export const chapters: readonly Chapter[] = [
 	newGrad('catalog', 'Catalog launch',
@@ -97,12 +97,16 @@ export const chapters: readonly Chapter[] = [
 		'A busy chat channel keeps moving while people scroll back through history. A reader’s connection drops and returns, and a late subscriber needs everything they missed.',
 		['chat-catch-up-ordered', 'chat-reconnect', 'late-audit'], true),
 
+	senior('video-site', 'Make a video site',
+		'Copper Pot Cooking School wants its recipe videos open to everyone. Design the site from a blank floor, then keep it standing as creators upload, a video goes viral, view counts pile up and a zone goes dark.',
+		['video-first-design', 'video-uploads', 'video-viral', 'video-views', 'video-zone-failure', 'video-debrief']),
+	// Folded into capstones as acts; kept for their content until those acts replace them.
 	senior('blog-data', 'Blog data',
 		'A small publication imports its archive, then a newsletter sends a rush of readers to one author’s posts. Later the author asks to fix their name on every post.',
-		['three-tier-blog', 'blog-schema-design', 'blog-author-rename']),
+		['three-tier-blog', 'blog-schema-design', 'blog-author-rename'], true),
 	senior('availability', 'Stay online',
 		'Riders check a transit status page all day. Keep it up and current when the network entrance, the main database, or the link between database copies fails.',
-		['transit-alerts', 'ingress-failover', 'replica-routing', 'reader-failover', 'remote-commit']),
+		['transit-alerts', 'ingress-failover', 'replica-routing', 'reader-failover', 'remote-commit'], true),
 ];
 
 const chapterById = new Map(chapters.map((c) => [c.id, c]));

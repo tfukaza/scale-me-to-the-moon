@@ -22,9 +22,16 @@ export class Stations<F extends Floor = Host, C extends Service = Capacity> {
 			background: (message, at) => this.deliver(message, at),
 		});
 		this.kernel = { ...host, path: this.path };
+		// A host whose routes change with the clock, such as during a site outage, keeps its accessors live.
+		for (const [key, field] of Object.entries(Object.getOwnPropertyDescriptors(host)))
+			if (field.get) Object.defineProperty(this.kernel, key, field);
 	}
 
-	dispatch(at: number, event: WebEvent) { this.path.dispatch(at, event); }
+	dispatch(at: number, event: WebEvent) {
+		if (event.kind !== 'due') return this.path.dispatch(at, event);
+		const node = this.kernel.graph.machine(event.node);
+		if (node) this.stationOf(node).due?.(node, at, this.kernel);
+	}
 
 	/** A request enters the floor at `node`, which acts on it at once. */
 	enter(trace: Trace, node: Machine, at: number) {

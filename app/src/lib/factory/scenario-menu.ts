@@ -7,7 +7,7 @@ import { accessScenarios, accessWinKey } from './access-scenarios';
 import { surgeReadTarget } from './surges';
 import { clickBudget, clickProfiles } from './clickstream';
 
-import { tierAvailable } from '../campaign/availability';
+import { standaloneTierAvailable } from '../campaign/availability';
 import type { Tier } from '../campaign/runtime';
 export { difficulties } from '../campaign/availability';
 export type Difficulty = Tier;
@@ -173,5 +173,5 @@ export const newGradHints: Partial<Record<string, string>> = {
 
 export const playableOffers = factoryOffers.filter(offer => {
 	const scenario = scenarioById.get(offer.id);
-	return scenario && tierAvailable(scenario.difficulty);
+	return scenario && standaloneTierAvailable(scenario.difficulty);
 });

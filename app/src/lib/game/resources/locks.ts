@@ -29,3 +29,26 @@ export class LockTable<T> {
 	/** How many wait behind the holder of `lock`. */
 	waiting(lock: string) { return this.lines.get(lock)?.length ?? 0; }
 }
+
+/**
+ * Named locks taken by reservation: whoever asks gets each lock in arrival order, decided the moment they ask, and
+ * holds it for a fixed time. Only when each lock is next free is kept. This is `LockTable` for a model that settles
+ * service on arrival rather than holding waiters, the way a processor's reserved lanes pair with a held queue.
+ */
+export class LockReservations {
+	private readonly free = new Map<string, number>();
+
+	/**
+	 * Takes `lock` as soon as it is free after `ready` and holds it for `hold`, returning when it is let go. Whoever
+	 * would get it only after `deadline` gives up instead and takes nothing.
+	 */
+	reserve(lock: string, ready: number, hold: number, deadline: number) {
+		const acquired = Math.max(ready, this.free.get(lock) ?? 0);
+		if (acquired > deadline) return;
+		this.free.set(lock, acquired + hold);
+		return acquired + hold;
+	}
+
+	/** When `lock` is next free, or 0 if nobody has taken it. */
+	freeAt(lock: string) { return this.free.get(lock) ?? 0; }
+}

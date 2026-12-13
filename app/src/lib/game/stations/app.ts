@@ -5,6 +5,7 @@ import { cacheWrites, type Machine } from '../../factory/topology';
 import type { Trace } from '../../factory/workload';
 import type { Capacity, Kernel } from '../engine/kernel';
 import type { ReplyContext, Station } from '../engine/station';
+import { appWork, routeMedia } from './media';
 import { serveInTurn } from './processor';
 import { routeStore, selfFetching, send, stores, targets } from './routing';
 
@@ -14,11 +15,12 @@ import { routeStore, selfFetching, send, stores, targets } from './routing';
  * the cache with what came back, and updating or deleting a cached copy after an edit commits.
  */
 export class AppStation implements Station {
-	admit(trace: Trace, node: Machine, at: number, _hop: Hop, _k: Kernel, capacity: Capacity) {
-		return serveInTurn(trace, node, at, capacity);
+	admit(trace: Trace, node: Machine, at: number, _hop: Hop, k: Kernel, capacity: Capacity) {
+		return serveInTurn(trace, node, at, capacity, appWork(trace, node, k));
 	}
 
 	serve(t: Trace, app: Machine, at: number, _hop: Hop, k: Kernel) {
+		if (t.op && t.op !== 'page') return routeMedia(k, t, app, at);
 		const cache = cacheFor(targets(k, app), t.key);
 		if (t.kind === 'read' && !t.expectedDataset) {
 			const cacheTargets = cache ? stores(k, cache) : undefined;

@@ -6,6 +6,7 @@ import { starterInstallation } from './workshop-design';
 import { capacityField, recipeControl } from './inspector-profiles';
 import { measure } from './runtime';
 
+import { videoReferences } from './video-designs';
 import { lab, node, policy, wire, type Lesson, type LessonHandoff } from './lesson-design';
 import { labLessons, labHandoffs } from './lab-lessons';
 
@@ -473,6 +474,81 @@ export const lessons: Readonly<Record<string, Lesson>> = {
 			node(b, 'db').settings.commit = i ? 'Wait for replica' : 'Acknowledge locally';
 		},
 	),
+	'video-first-design': lab(
+		'Where does the watch page wait?',
+		'A video site serves three kinds of request at once. Watch pages read a row from PostgreSQL, segments stream megabytes from S3, and uploads are transcoded on the app before they are stored. They all pass through Node.js, so the busiest machine sets everyone’s reply time.',
+		'The cooking school’s viewers and creators visit a site with PostgreSQL and S3 wired. Only the size of Node.js changes.',
+		'Node.js capacity',
+		['1×', '2×'],
+		'Watch page p95 (ms)',
+		'At 1× Node.js spends most of each second transcoding and streaming, and watch pages queue behind that work. At 2× the same work takes half the time, and watch pages come back well within 200 ms.',
+		'Open Node.js and set Capacity to 2×, or put a load balancer in front of two Node.js servers. Check the hourly cost: storage egress is billed on top of the machines.',
+		(b, i) => {
+			wire(b, 'app', 'db');
+			wire(b, 'app', 'object');
+			node(b, 'app').level = i + 1;
+		},
+	),
+	'video-uploads': lab(
+		'Transcode now or later?',
+		'Transcoding a video is slow, heavy work, and the teacher does not need to wait for it. A job queue such as RabbitMQ takes the upload, replies with a receipt at once, and holds the job until a worker such as FFmpeg is free. The web server goes back to serving pages.',
+		'Teachers upload three 4K clips a second to the first design. Only where the transcoding runs changes.',
+		'Transcoding',
+		['On Node.js', 'Queued for FFmpeg'],
+		'Watch page p95 (ms)',
+		'On Node.js each 120 MB clip takes as long as sixty watch pages, so pages wait behind it and many are turned away. Queued, Node.js only receives the file, and FFmpeg works through the jobs on its own slots.',
+		'Build RabbitMQ and FFmpeg. Connect Node.js to RabbitMQ, RabbitMQ to FFmpeg and FFmpeg to S3, then size FFmpeg so the queue does not grow.',
+		(b, i) => { if (i) videoReferences[1](b); },
+	),
+	'video-viral': lab(
+		'Copy the hot video',
+		'When most viewers want the same video, keep copies of it close to them. Cloudflare keeps segments in cities near the viewers; Redis keeps the watch page in memory in front of PostgreSQL.',
+		'Five times the viewers, four in five on one video, against the upload design with Node.js at 2×. Only the copies change.',
+		'Copies',
+		['None', 'Cloudflare and Redis'],
+		'Watch page p95 (ms)',
+		'Without copies every request reaches Node.js, PostgreSQL and S3, and the queues overflow. With them most segments end at Cloudflare and most pages at Redis.',
+		'Build Cloudflare between Public fiber and Node.js, and Redis between Node.js and PostgreSQL.',
+		(b, i) => { if (i) videoReferences[2](b); else node(b, 'app').level = 2; },
+	),
+	'video-views': lab(
+		'Write every view, or batch them?',
+		'Every view adds one to its video’s counter. Written straight to PostgreSQL, each increment locks the video’s row until it commits, so a popular video’s views line up one by one. Kafka takes the views at once and ClickHouse adds them up in batches.',
+		'120 views a second, four in five for the bread video, on the viral design. Only where views are counted changes.',
+		'View counter',
+		['PostgreSQL row', 'Kafka and ClickHouse'],
+		'Failed requests (%)',
+		'On the row, about half the requests time out waiting for its lock. Batched, one write a second counts them all.',
+		'Build Kafka and ClickHouse. Connect Node.js to Kafka and Kafka to ClickHouse.',
+		(b, i) => { if (i) videoReferences[3](b); },
+	),
+	'video-zone-failure': lab(
+		'One site or two?',
+		'A cloud zone can lose power. Machines that sit in one site go dark with it; a copy in a second site that can carry the load alone keeps the service up. Cloudflare checks its origins and sends viewers to whichever one still answers.',
+		'Site A, then Site B, loses power during the run. Only whether Node.js and PostgreSQL have a copy in Site B changes.',
+		'Site B',
+		['Nothing', 'Node.js, a replica and Redis'],
+		'Failed requests (%)',
+		'With one site, every request during its outage fails. With two, only the requests in flight at the moment the power goes are lost.',
+		'Add a Node.js, a PostgreSQL replica and a Redis, set them to Site B, and cable them like the originals.',
+		(b, i) => { if (i) videoReferences[4](b); },
+	),
+	'video-debrief': lab(
+		'What does the insurance cost?',
+		'Every copy in Site B is insurance: it costs money every hour and pays out only when a zone fails. A design review asks you to price it, so the business can decide.',
+		'Everything at once, with the zone drill. Only whether the Site B copies are installed changes.',
+		'Site B copies',
+		['Installed', 'Removed'],
+		'Monthly cost ($)',
+		'With them the site rides out both outages; without them it costs less each month and fails every request while Site A is dark.',
+		'Keep or remove the Site B machines, then compare the monthly cost with the failed requests.',
+		(b, i) => {
+			if (!i) return;
+			const gone = new Set(b.nodes.filter(n => n.settings.site === 'Site B').map(n => n.id));
+			b.nodes = b.nodes.filter(n => !gone.has(n.id));
+			b.links = b.links.filter(([from, to]) => !gone.has(from) && !gone.has(to));
+		},
+	),
 };
 
 function lessonMetrics(id: string, choice: number) {
@@ -538,4 +614,10 @@ export const lessonHandoffs: Readonly<Record<string, LessonHandoff>> = {
 	'replica-routing': { tool: 'app', field: recipeControl('replica-routing', 'route') },
 	'reader-failover': { tool: 'replica' },
 	'remote-commit': { tool: 'db', field: 'commit' },
+	'video-first-design': { tool: 'app', field: capacityField },
+	'video-uploads': { tool: 'queue' },
+	'video-viral': { tool: 'cdn' },
+	'video-views': { tool: 'log' },
+	'video-zone-failure': { tool: 'replica' },
+	'video-debrief': { tool: 'app' },
 };

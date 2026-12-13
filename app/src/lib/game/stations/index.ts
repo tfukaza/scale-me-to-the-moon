@@ -4,6 +4,11 @@ import { AppStation } from './app';
 import { CacheStation } from './cache';
 import { DatabaseStation } from './database';
 import { Forwarder } from './forwarder';
+import { ObjectStation } from './object';
+import { BrokerStation } from './broker';
+import { EncoderStation } from './encoder';
+import { EdgeStation } from './edge';
+import { OlapStation, StreamStation } from './stream';
 import { PoolerStation } from './pooler';
 
 const forwarder = new Forwarder();
@@ -22,6 +27,12 @@ const stations: Record<Kind, Station> = {
 	// Counters and reports take no web requests: nothing routes one to them.
 	counter: forwarder,
 	report: forwarder,
+	object: new ObjectStation(),
+	broker: new BrokerStation(),
+	encoder: new EncoderStation(),
+	edge: new EdgeStation(),
+	stream: new StreamStation(),
+	olap: new OlapStation(),
 };
 
 export function webStation(node: Machine): Station {

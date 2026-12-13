@@ -17,6 +17,8 @@ import { commitBinding, factoryPlan, ingressPlan, receiverPlan, recipePlan, redu
 import { type Mission, type Settings, type Target, type Tier } from './runtime';
 import { startSimulation, type SimulationProfile } from './simulation-profile';
 import { recipeById } from './workshop-design';
+import { videoActs } from './video-acts';
+import { videoPlan } from './video-plan';
 import { variantSettings, workloadVariants, type WorkloadVariant } from './workload-variants';
 
 interface InstalledInputs {
@@ -186,6 +188,12 @@ for (const recipe of recipeById.values()) {
 }
 
 for (const drill of drills) if (!profiles.has(drill.id)) registerDrill(drill);
+// Senior capstone acts run their own traffic classes on the factory engine.
+for (const act of videoActs)
+	register({
+		id: act.id, title: act.title, tier: 'Senior', stack: act.stack, dials: [], objective: act.objective,
+		targets: act.targets, observations: act.observations, gradingVersion: 1, measurementVersion: 1,
+	}, ({ board }, seed) => videoPlan(act, board, seed));
 // Campaign-only offers without a recipe take their rank from their chapter.
 for (const [id, offer] of Object.entries(chapterOffers)) {
 	const tier = chapterLocation(id)?.chapter.tier;

@@ -15,9 +15,10 @@ export interface ServiceResources {
 export type ServiceSlot = { start: number; end: number; waiting: number };
 
 /** An installed CPU queues work in order. A worker allocation admits its granted work for this
- * interval. A database connection, when installed, stays occupied until the query finishes. */
+ * interval. A database connection, when installed, stays occupied until the query finishes. `work` is how many
+ * ordinary requests' worth of processing this one takes, such as a large upload transcoded on the spot. */
 export function reserveService(resources: ServiceResources, at: number, rate: number, waitUntil: number,
-	level: number, incident?: Incident | null, node = ''): ServiceSlot | 'queue' | 'pool' {
+	level: number, incident?: Incident | null, node = '', work = 1): ServiceSlot | 'queue' | 'pool' {
 	const { processor, workers, pool } = resources;
 	if (rate <= 0 || (workers && workers.remaining < 1)) return 'queue';
 	const lanes = processor?.lanes?.length ? processor.lanes : undefined;
@@ -29,7 +30,7 @@ export function reserveService(resources: ServiceResources, at: number, rate: nu
 	if (lease === null) return 'pool';
 	const start = lease?.start ?? ready;
 	// `rate` is the whole machine's; each core runs one task at its share of it.
-	const duration = (lanes?.length ?? 1) * 1000 / rate;
+	const duration = (lanes?.length ?? 1) * 1000 * work / rate;
 	const cpuEnd = processor ? endOfService(start, duration, incident ?? null, node) : start;
 	if (lanes) {
 		lanes[lane] = cpuEnd;

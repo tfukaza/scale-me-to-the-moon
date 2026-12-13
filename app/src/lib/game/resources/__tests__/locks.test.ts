@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LockTable } from '../locks';
+import { LockReservations, LockTable } from '../locks';
 
 describe('LockTable', () => {
 	it('gives a free lock at once and lines up whoever comes next', () => {
@@ -30,5 +30,21 @@ describe('LockTable', () => {
 		expect(locks.release('lot-9')).toBeUndefined();
 		expect(locks.release('lot-7')).toBe('cy');
 		expect(locks.release('unknown')).toBeUndefined();
+	});
+});
+
+describe('LockReservations', () => {
+	it('hands one lock out in arrival order and keeps other locks apart', () => {
+		const locks = new LockReservations();
+		expect(locks.reserve('a', 100, 15, 5000)).toBe(115);
+		expect(locks.reserve('a', 100, 15, 5000)).toBe(130);
+		expect(locks.reserve('b', 100, 15, 5000)).toBe(115);
+		expect(locks.freeAt('a')).toBe(130);
+	});
+	it('gives up without taking the lock past the deadline', () => {
+		const locks = new LockReservations();
+		locks.reserve('a', 0, 15, 5000);
+		expect(locks.reserve('a', 0, 15, 14)).toBeUndefined();
+		expect(locks.freeAt('a')).toBe(15);
 	});
 });

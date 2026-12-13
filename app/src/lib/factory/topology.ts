@@ -73,6 +73,48 @@ export const machines = {
 		capacity: 60,
 		desc: 'Serves a copy of the primary, two seconds behind committed writes.',
 	},
+	edge: {
+		name: 'CDN',
+		group: 'Network',
+		price: 5,
+		capacity: 4000,
+		desc: 'Answers repeat requests for large files from copies near the viewer and passes everything else to the origin.',
+	},
+	stream: {
+		name: 'Event log',
+		group: 'Data',
+		price: 7,
+		capacity: 5000,
+		desc: 'Appends events as they arrive and hands them on in batches, once a second, to the store cabled after it.',
+	},
+	olap: {
+		name: 'Analytics store',
+		group: 'Data',
+		price: 8,
+		capacity: 400,
+		desc: 'Adds up batches of events in columns, so counts and rankings stay cheap however many events arrive.',
+	},
+	broker: {
+		name: 'Job queue',
+		group: 'Compute',
+		price: 0,
+		capacity: 2000,
+		desc: 'Holds jobs until a worker is free to take one, and confirms each job to its sender as soon as it is queued.',
+	},
+	encoder: {
+		name: 'Transcoding workers',
+		group: 'Compute',
+		price: 8,
+		capacity: 60,
+		desc: 'Takes jobs from a queue, one per slot, and stores what it made in object storage.',
+	},
+	object: {
+		name: 'Object storage',
+		group: 'Storage',
+		price: 3,
+		capacity: 400,
+		desc: 'Keeps large files such as videos and serves them by key. Work grows with the size of each file.',
+	},
 } as const;
 export type Kind = keyof typeof machines;
 export type CacheMode = 'read-through' | 'cache-aside';
@@ -153,7 +195,9 @@ export interface RimPort {
 export type CableRims = Partial<Record<string, RimPort>>;
 export type Connection = [from: string, to: string, installation?: string, replyPolicy?: 'block', rims?: CableRims];
 export const machineArt = (kind: Kind) =>
-	kind === 'counter' ? 'app' : kind === 'report' ? 'primary' : kind === 'pooler' ? 'balance' : kind;
+	kind === 'counter' || kind === 'encoder' ? 'app' : kind === 'report' || kind === 'object' ? 'primary'
+		: kind === 'pooler' || kind === 'broker' || kind === 'stream' ? 'balance' : kind === 'edge' ? 'cache'
+		: kind === 'olap' ? 'primary' : kind;
 export interface PlatformBounds {x:number; y:number; width:number; height:number}
 export interface Board {
 	publicIngress?: { id: string; next?: string; status: '' | 'Offline' | 'Cable offline' | 'Disconnected' };
@@ -343,9 +387,8 @@ export function restoreBoardLayout(board: Board) {
 
 export function fiberConnection(board: Board, id?: string) {
 	const source = board.nodes.find((n) => n.kind === 'client' && (id === undefined || n.id === id));
-	const connected = !!source && board.links.some(([from, to]) =>
-		from === source.id && board.nodes.some((node) => node.id === to && compatible('client', node.kind)),
-	);
+	// A cable is checked when it is laid, so any cable from the fiber to a machine on the floor connects it.
+	const connected = !!source && board.links.some(([from, to]) => from === source.id && board.nodes.some((node) => node.id === to));
 	const destination = board.nodes.find((n) => n.kind === 'router')
 		?? board.nodes.find((n) => n.kind === 'balance')
 		?? board.nodes.find((n) => n.kind === 'app');
@@ -410,13 +453,17 @@ export const hourly = (b: Board) =>
 	b.nodes.reduce((sum, n) => sum + machines[n.kind].price * n.level, 0);
 export function compatible(a: Kind, b: Kind) {
 	return (
-		(a === 'client' && (b === 'router' || b === 'balance' || b === 'app')) ||
-		(a === 'router' && (b === 'balance' || b === 'app')) ||
+		(a === 'client' && (b === 'router' || b === 'balance' || b === 'app' || b === 'edge')) ||
+		(a === 'router' && (b === 'balance' || b === 'app' || b === 'edge')) ||
+		(a === 'edge' && (b === 'balance' || b === 'app')) ||
 		(a === 'primary' && b === 'replica') ||
 		(a === 'counter' && b === 'report') ||
 		(a === 'app' && b === 'counter') ||
 		(a === 'balance' && b === 'app') ||
-		(a === 'app' && ['primary', 'replica', 'cache', 'pooler'].includes(b)) ||
+		(a === 'app' && ['primary', 'replica', 'cache', 'pooler', 'object', 'broker', 'stream'].includes(b)) ||
+		(a === 'stream' && (b === 'olap' || b === 'primary')) ||
+		(a === 'broker' && b === 'encoder') ||
+		(a === 'encoder' && b === 'object') ||
 		(a === 'cache' && ['primary', 'replica', 'pooler'].includes(b)) ||
 		(a === 'pooler' && (b === 'primary' || b === 'replica'))
 	);

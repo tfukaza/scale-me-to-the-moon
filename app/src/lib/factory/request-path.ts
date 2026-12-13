@@ -42,7 +42,9 @@ export type WebEvent =
 	| { kind: 'failed'; trace: Trace }
 	| { kind: 'sendReply' | 'reply'; trace: Trace; index: number; miss?: boolean; fill?: CacheFill }
 	| { kind: 'fill' | 'fillAck' | 'evict'; fill: CacheFill; cable: Cable; deadline?: number }
-	| { kind: 'flush'; write: BufferedWrite; cache: string; cable: Cable };
+	| { kind: 'flush'; write: BufferedWrite; cache: string; cable: Cable }
+	/** Work a machine started for itself, such as a transcode on a worker slot, is due at `node`. */
+	| { kind: 'due'; node: string };
 
 export interface RequestEquipment {
 	graph: Connections;
@@ -117,6 +119,8 @@ export class RequestPath {
 	}
 	dispatch(at: number, event: WebEvent) {
 		if ('cable' in event) return this.application.background?.(event, at);
+		// Work a machine started for itself belongs to its station, not to a request on this path.
+		if (event.kind === 'due') return;
 		const t = event.trace;
 		if (event.kind === 'failed') return this.equipment.finish(t, at, false);
 		if (at > this.equipment.deadline(t)) return this.fail(t, at, t.committed ? 'Commit acknowledgement timed out.' : 'Request timed out.');

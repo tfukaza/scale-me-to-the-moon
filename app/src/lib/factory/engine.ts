@@ -3,10 +3,12 @@ import { queuedTasks } from './machine-service';
 import { DatabaseWindow, type DatabaseActivity } from './database-window';
 import type { WebEvent, Hop, BufferedWrite } from './request-path';
 import type { Capacity, CacheMeter, MachineState, WriteBuffer, WriteReceipt } from '../game/engine/kernel';
-import { Faults } from '../game/engine/faults';
+import { Faults, type SiteOutage } from '../game/engine/faults';
 import { Stations } from '../game/engine/stations';
 import { webStation } from '../game/stations';
 import { RequestLinks } from './request-links';
+import { MediaJobs } from './media-jobs';
+import { ViewCounts } from './view-counts';
 import { Engine } from '../game/engine/engine';
 import { audienceRow, newService, RecentAudience, restoreService, sampleService, serviceHealth, type ServiceRecord } from './service';
 import { Records, newStorage } from './records';
@@ -17,14 +19,14 @@ import { inWindow, type Incident } from './incidents';
 import { Connections } from './connections';
 import type { PublicIngress } from './public-ingress';
 import { isPooler, serviceCapacity, hourly, type Board, type Machine, type Offer } from './topology';
-import { rate, type Trace, type Entry } from './workload';
+import { classArrivals, rate, type RequestClass, type Trace, type Entry } from './workload';
 import { cacheIsLive } from './cache-policy';
 import { CacheWindow, type CacheReading } from './cache-window';
 import { ConnectionPool, coresPerLevel, defaultMaxConnections, defaultPooler, efficientConnectionsPerLevel, type ConnectionReading } from './connection-pool';
 const maxQueueWaitMs = 2000;
 
 type Scheduled = WebEvent
-	| { kind: 'start'; op: Trace['kind']; key: number; manual?: boolean; expected?: number; dataset?: string; headline?: string; probeAt?: number; token?: string; audienceAt?: number }
+	| { kind: 'start'; op: Trace['kind']; key: number; manual?: boolean; expected?: number; dataset?: string; headline?: string; probeAt?: number; token?: string; audienceAt?: number; cls?: number }
 	| { kind: 'ingress'; trace: Trace; id: string };
 /** What a second was opened with. Its close needs it, and it travels with the close so a save inside the second is complete. */
 interface SecondPlan { count: number; offset: number; event: Incident | null }
@@ -35,6 +37,10 @@ export interface FactoryWorkload {
 	authorEvery?: number;
 	/** Requests the level sends at fixed times, in ms from the start, on top of the generated reads. */
 	script?: readonly ScriptedRequest[];
+	/** Request classes the level sends every second, such as watch pages, video segments and uploads. */
+	classes?: readonly RequestClass[];
+	/** Whole sites the level takes down in turn, such as a zone drill. */
+	outages?: readonly SiteOutage[];
 }
 export interface ScriptedRequest {
 	readonly at: number;
@@ -42,6 +48,9 @@ export interface ScriptedRequest {
 	/** A read unless set. */
 	readonly op?: 'read' | 'edit';
 }
+
+/** The outages of a floor without a drill, shared so reading them allocates nothing. */
+const noOutages: readonly SiteOutage[] = [];
 
 export class Factory {
 	readonly surges = new Surges();
@@ -155,7 +164,8 @@ export class Factory {
 	private dbPeaks = new Map<string, ConnectionReading>();
 
 	/** The outage and slowdown in force: the surge's incident, and any public fiber that is down. */
-	private readonly faults = new Faults(() => this.incident, (id, at) => !!this.ingress?.offline(id, at));
+	private readonly faults = new Faults(() => this.incident, (id, at) => !!this.ingress?.offline(id, at),
+		() => this.workload?.outages ?? noOutages);
 	/** What stations reserve service on. Surge counters are fed from here, so stations never see the surge. */
 	private readonly capacity: Capacity = {
 		faults: this.faults,
@@ -538,7 +548,7 @@ export class Factory {
 	}
 	private dispatch = (at: number, event: Scheduled) => {
 		if (event.kind === 'start') {
-			this.request(event.op, event.key, at, event.expected, event.manual, event.headline, event.probeAt, event.dataset, event.token, event.audienceAt);
+			this.request(event.op, event.key, at, event.expected, event.manual, event.headline, event.probeAt, event.dataset, event.token, event.audienceAt, event.cls);
 			return;
 		}
 		if (event.kind === 'ingress') {
@@ -699,6 +709,10 @@ export class Factory {
 	}
 	private links!: RequestLinks;
 	private web!: Stations;
+	/** Job queues and worker slots, for floors that queue background work such as transcodes. */
+	private readonly jobs = new MediaJobs(() => this.engine.allocateId());
+	/** View counters: event-log batches and database row locks, for floors that count views. */
+	private readonly views = new ViewCounts(() => this.engine.allocateId());
 	private sendReplication = (source: string, target: string, at: number) => {
 		const end = this.links.send(source, target, at, at + 5000);
 		if (end !== null) {
@@ -721,6 +735,7 @@ export class Factory {
 		expectedDataset?: string,
 		idempotencyKey?: string,
 		audienceAt?: number,
+		cls?: number,
 	) {
 		const t: Trace = {
 			id: this.engine.allocateId(), expectedDataset, idempotencyKey, audienceAt,
@@ -736,9 +751,15 @@ export class Factory {
 			manual,
 			headline,
 		};
+		const requestClass = cls === undefined ? undefined : this.workload?.classes?.[cls];
+		if (requestClass) {
+			t.cls = requestClass.id;
+			t.op = requestClass.op;
+			t.sizeMB = requestClass.sizeMB;
+		}
 		if (!manual && (kind === 'read' || kind === 'edit'))
 			this.recentAudience.offer(kind === 'read' ? 'public' : 'author', at);
-		if (kind === 'read') {
+		if (kind === 'read' && (!t.op || t.op === 'page')) {
 			this.records.trackRead(t, this.sharedPublication);
 			this.reads++;
 			if (!manual && !this.workload) this.surges.offered(at);
@@ -804,6 +825,14 @@ export class Factory {
 	private route() {
 		this.graph = new Connections(this.board);
 		this.faultGraph = this.incident ? new Connections(this.board, null, id => this.faults.strikes(id)) : this.graph;
+		this.outageGraphs.clear();
+	}
+	/** The routes in force while `outage`'s site is down, read once per routing change. */
+	private readonly outageGraphs = new Map<SiteOutage, Connections>();
+	private outageGraph(outage: SiteOutage) {
+		let graph = this.outageGraphs.get(outage);
+		if (!graph) this.outageGraphs.set(outage, graph = new Connections(this.board, null, undefined, id => outage.machines.has(id)));
+		return graph;
 	}
 	private openSecond(traffic: 'live' | 'manual'): SecondPlan {
 		this.surges.activate(this.time, this.board);
@@ -827,6 +856,7 @@ export class Factory {
 				key = this.engine.random() < hot ? 0 : 1 + Math.floor(this.engine.random() * this.offer.keys);
 			this.engine.schedule(at, { kind: 'start', op: 'read', key });
 		}
+		if (publicTraffic && this.workload?.classes) this.scheduleClasses(sec, this.workload.classes);
 		if (publicTraffic && this.workload?.script)
 			for (const request of this.workload.script)
 				if (request.at >= sec * 1000 && request.at < (sec + 1) * 1000)
@@ -846,13 +876,49 @@ export class Factory {
 		this.web.wake(sec * 1000);
 		return { count, offset, event };
 	}
+	/**
+	 * Schedules second `sec`'s requests of each class, evenly spaced. Each class draws its keys from a random stream
+	 * of its own, so a level's classes never shift the draws of the publishing traffic or of each other.
+	 */
+	private scheduleClasses(sec: number, classes: readonly RequestClass[]) {
+		for (let ci = 0; ci < classes.length; ci++) {
+			const c = classes[ci], count = classArrivals(c, sec);
+			if (!count) continue;
+			const draw = this.engine.stream('class:' + c.id);
+			for (let i = 0; i < count; i++) {
+				const at = 1000 * sec + Math.floor(1000 * (i + (ci + 1) / (classes.length + 1)) / count);
+				const key = draw() < c.hot ? 0 : 1 + Math.floor(draw() * c.keys);
+				this.engine.schedule(at, { kind: 'start', op: 'read', key, cls: ci });
+			}
+		}
+	}
 	/** Puts the stations on the routes in force for the second `sec`. `resume` continues a second already under way. */
 	private connect(sec: number, resume = false) {
 		this.links = new RequestLinks(this.board, this.records.state.wires ??= {}, (sec + 1) * 1000, resume);
-		this.web = new Stations({
-			board: this.board, graph: this.graph, links: this.links, records: this.records, receipts: this.receipts,
+		this.jobs.sync(this.board, this.graph);
+		const routes = (at: number) => {
+			const outage = this.faults.outageAt(at);
+			return outage ? this.outageGraph(outage) : this.faults.rerouted(at) ? this.faultGraph : this.graph;
+		};
+		const installed = this.graph, faults = this.faults, engine = this.engine, outageGraph = (o: SiteOutage) => this.outageGraph(o);
+		// While a whole site is down, every machine sees the routes around it, not just the forwarders. Only a floor
+		// with a drill reads its graph through the clock; any other keeps the installed graph as a plain field.
+		const live = <H extends { graph: Connections }>(host: H): H => {
+			if (faults.outages.length) Object.defineProperty(host, 'graph', {
+				get: () => {
+					const outage = faults.outageAt(engine.now);
+					return outage ? outageGraph(outage) : installed;
+				},
+			});
+			return host;
+		};
+		this.web = new Stations(live({
+			graph: installed,
+			jobs: this.jobs,
+			views: this.views,
+			board: this.board, links: this.links, records: this.records, receipts: this.receipts,
 			sharedPublication: this.sharedPublication,
-			route: at => this.faults.rerouted(at) ? this.faultGraph : this.graph,
+			route: routes,
 			cursor: id => this.state(id).forwarded++,
 			cache: id => this.state(id).cache, cacheMeter: id => this.cacheMeter(id),
 			advanceRecords: at => this.advanceRecords(at), online: (id, at) => !this.offline(id, at), deadline: () => Infinity,
@@ -879,7 +945,7 @@ export class Factory {
 			writeBuffer: id => this.writeBuffer(id),
 			invalidated: (_, at) => { if (this.surges.peak(at / 1000)) this.surges.counts.invalidations++; },
 			lost: (cache, writes) => this.loseWrites(cache, writes),
-		}, webStation);
+		}), webStation);
 	}
 	private closeSecond(sec: number, { count, offset, event }: SecondPlan) {
 		this.recordDatabasePeak(sec);

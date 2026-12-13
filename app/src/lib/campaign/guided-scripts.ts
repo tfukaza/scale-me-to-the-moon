@@ -6,6 +6,7 @@ import { marketScripts } from './market-scripts';
 import { outageScripts } from './outage-scripts';
 import { onCallScripts } from './oncall-scripts';
 import { packetScripts } from './packet-scripts';
+import { videoScripts } from './video-scripts';
 
 export interface ObjectiveStep {
 	title: string;
@@ -34,13 +35,20 @@ export interface GuideContext {
 	measured?: Installation;
 	/** Stations the player opened while they had live or last-run readings to show. */
 	inspected?: readonly string[];
+	/** The option chosen for each answered `choice` objective, by objective id. */
+	answers?: Readonly<Record<string, number>>;
 }
 
 export type ObjectiveCue =
 	| { kind: 'look' }
 	| { kind: 'build'; tool: Tool }
 	| { kind: 'inspect'; station: (board: Installation) => Installed | undefined; point: string }
-	| { kind: 'measure' };
+	| { kind: 'measure' }
+	/**
+	 * A question answered in the objective panel, such as a back-of-envelope estimate in a design interview.
+	 * A wrong pick shows its explanation and the player tries again; the right one completes the objective.
+	 */
+	| { kind: 'choice'; options: readonly string[]; answer: number; explain: readonly string[] };
 
 export interface ScriptedObjective {
 	id: string;
@@ -609,6 +617,7 @@ export const guidedScripts: Readonly<Record<string, GuidedScript>> = {
 	...outageScripts,
 	...onCallScripts,
 	...packetScripts,
+	...videoScripts,
 	'primary-capacity': {
 		opening: [
 			{

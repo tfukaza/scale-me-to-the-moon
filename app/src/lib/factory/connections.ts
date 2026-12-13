@@ -26,6 +26,8 @@ export class Connections {
 		board: Board,
 		incident: WorldIncident | null = null,
 		offline = (id: string) => incident?.kind === 'app-outage' && incident.target === id,
+		/** Machines every route leaves out, such as a site without power once health checks have noticed. */
+		gone: (id: string) => boolean = () => false,
 	) {
 		const nodes = new Map(board.nodes.map((n) => [n.id, n]));
 		this.machines = nodes;
@@ -43,6 +45,7 @@ export class Connections {
 		for (const [from, to, id, replyPolicy] of board.links) {
 			if (id && id === incident?.wireId) continue;
 			if (incident?.kind === 'device-down' && (from === incident.target || to === incident.target)) continue;
+			if (gone(from) || gone(to)) continue;
 			const dest = nodes.get(to);
 			const source = nodes.get(from);
 			if (!source || !dest) continue;
@@ -83,10 +86,11 @@ export class Connections {
 			const failure = this.failures.get(id)!;
 			failure.reason = messages.sort().join(' ');
 		}
-		for (const kind of ['balance', 'router', 'client']) {
+		// A CDN forwards like a balancer, and the routers and fibers in front of it need its targets first.
+		for (const kind of ['balance', 'edge', 'router', 'client']) {
 			for (const node of board.nodes.filter((n) => n.kind === kind)) {
 				for (const dest of this.from(node.id)) {
-					if (!this.next(dest.id).length && (dest.kind === 'balance' || dest.kind === 'router'))
+					if (!this.next(dest.id).length && (dest.kind === 'balance' || dest.kind === 'router' || dest.kind === 'edge'))
 						this.failures.set(node.id, {next: dest, rejected: false, reason: 'No eligible web target at ' + dest.label + '.'});
 					const cause = this.failures.get(dest.id);
 					if (cause && dest.kind !== 'app' && !this.next(dest.id).length)

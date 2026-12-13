@@ -1,6 +1,6 @@
 # Curriculum
 
-The Scenarios menu lists the lesson chapters for **New Grad** and **Junior**. Senior and Staff are hidden until they have chapters that meet the quality bar. The chapter list, its order and its rank live in [`chapters.ts`](../../app/src/lib/campaign/chapters.ts).
+The Scenarios menu lists the lesson chapters for **New Grad**, **Junior** and **Senior**. Staff is hidden until it has chapters that meet the quality bar. The chapter list, its order and its rank live in [`chapters.ts`](../../app/src/lib/campaign/chapters.ts).
 
 ## What each rank teaches
 
@@ -8,7 +8,7 @@ The Scenarios menu lists the lesson chapters for **New Grad** and **Junior**. Se
 | --- | --- |
 | New Grad | Fundamentals. A regular database first, then alternatives to it, caches and edges, queues and access control. |
 | Junior | Design concepts that matter at scale, not specific stacks: scaling out vs up, sizing a path, sharing compute, async intake, recovery and idempotency, and correctness under concurrency. Levels should make these choices visibly matter. |
-| Senior | Schema design and stronger data guarantees: indexes and data layout, replication and failover, and commit acknowledgement. |
+| Senior | End-to-end designs, one full interview prompt per chapter ([capstones](senior-capstones.md)). Schema design, replication and commit acknowledgement appear as acts inside them. |
 
 ## Quality bar
 
@@ -29,7 +29,7 @@ The pieces are `guidedScripts[workload]` (data), `ObjectivePanel.svelte`, `Story
 | --- | --- | --- |
 | New Grad | Catalog launch → Guestbook → Festival poster → Dispatch desk → Public market | Viral blog, Night shift, Premiere Night, Last seat |
 | Junior | App outages → Size the request path → Shared compute → Upload intake → Worker recovery → Lost receipt → Index updates → Auction Night → Midnight Drop → On call | Launch day, Chat catch-up |
-| Senior (tab hidden) | Blog data, Stay online | n/a |
+| Senior | Make a video site (six acts) | Blog data, Stay online |
 
 Hidden chapters predate the lesson format; their cards had bespoke art rather than the graduation cap. Catalog launch is the exception: it was rebuilt to the quality bar and opens New Grad because it introduces a regular database (PostgreSQL) before Guestbook offers SQLite as the simpler alternative.
 
@@ -51,5 +51,5 @@ Catalog launch, Guestbook, Festival poster, Dispatch desk, Public market, App ou
 ## Future work
 
 - **Junior scalability levels.** Horizontal scaling behind a load balancer, separating the database from the app host, and stateless app servers that make scale-out safe. Launch day (load balancer, fleet planning, draining) is a candidate base. App outages should lead into it.
-- **Senior schema levels.** Start from Blog data (index cost on import, embedded vs referenced author, byline rename). Add normalization and denormalization trade-offs, then the replication and commit material from Stay online.
+- **Senior capstones.** Long, multi-act chapters on one growing board: a video site, an AI support agent, a concert on-sale. See [senior-capstones.md](senior-capstones.md). Blog data and Stay online fold into them as acts.
 - **New Grad re-adds.** Viral blog (cache, TTL, eviction) is the natural follow-up to Catalog once it is scripted. Night shift and Last seat can follow.

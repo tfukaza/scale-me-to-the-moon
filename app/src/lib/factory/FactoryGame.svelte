@@ -29,7 +29,7 @@
 
 	import ScenarioDesk from './ScenarioDesk.svelte';
 	import ScenarioTabs from './ScenarioTabs.svelte';
-	import { tierAvailable, tierSlug } from '$lib/campaign/availability';
+	import { standaloneTierAvailable, tierSlug } from '$lib/campaign/availability';
 	import { difficulties, newGradHints, playableOffers, scenarioById, type Difficulty, type GoalProgress, type ScenarioSelection } from './scenario-menu';
 	import ScenarioGoals from './ScenarioGoals.svelte';
 	import MachineLoad from './MachineLoad.svelte';
@@ -1029,7 +1029,7 @@
 		workspaceDialog?.querySelector<HTMLElement>('[role=tab][aria-selected=true]')?.focus({ preventScroll: true });
 	}
 	function startScenario(scenario: ScenarioSelection) {
-		if (measuring || !tierAvailable(scenario.difficulty)) return;
+		if (measuring || !standaloneTierAvailable(scenario.difficulty)) return;
 		if (scenario.href) {
 			void goto(scenario.href);
 			return;

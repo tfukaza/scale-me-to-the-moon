@@ -276,6 +276,12 @@ export function singleSite(board: Board): Layout {
 		cache: 'cache',
 		counter: 'log',
 		report: 'analytics',
+		object: 'object',
+		broker: 'log',
+		edge: 'cache',
+		stream: 'log',
+		olap: 'analytics',
+		encoder: 'worker',
 	};
 	const layout: Layout = { sites: [], units: [], cables: [], serial: 0 };
 	const top = Math.min(0, ...board.nodes.map((n) => n.y)) - 96;

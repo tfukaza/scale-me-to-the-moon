@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Incident } from '../../../factory/incidents';
-import { Faults } from '../faults';
+import { Faults, type SiteOutage } from '../faults';
 
 const outage: Incident = { kind: 'app-outage', seed: 1, start: 10, end: 22, target: 'app1', label: 'App server 01' };
 const compaction: Incident = { kind: 'disk-pressure', seed: 1, start: 10, end: 25, target: 'db1', label: 'Primary database' };
@@ -61,5 +61,30 @@ describe('Faults', () => {
 		expect(faults.rerouted(22_024)).toBe(true);
 		expect(faults.rerouted(22_025)).toBe(false);
 		expect(new Faults(() => null).rerouted(15_000)).toBe(false);
+	});
+});
+
+const siteA: SiteOutage = { site: 'Site A', machines: new Set(['app-a', 'db-a']), start: 6000, end: 12000 };
+
+describe('Faults site outages', () => {
+	const faults = new Faults(() => null, () => false, () => [siteA]);
+	it('takes every machine of the site down for the outage only', () => {
+		expect(faults.down('app-a', 5999)).toBe(false);
+		expect(faults.down('app-a', 6000)).toBe(true);
+		expect(faults.down('db-a', 11999)).toBe(true);
+		expect(faults.down('app-a', 12000)).toBe(false);
+		expect(faults.down('app-b', 8000)).toBe(false);
+	});
+	it('drops work under way when the power goes, and work that arrives while it is off', () => {
+		expect(faults.lostAt('app-a', 5900, 6100)).toBe(6000);
+		expect(faults.lostAt('app-a', 7000, 7050)).toBe(7000);
+		expect(faults.lostAt('app-a', 5000, 5900)).toBeUndefined();
+		expect(faults.lostAt('app-b', 5900, 6100)).toBeUndefined();
+	});
+	it('routes around the site only once routing has noticed, and until it has noticed the end', () => {
+		expect(faults.outageAt(6000)).toBeUndefined();
+		expect(faults.outageAt(6100)).toBe(siteA);
+		expect(faults.outageAt(12010)).toBe(siteA);
+		expect(faults.outageAt(12100)).toBeUndefined();
 	});
 });

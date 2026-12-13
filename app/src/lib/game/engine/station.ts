@@ -35,6 +35,8 @@ export interface Station<K extends Kernel<Floor> = Kernel, C extends Service = C
 	receive?(message: Message, node: Machine, at: number, k: K): boolean;
 	/** A message this machine sent was not taken. Returns true when the machine keeps it to send again. */
 	undelivered?(message: Message, node: Machine, at: number, k: K): boolean;
+	/** Work the machine started for itself, such as a transcode on a worker slot, may have come due at `at`. */
+	due?(node: Machine, at: number, k: K): void;
 	/** The clock reaches a whole second, for machines with timed work such as a write-behind flush. */
 	wake?(node: Machine, at: number, k: K): void;
 	/** The machine is without power at `at`, and keeps nothing it held in memory. */

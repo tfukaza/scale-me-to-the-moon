@@ -7,6 +7,8 @@ import type { BufferedWrite, RequestEquipment, RequestPath } from '../../factory
 import type { Board, Machine } from '../../factory/topology';
 import type { Trace } from '../../factory/workload';
 import type { Faults } from './faults';
+import type { MediaJobs } from '../../factory/media-jobs';
+import type { ViewCounts } from '../../factory/view-counts';
 
 /** A cache's copies, keyed `dataset/key`, oldest first. */
 export type CacheItems = Map<string, { record: StoredRecord; dataset: string; expires: number }>;
@@ -45,6 +47,10 @@ export interface Floor extends RequestEquipment {
 	cursor(id: string): number;
 	/** Buffered edits that will never reach the database: the cache went down or lost its route. */
 	lost?(cache: string, writes: readonly BufferedWrite[], at: number): void;
+	/** The floor's job queues and worker slots, on a floor that runs background jobs. */
+	jobs?: MediaJobs;
+	/** View counting: event logs' pending batches and database row locks, on floors that count views. */
+	views?: ViewCounts;
 }
 
 /** A floor that serves a publication: its records, write receipts, caches and write buffers. */

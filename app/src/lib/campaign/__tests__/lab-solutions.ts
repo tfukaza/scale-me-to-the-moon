@@ -1,3 +1,4 @@
+import { videoReferences } from '../video-designs';
 import { expect } from 'vitest';
 import { footprintOccupied } from '../../factory/topology';
 import { attach, install, installSqlite, type Installation, type Installed, type Tool } from '../equipment';
@@ -278,6 +279,29 @@ export function solve(id: string, b: Installation) {
 		case 'remote-commit':
 			wire(b, 'db', 'replica');
 			tune('db', { commit: 'Wait for replica' });
+			break;
+		case 'video-first-design':
+			wire(b, 'app', 'db');
+			wire(b, 'app', 'object');
+			tune('app', { [capacityField]: '2' });
+			break;
+		case 'video-uploads':
+			// The starter already holds the first design: queue the transcodes and size FFmpeg instead of Node.js.
+			wire(b, 'app', 'queue', 'encode', 'object');
+			tune('encode', { [capacityField]: '2' });
+			tune('app', { [capacityField]: '1' });
+			break;
+		case 'video-viral':
+			videoReferences[2](b);
+			break;
+		case 'video-views':
+			videoReferences[3](b);
+			break;
+		case 'video-zone-failure':
+			videoReferences[4](b);
+			break;
+		case 'video-debrief':
+			// The starter already holds every reference design.
 			break;
 	}
 }
