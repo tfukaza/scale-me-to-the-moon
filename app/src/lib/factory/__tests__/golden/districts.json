@@ -184,7 +184,7 @@
 	"backbone": {
 		"done": true,
 		"seconds": 60,
-		"digest": "a9bb57067632b2dd"
+		"digest": "c3c3a6541b856051"
 	},
 	"shards": {
 		"done": true,
@@ -194,6 +194,6 @@
 	"photo-wire": {
 		"done": true,
 		"seconds": 60,
-		"digest": "e0094bc81be33c3b"
+		"digest": "d1628524c7481527"
 	}
 }

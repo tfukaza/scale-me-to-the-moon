@@ -1,7 +1,7 @@
 import { connectedSandbox } from './connected-sandbox';
 import { describe, expect, it } from 'vitest';
 import { Factory } from '../engine';
-import { emptyNetwork, NetworkSecond } from '../sandbox-network';
+import { NetworkTrial } from '../sandbox-network';
 import { newRequestLink, RequestLinks } from '../request-links';
 import { link, offers, place, setReplyBlock, starter } from '../topology';
 import { initialPolicy, ScalingTrial } from '../scaling';
@@ -16,7 +16,7 @@ for (const mode of ['factory', 'sandbox'] as const) {
 	describe(mode + ' round trips', () => {
 		const setup = () => {
 			const b = board();
-			let factory = new Factory(b, offers[0]), memory = emptyNetwork();
+			let factory = new Factory(b, offers[0]), trial = new NetworkTrial();
 			let second = 0;
 			function read(key = 0) {
 				if (mode === 'factory') {
@@ -24,11 +24,12 @@ for (const mode of ['factory', 'sandbox'] as const) {
 					factory.tick('manual');
 					return { trace: factory.lastCustomer!, forward: factory.flow, replies: factory.replyFlow };
 				}
-				const net = new NetworkSecond(b, memory, second++, null, new Map([['app1', 2]]));
-				net.admit(key, 31 * second, 'read', 0);
-				const finished = net.finishSecond();
+				const time = second++;
+				const finished = trial.second({ board: b, time, incident: null, webSlots: new Map([['app1', 2]]) },
+					network => network.admit(key, 31 * second, 'read', 0));
+				const { memory, network } = trial;
 				expect(finished.reads).toBe(Number(memory.lastTrace!.ok));
-				return { trace: memory.lastTrace!, forward: net.links.flow, replies: net.links.replyFlow };
+				return { trace: memory.lastTrace!, forward: network.links.flow, replies: network.links.replyFlow };
 			}
 			function reload() {
 				if (mode === 'factory') {
@@ -36,7 +37,7 @@ for (const mode of ['factory', 'sandbox'] as const) {
 					factory = new Factory(b, offers[0]);
 					factory.restore(checkpoint);
 				} else {
-					memory = structuredClone(memory);
+					trial = new NetworkTrial(structuredClone(trial.memory));
 				}
 			}
 			return { b, read, reload };

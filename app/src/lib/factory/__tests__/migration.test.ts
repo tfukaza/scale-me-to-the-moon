@@ -53,7 +53,7 @@ describe('shared routing and customer promises', () => {
 		s.connect(s.state.board.nodes.find(n => n.kind === 'counter')!.id, s.state.board.nodes.find(n => n.role === 'mirror')!.id);
 		s.tick();
 		expect(s.state.total.counted).toBeGreaterThan(count);
-		const copy = Sandbox.restore(JSON.stringify(s.state))!;
+		const copy = Sandbox.restore(JSON.stringify(s.save()))!;
 		advanceSeconds(copy, 90);
 		advanceSeconds(s, 90);
 		expect(copy.state).toEqual(s.state);
@@ -93,37 +93,10 @@ describe('shared routing and customer promises', () => {
 		expect(s.state.since.counted).toBe(8);
 		expect(s.state.since.timelyClicks).toBe(0);
 	});
-	it('migrates a v2 save with an active cut and durable work', () => {
-		const s = connectedSandbox(30);
-		s.state.pipeline.workers = 0;
-		s.state.videoSlots = 0;
-		advanceSeconds(s, 12);
-		s.startFault(true);
-		const v2 = JSON.parse(JSON.stringify(s.state));
-		v2.version = 2;
-		v2.board.nodes = v2.board.nodes.filter(
-			(n: { kind: string }) => n.kind !== 'report' && n.kind !== 'counter',
-		);
-		const ids = new Set(v2.board.nodes.map((n: { id: string }) => n.id));
-		v2.board.links = v2.board.links
-			.filter(([a, b]: string[]) => ids.has(a) && ids.has(b))
-			.map(([a, b]: string[]) => [a, b]);
-		delete v2.incident.wireId;
-		delete v2.board.nextDevice;
-		delete v2.board.nextLink;
-		const copy = Sandbox.restore(JSON.stringify(v2))!;
-		expect(copy.state.jobs).toEqual(v2.jobs);
-		expect(copy.state.clickQueue).toEqual(v2.clickQueue);
-		expect(copy.failedWire?.slice(0, 2)).toEqual(v2.incident.link);
-		expect(copy.allocation.ingressSlots).toBe(0);
-		copy.state.pipeline.workers = 1;
-		copy.tick();
-		expect(copy.state.clickQueue.length).toBeLessThan(v2.clickQueue.length);
-	});
 });
 
 it('carries replies across identical installed cables in both deployments, with and without an edge router', async () => {
-	const { emptyNetwork, NetworkSecond } = await import('../sandbox-network');
+	const { NetworkTrial } = await import('../sandbox-network');
 	const { starter, place, link } = await import('../topology');
 	for (const routed of [false, true]) {
 		const board = starter('connected');
@@ -138,12 +111,10 @@ it('carries replies across identical installed cables in both deployments, with 
 		const factory = new Factory(copyBoard(board), offers[0]);
 		factory.customer('read');
 		factory.tick('manual');
-		const memory = emptyNetwork();
 		const slots = new Map(board.nodes.filter(n => n.kind === 'app').map(n => [n.id, 1]));
-		const deployed = new NetworkSecond(board, memory, 0, null, slots);
-		deployed.admit(0, 1, 'read', 0);
-		deployed.finishSecond();
-		const contract = factory.lastCustomer!, worker = memory.lastTrace!;
+		const deployed = new NetworkTrial();
+		deployed.second({ board, time: 0, incident: null, webSlots: slots }, network => network.admit(0, 1, 'read', 0));
+		const contract = factory.lastCustomer!, worker = deployed.memory.lastTrace!;
 		expect([contract.ok, worker.ok]).toEqual([true, true]);
 		expect(contract.path).toEqual(worker.path);
 		expect(contract.dataset).toBe(worker.dataset);

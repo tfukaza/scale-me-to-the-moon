@@ -54,6 +54,13 @@ export interface ClickObserver {
 	): void;
 	settled(id: number, channel: ReportChannel): void;
 }
+export interface ClickTransport {
+	channels: ReportChannel[];
+	route?: ReportChannel;
+	maxAttempts?: number;
+	observer?: ClickObserver;
+	redirect?: () => boolean;
+}
 export class ClickReceipts {
 	// Only outstanding acknowledgements occupy memory. A second delivery of a
 	// settled ID cannot produce another receipt, even through a mirror.
@@ -80,6 +87,7 @@ export class ClickLedger extends ClickReceipts {
 	incidentMisses = 0;
 	lastCounted = 0;
 	lastOnTime = 0;
+	/** Plays one whole second: every arrival, then the workers' deliveries. */
 	process(
 		config: { mode: 'inline' | 'buffered'; buffer: number },
 		volume: number | ((receive: (at: number) => void) => void),
@@ -88,13 +96,26 @@ export class ClickLedger extends ClickReceipts {
 		delivery: boolean,
 		firstId: number,
 		incident: boolean,
-		transport?: {
-			channels: ReportChannel[];
-			route?: ReportChannel;
-			maxAttempts?: number;
-			observer?: ClickObserver;
-			redirect?: () => boolean;
-		},
+		transport?: ClickTransport,
+	) {
+		const second = this.begin(config, workers, ingress, delivery, firstId, incident, transport);
+		if (typeof volume === 'number') {
+			for (let i = 0; i < volume; i++) second.receive(i);
+		} else volume(second.receive);
+		second.finish();
+	}
+	/**
+	 * A second begins with this many workers and these routes. `receive` takes each click as it arrives; `finish`
+	 * ends the second, when the workers hand the queue to the reporting route and delivered clicks are counted.
+	 */
+	begin(
+		config: { mode: 'inline' | 'buffered'; buffer: number },
+		workers: number,
+		ingress: boolean | ((id: number, at: number) => boolean),
+		delivery: boolean,
+		firstId: number,
+		incident: boolean,
+		transport?: ClickTransport,
 	) {
 		const direct = transport
 			? undefined
@@ -132,28 +153,28 @@ export class ClickLedger extends ClickReceipts {
 			if (!accepted && incident) this.incidentMisses++;
 			observer?.arrival(id, accepted, reason, submitted);
 		};
-		if (typeof volume === 'number') {
-			for (let i = 0; i < volume; i++) receive(i);
-		} else volume(receive);
-		this.peakBacklog = Math.max(this.peakBacklog, this.queue.length);
-		if (route?.online) {
-			const offered = this.queue.splice(0, attempts),
-				retry: number[] = [];
-			for (const id of offered) {
-				const outcome = route.send(id, true);
-				observer?.transit(id, route, outcome);
-				if (outcome === 'full' || outcome === 'offline') retry.push(id);
+		const finish = () => {
+			this.peakBacklog = Math.max(this.peakBacklog, this.queue.length);
+			if (route?.online) {
+				const offered = this.queue.splice(0, attempts),
+					retry: number[] = [];
+				for (const id of offered) {
+					const outcome = route.send(id, true);
+					observer?.transit(id, route, outcome);
+					if (outcome === 'full' || outcome === 'offline') retry.push(id);
+				}
+				this.queue.unshift(...retry);
 			}
-			this.queue.unshift(...retry);
-		}
-		for (const channel of transport?.channels ?? (direct ? [direct] : [])) {
-			for (const id of channel.delivered) {
-				if (!this.settle(id)) continue;
-				this.lastCounted++;
-				if (id >= firstId) this.lastOnTime++;
-				observer?.settled(id, channel);
+			for (const channel of transport?.channels ?? (direct ? [direct] : [])) {
+				for (const id of channel.delivered) {
+					if (!this.settle(id)) continue;
+					this.lastCounted++;
+					if (id >= firstId) this.lastOnTime++;
+					observer?.settled(id, channel);
+				}
 			}
-		}
-		this.counted += this.lastCounted;
+			this.counted += this.lastCounted;
+		};
+		return { receive, finish };
 	}
 }

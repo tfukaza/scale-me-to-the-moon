@@ -81,13 +81,13 @@ describe('fiber handoff', () => {
 		const wire = sim.state.board.links.find(([from]) => from === source!.id)![2]!;
 		sim.tuneLink(wire, 'bandwidth', 42);
 		Object.assign(source!, { label: 'Fiber handoff', x: 75, y: 200, externalAuthority: true });
-		const restored = Sandbox.restore(JSON.stringify(sim.state))!;
+		const restored = Sandbox.restore(JSON.stringify(sim.save()))!;
 		expect(fiberConnection(restored.state.board).source).toMatchObject({
 			id: source!.id, label: 'Modem', x: 0, y: 177.5, externalAuthority: true,
 		});
 		expect(restored.state.board.links).toEqual(sim.state.board.links);
 		expect(restored.state.network.wires[wire].bandwidth).toBe(42);
-		expect(Sandbox.restore(JSON.stringify(restored.state))?.state).toEqual(restored.state);
+		expect(Sandbox.restore(JSON.stringify(restored.save()))?.state).toEqual(restored.state);
 	});
 });
 

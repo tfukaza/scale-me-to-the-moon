@@ -121,7 +121,7 @@ describe('live incident drills', () => {
 		router.independentTransit = true;
 		s.tick();
 		expect(s.state.lastServed).toBeGreaterThan(0);
-		const restored = Sandbox.restore(JSON.stringify(s.state))!;
+		const restored = Sandbox.restore(JSON.stringify(s.save()))!;
 		expect(restored.allocation).toEqual(s.allocation);
 		s.disconnect(client.id, router.id);
 		s.tick();

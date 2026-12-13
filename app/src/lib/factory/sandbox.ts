@@ -7,15 +7,15 @@ import { drawFault, scheduleFault, faultNames, type WorldDrill, type WorldIncide
 import { cohortKeys, cohortNames, finishQualificationWave, grow, qualificationSnapshot, services, type Service } from './app-growth';
 import { CustomerMonitor } from './monitor';
 import { newRequestLink } from './request-links';
-import { pendingClicks, runClicks, syncChannels, reportingWires } from './sandbox-clicks';
+import { beginClicks, pendingClicks, syncChannels, reportingWires, type ClickSecond } from './sandbox-clicks';
 import { newPool, defaultLimit } from './database-pool';
 import { Records } from './records';
-import { NetworkSecond } from './sandbox-network';
+import { ServiceNetwork, type NetworkTally } from './sandbox-network';
 import { Connections } from './connections';
 import { ClickLedger, setReportingMirror, reportingDestination } from './reporting';
 import { hourly, place, link, uninstall, type CableRims, type Connection, type Kind, type Machine } from './topology';
 import { advanceRenderPool, enqueueUploads } from './video';
-import { freshState, newWaveMeter, readSave, totals, waveSeconds, type ObservedUptime, type Save, type Totals } from './sandbox-state';
+import { freshState, newWaveMeter, readSave, totals, waveSeconds, type ObservedUptime, type SandboxEvent, type Save, type SecondPlan, type Totals } from './sandbox-state';
 import { allocateWorkers, placementReady } from './worker-pool';
 const waves = [
 	{ name: 'The viral blog', detail: 'A front-page feature concentrates reads on the same post.' },
@@ -43,23 +43,47 @@ export function featureAt(wave: number, seed: number) {
 	const offset = cycle ? (Math.imul(cycle, 2654435761) ^ seed) >>> 0 : 0;
 	return ((offset % 6) + (cycle % 2 ? 5 : 1) * (wave % 6)) % 6;
 }
-import { Traffic } from '../game/traffic';
+import { Engine } from '../game/engine/engine';
 
 /** Upload packets get ids far above the web requests a second allocates. */
 const uploadPackets = 1_000_000;
+/**
+ * The open-ended floor: four products served by one installation, wave after wave. It runs on the engine: a
+ * second opens with that second's visitors, uploads and worker grants, every request and click then moves as an
+ * event at its own time, and the second closes with the tallies the economy reads.
+ */
 export class Sandbox {
 	readonly trial = false;
 	flow = new Map<string, number>();
 	replyFlow = new Map<string, number>();
-	/** Requests, uploads and clicks as they cross the floor. Machines spend a per-second budget, so they have no stays. */
-	readonly traffic = new Traffic();
 	private blocked: Record<string, number> = {};
 	readonly state: Save;
 	private accounting = new ClickLedger();
 	private readonly monitor: CustomerMonitor;
+	private readonly engine: Engine<SandboxEvent, SecondPlan>;
+	private readonly network: ServiceNetwork;
+	/** The click pipeline of the second under way. */
+	private clicks?: ClickSecond;
+	/** Hand-sent visitors that replace the public traffic of the next seconds, on a bench copy of the floor. */
+	private test?: { role: string; count: number };
 	constructor(seed: number, saved?: Save) {
 		this.state = saved ?? freshState(seed);
 		this.monitor = new CustomerMonitor(this.state.monitor);
+		this.engine = new Engine<SandboxEvent, SecondPlan>({
+			open: () => this.open(),
+			close: (_, plan) => this.close(plan),
+			handle: (at, event) => {
+				if (event.kind === 'click') this.clicks?.receive(at);
+				else this.network.handle(at, event);
+			},
+		}, seed);
+		this.network = new ServiceNetwork(this.state.network, {
+			schedule: (at, event) => this.engine.schedule(at, event), traffic: this.engine.traffic,
+		});
+		if (this.state.clock) {
+			this.engine.restore(this.state.clock, new Map());
+			this.state.clock = undefined;
+		}
 
 		syncChannels(this.state);
 		this.accounting.queue = this.state.clickQueue;
@@ -102,7 +126,7 @@ export class Sandbox {
 			{ id: 'lease', label: 'Lease', value: '$' + this.rent + '/hr' },
 		], s.time);
 	}
-	private sampleMonitor(second: Totals, finished: NetworkSecond['delivered'], event: WorldIncident | null) {
+	private sampleMonitor(second: Totals, finished: NetworkTally, event: WorldIncident | null) {
 		const s = this.state, time = s.time;
 		s.lastStale = finished.stale;
 		const offline = s.service.phase === 'offline';
@@ -152,7 +176,20 @@ export class Sandbox {
 	}
 	static restore(json: string | null) {
 		const saved = readSave(json);
-		return saved ? new Sandbox(saved.seed, saved) : null;
+		try {
+			return saved ? new Sandbox(saved.seed, saved) : null;
+		} catch {
+			return null;
+		}
+	}
+	/** Requests, uploads and clicks as they cross the floor. Machines are granted work by the second, so they have no stays. */
+	get traffic() { return this.engine.traffic; }
+	/** The simulated clock in milliseconds. It stands still while the service is being prepared. */
+	get now() { return this.engine.now; }
+	/** The whole floor as plain data, with the clock and everything still in flight. Taken between two seconds. */
+	save(): Save {
+		if (this.engine.opened) throw new Error('A Sandbox is saved between two seconds');
+		return { ...this.state, clock: this.engine.checkpoint() };
 	}
 
 	get wave() {
@@ -483,7 +520,7 @@ export class Sandbox {
 			this.state.service.preparation++;
 			return;
 		}
-		this.simulateWorkloads();
+		this.engine.advanceTo((this.state.time + 1) * 1000);
 	}
 
 	bench(seed: number) {
@@ -500,15 +537,19 @@ export class Sandbox {
 	}
 	testTraffic(role: string, count: 1 | 5) {
 		const test = this.bench(this.state.seed);
-		test.simulateWorkloads({ role, count });
-		for (let i = 0; i < 8; i++) test.simulateWorkloads({ role, count: 0 });
+		test.test = { role, count };
+		test.engine.advanceTo(1000);
+		test.test = { role, count: 0 };
+		test.engine.advanceTo(9000);
 		const result = test.state.total;
 		const met = role === 'Author' ? result.fresh : role === 'Link visitor' ? result.accepted :
 			role === 'Creator' ? result.timelyPreviews : role === 'Shopper' ? result.shopServed : result.served;
 		return [role + ' · ' + met + '/' + count + (role === 'Author' ? ' fresh rereads' : role === 'Creator' ? ' timely previews' : ' served')];
 	}
-	private simulateWorkloads(test?: { role: string; count: number }) {
+	/** A second begins: its visitors are scheduled, its uploads cross the cables and the render workers do their work. */
+	private open(): SecondPlan {
 		const s = this.state,
+			test = this.test,
 			phase = this.phase,
 			feature = this.feature,
 			event = this.event,
@@ -533,8 +574,10 @@ export class Sandbox {
 		);
 		const second = totals();
 		let uploadReplies = 0;
-		const net = new NetworkSecond(s.board, s.network, s.time, event, allocation.webByApp, routes, s.waveMeter.timing,
-			s.drillWindow ?? undefined, this.traffic);
+		const online = s.service.phase === 'online';
+		const net = this.network;
+		net.open({ board: s.board, time: s.time, incident: event, webSlots: allocation.webByApp, routes, online,
+			responseTiming: s.waveMeter.timing, faultWindow: s.drillWindow ?? undefined });
 		if (test ? test.role === 'Author' && test.count : phase === 24 || phase === 54) {
 			second.authors = test?.count ?? 1;
 			if (s.service.phase === 'online') for (let i = 0; i < second.authors; i++) net.admit(0,s.time + i,'edit',0);
@@ -610,19 +653,21 @@ export class Sandbox {
 				s.time + 1,
 			);
 		}
-		// Interleave campaign visits, earned clicks and web traffic on the same installed cables.
-		const online = s.service.phase === 'online';
-		const delivery = runClicks(s, this.accounting, routes, event, receive => {
-			let served = s.total.served;
-			const onRead = (at: number) => { if (++served % 8 === 0) receive(at); };
-			for (let i = 0; i < campaignClicks; i++) {
-				const at = s.time * 1000 + i * 1000 / campaignClicks;
-				net.advance(at, online, onRead);
-				receive(at);
-			}
-			net.advance((s.time + 1) * 1000, online, onRead);
-		}, allocation.count, online && allocation.clickIngress, net.links);
-		const finished = net.delivered;
+		// Campaign visits, earned clicks and web traffic share the installed cables. A visit that arrives at the
+		// same moment as a web event follows it; every eighth public reply earns a click of its own.
+		const clicks = this.clicks = beginClicks(s, this.accounting, routes, event, allocation.count, online && allocation.clickIngress, net.links);
+		let served = s.total.served;
+		net.onRead = at => { if (++served % 8 === 0) clicks.receive(at); };
+		for (let i = 0; i < campaignClicks; i++)
+			this.engine.schedule(s.time * 1000 + i * 1000 / campaignClicks, { kind: 'click' }, 'sample');
+		return { second, uploadReplies, event, feature };
+	}
+	/** The second ends: the click workers deliver, and the economy reads what the second served. */
+	private close({ second, uploadReplies, event, feature }: SecondPlan) {
+		const s = this.state, net = this.network, phase = this.phase;
+		const finished = net.close();
+		const delivery = this.clicks!.finish();
+		this.clicks = undefined;
 		second.fresh = finished.fresh; second.served = finished.reads; second.shopServed = finished.shop;
 		this.blocked = net.blocked;
 		s.lastWeb = second.web;
@@ -634,7 +679,6 @@ export class Sandbox {
 		net.links.finish((s.time + 1) * 1000);
 		this.flow = net.links.flow;
 		this.replyFlow = net.links.replyFlow;
-		this.traffic.advance((s.time + 1) * 1000);
 		second.timelyClicks = delivery.timely;
 		second.clicks = delivery.arrivals;
 		second.accepted = delivery.accepted;
@@ -679,11 +723,11 @@ export class Sandbox {
 					i < 8 || openWaves.has(r.wave) || (r.lastLateWave >= this.wave && r.lastLateWave > 0),
 			);
 		}
-		s.time = net.timeMs / 1000;
+		s.time++;
 		this.closeSecond(second, finished, event, feature);
 	}
 
-	private closeSecond(second: Totals, finished: NetworkSecond['delivered'], event: WorldIncident | null, feature: number) {
+	private closeSecond(second: Totals, finished: NetworkTally, event: WorldIncident | null, feature: number) {
 		const s = this.state;
 		if (this.phase === 0) {
 			const achieved = s.product.achieved;

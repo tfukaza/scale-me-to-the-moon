@@ -43,7 +43,7 @@ describe('continuous sandbox', () => {
 		run(healthy, 18 * 60);
 		expect(healthy.rent).toBe(164);
 		expect(healthy.qualification).toMatchObject({ achieved: true, waves: 6 });
-		expect(Sandbox.restore(JSON.stringify(healthy.state))?.qualification).toEqual(healthy.qualification);
+		expect(Sandbox.restore(JSON.stringify(healthy.save()))?.qualification).toEqual(healthy.qualification);
 		healthy.setDemand(0.5);
 		healthy.tick();
 		healthy.setDemand(1);
@@ -71,7 +71,7 @@ describe('continuous sandbox', () => {
 			{ id: 'affected', value: 0 },
 			{ id: 'health', value: 'Serving public reads' },
 		]);
-		const arrivedEarlier = new Set(sim.state.network.scheduled?.flatMap(({ value }) =>
+		const arrivedEarlier = new Set(sim.save().clock!.events.flatMap(({ value }) =>
 			'trace' in value && value.trace.kind === 'read' ? [value.trace.id] : [])).size;
 		expect(arrivedEarlier).toBeGreaterThan(0);
 		changeService(sim.state.service);
@@ -117,7 +117,7 @@ describe('continuous sandbox', () => {
 		expect(sim.state.clickQueue.length).toBe(160);
 		sim.state.videoSlots = 2;
 		sim.state.pipeline.workers = 2;
-		const copy = Sandbox.restore(JSON.stringify(sim.state))!;
+		const copy = Sandbox.restore(JSON.stringify(sim.save()))!;
 		expect(copy.state).toEqual(sim.state);
 		run(copy, 311);
 		run(sim, 311);
@@ -197,7 +197,7 @@ describe('continuous sandbox', () => {
 		expect(sim.state.lastServed).toBeGreaterThan(0);
 		expect(sim.flow.has('clients>' + router.id)).toBe(true);
 		expect(sim.flow.has(e.target)).toBe(false);
-		const restored = Sandbox.restore(JSON.stringify(sim.state))!;
+		const restored = Sandbox.restore(JSON.stringify(sim.save()))!;
 		run(restored, 150);
 		run(sim, 150);
 		expect(restored.state).toEqual(sim.state);
@@ -205,20 +205,17 @@ describe('continuous sandbox', () => {
 		sim.tick();
 		expect(sim.flow.has(e.target)).toBe(true);
 	});
-	it('carries an existing factory into the everything app sandbox', () => {
-		const old = connectedSandbox(84);
-		old.state.board = starter('connected');
-		run(old, 17);
-		const { product, faultClock, ...legacy } = old.state;
-		const migrated = Sandbox.restore(JSON.stringify({ ...legacy, version: 1 }))!;
-		expect(migrated.state.board.nodes).toEqual(expect.arrayContaining(old.state.board.nodes));
-		expect(migrated.state.board.links.map(([a, b]) => [a, b])).toEqual(
-			expect.arrayContaining(old.state.board.links.map(([a, b]) => [a, b])),
-		);
-		expect(migrated.state.time).toBe(17);
-		expect(Object.values(migrated.state.product.live).every(Boolean)).toBe(true);
-		expect(migrated.state.faultClock.nextAt).toBeGreaterThan(17);
-		expect(migrated.allocation.total).toBe(2);
+	it('reopens only a save taken by this version, with its clock', () => {
+		const sim = connectedSandbox(84);
+		run(sim, 17);
+		const saved = sim.save();
+		expect(Sandbox.restore(JSON.stringify(saved))?.now).toBe(17_000);
+		// Saves from before the Sandbox ran on the engine are not carried over.
+		expect(Sandbox.restore(JSON.stringify({ ...saved, version: 4 }))).toBeNull();
+		expect(Sandbox.restore(JSON.stringify({ ...saved, clock: undefined }))).toBeNull();
+		expect(Sandbox.restore(JSON.stringify({ ...saved, time: 16 }))).toBeNull();
+		// The live floor keeps no copy of the clock it saved.
+		expect(sim.state.clock).toBeUndefined();
 	});
 	it('changes demand on release and sustains growth past the launch milestone', () => {
 		const beta = connectedSandbox(56),
@@ -299,7 +296,7 @@ it('makes the premiere deadline sensitive to a narrow upload connection', () => 
 	const app = fast.state.board.nodes.find(n => n.id === 'app1')!;
 	app.level = 3;
 	run(fast, 130);
-	const slow = Sandbox.restore(JSON.stringify(fast.state))!;
+	const slow = Sandbox.restore(JSON.stringify(fast.save()))!;
 	const wire = slow.state.board.links.find(([from]) => from === 'clients')!;
 	slow.tuneLink(wire[2]!, 'bandwidth', 8);
 	run(fast, 6);

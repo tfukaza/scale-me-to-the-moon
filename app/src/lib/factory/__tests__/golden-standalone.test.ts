@@ -87,7 +87,7 @@ describe('golden standalone outcomes', () => {
 				for (const module of ['shop', 'video', 'links'] as const) sim.launch(module);
 				for (let second = 0; second < 20 * 60; second++) {
 					// Half way, the run is saved and reopened, as a page reload does.
-					if (second === 10 * 60) sim = Sandbox.restore(JSON.stringify(sim.state))!;
+					if (second === 10 * 60) sim = Sandbox.restore(JSON.stringify(sim.save()))!;
 					sim.tick();
 					digest.json(sim.state.total).json(sim.flow).json(sim.rent);
 				}

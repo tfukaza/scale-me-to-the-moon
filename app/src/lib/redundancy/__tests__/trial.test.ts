@@ -248,7 +248,7 @@ it('restores a sandbox cable drill with the same remaining time and results', ()
 	const wire = sim.state.board.links.find(([a, b]) => a === 'clients' && b === 'router1')!;
 	expect(sim.tripTarget(wire[2]!)).toBe(true);
 	for (let i = 0; i < 5; i++) sim.tick();
-	const resumed = Sandbox.restore(JSON.stringify(sim.state))!;
+	const resumed = Sandbox.restore(JSON.stringify(sim.save()))!;
 	expect(resumed.event).toEqual(sim.event);
 	for (let i = 0; i < 8; i++) {
 		sim.tick();

@@ -5,7 +5,8 @@ import { newJourneyState } from './journeys';
 import type { LinkStats } from './report-channel';
 import { cohortKeys, newProduct, newCohorts, newQualification, qualificationWaves, type Qualification } from './app-growth';
 import { scheduleFault, type WorldIncident } from './world-events';
-import { emptyNetwork } from './sandbox-network';
+import { emptyNetwork, type NetworkEvent } from './sandbox-network';
+import type { EngineSave } from '../game/engine/engine';
 import { identifyInstallations, restoreBoardLayout, starter } from './topology';
 import { installReporting } from './reporting';
 import type { Job, Policy } from './video';
@@ -62,6 +63,15 @@ interface Report {
 	counted: number;
 	backlog: number;
 }
+/** What the Sandbox schedules on its engine: the steps of its web requests, and campaign visitors arriving. */
+export type SandboxEvent = NetworkEvent | { kind: 'click' };
+/** What a second's opening hands to its close. Plain data, so a save can hold a second under way. */
+export interface SecondPlan {
+	second: Totals;
+	uploadReplies: number;
+	event: WorldIncident | null;
+	feature: number;
+}
 export const sandboxModelVersion = 3;
 export function freshState(seed: number) {
 	const board = starter();
@@ -82,8 +92,10 @@ export function freshState(seed: number) {
 	identifyInstallations(board);
 	installReporting(board, false);
 	return {
-		version: 4 as const,
+		version: 5 as const,
 		modelVersion: sandboxModelVersion,
+		/** The engine's clock and everything still in flight, written by `Sandbox.save()`. */
+		clock: undefined as EngineSave<SandboxEvent, SecondPlan> | undefined,
 		service: newService('online'),
 		growthFromWave: null as number | null,
 		journeys: newJourneyState(),
@@ -133,69 +145,11 @@ export function readSave(json: string | null) {
 	if (!json) return null;
 	try {
 		const raw = JSON.parse(json);
-		if (raw?.version === 1) {
-			const clock = { rng: (raw.seed ^ raw.time ^ 0x9e3779b9) >>> 0, nextAt: 0 };
-			scheduleFault(clock, raw.time, 250, raw.board);
-			Object.assign(raw, {
-				version: 2,
-				product: newProduct(true),
-				faultClock: clock,
-				incident:
-					raw.incident && raw.incident.end > raw.time % waveSeconds
-						? {
-								...raw.incident,
-								start: raw.time - (raw.time % waveSeconds) + raw.incident.start,
-								end: raw.time - (raw.time % waveSeconds) + raw.incident.end,
-							}
-						: null,
-			});
-		}
-		if (raw?.version === 2) {
-			identifyInstallations(raw.board);
-			if (raw.incident?.link) {
-				const [a, b] = raw.incident.link;
-				raw.incident.wireId = raw.board.links.find(
-					([x, y]: [string, string]) => x === a && y === b,
-				)?.[2];
-			}
-			installReporting(raw.board, raw.pipeline.mirror);
-			raw.waveFirstUpload = raw.nextUpload - raw.since.uploads;
-			raw.total = { ...totals(), ...raw.total };
-			raw.since = { ...totals(), ...raw.since };
-			const firstClick = raw.total.clicks - raw.since.clicks + 1;
-			raw.since.timelyClicks = Math.max(
-				0,
-				raw.since.accepted - raw.clickQueue.filter((id: number) => id >= firstClick).length,
-			);
-			raw.since.timelyPreviews = Math.max(
-				0,
-				raw.since.uploads -
-					raw.since.refused -
-					raw.jobs.filter((job: Job) => job.type === 'Preview' && job.upload >= raw.waveFirstUpload)
-						.length,
-			);
-			raw.total.timelyClicks = raw.since.timelyClicks;
-			raw.total.timelyPreviews = raw.since.timelyPreviews;
-			raw.version = 3;
-		}
-		if (raw?.version === 3) {
-			raw.network.pools = {};
-			raw.network.wires = {};
-			raw.channels = {};
-			raw.journeys = newJourneyState();
-			raw.product.cohorts = newCohorts();
-			// Older saves recorded acknowledgements but not the ID range of each past wave.
-			const first = raw.total.clicks - raw.since.clicks + 1;
-			for (const id of raw.clickQueue)
-				if (id >= first) raw.journeys.origins[id] = Math.floor(raw.time / waveSeconds) + 1;
-			for (const r of raw.recent) Object.assign(r, { lateDelivered: 0, lastLateWave: 0 });
-			raw.version = 4;
-		}
 		const s: Save = raw;
-		s.drillWindow ??= null;
-		s.hardwareFaults ??= false;
+		// Saves from before the Sandbox ran on the engine are not carried over.
 		if (
-			s.version !== 4 ||
+			s?.version !== 5 ||
+			s.clock?.now !== s.time * 1000 ||
 			!s.product?.live ||
 			!s.faultClock ||
 			!Number.isSafeInteger(s.time) ||
@@ -209,13 +163,7 @@ export function readSave(json: string | null) {
 			!s.pipeline
 		)
 			return null;
-		for (const job of s.jobs) if (typeof job.worker === 'number') job.worker = null;
-		if (s.growthFromWave === undefined) s.growthFromWave = s.total.served > 0 ? 0 : null;
-		s.waveMeter ??= newWaveMeter(s.time % waveSeconds === 0);
-		if (!s.waveMeter.uptime && s.time % waveSeconds === 0) s.waveMeter.uptime = newWaveMeter().uptime;
-		s.lastWave ??= null;
 		const saved: Qualification | undefined = s.qualification;
-		s.modelVersion ??= 1;
 		if (!saved || !Array.isArray(saved.waves) || !saved.waves.every(wave => wave && cohortKeys.every(key =>
 			Number.isSafeInteger(wave[key]?.met) && wave[key].met >= 0 &&
 			Number.isSafeInteger(wave[key]?.offered) && wave[key].offered >= 0))) {

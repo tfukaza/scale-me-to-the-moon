@@ -40,12 +40,15 @@ export function pendingClicks(s: Save) {
 		Object.values(s.channels).reduce((sum, link) => sum + link.queue.length, 0)
 	);
 }
-export function runClicks(
+/**
+ * A second of the click pipeline begins on the routes in force. `receive` takes each visit as it arrives;
+ * `finish` ends the second: the workers hand their queue to the reporting route and delivered clicks are counted.
+ */
+export function beginClicks(
 	s: Save,
 	ledger: ClickLedger,
 	routes: Connections,
 	event: WorldIncident | null,
-	arrivals: (receive: (at: number) => void) => void,
 	workers: number,
 	ingress: boolean,
 	links: RequestLinks,
@@ -97,9 +100,8 @@ export function runClicks(
 		acceptedAt = at;
 		return true;
 	};
-	ledger.process(
+	const second = ledger.begin(
 		s.pipeline,
-		arrivals,
 		workers,
 		acceptIngress,
 		!!destination,
@@ -151,27 +153,32 @@ export function runClicks(
 			},
 		},
 	);
-	if (!route || !workers || shardRate === 0)
-		for (const t of s.journeys.samples) {
-			if (t.redirected && t.completed === null && s.clickQueue.includes(t.id))
-				step(
-					t,
-					s.time,
-					!route
-						? 'Waiting · reporting route offline'
-						: shardRate === 0
-							? 'Waiting · shard map unavailable'
-							: 'Waiting · no click worker',
-				);
+	return { receive: second.receive, finish };
+	function finish() {
+		second.finish();
+		if (!route || !workers || shardRate === 0)
+			for (const t of s.journeys.samples) {
+				if (t.redirected && t.completed === null && s.clickQueue.includes(t.id))
+					step(
+						t,
+						s.time,
+						!route
+							? 'Waiting · reporting route offline'
+							: shardRate === 0
+								? 'Waiting · shard map unavailable'
+								: 'Waiting · no click worker',
+					);
+			}
+		for (const [index, wire] of wires.entries()) {
+			const sent = channels[index].state.lastSent;
+			if (sent) links.report(wire.from, wire.store.id, sent);
 		}
-	for (const [index, wire] of wires.entries()) {
-		const sent = channels[index].state.lastSent;
-		if (sent) links.report(wire.from, wire.store.id, sent);
+		return {
+			arrivals: ledger.arrived - first + 1,
+			accepted: ledger.acknowledged - previous,
+			counted: ledger.lastCounted,
+			timely: ledger.lastOnTime,
+		};
 	}
-	return {
-		arrivals: ledger.arrived - first + 1,
-		accepted: ledger.acknowledged - previous,
-		counted: ledger.lastCounted,
-		timely: ledger.lastOnTime,
-	};
 }
+export type ClickSecond = ReturnType<typeof beginClicks>;

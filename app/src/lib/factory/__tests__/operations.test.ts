@@ -34,7 +34,7 @@ describe('operations bench', () => {
 		expect(t().wave).toBe(1);
 		expect(t().redirected).toBe(true);
 		expect(t().completed).toBeNull();
-		const copy = Sandbox.restore(JSON.stringify(s.state))!;
+		const copy = Sandbox.restore(JSON.stringify(s.save()))!;
 		for (const w of [s, copy]) {
 			w.state.pipeline.workers = 3;
 			advanceSeconds(w, 15);
@@ -89,7 +89,7 @@ describe('operations bench', () => {
 		s.pinNext();
 		advanceSeconds(s, 4);
 		expect(s.state.channels[wire.id].queue.length).toBeGreaterThan(0);
-		const copy = Sandbox.restore(JSON.stringify(s.state))!;
+		const copy = Sandbox.restore(JSON.stringify(s.save()))!;
 		advanceSeconds(copy, 95);
 		advanceSeconds(s, 95);
 		expect(copy.state).toEqual(s.state);
@@ -109,7 +109,7 @@ describe('operations bench', () => {
 		expect(pool.timeouts).toBeGreaterThan(0);
 		expect(open.state.lastServed).toBeGreaterThan(limited.state.lastServed);
 		expect(cached.state.lastServed).toBeGreaterThan(limited.state.lastServed);
-		const copy = Sandbox.restore(JSON.stringify(limited.state))!;
+		const copy = Sandbox.restore(JSON.stringify(limited.save()))!;
 		advanceSeconds(limited, 2);
 		advanceSeconds(copy, 2);
 		expect(copy.state).toEqual(limited.state);
@@ -134,23 +134,6 @@ describe('operations bench', () => {
 		expect(app.cohorts.creators.atRisk).toBe(false);
 		expect(app.cohorts.creators.history).toHaveLength(8);
 	});
-	it('restores old saves without guessing the origin wave of earlier queued events', () => {
-		const s = world();
-		s.state.pipeline.workers = 0;
-		advanceSeconds(s, 70);
-		const legacy = JSON.parse(JSON.stringify(s.state));
-		legacy.version = 3;
-		delete legacy.channels;
-		delete legacy.journeys;
-		delete legacy.network.pools;
-		delete legacy.product.cohorts;
-		const copy = Sandbox.restore(JSON.stringify(legacy))!;
-		expect(copy.state.clickQueue).toEqual(s.state.clickQueue);
-		expect(copy.state.product.users).toBe(s.state.product.users);
-		copy.state.pipeline.workers = 3;
-		advanceSeconds(copy, 10);
-		expect(copy.state.total.counted).toBeGreaterThan(0);
-	});
 });
 
 it('retries unacknowledged adapter work through a connected mirror after a cut', () => {
@@ -165,7 +148,7 @@ it('retries unacknowledged adapter work through a connected mirror after a cut',
 	mirror.role = 'mirror';
 	expect(sim.connect('counter1', mirror.id)).toBe(true);
 	expect(sim.tripTarget(wire.id)).toBe(true);
-	const restored = Sandbox.restore(JSON.stringify(sim.state))!;
+	const restored = Sandbox.restore(JSON.stringify(sim.save()))!;
 	for (const world of [sim, restored]) {
 		advanceSeconds(world, 3);
 		expect(world.state.channels[wire.id].queue).toHaveLength(0);

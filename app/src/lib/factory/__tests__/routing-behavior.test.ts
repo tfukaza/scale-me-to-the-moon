@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Factory } from '../engine';
 import { cacheFor, newStorage, Records } from '../records';
 import { newRequestLink, RequestLinks } from '../request-links';
-import { NetworkSecond, emptyNetwork } from '../sandbox-network';
+import { NetworkTrial, emptyNetwork } from '../sandbox-network';
 import { copyBoard, link, offers, place, starter } from '../topology';
 import { ClickLedger } from '../reporting';
 import { newChannel, ReportChannel } from '../report-channel';
@@ -15,25 +15,6 @@ const boardWithOneApp = () => {
 	return b;
 };
 describe('request routing and record ownership', () => {
-	it('does not count an expired cache fill as a failed public reply', () => {
-		const board = boardWithOneApp();
-		const app = board.nodes[2];
-		const cache = place(board, 'cache', 400, 50)!;
-		link(board, app, cache);
-		const memory = emptyNetwork();
-		const trace: Trace = {
-			id: 1, key: 0, kind: 'read', start: 0, steps: [], path: [],
-			version: 1, expected: 1, ms: 990, ok: true,
-		};
-		const aside = { from: app.id, to: cache.id, installation: board.links.at(-1)![2] };
-		memory.scheduled = [{
-			at: 1001,
-			value: { kind: 'fill', node: cache.id, job: { trace, catalog: false, cache: cache.id, aside } },
-		}];
-		const second = new NetworkSecond(board, memory, 1, null, new Map([['app1', 2]]));
-		expect(second.finishSecond().failed).toBe(0);
-		expect(trace).toMatchObject({ ok: true, ms: 990 });
-	});
 	it('reports every protocol mismatch and sends no application traffic down either wire', () => {
 		for (const reverse of [true, false]) {
 			const b = boardWithOneApp(),
@@ -196,12 +177,12 @@ describe('request routing and record ownership', () => {
 		for (const c of caches) link(b, app, c);
 		const owner = cacheFor(caches, 8)!;
 		expect(cacheFor(caches.reverse(), 8)).toBe(owner);
-		const mem = emptyNetwork(),
-			net = new NetworkSecond(b, mem, 0, null, new Map([['app1', 2]]));
-		net.admit(8, 1, 'read', 0);
-		net.admit(8, 2, 'read', 500);
-		expect(net.finishSecond().reads).toBe(2);
-		expect(mem.caches[owner.id]).toHaveLength(1);
+		const trial = new NetworkTrial();
+		expect(trial.second({ board: b, time: 0, incident: null, webSlots: new Map([['app1', 2]]) }, net => {
+			net.admit(8, 1, 'read', 0);
+			net.admit(8, 2, 'read', 500);
+		}).reads).toBe(2);
+		expect(trial.memory.caches[owner.id]).toHaveLength(1);
 	});
 	it('counts a duplicate reporting delivery once across two sinks', () => {
 		const ledger = new ClickLedger(),
@@ -216,19 +197,17 @@ describe('request routing and record ownership', () => {
 	});
 });
 
-it('keeps a future sandbox hop tied to its original cable installation across a save', () => {
+it('keeps a sandbox hop still in flight tied to the cable it was sent on', () => {
 	const b = boardWithOneApp();
 	const firstWire = b.links.find(([from]) => from === 'clients')!;
 	const memory = emptyNetwork();
 	memory.wires[firstWire[2]!] = { ...newRequestLink(), bandwidth: 2 };
-	const net = new NetworkSecond(b, memory, 0, null, new Map([['app1', 2]]));
-	net.admit(3, 1, 'read', 990);
-	expect(net.finishSecond().reads).toBe(0);
-	const restarted = JSON.parse(JSON.stringify(memory)) as typeof memory;
+	const trial = new NetworkTrial(memory), webSlots = new Map([['app1', 2]]);
+	expect(trial.second({ board: b, time: 0, incident: null, webSlots }, net => net.admit(3, 1, 'read', 990)).reads).toBe(0);
 	b.links = b.links.filter((c) => c !== firstWire);
 	link(b, b.nodes[0], b.nodes[1]);
-	expect(new NetworkSecond(b, restarted, 1, null, new Map([['app1', 2]])).finishSecond().reads).toBe(0);
-	expect(restarted.lastTrace?.failure).toContain('Cable cut');
+	expect(trial.second({ board: b, time: 1, incident: null, webSlots }).reads).toBe(0);
+	expect(memory.lastTrace?.failure).toContain('Cable cut');
 });
 
 it('promotes only an initialized reader and copies its last applied records', () => {
@@ -254,21 +233,17 @@ it('serves warm read-through entries after the origin cable fails and isolates a
 	const cache = place(board, 'cache', 400, 50)!;
 	expect(link(board, app, cache)).toBe(true);
 	expect(link(board, cache, writer)).toBe(true);
-	const memory = emptyNetwork();
-	const warmed = new NetworkSecond(board, memory, 0, null, new Map([[app.id, 1]]));
-	warmed.admit(0, 1, 'read', 0);
-	expect(warmed.finishSecond().reads).toBe(1);
+	const memory = emptyNetwork(), trial = new NetworkTrial(memory), webSlots = new Map([[app.id, 1]]);
+	const read = (time: number, id: number) =>
+		trial.second({ board, time, incident: null, webSlots }, net => net.admit(0, id, 'read', 0)).reads;
+	expect(read(0, 1)).toBe(1);
 	board.links = board.links.filter(([from,to]) => from !== cache.id || to !== writer.id);
-	const cut = new NetworkSecond(board, memory, 1, null, new Map([[app.id, 1]]));
-	cut.admit(0, 31, 'read', 0);
-	expect(cut.finishSecond().reads).toBe(1);
+	expect(read(1, 31)).toBe(1);
 	expect(memory.lastTrace?.steps.some(step => step.operation === 'Cache hit')).toBe(true);
 	const newWriter = place(board, 'primary', 808, 180)!;
 	expect(link(board, cache, newWriter)).toBe(true);
 	cache.writerId = newWriter.id;
-	const switched = new NetworkSecond(board, memory, 2, null, new Map([[app.id, 1]]));
-	switched.admit(0, 62, 'read', 0);
-	expect(switched.finishSecond().reads).toBe(1);
+	expect(read(2, 62)).toBe(1);
 	expect(memory.lastTrace).toMatchObject({ dataset: newWriter.id });
 	expect(memory.lastTrace?.steps.some(step => step.operation === 'Cache miss')).toBe(true);
 });
@@ -284,10 +259,11 @@ it('shows replication reservations and waits for a slow cable to finish transfer
 	const records = new Records(storage);
 	records.seed(writer.id, 0, {version: 2});
 	memory.wires[wire] = { ...newRequestLink(), bandwidth: 1, buffer: 0 };
-	const begin = (second: number) => new NetworkSecond(board, memory, second, null, new Map([['app1',1]]));
+	const trial = new NetworkTrial(memory);
+	const begin = (time: number) => trial.second({ board, time, incident: null, webSlots: new Map([['app1',1]]) });
 	begin(0);
-	const transfer = begin(2);
-	expect(transfer.links.flow.get(writer.id + '>' + reader.id)).toBe(1);
+	begin(2);
+	expect(trial.network.links.flow.get(writer.id + '>' + reader.id)).toBe(1);
 	expect(memory.wires[wire].slots[0]).toMatchObject({start:2000,end:3000});
 	expect(records.read(reader, 0)).toBeUndefined();
 	begin(3);

@@ -1,6 +1,6 @@
 import { component, status } from './component';
 import { backbonePaths, repairSeconds } from './backbone-paths';
-import { emptyNetwork, NetworkSecond } from '../sandbox-network';
+import { NetworkTrial } from '../sandbox-network';
 import type { Board, Machine } from '../topology';
 import type { WorldIncident } from '../world-events';
 import { DnsCache } from '../dns-cache';
@@ -107,18 +107,19 @@ export const servingSites = component(
 	['requests', 'sites', 'mainRate', 'siteRate', 'mainOnline', 'arrivalWindowMs'], ['served'], {},
 	seed => {
 		let installed: ReturnType<typeof servingBoard> | undefined;
-		const memory = emptyNetwork();
+		const sites = new NetworkTrial();
 		let sequence = 0;
 		return (p, second) => {
-			installed ??= servingBoard(p.sites, p.mainRate, p.siteRate);
+			const { board, slots } = installed ??= servingBoard(p.sites, p.mainRate, p.siteRate);
 			const fault: WorldIncident | null = p.mainOnline ? null : {
 				kind: 'cable-down', target: 'transit-0', wireId: 'transit-0', label: 'Main transit',
 				start: second, end: second + 1, seed,
 			};
-			const network = new NetworkSecond(installed.board, memory, second, fault, installed.slots);
-			for (let i = 0; i < p.requests; i++)
-				network.admit(0, sequence++, 'read', i * p.arrivalWindowMs / p.requests);
-			return { ports: { served: network.finishSecond().reads } };
+			const delivered = sites.second({ board, time: second, incident: fault, webSlots: slots }, network => {
+				for (let i = 0; i < p.requests; i++)
+					network.admit(0, sequence++, 'read', i * p.arrivalWindowMs / p.requests);
+			});
+			return { ports: { served: delivered.reads } };
 		};
 	},
 );

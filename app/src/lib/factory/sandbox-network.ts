@@ -1,7 +1,7 @@
 import { diskPressureSlowdown } from './incidents';
 import { reserveService, type WorkerBudget } from './machine-service';
 import type { Traffic } from '../game/traffic';
-import { SimulationWorld, type WorldEvent } from '../game/world';
+import { Engine } from '../game/engine/engine';
 import { defaultCachePolicy } from './cache-policy';
 import { storageRecovery } from './components/storage-recovery';
 import type { WebEvent, Hop, BufferedWrite } from './request-path';
@@ -17,18 +17,9 @@ import { Records, newStorage, type StorageState } from './records';
 import { type Trace } from './workload';
 import { recordTiming, type TimingHistogram } from './scorecard';
 
-type Cable = NonNullable<Trace['path']>[number];
-interface WebJob {
-	trace: Trace;
-	catalog: boolean;
-	app?: string;
-	cache?: string;
-	wire?: Cable;
-	aside?: Cable;
-}
-type LegacyEvent = { kind: 'arrive' | 'database' | 'reply' | 'replyArrival' | 'fill' | 'start'; job: WebJob; node: string; index?: number; miss?: boolean };
 type OfferEvent = { kind: 'offer'; trace: Trace; node: string };
-type NetworkEvent = WebEvent | OfferEvent;
+/** What a network schedules on the engine that hosts it: a request entering, or a step of one already inside. */
+export type NetworkEvent = WebEvent | OfferEvent;
 export interface RecordCopy {
 	key: number;
 	version: number;
@@ -44,69 +35,79 @@ export interface NetworkMemory {
 	lostWrites?: number;
 	wires: Record<string, RequestLink>;
 	storage?: StorageState;
-	scheduled?: WorldEvent<NetworkEvent | LegacyEvent>[];
 	forwardedByNode?: Record<string, number>;
 	lastTrace?: Trace;
 	lastFailedRead?: Trace;
 	lastStaleRead?: Trace;
-	version: number;
-	replicaVersion: number;
-	replicateAt: number;
 }
-export const emptyNetwork = (): NetworkMemory => ({
-	caches: {},
-	pools: {},
-	wires: {},
-	version: 1,
-	replicaVersion: 1,
-	replicateAt: -1,
-});
-/** Per-second service budgets. Requests exceeding a node's budget miss this interval's deadline. */
-export class NetworkSecond {
+export const emptyNetwork = (): NetworkMemory => ({ caches: {}, pools: {}, wires: {} });
+/** What a network plans and reports on: the engine that hosts it. */
+export interface NetworkHost {
+	schedule(at: number, event: NetworkEvent): void;
+	readonly traffic?: Traffic;
+}
+/** What holds on the network for one second: the floor, the routes, the fault in force and each app's web workers. */
+export interface NetworkSetup {
+	board: Board;
+	time: number;
+	incident: WorldIncident | null;
+	webSlots: ReadonlyMap<string, number>;
+	routes?: Connections;
+	/** False while the public service is switched off: replies that arrive are not counted as served. */
+	online?: boolean;
+	responseTiming?: TimingHistogram;
+	faultWindow?: { start: number; end: number; replies: number; lateReplies?: number };
+}
+const tally = () => ({ reads: 0, shop: 0, fresh: 0, previousReads: 0, previousShop: 0, stale: 0, failed: 0, failedShop: 0 });
+export type NetworkTally = ReturnType<typeof tally>;
+/**
+ * The web requests of a floor whose machines are granted work by the second. It runs on the engine that hosts
+ * it: `open` reads the floor as a second begins, requests move as events of that engine, and `close` returns
+ * what the second delivered. A request past a machine's grant for the second is turned away at once.
+ */
+export class ServiceNetwork {
 	blocked: Record<string, number> = {};
+	/** A public read was answered: called with the time of the reply. */
+	onRead?: (at: number) => void;
+	links!: RequestLinks;
 	private readonly budgets = new Map<string, WorkerBudget>();
-	private readonly forwardedByNode: Record<string, number>;
-
+	private forwardedByNode: Record<string, number> = {};
 	private client: Machine | undefined;
-	readonly links: RequestLinks;
-	private readonly web: Stations;
+	private web!: Stations;
 	private readonly cacheItems = new Map<string, CacheItems>();
 	private readonly meters = new Map<string, CacheMeter>();
 	private readonly buffers = new Map<string, WriteBuffer>();
-	private records: Records;
-	private readonly world: SimulationWorld<NetworkMemory, NetworkEvent | LegacyEvent, Trace | undefined>;
+	private records!: Records;
+	private board!: Board;
+	private time = 0;
+	private incident: WorldIncident | null = null;
+	private routes!: Connections;
+	private responseTiming?: TimingHistogram;
+	private faultWindow?: NetworkSetup['faultWindow'];
 	private online = true;
-	private onRead?: (at: number) => void;
-	readonly delivered = { reads: 0, shop: 0, fresh: 0, previousReads: 0, previousShop: 0, stale: 0, failed: 0, failedShop: 0 };
+	private delivered = tally();
 
-	constructor(
-		private board: Board,
-		private memory: NetworkMemory,
-		private time: number,
-		private incident: WorldIncident | null,
-		webSlots: ReadonlyMap<string, number>,
-		private routes = new Connections(board, incident),
-		private responseTiming?: TimingHistogram,
-		private faultWindow?: { start: number; end: number; replies: number; lateReplies?: number },
-		private readonly traffic?: Traffic,
-	) {
-		this.world = new SimulationWorld({
-			initial: () => memory,
-			handle: (_, event, world) => this.dispatch(world.timeMs, event),
-			view: state => state.lastTrace,
-		}, { timeMs: time * 1000, nextId: 1, randomState: 0, data: memory, events: memory.scheduled ??= [] });
+	constructor(private readonly memory: NetworkMemory, private readonly host: NetworkHost) {}
+
+	/** Second `setup.time` begins. */
+	open(setup: NetworkSetup) {
+		const { board, time, incident, webSlots } = setup, memory = this.memory, traffic = this.host.traffic;
+		const routes = setup.routes ?? new Connections(board, incident);
+		this.board = board;
+		this.time = time;
+		this.incident = incident;
+		this.routes = routes;
+		this.online = setup.online ?? true;
+		this.responseTiming = setup.responseTiming;
+		this.faultWindow = setup.faultWindow;
+		this.blocked = {};
+		this.delivered = tally();
+		this.budgets.clear();
+		this.cacheItems.clear();
+		this.meters.clear();
+		this.buffers.clear();
 		this.forwardedByNode = memory.forwardedByNode ??= {};
-		const legacy = !memory.storage;
 		this.records = new Records(memory.storage ??= newStorage());
-		const first = board.nodes.find(n => n.kind === 'primary');
-		if (legacy && first && memory.version > 1) {
-			this.records.seed(first.id, 0, { version: memory.replicaVersion });
-			if (memory.replicaVersion < memory.version) {
-				const record = { version: memory.version };
-				memory.storage.databases[first.id].records[0] = record;
-				memory.storage.pending.push({source: first.id, key: 0, record, due: memory.replicateAt * 1000});
-			}
-		}
 		this.links = new RequestLinks(board, memory.wires, (time + 1) * 1000);
 		this.web = new Stations({
 			board, graph: routes, links: this.links, records: this.records, receipts: new Map(), traffic,
@@ -126,7 +127,7 @@ export class NetworkSecond {
 				(incident.kind === 'storage-restart' && !storageRecovery(time - incident.start).index)),
 			deadline: trace => trace.start + 1000,
 			process: (trace, node, at, hop) => this.process(trace, node, at, hop),
-			schedule: (at, e) => this.world.schedule(at, e),
+			schedule: (at, e) => this.host.schedule(at, e),
 			finish: (trace, at, ok) => this.finish(trace, at, ok),
 			lookup: (trace, hit) => { trace.steps.at(-1)!.operation = hit ? 'Cache hit' : 'Cache miss'; },
 			writeBuffer: id => this.writeBuffer(id),
@@ -161,20 +162,14 @@ export class NetworkSecond {
 			this.budgets.set(n.id, { remaining: Math.floor(cap) });
 		}
 	}
-	get timeMs() { return this.world.timeMs; }
+	/** A request enters at the public handoff `offset` ms into the open second. */
 	admit(key: number, sequence: number, op: Trace['kind'], offset: number, catalog = false) {
 		const start = this.time * 1000 + offset;
 		const trace: Trace = { catalog, id:sequence, kind:op, key, start, steps:[], version:0, expected:1, ok:false, ms:0, path:[] };
-		this.world.schedule(start, {kind:'offer', trace, node:this.client?.id ?? ''});
+		this.host.schedule(start, {kind:'offer', trace, node:this.client?.id ?? ''});
 	}
-	advance(until: number, online: boolean, onRead?: (at: number) => void) {
-		this.online = online;
-		this.onRead = onRead;
-		if (until < (this.time + 1) * 1000) {
-			this.world.advanceTo(until);
-			return;
-		}
-		this.world.advanceBefore(until);
+	/** The open second ends: what the caches and write buffers hold is put away, and its tally returns. */
+	close() {
 		for (const [id, items] of this.cacheItems) {
 			const entries = this.memory.caches[id] ??= [];
 			entries.length = 0;
@@ -182,6 +177,7 @@ export class NetworkSecond {
 				version: item.record.version, dataset: item.dataset, expires: item.expires / 1000 });
 		}
 		for (const [id, buffer] of this.buffers) (this.memory.unwritten ??= {})[id] = [...buffer.values()];
+		return this.delivered;
 	}
 	private writeBuffer(id: string): WriteBuffer {
 		let buffer = this.buffers.get(id);
@@ -189,10 +185,6 @@ export class NetworkSecond {
 		buffer = new Map((this.memory.unwritten?.[id] ?? []).map(write => [write.dataset + '/' + write.key, write]));
 		this.buffers.set(id, buffer);
 		return buffer;
-	}
-	finishSecond(online = true) {
-		this.advance((this.time + 1) * 1000, online);
-		return this.delivered;
 	}
 	private cache(id: string): CacheItems {
 		let items = this.cacheItems.get(id);
@@ -221,7 +213,7 @@ export class NetworkSecond {
 		if (t.kind === 'edit') {
 			const author: Trace = {id:t.id, key:t.key, kind:'author', start:at, steps:[], path:[], expectedDataset:t.dataset,
 				expected:t.version, version:0, ms:0, ok:false};
-			this.world.schedule(at, { kind: 'offer', trace: author, node: this.client?.id ?? '' });
+			this.host.schedule(at, { kind: 'offer', trace: author, node: this.client?.id ?? '' });
 		} else if (t.kind === 'author') {
 			if (t.dataset === t.expectedDataset && t.version >= t.expected) this.delivered.fresh++;
 		} else {
@@ -249,16 +241,15 @@ export class NetworkSecond {
 		if (typeof slot === 'string')
 			return this.rejectCapacity(trace, node, at, node.label + (slot === 'pool' ? ' connection wait exceeded 150 ms.' : ' has no available capacity.'));
 		trace.steps.push({ name: node.label, node: node.id, kind: node.kind, wait: Math.round(slot.start - at), operation: hop.reason });
-		this.world.schedule(slot.end, { kind: 'processed', trace, hop });
+		this.host.schedule(slot.end, { kind: 'processed', trace, hop });
 	}
 	private rejectCapacity(t: Trace, n: Machine, at: number, reason: string) {
 		this.blocked[n.id] = (this.blocked[n.id] ?? 0) + 1;
 		t.failure = reason;
 		this.finish(t, at, false);
 	}
-	private dispatch(at: number, saved: NetworkEvent | LegacyEvent) {
-		const event = 'job' in saved ? this.restoreEvent(saved) : saved;
-		if (!event) return;
+	/** An event this network scheduled comes due. */
+	handle(at: number, event: NetworkEvent) {
 		if (event.kind !== 'offer') return this.web.dispatch(at, event);
 		const t = event.trace;
 		if (t.kind === 'read') this.records.trackRead(t);
@@ -270,22 +261,6 @@ export class NetworkSecond {
 		t.steps.push({ name: n.label, node: n.id, kind: n.kind, wait: 0, operation: t.kind });
 		this.web.enter(t, n, at);
 	}
-	/** Convert pending jobs from earlier Sandbox saves at the delivery boundary. */
-	private restoreEvent(event: LegacyEvent): NetworkEvent | undefined {
-		const { job, node } = event, { trace, cache, aside } = job;
-		trace.catalog = job.catalog;
-		if (event.kind === 'start') return { kind: 'offer', trace, node };
-		const fill = cache && trace.dataset ? { cache, dataset: trace.dataset, key: trace.key,
-			record: { version: trace.version, headline: trace.headline }, aside } : undefined;
-		if (event.kind === 'fill') return fill && aside ? { kind: 'fill', cable: aside, fill, deadline: trace.start + 1000 } : undefined;
-		if (event.kind === 'reply' || event.kind === 'replyArrival')
-			return { kind: event.kind === 'reply' ? 'sendReply' : 'reply', trace, index: event.index!, fill, miss: event.miss };
-		const dest = this.routes.machine(node);
-		const role = event.kind === 'database' || dest?.kind === 'primary' || dest?.kind === 'replica' ? 'store'
-			: dest?.kind === 'cache' ? 'lookup' : 'web';
-		return { kind: event.kind === 'database' ? 'processed' : 'arrival', trace,
-			hop: { node, role, app: job.app, cache, aside, reason: trace.kind } };
-	}
 	private advanceReplication(at: number) {
 		const incident = this.incident;
 		const offlineSource = incident?.kind === 'device-down' ? incident.target : incident?.kind === 'storage-restart' &&
@@ -294,7 +269,42 @@ export class NetworkSecond {
 	}
 	private sendReplication = (source: string, target: string, at: number) => {
 		const end = this.links.send(source, target, at, at + 5000);
-		if (end !== null) this.traffic?.leg(this.traffic.background(), source, target, at, end);
+		const traffic = this.host.traffic;
+		if (end !== null) traffic?.leg(traffic.background(), source, target, at, end);
 		return end;
 	};
+}
+
+/**
+ * A network that is a whole model of its own, played one second at a time: the Incident Lab's serving sites and
+ * the tests of a single floor.
+ */
+export class NetworkTrial {
+	readonly network: ServiceNetwork;
+	private readonly engine: Engine<NetworkEvent>;
+	private plan?: { setup: NetworkSetup; admit?: (network: ServiceNetwork) => void };
+	private last = tally();
+
+	constructor(readonly memory: NetworkMemory = emptyNetwork(), seed = 0) {
+		this.engine = new Engine<NetworkEvent>({
+			open: index => {
+				const plan = this.plan;
+				if (plan?.setup.time !== index) return undefined;
+				this.network.open(plan.setup);
+				plan.admit?.(this.network);
+				return undefined;
+			},
+			close: index => { if (this.plan?.setup.time === index) this.last = this.network.close(); },
+			handle: (at, event) => this.network.handle(at, event),
+		}, seed);
+		this.network = new ServiceNetwork(memory, { schedule: (at, event) => this.engine.schedule(at, event), traffic: this.engine.traffic });
+	}
+	get traffic() { return this.engine.traffic; }
+	/** Plays second `setup.time`. `admit` offers its requests as it opens. Returns what the second delivered. */
+	second(setup: NetworkSetup, admit?: (network: ServiceNetwork) => void) {
+		if (setup.time * 1000 < this.engine.now) throw new RangeError('Second ' + setup.time + ' has passed');
+		this.plan = { setup, admit };
+		this.engine.advanceTo((setup.time + 1) * 1000);
+		return this.last;
+	}
 }

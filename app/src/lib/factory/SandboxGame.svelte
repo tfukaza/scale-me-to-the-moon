@@ -171,7 +171,7 @@
 	// Use the in-memory checkpoint even when browser storage is unavailable.
 	let checkpoint = $state<string | null>(null);
 	function rememberLayout() {
-		checkpoint = running ? null : JSON.stringify(sim.state);
+		checkpoint = running ? null : JSON.stringify(sim.save());
 	}
 	function undoLayout() {
 		const previous = Sandbox.restore(checkpoint);
@@ -186,7 +186,7 @@
 		if (!layoutEdit) checkpoint = null;
 		revision++;
 		try {
-			localStorage.setItem(saveKey, JSON.stringify(sim.state));
+			localStorage.setItem(saveKey, JSON.stringify(sim.save()));
 			saveFailed = false;
 		} catch {
 			saveFailed = true;

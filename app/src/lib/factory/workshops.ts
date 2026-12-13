@@ -4,7 +4,8 @@ import { playableOffers } from './scenario-menu';
 import { readSave } from './sandbox-state';
 
 export const factoryKey = 'moon-campaign-v3:factory';
-export const sandboxKey = 'moon-endless-world-v1';
+/** Saves from before the Sandbox ran on the engine used `moon-endless-world-v1` and are not read. */
+export const sandboxKey = 'moon-endless-world-v2';
 const recentKey = 'moon-last-workshop';
 
 export function factoryPasses(run?: { won?: string[]; previousWins?: string[]; newGradScoreVersion?: number }) {
