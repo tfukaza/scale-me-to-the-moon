@@ -161,3 +161,149 @@ describe('cloud node autoscaling', () => {
 		expect(advance(cluster, 5)).toMatchObject({ cost: 0, pending: [{ workload: 'render' }] });
 	});
 });
+
+describe('requests and jobs in the cluster', () => {
+	const started = (setup?: (cluster: ClusterTrial) => void) => {
+		const cluster = new ClusterTrial();
+		setup?.(cluster);
+		cluster.start();
+		return cluster;
+	};
+
+	it('sends each web request from the visitors through the Service to a node with a ready web Pod, and back', () => {
+		const cluster = started();
+		cluster.tick();
+		const { legs, stays, flow, replyFlow } = cluster.traffic;
+		const first = legs[0].id;
+		expect(legs.filter(leg => leg.id === first).map(leg => [leg.from + '>' + leg.to, leg.reply, +leg.t0.toFixed(2), +leg.t1.toFixed(2)])).toEqual([
+			['clients>web', false, 0, 4], ['web>node-1', false, 4, 8],
+			['web>node-1', true, 19.36, 23.36], ['clients>web', true, 23.36, 27.36],
+		]);
+		expect(stays.filter(stay => stay.id === first)).toMatchObject([{ node: 'node-1', arrive: 8, start: 8, rejected: false }]);
+		expect(cluster.snapshot()).toMatchObject({ demand: 42, servedNow: 42, webServed: 42 });
+		// The cables' meters are what crossed them in the second that ended.
+		expect([flow.get('clients>web'), flow.get('web>node-1'), replyFlow.get('web>node-1'), replyFlow.get('clients>web')]).toEqual([42, 42, 42, 42]);
+	});
+
+	it('lets a Pod carry a short line through a surge and turns away what would be late', () => {
+		const cluster = started();
+		advance(cluster, 12);
+		// One Pod does 88 a second. In the first second of the crowd, 15 more wait in its line and are still on time.
+		expect(advance(cluster, 1)).toMatchObject({ demand: 225, servedNow: 103 });
+		expect(advance(cluster, 1)).toMatchObject({ demand: 225, servedNow: 88 });
+		const sent = new Map<number, number>();
+		let late = 0, turnedAway = 0;
+		for (const leg of cluster.traffic.legs) {
+			if (leg.from !== 'clients') continue;
+			if (!leg.reply) sent.set(leg.id, leg.t0);
+			else if (leg.t1 - sent.get(leg.id)! > 200) late++;
+		}
+		// A request the Pod cannot answer in time is turned away at the node.
+		for (const stay of cluster.traffic.stays) if (stay.rejected && sent.get(stay.id)! >= 13_000) turnedAway++;
+		expect(late).toBe(0);
+		expect(turnedAway).toBe(225 - 88);
+	});
+
+	it('shares requests between ready Pods in turn', () => {
+		// Node 1 has room for two web Pods beside its render Pod. The third goes to node 2.
+		const cluster = started(trial => {
+			trial.provision(1, 'cloud');
+			trial.scale('web', 3);
+		});
+		advance(cluster, 9);
+		expect(cluster.snapshot().workloads.web.ready).toBe(3);
+		cluster.tick();
+		expect([cluster.traffic.flow.get('web>node-1'), cluster.traffic.flow.get('web>node-2')]).toEqual([28, 14]);
+	});
+
+	it('answers nothing while no web Pod is ready', () => {
+		const cluster = started();
+		cluster.fail(0);
+		expect(advance(cluster, 1)).toMatchObject({ demand: 42, servedNow: 0, webServed: 0 });
+		expect(cluster.traffic.stays.filter(stay => stay.rejected && stay.node === 'web')).toHaveLength(42);
+	});
+
+	it('loses the replies a Pod still owed when its node fails', () => {
+		const cluster = started();
+		advance(cluster, 13);
+		const before = cluster.snapshot().webServed;
+		let owed = 0;
+		for (const stay of cluster.traffic.stays) if (stay.kind === 'read' && !stay.rejected && stay.end > 13_000) owed++;
+		// One request under way and the 15 in line behind it.
+		expect(owed).toBe(16);
+		cluster.fail(0);
+		expect(cluster.snapshot().webServed).toBe(before - owed);
+	});
+
+	it('holds render jobs in the queue and gives each free render Pod one job for a second', () => {
+		const cluster = started();
+		expect(advance(cluster, 12)).toMatchObject({ jobs: 0, jobsDone: 0 });
+		// 36 uploads arrive as second 12 opens. The one render Pod takes the oldest.
+		cluster.advanceTo(12_500);
+		expect(cluster.snapshot()).toMatchObject({ jobs: 35, jobsDone: 0 });
+		const waiting = cluster.traffic.stays.filter(stay => stay.node === 'render');
+		expect(waiting).toHaveLength(36);
+		expect(waiting.filter(stay => stay.start === 12_000)).toHaveLength(1);
+		expect(advance(cluster, 1)).toMatchObject({ time: 13, jobs: 35, jobsDone: 1 });
+		expect(advance(cluster, 1)).toMatchObject({ time: 14, jobs: 34, jobsDone: 2 });
+		expect(cluster.traffic.flow.get('render>node-1')).toBe(1);
+		expect(cluster.traffic.replyFlow.get('render>node-1')).toBe(1);
+	});
+
+	it('puts a job that loses its Pod back in line for another Pod, and counts it once', () => {
+		const cluster = started(trial => {
+			trial.provision(1, 'cloud');
+			trial.scale('render', 2);
+		});
+		cluster.advanceTo(12_500);
+		expect(cluster.snapshot()).toMatchObject({ jobs: 34, jobsDone: 0, workloads: { render: { ready: 2 } } });
+		cluster.fail(1);
+		// The job the lost Pod had is waiting again, and its half second of work is lost.
+		expect(cluster.snapshot()).toMatchObject({ jobs: 35, jobsDone: 0 });
+		expect(cluster.traffic.stays.filter(stay => stay.node === 'node-2' && stay.lost)).toMatchObject([{ end: 12_500 }]);
+		// The Pod that is left does one job a second from second 12 on.
+		expect(advance(cluster, 48)).toMatchObject({ done: true, jobsDone: 48, jobs: 6 });
+	});
+
+	it('gives the same run whether it is played by the second or in small steps', () => {
+		const setup = (trial: ClusterTrial) => {
+			trial.provision(1, 'cloud');
+			trial.scale('web', 3);
+			trial.scale('render', 2);
+			trial.autoscale(true);
+		};
+		const during = (trial: ClusterTrial, at: number) => {
+			if (at === 20) trial.fail(1);
+			if (at === 24) trial.recover(1);
+			if (at === 40) trial.deploy('web', { healthy: true });
+		};
+		const bySecond = started(setup), fine = started(setup);
+		for (let at = 0; at < 60; at++) {
+			during(bySecond, at);
+			during(fine, at);
+			bySecond.tick();
+			for (let ms = at * 1000 + 13; ms < (at + 1) * 1000; ms += 137) fine.advanceTo(ms);
+			fine.advanceTo((at + 1) * 1000);
+			expect(fine.snapshot()).toEqual(bySecond.snapshot());
+		}
+		expect(fine.traffic.legs.length).toBe(bySecond.traffic.legs.length);
+		expect(fine.snapshot().done).toBe(true);
+	});
+
+	it('does not move before it is started, and stops at the end of the drill', () => {
+		const cluster = new ClusterTrial();
+		cluster.advanceTo(5000);
+		expect(cluster.now).toBe(0);
+		cluster.start();
+		cluster.advanceTo(90_000);
+		expect(cluster.now).toBe(60_000);
+		expect(cluster.snapshot()).toMatchObject({ time: 60, done: true });
+	});
+
+	it('answers practice traffic without sending it through the cluster', () => {
+		const cluster = started();
+		expect(cluster.testTraffic('Web visitor', 5)).toEqual(['5/5 requests served']);
+		expect(cluster.testTraffic('Render client', 5)).toEqual(['1/5 jobs finished in the first second']);
+		expect(cluster.snapshot()).toMatchObject({ webTotal: 0, jobs: 0, jobsDone: 0 });
+	});
+});

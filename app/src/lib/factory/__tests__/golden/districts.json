@@ -144,7 +144,7 @@
 		"results": [
 			{
 				"label": "Web requests served",
-				"value": "55.4%"
+				"value": "55.8%"
 			},
 			{
 				"label": "Render jobs completed",
@@ -155,7 +155,7 @@
 				"value": "0.0 / 30 cr"
 			}
 		],
-		"digest": "99e0f801d2c3e93e"
+		"digest": "210940bf32fe5a3f"
 	},
 	"fiber": {
 		"done": true,

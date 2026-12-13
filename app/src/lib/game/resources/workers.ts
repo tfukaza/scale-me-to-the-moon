@@ -46,6 +46,18 @@ export class WorkerSlots<J, Q extends WorkSource<J>> {
 		}
 	}
 
+	/** Takes away one slot, wherever it stands, at `at`. Work under way on it is handed to `back`. */
+	release(slot: WorkerSlot<J, Q>, at: number, back: (job: J, slot: WorkerSlot<J, Q>, owner: Q) => void) {
+		const slots = this.slots;
+		let write = 0;
+		for (let read = 0; read < slots.length; read++) if (slots[read] !== slot) slots[write++] = slots[read];
+		if (write === slots.length) return;
+		slots.length = write;
+		if (slot.job === undefined) return;
+		this.workedMs += Math.min(at, slot.due) - slot.started;
+		back(slot.job, slot, slot.owner!);
+	}
+
 	/**
 	 * Stops the work under way on each slot for which `lost` says so, at `at`: what it was writing to went away.
 	 * The slot is free at once, and `lost` decides what becomes of the work.

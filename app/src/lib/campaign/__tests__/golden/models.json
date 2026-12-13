@@ -81,28 +81,28 @@
 		"Kafka event log · 4": "pass 187ff0eee5230f20"
 	},
 	"kubernetes-capacity": {
-		"One node": "fail fc1ce2ae0a607952",
-		"Lease cloud node": "pass f2ba4a17311fdb36"
+		"One node": "fail 9902b66c8431e017",
+		"Lease cloud node": "pass 79b95c6e500c0812"
 	},
 	"kubernetes-labels": {
-		"General": "fail 7c3e4a17d0a66b55",
-		"Render": "pass d26a4a17220620cf"
+		"General": "fail cad84f0963ce5196",
+		"Render": "pass eaa95c6edf45b5fd"
 	},
 	"kubernetes-taints": {
-		"None": "fail da09051787616e10",
-		"Allow dedicated render pool": "pass 4557e81724857fd3"
+		"None": "fail 786375f951fb168a",
+		"Allow dedicated render pool": "pass f6b1d8342ef05229"
 	},
 	"kubernetes-cloud": {
-		"Fixed capacity": "fail fc1ce2ae0a607952",
-		"Lease on demand": "pass 6a09d3b5ef0932ae"
+		"Fixed capacity": "fail 9902b66c8431e017",
+		"Lease on demand": "pass 07fd2d840f1897b7"
 	},
 	"kubernetes-recovery": {
-		"Leave offline": "fail 673c25175fdc73cd",
-		"Recover node": "pass 1cefeb1756e4a371"
+		"Leave offline": "fail 73e4b29be83b7199",
+		"Recover node": "pass ff5382b0b3c97669"
 	},
 	"kubernetes-rollout": {
-		"Failing revision": "fail 5d7e4a17aaf1f7e4",
-		"Healthy revision": "pass 208e4a17cf3a645e"
+		"Failing revision": "fail f6184f092cc46566",
+		"Healthy revision": "pass d4122c73b8cb9cdd"
 	},
 	"backbone": {
 		"0 · 0 · 6 · 0": "fail 450a2a620125fa15",
@@ -540,8 +540,8 @@
 		"3": "fail eff675b72894a904"
 	},
 	"pod-autoscaling": {
-		"Fixed": "fail 0a4ff9915ff6b69b",
-		"Autoscale": "pass fd8d2f918b8f60bb"
+		"Fixed": "fail f03555147ba50cf4",
+		"Autoscale": "pass 081c5a65fe7eb669"
 	},
 	"reporting-mirror": {
 		"Primary only": "fail e8e9dafc40b12e99",

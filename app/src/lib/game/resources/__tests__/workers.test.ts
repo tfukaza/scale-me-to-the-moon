@@ -106,6 +106,33 @@ describe('WorkerSlots', () => {
 		expect(slots.workedBy(1500)).toBe(1500 + 1500);
 	});
 
+	it('takes one named slot away, wherever it stands, and hands back the work under way on it', () => {
+		const jobs = queue(), slots = new WorkerSlots<Work, BrokerQueue<Work>>();
+		slots.add('first', [jobs]);
+		slots.add('second', [jobs]);
+		slots.add('third', [jobs]);
+		for (const kind of ['a', 'b', 'c']) jobs.admit(work(kind, 1000));
+		slots.dispatch(0, () => true, job => job.ms);
+		const [, middle] = slots.slots;
+		const back: string[] = [];
+		slots.release(middle, 400, (job, slot, owner) => {
+			back.push(job.kind + ' from ' + slot.node);
+			owner.fail(job, 400);
+		});
+		expect(back).toEqual(['b from second']);
+		expect(slots.slots.map(slot => slot.node)).toEqual(['first', 'third']);
+		// The work goes back in line and the 400 ms spent on it still count as worked.
+		expect(jobs.depth).toBe(1);
+		expect(slots.workedBy(400)).toBe(1200);
+		slots.release(middle, 500, () => back.push('again'));
+		expect(back).toHaveLength(1);
+		// A free slot leaves without anything to hand back.
+		slots.finish(1000, (job, _slot, owner) => owner.settle(job));
+		slots.release(slots.slots[0], 1000, () => back.push('free'));
+		expect(back).toHaveLength(1);
+		expect(slots.slots.map(slot => slot.node)).toEqual(['third']);
+	});
+
 	it('numbers added slots on from the ones a machine has', () => {
 		const jobs = queue(), slots = new WorkerSlots<Work, BrokerQueue<Work>>();
 		slots.add('worker', [jobs], 2);

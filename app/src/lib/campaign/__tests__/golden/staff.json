@@ -36,11 +36,11 @@
 			"Ready web Pods": 2,
 			"Ready render Pods": 1,
 			"Pending Pods": 2,
-			"Web requests served": 5992,
+			"Web requests served": 6022,
 			"Cluster cost": 0,
 			"Serving updated Pods": 0
 		},
-		"digest": "918adca35bdddd63"
+		"digest": "adcd8f43d3e4d69c"
 	},
 	"kubernetes-capacity | - | starter | 4919": {
 		"passed": false,
@@ -49,11 +49,11 @@
 			"Ready web Pods": 2,
 			"Ready render Pods": 1,
 			"Pending Pods": 2,
-			"Web requests served": 5992,
+			"Web requests served": 6022,
 			"Cluster cost": 0,
 			"Serving updated Pods": 0
 		},
-		"digest": "918adca35bdddd63"
+		"digest": "adcd8f43d3e4d69c"
 	},
 	"kubernetes-labels | - | starter | 7143": {
 		"passed": false,
@@ -66,7 +66,7 @@
 			"Cluster cost": 24,
 			"Serving updated Pods": 0
 		},
-		"digest": "3f07f0fafe11b236"
+		"digest": "d44fd72e25bb7644"
 	},
 	"kubernetes-labels | - | starter | 4919": {
 		"passed": false,
@@ -79,7 +79,7 @@
 			"Cluster cost": 24,
 			"Serving updated Pods": 0
 		},
-		"digest": "3f07f0fafe11b236"
+		"digest": "d44fd72e25bb7644"
 	},
 	"kubernetes-taints | - | starter | 7143": {
 		"passed": false,
@@ -88,11 +88,11 @@
 			"Ready web Pods": 2,
 			"Ready render Pods": 1,
 			"Pending Pods": 2,
-			"Web requests served": 5992,
+			"Web requests served": 6022,
 			"Cluster cost": 24,
 			"Serving updated Pods": 0
 		},
-		"digest": "5445cbf687c5e377"
+		"digest": "3f3bf88eceebacd6"
 	},
 	"kubernetes-taints | - | starter | 4919": {
 		"passed": false,
@@ -101,11 +101,11 @@
 			"Ready web Pods": 2,
 			"Ready render Pods": 1,
 			"Pending Pods": 2,
-			"Web requests served": 5992,
+			"Web requests served": 6022,
 			"Cluster cost": 24,
 			"Serving updated Pods": 0
 		},
-		"digest": "5445cbf687c5e377"
+		"digest": "3f3bf88eceebacd6"
 	},
 	"kubernetes-cloud | - | starter | 7143": {
 		"passed": false,
@@ -114,11 +114,11 @@
 			"Ready web Pods": 2,
 			"Ready render Pods": 1,
 			"Pending Pods": 2,
-			"Web requests served": 5992,
+			"Web requests served": 6022,
 			"Cluster cost": 0,
 			"Serving updated Pods": 0
 		},
-		"digest": "918adca35bdddd63"
+		"digest": "adcd8f43d3e4d69c"
 	},
 	"kubernetes-cloud | - | starter | 4919": {
 		"passed": false,
@@ -127,11 +127,11 @@
 			"Ready web Pods": 2,
 			"Ready render Pods": 1,
 			"Pending Pods": 2,
-			"Web requests served": 5992,
+			"Web requests served": 6022,
 			"Cluster cost": 0,
 			"Serving updated Pods": 0
 		},
-		"digest": "918adca35bdddd63"
+		"digest": "adcd8f43d3e4d69c"
 	},
 	"kubernetes-recovery | - | starter | 7143": {
 		"passed": false,
@@ -140,11 +140,11 @@
 			"Ready web Pods": 2,
 			"Ready render Pods": 1,
 			"Pending Pods": 2,
-			"Web requests served": 6139,
+			"Web requests served": 6167,
 			"Cluster cost": 24,
 			"Serving updated Pods": 0
 		},
-		"digest": "94152abf4911ab48"
+		"digest": "b7756febec7cf47f"
 	},
 	"kubernetes-recovery | - | starter | 4919": {
 		"passed": false,
@@ -153,11 +153,11 @@
 			"Ready web Pods": 2,
 			"Ready render Pods": 1,
 			"Pending Pods": 2,
-			"Web requests served": 6139,
+			"Web requests served": 6167,
 			"Cluster cost": 24,
 			"Serving updated Pods": 0
 		},
-		"digest": "94152abf4911ab48"
+		"digest": "b7756febec7cf47f"
 	},
 	"kubernetes-rollout | - | starter | 7143": {
 		"passed": false,
@@ -170,7 +170,7 @@
 			"Cluster cost": 24,
 			"Serving updated Pods": 0
 		},
-		"digest": "bd27efc6ec9173fa"
+		"digest": "e51f00de4f984814"
 	},
 	"kubernetes-rollout | - | starter | 4919": {
 		"passed": false,
@@ -183,7 +183,7 @@
 			"Cluster cost": 24,
 			"Serving updated Pods": 0
 		},
-		"digest": "bd27efc6ec9173fa"
+		"digest": "e51f00de4f984814"
 	},
 	"backbone | - | starter | 7143": {
 		"passed": false,
@@ -390,11 +390,11 @@
 			"Ready web Pods": 1,
 			"Ready render Pods": 1,
 			"Pending Pods": 0,
-			"Web requests served": 2130,
+			"Web requests served": 2145,
 			"Cluster cost": 12.4,
 			"Serving updated Pods": 0
 		},
-		"digest": "8c3b9e31fce7e701"
+		"digest": "22dfd3ee1947d114"
 	},
 	"pod-autoscaling | - | starter | 4919": {
 		"passed": false,
@@ -403,11 +403,11 @@
 			"Ready web Pods": 1,
 			"Ready render Pods": 1,
 			"Pending Pods": 0,
-			"Web requests served": 2130,
+			"Web requests served": 2145,
 			"Cluster cost": 12.4,
 			"Serving updated Pods": 0
 		},
-		"digest": "8c3b9e31fce7e701"
+		"digest": "22dfd3ee1947d114"
 	},
 	"reporting-mirror | - | starter | 7143": {
 		"passed": false,

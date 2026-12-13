@@ -1,16 +1,16 @@
 import {
-	ClusterTrial, clusterBudget, hostCapacity, hostSlots, totalRenderJobs, workloadSpec,
-	type HostSlot, type Taint, type Workload,
+	ClusterTrial, clusterBudget, clusterPlaces, hostCapacity, hostId, hostSlots, totalRenderJobs, workloadSpec,
+	type Taint, type Workload,
 } from '../cluster';
 import type { Board, Machine } from '../topology';
 import { action, choice, panel, type FloorStat, type FloorTrial } from './trial';
 
 const mounts = [{ x: 112, y: 400 }, { x: 240, y: 272 }, { x: 368, y: 144 }] as const;
-const terminal = { id: 'clients', label: 'Web clients', kind: 'client', x: 48, y: 240, level: 1, art: 'terminal' } as const;
-const service = { id: 'web', label: 'Kubernetes Service', kind: 'balance', x: 176, y: 144, level: 1, art: 'kube-service' } as const;
-const queue = { id: 'render', label: 'RabbitMQ render queue', kind: 'counter', x: 496, y: 80, level: 1, art: 'rabbitmq' } as const;
+const terminal = { id: clusterPlaces.clients, label: 'Web clients', kind: 'client', x: 48, y: 240, level: 1, art: 'terminal' } as const;
+const service = { id: clusterPlaces.service, label: 'Kubernetes Service', kind: 'balance', x: 176, y: 144, level: 1, art: 'kube-service' } as const;
+const queue = { id: clusterPlaces.queue, label: 'RabbitMQ render queue', kind: 'counter', x: 496, y: 80, level: 1, art: 'rabbitmq' } as const;
 export const clusterStartLabel = 'Start cluster drill';
-export const hostId = (slot: HostSlot) => 'node-' + (slot + 1);
+export { hostId };
 const tolerationOptions = {
 	None: [],
 	NoSchedule: ['NoSchedule'],
@@ -21,9 +21,10 @@ const tolerationOptions = {
 export class ClusterDistrict implements FloorTrial {
 	readonly baySize = { columns: 5, rows: 4 };
 	readonly board: Board = { nodes: [], links: [], authorPrimary: false, replicaShare: 0 };
-	readonly flow = new Map<string, number>();
-	readonly replyFlow = new Map<string, number>();
 	private readonly sim = new ClusterTrial();
+	/** The cables' meters are the cluster's own: what crossed each one in the last second. */
+	get flow() { return this.sim.traffic.flow; }
+	get replyFlow() { return this.sim.traffic.replyFlow; }
 	frame = this.sim.snapshot();
 
 	constructor() { this.refresh(); }
@@ -34,13 +35,9 @@ export class ClusterDistrict implements FloorTrial {
 
 	private refresh() {
 		this.frame = this.sim.snapshot();
-		const { hosts, demand, servedNow } = this.frame;
+		const { hosts } = this.frame;
 		this.board.nodes = [{ ...terminal }, { ...service }, { ...queue }];
-		this.board.links = [['clients', 'web']];
-		this.flow.clear();
-		this.replyFlow.clear();
-		this.flow.set('clients>web', demand);
-		this.replyFlow.set('clients>web', servedNow);
+		this.board.links = [[terminal.id, service.id]];
 		for (const slot of hostSlots) {
 			const host = hosts.find((entry) => entry.slot === slot);
 			const id = hostId(slot);
@@ -53,13 +50,10 @@ export class ClusterDistrict implements FloorTrial {
 				instancePhase: host?.phase,
 			});
 			if (host?.pods.some((pod) => pod.workload === 'web' && pod.phase === 'ready')) {
-				this.board.links.push(['web', id]);
-				this.flow.set('web>' + id, host.web);
-				this.replyFlow.set('web>' + id, host.web);
+				this.board.links.push([service.id, id]);
 			}
 			if (host?.pods.some((pod) => pod.workload === 'render' && pod.phase === 'ready')) {
-				this.board.links.push(['render', id]);
-				this.flow.set('render>' + id, host.render);
+				this.board.links.push([queue.id, id]);
 			}
 		}
 	}

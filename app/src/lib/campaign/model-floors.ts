@@ -1,5 +1,5 @@
 import type { ActivityTrial } from '../factory/activity-history';
-import type { ClusterTrial } from '../factory/cluster';
+import { clusterPlaces, hostId, type ClusterTrial } from '../factory/cluster';
 import type { IncidentTrial } from '../factory/cases/trial';
 import type { FloorState } from '../factory/floor-state';
 import type { QueueTrial } from '../factory/queue-trial';
@@ -45,15 +45,25 @@ export function activityFloor(sim: ActivityTrial, direct: boolean): FloorState {
 
 export function clusterFloor(sim: ClusterTrial): FloorState {
 	const snap = sim.snapshot();
-	const service = machine('controller', 'Kubernetes', 'balance', 220, 'kube-service');
-	const nodes: Machine[] = [service, ...snap.hosts.map(host => ({
-		...machine('node-' + host.slot, 'Node ' + (host.slot + 1), 'app', 420 + (host.slot % 2) * 160,
-			host.kind === 'cloud' ? 'node-cloud' : 'node-server'),
-		y: 160 + Math.floor(host.slot / 2) * 130,
-		cluster: { kind: 'host' as const, pods: host.pods },
-	}))];
-	return { board: { nodes, links: nodes.slice(1).map(node => [service.id, node.id]), authorPrimary: false, replicaShare: 0 },
-		flow: new Map(), replyFlow: new Map(), queue: node => node.id === service.id ? snap.pending.length : 0,
+	const clients = machine(clusterPlaces.clients, 'Web visitors', 'client', 80);
+	const service = machine(clusterPlaces.service, 'Kubernetes Service', 'balance', 240, 'kube-service');
+	const queue = { ...machine(clusterPlaces.queue, 'Render queue', 'counter', 240, 'rabbitmq'), y: 400 };
+	const nodes: Machine[] = [clients, service, queue];
+	const links: FloorState['board']['links'] = [[clients.id, service.id]];
+	for (const host of snap.hosts) {
+		const id = hostId(host.slot);
+		nodes.push({
+			...machine(id, 'Node ' + (host.slot + 1), 'app', 440 + (host.slot % 2) * 160, host.kind === 'cloud' ? 'node-cloud' : 'node-server'),
+			y: 160 + Math.floor(host.slot / 2) * 130,
+			cluster: { kind: 'host' as const, pods: host.pods },
+		});
+		// A cable runs to a node only while one of its Pods can take that work.
+		if (host.pods.some(pod => pod.workload === 'web' && pod.phase === 'ready')) links.push([service.id, id]);
+		if (host.pods.some(pod => pod.workload === 'render' && pod.phase === 'ready')) links.push([queue.id, id]);
+	}
+	return { board: { nodes, links, authorPrimary: false, replicaShare: 0 },
+		flow: sim.traffic.flow, replyFlow: sim.traffic.replyFlow, traffic: sim.traffic,
+		queue: node => node.id === queue.id ? snap.jobs : node.id === service.id ? snap.pending.length : 0,
 		condition: id => id === service.id && snap.pending.length ? snap.pending.length + ' pending Pods' : '' };
 }
 
