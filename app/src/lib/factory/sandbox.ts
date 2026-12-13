@@ -9,18 +9,19 @@ import { CustomerMonitor } from './monitor';
 import { newRequestLink } from './request-links';
 import { beginClicks, pendingClicks, syncChannels, reportingWires, type ClickProgress, type ClickSecond } from './sandbox-clicks';
 import { newPool, defaultLimit } from './database-pool';
-import { Records } from './records';
+import { Records, writerFor } from './records';
 import { ServiceNetwork, type NetworkTally } from './sandbox-network';
 import { WaveEconomy } from './sandbox-waves';
 import { Connections } from './connections';
 import { ClickLedger, setReportingMirror, reportingDestination } from './reporting';
 import { hourly, place, link, uninstall, type CableRims, type Connection, type Kind, type Machine } from './topology';
-import { advanceRenderPool, enqueueUploads } from './video';
+import { advanceRenderPool, enqueueUploads, RenderPackets, renderPacketId, type RenderHop } from './video';
 import { freshState, readSave, totals, type SandboxEvent, type Save, type SecondPlan, type Totals } from './sandbox-state';
 import { allocateWorkers, placementReady } from './worker-pool';
 export { waveSeconds } from './sandbox-state';
 export { featureAt } from './sandbox-waves';
 import { Engine } from '../game/engine/engine';
+import { messageHopMs } from '../game/traffic';
 
 /** Upload packets get ids far above the web requests a second allocates. */
 const uploadPackets = 1_000_000;
@@ -219,6 +220,28 @@ export class Sandbox {
 			this.listen(beginClicks(s, this.accounting, routes, event, allocation.count, online && allocation.clickIngress, net.links, resume));
 		} else net.open(setup);
 		return { event, routes, allocation, online };
+	}
+	/**
+	 * The second's renders as packets. A render worker is a slot of an app: the render comes to it from the store
+	 * that app writes to, against the cable's direction, and the result goes back along it.
+	 */
+	private renderPackets(routes: Connections) {
+		const hops = new Map<string, readonly [RenderHop[], RenderHop[]]>();
+		const app = (worker: string) => worker.slice(0, worker.lastIndexOf('/'));
+		return new RenderPackets<string>(this.traffic, {
+			id: job => renderPacketId(job.upload, job.type),
+			machine: app,
+			route: (worker, result) => {
+				const from = app(worker);
+				let known = hops.get(from);
+				if (!known) {
+					const machine = this.state.board.nodes.find(node => node.id === from);
+					const to = machine && writerFor(machine, routes.from(from))?.id;
+					hops.set(from, known = to ? [[{ from, to, latency: messageHopMs, back: true }], [{ from, to, latency: messageHopMs }]] : [[], []]);
+				}
+				return known[result ? 1 : 0];
+			},
+		});
 	}
 	/** Campaign visits go to `clicks`, and so does the click every eighth public reply earns. */
 	private listen(clicks: ClickSecond) {
@@ -599,6 +622,7 @@ export class Sandbox {
 		);
 		const second = totals();
 		let uploadReplies = 0;
+		const renders = this.renderPackets(routes);
 		if (test ? test.role === 'Author' && test.count : phase === 24 || phase === 54) {
 			second.authors = test?.count ?? 1;
 			if (s.service.phase === 'online') for (let i = 0; i < second.authors; i++) net.admit(0,s.time + i,'edit',0);
@@ -633,6 +657,8 @@ export class Sandbox {
 				const arrival = net.links.traverse(path, s.time * 1000, deadline, false, record);
 				if (arrival === null) continue;
 				enqueueUploads(s.jobs, s.nextUpload + i, 1, arrival / 1000);
+				// The upload's two renders wait at the store it reached until a worker takes each.
+				for (let job = s.jobs.length - 2; job < s.jobs.length; job++) renders.waiting(s.jobs[job], path.at(-1)!.id, arrival);
 				admitted++;
 				if (net.links.traverse(path, arrival, deadline, true, record) === null) lostAcks++;
 			}
@@ -647,7 +673,7 @@ export class Sandbox {
 			job.worker = null;
 			job.left = job.duration;
 		}
-		advanceRenderPool(s.jobs, allocation.renderWorkers, s.policy, s.time, s.time + 1);
+		advanceRenderPool(s.jobs, allocation.renderWorkers, s.policy, s.time, s.time + 1, renders);
 		s.jobs = s.jobs.filter((job) => {
 			if (job.done === null) return true;
 			if (job.type === 'Preview') {

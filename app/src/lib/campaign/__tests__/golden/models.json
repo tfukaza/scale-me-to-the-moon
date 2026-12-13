@@ -506,24 +506,24 @@
 		"Least recently used": "pass 089f7a1d16353cd5"
 	},
 	"chat-reconnect": {
-		"Wait for traffic": "fail b181e3836e552838",
-		"Resubscribe": "pass 7305bf784fdd0d87"
+		"Wait for traffic": "fail e49b1e3fef1ac473",
+		"Resubscribe": "pass 4d505b0cf78e95a2"
 	},
 	"location-index": {
-		"Leave offline": "fail 895133645f509c76",
-		"Reconnect index": "pass 0211336487f87ce5"
+		"Leave offline": "fail f2a87c09f5b06a8c",
+		"Reconnect index": "pass 00687c0964c9165d"
 	},
 	"search-index": {
-		"Leave offline": "fail b2d610a60727519a",
-		"Reconnect index": "pass 380610a67c145360"
+		"Leave offline": "fail 8610dd8c099d77f7",
+		"Reconnect index": "pass 85a0dd8cefcef921"
 	},
 	"restore-backup": {
-		"Keep current data": "fail 9d699753eb1a23a0",
-		"Restore snapshot": "pass cc99975343daa26c"
+		"Keep current data": "fail 9d906a29ef5b9823",
+		"Restore snapshot": "pass ed006a296b9e0df8"
 	},
 	"writer-failover": {
-		"Wait for primary": "fail b6e07e8596bd8e3b",
-		"Promote replica": "pass 1727453454681af4"
+		"Wait for primary": "fail 49fd90936f72b82d",
+		"Promote replica": "pass 420c943eeac779c4"
 	},
 	"secondary-index": {
 		"Primary only": "fail 65a1620bf25eda75",
@@ -786,18 +786,18 @@
 		"128 · 16 · 16 · 8 · Paced": "pass a651c91985680644"
 	},
 	"ingress-rate-limit": {
-		"2": "fail 6fb2d419544878f5",
-		"4": "pass d7db5acb36c9c3af",
-		"6": "pass 4a26f49b005f8bc1",
+		"2": "fail c1fec0fba58421a4",
+		"4": "pass f6231bd118802149",
+		"6": "pass 67dedd453b991d70",
 		"Unlimited": "fail 73c94a96c9f247c3"
 	},
 	"feed-fanout": {
-		"Assemble on read": "fail 6fac305ab4ed019b",
-		"Fan out on write": "pass 6b74b54cbccc098f"
+		"Assemble on read": "fail 5e7dca9e89b04460",
+		"Fan out on write": "pass ec2121b02d4410f4"
 	},
 	"health-telemetry": {
-		"Leave offline": "fail a3b1cd7cb3dacdc4",
-		"Reconnect collector path": "pass 58b9cd7c78947180"
+		"Leave offline": "fail 43a863c0209f49be",
+		"Reconnect collector path": "pass 12d063c070e99351"
 	},
 	"kafka-partition-key": {
 		"Constant": "fail 901bef927308d6b3",
@@ -848,8 +848,8 @@
 	"service-growth": {
 		"Private installation · Launch together": "fail 23206cf2af11c909",
 		"Private installation · Feed first": "fail 23206cf2af11c909",
-		"Connect public fiber · Launch together": "pass d86bef83f32e2047",
-		"Connect public fiber · Feed first": "pass 6b5f4bfe2a21cc9f"
+		"Connect public fiber · Launch together": "pass 2e6f68bc431654c7",
+		"Connect public fiber · Feed first": "pass 7f20f541401503f9"
 	},
 	"graceful-drain": {
 		"Terminate immediately": "fail c00128c1f86db6ae",

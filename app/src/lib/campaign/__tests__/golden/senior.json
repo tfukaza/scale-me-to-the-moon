@@ -1030,14 +1030,14 @@
 		"metrics": {
 			"Follower deliveries": 3
 		},
-		"digest": "8435e74bb7436fd0"
+		"digest": "d0551f63b09711a4"
 	},
 	"feed-fanout | - | starter | 4919": {
 		"passed": false,
 		"metrics": {
 			"Follower deliveries": 3
 		},
-		"digest": "8435e74bb7436fd0"
+		"digest": "d0551f63b09711a4"
 	},
 	"kafka-partition-key | - | starter | 7143": {
 		"passed": false,

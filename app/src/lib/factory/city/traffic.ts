@@ -14,7 +14,7 @@ import {
 } from './network';
 import { append, upload, type Operation, type Request, type StreamKind } from './operations';
 import type { CityState, CityEvent, CitySample, CitySecond } from './state';
-import { advancePrivateWork } from './background';
+import { advancePrivateWork, type RenderRecord } from './background';
 import { scoreOffer, scoreReply } from './score';
 import { cacheIsLive, cacheLookup } from '../cache-policy';
 import {
@@ -46,7 +46,7 @@ export interface CityHost extends EventScheduler<CityEvent> {
  * The requests of the city. Each one is a chain of events on the engine that hosts it: `open` and `close` are the
  * two ends of a second, and `handle` takes each event at its own time.
  */
-export class CityTraffic {
+export class CityTraffic implements RenderRecord {
 	private readonly returns: ReturnDelivery<Request, Transit[], 'preview' | 'read' | undefined>;
 	private readonly load = new Map<string, number>();
 	private readonly gatewayRedirects = new Map<string, number>();
@@ -114,7 +114,14 @@ export class CityTraffic {
 	open() {
 		advancePrivateWork(this.s, this.net, this.host, (from, kind, value, deleted) =>
 			this.publishEvent(from, kind, value, deleted),
-		);
+		this);
+	}
+	/** Object stores in the order they first rendered, so each store's render packets keep their own ids. */
+	private readonly renderStores = new Map<string, number>();
+	storeNumber(id: string) {
+		let number = this.renderStores.get(id);
+		if (number === undefined) this.renderStores.set(id, number = this.renderStores.size);
+		return number;
 	}
 	/** A second closes: the last order stays available for retry, along with any older retries still in flight. */
 	close() {

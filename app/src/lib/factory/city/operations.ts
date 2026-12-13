@@ -1,5 +1,5 @@
 import type { Role, Transit } from './network';
-import { enqueueUploads, advanceRenderPool, type Job, type Policy } from '../video';
+import { enqueueUploads, advanceRenderPool, type Job, type Policy, type RenderWatch } from '../video';
 import { newCatalog, type Catalog, type CityAccessCheck } from './access';
 import type { CacheLookup } from '../cache-policy';
 
@@ -268,8 +268,8 @@ export function upload(store: Objects) {
 	enqueueUploads(store.jobs, ++store.uploads, 1);
 	return true;
 }
-export function render(store: Objects, workers: readonly string[], policy: Policy, time: number) {
-	advanceRenderPool(store.jobs, workers, policy, time, time + 1);
+export function render(store: Objects, workers: readonly string[], policy: Policy, time: number, watch?: RenderWatch<string>) {
+	advanceRenderPool(store.jobs, workers, policy, time, time + 1, watch);
 	let write = 0;
 	for (const job of store.jobs) {
 		if (job.done === null) store.jobs[write++] = job;

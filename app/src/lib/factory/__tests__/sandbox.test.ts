@@ -127,6 +127,25 @@ describe('continuous sandbox', () => {
 			(sim.state.total.uploads - sim.state.total.refused) * 2,
 		);
 	});
+	it('shows each render as a packet between the store its upload reached and the app slot that renders it', () => {
+		const sim = connectedSandbox(3);
+		sim.setIncidents(false);
+		sim.state.videoSlots = 2;
+		run(sim, 12);
+		// Both render slots are on one app; `app/0` and `app/1` are its workers.
+		const app = { id: sim.allocation.renderWorkers[0].split('/')[0] }, store = sim.state.board.nodes.find(node => node.kind === 'primary')!;
+		expect(sim.allocation.renderWorkers).toEqual([app.id + '/0', app.id + '/1']);
+		const legs = sim.traffic.legs.filter(leg => leg.kind === 'job'), stays = sim.traffic.stays.filter(stay => stay.kind === 'job');
+		expect(sim.state.total.uploads).toBeGreaterThan(0);
+		expect(legs.length).toBeGreaterThan(0);
+		// A render comes to the app against its cable to the store, and the result goes back along it.
+		expect([...new Set(legs.map(leg => leg.cable))]).toEqual([app.id + '>' + store.id]);
+		expect(legs.some(leg => leg.reply) && legs.some(leg => !leg.reply)).toBe(true);
+		expect(new Set(stays.map(stay => stay.node))).toEqual(new Set([store.id, app.id]));
+		// No more renders are at the app at once than it has render slots.
+		for (let at = 10000; at < 12000; at += 50)
+			expect(stays.filter(stay => stay.node === app.id && stay.arrive <= at && stay.end > at).length).toBeLessThanOrEqual(2);
+	});
 	it('makes shared compute change customer outcomes on the same traffic', () => {
 		const web = connectedSandbox(3),
 			render = connectedSandbox(3);

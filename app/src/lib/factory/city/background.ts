@@ -1,13 +1,23 @@
 import { consume, render, type StreamKind } from './operations';
-import { inFlight, transitDelay, type Network } from './network';
+import { inFlight, transitDelay, type Cable, type Network } from './network';
 import type { CityEvent, CityState } from './state';
 import type { EventScheduler } from '../../game/world';
+import type { Traffic } from '../../game/traffic';
+import { RenderPackets, renderPacketId } from '../video';
+
+/** Where the city's renders are recorded. */
+export interface RenderRecord {
+	readonly packets: Traffic;
+	/** A number for object store `id` that keeps its renders' packet ids apart from another store's. */
+	storeNumber(id: string): number;
+}
 
 export function advancePrivateWork(
 	s: CityState,
 	net: Network,
 	clock: EventScheduler<CityEvent>,
 	deliver: (from: string, kind: StreamKind, value: number, deleted?: boolean) => boolean,
+	record?: RenderRecord,
 ) {
 	let remaining = 0;
 	const blocked = new Set<string>();
@@ -68,6 +78,15 @@ export function advancePrivateWork(
 		if (n.role === 'object') {
 			const store = s.objects[n.id];
 			if (!store.jobs.length) continue;
+			// Each render is a packet: it waits at the store, crosses to the worker that takes it and comes back.
+			const routes = new Map<string, readonly [Cable[], Cable[]]>();
+			const number = record?.storeNumber(n.id) ?? 0;
+			const packets = record && new RenderPackets<string>(record.packets, {
+				id: job => renderPacketId(job.upload, job.type, number),
+				machine: worker => worker,
+				route: (worker, result) => routes.get(worker)![result ? 1 : 0],
+			});
+			if (packets) for (const job of store.jobs) if (job.done === null && job.worker === null) packets.waiting(job, n.id, s.time * 1000);
 			const workers: string[] = [];
 			for (const w of net.targets(n.id, 'worker')) {
 				if (workersInUse.has(w.id) || (ownership.has(w.id) && ownership.get(w.id) !== n.id)) continue;
@@ -76,9 +95,10 @@ export function advancePrivateWork(
 				if (input && output && net.send(input) && net.send(output)) {
 					workers.push(w.id);
 					workersInUse.add(w.id);
+					routes.set(w.id, [input, output]);
 				}
 			}
-			if (workers.length) render(store, workers, s.policy.schedule, s.time);
+			if (workers.length) render(store, workers, s.policy.schedule, s.time, packets);
 		}
 	}
 	for (const [id, session] of Object.entries(s.sessions)) {

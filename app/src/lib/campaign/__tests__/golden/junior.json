@@ -1479,7 +1479,7 @@
 			"Link visitors satisfaction (%)": 80,
 			"Advertisers satisfaction (%)": 80
 		},
-		"digest": "cc34e36ca84f6737"
+		"digest": "dc18316c69be2a33"
 	},
 	"service-growth | - | starter | 4919": {
 		"passed": false,
@@ -1493,7 +1493,7 @@
 			"Link visitors satisfaction (%)": 80,
 			"Advertisers satisfaction (%)": 80
 		},
-		"digest": "cc34e36ca84f6737"
+		"digest": "dc18316c69be2a33"
 	},
 	"service-growth | - | solved | 7143": {
 		"passed": true,
@@ -1507,7 +1507,7 @@
 			"Link visitors satisfaction (%)": 16,
 			"Advertisers satisfaction (%)": 16
 		},
-		"digest": "bd24e965fcb2d732"
+		"digest": "f685c49c586bfe72"
 	},
 	"service-growth | - | solved | 4919": {
 		"passed": true,
@@ -1521,7 +1521,7 @@
 			"Link visitors satisfaction (%)": 16,
 			"Advertisers satisfaction (%)": 16
 		},
-		"digest": "bd24e965fcb2d732"
+		"digest": "f685c49c586bfe72"
 	},
 	"fleet-planning | - | starter | 7143": {
 		"passed": false,

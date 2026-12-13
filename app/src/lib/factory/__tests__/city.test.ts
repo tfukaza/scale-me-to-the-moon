@@ -637,6 +637,28 @@ describe('live city access decisions', () => {
 	});
 });
 
+it('shows each render as a packet: waiting at the object store, on the cable to its worker, rendering there, and back', () => {
+	const w = new CityWorld();
+	w.s.policy.schedule = 'Arrival order';
+	upload(w.s.objects.object);
+	run(w, 2);
+	const jobs = [...w.packets.stays.filter(stay => stay.kind === 'job'), ...w.packets.legs.filter(leg => leg.kind === 'job')];
+	const [preview, hd] = [...new Set(jobs.map(entry => entry.id))].sort((a, b) => b - a);
+	const of = (id: number) => [
+		...w.packets.stays.filter(stay => stay.id === id).map(stay => [stay.node, stay.arrive, stay.end] as const),
+		...w.packets.legs.filter(leg => leg.id === id).map(leg => [leg.cable, leg.t0, leg.t1] as const),
+	].sort((a, b) => a[1] - b[1] || a[2] - b[2]);
+	const out = w.net.path('object', 'worker')![0].latency, back = w.net.path('worker', 'object')![0].latency;
+	expect(of(preview)).toEqual([['object', 0, 0], ['object>worker', 0, out], ['worker', out, 1000], ['worker>object', 1000, 1000 + back]]);
+	// The one worker was busy for the first second, so the HD copy waited at the store until then.
+	expect(of(hd)).toEqual([['object', 0, 1000], ['object>worker', 1000, 1000 + out], ['worker', 1000 + out, 2000]]);
+	expect(w.s.objects.object).toMatchObject({ previews: 1, full: 0 });
+	// A render whose worker goes offline starts over, and waits at the store again.
+	w.toggle('worker');
+	run(w);
+	expect(w.packets.isQueued(hd)).toBe(true);
+});
+
 it('leaves the other physical render worker on schedule after either worker fails', () => {
 	const original = new CityWorld();
 	original.s.policy.schedule = 'HD first';
