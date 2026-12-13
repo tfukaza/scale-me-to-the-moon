@@ -200,7 +200,7 @@
 			"Viewer replies delivered": 13,
 			"Stale viewer replies": 0
 		},
-		"digest": "9d16fd1662d463eb"
+		"digest": "273802c39b210849"
 	},
 	"edge-ticket | - | starter | 4919": {
 		"passed": false,
@@ -215,7 +215,7 @@
 			"Viewer replies delivered": 13,
 			"Stale viewer replies": 0
 		},
-		"digest": "9d16fd1662d463eb"
+		"digest": "273802c39b210849"
 	},
 	"edge-ticket | - | solved | 7143": {
 		"passed": true,
@@ -230,7 +230,7 @@
 			"Viewer replies delivered": 13,
 			"Stale viewer replies": 1
 		},
-		"digest": "4a7333b003fdd977"
+		"digest": "92dea4083b770e80"
 	},
 	"edge-ticket | - | solved | 4919": {
 		"passed": true,
@@ -245,7 +245,7 @@
 			"Viewer replies delivered": 13,
 			"Stale viewer replies": 1
 		},
-		"digest": "4a7333b003fdd977"
+		"digest": "92dea4083b770e80"
 	},
 	"edge-cdn | Two locations | starter | 7143": {
 		"passed": false,
@@ -260,7 +260,7 @@
 			"Viewer replies delivered": 13,
 			"Stale viewer replies": 0
 		},
-		"digest": "9d16fd1662d463eb"
+		"digest": "273802c39b210849"
 	},
 	"edge-cdn | Two locations | starter | 4919": {
 		"passed": false,
@@ -275,7 +275,7 @@
 			"Viewer replies delivered": 13,
 			"Stale viewer replies": 0
 		},
-		"digest": "9d16fd1662d463eb"
+		"digest": "273802c39b210849"
 	},
 	"edge-cdn | Two locations | solved | 7143": {
 		"passed": true,
@@ -290,7 +290,7 @@
 			"Viewer replies delivered": 13,
 			"Stale viewer replies": 0
 		},
-		"digest": "cec44abeb9b232ff"
+		"digest": "75639599979a1854"
 	},
 	"edge-cdn | Two locations | solved | 4919": {
 		"passed": true,
@@ -305,7 +305,7 @@
 			"Viewer replies delivered": 13,
 			"Stale viewer replies": 0
 		},
-		"digest": "cec44abeb9b232ff"
+		"digest": "75639599979a1854"
 	},
 	"edge-cdn | One location | starter | 7143": {
 		"passed": false,
@@ -320,7 +320,7 @@
 			"Viewer replies delivered": 8,
 			"Stale viewer replies": 0
 		},
-		"digest": "ed8d32bf5ecbb5f0"
+		"digest": "19414395dd918757"
 	},
 	"edge-cdn | One location | starter | 4919": {
 		"passed": false,
@@ -335,7 +335,7 @@
 			"Viewer replies delivered": 8,
 			"Stale viewer replies": 0
 		},
-		"digest": "ed8d32bf5ecbb5f0"
+		"digest": "19414395dd918757"
 	},
 	"edge-cdn | One location | solved | 7143": {
 		"passed": true,
@@ -350,7 +350,7 @@
 			"Viewer replies delivered": 8,
 			"Stale viewer replies": 0
 		},
-		"digest": "5f1eeeac6695fc83"
+		"digest": "da4428e8b8ba277c"
 	},
 	"edge-cdn | One location | solved | 4919": {
 		"passed": true,
@@ -365,7 +365,7 @@
 			"Viewer replies delivered": 8,
 			"Stale viewer replies": 0
 		},
-		"digest": "5f1eeeac6695fc83"
+		"digest": "da4428e8b8ba277c"
 	},
 	"priority-fairness | - | starter | 7143": {
 		"passed": false,

@@ -11,7 +11,7 @@ describe('Festival poster publication', () => {
 		expect(purge).toMatchObject({ passed: true, metrics: { 'Stale viewer replies': 1, 'Incorrect replies outside correction window': 0 } });
 		expect(key.passed).toBe(false);
 		expect(key.metrics['Incorrect replies outside correction window']).toBeGreaterThan(0);
-		expect(key.evidence?.[0].rows[0]).toEqual(['Far', 'Poster-v1', 'Edge hit', 'v2', 'v1', '50 ms']);
+		expect(key.evidence?.[0].rows[0]).toEqual(['Far', 'Poster-v1', 'Edge hit', 'v2', 'v1', '53 ms']);
 	});
 });
 

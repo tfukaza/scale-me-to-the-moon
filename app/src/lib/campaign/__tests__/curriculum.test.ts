@@ -132,11 +132,11 @@ describe('Junior customer promises', () => {
 		const purge = measure(mission, { assets: 'CDN + invalidate', regions: 'Two locations' });
 		const versioned = measure(mission, { assets: 'CDN + versioned URLs', regions: 'Two locations' });
 		expect(purge).toMatchObject({ passed: false, metrics: { 'Stale viewer replies': 1, 'Viewer requests offered': 13 } });
-		expect(purge.evidence?.[0].rows).toContainEqual(['Far', 'Poster', 'Edge hit', 'v2', 'v1', '50 ms']);
+		expect(purge.evidence?.[0].rows).toContainEqual(['Far', 'Poster', 'Edge hit', 'v2', 'v1', '53 ms']);
 		expect(versioned).toMatchObject({ passed: true, metrics: {
 			'Viewer replies delivered': 13, 'Stale viewer replies': 0, 'Origin fetches': 5, 'Most origin fetches per location': 3,
 		} });
-		expect(versioned.evidence?.[0].rows).toContainEqual(['Far', 'Poster-v2', 'Edge miss → origin', 'v2', 'v2', '270 ms']);
+		expect(versioned.evidence?.[0].rows).toContainEqual(['Far', 'Poster-v2', 'Edge miss → origin', 'v2', 'v2', '284 ms']);
 		expect(versioned.evidence?.[1].rows).toEqual([['Near', '3'], ['Far', '2']]);
 	});
 

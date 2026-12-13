@@ -7,11 +7,16 @@ import type { Packet, Traffic } from '../game/traffic';
 /** One request and its reply use the same cable installations, with independent FIFO lanes. Every crossing
  * is written to the shared traffic record as one leg of its packet. */
 export class WebTransport {
+	/**
+	 * @param distance how long one crossing of a cable takes for a packet, in ms, on a level that places
+	 * machines or customers far apart. Where it gives nothing, the two ends share a building: 4 ms out, 2 ms back.
+	 */
 	constructor(private readonly graph: Connections, private readonly links: RequestLinks,
-		private readonly traffic?: Traffic) {}
+		private readonly traffic?: Traffic,
+		private readonly distance?: (wire: InstalledHop, packet?: Packet) => number | undefined) {}
 
 	transfer(wire: InstalledHop, at: number, deadline: number, reply = false, packet?: Packet) {
-		const minimum = reply ? 2 : 4;
+		const minimum = this.distance?.(wire, packet) ?? (reply ? 2 : 4);
 		if (at + minimum > deadline || !this.graph.installed(wire)) return null;
 		const end = this.links.send(wire.from, wire.to, at, deadline, reply);
 		if (end === null) return null;

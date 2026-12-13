@@ -15,30 +15,39 @@ export type CacheMeter = { hits: number; misses: number; expired: number; evicte
 export type WriteBuffer = Map<string, BufferedWrite>;
 export type WriteReceipt = { dataset: string; key: number; record: StoredRecord };
 
-/** One machine's processor and counters. Plain data, so it saves and restores with the world. */
-export interface MachineState extends Processor {
+/** One machine's processor and how many requests it turned away this second. Plain data, saved with the run. */
+export interface ServiceState extends Processor {
+	rejections?: { second: number; count: number };
+}
+/** A machine of a publishing floor: its processor, its counters and, for a cache, its copies. */
+export interface MachineState extends ServiceState {
 	processed: number;
 	arrivals: number;
 	incoming: number;
-	rejections?: { second: number; count: number };
 	refusals?: { second: number; count: number };
 	cache: CacheItems;
 	forwarded: number;
 }
 
 /**
- * What the engine's host supplies to the stations: the installed floor, its records, each machine's stored
- * state and where outcomes are reported. It must be a plain object, since the kernel copies its members.
+ * What a model supplies to the stations of any floor: the installed machines and cables, the routes in force
+ * and where outcomes are reported. It must be a plain object, since the kernel copies its members.
  */
-export interface Host extends RequestEquipment {
+export interface Floor extends RequestEquipment {
 	board: Board;
-	records: Records;
-	receipts: Map<string, WriteReceipt>;
-	sharedPublication: boolean;
 	/** The routes in force at `at`, which a fault can make differ from the installed graph. */
 	route(at: number): Connections;
 	/** The next round-robin position at forwarding machine `id`. */
 	cursor(id: string): number;
+	/** Buffered edits that will never reach the database: the cache went down or lost its route. */
+	lost?(cache: string, writes: readonly BufferedWrite[], at: number): void;
+}
+
+/** A floor that serves a publication: its records, write receipts, caches and write buffers. */
+export interface Host extends Floor {
+	records: Records;
+	receipts: Map<string, WriteReceipt>;
+	sharedPublication: boolean;
 	cache(id: string): CacheItems;
 	cacheMeter(id: string): CacheMeter;
 	advanceRecords(at: number): void;
@@ -47,26 +56,27 @@ export interface Host extends RequestEquipment {
 	/** The write buffer of a write-behind cache. Without it, write-behind edits are refused. */
 	writeBuffer?(id: string): WriteBuffer;
 	invalidated?(cache: string, at: number): void;
-	/** Buffered edits that will never reach the database: the cache went down or lost its route. */
-	lost?(cache: string, writes: readonly BufferedWrite[], at: number): void;
 }
 
-/** What a station can reach: everything the host supplies, plus the request path every station sends on. */
-export interface Kernel extends Host {
-	readonly path: RequestPath;
-}
+/** What a station can reach: everything the model supplies, plus the request path every station sends on. */
+export type Kernel<F extends Floor = Host> = F & { readonly path: RequestPath };
 
-/**
- * The capacity a station reserves service on: each machine's processor, the connection pools between callers
- * and databases, and the faults in force. A host that admits requests by its own rules does not supply one.
- */
-export interface Capacity {
+/** What a station reserves a machine's processor on, and the faults in force. */
+export interface Service {
 	readonly faults: Faults;
-	machine(id: string): MachineState;
+	machine(id: string): ServiceState;
 	/** The simulated second the clock is in, for per-second counters. */
 	second(): number;
 	/** The latest a request may begin service before the machine turns it away. */
 	patience(trace: Trace): number;
+}
+
+/**
+ * The capacity of a publishing floor: each machine's processor and the connection pools between callers and
+ * databases. A host that admits requests by its own rules does not supply one.
+ */
+export interface Capacity extends Service {
+	machine(id: string): MachineState;
 	/** The pool machine `caller` keeps to database `db`, at the size and wait its station gives. */
 	pool(caller: string, db: string, shape: { readonly pool: number; readonly waitMs: number }): ConnectionPool;
 	/** Backends of `db` running or queued for a query at `at`, across every pool that reaches it. */

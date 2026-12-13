@@ -1,19 +1,19 @@
 {
 	"edge-ticket": {
-		"Origin": "fail 8bfc58a56d5d23d9",
-		"CDN": "fail a0ac1f9a2b47b562",
-		"CDN + invalidate": "pass 56598428e91b2696",
-		"CDN + versioned URLs": "fail 7aa5c938024fbbb2"
+		"Origin": "fail 7a3b6281ac011be9",
+		"CDN": "fail 9a19558f0c8f9cfd",
+		"CDN + invalidate": "pass 30d4f17c948f044e",
+		"CDN + versioned URLs": "fail c133a323a235d8b7"
 	},
 	"edge-cdn": {
-		"Origin · One location": "fail 4be869b8498435d2",
-		"Origin · Two locations": "fail 8bfc58a56d5d23d9",
-		"CDN · One location": "fail 29cfcec4dfebee43",
-		"CDN · Two locations": "fail 591c11bbc85cfd4b",
-		"CDN + invalidate · One location": "pass 524d40fbf6e717db",
-		"CDN + invalidate · Two locations": "fail dd978c3259cb36c0",
-		"CDN + versioned URLs · One location": "pass 43972dfb077dcc90",
-		"CDN + versioned URLs · Two locations": "pass 4d421af58e5ae4e8"
+		"Origin · One location": "fail cae125da138b7d29",
+		"Origin · Two locations": "fail 7a3b6281ac011be9",
+		"CDN · One location": "fail 26cad9bf062c1dc8",
+		"CDN · Two locations": "fail f762051e2fe3f89b",
+		"CDN + invalidate · One location": "pass 4ef55d206b2fedf1",
+		"CDN + invalidate · Two locations": "fail 1de9643552cb620e",
+		"CDN + versioned URLs · One location": "pass 5e6b487035991a52",
+		"CDN + versioned URLs · Two locations": "pass fa9eee5e34ced763"
 	},
 	"buffer-admission": {
 		"Inline": "fail 1d9288466f60a021",

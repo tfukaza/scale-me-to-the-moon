@@ -1,18 +1,18 @@
 import { RequestPath, type Hop, type WebEvent } from '../../factory/request-path';
 import type { Machine } from '../../factory/topology';
 import type { Trace } from '../../factory/workload';
-import type { Capacity, Host, Kernel } from './kernel';
+import type { Capacity, Floor, Host, Kernel, Service } from './kernel';
 import type { Admission, Message, Station } from './station';
 
 /**
  * Runs requests through the installed machines. Each machine's station says what it does with a request, a
  * reply or a message; this class only carries them there over the shared request path.
  */
-export class Stations {
+export class Stations<F extends Floor = Host, C extends Service = Capacity> {
 	private readonly path: RequestPath;
-	private readonly kernel: Kernel;
+	private readonly kernel: Kernel<F>;
 
-	constructor(host: Host, private readonly stationOf: (node: Machine) => Station) {
+	constructor(host: F, private readonly stationOf: (node: Machine) => Station<Kernel<F>, C>) {
 		this.path = new RequestPath(host, {
 			processed: (trace, node, at, hop) => stationOf(node).serve(trace, node, at, hop, this.kernel),
 			returned: (trace, at, reply, link) => {
@@ -32,7 +32,7 @@ export class Stations {
 	}
 
 	/** Asks the machine's station for service on `capacity`. */
-	admit(trace: Trace, node: Machine, at: number, hop: Hop, capacity: Capacity): Admission {
+	admit(trace: Trace, node: Machine, at: number, hop: Hop, capacity: C): Admission {
 		return this.stationOf(node).admit(trace, node, at, hop, this.kernel, capacity);
 	}
 

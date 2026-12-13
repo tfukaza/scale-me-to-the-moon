@@ -1,3 +1,4 @@
+import { deliveryBoard } from './edge-delivery';
 import type { Board } from '../factory/topology';
 import type { Installation, Installed } from './equipment';
 import type { Experiment } from './experiment';
@@ -74,7 +75,7 @@ const edgeDelivery: BoardBinding = ({ board, paths, settings, recipe }) => {
 	const throughCdn = cdn && paths.downstream(cdn, 'app');
 	const route = assets === 'Origin' ? throughCdn ?? (fiber && paths.downstream(fiber, 'app')) : throughCdn;
 	if (!route) return missingPath(assets === 'Origin' ? 'Connect Public fiber to Node.js, directly or through Cloudflare.' : 'Connect Public fiber to Cloudflare, then connect Cloudflare to Node.js.');
-	return models.staticAssets({ ...settings, assets });
+	return models.staticAssets({ ...settings, assets }, deliveryBoard(board));
 };
 const uploadDelivery: BoardBinding = ({ paths, settings, recipe }) => {
 	const app = paths.receiver('app');
