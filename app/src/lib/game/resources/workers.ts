@@ -26,8 +26,24 @@ export class WorkerSlots<J, Q extends WorkSource<J>> {
 	readonly slots: WorkerSlot<J, Q>[] = [];
 	private workedMs = 0;
 
+	/** Gives machine `node` `count` more slots, numbered on from the ones it has. */
 	add(node: string, sources: readonly Q[], count = 1) {
-		for (let index = 0; index < count; index++) this.slots.push({ node, index, sources, started: 0, due: 0 });
+		let index = 0;
+		for (const slot of this.slots) if (slot.node === node) index++;
+		for (let i = 0; i < count; i++) this.slots.push({ node, index: index++, sources, started: 0, due: 0 });
+	}
+
+	/**
+	 * Takes away the last `count` slots at `at`. Work under way on one is handed to `back`, which decides what
+	 * becomes of it; `slot.due - at` is how much of it was left.
+	 */
+	remove(count: number, at: number, back: (job: J, slot: WorkerSlot<J, Q>, owner: Q) => void) {
+		for (let i = 0; i < count && this.slots.length; i++) {
+			const slot = this.slots.pop()!;
+			if (slot.job === undefined) continue;
+			this.workedMs += Math.min(at, slot.due) - slot.started;
+			back(slot.job, slot, slot.owner!);
+		}
 	}
 
 	/** Frees every slot whose work is due by `at`, in slot order, and hands each piece of work to `done`. */

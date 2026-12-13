@@ -37,7 +37,8 @@ export class BrokerQueue<J extends Delivery> {
 	private readonly dispatcher = new WorkDispatcher();
 	private readonly inFlight = new Set<string | number>();
 
-	constructor(readonly rules: BrokerRules) {}
+	/** The rules may be replaced while the queue runs: the next handout follows the new ones. */
+	constructor(public rules: BrokerRules) {}
 
 	/** How many deliveries wait, counting those waiting out a retry delay. */
 	get depth() {

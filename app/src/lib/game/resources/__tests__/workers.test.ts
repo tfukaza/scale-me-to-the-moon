@@ -86,4 +86,31 @@ describe('WorkerSlots', () => {
 		expect(slots.place(slots.slots, 4, b, jobs, 0, 1000)?.index).toBe(2);
 		expect(slots.place(slots.slots.slice(1), 0, work('c', 1000), jobs, 0, 1000)).toBeUndefined();
 	});
+
+	it('takes slots away from the end, hands back the work under way and keeps what was worked', () => {
+		const jobs = queue(), slots = new WorkerSlots<Work, BrokerQueue<Work>>();
+		slots.add('worker', [jobs], 3);
+		const a = work('a', 4000), b = work('b', 4000);
+		jobs.admit(a);
+		jobs.admit(b);
+		slots.dispatch(0, () => true, job => job.ms);
+		const back: string[] = [];
+		// The third slot is idle and the second is 1.5 s into b.
+		slots.remove(2, 1500, (job, slot, owner) => {
+			back.push(job.kind + ' with ' + (slot.due - 1500) + ' ms left');
+			owner.fail(job, 1500);
+		});
+		expect(back).toEqual(['b with 2500 ms left']);
+		expect(slots.slots.map(slot => slot.job?.kind)).toEqual(['a']);
+		expect(b.state).toBe('waiting');
+		expect(slots.workedBy(1500)).toBe(1500 + 1500);
+	});
+
+	it('numbers added slots on from the ones a machine has', () => {
+		const jobs = queue(), slots = new WorkerSlots<Work, BrokerQueue<Work>>();
+		slots.add('worker', [jobs], 2);
+		slots.add('encoder', [jobs]);
+		slots.add('worker', [jobs], 2);
+		expect(slots.slots.map(slot => slot.node + ' ' + slot.index)).toEqual(['worker 0', 'worker 1', 'encoder 0', 'worker 2', 'worker 3']);
+	});
 });

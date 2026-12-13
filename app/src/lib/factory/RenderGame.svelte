@@ -6,6 +6,8 @@
 	import { measureOpening, openingGoals } from '$lib/factory/benchmark';
 	import { pixelDensity } from '$lib/factory/pixel-density';
 	import GameShell from '$lib/ui/GameShell.svelte';
+	import type { LiveModel } from '$lib/ui/pace-loop';
+	import { jobTiming, PaceClock } from '$lib/game/pace';
 	import MachineBadge from './MachineBadge.svelte';
 	import { onMount, tick as afterUpdate } from 'svelte';
 	import { premiereLeaseLimit, premierePassKey, RenderFarm, type Policy, type RenderCheckpoint } from '$lib/factory/video';
@@ -209,6 +211,7 @@
 		}
 		run = false;
 		farm = new RenderFarm(workers, policy, 1, leasedWorkers);
+		syncClock();
 		rev++;
 		checkpointSaved = false;
 		savedBatch = undefined;
@@ -221,6 +224,23 @@
 		if (guided || farm.finished || !farm.time) reset();
 	}
 
+	const stepMs = jobTiming.interval;
+	const clock = new PaceClock();
+	/** Puts the playhead on the farm's own time, after the farm was replaced or skipped ahead. */
+	const syncClock = () => clock.reset(farm.time * 1000);
+	/** The farm plays quarter-second steps on the shell's loop: a step is played once the playhead has crossed it. */
+	const live: LiveModel = {
+		active: () => run && !lessonPaused && !measuring && !farm.finished,
+		pace: () => jobTiming.pace,
+		traffic: () => undefined,
+		busy: () => true,
+		now: () => farm.time * 1000,
+		advance(target) {
+			while (run && !lessonPaused && !farm.finished && farm.time * 1000 + stepMs <= target) tick();
+			return farm.finished ? farm.time * 1000 : target;
+		},
+		changed() {},
+	};
 	function tick() {
 		farm.policy = policy;
 		farm.step();
@@ -291,6 +311,7 @@
 		const limit = farm.time < 6 ? 6 : Infinity;
 		while (!farm.finished && farm.time < limit) tick();
 		run = false;
+		syncClock();
 	}
 	function* measure(_opener: HTMLButtonElement, recording: RunRecorder) {
 		history = false;
@@ -347,6 +368,7 @@
 		reset();
 		if (restored) {
 			farm = restored;
+			syncClock();
 			checkpointSaved = true;
 			closeSaved = farm.finished;
 			savedBatch = farm.saveBatch();
@@ -355,10 +377,6 @@
 		}
 		attempt ??= savedAttempt;
 		loaded = true;
-		const t = setInterval(() => {
-			for (let i = 0; i < speed && run && !lessonPaused; i++) tick();
-		}, 250);
-		return () => clearInterval(t);
 	});
 </script>
 
@@ -369,7 +387,7 @@
 		firstStep={!workshop && !workers ? 'Open Build, place an FFmpeg worker, and connect the upload intake to it.' : undefined}
 		mode={workshop ? 'New Grad workshop' : scenario.client} {title}
 		state={snap.done ? 'Complete' : run ? 'Simulating' : snap.time ? 'Paused' : 'Ready'}
-		bind:speed bind:paletteOpen bind:running={run}
+		bind:speed bind:paletteOpen bind:running={run} {live} {clock}
 		time={snap.time.toFixed(2) + ' s'} locked={guided || snap.done || !workers}
 		objective="" {measure} measureDisabled={!canRun || !loaded}
 		measureHint="Fast-forward to the six-second festival opening"

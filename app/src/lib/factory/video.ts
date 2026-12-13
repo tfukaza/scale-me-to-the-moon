@@ -1,5 +1,8 @@
 import { canDispatch, fifo, WorkDispatcher, type DispatchPolicy } from '../game/work-queue';
-import { IntervalSystems } from '../game/runtime';
+import { Engine } from '../game/engine/engine';
+import { Wakes } from '../game/engine/wakes';
+import { BrokerQueue, type Delivery } from '../game/resources/broker';
+import { WorkerSlots } from '../game/resources/workers';
 import { CustomerMonitor } from './monitor';
 import { messageHopMs, Traffic } from '../game/traffic';
 
@@ -28,11 +31,32 @@ export interface Job<Worker extends string | number = number> {
 	worker: Worker | null;
 	availableAt?: number;
 }
+/** A render job as the farm's queue holds it. `job` is the reading the floor and the reports show. */
+interface Render extends Delivery { readonly job: Job }
+type FarmEvent = { readonly kind: 'done' | 'round' };
+/** How long one step of the farm's host plays. */
+const stepMs = 250;
+/** How a queue hands out renders under each of the farm's policies. */
+const dispatchOf = (policy: Policy): DispatchPolicy => ({ ...fifo, discipline: policy === 'Arrival order' ? 'fifo' : 'strict',
+	preferred: policy === 'Previews first' ? 'Preview' : 'HD' });
+
+/**
+ * A pool of FFmpeg workers rendering a preview and an HD copy of each uploaded film. The policy and the number
+ * of workers can change while it runs: a change takes effect from the farm's current moment, and a render
+ * whose worker is taken away returns to the queue with the work it has left.
+ */
 export class RenderFarm {
-	private readonly clock = new IntervalSystems(1000);
-	get time() { return this.clock.time; }
+	/**
+	 * A render that ends at a moment is finished by the time the clock stands on it; the free worker's next
+	 * job starts as the clock moves on, so a policy or pool change made at that moment applies to it.
+	 */
+	private readonly engine: Engine<FarmEvent>;
+	private readonly finishes: Wakes;
+	private readonly rounds: Wakes;
+	private readonly queue = new BrokerQueue<Render>({ capacity: Infinity, policy: fifo, ack: 'commit', deliveries: Infinity });
+	private readonly pool = new WorkerSlots<Render, BrokerQueue<Render>>();
+	get time() { return this.engine.now / 1000; }
 	private readonly monitor = new CustomerMonitor();
-	private readonly dispatcher = new WorkDispatcher();
 	openingPolicy?: Policy | 'Mixed policies';
 	readonly policyTimeline: PolicyChange[] = [];
 	get dashboard() {
@@ -51,9 +75,49 @@ export class RenderFarm {
 		public policy: Policy = 'Arrival order',
 		private readonly firstUpload = 1,
 		private readonly leasedWorkers?: number,
+		uploads = 8,
 	) {
-		this.clock.install(() => this.renderJobs(), 'end');
-		enqueueUploads(this.jobs, firstUpload, 8);
+		this.engine = new Engine<FarmEvent>({
+			open: () => undefined,
+			close() {},
+			handle: (at, event) => event.kind === 'done' ? this.finish(at) : this.dispatch(at),
+		}, 7143, { intervalMs: stepMs });
+		this.finishes = new Wakes(at => this.engine.schedule(at, { kind: 'done' }, 'boundary'));
+		this.rounds = new Wakes(at => this.engine.schedule(at, { kind: 'round' }));
+		enqueueUploads(this.jobs, firstUpload, uploads);
+		for (const [index, job] of this.jobs.entries())
+			this.queue.admit({ id: index + 1, kind: job.type, key: job.upload, eligible: 0, attempts: 0, state: 'waiting', job });
+	}
+	/** Renders that end at `at` are done; their workers take new work as the clock moves on. */
+	private finish(at: number) {
+		this.finishes.begin(at);
+		this.pool.finish(at, (render, _slot, queue) => {
+			queue.settle(render);
+			render.job.left = 0;
+			render.job.done = at / 1000;
+			this.rounds.at(at);
+		});
+	}
+	/** Each free worker takes the next render the policy gives it, for as long as that render has left. */
+	private dispatch(at: number) {
+		this.rounds.begin(at);
+		this.pool.dispatch(at, () => true, (render, slot) => {
+			const ms = render.job.left * 1000;
+			render.job.worker = slot.index + 1;
+			this.finishes.at(at + ms);
+			return ms;
+		});
+	}
+	/** Brings the pool and the queue's order in line with the `workers` and `policy` the player has set. */
+	private install(at: number) {
+		const have = this.pool.slots.length;
+		if (this.workers > have) this.pool.add('farm', [this.queue], this.workers - have);
+		else if (this.workers < have) this.pool.remove(have - this.workers, at, (render, slot, queue) => {
+			render.job.left = (slot.due - at) / 1000;
+			render.job.worker = null;
+			queue.fail(render, at);
+		});
+		this.queue.rules = { ...this.queue.rules, policy: dispatchOf(this.policy) };
 	}
 	/** The farm's jobs as packets: waiting at the intake, crossing to a worker, rendering there. Rebuilt per call. */
 	private readonly traffic = new Traffic();
@@ -131,15 +195,10 @@ export class RenderFarm {
 
 	testTraffic(count: 1 | 5) {
 		if (this.workers === 0) return ['No connected render workers.'];
-		const jobs: Job[] = [];
-		enqueueUploads(jobs, 1, count);
-		let time = 0;
-		const dispatcher = new WorkDispatcher();
-		while (jobs.some(job => job.done === null)) {
-			time += 0.25;
-			advanceRenders(jobs, this.workers, this.policy, time, dispatcher);
-		}
-		return jobs.filter(job => job.type === 'Preview').map(job => 'Film ' + job.upload + ' · Preview ready at ' + job.done + ' s');
+		// A quick try on a fresh farm of the same size and policy.
+		const trial = new RenderFarm(this.workers, this.policy, 1, undefined, count);
+		while (!trial.finished) trial.step();
+		return trial.jobs.filter(job => job.type === 'Preview').map(job => 'Film ' + job.upload + ' · Preview ready at ' + job.done + ' s');
 	}
 	openingJobs() {
 		const missedPreviews: number[] = [];
@@ -170,11 +229,16 @@ export class RenderFarm {
 		if (this.policyTimeline.at(-1)?.policy !== this.policy) {
 			this.policyTimeline.push({ at: this.time, policy: this.policy });
 		}
-		this.clock.advance(0.25);
+		const at = this.engine.now;
+		this.install(at);
+		this.rounds.at(at);
+		this.engine.advanceTo(at + stepMs);
+		for (const slot of this.pool.slots) if (slot.job) slot.job.job.left = (slot.due - this.engine.now) / 1000;
+		this.observe();
 	}
 
-	private renderJobs() {
-		advanceRenders(this.jobs, this.workers, this.policy, this.time, this.dispatcher);
+	/** The festival opens at six seconds: what was ready then, and when the last preview caught up. */
+	private observe() {
 		if (this.time === 6) {
 			this.checkpoint = this.counts;
 			this.openingPolicy = this.policyTimeline.length === 1 ? this.policyTimeline[0].policy : 'Mixed policies';
@@ -198,18 +262,12 @@ export function enqueueUploads<Worker extends string | number>(jobs: Job<Worker>
 			jobs.push({ upload, type, duration, left: duration, done: null, worker: null, ...(availableAt === undefined ? {} : { availableAt }) });
 		}
 }
-export function advanceRenders(jobs: Job[], workers: number, policy: Policy, end: number, dispatcher?: WorkDispatcher, dispatch?: DispatchPolicy) {
-	for (const job of jobs)
-		if (job.done === null && job.worker !== null && job.worker > workers) job.worker = null;
-	advanceRenderPool(jobs, Array.from({length: workers}, (_, i) => i + 1), policy, end - 0.25, end, dispatcher, dispatch);
-}
-
+/** The render pool of the Sandbox and the Everything Floor, which keep their jobs in their own saved state. */
 export function advanceRenderPool<Worker extends string | number>(
 	jobs: Job<Worker>[], workers: readonly Worker[], policy: Policy, start: number, end: number,
 	dispatcher = new WorkDispatcher(), override?: DispatchPolicy,
 ) {
-	const dispatch: DispatchPolicy = override ?? { ...fifo, discipline: policy === 'Arrival order' ? 'fifo' : 'strict',
-		preferred: policy === 'Previews first' ? 'Preview' : 'HD' };
+	const dispatch: DispatchPolicy = override ?? dispatchOf(policy);
 	const active = new Set<number>();
 	let now = start;
 	while (now < end) {

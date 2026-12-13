@@ -34,3 +34,44 @@ it('attributes mixed schedules to the applied policies without overwriting the o
 	while (timed.time < 6) timed.step();
 	expect(timed.checkpoint).toEqual({ previews: 8, hd: 1 });
 });
+
+it('returns a render to the queue with the work it has left when its worker is taken away', () => {
+	const farm = new RenderFarm(2, 'HD first');
+	for (let i = 0; i < 6; i++) farm.step();
+	// 1.5 s in, both workers are on HD copies with 2.5 s left.
+	expect(farm.jobs.filter(job => job.worker !== null).map(job => [job.upload, job.type, job.left, job.worker]))
+		.toEqual([[1, 'HD', 2.5, 1], [2, 'HD', 2.5, 2]]);
+	farm.workers = 1;
+	farm.step();
+	const second = farm.jobs.find(job => job.upload === 2 && job.type === 'HD')!;
+	expect(second).toMatchObject({ worker: null, left: 2.5, done: null });
+	farm.workers = 2;
+	farm.step();
+	// The new worker picks the interrupted copy up where it stopped.
+	expect(second).toMatchObject({ worker: 2, left: 2.25 });
+	while (second.done === null) farm.step();
+	expect(second.done).toBe(1.75 + 2.5);
+});
+
+it('plays the same batch whether a design is run live or replayed from its saved changes', () => {
+	const farm = new RenderFarm(2, 'Arrival order', 5, 3);
+	while (farm.time < 3) farm.step();
+	farm.policy = 'Previews first';
+	while (farm.time < 9.5) farm.step();
+	const replay = RenderFarm.restoreBatch(farm.saveBatch())!;
+	expect(replay.jobs).toEqual(farm.jobs);
+	expect(replay.checkpoint).toEqual(farm.checkpoint);
+	while (!farm.finished) farm.step();
+	expect(replay.batchFinishAt()).toBe(farm.time);
+});
+
+it('tries a few films on a fresh farm of the same size and policy', () => {
+	const farm = new RenderFarm(2, 'Previews first');
+	for (let i = 0; i < 9; i++) farm.step();
+	expect(farm.testTraffic(5)).toEqual([
+		'Film 1 · Preview ready at 1 s', 'Film 2 · Preview ready at 1 s', 'Film 3 · Preview ready at 2 s',
+		'Film 4 · Preview ready at 2 s', 'Film 5 · Preview ready at 3 s',
+	]);
+	expect(new RenderFarm(0).testTraffic(1)).toEqual(['No connected render workers.']);
+});
+

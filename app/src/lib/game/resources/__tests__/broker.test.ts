@@ -128,4 +128,14 @@ describe('BrokerQueue', () => {
 		expect(second.state).toBe('waiting');
 		expect(third.state).toBe('waiting');
 	});
+
+	it('follows new rules from the next handout when they are replaced while it runs', () => {
+		const queue = new BrokerQueue(rules());
+		const preview = job('Preview'), first = job('HD'), second = job('HD');
+		for (const waiting of [first, preview, second]) queue.admit(waiting);
+		expect(queue.take(0)).toBe(first);
+		queue.rules = { ...queue.rules, policy: { ...fifo, discipline: 'strict', preferred: 'Preview' } };
+		expect(queue.take(0)).toBe(preview);
+		expect(queue.take(0)).toBe(second);
+	});
 });
