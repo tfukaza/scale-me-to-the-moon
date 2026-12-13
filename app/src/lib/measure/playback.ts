@@ -1,4 +1,4 @@
-import { beginMeasureMusic, setMeasureTempo } from '$lib/audio/mixer';
+import { beginMeasureMusic } from '$lib/audio/mixer';
 import { playCue } from '$lib/audio/cues';
 import { RunRecorder, type MeasureSample } from './run';
 
@@ -11,7 +11,6 @@ export class MeasurePlayback<F extends MeasureSample> {
 	private timer?: ReturnType<typeof setTimeout>;
 	private pace: Pace = defaultMeasurePace;
 	private frame?: F;
-	private lingerUntil = 0;
 	private nextAlarm = 0;
 	private closed = false;
 	private readonly restoreMusic = beginMeasureMusic();
@@ -21,8 +20,6 @@ export class MeasurePlayback<F extends MeasureSample> {
 	start(paused = false) { if (paused) this.pace = 'Paused'; else this.advance(false); }
 	setPace(pace: Pace) {
 		this.pace = pace;
-		this.lingerUntil = 0;
-		setMeasureTempo(1);
 		clearTimeout(this.timer);
 		if (pace !== 'Paused') { if (this.frame) this.schedule(); else this.advance(false); }
 	}
@@ -52,7 +49,6 @@ export class MeasurePlayback<F extends MeasureSample> {
 						this.nextAlarm = performance.now() + 1500;
 						const cue = frame.events?.some(e => e.critical && e.kind === 'device') ? 'fault' : 'alarm';
 						playCue(cue);
-						if (typeof this.pace === 'number' && this.pace > 1) this.lingerUntil = performance.now() + 1500;
 					} else if (frame.events?.some(e => e.kind === 'recovery')) playCue('online');
 					this.render(frame, critical);
 				} else if (performance.now() >= deadline) {
@@ -67,13 +63,8 @@ export class MeasurePlayback<F extends MeasureSample> {
 		const frame = this.frame;
 		if (!frame || this.closed) return;
 		const speed = typeof this.pace === 'number' ? Math.max(this.pace, 0.01) : 1;
-		// After an alarm, a fast run briefly drops back to real time so the player can see it.
-		const slow = this.lingerUntil > performance.now() && speed > 1;
-		setMeasureTempo(slow ? 0.72 : 1);
-		const seconds = frame.stepSeconds ?? 1;
-		const realTime = seconds * 1000;
-		const delay = frame.unit === 'cases' ? 0 : slow ? realTime : realTime / speed;
-		const settling = frame.unit !== 'cases' && frame.elapsed >= frame.total && slow ? this.lingerUntil - performance.now() : 0;
-		this.timer = setTimeout(() => this.advance(false), Math.max(delay, settling));
+		// An alarm sounds its cue but never slows the run: the player chose this speed.
+		const delay = frame.unit === 'cases' ? 0 : (frame.stepSeconds ?? 1) * 1000 / speed;
+		this.timer = setTimeout(() => this.advance(false), delay);
 	}
 }

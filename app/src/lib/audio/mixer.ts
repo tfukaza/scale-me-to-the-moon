@@ -68,7 +68,6 @@ async function startMusic() {
 		const source = ctx.createBufferSource();
 		source.buffer = buffer;
 		source.loop = true;
-		source.playbackRate.value = requested === 'measure' ? tempo : 1;
 		const gain = ctx.createGain();
 		gain.gain.setValueAtTime(0, ctx.currentTime);
 		gain.gain.linearRampToValueAtTime(0.32, ctx.currentTime + 0.12);
@@ -82,12 +81,10 @@ async function startMusic() {
 }
 
 let measuring = false;
-let tempo = 1;
 let generation = 0;
 export function beginMeasureMusic() {
 	const id = ++generation;
 	measuring = true;
-	tempo = 1;
 	stopMusic();
 	void startMusic();
 	return () => {
@@ -96,11 +93,6 @@ export function beginMeasureMusic() {
 		stopMusic();
 		void startMusic();
 	};
-}
-export function setMeasureTempo(rate: number) {
-	if (tempo === rate) return;
-	tempo = rate;
-	if (music?.track === 'measure') music.source.playbackRate.setTargetAtTime(rate, music.source.context.currentTime, 0.1);
 }
 
 export function setMusicTrack(next: MusicTrack) {

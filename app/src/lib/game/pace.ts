@@ -13,10 +13,11 @@ export interface Timing {
 }
 
 /**
- * Web models step in 50 ms slices and play slowly enough to follow one request: an app's 11 ms of work takes
- * about 180 ms on screen at 1×. 64× is the old pace of one simulated second every 250 ms.
+ * Web models step in 50 ms slices and play slowly enough to follow one request from machine to machine. At 1×
+ * a request takes about a quarter of a second to cross a cable (4 ms), an app's 11 ms of work takes 0.7 s and a
+ * 33 ms database query takes 2 s. 64× is real time; 256× is one simulated second every 250 ms.
  */
-export const webTiming: Timing = { interval: 50, pace: 1 / 16, speeds: [1, 4, 16, 64] };
+export const webTiming: Timing = { interval: 50, pace: 1 / 64, speeds: [1, 4, 16, 64, 256] };
 
 /** Jobs run for whole seconds on workers, so job models play one simulated ms per real ms. */
 export const jobTiming: Timing = { interval: 250, pace: 1, speeds: [1, 2, 4] };

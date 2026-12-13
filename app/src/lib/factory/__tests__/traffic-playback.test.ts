@@ -1,30 +1,54 @@
 import { describe, expect, it } from 'vitest';
 import { Traffic } from '../../game/traffic';
-import { dotsPerMachine, TrafficPlayback, type DotStyle, type PlaybackFrame } from '../traffic-playback';
+import { dotsPerCable, dotsPerMachine, glowAlpha, minCrossMs, TrafficPlayback, type DotStyle, type PlaybackFrame } from '../traffic-playback';
 
 const routes = [{ id: 'app>db', pts: [{ x: 0, y: 0 }, { x: 100, y: 0 }], length: 100, down: false }];
 const nodes = [{ id: 'app', x: 0, y: 0 }, { id: 'db', x: 100, y: 0 }];
-function paint(traffic: Traffic, playhead: number, previous = playhead, still = false) {
+/** Paints one frame. Pass the same `playback` and a `realNow` to play frames in sequence at a known speed. */
+function paint(traffic: Traffic, playhead: number, previous = playhead, still = false, playback = new TrafficPlayback(), realNow = 0) {
 	const streaks: number[] = [], dots: { x: number; style: DotStyle }[] = [], more: number[] = [];
-	const frame: PlaybackFrame = { routes, nodes, traffic, playhead, previous, scale: 1, still };
-	new TrafficPlayback().paint(frame, {
-		streak: (_points, count) => streaks.push(count),
+	const frame: PlaybackFrame = { routes, nodes, traffic, playhead, previous, scale: 1, still, realNow };
+	playback.paint(frame, {
+		streak: (_points, _count, style) => streaks.push(style.alpha),
 		dot: (x, _y, style) => dots.push({ x, style }),
 		more: (_x, _y, count) => more.push(count),
 	});
 	return { streaks, dots, more };
 }
+/** A playback that has watched simulated time run at `rate` simulated ms per real ms up to `playhead`. */
+function playing(traffic: Traffic, playhead: number, rate = 1) {
+	const playback = new TrafficPlayback();
+	paint(traffic, playhead - 100 * rate, undefined, false, playback, playhead / rate - 100);
+	return playback;
+}
 const read = (id: number) => ({ id, kind: 'read' as const });
 
 describe('TrafficPlayback', () => {
-	it('draws a crossing leg as a streak and the machine stay as a dot', () => {
+	it('draws a crossing leg as a dot travelling along the cable, then as a dot at the machine', () => {
 		const t = new Traffic();
 		t.leg(read(1), 'app', 'db', 0, 10);
 		t.stay(read(1), 'db', 10, 10, 50);
-		expect(paint(t, 5).streaks.length).toBe(1);
-		expect(paint(t, 5).dots).toHaveLength(0);
+		expect(paint(t, 5)).toMatchObject({ dots: [{ x: 50, style: 'request' }], streaks: [] });
 		expect(paint(t, 20).dots).toEqual([{ x: 100, style: 'request' }]);
 		expect(paint(t, 60).dots).toHaveLength(0);
+	});
+
+	it('runs a reply back from the far end of its cable', () => {
+		const t = new Traffic();
+		t.leg(read(1), 'app', 'db', 0, 10, true);
+		expect(paint(t, 2.5).dots).toEqual([{ x: 75, style: 'reply' }]);
+	});
+
+	it('stretches a crossing too quick to see and lands the packet on its machine afterwards', () => {
+		const t = new Traffic();
+		t.leg(read(1), 'app', 'db', 1000, 1004);
+		t.stay(read(1), 'db', 1004, 1004, 5000);
+		// Simulated time plays at one ms per real ms, so the 4 ms hop is drawn over `minCrossMs`.
+		const playback = playing(t, 1000);
+		const half = 1000 + minCrossMs / 2;
+		expect(paint(t, half, undefined, false, playback, half).dots).toEqual([{ x: 50, style: 'request' }]);
+		const landed = 1000 + minCrossMs + 1;
+		expect(paint(t, landed, undefined, false, playback, landed).dots).toEqual([{ x: 100, style: 'request' }]);
 	});
 
 	it('shows queued packets dimmed behind the one in service, capped with a count', () => {
@@ -51,11 +75,24 @@ describe('TrafficPlayback', () => {
 		expect(paint(quick, 10, 0).dots).toEqual([{ x: 100, style: 'request' }]);
 	});
 
-	it('merges legs crossed between frames into one streak per cable, and none in reduced motion', () => {
+	it('lights a busy cable with one dim glow instead of drawing every packet', () => {
 		const t = new Traffic();
-		for (let i = 0; i < 5; i++) t.leg(read(i), 'app', 'db', 100 + i, 104 + i);
-		expect(paint(t, 1000, 0).streaks.length).toBe(1);
-		expect(paint(t, 102, 102, true).streaks.length).toBe(0);
+		for (let i = 0; i < 60; i++) t.leg(read(i), 'app', 'db', 900 + i, 904 + i);
+		const busy = paint(t, 1000, undefined, false, playing(t, 1000), 1000);
+		expect(busy.streaks).toEqual([glowAlpha]);
+		expect(busy.dots).toHaveLength(0);
+		expect(paint(t, 1000, undefined, true, playing(t, 1000), 1000).streaks).toHaveLength(0);
+	});
+
+	it('thins the dots on a fairly busy cable and leaves a quiet one dark', () => {
+		const t = new Traffic();
+		for (let i = 0; i < 4 * dotsPerCable; i++) t.leg(read(i), 'app', 'db', 0, 1000);
+		const dots = paint(t, 500).dots.length;
+		expect(dots).toBeGreaterThan(0);
+		expect(dots).toBeLessThan(2 * dotsPerCable);
+		const quiet = new Traffic();
+		quiet.leg(read(1), 'app', 'db', 990, 994);
+		expect(paint(quiet, 1000, undefined, false, playing(quiet, 1000), 1000).streaks).toHaveLength(0);
 	});
 
 	it('finds busy machines near the playhead', () => {

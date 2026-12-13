@@ -1,8 +1,10 @@
 <script lang="ts">
 	import { TrafficPlayback, type SlotRow } from './traffic-playback';
 	import type { TrafficView } from '../game/traffic';
-	/** Simulated ms a machine keeps its busy animation after a packet leaves it. */
+	/** Simulated ms a machine keeps its busy animation after a packet leaves it, when the host has no playhead. */
 	const busyWindowMs = 300;
+	/** With a playhead, the busy animation lingers this many frames of simulated time: about a quarter second. */
+	const busyFrames = 15;
 	import { cableColors } from './cable-colors';
 	import { cablesUnder, dropSummary, linksAfterDrop, type CableDrop } from './cable-drop';
 	import { cableDropTarget } from './cable-target';
@@ -186,8 +188,11 @@
 	const nodes = $derived.by(() => {
 		revision;
 		const busy = new Set<string>();
-		// A machine is busy while a packet is on it or moving to or from it at the playhead.
-		if (sim.traffic) TrafficPlayback.busy(sim.traffic, (clock ?? sim.clock)?.playhead ?? sim.traffic.now, busyWindowMs, busy);
+		// A machine is busy while a packet is on it or moving to or from it at the playhead. The linger is measured
+		// in real time, so a slow floor does not keep a machine working long after its packet has left.
+		const shown = clock ?? sim.clock;
+		if (sim.traffic) TrafficPlayback.busy(sim.traffic, shown?.playhead ?? sim.traffic.now,
+			shown ? busyFrames * (shown.playhead - shown.previous) : busyWindowMs, busy);
 		else for (const [from, to] of board.links) {
 			const id = from + '>' + to;
 			if ((sim.flow.get(id) ?? 0) > 0 || (sim.replyFlow.get(id) ?? 0) > 0) {

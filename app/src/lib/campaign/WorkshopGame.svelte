@@ -290,7 +290,8 @@
 	});
 	const clock = $derived.by(() => {
 		revision;
-		return (Math.min(pace.playhead, practice?.time ?? 0) / 1000).toFixed(2) + ' s';
+		// Slow web levels advance a few simulated ms per real second, so their clock shows milliseconds.
+		return (Math.min(pace.playhead, practice?.time ?? 0) / 1000).toFixed((practice?.pace ?? 1) < 0.1 ? 3 : 2) + ' s';
 	});
 	function cableNote(a: string, b: string) {
 		const from = board.nodes.find((n) => n.id === a);

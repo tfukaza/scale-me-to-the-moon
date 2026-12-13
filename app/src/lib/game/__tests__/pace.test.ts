@@ -33,9 +33,10 @@ describe('PaceClock', () => {
 		expect([clock.previous, clock.playhead]).toEqual([5, 5]);
 	});
 
-	it('keeps 64× at the old whole-second pace for web levels', () => {
-		expect(webTiming.pace * 64 * 250).toBe(1000);
-		expect(webTiming.speeds).toEqual([1, 4, 16, 64]);
+	it('plays web levels in real time at 64× and a simulated second per 250 ms at 256×', () => {
+		expect(webTiming.pace * 64).toBe(1);
+		expect(webTiming.pace * 256 * 250).toBe(1000);
+		expect(webTiming.speeds).toEqual([1, 4, 16, 64, 256]);
 		expect(jobTiming.pace).toBe(1);
 	});
 
