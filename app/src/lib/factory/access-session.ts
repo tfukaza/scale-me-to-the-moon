@@ -1,6 +1,6 @@
-import { IntervalSystems } from '../game/runtime';
-import { messageHopMs, Traffic } from '../game/traffic';
-import { evaluateAccess, type AccessDecision } from './access';
+import { Engine } from '../game/engine/engine';
+import { messageHopMs } from '../game/traffic';
+import { evaluateAccess, type AccessDecision } from '../game/resources/policy';
 import type { AccessRequest, AccessScenario, AccessSettings } from './access-scenarios';
 import { CustomerMonitor } from './monitor';
 
@@ -30,8 +30,10 @@ interface PolicyCheck {
 
 export class AccessSession {
 	readonly settings: AccessSettings;
+	/** The session's clock. Each second closes by answering the requests authored for that moment. */
+	private readonly engine: Engine<never>;
 	/** Every request as it crosses the floor. */
-	readonly traffic = new Traffic();
+	get traffic() { return this.engine.traffic; }
 	get flow() { return this.traffic.flow; }
 	get replyFlow() { return this.traffic.replyFlow; }
 	/** The machines the request being executed calls from the edge, in order. */
@@ -49,14 +51,17 @@ export class AccessSession {
 	private correct = 0;
 	private releases = 0;
 	private unwantedWrites = 0;
-	private readonly clock = new IntervalSystems(1000);
-	get time() { return this.clock.time; }
+	get time() { return this.engine.now / 1000; }
 
 	constructor(readonly scenario: AccessScenario, settings = scenario.defaults) {
-		this.clock.install(() => this.receive(), 'end');
 		this.settings = { ...settings };
 		for (const resource of scenario.resources) this.values.set(resource.id, resource.value);
 		this.duration = scenario.requests.at(-1)!.at + 1;
+		this.engine = new Engine<never>({
+			open: () => undefined,
+			close: () => this.receive(),
+			handle() {},
+		}, 7143, { durationMs: this.duration * 1000 });
 	}
 
 	get done() {
@@ -82,13 +87,12 @@ export class AccessSession {
 	}
 
 	private advance() {
-		this.clock.advance(1);
+		this.engine.advanceTo(this.engine.now + 1000);
 	}
 
 	private receive() {
 		while (this.scenario.requests[this.next]?.at === this.time)
 			this.execute(this.scenario.requests[this.next++]);
-		this.traffic.advance(this.time * 1000);
 		this.traffic.roll();
 	}
 

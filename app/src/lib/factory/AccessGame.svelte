@@ -5,11 +5,13 @@
 	import ResultConfetti from '$lib/factory/ResultConfetti.svelte';
 	import { finishRun } from '$lib/factory/finish-run';
 	import { measureAccess, accessGoals } from './benchmark';
-	import { onMount, tick, untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { accessBoard } from './access-board';
 	import { accessRuleLabels, accessWinKey, type AccessScenario, type AccessSettings } from './access-scenarios';
 	import { accessDecisionLabels, AccessSession } from './access-session';
 	import GameShell from '$lib/ui/GameShell.svelte';
+	import type { LiveModel } from '$lib/ui/pace-loop';
+	import { PaceClock } from '$lib/game/pace';
 	import MapView from './Map.svelte';
 	import PixelIcon from './PixelIcon.svelte';
 	import WorkloadVisuals from './WorkloadVisuals.svelte';
@@ -106,6 +108,7 @@
 	function restart() {
 
 		session = new AccessSession(scenario, rules);
+		pace.reset();
 		receipt = undefined;
 		recordFrame();
 	}
@@ -121,8 +124,33 @@
 		if (frame.done) return;
 		running = false;
 		session.tick();
+		pace.reset(session.time * 1000);
 		recordFrame();
 	}
+	/** One simulated second takes this long at 1×. */
+	const secondMs = 700;
+	const pace = new PaceClock();
+	/**
+	 * The session answers a second's requests as the playhead reaches that second, and the floor then plays
+	 * them across the second that follows.
+	 */
+	const live: LiveModel = {
+		active: () => running && !session.done,
+		pace: () => 1000 / secondMs,
+		traffic: () => session.traffic,
+		busy: () => true,
+		now: () => session.time * 1000,
+		advance(target) {
+			let stepped = false;
+			while (running && !session.done && (session.time + 1) * 1000 <= target) {
+				session.tick();
+				stepped = true;
+			}
+			if (stepped) recordFrame();
+			return session.done ? session.time * 1000 : target;
+		},
+		changed() {},
+	};
 	function* measure(_opener: HTMLButtonElement, recording: RunRecorder) {
 		const offset = recording.log.seed % 4;
 		const trial = new AccessSession({ ...scenario, requests: scenario.requests.map(r => ({ ...r, at: r.at + offset })) }, rules);
@@ -137,14 +165,6 @@
 		recordFrame(recording.log);
 		active = 'Results';
 	}
-	onMount(() => {
-		const timer = setInterval(() => {
-			if (!running) return;
-			for (let i = 0; i < speed && !session.done; i++) session.tick();
-			recordFrame();
-		}, 700);
-		return () => clearInterval(timer);
-	});
 	let map = $state<MapView>();
 </script>
 
@@ -158,7 +178,7 @@
 		objective={catalogEntry?.winCondition ?? scenario.promise} {measure} measureHint="Replay every request with the current policy"
 		onMeasureStart={() => { active = ''; selected = ''; receipt = undefined; }}
 		bind:running
-		bind:speed
+		bind:speed {live} clock={pace} measureClock={() => session.time * 1000}
 		time={frame.time + ' / ' + session.duration + ' s'}
 		views={views}
 		bind:active
@@ -179,7 +199,7 @@
 	</GameShell>
 	<main class="access-workspace">
 		<MapView bind:this={map} dockCamera
-			{board} sim={scene} {revision} paused={!running} {speed} placing={null}
+			{board} sim={scene} {revision} clock={pace} paused={!running} {speed} placing={null}
 			editable={false} followSelection={false} schematic
 			inspect={(n) => {
 				selected = n.id;

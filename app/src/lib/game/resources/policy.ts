@@ -18,7 +18,10 @@ export type AccessRule =
 
 export type AccessDecision = 'allowed' | 'sign-in-required' | 'reauthentication-required' | 'forbidden';
 
-/** Decide access to one operation on one resource. Roles and identity must come from the verified caller. */
+/**
+ * The one policy check of the game: decide access to one operation on one resource. Roles and identity must
+ * come from the verified caller. Every level that guards a resource states its rule as data and asks here.
+ */
 export function evaluateAccess(
 	rule: AccessRule,
 	identity: AccessIdentity,

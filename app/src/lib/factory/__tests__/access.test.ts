@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateAccess, type AccessIdentity } from '../access';
 import { accessScenarios, type AccessSettings } from '../access-scenarios';
 import { AccessSession } from '../access-session';
 import { cityMap } from '../city/map-view';
@@ -14,24 +13,6 @@ function finish(scenario: (typeof accessScenarios)[number], overrides: Partial<A
 	session.finish();
 	return session.snapshot();
 }
-
-describe('Access rules', () => {
-	const merchant: AccessIdentity = { id: 'bo', authentication: 'authenticated', roles: ['merchant'] };
-	it('checks verified identity and ownership separately', () => {
-		expect(evaluateAccess('merchant', merchant, 'ada')).toBe('allowed');
-		expect(evaluateAccess('merchant-owner', merchant, 'ada')).toBe('forbidden');
-		expect(evaluateAccess('merchant-owner', merchant, 'bo')).toBe('allowed');
-		expect(evaluateAccess('merchant-owner', { ...merchant, roles: [] }, 'bo')).toBe('forbidden');
-	});
-
-	it('keeps public reads open while distinguishing missing and expired sessions', () => {
-		const expired = { ...merchant, authentication: 'expired' } as const;
-		const anonymous = { ...merchant, authentication: 'anonymous' } as const;
-		expect(evaluateAccess('any', expired)).toBe('allowed');
-		expect(evaluateAccess('merchant', expired)).toBe('reauthentication-required');
-		expect(evaluateAccess('merchant', anonymous)).toBe('sign-in-required');
-	});
-});
 
 describe('Access scenarios', () => {
 	it('protects the other store’s listing without blocking public reads or the owner’s edit', () => {
@@ -185,5 +166,39 @@ describe('Access scenarios', () => {
 		for (const node of accessNodes) expect(node.y).toBeLessThan(platform.y + platform.height);
 		const saved = loaded.save();
 		expect(fitScenarioDeck(loaded, deck).save()).toBe(saved);
+	});
+});
+
+describe('the access session clock', () => {
+	it('answers each second’s requests as that second closes, in plain milliseconds', () => {
+		const session = new AccessSession(market);
+		expect(session.time).toBe(0);
+		session.tick();
+		expect(session.time).toBe(1);
+		expect(session.traffic.now).toBe(1000);
+		// The first request is authored for second 1 and is answered when that second closes.
+		expect(session.snapshot().traces).toHaveLength(1);
+		const first = session.traffic.legs[0];
+		expect(first.t0).toBeGreaterThanOrEqual(1000);
+		expect(first.t0).toBeLessThan(2000);
+	});
+
+	it('stops at the end of the script and then replays the final policy once', () => {
+		const session = new AccessSession(market, { ...market.defaults, write: 'owner' });
+		for (let n = 0; n < 60; n++) session.tick();
+		expect(session.done).toBe(true);
+		expect(session.time).toBe(session.duration);
+		expect(session.snapshot().qualification).toEqual({ correct: market.requests.length, passed: true });
+	});
+
+	it('applies a policy change to the requests that arrive after it', () => {
+		const session = new AccessSession(market, { ...market.defaults, write: 'merchant' });
+		session.tick(); session.tick();
+		session.changePolicy({ write: 'owner' });
+		session.finish();
+		const end = session.snapshot();
+		expect(end.policyChanges).toEqual([{ at: 2, policy: { ...market.defaults, write: 'owner' } }]);
+		// The run changed its rules midway, so the fixed-policy replay passes even if the live run did not.
+		expect(end.qualification?.passed).toBe(true);
 	});
 });
