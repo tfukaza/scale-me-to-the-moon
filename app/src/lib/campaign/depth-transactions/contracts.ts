@@ -23,38 +23,38 @@ function bids(board: Installation, phase: 'race' | 'rush' | 'closing'): Simulati
 	const paths = new InstalledGraph(board);
 	const app = paths.receiver('app');
 	const db = app && paths.downstream(app, 'db');
-	const component = app && db ? models.field({ scenario: 'auction-night', bidPhase: phase,
+	const model = app && db ? models.field({ scenario: 'auction-night', bidPhase: phase,
 		wave: phase === 'race' ? '0' : '1', checkBudget: '23', check: db.settings.check ?? 'Server read',
 		queue: phase === 'race' ? 'Independent servers' : app.settings.queue ?? 'Independent servers',
 		closing: phase === 'closing' ? (db.settings.closing ?? 'Any time') : 'Any time' })
 		: missingPath('The bidder received no reply. Connect the public application to the PostgreSQL bid book.');
-	return { component, duration: phase === 'race' ? 5000 : phase === 'rush' ? 6000 : 7500, interval: 50 };
+	return { model, duration: phase === 'race' ? 5000 : phase === 'rush' ? 6000 : 7500, interval: 50 };
 }
 export const transactionContracts: Readonly<Partial<Record<string, Contract>>> = {
 	'firewall-rules': {
 		title: 'Opening day',
 		objective: 'Copernicus Market opens to the public. Guests must load the catalog at /catalog through every way in from the internet, and no guest may reach the staff payouts page at /staff/payouts.',
 		targets: publicAccess, observations: ['Public paths tested', 'Incorrect responses'],
-		prepare: board => ({ component: market(board, false), interval: 500, duration: 1500, pace: webTiming.pace, speeds: webTiming.speeds }),
+		prepare: board => ({ model: market(board, false), interval: 500, duration: 1500, pace: webTiming.pace, speeds: webTiming.speeds }),
 	},
 	'market-day-policy': {
 		title: 'A listing changes hands',
 		objective: 'Ada sells her Moon mug listing to Bo, then tries to sabotage it with a withdraw request timed to land just after the sale. Once the sale is saved, only Bo may change the listing. Guests must keep seeing the current version, and the staff page stays private.',
 		targets: [...publicAccess, maximum('Former owner edits saved', 0), minimum('New owner edits saved (%)', 100), minimum('Correct listing reads (%)', 100)],
 		observations: ['Incorrect responses'],
-		prepare: board => ({ component: market(board, true), interval: 500, duration: 4500, pace: webTiming.pace, speeds: webTiming.speeds }),
+		prepare: board => ({ model: market(board, true), interval: 500, duration: 4500, pace: webTiming.pace, speeds: webTiming.speeds }),
 	},
 	'worker-ack': {
 		title: 'Recover changes after a worker exits',
 		objective: 'Six customers submitted account changes. One Celery process exits before writing and another exits after PostgreSQL commits. Give every customer one durable change and settle every message within 12 seconds, even when the retry lands on another process.',
 		targets: settled, observations: recoveryMetrics,
-		prepare: board => ({ component: recoverWrites(board, false), interval: 1000, duration: 13000, pace: jobTiming.pace }),
+		prepare: board => ({ model: recoverWrites(board, false), interval: 1000, duration: 13000, pace: jobTiming.pace }),
 	},
 	'dead-letters': {
 		title: 'Recover a shard and isolate a bad job',
 		objective: 'The same six changes now share consumers with a malformed job. One customer’s shard returns at 6 seconds. Recover all valid work exactly once and move the malformed job to quarantine by 12 seconds.',
 		targets: [...settled, maximum('Valid jobs quarantined', 0), minimum('Malformed job quarantined', 1)],
-		observations: recoveryMetrics, prepare: board => ({ component: recoverWrites(board, true), interval: 1000, duration: 13000, pace: jobTiming.pace }),
+		observations: recoveryMetrics, prepare: board => ({ model: recoverWrites(board, true), interval: 1000, duration: 13000, pace: jobTiming.pace }),
 	},
 	'auction-night-check': {
 		title: 'Two bidders, one winning record',

@@ -300,10 +300,4 @@ describe('requests and jobs in the cluster', () => {
 		expect(cluster.snapshot()).toMatchObject({ time: 60, done: true });
 	});
 
-	it('answers practice traffic without sending it through the cluster', () => {
-		const cluster = started();
-		expect(cluster.testTraffic('Web visitor', 5)).toEqual(['5/5 requests served']);
-		expect(cluster.testTraffic('Render client', 5)).toEqual(['1/5 jobs finished in the first second']);
-		expect(cluster.snapshot()).toMatchObject({ webTotal: 0, jobs: 0, jobsDone: 0 });
-	});
 });

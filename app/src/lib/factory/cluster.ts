@@ -406,19 +406,6 @@ export class ClusterTrial {
 		if (this.started) this.engine.advanceTo(ms);
 	}
 
-	/** What a few practice requests would meet right now. Practice sends nothing through the cluster. */
-	testTraffic(role: string, count: 1 | 5) {
-		if (role === 'Web visitor') {
-			const ready = this.deployments.web.pods.some((pod) => pod.phase === 'ready');
-			return [(ready ? count : 0) + '/' + count + ' requests served'];
-		}
-		let free = 0;
-		for (const pod of this.deployments.render.pods) if (pod.phase === 'ready') free++;
-		// Jobs already in the cluster are ahead of the practice ones.
-		const finished = Math.max(0, Math.min(count, free - this.renders.jobs.length));
-		return [finished + '/' + count + ' jobs finished in the first second'];
-	}
-
 	/** Second `index` begins: its visitors arrive evenly across it, and its uploads join the render queue. */
 	private serveWorkloads(index: number) {
 		const start = index * second, demand = this.demand = demandAt(index), traffic = this.traffic;

@@ -12,16 +12,15 @@ export function liveOutagePlan(drill: Drill, board: Installation, seed: number):
 	let results: DrillResult[] = [];
 	let qualified = 0;
 	if (!cases.visible)
-		return { component: missingPath('Wire Public fiber through NGINX, Node.js, and PostgreSQL to test app outages.'), interval: 1000, duration: 1000 };
-	return { interval: webInterval, pace: webPace, speeds: webSpeeds, duration: finishAt * 1000, component: {
-		step(time) {
-			cases.step(time);
+		return { model: missingPath('Wire Public fiber through NGINX, Node.js, and PostgreSQL to test app outages.'), interval: 1000, duration: 1000 };
+	return { interval: webInterval, pace: webPace, speeds: webSpeeds, duration: finishAt * 1000, model: {
+		advanceTo(ms) {
+			cases.advanceTo(ms);
 			if (cases.done) {
 				results = trials.map(trial => trial.snapshot()).sort((a, b) => a.rate - b.rate || a.allRate - b.allRate);
 				qualified = results.filter(result => result.passed).length;
 			}
 		},
-		apply() {},
 		events: () => cases.events(),
 		floor: () => cases.floor(board),
 		metrics: () => ({

@@ -1,5 +1,6 @@
 import { defaultSimulationSeed, startSimulation, type SimulationProfile } from '../campaign/simulation-profile';
 import { Factory, type FactoryWorkload } from './engine';
+import { byInterval } from '../game/model-run';
 import { newService } from './service';
 import { copyBoard, offers, type Board } from './topology';
 import type { Tutorial } from './tutorial';
@@ -34,9 +35,9 @@ export const tutorialProfile: TutorialProfile = {
 		return {
 			interval: 1000,
 			duration: (tutorialProfile.warmupSeconds + tutorialProfile.sampleSeconds) * 1000,
-			component: {
-				apply() {},
-				step: () => lesson.tick(factory),
+			model: {
+				// The lesson plays the factory a second at a time.
+				advanceTo: byInterval(1000, () => lesson.tick(factory)),
 				metrics() {
 					const check = lesson.snapshot(factory).audienceCheck;
 					const metrics: Record<string, number> = {};

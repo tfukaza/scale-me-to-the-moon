@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { RunVisual } from '../game/runtime';
+	import type { RunVisual } from '../game/model-run';
 	import PixelIcon from './PixelIcon.svelte';
 	import type { Glyph } from './pixel-glyphs';
 	let { items, paused = false, inspect }: {

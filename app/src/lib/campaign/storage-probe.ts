@@ -1,8 +1,8 @@
 import { HttpService, matchingReply, type HttpDesign, type HttpReceipt } from '../factory/http-service';
 import { webTiming } from '../game/pace';
-import type { SimulationComponent } from './runtime';
+import type { PlayableModel } from './runtime';
 
-export function storageProbe(design: HttpDesign, key: string, deadline?: number): SimulationComponent<string> {
+export function storageProbe(design: HttpDesign, key: string, deadline?: number): PlayableModel {
 	const service = new HttpService(design);
 	const author = { label: 'Author · publish', key, receipt: undefined as HttpReceipt | undefined };
 	const read = { ...author, label: 'Author · read back' };
@@ -23,20 +23,13 @@ export function storageProbe(design: HttpDesign, key: string, deadline?: number)
 	return {
 		timing: webTiming,
 		floor: () => service.floor(),
-		roles: ['Author', 'Reader'],
-		practice(role, count) {
-			const batch = Array.from({ length: count }, (_, n) => request(role === 'Author' ? key + n : visitor.key, role === 'Author'));
-			service.advanceTo(service.time + 2000);
-			return batch.map(reply => role + ' · ' + status(reply));
-		},
-		step() {
+		advanceTo(ms) {
 			if (!author.receipt) {
 				author.receipt = request(key, true);
 				if (deadline !== undefined) visitor.receipt = request(visitor.key);
 			}
-			service.advanceTo(service.time + 1000);
+			service.advanceTo(ms);
 		},
-		apply() {},
 		metrics: () => ({
 			'Write acknowledgements delivered': Number(ok(author.receipt)),
 			'Matching records read back': Number(ok(read.receipt)),

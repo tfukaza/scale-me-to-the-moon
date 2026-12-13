@@ -34,7 +34,7 @@ function recoverable() {
 const chapterOf = (id: string) => allChapterGoals.find(chapter => chapter.workloads.includes(id))!;
 const installedFloor = () => starterInstallation(chapterOf('reader-failover'), 'reader-failover');
 const play = (cases: OutageCases) => {
-	for (let time = 0; !cases.done; time += webInterval) cases.step(time);
+	for (let time = webInterval; !cases.done; time += webInterval) cases.advanceTo(time);
 };
 
 describe('OutageCases', () => {
@@ -58,9 +58,9 @@ describe('OutageCases', () => {
 		expect(visible).toBe(cases.trials[0]);
 		// The fault is reported as the second before it ends.
 		const lastStep = tripAt * 1000 - webInterval;
-		for (let time = 0; time < lastStep; time += webInterval) cases.step(time);
+		for (let time = webInterval; time <= lastStep; time += webInterval) cases.advanceTo(time);
 		expect(cases.events()).toEqual([]);
-		cases.step(lastStep);
+		cases.advanceTo(lastStep + webInterval);
 		expect(cases.events()).toMatchObject([{ at: tripAt }]);
 		expect(cases.events()).toEqual([]);
 		expect(cases.floor(installedFloor()).traffic).toBe(visible.traffic);

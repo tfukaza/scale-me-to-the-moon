@@ -10,6 +10,7 @@ import { link, type Board, type Offer } from '../factory/topology';
 import type { Trace } from '../factory/workload';
 import { timingMetrics } from '../factory/scorecard';
 import type { Model } from './experiment';
+import { byInterval } from '../game/model-run';
 
 const field: Model = s => {
 	const source = databaseScenarios.find(d => d.id === s.scenario)!;
@@ -26,7 +27,8 @@ const field: Model = s => {
 	const monitor = new MonitorTransitions();
 	const expectReceipt = (bid: { expected: string; incident: string }) => bid.expected === 'accepted' ? 'Accepted'
 		: ['In flight at closing', 'After closing'].includes(bid.incident) ? 'Closed' : 'Outbid';
-	return {roles: session.roles, practice: (role,count) => session.testTraffic(role,count), events: () => monitor.read(session.snapshot().monitor), step: () => session.tick(auction ? 50 : 1000), apply() {}, metrics() {
+	const tickMs = auction ? 50 : 1000;
+	return {events: () => monitor.read(session.snapshot().monitor), advanceTo: byInterval(tickMs, () => session.tick(tickMs)), metrics() {
 		const snap = session.snapshot();
 		const auctionTiming = snap.auction ? timingMetrics(snap.latencies)[1].value : null;
 		return {'Customer promises met': Number(snap.passed), 'Wrong replies': snap.outcomes.incorrect, 'Late replies': snap.outcomes.late,
@@ -93,7 +95,7 @@ const links: Model = s => {
 	const sim = new LinkExchange(Number(s.wave ?? 1), {...layout, group:s.group === 'Creator' ? 'Creator' : 'Short code', secondary:s.lookup !== 'Primary only',
 		buckets:s.buckets === '4' ? 4 : 1, order:s.order === 'Short code' ? 'Short code' : 'Creation time'}, undefined, s.probe === 'index-gap');
 	const monitor = new MonitorTransitions();
-	return {roles: sim.roles, practice: (role,count) => sim.testTraffic(role,count), events: () => monitor.read(sim.snapshot().monitor), step: () => sim.tick(), apply() {}, evidence: () => sim.indexProbeEvidence(), metrics() {
+	return {events: () => monitor.read(sim.snapshot().monitor), advanceTo: byInterval(1000, () => sim.tick()), evidence: () => sim.indexProbeEvidence(), metrics() {
 		const snap = sim.snapshot();
 		return {'On-time creator pages (%)':snap.pages ?? 0,'On-time redirects (%)':snap.redirects ?? 0,'Stale creator pages':snap.stalePages,'Immediate redirects correct':snap.immediateRedirect,'Partitions read per redirect':snap.last.Redirect?.partitions.length ?? 0,'Hourly cost':snap.cost};
 	}};
@@ -155,11 +157,7 @@ const eviction: Model = (s, installed) => {
 	const primary = replay('featured', 'Featured requested last');
 	const contrast = replay('archive', 'Archive requested last');
 	const controlOwners = new Map([['eviction', cacheId]]);
-	return { roles: ['Article reader'], practice: (_, count) => {
-		const sample = replay('featured', 'Practice reads');
-		for (let index = 0; index < count; index++) sample.read(index);
-		return sample.rows.map(([key, outcome]) => key + ' · ' + outcome);
-	}, events() {
+	return { events() {
 		const latest = primary.rows.at(-1);
 		if (!latest) return [];
 		const [key, outcome, evicted] = latest;
@@ -174,10 +172,10 @@ const eviction: Model = (s, installed) => {
 				? (latest ? (latest[1] === 'Cache hit' ? 'Hit' : 'Miss') + ' · ' : '') + primary.resident + '/' + entries + ' slots'
 				: '',
 		};
-	}, step(time) {
+	}, advanceTo: byInterval(1000, time => {
 		primary.read(time / 1000);
 		contrast.read(time / 1000);
-	}, apply() {}, metrics: () => ({
+	}), metrics: () => ({
 		'Cache hits': primary.hits, 'Cache hits with archive last': contrast.hits, 'Resident entries': primary.resident,
 		...(s.cacheLease === undefined ? {} : { 'Redis lease ($/hr)': Number(s.cacheLease) }),
 	}), evidence: () => [primary, contrast].map(({ title, rows }) => ({
@@ -190,7 +188,7 @@ const city: Model = s => {
 	const publicLine = world.s.layout.cables.find(line => line.from === 'fiber')!;
 	const indexLine = world.s.layout.cables.find(line => line.from === 'log' && line.to === 'index')!;
 	const monitor = new MonitorTransitions();
-	return {roles: world.roles, practice: (role,count) => world.testTraffic(role,count), events: () => monitor.read(world.monitorSnapshot()), step: () => world.tick(), apply(action) {
+	return {events: () => monitor.read(world.monitorSnapshot()), advanceTo: byInterval(1000, () => world.tick()), apply(action) {
 		switch(action) {
 			case 'subscribe': world.act('subscribe'); break;
 			case 'cut': case 'reconnect': world.toggle(publicLine.id); break;

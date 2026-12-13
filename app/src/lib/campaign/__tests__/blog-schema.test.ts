@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { blogCopyOptions, blogIndexOptions, blogInterval, blogLayouts, blogSimulation } from '../blog-schema';
 import { blogJobCosts, blogWorkloads } from '../blog-workloads';
 import { modelMission } from './model-run';
-import { initialSettings, measure, SimulationRun, type Settings } from '../runtime';
+import { initialSettings, measure, type Settings } from '../runtime';
+import { ModelRun } from '../../game/model-run';
 
 const [tables, references, embedded] = blogLayouts;
 const [scan, indexed] = blogIndexOptions;
@@ -17,8 +18,8 @@ describe('blog schema chapters', () => {
 	it('lets a typed workload change a job cost independently of the records the query reads', () => {
 		const design = { layout: tables, indexed: true, waitForCopies: false };
 		const workload = { demand: blogWorkloads.Browse, costs: blogJobCosts, seed: 7143 };
-		const standard = new SimulationRun(blogSimulation(design, workload), blogInterval, 4000);
-		const slow = new SimulationRun(blogSimulation(design, {
+		const standard = new ModelRun(blogSimulation(design, workload), blogInterval, 4000);
+		const slow = new ModelRun(blogSimulation(design, {
 			...workload, costs: { ...blogJobCosts, postPage: () => 250 },
 		}), blogInterval, 4000);
 		standard.finish();
@@ -120,7 +121,7 @@ describe('blog schema chapters', () => {
 describe('the shared database queue', () => {
 	const design = { layout: tables, indexed: false, waitForCopies: false };
 	const everyStep = (trial: ReturnType<typeof blogSimulation>, until: number) => {
-		for (let time = 0; time < until; time += blogInterval) trial.step(time);
+		for (let time = blogInterval; time <= until; time += blogInterval) trial.advanceTo(time);
 	};
 
 	it('takes operations in arrival order and reads each one’s cost as the database starts on it', () => {
@@ -139,10 +140,10 @@ describe('the shared database queue', () => {
 		const trial = blogSimulation(design, { costs: blogJobCosts, seed: 7143, demand: {
 			openingPosts: 12, authorForPost: () => 1, readerCount: 2, readerTime: reader => reader ? 50 : 44, authorPageEvery: 99, publishes: 1, verifyAt: 950,
 		} });
-		trial.step(0);
+		trial.advanceTo(blogInterval);
 		// The page asked for at 44 ms takes 6 ms and is delivered at 50 ms exactly. The reader arriving at 50 ms has not been seen.
 		expect(trial.metrics()).toMatchObject({ 'Post pages offered': 1, 'Post pages missing': 0 });
-		trial.step(blogInterval);
+		trial.advanceTo(2 * blogInterval);
 		expect(trial.metrics()).toMatchObject({ 'Post pages offered': 2, 'Post pages missing': 0 });
 	});
 
@@ -150,7 +151,7 @@ describe('the shared database queue', () => {
 		const workload = { demand: blogWorkloads['Read surge'], costs: blogJobCosts, seed: 7143 };
 		const fine = blogSimulation(design, workload), coarse = blogSimulation(design, workload);
 		everyStep(fine, 4000);
-		for (let time = 0; time < 4000; time += 1000) coarse.step(time + 1000 - blogInterval);
+		for (let time = 1000; time <= 4000; time += 1000) coarse.advanceTo(time);
 		expect(coarse.metrics()).toEqual(fine.metrics());
 		expect(coarse.evidence?.()).toEqual(fine.evidence?.());
 		expect(fine.evidence?.()[0].rows.length).toBeGreaterThan(0);

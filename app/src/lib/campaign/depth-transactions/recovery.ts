@@ -5,8 +5,8 @@ import { BrokerQueue, type Delivery } from '../../game/resources/broker';
 import { WorkerSlots, type WorkerSlot } from '../../game/resources/workers';
 import { messageHopMs as hopMs } from '../../game/traffic';
 import { fifo } from '../../game/work-queue';
-import type { SimulationComponent } from '../runtime';
-import type { RunEvidence } from '../../game/runtime';
+import type { PlayableModel } from '../runtime';
+import type { RunEvidence } from '../../game/model-run';
 import { missingPath } from '../simulation-profile';
 import { InstalledGraph } from '../workshop-design';
 
@@ -70,7 +70,7 @@ const sampleMs = 1000;
  * consumers exit and a shard is away. The queue pushes each due delivery to its next free consumer, so a
  * redelivery reaches a different process than the attempt before it.
  */
-export function recoverWrites(board: Installation, quarantine: boolean): SimulationComponent<string> {
+export function recoverWrites(board: Installation, quarantine: boolean): PlayableModel {
 	const batch = quarantine ? shardRecovery : workerExits;
 	const graph = new InstalledGraph(board);
 	const app = graph.receiver('app');
@@ -190,8 +190,7 @@ export function recoverWrites(board: Installation, quarantine: boolean): Simulat
 		for (const job of operations) if (job.state === 'waiting') traffic.enqueue(packet(job), job.broker.node.id, at);
 	}
 	return {
-		apply() {},
-		step(ms) { engine.advanceTo(ms + sampleMs); },
+		advanceTo(ms) { engine.advanceTo(ms); },
 		floor: () => ({ board, flow: traffic.flow, replyFlow: traffic.replyFlow, traffic, condition: () => '',
 			queue: node => operations.filter(job => job.broker.node.id === node.id && job.state === 'waiting').length }),
 		metrics() {

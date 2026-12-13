@@ -1,9 +1,9 @@
 import type { Installation, Installed } from '../equipment';
 import { Engine } from '../../game/engine/engine';
 import { evaluateAccess, type AccessIdentity } from '../../game/resources/policy';
-import type { RunEvidence, RunVisual } from '../../game/runtime';
+import type { RunEvidence, RunVisual } from '../../game/model-run';
 import { accessRuleByLabel } from '../../factory/access-scenarios';
-import type { SimulationComponent } from '../runtime';
+import type { PlayableModel } from '../runtime';
 import { missingPath } from '../simulation-profile';
 import { InstalledGraph, recipeControl } from '../workshop-design';
 
@@ -66,7 +66,7 @@ function permitted(rule: string, actor: string, owner: string) {
 /** A scripted request goes out on every public route each half second. */
 const stepMs = 500;
 
-export function market(board: Installation, transfer: boolean): SimulationComponent<string> {
+export function market(board: Installation, transfer: boolean): PlayableModel {
 	const paths = new InstalledGraph(board);
 	const routes = ingressRoutes(board, paths);
 	if (!routes.length) return missingPath('No visitor reached a catalog application. Inspect the public fiber and its route to Node.js.');
@@ -142,7 +142,7 @@ export function market(board: Installation, transfer: boolean): SimulationCompon
 		}
 	}
 	return {
-		apply() {}, step(time) { engine.advanceTo(time + stepMs); },
+		advanceTo(ms) { engine.advanceTo(ms); },
 		floor: () => ({ board, flow: traffic.flow, replyFlow: traffic.replyFlow, traffic, condition: () => '', queue: () => 0 }),
 		metrics() {
 			const bad = rows.filter(row => row.outcome !== 'Met');

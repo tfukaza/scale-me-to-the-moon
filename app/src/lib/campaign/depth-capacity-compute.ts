@@ -123,14 +123,7 @@ export const sharedCompute: Model = settings => {
 		if (at === surgeAt) day.atRush = day.schedule();
 		if (at === premiere && day.opening < day.clips) day.firstMissedPreview = day.opening + 1;
 	});
-	return {roles: ['Web visitor','Film uploader'], practice: (role, count) => {
-		// A quick try on a fresh pool of the same shape: `count` films or readers at once, and nothing else.
-		const trial = days.map(day => new Day(day.name, role === 'Film uploader' ? count : 0, [], pool));
-		if (role !== 'Film uploader') for (const day of trial) for (let i = 0; i < count; i++) day.readers.admit(task('Web', ++day.offered, 0));
-		clock(trial, [], () => {}).advanceTo(premiere + 1);
-		return trial.map(day => day.name + ' · ' + (role === 'Film uploader' ? day.opening + '/' + count + ' previews ready' : day.timely + '/' + count + ' timely replies'));
-	}, step: time => { engine.advanceTo(time + computeSampleMs); },
-		apply() {},
+	return {advanceTo: ms => { engine.advanceTo(ms); },
 		metrics: () => {
 			const [regular, rush] = days;
 			const pct = (day: Day) => day.offered ? day.timely * 100 / day.offered : 0;

@@ -17,14 +17,15 @@ import { accessScenarios, accessRuleLabels } from '../factory/access-scenarios';
 import { AccessSession } from '../factory/access-session';
 import { blogSchema } from './blog-schema';
 import type { Model } from './experiment';
+import { byInterval } from '../game/model-run';
 import type { Settings } from './runtime';
 
 const activity: Model = s => {
 	const sim = new ActivityTrial({ pipeline: s.path === 'Direct write' ? 'direct' : 'log',
 		read: s.read === 'QUORUM' ? 'QUORUM' : 'ONE', write: s.write === 'ONE' ? 'ONE' : 'QUORUM',
 		workers: Number(s.workers ?? 2) }, Number(s.retention ?? 20));
-	return { floor: () => activityFloor(sim, s.path === 'Direct write'), roles: ['Activity producer'], practice: (_,count) => sim.testTraffic(count),
-		step: () => sim.tick(), apply(action) {
+	return { floor: () => activityFloor(sim, s.path === 'Direct write'),
+		advanceTo: byInterval(1000, () => sim.tick()), apply(action) {
 		if (action === 'pause') sim.pausedHistory = true;
 		if (action === 'resume') sim.pausedHistory = false;
 		if (action === 'isolate') sim.store.isolate(sim.time);
@@ -51,8 +52,8 @@ const cluster: Model = s => {
 	sim.scale('web', Number(s.web ?? 3)); sim.scale('render', Number(s.render ?? 2));
 	sim.autoscale(s.auto === 'Autoscale'); sim.setCloudAuto(s.cloud === 'Lease on demand');
 	sim.start();
-	return {floor: () => clusterFloor(sim), roles: ['Web visitor','Render client'], practice: (role,count) => sim.testTraffic(role,count),
-		step: () => sim.tick(), apply(action) {
+	return {floor: () => clusterFloor(sim),
+		advanceTo: byInterval(1000, () => sim.tick()), apply(action) {
 		if (action === 'failure') sim.fail(1);
 		if (action === 'recover' && s.recover === 'Recover node') sim.recover(1);
 		if (action === 'deploy') sim.deploy('web', { healthy: s.revision === 'Healthy revision' });
@@ -67,7 +68,7 @@ export function incidentSimulation(brief: CaseBrief, s: Settings) {
 	const design = Object.fromEntries(brief.dials.filter(d => s[d.key] !== undefined).map(d => [d.key, Number(s[d.key])]));
 	const sim = new IncidentTrial(brief, design, Number(s.workloadSeed ?? 7143));
 	const monitor = new MonitorTransitions();
-	return { floor: incidentFloor(sim), roles: [sim.userType], practice: (_role: string,count: 1 | 5) => sim.testTraffic(count), events: () => monitor.read(sim.dashboard), step: () => sim.tick(), apply() {}, metrics() {
+	return { floor: incidentFloor(sim), events: () => monitor.read(sim.dashboard), advanceTo: byInterval(1000, () => sim.tick()), metrics() {
 		const result = sim.result;
 		return Object.fromEntries([...brief.recipe.promises.map((p, i) => [p.label + ' (%)', result.scores[i]]),
 			['Hourly cost', result.cost], ...result.continuity.map(c => [brief.recipe.promises[c.promise].label + ' blackout (s)',c.longest]), ['Customer promises met', Number(result.passed)]]);
@@ -92,8 +93,7 @@ const scale: Model = (s, board) => {
 	}
 	const sim = new ScalingTrial(contract, policy);
 	const monitor = new MonitorTransitions();
-	return { roles: ['Reader'], practice: (_,count) => { const test = new ScalingTrial(contract,policy); test.tick(count);
-		return [test.onTime + '/' + count + ' readers served within 200 ms']; }, events: () => monitor.read(sim.snapshot().monitor), step: () => sim.tick(), apply(action) {
+	return { events: () => monitor.read(sim.snapshot().monitor), advanceTo: byInterval(1000, () => sim.tick()), apply(action) {
 		if (action === 'prewarm' && s.provision === 'Prewarm before each surge') sim.addCopy();
 	}, metrics() {
 		const frame = sim.snapshot();
@@ -112,7 +112,7 @@ const access: Model = s => {
 	const monitor = new MonitorTransitions();
 	const board = accessBoard(scenario);
 	return { floor: () => ({ board, flow: sim.flow, replyFlow: sim.replyFlow, condition: () => '', queue: () => 0 }),
-		roles: sim.roles, practice: (role,count) => sim.testTraffic(role,count), events: () => monitor.read(sim.snapshot().monitor), step: () => sim.tick(), apply() {}, metrics() {
+		events: () => monitor.read(sim.snapshot().monitor), advanceTo: byInterval(1000, () => sim.tick()), metrics() {
 		const snap = sim.snapshot();
 		return { 'Correct requests': snap.correct, 'Unauthorized writes': snap.unwantedWrites, 'Protected releases': snap.releases,
 			...Object.fromEntries(snap.market?.rows.map(row => [row.label, row.correct]) ?? []) };
@@ -136,9 +136,7 @@ const reporting: Model = settings => {
 	const sim = new Clickstream({ mode: settings.mode === 'Buffered' ? 'buffered' : 'inline',
 		workers:2, buffer:160, mirror: settings.store === 'Mirrored store' }, Number(settings.workloadSeed ?? 7143), 0, clickProfiles[0]);
 	const monitor = new MonitorTransitions();
-	return { roles: ['Link visitor'], practice: (_,count) => { sim.tick(count); while (!sim.done) sim.tick(0);
-		return [sim.onTime + '/' + count + ' on-time redirects · ' + sim.countedByClose + ' counted']; },
-		events: () => monitor.read(sim.dashboard), step: () => sim.tick(), apply() {}, metrics() {
+	return { events: () => monitor.read(sim.dashboard), advanceTo: byInterval(1000, () => sim.tick()), metrics() {
 		const result = sim.result();
 		return { 'Timely redirects (%)':result.fast, 'Clicks counted by close (%)':result.report };
 	} };

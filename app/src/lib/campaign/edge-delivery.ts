@@ -11,8 +11,7 @@ import { steadyService } from '../game/engine/service';
 import { Stations } from '../game/engine/stations';
 import { assetStations, type AssetFloor } from '../game/stations/cdn';
 import type { Installation } from './equipment';
-import type { Settings, SimulationComponent } from './runtime';
-import { webInterval } from './simulation-profile';
+import type { PlayableModel, Settings } from './runtime';
 
 /**
  * Where a group of viewers is. Crossing times are one way, in ms: to the CDN's nearest location, from that
@@ -222,7 +221,7 @@ export function deliveryBoard(board: Installation): Board {
 }
 
 /** The festival poster levels: fans open a poster that is corrected partway through. */
-export function festivalDelivery(settings: Settings, board?: Board): SimulationComponent<string> {
+export function festivalDelivery(settings: Settings, board?: Board): PlayableModel {
 	const policy: EdgePolicy = { delivery: deliveries[settings.assets ?? ''] ?? 'origin', printedLink: settings.posterLink === 'printed' };
 	const scenario = festivalScenario(settings.regions === 'Two locations');
 	const sim = new EdgeDelivery(board ?? referenceBoard(policy.delivery !== 'origin'), scenario, policy);
@@ -230,23 +229,7 @@ export function festivalDelivery(settings: Settings, board?: Board): SimulationC
 	const versioned = policy.delivery === 'versioned';
 	const place = (delivery: Delivery) => regions[delivery.region].name;
 	return {
-		roles: regions.map(region => region.name + ' viewer'),
-		practice(role, count) {
-			const region = regions.findIndex(candidate => role === candidate.name + ' viewer');
-			// The first scheduled viewer asks at 0. The probes ask just after, or now on a floor that is already
-			// playing, and are read once they have their replies.
-			const asked = Math.max(1, sim.now);
-			sim.advanceTo(asked);
-			const first = sim.deliveries.length;
-			for (let i = 0; i < count; i++) sim.request(asked, 0, region);
-			for (let until = asked + 299; until <= asked + 999; until += 100) {
-				sim.advanceTo(until);
-				if (sim.deliveries.length >= first + count && sim.deliveries.slice(first).every(delivery => delivery.ms !== undefined)) break;
-			}
-			return sim.deliveries.slice(first, first + count).map(delivery => place(delivery) + ' · ' + delivery.source + ' · ' + delivery.ms + ' ms');
-		},
-		step(time) { sim.advanceTo(time + webInterval); },
-		apply() {},
+		advanceTo(ms) { sim.advanceTo(ms); },
 		floor: () => sim.floor(),
 		metrics() {
 			const received = sim.deliveries.filter(delivery => delivery.version !== undefined);

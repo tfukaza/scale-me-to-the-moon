@@ -4,6 +4,7 @@ import { Factory } from '../factory/engine';
 import { offers, starter } from '../factory/topology';
 import { CityWorld } from '../factory/city/world';
 import type { Model } from './experiment';
+import { byInterval } from '../game/model-run';
 
 const loadBalancer: Model = s => {
 	const board = starter('connected');
@@ -15,11 +16,7 @@ const loadBalancer: Model = s => {
 	const sim = new Factory(board,offer,Number(s.workloadSeed ?? 7143));
 	sim.surges.schedule(5,board,offer,Number(s.workloadSeed ?? 7143));
 	const monitor = new MonitorTransitions();
-	return {roles: ['Reader','Author'], practice: (role,count) => {
-		sim.customer(role === 'Author' ? 'edit' : 'read', undefined, 0, undefined,count);
-		for (let n = 0; sim.pendingCustomer && n < 30; n++) sim.tick('manual');
-		return sim.practiceReplies.map(t => t.ok ? t.ms + ' ms' : t.failure || 'Failed');
-	}, events: () => monitor.read(sim.monitorSnapshot()), step: () => sim.tick(), apply() {}, metrics: () => ({
+	return {events: () => monitor.read(sim.monitorSnapshot()), advanceTo: byInterval(1000, () => sim.tick()), metrics: () => ({
 		'Seconds meeting the deadline':sim.surges.last?.metrics?.outage?.secondsMeetingTarget ?? 0,
 		'Failed requests to offline servers':sim.impact.faults,
 	})};
@@ -41,10 +38,10 @@ const gateway: Model = s => {
 	}
 	world.s.policy.push = s.feed === 'Fan out on write';
 	const monitor = new MonitorTransitions();
-	return {roles: world.roles, practice: (role,count) => world.testTraffic(role,count), events: () => monitor.read(world.monitorSnapshot()), step(time) {
+	return {events: () => monitor.read(world.monitorSnapshot()), advanceTo: byInterval(1000, time => {
 		if (s.limit) world.act('read', {at: time + 300, manual: false});
 		world.tick();
-	}, apply(action) {
+	}), apply(action) {
 		if (action === 'surge') { world.s.surge = 'redirect'; world.s.surgeUntil = 10; }
 		if (action === 'publish-message') world.act('message');
 	}, metrics: (): Record<string, number> => s.limit ? {'Redirects within 200 ms':timelyRedirects, 'Refusals at ingress':world.s.rateLimited,
@@ -58,10 +55,10 @@ const telemetry: Model = s => {
 	const line = world.s.layout.cables.find(c => c.from === 'writer' && c.to === 'log')!;
 	let received = 0;
 	const monitor = new MonitorTransitions();
-	return {roles: world.roles, practice: (role,count) => world.testTraffic(role,count), events: () => monitor.read(world.monitorSnapshot()), step() {
+	return {events: () => monitor.read(world.monitorSnapshot()), advanceTo: byInterval(1000, () => {
 		world.tick();
 		if (world.reportHealth('writer',1)) received++;
-	}, apply(action) {
+	}), apply(action) {
 		if (action === 'cut' || action === 'repair' && s.path === 'Reconnect collector path') world.toggle(line.id);
 	},metrics: () => ({'Health reports received':received})};
 };

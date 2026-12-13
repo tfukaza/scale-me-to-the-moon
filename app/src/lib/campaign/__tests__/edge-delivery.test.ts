@@ -124,20 +124,10 @@ describe('file delivery on the installed floor', () => {
 });
 
 describe('festival poster component', () => {
-	it('reports a probe from each kind of viewer on a fresh run', () => {
-		const component = festivalDelivery({ assets: 'CDN', regions: 'Two locations' });
-		expect(component.roles).toEqual(['Near viewer', 'Far viewer']);
-		// The probe follows the first scheduled viewer through Cloudflare by a millisecond, so it waits a moment there.
-		expect(component.practice?.('Far viewer', 1)).toEqual(['Far · Edge miss → origin · 286 ms']);
-		const crowd = festivalDelivery({ assets: 'CDN', regions: 'Two locations' }).practice?.('Near viewer', 5) ?? [];
-		expect(crowd).toHaveLength(5);
-		expect(crowd.every(line => /^Near · Edge miss → origin · \d+ ms$/.test(line))).toBe(true);
-	});
-
 	it('grades the same promises as before on the floor it is given', () => {
 		const run = (settings: Record<string, string>) => {
 			const component = festivalDelivery(settings);
-			for (let time = 0; time < 8000; time += 50) component.step(time);
+			for (let time = 50; time <= 8000; time += 50) component.advanceTo(time);
 			return component.metrics();
 		};
 		expect(run({ assets: 'Origin', regions: 'Two locations' })).toMatchObject({

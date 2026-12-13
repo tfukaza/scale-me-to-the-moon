@@ -3,7 +3,7 @@ import { BrokerQueue, type Delivery } from '../game/resources/broker';
 import { Log } from '../game/resources/log';
 import { WorkerSlots } from '../game/resources/workers';
 import { fifo, type DispatchPolicy } from '../game/work-queue';
-import type { RunVisual } from '../game/runtime';
+import type { RunVisual } from '../game/model-run';
 import type { Activity } from './activity-history';
 import { describeQueueDesign, queueContracts, queueScoreStage, type QueueDesign } from './queue-contracts';
 import { countMetric, goalReading, timingMetrics, type Scorecard } from './scorecard';

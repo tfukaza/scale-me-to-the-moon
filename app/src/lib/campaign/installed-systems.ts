@@ -9,7 +9,8 @@ import type { Experiment } from './experiment';
 import { commitDuringCut, redirectRush } from './installed-services';
 import { incidentSimulation, modelFor } from './models';
 import { gatewayLesson } from './network-lessons';
-import type { Settings, SimulationComponent } from './runtime';
+import type { PlayableModel, Settings } from './runtime';
+import { byInterval } from '../game/model-run';
 import { OutageCases } from './outage-cases';
 import { missingPath, webInterval, webPace, webSpeeds, type SimulationPlan } from './simulation-profile';
 import { storageProbe } from './storage-probe';
@@ -80,14 +81,14 @@ export function factoryPlan(offer: Offer, board: Installation, seed: number): Si
 	let frame = replay.next();
 	let qualification: ReturnType<typeof qualifyFactory>;
 	return {
-		component: {
-			step() {
+		model: {
+			// The measurement yields one frame per slice of the factory's clock.
+			advanceTo: byInterval(webInterval, () => {
 				if (!frame.done) {
 					frame = replay.next();
 					if (frame.done && offer.hazard) qualification = qualifyFactory(webBoard(board), offer, seed);
 				}
-			},
-			apply() {},
+			}),
 			metrics() {
 				const r = frame.done ? frame.value.result : frame.value.surges.last;
 				return {
@@ -136,7 +137,7 @@ export function factoryPlan(offer: Offer, board: Installation, seed: number): Si
 export function redundancyPlan(drill: Drill, board: Installation, seed: number): SimulationPlan {
 	const graph = new InstalledGraph(board);
 	if (!graph.receiver('db'))
-		return { component: missingPath('No primary can receive the publication.'), interval: 1000, duration: 1000 };
+		return { model: missingPath('No primary can receive the publication.'), interval: 1000, duration: 1000 };
 	const gateway = graph.receiver('gateway')?.settings;
 	const design = {
 		board: webBoard(board),
@@ -151,12 +152,11 @@ export function redundancyPlan(drill: Drill, board: Installation, seed: number):
 	const cases = new OutageCases(design, drill, seed);
 	let results: ReturnType<typeof gradeCases> | undefined;
 	return {
-		component: {
-			step(time) {
-				cases.step(time);
+		model: {
+			advanceTo(ms) {
+				cases.advanceTo(ms);
 				if (cases.done) results = gradeCases(design, drill, cases.trials.map(trial => trial.snapshot()));
 			},
-			apply() {},
 			events: () => cases.events(),
 			// A design with nothing that can fail has no case to show.
 			floor: cases.visible ? () => cases.floor(board) : undefined,
@@ -192,7 +192,7 @@ interface ReceiverBinding {
 	/** A board check that needs more than one direct cable; returns the missing-path message. */
 	readonly issue?: (context: Pick<ReceiverContext, 'graph' | 'receiver'>) => string | undefined;
 	readonly read?: (context: ReceiverContext) => void;
-	readonly component?: (context: ReceiverContext) => SimulationComponent<string>;
+	readonly model?: (context: ReceiverContext) => PlayableModel;
 	readonly unfilteredBoard?: boolean;
 }
 
@@ -241,7 +241,7 @@ const nativeBindings: Readonly<Partial<Record<Extract<Experiment['model'], strin
 		},
 	},
 	guestbook: {
-		component({ board }) {
+		model({ board }) {
 			const apps = board.nodes.filter(node => node.tool === 'app');
 			const hostStorage: HttpDesign['hostStorage'] = Object.fromEntries(apps.map(node => [
 				node.id, node.settings.destination === 'Embedded SQLite' ? { kind: 'module', id: 'sqlite' } : { kind: 'remote' },
@@ -253,7 +253,7 @@ const nativeBindings: Readonly<Partial<Record<Extract<Experiment['model'], strin
 		},
 	},
 	edgeRouting: {
-		component({ board, settings }) {
+		model({ board, settings }) {
 			const endpoints = Object.fromEntries(board.nodes.filter(node => node.tool === 'app')
 				.map(node => [node.id, node.settings.endpoint ?? '/api/feed']));
 			return gatewayLesson(settings.route === 'Match endpoint', { board: webBoard(board), endpoints });
@@ -261,8 +261,8 @@ const nativeBindings: Readonly<Partial<Record<Extract<Experiment['model'], strin
 	},
 };
 
-export function recipePlan(recipe: Experiment, component: SimulationComponent<string>): SimulationPlan {
-	return { component, interval: recipe.interval ?? 1000, duration: recipe.duration * 1000, events: recipe.events };
+export function recipePlan(recipe: Experiment, model: PlayableModel): SimulationPlan {
+	return { model, interval: recipe.interval ?? 1000, duration: recipe.duration * 1000, events: recipe.events };
 }
 
 export function receiverPlan(recipe: Experiment, board: Installation, seed: number, override?: ReceiverBinding) {
@@ -281,21 +281,21 @@ export function receiverPlan(recipe: Experiment, board: Installation, seed: numb
 	const context = { board, graph, receiver, settings };
 	binding?.read?.(context);
 	const args = { ...settings, workloadSeed: String(seed) };
-	const component = binding?.component?.(context) ?? (typeof model === 'string'
+	const played = binding?.model?.(context) ?? (typeof model === 'string'
 		? modelFor(model)?.(args, binding?.unfilteredBoard ? board : servingBoard(board, graph))
 			?? missingPath('No simulation is installed for this workload.')
 		: incidentSimulation(model, args));
-	return recipePlan(recipe, component);
+	return recipePlan(recipe, played);
 }
 
 export const commitBinding: ReceiverBinding = {
 	requires: replicaPath,
-	component: ({ board, receiver }) => commitDuringCut(webBoard(board), receiver.id, receiver.settings.commit === 'Wait for replica'),
+	model: ({ board, receiver }) => commitDuringCut(webBoard(board), receiver.id, receiver.settings.commit === 'Wait for replica'),
 };
 
 export function ingressPlan(recipe: Experiment, board: Installation): SimulationPlan {
 	const limits = Object.fromEntries(board.nodes.filter(node => node.tool === 'gateway')
 		.map(node => [node.id, Number(receiverSettings(recipe, node).limit)])
 		.filter(([, limit]) => Number.isFinite(limit)));
-	return { component: redirectRush(webBoard(board), limits), interval: 1000, duration: recipe.duration * 1000 };
+	return { model: redirectRush(webBoard(board), limits), interval: 1000, duration: recipe.duration * 1000 };
 }

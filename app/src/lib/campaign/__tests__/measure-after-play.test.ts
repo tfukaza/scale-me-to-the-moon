@@ -23,11 +23,10 @@ function headless(id: string, board: Installation) {
 }
 
 function measuredAfterPlay(id: string, board: Installation, finishNow: boolean) {
-	// The floor has been playing on this board for a while, and the player tried a request by hand.
+	// The floor has been playing on this board for a while.
 	const live = installedMission(id, board).start({}, 7143);
 	const played = Math.floor(live.duration / live.interval * 0.37);
 	for (let i = 0; i < played; i++) live.step();
-	if (live.roles.length) live.practice(live.roles[0], 1);
 	// Measure: a copy of the board, a fresh run, played by the loop through the journal.
 	const design = structuredClone(board);
 	const contract = installedMission(id, design);

@@ -176,10 +176,10 @@ for (const recipe of recipeById.values()) {
 			bindBoard(boardBinding, recipe, board, webBoard(board), variantSettings(variant, choice))), variant);
 	} else if (batch) {
 		register({ ...goal, title: batchTitles[id] ?? id, objective: batch.brief, targets: batch.targets, observations: batchObservations },
-			({ board }) => ({ component: new JobNetwork(board, batch), interval: 250, duration: batch.end * 1000 + 250, pace: jobTiming.pace }));
+			({ board }) => ({ model: new JobNetwork(board, batch), interval: 250, duration: batch.end * 1000 + 250, pace: jobTiming.pace }));
 	} else if (stream) {
 		register({ ...goal, objective: stream.brief, targets: stream.targets },
-			({ board }) => ({ component: new EventDelivery(board, stream), interval: 1000, duration: (stream.end + 1) * 1000, pace: jobTiming.pace }));
+			({ board }) => ({ model: new EventDelivery(board, stream), interval: 1000, duration: (stream.end + 1) * 1000, pace: jobTiming.pace }));
 	} else if (scenarioById.get(offerId)?.offer) {
 		registerOffer(id, offerId);
 	} else {
@@ -216,10 +216,10 @@ function registerCombined(
 		const interval = runs[0].run.interval;
 		if (runs.some(({ run }) => run.interval !== interval)) throw new Error('Run intervals differ for ' + goal.id);
 		return {
-			component: {
-				apply() {},
-				step() {
-					for (const { run } of runs) run.step();
+			model: {
+				// The cases play side by side; a shorter one stops at its own end.
+				advanceTo(ms) {
+					for (const { run } of runs) run.advanceTo(Math.min(ms, run.duration));
 				},
 				metrics() {
 					return Object.fromEntries(runs.flatMap(({ label, run, targets }) => {

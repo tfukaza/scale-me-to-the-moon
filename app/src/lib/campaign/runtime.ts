@@ -1,5 +1,5 @@
-import { SimulationRun, type ScheduledAction } from '../game/runtime';
-export { SimulationRun, type ScheduledAction, type SimulationComponent } from '../game/runtime';
+import type { ModelRun, ScheduledAction } from '../game/model-run';
+export type { ModelRun, PlayableModel, ScheduledAction } from '../game/model-run';
 
 export interface Dial {
 	key: string;
@@ -21,7 +21,7 @@ export interface Mission {
 	gradingVersion?: number;
 	measurementVersion?: number;
 	events?: readonly ScheduledAction<string>[];
-	start(settings: Settings, seed?: number): SimulationRun<string>;
+	start(settings: Settings, seed?: number): ModelRun;
 }
 export function initialSettings(mission: Mission): Settings {
 	return Object.fromEntries(mission.dials.map(dial => [dial.key, dial.choices[0]]));
@@ -43,7 +43,7 @@ export function measure(mission: Mission, settings: Settings, seed?: number) {
 	run.finish();
 	return score(mission, run);
 }
-export function score(mission: Mission, run: SimulationRun<string>) {
+export function score(mission: Mission, run: ModelRun) {
 	const metrics = run.snapshot();
 	return { metrics, evidence: run.evidence(), elapsed: run.time, passed: mission.targets.every(target => Number.isFinite(metrics[target.metric])
 		&& (target.maximum ? metrics[target.metric] <= target.threshold : metrics[target.metric] >= target.threshold)) };

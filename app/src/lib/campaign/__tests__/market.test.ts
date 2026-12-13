@@ -15,14 +15,14 @@ function floor(write: string, check = 'At admission', read = 'Anyone') {
 }
 function finish(board: Installation, transfer = true) {
 	const sim = market(board, transfer);
-	for (let time = 0; time < (transfer ? 4500 : 1500); time += 500) sim.step(time);
+	for (let time = 500; time <= (transfer ? 4500 : 1500); time += 500) sim.advanceTo(time);
 	return sim;
 }
 
 describe('the market clock', () => {
 	it('opens each half second with the next scripted request on every public route', () => {
 		const sim = market(floor('Listing owner'), true);
-		sim.step(0);
+		sim.advanceTo(500);
 		const traffic = sim.floor!().traffic!;
 		// Two ways in from the internet: through NGINX and straight to Node.js. Each carries one catalog request.
 		const opening = new Set(traffic.legs.map(leg => leg.id));
@@ -32,7 +32,7 @@ describe('the market clock', () => {
 		const departures = [1, 2].map(id => Math.min(...traffic.legs.filter(leg => leg.id === id).map(leg => leg.t0)));
 		expect(departures).toEqual([40, 80]);
 		expect(traffic.now).toBe(500);
-		sim.step(500);
+		sim.advanceTo(1000);
 		const second = traffic.legs.filter(leg => leg.id > 2);
 		expect(new Set(second.map(leg => leg.id)).size).toBe(2);
 		expect(Math.min(...second.map(leg => leg.t0))).toBeGreaterThanOrEqual(500);
@@ -42,7 +42,7 @@ describe('the market clock', () => {
 	it('gives the same result when the whole run is played in one step', () => {
 		const board = floor('Merchants');
 		const stepped = finish(board), whole = market(board, true);
-		whole.step(4000);
+		whole.advanceTo(4500);
 		expect(whole.metrics()).toEqual(stepped.metrics());
 		expect(whole.evidence!()).toEqual(stepped.evidence!());
 		expect(whole.floor!().traffic!.legs).toEqual(stepped.floor!().traffic!.legs);
@@ -51,8 +51,8 @@ describe('the market clock', () => {
 	it('sends nothing after the script ends', () => {
 		const sim = finish(floor('Listing owner'), false);
 		const sent = sim.floor!().traffic!.legs.length;
-		sim.step(1500);
-		sim.step(2000);
+		sim.advanceTo(2000);
+		sim.advanceTo(2500);
 		expect(sim.floor!().traffic!.legs).toHaveLength(sent);
 	});
 });

@@ -1,6 +1,6 @@
 import type { models as registry } from './models';
 import type { CaseBrief } from '../factory/cases/catalog';
-import type { Mission, ScheduledAction, Settings, SimulationComponent } from './runtime';
+import type { Mission, PlayableModel, ScheduledAction, Settings } from './runtime';
 
 /**
  * Recipes with no model function of their own. Their level always runs an installed plan that reads the floor
@@ -16,4 +16,4 @@ export interface Experiment extends Omit<Mission, 'start'> {
 	configuration?: Settings;
 	events?: ScheduledAction<string>[];
 }
-export type Model = (settings: Settings, board?: import('../factory/topology').Board) => SimulationComponent<string>;
+export type Model = (settings: Settings, board?: import('../factory/topology').Board) => PlayableModel;

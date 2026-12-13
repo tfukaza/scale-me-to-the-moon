@@ -3,7 +3,7 @@ import { Engine } from '../game/engine/engine';
 import { Wakes } from '../game/engine/wakes';
 import { BrokerQueue, type Delivery } from '../game/resources/broker';
 import { WorkerSlots } from '../game/resources/workers';
-import type { RunEvidence, SimulationComponent } from '../game/runtime';
+import type { PlayableModel, RunEvidence } from '../game/model-run';
 import { fifo } from '../game/work-queue';
 import type { Settings } from './runtime';
 
@@ -38,7 +38,7 @@ const round = { kind: 'round' } as const;
  * Files arriving at the API in chunks, staged, and handed to processing workers. Each client sends a chunk on
  * its own cadence and each worker finishes at its own moment, as rounds on the engine's clock.
  */
-function uploadBatch(settings: Settings, files: Upload[]): SimulationComponent<string> & { advanceTo(until: number): void } {
+function uploadBatch(settings: Settings, files: Upload[]): PlayableModel {
 	const large = settings.batch === 'large';
 	const memoryBudget = 8;
 	const streaming = settings.transport === 'Stream chunks';
@@ -137,7 +137,7 @@ function uploadBatch(settings: Settings, files: Upload[]): SimulationComponent<s
 		if (engine.now > deadline && delayed) return delayed.name + ' missed the processing deadline.';
 	}
 	const timeLabel = (time?: number) => time === undefined ? '—' : (time / 1000) + ' s';
-	return { step: time => { engine.advanceTo(time + uploadTick); }, advanceTo: until => { engine.advanceTo(until); }, apply() {}, metrics() {
+	return { advanceTo: until => { engine.advanceTo(until); }, metrics() {
 		let timelyReceipts = 0, readyByDeadline = 0, missingJobs = 0, abandoned = 0, incomplete = 0, lastReady = 0;
 		for (const upload of files) {
 			if (upload.cancelAt === undefined) {
@@ -185,17 +185,5 @@ export const uploadIntake: Model = settings => {
 	const files = large
 		? [file('Keynote.mov', 16, 0), file('Opening.mov', 12, 0), file('Trailer.mov', 16, 250), file('Retake.mov', 16, 250, 6)]
 		: [file('Ada.png', 4, 0), file('Bo.png', 4, 250), file('Inez.png', 4, 500), file('Luna.png', 4, 750)];
-	const roles = large ? ['Video creator', 'Interrupted upload'] : ['Artist'];
-	return {
-		...uploadBatch(settings, files), roles,
-		practice(role, count) {
-			const samples = Array.from({ length: count }, (_, i) => file('Practice ' + (i + 1), large ? 16 : 4, 0,
-				role === 'Interrupted upload' ? 6 : undefined));
-			// A quick try on a fresh copy of the same service: every sample starts at once.
-			uploadBatch(settings, samples).advanceTo(9000 + uploadTick);
-			return samples.map(upload => upload.state === 'aborted'
-				? upload.name + ' · disconnected at ' + upload.received + ' MiB · ' + upload.staged + ' MiB retained'
-				: upload.name + ' · first poll ' + (upload.poll ?? 'no receipt') + ' · ' + (upload.ready === undefined ? 'unfinished' : 'ready at ' + upload.ready + ' ms'));
-		},
-	};
+	return uploadBatch(settings, files);
 };

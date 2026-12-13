@@ -1,6 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import { modelMissions } from '../../campaign/__tests__/model-run';
-import { initialSettings } from '../../campaign/runtime';
 import { IncidentTrial } from '../../factory/cases/trial';
 import { cases, designFor } from '../../factory/cases/catalog';
 import { AvailabilityMonitor, MonitorTransitions, RunRecorder, type MeasureSample } from '../run';
@@ -8,19 +6,6 @@ import { MeasurePlayback } from '../playback';
 import { CustomerMonitor } from '../../factory/monitor';
 
 describe('Measure', () => {
-	it('offers real practice requests on every campaign model', () => {
-		for (const mission of modelMissions) {
-			const run = mission.start(initialSettings(mission), 7143);
-			expect(run.roles.length, mission.id).toBeGreaterThan(0);
-			for (const role of run.roles) {
-				const copy = mission.start(initialSettings(mission), 7143);
-				const replies = copy.practice(role, 5);
-				expect(replies.length, mission.id + ' · ' + role).toBeGreaterThan(0);
-				expect(replies.join(' ')).not.toMatch(/NaN|undefined/);
-			}
-		}
-	}, 30000);
-
 	/** A measurement of the first incident case, with the playback that plays it. */
 	function incidentPlayback(modelTime = false) {
 		const test = new IncidentTrial(cases[0], designFor(cases[0]), 851);

@@ -4,9 +4,10 @@ import { initialRecord } from '../factory/app-modules';
 import { Connections } from '../factory/connections';
 import type { Board } from '../factory/topology';
 import { Publication, type CopyShipment } from '../factory/publication';
-import type { SimulationComponent } from './runtime';
+import { Engine } from '../game/engine/engine';
+import { byInterval, type PlayableModel } from '../game/model-run';
 
-export function redirectRush(board: Board, limits: Record<string, number>): SimulationComponent<string> {
+export function redirectRush(board: Board, limits: Record<string, number>): PlayableModel {
 	const service = new HttpService({ board, storage: 'remote', admission: limits });
 	let timelyReads = 0,
 		timelyRedirects = 0,
@@ -29,13 +30,13 @@ export function redirectRush(board: Board, limits: Record<string, number>): Simu
 		} else if (timely) timelyReads++;
 	};
 	return {
-		apply() {},
-		step(ms) {
+		// Each second opens with its own rush of redirects and two article reads.
+		advanceTo: byInterval(1000, ms => {
 			for (let i = 0; i < 41; i++) service.request({ path: '/redirect', key: initialRecord, method: 'GET' }, ms);
 			for (const offset of [70, 150])
 				service.request({ path: '/article', key: initialRecord, method: 'GET' }, ms + offset);
 			service.advanceTo(ms + 1000);
-		},
+		}),
 		timing: webTiming,
 		floor: () => service.floor(),
 		metrics: () => ({
@@ -48,7 +49,7 @@ export function redirectRush(board: Board, limits: Record<string, number>): Simu
 	};
 }
 
-export function commitDuringCut(board: Board, writer: string, synchronous: boolean): SimulationComponent<string> {
+export function commitDuringCut(board: Board, writer: string, synchronous: boolean): PlayableModel {
 	const graph = new Connections(board);
 	let cut = false,
 		failed = false,
@@ -66,14 +67,21 @@ export function commitDuringCut(board: Board, writer: string, synchronous: boole
 			cable: (a, b) => !cut && !!graph.from(a).find((n) => n.id === b),
 			sent: copy => { shipped.push(copy); },
 		});
-	return {
-		step(ms) {
-			now = ms;
+	// The publication is stepped once a second: each second of the engine's clock opens with one step.
+	const engine = new Engine<never>({
+		open(second) {
+			now = second * 1000;
 			// What the writer sent in the last step has reached the copies by now, unless the cable was cut meanwhile.
 			for (const copy of shipped) publication.arrive(copy, copy.due);
 			shipped.length = 0;
-			publication.tick(ms, false, () => false);
+			publication.tick(now, false, () => false);
+			return undefined;
 		},
+		close() {},
+		handle() {},
+	}, 7143);
+	return {
+		advanceTo(ms) { engine.advanceTo(ms); },
 		apply(action) {
 			if (action === 'cut-replica') {
 				cut = true;

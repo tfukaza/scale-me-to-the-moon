@@ -3,7 +3,7 @@ import type { Board } from '../factory/topology';
 import type { Installation, Installed } from './equipment';
 import type { Experiment } from './experiment';
 import { models } from './models';
-import type { Settings, SimulationComponent } from './runtime';
+import type { PlayableModel, Settings } from './runtime';
 import { missingPath } from './simulation-profile';
 import { InstalledGraph, policyKey, recipeById } from './workshop-design';
 
@@ -14,7 +14,7 @@ interface BoardInputs {
 	readonly settings: Settings;
 	readonly recipe: Experiment;
 }
-type BoardBinding = (inputs: BoardInputs) => SimulationComponent<string>;
+type BoardBinding = (inputs: BoardInputs) => PlayableModel;
 
 function policy(workload: string, key: string, node: Installed | undefined, fallback?: string) {
 	const source = recipeById.get(workload);

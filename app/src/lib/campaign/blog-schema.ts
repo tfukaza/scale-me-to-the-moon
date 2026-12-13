@@ -3,7 +3,7 @@ import { Wakes } from '../game/engine/wakes';
 import { BrokerQueue, type Delivery } from '../game/resources/broker';
 import { WorkerSlots } from '../game/resources/workers';
 import { fifo } from '../game/work-queue';
-import type { RunEvidence, RunVisual, SimulationComponent } from '../game/runtime';
+import type { PlayableModel, RunEvidence, RunVisual } from '../game/model-run';
 import { blogJobCosts, blogProfiles, blogRename, blogWorkloads, type BlogRename, type BlogWorkProfile } from './blog-workloads';
 import type { Model } from './experiment';
 
@@ -117,7 +117,7 @@ class BlogSchemaTrial {
 	private slowPublishCount = 0;
 	private indexWrites = 0;
 
-	constructor(private readonly design: BlogDesign, private readonly workload: BlogWorkProfile, probe?: { role: string; count: 1 | 5 }) {
+	constructor(private readonly design: BlogDesign, private readonly workload: BlogWorkProfile) {
 		this.engine = new Engine<BlogEvent>({
 			open: () => undefined,
 			close() {},
@@ -130,11 +130,6 @@ class BlogSchemaTrial {
 		for (let id = 1; id <= demand.openingPosts; id++) {
 			const author = demand.authorForPost(id);
 			this.insert({ id, author, title: 'Post ' + id, publishedAt: id - demand.openingPosts - 1 }, this.profiles.get(author)!);
-		}
-		if (probe) {
-			for (let i = 0; i < probe.count; i++) this.engine.schedule(0, probe.role === 'Author' ?
-				{kind:'publish', post: { ...publishedPost, id:publishedPost.id + i }} : {kind:'post', id:1 + i});
-			return;
 		}
 		for (let i = 0; i < demand.readerCount; i++) {
 			const id = 1 + Math.floor(this.engine.random() * demand.openingPosts);
@@ -296,9 +291,7 @@ class BlogSchemaTrial {
 		if (replace || !this.samples.has(key)) this.samples.set(key, row);
 	}
 
-	step(time: number) { this.engine.advanceTo(time + blogInterval); }
-	/** Plays the whole run. */
-	finishRun() { this.engine.advanceTo(blogDuration * 1000); }
+	advanceTo(ms: number) { this.engine.advanceTo(ms); }
 
 	metrics() {
 		const result: Record<string, number> = {
@@ -364,14 +357,8 @@ class BlogSchemaTrial {
 	}
 }
 
-export function blogSimulation(design: BlogDesign, workload: BlogWorkProfile): SimulationComponent<string> {
-	const trial = new BlogSchemaTrial(design, workload);
-	return { roles: ['Reader', 'Author'], practice: (role, count) => {
-		const test = new BlogSchemaTrial(design, workload, { role, count });
-		test.finishRun();
-		const metrics = test.metrics();
-		return [(role === 'Author' ? metrics['Publishes within 200 ms (%)'] : metrics['Post pages correct and on time (%)']) + '% within 200 ms'];
-	}, step: time => trial.step(time), apply() {}, metrics: () => trial.metrics(), evidence: () => trial.evidence(), visuals: () => trial.visuals() };
+export function blogSimulation(design: BlogDesign, workload: BlogWorkProfile): PlayableModel {
+	return new BlogSchemaTrial(design, workload);
 }
 
 export const blogSchema: Model = settings => {

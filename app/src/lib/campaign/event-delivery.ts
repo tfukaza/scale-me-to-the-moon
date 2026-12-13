@@ -2,7 +2,7 @@ import type { Activity } from '../factory/activity-history';
 import { Engine } from '../game/engine/engine';
 import { Log, type ConsumerGroup } from '../game/resources/log';
 import { messageHopMs } from '../game/traffic';
-import type { SimulationComponent, Target } from './runtime';
+import type { PlayableModel, Target } from './runtime';
 import { type Installation, type Installed } from './equipment';
 import { InstalledGraph } from './workshop-design';
 
@@ -86,7 +86,7 @@ type StreamEvent = { kind: 'publish'; id: number } | { kind: 'poll' };
  * moment; each consumer polls on its own cadence. A log keeps every record for its retention window and lets
  * each consumer group read at its own offset; a queue hands each record to one consumer and forgets it.
  */
-export class EventDelivery implements SimulationComponent<string> {
+export class EventDelivery implements PlayableModel {
 	private readonly log?: Log<Activity>;
 	private readonly broker?: Installed;
 	private readonly readers: { spec: Reader; node: Installed; seen: Set<number>; versions: Map<string, number> }[] = [];
@@ -124,9 +124,8 @@ export class EventDelivery implements SimulationComponent<string> {
 		for (const [id, update] of contract.updates.entries()) this.engine.schedule(update.second * 1000, { kind: 'publish', id });
 		this.engine.schedule(0, { kind: 'poll' });
 	}
-	apply() {}
-	step(ms: number) {
-		this.engine.advanceTo(ms + pollMs);
+	advanceTo(ms: number) {
+		this.engine.advanceTo(ms);
 	}
 	private publish(at: number, id: number) {
 		const event = { id, user: 0, at: at / 1000 };

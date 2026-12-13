@@ -4,6 +4,7 @@ import { lease, type Installation } from './equipment';
 import { InstalledGraph } from './workshop-design';
 import type { Target } from './runtime';
 import type { SimulationPlan } from './simulation-profile';
+import { byInterval } from '../game/model-run';
 
 export const clickstreamTargets: readonly Target[] = [
 	{ metric: 'Demand profiles passed', threshold: clickProfiles.length },
@@ -46,11 +47,11 @@ export function clickstreamPlan(board: Installation, seed: number): SimulationPl
 			)
 		: [];
 	return {
-		component: {
-			step() {
+		model: {
+			// Every demand profile plays side by side, a second at a time.
+			advanceTo: byInterval(1000, () => {
 				for (const run of runs) if (!run.done) run.tick();
-			},
-			apply() {},
+			}),
 			metrics: () => ({
 				'Demand profiles passed': runs.filter(
 					(run) => run.done && run.result().fast >= 99 && run.result().report >= 99,
@@ -87,16 +88,16 @@ export function linkExchangePlan(board: Installation): SimulationPlan {
 	let run = store ? new LinkExchange(0, layout) : null,
 		passed = 0;
 	return {
-		component: {
-			apply() {},
-			step() {
+		model: {
+			// The launch waves follow one another, each on a fresh exchange with a clock of its own.
+			advanceTo: byInterval(1000, () => {
 				if (!run) return;
 				run.tick();
 				if (run.done) {
 					if (run.snapshot().passed) passed++;
 					run = run.next();
 				}
-			},
+			}),
 			metrics: () => ({ 'Launch waves passed': passed }),
 		},
 		interval: 1000, duration: exchangeWaves.length * waveSeconds * 1000,

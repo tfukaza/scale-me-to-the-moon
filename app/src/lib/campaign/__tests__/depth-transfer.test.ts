@@ -28,12 +28,6 @@ describe('Junior upload contracts', () => {
 		expect(recipeControl('buffer-admission', 'mode')).toBe('queue/mode/Processing');
 		expect(recipeControl('async-receipt', 'mode')).toBe('queue/mode/Processing');
 	});
-	it('sends a real interrupted practice upload without consuming the graded files', () => {
-		const run = modelMission('async-receipt').start({mode: 'Buffered', transport: 'Stream chunks', cleanup: 'Keep staged chunks'});
-		expect(run.practice('Interrupted upload', 5)).toHaveLength(5);
-		expect(run.practice('Interrupted upload', 1)[0]).toContain('6 MiB retained');
-		expect(run.snapshot()['Abandoned staging (MiB)']).toBe(0);
-	});
 	it('counts the real memory and abandoned bytes across overlapping files', () => {
 		const whole = large('Whole body', 'Keep staged chunks');
 		const retained = large('Stream chunks', 'Keep staged chunks');

@@ -2,6 +2,7 @@ import { cohortKeys, cohortNames } from '../factory/app-growth';
 import { Sandbox } from '../factory/sandbox';
 import { initialPolicy, ScalingTrial } from '../factory/scaling';
 import type { Model } from './experiment';
+import { byInterval } from '../game/model-run';
 
 
 const growth: Model = (s, board) => {
@@ -14,8 +15,7 @@ const growth: Model = (s, board) => {
 	};
 	if (s.launch === 'Launch together') launch();
 	return {
-		roles: ['Reader','Shopper','Creator','Author','Link visitor'], practice: (role,count) => sim.testTraffic(role,count),
-		step: () => sim.tick(),
+		advanceTo: byInterval(1000, () => sim.tick()),
 		apply(action) { if (action === 'staged-launch' && s.launch !== 'Launch together') launch(); },
 		metrics() {
 			const product = sim.state.product;
@@ -35,7 +35,7 @@ const drain: Model = (s, board) => {
 	policy.committed = 2;
 	const sim = new ScalingTrial('lease',policy);
 	let lostReplies = 0;
-	return {roles: ['Reader'], practice: (_,count) => { sim.tick(count); return [sim.onTime + '/' + count + ' readers served within 200 ms']; }, step: () => sim.tick(), apply(action) {
+	return {advanceTo: byInterval(1000, () => sim.tick()), apply(action) {
 		if (action === 'add') sim.addCopy();
 		if (action === 'remove') {
 			if (s.remove === 'Drain outstanding work') sim.drainApp();

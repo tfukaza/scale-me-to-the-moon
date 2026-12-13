@@ -122,9 +122,8 @@ export function videoPlan(act: VideoAct, board: Installation, seed: number): Sim
 		};
 	};
 	return {
-		component: {
-			step(time) { sim.advanceTo(time + webInterval); },
-			apply() {},
+		model: {
+			advanceTo(ms) { sim.advanceTo(ms); },
 			metrics: readMetrics,
 			evidence() {
 				const tables = act.scorecard ? [scorecard(act, readMetrics())] : [];

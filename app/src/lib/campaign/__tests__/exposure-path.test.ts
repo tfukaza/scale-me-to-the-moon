@@ -13,7 +13,7 @@ function exposures(bandwidth: number, buffer: number, depth: number, threads: nu
 type Run = ReturnType<typeof exposures>;
 /** Samples the run every 50 ms until the clock reads `until`. */
 function play(run: Run, until: number, from = 0) {
-	for (let at = from; at < until; at += 50) run.step(at);
+	for (let at = from + 50; at <= until; at += 50) run.advanceTo(at);
 }
 const outcomes = (run: Run) => run.evidence!()[0].rows.map(row => row[4]);
 const queues = (run: Run) => {
@@ -57,7 +57,7 @@ describe('the request path on the engine', () => {
 		const run = exposures(128, 16, 16, 16);
 		let sent = 0, acknowledged = 0, firstAcknowledged = -1;
 		for (let at = 0; at < 10_000; at += 50) {
-			run.step(at);
+			run.advanceTo(at + 50);
 			const floor = run.floor!()!;
 			sent += floor.flow.get('f1>a1') ?? 0;
 			const replies = floor.replyFlow.get('f1>a1') ?? 0;
@@ -74,24 +74,12 @@ describe('the request path on the engine', () => {
 		for (const [bandwidth, buffer, depth, threads, arrivals] of [[32, 4, 4, 2, 'Paced'], [64, 8, 8, 8, 'Sharp burst'], [128, 16, 16, 16, 'Paced']] as const) {
 			const sampled = exposures(bandwidth, buffer, depth, threads, arrivals), jumped = exposures(bandwidth, buffer, depth, threads, arrivals);
 			play(sampled, 10_000);
-			jumped.step(9950);
+			jumped.advanceTo(10_000);
 			expect(jumped.metrics()).toEqual(sampled.metrics());
 			expect(jumped.evidence!()).toEqual(sampled.evidence!());
 			expect(jumped.visuals!()).toEqual(sampled.visuals!());
 			const record = (run: Run) => run.floor!()!.traffic!.stays.map(s => [s.id, s.node, s.arrive, s.start, s.end, s.rejected]);
 			expect(record(jumped)).toEqual(record(sampled));
 		}
-	});
-
-	it('tries a burst on a copy of the installation without touching the run', () => {
-		const run = exposures(32, 4, 16, 2), control = exposures(32, 4, 16, 2);
-		play(run, 500);
-		play(control, 500);
-		expect(run.practice!('Observatory camera', 1)).toEqual(['1/1 exposures calibrated within 2 s · 0 refused']);
-		// Four fit the buffer; two threads finish the first two by 1.5 s and the next two after the deadline.
-		expect(run.practice!('Observatory camera', 5)).toEqual(['2/5 exposures calibrated within 2 s · 1 refused']);
-		play(run, 10_000, 500);
-		play(control, 10_000, 500);
-		expect(run.metrics()).toEqual(control.metrics());
 	});
 });

@@ -2,7 +2,6 @@ import type { FloorState } from '../factory/floor-state';
 import type { Design, Drill } from '../redundancy/scenarios';
 import { qualificationFaults, RedundancyTrial } from '../redundancy/trial';
 import type { Installation } from './equipment';
-import { webInterval } from './simulation-profile';
 
 /**
  * The fault cases of an outage drill, each on a trial of its own with the same crowd, played side by side. The
@@ -20,9 +19,9 @@ export class OutageCases {
 	get visible(): RedundancyTrial | undefined { return this.trials[0]; }
 	get done() { return this.trials[0]?.done ?? true; }
 
-	/** Plays every case through the interval that starts at `time`. */
-	step(time: number) {
-		for (const trial of this.trials) trial.advanceTo(time + webInterval);
+	/** Plays every case up to `ms`. */
+	advanceTo(ms: number) {
+		for (const trial of this.trials) trial.advanceTo(ms);
 	}
 
 	/** What happened in the visible case since the last call. */

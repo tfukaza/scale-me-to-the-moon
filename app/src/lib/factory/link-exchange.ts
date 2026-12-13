@@ -1,5 +1,5 @@
 import { Engine } from '../game/engine/engine';
-import type { RunEvidence } from '../game/runtime';
+import type { RunEvidence } from '../game/model-run';
 import { CustomerMonitor } from './monitor';
 import { RowStore } from '../game/resources/rows';
 import { WorkLanes } from '../game/resources/lanes';

@@ -4,7 +4,7 @@ import { BrokerQueue, type Delivery } from '../game/resources/broker';
 import { WorkerSlots, type WorkerSlot } from '../game/resources/workers';
 import type { DispatchPolicy } from '../game/work-queue';
 import { messageHopMs as hopMs } from '../game/traffic';
-import type { SimulationComponent, Target } from './runtime';
+import type { PlayableModel, Target } from './runtime';
 import { lease, type Installation, type Installed } from './equipment';
 
 interface Job {
@@ -140,7 +140,7 @@ const round = { kind: 'round' } as const;
  * that queue. Everything is exact: a job is admitted at the moment it arrives, a worker takes one the moment it
  * frees, and a retry comes due at its own moment, each as a round on the engine's clock.
  */
-export class JobNetwork implements SimulationComponent<string> {
+export class JobNetwork implements PlayableModel {
 	private readonly jobs: Work[];
 	private readonly brokers = new Map<string, Broker>();
 	private readonly owners = new Map<BrokerQueue<Work>, Broker>();
@@ -312,10 +312,9 @@ export class JobNetwork implements SimulationComponent<string> {
 			if (slot.job) this.traffic.count(this.owners.get(slot.owner!)!.node.id + '>' + slot.node);
 		this.traffic.roll();
 	}
-	step(ms: number) {
-		this.engine.advanceTo(ms + jobSampleMs);
+	advanceTo(ms: number) {
+		this.engine.advanceTo(ms);
 	}
-	apply() {}
 	metrics() {
 		const now = this.engine.now, slots = this.workers.slots.length;
 		/** Deadlines are in seconds: from the start of the batch, or from the job's own arrival. */

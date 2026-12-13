@@ -40,6 +40,14 @@ describe('one engine for the whole game', () => {
 		]);
 	});
 
+	it('gives a run no engine of its own', () => {
+		// A model owns its engine. The run that plays it only says how far, so there is one clock per run.
+		const run = sources.find(([path]) => path === '/src/lib/game/model-run.ts');
+		expect(run?.[1]).toMatch(/export class ModelRun\b/);
+		expect(run?.[1]).not.toMatch(/engine\/engine|new Engine\b/);
+		expect(filesWith(/\bSimulationRun\b|\bSimulationComponent\b/)).toEqual([]);
+	});
+
 	it('keeps the simulation core free of the renderer and the UI', () => {
 		const core = sources.filter(([path]) => path.startsWith('/src/lib/game/'));
 		expect(core.length).toBeGreaterThan(20);

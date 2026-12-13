@@ -193,12 +193,8 @@ export class ActivityTrial {
 	/** Plays the next second. */
 	tick() { if (!this.done) this.engine.advanceTo(this.engine.now + 1000); }
 
-	testTraffic(count: 1 | 5) {
-		const test = new ActivityTrial(this.policy);
-		test.processEvents(0,count);
-		return [test.accepted + '/' + count + ' accepted · ' + test.history.size + ' visible in history'];
-	}
-	private processEvents(now: number, volume = now >= 8 && now < 22 ? 12 : now >= 42 ? 0 : 4) {
+	private processEvents(now: number) {
+		const volume = now >= 8 && now < 22 ? 12 : now >= 42 ? 0 : 4;
 		const traffic = this.traffic, base = now * 1000, direct = this.policy.pipeline === 'direct';
 		/** When the second's `index`th event leaves its visitor, and when it has reached the log. */
 		const sentAt = (index: number) => base + Math.floor(1000 * index / volume);

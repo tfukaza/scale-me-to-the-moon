@@ -174,8 +174,8 @@ export const burst: Model = (s, board) => {
 	else path.offer(0, batchSize);
 	let time = 0;
 
-	function step(at: number) {
-		path.advanceTo(at + sampleMs);
+	function advanceTo(ms: number) {
+		path.advanceTo(ms);
 		time = path.now;
 	}
 	const done = (r: Receipt) => r.completed !== undefined && r.completed <= time;
@@ -196,18 +196,8 @@ export const burst: Model = (s, board) => {
 	]);
 	const nodes: Machine[] = board?.nodes ?? [];
 
-	return { roles: ['Observatory camera'], timing: packetTiming,
-		practice: (_, count) => {
-			// A quick try on a fresh copy of the same installation: `count` exposures at once.
-			const trial = new ExposurePath(shape, fiberId, appId, board);
-			trial.offer(0, count);
-			// Every exposure the buffer took has reached the service by then, and the service decides on arrival.
-			trial.advanceTo(Math.min(count, buffer) * exposureMegabytes * 1000 / bandwidth + 1);
-			const calibrated = trial.receipts.filter(r => r.completed !== undefined && r.completed <= deadline).length;
-			const refused = trial.receipts.filter(r => r.completed === undefined).length;
-			return [calibrated + '/' + count + ' exposures calibrated within ' + deadline / 1000 + ' s · ' + refused + ' refused'];
-		},
-		step, apply() {},
+	return { timing: packetTiming,
+		advanceTo,
 		metrics: () => {
 			const m = metrics();
 			return {
