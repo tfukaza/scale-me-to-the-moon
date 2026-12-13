@@ -33,6 +33,14 @@ export interface FactoryWorkload {
 	readsPerSecond: () => number;
 	hot: number;
 	authorEvery?: number;
+	/** Requests the level sends at fixed times, in ms from the start, on top of the generated reads. */
+	script?: readonly ScriptedRequest[];
+}
+export interface ScriptedRequest {
+	readonly at: number;
+	readonly key: number;
+	/** A read unless set. */
+	readonly op?: 'read' | 'edit';
 }
 
 export class Factory {
@@ -372,6 +380,13 @@ export class Factory {
 	/** Reader hits and misses at a cache over the last few seconds, or undefined before its first lookup. */
 	cacheReading(id: string): CacheReading | undefined {
 		return this.cacheWindows.get(id)?.read(this.time);
+	}
+	/** The record keys a cache holds copies of, in the order it would evict them: the first goes next. */
+	cacheKeys(id: string) {
+		const keys: number[] = [];
+		for (const [stored, item] of this.states.get(id)?.cache ?? [])
+			if (cacheIsLive(item.expires, this.engine.now)) keys.push(Number(stored.slice(stored.lastIndexOf('/') + 1)));
+		return keys;
 	}
 	cacheSnapshot(id: string) {
 		const cache = this.states.get(id)?.cache;
@@ -812,6 +827,10 @@ export class Factory {
 				key = this.engine.random() < hot ? 0 : 1 + Math.floor(this.engine.random() * this.offer.keys);
 			this.engine.schedule(at, { kind: 'start', op: 'read', key });
 		}
+		if (publicTraffic && this.workload?.script)
+			for (const request of this.workload.script)
+				if (request.at >= sec * 1000 && request.at < (sec + 1) * 1000)
+					this.engine.schedule(request.at, { kind: 'start', op: request.op ?? 'read', key: request.key });
 		const author = this.workload
 			? publicTraffic && !!this.workload.authorEvery && this.service.elapsed % this.workload.authorEvery === 0
 			: offset === 5 || offset === 20;

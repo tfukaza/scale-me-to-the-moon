@@ -76,15 +76,19 @@ describe('New Grad architecture decisions', () => {
 		const mission = modelMission('cache-eviction');
 		const run = mission.start({ eviction: 'Least recently used' });
 		const initial = run.floor()!;
-		expect(initial.board.links).toEqual([['app', 'cache'], ['cache', 'origin']]);
+		expect(initial.board.links).toEqual([['reader', 'app'], ['app', 'cache'], ['cache', 'origin']]);
 		expect(initial.controlOwners?.get('eviction')).toBe('cache');
 		expect(initial.condition('cache')).toBe('0/2 slots');
 		expect(initial.flow.size).toBe(0);
 
+		// The reads are real requests: each crosses from the reader to the app, and the cache asks the origin on a miss.
 		run.step();
+		expect(run.floor()?.flow.get('reader>app')).toBe(1);
 		expect(run.floor()?.flow.get('cache>origin')).toBe(1);
 		expect(run.floor()?.condition('cache')).toBe('Miss · 1/2 slots');
 		expect(run.events()).toMatchObject([{ label: 'featured · Origin fetch' }]);
+		const legs = run.floor()!.traffic!.legs.map(leg => leg.cable + (leg.reply ? ' reply' : ''));
+		expect(legs).toEqual(['reader>app', 'app>cache', 'cache>origin', 'cache>origin reply', 'app>cache reply', 'reader>app reply']);
 
 		run.step();
 		run.step();

@@ -1,11 +1,13 @@
 import { MonitorTransitions } from '../measure/run';
-import { Traffic } from '../game/traffic';
 import { CityWorld } from '../factory/city/world';
 import { FieldSession } from '../factory/field-db/session';
 import { auctionWave, databaseScenarios } from '../factory/field-db/scenarios';
 import { defaults } from '../factory/field-db/rules';
 import { LinkExchange, preset } from '../factory/link-exchange';
-import { link, type Board } from '../factory/topology';
+import { Factory } from '../factory/engine';
+import { newService } from '../factory/service';
+import { link, type Board, type Offer } from '../factory/topology';
+import type { Trace } from '../factory/workload';
 import { timingMetrics } from '../factory/scorecard';
 import type { Model } from './experiment';
 
@@ -96,46 +98,63 @@ const links: Model = s => {
 		return {'On-time creator pages (%)':snap.pages ?? 0,'On-time redirects (%)':snap.redirects ?? 0,'Stale creator pages':snap.stalePages,'Immediate redirects correct':snap.immediateRedirect,'Partitions read per redirect':snap.last.Redirect?.partitions.length ?? 0,'Hourly cost':snap.cost};
 	}};
 };
+/** The pages readers ask for in the eviction replays, by record key. */
+const pages = ['featured', 'archive', 'new'];
+/** The replay's own reads are the whole workload: no public traffic is generated. */
+const replayOffer: Offer = { id: 'cache-eviction', name: 'Eviction replay', client: '', number: '', description: '',
+	peak: 0, hot: 0, keys: pages.length, budget: 0, reward: 0, mix: '' };
+const referenceBoard: Board = {
+	nodes: [
+		{ id: 'reader', kind: 'client', label: 'Readers', x: 0, y: 230, level: 1 },
+		{ id: 'app', kind: 'app', label: 'Web app', art: 'nodejs', x: 150, y: 230, level: 1 },
+		{ id: 'cache', kind: 'cache', label: 'Page cache', x: 335, y: 230, level: 1 },
+		{ id: 'origin', kind: 'primary', label: 'Origin', x: 520, y: 230, level: 1 },
+	],
+	links: [['reader', 'app'], ['app', 'cache'], ['cache', 'origin']],
+	authorPrimary: false,
+	replicaShare: 0,
+};
+
+/**
+ * Two reading patterns replayed on the installed floor, one read a second. The requests are real ones on the
+ * factory engine, so the cache station does the keeping and the evicting; this model only says which pages are
+ * asked for and reads back what the cache did.
+ */
 const eviction: Model = (s, installed) => {
 	const entries = Number(s.entries ?? 2);
+	const cacheId = s.cacheNode ?? 'cache';
+	const base = installed ?? referenceBoard;
+	// The lesson is about which copy is dropped, so copies never expire during a replay.
+	const policy = { entries, eviction: s.eviction === 'Least recently used' ? 'lru' as const : 'fifo' as const, ttl: 3600 };
+	const board: Board = { ...base, nodes: base.nodes.map(node => node.id === cacheId ? { ...node, cachePolicy: policy } : node) };
 	const replay = (last: string, title: string) => {
-		const keys = ['featured', 'archive', 'featured', 'new', last];
-		const resident = new Set<string>();
+		const asked = ['featured', 'archive', 'featured', 'new', last];
+		const sim = new Factory(structuredClone(board), replayOffer, 7143, newService('online'), {
+			readsPerSecond: () => 0, hot: 0,
+			script: asked.map((page, index) => ({ at: index * 1000, key: pages.indexOf(page) })),
+		});
+		const replies: Trace[] = [];
+		sim.workloadReplyObserved = trace => { replies.push(trace); };
 		const rows: string[][] = [];
-		let hits = 0;
-		return { title, rows, resident, get hits() { return hits; }, read(index: number) {
-			const key = keys[index];
-			const hit = resident.has(key);
-			let evicted = '—';
-			if (hit) {
-				hits++;
-				if (s.eviction === 'Least recently used') resident.delete(key);
-			} else if (resident.size === entries) {
-				evicted = resident.values().next().value!;
-				resident.delete(evicted);
-			}
-			resident.add(key);
-			const [oldest, newest] = resident;
-			rows.push([key, hit ? 'Cache hit' : 'Origin fetch', evicted, oldest ?? '—', newest ?? '—']);
-		}};
+		let hits = 0, resident: number[] = [];
+		return { title, rows, sim, get hits() { return hits; }, get resident() { return resident.length; },
+			/** Plays the second in which read `index` is sent, then notes what the cache did with it. */
+			read(index: number) {
+				if (index >= asked.length) return;
+				sim.tick();
+				const reply = replies[index], before = resident;
+				resident = sim.cacheKeys(cacheId);
+				const hit = reply?.cacheLookup?.outcome === 'hit';
+				if (hit) hits++;
+				const evicted = before.find(key => !resident.includes(key));
+				rows.push([asked[index], !reply?.ok ? 'No reply' : hit ? 'Cache hit' : 'Origin fetch',
+					evicted === undefined ? '—' : pages[evicted], resident.length ? pages[resident[0]] : '—',
+					resident.length > 1 ? pages[resident[resident.length - 1]] : '—']);
+			} };
 	};
 	const primary = replay('featured', 'Featured requested last');
 	const contrast = replay('archive', 'Archive requested last');
-	const board: Board = installed ?? {
-		nodes: [
-			{ id: 'app', kind: 'app', label: 'Web app', art: 'nodejs', x: 150, y: 230, level: 1 },
-			{ id: 'cache', kind: 'cache', label: 'Page cache', x: 335, y: 230, level: 1 },
-			{ id: 'origin', kind: 'primary', label: 'Origin', x: 520, y: 230, level: 1 },
-		],
-		links: [['app', 'cache'], ['cache', 'origin']],
-		authorPrimary: false,
-		replicaShare: 0,
-	};
-	const cacheId = s.cacheNode ?? 'cache';
-	const caller = s.cacheCaller ?? 'app';
-	const origin = s.cacheOrigin ?? 'origin';
 	const controlOwners = new Map([['eviction', cacheId]]);
-	const traffic = new Traffic();
 	return { roles: ['Article reader'], practice: (_, count) => {
 		const sample = replay('featured', 'Practice reads');
 		for (let index = 0; index < count; index++) sample.read(index);
@@ -147,34 +166,25 @@ const eviction: Model = (s, installed) => {
 		return [{ at: primary.rows.length, kind: 'traffic', label: key + ' · ' + outcome,
 			detail: evicted === '—' ? undefined : 'Evicted ' + evicted }];
 	}, floor() {
-		const latest = primary.rows.at(-1);
+		const latest = primary.rows.at(-1), sim = primary.sim;
 		return {
-			board, controlOwners, flow: traffic.flow, replyFlow: traffic.replyFlow, traffic,
-			queue: () => 0,
+			board: sim.board, controlOwners, flow: sim.flow, replyFlow: sim.replyFlow, traffic: sim.traffic,
+			queue: node => sim.queue(node),
 			condition: id => id === cacheId
-				? (latest ? (latest[1] === 'Cache hit' ? 'Hit' : 'Miss') + ' · ' : '') + primary.resident.size + '/' + entries + ' slots'
+				? (latest ? (latest[1] === 'Cache hit' ? 'Hit' : 'Miss') + ' · ' : '') + primary.resident + '/' + entries + ' slots'
 				: '',
 		};
 	}, step(time) {
-		const before = primary.rows.length;
 		primary.read(time / 1000);
 		contrast.read(time / 1000);
-		const row = primary.rows.at(-1);
-		if (row && primary.rows.length > before) {
-			// The app asks the cache; on a miss the cache fetches from the origin before it answers.
-			const packet = { id: primary.rows.length, kind: 'read' as const, key: row[0] };
-			const path = row[1] === 'Origin fetch' ? [caller, cacheId, origin] : [caller, cacheId];
-			traffic.trip(packet, path, time, 3);
-		}
-		traffic.advance(time);
-		traffic.roll();
 	}, apply() {}, metrics: () => ({
-		'Cache hits': primary.hits, 'Cache hits with archive last': contrast.hits, 'Resident entries': primary.resident.size,
+		'Cache hits': primary.hits, 'Cache hits with archive last': contrast.hits, 'Resident entries': primary.resident,
 		...(s.cacheLease === undefined ? {} : { 'Redis lease ($/hr)': Number(s.cacheLease) }),
 	}), evidence: () => [primary, contrast].map(({ title, rows }) => ({
 		title, rows, columns: ['Requested', 'Result', 'Evicted', 'Oldest by policy', 'Newest by policy'],
 	}))};
 };
+
 const city: Model = s => {
 	const world = new CityWorld();
 	const publicLine = world.s.layout.cables.find(line => line.from === 'fiber')!;

@@ -649,7 +649,7 @@
 			"Resident entries": 2,
 			"Redis lease ($/hr)": 5
 		},
-		"digest": "f33db9bd62f8bba9"
+		"digest": "cb148f804f003c0c"
 	},
 	"cache-eviction | - | solved | 4919": {
 		"passed": true,
@@ -659,7 +659,7 @@
 			"Resident entries": 2,
 			"Redis lease ($/hr)": 5
 		},
-		"digest": "f33db9bd62f8bba9"
+		"digest": "cb148f804f003c0c"
 	},
 	"api-gateway | - | starter | 7143": {
 		"passed": false,

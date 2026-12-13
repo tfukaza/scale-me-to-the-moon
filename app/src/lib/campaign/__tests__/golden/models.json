@@ -502,8 +502,8 @@
 		"Sent time + message ID": "pass 50217d35c93f7a21"
 	},
 	"cache-eviction": {
-		"First in, first out": "pass 47a45c12eeefae38",
-		"Least recently used": "pass 829228a3570181c5"
+		"First in, first out": "pass 847eb3f5d720b7e8",
+		"Least recently used": "pass 089f7a1d16353cd5"
 	},
 	"chat-reconnect": {
 		"Wait for traffic": "fail b181e3836e552838",
