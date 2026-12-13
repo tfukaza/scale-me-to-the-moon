@@ -15,6 +15,7 @@ import {
 	setReportingMirror,
 } from './reporting';
 import { planIncident, inWindow } from './incidents';
+import { messageHopMs, type Packet } from '../game/traffic';
 
 export interface Pipeline {
 	mode: 'inline' | 'buffered';
@@ -88,6 +89,16 @@ interface Second {
 	readonly missesBefore: number;
 }
 
+/** The machines of the pipeline, as its packet record names them. */
+const clients = 'clients', redirect = 'redirect', workersAt = 'workers';
+const storeOf = (click: Click) => click.mirror ? 'mirror' : 'sink';
+/**
+ * What moves for a click. An inline visitor travels the whole way and waits for the count. A buffered visitor
+ * is answered at once, and the count goes on to the store as a job of its own.
+ */
+const packetOf = (click: Click): Packet => click.buffered
+	? { id: -click.id, kind: 'job', key: click.id } : { id: click.id, kind: 'read', key: click.id };
+
 export class Clickstream extends ClickReceipts {
 	private readonly monitor = new CustomerMonitor();
 	private readonly board = starter('connected');
@@ -113,6 +124,11 @@ export class Clickstream extends ClickReceipts {
 	readonly settlementWait: number[] = [];
 	readonly incident;
 	get time() { return Math.floor(this.engine.now / 1000); }
+	/**
+	 * Every click as it moves: `clients` → `redirect` → `workers` → `sink` or `mirror`, and the redirect back.
+	 * The model has no cable time, so each crossing takes a few ms out of the time the model does spend.
+	 */
+	get traffic() { return this.engine.traffic; }
 	/** The simulated ms the pipeline has played up to. */
 	get reached() { return this.engine.now; }
 	arrived = 0;
@@ -188,22 +204,32 @@ export class Clickstream extends ClickReceipts {
 		const click: Click = { id, kind: 'click', key: id, eligible: at, attempts: 0, state: 'waiting',
 			at, buffered: this.config.mode === 'buffered', duringOutage: offline };
 		if (click.duringOutage) this.arrivedDuringOutage++;
+		const traffic = this.traffic, visitor: Packet = { id, kind: 'read', key: id }, reached = at + messageHopMs;
+		traffic.leg(visitor, clients, redirect, at, reached);
+		if (click.buffered ? this.backlog >= this.config.buffer : !this.availableStore) {
+			// A full buffer, or no store in reach of an inline count: the visitor gets nothing.
+			traffic.stay(visitor, redirect, reached, reached, reached, { rejected: true });
+			traffic.end(id, reached, true);
+			this.missing++;
+			return;
+		}
 		if (click.buffered) {
-			if (this.backlog >= this.config.buffer) {
-				this.missing++;
-				return;
-			}
 			this.outstanding.add(click.id);
 			this.backlog++;
 			this.peakBacklog = Math.max(this.peakBacklog, this.backlog);
 			this.engine.schedule(at + bufferedReplyMs, { kind: 'redirect', click });
+			// The visitor is redirected while the click waits in the buffer for a worker.
+			const replied = at + bufferedReplyMs;
+			traffic.stay(visitor, redirect, reached, reached, replied - messageHopMs);
+			traffic.leg(visitor, clients, redirect, replied - messageHopMs, replied, true);
+			traffic.end(id, replied, false);
+			const count = packetOf(click);
+			traffic.leg(count, redirect, workersAt, reached, reached + messageHopMs);
+			traffic.enqueue(count, workersAt, reached + messageHopMs);
 		} else {
-			if (!this.availableStore) {
-				this.missing++;
-				return;
-			}
 			// The start deadline is inclusive. At the next millisecond the request expires.
 			this.engine.schedule(at + clickRedirectDeadline + 1, { kind: 'expire', click }, 'deadline');
+			traffic.enqueue(visitor, redirect, reached);
 		}
 		this.queue.admit(click);
 		this.dispatch(at);
@@ -220,13 +246,32 @@ export class Clickstream extends ClickReceipts {
 				click.store = store.id;
 				click.mirror = store.role === 'mirror';
 				this.wakes.at(at + countMs);
+				this.taken(click, at);
 				return countMs;
 			});
+	}
+	/** A worker took the click at `at`: it leaves where it waited and its count is at the store until `at + countMs`. */
+	private taken(click: Click, at: number) {
+		const traffic = this.traffic, packet = packetOf(click), store = storeOf(click);
+		// It cannot leave before its own crossings have brought it to where it waits.
+		let t = Math.max(at, click.at + messageHopMs * (click.buffered ? 2 : 1));
+		traffic.dequeue(packet.id, t);
+		if (!click.buffered) {
+			traffic.leg(packet, redirect, workersAt, t, t + messageHopMs);
+			traffic.stay(packet, workersAt, t + messageHopMs, t + messageHopMs, t + 2 * messageHopMs);
+			t += 2 * messageHopMs;
+		}
+		traffic.leg(packet, workersAt, store, t, t + messageHopMs);
+		traffic.stay(packet, store, t + messageHopMs, t + messageHopMs, at + countMs);
 	}
 	/** Counts on their way to a store that is no longer in reach stop: a buffered click waits again, an inline visitor gets nothing. */
 	private interruptCounts(at: number, offline: boolean) {
 		this.workers.interrupt(at, click => {
 			if (click.mirror ? this.graph.machine(click.store!) : !offline) return false;
+			// The write is lost where it stands. A buffered click is back in line at the workers.
+			const packet = packetOf(click);
+			this.traffic.end(packet.id, at, true);
+			if (click.buffered) this.traffic.enqueue(packet, workersAt, at);
 			if (click.buffered) this.queue.fail(click, at);
 			else {
 				this.queue.drop(click);
@@ -240,7 +285,20 @@ export class Clickstream extends ClickReceipts {
 	private finishCounts(at: number) {
 		this.workers.finish(at, click => {
 			this.queue.settle(click);
-			if (!this.settle(click.id)) return;
+			const traffic = this.traffic, packet = packetOf(click), store = storeOf(click);
+			if (!this.settle(click.id)) {
+				traffic.end(packet.id, at, !click.buffered);
+				return;
+			}
+			// The store acknowledges the count. An inline visitor's redirect goes back the way the click came.
+			traffic.leg(packet, workersAt, store, at, at + messageHopMs, true);
+			if (!click.buffered) {
+				const replied = at + inlineReplyMs;
+				traffic.leg(packet, redirect, workersAt, at + messageHopMs, at + 2 * messageHopMs, true);
+				traffic.stay(packet, redirect, at + 2 * messageHopMs, at + 2 * messageHopMs, replied - messageHopMs);
+				traffic.leg(packet, clients, redirect, replied - messageHopMs, replied, true);
+			}
+			traffic.end(packet.id, click.buffered ? at + messageHopMs : at + inlineReplyMs, false);
 			this.counted++;
 			if (at <= closeSecond * 1000) this.countedByClose++;
 			if (click.mirror) this.lastMirrorCounts++;
@@ -276,6 +334,7 @@ export class Clickstream extends ClickReceipts {
 			case 'expire': {
 				if (event.click.state !== 'waiting') return;
 				this.queue.drop(event.click);
+				this.traffic.end(event.click.id, at, true);
 				this.missing++;
 			}
 		}

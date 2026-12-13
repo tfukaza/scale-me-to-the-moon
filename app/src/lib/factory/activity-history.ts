@@ -1,5 +1,6 @@
 import { Engine } from '../game/engine/engine';
 import { Log, logPartitions as partitions } from '../game/resources/log';
+import { messageHopMs, type Packet } from '../game/traffic';
 export interface Activity {
 	id: number;
 	user: number;
@@ -20,6 +21,8 @@ export class HistoryStore {
 		rows: new Map(), pending: new Map(), downUntil: 0, applied: 0,
 	}));
 	private readonly acknowledged = new Map<number, number[]>();
+	/** Told each time a replica stores an event: at once for a write it takes, later for one it missed. */
+	onStore?: (replica: number, event: Activity) => void;
 
 	clearProjection() {
 		this.acknowledged.clear();
@@ -38,6 +41,7 @@ export class HistoryStore {
 		if (rows.length > 32) rows.pop();
 		replica.rows.set(event.user, rows);
 		replica.applied++;
+		this.onStore?.(this.replicas.indexOf(replica), event);
 	}
 
 	write(event: Activity, consistency: Consistency, now: number) {
@@ -118,6 +122,15 @@ export interface ActivityPolicy {
 	consumers?: number;
 }
 
+/** How long each machine holds a message in the packet record. The model itself decides a second at a time. */
+const handleMs = 6;
+
+/**
+ * Activity events on their way to the history. The model decides a second at a time; its packet record spreads
+ * that second's events, deliveries and copies over the second, each on the machines it really passes:
+ * `clients` → `api` → `kafka` → `history` and `analytics`, and `history` → `cassandra-1`…`3`. Without the log the
+ * API writes to `history` and `analytics` itself.
+ */
 export class ActivityTrial {
 	readonly log: Log<Activity>;
 	readonly store = new HistoryStore();
@@ -136,6 +149,11 @@ export class ActivityTrial {
 		handle() {},
 	}, 7143, { durationMs: 60_000 });
 	get time() { return this.engine.now / 1000; }
+	get traffic() { return this.engine.traffic; }
+	/** When the write under way reaches the history writer, for the record of the copies it makes. */
+	private writeAt = 0;
+	/** Ids for what is not a visitor's own request: a delivery from the log, a copy to a replica. */
+	private nextMessage = -1;
 	offered = 0;
 	accepted = 0;
 	replayed = 0;
@@ -147,7 +165,15 @@ export class ActivityTrial {
 	user = 1;
 	pausedHistory = false;
 	last = { produced: 0, saved: 0, counted: 0 };
-	constructor(readonly policy: ActivityPolicy, retention = 20) { this.log = new Log<Activity>(retention); }
+	constructor(readonly policy: ActivityPolicy, retention = 20) {
+		this.log = new Log<Activity>(retention);
+		this.store.onStore = (replica, event) => {
+			const to = 'cassandra-' + (replica + 1), arrives = this.writeAt + messageHopMs;
+			const copy: Packet = { id: this.nextMessage--, kind: 'background', key: event.id };
+			this.traffic.leg(copy, 'history', to, this.writeAt, arrives);
+			this.traffic.stay(copy, to, arrives, arrives, arrives + handleMs);
+		};
+	}
 
 	get done() { return this.time >= 60; }
 	get activeConsumers() { return Math.min(partitions, this.policy.consumers ?? partitions); }
@@ -173,6 +199,13 @@ export class ActivityTrial {
 		return [test.accepted + '/' + count + ' accepted · ' + test.history.size + ' visible in history'];
 	}
 	private processEvents(now: number, volume = now >= 8 && now < 22 ? 12 : now >= 42 ? 0 : 4) {
+		const traffic = this.traffic, base = now * 1000, direct = this.policy.pipeline === 'direct';
+		/** When the second's `index`th event leaves its visitor, and when it has reached the log. */
+		const sentAt = (index: number) => base + Math.floor(1000 * index / volume);
+		const loggedAt = (index: number) => sentAt(index) + 2 * messageHopMs + handleMs;
+		const first = this.offered + 1;
+		// Replicas that were away take the writes they missed as the second opens.
+		this.writeAt = base;
 		this.store.tick(now);
 		this.log.expire(now);
 		const persist = (event: Activity) => {
@@ -188,20 +221,39 @@ export class ActivityTrial {
 		for (let i = 0; i < volume; i++) {
 			const id = ++this.offered;
 			const event: Activity = { id, user: ((id - 1) % 4) + 1, at: now };
-			if (this.policy.pipeline === 'log' ? this.log.append(event, event.user) : persist(event)) {
+			// The event's copies leave the history writer once it has handled the write.
+			this.writeAt = loggedAt(i) + handleMs;
+			const accepted = direct ? persist(event) : this.log.append(event, event.user);
+			// The visitor's request goes to the API and on to the log or the writer; a refused one ends there.
+			traffic.trip({ id, kind: 'edit', key: event.user }, direct ? directPath : logPath, sentAt(i), handleMs, !accepted);
+			if (accepted) {
 				produced++;
-				if (this.policy.pipeline === 'direct') {
+				if (direct) {
 					saved++;
 					counted++;
 					this.analytics.add(id);
+					this.deliver('api', 'analytics', event, loggedAt(i) - messageHopMs, true);
 				}
 			}
 		}
 		this.accepted += produced;
 		if (this.policy.pipeline === 'log') {
-			if (!this.pausedHistory) saved = this.log.consume('history', Math.min(this.policy.workers * 4, this.activeConsumers * 8), persist);
+			// A consumer group's deliveries are spread over the second. One for an event of this second follows it.
+			const due = (event: Activity, turn: number, budget: number) => Math.max(base + Math.floor(1000 * turn / budget),
+				event.at === now && event.id >= first ? loggedAt(event.id - first) + handleMs : base);
+			const historyBudget = Math.min(this.policy.workers * 4, this.activeConsumers * 8);
+			let turn = 0;
+			if (!this.pausedHistory) saved = this.log.consume('history', historyBudget, event => {
+				const at = due(event, turn++, historyBudget);
+				this.writeAt = at + messageHopMs + handleMs;
+				const stored = persist(event);
+				this.deliver('kafka', 'history', event, at, stored);
+				return stored;
+			});
+			turn = 0;
 			counted = this.log.consume('analytics', 16, event => {
 				this.analytics.add(event.id);
+				this.deliver('kafka', 'analytics', event, due(event, turn++, 16), true);
 				return true;
 			});
 		}
@@ -213,4 +265,12 @@ export class ActivityTrial {
 		}
 		this.last = { produced, saved, counted };
 	}
+	/** One event handed from `from` to a consumer at `at`. A consumer that cannot store it turns it back. */
+	private deliver(from: string, to: string, event: Activity, at: number, taken: boolean) {
+		const message: Packet = { id: this.nextMessage--, kind: 'job', key: event.id }, arrives = at + messageHopMs;
+		this.traffic.leg(message, from, to, at, arrives);
+		this.traffic.stay(message, to, arrives, arrives, taken ? arrives + handleMs : arrives, taken ? undefined : rejected);
+	}
 }
+const logPath = ['clients', 'api', 'kafka'], directPath = ['clients', 'api', 'history'];
+const rejected = { rejected: true };

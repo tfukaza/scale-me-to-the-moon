@@ -48,37 +48,37 @@
 		"Primary only": "fail b9fb64974512e346"
 	},
 	"kafka-lag": {
-		"1": "fail e1fe30ee0c905c37",
-		"2": "fail fb2b30ee1bd564e8",
-		"4": "pass 8231f0eeeaca42d7"
+		"1": "fail c14cf94e3fefe728",
+		"2": "fail 3f4704ee6032e3c0",
+		"4": "pass f195590e0a3ed061"
 	},
 	"kafka-retention": {
-		"4": "fail 94a7b0ee2e91a0b2",
-		"20": "pass 8231f0eeeaca42d7"
+		"4": "fail d43576b64a9a6136",
+		"20": "pass f195590e0a3ed061"
 	},
 	"kafka-offsets": {
-		"Direct write": "fail 9f8730eee2f5460f",
-		"Kafka event log": "pass e46ab0ee234d9eb6"
+		"Direct write": "fail fae33e862417a065",
+		"Kafka event log": "pass bbc74b9eb826c3c8"
 	},
 	"kafka-replay": {
-		"Committed offset": "fail 5630b0ee8b979c4b",
-		"Earliest retained offset": "pass 8aebf0ee4a6cee30"
+		"Committed offset": "fail a99e63dee3a1efd6",
+		"Earliest retained offset": "pass bc1becde02018bb4"
 	},
 	"cassandra-quorum": {
-		"ONE": "fail b22470eeabe2dc2b",
-		"QUORUM": "pass 115070ee98b2c7e3"
+		"ONE": "fail 2cb5148eaa9b6b97",
+		"QUORUM": "pass b0fd148ec18a2b42"
 	},
 	"cassandra-availability": {
-		"QUORUM": "fail 791930eee335ad34",
-		"ONE": "pass 3fb170ee73ee9a5c"
+		"QUORUM": "fail 4975ac8e2aedc9ce",
+		"ONE": "pass 45ea78a6d36ae0da"
 	},
 	"recent-activity": {
-		"Direct write · 1": "fail 791930eee335ad34",
-		"Direct write · 2": "fail 791930eee335ad34",
-		"Direct write · 4": "fail 791930eee335ad34",
-		"Kafka event log · 1": "fail 7433b0eed7437e51",
-		"Kafka event log · 2": "fail 3b2030ee01239429",
-		"Kafka event log · 4": "pass 187ff0eee5230f20"
+		"Direct write · 1": "fail 4975ac8e2aedc9ce",
+		"Direct write · 2": "fail 4975ac8e2aedc9ce",
+		"Direct write · 4": "fail 4975ac8e2aedc9ce",
+		"Kafka event log · 1": "fail a91389869c405716",
+		"Kafka event log · 2": "fail c81b19f6436af31f",
+		"Kafka event log · 4": "pass 857d4456d97478f5"
 	},
 	"kubernetes-capacity": {
 		"One node": "fail 9902b66c8431e017",
@@ -544,12 +544,12 @@
 		"Autoscale": "pass 081c5a65fe7eb669"
 	},
 	"reporting-mirror": {
-		"Primary only": "fail e8e9dafc40b12e99",
-		"Mirrored store": "pass 67f57c646803c325"
+		"Primary only": "fail 771fedef3b46b06c",
+		"Mirrored store": "pass 06d56a5bb462ce2b"
 	},
 	"click-buffer": {
-		"Inline": "fail e8e9dafc40b12e99",
-		"Buffered": "pass e221af986a33bb52"
+		"Inline": "fail 771fedef3b46b06c",
+		"Buffered": "pass a5dcc1ff0345376a"
 	},
 	"backbone-sites": {
 		"0": "fail 1fbf533bc3114d84",

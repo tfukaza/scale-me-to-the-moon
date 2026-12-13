@@ -133,6 +133,7 @@ export class ClickDistrict extends Workshop {
 	}
 	get time() { return this.sim.time; }
 	get done() { return this.sim.done; }
+	get traffic() { return this.sim.traffic; }
 	get downLink() { return this.sim.offline ? 'workers>sink' : null; }
 	tick() {
 		const { acknowledged, arrived } = this.sim;
@@ -211,6 +212,7 @@ export class ActivityDistrict extends Workshop {
 	}
 	get time() { return this.sim.time; }
 	get done() { return this.sim.done; }
+	get traffic() { return this.sim.traffic; }
 	tick() {
 		const { sim } = this;
 		const before = sim.offered;

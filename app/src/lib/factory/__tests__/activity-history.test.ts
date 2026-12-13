@@ -88,3 +88,77 @@ it('plays one round a second and stops after its minute', () => {
 	// 8 s at 4, 14 s at 12, 20 s at 4, then the stream stops at 42 s.
 	expect(sim.offered).toBe(8 * 4 + 14 * 12 + 20 * 4);
 });
+
+describe('the activity history\'s packets', () => {
+	/** Counts what one tick writes into the record: crossings per cable and messages taken per machine. */
+	function watched(trial: ActivityTrial) {
+		const traffic = trial.traffic, leg = traffic.leg.bind(traffic), stay = traffic.stay.bind(traffic);
+		let sent = new Map<string, number>(), taken = new Map<string, number>();
+		traffic.leg = (packet, from, to, t0, t1, reply = false) => {
+			if (!reply) sent.set(from + '>' + to, (sent.get(from + '>' + to) ?? 0) + 1);
+			return leg(packet, from, to, t0, t1, reply);
+		};
+		traffic.stay = (packet, node, arrive, start, end, options) => {
+			if (!options?.rejected && packet.kind !== 'edit') taken.set(node, (taken.get(node) ?? 0) + 1);
+			return stay(packet, node, arrive, start, end, options);
+		};
+		return () => {
+			sent = new Map();
+			taken = new Map();
+			trial.tick();
+			return { sent, taken };
+		};
+	}
+
+	it('records every event, delivery and copy the model counts, second by second', () => {
+		for (const policy of [
+			{ pipeline: 'log', read: 'ONE', write: 'QUORUM', workers: 2 },
+			{ pipeline: 'log', read: 'ONE', write: 'ONE', workers: 1, consumers: 1 },
+			{ pipeline: 'direct', read: 'QUORUM', write: 'QUORUM', workers: 2 },
+		] as const) {
+			const trial = new ActivityTrial({ ...policy }), tick = watched(trial);
+			const log = policy.pipeline === 'log';
+			while (!trial.done) {
+				const second = trial.time, before = trial.offered;
+				if (second === 12) trial.store.isolate(second);
+				if (second === 30) trial.rebuild(true);
+				const { sent, taken } = tick();
+				expect(sent.get('clients>api') ?? 0, 'offered at ' + second).toBe(trial.offered - before);
+				expect(sent.get(log ? 'api>kafka' : 'api>history') ?? 0).toBe(trial.offered - before);
+				expect(taken.get('history') ?? 0, 'saved at ' + second).toBe(log ? trial.last.saved : 0);
+				expect(taken.get('analytics') ?? 0, 'counted at ' + second).toBe(trial.last.counted);
+				for (const [i, replica] of trial.store.snapshot(trial.time, trial.user).entries())
+					expect(taken.get('cassandra-' + (i + 1)) ?? 0, 'replica ' + (i + 1) + ' at ' + second).toBe(replica.applied);
+			}
+			expect(trial.offered).toBeGreaterThan(200);
+		}
+	});
+
+	it('spreads a second\'s events over the second and delivers each after it reached the log', () => {
+		const trial = new ActivityTrial({ pipeline: 'log', read: 'ONE', write: 'QUORUM', workers: 4 });
+		trial.tick();
+		const { legs, stays } = trial.traffic;
+		expect(legs.filter(leg => leg.cable === 'clients>api' && !leg.reply).map(leg => leg.t0)).toEqual([0, 250, 500, 750]);
+		expect(legs.filter(leg => leg.cable === 'clients>api' && leg.reply)).toHaveLength(4);
+		for (const delivery of legs.filter(leg => leg.cable === 'kafka>history')) {
+			const logged = stays.find(stay => stay.node === 'kafka' && stay.id === delivery.key)!;
+			expect(delivery.kind).toBe('job');
+			expect(delivery.t0).toBeGreaterThanOrEqual(logged.end);
+			// Its copies leave the writer after the delivery has arrived.
+			for (const copy of legs.filter(leg => leg.from === 'history' && leg.key === delivery.key)) expect(copy.t0).toBeGreaterThan(delivery.t1);
+		}
+		expect(legs.every(leg => leg.t0 < 1100)).toBe(true);
+	});
+
+	it('loses a visitor\'s write at the writer when too few replicas answer', () => {
+		const trial = new ActivityTrial({ pipeline: 'direct', read: 'ONE', write: 'QUORUM', workers: 2 });
+		trial.store.isolate(0);
+		trial.tick();
+		expect(trial.accepted).toBe(0);
+		const refused = trial.traffic.stays.filter(stay => stay.node === 'history');
+		expect(refused).toHaveLength(4);
+		expect(refused.every(stay => stay.lost)).toBe(true);
+		expect(trial.traffic.legs.some(leg => leg.reply || leg.from === 'history')).toBe(false);
+	});
+});
+

@@ -19,7 +19,7 @@
 			"Demand profiles passed": 0,
 			"Installed lease ($/hr)": 21
 		},
-		"digest": "dc33358c0694baa9"
+		"digest": "3c4a4b62f5ec2ce7"
 	},
 	"clickstream | - | starter | 4919": {
 		"passed": false,
@@ -27,7 +27,7 @@
 			"Demand profiles passed": 0,
 			"Installed lease ($/hr)": 21
 		},
-		"digest": "dc33358c0694baa9"
+		"digest": "3c4a4b62f5ec2ce7"
 	},
 	"kubernetes-capacity | - | starter | 7143": {
 		"passed": false,
@@ -415,7 +415,7 @@
 			"Timely redirects (%)": 73.88888888888889,
 			"Clicks counted by close (%)": 73.88888888888889
 		},
-		"digest": "5c87b801fa4fa6e0"
+		"digest": "b371d07ccf49c89d"
 	},
 	"reporting-mirror | - | starter | 4919": {
 		"passed": false,
@@ -423,7 +423,7 @@
 			"Timely redirects (%)": 73.88888888888889,
 			"Clicks counted by close (%)": 73.88888888888889
 		},
-		"digest": "5c87b801fa4fa6e0"
+		"digest": "b371d07ccf49c89d"
 	},
 	"click-buffer | - | starter | 7143": {
 		"passed": false,
@@ -431,7 +431,7 @@
 			"Timely redirects (%)": 73.88888888888889,
 			"Clicks counted by close (%)": 73.88888888888889
 		},
-		"digest": "5c87b801fa4fa6e0"
+		"digest": "b371d07ccf49c89d"
 	},
 	"click-buffer | - | starter | 4919": {
 		"passed": false,
@@ -439,7 +439,7 @@
 			"Timely redirects (%)": 73.88888888888889,
 			"Clicks counted by close (%)": 73.88888888888889
 		},
-		"digest": "5c87b801fa4fa6e0"
+		"digest": "b371d07ccf49c89d"
 	},
 	"backbone-sites | - | starter | 7143": {
 		"passed": false,

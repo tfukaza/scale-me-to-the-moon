@@ -371,5 +371,14 @@ describe('the racks\' packets on the Everything Floor', () => {
 		for (const node of shown) expect(deck.byId.get('objects')!.trial.board.nodes.some(n => 'objects/' + n.id === node)).toBe(true);
 		expect(world.s.time).toBe(14);
 	});
+
+	it('plays the click pipeline and the activity history, whose models record every click and event', () => {
+		const { deck } = played(14);
+		const racks = deck.mounted();
+		const cables = (bay: string) => [...new Set(of(racks, bay).map(leg => leg.cable.replaceAll(bay + '/', '')))].sort();
+		expect(cables('clicks')).toEqual(['clients>redirect', 'redirect>workers', 'workers>sink']);
+		expect(cables('activity')).toEqual(expect.arrayContaining(['api>kafka', 'clients>api', 'kafka>analytics', 'kafka>history']));
+		expect(cables('activity').filter(cable => cable.startsWith('history>cassandra-')).length).toBeGreaterThan(1);
+	});
 });
 
