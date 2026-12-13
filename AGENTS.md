@@ -2,7 +2,7 @@
 
 ## Release project structure
 
-The active SvelteKit game lives in `app/`. The simulation clock and event queue live in `src/lib/game/`. Factory equipment, campaign models and redundancy drills live in `src/lib/factory/`, `src/lib/campaign/` and `src/lib/redundancy/`. The floor renderer lives alongside the factory UI. See [the simulation architecture](docs/game/simulation-engine.md) for the current component inventory.
+The active SvelteKit game lives in `app/`. Every level, drill, sandbox and the tutorial runs on one engine in `src/lib/game/`: `engine/` holds the clock, the event queue, ids and seeded draws, `stations/` says what each kind of machine does with a packet, `resources/` holds the shared queues, worker slots, stores, locks and logs, and `traffic.ts` is the packet record the floor plays back. Models and their profile data live in `src/lib/factory/`, `src/lib/campaign/` and `src/lib/redundancy/`. One loop in `src/lib/ui/GameShell.svelte` plays every floor and every measurement; a page hands it a model and never runs a timer of its own. The floor renderer lives alongside the factory UI. `src/lib/game/__tests__/engine-rules.test.ts` enforces these rules. See [the simulation architecture](docs/game/simulation-engine.md) for the current component inventory.
 
 The Classic simulator is a source archive outside the app. Keep its runtime, UI and tests out of active imports and release builds. Historical class names in the examples below refer to that archived implementation.
 

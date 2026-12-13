@@ -2,6 +2,17 @@
 
 A scenario supplies equipment, initial state, offered work, timed changes and customer promises. The world runs that work in simulated milliseconds. A renderer samples the resulting state. A benchmark advances the same scenario without a renderer.
 
+## One engine
+
+Every level, drill, sandbox, the tutorial and every measurement runs on `Engine` (`game/engine/engine.ts`). These rules hold across the app, and `game/__tests__/engine-rules.test.ts` fails when one is broken:
+
+- No interval timer drives a simulation. A page hands the shell a model (`LiveModel` in `ui/pace-loop.ts`) and the shell's one loop advances it to the playhead.
+- An event world is built only inside the engine. A model schedules events on the engine that hosts it.
+- `game/` imports neither the renderer nor the UI.
+- Every chapter goal, live or hidden, resolves to an installed profile.
+
+What is not there yet: a campaign run still reaches its model through `SimulationRun` (`game/runtime.ts`), a thin host that opens one engine interval per step of a component whose model has an engine of its own. Removing it lets a campaign host call the model's engine directly.
+
 ## Execution
 
 | Responsibility | Implementation | Contract |
