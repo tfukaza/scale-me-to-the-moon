@@ -35,7 +35,7 @@
 	import { score, type Tier } from './runtime';
 	import { PaceClock } from '../game/pace';
 	import type { LiveModel } from '../ui/pace-loop';
-	import { installedMission, installedWorkloadVariant } from './workshop-run';
+	import { carryOn, installedMission, installedWorkloadVariant } from './workshop-run';
 	import { cacheWriteChoices, starterInstallation } from './workshop-design';
 	import { inspectorSettings, setInspectorField, resetSavedSetting, workshopTools } from './inspector-profiles';
 	import { isLabWorkload } from './lab-profiles';
@@ -95,9 +95,15 @@
 	let practice = $state.raw<ReturnType<ReturnType<typeof installedMission>['start']>>();
 	/** The simulated time the floor shows. Read every frame by the renderer, so it is not reactive. */
 	const pace = new PaceClock();
+	/** Where the playhead stays when an edit replaces the run. Without it the playhead goes to the new run's time. */
+	let keepPlayhead: number | undefined;
 	$effect(() => {
 		const run = practice;
-		untrack(() => pace.reset(run?.time ?? 0));
+		untrack(() => {
+			// A measurement's playhead belongs to the shell's loop.
+			if (!measuring) pace.reset(keepPlayhead ?? run?.time ?? 0);
+			keepPlayhead = undefined;
+		});
 	});
 	$effect(() => {
 		const offered = practice?.speeds;
@@ -418,8 +424,10 @@
 		remove(runKey);
 		resumeAt = 0;
 		activeAt = 0;
-		// Simulate keeps playing through edits so the player sees the new design immediately.
-		practice = installedMission(id, board, workloadChoice).start({}, 7143);
+		// Simulate keeps playing through edits: the new design carries on from the moment the floor was showing.
+		const next = carryOn(installedMission(id, board, workloadChoice), practice, pace.playhead);
+		keepPlayhead = Math.min(pace.playhead, next.time);
+		practice = next;
 		revision++;
 	}
 	function put(x: number, y: number, cable?: Connection) {
