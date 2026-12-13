@@ -50,7 +50,7 @@ export const tutorialControls: readonly TutorialMessage[] = [
 		...next(control('menu'), 'Use Menu beside the clock to find Controls & guide or browse Scenarios. Esc also opens the menu from the board.', 'Continue'),
 		extra: [{ id: 'skip-controls', label: 'Skip controls' }],
 	},
-	next(control('clock'), 'Use Pause to freeze the clock and traffic while you look around. Play resumes from the same point. Choose 1×, 2×, or 4× beside it to change the simulation speed.', 'Start building'),
+	next(control('clock'), 'Use Pause to freeze the clock and traffic while you look around. Play resumes from the same point. Choose a speed beside it, from 1× to 256×, to change the simulation speed.', 'Start building'),
 ];
 
 export function tutorialPrompt(

@@ -859,6 +859,9 @@
 	}
 	function changed(msg?: string) {
 		sim.board = board;
+		// The engine reads the board when it opens its next second, and it has already run the current one. The
+		// floor skips to that second, so an edit shows at once instead of after the rest of a second played slowly.
+		if (!measuring) pace.reset(sim.now);
 		lesson?.invalidate();
 		if (running) sim.surges.sampleCost(sim.time, board);
 		rev++;
@@ -1587,7 +1590,7 @@
 		onMenuOpen={closeFloorTools}
 		onMeasureStart={closeForMeasure}
 		floorHelp={tutorial || !simple}
-		controls={tutorial ? 'Pause or resume traffic from the clock controls. Pick 1×, 2×, or 4× to set the pace. Use the camera buttons to zoom or fit the floor to the screen.' : 'Traffic runs continuously in the simulation. Choose Measure to deploy your design to production and score it against the scenario workload.'}
+		controls={tutorial ? 'Pause or resume traffic from the clock controls. Pick a speed from 1× to 256× to set the pace. Use the camera buttons to zoom or fit the floor to the screen.' : 'Traffic runs continuously in the simulation. Choose Measure to deploy your design to production and score it against the scenario workload.'}
 		menuStatus={tutorial ? undefined : 'Lease $' + metrics.cost + ' / $' + offer.budget + ' per hour'}
 	>
 		{#snippet menuActions(closeMenu, confirmAction)}
