@@ -9,6 +9,8 @@
 	import { finishRun } from '$lib/factory/finish-run';
 	import { onMount, tick as renderTick } from 'svelte';
 	import GameShell from '$lib/ui/GameShell.svelte';
+	import type { LiveModel } from '$lib/ui/pace-loop';
+	import { PaceClock } from '$lib/game/pace';
 	import ScenarioScorecard from '$lib/factory/ScenarioScorecard.svelte';
 	import { readScorecards } from '$lib/factory/scorecard';
 	import MachineBadge from '$lib/factory/MachineBadge.svelte';
@@ -138,8 +140,8 @@
 			localStorage.setItem(
 				storageKey,
 				JSON.stringify({
-					city: world.s,
-					baseline: baseline?.s,
+					city: world.snapshot(),
+					baseline: baseline?.snapshot(),
 					racks: deck.save(),
 					checkpoint,
 					running,
@@ -156,12 +158,37 @@
 		revision++;
 		persist();
 	}
+	// The floor plays on the shell's loop, one simulated second a second at 1×. The comparison city keeps step.
+	const pace = new PaceClock();
+	const live: LiveModel = {
+		active: () => running,
+		pace: () => 1,
+		traffic: () => world.packets,
+		busy: () => true,
+		now: () => world.now,
+		advance(target) {
+			advance(target);
+			return world.now;
+		},
+		changed() {},
+	};
+	/** Plays both cities up to `target` ms. Each second that ends steps the racks and is saved. */
+	function advance(target: number) {
+		while (world.now < target) {
+			const second = world.s.time, until = Math.min(target, (second + 1) * 1000);
+			world.advanceTo(until);
+			baseline?.advanceTo(until);
+			if (world.s.time === second) continue;
+			deck.tick(world, baseline);
+			trackRackHealth();
+			revision++;
+			persist();
+		}
+	}
+	/** Plays to the end of the second under way. */
 	function tick() {
-		world.tick();
-		baseline?.tick();
-		deck.tick(world, baseline);
-		trackRackHealth();
-		revision++;
+		advance((world.s.time + 1) * 1000);
+		pace.reset(world.now);
 	}
 	function trackRackHealth() {
 		world.trackRackHealth(deck.racks.map(rack => ({
@@ -192,19 +219,13 @@
 		} catch {
 			/* Other workshops have independent saves. */
 		}
+		pace.reset(world.now);
 		if (running && world.s.time === 0) tick();
 		else trackRackHealth();
-		const timer = setInterval(() => {
-			if (running) {
-				for (let i = 0; i < speed; i++) tick();
-				persist();
-			}
-		}, 1000);
 		window.addEventListener('pagehide', persist);
 		const unmountTools = registerGameplayTools();
 		return () => {
 			unmountTools();
-			clearInterval(timer);
 			window.removeEventListener('pagehide', persist);
 		};
 	});
@@ -861,6 +882,7 @@
 		objective="Everything Floor"
 		bind:running
 		bind:speed
+		{live} clock={pace}
 		time={view.time + ' s'}
 		{dismiss}
 		monitor={view.monitor}
@@ -907,6 +929,7 @@
 			resumeTraffic={() => { running = true; persist(); }}
 			board={scene.board}
 			sim={scene.sim}
+			clock={pace}
 			{revision}
 			{selected}
 			markedPath={tracePath}

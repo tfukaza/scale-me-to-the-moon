@@ -1,6 +1,6 @@
 import { ReturnDelivery } from '../../game/return-delivery';
-import { Traffic, type Packet } from '../../game/traffic';
-import { SimulationWorld } from '../../game/world';
+import type { Traffic, Packet } from '../../game/traffic';
+import type { EventScheduler } from '../../game/world';
 import { newPool, reserveConnection } from '../database-pool';
 import {
 	equipment,
@@ -13,7 +13,7 @@ import {
 	type Role,
 } from './network';
 import { append, upload, type Operation, type Request, type StreamKind } from './operations';
-import type { CityState, CityEvent, CitySample } from './state';
+import type { CityState, CityEvent, CitySample, CitySecond } from './state';
 import { advancePrivateWork } from './background';
 import { scoreOffer, scoreReply } from './score';
 import { cacheIsLive, cacheLookup } from '../cache-policy';
@@ -33,8 +33,20 @@ import {
 	type CityAccessResult,
 } from './access';
 
+/** The engine that hosts the city's requests: its clock, its event queue, its ids and its traffic record. */
+export interface CityHost extends EventScheduler<CityEvent> {
+	readonly now: number;
+	readonly traffic: Traffic;
+	allocateId(): number;
+	/** Visits every event still to come. */
+	eachPending(visit: (event: CityEvent) => void): void;
+}
+
+/**
+ * The requests of the city. Each one is a chain of events on the engine that hosts it: `open` and `close` are the
+ * two ends of a second, and `handle` takes each event at its own time.
+ */
 export class CityTraffic {
-	private readonly world: SimulationWorld<CityState, CityEvent, number>;
 	private readonly returns: ReturnDelivery<Request, Transit[], 'preview' | 'read' | undefined>;
 	private readonly load = new Map<string, number>();
 	private readonly gatewayRedirects = new Map<string, number>();
@@ -43,14 +55,10 @@ export class CityTraffic {
 	constructor(
 		private readonly s: CityState,
 		private readonly net: Network,
+		private readonly host: CityHost,
 		private readonly accessObserved: (result: CityAccessResult) => void,
 		private readonly replyObserved?: (sample: CitySample) => void,
 	) {
-		this.world = new SimulationWorld({
-			initial: () => s,
-			handle: (_, event, world) => this.dispatch(world.timeMs, event),
-			view: state => state.served,
-		}, { timeMs: s.time * 1000, randomState: 0, nextId: s.serial + 1, data: s, events: s.events });
 		this.returns = new ReturnDelivery({
 			send: (request, wire, at) => {
 				const path = this.pathIds(wire);
@@ -59,7 +67,7 @@ export class CityTraffic {
 				return this.travel(request, path, at, true);
 			},
 			receive: (_, wire) => this.pathIds(wire)?.every(cable => !cable.blocksReply) ?? false,
-			schedule: (r, index, due, resume) => this.world.schedule(due,
+			schedule: (r, index, due, resume) => this.host.schedule(due,
 				{ kind: 'reply', node: '', r, returnIndex: index, resume }),
 			consumed: (r, wire, at, resume) => {
 				if (!resume) return false;
@@ -76,9 +84,10 @@ export class CityTraffic {
 			},
 		});
 	}
-	get timeMs() { return this.world.timeMs; }
+	get timeMs() { return this.host.now; }
 	/** Every request as it crosses the city's cables and waits at its machines. */
-	readonly packets = new Traffic();
+	get packets() { return this.host.traffic; }
+	/** The meters of a second start from nothing. */
 	begin() {
 		this.net.clearTraffic();
 		this.load.clear();
@@ -86,20 +95,36 @@ export class CityTraffic {
 		this.publicFailures.clear();
 		this.publicSuccesses.clear();
 	}
-	advance(until: number) {
-		advancePrivateWork(this.s, this.net, this.world, (from, kind, value, deleted) =>
+	/** The meters of the second under way, as plain data for a save. */
+	meters(): CitySecond {
+		return { load: [...this.load], redirects: [...this.gatewayRedirects], failures: [...this.publicFailures],
+			successes: [...this.publicSuccesses], cables: [...this.net.traffic], replies: [...this.net.replies] };
+	}
+	/** Goes on with the second a save was taken in. */
+	resume(second: CitySecond) {
+		this.begin();
+		for (const [id, used] of second.load) this.load.set(id, used);
+		for (const [id, count] of second.redirects) this.gatewayRedirects.set(id, count);
+		for (const [op, failure] of second.failures) this.publicFailures.set(op, failure);
+		for (const [op, id] of second.successes) this.publicSuccesses.set(op, id);
+		for (const [id, sent] of second.cables) this.net.traffic.set(id, sent);
+		for (const [id, sent] of second.replies) this.net.replies.set(id, sent);
+	}
+	/** A second opens: retries leave the outbox, and replication and render work move on. */
+	open() {
+		advancePrivateWork(this.s, this.net, this.host, (from, kind, value, deleted) =>
 			this.publishEvent(from, kind, value, deleted),
 		);
-		this.world.advanceBefore(until);
-		this.packets.advance(this.world.timeMs);
-		// Keep the last order available for retry, along with any older retries still in flight.
+	}
+	/** A second closes: the last order stays available for retry, along with any older retries still in flight. */
+	close() {
+		const retrying = new Set<number>();
+		this.host.eachPending(event => {
+			if (event.kind !== 'sync' && event.r.manual && event.r.operation === 'checkout') retrying.add(event.r.token);
+		});
 		for (const key in this.s.paymentReceipts) {
 			const token = Number(key);
-			if (token === this.s.lastToken) continue;
-			const inFlight = this.s.events.some(({ value }) =>
-				value.kind !== 'sync' && value.r.manual && value.r.operation === 'checkout' && value.r.token === token,
-			);
-			if (!inFlight) delete this.s.paymentReceipts[token];
+			if (token !== this.s.lastToken && !retrying.has(token)) delete this.s.paymentReceipts[token];
 		}
 	}
 	act(
@@ -107,8 +132,8 @@ export class CityTraffic {
 		options: { retry?: boolean; at?: number; manual?: boolean; access?: CityAccessCheck } = {},
 	) {
 		const s = this.s,
-			id = this.world.allocateId(),
-			start = options.at ?? s.time * 1000;
+			id = this.host.allocateId(),
+			start = options.at ?? this.host.now;
 		s.serial = id;
 		const token = options.retry && s.lastToken ? s.lastToken : id;
 		if (op === 'checkout' && options.manual !== false) s.lastToken = token;
@@ -134,7 +159,7 @@ export class CityTraffic {
 		const drill = s.drillWindow;
 		if (drill && id > (drill.afterRequest ?? Infinity) && start < drill.end * 1000) drill.arrivals++;
 		scoreOffer(s.score, r);
-		this.world.schedule(start, { kind: 'start', r, node: r.from });
+		this.host.schedule(start, { kind: 'start', r, node: r.from });
 	}
 	private finish(r: Request, at: number, ok: boolean, detail: string, businessReply = false) {
 		this.packets.end(r.id, at, !ok && !businessReply);
@@ -296,7 +321,7 @@ export class CityTraffic {
 		r.path.push(wire);
 		for (const c of path)
 			if (c.trunk) r.trace.push('Cross-site transfer · ' + c.id + ' · ' + c.latency + ' ms');
-		this.world.schedule(this.travel(r, path, at), { kind: 'arrive', r, node: n.id, wire });
+		this.host.schedule(this.travel(r, path, at), { kind: 'arrive', r, node: n.id, wire });
 	}
 	private travel(r: Request, path: readonly Cable[], at: number, reply = false) {
 		const delay = transitDelay(path);
@@ -499,7 +524,7 @@ export class CityTraffic {
 				const lease = reserveConnection(pool, 1, at);
 				if (!lease) return this.fail(r, at + 150, 'Writer connection pool timed out.');
 				r.seenStock = s.dbs[n.id].slots;
-				this.world.schedule(lease.end, { kind: 'charge', node: n.id, r });
+				this.host.schedule(lease.end, { kind: 'charge', node: n.id, r });
 				return;
 			}
 			case 'reader': {
@@ -694,7 +719,7 @@ export class CityTraffic {
 				path = reader && this.net.path(n.id, reader.id);
 			if (!reader || !path || !this.net.send(path))
 				return this.fail(r, at, 'Local commit recorded. Remote acknowledgement unavailable.');
-			this.world.schedule(at + transitDelay(path), {
+			this.host.schedule(at + transitDelay(path), {
 				kind: 'sync',
 				source: n.id,
 				target: reader.id,
@@ -703,12 +728,13 @@ export class CityTraffic {
 			});
 			// The customer's return path includes the replication acknowledgement.
 			r.path.push(inFlight(path));
-			this.world.schedule(this.travel(r, path, at), { kind: 'reply', node: '', r, wire: inFlight(path) });
+			this.host.schedule(this.travel(r, path, at), { kind: 'reply', node: '', r, wire: inFlight(path) });
 			return;
 		}
 		this.respond(r, at);
 	}
-	private dispatch(at: number, e: CityEvent) {
+	/** One event of a request, at its own time. */
+	handle(at: number, e: CityEvent) {
 		if (e.kind === 'sync') {
 			if (!this.pathIds(e.wire) || !this.net.up(e.target)) return;
 			const role = this.net.units.get(e.target)?.role;

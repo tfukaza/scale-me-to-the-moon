@@ -119,6 +119,10 @@ export class Engine<E extends object, C = undefined, S = unknown> {
 		};
 	}
 	schedule(at: number, event: E, phase?: Phase) { this.world.schedule(at, event, phase); }
+	/** Visits every event of the model still to come, e.g. to tell which requests are in flight. */
+	eachPending(visit: (event: E) => void) {
+		for (const { value } of this.world.pendingEvents()) if (!isTick(value)) visit(value);
+	}
 	/** A command takes effect at `at`, before the deliveries of that moment. */
 	apply(command: E, at?: number) { this.world.apply(command, at); }
 

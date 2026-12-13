@@ -17,7 +17,8 @@ import {
 	type Cable,
 } from './network';
 import { append, consumer, rewind, database, fleet, scale, type Operation } from './operations';
-import { initial, type CitySample, type CityState } from './state';
+import { initial, type CityEvent, type CitySample, type CityState } from './state';
+import { Engine } from '../../game/engine/engine';
 import { CityTraffic } from './traffic';
 import {
 	cityAccessChoices, cityAccessRule, cityListings, newCityAccessState,
@@ -50,11 +51,18 @@ const occasional: Partial<Record<number, Operation>> = {
 	19: 'replica',
 	23: 'crawl',
 };
+/**
+ * The Everything Floor. It runs on the engine: a second opens with that second's visitors and background work,
+ * every request then moves as events at its own times, and the second closes on the monitors and the lease.
+ */
 export class CityWorld {
 	readonly net: Network;
 	private readonly traffic: CityTraffic;
+	private readonly engine: Engine<CityEvent>;
 	/** Every request's movement across the city, for the floor to play back. */
-	get packets() { return this.traffic.packets; }
+	get packets() { return this.engine.traffic; }
+	/** The clock in simulated ms. */
+	get now() { return this.engine.now; }
 	private readonly monitor: CityMonitor;
 	private scoreLayout = '';
 	private scorePolicies = '';
@@ -73,7 +81,29 @@ export class CityWorld {
 		}
 		this.net = new Network(s.layout);
 		this.monitor = new CityMonitor(s);
-		this.traffic = new CityTraffic(s, this.net, result => this.monitor.observeAccess(result), replyObserved);
+		const engine = this.engine = new Engine<CityEvent>({
+			open: second => {
+				this.offerTraffic(second);
+				this.traffic.open();
+				return undefined;
+			},
+			close: () => this.closeSecond(),
+			handle: (at, event) => this.traffic.handle(at, event),
+		}, 0);
+		// A save holds the clock and the requests in flight. One from before the engine holds the requests alone,
+		// taken between two seconds.
+		engine.restore(s.clock ?? { now: s.time * 1000, nextId: s.serial + 1, random: 0, events: s.events }, new Map());
+		s.clock = undefined;
+		s.events = [];
+		this.traffic = new CityTraffic(s, this.net, {
+			get now() { return engine.now; },
+			traffic: engine.traffic,
+			schedule: (at, event, phase) => engine.schedule(at, event, phase),
+			allocateId: () => engine.allocateId(),
+			eachPending: visit => engine.eachPending(visit),
+		}, result => this.monitor.observeAccess(result), replyObserved);
+		if (s.second) this.traffic.resume(s.second);
+		s.second = undefined;
 		for (const n of s.layout.units) this.initialize(n);
 		if (!s.score?.design) this.startScorecard();
 		else this.trackScoreDesign(false);
@@ -127,8 +157,16 @@ export class CityWorld {
 	static fromBoard(board: Board) {
 		return new CityWorld(initial(singleSite(board)));
 	}
+	/**
+	 * The city as plain data at any moment: its state, the engine's clock, every request in flight and what the
+	 * second under way has used. It shares the live state: serialise or clone it at once.
+	 */
+	snapshot(): CityState {
+		return { ...this.s, events: [], clock: this.engine.checkpoint(),
+			second: this.engine.opened ? this.traffic.meters() : undefined };
+	}
 	save() {
-		return JSON.stringify(this.s);
+		return JSON.stringify(this.snapshot());
 	}
 	buildSite(p: Position) {
 		const site = addSite(this.s.layout, p);
@@ -436,7 +474,7 @@ export class CityWorld {
 		const op = ({Reader:'read', Author:'publish', Shopper:'checkout', 'Link visitor':'redirect', Creator:'upload'} as const)[role as 'Reader'|'Author'|'Shopper'|'Link visitor'|'Creator'];
 		if (!op) return [];
 		const pending = new Set<number>(), replies: string[] = [];
-		const test = new CityWorld(structuredClone(this.s), sample => {
+		const test = new CityWorld(structuredClone(this.snapshot()), sample => {
 			if (pending.delete(sample.id)) replies.push(sample.detail + ' · ' + sample.ms + ' ms');
 		});
 		for (let i = 0; i < count; i++) { test.act(op); pending.add(test.s.serial); }
@@ -510,14 +548,10 @@ export class CityWorld {
 	scorecard() {
 		return cityScorecard(this.s.score, this.s.time, this.scoreDesign());
 	}
-	tick() {
-		this.offerTraffic(this.s.time);
-		this.settleTraffic();
-		this.s.time = this.traffic.timeMs / 1000;
-		const s=this.s, drill=s.drillWindow;
-		if (!drill || s.time>drill.end) return;
-		if (s.time===drill.end && this.equipment(drill.target)?.online===false) this.toggle(drill.target);
-	}
+	/** Plays to the end of the second the clock stands in. */
+	tick() { this.advanceTo((this.s.time + 1) * 1000); }
+	/** Plays up to `ms` of simulated time, in slices of any size. */
+	advanceTo(ms: number) { this.engine.advanceTo(ms); }
 
 	private offerTraffic(t: number) {
 		const s = this.s;
@@ -544,9 +578,9 @@ export class CityWorld {
 			for (let i = 0; i < 40; i++) this.act(s.surge, { at: t * 1000 + i * 12, manual: false });
 	}
 
-	private settleTraffic() {
+	private closeSecond() {
 		const s = this.s;
-		this.traffic.advance((s.time + 1) * 1000);
+		this.traffic.close();
 		this.monitor.observeServing(this.traffic);
 		const lease = this.hourly;
 		s.cost += lease / 3600;
@@ -554,6 +588,10 @@ export class CityWorld {
 		s.score.peak = Math.max(s.score.peak, lease);
 		s.score.elapsed++;
 		if (s.layout.sites.some((site) => !site.online)) s.faultSeconds++;
+		s.time++;
+		// A drill ends by putting the equipment it tripped back in service.
+		const drill = s.drillWindow;
+		if (drill && s.time === drill.end && this.equipment(drill.target)?.online === false) this.toggle(drill.target);
 	}
 	get hourly() {
 		let price = this.s.layout.sites.length * 3;

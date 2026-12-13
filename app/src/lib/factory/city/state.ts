@@ -1,3 +1,4 @@
+import type { EngineSave } from '../../game/engine/engine';
 import type { FaultWindow } from '../../redundancy/fault';
 import type { WorldEvent } from '../../game/world';
 import type { DatabasePool } from '../database-pool';
@@ -56,7 +57,12 @@ export function initial(layout: Layout) {
 		layout,
 		time: 0,
 		serial: 0,
+		/** The requests in flight of a save from before the city ran on the engine. A save now keeps them in `clock`. */
 		events: [] as WorldEvent<CityEvent>[],
+		/** The engine's clock and every event still to come, in a save. A running city keeps them in its engine. */
+		clock: undefined as EngineSave<CityEvent, undefined> | undefined,
+		/** The meters of the second a save was taken in, so the reopened city goes on with that second. */
+		second: undefined as CitySecond | undefined,
 		offered: 0,
 		served: 0,
 		failed: 0,
@@ -125,5 +131,14 @@ export function initial(layout: Layout) {
 		routeFailures: 0,
 		access: newCityAccessState(),
 	};
+}
+/** What a second has used so far: each machine's load, each cable's sends, and which public operations failed or succeeded. */
+export interface CitySecond {
+	load: [string, number][];
+	redirects: [string, number][];
+	failures: [Operation, { count: number; target: string; detail: string }][];
+	successes: [Operation, number][];
+	cables: [string, number][];
+	replies: [string, number][];
 }
 export type CityState = ReturnType<typeof initial>;
