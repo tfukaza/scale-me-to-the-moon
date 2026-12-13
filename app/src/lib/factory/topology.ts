@@ -38,6 +38,13 @@ export const machines = {
 		capacity: 360,
 		desc: 'Distributes incoming requests across connected application servers.',
 	},
+	pooler: {
+		name: 'Connection pooler',
+		group: 'Storage',
+		price: 3,
+		capacity: 2000,
+		desc: 'Keeps a few database connections open and lends one to each query, so callers share them instead of opening their own.',
+	},
 	app: {
 		name: 'App server',
 		group: 'Compute',
@@ -68,6 +75,31 @@ export const machines = {
 	},
 } as const;
 export type Kind = keyof typeof machines;
+export type CacheMode = 'read-through' | 'cache-aside';
+/**
+ * What a cache does when a record it holds is edited:
+ * - `around` (write-around): the edit goes to the database only and the cached copy stays until it expires.
+ * - `invalidate`: after the commit, the writer deletes the cached copy, so the next read misses and refetches.
+ * - `through` (write-through): the edit updates the database and the cached copy before it is acknowledged.
+ * - `behind` (write-behind, write-back): the cache accepts the edit, acknowledges it at once and writes it to
+ *   the database later, coalescing repeated edits. Edits not yet written are lost if the cache goes down.
+ */
+export type CacheWrites = 'around' | 'invalidate' | 'through' | 'behind';
+export const defaultFlushMs = 1000;
+export function cacheWrites(machine: Machine): CacheWrites {
+	return machine.kind === 'cache' ? machine.cacheWrites ?? 'around' : 'around';
+}
+/** Whether a cache fetches misses from the stores it is cabled to. See `Machine.cacheMode`. */
+export function readsThrough(machine: Machine) {
+	return machine.kind === 'cache' && machine.cacheMode !== 'cache-aside';
+}
+/**
+ * A database connection pooler such as PgBouncer. It sits between callers and their database and passes
+ * each query through on a pooled connection, so data lookups see through it to the stores behind it.
+ */
+export function isPooler(machine: Machine) {
+	return machine.kind === 'pooler';
+}
 /** Service completions per simulated second at the installed level. */
 export function serviceCapacity(machine: Machine) {
 	return (machine.baseCapacity ?? machines[machine.kind].capacity) * machine.level;
@@ -97,7 +129,21 @@ export interface Machine {
 	independentTransit?: boolean;
 	splitRouting?: boolean;
 	fiberSlot?: number;
-	cachePolicy?: { ttl: number; entries: number };
+	cachePolicy?: { ttl: number; entries: number; eviction?: 'fifo' | 'lru' };
+	/**
+	 * How a cache fills on a miss. `read-through` caches fetch from the store they are cabled to.
+	 * `cache-aside` caches (Redis) never talk to a database: the caller queries its own store on a miss,
+	 * so a cable from the cache to a store carries no traffic. Boards that predate this field read through.
+	 */
+	cacheMode?: CacheMode;
+	/** How edits treat this cache's copy of a record. Boards without it write around the cache. */
+	cacheWrites?: CacheWrites;
+	/** For write-behind caches: how often buffered edits are written to the database. */
+	flushMs?: number;
+	/** Connection pool a caller keeps per database: PgBouncer's server pool size and how long clients may wait. */
+	connections?: { pool: number; waitMs: number };
+	/** PostgreSQL `max_connections`: open connections the database accepts before it refuses new ones. */
+	maxConnections?: number;
 }
 // The first two fields preserve the endpoint-pair format of earlier blueprints.
 export interface RimPort {
@@ -107,7 +153,7 @@ export interface RimPort {
 export type CableRims = Partial<Record<string, RimPort>>;
 export type Connection = [from: string, to: string, installation?: string, replyPolicy?: 'block', rims?: CableRims];
 export const machineArt = (kind: Kind) =>
-	kind === 'counter' ? 'app' : kind === 'report' ? 'primary' : kind;
+	kind === 'counter' ? 'app' : kind === 'report' ? 'primary' : kind === 'pooler' ? 'balance' : kind;
 export interface PlatformBounds {x:number; y:number; width:number; height:number}
 export interface Board {
 	publicIngress?: { id: string; next?: string; status: '' | 'Offline' | 'Cable offline' | 'Disconnected' };
@@ -137,6 +183,8 @@ export interface Offer {
 	hazard?: Hazard;
 	requireFreshReads?: boolean;
 	sharedPublication?: boolean;
+	/** A doors-open rush: the first `seconds` of each surge carry `multiplier` times the peak rate. */
+	rush?: { seconds: number; multiplier: number };
 }
 export const offers: Offer[] = [
 	{
@@ -223,9 +271,19 @@ export function tileCenter(value: number, edge = 0) {
 }
 
 export const extensionLength = 160;
+export const squareDeckSide = 576;
 export function deckBounds(board: Board) {
-	const height = board.squareDeck ? 576 : 355;
-	const base = board.squareDeck ? height : 1000;
+	if (board.squareDeck) {
+		// Square decks grow on both axes around the fiber mount. Growing in 64-unit steps keeps
+		// the half-height a whole number of tiles, so the tile grid stays aligned with machines.
+		const length = board.deckLength;
+		const side = length && Number.isSafeInteger(length) && length > squareDeckSide
+			? squareDeckSide + Math.ceil((length - squareDeckSide) / (2 * tileSize)) * 2 * tileSize
+			: squareDeckSide;
+		return { x: 0, y: fiberMount.y - side / 2, width: side, height: side, base: squareDeckSide };
+	}
+	const height = 355;
+	const base = 1000;
 	const length = board.deckLength;
 	const width = length && Number.isSafeInteger(length) && length > base ? length : base;
 	return { x: 0, y: fiberMount.y - height / 2, width, height, base };
@@ -284,7 +342,7 @@ export function fiberInstruction(board: Board) {
 	const { connected, destination } = fiberConnection(board);
 	if (connected) return '';
 	return destination
-		? 'Use Connect to wire the modem to the ' + machines[destination.kind].name.toLowerCase() + '.'
+		? 'Drag from the modem to the ' + machines[destination.kind].name.toLowerCase() + '.'
 		: 'Build a router, load balancer, or app server to connect the modem.';
 }
 
@@ -344,8 +402,9 @@ export function compatible(a: Kind, b: Kind) {
 		(a === 'counter' && b === 'report') ||
 		(a === 'app' && b === 'counter') ||
 		(a === 'balance' && b === 'app') ||
-		(a === 'app' && ['primary', 'replica', 'cache'].includes(b)) ||
-		(a === 'cache' && (b === 'primary' || b === 'replica'))
+		(a === 'app' && ['primary', 'replica', 'cache', 'pooler'].includes(b)) ||
+		(a === 'cache' && ['primary', 'replica', 'pooler'].includes(b)) ||
+		(a === 'pooler' && (b === 'primary' || b === 'replica'))
 	);
 }
 

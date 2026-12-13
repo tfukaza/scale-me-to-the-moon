@@ -6,13 +6,14 @@
 	import { onMount, tick } from 'svelte';
 	import PixelIcon from '$lib/factory/PixelIcon.svelte';
 	import { resumeWorkshopLink } from '$lib/campaign/workshop-progress';
-	import { tierSlug } from '$lib/campaign/availability';
-	import { continueWorkshop, factoryPasses, readPlayableFactoryRun } from '$lib/factory/workshops';
+	import { chapterLocation } from '$lib/campaign/chapters';
+	import { availableDifficulties, tierSlug } from '$lib/campaign/availability';
+	import { continueWorkshop, readPlayableFactoryRun } from '$lib/factory/workshops';
 	import type { Board } from '$lib/factory/topology';
 	import GameWindow from '$lib/ui/GameWindow.svelte';
 	import ScenarioDesk from '$lib/factory/ScenarioDesk.svelte';
 	import ScenarioTabs from '$lib/factory/ScenarioTabs.svelte';
-	import { difficulties, type Difficulty, type ScenarioSelection } from '$lib/factory/scenario-menu';
+	import type { Difficulty } from '$lib/factory/scenario-menu';
 	import FullscreenButton from '$lib/factory/FullscreenButton.svelte';
 	import { goto } from '$app/navigation';
 	import { asset } from '$app/paths';
@@ -26,42 +27,21 @@
 	let saved = $state<ReturnType<typeof continueWorkshop>>(null);
 	let workshop = $state.raw<ReturnType<typeof resumeWorkshopLink>>();
 	let run = $state.raw<{ offer: string; board: Board; won?: string[]; previousWins?: string[]; newGradScoreVersion?: number; qualified?: string[] }>();
-	let clickWin = $state(false);
 	let scenarioLink = $state<HTMLAnchorElement>();
 	let deskDialog = $state<HTMLDialogElement>();
-	let deskBody = $state<HTMLDivElement>();
 	const scenarioPanelId = $props.id();
 	let tier = $state<Difficulty>('New Grad');
-	let preview = $state.raw<ScenarioSelection>();
-	let scroll = 0;
 	const deskOpen = $derived(page.url.searchParams.get('desk') === 'contracts');
 	const canContinue = $derived(!!workshop || !!saved);
 
 	$effect(() => {
 		const rank = page.url.hash.slice(1);
-		preview = undefined;
-		tier = difficulties.find(item => tierSlug(item) === rank) ?? 'New Grad';
+		tier = availableDifficulties.find(item => tierSlug(item) === rank) ?? 'New Grad';
 		if (deskOpen) void tick().then(() => deskDialog?.querySelector<HTMLElement>('[role=tab][aria-selected=true]')?.focus({ preventScroll: true }));
 	});
 
-	async function showPreview(scenario: ScenarioSelection) {
-		scroll = deskBody?.scrollTop ?? 0;
-		preview = scenario;
-		await tick();
-		if (deskBody) deskBody.scrollTop = 0;
-		deskDialog?.querySelector('h2')?.focus({ preventScroll: true });
-	}
-
 	async function closeDesk() {
-		if (!preview) {
-			await goto('/', { noScroll: true, replaceState: true });
-			return;
-		}
-		const id = preview.id;
-		preview = undefined;
-		await tick();
-		if (deskBody) deskBody.scrollTop = scroll;
-		deskBody?.querySelector<HTMLElement>('[data-scenario="' + id + '"]')?.focus({ preventScroll: true });
+		await goto('/', { noScroll: true, replaceState: true });
 	}
 
 	onMount(() => {
@@ -72,9 +52,7 @@
 		} catch {
 			/* Storage is optional. */
 		}
-		try {
-			clickWin = JSON.parse(localStorage.getItem('moon-campaign-v3:clickstream') ?? 'null')?.won === true;
-		} catch { /* The separate score is optional. */ }
+
 		return mountMoonTools('home', goto);
 	});
 </script>
@@ -102,7 +80,7 @@
 			{#if workshop}
 				<a class="launch" href={workshop.href}><PixelIcon name="Play" size={18} /><span>Continue<small>{workshop.title}</small></span><PixelIcon name="ChevronRight" size={14} /></a>
 			{:else if saved}
-				<a class="launch" href={'/' + saved.mode}>
+				<a class="launch" href={saved.mode === 'factory' && run ? chapterLocation(run.offer)?.href ?? '/factory' : '/' + saved.mode}>
 					<PixelIcon name="Play" size={18} /><span>Continue<small>{saved.name}</small></span><PixelIcon name="ChevronRight" size={14} />
 				</a>
 			{/if}
@@ -116,15 +94,12 @@
 	</div>
 	<div class="display-control"><AudioControls /><FullscreenButton /></div>
 	<div class="scenario-picker">
-		<GameWindow bind:dialog={deskDialog} open={deskOpen} title={preview?.name ?? 'Scenarios'}
-			subtitle={preview ? [preview.difficulty, preview.client].filter(Boolean).join(' · ') : undefined}
-			icon={preview ? 'FileText' : 'Boxes'} size={preview ? 'standard' : 'wide'} fillHeight={!preview}
-			closeLabel={preview ? 'Back to scenarios' : 'Close scenarios'} dismiss={closeDesk} bind:body={deskBody}
+		<GameWindow bind:dialog={deskDialog} open={deskOpen} title="Scenarios"
+			icon="Boxes" size="wide" fillHeight closeLabel="Close scenarios" dismiss={closeDesk}
 			onclose={() => scenarioLink?.focus({ preventScroll: true })}
-			toolbar={preview ? undefined : scenarioTabs} footer={preview ? scenarioActions : undefined}>
+			toolbar={scenarioTabs}>
 			{#if deskOpen}
-				<ScenarioDesk current={run?.offer ?? null} {...factoryPasses(run)} qualified={run?.qualified ?? []}
-					{clickWin} {preview} {tier} panelId={scenarioPanelId} pick={showPreview} />
+				<ScenarioDesk {tier} panelId={scenarioPanelId} />
 			{/if}
 		</GameWindow>
 	</div>
@@ -132,13 +107,6 @@
 
 {#snippet scenarioTabs()}
 	<ScenarioTabs bind:tier panelId={scenarioPanelId} />
-{/snippet}
-
-{#snippet scenarioActions()}
-	{#if preview}
-		<button class="secondary" onclick={closeDesk}><PixelIcon name="ArrowLeft" size={14} /> Back</button>
-		<a class="primary" href={preview.href ?? '/factory?contract=' + preview.id}><PixelIcon name="Play" size={14} /> {run?.offer === preview.id ? 'Resume scenario' : 'Start scenario'}</a>
-	{/if}
 {/snippet}
 
 <style>

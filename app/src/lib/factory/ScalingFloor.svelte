@@ -57,44 +57,28 @@
 		const routes: FloorRoute[] = [];
 		const flow = new Map<string, number>();
 		const replyFlow = new Map<string, number>();
-		function wire(
-			id: string,
-			from: { x: number; y: number },
-			to: { x: number; y: number },
-			count: number,
-			replies: number,
-			verticalFirst = false,
-		) {
-			const bend = verticalFirst ? { x: from.x, y: to.y } : { x: to.x, y: from.y };
-			routes.push({
-				id,
-				pts: [from, bend, to],
-				length: Math.abs(from.x - to.x) + Math.abs(from.y - to.y),
-				down: false,
-				mismatch: '',
-			});
+		/** A cable named as the trial's packets cross it (`client>app0`, `apps>primary`), drawn through `pts`. */
+		function wire(id: string, pts: { x: number; y: number }[], count: number, replies: number) {
+			let length = 0;
+			for (let i = 1; i < pts.length; i++) length += Math.abs(pts[i].x - pts[i - 1].x) + Math.abs(pts[i].y - pts[i - 1].y);
+			routes.push({ id, pts, length, down: false, mismatch: '' });
 			flow.set(id, count);
 			replyFlow.set(id, replies);
 		}
 		const service = { x: origin.app.x, y: fixed.client.y };
-		wire('service', fixed.client, service, snap.demand, snap.replies);
 		const storage = { x: origin.app.x + cellW, y: service.y };
-		if (database) wire('storage', storage, fixed.primary, snap.primaryRequests, snap.primaryReplies);
+		if (database) wire('apps>primary', [storage, { x: fixed.primary.x, y: storage.y }, fixed.primary], snap.primaryRequests, snap.primaryReplies);
 		for (const group of groups) {
 			const members = group === 'app' ? snap.apps : snap.replicas;
 			for (const c of members) {
 				const pos = geometry(group, c.slot);
 				const id = group + c.slot;
 				nodes.push({ ...pos, id, kind:group, smoking:c.overloaded, active:c.requests > 0 || c.replies > 0, instancePhase:c.readinessFailed?'failed':c.phase, sprite: machineSprite(group,1,group==='app'?'pod':'postgresql-replica') });
-				if (group === 'app') wire(id, service, pos, c.requests, c.replies, true);
-				else {
-					const junction = { x: storage.x, y: pos.y };
-					wire(id + '-out', storage, junction, c.requests, c.replies);
-					wire(id, junction, pos, c.requests, c.replies);
-				}
+				if (group === 'app') wire('client>' + id, [fixed.client, service, { x: service.x, y: pos.y }, pos], c.requests, c.replies);
+				else wire('apps>' + id, [storage, { x: storage.x, y: pos.y }, pos], c.requests, c.replies);
 			}
 		}
-		return { nodes, routes, flow, replyFlow, frame: { left: 0, top: 0, width, height }, speed, paused: !running };
+		return { nodes, routes, flow, replyFlow, traffic: snap.traffic, frame: { left: 0, top: 0, width, height }, speed, paused: !running };
 	});
 	onMount(() => {
 		const controller = new AbortController();

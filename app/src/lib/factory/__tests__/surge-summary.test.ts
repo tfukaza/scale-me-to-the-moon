@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { forecastFactory, qualifyFactory } from '../engine';
 import { benchmarkFactory, surgeSummary } from '../surge-summary';
 import { Surges } from '../surges';
+import { diskPressureSlowdown } from '../incidents';
 import { offers, starter } from '../topology';
 
 describe('Factory scorecard summary', () => {
@@ -24,7 +25,7 @@ describe('Factory scorecard summary', () => {
 				machine: weakest.result.incident!.label, onset: weakest.result.incident!.start,
 				capacityWindow: {
 					start: weakest.result.incident!.start - 5, end: weakest.result.incident!.end - 5,
-					duration: 30, capacity: 25,
+					duration: 30, capacity: 100 / diskPressureSlowdown,
 				},
 			},
 		});

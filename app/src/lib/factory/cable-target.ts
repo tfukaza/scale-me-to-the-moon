@@ -22,8 +22,10 @@ export function cableDropTarget(
 ): Machine | undefined {
 	const eligible = (node: Machine) => node.id !== source && !node.fixed &&
 		(!options.guidedTo || node.id === options.guidedTo);
-	// A direct sprite/socket hit takes precedence over nearby footprints.
-	if (options.directId) return nodes.find(node => node.id === options.directId && eligible(node));
+	// A direct sprite/socket hit takes precedence over nearby footprints. A hit on something that cannot
+	// take the cable, such as the source's own sprite leaning over its neighbor, does not hide the floor under it.
+	const direct = options.directId && nodes.find(node => node.id === options.directId && eligible(node));
+	if (direct) return direct;
 	const projected = project(point);
 	const tolerance = (options.pointerType === 'touch' ? 22 : 12) / scale;
 	let target: Machine | undefined, distance = Infinity, centerDistance = Infinity;

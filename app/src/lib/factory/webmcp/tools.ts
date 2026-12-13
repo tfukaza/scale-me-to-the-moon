@@ -1,4 +1,4 @@
-import { sandboxEnabled } from '../../release';
+import { sandboxEnabled, standaloneLevelsEnabled } from '../../release';
 
 type Schema = Record<string, unknown>;
 type Field<T> = {
@@ -199,7 +199,11 @@ const routes = {
 	sandbox: '/sandbox', everything: '/everything',
 } as const;
 export type Mode = keyof typeof routes;
-const availableModes = (Object.keys(routes) as Mode[]).filter(mode => mode !== 'sandbox' || sandboxEnabled);
+const availableModes = (Object.keys(routes) as Mode[]).filter(mode => {
+	if (mode === 'sandbox') return sandboxEnabled;
+	if (mode === 'everything') return standaloneLevelsEnabled;
+	return true;
+});
 
 interface Tool {
 	name: string;

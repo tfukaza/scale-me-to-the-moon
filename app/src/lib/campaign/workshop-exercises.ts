@@ -29,7 +29,8 @@ export const workshopExercises: Readonly<Partial<Record<string, readonly (readon
 			compare('Read after an edit. The old edition was cached at 0 s and an editor publishes at 3 s.',
 				option('2-second TTL, read at 4 s', 'The old copy expired at 2 s. This miss fetches the new edition from PostgreSQL.', 'Copy expires at 2 s', 'Edit at 3 s', 'Miss at 4 s', 'New edition'),
 				option('8-second TTL, read at 4 s', 'The cached copy is still eligible. Redis can return the old edition quickly.', 'Edit at 3 s', 'Hit at 4 s', 'Old edition'),
-				option('Invalidate on edit', 'Removing the cached key when the write succeeds sends the next read to the primary. Every write path needs to apply the rule.', 'Edit at 3 s', 'Remove cached copy', 'Miss at 4 s', 'New edition')),
+				option('Invalidate on edit', 'Removing the cached key when the write succeeds sends the next read to the primary. Every write path needs to apply the rule.', 'Edit at 3 s', 'Remove cached copy', 'Miss at 4 s', 'New edition'),
+				option('Write-through', 'The app updates PostgreSQL and then the cached copy before replying. The next read is a hit on the new edition, and every save pays a second trip.', 'Edit at 3 s', 'PostgreSQL commit', 'Update cached copy', 'Hit at 4 s', 'New edition')),
 		],
 	],
 	'worker-capacity': [

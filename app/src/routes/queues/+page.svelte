@@ -1,4 +1,5 @@
 <script lang="ts">
+	import HelpTip from '$lib/ui/HelpTip.svelte';
 	import PracticeTraffic from '$lib/measure/PracticeTraffic.svelte';
 	import type { RunEvent, RunRecorder } from '$lib/measure/run';
 	import WorkshopFloor from '$lib/campaign/WorkshopFloor.svelte';
@@ -160,15 +161,21 @@
 		editable: false, wiring: false, showQueueFeedback: true, selected: inspector,
 		inspect: node => { inspector = node.id; }, put: () => {}, connect: () => {}, move: () => {}, cancel: () => {},
 	}}>
-		{#if inspector}<GameWindow open inspection title="Pipeline inspector" icon="Scan" dismiss={() => { inspector = ''; }}>
+		{#if inspector}<GameWindow open inspection title={scene.board.nodes.find(node => node.id === inspector)?.label ?? 'Job trace'} icon="Scan" closeLabel="Close inspector" dismiss={() => { inspector = ''; }}>
 <aside data-window-content class="panel inspector" aria-label="Pipeline inspector">
-			<div class="panel-title">
-				<h2>{scene.board.nodes.find(node => node.id === inspector)?.label ?? 'Job trace'}</h2>
-				<button class="close" aria-label="Close inspector" onclick={() => { inspector = ''; }}>×</button>
-			</div>
 			{#if inspector !== 'jobs'}
-				<section class="panel design-panel" aria-labelledby="design-heading">
-					<h3 id="design-heading">Pipeline design</h3>
+				<section data-section class="panel design-panel" aria-labelledby="design-heading">
+					<h3 id="design-heading">
+						{#if design.stage === 'upload' && design.mode === 'buffered'}
+							<HelpTip label="Pipeline design" text="Waiting and in-flight jobs both occupy slots." />
+						{:else if design.stage === 'receipt'}
+							<HelpTip label="Pipeline design" text="Unacknowledged deliveries time out after 4 s. Malformed jobs retry after 2 s and enter the dead-letter queue when they reach the delivery limit." />
+						{:else if design.stage === 'order'}
+							<HelpTip label="Pipeline design" text="A reservation takes 3 s. Shipping takes 1 s." />
+						{:else if design.stage === 'priority'}
+							<HelpTip label="Pipeline design" text="When both classes are waiting, weighted priority gives routine work every third dispatch." />
+						{:else}Pipeline design{/if}
+					</h3>
 					<fieldset disabled={snap.started} aria-label="Pipeline settings">
 						{#if design.stage === 'upload'}
 							{@const settings = design}
@@ -196,7 +203,6 @@
 										<option value={16}>16 slots</option>
 									</select>
 								</label>
-								<p>Waiting and in-flight jobs both occupy slots.</p>
 							{/if}
 						{:else if design.stage === 'receipt'}
 							{@const settings = design}
@@ -216,21 +222,18 @@
 									reset({ ...settings, deliveries: value === '1' ? 1 : value === '6' ? 6 : 3 });
 								}}><option value={1}>1</option><option value={3}>3</option><option value={6}>6</option></select>
 							</label>
-							<p>Unacknowledged deliveries time out after 4 s. Malformed jobs retry after 2 s and enter the dead-letter queue when they reach the delivery limit.</p>
 						{:else if design.stage === 'order'}
 							<label>Ordering
 								<select value={design.policy} onchange={(e) => reset({ stage: 'order', policy: e.currentTarget.value as OrderDesign['policy'] })}>
 									{#each Object.entries(orderPolicyLabels) as [policy, label]}<option value={policy}>{label}</option>{/each}
 								</select>
 							</label>
-							<p>A reservation takes 3 s. Shipping takes 1 s.</p>
 						{:else if design.stage === 'priority'}
 							<label>Scheduling
 								<select value={design.policy} onchange={(e) => reset({ stage: 'priority', policy: e.currentTarget.value as PriorityDesign['policy'] })}>
 									{#each Object.entries(priorityPolicyLabels) as [policy, label]}<option value={policy}>{label}</option>{/each}
 								</select>
 							</label>
-							<p>When both classes are waiting, weighted priority gives routine work every third dispatch.</p>
 						{:else}
 							<label>Message storage
 								<select value={design.storage} onchange={(e) => reset({ stage: 'audit', storage: e.currentTarget.value as AuditDesign['storage'] })}>
@@ -247,7 +250,7 @@
 				{#if snap.done && design.stage === 'upload'}<button onclick={() => {
 					if (design.stage === 'upload') reset({ ...design, profile: design.profile === 'burst' ? 'sustained' : 'burst' }, trial.result().card);
 				}}>Try {design.profile === 'burst' ? 'sustained traffic' : 'a short burst'}</button>{/if}
-				<section class="panel pipeline-panel" aria-labelledby="pipeline-heading">
+				<section data-section class="panel pipeline-panel" aria-labelledby="pipeline-heading">
 					<h3 id="pipeline-heading">Live pipeline</h3>
 					<p>{snap.offered} offered · {snap.depth} waiting · {snap.completed} completed</p>
 					{#if audit}

@@ -7,7 +7,7 @@
 	import ScoreGoalMeter from './ScoreGoalMeter.svelte';
 	import { readScorecards, scorecardEvent, scorecardVersion, type RecordedScorecard, type Scorecard, type ScoreRow } from './scorecard';
 
-	let { card, baseline, baselineLabel = 'Baseline', scenario, stage, live = false, resultOnly = false, actions, notes }: {
+	let { card, baseline, baselineLabel = 'Baseline', scenario, stage, live = false, resultOnly = false, showStatus = true, actions, notes }: {
 		card?: Scorecard;
 		baseline?: Scorecard;
 		baselineLabel?: string;
@@ -15,6 +15,7 @@
 		stage?: string;
 		live?: boolean;
 		resultOnly?: boolean;
+		showStatus?: boolean;
 		actions?: Snippet;
 		notes?: Snippet;
 	} = $props();
@@ -87,12 +88,14 @@
 	<section class="scorecard" class:result-only={resultOnly} aria-label="Scenario scorecard">
 		{#if current.log && !resultOnly}<RunJournal log={current.log} />{/if}
 		{#if current.summary}
-			<header class="summary-header">
-				<strong class:passed={current.passed} class:missed={current.passed === false}>
-					<PixelIcon name={current.passed === undefined ? 'FileText' : current.passed ? 'Check' : 'X'} />
-					{live ? 'In progress' : status(current)}
-				</strong>
-			</header>
+			{#if showStatus}
+				<header class="summary-header">
+					<strong class:passed={current.passed} class:missed={current.passed === false}>
+						<PixelIcon name={current.passed === undefined ? 'FileText' : current.passed ? 'Check' : 'X'} />
+						{live ? 'In progress' : status(current)}
+					</strong>
+				</header>
+			{/if}
 			{#if showReadChart && publicGoal}
 				<ReadPerformance title={publicGoal.label} target={publicGoal.target}
 					samples={[{label:'Full surge', percent:publicGoal.actual}, ...(incidentGoal ? [{label:'During incident', percent:incidentGoal.actual}] : [])]} />
@@ -125,7 +128,8 @@
 			{/if}
 			{@render compare()}
 			{#if comparison && !comparison.summary}<small class="comparison">This attempt’s comparison is in Run details.</small>{/if}
-			<details class="run-details">
+			<!-- Results show only the goals for now; run details, traces and logs stay on the live scorecard. -->
+			{#if !resultOnly}<details class="run-details">
 				<summary>Run details <small>Scoring v{version(current)}</small></summary>
 				{@render runDetails(current)}
 				{#if current.summary.qualification?.weakest?.missed.length}
@@ -133,14 +137,13 @@
 					<ul>{#each current.summary.qualification.weakest.missed as miss}<li>{miss}</li>{/each}</ul>
 				{/if}
 				{@render notes?.()}
-			</details>
+			</details>{/if}
 		{:else}
 			<header><h2>Scorecard</h2><span>{live ? 'In progress' : status(current)} · Scoring v{version(current)}</span></header>
 			{@render compare()}
 			{@render runDetails(current)}
 			{@render actions?.()}
 		{/if}
-		{#if current.log && resultOnly}<details><summary>Run log</summary><RunJournal log={current.log} /></details>{/if}
 	</section>
 {/if}
 

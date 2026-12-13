@@ -2,7 +2,11 @@ import type { TargetFault } from '../redundancy/fault';
 
 /** Trial incidents have their own random stream so a replay keeps the same traffic. */
 export type Hazard = 'app-outage' | 'disk-pressure' | 'sink-outage';
-export const diskPressureSlowdown = 4;
+/**
+ * How much storage compaction slows a database's queries. Each query runs on one core, so scaling up does not
+ * shorten a slowed query; this stays gentle enough that a slowed read still fits a 200 ms deadline.
+ */
+export const diskPressureSlowdown = 2;
 export const drills = {
 	'app-outage': {
 		name: 'Signal loss',
@@ -14,7 +18,7 @@ export const drills = {
 		name: 'Disk pressure',
 		asset: 'Primary storage',
 		detail:
-			'Background compaction reduces primary throughput to one quarter. Cache hits and replica reads keep their usual speed.',
+			'Background compaction halves primary throughput. Cache hits and replica reads keep their usual speed.',
 		duration: 15,
 	},
 	'sink-outage': {

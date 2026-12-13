@@ -9,7 +9,6 @@
 	import { onMount, untrack } from 'svelte';
 	import GameShell from '$lib/ui/GameShell.svelte';
 	import MapView from './Map.svelte';
-	import MachineBadge from './MachineBadge.svelte';
 	import AuctionClock from './AuctionClock.svelte';
 	import PixelIcon from './PixelIcon.svelte';
 	import ScenarioScorecard from './ScenarioScorecard.svelte';
@@ -46,14 +45,14 @@
 	const name = $derived(sim.wave.name);
 	const last = $derived(sim.stage === definition.waves.length - 1);
 	const machine = $derived(board.nodes.find(n => n.id === selected));
-	const scene = $derived({ flow: sim.flow, replyFlow: sim.replyFlow, condition: (_: string) => '',
+	const scene = $derived({ flow: sim.flow, replyFlow: sim.replyFlow, traffic: sim.traffic, condition: (_: string) => '',
 		queue: (node: { id: string }) => node.id.startsWith('p') ? sim.queue(Number(node.id.slice(1))) : 0 });
 	const stats = $derived([...frame.stats.map(s => ({ label: s.op, value: s.good + '/' + s.offered, title: 'Correct replies within 200 ms' })),
 		{ label: 'Late', value: frame.outcomes.late, title: 'Logical requests with a reply after 200 ms' },
 		{ label: 'Incorrect', value: frame.outcomes.incorrect, title: 'Logical requests with an incorrect outcome' }]);
 	const incident = $derived(pinned || frame.problem?.incident || frame.receipts[0]?.incident || '');
 	const samples = $derived(frame.incidents.get(incident) ?? []);
-	const options = $derived(definition.slots.filter(s => (s.unlock ?? 0) <= sim.stage));
+	const options = $derived(definition.slots);
 	const changed = $derived(options.some(s => draft[s.id] !== sim.settings[s.id]));
 	const receipts = $derived(samples.slice(offset, offset + 2));
 	const slotTips: Record<string, string> = {
@@ -211,13 +210,14 @@
 			<div class="auction-clock" class:covered={!!selected}><AuctionClock auction={frame.auction} running={ready && running} inspect={inspectBid} /></div>
 		{/if}
 		{#if selected}
-			<GameWindow open inspection={!!machine} result={selected === 'result'} title={machine?.label ?? (selected === 'history' ? 'Run history' : 'Result')} icon="Scan" dismiss={close}>
+			<GameWindow open inspection={!!machine} monitorEvidence={!!machine} result={selected === 'result'} title={machine?.label ?? (selected === 'history' ? 'Run history' : 'Result')} icon="Scan" dismiss={close}>
 <aside data-window-content aria-label={machine?.label ?? (selected === 'history' ? 'Past results' : 'Wave results')}>
-				<header>
-					{#if machine}<MachineBadge kind={machine.kind} art={machine.art} level={machine.level}/>{:else}<PixelIcon name={frame.passed ? 'Check' : 'Activity'} />{/if}
-					<h1 data-benchmark-result data-teach="db-result" tabindex="-1" data-monitor-evidence>{machine?.label ?? (selected === 'history' ? 'Past results' : frame.passed ? last ? 'Scenario complete' : 'Wave cleared' : 'Wave missed its goal')}</h1>
+				{#if !machine}<header>
+					<PixelIcon name={frame.passed ? 'Check' : 'Activity'} />
+
+					<h1 data-benchmark-result data-teach="db-result" tabindex="-1" data-monitor-evidence>{selected === 'history' ? 'Past results' : frame.passed ? last ? 'Scenario complete' : 'Wave cleared' : 'Wave missed its goal'}</h1>
 					<button class="close" aria-label="Close panel" onclick={close}><PixelIcon name="X" size={13}/></button>
-				</header>
+				</header>{/if}
 				{#if frame.auction && sim.stage > 0}<div class="auction-in-panel"><AuctionClock auction={frame.auction} running={ready && running} inspect={inspectBid} /></div>{/if}
 				{#if selected === 'result'}
 					<p>{sim.wave.objective}</p>

@@ -60,15 +60,21 @@ const lessons: Record<string, ScenarioLesson> = {
 		{ id: 'opening', label: 'Deliver all eight previews by six seconds' },
 		{ id: 'lease', label: 'Stay within the $24/hr worker lease' },
 		{ id: 'hd', label: 'Finish the HD renditions', detail: 'Optional · continue the batch after opening.' }] },
-	'watch-party': { difficulty: 'New Grad', goals: webGoals },
-	'transit-alerts': { difficulty: 'New Grad', goals: [
+	'watch-party': { difficulty: 'Junior', goals: webGoals },
+	'transit-alerts': { difficulty: 'Senior', goals: [
 		{ id: 'read', label: 'Deliver current alerts within 200 ms', detail: 'Meet the freshness and deadline promise for 95% of reads.' },
 		{ id: 'author', label: 'Return both confirmed dispatch updates' }, webGoals[2]] },
-	'market-day': { difficulty: 'Junior', goals: accessGoals },
+	'wide-surge': { difficulty: 'Junior', goals: [
+		{ id: 'read', label: 'Serve product pages within 200 ms', detail: 'Serve 95% of page views within 200 ms through the midnight rush.' },
+		{ id: 'author', label: 'Return the latest merchant edit', detail: 'Merchants must see the price they just saved.' }, webGoals[2]] },
+	doorbusters: { difficulty: 'Junior', goals: [
+		{ id: 'read', label: 'Serve the doorbuster pages within 200 ms', detail: 'Serve 95% of page views within 200 ms while everyone opens the same twelve deals.' },
+		{ id: 'author', label: 'Return the latest merchant edit', detail: 'Merchants must see the price they just saved.' }, webGoals[2]] },
+	'market-day': { difficulty: 'New Grad', goals: accessGoals },
 	'auction-night': { difficulty: 'Junior', goals: [] },
-	'the-night-shift': { difficulty: 'Mid-level', goals: accessGoals },
-	'last-seat': { difficulty: 'Mid-level', goals: [] },
-	'chat-catch-up': { difficulty: 'Mid-level', goals: [] },
+	'the-night-shift': { difficulty: 'New Grad', goals: accessGoals },
+	'last-seat': { difficulty: 'New Grad', goals: [] },
+	'chat-catch-up': { difficulty: 'Junior', goals: [] },
 	'members-preview': { difficulty: 'Senior', goals: accessGoals },
 	'checkout-retries': { difficulty: 'Senior', goals: [] },
 	relay: { difficulty: 'Senior', goals: [...webGoals, { id: 'coverage', label: 'Qualify across app-server outage targets and onset times' }] },
@@ -76,6 +82,12 @@ const lessons: Record<string, ScenarioLesson> = {
 	'link-exchange': { difficulty: 'Staff', goals: exchangeWaves.map((wave, i) => ({ id: String(i + 1), label: wave.name, detail: wave.request })) },
 	clickstream: { difficulty: 'Staff', goals: clickProfiles.map(profile => ({ id: profile.id, label: profile.name, detail: 'Meet the redirect, reporting, and lease promises with the same pipeline.' })) },
 };
+
+/** Everyone taps the sale notification at midnight: the first second carries 40% more page views. */
+const midnightRush = { seconds: 1, multiplier: 1.4 };
+const merchantOffers = new Set(['catalog', 'wide-surge', 'doorbusters']);
+/** Everyone books the moment classes open at 7 a.m.: the first second carries 40% more page views. */
+const bookingRush = { seconds: 1, multiplier: 1.4 };
 
 // Standalone contracts can use different terms from the demonstrations on Everything Floor.
 const factoryOffers: Offer[] = [
@@ -88,13 +100,40 @@ const factoryOffers: Offer[] = [
 		description: 'Riders keep checking the status page while dispatch posts two service updates.',
 		mix: 'Most riders check the shared status page.', peak: 117, hot: 0.93, keys: 180,
 		budget: 36, reward: 400, requireFreshReads: true },
+	{ id: 'wide-surge', number: '17', name: 'Midnight Drop', client: 'Lumen Outfitters',
+		description: 'At midnight 6,000 products go on sale and shoppers browse everywhere at once. Keep up with about 102 page views per second, and a rush at the stroke of midnight.',
+		mix: 'Shoppers spread across 6,000 products, so few pages repeat.', peak: 102, hot: 0.02, keys: 6000,
+		budget: 65, reward: 420, rush: midnightRush },
+	{ id: 'doorbusters', number: '18', name: 'Doorbusters', client: 'Lumen Outfitters',
+		description: 'Twelve doorbuster deals go live and nearly every shopper opens the same few pages. Keep up with about 200 page views per second.',
+		mix: 'Nearly every shopper opens one of twelve deal pages.', peak: 200, hot: 0.3, keys: 12,
+		budget: 70, reward: 480, rush: midnightRush },
 ];
+
+/**
+ * Offers that only run inside a campaign chapter, keyed by workload id. They share the factory engine but
+ * have no standalone menu entry.
+ */
+export const chapterOffers: Readonly<Record<string, Offer>> = {
+	'connection-pool': { id: 'flash-sale', number: '02', name: 'Flash sale', client: 'Orbit Supply',
+		description: 'A noon notification offers 20% off everything, and shoppers all tap it in the same second.',
+		mix: 'Shoppers spread across 1,600 products.', peak: 105, hot: 0.04, keys: 1600, budget: 50, reward: 0,
+		rush: { seconds: 1, multiplier: 1.4 } },
+	'oncall-alert': { id: 'oncall-alert', number: '19', name: 'The 7 a.m. alert', client: 'Pulse Fitness',
+		description: 'Class booking opens at 7 a.m. and members open the schedule at once. Keep up with about 100 page views per second.',
+		mix: 'Members spread across 3,000 classes, so few pages repeat.', peak: 100, hot: 0.02, keys: 3000,
+		budget: 50, reward: 0, rush: bookingRush },
+	'oncall-sale': { id: 'oncall-sale', number: '20', name: 'Saturday sale', client: 'Pulse Fitness',
+		description: 'A half-price Saturday sale brings far more members to the schedule. Keep up with about 160 page views per second.',
+		mix: 'Members spread across 3,000 classes, so few pages repeat.', peak: 160, hot: 0.02, keys: 3000,
+		budget: 70, reward: 0, rush: bookingRush },
+};
 
 type ScenarioEntry = Omit<MenuScenario, keyof ScenarioLesson>;
 const entries: ScenarioEntry[] = [
 	...factoryOffers.map(offer => ({
 		stack: ['Node.js', 'PostgreSQL', 'Redis', ...(offer.hazard ? ['NGINX'] : [])],
-		winCondition: `Answer ${surgeReadTarget}% of reads within 200 ms${offer.requireFreshReads ? ' with the latest edition' : ''}${offer.hazard ? ', including during each incident' : ''}. ${offer.id === 'catalog' ? 'Merchants' : offer.id === 'transit-alerts' ? 'Dispatchers' : 'Authors'} see both confirmed edits. Spend at most $${offer.budget}/hr.`,
+		winCondition: `Answer ${surgeReadTarget}% of reads within 200 ms${offer.requireFreshReads ? ' with the latest edition' : ''}${offer.hazard ? ', including during each incident' : ''}. ${merchantOffers.has(offer.id) ? 'Merchants' : offer.id === 'transit-alerts' ? 'Dispatchers' : 'Authors'} see both confirmed edits. Spend at most $${offer.budget}/hr.`,
 		id: offer.id, number: offer.number, name: offer.name, client: offer.client, description: offer.description, offer })),
 	{ stack: ['FFmpeg'], description: 'Schedule film previews and HD renders for a festival opening.', winCondition: 'Have all eight film previews ready in six seconds for at most $24/hr.', id: 'video', number: '03', name: 'Premiere night', client: 'Moonlight Festival', href: '/video' as const },
 	{ stack: ['RabbitMQ', 'ClickHouse'], description: 'Keep ad redirects fast and count clicks through traffic spikes and a reporting outage.', winCondition: `In all eight tests, redirect 99% within 200 ms and count 99% of clicks by 60 s for at most $${clickBudget}/hr.`, id: 'clickstream', number: '06', name: 'Clickstream relay', client: 'Apogee Ads', href: '/clickstream' as const },

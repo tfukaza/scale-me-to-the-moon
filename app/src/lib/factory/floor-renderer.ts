@@ -8,9 +8,10 @@ import { footprintRadius, machineRadius, type RimPort } from './topology';
 import type { Point } from '$lib/game/polyline';
 import { machineSprites, type machineSprite } from './machine-sprites';
 import { drawDeck, earthFiber, mountingPlate, pixelPath, type Deck } from './floor-material';
+import { pixelLine } from './pixel-line';
 import type { ViewFrame } from './pixel-camera';
-import { VisibleTraffic, packetStamp, packetDiameter } from './visible-traffic';
-import { cableTravelMs, trafficDots } from './traffic-animation';
+import { TrafficPlayback, dotSize, dotStyles, packetStamp, pixelCount, serviceSlotColor, slotOutline, slotOutlineColor, streakColors, type DotStyle, type PlaybackFrame, type TrafficPainter } from './traffic-playback';
+import type { TrafficView } from '../game/traffic';
 import { ethernetArt, ethernetOrigins, cableJackFacing, jackFacing, type JackFacing } from './ethernet-jack';
 
 export interface FloorNode extends Point {
@@ -39,8 +40,15 @@ export interface FloorFrame {
 	routes: FloorRoute[];
 	flow: ReadonlyMap<string, number>;
 	replyFlow: ReadonlyMap<string, number>;
+	/** Every packet's cable crossings and machine stays, played back at `clock`. */
+	traffic?: TrafficView;
+	/** The simulated time to show, read every frame. */
+	clock?: { readonly playhead: number; readonly previous: number };
+	/** Machine limits drawn as rows of slots that their packets fill. */
+	slots?: PlaybackFrame['slots'];
 	speed: number;
 	paused: boolean;
+	animatePausedWarnings?: boolean;
 	deck?: Deck;
 	bays?: Board['bays'];
 	scale?: number;
@@ -73,47 +81,6 @@ export const vents: Record<string, [number, number]> = {
 	router: [8, 28],
 	balance: [0, 30],
 };
-
-// Walk each polyline once per direction; keep opposite lanes apart even on diagonal deck cables.
-function drawTraffic(
-	ctx: CanvasRenderingContext2D,
-	route: FloorRoute,
-	volume: number,
-	phase: number,
-	reply: boolean,
-	size: number,
-) {
-	const count = trafficDots(volume, route.length);
-	if (!count || !route.length) return;
-	const pts = route.pts,
-		stride = route.length / count;
-	let distance = ((((reply ? 1.5 - phase : phase) * route.length) % stride) + stride) % stride;
-	const color = reply ? '#86d7ff' : '#c3f6a3';
-	for (let i = 1, painted = 0; i < pts.length && painted < count; i++) {
-		const a = pts[i - 1],
-			dx = pts[i].x - a.x,
-			dy = pts[i].y - a.y;
-		const length = Math.abs(dx) + Math.abs(dy);
-		if (!length) continue;
-		const lane = (reply ? 3 : -3) / Math.max(Math.abs(dx), Math.abs(dy));
-		while (distance < length && painted < count) {
-			const x = Math.round(a.x + (dx * distance) / length - dy * lane);
-			const y = Math.round(a.y + (dy * distance) / length + dx * lane);
-			const r = size;
-			ctx.fillStyle = '#253c40';
-			ctx.fillRect(x - r - 1, y - r - 1, 2 * r + 3, 2 * r + 3);
-			ctx.fillStyle = color;
-			ctx.fillRect(x - r, y - r, 2 * r + 1, 2 * r + 1);
-			if (reply) {
-				ctx.fillRect(x - 1, y - r - 2, 3, 2 * r + 5);
-				ctx.fillRect(x - r - 2, y - 1, 2 * r + 5, 3);
-			}
-			distance += stride;
-			painted++;
-		}
-		distance -= length;
-	}
-}
 
 async function decodeArt(url: string) {
 	const image = new Image();
@@ -245,7 +212,6 @@ function drawCanvasFloor(
 	}
 	let oldRatio = 0;
 	let elapsedMs = 0,
-		phase = 0,
 		last = 0,
 		raf = 0;
 	const motion = new FloorMotion();
@@ -273,21 +239,34 @@ function drawCanvasFloor(
 		ctx.drawImage(art.get(ethernetArt[Number(rear) * 2 + Number(selected)])!, -anchorX, -origin.y);
 		ctx.restore();
 	}
-	const visibleTraffic = new VisibleTraffic();
-	const stamps = [packetStamp(false), packetStamp(true)];
-	let markerDiameter = 12;
-	function drawStamp(x: number, y: number, reply: boolean) {
-		const height = Math.round(markerDiameter * floorAspectRatio);
-		ctx.drawImage(
-			stamps[reply ? 1 : 0],
-			Math.round(x - markerDiameter / 2),
-			Math.round(y - height / 2),
-			markerDiameter,
-			height,
-		);
-	}
-	const requestStamp = (x: number, y: number) => drawStamp(x, y, false);
-	const replyStamp = (x: number, y: number) => drawStamp(x, y, true);
+	const playback = new TrafficPlayback();
+	const stamps = new Map(dotStyles.map(style => [style, packetStamp(style)]));
+	let markerDiameter = 12, streakWidth = 3;
+	const hex = (color: number) => '#' + color.toString(16).padStart(6, '0');
+	const painter: TrafficPainter = {
+		streak(points, count, style) {
+			ctx.fillStyle = hex(style.lost ? streakColors.lost : style.kind === 'background' ? streakColors.background
+				: style.reply ? streakColors.reply : streakColors.request);
+			ctx.globalAlpha = style.alpha;
+			for (let i = 1; i < count; i++)
+				pixelLine(ctx, points[i - 1].x, points[i - 1].y, points[i].x, points[i].y, streakWidth);
+			ctx.globalAlpha = 1;
+		},
+		dot(x, y, style: DotStyle) {
+			const height = Math.round(markerDiameter * floorAspectRatio);
+			ctx.drawImage(stamps.get(style)!, Math.round(x - markerDiameter / 2), Math.round(y - height / 2), markerDiameter, height);
+		},
+		more(x, y, count) {
+			ctx.fillStyle = '#edffcd';
+			pixelCount(ctx, count, Math.round(x - 2), Math.round(y - 3), Math.max(1, Math.round(markerDiameter / 8)));
+		},
+		slot(x, y, state) {
+			if (state === 'serving' || state === 'waiting') return painter.dot(x, y, state === 'serving' ? 'request' : 'waiting');
+			ctx.fillStyle = hex(state === 'service' ? serviceSlotColor : slotOutlineColor);
+			slotOutline(ctx, x, y, markerDiameter);
+		},
+	};
+	let shownPlayhead = NaN, drawnPlayhead = NaN;
 	const paintChip = (x: number, y: number, size: number, color: number) => {
 		ctx.fillStyle = '#' + color.toString(16);
 		ctx.fillRect(x, y, size, size);
@@ -307,6 +286,13 @@ function drawCanvasFloor(
 		}
 		return loaded;
 	}
+	function paintGhost(ghost: NonNullable<FloorFrame['ghost']>) {
+		const preview = machineImage(ghost.url);
+		if (!preview) return;
+		ctx.globalAlpha = 0.7;
+		ctx.drawImage(preview, Math.round(ghost.x) - 68, Math.round(ghost.y) - 100);
+		ctx.globalAlpha = 1;
+	}
 	function draw(now: number) {
 		raf = requestAnimationFrame(draw);
 		if (last && now - last < 1000 / 30 - 1) return;
@@ -314,12 +300,12 @@ function drawCanvasFloor(
 		last = now;
 		const f = frame(),
 			v = f.frame;
-		if (
-			f === lastFrame &&
-			!motion.transitioning && (f.paused || (f.stillTraffic ?? reduced.matches))
-		)
-			return;
+		const still = f.stillTraffic ?? reduced.matches;
+		// A host without its own clock shows its model's latest moment.
+		const playhead = f.clock?.playhead ?? f.traffic?.now ?? 0;
+		if (f === lastFrame && playhead === shownPlayhead && !motion.needsFrame(still, f.paused, f.animatePausedWarnings)) return;
 		lastFrame = f;
+		shownPlayhead = playhead;
 		const ratio = f.bays?.length ? Math.min(1, Math.max(0.12, (f.scale ?? 1) * 1.35)) : 1;
 		const width = Math.max(1, Math.ceil(v.width * ratio)),
 			height = Math.max(1, Math.ceil(v.height * ratio));
@@ -420,27 +406,20 @@ function drawCanvasFloor(
 			if (f.marked?.includes(n.id)) marker(n, n.id === f.destination, radius);
 		}
 		if (f.suggestion) marker(f.suggestion, false);
+		if (f.ghost) {
+			plate(f.ghost, f.ghost.radius);
+			marker(f.ghost, true, f.ghost.radius);
+		}
 		if (f.extension) pixelPath(ctx, f.extension, '#b3c49d', 2, 7);
 		ctx.drawImage(wires, v.left, v.top, width / ratio, height / ratio);
-		if (!f.paused && !(f.stillTraffic ?? reduced.matches)) {
-			elapsedMs += dt * f.speed;
-			phase = (phase + (dt * f.speed) / cableTravelMs) % 1;
-		}
-		const dotSize = Math.max(2, Math.ceil(2 / (f.scale ?? 1)));
+		if (!f.paused && !(f.stillTraffic ?? reduced.matches)) elapsedMs += dt * f.speed;
 		motion.paint(now, paintChip);
-		if (f.bays?.length) {
-			const scale = f.scale ?? 1;
-			markerDiameter = packetDiameter(scale);
-			visibleTraffic.update(f);
-			visibleTraffic.paint(elapsedMs, scale, requestStamp, replyStamp);
-		} else {
-			for (let i = 0; i < f.routes.length; i++) {
-				const r = f.routes[i];
-				if (r.down) continue;
-				drawTraffic(ctx, r, f.flow.get(r.id) ?? 0, (phase + i * 0.137) % 1, false, dotSize);
-				drawTraffic(ctx, r, f.replyFlow.get(r.id) ?? 0, (phase + i * 0.137) % 1, true, dotSize);
-			}
-		}
+		const scale = f.scale ?? 1;
+		markerDiameter = dotSize(scale);
+		streakWidth = Math.max(2, Math.round(3 / Math.min(1, scale)));
+		playback.paint({ routes: f.routes, nodes: f.nodes, traffic: f.traffic, playhead,
+			previous: f.clock?.previous ?? (Number.isNaN(drawnPlayhead) ? playhead : drawnPlayhead), scale, still, slots: f.slots }, painter);
+		drawnPlayhead = playhead;
 		if (f.highlightCable) pixelPath(ctx, f.highlightCable.pts, '#ffdc8c', 3);
 		if (f.draft) pixelPath(ctx, f.draft, f.destination ? '#b8dc9e' : '#ffdc8c', 4, 8);
 		if (f.rim) {
@@ -462,8 +441,14 @@ function drawCanvasFloor(
 			const { side, socket } = f.rim;
 			paintJack(socket, true, jackFacing[side]);
 		}
-		motion.update(f.nodes, now, elapsedMs, f.stillTraffic ?? reduced.matches);
+		motion.update(f.nodes, now, elapsedMs, still, f.paused && f.animatePausedWarnings ? now : elapsedMs);
+		// The machine being placed takes its turn in the back-to-front order, so nearer machines stand in front of it.
+		let ghost = f.ghost;
 		for (const n of f.nodes) {
+			if (ghost && n.y > ghost.y) {
+				paintGhost(ghost);
+				ghost = undefined;
+			}
 			const pose = motion.poses.get(n.id)!;
 			const x = Math.round(n.x) + pose.dx, y = Math.round(n.y) + pose.dy;
 			const sheet = machineImage(n.sprite.motionUrl);
@@ -512,14 +497,7 @@ function drawCanvasFloor(
 				);
 			}
 		}
-		if (f.ghost) {
-			plate(f.ghost, f.ghost.radius);
-			marker(f.ghost, true, f.ghost.radius);
-			ctx.globalAlpha = 0.7;
-			const preview = machineImage(f.ghost.url);
-			if (preview) ctx.drawImage(preview, Math.round(f.ghost.x) - 68, Math.round(f.ghost.y) - 100);
-			ctx.globalAlpha = 1;
-		}
+		if (ghost) paintGhost(ghost);
 		present?.();
 	}
 	draw(performance.now());

@@ -32,6 +32,7 @@
 	let remote = $state.raw<Reading>();
 	let closed = $state.raw<Reading>();
 	let inspector = $state('');
+	let diagnosis = $state('');
 	let running = $state(false);
 	let paletteOpen = $state(false);
 	let history = $state(false);
@@ -141,7 +142,8 @@
 		if (storage === 'closed') {
 			if (closed) return inspector === 'visitor'
 				? at('close-visitor', 'Close this inspector, then inspect the web app to open its database file.')
-				: at(inspector === 'app' ? 'open-sqlite' : 'machine:app', 'The app returned HTTP 503. Inspect the app and open the SQLite file, then sign again.');
+				: at(inspector !== 'app' ? 'machine:app' : diagnosis === 'SQLite file is closed' ? 'open-sqlite' : 'sqlite-diagnosis',
+					'The app returned HTTP 503. Compare the failed write with the storage status in the web app.');
 			return at(inspector === 'visitor' ? 'sign-guestbook' : 'machine:' + visitorId, 'Try signing with no SQLite file open. Check the reply before opening the file.');
 		}
 		if (!reading.signed) return at(inspector === 'visitor' ? 'sign-guestbook' : 'machine:' + visitorId, storage === 'remote'
@@ -267,6 +269,7 @@
 				lessonReset++;
 				completionPending = false;
 				remote = closed = measuredLocal = mostRecent = undefined; measuredRemote = free = false;
+				diagnosis = '';
 				void changeStorage('remote');
 			}}>Restart workshop</button>
 			<button onclick={() => { closeMenu(); closeWindows(); history = true; }}>Run history</button>
@@ -311,9 +314,9 @@
 			</aside>
 </GameWindow>
 		{:else if inspector === 'app'}
-			<GameWindow open inspection title="Web app storage" icon="Scan" guide={lessonPaused ? undefined : guide} closeLabel="Close inspector" dismiss={() => { inspector = ''; map?.focusNode('app'); }}>
+			<GameWindow open inspection title="Web app storage" titleHelp={storage === 'remote' ? 'The app sends queries to a separate database server.' : 'SQLite reads and writes a database file inside the web app.'} icon="Scan" guide={lessonPaused ? undefined : guide} closeLabel="Close inspector" dismiss={() => { inspector = ''; map?.focusNode('app'); }}>
 <aside data-window-content class="panel inspector" aria-label="Web app storage">
-				<p>{storage === 'remote' ? 'The app sends queries to a separate database server.' : 'SQLite reads and writes a database file inside the web app.'}</p>
+
 				{#each appModules as module (module.id)}
 					<p><strong>{stackNames[module.art]}</strong> · {module.status}</p>
 				{/each}
@@ -321,7 +324,17 @@
 					<p>The SQLite comparison starts with a fresh guestbook.</p>
 					<button data-teach="local-sqlite" disabled={reading.pending || !measuredRemote && !free} onclick={() => changeStorage(free ? 'local' : 'closed')}>Switch to SQLite</button>
 				{:else if storage === 'closed'}
-					<button data-teach="open-sqlite" disabled={reading.pending || !closed} onclick={() => changeStorage('local')}>Open SQLite file</button>
+					{#if closed && !free}
+						<fieldset data-teach="sqlite-diagnosis"><legend>What stopped the write?</legend>
+							{#each ['SQLite file is closed', 'The visitor sent a read request'] as option}
+								<button class="secondary" aria-pressed={diagnosis === option} onclick={() => { diagnosis = option; }}>{option}</button>
+							{/each}
+							{#if diagnosis}<p role="status">{diagnosis === 'SQLite file is closed'
+								? 'The app received a write, but could not open its local storage. Open the file and retry.'
+								: 'The failed request was a write. Look at the app’s SQLite file status.'}</p>{/if}
+						</fieldset>
+					{/if}
+					<button data-teach="open-sqlite" disabled={reading.pending || !closed || !free && diagnosis !== 'SQLite file is closed'} onclick={() => changeStorage('local')}>Open SQLite file</button>
 				{:else if free}
 					<button disabled={reading.pending} onclick={() => changeStorage('remote')}>Use separate database</button>
 				{/if}
@@ -339,7 +352,7 @@
 <WorkshopLessonWindow id={mission.id}
 	ready={loaded && !trial && !reading.pending && !history && !trend} finished={free || reading.signed || measuredRemote || storage !== 'remote'}
 	reset={lessonReset} bind:paused={lessonPaused} focus={() => guide?.selector} />
-<WorkshopComplete open={completionOpen} title={mission.title} tier={mission.tier} returnToMainMenu
+<WorkshopComplete open={completionOpen} title={mission.title} tier={mission.tier}
 	summary="The visitor received a matching signature without a separate database server."
 	dismiss={() => { completionPending = completionOpen = false; persist(); }} />
 {#if guide && !lessonPaused}<TutorialPrompt message={guide} act={() => {}} reveal />{/if}

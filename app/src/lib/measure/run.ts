@@ -34,7 +34,7 @@ export interface MeasureSample {
 	stepSeconds?: number;
 	/** Clock for journal entries when a progress bar measures only a scoring window. */
 	clockAt?: number;
-	/** Wall time in fast playback, including warmup. */
+	/** Legacy fast-playback hint. Playback now paces by real time divided by the chosen speed. */
 	holdMs?: number;
 }
 export interface MeasureMarker {

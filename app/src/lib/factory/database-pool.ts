@@ -21,6 +21,7 @@ export const newPool = (): DatabasePool => ({
 	peakWaiting: 0,
 });
 export const defaultLimit = (level: number) => 8 * level;
+export const defaultPoolWaitMs = 150;
 function pruneAndCount(pool: DatabasePool, now: number) {
 	let live = 0, active = 0;
 	for (const lease of pool.leases) {
@@ -41,7 +42,7 @@ export function beginPoolSecond(pool: DatabasePool, now: number) {
 export function acquire(pool: DatabasePool, level: number, arrival: number) {
 	return reserveConnection(pool, level, arrival) !== null;
 }
-export function reserveConnection(pool: DatabasePool, level: number, arrival: number): Lease | null {
+export function reserveConnection(pool: DatabasePool, level: number, arrival: number, maxWait = defaultPoolWaitMs): Lease | null {
 	const limit = pool.limit || defaultLimit(level);
 	const previousActive = pruneAndCount(pool, arrival);
 	// FIFO reservations remain ordered by completion because all queries hold a slot for the same time.
@@ -49,9 +50,9 @@ export function reserveConnection(pool: DatabasePool, level: number, arrival: nu
 	const wait = start - arrival;
 	if (wait > 0) {
 		pool.waited++;
-		pool.longestWait = Math.max(pool.longestWait, Math.min(150, wait));
+		pool.longestWait = Math.max(pool.longestWait, Math.min(maxWait, wait));
 	}
-	if (wait > 150) {
+	if (wait > maxWait) {
 		pool.timeouts++;
 		return null;
 	}

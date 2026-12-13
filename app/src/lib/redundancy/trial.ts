@@ -1,3 +1,5 @@
+import { Traffic } from '../game/traffic';
+import { SecondSlices } from '../game/second-slices';
 import { reserveService, type Processor } from '../factory/machine-service';
 import { RequestLinks, type RequestLink } from '../factory/request-links';
 import { RequestPath, type WebEvent, type Hop } from '../factory/request-path';
@@ -21,14 +23,18 @@ export function faultTargets(d: Design, drill: Drill, practice = false) {
 	const graph = new Connections(d.board);
 	const serving = new Set<string>();
 	const wires = new Set<string>();
+	const visiting = new Set<string>();
 	const visit = (n: Machine): boolean => {
 		if (serving.has(n.id)) return true;
+		if (visiting.has(n.id)) return false;
+		visiting.add(n.id);
 		let used = n.kind === 'primary' || n.kind === 'replica';
 		for (const dest of graph.from(n.id))
 			if (visit(dest)) {
 				used = true;
 				wires.add(linkId(n.id, dest.id));
 			}
+		visiting.delete(n.id);
 		if (used) serving.add(n.id);
 		return used;
 	};
@@ -71,8 +77,8 @@ export function faultTargets(d: Design, drill: Drill, practice = false) {
 	return targets;
 }
 
-export function capacityAfterAppLoss(design: Design) {
-	const graph = new Connections(design.board);
+export function capacityAfterAppLoss({ board }: Pick<Design, 'board'>) {
+	const graph = new Connections(board);
 	const apps = new Set<Machine>();
 	const visited = new Set<string>();
 	function visit(node: Machine) {
@@ -85,7 +91,7 @@ export function capacityAfterAppLoss(design: Design) {
 		}
 		for (const next of graph.next(node.id)) if (!graph.repliesBlocked(node.id, next.id)) visit(next);
 	}
-	for (const node of design.board.nodes) if (node.kind === 'client') visit(node);
+	for (const node of board.nodes) if (node.kind === 'client') visit(node);
 	const levels = Array.from(apps, app => app.level);
 	return (levels.reduce((sum, level) => sum + level, 0) - Math.max(0, ...levels)) * machines.app.capacity;
 }
@@ -125,8 +131,22 @@ export interface DrillResult extends FaultReading {
 
 export class RedundancyTrial {
 	private readonly world: SimulationWorld<Map<string, Processor>, TrialEvent, DrillResult>;
-	readonly flow = new Map<string, number>();
-	readonly replyFlow = new Map<string, number>();
+	/** Every request and reply as it crosses cables and waits at machines. */
+	readonly traffic = new Traffic();
+	get flow() { return this.traffic.flow; }
+	get replyFlow() { return this.traffic.replyFlow; }
+	private readonly seconds = new SecondSlices({
+		now: () => this.world.timeMs,
+		open: sec => this.second(sec),
+		advanceBefore: until => {
+			this.world.advanceBefore(until);
+			this.traffic.advance(until);
+		},
+		close: sec => {
+			this.traffic.roll();
+			this.observeBoundary(sec + 1);
+		},
+	});
 	readonly events: string[] = [];
 	readonly journal: import('../measure/run').RunEvent[] = [];
 	private readonly graph: Connections;
@@ -200,10 +220,14 @@ export class RedundancyTrial {
 	get done() {
 		return this.time >= finishAt;
 	}
+	/** Simulates the rest of the current second. */
 	step() {
 		if (this.done) return;
-		this.second(this.time);
-		this.observeBoundary(this.time);
+		this.seconds.advanceTo((this.time + 1) * 1000);
+	}
+	/** Simulates up to `until` ms, possibly stopping inside a second. */
+	advanceTo(until: number) {
+		this.seconds.advanceTo(Math.min(until, finishAt * 1000));
 	}
 	finish() {
 		while (!this.done) this.step();
@@ -224,7 +248,7 @@ export class RedundancyTrial {
 		);
 	}
 	condition(id: string) {
-		if (this.down(id, this.time * 1000)) return 'Offline';
+		if (this.down(id, this.world.timeMs)) return 'Offline';
 		if (this.storage.promoted && id === this.storage.original) return 'Fenced';
 		for (const p of this.probes.values())
 			if (p.to === id && !p.known) return 'Out of rotation at ' + this.graph.machine(p.from)!.label;
@@ -236,12 +260,12 @@ export class RedundancyTrial {
 	queueFeedback(n: Machine) {
 		if (n.kind !== 'app') return undefined;
 		const serviceTime = 1000 / (machines.app.capacity * n.level);
-		const remaining = Math.max(0, (this.world.data.get(n.id)?.free ?? 0) - this.time * 1000);
+		const remaining = Math.max(0, (this.world.data.get(n.id)?.free ?? 0) - this.world.timeMs);
 		return { waiting: Math.max(0, Math.ceil(remaining / serviceTime) - 1), rejected: this.queueRejected.get(n.id) ?? 0 };
 	}
 	lineDown(installation: string) {
 		const wire = this.design.board.links.find((l) => l[2] === installation);
-		return !!wire && !this.cable(wire[0], wire[1], this.time * 1000);
+		return !!wire && !this.cable(wire[0], wire[1], this.world.timeMs);
 	}
 	private probe(sec: number) {
 		const d = this.design;
@@ -290,8 +314,6 @@ export class RedundancyTrial {
 		this.probe(sec);
 	}
 	private second(sec: number) {
-		this.flow.clear();
-		this.replyFlow.clear();
 		this.ready.clear();
 		this.path = new RequestPath({
 			graph: this.graph, links: new RequestLinks(this.design.board, this.wires, (sec + 1) * 1000),
@@ -302,11 +324,9 @@ export class RedundancyTrial {
 				if (ok && trace.kind === 'edit') this.storage.acknowledge(trace.version);
 				this.end(trace, at, trace.failure);
 			},
-			sent: key => this.flow.set(key, (this.flow.get(key) ?? 0) + 1),
-			replied: wire => {
-				const key = linkId(wire.from, wire.to);
-				this.replyFlow.set(key, (this.replyFlow.get(key) ?? 0) + 1);
-			},
+			traffic: this.traffic,
+			sent: key => this.traffic.count(key),
+			replied: wire => this.traffic.countReply(linkId(wire.from, wire.to)),
 		}, { processed: (trace, node, at) => this.process(trace, node, at) });
 		const storageEvent = this.storage.tick(sec, sec > this.fault.start, id => this.hasWriterPath(id, sec * 1000));
 		if (storageEvent) this.log(sec, storageEvent);
@@ -324,7 +344,6 @@ export class RedundancyTrial {
 			if (this.drill.writes || (sec === 3 && (this.drill.sites || this.drill.faults.includes('writer'))))
 				this.world.schedule(sec * 1000 + 850, { kind: 'offer', write: true });
 		}
-		this.world.advanceBefore((sec + 1) * 1000);
 	}
 	private offer(at: number, write: boolean) {
 		if (at >= this.fault.start * 1000 && at < this.fault.end * 1000) this.result.arrivals++;
@@ -364,11 +383,13 @@ export class RedundancyTrial {
 		this.result.worstQueue = Math.max(this.result.worstQueue, queued);
 		const slot = reserveService({ processor }, at, serviceCapacity(n), at + 240, n.level);
 		if (typeof slot === 'string') {
+			this.traffic.stay(r, n.id, at, at, at, { rejected: true });
 			this.queueRejected.set(n.id, (this.queueRejected.get(n.id) ?? 0) + 1);
 			this.end(r, at, n.label + ' queue full.', true);
 			return;
 		}
 		const end = slot.end;
+		this.traffic.stay(r, n.id, at, slot.start, end);
 		this.world.schedule(end, { kind: 'processed', trace: r, hop });
 	}
 	private process(r: Trace, n: Machine, end: number) {
@@ -438,6 +459,7 @@ export class RedundancyTrial {
 	}
 	private end(r: Trace, at: number, error = '', queueFull = false) {
 		const ms = Math.ceil(at - r.start);
+		this.traffic.end(r.id, at, !!error);
 		let slowest: Trace['steps'][number] | undefined;
 		if (ms > 200) for (const step of r.steps) if (step.wait > (slowest?.wait ?? 0)) slowest = step;
 		const detail =

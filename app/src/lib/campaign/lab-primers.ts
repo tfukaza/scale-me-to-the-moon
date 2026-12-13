@@ -1,0 +1,39 @@
+export interface TechnologyPrimer {
+	name: string;
+	description: string;
+	decision: string;
+}
+
+const primers = {
+	stores: {
+		name: 'PostgreSQL and MongoDB',
+		description: 'PostgreSQL stores rows in tables. A post can refer to an author by key and read the current profile through a join. MongoDB stores documents. A post document can reference an author document or carry its own copy of the name.',
+		decision: 'An index on author and publication order helps both stores find recent posts. Maintaining the index adds work at publication. Copying the name saves a lookup but changes what a rename has to update.',
+	},
+	jobs: {
+		name: 'RabbitMQ and Celery',
+		description: 'RabbitMQ holds messages for consumers. Celery workers take jobs and run application code. A broker acknowledgement tells the broker it may retire a delivery. An HTTP receipt tells the customer which job they can look up. Those events can happen at different times.',
+		decision: 'A queued message can refer to a file after its complete body has been staged. On redelivery, a different worker can receive the same operation. The destination needs a stable operation key to recognize an effect that already committed.',
+	},
+	render: {
+		name: 'FFmpeg and shared workers',
+		description: 'FFmpeg processes media into deliverable previews. This service schedules render jobs and web requests onto a shared pool of worker slots. A running render holds its slot until it finishes.',
+		decision: 'A reservation protects preview capacity. Lending an idle reserved slot gives a reader a turn. An earlier rush can arrive while every reserved slot is still busy, even with exactly the same number of readers.',
+	},
+	bids: {
+		name: 'PostgreSQL conditional writes',
+		description: 'Two bid handlers can read the same current price. A conditional update lets the database compare a bid against the current row at the point the write takes effect. The application can use the outcome to issue a receipt.',
+		decision: 'Ordering bids by lot changes how many handlers contend and how long unrelated lots wait. A closing-time promise also needs an authoritative decision point. Arrival at the API and application of the write can straddle the bell.',
+	},
+} satisfies Record<string, TechnologyPrimer>;
+
+const chapterPrimers: Readonly<Record<string, keyof typeof primers>> = {
+	'blog-data': 'stores',
+	'upload-intake': 'jobs', 'worker-recovery': 'jobs',
+	'shared-workers': 'render', 'auction-night': 'bids',
+};
+
+export function labPrimer(chapter: string) {
+	const key = chapterPrimers[chapter];
+	return key && { key, ...primers[key] };
+}

@@ -29,7 +29,7 @@
 				<strong>{lane.name}</strong>
 				<small>{lane.sent} requests/s · {lane.returned} replies/s</small>
 				<label><input type="checkbox" checked={lane.blocked}
-					onchange={e => change(lane.installation, e.currentTarget.checked)} /> Block replies</label>
+					onchange={e => change(lane.installation, e.currentTarget.checked)} /> Block replies (failure test)</label>
 			</div>
 		{/each}
 	</details>

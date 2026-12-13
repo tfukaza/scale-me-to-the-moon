@@ -1,9 +1,11 @@
 import type { Kind, Offer } from './topology';
 import type { CacheLookup } from './cache-policy';
 import type { InstalledHop } from './connections';
-export function rate(second: number, offer: Offer, peak: boolean) {
+/** Public reads in one simulated second. `surgeOffset` is seconds since the surge began. */
+export function rate(second: number, offer: Offer, peak: boolean, surgeOffset = -1) {
 	const wave = Math.sin(second * 0.73) * 3 + Math.sin(second * 1.91) * 2;
-	if (peak) return Math.round(offer.peak + wave);
+	const rush = offer.rush && surgeOffset >= 0 && surgeOffset < offer.rush.seconds ? offer.rush.multiplier : 1;
+	if (peak) return Math.round(offer.peak * rush + wave);
 	return Math.round(26 + Math.sin(second * 0.27) * 5 + wave);
 }
 export interface Trace {

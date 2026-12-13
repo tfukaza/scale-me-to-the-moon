@@ -183,7 +183,9 @@
 	</main>
 </div>
 
-<GameWindow open={policyOpen} inspection title="Deployment policy" icon="Workflow" dismiss={() => { policyOpen = false; }}>
+<GameWindow open={policyOpen} inspection title="Deployment policy" titleHelp={selected === 'app'
+		? 'Draw a footprint around the server. Empty slots are free. A new server takes 5 seconds to boot.'
+		: 'Replicas sync for 7 seconds before serving reads. Later edits take 2 seconds to arrive.'} icon="Workflow" dismiss={() => { policyOpen = false; }}>
 	<div class="settings">
 			<h2>Deployment policy</h2>
 			{#if database}<div class="tabs">
@@ -202,11 +204,7 @@
 						}}>Read replicas</button
 					>
 				</div>{/if}
-			<p>
-				{selected === 'app'
-					? 'Draw a footprint around the server. Empty slots are free. A new server takes 5s to boot.'
-					: 'Replicas sync for 7s before serving reads. Later edits take 2s to arrive.'}
-			</p>
+
 			<button disabled={snap.done} onclick={() => { drawing = drawing ? null : selected; policyOpen = false; }}
 				>{drawing
 					? 'Cancel drawing'

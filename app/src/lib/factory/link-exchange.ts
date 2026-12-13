@@ -3,6 +3,7 @@ import { IntervalSystems, type RunEvidence } from '../game/runtime';
 import { CustomerMonitor } from './monitor';
 import { DISPLAY_TIME_SCALE } from '../game/runtime';
 import { DatabaseDisk, FieldStore } from './field-db/storage';
+import { messageHopMs, Traffic, type Packet } from '../game/traffic';
 import { linkIndexDef, linkQuery, keepNewest, otherGroup, partitions, preset, type LinkLayout, type LinkRecord } from './link-index';
 import { countMetric, timingMetrics, type Scorecard } from './scorecard';
 export { preset, type LinkLayout, type StorageFamily } from './link-index';
@@ -37,7 +38,12 @@ export class LinkExchange {
 	private readonly store: FieldStore<LinkRecord>;
 	private readonly catalog = new Map<string, LinkRecord>();
 	private readonly latest = new Map<string, LinkRecord[]>();
-	private readonly disk = new DatabaseDisk();
+	/** Every request as it crosses the floor, in displayed milliseconds. */
+	readonly traffic = new Traffic();
+	private readonly disk = new DatabaseDisk(this.traffic, () => this.now / DISPLAY_TIME_SCALE);
+	/** The request being offered; reads and writes it starts carry it. */
+	private current: Packet = { id: 0, kind: 'read' };
+	private packets = 0;
 	private rng: number;
 	private readonly runtime = new IntervalSystems(1);
 	private get now() { return this.runtime.time; }
@@ -71,8 +77,8 @@ export class LinkExchange {
 	private readonly responseTimes = { Redirect: [] as number[], 'Creator page': [] as number[], Publish: [] as number[] };
 	private slowPage?: Trace;
 	private stalePages = 0;
-	readonly flow = new Map<string, number>();
-	readonly replyFlow = new Map<string, number>();
+	get flow() { return this.traffic.flow; }
+	get replyFlow() { return this.traffic.replyFlow; }
 	constructor(readonly wave = 0, layout = preset('Key-value'), readonly initial: readonly LinkRecord[] = openingCatalog(),
 		private readonly checkIndexOnAck = false, readonly seed = 7143 + wave) {
 		this.runtime.install(() => this.disk.step(this.layout.capacity === 'Expanded' ? 12 : 5));
@@ -95,15 +101,16 @@ export class LinkExchange {
 		this.rng = nextRandomState(this.rng);
 		return Math.floor(this.rng / 4294967296 * max);
 	}
-	private traffic(counts: Map<string, number>, edge: string) { counts.set(edge, (counts.get(edge) ?? 0) + 1); }
-	private enqueue(index: number, units: number, fast: boolean, finish: () => void) {
-		this.traffic(this.flow, 'store>p' + index);
-		this.disk.enqueue(index, units, fast, () => {
-			this.traffic(this.replyFlow, 'store>p' + index);
-			finish();
-		});
+	/** A new request leaves the clients and crosses the edge to the store. */
+	private send(kind: Packet['kind'], key?: string) {
+		this.current = { id: ++this.packets, kind, key };
+		const at = this.now / DISPLAY_TIME_SCALE;
+		this.traffic.count('clients>edge');
+		this.traffic.count('edge>store');
+		this.traffic.leg(this.current, 'clients', 'edge', at, at + messageHopMs);
+		this.traffic.leg(this.current, 'edge', 'store', at + messageHopMs, at + 2 * messageHopMs);
 	}
-	private finish(trace: Trace, began: number, probe = false) {
+	private finish(trace: Trace, began: number, probe = false, packet?: Packet) {
 		trace.latency = (this.now - began + quantum) / DISPLAY_TIME_SCALE;
 		this.replies[trace.operation]++;
 		this.correct[trace.operation] += Number(trace.fresh);
@@ -124,8 +131,14 @@ export class LinkExchange {
 			if (!trace.fresh) this.stalePages++;
 			if (!this.slowPage || trace.latency > this.slowPage.latency) this.slowPage = trace;
 		}
-		this.traffic(this.replyFlow, 'edge>store');
-		this.traffic(this.replyFlow, 'clients>edge');
+		this.traffic.countReply('edge>store');
+		this.traffic.countReply('clients>edge');
+		if (packet) {
+			const at = this.now / DISPLAY_TIME_SCALE;
+			this.traffic.leg(packet, 'edge', 'store', at, at + messageHopMs, true);
+			this.traffic.leg(packet, 'clients', 'edge', at + messageHopMs, at + 2 * messageHopMs, true);
+			this.traffic.end(packet.id, at + 2 * messageHopMs, false);
+		}
 	}
 	private read(operation: 'Redirect' | 'Creator page', key: string, probe = false) {
 		const plan = this.store.read(linkQuery(operation, key));
@@ -136,23 +149,23 @@ export class LinkExchange {
 		const result = plan.found.map(r => operation === 'Redirect' ? r.destination : r.code);
 		if (probe)
 			this.probeEvent('Short-code lookup started', key + ' · ' + (result[0] ?? 'No matching record yet'));
-		const began = this.now;
+		const began = this.now, packet = this.current;
 		let remaining = plan.nodes.length;
 		const trace = { operation, input: key, rows: plan.rows, partitions: plan.nodes, result, latency: 0, fresh };
 		for (let i = 0; i < plan.nodes.length; i++)
-			this.enqueue(plan.nodes[i], plan.work[i], operation === 'Redirect' && plan.nodes.length === 1, () => {
-				if (--remaining === 0) this.finish(trace, began, probe);
-			});
+			this.disk.enqueue(plan.nodes[i], plan.work[i], operation === 'Redirect' && plan.nodes.length === 1, () => {
+				if (--remaining === 0) this.finish(trace, began, probe, packet);
+			}, packet);
 	}
 	private publish(row: LinkRecord, probe = false) {
 		this.publishedCodes.push(row.code);
-		const began = this.now;
+		const began = this.now, packet = this.current;
 		this.store.write(row, this.layout.family === 'Key-value',
-			(p, units, finish) => this.enqueue(p, units, false, finish),
+			(p, units, finish) => this.disk.enqueue(p, units, false, finish, packet),
 			nodes => {
 				this.commit(row);
 				this.finish({ operation: 'Publish', input: row.code, rows: 1, partitions: nodes,
-					result: [row.code], latency: 0, fresh: true, storageWrites: this.store.secondary ? 2 : 1 }, began);
+					result: [row.code], latency: 0, fresh: true, storageWrites: this.store.secondary ? 2 : 1 }, began, false, packet);
 				if (probe) {
 					this.probeEvent('Publish acknowledged', row.code);
 					this.offer('Redirect', row.code, true);
@@ -173,8 +186,7 @@ export class LinkExchange {
 	private offer(operation: Operation, code?: string, probe = false) {
 		this.sent[operation]++;
 		this.observed[operation].add(Math.floor(this.time));
-		this.traffic(this.flow, 'clients>edge');
-		this.traffic(this.flow, 'edge>store');
+		this.send(operation === 'Publish' ? 'edit' : 'read', code);
 		if (operation === 'Redirect') {
 			const original = this.initial[this.draw(this.initial.length)].code;
 			const recent = this.wave === 2 && this.sent.Redirect % 4 === 0 ? this.publishedCodes.at(-10) : undefined;
@@ -196,7 +208,6 @@ export class LinkExchange {
 	queue(index: number) { return this.disk.queue(index); }
 	tick() {
 		if (this.done) return;
-		this.flow.clear(); this.replyFlow.clear();
 		this.missedExamples.clear();
 		const previous = { ...this.good };
 		for (let step = 0; step < second / quantum; step++) {
@@ -204,6 +215,7 @@ export class LinkExchange {
 				if (this.checkIndexOnAck && this.now === 0) {
 					this.sent.Publish++;
 					this.observed.Publish.add(0);
+					this.send('edit');
 					this.publish(record(9999, creatorName(0), 9999), true);
 				}
 				if (step % 5 === 0) this.offer('Redirect');
@@ -212,6 +224,8 @@ export class LinkExchange {
 			}
 			this.runtime.advance(quantum);
 		}
+		this.traffic.advance(this.now / DISPLAY_TIME_SCALE);
+		this.traffic.roll();
 		for (const op of operations) {
 			const missed = this.missedExamples.get(op);
 			const example = missed ?? this.reports.get(op);

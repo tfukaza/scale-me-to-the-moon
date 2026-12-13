@@ -5,7 +5,7 @@
 	import MeasureProgress from '$lib/measure/MeasureProgress.svelte';
 	import ScoreGoalMeter from './ScoreGoalMeter.svelte';
 	import PixelIcon from './PixelIcon.svelte';
-	let { frame, markers, children }: { frame: BenchmarkFrame; markers: readonly MeasureMarker[]; children: Snippet } = $props();
+	let { frame, markers, children }: { frame: BenchmarkFrame; markers: readonly MeasureMarker[]; children?: Snippet } = $props();
 	const time = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
 </script>
 
@@ -16,7 +16,7 @@
 {#if frame.goals.length}<div class="goals" aria-label="Live goal metrics">
 	{#each frame.goals as goal (goal.id)}<ScoreGoalMeter {goal} live />{/each}
 </div>{/if}
-{@render children()}
+{@render children?.()}
 </div>
 <style>
 	.readout { display: flex; flex-direction: column; gap: 4px; min-height: 100%; }

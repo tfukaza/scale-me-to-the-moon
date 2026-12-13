@@ -59,6 +59,8 @@ export const accessRuleLabels: Record<AccessRule, string> = {
 	deny: 'Nobody',
 };
 
+const allRules = Object.keys(accessRuleLabels) as AccessRule[];
+
 const guest: AccessIdentity = { id: 'guest', authentication: 'anonymous', roles: [] };
 const ada: AccessIdentity = { id: 'ada', authentication: 'authenticated', roles: ['merchant'] };
 const bo: AccessIdentity = { id: 'bo', authentication: 'authenticated', roles: ['merchant'] };
@@ -77,8 +79,8 @@ const market: AccessScenario = {
 	promise: 'Guests can read listings. Only the owner can edit a listing.',
 	lesson: 'Public reads and protected edits can share an API. Check the signed-in identity against the target listing on every edit.',
 	defaults: { read: 'any', write: 'any', cacheOrder: 'before-cache' },
-	readOptions: ['any', 'merchant', 'owner'],
-	writeOptions: ['any', 'merchant', 'owner'],
+	readOptions: allRules,
+	writeOptions: allRules,
 	resources: [
 		{ id: 'tea', label: 'Ada’s tea', ownerId: 'ada', value: 12 },
 		{ id: 'glass', label: 'Bo’s glass', ownerId: 'bo', value: 25 },
@@ -107,8 +109,8 @@ const members: AccessScenario = {
 	promise: 'Members get the private frame. Guests get the public release page and expired members re-authenticate.',
 	lesson: 'A cached response is still protected content. Authorize every request before serving a cache hit. Sign-in identifies the visitor, then the membership check grants access.',
 	defaults: { read: 'any', write: 'deny', cacheOrder: 'after-miss' },
-	readOptions: ['any', 'authenticated', 'member'],
-	writeOptions: [],
+	readOptions: allRules,
+	writeOptions: allRules,
 	cached: true,
 	resources: [{ id: 'preview', label: 'Unreleased video', value: preview, releasePage }],
 	requests: [
@@ -134,8 +136,8 @@ const night: AccessScenario = {
 	promise: 'The report job reads sales totals. The merchant can edit their own price.',
 	lesson: 'Give a background job its own identity and the smallest privileges its work needs. A request from a trusted worker still needs authorization for the specific operation.',
 	defaults: { read: 'any', write: 'report-worker', cacheOrder: 'before-cache' },
-	readOptions: ['any', 'report-worker', 'report-worker-resource', 'deny'],
-	writeOptions: ['any', 'report-worker', 'owner', 'deny'],
+	readOptions: allRules,
+	writeOptions: allRules,
 	resources: [
 		{ id: 'total', label: 'Daily sales total', reportReaderId: worker.id, value: 1540 },
 		{ id: 'price', label: 'Preview pass price', ownerId: 'pricing', value: 16 },

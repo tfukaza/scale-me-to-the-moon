@@ -1,0 +1,290 @@
+import { measureFactory, qualifyFactory } from '../factory/engine';
+import type { HttpDesign } from '../factory/http-service';
+import type { Board, Offer } from '../factory/topology';
+import { defaultPooler } from '../factory/connection-pool';
+import type { Drill } from '../redundancy/scenarios';
+import { capacityAfterAppLoss, qualify } from '../redundancy/trial';
+import { cacheModeOf, equipment, lease, type Installation, type Installed, type Tool } from './equipment';
+import type { Experiment } from './experiment';
+import { commitDuringCut, redirectRush } from './installed-services';
+import { incidentSimulation, models } from './models';
+import { gatewayLesson } from './network-lessons';
+import type { Settings, SimulationComponent } from './runtime';
+import { missingPath, webInterval, webPace, webSpeeds, type SimulationPlan } from './simulation-profile';
+import { storageProbe } from './storage-probe';
+import { cacheWriteChoices, evictionEntries, InstalledGraph, owner, poolWaitTimes, receiverSettings } from './workshop-design';
+
+export function webBoard(board: Installation): Board {
+	const nodes = board.nodes.filter((n) =>
+		['fiber', 'app', 'db', 'mysql', 'cache', 'replica', 'router', 'gateway', 'pool'].includes(n.tool),
+	);
+	const ids = new Set(nodes.map((n) => n.id));
+	return {
+		...board,
+		nodes: nodes.map((n) => ({
+			...n,
+			// Campaign PgBouncer shares the generic device kind; the web engine routes it as a connection pooler.
+			kind: n.tool === 'pool' ? 'pooler' : n.kind,
+			cacheMode: cacheModeOf(n.tool),
+			connections: n.tool === 'pool' ? poolerConnections(n.settings) : undefined,
+			maxConnections: n.settings.maxConnections ? Number(n.settings.maxConnections) : undefined,
+			cacheWrites: n.tool === 'cache' ? cacheWriteChoices[n.settings.writes as keyof typeof cacheWriteChoices] : undefined,
+			flushMs: n.tool === 'cache' && n.settings.flush ? Number(n.settings.flush) * 1000 : undefined,
+			cachePolicy:
+				n.tool === 'cache'
+					? {
+							entries: 32,
+							eviction: n.settings.eviction === 'Least recently used' ? 'lru' : 'fifo',
+							ttl: Number(n.settings.ttl ?? 8),
+						}
+					: undefined,
+		})),
+		links: board.links.filter(([a, b]) => ids.has(a) && ids.has(b)),
+		authorPrimary: nodes.find((n) => n.tool === 'app')?.settings.author !== 'Shared read path',
+	};
+}
+/** PgBouncer's server pool from its inspector settings; unset fields keep PgBouncer's own defaults. */
+function poolerConnections(settings: Settings) {
+	return {
+		pool: Number(settings.connections ?? defaultPooler.pool),
+		waitMs: settings.waitTimeout ? Number(settings.waitTimeout) : defaultPooler.waitMs,
+	};
+}
+export function hasServingSpare(board: Installation) {
+	return capacityAfterAppLoss({ board: webBoard(board) }) > 0;
+}
+
+function servingBoard(board: Installation, graph: InstalledGraph): Board {
+	const web = webBoard(board),
+		reachable = new Set(graph.reachable().map((n) => n.id));
+	const replicasFor = (tools: string[]) =>
+		new Set(
+			board.nodes
+				.filter((n) => tools.includes(n.tool) && reachable.has(n.id))
+				.flatMap((n) => graph.outputsOf(n).map((peer) => peer.id)),
+		);
+	const readable = replicasFor(['app']),
+		replicated = replicasFor(['mysql', 'db']);
+	web.nodes = web.nodes.filter(
+		(n) => reachable.has(n.id) && (n.kind !== 'replica' || (readable.has(n.id) && replicated.has(n.id))),
+	);
+	const devices = new Set(web.nodes.map((n) => n.id));
+	web.links = web.links.filter(([a, b]) => devices.has(a) && devices.has(b));
+	return web;
+}
+
+export function factoryPlan(offer: Offer, board: Installation, seed: number): SimulationPlan {
+	const rent = lease(board);
+	const replay = measureFactory(webBoard(board), offer, seed, undefined, webInterval);
+	let frame = replay.next();
+	let qualification: ReturnType<typeof qualifyFactory>;
+	return {
+		component: {
+			step() {
+				if (!frame.done) {
+					frame = replay.next();
+					if (frame.done && offer.hazard) qualification = qualifyFactory(webBoard(board), offer, seed);
+				}
+			},
+			apply() {},
+			metrics() {
+				const r = frame.done ? frame.value.result : frame.value.surges.last;
+				return {
+					'Timely reads (%)': r?.score ?? 0,
+					'Fresh author rereads': r?.metrics?.authors ?? 0,
+					...(offer.hazard
+						? {
+								'Qualified fault cases (%)': qualification?.tested
+									? (100 * qualification.passed) / qualification.tested
+									: 0,
+							}
+						: {}),
+					'Stale public replies': r?.staleReads ?? 0,
+					'Refused connections': r?.metrics?.connectionRefusals ?? 0,
+					'Pool timeouts': r?.metrics?.poolTimeouts ?? 0,
+					'Peak database connections': r?.metrics?.peakDbConnections ?? 0,
+					'Database query speed at peak (%)': r?.metrics?.dbLowestSpeed ?? 100,
+					'Database cores busy at peak (%)': r?.metrics?.dbPeakCoresBusy ?? 0,
+					'Database asked at peak (/s)': r?.metrics?.dbPeakAsked ?? 0,
+					'Database answered at peak (/s)': r?.metrics?.dbPeakAnswered ?? 0,
+					'Cache invalidations': r?.metrics?.invalidations ?? 0,
+					'Lost writes': r?.metrics?.lostWrites ?? 0,
+					'Installed lease ($/hr)': rent,
+				};
+			},
+			floor: () => ({
+				board,
+				flow: frame.done ? new Map() : frame.value.flow,
+				replyFlow: frame.done ? new Map() : frame.value.replyFlow,
+				traffic: frame.done ? undefined : frame.value.traffic,
+				queue: (n) => (frame.done ? 0 : frame.value.queue(n)),
+				condition: (id) => (frame.done ? '' : frame.value.condition(id)),
+				cache: (id) => (frame.done ? undefined : frame.value.cacheReading(id)),
+				// After the run, a database shows its reading from the surge's busiest second.
+				connections: (id) => (frame.done ? frame.value.databasePeaks[id] : frame.value.connectionReading(id)),
+			}),
+		},
+		interval: webInterval, pace: webPace, speeds: webSpeeds, duration: 36000,
+	};
+}
+
+export function redundancyPlan(drill: Drill, board: Installation): SimulationPlan {
+	const graph = new InstalledGraph(board);
+	if (!graph.receiver('db'))
+		return { component: missingPath('No primary can receive the publication.'), interval: 1000, duration: 1000 };
+	const gateway = graph.receiver('gateway')?.settings;
+	const design = {
+		board: webBoard(board),
+		sites: Object.fromEntries(board.nodes.map((n) => [n.id, n.settings.site ?? 'Site A'])),
+		probe: Number(gateway?.probe ?? 0),
+		misses: Number(gateway?.misses ?? 1),
+		successes: Number(gateway?.successes ?? 1),
+		promote: graph.receiver('replica')?.settings.promotion === 'Promote replica',
+		synchronous: graph.receiver('db')?.settings.commit === 'Wait for replica',
+	};
+	const rent = lease(board);
+	let results: ReturnType<typeof qualify> | undefined;
+	return {
+		component: {
+			step() {
+				results = qualify(design, drill);
+			},
+			apply() {},
+			metrics: () => ({
+				'Installed lease ($/hr)': rent,
+				'Qualified fault cases (%)': results?.results.length
+					? (100 * results.results.filter((r) => r.passed).length) / results.results.length
+					: 0,
+			}),
+			evidence: () => [
+				{
+					title: 'Outage qualification',
+					columns: ['Target', 'Result'],
+					issue: results?.results.find(r => !r.passed)?.firstIssue || undefined,
+					rows:
+						results?.results.map((r) => [r.label, r.passed ? 'Passed' : r.firstIssue || 'Missed deadline']) ?? [],
+				},
+			],
+		},
+		interval: 1000, duration: 1000,
+	};
+}
+
+interface ReceiverContext {
+	readonly board: Installation;
+	readonly graph: InstalledGraph;
+	readonly receiver: Installed;
+	readonly settings: Settings;
+}
+
+interface ReceiverBinding {
+	readonly requires?: { tool: Tool; issue: string };
+	/** A board check that needs more than one direct cable; returns the missing-path message. */
+	readonly issue?: (context: Pick<ReceiverContext, 'graph' | 'receiver'>) => string | undefined;
+	readonly read?: (context: ReceiverContext) => void;
+	readonly component?: (context: ReceiverContext) => SimulationComponent<string>;
+	readonly unfilteredBoard?: boolean;
+}
+
+/** Where a cache's misses are served: its own database for read-through caches, the caller's for cache-aside. */
+function cacheOrigin(graph: InstalledGraph, cache: Installed) {
+	if (cacheModeOf(cache.tool) !== 'cache-aside') return graph.downstream(cache, 'db');
+	const callers = graph.reachable().filter(node => graph.outputsOf(node).includes(cache));
+	for (const caller of callers) {
+		const origin = graph.downstream(caller, 'db')
+			?? graph.outputsOf(caller).filter(node => node.tool === 'pool').map(pool => graph.downstream(pool, 'db')).find(Boolean);
+		if (origin) return origin;
+	}
+}
+const replicaPath = { tool: 'replica', issue: 'No replica received the publication.' } as const;
+const applicationStorage = { requires: { tool: 'db', issue: 'App requests could not reach the database.' } } as const;
+const nativeBindings: Readonly<Partial<Record<keyof typeof models, ReceiverBinding>>> = {
+	scale: applicationStorage,
+	growth: applicationStorage,
+	drain: applicationStorage,
+	access: { requires: { tool: 'db', issue: 'The service could not reach its records.' } },
+	gateway: { requires: { tool: 'app', issue: 'No serving app received the forwarded requests.' } },
+	replication: { requires: replicaPath },
+	pool: {
+		requires: { tool: 'db', issue: 'The pool has no database connections.' },
+		read({ receiver, settings }) {
+			const chosenWait = Number(receiver.settings.waitTimeout);
+			settings.waitTimeout = String(poolWaitTimes.find(ms => ms === chosenWait) ?? poolWaitTimes[0]);
+		},
+	},
+	eviction: {
+		issue: ({ graph, receiver }) => cacheOrigin(graph, receiver) ? undefined
+			: cacheModeOf(receiver.tool) === 'cache-aside'
+				? receiver.label + ' does not fetch from a database. Connect the app that calls it to the database too.'
+				: 'Cache misses could not reach origin.',
+		unfilteredBoard: true,
+		read({ board, graph, receiver, settings }) {
+			settings.eviction = receiver.settings.eviction ?? 'First in, first out';
+			settings.entries = String(evictionEntries(receiver.level));
+			settings.cacheLease = String(board.nodes.reduce((cost, node) =>
+				cost + (node.tool === 'cache' ? equipment.cache.price * node.level : 0), 0));
+			const origin = cacheOrigin(graph, receiver);
+			if (origin) settings.cacheOrigin = origin.id;
+			settings.cacheNode = receiver.id;
+			const caller = graph.reachable().find(node => graph.outputsOf(node).includes(receiver));
+			if (caller) settings.cacheCaller = caller.id;
+		},
+	},
+	guestbook: {
+		component({ board }) {
+			const apps = board.nodes.filter(node => node.tool === 'app');
+			const hostStorage: HttpDesign['hostStorage'] = Object.fromEntries(apps.map(node => [
+				node.id, node.settings.destination === 'Embedded SQLite' ? { kind: 'module', id: 'sqlite' } : { kind: 'remote' },
+			]));
+			const appModules = Object.fromEntries(apps.map(node => [
+				node.id, [{ id: 'sqlite', kind: 'sqlite' as const, open: !!node.modules?.some(module => module.art === 'sqlite') }],
+			]));
+			return storageProbe({ board: webBoard(board), hostStorage, appModules }, 'signature-1');
+		},
+	},
+	edgeRouting: {
+		component({ board, settings }) {
+			const endpoints = Object.fromEntries(board.nodes.filter(node => node.tool === 'app')
+				.map(node => [node.id, node.settings.endpoint ?? '/api/feed']));
+			return gatewayLesson(settings.route === 'Match endpoint', false, false, { board: webBoard(board), endpoints });
+		},
+	},
+};
+
+export function recipePlan(recipe: Experiment, component: SimulationComponent<string>): SimulationPlan {
+	return { component, interval: recipe.interval ?? 1000, duration: recipe.duration * 1000, events: recipe.events };
+}
+
+export function receiverPlan(recipe: Experiment, board: Installation, seed: number, override?: ReceiverBinding) {
+	const graph = new InstalledGraph(board);
+	const tool = owner(recipe);
+	const receiver = graph.receiver(tool);
+	if (!receiver) return recipePlan(recipe, missingPath('No connected ' + equipment[tool].name + ' received the workload.'));
+	const model = recipe.model;
+	const binding = override ?? (typeof model === 'string' ? nativeBindings[model] : undefined);
+	const requirement = binding?.requires;
+	if (requirement && !graph.downstream(receiver, requirement.tool))
+		return recipePlan(recipe, missingPath(requirement.issue));
+	const issue = binding?.issue?.({ graph, receiver });
+	if (issue) return recipePlan(recipe, missingPath(issue));
+	const settings = receiverSettings(recipe, receiver);
+	const context = { board, graph, receiver, settings };
+	binding?.read?.(context);
+	const args = { ...settings, workloadSeed: String(seed) };
+	const component = binding?.component?.(context) ?? (typeof model === 'string'
+		? models[model](args, binding?.unfilteredBoard ? board : servingBoard(board, graph))
+		: incidentSimulation(model, args));
+	return recipePlan(recipe, component);
+}
+
+export const commitBinding: ReceiverBinding = {
+	requires: replicaPath,
+	component: ({ board, receiver }) => commitDuringCut(webBoard(board), receiver.id, receiver.settings.commit === 'Wait for replica'),
+};
+
+export function ingressPlan(recipe: Experiment, board: Installation): SimulationPlan {
+	const limits = Object.fromEntries(board.nodes.filter(node => node.tool === 'gateway')
+		.map(node => [node.id, Number(receiverSettings(recipe, node).limit)])
+		.filter(([, limit]) => Number.isFinite(limit)));
+	return { component: redirectRush(webBoard(board), limits), interval: 1000, duration: recipe.duration * 1000 };
+}

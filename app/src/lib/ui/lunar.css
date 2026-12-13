@@ -85,3 +85,15 @@ dialog.frame-backdrop::backdrop {
 	outline: 2px solid var(--lunar-cyan);
 	outline-offset: 2px;
 }
+
+/* Goal-to-goal navigation holds the old board until the new one is ready, then crossfades. */
+::view-transition-old(root),
+::view-transition-new(root) {
+	animation-duration: 160ms;
+}
+@media (prefers-reduced-motion: reduce) {
+	::view-transition-old(root),
+	::view-transition-new(root) {
+		animation: none;
+	}
+}

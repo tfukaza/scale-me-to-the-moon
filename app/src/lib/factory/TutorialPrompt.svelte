@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import type { TutorialAction, TutorialMessage } from './tutorial-prompts';
-	let { message, act, scope, inline = false, reveal = false }: {
+	let { message, act, scope, inline = false, reveal = false, anchored = false }: {
 		message: TutorialMessage; act: (action: TutorialAction) => void; scope?: string; inline?: boolean; reveal?: boolean;
+		anchored?: boolean;
 	} = $props();
 	const promptId = $props.id();
 	let bubble: HTMLDivElement;
@@ -11,9 +12,11 @@
 
 	$effect(() => {
 		const query = message.selector;
+		const anchorQuery = message.anchor;
 		const destinationQuery = message.destination;
 		const scopeQuery = scope;
 		const inFlow = inline;
+		const requireAnchor = anchored;
 		const revealTarget = reveal;
 		let target: HTMLElement | null = null;
 		let destination: HTMLElement | null = null;
@@ -23,7 +26,7 @@
 		const root = () => scopeQuery ? document.querySelector(scopeQuery) : document;
 		function attach() {
 			const candidate = root()?.querySelector<HTMLElement>(query);
-			const next = candidate && (inFlow || !candidate.closest('dialog')) ? candidate : null;
+			const next = candidate && (inFlow || candidate.closest('dialog') === bubble?.closest('dialog')) ? candidate : null;
 			if (next !== target) {
 				detach();
 				target = next;
@@ -45,21 +48,56 @@
 			if (ids) target.setAttribute('aria-describedby', ids);
 			else target.removeAttribute('aria-describedby');
 		}
+		// The bubble keeps clear of the whole thing its target belongs to, such as a machine and all of its rim.
+		function frame(target: HTMLElement) {
+			const rect = target.getBoundingClientRect();
+			if (!anchorQuery) return rect;
+			let left = rect.left, top = rect.top, right = rect.right, bottom = rect.bottom;
+			for (const part of root()?.querySelectorAll(anchorQuery) ?? []) {
+				const bounds = part.getBoundingClientRect();
+				if (!bounds.width || !bounds.height) continue;
+				left = Math.min(left, bounds.left);
+				top = Math.min(top, bounds.top);
+				right = Math.max(right, bounds.right);
+				bottom = Math.max(bottom, bounds.bottom);
+			}
+			return new DOMRect(left, top, right - left, bottom - top);
+		}
 		function position() {
 			pending = 0;
 			if (!bubble) return;
 			if (!target?.isConnected || destinationQuery && !destination?.isConnected) attach();
 			bubble.hidden = inFlow && !target;
 			if (inFlow) return;
+			const ownDialog = bubble.closest('dialog');
+			if (ownDialog && target) {
+				const bounds = target.getBoundingClientRect();
+				const container = (target.closest('.window-body') ?? ownDialog).getBoundingClientRect();
+				bubble.hidden = !ownDialog.open || !bounds.width || bounds.bottom <= container.top || bounds.top >= container.bottom;
+				if (bubble.hidden) return;
+				const center = (bounds.left + bounds.right) / 2;
+				const left = Math.max(6, Math.min(center - bubble.offsetWidth / 2, innerWidth - bubble.offsetWidth - 6));
+				const below = bounds.top - bubble.offsetHeight < 10;
+				bubble.style.left = left + 'px';
+				bubble.style.top = (below ? bounds.bottom + 7 : bounds.top - bubble.offsetHeight - 7) + 'px';
+				bubble.style.setProperty('--tip', Math.max(8, Math.min(bubble.offsetWidth - 8, center - left)) + 'px');
+				bubble.classList.toggle('below', below);
+				return;
+			}
 			const dock = document.querySelector('.standard-dock')?.getBoundingClientRect();
-			const tool = document.querySelector('.viewport .hint')?.getBoundingClientRect();
-			const notice = document.querySelector('[data-game-notice] > div')?.getBoundingClientRect();
-			const limit = Math.min(innerHeight, dock?.top ?? innerHeight);
+			const overlays = Array.from(document.querySelectorAll('[data-dock-overlays], [data-floor-legend]'),
+				element => element.getBoundingClientRect()).filter(rect => rect.width && rect.height);
+			const toolbarTarget = !!target?.closest('.standard-dock') || target?.matches('[data-teach="run-forecast"]');
+			const limit = toolbarTarget ? innerHeight : Math.min(innerHeight, dock?.top ?? innerHeight);
 			const map = target?.closest('.viewport')?.getBoundingClientRect();
 			const outside = (rect: DOMRect) => !rect.width || rect.bottom <= (map?.top ?? 0) ||
 				rect.top >= Math.min(map?.bottom ?? limit, limit) || rect.right <= 0 || rect.left >= innerWidth;
-			const bounds = target?.getBoundingClientRect();
+			const bounds = target ? frame(target) : undefined;
 			const visible = bounds && (!outside(bounds) || !!dock && bounds.top >= dock.top && bounds.bottom <= innerHeight && bounds.width > 0);
+			if (requireAnchor && !visible) {
+				bubble.hidden = true;
+				return;
+			}
 			destinationAway = !!destination && outside(destination.getBoundingClientRect());
 			const width = bubble.offsetWidth, height = bubble.offsetHeight;
 			const anchor = visible ? bounds : null;
@@ -67,11 +105,12 @@
 			const left = Math.max(8, Math.min(center - width / 2, innerWidth - width - 8));
 			const above = anchor ? anchor.top - height - 10 : -1;
 			const below = anchor ? anchor.bottom + 10 : limit;
-			const overlaps = (top: number) => [tool, notice].some(rect => rect &&
-				left < rect.right && left + width > rect.left && top < rect.bottom && top + height > rect.top);
+			const sharesColumn = (rect: DOMRect) => left < rect.right && left + width > rect.left;
+			const overlaps = (top: number) => !toolbarTarget && overlays.some(rect =>
+				sharesColumn(rect) && top < rect.bottom && top + height > rect.top);
 			const useAbove = above >= 8 && above + height <= limit - 6 && !overlaps(above);
 			const useBelow = !useAbove && below + height <= limit - 6 && !overlaps(below);
-			const fallback = Math.min(limit, tool?.top ?? limit, notice?.top ?? limit) - height - 8;
+			const fallback = Math.min(limit, ...overlays.filter(rect => sharesColumn(rect) && rect.top >= limit / 2).map(rect => rect.top)) - height - 8;
 			floating = !useAbove && !useBelow;
 			bubble.style.left = left + 'px';
 			bubble.style.top = Math.max(8, useAbove ? above : useBelow ? below : fallback) + 'px';
@@ -85,7 +124,11 @@
 		tick().then(() => {
 			if (disposed) return;
 			attach();
-			if (!inFlow) resize.observe(bubble);
+			if (!inFlow) {
+				resize.observe(bubble);
+				for (const overlay of document.querySelectorAll('[data-dock-overlays], [data-floor-legend], .standard-dock'))
+					resize.observe(overlay);
+			}
 			position();
 		});
 		if (!inFlow) for (const event of events) window.addEventListener(event, schedule, { capture: true, passive: true });
@@ -161,6 +204,6 @@
 	.caption { display:block; margin-bottom: 4px; color: var(--lunar-sand); }
 	.prompt.inline::after, .prompt.floating::after { content:none; }
 	.prompt:global(.below)::after { top:auto; bottom:100%; transform:scaleY(-1); }
-	:global(body:has(dialog[open])) .prompt:not(.inline) { display: none; }
+	:global(body:has(dialog[open])) .prompt:not(.inline):not(:global(dialog *)) { display: none; }
 	:global(.lesson-target:not(.machine):not(.tile-target)) { outline: 2px solid #f4c38a; outline-offset: 1px; }
 </style>

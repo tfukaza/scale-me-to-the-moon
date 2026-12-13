@@ -100,7 +100,7 @@ describe('New Grad architecture decisions', () => {
 	it('shares the catalog lease limit and charges for unused capacity', () => {
 		const mission = missionById.get('primary-capacity')!;
 		const [base, sized, oversized] = ['1', '2', '4'].map(primary => measure(mission, { primary }));
-		expect(base).toMatchObject({ passed: false, metrics: { 'Peak primary queue': 119, 'On-time public reads': 23 } });
+		expect(base).toMatchObject({ passed: false, metrics: { 'Peak primary queue': 120, 'On-time public reads': 18 } });
 		expect(sized).toMatchObject({ passed: true, metrics: { 'Peak primary queue': 0, 'On-time reads (%)': 100, 'Peak lease ($/hr)': 40 } });
 		expect(oversized).toMatchObject({ passed: false, metrics: { 'On-time reads (%)': 100, 'Peak lease ($/hr)': 64 } });
 		const larger = measure(mission, { primary: '3' });
@@ -175,14 +175,14 @@ it('keeps each difficulty available and maps every active floor district to play
 });
 
 describe('Junior customer promises', () => {
-	it('fails the three-tier stack if the database commits without delivering its reply', () => {
+	it('shows how maintaining the feed index changes write latency during the import', () => {
 		const mission = missionById.get('three-tier-blog')!;
-		const failed = measure(mission, { link: 'Broken app return' });
-		expect(failed).toMatchObject({ passed: false, metrics: { 'Database operations': 2, 'Delivered round trips': 0 } });
-		expect(measure(mission, { link: 'Slow database link' })).toMatchObject({
-			passed: false, metrics: { 'Delivered round trips': 3, 'Reader served within deadline': 0 },
-		});
-		expect(measure(mission, { link: 'Connected' }).passed).toBe(true);
+		const indexed = measure(mission, { index: 'Index newest posts by author' });
+		expect(indexed.passed).toBe(false);
+		expect(indexed.metrics['Index writes on publish']).toBe(34);
+		expect(indexed.evidence?.[0].issue).toMatch(/Publish.*Late/);
+		const scanned = measure(mission, { index: 'No author index' });
+		expect(scanned).toMatchObject({passed: true, metrics:{ 'Publishes offered':34, 'Publishes within 200 ms (%)':100 }});
 	});
 
 	it('identifies stale edge hits under the same eight requests', () => {
@@ -223,7 +223,7 @@ describe('Junior customer promises', () => {
 	});
 
 	it('keeps the render slots when films need them and lends them back in time for web traffic', () => {
-		const mission = missionById.get('shared-workers')!;
+		const mission = missionById.get('shared-workers-opening')!;
 		const fixed = measure(mission, { ...initialSettings(mission), slots: '2', allocation: 'Fixed reservation' });
 		const flexible = measure(mission, { ...initialSettings(mission), slots: '2', allocation: 'Lend idle slots' });
 		expect(fixed).toMatchObject({ passed: false, metrics: {
@@ -240,9 +240,9 @@ describe('Junior customer promises', () => {
 		const shared = measure(mission, { ...design, pool: '3' });
 		const extra = measure(mission, { ...design, pool: '4' });
 		expect(shared).toMatchObject({ passed: false, metrics: { 'Premiere previews by 2 s': 4,
-			'Premiere web requests offered': 95, 'Premiere late or unfinished web requests': 56, 'Worker lease (credits)': 3 } });
+			'Premiere web requests offered': 85, 'Premiere late or unfinished web requests': 74, 'Worker lease (credits)': 3 } });
 		expect(extra).toMatchObject({ passed: true, metrics: { 'Premiere previews by 2 s': 4,
-			'Premiere web requests offered': 95, 'Premiere late or unfinished web requests': 0, 'Worker lease (credits)': 4 } });
+			'Premiere web requests offered': 85, 'Premiere late or unfinished web requests': 0, 'Worker lease (credits)': 4 } });
 	});
 
 	it('replays a sharp burst against the same packet design and budget', () => {
@@ -257,11 +257,12 @@ describe('Junior customer promises', () => {
 	});
 
 	it('separates slow delivery from rejection at each packet stage', () => {
-		const network = measure(missionById.get('network-bandwidth')!, { bandwidth: '64' });
+		const network = measure(missionById.get('network-bandwidth')!, { bandwidth: '128', threads: '2' });
 		const send = measure(missionById.get('send-buffer')!, { buffer: '8', arrivals: 'Sharp burst' });
-		const server = measure(missionById.get('server-queue')!, { depth: '8' });
+		const server = measure(missionById.get('server-queue')!, {depth:'8', bandwidth:'128', buffer:'16', threads:'16'});
 		expect([network, send, server].map(({ metrics }) => [
 			metrics['Packets transmitted'], metrics['Rejected at adapter'], metrics['Rejected at server'], metrics['Finished after deadline'],
-		])).toEqual([[16, 0, 0, 8], [8, 8, 0, 0], [16, 0, 8, 0]]);
+		// Two threads calibrate the first two exposures on time; the rest wait their turn and finish late.
+		])).toEqual([[16, 0, 0, 14], [8, 8, 0, 0], [16, 0, 8, 0]]);
 	});
 });

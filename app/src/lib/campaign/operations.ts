@@ -1,3 +1,4 @@
+import { sharedCompute } from './depth-capacity-compute';
 import { MonitorTransitions } from '../measure/run';
 import { Factory } from '../factory/engine';
 import { offers, starter } from '../factory/topology';
@@ -22,84 +23,6 @@ const loadBalancer: Model = s => {
 		'Seconds meeting the deadline':sim.surges.last?.metrics?.outage?.secondsMeetingTarget ?? 0,
 		'Failed requests to offline servers':sim.impact.faults,
 	})};
-};
-
-const sharedCompute: Model = settings => {
-	const reserved = Number(settings.slots);
-	const flexible = settings.allocation === 'Lend idle slots';
-	const total = Number(settings.pool ?? 3);
-	const webThrough = 4500, webDeadline = 300, premiere = 2000;
-	const surgeAt = settings.rush === 'Overlaps rendering' ? 1600 : premiere;
-	const profiles = [
-		{ name: 'Regular', clips: 2, webRush: false },
-		{ name: 'Premiere', clips: 4, webRush: true },
-	].map(profile => ({ ...profile, waiting: Array.from({ length: profile.clips }, (_, index) => index + 1),
-		workers: Array.from({ length: total }, () => ({ kind: 'Idle', finish: 0, id: 0, arrived: 0 })),
-		readers: [] as number[], offered: 0, timely: 0, served: 0, previews: 0, opening: 0 }));
-	let practicing = false;
-	function step(time: number) {
-			for (const profile of profiles) {
-				if (!practicing && time < webThrough && (!profile.webRush || time >= surgeAt || time % 200 === 0)) {
-					const volume = profile.webRush && time >= surgeAt ? 3 : 1;
-					for (let i = 0; i < volume; i++) profile.readers.push(time);
-					profile.offered += volume;
-				}
-				for (const slot of profile.workers) {
-					if (slot.kind === 'Idle' || time < slot.finish) continue;
-					if (slot.kind === 'Film') {
-						profile.previews++;
-						if (time <= premiere) profile.opening++;
-					} else {
-						profile.served++;
-						if (time - slot.arrived <= webDeadline) profile.timely++;
-					}
-					slot.kind = 'Idle';
-				}
-				for (const [i, slot] of profile.workers.entries()) {
-					if (slot.kind !== 'Idle') continue;
-					const film = i < reserved ? profile.waiting.shift() : undefined;
-					if (film !== undefined) {
-						Object.assign(slot, { kind: 'Film', id: film, finish: time + 1000 });
-					} else if (i >= reserved || flexible) {
-						const browser = profile.readers.shift();
-						if (browser !== undefined) Object.assign(slot, { kind: 'Web', arrived: browser, finish: time + 100 });
-					}
-				}
-			}
-	}
-	return {roles: ['Web visitor','Film uploader'], practice: (role,count) => {
-		practicing = true;
-		for (const p of profiles) {
-			p.waiting.length = 0;
-			for (let i = 0; i < count; i++) {
-				if (role === 'Film uploader') p.waiting.push(i + 1);
-				else p.readers.push(0);
-			}
-		}
-		for (let t = 0; t <= premiere; t += 100) step(t);
-		return profiles.map(p => p.name + ' · ' + (role === 'Film uploader' ? p.opening + '/' + count + ' previews ready' : p.timely + '/' + count + ' timely replies'));
-	}, step,
-		apply() {},
-		metrics: () => {
-			const [regular, rush] = profiles;
-			const pct = (grade: typeof regular) => grade.offered ? grade.timely * 100 / grade.offered : 0;
-			return { 'Regular timely web replies (%)': pct(regular), 'Premiere timely web replies (%)': pct(rush),
-				'Worker lease (credits)': total, 'Premiere web rush starts (s)': surgeAt / 1000,
-				'Regular previews by 2 s': regular.opening, 'Premiere previews by 2 s': rush.opening,
-				'Regular web requests offered': regular.offered, 'Premiere web requests offered': rush.offered,
-				'Regular web replies delivered': regular.served, 'Premiere web replies delivered': rush.served,
-				'Regular late or unfinished web requests': regular.offered - regular.timely,
-				'Premiere late or unfinished web requests': rush.offered - rush.timely };
-		},
-		visuals: () => profiles.flatMap(profile => [
-			{ label: profile.name + ' · Workers', tiles: profile.workers.map((slot, index) =>
-				(index + 1) + ' ' + (slot.kind === 'Film' ? 'Film ' + slot.id : slot.kind === 'Idle' && index < reserved && !flexible ? 'Reserved' : slot.kind)),
-				detail: profile.readers.length + ' web requests waiting · ' + profile.waiting.length + ' films waiting' +
-					(profile.webRush ? ' · Web rush at ' + surgeAt / 1000 + ' s' : '') },
-			{ label: profile.name + ' · Customers', detail: profile.timely + '/' + profile.offered + ' web replies within 300 ms · ' +
-				profile.opening + '/' + profile.clips + ' previews by 2 s', status: profile.readers.length > 3 ? 'waiting' : undefined },
-		]),
-	};
 };
 
 const replication: Model = s => {

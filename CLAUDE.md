@@ -8,6 +8,12 @@ The Classic simulator is a source archive outside the app. Keep its runtime, UI 
 
 ## Architecture principles
 
+### One shared simulation core, profiles for differences
+Any change to how the simulation behaves goes into the shared core (`app/src/lib/game/` and the shared factory transport and service code) so every level, drill and sandbox gets it. A scenario, level or use case customizes behaviour only through profile data (plans, offers, settings), never through its own copy of simulation logic.
+
+- ❌ Don't patch one level's model to change how requests queue, travel or are counted.
+- ✅ Change the shared class or function, and expose the difference as a profile value the level sets.
+
 ### Simulation is pure logic, rendering is separate
 The game simulation (`src/lib/game/`) has zero dependencies on PixiJS, Svelte, or DOM. It operates on plain TypeScript classes and interfaces. The floor renderer reads simulation state and draws it. UI components (`src/lib/ui/`) overlay the canvas as Svelte components.
 

@@ -1,3 +1,4 @@
+import type { Packet, Traffic } from '../game/traffic';
 import type { Board, Machine } from './topology';
 
 interface Slot { ready: number; start: number; end: number }
@@ -95,14 +96,25 @@ export class RequestLinks {
 		}
 	}
 
-	traverse(path: readonly Machine[], start: number, deadline: number, reply = false) {
+	/** Sends along every cable of `path`; `record` names the packet each crossing is recorded for. */
+	traverse(path: readonly Machine[], start: number, deadline: number, reply = false,
+		record?: { traffic: Traffic; packet: Packet }) {
 		let at = start;
 		for (let step = 1; step < path.length; step++) {
 			const i = reply ? path.length - step : step;
 			const end = this.send(path[i - 1].id, path[i].id, at, deadline, reply);
-			if (end === null) return null;
+			if (end === null) {
+				record?.traffic.end(record.packet.id, at, true);
+				return null;
+			}
+			record?.traffic.leg(record.packet, path[i - 1].id, path[i].id, at, end, reply);
 			at = end;
 		}
 		return at;
+	}
+
+	/** Publishes a count measured outside the links, e.g. click batches a worker sends to its store. */
+	report(from: string, to: string, sent: number) {
+		this.flow.set(from + '>' + to, sent);
 	}
 }

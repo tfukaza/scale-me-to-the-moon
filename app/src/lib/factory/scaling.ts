@@ -1,4 +1,5 @@
 import { IntervalSystems } from '../game/runtime';
+import { messageHopMs, Traffic, type PacketKind, type TrafficView } from '../game/traffic';
 import { CustomerMonitor } from './monitor';
 import { reserveConnection, beginPoolSecond, newPool } from './database-pool';
 import { machines } from './topology';
@@ -260,6 +261,11 @@ export function demandAt(time: number) {
 
 export class ScalingTrial {
 	private readonly monitor = new CustomerMonitor();
+	/**
+	 * Every request: client → its app copy → (the database tier, cable `apps>primary` or `apps>replicaN`) → back.
+	 * Node ids match the floor's: `client`, `app0`, `replica0`, `primary`.
+	 */
+	readonly traffic = new Traffic();
 	private readonly apps: CopyGroup;
 	private readonly replicas: CopyGroup;
 	private primary = newPool();
@@ -358,20 +364,26 @@ export class ScalingTrial {
 		this.primaryReplies = this.pendingPrimaryReplies;
 		this.pendingPrimaryReplies = 0;
 		this.appQueue = 0;
+		const traffic = this.traffic;
 		for (let i = 0; i < demand; i++) {
 			const at = now * 1000 + (i * 1000) / demand;
 			this.total++;
 			const app = this.apps.next();
+			const packet: { id: number; kind: PacketKind } = { id: this.total, kind: 'read' };
 			if (!app) {
 				this.trace = '503 · No ready app copies.';
 				this.appMisses++;
+				traffic.stay(packet, 'client', at, at, at, { rejected: true }); traffic.end(packet.id, at, true);
 				continue;
 			}
+			const appId = 'app' + app.slot, arrived = at + messageHopMs;
+			traffic.leg(packet, 'client', appId, at, arrived);
 			const serviceMs = 1000 / (machines.app.capacity * (this.stack === 'monolith' ? 2 : 1));
 			const queued = Math.max(0, Math.ceil((app.freeAt - at) / serviceMs) - 1);
 			this.appQueue = Math.max(this.appQueue, queued);
 			const appEnd = Math.max(at, app.freeAt) + serviceMs;
 			if (appEnd - at > 200) {
+				traffic.stay(packet, appId, arrived, arrived, arrived, { rejected: true }); traffic.end(packet.id, arrived, true);
 				app.queueOverloaded = true;
 				this.appMisses++;
 				this.trace = 'A reader timed out in the app queue before a worker could start.';
@@ -380,7 +392,10 @@ export class ScalingTrial {
 			app.freeAt = appEnd;
 			app.finishedAt = Math.max(app.finishedAt, appEnd);
 			app.requests++;
+			traffic.stay(packet, appId, arrived, Math.max(arrived, appEnd - serviceMs), appEnd);
 			let end = appEnd;
+			/** When the reply leaves the app on screen: after the database's reply has crossed back. */
+			let shown = appEnd;
 			if (db) {
 				const edit = now === 23 && i === 0;
 				const author = now === 24 && i === 0 && this.authorEdit;
@@ -390,12 +405,16 @@ export class ScalingTrial {
 				if (eligible) replicaDemand++;
 				const reader = eligible ? this.replicas.next() : undefined;
 				const pool = reader?.pool ?? this.primary;
+				const store = reader ? 'replica' + reader.slot : 'primary';
+				if (write) packet.kind = 'edit';
+				traffic.leg(packet, 'apps', store, appEnd, appEnd + messageHopMs);
 				if (reader) {
 					pool.limit = machines.replica.capacity / 10;
 					reader.requests++;
 				} else this.primaryRequests++;
 				const lease = reserveConnection(pool, 1, appEnd);
 				if (!lease) {
+					traffic.stay(packet, store, appEnd + messageHopMs, appEnd + messageHopMs, appEnd + messageHopMs, { rejected: true }); traffic.end(packet.id, appEnd + messageHopMs, true);
 					this.dbMisses++;
 					if (edit) this.authorTrace = 'The author’s edit timed out before it could be saved.';
 					if (author)
@@ -410,7 +429,10 @@ export class ScalingTrial {
 						' connection wait exceeded 150 ms.';
 					continue;
 				}
+				traffic.stay(packet, store, appEnd + messageHopMs, Math.max(appEnd + messageHopMs, lease.start), lease.end);
+				traffic.leg(packet, 'apps', store, lease.end, lease.end + messageHopMs, true);
 				end = lease.end;
+				shown = end + messageHopMs;
 				app.finishedAt = Math.max(app.finishedAt, end);
 				if (reader) reader.finishedAt = Math.max(reader.finishedAt, end);
 				if (end <= (now + 1) * 1000) {
@@ -431,6 +453,8 @@ export class ScalingTrial {
 						: 'The author saw the saved headline “Liftoff confirmed”.';
 				}
 			}
+			traffic.leg(packet, 'client', appId, shown, shown + messageHopMs, true);
+			traffic.end(packet.id, shown + messageHopMs, false);
 			if (end <= (now + 1) * 1000) {
 				app.replies++;
 				recordTiming(this.replyTimings, end - at);
@@ -444,6 +468,7 @@ export class ScalingTrial {
 			}
 		}
 		this.replies = this.apps.copies.reduce((sum, app) => sum + app.replies, 0);
+		traffic.advance(now * 1000);
 		this.clock.advance(1);
 		const missed = demand - (this.onTime - previousOnTime);
 		if (missed > 0) this.monitor.observe(this.time, { key: 'deadline', target: 'log',
@@ -472,6 +497,7 @@ export class ScalingTrial {
 			(!hasDatabaseChallenge(this.contract) || (this.authorReads === 1 && this.stale === 0));
 		return {
 			time: this.time,
+			traffic: this.traffic as TrafficView,
 			monitor: this.monitor.snapshot([
 				{ id: 'served', label: 'Within 200 ms', value: this.onTime + ' / ' + this.total },
 				{ id: 'affected', label: 'Requests over deadline or lost', value: this.total - this.onTime },

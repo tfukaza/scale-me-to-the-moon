@@ -14,11 +14,11 @@ Choose **Scenarios** to pick a challenge. The brief and the play screen show wha
 - **Catalog launch** spreads reads across 1,600 products. Measure the starting design, inspect the primary database, and compare the effect of extra capacity and its hourly cost.
 - **Premiere night** asks for eight playable previews in six seconds. Change the workers or scheduling policy and measure what is ready at opening.
 
-Under **Scenarios → New Grad → Workshops**, choose from five interactive workshops. The workshops teach concepts through interactive examples and measurements on the floor. The menu tracks which workshops you have passed. Junior, Mid-level, Senior, and Staff are marked **Coming soon**. [Campaign curriculum and authoring](docs/game/campaign.md)
+Under **Scenarios → New Grad**, choose one of twelve chapters to open its goal brief. Each of the 28 goals has a short lesson with a measured example before building. Each chapter keeps one installation across its goals. Once the last unfinished goal passes, the result takes you back to Scenarios. Every chapter offers the same sixteen tools. Machine inspectors show the controls for the active goal. The **Junior** tab offers nine chapters with 21 graded goals. Each worked lesson leads into an open design challenge on the chapter’s installation. Follow a printed poster URL, poll an upload receipt, or trace a bid across the closing bell. [Junior curriculum and design decisions](docs/game/junior-workshop-design.md) Senior and Staff are marked **Coming soon**. [Campaign curriculum and authoring](docs/game/campaign.md)
 
 Open a scenario’s **Scorecard** to compare recent attempts. It keeps the workload and applied settings with the results. Alongside the scenario’s customer promises, it shows cost, delivered replies, observed uptime, response times, and data quality where those are measured. On the Everything Floor, **Compare designs** starts a paired checkpoint, and **Save and end comparison** archives the measured interval.
 
-The [Incident lab](docs/game/incident-casebook.md) is available at `/incidents`. Replay the Facebook backbone, Amazon S3 index and Amazon Kinesis shard-map incidents as feed, photo storage and click aggregation contracts. The **Photo wire** compound drill connects the feed’s public ingress to the photo store while staff upload over a private path. Each contract declares its components, incident clocks, customer promises and budget in a [scenario recipe](docs/game/incident-casebook.md#authoring-a-scenario).
+The current release focuses on Play Tutorial and the ranked workshops. The standalone boards, including Everything Floor and the [Incident lab](docs/game/incident-casebook.md), are temporarily hidden by `standaloneLevelsEnabled` in `app/src/lib/release.ts`. Earlier scenario links that resolve to workshop goals still open those goals.
 
 Continue restores the live factory clock, surge progress, published records, equipment, and contract results from a local save. Each factory contract keeps its own checkpoint. Continue restores queued work and resident caches from live checkpoints. Time advances only while playing.
 
@@ -43,11 +43,11 @@ Open http://localhost:5173
 
 ## Play with a browser agent
 
-Tutorial, Factory, and Everything Floor expose native WebMCP tools on the active tab. Agent actions update the visible game and use its normal saves.
+Play Tutorial exposes native WebMCP play tools on the active tab. The title screen exposes discovery and navigation tools. Agent actions update the visible game and use its normal saves.
 
 1. In Chrome 158 or newer, enable `chrome://flags/#enable-webmcp-testing` and relaunch Chrome.
 2. Open the local game in a WebMCP-capable browser agent. To try the tools yourself, open **DevTools → Application → WebMCP**.
-3. Call `moon_get_state` for the current objective. From the main menu, call `moon_open_mode` with `tutorial`, `factory`, or `everything` and discover the tools again. [Chrome DevTools WebMCP guide](https://developer.chrome.com/docs/devtools/application/webmcp)
+3. Call `moon_get_state` for the current objective. From the main menu, use `moon_open_mode` with `tutorial` to play or `factory` to open the Scenarios desk. [Chrome DevTools WebMCP guide](https://developer.chrome.com/docs/devtools/application/webmcp)
 
 `moon_inspect` reads topology, traces, scorecards, and mode-specific details. `moon_build` applies up to 12 ordered edits. `moon_configure` changes settings, `moon_play` runs actions such as factory measurements (`measure`) and incident drills, and `moon_advance` pauses and advances 1–60 simulated seconds. A rejected build edit reports its zero-based index and the edits already applied.
 

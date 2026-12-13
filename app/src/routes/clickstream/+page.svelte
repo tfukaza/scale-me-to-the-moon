@@ -257,7 +257,10 @@
 				</section>
 			</GameWindow>{/if}
 			{#if panel === 'Delivery settings'}
-					<GameWindow open title="Delivery settings" icon="Workflow" size="wide" dismiss={() => { panel = 'Pipeline'; }}>
+					<GameWindow open title="Delivery settings" titleHelp={(config.mode === 'inline'
+							? 'A redirect replies 35 ms after its click is counted.'
+							: 'A redirect replies 50 ms after durable acceptance. A full buffer rejects new clicks.')
+							+ ' Each worker takes 125 ms to count a click. An unreachable store can interrupt the count.'} icon="Workflow" size="wide" dismiss={() => { panel = 'Pipeline'; }}>
 						<section class="panel">
 							<div class="panel-title">
 								<PixelIcon name="Boxes" size={16} />
@@ -321,12 +324,7 @@
 									/> Mirror the reporting store (+${clickMirrorCost}/hr)
 								</label>
 							</fieldset>
-							<p class="method">
-								{config.mode === 'inline'
-									? 'A redirect replies 35 ms after its click is counted.'
-									: 'A redirect replies 50 ms after durable acceptance. A full buffer rejects new clicks.'} Each worker
-								takes 125 ms to count a click. An unreachable store can interrupt the count.
-							</p>
+
 						</section></GameWindow>{/if}
 			<div class="streamgrid stage">
 						<section class="panel">
@@ -506,12 +504,6 @@
 	}
 	.sweep :global(p) {
 		color: var(--muted);
-	}
-	.method {
-		font-size: 12px;
-		line-height: 1.5;
-		color: var(--muted);
-		padding: 0 16px 14px;
 	}
 	fieldset {
 		border: 0;

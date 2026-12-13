@@ -1,4 +1,5 @@
 <script lang="ts">
+	import HelpTip from '$lib/ui/HelpTip.svelte';
 	import GameWindow from '$lib/ui/GameWindow.svelte';
 	import PracticeTraffic from '$lib/measure/PracticeTraffic.svelte';
 	import { MonitorTransitions, type RunRecorder, type RunLog } from '$lib/measure/run';
@@ -337,9 +338,9 @@
 								</b>
 							</div>
 							<div class="inside knobs">
-								{#each brief.dials as d}<label>
+								{#each brief.dials as d}<div class="dial-help">
 										<span>
-											<strong>{d.label}</strong>{#if !d.options}<b>{design[d.key]} {d.unit}</b>{/if}
+											<strong>{#if d.detail}<HelpTip label={d.label} text={d.detail} />{:else}{d.label}{/if}</strong>{#if !d.options}<b>{design[d.key]} {d.unit}</b>{/if}
 										</span>
 										{#if d.options}<select
 												aria-label={d.label}
@@ -356,11 +357,8 @@
 												value={design[d.key]}
 												oninput={(e) => change(d.key, +e.currentTarget.value)}
 											/>{/if}
-										<small>
-											{d.detail}
-											{d.price ? '$' + d.price + ' per ' + d.step + ' ' + d.unit + '.' : ''}
-										</small>
-									</label>{/each}
+										{#if d.price}<small>${d.price} per {d.step} {d.unit}</small>{/if}
+									</div>{/each}
 								<button class="text-action" onclick={() => reset()}>
 									<PixelIcon name="RotateCcw" size={13} />Restart this forecast
 								</button>
@@ -431,6 +429,7 @@
 </div>
 
 <style>
+	.dial-help { display: grid; gap: 4px; }
 	.lab .columns {
 		grid-template-columns: minmax(0, 1fr);
 	}
@@ -557,7 +556,7 @@
 		border: 1px solid var(--edge);
 	}
 	.scrub,
-	.knobs label span,
+	.knobs .dial-help > span,
 	.scores {
 		display: flex;
 		align-items: center;
@@ -581,10 +580,10 @@
 		display: grid;
 		gap: 15px;
 	}
-	.knobs label span {
+	.knobs .dial-help > span {
 		justify-content: space-between;
 	}
-	.knobs label b {
+	.knobs .dial-help b {
 		font: 12px var(--mono);
 		color: var(--orange);
 	}

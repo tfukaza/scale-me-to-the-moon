@@ -1,4 +1,5 @@
 <script lang="ts">
+	import HelpTip from '$lib/ui/HelpTip.svelte';
 	import type { ScenarioRack } from './scenario-deck';
 	import { rackReportTimeout } from './monitor';
 	import { ClusterDistrict, clusterStartLabel, hostId } from '../floor/cluster-district';
@@ -88,12 +89,11 @@
 			<CacheLifetime value={Number(setting.value)} options={setting.choices.map(option => Number(option.value))}
 				disabled={setting.disabled} change={seconds => edit(p.id, setting.label, String(seconds))} />
 		{:else}<fieldset>
-				<legend>{setting.label}</legend>{#each setting.choices as c}<button
+				<legend>{#if cluster && setting.detail}<HelpTip label={setting.label} text={setting.detail} />{:else}{setting.label}{/if}</legend>{#each setting.choices as c}<button
 						disabled={setting.disabled}
 						aria-pressed={setting.value === c.value}
 						onclick={() => edit(p.id, setting.label, c.value)}>{c.label}</button
 					>{/each}
-				{#if cluster && setting.detail}<small>{setting.detail}</small>{/if}
 			</fieldset>{/if}
 	{/each}
 	{#if p.view.detail}<p>{p.view.detail}</p>{/if}

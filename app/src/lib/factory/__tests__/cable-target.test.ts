@@ -58,8 +58,18 @@ describe('cable drop targets', () => {
 		const source = machine('source'), fixed = { ...machine('fixed'), fixed: true }, target = machine('target');
 		expect(cableDropTarget([source, fixed], source, 1, source.id)).toBeUndefined();
 		expect(cableDropTarget([target], target, 1, source.id, { guidedTo: 'other' })).toBeUndefined();
-		expect(cableDropTarget([source, target], target, 1, source.id, { directId: source.id })).toBeUndefined();
-		expect(cableDropTarget([fixed, target], target, 1, source.id, { directId: fixed.id })).toBeUndefined();
+		expect(cableDropTarget([source], source, 1, source.id, { directId: source.id })).toBeUndefined();
+		expect(cableDropTarget([fixed], fixed, 1, source.id, { directId: fixed.id })).toBeUndefined();
 		expect(cableDropTarget([target], target, 1, source.id, { guidedTo: target.id })).toBe(target);
+	});
+
+	it('still finds the footprint under a sprite that cannot take the cable', () => {
+		// The source stands in front of its neighbor, so its sprite covers part of the neighbor's floor.
+		const source = machine('source', 336, 336), target = machine('target', 240, 240);
+		const covered = { x: target.x + 40, y: target.y + 40 };
+		expect(cableDropTarget([source, target], covered, 1, source.id, { directId: source.id })).toBe(target);
+		const scenery = { ...machine('scenery', 336, 336), fixed: true };
+		expect(cableDropTarget([scenery, target], covered, 1, source.id, { directId: scenery.id })).toBe(target);
+		expect(cableDropTarget([source, target], { x: source.x, y: source.y }, 1, source.id, { directId: source.id })).toBeUndefined();
 	});
 });

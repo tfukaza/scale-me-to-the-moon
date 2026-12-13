@@ -1,4 +1,5 @@
 import { ReturnDelivery } from '../../game/return-delivery';
+import { Traffic, type Packet } from '../../game/traffic';
 import { SimulationWorld } from '../../game/world';
 import { newPool, reserveConnection } from '../database-pool';
 import {
@@ -55,7 +56,7 @@ export class CityTraffic {
 				const path = this.pathIds(wire);
 				if (!path || !this.net.send(path, true)) return null;
 				request.trace.push('Reply · ' + path.at(-1)!.to + ' → ' + path.at(-1)!.from);
-				return this.travel(request, path, at);
+				return this.travel(request, path, at, true);
 			},
 			receive: (_, wire) => this.pathIds(wire)?.every(cable => !cable.blocksReply) ?? false,
 			schedule: (r, index, due, resume) => this.world.schedule(due,
@@ -76,6 +77,8 @@ export class CityTraffic {
 		});
 	}
 	get timeMs() { return this.world.timeMs; }
+	/** Every request as it crosses the city's cables and waits at its machines. */
+	readonly packets = new Traffic();
 	begin() {
 		this.net.clearTraffic();
 		this.load.clear();
@@ -88,6 +91,7 @@ export class CityTraffic {
 			this.publishEvent(from, kind, value, deleted),
 		);
 		this.world.advanceBefore(until);
+		this.packets.advance(this.world.timeMs);
 		// Keep the last order available for retry, along with any older retries still in flight.
 		for (const key in this.s.paymentReceipts) {
 			const token = Number(key);
@@ -133,6 +137,7 @@ export class CityTraffic {
 		this.world.schedule(start, { kind: 'start', r, node: r.from });
 	}
 	private finish(r: Request, at: number, ok: boolean, detail: string, businessReply = false) {
+		this.packets.end(r.id, at, !ok && !businessReply);
 		const ms = Math.round(at - r.start),
 			s = this.s;
 		if (ok) {
@@ -203,6 +208,7 @@ export class CityTraffic {
 		return path;
 	}
 	private fail(r: Request, at: number, detail: string) {
+		this.packets.end(r.id, at, true);
 		this.s.routeFailures++;
 		if (!r.access) {
 			const failure = this.publicFailures.get(r.operation);
@@ -292,10 +298,26 @@ export class CityTraffic {
 			if (c.trunk) r.trace.push('Cross-site transfer · ' + c.id + ' · ' + c.latency + ' ms');
 		this.world.schedule(this.travel(r, path, at), { kind: 'arrive', r, node: n.id, wire });
 	}
-	private travel(r: Request, path: readonly Cable[], at: number) {
+	private travel(r: Request, path: readonly Cable[], at: number, reply = false) {
 		const delay = transitDelay(path);
 		r.transportMs = (r.transportMs ?? 0) + delay;
+		this.record(r, path, at, reply);
 		return at + delay;
+	}
+	/** Records the request leaving its machine and crossing each cable of `path`; a reply runs the path backwards. */
+	private record(r: Request, path: readonly Cable[], at: number, reply: boolean) {
+		if (!path.length) return;
+		const packet = this.packet(r);
+		this.packets.stayBefore(packet, reply ? path.at(-1)!.to : path[0].from, at);
+		let t = at;
+		for (let i = 0; i < path.length; i++) {
+			const c = path[reply ? path.length - 1 - i : i];
+			this.packets.leg(packet, c.from, c.to, t, t + c.latency, reply);
+			t += c.latency;
+		}
+	}
+	private packet(r: Request): Packet {
+		return { id: r.id, kind: r.operation === 'read' || r.operation === 'replica' || r.operation === 'redirect' ? 'read' : 'edit' };
 	}
 
 	private readRole(r: Request, app: Unit): 'reader' | 'writer' {

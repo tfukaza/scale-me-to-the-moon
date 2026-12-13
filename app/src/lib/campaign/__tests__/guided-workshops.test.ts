@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { cacheLiveGoals, cacheResultGoals, cacheWorkshopPassed, connectedCache } from '../cache-walkthrough';
+import { cacheLiveGoals, cacheResultGoals, cacheTuningComplete, cacheWorkshopPassed, connectedCache } from '../cache-walkthrough';
 import { GuestbookWorkshop, workshopSignature } from '../guestbook-workshop';
 import { matchingReply } from '../../factory/http-service';
 import { RenderFarm, type Policy } from '../../factory/video';
@@ -37,6 +37,28 @@ it('requires the cache and author routes and grades freshness on the matched rep
 		.toEqual([['public', true], ['author', true], ['stale', false]]);
 	expect(cacheWorkshopPassed(short)).toBe(true);
 	expect(short.result.metrics?.reads).toBe(long.result.metrics?.reads);
+});
+
+it('teaches a cold miss, an author-routing failure, and the longest viable lifetime', () => {
+	const board = publishingStarter(true);
+	const cache = board.nodes.find(node => node.kind === 'cache')!;
+	const run = () => forecastFactory(board, offers[0], workshopSeed);
+	const long = run();
+	expect(long.coldRead?.cacheLookup?.outcome).toBe('cold');
+	expect(long.repeatedRead?.cacheLookup?.outcome).toBe('hit');
+	expect(long.repeatedRead?.key).toBe(long.coldRead?.key);
+	board.authorPrimary = false;
+	const shared = run();
+	expect(shared.result.metrics?.authors).toBe(0);
+	expect(shared.result.deadlineScore).toBe(long.result.deadlineScore);
+	board.authorPrimary = true;
+	setCacheLifetime(cache, 4);
+	const middle = run();
+	setCacheLifetime(cache, 2);
+	const short = run();
+	expect(cacheTuningComplete({ 2: short }, 2)).toBe(false);
+	expect(cacheTuningComplete({ 4: middle, 2: short }, 4)).toBe(false);
+	expect(cacheTuningComplete({ 4: middle, 2: short }, 2)).toBe(true);
 });
 
 it('checks a delivered acknowledgement and matching client readback in each storage layout', () => {

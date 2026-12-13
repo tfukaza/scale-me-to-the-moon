@@ -1,0 +1,74 @@
+import type { Installation } from '../equipment';
+import { models } from '../models';
+import type { Target } from '../runtime';
+import { missingPath, type SimulationPlan } from '../simulation-profile';
+import { InstalledGraph } from '../workshop-design';
+import { market } from './market';
+import { recoverWrites } from './recovery';
+import { jobTiming, webTiming } from '../../game/pace';
+
+function minimum(metric: string, threshold: number): Target { return { metric, threshold }; }
+function maximum(metric: string, threshold: number): Target { return { metric, threshold, maximum: true }; }
+const publicAccess = [minimum('Public paths returning the catalog (%)', 100), maximum('Staff requests leaked', 0)];
+const settled = [minimum('Settled valid changes', 6), maximum('Duplicate writes', 0)];
+const winning = [minimum('Correct bid replies within 200 ms (%)', 95), maximum('Wrong bidder receipts', 0), maximum('Record errors', 0)];
+const bidMetrics = ['Bid checks at storage', 'Bid reply p95 (ms)', 'Wrong replies', 'Record errors'];
+const recoveryMetrics = ['Delivery attempts', 'Retries suppressed by receipt'];
+
+interface Contract {
+	title: string; objective: string; targets: Target[]; observations: string[];
+	prepare(board: Installation): SimulationPlan;
+}
+function bids(board: Installation, phase: 'race' | 'rush' | 'closing'): SimulationPlan {
+	const paths = new InstalledGraph(board);
+	const app = paths.receiver('app');
+	const db = app && paths.downstream(app, 'db');
+	const component = app && db ? models.field({ scenario: 'auction-night', bidPhase: phase,
+		wave: phase === 'race' ? '0' : '1', checkBudget: '23', check: db.settings.check ?? 'Server read',
+		queue: phase === 'race' ? 'Independent servers' : app.settings.queue ?? 'Independent servers',
+		closing: phase === 'closing' ? (db.settings.closing ?? 'Any time') : 'Any time' })
+		: missingPath('The bidder received no reply. Connect the public application to the PostgreSQL bid book.');
+	return { component, duration: phase === 'race' ? 5000 : phase === 'rush' ? 6000 : 7500, interval: 50 };
+}
+export const transactionContracts: Readonly<Partial<Record<string, Contract>>> = {
+	'firewall-rules': {
+		title: 'Opening day',
+		objective: 'Copernicus Market opens to the public. Guests must load the catalog at /catalog through every way in from the internet, and no guest may reach the staff payouts page at /staff/payouts.',
+		targets: publicAccess, observations: ['Public paths tested', 'Incorrect responses'],
+		prepare: board => ({ component: market(board, false), interval: 500, duration: 1500, pace: webTiming.pace, speeds: webTiming.speeds }),
+	},
+	'market-day-policy': {
+		title: 'A listing changes hands',
+		objective: 'Ada sells her Moon mug listing to Bo, then tries to sabotage it with a withdraw request timed to land just after the sale. Once the sale is saved, only Bo may change the listing. Guests must keep seeing the current version, and the staff page stays private.',
+		targets: [...publicAccess, maximum('Former owner edits saved', 0), minimum('New owner edits saved (%)', 100), minimum('Correct listing reads (%)', 100)],
+		observations: ['Incorrect responses'],
+		prepare: board => ({ component: market(board, true), interval: 500, duration: 4500, pace: webTiming.pace, speeds: webTiming.speeds }),
+	},
+	'worker-ack': {
+		title: 'Recover changes after a worker exits',
+		objective: 'Six customers submitted account changes. One Celery process exits before writing and another exits after PostgreSQL commits. Give every customer one durable change and settle every message within 12 seconds, even when the retry lands on another process.',
+		targets: settled, observations: recoveryMetrics,
+		prepare: board => ({ component: recoverWrites(board, false), interval: 1000, duration: 13000, pace: jobTiming.pace }),
+	},
+	'dead-letters': {
+		title: 'Recover a shard and isolate a bad job',
+		objective: 'The same six changes now share consumers with a malformed job. One customer’s shard returns at 6 seconds. Recover all valid work exactly once and move the malformed job to quarantine by 12 seconds.',
+		targets: [...settled, maximum('Valid jobs quarantined', 0), minimum('Malformed job quarantined', 1)],
+		observations: recoveryMetrics, prepare: board => ({ component: recoverWrites(board, true), interval: 1000, duration: 13000, pace: jobTiming.pace }),
+	},
+	'auction-night-check': {
+		title: 'Two bidders, one winning record',
+		objective: 'At Lunar Lots two bidders see the same price on Luna. Each receipt must agree with the winning bid at its storage decision. The final winner and amount must match, and at least 95% of bids need correct replies within 200 ms.',
+		targets: winning, observations: bidMetrics, prepare: board => bids(board, 'race'),
+	},
+	'auction-night-queue': {
+		title: 'Protect the bid book during a rush',
+		objective: 'Eighteen more lots open beside Luna. Higher and lower bids arrive together. Keep winners and receipts correct, answer 95% within 200 ms, and spend at most 23 storage checks on this rush.',
+		targets: [...winning, maximum('Bid checks at storage', 23)], observations: bidMetrics, prepare: board => bids(board, 'rush'),
+	},
+	'auction-night-closing': {
+		title: 'Decide the last bid at the bell',
+		objective: 'With the rush over, storage has headroom again. Lunar Lots closes bidding at the PostgreSQL decision at 5,000 ms. Bo submits a high bid just before closing. Preserve the winning record and tell each bidder whether their bid was accepted, outbid, or closed. At least 95% need a correct reply within 200 ms.',
+		targets: winning, observations: bidMetrics, prepare: board => bids(board, 'closing'),
+	},
+};

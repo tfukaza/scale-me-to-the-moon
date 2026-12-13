@@ -10,6 +10,8 @@ interface Comparison {
 export interface TutorialMessage {
 	selector: string;
 	text: string;
+	/** Everything the bubble must stay clear of, when the target is one part of a larger thing. */
+	anchor?: string;
 	destination?: string;
 	action?: { id: TutorialAction; label: string };
 	extra?: { id: TutorialAction; label: string }[];
@@ -45,7 +47,7 @@ const next = (selector: string, text: string, label: string): TutorialMessage =>
 
 export const tutorialControls: readonly TutorialMessage[] = [
 	{
-		...next(control('menu'), 'The three-line Menu button sits beside the clock at the bottom. Open it for Controls & guide or to browse Scenarios. Esc also opens it.', 'Show time controls'),
+		...next(control('menu'), 'Use Menu beside the clock to find Controls & guide or browse Scenarios. Esc also opens the menu from the board.', 'Continue'),
 		extra: [{ id: 'skip-controls', label: 'Skip controls' }],
 	},
 	next(control('clock'), 'Use Pause to freeze the clock and traffic while you look around. Play resumes from the same point. Choose 1×, 2×, or 4× beside it to change the simulation speed.', 'Start building'),
@@ -95,7 +97,7 @@ export function tutorialPrompt(
 	}
 
 	if (task.kind === 'connect' || task.kind === 'reroute' || task.kind === 'disconnect') {
-		if (ui.placing || ui.paletteOpen) return at(control('select'), 'Choose Select to return to the cable handles.');
+		if (ui.placing || ui.paletteOpen) return at(control('build'), 'Press Escape to cancel placement or close Build to reach the cable handles.');
 		const line = task.from.id + '>' + task.to.id;
 		if (task.kind === 'reroute' || task.kind === 'disconnect') {
 			const end = '[data-cable-end="destination"][data-cable-link="' + line + '"]';
@@ -109,11 +111,16 @@ export function tutorialPrompt(
 		if (!ui.source) {
 			const authorCable = task.from.kind === 'app' && task.to.kind === 'primary' &&
 				(lesson === 'cache' || lesson === 'ttl' || lesson === 'app-pressure' || lesson === 'balance');
-			const instructions = 'Drag from the machine rim onto ' + task.to.label + ', or press Enter on the rim and then on the destination.';
+			const source = '[data-cable-source="' + task.from.id + '"]';
+			// The modem has one jack, so pulling on the modem itself starts its cable.
+			const instructions = (task.from.kind === 'client'
+				? 'Drag from the modem onto ' + task.to.label + '. You can also tap its rim, then the destination, or use Enter on each.'
+				: 'Drag from the rim onto ' + task.to.label + '. You can also tap the rim, then the destination, or use Enter on each.');
 			return {
-				...at('[data-cable-source="' + task.from.id + '"]', authorCable
-					? 'Authors use a direct connection to save and read their latest edits. ' + instructions
+				...at(source, authorCable
+					? 'Keep writes and author rereads on the primary to preserve read-your-writes. ' + instructions
 					: instructions),
+				anchor: source + ', ' + machine(task.from.id),
 				destination: machine(task.to.id),
 			};
 		}
@@ -145,11 +152,11 @@ export function tutorialPrompt(
 	const { target } = task;
 	if (lesson === 'audience') {
 		if (!reading) return at(control(introductory ? 'run-forecast' : 'uptime'), introductory
-			? 'Both cables are connected. Select Measure at the bottom right to run a short traffic sample. The results show whether reads were fast enough and an author got their latest edit.'
+			? 'Select Measure to sample reader latency and check read-your-writes for authors.'
 			: 'Watch the fiber audience. Readers need a page within 200 ms. An author must get their latest edit back within 200 ms.');
 		if (introductory) return null;
 		if (ui.wiring || ui.placing || ui.paletteOpen)
-			return at(control('select'), 'Choose Select to inspect the modem.');
+			return at(machine(target.id), 'Press Escape to cancel the current action, then inspect the modem.');
 		if (ui.selected !== target.id) return at(machine(target.id), 'Open the modem to see who is visiting.');
 		return next(control('inspector'), 'Readers want their page within 200 ms. Authors need the latest saved version within 200 ms. Visits and satisfaction are tracked for each group.', 'Grow audience');
 	}
@@ -158,7 +165,7 @@ export function tutorialPrompt(
 		const database = lesson === 'database-pressure';
 		const title = database ? 'primary database' : 'first app server';
 		if (ui.wiring || ui.placing || ui.paletteOpen)
-			return at(control('select'), 'Choose Select to inspect the ' + title + '.');
+			return at(machine(target.id), 'Press Escape to cancel the current action, then inspect the ' + title + '.');
 		if (ui.selected !== target.id)
 			return at(machine(target.id), 'Traffic has grown. Inspect the ' + title + ' and compare Incoming with Capacity.');
 		if (!reading) return at(control('machine-load'), 'Watch the queue as incoming traffic crosses the capacity marker.');

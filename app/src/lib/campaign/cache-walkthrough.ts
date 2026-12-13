@@ -27,7 +27,7 @@ export function cacheLiveGoals(factory: Factory) {
 	return cacheWorkshopGoals(surges.score(offer), counts.fresh, counts.staleReads, counts.wrongDataset);
 }
 
-export type CachePhase = 'baseline' | 'queue' | 'install' | 'traces' | 'tune' | 'review' | 'free';
+export type CachePhase = 'baseline' | 'install' | 'capacity' | 'author' | 'tune' | 'review' | 'free';
 export type CacheRun = ReturnType<typeof forecastFactory>;
 
 export function connectedCache(board: Board) {
@@ -40,4 +40,9 @@ export function connectedCache(board: Board) {
 
 export function cacheWorkshopPassed(forecast: CacheRun) {
 	return cacheResultGoals(forecast).every(goal => goal.met === true);
+}
+
+export function cacheTuningComplete(runs: Readonly<Partial<Record<number, CacheRun>>>, ttl: number) {
+	return ttl === 2 && !!runs[4] && !!runs[2] &&
+		!cacheWorkshopPassed(runs[4]) && cacheWorkshopPassed(runs[2]);
 }

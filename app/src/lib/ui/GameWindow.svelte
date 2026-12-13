@@ -1,18 +1,19 @@
 <script lang="ts">
+	import HelpTip from '$lib/ui/HelpTip.svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import TutorialPrompt from '$lib/factory/TutorialPrompt.svelte';
 	import type { TutorialAction, TutorialMessage } from '$lib/factory/tutorial-prompts';
-	import { trackInspector } from './window-stack';
+	import { dismissOtherInspectors, trackInspector } from './window-stack';
 	import GameButton from './GameButton.svelte';
 	import type { Snippet } from 'svelte';
 	import PixelIcon from '$lib/factory/PixelIcon.svelte';
 	import type { Glyph } from '$lib/factory/pixel-glyphs';
 
 	let {
-		dialog = $bindable(), body = $bindable(), open, title, subtitle, icon, titleTarget, result = false,
-		size = 'standard', fillHeight = false, height, position = 'center', leading = false, inspection = false, tone = 'neutral', closeLabel = 'Close',
+		dialog = $bindable(), body = $bindable(), open, title, subtitle, icon, titleTarget, titleHelp, monitorEvidence, result = false,
+		size = 'standard', fillHeight = false, height, position = 'center', compactHeader = false, inspection = false, tone = 'neutral', closeLabel = 'Close',
 		closeTarget, dismiss, onclose, backdropEffect, toolbar, children, footer, dismissOnBackdrop = true, dimBackdrop = true,
-		frameBackdrop = false, guide, guideAction = () => {},
+		frameBackdrop = false, floatingGuide = false, guide, guideAction = () => {},
 	}: {
 		dialog?: HTMLDialogElement;
 		body?: HTMLDivElement;
@@ -21,12 +22,14 @@
 		subtitle?: string;
 		icon: Glyph;
 		titleTarget?: string;
+		titleHelp?: string;
+		monitorEvidence?: boolean;
 		result?: boolean;
 		size?: 'compact' | 'standard' | 'wide';
 		fillHeight?: boolean;
 		height?: string;
 		position?: 'center' | 'corner';
-		leading?: boolean;
+		compactHeader?: boolean;
 		inspection?: boolean;
 		tone?: 'neutral' | 'live' | 'success' | 'warning';
 		closeLabel?: string;
@@ -41,6 +44,7 @@
 		dimBackdrop?: boolean;
 		frameBackdrop?: boolean;
 		guide?: TutorialMessage | null;
+		floatingGuide?: boolean;
 		guideAction?: (action: TutorialAction) => void;
 	} = $props();
 
@@ -56,11 +60,12 @@
 		const modal = !inspection || narrow.current;
 		if (open) {
 			const focus = dialog.contains(document.activeElement) ? document.activeElement : null;
-			if (inspection && dialog.open && dialog.matches(':modal') !== modal) {
+			if (dialog.open && dialog.matches(':modal') !== modal) {
 				internalCloses++;
 				dialog.close();
 			}
 			if (!dialog.open) {
+				if (inspection) dismissOtherInspectors(dialog);
 				if (modal) dialog.showModal();
 				else dialog.show();
 				if (focus instanceof HTMLElement) focus.focus({ preventScroll: true });
@@ -72,7 +77,7 @@
 <dialog
 	bind:this={dialog}
 	class="game-window" class:fill-height={fillHeight || !!height} class:clear-backdrop={!dimBackdrop}
-	class:frame-backdrop={frameBackdrop} class:inspection class:leading
+	class:frame-backdrop={frameBackdrop} class:inspection class:compact-header={compactHeader || inspection}
 	style:--window-height={height}
 	data-size={size}
 	data-position={position}
@@ -95,20 +100,25 @@
 		<header>
 			<span class="emblem"><PixelIcon name={icon} size={18} /></span>
 			<div class="window-caption">
-				<h2 id={titleId} tabindex="-1" data-teach={titleTarget} data-benchmark-result={result ? '' : undefined}>{title}</h2>
+				<h2 id={titleId} tabindex="-1" data-teach={titleTarget} data-monitor-evidence={monitorEvidence ? '' : undefined} data-benchmark-result={result ? '' : undefined}>
+					{#if titleHelp}<HelpTip label={title} text={titleHelp} />{:else}{title}{/if}
+				</h2>
 				{#if subtitle}<p>{subtitle}</p>{/if}
 			</div>
 			<GameButton variant="quiet" class="window-close" data-teach={closeTarget} aria-label={closeLabel} title={closeLabel} onclick={dismiss}>
-				<PixelIcon name="X" size={16} />
+				<PixelIcon name="X" size={inspection || compactHeader ? 12 : 16} />
 			</GameButton>
 		</header>
 		{#if toolbar}<div class="window-toolbar">{@render toolbar()}</div>{/if}
 		<div class="window-body" bind:this={body}>
-			{#if guide && open}<TutorialPrompt message={guide} act={guideAction} scope={'#' + titleId + '-window'} inline />{/if}
+			{#if guide && open && !floatingGuide}<TutorialPrompt message={guide} act={guideAction} scope={'#' + titleId + '-window'} inline />{/if}
 			{@render children?.()}
 		</div>
 		{#if footer}<footer>{@render footer()}</footer>{/if}
 	</div>
+	{#if guide && open && floatingGuide}
+		<TutorialPrompt message={guide} act={guideAction} scope={'#' + titleId + '-window'} anchored reveal />
+	{/if}
 </dialog>
 
 <style>
@@ -142,7 +152,7 @@
 	.game-window[data-position='corner'] {
 		--window-width: 460px;
 		margin: 0;
-		inset: auto max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) auto;
+		inset: auto max(12px, env(safe-area-inset-right)) calc(var(--dock-clearance, 0px) + 8px) auto;
 	}
 	.game-window::backdrop { background: rgb(10 12 14 / 72%); }
 	.game-window[data-position='corner']::backdrop { background: rgb(10 12 14 / 35%); }
@@ -235,11 +245,17 @@
 		inset: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) auto auto;
 		margin: 0;
 		--window-width: 390px;
-		--window-height: min(72dvh, calc(100dvh - 130px));
+		--window-height: min(72dvh, calc(100dvh - var(--dock-clearance, 106px) - 24px));
 	}
-	.inspection.leading { inset-inline: max(12px, env(safe-area-inset-left)) auto; }
+	.inspection { font: var(--game-label); --window-gutter: 10px; }
+	.compact-header header { padding-block: 6px; gap: 8px; }
+	.compact-header h2 { font: 15px/1.25 var(--lunar-pixel); }
+	.compact-header .emblem,
+	.compact-header :global(.window-close) { width: 26px; height: 26px; }
+	.inspection .window-body { padding: 8px var(--window-gutter); }
+	.inspection :global([data-section] + [data-section]) { border-top: 1px solid var(--lunar-edge); }
 	@media (max-width: 680px) {
-		.inspection, .inspection.leading { inset: auto 8px max(8px, env(safe-area-inset-bottom)); margin-inline: auto; }
+		.inspection { inset: auto 8px calc(var(--dock-clearance, 0px) + max(8px, env(safe-area-inset-bottom))); margin-inline: auto; }
 	}
 
 	@media (max-width: 480px) {

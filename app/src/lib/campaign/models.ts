@@ -1,3 +1,4 @@
+import { uploadIntake } from './depth-transfer-upload';
 import { MonitorTransitions } from '../measure/run';
 import { stackModels } from './service-stacks';
 import { partitioning } from './partitioning';
@@ -54,6 +55,7 @@ const render: Model = s => {
 };
 const queue: Model = s => {
 	const design = initialQueueDesign(s.stage as QueueStage);
+	const connectedWorkers = s.connectedWorkers === undefined ? {} : { connectedWorkers: Number(s.connectedWorkers) };
 	switch (design.stage) {
 		case 'upload': Object.assign(design, { mode: s.mode === 'Inline' ? 'inline' : 'buffered', workers: Number(s.workers ?? 2),
 			capacity: Number(s.capacity ?? 16), profile: s.profile ?? 'burst' }); break;
@@ -66,7 +68,7 @@ const queue: Model = s => {
 		case 'priority': design.policy = s.priority === 'Weighted' ? 'weighted' : s.priority === 'Urgent first' ? 'urgent' : 'arrival'; break;
 		case 'audit': design.storage = s.storage === '20 seconds' ? 'long' : s.storage === '8 seconds' ? 'short' : 'queue'; break;
 	}
-	const sim = new QueueTrial(design);
+	const sim = new QueueTrial({ ...design, ...connectedWorkers });
 	return { floor: queueFloor(sim, design.stage === 'upload' && design.mode === 'inline', design.stage === 'audit' && design.storage !== 'queue'),
 		roles: sim.roles, practice: (role,count) => sim.testTraffic(role,count), step: () => sim.tick(), apply() {}, visuals: () => sim.visuals(),
 		evidence: () => {
@@ -128,7 +130,7 @@ export function incidentSimulation(brief: CaseBrief, s: Settings) {
 			['Hourly cost', result.cost], ...result.continuity.map(c => [brief.recipe.promises[c.promise].label + ' blackout (s)',c.longest]), ['Customer promises met', Number(result.passed)]]);
 	} };
 };
-const scale: Model = s => {
+const scale: Model = (s, board) => {
 	const contract = s.contract as Contract;
 	const policy = initialPolicy(contract);
 	if (contract === 'feature' || contract === 'lease') Object.assign(policy.app, { columns: 3, rows: 2, minimum: Number(s.minimum ?? 2), maximum: 6, auto: true });
@@ -137,6 +139,14 @@ const scale: Model = s => {
 	if (contract === 'readers' || contract === 'editors') Object.assign(policy.replica, { columns: 2, rows: 2, minimum: 4, maximum: 4 });
 	policy.readRoute = s.route === 'Primary only' ? 'primary' : s.route === 'All reads' ? 'all' : 'public';
 	policy.primaryLevel = Number(s.writer ?? 1);
+	if (board) {
+		const capacity = (kind: 'app' | 'replica') => board.nodes.reduce((total,n)=>total+(n.kind===kind?n.level:0),0);
+		const limit = Math.min(6,capacity('app'));
+		Object.assign(policy.app,{columns:1,rows:limit,minimum:Math.min(limit,policy.app.minimum),maximum:limit});
+		const copies=capacity('replica');
+		Object.assign(policy.replica,{columns:1,rows:copies,minimum:copies,maximum:copies});
+		policy.primaryLevel=board.nodes.find(n=>n.kind==='primary')?.level ?? 1;
+	}
 	const sim = new ScalingTrial(contract, policy);
 	const monitor = new MonitorTransitions();
 	return { roles: ['Reader'], practice: (_,count) => { const test = new ScalingTrial(contract,policy); test.tick(count);
@@ -211,9 +221,16 @@ const access: Model = s => {
 			detail: profile.latest ? profile.correct + '/' + profile.offered + ' correct · ' + profile.latest.resourceLabel + ' · ' + profile.latest.decision : 'Awaiting first request',
 			status: profile.latest ? profile.latest.correct ? 'good' : 'missed' : 'waiting' })) ?? [],
 		evidence: () => {
-			const market = sim.snapshot().market;
-			return market ? [{ title: 'Market permissions', columns: ['Promise', 'Correct', 'Offered'],
-				rows: market.rows.map(row => [row.label, String(row.correct), String(row.offered)]) }] : [];
+			const { market, traces } = sim.snapshot();
+			if (market) return [{ title: 'Market permissions', columns: ['Promise', 'Correct', 'Offered'],
+				rows: market.rows.map(row => [row.label, String(row.correct), String(row.offered)]) }];
+			const failed = traces.find(trace => !trace.correct);
+			return [{
+				title: 'Permission decisions',
+				columns: ['Actor', 'Request', 'Expected', 'Actual'],
+				rows: traces.map(trace => [trace.request.actorLabel, trace.request.label, trace.request.expected, trace.decision]),
+				issue: failed && (failed.request.actorLabel + ' · ' + failed.request.label + ' received an unexpected response.'),
+			}];
 		} };
 };
 const reporting: Model = settings => {
@@ -227,4 +244,4 @@ const reporting: Model = settings => {
 		return { 'Timely redirects (%)':result.fast, 'Clicks counted by close (%)':result.report };
 	} };
 };
-export const models = { ...stackModels, partitioning, ...operationModels, ...networkLessons, reporting, ...storageNetworkModels, activity, render, queue, cluster, scale, publishing, access, blogSchema };
+export const models = { uploadIntake, ...stackModels, partitioning, ...operationModels, ...networkLessons, reporting, ...storageNetworkModels, activity, render, queue, cluster, scale, publishing, access, blogSchema };

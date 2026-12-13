@@ -11,7 +11,7 @@ const timing: Slot = { id: 'check', label: 'Check at', options: [
 const auctionRow = (auctionId: string, closesAt = 5000) => ({ auctionId, highBid: 60, winner: '—', closesAt });
 const bid = (at: number, auctionId: string, amount: number, bidder: string, expect: Expected, incident: string) =>
 	request(at, bidder + '-' + auctionId + '-' + at, 'Bid', { auctionId, amount, bidder }, expect, incident);
-function auctionWave(rush: boolean): Wave {
+export function auctionWave(rush: boolean, closing = rush): Wave {
 	const initial = [auctionRow('Luna')], arrivals = [
 		bid(600, 'Luna', 80, 'Ada', accepted, 'Two bids for Luna'),
 		bid(610, 'Luna', 70, 'Bo', declined, 'Two bids for Luna'),
@@ -30,8 +30,10 @@ function auctionWave(rush: boolean): Wave {
 		for (let i = 0; i < 3; i++)
 			arrivals.push(bid(3250 + i * 10, 'Luna', 96 + i, 'Sol', declined, 'Overlapping lower bids'));
 		final[0] = { auctionId: 'Luna', highBid: 102, winner: 'Mira' };
-		arrivals.push(bid(4980, 'Luna', 150, 'Bo', declined, 'In flight at closing'));
-		arrivals.push(bid(5030, 'Luna', 150, 'Bo', declined, 'After closing'));
+		if (closing) {
+			arrivals.push(bid(4980, 'Luna', 150, 'Bo', declined, 'In flight at closing'));
+			arrivals.push(bid(5030, 'Luna', 150, 'Bo', declined, 'After closing'));
+		}
 	}
 	return { name: rush ? 'Going once' : 'Two bids', objective: rush ? 'Close on time through the bidding rush.' : 'Keep the highest bid and its bidder together.', initial, arrivals, final };
 }

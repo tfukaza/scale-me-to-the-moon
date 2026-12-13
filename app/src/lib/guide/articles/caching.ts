@@ -36,6 +36,8 @@ The hit rate depends on several factors: how repetitive your access patterns are
 
 There are several strategies:
 
+**Write-around**: Writes go to the database only, and the cache is left alone. This is what you get if you add a cache and change nothing else: the old copy keeps being served until it expires.
+
 **Write-through**: Every time you write to the database, you also update the cache. The cache is always fresh, but every write is slower because it touches two systems.
 
 **Write-behind (write-back)**: Writes go to the cache first, and the cache asynchronously flushes to the database later. Fast writes, but if the cache crashes before flushing, you lose data.

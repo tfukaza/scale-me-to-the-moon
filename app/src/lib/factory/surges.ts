@@ -56,6 +56,16 @@ const counters = () => ({
 	wrongDataset: 0,
 	onTimeWrongDataset: 0,
 	cacheMisses: 0,
+	connectionRefusals: 0,
+	poolTimeouts: 0,
+	peakDbConnections: 0,
+	/** The primary's worst figures in any second of the surge, and its asked/answered rates in its busiest second. */
+	dbLowestSpeed: 100,
+	dbPeakCoresBusy: 0,
+	dbPeakAsked: 0,
+	dbPeakAnswered: 0,
+	invalidations: 0,
+	lostWrites: 0,
 	fresh: 0,
 	incidentReads: 0,
 	incidentOnTime: 0,
@@ -77,7 +87,10 @@ export class Surges {
 		deadlineScore?: number;
 		staleReads?: number;
 		metrics?: { reads: number; onTime: number; freshOnTime: number; authors: number;
-			cacheMisses?: number; wrongDataset?: number; onTimeWrongDataset?: number;
+			cacheMisses?: number; connectionRefusals?: number; poolTimeouts?: number; peakDbConnections?: number;
+			dbLowestSpeed?: number; dbPeakCoresBusy?: number; dbPeakAsked?: number; dbPeakAnswered?: number;
+			invalidations?: number; lostWrites?: number;
+			wrongDataset?: number; onTimeWrongDataset?: number;
 			incidentReads: number; incidentMet: number; maxCost: number; rentSeconds: number; timing: TimingHistogram;
 			replies?: ReplyCoverage; outage?: OutageCoverage };
 		passed: boolean;
@@ -225,11 +238,12 @@ export class Surges {
 		const requiresFresh = offer.requireFreshReads;
 		const delivery = requiresFresh ? 'fresh and within 200 ms' : 'within 200 ms';
 		const read = score >= surgeReadTarget && c.wrongDataset === 0;
-		const author = c.fresh === surgeAuthorTarget;
+		const author = c.fresh === surgeAuthorTarget && c.lostWrites === 0;
 		const lease = c.maxCost <= offer.budget;
 		if (score < surgeReadTarget) missed.push(score.toFixed(1) + '% of reads ' + delivery + ' (goal ' + surgeReadTarget + '%)');
 		if (c.wrongDataset) missed.push(c.wrongDataset + ' public replies returned a different dataset.');
-		if (!author) missed.push(c.fresh + '/' + surgeAuthorTarget + ' fresh author reads');
+		if (c.fresh !== surgeAuthorTarget) missed.push(c.fresh + '/' + surgeAuthorTarget + ' fresh author reads');
+		if (c.lostWrites) missed.push(c.lostWrites + (c.lostWrites === 1 ? ' saved edit was' : ' saved edits were') + ' lost before reaching the database');
 		if (!lease) missed.push('$' + c.maxCost + '/hr exceeds $' + offer.budget);
 		const incidentGood = requiresFresh ? c.incidentFreshOnTime : c.incidentOnTime;
 		const incidentRead = !this.incident || (!!this.incident.target && c.incidentReads > 0 && incidentGood >= (surgeReadTarget / 100) * c.incidentReads);
@@ -243,7 +257,9 @@ export class Surges {
 			deadlineScore: this.deadlineScore ?? 0,
 			staleReads: c.staleReads,
 			metrics: { reads: c.reads, onTime: c.onTime, freshOnTime: c.freshOnTime, authors: c.fresh,
-				cacheMisses: c.cacheMisses, wrongDataset: c.wrongDataset, onTimeWrongDataset: c.onTimeWrongDataset,
+				cacheMisses: c.cacheMisses, connectionRefusals: c.connectionRefusals, poolTimeouts: c.poolTimeouts,
+				peakDbConnections: c.peakDbConnections, dbLowestSpeed: c.dbLowestSpeed, dbPeakCoresBusy: c.dbPeakCoresBusy,
+				dbPeakAsked: c.dbPeakAsked, dbPeakAnswered: c.dbPeakAnswered, invalidations: c.invalidations, lostWrites: c.lostWrites, wrongDataset: c.wrongDataset, onTimeWrongDataset: c.onTimeWrongDataset,
 				incidentReads: c.incidentReads, incidentMet: incidentGood, maxCost: c.maxCost,
 				rentSeconds: c.rentSeconds, timing: c.timing,
 				...(outage ? { outage } : {}),

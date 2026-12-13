@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { blogCopyOptions, blogIndexOptions, blogLayouts } from '../blog-schema';
+import { blogCopyOptions, blogIndexOptions, blogInterval, blogLayouts, blogSimulation } from '../blog-schema';
+import { blogJobCosts, blogWorkloads } from '../blog-workloads';
 import { missionById } from '../catalog';
-import { initialSettings, measure, type Settings } from '../runtime';
+import { initialSettings, measure, SimulationRun, type Settings } from '../runtime';
 
 const [tables, references, embedded] = blogLayouts;
 const [scan, indexed] = blogIndexOptions;
@@ -13,6 +14,19 @@ function run(id: string, settings: Settings) {
 }
 
 describe('blog schema chapters', () => {
+	it('lets a typed workload change a job cost independently of the records the query reads', () => {
+		const design = { layout: tables, indexed: true, waitForCopies: false };
+		const workload = { demand: blogWorkloads.Browse, costs: blogJobCosts, seed: 7143 };
+		const standard = new SimulationRun(blogSimulation(design, workload), blogInterval, 4000);
+		const slow = new SimulationRun(blogSimulation(design, {
+			...workload, costs: { ...blogJobCosts, postPage: () => 250 },
+		}), blogInterval, 4000);
+		standard.finish();
+		slow.finish();
+		expect(slow.snapshot()['Post pages records examined per reply']).toBe(standard.snapshot()['Post pages records examined per reply']);
+		expect(slow.snapshot()['Post pages correct and on time (%)']).toBe(0);
+		expect(standard.snapshot()['Post pages correct and on time (%)']).toBe(100);
+	});
 	it.each(blogLayouts)('serves the same indexed workload with %s', layout => {
 		const settings = { layout, index: indexed };
 		const result = run('blog-schema-design', settings);
@@ -87,7 +101,7 @@ describe('blog schema chapters', () => {
 		expect(rows.find(([name]) => name.startsWith('Stale post page'))?.slice(4)).toEqual([
 			'Ada · v1', 'Ada Moon · v2', 'Stale',
 		]);
-		expect(result.evidence?.[1].rows.slice(-2).map(row => row[0])).toEqual(['Rename acknowledged', 'Last copy updated']);
+		expect(result.evidence?.find(table => table.title === 'Author rename')?.rows.slice(-2).map(row => row[0])).toEqual(['Rename acknowledged', 'Last copy updated']);
 	});
 
 	it('holds the acknowledgement until all copies are current and misses the rename deadline', () => {
@@ -97,7 +111,7 @@ describe('blog schema chapters', () => {
 			'Stale post pages': 0, 'Renames acknowledged within 200 ms': 0, 'Writes per rename': 74,
 		});
 		expect(result.metrics['Rename acknowledgement (ms)']).toBeGreaterThan(200);
-		const ending = result.evidence?.[1].rows.slice(-2) ?? [];
+		const ending = result.evidence?.find(table => table.title === 'Author rename')?.rows.slice(-2) ?? [];
 		expect(ending.map(row => row[0])).toEqual(['Last copy updated', 'Rename acknowledged']);
 		expect(ending[0][1]).toEqual(ending[1][1]);
 	});

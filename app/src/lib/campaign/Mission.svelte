@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { RunRecorder, type RunLog, type MeasureSample, type MeasureMarker } from '../measure/run';
-	import { MeasurePlayback, type Pace } from '../measure/playback';
+	import { MeasurePlayback, defaultMeasurePace, type Pace } from '../measure/playback';
 	import { closeOpenDialogs } from '../measure/windows';
 	import MeasureWindow from '../measure/MeasureWindow.svelte';
 	import type { RunEvent } from '../measure/run';
@@ -50,7 +50,7 @@
 	let sample = $state.raw<MeasureSample>();
 	let measureError = $state('');
 	let player: MeasurePlayback<MeasureSample> | undefined;
-	let pace = $state<Pace>('Fast');
+	let pace = $state<Pace>(defaultMeasurePace);
 	let recent = $state.raw<RunEvent[]>([]);
 	let markers = $state.raw<MeasureMarker[]>([]);
 	let alarm = $state(false);
@@ -130,7 +130,7 @@
 		live = simulation.snapshot();
 		visuals = simulation.visuals() ?? [];
 		activeSeed = seed; alarm = false; recent = recorder.recent(); markers = [];
-		pace = 'Fast';
+		pace = defaultMeasurePace;
 		paused = false;
 		player = new MeasurePlayback(frames, recorder, (frame, critical) => {
 			sample = frame;

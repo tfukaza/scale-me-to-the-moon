@@ -1,5 +1,5 @@
 import { MeshSimple, Rectangle, Texture } from 'pixi.js';
-import { packetStamp } from './visible-traffic';
+import { dotStyles, packetStamp } from './traffic-playback';
 import type { Point } from '$lib/game/polyline';
 import { drawDeck, mountingPlate, pixelPath, rim } from './floor-material';
 import { project } from './isometric';
@@ -105,11 +105,13 @@ export function floorAtlas(images: Map<string, HTMLImageElement>) {
 		[...frames].map(([key, frame]) => [key, new Texture({ source: base.source, frame })]),
 	);
 	// Traffic stamps keep hard edges even when minified in the overview.
-	const request = Texture.from(packetStamp(false), true);
-	const reply = Texture.from(packetStamp(true), true);
-	request.source.scaleMode = reply.source.scaleMode = 'nearest';
-	textures.set('request', request);
-	textures.set('reply', reply);
+	const packetTextures = new Set<Texture>();
+	for (const style of dotStyles) {
+		const stamp = Texture.from(packetStamp(style), true);
+		stamp.source.scaleMode = 'nearest';
+		textures.set(style, stamp);
+		packetTextures.add(stamp);
+	}
 	// Keep each six-column sheet on its own texture and upload it on first use.
 	const animations = new Map<string, Texture[]>();
 	const sources: Texture[] = [];
@@ -135,7 +137,7 @@ export function floorAtlas(images: Map<string, HTMLImageElement>) {
 		destroy() {
 			for (const poses of animations.values()) for (const pose of poses) pose.destroy();
 			for (const source of sources) source.destroy(true);
-			for (const t of textures.values()) t.destroy(t === request || t === reply);
+			for (const t of textures.values()) t.destroy(packetTextures.has(t));
 			base.destroy(true);
 		},
 	};

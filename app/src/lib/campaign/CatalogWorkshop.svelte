@@ -1,4 +1,5 @@
 <script lang="ts">
+	import HelpTip from '$lib/ui/HelpTip.svelte';
 	import { onMount, onDestroy, tick } from 'svelte';
 	import { workshopSeed } from './guided-progress';
 	import { rememberWorkshopProgress } from './workshop-progress';
@@ -45,6 +46,7 @@
 	let settings = $state<Settings>({});
 	const hasLessons = $derived(!!workshopLessons[mission.id]);
 	let lessonPaused = $state(false), lessonReset = $state(0);
+	let evictionPrediction = $state<Record<string, string>>({});
 	let completionPending = $state(false), finished = $state(false), lessonMeasured = $state(false);
 	let baseline = $state.raw<Attempt>();
 	let latest = $state.raw<Attempt>();
@@ -142,7 +144,7 @@
 			const dial = mission.dials[0];
 			const machine = machineFor(dial);
 			const next = sizing
-				? winner ? 'Set Primary size to ' + winner + ', the cheapest measured size that met the goals. Then measure it again.'
+				? winner ? 'Choose the cheapest measured size that met the goals, then measure it again.'
 					: runs['2'] ? 'Try size 3 or 4 to see what the higher lease buys.' : 'Try size 2 with the same traffic.'
 				: 'Set Evict by to Least recently used. Reading Featured again makes it recent. Measure to see which page the cache now evicts.';
 			if (inspector && inspector !== machine)
@@ -187,7 +189,7 @@
 		inspector = '';
 		trend = resumePrompt = historyOpen = false;
 		paletteOpen = false;
-		map?.choose('select');
+		map?.resetTool();
 	}
 	const describe = (design: Settings) => mission.dials.filter(dial => visible(dial, design))
 		.map(dial => dial.label + ' · ' + (dial.choiceLabels?.[design[dial.key]] ?? design[dial.key])).join(' / ');
@@ -220,7 +222,7 @@
 			baseline ??= latest;
 			if (comparisonLesson) runs = { ...runs, [design[comparisonKey]]: { ...latest, log: undefined } };
 			const passed = sizing ? design.primary === cheapestPrimary(results) :
-				eviction ? evictionPolicies.every(policy => !!runs[policy]) : result.passed;
+				eviction ? false : result.passed;
 			if (passed && !finished) {
 				finished = true;
 				completionPending = true;
@@ -280,7 +282,7 @@
 			return true;
 		}}
 		factoryDock={{
-			map, workshop: mission, connect: wiredLesson && !measuring,
+			map, workshop: mission,
 			result: latest ? () => { closeWindows(); trend = true; } : undefined,
 			requestMeasure: saved ? opener => { measureOpener = opener; resumePrompt = true; } : undefined,
 		}}
@@ -294,6 +296,7 @@
 					closeWindows();
 					lessonReset++;
 					finished = lessonMeasured = completionPending = false;
+					evictionPrediction = {};
 					latest = baseline = undefined;
 					runs = {};
 					tried = [];
@@ -321,13 +324,13 @@
 		{#if inspector}<GameWindow open inspection title={board.nodes.find(node => node.id === inspector)?.label ?? 'Machine inspector'} icon="Scan" guide={lessonPaused ? undefined : guide} closeLabel="Close inspector" closeTarget="close-workshop-inspector" dismiss={() => { inspector = ''; }}>
 <aside data-window-content class="panel inspector" aria-label="Machine inspector">
 			{#each visibleDials.filter(dial => machineFor(dial) === inspector) as dial (dial.key)}
-				<label class="policy">{dial.label}
-					<select data-teach={'dial:' + dial.key} value={settings[dial.key]} disabled={!ready || measuring || comparisonLesson && !lessonMeasured}
+				<section data-section class="policy">
+					{#if dial.help}<HelpTip label={dial.label} text={dial.help} />{:else}<span>{dial.label}</span>{/if}
+					<select aria-label={dial.label} data-teach={'dial:' + dial.key} value={settings[dial.key]} disabled={!ready || measuring || comparisonLesson && !lessonMeasured}
 						onchange={event => change(dial.key, event.currentTarget.value)}>
 						{#each dial.choices as choice}<option value={choice}>{dial.choiceLabels?.[choice] ?? choice}</option>{/each}
 					</select>
-					<small>{dial.help}</small>
-				</label>
+				</section>
 			{/each}
 			{#if installed?.roles.length && (board.nodes.find(node => node.id === inspector)?.kind === 'client' || inspector === 'intake' || eviction && inspector === 'app')}
 				<PracticeTraffic roles={installed.roles} send={(role, count) =>
@@ -370,7 +373,8 @@
 	{/snippet}
 	{#snippet actions()}
 		{#if sizing && canCompare}
-			<p>Size {winner} is the lowest measured lease that met the deadline and budget.</p>
+			<p>{finished ? 'Size ' + winner + ' is the lowest measured lease that met the deadline and budget.'
+				: 'Compare the measured leases, then select and measure the cheapest size that passed.'}</p>
 		{/if}
 	{/snippet}
 	{#snippet notes()}
@@ -387,7 +391,7 @@
 		bind:paused={lessonPaused}
 		focus={() => guide?.selector ?? '[data-teach="run-forecast"]'} />
 {/if}
-<WorkshopComplete open={completionOpen} title={mission.title} tier={mission.tier} returnToMainMenu
+<WorkshopComplete open={completionOpen} title={mission.title} tier={mission.tier}
 	summary={eviction
 		? 'You measured both eviction policies. The better policy changed when the last request changed.'
 		: 'Your measured design met the workshop goals.'}
@@ -428,12 +432,36 @@
 			label: trace.label + ' · origin fetches',
 			values: measured.map(run => 5 - run.result.metrics[trace.metric]),
 		}))} />
-	{#if canCompare}
+	{#if finished}
 		<p>Least recently used saves one origin fetch when Featured is requested last. First in, first out saves one when Archive is requested last.</p>
+	{:else if canCompare}
+		<h3>Which page gets evicted when New arrives?</h3>
+		<p>Featured was loaded first and read again just before New arrived, in both sequences.</p>
+		{#each evictionPolicies as policy}
+			<fieldset><legend>{policy}</legend>
+				{#each ['Featured', 'Archive'] as page}
+					<button class="secondary" aria-pressed={evictionPrediction[policy] === page}
+						onclick={() => { evictionPrediction[policy] = page; }}>{page}</button>
+				{/each}
+				{#if evictionPrediction[policy]}
+					<p role="status">{evictionPrediction[policy] === (policy === evictionPolicies[0] ? 'Featured' : 'Archive')
+						? 'Matches the replay.' : 'Check the replay steps for the order in which the pages were loaded and read.'}</p>
+				{/if}
+			</fieldset>
+		{/each}
+		<button class="primary" disabled={evictionPrediction[evictionPolicies[0]] !== 'Featured' || evictionPrediction[evictionPolicies[1]] !== 'Archive'}
+			onclick={() => {
+				finished = completionPending = true;
+				write(gradedKey(prefix, 'passed', mission.gradingVersion), '1');
+				saveLessonProgress();
+				trend = false;
+				completionOpen = true;
+			}}>Finish workshop</button>
 	{/if}
 {/snippet}
 
 <style>
+	.policy { padding-block: 5px; }
 	.floor-loading { position: absolute; inset: 40% 0 auto; text-align: center; color: var(--lunar-light); }
 	.policy { display: grid; gap: 5px; margin-block: 12px; }
 </style>

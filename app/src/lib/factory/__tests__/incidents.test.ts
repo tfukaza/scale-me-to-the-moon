@@ -102,8 +102,10 @@ describe('incident timing', () => {
 		const event = planIncident('disk-pressure', 17, [{ id: 'db', label: 'Main' }]);
 		const start = event.start * 1000,
 			end = event.end * 1000;
-		expect(endOfService(start - 5, 10, event, 'db')).toBe(start + 20);
-		expect(endOfService(end - 4, 10, event, 'db')).toBe(end + 9);
+		// 5 ms before the slowdown, then the other 5 ms of work take twice as long.
+		expect(endOfService(start - 5, 10, event, 'db')).toBe(start + 10);
+		// 4 ms inside the slowdown cover 2 ms of work; the remaining 8 ms run at full speed.
+		expect(endOfService(end - 4, 10, event, 'db')).toBe(end + 8);
 		expect(endOfService(start, 10, event, 'replica')).toBe(start + 10);
 		expect(inWindow(event, end)).toBe(false);
 	});
@@ -124,6 +126,8 @@ describe('incident timing', () => {
 	it('shows outage, recovery and a failed request when health checks are disabled', () => {
 		const b = starter('connected');
 		b.nodes[1].healthChecks = false;
+		// Size the database for the surge so the outage, not a saturated queue, is what fails requests.
+		b.nodes.find((n) => n.kind === 'primary')!.level = 2;
 		const sim = run(relay, b, 11);
 		expect(sim.impact.faults).toBeGreaterThan(0);
 		expect(sim.incidentExample?.failure).toContain('offline');
@@ -198,8 +202,8 @@ describe('advanced contract balance', () => {
 		expect(blocked.worst?.result.incident?.target).toBe(primary.id);
 		uninstall(board, 'primary2');
 		const cache = wiredMachine(board, 'cache', 700, 100)!;
-		cache.cachePolicy = { ttl: 2, entries: 32 };
-		expect(qualifyFactory(board, archive, 7143)).toMatchObject({ tested: 12, passed: 6, qualified: false });
+		cache.cachePolicy = { ttl: 3, entries: 32 };
+		expect(qualifyFactory(board, archive, 7143)).toMatchObject({ tested: 12, passed: 0, qualified: false });
 		cache.cachePolicy = { ttl: 0.5, entries: 32 };
 		expect(qualifyFactory(board, archive, 7143)).toMatchObject({ tested: 12, passed: 12, qualified: true });
 	});

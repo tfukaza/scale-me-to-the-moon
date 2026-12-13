@@ -5,28 +5,25 @@
 		map,
 		editable,
 		paletteOpen = $bindable(),
+		buildButton = $bindable(),
 		build,
 		undo,
-		canUndo, connectDisabled = false,
+		canUndo,
 		monitor,
 		monitorOpen = false,
-		showSelect = true, showBuild = true, showConnect = true, showDetails = true, showUndo = true,
+		showBuild = true, showDetails = true, showUndo = true,
 	}: {
 		map?: MapView;
 		editable: boolean;
 		paletteOpen: boolean;
+		buildButton?: HTMLButtonElement;
 		build?: () => void;
 		undo?: () => void;
-		connectDisabled?: boolean;
 		canUndo: boolean;
 		monitor?: () => void;
 		monitorOpen?: boolean;
-		showSelect?: boolean; showBuild?: boolean; showConnect?: boolean; showDetails?: boolean; showUndo?: boolean;
+		showBuild?: boolean; showDetails?: boolean; showUndo?: boolean;
 	} = $props();
-	function choose(tool: 'select' | 'wire') {
-		paletteOpen = false;
-		map?.choose(tool);
-	}
 </script>
 
 {#snippet glyph(slot: number)}
@@ -34,28 +31,17 @@
 {/snippet}
 
 <div class="belt" role="group" aria-label="Factory tools">
-	{#if showSelect}<button
-		data-teach="select"
-		aria-label="Select"
-		data-hud-tip="Select a machine or drag to pan"
-		aria-pressed={map?.controls.active === 'select' && !paletteOpen}
-		onclick={() => choose('select')}
-	>
-		{@render glyph(0)}
-	</button>{/if}
-	{#if showBuild}<button
+	{#if showBuild}<button bind:this={buildButton}
 		data-teach="build"
 		aria-label="Build"
+		aria-haspopup="dialog"
+		aria-expanded={paletteOpen}
 		data-hud-tip="Build a machine"
 		aria-pressed={paletteOpen || map?.controls.active === 'build'}
 		disabled={!editable || !build}
 		onclick={build}
 	>
 		<MachineBadge kind="app" />
-	</button>{/if}
-	{#if showConnect}<button data-teach="wire" aria-label="Connect" data-hud-tip="Connect machines"
-		aria-pressed={map?.controls.active === 'wire' && !paletteOpen} disabled={!editable || connectDisabled} onclick={() => choose('wire')}>
-		{@render glyph(1)}
 	</button>{/if}
 	{#if showDetails}<button aria-label="Details" data-hud-tip="Toggle machine details"
 		aria-pressed={map?.controls.details} onclick={() => map?.controls.toggleDetails()}

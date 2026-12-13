@@ -1,4 +1,5 @@
 import type { Factory, FactoryWorkload } from './engine';
+import { tutorialProfile } from './tutorial-profile';
 import { audienceRow } from './service';
 import { deckBounds, fiberMount, footprintOccupied, machines, nearestOpenTile, tileCenter, type Board, type Kind, type Machine } from './topology';
 import type { Trace } from './workload';
@@ -37,15 +38,15 @@ export interface LessonReading {
 	cacheTrace: Trace | null;
 }
 
-export const tutorialWarmupSeconds = 3;
-export const tutorialSampleSeconds = 5;
-export const tutorialReadTarget = 95;
-export const tutorialReplyDeadlineMs = 200;
+export const tutorialWarmupSeconds = tutorialProfile.warmupSeconds;
+export const tutorialSampleSeconds = tutorialProfile.sampleSeconds;
+export const tutorialReadTarget = tutorialProfile.targets.timelyReads;
+export const tutorialReplyDeadlineMs = tutorialProfile.deadlineMs;
 export interface TutorialAudienceCheck {
 	onTimePercent: number | null;
 	freshAuthorReplies: number;
 }
-const normalLoad = 26;
+const normalLoad = tutorialProfile.traffic.readsPerSecond();
 const databaseLoad = 76;
 const appLoad = 116;
 
@@ -132,8 +133,8 @@ export class Tutorial {
 				default: return appLoad;
 			}
 		},
-		hot: 0.9,
-		authorEvery: 4,
+		hot: tutorialProfile.traffic.hot,
+		authorEvery: tutorialProfile.traffic.authorEvery,
 	};
 
 	get guided() {

@@ -1,7 +1,11 @@
-import { reserveService } from './machine-service';
-import { WebRequests, type WebEvent, type Hop, type CacheItems, type WriteReceipt } from './web-requests';
+import { buildReadiness, buildSignature } from './build-readiness';
+import { busyLanes, queuedTasks, reserveService, setLanes } from './machine-service';
+import { DatabaseWindow, type DatabaseActivity } from './database-window';
+import { WebRequests, type WebEvent, type Hop, type CacheItems, type CacheMeter, type WriteReceipt, type WriteBuffer, type BufferedWrite } from './web-requests';
 import { RequestLinks } from './request-links';
 import { createWorld } from '../game/world';
+import { Traffic } from '../game/traffic';
+import { SecondSlices } from '../game/second-slices';
 import { audienceRow, newService, RecentAudience, restoreService, sampleService, serviceHealth, type ServiceRecord } from './service';
 import { Records, newStorage } from './records';
 import { eligibleSurgeTargets, faultOnsets, surgeLength, Surges, type ForecastFault } from './surges';
@@ -10,9 +14,11 @@ import { AvailabilityMonitor, MonitorTransitions, type RunEvent } from '../measu
 import { inWindow } from './incidents';
 import { Connections } from './connections';
 import type { PublicIngress } from './public-ingress';
-import { serviceCapacity, hourly, type Board, type Machine, type Offer } from './topology';
+import { isPooler, serviceCapacity, hourly, type Board, type Machine, type Offer } from './topology';
 import { rate, type Trace, type Entry } from './workload';
 import { cacheIsLive } from './cache-policy';
+import { CacheWindow, type CacheReading } from './cache-window';
+import { appPoolSize, appPoolWaitMs, connectionEfficiency, ConnectionPool, coresPerLevel, defaultMaxConnections, defaultPooler, efficientConnectionsPerLevel, type ConnectionReading } from './connection-pool';
 const maxQueueWaitMs = 2000;
 
 type Scheduled = WebEvent
@@ -22,10 +28,13 @@ type Scheduled = WebEvent
 
 interface Runtime {
 	free: number;
+	/** A database's cores, when each is next free. Other machines run one task at a time on `free`. */
+	lanes?: number[];
 	processed: number;
 	arrivals: number;
 	incoming: number;
 	rejections?: { second: number; count: number };
+	refusals?: { second: number; count: number };
 	cache: CacheItems;
 	forwarded: number;
 }
@@ -50,6 +59,10 @@ export class Factory {
 		view: states => states.size,
 	}, seed); }
 	get time() { return Math.floor(this.world.timeMs / 1000); }
+	/** The simulated clock in milliseconds. It can stand inside a second while the floor plays slowly. */
+	get now() { return this.world.timeMs; }
+	/** True between seconds, the only moments a checkpoint can be taken. */
+	get settled() { return this.seconds.settled; }
 	get arrivals() { return this.world.nextId - 1; }
 	reads = 0;
 	onTime = 0;
@@ -115,17 +128,45 @@ export class Factory {
 	worst: Trace | null = null;
 	lastAuthor: Trace | null = null;
 	lastCacheHit: Trace | null = null;
+	coldRead: Trace | null = null;
+	repeatedRead: Trace | null = null;
 	lastStaleRead: Trace | null = null;
 	lastExpiredRead: Trace | null = null;
 	lastDeadlineRead: Trace | null = null;
 	lastSurgeStaleRead: Trace | null = null;
 	history: { rate: number; latency: number | null; success: number; cost: number }[] = [];
-	flow = new Map<string, number>();
-	replyFlow = new Map<string, number>();
-	private pendingReplies = new Map<string, number>();
-	private pendingFlow = new Map<string, number>();
+	/** Every request, reply and background message as it crosses cables and waits at machines. */
+	readonly traffic = new Traffic();
+	/** Messages sent on each cable in the last simulated second. */
+	get flow() { return this.traffic.flow; }
+	/** Replies carried on each cable in the last simulated second. */
+	get replyFlow() { return this.traffic.replyFlow; }
+	/** The second being simulated, while the clock is inside it. */
+	private opened?: { sec: number; count: number; offset: number; event: Factory['incident'] };
+	private openTraffic: 'live' | 'manual' = 'live';
+	private readonly seconds = new SecondSlices({
+		now: () => this.world.timeMs,
+		open: () => this.openSecond(this.openTraffic),
+		advanceBefore: until => {
+			this.world.advanceBefore(until);
+			this.traffic.advance(until);
+		},
+		close: () => this.closeSecond(this.opened!),
+	});
 	private get states() { return this.world.data; }
-	private cacheCounters = new Map<string, { hits: number; misses: number; expired: number; evicted: number }>();
+	private cacheCounters = new Map<string, CacheMeter>();
+	/** Edits each write-behind cache has acknowledged but not yet written to its database. */
+	private writeBuffers = new Map<string, WriteBuffer>();
+	/** Recent reader lookups per cache, for the floor's hit-ratio bar. Visual only, so not persisted. */
+	private cacheWindows = new Map<string, CacheWindow>();
+	/** Connection pools keyed `caller>database`: each app's own pool, or a PgBouncer's server pool. */
+	private pools = new Map<string, ConnectionPool>();
+	/** Backend connections each database holds open, summed over every pool that reaches it. */
+	private dbConnections = new Map<string, number>();
+	/** Recent queries per database, for its inspector readings. Visual only, so not persisted. */
+	private dbWindows = new Map<string, DatabaseWindow>();
+	/** Each database's reading at the busiest second of the surge, so the evidence outlives the run. */
+	private dbPeaks = new Map<string, ConnectionReading>();
 
 	private readonly samples: number[] = [];
 	private recentFailed = 0;
@@ -142,6 +183,7 @@ export class Factory {
 		this.note('SYSTEM', service.phase === 'preparing' ? 'Factory ready for construction.' : 'Factory online.');
 	}
 	checkpoint() {
+		if (this.opened) throw new Error('Checkpoint requires the clock at a whole second');
 		return structuredClone({
 			time: this.time,
 			service: { ...this.service },
@@ -155,6 +197,8 @@ export class Factory {
 			states: [...this.states].map(([id, s]) => ({id, ...s, cache: [...s.cache]})),
 			scheduled: this.world.pendingEvents(),
 			cacheCounters: [...this.cacheCounters],
+			writeBuffers: [...this.writeBuffers].map(([id, buffer]) => [id, [...buffer]] as const),
+			pools: [...this.pools].map(([key, pool]) => [key, pool.save()] as const),
 			telemetry: { events: this.events, traces: this.traces, flow: [...this.flow], replyFlow: [...this.replyFlow],
 				worst: this.worst, lastAuthor: this.lastAuthor, lastCacheHit: this.lastCacheHit,
 				lastSurgeStaleRead: this.lastSurgeStaleRead, incidentExample: this.incidentExample },
@@ -197,6 +241,9 @@ export class Factory {
 		} catch {
 			return;
 		}
+		this.opened = undefined;
+		this.seconds.reset();
+		this.traffic.clear();
 		this.service = restoreService(data.service, data.time > 0);
 		if (data.audience && Object.values(data.audience).every(n => Number.isSafeInteger(n) && n >= 0))
 			this.audience = { ...data.audience };
@@ -211,12 +258,14 @@ export class Factory {
 		}
 		this.receipts = new Map(data.receipts);
 		this.cacheCounters = new Map(data.cacheCounters);
+		this.writeBuffers = new Map((data.writeBuffers ?? []).map(([id, entries]) => [id, new Map(entries)]));
+		this.pools = new Map((data.pools ?? []).map(([key, saved]) => [key, ConnectionPool.restore(saved)]));
+		this.countConnections();
 		if (data.telemetry) {
 			const history = data.telemetry;
 			this.events = history.events.slice(0, 80);
 			this.traces = history.traces.slice(0, 40);
-			this.flow = new Map(history.flow);
-			this.replyFlow = new Map(history.replyFlow);
+			this.traffic.restoreMeters(history.flow, history.replyFlow);
 			this.worst = history.worst;
 			this.lastAuthor = history.lastAuthor;
 			this.lastCacheHit = history.lastCacheHit;
@@ -266,12 +315,7 @@ export class Factory {
 		return s;
 	}
 	queue(n: Machine) {
-		return Math.max(
-			0,
-			Math.ceil(
-				(((this.states.get(n.id)?.free ?? 0) - this.time * 1000) * serviceCapacity(n)) / 1000,
-			) - 1,
-		);
+		return queuedTasks(this.states.get(n.id), serviceCapacity(n), this.world.timeMs);
 	}
 	promote(n: Machine) { return this.records.promote(n); }
 	inspectRouting(n: Machine) {
@@ -301,31 +345,206 @@ export class Factory {
 		}
 		return meter;
 	}
+	/** Reader hits and misses at a cache over the last few seconds, or undefined before its first lookup. */
+	cacheReading(id: string): CacheReading | undefined {
+		return this.cacheWindows.get(id)?.read(this.time);
+	}
 	cacheSnapshot(id: string) {
 		const cache = this.states.get(id)?.cache;
 		let resident = 0;
 		let lastExpiry = 0;
 		for (const item of cache?.values() ?? []) {
-			if (!cacheIsLive(item.expires, this.time * 1000)) continue;
+			if (!cacheIsLive(item.expires, this.world.timeMs)) continue;
 			resident++;
 			lastExpiry = Math.max(lastExpiry, item.expires);
 		}
 		const meter = this.cacheCounters.get(id);
+		const buffer = this.writeBuffers.get(id);
+		let oldestUnwritten: number | null = null;
+		for (const write of buffer?.values() ?? []) oldestUnwritten = Math.min(oldestUnwritten ?? write.since, write.since);
 		return { hits: meter?.hits ?? 0, misses: meter?.misses ?? 0, expired: meter?.expired ?? 0,
-			evicted: meter?.evicted ?? 0, resident, lastExpiry };
+			evicted: meter?.evicted ?? 0, invalidated: meter?.invalidated ?? 0, resident, lastExpiry,
+			unwritten: buffer?.size ?? 0, oldestUnwritten };
+	}
+	private writeBuffer(id: string) {
+		let buffer = this.writeBuffers.get(id);
+		if (!buffer) this.writeBuffers.set(id, buffer = new Map());
+		return buffer;
+	}
+	/** Acknowledged edits that will never reach the database. A loss during a scored surge fails it. */
+	private loseWrites(cache: string, writes: readonly BufferedWrite[]) {
+		if (!writes.length) return;
+		for (const write of writes) if (this.surges.peak(write.since / 1000)) this.surges.counts.lostWrites++;
+		const label = this.graph?.machine(cache)?.label ?? this.board.nodes.find(n => n.id === cache)?.label ?? 'A cache';
+		this.note('INCIDENT', label + ' lost ' + writes.length + (writes.length === 1 ? ' saved edit' : ' saved edits')
+			+ ' it had not written to the database yet.');
+	}
+	/**
+	 * Caches keep their data only in memory. One that is offline, or was removed, restarts empty, and the edits it
+	 * held for write-behind are lost.
+	 */
+	private crashCaches() {
+		for (const n of this.board.nodes) {
+			if (n.kind !== 'cache' || !this.offline(n.id)) continue;
+			if (this.states.get(n.id)?.cache.size || this.writeBuffers.get(n.id)?.size) this.loseWrites(n.id, this.web.crash(n.id));
+		}
+		for (const [id, buffer] of this.writeBuffers) {
+			if (this.graph.machine(id)) continue;
+			this.loseWrites(id, [...buffer.values()]);
+			this.writeBuffers.delete(id);
+		}
 	}
 	private graph!: Connections;
 	private get sharedPublication() {
 		return this.offer.requireFreshReads || this.offer.sharedPublication || this.offer.id === 'blog' || this.offer.id === 'catalog';
 	}
+	/** A database's open connections, pool sizes and the pools' recent pressure, for inspectors and the floor. */
+	connectionReading(id: string): ConnectionReading | undefined {
+		const n = this.graph?.machine(id);
+		if (!n) return undefined;
+		if (isPooler(n)) {
+			let busy = 0, opened = 0, waited = 0, timeouts = 0, size = 0;
+			for (const [key, pool] of this.pools) if (key.startsWith(id + '>')) {
+				busy += pool.inUse(this.world.timeMs); opened += pool.opened; waited += pool.waited; timeouts += pool.timeouts; size += pool.size;
+			}
+			return { opened, busy, limit: size || (n.connections ?? defaultPooler).pool, waited, timeouts };
+		}
+		if (n.kind !== 'primary' && n.kind !== 'replica') return undefined;
+		let busy = 0, waited = 0, timeouts = 0;
+		for (const [key, pool] of this.pools) if (key.endsWith('>' + id)) {
+			busy += pool.inUse(this.world.timeMs); waited += pool.waited; timeouts += pool.timeouts;
+		}
+		const refused = this.states.get(id)?.refusals;
+		return { opened: this.dbConnections.get(id) ?? 0, busy, limit: n.maxConnections ?? defaultMaxConnections, waited, timeouts,
+			refused: refused && refused.second >= this.time - 3 ? refused.count : 0,
+			database: { cores: coresPerLevel * n.level, efficient: efficientConnectionsPerLevel * n.level,
+				activity: this.databaseActivity(n, this.time) } };
+	}
+	/** Each database's reading at the busiest second of the last surge, keyed by machine id. */
+	databasePeaks(): Record<string, ConnectionReading> {
+		return Object.fromEntries(this.dbPeaks);
+	}
+	private databaseActivity(n: Machine, second: number, span = 3): DatabaseActivity {
+		return this.dbWindows.get(n.id)?.read(second, coresPerLevel * n.level, span) ?? { asked: 0, answered: 0, coresBusy: 0, speed: 100 };
+	}
+	private databaseWindow(id: string) {
+		let window = this.dbWindows.get(id);
+		if (!window) this.dbWindows.set(id, window = new DatabaseWindow());
+		return window;
+	}
+	/** Keeps the peak reading and the surge's worst database figures, from the second that just closed. */
+	private recordDatabasePeak(sec: number) {
+		if (!this.surges.peak(sec)) return;
+		const c = this.surges.counts;
+		for (const n of this.board.nodes) {
+			if (n.kind !== 'primary' || !this.dbWindows.has(n.id)) continue;
+			const second = this.databaseActivity(n, sec, 1);
+			c.dbLowestSpeed = Math.min(c.dbLowestSpeed, second.speed);
+			c.dbPeakCoresBusy = Math.max(c.dbPeakCoresBusy, second.coresBusy);
+			if (second.asked >= c.dbPeakAsked) {
+				c.dbPeakAsked = second.asked;
+				c.dbPeakAnswered = second.answered;
+			}
+			// The kept reading is the worst of each figure across the surge, matching the run's metrics.
+			const reading = this.connectionReading(n.id);
+			if (!reading?.database) continue;
+			const kept = this.dbPeaks.get(n.id), worst = kept?.database?.activity;
+			const busiest = !worst || second.asked >= worst.asked;
+			this.dbPeaks.set(n.id, { ...reading, busy: Math.max(reading.busy, kept?.busy ?? 0), opened: Math.max(reading.opened, kept?.opened ?? 0),
+				database: { ...reading.database, peak: true, activity: {
+					asked: busiest ? second.asked : worst.asked,
+					answered: busiest ? second.answered : worst.answered,
+					coresBusy: Math.max(second.coresBusy, worst?.coresBusy ?? 0),
+					speed: Math.min(second.speed, worst?.speed ?? 100),
+				} } });
+		}
+	}
+	private connectionPool(via: Machine, db: Machine) {
+		const key = via.id + '>' + db.id;
+		let pool = this.pools.get(key);
+		const shape = isPooler(via) ? via.connections ?? defaultPooler : { pool: appPoolSize * via.level, waitMs: appPoolWaitMs };
+		if (!pool) this.pools.set(key, pool = new ConnectionPool(shape.pool, shape.waitMs));
+		pool.size = shape.pool;
+		pool.waitMs = shape.waitMs;
+		return pool;
+	}
+	/** Backends of database `db` running or queued for a query at `at`, across every pool that reaches it. */
+	private activeConnections(db: string, at: number) {
+		let busy = 0;
+		for (const [key, pool] of this.pools) if (key.endsWith('>' + db)) busy += pool.inUse(at);
+		return busy;
+	}
+	private countConnections() {
+		this.dbConnections.clear();
+		for (const [key, pool] of this.pools) {
+			const db = key.slice(key.indexOf('>') + 1);
+			this.dbConnections.set(db, (this.dbConnections.get(db) ?? 0) + pool.opened);
+		}
+	}
+	/** Closes pools whose caller no longer reaches the database, so their connections stop counting. */
+	private prunePools() {
+		let removed = false;
+		for (const key of this.pools.keys()) {
+			const split = key.indexOf('>');
+			const caller = key.slice(0, split), db = key.slice(split + 1);
+			if (!this.graph.from(caller).some(m => m.id === db)) { this.pools.delete(key); removed = true; }
+		}
+		if (removed) this.countConnections();
+	}
+	private rejectQuery(t: Trace, n: Machine, at: number, failure: string, count: 'connectionRefusals' | 'poolTimeouts') {
+		this.traffic.stay(t, n.id, at, at, at, { rejected: true });
+		if (!t.manual && this.surges.peak(t.start / 1000)) this.surges.counts[count]++;
+		if (count === 'connectionRefusals') {
+			const s = this.state(n.id), second = this.time;
+			if (s.refusals?.second === second) s.refusals.count++;
+			else s.refusals = { second, count: 1 };
+		}
+		t.steps.push({ name: n.label, node: n.id, kind: n.kind, wait: 0, rejected: true });
+		t.failure = failure;
+		return this.finish(t, at, false);
+	}
 	private step(t: Trace, n: Machine, at: number, hop: Hop) {
 		const s = this.state(n.id);
 		s.arrivals++;
-		const slot = reserveService({ processor: s }, at, serviceCapacity(n), t.start + maxQueueWaitMs, n.level, this.incident, n.id);
+		if (isPooler(n)) {
+			// PgBouncer costs its clients only the wait for a server connection, charged at the database.
+			s.processed++;
+			this.traffic.stay(t, n.id, at);
+			t.steps.push({ name: n.label, node: n.id, kind: n.kind, wait: 0, operation: hop.reason });
+			this.world.schedule(at, { kind: 'processed', trace: t, hop });
+			return;
+		}
+		const via = hop.via && (n.kind === 'primary' || n.kind === 'replica') ? this.graph.machine(hop.via) : undefined;
+		const pool = via && this.connectionPool(via, n);
+		const grant = pool ? pool.reserve(at) : undefined;
+		if (pool && via && !grant)
+			return this.rejectQuery(t, n, at, via.label + ' waited too long for a free database connection.', 'poolTimeouts');
+		const opened = this.dbConnections.get(n.id) ?? 0;
+		if (grant && grant.slot < 0) {
+			if (opened >= (n.maxConnections ?? defaultMaxConnections))
+				return this.rejectQuery(t, n, at, n.label + ' refused a new connection: too many clients already.', 'connectionRefusals');
+			this.dbConnections.set(n.id, opened + 1);
+		}
+		if (pool && !t.manual && this.surges.peak(t.start / 1000))
+			this.surges.counts.peakDbConnections = Math.max(this.surges.counts.peakDbConnections, this.dbConnections.get(n.id) ?? 0);
+		const start = grant?.start ?? at;
+		const database = n.kind === 'primary' || n.kind === 'replica';
+		if (database) {
+			const cores = coresPerLevel * n.level;
+			if (s.lanes?.length !== cores) setLanes(s, cores, at);
+			this.databaseWindow(n.id).ask(Math.floor(at / 1000));
+		}
+		const efficiency = pool ? connectionEfficiency(this.activeConnections(n.id, start), n.level) : 1;
+		const speed = serviceCapacity(n) * efficiency;
+		const slot = reserveService({ processor: s }, start, speed, t.start + maxQueueWaitMs, n.level, this.incident, n.id);
+		if (database && typeof slot !== 'string')
+			this.databaseWindow(n.id).serve(Math.floor(slot.start / 1000), slot.end - slot.start, efficiency);
+		if (grant) pool!.commit(grant, typeof slot === 'string' ? start : slot.end);
 		if (typeof slot === 'string') {
 			const second = this.time;
 			if (s.rejections?.second === second) s.rejections.count++;
 			else s.rejections = { second, count: 1 };
+			this.traffic.stay(t, n.id, at, at, at, { rejected: true });
 			t.steps.push({ name: n.label, node: n.id, kind: n.kind, wait: Math.round(Math.max(at, s.free) - at), rejected: true });
 			t.failure = n.label + ' queue is full.';
 			return this.finish(t, at, false);
@@ -340,12 +559,14 @@ export class Factory {
 		) {
 			const failedAt = Math.max(at, fault.start * 1000);
 			if (at < fault.start * 1000) s.free = Math.min(end, failedAt);
+			this.traffic.stay(t, n.id, at, Math.min(begin, failedAt), failedAt);
 			t.steps.push({ name: n.label, node: n.id, kind: n.kind, wait: Math.round(Math.max(0, Math.min(begin, failedAt) - at)), operation: hop.reason });
 			t.failure = n.label + ' was offline during signal loss.';
 			this.world.schedule(failedAt, {kind: 'failed', trace: t});
 			return;
 		}
 		s.processed++;
+		this.traffic.stay(t, n.id, at, begin, end, grant && grant.start > at ? { waitsAt: via!.id } : undefined);
 		t.steps.push({ name: n.label, node: n.id, kind: n.kind, wait: Math.round(begin - at), operation: hop.reason });
 		this.world.schedule(end, { kind: 'processed', trace: t, hop });
 	}
@@ -369,6 +590,7 @@ export class Factory {
 	};
 	private finish(t: Trace, at: number, ok = true) {
 		t.ms = Math.round(at - t.start);
+		this.traffic.end(t.id, at, !ok);
 		if (this.service.phase === 'offline') {
 			ok = false;
 			t.failure = t.committed ? 'Reply lost after commit. Outcome unknown to caller.' : 'Service offline.';
@@ -378,6 +600,11 @@ export class Factory {
 		const wrongDataset = !!t.expectedDataset && t.dataset !== t.expectedDataset;
 		if (t.kind === 'read' && !t.manual && t.ok && t.cacheLookup?.outcome === 'expired') this.lastExpiredRead = t;
 		if (!t.manual) this.workloadReplyObserved?.(t);
+		if (ok && t.kind === 'read' && !t.manual) {
+			if (!this.coldRead && t.cacheLookup?.outcome === 'cold') this.coldRead = t;
+			else if (!this.repeatedRead && t.cacheLookup?.outcome === 'hit' && this.coldRead?.key === t.key)
+				this.repeatedRead = t;
+		}
 		if (t.kind === 'read' && t.stale && !t.manual) {
 			this.lastStaleRead = t;
 			if (this.surges.peak(t.start / 1000)) this.lastSurgeStaleRead = t;
@@ -513,8 +740,8 @@ export class Factory {
 	private sendReplication = (source: string, target: string, at: number) => {
 		const end = this.links.send(source, target, at, at + 5000);
 		if (end !== null) {
-			const cable = source + '>' + target;
-			this.pendingFlow.set(cable, (this.pendingFlow.get(cable) ?? 0) + 1);
+			this.traffic.count(source + '>' + target);
+			this.traffic.leg(this.traffic.background(), source, target, at, end);
 		}
 		return end;
 	};
@@ -561,6 +788,7 @@ export class Factory {
 			t.ingressId = line.id;
 			const ingress = this.graph.machine(line.id);
 			t.steps.push({ name: ingress?.label ?? line.id, node: line.id, kind: ingress?.kind, wait: Math.round(line.arrival - at) });
+			this.traffic.stay(t, line.id, at, line.arrival);
 			this.world.schedule(line.arrival, { kind: 'ingress', trace: t, id: line.id });
 			return;
 		}
@@ -571,7 +799,7 @@ export class Factory {
 	}
 
 	private faultGraph!: Connections;
-	offline(id: string, at = this.time * 1000) {
+	offline(id: string, at = this.world.timeMs) {
 		if (this.ingress?.offline(id, at)) return true;
 		return (
 			this.incident?.kind === 'app-outage' &&
@@ -587,6 +815,10 @@ export class Factory {
 			inWindow(this.incident, this.time * 1000)
 		)
 			return 'Throttled';
+		const refused = this.states.get(id)?.refusals;
+		if (refused && refused.second >= this.time - 1) return 'Refusing connections';
+		const unwritten = this.writeBuffers.get(id)?.size;
+		if (unwritten) return unwritten + (unwritten === 1 ? ' edit' : ' edits') + ' not yet in the database';
 		return '';
 	}
 	defaultHeadline(version: number) {
@@ -603,9 +835,23 @@ export class Factory {
 			this.world.apply({kind:'start', op:kind, key, manual:true, headline:headline?.trim(),
 				token: count === 1 ? token : kind === 'edit' ? 'burst-' + this.arrivals + '-' + i : undefined});
 	}
+	/** Simulates one whole second, finishing the current one when the clock stands inside it. */
 	tick(traffic: 'live' | 'manual' = 'live') {
+		this.advanceTo((this.time + 1) * 1000, traffic);
+	}
+	/**
+	 * Runs the simulation up to `until` ms. A second's arrivals are scheduled when the clock enters it and its
+	 * statistics close when the clock leaves it, so stopping inside a second changes no outcome.
+	 * Returns how many seconds closed.
+	 */
+	advanceTo(until: number, traffic: 'live' | 'manual' = 'live') {
+		this.openTraffic = traffic;
+		return this.seconds.advanceTo(until);
+	}
+	private openSecond(traffic: 'live' | 'manual') {
 		this.surges.activate(this.time, this.board);
 		this.graph = new Connections(this.board);
+		this.prunePools();
 		this.faultGraph = this.incident
 			? new Connections(
 					this.board,
@@ -618,11 +864,12 @@ export class Factory {
 		const event = this.incident;
 		if (event?.target && sec === event.start)
 			this.note('INCIDENT', event.label + (event.kind === 'disk-pressure'
-				? ' entered compaction. Throughput at 25%.'
+				? ' entered compaction. Throughput at 50%.'
 				: ' lost power. In-flight requests can fail.'));
 		const peak = this.surges.peak(sec);
 		const publicTraffic = this.service.phase !== 'preparing' && traffic === 'live';
-		const count = publicTraffic ? (this.workload?.readsPerSecond() ?? rate(sec, this.offer, peak)) : 0;
+		const offset = this.surges.start === null ? -1 : sec - this.surges.start;
+		const count = publicTraffic ? (this.workload?.readsPerSecond() ?? rate(sec, this.offer, peak, offset)) : 0;
 		const hot = this.workload?.hot ?? this.offer.hot;
 		this.surges.sampleCost(sec, this.board, true);
 		for (let i = 0; i < count; i++) {
@@ -630,7 +877,6 @@ export class Factory {
 				key = this.world.random() < hot ? 0 : 1 + Math.floor(this.world.random() * this.offer.keys);
 			this.world.schedule(at, { kind: 'start', op: 'read', key });
 		}
-		const offset = this.surges.start === null ? -1 : sec - this.surges.start;
 		const author = this.workload
 			? publicTraffic && !!this.workload.authorEvery && this.service.elapsed % this.workload.authorEvery === 0
 			: offset === 5 || offset === 20;
@@ -655,21 +901,32 @@ export class Factory {
 				if (trace.committed && trace.ok) this.world.schedule(at + 4, { kind: 'start', op: 'author', key: trace.key,
 					expected: trace.version, dataset: trace.dataset, manual: trace.manual, probeAt: trace.probeAt, audienceAt: trace.start });
 			},
-			sent: key => this.pendingFlow.set(key, (this.pendingFlow.get(key) ?? 0) + 1),
-			replied: link => {
-				const key = link.from + '>' + link.to;
-				this.pendingReplies.set(key, (this.pendingReplies.get(key) ?? 0) + 1);
-			},
-			lookup: (trace, hit) => {
-				if (trace.manual || trace.kind !== 'read') return;
+			traffic: this.traffic,
+			sent: key => this.traffic.count(key),
+			replied: link => this.traffic.countReply(link.from + '>' + link.to),
+			lookup: (trace, hit, cache, at) => {
+				if (trace.kind !== 'read') return;
+				let window = this.cacheWindows.get(cache);
+				if (!window) this.cacheWindows.set(cache, window = new CacheWindow());
+				window.record(Math.floor(at / 1000), hit);
+				if (trace.manual) return;
 				if (hit) this.lastCacheHit = trace;
 				else if (this.surges.peak(trace.start / 1000)) this.surges.counts.cacheMisses++;
 			},
 			commit: (trace, replay) => this.note('WRITE', replay ? 'Returned the original commit.' : 'Author saved record v' + trace.version + '.', trace),
+			writeBuffer: id => this.writeBuffer(id),
+			invalidated: (_, at) => { if (this.surges.peak(at / 1000)) this.surges.counts.invalidations++; },
+			lost: (cache, writes) => this.loseWrites(cache, writes),
 		});
 		this.advanceRecords(sec * 1000);
+		this.crashCaches();
+		this.web.flushDue(sec * 1000);
 
-		this.world.advanceBefore((sec + 1) * 1000);
+		this.opened = { sec, count, offset, event };
+	}
+	private closeSecond({ sec, count, offset, event }: NonNullable<Factory['opened']>) {
+		this.opened = undefined;
+		this.recordDatabasePeak(sec);
 		this.recentAudience.advance(this.time);
 		if (event?.target && this.time === event.end)
 			this.note('RECOVERY', event.label + ' returned to full service.');
@@ -711,21 +968,19 @@ export class Factory {
 		this.samples.length = 0;
 		this.recentFailed = 0;
 		this.recentDone = 0;
-		const previousReplies = this.replyFlow;
-		previousReplies.clear();
-		this.replyFlow = this.pendingReplies;
-		this.pendingReplies = previousReplies;
-		const previousFlow = this.flow;
-		previousFlow.clear();
-		this.flow = this.pendingFlow;
-		this.pendingFlow = previousFlow;
+		this.traffic.roll();
 		if (sec % 8 === 0) this.note('TRAFFIC', count + ' requests/s entering the network.');
 	}
 }
 
 const forecastSurgeStart = 5;
-/** Yield the running simulator so a player can watch the same trial used for scoring. */
-export function* measureFactory(board: Board, offer: Offer, seed: number, fault?: ForecastFault) {
+/**
+ * Yield the running simulator so a player can watch the same trial used for scoring. Each yield advances
+ * `sliceMs`; the per-second journal is read only when a second closes, so the slice changes no outcome.
+ */
+export function* measureFactory(board: Board, offer: Offer, seed: number, fault?: ForecastFault, sliceMs = 1000) {
+	const design = buildSignature(board);
+	const readiness = buildReadiness(board);
 	const factory = new Factory(board, offer, seed);
 	factory.surges.schedule(forecastSurgeStart, board, offer, seed, fault);
 	const primary = board.nodes.find((node) => node.kind === 'primary');
@@ -737,7 +992,10 @@ export function* measureFactory(board: Board, offer: Offer, seed: number, fault?
 	const apps = board.nodes.filter(node => node.kind === 'app');
 	let peakAppQueue = 0;
 	while (!factory.surges.last) {
-		factory.tick();
+		if (!factory.advanceTo(factory.now + sliceMs)) {
+			yield factory;
+			continue;
+		}
 		const fresh: RunEvent[] = [];
 		for (const entry of factory.events) {
 			if (entry === previous) break;
@@ -767,14 +1025,19 @@ export function* measureFactory(board: Board, offer: Offer, seed: number, fault?
 		journal: [...journal, { at: factory.time, kind: 'result' as const, label: factory.surges.last.passed ? 'Goals met' : 'Goals missed',
 			detail: factory.surges.last.missed.join(' · ') || 'All measured promises met.' }],
 		result: factory.surges.last,
+		design, readiness,
 		cost: hourly(board),
 		database,
 		peakAppQueue,
 		slowest: factory.worst,
 		author: factory.lastAuthor,
 		cacheHit: factory.lastCacheHit,
+		coldRead: factory.coldRead,
+		repeatedRead: factory.repeatedRead,
 		staleRead: factory.lastSurgeStaleRead,
 		incidentExample: factory.incidentExample,
+		/** Each database's reading at the surge's busiest second, keyed by machine id, for inspectors after the run. */
+		databasePeaks: factory.databasePeaks(),
 	};
 }
 

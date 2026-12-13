@@ -1,8 +1,10 @@
+import { diskPressureSlowdown } from './incidents';
 import { reserveService, type WorkerBudget } from './machine-service';
+import type { Traffic } from '../game/traffic';
 import { SimulationWorld, type WorldEvent } from '../game/world';
 import { defaultCachePolicy } from './cache-policy';
 import { storageRecovery } from './components/storage-recovery';
-import { WebRequests, type WebEvent, type Hop, type CacheItems, type CacheMeter } from './web-requests';
+import { WebRequests, type WebEvent, type Hop, type CacheItems, type CacheMeter, type WriteBuffer, type BufferedWrite } from './web-requests';
 import { RequestLinks, type RequestLink } from './request-links';
 import { Connections } from './connections';
 import { machines, serviceCapacity, type Board, type Machine } from './topology';
@@ -33,6 +35,10 @@ export interface RecordCopy {
 export interface NetworkMemory {
 	caches: Record<string, RecordCopy[]>;
 	pools: Record<string, DatabasePool>;
+	/** Edits each write-behind cache has acknowledged and not yet written. */
+	unwritten?: Record<string, BufferedWrite[]>;
+	/** Acknowledged edits lost with a cache before they reached the database. */
+	lostWrites?: number;
 	wires: Record<string, RequestLink>;
 	storage?: StorageState;
 	scheduled?: WorldEvent<NetworkEvent | LegacyEvent>[];
@@ -63,6 +69,7 @@ export class NetworkSecond {
 	private readonly web: WebRequests;
 	private readonly cacheItems = new Map<string, CacheItems>();
 	private readonly meters = new Map<string, CacheMeter>();
+	private readonly buffers = new Map<string, WriteBuffer>();
 	private records: Records;
 	private readonly world: SimulationWorld<NetworkMemory, NetworkEvent | LegacyEvent, Trace | undefined>;
 	private online = true;
@@ -78,6 +85,7 @@ export class NetworkSecond {
 		private routes = new Connections(board, incident),
 		private responseTiming?: TimingHistogram,
 		private faultWindow?: { start: number; end: number; replies: number; lateReplies?: number },
+		private readonly traffic?: Traffic,
 	) {
 		this.world = new SimulationWorld({
 			initial: () => memory,
@@ -98,7 +106,7 @@ export class NetworkSecond {
 		}
 		this.links = new RequestLinks(board, memory.wires, (time + 1) * 1000);
 		this.web = new WebRequests({
-			board, graph: routes, links: this.links, records: this.records, receipts: new Map(),
+			board, graph: routes, links: this.links, records: this.records, receipts: new Map(), traffic,
 			sharedPublication: false, route: () => routes,
 			cursor: id => {
 				const cursor = this.forwardedByNode[id] ?? 0;
@@ -118,8 +126,20 @@ export class NetworkSecond {
 			schedule: (at, e) => this.world.schedule(at, e),
 			finish: (trace, at, ok) => this.finish(trace, at, ok),
 			lookup: (trace, hit) => { trace.steps.at(-1)!.operation = hit ? 'Cache hit' : 'Cache miss'; },
+			writeBuffer: id => this.writeBuffer(id),
+			lost: (_, writes) => { memory.lostWrites = (memory.lostWrites ?? 0) + writes.length; },
 		});
 		this.advanceReplication(time * 1000);
+		// A cache that is down restarts empty: its copies and any unwritten edits are gone.
+		for (const n of board.nodes) if (n.kind === 'cache' && incident?.target === n.id && incident.kind === 'device-down') {
+			const lost = this.web.crash(n.id).length;
+			if (lost) memory.lostWrites = (memory.lostWrites ?? 0) + lost;
+		}
+		for (const id in memory.unwritten ?? {}) if (!board.nodes.some(n => n.id === id)) {
+			memory.lostWrites = (memory.lostWrites ?? 0) + memory.unwritten![id].length;
+			delete memory.unwritten![id];
+		}
+		this.web.flushDue(time * 1000);
 		this.client = board.nodes.find((n) => n.kind === 'client');
 		for (const n of board.nodes) {
 			if (n.kind === 'cache') {
@@ -135,7 +155,7 @@ export class NetworkSecond {
 			if (incident?.target === n.id) {
 				if (incident.kind === 'storage-restart')
 					cap = storageRecovery(time - incident.start).index ? cap : 0;
-				else if (incident.kind === 'disk-pressure') cap /= 4;
+				else if (incident.kind === 'disk-pressure') cap /= diskPressureSlowdown;
 				else if (incident.kind === 'app-outage' || incident.kind === 'device-down') cap = 0;
 			}
 			this.budgets.set(n.id, { remaining: Math.floor(cap) });
@@ -161,6 +181,14 @@ export class NetworkSecond {
 			for (const [key, item] of items) entries.push({ key: Number(key.slice(key.lastIndexOf('/') + 1)),
 				version: item.record.version, dataset: item.dataset, expires: item.expires / 1000 });
 		}
+		for (const [id, buffer] of this.buffers) (this.memory.unwritten ??= {})[id] = [...buffer.values()];
+	}
+	private writeBuffer(id: string): WriteBuffer {
+		let buffer = this.buffers.get(id);
+		if (buffer) return buffer;
+		buffer = new Map((this.memory.unwritten?.[id] ?? []).map(write => [write.dataset + '/' + write.key, write]));
+		this.buffers.set(id, buffer);
+		return buffer;
 	}
 	finishSecond(online = true) {
 		this.advance((this.time + 1) * 1000, online);
@@ -264,6 +292,9 @@ export class NetworkSecond {
 			!storageRecovery(this.time - incident.start).index ? incident.target : undefined;
 		this.records.advance(at, this.board, incident?.wireId, offlineSource, this.sendReplication);
 	}
-	private sendReplication = (source: string, target: string, at: number) =>
-		this.links.send(source, target, at, at + 5000);
+	private sendReplication = (source: string, target: string, at: number) => {
+		const end = this.links.send(source, target, at, at + 5000);
+		if (end !== null) this.traffic?.leg(this.traffic.background(), source, target, at, end);
+		return end;
+	};
 }

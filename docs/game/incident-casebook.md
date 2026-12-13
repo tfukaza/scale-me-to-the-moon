@@ -1,6 +1,6 @@
 # Incident lab
 
-Open **Contracts → Real-world outage scenarios** or visit `/incidents`. The three historical trials pair interview workloads with operators’ outage reports. **The photo wire** is a fictional compound exercise based on two of those reports. The incident timeline is compressed. The thresholds, budgets, costs, resolver populations and offered loads are game parameters. The alternatives players can buy are hypothetical designs.
+The standalone Incident Lab is temporarily hidden during the workshop review. When standalone levels are enabled, open `/incidents`. The three historical trials pair interview workloads with operators’ outage reports. **The photo wire** is a fictional compound exercise based on two of those reports. The incident timeline is compressed. The thresholds, budgets, costs, resolver populations and offered loads are game parameters. The alternatives players can buy are hypothetical designs.
 
 ## From incident to contract
 

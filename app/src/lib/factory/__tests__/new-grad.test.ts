@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
+import { buildReadiness, buildSignature } from '../build-readiness';
 import { setCacheLifetime } from '../cache-policy';
 import { forecastFactory } from '../engine';
-import { playableOffers } from '../scenario-menu';
+import { scenarioById } from '../scenario-menu';
 import { link, place } from '../topology';
 import { tutorialBoard } from '../tutorial';
 import { RenderFarm } from '../video';
@@ -35,7 +36,7 @@ function build(appLevel: number, databaseLevel: number, ttl?: number, balance = 
 }
 
 function forecast(id: string, board = tutorialBoard()) {
-	return forecastFactory(board, playableOffers.find(offer => offer.id === id)!, 7143);
+	return forecastFactory(board, scenarioById.get(id)!.offer!, 7143);
 }
 
 it('fails each empty web contract and qualifies client-specific builds', () => {
@@ -53,12 +54,35 @@ it('fails each empty web contract and qualifies client-specific builds', () => {
 	expect(forecast('watch-party', build(2, 1, 8)).result.passed).toBe(true);
 	expect(forecast('watch-party', build(1, 1, 8, true)).result.passed).toBe(true);
 
-	const long = forecast('transit-alerts', build(2, 1, 2)).result;
+	const long = forecast('transit-alerts', build(2, 1, 3)).result;
 	const short = forecast('transit-alerts', build(2, 1, 1)).result;
 	expect(long.deadlineScore).toBe(100);
 	expect(long.passed).toBe(false);
 	expect(short.passed).toBe(true);
 	expect(short.metrics!.cacheMisses!).toBeGreaterThan(long.metrics!.cacheMisses!);
+});
+
+it('recognizes a complete round trip through a load balancer and detects changed routes', () => {
+	const board = build(1, 1, 8, true);
+	expect(buildReadiness(board)).toEqual({ ingress: true, ready: true });
+	const signature = buildSignature(board);
+	board.nodes[1].x += 40;
+	expect(buildSignature(board)).toBe(signature);
+	board.links[0][3] = 'block';
+	expect(buildReadiness(board)).toEqual({ ingress: true, ready: false });
+	expect(buildSignature(board)).not.toBe(signature);
+});
+
+it('shows the blog bottlenecks in matched single-change replays', () => {
+	const direct = forecast('blog', build(1, 1));
+	const cached = forecast('blog', build(1, 1, 8));
+	const resized = forecast('blog', build(2, 1));
+	expect(cached.database!.waiting).toBeLessThan(direct.database!.waiting);
+	expect(cached.peakAppQueue).toBeGreaterThan(0);
+	expect(cached.result.passed).toBe(false);
+	expect(resized.peakAppQueue).toBe(0);
+	expect(resized.database!.waiting).toBeGreaterThan(0);
+	expect(resized.result.passed).toBe(false);
 });
 
 it('grades Premiere Night on working connections and every leased worker', () => {

@@ -1,8 +1,14 @@
 <script lang="ts">
+	import { TrafficPlayback, type SlotRow } from './traffic-playback';
+	import type { TrafficView } from '../game/traffic';
+	/** Simulated ms a machine keeps its busy animation after a packet leaves it. */
+	const busyWindowMs = 300;
 	import { cableColors } from './cable-colors';
+	import { cablesUnder, dropSummary, linksAfterDrop, type CableDrop } from './cable-drop';
 	import { cableDropTarget } from './cable-target';
 	import OrbitalTraffic from '$lib/factory/OrbitalTraffic.svelte';
 	import type { ServiceArt } from './service-art';
+	import type { CacheReading } from './cache-window';
 	import { publishingArt, stackLabel, stackNames } from './stack-art';
 	import { machineSprite } from '$lib/factory/machine-sprites';
 	import { onMount, tick, untrack } from 'svelte';
@@ -27,7 +33,7 @@
 		cableDirection,
 		fiberConnection,
 		fiberMount,
-		footprintRadius, footprintOccupied, nearestOpenTile,
+		footprintRadius, footprintOccupied, nearestOpenTile, machineRadius,
 		deckBounds,
 		extensionLength,
 
@@ -45,32 +51,44 @@
 			const width = Math.abs(a.x - b.x), rise = Math.abs(a.y - b.y);
 			const upper: string[] = [], lower: string[] = [], strokeUpper: string[] = [], strokeLower: string[] = [];
 			const inset = (thickness - 10) / 2;
+			// The steps are mirrored here, because a flipped element would trap its two layers in one stacking order.
+			const rising = (b.x - a.x) * (b.y - a.y) < 0;
+			const at = (x: number) => (rising ? width - x : x) + 'px ';
 			for (let x = 0; x < width; x += 2) {
 				const y = 2 * Math.round((x + 1) * rise / width / 2);
 				const end = Math.min(x + 2, width);
-				upper.push(x + 'px ' + y + 'px', end + 'px ' + y + 'px');
-				lower.push(x + 'px ' + (y + thickness) + 'px', end + 'px ' + (y + thickness) + 'px');
-				strokeUpper.push(x + 'px ' + (y + inset) + 'px', end + 'px ' + (y + inset) + 'px');
-				strokeLower.push(x + 'px ' + (y + inset + 10) + 'px', end + 'px ' + (y + inset + 10) + 'px');
+				upper.push(at(x) + y + 'px', at(end) + y + 'px');
+				lower.push(at(x) + (y + thickness) + 'px', at(end) + (y + thickness) + 'px');
+				strokeUpper.push(at(x) + (y + inset) + 'px', at(end) + (y + inset) + 'px');
+				strokeLower.push(at(x) + (y + inset + 10) + 'px', at(end) + (y + inset + 10) + 'px');
 			}
 			return {
 				side, left: Math.min(a.x, b.x), top: Math.min(a.y, b.y) - thickness / 2,
-				width, height: rise + thickness, rising: (b.x - a.x) * (b.y - a.y) < 0,
-				clip: 'polygon(' + upper.concat(lower.reverse()).join(',') + ')',
+				width, height: rise + thickness,
+				band: 'polygon(' + upper.concat(lower.reverse()).join(',') + ')',
 				stroke: 'polygon(' + strokeUpper.concat(strokeLower.reverse()).join(',') + ')',
 			};
 		});
 	}
 	const requestTiles = [0, 1, 2, 3, 4, 5];
+	// The compact fiber head has one jack.
+	const fiberJack: RimPort = { side: 'right', offset: 0 };
 
 	interface MapSimulation {
 		flow: ReadonlyMap<string, number>;
 		replyFlow: ReadonlyMap<string, number>;
+		/** Every packet's crossings and stays. The floor plays it back at `clock`. */
+		traffic?: TrafficView;
+		clock?: { readonly playhead: number; readonly previous: number };
 		queue(node: Machine): number;
 		queueFeedback?(node: Machine): { waiting: number; rejected: number } | undefined;
 		condition(id: string): string;
+		cache?(id: string): CacheReading | undefined;
+		slots?(id: string): readonly SlotRow[] | undefined;
 		lineDown?(id:string):boolean;
 		connectionIssue?(a:string,b:string):string;
+		/** Explains a valid cable that carries no traffic in this design. Unlike an issue it never blocks wiring. */
+		cableNote?(a:string,b:string):string;
 	}
 	let {
 		board,
@@ -78,6 +96,7 @@
 		revision,
 		downLink = null,
 		paused,
+		animatePausedWarnings = false,
 		speed,
 		placing,
 		editable,
@@ -96,15 +115,20 @@
 		suggestion,
 		beginMove,
 		endMove,
+		cableDrop, dropOnCable,
 		schematic = false,
 		placePlatform,
-		publishingStack = false, markedPath=[], placingArt, placingLabel, resumeTraffic,
+		publishingStack = false, markedPath=[], placingArt, placingLabel, resumeTraffic, clock,
+		onCameraMove,
 	}: {
 		board: Board;
 		sim: MapSimulation;
+		/** The simulated time to show, when the host paces the floor itself. Defaults to `sim.clock`. */
+		clock?: { readonly playhead: number; readonly previous: number };
 		revision: number;
 		downLink?: string | null;
 		paused: boolean;
+		animatePausedWarnings?: boolean;
 		speed: number;
 		placing: Kind | null;
 		editable: boolean;
@@ -115,7 +139,8 @@
 		showTrafficKey?: boolean;
 		dockCamera?: boolean;
 		inspect: (n: Machine) => void;
-		put: (x: number, y: number) => void;
+		/** `cable` is the one the new machine landed on and can join. */
+		put: (x: number, y: number, cable?: Connection) => void;
 		connect: (a: string, b: string, replace?: Connection, rims?: CableRims) => void;
 		disconnect?: (a: string, b: string) => void;
 		move: (id: string, x: number, y: number) => void;
@@ -126,10 +151,16 @@
 		suggestion?: Point;
 		beginMove?: () => void;
 		endMove?: () => void;
+		/** How the machine being placed, or the placed machine `id`, would join this cable if dropped on it. */
+		cableDrop?: (cable: Connection, id?: string) => CableDrop | undefined;
+		/** A placed machine was let go on a cable it can join. */
+		dropOnCable?: (id: string, cable: Connection) => void;
 		schematic?: boolean;
 		placePlatform?:(point:Point)=>void;
 		resumeTraffic?:()=>void;
 		publishingStack?: boolean; markedPath?:string[]; placingArt?:ServiceArt; placingLabel?:string; showQueueFeedback?: boolean;
+		/** Called when the player pans or zooms the camera (not for automatic framing). */
+		onCameraMove?: () => void;
 	} = $props();
 	const ghostArt = $derived(placingArt ?? (publishingStack && placing ? publishingArt[placing] : undefined));
 	const ghostLabel = $derived(placing && stackLabel(placingLabel ?? machines[placing].name, ghostArt));
@@ -139,11 +170,10 @@
 		cameraHeight = $state(floorSize.height),
 		viewHeight = $state(floorSize.height),
 		center = $state({ x: 530, y: 350 });
-	let hovered = $state(''), focused = $state('');
+	let hovered = $state(''), focused = $state(''), rimHover = $state('');
 	type Grip = { id: string; port: RimPort };
 	let hoverGrip = $state.raw<Grip | null>(null), sourceGrip = $state.raw<Grip | null>(null), targetGrip = $state.raw<Grip | null>(null);
-	let tool = $state<'select' | 'wire'>('select'),
-		origin = $state('');
+	let origin = $state('');
 	let details = $state(false),
 		preview = $state<Point | null>(null);
 	let placementNotice = $state('');
@@ -156,7 +186,9 @@
 	const nodes = $derived.by(() => {
 		revision;
 		const busy = new Set<string>();
-		for (const [from, to] of board.links) {
+		// A machine is busy while a packet is on it or moving to or from it at the playhead.
+		if (sim.traffic) TrafficPlayback.busy(sim.traffic, (clock ?? sim.clock)?.playhead ?? sim.traffic.now, busyWindowMs, busy);
+		else for (const [from, to] of board.links) {
 			const id = from + '>' + to;
 			if ((sim.flow.get(id) ?? 0) > 0 || (sim.replyFlow.get(id) ?? 0) > 0) {
 				busy.add(from);
@@ -183,6 +215,7 @@
 					...project(n),
 					status,
 					queue: showQueueFeedback ? sim.queueFeedback?.(n) : undefined,
+					cache: n.kind === 'cache' ? sim.cache?.(n.id) : undefined,
 					smoking: n.kind !== 'client' && (
 						status === 'Queued' || status === 'Saturated' || status === 'Throttled'
 					),
@@ -216,7 +249,7 @@
 			if (!a || !b || !pts) return [];
 			return [{
 				id, link, jacket: jackets.get(id), fixed:!!a.fixed || !!b.fixed, repliesBlocked: link[3] === 'block', fromLabel: a.label, toLabel: b.label, down: id === downLink || !!sim.lineDown?.(link[2]??''),
-				mismatch: sim.connectionIssue?.(a.id,b.id) ?? (schematic ? '' : cableMismatch(a, b)), pts, length: polylineLength(pts),
+				mismatch: sim.connectionIssue?.(a.id,b.id) ?? (schematic ? '' : cableMismatch(a, b)), note: sim.cableNote?.(a.id,b.id) ?? '', pts, length: polylineLength(pts),
 			}];
 		});
 	});
@@ -235,6 +268,7 @@
 	const scale = $derived(pixels / dpr);
 	let coarsePointer = $state(false);
 	const rimThickness = $derived(Math.max(10, (coarsePointer ? 44 : 24) / scale));
+	const endpointSize = $derived(Math.max(12, (coarsePointer ? 44 : 16) / scale));
 	const machineRims = $derived(rimHandles(footprintRadius('app'), rimThickness));
 	const fiberRims = $derived(rimHandles(footprintRadius('client'), rimThickness));
 	const viewport = $derived(cameraFrame(cameraWidth, cameraHeight, center, scale));
@@ -288,7 +322,10 @@
 	} | null = null;
 	type CableEnd = 'source' | 'destination';
 	type CableEdit = { link: Connection; end: CableEnd; id: string; anchor: Point };
-	let cablePointer: { id: number; x: number; y: number } | null = null;
+	let cablePointer: {
+		id: number; x: number; y: number; touch: boolean; moved: boolean; repeated: boolean; body: boolean;
+		destination?: { id: string; grip: Grip | null };
+	} | null = null;
 	let edgeFrame = 0, lastEdgeTime = 0;
 	let cableEvent: PointerEvent | undefined;
 	function panCable(now: number) {
@@ -307,18 +344,26 @@
 		edgeFrame = requestAnimationFrame(panCable);
 	}
 	function updateCableTip(e: PointerEvent) {
-		const hit = document.elementFromPoint(e.clientX, e.clientY);
+		const stack = document.elementsFromPoint(e.clientX, e.clientY);
+		const hit = stack[0];
 		cableTip = pointer(e);
 		// Ignore UI chrome, but tolerate the gaps between the sprite and its stepped rim.
 		const onBoard = hit && (world.contains(hit) || hit === view.querySelector('.surface'));
+		// The source leans over its neighbors, so look through its own sprite and handles.
+		let direct = '';
+		if (onBoard) for (const element of stack) {
+			if (!element.matches('.machine, .cable-handle')) continue;
+			const id = machineAt(element);
+			if (!id || id === origin) continue;
+			direct = id;
+			break;
+		}
 		const n = onBoard ? cableDropTarget(board.nodes, cableTip, scale, origin, {
-			directId: hit.closest('.machine, .cable-end') ? machineAt(hit) : undefined,
-			guidedTo: guidedConnection?.to, pointerType: e.pointerType,
+			directId: direct || undefined, guidedTo: guidedConnection?.to, pointerType: e.pointerType,
 		}) : undefined;
 		over = n?.id ?? '';
-		const side = machineAt(hit) === over && hit instanceof HTMLElement ? hit.dataset.rim : undefined;
-		const rim = rimSides.find(s => s === side);
-		targetGrip = n ? gripAt(n, cableTip, rim) : null;
+		// Dropping on a visible stretch of rim picks that face. Dropping on the machine lets the cable choose.
+		targetGrip = n && onRim(n, cableTip) && pinsFace(n, e, stack) ? gripAt(n, cableTip) : null;
 	}
 	let cableEdit = $state.raw<CableEdit | null>(null);
 	let pointedCable = $state('');
@@ -326,6 +371,8 @@
 	let cableTip = $state<Point | null>(null);
 	let over = $state('');
 	let suppress = false, movingNode = $state('');
+	// Where a pull on the modem began. The browser ends that drag with a click on the modem, wherever the pointer went.
+	let pulled: { x: number; y: number } | null = null;
 
 	function machineAt(hit: Element | null) {
 		const node = hit?.closest<HTMLElement>('[data-id], [data-cable-node]');
@@ -335,10 +382,63 @@
 	function gripAt(n: Machine, p: Point, side?: RimPort['side']): Grip {
 		return { id: n.id, port: pickRim(n, footprintRadius(n.kind,n.art), p, side) };
 	}
-	function pointGrip(n: Machine, e: PointerEvent, side: RimPort['side']) {
+	// The topmost machine drawn under the pointer, whatever handle lies over it.
+	function spriteAt(e: PointerEvent, stack = document.elementsFromPoint(e.clientX, e.clientY)) {
+		for (const element of stack)
+			if (element.classList.contains('machine') && world.contains(element)) return byId.get(machineAt(element));
+	}
+	// Within the grab band on either side of the footprint edge, in board units.
+	function onRim(n: Machine, p: Point) {
+		const gap = Math.max(Math.abs(p.x - n.x), Math.abs(p.y - n.y)) - footprintRadius(n.kind, n.art);
+		return Math.abs(gap) <= rimThickness / 1.75 + 1;
+	}
+	// A face is pinned by pointing at rim the player can see. The compact fiber head has a single jack,
+	// and a grab through a sprite says which machine, not which face.
+	function pinsFace(n: Machine, e: PointerEvent, stack?: Element[]) {
+		return footprintRadius(n.kind, n.art) >= machineRadius && !spriteAt(e, stack);
+	}
+	function pointGrip(n: Machine, e: PointerEvent) {
 		if (cablePointer || drag) return;
-		const grip = gripAt(n, pointer(e), side);
-		if (hoverGrip?.id !== n.id || hoverGrip.port.side !== side || hoverGrip.port.offset !== grip.port.offset) hoverGrip = grip;
+		rimHover = n.id;
+		const grip = pinsFace(n, e) ? gripAt(n, pointer(e)) : null;
+		if (hoverGrip?.id !== grip?.id || hoverGrip?.port.side !== grip?.port.side || hoverGrip?.port.offset !== grip?.port.offset) hoverGrip = grip;
+	}
+	// Whether a floor point lies under a machine's sprite, by the same hexagon its button is clipped to.
+	function behindSprite(n: Machine, p: Point) {
+		if (footprintRadius(n.kind, n.art) < machineRadius) return false;
+		const at = project(n);
+		const rise = n.cluster?.kind === 'host' ? Math.max(0, podStackHeight(n.cluster.pods) - 28)
+			: machineSprite(n.kind, n.level, n.art ?? (publishingStack ? publishingArt[n.kind] : undefined)).rise;
+		const origin = 60 + rise, height = 85 + rise;
+		const x = (p.x - at.x + 49) / 98, y = p.y - at.y + origin;
+		if (x <= 0 || x >= 1) return false;
+		const top = x < 0.06 ? origin + (0.34 * height - origin) * x / 0.06
+			: x < 0.5 ? 0.34 * height * (0.5 - x) / 0.44
+			: x < 0.94 ? 0.3 * height * (x - 0.5) / 0.44
+			: 0.3 * height + (origin - 0.3 * height) * (x - 0.94) / 0.06;
+		const bottom = height - (height - origin) * Math.abs(x - 0.5) / 0.5;
+		return y > top && y < bottom;
+	}
+	// A cable is picked up by its plug, or where it comes out from behind its own machine.
+	function cableGrab(route: (typeof routes)[number], source: boolean) {
+		const at = (px: number) => interpolatePolyline(route.pts, route.length ? (source ? px : route.length - px) / route.length : 0);
+		const n = byId.get(route.link[source ? 0 : 1]);
+		if (coarsePointer || !n) return at(Math.min(route.length / 3, Math.max(12, 14 / scale)));
+		const reach = Math.min(72, route.length * 0.4);
+		let px = Math.min(3, reach), point = at(px);
+		if (!behindSprite(n, point)) {
+			// Sit back on the plug's body, clear of the rim line, so a new cable can start right beside it.
+			const plug = at(0), lead = at(Math.min(8, route.length));
+			const span = Math.hypot(lead.x - plug.x, lead.y - plug.y);
+			const back = Math.min(5, Math.max(0, endpointSize / 2 - 3.5));
+			return span ? { x: plug.x - (lead.x - plug.x) / span * back, y: plug.y - (lead.y - plug.y) / span * back } : plug;
+		}
+		while (px < reach) {
+			px = Math.min(reach, px + 4);
+			point = at(px);
+			if (!behindSprite(n, point)) return at(Math.min(reach, px + 6));
+		}
+		return point;
 	}
 	// Reveal the closest footprint before the pointer reaches its rim.
 	function nearbyMachine(e: PointerEvent) {
@@ -390,7 +490,66 @@
 		links[index < 0 ? links.length : index] = [from.id, to.id, undefined, undefined, selectedRims()];
 		return { id, direction, paths: cablePaths(links, byId, bounds) };
 	});
+	// A machine carried over the floor, with the cables as they run when it is not in their way.
+	let carried = $state.raw<{ id: string; paths: ReturnType<typeof cablePaths> } | null>(null);
+	function lift(id: string) {
+		const rest = new Map(byId);
+		rest.delete(id);
+		return { id, paths: cablePaths(board.links.filter(([a, b]) => a !== id && b !== id), rest, bounds) };
+	}
+	// Stands in for the machine being placed, which has no id until it lands.
+	const ghostId = 'placing';
+	/** The cable a machine standing on this tile would join. `id` names a placed machine; without it, the one being placed. */
+	function landingAt(tile: Point, id?: string) {
+		const under = id ? carried?.paths : paths;
+		if (!cableDrop || !under) return;
+		for (const key of cablesUnder(under, tile)) {
+			const route = routeById.get(key);
+			const drop = route && !route.fixed ? cableDrop(route.link, id) : undefined;
+			if (route && drop) return { cable: route.link, drop, id: id ?? ghostId, x: tile.x, y: tile.y };
+		}
+	}
+	const routeById = $derived(new Map(routes.map(route => [route.id, route])));
+	const landing = $derived.by(() => {
+		revision;
+		if (!editable) return;
+		if (placing) {
+			const tile = preview ?? suggestedTile;
+			return occupied(tile) ? undefined : landingAt(tile);
+		}
+		const node = carried ? byId.get(carried.id) : undefined;
+		return node ? landingAt(node, node.id) : undefined;
+	});
+	const landingHint = $derived.by(() => {
+		if (!landing) return '';
+		const summary = dropSummary(board, landing.drop, landing.cable);
+		return summary[0].toUpperCase() + summary.slice(1);
+	});
+	// The cables as they will run once the machine in hand is let go. Traffic ticks reuse the routed runs.
+	let landedKey = '', landedPaths: ReturnType<typeof cablePaths>;
+	const landed = $derived.by(() => {
+		if (!landing) return;
+		const { cable, drop, id, x, y } = landing;
+		const stations = placing
+			? new Map(byId).set(id, { id, kind: placing, label: ghostLabel || '', art: ghostArt, level: 1, x, y })
+			: byId;
+		const links = linksAfterDrop(board.links, id, cable, drop);
+		const key = JSON.stringify([geometryKey, id, x, y, cable[0], cable[1], drop]);
+		if (key !== landedKey) { landedPaths = cablePaths(links, stations, bounds); landedKey = key; }
+		const colors = cableColors(landedPaths);
+		return links.flatMap(link => {
+			const wire = link[0] + '>' + link[1], pts = landedPaths.get(wire);
+			if (!pts) return [];
+			const known = routeById.get(wire);
+			return [known ? { ...known, pts, length: polylineLength(pts) } : {
+				id: wire, link, jacket: colors.get(wire), fixed: false, repliesBlocked: false,
+				fromLabel: stations.get(link[0])?.label ?? '', toLabel: stations.get(link[1])?.label ?? '',
+				down: false, mismatch: '', note: '', pts, length: polylineLength(pts),
+			}];
+		});
+	});
 	const visibleRoutes = $derived.by(() => {
+		if (landed) return landed;
 		if (!movingCableId && (!snappedCable || snappedCable.paths === paths)) return routes;
 		return routes.flatMap(route => {
 			if (route.id === movingCableId) return [];
@@ -404,7 +563,7 @@
 		const hoverRoute = snappedCable?.paths.get(snappedCable.id);
 		if (hoverRoute) return hoverRoute;
 		const radius = footprintRadius(from.kind,from.art);
-		const port = sourceGrip?.port ?? pickRim(from, radius, cableTip);
+		const port = sourceGrip?.port ?? (radius < machineRadius ? fiberJack : pickRim(from, radius, cableTip));
 		const fixed = cableEdit ? unproject(cableEdit.anchor) : rimPoint(from, socketRadius(from), port);
 		const tipSide = pickRim(cableTip, radius, fixed).side;
 		return computeSimplePath(fixed, port.side, cableTip, tipSide).map(project);
@@ -417,30 +576,42 @@
 		cableEdit = null;
 		origin = over = '';
 		sourceGrip = targetGrip = hoverGrip = null;
+		rimHover = '';
 		cableTip = null;
 	}
+	$effect(() => {
+		if (origin && (!editable || !wiring || placing || !byId.has(origin))) clearCable();
+	});
 	function prepareCable(from: string, edit: CableEdit | null = null) {
-		if (!wiring || (guidedConnection && from !== guidedConnection.from)) return;
+		if (!editable || !wiring || placing || (guidedConnection && from !== guidedConnection.from)) return false;
 		clearCable();
 		origin = from;
 		cableEdit = edit;
+		return true;
 	}
-	function startCable(e: PointerEvent, from: string, edit?: CableEdit, side?: RimPort['side']) {
+	// `body` marks a press on the machine itself instead of its rim.
+	function startCable(e: PointerEvent, from: string, edit?: CableEdit, body = false) {
 		if (!e.isPrimary || e.button !== 0 || !editable || !wiring || placing || drag || cablePointer) return;
-		if (guidedConnection && from !== guidedConnection.from) return;
-		if (origin && !edit && origin !== from) return;
+		const touch = e.pointerType === 'touch';
+		const destinationTap = touch && !edit && !!origin && origin !== from;
+		const repeated = touch && !edit && origin === from;
+		const n = byId.get(from);
+		if (!n || (!destinationTap && !prepareCable(from, edit))) return;
 		e.preventDefault();
-		prepareCable(from, edit);
-		const n = byId.get(from)!;
-		sourceGrip = gripAt(n, edit ? unproject(edit.anchor) : pointer(e), side);
+		const grip = gripAt(n, edit ? unproject(edit.anchor) : pointer(e));
+		const pinned = !body && pinsFace(n, e);
+		if (!destinationTap && pinned) sourceGrip = grip;
 		if (edit) {
 			const fixed = unproject(edit.anchor);
-			const side = sourceGrip.port.side;
+			const side = grip.port.side;
 			sourceGrip = { id: from, port: edit.link[4]?.[from] ?? {
 				side, offset: side === 'left' || side === 'right' ? fixed.y - n.y : fixed.x - n.x
 			} };
 		}
-		cablePointer = { id: e.pointerId, x: e.clientX, y: e.clientY };
+		cablePointer = {
+			id: e.pointerId, x: e.clientX, y: e.clientY, touch, moved: false, repeated, body,
+			destination: destinationTap ? { id: from, grip: pinned ? grip : null } : undefined,
+		};
 		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
 	}
 	function finishCable(to: string, dropOnFloor = false) {
@@ -464,10 +635,19 @@
 	function down(e: PointerEvent, n?: Machine) {
 		if (!e.isPrimary || e.button !== 0 || drag || cablePointer) return;
 		suppress = false;
-		if (origin && n) return;
+		pulled = null;
+		if (!n) clearCable();
 		if (n?.fixed) return;
-		if (tool === 'wire' && n) return;
-		if (n && (n.kind === 'client' || !editable)) return;
+		if (n?.kind === 'client') {
+			// The modem stays where the fiber lands, so dragging it can only mean pulling a cable.
+			// With another source armed, the click that follows completes that cable instead.
+			if (!origin || origin === n.id) {
+				startCable(e, n.id, undefined, true);
+				if (cablePointer) pulled = { x: e.clientX, y: e.clientY };
+			}
+			return;
+		}
+		if (n && !editable) return;
 		drag = {
 			pointerId: e.pointerId, node: n, px: e.clientX, py: e.clientY,
 			x: n?.x ?? center.x, y: n?.y ?? center.y, start: pointer(e), moved: false, repositioned: false,
@@ -476,7 +656,14 @@
 	}
 
 	function moving(e: PointerEvent) {
+		// The button came up somewhere this page could not see it.
+		if (!e.buttons && (e.pointerId === cablePointer?.id || e.pointerId === drag?.pointerId)) {
+			release(e, false);
+			return;
+		}
 		if (e.pointerId === cablePointer?.id) {
+			cablePointer.moved ||= movedFrom(e, cablePointer.x, cablePointer.y);
+			if (!cablePointer.moved || cablePointer.destination) return;
 			updateCableTip(e);
 			cableEvent = e;
 			if (!edgeFrame) {
@@ -488,8 +675,9 @@
 		if (!drag || drag.pointerId !== e.pointerId) return;
 		const dx = e.clientX - drag.px,
 			dy = e.clientY - drag.py;
-		if (!drag.moved && Math.abs(dx) + Math.abs(dy) > 4) {
+		if (!drag.moved && movedFrom(e, drag.px, drag.py)) {
 			drag.moved = true;
+			clearCable();
 			movingNode = drag.node?.id ?? '';
 		}
 		if (!drag.moved) return;
@@ -502,44 +690,108 @@
 			if (!drag.repositioned) {
 				beginMove?.();
 				drag.repositioned = true;
+				carried = cableDrop ? lift(drag.node.id) : null;
 			}
 			move(drag.node.id, target.x, target.y);
 		} else {
 			center = { x: drag.x - dx / scale, y: drag.y - dy / scale };
+			onCameraMove?.();
+		}
+	}
+	function movedFrom(e: PointerEvent, x: number, y: number) {
+		return Math.abs(e.clientX - x) + Math.abs(e.clientY - y) > 4;
+	}
+	// Sorting the floor by depth moves its elements, and a moved element drops its capture while the button is still held.
+	function retake(e: PointerEvent) {
+		const element = e.target;
+		if (!(element instanceof Element) || !element.isConnected) return false;
+		try {
+			element.setPointerCapture(e.pointerId);
+			return true;
+		} catch {
+			return false;
 		}
 	}
 	function up(e: PointerEvent) {
-		if (cablePointer?.id === e.pointerId) {
-			const moved = Math.abs(e.clientX - cablePointer.x) + Math.abs(e.clientY - cablePointer.y) > 4;
-			if (e.type === 'pointerup' && moved) {
+		// A release clears the gesture before its capture goes, so a capture lost mid-gesture is not a release.
+		const live = e.pointerId === cablePointer?.id || e.pointerId === drag?.pointerId;
+		if (e.type === 'lostpointercapture' && live && retake(e)) return;
+		release(e, e.type === 'pointerup');
+	}
+	function release(e: PointerEvent, completed: boolean) {
+		const cable = cablePointer;
+		if (cable?.id === e.pointerId) {
+			const moved = cable.moved || movedFrom(e, cable.x, cable.y);
+			if (!completed) clearCable();
+			else if (cable.destination) {
+				if (moved) clearCable();
+				else {
+					targetGrip = cable.destination.grip;
+					finishCable(cable.destination.id);
+				}
+			} else if (moved) {
 				updateCableTip(e);
 				const hit = document.elementFromPoint(e.clientX, e.clientY);
 				finishCable(over, hit === view.querySelector('.surface'));
-			} else if (e.type === 'pointerup' && !cableEdit) {
-				// A tap arms this rim. The next tap can finish the cable.
-				cablePointer = null;
-				cableTip = null;
-			} else clearCable();
+			} else if (cable.body) {
+				// A press on the machine that never moved is a click. Leave it to the click handler.
+				clearCable();
+				suppress = cable.repeated;
+			} else {
+				const rerouting = !!cableEdit;
+				// A rim can lie over a sprite. A click there still belongs to the machine drawn under it.
+				const under = rerouting || cable.repeated ? undefined : spriteAt(e);
+				if (cable.touch && !cable.repeated && !rerouting && !under) {
+					// Keep the selected source, without keeping the pointer captured.
+					cablePointer = null;
+					cableTip = null;
+				} else {
+					clearCable();
+					if (under && inspection) inspect(under);
+				}
+			}
 		}
 		if (drag?.pointerId === e.pointerId) {
-			suppress = drag.moved;
-			if (drag.repositioned) endMove?.();
+			suppress = drag.moved || movedFrom(e, drag.px, drag.py) || !completed;
+			if (suppress) clearCable();
+			if (drag.repositioned) {
+				// Letting go on a cable joins it. A gesture the browser took away does not.
+				if (completed && landing && drag.node) dropOnCable?.(drag.node.id, landing.cable);
+				endMove?.();
+			}
 			drag = null;
 			movingNode = '';
+			carried = null;
 		}
 	}
-	export function choose(t: typeof tool) {
+	export function resetTool() {
 		cancel();
 		placementNotice = '';
 		preview = null;
-		tool = t;
 		clearCable();
+	}
+	export function dismissCable() {
+		if (!origin) return false;
+		clearCable();
+		return true;
+	}
+	export function focusCableSource(id: string) {
+		world.querySelector<HTMLButtonElement>('[data-teach="cable:' + CSS.escape(id) + '"]')
+			?.focus({ preventScroll: true });
 	}
 	export const controls = {
 		get source() { return origin; },
 		get cable() { return cableEdit?.id ?? ''; },
+		get placementError() { return placing ? placementNotice : ''; },
+		get toolHint() {
+			if (placing) return 'Place ' + ghostLabel + ' · ' + (landingHint || (platforms ? 'Choose a free tile' : 'Dashed edge extends floor'));
+			if (origin) return snappedCable?.direction ?? (cableEdit
+				? 'Drop on a machine to reroute or on the floor to disconnect'
+				: 'Select a highlighted machine to connect');
+			return '';
+		},
 		get active() {
-			return placing ? 'build' : tool;
+			return placing ? 'build' : 'select';
 		},
 		get details() {
 			return details;
@@ -553,8 +805,8 @@
 		},
 	};
 	export function dismissTool() {
-		if (!placing && tool === 'select' && !origin) return false;
-		choose('select');
+		if (!placing) return dismissCable();
+		resetTool();
 		return true;
 	}
 	export function focusNode(id: string, zoom = false) {
@@ -585,15 +837,27 @@
 			return;
 		}
 		placementNotice = '';
-		put(target.x, target.y);
+		put(target.x, target.y, landingAt(target)?.cable);
 		preview = null;
-		tool = 'select';
-		origin = '';
+		clearCable();
+	}
+	function canConnectTo(id: string) {
+		const node = byId.get(id);
+		const source = byId.get(origin);
+		if (!source || !node || source.id === node.id || node.fixed) return false;
+		if (guidedConnection && guidedConnection.to !== node.id) return false;
+		const [from, to] = cableDirection(reversing ? node : source, reversing ? source : node);
+		return !(sim.connectionIssue?.(from.id, to.id) ?? cableMismatch(from, to));
 	}
 	function clickNode(e: MouseEvent, id: string) {
-		if (suppress) {
+		if (suppress && e.detail !== 0) {
 			suppress = false;
 			return;
+		}
+		if (pulled && e.detail !== 0) {
+			const dragged = Math.abs(e.clientX - pulled.x) + Math.abs(e.clientY - pulled.y) > 4;
+			pulled = null;
+			if (dragged) return;
 		}
 		const n = byId.get(id);
 		if (!n) return;
@@ -605,7 +869,8 @@
 		if (origin) {
 			// Enter and a second tap both complete an armed connection.
 			if (!editable || cablePointer) return;
-			if (origin !== id) finishCable(id);
+			if (origin === id) clearCable();
+			else finishCable(id);
 		} else if (inspection) inspect(n);
 	}
 	const marks = $derived([...markedPath,selected, highlight, origin, over, hovered, focused, movingNode]);
@@ -674,6 +939,7 @@
 		});
 	});
 	function zoomBy(direction: number, pointer = { x: cameraWidth / 2, y: cameraHeight / 2 }) {
+		onCameraMove?.();
 		if (fitBoard || board.bays?.length) {
 			const fit=dpr*Math.min(cameraWidth/frame.width,cameraHeight/frame.height);
 			const next=Math.max(fit,Math.min(maxPixels,pixels*(direction>0?1.5:1/1.5)));
@@ -708,8 +974,8 @@
 		inspect(entrance);
 	}
 	const scene = $derived({
-			nodes,
-			stillTraffic: board.bays?.length ? reduceMotion && !animateAnyway : undefined, ingressId:board.publicIngress?.id, routes: visibleRoutes, flow: sim.flow, replyFlow: sim.replyFlow, paused, speed, frame: sceneView, deck: bounds, platforms, fibers, bays:board.bays, scale,
+			nodes, animatePausedWarnings,
+			stillTraffic: board.bays?.length ? reduceMotion && !animateAnyway : undefined, ingressId:board.publicIngress?.id, routes: visibleRoutes, flow: sim.flow, replyFlow: sim.replyFlow, traffic: sim.traffic, slots: sim.slots ? (id: string) => sim.slots?.(id) : undefined, clock: clock ?? sim.clock, paused, speed, frame: sceneView, deck: bounds, platforms, fibers, bays:board.bays, scale,
 			rim: activeRim, marked: marks, destination: over !== origin ? over : '', highlightCable: highlightedCable,
 			draft: draftCable, extension: placing && !platforms ? extension : undefined,
 			suggestion: placing ? project(suggestedTile) : undefined,
@@ -766,7 +1032,7 @@
 
 {#snippet cableEnd(route: (typeof routes)[number], end: CableEnd)}
 	{@const source = end === 'source'}
-	{@const point = source ? route.pts[0] : route.pts[route.pts.length - 1]}
+	{@const point = cableGrab(route, source)}
 	{@const anchor = source ? route.pts[route.pts.length - 1] : route.pts[0]}
 	{@const fixed = route.link[source ? 1 : 0]}
 	{@const edit = { link: route.link, end, id: route.id, anchor }}
@@ -795,8 +1061,8 @@
 <svelte:window onkeydown={(e)=>{
 		if(!platforms || e.altKey||e.ctrlKey||e.metaKey||document.querySelector('dialog[open]')||(e.target instanceof HTMLElement && e.target.closest('input,select,textarea,aside')))return;
 		const offsets:Record<string,[number,number]>={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]};
-		const offset=offsets[e.key];if(offset){e.preventDefault();center={x:center.x+offset[0]*90/scale,y:center.y+offset[1]*90/scale};}
-	}} onpointermove={moving} onpointerup={up} onpointercancel={up} />
+		const offset=offsets[e.key];if(offset){e.preventDefault();onCameraMove?.();center={x:center.x+offset[0]*90/scale,y:center.y+offset[1]*90/scale};}
+	}} onpointermove={moving} onpointerup={up} onpointercancel={up} onblur={clearCable} />
 <div
 	class="viewport"
 	bind:this={view}
@@ -804,10 +1070,11 @@
 	aria-label="Network construction canvas"
 	style:--label-size={13 / scale + 'px'}
 	style:--label-width={144 / scale + 'px'}
-	style:--endpoint-size={Math.max(16, (coarsePointer ? 44 : 24) / scale) + 'px'}
-	class:panning={tool === 'select' && !placing}
+	style:--endpoint-size={endpointSize + 'px'}
+	class:coarse={coarsePointer}
+	class:panning={!placing}
 	class:placing={!!placing}
-	class:wiring={tool === 'wire' || !!origin}
+	class:wiring={!!origin}
 	onpointermove={(e) => {
 		if (editable && !placing && !drag && !cablePointer) {
 			hovered = machineAt(e.target instanceof Element ? e.target : null)
@@ -833,7 +1100,7 @@
 	></button>
 	<div class="camera" bind:this={camera}>
 		<div class="layer" bind:this={layer} style:width={viewport.width * scale + 'px'} style:height={sceneView.height * scale + 'px'}></div>
-		{#if entrancePin && scale < .65 && !placing && tool === 'select' && !origin}
+		{#if entrancePin && scale < .65 && !placing && !origin}
 			{@const rightSide = entrancePin.x > cameraWidth / 2}
 			<button class="ingress-pin" class:rightSide class:below={entrancePin.y < 50}
 				style:left={entrancePin.x+'px'} style:top={entrancePin.y+'px'}
@@ -852,6 +1119,8 @@
 			{#each nodes as n (n.id)}
 				<button
 					class="machine"
+					class:connect-target={origin && canConnectTo(n.id)}
+					class:pull={n.kind === 'client' && !n.fixed && editable && wiring && !placing && (!guidedConnection || guidedConnection.from === n.id)}
 					data-id={n.id}
 					data-teach={'machine:' + n.id}
 					tabindex={inspection || origin && (!guidedConnection || n.id === guidedConnection.to) ? 0 : -1}
@@ -861,6 +1130,7 @@
 					aria-describedby={[
 						n.status ? 'status-' + n.id : '',
 						n.queue ? 'queue-' + n.id : '',
+						n.cache ? 'cache-' + n.id : '',
 						n.moduleDescription ? 'modules-' + n.id : '',
 					].filter(Boolean).join(' ') || undefined}
 				style:--rise={(n.cluster?.kind === 'host' ? Math.max(0, podStackHeight(n.cluster.pods) - 28) : n.sprite.rise) + 'px'}
@@ -906,6 +1176,16 @@
 							{#if n.queue.rejected}<strong><PixelIcon name="X" size={11} /> {n.queue.rejected} rejected</strong>{/if}
 						</small>
 					{/if}
+					{#if n.cache}
+						{@const lookups = n.cache.hits + n.cache.misses}
+						{@const ratio = lookups ? n.cache.hits / lookups : 0}
+						<!-- Painted on the cache's top face; the square is rotated and squashed into the floor's 2:1 projection. -->
+						<small class="cache-meter" id={'cache-' + n.id} class:idle={!lookups}
+							class:poor={lookups > 0 && ratio < 0.3} class:fair={ratio >= 0.3 && ratio < 0.7}>
+							<i class="cache-face" aria-hidden="true"><i class="cache-bar"><i style:width={ratio * 100 + '%'}></i></i></i>
+							<span class="visually-hidden">{lookups ? Math.round(ratio * 100) + '% cache hits' : 'No cache lookups yet'}</span>
+						</small>
+					{/if}
 					{#if n.moduleDescription}<small id={'modules-' + n.id} hidden>{n.moduleDescription}</small>{/if}
 				</button>
 			{/each}
@@ -914,25 +1194,27 @@
 					{#each (node.sprite.art === 'client' && node.kind === 'client' ? fiberRims : machineRims) as rim, i}
 						{@const side = rim.side}
 						<button class="cable-handle rim-handle"
-							class:revealed={node.id === hovered || node.id === focused || node.id === hoverGrip?.id || node.id === origin || node.id === over}
-							class:rising={rim.rising} style:clip-path={rim.clip} style:--rim-stroke={rim.stroke}
+							class:revealed={node.id === hovered || node.id === focused || node.id === rimHover || node.id === origin || node.id === over || (node.id === highlight && !origin)}
+							class:back={side === 'left' || side === 'top'}
+							style:--rim-band={rim.band} style:--rim-stroke={rim.stroke}
 							data-cable-source={node.id} data-cable-node={node.id} data-rim={side}
 								data-teach={i === 0 ? 'cable:' + node.id : undefined}
 							style:left={Math.round(node.x) + rim.left + 'px'} style:top={Math.round(node.y) + rim.top + 'px'}
 							style:width={rim.width + 'px'} style:height={rim.height + 'px'}
 							tabindex={i ? -1 : 0} aria-label={'Start cable from ' + node.label + ' (' + side + ' rim)'}
-							onpointerenter={(e) => pointGrip(byId.get(node.id)!, e, side)}
-							onpointermove={(e) => pointGrip(byId.get(node.id)!, e, side)}
-							onpointerleave={() => hoverGrip = null}
+							onpointerenter={(e) => pointGrip(byId.get(node.id)!, e)}
+							onpointermove={(e) => pointGrip(byId.get(node.id)!, e)}
+							onpointerleave={() => { hoverGrip = null; rimHover = ''; }}
 							onfocus={(e) => { if (e.currentTarget.matches(':focus-visible')) { hoverGrip = { id: node.id, port: { side, offset: 0 } }; reveal(node); } }}
 							onblur={() => hoverGrip = null}
-							onpointerdown={(e) => startCable(e, node.id, undefined, side)} onlostpointercapture={up}
+							onpointerdown={(e) => startCable(e, node.id)} onlostpointercapture={up}
 							onclick={(e) => {
+								if (e.detail !== 0) return;
 								if (origin && origin !== node.id) {
-									targetGrip = e.detail ? gripAt(byId.get(node.id)!, pointer(e), side) : { id: node.id, port: { side, offset: 0 } };
+									targetGrip = { id: node.id, port: { side, offset: 0 } };
 									finishCable(node.id);
-								} else if (!origin && e.detail === 0) {
-									prepareCable(node.id);
+								} else if (origin) clearCable();
+								else if (prepareCable(node.id)) {
 									sourceGrip = { id: node.id, port: { side, offset: 0 } };
 									const target = guidedConnection?.to;
 									if (target) void tick().then(() => focusNode(target));
@@ -941,14 +1223,17 @@
 						</button>
 					{/each}
 				{/each}
-				{#if disconnect && (!board.bays || scale>=0.65 || tool==='wire')}
+				{#if disconnect && (!board.bays || scale >= 0.65)}
 					{#each routes.filter(r=>!r.fixed) as route (route.id)}
 						{@render cableEnd(route, 'source')}
 						{@render cableEnd(route, 'destination')}
 					{/each}
 				{/if}
 			{/if}
-			{#each visibleRoutes as r}{#if r.down || r.mismatch || r.repliesBlocked}{@const mid = interpolatePolyline(r.pts, 0.5)}<b
+			{#each visibleRoutes as r}{#if r.note && !r.down && !r.mismatch && !r.repliesBlocked}{@const mid = interpolatePolyline(r.pts, 0.5)}<b
+						class="broken idle-cable" style:left={mid.x + 'px'} style:top={mid.y + 'px'}
+						role="img" title={r.note} aria-label={r.note}>∅</b
+					>{/if}{#if r.down || r.mismatch || r.repliesBlocked}{@const mid = interpolatePolyline(r.pts, 0.5)}<b
 						class="broken"
 						class:mismatch={!r.down}
 						style:left={mid.x + 'px'}
@@ -956,6 +1241,12 @@
 						role="img" title={r.down ? 'Failed network link' : r.mismatch || 'Replies blocked from ' + r.toLabel + ' to ' + r.fromLabel}
 						aria-label={r.down ? 'Failed network link' : r.mismatch || 'Replies blocked from ' + r.toLabel + ' to ' + r.fromLabel}>{r.down ? '×' : r.repliesBlocked ? '↩×' : '!'}</b
 					>{/if}{/each}
+			{#if landing}
+				{@const at = project(landing)}
+				{@const held = byId.get(landing.id)}
+				{@const rise = machineSprite(held?.kind ?? placing ?? 'app', held?.level ?? 1, held?.art ?? ghostArt).rise}
+				<div class="join-hint" role="status" style:left={at.x + 'px'} style:top={at.y - 66 - rise + 'px'}>{landingHint}</div>
+			{/if}
 			{#if placing}
 				{@const tile = project(suggestedTile)}
 				<div class="tile-target" data-teach="tile" style:left={tile.x + 'px'} style:top={tile.y + 'px'} aria-hidden="true"></div>
@@ -963,16 +1254,9 @@
 
 		</div>
 	</div>
-	{#if placing || tool === 'wire' || origin}<div class="hint" role="status">
-			{placing
-				? placementNotice || 'Place ' + ghostLabel + (platforms?' · Choose a free tile':' · Dashed edge extends floor')
-				: origin
-					? snappedCable?.direction ?? (cableEdit ? 'Drop on a machine to reroute or on the floor to disconnect' : 'Drop on a machine or its rim to connect')
-					: 'Drag from a machine rim to connect a cable'}
-			<button aria-label="Cancel tool" onclick={() => choose('select')}><PixelIcon name="X" size={14} /></button>
-		</div>{/if}
-	<div class="zoom">
-		{#if !placing && tool !== 'wire' && !origin}{#if board.bays?.length && paused && resumeTraffic}
+
+	<div class="zoom" data-floor-legend>
+		{#if !placing && !origin}{#if board.bays?.length && paused && resumeTraffic}
 			<button class="traffic-action" onclick={resumeTraffic}>▶ Resume traffic</button>
 			{:else if board.bays?.length && reduceMotion}
 			<button class="traffic-action" aria-pressed={animateAnyway} onclick={()=>animateAnyway=!animateAnyway}>Animate dots</button>
@@ -982,6 +1266,7 @@
 </div>
 
 <style>
+	.machine.connect-target { outline: 2px dashed var(--lunar-accent, #e9be87); outline-offset: 2px; }
 	.ingress-pin {
 		position:absolute; z-index:4; pointer-events:auto; cursor:pointer;
 		display:flex; align-items:center; padding:0 0 0 18px; min-height:44px;
@@ -1043,7 +1328,7 @@
 	.machine {
 		--sprite-origin: calc(60px + var(--rise));
 		position: absolute;
-		z-index: 2;
+		z-index: 4;
 		pointer-events: none;
 		width: 98px;
 		height: calc(85px + var(--rise));
@@ -1062,6 +1347,7 @@
 	}
 	.placing .machine::before { pointer-events: none; }
 	.machine { cursor: pointer; }
+	.machine.pull { cursor: crosshair; }
 	.panning .machine:active { cursor: grabbing; }
 	.machine:disabled {
 		opacity: 1;
@@ -1138,6 +1424,54 @@
 		opacity: 0; transform: translateY(-5px); }
 	.request-tiles i.filled { opacity: 1; transform: none; }
 	.queue-feedback.animated .request-tiles i { transition: opacity 180ms ease-out, transform 180ms ease-out; }
+	/*
+	 * Hit ratio over the last few seconds, painted on the cache's top face. The face centre sits at
+	 * (48px, 39px) in the machine box for every Redis size, because taller tiers grow below the lid.
+	 */
+	.cache-meter {
+		--hit: #8fd694;
+		position: absolute;
+		left: 48px;
+		top: 39px;
+		width: 0;
+		height: 0;
+		pointer-events: none;
+	}
+	.cache-meter.fair { --hit: #f2c276; }
+	.cache-meter.poor { --hit: #ff9b91; }
+	.cache-face {
+		position: absolute;
+		left: -24px;
+		top: -24px;
+		width: 48px;
+		height: 48px;
+		display: grid;
+		place-items: center;
+		transform: scaleY(0.5) rotate(45deg);
+	}
+	.cache-bar {
+		display: block;
+		width: 38px;
+		height: 9px;
+		background: #3b2624;
+		outline: 1.5px solid #20282b;
+	}
+	.cache-meter.idle .cache-bar { background: #4a4441; }
+	.cache-bar i { display: block; height: 100%; background: var(--hit); transition: width 240ms ease-out; }
+	.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+	.join-hint {
+		position: absolute;
+		z-index: 7;
+		transform: translate(-50%, -100%);
+		white-space: nowrap;
+		background: #232c30;
+		border: 1px solid #ffdc8c;
+		border-radius: 3px;
+		padding: 3px 7px;
+		color: #ffdc8c;
+		font: var(--label-size) var(--body);
+		pointer-events: none;
+	}
 	.tile-target { position:absolute; width:128px; height:76px; transform:translate(-50%,-50%); pointer-events:none; }
 	.cable-handle {
 		position: absolute;
@@ -1153,14 +1487,35 @@
 		cursor: crosshair;
 		touch-action: none;
 	}
+	/* A rim is two layers that stack on their own, so the button itself must not form a stacking context. */
 	.rim-handle {
+		z-index: auto;
 		transform: none;
+		pointer-events: none;
 	}
-	.rim-handle::before { content: ''; position: absolute; inset: 0; clip-path: var(--rim-stroke); }
-	.rim-handle.revealed::before { background: rgb(255 200 113 / 65%); }
-	.rim-handle:hover::before, .rim-handle:focus-visible::before { background: #ffdc8c; }
-	.rim-handle.rising { transform: scaleX(-1); }
-	.cable-end { width:var(--endpoint-size); height:var(--endpoint-size); cursor:grab; }
+	/* The lit line is the focus mark. A ring would box the whole edge. */
+	.rim-handle:focus-visible, .cable-handle.rim-handle:global(.lesson-target) { outline: none; }
+	.rim-handle::before, .rim-handle::after { content: ''; position: absolute; inset: 0; pointer-events: auto; }
+	/* The wide band takes presses on the open floor and leaves the sprites alone. */
+	.rim-handle::before { z-index: 3; clip-path: var(--rim-band); }
+	/* The drawn line stays within reach where a sprite stands in front of it. */
+	.rim-handle::after { z-index: 5; clip-path: var(--rim-stroke); }
+	/* A fingertip is wider than the line, so on touch the sprite keeps the press. */
+	.coarse .rim-handle::after { z-index: 3; }
+	.rim-handle.revealed::after { background: rgb(255 200 113 / 65%); }
+	/* The far edges run behind the machine, so they show through it faintly. */
+	.rim-handle.back.revealed::after { background: rgb(255 200 113 / 26%); }
+	.rim-handle:hover::after, .rim-handle:focus-visible::after { background: #ffdc8c; }
+	.cable-end { z-index: 6; width:var(--endpoint-size); height:var(--endpoint-size); cursor:grab; }
+	.coarse .cable-end { z-index: 3; }
+	.cable-end.raised::after {
+		content: '';
+		width: 8px;
+		height: 8px;
+		border: 1px solid var(--lunar-sand);
+		background: var(--lunar-inset);
+		pointer-events: none;
+	}
 	.cable-handle:active { cursor: grabbing; }
 
 	.panning .surface {
@@ -1174,8 +1529,7 @@
 	.placing .machine {
 		pointer-events: none;
 	}
-	.zoom,
-	.hint {
+	.zoom {
 		position: absolute;
 		display: flex;
 		align-items: center;
@@ -1190,8 +1544,7 @@
 		bottom: calc(var(--dock-clearance, 95px) + 5px);
 	}
 	.zoom:not(:has(*)) { display: none; }
-	.zoom button,
-	.hint button {
+	.zoom button {
 		display: grid;
 		place-items: center;
 		width: 30px;
@@ -1200,25 +1553,6 @@
 		color: #c1ccc3;
 	}
 	.zoom .traffic-action { width:auto; padding:0 7px; font:600 11px var(--mono); color:#d0ebbf; }
-	.hint {
-		bottom: calc(var(--dock-clearance, 95px) + 5px);
-		left: 50%;
-		transform: translateX(-50%);
-		white-space: nowrap;
-		padding-left: 10px;
-		color: #f6c596;
-		font: 12px var(--mono);
-	}
-	@media (max-width: 700px) {
-		.hint {
-			left: var(--hud-gap);
-			right: calc(var(--hud-gap) + 105px);
-			width: fit-content;
-			max-width: calc(100% - 135px);
-			transform: none;
-			white-space: normal;
-		}
-	}
 	.broken {
 		position: absolute;
 		z-index: 2;
@@ -1234,4 +1568,5 @@
 			17px 100%, 3px 100%, 3px 17px, 0 17px, 0 3px, 3px 3px);
 	}
 	.broken.mismatch { background: #805a2e; }
+	.broken.idle-cable { background: #4a5458; }
 </style>

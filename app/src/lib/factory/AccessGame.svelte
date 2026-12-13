@@ -42,7 +42,7 @@
 	let hasSavedResults = $state(false);
 	const scene = $derived.by(() => {
 		revision;
-		return { flow: session.flow, replyFlow: session.replyFlow, queue: () => 0, condition: () => '' };
+		return { flow: session.flow, replyFlow: session.replyFlow, traffic: session.traffic, queue: () => 0, condition: () => '' };
 	});
 	const marketProfiles = $derived(frame.market?.profiles.map(({ label, latest, offered, correct }) => ({ label,
 		detail: latest ? correct + '/' + offered + ' correct · ' + latest.resourceLabel + ' · expected ' +
@@ -189,12 +189,9 @@
 		/>
 		{#if frame.done && frame.trialPassed}{#key card}<ResultConfetti small={!frame.passed} />{/key}{/if}
 		{#if active}<GameWindow open inspection={active !== 'Results'}
-			title={active === 'Results' ? 'Result' : active} subtitle={scenario.name} icon="Scan"
+			title={active === 'Results' ? 'Result' : active} titleHelp={active === 'Access policy' ? scenario.description : undefined} subtitle={scenario.name} icon="Scan"
 			result={active === 'Results'} dismiss={() => { active = ''; selected = ''; }}>
 		<aside class="panel access-panel" aria-label={active} data-window-content>
-			<header class="panel-title access-title">
-				<h1>{scenario.name}</h1>
-			</header>
 			<PracticeTraffic roles={session.roles} send={(role,count) => new AccessSession(scenario, rules).testTraffic(role,count)} />
 			<div class="access-body">
 				{#if frame.market}
@@ -208,8 +205,7 @@
 					</section>
 				{/if}
 				{#if active === 'Access policy'}
-					<h2>Access policy</h2>
-					<p>{scenario.description}</p>
+
 					<label>
 						Read rule
 						<select aria-label="Read rule" data-teach="rule:read" value={rules.read} onchange={(event) => {
@@ -314,15 +310,13 @@
 		border: 1px solid var(--lunar-rim);
 		color: var(--ink);
 	}
-	.access-title { padding: 10px 14px; }
-	.access-body { padding: 12px 14px; }
+	.access-body { padding: 4px 0; }
 	.stalls { display:grid; gap:5px; margin-bottom:12px; }
 	.prices { display:flex; flex-wrap:wrap; gap:5px; }
 	.prices b { padding:4px; font:11px var(--mono); border:1px solid var(--lunar-rim); }
 	.prices .changed { animation: price-change .45s steps(3,end); }
 	@keyframes price-change { from { background:var(--orange,#a27249); color:var(--base,#151515); } }
 	@media (prefers-reduced-motion:reduce) { .prices .changed { animation:none; } }
-	h1 { margin: 0; font: 600 17px var(--body); }
 	h2 { margin: 0 0 8px; font: 600 15px var(--body); }
 	p { margin: 0 0 10px; font: 13px/1.5 var(--body); color: var(--muted); }
 	label, dl div { display: flex; justify-content: space-between; gap: 10px; align-items: center; }

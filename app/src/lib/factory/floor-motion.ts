@@ -30,7 +30,15 @@ export class FloorMotion {
 	private previous?: readonly FloorNode[];
 	private generation = 0;
 	private settling = false;
+	private sweeping = false;
+	private hasWarning = false;
+	private lastStill?: boolean;
 	get transitioning() { return this.settling || this.bursts.length > 0; }
+
+	needsFrame(still: boolean, paused: boolean, animatePausedWarnings = false) {
+		return this.lastStill !== still || this.transitioning || this.sweeping ||
+			(!still && (!paused || (animatePausedWarnings && this.hasWarning)));
+	}
 
 	private restack(pose: Pose, now: number, animate: boolean) {
 		const cluster = pose.node.cluster;
@@ -57,10 +65,13 @@ export class FloorMotion {
 		}
 	}
 
-	update(nodes: readonly FloorNode[], now: number, clock: number, still: boolean) {
+	update(nodes: readonly FloorNode[], now: number, clock: number, still: boolean, warningClock = clock) {
+		this.lastStill = still;
 		if (nodes !== this.previous) {
 			this.generation++;
+			this.hasWarning = false;
 			for (const node of nodes) {
+				this.hasWarning ||= !!node.smoking;
 				const existing = this.poses.get(node.id);
 				if (existing) {
 					if (!still && existing.node.cluster?.kind === 'socket' && node.cluster?.kind === 'host') {
@@ -90,6 +101,8 @@ export class FloorMotion {
 		let kept = 0;
 		for (const burst of this.bursts)
 			if (!still && now - burst.start < 480) this.bursts[kept++] = burst;
+		// Dust that just ended is still on the canvas. Ask for one more frame to clear it.
+		this.sweeping = kept < this.bursts.length;
 		this.bursts.length = kept;
 		this.settling = false;
 		for (const pose of this.poses.values()) {
@@ -105,7 +118,7 @@ export class FloorMotion {
 						: position.target - 2 * Math.sin(Math.PI * (age - 240) / 100);
 				}
 			}
-			const t = clock + pose.seed;
+			const t = (pose.node.smoking ? warningClock : clock) + pose.seed;
 			const age = now - pose.placed;
 			const state = pose.node.smoking ? 2 : pose.node.active ? 1 : 0;
 			const interval = state === 2 ? 85 : state === 1 ? 135 : 390;
@@ -121,7 +134,7 @@ export class FloorMotion {
 	paint(now: number, chip: PaintChip) {
 		for (const burst of this.bursts) {
 			const t = (now - burst.start) / 480;
-			if (t < 0) continue;
+			if (t < 0 || t >= 1) continue;
 			for (let i = 0; i < 10; i++) {
 				const side = i % 2 ? 1 : -1;
 				const spread = 9 + 5 * (i >> 1);

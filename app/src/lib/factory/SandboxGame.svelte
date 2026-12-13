@@ -1,4 +1,6 @@
 <script lang="ts">
+	import MachineSize from './MachineSize.svelte';
+	import HelpTip from '$lib/ui/HelpTip.svelte';
 	import PracticeTraffic from '$lib/measure/PracticeTraffic.svelte';
 	import { MonitorTransitions, type RunRecorder } from '$lib/measure/run';
 	import { playCue } from '$lib/audio/cues';
@@ -21,7 +23,7 @@
 		setReplyBlock,
 		copyBoard,
 		wireExplanation, fiberInstruction,
-		machines,
+		machines, serviceCapacity,
 		deckBounds, moveMachine,
 		resizeMachine,
 		type Kind,
@@ -98,7 +100,7 @@
 	}
 	async function focusInspector() {
 		await tick();
-		document.querySelector<HTMLButtonElement>('.smallclose')?.focus({ preventScroll: true });
+		document.querySelector<HTMLButtonElement>('dialog.inspection[open] .window-close')?.focus({ preventScroll: true });
 	}
 	function closeInspector() {
 		const id = selected;
@@ -351,6 +353,7 @@
 		paletteOpen = false;
 		placing = placing === k ? null : k;
 		selected = '';
+		if (placing) void tick().then(() => map?.focusPlacement());
 	}
 	function put(x: number, y: number) {
 		if (!placing) return;
@@ -359,7 +362,6 @@
 		placing = null;
 		if (n) {
 			playCue('install');
-			say(n.label + ' installed.');
 		}
 		commit(true);
 		return n;
@@ -377,7 +379,7 @@
 		if (sim.connect(a, b, replace, rims)) {
 			playCue('connect');
 			commit(true);
-			say(wireExplanation(sim.state.board, a, b) || 'Connection installed.');
+			say(wireExplanation(sim.state.board, a, b));
 			return true;
 		} else {
 			checkpoint = previous;
@@ -704,7 +706,7 @@
 	/>
 </svelte:head>
 <div use:pixelDensity class="game-session">
-	<GameShell factoryDock={{ map, result: measuredWave ? () => { measurementResultOpen = true; } : undefined, connect: panel === 'Factory', undo: checkpoint && !running ? undoLayout : undefined, build: panel === 'Factory' ? () => { map?.dismissTool(); selected = ''; paletteOpen = !paletteOpen; } : undefined }} bind:paletteOpen {measure} resumeAfterMeasure notification={msg}
+	<GameShell factoryDock={{ map, result: measuredWave ? () => { measurementResultOpen = true; } : undefined, undo: checkpoint && !running ? undoLayout : undefined, build: panel === 'Factory' ? () => { map?.dismissTool(); selected = ''; paletteOpen = !paletteOpen; } : undefined }} bind:paletteOpen {measure} resumeAfterMeasure notification={msg}
 		mode="Sandbox"
 		title={data.product.name}
 		state={data.service.phase === 'preparing' ? (running ? 'Preparing' : 'Paused') : data.service.phase === 'online' ? 'Live' : 'Offline'}
@@ -747,6 +749,39 @@
 					resetConfirm = false;
 				}}><PixelIcon name="Workflow" size={15} /> World settings</button
 			>
+		{/snippet}
+		{#snippet floorOverlays()}
+			{#if data.event}<section class="fault-banner" data-dock-overlay role="status">
+					<PixelIcon name="Radio" size={17} />
+					<div>
+						<strong>{faultNames[data.event.kind]}</strong><span>
+							{data.event.kind === 'storage-restart' || data.event.kind === 'shard-scaleout'
+								? sim.condition(data.event.target)
+								: data.event.label} · {data.event.end - data.time}s until recovery
+							{#if data.event.link}
+								· {data.capacity.ingressSlots} public slots · {data.capacity.count} click workers{/if}
+						</span>
+					</div>
+					<button
+						class="secondary"
+						onclick={() => {
+							advance(1);
+						}}
+					>
+						Step 1s
+					</button>{#if data.failedWire}<button
+							class="secondary"
+							onclick={() => {
+								const pair = data.event?.link;
+								if (pair)
+									selected =
+										data.board.nodes.find((n) => pair.includes(n.id) && n.kind === 'router')?.id ??
+										pair[0];
+							}}
+						>
+							Inspect link
+						</button>{/if}
+				</section>{/if}
 		{/snippet}
 	</GameShell>
 	<main class="mode-workspace sandbox">
@@ -861,48 +896,21 @@
 					</div>
 				</section>
 			{/if}
-			{#if data.event}<section class="fault-banner" role="status">
-					<PixelIcon name="Radio" size={17} />
-					<div>
-						<strong>{faultNames[data.event.kind]}</strong><span>
-							{data.event.kind === 'storage-restart' || data.event.kind === 'shard-scaleout'
-								? sim.condition(data.event.target)
-								: data.event.label} · {data.event.end - data.time}s until recovery
-							{#if data.event.link}
-								· {data.capacity.ingressSlots} public slots · {data.capacity.count} click workers{/if}
-						</span>
-					</div>
-					<button
-						class="secondary"
-						onclick={() => {
-							advance(1);
-						}}
-					>
-						Step 1s
-					</button>{#if data.failedWire}<button
-							class="secondary"
-							onclick={() => {
-								const pair = data.event?.link;
-								if (pair)
-									selected =
-										data.board.nodes.find((n) => pair.includes(n.id) && n.kind === 'router')?.id ??
-										pair[0];
-							}}
-						>
-							Inspect link
-						</button>{/if}
-				</section>{/if}
 			{#if view === 'Factory'}<div class="yard">
 					<section class="panel map-panel">
-						{#if paletteOpen}<div class="palette">
-								{#each buildKinds as k}<button
+						<GameWindow open={paletteOpen} size="compact" compactHeader title="Build menu" icon="Boxes"
+							dismiss={() => { paletteOpen = false; }}>
+							<div class="build-list">
+								{#each buildKinds as k}<HelpTip text={machines[k].desc}>
+									{#snippet target(helpId)}<button class="build-item" aria-describedby={helpId}
 										class:armed={placing === k}
 										onclick={() => build(k)}
 									>
-										<MachineBadge kind={k} art={publishingArt[k]} />{stackLabel(machines[k].name, publishingArt[k])}
-									</button>{/each}
+										<MachineBadge kind={k} art={publishingArt[k]} />
+										<span><strong>{stackLabel(machines[k].name, publishingArt[k])}</strong><small>${machines[k].price}/hr</small></span>
+									</button>{/snippet}</HelpTip>{/each}
 							</div>
-						{/if}
+							</GameWindow>
 						<MapView publishingStack
 							bind:this={map}
 							{selected}
@@ -928,20 +936,10 @@
 							endMove={() => commit(true)}
 							cancel={() => (placing = null)}
 						/>
-						{#if node}<GameWindow open inspection title="Machine inspector" icon="Scan" dismiss={closeInspector}>
+						{#if node}<GameWindow open inspection title={stackLabel(node.label, node.art ?? publishingArt[node.kind])} icon="Scan"
+							closeLabel="Close inspector" dismiss={closeInspector}>
 <aside data-window-content class="inspector">
-								<div class="panel-title">
-									<MachineBadge kind={node.kind} art={node.art ?? publishingArt[node.kind]} level={node.level} />
-									<h2>{stackLabel(node.label, node.art ?? publishingArt[node.kind])}</h2>
-									<button
-										class="close smallclose"
-										aria-label="Close inspector"
-										onclick={closeInspector}
-									>
-										<PixelIcon name="X" size={15} />
-									</button>
-								</div>
-								<div class="inspect-body">
+								<div class="inspect-body sandbox-inspect-body">
 									<ReplyControls board={data.board} {selected} {sim} {revision} change={blockReplies} />
 									{#if data.routing}
 										<RoutingInspector view={data.routing} promote={() => promote(selected)} change={(field,value) => {
@@ -968,23 +966,13 @@
 											Inspect pool
 										</button>{/if}
 
-									{#if !['counter', 'report'].includes(node.kind)}<div class="resize">
-											<button
-												class="secondary"
-												aria-label="Reduce size"
-												disabled={node.level <= 1}
-												onclick={() => node && resize(node.id, -1)}
-											>
-												−
-											</button><span>Size {node.level}</span><button
-												class="secondary"
-												aria-label="Increase size"
-												disabled={node.level >= 4}
-												onclick={() => node && resize(node.id, 1)}
-											>
-												+
-											</button>
-										</div>{/if}
+									<section data-section>
+										<h3>Capacity &amp; cost</h3>
+										<MachineSize level={node.level} lease={machines[node.kind].price * node.level}
+											capacity={node.kind === 'counter' || node.kind === 'report' ? undefined : serviceCapacity(node)}
+											options={['counter', 'report'].includes(node.kind) ? undefined : [1, 2, 3, 4]}
+											change={level => node && resize(node.id, level - node.level)} />
+									</section>
 									{#each [{ kind: 'router', key: 'independentTransit' as const, label: 'Independent transit · $7/hr' }, { kind: 'counter', key: 'splitRouting' as const, label: 'Split shard routing into two cells · $6/hr' }] as option}
 										{#if node.kind === option.kind}<label class="checkrow">
 												<input
@@ -1020,7 +1008,7 @@
 												oninput={(e) => replicaShare(+e.currentTarget.value)}
 											/>
 										</label>{/if}
-									<details class="machine-details"><summary>Connections</summary>
+									<details data-section class="machine-details"><summary>Connections</summary>
 									{#each data.board.links.filter( (pair) => pair.includes(selected) ) as [a, b, wireId]}<div
 											class="wire-row"
 										>
@@ -1312,7 +1300,7 @@
 							onclick={() => startDrill(drill.key)}>{drill.label}</button>
 					{/each}
 					<a class="secondary" href="/incidents">Incident lab <PixelIcon name="ArrowUpRight" size={14} /></a>
-					<p>Sandbox uses a fresh lookup on each request. The Incident Lab includes cached resolver addresses.</p>
+					<HelpTip label="Incident Lab" text="Sandbox uses a fresh lookup on each request. The Incident Lab includes cached resolver addresses." />
 				</div>
 			</details>
 		{/if}
@@ -1334,6 +1322,9 @@
 </GameWindow>
 
 <style>
+	.sandbox-inspect-body { padding: 0; }
+	.sandbox-inspect-body [data-section] { border-top: 1px solid var(--lunar-edge); padding-block: 6px; }
+	.sandbox-inspect-body h3 { margin: 0 0 4px; font: var(--game-label); }
 	.sandbox .playing,
 	.sandbox .yard,
 	.sandbox .yard .map-panel {
@@ -1350,9 +1341,7 @@
 		border: 0;
 		border-radius: 0;
 	}
-	.sandbox .inspector,
-	.sandbox .palette,
-	.sandbox .fault-banner {
+	.sandbox .inspector {
 		position: absolute;
 		z-index: 4;
 		background: var(--finish), var(--lunar-panel);
@@ -1364,13 +1353,6 @@
 		inset: var(--hud-gap) var(--hud-gap) auto auto;
 		width: 270px;
 		max-height: calc(100% - 204px);
-	}
-	.sandbox .palette {
-		left: 50%;
-		bottom: calc(var(--dock-clearance, 95px) + 6px);
-		transform: translateX(-50%);
-		width: min(340px, 95%);
-		max-height: 35%;
 	}
 	.sandbox .fault-banner {
 		bottom: calc(var(--dock-clearance, 95px) + 48px);
@@ -1467,10 +1449,10 @@
 		background: #382d29;
 		border: 1px solid #805a4e;
 		border-left: 3px solid #e59378;
-		border-radius: 5px;
-		padding: 9px 12px;
+		padding: 6px 8px;
 		color: #edb0a0;
-		margin-bottom: 12px;
+		flex-wrap: wrap;
+		font: var(--game-label);
 	}
 	.fault-banner strong,
 	.fault-banner span {
@@ -1481,9 +1463,8 @@
 		font-size: 12px;
 		margin-top: 3px;
 	}
-	.fault-banner button {
-		margin-left: auto;
-	}
+	.fault-banner > div { flex: 1 1 180px; }
+	.fault-banner button { flex: none; }
 	.down-label {
 		color: #efae9e;
 		font: 9px var(--mono);
@@ -1622,30 +1603,6 @@
 	}
 	.map-panel {
 		height: clamp(385px, 49vh, 550px);
-	}
-	.palette {
-		display: flex;
-		gap: 5px;
-		padding: 6px 12px;
-		background: var(--lunar-panel);
-		border-bottom: 1px solid var(--edge);
-		flex-wrap: wrap;
-	}
-	.palette button {
-		display: flex;
-		align-items: center;
-		gap: 3px;
-		border-radius: 3px;
-		padding: 4px 7px;
-		color: var(--lunar-muted);
-		background: var(--lunar-raised);
-		font-size: 10px;
-		border: 1px solid var(--lunar-track);
-	}
-	.palette button:hover,
-	.palette button.armed {
-		border-color: #af8d6b;
-		color: #f0c39c;
 	}
 	.inspector {
 		top: 44px;
@@ -1870,14 +1827,6 @@
 		}
 		.map-panel {
 			height: auto;
-		}
-		.palette {
-			padding: 5px;
-			gap: 3px;
-		}
-		.palette button {
-			font-size: 9px;
-			padding: 3px 5px;
 		}
 		.wave-name p {
 			font-size: 11px;

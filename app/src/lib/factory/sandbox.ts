@@ -43,10 +43,16 @@ export function featureAt(wave: number, seed: number) {
 	const offset = cycle ? (Math.imul(cycle, 2654435761) ^ seed) >>> 0 : 0;
 	return ((offset % 6) + (cycle % 2 ? 5 : 1) * (wave % 6)) % 6;
 }
+import { Traffic } from '../game/traffic';
+
+/** Upload packets get ids far above the web requests a second allocates. */
+const uploadPackets = 1_000_000;
 export class Sandbox {
 	readonly trial = false;
 	flow = new Map<string, number>();
 	replyFlow = new Map<string, number>();
+	/** Requests, uploads and clicks as they cross the floor. Machines spend a per-second budget, so they have no stays. */
+	readonly traffic = new Traffic();
 	private blocked: Record<string, number> = {};
 	readonly state: Save;
 	private accounting = new ClickLedger();
@@ -527,7 +533,8 @@ export class Sandbox {
 		);
 		const second = totals();
 		let uploadReplies = 0;
-		const net = new NetworkSecond(s.board, s.network, s.time, event, allocation.webByApp, routes, s.waveMeter.timing, s.drillWindow ?? undefined);
+		const net = new NetworkSecond(s.board, s.network, s.time, event, allocation.webByApp, routes, s.waveMeter.timing,
+			s.drillWindow ?? undefined, this.traffic);
 		if (test ? test.role === 'Author' && test.count : phase === 24 || phase === 54) {
 			second.authors = test?.count ?? 1;
 			if (s.service.phase === 'online') for (let i = 0; i < second.authors; i++) net.admit(0,s.time + i,'edit',0);
@@ -560,11 +567,12 @@ export class Sandbox {
 			const deadline = (s.time + 1) * 1000;
 			for (let i = 0; paths.length && i < uploads && s.jobs.length <= 254; i++) {
 				const path = paths[i % paths.length];
-				const arrival = net.links.traverse(path, s.time * 1000, deadline);
+				const record = { traffic: this.traffic, packet: { id: uploadPackets + s.nextUpload + i, kind: 'author' as const } };
+				const arrival = net.links.traverse(path, s.time * 1000, deadline, false, record);
 				if (arrival === null) continue;
 				enqueueUploads(s.jobs, s.nextUpload + i, 1, arrival / 1000);
 				admitted++;
-				if (net.links.traverse(path, arrival, deadline, true) === null) lostAcks++;
+				if (net.links.traverse(path, arrival, deadline, true, record) === null) lostAcks++;
 			}
 			if (lostAcks) this.note(lostAcks + (lostAcks === 1 ? ' upload acknowledgement lost.' : ' upload acknowledgements lost.') + ' Accepted render jobs continue.');
 			s.nextUpload += uploads;
@@ -626,6 +634,7 @@ export class Sandbox {
 		net.links.finish((s.time + 1) * 1000);
 		this.flow = net.links.flow;
 		this.replyFlow = net.links.replyFlow;
+		this.traffic.advance((s.time + 1) * 1000);
 		second.timelyClicks = delivery.timely;
 		second.clicks = delivery.arrivals;
 		second.accepted = delivery.accepted;

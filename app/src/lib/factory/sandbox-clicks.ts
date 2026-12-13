@@ -166,7 +166,7 @@ export function runClicks(
 		}
 	for (const [index, wire] of wires.entries()) {
 		const sent = channels[index].state.lastSent;
-		if (sent) links.flow.set(wire.from + '>' + wire.store.id, sent);
+		if (sent) links.report(wire.from, wire.store.id, sent);
 	}
 	return {
 		arrivals: ledger.arrived - first + 1,

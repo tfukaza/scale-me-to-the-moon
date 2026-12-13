@@ -3,12 +3,11 @@
 	import type { Tier } from './runtime';
 	import GameWindow from '../ui/GameWindow.svelte';
 
-	let { open, title, summary, dismiss, tier = 'New Grad', returnToMainMenu = false }: {
+	let { open, title, summary, dismiss, tier = 'New Grad' }: {
 		open: boolean;
 		title: string;
 		summary: string;
 		tier?: Tier;
-		returnToMainMenu?: boolean;
 		dismiss: () => void;
 	} = $props();
 </script>
@@ -17,8 +16,7 @@
 	size="compact" result {dismiss} dismissOnBackdrop={false}>
 	<p>{summary}</p>
 	{#snippet footer()}
-		<a class="primary" href={returnToMainMenu ? '/' : tierDesk(tier)} onclick={dismiss}>
-			{returnToMainMenu ? 'Return to main menu' : 'Return to scenarios'}
-		</a>
+		<!-- A finished level always returns to scenario selection, never straight into another scenario. -->
+		<a class="primary" href={tierDesk(tier)} onclick={dismiss}>Return to scenarios</a>
 	{/snippet}
 </GameWindow>

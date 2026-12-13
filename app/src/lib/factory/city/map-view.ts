@@ -77,6 +77,7 @@ export function cityMap(world: CityWorld, deck?: ScenarioDeck) {
 		sim: {
 			flow,
 			replyFlow,
+			traffic: world.packets,
 			queue(n: Machine) {
 				return world.s.objects[n.id]?.jobs.length ?? 0;
 			},

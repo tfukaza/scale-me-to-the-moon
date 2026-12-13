@@ -5,11 +5,14 @@
 	import ScenarioScorecard from '$lib/factory/ScenarioScorecard.svelte';
 	import type { Scorecard } from '$lib/factory/scorecard';
 
-	let { open, subtitle, card, dismiss, celebrate = false, visual, actions, notes, children, footer }: {
+	let { open, title, subtitle, card, dismiss, closeLabel, dismissOnBackdrop, celebrate = false, visual, actions, notes, children, footer }: {
 		open: boolean;
+		title?: string;
 		subtitle: string;
 		card?: Scorecard;
 		dismiss: () => void;
+		closeLabel?: string;
+		dismissOnBackdrop?: boolean;
 		celebrate?: boolean;
 		visual?: Snippet;
 		actions?: Snippet;
@@ -19,12 +22,12 @@
 	} = $props();
 </script>
 
-<GameWindow {open} title="Result" {subtitle} result {dismiss} {footer}
+<GameWindow {open} title={title ?? 'Result'} {subtitle} result {dismiss} {closeLabel} {dismissOnBackdrop} {footer}
 	icon={card?.passed === true ? 'Check' : card?.passed === false ? 'X' : 'Activity'}
 	tone={card?.passed === true ? 'success' : card?.passed === false ? 'warning' : 'neutral'}
 	backdropEffect={open && celebrate && card?.passed ? burst : undefined}>
 	{@render visual?.()}
-	{#if card}<ScenarioScorecard {card} {actions} {notes} resultOnly />{/if}
+	{#if card}<ScenarioScorecard {card} {actions} {notes} resultOnly showStatus={!title} />{/if}
 	{@render children?.()}
 </GameWindow>
 

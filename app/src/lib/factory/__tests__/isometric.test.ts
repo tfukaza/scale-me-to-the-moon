@@ -75,14 +75,19 @@ it('keeps six cables on separate tracks all the way into the same device', () =>
 	for (let i = 1; i < sockets.length; i++) expect(sockets[i] - sockets[i - 1]).toBeCloseTo(14);
 });
 
-it('offsets straight cables with overlapping runs between unrelated devices', () => {
+it('takes a cable around unrelated devices standing in its row', () => {
 	const machines = [machine('a', 112, 144), machine('b', 752, 144), machine('c', 208, 144), machine('d', 624, 144)];
 	const nodes = new Map(machines.map(node => [node.id, node]));
 	const paths = cablePaths([['a', 'b'], ['c', 'd']], nodes, deckBounds(starter()));
 	expectSeparated(paths);
-	const radius = socketRadius(machines[0]);
-	expect(paths.get('a>b')?.[0]).toEqual(project({ x: 112 + radius, y: 144 }));
-	expect(paths.get('a>b')?.at(-1)).toEqual(project({ x: 752 - radius, y: 144 }));
+	const run = paths.get('a>b')!.map(unproject);
+	for (const blocker of [machines[2], machines[3]]) {
+		for (let i = 1; i < run.length; i++) {
+			const inside = Math.max(run[i - 1].x, run[i].x) > blocker.x - machineRadius + 0.001 && Math.min(run[i - 1].x, run[i].x) < blocker.x + machineRadius - 0.001 &&
+				Math.max(run[i - 1].y, run[i].y) > blocker.y - machineRadius + 0.001 && Math.min(run[i - 1].y, run[i].y) < blocker.y + machineRadius - 0.001;
+			expect(inside).toBe(false);
+		}
+	}
 });
 
 it('fans out load balancer sockets and extends only the far end on installation', () => {

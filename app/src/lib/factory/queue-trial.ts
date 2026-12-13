@@ -1,3 +1,4 @@
+import { canDispatch, fifo, WorkDispatcher, type DispatchPolicy } from '../game/work-queue';
 import { IntervalSystems, type RunVisual } from '../game/runtime';
 import { ActivityLog } from './activity-history';
 import { describeQueueDesign, queueContracts, queueScoreStage, type QueueDesign } from './queue-contracts';
@@ -60,7 +61,9 @@ export class QueueTrial {
 	private readonly clock = new IntervalSystems(1000);
 	private get time() { return this.clock.time; }
 	private started = false;
-	private contestedTurns = 0;
+	private readonly dispatcher = new WorkDispatcher();
+	private readonly activeKeys = new Set<number>();
+	private readonly policy: DispatchPolicy;
 	private nextReader: Reader = 'history';
 	private duplicateWrites = 0;
 	private suppressedWrites = 0;
@@ -69,8 +72,15 @@ export class QueueTrial {
 	constructor(design: QueueDesign, private readonly probe?: { role: string; count: 1 | 5 }) {
 		this.clock.install(() => this.dispatchWork(), 'end');
 		this.design = { ...design };
+		this.policy = design.dispatch ?? {
+			...fifo, preferred: 'urgent',
+			discipline: design.stage === 'priority' && design.policy !== 'arrival'
+				? design.policy === 'weighted' ? 'weighted' : 'strict' : 'fifo',
+			ordering: design.stage === 'order' && design.policy !== 'parallel'
+				? design.policy === 'keyed' ? 'keyed' : 'serial' : 'parallel',
+		};
 		this.workers = design.stage === 'audit' ? [] : Array.from(
-			{ length: design.stage === 'upload' ? design.workers : 2 }, () => null,
+			{ length: design.connectedWorkers ?? (design.stage === 'upload' ? design.workers : 2) }, () => null,
 		);
 		if (design.stage === 'audit' && design.storage !== 'queue')
 			this.log = new ActivityLog(design.storage === 'short' ? 8 : 20);
@@ -93,7 +103,7 @@ export class QueueTrial {
 	get lease(): number | null {
 		const design = this.design;
 		if (design.stage === 'upload')
-			return design.workers * 5 + (design.mode === 'inline' ? 0 : design.capacity === 6 ? 2 : 5);
+			return this.workers.length * 5 + (design.mode === 'inline' ? 0 : design.capacity === 6 ? 2 : 5);
 		if (design.stage === 'audit') return { queue: 4, short: 7, long: 10 }[design.storage];
 		return null;
 	}
@@ -170,7 +180,7 @@ export class QueueTrial {
 				: (this.time < 12 ? 3 : 0));
 			if (!volume) return;
 			const inline = design.mode === 'inline';
-			const capacity = inline ? design.workers : design.capacity;
+			const capacity = inline ? this.workers.length : design.capacity;
 			const busy = this.workers.reduce((count, attempt) => count + Number(attempt !== null), 0);
 			let open = capacity - busy - this.waiting().depth;
 			for (let i = 0; i < volume; i++) {
@@ -224,27 +234,14 @@ export class QueueTrial {
 	}
 
 	private nextJob() {
-		const design = this.design;
-		if (design.stage === 'order' && design.policy === 'global' && this.workers.some(Boolean))
-			return;
-		let urgent: Job | undefined;
-		let routine: Job | undefined;
-		for (const job of this.jobs.values()) {
-			if (job.status !== 'waiting') continue;
-			if (design.stage === 'order' && design.policy === 'keyed' &&
-				this.workers.some(attempt => attempt?.job.order === job.order)) continue;
-			if (design.stage !== 'priority' || design.policy === 'arrival') return job;
-			if (job.kind === 'urgent') urgent ??= job;
-			else routine ??= job;
-			if (urgent && routine) break;
+		this.activeKeys.clear();
+		for (const attempt of this.workers) {
+			if (attempt) this.activeKeys.add(attempt.job.order ?? attempt.job.id);
 		}
-		if (!urgent || !routine) return urgent ?? routine;
-		if (design.stage === 'priority' && design.policy === 'weighted') {
-			const selected = this.contestedTurns === 2 ? routine : urgent;
-			this.contestedTurns = (this.contestedTurns + 1) % 3;
-			return selected;
-		}
-		return urgent;
+		return this.dispatcher.take(this.jobs.values(), this.policy,
+			job => job.status === 'waiting' && canDispatch(this.policy.ordering, job.order ?? job.id, this.activeKeys),
+			job => job.kind,
+			job => (job.status === 'waiting' || job.status === 'working' || job.status === 'retry') ? job.order ?? job.id : undefined);
 	}
 
 	private finishAttempts() {

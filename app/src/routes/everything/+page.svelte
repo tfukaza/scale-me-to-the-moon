@@ -1,4 +1,6 @@
 <script lang="ts">
+	import GameNotice from '$lib/ui/GameNotice.svelte';
+	import HelpTip from '$lib/ui/HelpTip.svelte';
 	import GameWindow from '$lib/ui/GameWindow.svelte';
 	import PracticeTraffic from '$lib/measure/PracticeTraffic.svelte';
 	import { MonitorTransitions, type RunRecorder } from '$lib/measure/run';
@@ -48,7 +50,7 @@
 	let practiceTarget=$state('');
 	let drawer = $state<'inspect' | 'build' | 'coverage' | 'compare' | 'trace' | null>(null);
 	let selected = $state(''),
-		tool = $state<'select' | 'wire' | 'platform' | Role>('select'),
+		tool = $state<'select' | 'platform' | Role>('select'),
 		notice = $state(''),
 		tracePath = $state<string[]>([]),
 		traceId = $state<number | null>(null),
@@ -74,7 +76,7 @@
 		return cityMap(world, deck);
 	});
 	const placing = $derived(
-		tool !== 'select' && tool !== 'wire' && tool !== 'platform' ? equipment[tool][1] : null,
+		tool !== 'select' && tool !== 'platform' ? equipment[tool][1] : null,
 	);
 	const view = $derived.by(() => {
 		revision;
@@ -224,7 +226,7 @@
 		tracePath = [];
 		traceId = null;
 		traceSummary = '';
-		map?.choose('select');
+		map?.resetTool();
 		return true;
 	}
 	function show(which: typeof drawer) {
@@ -244,18 +246,16 @@
 		notice = '';
 	}
 	function focusInspector() {
-		void renderTick().then(() => document.querySelector<HTMLElement>('.city .panel-title h1')?.focus());
+		void renderTick().then(() => document.querySelector<HTMLElement>('.city [data-teach=city-drawer-title]')?.focus());
 	}
 	function setTool(next: typeof tool) {
 		dismiss();
-		map?.choose('select');
+		map?.resetTool();
 		tool = next;
 		notice =
-			next === 'wire'
-				? 'Drag from a highlighted rim to another machine, or tap the rim and then the destination. Connect uplinks to join platforms.'
-				: next === 'platform'
-					? 'Select open space for the upper corner of the new platform.'
-					: 'Choose a free tile on a platform.';
+			next === 'platform' ? 'Select open space for the upper corner of the new platform.'
+				: 'Choose a free tile on a platform.';
+		if (next in equipment) void renderTick().then(() => map?.focusPlacement());
 	}
 	function connect(from: string, to: string, replace?: Connection, rims?: CableRims) {
 		const before = remember();
@@ -269,7 +269,7 @@
 			return c;
 		}
 		const issue = world.connect(from, to);
-		notice = issue || 'Cable connected.';
+		notice = issue;
 		if (!issue) {
 			previous = before;
 			const cable = world.s.layout.cables.at(-1)!;
@@ -360,7 +360,7 @@
 	function place(p: Position) {
 		if (tool === 'platform') buildPlatform(p, importing ? imported ?? undefined : undefined);
 		else if (relocate) relocateUnit(relocate, p);
-		else if (tool !== 'select' && tool !== 'wire') installUnit(tool, p);
+		else if (tool !== 'select') installUnit(tool, p);
 	}
 	function tripTarget(id:string) {
 		if (!world.tripTarget(id)) { notice='Choose an online target with no active drill.'; return false; }
@@ -387,7 +387,7 @@
 			w.s.surge = op;
 			w.s.surgeUntil = w.s.time + 10;
 		});
-		notice = 'Ten-second surge started.';
+		notice = '';
 	}
 	let measuredCity = $state.raw<Scorecard>();
 	let measurementResultOpen = $state(false);
@@ -525,13 +525,13 @@
 	}
 	function promote(id: string) {
 		const promoted = world.promote(id);
-		notice = promoted ? 'Replica promoted. The former writer is fenced.' : 'Promotion needs an isolated source writer and a reachable replica.';
+		notice = promoted ? '' : 'Promotion needs an isolated source writer and a reachable replica.';
 		if (promoted) update();
 		return promoted;
 	}
 	function restoreBackup(id: string, at?: number) {
 		const restored = world.captureBackup(id, at);
-		notice = restored ? 'Snapshot restored to its dataset.' : 'Connect a reachable writer from the selected snapshot’s dataset.';
+		notice = restored ? '' : 'Connect a reachable writer from the selected snapshot’s dataset.';
 		if (restored) update();
 		return restored;
 	}
@@ -854,7 +854,7 @@
 
 <svelte:head><title>Everything Floor · Scale Me to the Moon</title></svelte:head>
 <div use:pixelDensity class="game-session city">
-	<GameShell factoryDock={{ map, build: openBuild, undo: previous ? undo : undefined, connect: true, monitor: () => show('coverage'), result: measuredCity ? () => { measurementResultOpen = true; } : undefined }} bind:paletteOpen {measure} resumeAfterMeasure onMeasureStart={() => { dismiss(); measurementResultOpen = false; }} notification={notice}
+	<GameShell factoryDock={{ map, build: openBuild, undo: previous ? undo : undefined, monitor: () => show('coverage'), result: measuredCity ? () => { measurementResultOpen = true; } : undefined }} bind:paletteOpen {measure} resumeAfterMeasure onMeasureStart={() => { dismiss(); measurementResultOpen = false; }} notification={drawer ? undefined : notice}
 		title="Everything Floor"
 		mode="Everything Floor"
 		state={running ? 'Running' : 'Paused'}
@@ -934,22 +934,13 @@
 		/>
 
 		{#if drawer}
-			<GameWindow open inspection title="Network inspector" icon="Scan" dismiss={dismiss}>
-<aside data-window-content class="inspector" aria-label="Network inspector">
-				<header class="panel-title">
-					<h1 tabindex="-1">
-						{drawer === 'inspect'
-							? view.title
-							: drawer === 'build'
-								? 'Build on the network'
-								: drawer === 'coverage'
-									? 'Interview coverage'
-									: drawer === 'trace'
-										? 'Request trace'
-										: 'Compare designs'}
-					</h1>
-					<button aria-label="Close inspector" onclick={dismiss}>×</button>
-				</header>
+			{@const drawerTitle = drawer === 'inspect' ? view.title : drawer === 'build' ? 'Build on the network'
+				: drawer === 'coverage' ? 'Interview coverage' : drawer === 'trace' ? 'Request trace' : 'Compare designs'}
+			<GameWindow open inspection={drawer !== 'build'} compactHeader={drawer === 'build'}
+				size={drawer === 'build' ? 'compact' : 'standard'} title={drawerTitle} titleTarget="city-drawer-title"
+				titleHelp={drawer === 'inspect' ? view.topic?.detail : undefined} icon="Scan" closeLabel="Close inspector" dismiss={dismiss}>
+<aside data-window-content class="inspector" aria-label={drawerTitle}>
+				<GameNotice message={notice} />
 				{#if drawer === 'build'}
 					<button onclick={() => setTool('platform')}>Build platform</button>
 					{#if imported}<button
@@ -973,9 +964,10 @@
 							onclick={() => show('compare')}>Compare designs</button
 						>
 					</div>
-					{#each topics as t}<button class="entry" onclick={() => locate(t.role)}
-							><strong>{t.title}</strong><small>{t.detail}</small></button
-						>{/each}
+					{#each topics as t}<HelpTip text={t.detail}>
+						{#snippet target(helpId)}<button class="entry" aria-describedby={helpId}
+							onclick={() => locate(t.role)}>{t.title}</button>{/snippet}
+					</HelpTip>{/each}
 					<button onclick={() => locate('app')}>Merchant and member access</button>
 					<button onclick={() => locate('analytics')}>Reporting access</button>
 					<h2>Scenario bays</h2>
@@ -1087,7 +1079,7 @@
 									relocate = id;
 								}}>Move equipment</button
 							>{/if}
-						{#if view.topic}<p>{view.topic.detail}</p>
+						{#if view.topic}
 							{#each view.topic.operations as op}<button onclick={() => request(op)}>{verbs[op]}</button
 								>{/each}
 							<button onclick={() => surge(view.topic!.operations[0])}>Surge traffic</button>
@@ -1320,16 +1312,11 @@
 	aside button {
 		margin: 2px;
 	}
-	header,
 	dl div {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
 		gap: 8px;
-	}
-	h1 {
-		font: 650 18px var(--body);
-		margin: 0;
 	}
 	h2,
 	summary {
@@ -1364,11 +1351,6 @@
 		display: block;
 		text-align: left;
 		width: 100%;
-	}
-	.entry small {
-		display: block;
-		color: var(--lunar-muted);
-		margin: 3px 0;
 	}
 	ol {
 		padding-left: 20px;

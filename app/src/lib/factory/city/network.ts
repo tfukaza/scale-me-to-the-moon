@@ -269,6 +269,7 @@ export function singleSite(board: Board): Layout {
 		client: 'fiber',
 		router: 'gateway',
 		balance: 'gateway',
+		pooler: 'gateway',
 		app: 'app',
 		primary: 'writer',
 		replica: 'reader',

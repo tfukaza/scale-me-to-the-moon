@@ -1,4 +1,7 @@
 import type { FloorState } from '../factory/floor-state';
+/** A run without its own pace plays one interval every 250 real ms at 1×. */
+const defaultStepRealMs = 250;
+const defaultSpeeds: readonly number[] = [1, 2, 4];
 import { createWorld, type SimulationWorld } from './world';
 
 /** Scale between the animated storage clock and reported latency. */
@@ -41,6 +44,7 @@ export interface RunEvidence {
 	title: string;
 	columns: readonly string[];
 	rows: readonly (readonly string[])[];
+	issue?: string;
 }
 export interface RunVisual {
 	label: string;
@@ -59,6 +63,8 @@ export interface SimulationComponent<Action> {
 	evidence?(): readonly RunEvidence[];
 	visuals?(): readonly RunVisual[];
 	floor?(): FloorState;
+	/** How fast the model's packets move, when its plan does not say: web models need a slow pace to be followed. */
+	readonly timing?: { readonly pace: number; readonly speeds: readonly number[] };
 }
 
 type RunEvent<Action> = { kind: 'action'; value: Action } | { kind: 'step' };
@@ -66,8 +72,15 @@ type RunEvent<Action> = { kind: 'action'; value: Action } | { kind: 'step' };
 export class SimulationRun<Action> {
 	private readonly world: SimulationWorld<null, RunEvent<Action>, Readonly<Record<string, number>>>;
 	get time() { return this.world.timeMs; }
+	/** Simulated ms played per real ms at 1×. */
+	readonly pace: number;
+	/** The speed multipliers the player can choose. */
+	readonly speeds: readonly number[];
 	constructor(private readonly component: SimulationComponent<Action>, readonly interval: number,
-		readonly duration: number, events: readonly ScheduledAction<Action>[] = []) {
+		readonly duration: number, events: readonly ScheduledAction<Action>[] = [], pace?: number,
+		speeds: readonly number[] = defaultSpeeds) {
+		this.pace = pace ?? component.timing?.pace ?? interval / defaultStepRealMs;
+		this.speeds = pace === undefined && component.timing ? component.timing.speeds : speeds;
 		if (!Number.isFinite(interval) || interval <= 0 || duration <= 0 || !Number.isSafeInteger(duration / interval))
 			throw new Error('Invalid simulation interval');
 		if (events.some(event => !Number.isFinite(event.at) || event.at < 0 || event.at >= duration || !Number.isInteger(event.at / interval)))

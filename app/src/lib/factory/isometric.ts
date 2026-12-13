@@ -1,4 +1,5 @@
 import { computeSimplePath, type Point } from '$lib/game/polyline';
+import { cableClearance, pointInside, routeAround, segmentCrosses, type Footprint } from './cable-router';
 
 import { tileCenter, tileSize, machineRadius, footprintRadius, extensionLength, type Board, type Machine, type RimPort, type deckBounds } from './topology';
 
@@ -36,6 +37,27 @@ export function rimEdge(radius: number, side: RimPort['side']) {
 const origin = { x: 314, y: 92 };
 const cableSpacing = 14;
 const leadLength = 16;
+// Cables keep off the deck's very edge, and a simple run may pass this close to a machine it does not serve.
+const edgeInset = 8;
+const passingGap = 6;
+
+// Move `inner` along its segment to the edge of its own footprint.
+function leave(inner: Point, outer: Point, box: Footprint) {
+	if (inner.y === outer.y) inner.x = outer.x > inner.x ? Math.min(outer.x, Math.max(inner.x, box.right)) : Math.max(outer.x, Math.min(inner.x, box.left));
+	else inner.y = outer.y > inner.y ? Math.min(outer.y, Math.max(inner.y, box.bottom)) : Math.max(outer.y, Math.min(inner.y, box.top));
+}
+
+// Drop repeated points and the middle of straight runs.
+function tidy(points: Point[]) {
+	const out: Point[] = [];
+	for (const point of points) {
+		const b = out[out.length - 1], a = out[out.length - 2];
+		if (b && b.x === point.x && b.y === point.y) continue;
+		if (a && ((a.x === b.x && b.x === point.x) || (a.y === b.y && b.y === point.y))) out.pop();
+		out.push(point);
+	}
+	return out;
+}
 export const floorSize = { width: 1070, height: 696 };
 export const suggestedCache = { x: 736, y: 69 };
 
@@ -79,17 +101,54 @@ export function socketRadius(node: Machine) {
 		? tileSize / 2 + 4 : footprintRadius(node.kind, node.art) - tileSize / 4;
 }
 
-export function cablePorts(links: Board['links'], nodes: ReadonlyMap<string, Machine>) {
+export function footprintOf(node: Machine): Footprint {
+	const radius = footprintRadius(node.kind, node.art);
+	return { left: node.x - radius, right: node.x + radius, top: node.y - radius, bottom: node.y + radius };
+}
+
+/** Where a cable clears its own machine before it may turn. */
+function exitPoint(node: Machine, port: RimPort) {
+	return rimPoint(node, footprintRadius(node.kind, node.art) + cableClearance, port);
+}
+
+// The compact fiber head has one jack, facing the deck.
+const singleJack = (node: Machine) => footprintRadius(node.kind, node.art) < machineRadius;
+const opposite = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' } as const;
+
+export function cablePorts(links: Board['links'], nodes: ReadonlyMap<string, Machine>, deck?: ReturnType<typeof deckBounds>) {
 	type End = { key: string; along: number; requested?: RimPort };
-	const groups = new Map<string, { radius: number; faces: Map<RimPort['side'], End[]> }>();
+	const groups = new Map<string, { node: Machine; radius: number; faces: Map<RimPort['side'], End[]> }>();
+	const footprints = Array.from(nodes.values(), node => ({ node, box: footprintOf(node) }));
+	// A face is walled when a cable leaving it would run straight into a neighbor or off the deck.
+	const walls = new Map<string, boolean>();
+	function walled(node: Machine, side: RimPort['side']) {
+		const key = node.id + ':' + side;
+		let wall = walls.get(key);
+		if (wall === undefined) {
+			const exit = exitPoint(node, { side, offset: 0 });
+			wall = (singleJack(node) && side !== 'right') || (!!deck && (exit.x < deck.x || exit.x > deck.x + deck.width || exit.y < deck.y || exit.y > deck.y + deck.height)) ||
+				footprints.some(other => other.node !== node && pointInside(exit, other.box, cableClearance));
+			walls.set(key, wall);
+		}
+		return wall;
+	}
+	function facing(node: Machine, peer: Point): RimPort['side'] {
+		const dx = peer.x - node.x, dy = peer.y - node.y;
+		const across: RimPort['side'] = dx >= 0 ? 'right' : 'left', along: RimPort['side'] = dy >= 0 ? 'bottom' : 'top';
+		const first = Math.abs(dx) >= Math.abs(dy) ? across : along, second = first === across ? along : across;
+		for (const side of [first, second, opposite[second], opposite[first]]) if (!walled(node, side)) return side;
+		return first;
+	}
 	for (const [from, to, , , rims] of links) {
 		const a = nodes.get(from), b = nodes.get(to);
 		if (!a || !b) continue;
 		for (const [node, peer] of [[a, b], [b, a]]) {
 			let group = groups.get(node.id);
-			if (!group) groups.set(node.id, group = { radius: socketRadius(node), faces: new Map() });
-			const requested = rims?.[node.id];
-			const side = requested?.side ?? pickRim(node, group.radius, peer).side;
+			if (!group) groups.set(node.id, group = { node, radius: socketRadius(node), faces: new Map() });
+			// A chosen face is kept unless nothing could leave it.
+			const chosen = rims?.[node.id];
+			const requested = chosen && !walled(node, chosen.side) ? chosen : undefined;
+			const side = requested?.side ?? facing(node, peer);
 			let ends = group.faces.get(side);
 			if (!ends) group.faces.set(side, ends = []);
 			ends.push({ key: from + '>' + to + (node === a ? ':out' : ':in'),
@@ -97,7 +156,7 @@ export function cablePorts(links: Board['links'], nodes: ReadonlyMap<string, Mac
 		}
 	}
 	const ports = new Map<string, RimPort>();
-	for (const { radius, faces } of groups.values()) {
+	for (const { node, radius, faces } of groups.values()) {
 		const limit = radius - 5;
 		const capacity = Math.floor(2 * limit / cableSpacing) + 1;
 		for (const side of rimSides) {
@@ -108,7 +167,7 @@ export function cablePorts(links: Board['links'], nodes: ReadonlyMap<string, Mac
 				const index = ends.map(end => !end.requested).lastIndexOf(true);
 				if (index < 0) break;
 				const dest = rimSides.find(other => other !== side && (faces.get(other)?.length ?? 0) < capacity &&
-					Math.abs(rimSides.indexOf(other) - rimSides.indexOf(side)) !== 2);
+					Math.abs(rimSides.indexOf(other) - rimSides.indexOf(side)) !== 2 && !walled(node, other));
 				if (!dest) break;
 				const next = faces.get(dest) ?? [];
 				next.push(ends.splice(index, 1)[0]);
@@ -142,7 +201,10 @@ type CableSegment = { lane: number; start: number; end: number; id: string };
 type Tracks = Map<number, CableSegment[]>;
 
 export function cablePaths(links: Board['links'], nodes: ReadonlyMap<string, Machine>, deck: ReturnType<typeof deckBounds>) {
-	const ports = cablePorts(links, nodes);
+	const ports = cablePorts(links, nodes, deck);
+	const footprints = new Map(Array.from(nodes.values(), node => [node.id, footprintOf(node)] as const));
+	const boxes = [...footprints.values()];
+	const area = { left: deck.x + edgeInset, right: deck.x + deck.width - edgeInset, top: deck.y + edgeInset, bottom: deck.y + deck.height - edgeInset };
 	const rows: Tracks = new Map();
 	const columns: Tracks = new Map();
 
@@ -178,14 +240,42 @@ export function cablePaths(links: Board['links'], nodes: ReadonlyMap<string, Mac
 		const end = rimPoint(b, socketRadius(b), destination);
 		checkSegment(start, rimPoint(a, socketRadius(a) + leadLength, source), id, true);
 		checkSegment(end, rimPoint(b, socketRadius(b) + leadLength, destination), id, true);
-		return [{ start, end, sign, id, source, destination }];
+		return [{ a, b, start, end, sign, id, source, destination }];
 	});
 
-	function route({ start, end, sign, id, source, destination }: (typeof wires)[number]) {
+	// Does the run pass under a machine? Each end may only touch its own machine on the way out.
+	const p = { x: 0, y: 0 }, q = { x: 0, y: 0 };
+	function buried(points: Point[], from: Footprint, to: Footprint) {
+		const last = points.length - 1;
+		for (let i = 1; i <= last; i++) {
+			for (const box of boxes) {
+				p.x = points[i - 1].x; p.y = points[i - 1].y;
+				q.x = points[i].x; q.y = points[i].y;
+				if (box === from && i === 1) leave(p, q, box);
+				if (box === to && i === last) leave(q, p, box);
+				if (p.x === q.x && p.y === q.y) continue;
+				if (segmentCrosses(p, q, box, box === from || box === to ? 0 : passingGap)) return true;
+			}
+		}
+		return false;
+	}
+
+	function route({ a, b, start, end, sign, id, source, destination }: (typeof wires)[number]) {
 		const preferred = computeSimplePath(start, source.side, end, destination.side);
-		const clear = (points: Point[]) => points.every((point, i) => i === 0 || checkSegment(points[i - 1], point, id));
-		if (clear(preferred) || source.side !== (sign > 0 ? 'right' : 'left') ||
-			destination.side !== (sign > 0 ? 'left' : 'right')) return preferred;
+		const from = footprints.get(a.id)!, to = footprints.get(b.id)!;
+		const separate = (points: Point[]) => points.every((point, i) => i === 0 || checkSegment(points[i - 1], point, id));
+		const clear = (points: Point[]) => separate(points) && !buried(points, from, to);
+		const around = () => {
+			const exit = exitPoint(a, source), entry = exitPoint(b, destination);
+			const detour = routeAround(exit, source.side, entry, destination.side, boxes, {
+				bounds: area, originX: deck.x, originY: deck.y, pitch: tileSize / 2,
+				congested: (m, n) => !checkSegment(m, n, id),
+			});
+			return detour ? tidy([start, ...detour, end]) : preferred;
+		};
+		if (clear(preferred)) return preferred;
+		if (source.side !== (sign > 0 ? 'right' : 'left') || destination.side !== (sign > 0 ? 'left' : 'right'))
+			return buried(preferred, from, to) ? around() : preferred;
 
 		const midX = (start.x + end.x) / 2;
 		const midY = (start.y + end.y) / 2;
@@ -217,12 +307,11 @@ export function cablePaths(links: Board['links'], nodes: ReadonlyMap<string, Mac
 				const a = bendColumn(start, sign, y);
 				const b = bendColumn(end, -sign, y);
 				if (a === undefined || b === undefined || Math.abs(a - b) < cableSpacing) continue;
-				if (checkSegment({ x: a, y }, { x: b, y }, id)) {
-					return [start, { x: a, y: start.y }, { x: a, y }, { x: b, y }, { x: b, y: end.y }, end];
-				}
+				const bend = [start, { x: a, y: start.y }, { x: a, y }, { x: b, y }, { x: b, y: end.y }, end];
+				if (checkSegment({ x: a, y }, { x: b, y }, id) && !buried(bend, from, to)) return bend;
 			}
 		}
-		return preferred;
+		return buried(preferred, from, to) ? around() : preferred;
 	}
 
 	const paths = new Map<string, Point[]>();

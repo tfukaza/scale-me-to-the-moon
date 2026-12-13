@@ -1,0 +1,70 @@
+import type { TrafficView } from './traffic';
+
+/**
+ * How fast simulated time plays on screen. Backend work is the opposite of a usual factory game: cables are
+ * near-instant and the time is spent inside machines, so a web request lives only tens of simulated ms.
+ */
+export interface Timing {
+	/** Simulated ms per step. */
+	readonly interval: number;
+	/** Simulated ms played per real ms at 1×. */
+	readonly pace: number;
+	readonly speeds: readonly number[];
+}
+
+/**
+ * Web models step in 50 ms slices and play slowly enough to follow one request: an app's 11 ms of work takes
+ * about 180 ms on screen at 1×. 64× is the old pace of one simulated second every 250 ms.
+ */
+export const webTiming: Timing = { interval: 50, pace: 1 / 16, speeds: [1, 4, 16, 64] };
+
+/** Jobs run for whole seconds on workers, so job models play one simulated ms per real ms. */
+export const jobTiming: Timing = { interval: 250, pace: 1, speeds: [1, 2, 4] };
+
+/** While nothing is on the floor the clock skips ahead at the old whole-second pace. */
+export const idlePace = 4;
+/** A long frame (a background tab, a slow device) advances at most this much real time. */
+const longestFrameMs = 100;
+
+/** True when some packet is on the floor at `at` or later in the recorded future. */
+export function trafficAhead(view: TrafficView | undefined, at: number) {
+	if (!view) return false;
+	for (let i = view.legs.length - 1; i >= 0; i--) if (view.legs[i].t1 >= at) return true;
+	for (let i = view.stays.length - 1; i >= 0; i--) if (view.stays[i].end >= at) return true;
+	return false;
+}
+
+/**
+ * The playhead the floor draws at, in simulated ms. The host advances the model until it covers the playhead;
+ * the floor plays the model's traffic record at the playhead. Pure and frame-driven, so it is easy to test.
+ */
+export class PaceClock {
+	/** The simulated time the floor shows. */
+	playhead = 0;
+	/** The playhead at the previous frame: legs crossed since then are drawn as streaks. */
+	previous = 0;
+
+	reset(at = 0) {
+		this.playhead = this.previous = at;
+	}
+
+	/** Moves the playhead for one frame and returns the simulated time the model must reach. */
+	advance(realMs: number, pace: number, speed: number, busy: boolean) {
+		this.previous = this.playhead;
+		const rate = busy ? pace * speed : Math.max(pace * speed, idlePace);
+		this.playhead += Math.min(Math.max(0, realMs), longestFrameMs) * rate;
+		return this.playhead;
+	}
+
+	/** The model could only reach `horizon`, e.g. at the end of a run: the playhead waits there. */
+	hold(horizon: number) {
+		if (this.playhead > horizon) this.playhead = horizon;
+		if (this.previous > this.playhead) this.previous = this.playhead;
+	}
+
+	/** Jumps to `at`, e.g. when a measurement drives the model faster than playback. */
+	jump(at: number) {
+		this.previous = Math.min(this.playhead, at);
+		this.playhead = at;
+	}
+}

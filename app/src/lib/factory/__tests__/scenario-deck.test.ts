@@ -17,8 +17,8 @@ function floor() {
 }
 
 it('ranks each standalone scenario once and keeps its goals local', () => {
-	expect(difficulties.map(tier => menuScenarios.filter(scenario => scenario.difficulty === tier).length)).toEqual([5, 2, 3, 4, 2]);
-	expect(new Set(menuScenarios.map(scenario => scenario.id)).size).toBe(16);
+	expect(difficulties.map(tier => menuScenarios.filter(scenario => scenario.difficulty === tier).length)).toEqual([6, 5, 5, 2]);
+	expect(new Set(menuScenarios.map(scenario => scenario.id)).size).toBe(18);
 	expect(menuScenarios.slice(0, 5).map(scenario => scenario.id)).toEqual(['blog', 'catalog', 'video', 'watch-party', 'transit-alerts']);
 	for (const scenario of menuScenarios) {
 		expect(scenario.goals.length).toBeGreaterThan(1);
@@ -108,7 +108,8 @@ describe('populated Everything Floor', () => {
 	it('fits the scenario catalogs, equipment and real workload routes on one contiguous deck', () => {
 		const { world, deck } = floor();
 		const aliases: Record<string, string> = { video: 'render', clickstream: 'clicks' };
-		const ids = menuScenarios.filter(s => s.id !== 'watch-party' && s.id !== 'transit-alerts').map(s => aliases[s.id] ?? s.id);
+		const standaloneOnly = new Set(['watch-party', 'transit-alerts', 'wide-surge', 'doorbusters']);
+		const ids = menuScenarios.filter(s => !standaloneOnly.has(s.id)).map(s => aliases[s.id] ?? s.id);
 		for (const id of [
 			...ids,
 			...cases.map((c) => c.id),

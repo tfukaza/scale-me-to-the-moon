@@ -2,10 +2,14 @@ import { beginMeasureMusic, setMeasureTempo } from '$lib/audio/mixer';
 import { playCue } from '$lib/audio/cues';
 import { RunRecorder, type MeasureSample } from './run';
 
-export type Pace = 'Fast' | '1×' | 'Paused';
+/** Playback speed as a multiplier of real time (1 = one simulated second per second), or paused. */
+export type Pace = number | 'Paused';
+/** Measurements run fast by default; the player can slow down to watch. */
+export const measureSpeeds = [1, 2, 4, 8] as const;
+export const defaultMeasurePace = 8;
 export class MeasurePlayback<F extends MeasureSample> {
 	private timer?: ReturnType<typeof setTimeout>;
-	private pace: Pace = 'Fast';
+	private pace: Pace = defaultMeasurePace;
 	private frame?: F;
 	private lingerUntil = 0;
 	private nextAlarm = 0;
@@ -48,7 +52,7 @@ export class MeasurePlayback<F extends MeasureSample> {
 						this.nextAlarm = performance.now() + 1500;
 						const cue = frame.events?.some(e => e.critical && e.kind === 'device') ? 'fault' : 'alarm';
 						playCue(cue);
-						if (this.pace === 'Fast') this.lingerUntil = performance.now() + 1500;
+						if (typeof this.pace === 'number' && this.pace > 1) this.lingerUntil = performance.now() + 1500;
 					} else if (frame.events?.some(e => e.kind === 'recovery')) playCue('online');
 					this.render(frame, critical);
 				} else if (performance.now() >= deadline) {
@@ -62,12 +66,13 @@ export class MeasurePlayback<F extends MeasureSample> {
 	private schedule() {
 		const frame = this.frame;
 		if (!frame || this.closed) return;
-		const slow = this.lingerUntil > performance.now() && this.pace === 'Fast';
+		const speed = typeof this.pace === 'number' ? Math.max(this.pace, 0.01) : 1;
+		// After an alarm, a fast run briefly drops back to real time so the player can see it.
+		const slow = this.lingerUntil > performance.now() && speed > 1;
 		setMeasureTempo(slow ? 0.72 : 1);
 		const seconds = frame.stepSeconds ?? 1;
-		const fast = frame.holdMs ?? Math.min(seconds * 700, 9000 * seconds / Math.max(seconds, frame.total));
-		const delay = frame.unit === 'cases' ? 0 : this.pace === '1×' ? seconds * 1000 :
-			slow ? Math.max(fast, Math.min(this.lingerUntil - performance.now(), seconds * 1000)) : fast;
+		const realTime = seconds * 1000;
+		const delay = frame.unit === 'cases' ? 0 : slow ? realTime : realTime / speed;
 		const settling = frame.unit !== 'cases' && frame.elapsed >= frame.total && slow ? this.lingerUntil - performance.now() : 0;
 		this.timer = setTimeout(() => this.advance(false), Math.max(delay, settling));
 	}

@@ -2,27 +2,33 @@ import type { Connections, InstalledHop } from './connections';
 import type { RequestLinks } from './request-links';
 import type { Machine } from './topology';
 import { recordReply, type Trace } from './workload';
+import type { Packet, Traffic } from '../game/traffic';
 
-/** One request and its reply use the same cable installations, with independent FIFO lanes. */
+/** One request and its reply use the same cable installations, with independent FIFO lanes. Every crossing
+ * is written to the shared traffic record as one leg of its packet. */
 export class WebTransport {
-	constructor(private readonly graph: Connections, private readonly links: RequestLinks) {}
+	constructor(private readonly graph: Connections, private readonly links: RequestLinks,
+		private readonly traffic?: Traffic) {}
 
-	transfer(wire: InstalledHop, at: number, deadline: number, reply = false) {
+	transfer(wire: InstalledHop, at: number, deadline: number, reply = false, packet?: Packet) {
 		const minimum = reply ? 2 : 4;
 		if (at + minimum > deadline || !this.graph.installed(wire)) return null;
 		const end = this.links.send(wire.from, wire.to, at, deadline, reply);
-		return end === null ? null : Math.max(end, at + minimum);
+		if (end === null) return null;
+		const arrives = Math.max(end, at + minimum);
+		if (this.traffic) this.traffic.leg(packet ?? this.traffic.background(), wire.from, wire.to, at, arrives, reply);
+		return arrives;
 	}
 
 	forward(trace: Trace, from: Machine, to: Machine, at: number, deadline: number) {
 		const wire = this.graph.hop(from.id, to.id);
-		const end = this.transfer(wire, at, deadline);
+		const end = this.transfer(wire, at, deadline, false, trace);
 		if (end !== null) (trace.path ??= []).push(wire);
 		return end;
 	}
 
 	sendReply(trace: Trace, wire: InstalledHop, at: number, deadline: number) {
-		const end = this.transfer(wire, at, deadline, true);
+		const end = this.transfer(wire, at, deadline, true, trace);
 		if (end === null) this.observeReply(trace, wire, at, false);
 		return end;
 	}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import HelpTip from '$lib/ui/HelpTip.svelte';
 	import { onMount, tick } from 'svelte';
 	import GameWindow from '$lib/ui/GameWindow.svelte';
 	import PixelIcon from './PixelIcon.svelte';
@@ -75,7 +76,7 @@
 
 {#if item && (hidden?.id !== item.id || hidden.run !== snapshot.run) && !open}
 	<aside
-		class="bulletin"
+		class="bulletin" data-dock-overlay
 		aria-label="Floor bulletin"
 		class:urgent={item.critical}
 		class:clear={item.resolved}
@@ -98,10 +99,12 @@
 	<div class="cards" role="group" aria-label="Pinned metrics">
 		{#each pinned as metric (metric.id)}
 			{@const label = metric.id === 'promise' ? metric.label.replace(' · last second', '') : metricLabels[metric.id] ?? metric.label}
-			<div class="reading" title={metric.label} class:unhealthy={metric.id === 'health' && metric.value === 'Offline'}
+			<div class="reading" class:unhealthy={metric.id === 'health' && metric.value === 'Offline'}
 				class:negative={['affected', 'stale', 'writes'].includes(metric.id) && Number(metric.value) > 0}>
 				<PixelIcon name={metricIcons[metric.id] ?? 'Activity'} size={16} />
-				<div><small aria-label={metric.label}>{label}</small><strong>{metric.value}</strong></div>
+				<div>
+					<small>{#if label !== metric.label}<HelpTip {label} text={metric.label} />{:else}{label}{/if}</small><strong>{metric.value}</strong>
+				</div>
 			</div>
 		{:else}
 			<p>No pinned metrics.</p>
@@ -141,12 +144,8 @@
 
 <style>
 	.bulletin {
-		position: fixed;
-		z-index: 8;
-		bottom: calc(var(--dock-clearance, 15px) + 8px);
-		right: 12px;
-		width: max-content;
-		max-width: min(28rem, calc(100vw - 24px));
+		width: fit-content;
+		max-width: min(28rem, 100%);
 		padding: 8px 10px;
 		background: var(--lunar-raised);
 		color: var(--lunar-light);

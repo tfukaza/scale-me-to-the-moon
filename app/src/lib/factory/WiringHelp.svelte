@@ -8,15 +8,17 @@
 			<path fill="#ffcc83" fill-rule="evenodd" d="M12 0h4v1h2v1h2v1h2v1h2v1h2v1h2v4h-2v1h-2v1h-2v1h-2v1h-2v1h-2v1h-4v-1h-2v-1H8v-1H6v-1H4v-1H2v-1H0V6h2V5h2V4h2V3h2V2h2V1h2z M12 3h4v1h2v1h2v1h2v1h2v2h-2v1h-2v1h-2v1h-2v1h-4v-1h-2v-1H8v-1H6V9H4V7h2V6h2V5h2V4h2z"/>
 		</svg>
 		<span class="wire"><PixelIcon name="ChevronRight" size={9}/></span><img class="target" src="/machines/primary.png" alt=""/>
-	</div><figcaption><strong>Connect</strong>Hover near a machine to reveal its rim. Drag from the highlighted band to another machine.</figcaption></figure>
+	</div><figcaption><strong>Connect</strong>Drag from a machine’s highlighted rim to another machine. The modem has one jack, so drag from the modem itself. On touch, tap the rim and then the destination. With the keyboard, focus the rim and press Enter, then do the same on the destination.</figcaption></figure>
 	<figure><div class="diagram reroute" aria-hidden="true">
 		<img class="source" src="/machines/app.png" alt=""/><span class="old"></span><i class="endpoint"></i>
 		<span class="wire"><PixelIcon name="ChevronRight" size={9}/></span><img class="target" src="/machines/cache.png" alt=""/>
 	</div><figcaption><strong>Reroute</strong>Drag a cable end to a new machine. Drop on empty floor to disconnect.</figcaption></figure>
 </div>
 <dl>
+	<div><dt>Move equipment</dt><dd>Drag the machine body</dd></div>
 	<div><dt>Inspect</dt><dd>Click the machine inside the rim</dd></div>
 	<div><dt>Place equipment</dt><dd>Build → machine → tile</dd></div>
+	<div><dt>Join a cable</dt><dd>Place or drop a machine on it</dd></div>
 	<div><dt>Pan / zoom</dt><dd>Drag floor / scroll</dd></div>
 	<div><dt>Close tool or panel</dt><dd><kbd>Esc</kbd></dd></div>
 </dl>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import HelpTip from '$lib/ui/HelpTip.svelte';
 	import type { RouteInspection } from './connections';
 	let {
 		view,
@@ -11,6 +12,7 @@
 		promote: () => void;
 		change: (field: 'writerId' | 'sourceId' | 'replicationPaused', value: string | boolean) => void;
 	} = $props();
+	const writerHelpId = $props.id();
 </script>
 
 {#if view.web}
@@ -19,8 +21,9 @@
 {#each view.issues as issue}<p>{issue}</p>{/each}
 {#if view.kind === 'app' || view.kind === 'cache'}
 	{#if view.primaries.length > 1 || view.writer}
-		<label
-			>Writer<select aria-label="Writer"
+		<div class="writer-setting">
+			<HelpTip label="PostgreSQL writer" id={writerHelpId} text="The writer owns the records for this route." />
+			<select aria-label="PostgreSQL writer" aria-describedby={writerHelpId}
 				disabled={locked}
 				value={view.writer ?? ''}
 				onchange={(e) => change('writerId', e.currentTarget.value)}
@@ -29,8 +32,8 @@
 						>Disconnected writer</option
 					>{/if}
 				{#each view.primaries as n}<option value={n.id}>{n.label}</option>{/each}
-			</select></label
-		>
+			</select>
+		</div>
 	{/if}
 {:else if view.kind === 'replica'}
 	<label
@@ -60,6 +63,7 @@
 {/if}
 
 <style>
+	.writer-setting { display: grid; justify-items: start; gap: 3px; margin-block: 6px; }
 	label {
 		display: flex;
 		align-items: center;

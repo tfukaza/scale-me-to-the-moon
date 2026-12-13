@@ -3,11 +3,10 @@
 	import GameShell from '$lib/ui/GameShell.svelte';
 	import GameWindow from '$lib/ui/GameWindow.svelte';
 	import { pixelDensity } from '../factory/pixel-density';
-	import RunJournal from '../measure/RunJournal.svelte';
 	import type { RunRecorder, RunLog, MeasureSample } from '../measure/run';
 	import ResultConfetti from '$lib/factory/ResultConfetti.svelte';
 	import { playCue, playResult } from '$lib/audio/cues';
-	import { onMount, untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { stackLabel, publishingArt } from '../factory/stack-art';
 	import BoardMap from '../factory/Map.svelte';
 	import {
@@ -157,7 +156,7 @@
 		}, 300);
 		return () => clearInterval(timer);
 	});
-	function changed(message: string) {
+	function changed() {
 		design = {
 			...design,
 			board: {
@@ -169,7 +168,7 @@
 		trial = undefined;
 		suite = undefined;
 		trace = undefined;
-		notice = message;
+		notice = '';
 		revision++;
 		save();
 	}
@@ -198,7 +197,7 @@
 		running = false;
 		trial = undefined;
 		trace = undefined;
-		notice = 'Board ready to edit.';
+		notice = '';
 		revision++;
 		save();
 	}
@@ -272,12 +271,12 @@
 			}
 			selected = fiber.id;
 			playCue('install');
-			changed(fiber.label + ' installed.');
+			changed();
 			return;
 		}
 		placing = kind;
-		notice = 'Choose an empty tile or press Enter on the floor.';
-		map?.focusPlacement();
+		notice = '';
+		void tick().then(() => map?.focusPlacement());
 	}
 	function put(x: number, y: number) {
 		if (!placing || locked) return;
@@ -292,7 +291,7 @@
 		selected = n.id;
 		placing = null;
 		playCue('install');
-		changed(n.label + ' placed. Wire its connections.');
+		changed();
 	}
 	function connect(a: string, b: string, replace?: Connection, rims?: CableRims) {
 		if (locked) return;
@@ -307,16 +306,16 @@
 			return;
 		}
 		playCue('connect');
-		changed(source.label + ' → ' + dest.label + ' connected.');
+		changed();
 	}
 	function disconnect(a: string, b: string) {
 		if (locked) return;
 		design.board.links = design.board.links.filter((l) => l[0] !== a || l[1] !== b);
-		changed('Cable removed.');
+		changed();
 	}
 	function removeSelected() {
 		if (!node || locked || starterIds.has(node.id)) return;
-		const { id, label } = node;
+		const { id } = node;
 		if (node.kind === 'client') {
 			design.board.nodes = design.board.nodes.filter((n) => n.id !== id);
 			design.board.links = design.board.links.filter(([a, b]) => a !== id && b !== id);
@@ -325,7 +324,7 @@
 		if (target === id || !faultTargets(design, drill, true).some((t) => t.target === target))
 			target = faultTargets(design, drill)[0]?.target ?? 'app1';
 		selected = '';
-		changed(label + ' removed.');
+		changed();
 	}
 	function inspect(n: Machine) {
 		designOpen = true;
@@ -342,8 +341,8 @@
 		time={(current?.time ?? 0) + ' s'} bind:running bind:speed bind:paletteOpen notification={notice}
 		toggle={() => { if (!trial || trial.done) start(); else running = true; }}
 		measure={(_opener, record) => measure(record)} measureDisabled={workshop && !measured}
-		onMeasureStart={() => { designOpen = outageOpen = resultOpen = paletteOpen = false; trace = undefined; placing = null; selected = ''; map?.choose('select'); }}
-		factoryDock={{ map, connect: !locked && (!workshop || measured),
+		onMeasureStart={() => { designOpen = outageOpen = resultOpen = paletteOpen = false; trace = undefined; placing = null; selected = ''; map?.resetTool(); }}
+		factoryDock={{ map,
 			build: !locked ? () => { designOpen = true; paletteOpen = true; } : undefined,
 			result: suite ? () => { resultOpen = true; } : undefined }}>
 		{#snippet runSetup(closeMenu)}
@@ -388,14 +387,14 @@
 					return;
 				}
 				moveMachine(n, x, y);
-				changed('Machine moved.');
+				changed();
 			}
 		}}
 		cancel={() => (placing = null)}
 	/>
 </div>
 </div>
-<GameWindow open={designOpen} inspection title="Design controls" icon="Workflow"
+<GameWindow open={designOpen} inspection={!paletteOpen} compactHeader={paletteOpen} size={paletteOpen ? 'compact' : 'standard'} title="Design controls" icon="Workflow"
 	dismiss={() => { designOpen = paletteOpen = false; }}>
 {#if workshop}<p>{workshopPrompt(drill, design, measured, !locked, !!suite?.passed)}</p>{/if}
 {#if !locked && (!workshop || measured)}
@@ -416,7 +415,7 @@
 					onclick={() => {
 						if (node) {
 							resizeMachine(node, 1);
-							changed(node.label + ' upgraded.');
+							changed();
 						}
 					}}>Increase {node.label} capacity · size {node.level}</button
 				>
@@ -450,7 +449,7 @@
 							value={design[field.k]}
 							onchange={(e) => {
 								design[field.k] = Number(e.currentTarget.value);
-								changed('Probe policy saved.');
+								changed();
 							}}
 							>{#each [1, 2, 4] as v}<option value={v}>{v}</option>{/each}</select
 						></label
@@ -464,7 +463,7 @@
 						checked={design.promote}
 						onchange={(e) => {
 							design.promote = e.currentTarget.checked;
-							changed('Promotion policy saved.');
+							changed();
 						}}
 					/> Promote replica on writer loss</label
 				>
@@ -474,7 +473,7 @@
 						checked={design.synchronous}
 						onchange={(e) => {
 							design.synchronous = e.currentTarget.checked;
-							changed('Commit policy saved.');
+							changed();
 						}}
 					/> Await acknowledgement from connected replica</label
 				>
@@ -549,7 +548,6 @@
 </GameWindow>
 <GameWindow open={resultOpen} title="Result" subtitle={drill.title} icon="Activity" result dismiss={() => { resultOpen = false; }}>
 {#if suite}
-		{#if log}<RunJournal {log} />{/if}
 		<h2>{suite.passed ? appsOnly ? 'App faults qualified' : 'Qualified' : 'Goals missed'}</h2>
 		{#if !suite.results.length}<p>Wire a serving path before qualifying.</p>{/if}
 		{#each suite.results as r}<div class="case">

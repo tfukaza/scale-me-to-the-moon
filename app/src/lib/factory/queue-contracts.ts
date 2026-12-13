@@ -9,7 +9,10 @@ export type ReceiptDesign = { stage: 'receipt'; ack: 'handoff' | 'commit'; idemp
 export type OrderDesign = { stage: 'order'; policy: 'parallel' | 'global' | 'keyed' };
 export type PriorityDesign = { stage: 'priority'; policy: 'arrival' | 'urgent' | 'weighted' };
 export type AuditDesign = { stage: 'audit'; storage: 'queue' | 'short' | 'long' };
-export type QueueDesign = UploadDesign | ReceiptDesign | OrderDesign | PriorityDesign | AuditDesign;
+export type QueueDesign = (UploadDesign | ReceiptDesign | OrderDesign | PriorityDesign | AuditDesign) & {
+	dispatch?: import('../game/work-queue').DispatchPolicy;
+	connectedWorkers?: number;
+};
 export type QueueStage = QueueDesign['stage'];
 
 interface QueueContract {

@@ -12,7 +12,7 @@ export interface Dial {
 }
 export interface Target { metric: string; threshold: number; maximum?: boolean }
 export type Settings = Record<string, string>;
-export type Tier = 'New Grad' | 'Junior' | 'Mid-level' | 'Senior' | 'Staff';
+export type Tier = 'New Grad' | 'Junior' | 'Senior' | 'Staff';
 export interface Mission {
 	id: string; title: string; tier: Tier; objective: string; stack: readonly string[];
 	dials: readonly Dial[]; targets: readonly Target[];

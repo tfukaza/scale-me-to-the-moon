@@ -53,6 +53,8 @@ const occasional: Partial<Record<number, Operation>> = {
 export class CityWorld {
 	readonly net: Network;
 	private readonly traffic: CityTraffic;
+	/** Every request's movement across the city, for the floor to play back. */
+	get packets() { return this.traffic.packets; }
 	private readonly monitor: CityMonitor;
 	private scoreLayout = '';
 	private scorePolicies = '';

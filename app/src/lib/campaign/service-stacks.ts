@@ -7,10 +7,11 @@ import { storageProbe } from './storage-probe';
 const databaseStack: Model = s =>
 	storageProbe({ gateway: true, storage: 'remote', link: s.link }, 'feature-post', 120);
 
-const growth: Model = s => {
+const growth: Model = (s, board) => {
 	const sim = new Sandbox(56);
 	sim.setIncidents(false);
-	if (s.ingress === 'Connect public fiber') sim.connect('clients', 'router1');
+	if (board) sim.state.board=board;
+	else if (s.ingress === 'Connect public fiber') sim.connect('clients', 'router1');
 	const launch = () => {
 		for (const service of ['shop', 'links', 'video'] as const) sim.launch(service);
 	};
@@ -30,9 +31,10 @@ const growth: Model = s => {
 	};
 };
 
-const drain: Model = s => {
+const drain: Model = (s, board) => {
 	const policy = initialPolicy('lease');
-	Object.assign(policy.app,{columns:1,rows:3,minimum:1,maximum:3});
+	const capacity=board ? board.nodes.reduce((total,n)=>total+(n.kind==='app'?n.level:0),0) : 3;
+	Object.assign(policy.app,{columns:1,rows:capacity,minimum:1,maximum:capacity});
 	policy.committed = 2;
 	const sim = new ScalingTrial('lease',policy);
 	let lostReplies = 0;

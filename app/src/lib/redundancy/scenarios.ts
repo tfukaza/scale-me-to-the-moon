@@ -44,7 +44,7 @@ export const drills: Drill[] = [
 	{
 		id: 'ingress-failover',
 		title: 'Lose an ingress path',
-		tier: 'Mid-level',
+		tier: 'Senior',
 		faults: ['ingress'],
 		build: ['client', 'router', 'balance'],
 		demand: 48,
@@ -55,7 +55,7 @@ export const drills: Drill[] = [
 	{
 		id: 'reader-failover',
 		title: 'Serve reads with the writer offline',
-		tier: 'Mid-level',
+		tier: 'Senior',
 		faults: ['writer'],
 		build: ['replica'],
 		demand: 32,

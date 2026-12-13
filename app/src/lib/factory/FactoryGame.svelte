@@ -1,4 +1,7 @@
 <script lang="ts">
+	import MachineSize from './MachineSize.svelte';
+	import HelpTip from '$lib/ui/HelpTip.svelte';
+	import { buildReadiness, buildSignature } from './build-readiness';
 	import { playCue } from '$lib/audio/cues';
 	import { finishRun } from '$lib/factory/finish-run';
 	import GameWindow from '$lib/ui/GameWindow.svelte';
@@ -10,11 +13,13 @@
 	import MachineBadge from '$lib/factory/MachineBadge.svelte';
 	import { onMount, tick, untrack } from 'svelte';
 	import { guidedProgress, workshopDesk, workshopSeed } from '../campaign/guided-progress';
-	import { cacheLiveGoals, cacheResultGoals, cacheStaleLimit, cacheWorkshopPassed, connectedCache, type CachePhase, type CacheRun } from '../campaign/cache-walkthrough';
+	import { cacheLiveGoals, cacheResultGoals, cacheStaleLimit, cacheTuningComplete, cacheWorkshopPassed, connectedCache, type CachePhase, type CacheRun } from '../campaign/cache-walkthrough';
 	import WorkshopComplete from '../campaign/WorkshopComplete.svelte';
 	import type { Mission } from '../campaign/runtime';
 	import type { TutorialMessage } from './tutorial-prompts';
 	import GameShell from '$lib/ui/GameShell.svelte';
+	import { PaceClock, webTiming } from '$lib/game/pace';
+	import { startPaceLoop } from '$lib/ui/pace-loop';
 	import { read as readCampaign, write as writeCampaign, remove as removeCampaign } from '$lib/campaign/progress';
 	import { validBoard, archiveFactoryRun, factoryKey, factoryPasses, readFactoryRun, readPlayableFactoryRun, rememberWorkshop } from '$lib/factory/workshops';
 	import PixelIcon from '$lib/factory/PixelIcon.svelte';
@@ -30,14 +35,13 @@
 	import MachineLoad from './MachineLoad.svelte';
 
 	import { MonitorTransitions, RunRecorder, type RunLog } from '../measure/run';
-	import RunJournal from '../measure/RunJournal.svelte';
 	import { newSeed } from '$lib/factory/incidents';
 	import { Factory, forecastFactory, qualifyFactory } from '$lib/factory/engine';
 	import ScenarioScorecard from './ScenarioScorecard.svelte';
 	import { countMetric, type BenchmarkFrame, goalReading, histogramMetrics, readScorecards, recordScorecard, type Scorecard } from './scorecard';
 	import ScoreGoalMeter from './ScoreGoalMeter.svelte';
 	import { benchmarkFactory, surgeSummary } from './surge-summary';
-	import { surgeAuthorTarget } from './surges';
+	import { surgeAuthorTarget, surgeReadTarget } from './surges';
 	import {
 		offers,
 		wireExplanation,
@@ -53,7 +57,7 @@
 		copyBoard,
 		hourly,
 		link,
-		cableDirection, fiberConnection,
+		cableDirection,
 		machines,
 		type Machine,
 		type CableRims, type Connection,
@@ -67,10 +71,12 @@
 	import { audienceWindowSeconds, newService, restoreService, serviceSnapshot, changeService } from './service';
 	import AudienceTable from './AudienceTable.svelte';
 	import { Tutorial, tutorialBoard, tutorialReadTarget, tutorialReplyDeadlineMs, tutorialSampleSeconds, tutorialWarmupSeconds, type TutorialAudienceCheck } from './tutorial';
+	import { startTutorialMeasurement, tutorialFactory, tutorialProfile } from './tutorial-profile';
 	import { tutorialControls, tutorialPrompt, type TutorialAction } from './tutorial-prompts';
 	import WorkshopLessonWindow from '../campaign/WorkshopLessonWindow.svelte';
 	import TutorialPrompt from './TutorialPrompt.svelte';
 	import { suggestedCache } from './isometric';
+	import { cableDrop, dropOnCable, dropSummary } from './cable-drop';
 	import CacheLifetime from './CacheLifetime.svelte';
 	import TutorialCacheResults from './TutorialCacheResults.svelte';
 	import { cacheLifetimes, defaultCachePolicy, setCacheLifetime } from './cache-policy';
@@ -79,12 +85,17 @@
 	const archiveScoreVersion = 2;
 	let { tutorial = false, workshop }: { tutorial?: boolean; workshop?: Mission } = $props();
 	const workshopProgress = untrack(() => guidedProgress<{
-		board: Board; phase: CachePhase; direct?: CacheRun; cached?: CacheRun; latest?: CacheRun;
-	}>(workshop));
+		board: Board; phase: CachePhase; direct?: CacheRun; small?: CacheRun; cached?: CacheRun;
+		shared?: CacheRun; tuning?: Partial<Record<number, CacheRun>>; latest?: CacheRun; examinedSamples?: boolean;
+	}>(workshop, 2));
 	let lessonReady = $state(false), lessonPaused = $state(false), lessonReset = $state(0);
 	let cachePhase = $state<CachePhase>('baseline');
 	let cacheDirect = $state.raw<CacheRun>();
 	let cacheLong = $state.raw<CacheRun>();
+	let cacheSmall = $state.raw<CacheRun>();
+	let cacheShared = $state.raw<CacheRun>();
+	let cacheTuning = $state.raw<Partial<Record<number, CacheRun>>>({});
+	let examinedSamples = $state(false);
 	let cacheLatest = $state.raw<CacheRun>();
 	const guideActive = $derived(!!workshop && cachePhase !== 'free');
 	const lesson = untrack(() => tutorial ? new Tutorial(true, true) : null);
@@ -96,14 +107,20 @@
 		{ kind: 'primary', color: '#97b7d5' },
 		{ kind: 'replica', color: '#aca1d2' },
 	] as const;
-	let offer = $state<Offer>(untrack(() => tutorial || workshop ? offers[0] : playableOffers[0])),
+	let offer = $state<Offer>(untrack(() => tutorial ? tutorialProfile.offer : workshop ? offers[0] : playableOffers[0])),
 		board = $state<Board>(untrack(() => workshop ? publishingStarter(false) : tutorialBoard()));
-	const initialFactory = untrack(() => new Factory(board, offer, 7143, newService('online'), lesson?.workload));
+	const initialFactory = untrack(() => tutorial ? tutorialFactory(board) : new Factory(board, offer, 7143, newService('online')));
 
 	let sim = $state.raw(initialFactory),
 		rev = $state(0),
 		running = $state(untrack(() => !tutorial)),
 		speed = $state(1);
+	/** The simulated time the floor shows, read every frame by the renderer. */
+	const pace = new PaceClock();
+	$effect(() => {
+		const current = sim;
+		untrack(() => pace.reset(current.now));
+	});
 	let modal = $state(untrack(() => tutorial ? 'tutorial-brief' : '')),
 		selected = $state(''),
 		placing = $state<Kind | null>(null),
@@ -123,14 +140,35 @@
 	const currentScenario = $derived(workshop ? undefined : scenarioById.get(offer.id));
 	const newGrad = $derived(!tutorial && currentScenario?.difficulty === 'New Grad');
 	const standardDock = $derived(!tutorial);
-	const standaloneFirstStep = $derived(!tutorial && !workshop && currentScenario?.difficulty === 'New Grad' &&
-		!fiberConnection(board).connected
-		? 'Open Build to place a Node.js app and a PostgreSQL primary. Connect the modem to the app, then the app to PostgreSQL.'
-		: undefined);
+	let buildGuide = $state(true);
+	let buildButton = $state<HTMLButtonElement>();
+	const readiness = $derived(newGrad ? buildReadiness(board) : undefined);
+	const standaloneFirstStep = $derived.by(() => {
+		if (!readiness || browsing) return;
+		if (!board.nodes.some(node => node.kind === 'app')) return 'Build a Node.js app server and place it on an open tile.';
+		if (!board.nodes.some(node => node.kind === 'primary')) return 'Build a PostgreSQL primary and place it on an open tile.';
+		if (!readiness.ingress) return 'Drag from the modem to the app server. On touch, tap its rim, then the app server.';
+		if (!readiness.ready) return 'Connect the app server’s rim to the PostgreSQL writer.';
+		if (!baseline && !comparison) return 'Select Measure to test your starting design against the production surge.';
+	});
+	function showConstructionGuide() {
+		buildGuide = true;
+		void tick().then(() => {
+			if (!board.nodes.some(node => node.kind === 'primary') || !board.nodes.some(node => node.kind === 'app')) {
+				buildButton?.focus({ preventScroll: true });
+			} else if (readiness?.ready) {
+				document.querySelector<HTMLElement>('[data-teach="run-forecast"]')?.focus({ preventScroll: true });
+			} else {
+				const source = board.nodes.find(node => node.kind === (readiness?.ingress ? 'app' : 'client'));
+				if (source) map?.focusCableSource(source.id);
+			}
+		});
+	}
+
 	const simple = $derived(tutorial);
 	const readGoal = $derived(offer.requireFreshReads ? 'Fresh reads within 200 ms' : 'Reads within 200 ms');
 	let seeds = $state<Record<string, number>>({});
-	const forecastSeed = $derived(seeds[offer.id] ?? 7143);
+	const forecastSeed = $derived(seeds[offer.id] ?? workshopSeed);
 	const scoreKey = $derived(offer.hazard ? offer.id + '@' + forecastSeed : offer.id);
 	let chart = $state<'rate' | 'latency'>('rate'),
 		paletteOpen = $state(false),
@@ -167,10 +205,6 @@
 	let workspaceBody = $state<HTMLDivElement>();
 	let pickerScroll = 0;
 	let briefReturn: string | undefined;
-	const windowTitle = $derived(brief?.name ?? (modal === 'scenarios' ? 'Scenarios'
-		: modal === 'tutorial-brief' ? 'Your first web server' : modal === 'tutorial-results' ? 'Tutorial results'
-		: modal === 'history' ? 'Scorecard history'
-		: measuredPass ? 'Scenario complete' : clearedGoal ? 'Goal complete' : 'Benchmark result'));
 	const windowSubtitle = $derived(brief ? [brief.difficulty, brief.client].filter(Boolean).join(' · ')
 		: modal === 'tutorial-brief' ? 'Tutorial' : modal === 'tutorial-results' ? 'Your first web server'
 		: modal === 'history' ? offer.name
@@ -186,9 +220,9 @@
 	const cacheReady = $derived(connectedCache(board));
 	const workshopTtl = $derived(workshopCache?.cachePolicy?.ttl ?? defaultCachePolicy.ttl);
 	const cacheMeasureAllowed = $derived(!guideActive || cachePhase === 'baseline' ||
-		cachePhase === 'install' && cacheReady && workshopTtl === 8 || cachePhase === 'tune' && cacheReady && workshopTtl === 2);
+		cacheReady && cachePhase !== 'review');
 	const cacheWire = $derived.by(() => {
-		if (!workshop || cachePhase !== 'install' && cachePhase !== 'tune') return;
+		if (!guideActive || cachePhase === 'baseline' || cachePhase === 'review') return;
 		for (const [from, to] of [[workshopCache?.id, primaryId], [workshopApp?.id, workshopCache?.id], [workshopApp?.id, primaryId]]) {
 			if (from && to && workshopCache && !board.links.some(link => link[0] === from && link[1] === to && link[3] !== 'block')) return { from, to };
 		}
@@ -213,12 +247,26 @@
 				destination: '[data-id="' + to + '"]',
 			};
 		}
-		const lifetime = cachePhase === 'tune' ? 2 : 8;
-		if (workshopTtl !== lifetime) return selected === workshopCache.id
-			? at('cache-ttl', 'Set the cache lifetime to ' + lifetime + ' seconds. Shorter lifetimes let readers see edits sooner and send more work to the primary.')
-			: at('machine:' + workshopCache.id, 'Inspect Redis and set Cache lifetime to ' + lifetime + ' seconds.');
-		if (selected) return at('close-workshop-inspector', 'Close the inspector, then select Measure to replay the surge.');
-		return at('run-forecast', 'Choose Measure to replay the surge with the cache lifetime set to ' + lifetime + ' seconds. Compare on-time reads, stale replies, and work sent to PostgreSQL.');
+		if (cachePhase === 'capacity' && !examinedSamples)
+			return at('machine:' + workshopCache.id, 'Inspect Redis and compare the cold miss and hit for the same key.');
+		if (cachePhase === 'capacity' && workshopApp?.level === 1)
+			return at('machine:' + workshopApp.id, 'Look at the app queue in Result. Inspect Node.js and increase its size, then replay.');
+		if (cachePhase === 'author') return board.authorPrimary
+			? at('machine:' + workshopApp?.id, 'Inspect Node.js and turn off Author reads use primary.')
+			: at('run-forecast', 'Measure the same design. Check whether authors got the version they just saved.');
+		if (cachePhase === 'tune' && !board.authorPrimary)
+			return at('machine:' + workshopApp?.id, 'Restore Author reads use primary before testing Redis lifetime.');
+		if (cachePhase === 'tune') {
+			if (workshopTtl === 8 || workshopTtl === 4 && cacheTuning[4])
+				return at(selected === workshopCache.id ? 'cache-ttl' : 'machine:' + workshopCache.id,
+					'Try a shorter cache lifetime. Find the longest lifetime that meets all three goals.');
+			if (workshopTtl === 2 && cacheTuning[2] && !cacheTuning[4])
+				return at(selected === workshopCache.id ? 'cache-ttl' : 'machine:' + workshopCache.id,
+					'Test the next longer lifetime to confirm the trade-off. Finish with the qualifying setting.');
+			return at(selected ? 'close-workshop-inspector' : 'run-forecast',
+				'Measure this cache lifetime with the author route restored.');
+		}
+		return at('run-forecast', 'Measure the installed cache at 8 seconds. Check which machine still has a queue.');
 	});
 
 	let monitorOpen = $state(false);
@@ -261,7 +309,7 @@
 
 	function* watchMeasurement(opener: HTMLButtonElement | undefined, run: RunRecorder): Generator<BenchmarkFrame, void> {
 		const type = forecastAction;
-		if (workshop) run.log.seed = workshopSeed;
+		if (workshop || newGrad) run.log.seed = workshop ? workshopSeed : forecastSeed;
 		const trial = benchmarkFactory(copyBoard(board), offer, run.log.seed);
 		try {
 			let step = trial.next();
@@ -292,12 +340,21 @@
 				if (cachePhase === 'baseline') {
 					cacheDirect = result;
 					cachePhase = 'install';
-				} else if (cachePhase === 'install' && cacheReady && workshopTtl === 8 && result.cacheHit && result.staleRead) {
+				} else if (cacheReady && workshopTtl === 8 && workshopApp?.level === 1 && cachePhase === 'install' && result.repeatedRead) {
+					cacheSmall = result;
+					cachePhase = 'capacity';
+				} else if (cacheReady && workshopTtl === 8 && workshopApp?.level === 2 && board.authorPrimary && cachePhase === 'capacity' && examinedSamples) {
 					cacheLong = result;
+					cachePhase = 'author';
+				} else if (cacheReady && workshopTtl === 8 && !board.authorPrimary && cachePhase === 'author') {
+					cacheShared = result;
 					cachePhase = 'tune';
-				} else if (cachePhase === 'tune' && cacheReady && workshopTtl === 2 && passed) {
-					cachePhase = 'review';
-					workshopProgress.pass();
+				} else if (cacheReady && board.authorPrimary && cachePhase === 'tune') {
+					cacheTuning = { ...cacheTuning, [workshopTtl]: result };
+					if (cacheTuningComplete(cacheTuning, workshopTtl)) {
+						cachePhase = 'review';
+						workshopProgress.pass();
+					}
 				} else if (cachePhase === 'free' && passed) workshopProgress.pass();
 				recordScorecard({ ...cacheMeasurementCard(result), log: run.log });
 				dialogOpener = opener;
@@ -312,23 +369,24 @@
 	function tutorialGoalReadings(check: TutorialAudienceCheck | null) {
 		return [
 			goalReading('readers', 'On-time reads', check?.onTimePercent ?? null, tutorialReadTarget, '%'),
-			goalReading('author', 'Fresh author reread', check?.freshAuthorReplies ?? null, 1, 'count'),
+			goalReading('author', 'Fresh author reread', check?.freshAuthorReplies ?? null, tutorialProfile.targets.freshAuthorReads, 'count'),
 		];
 	}
 	let tutorialLog = $state.raw<RunLog>();
 	function* watchTutorialMeasurement(opener?: HTMLButtonElement, run?: RunRecorder): Generator<BenchmarkFrame, void> {
 		if (!lesson) return;
-		const test = new Factory(copyBoard(board), offer, run?.log.seed ?? 7143, newService('online'), lesson.workload);
-		if (!lesson.startAudienceCheck(test)) return;
+		const measurement = startTutorialMeasurement(board, lesson, run?.log.seed);
+		if (!measurement) return;
+		const { factory: test, run: playback } = measurement;
 		measuring = test;
-		const total = tutorialWarmupSeconds + tutorialSampleSeconds;
+		const total = playback.duration / playback.interval;
 		tutorialMeasuring = true;
 		const start = test.time;
 		const monitor = new MonitorTransitions();
 		monitor.read(test.monitorSnapshot());
 		try {
 			for (let elapsed = 1; elapsed <= total; elapsed++) {
-				lesson.tick(test); rev++;
+				playback.step(); rev++;
 				const events = monitor.read(test.monitorSnapshot()).map(e => ({ ...e, at: Math.max(0,e.at - start) }));
 				if (elapsed === 1) events.push({ at: 0, kind: 'traffic', label: 'Readers arrive', detail: test.lastRate + ' requests/s' });
 				if (test.lastAuthor && test.lastAuthor.start >= (test.time - 1) * 1000)
@@ -382,6 +440,26 @@
 		modal = 'forecast';
 		save();
 	}
+	function diagnoseBuild(run: CacheRun) {
+		const { result, peakAppQueue, database, slowest, staleRead, author } = run;
+		const waiting = database?.waiting ?? 0;
+		if (result.goals?.lease === false) return { text: 'This design exceeds the lease limit. Remove unused equipment or reduce a machine size, then measure again.' };
+		if (run.readiness?.ready === false || !result.metrics?.onTime && slowest?.failure && !waiting && !peakAppQueue)
+			return { text: 'Check where the request stopped. The modem, app and PostgreSQL need a working round trip.', trace: slowest };
+		if (result.goals?.read === false) {
+			if (offer.requireFreshReads && (result.deadlineScore ?? 0) >= surgeReadTarget && staleRead)
+				return { text: 'Replies were fast enough, but too many served an older edition. Try a shorter Redis lifetime.', trace: staleRead };
+			if (peakAppQueue >= waiting && peakAppQueue > 0)
+				return { text: 'Requests are waiting at Node.js. Increase app size or spread the traffic across two apps through NGINX.', trace: slowest };
+			if (waiting > 0) return { text: offer.id === 'catalog'
+				? 'Requests are waiting at PostgreSQL. Increase the primary size and compare the queue and lease.'
+				: 'Requests are waiting at PostgreSQL. Try Redis to reuse copies of the most frequently read pages.', trace: slowest };
+		}
+		if (result.goals?.author === false)
+			return { text: 'Check the author reread. Route it directly to the PostgreSQL writer that accepted the edit.', trace: author };
+		return { text: newGradHints[offer.id] ?? 'Inspect a sample request to see where it was delayed.', trace: slowest };
+	}
+
 	function cacheMeasurementCard(run: CacheRun): Scorecard {
 		return {
 			...surgeCard(run.result, 'Workshop measurements', run.cost, null, run.database?.waiting),
@@ -551,6 +629,10 @@
 	const tutorialCanMeasure = $derived(task?.kind === 'observe' && !lessonState?.reading);
 	const lessonStage = $derived(lessonState?.lesson);
 	const tutorialPassed = $derived(!!lessonState?.reading);
+	const windowTitle = $derived(brief?.name ?? (modal === 'scenarios' ? 'Scenarios'
+		: modal === 'tutorial-brief' ? 'Your first web server' : modal === 'tutorial-results' ? (tutorialPassed ? 'Tutorial complete' : 'Goals missed')
+		: modal === 'history' ? 'Scorecard history'
+		: measuredPass ? 'Scenario complete' : clearedGoal ? 'Goal complete' : 'Benchmark result'));
 	const guidedTutorial = $derived(!!lessonStage && lessonStage !== 'free');
 	const tutorialBuilding = $derived(tutorial && (task?.kind === 'build' || task?.kind === 'connect'));
 	const inspectionAvailable = $derived(!tutorialBuilding);
@@ -576,7 +658,7 @@
 	const prompt = $derived(!modal && !tutorialMeasuring && lessonState ? controlPrompt ?? tutorialPrompt(lessonState, {
 		selected, paletteOpen, placing, viewedCache, viewedAuthor, monitorOpen,
 		viewingStale: !!trace && trace.id === lessonState.ttlBefore?.staleTrace?.id,
-		wiring: map?.controls.active === 'wire',
+		wiring: !!map?.controls.source,
 		source: map?.controls.source ?? '',
 		cable: map?.controls.cable ?? '',
 	}) : null);
@@ -645,7 +727,7 @@
 		selected = '';
 		paletteOpen = monitorOpen = false;
 		trace = null;
-		map?.choose('select');
+		map?.resetTool();
 		const nextTask = next.task;
 		if (nextTask?.kind === 'build') startBuilding();
 		void tick().then(() => {
@@ -687,6 +769,7 @@
 		changed(node.label + ' health checks turned ' + (enabled ? 'on.' : 'off.'));
 	}
 	function authorRouting(enabled: boolean) {
+		remember();
 		board.authorPrimary = enabled;
 		changed('Author routing updated.');
 	}
@@ -723,7 +806,8 @@
 	}
 	function save() {
 		if (workshop) {
-			workshopProgress.save({ board, phase: cachePhase, direct: cacheDirect, cached: cacheLong, latest: cacheLatest });
+			workshopProgress.save({ board, phase: cachePhase, direct: cacheDirect, small: cacheSmall, cached: cacheLong,
+				shared: cacheShared, tuning: cacheTuning, latest: cacheLatest, examinedSamples });
 			return;
 		}
 		if (tutorial) {
@@ -763,10 +847,8 @@
 		lesson?.invalidate();
 		if (running) sim.surges.sampleCost(sim.time, board);
 		rev++;
-		if (msg) {
-			sim.note('BUILD', msg);
-			notify(msg);
-		}
+		if (msg) sim.note('BUILD', msg);
+		toast = '';
 		save();
 	}
 	function revert() {
@@ -783,7 +865,7 @@
 		changed('Previous layout restored.');
 	}
 	function startTutorialSimulation() {
-		sim = new Factory(board, offer, forecastSeed, sim.service, lesson?.workload);
+		sim = tutorialFactory(board, forecastSeed, sim.service);
 		rev++;
 	}
 	function equip(k: Kind) {
@@ -793,7 +875,18 @@
 		selected = '';
 		if (placing) void tick().then(() => map?.focusPlacement());
 	}
-	function add(x: number, y: number) {
+	// The tutorial has the player draw every cable, so nothing joins one there on its own.
+	const joinsCables = $derived(!tutorial && wiringAvailable);
+	function joinOf(cable: Connection, id?: string) {
+		if (!joinsCables) return;
+		const machine = id ? board.nodes.find((n) => n.id === id) : placing ? { kind: placing } : undefined;
+		return machine && cableDrop(board, machine, cable);
+	}
+	function join(n: Machine, cable: Connection) {
+		const drop = joinsCables ? dropOnCable(board, n, cable) : undefined;
+		return drop ? n.label + ' now ' + dropSummary(board, drop, cable) + '.' : '';
+	}
+	function add(x: number, y: number, cable?: Connection) {
 		if (!placing) return;
 		if (!canEquip(placing)) {
 			placing = null;
@@ -804,10 +897,18 @@
 		placing = null;
 		if (n) {
 			playCue('install');
-			changed(n.label + ' placed.');
+			changed((cable && join(n, cable)) || n.label + ' placed.');
 			focusNextConstructionAction();
 		}
 		return n;
+	}
+	// The move that carried the machine here is already on the undo stack.
+	function settle(id: string, cable: Connection) {
+		const n = board.nodes.find((n) => n.id === id);
+		const joined = n && join(n, cable);
+		if (!joined) return;
+		playCue('connect');
+		changed(joined);
 	}
 	function wire(a: string, b: string, replace?: Connection, rims?: CableRims) {
 		if (!wiringAvailable) return;
@@ -815,6 +916,11 @@
 			second = board.nodes.find((n) => n.id === b);
 		if (!first || !second) return;
 		const [src, dst] = cableDirection(first, second);
+		const mismatch = wireExplanation(board, src.id, dst.id);
+		if ((newGrad || workshop) && mismatch) {
+			notify(mismatch);
+			return;
+		}
 		if (tutorial && (task?.kind !== 'connect' || replace || src.id !== task.from.id || dst.id !== task.to.id)) return;
 		if (board.links.some(([x, y, id]) => x === src.id && y === dst.id && (!replace || id !== replace[2]))) {
 			notify('These machines are already connected.');
@@ -823,7 +929,8 @@
 		remember();
 		if (link(board, first, second, replace, rims)) {
 			playCue('connect');
-			changed(wireExplanation(board, src.id, dst.id) || src.label + ' connected to ' + dst.label + '.');
+			changed(mismatch || src.label + ' connected to ' + dst.label + '.');
+			if (mismatch) notify(mismatch);
 			focusNextConstructionAction();
 			return true;
 		}
@@ -835,12 +942,12 @@
 		void tick().then(() => {
 			if (task?.kind === 'build') document.querySelector<HTMLElement>('[data-teach="build"]')?.focus();
 			else if (task?.kind === 'observe') {
-				map?.choose('select');
+				map?.resetTool();
 				map?.focusNode(task.target.id);
 			}
 			else {
 				const source = (task?.kind === 'connect' ? task.from : undefined);
-				if (source) document.querySelector<HTMLElement>('[data-cable-source="' + CSS.escape(source.id) + '"][tabindex="0"]')?.focus();
+				if (source) map?.focusCableSource(source.id);
 			}
 		});
 	}
@@ -860,7 +967,7 @@
 		changed(n.label + ' capacity updated.');
 	}
 	function canResize(node: Machine) {
-		return !simple && !guideActive && node.kind !== 'client';
+		return !simple && node.kind !== 'client' && (!guideActive || cachePhase === 'capacity' && examinedSamples && node.kind === 'app' && node.level === 1);
 	}
 	function remove(n: Machine) {
 		if (n.kind === 'client' || guideActive && n.kind !== 'cache') return;
@@ -960,7 +1067,8 @@
 		sim = new Factory(board, offer, forecastSeed, service);
 		if (checkpoint && sameOffer) sim.restore(checkpoint);
 		if (sim.service.phase === 'preparing') changeService(sim.service);
-		running = true;
+		buildGuide = true;
+		running = !!run || scenarioById.get(offer.id)?.difficulty !== 'New Grad';
 		rev++;
 		if (baseline && !baselineCard)
 			baselineCard = { ...surgeCard(baseline.result, 'Baseline forecast', baseline.cost), design: 'Starting design from saved forecast' };
@@ -1021,12 +1129,21 @@
 		target?.focus({ preventScroll: true });
 	}
 
+	function cacheWorkshopBoard() {
+		const layout = publishingStarter(false);
+		const app = layout.nodes.find(node => node.kind === 'app');
+		if (app) app.level = 1;
+		return layout;
+	}
+
 	function startCacheWorkshop() {
 		workshopProgress.restart();
-		restoreRun({ board: publishingStarter(false), offer: offer.id, newGradScoreVersion: 1 });
+		restoreRun({ board: cacheWorkshopBoard(), offer: offer.id, newGradScoreVersion: 1 });
 		cachePhase = 'baseline';
 		modal = '';
-		cacheDirect = cacheLong = cacheLatest = undefined;
+		cacheDirect = cacheSmall = cacheLong = cacheShared = cacheLatest = undefined;
+		cacheTuning = {};
+		examinedSamples = false;
 		save();
 	}
 
@@ -1165,7 +1282,7 @@
 				readyForAction();
 				available(inspectionAvailable, 'Machine inspection is unavailable at this stage.');
 				const node = machine(board, id);
-				map?.choose('select');
+				map?.resetTool();
 				await inspect(node);
 				return { id, stage: lessonStage };
 			});
@@ -1276,7 +1393,7 @@
 		};
 		return mountMoonTools(tutorial ? 'tutorial' : 'factory', goto, {
 			state: () => ({
-				scenario: tutorial ? { id: 'intro', name: 'Your first web server' } : { id: offer.id, name: offer.name },
+				scenario: tutorial ? { id: tutorialProfile.id, name: 'Your first web server' } : { id: offer.id, name: offer.name },
 				clock: toolClock(), objective: tutorial ? prompt?.text : currentScenario?.winCondition, metrics: toolMetrics(),
 				task: toolTask(), lesson: lessonStage, lessonActions: lessonOptions(),
 				guide: null, guidance: guidedConnection, goals: tutorial ? undefined : goalProgress,
@@ -1364,19 +1481,34 @@
 			const stored = workshopProgress.load();
 			if (stored && validBoard(stored.board)) {
 				restoreRun({ board: stored.board, offer: offer.id, newGradScoreVersion: 1 });
-				cachePhase = stored.phase === 'queue' ? 'install' : stored.phase === 'traces' ? 'tune' : stored.phase;
+				cachePhase = stored.phase;
 				cacheDirect = stored.direct;
+				cacheSmall = stored.small;
 				cacheLong = stored.cached;
+				cacheShared = stored.shared;
+				cacheTuning = stored.tuning ?? {};
+				examinedSamples = stored.examinedSamples ?? false;
 				const latest = JSON.stringify(stored.latest);
 				cacheLatest = JSON.stringify(stored.direct) === latest ? cacheDirect
+					: JSON.stringify(stored.small) === latest ? cacheSmall : JSON.stringify(stored.shared) === latest ? cacheShared
 					: JSON.stringify(stored.cached) === latest ? cacheLong : stored.latest;
 			} else startCacheWorkshop();
 		} else loadWorkshop();
 		lessonReady = true;
 		const unmountTools = workshop ? () => {} : registerGameplayTools();
-		const timer = setInterval(() => {
-			if (running && !lessonPaused && modal !== 'forecast') advance(speed);
-		}, 1000);
+		// The engine advances whole seconds (lessons observe each one); the floor plays its traffic at the pace.
+		const loop = startPaceLoop({
+			active: () => running && !lessonPaused && modal !== 'forecast',
+			pace: () => webTiming.pace,
+			speed: () => speed,
+			traffic: () => sim.traffic,
+			follow: () => measuring?.now,
+			advance(target) {
+				while (sim.now < target) advance(1);
+				return sim.now;
+			},
+			changed: () => {},
+		}, pace);
 		const keys = (e: KeyboardEvent) => {
 			if (
 				e.code === 'Space' &&
@@ -1395,7 +1527,7 @@
 		window.addEventListener('keydown', keys);
 		return () => {
 			unmountTools();
-			clearInterval(timer);
+			loop.stop();
 			clearTimeout(toastTimer);
 			window.removeEventListener('keydown', keys);
 		};
@@ -1409,14 +1541,20 @@
 	/>
 </svelte:head>
 <div use:pixelDensity class="game-session factory-screen">
-	<GameShell bind:this={gameConsole} notification={toast}
+	<GameShell bind:this={gameConsole} notification={toast} teachTools={tutorial}
 		firstStep={standaloneFirstStep}
+		startBuilding={newGrad && board.nodes.length === 1 ? () => {
+			buildGuide = true;
+			if (!paletteOpen) startBuilding();
+		} : undefined}
+		showBuildGuide={newGrad && standaloneFirstStep ? showConstructionGuide : undefined}
+		lease={newGrad ? '$' + metrics.cost + ' / $' + offer.budget + '/hr' : undefined}
 		mode={workshop ? 'New Grad workshop' : tutorial ? 'Tutorial' : offer.client}
 		title={workshop?.title ?? (tutorial ? 'Your first web server' : offer.name)}
 		scenario={tutorial ? undefined : currentScenario}
-		bind:paletteOpen
+		bind:paletteOpen bind:buildButton
 		factoryDock={{
-			map, workshop, connect: wiringAvailable,
+			map, workshop,
 			build: buildItems.length ? startBuilding : undefined,
 			undo: undoCount ? revert : undefined, monitor: toggleMonitor,
 			result: (workshop ? cacheLatest : forecastCard) ? opener => {
@@ -1427,7 +1565,7 @@
 		}}
 		showScenarioOnStart={false}
 		{goalProgress}
-		state={!running ? 'Paused' : metrics.service.phase === 'offline' ? 'Offline' : 'Simulating'}
+		state={!running ? 'Paused' : metrics.service.phase === 'offline' ? 'Offline' : newGrad ? 'Live traffic' : 'Simulating'}
 		objective={tutorial ? '' : currentScenario?.winCondition ?? ''}
 		measure={tutorial ? watchTutorialMeasurement : watchMeasurement} resumeAfterMeasure
 		measureDisabled={tutorial && !tutorialCanMeasure || !cacheMeasureAllowed}
@@ -1441,6 +1579,7 @@
 		showServiceAction={!tutorial || task?.kind === 'restore'}
 		time={clock(metrics.time)}
 		bind:speed
+		speeds={webTiming.speeds}
 		bind:running
 		{dismiss}
 		onMenuOpen={closeFloorTools}
@@ -1467,34 +1606,47 @@
 			{/if}
 		{/snippet}
 
+		{#snippet floorOverlays()}
+			{#if buildGuide && standaloneFirstStep && !modal && !measuring && !paletteOpen
+				&& !map?.controls.source}
+				<div class="build-guide" data-dock-overlay aria-label="Construction guide">
+					<p role="status">{standaloneFirstStep}</p>
+					<button class="secondary" onclick={() => { buildGuide = false; }}>Hide guide</button>
+				</div>
+			{/if}
+		{/snippet}
 	</GameShell>
 	<main class="factory-workspace">
 		<div class="construction">
-			{#if paletteOpen}<GameWindow open inspection leading title="Build menu" icon="Boxes" guide={windowGuide} guideAction={lessonAction} dismiss={() => { paletteOpen = false; }}>
-<section data-window-content class="panel library">
-					<div class="lib-inner">
+			<GameWindow open={paletteOpen} size="compact" compactHeader title="Build menu" icon="Boxes"
+				guide={windowGuide} guideAction={lessonAction} dismiss={() => { paletteOpen = false; }}>
+<section aria-label="Equipment">
+					<div class="build-list">
 						{#each buildItems as item}
 							{@const art = publishingArt[item.kind]}
-							<button
-								class="build-item"
-								data-teach={item.kind}
-								class:armed={placing === item.kind}
-								onclick={() => equip(item.kind)}
-								aria-label={'Build or configure ' + stackLabel(machines[item.kind].name, art)}
-							>
-								<span class="iconbox" style:--acc={item.color}>
-									<MachineBadge kind={item.kind} {art} />
-								</span><span>
-									<strong>{machines[item.kind].name}</strong><small>
-										{art ? stackNames[art] + ' · ' : ''}${machines[item.kind].price} / hr
-									</small>
-								</span><PixelIcon name="Plus" class="add-icon" size={13} />
-							</button>
+							<HelpTip text={machines[item.kind].desc}>
+								{#snippet target(helpId)}<button
+									class="build-item"
+									aria-describedby={helpId}
+									data-teach={item.kind}
+									class:armed={placing === item.kind}
+									onclick={() => equip(item.kind)}
+									aria-label={'Build or configure ' + stackLabel(machines[item.kind].name, art)}
+								>
+									<span class="iconbox" style:--acc={item.color}>
+										<MachineBadge kind={item.kind} {art} />
+									</span><span>
+										<strong>{machines[item.kind].name}</strong><small>
+											{art ? stackNames[art] + ' · ' : ''}${machines[item.kind].price} / hr
+										</small>
+									</span><PixelIcon name="Plus" class="add-icon" size={13} />
+								</button>{/snippet}
+							</HelpTip>
 						{/each}
 					</div>
 
 				</section>
-</GameWindow>{/if}
+</GameWindow>
 			<section class="panel map-panel">
 				<MapView publishingStack dockCamera fitBoard={!!workshop || !tutorial && currentScenario?.difficulty === 'New Grad'}
 					guideEndpoints={cacheWire}
@@ -1510,6 +1662,7 @@
 						: undefined}
 					{board}
 					sim={measuring ?? sim}
+					clock={pace}
 					revision={rev}
 					paused={!measuring && !running}
 					{speed}
@@ -1519,7 +1672,7 @@
 					inspection={inspectionAvailable}
 					{guidedConnection}
 					showTrafficKey={!tutorialBuilding}
-					showQueueFeedback={!!workshop || !tutorial && offer.id === 'catalog'}
+					showQueueFeedback={!!workshop || newGrad}
 					markedPath={selectedNode?.kind === 'client' ? customerPath : undefined}
 					{inspect}
 					put={add}
@@ -1528,15 +1681,26 @@
 					{move}
 					beginMove={remember}
 					endMove={save}
+					cableDrop={joinOf}
+					dropOnCable={settle}
 					cancel={cancelPlacement}
 				/>
 				{#if selectedNode}
 					{@const workshopCacheInspector = !!workshop && selectedNode.kind === 'cache' && !simple}
-					<GameWindow open inspection title={stackLabel(selectedNode.label, selectedNode.art ?? publishingArt[selectedNode.kind])} icon="Scan" closeLabel="Close inspector" guide={windowGuide} guideAction={lessonAction} closeTarget="close-workshop-inspector" dismiss={closeInspector}>
+					<GameWindow open inspection title={stackLabel(selectedNode.label, selectedNode.art ?? publishingArt[selectedNode.kind])} icon="Scan" closeLabel="Close inspector"
+						titleHelp={selectedNode.kind === 'cache' && !simple ? `This cache holds up to ${selectedNode.cachePolicy?.entries ?? defaultCachePolicy.entries} records. Expiry and eviction determine which copies are available.` : undefined}
+						guide={windowGuide} guideAction={lessonAction} closeTarget="close-workshop-inspector" dismiss={closeInspector}>
 <aside data-window-content class="inspector" data-teach="inspector">
-						<div class="inspect-body">
+						<div class="inspect-body machine-inspect-body">
 							{#if workshopCacheInspector}
-								<CacheLifetime value={selectedNode.cachePolicy?.ttl ?? defaultCachePolicy.ttl} change={changeCacheLifetime} teach="cache-ttl" />
+								<CacheLifetime value={selectedNode.cachePolicy?.ttl ?? defaultCachePolicy.ttl} change={changeCacheLifetime} teach="cache-ttl" disabled={guideActive && cachePhase !== 'tune'} options={guideActive ? [2, 4, 8] : undefined} />
+								{#if cacheSmall?.coldRead && cacheSmall.repeatedRead}
+									<details class="machine-details" ontoggle={event => { if (event.currentTarget.open) { examinedSamples = true; save(); } }}>
+										<summary>Cold miss and repeat hit</summary>
+										<RequestPath trace={cacheSmall.coldRead} />
+										<RequestPath trace={cacheSmall.repeatedRead} />
+									</details>
+								{/if}
 								{#if cacheLong?.cacheHit && cacheLong.staleRead}
 									<details class="machine-details">
 										<summary>Sample replies</summary>
@@ -1552,21 +1716,13 @@
 								{/if}
 							{/if}
 							{#snippet diagnostics()}
-							{#if selectedNode.kind === 'cache' && !simple}
-								<p>This cache holds {selectedNode.cachePolicy?.entries ?? defaultCachePolicy.entries} records. Size changes request throughput.</p>
-							{/if}
+
 							{#if selectedNode.kind === 'cache' && lessonStage === 'ttl' && lessonState}
 								<CacheLifetime value={selectedNode.cachePolicy?.ttl ?? defaultCachePolicy.ttl} change={changeCacheLifetime}
 									disabled={task?.kind !== 'tune-cache' || !lessonState.ttlBefore} teach="cache-ttl" />
 								<TutorialCacheResults before={lessonState.ttlBefore} after={lessonState.ttlAfter} progress={lessonState.ttlProgress}
 									{running} ready={lessonState.ttlReady} next={() => lessonAction('next')}
 									inspectStale={lessonState.ttlBefore?.staleTrace ? () => lessonAction('stale-trace') : undefined} />
-							{/if}
-							{#if !simple}
-								<ReplyControls {board} {selected} {sim} revision={rev} change={blockReplies} />
-							{/if}
-							{#if metrics.routing && !simple}
-								<RoutingInspector view={metrics.routing} promote={() => selectedNode && promote(selectedNode)} locked={guidedTutorial} change={(field,value) => selectedNode && changeRouting(selectedNode, field, value)}/>
 							{/if}
 							{#if selectedNode.kind === 'client'}
 								{#if !guidedTutorial || tutorialCanMeasure}
@@ -1631,60 +1787,53 @@
 									{/if}
 								{/if}
 							{:else}
-								{#if !simple && selectedNode.kind === 'balance'}<label class="checkrow">
-										<input
-											type="checkbox"
-											checked={selectedNode.healthChecks !== false} data-teach="health-checks"
-											onchange={(e) => selectedNode && healthChecks(selectedNode, e.currentTarget.checked)}
-										/> Route around offline servers
-									</label>{/if}
+								<section data-section>
+									{#if !simple}
+										<h3><HelpTip label="Capacity & cost" text="Machine size changes request throughput and hourly lease." /></h3>
+									{/if}
+
 								{#if workshop && selectedNode.id === primaryId && cacheLatest?.database}
 									<p class="benchmark-sample">Peak database queue · {cacheLatest.database.waiting} waiting</p>
 								{/if}
-								{#if offer.id === 'catalog' && selectedNode.id === primaryId && lastBenchmark?.database}
-									<MachineLoad sample={lastBenchmark.database} measured label="Incoming at peak queue" />
-									<p class="benchmark-sample">Last 30 s benchmark · Seed {forecastSeed} · {lastBenchmark.database.waiting} peak waiting</p>
-								{/if}
-								{#if metrics.machine && (offer.id !== 'catalog' || selectedNode.id !== primaryId || !lastBenchmark?.database || metrics.service.elapsed > 0)}
+								{#if metrics.machine}
 									<MachineLoad sample={metrics.machine} measured={metrics.service.elapsed > 0 || metrics.machine.incoming > 0}/>
 								{/if}
-								<div class="data-line">
-									<span>Lease</span><b>
-										${machines[selectedNode.kind].price * selectedNode.level}/hr
-									</b>
-								</div>
-								{#if canResize(selectedNode)}<div class="resize">
-									<button
-										class="secondary"
-										disabled={selectedNode.level <= 1}
-										aria-label="Decrease machine size"
-										onclick={() => selectedNode && resize(selectedNode, -1)}
-									>
-										−
-									</button><span>Size {selectedNode.level}</span><button
-										class="secondary"
-										disabled={selectedNode.level >= 4}
-										aria-label="Increase machine size"
-										onclick={() => selectedNode && resize(selectedNode, 1)}
-									>
-										+
-									</button>
-								</div>{/if}
-								{#if selectedNode.level < 4 && canResize(selectedNode)}
-									<p class="upgrade-preview" class:over-budget={metrics.cost + machines[selectedNode.kind].price > offer.budget}>
-										Next size · {metrics.machine?.capacity} → {machines[selectedNode.kind].capacity * (selectedNode.level + 1)} req/s · +${machines[selectedNode.kind].price}/hr
-									</p>
-								{/if}
-								{#if !simple && ['replica', 'cache', 'app'].includes(selectedNode.kind)}<label
+								<MachineSize level={selectedNode.level} lease={machines[selectedNode.kind].price * selectedNode.level}
+									options={canResize(selectedNode) ? (guideActive ? [1, 2] : [1, 2, 3, 4]) : undefined}
+									change={(level) => selectedNode && resize(selectedNode, level - selectedNode.level)} />
+								</section>
+								{#if !simple}
+								{#if ['app', 'cache', 'balance', 'replica'].includes(selectedNode.kind) || metrics.routing?.issues.length}
+								<section data-section>
+									<h3>Request routing</h3>
+									{#if metrics.routing}
+										<RoutingInspector view={metrics.routing} promote={() => selectedNode && promote(selectedNode)} locked={guidedTutorial} change={(field,value) => selectedNode && changeRouting(selectedNode, field, value)} />
+									{/if}
+								{#if selectedNode.kind === 'balance'}
+									<HelpTip text="Skip apps marked offline. Turn this off to keep sending them traffic.">
+										{#snippet target(helpId)}<label class="checkrow">
+										<input
+											type="checkbox"
+											aria-describedby={helpId} checked={selectedNode.healthChecks !== false} data-teach="health-checks"
+											onchange={(e) => selectedNode && healthChecks(selectedNode, e.currentTarget.checked)}
+										/> Route around offline servers
+									</label>{/snippet}
+									</HelpTip>
+									{/if}
+								{#if selectedNode.kind === 'app'}
+									<HelpTip text="This service-wide setting sends author rereads to the writer. With it off, they can reuse a cached copy.">
+										{#snippet target(helpId)}<label
 										class="checkrow"
 									>
 										<input
 											type="checkbox"
-											checked={board.authorPrimary}
-											disabled={guidedTutorial || guideActive}
+											aria-describedby={helpId} checked={board.authorPrimary}
+											disabled={guidedTutorial || guideActive && cachePhase !== 'author' && cachePhase !== 'tune'}
 											onchange={(e) => authorRouting(e.currentTarget.checked)}
 										/> Author reads use primary
-									</label>{/if}
+									</label>{/snippet}
+									</HelpTip>
+								{/if}
 								{#if selectedNode.kind === 'cache' && !tutorial && (!simple)}
 									{#if !workshopCacheInspector}
 										<CacheLifetime value={selectedNode.cachePolicy?.ttl ?? defaultCachePolicy.ttl} change={changeCacheLifetime} teach="cache-ttl" />
@@ -1703,8 +1852,15 @@
 											oninput={(e) => replicaShare(Number(e.currentTarget.value))}
 										/>
 									</label>{/if}
-								{#if !simple}<details class="machine-details">
-									<summary>Connections</summary>
+								</section>
+								{/if}
+								<details data-section class="machine-details">
+									<summary>Diagnostics &amp; connections</summary>
+									{#if offer.id === 'catalog' && selectedNode.id === primaryId && lastBenchmark?.database}
+										<MachineLoad sample={lastBenchmark.database} measured label="Incoming at peak queue" />
+										<p class="benchmark-sample">Last 30 s benchmark · Seed {forecastSeed} · {lastBenchmark.database.waiting} peak waiting</p>
+									{/if}
+								<ReplyControls {board} {selected} {sim} revision={rev} change={blockReplies} />
 								{#each board.links.filter((v) => v.includes(selected)) as [a, b]}<div
 										class="wire-row"
 									>
@@ -1732,6 +1888,12 @@
 							{/if}
 							{/snippet}
 							{#if workshopCacheInspector}
+								<details class="machine-details"><summary>Redis in Node.js</summary>
+									<p>On this floor a wired Redis can fetch from PostgreSQL. If Redis has no storage cable, the app can fetch using its own writer connection.</p>
+									<p>The app uses <code>GET key</code> to look for a copy. On a miss it reads PostgreSQL, then stores the copy with <code>SET key value EX seconds</code>.</p>
+									<p>After a database commit, production cache-aside code can use <code>DEL key</code> so the next read fetches the new version. This exercise uses expiry to refresh copies.</p>
+									<a href="https://redis.io/docs/latest/develop/use-cases/cache-aside/nodejs/">Node.js cache-aside example</a>
+								</details>
 								<details class="machine-details"><summary>Diagnostics</summary>{@render diagnostics()}</details>
 							{:else}
 								{@render diagnostics()}
@@ -1850,7 +2012,7 @@
 </div>
 
 <GameWindow
-	bind:dialog={workspaceDialog} bind:body={workspaceBody} open={!!modal}
+	bind:dialog={workspaceDialog} bind:body={workspaceBody} open={!!modal} compactHeader={!!brief || modal === 'tutorial-brief'}
 	title={standardDock && modal === 'forecast' ? 'Result' : modal === 'scenario-complete' ? 'Scenario complete' : windowTitle} subtitle={workshop?.title ?? windowSubtitle}
 	titleTarget={modal === 'forecast' ? 'forecast-summary' : undefined} result={modal === 'forecast' || modal === 'tutorial-results'}
 	icon={modal === 'scenarios' ? 'Boxes' : modal === 'tutorial-brief' ? 'BookOpen' : modal === 'history' ? 'Clock3'
@@ -1867,7 +2029,7 @@
 >
 	{#if modal === 'tutorial-brief'}
 		<section class="tutorial-brief">
-			<p>Build an app server and a database. Connect the modem to the app server, then connect the app server to the database.</p>
+			<p>Deploy a small publication and learn the floor controls. Measure reader latency and whether authors can read their own writes.</p>
 			<section>
 				<h3>Win conditions</h3>
 				<p>During a {tutorialSampleSeconds}-second traffic sample, meet both goals.</p>
@@ -1875,12 +2037,12 @@
 					<li><strong>Readers.</strong> At least {tutorialReadTarget}% of reads get a successful reply within {tutorialReplyDeadlineMs} ms.</li>
 					<li><strong>Authors.</strong> At least one author gets their latest saved edit within {tutorialReplyDeadlineMs} ms.</li>
 				</ul>
-				<p>Choose <strong>Measure</strong> once the service is wired. If both goals pass, choose <strong>Finish tutorial</strong> on the results screen.</p>
+				<p>Use <strong>Measure</strong> once the board is wired. Check both metrics. A timely reply alone cannot tell you which version an author received.</p>
 			</section>
 		</section>
 	{:else if modal === 'tutorial-results'}
-		<p>{tutorialPassed ? 'Both goals met. Finish the tutorial to choose your next scenario.' : 'One or more goals were missed. Compare each reading with its goal marker, check the connections, and measure again.'}</p>
-		<div class="tutorial-results">{#if tutorialLog}<RunJournal log={tutorialLog} />{/if}
+		<p>{tutorialPassed ? 'Both goals met. Return to Scenarios to choose your next challenge.' : 'One or more goals were missed. Compare each reading with its goal marker, check the connections, and measure again.'}</p>
+		<div class="tutorial-results">
 			{#each tutorialGoalReadings(lessonState?.audienceCheck ?? null) as goal (goal.id)}
 				<ScoreGoalMeter {goal} />
 			{/each}
@@ -1888,7 +2050,7 @@
 	{:else if modal === 'scenario-complete'}
 		<p>{offer.client} accepted your design. You met the production goals within the lease limit.</p>
 	{:else if browsing}
-		<ScenarioDesk current={hasRun ? offer.id : null} {won} {previousWins} {qualified} {clickWin} preview={brief}
+		<ScenarioDesk preview={brief}
 			tier={scenarioTier} panelId={scenarioPanelId} pick={showPreview} />
 	{:else if modal === 'history'}
 		{#if workshop}<ScenarioScorecard scenario={workshop.title} stage="Workshop measurements" />
@@ -1897,15 +2059,36 @@
 		{:else}<p>No scorecards for this result type yet.</p>{/if}
 	{:else if workshop && modal === 'forecast' && cacheLatest}
 		{#if cacheLatest === cacheDirect}
-			<p>Repeated reads backed up at the primary. Adding Redis lets repeat reads use a copy in memory.</p>
+			<p>Look at both queues. Redis can save repeated trips to PostgreSQL. Start by adding the cache, then test whether the app can keep up.</p>
+		{:else if cacheLatest === cacheSmall}
+			<p>Redis removed database work, but requests are still waiting at Node.js. Inspect Redis’s matched request samples, then increase app size.</p>
+		{:else if cacheLatest === cacheShared}
+			<p>Public traffic kept using Redis. Compare the author score with the run that sent author rereads to PostgreSQL.</p>
 		{:else if cacheLatest === cacheLong}
-			<p>The cache reduced the queue, but some visitors saw the old edition. A shorter cache lifetime lets edits reach readers sooner. The Redis inspector shows examples of both replies.</p>
+			<p>The larger app drained its queue. Inspect Redis for a fast stale reply, then compare author rereads with primary routing turned off.</p>
 		{:else if cacheWorkshopPassed(cacheLatest)}
 			<p>The design met all three goals.</p>
 		{:else}
 			<p>A passing run serves 95% on time, delivers both fresh author rereads, and returns at most {cacheStaleLimit} stale copies.</p>
 		{/if}
 		<ScenarioScorecard card={cacheMeasurementCard(cacheLatest)} resultOnly />
+		<h3>Compare the same surge</h3>
+		<div class="workshop-runs">
+		<table>
+			<thead><tr><th>Design</th><th>App queue</th><th>DB queue</th><th>On time</th><th>Fresh authors</th><th>Stale</th><th>Cache misses</th><th>Lease</th></tr></thead>
+			<tbody>{#each [
+				{ label: 'Direct reads', run: cacheDirect },
+				{ label: 'Redis · size-1 app', run: cacheSmall },
+				{ label: 'Redis · size-2 app', run: cacheLong },
+				{ label: 'Shared author route', run: cacheShared },
+				...Object.entries(cacheTuning).map(([ttl, run]) => ({ label: ttl + ' s TTL', run })),
+			] as { label, run } (label)}{#if run}
+				<tr><th scope="row">{label}</th><td>{run.peakAppQueue}</td><td>{run.database?.waiting ?? '—'}</td>
+					<td>{run.result.deadlineScore?.toFixed(1) ?? '—'}%</td><td>{run.result.metrics?.authors ?? '—'}/2</td>
+					<td>{run.result.staleReads ?? 0}</td><td>{run.result.metrics?.cacheMisses ?? 0}</td><td>${run.cost}/hr</td></tr>
+			{/if}{/each}</tbody>
+		</table>
+		</div>
 
 	{:else if modal === 'forecast' && forecastCard && (forecastType === 'baseline' ? baseline : comparison)}
 		{@const forecast = (forecastType === 'baseline' ? baseline : comparison)!}
@@ -1914,7 +2097,14 @@
 		{#if clearedGoal}
 			<p class="goal-handoff"><strong>{clearedGoal} ✓</strong>Next goal · {currentScenario?.goals.find(goal => goal.id === goalProgress.active)?.label}</p>
 		{/if}
-		{#if standaloneFirstStep}<p><strong>Next step</strong><br />{standaloneFirstStep}</p>{/if}
+		{#if newGrad && forecast.design && forecast.design !== buildSignature(board)}
+			<p role="status">The floor has changed since this result. Measure again to score the current design.</p>
+		{/if}
+		{#if newGrad && !measuredPass}
+			{@const issue = diagnoseBuild(forecast)}
+			<p><strong>Next step</strong><br />{issue.text}</p>
+			{#if issue.trace}<button class="secondary" onclick={() => inspectForecastTrace(issue.trace)}>Inspect request</button>{/if}
+		{/if}
 		<div class="forecast-scorecard">
 			<ScenarioScorecard card={forecastCard} resultOnly>
 			{#snippet actions()}
@@ -1950,11 +2140,7 @@
 				{/if}
 			{/snippet}
 			{#snippet notes()}
-				{#if !measuredPass && newGradHints[offer.id]}
-					<details class="forecast-more"><summary>Design hint</summary>
-						<p>{board.links.length ? newGradHints[offer.id] : 'Build and wire a complete path from the modem to the app and storage, then measure again.'}</p>
-					</details>
-				{/if}
+
 				{#if forecast.result.missed.length && !weakest}<ul>{#each forecast.result.missed as miss}<li>{miss}</li>{/each}</ul>{/if}
 				{#if weakest?.result.incident}
 					{@const metrics = weakest.result.metrics}
@@ -1987,9 +2173,9 @@
 		<button class="primary" onclick={startTutorial}><PixelIcon name="Play" size={14} /> Start tutorial</button>
 	{:else if modal === 'tutorial-results'}
 		{#if tutorialPassed}
-			<button class="primary" onclick={() => lessonAction('next')}>Finish tutorial <PixelIcon name="ChevronRight" size={14} /></button>
+			<button class="primary" onclick={() => lessonAction('next')}>Back to scenarios <PixelIcon name="ChevronRight" size={14} /></button>
 		{:else}
-			<button class="secondary" onclick={close}>Back to factory</button>
+			<button class="primary" onclick={close}>Back to board</button>
 		{/if}
 	{:else if brief}
 		{#if modal === 'preview'}<button class="secondary" onclick={close}><PixelIcon name="ArrowLeft" size={14} /> Back</button>{/if}
@@ -2000,7 +2186,7 @@
 	{:else if modal === 'forecast'}
 		{#if measuredPass}
 			<button class="secondary" onclick={close}>Return to factory</button>
-			<button class="primary" onclick={browseNextScenario}>Choose next scenario <PixelIcon name="ChevronRight" size={14} /></button>
+			<button class="primary" onclick={browseNextScenario}>Return to scenarios</button>
 		{:else}
 			<button class="primary" data-teach="review-database" onclick={adjustDesign}>Adjust design</button>
 		{/if}
@@ -2019,13 +2205,26 @@
 {/if}
 {#if cacheGuide && !lessonPaused}<TutorialPrompt message={cacheGuide} act={() => {}} reveal />{/if}
 
-{#if workshop}<WorkshopComplete open={cachePhase === 'review' && !modal} title={workshop.title} returnToMainMenu
-	summary="All three goals passed. A shorter cache lifetime kept replies fresh while meeting the read deadline."
+{#if workshop}<WorkshopComplete open={cachePhase === 'review' && !modal} title={workshop.title}
+	summary="All three goals passed. You found the longest qualifying lifetime, and used the primary to keep author rereads current. The viral blog scores public speed. Transit Alerts scores speed and freshness together."
 	dismiss={dismissCacheCompletion} />{/if}
 
 {#if prompt}<TutorialPrompt message={prompt} act={lessonAction} />{/if}
 
 <style>
+	.machine-inspect-body { padding: 0; }
+	.machine-inspect-body [data-section] { margin: 0; padding-block: 6px; }
+	.machine-inspect-body h3 { margin: 0 0 5px; font-size: 13px; }
+	.machine-inspect-body .checkrow,
+	.machine-inspect-body .range { margin: 4px 0; }
+	.machine-inspect-body [data-section] > summary { padding: 0; }
+	.build-guide { padding: 6px 8px; display: flex; align-items: center; gap: 8px;
+		font: var(--game-label);
+		background: var(--lunar-panel); border: 1px solid var(--lunar-edge); }
+	.workshop-runs { overflow-x: auto; }
+	.workshop-runs th, .workshop-runs td { padding: 5px; text-align: left; }
+	.build-guide p { margin: 0; }
+	.build-guide button { flex: none; }
 	.logs { padding: 8px; }
 	.tutorial-brief { display: grid; gap: 14px; max-width: 62ch; }
 	.tutorial-brief h3 { margin-bottom: 5px; color: var(--lunar-sand); font: 600 15px/1.25 var(--mono); }
@@ -2070,14 +2269,6 @@
 	}
 	.forecast-reward { display: flex; align-items: center; gap: 6px; color: var(--lunar-text); margin: 6px 0; }
 
-	.upgrade-preview {
-		padding: 7px 8px;
-		border-left: 2px solid var(--lunar-stone);
-		background: var(--lunar-inset);
-	}
-	.upgrade-preview.over-budget {
-		border-color: #e6a574;
-	}
 	.machine-details {
 		margin-top: 10px;
 	}
@@ -2138,9 +2329,6 @@
 			width: auto;
 			max-height: min(40dvh, 350px);
 			z-index: 6;
-		}
-		.library .lib-inner {
-			grid-template-columns: repeat(3, minmax(0, 1fr));
 		}
 	}
 </style>

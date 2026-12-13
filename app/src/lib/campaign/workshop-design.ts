@@ -1,0 +1,402 @@
+import { recipes } from './catalog';
+import { type Chapter } from './chapters';
+import {
+	attach,
+	install,
+	makeInstallation,
+	ranks,
+	queueSettings,
+	setting,
+	type Tool,
+	type Installation,
+	type Installed,
+} from './equipment';
+import { accessRuleLabels } from '../factory/access-scenarios';
+import { databaseScenarios } from '../factory/field-db/scenarios';
+import type { Dial, Settings, Tier } from './runtime';
+import type { Experiment } from './experiment';
+import { defaultPoolWaitMs } from '../factory/database-pool';
+import { fiberMount, type CacheWrites } from '../factory/topology';
+
+export const recipeById = new Map(recipes.map((r) => [r.id, r]));
+/** PgBouncer's query_wait_timeout: its real 120 s default first, then the short limits apps often set. */
+export const poolWaitTimes = [120000, 350, defaultPoolWaitMs] as const;
+export const evictionEntries = (level: number) => level + 1;
+const domainTools: Partial<Record<Extract<Experiment['model'], string>, Tool>> = {
+	guestbook: 'app',
+	publishing: 'db',
+	eviction: 'cache',
+	pool: 'pool',
+	scale: 'app',
+	growth: 'app',
+	drain: 'app',
+	replication: 'db',
+	edgeRouting: 'gateway',
+	gateway: 'gateway',
+	access: 'app',
+	field: 'db',
+	city: 'index',
+	queue: 'queue',
+	render: 'encode',
+	privateRender: 'encode',
+	activity: 'log',
+	cluster: 'cluster',
+	reporting: 'report',
+	blogSchema: 'db',
+	databaseStack: 'app',
+	httpIngress: 'gateway',
+	burst: 'app',
+	links: 'db',
+	network: 'router',
+	telemetry: 'collector',
+	partitioning: 'log',
+	sharedCompute: 'app',
+	staticAssets: 'cdn',
+	loadBalancer: 'gateway',
+};
+export function owner(recipe: Experiment): Tool {
+	if (recipe.id === 'last-seat-owner' || recipe.id === 'last-seat-expiry') return 'mysql';
+	if (recipe.id === 'chat-reconnect') return 'app';
+	if (recipe.id === 'late-audit') return 'log';
+	return typeof recipe.model === 'string' ? (domainTools[recipe.model] ?? 'app') : 'app';
+}
+const controls = new Map<Tool, Map<string, Dial>>();
+const firstRank = new Map<string, Tier>();
+function add(tool: Tool, dial: Dial, tier: Tier = 'New Grad') {
+	const id = tool + '.' + dial.key;
+	if (!firstRank.has(id) || ranks.indexOf(tier) < ranks.indexOf(firstRank.get(id)!)) firstRank.set(id, tier);
+	const group = controls.get(tool) ?? new Map<string, Dial>();
+	const previous = group.get(dial.key);
+	group.set(dial.key, previous ? { ...previous, choices: [...new Set([...previous.choices, ...dial.choices])] } : dial);
+	controls.set(tool, group);
+}
+const skipModel = new Set(['publishing', 'render', 'privateRender', 'field', 'access', 'eviction', 'guestbook']);
+export function policyKey(recipe: Experiment, dial: Dial) {
+	if (recipe.model === 'uploadIntake' && dial.key === 'mode') return 'queue/mode/Processing';
+	return String(typeof recipe.model === 'string' ? recipe.model : recipe.id) + '/' + dial.key + '/' + dial.label;
+}
+export function recipeControl(id: string, key: string) {
+	const recipe = recipeById.get(id);
+	const dial = recipe?.dials.find(d => d.key === key);
+	if (!recipe || !dial) throw new Error('Unknown workshop policy ' + id + '/' + key);
+	return policyKey(recipe, dial);
+}
+export const capacityField = '$level';
+for (const recipe of recipes) {
+	if (recipe.id === 'remote-commit' || (typeof recipe.model === 'string' && skipModel.has(recipe.model))) continue;
+	if (
+		[
+			'location-index',
+			'search-index',
+			'chat-reconnect',
+			'keyed-order',
+			'priority-fairness',
+			'idempotent-writes',
+			'late-audit',
+		].includes(recipe.id)
+	)
+		continue;
+	for (const dial of recipe.dials.filter((d) => !(recipe.model === 'growth' && d.key === 'ingress')))
+		add(owner(recipe), { ...dial, key: policyKey(recipe, dial), when: undefined }, recipe.tier);
+}
+for (const tool of ['fiber', 'router', 'gateway', 'app', 'db', 'replica'] as const)
+	add(tool, setting('site', 'Serving site', ['Site A', 'Site B']));
+for (const [id, tool, keys] of [
+	['network-bandwidth', 'fiber', ['bandwidth']],
+	['send-buffer', 'fiber', ['buffer']],
+	['shared-workers', 'encode', ['slots', 'allocation']],
+	['blog-schema-design', 'mongo', ['layout', 'index']],
+	['blog-author-rename', 'mongo', ['copies']],
+] as const) {
+	const recipe = recipeById.get(id)!;
+	for (const dial of recipe.dials)
+		if ((keys as readonly string[]).includes(dial.key))
+			add(tool, { ...dial, key: policyKey(recipe, dial), when: undefined,
+				...(tool === 'mongo' && dial.key === 'layout' ? { defaultWhenMissing: 'MongoDB references' } : {}),
+			}, 'Junior');
+}
+add('app', setting('schemaStore', 'Publishing store', ['PostgreSQL', 'MongoDB']), 'Senior');
+add('app', setting('queue', 'Service queue', ['Independent servers', 'One queue', 'Per auction']), 'Junior');
+add('app', setting('marketRoutes', 'Public HTTP routes', ['All handlers', 'Catalog and listings']));
+add('db', setting('ownershipCheck', 'Evaluate listing ownership', ['At admission', 'At commit']));
+add('queue', setting('retrySpacing', 'Retry delay (s)', ['0', '2', '4']), 'Junior');
+add('gateway', setting('probe', 'Health probe interval (s)', ['0', '1', '2', '4']));
+add('gateway', setting('misses', 'Failed probes before removal', ['1', '2', '3']));
+add('gateway', setting('successes', 'Healthy probes before rejoin', ['1', '2', '3']));
+add('replica', setting('promotion', 'Writer loss', ['Keep read-only', 'Promote replica']));
+add('db', setting('commit', 'Write acknowledgement', ['Acknowledge locally', 'Wait for replica']));
+for (const dial of queueSettings) add('queue', dial);
+// Engine-level connection limits: PgBouncer's server pool and PostgreSQL's max_connections.
+// The first choice is each product's real default.
+add('pool', setting('connections', 'Server connections', ['20', '10', '5', '40'],
+	'Connections PgBouncer keeps open to the database. Every client query shares one of these.'));
+for (const store of ['db', 'mysql'] as const)
+	add(store, setting('maxConnections', 'Max connections', ['100', '30', '200'],
+		'Open connections the database accepts before it refuses new ones. Each busy one costs every query a little.'), 'Junior');
+add('pool', {
+	...setting('waitTimeout', 'Wait timeout', poolWaitTimes.map(String), 'Callers give up after waiting this long for a connection.'),
+	choiceLabels: Object.fromEntries(poolWaitTimes.map(ms => [ms, ms >= 1000 ? ms / 1000 + ' s' : ms + ' ms'])),
+});
+for (const tool of ['index', 'worker'] as const)
+	add(tool, setting('resume', 'Subscription start', ['Latest offset', 'Committed offset']));
+add('worker', setting('group', 'Consumer group', ['Live', 'Audit']));
+add('index', setting('duplicate', 'Repeated version', ['Index again', 'Ignore indexed version']));
+add('cache', setting('ttl', 'Cache lifetime (s)', ['8', '4', '2', '1', '0.5']));
+add('cache', setting('eviction', 'Eviction', ['First in, first out', 'Least recently used']));
+// Engine-level cache write policies (factory/topology CacheWrites). The first choice is what an app does
+// unless its code changes Redis on edit: nothing, so copies live out their TTL.
+export const cacheWriteChoices = {
+	'Leave copy (write-around)': 'around',
+	'Delete copy (invalidate)': 'invalidate',
+	'Update copy (write-through)': 'through',
+	'Redis first (write-behind)': 'behind',
+} as const satisfies Record<string, CacheWrites>;
+add('cache', setting('writes', 'On edit', Object.keys(cacheWriteChoices),
+	'What happens to the cached copy when a record is edited. Write-behind needs a cable from Redis to PostgreSQL.'));
+add('cache', setting('flush', 'Write-behind flush (s)', ['1', '5'],
+	'How often Redis writes the edits it is holding to PostgreSQL. Edits not yet written are lost if Redis goes down.'), 'Junior');
+add('app', setting('endpoint', 'HTTP endpoint', ['/api/feed', '/api/search']));
+add('app', setting('destination', 'Storage binding', ['Database server', 'Embedded SQLite']));
+add('app', setting('author', 'Author reread', ['Primary', 'Shared read path']));
+for (const key of ['read', 'write'])
+	add('app', setting(key, key === 'read' ? 'Read permission' : 'Write permission', Object.values(accessRuleLabels)));
+add('app', setting('cacheOrder', 'Authorization', ['Before cache lookup', 'On cache miss']));
+for (const slot of databaseScenarios.flatMap((s) => s.slots))
+	for (const store of ['db', 'mysql'] as const)
+		add(
+			store,
+			setting(
+				slot.id,
+				slot.label,
+				slot.options.map((o) => o[1]),
+			),
+		);
+for (const store of ['db', 'mysql'] as const)
+	add(store, setting('dedup', 'Repeated write', ['Apply again', 'Reuse receipt']));
+add('queue', setting('buffer', 'Receipt buffer capacity', ['160', '80', '320']), 'Staff');
+for (const tool of ['db', 'dynamo'] as const) {
+	for (const d of [
+		setting('linkGroup', 'Link partition key', ['Short code', 'Creator']),
+		setting('linkOrder', 'Link ordering', ['Creation time', 'Short code']),
+		setting('secondary', 'Secondary index', ['Disabled', 'Enabled']),
+		setting('buckets', 'Partition buckets', ['1', '4']),
+	])
+		add(tool, d, 'Staff');
+}
+add('log', setting('storage', 'History retention', ['8 seconds', '20 seconds']));
+export const policiesFor = (tool: Tool, tier: Tier = 'Staff') =>
+	[...(controls.get(tool)?.values() ?? [])].filter(
+		(d) => ranks.indexOf(firstRank.get(tool + '.' + d.key)!) <= ranks.indexOf(tier),
+	);
+
+export function receiverSettings(recipe: Experiment, receiver: Installed): Settings {
+	const settings = { ...recipe.configuration };
+	if (recipe.id === 'last-seat-owner') settings.wave = '0';
+	for (const dial of recipe.dials) settings[dial.key] = receiver.settings[policyKey(recipe, dial)] ?? dial.choices[0];
+	if (recipe.model === 'access' || recipe.model === 'field') {
+		const dials = policiesFor(receiver.tool);
+		for (const dial of dials)
+			if (!dial.key.includes('/')) settings[dial.key] = receiver.settings[dial.key] ?? dial.choices[0];
+	}
+	return settings;
+}
+type Layout = readonly (readonly Tool[])[];
+const layouts: Record<string, Layout> = {
+	'blog-data': [['fiber', 'gateway', 'app', 'db']],
+	'public-market': [['fiber', 'gateway', 'app', 'db']],
+	// Fans start on the origin. The player adds Cloudflare in the first goal.
+	'edge-cdn': [['fiber', 'app']],
+	'upload-intake': [['fiber', 'app', 'queue', 'worker'], ['app', 'worker']],
+	'worker-recovery': [['fiber', 'app', 'queue', 'worker', 'db']],
+	'request-path': [['fiber', 'app']],
+	'shared-workers': [['fiber', 'app', 'encode']],
+	'auction-night': [['fiber', 'gateway', 'app', 'db']],
+	'app-outages': [['fiber', 'gateway', 'app', 'db']],
+	relay: [['fiber', 'gateway', 'app', 'db']],
+	archive: [['fiber', 'gateway', 'app', 'db']],
+	'link-exchange': [['fiber', 'app', 'dynamo']],
+	clickstream: [['fiber', 'app', 'queue', 'worker', 'report']],
+	guestbook: [['fiber', 'app', 'db']],
+	catalog: [['fiber', 'app', 'db']],
+	blog: [['fiber', 'app', 'db']],
+	launch: [['fiber', 'gateway', 'app', 'db']],
+	'midnight-drop': [['fiber', 'gateway', 'app', 'db']],
+	'on-call': [['fiber', 'gateway', 'app', 'pool', 'db']],
+	premiere: [['fiber', 'queue', 'encode']],
+	dispatch: [['fiber', 'queue', 'worker']],
+	receipts: [['fiber', 'queue', 'worker', 'db']],
+	night: [['fiber', 'gateway', 'app', 'db']],
+	seats: [['fiber', 'app', 'mysql']],
+	chat: [
+		['fiber', 'app', 'db'],
+		['app', 'log'],
+	],
+	indexes: [['fiber', 'app', 'log', 'index']],
+	availability: [['fiber', 'gateway', 'app', 'db']],
+};
+/**
+ * Two Node.js servers at 2× each keep a pg.Pool of 10 connections per level: 40 in all. Lumen's
+ * PostgreSQL plan accepts 30. Doorbusters starts from the Midnight Drop answer, PgBouncer with 10.
+ */
+function midnightDropStarter(board: Installation, first: ReadonlyMap<Tool, Installed>, workload: string) {
+	const gateway = first.get('gateway')!, app = first.get('app')!, db = first.get('db')!;
+	const second = install(board, 'app', 480, 370);
+	attach(board, gateway, second);
+	for (const node of [app, second]) node.level = 2;
+	db.level = 2;
+	db.settings.maxConnections = '30';
+	if (workload !== 'doorbusters') return attach(board, second, db);
+	const pool = install(board, 'pool', 664, 370);
+	pool.settings.connections = '10';
+	board.links = board.links.filter(([from, to]) => !(from === app.id && to === db.id));
+	for (const node of [app, second]) attach(board, node, pool);
+	attach(board, pool, db);
+}
+/**
+ * Pulse Fitness runs Node.js behind NGINX, sharing PostgreSQL 2× through PgBouncer. Someone raised PgBouncer to
+ * 40 server connections "to stop timeouts". The Saturday sale adds a Node.js for the bigger crowd.
+ */
+function onCallStarter(board: Installation, first: ReadonlyMap<Tool, Installed>, workload: string) {
+	const gateway = first.get('gateway')!, pool = first.get('pool')!, db = first.get('db')!;
+	const apps = workload === 'oncall-sale' ? [[480, 370], [296, 370]] : [[480, 370]];
+	for (const [x, y] of apps) {
+		const app = install(board, 'app', x, y);
+		attach(board, gateway, app);
+		attach(board, app, pool);
+	}
+	pool.settings.connections = '40';
+	db.level = 2;
+}
+export function starterInstallation(chapter: Chapter, workload: string): Installation {
+	const board = makeInstallation();
+	const recipe = recipeById.get(workload);
+	const endpoint = recipe ? owner(recipe) : 'app';
+	const layout =
+		layouts[chapter.id] ??
+		(['db', 'replica', 'app', 'gateway', 'router'].includes(endpoint)
+			? [['fiber', 'gateway', 'app', 'db']]
+			: [['fiber', 'app', endpoint]]);
+	const first = new Map<Tool, Installed>();
+	for (const chain of layout) {
+		let previous: Installed | undefined;
+		for (const tool of chain) {
+			let node = first.get(tool);
+			if (!node) {
+				const i = first.size;
+				node = install(
+					board,
+					tool,
+					// The Earth tether hooks over the deck's west edge, so the fiber sits on that edge.
+					tool === 'fiber' ? fiberMount.x : 112 + Math.min(i, 3) * 184,
+					i > 3 ? 370 : 210,
+					tool === 'fiber' ? 'clients' : undefined,
+				);
+				first.set(tool, node);
+			}
+			if (previous && previous !== node) attach(board, previous, node);
+			previous = node;
+		}
+	}
+	if (chapter.id === 'dispatch' || chapter.id === 'receipts') {
+		const worker = install(board, 'worker', 460, 365);
+		attach(board, first.get('queue')!, worker);
+		if (chapter.id === 'receipts') attach(board, worker, first.get('db')!);
+	}
+	if (chapter.id === 'chat') attach(board, first.get('log')!, install(board, 'worker', 640, 365));
+	if (chapter.id === 'catalog' || chapter.id === 'blog') first.get('app')!.level = 2;
+	// The flash sale starts from the launch answer: PostgreSQL at 2×.
+	if (workload === 'connection-pool') first.get('db')!.level = 2;
+	if (chapter.id === 'availability') first.get('db')!.level = 2;
+	if (chapter.id === 'midnight-drop') midnightDropStarter(board, first, workload);
+	if (chapter.id === 'on-call') onCallStarter(board, first, workload);
+	if (chapter.id === 'blog-data') {
+		const index = recipeControl('blog-schema-design', 'index');
+		first.get('db')!.settings[index] = workload === 'blog-schema-design' ? 'No author index' : 'Index newest posts by author';
+		const mongo = install(board, 'mongo', 620, 365);
+		attach(board, first.get('app')!, mongo);
+		mongo.settings[index] = 'Index newest posts by author';
+		if (workload === 'blog-author-rename') {
+			first.get('app')!.settings.schemaStore = 'MongoDB';
+			mongo.settings[recipeControl('blog-schema-design', 'layout')] = 'MongoDB embedded author';
+		}
+	}
+	if (chapter.id === 'request-path') {
+		const fiber = first.get('fiber')!, app = first.get('app')!;
+		fiber.settings[recipeControl('send-buffer', 'buffer')] = workload === 'packet-budget' ? '16' : '4';
+		app.settings[recipeControl('server-queue', 'depth')] = '16';
+		if (workload !== 'network-bandwidth') {
+			fiber.settings[recipeControl('network-bandwidth', 'bandwidth')] = '128';
+			app.settings[recipeControl('cpu-contention', 'threads')] = '16';
+		}
+	}
+	if (workload === 'shared-workers') {
+		const encoder = first.get('encode')!;
+		encoder.settings[recipeControl('shared-workers', 'slots')] = '2';
+		encoder.settings[recipeControl('shared-workers', 'allocation')] = 'Lend idle slots';
+	}
+	if (workload === 'survivor-capacity') {
+		const primary = first.get('db')!;
+		// The load test in the goal's opening already sized PostgreSQL for the sale.
+		primary.level = 2;
+		const spare = install(board, 'app', 480, 370);
+		attach(board, first.get('gateway')!, spare);
+		attach(board, spare, primary);
+	}
+	if (chapter.id === 'upload-intake') {
+		first.get('queue')!.settings.capacity = '6';
+		first.get('worker')!.level = 2;
+	}
+	if (chapter.id === 'public-market') {
+		attach(board, first.get('fiber')!, first.get('app')!);
+		if (workload === 'market-day-policy') first.get('app')!.settings.marketRoutes = 'Catalog and listings';
+	}
+	if (workload === 'auction-night-queue' || workload === 'auction-night-closing') first.get('db')!.settings.check = 'Database commit';
+	if (workload === 'auction-night-closing') first.get('app')!.settings.queue = 'Per auction';
+	if (workload === 'dead-letters') {
+		first.get('queue')!.settings.ack = 'After commit';
+		first.get('db')!.settings.dedup = 'Reuse receipt';
+	}
+	if (chapter.id === 'worker-recovery') {
+		first.get('queue')!.settings.deliveries = '3';
+		first.get('worker')!.level = 2;
+	}
+	return board;
+}
+
+export class InstalledGraph {
+	private readonly outputs = new Map<string, Installed[]>();
+	constructor(readonly board: Installation) {
+		const nodes = new Map(board.nodes.map((n) => [n.id, n]));
+		for (const [from, to] of board.links) {
+			const target = nodes.get(to);
+			if (!target) continue;
+			const list = this.outputs.get(from) ?? [];
+			list.push(target);
+			this.outputs.set(from, list);
+		}
+	}
+	outputsOf(node: Installed): readonly Installed[] {
+		return this.outputs.get(node.id) ?? [];
+	}
+	downstream(node: Installed, tool: Tool) {
+		return this.outputs.get(node.id)?.find((n) => n.tool === tool);
+	}
+	receiver(tool: Tool) {
+		return this.reachable().find((node) => node.tool === tool);
+	}
+	reachable() {
+		const pending = this.board.nodes.filter((n) => n.tool === 'fiber');
+		const seen = new Set(pending.map((n) => n.id));
+		for (let i = 0; i < pending.length; i++) {
+			const n = pending[i];
+
+			for (const target of this.outputs.get(n.id) ?? []) {
+				if (!seen.has(target.id)) {
+					pending.push(target);
+					seen.add(target.id);
+				}
+			}
+		}
+		return pending;
+	}
+}

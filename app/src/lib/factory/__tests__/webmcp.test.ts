@@ -71,7 +71,7 @@ it('registers the active mode, validates stepping, and detaches tools on route e
 	const navigate = vi.fn(async () => {});
 	const sandbox = Sandbox.workshop(800);
 	const expected = Sandbox.restore(JSON.stringify(sandbox.state))!;
-	const unmount = mountMoonTools('everything', navigate, {
+	const unmount = mountMoonTools('tutorial', navigate, {
 		state: () => ({ seconds: sandbox.state.time }),
 		inspect: { topology: () => sandbox.state.board },
 		build: { undo: command('Undo.', {}, () => {}) },
@@ -99,7 +99,9 @@ it('registers the active mode, validates stepping, and detaches tools on route e
 	expect(await advance.execute({ seconds: 1 })).toMatchObject({ ok: false, error: { code: 'cancelled' } });
 	const unmountHome = mountMoonTools('home', navigate);
 	expect([...tools.keys()].sort()).toEqual(['moon_get_state', 'moon_open_mode']);
+	expect(await tools.get('moon_get_state')!.execute({})).toMatchObject({ data: { availableModes: ['tutorial', 'factory'] } });
 	expect(await tools.get('moon_open_mode')!.execute({ mode: 'sandbox' })).toMatchObject({ ok: false });
+	expect(await tools.get('moon_open_mode')!.execute({ mode: 'everything' })).toMatchObject({ ok: false });
 	expect(navigate).not.toHaveBeenCalled();
 	expect(await tools.get('moon_open_mode')!.execute({ mode: 'factory' })).toMatchObject({ ok: true });
 	expect(navigate).toHaveBeenCalledExactlyOnceWith('/factory?desk=contracts');

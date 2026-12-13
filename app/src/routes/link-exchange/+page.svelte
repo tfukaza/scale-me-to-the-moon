@@ -1,4 +1,5 @@
 <script lang="ts">
+	import HelpTip from '$lib/ui/HelpTip.svelte';
 	import GameWindow from '$lib/ui/GameWindow.svelte';
 	import PracticeTraffic from '$lib/measure/PracticeTraffic.svelte';
 	import type { RunRecorder, RunLog } from "$lib/measure/run";
@@ -12,7 +13,6 @@
 	import { readScorecards, type Scorecard } from '$lib/factory/scorecard';
 	import MapView from '$lib/factory/Map.svelte';
 	import { exchangeArt } from '$lib/factory/link-index';
-	import MachineBadge from '$lib/factory/MachineBadge.svelte';
 	import PixelIcon from '$lib/factory/PixelIcon.svelte';
 	import { pixelDensity } from '$lib/factory/pixel-density';
 	import { newService } from '$lib/factory/service';
@@ -161,13 +161,16 @@
 		{#if frame.done && finishedCard?.passed}{#key finishedCard}<ResultConfetti small={sim.wave < exchangeWaves.length - 1} />{/key}{/if}
 		<div class="wave"><PixelIcon name="Radio"/><span>{waveLabel(sim.wave)}</span><strong>{wave.name}</strong></div>
 		{#if selected}
-			<GameWindow open inspection={!!machine} result={selected === 'result'} title={machine?.label ?? (selected === 'compare' ? 'Run history' : 'Result')} icon="Scan" dismiss={close}>
+			<GameWindow open inspection={!!machine} monitorEvidence={!!machine} result={selected === 'result'} title={machine?.label ?? (selected === 'compare' ? 'Run history' : 'Result')} titleHelp={selected === 'clients' ? 'Visitors follow links. Creators publish and browse their newest links.'
+				: selected === 'edge' ? 'The link service sends each request to the database.'
+				: partition >= 0 ? 'Requests for this partition share its processing capacity.' : undefined}
+				icon="Scan" dismiss={close}>
 <aside data-window-content class="drawer" aria-label={machine?.label ?? (selected === 'compare' ? 'Run history' : 'Result')}>
-				<header>
-					{#if machine}<MachineBadge kind={machine.kind} art={machine.art} level={machine.level}/>{/if}
-					<h1 data-benchmark-result data-teach="exchange-result" tabindex="-1" data-monitor-evidence>{machine?.label ?? (selected === 'compare' ? 'Result' : frame.passed ? (sim.wave === 2 ? 'Scenario complete' : 'Wave cleared') : 'Wave missed its goal')}</h1>
+				{#if !machine}<header>
+
+					<h1 data-benchmark-result data-teach="exchange-result" tabindex="-1" data-monitor-evidence>{selected === 'compare' ? 'Result' : frame.passed ? (sim.wave === 2 ? 'Scenario complete' : 'Wave cleared') : 'Wave missed its goal'}</h1>
 					<button aria-label="Close panel" onclick={close}><PixelIcon name="X" size={14}/></button>
-				</header>
+				</header>{/if}
 				{#if selected === 'compare' && benchmark && ready}
 					<p>Same traffic at {frame.time} s. Previous layout versus current layout.</p>
 					<table><thead><tr><th>Measure</th><th>Before</th><th>Now</th></tr></thead><tbody>
@@ -191,7 +194,6 @@
 					{#if frame.passed && sim.wave < 2}<p>Open Run setup to advance to the next wave.</p>{/if}
 
 				{:else if selected === 'store' || selected === 'edge' || selected === 'clients'}
-					{#if selected !== 'store'}<p>{selected === 'clients' ? 'Visitors follow links. Creators publish and browse their newest links.' : 'The link service sends each request to the database.'}</p>{/if}
 					<div class="actions samples">
 						<button data-teach="sample-redirect" aria-pressed={operation === 'Redirect'} onclick={() => sample('Redirect')}>Follow a link</button>
 						{#if sim.wave}<button aria-pressed={operation === 'Creator page'} onclick={() => sample('Creator page')}>Creator page</button>{/if}
@@ -222,13 +224,15 @@
 							<label>Preset<select value={draft.family} onchange={e => draft = preset(e.currentTarget.value === 'Indexed SQL' ? 'Indexed SQL' : 'Key-value')}>
 								{#each Object.entries(storageFamilyLabels) as [family, label]}<option value={family}>{label}</option>{/each}</select></label>
 							<label>Group by<select data-teach="exchange:group" bind:value={draft.group}><option>Short code</option><option>Creator</option></select></label>
-							<label>Secondary lookup<select data-teach="exchange:lookup" bind:value={draft.secondary}><option value={false}>None</option>
-								<option value={true}>{draft.group === 'Creator' ? 'By short code' : 'By creator'}</option></select></label>
-							{#if draft.secondary}
-								<p class="hint">{draft.family === 'Key-value'
-									? 'App-maintained lookup. Acknowledge the publish, then update the lookup in the background.'
-									: 'Transactional secondary index. Acknowledge after both indexes update.'}</p>
-							{/if}
+							<div class="lookup-help">
+								{#if draft.secondary}
+									<HelpTip label="Secondary lookup" text={draft.family === 'Key-value'
+										? 'App-maintained lookup. Acknowledge the publish, then update the lookup in the background.'
+										: 'Transactional secondary index. Acknowledge after both indexes update.'} />
+								{:else}<span>Secondary lookup</span>{/if}
+								<select aria-label="Secondary lookup" data-teach="exchange:lookup" bind:value={draft.secondary}><option value={false}>None</option>
+								<option value={true}>{draft.group === 'Creator' ? 'By short code' : 'By creator'}</option></select>
+							</div>
 							{#if hasCreatorKey}<label>Order creator links by<select data-teach="exchange:order" bind:value={draft.order}><option>Creation time</option><option>Short code</option></select></label>{/if}
 							{#if sim.wave === 2}
 								{#if hasCreatorKey}<label>Creator buckets<select data-teach="exchange:buckets" bind:value={draft.buckets}><option value={1}>1 per creator</option><option value={4}>4 by short code</option></select></label>{/if}
@@ -253,6 +257,7 @@
 </div>
 
 <style>
+	.lookup-help { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 	.wave,.drawer { position:absolute; z-index:3; color:var(--ink); background:var(--finish), var(--lunar-raised); border:1px solid var(--lunar-rim); border-bottom:3px solid var(--lunar-inset); }
 	.wave { top:var(--hud-gap); left:var(--hud-gap); display:flex; align-items:center; gap:9px; padding:7px 11px; font-size:13px; }
 	.wave span,.receipt span,dd,td,.partition-strip button { font-family:var(--mono); }

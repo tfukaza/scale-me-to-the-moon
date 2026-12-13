@@ -43,16 +43,16 @@ export const workshopLessons: Readonly<Partial<Record<string, readonly WorkshopL
 		lesson('When Redis can take work off the primary',
 			'Many readers are asking for the same post. Redis can keep a temporary copy in memory. When the copy is present, the app serves it without querying PostgreSQL. That’s a cache hit. A cache miss still reads PostgreSQL and can save a copy for the next reader.',
 			'A shared cache helps when visitors repeatedly ask for the same content. When they ask for many different pages, there are fewer chances to reuse a copy. Here the editor still saves to PostgreSQL and rereads directly from it to see the confirmed correction.',
-			'Build Redis and wire the highlighted connections. Set Cache lifetime to 8 seconds and select Measure.',
+			'Install and connect Redis at the default 8 seconds. Replay the surge and compare the app queue with the database queue.',
 			[path('Cache hit', 'App', 'Redis copy', 'Reply'), path('Cache miss', 'App', 'Redis lookup', 'PostgreSQL', 'Store a copy'), path('Editor save and reread', 'App', 'PostgreSQL')]),
 		{
 			...lesson('A fast reply can be out of date',
 				'The cached post let visitors skip the database, but some saw the old edition after the correction. Time to live (TTL) sets how long Redis can reuse a copy. When it expires, the next request fetches from PostgreSQL.',
 				'A shorter TTL helps readers see changes sooner and sends more lookups back to the database. A longer TTL fits popular content that changes rarely or can tolerate a delay. Compare both speed and freshness when choosing one.',
-				'Set Cache lifetime to 2 seconds and select Measure. Check stale replies, on-time reads, and the primary queue in Result. Use Run history to revisit earlier runs.',
+				'Measure two neighboring lifetimes and pick the longest one that meets the three workshop goals.',
 				[path('An edit during the TTL', 'Old edition cached', 'Editor publishes', 'Public readers can see old copy', 'Copy expires', 'Next miss fetches current edition')]),
 			details: ['Warming puts a popular post in the cache before the crowd arrives. If many requests miss at once, request coalescing lets one database fetch serve several waiting requests.',
-				'Invalidating on edit removes the cached copy after a write. Products that need edits to show up sooner can use invalidation alongside expiry. This board lets you change the lifetime.'],
+				'Redis’s On edit setting picks what an edit does to the cached copy. Leave copy (write-around) waits for expiry. Delete copy (invalidate) removes it after the commit, so the next read fetches the correction. Update copy (write-through) replaces it before the editor gets a reply. Redis first (write-behind) acknowledges from Redis and writes PostgreSQL later, so a reread from PostgreSQL can miss the edit, and Redis going down loses it.'],
 		},
 	],
 	'cache-eviction': [
@@ -83,7 +83,7 @@ export const workshopLessons: Readonly<Partial<Record<string, readonly WorkshopL
 		lesson('When a deadline changes job order',
 			'The two workers can handle more jobs. The festival still has a reason to prefer previews at opening, because a preview that finishes afterward missed its moment.',
 			'Previews first gives a free worker a waiting preview ahead of a waiting HD job. Work already in progress keeps running. Use priority when one kind of work has a tighter deadline and the other can wait. Check both opening counts and batch finish to see the trade-off.',
-			'Inspect the upload intake and select Previews first. Close the inspector and measure with the same two workers, then check what was ready at opening in Result. Use Run history to revisit earlier runs.',
+			'Choose a scheduling policy in the intake inspector and choose how many workers to lease. Measure against the preview deadline and lease limit.',
 			[path('Arrival order', 'Worker becomes free', 'Oldest waiting job'), path('Previews first', 'Worker becomes free', 'Waiting preview if available', 'Otherwise take an HD job')]),
 	],
 	'embedded-store': [

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import HelpTip from '$lib/ui/HelpTip.svelte';
 	import PracticeTraffic from '$lib/measure/PracticeTraffic.svelte';
 	import type { RunRecorder, RunLog } from "$lib/measure/run";
 	import { finishRun } from '$lib/factory/finish-run';
@@ -124,8 +125,6 @@
 	let map = $state<MapView>();
 	let paletteOpen = $state(false), placing = $state(false);
 	let selected = $state('');
-	let toast = $state('');
-	let toastTimer: ReturnType<typeof setTimeout>;
 	const board: Board = $derived({
 		squareDeck: true,
 		deckLength: Math.max(576, ...Object.values(positions).map(point => Math.ceil((point.x + 48) / 32) * 32)),
@@ -138,39 +137,32 @@
 	});
 	const scene = $derived.by(() => {
 		rev;
-		const { flow, replyFlow, active, waiting } = farm.floorActivity(connectedSlots.map(i => 'worker-' + i));
-		return { flow, replyFlow, queue: (node: Machine) => node.id === 'intake' ? waiting : Number(active.has(node.id)),
+		const { flow, replyFlow, traffic, active, waiting } = farm.floorActivity(connectedSlots.map(i => 'worker-' + i));
+		return { flow, replyFlow, traffic, queue: (node: Machine) => node.id === 'intake' ? waiting : Number(active.has(node.id)),
 			condition: (id: string) => active.get(id) ?? '' };
 	});
 	const nextSlot = $derived(slots.indexOf('empty'));
 	const canBuild = $derived(!run && !measuring && nextSlot >= 0 &&
-		(!guided || phase === 'add' && nextSlot === 1 && !added));
-	const canWire = $derived(!run && !measuring && (!guided || phase === 'add' && !added));
-	function notify(message: string) {
-		toast = message;
-		clearTimeout(toastTimer);
-		toastTimer = setTimeout(() => { toast = ''; }, 3500);
-	}
+		(!guided || phase === 'add' && nextSlot === 1 && !added || phase === 'priority'));
+	const canWire = $derived(!run && !measuring && (!guided || phase === 'add' && !added || phase === 'priority'));
 	function putWorker(x: number, y: number) {
 		if (!canBuild || !placing || footprintOccupied(board, { x, y })) return;
 		positions[nextSlot] = { x, y };
 		editSlot(nextSlot, 'placed');
 		placing = false;
-		notify('FFmpeg worker installed.');
 	}
 	function wireWorker(from: string, to: string) {
 		const index = slots.findIndex((slot, i) => slot === 'placed' && to === 'worker-' + i);
 		if (!canWire || from !== 'intake' || index < 0) return;
 		editSlot(index, 'connected');
-		map?.choose('select');
-		notify('Worker connected to the upload intake.');
+		map?.resetTool();
 	}
 	function closeForMeasure() {
 		history = false;
 		panel = 'Render floor';
 		selected = '';
 		paletteOpen = placing = false;
-		map?.choose('select');
+		map?.resetTool();
 	}
 	function closeTrend() {
 		if (phase === 'baseline' && baseline) { phase = 'add'; reset(); }
@@ -185,7 +177,7 @@
 	const canRun = $derived(!guided ||
 		phase === 'baseline' && workers === 1 && policy === 'Arrival order' ||
 		phase === 'add' && workers === 2 && policy === 'Arrival order' ||
-		phase === 'priority' && workers === 2 && policy === 'Previews first');
+		phase === 'priority' && workers > 0);
 	const guide = $derived.by((): TutorialMessage | undefined => {
 		if (!guided || phase === 'review' || run || measuring || history || panel === 'Results') return;
 		const at = (anchor: string, text: string): TutorialMessage => ({ selector: '[data-teach="' + anchor + '"]', text });
@@ -193,13 +185,12 @@
 			? { selector: '[data-teach="tile"]', text: 'Choose an open tile for the second FFmpeg worker.' }
 			: at(paletteOpen ? 'build-ffmpeg' : 'build', 'Build a second FFmpeg worker so two jobs can run at the same time. Each video still takes the same time to encode.');
 		if (phase === 'add' && slots[1] === 'placed') return at(map?.controls.source === 'intake' ? 'machine:worker-1' : 'cable:intake', 'Wire the upload intake to the new worker to give it jobs.');
-		if (phase === 'priority' && policy !== 'Previews first') return selected === 'intake'
-			? at('render-policy', 'Choose Previews first. A free worker picks up a short preview before it starts a longer HD job.')
-			: at('machine:intake', 'Inspect the upload intake to change the scheduling policy.');
+		if (phase === 'priority' && selected === 'intake')
+			return at('render-policy', 'Pick a policy to get all eight previews ready within the lease limit. Arrival order takes the oldest job. Previews first gives a free worker a waiting preview first.');
 		if (selected) return at('close-workshop-inspector', 'Close the inspector, then select Measure to test this design.');
 		return at('run-forecast', phase === 'baseline'
 			? 'Measure the batch with one worker. Check what is ready at opening.'
-			: 'Measure the same eight films again and compare how many previews are ready at opening.');
+			: 'Choose worker count with Build and scheduling in the intake inspector. Measure all eight films against the opening deadline and lease.');
 	});
 	const lastOpeningKey = 'moon-campaign-v3:video:opening';
 	function openingSummary() {
@@ -333,8 +324,7 @@
 			if (saved?.batch) {
 				restored = RenderFarm.restoreBatch(saved.batch);
 				if (restored && (restored.workers !== workers || restored.hourlyLease !== leasedWorkers * 8)) restored = undefined;
-			} else if (phase === 'review' && opening?.previews === 8 && workers === 2 &&
-				leasedWorkers === 2 && policy === 'Previews first') {
+			} else if (phase === 'review' && opening?.previews === 8 && workers > 0) {
 				restored = new RenderFarm(workers, policy, 1, leasedWorkers);
 				while (!restored.checkpoint) restored.step();
 			}
@@ -368,13 +358,13 @@
 		const t = setInterval(() => {
 			for (let i = 0; i < speed && run && !lessonPaused; i++) tick();
 		}, 250);
-		return () => { clearInterval(t); clearTimeout(toastTimer); };
+		return () => clearInterval(t);
 	});
 </script>
 
 <svelte:head><title>{title} · Scale Me to the Moon</title></svelte:head>
 <div use:pixelDensity class="game-session">
-	<GameShell notification={toast} onMeasureStart={closeForMeasure} onMenuOpen={closeForMeasure}
+	<GameShell onMeasureStart={closeForMeasure} onMenuOpen={closeForMeasure}
 		scenario={workshop ? undefined : scenario} {goalProgress}
 		firstStep={!workshop && !workers ? 'Open Build, place an FFmpeg worker, and connect the upload intake to it.' : undefined}
 		mode={workshop ? 'New Grad workshop' : scenario.client} {title}
@@ -384,8 +374,8 @@
 		objective="" {measure} measureDisabled={!canRun || !loaded}
 		measureHint="Fast-forward to the six-second festival opening"
 		factoryDock={{
-			map, workshop, connect: canWire,
-			build: canBuild ? () => { paletteOpen = !paletteOpen; placing = false; } : undefined,
+			map, workshop,
+			build: canBuild ? () => { selected = ''; map?.dismissTool(); paletteOpen = !paletteOpen; placing = false; } : undefined,
 			result: lastOpening ? () => { closeForMeasure(); panel = 'Results'; } : undefined,
 		}}
 		dismiss={() => {
@@ -417,45 +407,47 @@
 		{/snippet}
 	</GameShell>
 		<WorkshopFloor bind:map floor={{
-			board, sim: scene, revision: rev, paused: !run && !measuring, speed, placing: placing ? 'app' : null,
+			board, sim: scene, revision: rev, paused: !run && !measuring, animatePausedWarnings: true, speed, placing: placing ? 'app' : null,
 			placingArt: 'ffmpeg', placingLabel: 'FFmpeg worker', editable: canBuild || canWire, wiring: canWire,
-			selected, inspect: node => { selected = node.id; }, put: putWorker, connect: wireWorker,
+			selected, inspect: node => { paletteOpen = false; selected = node.id; }, put: putWorker, connect: wireWorker,
 			disconnect: (_from, to) => {
 				const index = slots.findIndex((slot, i) => slot === 'connected' && to === 'worker-' + i);
-				if (index >= 0 && !guided && canWire) editSlot(index, 'placed');
+				if (index >= 0 && (!guided || phase === 'priority') && canWire) editSlot(index, 'placed');
 			},
 			move: (id, x, y) => {
 				const index = slots.findIndex((slot, i) => slot !== 'empty' && id === 'worker-' + i);
 				if (index >= 0) positions[index] = { x, y };
 			},
 			cancel: () => { placing = false; }, showQueueFeedback: true,
-			guidedConnection: guided && slots[1] === 'placed' ? { from: 'intake', to: 'worker-1' } : undefined,
+			guidedConnection: guided && phase === 'add' && slots[1] === 'placed' ? { from: 'intake', to: 'worker-1' } : undefined,
 		}}>
-			{#if paletteOpen && canBuild}
-				<GameWindow open inspection leading title="Build menu" icon="Boxes" guide={lessonPaused ? undefined : guide} dismiss={() => { paletteOpen = false; }}>
-<section data-window-content class="panel library" aria-label="Build menu">
-					<div class="lib-inner"><button class="build-item" data-teach="build-ffmpeg" aria-label="Build FFmpeg worker" onclick={() => {
+			<GameWindow open={paletteOpen && canBuild} size="compact" compactHeader title="Build menu" icon="Boxes"
+				guide={lessonPaused ? undefined : guide} dismiss={() => { paletteOpen = false; }}>
+<section aria-label="Equipment">
+					<div class="build-list"><HelpTip text="Renders previews and full-resolution videos for the upload intake.">
+						{#snippet target(helpId)}<button class="build-item" aria-describedby={helpId} data-teach="build-ffmpeg" aria-label="Build FFmpeg worker" onclick={() => {
 						placing = true; paletteOpen = false;
 						void afterUpdate().then(() => map?.focusPlacement());
 					}}>
 						<span class="iconbox" style:--acc="var(--lunar-sand)"><MachineBadge kind="app" art="ffmpeg" /></span>
 						<span><strong>FFmpeg worker</strong><small>$8 / hr</small></span>
-					</button></div>
+					</button>{/snippet}</HelpTip></div>
 				</section>
 </GameWindow>
-			{/if}
 			{#if selected}
 				<GameWindow open inspection title={board.nodes.find(node => node.id === selected)?.label ?? 'Machine inspector'} icon="Scan" guide={lessonPaused ? undefined : guide} closeLabel="Close inspector"  closeTarget="close-workshop-inspector" dismiss={() => { selected = ''; }}>
 <aside data-window-content class="panel inspector" aria-label="Machine inspector">
 					{#if selected === 'intake'}
-						<label>Scheduling policy <select data-teach="render-policy" value={policy}
+						<section data-section class="policy-help">
+						<HelpTip label="Scheduling policy" text="A preview takes one worker-second. HD takes four. A worker finishes its current job before taking the next one." />
+						<select aria-label="Scheduling policy" data-teach="render-policy" value={policy}
 							disabled={run || measuring || guided && phase !== 'priority'}
 							onchange={event => changePolicy(event.currentTarget.value)}>
 							{#each policies as option}<option>{option}</option>{/each}
-						</select></label>
+						</select>
+						</section>
 						<p>{scene.queue(intake)} jobs queued · {workers} connected workers · ${snap.lease}/hr</p>
 						{#if opening?.activeHd.length}<p>HD work active at opening · films {opening.activeHd.join(', ')}</p>{/if}
-						<p>A preview takes one worker-second. HD takes four. A worker finishes its current job before taking the next one.</p>
 						{#if !guided}
 							{#if snap.checkpoint && !snap.done && workers}<button onclick={skip}>Finish batch</button>{/if}
 							<PracticeTraffic roles={['Film uploader']} send={(_role, count) => farm.testTraffic(count)} />
@@ -468,7 +460,7 @@
 						{/if}
 					{:else}
 						<p>{scene.condition(selected) || (board.links.some(wire => wire[1] === selected) ? 'Connected · Idle' : 'Disconnected')}</p>
-						{#if !guided && canWire}<button onclick={() => {
+						{#if (!guided || phase === 'priority') && canWire}<button onclick={() => {
 							const index = slots.findIndex((_slot, i) => selected === 'worker-' + i);
 							if (index >= 0) editSlot(index, 'empty');
 							selected = '';
@@ -509,6 +501,10 @@
 		reset={lessonReset} bind:paused={lessonPaused} focus={() => guide?.selector} />
 {/if}
 {#if guide && !lessonPaused}<TutorialPrompt message={guide} act={() => {}} reveal />{/if}
-{#if workshop}<WorkshopComplete open={phase === 'review' && panel !== 'Results' && !completionDismissed} {title} returnToMainMenu
+{#if workshop}<WorkshopComplete open={phase === 'review' && panel !== 'Results' && !completionDismissed} {title}
 	summary="All eight previews were ready at opening. Your render comparison is saved."
 	dismiss={() => { completionDismissed = true; phase = 'free'; }} />{/if}
+
+<style>
+	.policy-help { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+</style>

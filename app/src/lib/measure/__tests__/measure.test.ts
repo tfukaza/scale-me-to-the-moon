@@ -24,7 +24,7 @@ describe('Measure', () => {
 	it('records the same incident and score at each playback speed and when finishing early', () => {
 		vi.useFakeTimers();
 		try {
-			function play(pace: 'Fast' | '1×' | 'skip') {
+			function play(pace: 4 | 1 | 'skip') {
 				const test = new IncidentTrial(cases[0], designFor(cases[0]), 851);
 				const monitor = new MonitorTransitions(), record = new RunRecorder(851, cases[0].name);
 				function* frames(): Generator<MeasureSample, void> {
@@ -41,8 +41,8 @@ describe('Measure', () => {
 				expect(closed).toHaveBeenCalledOnce();
 				return {log:record.log, score:test.result};
 			}
-			expect(play('Fast')).toEqual(play('skip'));
-			expect(play('1×')).toEqual(play('skip'));
+			expect(play(4)).toEqual(play('skip'));
+			expect(play(1)).toEqual(play('skip'));
 		} finally { vi.useRealTimers(); }
 	});
 

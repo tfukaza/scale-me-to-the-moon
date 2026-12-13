@@ -1,0 +1,314 @@
+/**
+ * The shared record of where every simulated request, reply, job and background message is. Every model writes
+ * to one of these instead of keeping its own counters; the floor renderer only reads it.
+ *
+ * A packet's life is a chain of entries: a `leg` while it crosses a cable and a `stay` while it is at a machine.
+ * A stay splits into waiting (`arrive` → `start`) and service (`start` → `end`). All times are simulated ms.
+ */
+export type PacketKind = 'read' | 'edit' | 'author' | 'job' | 'background';
+export interface Packet {
+	readonly id: number;
+	readonly kind: PacketKind;
+	/** The record or job key, so the floor can tell packets for the same data apart. */
+	readonly key?: number | string;
+}
+export interface TrafficLeg {
+	id: number;
+	kind: PacketKind;
+	key: number | string;
+	/** `from>to`, the id the floor uses for the cable. */
+	cable: string;
+	from: string;
+	to: string;
+	t0: number;
+	t1: number;
+	reply: boolean;
+	lost: boolean;
+}
+export interface TrafficStay {
+	id: number;
+	kind: PacketKind;
+	key: number | string;
+	node: string;
+	arrive: number;
+	/** `Infinity` while the packet is still waiting for service it has not been granted yet. */
+	start: number;
+	/** `Infinity` while the packet is still waiting or being served for an unknown time. */
+	end: number;
+	rejected: boolean;
+	lost: boolean;
+	/** The machine whose connection or worker the packet is waiting for, when that is not `node` itself. */
+	waitsAt?: string;
+}
+export interface TrafficView {
+	readonly legs: readonly TrafficLeg[];
+	readonly stays: readonly TrafficStay[];
+	/** The simulated time up to which entries are complete. */
+	readonly now: number;
+}
+type Entry = TrafficLeg | TrafficStay;
+const endOf = (e: Entry) => ('t1' in e ? e.t1 : e.end);
+
+/** Models without their own cable timing move a message across a cable in about the time a web hop takes. */
+export const messageHopMs = 4;
+
+/** How long finished entries stay readable behind the latest simulated time, so playback can catch up. */
+export const trafficRetentionMs = 2500;
+const entryCap = 12000;
+
+export class Traffic implements TrafficView {
+	readonly legs: TrafficLeg[] = [];
+	readonly stays: TrafficStay[] = [];
+	now = 0;
+	/** Messages sent on each cable in the last metered interval. */
+	flow = new Map<string, number>();
+	/** Replies carried on each cable in the last metered interval. */
+	replyFlow = new Map<string, number>();
+	private pendingFlow = new Map<string, number>();
+	private pendingReplies = new Map<string, number>();
+	private readonly latest = new Map<number, Entry>();
+	private readonly queued = new Map<number, TrafficStay>();
+	private readonly spareLegs: TrafficLeg[] = [];
+	private readonly spareStays: TrafficStay[] = [];
+	private nextBackground = -1;
+	private nextPrune = 512;
+
+	constructor(private readonly retainMs = trafficRetentionMs) {}
+
+	/** An id for a message that is not a customer request, such as a cache fill or a replication batch. */
+	background(): Packet {
+		return { id: this.nextBackground--, kind: 'background' };
+	}
+
+	/** One crossing of cable `from>to`, sent at `t0` and delivered at `t1`. */
+	leg(packet: Packet, from: string, to: string, t0: number, t1: number, reply = false) {
+		const leg = this.spareLegs.pop() ?? ({} as TrafficLeg);
+		leg.id = packet.id;
+		leg.kind = packet.kind;
+		leg.key = packet.key ?? 0;
+		leg.cable = from + '>' + to;
+		leg.from = from;
+		leg.to = to;
+		leg.t0 = t0;
+		leg.t1 = Math.max(t0, t1);
+		leg.reply = reply;
+		leg.lost = false;
+		this.legs.push(leg);
+		this.latest.set(packet.id, leg);
+		this.added();
+		return leg;
+	}
+
+	/** Time at machine `node`: waiting from `arrive`, served from `start`, done at `end`. */
+	stay(packet: Packet, node: string, arrive: number, start = arrive, end = start,
+		options?: { rejected?: boolean; waitsAt?: string }) {
+		const stay = this.spareStays.pop() ?? ({} as TrafficStay);
+		stay.id = packet.id;
+		stay.kind = packet.kind;
+		stay.key = packet.key ?? 0;
+		stay.node = node;
+		stay.arrive = arrive;
+		stay.start = Math.max(arrive, start);
+		stay.end = Math.max(stay.start, end);
+		stay.rejected = !!options?.rejected;
+		stay.lost = stay.rejected;
+		stay.waitsAt = options?.waitsAt;
+		this.stays.push(stay);
+		this.latest.set(packet.id, stay);
+		this.added();
+		return stay;
+	}
+
+	/** Grants service to a stay that was waiting with an unknown start, or closes one with an unknown end. */
+	settle(stay: TrafficStay, start: number, end = start) {
+		stay.start = Math.max(stay.arrive, start);
+		stay.end = Math.max(stay.start, end);
+	}
+
+	/**
+	 * For models that only know when a packet leaves a machine: if its last entry is a leg into `node`, records
+	 * its time at `node` from that arrival until `at`.
+	 */
+	stayBefore(packet: Packet, node: string, at: number) {
+		const last = this.latest.get(packet.id);
+		if (!last || !('t1' in last) || last.t1 >= at) return;
+		// A reply crosses its cable backwards, arriving at the cable's `from` end.
+		if ((last.reply ? last.from : last.to) === node) this.stay(packet, node, last.t1, last.t1, at);
+	}
+
+	/** The packet waits in `node`'s queue from `at` until `dequeue`. Does nothing if it is already queued. */
+	enqueue(packet: Packet, node: string, at: number) {
+		if (!this.queued.has(packet.id)) this.queued.set(packet.id, this.stay(packet, node, at, Infinity, Infinity));
+	}
+
+	/** The queued packet left its queue at `at`, e.g. taken by a worker. */
+	dequeue(id: number, at: number) {
+		const stay = this.queued.get(id);
+		if (!stay) return;
+		this.queued.delete(id);
+		this.settle(stay, at);
+	}
+
+	isQueued(id: number) { return this.queued.has(id); }
+
+	/**
+	 * Records one call from `from` to `to` and its reply: out along the cable, `serviceMs` at `to`, and back.
+	 * Returns when the reply is back at `from`.
+	 */
+	visit(packet: Packet, from: string, to: string, at: number, serviceMs = 10) {
+		const cable = from + '>' + to;
+		this.count(cable);
+		this.leg(packet, from, to, at, at + messageHopMs);
+		const done = at + messageHopMs + serviceMs;
+		this.stay(packet, to, at + messageHopMs, at + messageHopMs, done);
+		this.countReply(cable);
+		this.leg(packet, from, to, done, done + messageHopMs, true);
+		return done + messageHopMs;
+	}
+
+	/**
+	 * Records a whole round trip for a model that decides a request's path at once: out along `path`, a stay of
+	 * `serviceMs` at each machine after the first, and back as replies. Returns when the reply reaches `path[0]`.
+	 */
+	trip(packet: Packet, path: readonly string[], at: number, serviceMs = 10, lost = false) {
+		let t = at;
+		for (let i = 1; i < path.length; i++) {
+			this.count(path[i - 1] + '>' + path[i]);
+			this.leg(packet, path[i - 1], path[i], t, t + messageHopMs);
+			t += messageHopMs;
+			this.stay(packet, path[i], t, t, t + serviceMs);
+			t += serviceMs;
+		}
+		if (lost) {
+			this.end(packet.id, t, true);
+			return t;
+		}
+		for (let i = path.length - 1; i > 0; i--) {
+			this.countReply(path[i - 1] + '>' + path[i]);
+			this.leg(packet, path[i - 1], path[i], t, t + messageHopMs, true);
+			t += messageHopMs;
+		}
+		this.end(packet.id, t, false);
+		return t;
+	}
+
+	/** The packet finished at `at`. A lost packet's last entry is cut short there and marked lost. */
+	end(id: number, at: number, lost: boolean) {
+		this.dequeue(id, at);
+		const last = this.latest.get(id);
+		this.latest.delete(id);
+		if (!last || !lost) return;
+		last.lost = true;
+		if ('t1' in last) {
+			if (last.t1 > at) last.t1 = Math.max(last.t0, at);
+		} else {
+			if (last.start > at) last.start = Math.max(last.arrive, at);
+			if (last.end > at) last.end = Math.max(last.start, at);
+		}
+	}
+
+	/** Counts a message on cable `cable` toward the current interval's meter. */
+	count(cable: string) {
+		this.pendingFlow.set(cable, (this.pendingFlow.get(cable) ?? 0) + 1);
+	}
+
+	countReply(cable: string) {
+		this.pendingReplies.set(cable, (this.pendingReplies.get(cable) ?? 0) + 1);
+	}
+
+	/** Publishes the meters for the interval that just ended and starts the next one. */
+	roll() {
+		const flow = this.flow, replies = this.replyFlow;
+		flow.clear();
+		replies.clear();
+		this.flow = this.pendingFlow;
+		this.replyFlow = this.pendingReplies;
+		this.pendingFlow = flow;
+		this.pendingReplies = replies;
+	}
+
+	/** Restores the published meters, e.g. from a saved game. */
+	restoreMeters(flow: Iterable<[string, number]>, replies: Iterable<[string, number]>) {
+		this.flow = new Map(flow);
+		this.replyFlow = new Map(replies);
+		this.pendingFlow.clear();
+		this.pendingReplies.clear();
+	}
+
+	/** Entries are complete up to `at`. */
+	advance(at: number) {
+		if (at > this.now) this.now = at;
+	}
+
+	/** Forgets every entry, e.g. when a run restarts on another board. */
+	clear() {
+		for (const leg of this.legs) this.spareLegs.push(leg);
+		for (const stay of this.stays) this.spareStays.push(stay);
+		this.legs.length = this.stays.length = 0;
+		this.latest.clear();
+		this.queued.clear();
+		this.flow.clear();
+		this.replyFlow.clear();
+		this.pendingFlow.clear();
+		this.pendingReplies.clear();
+		this.now = 0;
+	}
+
+	private added() {
+		if (this.legs.length + this.stays.length < this.nextPrune) return;
+		this.prune(this.now - this.retainMs);
+		const size = this.legs.length + this.stays.length;
+		if (size > entryCap) {
+			this.drop(this.legs, this.spareLegs, Math.ceil((size - entryCap / 2) * this.legs.length / size));
+			this.drop(this.stays, this.spareStays, Math.ceil((size - entryCap / 2) * this.stays.length / size));
+		}
+		this.nextPrune = Math.max(512, 2 * (this.legs.length + this.stays.length));
+	}
+
+	private prune(before: number) {
+		this.compact(this.legs, this.spareLegs, before);
+		this.compact(this.stays, this.spareStays, before);
+	}
+
+	private compact<E extends Entry>(entries: E[], spare: E[], before: number) {
+		let write = 0;
+		for (let read = 0; read < entries.length; read++) {
+			const entry = entries[read];
+			if (endOf(entry) < before) this.release(entry, spare);
+			else entries[write++] = entry;
+		}
+		entries.length = write;
+	}
+
+	/** Drops the oldest entries when a flood outruns the retention window. */
+	private drop<E extends Entry>(entries: E[], spare: E[], count: number) {
+		const n = Math.min(count, entries.length);
+		for (let i = 0; i < n; i++) this.release(entries[i], spare);
+		entries.copyWithin(0, n);
+		entries.length -= n;
+	}
+
+	private release<E extends Entry>(entry: E, spare: E[]) {
+		if (this.latest.get(entry.id) === entry) this.latest.delete(entry.id);
+		spare.push(entry);
+	}
+}
+
+/** Several models' records shown on one floor, such as the racks of a city district. */
+export class MergedTraffic implements TrafficView {
+	readonly legs: TrafficLeg[] = [];
+	readonly stays: TrafficStay[] = [];
+	now = 0;
+	/** Rebuilds the merged lists. Call once per simulation step, not per frame. */
+	collect(views: Iterable<TrafficView | undefined>) {
+		this.legs.length = this.stays.length = 0;
+		let now = Infinity;
+		for (const view of views) {
+			if (!view) continue;
+			for (const leg of view.legs) this.legs.push(leg);
+			for (const stay of view.stays) this.stays.push(stay);
+			now = Math.min(now, view.now);
+		}
+		this.now = Number.isFinite(now) ? now : 0;
+	}
+}

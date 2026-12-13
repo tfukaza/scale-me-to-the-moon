@@ -114,11 +114,32 @@ export class Records {
 		db.generation++;
 	}
 	write(id: string, key: number, now: number, headline?: string) {
-		const db = this.database(id);
-		const record = { version: Math.max(db.records[key]?.version ?? 1, db.versionFloor?.[key] ?? 1) + 1, headline };
-		db.records[key] = record;
+		const record = { version: this.nextVersion(id, key), headline };
+		this.database(id).records[key] = record;
 		this.state.pending.push({ source: id, key, record, due: now + 2000 });
 		return record;
+	}
+	/** The version the next edit of `key` in database `id` receives. Versions handed out are never reused. */
+	nextVersion(id: string, key: number) {
+		const db = this.database(id);
+		return Math.max(db.records[key]?.version ?? 1, db.versionFloor?.[key] ?? 1) + 1;
+	}
+	/**
+	 * Hands out the next version of `key` to an edit that will reach database `id` later (a write-behind cache),
+	 * so no other edit is given the same version, whether or not this one ever arrives.
+	 */
+	reserveVersion(id: string, key: number) {
+		const version = this.nextVersion(id, key);
+		(this.database(id).versionFloor ??= {})[key] = version;
+		return version;
+	}
+	/** Stores an edit made earlier elsewhere (flushed by a write-behind cache). An older version than the stored one is ignored. */
+	put(id: string, key: number, record: StoredRecord, now: number) {
+		const db = this.database(id);
+		if ((db.records[key]?.version ?? 1) >= record.version) return false;
+		db.records[key] = record;
+		this.state.pending.push({ source: id, key, record, due: now + 2000 });
+		return true;
 	}
 	advance(
 		now: number,

@@ -1,4 +1,5 @@
 import { IntervalSystems } from '../game/runtime';
+import { messageHopMs, Traffic } from '../game/traffic';
 import { evaluateAccess, type AccessDecision } from './access';
 import type { AccessRequest, AccessScenario, AccessSettings } from './access-scenarios';
 import { CustomerMonitor } from './monitor';
@@ -29,8 +30,13 @@ interface PolicyCheck {
 
 export class AccessSession {
 	readonly settings: AccessSettings;
-	readonly flow = new Map<string, number>();
-	readonly replyFlow = new Map<string, number>();
+	/** Every request as it crosses the floor. */
+	readonly traffic = new Traffic();
+	get flow() { return this.traffic.flow; }
+	get replyFlow() { return this.traffic.replyFlow; }
+	/** The machines the request being executed calls from the edge, in order. */
+	private readonly calls: string[] = [];
+	private sent = 0;
 	readonly duration: number;
 	private readonly values = new Map<string, string | number>();
 	private readonly cache = new Map<string, string | number>();
@@ -80,10 +86,10 @@ export class AccessSession {
 	}
 
 	private receive() {
-		this.flow.clear();
-		this.replyFlow.clear();
 		while (this.scenario.requests[this.next]?.at === this.time)
 			this.execute(this.scenario.requests[this.next++]);
+		this.traffic.advance(this.time * 1000);
+		this.traffic.roll();
 	}
 
 	finish() {
@@ -100,13 +106,33 @@ export class AccessSession {
 	}
 
 	private exchange(from: string, to: string) {
-		const path = from + '>' + to;
-		const count = 1 + (this.flow.get(path) ?? 0);
-		this.flow.set(path, count);
-		this.replyFlow.set(path, count);
+		if (from === 'edge') this.calls.push(to);
+	}
+
+	/** Plays the request just executed: in to the edge, each call the edge made, and the reply back out. */
+	private record(request: AccessRequest) {
+		const id = ++this.sent;
+		// Requests arriving in the same second leave a little apart so each can be followed.
+		let t = this.time * 1000 + (id % 12) * 60;
+		const packet = { id, kind: request.operation === 'write' ? 'edit' as const : 'read' as const, key: request.resource };
+		this.traffic.count('clients>edge');
+		this.traffic.leg(packet, 'clients', 'edge', t, t + messageHopMs);
+		t += messageHopMs;
+		this.traffic.stay(packet, 'edge', t, t, t + 6);
+		t += 6;
+		for (const to of this.calls) t = this.traffic.visit(packet, 'edge', to, t);
+		this.traffic.countReply('clients>edge');
+		this.traffic.leg(packet, 'clients', 'edge', t, t + messageHopMs, true);
+		this.traffic.end(id, t + messageHopMs, false);
 	}
 
 	private execute(request: AccessRequest) {
+		this.calls.length = 0;
+		this.run(request);
+		this.record(request);
+	}
+
+	private run(request: AccessRequest) {
 		const resource = this.scenario.resources.find((row) => row.id === request.resource)!;
 		const before = this.values.get(request.resource)!;
 		const check = () => evaluateAccess(this.settings[request.operation], request.actor, resource.ownerId, resource.reportReaderId);

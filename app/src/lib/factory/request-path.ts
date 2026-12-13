@@ -5,10 +5,15 @@ import type { Connections, InstalledHop } from './connections';
 import type { Machine } from './topology';
 import type { Trace } from './workload';
 import type { StoredRecord } from './records';
+import type { Traffic } from '../game/traffic';
 
 export interface Hop {
 	node: string;
-	role: 'web' | 'lookup' | 'store';
+	/** `pool` carries a query through a connection pooler on its way to the `store` named in `store`. */
+	role: 'web' | 'lookup' | 'pool' | 'store';
+	store?: string;
+	/** For a `store` hop, the machine whose connection pool carries the query: the caller or its pooler. */
+	via?: string;
 	app?: string;
 	cache?: string;
 	aside?: Cable;
@@ -22,10 +27,20 @@ export interface CacheFill {
 	record: StoredRecord;
 	aside?: Cable;
 }
+/** An edit a write-behind cache has acknowledged but not yet written to database `writer`. */
+export interface BufferedWrite {
+	writer: string;
+	dataset: string;
+	key: number;
+	record: StoredRecord;
+	/** When the cache accepted the edit, in simulated milliseconds. */
+	since: number;
+}
 export type WebEvent =
 	| { kind: 'arrival' | 'processed'; trace: Trace; hop: Hop }
 	| { kind: 'sendReply' | 'reply'; trace: Trace; index: number; miss?: boolean; fill?: CacheFill }
-	| { kind: 'fill' | 'fillAck'; fill: CacheFill; cable: Cable; deadline?: number };
+	| { kind: 'fill' | 'fillAck' | 'evict'; fill: CacheFill; cable: Cable; deadline?: number }
+	| { kind: 'flush'; write: BufferedWrite; cache: string; cable: Cable };
 
 export interface RequestEquipment {
 	graph: Connections;
@@ -38,6 +53,8 @@ export interface RequestEquipment {
 	schedule(at: number, event: WebEvent): void;
 	sent?(cable: string): void;
 	replied?(cable: InstalledHop): void;
+	/** The shared record every crossing is written to. */
+	traffic?: Traffic;
 }
 export type ReplyEvent = Extract<WebEvent, { index: number }>;
 type ReplyContext = Pick<ReplyEvent, 'fill' | 'miss'>;
@@ -54,7 +71,7 @@ export class RequestPath {
 	readonly transport: WebTransport;
 	private readonly returns: ReturnDelivery<Trace, InstalledHop, ReplyContext>;
 	constructor(private readonly equipment: RequestEquipment, private readonly application: Application) {
-		this.transport = new WebTransport(equipment.graph, equipment.links);
+		this.transport = new WebTransport(equipment.graph, equipment.links, equipment.traffic);
 		this.returns = new ReturnDelivery({
 			send: (t, wire, at) => this.transport.sendReply(t, wire, at, equipment.deadline(t)),
 			receive: (t, wire, at) => {

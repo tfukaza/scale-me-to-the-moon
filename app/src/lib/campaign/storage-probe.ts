@@ -1,4 +1,5 @@
 import { HttpService, matchingReply, type HttpDesign, type HttpReceipt } from '../factory/http-service';
+import { webTiming } from '../game/pace';
 import type { SimulationComponent } from './runtime';
 
 export function storageProbe(design: HttpDesign, key: string, deadline?: number): SimulationComponent<string> {
@@ -20,6 +21,7 @@ export function storageProbe(design: HttpDesign, key: string, deadline?: number)
 		return 'HTTP ' + reply.status + (deadline === undefined ? '' : ' · ' + Math.round(reply.end - reply.start) + ' ms');
 	}
 	return {
+		timing: webTiming,
 		floor: () => service.floor(),
 		roles: ['Author', 'Reader'],
 		practice(role, count) {
@@ -41,7 +43,10 @@ export function storageProbe(design: HttpDesign, key: string, deadline?: number)
 			'Separate database servers': service.board.nodes.filter(node => node.kind === 'primary').length,
 			...(deadline === undefined ? {} : { 'Reader served within deadline': Number(timely()),
 				'Delivered round trips': probes.filter(probe => ok(probe.receipt)).length,
-				'Database operations': service.processed.get('db') ?? 0 }),
+				...(ok(visitor.receipt) && { 'Reader round trip (ms)': visitor.receipt!.end! - visitor.receipt!.start }),
+				...(ok(read.receipt) && { 'Publish and readback (ms)': read.receipt!.end! - author.receipt!.start }),
+				'Database operations': service.board.nodes.reduce((operations, node) =>
+					operations + (node.kind === 'primary' ? service.processed.get(node.id) ?? 0 : 0), 0) }),
 		}),
 		visuals: () => deadline === undefined ? [] : probes.map(probe => ({ label: probe.label, tiles: probe.receipt?.hops,
 			detail: probe.key + ' · ' + status(probe.receipt), status: probe.receipt?.end === undefined ? 'waiting'

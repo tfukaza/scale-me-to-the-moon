@@ -1,9 +1,12 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import { onNavigate } from '$app/navigation';
+	import { holdBoardDuringNavigation } from '$lib/ui/board-transition';
 	import { mountMixer, setMusicTrack } from '$lib/audio/mixer';
 	import { playCue } from '$lib/audio/cues';
 	import '$lib/ui/lunar.css';
 	let { children } = $props();
+	onNavigate(holdBoardDuringNavigation);
 	const gamePage = $derived(!/^\/(guide|preview)(\/|$)/.test(page.url.pathname));
 	const scenarioPage = $derived(/^\/(access|clickstream|database|everything|factory|incidents|link-exchange|queues|scaling|scenarios|tutorial|video|workshops)(\/|$)/.test(page.url.pathname));
 	$effect(() => setMusicTrack(scenarioPage ? 'scenario' : 'title'));

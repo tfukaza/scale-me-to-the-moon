@@ -1,4 +1,5 @@
 import { createWorld } from '../../game/world';
+import { messageHopMs, Traffic, type Packet } from '../../game/traffic';
 import { CustomerMonitor } from '../monitor';
 import { DISPLAY_TIME_SCALE } from '../../game/runtime';
 import { DatabaseDisk, FieldStore, partitions, type Row, type Value } from './storage';
@@ -25,7 +26,6 @@ function describeReply(r: Receipt) {
 	return r.op + ' returned different data than the customer expected.';
 }
 const same = (a: Value[] = [], b: Value[] = []) => a.length === b.length && a.every((v, i) => v === b[i]);
-const bump = (map: Map<string, number>, key: string) => map.set(key, (map.get(key) ?? 0) + 1);
 
 type FieldEvent = { kind: 'disk' } | { kind: 'arrival' | 'read' | 'write' | 'reply'; id: string };
 interface Attempt {
@@ -41,15 +41,18 @@ export class FieldSession {
 	private readonly affected = new Set<string>();
 	readonly settings: Settings;
 	readonly wave;
-	readonly flow = new Map<string, number>();
-	readonly replyFlow = new Map<string, number>();
+	/** Every request as it crosses the floor, in displayed milliseconds. */
+	readonly traffic = new Traffic();
+	get flow() { return this.traffic.flow; }
+	get replyFlow() { return this.traffic.replyFlow; }
+	private readonly packets = new Map<string, Packet>();
 	private readonly world = createWorld<null, FieldEvent, null>({
 		initial: () => null, view: () => null,
 		handle: (_, event) => this.dispatch(event),
 	}, 7143);
 	private readonly arrivals = new Map<string, Arrival>();
 	private readonly attempts = new Map<string, Attempt>();
-	private readonly disk = new DatabaseDisk();
+	private readonly disk = new DatabaseDisk(this.traffic, () => this.time);
 	private readonly store: FieldStore<Row>;
 	private readonly customers = new Map<string, Customer>();
 	private readonly pages = new Map<string, ClientPage>();
@@ -68,7 +71,6 @@ export class FieldSession {
 		this.settings = { ...settings };
 		for (const s of definition.slots) {
 			if (!s.options.some(([v]) => v === settings[s.id])) throw new Error('Unknown choice for ' + s.label);
-			if ((s.unlock ?? 0) > stage) this.settings[s.id] = s.options[0][0];
 		}
 		this.wave = definition.waves[stage];
 		const id = definition.idField;
@@ -111,12 +113,18 @@ export class FieldSession {
 		const { arrival, trace } = attempt;
 		const op = this.definition.operations[arrival.op];
 		switch (event.kind) {
-			case 'read':
+			case 'read': {
+				const packet = this.packet(arrival.id), at = this.time;
+				this.traffic.dequeue(packet.id, at);
+				this.traffic.count('edge>store');
+				this.traffic.leg(packet, 'edge', 'store', at, at + messageHopMs);
+				if (op.kind !== 'page') this.traffic.stay(packet, 'store', at + messageHopMs, at + messageHopMs, at + 30);
 				if (op.kind === 'page') this.readPage(op, arrival, trace);
 				else this.readWrite(op, arrival, trace, attempt.key!);
 				break;
+			}
 			case 'write':
-				if (op.kind !== 'page') this.enqueue(attempt.partition!, 4, () => this.commit(op, attempt));
+				if (op.kind !== 'page') this.enqueue(attempt.partition!, 4, () => this.commit(op, attempt), arrival.id);
 				break;
 			case 'reply': this.deliver(arrival, trace); this.attempts.delete(event.id); break;
 		}
@@ -131,18 +139,28 @@ export class FieldSession {
 	private put(row: Row) {
 		this.store.seed({ ...row, [commitOrder]: ++this.commitSequence });
 	}
-	private enqueue(partition: number, work: number, finish: () => void) {
-		bump(this.flow, 'store>p' + partition);
-		this.disk.enqueue(partition, work, false, () => {
-			bump(this.replyFlow, 'store>p' + partition);
-			finish();
-		});
+	private packet(id: string) {
+		let packet = this.packets.get(id);
+		if (!packet) {
+			const a = this.arrivals.get(id);
+			const op = a && this.definition.operations[a.op];
+			packet = { id: this.packets.size + 1, kind: op?.kind === 'page' ? 'read' : 'edit', key: id };
+			this.packets.set(id, packet);
+		}
+		return packet;
+	}
+	private enqueue(partition: number, work: number, finish: () => void, id: string) {
+		this.disk.enqueue(partition, work, false, finish, this.packet(id));
 	}
 	private arrive(a: Arrival) {
 		const at = this.time;
 		const customer = this.customers.get(a.logicalId ?? a.id)!;
 		customer.first = Math.min(at, customer.first);
-		bump(this.flow, 'clients>edge');
+		const packet = this.packet(a.id);
+		this.traffic.count('clients>edge');
+		this.traffic.leg(packet, 'clients', 'edge', at, at + messageHopMs);
+		// It waits at the edge for its read, longer when a lock holds it back.
+		this.traffic.enqueue(packet, 'edge', at + messageHopMs);
 		const r: Receipt = { id: a.id, logicalId: a.logicalId ?? a.id, op: a.op, incident: a.incident, input: a.input, at, readAt: at, commitAt: at,
 			status: 'declined', expected: a.expect, latency: 0, correct: false, lost: !!a.lost, partitions: [] };
 		if (a.op === 'Bid') this.bids.set(a.id, r);
@@ -180,7 +198,6 @@ export class FieldSession {
 			if (value !== undefined) destination[group] = value;
 		}
 		const partition = this.store.primary.partition(destination);
-		bump(this.flow, 'edge>store');
 		this.attempts.get(a.id)!.partition = partition;
 		this.later(30, { kind: 'write', id: a.id });
 	}
@@ -221,7 +238,6 @@ export class FieldSession {
 		trace.partitions = plan.nodes; trace.rows = plan.rows;
 		trace.result = plan.found.map(row => row[this.definition.idField]);
 		trace.status = 'page';
-		bump(this.flow, 'edge>store');
 		let remaining = plan.nodes.length;
 		for (let i = 0; i < plan.nodes.length; i++) this.enqueue(plan.nodes[i], plan.work[i], () => {
 			if (--remaining) return;
@@ -230,10 +246,12 @@ export class FieldSession {
 			if (last && !a.lost) this.pages.set(session, { max: cursor.max,
 				after: op.order.slice(0, Number(this.settings[op.cursorSlot])).map(o => last[o.field]) });
 			this.reply(a, trace);
-		});
+		}, a.id);
 	}
 	private reply(a: Arrival, r: Receipt) {
-		bump(this.replyFlow, 'edge>store');
+		const at = this.time;
+		this.traffic.countReply('edge>store');
+		this.traffic.leg(this.packet(a.id), 'edge', 'store', at, at + messageHopMs, true);
 		this.later(10, { kind: 'reply', id: a.id });
 	}
 	private deliver(a: Arrival, r: Receipt) {
@@ -241,8 +259,12 @@ export class FieldSession {
 		r.correct = r.status === a.expect.status && same(r.result, a.expect.result);
 		const customer = this.customers.get(a.logicalId ?? a.id)!;
 		customer.correct &&= r.correct;
-		if (!r.lost) {
-			bump(this.replyFlow, 'clients>edge');
+		const packet = this.packet(a.id);
+		if (r.lost) this.traffic.end(packet.id, this.time, true);
+		else {
+			this.traffic.countReply('clients>edge');
+			this.traffic.leg(packet, 'clients', 'edge', this.time, this.time + messageHopMs, true);
+			this.traffic.end(packet.id, this.time + messageHopMs, false);
 			r.deliveryLatency = this.time - customer.first;
 			if (r.correct) customer.firstCorrect ??= r.deliveryLatency;
 			customer.delivered = true;
@@ -274,9 +296,10 @@ export class FieldSession {
 	}
 	tick(ms = 100) {
 		if (this.done) return;
-		this.flow.clear(); this.replyFlow.clear();
 		const end = Math.min(this.duration, this.time + 10 * Math.ceil(ms / 10));
 		this.world.advanceBefore(end * DISPLAY_TIME_SCALE);
+		this.traffic.advance(this.time);
+		this.traffic.roll();
 		if (this.done) this.closeWave();
 	}
 	private closeWave() {

@@ -1,4 +1,5 @@
 import { stackNames } from '../technologies';
+import { transferRecipes } from './depth-transfer-catalog';
 import { compile, type Experiment } from './experiment';
 import { models } from './models';
 import { cacheStaleLimit } from './cache-walkthrough';
@@ -21,12 +22,11 @@ function exercise(tier: Tier, model: Experiment['model'], stack: string[], durat
 }
 const web = exercise('New Grad', 'publishing', ['Node.js','PostgreSQL','Redis'], 36);
 const render = exercise('New Grad', 'render', ['FFmpeg','Worker pool','Video processing'], 40);
-const jobs = exercise('Junior', 'queue', ['RabbitMQ','Work queue','Background workers'], 17);
-const ordered = exercise('Mid-level', 'queue', ['RabbitMQ','Message queue','Dispatch'], 22);
+const ordered = exercise('New Grad', 'queue', ['RabbitMQ','Message queue','Dispatch'], 22);
 const log = exercise('Senior', 'activity', ['Apache Kafka','Event streaming'], 42);
 const history = exercise('Senior', 'activity', ['Apache Cassandra','Replication'], 42);
 const kube = exercise('Staff', 'cluster', ['Kubernetes','Cluster scheduling'], 60);
-const scale = exercise('Mid-level', 'scale', ['Application server','Replica pool'], 60);
+const scale = exercise('New Grad', 'scale', ['Application server','Replica pool'], 60);
 const workers = dial('workers','Workers',['1','2','4'],'Worker count controls how much work can finish at once.');
 const read = dial('read','Read consistency',['ONE','QUORUM'],'A quorum read consults two of the three replicas.');
 const lease = dial('host','Cluster capacity',['One node','Lease cloud node'],'Each node supplies CPU and memory for additional Pods.');
@@ -38,8 +38,7 @@ const databaseGuide = { href: '/guide/sql-vs-nosql', label: 'Database design gui
 const redisHotKey = { href: '/scenarios/redis-hot-key', label: 'Cache a popular post with Redis' };
 const blogSchemaChapter = { href: '/scenarios/blog-schema-design', label: 'Design the blog schema' };
 const blogRenameChapter = { href: '/scenarios/blog-author-rename', label: 'Rename a prolific author' };
-const sustainedUploads = { href: '/queues?profile=sustained', label: 'Replay sustained uploads in the Queue Workshop' };
-const lostReceipt = { href: '/queues?stage=receipt', label: 'Repair and redrive a job in the Queue Workshop' };
+const lostReceipt = { href: '/scenarios/idempotent-writes', label: 'Practice acknowledgement recovery in Lost receipt' };
 const settledJobs = goal('Valid jobs committed and acknowledged by 12 s', 6);
 const workerOutcomes = ['Distinct valid writes committed', 'Valid jobs acknowledged by workers', 'Valid jobs quarantined'];
 const renderOutcomes = ['HD copies ready at 6 s', 'HD copies still due at 6 s', 'Batch finish (s)', 'Worker lease ($/hr)'];
@@ -57,16 +56,7 @@ export const recipes: Experiment[] = [
 	{...render('worker-capacity','Run and schedule a render queue','A film festival needs eight previews by its six-second opening, with HD copies to follow. Compare worker count and job order within a $24/hr lease.',
 		[workers, dial('order','Scheduling',['Arrival order','Previews first'],'A busy worker finishes its current job before taking another.')],
 		[goal('Previews ready at 6 s',8),goal('Worker lease ($/hr)',24,true)]), gradingVersion: 2, observations:renderOutcomes},
-	{...jobs('buffer-admission','Buffer capacity','Accept and process all 14 uploads by 16 s. Compare what a larger buffer costs and how long an admitted upload can wait.',
-		[dial('capacity','Outstanding slots',['6','16'],'Outstanding slots hold accepted work while workers are busy.')],
-		[goal('Jobs completed',14),goal('Rejected at admission',0,true)],{stage:'upload'}),
-		observations:['Uploads offered','Receipts within 1 s','Completion time p95 (s)','Peak waiting depth','Lease ($/hr)'],
-		resources: [sustainedUploads]},
-	{...jobs('async-receipt','Asynchronous acknowledgement','Give all 14 creators a receipt within 1 s and finish their uploads by 16 s.',
-		[dial('mode','Processing',['Inline','Buffered'],'Inline processing waits for completion. Buffered processing acknowledges stored work.')],
-		[goal('Receipts within 1 s',14),goal('Jobs completed',14)],{stage:'upload'}),
-		observations:['Uploads offered','Rejected at admission','Accepted without timely receipt','Admitted uploads unfinished','Completion time p95 (s)','Lease ($/hr)'],
-		resources: [sustainedUploads]},
+	...transferRecipes,
 	{...exercise('Junior','queue',['RabbitMQ','Work queue','Background workers'],13)('worker-ack','Worker acknowledgements',
 		'Commit and acknowledge all six valid jobs by 12 s after worker failures on either side of commit. Keep duplicate writes at zero.',
 		[dial('ack','Acknowledge job',['On handoff','After commit'],'An unacknowledged job can be delivered again after the worker disappears.'),
@@ -80,22 +70,22 @@ export const recipes: Experiment[] = [
 		[settledJobs,goal('Malformed job quarantined',1),goal('Valid jobs quarantined',0,true)],{stage:'receipt'}),
 		observations:[...workerOutcomes,'Malformed job deliveries','Malformed job quarantine (s)','Redeliveries','Peak oldest waiting age'],
 		resources: [lostReceipt], measurementVersion: 3},
-	ordered('keyed-order','Per-key ordering','Ship three orders by eight seconds, each after its own reservation.',
+	ordered('keyed-order','Ship in order','Ship three orders by eight seconds, each after its own reservation.',
 		[dial('order','Dispatch',['Parallel','Global FIFO','FIFO per order'],'An ordering key defines which jobs must wait for each other.')],
 		[goal('Correct shipments by 8 s',3),goal('Shipments attempted before reservation',0,true)],{stage:'order'}),
-	ordered('priority-fairness','Queue starvation','Two workers share 10 urgent scans and 8 routine scans. Meet both deadlines.',
+	ordered('priority-fairness','Urgent dispatch','Two workers share 10 urgent scans and 8 routine scans. Meet both deadlines.',
 		[dial('priority','Scheduling',['Arrival order','Urgent first','Weighted'],'A weighted scheduler gives both classes a share of the workers.')],
 		[goal('Urgent scans within 2 s',7),goal('Routine scans within 6 s',5)],{stage:'priority'}),
 	{...ordered('idempotent-writes','Idempotent writes','A committed job loses its acknowledgement. Commit and acknowledge all six jobs with zero duplicate effects.',
 		[dial('dedup','On duplicate receipt',['Repeat write','Reuse receipt'],'A receipt lets the destination recognize work already committed.')],
-		[settledJobs,goal('Duplicate writes',0,true)],{stage:'receipt'}), measurementVersion: 2},
-	scale('warm-capacity','Warm capacity','The blog expects traffic surges at 12 and 42 seconds. Serve at least 95% of requests within 200 ms and stay within the lease budget.',
+		[settledJobs,goal('Duplicate writes',0,true)],{stage:'receipt'}), tier: 'Junior', measurementVersion: 2},
+	{...scale('warm-capacity','Warm capacity','The blog expects traffic surges at 12 and 42 seconds. Serve at least 95% of requests within 200 ms and stay within the lease budget.',
 		[dial('minimum','Minimum instances',['1','2','3'],'Warm instances can serve immediately. New instances take five seconds to start.'),
 		 dial('provision','Provisioning',['React to traffic','Prewarm before each surge'],'Prewarming starts an extra instance five seconds before each expected surge.')],
-		[goal('On time (%)',95),goal('Lease credits',contracts.feature.budget,true)],{contract:'feature'},[event(7,'prewarm'),event(37,'prewarm')]),
-	scale('replica-routing','Read-after-write routing','Serve the reading crowd and let each editor see their latest change.',
+		[goal('On time (%)',95),goal('Lease credits',contracts.feature.budget,true)],{contract:'feature'},[event(7,'prewarm'),event(37,'prewarm')]), tier: 'Junior'},
+	{...scale('replica-routing','Read-after-write routing','Serve the reading crowd and let each editor see their latest change.',
 		[dial('route','Replica traffic',['All reads','Public reads','Primary only'],'Replication is asynchronous. An author can read again before a replica receives the edit.')],
-		[goal('On time (%)',95),goal('Fresh author rereads',1)],{contract:'readers'}),
+		[goal('On time (%)',95),goal('Fresh author rereads',1)],{contract:'readers'}), tier: 'Senior'},
 	log('kafka-lag','Kafka consumer lag','History processing pauses for 12 seconds. Catch up by the end of the burst.',[workers],[goal('History lag',0,true)],{},pause),
 	log('kafka-retention','Kafka retention','Keep every event available through a 12-second consumer pause.',
 		[dial('retention','Retention (seconds)',['4','20'],'Retention determines how long events can be read after publication.')],[goal('Expired offsets',0,true)],{workers:'4'},pause),
@@ -135,7 +125,7 @@ for (const brief of cases) {
 				[goal(p.label + ' blackout (s)',p.maxBlackoutSeconds,true)]),goal('Hourly cost',brief.budget,true)]));
 }
 for (const scenario of accessScenarios) {
-	const tier = scenario.id === 'market-day' ? 'Junior' : scenario.cached ? 'Senior' : 'Mid-level';
+	const tier = scenario.cached ? 'Senior' : 'New Grad';
 	const controls: Dial[] = [];
 	for (const key of ['read','write'] as const) {
 		const options = scenario[key === 'read' ? 'readOptions' : 'writeOptions'];
@@ -143,8 +133,8 @@ for (const scenario of accessScenarios) {
 			[scenario.defaults[key], ...options.filter(rule => rule !== scenario.defaults[key])].map(rule => accessRuleLabels[rule]),scenario.promise));
 	}
 	if (scenario.cached) controls.push(dial('cacheOrder','Authorize',['On cache miss','Before cache lookup'],'A cache hit can contain a protected response.'));
-	const title = scenario.cached ? 'Authorization on cache hits' : tier === 'Junior' ? 'Resource ownership' : 'Least privilege';
 	const market = scenario.id === 'market-day';
+	const title = scenario.cached ? 'Authorization on cache hits' : market ? 'Resource ownership' : 'Least privilege';
 	recipes.push({...exercise(tier,'access',['Access control'],20)(scenario.id+'-policy',title,scenario.description,controls,
 		[goal('Correct requests',scenario.requests.length)],{scenario:scenario.id}),
 		observations: market ? ['Guest reads correct','Owner edits correct','Wrong-listing edits blocked','Unauthorized writes'] : undefined});
@@ -160,7 +150,10 @@ for (const definition of databaseScenarios) {
 	for (const slot of definition.slots) {
 		if (definition.id === 'last-seat' && slot.id === 'check') continue;
 		const config: Settings = {...fixedRules[definition.id],scenario:definition.id,wave:String(slot.unlock ?? 0)};
-		const tier = definition.id === 'auction-night' ? 'Junior' : definition.id === 'checkout-retries' ? 'Senior' : 'Mid-level';
+		const tier = definition.id === 'auction-night' || definition.id === 'chat-catch-up' ? 'Junior' : definition.id === 'checkout-retries' ? 'Senior' : 'New Grad';
+		for (const later of definition.slots) {
+			if ((later.unlock ?? 0) > Number(config.wave)) config[later.id] = later.options[0][0];
+		}
 		const label = fieldTopics[slot.id];
 		const controls = [dial(slot.id,slot.label,slot.options.map(option => option[1]),definition.promise)];
 		const auction = definition.id === 'auction-night';
@@ -182,19 +175,19 @@ recipes.push({...exercise('New Grad','eviction',['Cache','LRU','FIFO'],5)('cache
 	'Your publishing site has room for two cached pages. Replay two reading patterns and choose which eviction policy sends fewer requests back to the original source.',
 	[dial('eviction','Evict by',['First in, first out','Least recently used'],'Reads refresh the recency of an entry under LRU.')],
 	[]), gradingVersion: 2, observations:['Cache hits', 'Cache hits with archive last']});
-facility('Mid-level','pool',['SQL','Connection pool'],1,'connection-pool','Connection pool exhaustion','Admit 16 simultaneous queries before their 150 ms wait limit.',
+facility('New Grad','pool',['SQL','Connection pool'],1,'connection-pool','Connection pool exhaustion','Admit 16 simultaneous queries before their 150 ms wait limit.',
 	dial('connections','Connections',['2','4','8'],'Each admitted query occupies a connection for 100 ms.'),goal('Queries admitted',16));
 facility('Staff','network',['DNS','Public fiber'],7,'resolver-ttl','DNS resolver lifetime','An ingress line fails after one second. Deliver at least 295 replies to the 360 readers.',
 	dial('ttl','DNS lifetime (s)',['8','4','2'],'Resolvers retain a previously leased address until expiry.'),goal('Successful connections',295),[event(1,'cut')]);
 facility('Staff','network',['DNS','Public fiber'],1,'weighted-dns','Weighted DNS','Assign at least half of the first 60 connections to the second IP.',
 	dial('weight','Second IP weight',['0','1','3'],'A new lookup selects an address in proportion to its weight.'),goal('Connections assigned to second IP',30));
-facility('Mid-level','city',['Chat','Durable fan-out'],15,'chat-reconnect','Chat catch-up after reconnection','Deliver at least one message missed during a public link interruption.',
+facility('Junior','city',['Chat','Durable fan-out'],15,'chat-reconnect','Chat catch-up after reconnection','Deliver at least one message missed during a public link interruption.',
 	dial('chat','Client recovery',['Wait for traffic','Resubscribe'],'Subscriptions track the last delivery the client saw.'),goal('Recovered chat messages',1),
 	[event(0,'subscribe'),event(8,'cut'),event(9,'reconnect'),event(9,'message'),event(13,'resume-chat')]);
-facility('Mid-level','city',['Geospatial search','Location index'],12,'location-index','Nearby-driver index','Publish new positions after the index link drops. Expose an updated position by close.',
+facility('Junior','city',['Geospatial search','Location index'],12,'location-index','Nearby-driver index','Publish new positions after the index link drops. Expose an updated position by close.',
 	dial('index','Index feed',['Leave offline','Reconnect index'],'The location index consumes position updates independently of the writer.'),goal('Indexed location version',2),
 	[event(0,'lose-index'),event(4,'location'),event(6,'restore-index')]);
-facility('Mid-level','city',['Search','Crawl deduplication'],8,'search-index','Search index ingestion','Two crawl requests arrive for the same URL. Index that URL while the update link recovers.',
+facility('Junior','city',['Search','Crawl deduplication'],8,'search-index','Search index ingestion','Two crawl requests arrive for the same URL. Index that URL while the update link recovers.',
 	dial('index','Crawl feed',['Leave offline','Reconnect index'],'Crawled URLs reach the index through the event log.'),goal('Distinct URLs indexed',1),
 	[event(0,'lose-index'),event(2,'crawl'),event(2,'crawl'),event(4,'restore-index')]);
 facility('Staff','city',['Backup vault','Recovery'],6,'restore-backup','Restore a backup','Recover an accidentally deleted headline from a saved snapshot.',
@@ -205,7 +198,7 @@ facility('Staff','links',['Key-value store','Secondary index'],18,'secondary-ind
 	dial('lookup','Lookup',['Primary only','Creator index'],'The secondary lookup groups links by creator.'),goal('On-time creator pages (%)',95));
 facility('Staff','links',['Indexed SQL','Partitioning'],18,'hot-partition','Hot partition','One creator floods the service. Serve 95% of their page requests within the deadline.',
 	dial('buckets','Creator buckets',['1','4'],'Bucketing spreads a single creator’s work across multiple partitions.'),goal('On-time creator pages (%)',95),[],{wave:'2',family:'Indexed SQL'});
-const gatewayLesson = exercise('Mid-level','edgeRouting',['NGINX','Node.js','API gateway','Microservices'],8);
+const gatewayLesson = exercise('New Grad','edgeRouting',['NGINX','Node.js','API gateway','Microservices'],8);
 recipes.push(
 	{...exercise('New Grad','guestbook',['SQLite','Embedded database'],60)('embedded-store','Store a guestbook with SQLite',
 		'Your guestbook saves signatures on a separate database server. Move storage into the web app and verify that a visitor can still sign and read back the same signature.',
@@ -214,21 +207,14 @@ recipes.push(
 		[goal('Write acknowledgements delivered',1),goal('Matching records read back',1),goal('Separate database servers',0,true)]), gradingVersion: 2},
 	gatewayLesson('api-gateway','Route requests by endpoint','Route all eight feed and search requests to the service that owns the endpoint.',
 		[dial('route','Gateway policy',['All traffic to blog','Match endpoint'],'A gateway matches the request path before selecting a service.')],[goal('Requests routed to their service',8)]),
-	{...exercise('Junior','staticAssets',['Cloudflare','CDN','Edge caching'],8)('edge-cdn','Serve static assets at the edge',
-		'Deliver the current asset to every viewer. Reply to at least five within 100 ms and make at most three origin fetches per location.',
-		[dial('assets','Asset policy',['Origin','CDN','CDN + invalidate','CDN + versioned URLs'],
-			'The poster changes at 4 s. A purge expires the old URL. A versioned URL gives the new poster a new cache key.'),
-			dial('regions','Audience',['One location','Two locations'],'The far location has its own cold cache. In this replay, its purge arrives 1 s after the poster changes.')],
-		[goal('Fresh asset delivery (%)',100),goal('Fast replies within 100 ms',5),goal('Most origin fetches per location',3,true)]),
-		interval:50, observations:['Viewer requests offered','Viewer replies delivered','Stale viewer replies','Origin fetches'], measurementVersion: 3},
-	{...exercise('Junior','httpIngress',['NGINX','HTTP gateway','Ingress'],18)('firewall-rules','Allow public routes at the HTTP gateway',
+	{...exercise('New Grad','httpIngress',['NGINX','HTTP gateway','Ingress'],18)('firewall-rules','Allow public routes at the HTTP gateway',
 		'Deliver all four public search and feed replies. Keep both staff-only requests outside the public HTTP gateway.',
 		[dial('filter','Inbound policy',['Forward everything','Public routes only'],'The gateway can allow GET on selected HTTP paths. Market Day checks which listing a caller may edit after a request reaches the service.')],
 		[goal('Public replies delivered',4),goal('Staff requests crossed boundary',0,true)]),
 		observations:['Requests rejected at gateway'], resources: [{ href: '/access/market-day', label: 'Practice listing authorization in Market Day' }], measurementVersion: 3},
-	scale('reserved-capacity','Reserved capacity','Serve the traffic within the lease contract by choosing how many instances to reserve.',
+	{...scale('reserved-capacity','Reserved capacity','Serve the traffic within the lease contract by choosing how many instances to reserve.',
 		[dial('reserved','Reserved instances',['0','1','2','3'],'A reservation charges for the full term and reduces the price of occupied slots.')],
-		[goal('On time (%)',95),goal('Lease credits',contracts.lease.budget,true)],{contract:'lease'}),
+		[goal('On time (%)',95),goal('Lease credits',contracts.lease.budget,true)],{contract:'lease'}), tier: 'Junior'},
 	exercise('Staff','cluster',['Kubernetes','Horizontal Pod autoscaler'],31)('pod-autoscaling','Horizontal Pod autoscaling','Increase the number of ready web Pods to four during the peak.',
 		[dial('auto','Pod replicas',['Fixed','Autoscale'],'The horizontal autoscaler changes the desired replica count as load changes.')],
 		[goal('Ready web Pods',4)],{web:'1',render:'1'}),
@@ -258,21 +244,26 @@ for (const brief of cases.filter(c => c.id !== 'photo-wire')) {
 			[control],[target],focus.configuration));
 	}
 }
+const sharedComputeGoals = ['shared-workers-opening', 'shared-workers'].map(id => {
+	const opening = id === 'shared-workers-opening';
+	const premise = opening
+		? 'The cinema publishes four previews before ticket sales open. At 2 s its 75 ticket buyers join ten advance readers. Get all previews ready, serve at least 95% of readers within 300 ms on both days, and spend at most three worker credits.'
+		: 'A partner starts ticket sales 400 ms early. The same 75 buyers arrive while previews are still rendering. Keep the opening and reader promises on both days with up to four worker credits.';
+	return {...exercise('Junior','sharedCompute',['Node.js','FFmpeg','Resource allocation'],5)(id, opening ? 'Schedule work before opening' : 'Move the ticket rush earlier', premise,
+		[dial('slots','Slots reserved for rendering',['0','1','2','3'],'Each preview occupies one worker for a second.'),
+			dial('allocation','Idle render slots',['Fixed reservation','Lend idle slots'],'Lent slots can serve web requests once the render backlog clears.'),
+			dial('pool','Total workers',['3','4'],'The fourth worker costs one more lease credit and is available to web traffic.')],
+		[goal('Regular previews by 2 s',2),goal('Premiere previews by 2 s',4),
+			goal('Regular timely web replies (%)',95),goal('Premiere timely web replies (%)',95),goal('Worker lease (credits)',opening ? 3 : 4,true)], { rush: opening ? 'At opening' : 'Overlaps rendering' }), interval:100,
+		observations:['Premiere late or unfinished web requests','Premiere web requests offered','Premiere web rush starts (s)','Regular web requests offered','Regular web replies delivered','Regular late or unfinished web requests',
+			'Premiere web replies delivered'], measurementVersion: 5};
+});
 recipes.push(
 	exercise('Senior','loadBalancer',['NGINX','Load balancer','Health checks','Redundancy'],36)('load-balancer-health','Load balancer health checks',
 		'An application server loses power during the surge. Meet the public read deadline in all thirty demand seconds.',
 		[dial('checks','Backend selection',['Route to both servers','Probe each server'],'The balancer probes backends to remove a failed server from rotation.')],[goal('Seconds meeting the deadline',30)]),
-	{...exercise('Junior','sharedCompute',['Shared compute','Resource allocation'],5)('shared-workers','Share compute with render jobs',
-		'On a regular day and during a premiere, get every preview ready by 2 s and answer 95% of readers within 300 ms.',
-		[dial('slots','Slots reserved for rendering',['0','1','2','3'],'Each preview occupies one worker for a second.'),
-			dial('allocation','Idle render slots',['Fixed reservation','Lend idle slots'],'Lent slots can serve web requests once the render backlog clears.'),
-			dial('rush','Premiere web rush',['At opening','Overlaps rendering'],'At opening starts at 2 s. The overlap starts at 1.6 s while some previews are still running.'),
-			dial('pool','Total workers',['3','4'],'The fourth worker costs one more lease credit and is available to web traffic.')],
-		[goal('Regular previews by 2 s',2),goal('Premiere previews by 2 s',4),
-			goal('Regular timely web replies (%)',95),goal('Premiere timely web replies (%)',95)]), interval:100,
-		observations:['Worker lease (credits)','Premiere web rush starts (s)','Regular web requests offered','Regular web replies delivered','Regular late or unfinished web requests',
-			'Premiere web requests offered','Premiere web replies delivered','Premiere late or unfinished web requests'], measurementVersion: 4},
-	{...exercise('Mid-level','replication',['Synchronous replication','Asynchronous replication'],7)('remote-commit','Remote commit acknowledgement',
+	...sharedComputeGoals,
+	{...exercise('Senior','replication',['Synchronous replication','Asynchronous replication'],7)('remote-commit','Remote commit acknowledgement',
 		'An editor publishes before and during a replica link cut. Then the writer fails. Recover the healthy edit and preserve every edit you acknowledged.',
 		[dial('commit','Commit acknowledgement',['Acknowledge locally','Wait for replica'],'Local acknowledgements can continue during the cut. Remote acknowledgements require a working replica path.')],
 		[goal('Healthy edit recovered',1),goal('Acknowledged edits lost',0,true)],{},
@@ -281,7 +272,7 @@ recipes.push(
 	exercise('Staff','replication',['Hash sharding','URL shortener'],2)('sharded-redirect','Shard a short-link service',
 		'Create a short link and resolve it after the original writer goes offline.',
 		[dial('shards','Writer partitions',['1','2'],'A link is stored on the writer selected by its key.')],[goal('Stored short links',1),goal('Successful probe',1)],{},[event(0,'shorten'),event(1,'fail-writer'),event(1,'redirect')]),
-	exercise('Mid-level','privateRender',['Private network','Amazon S3','FFmpeg'],14)('private-render','Private render pipeline',
+	exercise('New Grad','privateRender',['Private network','Amazon S3','FFmpeg'],14)('private-render','Private render pipeline',
 		'Public ingress is down. Finish an accepted video and publish its full rendition.',
 		[dial('output','Worker output path',['Leave offline','Reconnect storage'],'Private work can finish only if the worker can place its output in storage.')],[goal('Published full renditions',1)],{},
 		[event(1,'cut-public'),event(3,'lose-output'),event(9,'restore-output')]),
@@ -296,29 +287,30 @@ recipes.push(
 		resources: [{ href: '/link-exchange', label: 'Try other layouts in The Link Exchange' }, databaseGuide]},
 );
 const packetBurst = exercise('Junior','burst',['Network adapter','Packet queue'],10);
-const bandwidth = dial('bandwidth','Link bandwidth (bytes/s)',['32','64','128'],'Bandwidth controls how quickly bytes cross the link.');
-const buffer = dial('buffer','Send buffer (packets)',['4','8','16'],'The adapter drops a new arrival when its send buffer is full.');
-const depth = dial('depth','Server queue slots',['4','8','16'],'The server can accept at most one unfinished request per slot.');
-const threads = dial('threads','CPU threads',['2','8','16'],'Active requests share the available CPU threads.');
+const bandwidth = dial('bandwidth','Uplink speed (MB/s)',['32','64','128'],'How many megabytes per second leave the send buffer. One 8 MB exposure takes 8 ÷ speed seconds to send.');
+const buffer = dial('buffer','Send buffer (slots)',['4','8','16'],'Exposures wait here for the link, one per slot, including the one being sent. A new arrival is dropped when every slot is full.');
+const depth = dial('depth','Queue slots',['4','8','16'],'The most exposures Node.js holds at once, waiting or running. Past that it refuses new ones.');
+const threads = dial('threads','Worker threads',['2','8','16'],'Each thread calibrates one exposure at a time, for one second. The rest wait their turn in the queue slots.');
 const packetOutcomes = ['Packets transmitted','Rejected at adapter','Rejected at server','Finished after deadline',
-	'Peak adapter backlog','Peak server backlog','Last completion (s)'];
+	'Peak adapter backlog','Peak server backlog','Last completion (s)','Deadline headroom (ms)'];
 function packetLesson(recipe: Experiment): Experiment {
-	return { ...recipe, interval:50, observations:packetOutcomes };
+	return { ...recipe, interval:50, observations: recipe.id === 'packet-budget'
+		? ['Last completion (s)', 'Deadline headroom (ms)', ...packetOutcomes.filter(key => key !== 'Last completion (s)' && key !== 'Deadline headroom (ms)')] : packetOutcomes };
 }
 recipes.push(
-	packetLesson(packetBurst('network-bandwidth','Link bandwidth','Transmit and process sixteen eight-byte packets within two seconds.',
-		[bandwidth],[goal('Requests completed',16)])),
+	packetLesson(packetBurst('network-bandwidth','Clear night','Kestrel Peak’s cameras send four 8 MB exposures every 250 ms. Calibrate all sixteen within 2 s. Sending each one and one CPU-second of calibration both count against the deadline.',
+		[bandwidth,threads],[goal('Requests completed',16)], {arrivals:'Paced', buffer:'4', depth:'16'})),
 	packetLesson(packetBurst('send-buffer','Network send buffer','Admit all sixteen arrivals. Measure a sharp burst, then replay the same volume paced in four groups.',
 		[buffer,dial('arrivals','Arrival pattern',['Sharp burst','Paced'],'Paced clients send four packets every 250 ms.')],[goal('Packets admitted',16)])),
-	packetLesson(packetBurst('server-queue','Server admission queue','Finish a sixteen-request burst without rejecting work at server admission.',
-		[depth],[goal('Requests completed',16)])),
+	packetLesson(packetBurst('server-queue','Firmware update','New camera firmware sends all sixteen exposures at once. Calibrate every one within the same 2 s.',
+		[bandwidth,buffer,depth,threads],[goal('Requests completed',16)], {arrivals:'Sharp burst'})),
 	packetLesson(packetBurst('cpu-contention','CPU contention','Finish sixteen one-second requests by the two-second deadline.',
 		[threads],[goal('Requests completed',16)])),
-	packetLesson(packetBurst('packet-budget','Size the request path',
-		'Finish all sixteen requests by 3 s for at most 17 credits. Replay the same volume as a sharp burst. Lease costs 1 credit per 32 bytes/s, 4 send slots, 4 server slots, or 2 CPU threads.',
-		[bandwidth,buffer,depth,threads,dial('arrivals','Arrival pattern',['Paced','Sharp burst'],'Paced clients send four packets every 250 ms. A sharp burst sends all sixteen together.')],
-		[goal('Requests completed',16),goal('Lease credits',17,true)],{deadline:'3000'})),
-	{...exercise('Mid-level','gateway',['API gateway','Load shedding'],10)('ingress-rate-limit','Gateway rate limiting',
+	packetLesson(packetBurst('packet-budget','Budget cut',
+		'The operator can wait 3 s for the burst, but the lease drops to 17 credits. Calibrate all sixteen exposures. Each 32 MB/s of uplink speed, four send buffer slots, four queue slots or two worker threads costs one credit.',
+		[bandwidth,buffer,depth,threads,dial('arrivals','Arrival pattern',['Paced','Sharp burst'],'Paced cameras send four exposures every 250 ms. A sharp burst sends all sixteen together.')],
+		[goal('Requests completed',16),goal('Lease credits',17,true)],{deadline:'3000',creditLimit:'17'})),
+	{...exercise('New Grad','gateway',['API gateway','Load shedding'],10)('ingress-rate-limit','Gateway rate limiting',
 		'During a 10-second surge, 410 redirects compete with 20 article reads for capacity. Protect the readers while keeping at least 30 redirects within 200 ms.',
 		[dial('limit','Redirects admitted per second',['Unlimited','2','4','6'],'The gateway refuses redirects above the limit. Other endpoints can still reach the app.')],
 		[goal('Redirects within 200 ms',30),goal('Article reads within 200 ms',18)],{},[event(0,'surge')]),
@@ -331,9 +323,9 @@ recipes.push(
 		'Recover the path to the health log. Deliver four reports in the eight-second observation window.',
 		[dial('path','Health report path',['Leave offline','Reconnect collector path'],'A report must reach the event log over a working path.')],
 		[goal('Health reports received',4)],{},[event(0,'cut'),event(4,'repair')]),
-	ordered('late-audit','Late-joining audit reader','An audit reader joins at second twelve. Give both the reporting reader and auditor the complete 32-event history.',
+	{...ordered('late-audit','Late-joining audit reader','An audit reader joins at second twelve. Give both the reporting reader and auditor the complete 32-event history.',
 		[dial('storage','Broker storage',['Shared queue','8 seconds','20 seconds'],'A queue distributes work, while a retained log lets a new reader start from an earlier offset.')],
-		[goal('Customer promises met',1)],{stage:'audit'}),
+		[goal('Customer promises met',1)],{stage:'audit'}), tier: 'Junior'},
 );
 const partitions = exercise('Senior','partitioning',['Apache Kafka','Partition keys'],16);
 recipes.push(
@@ -342,8 +334,6 @@ recipes.push(
 	{...partitions('cassandra-partition-key','Cassandra partition keys','Read each user’s newest activity after all sixteen writes using the user ID.',
 		[dial('row','History partition key',['Event ID','User ID'],'A history query reads the partition identified by its user ID.')],[goal('Latest entries found by user',16)]),stack:['Apache Cassandra','Wide-column storage']},
 );
-const databaseWire = dial('link','Round-trip path',['Disconnected','Slow database link','Broken app return','Connected'],
-	'The gateway carries client traffic. The database has its own link to the app. Both paths must carry replies.');
 const schemaLayout = dial('layout', 'Schema layout', [...blogLayouts],
 	'Choose how Publishing finds the author name that Profiles owns. Compare layouts with the same traffic.');
 const schemaIndex = dial('index', 'Author’s newest posts', [...blogIndexOptions],
@@ -352,21 +342,21 @@ const schemaObservations = ['Post pages offered', 'Post pages records examined p
 	'Author pages offered', 'Author pages records examined per reply', 'Author pages late', 'Author pages missing', 'Index writes on publish'];
 const schemaGoals = [goal('Post pages correct and on time (%)',95),goal('Author pages correct and on time (%)',95),
 	goal('Published posts verified',1)];
-const schemaLesson = exercise('Junior','blogSchema',['PostgreSQL','MongoDB','Schema design'],blogDuration);
+const schemaLesson = exercise('Senior','blogSchema',['PostgreSQL','MongoDB','Schema design'],blogDuration);
 recipes.push(
-	{...exercise('Junior','databaseStack',['NGINX','Node.js','PostgreSQL'],20)('three-tier-blog','Three-tier blog',
-		'Deliver the author’s publish acknowledgement and read back that post. Give a competing reader the opening post within 120 ms.',
-		[databaseWire],[goal('Write acknowledgements delivered',1),goal('Matching records read back',1),goal('Reader served within deadline',1)]),
-		observations:['Delivered round trips','Database operations'], resources: [blogSchemaChapter, databaseGuide]},
-	{...schemaLesson('blog-schema-design',blogSchemaChapter.label,
-		'Publish and read back a post. Within 200 ms, confirm 95% of publishes and serve 95% of each reader group correctly.',
+	{...schemaLesson('three-tier-blog','Import the editorial archive',
+		'An editor is importing 34 posts into a small publication while readers browse. The editor checks one published post and expects at least 95% of publish acknowledgements and each group’s reads within 200 ms. Decide whether maintaining the author feed index during the import is worth its write cost.',
+		[{...schemaIndex, choices: [...schemaIndex.choices].reverse()}], [...schemaGoals, goal('Publishes within 200 ms (%)',95)], {profile:'Small blog import'}),
+		interval:blogInterval, observations:['Slowest completed publish (ms)','Index writes on publish','Author pages records examined per reply',...schemaObservations.filter(key => key !== 'Index writes on publish' && key !== 'Author pages records examined per reply')], resources:[databaseGuide]},
+	{...schemaLesson('blog-schema-design','Publish the featured author',
+		'The archive has grown to 120 posts. A newsletter sends 180 readers to post pages and author feeds in less than a second. Choose where the app reads the author name and how it finds the five newest posts. Verify the new post and finish 95% of each group’s reads and publishes within 200 ms.',
 		[schemaLayout, schemaIndex, dial('profile','Workload',[...blogProfiles],
 			'Browse an established blog, stress it with a read surge, or import 34 posts into a small blog.')],
-		[...schemaGoals, goal('Publishes within 200 ms (%)',95)]),
-		interval: blogInterval, observations: ['Publishes offered','Slowest completed publish (ms)',...schemaObservations],
+		[...schemaGoals, goal('Publishes within 200 ms (%)',95)], { profile: 'Read surge' }),
+		interval: blogInterval, observations: ['Post pages records examined per reply','Author pages records examined per reply','Slowest completed publish (ms)',...schemaObservations.filter(key => !key.includes('records examined'))],
 		resources: [blogRenameChapter, databaseGuide], measurementVersion: 2},
 	{...schemaLesson('blog-author-rename',blogRenameChapter.label,
-		'Keep the blog reading correctly through Ada’s rename. Acknowledge within 200 ms and show the new name on post pages requested after acknowledgement.',
+		'With the newsletter rush over, Ada asks the editor to correct the byline on every post. Confirm the rename within 200 ms. Readers arriving after confirmation must see the new name, including on Ada’s older posts. Keep at least 95% of both post and author pages correct and on time.',
 		[schemaLayout, schemaIndex, { ...dial('copies','When to acknowledge the rename',[...blogCopyOptions],
 			'Profiles can acknowledge after writing the name, or wait until Publishing updates every post that copies it.'),
 			when: { key: 'layout', value: blogLayouts[2] } }],
@@ -374,13 +364,13 @@ recipes.push(
 		interval: blogInterval, observations: ['Rename acknowledgement (ms)', 'Writes per rename', ...schemaObservations],
 		resources: [blogSchemaChapter, redisHotKey, databaseGuide]},
 
-	{...exercise('Mid-level','growth',['Product launch','Audience growth','Customer satisfaction'],180)('service-growth','Grow a live service',
+	{...exercise('Junior','growth',['Product launch','Audience growth','Customer satisfaction'],180)('service-growth','Grow a live service',
 		'Connect the public fiber and grow the audience beyond 250 users by the third wave. Compare a simultaneous launch with a wave of feed traffic first.',
 		[dial('ingress','Public access',['Private installation','Connect public fiber'],'Readers need a complete round trip.'),
 			dial('launch','Launch timing',['Launch together','Feed first'],'Staging the release changes when creators, shoppers, and advertisers begin using the service.')],
 		[goal('Active users',251)],{},[event(60,'staged-launch')]),
 		observations: cohortKeys.map(key => cohortNames[key] + ' satisfaction (%)'), gradingVersion: 2},
-	{...exercise('Mid-level','drain',['Graceful shutdown','Scale-in'],31)('graceful-drain','Drain a serving instance',
+	{...exercise('Junior','drain',['Graceful shutdown','Scale-in'],31)('graceful-drain','Drain a serving instance',
 		'Retire one of three instances during traffic. Keep two instances ready and deliver every reply already in flight.',
 		[dial('remove','Scale-in action',['Terminate immediately','Drain outstanding work'],'Draining lets accepted requests finish before an instance is removed.')],
 		[goal('In-flight replies lost',0,true),goal('Ready instances',2),goal('Instances remaining',2,true)],{},
@@ -398,10 +388,12 @@ const regraded = new Set([
 const regradedAgain = new Set(['network-bandwidth','server-queue','cpu-contention','shared-workers']);
 // The packet, serving-path and remote-commit lessons now measure delivery on installed links.
 const changedDelivery = new Set(['api-gateway', 'backbone', 'photo-wire', 'remote-commit']);
+// The request path now runs each exposure on one worker thread in arrival order instead of sharing threads.
+const fifoThreads = new Set(['network-bandwidth', 'send-buffer', 'server-queue', 'cpu-contention', 'packet-budget']);
 const nativeServiceModels = new Set(['guestbook','databaseStack','edgeRouting','httpIngress','burst']);
 export const missions = recipes.map(recipe => {
 	const previous = (recipe.gradingVersion ?? 1) + (regradedAgain.has(recipe.id) ? 2 : Number(regraded.has(recipe.id)));
-	const current = previous + Number(changedDelivery.has(recipe.id));
+	const current = previous + Number(changedDelivery.has(recipe.id)) + Number(fifoThreads.has(recipe.id));
 	if (typeof recipe.model === 'string' && nativeServiceModels.has(recipe.model))
 		return compile({ ...recipe, gradingVersion: current + 1,
 			measurementVersion: (recipe.measurementVersion ?? previous) + Number(changedDelivery.has(recipe.id)) + 1 }, models);

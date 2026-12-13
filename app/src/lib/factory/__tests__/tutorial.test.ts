@@ -3,6 +3,7 @@ import { Factory } from '../engine';
 import { changeService, newService, serviceSnapshot } from '../service';
 import { fiberMount, link, offers, place, setReplyBlock, type Machine } from '../topology';
 import { Tutorial, tutorialBoard } from '../tutorial';
+import { startTutorialMeasurement, tutorialProfile } from '../tutorial-profile';
 
 function workshop(introductory = false, manualAudienceCheck = false) {
 	const board = tutorialBoard();
@@ -43,6 +44,29 @@ it('scores the manual tutorial sample only after Measure and allows another atte
 	tick(8);
 	expect(snapshot().audienceCheck).toEqual({ onTimePercent: 100, freshAuthorReplies: 1 });
 	expect(snapshot().reading).toBeTruthy();
+});
+
+it('runs the tutorial profile through the campaign clock with the same sample as direct playback', () => {
+	const { board, guide, sim, snapshot, tick, wire } = workshop(true, true);
+	expect(startTutorialMeasurement(board, guide)).toBeUndefined();
+	const [fiber] = board.nodes;
+	const app = place(board, 'app', 230, 140)!;
+	const db = place(board, 'primary', 460, 220)!;
+	wire(fiber, app);
+	wire(app, db);
+	const measured = startTutorialMeasurement(board, new Tutorial(true, true))!;
+	const seconds = tutorialProfile.warmupSeconds + tutorialProfile.sampleSeconds;
+	measured.run.step();
+	expect(measured.factory.time).toBe(1);
+	expect(measured.run.snapshot()).toEqual({});
+	measured.run.finish();
+	expect(guide.startAudienceCheck(sim)).toBe(true);
+	tick(seconds);
+	expect(measured.factory.time).toBe(seconds);
+	expect(measured.run.snapshot()).toEqual({
+		'On-time reads': snapshot().audienceCheck?.onTimePercent,
+		'Fresh author reread': snapshot().audienceCheck?.freshAuthorReplies,
+	});
 });
 
 it('ends the introductory tutorial after the first audience observation', () => {

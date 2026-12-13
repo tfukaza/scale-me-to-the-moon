@@ -1,3 +1,5 @@
+import { messageHopMs, type Packet, type Traffic } from '../../game/traffic';
+
 // All partition work, including index maintenance, runs on this bounded wave's clock.
 export const partitions = [0, 1, 2, 3] as const;
 export type Value = string | number | boolean;
@@ -151,10 +153,27 @@ class WorkQueue {
 
 export class DatabaseDisk {
 	private readonly lanes = partitions.map(() => ({ quick: new WorkQueue(), regular: new WorkQueue() }));
+	/** `traffic` records each piece of work as it crosses from the store to partition `pN` and waits there. */
+	constructor(private readonly traffic?: Traffic, private readonly now: () => number = () => 0) {}
 	queue(p: number) { return this.lanes[p].regular.length + this.lanes[p].quick.length; }
-	enqueue(p: number, work: number, quick: boolean, finish: () => void) {
+	enqueue(p: number, work: number, quick: boolean, finish: () => void, packet?: Packet) {
 		const lane = this.lanes[p];
-		(quick ? lane.quick : lane.regular).add(work, finish);
+		const traffic = this.traffic;
+		if (!traffic || !packet) {
+			(quick ? lane.quick : lane.regular).add(work, finish);
+			return;
+		}
+		const node = 'p' + p, at = this.now();
+		traffic.count('store>' + node);
+		traffic.leg(packet, 'store', node, at, at + messageHopMs);
+		const stay = traffic.stay(packet, node, at + messageHopMs, Infinity, Infinity);
+		(quick ? lane.quick : lane.regular).add(work, () => {
+			const done = this.now();
+			traffic.settle(stay, stay.arrive, done);
+			traffic.countReply('store>' + node);
+			traffic.leg(packet, 'store', node, done, done + messageHopMs, true);
+			finish();
+		});
 	}
 	step(budget: number) {
 		for (const lane of this.lanes) lane.regular.serve(lane.quick.serve(budget));

@@ -1,3 +1,4 @@
+import { lastChapterLink } from './chapter-progress';
 import { newGradWorkshops } from './catalog';
 import { gradedKey, read, write } from './progress';
 import type { Mission } from './runtime';
@@ -13,8 +14,7 @@ export function rememberWorkshopProgress(mission: Mission) {
 }
 
 export function resumeWorkshopLink() {
-	const mission = resumeWorkshop();
-	if (mission) return { title: mission.title, href: '/scenarios/' + mission.id };
+	return lastChapterLink();
 }
 
 export function resumeWorkshop() {

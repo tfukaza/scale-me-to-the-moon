@@ -32,9 +32,8 @@ export class HttpDistrict implements FloorTrial {
 	get done() { return this.time >= 90; }
 	get flow() { return this.service.flow; }
 	get replyFlow() { return this.service.replyFlow; }
+	get traffic() { return this.service.traffic; }
 	tick() {
-		this.flow.clear();
-		this.replyFlow.clear();
 		const end = this.service.time + 1000;
 		while (this.nextArrival < end) {
 			const write = !!this.bay.readsPerWrite && this.offered % (1 + this.bay.readsPerWrite) === 0;

@@ -4,7 +4,7 @@
 	import type { MeasureMarker, RunEvent } from './run';
 	import { onDestroy } from 'svelte';
 	import { newSeed } from '../factory/incidents';
-	import { MeasurePlayback, type Pace } from './playback';
+	import { MeasurePlayback, defaultMeasurePace, type Pace } from './playback';
 	import { RunRecorder, type MeasureSample } from './run';
 	import { closeOpenDialogs } from './windows';
 	let { name, measure, label = 'Measure', onStart, actions }: {
@@ -17,13 +17,13 @@
 	let recent = $state.raw<RunEvent[]>([]);
 	let markers = $state.raw<MeasureMarker[]>([]);
 	let critical = $state(false);
-	let pace = $state<Pace>('Fast');
+	let pace = $state<Pace>(defaultMeasurePace);
 	let player: MeasurePlayback<MeasureSample> | undefined;
 	function cancel() { player?.cancel(); player = undefined; dialog?.close(); }
 	function start() {
 		if (!dialog || dialog.open) return;
 		const record = new RunRecorder(newSeed(), name);
-		pace = 'Fast';
+		pace = defaultMeasurePace;
 		frame = undefined;
 		latest = '';
 		recent = [];

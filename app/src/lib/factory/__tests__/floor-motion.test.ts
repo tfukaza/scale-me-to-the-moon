@@ -24,6 +24,24 @@ describe('equipment transitions', () => {
 		expect(motion.transitioning).toBe(false);
 	});
 
+	it('asks for one more frame after the dust ends, so a paused floor wipes the last chips', () => {
+		const motion = new FloorMotion();
+		const nodes = [server, { ...server, id: 'new' }];
+		motion.update([server], 0, 0, false);
+		motion.update(nodes, 50, 0, false);
+		motion.update(nodes, 400, 0, false);
+		expect(motion.needsFrame(false, true)).toBe(true);
+		// The burst is over. Nothing is left to animate, but the canvas still shows its last chips.
+		motion.update(nodes, 800, 0, false);
+		expect(motion.transitioning).toBe(false);
+		expect(motion.needsFrame(false, true)).toBe(true);
+		let chips = 0;
+		motion.paint(800, () => chips++);
+		expect(chips).toBe(0);
+		motion.update(nodes, 816, 0, false);
+		expect(motion.needsFrame(false, true)).toBe(false);
+	});
+
 	it('drops a new Pod sprite and settles only the sprites above a removed Pod', () => {
 		const motion = new FloorMotion();
 		const host = (...ids: number[]) => [{ ...server, cluster: { kind: 'host' as const,
@@ -57,6 +75,25 @@ describe('equipment transitions', () => {
 		expect(motion.poses.get(server.id)).toMatchObject({ dx: 0, frame: 12 });
 		motion.update([server], 750, 750, false);
 		expect(motion.poses.get(server.id)?.dx).toBe(0);
+	});
+
+	it('animates the opening warning without advancing other sprites on a paused floor', () => {
+		const motion = new FloorMotion();
+		const nodes = [server, { ...server, id: 'intake', smoking: true }];
+		motion.update(nodes, 0, 0, false, 0);
+		const serverFrame = motion.poses.get(server.id)?.frame;
+		const intakeFrame = motion.poses.get('intake')?.frame;
+		expect(motion.needsFrame(false, true)).toBe(false);
+		expect(motion.needsFrame(false, true, true)).toBe(true);
+
+		motion.update(nodes, 100, 0, false, 100);
+		expect(motion.poses.get('intake')?.frame).not.toBe(intakeFrame);
+		expect(motion.poses.get(server.id)?.frame).toBe(serverFrame);
+
+		expect(motion.needsFrame(true, true, true)).toBe(true);
+		motion.update(nodes, 200, 0, true, 200);
+		expect(motion.poses.get('intake')).toMatchObject({ dx: 0, frame: 12 });
+		expect(motion.needsFrame(true, true, true)).toBe(false);
 	});
 
 	it('keeps placement and removal still under reduced motion', () => {

@@ -1,5 +1,7 @@
+import { canDispatch, fifo, WorkDispatcher, type DispatchPolicy } from '../game/work-queue';
 import { IntervalSystems } from '../game/runtime';
 import { CustomerMonitor } from './monitor';
+import { messageHopMs, Traffic } from '../game/traffic';
 
 export const premiereLeaseLimit = 24;
 export const premierePassKey = 'moon-campaign-v3:video:won:v2';
@@ -30,6 +32,7 @@ export class RenderFarm {
 	private readonly clock = new IntervalSystems(1000);
 	get time() { return this.clock.time; }
 	private readonly monitor = new CustomerMonitor();
+	private readonly dispatcher = new WorkDispatcher();
 	openingPolicy?: Policy | 'Mixed policies';
 	readonly policyTimeline: PolicyChange[] = [];
 	get dashboard() {
@@ -52,25 +55,43 @@ export class RenderFarm {
 		this.clock.install(() => this.renderJobs(), 'end');
 		enqueueUploads(this.jobs, firstUpload, 8);
 	}
+	/** The farm's jobs as packets: waiting at the intake, crossing to a worker, rendering there. Rebuilt per call. */
+	private readonly traffic = new Traffic();
 	floorActivity(workerIds: readonly string[]) {
-		const flow = new Map<string, number>(), replyFlow = new Map<string, number>();
+		const traffic = this.traffic, now = this.time * 1000;
+		traffic.clear();
 		const active = new Map<string, string>();
 		let waiting = 0;
-		for (const job of this.jobs) {
+		for (let i = 0; i < this.jobs.length; i++) {
+			const job = this.jobs[i];
+			const packet = { id: i + 1, kind: 'job' as const, key: job.upload };
+			const queued = (job.availableAt ?? 0) * 1000;
 			if (job.worker === null) {
-				if (job.done === null) waiting++;
+				if (job.done === null) {
+					waiting++;
+					traffic.stay(packet, 'intake', queued, Infinity, Infinity);
+				}
 				continue;
 			}
 			const worker = workerIds[job.worker - 1];
 			if (!worker) continue;
 			const cable = 'intake>' + worker;
-			if (job.done === this.time) replyFlow.set(cable, (replyFlow.get(cable) ?? 0) + 1);
+			if (job.done === this.time) {
+				traffic.countReply(cable);
+				traffic.leg(packet, 'intake', worker, now, now + messageHopMs, true);
+			}
 			if (job.done === null) {
-				flow.set(cable, 1);
+				const started = now - (job.duration - job.left) * 1000;
+				traffic.count(cable);
+				traffic.stay(packet, 'intake', queued, started, started);
+				traffic.leg(packet, 'intake', worker, started, started + messageHopMs);
+				traffic.stay(packet, worker, started + messageHopMs, started + messageHopMs, started + job.duration * 1000);
 				active.set(worker, 'Film ' + job.upload + ' · ' + job.type);
 			}
 		}
-		return { flow, replyFlow, active, waiting };
+		traffic.roll();
+		traffic.advance(now);
+		return { flow: traffic.flow, replyFlow: traffic.replyFlow, traffic, active, waiting };
 	}
 
 	saveBatch(): RenderCheckpoint {
@@ -113,9 +134,10 @@ export class RenderFarm {
 		const jobs: Job[] = [];
 		enqueueUploads(jobs, 1, count);
 		let time = 0;
+		const dispatcher = new WorkDispatcher();
 		while (jobs.some(job => job.done === null)) {
 			time += 0.25;
-			advanceRenders(jobs, this.workers, this.policy, time);
+			advanceRenders(jobs, this.workers, this.policy, time, dispatcher);
 		}
 		return jobs.filter(job => job.type === 'Preview').map(job => 'Film ' + job.upload + ' · Preview ready at ' + job.done + ' s');
 	}
@@ -152,7 +174,7 @@ export class RenderFarm {
 	}
 
 	private renderJobs() {
-		advanceRenders(this.jobs, this.workers, this.policy, this.time);
+		advanceRenders(this.jobs, this.workers, this.policy, this.time, this.dispatcher);
 		if (this.time === 6) {
 			this.checkpoint = this.counts;
 			this.openingPolicy = this.policyTimeline.length === 1 ? this.policyTimeline[0].policy : 'Mixed policies';
@@ -176,25 +198,31 @@ export function enqueueUploads<Worker extends string | number>(jobs: Job<Worker>
 			jobs.push({ upload, type, duration, left: duration, done: null, worker: null, ...(availableAt === undefined ? {} : { availableAt }) });
 		}
 }
-export function advanceRenders(jobs: Job[], workers: number, policy: Policy, end: number) {
+export function advanceRenders(jobs: Job[], workers: number, policy: Policy, end: number, dispatcher?: WorkDispatcher, dispatch?: DispatchPolicy) {
 	for (const job of jobs)
 		if (job.done === null && job.worker !== null && job.worker > workers) job.worker = null;
-	advanceRenderPool(jobs, Array.from({length: workers}, (_, i) => i + 1), policy, end - 0.25, end);
+	advanceRenderPool(jobs, Array.from({length: workers}, (_, i) => i + 1), policy, end - 0.25, end, dispatcher, dispatch);
 }
 
 export function advanceRenderPool<Worker extends string | number>(
 	jobs: Job<Worker>[], workers: readonly Worker[], policy: Policy, start: number, end: number,
+	dispatcher = new WorkDispatcher(), override?: DispatchPolicy,
 ) {
-	const preferred = policy === 'Previews first' ? 'Preview' : policy === 'HD first' ? 'HD' : null;
+	const dispatch: DispatchPolicy = override ?? { ...fifo, discipline: policy === 'Arrival order' ? 'fifo' : 'strict',
+		preferred: policy === 'Previews first' ? 'Preview' : 'HD' };
+	const active = new Set<number>();
 	let now = start;
 	while (now < end) {
 		const running: Job<Worker>[] = [];
+		active.clear();
+		for (const job of jobs) if (job.done === null && job.worker !== null) active.add(job.upload);
 		for (const worker of workers) {
 			let owned = jobs.find(j => j.done === null && j.worker === worker);
 			if (!owned) {
 				const ready = (j: Job<Worker>) => j.done === null && j.worker === null && (j.availableAt ?? start) <= now;
-				owned = jobs.find(j => j.type === preferred && ready(j)) ?? jobs.find(ready);
-				if (owned) owned.worker = worker;
+				owned = dispatcher.take(jobs, dispatch, j => ready(j) && canDispatch(dispatch.ordering, j.upload, active), j => j.type,
+					j => j.done===null && (j.availableAt ?? start)<=now ? j.upload : undefined);
+				if (owned) { owned.worker = worker; active.add(owned.upload); }
 			}
 			if (owned) running.push(owned);
 		}

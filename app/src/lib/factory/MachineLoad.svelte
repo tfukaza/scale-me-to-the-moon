@@ -16,7 +16,7 @@
 </div>
 
 <style>
-	.load { padding:10px; margin:6px 0 10px; background:var(--lunar-panel); border:1px solid var(--lunar-edge); font:12px var(--body); }
+	.load { padding:6px 7px; margin:4px 0 6px; background:var(--lunar-panel); border:1px solid var(--lunar-edge); font:12px var(--body); }
 	.reading { display:flex; align-items:baseline; justify-content:space-between; gap:5px; }
 	.reading strong { font:550 13px var(--mono); }
 </style>

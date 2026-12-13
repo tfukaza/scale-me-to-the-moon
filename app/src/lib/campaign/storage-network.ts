@@ -1,8 +1,9 @@
 import { MonitorTransitions } from '../measure/run';
+import { Traffic } from '../game/traffic';
 import { CityWorld } from '../factory/city/world';
-import { acquire, newPool } from '../factory/database-pool';
+import { defaultPoolWaitMs, newPool, reserveConnection } from '../factory/database-pool';
 import { FieldSession } from '../factory/field-db/session';
-import { databaseScenarios } from '../factory/field-db/scenarios';
+import { auctionWave, databaseScenarios } from '../factory/field-db/scenarios';
 import { defaults } from '../factory/field-db/rules';
 import { LinkExchange, preset } from '../factory/link-exchange';
 import { PublicIngress, leaseFiber } from '../factory/public-ingress';
@@ -12,7 +13,10 @@ import { timingMetrics } from '../factory/scorecard';
 import type { Model } from './experiment';
 
 const field: Model = s => {
-	const definition = databaseScenarios.find(d => d.id === s.scenario)!;
+	const source = databaseScenarios.find(d => d.id === s.scenario)!;
+	const definition = s.bidPhase === 'rush' ? {
+		...source, waves: [source.waves[0], auctionWave(true, false)],
+	} : source;
 	const settings = defaults(definition);
 	for (const slot of definition.slots) {
 		const option = slot.options.find(([value,label]) => s[slot.id] === label || s[slot.id] === value);
@@ -21,31 +25,68 @@ const field: Model = s => {
 	const session = new FieldSession(definition, Number(s.wave ?? 0), settings);
 	const auction = definition.id === 'auction-night';
 	const monitor = new MonitorTransitions();
+	const expectReceipt = (bid: { expected: string; incident: string }) => bid.expected === 'accepted' ? 'Accepted'
+		: ['In flight at closing', 'After closing'].includes(bid.incident) ? 'Closed' : 'Outbid';
 	return {roles: session.roles, practice: (role,count) => session.testTraffic(role,count), events: () => monitor.read(session.snapshot().monitor), step: () => session.tick(auction ? 50 : 1000), apply() {}, metrics() {
 		const snap = session.snapshot();
 		const auctionTiming = snap.auction ? timingMetrics(snap.latencies)[1].value : null;
 		return {'Customer promises met': Number(snap.passed), 'Wrong replies': snap.outcomes.incorrect, 'Late replies': snap.outcomes.late,
 			'Unanswered requests': snap.outcomes.unanswered, 'Record errors': snap.stateErrors,
-			...(snap.auction ? { 'Bid checks at storage': snap.auction.storageChecks } : {}),
+			...(snap.auction ? { 'Bid checks at storage': snap.auction.storageChecks,
+				'Wrong bidder receipts': snap.outcomes.unanswered + snap.auction.bids.filter(bid => bid.delivery !== undefined && bid.status !== expectReceipt(bid)).length,
+				'Correct bid replies within 200 ms (%)': 100 * snap.auction.bids.filter(bid =>
+					bid.delivery !== undefined && bid.delivery <= 200 && bid.status === expectReceipt(bid)).length / session.wave.arrivals.length,
+			} : {}),
 			...(typeof auctionTiming === 'number' ? { 'Bid reply p95 (ms)': auctionTiming } : {}) };
 	}, visuals() {
 		const snap = session.snapshot();
 		const frame = snap.auction;
 		if (!frame) return [];
 		const latest = frame.bids.at(-1);
-		return [{ label: 'Closing bell', detail: frame.bell + ' ms · ' + (frame.closed ? 'Closed' : 'Open'),
-			status: frame.closed ? 'waiting' : undefined },
+		return [...(s.bidPhase && s.bidPhase !== 'closing' ? [] : [{ label: 'Closing bell', detail: frame.bell + ' ms · ' + (frame.closed ? 'Closed' : 'Open'),
+			status: frame.closed ? 'waiting' as const : undefined }]),
 			{ label: 'Latest bidder', detail: latest ? latest.bidder + ' · ' + latest.lot + ' · ' + latest.status : 'Awaiting first bid',
 				status: latest?.correct === false ? 'missed' : latest?.correct ? 'good' : 'waiting' },
 			{ label: 'Storage', detail: frame.storageChecks + ' bid checks at storage' }];
 	}, evidence() {
-		const frame = session.snapshot().auction;
-		if (!frame) return [];
-		return [{ title: 'Bids and receipts · closing bell at ' + frame.bell + ' ms',
-			columns: ['Bid', 'Arrival (ms)', 'Read (ms) · high bid seen', 'Storage decision (ms)', 'Winner · stored high bid', 'Receipt'],
-			rows: frame.bids.map(bid => [bid.bidder + ' · ' + bid.lot + ' · ' + bid.amount, String(bid.at),
-				bid.read + ' ms · ' + bid.highBidRead, bid.commit === undefined ? 'Declined at read' : String(bid.commit),
-				bid.winner + ' · ' + bid.highBid, bid.status + (bid.correct === false ? ' · expected ' + bid.expected : '')]) }];
+		const snap = session.snapshot();
+		const frame = snap.auction;
+		if (!frame) {
+			const problem = snap.problem;
+			const issue = problem ? problem.incident + ' · ' + (!problem.correct
+				? 'The reply did not match the expected outcome.'
+				: 'The correct reply arrived after the deadline.') : snap.finalProblem || undefined;
+			return [{
+				title: 'Request outcomes',
+				columns: ['Request', 'Expected', 'Delivered', 'Time'],
+				rows: snap.receipts.map(receipt => [
+					receipt.incident,
+					receipt.expected.status + (receipt.expected.result ? ' · ' + receipt.expected.result.join(', ') : ''),
+					receipt.deliveryLatency === undefined ? 'No reply' : receipt.status +
+						(receipt.result ? ' · ' + receipt.result.join(', ') : ''),
+					receipt.deliveryLatency === undefined ? '—' : receipt.deliveryLatency + ' ms',
+				]),
+				issue,
+			}];
+		}
+		const wrong = frame.bids.find(bid => bid.delivery !== undefined && bid.status !== expectReceipt(bid));
+		const late = frame.bids.find(bid => (bid.delivery ?? 0) > 200);
+		const overBudget = s.bidPhase === 'rush' && frame.storageChecks > Number(s.checkBudget);
+		const excess = overBudget ? frame.bids.filter(bid => bid.commit !== undefined).sort((a, b) => a.commit! - b.commit!)[Number(s.checkBudget)] : undefined;
+		const first = wrong ?? late ?? excess;
+		const issue = first && (first.bidder + ' · ' + first.lot + ' · ' + first.amount + ' at ' + first.at + ' ms. ' +
+			(wrong ? first.status + ' receipt, expected ' + expectReceipt(first) + '.'
+				: late ? 'Reply took ' + first.delivery + ' ms against the 200 ms deadline.'
+				: 'This bid exceeded the storage allowance of ' + s.checkBudget + ' checks.'));
+		const ordered = first ? [first, ...frame.bids.filter(bid => bid !== first)] : frame.bids;
+		return [{ title: s.bidPhase && s.bidPhase !== 'closing' ? 'Bids and receipts' : 'Bids and receipts · closing bell at ' + frame.bell + ' ms',
+			issue: issue || snap.finalProblem || undefined,
+			columns: ['Bid', 'Arrival', 'Read · high bid seen', 'Storage decision', 'Winner · stored high bid', 'Receipt / expected', 'Reply latency'],
+			rows: ordered.map(bid => [bid.bidder + ' · ' + bid.lot + ' · ' + bid.amount, bid.at + ' ms',
+				bid.read === undefined ? 'Pending' : bid.read + ' ms · ' + bid.highBidRead,
+				bid.commit === undefined ? 'No storage check' : bid.commit + ' ms',
+				bid.winner === undefined ? 'No write' : bid.winner + ' · ' + bid.highBid,
+				bid.status + ' / ' + expectReceipt(bid), bid.delivery === undefined ? 'Pending' : bid.delivery + ' ms']) }];
 	}};
 };
 const links: Model = s => {
@@ -85,15 +126,41 @@ const network: Model = s => {
 const pool: Model = s => {
 	const connections = newPool();
 	connections.limit = Number(s.connections);
-	let served = 0;
-	return {roles: ['Query client'], practice: (_,count) => {
+	const maxWait = Number(s.waitTimeout ?? defaultPoolWaitMs);
+	let served = 0, longestWait = 0;
+	function admit(count: number, time: number) {
 		let accepted = 0;
-		for (let i = 0; i < count; i++) if (acquire(connections,1,0)) accepted++;
-		return [accepted + '/' + count + ' queries admitted'];
-	}, step(time) { for(let i=0;i<16;i++) if(acquire(connections,1,time)) served++; },
-		apply() {}, metrics: () => ({'Queries admitted':served,'Pool timeouts':connections.timeouts})};
+		for (let i = 0; i < count; i++) {
+			const lease = reserveConnection(connections, 1, time, maxWait);
+			if (!lease) continue;
+			accepted++;
+			longestWait = Math.max(longestWait, lease.start - time);
+		}
+		return accepted;
+	}
+	return {
+		roles: ['Query client'],
+		practice: (_, count) => [admit(count, 0) + '/' + count + ' queries admitted'],
+		step(time) { served += admit(16, time); },
+		apply() {},
+		metrics: () => ({
+			'Queries admitted': served,
+			'Pool timeouts': connections.timeouts,
+			'Peak backend connections': connections.peakActive,
+			'Longest admitted wait (ms)': longestWait,
+		}),
+		evidence: () => [{
+			title: 'Connection admission',
+			columns: ['Admitted', 'Timed out', 'Peak connections', 'Longest admitted wait'],
+			rows: [[String(served), String(connections.timeouts), String(connections.peakActive), longestWait + ' ms']],
+			issue: connections.timeouts
+				? connections.timeouts + ' callers reached their ' + maxWait + ' ms wait limit before getting a connection.'
+				: undefined,
+		}],
+	};
 };
-const eviction: Model = s => {
+const eviction: Model = (s, installed) => {
+	const entries = Number(s.entries ?? 2);
 	const replay = (last: string, title: string) => {
 		const keys = ['featured', 'archive', 'featured', 'new', last];
 		const resident = new Set<string>();
@@ -106,7 +173,7 @@ const eviction: Model = s => {
 			if (hit) {
 				hits++;
 				if (s.eviction === 'Least recently used') resident.delete(key);
-			} else if (resident.size === 2) {
+			} else if (resident.size === entries) {
 				evicted = resident.values().next().value!;
 				resident.delete(evicted);
 			}
@@ -117,7 +184,7 @@ const eviction: Model = s => {
 	};
 	const primary = replay('featured', 'Featured requested last');
 	const contrast = replay('archive', 'Archive requested last');
-	const board: Board = {
+	const board: Board = installed ?? {
 		nodes: [
 			{ id: 'app', kind: 'app', label: 'Web app', art: 'nodejs', x: 150, y: 230, level: 1 },
 			{ id: 'cache', kind: 'cache', label: 'Page cache', x: 335, y: 230, level: 1 },
@@ -127,7 +194,11 @@ const eviction: Model = s => {
 		authorPrimary: false,
 		replicaShare: 0,
 	};
-	const controlOwners = new Map([['eviction', 'cache']]);
+	const cacheId = s.cacheNode ?? 'cache';
+	const caller = s.cacheCaller ?? 'app';
+	const origin = s.cacheOrigin ?? 'origin';
+	const controlOwners = new Map([['eviction', cacheId]]);
+	const traffic = new Traffic();
 	return { roles: ['Article reader'], practice: (_, count) => {
 		const sample = replay('featured', 'Practice reads');
 		for (let index = 0; index < count; index++) sample.read(index);
@@ -140,23 +211,29 @@ const eviction: Model = s => {
 			detail: evicted === '—' ? undefined : 'Evicted ' + evicted }];
 	}, floor() {
 		const latest = primary.rows.at(-1);
-		const flow = new Map<string, number>();
-		if (latest) {
-			flow.set('app>cache', 1);
-			if (latest[1] === 'Origin fetch') flow.set('cache>origin', 1);
-		}
 		return {
-			board, controlOwners, flow, replyFlow: flow,
+			board, controlOwners, flow: traffic.flow, replyFlow: traffic.replyFlow, traffic,
 			queue: () => 0,
-			condition: id => id === 'cache'
-				? (latest ? (latest[1] === 'Cache hit' ? 'Hit' : 'Miss') + ' · ' : '') + primary.resident.size + '/2 slots'
+			condition: id => id === cacheId
+				? (latest ? (latest[1] === 'Cache hit' ? 'Hit' : 'Miss') + ' · ' : '') + primary.resident.size + '/' + entries + ' slots'
 				: '',
 		};
 	}, step(time) {
+		const before = primary.rows.length;
 		primary.read(time / 1000);
 		contrast.read(time / 1000);
+		const row = primary.rows.at(-1);
+		if (row && primary.rows.length > before) {
+			// The app asks the cache; on a miss the cache fetches from the origin before it answers.
+			const packet = { id: primary.rows.length, kind: 'read' as const, key: row[0] };
+			const path = row[1] === 'Origin fetch' ? [caller, cacheId, origin] : [caller, cacheId];
+			traffic.trip(packet, path, time, 3);
+		}
+		traffic.advance(time);
+		traffic.roll();
 	}, apply() {}, metrics: () => ({
 		'Cache hits': primary.hits, 'Cache hits with archive last': contrast.hits, 'Resident entries': primary.resident.size,
+		...(s.cacheLease === undefined ? {} : { 'Redis lease ($/hr)': Number(s.cacheLease) }),
 	}), evidence: () => [primary, contrast].map(({ title, rows }) => ({
 		title, rows, columns: ['Requested', 'Result', 'Evicted', 'Oldest by policy', 'Newest by policy'],
 	}))};

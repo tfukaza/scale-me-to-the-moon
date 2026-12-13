@@ -1,7 +1,9 @@
 <script lang="ts">
+	import HelpTip from '$lib/ui/HelpTip.svelte';
+	import { preparationFor } from '../campaign/workshop-handoffs';
 	import MeasureWindow from '../measure/MeasureWindow.svelte';
 	import { RunRecorder, type MeasureSample, type MeasureMarker, type RunEvent } from '$lib/measure/run';
-	import { MeasurePlayback, type Pace } from '$lib/measure/playback';
+	import { MeasurePlayback, defaultMeasurePace, type Pace } from '$lib/measure/playback';
 	import { dismissOpenWindows } from './window-stack';
 	import { tierDesk } from '$lib/campaign/availability';
 	import { newSeed } from '$lib/factory/incidents';
@@ -30,7 +32,7 @@
 	import ScenarioRequirements from '$lib/factory/ScenarioRequirements.svelte';
 	import type { GoalProgress, ScenarioBrief } from '$lib/factory/scenario-menu';
 	let {
-		firstStep,
+		firstStep, startBuilding, showBuildGuide, lease,
 		title,
 		mode,
 		state: clockState,
@@ -40,11 +42,13 @@
 		loss = '',
 		controls,
 		floorHelp = false,
+		teachTools = false, floorOverlays, workloadSettings,
 		menuStatus,
 		notification,
 
 		factoryDock,
 		paletteOpen = $bindable(false),
+		buildButton = $bindable(),
 
 		stats,
 
@@ -62,6 +66,7 @@
 		runSetup,
 		menuActions,
 		onMenuOpen,
+		onBriefDismiss,
 		service,
 		serviceAction,
 		serviceDisabled = false,
@@ -79,19 +84,24 @@
 		loss?: string;
 		controls: string;
 		floorHelp?: boolean;
+		teachTools?: boolean;
+		floorOverlays?: Snippet;
+		workloadSettings?: Snippet;
 		menuStatus?: string;
 		notification?: string;
 		factoryDock?: {
 			map?: MapView;
 			workshop?: Mission;
+			learn?: () => void;
+			lessonTried?: boolean;
 			build?: () => void;
-			connect?: boolean;
 			undo?: () => void;
 			monitor?: () => void;
 			result?: (button: HTMLButtonElement) => void;
 			requestMeasure?: (button: HTMLButtonElement) => void;
 		};
 		paletteOpen?: boolean;
+		buildButton?: HTMLButtonElement;
 		stats?: {
 			label: string;
 			icon?: Glyph;
@@ -106,7 +116,7 @@
 		onMeasureStart?: () => void;
 		time: string;
 		speed: number;
-		speeds?: number[];
+		speeds?: readonly number[];
 		locked?: boolean;
 		toggle?: () => void;
 		views?: string[];
@@ -116,10 +126,14 @@
 		serviceDisabled?: boolean;
 		monitor?: MonitorSnapshot; monitorMode?: string; inspectMonitor?: (target: string) => void;
 		onMenuOpen?: () => void;
+		onBriefDismiss?: () => void;
 		runSetup?: Snippet<[(restoreClock?: boolean) => void]>;
 		menuActions?: Snippet<[(restoreClock?: boolean) => void, (message: string, action?: string) => Promise<boolean>]>;
 		scenario?: ScenarioBrief;
 	firstStep?: string;
+		startBuilding?: () => void;
+		showBuildGuide?: () => void;
+		lease?: string;
 		showScenarioOnStart?: boolean;
 		scenarioGuide?: GuideMenu;
 		goalProgress?: GoalProgress;
@@ -156,8 +170,15 @@
 	let leaving = false;
 	let scenarioButton = $state<HTMLButtonElement>();
 	let scenarioDialog = $state<HTMLDialogElement>();
+	let briefActionTaken = false;
+	function leaveBrief(action: () => void) {
+		briefActionTaken = true;
+		scenarioDialog?.close();
+		action();
+	}
 
 	export function openScenario() {
+		factoryDock?.map?.dismissCable();
 		scenarioDialog?.showModal();
 		scenarioDialog?.querySelector('h2')?.focus({ preventScroll: true });
 	}
@@ -168,7 +189,8 @@
 	let benchDialog = $state<HTMLDialogElement>();
 	let benchFrame = $state.raw<MeasureSample>();
 	let player: MeasurePlayback<MeasureSample> | undefined;
-	let pace = $state<Pace>('Fast');
+	let pace = $state<Pace>(defaultMeasurePace);
+	let measuringNow = $state(false);
 	let recent = $state.raw<readonly RunEvent[]>([]);
 	let markers = $state.raw<readonly MeasureMarker[]>([]);
 	let critical = $state(false);
@@ -191,7 +213,8 @@
 		measureError = '';
 		recent = [];
 		markers = [];
-		pace = 'Fast';
+		pace = defaultMeasurePace;
+		measuringNow = true;
 		player = new MeasurePlayback(measure(opener, recorder), recorder, (sample, alarm) => {
 			benchFrame = sample;
 			critical = alarm;
@@ -199,6 +222,7 @@
 			markers = recorder.markers(sample);
 		}, () => {
 			player = undefined;
+			measuringNow = false;
 			benchDialog?.close();
 			benchFrame = undefined;
 			if (resumeAfterMeasure) running = clockBeforeTest;
@@ -206,6 +230,7 @@
 		}, error => {
 			console.error(error);
 			player = undefined;
+			measuringNow = false;
 			benchFrame = undefined;
 			measureError = 'Measurement interrupted. Close this window and retry.';
 			running = clockBeforeTest;
@@ -214,10 +239,14 @@
 		player.start();
 		void tick().then(() => benchDialog?.querySelector<HTMLHeadingElement>('h2')?.focus({ preventScroll: true }));
 	}
-	function changePace(value: Pace) { pace = value; player?.setPace(value); }
+	function changePace(value: Pace) {
+		pace = value;
+		player?.setPace(value);
+	}
 	function cancelMeasurement() {
 		player?.cancel();
 		player = undefined;
+		measuringNow = false;
 		running = clockBeforeTest;
 		benchDialog?.close();
 		benchFrame = undefined;
@@ -290,6 +319,7 @@
 		dialog?.close();
 	}
 	function open() {
+		factoryDock?.map?.dismissCable();
 		onMenuOpen?.();
 		page = 'menu';
 		wasRunning = running;
@@ -306,21 +336,37 @@
 			return;
 		}
 		e.preventDefault();
-		if (!dismiss?.()) open();
+		if (!factoryDock?.map?.dismissCable() && !dismiss?.()) open();
 	}
 </script>
 
 <svelte:window onkeydown={keys} />
 <GameConfirm message={confirmMessage} {confirmLabel} {decide} />
 <section class="console standard-dock measure-dock" use:reserveSpace aria-label="Simulation console">
-	<GameNotice message={notification} />
+	<div class="dock-overlays" data-dock-overlays>
+		{@render floorOverlays?.()}
+		{#if monitor && inspectMonitor}{#key monitorMode ?? mode}
+			<CustomerDashboard snapshot={monitor} mode={monitorMode ?? mode} inspect={inspectMonitor} bind:open={dashboardOpen} />
+		{/key}{/if}
+		{#if factoryDock?.map?.controls.placementError}
+			<GameNotice message={factoryDock.map.controls.placementError} />
+		{:else if teachTools && factoryDock?.map?.controls.toolHint}
+			<div class="tool-hint" data-dock-overlay role="status">
+				{factoryDock.map.controls.toolHint}
+				<button type="button" aria-label="Cancel tool" onclick={() => factoryDock?.map?.resetTool()}>
+					<PixelIcon name="X" size={14} />
+				</button>
+			</div>
+		{/if}
+		<GameNotice message={notification} />
+	</div>
 	<div class="transport">
 		<button class="menu-key" data-teach="menu" aria-label="Menu" data-hud-tip="Game menu (Esc)" onclick={open}>
 			<PixelIcon name="Menu" size={17} />
 		</button>
 		<div class="timing">
-			<span class="read-time">{time}</span>
-			<span class="clock-state" class:live={running}>{clockState}</span>
+			<span class="clock-state" class:live={running || (measuringNow && pace !== 'Paused')}>{measuringNow ? (pace === 'Paused' ? 'Paused' : 'Measuring') : clockState}</span>
+			{#if lease}<small class="dock-lease" aria-label={'Hourly lease '+ lease}>{lease}</small>{/if}
 		</div>
 		<div class="play-keys"><button data-teach="clock" aria-label={running ? 'Pause simulation' : 'Simulate'}
 			title={running ? 'Pause simulation' : 'Simulate'} disabled={locked}
@@ -330,12 +376,12 @@
 				else if (service?.phase === 'preparing' && serviceAction && !serviceDisabled) serviceAction();
 				else running = true;
 			}}>
-			<PixelIcon name={running ? 'Pause' : 'Play'} size={14} />
+			<PixelIcon name={running || (measuringNow && pace !== 'Paused') ? 'Pause' : 'Play'} size={14} />
 		</button></div>
 		<div class="speed-keys" role="group" aria-label="Simulation speed">
-			{#each [1, 2, 4] as rate}
+			{#each speeds as rate}
 				<button aria-label={rate + '× speed'} aria-pressed={speed === rate}
-					disabled={!showSpeed || !speeds.includes(rate)} onclick={() => (speed = rate)}>{rate}×</button>
+					disabled={!showSpeed} onclick={() => (speed = rate)}>{rate}×</button>
 			{/each}
 		</div>
 	</div>
@@ -343,8 +389,8 @@
 		<button bind:this={scenarioButton} aria-label="Brief" data-hud-tip="Brief" aria-haspopup="dialog" onclick={openScenario}>
 			<PixelIcon name="Crosshair" size={17} />
 		</button>
-		<MapTools map={factoryDock?.map} editable={true} bind:paletteOpen build={factoryDock?.build}
-			connectDisabled={!factoryDock?.connect} undo={factoryDock?.undo} canUndo={!!factoryDock?.undo} />
+		<MapTools map={factoryDock?.map} editable={true} bind:paletteOpen bind:buildButton build={factoryDock?.build}
+			undo={factoryDock?.undo} canUndo={!!factoryDock?.undo} />
 		<div class="camera-station"><CameraControls controls={factoryDock?.map?.controls} /></div>
 	</div></div>
 	<div class="measure-station" role="group" aria-label="Measurement controls">
@@ -359,18 +405,25 @@
 		{#if measureHint}<span id={measureHintId} hidden>{measureHint}</span>{/if}
 	</div>
 </section>
-{#if monitor && inspectMonitor}{#key monitorMode ?? mode}<CustomerDashboard snapshot={monitor} mode={monitorMode ?? mode} inspect={inspectMonitor} bind:open={dashboardOpen}/>{/key}{/if}
 {#if measure}
 	<MeasureWindow bind:dialog={benchDialog} {title} subtitle={measureContext}
 		frame={benchFrame} events={recent} {markers} {critical} error={measureError}
 		{pace} {changePace} cancel={cancelMeasurement} finish={() => player?.finish()} />
 {/if}
-	<GameWindow bind:dialog={scenarioDialog} title={scenario?.name ?? factoryDock?.workshop?.title ?? title}
+	<GameWindow compactHeader bind:dialog={scenarioDialog} title={scenario?.name ?? factoryDock?.workshop?.title ?? title}
 		subtitle={scenario ? [scenario.difficulty, scenario.client].filter(Boolean).join(' · ') : mode}
 		icon="Crosshair" closeLabel="Close brief" dismiss={() => scenarioDialog?.close()}
-		onclose={() => scenarioButton?.focus({ preventScroll: true })}>
+		footer={factoryDock?.workshop ? workshopActions : scenario && (startBuilding || showBuildGuide) ? briefActions : undefined}
+		onclose={() => {
+			if (!briefActionTaken) {
+				scenarioButton?.focus({ preventScroll: true });
+				onBriefDismiss?.();
+			}
+			briefActionTaken = false;
+		}}>
 		{#if factoryDock?.workshop}
 			<p>{factoryDock.workshop.objective}</p>
+			{@render workloadSettings?.()}
 			{#if factoryDock.workshop.targets.length}
 				<h3>Goals</h3>
 				<ul>
@@ -385,6 +438,7 @@
 		{:else if scenario}
 		{#if firstStep}<p><strong>Next step</strong><br />{firstStep}</p>{/if}
 		<ScenarioRequirements {scenario} />
+		{#each preparationFor(scenario.id) as resource}<p><a href={resource.href}>{resource.label}</a></p>{/each}
 		{#if objective && objective !== scenario.winCondition}
 			<section class="scenario-progress">
 				<h3>Current objective</h3>
@@ -401,7 +455,22 @@
 			<p>{objective || controls}</p>
 		{/if}
 	</GameWindow>
-<GameWindow bind:dialog bind:body={menuBody} title={menuTitle}
+{#snippet workshopActions()}
+	{#if !factoryDock?.learn}
+		<button class="primary" onclick={() => leaveBrief(() => startBuilding?.())}>Start goal</button>
+	{:else if factoryDock.lessonTried}
+		<button class="secondary" onclick={() => factoryDock?.learn && leaveBrief(factoryDock.learn)}>Review lesson</button>
+		<button class="primary" onclick={() => leaveBrief(() => startBuilding?.())}>Start goal</button>
+	{:else}
+		<button class="secondary" onclick={() => leaveBrief(() => startBuilding?.())}>Skip to goal</button>
+		<button class="primary" onclick={() => factoryDock?.learn && leaveBrief(factoryDock.learn)}>Start lesson</button>
+	{/if}
+{/snippet}
+{#snippet briefActions()}
+	{#if startBuilding}<button class="primary" onclick={() => startBuilding && leaveBrief(startBuilding)}>Start building</button>
+	{:else if showBuildGuide}<button class="secondary" onclick={() => showBuildGuide && leaveBrief(showBuildGuide)}>Show build guide</button>{/if}
+{/snippet}
+<GameWindow compactHeader bind:dialog bind:body={menuBody} title={menuTitle}
 	subtitle={page === 'menu' ? title + (menuStatus ? ' · ' + menuStatus : '') : undefined} icon={menuIcon}
 	size={floorHelp && page === 'help' ? 'standard' : 'compact'}
 	tone={page === 'leave' ? 'warning' : 'neutral'}
@@ -420,19 +489,13 @@
 					{#each views as view}<option value={view}>{view}</option>{/each}
 				</select>
 			</label>{/if}
-			{#if speeds.some(rate => ![1, 2, 4].includes(rate))}
-				<label>Simulation speed
-					<select aria-label="Simulation speed" value={speed}
-						onchange={event => { speed = Number(event.currentTarget.value); }}>
-						{#each speeds as rate}<option value={rate}>{rate}×</option>{/each}
-					</select>
-				</label>
-			{/if}
 			{@render runSetup?.(closeMenu)}
 			{@render menuActions?.(closeMenu, confirmAction)}
 			{#if stats}<dl class="live-statistics">
 				{#each stats as stat}
-					<div title={stat.title}><dt data-teach={stat.label === 'Uptime' ? 'uptime' : undefined}>{stat.label}</dt>
+					<div><dt data-teach={stat.label === 'Uptime' ? 'uptime' : undefined}>
+						{#if stat.title && stat.title !== stat.label}<HelpTip label={stat.label} text={stat.title} />{:else}{stat.label}{/if}
+					</dt>
 						<dd>{stat.value}{stat.unit ?? ''}
 							{#if stat.trend}<Plot values={stat.trend} high={stat.high} color={stat.color} />{/if}
 						</dd></div>
@@ -535,6 +598,32 @@
 		padding: 0 max(6px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
 		color: var(--lunar-light);
 	}
+	.dock-overlays {
+		position: absolute;
+		inset: auto auto calc(100% + 8px) max(8px, env(safe-area-inset-left));
+		display: grid;
+		justify-items: start;
+		gap: 6px;
+		width: max-content;
+		max-width: min(520px, calc(100% - 16px));
+	}
+	.dock-overlays > :global(dialog) { pointer-events: auto; }
+	.dock-overlays > :global([data-dock-overlay]) {
+		box-sizing: border-box;
+		max-width: 100%;
+		pointer-events: auto;
+	}
+	.tool-hint {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 4px 6px 4px 9px;
+		border: 1px solid var(--lunar-rim);
+		background: var(--lunar-panel);
+		color: var(--lunar-sand);
+		font: var(--game-label);
+	}
+	.tool-hint button { flex: none; min-width: 28px; min-height: 28px; }
 	.transport, .tool-station {
 		pointer-events: auto;
 		border: 1px solid var(--lunar-rim);
@@ -552,8 +641,8 @@
 	.tool-station { justify-self: center; max-width: 100%; }
 	.commands { flex-wrap: wrap; justify-content: center; }
 	.timing { display: grid; }
-	.read-time { font: 16px/1.1 var(--lunar-pixel); white-space: nowrap; }
-	.clock-state { font: 10px/1.2 var(--lunar-pixel); color: var(--lunar-amber); }
+	.dock-lease { white-space: nowrap; font: 11px var(--mono); color: var(--lunar-ink); }
+	.clock-state { font: 14px/1.2 var(--lunar-pixel); color: var(--lunar-amber); white-space: nowrap; }
 	.clock-state.live { color: var(--lunar-mint); }
 	.transport button, .commands :global(button:not(.camera-keys button)) {
 		min-height: var(--dock-key-height);
@@ -578,7 +667,6 @@
 	@media (max-width: 440px) {
 		.console { --dock-key-height: 32px; }
 		.camera-station { --camera-key-width: 26px; }
-		.read-time { font-size: 13px; }
 		.speed-keys button { min-height: 27px; font-size: 11px; padding: 0 4px; }
 		.measure-station :global(button) { padding-inline: 6px; }
 		.measure-station :global(button) :global(svg) { display: none; }

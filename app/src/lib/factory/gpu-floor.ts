@@ -19,7 +19,7 @@ import { floorAtlas, materialFace, materialTextures } from './gpu-floor-art';
 import { floorAspectRatio, project, rimEdge } from './isometric';
 import { footprintRadius, machineRadius } from './topology';
 import type { InstancePhase } from './service-art';
-import { VisibleTraffic, packetDiameter } from './visible-traffic';
+import { TrafficPlayback, dotSize, pixelCount, serviceSlotColor, slotOutline, slotOutlineColor, streakColors, type TrafficPainter } from './traffic-playback';
 import { pixelLine } from './pixel-line';
 import { ethernetArt, ethernetOrigins, cableJackFacing, jackFacing, type JackFacing } from './ethernet-jack';
 
@@ -65,14 +65,14 @@ class Equipment {
 		private atlas: Atlas,
 		pads: Container,
 		props: Container,
-		indicators: Container,
 	) {
 		this.plate = pads.addChild(new Sprite());
 		this.glow = pads.addChild(new Sprite());
 		this.assembly = props.addChild(new Container());
 		this.body = this.assembly.addChild(new Sprite());
-		this.smoke = indicators.addChild(new Sprite(atlas.get('smoke0')));
-		indicators.addChild(this.lights);
+		// Smoke and lamps belong to their machine, so they sort with it and a nearer machine covers them.
+		this.smoke = props.addChild(new Sprite(atlas.get('smoke0')));
+		props.addChild(this.lights);
 		this.plate.anchor.set(0.5);
 		this.glow.anchor.set(0.5);
 	}
@@ -97,6 +97,7 @@ class Equipment {
 		this.body.texture = this.atlas.get(n.sprite.url);
 		this.assembly.position.set(n.x - 68, n.y - 100 - n.sprite.rise);
 		this.assembly.zIndex = n.y;
+		this.smoke.zIndex = this.lights.zIndex = n.y + 0.25;
 		for (let i = 0; i < Math.max(this.moduleSprites.length, n.modules?.length ?? 0); i++) {
 			const sprite = this.moduleSprites[i] ?? (this.moduleSprites[i] = this.assembly.addChild(new Sprite()));
 			const module = n.modules?.[i];
@@ -207,11 +208,14 @@ export async function drawGpuFloor(
 		pads = world.addChild(new Container()),
 		leads = world.addChild(new Container()),
 		traffic = world.addChild(new Container()),
+		streaks = traffic.addChild(new Graphics()),
+		counts = world.addChild(new Graphics()),
 		overlay = world.addChild(new Graphics()),
 		jackLayer = world.addChild(new Container()),
 		props = world.addChild(new Container()),
 		indicators = world.addChild(new Container()),
-		ghost = world.addChild(new Sprite());
+		// The machine being placed sorts with the others, so nearer machines stand in front of it.
+		ghost = props.addChild(new Sprite());
 	props.sortableChildren = true;
 	ghost.alpha = 0.7;
 	const equipment = new Map<string, Equipment>(),
@@ -222,7 +226,28 @@ export async function drawGpuFloor(
 	let previous: FloorFrame | undefined,
 		terrainKey = '',
 		fiberKey = '';
-	const visibleTraffic = new VisibleTraffic();
+	const playback = new TrafficPlayback();
+	let shownPlayhead = NaN, drawnPlayhead = NaN, streakWidth = 3;
+	const streakSink = { fillRect(x: number, y: number, w: number, h: number) { streaks.rect(x, y, w, h); } };
+	const countSink = { fillRect(x: number, y: number, w: number, h: number) { counts.rect(x, y, w, h); } };
+	const painter: TrafficPainter = {
+		streak(points, count, style) {
+			for (let i = 1; i < count; i++)
+				pixelLine(streakSink, points[i - 1].x, points[i - 1].y, points[i].x, points[i].y, streakWidth);
+			streaks.fill({ color: style.lost ? streakColors.lost : style.kind === 'background' ? streakColors.background
+				: style.reply ? streakColors.reply : streakColors.request, alpha: style.alpha });
+		},
+		dot(x, y, style) { placePacket(x, y, style); },
+		more(x, y, count) {
+			pixelCount(countSink, count, Math.round(x - 2), Math.round(y - 3), Math.max(1, Math.round(markerDiameter / 8)));
+			counts.fill(0xedffcd);
+		},
+		slot(x, y, state) {
+			if (state === 'serving' || state === 'waiting') return placePacket(x, y, state === 'serving' ? 'request' : 'waiting');
+			slotOutline(countSink, x, y, markerDiameter);
+			counts.fill(state === 'service' ? serviceSlotColor : slotOutlineColor);
+		},
+	};
 	let index = 0,
 		elapsedMs = 0,
 		last = 0,
@@ -303,7 +328,7 @@ export async function drawGpuFloor(
 		for (const n of f.nodes) {
 			let item = equipment.get(n.id);
 			if (!item) {
-				item = new Equipment(atlas, pads, props, indicators);
+				item = new Equipment(atlas, pads, props);
 				equipment.set(n.id, item);
 			}
 			item.update(n);
@@ -388,6 +413,7 @@ export async function drawGpuFloor(
 		if (f.ghost) {
 			ghost.texture = atlas.get(f.ghost.url);
 			ghost.position.set(f.ghost.x - 68, f.ghost.y - 100);
+			ghost.zIndex = f.ghost.y;
 			outline(f.ghost, f.ghost.radius, 0xefbd82);
 		}
 		if (f.rim) {
@@ -405,17 +431,15 @@ export async function drawGpuFloor(
 		chips.rect(x, y, size, size).fill(color);
 	};
 	let markerDiameter = 12;
-	function placePacket(x: number, y: number, isReply: boolean) {
+	function placePacket(x: number, y: number, style: string) {
 		const sprite = packets[index] ?? (packets[index] = traffic.addChild(new Sprite()));
-		sprite.texture = atlas.get(isReply ? 'reply' : 'request');
+		sprite.texture = atlas.get(style);
 		sprite.visible = true;
 		const height = Math.round(markerDiameter * floorAspectRatio);
 		sprite.position.set(Math.round(x - markerDiameter / 2), Math.round(y - height / 2));
 		sprite.setSize(markerDiameter, height);
 		index++;
 	}
-	const request = (x: number, y: number) => placePacket(x, y, false);
-	const reply = (x: number, y: number) => placePacket(x, y, true);
 	function draw(now: number) {
 		const f = frame(),
 			v = f.frame,
@@ -423,11 +447,11 @@ export async function drawGpuFloor(
 		const dt = last ? Math.min(100, now - last) : 0;
 		last = now;
 		raf = requestAnimationFrame(draw);
-		if (
-			previous === f &&
-			!motion.transitioning && (f.paused || (f.stillTraffic ?? reduced.matches))
-		)
-			return;
+		const still = f.stillTraffic ?? reduced.matches;
+		// A host without its own clock shows its model's latest moment.
+		const playhead = f.clock?.playhead ?? f.traffic?.now ?? 0;
+		if (previous === f && playhead === shownPlayhead && !motion.needsFrame(still, f.paused, f.animatePausedWarnings)) return;
+		shownPlayhead = playhead;
 		const width = Math.max(1, Math.round(v.width * scale)),
 			height = Math.max(1, Math.round(v.height * scale));
 		if (app.screen.width !== width || app.screen.height !== height)
@@ -460,7 +484,7 @@ export async function drawGpuFloor(
 		)
 			syncOverlay(f);
 		if (!f.paused && !(f.stillTraffic ?? reduced.matches)) elapsedMs += dt * f.speed;
-		motion.update(f.nodes, now, elapsedMs, f.stillTraffic ?? reduced.matches);
+		motion.update(f.nodes, now, elapsedMs, still, f.paused && f.animatePausedWarnings ? now : elapsedMs);
 		for (const [id, pose] of motion.poses) {
 			const item = equipment.get(id)!;
 			const n = pose.node;
@@ -478,9 +502,13 @@ export async function drawGpuFloor(
 		chips.clear();
 		motion.paint(now, paintChip);
 		index = 0;
-		markerDiameter = packetDiameter(scale);
-		visibleTraffic.update(f);
-		visibleTraffic.paint(elapsedMs, scale, request, reply);
+		markerDiameter = dotSize(scale);
+		streakWidth = Math.max(2, Math.round(3 / Math.min(1, scale)));
+		streaks.clear();
+		counts.clear();
+		playback.paint({ routes: f.routes, nodes: f.nodes, traffic: f.traffic, playhead,
+			previous: f.clock?.previous ?? (Number.isNaN(drawnPlayhead) ? playhead : drawnPlayhead), scale, still, slots: f.slots }, painter);
+		drawnPlayhead = playhead;
 		for (let i = index; i < packets.length && packets[i].visible; i++) packets[i].visible = false;
 		previous = f;
 		app.render();

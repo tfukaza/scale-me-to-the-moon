@@ -68,8 +68,8 @@ export function renderFloor(farm: RenderFarm) {
 		authorPrimary: false, replicaShare: 0 };
 	const workerIds = workers.map(worker => worker.id);
 	return (): FloorState => {
-		const { flow, replyFlow, active, waiting } = farm.floorActivity(workerIds);
-		return { board, flow, replyFlow, queue: node => node.id === intake.id ? waiting : Number(active.has(node.id)),
+		const { flow, replyFlow, traffic, active, waiting } = farm.floorActivity(workerIds);
+		return { board, flow, replyFlow, traffic, queue: node => node.id === intake.id ? waiting : Number(active.has(node.id)),
 			condition: id => active.get(id) ?? '' };
 	};
 }
