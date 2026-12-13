@@ -62,10 +62,4 @@ export class PaceClock {
 		if (this.playhead > horizon) this.playhead = horizon;
 		if (this.previous > this.playhead) this.previous = this.playhead;
 	}
-
-	/** Jumps to `at`, e.g. when a measurement drives the model faster than playback. */
-	jump(at: number) {
-		this.previous = Math.min(this.playhead, at);
-		this.playhead = at;
-	}
 }

@@ -3,7 +3,9 @@
 	import { preparationFor } from '../campaign/workshop-handoffs';
 	import MeasureWindow from '../measure/MeasureWindow.svelte';
 	import { RunRecorder, type MeasureSample, type MeasureMarker, type RunEvent } from '$lib/measure/run';
-	import { MeasurePlayback, defaultMeasurePace, type Pace } from '$lib/measure/playback';
+	import { MeasurePlayback } from '$lib/measure/playback';
+	import { PaceClock } from '$lib/game/pace';
+	import { startPaceLoop, type LiveModel } from './pace-loop';
 	import { dismissOpenWindows } from './window-stack';
 	import { tierDesk } from '$lib/campaign/availability';
 	import { newSeed } from '$lib/factory/incidents';
@@ -72,6 +74,7 @@
 		serviceDisabled = false,
 		monitor, monitorMode, inspectMonitor,
 		showSpeed = true, measure, measureHint, measureContext, resumeAfterMeasure = false,
+		live, clock = new PaceClock(), pace = 1, measureClock,
 		scenario, showScenarioOnStart = true, scenarioGuide, goalProgress = {}, showServiceAction = true,
 
 	}: {
@@ -140,6 +143,14 @@
 		showServiceAction?: boolean;
 		showSpeed?: boolean;
 		measure?: (opener: HTMLButtonElement, run: RunRecorder) => Generator<MeasureSample, void>;
+		/** The page's running floor. The shell's loop plays it at the chosen speed, and a measurement in its place. */
+		live?: LiveModel;
+		/** The playhead the page's floor draws at. Pages without a floor leave it out. */
+		clock?: PaceClock;
+		/** Simulated ms played per real ms at 1×, for a page that has no live model to say. */
+		pace?: number;
+		/** The simulated ms the measured model has reached, on the clock its traffic is recorded in. */
+		measureClock?: () => number | undefined;
 		resumeAfterMeasure?: boolean;
 		measureHint?: string;
 		measureContext?: string;
@@ -189,7 +200,11 @@
 	let benchDialog = $state<HTMLDialogElement>();
 	let benchFrame = $state.raw<MeasureSample>();
 	let player: MeasurePlayback<MeasureSample> | undefined;
-	let pace = $state<Pace>(defaultMeasurePace);
+	let measurePaused = $state(false);
+	/** The speed live play had when the measurement began. A measurement starts at the top of the ladder. */
+	let speedBeforeTest: number | undefined;
+	/** The newest sample of the measurement, shown the next time the loop reports a change. */
+	let latest: { sample: MeasureSample; alarm: boolean } | undefined;
 	let measuringNow = $state(false);
 	let recent = $state.raw<readonly RunEvent[]>([]);
 	let markers = $state.raw<readonly MeasureMarker[]>([]);
@@ -213,45 +228,79 @@
 		measureError = '';
 		recent = [];
 		markers = [];
-		pace = defaultMeasurePace;
+		latest = undefined;
+		measurePaused = false;
 		measuringNow = true;
-		player = new MeasurePlayback(measure(opener, recorder), recorder, (sample, alarm) => {
-			benchFrame = sample;
-			critical = alarm;
-			recent = recorder.recent();
-			markers = recorder.markers(sample);
+		speedBeforeTest = speed;
+		speed = speeds[speeds.length - 1];
+		const playback = new MeasurePlayback(measure(opener, recorder), recorder, (sample, alarm) => {
+			latest = { sample, alarm: alarm || !!latest?.alarm };
 		}, () => {
-			player = undefined;
-			measuringNow = false;
+			endMeasurement();
 			benchDialog?.close();
 			benchFrame = undefined;
 			if (resumeAfterMeasure) running = clockBeforeTest;
 			void tick().then(() => document.querySelector<HTMLElement>('[data-benchmark-result]')?.focus());
 		}, error => {
 			console.error(error);
-			player = undefined;
-			measuringNow = false;
+			endMeasurement();
 			benchFrame = undefined;
 			measureError = 'Measurement interrupted. Close this window and retry.';
 			running = clockBeforeTest;
-		});
+		}, measureClock);
+		player = playback;
 		benchDialog.showModal();
-		player.start();
+		const startAt = playback.start();
+		// The trial may have ended or failed on its first sample.
+		if (player === playback) {
+			clock.reset(startAt);
+			showMeasurement();
+		}
 		void tick().then(() => benchDialog?.querySelector<HTMLHeadingElement>('h2')?.focus({ preventScroll: true }));
 	}
-	function changePace(value: Pace) {
-		pace = value;
-		player?.setPace(value);
+	/** Shows the newest sample in the measurement window. */
+	function showMeasurement() {
+		if (!latest || !player) return;
+		benchFrame = latest.sample;
+		critical = latest.alarm;
+		recent = player.recorder.recent();
+		markers = player.recorder.markers(latest.sample);
+		latest = undefined;
+	}
+	/** The measurement is over: live play gets its speed back and the playhead returns to the live floor. */
+	function endMeasurement() {
+		player = undefined;
+		latest = undefined;
+		measuringNow = false;
+		measurePaused = false;
+		if (speedBeforeTest !== undefined) speed = speedBeforeTest;
+		speedBeforeTest = undefined;
+		clock.reset(live?.now() ?? 0);
+	}
+	function finishMeasurement() {
+		measurePaused = false;
+		player?.finish();
 	}
 	function cancelMeasurement() {
 		player?.cancel();
-		player = undefined;
-		measuringNow = false;
+		endMeasurement();
 		running = clockBeforeTest;
 		benchDialog?.close();
 		benchFrame = undefined;
 	}
 	onDestroy(() => player?.cancel());
+	// One loop plays the page: the live floor at the chosen speed, or a measurement in its place on the same clock.
+	onMount(() => startPaceLoop({
+		active: () => player ? !measurePaused : !!live?.active(),
+		pace: () => live?.pace() ?? pace,
+		speed: () => speed ?? 1,
+		traffic: () => live?.traffic(),
+		advance: target => player ? player.advance(target) : live ? live.advance(target) : target,
+		changed() {
+			showMeasurement();
+			live?.changed();
+		},
+	}, clock).stop);
 
 	async function showPage(next: typeof page) {
 		page = next;
@@ -365,7 +414,7 @@
 			<PixelIcon name="Menu" size={17} />
 		</button>
 		<div class="timing">
-			<span class="clock-state" class:live={running || (measuringNow && pace !== 'Paused')}>{measuringNow ? (pace === 'Paused' ? 'Paused' : 'Measuring') : clockState}</span>
+			<span class="clock-state" class:live={running || (measuringNow && !measurePaused)}>{measuringNow ? (measurePaused ? 'Paused' : 'Measuring') : clockState}</span>
 			{#if lease}<small class="dock-lease" aria-label={'Hourly lease '+ lease}>{lease}</small>{/if}
 		</div>
 		<div class="play-keys"><button data-teach="clock" aria-label={running ? 'Pause simulation' : 'Simulate'}
@@ -376,7 +425,7 @@
 				else if (service?.phase === 'preparing' && serviceAction && !serviceDisabled) serviceAction();
 				else running = true;
 			}}>
-			<PixelIcon name={running || (measuringNow && pace !== 'Paused') ? 'Pause' : 'Play'} size={14} />
+			<PixelIcon name={running || (measuringNow && !measurePaused) ? 'Pause' : 'Play'} size={14} />
 		</button></div>
 		<div class="speed-keys" role="group" aria-label="Simulation speed">
 			{#each speeds as rate}
@@ -408,7 +457,8 @@
 {#if measure}
 	<MeasureWindow bind:dialog={benchDialog} {title} subtitle={measureContext}
 		frame={benchFrame} events={recent} {markers} {critical} error={measureError}
-		{pace} {changePace} cancel={cancelMeasurement} finish={() => player?.finish()} />
+		paused={measurePaused} togglePause={() => (measurePaused = !measurePaused)} {speed} {speeds}
+		setSpeed={rate => { speed = rate; measurePaused = false; }} cancel={cancelMeasurement} finish={finishMeasurement} />
 {/if}
 	<GameWindow compactHeader bind:dialog={scenarioDialog} title={scenario?.name ?? factoryDock?.workshop?.title ?? title}
 		subtitle={scenario ? [scenario.difficulty, scenario.client].filter(Boolean).join(' · ') : mode}

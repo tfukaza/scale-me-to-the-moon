@@ -21,29 +21,93 @@ describe('Measure', () => {
 		}
 	}, 30000);
 
+	/** A measurement of the first incident case, with the playback that plays it. */
+	function incidentPlayback(modelTime = false) {
+		const test = new IncidentTrial(cases[0], designFor(cases[0]), 851);
+		const monitor = new MonitorTransitions(), record = new RunRecorder(851, cases[0].name);
+		function* frames(): Generator<MeasureSample, void> {
+			while (!test.done) { test.tick(); yield { elapsed:test.time, total:test.duration, stage:test.frames.at(-1)!.phase,
+				events:monitor.read(test.dashboard) }; }
+		}
+		const closed = vi.fn(), shown: number[] = [];
+		const player = new MeasurePlayback(frames(), record, frame => shown.push(frame.elapsed), closed, undefined,
+			modelTime ? () => test.time * 1000 : undefined);
+		return { test, record, player, closed, shown };
+	}
+
 	it('records the same incident and score at each playback speed and when finishing early', () => {
+		function play(msPerFrame: number | 'skip') {
+			const { test, record, player, closed } = incidentPlayback();
+			let playhead = player.start();
+			if (msPerFrame === 'skip') player.finish();
+			for (let frame = 0; !player.over && frame < 100_000; frame++) {
+				playhead = Math.min(playhead + (msPerFrame === 'skip' ? 0 : msPerFrame), player.reached + 1);
+				player.advance(playhead);
+			}
+			expect(closed).toHaveBeenCalledOnce();
+			return { log: record.log, score: test.result };
+		}
+		const skipped = play('skip');
+		// A slow speed, a fast one, and one that covers several samples in a frame.
+		expect(play(4)).toEqual(skipped);
+		expect(play(67)).toEqual(skipped);
+		expect(play(2600)).toEqual(skipped);
+	});
+
+	it('advances a measurement only as far as the playhead, and never by itself', () => {
 		vi.useFakeTimers();
 		try {
-			function play(pace: 4 | 1 | 'skip') {
-				const test = new IncidentTrial(cases[0], designFor(cases[0]), 851);
-				const monitor = new MonitorTransitions(), record = new RunRecorder(851, cases[0].name);
-				function* frames(): Generator<MeasureSample, void> {
-					while (!test.done) { test.tick(); yield { elapsed:test.time, total:test.duration, stage:test.frames.at(-1)!.phase,
-						events:monitor.read(test.dashboard) }; }
-				}
-				const closed = vi.fn();
-				const player = new MeasurePlayback(frames(),record,() => {},closed);
-				player.start(); player.setPace('Paused');
-				const time = test.time; vi.advanceTimersByTime(2500); expect(test.time).toBe(time);
-				if (pace === 'skip') player.finish();
-				else player.setPace(pace);
-				vi.runAllTimers();
-				expect(closed).toHaveBeenCalledOnce();
-				return {log:record.log, score:test.result};
-			}
-			expect(play(4)).toEqual(play('skip'));
-			expect(play(1)).toEqual(play('skip'));
+			const { test, player, shown } = incidentPlayback(true);
+			// The first sample is taken at once; the playhead starts just before it.
+			expect(player.start()).toBe(0);
+			expect([test.time, shown]).toEqual([1, [1]]);
+			// The measured model already covers the first second.
+			expect(player.advance(400)).toBe(1000);
+			expect(test.time).toBe(1);
+			// A paused loop stops calling: nothing moves, however long the pause.
+			vi.advanceTimersByTime(60_000);
+			expect(test.time).toBe(1);
+			// Three seconds of playhead take three samples; the window is shown the newest.
+			expect(player.advance(3400)).toBe(4000);
+			expect([test.time, shown]).toEqual([4, [1, 4]]);
+			player.cancel();
+			expect(player.over).toBe(true);
+			expect(player.advance(60_000)).toBe(4000);
 		} finally { vi.useRealTimers(); }
+	});
+
+	it('plays fault cases one after another without waiting for the playhead', () => {
+		const record = new RunRecorder(1, 'Cases');
+		function* frames(): Generator<MeasureSample, void> {
+			yield { elapsed: 1, total: 1, stage: 'Peak traffic' };
+			for (let done = 1; done <= 6; done++)
+				yield { elapsed: done, total: 6, stage: 'Incident tests', unit: 'cases', caseLog: { name: 'Case ' + done, events: [], passed: true } };
+		}
+		const closed = vi.fn();
+		const player = new MeasurePlayback(frames(), record, () => {}, closed);
+		player.start();
+		// The loop holds the playhead at what the model has covered, so each frame asks for a little more.
+		let calls = 0;
+		for (; !player.over && calls < 100; calls++) player.advance(player.reached + 1);
+		// Cases have no clock of their own: they run within a frame's budget, not one per frame.
+		expect(calls).toBeLessThan(7);
+		expect(closed).toHaveBeenCalledOnce();
+		expect(record.log.cases.map(entry => entry.name)).toEqual(['Cases', 'Case 1', 'Case 2', 'Case 3', 'Case 4', 'Case 5', 'Case 6']);
+	});
+
+	it('hands a failure in the trial to the host and stops', () => {
+		const record = new RunRecorder(1, 'Broken');
+		function* frames(): Generator<MeasureSample, void> {
+			yield { elapsed: 1, total: 3, stage: 'Sampling' };
+			throw new Error('model failed');
+		}
+		const failed = vi.fn(), closed = vi.fn();
+		const player = new MeasurePlayback(frames(), record, () => {}, closed, failed);
+		player.start();
+		player.advance(5000);
+		expect(failed).toHaveBeenCalledOnce();
+		expect(closed).not.toHaveBeenCalled();
+		expect(player.over).toBe(true);
 	});
 
 	it('detects downtime under demand and closes it on an actual reply', () => {

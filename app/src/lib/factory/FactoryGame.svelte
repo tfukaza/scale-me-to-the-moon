@@ -19,7 +19,7 @@
 	import type { TutorialMessage } from './tutorial-prompts';
 	import GameShell from '$lib/ui/GameShell.svelte';
 	import { PaceClock, webTiming } from '$lib/game/pace';
-	import { startPaceLoop } from '$lib/ui/pace-loop';
+	import type { LiveModel } from '$lib/ui/pace-loop';
 	import { read as readCampaign, write as writeCampaign, remove as removeCampaign } from '$lib/campaign/progress';
 	import { validBoard, archiveFactoryRun, factoryKey, factoryPasses, readFactoryRun, readPlayableFactoryRun, rememberWorkshop } from '$lib/factory/workshops';
 	import PixelIcon from '$lib/factory/PixelIcon.svelte';
@@ -306,6 +306,21 @@
 	const forecastAction = $derived(newGrad && !baseline ? 'baseline' : 'comparison');
 	let practiceRole = $state<'read' | 'edit'>('read');
 	let measuring = $state.raw<Factory | null>(null);
+	/**
+	 * The floor between measurements, played by the shell's loop. The engine advances whole seconds (lessons
+	 * observe each one); the floor plays its traffic at the pace.
+	 */
+	const live: LiveModel = {
+		active: () => running && !lessonPaused && modal !== 'forecast',
+		pace: () => webTiming.pace,
+		traffic: () => (measuring ?? sim).traffic,
+		now: () => sim.now,
+		advance(target) {
+			while (sim.now < target) advance(1);
+			return sim.now;
+		},
+		changed: () => {},
+	};
 
 	function* watchMeasurement(opener: HTMLButtonElement | undefined, run: RunRecorder): Generator<BenchmarkFrame, void> {
 		const type = forecastAction;
@@ -1496,19 +1511,6 @@
 		} else loadWorkshop();
 		lessonReady = true;
 		const unmountTools = workshop ? () => {} : registerGameplayTools();
-		// The engine advances whole seconds (lessons observe each one); the floor plays its traffic at the pace.
-		const loop = startPaceLoop({
-			active: () => running && !lessonPaused && modal !== 'forecast',
-			pace: () => webTiming.pace,
-			speed: () => speed,
-			traffic: () => sim.traffic,
-			follow: () => measuring?.now,
-			advance(target) {
-				while (sim.now < target) advance(1);
-				return sim.now;
-			},
-			changed: () => {},
-		}, pace);
 		const keys = (e: KeyboardEvent) => {
 			if (
 				e.code === 'Space' &&
@@ -1527,7 +1529,6 @@
 		window.addEventListener('keydown', keys);
 		return () => {
 			unmountTools();
-			loop.stop();
 			clearTimeout(toastTimer);
 			window.removeEventListener('keydown', keys);
 		};
@@ -1568,6 +1569,7 @@
 		state={!running ? 'Paused' : metrics.service.phase === 'offline' ? 'Offline' : newGrad ? 'Live traffic' : 'Simulating'}
 		objective={tutorial ? '' : currentScenario?.winCondition ?? ''}
 		measure={tutorial ? watchTutorialMeasurement : watchMeasurement} resumeAfterMeasure
+		{live} clock={pace} measureClock={() => measuring?.now}
 		measureDisabled={tutorial && !tutorialCanMeasure || !cacheMeasureAllowed}
 		measureHint={tutorial ? 'Measure on-time reads and author freshness after wiring the service' : 'Deploy this design to production and measure it against the same 30-second traffic surge'}
 		measureContext={workshop ? 'Workshop benchmark' : tutorial ? 'Tutorial measurement' : 'Production deploy'}

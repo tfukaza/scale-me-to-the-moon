@@ -2,8 +2,18 @@ import type { Mission } from './runtime';
 import type { MeasureSample, RunEvent } from '../measure/run';
 
 const faultActions = new Set(['failure', 'fail-writer', 'cut', 'cut-public', 'cut-replica', 'lose-output', 'lose-index', 'isolate', 'pause']);
-/** Dispatch stays with the scenario clock. Playback samples only actions that have occurred. */
-export function* campaignFrames(mission: Mission, run: ReturnType<Mission['start']>, replayBoundary?: number): Generator<MeasureSample, void> {
+/** A sample of a campaign measurement. `metrics` is set where the journal read the run's meters. */
+export interface CampaignSample extends MeasureSample {
+	metrics?: Readonly<Record<string, number>>;
+}
+
+/**
+ * The journal of a campaign measurement: one sample per interval of the run, so the host loop can advance the run
+ * exactly as far as the playhead. Scheduled actions and the run's own events are reported in the interval they
+ * happen in. The slower readings (status rows, changed meters, targets crossed) are taken at about ninety evenly
+ * spaced points of the run, whatever the playback speed. Dispatch stays with the scenario clock.
+ */
+export function* campaignFrames(mission: Mission, run: ReturnType<Mission['start']>, replayBoundary?: number): Generator<CampaignSample, void> {
 	const actions = mission.events ?? [];
 	let cursor = 0;
 	let previous = run.snapshot();
@@ -11,20 +21,24 @@ export function* campaignFrames(mission: Mission, run: ReturnType<Mission['start
 	let nextSample = 0;
 	let lastStatus = new Map<string, string | undefined>();
 	const total = run.duration / 1000;
-	const batch = Math.max(1, Math.ceil(run.duration / run.interval / 90));
+	const every = Math.max(1, Math.ceil(run.duration / run.interval / 90));
+	let sinceReading = 0;
 	while (!run.done) {
 		const start = run.time;
 		const events: RunEvent[] = [];
-		for (let n = 0; n < batch && !run.done; n++) {
-			run.step();
-			while (cursor < actions.length && actions[cursor].at < run.time) {
-				const { at, action } = actions[cursor++];
-				events.push({ at: at / 1000, kind: faultActions.has(action) ? 'device' : 'traffic',
-					label: 'Scheduled ' + action.replaceAll('-', ' '), critical: faultActions.has(action) });
-			}
-			events.push(...run.events());
-			if (run.time === replayBoundary) break;
+		run.step();
+		while (cursor < actions.length && actions[cursor].at < run.time) {
+			const { at, action } = actions[cursor++];
+			events.push({ at: at / 1000, kind: faultActions.has(action) ? 'device' : 'traffic',
+				label: 'Scheduled ' + action.replaceAll('-', ' '), critical: faultActions.has(action) });
 		}
+		events.push(...run.events());
+		const sample: CampaignSample = { elapsed: run.time / 1000, total, stepSeconds: (run.time - start) / 1000, stage: mission.title, events };
+		if (++sinceReading < every && !run.done && run.time !== replayBoundary) {
+			yield sample;
+			continue;
+		}
+		sinceReading = 0;
 		const time = run.time / 1000;
 		const nextStatus = new Map<string, string | undefined>();
 		for (const row of run.visuals() ?? []) {
@@ -54,6 +68,7 @@ export function* campaignFrames(mission: Mission, run: ReturnType<Mission['start
 			}
 		}
 		previous = metrics;
-		yield { elapsed: time, total, stepSeconds: (run.time - start) / 1000, stage: mission.title, events };
+		sample.metrics = metrics;
+		yield sample;
 	}
 }

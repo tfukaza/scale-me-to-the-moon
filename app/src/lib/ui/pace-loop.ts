@@ -12,8 +12,15 @@ export interface PacedModel {
 	advance(target: number): number;
 	/** Tells the UI the model changed. Called at most every `uiIntervalMs`. */
 	changed(): void;
-	/** Overrides the playhead, e.g. while a measurement drives the model at its own pace. */
-	follow?(): number | undefined;
+}
+
+/**
+ * What a page hands the game shell so its floor plays on the shell's loop. The shell supplies the speed, and
+ * plays a measurement on the same loop and clock in place of the live model while one runs.
+ */
+export interface LiveModel extends Omit<PacedModel, 'speed'> {
+	/** The simulated ms the live model has reached. The playhead returns here when a measurement ends. */
+	now(): number;
 }
 
 /** How often panels re-read the model. The floor itself redraws every frame from the traffic record. */
@@ -29,13 +36,7 @@ export function startPaceLoop(model: PacedModel, clock = new PaceClock()) {
 		raf = requestAnimationFrame(frame);
 		const dt = last ? now - last : 0;
 		last = now;
-		const followed = model.follow?.();
-		if (followed !== undefined) {
-			if (followed !== clock.playhead) {
-				clock.jump(followed);
-				dirty = true;
-			}
-		} else if (model.active()) {
+		if (model.active()) {
 			const target = clock.advance(dt, model.pace(), model.speed(), trafficAhead(model.traffic(), clock.playhead));
 			const reached = model.advance(target);
 			clock.hold(reached);

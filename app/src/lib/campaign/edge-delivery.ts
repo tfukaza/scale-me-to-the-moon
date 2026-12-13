@@ -233,11 +233,13 @@ export function festivalDelivery(settings: Settings, board?: Board): SimulationC
 		roles: regions.map(region => region.name + ' viewer'),
 		practice(role, count) {
 			const region = regions.findIndex(candidate => role === candidate.name + ' viewer');
-			// The first scheduled viewer asks at 0. The probes ask just after and are read once they have their replies.
-			sim.advanceTo(1);
+			// The first scheduled viewer asks at 0. The probes ask just after, or now on a floor that is already
+			// playing, and are read once they have their replies.
+			const asked = Math.max(1, sim.now);
+			sim.advanceTo(asked);
 			const first = sim.deliveries.length;
-			for (let i = 0; i < count; i++) sim.request(1, 0, region);
-			for (let until = 300; until <= 1000; until += 100) {
+			for (let i = 0; i < count; i++) sim.request(asked, 0, region);
+			for (let until = asked + 299; until <= asked + 999; until += 100) {
 				sim.advanceTo(until);
 				if (sim.deliveries.length >= first + count && sim.deliveries.slice(first).every(delivery => delivery.ms !== undefined)) break;
 			}

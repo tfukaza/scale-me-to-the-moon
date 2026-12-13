@@ -4,10 +4,9 @@
 	import PixelIcon from '$lib/factory/PixelIcon.svelte';
 	import type { BenchmarkFrame } from '$lib/factory/scorecard';
 	import type { MeasureMarker, MeasureSample, RunEvent } from './run';
-	import { defaultMeasurePace, measureSpeeds, type Pace } from './playback';
 
 	let { dialog = $bindable(), title, subtitle = 'Live benchmark', frame, events, markers, critical, error,
-		pace, changePace, cancel, finish, speeds = measureSpeeds }: {
+		paused, togglePause, speed, setSpeed, cancel, finish, speeds }: {
 		dialog?: HTMLDialogElement;
 		title: string;
 		subtitle?: string;
@@ -16,15 +15,15 @@
 		markers: readonly MeasureMarker[];
 		critical: boolean;
 		error?: string;
-		pace: Pace;
-		changePace: (pace: Pace) => void;
+		paused: boolean;
+		togglePause: () => void;
+		/** The speed the measurement plays at: one of the level's own speeds, the same ladder as live play. */
+		speed: number;
+		setSpeed: (speed: number) => void;
 		cancel: () => void;
 		finish: () => void;
-		speeds?: readonly number[];
+		speeds: readonly number[];
 	} = $props();
-	// Resume at the speed the player last chose.
-	let resumeSpeed = $state(defaultMeasurePace);
-	$effect(() => { if (typeof pace === 'number') resumeSpeed = pace; });
 </script>
 
 <GameWindow bind:dialog {title} {subtitle} icon="FastForward" position="corner" tone="live"
@@ -34,13 +33,12 @@
 	<!-- The live event log is hidden for now: the progress and goal readout is enough while a run plays. -->
 	{#if frame}<BenchmarkReadout frame={{ ...frame, goals: frame.goals ?? [] }} {markers}></BenchmarkReadout>{/if}
 	{#snippet footer()}
-		<button class="secondary" disabled={!!error} aria-label={pace === 'Paused' ? 'Resume measurement' : 'Pause measurement'}
-			onclick={() => changePace(pace === 'Paused' ? resumeSpeed : 'Paused')}>
-			<PixelIcon name={pace === 'Paused' ? 'Play' : 'Pause'} size={12} /> {pace === 'Paused' ? 'Resume' : 'Pause'}</button>
+		<button class="secondary" disabled={!!error} aria-label={paused ? 'Resume measurement' : 'Pause measurement'} onclick={togglePause}>
+			<PixelIcon name={paused ? 'Play' : 'Pause'} size={12} /> {paused ? 'Resume' : 'Pause'}</button>
 		<div class="speeds" role="group" aria-label="Measurement speed">
 			{#each speeds as rate (rate)}
-				<button class="secondary" aria-label={rate + '× speed'} aria-pressed={pace === rate || (pace === 'Paused' && resumeSpeed === rate)}
-					disabled={!!error} onclick={() => changePace(rate)}>{rate}×</button>
+				<button class="secondary" aria-label={rate + '× speed'} aria-pressed={speed === rate}
+					disabled={!!error} onclick={() => setSpeed(rate)}>{rate}×</button>
 			{/each}
 		</div>
 		<button class="secondary" disabled={!!error} onclick={finish}>Finish now <PixelIcon name="ChevronRight" size={12} /></button>

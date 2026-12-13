@@ -22,13 +22,11 @@ describe('PaceClock', () => {
 		expect(clock.playhead).toBe(100);
 	});
 
-	it('holds at the model horizon and jumps when a measurement runs ahead', () => {
+	it('holds at the model horizon and restarts where it is reset to', () => {
 		const clock = new PaceClock();
 		clock.advance(50, 1, 1, true);
 		clock.hold(20);
 		expect([clock.previous, clock.playhead]).toEqual([0, 20]);
-		clock.jump(900);
-		expect([clock.previous, clock.playhead]).toEqual([20, 900]);
 		clock.reset(5);
 		expect([clock.previous, clock.playhead]).toEqual([5, 5]);
 	});

@@ -34,7 +34,7 @@
 	import { read, write, remove } from './progress';
 	import { score, type Tier } from './runtime';
 	import { PaceClock } from '../game/pace';
-	import { startPaceLoop } from '../ui/pace-loop';
+	import type { LiveModel } from '../ui/pace-loop';
 	import { installedMission, installedWorkloadVariant } from './workshop-run';
 	import { cacheWriteChoices, starterInstallation } from './workshop-design';
 	import { inspectorSettings, setInspectorField, resetSavedSetting, workshopTools } from './inspector-profiles';
@@ -489,14 +489,16 @@
 		coaching = undefined;
 		const doneBefore = doneObjectives();
 		try {
+			// The goal meters are read where the journal samples the run, not on every interval.
+			let live = goals(run.snapshot());
 			for (const sample of campaignFrames(contract, run, resume || undefined)) {
 				activeAt = run.time;
-				revision++;
 				if (run.time <= resume) {
 					recorder.record(sample);
 					continue;
 				}
-				yield { ...sample, goals: goals(run.snapshot()) };
+				if (sample.metrics) live = goals(sample.metrics);
+				yield { ...sample, goals: live };
 			}
 			const result = score(contract, run);
 			recorder.log.cases[0].passed = result.passed;
@@ -600,31 +602,30 @@
 			if (activeAt) write(runKey, JSON.stringify({ version: measurementVersion, design: JSON.stringify(board), time: activeAt }));
 		}
 		window.addEventListener('pagehide', saveBoundary);
-		const loop = startPaceLoop({
-			active: () => running && !measuring && !!practice,
-			pace: () => practice?.pace ?? 1,
-			speed: () => speed,
-			traffic: () => practice?.floor()?.traffic,
-			follow: () => (measuring ? practice?.time : undefined),
-			advance(target) {
-				let run = practice!;
-				// Replay from the start once the floor has shown the end of the run.
-				if (run.done && pace.playhead >= run.time) {
-					run = practice = mission.start({}, 7143);
-					pace.reset(0);
-					return 0;
-				}
-				while (!run.done && run.time < target) run.step();
-				return run.time;
-			},
-			changed: () => revision++,
-		}, pace);
 		return () => {
 			saveBoundary();
-			loop.stop();
 			window.removeEventListener('pagehide', saveBoundary);
 		};
 	});
+	/** The floor between measurements. The shell's loop plays it, and plays a measurement in its place on the same clock. */
+	const live: LiveModel = {
+		active: () => running && !measuring && !!practice,
+		pace: () => practice?.pace ?? 1,
+		traffic: () => practice?.floor()?.traffic,
+		now: () => practice?.time ?? 0,
+		advance(target) {
+			let run = practice!;
+			// Replay from the start once the floor has shown the end of the run.
+			if (run.done && pace.playhead >= run.time) {
+				run = practice = mission.start({}, 7143);
+				pace.reset(0);
+				return 0;
+			}
+			while (!run.done && run.time < target) run.step();
+			return run.time;
+		},
+		changed: () => revision++,
+	};
 	const goalIndex = $derived(chapter.workloads.indexOf(id) + 1);
 	const goalNumber = $derived('Goal ' + goalIndex + ' of ' + chapter.workloads.length);
 	const goalSubtitle = $derived(chapter.workloads.length === 1 ? tier :
@@ -656,6 +657,9 @@
 		notification={notice}
 		controls="Place equipment, connect its ports, and inspect a machine to change its policies. Measure to check the customer promises."
 		{measure}
+		{live}
+		clock={pace}
+		measureClock={() => practice?.time}
 		measureDisabled={!ready}
 		onMeasureStart={close}
 		onMenuOpen={close}

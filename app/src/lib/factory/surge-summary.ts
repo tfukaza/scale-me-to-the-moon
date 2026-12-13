@@ -73,7 +73,7 @@ export function* benchmarkFactory(design: Board, offer: Offer, seed: number, fau
 		const factory = step.value;
 		const elapsed = factory.surges.last ? surgeLength : Math.max(0, factory.time - (factory.surges.start ?? factory.time));
 		const goals = liveSurgeGoals(factory, cost);
-		const frame: BenchmarkFrame = { stage: elapsed ? 'Peak traffic' : 'Traffic warming up', elapsed, clockAt: factory.time, total: surgeLength, holdMs: 9000 / (surgeLength + 5), goals,
+		const frame: BenchmarkFrame = { stage: elapsed ? 'Peak traffic' : 'Traffic warming up', elapsed, clockAt: factory.time, total: surgeLength, goals,
 			events: factory.measureEvents };
 		yield { factory, frame };
 		step = trial.next();

@@ -25,7 +25,6 @@ export interface BenchmarkFrame extends MeasureSample {
 	total: number;
 	goals: readonly ScoreGoal[];
 	unit?: 'cases';
-	holdMs?: number;
 }
 
 export function goalReading(id: string, label: string, actual: number | null, target: number,

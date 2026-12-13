@@ -30,12 +30,10 @@ export interface MeasureSample {
 	events?: readonly RunEvent[];
 	caseLog?: CaseLog;
 	unit?: 'cases';
-	/** Seconds simulated between consecutive samples. */
+	/** Seconds simulated between consecutive samples. Playback starts its playhead this far before the first one. */
 	stepSeconds?: number;
 	/** Clock for journal entries when a progress bar measures only a scoring window. */
 	clockAt?: number;
-	/** Legacy fast-playback hint. Playback now paces by real time divided by the chosen speed. */
-	holdMs?: number;
 }
 export interface MeasureMarker {
 	at: number;
