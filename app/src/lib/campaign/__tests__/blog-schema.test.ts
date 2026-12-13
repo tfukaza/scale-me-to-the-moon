@@ -117,6 +117,46 @@ describe('blog schema chapters', () => {
 	});
 });
 
+describe('the shared database queue', () => {
+	const design = { layout: tables, indexed: false, waitForCopies: false };
+	const everyStep = (trial: ReturnType<typeof blogSimulation>, until: number) => {
+		for (let time = 0; time < until; time += blogInterval) trial.step(time);
+	};
+
+	it('takes operations in arrival order and reads each one’s cost as the database starts on it', () => {
+		// One author page arrives at 603 ms, while the publish that arrived at 600 ms is still being written.
+		const trial = blogSimulation(design, { costs: blogJobCosts, seed: 7143, demand: {
+			openingPosts: 3, authorForPost: () => 1, readerCount: 1, readerTime: () => 603, authorPageEvery: 1, publishes: 1, verifyAt: 950,
+		} });
+		everyStep(trial, 1000);
+		const row = trial.evidence?.()[0].rows.find(cells => cells[0].startsWith('Author page')) ?? [];
+		// It starts when the publish ends at 606 ms and scans four posts, the new one included: 3 × (4 + 1) ms.
+		expect(row.slice(1, 4)).toEqual(['603 → 621', 'posts · scan and sort', '4']);
+		expect(trial.metrics()['Published posts verified']).toBe(1);
+	});
+
+	it('counts work that ends on an interval mark in the interval that ends there, and an arrival on the mark in the next', () => {
+		const trial = blogSimulation(design, { costs: blogJobCosts, seed: 7143, demand: {
+			openingPosts: 12, authorForPost: () => 1, readerCount: 2, readerTime: reader => reader ? 50 : 44, authorPageEvery: 99, publishes: 1, verifyAt: 950,
+		} });
+		trial.step(0);
+		// The page asked for at 44 ms takes 6 ms and is delivered at 50 ms exactly. The reader arriving at 50 ms has not been seen.
+		expect(trial.metrics()).toMatchObject({ 'Post pages offered': 1, 'Post pages missing': 0 });
+		trial.step(blogInterval);
+		expect(trial.metrics()).toMatchObject({ 'Post pages offered': 2, 'Post pages missing': 0 });
+	});
+
+	it('gives the same result whatever the size of the steps', () => {
+		const workload = { demand: blogWorkloads['Read surge'], costs: blogJobCosts, seed: 7143 };
+		const fine = blogSimulation(design, workload), coarse = blogSimulation(design, workload);
+		everyStep(fine, 4000);
+		for (let time = 0; time < 4000; time += 1000) coarse.step(time + 1000 - blogInterval);
+		expect(coarse.metrics()).toEqual(fine.metrics());
+		expect(coarse.evidence?.()).toEqual(fine.evidence?.());
+		expect(fine.evidence?.()[0].rows.length).toBeGreaterThan(0);
+	});
+});
+
 describe('existing database lesson evidence', () => {
 	it('shows only the requested after-ack probe, even when later requests use the same short code', () => {
 		for (const [family, correct] of [['Key-value', 0], ['Indexed SQL', 1]] as const) {

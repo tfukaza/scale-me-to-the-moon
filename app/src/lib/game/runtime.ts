@@ -5,9 +5,6 @@ const defaultSpeeds: readonly number[] = [1, 2, 4];
 import { createWorld, type SimulationWorld } from './world';
 import { Engine } from './engine/engine';
 
-/** Scale between the animated storage clock and reported latency. */
-export const DISPLAY_TIME_SCALE = 100;
-
 type IntervalEvent = { phase: 'start' | 'end'; delta: number };
 type IntervalSystem = (time: number, delta: number) => void;
 

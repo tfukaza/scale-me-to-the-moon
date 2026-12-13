@@ -18,7 +18,7 @@
 			"Author pages missing": 0,
 			"Author pages records examined per reply": 4.75
 		},
-		"digest": "2369408d224d39c7"
+		"digest": "ecfdc1402366796f"
 	},
 	"three-tier-blog | - | starter | 4919": {
 		"passed": false,
@@ -39,7 +39,7 @@
 			"Author pages missing": 0,
 			"Author pages records examined per reply": 4.75
 		},
-		"digest": "2369408d224d39c7"
+		"digest": "ecfdc1402366796f"
 	},
 	"three-tier-blog | - | solved | 7143": {
 		"passed": true,
@@ -60,7 +60,7 @@
 			"Author pages missing": 0,
 			"Author pages records examined per reply": 37.5
 		},
-		"digest": "9bec8be2a531d755"
+		"digest": "46ccd65574d3e1ae"
 	},
 	"three-tier-blog | - | solved | 4919": {
 		"passed": true,
@@ -81,7 +81,7 @@
 			"Author pages missing": 0,
 			"Author pages records examined per reply": 37.5
 		},
-		"digest": "9bec8be2a531d755"
+		"digest": "46ccd65574d3e1ae"
 	},
 	"blog-schema-design | Browse | starter | 7143": {
 		"passed": false,
@@ -102,7 +102,7 @@
 			"Author pages missing": 7,
 			"Author pages records examined per reply": 120.66666666666667
 		},
-		"digest": "f6394dce6a7fd30b"
+		"digest": "314de33cdff0e9a5"
 	},
 	"blog-schema-design | Browse | starter | 4919": {
 		"passed": false,
@@ -123,7 +123,7 @@
 			"Author pages missing": 7,
 			"Author pages records examined per reply": 120.66666666666667
 		},
-		"digest": "f6394dce6a7fd30b"
+		"digest": "314de33cdff0e9a5"
 	},
 	"blog-schema-design | Browse | solved | 7143": {
 		"passed": true,
@@ -144,7 +144,7 @@
 			"Author pages missing": 0,
 			"Author pages records examined per reply": 5
 		},
-		"digest": "7dc65754043226df"
+		"digest": "16a9bb3589052de7"
 	},
 	"blog-schema-design | Browse | solved | 4919": {
 		"passed": true,
@@ -165,7 +165,7 @@
 			"Author pages missing": 0,
 			"Author pages records examined per reply": 5
 		},
-		"digest": "7dc65754043226df"
+		"digest": "16a9bb3589052de7"
 	},
 	"blog-schema-design | Read surge | starter | 7143": {
 		"passed": false,
@@ -186,7 +186,7 @@
 			"Author pages missing": 6,
 			"Author pages records examined per reply": 120
 		},
-		"digest": "e94857c15a7f3659"
+		"digest": "dc17d882734d66bf"
 	},
 	"blog-schema-design | Read surge | starter | 4919": {
 		"passed": false,
@@ -207,7 +207,7 @@
 			"Author pages missing": 6,
 			"Author pages records examined per reply": 120
 		},
-		"digest": "e94857c15a7f3659"
+		"digest": "dc17d882734d66bf"
 	},
 	"blog-schema-design | Read surge | solved | 7143": {
 		"passed": true,
@@ -228,7 +228,7 @@
 			"Author pages missing": 0,
 			"Author pages records examined per reply": 5
 		},
-		"digest": "bf2f5bd83d78f0e6"
+		"digest": "9843f5073b70ec77"
 	},
 	"blog-schema-design | Read surge | solved | 4919": {
 		"passed": true,
@@ -249,7 +249,7 @@
 			"Author pages missing": 0,
 			"Author pages records examined per reply": 5
 		},
-		"digest": "bf2f5bd83d78f0e6"
+		"digest": "9843f5073b70ec77"
 	},
 	"blog-schema-design | Small blog import | starter | 7143": {
 		"passed": true,
@@ -270,7 +270,7 @@
 			"Author pages missing": 0,
 			"Author pages records examined per reply": 37.5
 		},
-		"digest": "9bec8be2a531d755"
+		"digest": "46ccd65574d3e1ae"
 	},
 	"blog-schema-design | Small blog import | starter | 4919": {
 		"passed": true,
@@ -291,7 +291,7 @@
 			"Author pages missing": 0,
 			"Author pages records examined per reply": 37.5
 		},
-		"digest": "9bec8be2a531d755"
+		"digest": "46ccd65574d3e1ae"
 	},
 	"blog-schema-design | Small blog import | solved | 7143": {
 		"passed": false,
@@ -312,7 +312,7 @@
 			"Author pages missing": 0,
 			"Author pages records examined per reply": 4.75
 		},
-		"digest": "98514f750949533b"
+		"digest": "2519a8c46626993b"
 	},
 	"blog-schema-design | Small blog import | solved | 4919": {
 		"passed": false,
@@ -333,7 +333,7 @@
 			"Author pages missing": 0,
 			"Author pages records examined per reply": 4.75
 		},
-		"digest": "98514f750949533b"
+		"digest": "2519a8c46626993b"
 	},
 	"blog-author-rename | - | starter | 7143": {
 		"passed": false,
@@ -358,7 +358,7 @@
 			"Writes per rename": 74,
 			"Rename acknowledgement (ms)": 3
 		},
-		"digest": "3f346ce4b4d7109d"
+		"digest": "a47689b456cd84e5"
 	},
 	"blog-author-rename | - | starter | 4919": {
 		"passed": false,
@@ -383,7 +383,7 @@
 			"Writes per rename": 74,
 			"Rename acknowledgement (ms)": 3
 		},
-		"digest": "3f346ce4b4d7109d"
+		"digest": "a47689b456cd84e5"
 	},
 	"blog-author-rename | - | solved | 7143": {
 		"passed": true,
@@ -408,7 +408,7 @@
 			"Writes per rename": 1,
 			"Rename acknowledgement (ms)": 3
 		},
-		"digest": "66679fd240c730af"
+		"digest": "4c3000c66473b25a"
 	},
 	"blog-author-rename | - | solved | 4919": {
 		"passed": true,
@@ -433,7 +433,7 @@
 			"Writes per rename": 1,
 			"Rename acknowledgement (ms)": 3
 		},
-		"digest": "66679fd240c730af"
+		"digest": "4c3000c66473b25a"
 	},
 	"transit-alerts | - | starter | 7143": {
 		"passed": false,

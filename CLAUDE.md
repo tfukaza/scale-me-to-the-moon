@@ -120,9 +120,9 @@ if (!this.writtenKeysSet.has(key)) {
 5. **sourceEdgeId confusion.** `meta.sourceEdgeId` is set when a packet enters a node's processing queue. It's the edge the packet arrived on. For passthrough nodes, the response should NOT go back on this edge — it should go to a *different* incoming edge. For database/cache/queue nodes, the response SHOULD go back on this edge.
 
 ### Game time
-- All game logic uses **inflated time** (1 game-ms ≈ 100 real-world ms) for visual clarity.
-- All **displayed values** are divided by `DISPLAY_TIME_SCALE = 100` to show realistic numbers.
-- Never show raw game-time to the player. Always scale for display.
+- The engine runs in **realistic simulated milliseconds**: a 4 ms hop is 4 ms in the model, in its metrics and on screen.
+- **Pace** (`app/src/lib/game/pace.ts`) decides how slowly those milliseconds play on the floor. Changing the pace or the speed never changes an outcome.
+- Show simulated time to the player as it is. There is no display scale to apply.
 
 ### Testing
 - Use **vitest** for unit tests.

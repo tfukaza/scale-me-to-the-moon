@@ -1,5 +1,8 @@
-import { createWorld, type SimulationWorld } from '../game/world';
-import { ServiceQueue } from '../game/service-queue';
+import { Engine } from '../game/engine/engine';
+import { Wakes } from '../game/engine/wakes';
+import { BrokerQueue, type Delivery } from '../game/resources/broker';
+import { WorkerSlots } from '../game/resources/workers';
+import { fifo } from '../game/work-queue';
 import type { RunEvidence, RunVisual, SimulationComponent } from '../game/runtime';
 import { blogJobCosts, blogProfiles, blogRename, blogWorkloads, type BlogRename, type BlogWorkProfile } from './blog-workloads';
 import type { Model } from './experiment';
@@ -18,7 +21,14 @@ type ReadKind = 'Post pages' | 'Author pages';
 type ReadSample = 'Post page' | 'Author page' | 'Published post' | 'Before acknowledgement' | 'After acknowledgement' | 'Stale post page' | 'Slow publish' | 'Late read';
 type Post = { id: number; author: number; title: string; publishedAt: number };
 type Profile = { author: number; name: string; version: number };
-type Job = () => { durationMs: number; complete: (end: number) => void };
+/** What an operation does: it reads what it needs as the database starts on it, and says how long it takes and what it leaves. */
+type Work = () => { durationMs: number; complete: (end: number) => void };
+/** One operation waiting for, or running on, the database. */
+interface Operation extends Delivery {
+	readonly work: Work;
+	/** What the operation leaves behind, known once the database has started on it. */
+	complete?: (end: number) => void;
+}
 interface BlogDesign {
 	readonly layout: Layout;
 	readonly indexed: boolean;
@@ -36,11 +46,17 @@ type BlogEvent =
 	| { kind: 'post'; id: number; sample?: ReadSample }
 	| { kind: 'publish'; post: Omit<Post, 'publishedAt'> }
 	| { kind: 'rename'; change: BlogRename }
-	| { kind: 'complete' };
+	| { kind: 'done' };
 
 class BlogSchemaTrial {
-	private readonly world: SimulationWorld<null, BlogEvent, null>;
-	private readonly queue: ServiceQueue<Job>;
+	private readonly engine: Engine<BlogEvent>;
+	/** Every read and write waits here for the one database, which takes them in arrival order. */
+	private readonly queue = new BrokerQueue<Operation>({ capacity: Infinity, policy: fifo, ack: 'commit', deliveries: Infinity });
+	private readonly database = new WorkerSlots<Operation, BrokerQueue<Operation>>();
+	private readonly finishes: Wakes;
+	private operations = 0;
+	/** True while a finished operation is leaving its result: what it adds waits its turn behind the line. */
+	private completing = false;
 
 	private dispatch(event: BlogEvent, at: number) {
 		switch (event.kind) {
@@ -48,8 +64,37 @@ class BlogSchemaTrial {
 			case 'post': return this.postPage(at, event.id, event.sample);
 			case 'publish': return this.publish(at, event.post);
 			case 'rename': return this.rename(at, event.change);
-			case 'complete': return this.queue.complete(at);
+			case 'done': return this.finish(at);
 		}
+	}
+
+	private enqueue(work: Work, at: number) {
+		const id = ++this.operations;
+		this.queue.admit({ id, kind: '', key: id, eligible: at, attempts: 0, state: 'waiting', work });
+		if (!this.completing) this.serve(at);
+	}
+
+	/** The database starts on the next operation in line if it is free. */
+	private serve(at: number) {
+		this.database.dispatch(at, () => true, operation => {
+			const { durationMs, complete } = operation.work();
+			if (!Number.isFinite(durationMs) || durationMs <= 0) throw new RangeError('Service duration must be positive and finite');
+			operation.complete = complete;
+			this.finishes.at(at + durationMs);
+			return durationMs;
+		});
+	}
+
+	/** The operation under way is done at `at`: it leaves its result, then the next one in line starts. */
+	private finish(at: number) {
+		this.finishes.begin(at);
+		this.completing = true;
+		this.database.finish(at, (operation, _slot, queue) => {
+			queue.settle(operation);
+			operation.complete?.(at);
+		});
+		this.completing = false;
+		this.serve(at);
 	}
 	private readonly posts = new Map<number, Post>();
 	private readonly profiles = new Map<number, Profile>([
@@ -73,39 +118,41 @@ class BlogSchemaTrial {
 	private indexWrites = 0;
 
 	constructor(private readonly design: BlogDesign, private readonly workload: BlogWorkProfile, probe?: { role: string; count: 1 | 5 }) {
-		this.world = createWorld<null, BlogEvent, null>({
-			initial: () => null,
-			handle: (_, event, world) => this.dispatch(event, world.timeMs),
-			view: () => null,
-		}, workload.seed);
-		this.queue = new ServiceQueue<Job>(job => job(), at => this.world.schedule(at, { kind: 'complete' }));
+		this.engine = new Engine<BlogEvent>({
+			open: () => undefined,
+			close() {},
+			handle: (at, event) => this.dispatch(event, at),
+		}, workload.seed, { intervalMs: blogInterval, durationMs: blogDuration * 1000 });
+		// Work that ends at a moment belongs to the interval that ends there.
+		this.finishes = new Wakes(at => this.engine.schedule(at, { kind: 'done' }, 'boundary'));
+		this.database.add('database', [this.queue]);
 		const { demand, rename } = workload;
 		for (let id = 1; id <= demand.openingPosts; id++) {
 			const author = demand.authorForPost(id);
 			this.insert({ id, author, title: 'Post ' + id, publishedAt: id - demand.openingPosts - 1 }, this.profiles.get(author)!);
 		}
 		if (probe) {
-			for (let i = 0; i < probe.count; i++) this.world.schedule(0, probe.role === 'Author' ?
+			for (let i = 0; i < probe.count; i++) this.engine.schedule(0, probe.role === 'Author' ?
 				{kind:'publish', post: { ...publishedPost, id:publishedPost.id + i }} : {kind:'post', id:1 + i});
 			return;
 		}
 		for (let i = 0; i < demand.readerCount; i++) {
-			const id = 1 + Math.floor(this.world.random() * demand.openingPosts);
+			const id = 1 + Math.floor(this.engine.random() * demand.openingPosts);
 			const author = rename?.author ?? 1 + i % 3;
-			this.world.schedule(demand.readerTime(i), i % demand.authorPageEvery === demand.authorPageEvery - 1 ? { kind: 'author', author }
+			this.engine.schedule(demand.readerTime(i), i % demand.authorPageEvery === demand.authorPageEvery - 1 ? { kind: 'author', author }
 				: { kind: 'post', id: rename && i % 2 === 0 ? rename.post : id });
 		}
-		this.world.schedule(600, { kind: 'publish', post: publishedPost });
+		this.engine.schedule(600, { kind: 'publish', post: publishedPost });
 		for (let i = 1; i < demand.publishes; i++) {
 			const at = 600 + i;
 			const post = { id: publishedPost.id + i, author: 1 + i % 3, title: 'Imported post ' + i };
-			this.world.schedule(at, { kind: 'publish', post });
+			this.engine.schedule(at, { kind: 'publish', post });
 		}
-		this.world.schedule(demand.verifyAt, { kind: 'post', id: publishedPost.id, sample: 'Published post' });
+		this.engine.schedule(demand.verifyAt, { kind: 'post', id: publishedPost.id, sample: 'Published post' });
 		if (rename) {
-			this.world.schedule(rename.at, { kind: 'rename', change: rename });
+			this.engine.schedule(rename.at, { kind: 'rename', change: rename });
 			rename.readsAt.forEach((at, index) => {
-				this.world.schedule(at, { kind: 'post', id: rename.post, sample: index === 0 ? 'Before acknowledgement' : undefined });
+				this.engine.schedule(at, { kind: 'post', id: rename.post, sample: index === 0 ? 'Before acknowledgement' : undefined });
 			});
 		}
 	}
@@ -124,7 +171,7 @@ class BlogSchemaTrial {
 
 	private publish(at: number, post: Omit<Post, 'publishedAt'>) {
 		this.publishesOffered++;
-		this.queue.enqueue(() => {
+		this.enqueue(() => {
 			const profile = this.profiles.get(post.author);
 			return { durationMs: this.workload.costs.publish(this.design.indexed), complete: end => {
 				// PostgreSQL enforces the author reference. The document layouts check it in the app.
@@ -146,7 +193,7 @@ class BlogSchemaTrial {
 
 	private rename(at: number, change: BlogRename) {
 		this.renameEvents.push(['Rename requested', String(at), 'Profiles edits Ada’s display name']);
-		this.queue.enqueue(() => ({ durationMs: this.workload.costs.rename, complete: end => {
+		this.enqueue(() => ({ durationMs: this.workload.costs.rename, complete: end => {
 			const updated = { author: change.author, name: change.name, version: this.profiles.get(change.author)!.version + 1 };
 			this.profiles.set(updated.author, updated);
 			this.renameWrites++;
@@ -168,7 +215,7 @@ class BlogSchemaTrial {
 	}
 
 	private copyNext(at: number, ids: readonly number[], index: number, profile: Profile) {
-		this.queue.enqueue(() => ({ durationMs: this.workload.costs.copyName, complete: end => {
+		this.enqueue(() => ({ durationMs: this.workload.costs.copyName, complete: end => {
 			this.embeddedProfiles.set(ids[index], profile);
 			this.renameWrites++;
 			this.copiesPending--;
@@ -185,7 +232,7 @@ class BlogSchemaTrial {
 		const expected = author === undefined ? undefined : this.acknowledged.get(author);
 		const read = this.reads['Post pages'];
 		read.offered++;
-		this.queue.enqueue(() => {
+		this.enqueue(() => {
 			const post = this.posts.get(id);
 			const profile = this.embedded ? this.embeddedProfiles.get(id) : post && this.profiles.get(post.author);
 			const examined = 1 + Number(!!post && !this.embedded);
@@ -216,7 +263,7 @@ class BlogSchemaTrial {
 	private authorPage(at: number, author: number) {
 		const read = this.reads['Author pages'];
 		read.offered++;
-		this.queue.enqueue(() => {
+		this.enqueue(() => {
 			// Grade the index against an independent scan in publication order. Only charge the actual query plan.
 			const matching: Post[] = [];
 			for (const post of this.posts.values()) if (post.author === author) matching.push(post);
@@ -249,7 +296,9 @@ class BlogSchemaTrial {
 		if (replace || !this.samples.has(key)) this.samples.set(key, row);
 	}
 
-	step(time: number) { this.world.advanceTo(time + blogInterval); }
+	step(time: number) { this.engine.advanceTo(time + blogInterval); }
+	/** Plays the whole run. */
+	finishRun() { this.engine.advanceTo(blogDuration * 1000); }
 
 	metrics() {
 		const result: Record<string, number> = {
@@ -307,7 +356,7 @@ class BlogSchemaTrial {
 		const model = this.design.layout === blogLayouts[0] ? 'posts.author_id → authors.id'
 			: this.embedded ? 'posts.author holds a copy of the name' : 'posts.authorId → authors._id';
 		return [{ label: this.design.layout, detail: model },
-			{ label: 'Shared database queue', detail: this.queue.depth + ' operations queued or running' },
+			{ label: 'Shared database queue', detail: this.queue.jobs.length + ' operations queued or running' },
 			{ label: 'Publishing', detail: this.publishesOnTime + '/' + this.publishesOffered + ' publishes within 200 ms · ' + this.indexWrites + ' index writes' },
 			...(this.workload.rename ? [{ label: 'Author rename', detail: this.copiesPending ? this.copiesPending + ' copies to update'
 				: this.renameAckAt !== undefined ? 'Rename acknowledged'
@@ -319,7 +368,7 @@ export function blogSimulation(design: BlogDesign, workload: BlogWorkProfile): S
 	const trial = new BlogSchemaTrial(design, workload);
 	return { roles: ['Reader', 'Author'], practice: (role, count) => {
 		const test = new BlogSchemaTrial(design, workload, { role, count });
-		test.step(blogDuration * 1000);
+		test.finishRun();
 		const metrics = test.metrics();
 		return [(role === 'Author' ? metrics['Publishes within 200 ms (%)'] : metrics['Post pages correct and on time (%)']) + '% within 200 ms'];
 	}, step: time => trial.step(time), apply() {}, metrics: () => trial.metrics(), evidence: () => trial.evidence(), visuals: () => trial.visuals() };

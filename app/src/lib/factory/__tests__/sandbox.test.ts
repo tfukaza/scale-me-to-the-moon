@@ -244,7 +244,7 @@ describe('continuous sandbox', () => {
 		const before = live.state.product.users;
 		run(live, 60);
 		expect(live.state.product.users).toBeGreaterThan(before);
-	});
+	}, 20_000); // Twenty simulated minutes on three floors: about 2 s alone, several times that beside the whole suite.
 	it('keeps stock network and click settings isolated and bounds prolonged starvation', () => {
 		const sim = connectedSandbox(18);
 		sim.setIncidents(false);
