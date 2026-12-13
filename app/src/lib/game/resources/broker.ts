@@ -1,0 +1,105 @@
+import { canDispatch, WorkDispatcher, type DispatchPolicy } from '../work-queue';
+
+/** One piece of work as its queue sees it. Times are simulated ms. */
+export interface Delivery {
+	readonly id: number;
+	/** Its class, which a priority discipline prefers or holds back. */
+	readonly kind: string;
+	/** Work that shares a key is handed out one piece at a time, in order, when the queue orders by key. */
+	readonly key: string | number;
+	/** The earliest moment the queue may hand it out. */
+	eligible: number;
+	/** How many times a worker has taken it. */
+	attempts: number;
+	/** `done` once a worker has confirmed it, `lost` and `dead` when the queue gave up on it. */
+	state: 'waiting' | 'working' | 'done' | 'lost' | 'dead';
+}
+
+export interface BrokerRules {
+	/** How many deliveries may wait at once. */
+	readonly capacity: number;
+	readonly policy: DispatchPolicy;
+	/** When the queue lets go of a delivery: as a worker takes it, or once the worker confirms the work. */
+	readonly ack: 'handoff' | 'commit';
+	/** How many times one delivery is handed out before it is set aside as a dead letter. */
+	readonly deliveries: number;
+}
+
+/**
+ * A queue that holds work until a worker is free to take it: the held way to be served, where the choice of
+ * what runs next is made when a slot opens, not when the work arrives. Every queue of jobs in the game is one of
+ * these. Its rules are profile data: how much may wait, in what order it is handed out, when the queue lets go
+ * of a delivery and how often it retries one.
+ */
+export class BrokerQueue<J extends Delivery> {
+	/** Every delivery the queue has accepted, in arrival order. */
+	readonly jobs: J[] = [];
+	private readonly dispatcher = new WorkDispatcher();
+	private readonly inFlight = new Set<string | number>();
+
+	constructor(readonly rules: BrokerRules) {}
+
+	/** How many deliveries wait, counting those waiting out a retry delay. */
+	get depth() {
+		let depth = 0;
+		for (const job of this.jobs) if (job.state === 'waiting') depth++;
+		return depth;
+	}
+
+	/** Accepts `job` if a place is free. */
+	admit(job: J) {
+		if (this.depth >= this.rules.capacity) return false;
+		job.state = 'waiting';
+		this.jobs.push(job);
+		return true;
+	}
+
+	/** Hands out the next delivery that is due and that `accepts` allows, by the queue's discipline and ordering. */
+	take(at: number, accepts?: (job: J) => boolean): J | undefined {
+		const { policy } = this.rules;
+		this.inFlight.clear();
+		for (const job of this.jobs) if (job.state === 'working') this.inFlight.add(job.key);
+		const job = this.dispatcher.take(this.jobs, policy,
+			job => job.state === 'waiting' && job.eligible <= at && (!accepts || accepts(job)) &&
+				canDispatch(policy.ordering, job.key, this.inFlight),
+			job => job.kind,
+			// Work that has not finished holds its key's place in line, running or not.
+			job => job.state === 'waiting' || job.state === 'working' ? job.key : undefined);
+		if (!job) return;
+		job.attempts++;
+		job.state = 'working';
+		return job;
+	}
+
+	/**
+	 * The queue pushes each due delivery, oldest first, to a consumer: `find` names one that is free for it, or
+	 * none, and `deliver` is told once the delivery is on its way. Used where the queue chooses the consumer.
+	 */
+	push<C>(at: number, find: (job: J) => C | undefined, deliver: (job: J, consumer: C) => void) {
+		for (const job of this.jobs) {
+			if (job.state !== 'waiting' || job.eligible > at) continue;
+			const consumer = find(job);
+			if (consumer === undefined) continue;
+			job.attempts++;
+			job.state = 'working';
+			deliver(job, consumer);
+		}
+	}
+
+	/** The worker confirmed the delivery, whatever became of the work. */
+	settle(job: J) {
+		job.state = 'done';
+	}
+
+	/**
+	 * The attempt ended without a confirmation. A queue that let go at handoff has lost the delivery; one that
+	 * waits for confirmation hands it out again from `retryAt`, until it is out of attempts.
+	 */
+	fail(job: J, retryAt: number): 'retry' | 'lost' | 'dead' {
+		if (this.rules.ack === 'handoff') return job.state = 'lost';
+		if (job.attempts >= this.rules.deliveries) return job.state = 'dead';
+		job.state = 'waiting';
+		job.eligible = retryAt;
+		return 'retry';
+	}
+}

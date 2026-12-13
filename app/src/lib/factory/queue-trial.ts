@@ -1,6 +1,7 @@
 import { canDispatch, fifo, WorkDispatcher, type DispatchPolicy } from '../game/work-queue';
 import { IntervalSystems, type RunVisual } from '../game/runtime';
-import { ActivityLog } from './activity-history';
+import { Log } from '../game/resources/log';
+import type { Activity } from './activity-history';
 import { describeQueueDesign, queueContracts, queueScoreStage, type QueueDesign } from './queue-contracts';
 import { countMetric, goalReading, timingMetrics, type Scorecard } from './scorecard';
 
@@ -53,7 +54,7 @@ export class QueueTrial {
 	readonly design: Readonly<QueueDesign>;
 	private readonly jobs = new Map<number, Job>();
 	private readonly workers: (Attempt | null)[];
-	private readonly log?: ActivityLog;
+	private readonly log?: Log<Activity>;
 	private readonly reserved = new Set<number>();
 	private readonly readerCounts = { history: 0, analytics: 0 };
 	private readonly depthHistory: number[] = [];
@@ -83,7 +84,7 @@ export class QueueTrial {
 			{ length: design.connectedWorkers ?? (design.stage === 'upload' ? design.workers : 2) }, () => null,
 		);
 		if (design.stage === 'audit' && design.storage !== 'queue')
-			this.log = new ActivityLog(design.storage === 'short' ? 8 : 20);
+			this.log = new Log<Activity>(design.storage === 'short' ? 8 : 20);
 	}
 
 	get done() {
@@ -337,7 +338,7 @@ export class QueueTrial {
 				const partition = i % 2;
 				const job = this.offer('event', 'Activity event ' + (this.jobs.size + 1));
 				if (this.log) {
-					this.log.append({ id: job.id, user: partition, at: now });
+					this.log.append({ id: job.id, user: partition, at: now }, partition);
 					job.status = 'retained';
 					this.trace(job, 'Appended to partition ' + (partition + 1));
 				} else this.trace(job, 'Stored in shared queue');

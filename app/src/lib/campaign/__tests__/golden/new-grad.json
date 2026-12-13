@@ -826,7 +826,7 @@
 			"Jobs finished": 0,
 			"Worker utilization (%)": 28
 		},
-		"digest": "b272187ed134d203"
+		"digest": "9eba5e6213b1cace"
 	},
 	"private-render | - | starter | 4919": {
 		"passed": false,
@@ -837,7 +837,7 @@
 			"Jobs finished": 0,
 			"Worker utilization (%)": 28
 		},
-		"digest": "b272187ed134d203"
+		"digest": "9eba5e6213b1cace"
 	},
 	"private-render | - | solved | 7143": {
 		"passed": true,
@@ -848,7 +848,7 @@
 			"Jobs finished": 1,
 			"Worker utilization (%)": 28
 		},
-		"digest": "9883fb4bcc1ecc84"
+		"digest": "0fc703b3db63f14a"
 	},
 	"private-render | - | solved | 4919": {
 		"passed": true,
@@ -859,7 +859,7 @@
 			"Jobs finished": 1,
 			"Worker utilization (%)": 28
 		},
-		"digest": "9883fb4bcc1ecc84"
+		"digest": "0fc703b3db63f14a"
 	},
 	"last-seat-expiry | - | starter | 7143": {
 		"passed": false,

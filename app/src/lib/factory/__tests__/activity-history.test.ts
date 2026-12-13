@@ -1,22 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { ActivityLog, ActivityTrial, HistoryStore } from '../activity-history';
+import { ActivityTrial, HistoryStore } from '../activity-history';
 import { advanceSeconds } from '../clock';
 
 describe('retained activity log', () => {
-	it('tracks independent offsets, retains consumed events for replay, and reports expired offsets', () => {
-		const log = new ActivityLog();
-		for (let id = 1; id <= 8; id++) log.append({ id, user: id % 2, at: 0 });
-		expect(log.consume('analytics', 8, () => true)).toBe(8);
-		expect(log.snapshot().groups.map(group => group.lag)).toEqual([8, 0]);
-		expect(log.snapshot().retained).toBe(8);
-		log.consume('history', 4, () => true);
-		log.replay('history');
-		expect(log.snapshot().groups.map(group => group.lag)).toEqual([8, 0]);
-		log.expire(20);
-		expect(log.consume('history', 8, () => true)).toBe(0);
-		expect(log.snapshot().groups[0]).toMatchObject({ skipped: 4, lag: 0 });
-	});
-
 	it('keeps acceptance and analytics moving while history waits, then deduplicates retained replay', () => {
 		const trial = new ActivityTrial({ pipeline: 'log', read: 'ONE', write: 'QUORUM', workers: 4 });
 		trial.pausedHistory = true;

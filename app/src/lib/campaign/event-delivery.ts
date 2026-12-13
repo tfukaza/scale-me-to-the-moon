@@ -1,5 +1,7 @@
-import { ActivityLog, type Activity, type ConsumerGroup } from '../factory/activity-history';
-import { messageHopMs, Traffic } from '../game/traffic';
+import type { Activity } from '../factory/activity-history';
+import { Engine } from '../game/engine/engine';
+import { Log, type ConsumerGroup } from '../game/resources/log';
+import { messageHopMs } from '../game/traffic';
 import type { SimulationComponent, Target } from './runtime';
 import { type Installation, type Installed } from './equipment';
 import { InstalledGraph } from './workshop-design';
@@ -75,13 +77,23 @@ export const streams: Record<string, StreamContract> = {
 	},
 };
 
+/** A consumer polls its broker this often and takes up to this many records per process each time. */
+const pollMs = 1000, recordsPerPoll = 4;
+type StreamEvent = { kind: 'publish'; id: number } | { kind: 'poll' };
+
+/**
+ * Updates published to a broker and read by the consumers wired to it. A publication is an event at its own
+ * moment; each consumer polls on its own cadence. A log keeps every record for its retention window and lets
+ * each consumer group read at its own offset; a queue hands each record to one consumer and forgets it.
+ */
 export class EventDelivery implements SimulationComponent<string> {
-	private readonly log?: ActivityLog;
+	private readonly log?: Log<Activity>;
 	private readonly broker?: Installed;
 	private readonly readers: { spec: Reader; node: Installed; seen: Set<number>; versions: Map<string, number> }[] = [];
 	private readonly pending: Activity[] = [];
+	private readonly engine: Engine<StreamEvent>;
 	/** Each update waiting in the broker, then each copy delivered to a consumer. */
-	readonly traffic = new Traffic();
+	get traffic() { return this.engine.traffic; }
 	private readonly trace: string[][] = [];
 	private readonly consumed = new Set<number>();
 	private writes = 0;
@@ -89,10 +101,15 @@ export class EventDelivery implements SimulationComponent<string> {
 		private readonly board: Installation,
 		private readonly contract: StreamContract,
 	) {
+		this.engine = new Engine<StreamEvent>({
+			open: () => undefined,
+			close: () => this.traffic.roll(),
+			handle: (at, event) => event.kind === 'publish' ? this.publish(at, event.id) : this.poll(at),
+		}, 7143, { intervalMs: pollMs });
 		const graph = new InstalledGraph(board);
 		this.broker = graph.receiver('log') ?? graph.receiver('queue');
 		if (!this.broker) return;
-		if (this.broker.tool === 'log') this.log = new ActivityLog(this.broker.settings.storage === '20 seconds' ? 20 : 8);
+		if (this.broker.tool === 'log') this.log = new Log<Activity>(this.broker.settings.storage === '20 seconds' ? 20 : 8);
 		for (const spec of contract.readers) {
 			const node = graph
 				.outputsOf(this.broker)
@@ -103,19 +120,25 @@ export class EventDelivery implements SimulationComponent<string> {
 				);
 			if (node) this.readers.push({ spec, node, seen: new Set(), versions: new Map() });
 		}
+		// A second's publications are in the broker before that second's poll.
+		for (const [id, update] of contract.updates.entries()) this.engine.schedule(update.second * 1000, { kind: 'publish', id });
+		this.engine.schedule(0, { kind: 'poll' });
 	}
 	apply() {}
 	step(ms: number) {
-		const t = ms / 1000;
+		this.engine.advanceTo(ms + pollMs);
+	}
+	private publish(at: number, id: number) {
+		const event = { id, user: 0, at: at / 1000 };
+		this.traffic.enqueue({ id: id + 1, kind: 'job', key: this.contract.updates[id].key }, this.broker!.id, at);
+		if (this.log) this.log.append(event, 0);
+		else this.pending.push(event);
+	}
+	/** Every connected consumer asks the broker for records. */
+	private poll(at: number) {
+		const t = at / 1000;
+		if (at + pollMs <= this.contract.end * 1000) this.engine.schedule(at + pollMs, { kind: 'poll' });
 		this.log?.expire(t);
-		for (const [id, u] of this.contract.updates.entries())
-			if (u.second === t && this.broker) {
-				const event = { id, user: 0, at: t };
-				this.traffic.enqueue({ id: id + 1, kind: 'job', key: u.key }, this.broker.id, ms);
-				if (this.log) this.log.append(event);
-				else this.pending.push(event);
-			}
-		this.traffic.advance(ms);
 		for (const r of this.readers) {
 			const outage = this.contract.interruption;
 			if (t < r.spec.joins || (outage && t >= outage.start && t < outage.end)) continue;
@@ -130,27 +153,27 @@ export class EventDelivery implements SimulationComponent<string> {
 				)
 					this.writes++;
 				r.versions.set(u.key, u.version);
-				this.traffic.dequeue(e.id + 1, ms);
+				this.traffic.dequeue(e.id + 1, at);
 				// Each consumer gets its own copy of the update.
 				const copy = { id: (e.id + 1) * 64 + this.readers.indexOf(r), kind: 'job' as const, key: u.key };
 				this.traffic.count(this.broker!.id + '>' + r.node.id);
-				this.traffic.leg(copy, this.broker!.id, r.node.id, ms, ms + messageHopMs);
-				this.traffic.stay(copy, r.node.id, ms + messageHopMs);
+				this.traffic.leg(copy, this.broker!.id, r.node.id, at, at + messageHopMs);
+				this.traffic.stay(copy, r.node.id, at + messageHopMs);
 				this.trace.push([String(t), u.key, String(u.version), r.node.id]);
 				return true;
 			};
-			if (this.log) this.log.consume(r.spec.group, r.node.level * 4, receive);
+			const budget = r.node.level * recordsPerPoll;
+			if (this.log) this.log.consume(r.spec.group, budget, receive);
 			else {
 				let count = 0;
 				for (const e of this.pending)
-					if (!this.consumed.has(e.id) && count < r.node.level * 4) {
+					if (!this.consumed.has(e.id) && count < budget) {
 						this.consumed.add(e.id);
 						receive(e);
 						count++;
 					}
 			}
 		}
-		this.traffic.roll();
 	}
 	metrics() {
 		const history = this.readers.find((r) => r.spec.group === 'history'),

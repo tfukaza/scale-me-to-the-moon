@@ -1,103 +1,12 @@
 import { IntervalSystems } from '../game/runtime';
+import { Log, logPartitions as partitions } from '../game/resources/log';
 export interface Activity {
 	id: number;
 	user: number;
 	at: number;
 }
 
-export type ConsumerGroup = 'history' | 'analytics';
 type Consistency = 'ONE' | 'QUORUM';
-const groups = ['history', 'analytics'] as const;
-const partitions = 2;
-const maxRecords = 96;
-
-interface Partition {
-	first: number;
-	records: Activity[];
-}
-
-export class ActivityLog {
-	private readonly logs: Partition[] = Array.from({ length: partitions }, () => ({ first: 0, records: [] }));
-	private readonly consumers = {
-		history: { offsets: [0, 0], consumed: [0, 0], skipped: 0, next: 0 },
-		analytics: { offsets: [0, 0], consumed: [0, 0], skipped: 0, next: 0 },
-	};
-	online = true;
-
-	constructor(private readonly retention = 20) {}
-
-	expire(now: number, onExpire?: (event: Activity) => void) {
-		for (const log of this.logs) {
-			let expired = 0;
-			while (log.records[expired]?.at <= now - this.retention) {
-				onExpire?.(log.records[expired]);
-				expired++;
-			}
-			if (expired) {
-				log.records.splice(0, expired);
-				log.first += expired;
-			}
-		}
-	}
-
-	append(event: Activity, key = event.user) {
-		if (!this.online) return false;
-		const log = this.logs[key % partitions];
-		log.records.push(event);
-		if (log.records.length > maxRecords) {
-			log.records.shift();
-			log.first++;
-		}
-		return true;
-	}
-
-	consume(group: ConsumerGroup, budget: number, accept: (event: Activity) => boolean) {
-		if (!this.online) return 0;
-		const consumer = this.consumers[group];
-		let consumed = 0;
-		let idle = 0;
-		while (consumed < budget && idle < partitions) {
-			const index = consumer.next++ % partitions;
-			const log = this.logs[index];
-			if (consumer.offsets[index] < log.first) {
-				consumer.skipped += Math.max(0, log.first - Math.max(consumer.offsets[index], consumer.consumed[index]));
-				consumer.offsets[index] = log.first;
-			}
-			const event = log.records[consumer.offsets[index] - log.first];
-			if (!event || !accept(event)) {
-				idle++;
-				continue;
-			}
-			idle = 0;
-			consumer.offsets[index]++;
-			consumer.consumed[index] = Math.max(consumer.consumed[index], consumer.offsets[index]);
-			consumed++;
-		}
-		return consumed;
-	}
-
-	replay(group: ConsumerGroup) {
-		const consumer = this.consumers[group];
-		for (const [i, log] of this.logs.entries()) {
-			consumer.skipped += Math.max(0, log.first - Math.max(consumer.offsets[i], consumer.consumed[i]));
-			consumer.offsets[i] = log.first;
-		}
-	}
-
-	retainedIds() { return this.logs.flatMap(log => log.records.map(event => event.id)); }
-
-	snapshot() {
-		return {
-			retained: this.logs.reduce((count, log) => count + log.records.length, 0),
-			partitions: this.logs.map(log => ({ first: log.first, end: log.first + log.records.length })),
-			groups: groups.map(group => {
-				const { offsets, skipped } = this.consumers[group];
-				const lag = this.logs.reduce((count, log, i) => count + log.first + log.records.length - offsets[i], 0);
-				return { group, offsets: [...offsets], lag, skipped };
-			}),
-		};
-	}
-}
 
 interface Replica {
 	applied: number;
@@ -210,7 +119,7 @@ export interface ActivityPolicy {
 }
 
 export class ActivityTrial {
-	readonly log: ActivityLog;
+	readonly log: Log<Activity>;
 	readonly store = new HistoryStore();
 	readonly history = new Set<number>();
 	readonly analytics = new Set<number>();
@@ -227,7 +136,7 @@ export class ActivityTrial {
 	user = 1;
 	pausedHistory = false;
 	last = { produced: 0, saved: 0, counted: 0 };
-	constructor(readonly policy: ActivityPolicy, retention = 20) { this.log = new ActivityLog(retention); this.clock.install(now => this.processEvents(now)); }
+	constructor(readonly policy: ActivityPolicy, retention = 20) { this.log = new Log<Activity>(retention); this.clock.install(now => this.processEvents(now)); }
 
 	get done() { return this.time >= 60; }
 	get activeConsumers() { return Math.min(partitions, this.policy.consumers ?? partitions); }
@@ -267,7 +176,7 @@ export class ActivityTrial {
 		for (let i = 0; i < volume; i++) {
 			const id = ++this.offered;
 			const event: Activity = { id, user: ((id - 1) % 4) + 1, at: now };
-			if (this.policy.pipeline === 'log' ? this.log.append(event) : persist(event)) {
+			if (this.policy.pipeline === 'log' ? this.log.append(event, event.user) : persist(event)) {
 				produced++;
 				if (this.policy.pipeline === 'direct') {
 					saved++;

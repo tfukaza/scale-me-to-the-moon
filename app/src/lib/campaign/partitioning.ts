@@ -1,8 +1,9 @@
-import { ActivityLog, HistoryStore } from '../factory/activity-history';
+import { HistoryStore, type Activity } from '../factory/activity-history';
+import { Log } from '../game/resources/log';
 import type { Model } from './experiment';
 
 export const partitioning: Model = settings => {
-	const log = new ActivityLog();
+	const log = new Log<Activity>();
 	const history = new HistoryStore();
 	let matching = 0;
 	function submit(ms: number) {

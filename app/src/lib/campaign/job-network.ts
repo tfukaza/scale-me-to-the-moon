@@ -1,5 +1,9 @@
-import { canDispatch, WorkDispatcher, type DispatchPolicy } from '../game/work-queue';
-import { messageHopMs as hopMs, Traffic } from '../game/traffic';
+import { Engine } from '../game/engine/engine';
+import { Wakes } from '../game/engine/wakes';
+import { BrokerQueue, type Delivery } from '../game/resources/broker';
+import { WorkerSlots, type WorkerSlot } from '../game/resources/workers';
+import type { DispatchPolicy } from '../game/work-queue';
+import { messageHopMs as hopMs } from '../game/traffic';
 import type { SimulationComponent, Target } from './runtime';
 import { lease, type Installation, type Installed } from './equipment';
 
@@ -12,13 +16,17 @@ interface Job {
 	effect?: 'publish' | 'reserve' | 'ship' | 'commit';
 	failure?: 'before-write' | 'lost-ack' | 'malformed';
 }
-interface Delivery extends Job {
-	id: number;
-	attempts: number;
-	eligible: number;
+/** A job on the floor. The batch states its times in seconds; the queue's own clock is in ms. */
+interface Work extends Job, Delivery {
+	readonly kind: string;
+	readonly key: number;
+	/** When it finished, in ms. */
 	done?: number;
+	/** The queue that accepted it. */
 	queue?: string;
+	/** The worker running it. */
 	worker?: string;
+	/** Why it left the floor unfinished. */
 	terminal?: string;
 }
 export interface Batch {
@@ -118,40 +126,44 @@ export function dispatchPolicy(settings: Installed['settings']): DispatchPolicy 
 }
 interface Broker {
 	node: Installed;
-	scheduler: WorkDispatcher;
-	waiting: Delivery[];
-	active: Set<number>;
-	policy: DispatchPolicy;
+	queue: BrokerQueue<Work>;
 }
-interface Slot {
-	node: Installed;
-	brokers: Broker[];
-	job?: Delivery;
-	due: number;
-	owner?: Broker;
-}
+type Slot = WorkerSlot<Work, BrokerQueue<Work>>;
+/** How often the cables are metered. */
+export const jobSampleMs = 250;
+/** A lost receipt or a crash is retried after this long, and a full queue is asked again after this long. */
+const redeliveryMs = 2000, admissionRetryMs = 1000;
+const round = { kind: 'round' } as const;
+
+/**
+ * Jobs travelling from public ingress into the queues wired to it, and from each queue to the workers wired to
+ * that queue. Everything is exact: a job is admitted at the moment it arrives, a worker takes one the moment it
+ * frees, and a retry comes due at its own moment, each as a round on the engine's clock.
+ */
 export class JobNetwork implements SimulationComponent<string> {
-	private readonly jobs: Delivery[];
+	private readonly jobs: Work[];
 	private readonly brokers = new Map<string, Broker>();
-	private readonly slots: Slot[] = [];
+	private readonly owners = new Map<BrokerQueue<Work>, Broker>();
+	private readonly workers = new WorkerSlots<Work, BrokerQueue<Work>>();
+	private readonly tools = new Map<string, Installed>();
 	private readonly outputs = new Map<string, Installed[]>();
 	private readonly sources: Broker[] = [];
 	private readonly records = new Map<string, Set<number>>();
 	private readonly reserved = new Set<number>();
-	/** Every job as it waits in a queue, crosses to a worker and runs there. */
-	readonly traffic = new Traffic();
 	private readonly gone = new Set<number>();
+	private readonly engine: Engine<typeof round>;
+	private readonly wakes: Wakes;
 	private cursor = 0;
 	private duplicates = 0;
 	private early = 0;
 	private published = 0;
-	private busySeconds = 0;
-	private elapsed = 0;
+	/** Every job as it waits in a queue, crosses to a worker and runs there. */
+	get traffic() { return this.engine.traffic; }
 	constructor(
 		private readonly board: Installation,
 		private readonly batch: Batch,
 	) {
-		this.jobs = batch.jobs.map((j, id) => ({ ...j, id, attempts: 0, eligible: j.at }));
+		this.jobs = batch.jobs.map((j, id) => ({ ...j, id, attempts: 0, eligible: j.at * 1000, state: 'waiting' }));
 		const nodes = new Map(board.nodes.map((n) => [n.id, n]));
 		for (const [from, to] of board.links) {
 			const node = nodes.get(to);
@@ -161,14 +173,16 @@ export class JobNetwork implements SimulationComponent<string> {
 			this.outputs.set(from, targets);
 		}
 		for (const n of board.nodes)
-			if (n.tool === 'queue')
-				this.brokers.set(n.id, {
-					node: n,
-					scheduler: new WorkDispatcher(),
-					waiting: [],
-					active: new Set(),
+			if (n.tool === 'queue') {
+				const broker = { node: n, queue: new BrokerQueue<Work>({
+					capacity: Number(n.settings.capacity ?? 16),
 					policy: dispatchPolicy(n.settings),
-				});
+					ack: n.settings.ack === 'After commit' ? 'commit' : 'handoff',
+					deliveries: Number(n.settings.deliveries ?? 3),
+				}) };
+				this.brokers.set(n.id, broker);
+				this.owners.set(broker.queue, broker);
+			}
 		const ingress = board.nodes.filter((n) => n.tool === 'fiber');
 		const visited = new Set(ingress.map((node) => node.id));
 		for (let i = 0; i < ingress.length; i++)
@@ -181,25 +195,31 @@ export class JobNetwork implements SimulationComponent<string> {
 			}
 		for (const n of board.nodes)
 			if (n.tool === 'worker' || n.tool === 'encode') {
-				const brokers = [...this.brokers.values()].filter((b) => this.outputs.get(b.node.id)?.includes(n));
-				for (let i = 0; i < n.level; i++) this.slots.push({ node: n, brokers, due: 0 });
+				this.tools.set(n.id, n);
+				const queues: BrokerQueue<Work>[] = [];
+				for (const broker of this.brokers.values()) if (this.outputs.get(broker.node.id)?.includes(n)) queues.push(broker.queue);
+				this.workers.add(n.id, queues, n.level);
 			}
+		this.engine = new Engine<typeof round>({
+			open: () => undefined,
+			close: () => this.meter(),
+			handle: at => this.round(at),
+		}, 7143, { intervalMs: jobSampleMs });
+		this.wakes = new Wakes(at => this.engine.schedule(at, round));
+		for (const j of this.jobs) this.wakes.at(j.eligible);
 	}
-	private finish(slot: Slot, now: number) {
-		const j = slot.job!,
-			broker = slot.owner!;
+	/** A worker's attempt at `j` ends at `at`: the effect lands, or the queue hears nothing and decides what next. */
+	private finish(j: Work, slot: Slot, queue: BrokerQueue<Work>, at: number) {
+		const broker = this.owners.get(queue)!;
+		const traffic = this.traffic;
 		j.worker = undefined;
-		slot.job = undefined;
-		const destination = this.outputs.get(slot.node.id);
-		const at = now * 1000;
-		this.traffic.leg(this.packet(j), broker.node.id, slot.node.id, at, at + hopMs, true);
-		this.traffic.countReply(broker.node.id + '>' + slot.node.id);
+		const destination = this.outputs.get(slot.node);
+		traffic.leg(this.packet(j), broker.node.id, slot.node, at, at + hopMs, true);
+		traffic.countReply(broker.node.id + '>' + slot.node);
 		const store = j.effect === 'commit' ? destination?.find((n) => n.tool === 'db' || n.tool === 'mysql')
 			: j.effect === 'publish' ? destination?.find((n) => n.tool === 'object') : undefined;
-		if (store) this.traffic.leg(this.packet(j), slot.node.id, store.id, at, at + hopMs);
-		const ackEarly = broker.node.settings.ack !== 'After commit';
+		if (store) traffic.leg(this.packet(j), slot.node, store.id, at, at + hopMs);
 		if (j.effect === 'commit') {
-			const store = destination?.find((n) => n.tool === 'db' || n.tool === 'mysql');
 			const wrote = store && j.failure !== 'malformed' && !(j.failure === 'before-write' && j.attempts === 1);
 			if (wrote) {
 				const keys = this.records.get(store.id) ?? new Set();
@@ -207,13 +227,16 @@ export class JobNetwork implements SimulationComponent<string> {
 				keys.add(j.key);
 				this.records.set(store.id, keys);
 			}
-			if (!wrote || (j.failure === 'lost-ack' && j.attempts === 1 && !ackEarly)) {
-				if (ackEarly) j.terminal = 'Lost after handoff';
-				else if (j.attempts >= Number(broker.node.settings.deliveries ?? 3)) j.terminal = 'Dead letter';
-				else j.eligible = now + 2;
+			// A queue that let go at handoff never learns of a lost receipt, so only a late one retries it.
+			if (!wrote || (j.failure === 'lost-ack' && j.attempts === 1 && queue.rules.ack === 'commit')) {
+				const outcome = queue.fail(j, at + redeliveryMs);
+				if (outcome === 'lost') j.terminal = 'Lost after handoff';
+				else if (outcome === 'dead') j.terminal = 'Dead letter';
+				else this.wakes.at(j.eligible);
 				return;
 			}
 		}
+		queue.settle(j);
 		if (j.effect === 'publish') {
 			if (!destination?.some((n) => n.tool === 'object')) {
 				j.terminal = 'No output storage';
@@ -227,89 +250,78 @@ export class JobNetwork implements SimulationComponent<string> {
 			j.terminal = 'Reservation missing';
 			return;
 		}
-		j.done = now;
+		j.done = at;
 	}
-	private packet(j: Delivery) {
+	private packet(j: Work) {
 		return { id: j.id, kind: 'job' as const, key: j.key };
 	}
-	step(ms: number) {
-		const now = ms / 1000;
-		for (const slot of this.slots) if (slot.job && slot.due <= now) this.finish(slot, now);
-		// A retried job is back in its queue, and a job that ended badly leaves the floor.
+	/** A retried job is back in its queue, and a job that ended badly leaves the floor. */
+	private settleFloor(at: number) {
 		for (const j of this.jobs) {
 			if (j.terminal) {
 				if (this.gone.has(j.id)) continue;
 				this.gone.add(j.id);
-				this.traffic.end(j.id, ms, true);
-			} else if (j.queue && !j.worker && j.done === undefined) this.traffic.enqueue(this.packet(j), j.queue, ms);
+				this.traffic.end(j.id, at, true);
+			} else if (j.queue && !j.worker && j.done === undefined) this.traffic.enqueue(this.packet(j), j.queue, at);
 		}
-		for (const j of this.jobs)
-			if (!j.queue && !j.terminal && j.eligible <= now) {
-				const outage = this.batch.ingressOutage;
-				if (outage && now >= outage.from && now < outage.until) {
-					j.terminal = 'Ingress offline';
-					continue;
-				}
-				const broker = this.sources.length ? this.sources[this.cursor++ % this.sources.length] : undefined;
-				if (broker) {
-					const waiting = broker.waiting.reduce(
-						(n, item) => n + Number(!item.worker && item.done === undefined && !item.terminal),
-						0,
-					);
-					if (waiting >= Number(broker.node.settings.capacity ?? 16)) {
-						if (broker.node.settings.overflow === 'Retry admission') j.eligible = now + 1;
-						else j.terminal = 'Queue full';
-						continue;
-					}
-					j.queue = broker.node.id;
-					broker.waiting.push(j);
-					this.traffic.enqueue(this.packet(j), broker.node.id, ms);
-				} else j.terminal = 'No connected queue';
-			}
-		for (const broker of this.brokers.values()) broker.active.clear();
-		for (const slot of this.slots) if (slot.job) slot.owner!.active.add(slot.job.key);
-		for (const slot of this.slots) {
-			if (!slot.job)
-				for (const broker of slot.brokers) {
-					const j = broker.scheduler.take(
-						broker.waiting,
-						broker.policy,
-						(item) =>
-							item.consumer === slot.node.tool &&
-							item.worker === undefined &&
-							item.done === undefined &&
-							!item.terminal &&
-							item.eligible <= now &&
-							canDispatch(broker.policy.ordering, item.key, broker.active),
-						(item) => item.kind,
-						(item) => (item.done === undefined && !item.terminal ? item.key : undefined),
-					);
-					if (!j) continue;
-					j.attempts++;
-					j.worker = slot.node.id;
-					slot.owner = broker;
-					slot.job = j;
-					slot.due = now + j.duration;
-					this.traffic.dequeue(j.id, ms);
-					this.traffic.leg(this.packet(j), broker.node.id, slot.node.id, ms, ms + hopMs);
-					this.traffic.stay(this.packet(j), slot.node.id, ms + hopMs, ms + hopMs, slot.due * 1000);
-					broker.active.add(j.key);
-					break;
-				}
-			if (slot.job) {
-				this.busySeconds += 0.25;
-				this.traffic.count(slot.owner!.node.id + '>' + slot.node.id);
-			}
+	}
+	/** Public ingress offers `j` to the next queue wired to it. */
+	private offer(j: Work, at: number) {
+		const outage = this.batch.ingressOutage;
+		if (outage && at >= outage.from * 1000 && at < outage.until * 1000) {
+			j.terminal = 'Ingress offline';
+			return;
 		}
-		this.elapsed = now;
-		this.traffic.advance(ms);
+		const broker = this.sources.length ? this.sources[this.cursor++ % this.sources.length] : undefined;
+		if (!broker) {
+			j.terminal = 'No connected queue';
+			return;
+		}
+		if (!broker.queue.admit(j)) {
+			if (broker.node.settings.overflow === 'Retry admission') {
+				j.eligible = at + admissionRetryMs;
+				this.wakes.at(j.eligible);
+			} else j.terminal = 'Queue full';
+			return;
+		}
+		j.queue = broker.node.id;
+		this.traffic.enqueue(this.packet(j), broker.node.id, at);
+	}
+	/** Everything that falls due at `at`, in one order: work that ends, jobs that arrive, then free workers taking work. */
+	private round(at: number) {
+		const traffic = this.traffic;
+		this.wakes.begin(at);
+		this.workers.finish(at, (j, slot, queue) => this.finish(j, slot, queue, at));
+		this.settleFloor(at);
+		for (const j of this.jobs) if (!j.queue && !j.terminal && j.eligible <= at) this.offer(j, at);
+		this.workers.dispatch(at, (slot, j) => j.consumer === this.tools.get(slot.node)!.tool, (j, slot, queue) => {
+			const from = this.owners.get(queue)!.node.id, due = at + j.duration * 1000;
+			j.worker = slot.node;
+			traffic.dequeue(j.id, at);
+			traffic.leg(this.packet(j), from, slot.node, at, at + hopMs);
+			traffic.stay(this.packet(j), slot.node, at + hopMs, at + hopMs, due);
+			this.wakes.at(due);
+			return j.duration * 1000;
+		});
+		// A job refused at the door never reached the floor; its packet ends here.
+		this.settleFloor(at);
+	}
+	/** A cable stays lit while the worker at its end runs a job. */
+	private meter() {
+		for (const slot of this.workers.slots)
+			if (slot.job) this.traffic.count(this.owners.get(slot.owner!)!.node.id + '>' + slot.node);
 		this.traffic.roll();
+	}
+	step(ms: number) {
+		this.engine.advanceTo(ms + jobSampleMs);
 	}
 	apply() {}
 	metrics() {
+		const now = this.engine.now, slots = this.workers.slots.length;
+		/** Deadlines are in seconds: from the start of the batch, or from the job's own arrival. */
 		const finished = (kind: string, deadline = Infinity, relative = false) =>
 			this.jobs.reduce(
-				(n, j) => n + Number(j.kind === kind && j.done !== undefined && j.done - (relative ? j.at : 0) <= deadline),
+				(n, j) => n + Number(j.kind === kind && j.done !== undefined && j.done / 1000 - (relative ? j.at : 0) <= deadline),
 				0,
 			);
 		const customerMetrics: Record<string, number> = {
@@ -331,11 +343,9 @@ export class JobNetwork implements SimulationComponent<string> {
 		return {
 			...relevant,
 			'Installed lease ($/hr)': lease(this.board),
-			'Jobs offered': this.jobs.reduce((n, j) => n + Number(j.at <= this.elapsed), 0),
+			'Jobs offered': this.jobs.reduce((n, j) => n + Number(j.at * 1000 < now), 0),
 			'Jobs finished': this.jobs.filter((j) => j.done !== undefined).length,
-			'Worker utilization (%)': Math.round(
-				(100 * this.busySeconds) / Math.max(0.25, (this.elapsed + 0.25) * this.slots.length),
-			),
+			'Worker utilization (%)': Math.round((100 * this.workers.workedBy(now)) / Math.max(jobSampleMs, now * slots)),
 		};
 	}
 	evidence() {
@@ -346,8 +356,8 @@ export class JobNetwork implements SimulationComponent<string> {
 		if (unserved?.terminal) issue = unserved.kind + ' · ' + unserved.terminal;
 		else if (unserved && !this.sources.length) issue = 'No queue could receive the jobs from public ingress.';
 		else if (unserved && !unserved.queue) issue = 'A ' + unserved.kind + ' job was still waiting for admission at close.';
-		else if (unserved && !this.slots.some(slot => slot.node.tool === unserved.consumer && slot.brokers.some(broker =>
-			broker.node.id === unserved.queue))) issue = 'No compatible worker could take the queued ' + unserved.kind + ' job.';
+		else if (unserved && !this.workers.slots.some(slot => this.tools.get(slot.node)!.tool === unserved.consumer &&
+			slot.sources.some(queue => this.owners.get(queue)!.node.id === unserved.queue))) issue = 'No compatible worker could take the queued ' + unserved.kind + ' job.';
 		else if (unserved) issue = 'A ' + unserved.kind + ' job was still unfinished when the run ended.';
 		return [
 			{
@@ -359,7 +369,7 @@ export class JobNetwork implements SimulationComponent<string> {
 					String(j.key + 1),
 					j.queue ?? '—',
 					String(j.attempts),
-					j.terminal ?? (j.done !== undefined ? j.done + ' s' : (j.worker ?? 'Waiting')),
+					j.terminal ?? (j.done !== undefined ? j.done / 1000 + ' s' : (j.worker ?? 'Waiting')),
 				]),
 			},
 		];

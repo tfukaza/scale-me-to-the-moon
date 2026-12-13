@@ -1,0 +1,86 @@
+/** Something a slot can draw work from, such as a `BrokerQueue`. */
+export interface WorkSource<J> {
+	take(at: number, accepts?: (job: J) => boolean): J | undefined;
+}
+
+/** One place where one piece of work runs at a time. */
+export interface WorkerSlot<J, Q extends WorkSource<J>> {
+	/** The machine the slot belongs to, and its place among that machine's slots. */
+	readonly node: string;
+	readonly index: number;
+	/** The queues it draws from, in the order it tries them. */
+	readonly sources: readonly Q[];
+	job?: J;
+	/** The queue the work under way came from. */
+	owner?: Q;
+	started: number;
+	due: number;
+}
+
+/**
+ * The slots of a floor's workers. A free slot asks its queues for work in order and keeps what it is given
+ * until that work is due. A slot that is reserved for one queue, or lends itself to a second when the first is
+ * empty, differs only in the queues it lists. Times are simulated ms.
+ */
+export class WorkerSlots<J, Q extends WorkSource<J>> {
+	readonly slots: WorkerSlot<J, Q>[] = [];
+	private workedMs = 0;
+
+	add(node: string, sources: readonly Q[], count = 1) {
+		for (let index = 0; index < count; index++) this.slots.push({ node, index, sources, started: 0, due: 0 });
+	}
+
+	/** Frees every slot whose work is due by `at`, in slot order, and hands each piece of work to `done`. */
+	finish(at: number, done: (job: J, slot: WorkerSlot<J, Q>, owner: Q) => void) {
+		for (const slot of this.slots) {
+			if (slot.job === undefined || slot.due > at) continue;
+			const job = slot.job, owner = slot.owner!;
+			this.workedMs += slot.due - slot.started;
+			slot.job = slot.owner = undefined;
+			done(job, slot, owner);
+		}
+	}
+
+	/**
+	 * Gives each free slot, in slot order, the next piece of work one of its queues hands it. `accepts` says
+	 * whether a slot can do a piece of work, and `start` returns how long the work will take.
+	 */
+	dispatch(at: number, accepts: (slot: WorkerSlot<J, Q>, job: J) => boolean,
+		start: (job: J, slot: WorkerSlot<J, Q>, owner: Q) => number) {
+		for (const slot of this.slots) {
+			if (slot.job !== undefined) continue;
+			for (const source of slot.sources) {
+				const job = source.take(at, job => accepts(slot, job));
+				if (job === undefined) continue;
+				slot.job = job;
+				slot.owner = source;
+				slot.started = at;
+				slot.due = at + start(job, slot, source);
+				break;
+			}
+		}
+	}
+
+	/**
+	 * Starts `job` on the first free slot of `among`, trying them in turn from position `from`: the way a queue
+	 * that chooses the consumer spreads its deliveries. Returns the slot, or nothing when all are busy.
+	 */
+	place(among: readonly WorkerSlot<J, Q>[], from: number, job: J, owner: Q, at: number, duration: number) {
+		for (let offset = 0; offset < among.length; offset++) {
+			const slot = among[(from + offset) % among.length];
+			if (slot.job !== undefined) continue;
+			slot.job = job;
+			slot.owner = owner;
+			slot.started = at;
+			slot.due = at + duration;
+			return slot;
+		}
+	}
+
+	/** How long the slots have worked in all by `at`, counting the work under way. */
+	workedBy(at: number) {
+		let worked = this.workedMs;
+		for (const slot of this.slots) if (slot.job !== undefined) worked += Math.min(at, slot.due) - slot.started;
+		return worked;
+	}
+}
