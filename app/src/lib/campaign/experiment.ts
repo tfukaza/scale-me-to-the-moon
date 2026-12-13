@@ -2,8 +2,15 @@ import type { models as registry } from './models';
 import type { CaseBrief } from '../factory/cases/catalog';
 import type { Mission, ScheduledAction, Settings, SimulationComponent } from './runtime';
 
+/**
+ * Recipes with no model function of their own. Their level always runs an installed plan that reads the floor
+ * (the web engine, the job network, an HTTP service). The name still chooses the receiver and its bindings.
+ */
+export type InstalledModel = 'publishing' | 'render' | 'queue' | 'pool' | 'network' | 'guestbook' | 'edgeRouting'
+	| 'httpIngress' | 'replication' | 'privateRender';
+export type ModelName = keyof typeof registry;
 export interface Experiment extends Omit<Mission, 'start'> {
-	model: keyof typeof registry | CaseBrief;
+	model: ModelName | InstalledModel | CaseBrief;
 	duration: number;
 	interval?: number;
 	configuration?: Settings;

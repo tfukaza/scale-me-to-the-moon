@@ -2,10 +2,7 @@ import { cohortKeys, cohortNames } from '../factory/app-growth';
 import { Sandbox } from '../factory/sandbox';
 import { initialPolicy, ScalingTrial } from '../factory/scaling';
 import type { Model } from './experiment';
-import { storageProbe } from './storage-probe';
 
-const databaseStack: Model = s =>
-	storageProbe({ gateway: true, storage: 'remote', link: s.link }, 'feature-post', 120);
 
 const growth: Model = (s, board) => {
 	const sim = new Sandbox(56);
@@ -53,4 +50,4 @@ const drain: Model = (s, board) => {
 			'Ready instances':frame.apps.filter(a => a.phase === 'ready').length, 'Lease credits':frame.cost};
 	}};
 };
-export const stackModels = { databaseStack, growth, drain };
+export const stackModels = { growth, drain };

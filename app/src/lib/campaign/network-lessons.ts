@@ -3,11 +3,7 @@ import { webTiming } from '../game/pace';
 import { createWorld } from '../game/world';
 import { HttpService, type HttpReceipt, type HttpDesign } from '../factory/http-service';
 import type { Model } from './experiment';
-import { storageProbe } from './storage-probe';
 
-const guestbook: Model = settings => storageProbe({
-	storage: settings.destination === 'Remote database' ? 'remote' : 'local',
-}, 'signature-1');
 
 export function gatewayLesson(matchEndpoints: boolean, publicOnly: boolean, filterLesson: boolean, installed?:HttpDesign): ReturnType<Model> {
 	const service = new HttpService({ gateway: true, matchEndpoints, publicOnly,...installed });
@@ -52,8 +48,6 @@ export function gatewayLesson(matchEndpoints: boolean, publicOnly: boolean, filt
 		}] : [],
 	};
 }
-const edgeRouting: Model = s => gatewayLesson(s.route === 'Match endpoint', false, false);
-const httpIngress: Model = s => gatewayLesson(true, s.filter === 'Public routes only', true);
 
 const staticAssets: Model = settings => {
 	type Asset = 'Poster' | 'Map';
@@ -168,4 +162,4 @@ const staticAssets: Model = settings => {
 	}]; } };
 };
 
-export const networkLessons = { guestbook, edgeRouting, httpIngress, staticAssets, burst };
+export const networkLessons = { staticAssets, burst };

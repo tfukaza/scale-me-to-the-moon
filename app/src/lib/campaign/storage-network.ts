@@ -1,14 +1,11 @@
 import { MonitorTransitions } from '../measure/run';
 import { Traffic } from '../game/traffic';
 import { CityWorld } from '../factory/city/world';
-import { defaultPoolWaitMs, newPool, reserveConnection } from '../factory/database-pool';
 import { FieldSession } from '../factory/field-db/session';
 import { auctionWave, databaseScenarios } from '../factory/field-db/scenarios';
 import { defaults } from '../factory/field-db/rules';
 import { LinkExchange, preset } from '../factory/link-exchange';
-import { PublicIngress, leaseFiber } from '../factory/public-ingress';
-import { offers, starter, fiberConnection, link, type Board } from '../factory/topology';
-import { Factory } from '../factory/engine';
+import { link, type Board } from '../factory/topology';
 import { timingMetrics } from '../factory/scorecard';
 import type { Model } from './experiment';
 
@@ -98,66 +95,6 @@ const links: Model = s => {
 		const snap = sim.snapshot();
 		return {'On-time creator pages (%)':snap.pages ?? 0,'On-time redirects (%)':snap.redirects ?? 0,'Stale creator pages':snap.stalePages,'Immediate redirects correct':snap.immediateRedirect,'Partitions read per redirect':snap.last.Redirect?.partitions.length ?? 0,'Hourly cost':snap.cost};
 	}};
-};
-const network: Model = s => {
-	const board = starter('connected');
-	const ingress = new PublicIngress(Number(s.ttl ?? 4));
-	const wired = (n: typeof board.nodes[number]) => fiberConnection(board,n.id).connected;
-	const extra = leaseFiber(board)!;
-	link(board,extra,board.nodes.find(n => n.id === 'lb1')!);
-	ingress.begin(board,wired,0);
-	ingress.setWeight(extra.id, s.weight ? Number(s.weight) : 0);
-	let admitted = 0;
-	const replyRun: Factory | undefined = s.ttl ? new Factory(board, offers[0], 7143, undefined, {
-		readsPerSecond: () => replyRun && replyRun.time < 6 ? 60 : 0, hot: offers[0].hot,
-	}, ingress) : undefined;
-	return {roles: ['Visitor'], practice: (_,count) => {
-		const rows: string[] = [];
-		for (let i = 0; i < count; i++) rows.push(ingress.admit(i) ? 'Connection admitted' : 'Connection failed');
-		return rows;
-	}, apply(action) {
-		if (action === 'cut') { ingress.cut('clients',1); ingress.setWeight(extra.id,1); }
-	}, step(ms) {
-		if (replyRun) { replyRun.tick(); return; }
-		ingress.begin(board,wired,ms/1000);
-		for (let i=0;i<60;i++) if (ingress.admit(ms+i*10)) admitted++;
-	},metrics: () => ({'Successful connections':replyRun ? ingress.snapshot().reduce((sum, line) => sum + line.served, 0) : admitted,'Connections assigned to second IP':ingress.snapshot()[1].assigned})};
-};
-const pool: Model = s => {
-	const connections = newPool();
-	connections.limit = Number(s.connections);
-	const maxWait = Number(s.waitTimeout ?? defaultPoolWaitMs);
-	let served = 0, longestWait = 0;
-	function admit(count: number, time: number) {
-		let accepted = 0;
-		for (let i = 0; i < count; i++) {
-			const lease = reserveConnection(connections, 1, time, maxWait);
-			if (!lease) continue;
-			accepted++;
-			longestWait = Math.max(longestWait, lease.start - time);
-		}
-		return accepted;
-	}
-	return {
-		roles: ['Query client'],
-		practice: (_, count) => [admit(count, 0) + '/' + count + ' queries admitted'],
-		step(time) { served += admit(16, time); },
-		apply() {},
-		metrics: () => ({
-			'Queries admitted': served,
-			'Pool timeouts': connections.timeouts,
-			'Peak backend connections': connections.peakActive,
-			'Longest admitted wait (ms)': longestWait,
-		}),
-		evidence: () => [{
-			title: 'Connection admission',
-			columns: ['Admitted', 'Timed out', 'Peak connections', 'Longest admitted wait'],
-			rows: [[String(served), String(connections.timeouts), String(connections.peakActive), longestWait + ' ms']],
-			issue: connections.timeouts
-				? connections.timeouts + ' callers reached their ' + maxWait + ' ms wait limit before getting a connection.'
-				: undefined,
-		}],
-	};
 };
 const eviction: Model = (s, installed) => {
 	const entries = Number(s.entries ?? 2);
@@ -267,4 +204,4 @@ const city: Model = s => {
 			'Available promoted writer':Number(world.net.units.get('reader')?.role === 'writer' && world.s.lastManual?.operation === 'publish' && world.s.lastManual.ok)};
 	}};
 };
-export const storageNetworkModels = { field, links, city, network, pool, eviction };
+export const storageNetworkModels = { field, links, city, eviction };

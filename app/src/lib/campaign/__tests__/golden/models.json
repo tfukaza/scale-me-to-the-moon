@@ -1,26 +1,4 @@
 {
-	"redis-hot-key": {
-		"Direct reads · 8": "fail 737c7cedce00635d",
-		"Direct reads · 4": "fail 737c7cedce00635d",
-		"Direct reads · 2": "fail 737c7cedce00635d",
-		"Cache popular posts · 8": "fail 48c14ec36d129fc8",
-		"Cache popular posts · 4": "fail 4d0ff0a701cae052",
-		"Cache popular posts · 2": "pass 996946bcab956263"
-	},
-	"primary-capacity": {
-		"1": "fail 46788842ddc2c4a3",
-		"2": "pass 0003787b7c529b38",
-		"3": "pass 546b3188dc81c4bb",
-		"4": "fail 240731880001082d"
-	},
-	"worker-capacity": {
-		"1 · Arrival order": "fail 68abbaca50d5412d",
-		"1 · Previews first": "fail 4457baca7bc654a1",
-		"2 · Arrival order": "fail 41ebbaca6bb68e11",
-		"2 · Previews first": "pass 4b9bbaca216512d7",
-		"4 · Arrival order": "fail 5423baca58ed352d",
-		"4 · Previews first": "fail 7753baca4baf79df"
-	},
 	"edge-ticket": {
 		"Origin": "fail 8bfc58a56d5d23d9",
 		"CDN": "fail a0ac1f9a2b47b562",
@@ -55,31 +33,6 @@
 		"Stream chunks · Before handoff · Discard staged chunks": "fail 35b05bb709aea8f4",
 		"Stream chunks · Buffered · Keep staged chunks": "fail 95437dab28af9df6",
 		"Stream chunks · Buffered · Discard staged chunks": "pass bf96695fc8e78e2a"
-	},
-	"worker-ack": {
-		"On handoff · Repeat write": "fail 8d5e3bd4448a1c86",
-		"On handoff · Reuse receipt": "fail 8d5e3bd4448a1c86",
-		"After commit · Repeat write": "fail b05c5142dc17fbef",
-		"After commit · Reuse receipt": "pass 7033b03116726d15"
-	},
-	"dead-letters": {
-		"1": "fail 800c472962ef4862",
-		"3": "pass 7033b03116726d15",
-		"6": "fail e7aaf297cb4a203e"
-	},
-	"keyed-order": {
-		"Parallel": "fail 070b1da7f14eb283",
-		"Global FIFO": "fail 46f11da777ec8b35",
-		"FIFO per order": "pass 842b1da77f3fcec9"
-	},
-	"priority-fairness": {
-		"Arrival order": "fail b43b9ca5b6ae14f2",
-		"Urgent first": "fail 86db9ca5fe618e39",
-		"Weighted": "pass 00439ca56de5e3a4"
-	},
-	"idempotent-writes": {
-		"Repeat write": "fail 2ceedbc7c7d611b2",
-		"Reuse receipt": "pass 36feabf071493832"
 	},
 	"warm-capacity": {
 		"1 · React to traffic": "fail 870259a52bda6912",
@@ -552,21 +505,6 @@
 		"First in, first out": "pass 47a45c12eeefae38",
 		"Least recently used": "pass 829228a3570181c5"
 	},
-	"connection-pool": {
-		"2": "fail c30d6e66a86f11b8",
-		"4": "fail d951d04a47aa40cb",
-		"8": "pass 08dbf50fc8d815d0"
-	},
-	"resolver-ttl": {
-		"2": "pass f3b6bd5b38b7451b",
-		"4": "fail ccfbf9f9d80c48c8",
-		"8": "fail 4eff4ef8e760439e"
-	},
-	"weighted-dns": {
-		"0": "fail 0b4f2664b0c0902d",
-		"1": "pass 046d26647ec61274",
-		"3": "pass e59da664329e0438"
-	},
 	"chat-reconnect": {
 		"Wait for traffic": "fail b181e3836e552838",
 		"Resubscribe": "pass 7305bf784fdd0d87"
@@ -594,18 +532,6 @@
 	"hot-partition": {
 		"1": "fail 7e8db2d7d9546ded",
 		"4": "pass f9608bf70b475268"
-	},
-	"embedded-store": {
-		"Remote database": "fail 980cd58915525b27",
-		"Local loopback": "pass 1b7e048f524f01ed"
-	},
-	"api-gateway": {
-		"All traffic to blog": "fail d1ba23802d4fa57a",
-		"Match endpoint": "pass 1de6defc7b37be06"
-	},
-	"firewall-rules": {
-		"Forward everything": "fail 0de0295e7be39e1b",
-		"Public routes only": "pass d6aecc6c1a1d8eee"
 	},
 	"reserved-capacity": {
 		"0": "fail 0130f0d68dbcca7a",
@@ -726,18 +652,6 @@
 		"3 · Fixed reservation · 4": "fail 73c92f530b4b8941",
 		"3 · Lend idle slots · 3": "fail 85a1e8c3fdec3f46",
 		"3 · Lend idle slots · 4": "pass e4ed9ea004299876"
-	},
-	"remote-commit": {
-		"Acknowledge locally": "fail 91ff28d8bc1ce70f",
-		"Wait for replica": "pass 9c5a3048eeefda9c"
-	},
-	"sharded-redirect": {
-		"1": "fail f8d39f2fcc20b15b",
-		"2": "pass 232b96f7a594702e"
-	},
-	"private-render": {
-		"Leave offline": "fail 4e7378909113d3b2",
-		"Reconnect storage": "pass 44c3789025369c0b"
 	},
 	"direct-key-lookup": {
 		"Creator": "fail 3146bb4c6ac5ac66",
@@ -884,11 +798,6 @@
 	"health-telemetry": {
 		"Leave offline": "fail a3b1cd7cb3dacdc4",
 		"Reconnect collector path": "pass 58b9cd7c78947180"
-	},
-	"late-audit": {
-		"Shared queue": "fail c1cde3e51e83ad58",
-		"8 seconds": "fail 96cfb2b500a8ed4c",
-		"20 seconds": "pass a537b2b511c89311"
 	},
 	"kafka-partition-key": {
 		"Constant": "fail 901bef927308d6b3",

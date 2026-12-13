@@ -7,7 +7,7 @@ import { capacityAfterAppLoss, qualify } from '../redundancy/trial';
 import { cacheModeOf, equipment, lease, type Installation, type Installed, type Tool } from './equipment';
 import type { Experiment } from './experiment';
 import { commitDuringCut, redirectRush } from './installed-services';
-import { incidentSimulation, models } from './models';
+import { incidentSimulation, modelFor } from './models';
 import { gatewayLesson } from './network-lessons';
 import type { Settings, SimulationComponent } from './runtime';
 import { missingPath, webInterval, webPace, webSpeeds, type SimulationPlan } from './simulation-profile';
@@ -198,7 +198,7 @@ function cacheOrigin(graph: InstalledGraph, cache: Installed) {
 }
 const replicaPath = { tool: 'replica', issue: 'No replica received the publication.' } as const;
 const applicationStorage = { requires: { tool: 'db', issue: 'App requests could not reach the database.' } } as const;
-const nativeBindings: Readonly<Partial<Record<keyof typeof models, ReceiverBinding>>> = {
+const nativeBindings: Readonly<Partial<Record<Extract<Experiment['model'], string>, ReceiverBinding>>> = {
 	scale: applicationStorage,
 	growth: applicationStorage,
 	drain: applicationStorage,
@@ -272,7 +272,8 @@ export function receiverPlan(recipe: Experiment, board: Installation, seed: numb
 	binding?.read?.(context);
 	const args = { ...settings, workloadSeed: String(seed) };
 	const component = binding?.component?.(context) ?? (typeof model === 'string'
-		? models[model](args, binding?.unfilteredBoard ? board : servingBoard(board, graph))
+		? modelFor(model)?.(args, binding?.unfilteredBoard ? board : servingBoard(board, graph))
+			?? missingPath('No simulation is installed for this workload.')
 		: incidentSimulation(model, args));
 	return recipePlan(recipe, component);
 }

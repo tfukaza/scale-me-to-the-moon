@@ -6,18 +6,13 @@ import { operationModels } from './operations';
 import { networkLessons } from './network-lessons';
 import { Clickstream, clickProfiles } from '../factory/clickstream';
 import { storageNetworkModels } from './storage-network';
-import { queueFloor, activityFloor, clusterFloor, renderFloor, incidentFloor } from './model-floors';
+import { activityFloor, clusterFloor, incidentFloor } from './model-floors';
 import { accessBoard } from '../factory/access-board';
 import { ActivityTrial } from '../factory/activity-history';
-import { RenderFarm } from '../factory/video';
 import { ClusterTrial } from '../factory/cluster';
-import { QueueTrial, queueJobStatus } from '../factory/queue-trial';
-import { initialQueueDesign, type QueueStage } from '../factory/queue-contracts';
 import type { CaseBrief } from '../factory/cases/catalog';
 import { IncidentTrial } from '../factory/cases/trial';
 import { initialPolicy, ScalingTrial, type Contract } from '../factory/scaling';
-import { Factory, measureFactory } from '../factory/engine';
-import { publishingStarter, offers, place, link, hourly } from '../factory/topology';
 import { accessScenarios, accessRuleLabels } from '../factory/access-scenarios';
 import { AccessSession } from '../factory/access-session';
 import { blogSchema } from './blog-schema';
@@ -42,58 +37,6 @@ const activity: Model = s => {
 	} };
 };
 
-const render: Model = s => {
-	const farm = new RenderFarm(Number(s.workers ?? 2), s.order === 'Previews first' ? 'Previews first' : 'Arrival order');
-	const monitor = new MonitorTransitions();
-	return { floor: renderFloor(farm), roles: ['Film uploader'], practice: (_, count) => farm.testTraffic(count), events: () => monitor.read(farm.dashboard), step() { for (let i = 0; i < 4; i++) farm.step(); }, apply() {}, metrics: () => ({
-		'Previews ready at 6 s': farm.checkpoint?.previews ?? farm.counts.previews,
-		'HD copies ready at 6 s': farm.checkpoint?.hd ?? farm.counts.hd,
-		'HD copies still due at 6 s': 8 - (farm.checkpoint?.hd ?? farm.counts.hd),
-		'Batch finish (s)': farm.finished ? farm.time : 0,
-		'Worker lease ($/hr)': farm.hourlyLease,
-	}) };
-};
-const queue: Model = s => {
-	const design = initialQueueDesign(s.stage as QueueStage);
-	const connectedWorkers = s.connectedWorkers === undefined ? {} : { connectedWorkers: Number(s.connectedWorkers) };
-	switch (design.stage) {
-		case 'upload': Object.assign(design, { mode: s.mode === 'Inline' ? 'inline' : 'buffered', workers: Number(s.workers ?? 2),
-			capacity: Number(s.capacity ?? 16), profile: s.profile ?? 'burst' }); break;
-		case 'receipt':
-			design.ack = s.ack === 'On handoff' ? 'handoff' : 'commit';
-			design.idempotent = s.dedup !== 'Repeat write';
-			design.deliveries = s.deliveries === '1' ? 1 : s.deliveries === '6' ? 6 : 3;
-			break;
-		case 'order': design.policy = s.order === 'FIFO per order' ? 'keyed' : s.order === 'Global FIFO' ? 'global' : 'parallel'; break;
-		case 'priority': design.policy = s.priority === 'Weighted' ? 'weighted' : s.priority === 'Urgent first' ? 'urgent' : 'arrival'; break;
-		case 'audit': design.storage = s.storage === '20 seconds' ? 'long' : s.storage === '8 seconds' ? 'short' : 'queue'; break;
-	}
-	const sim = new QueueTrial({ ...design, ...connectedWorkers });
-	return { floor: queueFloor(sim, design.stage === 'upload' && design.mode === 'inline', design.stage === 'audit' && design.storage !== 'queue'),
-		roles: sim.roles, practice: (role,count) => sim.testTraffic(role,count), step: () => sim.tick(), apply() {}, visuals: () => sim.visuals(),
-		evidence: () => {
-			if (design.stage === 'upload') {
-				const upload = sim.snapshot().jobs[2];
-				return upload ? [{ title: upload.label + ' · Creator status', columns: ['Time (s)', 'Event'],
-					rows: upload.trace.map(event => [String(event.at), event.text]) }] : [];
-			}
-			if (design.stage !== 'receipt') return [];
-			const jobs = sim.snapshot().jobs;
-			return [{ title: 'Destination writes and broker state', columns: ['Job', 'Write committed', 'Worker acknowledgement', 'Job status'],
-				rows: jobs.map(job => [job.label, job.written ? 'Yes' : 'No', job.workerAcknowledgedAt === undefined ? 'None' : job.workerAcknowledgedAt + ' s',
-					queueJobStatus[job.status]]) },
-			{ title: 'Delivery trace', columns: ['Job', 'Time (s)', 'Event'],
-				rows: jobs.slice(0, 3).flatMap(job => job.trace.map(event => [job.label, String(event.at), event.text])) }];
-		}, metrics() {
-		const snap = sim.snapshot();
-		const { card, outcomes } = sim.result();
-		const rows: Record<string, number> = { ...(design.stage === 'receipt' ? {} : { 'Jobs completed': snap.completed }), 'Rejected jobs': snap.rejected,
-			'Quarantined jobs': snap.deadLetters, 'Customer promises met': Number(card.passed),
-			...(snap.lease === null ? {} : { 'Lease ($/hr)': snap.lease }), ...outcomes };
-		for (const row of card.rows) if (typeof row.value === 'number') rows[row.label] = row.value;
-		return rows;
-	} };
-};
 const cluster: Model = s => {
 	const sim = new ClusterTrial();
 	if (s.host !== 'One node') sim.provision(1, 'cloud');
@@ -158,50 +101,6 @@ const scale: Model = (s, board) => {
 			'Fresh author rereads': sim.authorReads - sim.stale };
 	} };
 };
-const publishing: Model = s => {
-	const board = publishingStarter(false);
-	const offer = offers.find(o => o.id === (s.workload ?? 'blog'))!;
-	board.nodes[2].level = Number(s.primary ?? 1);
-	if (s.cache !== 'Direct reads') {
-		const node = place(board, 'cache', 550, 50)!;
-		node.cachePolicy = { ttl: Number(s.ttl ?? 8), entries: Number(s.entries ?? 32) };
-		link(board, board.nodes[1], node); link(board, node, board.nodes[2]);
-	}
-	const trial = measureFactory(board, offer, Number(s.workloadSeed ?? 7143));
-	let sample = trial.next();
-	return { floor: () => {
-		const live = sample.done ? undefined : sample.value;
-		return { board, flow: live?.flow ?? new Map(), replyFlow: live?.replyFlow ?? new Map(),
-			queue: (node: Parameters<Factory['queue']>[0]) => live?.queue(node) ?? 0,
-			condition: (id: string) => live?.condition(id) ?? '' };
-	}, roles: ['Reader', 'Author'], practice: (role,count) => {
-		const test = new Factory(board, offer, Number(s.workloadSeed ?? 7143));
-		test.customer(role === 'Author' ? 'edit' : 'read', undefined, 0, undefined, count);
-		for (let t = 0; t < 30 && test.pendingCustomer; t++) test.tick('manual');
-		return test.practiceReplies.map(trace => 'Request ' + trace.id + ' · ' + (trace.ok ? trace.ms + ' ms' : trace.failure || 'Failed'));
-	}, events: () => sample.done ? [] : sample.value.measureEvents, step() { if (!sample.done) sample = trial.next(); }, apply() {}, metrics() {
-		const live = sample.done ? null : sample.value.surges;
-		const closed = sample.done ? sample.value.result : live?.last;
-		const measured = closed?.metrics;
-		return {
-			'On-time reads (%)': closed?.score ?? live?.score(offer) ?? 0,
-			'On-time public reads': (measured?.onTime ?? live?.counts.onTime ?? 0)
-				- (measured?.onTimeWrongDataset ?? live?.counts.onTimeWrongDataset ?? 0),
-			'Public reads offered': measured?.reads ?? live?.counts.reads ?? 0,
-			'Stale public replies': closed?.staleReads ?? live?.counts.staleReads ?? 0,
-			'Fresh author rereads': measured?.authors ?? live?.counts.fresh ?? 0,
-			'Cache misses during peak': measured?.cacheMisses ?? live?.counts.cacheMisses ?? 0,
-			'Peak primary queue': sample.done ? sample.value.database?.waiting ?? 0 : 0,
-			'Peak lease ($/hr)': measured?.maxCost ?? hourly(board),
-		};
-	}, evidence() {
-		const trace = sample.done && sample.value.staleRead;
-		return trace && trace.cacheLookup?.outcome === 'hit' ? [{
-			title: 'A stale Redis cache hit', columns: ['Request', 'Cached edition served', 'Edition expected at admission', 'Reply time'],
-			rows: [['Post #' + trace.key, 'v' + trace.version, 'v' + trace.expected, trace.ms + ' ms']],
-		}] : [];
-	} };
-};
 const access: Model = s => {
 	const scenario = accessScenarios.find(item => item.id === s.scenario)!;
 	const sim = new AccessSession(scenario);
@@ -244,4 +143,8 @@ const reporting: Model = settings => {
 		return { 'Timely redirects (%)':result.fast, 'Clicks counted by close (%)':result.report };
 	} };
 };
-export const models = { uploadIntake, ...stackModels, partitioning, ...operationModels, ...networkLessons, reporting, ...storageNetworkModels, activity, render, queue, cluster, scale, publishing, access, blogSchema };
+/** The model function a recipe names, when it has one (see `InstalledModel`). */
+export function modelFor(name: string): Model | undefined {
+	return Object.hasOwn(models, name) ? models[name as keyof typeof models] : undefined;
+}
+export const models = { uploadIntake, ...stackModels, partitioning, ...operationModels, ...networkLessons, reporting, ...storageNetworkModels, activity, cluster, scale, access, blogSchema };

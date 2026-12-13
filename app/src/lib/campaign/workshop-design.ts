@@ -43,7 +43,6 @@ const domainTools: Partial<Record<Extract<Experiment['model'], string>, Tool>> =
 	cluster: 'cluster',
 	reporting: 'report',
 	blogSchema: 'db',
-	databaseStack: 'app',
 	httpIngress: 'gateway',
 	burst: 'app',
 	links: 'db',

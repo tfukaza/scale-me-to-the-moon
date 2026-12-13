@@ -2,7 +2,6 @@ import type { ActivityTrial } from '../factory/activity-history';
 import type { ClusterTrial } from '../factory/cluster';
 import type { IncidentTrial } from '../factory/cases/trial';
 import type { FloorState } from '../factory/floor-state';
-import type { RenderFarm } from '../factory/video';
 import type { QueueTrial } from '../factory/queue-trial';
 import type { Machine } from '../factory/topology';
 
@@ -56,22 +55,6 @@ export function clusterFloor(sim: ClusterTrial): FloorState {
 	return { board: { nodes, links: nodes.slice(1).map(node => [service.id, node.id]), authorPrimary: false, replicaShare: 0 },
 		flow: new Map(), replyFlow: new Map(), queue: node => node.id === service.id ? snap.pending.length : 0,
 		condition: id => id === service.id && snap.pending.length ? snap.pending.length + ' pending Pods' : '' };
-}
-
-export function renderFloor(farm: RenderFarm) {
-	const intake = machine('intake', 'Upload intake', 'balance', 145, 'rabbitmq');
-	const workers = Array.from({ length: farm.workers }, (_, i) => ({
-		...machine('worker-' + i, 'FFmpeg worker ' + (i + 1), 'app', 360 + (i % 2) * 130, 'ffmpeg'),
-		y: 170 + Math.floor(i / 2) * 130 + (i % 2) * 65,
-	}));
-	const board: FloorState['board'] = { squareDeck: true, nodes: [intake, ...workers], links: workers.map(worker => [intake.id, worker.id]),
-		authorPrimary: false, replicaShare: 0 };
-	const workerIds = workers.map(worker => worker.id);
-	return (): FloorState => {
-		const { flow, replyFlow, traffic, active, waiting } = farm.floorActivity(workerIds);
-		return { board, flow, replyFlow, traffic, queue: node => node.id === intake.id ? waiting : Number(active.has(node.id)),
-			condition: id => active.get(id) ?? '' };
-	};
 }
 
 export function incidentFloor(sim: IncidentTrial) {

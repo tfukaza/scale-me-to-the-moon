@@ -128,11 +128,4 @@ describe('existing database lesson evidence', () => {
 		}
 	});
 
-	it('shows the expected and returned editions on a stale Redis hit', () => {
-		const result = run('redis-hot-key', { cache: 'Cache popular posts', ttl: '8' });
-		expect(result.metrics['On-time public reads']).toBe(result.metrics['Public reads offered']);
-		expect(result.metrics['Stale public replies']).toBeGreaterThan(0);
-		const rows = result.evidence?.[0].rows ?? [];
-		expect(rows[0].slice(1, 3)).toEqual(['v2', 'v3']);
-	});
 });
