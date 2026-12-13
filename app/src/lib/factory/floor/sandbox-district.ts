@@ -5,6 +5,8 @@ import { Sandbox } from '../sandbox';
 import { copyBoard, machines, type Machine } from '../topology';
 import { action, choice, panel, type FloorTrial } from './trial';
 
+const runSeconds = 360;
+
 export class GrowthDistrict implements FloorTrial {
 	readonly sim = new Sandbox(7143);
 	readonly palette = ['router', 'balance', 'app', 'primary', 'replica', 'cache'] as const;
@@ -25,7 +27,8 @@ export class GrowthDistrict implements FloorTrial {
 	}
 	get board() { return this.sim.state.board; }
 	get time() { return this.sim.state.time; }
-	get done() { return this.time >= 360; }
+	get now() { return this.sim.now; }
+	get done() { return this.time >= runSeconds; }
 	get flow() { return this.sim.flow; }
 	get replyFlow() { return this.sim.replyFlow; }
 	get traffic() { return this.sim.traffic; }
@@ -35,7 +38,7 @@ export class GrowthDistrict implements FloorTrial {
 	}
 	queue(node: Machine) { return this.sim.queue(node); }
 	condition(id: string) { return this.sim.condition(id); }
-	tick() { if (!this.done) this.sim.tick(); }
+	advanceTo(ms: number) { this.sim.advanceTo(Math.min(ms, runSeconds * 1000)); }
 	view() {
 		const state = this.sim.state;
 		return panel('Run six market waves. Launch additional products and track how service quality changes the audience.', [

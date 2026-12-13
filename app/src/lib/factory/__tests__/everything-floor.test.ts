@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { advanceSeconds } from '../clock';
+import { playSeconds } from '../floor/trial';
 import { districts } from '../floor/catalog';
 import { FactoryDistrict } from '../floor/factory-districts';
 import { FloorSession, makeTrial } from '../floor/session';
@@ -17,8 +18,8 @@ describe('Everything Floor', () => {
 				replay.start();
 			}
 			for (let seconds = 0; seconds < 380 && !first.done; seconds++) {
-				first.tick();
-				replay.tick();
+				playSeconds(first);
+				playSeconds(replay);
 			}
 			expect(first.done).toBe(true);
 			expect(first.view().stats).toEqual(replay.view().stats);
@@ -30,10 +31,10 @@ describe('Everything Floor', () => {
 
 	it('keeps individual drills and compares their starter design on the same clock', () => {
 		const floor = new FloorSession();
-		advanceSeconds(floor.current, 8);
+		playSeconds(floor.current, 8);
 		expect(floor.compare().every(row => row.baseline === row.current)).toBe(true);
 		floor.visit('history');
-		floor.current.tick();
+		playSeconds(floor.current);
 		floor.visit('publishing');
 		expect(floor.current.time).toBe(8);
 		floor.reset(true);
@@ -46,7 +47,7 @@ describe('Everything Floor', () => {
 		const floor = new FactoryDistrict('catalog');
 		const cache = floor.board.nodes.find(node => node.kind === 'cache')!;
 		cache.cachePolicy = { ttl: 2, entries: 4 };
-		advanceSeconds(floor, 10);
+		playSeconds(floor, 10);
 		const snapshot = floor.engine.cacheSnapshot(cache.id);
 		expect(snapshot.resident).toBeLessThanOrEqual(4);
 		expect(snapshot.evicted).toBeGreaterThan(0);
@@ -54,7 +55,7 @@ describe('Everything Floor', () => {
 		const article = new FactoryDistrict('blog');
 		const hotCache = article.board.nodes.find(node => node.kind === 'cache')!;
 		hotCache.cachePolicy = { ttl: 2, entries: 64 };
-		advanceSeconds(article, 8);
+		playSeconds(article, 8);
 		expect(article.engine.cacheSnapshot(hotCache.id).expired).toBeGreaterThan(0);
 		expect(article.engine.cacheSnapshot(hotCache.id).hits).toBeGreaterThan(0);
 	});

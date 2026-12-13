@@ -117,8 +117,8 @@ describe('Access scenarios', () => {
 
 	it('uses the same replay and policy in a scenario bay', () => {
 		const bay = new ScenarioDeck().byId.get(members.id)!;
-		expect(bay.apply({ at: 0, node: '', label: 'Read rule', value: 'member' })).toBe(true);
-		expect(bay.apply({ at: 0, node: '', label: 'Check authorization', value: 'before-cache' })).toBe(true);
+		expect(bay.apply({ node: '', label: 'Read rule', value: 'member' })).toBe(true);
+		expect(bay.apply({ node: '', label: 'Check authorization', value: 'before-cache' })).toBe(true);
 		while (!bay.trial.done) bay.tick();
 		expect(bay.trial.results?.()).toEqual([
 			{ label: 'Correct requests', value: '10/10' },

@@ -3,7 +3,7 @@ import { FactoryDistrict } from './factory-districts';
 import { GrowthDistrict } from './sandbox-district';
 import { ActivityDistrict, ClickDistrict, IncidentDistrict, RenderDistrict } from './workshop-districts';
 import { ClusterDistrict } from './cluster-district';
-import type { FloorTrial } from './trial';
+import { playSeconds, type FloorTrial } from './trial';
 
 export function makeTrial(drill: string): FloorTrial {
 	switch (drill) {
@@ -47,7 +47,7 @@ export class FloorSession {
 		const current = this.current;
 		const baseline = makeTrial(this.drill);
 		if (baseline instanceof ClusterDistrict) baseline.start();
-		while (baseline.time < current.time && !baseline.done) baseline.tick();
+		while (baseline.time < current.time && !baseline.done) playSeconds(baseline);
 		const defaults = baseline.results?.() ?? baseline.view().stats;
 		const actual = current.results?.() ?? current.view().stats;
 		return actual.map((metric, index) => ({

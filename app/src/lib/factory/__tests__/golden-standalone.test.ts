@@ -7,6 +7,7 @@ import { Factory } from '../engine';
 import { districts } from '../floor/catalog';
 import { ClusterDistrict } from '../floor/cluster-district';
 import { makeTrial } from '../floor/session';
+import { playSeconds } from '../floor/trial';
 import { newService, serviceSnapshot } from '../service';
 import { link, offers, place, starter } from '../topology';
 import { Sandbox } from '../sandbox';
@@ -35,7 +36,7 @@ describe('golden standalone outcomes', () => {
 				if (trial instanceof ClusterDistrict) trial.start();
 				let seconds = 0;
 				for (; seconds < 380 && !trial.done; seconds++) {
-					trial.tick();
+					playSeconds(trial);
 					digest.json(trial.view().stats).json(trial.flow).json(trial.replyFlow);
 					for (const node of trial.board.nodes) digest.num(trial.queue(node)).str(trial.condition(node.id));
 				}

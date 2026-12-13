@@ -17,4 +17,14 @@ describe('headless simulation, fresh world per sample', () => {
 			deck.tick(world);
 		}
 	}, { iterations: 5, time: 100, warmupIterations: 1 });
+	bench('thirty seconds with every floor bay, a frame at a time, their packets mounted each frame', () => {
+		const deck = new ScenarioDeck(), world = fitScenarioDeck(new CityWorld(), deck);
+		for (let frame = 1; frame <= 1800; frame++) {
+			const second = world.s.time;
+			world.advanceTo(frame * 1000 / 60);
+			deck.follow(world);
+			if (world.s.time !== second) deck.second(world);
+			deck.mounted();
+		}
+	}, { iterations: 5, time: 100, warmupIterations: 1 });
 });

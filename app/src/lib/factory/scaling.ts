@@ -150,7 +150,7 @@ export class ScalingTrial {
 	get now() { return this.engine.now; }
 	/** The second the clock stands in: whole seconds played. */
 	get time() { return Math.floor(this.engine.now / second); }
-	private get done() { return this.engine.done; }
+	get done() { return this.engine.done; }
 	/** When the second the clock stands in began. What the player does during a second counts from here. */
 	private get secondStart() { return this.time * second; }
 	total = 0;

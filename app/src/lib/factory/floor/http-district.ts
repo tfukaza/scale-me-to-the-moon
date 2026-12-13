@@ -20,6 +20,8 @@ export const serviceBays: readonly ServiceBay[] = [
 		design: { gateway: true, matchEndpoints: true }, readsPerWrite: 0 },
 ];
 
+const runMs = 90_000;
+
 export class HttpDistrict implements FloorTrial {
 	private readonly service: HttpService;
 	private rate = 1;
@@ -29,12 +31,14 @@ export class HttpDistrict implements FloorTrial {
 	constructor(private readonly bay: ServiceBay) { this.service = new HttpService(bay.design); }
 	get board() { return this.service.board; }
 	get time() { return this.service.time / 1000; }
-	get done() { return this.time >= 90; }
+	get now() { return this.service.time; }
+	get done() { return this.service.time >= runMs; }
 	get flow() { return this.service.flow; }
 	get replyFlow() { return this.service.replyFlow; }
 	get traffic() { return this.service.traffic; }
-	tick() {
-		const end = this.service.time + 1000;
+	/** Requests due before `ms` are sent, and the service plays up to `ms`. */
+	advanceTo(ms: number) {
+		const end = Math.min(ms, runMs);
 		while (this.nextArrival < end) {
 			const write = !!this.bay.readsPerWrite && this.offered % (1 + this.bay.readsPerWrite) === 0;
 			if (write) this.key = 'post-' + this.offered;

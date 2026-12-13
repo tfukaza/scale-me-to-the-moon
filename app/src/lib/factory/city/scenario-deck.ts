@@ -128,15 +128,23 @@ export function fitScenarioDeck(world: CityWorld, deck = new ScenarioDeck()) {
 	return world;
 }
 
-type SettingEdit = { at: number; node: string; label: string; value?: string };
+type Setting = { node: string; label: string; value?: string };
+/** A setting changed `at` ms into the bay's play. */
+type SettingEdit = Setting & { at: number };
 interface BaySave {
 	modelVersion?: number;
 	legacyTutorialEdits?: number;
 	lastReport?: number | null;
-	ticks: number;
+	/** How long the bay's trial has played, in ms. */
+	ms: number;
 	edits: SettingEdit[];
 }
-export type DeckSave = Record<string, BaySave>;
+/** A bay as it was saved. Before bays played by the ms, a save counted whole seconds as `ticks`, in edits too. */
+type SavedBay = Omit<BaySave, 'ms'> & { ms?: number; ticks?: number };
+export type DeckSave = Record<string, SavedBay>;
+/** A bay shows its packets from this long before the host's clock, for crossings the floor is still drawing. */
+const shownBehindMs = 1000;
+const second = 1000;
 const clusterSaveVersion = 1;
 function defaultArt(n: Machine): ServiceArt | undefined {
 	if (n.art) return n.art;
@@ -158,17 +166,17 @@ export class ScenarioRack {
 	active = false;
 	sent = false;
 	lastReport: number | null = null;
-	save: BaySave = { ticks: 0, edits: [] };
-	/** Where the trial's last step sits on the clock of the floor that hosts it, and the record that step wrote. */
+	save: BaySave = { ms: 0, edits: [] };
+	/** Where the trial's clock sits on the clock of the floor that hosts it, and the record the trial is writing. */
 	placed?: MountTime & { record: TrafficView };
-	/** Counts every step, restart and edit, so the host knows when its copy of the packets is out of date. */
+	/** Counts every stretch played, restart and edit, so the host knows when its copy of the packets is out of date. */
 	changes = 0;
 	constructor(
 		readonly spec: ScenarioBay,
 		index: number,
 		readonly layout: BayLayout,
 		trial: FloorTrial,
-		saved?: BaySave,
+		saved?: SavedBay,
 	) {
 		const relay = index < originalBayCount
 			? Math.floor(index / 3)
@@ -186,52 +194,93 @@ export class ScenarioRack {
 			}
 		}
 		this.syncSlots();
+		// An older save counted whole seconds.
+		const unit = saved?.ms === undefined ? second : 1;
+		const played = saved ? (saved.ms ?? saved.ticks ?? NaN) * unit : NaN;
 		if (
 			saved &&
-			Number.isInteger(saved.ticks) &&
-			saved.ticks >= 0 &&
+			Number.isInteger(played) &&
+			played >= 0 &&
 			Array.isArray(saved.edits) &&
 			saved.edits.length <= 512 &&
-			saved.ticks <= 360 * (saved.edits.length + 1)
+			played <= 360 * second * (saved.edits.length + 1)
 		) {
-			let next = 0;
-			for (let t = 0; t <= saved.ticks; t++) {
-				while (next < saved.edits.length && saved.edits[next].at === t) {
-					if (trial instanceof TutorialDistrict)
-						trial.replayBeforeCacheTuning = next < (this.save.legacyTutorialEdits ?? 0);
-					this.apply(saved.edits[next++]);
+			// The trial is played again a second at a time, with each setting changed at the moment it was.
+			let at = 0;
+			const playTo = (ms: number) => {
+				while (at < ms) {
+					const stretch = Math.min(ms - at, second - (at % second));
+					this.play(stretch);
+					at += stretch;
 				}
-				if (t < saved.ticks) this.tick();
+			};
+			for (let next = 0; next < saved.edits.length; next++) {
+				const edit = saved.edits[next], changed = edit.at * unit;
+				if (!(changed >= at && changed <= played)) break;
+				playTo(changed);
+				if (trial instanceof TutorialDistrict)
+					trial.replayBeforeCacheTuning = next < (this.save.legacyTutorialEdits ?? 0);
+				this.apply(edit);
 			}
+			playTo(played);
 			if (trial instanceof TutorialDistrict) trial.replayBeforeCacheTuning = false;
 			this.lastReport = saved.lastReport ?? null;
 		}
 	}
-	/** Plays one step of the trial. With `at`, the host's clock in ms, the step's packets play from that moment on. */
-	tick(at?: number) {
-		this.active = false;
+	/**
+	 * Plays the next `elapsed` ms of the trial. With `at`, the host's clock in ms at the end of that stretch, the
+	 * trial's packets show on the host's floor as they happen. A trial that is over starts again, unless the player
+	 * changed a setting in it: that one is kept as it ended.
+	 */
+	play(elapsed: number, at?: number) {
+		const idle = this.trial instanceof ClusterDistrict && (!this.trial.started || this.trial.done);
+		this.active = !idle && !(this.trial.done && this.save.edits.length > 0);
+		if (!this.active) {
+			this.rest();
+			return;
+		}
+		// A trial that ends inside the stretch starts again right there, so its next run begins at the same moment
+		// whatever the size of the stretches it is played in.
+		for (let left = elapsed, fresh = false; left > 0; ) {
+			if (this.trial.done) {
+				if (fresh || this.save.edits.length) break;
+				this.restart();
+				fresh = true;
+			}
+			const before = this.trial.now;
+			this.trial.advanceTo(before + left);
+			const took = this.trial.done ? Math.min(left, this.trial.now - before) : left;
+			this.save.ms += took;
+			left -= took;
+			if (took > 0) fresh = false;
+		}
+		if (this.trial.board.nodes.length !== this.slots.size) this.syncSlots();
+		const record = this.trial.traffic;
+		if (at === undefined || !record) {
+			this.rest();
+			return;
+		}
+		const placed = this.placed ??= { record, since: 0, at: 0, scale: 1 };
+		placed.record = record;
+		placed.since = this.trial.now - shownBehindMs;
+		placed.at = at - shownBehindMs;
+		this.changes++;
+	}
+	/** The trial stands still, e.g. while its site has no power: its packets leave the host's floor. */
+	rest() {
+		if (!this.placed) return;
 		this.placed = undefined;
 		this.changes++;
-		if (this.trial instanceof ClusterDistrict && (!this.trial.started || this.trial.done)) return;
-		if (this.trial.done) {
-			if (this.save.edits.length) return;
-			this.restart();
-		}
-		const since = this.trial.traffic?.now ?? 0;
-		this.trial.tick();
-		this.active = true;
-		this.syncSlots();
-		this.save.ticks++;
-		// A trial's step may cover less than a second of its own clock: it is stretched over the host's second.
-		const record = this.trial.traffic;
-		if (at !== undefined && record && record.now > since)
-			this.placed = { record, since, at, scale: 1000 / (record.now - since) };
+	}
+	/** Plays the trial through one whole second. */
+	tick(at?: number) {
+		this.play(second, at);
 	}
 	restart() {
 		this.placed = undefined;
 		this.changes++;
 		this.trial = this.spec.create();
-		this.save = { modelVersion: this.trial instanceof TutorialDistrict ? cacheTutorialVersion : this.save.modelVersion, ticks: 0, edits: [] };
+		this.save = { modelVersion: this.trial instanceof TutorialDistrict ? cacheTutorialVersion : this.save.modelVersion, ms: 0, edits: [] };
 		this.slots.clear();
 		this.occupied.clear();
 		this.syncSlots();
@@ -240,7 +289,8 @@ export class ScenarioRack {
 		const n = this.trial.board.nodes.find((n) => n.id === id);
 		return n ? this.trial.inspect(n) : this.trial.view();
 	}
-	apply(edit: SettingEdit) {
+	/** Changes a setting of the trial now, and notes when on the bay's clock, so a reload changes it at the same moment. */
+	apply(edit: Setting) {
 		const setting = this.view(edit.node).settings.find((s) => s.label === edit.label);
 		if (!setting || setting.disabled || this.save.edits.length >= 512) return false;
 		if (setting.kind === 'action') setting.run();
@@ -248,7 +298,7 @@ export class ScenarioRack {
 			if (!setting.choices.some((c) => c.value === edit.value)) return false;
 			setting.change(edit.value!);
 		}
-		this.save.edits.push({ ...edit });
+		this.save.edits.push({ at: this.save.ms, node: edit.node, label: edit.label, value: edit.value });
 		this.syncSlots();
 		this.changes++;
 		return true;
@@ -302,7 +352,7 @@ export class ScenarioRack {
 	}
 }
 export class ScenarioDeck {
-	readonly legacyDeployment?: BaySave;
+	readonly legacyDeployment?: SavedBay;
 	readonly racks: ScenarioRack[];
 	readonly byId: Map<string, ScenarioRack>;
 	readonly layout: ReturnType<typeof packBays>;
@@ -332,9 +382,15 @@ export class ScenarioDeck {
 	}
 	private readonly packets = new MountedTraffic();
 	private assembled = -1;
+	/** The host's clock, in whole ms, that the racks have played up to. */
+	private at = 0;
+	/** The racks stand on a floor whose clock already reads `now` ms: they play on from there. */
+	attach(now: number) {
+		this.at = Math.floor(now);
+	}
 	/**
 	 * Every rack's packets in the city's machine ids and on the city's clock. Each rack keeps its own record on its
-	 * own clock; the copy here is made afresh only when a rack has stepped, restarted or been edited.
+	 * own clock; the copy here is made afresh only when a rack has played on, restarted or been edited.
 	 */
 	mounted(): TrafficView {
 		let changes = 0;
@@ -350,17 +406,29 @@ export class ScenarioDeck {
 		}
 		return this.packets;
 	}
-	/** One second of the city has ended at `world.now`: every rack plays its next step, shown from that moment. */
-	tick(world: CityWorld, baseline?: CityWorld | null) {
+	/**
+	 * The city's clock has moved on: every rack with power plays up to it. A rack plays whole ms, so its clock is
+	 * the same after a reload that plays the same time in other slices.
+	 */
+	follow(world: CityWorld) {
+		const to = Math.floor(world.now), elapsed = to - this.at;
+		if (elapsed <= 0) return;
+		this.at = to;
+		this.play(world, elapsed);
+	}
+	private play(world: CityWorld, elapsed: number) {
+		const online = world.s.layout.sites[0].online;
+		for (const rack of this.racks) {
+			if (online) rack.play(elapsed, this.at);
+			else rack.rest();
+		}
+	}
+	/** One second of the city has ended: the racks whose turn it is report their health. */
+	second(world: CityWorld, baseline?: CityWorld | null) {
 		const online = world.s.layout.sites[0].online;
 		for (let i = 0; i < this.racks.length; i++) {
 			const rack = this.racks[i];
 			rack.sent = false;
-			if (online) rack.tick(world.now);
-			else if (rack.placed) {
-				rack.placed = undefined;
-				rack.changes++;
-			}
 			if ((world.s.time + i) % 6 !== 0) continue;
 			const count = rack.trial.board.nodes.filter((node) => node.cluster?.kind !== 'socket').length;
 			if (online && world.reportHealth(rack.relay, count, rack.spec.id + '/' + rack.trial.board.nodes[0].id)) {
@@ -369,6 +437,12 @@ export class ScenarioDeck {
 			}
 			if (baseline?.s.layout.sites[0].online) baseline.reportHealth(rack.relay, count);
 		}
+	}
+	/** For a host that steps a whole second at a time: the racks play the second of the city that has just ended. */
+	tick(world: CityWorld, baseline?: CityWorld | null) {
+		this.at = Math.floor(world.now);
+		this.play(world, second);
+		this.second(world, baseline);
 	}
 	project(board: Board, site: Site, flow: Map<string, number>, replies: Map<string, number>) {
 		board.bays = [];

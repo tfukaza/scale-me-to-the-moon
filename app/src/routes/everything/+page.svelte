@@ -172,14 +172,15 @@
 		},
 		changed() {},
 	};
-	/** Plays both cities up to `target` ms. Each second that ends steps the racks and is saved. */
+	/** Plays both cities and the racks up to `target` ms. Each second that ends is reported on and saved. */
 	function advance(target: number) {
 		while (world.now < target) {
 			const second = world.s.time, until = Math.min(target, (second + 1) * 1000);
 			world.advanceTo(until);
 			baseline?.advanceTo(until);
+			deck.follow(world);
 			if (world.s.time === second) continue;
-			deck.tick(world, baseline);
+			deck.second(world, baseline);
 			trackRackHealth();
 			revision++;
 			persist();
@@ -203,6 +204,7 @@
 				const saved = JSON.parse(raw);
 				world = CityWorld.load(JSON.stringify(saved.city));
 				deck = new ScenarioDeck(saved.racks);
+				deck.attach(world.now);
 				fitScenarioDeck(world, deck);
 				baseline = saved.baseline ? CityWorld.load(JSON.stringify(saved.baseline)) : null;
 				if (baseline) fitScenarioDeck(baseline, deck);
@@ -799,7 +801,7 @@
 				const setting = find(rack.view(node).settings.find(item => item.label === label), 'rack control', label);
 				available(setting.kind === 'action' ? value === undefined : setting.choices.some(choice => choice.value === value),
 					'Use a listed value for a choice and omit value for an action.');
-				available(rack.apply({ at: rack.save.ticks, node, label, value }), 'This rack action is disabled or the rack edit limit was reached.');
+				available(rack.apply({ node, label, value }), 'This rack action is disabled or the rack edit limit was reached.');
 				if (label === clusterStartLabel) running = true;
 				update();
 				return serializeRack(rack);

@@ -33,12 +33,12 @@ describe('populated Everything Floor', () => {
 		} });
 		const bay = deck.byId.get('local-guestbook')!;
 		expect(bay.view().stats).toContainEqual({ label: 'Delivered', value: 12 });
-		expect(deck.save()['local-guestbook'].ticks).toBe(3);
+		expect(deck.save()['local-guestbook'].ms).toBe(3000);
 		expect(deck.byId.has('classic-guestbook')).toBe(false);
 	});
 	it('reconstructs every installed bay and continues with the same workload results', () => {
 		const { deck, world } = floor();
-		expect(deck.byId.get('deployment')!.apply({ at: 0, node: '', label: clusterStartLabel })).toBe(true);
+		expect(deck.byId.get('deployment')!.apply({ node: '', label: clusterStartLabel })).toBe(true);
 		for (let i = 0; i < 9; i++) {
 			world.tick();
 			deck.tick(world);
@@ -46,7 +46,7 @@ describe('populated Everything Floor', () => {
 		const recovered = new ScenarioDeck(JSON.parse(JSON.stringify(deck.save())));
 		for (const rack of deck.racks) {
 			const loaded = recovered.byId.get(rack.spec.id)!;
-			expect(loaded.save.ticks, rack.spec.id).toBe(rack.save.ticks);
+			expect(loaded.save.ms, rack.spec.id).toBe(rack.save.ms);
 			expect(loaded.view().stats, rack.spec.id).toEqual(rack.view().stats);
 			rack.tick();
 			loaded.tick();
@@ -63,7 +63,7 @@ describe('populated Everything Floor', () => {
 		function select(label?: string, value?: string) {
 			const name = label ?? rack.view().settings[0]?.label;
 			expect(name).toBeTruthy();
-			expect(rack.apply({ at: rack.save.ticks, node: '', label: name, value })).toBe(true);
+			expect(rack.apply({ node: '', label: name, value })).toBe(true);
 		}
 		for (let i = 0; i < 5; i++) select();
 		advance(8);
@@ -75,7 +75,7 @@ describe('populated Everything Floor', () => {
 		select('Continue lesson');
 
 		const legacy = new ScenarioDeck({
-			tutorial: { ticks: rack.save.ticks + 8, edits: [...rack.save.edits] },
+			tutorial: { ms: rack.save.ms + 8000, edits: [...rack.save.edits] },
 		}).byId.get('tutorial')!;
 		expect(legacy.view().settings[0]?.label).toBe('Continue lesson');
 		legacy.restart();
@@ -157,10 +157,10 @@ describe('populated Everything Floor', () => {
 			fiber = deck.byId.get('fiber')!;
 		const anchors = new Map(cityMap(world, deck).board.nodes.map((n) => [n.id, [n.x, n.y]]));
 		for (let i = 0; i < 2; i++)
-			expect(fiber.apply({ at: 0, node: '', label: 'Lease fiber · $5/hr' })).toBe(true);
-		expect(rack.apply({ at: 0, node: 'node-2', label: 'Provision cloud node · 0.4 cr/s' })).toBe(true);
-		expect(rack.apply({ at: 0, node: 'node-3', label: 'Buy on-prem node · 18 cr' })).toBe(true);
-		expect(rack.apply({ at: 0, node: '', label: clusterStartLabel })).toBe(true);
+			expect(fiber.apply({ node: '', label: 'Lease fiber · $5/hr' })).toBe(true);
+		expect(rack.apply({ node: 'node-2', label: 'Provision cloud node · 0.4 cr/s' })).toBe(true);
+		expect(rack.apply({ node: 'node-3', label: 'Buy on-prem node · 18 cr' })).toBe(true);
+		expect(rack.apply({ node: '', label: clusterStartLabel })).toBe(true);
 		for (let t = 0; t < 28; t++) {
 			world.tick();
 			deck.tick(world);
@@ -223,9 +223,9 @@ describe('populated Everything Floor', () => {
 	it('projects Pod stacks, replays placement and a rollout on reload, and observes a telemetry cut', () => {
 		const { world, deck } = floor(),
 			rack = deck.byId.get('deployment')!;
-		expect(rack.apply({ at: 0, node: 'node-2', label: 'Provision cloud node · 0.4 cr/s' })).toBe(true);
-		expect(rack.apply({ at: 0, node: 'web', label: 'Deploy failing revision' })).toBe(true);
-		expect(rack.apply({ at: 0, node: '', label: clusterStartLabel })).toBe(true);
+		expect(rack.apply({ node: 'node-2', label: 'Provision cloud node · 0.4 cr/s' })).toBe(true);
+		expect(rack.apply({ node: 'web', label: 'Deploy failing revision' })).toBe(true);
+		expect(rack.apply({ node: '', label: clusterStartLabel })).toBe(true);
 		for (let t = 0; t < 14; t++) {
 			world.tick();
 			deck.tick(world);
@@ -274,7 +274,7 @@ describe('populated Everything Floor', () => {
 			restored.tick(world);
 		}
 		expect(restored.save()['deployment-legacy']).toEqual(former);
-		expect(restored.save().deployment).toMatchObject({ modelVersion: 1, ticks: 0, edits: [] });
+		expect(restored.save().deployment).toMatchObject({ modelVersion: 1, ms: 0, edits: [] });
 		expect(restored.byId.get('readers')!.trial.time).toBe(5);
 		expect(new ScenarioDeck(restored.save()).save()['deployment-legacy']).toEqual(former);
 	});
@@ -295,7 +295,7 @@ describe('populated Everything Floor', () => {
 });
 
 describe('the racks\' packets on the Everything Floor', () => {
-	/** A floor that has played `seconds`, each ending with a step of every rack. */
+	/** A floor that has played `seconds`, a whole second at a time. */
 	function played(seconds: number) {
 		const deck = new ScenarioDeck(), world = fitScenarioDeck(new CityWorld(), deck);
 		for (let second = 0; second < seconds; second++) {
@@ -306,7 +306,7 @@ describe('the racks\' packets on the Everything Floor', () => {
 	}
 	const of = (view: TrafficView, bay: string) => view.legs.filter(leg => leg.from.startsWith(bay + '/'));
 
-	it('plays each rack\'s own record on the cables and machines the city draws for it, over the second that follows', () => {
+	it('plays each rack\'s own record on the cables and machines the city draws for it, as it happens', () => {
 		const { world, deck } = played(8);
 		const scene = cityMap(world, deck), view = scene.sim.traffic;
 		expect(view.legs).toBe(world.packets.legs);
@@ -315,23 +315,109 @@ describe('the racks\' packets on the Everything Floor', () => {
 		expect(racks.legs.length).toBeGreaterThan(1000);
 		for (const leg of racks.legs) expect(cables.has(leg.cable), leg.cable).toBe(true);
 		for (const stay of racks.stays) expect(machines.has(stay.node), stay.node).toBe(true);
-		// The step a rack played when the city's second ended is shown from that moment on.
-		const catalog = of(racks, 'catalog');
+		// A rack that has played since the city began is on the city's clock: a crossing shows at its own time.
+		const rack = deck.byId.get('catalog')!, catalog = of(racks, 'catalog');
+		expect(rack.trial.now).toBe(world.now);
 		expect(catalog.length).toBeGreaterThan(100);
-		expect(Math.min(...catalog.map(leg => leg.t1))).toBeGreaterThanOrEqual(world.now);
-		const within = catalog.filter(leg => leg.t0 >= world.now && leg.t0 < world.now + 1000);
-		expect(within.length / catalog.length).toBeGreaterThan(0.9);
-		// A rack whose step covers a tenth of a second plays it over the city's whole second.
-		const exchange = of(racks, 'link-exchange');
-		expect(Math.max(...exchange.map(leg => leg.t0)) - world.now).toBeGreaterThan(500);
+		const own = new Set(rack.trial.traffic!.legs.map(leg => leg.t0 + '>' + leg.t1));
+		for (const leg of catalog) expect(own.has(leg.t0 + '>' + leg.t1)).toBe(true);
+		// What ended more than a second ago is no longer on the floor, and is left out.
+		expect(Math.min(...catalog.map(leg => leg.t1))).toBeGreaterThanOrEqual(world.now - 1000);
+		expect(rack.trial.traffic!.legs.some(leg => leg.t1 < world.now - 1000)).toBe(true);
 	});
 
-	it('copies the records only when a rack has stepped, restarted or been edited', () => {
+	/** A floor played to `ms` in slices of `slice` ms, as the page plays it frame by frame. */
+	function followed(ms: number, slice: number, deck = new ScenarioDeck()) {
+		const world = fitScenarioDeck(new CityWorld(), deck);
+		expect(deck.byId.get('deployment')!.apply({ node: '', label: clusterStartLabel })).toBe(true);
+		followTo(world, deck, ms, slice);
+		return { world, deck };
+	}
+	function followTo(world: CityWorld, deck: ScenarioDeck, ms: number, slice: number) {
+		while (world.now < ms) {
+			const second = world.s.time;
+			world.advanceTo(Math.min(ms, (second + 1) * 1000, world.now + slice));
+			deck.follow(world);
+			if (world.s.time !== second) deck.second(world);
+		}
+	}
+	/** Everything a rack shows: its clock, its panel, its results, and each machine's queue and condition. */
+	function reading(deck: ScenarioDeck) {
+		return deck.racks.map(({ spec, trial, save, lastReport }) => ({
+			id: spec.id, now: trial.now, time: trial.time, done: trial.done, ms: save.ms, lastReport,
+			stats: trial.view().stats, results: trial.results?.(),
+			flow: [...trial.flow], replies: [...trial.replyFlow ?? []], down: trial.downLink ?? null,
+			machines: trial.board.nodes.map(node => [node.id, trial.queue(node), trial.condition(node.id)]),
+		}));
+	}
+
+	/** Compares rack by rack, so a difference names its bay. */
+	function same(actual: ReturnType<typeof reading>, expected: ReturnType<typeof reading>) {
+		expect(actual.map(rack => rack.id)).toEqual(expected.map(rack => rack.id));
+		for (let i = 0; i < expected.length; i++) expect(actual[i], expected[i].id).toEqual(expected[i]);
+	}
+
+	it('plays every rack to the same outcome whatever the size of the slices', () => {
+		// 70 s covers a rack that ends at 60 s and starts again, and one whose trial ends between two seconds.
+		const whole = followed(70_000, 1000), frames = followed(70_000, 16.7);
+		const expected = reading(whole.deck);
+		same(reading(frames.deck), expected);
+		expect(expected.filter(rack => rack.now > 0).length).toBe(expected.length);
+		// The auction's trial lasts 4.6 s: each run began at the ms the one before it ended.
+		expect(expected.find(rack => rack.id === 'auction-night')!.ms).toBe(70_000 % 4600);
+	}, 30_000);
+
+	it('keeps each rack on the city\'s clock between seconds, with the packets in flight on the floor', () => {
+		const { world, deck } = followed(12_340, 17);
+		const rack = deck.byId.get('catalog')!;
+		expect(rack.trial.now).toBe(12_340);
+		expect(rack.save.ms).toBe(12_340);
+		const catalog = of(deck.mounted(), 'catalog');
+		expect(catalog.some(leg => leg.t0 <= world.now && leg.t1 >= world.now - 20)).toBe(true);
+		expect(Math.max(...catalog.map(leg => leg.t0))).toBeLessThanOrEqual(world.now + 1000);
+		// A bay whose model plays a whole second at a time has that second on record before the floor shows it.
+		const clicks = deck.byId.get('clicks')!;
+		expect(clicks.trial.now).toBe(12_340);
+		expect(clicks.trial.traffic!.now).toBe(13_000);
+		expect(of(deck.mounted(), 'clicks').some(leg => leg.t0 > world.now)).toBe(true);
+	});
+
+	it('changes a setting at the ms it was changed when a save is loaded', () => {
+		const { world, deck } = followed(9_415, 17);
+		const guestbook = deck.byId.get('local-guestbook')!;
+		expect(guestbook.apply({ node: '', label: 'Traffic multiplier', value: '4' })).toBe(true);
+		expect(guestbook.save.edits).toEqual([{ at: 9_415, node: '', label: 'Traffic multiplier', value: '4' }]);
+		// Every other bay has its first open setting changed between two seconds, on the bay or on one of its machines.
+		let changed = 1;
+		for (const rack of deck.racks) {
+			if (rack === guestbook || rack.spec.id === 'deployment') continue;
+			for (const node of ['', ...rack.trial.board.nodes.map(machine => machine.id)]) {
+				const setting = rack.view(node).settings.find(item => !item.disabled && (item.kind === 'action' || item.choices.some(choice => choice.value !== item.value)));
+				if (!setting) continue;
+				const value = setting.kind === 'choice' ? setting.choices.find(choice => choice.value !== setting.value)!.value : undefined;
+				expect(rack.apply({ node, label: setting.label, value }), rack.spec.id + ' · ' + setting.label).toBe(true);
+				changed++;
+				break;
+			}
+		}
+		expect(changed).toBeGreaterThan(deck.racks.length / 2);
+		followTo(world, deck, 21_050, 17);
+		const loaded = new ScenarioDeck(JSON.parse(JSON.stringify(deck.save())));
+		same(reading(loaded), reading(deck));
+		// The loaded racks carry on as the played ones do.
+		loaded.attach(world.now);
+		const again = CityWorld.load(world.save());
+		followTo(world, deck, 30_000, 17);
+		followTo(again, loaded, 30_000, 31);
+		same(reading(loaded), reading(deck));
+	}, 30_000);
+
+	it('copies the records only when a rack has played on, restarted or been edited', () => {
 		const { world, deck } = played(5);
 		const first = deck.mounted(), entry = first.legs[0], count = first.legs.length;
 		expect(deck.mounted().legs[0]).toBe(entry);
 		expect(cityMap(world, deck).sim.traffic.mounted![0].legs).toHaveLength(count);
-		// A restarted rack has nothing to show until it steps again; the others play on.
+		// A restarted rack has nothing to show until it plays again; the others play on.
 		deck.byId.get('catalog')!.restart();
 		const after = deck.mounted();
 		expect(of(after, 'catalog')).toHaveLength(0);
@@ -339,7 +425,7 @@ describe('the racks\' packets on the Everything Floor', () => {
 		// So has a rack whose setting rebuilt its trial.
 		const exchange = deck.byId.get('link-exchange')!;
 		expect(of(after, 'link-exchange').length).toBeGreaterThan(0);
-		expect(exchange.apply({ at: exchange.save.ticks, node: '', label: 'Database engine', value: 'Indexed SQL' })).toBe(true);
+		expect(exchange.apply({ node: '', label: 'Database engine', value: 'Indexed SQL' })).toBe(true);
 		expect(of(deck.mounted(), 'link-exchange')).toHaveLength(0);
 		world.tick();
 		deck.tick(world);
@@ -347,7 +433,7 @@ describe('the racks\' packets on the Everything Floor', () => {
 		expect(of(deck.mounted(), 'link-exchange').length).toBeGreaterThan(0);
 	});
 
-	it('shows nothing for racks that did not step: a site that is offline, a cluster not yet started', () => {
+	it('shows nothing for racks that stand still: a site that is offline, a cluster not yet started', () => {
 		const { world, deck } = played(4);
 		expect(of(deck.mounted(), 'deployment')).toHaveLength(0);
 		world.s.layout.sites[0].online = false;

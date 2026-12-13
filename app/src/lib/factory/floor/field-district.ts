@@ -2,7 +2,7 @@ import { FieldSession } from '../field-db/session';
 import { defaults, type DatabaseScenario } from '../field-db/rules';
 import { exchangeBoard } from '../link-exchange-board';
 import type { Machine } from '../topology';
-import { choice, panel, type FloorSetting, type FloorTrial } from './trial';
+import { choice, panel, playBySecond, type FloorSetting, type FloorTrial } from './trial';
 
 export class FieldDistrict implements FloorTrial {
 	readonly board: ReturnType<typeof exchangeBoard>;
@@ -21,6 +21,9 @@ export class FieldDistrict implements FloorTrial {
 	get time() {
 		return this.sim.time / 1000;
 	}
+	get now() {
+		return this.sim.time;
+	}
 	get done() {
 		return this.sim.done;
 	}
@@ -33,9 +36,11 @@ export class FieldDistrict implements FloorTrial {
 	get traffic() {
 		return this.sim.traffic;
 	}
-	tick() {
-		this.sim.tick(1000);
+	/** The session plays by the ms. Its cable meters are published at the end of each second. */
+	advanceTo(ms: number) {
+		playBySecond(this, ms, this.play);
 	}
+	private readonly play = (until: number) => this.sim.advanceTo(until, until % 1000 === 0);
 	queue(n: Machine) {
 		return /^p[0-3]$/.test(n.id) ? this.sim.queue(Number(n.id.slice(1))) : 0;
 	}

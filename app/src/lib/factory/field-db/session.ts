@@ -301,10 +301,15 @@ export class FieldSession {
 		for (const id of this.waiting.get(a.id) ?? []) this.arrive(this.arrivals.get(id)!);
 		this.waiting.delete(a.id);
 	}
-	tick(ms = 100) {
+	tick(ms = 100) { this.advanceTo(this.time + quantum * Math.ceil(ms / quantum), true); }
+	/**
+	 * Plays up to `ms`, in slices of any size. The cable meters cover the time since they were last published:
+	 * `publish` closes that stretch, and a host that plays in small slices asks for it once a second.
+	 */
+	advanceTo(ms: number, publish: boolean) {
 		if (this.done) return;
-		this.engine.advanceTo(this.time + quantum * Math.ceil(ms / quantum));
-		this.traffic.roll();
+		this.engine.advanceTo(ms);
+		if (publish || this.done) this.traffic.roll();
 		if (this.done) this.closeWave();
 	}
 	private closeWave() {

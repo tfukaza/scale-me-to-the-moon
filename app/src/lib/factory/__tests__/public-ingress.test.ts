@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { FactoryDistrict, networkBoard } from '../floor/factory-districts';
 import { leaseFiber, PublicIngress } from '../public-ingress';
 import { fiberConnection, link, restoreBoardLayout, starter } from '../topology';
-import { advanceSeconds } from '../clock';
+import { playSeconds } from '../floor/trial';
 
 describe('public fiber', () => {
 	it('keeps one public address per mount and repairs reversed legacy cables independently', () => {
@@ -59,7 +59,7 @@ describe('public fiber', () => {
 
 	it('adds throughput with an independent route and exposes a shared downstream bottleneck', () => {
 		const single = new FactoryDistrict('fiber');
-		advanceSeconds(single, 24);
+		playSeconds(single, 24);
 		expect(single.engine.lastRate).toBe(750);
 		expect(single.engine.lastThroughput).toBeGreaterThanOrEqual(495);
 		expect(single.engine.lastThroughput).toBeLessThanOrEqual(505);
@@ -68,7 +68,7 @@ describe('public fiber', () => {
 			const board = networkBoard();
 			link(board, leaseFiber(board)!, board.nodes.find(node => node.id === router)!);
 			const trial = new FactoryDistrict('fiber', board);
-			advanceSeconds(trial, 24);
+			playSeconds(trial, 24);
 			expect(trial.engine.lastThroughput).toBeGreaterThanOrEqual(minimum);
 			expect(trial.engine.lastThroughput).toBeLessThanOrEqual(maximum);
 		}

@@ -5,7 +5,7 @@ import {
 	copyBoard, hourly, link, machines, offers, place, resizeMachine, starter, uninstall,
 	type Board, type Machine,
 } from '../topology';
-import { action, cacheLifetimeChoice, choice, panel, type FloorSetting, type FloorTrial } from './trial';
+import { action, cacheLifetimeChoice, choice, panel, playBySecond, type FloorSetting, type FloorTrial } from './trial';
 import { cacheLifetimes, cacheLookupLabel, defaultCachePolicy, setCacheLifetime } from '../cache-policy';
 
 function publishingBoard() {
@@ -49,6 +49,8 @@ export function networkBoard() {
 	return board;
 }
 
+const runSeconds = 60;
+
 export class FactoryDistrict implements FloorTrial {
 	readonly palette = ['router', 'balance', 'app', 'primary', 'replica', 'cache'] as const;
 	readonly engine: Factory;
@@ -74,7 +76,8 @@ export class FactoryDistrict implements FloorTrial {
 		return this.time >= 58 ? 0 : this.drill === 'fiber' ? peak ? 750 : 100 : peak ? 140 : 42;
 	}
 	get time() { return this.engine.time; }
-	get done() { return this.time >= 60; }
+	get now() { return this.engine.now; }
+	get done() { return this.time >= runSeconds; }
 	get flow() { return this.engine.flow; }
 	get replyFlow() { return this.engine.replyFlow; }
 	get traffic() { return this.engine.traffic; }
@@ -98,13 +101,16 @@ export class FactoryDistrict implements FloorTrial {
 		if (!fiber || !this.ingress) return;
 		this.ingress.begin(this.board, node => this.wired(node), this.time);
 	}
-	tick() {
-		if (this.done) return;
-		this.engine.tick();
+	/** The factory plays by the ms. Each second that closes adds to the run's totals. */
+	advanceTo(ms: number) {
+		playBySecond(this, Math.min(ms, runSeconds * 1000), this.play, this.closed);
+	}
+	private readonly play = (until: number) => { this.engine.advanceTo(until); };
+	private readonly closed = () => {
 		this.offered += this.engine.lastRate;
 		this.served += this.engine.lastThroughput;
 		this.peak = Math.max(this.peak, this.engine.lastThroughput);
-	}
+	};
 	results() {
 		return [
 			{ label: 'Offered', value: this.offered },

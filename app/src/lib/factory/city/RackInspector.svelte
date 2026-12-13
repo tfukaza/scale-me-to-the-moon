@@ -36,7 +36,7 @@
 		return rack.trial instanceof ClusterDistrict ? rack.trial.frame : null;
 	});
 	function edit(id: string, label: string, value?: string) {
-		if (!rack.apply({ at: rack.save.ticks, node: id, label, value })) return;
+		if (!rack.apply({ node: id, label, value })) return;
 		if (label === clusterStartLabel) resume?.();
 		update();
 	}

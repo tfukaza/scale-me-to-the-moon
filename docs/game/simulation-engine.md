@@ -70,7 +70,17 @@ Every dot on the floor is a real request, job or message. Models record movement
 | Edits on a playing floor | `campaign/workshop-run.ts` (`carryOn`), `campaign/WorkshopGame.svelte` | A workshop edit keeps the floor's clock and its place in the workload: the edited design starts a fresh run that is brought to the moment the floor was showing, and the playhead stays where it was. The floor then shows what the edited design would be doing at that moment. Packets and warmed state of the design before the edit are not carried across; that needs each model to accept an install while it runs, which arrives as models move onto stations. A floor that had shown the end of its run starts over, and changing the workload still starts from zero. Replaying to the moment costs under 60 ms on every level. |
 | Playback | `factory/traffic-playback.ts` | A leg is a dot travelling along its cable from sender to receiver; a crossing too quick to see is stretched to about 170 ms of real time, and the packet's dot at the machine appears when the travelling dot lands. A cable draws at most about six travelling dots per direction; a busier one draws a steady share, and past eight packets per dot it only glows. The glow is dim (alpha at most 0.35) and follows the crossing rate over the last 130 ms, so it never flashes. A stay is a dot at its machine: rejected, then in service, then waiting (dimmed), at most eight, then a count. Machines that report limits draw slot rows that their packets fill. Reduced motion draws dots at machines only. Packet `kind` and `key` are recorded for later per-key colours and queue line-ups. |
 
-Not yet recording: the Everything Floor's scenario racks and district trials (`floor/*-district.ts`) still publish counts, so their cables show meter activity but no packets.
+### Bays on a host floor
+
+Each bay of the Everything Floor is a `FloorTrial` (`factory/floor/trial.ts`) with a model and a traffic record of its own. The deck (`factory/city/scenario-deck.ts`) asks every bay with power to play up to the city's clock with `advanceTo(ms)`, a whole number of ms at a time, so a bay's packets, its panel and a changed setting follow the city within a frame.
+
+- Models driven by events play by the millisecond: the factory, HTTP, field database, link exchange, access, scaling, cluster, incident and Sandbox bays.
+- A model that works a whole interval at a time plays each interval as the clock enters it (`playIntervals`): the tutorial lesson, the click pipeline and the activity history by the second, the render farm by the quarter second. The interval's packets are on record before the floor shows them, and its panel reads up to one interval ahead.
+- `MountedTraffic` copies the last second of each bay's record into the city's machine ids and onto the city's clock whenever the bays have played on.
+- A trial that ends starts again at the ms it ended, unless the player changed a setting in it.
+- A bay's save holds how many ms it has played and the ms at which each setting was changed. Loading plays the trial again and changes each setting at that ms. A save from before bays played by the ms counted whole seconds and is read as such.
+
+`factory/__tests__/scenario-deck.test.ts` checks that every bay reaches the same readings played in whole seconds and in 16.7 ms slices, and that a reload reproduces a run in which every bay had a setting changed between two seconds.
 
 ## Scenario inventory
 

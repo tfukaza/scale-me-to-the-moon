@@ -6,7 +6,9 @@ import { Clickstream, starterPipeline, type Pipeline } from '../clickstream';
 import { ScalingTrial, initialPolicy, hasDatabaseChallenge, type Contract, type ScalingPolicy } from '../scaling';
 import { RenderFarm, type Policy } from '../video';
 import { fiberMount, machines, restoreBoardLayout, type Board, type Connection, type Kind, type Machine } from '../topology';
-import { action, choice, noFlow, panel, type FloorSetting, type FloorTrial, type FloorView } from './trial';
+import {
+	action, choice, noFlow, panel, playBySecond, playIntervals, type FloorSetting, type FloorTrial, type FloorView,
+} from './trial';
 import type { MountNames, TrafficView } from '../../game/traffic';
 
 const seed = 7143;
@@ -24,11 +26,12 @@ function deck(nodes: Machine[], links: Connection[], deckLength?: number): Board
 abstract class Workshop implements FloorTrial {
 	abstract readonly board: Board;
 	abstract readonly time: number;
+	abstract readonly now: number;
 	abstract readonly done: boolean;
 	readonly flow: ReadonlyMap<string, number> = noFlow;
 	queue(_node: Machine) { return 0; }
 	condition(_id: string) { return ''; }
-	abstract tick(): void;
+	abstract advanceTo(ms: number): void;
 	abstract view(): FloorView;
 	abstract inspect(node: Machine): FloorView;
 	abstract replay(keep: boolean): FloorTrial;
@@ -48,7 +51,9 @@ export class RenderDistrict extends Workshop {
 		this.refresh();
 	}
 	get time() { return this.farm.time; }
-	get done() { return this.farm.finished; }
+	now = 0;
+	/** The festival is over once the clock has caught up with the farm's last quarter second. */
+	get done() { return this.farm.finished && this.now >= this.farm.time * 1000; }
 	private refresh() {
 		this.board.nodes = [fiber(), machine('queue', 'counter', 'Upload queue', 240, 178, 'rabbitmq'),
 			machine('video', 'report', 'Playable copies', 865, 178, 's3')];
@@ -65,13 +70,18 @@ export class RenderDistrict extends Workshop {
 	private job(worker: number) {
 		return this.farm.jobs.find(job => job.worker === worker && job.done === null);
 	}
-	tick() {
-		for (let quarter = 0; quarter < 4; quarter++) this.farm.step();
+	/** The farm works a quarter second at a time: each quarter is played as the clock enters it. */
+	advanceTo(ms: number) {
+		const before = this.farm.time;
+		this.now = playIntervals(ms, this.reached, this.step);
+		if (this.farm.time === before) return;
 		this.refresh();
 		this.workerIds.length = 0;
 		for (let index = 1; index <= this.farm.workers; index++) this.workerIds.push('worker-' + index);
 		this.traffic = this.farm.floorActivity(this.workerIds).traffic;
 	}
+	private readonly reached = () => this.farm.time * 1000;
+	private readonly step = () => this.farm.step();
 	queue(node: Machine) {
 		return node.id === 'queue' ? this.farm.jobs.filter(job => job.worker === null).length : 0;
 	}
@@ -132,17 +142,24 @@ export class ClickDistrict extends Workshop {
 		restoreBoardLayout(this.board);
 	}
 	get time() { return this.sim.time; }
-	get done() { return this.sim.done; }
+	now = 0;
+	/** The trial is over once the clock has caught up with the pipeline's last second. */
+	get done() { return this.sim.done && this.now >= this.sim.reached; }
 	get traffic() { return this.sim.traffic; }
 	get downLink() { return this.sim.offline ? 'workers>sink' : null; }
-	tick() {
+	/** The pipeline plans a second's visitors as it opens: each second is played as the clock enters it. */
+	advanceTo(ms: number) {
+		this.now = playIntervals(ms, this.reached, this.step);
+	}
+	private readonly reached = () => this.sim.reached;
+	private readonly step = () => {
 		const { acknowledged, arrived } = this.sim;
 		this.sim.tick();
 		this.flow.set('clients>redirect', this.sim.arrived - arrived);
 		this.flow.set('redirect>workers', this.sim.acknowledged - acknowledged);
 		this.flow.set('workers>sink', this.sim.lastPrimaryCounts);
 		this.flow.set('workers>mirror', this.sim.lastMirrorCounts);
-	}
+	};
 	queue(node: Machine) { return node.id === 'workers' ? this.sim.backlog : 0; }
 	condition(id: string) { return id === 'sink' && this.sim.offline ? 'Reporting link down' : ''; }
 	view() {
@@ -211,9 +228,16 @@ export class ActivityDistrict extends Workshop {
 		restoreBoardLayout(this.board);
 	}
 	get time() { return this.sim.time; }
-	get done() { return this.sim.done; }
+	now = 0;
+	/** The trial is over once the clock has caught up with the history's last second. */
+	get done() { return this.sim.done && this.now >= this.sim.time * 1000; }
 	get traffic() { return this.sim.traffic; }
-	tick() {
+	/** A second's events are produced and consumed in one round as it opens: each second is played as the clock enters it. */
+	advanceTo(ms: number) {
+		this.now = playIntervals(ms, this.reached, this.step);
+	}
+	private readonly reached = () => this.sim.time * 1000;
+	private readonly step = () => {
 		const { sim } = this;
 		const before = sim.offered;
 		sim.tick();
@@ -224,7 +248,7 @@ export class ActivityDistrict extends Workshop {
 		this.flow.set(producer + '>analytics', sim.last.counted);
 		for (const [i, replica] of sim.store.snapshot(sim.time, sim.user).entries())
 			this.flow.set('history>cassandra-' + (i + 1), replica.applied);
-	}
+	};
 	condition(id: string) {
 		if (id === 'history' && this.sim.policy.pipeline === 'log' && this.sim.pausedHistory) return 'Consumer paused';
 		if (id.startsWith('cassandra-') && !this.sim.store.snapshot(this.time, this.sim.user)[Number(id.at(-1)) - 1].online)
@@ -381,8 +405,14 @@ export class ComputeDistrict extends Workshop {
 		}
 	}
 	get time() { return this.sim.time; }
-	get done() { return this.sim.snapshot().done; }
-	tick() { this.sim.tick(); this.refresh(); }
+	get now() { return this.sim.now; }
+	get done() { return this.sim.done; }
+	/** The trial plays by the ms. The bay's drawing and its meters are read again as each second closes. */
+	advanceTo(ms: number) {
+		playBySecond(this, ms, this.play, this.closed);
+	}
+	private readonly play = (until: number) => this.sim.advanceTo(until);
+	private readonly closed = () => this.refresh();
 	condition(id: string) {
 		return id === 'app-host' && this.sim.snapshot().apps.some(copy => copy.readinessFailed) ? 'Readiness failed' : '';
 	}
@@ -505,12 +535,13 @@ export class IncidentDistrict extends Workshop {
 		}
 	}
 	get time() { return this.sim.time; }
+	get now() { return this.sim.now; }
 	get done() { return this.sim.done; }
 	get traffic() { return this.sim.traffic; }
 	/** The trial names its parts; the bay draws one machine per monitor, so a part's packets show at its first one. */
 	readonly trafficNames: MountNames = { node: id => this.places.get(id) };
 	private readonly places = new Map<string, string>();
-	tick() { this.sim.tick(); }
+	advanceTo(ms: number) { this.sim.advanceTo(ms); }
 	condition(id: string) {
 		const status = this.sim.frames.at(-1)?.stages[id];
 		return status?.up === false ? 'Offline' : '';

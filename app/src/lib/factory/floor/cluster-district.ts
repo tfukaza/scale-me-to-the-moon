@@ -3,7 +3,7 @@ import {
 	type Taint, type Workload,
 } from '../cluster';
 import type { Board, Machine } from '../topology';
-import { action, choice, panel, type FloorStat, type FloorTrial } from './trial';
+import { action, choice, panel, playBySecond, type FloorStat, type FloorTrial } from './trial';
 
 const mounts = [{ x: 112, y: 400 }, { x: 240, y: 272 }, { x: 368, y: 144 }] as const;
 const terminal = { id: clusterPlaces.clients, label: 'Web clients', kind: 'client', x: 48, y: 240, level: 1, art: 'terminal' } as const;
@@ -30,6 +30,7 @@ export class ClusterDistrict implements FloorTrial {
 
 	constructor() { this.refresh(); }
 	get time() { return this.frame.time; }
+	get now() { return this.sim.now; }
 	get done() { return this.frame.done; }
 	get started() { return this.frame.started; }
 	start() { this.edit(() => this.sim.start()); }
@@ -59,11 +60,12 @@ export class ClusterDistrict implements FloorTrial {
 		}
 	}
 
-	tick() {
-		if (!this.started || this.done) return;
-		this.sim.tick();
-		this.refresh();
+	/** The cluster plays by the ms once it is started. The bay's drawing is read again as each second closes. */
+	advanceTo(ms: number) {
+		if (this.started && !this.done) playBySecond(this, ms, this.play, this.closed);
 	}
+	private readonly play = (until: number) => this.sim.advanceTo(until);
+	private readonly closed = () => this.refresh();
 
 	condition(id: string) {
 		const host = this.frame.hosts.find((entry) => hostId(entry.slot) === id);

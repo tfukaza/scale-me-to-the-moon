@@ -55,7 +55,8 @@ export class LinkExchange {
 	private workload = true;
 	/** The promises met when the current second began. */
 	private previous = { Redirect: 0, 'Creator page': 0, Publish: 0 };
-	private get now() { return this.engine.now; }
+	/** The clock in simulated ms. */
+	get now() { return this.engine.now; }
 	private serial = 0;
 	private pendingIndex = 0;
 	private readonly publishedCodes: string[] = [];
@@ -225,6 +226,8 @@ export class LinkExchange {
 		if (this.done) return;
 		this.engine.advanceTo(this.now + second);
 	}
+	/** Plays up to `ms` of the wave, in slices of any size. */
+	advanceTo(ms: number) { this.engine.advanceTo(ms); }
 	/** A round opens: the requests due now are offered, then the disk does its round of work. */
 	private open(round: number): undefined {
 		const step = round % rounds;

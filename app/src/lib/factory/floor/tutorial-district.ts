@@ -2,7 +2,7 @@ import { Tutorial, tutorialBoard } from '../tutorial';
 import { Factory } from '../engine';
 import { offers, place, link, machines, type Machine } from '../topology';
 import { changeService, newService } from '../service';
-import { action, cacheLifetimeChoice, panel, type FloorTrial, type FloorSetting } from './trial';
+import { action, cacheLifetimeChoice, panel, playIntervals, type FloorTrial, type FloorSetting } from './trial';
 import { cacheLookupLabel, defaultCachePolicy } from '../cache-policy';
 import { ttlRows, ttlSampleSeconds } from '../tutorial-cache';
 
@@ -17,8 +17,10 @@ export class TutorialDistrict implements FloorTrial {
 	get time() {
 		return this.sim.time;
 	}
+	now = 0;
+	/** The lesson is over once the clock has caught up with the last second it played. */
 	get done() {
-		return this.time >= 360 || this.lesson.snapshot(this.sim).lesson === 'free';
+		return (this.time >= 360 || this.lesson.snapshot(this.sim).lesson === 'free') && this.now >= this.sim.now;
 	}
 	get flow() {
 		return this.sim.flow;
@@ -29,9 +31,14 @@ export class TutorialDistrict implements FloorTrial {
 	get traffic() {
 		return this.sim.traffic;
 	}
-	tick() {
-		this.lesson.tick(this.sim);
+	/** The lesson takes its readings once a second, so it plays a whole second as the clock enters it. */
+	advanceTo(ms: number) {
+		this.now = playIntervals(ms, this.reached, this.step);
 	}
+	private readonly reached = () => this.sim.now;
+	private readonly step = () => {
+		if (this.time < 360 && this.lesson.snapshot(this.sim).lesson !== 'free') this.lesson.tick(this.sim);
+	};
 	queue(n: Machine) {
 		return this.sim.queue(n);
 	}

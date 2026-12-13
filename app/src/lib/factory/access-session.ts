@@ -51,7 +51,10 @@ export class AccessSession {
 	private correct = 0;
 	private releases = 0;
 	private unwantedWrites = 0;
-	get time() { return this.engine.now / 1000; }
+	/** The whole seconds played. */
+	get time() { return Math.floor(this.engine.now / 1000); }
+	/** The clock in simulated ms. */
+	get now() { return this.engine.now; }
 
 	constructor(readonly scenario: AccessScenario, settings = scenario.defaults) {
 		this.settings = { ...settings };
@@ -74,20 +77,23 @@ export class AccessSession {
 		if (this.time > 0) this.policyChanges.set(this.time, { ...this.settings });
 	}
 
-	tick() {
+	/** Plays the next second. */
+	tick() { this.advanceTo((this.time + 1) * 1000); }
+
+	/**
+	 * Plays up to `ms`, in slices of any size: the requests of a second are received as the clock reaches it. As
+	 * the session ends, the policy in force is checked against every request from the start.
+	 */
+	advanceTo(ms: number) {
 		if (this.done) return;
-		this.advance();
+		this.engine.advanceTo(ms);
 		if (!this.done) return;
 		const trial = new AccessSession(this.scenario, this.settings);
-		while (!trial.done) trial.advance();
+		trial.engine.advanceTo(trial.duration * 1000);
 		this.qualification = {
 			correct: trial.correct,
 			passed: trial.correct === this.scenario.requests.length,
 		};
-	}
-
-	private advance() {
-		this.engine.advanceTo(this.engine.now + 1000);
 	}
 
 	private receive() {

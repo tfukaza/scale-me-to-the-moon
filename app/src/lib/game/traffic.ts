@@ -317,6 +317,8 @@ export function withMounted(view: TrafficView, mounted: readonly TrafficView[]):
 
 /** Packet ids of one mounted floor are set apart from every other floor's by a multiple of this. */
 const mountedIdSpan = 2 ** 32;
+/** Machine and cable names a mounted record keeps before it starts over. */
+const keptNames = 8192;
 
 /** Where a mounted floor's clock sits on its host's: its moment `since` is the host's `at`, and its ms last `scale` host ms. */
 export interface MountTime {
@@ -336,7 +338,7 @@ export interface MountNames {
 /**
  * The records of several floors that stand on a larger one, e.g. the bays of the Everything Floor. Each floor
  * keeps its own record on its own clock; an assembly copies what is still to play into the host's machine ids and
- * onto the host's clock. It is assembled when a floor has stepped, never per frame.
+ * onto the host's clock. It is assembled when a floor has played on, and never while the floors stand still.
  */
 export class MountedTraffic implements TrafficView {
 	readonly legs: TrafficLeg[] = [];
@@ -344,9 +346,10 @@ export class MountedTraffic implements TrafficView {
 	now = 0;
 	private readonly spareLegs: TrafficLeg[] = [];
 	private readonly spareStays: TrafficStay[] = [];
-	/** Names built once per assembly: `prefix + id`, and `from>to` for a cable. */
+	/** Names built once and kept between assemblies: `prefix + id`, and `from>to` for a cable. */
 	private readonly names = new Map<string, Map<string, string>>();
 	private readonly cables = new Map<string, Map<string, string>>();
+	private named = 0;
 	private readonly path: string[] = [];
 
 	/** Starts an assembly. The entries of the last one go back to the pool. */
@@ -354,8 +357,12 @@ export class MountedTraffic implements TrafficView {
 		for (const leg of this.legs) this.spareLegs.push(leg);
 		for (const stay of this.stays) this.spareStays.push(stay);
 		this.legs.length = this.stays.length = 0;
-		this.names.clear();
-		this.cables.clear();
+		// Floors that keep making machines, such as a cluster starting Pods, would otherwise name them for ever.
+		if (this.named > keptNames) {
+			this.names.clear();
+			this.cables.clear();
+			this.named = 0;
+		}
 		this.now = 0;
 	}
 
@@ -365,33 +372,36 @@ export class MountedTraffic implements TrafficView {
 	 */
 	add(view: TrafficView, prefix: string, slot: number, time: MountTime, names?: MountNames) {
 		const base = (slot + 1) * mountedIdSpan, { since, at, scale } = time;
-		const path = this.path;
-		for (const from of view.legs) {
+		const path = this.path, own = this.under(this.names, prefix);
+		if (!names) {
+			// A floor whose machines keep their names keeps its cables too: each is named once, by the floor's own id.
+			const cables = this.under(this.cables, prefix);
+			for (const from of view.legs) {
+				if (from.t1 < since) continue;
+				const a = this.name(own, prefix, from.from), b = this.name(own, prefix, from.to);
+				let cable = cables.get(from.cable);
+				if (cable === undefined) {
+					cables.set(from.cable, cable = a + '>' + b);
+					this.named++;
+				}
+				const t0 = at + (from.t0 - since) * scale;
+				this.leg(from, base, a, b, cable, t0, t0 + (from.t1 - from.t0) * scale);
+			}
+		} else for (const from of view.legs) {
 			if (from.t1 < since) continue;
-			const a = names ? names.node(from.from) : from.from, b = names ? names.node(from.to) : from.to;
-			if (a === undefined || b === undefined) continue;
+			const first = names.node(from.from), last = names.node(from.to);
+			if (first === undefined || last === undefined) continue;
 			path.length = 0;
-			path.push(this.name(this.names, prefix, '', a));
-			const between = names?.between?.(from.from, from.to);
-			if (between) for (const id of between) path.push(this.name(this.names, prefix, '', id));
-			path.push(this.name(this.names, prefix, '', b));
+			path.push(this.name(own, prefix, first));
+			const between = names.between?.(from.from, from.to);
+			if (between) for (const id of between) path.push(this.name(own, prefix, id));
+			path.push(this.name(own, prefix, last));
 			// A crossing the board draws through other machines is split evenly between its cables. A reply
 			// crosses them backwards.
 			const hops = path.length - 1, t0 = at + (from.t0 - since) * scale, each = (from.t1 - from.t0) * scale / hops;
 			for (let hop = 0; hop < hops; hop++) {
-				const cable = from.reply ? hops - 1 - hop : hop;
-				const leg = this.spareLegs.pop() ?? ({} as TrafficLeg);
-				leg.id = from.id + base;
-				leg.kind = from.kind;
-				leg.key = from.key;
-				leg.from = path[cable];
-				leg.to = path[cable + 1];
-				leg.cable = this.name(this.cables, leg.from, '>', leg.to);
-				leg.t0 = t0 + each * hop;
-				leg.t1 = t0 + each * (hop + 1);
-				leg.reply = from.reply;
-				leg.lost = from.lost;
-				this.legs.push(leg);
+				const cable = from.reply ? hops - 1 - hop : hop, a = path[cable], b = path[cable + 1];
+				this.leg(from, base, a, b, this.name(this.under(this.cables, a), a + '>', b), t0 + each * hop, t0 + each * (hop + 1));
 			}
 		}
 		for (const from of view.stays) {
@@ -403,23 +413,46 @@ export class MountedTraffic implements TrafficView {
 			stay.id = from.id + base;
 			stay.kind = from.kind;
 			stay.key = from.key;
-			stay.node = this.name(this.names, prefix, '', node);
+			stay.node = this.name(own, prefix, node);
 			stay.arrive = at + (from.arrive - since) * scale;
 			stay.start = at + (from.start - since) * scale;
 			stay.end = at + (from.end - since) * scale;
 			stay.rejected = from.rejected;
 			stay.lost = from.lost;
-			stay.waitsAt = waitsAt === undefined ? undefined : this.name(this.names, prefix, '', waitsAt);
+			stay.waitsAt = waitsAt === undefined ? undefined : this.name(own, prefix, waitsAt);
 			this.stays.push(stay);
 		}
 		this.now = Math.max(this.now, at + (view.now - since) * scale);
 	}
 
-	private name(known: Map<string, Map<string, string>>, first: string, between: string, second: string) {
+	private leg(from: TrafficLeg, base: number, a: string, b: string, cable: string, t0: number, t1: number) {
+		const leg = this.spareLegs.pop() ?? ({} as TrafficLeg);
+		leg.id = from.id + base;
+		leg.kind = from.kind;
+		leg.key = from.key;
+		leg.from = a;
+		leg.to = b;
+		leg.cable = cable;
+		leg.t0 = t0;
+		leg.t1 = t1;
+		leg.reply = from.reply;
+		leg.lost = from.lost;
+		this.legs.push(leg);
+	}
+
+	private under(known: Map<string, Map<string, string>>, first: string) {
 		let under = known.get(first);
 		if (!under) known.set(first, under = new Map());
+		return under;
+	}
+
+	/** `first + second`, built once. */
+	private name(under: Map<string, string>, first: string, second: string) {
 		let name = under.get(second);
-		if (name === undefined) under.set(second, name = first + between + second);
+		if (name === undefined) {
+			under.set(second, name = first + second);
+			this.named++;
+		}
 		return name;
 	}
 }

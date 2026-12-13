@@ -14,6 +14,9 @@ export class ExchangeDistrict implements FloorTrial {
 	get time() {
 		return this.sim.time;
 	}
+	get now() {
+		return this.sim.now;
+	}
 	get done() {
 		return this.sim.done;
 	}
@@ -26,8 +29,8 @@ export class ExchangeDistrict implements FloorTrial {
 	get traffic() {
 		return this.sim.traffic;
 	}
-	tick() {
-		this.sim.tick();
+	advanceTo(ms: number) {
+		this.sim.advanceTo(ms);
 	}
 	queue(n: Machine) {
 		return /^p[0-3]$/.test(n.id) ? this.sim.queue(Number(n.id[1])) : 0;
