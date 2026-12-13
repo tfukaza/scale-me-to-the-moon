@@ -3,6 +3,7 @@ import { newService, restoreService } from './service';
 import { starterPipeline, type Pipeline } from './clickstream';
 import { newJourneyState } from './journeys';
 import type { LinkStats } from './report-channel';
+import type { ClickProgress } from './sandbox-clicks';
 import { cohortKeys, newProduct, newCohorts, newQualification, qualificationWaves, type Qualification } from './app-growth';
 import { scheduleFault, type WorldIncident } from './world-events';
 import { emptyNetwork, type NetworkEvent } from './sandbox-network';
@@ -69,7 +70,6 @@ export type SandboxEvent = NetworkEvent | { kind: 'click' };
 export interface SecondPlan {
 	second: Totals;
 	uploadReplies: number;
-	event: WorldIncident | null;
 	feature: number;
 }
 export const sandboxModelVersion = 3;
@@ -96,6 +96,8 @@ export function freshState(seed: number) {
 		modelVersion: sandboxModelVersion,
 		/** The engine's clock and everything still in flight, written by `Sandbox.save()`. */
 		clock: undefined as EngineSave<SandboxEvent, SecondPlan> | undefined,
+		/** Where the click pipeline stands, in a save taken inside a second. */
+		clicking: undefined as (ClickProgress & { arrived: number; acknowledged: number }) | undefined,
 		service: newService('online'),
 		growthFromWave: null as number | null,
 		journeys: newJourneyState(),
@@ -149,7 +151,7 @@ export function readSave(json: string | null) {
 		// Saves from before the Sandbox ran on the engine are not carried over.
 		if (
 			s?.version !== 5 ||
-			s.clock?.now !== s.time * 1000 ||
+			!s.clock || Math.floor(s.clock.now / 1000) !== s.time ||
 			!s.product?.live ||
 			!s.faultClock ||
 			!Number.isSafeInteger(s.time) ||

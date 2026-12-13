@@ -7,7 +7,7 @@ import { drawFault, scheduleFault, faultNames, type WorldDrill, type WorldIncide
 import { cohortKeys, cohortNames, finishQualificationWave, grow, qualificationSnapshot, services, type Service } from './app-growth';
 import { CustomerMonitor } from './monitor';
 import { newRequestLink } from './request-links';
-import { beginClicks, pendingClicks, syncChannels, reportingWires, type ClickSecond } from './sandbox-clicks';
+import { beginClicks, pendingClicks, syncChannels, reportingWires, type ClickProgress, type ClickSecond } from './sandbox-clicks';
 import { newPool, defaultLimit } from './database-pool';
 import { Records } from './records';
 import { ServiceNetwork, type NetworkTally } from './sandbox-network';
@@ -66,6 +66,8 @@ export class Sandbox {
 	private clicks?: ClickSecond;
 	/** Hand-sent visitors that replace the public traffic of the next seconds, on a bench copy of the floor. */
 	private test?: { role: string; count: number };
+	/** Preparation time not yet counted as a whole second. */
+	private preparedMs = 0;
 	constructor(seed: number, saved?: Save) {
 		this.state = saved ?? freshState(seed);
 		this.monitor = new CustomerMonitor(this.state.monitor);
@@ -92,6 +94,14 @@ export class Sandbox {
 		for (const id of pending) this.accounting.outstanding.add(id);
 		this.state.outstandingClicks = pending;
 		if (!saved) this.beginWave();
+		// A save taken inside a second goes on with that second.
+		const clicking = this.state.clicking;
+		if (clicking) {
+			this.accounting.arrived = clicking.arrived;
+			this.accounting.acknowledged = clicking.acknowledged;
+			this.wire(clicking);
+			this.state.clicking = undefined;
+		}
 	}
 	static workshop(seed: number) {
 		const world = new Sandbox(seed);
@@ -186,10 +196,55 @@ export class Sandbox {
 	get traffic() { return this.engine.traffic; }
 	/** The simulated clock in milliseconds. It stands still while the service is being prepared. */
 	get now() { return this.engine.now; }
-	/** The whole floor as plain data, with the clock and everything still in flight. Taken between two seconds. */
+	/** The whole floor as plain data, with the clock and everything still in flight. It can be taken at any moment. */
 	save(): Save {
-		if (this.engine.opened) throw new Error('A Sandbox is saved between two seconds');
-		return { ...this.state, clock: this.engine.checkpoint() };
+		const s = this.state, clicks = this.clicks;
+		if (!this.engine.opened || !clicks) return { ...s, clock: this.engine.checkpoint() };
+		this.network.flush();
+		s.outstandingClicks.length = 0;
+		for (const id of this.accounting.outstanding) s.outstandingClicks.push(id);
+		return { ...s, clock: this.engine.checkpoint(),
+			clicking: { ...clicks.progress(), arrived: this.accounting.arrived, acknowledged: this.accounting.acknowledged } };
+	}
+	/**
+	 * Runs the floor up to `target` simulated ms. While the service is being prepared the floor's clock stands
+	 * still and the time counts as preparation.
+	 */
+	advanceTo(target: number) {
+		const service = this.state.service;
+		if (service.phase !== 'preparing') {
+			this.engine.advanceTo(target);
+			return;
+		}
+		this.preparedMs += Math.max(0, target - this.engine.now);
+		for (; this.preparedMs >= 1000; this.preparedMs -= 1000) service.preparation++;
+	}
+	/**
+	 * The floor or a setting changed while a second is under way: the routes, grants and click workers are read
+	 * again at once, so an edit shows on the running floor without waiting for the next second.
+	 */
+	rewire() {
+		if (this.engine.opened && this.clicks) this.wire(this.clicks.progress());
+	}
+	/** Puts the network and the click pipeline on the routes in force. `resume` continues the second under way. */
+	private wire(resume?: ClickProgress) {
+		const s = this.state, event = this.event, net = this.network,
+			routes = new Connections(s.board, event),
+			allocation = allocateWorkers(s, routes, event),
+			online = s.service.phase === 'online';
+		const setup = { board: s.board, time: s.time, incident: event, webSlots: allocation.webByApp, routes, online,
+			responseTiming: s.waveMeter.timing, faultWindow: s.drillWindow ?? undefined };
+		if (resume) {
+			net.resume(setup);
+			this.listen(beginClicks(s, this.accounting, routes, event, allocation.count, online && allocation.clickIngress, net.links, resume));
+		} else net.open(setup);
+		return { event, routes, allocation, online };
+	}
+	/** Campaign visits go to `clicks`, and so does the click every eighth public reply earns. */
+	private listen(clicks: ClickSecond) {
+		const s = this.state, net = this.network;
+		this.clicks = clicks;
+		net.onRead = at => { if ((s.total.served + net.tally.reads + 1) % 8 === 0) clicks.receive(at); };
 	}
 
 	get wave() {
@@ -234,9 +289,12 @@ export class Sandbox {
 			this.note(n.label + ' · Former writer fenced · ' + (lost.length
 				? lost.map(row => 'key ' + row.key + ' recovered v' + row.recovered + ' of acknowledged v' + row.acknowledged).join(', ')
 				: 'all acknowledged edits present'));
+			this.rewire();
 			return true;
 		}
-		return records.promote(n);
+		const promoted = records.promote(n);
+		if (promoted) this.rewire();
+		return promoted;
 	}
 	inspectRouting(id: string) {
 		const n = this.state.board.nodes.find(n => n.id === id);
@@ -296,6 +354,7 @@ export class Sandbox {
 		if (connected) {
 			if (replace?.[2] && !b.links.some(wire => wire[2] === replace[2])) delete this.state.network.wires[replace[2]];
 			syncChannels(this.state);
+			this.rewire();
 		}
 		return connected;
 	}
@@ -305,6 +364,7 @@ export class Sandbox {
 		if (removed) delete this.state.network.wires[removed];
 		b.links = b.links.filter(([a, c]) => a !== from || c !== to);
 		syncChannels(this.state);
+		this.rewire();
 	}
 	remove(id: string) {
 		const installed = this.state.board.links;
@@ -315,11 +375,13 @@ export class Sandbox {
 		delete this.state.network.pools[id];
 		if (this.state.network.forwardedByNode) delete this.state.network.forwardedByNode[id];
 		syncChannels(this.state);
+		this.rewire();
 	}
 	setMirror(enabled: boolean) {
 		setReportingMirror(this.state.board, enabled);
 		this.state.pipeline.mirror = enabled;
 		syncChannels(this.state);
+		this.rewire();
 	}
 	get pendingClicks() {
 		return pendingClicks(this.state);
@@ -462,6 +524,7 @@ export class Sandbox {
 		if (s.incident && !s.incident.manual) {
 			this.note(s.incident.label + ' restored.');
 			s.incident = null;
+			this.rewire();
 		}
 		this.planNext();
 	}
@@ -478,9 +541,12 @@ export class Sandbox {
 		const fault=targetFault(id,node?.label ?? wire![0]+' → '+wire![1],s.time);
 		s.incident={...fault,seed:s.seed,kind:node?.kind==='app'?'app-outage':node?'device-down':'cable-down',manual:true,
 			...(wire ? {wireId:id,link:[wire[0],wire[1]]} : {})};
-		s.drillWindow = beginWindow(fault);
+		// The fault is in force at once. A drill tripped inside a second is scored from the next whole second: the
+		// visitors of the one under way were partly answered before it.
+		s.drillWindow = beginWindow(this.engine.opened ? { ...fault, start: fault.start + 1 } : fault);
 		s.qualification.waveEligible=false;
 		this.note('Drill · '+fault.label+' offline.');
+		this.rewire();
 		return true;
 	}
 	startFault(drill: boolean | WorldDrill = false) {
@@ -499,6 +565,7 @@ export class Sandbox {
 		);
 		if (!s.incident) return false;
 		this.note((drill ? 'Drill · ' : '') + faultNames[s.incident.kind] + ' · ' + s.incident.label);
+		this.rewire();
 		return true;
 	}
 	private updateFaults() {
@@ -552,9 +619,8 @@ export class Sandbox {
 			test = this.test,
 			phase = this.phase,
 			feature = this.feature,
-			event = this.event,
-			routes = new Connections(s.board, event),
-			allocation = allocateWorkers(s, routes, event);
+			net = this.network,
+			{ event, routes, allocation, online } = this.wire();
 		const live = s.product.live;
 		s.qualification.waveEligible &&= !event?.manual && s.demand === 1 && s.incidents && live.feed && live.shop && live.video && live.links;
 		const lease = this.rent;
@@ -574,17 +640,11 @@ export class Sandbox {
 		);
 		const second = totals();
 		let uploadReplies = 0;
-		const online = s.service.phase === 'online';
-		const net = this.network;
-		net.open({ board: s.board, time: s.time, incident: event, webSlots: allocation.webByApp, routes, online,
-			responseTiming: s.waveMeter.timing, faultWindow: s.drillWindow ?? undefined });
 		if (test ? test.role === 'Author' && test.count : phase === 24 || phase === 54) {
 			second.authors = test?.count ?? 1;
 			if (s.service.phase === 'online') for (let i = 0; i < second.authors; i++) net.admit(0,s.time + i,'edit',0);
 		}
 		second.web = blog + catalog;
-		if (s.drillWindow && s.time >= s.drillWindow.start && s.time < s.drillWindow.end)
-			s.drillWindow.arrivals += second.web;
 		second.shopReads = catalog;
 		for (let i = 0; i < second.web; i++) {
 			const isCatalog =
@@ -655,16 +715,16 @@ export class Sandbox {
 		}
 		// Campaign visits, earned clicks and web traffic share the installed cables. A visit that arrives at the
 		// same moment as a web event follows it; every eighth public reply earns a click of its own.
-		const clicks = this.clicks = beginClicks(s, this.accounting, routes, event, allocation.count, online && allocation.clickIngress, net.links);
-		let served = s.total.served;
-		net.onRead = at => { if (++served % 8 === 0) clicks.receive(at); };
+		this.listen(beginClicks(s, this.accounting, routes, event, allocation.count, online && allocation.clickIngress, net.links));
 		for (let i = 0; i < campaignClicks; i++)
 			this.engine.schedule(s.time * 1000 + i * 1000 / campaignClicks, { kind: 'click' }, 'sample');
-		return { second, uploadReplies, event, feature };
+		return { second, uploadReplies, feature };
 	}
 	/** The second ends: the click workers deliver, and the economy reads what the second served. */
-	private close({ second, uploadReplies, event, feature }: SecondPlan) {
-		const s = this.state, net = this.network, phase = this.phase;
+	private close({ second, uploadReplies, feature }: SecondPlan) {
+		const s = this.state, net = this.network, phase = this.phase, event = this.event;
+		if (s.drillWindow && s.time >= s.drillWindow.start && s.time < s.drillWindow.end)
+			s.drillWindow.arrivals += second.web;
 		const finished = net.close();
 		const delivery = this.clicks!.finish();
 		this.clicks = undefined;

@@ -22,6 +22,14 @@ export const webTiming: Timing = { interval: 50, pace: 1 / 64, speeds: [1, 4, 16
 /** Jobs run for whole seconds on workers, so job models play one simulated ms per real ms. */
 export const jobTiming: Timing = { interval: 250, pace: 1, speeds: [1, 2, 4] };
 
+/**
+ * The Sandbox plays at the web pace, so a request can be followed, on a longer ladder: its waves last a minute,
+ * so 64× is real time and 1024× plays sixteen simulated seconds a second.
+ */
+export const sandboxTiming: Timing = { interval: 50, pace: 1 / 64, speeds: [1, 8, 64, 256, 1024] };
+/** The Sandbox opens at real time. */
+export const sandboxSpeed = 64;
+
 /** While nothing is on the floor the clock skips ahead at the old whole-second pace. */
 export const idlePace = 4;
 /** A long frame (a background tab, a slow device) advances at most this much real time. */

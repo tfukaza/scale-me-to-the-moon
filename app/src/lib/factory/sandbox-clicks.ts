@@ -40,9 +40,19 @@ export function pendingClicks(s: Save) {
 		Object.values(s.channels).reduce((sum, link) => sum + link.queue.length, 0)
 	);
 }
+/** Where a second of the click pipeline stands: enough to continue it on new routes or after a save. */
+export interface ClickProgress {
+	/** The first visit of the second. */
+	first: number;
+	/** Redirects acknowledged before the second. */
+	previous: number;
+	/** Deliveries the workers have left in it. */
+	attempts: number;
+}
 /**
  * A second of the click pipeline begins on the routes in force. `receive` takes each visit as it arrives;
  * `finish` ends the second: the workers hand their queue to the reporting route and delivered clicks are counted.
+ * `resume` continues a second under way, on the routes as they are now.
  */
 export function beginClicks(
 	s: Save,
@@ -52,6 +62,7 @@ export function beginClicks(
 	workers: number,
 	ingress: boolean,
 	links: RequestLinks,
+	resume?: ClickProgress,
 ) {
 	const wave = Math.floor(s.time / waveSeconds) + 1,
 		deadline = wave * waveSeconds;
@@ -64,6 +75,7 @@ export function beginClicks(
 				event?.wireId !== w.id && !(event?.kind === 'device-down' && event.target === w.store.id) && (event?.kind !== 'sink-outage' || w.store.role === 'mirror'),
 				w.store.label,
 				w.id,
+				resume ? 'resume' : 'begin',
 			),
 	);
 	const route = channels.find((_, i) => wires[i].store.id === destination?.id);
@@ -78,8 +90,8 @@ export function beginClicks(
 			channel.state.queue.length = 0;
 		}
 	}
-	const first = ledger.arrived + 1,
-		previous = ledger.acknowledged;
+	const first = resume?.first ?? ledger.arrived + 1,
+		previous = resume?.previous ?? ledger.acknowledged;
 	const samples = new Map(s.journeys.samples.map((t) => [t.id, t]));
 	const counter = s.board.nodes.find((n) => n.kind === 'counter');
 	const shardRate =
@@ -152,8 +164,9 @@ export function beginClicks(
 				},
 			},
 		},
+		resume?.attempts,
 	);
-	return { receive: second.receive, finish };
+	return { receive: second.receive, finish, progress: (): ClickProgress => ({ first, previous, attempts: second.attempts() }) };
 	function finish() {
 		second.finish();
 		if (!route || !workers || shardRate === 0)

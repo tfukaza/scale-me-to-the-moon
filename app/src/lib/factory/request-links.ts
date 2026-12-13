@@ -46,6 +46,10 @@ export class RequestLinks {
 			if (!resume) {
 				beginSecond(state, deadline - 1000, state.bandwidth);
 				beginSecond(state.replies, deadline - 1000, state.bandwidth);
+			} else {
+				// The second under way has already sent these.
+				if (state.lastSent) this.flow.set(key, state.lastSent);
+				if (state.replies.lastSent) this.replyFlow.set(key, state.replies.lastSent);
 			}
 			this.wires.set(key, { state, blocked: policy === 'block' });
 		}

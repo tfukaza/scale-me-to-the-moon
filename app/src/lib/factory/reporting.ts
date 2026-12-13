@@ -107,6 +107,7 @@ export class ClickLedger extends ClickReceipts {
 	/**
 	 * A second begins with this many workers and these routes. `receive` takes each click as it arrives; `finish`
 	 * ends the second, when the workers hand the queue to the reporting route and delivered clicks are counted.
+	 * `attemptsLeft` continues a second already under way with what its workers have left.
 	 */
 	begin(
 		config: { mode: 'inline' | 'buffered'; buffer: number },
@@ -116,13 +117,14 @@ export class ClickLedger extends ClickReceipts {
 		firstId: number,
 		incident: boolean,
 		transport?: ClickTransport,
+		attemptsLeft?: number,
 	) {
 		const direct = transport
 			? undefined
 			: new ReportChannel(newChannel(workers * 8, 0), delivery, 'Reporting store', 'contract');
 		const route = transport?.route ?? direct,
 			observer = transport?.observer;
-		let attempts = Math.min(workers * 8, transport?.maxAttempts ?? Infinity);
+		let attempts = attemptsLeft ?? Math.min(workers * 8, transport?.maxAttempts ?? Infinity);
 		this.lastCounted = this.lastOnTime = 0;
 		const receive = (at: number) => {
 			const id = ++this.arrived;
@@ -175,6 +177,6 @@ export class ClickLedger extends ClickReceipts {
 			}
 			this.counted += this.lastCounted;
 		};
-		return { receive, finish };
+		return { receive, finish, attempts: () => attempts };
 	}
 }

@@ -30,6 +30,8 @@
 		type CableRims, type Connection,
 	} from '$lib/factory/topology';
 	import { advanceSeconds } from '$lib/factory/clock';
+	import { PaceClock, sandboxSpeed, sandboxTiming } from '$lib/game/pace';
+	import type { LiveModel } from '$lib/ui/pace-loop';
 	import { linkVisitor, advertiser } from '$lib/factory/reporting';
 	import { faultNames, worldDrills } from '$lib/factory/world-events';
 	import { services, audienceGoal, qualificationWaves } from '$lib/factory/app-growth';
@@ -119,8 +121,37 @@
 	let sim = $state.raw(Sandbox.workshop(7143)),
 		revision = $state(0),
 		running = $state(true),
-		speed = $state(1),
+		speed = $state(sandboxSpeed),
 		ready = $state(false);
+	// The floor plays on the shell's loop. The playhead follows the Sandbox's own clock, so a request crosses a
+	// cable at the moment the model sends it.
+	const pace = new PaceClock();
+	let stale = false;
+	const live: LiveModel = {
+		active: () => ready && running,
+		pace: () => sandboxTiming.pace,
+		traffic: () => sim.traffic,
+		// Waves are timed in real seconds, so a quiet floor is not skipped over.
+		busy: () => true,
+		now: () => sim.now,
+		advance(target) {
+			const { time, service, lastWave } = sim.state, prepared = service.preparation;
+			sim.advanceTo(target);
+			if (sim.state.time !== time || service.preparation !== prepared) secondClosed(lastWave?.wave);
+			return sim.now;
+		},
+		changed() {
+			if (!stale) return;
+			stale = false;
+			revision++;
+		},
+	};
+	/** A simulated second ended: a finished wave is scored, the panels refresh and the floor is saved. */
+	function secondClosed(wave: number | undefined) {
+		if (sim.state.lastWave && sim.state.lastWave.wave !== wave) finishRun(waveCard(sim.state.lastWave));
+		stale = true;
+		save();
+	}
 	let placing = $state<Kind | null>(null),
 		selected = $state(''),
 		settings = $state(false),
@@ -177,14 +208,20 @@
 		const previous = Sandbox.restore(checkpoint);
 		if (!previous) return;
 		sim = previous;
+		pace.reset(sim.now);
 		say('Previous layout restored.');
 		selected = '';
 		placing = null;
 		commit();
 	}
+	/** The player changed something: it takes effect on the second under way, the panels refresh and it is saved. */
 	function commit(layoutEdit = false) {
 		if (!layoutEdit) checkpoint = null;
+		sim.rewire();
 		revision++;
+		save();
+	}
+	function save() {
 		try {
 			localStorage.setItem(saveKey, JSON.stringify(sim.save()));
 			saveFailed = false;
@@ -197,9 +234,11 @@
 		clearTimeout(timer);
 		timer = setTimeout(() => (msg = ''), 2800);
 	}
+	/** Skips ahead by whole seconds, for a manual step or a tool. The first step ends the second under way. */
 	function advance(n: number) {
 		const wave = sim.state.lastWave?.wave;
 		advanceSeconds(sim, n);
+		pace.reset(sim.now);
 		if (sim.state.lastWave && sim.state.lastWave.wave !== wave) finishRun(waveCard(sim.state.lastWave));
 		commit();
 	}
@@ -251,6 +290,7 @@
 	}
 	function reset() {
 		sim = Sandbox.workshop(newSeed());
+		pace.reset();
 		running = true;
 		placing = null;
 		selected = '';
@@ -462,7 +502,7 @@
 			},
 		});
 		const configure = {
-			clock: command('Pause, resume, or set playback speed.', { running: optional(flag), speed: optional(choices([1, 4, 16])) },
+			clock: command('Pause, resume, or set playback speed. 64 is real time.', { running: optional(flag), speed: optional(choices(sandboxTiming.speeds)) },
 				({ running: next, speed: rate }) => {
 					if (next !== undefined) running = next;
 					if (rate !== undefined) speed = rate;
@@ -684,16 +724,13 @@
 		} catch {
 			sim = Sandbox.workshop(newSeed());
 		}
+		pace.reset(sim.now);
 		ready = true;
 		rememberWorkshop('sandbox');
 		commit();
 		const unmountTools = registerGameplayTools();
-		const tick = setInterval(() => {
-			if (running) advance(speed);
-		}, 1000);
 		return () => {
 			unmountTools();
-			clearInterval(tick);
 			clearTimeout(timer);
 		};
 	});
@@ -715,7 +752,8 @@
 		monitorMode="sandbox"
 		{inspectMonitor}
 		bind:speed
-		speeds={[1, 4, 16]}
+		speeds={sandboxTiming.speeds}
+		{live} clock={pace}
 		views={['Factory', 'Services', 'Operations']}
 		time={clock(data.service.phase === 'preparing' ? data.service.preparation : data.service.elapsed)}
 		locked={!ready}
@@ -917,6 +955,7 @@
 							board={data.board}
 							downLink={data.failedWire ? data.failedWire[0] + '>' + data.failedWire[1] : null}
 							{sim}
+							clock={pace}
 							{revision}
 							paused={!running}
 							{speed}

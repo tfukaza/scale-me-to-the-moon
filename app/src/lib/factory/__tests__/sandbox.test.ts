@@ -336,3 +336,130 @@ it('cannot use nominal premiere capacity before accepted uploads enter the rende
 	expect(sim.state.total.refused).toBe(refused);
 	expect(sim.state.openingPreviews).toBe(6);
 });
+
+describe('the Sandbox on the engine clock', () => {
+	const live = (seed: number) => {
+		const sim = connectedSandbox(seed);
+		for (const service of ['shop', 'video', 'links'] as const) sim.launch(service);
+		return sim;
+	};
+	const flows = (sim: Sandbox) => [[...sim.flow].sort(), [...sim.replyFlow].sort()];
+
+	it('plays the same in slices of any size as in whole seconds', () => {
+		for (const step of [50, 7, 1000 / 3]) {
+			const whole = live(61), sliced = live(61);
+			for (let second = 0; second < 30; second++) {
+				whole.tick();
+				for (let at = second * 1000 + step; at < (second + 1) * 1000; at += step) sliced.advanceTo(at);
+				sliced.advanceTo((second + 1) * 1000);
+				expect(sliced.state.total, step + ' ms, second ' + second).toEqual(whole.state.total);
+				expect(flows(sliced)).toEqual(flows(whole));
+			}
+			expect(sliced.now).toBe(30_000);
+			expect(sliced.state).toEqual(whole.state);
+		}
+	});
+
+	it('moves a request while the second is under way', () => {
+		const sim = live(61);
+		sim.advanceTo(400);
+		// Visitors are on the cables and some have been answered; the second's tally is not in the totals yet.
+		expect(sim.traffic.legs.length).toBeGreaterThan(0);
+		expect(sim.state.total.served).toBe(0);
+		expect(sim.state.time).toBe(0);
+		expect(sim.now).toBe(400);
+		sim.advanceTo(1000);
+		expect(sim.state.total.served).toBeGreaterThan(0);
+		expect(sim.state.time).toBe(1);
+	});
+
+	it('reopens a save taken inside a second and goes on as if it had never stopped', () => {
+		const sim = live(62);
+		let reopened = live(62);
+		for (const at of [730, 4_512.5, 10_001, 10_999, 24_250, 31_000, 42_618]) {
+			reopened.advanceTo(at);
+			const saved = reopened.save();
+			expect(saved.clock!.now).toBe(at);
+			// Inside a second the save carries the second's own progress; between two seconds it has none to carry.
+			expect(!!saved.clicking).toBe(at % 1000 !== 0);
+			reopened = Sandbox.restore(JSON.stringify(saved))!;
+			expect(reopened.now).toBe(at);
+		}
+		sim.advanceTo(60_000);
+		reopened.advanceTo(60_000);
+		expect(reopened.state.total).toEqual(sim.state.total);
+		expect(flows(reopened)).toEqual(flows(sim));
+		expect(reopened.state).toEqual(sim.state);
+		expect(reopened.state.total.counted).toBeGreaterThan(0);
+	});
+
+	it('applies an edit to the second under way', () => {
+		const control = live(63), cut = live(63), mended = live(63);
+		for (const sim of [control, cut, mended]) sim.advanceTo(5_300);
+		for (const sim of [cut, mended]) sim.disconnect('clients', 'router1');
+		mended.advanceTo(5_500);
+		expect(mended.connect('clients', 'router1')).toBe(true);
+		for (const sim of [control, cut, mended]) sim.advanceTo(6_000);
+		const served = (sim: Sandbox) => sim.state.lastServed;
+		// The cut stops new visitors at once, and mending it lets them in again before the second ends.
+		expect(served(control)).toBeGreaterThan(served(mended));
+		expect(served(mended)).toBeGreaterThan(served(cut));
+		expect(served(cut)).toBeGreaterThan(0);
+		// The offered traffic of the second was planned when it opened and is the same in all three.
+		expect(cut.state.lastWeb).toBe(control.state.lastWeb);
+		cut.advanceTo(7_000);
+		expect(served(cut)).toBe(0);
+	});
+
+	it('gives a machine resized inside a second the rest of its new grant', () => {
+		const small = live(64), grown = live(64);
+		for (const sim of [small, grown]) {
+			sim.setDemand(4);
+			sim.advanceTo(12_200);
+		}
+		for (const n of grown.state.board.nodes) if (n.kind === 'app' || n.kind === 'primary') resizeMachine(n, 6);
+		grown.rewire();
+		for (const sim of [small, grown]) sim.advanceTo(13_000);
+		expect(grown.state.lastServed).toBeGreaterThan(small.state.lastServed);
+	});
+
+	it('cuts at once and scores a drill tripped inside a second from the next whole second', () => {
+		const sim = live(65), control = live(65);
+		for (const each of [sim, control]) {
+			each.setIncidents(false);
+			each.advanceTo(8_400);
+		}
+		const wire = sim.state.board.links.find(([from, to]) => from === 'clients' && to === 'router1')!;
+		expect(sim.tripTarget(wire[2]!)).toBe(true);
+		expect(sim.event).toMatchObject({ start: 8, end: 20, wireId: wire[2] });
+		expect(sim.state.drillWindow).toMatchObject({ start: 9, end: 20, arrivals: 0, replies: 0 });
+		for (const each of [sim, control]) each.advanceTo(9_000);
+		// The cable is cut for the rest of second 8, which the drill does not score.
+		expect(sim.state.lastServed).toBeGreaterThan(0);
+		expect(sim.state.lastServed).toBeLessThan(control.state.lastServed);
+		expect(sim.state.drillWindow).toMatchObject({ arrivals: 0, replies: 0 });
+		sim.advanceTo(10_000);
+		expect(sim.state.lastServed).toBe(0);
+		expect(sim.state.drillWindow).toMatchObject({ arrivals: sim.state.lastWeb, replies: 0 });
+		// Tripped between two seconds, the drill scores from that second on.
+		const even = live(65);
+		even.setIncidents(false);
+		even.advanceTo(8_000);
+		expect(even.tripTarget(wire[2]!)).toBe(true);
+		expect(even.state.drillWindow).toMatchObject({ start: 8, end: 20 });
+	});
+
+	it('counts preparation without moving the floor clock', () => {
+		const sim = Sandbox.workshop(66);
+		sim.advanceTo(2_500);
+		expect(sim.state.service.preparation).toBe(2);
+		sim.advanceTo(600);
+		expect(sim.state.service.preparation).toBe(3);
+		expect(sim.now).toBe(0);
+		expect(sim.state.time).toBe(0);
+		changeService(sim.state.service);
+		sim.advanceTo(1_000);
+		expect(sim.now).toBe(1_000);
+		expect(sim.state.service).toMatchObject({ phase: 'online', preparation: 3, elapsed: 1 });
+	});
+});

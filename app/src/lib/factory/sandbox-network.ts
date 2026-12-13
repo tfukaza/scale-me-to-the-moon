@@ -23,8 +23,18 @@ export type NetworkEvent = WebEvent | OfferEvent;
 export interface RecordCopy {
 	key: number;
 	version: number;
+	/** In simulated seconds, for display. */
 	expires: number;
+	/** The same moment exactly, in simulated ms. */
+	expiresMs?: number;
 	dataset?: string;
+}
+/** The second under way on a network: what each machine has left of its grant, and what has been delivered. */
+export interface NetworkProgress {
+	/** `cap - remaining` is what the machine has spent; `remaining` is below zero after a grant shrank under it. */
+	budgets: Record<string, { cap: number; remaining: number }>;
+	delivered: NetworkTally;
+	blocked: Record<string, number>;
 }
 export interface NetworkMemory {
 	caches: Record<string, RecordCopy[]>;
@@ -35,6 +45,8 @@ export interface NetworkMemory {
 	lostWrites?: number;
 	wires: Record<string, RequestLink>;
 	storage?: StorageState;
+	/** Plain data, so a save can hold a second under way. */
+	second?: NetworkProgress;
 	forwardedByNode?: Record<string, number>;
 	lastTrace?: Trace;
 	lastFailedRead?: Trace;
@@ -59,18 +71,18 @@ export interface NetworkSetup {
 	faultWindow?: { start: number; end: number; replies: number; lateReplies?: number };
 }
 const tally = () => ({ reads: 0, shop: 0, fresh: 0, previousReads: 0, previousShop: 0, stale: 0, failed: 0, failedShop: 0 });
-export type NetworkTally = ReturnType<typeof tally>;
+export type NetworkTally = { reads: number; shop: number; fresh: number; previousReads: number; previousShop: number; stale: number; failed: number; failedShop: number };
 /**
  * The web requests of a floor whose machines are granted work by the second. It runs on the engine that hosts
  * it: `open` reads the floor as a second begins, requests move as events of that engine, and `close` returns
  * what the second delivered. A request past a machine's grant for the second is turned away at once.
+ * `resume` reads the floor again inside a second, after an edit or a restored save.
  */
 export class ServiceNetwork {
-	blocked: Record<string, number> = {};
-	/** A public read was answered: called with the time of the reply. */
+	/** A public read was answered: called with the time of the reply, before it is counted. */
 	onRead?: (at: number) => void;
 	links!: RequestLinks;
-	private readonly budgets = new Map<string, WorkerBudget>();
+	private budgets: Record<string, WorkerBudget> = {};
 	private forwardedByNode: Record<string, number> = {};
 	private client: Machine | undefined;
 	private web!: Stations;
@@ -86,12 +98,77 @@ export class ServiceNetwork {
 	private faultWindow?: NetworkSetup['faultWindow'];
 	private online = true;
 	private delivered = tally();
+	/** Requests each machine turned away in the second under way. */
+	blocked: Record<string, number> = {};
 
 	constructor(private readonly memory: NetworkMemory, private readonly host: NetworkHost) {}
 
+	/** What the second under way has delivered so far. */
+	get tally(): Readonly<NetworkTally> { return this.delivered; }
+
 	/** Second `setup.time` begins. */
 	open(setup: NetworkSetup) {
-		const { board, time, incident, webSlots } = setup, memory = this.memory, traffic = this.host.traffic;
+		const { board, time, incident } = setup, memory = this.memory;
+		const progress: NetworkProgress = memory.second = { budgets: {}, delivered: tally(), blocked: {} };
+		// Grants are handed out once the floor is awake: work a machine does on waking is not counted against one.
+		this.budgets = progress.budgets;
+		this.cacheItems.clear();
+		this.meters.clear();
+		this.buffers.clear();
+		this.connect(setup, progress, false);
+		this.advanceReplication(time * 1000);
+		// A cache that is down restarts empty: its copies and any unwritten edits are gone.
+		for (const n of board.nodes) if (incident?.target === n.id && incident.kind === 'device-down') this.web.powerLost(n, time * 1000);
+		for (const id in memory.unwritten ?? {}) if (!board.nodes.some(n => n.id === id)) {
+			memory.lostWrites = (memory.lostWrites ?? 0) + memory.unwritten![id].length;
+			delete memory.unwritten![id];
+		}
+		this.web.wake(time * 1000);
+		for (const n of board.nodes) {
+			if (n.kind !== 'cache') continue;
+			const entries = memory.caches[n.id];
+			const limit = (n.cachePolicy ?? defaultCachePolicy).entries;
+			if (entries && entries.length > limit) entries.splice(0, entries.length - limit);
+		}
+		this.grant(setup, progress);
+	}
+	/**
+	 * The floor changed inside second `setup.time`, or a save taken inside it was restored: the routes, cables
+	 * and grants are read again and the second goes on with what it had spent and delivered.
+	 */
+	resume(setup: NetworkSetup) {
+		const progress = this.memory.second ??= { budgets: {}, delivered: tally(), blocked: {} };
+		this.connect(setup, progress, true);
+		this.grant(setup, progress);
+	}
+	/**
+	 * Each machine's grant for the second. A machine whose grant changed keeps what it has already spent, so a
+	 * grant that shrank below that leaves less than nothing: the work stays spent if the grant grows back.
+	 */
+	private grant({ board, time, incident, webSlots }: NetworkSetup, progress: NetworkProgress) {
+		const memory = this.memory, granted: NetworkProgress['budgets'] = {};
+		for (const n of board.nodes) {
+			if (n.kind === 'primary' || n.kind === 'replica') {
+				const pool = memory.pools[n.id] ??= newPool();
+				if (!progress.budgets[n.id]) beginPoolSecond(pool, time * 1000);
+			}
+			let cap = serviceCapacity(n);
+			if (n.kind === 'app')
+				cap = Math.min(cap, (webSlots.get(n.id) ?? 0) * machines.app.capacity);
+			if (incident?.target === n.id) {
+				if (incident.kind === 'storage-restart')
+					cap = storageRecovery(time - incident.start).index ? cap : 0;
+				else if (incident.kind === 'disk-pressure') cap /= diskPressureSlowdown;
+				else if (incident.kind === 'app-outage' || incident.kind === 'device-down') cap = 0;
+			}
+			cap = Math.floor(cap);
+			const before = progress.budgets[n.id];
+			granted[n.id] = { cap, remaining: before ? cap - (before.cap - before.remaining) : cap };
+		}
+		this.budgets = progress.budgets = granted;
+	}
+	private connect(setup: NetworkSetup, progress: NetworkProgress, resume: boolean) {
+		const { board, time, incident } = setup, memory = this.memory, traffic = this.host.traffic;
 		const routes = setup.routes ?? new Connections(board, incident);
 		this.board = board;
 		this.time = time;
@@ -100,15 +177,12 @@ export class ServiceNetwork {
 		this.online = setup.online ?? true;
 		this.responseTiming = setup.responseTiming;
 		this.faultWindow = setup.faultWindow;
-		this.blocked = {};
-		this.delivered = tally();
-		this.budgets.clear();
-		this.cacheItems.clear();
-		this.meters.clear();
-		this.buffers.clear();
+		this.blocked = progress.blocked;
+		this.delivered = progress.delivered;
+		this.client = board.nodes.find((n) => n.kind === 'client');
 		this.forwardedByNode = memory.forwardedByNode ??= {};
 		this.records = new Records(memory.storage ??= newStorage());
-		this.links = new RequestLinks(board, memory.wires, (time + 1) * 1000);
+		this.links = new RequestLinks(board, memory.wires, (time + 1) * 1000, resume);
 		this.web = new Stations({
 			board, graph: routes, links: this.links, records: this.records, receipts: new Map(), traffic,
 			sharedPublication: false, route: () => routes,
@@ -133,34 +207,6 @@ export class ServiceNetwork {
 			writeBuffer: id => this.writeBuffer(id),
 			lost: (_, writes) => { memory.lostWrites = (memory.lostWrites ?? 0) + writes.length; },
 		}, webStation);
-		this.advanceReplication(time * 1000);
-		// A cache that is down restarts empty: its copies and any unwritten edits are gone.
-		for (const n of board.nodes) if (incident?.target === n.id && incident.kind === 'device-down') this.web.powerLost(n, time * 1000);
-		for (const id in memory.unwritten ?? {}) if (!board.nodes.some(n => n.id === id)) {
-			memory.lostWrites = (memory.lostWrites ?? 0) + memory.unwritten![id].length;
-			delete memory.unwritten![id];
-		}
-		this.web.wake(time * 1000);
-		this.client = board.nodes.find((n) => n.kind === 'client');
-		for (const n of board.nodes) {
-			if (n.kind === 'cache') {
-				const entries = memory.caches[n.id];
-				const limit = (n.cachePolicy ?? defaultCachePolicy).entries;
-				if (entries && entries.length > limit) entries.splice(0, entries.length - limit);
-			}
-			if (n.kind === 'primary' || n.kind === 'replica')
-				beginPoolSecond((memory.pools[n.id] ??= newPool()), time * 1000);
-			let cap = serviceCapacity(n);
-			if (n.kind === 'app')
-				cap = Math.min(cap, (webSlots.get(n.id) ?? 0) * machines.app.capacity);
-			if (incident?.target === n.id) {
-				if (incident.kind === 'storage-restart')
-					cap = storageRecovery(time - incident.start).index ? cap : 0;
-				else if (incident.kind === 'disk-pressure') cap /= diskPressureSlowdown;
-				else if (incident.kind === 'app-outage' || incident.kind === 'device-down') cap = 0;
-			}
-			this.budgets.set(n.id, { remaining: Math.floor(cap) });
-		}
 	}
 	/** A request enters at the public handoff `offset` ms into the open second. */
 	admit(key: number, sequence: number, op: Trace['kind'], offset: number, catalog = false) {
@@ -170,14 +216,18 @@ export class ServiceNetwork {
 	}
 	/** The open second ends: what the caches and write buffers hold is put away, and its tally returns. */
 	close() {
+		this.flush();
+		return this.delivered;
+	}
+	/** Writes what the caches and write buffers hold into the network's plain data, where a save finds it. */
+	flush() {
 		for (const [id, items] of this.cacheItems) {
 			const entries = this.memory.caches[id] ??= [];
 			entries.length = 0;
 			for (const [key, item] of items) entries.push({ key: Number(key.slice(key.lastIndexOf('/') + 1)),
-				version: item.record.version, dataset: item.dataset, expires: item.expires / 1000 });
+				version: item.record.version, dataset: item.dataset, expires: item.expires / 1000, expiresMs: item.expires });
 		}
 		for (const [id, buffer] of this.buffers) (this.memory.unwritten ??= {})[id] = [...buffer.values()];
-		return this.delivered;
 	}
 	private writeBuffer(id: string): WriteBuffer {
 		let buffer = this.buffers.get(id);
@@ -191,7 +241,7 @@ export class ServiceNetwork {
 		if (items) return items;
 		items = new Map();
 		for (const entry of this.memory.caches[id] ?? []) items.set((entry.dataset ?? '') + '/' + entry.key,
-			{ record: { version: entry.version }, dataset: entry.dataset ?? '', expires: entry.expires * 1000 });
+			{ record: { version: entry.version }, dataset: entry.dataset ?? '', expires: entry.expiresMs ?? entry.expires * 1000 });
 		this.cacheItems.set(id, items);
 		return items;
 	}
@@ -236,7 +286,7 @@ export class ServiceNetwork {
 		}
 	}
 	private process(trace: Trace, node: Machine, at: number, hop: Hop) {
-		const slot = reserveService({ workers: this.budgets.get(node.id), pool: this.memory.pools[node.id] },
+		const slot = reserveService({ workers: this.budgets[node.id], pool: this.memory.pools[node.id] },
 			at, serviceCapacity(node), trace.start + 1000, node.level);
 		if (typeof slot === 'string')
 			return this.rejectCapacity(trace, node, at, node.label + (slot === 'pool' ? ' connection wait exceeded 150 ms.' : ' has no available capacity.'));

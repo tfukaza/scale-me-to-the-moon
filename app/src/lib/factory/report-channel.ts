@@ -2,6 +2,8 @@ export interface LinkStats {
 	bandwidth: number;
 	buffer: number;
 	queue: number[];
+	/** What a kept channel has delivered in the second under way, so that second can be saved and resumed. */
+	delivered?: number[];
 	sent: number;
 	drops: number;
 	lastSent: number;
@@ -19,12 +21,22 @@ export const newChannel = (bandwidth = 64, buffer = 16): LinkStats => ({
 /** A failed transmission consumes a worker attempt. A durable producer keeps its copy for retry. */
 export class ReportChannel {
 	delivered: number[] = [];
+	/**
+	 * @param second 'begin' keeps this second's deliveries in `state`, where a save finds them; 'resume' continues
+	 * the second a kept channel began, without starting its meters again.
+	 */
 	constructor(
 		readonly state: LinkStats,
 		readonly online: boolean,
 		readonly label: string,
 		readonly id: string,
+		second?: 'begin' | 'resume',
 	) {
+		if (second === 'resume' && state.delivered) {
+			this.delivered = state.delivered;
+			return;
+		}
+		if (second) state.delivered = this.delivered;
 		state.lastSent = 0;
 		state.lastDrops = 0;
 		if (online) for (const id of state.queue.splice(0, state.bandwidth)) this.deliver(id);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ClickLedger } from '../reporting';
+import { ReportChannel, newChannel } from '../report-channel';
 
 const buffered = { mode: 'buffered' as const, buffer: 4 };
 
@@ -35,5 +36,28 @@ describe('ClickLedger', () => {
 		for (let i = 0; i < 10; i++) second.receive(i);
 		second.finish();
 		expect(ledger).toMatchObject({ arrived: 10, acknowledged: 8, counted: 8, incidentMisses: 2 });
+	});
+
+	it('goes on with a second under way: the attempts its workers have left and what its route has delivered', () => {
+		const inline = { mode: 'inline' as const, buffer: 0 };
+		const whole = new ClickLedger(), wholeRoute = new ReportChannel(newChannel(), true, 'Reporting store', 'report', 'begin');
+		const one = whole.begin(inline, 1, true, true, 1, false, { channels: [wholeRoute], route: wholeRoute });
+		for (let i = 0; i < 12; i++) one.receive(i);
+		one.finish();
+
+		// The same second, stopped after five clicks and picked up by a new ledger pass over the kept channel.
+		const split = new ClickLedger(), state = newChannel();
+		const begun = new ReportChannel(state, true, 'Reporting store', 'report', 'begin');
+		const first = split.begin(inline, 1, true, true, 1, false, { channels: [begun], route: begun });
+		for (let i = 0; i < 5; i++) first.receive(i);
+		expect(first.attempts()).toBe(3);
+		const kept = new ReportChannel(state, true, 'Reporting store', 'report', 'resume');
+		const rest = split.begin(inline, 1, true, true, 1, false, { channels: [kept], route: kept }, first.attempts());
+		for (let i = 5; i < 12; i++) rest.receive(i);
+		expect(rest.attempts()).toBe(0);
+		rest.finish();
+
+		expect(split).toEqual(whole);
+		expect(split).toMatchObject({ arrived: 12, acknowledged: 8, counted: 8 });
 	});
 });

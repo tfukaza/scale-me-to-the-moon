@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Engine } from '../../game/engine/engine';
 import { NetworkTrial, ServiceNetwork, emptyNetwork, type NetworkEvent } from '../sandbox-network';
-import { serviceCapacity, starter } from '../topology';
+import { resizeMachine, serviceCapacity, starter } from '../topology';
 
 function board() {
 	const b = starter('connected');
@@ -36,6 +36,54 @@ describe('ServiceNetwork', () => {
 		expect(memory.lastTrace).toMatchObject({ ok: true, start: 250 });
 		expect(memory.lastTrace!.ms).toBeGreaterThan(0);
 		expect(memory.lastTrace!.replies!.at(-1)!.at).toBe(250 + memory.lastTrace!.ms);
+	});
+
+	it('resumes a second with what each machine has spent, and adds only the difference when a grant grows', () => {
+		const b = board(), memory = emptyNetwork();
+		let network!: ServiceNetwork;
+		const setup = (grant: number) => ({ board: b, time: 0, incident: null, webSlots: slots(grant) });
+		const model = {
+			open: () => {
+				network.open(setup(1));
+				for (let i = 0; i < 40; i++) network.admit(0, i + 1, 'read', i * 20);
+				return undefined;
+			},
+			close: () => { network.close(); },
+			handle: (at: number, event: NetworkEvent) => network.handle(at, event),
+		};
+		const engine = new Engine<NetworkEvent>(model, 1);
+		const host = { schedule: (at: number, event: NetworkEvent) => engine.schedule(at, event), traffic: engine.traffic };
+		network = new ServiceNetwork(memory, host);
+		engine.advanceTo(500);
+		const before = { ...memory.second!.budgets.app1 }, spent = before.cap - before.remaining, served = network.tally.reads;
+		expect(spent).toBeGreaterThan(0);
+		expect(served).toBeGreaterThan(0);
+
+		// The same grant read again changes nothing.
+		network.resume(setup(1));
+		expect(memory.second!.budgets.app1).toEqual(before);
+		// A larger machine with more worker slots has a larger grant; what was spent stays spent.
+		const app = b.nodes.find(n => n.id === 'app1')!;
+		resizeMachine(app, 2);
+		network.resume(setup(8));
+		const grown = memory.second!.budgets.app1;
+		expect(grown.cap).toBeGreaterThan(before.cap);
+		expect(grown.remaining).toBe(grown.cap - spent);
+		// Taking the slots away leaves nothing to serve with, and the work done is still on the books.
+		network.resume(setup(0));
+		expect(memory.second!.budgets.app1).toEqual({ cap: 0, remaining: -spent });
+		resizeMachine(app, -2);
+		network.resume(setup(1));
+		expect(memory.second!.budgets.app1).toEqual(before);
+
+		// A network built again over the same plain data goes on with the second: its tally and cable meters stand.
+		network.flush();
+		network = new ServiceNetwork(memory, host);
+		network.resume(setup(1));
+		expect(network.tally.reads).toBe(served);
+		expect(network.links.flow.get('clients>lb1')).toBeGreaterThan(0);
+		engine.advanceTo(1000);
+		expect(network.tally.reads).toBeGreaterThan(served);
 	});
 });
 
