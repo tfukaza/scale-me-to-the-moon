@@ -3,6 +3,7 @@ import type { FloorState } from '../factory/floor-state';
 const defaultStepRealMs = 250;
 const defaultSpeeds: readonly number[] = [1, 2, 4];
 import { createWorld, type SimulationWorld } from './world';
+import { Engine } from './engine/engine';
 
 /** Scale between the animated storage clock and reported latency. */
 export const DISPLAY_TIME_SCALE = 100;
@@ -67,11 +68,14 @@ export interface SimulationComponent<Action> {
 	readonly timing?: { readonly pace: number; readonly speeds: readonly number[] };
 }
 
-type RunEvent<Action> = { kind: 'action'; value: Action } | { kind: 'step' };
-
+/**
+ * Hosts a component that is stepped once per interval on the shared engine clock: each interval's opening is one
+ * step, and scheduled actions precede the step of their moment. A model that schedules its own events runs on an
+ * `Engine` directly and needs no stepping.
+ */
 export class SimulationRun<Action> {
-	private readonly world: SimulationWorld<null, RunEvent<Action>, Readonly<Record<string, number>>>;
-	get time() { return this.world.timeMs; }
+	private readonly engine: Engine<{ action: Action }>;
+	get time() { return this.engine.now; }
 	/** Simulated ms played per real ms at 1×. */
 	readonly pace: number;
 	/** The speed multipliers the player can choose. */
@@ -85,34 +89,25 @@ export class SimulationRun<Action> {
 			throw new Error('Invalid simulation interval');
 		if (events.some(event => !Number.isFinite(event.at) || event.at < 0 || event.at >= duration || !Number.isInteger(event.at / interval)))
 			throw new Error('Event outside the simulation clock');
-		this.world = createWorld<null, RunEvent<Action>, Readonly<Record<string, number>>>({
-			initial: () => null,
-			handle: (_, event, world) => {
-				if (event.kind === 'action') {
-					component.apply(event.value);
-					return;
-				}
-				component.step(world.timeMs);
-				const next = world.timeMs + interval;
-				if (next < duration) world.schedule(next, event);
-			},
-			view: () => component.metrics(),
-		}, 7143);
-		for (const event of events) this.world.apply({ kind: 'action', value: event.action }, event.at);
-		this.world.schedule(0, { kind: 'step' });
+		this.engine = new Engine<{ action: Action }>({
+			open: index => { component.step(index * interval); return undefined; },
+			close() {},
+			handle: (_, event) => component.apply(event.action),
+		}, 7143, { intervalMs: interval, durationMs: duration,
+			commands: events.map(event => ({ at: event.at, event: { action: event.action } })) });
 	}
 	get done() { return this.time >= this.duration; }
 	advanceTo(at: number) {
 		if (!Number.isSafeInteger(at / this.interval) || at < this.time || at > this.duration)
 			throw new RangeError('Time outside the run or between workload intervals');
-		this.world.advanceBefore(at);
+		this.engine.advanceTo(at);
 	}
 	step() { if (!this.done) this.advanceTo(this.time + this.interval); }
 	finish() { this.advanceTo(this.duration); }
 	events() { return this.component.events?.() ?? []; }
 	get roles() { return this.component.roles ?? []; }
 	practice(role: string, count: 1 | 5) { return this.component.practice?.(role, count) ?? []; }
-	snapshot() { return this.world.snapshot(); }
+	snapshot() { return structuredClone(this.component.metrics()); }
 	evidence() { return this.component.evidence?.(); }
 	visuals() { return this.component.visuals?.(); }
 	floor() { return this.component.floor?.(); }

@@ -19,7 +19,7 @@ function resultIncident(result: SurgeResult, offer: Offer) {
 function trafficGoals(offer: Offer, score: number | null, authors: number | null, cost: number) {
 	return [
 		goalReading('public', offer.requireFreshReads ? 'Fresh reads within 200 ms' : 'Reads within 200 ms', score, surgeReadTarget, '%'),
-		goalReading('author', offer.id === 'catalog' ? 'Fresh merchant rereads' : 'Fresh author rereads', authors, surgeAuthorTarget, 'count'),
+		goalReading('author', offer.audience === 'shop' ? 'Fresh merchant rereads' : 'Fresh author rereads', authors, surgeAuthorTarget, 'count'),
 		goalReading('lease', 'Peak lease', cost, offer.budget, '$/hr', true),
 	];
 }

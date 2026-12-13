@@ -1,9 +1,8 @@
-import { Traffic } from '../game/traffic';
 import { reserveService, type Processor } from '../factory/machine-service';
 import { RequestLinks, type RequestLink } from '../factory/request-links';
 import { RequestPath, type WebEvent, type Hop } from '../factory/request-path';
 import type { Trace } from '../factory/workload';
-import { createWorld, type SimulationWorld } from '../game/world';
+import { Engine } from '../game/engine/engine';
 import { Connections, forwardingTarget } from '../factory/connections';
 import { PublicIngress } from '../factory/public-ingress';
 import { hourly, machines, serviceCapacity, type Machine } from '../factory/topology';
@@ -99,10 +98,7 @@ type TrialEvent = WebEvent
 	| { kind: 'offer'; write: boolean }
 	| { kind: 'ingress'; trace: Trace; to: string }
 	| { kind: 'copy'; copy: ReplicaCopy }
-	| { kind: 'confirm'; trace: Trace; confirmation: WriteConfirmation }
-	/** A simulated second begins, and the one that began at `sec` ends. */
-	| { kind: 'open' }
-	| { kind: 'close'; sec: number };
+	| { kind: 'confirm'; trace: Trace; confirmation: WriteConfirmation };
 
 export interface Sample {
 	path: string[];
@@ -132,9 +128,10 @@ export interface DrillResult extends FaultReading {
 }
 
 export class RedundancyTrial {
-	private readonly world: SimulationWorld<Map<string, Processor>, TrialEvent, DrillResult>;
+	/** The clock and event queue. Each simulated second is one of its intervals. */
+	private readonly engine: Engine<TrialEvent, undefined, Processor>;
 	/** Every request and reply as it crosses cables and waits at machines. */
-	readonly traffic = new Traffic();
+	get traffic() { return this.engine.traffic; }
 	get flow() { return this.traffic.flow; }
 	get replyFlow() { return this.traffic.replyFlow; }
 	readonly events: string[] = [];
@@ -164,18 +161,20 @@ export class RedundancyTrial {
 		private readonly practiceTraffic?: { role: string; count: 1 | 5; replies: string[] },
 	) {
 		this.lastWrite = fault.start - 1;
-		this.world = createWorld<Map<string, Processor>, TrialEvent, DrillResult>({
-			initial: () => new Map(),
-			handle: (_, event, world) => this.dispatch(event, world.timeMs),
-			view: () => this.snapshot(),
-		}, seed);
-		this.world.apply({ kind: 'open' });
+		this.engine = new Engine<TrialEvent, undefined, Processor>({
+			open: sec => { this.second(sec); return undefined; },
+			close: sec => {
+				this.traffic.roll();
+				this.observeBoundary(sec + 1);
+			},
+			handle: (at, event) => this.dispatch(event, at),
+		}, seed, { durationMs: finishAt * 1000 });
 		this.graph = new Connections(design.board);
 		this.fibers = design.board.nodes.filter((n) => n.kind === 'client');
 		this.storage = new Publication(
 			design,
 			this.graph,
-			(at, copy) => this.world.schedule(at, { kind: 'copy', copy }),
+			(at, copy) => this.engine.schedule(at, { kind: 'copy', copy }),
 			(id, at) => this.down(id, at),
 			(a, b, at) => this.cable(a, b, at),
 		);
@@ -206,10 +205,10 @@ export class RedundancyTrial {
 		};
 	}
 	get time() {
-		return Math.floor(this.world.timeMs / 1000);
+		return this.engine.interval;
 	}
 	get done() {
-		return this.time >= finishAt;
+		return this.engine.done;
 	}
 	/** Simulates the rest of the current second. */
 	step() {
@@ -221,10 +220,7 @@ export class RedundancyTrial {
 	 * and the next has not begun.
 	 */
 	advanceTo(until: number) {
-		const stop = Math.min(until, finishAt * 1000);
-		if (stop <= this.world.timeMs) return;
-		this.world.advanceBefore(stop);
-		this.traffic.advance(stop);
+		this.engine.advanceTo(until);
 	}
 	finish() {
 		while (!this.done) this.step();
@@ -245,7 +241,7 @@ export class RedundancyTrial {
 		);
 	}
 	condition(id: string) {
-		if (this.down(id, this.world.timeMs)) return 'Offline';
+		if (this.down(id, this.engine.now)) return 'Offline';
 		if (this.storage.promoted && id === this.storage.original) return 'Fenced';
 		for (const p of this.probes.values())
 			if (p.to === id && !p.known) return 'Out of rotation at ' + this.graph.machine(p.from)!.label;
@@ -257,12 +253,12 @@ export class RedundancyTrial {
 	queueFeedback(n: Machine) {
 		if (n.kind !== 'app') return undefined;
 		const serviceTime = 1000 / (machines.app.capacity * n.level);
-		const remaining = Math.max(0, (this.world.data.get(n.id)?.free ?? 0) - this.world.timeMs);
+		const remaining = Math.max(0, (this.engine.states.get(n.id)?.free ?? 0) - this.engine.now);
 		return { waiting: Math.max(0, Math.ceil(remaining / serviceTime) - 1), rejected: this.queueRejected.get(n.id) ?? 0 };
 	}
 	lineDown(installation: string) {
 		const wire = this.design.board.links.find((l) => l[2] === installation);
-		return !!wire && !this.cable(wire[0], wire[1], this.world.timeMs);
+		return !!wire && !this.cable(wire[0], wire[1], this.engine.now);
 	}
 	private probe(sec: number) {
 		const d = this.design;
@@ -315,7 +311,7 @@ export class RedundancyTrial {
 		this.path = new RequestPath({
 			graph: this.graph, links: new RequestLinks(this.design.board, this.wires, (sec + 1) * 1000),
 			online: (id, at) => !this.down(id, at), cableOnline: (wire, at) => this.cable(wire.from, wire.to, at),
-			deadline: () => Infinity, schedule: (at, event) => this.world.schedule(at, event),
+			deadline: () => Infinity, schedule: (at, event) => this.engine.schedule(at, event),
 			process: (trace, node, at, hop) => this.forward(trace, node, at, hop),
 			finish: (trace, at, ok) => {
 				if (ok && trace.kind === 'edit') this.storage.acknowledge(trace.version);
@@ -332,14 +328,14 @@ export class RedundancyTrial {
 			for (const n of this.fibers)
 				if (this.down(n.id, sec * 1000)) this.ingress.cut(n.id, sec, this.fault.end - sec);
 		if (this.practiceTraffic) {
-			if (!sec) for (let i = 0; i < this.practiceTraffic.count; i++) this.world.schedule(0, { kind: 'offer', write: this.practiceTraffic.role === 'Author' });
+			if (!sec) for (let i = 0; i < this.practiceTraffic.count; i++) this.engine.schedule(0, { kind: 'offer', write: this.practiceTraffic.role === 'Author' });
 		} else if (sec < finishAt - 1) {
 			for (let i = 0; i < this.drill.demand; i++) {
-				const at = sec * 1000 + ((i + this.world.random() * 0.5) * 1000) / this.drill.demand;
-				this.world.schedule(at, { kind: 'offer', write: false });
+				const at = sec * 1000 + ((i + this.engine.random() * 0.5) * 1000) / this.drill.demand;
+				this.engine.schedule(at, { kind: 'offer', write: false });
 			}
 			if (this.drill.writes || (sec === 3 && (this.drill.sites || this.drill.faults.includes('writer'))))
-				this.world.schedule(sec * 1000 + 850, { kind: 'offer', write: true });
+				this.engine.schedule(sec * 1000 + 850, { kind: 'offer', write: true });
 		}
 	}
 	private offer(at: number, write: boolean) {
@@ -348,7 +344,7 @@ export class RedundancyTrial {
 			this.allReads++;
 			if (at >= this.fault.start * 1000 && at < this.fault.end * 1000) this.result.total++;
 		}
-		const r: Trace = { id: this.world.allocateId(), kind: write ? 'edit' : 'read', key: 0, start: at, steps: [],
+		const r: Trace = { id: this.engine.allocateId(), kind: write ? 'edit' : 'read', key: 0, start: at, steps: [],
 			expected: this.storage.acknowledged, path: [], version: 0, ms: 0, ok: false };
 		const entry = this.ingress.admit(at);
 		if (!entry) {
@@ -362,7 +358,7 @@ export class RedundancyTrial {
 			this.end(r, at, issue + ' Failed dependency · ' + this.fault.label + '.', this.ingress.lastRejection === 'queue');
 			return;
 		}
-		this.world.schedule(entry.arrival, { kind: 'ingress', trace: r, to: entry.id });
+		this.engine.schedule(entry.arrival, { kind: 'ingress', trace: r, to: entry.id });
 	}
 	private forward(r: Trace, n: Machine, at: number, hop: Hop) {
 		const step = { name: n.label, node: n.id, wait: 0 };
@@ -371,8 +367,8 @@ export class RedundancyTrial {
 			this.end(r, at, n.label + ' offline.');
 			return;
 		}
-		let processor = this.world.data.get(n.id);
-		if (!processor) this.world.data.set(n.id, processor = { free: 0 });
+		let processor = this.engine.states.get(n.id);
+		if (!processor) this.engine.states.set(n.id, processor = { free: 0 });
 		const wait = Math.max(0, processor.free - at);
 		const queued = Math.ceil(wait * serviceCapacity(n) / 1000);
 		step.wait = wait;
@@ -387,7 +383,7 @@ export class RedundancyTrial {
 		}
 		const end = slot.end;
 		this.traffic.stay(r, n.id, at, slot.start, end);
-		this.world.schedule(end, { kind: 'processed', trace: r, hop });
+		this.engine.schedule(end, { kind: 'processed', trace: r, hop });
 	}
 	private process(r: Trace, n: Machine, end: number) {
 		if (this.down(n.id, end)) {
@@ -431,16 +427,6 @@ export class RedundancyTrial {
 	}
 	private dispatch(event: TrialEvent, at: number) {
 		switch (event.kind) {
-			case 'open': {
-				const sec = this.time;
-				this.second(sec);
-				return this.world.schedule((sec + 1) * 1000, { kind: 'close', sec }, 'boundary');
-			}
-			case 'close':
-				this.traffic.advance(at);
-				this.traffic.roll();
-				this.observeBoundary(event.sec + 1);
-				return this.world.apply({ kind: 'open' });
 			case 'offer': return this.offer(at, event.write);
 			case 'ingress': return this.forward(event.trace, this.graph.machine(event.to)!, at,
 				{ node: event.to, role: 'web', reason: 'Public fiber' });
@@ -458,7 +444,7 @@ export class RedundancyTrial {
 			if (result.error) return this.end(r, at, result.error);
 			r.version = result.version;
 			if (result.confirmation) {
-				this.world.schedule(at + 12, { kind: 'confirm', trace: r, confirmation: result.confirmation });
+				this.engine.schedule(at + 12, { kind: 'confirm', trace: r, confirmation: result.confirmation });
 				return;
 			}
 		} else r.version = this.storage.read(n.id) ?? 0;

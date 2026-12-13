@@ -142,7 +142,7 @@ export class Surges {
 	schedule(start: number, board: Board, offer: Offer, seed: number, fault?: ForecastFault) {
 		this.start = start;
 		this.counts = counters();
-		if (offer.id === 'relay') {
+		if (offer.outageRecord) {
 			this.counts.relaySeconds = Array.from({ length: surgeLength }, () => ({ offered: 0, onTime: 0, delivered: 0 }));
 		}
 		this.incident = null;
@@ -270,7 +270,7 @@ export class Surges {
 			goals: { read: read && incidentRead, author, lease },
 			incident: this.incident,
 			missed,
-			...(offer.id === 'relay' ? { changes: c.relayChanges } : {}),
+			...(offer.outageRecord ? { changes: c.relayChanges } : {}),
 		};
 	}
 }

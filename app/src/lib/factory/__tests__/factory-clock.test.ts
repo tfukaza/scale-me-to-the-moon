@@ -81,7 +81,7 @@ describe('the factory clock', () => {
 	it('opens the next second first when it restores a save from before seconds were events', () => {
 		const older = (saved: Saved): Saved => {
 			const { now: _now, second: _second, windows: _windows, ...rest } = saved;
-			return { ...rest, scheduled: saved.scheduled.filter(({ value }) => value.kind !== 'open' && value.kind !== 'close') } as Saved;
+			return { ...rest, scheduled: saved.scheduled.filter(({ value }) => !('clock' in value)) } as Saved;
 		};
 		for (const offer of offers) {
 			const whole = play(floor(), offer, 7143, 70, { sliceMs: 1000, outcomesOnly: true });

@@ -183,6 +183,15 @@ export interface Offer {
 	hazard?: Hazard;
 	requireFreshReads?: boolean;
 	sharedPublication?: boolean;
+	/** Who the customers are, for labels: shoppers and merchants. Readers and authors when unset. */
+	audience?: 'shop';
+	/** The featured record's headline before its first edit. */
+	headline?: string;
+	/**
+	 * Keeps a second-by-second record of demand and replies through each surge, and of what the player changed
+	 * during it, so an outage can be graded by how long service was missing.
+	 */
+	outageRecord?: boolean;
 	/** A doors-open rush: the first `seconds` of each surge carry `multiplier` times the peak rate. */
 	rush?: { seconds: number; multiplier: number };
 }
@@ -200,6 +209,8 @@ export const offers: Offer[] = [
 		keys: 250,
 		budget: 48,
 		reward: 240,
+		sharedPublication: true,
+		headline: 'A field guide to the lunar coast',
 	},
 	{
 		id: 'catalog',
@@ -214,6 +225,8 @@ export const offers: Offer[] = [
 		keys: 1600,
 		budget: 52,
 		reward: 320,
+		sharedPublication: true,
+		audience: 'shop',
 	},
 	{
 		id: 'relay',
@@ -228,6 +241,7 @@ export const offers: Offer[] = [
 		budget: 60,
 		reward: 460,
 		hazard: 'app-outage',
+		outageRecord: true,
 		mix: 'Most viewers request the live broadcast page. Each app server can process 88 requests/s per size unit.',
 	},
 	{
