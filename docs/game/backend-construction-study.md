@@ -16,9 +16,13 @@ In the other puzzle, the player can reuse the same **By ID** insert that previou
 
 [The second purchase](http://127.0.0.1:5197/preview/pallet-yard?level=7) puts that decision on the floor. At 533 ms RabbitMQ still holds a circle that PostgreSQL already printed. Changing only the stamp die makes the retry print another circle, block a legitimate sale or recognize its own receipt. The [22-second comparison](recordings/receipts.mp4) shows all three. This is a useful test for future modules. Can a player see which work survives the failure and predict what happens next?
 
+[The claim ticket](http://127.0.0.1:5197/preview/pallet-yard?level=8) gives the same piece of paper another purpose. Keep the package with the worker. Let a customer carry a claim check and let PostgreSQL file receipts for state changes. In the [late shift](http://127.0.0.1:5197/preview/pallet-yard?level=8&shift=2), two designs return identical answers to five polls. One leaves two final rows. The other leaves six receipts, including a 19 ms Queued state the customer never saw. [Watch the two racks](recordings/status.mp4) and [inspect the evidence](pallet-playtests.md#the-claim-ticket-and-the-late-shift--14-december).
+
+**Give paper a consistent meaning.** A mark identifies an object across machines. An attached ticket can travel on a request. A filed receipt records an acknowledged change and its writer. Choose which changes deserve paper. A slip per network hop would crowd the floor and obscure the difference between asking a question and committing a change. A player should be able to point to the package, the last stored fact and the last fact the customer learned independently.
+
 ## How far does it go?
 
-The isolated chapter desk opens **44 early-rank scenarios and 88 goals**. It reuses the original models, including the introductory factory, infrastructure and calendar. These provide a control group and a way to inspect decisions. The new worker graph independently implements **six workload adaptations from three chapters**. Pallet Yard has seven separate physical puzzles. The counts overlap because the worker lab and the yard explore some of the same decisions. No existing level or save has been migrated.
+The isolated chapter desk opens **44 early-rank scenarios and 88 goals**. It reuses the original models, including the introductory factory, infrastructure and calendar. These provide a control group and a way to inspect decisions. The new worker graph independently implements **six workload adaptations from three chapters**. Pallet Yard has eight physical levels, with two shifts in the eighth. The counts overlap because the worker lab and the yard explore some of the same decisions. No existing level or save has been migrated.
 
 | Design estimate | New Grad | Junior | Interpretation |
 |---|---:|---:|---|
@@ -39,6 +43,7 @@ CRUD describes changes inside a store. Consider two designs that both create the
 | Which data belongs together? | Pick a key or pair of fields. Follow a relationship in either direction. | Record schema and indexed store |
 | When should work happen? | Place a read on the visit path or send a copy on the write path. | Request graph and broker |
 | What is safe to repeat? | Place an insert under a unique key, then confirm delivery. | Store commit and queue |
+| Which past facts must survive? | Replace the card for one key or file a receipt for each change. | Indexed records and retention |
 | Which version may a reader observe? | Cable the writer to a replica and route one class of readers separately. | Replication and read routing |
 | Will two machines help? | Split independent jobs or give one job a larger slot. | Scheduler, worker capacity and service time |
 | Will capacity arrive in time? | Order or start hosts before a wave and observe readiness. | Host lifecycle and calendar accounting |

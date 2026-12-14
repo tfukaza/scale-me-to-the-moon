@@ -6,14 +6,14 @@ import { project, unproject, rimPoint, floorAspectRatio } from '../factory/isome
 import { machineRadius, type RimPort } from '../factory/topology';
 import type { Board } from './scene';
 // The exercise has fixed sockets. Route in deck space, then project like the campaign floor.
+export function port(x: number, y: number, side: RimPort['side'], offset = 0) {
+	return rimPoint(unproject({ x, y: y - 16 }), machineRadius, { side, offset });
+}
+export function cableRun(a: Point, z: Point, axis: 'x' | 'y') {
+	const mid = (a[axis] + z[axis]) / 2;
+	return [a, { ...a, [axis]: mid }, { ...z, [axis]: mid }, z].map(project);
+}
 export function wiring(b: Board, loadingBay = true) {
-	function port(x: number, y: number, side: RimPort['side'], offset = 0) {
-		return rimPoint(unproject({ x, y: y - 16 }), machineRadius, { side, offset });
-	}
-	function run(a: Point, z: Point, axis: 'x' | 'y') {
-		const mid = (a[axis] + z[axis]) / 2;
-		return [a, { ...a, [axis]: mid }, { ...z, [axis]: mid }, z].map(project);
-	}
 	const {
 		gate: g,
 		dock: d,
@@ -25,8 +25,8 @@ export function wiring(b: Board, loadingBay = true) {
 		end = port(g, m, 'bottom');
 	const inlet = [start, { x: end.x, y: start.y }, end].map(project);
 	const lines = [
-		run(port(g, m, 'top'), loadingBay ? unproject({ x: p - 59, y: top - 1 }) : port(p, top, 'bottom'), 'y'),
-		run(port(g, m, 'right'), port(p, bottom, 'left'), 'x'),
+		cableRun(port(g, m, 'top'), loadingBay ? unproject({ x: p - 59, y: top - 1 }) : port(p, top, 'bottom'), 'y'),
+		cableRun(port(g, m, 'right'), port(p, bottom, 'left'), 'x'),
 	];
 	// Leave room for the copy/purge cable even on a portrait deck.
 	const a = project(port(p, top, 'right', 24)),

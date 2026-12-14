@@ -1,6 +1,6 @@
 # Pallet Yard • playtest notes
 
-[Play the seven levels](http://127.0.0.1:5197/preview/pallet-yard) · [Design study](backend-construction-study.md)
+[Play the eight levels](http://127.0.0.1:5197/preview/pallet-yard) · [Design study](backend-construction-study.md)
 
 Run `npm run dev -- --host 127.0.0.1 --port 5197 --strictPort` from the study worktree's app directory. Progress in this experiment lasts for the page session. Open a level directly with `?level=3` or use the numbered tabs. Try Finish on the initial arrangement, inspect a missed ticket, then change the floor and rerun. Drag a sorter sign onto a pad or click to flip it.
 
@@ -19,6 +19,41 @@ The close-ups sample the same renderer and simulation as the game. Labels give t
 | 20–25 s | Compare the red seals. The replica gets the correction at 366 simulated ms. |
 | 25–31 s | The CDN purges the old edition, fetches a replacement, then serves a local hit. |
 | 31–36 s | The copy arrives before the visitor. The nearby shelf already holds the new edition. |
+
+## The claim ticket and the late shift • 14 December
+
+[Play level 8](http://127.0.0.1:5197/preview/pallet-yard?level=8) · [Start on the late shift](http://127.0.0.1:5197/preview/pallet-yard?level=8&shift=2) · [23-second comparison](recordings/status.mp4) · [Paused desktop](construction-images/yard-status-ready.png) · [Phone ledger](construction-images/yard-status-ledger.png) · [Teaching script and sources](scripts/pallet-status.md)
+
+**Can the player tell what happened, what was saved and what the customer knows?** A package represents the file. A claim ticket carries its job ID. A receipt records the job mark, the writer, the state and the commit time. On the two physical racks, PostgreSQL shows the latest commit and the customer shows the last delivered reply. A blank square means queued, amber means running and a green check means done. The customer can miss whole steps.
+
+**Try it.** Finish the starter, then choose **First check**. At 34 ms the customer has an ID and a 404. Move the dispenser at Node.js until the customer gets a usable ID. Follow the same job through RabbitMQ and Celery. Where should the printer send its updates? Connect its fiber and try changing the polling interval at the customer crane. Select ◆ and press **Print ready**. At 1,637 ms the worker and database say Done. The last answer to reach the customer still says Running. Predict which rack will change when you press **Next reply**. At 1,810 ms the check mark reaches the customer.
+
+| Print shop design | Measured consequence |
+|---|---|
+| ID at upload start | Both first checks return 404 before a record exists. |
+| ID on enqueue, worker disconnected | Both prints finish. The saved rows stay Queued. |
+| ID at finish, worker connected | The first ticket arrives 1,395 ms after upload. The limit is 500 ms. |
+| ID on enqueue, updates connected, 10 ms polls | 314 checks, 83 refused. Node.js refused 59 checks for ◆ and 24 for ●. |
+| Same design at 1,200 ms | Six checks. ◆ learns about completion 1,080 ms later and ● learns 376 ms later. The limit is 600 ms. |
+| Same design at 250 ms | 17 checks. Both clients see Done within 226 ms and neither has a refusal. |
+
+**A second use for the same paper.** Carry the design into the late shift. Two payroll reports have different arrival times and processing times. The office wants proof of all three states for each report and allows five polls in total. Open **Receipts** at PostgreSQL and compare two ways to file each change.
+
+| Interval | Filing | Polls | Stored receipts | Result |
+|---|---|---:|---:|---|
+| 250 ms | Append | 16 | 6 | The office can audit both jobs. The clients exceed the polling budget. |
+| 1,200 ms | Replace | 5 | 2 | Both clients see completion in time. Only the final state of each job survives. |
+| 1,200 ms | Append | 5 | 6 | Same five replies, full history. Both requirements pass. |
+
+Select ◆ in the drawer. Node.js filed Queued at 298 ms. Celery filed Running at 317 ms and Done at 1,397 ms. The first poll missed that 19 ms window. Tap a receipt to replay the floor at its commit. The “Client missed this” stamp comes from comparing the stored version with the replies that actually arrived. It is a playback annotation. The client never sends an extra acknowledgement to the database.
+
+**What the reviews changed.** A touch playtester solved both shifts and caught the completion check appearing after only the first. A separate teaching reviewer tried all 18 initial combinations of ticket timing, worker connection and polling interval. Following ● now shows its own outcome even when ◆ fails. Switching to Append after a completed run used to look like recovering deleted history. The drawer now labels this as a replay from the beginning. Every edit at a stop reruns the same workload up to that instant. Undo does the same.
+
+The art reviewer compared the racks with the original RabbitMQ pickup on phone and desktop. A half-turned leaf could hide a status when paused. The cards now seat fully at review stops. The extra box at Celery became a punched ticket, and the phone controls clear the work area. Receipt tabs fan out behind the PostgreSQL faceplate. The customer rack turns on replies and the store rack turns on commits. The existing orthographic fiber carries pulses with a fixed 4 ms hop. The 250 ms file transfer depends on chunks, independent of cable length.
+
+**Checks and limits.** Browser replays covered 1280 × 910 at DPR 1.25, 390 × 844 at 2.625, 360 × 640 at 1.25, 414 × 896 at 3 with reduced motion and 1440 × 980 at 2. They sampled physical pixel blocks on both racks during playback and after a paused resize, checked live captions, replay, Undo and drawer focus, and switched between both shifts. The five fibers were checked against the deck axes at 23 sizes. Earlier floors returned the same 47 ticket results across desktop and phone. The [replay check](../../tools/art/lunar/verify-status.mjs) passed on all five layouts. The sprite sheet matched its source renders. The full suite passed 2,221 tests across 185 files. The Svelte check and production build passed.
+
+The shared upload service owns the clock, queue, worker slots and database work. The application specifies when to release the ID, where to write and how to poll. The two workloads and targets are data. The store tests use an unrelated inventory history including two changes at the same timestamp. The ledger retains job changes during a simulation. This slice assumes reliable handoff and equal indexed write costs. It leaves worker recovery, external audit guarantees, partial upload cleanup and the full Junior chapter for separate tests.
 
 ## The second purchase • 14 December
 
@@ -116,6 +151,8 @@ The third pass separated local handling from transport. Keep the main game's ort
 | Dispatch desk | Always serving rush starves regular work | Rush, rush, regular when contested, 8/8 |
 | Encore | Purge and route both public shapes to the edge, 6/9 | Copy in the quiet interval, send cold and editor reads to primary, 9/9 |
 | The second purchase | The broker releases the diamond too soon. Waiting alone can stamp the circle twice. | Wait for the write and use a purchase key, 2/2 |
+| The claim ticket | A customer can hold an ID for a missing record, or keep seeing Queued after printing. | Enqueue before releasing the ID, route worker updates to the store, check every 250 ms. |
+| The late shift | Both customers are happy with just the final rows. Earlier states disappear. | Append each change. Five reads, six stored receipts. |
 
 These are agent playtests and reproducible simulation checks. They establish that the choices matter. Human enjoyment and interview transfer remain open. Ask a player to predict which shelf will hold the old edition before opening the ticket. If they can solve by cycling signs without that prediction, improve the visible cause of the miss.
 
@@ -125,7 +162,7 @@ The shared engine owns time, broker contention, cache operations and row storage
 
 ## Browser replay
 
-The browser run tried the starter and a repaired arrangement in each of the seven levels. All 47 individual ticket reports matched across 1280 × 910 at DPR 1.25 and 390 × 844 at DPR 2.625. Pausing and resizing preserved the score. The fiber test checks four routes on 52 deck sizes and both connected routes at 14 single-warehouse sizes. All obey the campaign’s 24 by 14 projection.
+The browser run tried the starter and a repaired arrangement in each of the first seven levels. All 47 individual ticket reports matched across 1280 × 910 at DPR 1.25 and 390 × 844 at DPR 2.625. Pausing and resizing preserved the score. The fiber test checks four routes on 52 deck sizes and both connected routes at 14 single-warehouse sizes. All obey the campaign’s 24 by 14 projection.
 
 [Replica on desktop](construction-images/yard-replica.png) · [Dispatch on phone](construction-images/yard-dispatch-phone.png)
 
@@ -158,7 +195,7 @@ The warehouse uses 37 poses per shelf. The workshop renders the entire lift and 
 
 ## Reproduce the study
 
-Run these commands from `tools/art/lunar` with the workshop dependencies and Chromium installed. Omit `--verify` to rebuild the respective sprite sheet. The recorder needs FFmpeg with libx264 on the path and the local development server on port 5197. It generates the silent MP4s linked above. The linked playthrough captures the first six puzzles. Re-recording it now includes the seventh. The normal-speed capture uses an isolated browser context. If the dev server is busy rebuilding, run `--play-only` with `YARD_URL` pointing at a local preview of the production build.
+Run these commands from `tools/art/lunar` with the workshop dependencies and Chromium installed. Omit `--verify` to rebuild the respective sprite sheet. The recorder needs FFmpeg with libx264 on the path and the local development server on port 5197. It generates the silent MP4s linked above. The linked playthrough captures the first six puzzles. Re-recording it now includes the seventh. The separate status reel covers level 8. The normal-speed capture uses an isolated browser context. If the dev server is busy rebuilding, run `--play-only` with `YARD_URL` pointing at a local preview of the production build.
 
 ```sh
 node bake-pallet.mjs --verify
@@ -168,6 +205,9 @@ node bake-edge.mjs --verify
 node bake-wheel.mjs --verify
 node bake-receipts.mjs --verify
 node verify-receipts.mjs
+node bake-status.mjs --verify
+node verify-status.mjs
+node record-status.mjs
 node record-yard.mjs --play
 node record-yard.mjs --editor
 node record-yard.mjs --dispatch

@@ -1,3 +1,4 @@
+import { statusArt } from './status-art';
 import { receiptArt, catchSlip, printSlips } from './receipt-art';
 import { drawWheel, wheelArt } from './wheel';
 import { Tracking } from './tracking';
@@ -20,7 +21,7 @@ const sides: Side[] = [0, 1];
 export function bay(b: Board, i: number): Point {
 	return dockSlot(b.dock, b.mid, i);
 }
-const images = ['client', 'stack/nodejs', 'stack/rabbitmq'];
+const images = ['client', 'stack/nodejs', 'stack/rabbitmq', 'stack/celery'];
 export async function assets() {
 	const all: Record<string, HTMLImageElement> = {};
 	await Promise.all(
@@ -33,6 +34,7 @@ export async function assets() {
 			edgeArt,
 			wheelArt,
 			receiptArt,
+			statusArt,
 			sorterArt,
 			'/machines/pallet-read.png',
 			'/machines/pallet-frames.png',
@@ -97,9 +99,10 @@ export function board(w: number, h: number, single = false): Board {
 	};
 }
 
-export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnType<typeof assets>>, yard: Yard) {
-	const { all, conveyor } = art;
-	const { dock: d, gate: g, store: p, rows, mid: m, w, h, compact } = b;
+export type YardArt = Awaited<ReturnType<typeof assets>>;
+
+export function deck(canvas: HTMLCanvasElement, b: Board, { all }: YardArt) {
+	const { w, h, compact } = b;
 	const c = canvas.getContext('2d')!;
 	canvas.width = w;
 	canvas.height = h;
@@ -140,17 +143,9 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 	shade.addColorStop(1, '#081224de');
 	a.fillStyle = shade;
 	a.fill();
-	const pads = yard.layout.pads;
-	const cables = wiring(b, pads[0] !== 'empty');
 	function frame(ctx: Pen, index: number, x: number, y: number) {
 		ctx.drawImage(all['pallet-frames'], index * 160, 0, 160, 224, x - 80, y - 178, 160, 224);
 	}
-	const inlet = fiber(a, all, '#a7c5c5', cables.inlet);
-	const lines = cables.lines.map((path, i) => fiber(a, all, i ? '#f2a865' : '#92c7de', path));
-
-	const bridge = fiber(a, all, '#5fe2bb', cables.bridge);
-	const hasB = yard.level.machines.length > 0 || yard.layout.pads[1] !== 'empty';
-	const connected = yard.layout.track !== 'none';
 	const pad = (x: number, y: number, empty = false) => {
 		// Locate the feet with the workshop's worn paint, leaving the fiber clear.
 		const extent = compact ? 4 : 5;
@@ -178,6 +173,26 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 		a.drawImage(all.foundation, 0, 0, 160, 160, x - 80, y - 110, 160, 160);
 		stampShadow(a, all[deckShadowSheet], x, y, true);
 	};
+	function machine(name: string, x: number, y: number, work: boolean, now: number, hot = false) {
+		if (!name) return;
+		const frame = Math.floor(now / (work ? 10 : 56)) % 6;
+		c.drawImage(all[name], frame * 136, (hot ? 2 : work ? 1 : 0) * 132, 136, 132, x - 68, y - 116, 136, 132);
+	}
+	return { c, a, ground, frame, pad, machine };
+}
+
+export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnType<typeof assets>>, yard: Yard) {
+	const { all, conveyor } = art;
+	const { dock: d, gate: g, store: p, rows, mid: m } = b;
+	const { c, a, ground, frame, pad, machine } = deck(canvas, b, art);
+	const pads = yard.layout.pads;
+	const cables = wiring(b, pads[0] !== 'empty');
+	const inlet = fiber(a, all, '#a7c5c5', cables.inlet);
+	const lines = cables.lines.map((path, i) => fiber(a, all, i ? '#f2a865' : '#92c7de', path));
+
+	const bridge = fiber(a, all, '#5fe2bb', cables.bridge);
+	const hasB = yard.level.machines.length > 0 || yard.layout.pads[1] !== 'empty';
+	const connected = yard.layout.track !== 'none';
 	pad(d, m - 16);
 	pad(g, m - 16);
 	for (const i of sides) if (!i || hasB) pad(p, rows[i] - 16, pads[i] === 'empty');
@@ -196,11 +211,6 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 	}
 	function stroke(t: number) {
 		return Math.round(4 * Math.sin(Math.PI * Math.min(1, Math.max(0, t))));
-	}
-	function machine(name: string, x: number, y: number, work: boolean, now: number, hot = false) {
-		if (!name) return;
-		const frame = Math.floor(now / (work ? 10 : 56)) % 6;
-		c.drawImage(all[name], frame * 136, (hot ? 2 : work ? 1 : 0) * 132, 136, 132, x - 68, y - 116, 136, 132);
 	}
 	const tracking = new Tracking(c, yard.trays);
 	function paint(still: boolean, selected = -1) {
