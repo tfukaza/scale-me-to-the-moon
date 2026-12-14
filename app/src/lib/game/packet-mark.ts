@@ -1,6 +1,19 @@
 import type { PackingSlip } from './resources/packing-slip';
 
+export interface ModelTray {
+	readonly rows: readonly { id: number; left: number; right: number }[];
+	readonly left: readonly number[];
+	readonly right: readonly number[];
+	readonly linkedLeft: boolean;
+	readonly linkedRight: boolean;
+	readonly models: readonly number[];
+	readonly description: string;
+	readonly inspected: readonly number[];
+	readonly edit?: 'master' | 'copy' | 'index' | 'commit';
+	readonly socket?: number;
+}
 export interface Mark {
+	models?: ModelTray;
 	component?: number;
 	/** Slots with a physical item that failed the revision check. */
 	stale?: readonly number[];

@@ -1,3 +1,5 @@
+import { assemble, assemblerArt } from './assembler';
+import { modelCase, modelDeck, modelArt } from './model-art';
 import { assets, board, deck, type Board, type YardArt } from '../scene';
 import { caseArt, openCase } from './case';
 import { press, pressArt } from './press';
@@ -43,14 +45,16 @@ export async function worksArt() {
 	const art = await assets();
 	const films = [...new Set(types.values()), 'nodejs-2', 'nodejs-3', 'nodejs-4'];
 	await Promise.all(
-		[bank, returnArt, partArt, jointArt, caseArt, pressArt, replicatorArt, ...films].map(async (name) => {
-			const img = new Image();
-			img.src = name.startsWith('/')
-				? name
-				: '/machines/' + (groundTypes.has(name) ? '' : 'stack/') + 'motion/' + name + '.png';
-			await img.decode();
-			art.all[name] = img;
-		}),
+		[bank, returnArt, partArt, jointArt, caseArt, pressArt, replicatorArt, modelArt, assemblerArt, ...films].map(
+			async (name) => {
+				const img = new Image();
+				img.src = name.startsWith('/')
+					? name
+					: '/machines/' + (groundTypes.has(name) ? '' : 'stack/') + 'motion/' + name + '.png';
+				await img.decode();
+				art.all[name] = img;
+			},
+		),
 	);
 	return art;
 }
@@ -234,7 +238,20 @@ export function printFloor(canvas: HTMLCanvasElement, b: Board, coords: Point[],
 						case 'client': {
 							frame(c, 0, x, y - 18);
 							const card = play.chosen?.pad === i && play.chosen.slip ? play.chosen : s.last;
-							if (cargo)
+							if (cargo === 'models') {
+								modelDeck(
+									c,
+									all[returnArt],
+									all[modelArt],
+									x,
+									y,
+									card?.models,
+									false,
+									reduced || play.chosen?.slip
+										? 5
+										: Math.min(5, Math.floor(((now - (card?.at ?? 0)) * 10) / span)),
+								);
+							} else if (cargo)
 								cargoDeck(
 									c,
 									all[returnArt],
@@ -266,7 +283,18 @@ export function printFloor(canvas: HTMLCanvasElement, b: Board, coords: Point[],
 							break;
 						}
 						case 'app': {
-							if (cargo === 'parts')
+							if (cargo === 'models') {
+								const current = m?.component ?? s.last?.component;
+								assemble(
+									c,
+									all[assemblerArt],
+									all[modelArt],
+									x,
+									y,
+									current ?? 0,
+									m?.component !== undefined ? phase : current !== undefined ? 5 : -1,
+								);
+							} else if (cargo === 'parts')
 								replicate(
 									c,
 									all[replicatorArt],
@@ -301,11 +329,22 @@ export function printFloor(canvas: HTMLCanvasElement, b: Board, coords: Point[],
 							break;
 						case 'store':
 						case 'replica':
-							if (ingredients[i].length) {
+							if (ingredients[i].length || (cargo === 'models' && i === 3)) {
 								// Reuse the braced lower section of the crane. This deck sits 79 pixels lower.
 								c.drawImage(all['pallet-frames'], 0, 127, 160, 64, x - 80, y - 69, 160, 64);
 								frame(c, 1, x, y - 16);
-								ingredientRack(c, all[returnArt], partSheet, jointSheet, x, y, ingredients[i], m, phase);
+								if (cargo === 'models')
+									modelDeck(
+										c,
+										all[returnArt],
+										all[modelArt],
+										x,
+										y,
+										play.edit?.models ?? s.last?.models ?? play.preview?.models,
+										true,
+										phase,
+									);
+								else ingredientRack(c, all[returnArt], partSheet, jointSheet, x, y, ingredients[i], m, phase);
 								break;
 							}
 							vault(
@@ -372,7 +411,13 @@ export function examine(
 	const reply = m?.slip ? m : undefined;
 	c.clearRect(0, 0, canvas.width, canvas.height);
 	c.imageSmoothingEnabled = false;
-	const draw = (x: number, y: number) =>
+	const draw = (x: number, y: number) => {
+		const tray = play.edit?.models ?? reply?.models ?? play.preview?.models;
+		if (tray) {
+			const pose =
+				still || !reply || play.chosen?.slip ? 5 : Math.min(5, Math.floor(((now - reply.at) * 10) / play.span));
+			return modelCase(c, art.all[caseArt], art.all[modelArt], x, y, tray, !!play.edit || saved || !reply, pose);
+		}
 		openCase(
 			c,
 			art.all[caseArt],
@@ -385,6 +430,7 @@ export function examine(
 			still || !reply || saved || play.chosen?.slip ? 5 : Math.floor(((now - reply.at) * 10) / play.span),
 			saved,
 		);
+	};
 	if (canvas.height >= 208) {
 		// Same cutaway in two rows. The center latch is the seam, between wells three and four.
 		const seam = Math.floor(canvas.height / 2),

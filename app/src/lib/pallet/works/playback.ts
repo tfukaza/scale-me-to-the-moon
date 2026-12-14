@@ -221,7 +221,9 @@ export class Playback {
 	readonly problem: number;
 	readonly pages: boolean;
 	readonly inspect: number;
+	readonly preview?: Mark;
 	chosen?: Mark;
+	edit?: Mark;
 	constructor(
 		readonly shift: Shift,
 		readonly pins: readonly number[],
@@ -234,7 +236,8 @@ export class Playback {
 		this.pinsByPad = shift.card.pads.map((_, i) => shift.card.sockets.flatMap((s, j) => (s.pad === i ? [j] : [])));
 		this.stations = shift.card.pads.map(({ kind }, i) => new StationView(kind, i, this.span, r.marks));
 		const gap = r.marks.findIndex((m) => m.slip && !m.slip.complete);
-		this.problem = gap >= 0 ? gap : r.marks.findIndex(missed);
+		this.problem = r.checks.find((c) => !passes(c))?.focus ?? (gap >= 0 ? gap : r.marks.findIndex(missed));
+		this.preview = r.marks.find((m) => m.models && m.slip);
 		this.pages = r.marks.some((m) => m.slip !== undefined);
 		this.inspect = this.pages ? r.marks.findIndex((m) => m.slip?.complete && !m.slip.late) : -1;
 	}
@@ -251,6 +254,10 @@ export class Playback {
 	seek(now: number, index = -1) {
 		const focus = this.receipt.marks[index];
 		this.chosen = focus?.at === now ? focus : undefined;
+		if (this.preview) {
+			const m = this.chosen ?? this.receipt.marks[this.at(now)];
+			this.edit = m?.models?.edit ? m : undefined;
+		}
 		for (const station of this.stations) station.seek(now);
 	}
 }

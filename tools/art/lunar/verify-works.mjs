@@ -113,6 +113,55 @@ async function verifyKits(p, phone) {
 	await hit('Inspect return');
 	await note(/2 correct pairs · 2 assembled/);
 	assert.equal(await pixels(), seated, 'Inspect return should show the seated engine');
+	await hit('Goal 4');
+	await grade(false);
+	await hit('Trace edit');
+	await note(/2 pips · Rows 3 and 4/);
+	await hit('Next step');
+	await note(/Replace embedded cone/);
+	await pad(2);
+	await hit('Cone index');
+	await grade(false);
+	await hit('Trace edit');
+	for (const match of [
+		/Row 3 · Replace/,
+		/Row 3 · Update cone index/,
+		/Row 4 · Replace/,
+		/Row 4 · Update cone index/,
+		/saved/,
+		/51 ms/,
+	]) {
+		await hit('Next step');
+		await note(match);
+	}
+	await hit('After edit');
+	await note(/After edit · Crew 1/);
+	await hit('Previous box');
+	await note(/Before edit · Crew 1/);
+	await pad(1);
+	await hit('Link');
+	await pad(2);
+	await hit('Scan');
+	await grade(false);
+	await hit('Trace reply');
+	await note(/108 ms/);
+	await pad(2);
+	await hit('Cone index');
+	await grade(true);
+	await note(/92 ms · 4 models/);
+	await hit('Blueprint rows');
+	await note(/4\/6 checked/);
+	await hit('Delivery');
+	await hit('Extra shift · Engine recall');
+	await grade(false);
+	await pad(1);
+	await hit('Embed');
+	await hit('Engine');
+	await hit('Link');
+	await pad(2);
+	await hit('Engine index');
+	await grade(true);
+	await note(/92 ms · 4 models/);
 	await hit('Newsletter comparison');
 	assert.equal(await p.locator('h1').innerText(), 'Landing day');
 	console.log('Kits, stale stock, surge, positional mismatch, surplus and joined pairs verified');

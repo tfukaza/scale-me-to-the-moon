@@ -1,3 +1,4 @@
+import { blueprints } from './blueprints';
 import { kits, joins } from './packages';
 import { fleet } from './fleet';
 import { records } from './records';
@@ -51,10 +52,12 @@ export const shifts: Shift[] = syllabus.flatMap((c) =>
 export const urlFor = ({ card, bonus }: Shift) =>
 	'?chapter=' + card.id + '&goal=' + card.goal + (bonus ? '&extra=1' : '');
 
-export const experiments: Shift[] = [...register(kits), ...register(joins)].map(({ extra, ...data }) => {
-	const { card } = data;
-	const base: Shift = { ...data, rank: 'Lab', chapter: 'Rocket kits', key: card.id + '/' + card.goal, total: 3 };
-	if (extra) extras.set(base, { ...base, ...extra, key: base.key + '/extra', bonus: true });
-	return base;
-});
+export const experiments: Shift[] = [...register(kits), ...register(joins), ...register(blueprints)].map(
+	({ extra, ...data }) => {
+		const { card } = data;
+		const base: Shift = { ...data, rank: 'Lab', chapter: 'Rocket kits', key: card.id + '/' + card.goal, total: 4 };
+		if (extra) extras.set(base, { ...base, ...extra, key: base.key + '/extra', bonus: true });
+		return base;
+	},
+);
 export const playable = [...shifts, ...experiments];

@@ -106,7 +106,20 @@
 	const replies = $derived(receipt.marks.flatMap((m, i) => (m.slip ? [i] : [])));
 	const displayed = $derived(replies.findLast((i) => i <= at));
 	const delivery = $derived(displayed === undefined ? undefined : receipt.marks[displayed]);
-	const description = $derived(saved && delivery?.stored ? delivery.stored.text : delivery?.text);
+	const editing = $derived(!!stamp?.models?.edit);
+	const viewingRows = $derived(card.cargo === 'models' && (editing || saved || !delivery));
+	const editSteps = $derived(receipt.marks.flatMap((m, i) => (m.models?.edit ? [i] : [])));
+	const nextStep = $derived(editSteps.find((i) => i > at));
+	const prevStep = $derived(editSteps.findLast((i) => i < at));
+	const description = $derived(
+		editing
+			? stamp?.text
+			: viewingRows
+				? (delivery?.models ?? play.preview?.models)?.description
+				: saved && delivery?.stored
+					? delivery.stored.text
+					: delivery?.text,
+	);
 	const earlier = $derived(replies.findLast((i) => i < (displayed ?? -1)));
 	const later = $derived(replies.find((i) => i > at));
 	const incident = $derived(receipt.marks[play.problem]);
@@ -216,7 +229,7 @@
 			return;
 		}
 		seek(receipt.marks[i].at, i);
-		if (receipt.marks[i].slip && (floor.b.compact || card.cargo)) {
+		if ((receipt.marks[i].slip || receipt.marks[i].models?.edit) && (floor.b.compact || card.cargo)) {
 			selected = slot = -1;
 			showPacket();
 		}
@@ -445,9 +458,12 @@
 						>‹</button
 					>
 					<button onclick={zoomPacket}
-						>{displayed === undefined
-							? 'Blueprint'
-							: (saved ? 'Saved · ' : 'Box · ') + timestamp(receipt.marks[displayed].at)}
+						>{editing
+							? 'Edit · ' + timestamp(time)
+							: displayed === undefined
+								? 'Blueprint'
+								: (viewingRows ? 'Rows · ' : saved ? 'Saved · ' : 'Box · ') +
+									timestamp(receipt.marks[displayed].at)}
 						{magnify ? '−' : '+'}</button
 					>
 					<button disabled={later === undefined} aria-label="Next box" onclick={() => jump(later!)}>›</button>
@@ -471,13 +487,47 @@
 						)}
 					</p>{:else}<p>{card.brief}</p>{/if}
 				{#if description}
-					<strong>{description}</strong>
+					<strong class:stepNote={editing}>{description}</strong>
 				{:else if card.cargo === 'parts'}
 					<small>Open RabbitMQ or Node.js to choose which parts to copy.</small>
 				{:else}
 					<small>Set the two matching keys on Node.js. Red trays hold incompatible parts.</small>
 				{/if}
-				{#if card.cargo === 'parts'}
+				{#if editing}
+					<div class="row comparison">
+						<button disabled={prevStep === undefined} onclick={() => jump(prevStep!)}>Previous step</button>
+						{#if nextStep !== undefined}<button onclick={() => jump(nextStep!)}>Next step</button>{:else}<button
+								onclick={() => jump(later!)}>After edit</button
+							>{/if}
+					</div>
+					<small>Green marks the affected rows. Violet marks index work. Each fiber hop costs 4 ms.</small>
+				{:else if card.cargo === 'models'}
+					<div class="row comparison">
+						<button
+							class:chosen={viewingRows}
+							aria-pressed={viewingRows}
+							onclick={() => {
+								if (running) seek(clock.playhead);
+								saved = true;
+							}}>Blueprint rows</button
+						>
+						<button
+							class:chosen={!viewingRows}
+							aria-pressed={!viewingRows}
+							onclick={() => {
+								if (running) seek(clock.playhead);
+								if (!delivery) jump(replies[0]);
+								saved = false;
+							}}>Delivery</button
+						>
+						<button aria-label="Inspect edit" onclick={() => jump(editSteps[0])}>Trace edit</button>
+					</div>
+					<small
+						>{viewingRows
+							? 'Blue lights show rows read. A tag links to the parts table.'
+							: 'Each lit well is a matching model. Compare the first and last deliveries.'}</small
+					>
+				{:else if card.cargo === 'parts'}
 					<div class="row comparison">
 						<button
 							disabled={!delivery}
@@ -663,13 +713,17 @@
 						>Next {next.card.id === card.id ? 'goal' : 'chapter'} →</button
 					>
 				{:else if play.problem >= 0}<button onclick={() => jump(play.problem)}
-						>{incident?.assemblies
-							? 'Trace joint'
-							: incident?.slip
-								? incident.slip.complete
-									? 'Trace late reply'
-									: 'Trace gap'
-								: 'Trace incident'}</button
+						>{incident?.models?.edit
+							? 'Trace edit'
+							: incident?.models
+								? 'Trace reply'
+								: incident?.assemblies
+									? 'Trace joint'
+									: incident?.slip
+										? incident.slip.complete
+											? 'Trace late reply'
+											: 'Trace gap'
+										: 'Trace incident'}</button
 					>{/if}
 			</div>
 			{#if compared.wait >= 0 && (compared.delta || play.problem < 0)}
@@ -691,7 +745,7 @@
 						}}>Extra shift · {extra.card.title}</button
 					>
 				{/if}
-				{#if shift.bonus && play.problem >= 0}
+				{#if shift.bonus && play.problem >= 0 && !card.cargo}
 					<button onclick={() => jump(play.problem)}>Trace late reply</button>
 				{/if}
 			{/if}
@@ -844,6 +898,9 @@
 		gap: 7px;
 		flex: 1;
 		min-width: 220px;
+	}
+	.order .stepNote {
+		min-height: 2lh;
 	}
 	.order small {
 		color: var(--lunar-muted);

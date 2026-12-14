@@ -16,7 +16,7 @@ export interface Socket {
 	help: string;
 }
 export interface OrderCard {
-	cargo?: 'parts' | 'assemblies';
+	cargo?: 'parts' | 'assemblies' | 'models';
 	id: string; // chapter id
 	goal: number; // 1-based
 	title: string;
@@ -27,6 +27,8 @@ export interface OrderCard {
 	start: readonly number[]; // indices into options
 }
 export interface Check {
+	/** Index of the sampled event that explains this measurement. */
+	focus?: number;
 	name: string;
 	value: number;
 	target: number;

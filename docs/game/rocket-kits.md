@@ -2,7 +2,29 @@
 
 [Play from the start](http://127.0.0.1:5197/preview/pallet-works?chapter=rocket-kits&goal=1) · [Launch window](http://127.0.0.1:5197/preview/pallet-works?chapter=rocket-kits&goal=2) · [Twin engines](http://127.0.0.1:5197/preview/pallet-works?chapter=rocket-kits&goal=3) · [Watch 35 seconds](recordings/kits.mp4)
 
-## The experiment
+## A blueprint can contain another record
+
+[Play The orange order](http://127.0.0.1:5197/preview/pallet-works?chapter=rocket-kits&goal=4) · [Engine recall](http://127.0.0.1:5197/preview/pallet-works?chapter=rocket-kits&goal=4&extra=1) · [24-second animation](recordings/blueprints.mp4) · [Rows](construction-images/blueprint-rows.png) · [Assembled models](construction-images/blueprint-assembly.png) · [Phone edit trace](construction-images/blueprint-phone.png)
+
+**One well holds one blueprint.** Read each well from top to bottom. Model S in the first well uses cone X and engine B. An embedded field holds the miniature component. A reference holds a metal tag with the same one, two or three dots as its master on the parts rack. Tap **Blueprint rows** and **Delivery** to compare the records read with the models actually shipped. Each completed craft occupies 14–16 by 25 native art pixels, including its nose and engine. A six-position case still fits six complete products.
+
+**Try the failed edit first.** Run the installed design, then select **Trace edit**. The two-dot cone Y serves rows 3 and 4. When it turns orange, the query should return four distinct models instead of two. Two now look alike but have different model IDs. Follow the green lights as the edit reaches each copy. Add a cone index in PostgreSQL and repeat. Violet lights show the newly required index updates. Then try linking a part in Node.js.
+
+| The orange order | Save | Slowest reply | Explanation |
+| --- | ---: | ---: | --- |
+| Embed both, scan | 33 ms | 84 ms | The change writes the master and two embedded copies. |
+| Embed both, cone index | 51 ms | 68 ms | Two index entries move when the copied color changes. |
+| Link cone, embed engine, scan | 15 ms | 108 ms | Only the master changes. Each search still reads six blueprints. |
+| Link both, cone index | 15 ms | 116 ms | Another join reads three engine rows per query. |
+| Link cone, embed engine, cone index | 15 ms | 92 ms | The index keys stay stable. Two matching cone IDs lead to four rows. |
+
+The promises are a 16 ms acknowledgment and a 96 ms deadline per crew. All twelve combinations returned the right models, and only one met both deadlines. **Engine recall** changes the edited part and the filter to violet twin engines. The previous design now takes 33 ms to save and 108 ms to serve the last crew. Embedding the cone, linking the engine and indexing the engine key recovers 15 ms and 92 ms with the same tools. The winner depends on which component changes and which one customers search for.
+
+These are deliberately small game workloads. A master write takes 7 ms. Each copied row takes 7 ms and each changed secondary key adds 9 ms. The edited design already knows its dependents. A lookup costs 2 ms plus 2 ms per blueprint or part row inspected, including each input to an in-memory join. The cost model treats a selected index as a direct path to its matching rows. It leaves out index construction, storage, page layout and the optimizer. The last of four concurrent requests waits for three earlier database turns. The Node.js press has 12 ms for assembly. Its single working head illustrates one member of a returned set. Exact identities and both components of every model are checked against an independent order.
+
+The [component catalog](../../app/src/lib/game/resources/component-catalog.ts) uses RowStore and a shared equality join. The [application and profiles](../../app/src/lib/pallet/works/blueprints.ts) supply the two tables, stable bindings, change, query, timing and targets. [Tests](../../app/src/lib/pallet/works/__tests__/blueprints.test.ts) check all 24 layouts across both workloads and reuse the catalog with book covers and bindings. The player can mix a copy and a link in one blueprint. Recursive subassemblies, arbitrary schemas, and a player-built query tree remain open research questions.
+
+## The first three experiments
 
 Can you explain why a fast delivery is wrong by opening its box? The first two boards use the same request, queue, lookup and cache machinery as [Landing day](http://127.0.0.1:5197/preview/pallet-works?chapter=celebrity&goal=2). Instead of asking which strategy to use, each board gives the player six objects and two independent places to put a filter. The third board changes what it means to combine records.
 

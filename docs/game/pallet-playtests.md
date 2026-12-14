@@ -4,6 +4,17 @@
 
 Run `npm run dev -- --host 127.0.0.1 --port 5197 --strictPort` from the study worktree's app directory. Progress in this experiment lasts for the page session. Open a level directly with `?level=3` or use the numbered tabs. Try Finish on the initial arrangement, inspect a missed ticket, then change the floor and rerun. Drag a sorter sign onto a pad or click to flip it.
 
+## Miniature blueprints • 14 December
+
+[Play the fourth goal](http://127.0.0.1:5197/preview/pallet-works?chapter=rocket-kits&goal=4) · [Measurements](rocket-kits.md#a-blueprint-can-contain-another-record) · [24-second comparison](recordings/blueprints.mp4)
+
+**Hypothesis.** Six small two-part products should make the difference between copying a value and following a link visible. Keep every finished model inside one well. First edit the shared cone and find every orange model. Then edit an engine and select a different set of products.
+
+* The hands-on reviewer cleared both workloads on a 390 × 844 touch screen. The teaching reviewer independently found the useful reversal. Indexing a copied cone saved 16 ms on the last reply but added 18 ms of writes.
+* Both reviewers saw the first failing save lead to a later, unrelated read queue. Trace edit now follows the master, each affected blueprint, index work and acknowledgment. A follow-up phone run accounted for all 51 ms. Before and after labels disambiguate the two orders from crew 1.
+* Independent art review found that six anonymous master sockets made the tag dots impossible to follow. Both banks now have matching metal tags. Only the edited component rises. Paused and live checks at 1280 × 910 and 390 × 844 confirmed the two-dot cone leading to rows 3 and 4. Follow-up checks at widths 360 and 390 confirmed the enlarged Next step button stayed in one place for six taps.
+* Replay the browser checks with `node tools/art/lunar/verify-works.mjs` and regenerate the four-shot video with `node tools/art/lunar/record-works.mjs --models`. Use the study server on port 5197.
+
 ## Rocket kits • 14 December
 
 [Play the three goals](http://127.0.0.1:5197/preview/pallet-works?chapter=rocket-kits) · [Study and measurements](rocket-kits.md) · [35-second cutaway](recordings/kits.mp4) · [Launch window on desktop](construction-images/kits-launch.png) · [Phone mismatch](construction-images/kits-joint.png) · [Phone match](construction-images/kits-seated.png)
