@@ -64,7 +64,7 @@ function permitted(rule: string, actor: string, owner: string) {
 	return evaluateAccess(accessRuleByLabel.get(rule) ?? 'deny', people[actor], owner) === 'allowed';
 }
 /** A scripted request goes out on every public route each half second. */
-const stepMs = 500;
+const stepMs = 500, transferStep = 3;
 
 export function market(board: Installation, transfer: boolean): PlayableModel {
 	const paths = new InstalledGraph(board);
@@ -124,7 +124,7 @@ export function market(board: Installation, transfer: boolean): PlayableModel {
 				t.admittedOwner = t.owner;
 				t.admitted = permitted(t.route.app.settings.write ?? 'Anyone', 'Ada', t.owner);
 				break;
-			case 3:
+			case transferStep:
 				if (transfer && t.store) t.owner = 'Bo';
 				break;
 			case 4:
@@ -142,6 +142,7 @@ export function market(board: Installation, transfer: boolean): PlayableModel {
 		}
 	}
 	return {
+		planned: transfer ? [{ at: transferStep * stepMs / 1000, label: "Listing changes hands" }] : [],
 		advanceTo(ms) { engine.advanceTo(ms); },
 		floor: () => ({ board, flow: traffic.flow, replyFlow: traffic.replyFlow, traffic, condition: () => '', queue: () => 0 }),
 		metrics() {

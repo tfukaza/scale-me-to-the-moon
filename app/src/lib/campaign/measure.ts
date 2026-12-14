@@ -14,9 +14,13 @@ export interface CampaignSample extends MeasureSample {
  * spaced points of the run, whatever the playback speed. Dispatch stays with the scenario clock.
  */
 export function* campaignFrames(mission: Mission, run: ReturnType<Mission['start']>, replayBoundary?: number): Generator<CampaignSample, void> {
-	const actions = mission.events ?? [];
+	const actions = run.actions.length ? run.actions : mission.events ?? [];
+	const planned = [
+		...(run.planned ?? []),
+		...actions.map(({ at, action }) => ({ at: at / 1000, label: action.replaceAll('-', ' ') })),
+	].sort((a, b) => a.at - b.at);
 	let cursor = 0;
-	let previous = run.snapshot();
+	let previous = run.liveSnapshot();
 	let lastSample = previous;
 	let nextSample = 0;
 	let lastStatus = new Map<string, string | undefined>();
@@ -33,7 +37,7 @@ export function* campaignFrames(mission: Mission, run: ReturnType<Mission['start
 				label: 'Scheduled ' + action.replaceAll('-', ' '), critical: faultActions.has(action) });
 		}
 		events.push(...run.events());
-		const sample: CampaignSample = { elapsed: run.time / 1000, total, stepSeconds: (run.time - start) / 1000, stage: mission.title, events };
+		const sample: CampaignSample = { elapsed: run.time / 1000, total, stepSeconds: (run.time - start) / 1000, stage: mission.title, events, planned };
 		if (++sinceReading < every && !run.done && run.time !== replayBoundary) {
 			yield sample;
 			continue;
@@ -48,7 +52,7 @@ export function* campaignFrames(mission: Mission, run: ReturnType<Mission['start
 				critical: row.status === 'missed', label: row.label, detail: row.detail });
 		}
 		lastStatus = nextStatus;
-		const metrics = run.snapshot();
+		const metrics = run.liveSnapshot();
 		if (time >= nextSample && !run.done) {
 			const changed = [...new Set([...(mission.observations ?? []), ...mission.targets.map(t => t.metric)])]
 				.filter(key => Number.isFinite(metrics[key]) && metrics[key] !== lastSample[key]).slice(0,3);

@@ -1,3 +1,5 @@
+import { dataDesigns } from './data-designs';
+import { chapters } from './chapters';
 import { equipment, toolkit, type Installation, type Installed, type Tool } from './equipment';
 import { batches, dispatchPolicy } from './job-network';
 import type { Dial, Tier } from './runtime';
@@ -14,10 +16,6 @@ const capacity: Dial = {
 	choiceLabels: Object.fromEntries(levels.map((level) => [level, level + '×'])),
 	help: '',
 };
-
-export function workshopTools(id: string, tier: Tier) {
-	return labProfiles[id]?.tools ?? toolkit(tier);
-}
 
 const preferJobClass: Field = {
 	key: 'preferred',
@@ -39,105 +37,94 @@ const authorRoute: Field = {
 const webServing = { app: [...webCapacity, authorRoute], db: webCapacity };
 const midnightDrop = { ...webServing, db: [capacityField, 'maxConnections'], pool: ['connections'], cache: ['ttl', 'writes', 'flush'] };
 
-export const inspectorProfiles: Readonly<Record<string, Profile>> = {
-	'embedded-store': { app: ['destination'] },
-	'primary-capacity': { ...webServing, cache: ['eviction'] },
-	'connection-pool': { pool: ['connections', 'waitTimeout'] },
-	'redis-hot-key': { ...webServing, cache: ['ttl', 'eviction', 'writes'] },
-	'cache-eviction': { cache: [capacityField, 'eviction'] },
-	'video-first-design': { app: webCapacity, db: webCapacity },
-	'video-uploads': { app: webCapacity, db: webCapacity, encode: webCapacity },
-	'video-viral': { app: webCapacity, db: webCapacity, encode: webCapacity },
-	'video-views': { app: webCapacity, db: webCapacity, encode: webCapacity },
-	'video-zone-failure': { app: [capacityField, 'site'], db: [capacityField, 'site'], replica: [capacityField, 'site'], cache: ['site'] },
-	'video-debrief': { app: [capacityField, 'site'], db: [capacityField, 'site'], replica: [capacityField, 'site'], cache: ['site'], encode: webCapacity },
-	'render-lane': { queue: ['lane'], render: [capacityField, 'first'] },
-	'render-lending': { queue: ['lane'], render: [capacityField, 'first'] },
-	'render-review': { queue: ['lane'], render: [capacityField, 'first'] },
-	'watch-party': webServing,
-	'wide-surge': midnightDrop,
-	'oncall-alert': midnightDrop,
-	'oncall-sale': midnightDrop,
-	doorbusters: midnightDrop,
-	'service-growth': {
-		app: [capacityField, recipeControl('service-growth', 'launch')],
-		db: webCapacity,
+const fieldsByScenario: Readonly<Record<string, Profile>> = {
+	guestbook: { app: ['destination'] },
+	catalog: { ...webServing, cache: ['eviction'], pool: ['connections', 'waitTimeout'] },
+	blog: { ...webServing, cache: ['ttl', 'eviction', 'writes', capacityField] },
+	'video-site': {
+		app: [capacityField, 'site'], db: [capacityField, 'site'], replica: [capacityField, 'site'],
+		cache: ['site'], encode: webCapacity,
 	},
-	'fleet-planning': {
+	'render-farm': { queue: ['lane'], render: [capacityField, 'first'] },
+	'midnight-drop': midnightDrop,
+	'on-call': midnightDrop,
+	launch: {
 		app: [
-			capacityField,
+			...webServing.app, recipeControl('service-growth', 'launch'),
 			{ key: recipeControl('warm-capacity', 'minimum'), label: 'Minimum warm instances' },
 			recipeControl('warm-capacity', 'provision'),
 			recipeControl('reserved-capacity', 'reserved'),
+			recipeControl('graceful-drain', 'remove'),
 		],
+		db: webCapacity,
 	},
-	'graceful-drain': { app: [capacityField, recipeControl('graceful-drain', 'remove')] },
-	'worker-capacity': { queue: [...dispatch, ordering, ...admission], encode: webCapacity },
-	'private-render': {},
-	// Each Dispatch desk goal shows only the RabbitMQ control its story teaches.
-	'priority-fairness': { queue: dispatch, worker: webCapacity },
-	'keyed-order': { queue: [ordering], worker: webCapacity },
-	'idempotent-writes': {
-		queue: ['ack', 'deliveries', ordering, ...admission],
-		worker: webCapacity,
-		db: ['dedup'],
-		mysql: ['dedup'],
+	premiere: { queue: [...dispatch, ordering, ...admission], encode: webCapacity },
+	dispatch: { queue: dispatch, worker: webCapacity },
+	fulfillment: { app: ['workflow', 'groupBy', 'tracking'] },
+	receipts: {
+		queue: ['ack', 'deliveries', 'retrySpacing', ordering, ...admission],
+		worker: webCapacity, db: ['dedup'], mysql: ['dedup'],
 	},
-	'api-gateway': {
+	night: {
 		gateway: [{
 			key: recipeControl('api-gateway', 'route'),
 			label: 'Forwarding policy',
 			choiceLabels: { 'All traffic to blog': 'First connected service' },
-		}],
-		app: ['endpoint'],
-	},
-	'the-night-shift-policy': {
+		}, recipeControl('ingress-rate-limit', 'limit')],
 		app: [
-			{
-				key: 'read',
-				choices: ['Anyone', 'Signed-in users', 'Report worker', 'Report worker for this resource', 'Nobody'],
-			},
-			{
-				key: 'write',
-				choices: ['Anyone', 'Signed-in users', 'Merchants', 'Report worker', 'Listing owner', 'Nobody'],
-			},
+			'endpoint',
+			{ key: 'read', choices: ['Anyone', 'Signed-in users', 'Report worker', 'Report worker for this resource', 'Nobody'] },
+			{ key: 'write', choices: ['Anyone', 'Signed-in users', 'Merchants', 'Report worker', 'Listing owner', 'Nobody'] },
 		],
 	},
-	'ingress-rate-limit': { gateway: [recipeControl('ingress-rate-limit', 'limit')] },
-	'last-seat-expiry': { mysql: ['check', 'owner', 'expiry'] },
-	'chat-catch-up-ordered': { db: ['cursor', 'group', 'ordered'] },
-	'chat-reconnect': { worker: ['resume'] },
-	'late-audit': { log: ['storage'], worker: ['group', 'resume'] },
-	'location-index': { index: ['resume'] },
-	'search-index': { index: ['resume', 'duplicate'] },
-	'transit-alerts': { ...webServing, cache: ['ttl', 'eviction', 'writes', 'flush'] },
-	'ingress-failover': {},
-	'replica-routing': {
-		app: [capacityField, recipeControl('replica-routing', 'route')],
-		db: webCapacity,
-		replica: webCapacity,
+	seats: { mysql: ['check', 'owner', 'expiry'] },
+	chat: { db: ['cursor', 'group', 'ordered'], worker: ['resume', 'group'], log: ['storage'] },
+	indexes: { index: ['resume', 'duplicate'] },
+	availability: {
+		app: [...webServing.app, recipeControl('replica-routing', 'route')],
+		cache: ['ttl', 'eviction', 'writes', 'flush'], db: [capacityField, 'commit'], replica: webCapacity,
 	},
-	'reader-failover': {},
-	'remote-commit': { db: ['commit'] },
 };
 
-const failoverOverrides = {
-	gateway: ['probe', 'misses', 'successes'],
-	db: ['commit'],
-	replica: ['promotion'],
-};
 const savedPolicies: Readonly<Record<string, Partial<Record<Tool, readonly string[]>>>> = {
-	'primary-capacity': { cache: ['ttl'] },
-	'watch-party': { cache: ['ttl', 'eviction'] },
-	'transit-alerts': failoverOverrides,
-	'ingress-failover': failoverOverrides,
-	'reader-failover': failoverOverrides,
-	'chat-reconnect': { log: ['storage'], worker: ['group'] },
-	'location-index': { log: ['storage'] },
-	'search-index': { log: ['storage'] },
+	catalog: { cache: ['ttl'] },
+	launch: { cache: ['ttl', 'eviction'] },
+	availability: { gateway: ['probe', 'misses', 'successes'], replica: ['promotion'] },
+	indexes: { log: ['storage'] },
 };
+
+// Resolve once for the whole scenario. A changing workload affects the measurement,
+// never the tools, policy choices or labels available on a given installation.
+function scenarioProfile(scenario: typeof chapters[number]) {
+	const { id, tier, workloads } = scenario;
+	const lab = labProfiles[id] ?? dataDesigns.find(entry => entry.profiles[id])?.profiles[id];
+	const fields = lab?.fields ?? fieldsByScenario[id];
+	if (!fields) throw new Error('Missing inspector profile for ' + id);
+	// Only the publishing labs have a document-store binding in the first two ranks.
+	const standard = toolkit(tier).filter(tool => tool !== 'mongo' || tier === 'Senior' || tier === 'Staff');
+	const tools: readonly Tool[] = lab?.tools ?? (id === 'fulfillment' ? ['db'] : standard);
+	const jobClasses = new Set(workloads.flatMap(goal => batches[goal]?.jobs.map(job => job.kind) ?? []));
+	return { id, fields, tools, jobClasses };
+}
+
+const byGoal = new Map<string, ReturnType<typeof scenarioProfile>>();
+for (const scenario of chapters) {
+	const profile = scenarioProfile(scenario);
+	for (const goal of scenario.workloads) byGoal.set(goal, profile);
+}
+
+function profileFor(goal: string) {
+	const profile = byGoal.get(goal);
+	if (!profile) throw new Error('Missing workshop scenario for ' + goal);
+	return profile;
+}
+
+export function workshopTools(goal: string, _tier: Tier) {
+	return profileFor(goal).tools;
+}
 
 export interface InspectorField {
+	help?: string;
 	key: string;
 	label: string;
 	value: string;
@@ -158,10 +145,11 @@ export function inspectorSettings(
 	board: Installation,
 	starterLevel = 1,
 ) {
+	const { id: scenario, fields, jobClasses } = profileFor(id);
 	const policies = policiesFor(node.tool, tier);
 	const full = [...(scalable.has(node.tool) ? [capacity] : []), ...policies];
 	const definitions = new Map(full.map((dial) => [dial.key, dial]));
-	if (id === 'cache-eviction' && node.tool === 'cache')
+	if (scenario === 'blog' && node.tool === 'cache')
 		definitions.set(capacityField, {
 			...capacity,
 			label: 'Cache entries',
@@ -172,12 +160,9 @@ export function inspectorSettings(
 				]),
 			),
 		});
-	const profile = labProfiles[id]?.fields ?? inspectorProfiles[id];
-	if (!profile) throw new Error('Missing inspector profile for ' + id);
-	const refs = profile[node.tool] ?? [];
+	const refs = fields[node.tool] ?? [];
 	const editable: InspectorField[] = [];
 	const saved = new Map<string, SavedSetting>();
-	const jobClasses = batches[id] ? new Set(batches[id].jobs.map((job) => job.kind)) : undefined;
 	for (const ref of refs) {
 		const field = typeof ref === 'string' ? { key: ref } : ref;
 		const dial = definitions.get(field.key);
@@ -186,12 +171,13 @@ export function inspectorSettings(
 		const value =
 			field.key === capacityField ? String(node.level) : (node.settings[field.key] ?? dial.defaultWhenMissing ?? dial.choices[0]);
 		const options =
-			field.key === 'preferred' && profile && jobClasses
+			field.key === 'preferred' && jobClasses.size
 				? dial.choices.filter((choice) => choice === 'None' || jobClasses.has(choice))
 				: (field.choices ?? dial.choices);
 		editable.push({
 			key: field.key,
 			label: field.label ?? dial.label,
+			help: dial.help,
 			value,
 			choices: options.map((value) => ({
 				value,
@@ -203,7 +189,7 @@ export function inspectorSettings(
 			unavailable: !options.includes(value),
 		});
 	}
-	for (const key of savedPolicies[id]?.[node.tool] ?? []) {
+	for (const key of savedPolicies[scenario]?.[node.tool] ?? []) {
 		const dial = definitions.get(key);
 		if (!dial || node.settings[dial.key] === undefined || node.settings[dial.key] === dial.choices[0])
 			continue;
@@ -215,7 +201,6 @@ export function inspectorSettings(
 		});
 	}
 	if (
-		profile &&
 		scalable.has(node.tool) &&
 		node.level !== starterLevel &&
 		!editable.some((field) => field.key === capacityField)

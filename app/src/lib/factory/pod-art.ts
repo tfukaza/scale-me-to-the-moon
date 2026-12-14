@@ -1,8 +1,9 @@
 import type { AssignedPod } from './cluster';
 
-// Sprite crop origin and layer heights from tools/art/cluster_machines.py.
+// Pod cells use origin (32,41) and dock on the host at elevation 27 in workshop.js.
 export const podSpriteX = 36;
 export const podSpriteY = 50;
+export const podInset = 100 - 22 - 41 - podSpriteY;
 
 export function podHeight(phase: AssignedPod['phase']) {
 	return phase === 'starting' ? 14 : 16;

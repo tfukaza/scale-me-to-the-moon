@@ -1,7 +1,7 @@
 <script lang="ts">
 	import PixelIcon from './PixelIcon.svelte';
 	let { met, pending = false, label }: { met: boolean; pending?: boolean; label?: string } = $props();
-	const status = $derived(label ?? (pending ? 'In progress' : met ? 'Goal met' : 'Goal missed'));
+	const status = $derived(label ?? (pending ? 'In progress' : met ? 'Target met' : 'Target missed'));
 </script>
 
 <span class="status" class:missed={!met && !pending} class:pending role="img" aria-label={status} title={status}>

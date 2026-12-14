@@ -1,6 +1,29 @@
 import type { Point } from '$lib/game/polyline';
 import { project, rimEdge } from './isometric';
-import { footprintRadius, type Machine } from './topology';
+import { cableDirection, cableMismatch, footprintRadius, type Connection, type Machine } from './topology';
+
+export interface CablePolicy {
+	issue?: (from: string, to: string, replace?: Connection) => string;
+	/** Free-build floors let players install a mismatched cable and see it fail. */
+	allowMismatch?: boolean;
+	reject?: (reason: string) => void;
+}
+
+/** Use the same ordered endpoints for the direction hint, snap and installation. */
+export function cableProposal(
+	anchor: Machine | undefined, target: Machine | undefined, installed: ReadonlyMap<string, unknown>,
+	edit?: { end: 'source' | 'destination'; link: Connection } | null,
+	policy?: CablePolicy, guidedTo?: string,
+) {
+	if (!anchor || !target || anchor.id === target.id || target.fixed || (guidedTo && target.id !== guidedTo)) return;
+	const [from, to] = edit?.end === 'source' ? cableDirection(target, anchor) : cableDirection(anchor, target);
+	const id = from.id + '>' + to.id;
+	const replacing = edit?.link[0] === from.id && edit.link[1] === to.id;
+	const duplicate = installed.has(id) && !replacing;
+	const issue = duplicate ? 'These machines are already connected.'
+		: policy?.issue?.(from.id, to.id, edit?.link) ?? cableMismatch(from, to);
+	return { from, to, id, issue, allowed: !duplicate && (!issue || !!policy?.allowMismatch) };
+}
 
 const [across, down] = rimEdge(1, 'right');
 

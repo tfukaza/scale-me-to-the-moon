@@ -24,7 +24,7 @@ export interface BenchmarkFrame extends MeasureSample {
 	elapsed: number;
 	total: number;
 	goals: readonly ScoreGoal[];
-	unit?: 'cases';
+	unit?: 'cases' | 'days';
 }
 
 export function goalReading(id: string, label: string, actual: number | null, target: number,
@@ -45,6 +45,7 @@ export interface ScoreSummary {
 }
 
 export interface Scorecard {
+	playthrough?: string;
 	log?: RunLog;
 	version?: number;
 	scenario: string;
@@ -139,7 +140,14 @@ function entries(data: Archive, bucket: string) {
 }
 
 export function readScorecards(scenario: string, stage?: string, storage = browserStorage() as ScoreStorage | undefined) {
-	try { return storage ? entries(archive(storage), key(scenario, stage)).slice(0, attemptLimit) : []; }
+	try {
+		const cards = storage ? entries(archive(storage), key(scenario, stage)).slice(0, attemptLimit) : [];
+		// Keep old attempts comparable after the rename without rewriting the archive.
+		if (scenario === 'workshop:idempotent-writes') {
+			for (const card of cards) if (card.workload === 'Lost receipt') card.workload = 'Lost acknowledgement';
+		}
+		return cards;
+	}
 	catch { return []; }
 }
 

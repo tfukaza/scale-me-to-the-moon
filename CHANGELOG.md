@@ -1,5 +1,13 @@
 # Release history
 
+## v0.2
+
+- Play tutorials, campaigns, and drills on a shared simulation engine. Individual packets travel between machines, and results use simulated milliseconds.
+- Explore new and revised scenarios covering publishing, storage, replication, and backend scaling.
+- Watch industrial pixel-art machines move crates through lifts, conveyors, and mechanical assembly lines. Machine sprites show idle, working, and overloaded states.
+- See traffic and autoscaling in the title screen’s connected backend demo, with Kubernetes, Docker, and repeated worker banks on one lunar platform.
+- Browse larger scenario previews and wire machines with a lock-on sound that matches where the cable will connect.
+
 ## v0.1.1
 
 Adds a pixel-art thumbnail and social preview metadata for links to the game.

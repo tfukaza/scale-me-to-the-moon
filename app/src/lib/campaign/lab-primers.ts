@@ -5,6 +5,11 @@ export interface TechnologyPrimer {
 }
 
 const primers = {
+	uploads: {
+		name: 'API and queue acknowledgements',
+		description: 'Node.js receives the file and publishes a job to RabbitMQ. A publisher confirm travels back from RabbitMQ to Node.js. A Celery worker takes the message and generates the preview.',
+		decision: 'A consumer ack tells RabbitMQ it can remove the delivery. The HTTP acknowledgement (ack) goes from Node.js to the artist. Your decision is when to send that response. Neither queue signal tells the artist the preview is ready.',
+	},
 	stores: {
 		name: 'PostgreSQL and MongoDB',
 		description: 'PostgreSQL stores rows in tables. A post can refer to an author by key and read the current profile through a join. MongoDB stores documents. A post document can reference an author document or carry its own copy of the name.',
@@ -22,14 +27,15 @@ const primers = {
 	},
 	bids: {
 		name: 'PostgreSQL conditional writes',
-		description: 'Two bid handlers can read the same current price. A conditional update lets the database compare a bid against the current row at the point the write takes effect. The application can use the outcome to issue a receipt.',
+		description: 'As in Last seat, the database checks the current record at commit. Here the problem is how many competing bids reach that check before the bell.',
 		decision: 'Ordering bids by lot changes how many handlers contend and how long unrelated lots wait. A closing-time promise also needs an authoritative decision point. Arrival at the API and application of the write can straddle the bell.',
 	},
 } satisfies Record<string, TechnologyPrimer>;
 
 const chapterPrimers: Readonly<Record<string, keyof typeof primers>> = {
 	'blog-data': 'stores',
-	'upload-intake': 'jobs', 'worker-recovery': 'jobs',
+	byline: 'stores',
+	'upload-intake': 'uploads', 'worker-recovery': 'jobs',
 	'render-farm': 'render', 'auction-night': 'bids',
 };
 

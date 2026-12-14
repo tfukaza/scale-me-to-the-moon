@@ -1,0 +1,30 @@
+{
+	"aliases": {
+		"app": "nodejs",
+		"cache": "redis",
+		"primary": "postgresql",
+		"replica": "postgresql-replica",
+		"router": "frr",
+		"balance": "nginx",
+		"cache-bank": "redis",
+		"log": "kafka",
+		"analytics": "clickhouse",
+		"search": "elasticsearch",
+		"object-store": "s3",
+		"worker": "celery",
+		"firewall": "nftables"
+	},
+	"steps": {
+		"nodejs": 13,
+		"redis": 13,
+		"postgresql": 14,
+		"postgresql-replica": 14,
+		"nginx": 13,
+		"ffmpeg": 13,
+		"dynamodb": 13,
+		"frr": 13,
+		"mysql": 14,
+		"celery": 13,
+		"blender": 13
+	}
+}

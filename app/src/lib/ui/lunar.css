@@ -22,20 +22,22 @@
 	--mono: var(--lunar-pixel);
 	--display: var(--lunar-pixel);
 	--body: var(--lunar-pixel);
-	--lunar-night: #161819;
-	--lunar-inset: #1f2122;
-	--lunar-panel: #292c2d;
-	--lunar-raised: #333637;
-	--lunar-track: #444849;
-	--lunar-edge: #555b5c;
-	--lunar-rim: #787e7f;
-	--lunar-stone: #a1a4a2;
-	--lunar-muted: #b9bdbb;
-	--lunar-text: #dce0dd;
-	--lunar-light: #f1f1e9;
-	--lunar-sand: #e4caa0;
-	--lunar-clay: #e9a77f;
-	--lunar-cyan: #8ddbed;
+	/* Space and nebula tones, from recessed controls to raised window chrome. */
+	--lunar-night: #101820;
+	--lunar-inset: #14212b;
+	--lunar-panel: #1b2b36;
+	--lunar-raised: #253a46;
+	--lunar-track: #344c5a;
+	--lunar-edge: #496170;
+	--lunar-rim: #758b9b;
+	--lunar-stone: #99aab8;
+	--lunar-muted: #b2c1ce;
+	--lunar-text: #d4dce2;
+	--lunar-light: #f2efe6;
+	/* The lit face of the moon and the blue-gray lettering on the title. */
+	--lunar-sand: #f1e5c7;
+	--lunar-clay: #d4cab3;
+	--lunar-cyan: #c3cdd7;
 	--lunar-mint: #a3dfad;
 	--lunar-amber: #f2c276;
 	--lunar-coral: #ff9b91;

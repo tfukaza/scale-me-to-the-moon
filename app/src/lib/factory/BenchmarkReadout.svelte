@@ -13,7 +13,7 @@
 <div class="phase"><strong>{frame.stage}</strong>
 	<span><PixelIcon name="Timer" size={14} /> {time.format(frame.elapsed)} / {time.format(frame.total)} {frame.unit ?? 's'}</span></div>
 <MeasureProgress {frame} {markers} />
-{#if frame.goals.length}<div class="goals" aria-label="Live goal metrics">
+{#if frame.goals.length}<div class="goals" aria-label="Live target metrics">
 	{#each frame.goals as goal (goal.id)}<ScoreGoalMeter {goal} live />{/each}
 </div>{/if}
 {@render children?.()}

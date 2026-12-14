@@ -5,6 +5,7 @@ export type Row = Record<string, Value>;
 export type Field<R> = Extract<keyof R, string>;
 export interface Order<R> { field: Field<R>; descending?: boolean }
 export interface IndexDef<R> {
+	readonly partitionCount?: 1 | 4;
 	id: Field<R>;
 	group: Field<R>;
 	order: readonly Order<R>[];
@@ -43,12 +44,16 @@ function compareRows<R extends Row>(a: R, b: R, order: readonly Order<R>[]) {
 export class RowIndex<R extends Row> {
 	private readonly records = new Map<Value, R>();
 	private readonly groups = new Map<Value, Map<number, R[]>>();
-	private readonly counts = partitions.map(() => 0);
-	constructor(readonly def: IndexDef<R>) {}
+	readonly nodes: readonly number[];
+	private readonly counts: number[];
+	constructor(readonly def: IndexDef<R>) {
+		this.nodes = def.partitionCount === 1 ? [0] : partitions;
+		this.counts = this.nodes.map(() => 0);
+	}
 	get(id: Value) { return this.records.get(id); }
 	values() { return this.records.values(); }
 	bucket(row: R) { return hash(row[this.def.id]) % this.def.buckets; }
-	partition(row: R) { return (hash(row[this.def.group]) + this.bucket(row)) % partitions.length; }
+	partition(row: R) { return (hash(row[this.def.group]) + this.bucket(row)) % this.nodes.length; }
 	add(row: R) {
 		const { id, group, order } = this.def;
 		const old = this.records.get(row[id]);
@@ -80,7 +85,7 @@ export class RowIndex<R extends Row> {
 		const { group, id } = this.def;
 		if (q.field === id && group === id && !q.after && !q.watermark) {
 			const row = this.get(q.value);
-			return { rows: 1, nodes: [hash(q.value) % 4], work: [2], found: row ? [row] : [] };
+			return { rows: 1, nodes: [hash(q.value) % this.nodes.length], work: [2], found: row ? [row] : [] };
 		}
 		const afterCursor = (row: R) => {
 			if (!q.after) return true;
@@ -113,12 +118,12 @@ export class RowIndex<R extends Row> {
 					plan.found.push(rows[i]);
 					if (ordered && ++matched === q.limit) break;
 				}
-				plan.nodes.push((hash(q.value) + bucket) % 4);
+				plan.nodes.push((hash(q.value) + bucket) % this.nodes.length);
 				plan.rows += examined;
 				plan.work.push(2 + examined);
 			}
 		} else {
-			for (const p of partitions) {
+			for (const p of this.nodes) {
 				plan.nodes.push(p);
 				plan.rows += this.counts[p];
 				plan.work.push(2 + this.counts[p]);

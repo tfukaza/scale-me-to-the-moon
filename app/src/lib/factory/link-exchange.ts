@@ -1,3 +1,5 @@
+import { cacheIsLive, defaultCachePolicy } from './cache-policy';
+import { CacheWindow } from './cache-window';
 import { Engine } from '../game/engine/engine';
 import type { RunEvidence } from '../game/model-run';
 import { CustomerMonitor } from './monitor';
@@ -35,7 +37,27 @@ function record(id: number, creator: string, created: number): LinkRecord {
 export function openingCatalog() {
 	return Array.from({ length: 800 }, (_, i) => record(i, creatorName(i % 32), Math.floor(i / 3)));
 }
+export interface ExchangeDemand {
+	readonly bursts: readonly number[];
+	readonly extraWrites?: number;
+	readonly repeatedCode?: string;
+	readonly repeatCount?: number;
+	readonly cache?: string;
+	readonly cacheSeconds?: number;
+	readonly correction?: { at: number; code: string; destination: string };
+	readonly client: string;
+	readonly app: string;
+	readonly store: string;
+}
 export class LinkExchange {
+	readonly meter = new CacheWindow();
+	private readonly cached = new Map<string, { destination: string; expires: number }>();
+	hits = 0;
+	staleRedirects = 0;
+	readonly loads = partitions.map(() => ({ reads: 0, writes: 0, work: 0, peak: 0 }));
+	private readonly client: string;
+	private readonly app: string;
+	private readonly database: string;
 	readonly layout: Readonly<LinkLayout>;
 	private readonly store: RowStore<LinkRecord>;
 	private readonly catalog = new Map<string, LinkRecord>();
@@ -90,14 +112,17 @@ export class LinkExchange {
 	get flow() { return this.traffic.flow; }
 	get replyFlow() { return this.traffic.replyFlow; }
 	constructor(readonly wave = 0, layout = preset('Key-value'), readonly initial: readonly LinkRecord[] = openingCatalog(),
-		private readonly checkIndexOnAck = false, readonly seed = 7143 + wave) {
+		private readonly checkIndexOnAck = false, readonly seed = 7143 + wave, readonly demand?: ExchangeDemand) {
+		this.client = demand?.client ?? 'clients';
+		this.app = demand?.app ?? 'edge';
+		this.database = demand?.store ?? 'store';
 		this.layout = { ...layout };
 		this.engine = new Engine<never>({
 			open: round => this.open(round),
 			close: round => this.close(round),
 			handle() {},
 		}, seed, { intervalMs: quantum, durationMs: waveSeconds * second });
-		this.disk = new WorkLanes(partitions.map(p => 'p' + p), 'store', this.engine.traffic, () => this.now);
+		this.disk = new WorkLanes(partitions.slice(0, layout.partitionCount ?? 4).map(p => 'p' + p), 'store', demand ? undefined : this.engine.traffic, () => this.now);
 		this.store = new RowStore(linkIndexDef(layout.group, layout),
 			layout.secondary ? linkIndexDef(otherGroup(layout.group), layout) : undefined);
 		for (const row of initial) {
@@ -106,7 +131,9 @@ export class LinkExchange {
 		}
 	}
 	private commit(row: LinkRecord) {
+		const edit = this.catalog.has(row.code);
 		this.catalog.set(row.code, row);
+		if (edit) return; // Editing a destination leaves the creator’s list of codes unchanged.
 		let first = this.latest.get(row.creator);
 		if (!first) this.latest.set(row.creator, first = []);
 		keepNewest(first, row);
@@ -118,15 +145,21 @@ export class LinkExchange {
 	private send(kind: Packet['kind'], key?: string) {
 		this.current = { id: ++this.packets, kind, key };
 		const at = this.now;
-		this.traffic.count('clients>edge');
-		this.traffic.count('edge>store');
-		this.traffic.leg(this.current, 'clients', 'edge', at, at + messageHopMs);
-		this.traffic.leg(this.current, 'edge', 'store', at + messageHopMs, at + 2 * messageHopMs);
+		this.traffic.count(this.client + '>' + this.app);
+		this.traffic.leg(this.current, this.client, this.app, at, at + messageHopMs);
+	}
+	private query(target: string, offset = messageHopMs) {
+		this.traffic.count(this.app + '>' + target);
+		this.traffic.leg(this.current, this.app, target, this.now + offset, this.now + offset + messageHopMs);
 	}
 	private finish(trace: Trace, began: number, probe = false, packet?: Packet) {
 		// The reply leaves at the end of the round that finished its storage work.
-		trace.latency = this.now - began + quantum;
+		const hit = !trace.partitions.length && this.demand?.cache;
+		const miss = this.demand?.cache && !hit && trace.operation === 'Redirect';
+		const hops = this.demand ? (miss ? 6 : 4) : 0;
+		trace.latency = this.now - began + (hit ? 0 : quantum) + hops * messageHopMs;
 		this.replies[trace.operation]++;
+		if (trace.operation === 'Redirect' && !trace.fresh) this.staleRedirects++;
 		this.correct[trace.operation] += Number(trace.fresh);
 		this.late[trace.operation] += Number(trace.latency > 200);
 		this.responseTimes[trace.operation].push(trace.latency);
@@ -145,16 +178,35 @@ export class LinkExchange {
 			if (!trace.fresh) this.stalePages++;
 			if (!this.slowPage || trace.latency > this.slowPage.latency) this.slowPage = trace;
 		}
-		this.traffic.countReply('edge>store');
-		this.traffic.countReply('clients>edge');
+		const source = hit || this.database;
+		this.traffic.countReply(this.app + '>' + source);
+		this.traffic.countReply(this.client + '>' + this.app);
 		if (packet) {
-			const at = this.now;
-			this.traffic.leg(packet, 'edge', 'store', at, at + messageHopMs, true);
-			this.traffic.leg(packet, 'clients', 'edge', at + messageHopMs, at + 2 * messageHopMs, true);
+			const at = this.demand ? began + trace.latency - 2 * messageHopMs : this.now;
+			this.traffic.leg(packet, this.app, source, at, at + messageHopMs, true);
+			this.traffic.leg(packet, this.client, this.app, at + messageHopMs, at + 2 * messageHopMs, true);
 			this.traffic.end(packet.id, at + 2 * messageHopMs, false);
 		}
 	}
 	private read(operation: 'Redirect' | 'Creator page', key: string, probe = false) {
+		const cache = operation === 'Redirect' && this.demand?.cache;
+		if (cache) {
+			this.query(cache);
+			const held = this.cached.get(key);
+			const hit = !!held && cacheIsLive(held.expires, this.now);
+			this.meter.record(Math.floor(this.time), hit);
+			if (hit) {
+				this.hits++;
+				this.cached.delete(key);
+				this.cached.set(key, held);
+				this.finish({ operation, input: key, result: [held.destination], rows: 0, partitions: [],
+					latency: 0, fresh: held.destination === this.catalog.get(key)?.destination }, this.now, probe, this.current);
+				return;
+			}
+			this.traffic.countReply(this.app + '>' + cache);
+			this.traffic.leg(this.current, this.app, cache, this.now + 2 * messageHopMs, this.now + 3 * messageHopMs, true);
+		}
+		this.query(this.database, (cache ? 3 : 1) * messageHopMs);
 		const plan = this.store.read(linkQuery(operation, key));
 		// Compare against authoritative data at request arrival, including ordering and ties.
 		const expected = operation === 'Creator page' ? this.latest.get(key) ?? [] : undefined;
@@ -166,16 +218,31 @@ export class LinkExchange {
 		const began = this.now, packet = this.current;
 		let remaining = plan.nodes.length;
 		const trace = { operation, input: key, rows: plan.rows, partitions: plan.nodes, result, latency: 0, fresh };
-		for (let i = 0; i < plan.nodes.length; i++)
+		for (let i = 0; i < plan.nodes.length; i++) {
+			const load = this.loads[plan.nodes[i]];
+			load.reads++;
+			load.work += plan.work[i];
 			this.disk.enqueue(plan.nodes[i], plan.work[i], operation === 'Redirect' && plan.nodes.length === 1, () => {
-				if (--remaining === 0) this.finish(trace, began, probe, packet);
+				if (--remaining) return;
+				if (cache && fresh) {
+					this.cached.delete(key);
+					if (this.cached.size >= defaultCachePolicy.entries) this.cached.delete(this.cached.keys().next().value!);
+					this.cached.set(key, { destination: result[0], expires: this.now + (this.demand?.cacheSeconds ?? defaultCachePolicy.ttl) * 1000 });
+				}
+				this.finish(trace, began, probe, packet);
 			}, packet);
+		}
 	}
 	private publish(row: LinkRecord, probe = false) {
+		this.query(this.database);
 		this.publishedCodes.push(row.code);
 		const began = this.now, packet = this.current;
 		this.store.write(row, this.layout.family === 'Key-value',
-			(p, units, finish) => this.disk.enqueue(p, units, false, finish, packet),
+			(p, units, finish) => {
+				this.loads[p].writes++;
+				this.loads[p].work += units;
+				this.disk.enqueue(p, units, false, finish, packet);
+			},
 			nodes => {
 				this.commit(row);
 				this.finish({ operation: 'Publish', input: row.code, rows: 1, partitions: nodes,
@@ -242,10 +309,26 @@ export class LinkExchange {
 				this.send('edit');
 				this.publish(record(9999, creatorName(0), 9999), true);
 			}
+			const edit = this.demand?.correction;
+			if (edit && this.now === edit.at) {
+				const original = this.catalog.get(edit.code);
+				if (original) {
+					this.sent.Publish++;
+					this.observed.Publish.add(Math.floor(this.time));
+					this.send('edit', edit.code);
+					this.publish({ ...original, destination: edit.destination });
+				}
+			}
+			if (this.demand?.bursts.includes(Math.floor(this.time))) {
+				for (let i = 0; i < (this.demand.extraWrites ?? 0); i++) this.offer('Publish');
+				for (let i = 0; i < (this.demand.repeatCount ?? 0); i++) this.offer('Redirect', this.demand.repeatedCode);
+			}
 			if (step % 5 === 0) this.offer('Redirect');
 			if (this.wave === 2 ? step % 20 < 10 : step % 20 === 0) this.offer('Publish');
 			if (this.wave && step % 20 === 19) this.offer('Creator page');
 		}
+		for (let i = 0; i < (this.layout.partitionCount ?? 4); i++)
+			this.loads[i].peak = Math.max(this.loads[i].peak, this.disk.depth(i));
 		this.disk.step(this.layout.capacity === 'Expanded' ? 12 : 5);
 	}
 	/** The last round of a second closes it: the monitor hears which promises the second kept and broke. */
@@ -314,9 +397,9 @@ export class LinkExchange {
 		return { monitor, redirects, pages, writes, example: example ?? this.initial[0], cost: this.cost, economyWin: this.cost <= 15, pendingIndex: this.pendingIndex,
 			passed: this.passed, immediateRedirect: this.immediateRedirect, sameWaveRedirects: this.sameWaveRedirects,
 			last: Object.fromEntries(this.reports) as Partial<Record<Operation, Trace>>,
-			slowPage: this.slowPage, stalePages: this.stalePages, queues: partitions.map(i => this.queue(i)) };
+			slowPage: this.slowPage, stalePages: this.stalePages, queues: this.store.primary.nodes.map(i => this.queue(i)) };
 	}
-	replay(layout = this.layout, seed = this.seed) { return new LinkExchange(this.wave, layout, this.initial, this.checkIndexOnAck, seed); }
+	replay(layout = this.layout, seed = this.seed) { return new LinkExchange(this.wave, layout, this.initial, this.checkIndexOnAck, seed, this.demand); }
 	next(layout = this.layout) {
 		if (!this.snapshot().passed || this.wave === exchangeWaves.length - 1) return null;
 		return new LinkExchange(this.wave + 1, layout, Array.from(this.catalog.values()));

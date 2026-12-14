@@ -44,7 +44,7 @@
 		loss = '',
 		controls,
 		floorHelp = false,
-		teachTools = false, floorOverlays, workloadSettings,
+		teachTools = false, measurementDetail, floorOverlays, workloadSettings,
 		menuStatus,
 		notification,
 
@@ -74,6 +74,7 @@
 		serviceDisabled = false,
 		monitor, monitorMode, inspectMonitor,
 		showSpeed = true, measure, measureHint, measureContext, resumeAfterMeasure = false,
+		allowPausedInspection = false, inspectingMeasurement = $bindable(false),
 		live, clock = new PaceClock(), pace = 1, measureClock,
 		scenario, showScenarioOnStart = true, scenarioGuide, goalProgress = {}, showServiceAction = true,
 
@@ -89,6 +90,9 @@
 		floorHelp?: boolean;
 		teachTools?: boolean;
 		floorOverlays?: Snippet;
+		measurementDetail?: Snippet;
+		allowPausedInspection?: boolean;
+		inspectingMeasurement?: boolean;
 		workloadSettings?: Snippet;
 		menuStatus?: string;
 		notification?: string;
@@ -232,7 +236,7 @@
 		measurePaused = false;
 		measuringNow = true;
 		speedBeforeTest = speed;
-		speed = speeds[speeds.length - 1];
+		speed = measurementDetail ? 1 : speeds[speeds.length - 1];
 		const playback = new MeasurePlayback(measure(opener, recorder), recorder, (sample, alarm) => {
 			latest = { sample, alarm: alarm || !!latest?.alarm };
 		}, () => {
@@ -277,11 +281,31 @@
 		speedBeforeTest = undefined;
 		clock.reset(live?.now() ?? 0);
 	}
+	function closeMeasurementInspector() {
+		if (!inspectingMeasurement) return;
+		(onMeasureStart ?? dismiss)?.();
+		inspectingMeasurement = false;
+	}
+	function toggleMeasurementPause() {
+		const dialog = benchDialog;
+		measurePaused = !measurePaused;
+		if (!allowPausedInspection || !dialog) return;
+		if (!measurePaused) closeMeasurementInspector();
+		inspectingMeasurement = measurePaused;
+		dialog.close();
+		if (measurePaused) dialog.show();
+		else dialog.showModal();
+		void tick().then(() => dialog.querySelector<HTMLButtonElement>(
+			measurePaused ? '[aria-label="Resume measurement"]' : '[aria-label="Pause measurement"]',
+		)?.focus({ preventScroll: true }));
+	}
 	function finishMeasurement() {
+		if (inspectingMeasurement) toggleMeasurementPause();
 		measurePaused = false;
 		player?.finish();
 	}
 	function cancelMeasurement() {
+		closeMeasurementInspector();
 		player?.cancel();
 		endMeasurement();
 		running = clockBeforeTest;
@@ -386,13 +410,14 @@
 			return;
 		}
 		e.preventDefault();
+		if (inspectingMeasurement) return;
 		if (!factoryDock?.map?.dismissCable() && !dismiss?.()) open();
 	}
 </script>
 
 <svelte:window onkeydown={keys} />
 <GameConfirm message={confirmMessage} {confirmLabel} {decide} />
-<section class="console standard-dock measure-dock" use:reserveSpace aria-label="Simulation console">
+<section class="console standard-dock measure-dock" use:reserveSpace inert={inspectingMeasurement} aria-label="Simulation console">
 	<div class="dock-overlays" data-dock-overlays>
 		{@render floorOverlays?.()}
 		{#if monitor && inspectMonitor}{#key monitorMode ?? mode}
@@ -456,9 +481,9 @@
 	</div>
 </section>
 {#if measure}
-	<MeasureWindow bind:dialog={benchDialog} {title} subtitle={measureContext}
+	<MeasureWindow {measurementDetail} bind:dialog={benchDialog} {title} subtitle={measureContext}
 		frame={benchFrame} events={recent} {markers} {critical} error={measureError}
-		paused={measurePaused} togglePause={() => (measurePaused = !measurePaused)} {speed} {speeds}
+		paused={measurePaused} {inspectingMeasurement} togglePause={toggleMeasurementPause} {speed} {speeds}
 		setSpeed={rate => { speed = rate; measurePaused = false; }} cancel={cancelMeasurement} finish={finishMeasurement} />
 {/if}
 	<GameWindow compactHeader bind:dialog={scenarioDialog} title={scenario?.name ?? factoryDock?.workshop?.title ?? title}
@@ -476,7 +501,7 @@
 			<p>{factoryDock.workshop.objective}</p>
 			{@render workloadSettings?.()}
 			{#if factoryDock.workshop.targets.length}
-				<h3>Goals</h3>
+				<h3>Targets</h3>
 				<ul>
 					{#each factoryDock.workshop.targets as target}
 						<li>{target.metric} · {target.maximum ? 'At most' : 'At least'} {target.threshold}</li>
@@ -513,7 +538,7 @@
 		<button class="secondary" onclick={() => factoryDock?.learn && leaveBrief(factoryDock.learn)}>Review lesson</button>
 		<button class="primary" onclick={() => leaveBrief(() => startBuilding?.())}>Start goal</button>
 	{:else}
-		<button class="secondary" onclick={() => leaveBrief(() => startBuilding?.())}>Skip to goal</button>
+		<button class="secondary" onclick={() => leaveBrief(() => startBuilding?.())}>Start goal</button>
 		<button class="primary" onclick={() => factoryDock?.learn && leaveBrief(factoryDock.learn)}>Start lesson</button>
 	{/if}
 {/snippet}

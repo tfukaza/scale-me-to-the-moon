@@ -17,6 +17,13 @@ export class OutageCases {
 
 	/** The case the floor shows, when the design has anything that can fail. */
 	get visible(): RedundancyTrial | undefined { return this.trials[0]; }
+	get planned() {
+		const fault = this.visible?.fault;
+		return fault ? [
+			{ at: fault.start, label: fault.label + ' offline' },
+			{ at: fault.end, label: fault.label + ' restored' },
+		] : [];
+	}
 	get done() { return this.trials[0]?.done ?? true; }
 
 	/** Plays every case up to `ms`. */

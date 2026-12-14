@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { chapters, chapterLocation } from '../chapters';
-import { attach, install, toolkit, type Installation, type Installed, type Tool } from '../equipment';
+import { attach, install, portsMatch, toolkit, validInstallation, type Installation, type Installed, type Tool } from '../equipment';
 import {
 	capacityField,
-	inspectorProfiles,
+	workshopTools,
 	inspectorSettings,
 	recipeControl,
 	resetSavedSetting,
@@ -13,7 +13,9 @@ import { lessonHandoffs } from '../learning-lab';
 import { measure } from '../runtime';
 import { starterInstallation } from '../workshop-design';
 import { installedMission } from '../workshop-run';
-import { labProfiles } from '../lab-profiles';
+import { brokerIssue } from '../job-network';
+import { prepare, solve } from './lab-solutions';
+import { isLabWorkload } from '../lab-profiles';
 
 function boardFor(id: string) {
 	const { chapter, workload } = chapterLocation(id)!;
@@ -30,13 +32,12 @@ function edit(id: string, node: Installed, board: Installation, key: string, val
 	expect(setInspectorField(node, field!, value), key + '=' + value).toBe(true);
 }
 
-describe('New Grad inspectors', () => {
+describe('Scenario inspectors', () => {
 	it('covers every workload and can focus every lesson handoff', () => {
-		const goals = chapters.flatMap((chapter) => chapter.workloads.filter(id => !labProfiles[id]).map(id => ({ id, tier: chapter.tier })));
+		const goals = chapters.flatMap((chapter) => chapter.workloads.filter(id => !isLabWorkload(id)).map(id => ({ id, tier: chapter.tier })));
 		const ids = goals.map(goal => goal.id);
-		expect(Object.keys(inspectorProfiles).sort()).toEqual([...ids].sort());
-		expect(Object.keys(lessonHandoffs).filter(id => !labProfiles[id]).sort()).toEqual([...ids].sort());
-		expect(toolkit('New Grad')).toHaveLength(18);
+		expect(Object.keys(lessonHandoffs).filter(id => !isLabWorkload(id)).sort()).toEqual([...ids].sort());
+		expect(toolkit('New Grad')).toHaveLength(19);
 		for (const { id, tier } of goals) {
 			const board = boardFor(id);
 			const handoff = lessonHandoffs[id];
@@ -53,6 +54,78 @@ describe('New Grad inspectors', () => {
 						id,
 					).toContain(handoff.field);
 			}
+		}
+	});
+
+	it.each(chapters.filter(c => c.workloads.length > 1))('$title keeps the same tools and controls across goals', chapter => {
+		const [first, ...rest] = chapter.workloads;
+		const board = boardFor(first);
+		for (const tool of toolkit(chapter.tier)) {
+			const node = machine(board, tool);
+			if (tool === 'queue') node.settings.discipline = 'Strict priority';
+			const menu = (goal: string) => inspectorSettings(goal, chapter.tier, node, board);
+			for (const goal of rest) {
+				expect(workshopTools(goal, chapter.tier)).toEqual(workshopTools(first, chapter.tier));
+				expect(menu(goal), goal + '/' + tool).toEqual(menu(first));
+			}
+		}
+	});
+
+	it.each(chapters.filter(c => !c.hidden))('$title preserves edited inspector controls on reload and goal changes', chapter => {
+		const { tier, workloads } = chapter;
+		for (const goal of workloads) {
+			const edited = boardFor(goal);
+			if (isLabWorkload(goal)) prepare(goal, edited);
+			else solve(goal, edited);
+			const restored: unknown = JSON.parse(JSON.stringify(edited));
+			if (!validInstallation(restored, tier)) throw new Error('Invalid saved board for ' + goal);
+			for (const node of restored.nodes) {
+				const original = edited.nodes.find(n => n.id === node.id)!;
+				const before = inspectorSettings(goal, tier, original, edited);
+				for (const next of workloads) {
+					expect(inspectorSettings(next, tier, node, restored), goal + ' → ' + next + '/' + node.id).toEqual(before);
+				}
+			}
+		}
+	});
+
+	it.each(chapters.filter(c => c.workloads.length > 1))('$title keeps the same cable rules across goals', chapter => {
+		const [first, ...rest] = chapter.workloads;
+		const board = boardFor(first);
+		const nodes = toolkit(chapter.tier).map(tool => machine(board, tool));
+		for (const from of nodes) for (const to of nodes) {
+			if (from === to || !portsMatch(from.tool, to.tool)) continue;
+			const allowed = (id: string) => !brokerIssue(id, from, to);
+			for (const id of rest) expect(allowed(id), id + '/' + from.tool + ' → ' + to.tool).toBe(allowed(first));
+		}
+	});
+
+	it('requires RabbitMQ for both Lost acknowledgement goals', () => {
+		for (const id of ['idempotent-writes', 'dead-letters']) {
+			const board = boardFor(id);
+			const worker = machine(board, 'worker');
+			expect(brokerIssue(id, machine(board, 'app'), worker)).toContain('RabbitMQ');
+			expect(brokerIssue(id, machine(board, 'queue'), worker)).toBe('');
+		}
+	});
+
+	it('keeps both Night Shift endpoint assignments visible and editable through the policy and rate limit goals', () => {
+		const board = boardFor('api-gateway');
+		const feed = machine(board, 'app');
+		const search = install(board, 'app', 360, 380);
+		const gateway = machine(board, 'gateway');
+		attach(board, gateway, search);
+		edit('api-gateway', search, board, 'endpoint', '/api/search');
+		edit('api-gateway', gateway, board, recipeControl('api-gateway', 'route'), 'Match endpoint');
+		expect(measure(installedMission('api-gateway', board), {}, 7143).passed).toBe(true);
+		for (const id of ['the-night-shift-policy', 'ingress-rate-limit']) {
+			for (const node of [feed, search]) {
+				const fields = inspectorSettings(id, 'New Grad', node, board).editable;
+				expect(fields.map(f => f.key)).toEqual(['endpoint', 'read', 'write']);
+				expect(fields[0].value).toBe(node === feed ? '/api/feed' : '/api/search');
+			}
+			edit(id, search, board, 'endpoint', '/api/feed');
+			edit(id, search, board, 'endpoint', '/api/search');
 		}
 	});
 
@@ -73,16 +146,16 @@ describe('New Grad inspectors', () => {
 	});
 
 	it('shows effective carried settings with an explicit reset', () => {
-		const board = boardFor('chat-reconnect');
+		const board = boardFor('location-index');
 		const log = machine(board, 'log');
 		log.settings.storage = '20 seconds';
-		const shown = inspectorSettings('chat-reconnect', 'New Grad', log, board);
+		const shown = inspectorSettings('location-index', 'Junior', log, board);
 		expect(shown.editable).toEqual([]);
 		expect(shown.saved[0]).toMatchObject({ label: 'History retention', value: '20 seconds' });
 		expect(log.settings.storage).toBe('20 seconds');
 		resetSavedSetting(log, shown.saved[0]);
 		expect(log.settings.storage).toBeUndefined();
-		expect(inspectorSettings('chat-reconnect', 'New Grad', log, board).saved).toEqual([]);
+		expect(inspectorSettings('location-index', 'Junior', log, board).saved).toEqual([]);
 	});
 
 	it('sizes PgBouncer to what PostgreSQL runs well, not to its default', () => {

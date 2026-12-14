@@ -1,6 +1,10 @@
+import { seasonById } from '../seasons';
 import { describe, expect, it } from 'vitest';
 import { availableDifficulties } from '../availability';
 import { chapterHref, chapterLocation, chapters, menuChapters } from '../chapters';
+import { scenarioArt } from '../../factory/scenario-art';
+import { campaignScripts } from '../campaign-scripts';
+import { guidedScripts } from '../guided-scripts';
 import { lessons } from '../learning-lab';
 import { starterInstallation } from '../workshop-design';
 import { installedMission } from '../workshop-run';
@@ -8,17 +12,41 @@ import { installedMission } from '../workshop-run';
 const ids = (tier: Parameters<typeof menuChapters>[0]) => menuChapters(tier).map((c) => c.id);
 
 describe('curriculum', () => {
+	it('reserves caps for tutorials and gives each campaign its own illustration', () => {
+		const art = new Set<string>();
+		expect(scenarioArt({ id: 'first-server', type: 'Tutorial' })).toBe('workshop-cap');
+		for (const tier of availableDifficulties) {
+			for (const scenario of menuChapters(tier)) {
+				const image = scenarioArt(scenario);
+				if (scenario.type === 'Tutorial') expect(image).toBe('workshop-cap');
+				else {
+					expect(image).not.toBe('workshop-cap');
+					expect(art.has(image)).toBe(false);
+					art.add(image);
+				}
+				for (const goal of scenario.workloads) {
+					const calendar = seasonById.get(scenario.id);
+					if (calendar) expect(calendar.plans[calendar.workloads.indexOf(goal)]?.days).toBeGreaterThan(0);
+					else expect(Boolean(guidedScripts[goal])).toBe(scenario.type === 'Tutorial');
+					if (campaignScripts[goal]) expect(scenario.type).toBe('Campaign');
+				}
+			}
+		}
+	});
+
 	it('lists the lesson chapters for New Grad and Junior and the capstones for Senior', () => {
-		expect(availableDifficulties).toEqual(['New Grad', 'Junior', 'Senior']);
+		expect(availableDifficulties).toEqual(['New Grad', 'Junior', 'Senior', 'Staff']);
 		// A regular database comes first, then alternatives, edges, queues and access.
-		expect(ids('New Grad')).toEqual(['catalog', 'guestbook', 'edge-cdn', 'dispatch', 'public-market']);
+		expect(ids('New Grad')).toEqual(['catalog', 'guestbook', 'blog-data', 'morning-edition', 'edge-cdn', 'short-links', 'dispatch', 'fulfillment', 'reading-list', 'public-market', 'blog', 'byline', 'night', 'premiere', 'seats']);
 		// Scaling and design concepts, not specific stacks.
 		expect(ids('Junior')).toEqual([
-			'app-outages', 'request-path', 'render-farm', 'upload-intake',
-			'worker-recovery', 'receipts', 'indexes', 'auction-night', 'midnight-drop', 'on-call',
+			'app-outages', 'breaking-news', 'request-path', 'render-farm', 'upload-intake',
+			'receipts', 'indexes', 'auction-night', 'midnight-drop', 'viral-link', 'celebrity', 'on-call',
+			'room-to-grow', 'second-rush', 'buy-or-rent', 'hosting-bill',
 		]);
-		// One full interview prompt per chapter; Blog data and Stay online fold into its acts.
-		expect(ids('Senior')).toEqual(['video-site']);
+		// One full interview prompt per chapter; Stay online folds into its acts.
+		expect(ids('Senior')).toEqual(['video-site', 'live-sports', 'render-platform']);
+		expect(ids('Staff')).toEqual(['capacity-plan', 'cloud-migration']);
 	});
 
 	it('places each workload in one chapter whose rank matches its mission', () => {
@@ -36,6 +64,6 @@ describe('curriculum', () => {
 	it('links each chapter under its rank', () => {
 		expect(chapterLocation('edge-cdn')?.href).toBe('/workshops/new-grad/edge-cdn?workload=edge-cdn');
 		expect(chapterLocation('idempotent-writes')?.href).toBe('/workshops/junior/receipts');
-		expect(chapterHref(chapters.find((c) => c.id === 'blog-data')!)).toBe('/workshops/senior/blog-data');
+		expect(chapterHref(chapters.find((c) => c.id === 'blog-data')!)).toBe('/workshops/new-grad/blog-data');
 	});
 });

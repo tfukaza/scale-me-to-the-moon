@@ -1,3 +1,4 @@
+import { designFor } from '../data-designs';
 import { videoReferences } from '../video-designs';
 import { renderReferences } from '../render-designs';
 import { expect } from 'vitest';
@@ -54,17 +55,25 @@ export function prepare(id: string, board: Installation) {
 		case 'blog-author-rename': set('app','schemaStore','PostgreSQL'); break;
 		case 'market-day-policy': set('app', 'write', 'Listing owner'); set('db', 'ownershipCheck', 'At commit'); break;
 		case 'firewall-rules': set('app', 'marketRoutes', 'Catalog and listings'); break;
-		case 'edge-ticket':
-		case 'edge-cdn':
+		case 'edge-opening':
 			addCdn(board);
-			policy('cdn', 'assets', id === 'edge-ticket' ? 'CDN + invalidate' : 'CDN + versioned URLs');
+			policy('cdn', 'assets', 'CDN');
 			break;
+		case 'edge-ticket': policy('app', 'publish', 'Overwrite and purge'); break;
+		case 'edge-cdn': policy('app', 'publish', 'Publish versioned files'); break;
 		case 'buffer-admission': policy('app', 'mode', 'Buffered'); break;
-		case 'async-receipt':
+		case 'upload-status':
+		case 'async-receipt': {
+			const db=install(board,'db',460,370);
+			attach(board,find(board,'app'),db);
+			attach(board,find(board,'worker'),db);
+			policy('fiber','poll','500','upload-status');
+			if(id==='upload-status') break;
 			policy('app', 'mode', 'Buffered');
 			policy('app', 'transport', 'Stream chunks');
 			policy('app', 'cleanup', 'Discard staged chunks');
 			break;
+		}
 		case 'worker-ack':
 		case 'dead-letters':
 			set('queue', 'ack', 'After commit');
@@ -103,6 +112,8 @@ export function wire(board: Installation, ...path: Tool[]) {
 }
 /** Builds the passing design for a goal outside the labs on its starter floor `b`. Does nothing for a lab goal. */
 export function solve(id: string, b: Installation) {
+	const design = designFor.get(id);
+	if (design) return design.solve(id, b);
 	const tier = rank(id);
 	function set(node: ReturnType<typeof machine>, key: string, value: string) {
 		const field = inspectorSettings(id, tier, node, b).editable.find(
@@ -131,8 +142,15 @@ export function solve(id: string, b: Installation) {
 		case 'priority-fairness':
 			tune('queue', { discipline: 'Weighted 2:1', preferred: 'urgent' });
 			break;
+		case 'task-chain':
+			tune('app', { workflow: 'Celery chain' });
+			break;
+		case 'order-recovery':
+			wire(b, 'app', 'db');
+			tune('app', { tracking: 'PostgreSQL' });
+			break;
 		case 'keyed-order':
-			tune('queue', { ordering: 'FIFO per key' });
+			tune('app', { groupBy: 'Order ID' });
 			break;
 		case 'idempotent-writes':
 			tune('queue', { ack: 'After commit' });
@@ -169,33 +187,17 @@ export function solve(id: string, b: Installation) {
 				tune('db', { [capacityField]: '1' });
 			}
 			break;
-		case 'wide-surge': {
-			// Both apps share PgBouncer, sized near PostgreSQL's cores rather than its default 20.
-			const db = machine(b, 'db'), pool = install(b, 'pool', 664, 370);
-			for (const app of b.nodes.filter((n) => n.tool === 'app')) {
-				b.links = b.links.filter(([from, to]) => from !== app.id || to !== db.id);
-				attach(b, app, pool);
-			}
-			attach(b, pool, db);
-			tune('pool', { connections: '10' });
+		case 'wide-surge':
+			for (const app of b.nodes.filter(n => n.tool === 'app')) app.level = 1;
+			tune('db', { [capacityField]: '2' });
 			break;
-		}
-		case 'oncall-alert':
-			// Too many connections: size PgBouncer for PostgreSQL 2×'s cores.
-			tune('pool', { connections: '10' });
+		case 'oncall-alert': tune('app', { [capacityField]: '2' }); break;
+		case 'oncall-sale': tune('db', { [capacityField]: '3' }); break;
+		case 'doorbusters':
+			for (const app of b.nodes.filter(n => n.tool === 'app')) app.level = 2;
+			tune('cache', { writes: 'Delete copy (invalidate)' });
 			break;
-		case 'oncall-sale':
-			// Both problems: size PgBouncer, then give PostgreSQL the capacity the sale needs.
-			tune('pool', { connections: '10' });
-			tune('db', { [capacityField]: '3' });
-			break;
-		case 'doorbusters': {
-			const cache = install(b, 'cache', 300, 400);
-			for (const app of b.nodes.filter((n) => n.tool === 'app')) attach(b, app, cache);
-			break;
-		}
 		case 'cache-eviction':
-			wire(b, 'app', 'cache', 'db');
 			tune('cache', { eviction: 'Least recently used' });
 			break;
 		case 'service-growth':

@@ -196,15 +196,6 @@ export class ConnectionPool {
 	}
 }
 
-/** A saved map of database readings, keyed by machine id, as the workshop stores the last Measure's peaks. */
-export function isConnectionReadings(value: unknown): value is Record<string, ConnectionReading> {
-	if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-	return Object.values(value).every((reading: unknown) => !!reading && typeof reading === 'object'
-		&& 'busy' in reading && typeof reading.busy === 'number'
-		&& 'database' in reading && !!reading.database && typeof reading.database === 'object'
-		&& 'activity' in reading.database && !!reading.database.activity);
-}
-
 /** PostgreSQL's default `max_connections`. */
 export const defaultMaxConnections = 100;
 /** Connections each Node.js process keeps (pg.Pool's default `max`). A machine level is one more process. */

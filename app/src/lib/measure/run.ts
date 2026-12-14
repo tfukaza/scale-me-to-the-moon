@@ -23,13 +23,16 @@ export interface RunLog {
 	seed: number;
 	cases: CaseLog[];
 }
+/** Known before playback. Positions use the progress bar unit (seconds by default). */
+export interface PlannedEvent { at: number; label: string }
 export interface MeasureSample {
+	planned?: readonly PlannedEvent[];
 	elapsed: number;
 	total: number;
 	stage: string;
 	events?: readonly RunEvent[];
 	caseLog?: CaseLog;
-	unit?: 'cases';
+	unit?: 'cases' | 'days';
 	/** Seconds simulated between consecutive samples. Playback starts its playhead this far before the first one. */
 	stepSeconds?: number;
 	/** Clock for journal entries when a progress bar measures only a scoring window. */

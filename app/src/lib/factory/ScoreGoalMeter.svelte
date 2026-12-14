@@ -29,7 +29,7 @@
 		if (metric.met) return 'On target';
 		if (metric.limit || metric.unit === '$/hr') return 'Over limit';
 		if (metric.unit === 'count' && metric.actual !== null) return (metric.target - metric.actual) + ' to go';
-		return 'Below goal';
+		return 'Below target';
 	}
 </script>
 
@@ -47,7 +47,7 @@
 			{#if series && metric === previous}{@render status(metric)}{/if}
 		</div>
 		<MeasuredRange value={metric.actual} target={metric.target} max={scale} showLabel={metric !== previous || metric.target !== goal.target} fill={metric.met === true ? 'var(--lunar-mint)' : metric.met === false ? 'var(--lunar-coral)' : undefined}
-			label={(metric.limit || metric.unit === '$/hr' ? 'Limit ' : 'Goal ') + format(metric.target, metric.unit)} />
+			label={(metric.limit || metric.unit === '$/hr' ? 'Limit ' : 'Target ') + format(metric.target, metric.unit)} />
 	</div>
 {/snippet}
 

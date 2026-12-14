@@ -16,7 +16,7 @@ export interface AssetFloor extends Floor {
 	 */
 	copies(trace: Trace, cdn: Machine): Map<string, number> | undefined;
 	/** The version the origin serves at the request's URL now. */
-	current(trace: Trace): number;
+	current(trace: Trace): number | undefined;
 	/** The reply was produced here: from a copy at the edge, or by the origin. */
 	served?(trace: Trace, node: Machine, from: 'edge' | 'origin'): void;
 }
@@ -71,7 +71,13 @@ export class CdnStation extends InTurn {
 /** The site itself, serving the current version of each file. */
 export class OriginStation extends InTurn {
 	serve(trace: Trace, node: Machine, at: number, _hop: Hop, k: K) {
-		trace.version = k.current(trace);
+		const version = k.current(trace);
+		if (version === undefined) {
+			trace.status = 404;
+			trace.failure = 'File unavailable at the origin';
+			return k.path.reply(trace, at);
+		}
+		trace.version = version;
 		k.served?.(trace, node, 'origin');
 		k.path.reply(trace, at);
 	}

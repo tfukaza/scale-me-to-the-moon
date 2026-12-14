@@ -35,7 +35,7 @@
 	const comparisonName = $derived(selected ? 'Attempt ' + selected : baselineLabel);
 	const format = (row: ScoreRow | undefined) => row?.value == null ? '—' : String(row.value) + (row.unit ? ' ' + row.unit : '');
 	const version = (result: Scorecard) => result.version ?? scorecardVersion;
-	const status = (result: Scorecard) => result.passed === undefined ? 'Recorded' : result.passed ? 'Passed' : 'Goals missed';
+	const status = (result: Scorecard) => result.passed === undefined ? 'Recorded' : result.passed ? 'Passed' : 'Goal incomplete';
 	function restore() { history = mode ? readScorecards(mode, round) : []; }
 	$effect(() => {
 		mode;
@@ -133,7 +133,7 @@
 				<summary>Run details <small>Scoring v{version(current)}</small></summary>
 				{@render runDetails(current)}
 				{#if current.summary.qualification?.weakest?.missed.length}
-					<strong>Goals missed in the weakest case</strong>
+					<strong>Targets missed in the weakest case</strong>
 					<ul>{#each current.summary.qualification.weakest.missed as miss}<li>{miss}</li>{/each}</ul>
 				{/if}
 				{@render notes?.()}

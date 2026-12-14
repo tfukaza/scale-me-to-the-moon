@@ -5,6 +5,23 @@ import { machineSprite } from '../machine-sprites';
 const server = { id: 'server', kind: 'app' as const, x: 50, y: 60, sprite: machineSprite('app') };
 
 describe('equipment transitions', () => {
+	it('finishes a single lift after service ends, keeping the same phase through a pressure change', () => {
+		const motion = new FloorMotion();
+		const pose = () => motion.poses.get(server.id)!;
+		motion.update([{ ...server, active: true }], 0, 0, false);
+		expect(pose()).toMatchObject({ frame: 6, strokeFrame: 0 });
+		motion.update([{ ...server, pressure: 'critical' }], 320, 320, false);
+		expect(pose()).toMatchObject({ frame: 14, strokeFrame: 8 });
+		motion.update([server], 400, 400, false);
+		expect(pose()).toMatchObject({ frame: 8, strokeFrame: 10 });
+		motion.update([server], 760, 400, false);
+		expect(pose().strokeFrame).toBe(10);
+		motion.update([server], 930, 930, false);
+		expect(pose().strokeFrame).toBe(23);
+		motion.update([server], 960, 960, false);
+		expect(pose().frame).toBeLessThan(6);
+	});
+
 	it('drops only new machines, including while the simulation clock is paused', () => {
 		const motion = new FloorMotion();
 		const nodes = [server, { ...server, id: 'new' }];

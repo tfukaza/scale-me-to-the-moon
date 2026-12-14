@@ -30,6 +30,7 @@ describe('one engine for the whole game', () => {
 			'/src/lib/factory/floor-renderer.ts',
 			'/src/lib/factory/gpu-floor.ts',
 			'/src/lib/ui/pace-loop.ts',
+			'/src/routes/preview/factory-art/catalog/+page.svelte',
 		]);
 	});
 

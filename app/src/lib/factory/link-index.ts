@@ -9,6 +9,7 @@ export const exchangeArt = (family: StorageFamily) => family === 'Indexed SQL' ?
 export type GroupKey = 'Short code' | 'Creator';
 export type LinkOrder = 'Creation time' | 'Short code';
 export interface LinkLayout {
+	partitionCount?: 1 | 4;
 	family: StorageFamily;
 	group: GroupKey;
 	order: LinkOrder;
@@ -33,7 +34,7 @@ export function keepNewest(items: LinkRecord[], item: LinkRecord) {
 
 export const newestOrder = [{ field: 'created', descending: true }, { field: 'code' }] as const;
 export function linkIndexDef(group: GroupKey, layout: Readonly<LinkLayout>): IndexDef<LinkRecord> {
-	return { id: 'code', group: group === 'Short code' ? 'code' : 'creator',
+	return { partitionCount: layout.partitionCount, id: 'code', group: group === 'Short code' ? 'code' : 'creator',
 		order: layout.order === 'Creation time' ? newestOrder : [{ field: 'code' }],
 		buckets: group === 'Creator' ? layout.buckets : 1 };
 }

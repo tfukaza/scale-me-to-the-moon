@@ -1,11 +1,11 @@
-// Festival poster (New Grad): a CDN for static files, then keeping its copies fresh when a file changes.
+// Festival poster teaches edge caching, invalidation and preserving past editions.
 // Written to the quality bar in docs/game/curriculum.md: story, look around, measure, twist with options, granular steps.
 import type { Installation, Installed, Tool } from './equipment';
-import type { GuideContext, GuidedScript, StoryPage } from './guided-scripts';
+import type { GuideContext, GuidedScript, StoryDiagram, StoryPage } from './guided-scripts';
 import { recipeControl } from './workshop-design';
 
 const backToBoard = 'Back to the board';
-/** Both goals share one Cloudflare setting, so the purge chosen for the tickets carries over to the app. */
+const publishKey = recipeControl('edge-ticket', 'publish');
 const assetsKey = recipeControl('edge-ticket', 'assets');
 const policyPoint = 'policy:' + assetsKey;
 
@@ -25,225 +25,348 @@ const directCable = (board: Installation) =>
 	tools(board, 'fiber').some(f => tools(board, 'app').some(app => linked(board, f, app)));
 const measured = (metric: string) => (context: GuideContext) => context.metrics[metric] !== undefined;
 
-const rehearsal: StoryPage = {
-	title: 'Rehearse opening day',
-	paragraphs: [
-		'Measure replays a recording of fans scanning their tickets: a fan near the festival every second, and now and then a fan far away planning their trip.',
-		'Fans expect the poster to appear within 100 ms. Partway through, the organizer publishes a corrected poster, and from then on fans must see the new one.',
+const publisher = (board: Installation) => {
+	const cdn = edge(board);
+	return tools(board, 'app').find(app => cdn && linked(board, cdn, app)) ?? tools(board, 'app')[0];
+};
+const strategy = (board: Installation) => publisher(board)?.settings[publishKey] ?? 'Overwrite';
+
+const landmarks: Pick<StoryDiagram, 'nodes' | 'platforms'> = {
+	platforms: [
+		{ x: 0, y: 96, width: 128, height: 288 },
+		{ x: 352, y: 96, width: 128, height: 128 },
 	],
-	action: 'Run the rehearsal',
+	nodes: [
+		{ id: 'station', tool: 'fiber', label: 'Station', x: 64, y: 320 },
+		{ id: 'copy', tool: 'cdn', label: 'Nearby server', x: 64, y: 160 },
+		{ id: 'festival', tool: 'app', label: 'Festival', x: 416, y: 160 },
+	],
+};
+
+const rehearsal: StoryPage = {
+	title: 'Follow the scans',
+	paragraphs: [
+		'Measure replays opening day. Watch how many replies arrive within 100 ms and how often each group of fans asks Node.js for a file.',
+		'Look for the same poster making the same trip twice. Could the second fan get it sooner?',
+	],
+	action: backToBoard,
 };
 
 const distance: StoryPage[] = [
 	{
-		title: 'Every scan makes the whole trip',
+		title: 'Two scans, two long trips',
 		paragraphs: [
-			'Not one poster arrived within 100 ms. Fans near the festival waited about 175 ms, and fans far away about 245 ms.',
-			'Node.js is not overloaded. The time goes into the trip: every scan crosses the network to the festival town, Node.js reads the file, and the image travels all the way back. A faster server would barely help, because the distance stays the same.',
-			'And every fan asks for the same two images. Node.js sends the same poster again and again.',
+			'None of the scans met the 100 ms target. Fans near the festival waited about 175 ms. For fans on Mei’s train, it took about 245 ms.',
+			'The server has time to spare. Most of the wait comes from sending each request to the festival and bringing the image back.',
 		],
-		action: 'What can I do?',
+		action: 'Next',
 	},
 	{
-		title: 'Meet the CDN',
+		title: 'What if we kept a copy?',
+		diagram: {
+			description: 'Mei’s request travels through a nearby server to the festival and the poster comes back. Her friend’s request and reply only travel between the station and the nearby server.',
+			...landmarks,
+			routes: [
+				{ label: 'Mei’s scan', path: ['station', 'copy', 'festival'] },
+				{ label: 'Friend’s scan', path: ['station', 'copy'] },
+			],
+		},
 		paragraphs: [
-			'A content delivery network, or CDN, is a set of servers spread around the world that keep copies of your files. Cloudflare is a popular one. Each fan’s request goes to the nearest Cloudflare location instead of to your server.',
-			'If that location already has a copy, it answers right away: a cache hit. If not, it fetches the file from your server, called the origin, keeps a copy and answers: a cache miss. Every location keeps its own copies.',
+			'Imagine a server near the train station. When Mei scans, it gets the poster from the festival and saves a copy before sending it to her.',
+			'Her friend scans a second later. The nearby server sends him the saved copy, skipping the long trip to the festival and back.',
+			'Saving a copy for later requests is called [[caching]].',
 		],
-		lists: [
-			{
-				heading: 'Why it fits here',
-				tone: 'good',
-				items: [
-					'Fans get the poster from a location near them, not from the festival town',
-					'Node.js sends each file once per location instead of once per scan',
-					'Images that rarely change, like posters and maps, are exactly what CDNs are built for',
-				],
-			},
-			{
-				heading: 'What you give up',
-				tone: 'bad',
-				items: [
-					'Cloudflare serves its copy, not your latest file. When the poster changes, old copies can linger',
-					'The first fan at each location still waits for the full trip',
-				],
-			},
-			{
-				heading: 'Not a fit this time',
-				items: [
-					'A bigger Node.js server answers a little sooner, but the trip across the network takes just as long',
-					'A second server near the far fans works, but you would have to run it and keep every file in sync on both',
-				],
-			},
+		action: 'Next',
+	},
+	{
+		title: 'A copy near each group of fans',
+		paragraphs: [
+			'One server near the station helps Mei’s friends. Fans in other towns would benefit from servers near them, too.',
+			'A [[content delivery network]] (CDN) is a network of servers that deliver files to people nearby. [[Cloudflare]] runs the CDN you can add here.',
+			'We call those nearby locations the [[edge]] of the network. Saving copies there is [[edge caching]].',
+		],
+		action: 'Next',
+	},
+	{
+		title: 'Who sends the poster?',
+		paragraphs: [
+			'Mei asks first. Cloudflare has no copy at her location, so it has to fetch the poster from the origin. That’s a [[cache miss]]. Mei still waits for the long trip.',
+			'Her friend gets the saved copy. That’s a [[cache hit]]. His request never reaches Node.js.',
+			'Each location starts empty. A scan in another town can still miss even after Mei gets her poster.',
+		],
+		action: 'Next',
+	},
+	{
+		title: 'Which trip can we shorten?',
+		paragraphs: [
+			'A faster Node.js server could read the file sooner, but every scan would still travel to the festival. You could run a server in each town yourself, but then you’d have to update every one.',
+			'With Cloudflare, [[Pass through, no caching]] always asks Node.js for the latest file. [[Cache copies]] saves the trip on repeat scans, but fans might see yesterday’s lineup.',
+			'The poster and map stay the same throughout opening day. Try saving copies and check the speed of repeat scans.',
 		],
 		action: 'Add Cloudflare',
 	},
 ];
 
-const stale: StoryPage[] = [
+const edgeOpening: StoryPage[] = [
 	{
-		title: 'The old poster',
+		title: 'A ticket to Tidepool',
 		paragraphs: [
-			'Scans are fast now. Most come straight from a nearby Cloudflare copy, and Node.js barely has to work.',
-			'But at 4 s the organizer published the corrected poster, and fans kept getting the old one. Cloudflare did what it was built to do: it served the copy it already had. It never asks Node.js whether the file has changed.',
-			'That is the basic trade-off of caching. A copy is fast because it does not check with the origin, and it can be out of date for the same reason.',
+			'You run the website for Tidepool, a music festival with several stages. Mei is on the train with her friends, trying to find out which stage her favorite band will play on.',
+			'She scans the QR code printed on her ticket. Her phone opens a link to a poster with the full lineup.',
 		],
-		action: 'How do I fix it?',
+		action: 'Next',
 	},
 	{
-		title: 'Your options',
-		paragraphs: ['When a cached file changes, you either tell the cache to throw its copy away, or you give the new file a new name.'],
-		lists: [
-			{
-				heading: 'Purge on publish',
-				tone: 'good',
-				items: [
-					'When the poster changes, tell every Cloudflare location to drop its copy of that URL',
-					'The next fan at each location gets a miss, and Cloudflare fetches the new poster',
-					'The link stays the same, so the QR codes already printed on tickets keep working',
-				],
-			},
-			{
-				heading: 'The catch',
-				tone: 'bad',
-				items: [
-					'A purge takes a moment to reach every location. Here the far one hears about it a second later',
-					'Fans who scan during that second can still get the old poster. The organizer is fine with that',
-				],
-			},
-			{
-				heading: 'Not a fit this time',
-				items: [
-					'Versioned URLs publish the correction under a new name, like poster-v2. But every printed ticket still points at poster-v1',
-					'A short cache lifetime makes copies expire on their own. The old poster still lingers until then, and every expiry sends fans back to Node.js',
-				],
-			},
+		title: 'Where did the poster come from?',
+		paragraphs: [
+			'Mei’s phone asked the festival’s Node.js server for the image. The request traveled all the way to the festival town, and the poster traveled all the way back.',
+			'That server holds the original poster and map. We call it the [[origin]]. The organizer only has to change one file to update the lineup for everyone.',
 		],
-		action: 'Purge on publish',
+		action: 'Next',
+	},
+	{
+		title: 'The next seat over',
+		paragraphs: [
+			'Now Mei’s friend scans his ticket. He’s sitting right beside her, asking for exactly the same poster. His request makes the whole trip again.',
+			'Thousands of fans are about to do the same thing. Each trip makes a fan wait and gives the festival server another request. Can we reduce both?',
+		],
+		action: 'Next',
+	},
+	{
+		title: 'Your targets',
+		paragraphs: [
+			'Answer all 13 scans. At least five replies must arrive within 100 ms.',
+			'Fans scan from two locations, near the festival and far away. Each location can ask the origin for files at most three times. Each such request is an [[origin fetch]].',
+		],
+		action: 'See an example',
+	},
+	{
+		title: 'Two fans, one poster',
+		paragraphs: [],
+		example: {
+			headers: ['Scan', 'File', 'Origin fetches so far'],
+			rows: [['Mei', 'Poster', '1'], ['Her friend', 'Poster', '2']],
+			decision: 'Both fans ask for the same file. Could we avoid sending the second request all the way to the festival?',
+		},
+		action: 'Take a look',
 	},
 ];
 
-const appOpening: StoryPage[] = [{
-	title: 'The festival app',
-	paragraphs: [
-		'The festival was a hit, and next year there will be a festival app. Fans open the poster and the map from the app instead of scanning a ticket.',
-		'The app asks your server which poster link to show. Unlike a QR code printed on paper, that link can change at any moment.',
-		'The organizer has also tightened the promise. Once a correction is published, every fan must see it right away, near or far. The one-second grace from last time is gone.',
-	],
-	action: 'Take a look',
-}];
-
-const versioning: StoryPage[] = [
+const correction: StoryPage[] = [
 	{
-		title: 'One second too early',
+		title: 'A last-minute correction',
 		paragraphs: [
-			'Nearly perfect. One fan far away opened the app at 4.3 s and got the old poster.',
-			'The correction went live at 4 s, and the purge cleared the nearby location at once. It reached the far location at 5 s. Until then that location still held the old copy, and it served it. Last time that second was allowed. Now it is not.',
+			'Rain has flooded a stage at Tidepool Festival. Mei’s band is moving across the park. The organizer needs every fan to see the new stage when they scan their paper ticket.',
+			'The QR codes are already printed. They all open the same web address, or [[URL]]. You can change the poster, but you can’t change the ink.',
 		],
-		action: 'What are my options?',
+		action: 'Next',
 	},
 	{
-		title: 'A new name for every version',
-		paragraphs: ['The app can show whatever link it likes. So instead of replacing the file behind the old link, publish the correction under a new one.'],
-		lists: [
-			{
-				heading: 'Versioned URLs',
-				tone: 'good',
-				items: [
-					'Each version gets its own URL: poster-v1, then poster-v2',
-					'When the correction goes live, the app links to poster-v2. No location has a copy of it yet, so nobody can get an old one',
-					'Nothing has to reach every location in time. Old copies of poster-v1 simply stop being asked for',
-				],
-			},
-			{
-				heading: 'The catch',
-				tone: 'bad',
-				items: [
-					'The first fan at each location waits for a miss while Cloudflare fetches poster-v2',
-					'It only works when you control the link. A printed QR code cannot change',
-				],
-			},
-			{
-				heading: 'Not a fit this time',
-				items: [
-					'A faster purge is up to Cloudflare, not you, and some delay always remains',
-					'Turning the cache off makes every fan wait for the full trip again',
-				],
-			},
+		title: 'Who has a copy?',
+		paragraphs: [
+			'Cloudflare still saves copies near fans. At 4 s, the organizer asks Node.js to [[overwrite]] the poster. That replaces the file at the original address.',
+			'What happens to the copies that Cloudflare saved before the rain?',
 		],
-		action: 'Use versioned URLs',
+		action: 'Next',
+	},
+	{
+		title: 'Your targets',
+		paragraphs: [
+			'The organizer allows one second for the correction to reach everyone. After that [[grace period]], every poster scan from 5 s onward must show the new stage.',
+			'Answer all 13 scans, at least five within 100 ms. Keep each location to three origin fetches or fewer.',
+		],
+		action: 'See an example',
+	},
+	{
+		title: 'When is the old stage a problem?',
+		paragraphs: [],
+		example: {
+			headers: ['Scan time', 'Poster shown', 'Allowed?'],
+			rows: [['3.9 s', 'Old stage', 'Yes'], ['4.3 s', 'Old stage', 'Yes'], ['5 s', 'Old stage', 'No']],
+			decision: 'Try the existing setup first. Look for a fast reply that sends someone to the wrong stage.',
+		},
+		action: 'Take a look',
 	},
 ];
 
-const slowPage = (scans: string): StoryPage[] => [{
-	title: 'Not quite: every ' + scans + ' still goes to Node.js',
-	paragraphs: [
-		'Not one poster came back within 100 ms, so Cloudflare is not answering from its copies yet.',
-		'Check that Public fiber connects to Cloudflare and Cloudflare connects to Node.js, then open Cloudflare and choose a caching Asset policy.',
-	],
-	action: backToBoard,
-}];
-
-function coachTickets({ board, metrics }: GuideContext): StoryPage[] | undefined {
-	const assets = policy(board);
-	if (assets === 'Origin' || (metrics['Fast replies within 100 ms'] ?? 0) < 5) return slowPage('scan');
-	if (assets === 'CDN + versioned URLs') return [{
-		title: 'Not quite: the tickets still say poster-v1',
+const invalidation: StoryPage[] = [
+	{
+		title: 'Why did the old poster survive?',
 		paragraphs: [
-			'The correction went out as poster-v2, but the QR code printed on every ticket opens poster-v1. Those scans kept getting the old poster for the rest of the festival.',
-			'Versioned URLs only help when you can change the link. Here the link is printed on paper, so keep the URL and purge the old copies instead: set Asset policy to Cache, purge on publish.',
+			'With [[Overwrite]], Node.js replaces the original. Cloudflare can still answer from an old copy without checking the original. That copy is now [[stale]].',
+			'Telling a cache to stop using a copy is called [[cache invalidation]]. A [[purge]] does this by removing the copy.',
+		],
+		action: 'Next',
+	},
+	{
+		title: 'Same ticket, different trip',
+		diagram: {
+			...landmarks,
+			description: 'Before the purge the nearby server answers from its old copy. After the purge the next scan has to reach the festival for the correction.',
+			routes: [
+				{ label: 'Before purge', path: ['station', 'copy'], labels: { copy: 'Old copy' } },
+				{ label: 'After purge', path: ['station', 'copy', 'festival'], labels: { copy: 'Empty', festival: 'New stage' } },
+			],
+		},
+		paragraphs: [
+			'Switch between the two scans. After the purge, the first fan at each location waits for a fresh copy. Later fans can use it nearby.',
+		],
+		action: 'Next',
+	},
+	{
+		title: 'What should Node.js publish?',
+		paragraphs: [
+			'[[Publish versioned files]] keeps both posters under different addresses. That preserves the original, but the printed ticket still points to it.',
+			'[[Overwrite and purge]] keeps the address and asks Cloudflare to discard its old copies. In this replay the message reaches the festival immediately and the far location one second later.',
+			'That fits the grace period. Try it on Node.js, where the organizer publishes the poster.',
 		],
 		action: backToBoard,
-	}];
-	if (assets === 'CDN') return [{
-		title: 'Not quite: the old poster lingered',
+	},
+];
+
+const gallery: StoryPage[] = [
+	{
+		title: 'The collector’s edition',
 		paragraphs: [
-			'Cloudflare kept serving its copy of the old poster after the correction, because nothing told it the file had changed.',
-			'Open Cloudflare and set Asset policy to Cache, purge on publish.',
+			'Replacing the old poster worked when everyone needed the same stage directions. But a different artist illustrates each year’s poster, and fans collect the artwork. Mei saved a link to last year’s artwork and sent it to a friend.',
+			'This year the festival is launching a gallery. Fans now open the poster in the [[festival app]] instead of scanning a printed ticket.',
 		],
+		action: 'Next',
+	},
+	{
+		title: 'Which link does the app open?',
+		paragraphs: [
+			'At 4 s the organizer publishes this year’s poster. Assume the festival team gives the app the latest link immediately. They handle that update for you.',
+			'The homepage follows that link. Mei’s [[bookmark]] keeps the exact address she saved last year. She expects to see the original artwork there, even after the new poster goes live.',
+		],
+		action: 'Next',
+	},
+	{
+		title: 'Your targets',
+		paragraphs: [
+			'Return the requested edition every time. From 4 s onward the homepage needs this year’s poster. Every saved link must still open last year’s poster.',
+			'Keep at least five replies within 100 ms and at most three origin fetches per location. Cloudflare still saves copies for you.',
+		],
+		action: 'See an example',
+	},
+	{
+		title: 'Two readers after publication',
+		paragraphs: [],
+		example: {
+			headers: ['Time', 'Link opened', 'Expected art'],
+			rows: [['4.3 s', 'Shared link', 'Last year'], ['5.3 s', 'Homepage', 'This year'], ['6 s', 'Mei’s bookmark', 'Last year']],
+			decision: 'Mei’s friend opens the shared link somewhere that has never cached the old poster. Try the previous publishing strategy. Can Node.js still send the original?',
+		},
+		action: 'Take a look',
+	},
+];
+
+const editions: StoryPage[] = [
+	{
+		title: 'What can a purge recover?',
+		paragraphs: [
+			'With [[Overwrite and purge]], the homepage gets the new artwork. But the organizer replaced the only file at the address Mei saved. Even an instant purge can’t bring it back.',
+			'Plain [[Overwrite]] might leave an old copy nearby for a while. That won’t help Mei’s friend at a location that never had it.',
+		],
+		action: 'Next',
+	},
+	{
+		title: 'Give each edition its own address',
+		paragraphs: [
+			'With [[Publish versioned files]], Node.js keeps Poster-v1 and adds Poster-v2. The app puts the new address on its homepage. Mei’s link still asks for Poster-v1.',
+			'A file whose contents never change at its address is an [[immutable asset]]. Here Cloudflare uses the address as a [[cache key]], the name it looks up to find a saved copy.',
+		],
+		action: 'Next',
+	},
+	{
+		title: 'Which copy does Mei get?',
+		paragraphs: ['Imagine both files are already cached at the station.'],
+		code: {
+			caption: 'Example cache entries at the station',
+			text: '/poster-v1.png  → last year’s art\n/poster-v2.png  → this year’s art',
+			takeaway: 'Each address on the left picks out one image on the right. Mei’s bookmark still asks for v1. The app’s homepage asks for v2. Neither request has to guess which image is newer.',
+		},
+		action: 'Next',
+	},
+	{
+		title: 'Two files at the same origin',
+		diagram: {
+			...landmarks,
+			description: 'At the far location both editions start uncached. The shared link fetches Poster-v1 and the homepage fetches Poster-v2 from the same Node.js server.',
+			routes: [
+				{ label: 'Shared link', path: ['station', 'copy', 'festival'], labels: { station: 'Friend', copy: 'Ask for v1', festival: 'Poster-v1' } },
+				{ label: 'Homepage', path: ['station', 'copy', 'festival'], labels: { station: 'App', copy: 'Ask for v2', festival: 'Poster-v2' } },
+			],
+		},
+		paragraphs: [
+			'Compare the links at the far location. Each edition takes a long trip the first time. Both files take up storage, and the team has to keep old files for as long as it promises the links will work.',
+		],
+		action: backToBoard,
+	},
+];
+
+function coach({ board, metrics }: GuideContext): StoryPage[] {
+	const slow = policy(board) === 'Origin' || (metrics['Fast replies within 100 ms'] ?? 0) < 5;
+	const archive = metrics['Correct editions (%)'] !== undefined;
+	return [{
+		title: slow ? 'Check the route to the poster' : archive ? 'What did the bookmark open?' : 'The link is printed in ink',
+		paragraphs: [slow
+			? 'Check that Public fiber connects to Cloudflare and Cloudflare connects to Node.js. Set Cloudflare to [[Cache copies]] so repeat scans can finish nearby.'
+			: archive
+				? 'Replacing the original breaks saved links. On Node.js, choose [[Publish versioned files]] to give both editions a permanent address.'
+				: 'Printed tickets can’t follow a new address. On Node.js, choose [[Overwrite and purge]] to replace the poster and clear old copies.'],
 		action: backToBoard,
 	}];
 }
 
-function coachApp({ board, metrics }: GuideContext): StoryPage[] | undefined {
-	const assets = policy(board);
-	if (assets === 'Origin' || (metrics['Fast replies within 100 ms'] ?? 0) < 5) return slowPage('request');
-	if (assets === 'CDN + invalidate') return versioning.slice(0, 1).map(page => ({
-		...page, title: 'Not quite: ' + page.title.toLowerCase(), action: backToBoard,
-		paragraphs: [...page.paragraphs.slice(1), 'Set Asset policy to Cache, versioned URLs, so the corrected poster has a URL no location has cached yet.'],
-	}));
-	if (assets === 'CDN') return [{
-		title: 'Not quite: the old poster lingered',
-		paragraphs: [
-			'Without a purge or a new URL, Cloudflare served its old copy for the rest of the run.',
-			'The app can change its link, so set Asset policy to Cache, versioned URLs.',
+function publishingGoal(archive: boolean): GuidedScript {
+	const opening = archive ? gallery : correction;
+	const comparison = archive ? editions : invalidation;
+	const choice = archive ? 'Publish versioned files' : 'Overwrite and purge';
+	return {
+		guideInspector: true, explainSuccess: true,
+		opening,
+		lesson: [...opening, ...comparison],
+		complete: archive ? 'Both editions are available. Return to Scenarios.' : 'Every ticket works. Select Next goal to open the gallery.',
+		coach,
+		debrief: ({ metrics }) => archive
+			? 'All ' + metrics['Correct saved links'] + ' saved links opened the original artwork. The homepage got the latest edition from a different address.'
+			: 'The purge cleared the old copies without changing a single printed link. Every scan from 5 s onward showed the correction.',
+		objectives: [
+			{
+				id: 'rehearse',
+				title: archive ? 'Measure the gallery' : 'Measure the correction',
+				detail: archive ? 'Select Measure. Compare the latest link in the app with the links fans saved last year.' : 'Select Measure. See whether printed tickets show the new stage from 5 s onward.',
+				done: measured('Viewer replies delivered'),
+				cue: { kind: 'measure' },
+			},
+			{
+				id: 'publish',
+				title: archive ? 'Keep both editions' : 'Clear old copies',
+				detail: 'Open Node.js and set [[Publishing strategy]] to [[' + choice + ']].',
+				done: ({ board }) => strategy(board) === choice,
+				cue: { kind: 'inspect', station: publisher, point: 'policy:' + publishKey },
+				intro: comparison,
+			},
+			{
+				id: 'measure',
+				title: 'Measure again',
+				detail: archive ? 'Select Measure. Check both the homepage and saved links.' : 'Select Measure. Check every scan after the grace period.',
+				done: context => context.passed,
+				cue: { kind: 'measure' },
+			},
 		],
-		action: backToBoard,
-	}];
-}
-
-function debriefTickets({ metrics }: GuideContext): string | undefined {
-	const delivered = metrics['Viewer replies delivered'], fetches = metrics['Origin fetches'];
-	if (delivered === undefined || fetches === undefined) return;
-	return 'Cloudflare answered ' + (delivered - fetches) + ' of ' + delivered + ' scans from a nearby copy, and Node.js sent only ' + fetches +
-		'. One far fan still saw the old poster at 4.3 s, before the purge arrived. The organizer allowed that this time.';
+	};
 }
 
 export const festivalScripts: Readonly<Record<string, GuidedScript>> = {
-	'edge-ticket': {
-		opening: [{
-			title: 'Tidepool Festival',
-			paragraphs: [
-				'You are the only developer at Tidepool, a three-day music festival on the coast.',
-				'Every ticket has a QR code printed on it. Scanning it opens the festival poster with the lineup, stage times and venue. Another code opens the site map. Fans scan them all season: some in the festival town, some from far away while they plan the trip.',
-				'Right now one Node.js server in the festival town serves both images from its own disk. Every scan travels all the way to that server and back.',
-			],
-			action: 'Take a look',
-		}],
-		lesson: [rehearsal, ...distance, ...stale],
-		complete: 'Scans are fast and the correction reaches every fan. Select Next goal in the result for next year’s app.',
-		coach: coachTickets,
-		debrief: debriefTickets,
+	'edge-opening': {
+		guideInspector: true, explainSuccess: true,
+		opening: edgeOpening,
+		lesson: [...edgeOpening, rehearsal, ...distance],
+		complete: 'Repeat scans are fast. Select Next goal to handle a change of stage.',
+		coach,
+		debrief: ({ metrics }) => 'Nearby copies answered ' + (metrics['Viewer replies delivered'] - metrics['Origin fetches']) + ' scans. Node.js only had to send ' + metrics['Origin fetches'] + ' files.',
 		objectives: [
 			{
 				id: 'look',
@@ -254,7 +377,7 @@ export const festivalScripts: Readonly<Record<string, GuidedScript>> = {
 			},
 			{
 				id: 'rehearse',
-				title: 'Rehearse opening day',
+				title: 'Measure opening day',
 				detail: 'Select Measure to replay ticket scans against the site as it is. Fans expect the poster within 100 ms.',
 				done: measured('Fast replies within 100 ms'),
 				cue: { kind: 'measure' },
@@ -285,7 +408,7 @@ export const festivalScripts: Readonly<Record<string, GuidedScript>> = {
 			{
 				id: 'cache-on',
 				title: 'Turn on caching',
-				detail: 'Open Cloudflare and set Asset policy to Cache copies. A new Cloudflare passes every request through until you do.',
+				detail: 'Open Cloudflare and set CDN cache policy to Cache copies. A new Cloudflare passes every request through until you do.',
 				done: ({ board }) => policy(board) !== 'Origin',
 				cue: { kind: 'inspect', station: edge, point: policyPoint },
 			},
@@ -294,61 +417,17 @@ export const festivalScripts: Readonly<Record<string, GuidedScript>> = {
 				title: 'Remove the direct cable',
 				detail: 'Open Public fiber and disconnect Public fiber → Node.js, so every scan goes through Cloudflare.',
 				done: ({ board }) => !directCable(board),
-				cue: { kind: 'inspect', station: fiber, point: 'connections' },
+				cue: { kind: 'inspect', station: fiber, point: 'disconnect:app' },
 			},
 			{
 				id: 'cached-run',
-				title: 'Rehearse again',
+				title: 'Measure again',
 				detail: 'Select Measure. Most scans should now come back from a nearby copy within 100 ms.',
-				done: context => (context.metrics['Fast replies within 100 ms'] ?? 0) >= 5,
-				cue: { kind: 'measure' },
-			},
-			{
-				id: 'purge',
-				title: 'Purge on publish',
-				detail: 'Open Cloudflare and set Asset policy to Cache, purge on publish.',
-				done: ({ board }) => policy(board) === 'CDN + invalidate',
-				cue: { kind: 'inspect', station: edge, point: policyPoint },
-				intro: stale,
-			},
-			{
-				id: 'measure',
-				title: 'Rehearse the correction',
-				detail: 'Select Measure. From 5 s on every scan must show the corrected poster, and each location may fetch from Node.js at most three times.',
 				done: context => context.passed,
 				cue: { kind: 'measure' },
 			},
 		],
 	},
-	'edge-cdn': {
-		opening: appOpening,
-		lesson: [...appOpening, ...versioning],
-		complete: 'Every fan sees the correction the moment it goes live. Head back to Scenarios for your next job.',
-		coach: coachApp,
-		debrief: () => 'Each location fetched poster-v2 from Node.js once, for the first fan who asked, and served everyone after from its copy. A purge is still the tool for links you cannot change, like the printed tickets.',
-		objectives: [
-			{
-				id: 'rehearse',
-				title: 'Rehearse with the app',
-				detail: 'Select Measure to replay the festival with the app, using the purge setup from last time.',
-				done: measured('Fresh asset delivery (%)'),
-				cue: { kind: 'measure' },
-			},
-			{
-				id: 'version',
-				title: 'Version the poster',
-				detail: 'Open Cloudflare and set Asset policy to Cache, versioned URLs.',
-				done: ({ board }) => policy(board) === 'CDN + versioned URLs',
-				cue: { kind: 'inspect', station: edge, point: policyPoint },
-				intro: versioning,
-			},
-			{
-				id: 'measure',
-				title: 'Rehearse again',
-				detail: 'Select Measure. Every fan must get the corrected poster from the moment it is published, and each location may fetch from Node.js at most three times.',
-				done: context => context.passed,
-				cue: { kind: 'measure' },
-			},
-		],
-	},
+	'edge-ticket': publishingGoal(false),
+	'edge-cdn': publishingGoal(true),
 };

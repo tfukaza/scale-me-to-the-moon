@@ -3,7 +3,7 @@
 	import GoalStatus from './GoalStatus.svelte';
 	let { title, target, samples }: { title: string; target: number; samples: {label: string; percent: number | null}[] } = $props();
 	const bottom = $derived(27 + samples.length * 57);
-	const description = $derived(samples.map(s => s.label + ': ' + (s.percent === null ? 'No sample' : s.percent.toLocaleString() + '%')).join('. ') + '. Goal: ' + target + '%.');
+	const description = $derived(samples.map(s => s.label + ': ' + (s.percent === null ? 'No sample' : s.percent.toLocaleString() + '%')).join('. ') + '. Target: ' + target + '%.');
 </script>
 
 <figure class="read-performance" aria-label={title}>
@@ -33,7 +33,7 @@
 		<g class="goal-mark">
 			<line x1={target + '%'} x2={target + '%'} y1="17" y2={bottom} />
 			<rect x={target + '%'} y="12" width="6" height="6" transform="translate(-3 0)" />
-			<text x={target + '%'} dx="-7" y="18" text-anchor="end">{target}% goal</text>
+			<text x={target + '%'} dx="-7" y="18" text-anchor="end">{target}% target</text>
 		</g>
 	</svg>
 </figure>

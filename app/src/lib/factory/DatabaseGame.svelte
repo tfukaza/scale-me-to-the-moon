@@ -135,7 +135,7 @@
 				...timingMetrics(result.latencies, 'Delivered reply time'),
 			],
 		};
-		finishRun(card);
+		finishRun(card, card.passed && !last ? 'goal' : undefined);
 	}
 
 	function finishWave(log?: RunLog) {

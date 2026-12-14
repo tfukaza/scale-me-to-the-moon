@@ -1,12 +1,14 @@
 import { writable } from 'svelte/store';
 
 type Channel = 'music' | 'effects';
-type MusicTrack = 'title' | 'scenario' | 'measure';
-const trackFiles: Record<MusicTrack, string> = {
-	measure: '/sounds/pressure-test.mp3',
-	title: '/sounds/orbital-swing.mp3',
-	scenario: '/sounds/signal-drift.mp3',
-};
+type MusicTrack = 'title' | 'scenario';
+function pickMenuSong() {
+	const draw = Math.random();
+	if (draw < 0.8) return '/sounds/main-menu.mp3';
+	if (draw < 0.9) return '/sounds/main-menu-2.mp3';
+	return '/sounds/main-menu-3.mp3';
+}
+
 const storageKey = 'moon-audio';
 let settings = { music: true, effects: true };
 const preferences = writable(settings);
@@ -51,11 +53,12 @@ function stopMusic() {
 
 async function startMusic() {
 	const ctx = context;
-	const requested = measuring ? 'measure' : track;
+	const requested = track;
 	if (!ctx || !active || !unlocked || !settings.music || music?.track === requested || document.hidden) return;
 	let score = scores.get(requested);
 	if (!score) {
-		score = fetch(trackFiles[requested]).then(async response => {
+		const file = requested === 'title' ? pickMenuSong() : '/sounds/velvet-loop.mp3';
+		score = fetch(file).then(async response => {
 			if (!response.ok) throw new Error('Music unavailable');
 			return ctx.decodeAudioData(await response.arrayBuffer());
 		});
@@ -63,7 +66,8 @@ async function startMusic() {
 	}
 	try {
 		const buffer = await score;
-		if (ctx !== context || !active || !settings.music || (measuring ? 'measure' : track) !== requested || music?.track === requested || document.hidden) return;
+		if (scores.get(requested) !== score) return;
+		if (ctx !== context || !active || !settings.music || track !== requested || music?.track === requested || document.hidden) return;
 		stopMusic();
 		const source = ctx.createBufferSource();
 		source.buffer = buffer;
@@ -80,22 +84,9 @@ async function startMusic() {
 	}
 }
 
-let measuring = false;
-let generation = 0;
-export function beginMeasureMusic() {
-	const id = ++generation;
-	measuring = true;
-	stopMusic();
-	void startMusic();
-	return () => {
-		if (id !== generation) return;
-		measuring = false;
-		stopMusic();
-		void startMusic();
-	};
-}
-
 export function setMusicTrack(next: MusicTrack) {
+	// Keep one selection through mute and resume, then draw again on the next menu visit.
+	if (track === 'title' && next !== track) scores.delete('title');
 	track = next;
 	void startMusic();
 }

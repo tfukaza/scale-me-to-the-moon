@@ -37,8 +37,8 @@ const publishingOutcomes = ['On-time public reads', 'Public reads offered', 'Fre
 const databaseGuide = { href: '/guide/sql-vs-nosql', label: 'Database design guide' };
 const redisHotKey = { href: '/scenarios/redis-hot-key', label: 'Cache a popular post with Redis' };
 const blogSchemaChapter = { href: '/scenarios/blog-schema-design', label: 'Design the blog schema' };
-const blogRenameChapter = { href: '/scenarios/blog-author-rename', label: 'Rename a prolific author' };
-const lostReceipt = { href: '/scenarios/idempotent-writes', label: 'Practice acknowledgement recovery in Lost receipt' };
+const blogRenameChapter = { href: '/scenarios/blog-author-rename', label: 'Correct Ada’s byline' };
+const lostAcknowledgement = { href: '/scenarios/idempotent-writes', label: 'Practice acknowledgement recovery in Lost acknowledgement' };
 const settledJobs = goal('Valid jobs committed and acknowledged by 12 s', 6);
 const workerOutcomes = ['Distinct valid writes committed', 'Valid jobs acknowledged by workers', 'Valid jobs quarantined'];
 const renderOutcomes = ['HD copies ready at 6 s', 'HD copies still due at 6 s', 'Batch finish (s)', 'Worker lease ($/hr)'];
@@ -63,22 +63,19 @@ export const recipes: Experiment[] = [
 			dial('dedup','On duplicate receipt',['Repeat write','Reuse receipt'],'A receipt key identifies a write already committed.')],
 		[settledJobs,goal('Duplicate writes',0,true)],{stage:'receipt'}),
 		observations:[...workerOutcomes,'Valid jobs lost after handoff','Redeliveries','Repeats suppressed by idempotency'],
-		resources: [lostReceipt], measurementVersion: 3},
+		resources: [lostAcknowledgement], measurementVersion: 3},
 	{...exercise('Junior','queue',['RabbitMQ','Dead-letter queue'],13)('dead-letters','Dead-letter queue',
 		'Commit and acknowledge all six valid jobs and quarantine the malformed job by 12 s. Choose how many deliveries the broker allows.',
 		[dial('deliveries','Maximum deliveries',['1','3','6'],'A low limit can quarantine recoverable work. A high limit lets malformed jobs occupy workers longer.')],
 		[settledJobs,goal('Malformed job quarantined',1),goal('Valid jobs quarantined',0,true)],{stage:'receipt'}),
 		observations:[...workerOutcomes,'Malformed job deliveries','Malformed job quarantine (s)','Redeliveries','Peak oldest waiting age'],
-		resources: [lostReceipt], measurementVersion: 3},
-	ordered('keyed-order','Ship in order','Ship three orders by eight seconds, each after its own reservation.',
-		[dial('order','Dispatch',['Parallel','Global FIFO','FIFO per order'],'An ordering key defines which jobs must wait for each other.')],
-		[goal('Correct shipments by 8 s',3),goal('Shipments attempted before reservation',0,true)],{stage:'order'}),
+		resources: [lostAcknowledgement], measurementVersion: 3},
 	ordered('priority-fairness','Urgent dispatch','Two workers share 10 urgent scans and 8 routine scans. Meet both deadlines.',
 		[dial('priority','Scheduling',['Arrival order','Urgent first','Weighted'],'A weighted scheduler gives both classes a share of the workers.')],
 		[goal('Urgent scans within 2 s',7),goal('Routine scans within 6 s',5)],{stage:'priority'}),
-	{...ordered('idempotent-writes','Idempotent writes','A committed job loses its acknowledgement. Commit and acknowledge all six jobs with zero duplicate effects.',
+	{...ordered('idempotent-writes','Idempotent writes','Your shop awards loyalty points after checkout. Credit each valid order once, even when the queue retries a job.',
 		[dial('dedup','On duplicate receipt',['Repeat write','Reuse receipt'],'A receipt lets the destination recognize work already committed.')],
-		[settledJobs,goal('Duplicate writes',0,true)],{stage:'receipt'}), tier: 'Junior', measurementVersion: 2},
+		[settledJobs,goal('Duplicate writes',0,true)],{stage:'receipt'}), tier: 'Junior', stack: ['RabbitMQ', 'Celery', 'PostgreSQL'], measurementVersion: 2},
 	{...scale('warm-capacity','Warm capacity','The blog expects traffic surges at 12 and 42 seconds. Serve at least 95% of requests within 200 ms and stay within the lease budget.',
 		[dial('minimum','Minimum instances',['1','2','3'],'Warm instances can serve immediately. New instances take five seconds to start.'),
 		 dial('provision','Provisioning',['React to traffic','Prewarm before each surge'],'Prewarming starts an extra instance five seconds before each expected surge.')],
@@ -167,7 +164,7 @@ for (const definition of databaseScenarios) {
 			'A queue gives the service a newer view of one lot. The database can still check the rule atomically when it writes.'));
 		if (auction && slot.id === 'closing') controls.push(dial('check','Check the deadline at',['Server read','Database commit'],
 			'A bid can pass the read check and reach storage after closing.'));
-		recipes.push({...exercise(tier,'field',[definition.storeName, stackNames[definition.engine ?? 'postgresql']],15)(definition.id+'-'+slot.id,label,
+		recipes.push({...exercise(tier,'field',[definition.storeName, stackNames[definition.engine ?? 'postgresql']],definition.id === 'last-seat' && slot.id === 'expiry' ? 6 : 15)(definition.id+'-'+slot.id,label,
 			auction && slot.id === 'closing' ? 'This auction uses the time storage makes its decision. Decline the bid that enters before the bell and reaches storage after it.' : definition.waves[slot.unlock ?? 0].objective,
 			controls,[goal('Customer promises met',1)],config),
 			interval: auction ? 50 : undefined,
@@ -206,8 +203,8 @@ facility('Staff','links',['Indexed SQL','Partitioning'],18,'hot-partition','Hot 
 	dial('buckets','Creator buckets',['1','4'],'Bucketing spreads a single creator’s work across multiple partitions.'),goal('On-time creator pages (%)',95),[],{wave:'2',family:'Indexed SQL'});
 const gatewayLesson = exercise('New Grad','edgeRouting',['NGINX','Node.js','API gateway','Microservices'],8);
 recipes.push(
-	{...exercise('New Grad','guestbook',['SQLite','Embedded database'],60)('embedded-store','Store a guestbook with SQLite',
-		'Your guestbook saves signatures on a separate database server. Move storage into the web app and verify that a visitor can still sign and read back the same signature.',
+	{...exercise('New Grad','guestbook',['SQLite','Embedded database'],2)('embedded-store','Store a guestbook with SQLite',
+		'The Driftwood Inn stores guest notes on a separate database server. Run the guestbook on one host and verify that a saved note can be read back.',
 		[{ ...dial('destination','Storage location',['Remote database','Local loopback'],'The remote database needs a second server. SQLite opens a database file inside the web app.'),
 			choiceLabels: { 'Local loopback': 'Local SQLite file' } }],
 		[goal('Write acknowledgements delivered',1),goal('Matching records read back',1),goal('Separate database servers',0,true)]), gradingVersion: 2},
@@ -298,7 +295,7 @@ recipes.push(
 	packetLesson(packetBurst('cpu-contention','CPU contention','Finish sixteen one-second requests by the two-second deadline.',
 		[threads],[goal('Requests completed',16)])),
 	packetLesson(packetBurst('packet-budget','Budget cut',
-		'The operator can wait 3 s for the burst, but the lease drops to 17 credits. Calibrate all sixteen exposures. Each 32 MB/s of uplink speed, four send buffer slots, four queue slots or two worker threads costs one credit.',
+		'The operator can wait 3 s for the burst, but the lease drops to 17 credits. Calibrate all sixteen exposures. Each 32 MB/s of uplink bandwidth, four send buffer slots, capacity for four requests or two worker threads costs one credit.',
 		[bandwidth,buffer,depth,threads,dial('arrivals','Arrival pattern',['Paced','Sharp burst'],'Paced cameras send four exposures every 250 ms. A sharp burst sends all sixteen together.')],
 		[goal('Requests completed',16),goal('Lease credits',17,true)],{deadline:'3000',creditLimit:'17'})),
 	{...exercise('New Grad','gateway',['API gateway','Load shedding'],10)('ingress-rate-limit','Gateway rate limiting',
@@ -333,14 +330,14 @@ const schemaObservations = ['Post pages offered', 'Post pages records examined p
 	'Author pages offered', 'Author pages records examined per reply', 'Author pages late', 'Author pages missing', 'Index writes on publish'];
 const schemaGoals = [goal('Post pages correct and on time (%)',95),goal('Author pages correct and on time (%)',95),
 	goal('Published posts verified',1)];
-const schemaLesson = exercise('Senior','blogSchema',['PostgreSQL','MongoDB','Schema design'],blogDuration);
+const schemaLesson = exercise('New Grad','blogSchema',['PostgreSQL','MongoDB','Schema design'],blogDuration);
 recipes.push(
 	{...schemaLesson('three-tier-blog','Import the editorial archive',
-		'An editor is importing 34 posts into a small publication while readers browse. The editor checks one published post and expects at least 95% of publish acknowledgements and each group’s reads within 200 ms. Decide whether maintaining the author feed index during the import is worth its write cost.',
+		'Rae is adding 34 stories to the Moonrise News archive. Can she upload them all at once while readers browse? Rae will reopen one article. At least 95% of saves, articles and author pages must each meet the 200 ms deadline.',
 		[{...schemaIndex, choices: [...schemaIndex.choices].reverse()}], [...schemaGoals, goal('Publishes within 200 ms (%)',95)], {profile:'Small blog import'}),
 		interval:blogInterval, observations:['Slowest completed publish (ms)','Index writes on publish','Author pages records examined per reply',...schemaObservations.filter(key => key !== 'Index writes on publish' && key !== 'Author pages records examined per reply')], resources:[databaseGuide]},
-	{...schemaLesson('blog-schema-design','Publish the featured author',
-		'The archive has grown to 120 posts. A newsletter sends 180 readers to post pages and author feeds in less than a second. Choose where the app reads the author name and how it finds the five newest posts. Verify the new post and finish 95% of each group’s reads and publishes within 200 ms.',
+	{...schemaLesson('blog-schema-design','Handle the newsletter rush',
+		'Rae’s newsletter brings 180 readers to Moonrise News. Find each writer’s five newest stories and show the right name on each article. At least 95% of each page type must arrive within 200 ms. Confirm Ada’s new story within 200 ms and let Rae reopen it.',
 		[schemaLayout, schemaIndex, dial('profile','Workload',[...blogProfiles],
 			'Browse an established blog, stress it with a read surge, or import 34 posts into a small blog.')],
 		[...schemaGoals, goal('Publishes within 200 ms (%)',95)], { profile: 'Read surge' }),
@@ -352,7 +349,7 @@ recipes.push(
 			'Profiles can acknowledge after writing the name, or wait until Publishing updates every post that copies it.'),
 			when: { key: 'layout', value: blogLayouts[2] } }],
 		[...schemaGoals, goal('Renames acknowledged within 200 ms',1),goal('Stale post pages',0,true)],{stage:'rename'}),
-		interval: blogInterval, observations: ['Rename acknowledgement (ms)', 'Writes per rename', ...schemaObservations],
+		interval: blogInterval, observations: ['Rename acknowledgement (ms)', 'Writes per rename', 'Post pages records examined per reply', ...schemaObservations.filter(key => key !== 'Post pages records examined per reply')],
 		resources: [blogSchemaChapter, redisHotKey, databaseGuide]},
 
 	{...exercise('Junior','growth',['Product launch','Audience growth','Customer satisfaction'],180)('service-growth','Grow a live service',

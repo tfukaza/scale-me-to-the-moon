@@ -1,3 +1,10 @@
+import { guided as replicasScripts } from './replicas-scripts';
+import { guided as linksScripts } from './links-scripts';
+import { guided as feedsScripts } from './feeds-scripts';
+import type { RecapPage } from './recaps';
+import type { StackArt } from '../technologies';
+import { publishingScripts } from './publishing-scripts';
+import { fulfillmentScripts } from './fulfillment-scripts';
 import type { Installation, Installed, Tool } from './equipment';
 import { recipeControl } from './inspector-profiles';
 import { dispatchScripts } from './dispatch-scripts';
@@ -14,10 +21,35 @@ export interface ObjectiveStep {
 	state: 'done' | 'current' | 'todo';
 }
 
+/** Machines and platforms use the same world coordinates as the game board. */
+export interface StoryDiagram {
+	description: string;
+	platforms: { x: number; y: number; width: number; height: number }[];
+	nodes: { id: string; tool: Tool; art?: Installed['art']; label: string; x: number; y: number }[];
+	routes: { label: string; path: [string, string, ...string[]]; labels?: Record<string, string> }[];
+}
+
+interface StoryTable {
+	caption: string;
+	headers: string[];
+	rows: string[][];
+	highlightRows?: number[];
+}
+
 /** One page of a story popup. Pages in a sequence share one window and advance with `action`. */
 export interface StoryPage {
 	title: string;
 	paragraphs: string[];
+	path?: string[];
+	diagram?: StoryDiagram;
+	/** Illustrative data or code. Preserve line breaks and render as plain text. */
+	code?: { caption: string; text: string; takeaway: string };
+	tables?: { takeaway: string } & (
+		| { inside?: undefined; items: StoryTable[] }
+		| { inside: { label: string; art: StackArt }; items: [StoryTable, StoryTable] }
+	);
+	example?: { headers: string[]; rows: string[][]; decision: string };
+	about?: { title: string; paragraphs: string[] };
 	/** Optional labelled bullet lists, e.g. pros and cons. */
 	lists?: { heading: string; tone?: 'good' | 'bad'; items: string[] }[];
 	action: string;
@@ -34,8 +66,6 @@ export interface GuideContext {
 	metrics: Readonly<Record<string, number>>;
 	/** The board as it was measured in that run, for objectives that depend on what was tested. */
 	measured?: Installation;
-	/** Stations the player opened while they had live or last-run readings to show. */
-	inspected?: readonly string[];
 	/** The option chosen for each answered `choice` objective, by objective id. */
 	answers?: Readonly<Record<string, number>>;
 }
@@ -43,7 +73,7 @@ export interface GuideContext {
 export type ObjectiveCue =
 	| { kind: 'look' }
 	| { kind: 'build'; tool: Tool }
-	| { kind: 'inspect'; station: (board: Installation) => Installed | undefined; point: string }
+	| { kind: 'inspect'; station: (board: Installation) => Installed | undefined; point: string; choice?: string }
 	| { kind: 'measure' }
 	/**
 	 * A question answered in the objective panel, such as a back-of-envelope estimate in a design interview.
@@ -64,6 +94,8 @@ export interface ScriptedObjective {
 }
 
 export interface GuidedScript {
+	guideInspector?: boolean;
+	finding?: (context: GuideContext) => string | undefined;
 	/** Story pages shown before the board on the first visit. */
 	opening: StoryPage[];
 	objectives: ScriptedObjective[];
@@ -76,7 +108,11 @@ export interface GuidedScript {
 	 * Return undefined to fall back to the generic "Not quite" page.
 	 */
 	coach?: (context: GuideContext) => StoryPage[] | undefined;
-	/** A short note on a passing run, about the layout the player actually built. */
+	/** Show the goal explanation between its scorecard and the next goal. */
+	explainSuccess?: boolean;
+	/** Optional follow-up pages after the measured goal debrief. */
+	takeaways?: readonly RecapPage[];
+	/** Explain the passing design. Separate Worth knowing paragraphs with a blank line. */
 	debrief?: (context: GuideContext) => string | undefined;
 }
 
@@ -87,8 +123,8 @@ export function notQuite(missedGoal?: string): StoryPage[] {
 	return [{
 		title: 'Not quite',
 		paragraphs: [
-			missedGoal ? 'This run missed a goal: ' + missedGoal + '.' : 'This run missed one of the goals.',
-			'Check the objective in the top left, adjust the board, and Measure again. Review lesson in the result reopens the explanation.',
+			missedGoal ? 'This attempt missed a target: ' + missedGoal + '.' : 'This attempt missed a target.',
+			'Check the current step in the top left, adjust the board, and Measure again. Review lesson in the result reopens the explanation.',
 		],
 		action: backToBoard,
 	}];
@@ -101,37 +137,27 @@ const databaseServers = (board: Installation) => board.nodes.filter(node => node
 
 const sqliteLesson: StoryPage[] = [
 	{
-		title: 'Is this overkill?',
-		paragraphs: [
-			'A few weeks in, the guestbook works. Guests leave a handful of notes a day, and one web server handles them easily.',
-			'But you are also running a whole separate database server just to hold those notes. It is more than half of the $20/hr bill, and it is one more machine to patch, back up and keep online. You start wondering whether there is something simpler.',
-		],
-		action: 'Is there?',
-	},
-	{
 		title: 'Meet SQLite',
 		paragraphs: [
-			'SQLite is a database that runs inside your app as a library. Instead of sending queries over the network to a database server, the app reads and writes one file on its own disk.',
+			'Even when Jo’s note comes back intact, the inn still has two servers to pay for. Could Node.js open a database file on its own disk? [[SQLite]] is an [[embedded database]]. Its code runs inside the app, so each save and lookup avoids a trip to a second machine.',
 		],
-		lists: [
-			{
-				heading: 'Why it fits here',
-				tone: 'good',
-				items: [
-					'No extra server to pay for, patch or keep online',
-					'No network hop between the app and its data',
-					'The whole database is one file, easy to back up',
-				],
-			},
-			{
-				heading: 'What you give up',
-				tone: 'bad',
-				items: [
-					'Only one write at a time. Fine for a guestbook, painful for a busy shop',
-					'The file lives on one machine. A second web server could not see these notes',
-				],
-			},
+		example: {
+			headers: ['Database backend', 'Where Jo’s note lives'],
+			rows: [
+				['Database server', 'On the PostgreSQL server'],
+				['Embedded SQLite', 'In a file on the app server'],
+			],
+			decision: 'Both can return the same note. Adding the file gives Node.js a choice. The [[Database backend]] setting tells it which one to use.',
+		},
+		action: 'Next',
+	},
+	{
+		title: 'What if two guests write at once?',
+		paragraphs: [
+			'SQLite allows one writer at a time per file. A second writer has to wait or retry. With a single lobby tablet and a handful of notes each day, that’s an easy trade for the inn.',
+			'If a chain of inns ran several app servers, each local file would have different notes. A shared PostgreSQL server gives every app the same records and can handle many writers at once.',
 		],
+		about: { title: 'What happens to older notes?', paragraphs: ['Each measurement starts with a fresh test note. On a live site, you’d also copy existing notes, verify the move and back up the new file before retiring the old server.'] },
 		action: 'Let’s try it',
 	},
 ];
@@ -147,28 +173,28 @@ const rehearsalPage: StoryPage = {
 		'It is tempting to buy bigger servers straight away. Experienced engineers first replay realistic traffic and find out where it actually hurts. Otherwise you can spend money on a machine that was never the problem.',
 		'Measure replays a recording of launch traffic against your board: shoppers opening product pages, plus a few merchants changing prices and checking their change.',
 	],
-	action: 'Run the rehearsal',
+	action: 'Back to the board',
 };
 
 const bottleneckLesson: StoryPage[] = [
 	{
 		title: 'Shoppers are waiting',
 		paragraphs: [
-			'Fewer than 1 in 100 shoppers got their page within 200 ms. The site did not crash. Pages loaded eventually, just far too late.',
-			'Every product page takes the same path: Public fiber, then Node.js, then a lookup in PostgreSQL, then back. When one server in that path is slower than the rest, requests line up in front of it. That server is the bottleneck, and it sets the pace for everyone.',
+			'On the starter board, fewer than 1 in 100 shoppers get their page within 200 ms. Compare that baseline with the on-time percentage in your result.',
+			'Every product page takes the same path: Public fiber, then Node.js, then a lookup in PostgreSQL, then back. When one server in that path is slower than the rest, requests line up in front of it. That server is the [[bottleneck]], and it sets the pace for everyone.',
 			'Here the line forms at PostgreSQL. Node.js hands it lookups faster than it can answer, so each shopper waits behind everyone who arrived first.',
 		],
 		action: 'What can I do?',
 	},
 	{
-		title: 'Your options',
+		title: 'Which change increases query throughput?',
 		paragraphs: ['There are a few common ways to take load off a busy database. The right one depends on what the traffic looks like.'],
 		lists: [
 			{
 				heading: 'Scale up PostgreSQL',
 				tone: 'good',
 				items: [
-					'Run the same database on a bigger machine with more CPU, so it answers each lookup sooner',
+					'Give PostgreSQL more CPU to process more lookups per second and shorten the queue',
 					'No code changes and nothing new to operate',
 				],
 			},
@@ -183,7 +209,7 @@ const bottleneckLesson: StoryPage[] = [
 			{
 				heading: 'Not a fit this time',
 				items: [
-					'A Redis cache helps when many shoppers open the same few pages. This launch spreads shoppers across 1,600 products, so the page someone wants is rarely already cached',
+					'Redis can keep a quick copy of a recent lookup, called a [[cache]] entry. This helps when many shoppers open the same few pages. This launch spreads shoppers across 1,600 products, so the page someone wants is rarely already cached',
 					'A bigger Node.js server does not help, because requests are not waiting there',
 					'Read replicas, copies of the database that share the reads, work well but add machines to run. Save them for when one machine is not enough',
 				],
@@ -214,18 +240,18 @@ const redisCannotFetch: StoryPage[] = [{
 }];
 
 function debriefCatalog({ board, metrics }: GuideContext): string | undefined {
-	const notes: string[] = [];
+	const notes = ['The shop kept up with page requests while both merchants saw their edits. Finishing lookups fast enough keeps Maya’s page from waiting behind a growing queue.'];
 	if (tools(board, 'cache').length)
 		notes.push('Redis served only about 1 in 20 pages, because shoppers spread across 1,600 products. PostgreSQL did the real work, so removing Redis would save $5/hr.');
 	if (tools(board, 'pool').length)
 		notes.push('PgBouncer is not needed for steady launch traffic. It earns its place in the flash sale, when many queries arrive at once.');
 	const lease = metrics['Installed lease ($/hr)'];
-	if (!notes.length && lease > 40) notes.push('You passed at $' + lease + '/hr. PostgreSQL at 2× with Node.js at 2× also passes, for $40/hr.');
+	if (notes.length === 1 && lease > 40) notes.push('You passed at $' + lease + '/hr. PostgreSQL at 2× with Node.js at 2× also passes, for $40/hr.');
 	return notes.join(' ') || undefined;
 }
 
 function debriefPool({ board, metrics }: GuideContext): string | undefined {
-	const notes = ['PostgreSQL never had more than ' + (metrics['Peak database connections'] ?? 0) + ' busy connections, so every query ran at full speed and PgBouncer’s line cleared within a second.'];
+	const notes = ['PostgreSQL never had more than ' + (metrics['Peak database connections'] ?? 0) + ' busy connections. The shop met the page deadline for at least 95% of shoppers while both merchants saw their new prices.'];
 	if (tools(board, 'cache').length)
 		notes.push('Redis did not change much: the sale spreads shoppers across 1,600 products, so most lookups miss. Removing it saves $5/hr.');
 	return notes.join(' ');
@@ -269,7 +295,7 @@ function coachCatalog({ board, metrics }: GuideContext): StoryPage[] | undefined
 	return [{
 		title: 'Not quite: PostgreSQL is still the bottleneck',
 		paragraphs: [
-			'PostgreSQL is still at 1×, so lookups queue up in front of it just like in the first rehearsal.',
+			'PostgreSQL is still at 1×, so lookups queue up in front of it just like in the first measurement.',
 			'Open PostgreSQL and raise Capacity to 2×.',
 		],
 		action: backToBoard,
@@ -317,30 +343,35 @@ function coachPool({ board, metrics }: GuideContext): StoryPage[] | undefined {
 	}];
 }
 
-function coachGuestbook({ board }: GuideContext): StoryPage[] | undefined {
+function coachGuestbook({ board, metrics }: GuideContext): StoryPage[] | undefined {
 	const bound = apps(board).some(node => hasSqliteFile(node) && node.settings.destination === 'Embedded SQLite');
 	const servers = databaseServers(board).length;
+	if (!bound && metrics['Matching records read back'] === 1 && metrics['Write acknowledgements delivered'] === 1) return [{
+		title: 'Jo’s note came back',
+		paragraphs: ['The tablet got a confirmation and the lookup returned Jo’s tip. Check [[Separate database servers]]. The inn still pays for a second machine. Can we keep both checks passing without it?'],
+		action: backToBoard,
+	}];
 	if (!bound && !servers) return [{
 		title: 'Not quite: the notes had nowhere to go',
 		paragraphs: [
-			'PostgreSQL is gone, but Node.js was still sending notes to it, so nothing was saved.',
-			'Add SQLite to Node.js, then set its Storage binding to Embedded SQLite so notes go to the local file.',
+			'The separate server is gone and Node.js has no working local database.',
+			'Add SQLite to Node.js, then set its Database backend to Embedded SQLite so notes go to the local file.',
 		],
 		action: backToBoard,
 	}];
 	if (!bound) return [{
-		title: 'Not quite: still two machines',
+		title: 'Check the path to storage',
 		paragraphs: [
-			'Node.js still saves every note on the separate PostgreSQL server. The goal is a guestbook that runs on one host.',
-			'Add SQLite to Node.js and point its Storage binding at the local file.',
+			'Check the route from the tablet to Node.js. Jo needs a working path to the app and a database on that same machine.',
+			'Add SQLite to Node.js and point its Database backend at the local file.',
 		],
 		action: backToBoard,
 	}];
 	if (servers) return [{
-		title: 'Not quite: PostgreSQL is still running',
+		title: 'A separate server is still running',
 		paragraphs: [
 			'Node.js now writes to SQLite, but the separate database server is still on the board and on the bill.',
-			'Nothing uses it any more. Open PostgreSQL and choose Remove equipment.',
+			'Open the separate database server and choose Remove equipment.',
 		],
 		action: backToBoard,
 	}];
@@ -348,37 +379,55 @@ function coachGuestbook({ board }: GuideContext): StoryPage[] | undefined {
 
 const connectionStory: StoryPage[] = [
 	{
-		title: 'The flash sale',
+		title: 'A notification at noon',
 		paragraphs: [
-			'The launch went smoothly. Now marketing wants a flash sale: at noon, a push notification offers 20% off everything.',
-			'Shoppers tap it in the same second and browse all over the catalog. The sale budget is tight: at most $' + flashBudget + '/hr.',
+			'Orbit Supply’s launch is over. Maya is still watching the price of that telescope. At noon the shop will send a discount alert to everyone following a product.',
+			'The catalog handled launch day with PostgreSQL at 2×. That database is already on your board. This time shoppers will tap their alerts together.',
 		],
-		action: 'What could go wrong?',
+		action: 'Next',
 	},
 	{
-		title: 'Database connections',
+		title: 'Twenty shoppers tap at once',
 		paragraphs: [
-			'Before it can run a query, the app needs an open connection to PostgreSQL. Each connection is a whole PostgreSQL process. A few busy ones run at full speed, but past roughly two per CPU core they fight over the same CPU and every query slows down.',
-			'Node.js keeps its own pool, 10 connections per process, so 20 at 2×. Normally only a couple are busy. When the noon rush piles up queries, Node.js puts all 20 to work at once.',
+			'Every alert opens a product page. To look up its price, Node.js borrows a [[connection]], a channel to PostgreSQL. It returns the connection when the query finishes. A set of reusable connections is a [[pool]].',
+			'This shop runs two copies of the app with ten connections each. During the rush, up to twenty queries can run together. That overlap is called [[concurrency]].',
 		],
-		lists: [
-			{
-				heading: 'PgBouncer',
-				tone: 'good',
-				items: [
-					'A small proxy between your app and PostgreSQL that keeps a shared pool of server connections',
-					'Queries borrow a connection, run, and hand it back. Extra callers wait briefly in line instead of piling onto PostgreSQL',
-					'You choose how many connections reach the database, independent of how many callers there are',
-				],
-			},
-			{
-				heading: 'Other choices',
-				tone: 'bad',
-				items: [
-					'A bigger PostgreSQL rides out the rush, but costs $12/hr a step',
-					'Redis will not help much: the sale spreads shoppers across 1,600 products',
-				],
-			},
+		action: 'Next',
+	},
+	{
+		title: 'Your targets',
+		paragraphs: [
+			'Return at least 95% of product pages within 200 ms. Both merchants must see their new prices after saving. The shop can spend up to $50/hr.',
+			'The database has only so much processing power. Could Maya get her page sooner if some queries waited their turn?',
+		],
+		action: 'See an example',
+	},
+	{
+		title: 'Twenty lookups, two possible limits',
+		paragraphs: ['Imagine both copies of the app sharing one pool. Here is where the first twenty lookups would start.'],
+		example: {
+			headers: ['Pool limit', 'At PostgreSQL', 'Waiting'],
+			rows: [['20', '20', '0'], ['10', '10', '10']],
+			decision: 'A low limit can leave the database idle. A high one can make queries compete for processing time and slow them all down. Measure the direct route first. How many pages arrive on time?',
+		},
+		action: 'Try the direct route',
+	},
+];
+
+const sharedPoolLesson: StoryPage[] = [
+	{
+		title: 'Where should Maya wait?',
+		paragraphs: [
+			'With the direct route, both apps can send all twenty lookups to PostgreSQL at once. Another step up in database size costs $12/hr, taking the $40/hr setup over budget.',
+			'For $3/hr, [[PgBouncer]] can sit between Node.js and PostgreSQL and share one pool across both apps. Here each lookup borrows a connection for one unit of work, a [[transaction]]. The next shopper can use it as soon as that work finishes.',
+		],
+		action: 'Next',
+	},
+	{
+		title: 'Two ways to limit waiting',
+		paragraphs: [
+			'[[Server connections]] limits how many lookups can use PostgreSQL at once. Start at 20 to see what adding PgBouncer alone changes.',
+			'[[Wait timeout]] sets how long a lookup may wait for a connection. A short timeout frees callers sooner but can return an error. Leave it unchanged so we can isolate the effect of pool size. A late page still misses the 200 ms target.',
 		],
 		action: 'Add PgBouncer',
 	},
@@ -388,232 +437,115 @@ const poolLesson: StoryPage[] = [
 	{
 		title: 'Twenty was too many',
 		paragraphs: [
-			'PgBouncer starts with 20 server connections, its default. That is exactly as many as Node.js opened on its own, so in the rush all 20 were busy and PostgreSQL slowed down just the same.',
-			'PostgreSQL at 2× runs about 10 busy connections at full speed. Fewer connections means a short line in PgBouncer, but every query finishes quickly, so the line clears in well under a second.',
+			'With the default limit of 20, PgBouncer can pass along just as many queries as the two apps could send directly. The same crowd can still slow down PostgreSQL.',
+			'PostgreSQL at 2× runs about 10 busy connections at full speed. Try a limit of 10 and compare the share of pages that arrive on time. A short wait in PgBouncer can save Maya a longer wait in PostgreSQL.',
 		],
 		action: 'Size the pool',
 	},
 ];
 
-// Midnight Drop (Junior): connection limits on a spread-out sale, then a cache for concentrated demand.
-const midnightBudget = 65;
-const doorbusterBudget = 70;
-/** PostgreSQL's plan on the Midnight Drop board, and the busy connections it runs well per capacity level. */
-const planConnections = 30;
+// Catalog launch uses the simulated database’s efficient concurrency per size step.
 const efficientPerLevel = 5;
-const pools = (board: Installation) => tools(board, 'pool');
-const caches = (board: Installation) => tools(board, 'cache');
-const appsThroughPool = (board: Installation) =>
-	tools(board, 'app').every(app => pools(board).some(pool => linked(board, app, pool)));
-const directApp = (board: Installation) =>
-	tools(board, 'app').find(app => databases(board).some(db => linked(board, app, db)));
-const poolReachesDatabase = (board: Installation) =>
-	pools(board).some(pool => databases(board).some(db => linked(board, pool, db)));
 const serverConnections = (pool: Installed) => Number(pool.settings.connections ?? '20');
-const appConnections = (board: Installation) => tools(board, 'app').reduce((sum, app) => sum + 10 * app.level, 0);
+const directApp = (board: Installation) => tools(board, 'app').find(app => databases(board).some(db => linked(board, app, db)));
 
-const midnightRehearsal: StoryPage = {
-	title: 'Rehearse midnight',
-	paragraphs: [
-		'Measure replays a recording of last year’s sale: a quiet evening, then the notification lands at midnight and everyone taps it in the same second.',
-		'Watch PostgreSQL while it runs. A database can be fast enough on average and still fall over in one bad second.',
-	],
-	action: 'Run the rehearsal',
-};
-
-const connectionStorm: StoryPage[] = [
+const primaryOpening: StoryPage[] = [
 	{
-		title: 'PostgreSQL said no',
+		title: 'Your first launch',
 		paragraphs: [
-			'PostgreSQL refused connections, and shoppers got errors instead of pages. The servers were not even close to full a second earlier.',
-			'Each Node.js process keeps its own pool of database connections, 10 by default, and opens more whenever queries pile up. Two servers at 2× are four processes, so up to 40 connections. Lumen’s PostgreSQL plan accepts ' + planConnections + '.',
-			'The midnight rush queued a few queries for a moment. Every app opened more connections to catch up. Each busy connection is a whole PostgreSQL process competing for the same CPU, so every query got slower, more queued, and the apps opened even more. Then PostgreSQL hit its limit and started saying no.',
+			'You’re a backend engineer at Orbit Supply, an online shop for stargazers. Maya opens a telescope page to check the price before this weekend’s meteor shower.',
+			'The shop runs its app on the web server using [[Node.js]]. When Maya opens the page, the app asks a separate database server running [[PostgreSQL]] for the latest price.',
 		],
-		action: 'What are my options?',
+		action: 'Next',
 	},
 	{
-		title: 'Your options',
-		paragraphs: ['The problem is not how many servers you run, but how many connections reach the database.'],
-		lists: [
-			{
-				heading: 'PgBouncer',
-				tone: 'good',
-				items: [
-					'A small proxy that keeps a few PostgreSQL connections open and lends one to each query',
-					'Extra queries wait a moment in PgBouncer’s line instead of opening more connections',
-					'PostgreSQL stays at a handful of busy connections, the number it runs fastest',
-				],
-			},
-			{
-				heading: 'Tempting, but',
-				tone: 'bad',
-				items: [
-					'Raising max_connections stops the refusals, but 40 busy processes still slow every query',
-					'A bigger PostgreSQL works, at $12/hr a step, which blows the budget',
-					'Redis helps only when shoppers repeat pages. They are spread across 6,000 products tonight',
-				],
-			},
-		],
-		action: 'Add PgBouncer',
+		title: 'Which price does Maya see?',
+		paragraphs: ['Each product has a unique number, its [[primary key]]. Node.js sends a question, called a [[query]], in the database language [[SQL]]. Here it asks for the price in the row with ID 42.'],
+		code: {
+			caption: 'Example product row and SQL lookup',
+			text: 'id: 42, price: 89\n\nSELECT price FROM products\nWHERE id = 42',
+			takeaway: 'SELECT says which field to return. WHERE picks the matching product. Maya sees $89. When a merchant changes the price, the same lookup should return the new amount.',
+		},
+		action: 'Next',
 	},
-];
-
-const doorbusterStory: StoryPage[] = [
 	{
-		title: 'Doorbusters',
+		title: 'The whole catalog goes on sale',
 		paragraphs: [
-			'Midnight went smoothly. At 6 a.m. Lumen releases twelve doorbuster deals: a tent, a stove, a jacket and nine more, each at half price while stock lasts.',
-			'Nearly every shopper opens one of those twelve pages, and twice as many people show up as at midnight.',
+			'Tomorrow the shop will promote all 1,600 products. Merchants will still be adjusting prices as shoppers arrive.',
+			'One lookup is quick. But if the app sends lookups faster than PostgreSQL answers them, Maya has to wait behind other shoppers. That line of unfinished work is a [[queue]].',
 		],
-		action: 'Rehearse the morning',
+		action: 'Next',
+	},
+	{
+		title: 'Your targets',
+		paragraphs: [
+			'Return at least 95% of pages within 200 ms for $52/hr or less.',
+			'Both merchants must see their own new price immediately after saving it. This is [[read-your-writes consistency]].',
+		],
+		action: 'See an example',
+	},
+	{
+		title: "How a queue grows in one second",
+		paragraphs: [],
+		about: { title: 'About PostgreSQL', paragraphs: ['Node.js sends SQL queries to PostgreSQL over a connection. A product page needs one lookup here. More database capacity can reduce queueing even when the work per lookup stays the same.'] },
+		example: {
+			headers: ["Queries received", "Queries completed", "Still waiting or running"],
+			rows: [
+				["100", "40", "60"],
+				["100", "100", "0"],
+			],
+			decision: "Start with an empty system. If another 100 arrive each second, which database keeps up? The number of queries completed per second is [[throughput]]. The time Maya waits for her page is [[latency]]. Even a fast query can spend most of its time waiting.",
+		},
+		action: 'Take a look',
 	},
 ];
 
-const cacheOrPool: StoryPage[] = [
+const embeddedOpening: StoryPage[] = [
 	{
-		title: 'PgBouncer’s line is too long',
+		title: 'A note for the next guest',
 		paragraphs: [
-			'No connections were refused this time. PgBouncer kept PostgreSQL at 10 busy connections, just as at midnight.',
-			'But around 200 page views a second reach for PostgreSQL, and at 2× it answers about 120. Queries wait in PgBouncer’s line, and the line only grows. Pooling shares connections; it cannot make the database answer more.',
+			'You maintain the Driftwood Inn’s digital guestbook. Guests use a tablet in the lobby to pass along tips to the next person staying in their room.',
+			'Jo is checking out of room 7. She taps Save on a tip for early risers. “Try the bakery. It opens at five!”',
 		],
-		action: 'What now?',
+		action: 'Next',
 	},
 	{
-		title: 'Same pages, again and again',
+		title: 'Where does the tip go?',
+		paragraphs: ['The tablet sends Jo’s note to the inn’s app server. Node.js gives the note a unique ID and sends it across the network to a separate PostgreSQL server.'],
+		code: {
+			caption: 'Example guestbook row',
+			text: 'note_id: 1\nroom: 7\nmessage: "Try the bakery. It opens at five!"',
+			takeaway: 'The room tells the app which tips to show. The [[primary key]], note_id, identifies one exact note even when room 7 has several.',
+		},
+		action: 'Next',
+	},
+	{
+		title: 'A server for a few notes?',
 		paragraphs: [
-			'This morning almost everyone wants the same twelve pages. That is exactly what a cache is for.',
+			'The inn used the same design as its busy booking site. There, several app servers need to share one database.',
+			'The guestbook has one tablet and only a few notes a day. The owner wants to stop paying for a separate database server. Can the app server handle both jobs?',
 		],
-		lists: [
-			{
-				heading: 'Redis, cache-aside',
-				tone: 'good',
-				items: [
-					'Node.js checks Redis first. Twelve pages fit easily, so nearly every check is a hit',
-					'A hit never borrows a database connection, so PgBouncer’s line disappears',
-					'On a miss Node.js still asks PostgreSQL through PgBouncer and saves the page in Redis',
-				],
-			},
-			{
-				heading: 'Why not at midnight?',
-				tone: 'bad',
-				items: [
-					'With 6,000 products, Redis rarely held the page someone wanted',
-					'Caching wins when demand is concentrated. Pooling manages whatever still reaches the database',
-				],
-			},
+		action: 'Next',
+	},
+	{
+		title: 'Your targets',
+		paragraphs: [
+			'Jo should see a save confirmation, called a [[write acknowledgement]]. Then the test asks for that note by ID and checks that the text matches.',
+			'Get both checks to pass with zero separate database servers. First, measure the current setup to see which target it misses.',
 		],
-		action: 'Add Redis',
+		example: {
+			headers: ['Check', 'What Jo sees'],
+			rows: [['Write acknowledgement', '“Saved”'], ['Readback', 'The bakery tip']],
+			decision: 'Getting “Saved” is only the first check. Can Jo open the note again?',
+		},
+		action: 'Take a look',
 	},
 ];
-
-function coachMidnight({ board, metrics }: GuideContext): StoryPage[] | undefined {
-	const timely = metrics['Timely reads (%)'] ?? 0;
-	const lease = metrics['Installed lease ($/hr)'] ?? 0;
-	const refused = metrics['Refused connections'] ?? 0;
-	const pool = pools(board)[0];
-	const database = databases(board)[0];
-	if (caches(board).length && !appsReachDatabase(board)) return redisCannotFetch;
-	if (timely >= 95 && lease > midnightBudget) return [{
-		title: 'Not quite: over budget',
-		paragraphs: [
-			'Pages were fast, but the bill came to $' + lease + '/hr and the limit is $' + midnightBudget + '/hr.',
-			database && database.level > 2
-				? 'A bigger PostgreSQL has enough headroom that the rush never piles up, but each step costs $12/hr. PgBouncer gets the same result for $3/hr by keeping the connection count where PostgreSQL is fastest.'
-				: 'Remove anything that is not pulling its weight. With shoppers spread across 6,000 products, Redis rarely has the page.',
-		],
-		action: backToBoard,
-	}];
-	if (timely >= 95) return;
-	if (pool && directApp(board)) return [{
-		title: 'Not quite: one Node.js still goes around PgBouncer',
-		paragraphs: [
-			directApp(board)!.label + ' is still cabled straight to PostgreSQL, so it opens its own connections on top of PgBouncer’s.',
-			'Disconnect every Node.js → PostgreSQL cable so all queries share PgBouncer’s connections.',
-		],
-		action: backToBoard,
-	}];
-	if (pool && (!appsThroughPool(board) || !poolReachesDatabase(board))) return [{
-		title: 'Not quite: PgBouncer is not in the path yet',
-		paragraphs: ['Connect both Node.js servers to PgBouncer, and PgBouncer to PostgreSQL.'],
-		action: backToBoard,
-	}];
-	if (pool && database && serverConnections(pool) > efficientPerLevel * database.level) return [{
-		title: 'Not quite: PgBouncer let too many through',
-		paragraphs: [
-			'PgBouncer opens up to ' + serverConnections(pool) + ' server connections, its default. During the rush all of them were busy at once, and PostgreSQL slowed down just as before.',
-			'A database runs fastest with only a few busy connections, roughly two per CPU core. PostgreSQL at ' + database.level + '× handles about ' + efficientPerLevel * database.level + '. Open PgBouncer and set Server connections to ' + efficientPerLevel * database.level + '. Extra queries wait a moment in line, and that line clears quickly because every query runs at full speed.',
-		],
-		action: backToBoard,
-	}];
-	if (!pool && database && Number(database.settings.maxConnections ?? '100') > planConnections) return [{
-		title: 'Not quite: no refusals, still slow',
-		paragraphs: [
-			'With a higher max_connections PostgreSQL accepted every connection. ' + (metrics['Peak database connections'] ?? appConnections(board)) + ' were open during the rush, and each busy one is another process fighting for the same CPU, so every query crawled.',
-			'The limit was protecting the database. Instead of letting more connections in, send fewer: put PgBouncer between Node.js and PostgreSQL.',
-		],
-		action: backToBoard,
-	}];
-	if (!pool && caches(board).length) return [{
-		title: 'Not quite: Redis rarely had the page',
-		paragraphs: [
-			'Shoppers spread across 6,000 products, so Redis almost never held the page they wanted. Nearly every view still went to PostgreSQL, and PostgreSQL still refused ' + refused + ' connections.',
-			'This is a connection problem, not a repeated-read problem. Add PgBouncer between Node.js and PostgreSQL. You can remove Redis to save its $5/hr.',
-		],
-		action: backToBoard,
-	}];
-	if (!pool) return [{
-		title: 'Not quite: PostgreSQL refused ' + refused + ' connections',
-		paragraphs: [
-			'The two Node.js servers can open up to ' + appConnections(board) + ' connections between them, and Lumen’s PostgreSQL plan accepts ' + planConnections + '. In the rush they opened every one they could.',
-			'Put PgBouncer between Node.js and PostgreSQL so only a few connections ever reach the database.',
-		],
-		action: backToBoard,
-	}];
-}
-
-function debriefMidnight({ board, metrics }: GuideContext): string | undefined {
-	const notes = ['PostgreSQL never had more than ' + (metrics['Peak database connections'] ?? 0) + ' connections open, against ' + appConnections(board) + ' the apps would have opened on their own.'];
-	if (caches(board).length) notes.push('Redis barely helped: spread-out traffic needs its connections managed, not cached.');
-	return notes.join(' ');
-}
-
-function coachDoorbusters({ board, metrics }: GuideContext): StoryPage[] | undefined {
-	const timely = metrics['Timely reads (%)'] ?? 0;
-	const lease = metrics['Installed lease ($/hr)'] ?? 0;
-	const cache = caches(board)[0];
-	if (cache && !appsReachDatabase(board)) return redisCannotFetch;
-	if (timely >= 95 && lease > doorbusterBudget) return [{
-		title: 'Not quite: over budget',
-		paragraphs: [
-			'Pages were fast, but the bill came to $' + lease + '/hr and the limit is $' + doorbusterBudget + '/hr.',
-			'A bigger PostgreSQL answers more queries, at $12/hr a step. These shoppers keep asking for the same twelve pages, and Redis can answer those for $5/hr.',
-		],
-		action: backToBoard,
-	}];
-	if (timely >= 95) return;
-	const skipping = tools(board, 'app').find(app => !caches(board).some(c => linked(board, app, c)));
-	if (cache && skipping) return [{
-		title: 'Not quite: one Node.js skips Redis',
-		paragraphs: [
-			skipping.label + ' is not connected to Redis, so its half of the shoppers still queue for PostgreSQL.',
-			'Connect every Node.js server to Redis.',
-		],
-		action: backToBoard,
-	}];
-	if (!cache) return cacheOrPool.slice(0, 1).map(page => ({ ...page, title: 'Not quite: ' + page.title, action: backToBoard }));
-}
-
-function debriefDoorbusters({ board }: GuideContext): string | undefined {
-	return pools(board).length
-		? 'Redis answered the repeated pages, so only its rare misses borrowed a PgBouncer connection. Redis alone would carry this morning, but at midnight it was PgBouncer that kept PostgreSQL alive. Real sites usually run both.'
-		: 'You removed PgBouncer and Redis carried the morning on its own, because hits never touch PostgreSQL. On a spread-out night like midnight, the misses would flood the database again.';
-}
-
-const midnightLesson = [midnightRehearsal, ...connectionStorm];
 
 export const guidedScripts: Readonly<Record<string, GuidedScript>> = {
+	...replicasScripts, ...linksScripts, ...feedsScripts,
 	...festivalScripts,
-	...dispatchScripts,
+	...publishingScripts, ...dispatchScripts, ...fulfillmentScripts,
 	...marketScripts,
 	...outageScripts,
 	...onCallScripts,
@@ -621,18 +553,10 @@ export const guidedScripts: Readonly<Record<string, GuidedScript>> = {
 	...videoScripts,
 	...renderFarmScripts,
 	'primary-capacity': {
-		opening: [
-			{
-				title: 'Orbit Supply',
-				paragraphs: [
-					'You are the new backend engineer at Orbit Supply, an online shop for space gear.',
-					'Tomorrow is the big storewide launch. All 1,600 products go on sale at once, and merchants will be adjusting prices all day. Each merchant needs to see their change as soon as it is saved.',
-					'The shop runs a classic setup: a Node.js web server that builds product pages, and a PostgreSQL database that stores the products and prices. Every page view is one lookup in PostgreSQL.',
-				],
-				action: 'Take a look',
-			},
-		],
-		lesson: [rehearsalPage, ...bottleneckLesson],
+		guideInspector: true,
+		opening: primaryOpening,
+		explainSuccess: true,
+		lesson: [...primaryOpening, rehearsalPage, ...bottleneckLesson],
 		complete: 'The catalog is ready for launch. Select Next goal in the result to prepare for the flash sale.',
 		coach: coachCatalog,
 		debrief: debriefCatalog,
@@ -646,7 +570,7 @@ export const guidedScripts: Readonly<Record<string, GuidedScript>> = {
 			},
 			{
 				id: 'rehearse',
-				title: 'Rehearse the launch',
+				title: 'Measure the launch',
 				detail: 'Select Measure to replay launch traffic against the shop as it is. Shoppers need their page within 200 ms.',
 				done: measured('Timely reads (%)'),
 				cue: { kind: 'measure' },
@@ -662,7 +586,7 @@ export const guidedScripts: Readonly<Record<string, GuidedScript>> = {
 			},
 			{
 				id: 'measure',
-				title: 'Rehearse again',
+				title: 'Measure again',
 				detail: 'Select Measure. 95% of shoppers need their page within 200 ms, and the bill must stay at or under $52/hr.',
 				done: context => context.passed,
 				cue: { kind: 'measure' },
@@ -670,14 +594,22 @@ export const guidedScripts: Readonly<Record<string, GuidedScript>> = {
 		],
 	},
 	'connection-pool': {
+		guideInspector: true,
 		opening: connectionStory,
-		lesson: [...connectionStory, ...poolLesson],
+		lesson: [...connectionStory, ...sharedPoolLesson, ...poolLesson],
 		complete: 'The flash sale holds up at noon. Head back to Scenarios for your next job.',
 		coach: coachPool,
 		debrief: debriefPool,
 		objectives: [
 			{
+				id: 'baseline', title: 'Measure the direct path',
+				detail: 'Select [[Measure]] before adding a pool. See how many pages arrive on time during the burst.',
+				cue: { kind: 'measure' },
+				done: c => c.passed || !!c.measured || tools(c.board, 'pool').length > 0,
+			},
+			{
 				id: 'add-pool',
+				intro: sharedPoolLesson,
 				title: 'Add PgBouncer',
 				detail: 'Open Build and place PgBouncer on the floor. It will sit between Node.js and PostgreSQL.',
 				done: ({ board }) => tools(board, 'pool').length > 0,
@@ -702,13 +634,13 @@ export const guidedScripts: Readonly<Record<string, GuidedScript>> = {
 				title: 'Remove the direct cable',
 				detail: 'Open Node.js and disconnect Node.js → PostgreSQL. Every query should borrow a pooled connection instead.',
 				done: ({ board }) => !tools(board, 'app').some(app => databases(board).some(db => linked(board, app, db))),
-				cue: { kind: 'inspect', station: board => tools(board, 'app')[0], point: 'connections' },
+				cue: { kind: 'inspect', station: board => tools(board, 'app')[0], point: 'disconnect:primary' },
 			},
 			{
 				id: 'first-burst',
-				title: 'Rehearse the flash sale',
+				title: 'Measure the flash sale',
 				detail: 'Select Measure. PgBouncer starts with its default 20 server connections. Watch PostgreSQL’s connections while the noon rush plays.',
-				done: measured('Timely reads (%)'),
+				done: c => c.passed || (!!c.measured && tools(c.measured,'pool').length > 0),
 				cue: { kind: 'measure' },
 			},
 			{
@@ -721,7 +653,7 @@ export const guidedScripts: Readonly<Record<string, GuidedScript>> = {
 			},
 			{
 				id: 'measure',
-				title: 'Rehearse again',
+				title: 'Measure again',
 				detail: 'Select Measure. 95% of pages within 200 ms, both merchant edits visible, and at most $' + flashBudget + '/hr.',
 				done: context => context.passed,
 				cue: { kind: 'measure' },
@@ -729,20 +661,12 @@ export const guidedScripts: Readonly<Record<string, GuidedScript>> = {
 		],
 	},
 	'embedded-store': {
-		opening: [
-			{
-				title: 'The Driftwood Inn',
-				paragraphs: [
-					'You just joined the two-person IT team at the Driftwood Inn, a twelve-room hotel by the sea.',
-					'The owner wants a digital guestbook. Guests sign in on the lobby tablet and leave a note for whoever stays in their room next. Nothing fancy.',
-					'You built the first version the way you learned in school: one web server running Node.js, and one PostgreSQL database server to keep the notes.',
-				],
-				action: 'Take a look',
-			},
-		],
-		lesson: sqliteLesson,
+		guideInspector: true,
+		opening: embeddedOpening,
+		lesson: [...embeddedOpening, ...sqliteLesson],
 		complete: 'The guestbook runs on one host. Head back to Scenarios for your next job.',
 		coach: coachGuestbook,
+		debrief: () => 'The guest received a write acknowledgement and the next read returned the same note. SQLite keeps that data on the app host, so the inn can retire the database server. If the inn adds another app host, it will need a way for both hosts to access the same notes.',
 		objectives: [
 			{
 				id: 'look',
@@ -752,9 +676,15 @@ export const guidedScripts: Readonly<Record<string, GuidedScript>> = {
 				cue: { kind: 'look' },
 			},
 			{
+				id: 'baseline', title: 'Test the lobby tablet',
+				detail: 'Select [[Measure]]. Did the note survive? Check how many separate database servers the inn still pays for.',
+				cue: { kind: 'measure' },
+				done: c => c.passed || !!c.measured || apps(c.board).some(hasSqliteFile),
+			},
+			{
 				id: 'add-sqlite',
 				title: 'Add SQLite',
-				detail: 'Open Build and add SQLite to the Node.js server. It is free: just a file on the same machine.',
+				detail: 'Open [[Build]] and add [[SQLite]] to Node.js. The file lives on the app server at no extra lease cost.',
 				done: ({ board }) => apps(board).some(hasSqliteFile),
 				cue: { kind: 'build', tool: 'sqlite' },
 				intro: sqliteLesson,
@@ -762,129 +692,21 @@ export const guidedScripts: Readonly<Record<string, GuidedScript>> = {
 			{
 				id: 'bind-sqlite',
 				title: 'Use the local file',
-				detail: 'Open Node.js and set Storage binding to Embedded SQLite, so notes go to the file instead of the network.',
+				detail: 'Open Node.js and set [[Database backend]] to [[Embedded SQLite]] so it uses the local file.',
 				done: ({ board }) => apps(board).some(node => hasSqliteFile(node) && node.settings.destination === 'Embedded SQLite'),
 				cue: { kind: 'inspect', station: board => apps(board).find(hasSqliteFile) ?? apps(board)[0], point: 'policy:destination' },
 			},
 			{
 				id: 'remove-postgres',
-				title: 'Retire PostgreSQL',
-				detail: 'Nothing uses the database server now. Open PostgreSQL and choose Remove equipment.',
+				title: 'Retire the database server',
+				detail: 'The app now uses its own file. Open the separate database server and choose [[Remove equipment]].',
 				done: ({ board }) => databaseServers(board).length === 0,
 				cue: { kind: 'inspect', station: board => databaseServers(board)[0], point: 'remove' },
 			},
 			{
 				id: 'measure',
 				title: 'Test the guestbook',
-				detail: 'Select Measure. A guest’s note should save and read back with no database server running.',
-				done: context => context.passed,
-				cue: { kind: 'measure' },
-			},
-		],
-	},
-	'wide-surge': {
-		opening: [
-			{
-				title: 'Lumen Outfitters',
-				paragraphs: [
-					'You joined the platform team at Lumen Outfitters, an outdoor store, two weeks before its biggest night of the year.',
-					'At midnight all 6,000 products go on sale and a notification goes out to every customer. Shoppers browse everywhere at once: tents, boots, stoves, socks. Merchants will be adjusting prices all night.',
-					'Last year the team scaled out to two Node.js servers, both reading PostgreSQL directly. Nobody has looked at the database since.',
-				],
-				action: 'Take a look',
-			},
-		],
-		lesson: midnightLesson,
-		complete: 'Midnight is covered. Select Next goal in the result to prepare for the doorbusters.',
-		coach: coachMidnight,
-		debrief: debriefMidnight,
-		objectives: [
-			{
-				id: 'look',
-				title: 'Look around',
-				detail: 'Drag to pan and scroll to zoom. Both Node.js servers send their queries straight to PostgreSQL.',
-				done: context => context.looked,
-				cue: { kind: 'look' },
-			},
-			{
-				id: 'rehearse',
-				title: 'Rehearse midnight',
-				detail: 'Select Measure to replay last year’s sale against the board as it is.',
-				done: measured('Timely reads (%)'),
-				cue: { kind: 'measure' },
-				intro: [midnightRehearsal],
-			},
-			{
-				id: 'add-pool',
-				title: 'Add PgBouncer',
-				detail: 'Open Build and place PgBouncer. It will sit between Node.js and PostgreSQL.',
-				done: ({ board }) => pools(board).length > 0,
-				cue: { kind: 'build', tool: 'pool' },
-				intro: connectionStorm,
-			},
-			{
-				id: 'pool-to-database',
-				title: 'Connect PgBouncer to PostgreSQL',
-				detail: 'Open PgBouncer and connect its output to PostgreSQL. These are the only connections PostgreSQL will see.',
-				done: ({ board }) => poolReachesDatabase(board),
-				cue: { kind: 'inspect', station: board => pools(board)[0], point: 'destination' },
-			},
-			{
-				id: 'apps-to-pool',
-				title: 'Send both apps through PgBouncer',
-				detail: 'Open each Node.js server and connect its output to PgBouncer.',
-				done: ({ board }) => pools(board).length > 0 && appsThroughPool(board),
-				cue: { kind: 'inspect', station: board => tools(board, 'app').find(app => !pools(board).some(pool => linked(board, app, pool))), point: 'destination' },
-			},
-			{
-				id: 'retire-direct',
-				title: 'Remove the direct cables',
-				detail: 'Disconnect each Node.js → PostgreSQL cable, so every query borrows one of PgBouncer’s connections.',
-				done: ({ board }) => !directApp(board),
-				cue: { kind: 'inspect', station: directApp, point: 'connections' },
-			},
-			{
-				id: 'measure',
-				title: 'Rehearse again',
-				detail: 'Select Measure. 95% of pages within 200 ms, both merchant edits visible, and at most $' + midnightBudget + '/hr.',
-				done: context => context.passed,
-				cue: { kind: 'measure' },
-			},
-		],
-	},
-	doorbusters: {
-		opening: doorbusterStory,
-		lesson: [...doorbusterStory, ...cacheOrPool],
-		complete: 'Lumen survived midnight and the doorbusters. Head back to Scenarios for your next job.',
-		coach: coachDoorbusters,
-		debrief: debriefDoorbusters,
-		objectives: [
-			{
-				id: 'rehearse',
-				title: 'Rehearse the morning',
-				detail: 'Select Measure. PgBouncer from last night is still in place.',
-				done: measured('Timely reads (%)'),
-				cue: { kind: 'measure' },
-			},
-			{
-				id: 'add-redis',
-				title: 'Add Redis',
-				detail: 'Open Build and place Redis.',
-				done: ({ board }) => caches(board).length > 0,
-				cue: { kind: 'build', tool: 'cache' },
-				intro: cacheOrPool,
-			},
-			{
-				id: 'apps-to-redis',
-				title: 'Connect both apps to Redis',
-				detail: 'Open each Node.js server and connect its output to Redis. Keep the PgBouncer cables: misses still need the database.',
-				done: ({ board }) => caches(board).length > 0 && tools(board, 'app').every(app => caches(board).some(c => linked(board, app, c))),
-				cue: { kind: 'inspect', station: board => tools(board, 'app').find(app => !caches(board).some(c => linked(board, app, c))), point: 'destination' },
-			},
-			{
-				id: 'measure',
-				title: 'Rehearse again',
-				detail: 'Select Measure. 95% of pages within 200 ms, both merchant edits visible, and at most $' + doorbusterBudget + '/hr.',
+				detail: 'Select [[Measure]]. Check for one confirmation, one matching note and zero separate database servers.',
 				done: context => context.passed,
 				cue: { kind: 'measure' },
 			},

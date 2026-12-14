@@ -1,3 +1,4 @@
+import { steps } from './machine-families.json';
 import type { Kind } from './topology';
 
 import { stackNames, type StackArt } from '../technologies';
@@ -16,6 +17,12 @@ export function stackLabel(label: string, art?: string) {
 	return label + ' · ' + stackNames[art];
 }
 
+const tierPitch: Partial<Record<StackArt, number>> = steps;
+
+export function stackRise(art: StackArt) {
+	return tierPitch[art] ?? 0;
+}
+
 export function stackTiers(art: StackArt) {
-	return ['nodejs', 'redis', 'postgresql', 'postgresql-replica', 'nginx', 'frr', 'mysql'].includes(art) ? 4 : 1;
+	return stackRise(art) ? 4 : 1;
 }

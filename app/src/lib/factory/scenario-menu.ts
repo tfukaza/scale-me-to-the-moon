@@ -83,11 +83,11 @@ const lessons: Record<string, ScenarioLesson> = {
 	clickstream: { difficulty: 'Staff', goals: clickProfiles.map(profile => ({ id: profile.id, label: profile.name, detail: 'Meet the redirect, reporting, and lease promises with the same pipeline.' })) },
 };
 
-/** Everyone taps the sale notification at midnight: the first second carries 40% more page views. */
-const midnightRush = { seconds: 1, multiplier: 1.4 };
+/** Three notification waves with room for the waiting queries to clear between them. */
+const midnightRush = { seconds: 1, multiplier: 1.34, offsets: [0, 11, 22] };
 const merchantOffers = new Set(['catalog', 'wide-surge', 'doorbusters']);
-/** Everyone books the moment classes open at 7 a.m.: the first second carries 40% more page views. */
-const bookingRush = { seconds: 1, multiplier: 1.4 };
+/** Opening and two waves of booking reminders. */
+const bookingRush = { seconds: 1, multiplier: 1.3, offsets: [0, 11, 22] };
 
 // Standalone contracts can use different terms from the demonstrations on Everything Floor.
 const factoryOffers: Offer[] = [
@@ -101,13 +101,13 @@ const factoryOffers: Offer[] = [
 		mix: 'Most riders check the shared status page.', peak: 117, hot: 0.93, keys: 180,
 		budget: 36, reward: 400, requireFreshReads: true },
 	{ id: 'wide-surge', number: '17', name: 'Midnight Drop', client: 'Lumen Outfitters',
-		description: 'At midnight 6,000 products go on sale and shoppers browse everywhere at once. Keep up with about 102 page views per second, and a rush at the stroke of midnight.',
+		description: 'At midnight 6,000 products go on sale and shoppers browse everywhere at once. Keep up with about 102 page views per second, with three waves of sale notifications.',
 		mix: 'Shoppers spread across 6,000 products, so few pages repeat.', peak: 102, hot: 0.02, keys: 6000,
-		budget: 65, reward: 420, rush: midnightRush },
+		budget: 65, reward: 420, rush: midnightRush, audience: 'shop' },
 	{ id: 'doorbusters', number: '18', name: 'Doorbusters', client: 'Lumen Outfitters',
 		description: 'Twelve doorbuster deals go live and nearly every shopper opens the same few pages. Keep up with about 200 page views per second.',
 		mix: 'Nearly every shopper opens one of twelve deal pages.', peak: 200, hot: 0.3, keys: 12,
-		budget: 70, reward: 480, rush: midnightRush },
+		budget: 70, reward: 480, rush: midnightRush, audience: 'shop' },
 ];
 
 /**

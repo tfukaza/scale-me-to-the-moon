@@ -60,6 +60,7 @@
 			offline: sim.offline,
 			done: sim.done,
 			queue: sim.backlog,
+			bufferFull: sim.bufferFull,
 			writing: sim.lastPrimaryCounts > 0 || sim.lastMirrorCounts > 0,
 			peak: sim.peakBacklog,
 			onTime: sim.onTime,
@@ -131,7 +132,7 @@
 			],
 		};
 		if (suite.passed) won = true;
-		suite = finishRun(suite) ?? suite;
+		suite = finishRun(suite, !suite.passed && passed > 0 ? 'goal' : undefined) ?? suite;
 		save();
 	}
 	function reset(random = false) {
@@ -353,7 +354,9 @@
 											size={19}
 										/>{/if}
 									<div>
-										<span class="diagram-machine">{#if item.art}<StackMachine art={item.art} {running} active={i === 2 ? snapshot.writing : snapshot.queue > 0 || snapshot.writing} width="calc(136 * var(--art-unit,1px))" />{:else}<img src="/machines/client.png" alt="" />{/if}</span>
+										<span class="diagram-machine"><StackMachine art={item.art} {running}
+											active={i === 2 ? snapshot.writing : snapshot.queue > 0 || snapshot.writing}
+											overloaded={i === 1 && snapshot.bufferFull} /></span>
 										<span class="diagram-badge"><MachineBadge kind={item.icon} art={item.art} /></span><b>{item.name}</b><small
 											class:down={i === 2 && snapshot.offline}
 										>
@@ -505,9 +508,6 @@
 	.stage .flow {
 		min-height: clamp(160px, 40vh, 480px);
 	}
-	.stage .flow img {
-		width: calc(136 * var(--art-unit,1px));
-	}
 
 	.streamgrid {
 		display: grid;
@@ -559,10 +559,6 @@
 		display: grid;
 		place-items: center;
 		gap: 3px;
-	}
-	.flow img {
-		width: calc(136 * var(--art-unit,1px));
-		image-rendering: pixelated;
 	}
 	.flow b {
 		font-size: 13px;

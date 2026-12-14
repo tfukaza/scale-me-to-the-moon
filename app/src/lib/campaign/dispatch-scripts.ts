@@ -1,4 +1,4 @@
-// Dispatch desk (New Grad): what a job queue is, then priority between job classes and ordering within an order.
+// Dispatch desk (New Grad): what a job queue is, then priority between job classes.
 // Written to the quality bar in docs/game/curriculum.md: story, look around, measure, twist with options, granular steps.
 import type { Installation } from './equipment';
 import type { GuideContext, GuidedScript, StoryPage } from './guided-scripts';
@@ -8,93 +8,147 @@ const queue = (board: Installation) => board.nodes.find(node => node.tool === 'q
 const setting = (board: Installation, key: string, fallback: string) => queue(board)?.settings[key] ?? fallback;
 const discipline = (board: Installation) => setting(board, 'discipline', 'Arrival order');
 const preferred = (board: Installation) => setting(board, 'preferred', 'None');
-const ordering = (board: Installation) => setting(board, 'ordering', 'Parallel');
+
 const measured = (metric: string) => (context: GuideContext) => context.metrics[metric] !== undefined;
 const urgentTarget = 7, routineTarget = 5, lease = 10;
 
 const opening: StoryPage[] = [
 	{
-		title: 'Comet Parcel',
+		title: 'The morning truck',
 		paragraphs: [
-			'You just joined Comet Parcel, a delivery depot on the edge of town, as its first backend engineer.',
-			'Every parcel that comes through the door gets scanned. Each scan starts a small job: print a routing label, update the tracking page, and tell the loading crew which van it goes on. Each job takes a worker about a second.',
-			'Most parcels are routine. Some are urgent: medicine, legal papers, same-day orders. The depot promises urgent parcels are handled within 2 seconds of their scan, and routine parcels within 6.',
+			'You’re a backend engineer at Comet Parcel, a delivery service. Each morning the depot loads an express truck first and a truck for routine deliveries later.',
+			'At the counter, a clerk scans each parcel. Before it can leave, the depot needs to print its label and update its tracking record.',
 		],
-		action: 'How does the system work?',
+		action: 'Next',
 	},
 	{
-		title: 'Why a queue?',
+		title: 'An urgent delivery',
 		paragraphs: [
-			'Scanners are fast and bursty. Twenty parcels can be scanned in a few seconds, but each job takes a worker a full second. If a scanner had to wait for its job to finish, the line at the door would grind to a halt.',
-			'So the depot puts a job queue in between. A scanner drops its job into the queue and moves on. Workers take jobs out of the queue one at a time, as fast as they can. When every worker is busy, jobs wait safely in line instead of being lost.',
+			'Today the night shift has left eight routine parcels on the counter. Just as the clerk finishes scanning them, the express parcels arrive. One holds Lina’s replacement passport.',
+			'If labels come out in scan order, the express team might have to wait for all eight routine labels. How can the depot keep both trucks moving?',
 		],
-		lists: [
-			{
-				heading: 'RabbitMQ: the queue',
-				items: [
-					'A message broker: a server whose whole job is to hold messages, here jobs, until someone takes them',
-					'Keeps jobs in a line and hands the next one to whichever worker is free',
-					'Holds on to a job until the worker confirms it is done, so a crash does not lose it',
-				],
-			},
-			{
-				heading: 'Celery: the workers',
-				items: [
-					'A Python library for running background jobs. Each Celery worker is a program that connects to RabbitMQ',
-					'A worker takes one job, runs the code for it, such as printing the label, then asks for the next',
-					'More workers means more jobs at once. The depot runs two, one job each, for $10/hr',
-				],
-			},
+		action: 'Next',
+	},
+	{
+		title: 'Can the clerk keep scanning?',
+		paragraphs: [
+			'Why are eight labels still waiting if the clerk has finished scanning? Scanning and printing are separate steps. The scanner could wait for each label to print. The clerk would know the job was done, but everyone in line would wait too.',
+			'Instead, the depot sends a short message with the parcel number and the work to do. Once the message is accepted, the clerk can scan the next parcel. Lina’s label might still be waiting.',
+		],
+		action: 'Next',
+	},
+	{
+		title: 'Where does the work wait?',
+		paragraphs: [
+			'Printing the label and updating tracking make up one [[task]], or job. A [[task queue]] holds messages describing jobs until someone can take them.',
+			'[[RabbitMQ]] is the depot’s [[message broker]]. It accepts those messages, keeps them in the queue and delivers them to programs that do the work.',
+		],
+		action: 'Next',
+	},
+	{
+		title: 'Who prints the label?',
+		paragraphs: [
+			'A [[worker]] is a program that runs jobs in the background. The depot runs two workers using [[Celery]], a Python tool for running tasks. Each worker connects to RabbitMQ and handles one parcel per second here.',
+			'The depot’s Node.js app is the [[producer]]. It sends RabbitMQ a message in the format Celery expects. The board starts where these messages arrive over Public fiber.',
+		],
+		action: 'Follow Lina’s scan',
+	},
+	{
+		title: 'How does the depot recognize an urgent parcel?',
+		paragraphs: ['The clerk scans the shipping service on the parcel. Node.js includes that service in the job message so the depot can tell the two groups apart.'],
+		code: {
+			caption: 'Example message · simplified',
+			text: 'task: prepare_parcel\nparcel_id: 42\nclass: urgent',
+			takeaway: 'The [[job class]] tells the depot which group parcel 42 belongs to. The depot still needs a rule for choosing which group goes next.',
+		},
+		action: 'Next',
+	},
+	{
+		title: 'One scan, one worker',
+		about: {
+			title: 'Could the depot use Redis?',
+			paragraphs: [
+				'Yes. Celery can also use [[Redis]] as its broker for short task messages. Both the app and the workers would connect to Redis instead. The depot already runs RabbitMQ, so you only need to decide how to share the workers.',
+			],
+		},
+		diagram: {
+			description: 'A job enters RabbitMQ over Public fiber. It waits while both Celery workers are busy. RabbitMQ delivers the job to just one available worker, either A or B.',
+			platforms: [
+				{ x: 0, y: 192, width: 128, height: 128 },
+				{ x: 176, y: 128, width: 128, height: 128 },
+				{ x: 352, y: 0, width: 128, height: 320 },
+			],
+			nodes: [
+				{ id: 'in', tool: 'fiber', label: 'Public fiber', x: 64, y: 256 },
+				{ id: 'queue', tool: 'queue', label: 'RabbitMQ', x: 240, y: 192 },
+				{ id: 'a', tool: 'worker', label: 'Celery A', x: 416, y: 64 },
+				{ id: 'b', tool: 'worker', label: 'Celery B', x: 416, y: 256 },
+			],
+			routes: [
+				{ label: 'Both busy', path: ['in', 'queue'] },
+				{ label: 'A free', path: ['queue', 'a'] },
+				{ label: 'B free', path: ['queue', 'b'] },
+			],
+		},
+		paragraphs: [
+			'Try freeing either worker. Lina’s job waits in RabbitMQ until it’s her turn. Just one worker takes it. The other can print a different label.',
+		],
+		action: 'Next',
+	},
+	{
+		title: 'Whose turn is it?',
+		paragraphs: ['The depot starts with [[first in, first out]] (FIFO). The oldest waiting job goes next. That’s easy to explain to customers when every parcel has the same deadline.'],
+		example: {
+			headers: ['Time', 'Two workers', 'Waiting'],
+			rows: [
+				['0 s', 'Start parcels 1 and 2', '6 routine'],
+				['1 s', 'Start parcels 3 and 4', '4 routine and 2 urgent'],
+			],
+			decision: 'Lina’s passport is one of the first two urgent parcels. How long before a worker can start her label?',
+		},
+		action: 'Next',
+	},
+	{
+		title: 'Two delivery promises',
+		paragraphs: [
+			'The depot measures time from each scan until the label and tracking record are ready. Finish at least [[7 of 10 urgent]] jobs within 2 seconds each.',
+			'Finish at least [[5 of 8 routine]] jobs within 6 seconds each. The two workers already cost the full $10/hr budget.',
 		],
 		action: 'Take a look',
 	},
 ];
 
 const rehearsal: StoryPage = {
-	title: 'Rehearse the morning rush',
+	title: 'Measure the morning rush',
 	paragraphs: [
-		'Measure replays a recording of a busy morning. The night delivery leaves 8 routine parcels waiting when the depot opens. Then, from the first second, urgent parcels start arriving: two every second, 10 in all.',
-		'Watch the RabbitMQ line and both Celery workers while it runs. At least 7 urgent parcels must be handled within 2 seconds, and at least 5 routine parcels within 6.',
+		'Eight routine jobs arrive at opening. Starting at 1 second, two urgent jobs arrive every second for five seconds.',
+		'Watch the waiting count at [[RabbitMQ]]. When both workers are busy, which parcels miss their truck under FIFO?',
 	],
-	action: 'Run the rehearsal',
+	action: backToBoard,
 };
 
 const stuckInLine: StoryPage[] = [
 	{
 		title: 'Urgent parcels stuck in line',
 		paragraphs: [
-			'Every routine parcel was on time, but not a single urgent one.',
-			'RabbitMQ hands out jobs in arrival order, first in, first out. The 8 routine jobs from the night delivery were already in line, so each urgent parcel waited behind all of them. Two workers clear two jobs a second, so the routine backlog alone took 4 seconds.',
+			'With two workers, the eight routine jobs take four seconds. Lina’s scan arrives at 1 second and her deadline is at 3 seconds. Neither worker can even start her label by then.',
+			'The queue lets the clerk keep scanning, but it can’t print labels any faster. A third worker would cost another $5/hr.',
 		],
-		action: 'What can I do?',
+		action: 'Next',
 	},
 	{
-		title: 'Your options',
-		paragraphs: ['Arrival order treats every job the same. The depot needs some jobs to jump the line.'],
-		lists: [
-			{
-				heading: 'Strict priority',
-				tone: 'good',
-				items: [
-					'Mark urgent as the preferred job class. Whenever a worker is free, it takes an urgent job if one is waiting',
-					'Urgent parcels no longer wait behind the routine backlog',
-					'RabbitMQ supports this with priority queues',
-				],
-			},
-			{
-				heading: 'The catch',
-				tone: 'bad',
-				items: [
-					'Routine jobs only run when no urgent job is waiting. If urgent parcels keep coming, routine ones can wait a long time',
-				],
-			},
-			{
-				heading: 'Not a fit this time',
-				items: [
-					'A third Celery worker would clear the line faster, but it costs $5/hr more and the depot’s budget is $10/hr',
-					'A separate queue just for urgent parcels works too, but you would have to decide how many workers each queue gets',
-				],
-			},
+		title: 'Who gets the next free worker?',
+		paragraphs: [
+			'The depot’s [[scheduling policy]] decides which waiting job goes next. You’ll edit the depot’s rules on the RabbitMQ panel. These are application choices, not built-in RabbitMQ settings.',
+			'[[Strict priority]] always picks the preferred group first. [[Weighted 2:1]] gives that group two turns, then the other group one, while both have jobs waiting.',
+		],
+		action: 'Next',
+	},
+	{
+		title: 'Give the first truck a chance',
+		paragraphs: [
+			'With [[None]] selected, neither group gets special treatment. Preferring [[Routine]] would keep the night shift’s head start. Preferring [[Urgent]] lets Lina jump ahead of waiting parcels.',
+			'Try Strict priority with Urgent first. The workers finish their current jobs before switching. How many routine parcels still make the second truck?',
 		],
 		action: 'Try strict priority',
 	},
@@ -102,36 +156,20 @@ const stuckInLine: StoryPage[] = [
 
 const starved: StoryPage[] = [
 	{
-		title: 'Routine parcels starved',
+		title: 'The second truck is short',
 		paragraphs: [
-			'Every urgent parcel was on time now. But only 2 routine parcels made their 6-second promise.',
-			'Urgent parcels arrived two a second, exactly as fast as two workers can handle them. With strict priority there was almost always an urgent job waiting, so the routine backlog barely moved. This is called starvation: one class of work never gets a turn.',
+			'Two urgent jobs arrive every second. That’s enough to keep both workers busy. With strict urgent priority, only the first two routine parcels meet their deadline.',
+			'This rush ends. If it continued forever, routine jobs could wait forever too. That risk is called [[starvation]].',
 		],
-		action: 'How do I share?',
+		action: 'Next',
 	},
 	{
-		title: 'Share the workers',
-		paragraphs: ['Both promises matter, so neither class can take every turn.'],
-		lists: [
-			{
-				heading: 'Weighted 2:1',
-				tone: 'good',
-				items: [
-					'When both kinds of job are waiting, urgent gets two turns, then routine gets one',
-					'Urgent still mostly jumps the line, and the routine backlog keeps moving',
-					'Weighted, or fair, scheduling is the usual answer when several kinds of work share workers',
-				],
-			},
-			{
-				heading: 'The catch',
-				tone: 'bad',
-				items: [
-					'Every third turn goes to a routine job, so a few urgent parcels wait a little longer than with strict priority',
-					'The ratio is a business choice. 2:1 fits these promises; other days might need 3:1',
-				],
-			},
+		title: 'Save a turn for routine parcels',
+		paragraphs: [
+			'Try [[Weighted 2:1]]. While both groups are waiting, the next three jobs are urgent, urgent, routine. If only one group has work, it gets every turn.',
+			'Some urgent parcels will wait longer. Check whether the depot can afford that delay and still fill both trucks.',
 		],
-		action: 'Use weighted scheduling',
+		action: 'Share the workers',
 	},
 ];
 
@@ -142,7 +180,7 @@ function coachPriority({ board, metrics }: GuideContext): StoryPage[] | undefine
 		title: 'Not quite: over budget',
 		paragraphs: [
 			'The bill came to $' + bill + '/hr and the depot’s limit is $' + lease + '/hr. More Celery capacity is the expensive way out.',
-			'Put the workers back to two at 1× and change how RabbitMQ chooses the next job instead.',
+			'Put the workers back to two at 1× and change how the scheduler chooses the next job instead.',
 		],
 		action: backToBoard,
 	}];
@@ -150,7 +188,7 @@ function coachPriority({ board, metrics }: GuideContext): StoryPage[] | undefine
 	if (preferred(board) !== 'urgent') return [{
 		title: 'Not quite: priority for the wrong parcels',
 		paragraphs: [
-			'RabbitMQ is using ' + discipline(board) + ', but the preferred job class is ' + preferred(board) + ', so urgent parcels still do not jump the line. Only ' + urgent + ' were on time.',
+			'The depot is using ' + discipline(board) + ', but the preferred job class is ' + preferred(board) + ', so urgent parcels still do not jump the line. Only ' + urgent + ' were on time.',
 			'Open RabbitMQ and set Preferred job class to Urgent.',
 		],
 		action: backToBoard,
@@ -163,114 +201,12 @@ function coachPriority({ board, metrics }: GuideContext): StoryPage[] | undefine
 	}];
 }
 
-const ordersOpening: StoryPage[] = [{
-	title: 'Online orders',
-	paragraphs: [
-		'The depot is busy enough that Comet Parcel now ships orders for a local web shop too.',
-		'Each order creates two jobs in RabbitMQ. First, reserve: check the warehouse and set the item aside, which takes about 3 seconds. Then, ship: print the label and hand the box to a van, which takes 1.',
-		'Both jobs are stamped with the order’s number, like order-1, so the code that runs them knows which order they are for.',
-		'Shipping before the reservation finishes means sending a box for an item that might not be there. The shop wants all three of this morning’s orders shipped by 8 seconds, and none shipped early.',
-	],
-	action: 'Take a look',
-}];
-
-const shippedEarly: StoryPage[] = [
-	{
-		title: 'Shipped before reserved',
-		paragraphs: [
-			'All three orders shipped before their stock was reserved.',
-			'Both Celery workers take whatever job is next in line. One worker started reserving order 1, and the other took order 1’s ship job right behind it. Shipping takes 1 second and reserving takes 3, so the box left long before the item was set aside.',
-			'A queue keeps jobs in line, but once two workers take jobs at the same time, nothing says the first job finishes first.',
-		],
-		action: 'What can I do?',
-	},
-	{
-		title: 'Your options',
-		paragraphs: ['Some jobs must wait for others to finish. The question is which ones.'],
-		lists: [
-			{
-				heading: 'One at a time',
-				tone: 'good',
-				items: [
-					'RabbitMQ hands out the next job only after the previous one finishes',
-					'Every job runs in exactly the order it arrived, so a shipment can never pass its reservation',
-				],
-			},
-			{
-				heading: 'The catch',
-				tone: 'bad',
-				items: [
-					'Only one worker is ever busy. You pay for two and use one',
-					'Orders that have nothing to do with each other still wait in a single line',
-				],
-			},
-		],
-		action: 'Try one at a time',
-	},
-];
-
-const perOrder: StoryPage[] = [
-	{
-		title: 'Safe, but slow',
-		paragraphs: [
-			'Nothing shipped early this time. But only 2 of the 3 orders shipped by 8 seconds.',
-			'Each order takes 4 seconds, reserve then ship, and with one job at a time the three orders took 12 seconds back to back. The second worker sat idle the whole time.',
-			'Order 2 never needed to wait for order 1. Only jobs for the same order have to run in sequence.',
-		],
-		action: 'Is there a middle ground?',
-	},
-	{
-		title: 'An ordering key',
-		paragraphs: [
-			'Remember the order number stamped on every job? That is a key: an identifier that says which group a job belongs to. Both of order 1’s jobs carry the key order-1, and no other order uses it, so the key tells the queue exactly which jobs belong together.',
-			'With FIFO per key, before RabbitMQ hands a free Celery worker the next job, it checks that job’s key. If another job with the same key is still running, say order-1’s reserve, the ship job waits, and the worker gets the next job with a different key instead, like order-2’s reserve.',
-		],
-		lists: [
-			{
-				heading: 'FIFO per key',
-				tone: 'good',
-				items: [
-					'Jobs with the same key run one after another, in the order they arrived. FIFO means first in, first out',
-					'Jobs with different keys run at the same time, so both workers stay busy',
-					'Many queues support this, often under the name message groups or partition keys',
-				],
-			},
-			{
-				heading: 'The catch',
-				tone: 'bad',
-				items: [
-					'You have to choose the right key. Too broad, like one key for every job, and you are back to one at a time',
-					'Too narrow, like a different key for every job, and nothing waits at all. The order number is right because it groups exactly the jobs that depend on each other',
-				],
-			},
-		],
-		action: 'Order by key',
-	},
-];
-
-function coachOrders({ board, metrics }: GuideContext): StoryPage[] | undefined {
-	const shipped = metrics['Orders shipped by 8 s'] ?? 0, early = metrics['Premature shipments'] ?? 0;
-	if (early > 0) return [{
-		title: 'Not quite: ' + early + ' shipped before reserved',
-		paragraphs: [
-			'With Ordering set to ' + ordering(board) + ', a free worker took a ship job while another worker was still reserving the same order.',
-			'Open RabbitMQ and keep each order’s jobs in sequence: set Ordering to FIFO per key.',
-		],
-		action: backToBoard,
-	}];
-	if (ordering(board) === 'One at a time') return perOrder.slice(0, 1).map(page => ({ ...page, title: 'Not quite: ' + page.title.toLowerCase(), action: backToBoard }));
-	if (shipped < 3) return [{
-		title: 'Not quite: ' + shipped + ' of 3 orders shipped by 8 s',
-		paragraphs: ['Check that both Celery workers are connected to RabbitMQ, so two orders can be reserved at the same time.'],
-		action: backToBoard,
-	}];
-}
-
 export const dispatchScripts: Readonly<Record<string, GuidedScript>> = {
 	'priority-fairness': {
+		guideInspector: true,
 		opening,
 		lesson: [...opening, rehearsal, ...stuckInLine, ...starved],
-		complete: 'Both promises are met. Select Next goal in the result to take on the web shop’s orders.',
+		complete: 'Both promises are met. Return to Scenarios for Order fulfillment.',
 		coach: coachPriority,
 		debrief: ({ metrics }) => (metrics['Urgent scans within 2 s'] ?? 0) + ' of 10 urgent and ' + (metrics['Routine scans within 6 s'] ?? 0) +
 			' of 8 routine parcels were on time. The few late urgent parcels are the price of keeping the routine line moving, a trade the depot chose on purpose.',
@@ -278,13 +214,13 @@ export const dispatchScripts: Readonly<Record<string, GuidedScript>> = {
 			{
 				id: 'look',
 				title: 'Look around',
-				detail: 'Drag to pan and scroll to zoom. Follow a scan from the Public fiber into RabbitMQ and out to the two Celery workers.',
+				detail: 'Drag to pan and scroll to zoom. Find [[RabbitMQ]], where jobs wait, and the two [[Celery]] workers that print labels.',
 				done: context => context.looked,
 				cue: { kind: 'look' },
 			},
 			{
 				id: 'rehearse',
-				title: 'Rehearse the morning rush',
+				title: 'Measure the morning rush',
 				detail: 'Select Measure to replay the morning against the depot as it is.',
 				done: measured('Urgent scans within 2 s'),
 				cue: { kind: 'measure' },
@@ -293,7 +229,7 @@ export const dispatchScripts: Readonly<Record<string, GuidedScript>> = {
 			{
 				id: 'priority',
 				title: 'Turn on priority',
-				detail: 'Open RabbitMQ and set Dispatch to Strict priority.',
+				detail: 'Open [[RabbitMQ]] and set [[Scheduling policy]] to [[Strict priority]] so one group can go first.',
 				done: ({ board }) => discipline(board) !== 'Arrival order',
 				cue: { kind: 'inspect', station: queue, point: 'policy:discipline' },
 				intro: stuckInLine,
@@ -301,13 +237,13 @@ export const dispatchScripts: Readonly<Record<string, GuidedScript>> = {
 			{
 				id: 'prefer-urgent',
 				title: 'Prefer urgent parcels',
-				detail: 'In RabbitMQ, set Preferred job class to Urgent.',
+				detail: 'Set [[Preferred job class]] to [[Urgent]] for the first truck.',
 				done: ({ board }) => preferred(board) === 'urgent',
 				cue: { kind: 'inspect', station: queue, point: 'policy:preferred' },
 			},
 			{
 				id: 'strict-run',
-				title: 'Rehearse again',
+				title: 'Measure again',
 				detail: 'Select Measure. Urgent parcels should no longer wait behind the backlog.',
 				done: context => (context.metrics['Urgent scans within 2 s'] ?? 0) >= urgentTarget,
 				cue: { kind: 'measure' },
@@ -315,61 +251,15 @@ export const dispatchScripts: Readonly<Record<string, GuidedScript>> = {
 			{
 				id: 'weighted',
 				title: 'Share the workers',
-				detail: 'Open RabbitMQ and set Dispatch to Weighted 2:1. Keep Urgent as the preferred class.',
+				detail: 'Set [[Scheduling policy]] to [[Weighted 2:1]] in RabbitMQ to give routine jobs a turn. Keep Urgent preferred.',
 				done: ({ board }) => discipline(board) === 'Weighted 2:1',
 				cue: { kind: 'inspect', station: queue, point: 'policy:discipline' },
 				intro: starved,
 			},
 			{
 				id: 'measure',
-				title: 'Rehearse the morning',
+				title: 'Measure the morning',
 				detail: 'Select Measure. At least 7 urgent parcels within 2 s, at least 5 routine within 6 s, and at most $10/hr.',
-				done: context => context.passed,
-				cue: { kind: 'measure' },
-			},
-		],
-	},
-	'keyed-order': {
-		opening: ordersOpening,
-		lesson: [...ordersOpening, ...shippedEarly, ...perOrder],
-		complete: 'Every order ships on time, after its stock is reserved. Head back to Scenarios for your next job.',
-		coach: coachOrders,
-		debrief: () => 'Both workers reserved different orders at the same time, and each shipment waited only for its own reservation. Choosing the key, the order number, is the real design decision.',
-		objectives: [
-			{
-				id: 'rehearse',
-				title: 'Rehearse the orders',
-				detail: 'Select Measure to replay this morning’s three orders with the depot as it is.',
-				done: measured('Orders shipped by 8 s'),
-				cue: { kind: 'measure' },
-			},
-			{
-				id: 'serial',
-				title: 'Keep jobs in sequence',
-				detail: 'Open RabbitMQ and set Ordering to One at a time.',
-				done: ({ board }) => ordering(board) !== 'Parallel',
-				cue: { kind: 'inspect', station: queue, point: 'policy:ordering' },
-				intro: shippedEarly,
-			},
-			{
-				id: 'serial-run',
-				title: 'Rehearse again',
-				detail: 'Select Measure. No box should leave before its item is reserved.',
-				done: context => context.metrics['Premature shipments'] === 0,
-				cue: { kind: 'measure' },
-			},
-			{
-				id: 'per-key',
-				title: 'Order by key',
-				detail: 'Open RabbitMQ and set Ordering to FIFO per key. Jobs with the same key, the order number, wait for each other; different orders run side by side.',
-				done: ({ board }) => ordering(board) === 'FIFO per key',
-				cue: { kind: 'inspect', station: queue, point: 'policy:ordering' },
-				intro: perOrder,
-			},
-			{
-				id: 'measure',
-				title: 'Rehearse the orders',
-				detail: 'Select Measure. All three orders shipped by 8 s, none before its reservation.',
 				done: context => context.passed,
 				cue: { kind: 'measure' },
 			},

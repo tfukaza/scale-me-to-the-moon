@@ -8,7 +8,7 @@
 	let { children } = $props();
 	onNavigate(holdBoardDuringNavigation);
 	const gamePage = $derived(!/^\/(guide|preview)(\/|$)/.test(page.url.pathname));
-	const scenarioPage = $derived(/^\/(access|clickstream|database|everything|factory|incidents|link-exchange|queues|scaling|scenarios|tutorial|video|workshops)(\/|$)/.test(page.url.pathname));
+	const scenarioPage = $derived(/^\/(access|clickstream|database|everything|factory|incidents|link-exchange|queues|sandbox|scaling|scenarios|tutorial|video|workshops)(\/|$)/.test(page.url.pathname));
 	$effect(() => setMusicTrack(scenarioPage ? 'scenario' : 'title'));
 	$effect(() => {
 		if (!gamePage) return;

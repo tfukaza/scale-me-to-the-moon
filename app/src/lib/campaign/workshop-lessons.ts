@@ -49,7 +49,7 @@ export const workshopLessons: Readonly<Partial<Record<string, readonly WorkshopL
 			...lesson('A fast reply can be out of date',
 				'The cached post let visitors skip the database, but some saw the old edition after the correction. Time to live (TTL) sets how long Redis can reuse a copy. When it expires, the next request fetches from PostgreSQL.',
 				'A shorter TTL helps readers see changes sooner and sends more lookups back to the database. A longer TTL fits popular content that changes rarely or can tolerate a delay. Compare both speed and freshness when choosing one.',
-				'Measure two neighboring lifetimes and pick the longest one that meets the three workshop goals.',
+				'Measure two neighboring lifetimes and pick the longest one that meets the three targets.',
 				[path('An edit during the TTL', 'Old edition cached', 'Editor publishes', 'Public readers can see old copy', 'Copy expires', 'Next miss fetches current edition')]),
 			details: ['Warming puts a popular post in the cache before the crowd arrives. If many requests miss at once, request coalescing lets one database fetch serve several waiting requests.',
 				'Redis’s On edit setting picks what an edit does to the cached copy. Leave copy (write-around) waits for expiry. Delete copy (invalidate) removes it after the commit, so the next read fetches the correction. Update copy (write-through) replaces it before the editor gets a reply. Redis first (write-behind) acknowledges from Redis and writes PostgreSQL later, so a reread from PostgreSQL can miss the edit, and Redis going down loses it.'],
@@ -69,7 +69,7 @@ export const workshopLessons: Readonly<Partial<Record<string, readonly WorkshopL
 		{
 			...lesson('Get eight films ready for opening',
 				'You’re preparing eight films for a festival. Each needs a short preview ready at the six-second opening and a full HD copy to follow. The starting system gives every job to one worker in arrival order. While it renders a long HD copy, previews can wait past the opening.',
-				'A background queue is a waiting list for jobs that can finish after the app accepts an upload. Workers use FFmpeg to turn each video into a preview or an HD copy. This works when users can submit a slow job now and collect it later.',
+				'Apply the scheduling rules from Dispatch desk to jobs of different lengths. Workers use FFmpeg to turn each video into a preview or an HD copy. This works when users can submit a slow job now and collect it later.',
 				'Select Measure with one worker. In Result, check how many previews and HD copies were ready at opening.',
 				[path('Render path', 'Upload intake', 'Job queue', 'FFmpeg worker', 'Preview or HD copy')]),
 			details: ['An upload receipt confirms acceptance. Production queues can retry jobs after a worker failure, use job IDs to avoid duplicate output, and quarantine jobs that repeatedly fail. The festival replay focuses on capacity and scheduling.'],

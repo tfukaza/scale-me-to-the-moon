@@ -969,6 +969,7 @@
 							}}
 							{put}
 							{connect}
+							cablePolicy={{ allowMismatch: true, reject: say }}
 							{disconnect}
 							{move}
 							beginMove={rememberLayout}

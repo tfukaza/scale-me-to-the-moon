@@ -151,11 +151,12 @@
 	.game-window[data-tone='warning'] { --window-accent: var(--lunar-coral); }
 	.game-window[data-position='corner'] {
 		--window-width: 460px;
+		z-index: 7;
 		margin: 0;
 		inset: auto max(12px, env(safe-area-inset-right)) calc(var(--dock-clearance, 0px) + 8px) auto;
 	}
-	.game-window::backdrop { background: rgb(10 12 14 / 72%); }
-	.game-window[data-position='corner']::backdrop { background: rgb(10 12 14 / 35%); }
+	.game-window::backdrop { background: color-mix(in srgb, var(--lunar-night) 72%, transparent); }
+	.game-window[data-position='corner']::backdrop { background: color-mix(in srgb, var(--lunar-night) 35%, transparent); }
 	.game-window.clear-backdrop::backdrop { background: transparent; }
 	.window-frame {
 		display: grid;
@@ -172,7 +173,7 @@
 		gap: 12px;
 		padding: 10px var(--window-gutter);
 		border-bottom: 1px solid var(--lunar-rim);
-		background: url('/hud-finish.png') left top / 8px 64px repeat-x, var(--lunar-raised);
+		background: url('/hud-finish.png') left top / calc(8 * var(--art-unit, 1px)) calc(64 * var(--art-unit, 1px)) repeat-x, var(--lunar-raised);
 	}
 	.emblem {
 		display: grid;

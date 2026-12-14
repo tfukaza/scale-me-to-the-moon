@@ -18,6 +18,7 @@ export const serviceArt = [
 	'node-mount',
 	'node-server',
 	'node-cloud',
+	'docker',
 ] as const;
 export type ServiceArt = (typeof serviceArt)[number] | StackArt;
 export type InstancePhase = 'ready' | 'starting' | 'draining' | 'failed' | 'offline';

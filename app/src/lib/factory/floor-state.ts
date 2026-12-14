@@ -2,6 +2,7 @@ import type { Board, Machine } from './topology';
 import type { CacheReading } from './cache-window';
 import type { ConnectionReading } from './connection-pool';
 import type { TrafficView } from '../game/traffic';
+import type { QueueLine } from '../game/resources/broker';
 import type { SlotRow } from './traffic-playback';
 
 export interface FloorState {
@@ -13,6 +14,9 @@ export interface FloorState {
 	/** Every packet's cable crossings and machine stays, which the floor plays back. */
 	traffic?: TrafficView;
 	queue(node: Machine): number;
+	/** Recorded broker positions and actual release slots, including simultaneous departures. */
+	readLine?(id: string): QueueLine | undefined;
+	recentRefusal?(id: string): boolean;
 	condition(id: string): string;
 	/** Recent hits and misses at a cache machine, when the simulation tracks them. */
 	cache?(id: string): CacheReading | undefined;

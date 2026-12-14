@@ -1,8 +1,17 @@
+import { alignedSpan } from '../pixel-density';
 import { describe, expect, it } from 'vitest';
 import { boardPoint, project } from '../isometric';
 import { cameraFrame, fitPixels, zoomCenter } from '../pixel-camera';
 
-describe.each([1, 1.25, 2])('pixel camera at DPR %s', (dpr) => {
+describe.each([1, 1.25, 1.5, 2, 2.625])('pixel camera at DPR %s', (dpr) => {
+	it('pads the raster to a whole CSS size without losing any part of the viewport', () => {
+		for (const span of [493, 512, 1056, 1108]) {
+			const scale = 2 / dpr;
+			const raster = alignedSpan(span, scale);
+			expect(raster).toBeGreaterThanOrEqual(span);
+			expect(raster * scale).toBeCloseTo(Math.round(raster * scale));
+		}
+	});
 	it('keeps physical pixels square and the board under the pointer during zoom', () => {
 		const w = 851,
 			h = 507;

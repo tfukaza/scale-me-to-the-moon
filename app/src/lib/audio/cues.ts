@@ -8,7 +8,8 @@ const cues = {
 	install: [48, 55, 64],
 	connect: [72, 79],
 	online: [60, 67, 74],
-	pass: [67, 71, 74, 81],
+	goal: [67, 71, 74, 79],
+	scenario: [67, 71, 74, 79, 76, 81, 83, 86],
 	miss: [65, 62],
 	complete: [67, 67],
 } as const;
@@ -39,33 +40,58 @@ function brushAttack(output: GainNode, level: number) {
 	source.start();
 }
 
+function strike(output: GainNode, note: number, start: number, duration: number, level: number, type: OscillatorType) {
+	const ctx = output.context;
+	const source = ctx.createOscillator();
+	const envelope = ctx.createGain();
+	source.type = type;
+	source.frequency.value = 440 * 2 ** ((note - 69) / 12);
+	envelope.gain.setValueAtTime(0.0001, start);
+	envelope.gain.exponentialRampToValueAtTime(level, start + 0.006);
+	envelope.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+	source.connect(envelope).connect(output);
+	source.onended = () => { source.disconnect(); envelope.disconnect(); };
+	source.start(start);
+	source.stop(start + duration);
+}
+
+// Two quick impacts: the plug catches high and releases low.
+export function playCableSnap(attached: boolean) {
+	const output = effectsOutput();
+	if (!output) return;
+	const now = output.context.currentTime;
+	brushAttack(output, attached ? 0.32 : 0.22);
+	strike(output, attached ? 72 : 79, now, 0.034, 0.13, 'triangle');
+	strike(output, attached ? 88 : 60, now + 0.016, attached ? 0.066 : 0.095, 0.12, 'triangle');
+}
+
 export function playCue(cue: keyof typeof cues) {
 	const output = effectsOutput();
 	if (!output) return;
 	const now = performance.now();
 	if (cue === 'select' && now - lastCue < 80) return;
 	lastCue = now;
-	const ctx = output.context;
+	const start = output.context.currentTime;
 	const short = cue === 'select';
-	const duration = short ? 0.065 : 0.31;
+	const win = cue === 'goal' || cue === 'scenario';
+	const spacing = win ? 0.095 : cue === 'connect' ? 0.08 : 0.13;
+	const notes = cues[cue];
 	brushAttack(output, short ? 0.055 : 0.15);
-	for (const [i, note] of cues[cue].entries()) {
-		const start = ctx.currentTime + i * (cue === 'connect' ? 0.08 : 0.13);
-		const source = ctx.createOscillator();
-		const envelope = ctx.createGain();
-		source.type = cue === 'install' || cue === 'miss' ? 'triangle' : 'sine';
-		source.frequency.value = 440 * 2 ** ((note - 69) / 12);
-		envelope.gain.setValueAtTime(0.0001, start);
-		envelope.gain.exponentialRampToValueAtTime(short ? 0.042 : 0.12, start + 0.006);
-		envelope.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-		source.connect(envelope).connect(output);
-		source.onended = () => { source.disconnect(); envelope.disconnect(); };
-		source.start(start);
-		source.stop(start + duration);
+	for (const [i, note] of notes.entries()) {
+		// Leave a beat after the shared rising phrase, then resolve the scenario with a chord.
+		const at = start + (i + (win && i >= 4 ? 1 : 0)) * spacing;
+		const final = win && i === notes.length - 1;
+		const duration = final ? 0.8 : win ? 0.43 : short ? 0.065 : 0.31;
+		strike(output, note, at, duration, short ? 0.042 : 0.12,
+			cue === 'install' || cue === 'miss' ? 'triangle' : 'sine');
+		if (win) strike(output, note + 12, at, 0.16, 0.024, 'sine');
+		if (final && cue === 'scenario') {
+			strike(output, 67, at, 1, 0.09, 'triangle');
+			strike(output, 71, at, 0.9, 0.07, 'sine');
+		}
 	}
 }
 
-export function playResult(passed?: boolean) {
-	if (passed === undefined) playCue('complete');
-	else playCue(passed ? 'pass' : 'miss');
+export function resultCue(passed?: boolean) {
+	return passed === undefined ? 'complete' : passed ? 'scenario' : 'miss';
 }

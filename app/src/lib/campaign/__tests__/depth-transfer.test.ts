@@ -6,8 +6,8 @@ import { measure } from '../runtime';
 describe('Festival poster publication', () => {
 	it('leaves the printed URL on v1 when a new immutable key is published', () => {
 		const goal = modelMission('edge-ticket');
-		const purge = measure(goal, { assets: 'CDN + invalidate' });
-		const key = measure(goal, { assets: 'CDN + versioned URLs' });
+		const purge = measure(goal, { assets: 'CDN', publish: 'Overwrite and purge' });
+		const key = measure(goal, { assets: 'CDN', publish: 'Publish versioned files' });
 		expect(purge).toMatchObject({ passed: true, metrics: { 'Stale viewer replies': 1, 'Incorrect replies outside correction window': 0 } });
 		expect(key.passed).toBe(false);
 		expect(key.metrics['Incorrect replies outside correction window']).toBeGreaterThan(0);
@@ -20,9 +20,9 @@ describe('Junior upload contracts', () => {
 	const large = (transport: string, cleanup: string, mode = 'Buffered') =>
 		measure(modelMission('async-receipt'), { transport, mode, cleanup });
 	it('checks immediate status independently of file completion', () => {
-		expect(small('Inline')).toMatchObject({ passed: false, metrics: { 'Complete files ready by deadline': 4, 'Receipts with missing job state': 0 } });
-		expect(small('Before handoff')).toMatchObject({ passed: false, metrics: { 'Complete files ready by deadline': 4, 'Receipts with missing job state': 4 } });
-		expect(small('Buffered')).toMatchObject({ passed: true, metrics: { 'Pollable receipts within 500 ms of final byte': 4 } });
+		expect(small('Inline')).toMatchObject({ passed: false, metrics: { 'Jobs completed by deadline': 4, 'Unknown job IDs': 0 } });
+		expect(small('Before handoff')).toMatchObject({ passed: false, metrics: { 'Jobs completed by deadline': 4, 'Unknown job IDs': 4 } });
+		expect(small('Buffered')).toMatchObject({ passed: true, metrics: { 'Valid acks within 500 ms': 4 } });
 	});
 	it('reuses the saved Node.js acknowledgement setting across both scenarios', () => {
 		expect(recipeControl('buffer-admission', 'mode')).toBe('queue/mode/Processing');
@@ -32,11 +32,11 @@ describe('Junior upload contracts', () => {
 		const whole = large('Whole body', 'Keep staged chunks');
 		const retained = large('Stream chunks', 'Keep staged chunks');
 		const discarded = large('Stream chunks', 'Discard staged chunks');
-		expect(whole).toMatchObject({ passed: false, metrics: { 'Complete files ready by deadline': 3, 'Abandoned staging (MiB)': 0, 'Staging writes': 3 } });
+		expect(whole).toMatchObject({ passed: false, metrics: { 'Jobs completed by deadline': 3, 'Orphaned upload data (MiB)': 0, 'Staging writes': 3 } });
 		expect(whole.metrics['Peak API body memory (MiB)']).toBeGreaterThan(8);
-		expect(retained).toMatchObject({ passed: false, metrics: { 'Peak API body memory (MiB)': 8, 'Abandoned staging (MiB)': 6, 'Incomplete files published': 0 } });
+		expect(retained).toMatchObject({ passed: false, metrics: { 'Peak API body memory (MiB)': 8, 'Orphaned upload data (MiB)': 6, 'Incomplete uploads accepted': 0 } });
 		expect(retained.evidence?.[0].issue).toContain('Retake.mov');
-		expect(discarded).toMatchObject({ passed: true, metrics: { 'Peak API body memory (MiB)': 8, 'Abandoned staging (MiB)': 0, 'Staging writes': 25 } });
+		expect(discarded).toMatchObject({ passed: true, metrics: { 'Peak API body memory (MiB)': 8, 'Orphaned upload data (MiB)': 0, 'Staging writes': 25 } });
 		expect(large('Stream chunks','Discard staged chunks','Before handoff').passed).toBe(false);
 	});
 });

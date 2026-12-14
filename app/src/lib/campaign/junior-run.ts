@@ -21,6 +21,8 @@ export function liveOutagePlan(drill: Drill, board: Installation, seed: number):
 				qualified = results.filter(result => result.passed).length;
 			}
 		},
+		planned: cases.planned,
+		liveMetrics: () => ({ 'Installed lease ($/hr)': rent }),
 		events: () => cases.events(),
 		floor: () => cases.floor(board),
 		metrics: () => ({

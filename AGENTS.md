@@ -1,5 +1,13 @@
 # Scale Me to the Moon — Development Conventions
 
+## High priority — one pixel grid for all artwork
+
+Every piece of pixel art in a scene must share the same pixel size and grid origin. This includes backgrounds, stars, the moon, satellites, wordmarks, platforms, machines, cables, particles and animated frames. A single art pixel spans the same whole number of physical display pixels on both axes across all layers.
+
+- Use the shared density calculation in `app/src/lib/factory/pixel-density.ts` and `--art-unit`. Snap positions, motion and tile origins to that grid. Apply camera zoom consistently to the whole world.
+- Choose native sprite variants or rasterize at the target grid resolution when composition changes. Never independently stretch sprites to arbitrary viewport percentages. Use nearest-neighbor sampling and disable smoothing. Pixelated filtering alone cannot correct a mismatched scale.
+- Verify alignment in screenshots at desktop and phone sizes, including fractional device pixel ratios, after resizing and during motion. Check the actual rendered pixel widths where layers meet.
+
 ## Release project structure
 
 The active SvelteKit game lives in `app/`. Every level, drill, sandbox and the tutorial runs on one engine in `src/lib/game/`: `engine/` holds the clock, the event queue, ids and seeded draws, `stations/` says what each kind of machine does with a packet, `resources/` holds the shared queues, worker slots, stores, locks and logs, and `traffic.ts` is the packet record the floor plays back. Models and their profile data live in `src/lib/factory/`, `src/lib/campaign/` and `src/lib/redundancy/`. One loop in `src/lib/ui/GameShell.svelte` plays every floor and every measurement; a page hands it a model and never runs a timer of its own. The floor renderer lives alongside the factory UI. `src/lib/game/__tests__/engine-rules.test.ts` enforces these rules. See [the simulation architecture](docs/game/simulation-engine.md) for the current component inventory.
@@ -120,6 +128,7 @@ if (!this.writtenKeysSet.has(key)) {
 5. **sourceEdgeId confusion.** `meta.sourceEdgeId` is set when a packet enters a node's processing queue. It's the edge the packet arrived on. For passthrough nodes, the response should NOT go back on this edge — it should go to a *different* incoming edge. For database/cache/queue nodes, the response SHOULD go back on this edge.
 
 ### Game time
+- Calendar scenarios use the same millisecond clock with hourly accounting and 24-hour days. At 1×, one simulated day plays in 250 real milliseconds. Report actual simulated durations and quote fictional infrastructure rates per day. Remeasuring starts a fresh portfolio with the edited policy and the same workload.
 - The engine runs in **realistic simulated milliseconds**: a 4 ms hop is 4 ms in the model, in its metrics and on screen.
 - **Pace** (`app/src/lib/game/pace.ts`) decides how slowly those milliseconds play on the floor. Changing the pace or the speed never changes an outcome.
 - Show simulated time to the player as it is. There is no display scale to apply.

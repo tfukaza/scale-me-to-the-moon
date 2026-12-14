@@ -71,27 +71,27 @@
 	},
 	"app and database | wide-surge | 7143": {
 		"passed": false,
-		"score": 0.517464424320828,
-		"finished": 3132,
-		"digest": "ae9b617199e664d4"
+		"score": 0.5069708491761724,
+		"finished": 3196,
+		"digest": "a3a2642089461e5c"
 	},
 	"app and database | wide-surge | 4919": {
 		"passed": false,
-		"score": 0.517464424320828,
-		"finished": 3132,
-		"digest": "8492d67144d6b91b"
+		"score": 0.5069708491761724,
+		"finished": 3196,
+		"digest": "e6eb59202bd02e7f"
 	},
 	"app and database | doorbusters | 7143": {
 		"passed": false,
-		"score": 0.19766101136550815,
-		"finished": 6111,
-		"digest": "16053e8cc8ecd017"
+		"score": 0.1937046004842615,
+		"finished": 6235,
+		"digest": "0a51840f5f649bc6"
 	},
 	"app and database | doorbusters | 4919": {
 		"passed": false,
-		"score": 0.19766101136550815,
-		"finished": 6111,
-		"digest": "59b73e8c7f8cd39a"
+		"score": 0.1937046004842615,
+		"finished": 6235,
+		"digest": "798f840f5dbf86cc"
 	},
 	"app and database | flash-sale | 7143": {
 		"passed": false,
@@ -107,27 +107,27 @@
 	},
 	"app and database | oncall-alert | 7143": {
 		"passed": false,
-		"score": 0.5278785879247773,
-		"finished": 3071,
-		"digest": "1b3db68743a4522d"
+		"score": 0.519311911716975,
+		"finished": 3121,
+		"digest": "af8e05918d46084d"
 	},
 	"app and database | oncall-alert | 4919": {
 		"passed": false,
-		"score": 0.5278785879247773,
-		"finished": 3071,
-		"digest": "fd9092873543816b"
+		"score": 0.519311911716975,
+		"finished": 3121,
+		"digest": "479989912c3294d4"
 	},
 	"app and database | oncall-sale | 7143": {
 		"passed": false,
-		"score": 0.24716786817713698,
-		"finished": 4895,
-		"digest": "1f78ce0f51021a4d"
+		"score": 0.2634245187436677,
+		"finished": 4975,
+		"digest": "7abf34b7525c3d35"
 	},
 	"app and database | oncall-sale | 4919": {
 		"passed": false,
-		"score": 0.24716786817713698,
-		"finished": 4895,
-		"digest": "fe4a540fe6196abc"
+		"score": 0.2634245187436677,
+		"finished": 4975,
+		"digest": "d299e2b7dfa4cac0"
 	},
 	"larger app and database | blog | 7143": {
 		"passed": false,
@@ -191,27 +191,27 @@
 	},
 	"larger app and database | wide-surge | 7143": {
 		"passed": false,
-		"score": 2.6196636481241913,
-		"finished": 3136,
-		"digest": "8324857eb2c7b90c"
+		"score": 3.2953105196451205,
+		"finished": 3198,
+		"digest": "711aeafd42cd7022"
 	},
 	"larger app and database | wide-surge | 4919": {
 		"passed": false,
-		"score": 2.6196636481241913,
-		"finished": 3136,
-		"digest": "ce16eb7e4b04a864"
+		"score": 3.2953105196451205,
+		"finished": 3198,
+		"digest": "d545f1fd06aad461"
 	},
 	"larger app and database | doorbusters | 7143": {
 		"passed": false,
-		"score": 0.5270960303080218,
-		"finished": 6022,
-		"digest": "1d04e682f67ed492"
+		"score": 0.516545601291364,
+		"finished": 6146,
+		"digest": "693c9ebe41726ce2"
 	},
 	"larger app and database | doorbusters | 4919": {
 		"passed": false,
-		"score": 0.5270960303080218,
-		"finished": 6022,
-		"digest": "ed20e6828f7b40fb"
+		"score": 0.516545601291364,
+		"finished": 6146,
+		"digest": "4c729ebeaf37c7d6"
 	},
 	"larger app and database | flash-sale | 7143": {
 		"passed": false,
@@ -227,27 +227,27 @@
 	},
 	"larger app and database | oncall-alert | 7143": {
 		"passed": false,
-		"score": 2.9693170570768723,
-		"finished": 3074,
-		"digest": "ad5285ebbd54f340"
+		"score": 76.50113599480689,
+		"finished": 3149,
+		"digest": "d3621393210985a9"
 	},
 	"larger app and database | oncall-alert | 4919": {
 		"passed": false,
-		"score": 2.9693170570768723,
-		"finished": 3074,
-		"digest": "501a8feb25039b12"
+		"score": 76.50113599480689,
+		"finished": 3149,
+		"digest": "bf87bb93a4f60457"
 	},
 	"larger app and database | oncall-sale | 7143": {
 		"passed": false,
-		"score": 0.741503604531411,
-		"finished": 4897,
-		"digest": "40114d927e00e61e"
+		"score": 0.790273556231003,
+		"finished": 4977,
+		"digest": "8254afa539e0e231"
 	},
 	"larger app and database | oncall-sale | 4919": {
 		"passed": false,
-		"score": 0.741503604531411,
-		"finished": 4897,
-		"digest": "9d84b992f7f67967"
+		"score": 0.790273556231003,
+		"finished": 4977,
+		"digest": "63bc8da5b69195f0"
 	},
 	"router, gateway, two apps | blog | 7143": {
 		"passed": false,
@@ -321,27 +321,27 @@
 	},
 	"router, gateway, two apps | wide-surge | 7143": {
 		"passed": false,
-		"score": 0.4204398447606727,
-		"finished": 3181,
-		"digest": "810731a813a0ac0a"
+		"score": 0.4435994930291508,
+		"finished": 3246,
+		"digest": "a8e86e36865305dd"
 	},
 	"router, gateway, two apps | wide-surge | 4919": {
 		"passed": false,
-		"score": 0.4204398447606727,
-		"finished": 3181,
-		"digest": "3ecb73a868f34428"
+		"score": 0.4435994930291508,
+		"finished": 3246,
+		"digest": "b5106e36499c0aa4"
 	},
 	"router, gateway, two apps | doorbusters | 7143": {
 		"passed": false,
-		"score": 0.1647175094712568,
-		"finished": 6021,
-		"digest": "27801b31bf277a45"
+		"score": 0.16142050040355124,
+		"finished": 6145,
+		"digest": "6d9d83704d8a106d"
 	},
 	"router, gateway, two apps | doorbusters | 4919": {
 		"passed": false,
-		"score": 0.1647175094712568,
-		"finished": 6021,
-		"digest": "35b01b31438cdb17"
+		"score": 0.16142050040355124,
+		"finished": 6145,
+		"digest": "1bb98370ed94172b"
 	},
 	"router, gateway, two apps | flash-sale | 7143": {
 		"passed": false,
@@ -357,27 +357,27 @@
 	},
 	"router, gateway, two apps | oncall-alert | 7143": {
 		"passed": false,
-		"score": 0.4618937644341801,
-		"finished": 3123,
-		"digest": "f5d84b19de299f1d"
+		"score": 0.45439792275235313,
+		"finished": 3173,
+		"digest": "97b00fae8b403470"
 	},
 	"router, gateway, two apps | oncall-alert | 4919": {
 		"passed": false,
-		"score": 0.4618937644341801,
-		"finished": 3123,
-		"digest": "10463319cded9bd3"
+		"score": 0.45439792275235313,
+		"finished": 3173,
+		"digest": "dacbbbae38d6f080"
 	},
 	"router, gateway, two apps | oncall-sale | 7143": {
 		"passed": false,
-		"score": 0.2059732234809475,
-		"finished": 4941,
-		"digest": "1345bb6f2ea12009"
+		"score": 0.22289766970618036,
+		"finished": 5024,
+		"digest": "cb0863d4f8313402"
 	},
 	"router, gateway, two apps | oncall-sale | 4919": {
 		"passed": false,
-		"score": 0.2059732234809475,
-		"finished": 4941,
-		"digest": "f68e976f96d04b66"
+		"score": 0.22289766970618036,
+		"finished": 5024,
+		"digest": "0c45dbd493e445da"
 	},
 	"cache, write-around | blog | 7143": {
 		"passed": false,
@@ -441,27 +441,27 @@
 	},
 	"cache, write-around | wide-surge | 7143": {
 		"passed": false,
-		"score": 0.45278137128072443,
-		"finished": 3132,
-		"digest": "c2574e57cb74a170"
+		"score": 0.4752851711026616,
+		"finished": 3196,
+		"digest": "74c1347c848e4a32"
 	},
 	"cache, write-around | wide-surge | 4919": {
 		"passed": false,
-		"score": 0.5498059508408797,
-		"finished": 3133,
-		"digest": "8458cbf77e5409b0"
+		"score": 0.5386565272496832,
+		"finished": 3197,
+		"digest": "b17ae9b7b579b03b"
 	},
 	"cache, write-around | doorbusters | 7143": {
 		"passed": false,
-		"score": 0.37885027178389064,
-		"finished": 6110,
-		"digest": "2163b43137eab23f"
+		"score": 0.37126715092816787,
+		"finished": 6234,
+		"digest": "18c20d4ccc7e1d53"
 	},
 	"cache, write-around | doorbusters | 4919": {
 		"passed": false,
-		"score": 0.37885027178389064,
-		"finished": 6110,
-		"digest": "cf848c01159078ad"
+		"score": 0.37126715092816787,
+		"finished": 6234,
+		"digest": "aacb866d54532c55"
 	},
 	"cache, write-around | flash-sale | 7143": {
 		"passed": false,
@@ -477,27 +477,27 @@
 	},
 	"cache, write-around | oncall-alert | 7143": {
 		"passed": false,
-		"score": 0.4948861761794787,
-		"finished": 3071,
-		"digest": "cc7e14b1e7f3609c"
+		"score": 0.519311911716975,
+		"finished": 3121,
+		"digest": "6033adee705c42db"
 	},
 	"cache, write-around | oncall-alert | 4919": {
 		"passed": false,
-		"score": 0.5608709996700759,
-		"finished": 3071,
-		"digest": "85700f8dfb990f5f"
+		"score": 0.551768906199286,
+		"finished": 3121,
+		"digest": "9c86f6120c44456a"
 	},
 	"cache, write-around | oncall-sale | 7143": {
 		"passed": false,
-		"score": 0.24716786817713698,
-		"finished": 4895,
-		"digest": "c6db90bb5b895b59"
+		"score": 0.24316109422492402,
+		"finished": 4975,
+		"digest": "1f24faae4e171dc7"
 	},
 	"cache, write-around | oncall-sale | 4919": {
 		"passed": false,
-		"score": 0.26776519052523173,
-		"finished": 4895,
-		"digest": "ebeb9b2b186111bd"
+		"score": 0.2634245187436677,
+		"finished": 4975,
+		"digest": "8c7b3ff7912f0e9d"
 	},
 	"cache, invalidate | blog | 7143": {
 		"passed": false,
@@ -561,27 +561,27 @@
 	},
 	"cache, invalidate | wide-surge | 7143": {
 		"passed": false,
-		"score": 0.45278137128072443,
-		"finished": 3132,
-		"digest": "c2574e57cb74a170"
+		"score": 0.4752851711026616,
+		"finished": 3196,
+		"digest": "74c1347c848e4a32"
 	},
 	"cache, invalidate | wide-surge | 4919": {
 		"passed": false,
-		"score": 0.5498059508408797,
-		"finished": 3133,
-		"digest": "d914d20e5057e0f1"
+		"score": 0.5386565272496832,
+		"finished": 3197,
+		"digest": "d4ea6614519f0f6f"
 	},
 	"cache, invalidate | doorbusters | 7143": {
 		"passed": false,
-		"score": 0.37885027178389064,
-		"finished": 6110,
-		"digest": "2163b43137eab23f"
+		"score": 0.37126715092816787,
+		"finished": 6234,
+		"digest": "18c20d4ccc7e1d53"
 	},
 	"cache, invalidate | doorbusters | 4919": {
 		"passed": false,
-		"score": 0.37885027178389064,
-		"finished": 6110,
-		"digest": "cf848c01159078ad"
+		"score": 0.37126715092816787,
+		"finished": 6234,
+		"digest": "aacb866d54532c55"
 	},
 	"cache, invalidate | flash-sale | 7143": {
 		"passed": false,
@@ -597,27 +597,27 @@
 	},
 	"cache, invalidate | oncall-alert | 7143": {
 		"passed": false,
-		"score": 0.4948861761794787,
-		"finished": 3071,
-		"digest": "cc7e14b1e7f3609c"
+		"score": 0.519311911716975,
+		"finished": 3121,
+		"digest": "6033adee705c42db"
 	},
 	"cache, invalidate | oncall-alert | 4919": {
 		"passed": false,
-		"score": 0.5608709996700759,
-		"finished": 3071,
-		"digest": "85700f8dfb990f5f"
+		"score": 0.551768906199286,
+		"finished": 3121,
+		"digest": "9c86f6120c44456a"
 	},
 	"cache, invalidate | oncall-sale | 7143": {
 		"passed": false,
-		"score": 0.24716786817713698,
-		"finished": 4895,
-		"digest": "c6db90bb5b895b59"
+		"score": 0.24316109422492402,
+		"finished": 4975,
+		"digest": "1f24faae4e171dc7"
 	},
 	"cache, invalidate | oncall-sale | 4919": {
 		"passed": false,
-		"score": 0.26776519052523173,
-		"finished": 4895,
-		"digest": "ebeb9b2b186111bd"
+		"score": 0.2634245187436677,
+		"finished": 4975,
+		"digest": "8c7b3ff7912f0e9d"
 	},
 	"cache, write-through | blog | 7143": {
 		"passed": false,
@@ -681,27 +681,27 @@
 	},
 	"cache, write-through | wide-surge | 7143": {
 		"passed": false,
-		"score": 0.45278137128072443,
-		"finished": 3132,
-		"digest": "c2574e57cb74a170"
+		"score": 0.4752851711026616,
+		"finished": 3196,
+		"digest": "74c1347c848e4a32"
 	},
 	"cache, write-through | wide-surge | 4919": {
 		"passed": false,
-		"score": 0.5498059508408797,
-		"finished": 3132,
-		"digest": "e5f91a2aa9d7df0d"
+		"score": 0.5386565272496832,
+		"finished": 3196,
+		"digest": "94315d9ab57f5989"
 	},
 	"cache, write-through | doorbusters | 7143": {
 		"passed": false,
-		"score": 0.37885027178389064,
-		"finished": 6110,
-		"digest": "2163b43137eab23f"
+		"score": 0.37126715092816787,
+		"finished": 6234,
+		"digest": "18c20d4ccc7e1d53"
 	},
 	"cache, write-through | doorbusters | 4919": {
 		"passed": false,
-		"score": 0.37885027178389064,
-		"finished": 6110,
-		"digest": "cf848c01159078ad"
+		"score": 0.37126715092816787,
+		"finished": 6234,
+		"digest": "aacb866d54532c55"
 	},
 	"cache, write-through | flash-sale | 7143": {
 		"passed": false,
@@ -717,27 +717,27 @@
 	},
 	"cache, write-through | oncall-alert | 7143": {
 		"passed": false,
-		"score": 0.4948861761794787,
-		"finished": 3071,
-		"digest": "cc7e14b1e7f3609c"
+		"score": 0.519311911716975,
+		"finished": 3121,
+		"digest": "6033adee705c42db"
 	},
 	"cache, write-through | oncall-alert | 4919": {
 		"passed": false,
-		"score": 0.5608709996700759,
-		"finished": 3071,
-		"digest": "85700f8dfb990f5f"
+		"score": 0.551768906199286,
+		"finished": 3121,
+		"digest": "9c86f6120c44456a"
 	},
 	"cache, write-through | oncall-sale | 7143": {
 		"passed": false,
-		"score": 0.24716786817713698,
-		"finished": 4895,
-		"digest": "c6db90bb5b895b59"
+		"score": 0.24316109422492402,
+		"finished": 4975,
+		"digest": "1f24faae4e171dc7"
 	},
 	"cache, write-through | oncall-sale | 4919": {
 		"passed": false,
-		"score": 0.26776519052523173,
-		"finished": 4895,
-		"digest": "ebeb9b2b186111bd"
+		"score": 0.2634245187436677,
+		"finished": 4975,
+		"digest": "8c7b3ff7912f0e9d"
 	},
 	"cache, write-behind | blog | 7143": {
 		"passed": false,
@@ -801,27 +801,27 @@
 	},
 	"cache, write-behind | wide-surge | 7143": {
 		"passed": false,
-		"score": 0.45278137128072443,
-		"finished": 3133,
-		"digest": "b84ba178b2670f06"
+		"score": 0.4752851711026616,
+		"finished": 3197,
+		"digest": "dc2502a98710066f"
 	},
 	"cache, write-behind | wide-surge | 4919": {
 		"passed": false,
-		"score": 0.5498059508408797,
-		"finished": 3133,
-		"digest": "37319e88e9832d58"
+		"score": 0.5386565272496832,
+		"finished": 3197,
+		"digest": "f83544a943eeb5cb"
 	},
 	"cache, write-behind | doorbusters | 7143": {
 		"passed": false,
-		"score": 0.37885027178389064,
-		"finished": 6110,
-		"digest": "4433fa30b7020840"
+		"score": 0.37126715092816787,
+		"finished": 6234,
+		"digest": "454f332b6ca54298"
 	},
 	"cache, write-behind | doorbusters | 4919": {
 		"passed": false,
-		"score": 0.37885027178389064,
-		"finished": 6110,
-		"digest": "df3d81001bbe6c20"
+		"score": 0.37126715092816787,
+		"finished": 6234,
+		"digest": "4e1191fe34838c07"
 	},
 	"cache, write-behind | flash-sale | 7143": {
 		"passed": false,
@@ -837,27 +837,27 @@
 	},
 	"cache, write-behind | oncall-alert | 7143": {
 		"passed": false,
-		"score": 0.4948861761794787,
-		"finished": 3072,
-		"digest": "145719a34cefb898"
+		"score": 0.519311911716975,
+		"finished": 3122,
+		"digest": "14764664838f827b"
 	},
 	"cache, write-behind | oncall-alert | 4919": {
 		"passed": false,
-		"score": 0.5608709996700759,
-		"finished": 3072,
-		"digest": "13389d59080def9c"
+		"score": 0.551768906199286,
+		"finished": 3122,
+		"digest": "81978bf4cbf8c86f"
 	},
 	"cache, write-behind | oncall-sale | 7143": {
 		"passed": false,
-		"score": 0.24716786817713698,
-		"finished": 4895,
-		"digest": "8ae997e41efd9eb9"
+		"score": 0.24316109422492402,
+		"finished": 4975,
+		"digest": "f8cf500968459006"
 	},
 	"cache, write-behind | oncall-sale | 4919": {
 		"passed": false,
-		"score": 0.26776519052523173,
-		"finished": 4895,
-		"digest": "79aabe8e064bbbfc"
+		"score": 0.2634245187436677,
+		"finished": 4975,
+		"digest": "ff7119e0727ce3ef"
 	},
 	"cache, short lifetime, least recently used | blog | 7143": {
 		"passed": false,
@@ -921,27 +921,27 @@
 	},
 	"cache, short lifetime, least recently used | wide-surge | 7143": {
 		"passed": false,
-		"score": 0.45278137128072443,
-		"finished": 3132,
-		"digest": "ecc550b5e4921a05"
+		"score": 0.4752851711026616,
+		"finished": 3196,
+		"digest": "498457c0a8a9c220"
 	},
 	"cache, short lifetime, least recently used | wide-surge | 4919": {
 		"passed": false,
-		"score": 0.5498059508408797,
-		"finished": 3133,
-		"digest": "334c475624d2cdd8"
+		"score": 0.5703422053231939,
+		"finished": 3197,
+		"digest": "227c79e7b37f328b"
 	},
 	"cache, short lifetime, least recently used | doorbusters | 7143": {
 		"passed": false,
-		"score": 0.37885027178389064,
-		"finished": 6110,
-		"digest": "210f090cd8e69efb"
+		"score": 0.37126715092816787,
+		"finished": 6234,
+		"digest": "6b1ed191e5d92687"
 	},
 	"cache, short lifetime, least recently used | doorbusters | 4919": {
 		"passed": false,
-		"score": 0.362378520836765,
-		"finished": 6110,
-		"digest": "e1607ca847f45d74"
+		"score": 0.35512510088781274,
+		"finished": 6234,
+		"digest": "b75cfe5fc53be4fb"
 	},
 	"cache, short lifetime, least recently used | flash-sale | 7143": {
 		"passed": false,
@@ -957,27 +957,27 @@
 	},
 	"cache, short lifetime, least recently used | oncall-alert | 7143": {
 		"passed": false,
-		"score": 0.4948861761794787,
-		"finished": 3071,
-		"digest": "5b62cb3d72e3a698"
+		"score": 0.519311911716975,
+		"finished": 3121,
+		"digest": "6eb197c63a9c207e"
 	},
 	"cache, short lifetime, least recently used | oncall-alert | 4919": {
 		"passed": false,
-		"score": 0.5608709996700759,
-		"finished": 3071,
-		"digest": "b2e3a601729ebb46"
+		"score": 0.5842259006815969,
+		"finished": 3121,
+		"digest": "9eef5e1a569405e1"
 	},
 	"cache, short lifetime, least recently used | oncall-sale | 7143": {
 		"passed": false,
-		"score": 0.24716786817713698,
-		"finished": 4895,
-		"digest": "de17ecbb4754fdd1"
+		"score": 0.24316109422492402,
+		"finished": 4975,
+		"digest": "6d2c9aaeb2363554"
 	},
 	"cache, short lifetime, least recently used | oncall-sale | 4919": {
 		"passed": false,
-		"score": 0.26776519052523173,
-		"finished": 4895,
-		"digest": "4a8dd4c7db9d7658"
+		"score": 0.2634245187436677,
+		"finished": 4975,
+		"digest": "aeee61fbaa5c9fef"
 	},
 	"connection pooler | blog | 7143": {
 		"passed": false,
@@ -1041,27 +1041,27 @@
 	},
 	"connection pooler | wide-surge | 7143": {
 		"passed": false,
-		"score": 0.4851228978007762,
-		"finished": 3132,
-		"digest": "3e9e8a57dd8178e4"
+		"score": 0.5069708491761724,
+		"finished": 3196,
+		"digest": "cc517cf4a974d00f"
 	},
 	"connection pooler | wide-surge | 4919": {
 		"passed": false,
-		"score": 0.4851228978007762,
-		"finished": 3132,
-		"digest": "ebce0757ea7be1b8"
+		"score": 0.5069708491761724,
+		"finished": 3196,
+		"digest": "309924f4044dc1b8"
 	},
 	"connection pooler | doorbusters | 7143": {
 		"passed": false,
-		"score": 0.1811892604183825,
-		"finished": 6110,
-		"digest": "d32b6a726bb17b56"
+		"score": 0.1937046004842615,
+		"finished": 6234,
+		"digest": "4a8f2ea62449a80a"
 	},
 	"connection pooler | doorbusters | 4919": {
 		"passed": false,
-		"score": 0.1811892604183825,
-		"finished": 6110,
-		"digest": "63556a7209e3bf50"
+		"score": 0.1937046004842615,
+		"finished": 6234,
+		"digest": "4d212ea627150876"
 	},
 	"connection pooler | flash-sale | 7143": {
 		"passed": false,
@@ -1077,27 +1077,27 @@
 	},
 	"connection pooler | oncall-alert | 7143": {
 		"passed": false,
-		"score": 0.5278785879247773,
-		"finished": 3071,
-		"digest": "b7c4a9a3b5e00893"
+		"score": 0.519311911716975,
+		"finished": 3121,
+		"digest": "e48df218eaca2ac3"
 	},
 	"connection pooler | oncall-alert | 4919": {
 		"passed": false,
-		"score": 0.5278785879247773,
-		"finished": 3071,
-		"digest": "ac1bc7a317c917b4"
+		"score": 0.519311911716975,
+		"finished": 3121,
+		"digest": "694492187477ffa3"
 	},
 	"connection pooler | oncall-sale | 7143": {
 		"passed": false,
-		"score": 0.24716786817713698,
-		"finished": 4894,
-		"digest": "a0283e53e4123cd7"
+		"score": 0.24316109422492402,
+		"finished": 4974,
+		"digest": "0a64470d93c93d9f"
 	},
 	"connection pooler | oncall-sale | 4919": {
 		"passed": false,
-		"score": 0.24716786817713698,
-		"finished": 4894,
-		"digest": "ac79b4536d6cfa24"
+		"score": 0.24316109422492402,
+		"finished": 4974,
+		"digest": "69a06d0d91bf00be"
 	},
 	"small pooler, few database connections | blog | 7143": {
 		"passed": false,
@@ -1161,27 +1161,27 @@
 	},
 	"small pooler, few database connections | wide-surge | 7143": {
 		"passed": false,
-		"score": 0.517464424320828,
-		"finished": 3159,
-		"digest": "771627f1849356c0"
+		"score": 0.5069708491761724,
+		"finished": 3223,
+		"digest": "b37474d92838c33d"
 	},
 	"small pooler, few database connections | wide-surge | 4919": {
 		"passed": false,
-		"score": 0.517464424320828,
-		"finished": 3159,
-		"digest": "55757cf1eaffae16"
+		"score": 0.5069708491761724,
+		"finished": 3223,
+		"digest": "0d8836d958aed980"
 	},
 	"small pooler, few database connections | doorbusters | 7143": {
 		"passed": false,
-		"score": 0.19766101136550815,
-		"finished": 6021,
-		"digest": "7b2242d1c33853f6"
+		"score": 0.1937046004842615,
+		"finished": 6145,
+		"digest": "778955d2766a4bcb"
 	},
 	"small pooler, few database connections | doorbusters | 4919": {
 		"passed": false,
-		"score": 0.19766101136550815,
-		"finished": 6021,
-		"digest": "477a42d15b66b0c7"
+		"score": 0.1937046004842615,
+		"finished": 6145,
+		"digest": "959355d26292bd60"
 	},
 	"small pooler, few database connections | flash-sale | 7143": {
 		"passed": false,
@@ -1197,27 +1197,27 @@
 	},
 	"small pooler, few database connections | oncall-alert | 7143": {
 		"passed": false,
-		"score": 0.5278785879247773,
-		"finished": 3098,
-		"digest": "ac5b7722f5cbfcc5"
+		"score": 0.5842259006815969,
+		"finished": 3148,
+		"digest": "d355826c77f0901a"
 	},
 	"small pooler, few database connections | oncall-alert | 4919": {
 		"passed": false,
-		"score": 0.5278785879247773,
-		"finished": 3098,
-		"digest": "4c85b3226e3fe13a"
+		"score": 0.5842259006815969,
+		"finished": 3148,
+		"digest": "d5c64c6c121d7e23"
 	},
 	"small pooler, few database connections | oncall-sale | 7143": {
 		"passed": false,
-		"score": 0.24716786817713698,
-		"finished": 4922,
-		"digest": "375c3f8cc1b543f1"
+		"score": 0.28368794326241137,
+		"finished": 5002,
+		"digest": "78f6ac9bb2dc31c3"
 	},
 	"small pooler, few database connections | oncall-sale | 4919": {
 		"passed": false,
-		"score": 0.24716786817713698,
-		"finished": 4922,
-		"digest": "5a59578c46f1aacb"
+		"score": 0.28368794326241137,
+		"finished": 5002,
+		"digest": "e4bf349b38c8cd8e"
 	},
 	"gateway, two apps, cache, replica | blog | 7143": {
 		"passed": false,
@@ -1291,27 +1291,27 @@
 	},
 	"gateway, two apps, cache, replica | wide-surge | 7143": {
 		"passed": false,
-		"score": 3.7516170763260024,
-		"finished": 3134,
-		"digest": "6558c836abe6fb7a"
+		"score": 4.182509505703422,
+		"finished": 3197,
+		"digest": "c73213040a2a4f3e"
 	},
 	"gateway, two apps, cache, replica | wide-surge | 4919": {
 		"passed": false,
-		"score": 4.6248382923674,
-		"finished": 3132,
-		"digest": "5dc44a8b25eec692"
+		"score": 40.842839036755386,
+		"finished": 3198,
+		"digest": "c42a6f7b5d7212d4"
 	},
 	"gateway, two apps, cache, replica | doorbusters | 7143": {
 		"passed": false,
-		"score": 1.3177400757700544,
-		"finished": 6021,
-		"digest": "6a90d08f6f000145"
+		"score": 1.3882163034705408,
+		"finished": 6145,
+		"digest": "cb25326354d4bf44"
 	},
 	"gateway, two apps, cache, replica | doorbusters | 4919": {
 		"passed": false,
-		"score": 1.3177400757700544,
-		"finished": 6021,
-		"digest": "ae4f2c7b2958a555"
+		"score": 1.3882163034705408,
+		"finished": 6145,
+		"digest": "f409456a82a32acb"
 	},
 	"gateway, two apps, cache, replica | flash-sale | 7143": {
 		"passed": false,
@@ -1327,26 +1327,26 @@
 	},
 	"gateway, two apps, cache, replica | oncall-alert | 7143": {
 		"passed": false,
-		"score": 4.354998350379413,
-		"finished": 3074,
-		"digest": "3bbb846a37ae0141"
+		"score": 77.37747484582927,
+		"finished": 3172,
+		"digest": "7ccc718b5a5ff9e7"
 	},
 	"gateway, two apps, cache, replica | oncall-alert | 4919": {
 		"passed": false,
-		"score": 5.410755526228967,
-		"finished": 3071,
-		"digest": "8d146956438d2896"
+		"score": 100,
+		"finished": 3236,
+		"digest": "af6610773605b2a0"
 	},
 	"gateway, two apps, cache, replica | oncall-sale | 7143": {
 		"passed": false,
-		"score": 2.100926879505664,
-		"finished": 4894,
-		"digest": "54b775a5837c1974"
+		"score": 1.9655521783181358,
+		"finished": 4976,
+		"digest": "9e69481d61e60396"
 	},
 	"gateway, two apps, cache, replica | oncall-sale | 4919": {
 		"passed": false,
-		"score": 2.451081359423275,
-		"finished": 4896,
-		"digest": "234ce2118e40defb"
+		"score": 2.735562310030395,
+		"finished": 4974,
+		"digest": "e3e0e1e8b47a1c8e"
 	}
 }

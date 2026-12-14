@@ -1,6 +1,8 @@
+import { chapters } from './chapters';
+import { ConfirmationJoin, Continuations, deliveryGroup, type Confirmation } from '../game/resources/workflow';
 import { Engine } from '../game/engine/engine';
 import { Wakes } from '../game/engine/wakes';
-import { BrokerQueue, type Delivery } from '../game/resources/broker';
+import { QueueLine, BrokerQueue, type Delivery } from '../game/resources/broker';
 import { WorkerSlots, type WorkerSlot } from '../game/resources/workers';
 import type { DispatchPolicy } from '../game/work-queue';
 import { messageHopMs as hopMs } from '../game/traffic';
@@ -8,6 +10,7 @@ import type { PlayableModel, Target } from './runtime';
 import { lease, type Installation, type Installed } from './equipment';
 
 interface Job {
+	unavailable?: boolean;
 	at: number;
 	kind: string;
 	key: number;
@@ -18,6 +21,7 @@ interface Job {
 }
 /** A job on the floor. The batch states its times in seconds; the queue's own clock is in ms. */
 interface Work extends Job, Delivery {
+	order: number;
 	readonly kind: string;
 	readonly key: number;
 	/** When it finished, in ms. */
@@ -31,7 +35,11 @@ interface Work extends Job, Delivery {
 }
 export interface Batch {
 	jobs: Job[];
+	coordination?: 'dependency' | 'group' | 'join';
+	confirmations?: Confirmation[];
+	restart?: number;
 	ingressOutage?: { from: number; until: number };
+	opening?: number;
 	end: number;
 	targets: Target[];
 	brief: string;
@@ -51,6 +59,7 @@ const films = Array.from({ length: 8 }, (_, i): Job[] => [
 export const batches: Readonly<Record<string, Batch>> = {
 	'worker-capacity': {
 		jobs: films,
+		opening: 6,
 		end: 40,
 		brief:
 			'The doors open at six seconds. Have eight playable previews ready, then finish all eight HD copies within the $24/hr lease.',
@@ -85,14 +94,35 @@ export const batches: Readonly<Record<string, Batch>> = {
 			target('Installed lease ($/hr)', 10, true),
 		],
 	},
+	'task-chain': {
+		coordination: 'dependency',
+		jobs: Array.from({ length: 4 }, (_, i): Job[] => [
+			{ ...job('reserve', i, 3), effect: 'reserve', unavailable: i === 3 },
+			{ ...job('ship', i, 1), effect: 'ship', unavailable: i === 3 },
+		]).flat(),
+		end: 16,
+		brief: 'Reserve before shipping. Ship the three available orders by 8 s. Never ship unavailable stock.',
+		targets: [target('Orders shipped by 8 s', 3), target('Premature shipments', 0, true), target('Unavailable shipments', 0, true)],
+	},
 	'keyed-order': {
+		coordination: 'group',
 		jobs: Array.from({ length: 3 }, (_, i): Job[] => [
-			{ ...job('reserve', i, 3), effect: 'reserve' },
-			{ ...job('ship', i, 1), effect: 'ship' },
+			{ ...job('update', i, 3, i), effect: 'reserve' },
+			{ ...job('print', i, 1, i + 0.25), effect: 'ship' },
 		]).flat(),
 		end: 12,
-		brief: 'Each web shop order is a reserve job followed by a ship job. Ship all three orders by 8 s, and never ship an order before its stock is reserved.',
-		targets: [target('Orders shipped by 8 s', 3), target('Premature shipments', 0, true)],
+		brief: 'Each address change arrives before its print request. Print three correct labels by 8 s with no old addresses.',
+		targets: [target('Correct labels by 8 s', 3), target('Old addresses printed', 0, true)],
+	},
+	'order-recovery': {
+		coordination: 'join', restart: 5,
+		confirmations: [[0,1],[2,6],[7,3],[8,9]].flatMap(([payment, stock], key): Confirmation[] => [
+			{ key, field: 'Payment', at: payment }, { key, field: 'Stock', at: stock },
+		]),
+		jobs: Array.from({ length: 4 }, (_, key) => job('ship', key, 1)),
+		end: 12,
+		brief: 'Match payment and stock by order. Ship all four by 11 s, only after both confirmations. The graded replay restarts Node.js at 5 s.',
+		targets: [target('Orders shipped by 11 s', 4), target('Missing prerequisites', 0, true)],
 	},
 	'idempotent-writes': {
 		jobs: Array.from({ length: 7 }, (_, i) => ({
@@ -102,7 +132,7 @@ export const batches: Readonly<Record<string, Batch>> = {
 		})),
 		end: 12,
 		brief:
-			'A worker crashes, a receipt is lost, and one job is malformed. Acknowledge six committed writes, apply each once, and quarantine the malformed job by 12 seconds.',
+			'Your shop awards loyalty points after checkout. You have 12 seconds to credit six valid orders exactly once each and set aside one malformed job.',
 		targets: [
 			target('Settled writes', 6),
 			target('Duplicate writes', 0, true),
@@ -110,6 +140,17 @@ export const batches: Readonly<Record<string, Batch>> = {
 		],
 	},
 };
+
+// A scenario can switch simulation models between goals. For example, the
+// recovery model still consumes broker deliveries after the first points run.
+const brokeredGoals = new Set(chapters
+	.filter(chapter => chapter.workloads.some(goal => batches[goal]) || chapter.id === 'worker-recovery')
+	.flatMap(chapter => chapter.workloads));
+export function brokerIssue(workload: string, from: Installed, to: Installed): string {
+	if (!brokeredGoals.has(workload) || to.tool !== 'worker' || from.tool === 'queue') return '';
+	const broker = batches[workload]?.coordination === 'group' ? 'Grouped FIFO' : 'RabbitMQ';
+	return 'Celery takes tasks from a broker. Connect ' + from.label + ' to ' + broker + ', then ' + broker + ' to Celery.';
+}
 
 export function dispatchPolicy(settings: Installed['settings']): DispatchPolicy {
 	return {
@@ -131,7 +172,7 @@ interface Broker {
 type Slot = WorkerSlot<Work, BrokerQueue<Work>>;
 /** How often the cables are metered. */
 export const jobSampleMs = 250;
-/** A lost receipt or a crash is retried after this long, and a full queue is asked again after this long. */
+/** A lost acknowledgement or a crash is retried after this long, and a full queue is asked again after this long. */
 const redeliveryMs = 2000, admissionRetryMs = 1000;
 const round = { kind: 'round' } as const;
 
@@ -142,6 +183,17 @@ const round = { kind: 'round' } as const;
  */
 export class JobNetwork implements PlayableModel {
 	private readonly jobs: Work[];
+	private readonly lines = new Map<string, QueueLine>();
+	private readonly refusedAt = new Map<string, number>();
+
+	readLine(id: string) {
+		return this.lines.get(id);
+	}
+
+	recentRefusal(id: string) {
+		return this.engine.now - (this.refusedAt.get(id) ?? -Infinity) < 450;
+	}
+
 	private readonly brokers = new Map<string, Broker>();
 	private readonly owners = new Map<BrokerQueue<Work>, Broker>();
 	private readonly workers = new WorkerSlots<Work, BrokerQueue<Work>>();
@@ -149,9 +201,16 @@ export class JobNetwork implements PlayableModel {
 	private readonly outputs = new Map<string, Installed[]>();
 	private readonly sources: Broker[] = [];
 	private readonly records = new Map<string, Set<number>>();
+	private readonly join: ConfirmationJoin;
+	private readonly dispatcher?: Installed;
+	private readonly store?: Installed;
+	private readonly continuations = new Continuations<Work>();
+	private readonly confirmed = new Map<number, Set<string>>();
+	private unavailable = 0;
 	private readonly reserved = new Set<number>();
 	private readonly gone = new Set<number>();
 	private readonly engine: Engine<typeof round>;
+	readonly planned;
 	private readonly wakes: Wakes;
 	private cursor = 0;
 	private duplicates = 0;
@@ -163,7 +222,27 @@ export class JobNetwork implements PlayableModel {
 		private readonly board: Installation,
 		private readonly batch: Batch,
 	) {
-		this.jobs = batch.jobs.map((j, id) => ({ ...j, id, attempts: 0, eligible: j.at * 1000, state: 'waiting' }));
+		const app = board.nodes.find(n => n.tool === 'app' && board.nodes.some(f => f.tool === 'fiber' &&
+			board.links.some(([a,b]) => a === f.id && b === n.id)));
+		this.dispatcher = app;
+		const policy = app?.settings;
+		const chain = batch.coordination === 'dependency' && policy?.workflow === 'Celery chain';
+		this.join = new ConfirmationJoin(policy?.tracking === 'PostgreSQL');
+		this.store = board.nodes.find(n => n.tool === 'db' && board.links.some(([a,b]) => a === app?.id && b === n.id));
+		this.planned = batch.confirmations?.map(c => ({ at: c.at, label: c.field + ' · order ' + (c.key + 1) })) ??
+			[...new Set(batch.jobs.map(job => job.at))].map(at => ({
+				at, label: batch.coordination === 'dependency' ? 'Checkout' : batch.jobs.find(job => job.at === at)!.kind + ' arrivals',
+			}));
+		if (batch.restart !== undefined) this.planned.push({ at: batch.restart, label: 'Dispatcher restart' });
+		if (batch.coordination) this.planned.sort((a,b) => a.at - b.at);
+		if (batch.ingressOutage) this.planned.push({ at: batch.ingressOutage.from, label: 'Ingress offline' }, { at: batch.ingressOutage.until, label: 'Ingress restored' });
+		if (batch.opening) this.planned.push({ at: batch.opening, label: 'Festival opens' });
+		this.jobs = batch.jobs.map((j, id) => ({
+			...j, id, order: j.key, attempts: 0, state: 'waiting',
+			key: batch.coordination === 'group' ? deliveryGroup(policy?.groupBy ?? 'Job ID', j.key, id) : j.key,
+			eligible: batch.confirmations ? Infinity : j.at * 1000,
+		}));
+		if (chain) for (const j of this.jobs) if (j.effect === 'ship') this.continuations.hold(j.order, j);
 		const nodes = new Map(board.nodes.map((n) => [n.id, n]));
 		for (const [from, to] of board.links) {
 			const node = nodes.get(to);
@@ -176,11 +255,16 @@ export class JobNetwork implements PlayableModel {
 			if (n.tool === 'queue') {
 				const broker = { node: n, queue: new BrokerQueue<Work>({
 					capacity: Number(n.settings.capacity ?? 16),
-					policy: dispatchPolicy(n.settings),
-					ack: n.settings.ack === 'After commit' ? 'commit' : 'handoff',
+					policy: batch.coordination ? { discipline: 'fifo', preferred: '',
+						ordering: batch.coordination === 'group' ? 'keyed' :
+							policy?.workflow === 'One at a time' ? 'serial' : 'parallel' } : dispatchPolicy(n.settings),
+					ack: batch.coordination === 'group' || n.settings.ack === 'After commit' ? 'commit' : 'handoff',
 					deliveries: Number(n.settings.deliveries ?? 3),
 				}) };
 				this.brokers.set(n.id, broker);
+				const line = new QueueLine();
+				broker.queue.readLine(0, line);
+				this.lines.set(n.id, line);
 				this.owners.set(broker.queue, broker);
 			}
 		const ingress = board.nodes.filter((n) => n.tool === 'fiber');
@@ -190,7 +274,13 @@ export class JobNetwork implements PlayableModel {
 				if (visited.has(target.id)) continue;
 				visited.add(target.id);
 				const broker = this.brokers.get(target.id);
-				if (broker) this.sources.push(broker);
+				if (broker) {
+					if (!batch.coordination || ingress[i] === app) {
+						this.sources.push(broker);
+						const from = ingress[i].id;
+						this.lines.get(target.id)!.intake = { from, cable: from + '>' + target.id };
+					}
+				}
 				else if (['gateway', 'router', 'app'].includes(target.tool)) ingress.push(target);
 			}
 		for (const n of board.nodes)
@@ -206,7 +296,32 @@ export class JobNetwork implements PlayableModel {
 			handle: at => this.round(at),
 		}, 7143, { intervalMs: jobSampleMs });
 		this.wakes = new Wakes(at => this.engine.schedule(at, round));
-		for (const j of this.jobs) this.wakes.at(j.eligible);
+		for (const j of this.jobs) if (Number.isFinite(j.eligible)) this.wakes.at(j.eligible);
+		for (const c of batch.confirmations ?? []) {
+			this.wakes.at(c.at * 1000);
+			if (this.join.persistent) this.wakes.at(c.at * 1000 + 50);
+		}
+		if (batch.restart !== undefined) this.wakes.at(batch.restart * 1000);
+	}
+	private confirmations(at: number) {
+		if (!this.batch.confirmations || !this.dispatcher) return;
+		if (at === (this.batch.restart ?? -1) * 1000) this.join.restart();
+		for (const c of this.batch.confirmations) {
+			const job = this.jobs[c.key];
+			const start = c.at * 1000;
+			if (at === start) {
+				const facts = this.confirmed.get(c.key) ?? new Set<string>();
+				facts.add(c.field);
+				this.confirmed.set(c.key, facts);
+			}
+			if (this.join.persistent) {
+				if (!this.store) continue;
+				if (at === start) this.traffic.leg({ id: this.jobs.length + c.key * 2 + Number(c.field === 'Stock'),
+					kind: 'job', key: c.key }, this.dispatcher.id, this.store.id, start, start + 50);
+				if (at !== start + 50) continue;
+			} else if (at !== start) continue;
+			if (this.join.commit(c)) job.eligible = at;
+		}
 	}
 	/** A worker's attempt at `j` ends at `at`: the effect lands, or the queue hears nothing and decides what next. */
 	private finish(j: Work, slot: Slot, queue: BrokerQueue<Work>, at: number) {
@@ -227,7 +342,7 @@ export class JobNetwork implements PlayableModel {
 				keys.add(j.key);
 				this.records.set(store.id, keys);
 			}
-			// A queue that let go at handoff never learns of a lost receipt, so only a late one retries it.
+			// A queue that let go at handoff never learns of a lost acknowledgement, so only a late one retries it.
 			if (!wrote || (j.failure === 'lost-ack' && j.attempts === 1 && queue.rules.ack === 'commit')) {
 				const outcome = queue.fail(j, at + redeliveryMs);
 				if (outcome === 'lost') j.terminal = 'Lost after handoff';
@@ -244,10 +359,24 @@ export class JobNetwork implements PlayableModel {
 			}
 			this.published++;
 		}
-		if (j.effect === 'reserve') this.reserved.add(j.key);
-		if (j.effect === 'ship' && !this.reserved.has(j.key)) {
+		if (j.effect === 'reserve') {
+			this.continuations.resolve(j.order, !j.unavailable, at);
+			if (j.unavailable) { j.terminal = 'Out of stock'; return; }
+			this.reserved.add(j.order);
+		}
+		if (this.batch.confirmations && this.confirmed.get(j.order)?.size !== 2) {
 			this.early++;
-			j.terminal = 'Reservation missing';
+			j.terminal = 'Missing prerequisite';
+			return;
+		}
+		if (j.effect === 'ship' && j.unavailable) {
+			this.unavailable++;
+			j.terminal = 'Unavailable shipment';
+			return;
+		}
+		if (j.effect === 'ship' && !this.reserved.has(j.order)) {
+			this.early++;
+			j.terminal = this.batch.coordination === 'group' ? 'Old address' : 'Reservation missing';
 			return;
 		}
 		j.done = at;
@@ -278,12 +407,14 @@ export class JobNetwork implements PlayableModel {
 			return;
 		}
 		if (!broker.queue.admit(j)) {
+			this.refusedAt.set(broker.node.id, at);
 			if (broker.node.settings.overflow === 'Retry admission') {
 				j.eligible = at + admissionRetryMs;
 				this.wakes.at(j.eligible);
 			} else j.terminal = 'Queue full';
 			return;
 		}
+		this.lines.get(broker.node.id)!.recordAdmission(at);
 		j.queue = broker.node.id;
 		this.traffic.enqueue(this.packet(j), broker.node.id, at);
 	}
@@ -291,12 +422,14 @@ export class JobNetwork implements PlayableModel {
 	private round(at: number) {
 		const traffic = this.traffic;
 		this.wakes.begin(at);
+		this.confirmations(at);
 		this.workers.finish(at, (j, slot, queue) => this.finish(j, slot, queue, at));
 		this.settleFloor(at);
 		for (const j of this.jobs) if (!j.queue && !j.terminal && j.eligible <= at) this.offer(j, at);
 		this.workers.dispatch(at, (slot, j) => j.consumer === this.tools.get(slot.node)!.tool, (j, slot, queue) => {
 			const from = this.owners.get(queue)!.node.id, due = at + j.duration * 1000;
 			j.worker = slot.node;
+			this.lines.get(from)!.recordDispatch(j.id, at);
 			traffic.dequeue(j.id, at);
 			traffic.leg(this.packet(j), from, slot.node, at, at + hopMs);
 			traffic.stay(this.packet(j), slot.node, at + hopMs, at + hopMs, due);
@@ -305,6 +438,7 @@ export class JobNetwork implements PlayableModel {
 		});
 		// A job refused at the door never reached the floor; its packet ends here.
 		this.settleFloor(at);
+		for (const [id, broker] of this.brokers) broker.queue.readLine(at, this.lines.get(id)!);
 	}
 	/** A cable stays lit while the worker at its end runs a job. */
 	private meter() {
@@ -331,6 +465,11 @@ export class JobNetwork implements PlayableModel {
 			'Routine scans within 6 s': finished('routine', 6, true),
 			'Orders shipped by 8 s': finished('ship', 8),
 			'Premature shipments': this.early,
+			'Unavailable shipments': this.unavailable,
+			'Correct labels by 8 s': finished('print', 8),
+			'Old addresses printed': this.early,
+			'Orders shipped by 11 s': finished('ship', 11),
+			'Missing prerequisites': this.early,
 			'Settled writes': finished('write'),
 			'Duplicate writes': this.duplicates,
 			'Malformed jobs quarantined': this.jobs.filter((j) => j.failure === 'malformed' && j.terminal === 'Dead letter')
@@ -342,12 +481,13 @@ export class JobNetwork implements PlayableModel {
 		return {
 			...relevant,
 			'Installed lease ($/hr)': lease(this.board),
-			'Jobs offered': this.jobs.reduce((n, j) => n + Number(j.at * 1000 < now), 0),
+			'Jobs offered': this.jobs.reduce((n, j) => n + Number(this.batch.coordination ? Boolean(j.queue) : j.at * 1000 < now), 0),
 			'Jobs finished': this.jobs.filter((j) => j.done !== undefined).length,
 			'Worker utilization (%)': Math.round((100 * this.workers.workedBy(now)) / Math.max(jobSampleMs, now * slots)),
 		};
 	}
 	evidence() {
+		if (this.batch.coordination) return this.orderEvidence();
 		const unserved = this.jobs.find(j =>
 			j.done === undefined && j.terminal !== 'Ingress offline' &&
 			!(j.failure === 'malformed' && j.terminal === 'Dead letter'));
@@ -373,6 +513,24 @@ export class JobNetwork implements PlayableModel {
 			},
 		];
 	}
+	private orderEvidence() {
+		const join = this.batch.coordination === 'join', labels = this.batch.coordination === 'group';
+		const rows = this.jobs.filter(j => j.effect === 'ship' || join).map(j => {
+			const result = j.terminal ?? (j.done !== undefined ? j.done / 1000 + ' s' : j.worker ? 'Running' :
+				j.queue ? 'Queued' : 'Blocked');
+			const id = String(j.order + 1);
+			if (join) return [id, ...(['Payment','Stock'] as const).map(field =>
+				this.join.has(j.order, field) ? 'Yes' : this.confirmed.get(j.order)?.has(field) ?
+					(this.join.persistent && this.store ? 'Saving' : 'Missing') : 'Waiting'), result];
+			const state = this.reserved.has(j.order) ? 'Done' :
+				this.jobs.some(r => r.order === j.order && r.terminal === 'Out of stock') ? 'Sold out' : 'Waiting';
+			return labels ? [id, String(j.key + 1), state, result] : [id, state, result];
+		});
+		return [{ title: 'Order progress', columns: join ? ['Order','Payment','Stock','Shipment'] :
+			labels ? ['Order','Group','Update','Label'] : ['Order','Reserve','Shipment'], rows,
+			issue: !this.sources.length ? 'Connect Public fiber through Node.js to the broker.' :
+				join && this.join.persistent && !this.store ? 'Connect Node.js to PostgreSQL.' : undefined }];
+	}
 	floor() {
 		const depth = new Map<string, number>(),
 			active = new Map<string, string>();
@@ -387,6 +545,8 @@ export class JobNetwork implements PlayableModel {
 			replyFlow: this.traffic.replyFlow,
 			traffic: this.traffic,
 			queue: (n: Installed) => depth.get(n.id) ?? 0,
+			readLine: (id: string) => this.readLine(id),
+			recentRefusal: (id: string) => this.recentRefusal(id),
 			condition: (id: string) => active.get(id) ?? '',
 		};
 	}

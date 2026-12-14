@@ -1,8 +1,13 @@
+import { liftSheet } from './floor-sprite';
 import { MeshSimple, Rectangle, Texture } from 'pixi.js';
-import { dotStyles, packetStamp } from './traffic-playback';
+import { dotStyles, type DotStyle } from './traffic-playback';
 import type { Point } from '$lib/game/polyline';
-import { drawDeck, mountingPlate, pixelPath, rim } from './floor-material';
-import { project } from './isometric';
+import { mountingPlate, pixelPath } from './floor-material';
+import { exhaustSheet, foundationSheet } from './floor-exhaust';
+import { crateStamp } from './lunar-crates';
+import { cableSheet, jacketSheet } from './ethernet-jack';
+import { deckRepeatSheet, deckShadowSheet, deckTileSheet } from './deck-sprites';
+import { handoffSheet, handoffStamp } from './floor-handoff';
 import { footprintRadius, machineRadius } from './topology';
 
 function surface(width: number, height: number) {
@@ -12,35 +17,24 @@ function surface(width: number, height: number) {
 	return canvas;
 }
 
-function texture(canvas: HTMLCanvasElement) {
-	const tex = Texture.from(canvas, true);
+function texture(image: HTMLCanvasElement | HTMLImageElement) {
+	const tex = Texture.from(image, true);
 	tex.source.scaleMode = 'nearest';
-	tex.source.autoGenerateMipmaps = true;
-	tex.source.minFilter = 'linear';
-	tex.source.mipmapFilter = 'linear';
 	return tex;
 }
 
-// A diamond of any size uses one repeating sample of the original pixel material.
-export function materialTextures() {
-	const tile = surface(240, 140),
-		ctx = tile.getContext('2d')!;
-	const p = project({ x: 480, y: 480 });
-	ctx.translate(-p.x, -p.y);
-	drawDeck(
-		ctx,
-		{ x: 0, y: 0, width: 1536, height: 1536, base: 1536 },
-		{ left: p.x, top: p.y, width: tile.width, height: tile.height },
-	);
-	const top = texture(tile);
-	const borders = [false, true].map((dark) => {
-		const strip = surface(45, 24);
-		rim(strip.getContext('2d')!, { x: 0, y: 0 }, { x: 45, y: 0 }, dark, {
-			left: 0,
-			top: 0,
-			width: 45,
-			height: 24,
-		});
+// The baked repeat starts on the same top vertex as the Canvas tiles.
+// Unwrap each visible retaining wall along its own slope for the deck mesh.
+export function materialTextures(sheet: HTMLImageElement, repeat: HTMLImageElement) {
+	const top = texture(repeat);
+	const borders = [false, true].map((east) => {
+		const strip = surface(24, 14);
+		const wall = strip.getContext('2d')!;
+		const left = east ? 3 * 160 + 80 : 4 * 160 + 56;
+		for (let x = 0; x < 24; x++) {
+			const y = Math.round(((east ? 23 - x : x) + 0.5) * 14 / 24);
+			wall.drawImage(sheet, left + x, 110 + y, 1, 14, x, 0, 1, 14);
+		}
 		return texture(strip);
 	});
 	for (const t of [top, ...borders]) t.source.addressMode = 'repeat';
@@ -62,10 +56,14 @@ export function materialFace(tex: Texture, pts: readonly Point[], uv: number[]) 
 // Pack decoded art and small generated stamps together so depth-sorted machines still batch.
 export function floorAtlas(images: Map<string, HTMLImageElement>) {
 	const stamps = new Map<string, HTMLImageElement | HTMLCanvasElement>(images);
-	for (const key of images.keys()) if (key.includes('/motion/')) stamps.delete(key);
+	for (const key of images.keys()) if (key.includes('/motion/') || key.startsWith('/lunar/')) stamps.delete(key);
+	for (const key of [deckRepeatSheet, deckTileSheet, cableSheet, handoffSheet, liftSheet]) stamps.delete(key);
+	for (const style of dotStyles) {
+		stamps.set(style, crateStamp(images.get('/lunar/crate-strip.png')!, style));
+		stamps.set('handoff' + style, handoffStamp(images.get(handoffSheet)!, style));
+	}
 	for (const radius of [machineRadius, footprintRadius('client')]) {
 		const stamp = mountingPlate(radius);
-		stamps.set('plate' + radius, stamp.canvas);
 		const outline = surface(stamp.canvas.width + 8, stamp.canvas.height + 8);
 		const ctx = outline.getContext('2d')!;
 		ctx.translate(4 - stamp.left, 4 - stamp.top);
@@ -81,7 +79,7 @@ export function floorAtlas(images: Map<string, HTMLImageElement>) {
 		y = 1,
 		rowHeight = 0;
 	const frames = new Map<string, Rectangle>();
-	for (const [key, img] of stamps) {
+	for (const [key, img] of [...stamps].sort((a, b) => b[1].height - a[1].height)) {
 		if (x + img.width + 1 > 1024) {
 			x = 1;
 			y += rowHeight + 2;
@@ -93,24 +91,41 @@ export function floorAtlas(images: Map<string, HTMLImageElement>) {
 	}
 	const sheet = surface(1024, y + rowHeight + 1),
 		ctx = sheet.getContext('2d')!;
+	ctx.imageSmoothingEnabled = false;
 	for (const [key, img] of stamps) {
 		const rect = frames.get(key)!;
 		ctx.drawImage(img, rect.x, rect.y);
 	}
-	const smoke = frames.get('/machines/overload.png')!;
-	for (let i = 0; i < 6; i++)
-		frames.set('smoke' + i, new Rectangle(smoke.x + i * 48, smoke.y, 48, 56));
+	const smoke = frames.get(exhaustSheet)!;
+	for (let i = 0; i < 32; i++)
+		frames.set('smoke' + i, new Rectangle(smoke.x + (i % 8) * 64, smoke.y + Math.floor(i / 8) * 96, 64, 96));
+	const pad = frames.get(foundationSheet)!;
+	frames.set('plate', new Rectangle(pad.x, pad.y, 160, 160));
+	frames.set('rail', new Rectangle(pad.x + 160, pad.y, 160, 160));
+	const shadows = frames.get(deckShadowSheet)!;
+	frames.set('contact', new Rectangle(shadows.x, shadows.y, 192, 128));
+	frames.set('chassis', new Rectangle(shadows.x + 192, shadows.y, 192, 128));
 	const base = texture(sheet);
 	const textures = new Map(
 		[...frames].map(([key, frame]) => [key, new Texture({ source: base.source, frame })]),
 	);
-	// Traffic stamps keep hard edges even when minified in the overview.
-	const packetTextures = new Set<Texture>();
+	const handoffs = new Map<DotStyle, Texture[]>();
 	for (const style of dotStyles) {
-		const stamp = Texture.from(packetStamp(style), true);
-		stamp.source.scaleMode = 'nearest';
-		textures.set(style, stamp);
-		packetTextures.add(stamp);
+		const strip = frames.get('handoff' + style)!;
+		handoffs.set(style, Array.from({ length: 24 }, (_, i) => new Texture({
+			source: base.source,
+			frame: new Rectangle(strip.x + i * 40, strip.y, 40, 40),
+		})));
+	}
+	// One material per jacket. A fault changes the texture without
+	// rebuilding the straight and curved sleeve geometry.
+	const wires = new Map<string, Texture>();
+	function wire(jacket: string) {
+		const prior = wires.get(jacket);
+		if (prior) return prior;
+		const tex = texture(jacketSheet(images.get(cableSheet)!, jacket));
+		wires.set(jacket, tex);
+		return tex;
 	}
 	// Keep each six-column sheet on its own texture and upload it on first use.
 	const animations = new Map<string, Texture[]>();
@@ -122,8 +137,9 @@ export function floorAtlas(images: Map<string, HTMLImageElement>) {
 			const base = Texture.from(image, true);
 			base.source.scaleMode = 'nearest';
 			sources.push(base);
-			const width = image.width / 6, height = image.height / 3;
-			poses = Array.from({ length: 18 }, (_, i) => new Texture({
+			const rows = url === liftSheet ? 10 : 3;
+			const width = image.width / 6, height = image.height / rows;
+			poses = Array.from({ length: rows * 6 }, (_, i) => new Texture({
 				source: base.source,
 				frame: new Rectangle(i % 6 * width, Math.floor(i / 6) * height, width, height),
 			}));
@@ -133,11 +149,15 @@ export function floorAtlas(images: Map<string, HTMLImageElement>) {
 	}
 	return {
 		animation,
+		wire,
+		handoff: (style: DotStyle, frame: number) => handoffs.get(style)![frame],
 		get: (key: string) => textures.get(key)!,
 		destroy() {
+			for (const strip of handoffs.values()) for (const pose of strip) pose.destroy();
 			for (const poses of animations.values()) for (const pose of poses) pose.destroy();
 			for (const source of sources) source.destroy(true);
-			for (const t of textures.values()) t.destroy(packetTextures.has(t));
+			for (const t of wires.values()) t.destroy(true);
+			for (const t of textures.values()) t.destroy();
 			base.destroy(true);
 		},
 	};

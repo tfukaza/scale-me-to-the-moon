@@ -19,7 +19,7 @@ import { inWindow, type Incident } from './incidents';
 import { Connections } from './connections';
 import type { PublicIngress } from './public-ingress';
 import { isPooler, serviceCapacity, hourly, type Board, type Machine, type Offer } from './topology';
-import { classArrivals, rate, type RequestClass, type Trace, type Entry } from './workload';
+import { classArrivals, editOffsets, editDelayMs, forecastSurgeStart, rate, type RequestClass, type Trace, type Entry } from './workload';
 import { cacheIsLive } from './cache-policy';
 import { CacheWindow, type CacheReading } from './cache-window';
 import { ConnectionPool, coresPerLevel, defaultMaxConnections, defaultPooler, efficientConnectionsPerLevel, type ConnectionReading } from './connection-pool';
@@ -868,9 +868,9 @@ export class Factory {
 					this.engine.schedule(request.at, { kind: 'start', op: request.op ?? 'read', key: request.key });
 		const author = this.workload
 			? publicTraffic && !!this.workload.authorEvery && this.service.elapsed % this.workload.authorEvery === 0
-			: offset === 5 || offset === 20;
+			: editOffsets.includes(offset);
 		if (author) {
-			const at = sec * 1000 + 40;
+			const at = sec * 1000 + editDelayMs;
 			this.engine.schedule(at, {kind:'start', op:'edit', key:0, probeAt:this.workload ? undefined : at});
 		}
 		if (offset === 0) this.note('SURGE', 'Featured traffic has arrived.');
@@ -1000,7 +1000,6 @@ export class Factory {
 	}
 }
 
-const forecastSurgeStart = 5;
 /**
  * Yield the running simulator so a player can watch the same trial used for scoring. Each yield advances
  * `sliceMs`; the per-second journal is read only when a second closes, so the slice changes no outcome.

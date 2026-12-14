@@ -1,7 +1,8 @@
+import { liftSheet, liftBed, liftHead, liftOffset } from './floor-sprite';
 import type { AssignedPod } from './cluster';
-import { podOpacity, podSpriteX, podSpriteY, podStackHeight, podUrl } from './pod-art';
+import { podInset, podOpacity, podSpriteX, podSpriteY, podStackHeight, podUrl } from './pod-art';
 import { cableJacket } from './cable-colors';
-import { FloorMotion } from './floor-motion';
+import { motionStep, FloorMotion, type Pose } from './floor-motion';
 // The Everything floor keeps world geometry in GPU memory. Camera motion changes one transform.
 import {
 	Application,
@@ -14,14 +15,17 @@ import {
 } from 'pixi.js';
 import type { Point } from '$lib/game/polyline';
 import type { FloorFrame, FloorNode, FloorRoute } from './floor-renderer';
-import { moduleArtUrl, moduleScale, moduleTile, vents } from './floor-renderer';
+import { foundationSheet, moduleSheet, mountRise, readModuleSheet } from './floor-exhaust';
 import { floorAtlas, materialFace, materialTextures } from './gpu-floor-art';
-import { floorAspectRatio, project, rimEdge } from './isometric';
+import { deckRepeatSheet } from './deck-sprites';
+import { raisedCable, socketRise } from './floor-cable';
+import { updateHandoff } from './floor-handoff';
+import { project, rimEdge } from './isometric';
 import { footprintRadius, machineRadius } from './topology';
 import type { InstancePhase } from './service-art';
 import { TrafficPlayback, dotSize, pixelCount, serviceSlotColor, slotOutline, slotOutlineColor, streakColors, type TrafficPainter } from './traffic-playback';
 import { pixelLine } from './pixel-line';
-import { ethernetArt, ethernetOrigins, cableJackFacing, jackFacing, type JackFacing } from './ethernet-jack';
+import { jackOrigin, jackSprite, cableJackFacing, cablePieces, jackFacing, type JackFacing } from './ethernet-jack';
 
 const colors: Record<InstancePhase, number> = {
 	ready: 0x93ead7,
@@ -30,6 +34,7 @@ const colors: Record<InstancePhase, number> = {
 	failed: 0xee8d77,
 	offline: 0x738381,
 };
+const flashes = { reply: 0x46beff, request: 0x58f9a6, rejected: 0xff5e39, background: 0xbdc9ec, waiting: 0xffd27e };
 
 function stroke(g: Graphics, pts: readonly Point[], color: number, width: number, dash = 0) {
 	const sink = {
@@ -54,26 +59,34 @@ class Equipment {
 	readonly assembly: Container;
 	readonly body: Sprite;
 	private podSprites: Sprite[] = [];
-	private moduleSprites: Sprite[] = [];
+	private readonly modules: Sprite[] = [];
+	private rail?: Sprite;
+	private handoff?: Sprite;
+	private bed?: Sprite;
+	private readonly contact: Sprite;
+	private readonly chassis: Sprite;
 	readonly plate: Sprite;
 	readonly glow: Sprite;
 	readonly lights = new Graphics();
-	readonly smoke: Sprite;
+	private readonly exhaust: Sprite[] = [];
+	private x = 0;
+	private y = 0;
 	private lamps = '';
 	private previous?: FloorNode;
 	constructor(
 		private atlas: Atlas,
-		pads: Container,
-		props: Container,
+		contacts: Container,
+		private pads: Container,
+		private props: Container,
 	) {
-		this.plate = pads.addChild(new Sprite());
+		this.contact = contacts.addChild(new Sprite(atlas.get('contact')));
+		this.plate = pads.addChild(new Sprite(atlas.get('plate')));
+		this.chassis = pads.addChild(new Sprite(atlas.get('chassis')));
 		this.glow = pads.addChild(new Sprite());
 		this.assembly = props.addChild(new Container());
 		this.body = this.assembly.addChild(new Sprite());
 		// Smoke and lamps belong to their machine, so they sort with it and a nearer machine covers them.
-		this.smoke = props.addChild(new Sprite(atlas.get('smoke0')));
 		props.addChild(this.lights);
-		this.plate.anchor.set(0.5);
 		this.glow.anchor.set(0.5);
 	}
 	update(n: FloorNode) {
@@ -84,6 +97,7 @@ class Equipment {
 			old &&
 			old.x === n.x &&
 			old.y === n.y &&
+			old.fullPad === n.fullPad &&
 			old.sprite === n.sprite &&
 			old.kind === n.kind &&
 			old.cluster === n.cluster &&
@@ -93,21 +107,21 @@ class Equipment {
 			this.lamps === lamps
 		)
 			return;
-		const r = footprintRadius(n.kind, n.sprite.art);
-		this.body.texture = this.atlas.get(n.sprite.url);
-		this.assembly.position.set(n.x - 68, n.y - 100 - n.sprite.rise);
+		// The edge modem projects out over the deck, retaining the original jack.
+		const modem = n.sprite.art === 'client' && !n.fullPad;
+		this.x = Math.round(n.x) - (modem ? 24 : 0);
+		this.y = Math.round(n.y) - (modem ? 14 : 0);
 		this.assembly.zIndex = n.y;
-		this.smoke.zIndex = this.lights.zIndex = n.y + 0.25;
-		for (let i = 0; i < Math.max(this.moduleSprites.length, n.modules?.length ?? 0); i++) {
-			const sprite = this.moduleSprites[i] ?? (this.moduleSprites[i] = this.assembly.addChild(new Sprite()));
-			const module = n.modules?.[i];
-			sprite.visible = !!module;
-			if (module) {
-				sprite.texture = this.atlas.get(moduleArtUrl(module.art));
-				const tile = moduleTile(i);
-				sprite.position.set(tile.x, tile.y);
-				sprite.setSize(Math.round(sprite.texture.width * moduleScale), Math.round(sprite.texture.height * moduleScale));
-			}
+		this.lights.zIndex = n.y + 0.25;
+		const broker = n.sprite.model === 'rabbitmq';
+		if (broker) this.rail ??= this.pads.addChild(new Sprite(this.atlas.get('rail')));
+		if (this.rail) {
+			this.rail.visible = broker;
+			this.rail.position.set(this.x - 80, this.y - 110 - mountRise);
+		}
+		for (let i = 0; i < Math.max(this.modules.length, n.modules?.length ?? 0); i++) {
+			const module = this.modules[i] ??= this.assembly.addChild(new Sprite());
+			module.visible = !!n.modules?.[i];
 		}
 		const pods = n.cluster?.kind === 'host' ? n.cluster.pods : undefined;
 		for (let i = 0; i < Math.max(this.podSprites.length, pods?.length ?? 0); i++) {
@@ -116,17 +130,17 @@ class Equipment {
 			sprite.visible = !!pod;
 			if (pods && pod) {
 				sprite.texture = this.atlas.get(podUrl(pod));
-				sprite.position.set(podSpriteX, podSpriteY - podStackHeight(pods, i));
+				sprite.position.set(podSpriteX, podSpriteY + podInset - podStackHeight(pods, i));
 			}
 		}
-		this.plate.texture = this.atlas.get('plate' + r);
-		this.glow.texture = this.atlas.get('outline' + r);
-		this.plate.position.set(n.x + 0.5, n.y + 0.5);
-		this.glow.position.copyFrom(this.plate.position);
+		this.glow.texture = this.atlas.get('outline' + machineRadius);
+		this.plate.position.set(this.x - 80, this.y - 110);
+		this.contact.position.set(this.x - 96, this.y - 76);
+		this.chassis.position.copyFrom(this.contact.position);
+		this.glow.position.set(this.x + 0.5, this.y + 0.5);
 		const phase = n.instancePhase ?? n.copies?.[0];
 		this.glow.visible = !!phase;
 		if (phase) this.glow.tint = colors[phase];
-		this.lights.position.set(n.x, n.y);
 		if (this.lamps !== lamps) {
 			this.lamps = lamps;
 			this.lights.clear();
@@ -137,39 +151,104 @@ class Equipment {
 				this.lights.rect(24, top + 1, 5, 5).fill(colors[copies[i]]);
 			}
 		}
-		this.smoke.visible = !!n.smoking;
+	}
+
+	animate(pose: Pose, handoff: ReturnType<typeof updateHandoff>) {
+		const { node, dx, dy, frame, read } = pose;
+		const lifting = node.sprite.lift && frame >= 6 && frame < 12;
+		const bed = lifting ? liftBed(pose) : -1;
+		if (bed >= 0) {
+			const socket = this.bed ??= this.assembly.addChildAt(new Sprite(), 0);
+			socket.texture = this.atlas.animation(liftSheet, bed);
+			socket.y = node.sprite.rise;
+			socket.visible = true;
+		} else if (this.bed) this.bed.visible = false;
+		this.body.texture = lifting ? this.atlas.animation(liftSheet, liftHead(pose))
+			: this.atlas.animation(read ? node.sprite.readUrl : node.sprite.motionUrl, frame);
+		this.body.y = lifting ? node.sprite.rise + liftOffset(pose) : 0;
+		this.assembly.position.set(this.x + dx - 68, this.y - mountRise - 100 - node.sprite.rise + dy);
+		this.lights.position.set(this.x + dx, this.y + dy - mountRise);
+		if (handoff) {
+			const stamp = this.handoff ??= this.props.addChild(new Sprite());
+			stamp.texture = this.atlas.handoff(handoff.style, handoff.frame);
+			stamp.zIndex = node.y + 0.125;
+			stamp.position.set(Math.round(handoff.x), Math.round(handoff.y));
+			stamp.visible = true;
+		} else if (this.handoff) this.handoff.visible = false;
+		if (node.modules) for (let i = 0; i < node.modules.length; i++) {
+			const module = this.modules[i];
+			const col = node.modules[i].status === 'File closed' ? 0 : frame;
+			module.texture = this.atlas.animation(read ? readModuleSheet : moduleSheet, col);
+			module.position.set(31 - dx, 16 + node.sprite.rise - dy - i * 28);
+		}
+		const stamps = pose.exhaust?.stamps;
+		for (let i = 0; i < Math.max(this.exhaust.length, stamps?.length ?? 0); i++) {
+			const puff = stamps?.[i];
+			if (!puff || puff.cell < 0) {
+				if (this.exhaust[i]) this.exhaust[i].visible = false;
+				continue;
+			}
+			const sprite = this.exhaust[i] ??= this.props.addChild(new Sprite());
+			sprite.texture = this.atlas.get('smoke' + puff.cell);
+			sprite.zIndex = node.y + 0.5;
+			sprite.position.set(puff.x - 32 + this.x - Math.round(node.x), puff.y - 87 + this.y - Math.round(node.y));
+			sprite.visible = true;
+		}
 	}
 	placePods(pods: readonly AssignedPod[], positions: ReadonlyMap<number, { y: number }>, clock: number, still: boolean) {
 		for (let i = 0; i < pods.length; i++) {
 			this.podSprites[i].alpha = podOpacity(pods[i].phase, clock, still);
-			this.podSprites[i].y = Math.round(positions.get(pods[i].id)!.y);
+			this.podSprites[i].y = Math.round(positions.get(pods[i].id)!.y) + podInset;
 		}
 	}
 
 	destroy() {
 		this.assembly.destroy({ children: true });
+		this.handoff?.destroy();
+		this.contact.destroy();
+		this.chassis.destroy();
 		this.plate.destroy();
 		this.glow.destroy();
 		this.lights.destroy();
-		this.smoke.destroy();
+		for (const sprite of this.exhaust) sprite?.destroy();
+		this.rail?.destroy();
 	}
 }
 
 class Cable {
-	readonly ink = new Graphics();
+	readonly ink: MeshSimple;
 	private previous?: FloorRoute;
-	constructor() {
-		this.ink.context.batchMode = 'batch';
+	constructor(private atlas: Atlas, route: FloorRoute) {
+		this.ink = new MeshSimple({ texture: atlas.wire(cableJacket(route)) });
+		this.ink.autoUpdate = false;
 	}
 	update(r: FloorRoute) {
 		const old = this.previous;
 		this.previous = r;
-		if (old && old.jacket === r.jacket && old.down === r.down && old.mismatch === r.mismatch && samePath(old.pts, r.pts))
-			return;
-		const pts = r.pts;
-		this.ink.clear();
-		stroke(this.ink, pts, 0x192629, 5);
-		stroke(this.ink, pts, Number.parseInt(cableJacket(r).slice(1), 16), 3);
+		if (!old || old.jacket !== r.jacket || old.down !== r.down || old.mismatch !== r.mismatch)
+			this.ink.texture = this.atlas.wire(cableJacket(r));
+		if (old && samePath(old.pts, r.pts)) return;
+		// One unscaled quad per modeled sleeve or elbow. Reuse it for
+		// every frame until a socket moves or the route changes.
+		const vertices: number[] = [], uv: number[] = [], indices: number[] = [];
+		const { width, height } = this.ink.texture;
+		cablePieces(raisedCable(r.pts).mounts, (sx, sy, w, h, x, y) => {
+			const i = vertices.length / 2;
+			const u = sx / width, v = sy / height;
+			const right = (sx + w) / width, bottom = (sy + h) / height;
+			vertices.push(x, y, x + w, y, x + w, y + h, x, y + h);
+			uv.push(u, v, right, v, right, bottom, u, bottom);
+			indices.push(i, i + 1, i + 2, i, i + 2, i + 3);
+		});
+		this.ink.visible = indices.length > 0;
+		if (!this.ink.visible) return;
+		this.ink.geometry.positions = new Float32Array(vertices);
+		this.ink.geometry.uvs = new Float32Array(uv);
+		this.ink.geometry.indices = new Uint32Array(indices);
+	}
+	destroy() {
+		this.ink.geometry.destroy();
+		this.ink.destroy();
 	}
 }
 
@@ -188,7 +267,7 @@ export async function drawGpuFloor(
 		backgroundAlpha: 0,
 		width: 1,
 		height: 1,
-		resolution: Math.min(window.devicePixelRatio || 1, 2),
+		resolution: 1,
 	});
 	if (signal.aborted) {
 		app.destroy(true, { children: true });
@@ -200,22 +279,31 @@ export async function drawGpuFloor(
 		return;
 	}
 	const atlas = floorAtlas(images),
-		material = materialTextures();
+		material = materialTextures(images.get(foundationSheet)!, images.get(deckRepeatSheet)!);
 	const world = app.stage.addChild(new Container());
 	world.eventMode = 'none';
 	const tethers = world.addChild(new Container()),
 		ground = world.addChild(new Container()),
-		pads = world.addChild(new Container()),
+		deckMask = world.addChild(new Graphics()),
+		contacts = world.addChild(new Container()),
+		ghostContact = contacts.addChild(new Sprite(atlas.get('contact'))),
 		leads = world.addChild(new Container()),
-		traffic = world.addChild(new Container()),
-		streaks = traffic.addChild(new Graphics()),
-		counts = world.addChild(new Graphics()),
+		streaks = world.addChild(new Graphics()),
+		cableOverlay = world.addChild(new Graphics()),
+		rearJacks = world.addChild(new Container()),
+		pads = world.addChild(new Container()),
+		ghostPad = pads.addChild(new Sprite(atlas.get('plate'))),
+		ghostChassis = pads.addChild(new Sprite(atlas.get('chassis'))),
 		overlay = world.addChild(new Graphics()),
 		jackLayer = world.addChild(new Container()),
 		props = world.addChild(new Container()),
 		indicators = world.addChild(new Container()),
+		counts = indicators.addChild(new Graphics()),
 		// The machine being placed sorts with the others, so nearer machines stand in front of it.
 		ghost = props.addChild(new Sprite());
+	// Only the ground contact is clipped. The edge modem and its tray
+	// can overhang the deck without leaving a dark patch in the sky.
+	contacts.mask = deckMask;
 	props.sortableChildren = true;
 	ghost.alpha = 0.7;
 	const equipment = new Map<string, Equipment>(),
@@ -227,10 +315,18 @@ export async function drawGpuFloor(
 		terrainKey = '',
 		fiberKey = '';
 	const playback = new TrafficPlayback();
-	let shownPlayhead = NaN, drawnPlayhead = NaN, streakWidth = 3;
+	let shownPlayhead = NaN, drawnPlayhead = NaN;
 	const streakSink = { fillRect(x: number, y: number, w: number, h: number) { streaks.rect(x, y, w, h); } };
 	const countSink = { fillRect(x: number, y: number, w: number, h: number) { counts.rect(x, y, w, h); } };
 	const painter: TrafficPainter = {
+		mounted: true,
+		flash(points, count, style) {
+			for (let width = 5; width >= 1; width -= 2) {
+				for (let i = 1; i < count; i++)
+					pixelLine(streakSink, points[i - 1].x, points[i - 1].y, points[i].x, points[i].y, width);
+				streaks.fill({ color: width === 1 ? 0xffffdc : flashes[style], alpha: width === 5 ? 0.3 : 1 });
+			}
+		},
 		streak(points, count, style) {
 			for (let i = 1; i < count; i++)
 				pixelLine(streakSink, points[i - 1].x, points[i - 1].y, points[i].x, points[i].y, streakWidth);
@@ -266,6 +362,7 @@ export async function drawGpuFloor(
 		if (key === terrainKey) return;
 		terrainKey = key;
 		clearTerrain();
+		deckMask.clear();
 		for (const d of f.platforms ?? []) {
 			const a = project(d),
 				b = project({ x: d.x + d.width, y: d.y }),
@@ -275,8 +372,8 @@ export async function drawGpuFloor(
 				[0, w, c],
 				[1, c, b],
 			] as const) {
-				const bottom = (p: Point) => ({ x: p.x, y: p.y + 24 });
-				const span = (end.x - start.x) / 45;
+				const bottom = (p: Point) => ({ x: p.x, y: p.y + material.borders[i].height });
+				const span = (end.x - start.x) / material.borders[i].width;
 				ground.addChild(
 					materialFace(
 						material.borders[i],
@@ -286,11 +383,12 @@ export async function drawGpuFloor(
 				);
 			}
 			const pts = [a, b, c, w];
+			deckMask.poly(pts).fill(0xffffff);
 			ground.addChild(
 				materialFace(
 					material.top,
 					pts,
-					pts.flatMap((p) => [(p.x - a.x) / 240, (p.y - a.y) / 140]),
+					pts.flatMap((p) => [(p.x - a.x) / material.top.width, (p.y - a.y) / material.top.height]),
 				),
 			);
 		}
@@ -328,7 +426,7 @@ export async function drawGpuFloor(
 		for (const n of f.nodes) {
 			let item = equipment.get(n.id);
 			if (!item) {
-				item = new Equipment(atlas, pads, props);
+				item = new Equipment(atlas, contacts, pads, props);
 				equipment.set(n.id, item);
 			}
 			item.update(n);
@@ -345,7 +443,7 @@ export async function drawGpuFloor(
 		for (const r of f.routes) {
 			let cable = cables.get(r.id);
 			if (!cable) {
-				cable = new Cable();
+				cable = new Cable(atlas, r);
 				cables.set(r.id, cable);
 				leads.addChild(cable.ink);
 			}
@@ -354,38 +452,37 @@ export async function drawGpuFloor(
 		}
 		for (const [id, c] of cables)
 			if (!ids.has(id)) {
-				c.ink.destroy();
+				c.destroy();
 				cables.delete(id);
 			}
 	}
 	let jackCount = 0;
-	function paintJack(point: Point, selected: boolean, { mirrored, rear }: JackFacing) {
-		const origin = ethernetOrigins[Number(rear)];
-		const anchorX = origin.x + Number(mirrored);
-		const jack = jacks[jackCount] ?? (jacks[jackCount] = jackLayer.addChild(new Sprite()));
+	function paintJack(point: Point, selected: boolean, facing: JackFacing, preview = false) {
+		const layer = !preview && (facing === 'top' || facing === 'left') ? rearJacks : jackLayer;
+		const jack = jacks[jackCount] ??= new Sprite();
+		if (jack.parent !== layer) layer.addChild(jack);
 		jackCount++;
-		jack.texture = atlas.get(ethernetArt[Number(rear) * 2 + Number(selected)]);
-		jack.anchor.set(anchorX / jack.texture.width, origin.y / jack.texture.height);
-		jack.position.set(Math.round(point.x), Math.round(point.y));
-		jack.scale.x = mirrored ? -1 : 1;
+		jack.texture = atlas.get(jackSprite(facing, selected));
+		jack.position.set(Math.round(point.x) - jackOrigin.x, Math.round(point.y) - jackOrigin.y);
 		jack.visible = true;
 	}
 	function syncJacks(f: FloorFrame) {
 		jackCount = 0;
 		for (const r of f.routes) {
-			const start = r.pts[0],
-				end = r.pts[r.pts.length - 1];
-			paintJack(start, r === f.highlightCable, cableJackFacing(r.pts, false));
-			paintJack(end, r === f.highlightCable, cableJackFacing(r.pts, true));
+			const { mounts } = raisedCable(r.pts);
+			if (mounts.length < 2) continue;
+			paintJack(mounts[0], r === f.highlightCable, cableJackFacing(mounts, false));
+			paintJack(mounts[mounts.length - 1], r === f.highlightCable, cableJackFacing(mounts, true));
 		}
 		if (f.rim) {
 			const { side, socket } = f.rim;
-			paintJack(socket, true, jackFacing[side]);
+			paintJack({ x: socket.x, y: socket.y - socketRise }, true, jackFacing[side], true);
 		}
 		for (let i = jackCount; i < jacks.length && jacks[i].visible; i++) jacks[i].visible = false;
 	}
 	function syncOverlay(f: FloorFrame) {
 		overlay.clear();
+		cableOverlay.clear();
 		function outline(center: Point, r: number, color: number) {
 			for (const side of ['left', 'right', 'top', 'bottom'] as const)
 				stroke(
@@ -407,37 +504,37 @@ export async function drawGpuFloor(
 		}
 		if (f.suggestion) outline(f.suggestion, machineRadius, 0xefbd82);
 		if (f.extension) stroke(overlay, f.extension, 0xb3c49d, 2, 7);
-		if (f.highlightCable) stroke(overlay, f.highlightCable.pts, 0xffdc8c, 3);
-		if (f.draft) stroke(overlay, f.draft, f.destination ? 0xb8dc9e : 0xffdc8c, 4, 8);
-		ghost.visible = !!f.ghost;
+		if (f.highlightCable) stroke(cableOverlay, raisedCable(f.highlightCable.pts).pts, 0xffdc8c, 3);
+		if (f.draft) stroke(cableOverlay, raisedCable(f.draft).mounts, f.destination ? 0xb8dc9e : 0xffdc8c, 4, 8);
+		ghost.visible = ghostPad.visible = ghostContact.visible = ghostChassis.visible = !!f.ghost;
 		if (f.ghost) {
+			const x = Math.round(f.ghost.x) - (f.ghost.radius === machineRadius ? 0 : 24);
+			const y = Math.round(f.ghost.y) - (f.ghost.radius === machineRadius ? 0 : 14);
+			ghostPad.position.set(x - 80, y - 110);
+			ghostContact.position.set(x - 96, y - 76);
+			ghostChassis.position.copyFrom(ghostContact.position);
 			ghost.texture = atlas.get(f.ghost.url);
-			ghost.position.set(f.ghost.x - 68, f.ghost.y - 100);
+			ghost.position.set(x - 68, y - 100 - mountRise);
 			ghost.zIndex = f.ghost.y;
 			outline(f.ghost, f.ghost.radius, 0xefbd82);
 		}
 		if (f.rim) {
 			const { center, radius, side } = f.rim;
-			stroke(
-				overlay,
-				rimEdge(radius, side).map((p) => ({ x: p.x + center.x, y: p.y + center.y })),
-				0xffcc83,
-				3,
-			);
+			const edge = rimEdge(radius, side).map((p) => ({ x: p.x + center.x, y: p.y + center.y - socketRise }));
+			stroke(overlay, edge, 0x38433c, 4);
+			stroke(overlay, edge, 0xffcc83, 2);
 		}
 	}
 	const chips = indicators.addChild(new Graphics());
 	const paintChip = (x: number, y: number, size: number, color: number) => {
 		chips.rect(x, y, size, size).fill(color);
 	};
-	let markerDiameter = 12;
+	let markerDiameter = 12, streakWidth = 3;
 	function placePacket(x: number, y: number, style: string) {
-		const sprite = packets[index] ?? (packets[index] = traffic.addChild(new Sprite()));
+		const sprite = packets[index] ?? (packets[index] = indicators.addChild(new Sprite()));
 		sprite.texture = atlas.get(style);
 		sprite.visible = true;
-		const height = Math.round(markerDiameter * floorAspectRatio);
-		sprite.position.set(Math.round(x - markerDiameter / 2), Math.round(y - height / 2));
-		sprite.setSize(markerDiameter, height);
+		sprite.position.set(Math.round(x) - 12, Math.round(y) - 12);
 		index++;
 	}
 	function draw(now: number) {
@@ -452,12 +549,15 @@ export async function drawGpuFloor(
 		const playhead = f.clock?.playhead ?? f.traffic?.now ?? 0;
 		if (previous === f && playhead === shownPlayhead && !motion.needsFrame(still, f.paused, f.animatePausedWarnings)) return;
 		shownPlayhead = playhead;
-		const width = Math.max(1, Math.round(v.width * scale)),
-			height = Math.max(1, Math.round(v.height * scale));
+		// Render at native resolution above 1:1. At overview zoom rasterize
+		// the complete scene directly to the device grid in one pass.
+		const raster = Math.min(1, scale * (window.devicePixelRatio || 1));
+		const width = Math.max(1, Math.round(v.width * raster)),
+			height = Math.max(1, Math.round(v.height * raster));
 		if (app.screen.width !== width || app.screen.height !== height)
 			app.renderer.resize(width, height);
-		world.scale.set(scale);
-		world.position.set(-v.left * scale, -v.top * scale);
+		world.scale.set(raster);
+		world.position.set(-v.left * raster, -v.top * raster);
 		if (previous?.platforms !== f.platforms || previous?.bays !== f.bays) syncTerrain(f);
 		if (previous?.fibers !== f.fibers) syncFibers(f);
 		for (const t of tails) t.height = Math.max(1, v.top + v.height - t.y);
@@ -483,22 +583,8 @@ export async function drawGpuFloor(
 			previous.destination !== f.destination
 		)
 			syncOverlay(f);
-		if (!f.paused && !(f.stillTraffic ?? reduced.matches)) elapsedMs += dt * f.speed;
+		if (!f.paused && !(f.stillTraffic ?? reduced.matches)) elapsedMs += motionStep(dt, f.speed);
 		motion.update(f.nodes, now, elapsedMs, still, f.paused && f.animatePausedWarnings ? now : elapsedMs);
-		for (const [id, pose] of motion.poses) {
-			const item = equipment.get(id)!;
-			const n = pose.node;
-			if (n.cluster?.kind === 'host' && pose.pods) item.placePods(n.cluster.pods, pose.pods, now, !!f.paused || (f.stillTraffic ?? reduced.matches));
-			item.body.texture = atlas.animation(n.sprite.motionUrl, pose.frame);
-			item.assembly.position.set(n.x + pose.dx - 68, n.y - 100 - n.sprite.rise + pose.dy);
-			item.lights.position.set(n.x + pose.dx, n.y + pose.dy);
-			if (n.smoking) {
-				const vent = vents[n.sprite.art];
-				item.smoke.position.set(item.lights.x + (vent?.[0] ?? 0) - 18,
-					item.lights.y - (vent?.[1] ?? 32) - n.sprite.rise - 56);
-				item.smoke.texture = atlas.get('smoke' + pose.frame % 6);
-			}
-		}
 		chips.clear();
 		motion.paint(now, paintChip);
 		index = 0;
@@ -507,8 +593,17 @@ export async function drawGpuFloor(
 		streaks.clear();
 		counts.clear();
 		playback.paint({ routes: f.routes, nodes: f.nodes, traffic: f.traffic, playhead,
-			previous: f.clock?.previous ?? (Number.isNaN(drawnPlayhead) ? playhead : drawnPlayhead), scale, still, slots: f.slots }, painter);
+			previous: Number.isNaN(drawnPlayhead) || playhead < drawnPlayhead ? f.clock?.previous ?? playhead : drawnPlayhead, scale, still, slots: f.slots }, painter);
 		drawnPlayhead = playhead;
+		for (const [id, pose] of motion.poses) {
+			const item = equipment.get(id)!;
+			const n = pose.node;
+			if (n.cluster?.kind === 'host' && pose.pods) item.placePods(n.cluster.pods, pose.pods, now, !!f.paused || still);
+			const service = playback.occupancy(id)?.service;
+			if (service && (pose.frame % 6 === 0 || pose.read === undefined)) pose.read = service.kind === 'read';
+			if (pose.frame < 6) pose.read = undefined;
+			item.animate(pose, updateHandoff(pose, playback, elapsedMs, still, !f.traffic && !!n.active));
+		}
 		for (let i = index; i < packets.length && packets[i].visible; i++) packets[i].visible = false;
 		previous = f;
 		app.render();
@@ -520,6 +615,7 @@ export async function drawGpuFloor(
 		app.canvas.removeEventListener('webglcontextlost', lost);
 		signal.removeEventListener('abort', stop);
 		clearTerrain();
+		for (const cable of cables.values()) cable.destroy();
 		app.destroy(true, { children: true, context: true });
 		atlas.destroy();
 		material.top.destroy(true);

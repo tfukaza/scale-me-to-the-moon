@@ -60,6 +60,15 @@ export const videoMetrics = {
 } as const;
 const m = videoMetrics;
 
+/** Six of the 24 seconds are busy. Move a share of the regular arrivals into
+ * three waves, keeping the same total work and leaving time to drain. */
+function waves(request: RequestClass, shift: number): RequestClass {
+	return {
+		...request, perSecond: request.perSecond - shift,
+		rushes: [3, 10, 18].map(from => ({ from, until: from + 2, perSecond: shift * 4 })),
+	};
+}
+
 export const videoActs: readonly VideoAct[] = [
 	{
 		id: 'video-first-design',
@@ -82,11 +91,11 @@ export const videoActs: readonly VideoAct[] = [
 	{
 		id: 'video-uploads',
 		title: 'Uploads back up',
-		objective: 'Teachers now film in 4K and upload three 120 MB clips a second. Keep watch pages within 200 ms and segments within 300 ms. Reply to every upload within a second, have 95% of videos ready to play within 10 s with no backlog building up, and stay within $56 per hour.',
+		objective: 'Teachers now film in 4K and upload an average of three 120 MB clips a second. Keep watch pages within 200 ms and segments within 300 ms. Reply to 95% of uploads within a second, have 95% of videos ready to play within 10 s with no backlog building up, and stay within $56 per hour.',
 		stack: ['Node.js', 'RabbitMQ', 'FFmpeg', 'Amazon S3'],
 		seconds: 24,
 		videos: 400,
-		classes: [watchPage(24), segment(36), upload(3, 120)],
+		classes: [watchPage(24), segment(36), waves(upload(3, 120), 1)],
 		budget: 56,
 		targets: [
 			{ metric: m.pageP95, threshold: 200, maximum: true },
@@ -106,7 +115,7 @@ export const videoActs: readonly VideoAct[] = [
 		stack: ['Cloudflare', 'Redis', 'Node.js', 'PostgreSQL', 'Amazon S3'],
 		seconds: 24,
 		videos: 400,
-		classes: [watchPage(120, 0.8), segment(180, 0.8), upload(3, 120)],
+		classes: [waves(watchPage(120, 0.8), 8), waves(segment(180, 0.8), 12), upload(3, 120)],
 		budget: 70,
 		targets: [
 			{ metric: m.pageP95, threshold: 200, maximum: true },
@@ -121,11 +130,11 @@ export const videoActs: readonly VideoAct[] = [
 	{
 		id: 'video-views',
 		title: 'Counting views',
-		objective: 'The school wants a view count under every video and a trending list. Every watch now adds a view. Keep watch pages within 200 ms and segments within 300 ms, count views within 10 s, keep uploads flowing, and stay within $85 per hour.',
+		objective: 'The school wants a view count under every video and a trending list. Each play generates a view event. Keep watch pages within 200 ms and segments within 300 ms, count views within 10 s, keep uploads flowing, and stay within $85 per hour.',
 		stack: ['Kafka', 'ClickHouse', 'PostgreSQL', 'Node.js'],
 		seconds: 24,
 		videos: 400,
-		classes: [watchPage(120, 0.8), segment(180, 0.8), view(120), upload(3, 120)],
+		classes: [waves(watchPage(120, 0.8), 4), waves(segment(180, 0.8), 6), waves(view(120), 4), upload(3, 120)],
 		budget: 85,
 		targets: [
 			{ metric: m.pageP95, threshold: 200, maximum: true },
@@ -141,7 +150,7 @@ export const videoActs: readonly VideoAct[] = [
 	{
 		id: 'video-zone-failure',
 		title: 'Zone drill',
-		objective: 'The cloud provider is running a zone drill: Site A loses power from 6 s to 12 s, then Site B from 16 s to 22 s. Keep failed requests under 5% (requests in flight on a machine that loses power are lost), keep watch pages and segments within 300 ms at the 95th percentile, and stay within $120 per hour.',
+		objective: 'The cloud provider is running a zone drill: Site A loses power from 6 s to 12 s, then Site B from 16 s to 22 s. Keep failed requests at or below 5% (requests in flight on a machine that loses power are lost), keep watch pages and segments within 300 ms at the 95th percentile, and stay within $120 per hour.',
 		stack: ['NGINX', 'Node.js', 'PostgreSQL replica', 'Site B'],
 		seconds: 26,
 		videos: 400,
@@ -159,7 +168,7 @@ export const videoActs: readonly VideoAct[] = [
 	{
 		id: 'video-debrief',
 		title: 'Final review',
-		objective: 'The interviewer replays everything at once: viral viewers, a view for every watch, 4K uploads, and the zone drill. Keep the slowest 1% of watch pages and segments within 500 ms, reply to uploads within a second and have them ready within 10 s, count views within 10 s, fail fewer than 5% of requests, and keep the bill under $90,000 a month.',
+		objective: 'The interviewer replays everything at once: viral viewers, a view for every watch, 4K uploads, and the zone drill. Serve 99% of watch pages and segments within 500 ms, reply to uploads within a second and have them ready within 10 s, count views within 10 s, fail at most 5% of requests, and keep the bill at or below $90,000 a month.',
 		stack: ['Every machine you built'],
 		seconds: 30,
 		videos: 400,

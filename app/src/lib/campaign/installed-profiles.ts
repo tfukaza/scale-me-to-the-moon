@@ -1,3 +1,6 @@
+import * as replicas from './replicas-plan';
+import * as links from './links-plan';
+import * as feeds from './feeds-plan';
 import { transactionContracts } from './depth-transactions/contracts';
 import { jobTiming } from '../game/pace';
 import type { Offer } from '../factory/topology';
@@ -50,27 +53,35 @@ const batchTitles: Readonly<Partial<Record<string, string>>> = {
 	'worker-capacity': 'Festival opening',
 	'private-render': 'Private delivery',
 	'priority-fairness': 'Urgent dispatch',
-	'keyed-order': 'Ship in order',
-	'idempotent-writes': 'Lost receipt',
+
+	'idempotent-writes': 'Lost acknowledgement',
 };
 const installedObjectives: Readonly<Partial<Record<string, string>>> = {
-	'embedded-store': 'Save a visitor’s signature and read it back. Run the guestbook on a single host.',
+	'redis-hot-key': 'Serve 95% of reads within 200 ms for $36/hr or less. Show the editor both corrections and serve at most 200 stale public replies.',
+	'embedded-store': 'Save a guest’s note at the Driftwood Inn and read it back. Run the guestbook on a single host.',
 	'connection-pool': 'Serve 95% of product pages within 200 ms through the noon flash-sale rush. Merchants see both confirmed edits. Spend at most $' + chapterOffers['connection-pool'].budget + '/hr.',
 	'oncall-alert': 'Serve 95% of class pages within 200 ms through the 7 a.m. booking rush. Instructors see both confirmed edits. Spend at most $' + chapterOffers['oncall-alert'].budget + '/hr.',
 	'oncall-sale': 'Serve 95% of class pages within 200 ms through the Saturday sale. Instructors see both confirmed edits. Spend at most $' + chapterOffers['oncall-sale'].budget + '/hr.',
 	'cache-eviction': 'Get at least two cache hits in the featured-last reading pattern for at most $10/hr of Redis. Compare the archive-last pattern before choosing your design.',
 };
 const goalOverrides: Readonly<Partial<Record<string, { gradingVersion?: number; targets?: readonly Target[]; extraTargets?: readonly Target[] }>>> = {
+	'replica-routing': { gradingVersion: 2 },
+	'oncall-alert': { gradingVersion: 3 },
+	'oncall-sale': { gradingVersion: 3 },
+	'wide-surge': { gradingVersion: 3 },
+	doorbusters: { gradingVersion: 3, extraTargets: [{ metric: 'Stale public replies', threshold: 0, maximum: true }] },
+	'embedded-store': { gradingVersion: 2 },
+	'last-seat-expiry': { gradingVersion: 2 },
 	// Version 3 grades the flash sale on the factory engine instead of a 16-query burst.
 	'connection-pool': { gradingVersion: 3 },
-	'cache-eviction': { gradingVersion: 2, targets: [
+	'cache-eviction': { gradingVersion: 3, targets: [
 		{ metric: 'Cache hits', threshold: 2 },
 		{ metric: 'Redis lease ($/hr)', threshold: 10, maximum: true },
 	] },
 	'redis-hot-key': { extraTargets: [{ metric: 'Stale public replies', threshold: 200, maximum: true }] },
-	// Version 2 sends each scan across the installed floor. Grades are unchanged; the reply times in the evidence moved by a few ms.
-	'edge-ticket': { gradingVersion: 2 },
-	'edge-cdn': { gradingVersion: 2 },
+	// Version 3 separates publication from caching and tests historical links in the gallery.
+	'edge-ticket': { gradingVersion: 3 },
+	'edge-cdn': { gradingVersion: 3 },
 };
 const recipeOverrides: Readonly<Partial<Record<string, (recipe: Experiment) => Prepare>>> = {
 	'ingress-rate-limit': recipe => ({ board }) => ingressPlan(recipe, board),
@@ -153,6 +164,20 @@ for (const [id, contract] of Object.entries(rankContracts)) {
 	}, ({ board }, seed) => contract.prepare(board, seed));
 }
 
+for (const [id, title] of Object.entries({
+	'task-chain': 'Reserve before shipping', 'keyed-order': 'A change of address', 'order-recovery': 'The dispatcher restarts',
+})) {
+	const batch = batches[id];
+	const version = id === 'keyed-order' ? 2 : 1;
+	register({ id, title, tier: 'New Grad', stack: ['Node.js', id === 'keyed-order' ? 'Grouped FIFO' : 'RabbitMQ', 'Celery'],
+		dials: [], objective: batch.brief, targets: batch.targets, observations: batchObservations,
+		gradingVersion: version, measurementVersion: version,
+	}, ({ board, variant }) => ({
+		model: new JobNetwork(board, variant === 'Healthy' ? { ...batch, restart: undefined } : batch),
+		interval: 250, duration: batch.end * 1000 + 250, pace: jobTiming.pace,
+	}), batch.restart ? { key: 'dispatcher', label: 'Dispatcher', choices: ['Healthy', 'Restart'], graded: 'Restart' } : undefined);
+}
+
 for (const recipe of recipeById.values()) {
 	const { id } = recipe;
 	if (profiles.has(id)) continue;
@@ -190,12 +215,22 @@ for (const recipe of recipeById.values()) {
 }
 
 for (const drill of drills) if (!profiles.has(drill.id)) registerDrill(drill);
+for (const series of [replicas, links, feeds]) {
+	for (const goal of series.goals) {
+		const location = chapterLocation(goal.id);
+		if (!location) throw new Error('Unplaced data workload ' + goal.id);
+		register({ gradingVersion: 1, measurementVersion: 1, ...goal, tier: location.chapter.tier, dials: [] },
+			({ board }, seed) => series.plan(goal.id, board, seed));
+	}
+}
 // Senior capstone acts run their own traffic classes on the factory engine.
-for (const act of videoActs)
+for (const act of videoActs) {
+	const version = act.classes.some(c => c.rushes?.length) ? 2 : 1;
 	register({
 		id: act.id, title: act.title, tier: 'Senior', stack: act.stack, dials: [], objective: act.objective,
-		targets: act.targets, observations: act.observations, gradingVersion: 1, measurementVersion: 1,
+		targets: act.targets, observations: act.observations, gradingVersion: version, measurementVersion: version,
 	}, ({ board }, seed) => videoPlan(act, board, seed));
+}
 // The render farm's goals run their finals and previews as job classes on the factory engine.
 for (const act of renderActs)
 	register({

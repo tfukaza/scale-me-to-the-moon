@@ -1,15 +1,15 @@
+import { raisedCable } from './floor-cable';
 import type { PacketKind, TrafficLeg, TrafficStay, TrafficView } from '../game/traffic';
+import type { QueueLine } from '../game/resources/broker';
+import { pitchMs, signalMs } from './lunar-transit';
+import { track } from './lunar-atlas.json';
 import { floorAspectRatio } from './isometric';
 
 /**
- * Plays the simulation's traffic record back on the floor. Every dot is a real packet:
- * - a leg (a cable crossing) is a dot travelling along the cable from the sending end to the receiving end;
- * - a stay (time at a machine) is a dot beside that machine for exactly as long as the packet waits and is served.
- * A crossing too quick to see is stretched to a visible minimum, and the packet's dot at the machine appears when
- * the travelling dot lands. A cable too busy to show every packet thins its dots and glows dimly instead.
- *
- * It reads the record and the playhead and calls a painter. It never changes simulation state. The only thing it
- * remembers between frames is how fast simulated time is playing, which sets the stretch and the glow.
+ * Plays back the simulation's traffic record on the shared playhead.
+ * Legs trace the optical core. Stays fill machine slots or the conveyor.
+ * Stretch short crossings to a visible minimum and thin very busy cables
+ * into a glow. These presentation choices leave simulation time untouched.
  */
 export interface PlaybackRoute {
 	readonly id: string;
@@ -19,6 +19,8 @@ export interface PlaybackRoute {
 }
 export interface PlaybackNode {
 	readonly id: string;
+	readonly line?: QueueLine;
+	readonly sprite?: { readonly lift?: string };
 	readonly x: number;
 	readonly y: number;
 }
@@ -35,6 +37,9 @@ export interface PlaybackFrame {
 	readonly still?: boolean;
 	/** Real time of this frame in ms. Defaults to `performance.now()`; tests pass their own. */
 	readonly realNow?: number;
+	/** A custom floor can embed occupancy within the machine and use the cable's baked optical path. */
+	readonly integrated?: boolean;
+	readonly pulseDuration?: number;
 	/** Machines whose limits the floor draws as rows of slots. Their packets fill the slots instead of a dot row. */
 	readonly slots?: (id: string) => readonly SlotRow[] | undefined;
 }
@@ -58,6 +63,11 @@ export interface StreakStyle {
 	readonly alpha: number;
 }
 export interface TrafficPainter {
+	/** Carries cargo on the equipment itself and follows the raised optical core. */
+	mounted?: boolean;
+	/** A short stretch of the glass core, including any bend the flash straddles. */
+	flash?(points: readonly { x: number; y: number }[], count: number, style: DotStyle): void;
+	pulse?(route: PlaybackRoute, progress: number, style: DotStyle): void;
 	/** A busy cable's glow through the first `count` points of `points`. The array is reused: copy to keep. */
 	streak(points: readonly { x: number; y: number }[], count: number, style: StreakStyle): void;
 	dot(x: number, y: number, style: DotStyle): void;
@@ -87,6 +97,8 @@ export const dotsPerMachine = 8;
 export const slotsPerRow = 16;
 
 interface Occupants {
+	/** An active service interval, for mechanisms that follow the work in progress. */
+	service?: Readonly<TrafficStay>;
 	serving: number;
 	waiting: number;
 	rejected: number;
@@ -115,13 +127,32 @@ export class TrafficPlayback {
 
 	paint(f: PlaybackFrame, painter: TrafficPainter) {
 		const view = f.traffic;
-		if (!view) return;
+		if (!view) {
+			this.clearOccupants();
+			return;
+		}
 		this.index(f);
 		const now = f.playhead, previous = Math.min(f.previous, now);
 		this.track(now, f.realNow ?? performance.now());
 		this.landing.clear();
-		if (!f.still) this.paintLegs(view, now, f.scale, painter);
-		this.paintStays(view, now, previous, f.scale, painter, f.slots);
+		if (!f.still) {
+			this.paintLegs(view, now, f.scale, painter, f.pulseDuration);
+			if (!f.integrated && painter.flash) {
+				for (const node of f.nodes) {
+					const line = node.line;
+					if (!line?.intake) continue;
+					const route = this.open(line.intake.cable);
+					if (!route) continue;
+					// Admissions have no timed leg. Flash the installed inlet in
+					// step with the elevator, without adding a packet to traffic.
+					for (let i = 0; i < Math.min(line.admissions, track.length); i++) {
+						const progress = (now - line.lastAdmission - i * pitchMs) / signalMs;
+						if (progress > 0 && progress <= 1) this.flash(route, progress, false, 'request', painter);
+					}
+				}
+			}
+		}
+		this.paintStays(view, now, previous, f.scale, painter, f.slots, f.integrated);
 	}
 
 	/** Machines with a packet on them or arriving or leaving at `at`. For the floor's busy animation. */
@@ -167,8 +198,8 @@ export class TrafficPlayback {
 	}
 
 	/** The legs of the floor and of every floor mounted on it. */
-	private paintLegs(view: TrafficView, now: number, scale: number, painter: TrafficPainter) {
-		const stretch = minCrossMs * this.rate, window = glowWindowMs * this.rate;
+	private paintLegs(view: TrafficView, now: number, scale: number, painter: TrafficPainter, duration?: number) {
+		const stretch = duration ?? minCrossMs * this.rate, window = glowWindowMs * this.rate;
 		this.crossed.clear();
 		this.crossedBack.clear();
 		this.flying.clear();
@@ -176,8 +207,10 @@ export class TrafficPlayback {
 		this.countLegs(view.legs, now, stretch, window);
 		if (view.mounted) for (const mounted of view.mounted) this.countLegs(mounted.legs, now, stretch, window);
 		// The glow goes down first so the travelling dots sit on top of it.
-		this.glow(this.crossed, false, scale, painter);
-		this.glow(this.crossedBack, true, scale, painter);
+		if (!painter.pulse) {
+			this.glow(this.crossed, false, scale, painter);
+			this.glow(this.crossedBack, true, scale, painter);
+		}
 		this.drawLegs(view.legs, now, stretch, scale, painter);
 		if (view.mounted) for (const mounted of view.mounted) this.drawLegs(mounted.legs, now, stretch, scale, painter);
 	}
@@ -204,12 +237,24 @@ export class TrafficPlayback {
 			const stride = strideFor((leg.reply ? flyingBack : flying).get(leg.cable) ?? 0);
 			if (stride > thinnestStride || (Math.imul(leg.id, 0x9e3779b1) >>> 16) & (stride - 1)) continue;
 			const share = (now - leg.t0) / shown;
-			const at = route.length * (leg.reply ? 1 - share : share);
-			if (!this.trace(route, at, at, lane(scale, leg.reply))) continue;
-			painter.dot(this.points[0].x, this.points[0].y,
-				leg.lost ? 'rejected' : leg.kind === 'background' ? 'background' : leg.reply ? 'reply' : 'request');
+			const progress = leg.reply ? 1 - share : share;
+			const style = leg.lost ? 'rejected' : leg.kind === 'background' ? 'background' : leg.reply ? 'reply' : 'request';
+			if (painter.pulse) painter.pulse(route, progress, style);
+			else if (painter.flash) this.flash(route, progress, leg.reply, style, painter);
+			else {
+				const at = route.length * progress;
+				if (!this.trace(route, at, at, lane(scale, leg.reply))) continue;
+				painter.dot(this.points[0].x, this.points[0].y, style);
+			}
 			if (shown > crossing) this.landing.set(leg.id, leg.t0 + shown);
 		}
+	}
+
+	private flash(route: PlaybackRoute, progress: number, reply: boolean, style: DotStyle, painter: TrafficPainter) {
+		const core = painter.mounted ? raisedCable(route.pts) : route;
+		const at = core.length * progress;
+		const count = this.trace(core, Math.max(0, at - (reply ? 0 : 16)), Math.min(core.length, at + (reply ? 16 : 0)), 0);
+		if (count > 1) painter.flash?.(this.points, count, style);
 	}
 
 	/** The cable's route when traffic can be drawn on it. */
@@ -225,13 +270,18 @@ export class TrafficPlayback {
 			const alpha = glowAlpha * Math.min(1, (perSecond - glowFrom) / (glowFull - glowFrom));
 			if (alpha < 0.02) continue;
 			const route = this.routes.get(cable)!;
+			if (painter.flash) {
+				const pts = painter.mounted ? raisedCable(route.pts).pts : route.pts;
+				painter.streak(pts, pts.length, { reply, lost: false, kind: 'read', alpha });
+				continue;
+			}
 			const points = this.trace(route, 0, route.length, lane(scale, reply));
 			if (points >= 2) painter.streak(this.points, points, { reply, lost: false, kind: 'read', alpha });
 		}
 	}
 
 	/** Writes the points of the cable between distances `from` and `to`, shifted into its lane. */
-	private trace(route: PlaybackRoute, from: number, to: number, offset: number) {
+	private trace(route: Pick<PlaybackRoute, 'pts'>, from: number, to: number, offset: number) {
 		const pts = route.pts;
 		let walked = 0, count = 0;
 		for (let i = 1; i < pts.length && count < this.points.length; i++) {
@@ -259,20 +309,31 @@ export class TrafficPlayback {
 	}
 
 	/** The packets at the machines of the floor and of every floor mounted on it. */
+	occupancy(id: string) { return this.occupants.get(id); }
+
+	private clearOccupants() {
+		for (const o of this.occupants.values()) this.spare.push(o);
+		this.occupants.clear();
+	}
+
 	private paintStays(view: TrafficView, now: number, previous: number, scale: number, painter: TrafficPainter,
-		slots?: PlaybackFrame['slots']) {
+		slots?: PlaybackFrame['slots'], integrated = false) {
 		const occupants = this.occupants;
-		for (const o of occupants.values()) this.spare.push(o);
-		occupants.clear();
+		this.clearOccupants();
 		this.occupy(view.stays, now, previous);
 		if (view.mounted) for (const mounted of view.mounted) this.occupy(mounted.stays, now, previous);
-		const size = dotSize(scale), step = size + Math.max(1, Math.round(2 / scale));
-		if (slots && painter.slot) this.paintSlots(slots, step, painter);
+		if (integrated) return;
+		if (slots) this.paintIndicators(slots, scale, painter);
+		if (painter.mounted) return;
+		const step = dotSize(scale) + Math.max(1, Math.round(2 / scale));
 		for (const [id, o] of occupants) {
 			const node = this.nodes.get(id);
-			if (!node || (painter.slot && slots?.(id)?.length)) continue;
+			if (!node || node.line || (painter.slot && slots?.(id)?.length)) continue;
 			// A packet that came and went between frames still blinks once at its machine.
-			const serving = o.serving || (o.waiting || o.rejected ? 0 : Math.min(1, o.passed));
+			const working = o.serving || (o.waiting || o.rejected ? 0 : Math.min(1, o.passed));
+			// A lift or carousel already carries the first parcel. Keep every
+			// other occupied slot and every rejected packet visible.
+			const serving = node.sprite?.lift ? Math.max(0, working - 1) : working;
 			const total = serving + o.waiting + o.rejected;
 			const shown = Math.min(total, dotsPerMachine);
 			const left = node.x - ((shown - 1) * step) / 2, y = node.y + 34;
@@ -298,8 +359,15 @@ export class TrafficPlayback {
 				const waiting = stay.start > now;
 				const o = this.occupant(waiting && stay.waitsAt ? stay.waitsAt : stay.node);
 				if (waiting) o.waiting++;
-				else o.serving++;
-			} else if (stay.end > previous) this.occupant(stay.node).passed++;
+				else {
+					o.serving++;
+					o.service ??= stay;
+				}
+			} else if (stay.end > previous) {
+				const o = this.occupant(stay.node);
+				o.passed++;
+				o.reply ||= stay.kind === 'read';
+			}
 		}
 	}
 
@@ -307,8 +375,10 @@ export class TrafficPlayback {
 	 * Rows of slot outlines under each machine that reports limits. Served packets fill the service slots at the left,
 	 * waiting packets the slots after them. A packet refused because the row is full flashes red just past its end.
 	 */
-	private paintSlots(slots: NonNullable<PlaybackFrame['slots']>, step: number, painter: TrafficPainter) {
-		const slot = painter.slot!;
+	paintIndicators(slots: NonNullable<PlaybackFrame['slots']>, scale: number, painter: TrafficPainter) {
+		if (!painter.slot) return;
+		const step = dotSize(scale) + Math.max(1, Math.round(2 / scale));
+		const slot = painter.slot;
 		for (const node of this.nodes.values()) {
 			const rows = slots(node.id);
 			if (!rows?.length) continue;
@@ -332,6 +402,8 @@ export class TrafficPlayback {
 		if (!o) {
 			o = this.spare.pop() ?? { serving: 0, waiting: 0, rejected: 0, passed: 0, reply: false };
 			o.serving = o.waiting = o.rejected = o.passed = 0;
+			o.service = undefined;
+			o.reply = false;
 			this.occupants.set(node, o);
 		}
 		return o;
@@ -359,36 +431,9 @@ export function dotSize(zoom: number) {
 	return Math.round(10 + 2 / zoom);
 }
 
-const stampSize = 13;
-const stampColors: Record<DotStyle, { fill: string; core: string }> = {
-	request: { fill: '#a2ff73', core: '#edffcd' },
-	reply: { fill: '#69d6ff', core: '#225773' },
-	waiting: { fill: '#5f8f4a', core: '#9fc58a' },
-	rejected: { fill: '#ff6b5b', core: '#ffd2c9' },
-	background: { fill: '#8fa3b8', core: '#d5dee8' },
-};
 /** Glow colours, by direction. Darker than the packet dots so the dots stand out on a lit cable. */
 export const streakColors = { request: 0x4f9a3a, reply: 0x2f7fa6, lost: 0xb8483c, background: 0x5f7186 } as const;
 
-/** A crisp isometric dot for one packet style. */
-export function packetStamp(style: DotStyle) {
-	const stamp = document.createElement('canvas');
-	stamp.width = stampSize;
-	stamp.height = Math.round(stampSize * floorAspectRatio);
-	const ctx = stamp.getContext('2d')!;
-	const ink = '#102a31', color = stampColors[style];
-	for (let y = 0; y < stamp.height; y++)
-		for (let x = 0; x < stamp.width; x++) {
-			const dx = x - (stamp.width - 1) / 2;
-			const dy = (y - (stamp.height - 1) / 2) / floorAspectRatio;
-			const r = dx * dx + dy * dy;
-			if (r > 39) continue;
-			ctx.fillStyle = r > 23 ? ink : color.fill;
-			if (r < 4) ctx.fillStyle = color.core;
-			ctx.fillRect(x, y, 1, 1);
-		}
-	return stamp;
-}
 export const dotStyles: readonly DotStyle[] = ['request', 'reply', 'waiting', 'rejected', 'background'];
 
 /** 3×5 pixel digits for the count chip beside a crowded machine. */

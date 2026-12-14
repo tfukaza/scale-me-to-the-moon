@@ -1,4 +1,3 @@
-import { beginMeasureMusic } from '$lib/audio/mixer';
 import { playCue } from '$lib/audio/cues';
 import { RunRecorder, type MeasureSample } from './run';
 
@@ -18,7 +17,6 @@ export class MeasurePlayback<F extends MeasureSample> {
 	private closed = false;
 	private finishing = false;
 	private nextAlarm = 0;
-	private readonly restoreMusic = beginMeasureMusic();
 
 	/**
 	 * @param modelTime the simulated ms the measured model has reached, on the clock its traffic is recorded in.
@@ -59,12 +57,7 @@ export class MeasurePlayback<F extends MeasureSample> {
 
 	cancel() {
 		if (this.closed) return;
-		try { this.trial.return(); } finally { this.close(); }
-	}
-
-	private close() {
-		this.closed = true;
-		this.restoreMusic();
+		try { this.trial.return(); } finally { this.closed = true; }
 	}
 
 	private pull(once: boolean, target = 0) {
@@ -74,7 +67,7 @@ export class MeasurePlayback<F extends MeasureSample> {
 			do {
 				const step = this.trial.next();
 				if (step.done) {
-					this.close();
+					this.closed = true;
 					this.done();
 					return;
 				}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Board, Machine } from '../../factory/topology';
-import { EdgeDelivery, festivalDelivery, festivalScenario, type EdgePolicy, type EdgeScenario } from '../edge-delivery';
+import { EdgeDelivery, festivalDelivery, festivalScenario, type EdgeScenario } from '../edge-delivery';
 
 const machine = (id: string, kind: Machine['kind'], label: string): Machine => ({ id, kind, label, x: 0, y: 0, level: 1 });
 function makeBoard(...links: [string, string][]): Board {
@@ -11,9 +11,9 @@ function makeBoard(...links: [string, string][]): Board {
 }
 const throughCdn = () => makeBoard(['fiber', 'cdn'], ['cdn', 'app']);
 const direct = () => makeBoard(['fiber', 'app']);
-function play(board: Board, delivery: EdgePolicy['delivery'], options: { printedLink?: boolean; twoLocations?: boolean; stepMs?: number; scenario?: EdgeScenario } = {}) {
+function play(board: Board, delivery: 'origin' | 'cdn' | 'invalidate' | 'versioned', options: { printedLink?: boolean; twoLocations?: boolean; stepMs?: number; scenario?: EdgeScenario } = {}) {
 	const sim = new EdgeDelivery(board, options.scenario ?? festivalScenario(options.twoLocations ?? true),
-		{ delivery, printedLink: options.printedLink ?? false });
+		{ caching: delivery !== 'origin', publishing: delivery === 'versioned' ? 'versioned' : delivery === 'invalidate' ? 'purge' : 'overwrite', printedLink: options.printedLink ?? false });
 	const stepMs = options.stepMs ?? 50;
 	while (sim.now < 8000) sim.advanceTo(Math.min(8000, sim.now + stepMs));
 	return sim;
@@ -70,6 +70,21 @@ describe('file delivery on the installed floor', () => {
 		expect(late.every(d => d.url === 'Poster-v1' && d.version === 1 && d.wanted === 2)).toBe(true);
 	});
 
+	it('preserves an old link on a cold miss even when purging would be instantaneous', () => {
+		const scenario = festivalScenario(true, 'gallery');
+		const immediate = { ...scenario, regions: scenario.regions.map(region => ({ ...region, purgeDelayMs: 0 })) };
+		const saved = (sim: EdgeDelivery) => sim.deliveries.find(d => d.start === 4300);
+		expect(saved(play(throughCdn(), 'invalidate', { scenario: immediate }))).toMatchObject({
+			source: 'Edge miss → origin', wanted: 1, version: 2,
+		});
+		const sim = play(throughCdn(), 'versioned', { scenario: immediate });
+		expect(saved(sim)).toMatchObject({ source: 'Edge miss → origin', wanted: 1, version: 1 });
+		expect(sim.copies[1].get('Poster-v2')).toBe(2);
+		expect(sim.copies[1].get('Poster-v1')).toBe(1);
+		expect(sim.planned.map(p => p.at)).toEqual([4, 4.3, 6, 6.3]);
+		expect(play(direct(), 'versioned', { scenario }).deliveries.every(d => d.version === d.wanted)).toBe(true);
+	});
+
 	it('passes every request through a CDN that is set to keep no copies', () => {
 		const sim = play(throughCdn(), 'origin');
 		expect(new Set(sim.deliveries.map(d => d.source))).toEqual(new Set(['Direct origin']));
@@ -92,7 +107,7 @@ describe('file delivery on the installed floor', () => {
 
 	it('records each request as a packet crossing the installed cables for as long as the distance takes', () => {
 		const scenario: EdgeScenario = { ...festivalScenario(true), requests: [{ at: 0, file: 0, region: 1 }] };
-		const sim = new EdgeDelivery(throughCdn(), scenario, { delivery: 'cdn', printedLink: false });
+		const sim = new EdgeDelivery(throughCdn(), scenario, { caching: true, publishing: 'overwrite', printedLink: false });
 		sim.advanceTo(400);
 		const legs = sim.traffic.legs.map(leg => [leg.cable, leg.reply, Math.round(leg.t1 - leg.t0)]);
 		expect(legs).toEqual([
@@ -112,7 +127,7 @@ describe('file delivery on the installed floor', () => {
 
 	it('queues requests that arrive together at the origin', () => {
 		const scenario: EdgeScenario = { ...festivalScenario(false), requests: [0, 0, 0].map(() => ({ at: 0, file: 0, region: 0 })) };
-		const sim = new EdgeDelivery(direct(), scenario, { delivery: 'origin', printedLink: false });
+		const sim = new EdgeDelivery(direct(), scenario, { caching: false, publishing: 'overwrite', printedLink: false });
 		sim.advanceTo(90);
 		expect(sim.floor().queue(sim.board.nodes[2])).toBeGreaterThan(0);
 		sim.advanceTo(1000);
@@ -135,9 +150,9 @@ describe('festival poster component', () => {
 			'Viewer requests offered': 13, 'Viewer replies delivered': 13, 'Stale viewer replies': 0 });
 		expect(run({ assets: 'CDN', regions: 'Two locations' })).toMatchObject({
 			'Fast replies within 100 ms': 10, 'Origin fetches': 3, 'Most origin fetches per location': 2, 'Stale viewer replies': 5 });
-		expect(run({ assets: 'CDN + versioned URLs', regions: 'Two locations' })).toMatchObject({
+		expect(run({ assets: 'CDN', publish: 'Publish versioned files', regions: 'Two locations' })).toMatchObject({
 			'Incorrect replies outside correction window': 0, 'Stale viewer replies': 0, 'Fresh asset delivery (%)': 100 });
-		expect(run({ assets: 'CDN + invalidate', regions: 'Two locations' })).toMatchObject({
+		expect(run({ assets: 'CDN', publish: 'Overwrite and purge', regions: 'Two locations' })).toMatchObject({
 			'Incorrect replies outside correction window': 1, 'Stale viewer replies': 1 });
 	});
 });

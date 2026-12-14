@@ -190,6 +190,7 @@ export function recoverWrites(board: Installation, quarantine: boolean): Playabl
 		for (const job of operations) if (job.state === 'waiting') traffic.enqueue(packet(job), job.broker.node.id, at);
 	}
 	return {
+		planned: batch.faults.flatMap(f => f.kind === 'store-offline' ? [{at:f.until/1000,label:'Store recovers'}] : []),
 		advanceTo(ms) { engine.advanceTo(ms); },
 		floor: () => ({ board, flow: traffic.flow, replyFlow: traffic.replyFlow, traffic, condition: () => '',
 			queue: node => operations.filter(job => job.broker.node.id === node.id && job.state === 'waiting').length }),

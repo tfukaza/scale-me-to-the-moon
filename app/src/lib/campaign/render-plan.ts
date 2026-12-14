@@ -43,6 +43,7 @@ export function renderPlan(act: RenderAct, board: Installation, seed: number): S
 	};
 	return {
 		model: {
+			planned: act.classes.flatMap(c => (c.rushes ?? []).map(rush => ({ at: rush.from, label: c.label + ' burst' }))),
 			advanceTo(ms) { sim.advanceTo(ms); },
 			metrics,
 			evidence() {

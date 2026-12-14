@@ -242,8 +242,8 @@ export interface Offer {
 	 * during it, so an outage can be graded by how long service was missing.
 	 */
 	outageRecord?: boolean;
-	/** A doors-open rush: the first `seconds` of each surge carry `multiplier` times the peak rate. */
-	rush?: { seconds: number; multiplier: number };
+	/** Rush start offsets in seconds from surge onset. Defaults to a single opening rush. */
+	rush?: { seconds: number; multiplier: number; offsets?: readonly number[] };
 }
 export const offers: Offer[] = [
 	{
@@ -322,9 +322,30 @@ export const machineRadius = 1.5 * tileSize;
 export function footprintRadius(kind: Kind, art?: string) {
 	return kind === 'client' && (!art || art === 'client') ? tileSize / 2 : machineRadius;
 }
+// Legacy installations store free positions. Resolve the displayed footprint,
+// input targets and routing against the same tile centers, without moving saves.
+// The edge intake occupies the first cell. Its two outer rows cantilever west.
+export function gridMachine<T extends Machine>(node: T, deck: { x: number; y: number }): T {
+	const x = tileCenter(node.x, deck.x), y = tileCenter(node.y, deck.y);
+	return x === node.x && y === node.y ? node : { ...node, x, y };
+}
+
+export function platformAt<T extends PlatformBounds>(platforms: readonly T[] | undefined, p: { x: number; y: number }) {
+	return platforms?.find(d => p.x >= d.x && p.x < d.x + d.width && p.y >= d.y && p.y < d.y + d.height);
+}
+
+export function machineGrid(board: Board) {
+	const deck = deckBounds(board);
+	return board.nodes.map(n => gridMachine(n, platformAt(board.platforms, n) ?? deck));
+}
+
 export function footprintOccupied(board: Board, target: { x: number; y: number }, except?: string) {
-	return board.nodes.some(n => {
-		const distance = machineRadius + footprintRadius(n.kind,n.art);
+	return occupiedAt(machineGrid(board), target, except);
+}
+
+export function occupiedAt(nodes: readonly Machine[], target: { x: number; y: number }, except?: string) {
+	return nodes.some(n => {
+		const distance = machineRadius + footprintRadius(n.kind, n.art);
 		return n.id !== except && Math.abs(n.x - target.x) < distance && Math.abs(n.y - target.y) < distance;
 	});
 }
@@ -355,12 +376,13 @@ export function deckBounds(board: Board) {
 
 export function nearestOpenTile(board: Board, preferred: { x: number; y: number }) {
 	const { width, y, height } = deckBounds(board);
+	const nodes = machineGrid(board);
 	let nearest: { x: number; y: number } | undefined;
 	let distance = Infinity;
 	for (let x = machineRadius; x <= width - machineRadius; x += tileSize) {
 		for (let row = y + machineRadius; row <= y + height - machineRadius; row += tileSize) {
 			const candidateDistance = Math.hypot(x - preferred.x, row - preferred.y);
-			if (candidateDistance >= distance || footprintOccupied(board, { x, y: row })) continue;
+			if (candidateDistance >= distance || occupiedAt(nodes, { x, y: row })) continue;
 			nearest = { x, y: row };
 			distance = candidateDistance;
 		}

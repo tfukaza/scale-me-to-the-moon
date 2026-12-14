@@ -1,4 +1,6 @@
+import type { Handoff } from './floor-handoff';
 import { podHeight, podSpriteY } from './pod-art';
+import { Exhaust, mountRise } from './floor-exhaust';
 import type { FloorNode } from './floor-renderer';
 
 interface PodPose {
@@ -8,7 +10,12 @@ interface PodPose {
 	start: number;
 }
 
-interface Pose {
+export interface Pose {
+	exhaust?: Exhaust;
+	handoff?: Handoff;
+	strokeStart?: number;
+	strokeFrame: number;
+	read?: boolean;
 	pods?: Map<number, PodPose>;
 	node: FloorNode;
 	seen: number;
@@ -17,6 +24,12 @@ interface Pose {
 	frame: number;
 	dx: number;
 	dy: number;
+}
+
+// A stroke can outlast a short stay. Bound the visual advance to keep
+// intermediate lift poses legible even at the fastest simulation setting.
+export function motionStep(dt: number, speed: number) {
+	return Math.min(dt * speed, 60);
 }
 
 const shudder = [0, -2, 2, -1, 1, 0, 0, 0, 0, 0, 0, 0];
@@ -71,7 +84,7 @@ export class FloorMotion {
 			this.generation++;
 			this.hasWarning = false;
 			for (const node of nodes) {
-				this.hasWarning ||= !!node.smoking;
+				this.hasWarning ||= !!node.smoking || !!node.pressure;
 				const existing = this.poses.get(node.id);
 				if (existing) {
 					if (!still && existing.node.cluster?.kind === 'socket' && node.cluster?.kind === 'host') {
@@ -87,7 +100,7 @@ export class FloorMotion {
 				let seed = 0;
 				for (const char of node.id) seed = (seed * 31 + char.charCodeAt(0)) >>> 0;
 				this.poses.set(node.id, { node, seen: this.generation, seed: seed % 2048,
-					placed: drop ? now : -Infinity, frame: 0, dx: 0, dy: 0 });
+					placed: drop ? now : -Infinity, frame: 0, strokeFrame: 0, dx: 0, dy: 0 });
 				this.restack(this.poses.get(node.id)!, now, drop);
 				if (drop) this.bursts.push({ x: node.x, y: node.y, start: now + 220, rubble: false });
 			}
@@ -118,16 +131,36 @@ export class FloorMotion {
 						: position.target - 2 * Math.sin(Math.PI * (age - 240) / 100);
 				}
 			}
-			const t = (pose.node.smoking ? warningClock : clock) + pose.seed;
+			const warning = !!(pose.node.smoking || pose.node.pressure);
+			const t = (warning ? warningClock : clock) + pose.seed;
 			const age = now - pose.placed;
-			const state = pose.node.smoking ? 2 : pose.node.active ? 1 : 0;
-			const interval = state === 2 ? 85 : state === 1 ? 135 : 390;
-			pose.frame = state * 6 + (still ? 0 : Math.floor(t / interval) % 6);
-			pose.dx = state === 2 && !still ? shudder[Math.floor(t / 50) % shudder.length] : 0;
+			const active = pose.node.active || warning;
+			// Finish a started stroke even if its triggering packet has already left.
+			// Pressure swaps the row in place, preserving contact with a carried load.
+			const interval = pose.node.sprite.lift && !(warning && warningClock !== clock) ? 160 : 85;
+			const period = interval * 6;
+			if (pose.strokeStart !== undefined && (clock < pose.strokeStart || clock - pose.strokeStart >= period))
+				pose.strokeStart = undefined;
+			if (active && pose.strokeStart === undefined) pose.strokeStart = clock;
+			const busy = active || (!still && pose.strokeStart !== undefined);
+			const state = warning ? 2 : busy ? 1 : 0;
+			const elapsed = Math.max(0, (warning ? warningClock : clock) - (pose.strokeStart ?? 0));
+			const phase = busy ? Math.floor(elapsed / interval) : Math.floor(t / 390);
+			pose.strokeFrame = still ? 12 : Math.floor(elapsed * 4 / interval) % 24;
+			pose.frame = state * 6 + (still ? (state === 1 ? 3 : 0) : Math.max(0, phase) % 6);
+			pose.dx = warning && !still ? shudder[Math.floor(t / 50) % shudder.length] : 0;
+			if (pose.node.pressure === 'strained') pose.dx = Math.sign(pose.dx);
+			if (pose.node.pressure === 'critical') pose.dx *= 2;
 			if (still) pose.dy = 0;
 			else if (age < 220) pose.dy = Math.round(-46 * (1 - (age / 220) ** 2));
 			else if (age < 340) pose.dy = -Math.round(4 * Math.sin(Math.PI * (age - 220) / 120));
 			else pose.dy = 0;
+			if (warning) pose.exhaust ??= new Exhaust();
+			if (pose.exhaust) {
+				const n = pose.node;
+				pose.exhaust.update(n, pose.frame, Math.round(n.x) + pose.dx,
+					Math.round(n.y + pose.dy) - mountRise, t, still);
+			}
 		}
 	}
 

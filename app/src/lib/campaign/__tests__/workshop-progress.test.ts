@@ -1,7 +1,10 @@
 import { afterEach, expect, it } from 'vitest';
 import { remove, write } from '../progress';
 import { guidedWorkshops, rememberWorkshopProgress, resumeWorkshopLink } from '../workshop-progress';
-import { chapterKey, continueChapter, nextChapterWorkload, rememberChapter } from '../chapter-progress';
+import {
+	chapterKey, continueChapter, nextChapterWorkload, rememberChapter, playthrough,
+	restartCompleted, scenarioLink, chapterStatus, workloadPassKey, passedWorkload,
+} from '../chapter-progress';
 import { chapters } from '../chapters';
 
 const workshop = { id: guidedWorkshops[0] };
@@ -42,6 +45,71 @@ it.each(['cache-expiry', 'render-priority', 'moonberry-pi'])('does not resume re
 });
 
 it('does not resume a hidden chapter', () => {
-	write('last-workshop', 'redis-hot-key');
+	write('last-workshop', 'watch-party');
 	expect(resumeWorkshopLink()).toBeUndefined();
+});
+
+it('credits the old acknowledgement exercise only on the original playthrough', () => {
+	const chapter = chapters.find(c => c.id === 'receipts')!;
+	write(workloadPassKey('worker-ack'), '1');
+	expect(chapterStatus(chapter)).toEqual({passed:1,complete:false});
+	expect(continueChapter(chapter)).toContain('dead-letters');
+	remove(workloadPassKey('worker-ack'));
+});
+
+it.each(['catalog', 'guestbook', 'blog-data', 'byline', 'dispatch','fulfillment','edge-cdn','public-market','night','blog','seats','premiere','on-call', 'upload-intake', 'receipts', 'video-site'])(
+	'restarts %s once and separates replay progress from historical passes', id => {
+		const chapter = chapters.find(c => c.id === id)!;
+		const [first, second] = chapter.workloads;
+		const key = chapterKey(chapter);
+		const design = key + (chapter.separateBoards ? ':' + first : '') + ':design';
+		const guide = 'guide:v1:' + first + (id === 'receipts' ? ':opening' : ':looked');
+		const save = playthrough(chapter);
+		save.write(design, 'old board');
+		save.write(guide, '1');
+		restartCompleted(chapter);
+		expect(playthrough(chapter).read(design)).toBe('old board');
+		for (const goal of chapter.workloads) save.write(workloadPassKey(goal), '1');
+		rememberChapter(chapter, chapter.workloads[chapter.workloads.length - 1]);
+		expect(scenarioLink(chapter)).toMatch(/\?restart=1$/);
+		restartCompleted(chapter);
+		const replay = playthrough(chapter);
+		expect(replay.read(design)).toBeNull();
+		expect(replay.read(guide)).toBeNull();
+		expect(passedWorkload(first)).toBe(true);
+		expect(chapterStatus(chapter).passed).toBe(0);
+		expect(scenarioLink(chapter)).not.toContain('?');
+		replay.write(design, 'new board');
+		replay.write(workloadPassKey(first), '1');
+		expect(playthrough(chapter).read(design)).toBe('new board');
+		if (second) expect(scenarioLink(chapter)).toContain('?workload=' + second);
+		for (const goal of chapter.workloads) replay.write(workloadPassKey(goal), '1');
+		expect(chapterStatus(chapter).complete).toBe(true);
+		restartCompleted(chapter);
+		expect(playthrough(chapter).read(design)).toBeNull();
+		expect(chapterStatus(chapter).passed).toBe(0);
+		for (const item of [design, guide, ...chapter.workloads.map(workloadPassKey)]) {
+			save.remove(item);
+			replay.remove(item);
+		}
+		remove(key + ':last');
+		remove(key + ':replay');
+	}
+);
+
+it('keeps previous Festival results without skipping the new publishing lessons', () => {
+	const festival = chapters.find(c => c.id === 'edge-cdn')!;
+	const last = chapterKey(festival) + ':last';
+	write(last, 'edge-cdn');
+	write('workload:v1:edge-ticket:passed', '1');
+	write('workload:v1:edge-cdn:passed', '1');
+	try {
+		expect(passedWorkload('edge-cdn')).toBe(true);
+		expect(chapterStatus(festival)).toEqual({ passed: 0, complete: false });
+		expect(scenarioLink(festival)).toBe('/workshops/new-grad/edge-cdn');
+	} finally {
+		remove(last);
+		remove('workload:v1:edge-ticket:passed');
+		remove('workload:v1:edge-cdn:passed');
+	}
 });

@@ -68,7 +68,7 @@ export const transactionLessons: Readonly<Record<string, Lesson>> = {
 	},
 	'auction-night-queue': {
 		...lab('What should wait behind a bid on Luna?',
-			'A global queue puts an unrelated lot behind Luna. Ordering by auction ID lets independent lots progress while consecutive bids on the same lot see a newer price. Independent handlers can also stay correct with an atomic database predicate, at the cost of extra storage checks.',
+			'Recall the address labels in Order fulfillment. Here a global queue puts an unrelated lot behind Luna. Ordering by auction ID lets independent lots progress while consecutive bids on the same lot see a newer price. Independent handlers can also stay correct with an atomic database predicate, at the cost of extra storage checks.',
 			'Eighteen additional lots draw bids alongside a hot lot. Storage allows 23 bid checks. Bidders have a 200 ms reply deadline.',
 			'Service queue', ['One queue', 'Per auction', 'Independent servers'], 'Late replies',
 			'Some lower bids can be declined from the latest observed price. A fast response that still spends a storage check counts against this rush’s capacity.',

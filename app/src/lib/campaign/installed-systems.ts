@@ -1,3 +1,5 @@
+import { editDelayMs, editOffsets, forecastSurgeStart, rushOffsets } from '../factory/workload';
+import { surgeLength } from '../factory/surges';
 import { measureFactory, qualifyFactory } from '../factory/engine';
 import type { HttpDesign } from '../factory/http-service';
 import type { Board, Offer } from '../factory/topology';
@@ -80,8 +82,26 @@ export function factoryPlan(offer: Offer, board: Installation, seed: number): Si
 	const replay = measureFactory(webBoard(board), offer, seed, undefined, webInterval);
 	let frame = replay.next();
 	let qualification: ReturnType<typeof qualifyFactory>;
+	const bursts = rushOffsets(offer);
+	const incident = !frame.done && frame.value.surges.incident;
+	const planned = [
+		{ at: forecastSurgeStart, label: bursts.includes(0) ? 'Traffic burst' : 'Peak traffic' },
+		...bursts.filter(offset => offset > 0).map(offset => ({ at: forecastSurgeStart + offset, label: 'Traffic burst' })),
+		...editOffsets.map(offset => ({ at: forecastSurgeStart + offset + editDelayMs / 1000, label: offer.audience === 'shop' ? 'Price edit' : 'Record edit' })),
+		...(incident ? [{ at: incident.start, label: 'Incident begins' }, { at: incident.end, label: 'Incident ends' }] : []),
+	];
 	return {
 		model: {
+			planned,
+			liveMetrics() {
+				const surge = frame.done ? undefined : frame.value.surges;
+				return {
+					'Timely reads (%)': surge?.score(offer) ?? NaN,
+					'Fresh author rereads': surge?.counts.fresh ?? 0,
+					'Stale public replies': surge?.counts.reads ? surge.counts.staleReads : NaN,
+					'Installed lease ($/hr)': rent,
+				};
+			},
 			// The measurement yields one frame per slice of the factory's clock.
 			advanceTo: byInterval(webInterval, () => {
 				if (!frame.done) {
@@ -122,11 +142,10 @@ export function factoryPlan(offer: Offer, board: Installation, seed: number): Si
 				queue: (n) => (frame.done ? 0 : frame.value.queue(n)),
 				condition: (id) => (frame.done ? '' : frame.value.condition(id)),
 				cache: (id) => (frame.done ? undefined : frame.value.cacheReading(id)),
-				// After the run, a database shows its reading from the surge's busiest second.
-				connections: (id) => (frame.done ? frame.value.databasePeaks[id] : frame.value.connectionReading(id)),
+				connections: (id) => (frame.done ? undefined : frame.value.connectionReading(id)),
 			}),
 		},
-		interval: webInterval, pace: webPace, speeds: webSpeeds, duration: 36000,
+		interval: webInterval, pace: webPace, speeds: webSpeeds, duration: (forecastSurgeStart + surgeLength + 1) * 1000,
 	};
 }
 
@@ -157,6 +176,8 @@ export function redundancyPlan(drill: Drill, board: Installation, seed: number):
 				cases.advanceTo(ms);
 				if (cases.done) results = gradeCases(design, drill, cases.trials.map(trial => trial.snapshot()));
 			},
+			planned: cases.planned,
+			liveMetrics: () => ({ 'Installed lease ($/hr)': rent }),
 			events: () => cases.events(),
 			// A design with nothing that can fail has no case to show.
 			floor: cases.visible ? () => cases.floor(board) : undefined,

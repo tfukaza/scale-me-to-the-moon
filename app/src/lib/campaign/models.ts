@@ -97,7 +97,8 @@ const scale: Model = (s, board) => {
 		if (action === 'prewarm' && s.provision === 'Prewarm before each surge') sim.addCopy();
 	}, metrics() {
 		const frame = sim.snapshot();
-		return { 'On time (%)': frame.percent, 'Lease credits': frame.cost, 'Customer promises met': Number(frame.passed),
+		return { 'On time (%)': frame.percent, 'Lease credits': frame.cost, 'Customer promises met': Number(
+			contract === 'readers' && s.route ? frame.done && frame.percent >= 95 && sim.authorReads > sim.stale : frame.passed),
 			'Fresh author rereads': sim.authorReads - sim.stale };
 	} };
 };

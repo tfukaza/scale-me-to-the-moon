@@ -1,3 +1,4 @@
+import { stampDeckTile } from './deck-sprites';
 import type { Point } from '$lib/game/polyline';
 import { project, unproject, rimEdge, rimSides } from './isometric';
 import { fiberMount, machineRadius, tileSize, type deckBounds } from './topology';
@@ -6,7 +7,7 @@ import type { ViewFrame } from './pixel-camera';
 
 type Context = CanvasRenderingContext2D;
 export type Deck = ReturnType<typeof deckBounds>;
-const plate = ['#53615c', '#53605c', '#4e5d59', '#59655f', '#52605b'];
+const plate = ['#374655', '#374656', '#354353', '#394858', '#374457'];
 const fiber = project(fiberMount);
 
 export function pixelPath(
@@ -122,7 +123,7 @@ export function earthFiber(
 	}
 }
 
-export function drawDeck(ctx: Context, deck: Deck, view: ViewFrame) {
+export function drawDeck(ctx: Context, deck: Deck, view: ViewFrame, tiles?: HTMLImageElement) {
 	const yEnd = deck.y + deck.height;
 	const front = project({ x: deck.x+deck.width, y: yEnd });
 	rim(ctx, project({ x: deck.x, y: yEnd }), front, false, view);
@@ -135,7 +136,7 @@ export function drawDeck(ctx: Context, deck: Deck, view: ViewFrame) {
 	const first = unproject({ x: view.left, y: view.top }).x;
 	const last = unproject({ x: view.left + view.width, y: view.top + view.height }).x;
 	for (
-		let x = Math.max(deck.x, Math.floor(first / tileSize) * tileSize - tileSize);
+		let x = Math.max(deck.x, deck.x + Math.floor((first - deck.x) / tileSize) * tileSize - tileSize);
 		x < Math.min(deck.x+deck.width, last + tileSize);
 		x += tileSize
 	) {
@@ -146,6 +147,11 @@ export function drawDeck(ctx: Context, deck: Deck, view: ViewFrame) {
 				b = project({ x: u, y }),
 				c = project({ x: u, y: v }),
 				d = project({ x, y: v });
+			if (tiles && u-x === tileSize && v-y === tileSize) {
+				const edge = Number(u === deck.x+deck.width) + 2 * Number(v === yEnd);
+				stampDeckTile(ctx, tiles, (x - deck.x) / tileSize, (y - deck.y) / tileSize, edge, a.x, a.y);
+				continue;
+			}
 			const seed = Math.floor(x / tileSize) * 7 + Math.round((y - deck.y) / tileSize) * 3;
 			face(ctx, [a, b, c, d], plate[((seed % plate.length) + plate.length) % plate.length]);
 			pixelPath(ctx, [b, c, d], '#424f4d', 1);

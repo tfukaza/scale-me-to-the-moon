@@ -100,7 +100,7 @@
 				{ id: 'wrong-edits', label: 'Unauthorized writes', value: frame.unwantedWrites },
 			],
 		};
-		finishRun(card);
+		finishRun(card, frame.trialPassed && !frame.passed ? 'goal' : undefined);
 		if (frame.passed) {
 			try { localStorage.setItem(accessWinKey(scenario.id), '1'); } catch { /* Saving is optional. */ }
 		}

@@ -43,6 +43,11 @@
 		font: var(--game-label);
 		overflow-wrap: anywhere;
 	}
-	button[aria-selected='true'] { border-top: 2px solid var(--lunar-cyan); border-bottom-color: var(--lunar-panel); background: var(--lunar-panel); }
+	button[aria-selected='true'] {
+		border-top: 2px solid var(--lunar-sand);
+		border-bottom-color: var(--lunar-panel);
+		background: var(--lunar-panel);
+		color: var(--lunar-sand);
+	}
 	button:focus-visible { outline: 2px solid var(--lunar-cyan); outline-offset: 1px; }
 </style>

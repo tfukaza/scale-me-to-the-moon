@@ -1,4 +1,5 @@
 <script lang="ts">
+	import LessonText from '../ui/LessonText.svelte';
 	import type { Snippet } from 'svelte';
 	import type { ObjectiveStep } from './guided-scripts';
 	let { heading, title, detail, steps = [], openGoals, action }: {
@@ -16,16 +17,16 @@
 	let collapsed = $state(false);
 </script>
 
-<section class="objectives" aria-label="Current objective" data-objective-panel>
+<section class="objectives" aria-label={steps.length ? 'Current step' : 'Current goal'} data-objective-panel>
 	<header>
 		<button class="heading" onclick={openGoals} title="Scenario goals">{heading}</button>
-		<button class="fold" aria-expanded={!collapsed} aria-label={collapsed ? 'Show objective' : 'Hide objective'}
+		<button class="fold" aria-expanded={!collapsed} aria-label={collapsed ? 'Expand goal panel' : 'Collapse goal panel'}
 			onclick={() => { collapsed = !collapsed; }}>{collapsed ? '+' : '−'}</button>
 	</header>
 	{#if !collapsed}
 		<div class="current" role="status" aria-live="polite">
 			<h2>{title}</h2>
-			<p>{detail}</p>
+			<p><LessonText text={detail} /></p>
 			{@render action?.()}
 		</div>
 		{#if steps.length > 1}

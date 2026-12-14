@@ -1,0 +1,65 @@
+import type { ScenarioType } from '../campaign/chapters';
+import type cells from './scenario-cells.json';
+
+type Scenario = { type: ScenarioType; id: string };
+type Exhibit = keyof typeof cells;
+
+// Pair each subject with the machinery the player will encounter.
+// The cap is the shared marker for a guided scenario across every rank.
+const campaigns = {
+	'viral-link': ['redis', 'postgresql'],
+	celebrity: ['rabbitmq', 'celery'],
+	'second-rush': ['waves', 'pod'],
+	'hosting-bill': ['ledger', 'node-server'],
+	'live-sports': ['stadium', 'nginx'],
+	'render-platform': ['frames', 'blender'],
+	'capacity-plan': ['forecast', 'pod'],
+	'cloud-migration': ['migration', 'node-cloud'],
+	blog: ['newspaper', 'redis'],
+	byline: ['postgresql', 'nodejs'],
+	night: ['junction', 'nginx'],
+	premiere: ['film', 'ffmpeg'],
+	seats: ['ticket', 'mysql'],
+	'upload-intake': ['upload', 'rabbitmq'],
+	'worker-recovery': ['recovery', 'celery'],
+	receipts: ['acknowledgement', 'rabbitmq'],
+	indexes: ['search', 'elasticsearch'],
+	'auction-night': ['auction', 'postgresql'],
+} as const satisfies Record<string, readonly [Exhibit, Exhibit]>;
+
+const tutorials = {
+	'morning-edition': 'postgresql',
+	'breaking-news': 'postgresql',
+	'short-links': 'nodejs',
+	'reading-list': 'rabbitmq',
+	'first-server': 'nodejs',
+	catalog: 'postgresql',
+	'blog-data': 'postgresql',
+	guestbook: 'sqlite',
+	'edge-cdn': 'cloudflare',
+	dispatch: 'rabbitmq',
+	fulfillment: 'celery',
+	'public-market': 'nginx',
+	'app-outages': 'nodejs',
+	'request-path': 'client',
+	'render-farm': 'blender',
+	'midnight-drop': 'redis',
+	'on-call': 'pgbouncer',
+	'room-to-grow': 'pod',
+	'buy-or-rent': 'node-cloud',
+	'video-site': 's3',
+} as const satisfies Record<string, Exhibit>;
+
+function campaign(id: string) {
+	if (!Object.hasOwn(campaigns, id)) throw new Error('Missing campaign illustration for ' + id);
+	return campaigns[id as keyof typeof campaigns];
+}
+
+export function scenarioArt({ type, id }: Scenario) {
+	return type === 'Tutorial' ? 'workshop-cap' : campaign(id)[0];
+}
+
+export function scenarioMachine({ type, id }: Scenario) {
+	if (type !== 'Tutorial') return campaign(id)[1];
+	return Object.hasOwn(tutorials, id) ? tutorials[id as keyof typeof tutorials] : 'nodejs';
+}

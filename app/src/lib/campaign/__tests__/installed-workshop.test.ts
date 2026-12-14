@@ -3,6 +3,7 @@ import { rankChapters } from '../rank-chapters';
 import { chapters, chapterLocation } from '../chapters';
 import { recipes } from '../catalog';
 import { attach, install, installSqlite, toolkit, type Installation, type Tool } from '../equipment';
+import { brokerIssue } from '../job-network';
 import { installedMission } from '../workshop-run';
 import { policiesFor, policyKey, recipeById, starterInstallation } from '../workshop-design';
 import { measure } from '../runtime';
@@ -74,35 +75,18 @@ describe('installed workshop', () => {
 		expect(weighted.passed).toBe(true);
 		expect(strict.metrics['Installed lease ($/hr)']).toBeLessThan(weighted.metrics['Installed lease ($/hr)']);
 	});
-	it('uses the same queue to balance parcel classes and preserve order', () => {
-		const board = boardFor('priority-fairness'),
-			queue = machine(board, 'queue');
-		queue.settings.preferred = 'urgent';
-		queue.settings.discipline = 'Strict priority';
-		expect(run('priority-fairness', board).passed).toBe(false);
-		queue.settings.discipline = 'Weighted 2:1';
-		expect(run('priority-fairness', board).passed).toBe(true);
-		expect(run('keyed-order', board).passed).toBe(false);
-		queue.settings.ordering = 'FIFO per key';
-		expect(run('keyed-order', board).passed).toBe(true);
-		expect(policiesFor(queue.tool)).toEqual(policiesFor(machine(boardFor('worker-capacity'), 'queue').tool));
-	});
-	it('keeps FIFO within an order even when shipping has higher priority than reservation', () => {
-		const board = boardFor('keyed-order');
-		Object.assign(machine(board, 'queue').settings, {
-			discipline: 'Strict priority',
-			preferred: 'ship',
-			ordering: 'FIFO per key',
-		});
-		expect(run('keyed-order', board).passed).toBe(true);
-	});
 	it('settles retries only after a durable write and the final acknowledgement', () => {
 		const id = 'idempotent-writes',
 			board = boardFor(id);
+		expect(run(id, board).metrics).toMatchObject({ 'Settled writes': 5, 'Duplicate writes': 0 });
 		machine(board, 'queue').settings.ack = 'After commit';
-		expect(run(id, board).passed).toBe(false);
+		const repeated = run(id, board);
+		expect(repeated.passed).toBe(false);
+		expect(repeated.metrics).toMatchObject({ 'Settled writes': 6, 'Duplicate writes': 1 });
 		machine(board, 'db').settings.dedup = 'Reuse receipt';
-		expect(run(id, board).passed).toBe(true);
+		const recovered = run(id, board);
+		expect(recovered.passed).toBe(true);
+		expect(recovered.metrics).toMatchObject({ 'Settled writes': 6, 'Duplicate writes': 0, 'Malformed jobs quarantined': 1 });
 		board.links = board.links.filter(([, to]) => to !== machine(board, 'db').id);
 		expect(run(id, board).passed).toBe(false);
 	});

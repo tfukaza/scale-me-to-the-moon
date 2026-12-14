@@ -1,7 +1,22 @@
 // The curriculum: every chapter, grouped by rank in play order. Workloads in one chapter share the installation.
 // See docs/game/curriculum.md for the rank guideline and the quality bar each level should meet.
+import { seasons } from './seasons';
 import { tierSlug } from './availability';
 import type { Tier } from './runtime';
+
+export type ScenarioType = 'Tutorial' | 'Campaign';
+const guidedScenarios = new Set([
+	'breaking-news',
+	'reading-list',
+	'morning-edition',
+	'short-links',
+	'catalog', 'guestbook', 'blog-data', 'edge-cdn', 'dispatch', 'fulfillment', 'public-market', 'app-outages',
+	'request-path', 'render-farm', 'midnight-drop', 'on-call', 'video-site',
+]);
+
+interface CatalogScenario extends Chapter {
+	readonly type: ScenarioType;
+}
 
 export interface Chapter {
 	readonly tier: Tier;
@@ -15,8 +30,8 @@ export interface Chapter {
 	readonly separateBoards?: boolean;
 }
 
-const chapter = (tier: Tier, id: string, title: string, brief: string, workloads: readonly string[], hidden = false): Chapter =>
-	hidden ? { tier, id, title, brief, workloads, hidden } : { tier, id, title, brief, workloads };
+const chapter = (tier: Tier, id: string, title: string, brief: string, workloads: readonly string[], hidden = false): CatalogScenario =>
+	({ tier, id, title, brief, workloads, hidden, type: guidedScenarios.has(id) ? 'Tutorial' : 'Campaign' });
 
 // New Grad: fundamentals. A regular database first, then alternatives, edges, queues and access.
 const newGrad = (id: string, title: string, brief: string, workloads: readonly string[], hidden = false) =>
@@ -28,65 +43,93 @@ const junior = (id: string, title: string, brief: string, workloads: readonly st
 const senior = (id: string, title: string, brief: string, workloads: readonly string[], hidden = false) =>
 	chapter('Senior', id, title, brief, workloads, hidden);
 
-export const chapters: readonly Chapter[] = [
+export const chapters: readonly CatalogScenario[] = [
 	newGrad('catalog', 'Catalog launch',
 		'Orbit Supply puts 1,600 products on sale tomorrow. Keep product pages fast for the launch crowd, then survive a flash sale where every shopper taps at once.',
 		['primary-capacity', 'connection-pool']),
 	newGrad('guestbook', 'Guestbook',
-		'Your personal site’s guestbook runs on two servers when one would do. Simplify it without losing a single signature.',
+		'The Driftwood Inn pays for a database server to store a few guest notes a day. Run the guestbook on one host and verify that guests can read each saved note.',
 		['embedded-store']),
+	newGrad('blog-data', 'The publishing platform',
+		'Moonrise News is moving online. Import the archive, then compare SQL tables and NoSQL documents when a newsletter brings 180 readers at once.',
+		['three-tier-blog', 'blog-schema-design']),
+	newGrad('morning-edition', 'The morning edition',
+		'Moonrise News has more readers than one database can handle. Keep the morning edition fast and let Rae check her corrections as soon as she saves them.',
+		['morning-rush', 'old-headline']),
 	newGrad('edge-cdn', 'Festival poster',
-		'Tidepool Festival’s fans open its poster from all over the world. Get it to them fast, then make sure a last-minute correction reaches every fan.',
-		['edge-ticket', 'edge-cdn']),
+		'Speed up Tidepool Festival’s ticket scans, correct a stage change and keep fans’ favorite posters available in the gallery.',
+		['edge-opening', 'edge-ticket', 'edge-cdn']),
+	newGrad('short-links', 'Short links',
+		'A short address needs to lead to the right page. Help visitors follow links as the catalog grows, then give creators a list of their latest links.',
+		['follow-link', 'split-links', 'creator-links']),
 	newGrad('dispatch', 'Dispatch desk',
-		'Comet Parcel scans urgent and routine parcels into one queue for two workers. Keep both delivery promises, then make sure web shop orders never ship before their stock is reserved.',
-		['priority-fairness', 'keyed-order']),
+		'Comet Parcel scans urgent and routine parcels into one queue for two workers. Balance both delivery deadlines on a fixed budget.',
+		['priority-fairness']),
+	{ ...newGrad('fulfillment', 'Order fulfillment',
+		'Help Comet Parcel reserve stock, print the latest address and remember which orders are ready after a restart.',
+		['task-chain', 'keyed-order', 'order-recovery']), separateBoards: true },
+	newGrad('reading-list', 'The reading list',
+		'Moonrise News lets readers follow their favorite writers. Get new stories onto each reader’s list without making everyone wait when the newsletter arrives.',
+		['assemble-list', 'prepare-list']),
 	newGrad('public-market', 'Public market',
-		'Copernicus Market opens to the public tomorrow. Keep its staff pages away from curious guests, then make sure only a listing’s current owner can edit it, even mid-sale.',
+		'Copernicus Market is opening its online shops to the public. Let guests browse without exposing sellers’ earnings, then protect a product listing when it changes hands.',
 		['firewall-rules', 'market-day-policy']),
 	newGrad('blog', 'The viral blog',
-		'A blog post goes viral just as the editor needs to publish a correction. Keep up with the readers without serving the old version, then choose what stays in a small cache.',
-		['redis-hot-key', 'cache-eviction'], true),
+		'A blog post goes viral just as the editor needs to publish a correction. Keep up with the readers while limiting outdated replies, then choose what stays in a small cache.',
+		['redis-hot-key', 'cache-eviction']),
+	newGrad('byline', 'The byline correction',
+		'Ada needs her full name on 73 articles. Confirm the edit within 200 ms. After that, even her oldest story must show the new name.',
+		['blog-author-rename']),
 	newGrad('night', 'The night shift',
 		'One front door serves several teams overnight. Send each request to the right service, let the sales report read totals without touching prices, and ride out a flood of redirects.',
-		['api-gateway', 'the-night-shift-policy', 'ingress-rate-limit'], true),
+		['api-gateway', 'the-night-shift-policy', 'ingress-rate-limit']),
 	newGrad('premiere', 'Premiere Night',
 		'A film festival opens in six seconds and needs eight playable previews, with HD copies to follow. Later the public network goes down mid-publish.',
-		['worker-capacity', 'private-render'], true),
+		['worker-capacity', 'private-render']),
 	newGrad('seats', 'Last seat',
-		'Two customers race for the last seat at a show, and one is holding a reservation that has already expired. Only the current, valid hold should get the seat.',
-		['last-seat-expiry'], true),
+		'Two fans race for the last front-row seat at Orbit Hall. When the first fan abandons checkout, let the next fan buy it without honoring an expired reservation.',
+		['last-seat-expiry']),
 
 	junior('app-outages', 'App outages',
-		'Nova Box Office runs its seat map on one Node.js app, and tonight it goes offline for maintenance. Keep the map up through any app outage, then again when ticket sales open and four times as many fans arrive.',
+		'Nova Box Office runs its seat map on one Node.js app, and tonight it goes offline for maintenance. Keep the map up through any app outage, then again when ticket sales open and nearly four times as many fans arrive.',
 		['lose-an-app', 'survivor-capacity']),
+	junior('breaking-news', 'Breaking news',
+		'A database connection breaks just as the newsroom posts a correction. Protect confirmed edits and get the reporters writing again after an outage.',
+		['missing-correction', 'broken-connection', 'newsroom-outage']),
 	junior('request-path', 'Size the request path',
-		'Kestrel Peak Observatory sends its exposures down a fiber uplink to a Node.js calibration service, and tonight half of them are missing or late. Find where they wait or get dropped, fix each stage, then do it again when the cameras fire all at once and the budget shrinks.',
+		'Images are missing from the dashboard at Kestrel Peak Observatory. Trace the path from camera to server, handle a burst of images, then keep the service running on a smaller grant.',
 		['network-bandwidth', 'server-queue', 'packet-budget']),
 	junior('render-farm', 'Shared render farm',
-		'Paper Kite Studio’s artists share one render farm. Long final renders must be ready for the dailies, while artists sit waiting on quick previews. Decide which nodes take which jobs, and which way a free node may lend a hand.',
+		'Paper Kite Studio’s artists share one render farm. Artists wait for previews while long renders occupy the workers. Decide when to reserve workers for previews and when idle workers can help.',
 		['render-lane', 'render-lending', 'render-review']),
 	junior('upload-intake', 'Upload intake',
-		'Artists upload images and videos to a festival, and their editor immediately asks whether processing has started. Answer quickly, even when uploads overlap or a connection drops halfway.',
-		['buffer-admission', 'async-receipt']),
+		'Festival artists need a quick acknowledgement. Help judges track previews without flooding the API, then handle large videos and dropped connections.',
+		['buffer-admission', 'upload-status', 'async-receipt']),
 	junior('worker-recovery', 'Worker recovery',
 		'Background workers save customer changes from a queue, and one crashes mid-job. Finish every valid job exactly once, and deal with one job that will never succeed.',
-		['worker-ack', 'dead-letters']),
-	junior('receipts', 'Lost receipt',
-		'A worker saves a change, then crashes before telling the queue it finished. The queue sends the job again. Make sure the change still happens only once.',
-		['idempotent-writes']),
+		['worker-ack'], true),
+	{ ...junior('receipts', 'Lost acknowledgement',
+		'Orbit Supply awards loyalty points after checkout. Make sure every valid order earns points exactly once, even after a worker crashes or a store goes offline.',
+		['idempotent-writes', 'dead-letters']), separateBoards: true },
 	junior('indexes', 'Index updates',
-		'A ride app shows nearby drivers, and a search engine indexes web pages. Each relies on an update feed that drops out. Keep results fresh when it comes back, without doing work twice.',
+		'Mooncab riders use search to find nearby drivers and pickup guides. Recover updates that arrived during a disconnect and avoid writing the same page twice.',
 		['location-index', 'search-index']),
+	junior('auction-practice', 'Bid race', 'Archived introductory race.', ['auction-night-check'], true),
 	junior('auction-night', 'Auction Night',
-		'Bidders pile in as an online auction nears its closing bell. The winning bid must be right, replies must stay fast, and a bid that arrives a moment too late must lose.',
-		['auction-night-check', 'auction-night-queue', 'auction-night-closing']),
+		'Lunar Lots already checks bids at commit. Eighteen more lots open as the closing bell approaches. The winning bid must be right, replies must stay fast, and a bid that arrives a moment too late must lose.',
+		['auction-night-queue', 'auction-night-closing']),
 	junior('midnight-drop', 'Midnight Drop',
-		'An outdoor store opens its yearly sale at midnight. First shoppers browse thousands of products at once, then everyone piles onto twelve doorbuster deals.',
+		'Join Lumen Outfitters for its biggest sale. Keep 6,000 product pages fast at midnight, then handle a morning rush for just twelve deals.',
 		['wide-surge', 'doorbusters']),
+	junior('viral-link', 'The viral link',
+		'One publisher creates thousands of links. Then everyone opens the same one. Keep redirects fast as the busiest part of the system changes.',
+		['big-publisher', 'hot-link']),
+	junior('celebrity', 'The celebrity problem',
+		'A celebrity joins Moonrise News. Keep reading lists current for fans and local readers when a single story triggers a flood of deliveries.',
+		['delivery-backlog', 'mixed-audience']),
 	{
 		...junior('on-call', 'On call',
-			'You are on call at Pulse Fitness when the class schedule slows down at 7 a.m. Find out whether PostgreSQL has too many connections or too little capacity before you fix it, then do it again on a busier Saturday.',
+			'You are on call at Pulse Fitness when the class schedule slows down at 7 a.m. Find out whether requests pile up at the app or the database before you fix it, then do it again on a busier Saturday.',
 			['oncall-alert', 'oncall-sale']),
 		separateBoards: true,
 	},
@@ -101,20 +144,23 @@ export const chapters: readonly Chapter[] = [
 		'Copper Pot Cooking School wants its recipe videos open to everyone. Design the site from a blank floor, then keep it standing as creators upload, a video goes viral, view counts pile up and a zone goes dark.',
 		['video-first-design', 'video-uploads', 'video-viral', 'video-views', 'video-zone-failure', 'video-debrief']),
 	// Folded into capstones as acts; kept for their content until those acts replace them.
-	senior('blog-data', 'Blog data',
-		'A small publication imports its archive, then a newsletter sends a rush of readers to one author’s posts. Later the author asks to fix their name on every post.',
-		['three-tier-blog', 'blog-schema-design', 'blog-author-rename'], true),
 	senior('availability', 'Stay online',
 		'Riders check a transit status page all day. Keep it up and current when the network entrance, the main database, or the link between database copies fails.',
 		['transit-alerts', 'ingress-failover', 'replica-routing', 'reader-failover', 'remote-commit'], true),
 ];
 
-const chapterById = new Map(chapters.map((c) => [c.id, c]));
-const chapterByWorkload = new Map(chapters.flatMap((c) => c.workloads.map((w) => [w, c] as const)));
+// Calendar scenarios take a policy instead of a wired Installation.
+const catalog: readonly CatalogScenario[] = [...chapters, ...seasons];
+const chapterById = new Map(catalog.map((c) => [c.id, c]));
+const chapterByWorkload = new Map(catalog.flatMap((c) => c.workloads.map((w) => [w, c] as const)));
+
+export function currentGoal(id: string) {
+	return id === 'worker-ack' ? 'idempotent-writes' : id === 'auction-night-check' ? 'auction-night-queue' : id;
+}
 
 export const findChapter = (id: string) => chapterById.get(id);
 export const chaptersFor = (tier: Tier) => chapters.filter((c) => c.tier === tier);
-export const menuChapters = (tier: Tier) => chaptersFor(tier).filter((c) => !c.hidden);
+export const menuChapters = (tier: Tier) => catalog.filter(c => c.tier === tier).filter((c) => !c.hidden);
 
 export function chapterLocation(workload: string) {
 	const chapter = chapterByWorkload.get(workload);

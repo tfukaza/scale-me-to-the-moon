@@ -6,7 +6,7 @@ import { defaults } from '../factory/field-db/rules';
 import { LinkExchange, preset } from '../factory/link-exchange';
 import { Factory } from '../factory/engine';
 import { newService } from '../factory/service';
-import { link, type Board, type Offer } from '../factory/topology';
+import { copyBoard, link, type Board, type Offer } from '../factory/topology';
 import type { Trace } from '../factory/workload';
 import { timingMetrics } from '../factory/scorecard';
 import type { Model } from './experiment';
@@ -28,7 +28,16 @@ const field: Model = s => {
 	const expectReceipt = (bid: { expected: string; incident: string }) => bid.expected === 'accepted' ? 'Accepted'
 		: ['In flight at closing', 'After closing'].includes(bid.incident) ? 'Closed' : 'Outbid';
 	const tickMs = auction ? 50 : 1000;
-	return {events: () => monitor.read(session.snapshot().monitor), advanceTo: byInterval(tickMs, () => session.tick(tickMs)), metrics() {
+	const bell = session.wave.initial[0]?.closesAt;
+	const planned = auction ? [
+		...session.wave.arrivals.filter(a => a.incident === 'Closing rush' || a.incident === 'Two bids for Luna')
+			.filter((a, i, all) => all.findIndex(other => other.incident === a.incident) === i)
+			.map(a => ({ at: a.at / 1000, label: a.incident })),
+		...(s.bidPhase === 'closing' && typeof bell === 'number' ? [{ at: bell / 1000, label: 'Closing bell' }] : []),
+	] : definition.id === 'last-seat' ? session.wave.arrivals
+		.filter((a,i,all) => all.findIndex(other=>other.incident===a.incident)===i)
+		.map(a=>({at:a.at/1000,label:a.incident})) : undefined;
+	return {planned, events: () => monitor.read(session.snapshot().monitor), advanceTo: byInterval(tickMs, () => session.tick(tickMs)), metrics() {
 		const snap = session.snapshot();
 		const auctionTiming = snap.auction ? timingMetrics(snap.latencies)[1].value : null;
 		return {'Customer promises met': Number(snap.passed), 'Wrong replies': snap.outcomes.incorrect, 'Late replies': snap.outcomes.late,
@@ -131,7 +140,7 @@ const eviction: Model = (s, installed) => {
 	const board: Board = { ...base, nodes: base.nodes.map(node => node.id === cacheId ? { ...node, cachePolicy: policy } : node) };
 	const replay = (last: string, title: string) => {
 		const asked = ['featured', 'archive', 'featured', 'new', last];
-		const sim = new Factory(structuredClone(board), replayOffer, 7143, newService('online'), {
+		const sim = new Factory(copyBoard(board), replayOffer, 7143, newService('online'), {
 			readsPerSecond: () => 0, hot: 0,
 			script: asked.map((page, index) => ({ at: index * 1000, key: pages.indexOf(page) })),
 		});

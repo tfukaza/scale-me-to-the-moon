@@ -1,3 +1,4 @@
+import { chapters } from './chapters';
 import type { Installation, Installed, Tool } from './equipment';
 import { capacityField, recipeControl as recipe } from './workshop-design';
 
@@ -30,42 +31,40 @@ const packetBuffer = recipe('send-buffer', 'buffer');
 const packetDepth = recipe('server-queue', 'depth');
 const packetThreads = recipe('cpu-contention', 'threads');
 
-export const labProfiles: Readonly<Record<string, LabProfile>> = {
-	'three-tier-blog': { tools: [...stack, 'mongo'], fields: { app: [appStorage], db: [blogIndex], mongo: [blogIndex] } },
-	'blog-schema-design': {
-		tools: [...stack, 'mongo'], fields: { app: [appStorage], db: [blogIndex], mongo: [documents, blogIndex] },
+const publishing: LabProfile = {
+	tools: [...stack, 'mongo'], fields: {
+		app: [appStorage], db: [blogIndex], mongo: [documents, blogIndex, {
+			key: blogCopies, available: node => node.settings[blogLayout] === 'MongoDB embedded author',
+		}],
 	},
-	'blog-author-rename': {
-		tools: [...stack, 'mongo'], fields: {
-			app: [appStorage], db: [blogIndex], mongo: [documents, blogIndex, {
-				key: blogCopies, available: node => node.settings[blogLayout] === 'MongoDB embedded author',
-			}],
-		},
-	},
-	'firewall-rules': { tools: ['fiber', 'gateway', 'app'], fields: { gateway: [recipe('firewall-rules', 'filter')], app: ['marketRoutes'] } },
-	// The gateway and listener choices from the first goal carry over unchanged; this goal teaches permissions.
-	'market-day-policy': { tools: stack, fields: { app: [
-		{ key: 'read', choices: protectedReads }, { key: 'write', choices: listingEdits },
-	], db: [{ key: 'ownershipCheck', label: 'Check listing owner',
-		choiceLabels: { 'At admission': 'When the request arrives', 'At commit': 'In the database write' } }] } },
-	'edge-ticket': { tools: edge, fields: { cdn: [recipe('edge-ticket', 'assets')] } },
-	'edge-cdn': { tools: edge, fields: { cdn: [recipe('edge-cdn', 'assets')] } },
-	'buffer-admission': { tools: upload, fields: { app: [recipe('buffer-admission', 'mode')] } },
-	'async-receipt': { tools: upload, fields: { app: [recipe('async-receipt', 'transport'), recipe('async-receipt', 'mode'), recipe('async-receipt', 'cleanup')] } },
-	'worker-ack': { tools: writes, fields: { queue: ['ack'], db: ['dedup'] } },
-	'dead-letters': { tools: writes, fields: { queue: ['deliveries', 'ack', 'retrySpacing'], db: ['dedup'] } },
-	'network-bandwidth': { tools: packets, fields: { fiber: [packetLink], app: [packetThreads] } },
-	'server-queue': { tools: packets, fields: { fiber: [packetLink, packetBuffer], app: [packetDepth, packetThreads] } },
-	'packet-budget': { tools: packets, fields: { fiber: [packetLink, packetBuffer], app: [packetDepth, packetThreads] } },
-	'auction-night-check': { tools: stack, fields: { db: ['check'] } },
-	'auction-night-queue': { tools: stack, fields: { app: ['queue'], db: ['check'] } },
-	'auction-night-closing': { tools: stack, fields: { app: ['queue'], db: ['check', 'closing'] } },
-	'lose-an-app': { tools: stack, fields: {} },
-	'survivor-capacity': { tools: stack, fields: { app: [capacityField], db: [capacityField] } },
 };
 
-/**
- * Lab workloads install a fixed set of tools and expose a curated set of controls per tool. Their lessons,
- * guide prompts and measurements were authored for that format, whichever rank the chapter sits in.
- */
-export const isLabWorkload = (id: string) => Object.hasOwn(labProfiles, id);
+// The palette and controls belong to the scenario, including on direct entry to a later goal.
+export const labProfiles: Readonly<Record<string, LabProfile>> = {
+	'blog-data': publishing,
+	byline: publishing,
+	'public-market': { tools: stack, fields: {
+		gateway: [recipe('firewall-rules', 'filter')],
+		app: ['marketRoutes', { key: 'read', choices: protectedReads }, { key: 'write', choices: listingEdits }],
+		db: [{ key: 'ownershipCheck', label: 'Check listing owner',
+			choiceLabels: { 'At admission': 'When the request arrives', 'At commit': 'In the database write' } }],
+	} },
+	'edge-cdn': { tools: edge, fields: {
+		cdn: [recipe('edge-opening', 'assets')], app: [recipe('edge-ticket', 'publish')],
+	} },
+	'upload-intake': { tools: writes, fields: {
+		fiber: [recipe('upload-status', 'poll'), recipe('upload-status', 'backoff')],
+		app: [recipe('buffer-admission', 'mode'), capacityField, recipe('async-receipt', 'transport'), recipe('async-receipt', 'cleanup')],
+	} },
+	'worker-recovery': { tools: writes, fields: { queue: ['ack'], db: ['dedup'] } },
+	'request-path': { tools: packets, fields: { fiber: [packetLink, packetBuffer], app: [packetDepth, packetThreads] } },
+	'auction-practice': { tools: stack, fields: { db: ['check'] } },
+	'auction-night': { tools: stack, fields: { app: ['queue'], db: ['check', 'closing'] } },
+	'app-outages': { tools: stack, fields: { app: [capacityField], db: [capacityField] } },
+};
+
+// Lab measurement and practice rules are independent of the workshop menu.
+// Lost acknowledgement uses the lab format only for its second experiment.
+const labGoals = new Set(chapters.filter(c => Object.hasOwn(labProfiles, c.id)).flatMap(c => c.workloads));
+labGoals.add('dead-letters');
+export const isLabWorkload = (id: string) => labGoals.has(id);

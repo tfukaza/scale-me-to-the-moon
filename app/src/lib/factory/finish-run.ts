@@ -1,7 +1,7 @@
-import { playResult } from '$lib/audio/cues';
+import { playCue, resultCue } from '$lib/audio/cues';
 import { recordScorecard, type Scorecard } from './scorecard';
 
-export function finishRun(card: Scorecard) {
+export function finishRun(card: Scorecard, cue: ReturnType<typeof resultCue> | 'goal' = resultCue(card.passed)) {
 	const watched = card.log?.cases[0];
 	if (watched && card.log?.cases.length === 1 && card.passed !== undefined) {
 		watched.passed ??= card.passed;
@@ -11,6 +11,6 @@ export function finishRun(card: Scorecard) {
 					.map(row => row.label + ' · ' + (row.value ?? '—') + (row.unit ? ' ' + row.unit : '')).join(' / ') });
 		}
 	}
-	playResult(card.passed);
+	playCue(cue);
 	return recordScorecard(card);
 }

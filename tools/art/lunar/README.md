@@ -1,0 +1,112 @@
+# Lunar Industrial sprites
+
+Run the game from `app` with `npm run dev` and open [/preview/factory-art](http://localhost:5173/preview/factory-art). The preview uses the same game clock, broker, HTTP service and Canvas floor as the workshops. It has no save or grading path.
+
+## Release artwork
+
+Use the [machine catalog](http://localhost:5173/preview/factory-art/catalog) to inspect the technology, service and factory rows. Switch between idle, work and overload. Compare all four heights and try each pressure with and without effects. Use **Game** in the [interactive study](http://localhost:5173/preview/factory-art?scene=priority) for the real cable routing and motion sheets. Check [Dispatch desk](http://localhost:5173/workshops/new-grad/dispatch) and [Guestbook](http://localhost:5173/workshops/new-grad/guestbook) for spacing, labels and actual workloads.
+
+The release bake uses the same orthographic workshop as the study. The game loads PNG cells and their registration data. Three.js and the high resolution models stay in this directory.
+
+| Source | Output and use |
+| --- | --- |
+| `workshop.js`, `network*.js`, `storage.js`, `containers.js` | Technology and service mechanisms, alternate reads, host sockets, pods and stack sections |
+| `release.js`, `bake-release.mjs` | Render at six times native resolution, reduce with stable dithering and export stills, 24 px badges, motion sheets and vent positions |
+| `bake-effects.mjs`, `exhaust.js` | Reusable steam, smoke and flame frames, floor tiles, foundations, lift and broker actions |
+| `jacks.js`, `bake-jacks.mjs` | Four jack orientations, selected poses, tintable cable sleeves, elbows and the optical path and the repeating uplink for the compact modem |
+| `bake-ground.mjs` | Sixteen steel finishes, matching repeat for the GPU floor, and contact shadows for pedestal and chassis |
+| `handoff.js`, `bake-handoff.mjs` | Recessed cargo lift and stamp with a registered tape mask |
+| `orbital.js`, `bake-orbital.mjs` | Sixteen poses each for Voyager, Survey, Relay and the shuttle. `../orbital.py` retains the sky and Moon |
+| `scenarios.js`, `bake-scenarios.mjs` | Scenario card subjects and host illustrations in three native sizes |
+
+From this directory, **npm run bake** rebuilds the study, the edge crane and all release assets. **npm run bake:release** reuses the existing study atlas. Use **npm run verify** to check both sets of exports. Use the Lunar Industrial bake for all these files. The older Python machine and cable generators produce the previous formats.
+
+For faster iteration, run `node bake-release.mjs --sample network nginx frr` to inspect four poses per model in `/tmp/network.png`. After one full bake, `node bake-release.mjs network pack` regenerates only that family and combines its badges and vents with the other cached families. Always include the generated sheets and matching JSON changes together. The local intermediate cache is disposable.
+
+### Registering a machine
+
+1. Add the model to the appropriate family in `release-catalog.mjs` and its builder. Match row order to the TypeScript registries. Return the model-space exhaust outlet from the builder. Put aliases and tier spacing in `app/src/lib/factory/machine-families.json` so both bake and runtime use the same physical parts.
+2. Use six columns and three rows for idle, working and overworked poses. Base cells measure 136 × 132 with origin (68, 100). Add the tier rise to both the height and the origin Y. The raised pad stays fixed at the tile origin. The chassis mounts 16 pixels above it. Preserve the ingress socket on existing boards by extending the crane pad off the deck.
+3. Keep dense actions separate when they need more frames. The 24-frame Node.js and Celery lifts share one head across heights. RabbitMQ reuses the same intake, discharge and simultaneous strokes over both rail configurations. PostgreSQL and SQLite have distinct read and write passes. Use the registered tape mask for crate colors.
+4. Read workload from the shared clock and reported machine state. `FloorMotion` selects poses, completes short actions and drives a fixed pool of vent effects. Queued machines vent steam, throttled machines vent smoke and critical pressure adds fire. Paused and reduced-motion presentation must keep the same packet positions and outcomes.
+5. Check the rendered machine at native zoom, beside a neighbor and fully stacked. Verify the title, scrollable studies, camera resize and the GPU atlas when changing the shared registration. The compact telegraph serves schematics and the dense Everything view. Edge intakes use the crane.
+
+## Study 11
+
+Use [the project sprite skill](../../../skills/design-scale-me-to-the-moon-sprites/SKILL.md) for art direction, packet handoffs, pixel alignment, stacking and optimization. Invoke it with `$design-scale-me-to-the-moon-sprites` when installed.
+
+[Inspect the full-size models](http://localhost:5173/preview/factory-art/clockwork) or play [Dispatch desk](http://localhost:5173/preview/factory-art), [Guestbook](http://localhost:5173/preview/factory-art?scene=guestbook) and [Guestbook with SQLite](http://localhost:5173/preview/factory-art?scene=sqlite).
+
+### Edge modem
+
+The [crane modem](http://localhost:5173/preview/factory-art/clockwork?model=crane) uses the normal pad and socket at the western edge. The jib reaches past the westernmost corner of the entire deck. Two independent jackets wrap around offset pulleys and hang toward Earth. The [telegraph study](http://localhost:5173/preview/factory-art?modem=telegraph) remains available for comparison.
+
+`crane-rig.js` defines the hinge, sheave tangents and drop geometry. `crane.js` builds the cab, revolving machinery and Warren trusses. Use `npm run bake:crane` to rebuild just this module. The full bake includes it. The camera covers a wider rectangle at the same pixel density. The final sheet packs 17 lift positions, Raw and Flat stills, and a repeating strip for the straight part of the drop. `lunar-crane.json` registers the drum, pulleys and light paths with the sheet.
+
+Keep the crane on the outside of the deck. When changing the map, check the entire vertical run against the deck silhouette. A different facing needs a new 3D camera-relative bake. Sample motion from the shared playhead and use the scene's playback pace so both workshops show the same lift. Reduced motion holds the resting pose.
+
+### Inspect the recesses
+
+Look at the dark opening, the parts inside it and the edge that passes in front of them. Compare the full-size render with the dithered board. The modem's three vents should stay separate in shadow. Celery's crank pin should slide in the slot as the press descends. PostgreSQL's extended ear should reveal both rods and the gear drive. A second cutout in the ear keeps the rack visible from the far side.
+
+Use `panel()` from `mechanics.js` to form a rounded plate or cut a window through an extrusion with `shape.holes`. On the right wall the horizontal coordinate increases toward negative Z. Check clearance through the whole stroke and inspect how much of the moving part the near edge covers from the game camera.
+
+### RabbitMQ conveyor configurations
+
+Keep **Mixed arrivals** and two workers selected to compare the same jobs in all three modes. About one second into [Urgent first](http://localhost:5173/preview/factory-art?scene=priority), the second and fifth waiting crates lift on opposite sides and drop through the rim. [Inspect the raised conveyor](http://localhost:5173/preview/factory-art/clockwork?model=rabbitPriority) to see both pairs of rollers open.
+
+| Dispatch order | Installed parts | What to check |
+| --- | --- | --- |
+| [FIFO](http://localhost:5173/preview/factory-art) | Low roller bed and single end chute | The head of the line tips through the right well. |
+| [Urgent first](http://localhost:5173/preview/factory-art?scene=priority) | Elevated chassis and eight split roller gates | Selected orange crates drop in place while routine crates wait. |
+| [Weighted 2:1](http://localhost:5173/preview/factory-art?scene=weighted) | Same elevated chassis and gates | A routine crate can leave while urgent work waits. Follow the broker's actual choices. |
+
+Each mode supports capacities of 4, 8 and 16 and either one or two workers. **Urgent bursts** uses the campaign workload where immediate handoffs can bypass every gate. **Mixed arrivals** uses preview data with the same timing and interleaved job classes. Both run on the shared broker. The art study tests exercise these combinations and check all eight pickup positions.
+
+Every machine uses RabbitMQ’s camera, castings and seeded wear map. The machines, crates, cables and foundations render at 8× resolution. The same bake produces the enlarged stills and the native atlas. `mechanics.js` adds shared fittings, roller beds, shafts, coils and fasteners to the original parts in `clockwork.js`.
+
+Use RabbitMQ as the reference for future sprites. Let a recognizable part of the technology’s logo shape the machine or the tool it uses. Give each silhouette a single clear action. Hold the extended pose long enough to spot it on the small board. Keep broad surfaces in the technology’s enamel color. Group fine vents on one service panel and route narrow pipes between actual fittings. Check the unlabelled dithered sprite beside the rabbit before adding any more ornament.
+
+| Machine | What to watch | Source |
+| --- | --- | --- |
+| Crane modem | The winding gear turns as the jib rises. A light travels along the hanging fibre and around the pulley. | `crane.js` |
+| Telegraph modem | The contact bar rocks above exposed windings and the paper advances. The louvered cover on the right shelters the tape motor. | `dispatch.js` |
+| RabbitMQ | The ears drive the intake press. The side shutter and counterweight move during dispatch. Both conveyor modules share the intake, dispatch and simultaneous strokes. | `clockwork.js` |
+| Celery | An elevator lifts a crate onto the rollers. A crank recessed into the C-frame drives the stamp through a slotted yoke. Three rods rebound as the blue-banded crate falls through the outlet. | `dispatch.js` |
+| Node.js | A pallet lifts a crate through the roof into a fork. The fork makes a full turn and returns the pallet to the shaft. The sign settles as the pallet descends. | `guestbook.js` |
+| PostgreSQL | The ear on the viewer’s left extends on a write and the one on the right extends on a read. Twin pistons stay exposed while the trunk touches the record. [Compare all three poses](http://localhost:5173/preview/factory-art/clockwork?model=postgresql). | `guestbook.js` |
+| SQLite | The quill pivots at the nib as the carriage writes across the ledger or scans in reverse. The cartridge fits all four tiers at the same point on the foundation. | `guestbook.js` |
+
+## Bake
+
+From this directory run
+
+```sh
+npm ci
+npx playwright install chromium --only-shell
+npm run bake
+npm run verify
+```
+
+The lockfile pins the authoring tools independently of the game. Commit the generated PNGs in `app/static/lunar` and the corresponding `lunar-atlas.json` together. The comparison sheet shows the raw render, palette reduction and ordered dithering from left to right. These are stills. Each animated row of the runtime atlas has a resting pose followed by twelve frames. Celery and the Node.js carousel each use two rows for a continuous 24-frame stroke.
+
+The four static Node.js racks share the same animated roof. Project the full height of each rack from `nodePitch` in `infrastructure.js` to export `nodeOffsets`. Bake rotation in 3D for every turn of the carriage and every tipping crate. Draw each frame at native size on the same snapped grid as the foundation.
+
+`rabbit-rim.png` packs the recessed bed, foreground lip and two orientations of a single gate. Reuse the gate at all eight projected slots. The manifest exports the chassis, rail and gate offsets from `infrastructure.js`. Place the crates between the rollers and the foreground lip so each crate disappears behind the wall. The verifier checks registration, support and clearance at every slot.
+
+`crate-strip.png` pairs 24-pixel wooden boxes with the shaded tape mask directly below. It holds the resting pose, twelve tipping poses and two stills for Raw and Flat. `crate-study.png` uses the same arrangement for a single high-resolution pose. Edit `bands` in `lunar-crates.ts` to recolor the tape. The renderer caches the tinted sheets across replays. `npm run verify` checks atlas coverage, stack registration and both mask sheets without rebaking them.
+
+## Live floor registration
+
+- Snap saved centers to the local deck grid for drawing, cable routing and hit testing. One pad spans three tiles. Its outer wall is 48 board units from its center. Route on the ground, then project the sockets up by half the 16-pixel pedestal height. The optical pulse and cable grips follow the baked bends and sag.
+- Key the deck finish to its local column and row, independent of camera motion. Stamp the ground shadow beneath the footing, then the smaller shadow beneath the machinery. The GPU texture repeats the same finishes and seams every 16 cells.
+- Give each machine one cargo path. Node.js, Celery and RabbitMQ have dedicated carriers. The standard hatch on the front ledge has 24 frames. Hold at frame 9 while waiting, continue into the stamp for service, or return via frame 18 for an abandoned wait. Keep the hatch fixed to the pad when its machine shakes. Check clearance against projecting drawers and modules at every tier.
+
+## Model conventions
+
+- Use Y up and about 34 model units per floor tile. The orthographic camera looks along the X/Z diagonal at an elevation of asin(14/24). Each tile projects to a 24 by 14 pixel step. The projected origin is (80, 110) in every 160 pixel cell.
+- Keep the foundation independent of the chassis. Raise each machine, its attachment and its work by the exported `rise`. Insert additional server sections below the roof.
+- The three cable runs in `infrastructure.js` fit the sockets of the fixed study layouts. Each glass strip exports its projected path in art pixels. A new route shape needs a matching baked run. The optical highlight travels along this path, green toward a worker and blue on the return.
+- Draw live work after the chassis. The broker sample is in arrival order, with the oldest visible job on the right. The inlet lift feeds the track on the left. Green and orange bands distinguish routine and urgent jobs. Use the policy from `QueueLine` to select the conveyor and each departure's recorded position to open its gate. Keep surviving crates in their original slots until the supports return. Jobs taken immediately bypass the track. A plus count covers jobs beyond the eight drawn positions.
+- Dispatch admissions occur at the queue. Each accepted batch triggers intake lights because there is no timed incoming cable leg. Worker transfers and Guestbook round trips use the recorded legs. The outgoing light deliberately starts during the crate’s fall. These visual durations use the shared playhead and never change a job’s timing. Queue depth includes retries and excludes jobs in service.
+- Compare Game and Dither with labels off, then try Overload, one and two workers, priority, and SQLite with all four host tiers. Check movement, pause and reduced motion at integer and fractional display densities.

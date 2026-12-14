@@ -1,8 +1,9 @@
 <script lang="ts">
+	import LessonTable from '$lib/ui/LessonTable.svelte';
 	import MachineSize from './MachineSize.svelte';
 	import HelpTip from '$lib/ui/HelpTip.svelte';
 	import { buildReadiness, buildSignature } from './build-readiness';
-	import { playCue } from '$lib/audio/cues';
+	import { playCue, resultCue } from '$lib/audio/cues';
 	import { finishRun } from '$lib/factory/finish-run';
 	import GameWindow from '$lib/ui/GameWindow.svelte';
 	import ResultConfetti from './ResultConfetti.svelte';
@@ -16,6 +17,8 @@
 	import { cacheLiveGoals, cacheResultGoals, cacheStaleLimit, cacheTuningComplete, cacheWorkshopPassed, connectedCache, type CachePhase, type CacheRun } from '../campaign/cache-walkthrough';
 	import WorkshopComplete from '../campaign/WorkshopComplete.svelte';
 	import type { Mission } from '../campaign/runtime';
+	import WorthKnowing from '../campaign/WorthKnowing.svelte';
+	import { recaps } from '../campaign/recaps';
 	import type { TutorialMessage } from './tutorial-prompts';
 	import GameShell from '$lib/ui/GameShell.svelte';
 	import { PaceClock, webTiming } from '$lib/game/pace';
@@ -121,6 +124,7 @@
 		const current = sim;
 		untrack(() => pace.reset(current.now));
 	});
+	let introPage = $state(0);
 	let modal = $state(untrack(() => tutorial ? 'tutorial-brief' : '')),
 		selected = $state(''),
 		placing = $state<Kind | null>(null),
@@ -248,7 +252,7 @@
 			};
 		}
 		if (cachePhase === 'capacity' && !examinedSamples)
-			return at('machine:' + workshopCache.id, 'Inspect Redis and compare the cold miss and hit for the same key.');
+			return at('result', 'Open Result and compare the cold miss and hit for the same key.');
 		if (cachePhase === 'capacity' && workshopApp?.level === 1)
 			return at('machine:' + workshopApp.id, 'Look at the app queue in Result. Inspect Node.js and increase its size, then replay.');
 		if (cachePhase === 'author') return board.authorPrimary
@@ -306,6 +310,7 @@
 	const forecastAction = $derived(newGrad && !baseline ? 'baseline' : 'comparison');
 	let practiceRole = $state<'read' | 'edit'>('read');
 	let measuring = $state.raw<Factory | null>(null);
+	let inspectingMeasurement = $state(false);
 	/**
 	 * The floor between measurements, played by the shell's loop. The engine advances whole seconds (lessons
 	 * observe each one); the floor plays its traffic at the pace.
@@ -352,6 +357,7 @@
 					critical: !passed,
 				}];
 				cacheLatest = result;
+				const previousPhase = cachePhase;
 				if (cachePhase === 'baseline') {
 					cacheDirect = result;
 					cachePhase = 'install';
@@ -372,6 +378,9 @@
 					}
 				} else if (cachePhase === 'free' && passed) workshopProgress.pass();
 				recordScorecard({ ...cacheMeasurementCard(result), log: run.log });
+				if (cachePhase === 'free') playCue(resultCue(passed));
+				else if (cachePhase === 'review') playCue('scenario');
+				else playCue(previousPhase !== cachePhase || passed ? 'goal' : 'complete');
 				dialogOpener = opener;
 				forecastTrace = null;
 				modal = 'forecast';
@@ -417,6 +426,7 @@
 			tutorialLog = run?.log;
 			dialogOpener = opener;
 			modal = 'tutorial-results';
+			playCue(resultCue(tutorialPassed));
 		} finally {
 			measuring = null; tutorialMeasuring = false;
 			if (modal !== 'tutorial-results') {
@@ -446,10 +456,10 @@
 		const card = surgeCard(forecast.result, type === 'baseline' ? 'Baseline forecast' : 'Forecast',
 			forecast.cost, type === 'comparison' ? coverage : null, forecast.database?.waiting, forecast.peakAppQueue);
 		if (log) card.log = log;
-		forecastCard = finishRun(card) ?? card;
-		clearedGoal = !forecastCard.passed && goalProgress.active
+		clearedGoal = !card.passed && goalProgress.active
 			? currentScenario?.goals.find(goal => !previouslyPassed.includes(goal.id) && goalProgress.passed?.includes(goal.id))?.label ?? ''
 			: '';
+		forecastCard = finishRun(card, clearedGoal ? 'goal' : undefined) ?? card;
 		if (type === 'baseline') baselineCard = forecastCard;
 		dialogOpener = opener;
 		modal = 'forecast';
@@ -600,7 +610,6 @@
 	let undoCount = $state(0),
 		toastTimer: ReturnType<typeof setTimeout>;
 	const selectedNode = $derived(board.nodes.find((n) => n.id === selected));
-	const lastBenchmark = $derived(comparison ?? baseline);
 	const liveCustomers = $derived.by(() => {
 		rev;
 		const active = measuring ?? sim;
@@ -645,7 +654,7 @@
 	const lessonStage = $derived(lessonState?.lesson);
 	const tutorialPassed = $derived(!!lessonState?.reading);
 	const windowTitle = $derived(brief?.name ?? (modal === 'scenarios' ? 'Scenarios'
-		: modal === 'tutorial-brief' ? 'Your first web server' : modal === 'tutorial-results' ? (tutorialPassed ? 'Tutorial complete' : 'Goals missed')
+		: modal === 'tutorial-brief' ? 'Your first web server' : modal === 'tutorial-results' ? (tutorialPassed ? 'Scenario complete' : 'Goal incomplete')
 		: modal === 'history' ? 'Scorecard history'
 		: measuredPass ? 'Scenario complete' : clearedGoal ? 'Goal complete' : 'Benchmark result'));
 	const guidedTutorial = $derived(!!lessonStage && lessonStage !== 'free');
@@ -736,7 +745,7 @@
 		if (next.lesson === 'complete') {
 			writeCampaign('tutorial:passed', '1');
 			removeCampaign('tutorial:layout');
-			void goto('/?desk=contracts#new-grad');
+			modal = 'tutorial-recap';
 			return;
 		}
 		selected = '';
@@ -1455,7 +1464,7 @@
 			configure: tutorial ? { clock, cache_lifetime: ttl } : factoryConfigure,
 			play: tutorial ? {
 				...sharedPlay,
-				measure: command('Measure the tutorial reader and author goals.', {}, () => {
+				measure: command('Measure the tutorial reader and author targets.', {}, () => {
 					readyForAction();
 					available(tutorialCanMeasure, 'Finish wiring the tutorial service before measuring.');
 					const recording = new RunRecorder(newSeed(), 'Tutorial');
@@ -1589,6 +1598,7 @@
 		{dismiss}
 		onMenuOpen={closeFloorTools}
 		onMeasureStart={closeForMeasure}
+		allowPausedInspection bind:inspectingMeasurement
 		floorHelp={tutorial || !simple}
 		controls={tutorial ? 'Pause or resume traffic from the clock controls. Pick a speed from 1× to 256× to set the pace. Use the camera buttons to zoom or fit the floor to the screen.' : 'Traffic runs continuously in the simulation. Choose Measure to deploy your design to production and score it against the scenario workload.'}
 		menuStatus={tutorial ? undefined : 'Lease $' + metrics.cost + ' / $' + offer.budget + ' per hour'}
@@ -1669,10 +1679,10 @@
 					sim={measuring ?? sim}
 					clock={pace}
 					revision={rev}
-					paused={!measuring && !running}
+					paused={inspectingMeasurement || !measuring && !running}
 					{speed}
 					{placing}
-					editable={true}
+					editable={!inspectingMeasurement}
 					wiring={wiringAvailable}
 					inspection={inspectionAvailable}
 					{guidedConnection}
@@ -1682,6 +1692,7 @@
 					{inspect}
 					put={add}
 					connect={wire}
+					cablePolicy={{ allowMismatch: !newGrad && !workshop, reject: notify }}
 					disconnect={tutorial ? undefined : unlink}
 					{move}
 					beginMove={remember}
@@ -1694,31 +1705,23 @@
 					{@const workshopCacheInspector = !!workshop && selectedNode.kind === 'cache' && !simple}
 					<GameWindow open inspection title={stackLabel(selectedNode.label, selectedNode.art ?? publishingArt[selectedNode.kind])} icon="Scan" closeLabel="Close inspector"
 						titleHelp={selectedNode.kind === 'cache' && !simple ? `This cache holds up to ${selectedNode.cachePolicy?.entries ?? defaultCachePolicy.entries} records. Expiry and eviction determine which copies are available.` : undefined}
-						guide={windowGuide} guideAction={lessonAction} closeTarget="close-workshop-inspector" dismiss={closeInspector}>
+						guide={inspectingMeasurement ? undefined : windowGuide} guideAction={lessonAction} closeTarget="close-workshop-inspector" dismiss={closeInspector}>
 <aside data-window-content class="inspector" data-teach="inspector">
 						<div class="inspect-body machine-inspect-body">
+							{#snippet currentMachineLoad()}
+								{#if metrics.machine}
+									<MachineLoad sample={metrics.machine} measured={metrics.service.elapsed > 0 || metrics.machine.incoming > 0} />
+								{/if}
+							{/snippet}
+							{#if inspectingMeasurement}
+								{@render currentMachineLoad()}
+								{#if metrics.cache}
+									<p>Hits {metrics.cache.hits} · Misses {metrics.cache.misses} · Expired {metrics.cache.expired} · Evicted {metrics.cache.evicted}</p>
+								{/if}
+								{#if selectedNode.kind === 'client'}<AudienceTable rows={metrics.audience} />{/if}
+							{:else}
 							{#if workshopCacheInspector}
 								<CacheLifetime value={selectedNode.cachePolicy?.ttl ?? defaultCachePolicy.ttl} change={changeCacheLifetime} teach="cache-ttl" disabled={guideActive && cachePhase !== 'tune'} options={guideActive ? [2, 4, 8] : undefined} />
-								{#if cacheSmall?.coldRead && cacheSmall.repeatedRead}
-									<details class="machine-details" ontoggle={event => { if (event.currentTarget.open) { examinedSamples = true; save(); } }}>
-										<summary>Cold miss and repeat hit</summary>
-										<RequestPath trace={cacheSmall.coldRead} />
-										<RequestPath trace={cacheSmall.repeatedRead} />
-									</details>
-								{/if}
-								{#if cacheLong?.cacheHit && cacheLong.staleRead}
-									<details class="machine-details">
-										<summary>Sample replies</summary>
-										<details>
-											<summary data-teach="cache-hit-sample">Cache hit</summary>
-											<RequestPath trace={cacheLong.cacheHit} />
-										</details>
-										<details>
-											<summary data-teach="cache-stale-sample">Stale reply</summary>
-											<RequestPath trace={cacheLong.staleRead} />
-										</details>
-									</details>
-								{/if}
 							{/if}
 							{#snippet diagnostics()}
 
@@ -1797,12 +1800,7 @@
 										<h3><HelpTip label="Capacity & cost" text="Machine size changes request throughput and hourly lease." /></h3>
 									{/if}
 
-								{#if workshop && selectedNode.id === primaryId && cacheLatest?.database}
-									<p class="benchmark-sample">Peak database queue · {cacheLatest.database.waiting} waiting</p>
-								{/if}
-								{#if metrics.machine}
-									<MachineLoad sample={metrics.machine} measured={metrics.service.elapsed > 0 || metrics.machine.incoming > 0}/>
-								{/if}
+								{@render currentMachineLoad()}
 								<MachineSize level={selectedNode.level} lease={machines[selectedNode.kind].price * selectedNode.level}
 									options={canResize(selectedNode) ? (guideActive ? [1, 2] : [1, 2, 3, 4]) : undefined}
 									change={(level) => selectedNode && resize(selectedNode, level - selectedNode.level)} />
@@ -1861,10 +1859,7 @@
 								{/if}
 								<details data-section class="machine-details">
 									<summary>Diagnostics &amp; connections</summary>
-									{#if offer.id === 'catalog' && selectedNode.id === primaryId && lastBenchmark?.database}
-										<MachineLoad sample={lastBenchmark.database} measured label="Incoming at peak queue" />
-										<p class="benchmark-sample">Last 30 s benchmark · Seed {forecastSeed} · {lastBenchmark.database.waiting} peak waiting</p>
-									{/if}
+
 								<ReplyControls {board} {selected} {sim} revision={rev} change={blockReplies} />
 								{#each board.links.filter((v) => v.includes(selected)) as [a, b]}<div
 										class="wire-row"
@@ -1902,6 +1897,7 @@
 								<details class="machine-details"><summary>Diagnostics</summary>{@render diagnostics()}</details>
 							{:else}
 								{@render diagnostics()}
+							{/if}
 							{/if}
 						</div>
 					</aside>
@@ -2017,15 +2013,15 @@
 </div>
 
 <GameWindow
-	bind:dialog={workspaceDialog} bind:body={workspaceBody} open={!!modal} compactHeader={!!brief || modal === 'tutorial-brief'}
+	bind:dialog={workspaceDialog} bind:body={workspaceBody} open={!!modal && modal !== 'tutorial-recap'} compactHeader={!!brief || modal === 'tutorial-brief'}
 	title={standardDock && modal === 'forecast' ? 'Result' : modal === 'scenario-complete' ? 'Scenario complete' : windowTitle} subtitle={workshop?.title ?? windowSubtitle}
 	titleTarget={modal === 'forecast' ? 'forecast-summary' : undefined} result={modal === 'forecast' || modal === 'tutorial-results'}
 	icon={modal === 'scenarios' ? 'Boxes' : modal === 'tutorial-brief' ? 'BookOpen' : modal === 'history' ? 'Clock3'
 		: modal === 'tutorial-results' ? (tutorialPassed ? 'Check' : 'Activity') : modal === 'forecast' ? (resultPassed ? 'Check' : 'Activity') : 'FileText'}
 	size={modal === 'scenarios' ? 'wide' : 'standard'} fillHeight={modal === 'scenarios'}
 	tone={modal === 'forecast' ? (resultPassed ? 'success' : 'warning') : modal === 'tutorial-results' && tutorialPassed ? 'success' : 'neutral'}
-	closeTarget="close-dialog" closeLabel={modal === 'preview' ? 'Back to scenarios' : modal === 'tutorial-brief' ? 'Back to main menu'
-		: modal === 'tutorial-results' && tutorialPassed ? 'Close results and open scenarios' : 'Close'}
+	closeTarget="close-dialog" closeLabel={modal === 'preview' ? 'Back to Scenarios' : modal === 'tutorial-brief' ? 'Back to main menu'
+		: modal === 'tutorial-results' && tutorialPassed ? 'Close results' : 'Close'}
 	dismiss={close} onclose={restoreDialogFocus}
 	dismissOnBackdrop={modal !== 'tutorial-brief' && !(modal === 'tutorial-results' && tutorialPassed)}
 	backdropEffect={(modal === 'tutorial-results' && tutorialPassed) || (modal === 'forecast' && (workshop ? cachePhase === 'review' : measuredPass)) ? resultConfetti : undefined}
@@ -2034,19 +2030,34 @@
 >
 	{#if modal === 'tutorial-brief'}
 		<section class="tutorial-brief">
-			<p>Deploy a small publication and learn the floor controls. Measure reader latency and whether authors can read their own writes.</p>
+			 {#if introPage === 0}
+				<p>You’ve joined Moonrise News, a local paper launching its first website. Your job is to build the part that answers readers when they open a story.</p>
+				<p>Tonight’s lead story tells families when to step outside for the eclipse. Rae, the night editor, just spotted a typo in the time.</p>
+			{:else if introPage === 1}
+				<p>Rae needs to fix the story herself. A fixed page is simple to serve, but every correction would mean asking you to replace the page.</p>
+				<p>Instead, give each story a number. A <strong>database</strong> keeps a row of information for each story. Rae can save a change and reopen the same story to check it.</p>
+			{:else if introPage === 2}
+				<LessonTable caption="One example story" headers={['Field', 'Value']}
+					rows={[['story_id', '42'], ['title', 'Tonight’s eclipse'], ['start_time', '9:15 pm']]} />
+				<p>The story number is its <strong>primary key</strong>. It tells the database which story Rae means. She changes 9:15 to 9:45 and saves story 42. That’s a <strong>write</strong>.</p>
+				<p>Opening story 42 again is a <strong>read</strong>. Rae should see 9:45 right away. Engineers call that <strong>read-your-writes</strong>.</p>
+			{:else if introPage === 3}
+				<p>How does 9:45 reach a family at home? Their request for story 42 enters through the <strong>modem</strong>. The <strong>app server</strong> looks up 42 in the <strong>primary database</strong> where Rae saved her edit, then sends the page back.</p>
+				<p>That lookup takes time. We call the whole wait from request to reply <strong>latency</strong>. We’ll measure it in milliseconds (ms).</p>
+			{:else}
 			<section>
-				<h3>Win conditions</h3>
-				<p>During a {tutorialSampleSeconds}-second traffic sample, meet both goals.</p>
+				<h3>Targets</h3>
+				<p>During a {tutorialSampleSeconds}-second traffic sample, meet both targets.</p>
 				<ul>
 					<li><strong>Readers.</strong> At least {tutorialReadTarget}% of reads get a successful reply within {tutorialReplyDeadlineMs} ms.</li>
 					<li><strong>Authors.</strong> At least one author gets their latest saved edit within {tutorialReplyDeadlineMs} ms.</li>
 				</ul>
 				<p>Use <strong>Measure</strong> once the board is wired. Check both metrics. A timely reply alone cannot tell you which version an author received.</p>
 			</section>
+			{/if}
 		</section>
 	{:else if modal === 'tutorial-results'}
-		<p>{tutorialPassed ? 'Both goals met. Return to Scenarios to choose your next challenge.' : 'One or more goals were missed. Compare each reading with its goal marker, check the connections, and measure again.'}</p>
+		<p>{tutorialPassed ? 'You met the reader deadline target. The app also read back a saved edit from the primary database, so the author saw the correction in time.' : 'One or more targets were missed. Compare each reading with its target marker, check the connections, and measure again.'}</p>
 		<div class="tutorial-results">
 			{#each tutorialGoalReadings(lessonState?.audienceCheck ?? null) as goal (goal.id)}
 				<ScoreGoalMeter {goal} />
@@ -2066,17 +2077,37 @@
 		{#if cacheLatest === cacheDirect}
 			<p>Look at both queues. Redis can save repeated trips to PostgreSQL. Start by adding the cache, then test whether the app can keep up.</p>
 		{:else if cacheLatest === cacheSmall}
-			<p>Redis removed database work, but requests are still waiting at Node.js. Inspect Redis’s matched request samples, then increase app size.</p>
+			<p>Redis removed database work, but requests are still waiting at Node.js. Compare the matched request samples below, then increase app size.</p>
 		{:else if cacheLatest === cacheShared}
 			<p>Public traffic kept using Redis. Compare the author score with the run that sent author rereads to PostgreSQL.</p>
 		{:else if cacheLatest === cacheLong}
-			<p>The larger app drained its queue. Inspect Redis for a fast stale reply, then compare author rereads with primary routing turned off.</p>
+			<p>The larger app drained its queue. Look at the stale reply below, then compare author rereads with primary routing turned off.</p>
 		{:else if cacheWorkshopPassed(cacheLatest)}
 			<p>The design met all three goals.</p>
 		{:else}
 			<p>A passing run serves 95% on time, delivers both fresh author rereads, and returns at most {cacheStaleLimit} stale copies.</p>
 		{/if}
 		<ScenarioScorecard card={cacheMeasurementCard(cacheLatest)} resultOnly />
+		{#if cacheSmall?.coldRead && cacheSmall.repeatedRead}
+			<details class="machine-details" ontoggle={event => { if (event.currentTarget.open) { examinedSamples = true; save(); } }}>
+				<summary>Cold miss and repeat hit</summary>
+				<RequestPath trace={cacheSmall.coldRead} />
+				<RequestPath trace={cacheSmall.repeatedRead} />
+			</details>
+		{/if}
+		{#if cacheLong?.cacheHit && cacheLong.staleRead}
+			<details class="machine-details">
+				<summary>Sample replies</summary>
+				<details>
+					<summary data-teach="cache-hit-sample">Cache hit</summary>
+					<RequestPath trace={cacheLong.cacheHit} />
+				</details>
+				<details>
+					<summary data-teach="cache-stale-sample">Stale reply</summary>
+					<RequestPath trace={cacheLong.staleRead} />
+				</details>
+			</details>
+		{/if}
 		<h3>Compare the same surge</h3>
 		<div class="workshop-runs">
 		<table>
@@ -2175,10 +2206,12 @@
 
 {#snippet windowActions()}
 	{#if modal === 'tutorial-brief'}
-		<button class="primary" onclick={startTutorial}><PixelIcon name="Play" size={14} /> Start tutorial</button>
+		{#if introPage}<button class="secondary" onclick={() => introPage--}>Back</button>{/if}
+		{#if introPage < 4}<button class="primary" onclick={() => introPage++}>Next</button>
+		{:else}<button class="primary" onclick={startTutorial}>Start scenario</button>{/if}
 	{:else if modal === 'tutorial-results'}
 		{#if tutorialPassed}
-			<button class="primary" onclick={() => lessonAction('next')}>Back to scenarios <PixelIcon name="ChevronRight" size={14} /></button>
+			<button class="primary" onclick={() => lessonAction('next')}>Continue <PixelIcon name="ChevronRight" size={14} /></button>
 		{:else}
 			<button class="primary" onclick={close}>Back to board</button>
 		{/if}
@@ -2187,11 +2220,11 @@
 		<button class="primary" onclick={() => brief && startScenario(brief)}><PixelIcon name="Play" size={14} /> {hasRun && brief.id === offer.id ? 'Resume scenario' : 'Start scenario'}</button>
 
 	{:else if modal === 'scenario-complete'}
-		<button class="primary" onclick={browseNextScenario}>Return to scenarios</button>
+		<button class="primary" onclick={browseNextScenario}>Back to Scenarios</button>
 	{:else if modal === 'forecast'}
 		{#if measuredPass}
 			<button class="secondary" onclick={close}>Return to factory</button>
-			<button class="primary" onclick={browseNextScenario}>Return to scenarios</button>
+			<button class="primary" onclick={browseNextScenario}>Back to Scenarios</button>
 		{:else}
 			<button class="primary" data-teach="review-database" onclick={adjustDesign}>Adjust design</button>
 		{/if}
@@ -2214,6 +2247,10 @@
 	summary="All three goals passed. You found the longest qualifying lifetime, and used the primary to keep author rereads current. The viral blog scores public speed. Transit Alerts scores speed and freshness together."
 	dismiss={dismissCacheCompletion} />{/if}
 
+{#if modal === 'tutorial-recap'}
+	<WorthKnowing subtitle="Your first web server" paragraphs={recaps['first-server']}
+		href="/?desk=contracts#new-grad" dismiss={() => void goto('/?desk=contracts#new-grad')} />
+{/if}
 {#if prompt}<TutorialPrompt message={prompt} act={lessonAction} />{/if}
 
 <style>
@@ -2232,6 +2269,7 @@
 	.build-guide button { flex: none; }
 	.logs { padding: 8px; }
 	.tutorial-brief { display: grid; gap: 14px; max-width: 62ch; }
+	.tutorial-brief strong { color: var(--lunar-amber); }
 	.tutorial-brief h3 { margin-bottom: 5px; color: var(--lunar-sand); font: 600 15px/1.25 var(--mono); }
 	.tutorial-brief ul { margin: 7px 0; padding-inline-start: 19px; }
 	.tutorial-brief li + li { margin-top: 4px; }
@@ -2268,7 +2306,6 @@
 	@keyframes reply-arrived { from { border-color: #f4bd9f; } }
 	@media (prefers-reduced-motion: reduce) { .reply-cues.moving button { animation: none; } }
 	.customer-example { margin-bottom: 8px; scroll-margin: 8px; }
-	.benchmark-sample { font: 11px var(--mono); color: var(--lunar-muted); margin: 0 0 10px; }
 	@media (max-width: 500px) {
 		.customer-profile { min-height: 28px; }
 	}

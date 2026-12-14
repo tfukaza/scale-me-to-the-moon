@@ -1,6 +1,6 @@
 # Senior capstones
 
-New Grad and Junior chapters each teach one idea on a small board. Senior chapters are different. Each one is **a full one-hour system design interview** ("design a video site") played on one board that grows from a near-blank start. This doc proposes the format and the first four capstones. The video site is built (December 2026); the others are proposals.
+New Grad and Junior scenarios combine related decisions on smaller boards. Senior chapters are different. Each one is **a full one-hour system design interview** ("design a video site") played on one board that grows from a near-blank start. This doc proposes the format and the first four capstones. The video site is built (December 2026); the others are proposals.
 
 ## Why
 
@@ -24,7 +24,7 @@ On top of the [quality bar](curriculum.md#quality-bar):
 - **Requirements, not machines.** Objectives state what must hold ("p99 under 300 ms", "no seat sold twice"), never which machine to buy.
 - **Several designs pass** each act, at different costs.
 - **Reference designs.** The debrief compares the player's board with one or two reference designs and their trade-offs.
-- **Guarantees become acts.** Schema design, replication and commit acknowledgement (the old Senior focus) become acts inside capstones. Blog data and Stay online are folded in rather than kept as their own chapters.
+- **Guarantees become acts.** Schema design, replication and commit acknowledgement (the old Senior focus) become acts inside capstones. Build on the [New Grad publishing scenarios](sql-vs-nosql.md) when testing schema design. Stay online remains hidden.
 - **Shared engine only.** Capstones run on the shared factory web engine. New behaviour (multi-step requests, tokens, KV slots) goes in the shared core as profile data, never as a bespoke model. See [engine-level fixes](simulation-engine.md).
 
 ## 1. Make a video site (build first)
@@ -43,7 +43,7 @@ A cooking school's creator platform becomes a public video site. This is the cla
    - Hot-key pressure on one video.
 5. **View counts and trending.**
    - Counters are write-heavy, so views go through Kafka into ClickHouse aggregates. The page shows counts that are eventually consistent.
-   - Schema act: how comments and likes are laid out (Blog data's embedded vs referenced author).
+   - Schema act: how comments and likes are laid out (the publishing tutorial’s embedded and referenced authors).
 6. **A storage zone fails mid-upload.**
    - Replication and failover (Stay online material).
    - Resumable uploads.
@@ -99,7 +99,7 @@ An outdoor-gear retailer replaces its FAQ bot with an agent in the chat window. 
      - a context cap;
      - routing a conversation back to the GPU that already holds its prefix.
 6. **Side effects and failures.**
-   - The refund tool times out and the agent retries. An idempotency key stops the double refund (callback to Lost receipt).
+   - The refund tool times out and the agent retries. An idempotency key stops the double refund (callback to Lost acknowledgement).
    - Large refunds wait in a human-approval queue.
    - An agent worker crashes mid-task. Durable workflow checkpoints let the run resume (callback to Worker recovery).
    - The LLM provider goes down. Fall back to a second provider or the small self-hosted model.
@@ -168,7 +168,7 @@ It needs long-lived connections and fan-out in the engine, the most new work of 
 2. **AI support agent.** The trend piece. Its LLM and GPU nodes are the main new engine work.
 3. **Concert on-sale.**
 
-Blog data and Stay online leave the menu as their content becomes acts.
+The former Blog data workloads now appear in New Grad. Keep the Senior capstones focused on applying those decisions in a larger system.
 
 ## Research notes (December 2026)
 

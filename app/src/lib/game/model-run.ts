@@ -1,5 +1,5 @@
 import type { FloorState } from '../factory/floor-state';
-import type { RunEvent } from '../measure/run';
+import type { PlannedEvent, RunEvent } from '../measure/run';
 
 /** A run without its own pace plays one interval every 250 real ms at 1×. */
 const defaultStepRealMs = 250;
@@ -26,6 +26,9 @@ export interface RunVisual {
  * model shows. `advanceTo` is given times that never go back.
  */
 export interface PlayableModel {
+	readonly planned?: readonly PlannedEvent[];
+	/** Partial readings while the scored report is still accumulating. */
+	liveMetrics?(): Readonly<Record<string, number>>;
 	/** Plays up to `ms` of the run. */
 	advanceTo(ms: number): void;
 	/** A timed action of the scenario comes due. It precedes everything else that happens at its moment. */
@@ -58,7 +61,7 @@ export function byInterval(intervalMs: number, play: (time: number) => void): (m
 export class ModelRun {
 	private intervals = 0;
 	private cursor = 0;
-	private readonly actions: readonly ScheduledAction[];
+	readonly actions: readonly ScheduledAction[];
 	/** Simulated ms played per real ms at 1×. */
 	readonly pace: number;
 	/** The speed multipliers the player can choose. */
@@ -90,6 +93,8 @@ export class ModelRun {
 	step() { if (!this.done) this.advanceTo(this.time + this.interval); }
 	finish() { this.advanceTo(this.duration); }
 	events() { return this.model.events?.() ?? []; }
+	get planned() { return this.model.planned; }
+	liveSnapshot() { return !this.done && this.model.liveMetrics ? this.model.liveMetrics() : this.snapshot(); }
 	snapshot() { return structuredClone(this.model.metrics()); }
 	evidence() { return this.model.evidence?.(); }
 	visuals() { return this.model.visuals?.(); }

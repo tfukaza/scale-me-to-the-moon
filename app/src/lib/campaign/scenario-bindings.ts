@@ -67,20 +67,27 @@ const edgeDelivery: BoardBinding = ({ board, paths, settings, recipe }) => {
 	const throughCdn = cdn && paths.downstream(cdn, 'app');
 	const route = assets === 'Origin' ? throughCdn ?? (fiber && paths.downstream(fiber, 'app')) : throughCdn;
 	if (!route) return missingPath(assets === 'Origin' ? 'Connect Public fiber to Node.js, directly or through Cloudflare.' : 'Connect Public fiber to Cloudflare, then connect Cloudflare to Node.js.');
-	return models.staticAssets({ ...settings, assets }, deliveryBoard(board));
+	const publish = recipe.id === 'edge-opening' ? 'Overwrite' : policy(recipe.id, 'publish', route);
+	return models.staticAssets({ ...settings, assets, publish }, deliveryBoard(board));
 };
-const uploadDelivery: BoardBinding = ({ paths, settings, recipe }) => {
+const uploadDelivery: BoardBinding = ({ board, paths, settings, recipe }) => {
 	const app = paths.receiver('app');
 	if (!app) return missingPath('Connect public fiber to Node.js to receive uploads.');
 	const mode = policy(recipe.id, 'mode', app);
 	const handoff = mode === 'Inline' ? app : paths.downstream(app, 'queue');
-	if (!handoff) return missingPath('Connect Node.js to RabbitMQ so a receipt can name a durable job.');
+	if (!handoff) return missingPath('Connect Node.js to RabbitMQ so the API can enqueue work.');
 	const workers = paths.outputsOf(handoff).filter(node => node.tool === 'worker');
 	if (!workers.length) return missingPath('Connect ' + handoff.label + ' to Celery so accepted files can finish processing.');
+	const fiber = board.nodes.find(n => n.tool==='fiber' && paths.outputsOf(n).includes(app));
+	if (!fiber) return missingPath('Connect Public fiber directly to Node.js.');
+	const db = settings.batch==='small' ? undefined : paths.downstream(app,'db');
+	if(settings.batch!=='small' && !db) return missingPath('Add PostgreSQL and connect Node.js to it. The API needs a jobs table to answer GET /jobs/{id}.');
 	return models.uploadIntake({ ...settings, mode,
+		poll: policy('upload-status','poll',fiber), backoff: policy('upload-status','backoff',fiber),
 		transport: policy('async-receipt', 'transport', app),
 		cleanup: policy('async-receipt', 'cleanup', app),
-		connectedWorkers: String(workers.reduce((slots, worker) => slots + worker.level, 0)) });
+		},board,{api:app,fiber:fiber.id,broker:handoff===app?undefined:handoff.id,db,
+			workers:workers.map(w=>({id:w.id,slots:w.level,writes:!db || paths.outputsOf(w).includes(db)}))});
 };
 
 export const boardBindings: Readonly<Partial<Record<string, BoardBinding>>> = {
@@ -88,7 +95,9 @@ export const boardBindings: Readonly<Partial<Record<string, BoardBinding>>> = {
 	'blog-schema-design': blog(),
 	'blog-author-rename': blog({ rename: true }),
 	'buffer-admission': uploadDelivery,
+	'upload-status': uploadDelivery,
 	'async-receipt': uploadDelivery,
+	'edge-opening': edgeDelivery,
 	'edge-ticket': edgeDelivery,
 	'edge-cdn': edgeDelivery,
 	'network-bandwidth': burst('bandwidth', 'threads'),

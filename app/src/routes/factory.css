@@ -41,7 +41,7 @@ button:focus-visible,
 a:focus-visible,
 input:focus-visible,
 select:focus-visible {
-	outline: 2px solid #eeb67f;
+	outline: 2px solid var(--lunar-sand);
 	outline-offset: 3px;
 }
 button {
@@ -106,10 +106,10 @@ a svg {
 	padding: 0 2px;
 }
 .nav button.active {
-	color: #f7b77d;
+	color: var(--lunar-sand);
 }
 .nav button:hover {
-	color: #f1c19c;
+	color: var(--lunar-light);
 }
 .nav .active:after {
 	content: '';
@@ -211,9 +211,9 @@ h1 {
 	white-space: nowrap;
 }
 .primary {
-	background: var(--lunar-cyan);
+	background: var(--lunar-sand);
 	color: var(--lunar-night);
-	border: 1px solid #bbebf5;
+	border: 1px solid var(--lunar-light);
 }
 .primary:hover {
 	background: var(--lunar-light);
@@ -379,7 +379,7 @@ h1 {
 .build-foot svg {
 	flex-shrink: 0;
 	margin-top: 2px;
-	color: #c7b392;
+	color: var(--lunar-clay);
 }
 .map-panel {
 	position: relative;
@@ -650,7 +650,7 @@ footer .led {
 }
 .checkrow input,
 .range input {
-	accent-color: #eba66d;
+	accent-color: var(--lunar-sand);
 	vertical-align: middle;
 }
 .range input {
@@ -774,11 +774,11 @@ footer .led {
 	margin-top: 9px;
 }
 .offer:hover {
-	border-color: #cf996c;
+	border-color: var(--lunar-sand);
 }
 .offericon {
 	padding: 8px;
-	background: #3b3732;
+	background: var(--lunar-raised);
 	border-radius: 4px;
 	display: grid;
 	place-items: center;
@@ -1076,7 +1076,8 @@ footer .led {
 	overflow: hidden;
 }
 main.mode-workspace {
-	background: var(--orbital-scene);
+	--unit: var(--art-unit, 1px);
+	background: url('/orbital-moon.png') right round(nearest, 12vw, var(--unit)) top round(nearest, 9vh, var(--unit)) / calc(189 * var(--unit)) auto no-repeat, var(--orbital-scene);
 }
 .mode-content {
 	position: absolute;
@@ -1142,12 +1143,17 @@ main.mode-workspace {
 .mode-workspace { image-rendering:pixelated; }
 .game-session progress { appearance:none; border:0; border-radius:0; background:var(--lunar-raised); }
 .game-session progress::-webkit-progress-bar { background:var(--lunar-raised); }
-.game-session progress::-webkit-progress-value { background:#d3a578; }
-.game-session progress::-moz-progress-bar { background:#d3a578; }
+.game-session progress::-webkit-progress-value { background:var(--lunar-clay); }
+.game-session progress::-moz-progress-bar { background:var(--lunar-clay); }
 
-.title-screen, .game-session, .viewport {
-	--orbital-scene: url('/orbital-moon.png') right 12% top 9% / min(29vw, calc(189 * var(--art-unit,1px))) auto no-repeat,
-		var(--lunar-inset) url('/orbital-sky.webp') center / calc(960 * var(--art-unit,1px)) auto repeat;
+@property --flight {
+	syntax: '<number>';
+	inherits: false;
+	initial-value: 0;
+}
+
+.title-screen, .game-session, .viewport, .lesson-floor {
+	--orbital-scene: var(--lunar-inset) url('/orbital-sky.webp') 0 0 / calc(960 * var(--art-unit,1px)) auto repeat;
 }
 
 /* Floor inspectors keep their controls reachable while the evidence scrolls. */

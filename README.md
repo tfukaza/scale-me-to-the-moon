@@ -1,28 +1,27 @@
 # Scale Me to the Moon
 
-Current release **v0.1.1**. [Release history](CHANGELOG.md)
+Current release **v0.2**. [Release history](CHANGELOG.md)
 
 A real-time strategy game where you build, scale, and defend backend infrastructure. Think Factorio, but instead of conveyor belts and assembly machines, you're wiring up the backend systems that power the internet.
 
 [Simulation architecture and scenario inventory](docs/game/simulation-engine.md)
 
-## Play the factory
+## Play Scale Me to the Moon
 
-Choose **Scenarios** to pick a challenge. The brief and the play screen show what it takes to win. Press **Measure** to run the current design against the scenario workload, watch the goal bars against their target markers, and see the final score. Make a change and measure again. The game menu has optional hints, live playback controls, and statistics. **Play Tutorial** teaches building and wiring from the first machine.
+Choose **Play Tutorial** to build your first web server, or open **Scenarios** to choose a difficulty. New Grad covers the fundamentals, Junior explores design tradeoffs, and Senior takes you through a full video site. Staff is hidden until its scenarios are available.
 
-- **The viral blog** sends most reads to one post. Measure a 30-second surge, wire a cache, and see how many reads now meet the 200 ms deadline.
-- **Catalog launch** spreads reads across 1,600 products. Measure the starting design, inspect the primary database, and compare the effect of extra capacity and its hourly cost.
-- **Premiere night** asks for eight playable previews in six seconds. Change the workers or scheduling policy and measure what is ready at opening.
+- **Tutorial** scenarios teach a concept through guided steps. In **Catalog launch**, follow a page request, measure launch traffic, and scale the database.
+- **Campaign** scenarios ask you to apply what you know. In **The viral blog**, try a guided experiment or start independently. Keep an editor’s corrections visible while serving a crowd, then decide which articles to keep in Redis.
 
-Under **Scenarios → New Grad**, choose one of twelve chapters to open its goal brief. Each of the 28 goals has a short lesson with a measured example before building. Each chapter keeps one installation across its goals. Once the last unfinished goal passes, the result takes you back to Scenarios. Every chapter offers the same sixteen tools. Machine inspectors show the controls for the active goal. The **Junior** tab offers nine chapters with 21 graded goals. Each worked lesson leads into an open design challenge on the chapter’s installation. Follow a printed poster URL, poll an upload receipt, or trace a bid across the closing bell. [Junior curriculum and design decisions](docs/game/junior-workshop-design.md) Senior and Staff are marked **Coming soon**. [Campaign curriculum and authoring](docs/game/campaign.md)
+Each scenario has one or more **goals**. Select **Measure** to test your design against the current goal’s **targets**. Each measurement is an attempt. Check the result, adjust your design, and measure again. A practice attempt does not count toward completion.
 
-Open a scenario’s **Scorecard** to compare recent attempts. It keeps the workload and applied settings with the results. Alongside the scenario’s customer promises, it shows cost, delivered replies, observed uptime, response times, and data quality where those are measured. On the Everything Floor, **Compare designs** starts a paired checkpoint, and **Save and end comparison** archives the measured interval.
+Choose **Next goal** after passing a goal. Most scenarios carry your design forward. **On call** and **Lost acknowledgement** give each goal its own board. **Continue scenario** resumes unfinished work. **Restart scenario** opens a completed scenario at goal 1 with the starter board and fresh steps. Previous completion and recent scores are retained locally.
 
-The current release focuses on Play Tutorial and the ranked workshops. The standalone boards, including Everything Floor and the [Incident lab](docs/game/incident-casebook.md), are temporarily hidden by `standaloneLevelsEnabled` in `app/src/lib/release.ts`. Earlier scenario links that resolve to workshop goals still open those goals.
+[Junior curriculum and design decisions](docs/game/junior-workshop-design.md) · [Campaign curriculum and authoring](docs/game/campaign.md)
 
-Continue restores the live factory clock, surge progress, published records, equipment, and contract results from a local save. Each factory contract keeps its own checkpoint. Continue restores queued work and resident caches from live checkpoints. Time advances only while playing.
+The standalone boards, including Everything Floor and the [Incident lab](docs/game/incident-casebook.md), are temporarily hidden by `standaloneLevelsEnabled` in `app/src/lib/release.ts`. Earlier scenario links that resolve to individual goals still open those goals.
 
-The system design concepts are taught within the workshops. The previous packet simulator is preserved in the [Classic source archive](archive/classic/README.md).
+The previous packet simulator is preserved in the [Classic source archive](archive/classic/README.md).
 
 ## Tech stack
 

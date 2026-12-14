@@ -34,7 +34,7 @@ export const queueContracts: Record<QueueStage, QueueContract> = {
 		question: 'When does a bigger buffer help, and when do you need more workers?',
 	},
 	receipt: {
-		name: 'Lost receipt',
+		name: 'Lost acknowledgement',
 		brief: 'Two workers process writes. One attempt fails before writing, another loses its acknowledgement, and one job has a malformed payload.',
 		promise: 'Commit and acknowledge six valid jobs with no duplicate writes, and quarantine the malformed job by 12 s.',
 		end: 12,

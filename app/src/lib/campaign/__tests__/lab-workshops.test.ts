@@ -18,26 +18,27 @@ const run = (id: string, board: Installation, variant?: string) => measure(insta
 
 const criticalDestinations: Partial<Record<string, Tool>> = {
 	'three-tier-blog': 'db', 'firewall-rules': 'app', 'async-receipt': 'worker', 'buffer-admission': 'worker',
-	'worker-ack': 'db', 'dead-letters': 'db', 'edge-ticket': 'cdn', 'edge-cdn': 'cdn',
+	'worker-ack': 'db', 'dead-letters': 'db', 'edge-opening': 'cdn', 'edge-ticket': 'cdn', 'edge-cdn': 'cdn',
 };
 
 describe('Lab workshops', () => {
-	const labChapters = chapters.filter(chapter => chapter.workloads.every(isLabWorkload));
-	const goals = labChapters.flatMap(chapter => chapter.workloads.map(id => ({ chapter, id })));
-	it('profiles the tools and settings for all 19 goals', () => {
-		expect(labChapters).toHaveLength(8);
-		expect(goals).toHaveLength(19);
-		expect(Object.keys(labProfiles).sort()).toEqual(goals.map(goal => goal.id).sort());
+	const labChapters = chapters.filter(chapter => chapter.workloads.some(isLabWorkload));
+	const goals = labChapters.flatMap(chapter => chapter.workloads.filter(isLabWorkload).map(id => ({ chapter, id })));
+	it('profiles the tools and settings for all 21 goals', () => {
+		expect(labChapters).toHaveLength(11);
+		expect(goals).toHaveLength(21);
+		expect(Object.keys(labProfiles).sort()).toEqual(labChapters.map(c => c.id).filter(id => id !== 'receipts').sort());
 		for (const { chapter, id } of goals) {
 			const actual = starterInstallation(chapter, id);
 			const tools = workshopTools(id, chapter.tier);
 			const handoff = lessonHandoffs[id];
-			expect(tools.length, id).toBeLessThan(toolkit(chapter.tier).length);
+			if (chapter.id === 'receipts') expect(tools).toEqual(toolkit(chapter.tier).filter(tool => tool !== 'mongo'));
+			else expect(tools.length, id).toBeLessThan(toolkit(chapter.tier).length);
 			expect(tools, id).toContain(handoff.tool);
 			for (const tool of toolkit(chapter.tier)) {
 				const node = actual.nodes.find(node => node.tool === tool) ?? install(actual, tool, 280, 390);
 				const fields = inspectorSettings(id, chapter.tier, node, actual).editable;
-				expect(fields.length, id).toBeLessThanOrEqual(3);
+				expect(fields.length, id).toBeLessThanOrEqual(chapter.id === 'receipts' ? 6 : 4);
 				if (!tools.includes(tool)) expect(fields, id + '/' + tool).toEqual([]);
 				if (tool === handoff.tool && handoff.field) expect(fields.map(field => field.key), id).toContain(handoff.field);
 				expect(new Set(fields.map(field => field.key)).size, id + '/' + tool).toBe(fields.length);

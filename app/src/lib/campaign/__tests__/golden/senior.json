@@ -91,59 +91,59 @@
 		"passed": false,
 		"metrics": {
 			"Watch page p95 (ms)": 2015,
-			"Watch page p99 (ms)": 2018,
-			"Segment p99 (ms)": 1997,
-			"Monthly cost ($)": 26076,
-			"Segment p95 (ms)": 1994,
-			"Upload reply p95 (ms)": 2079,
-			"Uploads ready to play": 14,
-			"Uploads failed": 52,
+			"Watch page p99 (ms)": 2032,
+			"Segment p99 (ms)": 2001,
+			"Monthly cost ($)": 28499,
+			"Segment p95 (ms)": 1990,
+			"Upload reply p95 (ms)": 2128,
+			"Uploads ready to play": 13,
+			"Uploads failed": 55,
 			"Uploads still processing": 0,
 			"Upload ready p95 (s)": 2.1,
 			"Views counted": 0,
 			"View count delay (s)": null,
-			"Failed requests (%)": 63.2,
-			"Storage egress ($/hr)": 4.72,
+			"Failed requests (%)": 35.6,
+			"Storage egress ($/hr)": 8.04,
 			"Installed lease ($/hr)": 31,
-			"Hourly cost ($/hr)": 35.72
+			"Hourly cost ($/hr)": 39.04
 		},
-		"digest": "2ed0548cf9d6fdd9"
+		"digest": "640880a3054f3633"
 	},
 	"video-uploads | - | starter | 4919": {
 		"passed": false,
 		"metrics": {
 			"Watch page p95 (ms)": 2015,
-			"Watch page p99 (ms)": 2018,
-			"Segment p99 (ms)": 1997,
-			"Monthly cost ($)": 26076,
-			"Segment p95 (ms)": 1994,
-			"Upload reply p95 (ms)": 2079,
-			"Uploads ready to play": 14,
-			"Uploads failed": 52,
+			"Watch page p99 (ms)": 2032,
+			"Segment p99 (ms)": 2001,
+			"Monthly cost ($)": 28499,
+			"Segment p95 (ms)": 1990,
+			"Upload reply p95 (ms)": 2128,
+			"Uploads ready to play": 13,
+			"Uploads failed": 55,
 			"Uploads still processing": 0,
 			"Upload ready p95 (s)": 2.1,
 			"Views counted": 0,
 			"View count delay (s)": null,
-			"Failed requests (%)": 63.2,
-			"Storage egress ($/hr)": 4.72,
+			"Failed requests (%)": 35.6,
+			"Storage egress ($/hr)": 8.04,
 			"Installed lease ($/hr)": 31,
-			"Hourly cost ($/hr)": 35.72
+			"Hourly cost ($/hr)": 39.04
 		},
-		"digest": "2ed0548cf9d6fdd9"
+		"digest": "640880a3054f3633"
 	},
 	"video-uploads | - | solved | 7143": {
 		"passed": true,
 		"metrics": {
-			"Watch page p95 (ms)": 74,
-			"Watch page p99 (ms)": 74,
-			"Segment p99 (ms)": 154,
+			"Watch page p95 (ms)": 85,
+			"Watch page p99 (ms)": 85,
+			"Segment p99 (ms)": 176,
 			"Monthly cost ($)": 37697,
-			"Segment p95 (ms)": 154,
-			"Upload reply p95 (ms)": 40,
-			"Uploads ready to play": 69,
+			"Segment p95 (ms)": 151,
+			"Upload reply p95 (ms)": 51,
+			"Uploads ready to play": 70,
 			"Uploads failed": 0,
-			"Uploads still processing": 3,
-			"Upload ready p95 (s)": 0.9,
+			"Uploads still processing": 2,
+			"Upload ready p95 (s)": 1,
 			"Views counted": 0,
 			"View count delay (s)": null,
 			"Failed requests (%)": 0,
@@ -151,21 +151,21 @@
 			"Installed lease ($/hr)": 39,
 			"Hourly cost ($/hr)": 51.64
 		},
-		"digest": "fa9f9980cfd63707"
+		"digest": "cca0af0990d2b0b6"
 	},
 	"video-uploads | - | solved | 4919": {
 		"passed": true,
 		"metrics": {
-			"Watch page p95 (ms)": 74,
-			"Watch page p99 (ms)": 74,
-			"Segment p99 (ms)": 154,
+			"Watch page p95 (ms)": 85,
+			"Watch page p99 (ms)": 85,
+			"Segment p99 (ms)": 176,
 			"Monthly cost ($)": 37697,
-			"Segment p95 (ms)": 154,
-			"Upload reply p95 (ms)": 40,
-			"Uploads ready to play": 69,
+			"Segment p95 (ms)": 151,
+			"Upload reply p95 (ms)": 51,
+			"Uploads ready to play": 70,
 			"Uploads failed": 0,
-			"Uploads still processing": 3,
-			"Upload ready p95 (s)": 0.9,
+			"Uploads still processing": 2,
+			"Upload ready p95 (s)": 1,
 			"Views counted": 0,
 			"View count delay (s)": null,
 			"Failed requests (%)": 0,
@@ -173,61 +173,61 @@
 			"Installed lease ($/hr)": 39,
 			"Hourly cost ($/hr)": 51.64
 		},
-		"digest": "fa9f9980cfd63707"
+		"digest": "cca0af0990d2b0b6"
 	},
 	"video-viral | - | starter | 7143": {
 		"passed": false,
 		"metrics": {
-			"Watch page p95 (ms)": 1944,
-			"Watch page p99 (ms)": 2025,
-			"Segment p99 (ms)": 1978,
-			"Monthly cost ($)": 29996,
-			"Segment p95 (ms)": 1899,
-			"Upload reply p95 (ms)": 1475,
+			"Watch page p95 (ms)": 1943,
+			"Watch page p99 (ms)": 2020,
+			"Segment p99 (ms)": 2001,
+			"Monthly cost ($)": 30061,
+			"Segment p95 (ms)": 1983,
+			"Upload reply p95 (ms)": 1350,
 			"Uploads ready to play": 2,
 			"Uploads failed": 70,
 			"Uploads still processing": 0,
-			"Upload ready p95 (s)": 2.3,
+			"Upload ready p95 (s)": 2.2,
 			"Views counted": 0,
 			"View count delay (s)": null,
-			"Failed requests (%)": 96.6,
-			"Storage egress ($/hr)": 2.09,
+			"Failed requests (%)": 96.5,
+			"Storage egress ($/hr)": 2.18,
 			"Installed lease ($/hr)": 39,
-			"Hourly cost ($/hr)": 41.09
+			"Hourly cost ($/hr)": 41.18
 		},
-		"digest": "95c566cbdb717daa"
+		"digest": "1263d1bfc401abd8"
 	},
 	"video-viral | - | starter | 4919": {
 		"passed": false,
 		"metrics": {
-			"Watch page p95 (ms)": 1944,
-			"Watch page p99 (ms)": 2025,
-			"Segment p99 (ms)": 1978,
-			"Monthly cost ($)": 29996,
-			"Segment p95 (ms)": 1899,
-			"Upload reply p95 (ms)": 1475,
+			"Watch page p95 (ms)": 1943,
+			"Watch page p99 (ms)": 2020,
+			"Segment p99 (ms)": 2001,
+			"Monthly cost ($)": 30061,
+			"Segment p95 (ms)": 1983,
+			"Upload reply p95 (ms)": 1350,
 			"Uploads ready to play": 2,
 			"Uploads failed": 70,
 			"Uploads still processing": 0,
-			"Upload ready p95 (s)": 2.3,
+			"Upload ready p95 (s)": 2.2,
 			"Views counted": 0,
 			"View count delay (s)": null,
-			"Failed requests (%)": 96.6,
-			"Storage egress ($/hr)": 2.09,
+			"Failed requests (%)": 96.5,
+			"Storage egress ($/hr)": 2.18,
 			"Installed lease ($/hr)": 39,
-			"Hourly cost ($/hr)": 41.09
+			"Hourly cost ($/hr)": 41.18
 		},
-		"digest": "95c566cbdb717daa"
+		"digest": "1263d1bfc401abd8"
 	},
 	"video-viral | - | solved | 7143": {
 		"passed": true,
 		"metrics": {
-			"Watch page p95 (ms)": 78,
-			"Watch page p99 (ms)": 100,
-			"Segment p99 (ms)": 153,
-			"Monthly cost ($)": 46830,
-			"Segment p95 (ms)": 49,
-			"Upload reply p95 (ms)": 40,
+			"Watch page p95 (ms)": 97,
+			"Watch page p99 (ms)": 142,
+			"Segment p99 (ms)": 170,
+			"Monthly cost ($)": 47041,
+			"Segment p95 (ms)": 64,
+			"Upload reply p95 (ms)": 53,
 			"Uploads ready to play": 69,
 			"Uploads failed": 0,
 			"Uploads still processing": 3,
@@ -235,21 +235,21 @@
 			"Views counted": 0,
 			"View count delay (s)": null,
 			"Failed requests (%)": 0,
-			"Storage egress ($/hr)": 7.15,
+			"Storage egress ($/hr)": 7.44,
 			"Installed lease ($/hr)": 57,
-			"Hourly cost ($/hr)": 64.15
+			"Hourly cost ($/hr)": 64.44
 		},
-		"digest": "4ce6bbf3bf9fb898"
+		"digest": "7c1951e010a676bd"
 	},
 	"video-viral | - | solved | 4919": {
 		"passed": true,
 		"metrics": {
-			"Watch page p95 (ms)": 81,
-			"Watch page p99 (ms)": 115,
-			"Segment p99 (ms)": 158,
-			"Monthly cost ($)": 46881,
-			"Segment p95 (ms)": 61,
-			"Upload reply p95 (ms)": 39,
+			"Watch page p95 (ms)": 107,
+			"Watch page p99 (ms)": 138,
+			"Segment p99 (ms)": 174,
+			"Monthly cost ($)": 47107,
+			"Segment p95 (ms)": 76,
+			"Upload reply p95 (ms)": 68,
 			"Uploads ready to play": 69,
 			"Uploads failed": 0,
 			"Uploads still processing": 3,
@@ -257,99 +257,99 @@
 			"Views counted": 0,
 			"View count delay (s)": null,
 			"Failed requests (%)": 0,
-			"Storage egress ($/hr)": 7.22,
+			"Storage egress ($/hr)": 7.53,
 			"Installed lease ($/hr)": 57,
-			"Hourly cost ($/hr)": 64.22
+			"Hourly cost ($/hr)": 64.53
 		},
-		"digest": "a28d7cea3d32eede"
+		"digest": "600ebe36f7888dde"
 	},
 	"video-views | - | starter | 7143": {
 		"passed": false,
 		"metrics": {
-			"Watch page p95 (ms)": 56,
-			"Watch page p99 (ms)": 215,
-			"Segment p99 (ms)": 153,
-			"Monthly cost ($)": 46830,
+			"Watch page p95 (ms)": 49,
+			"Watch page p99 (ms)": 66,
+			"Segment p99 (ms)": 159,
+			"Monthly cost ($)": 46815,
 			"Segment p95 (ms)": 50,
-			"Upload reply p95 (ms)": 41,
+			"Upload reply p95 (ms)": 51,
 			"Uploads ready to play": 69,
 			"Uploads failed": 0,
 			"Uploads still processing": 3,
 			"Upload ready p95 (s)": 0.9,
-			"Views counted": 89,
+			"Views counted": 91,
 			"View count delay (s)": 2,
-			"Failed requests (%)": 47.9,
-			"Storage egress ($/hr)": 7.15,
+			"Failed requests (%)": 38.3,
+			"Storage egress ($/hr)": 7.13,
 			"Installed lease ($/hr)": 57,
-			"Hourly cost ($/hr)": 64.15
+			"Hourly cost ($/hr)": 64.13
 		},
-		"digest": "5a68344f2e069a22"
+		"digest": "ec4d7d15d5645211"
 	},
 	"video-views | - | starter | 4919": {
 		"passed": false,
 		"metrics": {
-			"Watch page p95 (ms)": 58,
-			"Watch page p99 (ms)": 1150,
-			"Segment p99 (ms)": 158,
-			"Monthly cost ($)": 46895,
-			"Segment p95 (ms)": 59,
-			"Upload reply p95 (ms)": 45,
+			"Watch page p95 (ms)": 92,
+			"Watch page p99 (ms)": 896,
+			"Segment p99 (ms)": 166,
+			"Monthly cost ($)": 46954,
+			"Segment p95 (ms)": 63,
+			"Upload reply p95 (ms)": 71,
 			"Uploads ready to play": 69,
 			"Uploads failed": 0,
 			"Uploads still processing": 3,
 			"Upload ready p95 (s)": 0.9,
 			"Views counted": 79,
 			"View count delay (s)": 2,
-			"Failed requests (%)": 48,
-			"Storage egress ($/hr)": 7.24,
+			"Failed requests (%)": 39.5,
+			"Storage egress ($/hr)": 7.32,
 			"Installed lease ($/hr)": 57,
-			"Hourly cost ($/hr)": 64.24
+			"Hourly cost ($/hr)": 64.32
 		},
-		"digest": "fdd0f2947434a3e2"
+		"digest": "8075daf85fa514d2"
 	},
 	"video-views | - | solved | 7143": {
 		"passed": true,
 		"metrics": {
-			"Watch page p95 (ms)": 85,
-			"Watch page p99 (ms)": 112,
-			"Segment p99 (ms)": 155,
-			"Monthly cost ($)": 57780,
-			"Segment p95 (ms)": 54,
-			"Upload reply p95 (ms)": 41,
+			"Watch page p95 (ms)": 87,
+			"Watch page p99 (ms)": 117,
+			"Segment p99 (ms)": 160,
+			"Monthly cost ($)": 57765,
+			"Segment p95 (ms)": 53,
+			"Upload reply p95 (ms)": 52,
 			"Uploads ready to play": 69,
 			"Uploads failed": 0,
 			"Uploads still processing": 3,
 			"Upload ready p95 (s)": 0.9,
-			"Views counted": 2767,
+			"Views counted": 2774,
 			"View count delay (s)": 1,
 			"Failed requests (%)": 0,
-			"Storage egress ($/hr)": 7.15,
+			"Storage egress ($/hr)": 7.13,
 			"Installed lease ($/hr)": 72,
-			"Hourly cost ($/hr)": 79.15
+			"Hourly cost ($/hr)": 79.13
 		},
-		"digest": "8d6c33bed4f1914e"
+		"digest": "92ce187380839cf6"
 	},
 	"video-views | - | solved | 4919": {
 		"passed": true,
 		"metrics": {
-			"Watch page p95 (ms)": 84,
-			"Watch page p99 (ms)": 112,
-			"Segment p99 (ms)": 159,
-			"Monthly cost ($)": 57845,
-			"Segment p95 (ms)": 62,
-			"Upload reply p95 (ms)": 45,
+			"Watch page p95 (ms)": 103,
+			"Watch page p99 (ms)": 135,
+			"Segment p99 (ms)": 170,
+			"Monthly cost ($)": 57904,
+			"Segment p95 (ms)": 69,
+			"Upload reply p95 (ms)": 71,
 			"Uploads ready to play": 69,
 			"Uploads failed": 0,
 			"Uploads still processing": 3,
 			"Upload ready p95 (s)": 0.9,
-			"Views counted": 2769,
+			"Views counted": 2774,
 			"View count delay (s)": 1,
 			"Failed requests (%)": 0,
-			"Storage egress ($/hr)": 7.24,
+			"Storage egress ($/hr)": 7.32,
 			"Installed lease ($/hr)": 72,
-			"Hourly cost ($/hr)": 79.24
+			"Hourly cost ($/hr)": 79.32
 		},
-		"digest": "07bd0fe9cfe479f2"
+		"digest": "99d53bff678e81b5"
 	},
 	"video-zone-failure | - | starter | 7143": {
 		"passed": false,
@@ -482,442 +482,6 @@
 			"Hourly cost ($/hr)": 106.89
 		},
 		"digest": "1bbb8b5f09beedca"
-	},
-	"three-tier-blog | - | starter | 7143": {
-		"passed": false,
-		"metrics": {
-			"Published posts verified": 1,
-			"Index writes on publish": 34,
-			"Publishes offered": 34,
-			"Publishes within 200 ms (%)": 70.58823529411765,
-			"Slowest completed publish (ms)": 278,
-			"Post pages correct and on time (%)": 100,
-			"Post pages offered": 13,
-			"Post pages late": 0,
-			"Post pages missing": 0,
-			"Post pages records examined per reply": 2,
-			"Author pages correct and on time (%)": 100,
-			"Author pages offered": 4,
-			"Author pages late": 0,
-			"Author pages missing": 0,
-			"Author pages records examined per reply": 4.75
-		},
-		"digest": "ecfdc1402366796f"
-	},
-	"three-tier-blog | - | starter | 4919": {
-		"passed": false,
-		"metrics": {
-			"Published posts verified": 1,
-			"Index writes on publish": 34,
-			"Publishes offered": 34,
-			"Publishes within 200 ms (%)": 70.58823529411765,
-			"Slowest completed publish (ms)": 278,
-			"Post pages correct and on time (%)": 100,
-			"Post pages offered": 13,
-			"Post pages late": 0,
-			"Post pages missing": 0,
-			"Post pages records examined per reply": 2,
-			"Author pages correct and on time (%)": 100,
-			"Author pages offered": 4,
-			"Author pages late": 0,
-			"Author pages missing": 0,
-			"Author pages records examined per reply": 4.75
-		},
-		"digest": "ecfdc1402366796f"
-	},
-	"three-tier-blog | - | solved | 7143": {
-		"passed": true,
-		"metrics": {
-			"Published posts verified": 1,
-			"Index writes on publish": 0,
-			"Publishes offered": 34,
-			"Publishes within 200 ms (%)": 100,
-			"Slowest completed publish (ms)": 200,
-			"Post pages correct and on time (%)": 100,
-			"Post pages offered": 13,
-			"Post pages late": 0,
-			"Post pages missing": 0,
-			"Post pages records examined per reply": 2,
-			"Author pages correct and on time (%)": 100,
-			"Author pages offered": 4,
-			"Author pages late": 0,
-			"Author pages missing": 0,
-			"Author pages records examined per reply": 37.5
-		},
-		"digest": "46ccd65574d3e1ae"
-	},
-	"three-tier-blog | - | solved | 4919": {
-		"passed": true,
-		"metrics": {
-			"Published posts verified": 1,
-			"Index writes on publish": 0,
-			"Publishes offered": 34,
-			"Publishes within 200 ms (%)": 100,
-			"Slowest completed publish (ms)": 200,
-			"Post pages correct and on time (%)": 100,
-			"Post pages offered": 13,
-			"Post pages late": 0,
-			"Post pages missing": 0,
-			"Post pages records examined per reply": 2,
-			"Author pages correct and on time (%)": 100,
-			"Author pages offered": 4,
-			"Author pages late": 0,
-			"Author pages missing": 0,
-			"Author pages records examined per reply": 37.5
-		},
-		"digest": "46ccd65574d3e1ae"
-	},
-	"blog-schema-design | Browse | starter | 7143": {
-		"passed": false,
-		"metrics": {
-			"Published posts verified": 0,
-			"Index writes on publish": 0,
-			"Publishes offered": 1,
-			"Publishes within 200 ms (%)": 0,
-			"Slowest completed publish (ms)": 722,
-			"Post pages correct and on time (%)": 6.122448979591836,
-			"Post pages offered": 49,
-			"Post pages late": 28,
-			"Post pages missing": 18,
-			"Post pages records examined per reply": 2,
-			"Author pages correct and on time (%)": 0,
-			"Author pages offered": 16,
-			"Author pages late": 9,
-			"Author pages missing": 7,
-			"Author pages records examined per reply": 120.66666666666667
-		},
-		"digest": "314de33cdff0e9a5"
-	},
-	"blog-schema-design | Browse | starter | 4919": {
-		"passed": false,
-		"metrics": {
-			"Published posts verified": 0,
-			"Index writes on publish": 0,
-			"Publishes offered": 1,
-			"Publishes within 200 ms (%)": 0,
-			"Slowest completed publish (ms)": 722,
-			"Post pages correct and on time (%)": 6.122448979591836,
-			"Post pages offered": 49,
-			"Post pages late": 28,
-			"Post pages missing": 18,
-			"Post pages records examined per reply": 2,
-			"Author pages correct and on time (%)": 0,
-			"Author pages offered": 16,
-			"Author pages late": 9,
-			"Author pages missing": 7,
-			"Author pages records examined per reply": 120.66666666666667
-		},
-		"digest": "314de33cdff0e9a5"
-	},
-	"blog-schema-design | Browse | solved | 7143": {
-		"passed": true,
-		"metrics": {
-			"Published posts verified": 1,
-			"Index writes on publish": 1,
-			"Publishes offered": 1,
-			"Publishes within 200 ms (%)": 100,
-			"Slowest completed publish (ms)": 9,
-			"Post pages correct and on time (%)": 100,
-			"Post pages offered": 49,
-			"Post pages late": 0,
-			"Post pages missing": 0,
-			"Post pages records examined per reply": 1,
-			"Author pages correct and on time (%)": 100,
-			"Author pages offered": 16,
-			"Author pages late": 0,
-			"Author pages missing": 0,
-			"Author pages records examined per reply": 5
-		},
-		"digest": "16a9bb3589052de7"
-	},
-	"blog-schema-design | Browse | solved | 4919": {
-		"passed": true,
-		"metrics": {
-			"Published posts verified": 1,
-			"Index writes on publish": 1,
-			"Publishes offered": 1,
-			"Publishes within 200 ms (%)": 100,
-			"Slowest completed publish (ms)": 9,
-			"Post pages correct and on time (%)": 100,
-			"Post pages offered": 49,
-			"Post pages late": 0,
-			"Post pages missing": 0,
-			"Post pages records examined per reply": 1,
-			"Author pages correct and on time (%)": 100,
-			"Author pages offered": 16,
-			"Author pages late": 0,
-			"Author pages missing": 0,
-			"Author pages records examined per reply": 5
-		},
-		"digest": "16a9bb3589052de7"
-	},
-	"blog-schema-design | Read surge | starter | 7143": {
-		"passed": false,
-		"metrics": {
-			"Published posts verified": 0,
-			"Index writes on publish": 0,
-			"Publishes offered": 1,
-			"Publishes within 200 ms (%)": 0,
-			"Slowest completed publish (ms)": 0,
-			"Post pages correct and on time (%)": 6.626506024096385,
-			"Post pages offered": 166,
-			"Post pages late": 99,
-			"Post pages missing": 56,
-			"Post pages records examined per reply": 2,
-			"Author pages correct and on time (%)": 0,
-			"Author pages offered": 15,
-			"Author pages late": 9,
-			"Author pages missing": 6,
-			"Author pages records examined per reply": 120
-		},
-		"digest": "dc17d882734d66bf"
-	},
-	"blog-schema-design | Read surge | starter | 4919": {
-		"passed": false,
-		"metrics": {
-			"Published posts verified": 0,
-			"Index writes on publish": 0,
-			"Publishes offered": 1,
-			"Publishes within 200 ms (%)": 0,
-			"Slowest completed publish (ms)": 0,
-			"Post pages correct and on time (%)": 6.626506024096385,
-			"Post pages offered": 166,
-			"Post pages late": 99,
-			"Post pages missing": 56,
-			"Post pages records examined per reply": 2,
-			"Author pages correct and on time (%)": 0,
-			"Author pages offered": 15,
-			"Author pages late": 9,
-			"Author pages missing": 6,
-			"Author pages records examined per reply": 120
-		},
-		"digest": "dc17d882734d66bf"
-	},
-	"blog-schema-design | Read surge | solved | 7143": {
-		"passed": true,
-		"metrics": {
-			"Published posts verified": 1,
-			"Index writes on publish": 1,
-			"Publishes offered": 1,
-			"Publishes within 200 ms (%)": 100,
-			"Slowest completed publish (ms)": 49,
-			"Post pages correct and on time (%)": 100,
-			"Post pages offered": 166,
-			"Post pages late": 0,
-			"Post pages missing": 0,
-			"Post pages records examined per reply": 1,
-			"Author pages correct and on time (%)": 100,
-			"Author pages offered": 15,
-			"Author pages late": 0,
-			"Author pages missing": 0,
-			"Author pages records examined per reply": 5
-		},
-		"digest": "9843f5073b70ec77"
-	},
-	"blog-schema-design | Read surge | solved | 4919": {
-		"passed": true,
-		"metrics": {
-			"Published posts verified": 1,
-			"Index writes on publish": 1,
-			"Publishes offered": 1,
-			"Publishes within 200 ms (%)": 100,
-			"Slowest completed publish (ms)": 49,
-			"Post pages correct and on time (%)": 100,
-			"Post pages offered": 166,
-			"Post pages late": 0,
-			"Post pages missing": 0,
-			"Post pages records examined per reply": 1,
-			"Author pages correct and on time (%)": 100,
-			"Author pages offered": 15,
-			"Author pages late": 0,
-			"Author pages missing": 0,
-			"Author pages records examined per reply": 5
-		},
-		"digest": "9843f5073b70ec77"
-	},
-	"blog-schema-design | Small blog import | starter | 7143": {
-		"passed": true,
-		"metrics": {
-			"Published posts verified": 1,
-			"Index writes on publish": 0,
-			"Publishes offered": 34,
-			"Publishes within 200 ms (%)": 100,
-			"Slowest completed publish (ms)": 200,
-			"Post pages correct and on time (%)": 100,
-			"Post pages offered": 13,
-			"Post pages late": 0,
-			"Post pages missing": 0,
-			"Post pages records examined per reply": 2,
-			"Author pages correct and on time (%)": 100,
-			"Author pages offered": 4,
-			"Author pages late": 0,
-			"Author pages missing": 0,
-			"Author pages records examined per reply": 37.5
-		},
-		"digest": "46ccd65574d3e1ae"
-	},
-	"blog-schema-design | Small blog import | starter | 4919": {
-		"passed": true,
-		"metrics": {
-			"Published posts verified": 1,
-			"Index writes on publish": 0,
-			"Publishes offered": 34,
-			"Publishes within 200 ms (%)": 100,
-			"Slowest completed publish (ms)": 200,
-			"Post pages correct and on time (%)": 100,
-			"Post pages offered": 13,
-			"Post pages late": 0,
-			"Post pages missing": 0,
-			"Post pages records examined per reply": 2,
-			"Author pages correct and on time (%)": 100,
-			"Author pages offered": 4,
-			"Author pages late": 0,
-			"Author pages missing": 0,
-			"Author pages records examined per reply": 37.5
-		},
-		"digest": "46ccd65574d3e1ae"
-	},
-	"blog-schema-design | Small blog import | solved | 7143": {
-		"passed": false,
-		"metrics": {
-			"Published posts verified": 1,
-			"Index writes on publish": 34,
-			"Publishes offered": 34,
-			"Publishes within 200 ms (%)": 70.58823529411765,
-			"Slowest completed publish (ms)": 278,
-			"Post pages correct and on time (%)": 100,
-			"Post pages offered": 13,
-			"Post pages late": 0,
-			"Post pages missing": 0,
-			"Post pages records examined per reply": 1,
-			"Author pages correct and on time (%)": 100,
-			"Author pages offered": 4,
-			"Author pages late": 0,
-			"Author pages missing": 0,
-			"Author pages records examined per reply": 4.75
-		},
-		"digest": "2519a8c46626993b"
-	},
-	"blog-schema-design | Small blog import | solved | 4919": {
-		"passed": false,
-		"metrics": {
-			"Published posts verified": 1,
-			"Index writes on publish": 34,
-			"Publishes offered": 34,
-			"Publishes within 200 ms (%)": 70.58823529411765,
-			"Slowest completed publish (ms)": 278,
-			"Post pages correct and on time (%)": 100,
-			"Post pages offered": 13,
-			"Post pages late": 0,
-			"Post pages missing": 0,
-			"Post pages records examined per reply": 1,
-			"Author pages correct and on time (%)": 100,
-			"Author pages offered": 4,
-			"Author pages late": 0,
-			"Author pages missing": 0,
-			"Author pages records examined per reply": 4.75
-		},
-		"digest": "2519a8c46626993b"
-	},
-	"blog-author-rename | - | starter | 7143": {
-		"passed": false,
-		"metrics": {
-			"Published posts verified": 1,
-			"Index writes on publish": 1,
-			"Publishes offered": 1,
-			"Publishes within 200 ms (%)": 100,
-			"Slowest completed publish (ms)": 9,
-			"Post pages correct and on time (%)": 84.61538461538461,
-			"Post pages offered": 52,
-			"Post pages late": 0,
-			"Post pages missing": 0,
-			"Post pages records examined per reply": 1,
-			"Author pages correct and on time (%)": 100,
-			"Author pages offered": 16,
-			"Author pages late": 0,
-			"Author pages missing": 0,
-			"Author pages records examined per reply": 5,
-			"Renames acknowledged within 200 ms": 1,
-			"Stale post pages": 8,
-			"Writes per rename": 74,
-			"Rename acknowledgement (ms)": 3
-		},
-		"digest": "a47689b456cd84e5"
-	},
-	"blog-author-rename | - | starter | 4919": {
-		"passed": false,
-		"metrics": {
-			"Published posts verified": 1,
-			"Index writes on publish": 1,
-			"Publishes offered": 1,
-			"Publishes within 200 ms (%)": 100,
-			"Slowest completed publish (ms)": 9,
-			"Post pages correct and on time (%)": 84.61538461538461,
-			"Post pages offered": 52,
-			"Post pages late": 0,
-			"Post pages missing": 0,
-			"Post pages records examined per reply": 1,
-			"Author pages correct and on time (%)": 100,
-			"Author pages offered": 16,
-			"Author pages late": 0,
-			"Author pages missing": 0,
-			"Author pages records examined per reply": 5,
-			"Renames acknowledged within 200 ms": 1,
-			"Stale post pages": 8,
-			"Writes per rename": 74,
-			"Rename acknowledgement (ms)": 3
-		},
-		"digest": "a47689b456cd84e5"
-	},
-	"blog-author-rename | - | solved | 7143": {
-		"passed": true,
-		"metrics": {
-			"Published posts verified": 1,
-			"Index writes on publish": 1,
-			"Publishes offered": 1,
-			"Publishes within 200 ms (%)": 100,
-			"Slowest completed publish (ms)": 9,
-			"Post pages correct and on time (%)": 100,
-			"Post pages offered": 52,
-			"Post pages late": 0,
-			"Post pages missing": 0,
-			"Post pages records examined per reply": 2,
-			"Author pages correct and on time (%)": 100,
-			"Author pages offered": 16,
-			"Author pages late": 0,
-			"Author pages missing": 0,
-			"Author pages records examined per reply": 5,
-			"Renames acknowledged within 200 ms": 1,
-			"Stale post pages": 0,
-			"Writes per rename": 1,
-			"Rename acknowledgement (ms)": 3
-		},
-		"digest": "4c3000c66473b25a"
-	},
-	"blog-author-rename | - | solved | 4919": {
-		"passed": true,
-		"metrics": {
-			"Published posts verified": 1,
-			"Index writes on publish": 1,
-			"Publishes offered": 1,
-			"Publishes within 200 ms (%)": 100,
-			"Slowest completed publish (ms)": 9,
-			"Post pages correct and on time (%)": 100,
-			"Post pages offered": 52,
-			"Post pages late": 0,
-			"Post pages missing": 0,
-			"Post pages records examined per reply": 2,
-			"Author pages correct and on time (%)": 100,
-			"Author pages offered": 16,
-			"Author pages late": 0,
-			"Author pages missing": 0,
-			"Author pages records examined per reply": 5,
-			"Renames acknowledged within 200 ms": 1,
-			"Stale post pages": 0,
-			"Writes per rename": 1,
-			"Rename acknowledgement (ms)": 3
-		},
-		"digest": "4c3000c66473b25a"
 	},
 	"transit-alerts | - | starter | 7143": {
 		"passed": false,
@@ -1052,20 +616,20 @@
 		"metrics": {
 			"On time (%)": 100,
 			"Lease credits": 108,
-			"Customer promises met": 0,
+			"Customer promises met": 1,
 			"Fresh author rereads": 1
 		},
-		"digest": "1706a53c0510ab4e"
+		"digest": "9c96a53c708e95be"
 	},
 	"replica-routing | - | solved | 4919": {
 		"passed": true,
 		"metrics": {
 			"On time (%)": 100,
 			"Lease credits": 108,
-			"Customer promises met": 0,
+			"Customer promises met": 1,
 			"Fresh author rereads": 1
 		},
-		"digest": "1706a53c0510ab4e"
+		"digest": "9c96a53c708e95be"
 	},
 	"reader-failover | - | starter | 7143": {
 		"passed": false,

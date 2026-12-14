@@ -20,71 +20,88 @@ const measured = (metric: string) => (context: GuideContext) => context.metrics[
 
 const opening: StoryPage[] = [
 	{
-		title: 'Copernicus Market',
+		title: 'The night before launch',
 		paragraphs: [
-			'You are the new backend engineer at Copernicus Market, an online market where small merchants each run a stall: a page of listings they can edit. Anyone can browse.',
-			'The market opens to the public tomorrow. Its Node.js app serves the public pages, like the catalog at /catalog. It also serves staff pages, like /staff/payouts, which lists how much money each merchant is owed. Those are only meant for the staff dashboard.',
-			'PostgreSQL stores the listings. In front of Node.js sits NGINX.',
+			'You’re a backend engineer at Copernicus Market, an online marketplace where independent sellers open their own shops.',
+			'Ada makes pottery. She’s sent your team a photo and a price for her Moon mug. Tomorrow, anyone will be able to browse the catalog and find it without signing in.',
 		],
-		action: 'What does NGINX do?',
+		action: 'Next',
 	},
 	{
-		title: 'The front door',
+		title: 'How Ada gets paid',
 		paragraphs: [
-			'NGINX is a web server that is often used as a gateway, also called a reverse proxy. It sits at the edge of your system and receives requests from the internet first. Then it forwards each one to the app behind it.',
-			'Because every request passes through it, a gateway is a natural place for rules about what may come in. It reads each request’s path, like /catalog or /staff/payouts, and can refuse it before your app ever sees it.',
+			'When someone buys a mug, the market collects the payment. The finance team uses a private page to see how much the market owes Ada and every other seller.',
+			'Until now, staff used one internal app to prepare the catalog and manage payouts. Tomorrow we’re opening the catalog to the internet.',
 		],
-		lists: [
-			{
-				heading: 'Why teams put a gateway in front',
-				tone: 'good',
-				items: [
-					'One place to decide which requests are allowed in',
-					'Refused requests never use your app’s time',
-					'It can also spread traffic across several apps, which comes up in later levels',
-				],
-			},
-			{
-				heading: 'What it cannot do',
-				tone: 'bad',
-				items: [
-					'It only sees requests that actually pass through it',
-					'It knows the path, not your data. It cannot tell whose listing an edit is for',
-				],
-			},
+		action: 'Next',
+	},
+	{
+		title: 'A question from finance',
+		paragraphs: [
+			'“I don’t see a link to payouts in the shop. What happens if I type the address into my browser?”',
+			'A guest can ask the server for a page just by typing its address. Hiding the link won’t stop the request. The same [[Node.js]] app answers requests for the catalog at /catalog and for the finance team’s page at /staff/payouts.',
 		],
-		action: 'Take a look',
+		action: 'Next',
+	},
+	{
+		title: 'Two ways into the shop',
+		paragraphs: [
+			'To protect the payouts page, your team put a server running [[NGINX]] between the internet and Node.js. A server that receives requests and forwards them to an app is called a [[reverse proxy]]. Here it acts as the shop’s gateway.',
+			'During launch setup, the team also connected Node.js directly to the internet for testing. Both connections are still live on your test board.',
+		],
+		action: 'Next',
+	},
+	{
+		title: 'Can the gateway see both requests?',
+		paragraphs: [],
+		example: {
+			headers: ['A guest asks for payouts', 'Who sees the request first?'],
+			rows: [
+				['Through the gateway', 'NGINX'],
+				['Directly to the app', 'Node.js'],
+			],
+			decision: 'NGINX can refuse a request before it reaches the app. What happens when the guest uses the other connection?',
+		},
+		action: 'Next',
+	},
+	{
+		title: 'Before the catalog goes live',
+		paragraphs: [
+			'Guests must be able to browse [[/catalog]] through every public connection you keep. No guest should see [[/staff/payouts]] through any of them.',
+			'Follow the two cables from [[Public fiber]], then select [[Measure]] to test both addresses as a guest.',
+		],
+		action: 'Trace the connections',
 	},
 ];
 
 const rehearsal: StoryPage = {
-	title: 'Rehearse opening day',
+	title: 'Measure opening day',
 	paragraphs: [
-		'Measure plays a curious guest. Through every way into the market from the internet, the guest asks for the catalog, then tries /staff/payouts.',
+		'The test browser visits /catalog and /staff/payouts as a guest through each connection. In the results, [[200]] means the page loaded and [[403]] means access was refused.',
 		'The catalog must load everywhere. The payouts page must never reach a guest.',
 	],
-	action: 'Run the rehearsal',
+	action: 'Back to the board',
 };
 
 const leaked: StoryPage[] = [
 	{
 		title: 'Payouts on the open internet',
 		paragraphs: [
-			'The catalog loaded, but so did /staff/payouts. Any guest who guessed the address could see every merchant’s earnings.',
-			'NGINX is set to forward everything, so it passed the staff request straight to Node.js, and Node.js answered it.',
+			'The catalog loaded, but so did /staff/payouts. Any guest who guessed the address could see every seller’s earnings.',
+			'NGINX currently forwards every request. Node.js serves the report whether the guest comes through NGINX or connects directly.',
 		],
 		action: 'How do I stop it?',
 	},
 	{
-		title: 'Your options',
-		paragraphs: ['The public needs a few paths. Everything else should stay out.'],
+		title: 'Which pages should NGINX forward?',
+		paragraphs: ['An [[HTTP route]] tells the server how to handle a request for a path such as /catalog. Which paths do guests need?'],
 		lists: [
 			{
 				heading: 'Allow only public routes at NGINX',
 				tone: 'good',
 				items: [
-					'An allowlist: NGINX forwards /catalog and /listings and refuses every other path',
-					'New staff pages stay private by default, because they are not on the list',
+					'An [[allowlist]] names the paths to forward. Here NGINX forwards /catalog and /listings and refuses the rest',
+					'NGINX rejects new staff pages by default because they are absent from the list',
 				],
 			},
 			{
@@ -111,13 +128,13 @@ const sideEntrance: StoryPage[] = [
 		title: 'A side entrance',
 		paragraphs: [
 			'Better, but one staff request still got through.',
-			'Look at Public fiber: it has two cables. One goes to NGINX. The other goes straight to Node.js, left over from before NGINX was installed. Requests on that cable never pass NGINX, so its rule never sees them.',
+			'Look at the two cables on [[Public fiber]]. One goes to NGINX. The other goes straight to Node.js, left over from testing. Requests on that cable never pass NGINX, so its rule never sees them.',
 		],
 		action: 'What can I do?',
 	},
 	{
 		title: 'Close it, or lock it',
-		paragraphs: ['A rule at the front door only protects the people who use the front door.'],
+		paragraphs: ['How should we protect the payouts page on the direct connection?'],
 		lists: [
 			{
 				heading: 'Remove the direct cable',
@@ -131,8 +148,8 @@ const sideEntrance: StoryPage[] = [
 				heading: 'Also lock the app',
 				items: [
 					'Node.js can serve only the catalog and listings on its public side, and keep staff pages for the staff dashboard',
-					'This is defense in depth: if someone adds another entrance later, the staff pages are still safe',
-					'The catch: the rule now lives in two places that have to agree',
+					'With this second layer of protection, a new entrance still leads to an app that refuses staff requests from guests. That’s [[defense in depth]]',
+					'The two sets of rules must stay in sync',
 				],
 			},
 		],
@@ -154,60 +171,99 @@ function coachEntrance({ board, metrics }: GuideContext): StoryPage[] | undefine
 
 const appOpening: StoryPage[] = [
 	{
-		title: 'Sabotage',
+		title: 'The Moon mug changes hands',
 		paragraphs: [
-			'Opening day went well. Merchants edit their stalls by sending PATCH /listings requests to the market. Then a security alert comes in.',
-			'This morning Ada sold her Moon mug listing to Bo. From that moment it belongs to Bo, and Ada has no right to change it. But Ada regretted the sale. She sent a request to withdraw the listing a split second before the sale was saved, so it reached the database just after.',
-			'The market accepted it, and Bo’s brand-new listing disappeared. That was an attack: a request changed a listing its sender had no right to touch, and nothing in the market stopped it.',
+			'Copernicus Market is live. Guests can browse the online shops, and the finance team’s payouts page stays private.',
+			'Ada wants to spend more time making pottery. Bo, another seller, is taking over online sales of her Moon mug. The market lets Ada transfer the existing product page, called a [[listing]], so customers can keep using the same link.',
 		],
-		action: 'How do I stop it?',
+		action: 'Next',
 	},
 	{
-		title: 'Who are you, and what may you do?',
+		title: 'Bo’s first support ticket',
 		paragraphs: [
-			'Two different questions guard every request.',
-			'Authentication asks who you are. Signing in proves you are Ada. Authorization asks what you may do. Ada may edit her own listings, and nobody else’s, so after the sale she may not edit the mug.',
-			'Ada’s attack passed authentication, because she really is Ada. It should have failed authorization. NGINX cannot help here: it sees PATCH /listings/mug, but it does not know who owns the mug. Only the app and the database know that.',
+			'“I took over the listing this morning. A customer just sent me a screenshot that says ‘Withdrawn by Ada’. How could Ada change my page?”',
+			'Just before the handover, Ada tried to take the mug off sale while she counted stock. Her request was still waiting when the market saved the transfer to Bo.',
 		],
-		action: 'Take a look',
+		action: 'Next',
+	},
+	{
+		title: 'Who can change the listing?',
+		paragraphs: [
+			'Could the gateway stop Ada’s edit? Both sellers use the same page. Blocking that address would stop Bo too.',
+			'Signing in tells the app who sent the edit. That’s [[authentication]]. Deciding whether that person may change this listing is [[authorization]]. Only the current owner may edit it.',
+		],
+		action: 'Next',
+	},
+	{
+		title: 'What changes in storage?',
+		paragraphs: [
+			'Node.js receives edits. The market stores each listing in one row in [[PostgreSQL]]. Its [[primary key]] identifies that listing even when its owner or title changes.',
+		],
+		code: {
+			caption: 'Example row in listings · before transfer',
+			text: "listing_id = 'mug'\nowner_id   = 'ada'\ntitle      = 'Moon mug'",
+			takeaway: 'After the transfer, [[owner_id]] holds Bo’s ID. The [[listing_id]] stays the same, so the old link still opens the same mug.',
+		},
+		action: 'Next',
+	},
+	{
+		title: 'One edit, two different owners',
+		paragraphs: [],
+		example: {
+			headers: ['Event', 'Listing owner'],
+			rows: [
+				['Ada asks to withdraw the mug', 'Ada'],
+				['The transfer is saved', 'Bo'],
+				['Ada’s edit reaches the database', 'Bo'],
+			],
+			decision: 'Would checking the owner only when the request arrives have prevented Bo’s problem?',
+		},
+		action: 'Next',
+	},
+	{
+		title: 'Replay the handover',
+		paragraphs: [
+			'Reject Ada’s late edit. A guest should still see “Moon mug”. When Bo renames it “Blue moon mug”, the next guest should see that new title.',
+			'Keep the catalog public and payouts private. Select [[Measure]] to see which edits the current design saves.',
+		],
+		action: 'Inspect the listing',
 	},
 ];
 
 const appRehearsal: StoryPage = {
-	title: 'Replay the attack',
+	title: 'Follow the two edits',
 	paragraphs: [
-		'Measure replays the morning. Ada sends her withdraw request while she still owns the mug. The sale to Bo is saved. Then Ada’s request reaches the database, Bo edits his new listing, and guests browse in between.',
-		'Ada’s sabotage must be refused, Bo’s edit must be saved, and guests must always see the right version.',
+		'In the replay, [[PATCH]] means a request to change the listing. Compare Ada’s request with Bo’s. Which title does a guest see after each edit?',
 	],
-	action: 'Run the replay',
+	action: 'Back to the board',
 };
 
 const anyone: StoryPage[] = [
 	{
 		title: 'Anyone can edit anything',
 		paragraphs: [
-			'The attack worked, and the guests saw a withdrawn listing.',
-			'Ada did not even need her clever timing. The app’s write permission is Anyone: Node.js never asks who is editing, so any request from anyone on the internet could change any listing. A hacker without an account could have done the same.',
+			'The first guest saw “Withdrawn by Ada” on Bo’s listing.',
+			'[[Write permission]] is set to [[Anyone]]. The app accepts edits without checking who owns the listing. Which rule would let Bo edit his own page while protecting other sellers’ pages?',
 		],
 		action: 'Who should be allowed?',
 	},
 	{
-		title: 'Your options',
+		title: 'Who can edit a listing?',
 		paragraphs: ['Write permission decides who may change a listing.'],
 		lists: [
 			{
 				heading: 'Listing owner',
 				tone: 'good',
 				items: [
-					'Node.js compares the signed-in merchant with the listing’s owner, stored in PostgreSQL',
+					'Node.js compares the signed-in seller with the listing’s owner, stored in PostgreSQL',
 					'Ada can edit Ada’s listings, and only those',
 				],
 			},
 			{
 				heading: 'Not a fit',
 				items: [
-					'Signed-in users or Merchants only check authentication. Bo could edit Ada’s stall just by having an account',
-					'Nobody blocks Ada, but also Bo',
+					'[[Merchants]] checks whether the person is a seller. Ada and Bo both qualify, even after the transfer',
+					'[[Nobody]] freezes all edits. Bo would lose the ability to rename his own mug',
 				],
 			},
 		],
@@ -219,35 +275,29 @@ const stale: StoryPage[] = [
 	{
 		title: 'A check that went out of date',
 		paragraphs: [
-			'Strangers are locked out now, but Ada’s attack still worked.',
-			'Node.js checked ownership when Ada’s request arrived, and at that moment she did own the mug, so the check passed. Then the sale to Bo was saved. When Ada’s request finally reached PostgreSQL, nobody checked again.',
-			'This is a race: the answer to “who owns it?” changed between the check and the write. Attackers exploit gaps like this on purpose, by timing their requests.',
-			'Races like this are some of the most delicate security bugs in backend work. They hide in code that looks correct, and they only show up when two things happen at almost the same moment. You do not need to master them yet. This is here as a reminder that security is part of designing a backend, not something added at the end. Later levels come back to it in depth.',
+			'Node.js checked Ada’s permission when her request arrived. She still owned the listing, so the check passed. By the time PostgreSQL saved her edit, Bo was the owner.',
+			'The answer changed between checking permission and using it. Engineers call this a [[time-of-check to time-of-use race]]. It can happen even when both sellers follow the rules.',
 		],
-		action: 'How do I close the gap?',
+		action: 'How can we prevent it?',
 	},
 	{
 		title: 'Check where the edit is saved',
-		paragraphs: ['The only moment the answer cannot change is the moment the database saves the edit.'],
-		lists: [
-			{
-				heading: 'Check ownership in the write',
-				tone: 'good',
-				items: [
-					'PostgreSQL saves the edit only if Ada is still the owner, as part of the same statement: UPDATE listings … WHERE id = mug AND owner = Ada',
-					'If the mug has changed hands, no row matches, nothing is saved, and Ada gets a “forbidden” reply',
-					'The check and the change happen together, so nothing can slip in between',
-				],
-			},
-			{
-				heading: 'The catch',
-				tone: 'bad',
-				items: [
-					'The sender only learns their edit was refused once it reaches the database',
-					'Keep the early check too: it turns away most bad requests cheaply',
-				],
-			},
+		paragraphs: [
+			'PostgreSQL can check the owner as part of the update. Ada’s request then means “withdraw the mug only if Ada still owns this listing.”',
+			'[[When the request arrives]] can turn away a stranger early. [[In the database write]] makes the seller wait for the database but catches ownership changes up to the moment the database saves the edit, called the [[commit]].',
 		],
+		action: 'See the update',
+	},
+	{
+		title: 'Which row can Ada change?',
+		paragraphs: [
+			'Here’s a simplified [[SQL]] statement, an instruction for the database. The app gets the seller ID from Ada’s signed-in account. Both conditions after [[WHERE]] must hold.',
+		],
+		code: {
+			caption: 'Example SQL · Ada’s delayed edit',
+			text: "UPDATE listings\nSET title = 'Withdrawn by Ada'\nWHERE listing_id = 'mug'\n  AND owner_id = 'ada';",
+			takeaway: 'The listing ID matches, but the owner is now Bo. No row matches both conditions, so the database leaves the title alone.',
+		},
 		action: 'Check in the write',
 	},
 ];
@@ -277,7 +327,7 @@ function coachTransfer({ board, metrics }: GuideContext): StoryPage[] | undefine
 	if (writeRule(board) !== 'Listing owner') return anyone.slice(0, 1).map(page => ({
 		...page, title: 'Not quite: anyone can edit anything', action: backToBoard,
 		paragraphs: writeRule(board) === 'Anyone' ? page.paragraphs : [
-			'Ada’s attack worked. Write permission is ' + writeRule(board) + ', which only checks that the editor is signed in, not that they own this listing.',
+			'Ada’s edit went through. With [[Merchants]], any signed-in seller can edit the listing. Ada is still a seller even after the transfer.',
 			'Set Write permission to Listing owner.',
 		],
 	}));
@@ -286,27 +336,28 @@ function coachTransfer({ board, metrics }: GuideContext): StoryPage[] | undefine
 
 export const marketScripts: Readonly<Record<string, GuidedScript>> = {
 	'firewall-rules': {
+		guideInspector: true, explainSuccess: true,
 		opening,
 		lesson: [...opening, rehearsal, ...leaked, ...sideEntrance],
-		complete: 'The market is open and the staff pages stay private. Select Next goal in the result for the merchants’ first support ticket.',
+		complete: 'The catalog is open and payouts stay private. Continue through the result to Bo’s support ticket.',
 		coach: coachEntrance,
 		debrief: ({ board }) => backDoor(board)
-			? 'The side entrance is still there, but Node.js only serves public pages on it, so it is safe. Most teams would still remove it: every extra way in is one more thing to keep right.'
+			? 'Guests could still reach Node.js directly, but the app served only public pages. The catalog loaded on both connections and neither exposed seller earnings.'
 			: appListensPublicOnly(board)
-				? 'Every visitor now comes through NGINX, and Node.js only serves public pages too. Two locks for the price of one setting.'
-				: 'Every visitor now comes through NGINX, so one allowlist protects the whole market.',
+				? 'Guests now go through NGINX. Node.js also limits its public pages, so restoring a direct connection would still leave the payouts page private.'
+				: 'Every guest request now passes through NGINX. It forwards the catalog request and refuses the payouts request, even if a guest knows the exact address.',
 		objectives: [
 			{
 				id: 'look',
 				title: 'Look around',
-				detail: 'Drag to pan and scroll to zoom. Follow the cables out of Public fiber. Notice it has two.',
+				detail: 'Drag to pan and scroll to zoom. Which cable from Public fiber reaches Node.js without passing through NGINX?',
 				done: context => context.looked,
 				cue: { kind: 'look' },
 			},
 			{
 				id: 'rehearse',
-				title: 'Rehearse opening day',
-				detail: 'Select Measure. A guest tries the catalog and the staff payouts page through every way in.',
+				title: 'Measure opening day',
+				detail: 'Select Measure. A guest asks for the catalog and the sellers’ payout report through each connection.',
 				done: measured('Staff requests leaked'),
 				cue: { kind: 'measure' },
 				intro: [rehearsal],
@@ -314,14 +365,14 @@ export const marketScripts: Readonly<Record<string, GuidedScript>> = {
 			{
 				id: 'filter',
 				title: 'Allow only public routes',
-				detail: 'Open NGINX and set Inbound policy to Public routes only.',
+				detail: 'Open NGINX and set Allowed HTTP routes to Public routes only.',
 				done: ({ board }) => filtered(board),
 				cue: { kind: 'inspect', station: gateway, point: 'policy:' + filterKey },
 				intro: leaked,
 			},
 			{
 				id: 'filtered-run',
-				title: 'Rehearse again',
+				title: 'Measure again',
 				detail: 'Select Measure. Check whether any staff request still gets through.',
 				done: context => (context.metrics['Staff requests leaked'] ?? 2) < 2,
 				cue: { kind: 'measure' },
@@ -331,12 +382,12 @@ export const marketScripts: Readonly<Record<string, GuidedScript>> = {
 				title: 'Close the side entrance',
 				detail: 'Open Public fiber and disconnect Public fiber → Node.js, so every visitor comes through NGINX.',
 				done: ({ board }) => !backDoor(board) || appListensPublicOnly(board),
-				cue: { kind: 'inspect', station: fiber, point: 'connections' },
+				cue: { kind: 'inspect', station: fiber, point: 'disconnect:app' },
 				intro: sideEntrance,
 			},
 			{
 				id: 'measure',
-				title: 'Rehearse opening day',
+				title: 'Measure opening day',
 				detail: 'Select Measure. The catalog must load on every way in, and no guest may reach /staff/payouts.',
 				done: context => context.passed,
 				cue: { kind: 'measure' },
@@ -344,16 +395,17 @@ export const marketScripts: Readonly<Record<string, GuidedScript>> = {
 		],
 	},
 	'market-day-policy': {
+		guideInspector: true,
 		opening: appOpening,
 		lesson: [...appOpening, appRehearsal, ...anyone, ...stale],
-		complete: 'Only the current owner can edit a listing, even mid-sale. Security comes back in later levels. Head back to Scenarios for your next job.',
+		complete: 'Only the current owner can edit the listing, even during a handover. Return to Scenarios.',
 		coach: coachTransfer,
-		debrief: () => 'Ada’s attack passed the early check and was refused when PostgreSQL saved it, because by then the mug was Bo’s. Checking in the same step as the write leaves no gap for a well-timed request. Timing attacks are an advanced topic, and later levels explore them further. For now, remember that who may change data is a design decision, just like how fast it loads.',
+		debrief: () => 'PostgreSQL checked who owned the listing as it saved each edit. Bo already owned it, so Ada’s update changed nothing. Guests saw “Moon mug” until Bo renamed it “Blue moon mug”.',
 		objectives: [
 			{
 				id: 'rehearse',
-				title: 'Replay the attack',
-				detail: 'Select Measure to replay Ada’s attack against the market as it is.',
+				title: 'Replay the handover',
+				detail: 'Select Measure. Check what guests see after Ada’s edit and again after Bo’s.',
 				done: measured('Former owner edits saved'),
 				cue: { kind: 'measure' },
 				intro: [appRehearsal],
@@ -369,7 +421,7 @@ export const marketScripts: Readonly<Record<string, GuidedScript>> = {
 			{
 				id: 'owner-run',
 				title: 'Replay again',
-				detail: 'Select Measure. See whether Ada’s attack is refused now.',
+				detail: 'Select Measure. Does the new rule reject Ada’s late edit?',
 				done: ({ measured }) => !!measured && writeRule(measured) === 'Listing owner',
 				cue: { kind: 'measure' },
 			},
@@ -383,8 +435,8 @@ export const marketScripts: Readonly<Record<string, GuidedScript>> = {
 			},
 			{
 				id: 'measure',
-				title: 'Replay the attack',
-				detail: 'Select Measure. Ada’s attack refused, Bo’s edit saved, guests always see the current listing.',
+				title: 'Replay the handover',
+				detail: 'Select Measure. Check that only Bo’s edit is saved and guests see the right title each time.',
 				done: context => context.passed,
 				cue: { kind: 'measure' },
 			},

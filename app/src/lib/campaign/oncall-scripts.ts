@@ -1,337 +1,219 @@
-// On call (Junior): diagnose a slow PostgreSQL before fixing it. Too many connections or too little capacity?
-// Goal 1 teaches the readings and the halving test; goal 2 has both problems at once with light guidance.
-// Written to the quality bar in docs/game/curriculum.md.
-import { coresPerLevel, efficientConnectionsPerLevel } from '../factory/connection-pool';
-import type { Installation, Installed, Tool } from './equipment';
-import type { GuideContext, GuidedScript, StoryPage } from './guided-scripts';
+import type { GuidedScript, StoryPage, ScriptedObjective } from './guided-scripts';
+import type { Installation, Tool } from './equipment';
 
-const backToBoard = 'Back to the board';
-const alertBudget = 50;
-const saleBudget = 70;
-const tools = (board: Installation, tool: Tool) => board.nodes.filter(node => node.tool === tool);
-const pgbouncer = (board: Installation): Installed | undefined => tools(board, 'pool')[0];
-const database = (board: Installation): Installed | undefined => tools(board, 'db')[0];
-/** PgBouncer's server connections, the most that can be busy at PostgreSQL at once. */
-const serverConnections = (board: Installation) => Number(pgbouncer(board)?.settings.connections ?? '20');
-const level = (board: Installation) => database(board)?.level ?? 1;
-const cores = (board: Installation) => coresPerLevel * level(board);
-const efficient = (board: Installation) => efficientConnectionsPerLevel * level(board);
-const tooMany = (board: Installation) => serverConnections(board) > efficient(board);
-const tooFew = (board: Installation) => serverConnections(board) < cores(board);
-const opened = (board: Installation) => (context: GuideContext) => {
-	const db = database(board);
-	return !!db && !!context.inspected?.includes(db.id);
-};
-const metric = (context: GuideContext, name: string) => context.metrics[name] ?? 0;
-const readings = (context: GuideContext) => ({
-	speed: metric(context, 'Database query speed at peak (%)'),
-	coresBusy: metric(context, 'Database cores busy at peak (%)'),
-	asked: metric(context, 'Database asked at peak (/s)'),
-	answered: metric(context, 'Database answered at peak (/s)'),
-	lease: metric(context, 'Installed lease ($/hr)'),
-});
-
-const opening: StoryPage[] = [
+const priceChange: StoryPage[] = [
 	{
-		title: 'Paged at 7:02',
+		title: 'The tent just got cheaper',
 		paragraphs: [
-			'You are on call this week at Pulse Fitness, a gym chain whose members book classes in its app. Being on call means that when something breaks, the alert wakes you up and fixing it is your job.',
-			'Class booking opens at 7 a.m., and members open the schedule all at once. This morning the alert says schedule pages are timing out. Requests go through NGINX to Node.js, which reads classes from PostgreSQL through PgBouncer.',
-			'Nothing is down, but everything waits on PostgreSQL. Before you change anything, you need to know why it is slow.',
+			'Suppose Jo opens a tent page and the app saves a copy in Redis. A merchant then halves the price in PostgreSQL.',
+			'On the Redis panel, [[On edit]] controls how the app handles that cached copy.',
 		],
-		action: 'Why might it be slow?',
+		code: {
+			caption: 'Example prices after an edit',
+			text: 'PostgreSQL: item 42 = $50\nRedis: "item:42" = $100',
+			takeaway: 'Both apps check the same key. What price will Jo see if she refreshes before the old copy expires?',
+		},
+		action: 'Next',
 	},
 	{
-		title: 'Two suspects',
+		title: 'Leave the copy or delete it?',
 		paragraphs: [
-			'A database that falls behind under load usually has one of two problems. They look the same from outside, slow pages, but they need opposite fixes.',
+			'[[Leave copy (write-around)]] updates only PostgreSQL. The merchant avoids extra cache work, but Jo can still see $100 until the copy expires.',
+			'[[Delete copy (invalidate)]] removes the old copy after the database saves $50. The next shopper waits for a fresh lookup, then everyone can share the new price. This is [[cache invalidation]].',
 		],
-		lists: [
-			{
-				heading: 'Too many connections',
-				items: [
-					'Every busy connection is a PostgreSQL process competing for the same CPU. Past a few per core, they get in each other’s way and every query slows down',
-					'Fix: fewer connections at once, for example a smaller PgBouncer pool. Usually free',
-				],
-			},
-			{
-				heading: 'Too little capacity',
-				items: [
-					'Every core is busy running queries at full speed, and there is still more work than it can do',
-					'Fix: more capacity, like a bigger database, a cache or cheaper queries. Usually costs money',
-				],
-			},
-			{
-				heading: 'Why guessing is expensive',
-				tone: 'bad',
-				items: [
-					'A bigger database can hide a connection problem for a while, at a price',
-					'Fewer connections can never fix a database that is out of capacity',
-				],
-			},
+		action: 'Next',
+	},
+	{
+		title: 'What if we update Redis?',
+		paragraphs: [
+			'[[Update copy (write-through)]] saves the price in both places before confirming the edit. Jo gets $50 without a cache miss, but the merchant waits for both writes.',
+			'[[Redis first (write-behind)]] confirms the edit quickly and writes to PostgreSQL later. It needs a cable from Redis to PostgreSQL. Until the write arrives, the merchant can read the old price, and a cache failure can lose the edit.',
 		],
-		action: 'Take a look',
+		action: 'Next',
+	},
+	{
+		title: 'Which cost can Lumen afford?',
+		paragraphs: [
+			'Only two prices change during the rush. Lumen can afford an extra lookup after each edit to avoid serving an old price. Try [[Delete copy (invalidate)]].',
+			'Write-through also works here. Choose it if keeping the next read fast matters more than the extra work during an edit.',
+		],
+		action: 'Back to the board',
 	},
 ];
 
-const rehearsal: StoryPage = {
-	title: 'Reproduce the alert',
-	paragraphs: [
-		'Measure replays this morning: a quiet night, then booking opens at 7 a.m. and members pile in during the first second.',
-		'Afterwards, PostgreSQL keeps its readings from the busiest second, so you can inspect them.',
-	],
-	action: 'Run the rehearsal',
-};
-
-const evidence: StoryPage[] = [
-	{
-		title: 'Reading the evidence',
-		paragraphs: ['PostgreSQL’s inspector now shows Database work. Four numbers tell the two suspects apart.'],
-		lists: [
-			{
-				heading: 'What each reading means',
-				items: [
-					'Busy connections, and how many PostgreSQL runs at full speed: about two per core',
-					'Query speed: how fast queries ran compared with a quiet database',
-					'Cores busy: how much of the CPU was working',
-					'Queries: how many it answered per second, against how many were asked',
-				],
-			},
-			{
-				heading: 'Too many connections looks like',
-				items: ['Busy connections well past the full-speed mark', 'Query speed well below 100%', 'Cores busy, but doing slow work'],
-			},
-			{
-				heading: 'Too little capacity looks like',
-				items: ['Busy connections within the mark', 'Query speed near 100%', 'Every core busy, and still fewer answered than asked'],
-			},
-		],
-		action: 'Open PostgreSQL',
-	},
-];
-
-const experiment: StoryPage[] = [
-	{
-		title: 'Run the experiment',
-		paragraphs: [
-			'The readings point one way, but engineers like to confirm before they commit. There is a quick test that works on almost any database.',
-			'Halve the number of connections that can be busy at once, and run the same load again. If query speed goes up and the database answers at least as many queries, it had too many connections. If it answers fewer, it was already using everything it had, and needs more capacity.',
-		],
-		action: 'Halve the pool',
-	},
-];
-
-const confirmed: StoryPage[] = [
-	{
-		title: 'Too many connections',
-		paragraphs: [
-			'With half the connections, query speed went up and PostgreSQL answered just as many queries. Cutting connections did not cost any throughput, so connections were the problem, not capacity.',
-			'PgBouncer had been allowing 40 busy connections. Someone probably raised it to stop timeouts, and made them worse: the extra connections only queued up inside PostgreSQL, where they slow everyone down.',
-		],
-		action: 'How many is right?',
-	},
-	{
-		title: 'Size the pool',
-		paragraphs: ['PostgreSQL at 2× has 4 cores and runs about 10 busy connections at full speed.'],
-		lists: [
-			{
-				heading: 'Between 4 and 10',
-				tone: 'good',
-				items: [
-					'Every core has work, and the connections do not get in each other’s way',
-					'Extra queries wait a moment in PgBouncer’s line, which clears quickly because every query runs at full speed',
-				],
-			},
-			{
-				heading: 'Too few',
-				tone: 'bad',
-				items: ['Below 4, some cores sit idle while queries wait. Smaller is not always safer'],
-			},
-		],
-		action: 'Size the pool',
-	},
-];
-
-function coachAlert(context: GuideContext): StoryPage[] | undefined {
-	const { board } = context;
-	const r = readings(context);
-	if (r.lease > alertBudget) return [{
-		title: 'Not quite: over budget',
-		paragraphs: [
-			'The bill came to $' + r.lease + '/hr against a $' + alertBudget + '/hr limit.',
-			level(board) > 2
-				? 'A bigger PostgreSQL has more cores and a higher full-speed mark, so it hides the problem, but it costs $12/hr a step. The problem here was connections, and fixing that is free. Set PostgreSQL back to 2× and size PgBouncer instead.'
-				: 'Remove anything this fix does not need.',
-		],
-		action: backToBoard,
-	}];
-	if (tooMany(board)) return [{
-		title: 'Not quite: still too many connections',
-		paragraphs: [
-			'PgBouncer still allows ' + serverConnections(board) + ' busy connections, and PostgreSQL at ' + level(board) + '× runs about ' + efficient(board) + ' at full speed. At the busiest second query speed fell to ' + r.speed + '%.',
-			'Lower Server connections on PgBouncer to between ' + cores(board) + ' and ' + efficient(board) + '.',
-		],
-		action: backToBoard,
-	}];
-	if (tooFew(board)) return [{
-		title: 'Not quite: idle cores',
-		paragraphs: [
-			'PgBouncer only allows ' + serverConnections(board) + ' busy connections, and PostgreSQL has ' + cores(board) + ' cores. Queries ran at full speed, but only ' + r.coresBusy + '% of the CPU was working while members waited.',
-			'Raise Server connections to at least ' + cores(board) + ' so every core has a query to run.',
-		],
-		action: backToBoard,
-	}];
+function change(id: string, tool: Tool, index: number, level: number, title: string, why: string): ScriptedObjective {
+	const station = (board: Installation) => board.nodes.filter((n) => n.tool === tool)[index];
+	return {
+		id,
+		title,
+		detail: 'Set [[Capacity]] to [[' + level + '×]]. ' + why,
+		cue: { kind: 'inspect', station, point: 'policy:$level' },
+		done: (c) => c.passed || !station(c.board) || station(c.board).level === level,
+	};
 }
-
-const saleOpening: StoryPage[] = [
-	{
-		title: 'Saturday sale',
-		paragraphs: [
-			'Two weeks later, Pulse Fitness runs a half-price Saturday sale. A teammate set up a third Node.js for the crowd, using an older config file.',
-			'At 7 a.m. the same alert fires: schedule pages are timing out.',
-			'This time it is up to you. Reproduce it, read PostgreSQL’s evidence, decide what is wrong and fix it. Finance allows $' + saleBudget + '/hr for the whole installation.',
-		],
-		action: 'Take a look',
-	},
-];
-
-const saleRehearsal: StoryPage = {
-	title: 'Reproduce the alert',
-	paragraphs: ['Measure replays the sale morning, with about 160 page views per second and a rush when booking opens.'],
-	action: 'Run the rehearsal',
-};
-
-function coachSale(context: GuideContext): StoryPage[] | undefined {
-	const { board } = context;
-	const r = readings(context);
-	if (tooMany(board)) return [{
-		title: 'Not quite: connections are in each other’s way',
-		paragraphs: [
-			'Query speed fell to ' + r.speed + '% at the busiest second. PgBouncer allows ' + serverConnections(board) + ' busy connections, and PostgreSQL at ' + level(board) + '× runs about ' + efficient(board) + ' at full speed.',
-			level(board) > 2
-				? 'A bigger database raised that mark, but not enough to make up for the extra connections. Size PgBouncer for the database you have.'
-				: 'That is the first problem. Fix it, then look at the readings again.',
-		],
-		action: backToBoard,
-	}];
-	if (tooFew(board)) return [{
-		title: 'Not quite: idle cores',
-		paragraphs: [
-			'Queries ran at full speed, but PgBouncer allows ' + serverConnections(board) + ' busy connections for ' + cores(board) + ' cores, so only ' + r.coresBusy + '% of the CPU worked.',
-			'Raise Server connections to between ' + cores(board) + ' and ' + efficient(board) + '.',
-		],
-		action: backToBoard,
-	}];
-	if (r.lease > saleBudget) return [{
-		title: 'Not quite: over budget',
-		paragraphs: [
-			'The bill came to $' + r.lease + '/hr against a $' + saleBudget + '/hr limit.',
-			'Find the smallest PostgreSQL that keeps up once connections are sized right. Every capacity step costs $12/hr.',
-		],
-		action: backToBoard,
-	}];
-	if (r.speed >= 95 && r.answered < r.asked) return [{
-		title: 'Not quite: every core is busy at full speed',
-		paragraphs: [
-			'The connection fix worked: query speed stayed near 100%. But every core was busy, and PostgreSQL answered ' + r.answered + ' queries a second when ' + r.asked + ' were asked. Fewer connections cannot fix that.',
-			'This is the second problem: too little capacity. Members spread across 3,000 classes, so a cache would rarely have the page. Scale PostgreSQL up, then check that PgBouncer still suits its new size.',
-		],
-		action: backToBoard,
-	}];
-}
-
-export const onCallScripts: Readonly<Record<string, GuidedScript>> = {
-	'oncall-alert': {
+function incident(
+	title: string,
+	scene: string,
+	promise: string,
+	cost: number,
+	explanation: string,
+	steps: ScriptedObjective[],
+	success: string,
+	prices = false,
+	diagnosis?: StoryPage,
+): GuidedScript {
+	const opening: StoryPage[] = [
+		{ title, paragraphs: [scene], action: 'Next' },
+		{
+			title: 'The installed system',
+			paragraphs: [
+				'NGINX routes requests to Node.js. PgBouncer provides ten shared database connections. ' +
+					promise,
+			],
+			action: 'Next',
+		},
+		...(diagnosis ? [diagnosis] : []),
+		{
+			title: 'During all three waves',
+			paragraphs: [
+				'Serve 95% of pages within 200 ms. Both edits must be visible to their authors. Stay within $' +
+					cost +
+					'/hr.' +
+					(prices ? ' No shopper may receive a stale price.' : ''),
+			],
+			action: 'Test the design',
+		},
+	];
+	const intro: StoryPage = { title: 'Where is the work?', paragraphs: [explanation], action: 'Try a change' };
+	steps[0].intro = [intro];
+	return {
 		opening,
-		lesson: [...opening, rehearsal, ...evidence, ...experiment, ...confirmed],
-		complete: 'Booking opens smoothly again, for free. Select Next goal in the result: the Saturday sale is coming.',
-		coach: coachAlert,
-		debrief: ({ board }) => 'PgBouncer now allows ' + serverConnections(board) + ' busy connections, within what PostgreSQL runs at full speed. The fix cost nothing, because the database never lacked capacity, only room to work. A bigger database would also have passed, for $12/hr more.',
+		guideInspector: true,
+		explainSuccess: !!diagnosis,
+		lesson: [...opening, intro, ...(prices ? priceChange : [])],
 		objectives: [
 			{
-				id: 'look',
-				title: 'Look around',
-				detail: 'Drag to pan and scroll to zoom. Follow a schedule request from the Public fiber through NGINX, Node.js and PgBouncer to PostgreSQL.',
-				done: context => context.looked,
-				cue: { kind: 'look' },
-			},
-			{
-				id: 'rehearse',
-				title: 'Reproduce the alert',
-				detail: 'Select Measure to replay this morning’s 7 a.m. rush.',
-				done: context => context.metrics['Database query speed at peak (%)'] !== undefined,
+				id: 'baseline',
+				title: 'Locate the delay',
+				detail: 'Select [[Measure]]. Compare database activity with the waiting requests at each app.',
 				cue: { kind: 'measure' },
-				intro: [rehearsal],
+				done: (c) => !!c.measured || c.passed,
 			},
+			...steps,
 			{
-				id: 'read',
-				title: 'Read the evidence',
-				detail: 'Open PostgreSQL and look at Database work: busy connections, query speed, cores busy and queries answered.',
-				done: context => opened(context.board)(context),
-				cue: { kind: 'inspect', station: database, point: 'readings' },
-				intro: evidence,
-			},
-			{
-				id: 'halve',
-				title: 'Halve the connections',
-				detail: 'Open PgBouncer and set Server connections to 20, half of what it allows now.',
-				done: ({ board }) => serverConnections(board) <= 20,
-				cue: { kind: 'inspect', station: pgbouncer, point: 'policy:connections' },
-				intro: experiment,
-			},
-			{
-				id: 'halve-run',
-				title: 'Run the experiment',
-				detail: 'Select Measure, then compare PostgreSQL’s query speed and queries answered with the first run.',
-				done: ({ measured }) => !!measured && serverConnections(measured) <= 20,
+				id: 'verify',
+				title: 'Test the changes',
+				detail: 'Select [[Measure]] and check every target.',
 				cue: { kind: 'measure' },
-			},
-			{
-				id: 'size',
-				title: 'Size the pool',
-				detail: 'Open PgBouncer and set Server connections to between 4 and 10 for PostgreSQL at 2×.',
-				done: ({ board }) => !tooMany(board) && !tooFew(board),
-				cue: { kind: 'inspect', station: pgbouncer, point: 'policy:connections' },
-				intro: confirmed,
-			},
-			{
-				id: 'measure',
-				title: 'Rehearse 7 a.m.',
-				detail: 'Select Measure. 95% of members need their page within 200 ms, for at most $' + alertBudget + '/hr.',
-				done: context => context.passed,
-				cue: { kind: 'measure' },
+				done: (c) => c.passed,
 			},
 		],
-	},
-	'oncall-sale': {
-		opening: saleOpening,
-		lesson: [...saleOpening, saleRehearsal, ...evidence],
-		complete: 'You found two problems hiding behind one alert and fixed both. Head back to Scenarios for your next job.',
-		coach: coachSale,
-		debrief: ({ board }) => 'Two problems hid behind one alert: PgBouncer let too many connections through, and PostgreSQL at 2× could not keep up with the sale anyway. Fixing the free one first showed the real size of the other. PostgreSQL at ' + level(board) + '× with ' + serverConnections(board) + ' server connections now handles the crowd. On real systems this is the usual order: rule out connections, then check whether the database is still saturated.',
-		objectives: [
+		complete: success,
+		debrief: () => success,
+		finding: ({ metrics, passed }) =>
+			passed
+				? undefined
+				: metrics['Installed lease ($/hr)'] > cost
+					? 'The lease is too high. Which stage has unused capacity?'
+					: prices && metrics['Stale public replies'] > 0
+						? 'Shoppers received ' + metrics['Stale public replies'] + ' outdated prices. Check On edit.'
+						: undefined,
+	};
+}
+export const onCallScripts: Record<string, GuidedScript> = {
+	'oncall-alert': incident(
+		'The early shift at Pulse Fitness',
+		'You’re the engineer on call at Pulse Fitness, a chain of gyms. Members pick a class online before reserving a spot. At 7 a.m. booking opens and Sam can’t get the cycling schedule to load.',
+		'One app faces about 100 page views a second. Instructors are also changing class details and reopening the pages to check their edits.',
+		50,
+		'On the original board Node.js handles about 88 requests per second. Even at peak, PostgreSQL uses only 73% of its processing capacity. Buying more database capacity leaves the app queue untouched. Another app can share traffic but needs routing. Scaling the existing app costs the same here.',
+		[change('app', 'app', 0, 2, 'Give the app room', 'Clear the queue before the next reminder.')],
+		'Sam can open the schedule in time to choose a class. The app had been holding work back. A busier database can be a good sign when pages also get faster.',
+		false,
+		{
+			title: 'Is the database keeping up?',
+			paragraphs: ['Each database [[core]] can process a query. If pages are slow while cores have spare time, check whether the app is holding up requests before they reach storage.'],
+			example: {
+				headers: ['Example symptom', 'Where to look'],
+				rows: [['App queue grows, cores idle', 'Node.js'], ['Queries pile up, cores busy', 'PostgreSQL']],
+				decision: 'A service that cannot keep up with arriving work has reached [[saturation]]. Compare the app queue with [[Database cores busy at peak]].',
+			},
+			action: 'Next',
+		},
+	),
+	'oncall-sale': incident(
+		'Saturday at Pulse Fitness',
+		'You’re on call at Pulse Fitness for a half-price Saturday sale. More gym members are browsing classes. Sam’s cycling schedule is slow again, even after the team expanded from one app to three.',
+		'All three apps send queries to the same PostgreSQL server. Expect about 160 reads per second across 3,000 classes while instructors edit the schedule.',
+		70,
+		'Compare queries asked and answered. Four busy cores handle about 120 queries per second here. More apps can feed that queue faster. Extra database cores cost $12/hr but can drain it.',
+		[change('database', 'db', 0, 3, 'Test more database capacity', 'Compare the six-core service with the first run.')],
+		'Sam’s schedule loaded promptly. The extra apps could send work faster than four database cores could finish it. More database throughput let the queue drain between bursts.',
+		false,
+		{
+			title: 'A spike or a growing queue?',
+			paragraphs: ['[[Throughput]] is how much work finishes each second. Compare how many queries PostgreSQL receives and answers. A short burst can exceed capacity if the queue drains afterward.'],
+			code: {
+				caption: 'Example · one second with no drops',
+				text: 'queries received = 160\nqueries finished = 120\nextra unfinished = 160 - 120 = 40',
+				takeaway: 'If that gap persists, even requests from an idle app have to wait. Compare [[Database asked at peak]] with [[Database answered at peak]] and check the page deadline.',
+			},
+			action: 'Next',
+		},
+
+	),
+	'wide-surge': { ...incident(
+		'Midnight at Lumen Outfitters',
+		'You run the online shop at Lumen Outfitters. Jo has her eye on a tent for a camping trip. At midnight the entire catalog goes on sale. Three waves of notifications will bring shoppers to 6,000 different product pages.',
+		'Both apps check Redis first. A shopper looking at hiking boots can’t reuse Jo’s tent page. How much work will reach PostgreSQL?',
+		65,
+		'[[Locality]] describes how often requests return to the same data. With little reuse, nearly every page still needs PostgreSQL. Shift spare app capacity to storage. Raising the database alone costs $68/hr in total.',
+		[
+			change('one', 'app', 0, 1, 'Trim the first app', 'Leave funds for database work.'),
+			change('two', 'app', 1, 1, 'Trim the second app', 'Two small apps can share this crowd.'),
+			change(
+				'db',
+				'db',
+				0,
+				2,
+				'Expand the database',
+				'The catalog has too many different pages for Redis to absorb the rush.',
+			),
+		],
+		'Shoppers could browse on time. They rarely revisited the same products, so PostgreSQL still had to answer most lookups. The extra database capacity kept that queue moving.',
+	), explainSuccess: true },
+	doorbusters: incident(
+		'Twelve deals at Lumen',
+		'The midnight sale at Lumen Outfitters brought shoppers to 6,000 pages. This morning the shop promotes just twelve deals, including Jo’s tent. Merchants are still marking prices down as shoppers open the links.',
+		'The two smaller apps and larger database handled midnight. Now the two apps face about 200 requests per second, all sharing one Redis cache. Can Jo trust the price she sees?',
+		70,
+		'Redis absorbs repeated lookups, but every reply still crosses an app. Compare the quieter database with the busy apps. Spending on database cores alone leaves that queue in place.',
+		[
+			change('one', 'app', 0, 2, 'Expand the first app', 'Give it room for more hits.'),
+			change('two', 'app', 1, 2, 'Balance the pair', 'Both apps receive traffic.'),
 			{
-				id: 'rehearse',
-				title: 'Reproduce the alert',
-				detail: 'Select Measure to replay the sale morning.',
-				done: context => context.metrics['Database query speed at peak (%)'] !== undefined,
+				id: 'check-prices',
+				title: 'Check Jo’s price',
+				detail: 'Select [[Measure]] before changing Redis. Compare on-time pages with [[Stale public replies]]. Can a page be fast and wrong?',
 				cue: { kind: 'measure' },
-				intro: [saleRehearsal],
+				done: (c) => c.passed || (c.measured?.nodes.filter(n => n.tool === 'app' && n.level === 2).length ?? 0) >= 2,
 			},
 			{
-				id: 'read',
-				title: 'Read the evidence',
-				detail: 'Open PostgreSQL and read Database work. Which suspect does it point to?',
-				done: context => opened(context.board)(context),
-				cue: { kind: 'inspect', station: database, point: 'readings' },
-			},
-			{
-				id: 'measure',
-				title: 'Fix it and rehearse',
-				detail: 'Change what the evidence points to, then Measure. Read the evidence again after each run. Stay within $' + saleBudget + '/hr.',
-				done: context => context.passed,
-				cue: { kind: 'measure' },
+				id: 'price',
+				title: 'Protect the new price',
+				intro: priceChange,
+				detail: 'Try [[Delete copy (invalidate)]] under [[On edit]]. The next reader will fetch the correction.',
+				cue: { kind: 'inspect', station: (b) => b.nodes.find((n) => n.tool === 'cache'), point: 'policy:writes' },
+				done: (c) =>
+					c.passed ||
+					c.board.nodes.some(
+						(n) =>
+							n.tool === 'cache' &&
+							['Delete copy (invalidate)', 'Update copy (write-through)'].includes(n.settings.writes),
+					),
 			},
 		],
-	},
+		'Jo gets the new price. The popular pages save database work without hiding the sale.',
+		true,
+	),
 };

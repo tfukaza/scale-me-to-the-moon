@@ -1,5 +1,6 @@
+import { solve } from './lab-solutions';
 import { describe, expect, it } from 'vitest';
-import { chapters } from '../chapters';
+import { chapters, chapterLocation } from '../chapters';
 import { attach, install, installSqlite, type Installation } from '../equipment';
 import { currentObjectiveIndex, guidedScripts, type GuideContext } from '../guided-scripts';
 import { starterInstallation } from '../workshop-design';
@@ -21,7 +22,8 @@ describe('guestbook guided script', () => {
 	it('walks the starter board through each objective in order', () => {
 		const board = starterInstallation(guestbook, 'embedded-store');
 		expect(current({ board, looked: false, passed: false, metrics: {} })).toBe('look');
-		expect(current({ board, looked: true, passed: false, metrics: {} })).toBe('add-sqlite');
+		expect(current({ board, looked: true, passed: false, metrics: {} })).toBe('baseline');
+		expect(current({ board, looked: true, passed: false, measured: board, metrics: {} })).toBe('add-sqlite');
 		installSqlite(app(board));
 		expect(current({ board, looked: true, passed: false, metrics: {} })).toBe('bind-sqlite');
 		app(board).settings.destination = 'Embedded SQLite';
@@ -34,7 +36,8 @@ describe('guestbook guided script', () => {
 	it('does not count the binding until a SQLite file exists', () => {
 		const board = starterInstallation(guestbook, 'embedded-store');
 		app(board).settings.destination = 'Embedded SQLite';
-		expect(current({ board, looked: true, passed: false, metrics: {} })).toBe('add-sqlite');
+		expect(current({ board, looked: true, passed: false, metrics: {} })).toBe('baseline');
+		expect(current({ board, looked: true, passed: false, measured: board, metrics: {} })).toBe('add-sqlite');
 		installSqlite(app(board));
 		expect(current({ board, looked: true, passed: false, metrics: {} })).toBe('remove-postgres');
 	});
@@ -76,10 +79,11 @@ describe('catalog guided scripts', () => {
 
 	it('routes every query through PgBouncer before tuning it', () => {
 		const board = starterInstallation(catalog, 'connection-pool');
-		const at = (metrics: Record<string, number> = {}, passed = false) => step('connection-pool', { board, looked: true, passed, metrics });
+		const at = (metrics: Record<string, number> = {}, passed = false) => step('connection-pool', { board, looked: true, passed, metrics, measured: Object.keys(metrics).length ? structuredClone(board) : undefined });
 		const app = board.nodes.find(node => node.tool === 'app')!;
 		const db = board.nodes.find(node => node.kind === 'primary')!;
-		expect(at()).toBe('add-pool');
+		expect(at()).toBe('baseline');
+		expect(at({'Timely reads (%)':2})).toBe('add-pool');
 		const pool = install(board, 'pool', 400, 300);
 		expect(at()).toBe('app-to-pool');
 		attach(board, app, pool);
@@ -141,79 +145,39 @@ describe('catalog guided scripts', () => {
 		const board = starterInstallation(catalog, 'primary-capacity');
 		const debrief = guidedScripts['primary-capacity'].debrief!;
 		const context = (metrics: Record<string, number>) => ({ board, looked: true, passed: true, metrics });
-		expect(debrief(context({ 'Installed lease ($/hr)': 40 }))).toBeUndefined();
+		expect(debrief(context({ 'Installed lease ($/hr)': 40 }))).toContain('both merchants saw their edits');
 		attach(board, board.nodes.find(node => node.tool === 'app')!, install(board, 'cache', 300, 300));
 		expect(debrief(context({ 'Installed lease ($/hr)': 45 }))).toContain('removing Redis would save $5/hr');
 	});
 });
 
-describe('Midnight Drop guided scripts', () => {
-	const chapter = chapters.find(c => c.id === 'midnight-drop')!;
-	const apps = (board: Installation) => board.nodes.filter(node => node.tool === 'app');
-	const db = (board: Installation) => board.nodes.find(node => node.tool === 'db')!;
-	function pool(board: Installation, connections?: string) {
-		const bouncer = install(board, 'pool', 664, 370);
-		if (connections) bouncer.settings.connections = connections;
-		for (const node of apps(board)) {
-			board.links = board.links.filter(([from, to]) => from !== node.id || to !== db(board).id);
-			attach(board, node, bouncer);
+describe('Junior capacity decisions', () => {
+	it.each(['wide-surge','doorbusters','oncall-alert','oncall-sale'])('%s provides pooling and coaches the actual bottleneck', id => {
+		const board = starterInstallation(chapterLocation(id)!.chapter,id);
+		const script = guidedScripts[id];
+		expect(board.nodes.find(n=>n.tool==='pool')?.settings.connections).toBe('10');
+		const run = () => measure(installedMission(id,board),{},7143);
+		const first = run();
+		expect(first.passed).toBe(false);
+		expect(currentObjectiveIndex(script,{...first,board,looked:true,measured:structuredClone(board)})).toBe(1);
+		solve(id,board);
+		const result = run();
+		expect(result.passed).toBe(true);
+		expect(currentObjectiveIndex(script,{...result,board,looked:true,measured:structuredClone(board)})).toBe(-1);
+		if(id==='doorbusters'){
+			const cache=board.nodes.find(n=>n.tool==='cache')!;
+			delete cache.settings.writes;
+			const afterScaling = run();
+			expect(afterScaling.metrics['Stale public replies']).toBeGreaterThan(0);
+			expect(afterScaling.passed).toBe(false);
+			const next = (measured: Installation) => script.objectives[currentObjectiveIndex(script, {
+				...afterScaling, board, looked: true, measured,
+			})].id;
+			expect(next(starterInstallation(chapterLocation(id)!.chapter, id))).toBe('check-prices');
+			expect(next(structuredClone(board))).toBe('price');
+			cache.settings.writes='Update copy (write-through)';
+			expect(run().passed).toBe(true);
 		}
-		attach(board, bouncer, db(board));
-	}
-	function redis(board: Installation) {
-		const cache = install(board, 'cache', 300, 400);
-		for (const node of apps(board)) attach(board, node, cache);
-	}
-	function rehearse(id: string, board: Installation): GuideContext {
-		const result = measure(installedMission(id, board), {}, 7143);
-		return { board, looked: true, passed: result.passed, metrics: result.metrics };
-	}
-	const titles = (id: string, board: Installation) => guidedScripts[id].coach?.(rehearse(id, board))?.map(page => page.title);
-
-	it('routes both apps through PgBouncer before the final rehearsal', () => {
-		const midnight = guidedScripts['wide-surge'];
-		const at = (context: GuideContext) => midnight.objectives[currentObjectiveIndex(midnight, context)]?.id ?? 'complete';
-		const board = starterInstallation(chapter, 'wide-surge');
-		const context = { board, looked: true, passed: false, metrics: { 'Timely reads (%)': 3 } };
-		expect(at(context)).toBe('add-pool');
-		const bouncer = install(board, 'pool', 664, 370);
-		attach(board, bouncer, db(board));
-		expect(at(context)).toBe('apps-to-pool');
-		for (const node of apps(board)) attach(board, node, bouncer);
-		expect(at(context)).toBe('retire-direct');
-		board.links = board.links.filter(([from, to]) => !(to === db(board).id && apps(board).some(node => node.id === from)));
-		expect(at(context)).toBe('measure');
-	});
-
-	it('explains each wrong turn on the midnight board', () => {
-		expect(titles('wide-surge', starterInstallation(chapter, 'wide-surge'))).toEqual(['Not quite: PostgreSQL refused 1123 connections']);
-		const raised = starterInstallation(chapter, 'wide-surge');
-		db(raised).settings.maxConnections = '200';
-		expect(titles('wide-surge', raised)).toEqual(['Not quite: no refusals, still slow']);
-		const cached = starterInstallation(chapter, 'wide-surge');
-		redis(cached);
-		expect(titles('wide-surge', cached)).toEqual(['Not quite: Redis rarely had the page']);
-		const defaults = starterInstallation(chapter, 'wide-surge');
-		pool(defaults);
-		expect(titles('wide-surge', defaults)).toEqual(['Not quite: PgBouncer let too many through']);
-		const bigger = starterInstallation(chapter, 'wide-surge');
-		db(bigger).level = 3;
-		expect(titles('wide-surge', bigger)).toEqual(['Not quite: over budget']);
-		const sized = starterInstallation(chapter, 'wide-surge');
-		pool(sized, '10');
-		const passed = rehearse('wide-surge', sized);
-		expect(passed.passed).toBe(true);
-		expect(guidedScripts['wide-surge'].debrief?.(passed)).toContain('never had more than 10 connections');
-	});
-
-	it('sends the doorbuster rush to Redis once PgBouncer runs out of room', () => {
-		const starter = starterInstallation(chapter, 'doorbusters');
-		expect(titles('doorbusters', starter)).toEqual(['Not quite: PgBouncer’s line is too long']);
-		const cached = starterInstallation(chapter, 'doorbusters');
-		redis(cached);
-		const passed = rehearse('doorbusters', cached);
-		expect(passed.passed).toBe(true);
-		expect(guidedScripts.doorbusters.debrief?.(passed)).toContain('Real sites usually run both');
 	});
 });
 
@@ -231,54 +195,41 @@ describe('festival poster guided scripts', () => {
 	};
 
 	it('builds Cloudflare in front of the origin, then purges for the printed tickets', () => {
-		const board = starterInstallation(chapter, 'edge-ticket');
+		const board = starterInstallation(chapter, 'edge-opening');
 		expect(board.nodes.map(node => node.tool).sort()).toEqual(['app', 'fiber']);
-		expect(at('edge-ticket', { board, looked: false, passed: false, metrics: {} })).toBe('look');
-		const first = rehearse('edge-ticket', board);
+		expect(at('edge-opening', { board, looked: false, passed: false, metrics: {} })).toBe('look');
+		const first = rehearse('edge-opening', board);
 		expect(first.passed).toBe(false);
 		expect(first.metrics['Fast replies within 100 ms']).toBe(0);
-		expect(at('edge-ticket', first)).toBe('add-cdn');
+		expect(at('edge-opening', first)).toBe('add-cdn');
 		const cdn = install(board, 'cdn', 296, 370);
-		expect(at('edge-ticket', rehearse('edge-ticket', board))).toBe('fiber-to-cdn');
+		expect(at('edge-opening', rehearse('edge-opening', board))).toBe('fiber-to-cdn');
 		attach(board, find(board, 'fiber'), cdn);
-		expect(at('edge-ticket', first)).toBe('cdn-to-app');
+		expect(at('edge-opening', first)).toBe('cdn-to-app');
 		attach(board, cdn, find(board, 'app'));
 		// A pass-through Cloudflare still reaches the origin, so the run measures instead of failing to route.
-		const passThrough = rehearse('edge-ticket', board);
-		expect(at('edge-ticket', passThrough)).toBe('cache-on');
-		expect(guidedScripts['edge-ticket'].coach!(passThrough)?.[0].title).toContain('still goes to Node.js');
+		const passThrough = rehearse('edge-opening', board);
+		expect(at('edge-opening', passThrough)).toBe('cache-on');
+		expect(guidedScripts['edge-opening'].coach!(passThrough)?.[0].title).toContain('Check the route');
 		cdn.settings[assets] = 'CDN';
-		expect(at('edge-ticket', passThrough)).toBe('retire-direct');
+		expect(at('edge-opening', passThrough)).toBe('retire-direct');
 		board.links = board.links.filter(([from, to]) => from !== find(board, 'fiber').id || to !== find(board, 'app').id);
-		const cached = rehearse('edge-ticket', board);
-		expect(cached.passed).toBe(false);
-		expect(at('edge-ticket', cached)).toBe('purge');
-		expect(guidedScripts['edge-ticket'].coach!(cached)?.[0].title).toContain('old poster lingered');
-		cdn.settings[assets] = 'CDN + versioned URLs';
-		expect(guidedScripts['edge-ticket'].coach!(rehearse('edge-ticket', board))?.[0].title).toContain('poster-v1');
-		cdn.settings[assets] = 'CDN + invalidate';
-		const purged = rehearse('edge-ticket', board);
-		expect(purged.passed).toBe(true);
-		expect(at('edge-ticket', purged)).toBe('complete');
-		expect(guidedScripts['edge-ticket'].debrief!(purged)).toContain('from a nearby copy');
-	});
-
-	it('switches the app to versioned URLs when the purge is a second too slow', () => {
-		const board = starterInstallation(chapter, 'edge-ticket');
-		const cdn = install(board, 'cdn', 296, 370);
-		attach(board, find(board, 'fiber'), cdn);
-		attach(board, cdn, find(board, 'app'));
-		board.links = board.links.filter(([from, to]) => from !== find(board, 'fiber').id || to !== find(board, 'app').id);
-		cdn.settings[assets] = 'CDN + invalidate';
-		expect(at('edge-cdn', { board, looked: true, passed: false, metrics: {} })).toBe('rehearse');
-		const purge = rehearse('edge-cdn', board);
-		expect(purge.passed).toBe(false);
-		expect(at('edge-cdn', purge)).toBe('version');
-		expect(guidedScripts['edge-cdn'].coach!(purge)?.[0].title).toBe('Not quite: one second too early');
-		cdn.settings[assets] = 'CDN + versioned URLs';
-		const versioned = rehearse('edge-cdn', board);
-		expect(versioned.passed).toBe(true);
-		expect(at('edge-cdn', versioned)).toBe('complete');
+		const cached = rehearse('edge-opening', board);
+		expect(cached.passed).toBe(true);
+		expect(at('edge-opening', cached)).toBe('complete');
+		const publish = recipeControl('edge-ticket', 'publish');
+		const app = find(board, 'app');
+		expect(at('edge-ticket', rehearse('edge-ticket', board))).toBe('publish');
+		app.settings[publish] = 'Publish versioned files';
+		expect(rehearse('edge-ticket', board).passed).toBe(false);
+		app.settings[publish] = 'Overwrite and purge';
+		expect(at('edge-ticket', rehearse('edge-ticket', board))).toBe('complete');
+		const gallery = rehearse('edge-cdn', board);
+		expect(gallery.passed).toBe(false);
+		expect(at('edge-cdn', gallery)).toBe('publish');
+		app.settings[publish] = 'Publish versioned files';
+		expect(at('edge-cdn', rehearse('edge-cdn', board))).toBe('complete');
+		expect(cdn.settings[assets]).toBe('CDN');
 	});
 });
 
@@ -309,29 +260,14 @@ describe('dispatch desk guided scripts', () => {
 		const strict = rehearse('priority-fairness', board);
 		expect(strict.passed).toBe(false);
 		expect(at('priority-fairness', strict)).toBe('weighted');
-		expect(coachTitle('priority-fairness', strict)).toBe('Not quite: routine parcels starved');
+		expect(coachTitle('priority-fairness', strict)).toBe('Not quite: the second truck is short');
 		queue(board).settings.discipline = 'Weighted 2:1';
 		const weighted = rehearse('priority-fairness', board);
 		expect(weighted.passed).toBe(true);
 		expect(at('priority-fairness', weighted)).toBe('complete');
 	});
 
-	it('serializes every job, sees it run late, then orders by key', () => {
-		const board = starterInstallation(chapter, 'keyed-order');
-		const parallel = rehearse('keyed-order', board);
-		expect(parallel.metrics['Premature shipments']).toBe(3);
-		expect(at('keyed-order', parallel)).toBe('serial');
-		expect(coachTitle('keyed-order', parallel)).toBe('Not quite: 3 shipped before reserved');
-		queue(board).settings.ordering = 'One at a time';
-		const serial = rehearse('keyed-order', board);
-		expect(serial.passed).toBe(false);
-		expect(at('keyed-order', serial)).toBe('per-key');
-		expect(coachTitle('keyed-order', serial)).toBe('Not quite: safe, but slow');
-		queue(board).settings.ordering = 'FIFO per key';
-		const keyed = rehearse('keyed-order', board);
-		expect(keyed.passed).toBe(true);
-		expect(at('keyed-order', keyed)).toBe('complete');
-	});
+
 });
 
 describe('public market guided scripts', () => {
@@ -460,81 +396,6 @@ describe('app outages guided scripts', () => {
 		tool(board, 'db')[0].level = 3;
 		for (const app of tool(board, 'app')) app.level = 2;
 		expect(coachTitle('survivor-capacity', rehearse('survivor-capacity', board))).toBe('Not quite: over budget');
-	});
-});
-
-describe('on call guided scripts', () => {
-	const chapter = chapters.find(c => c.id === 'on-call')!;
-	function rehearse(id: string, board: Installation, inspected: string[] = []): GuideContext {
-		const result = measure(installedMission(id, board), {}, 7143);
-		return { board, looked: true, passed: result.passed, metrics: result.metrics, measured: structuredClone(board), inspected };
-	}
-	const at = (id: string, context: GuideContext) => {
-		const s = guidedScripts[id];
-		return s.objectives[currentObjectiveIndex(s, context)]?.id ?? 'complete';
-	};
-	const coachTitle = (id: string, context: GuideContext) => guidedScripts[id].coach!(context)?.[0].title;
-	const pool = (board: Installation) => board.nodes.find(node => node.tool === 'pool')!;
-	const db = (board: Installation) => board.nodes.find(node => node.tool === 'db')!;
-	const setup = (id: string, connections: string, level: number) => {
-		const board = starterInstallation(chapter, id);
-		pool(board).settings.connections = connections;
-		db(board).level = level;
-		return board;
-	};
-
-	it('keeps a separate starter board for each goal', () => {
-		expect(chapter.separateBoards).toBe(true);
-		expect(starterInstallation(chapter, 'oncall-alert').nodes.filter(node => node.tool === 'app')).toHaveLength(2);
-		expect(starterInstallation(chapter, 'oncall-sale').nodes.filter(node => node.tool === 'app')).toHaveLength(3);
-	});
-
-	it('walks the 7 a.m. alert from evidence to the halving test to a sized pool', () => {
-		const board = starterInstallation(chapter, 'oncall-alert');
-		expect(pool(board).settings.connections).toBe('40');
-		expect(at('oncall-alert', { board, looked: true, passed: false, metrics: {} })).toBe('rehearse');
-		const first = rehearse('oncall-alert', board);
-		expect(first.passed).toBe(false);
-		// Too many connections: slow queries on busy cores.
-		expect(first.metrics['Database query speed at peak (%)']).toBeLessThan(50);
-		expect(first.metrics['Database cores busy at peak (%)']).toBe(100);
-		expect(at('oncall-alert', first)).toBe('read');
-		expect(at('oncall-alert', { ...first, inspected: [db(board).id] })).toBe('halve');
-		pool(board).settings.connections = '20';
-		const halved = rehearse('oncall-alert', board, [db(board).id]);
-		expect(halved.metrics['Database query speed at peak (%)']).toBeGreaterThan(first.metrics['Database query speed at peak (%)']);
-		expect(halved.metrics['Database answered at peak (/s)']).toBeGreaterThanOrEqual(first.metrics['Database answered at peak (/s)']);
-		expect(at('oncall-alert', halved)).toBe('size');
-		expect(coachTitle('oncall-alert', halved)).toBe('Not quite: still too many connections');
-		pool(board).settings.connections = '10';
-		const done = rehearse('oncall-alert', board, [db(board).id]);
-		expect(done.passed).toBe(true);
-		expect(at('oncall-alert', done)).toBe('complete');
-	});
-
-	it('coaches each wrong turn on the 7 a.m. alert', () => {
-		expect(coachTitle('oncall-alert', rehearse('oncall-alert', setup('oncall-alert', '3', 2)))).toBe('Not quite: idle cores');
-		expect(rehearse('oncall-alert', setup('oncall-alert', '40', 3)).passed).toBe(false);
-		expect(coachTitle('oncall-alert', rehearse('oncall-alert', setup('oncall-alert', '40', 3)))).toBe('Not quite: over budget');
-		expect(rehearse('oncall-alert', setup('oncall-alert', '4', 2)).passed).toBe(true);
-	});
-
-	it('needs both fixes for the Saturday sale, and coaches each half', () => {
-		const start = rehearse('oncall-sale', setup('oncall-sale', '40', 2));
-		expect(at('oncall-sale', start)).toBe('read');
-		expect(coachTitle('oncall-sale', start)).toBe('Not quite: connections are in each other’s way');
-		// Connections fixed, capacity still short: full speed, every core busy, fewer answered than asked.
-		const sized = rehearse('oncall-sale', setup('oncall-sale', '10', 2));
-		expect(sized.passed).toBe(false);
-		expect(sized.metrics['Database query speed at peak (%)']).toBe(100);
-		expect(sized.metrics['Database answered at peak (/s)']).toBeLessThan(sized.metrics['Database asked at peak (/s)']);
-		expect(coachTitle('oncall-sale', sized)).toBe('Not quite: every core is busy at full speed');
-		expect(coachTitle('oncall-sale', rehearse('oncall-sale', setup('oncall-sale', '40', 3)))).toBe('Not quite: connections are in each other’s way');
-		expect(coachTitle('oncall-sale', rehearse('oncall-sale', setup('oncall-sale', '5', 3)))).toBe('Not quite: idle cores');
-		expect(coachTitle('oncall-sale', rehearse('oncall-sale', setup('oncall-sale', '15', 4)))).toBe('Not quite: over budget');
-		const fixed = rehearse('oncall-sale', setup('oncall-sale', '10', 3), [db(setup('oncall-sale', '10', 3)).id]);
-		expect(fixed).toMatchObject({ passed: true, metrics: { 'Installed lease ($/hr)': 67 } });
-		expect(at('oncall-sale', fixed)).toBe('complete');
 	});
 });
 

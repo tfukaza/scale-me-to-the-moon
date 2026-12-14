@@ -116,6 +116,7 @@ class BlogSchemaTrial {
 	private copiesPending = 0;
 	private slowPublishCount = 0;
 	private indexWrites = 0;
+	readonly planned;
 
 	constructor(private readonly design: BlogDesign, private readonly workload: BlogWorkProfile) {
 		this.engine = new Engine<BlogEvent>({
@@ -127,6 +128,14 @@ class BlogSchemaTrial {
 		this.finishes = new Wakes(at => this.engine.schedule(at, { kind: 'done' }, 'boundary'));
 		this.database.add('database', [this.queue]);
 		const { demand, rename } = workload;
+		const publishAt = 600;
+		this.planned = [
+			{ at: demand.readerTime(0) / 1000, label: 'Readers arrive' },
+			{ at: publishAt / 1000, label: demand.publishes > 1 ? 'Archive import' : 'New article' },
+			{ at: demand.verifyAt / 1000, label: 'Editor checks article' },
+		];
+		if (rename) this.planned.push({ at: rename.at / 1000, label: 'Byline correction' });
+		this.planned.sort((a, b) => a.at - b.at);
 		for (let id = 1; id <= demand.openingPosts; id++) {
 			const author = demand.authorForPost(id);
 			this.insert({ id, author, title: 'Post ' + id, publishedAt: id - demand.openingPosts - 1 }, this.profiles.get(author)!);
@@ -137,9 +146,9 @@ class BlogSchemaTrial {
 			this.engine.schedule(demand.readerTime(i), i % demand.authorPageEvery === demand.authorPageEvery - 1 ? { kind: 'author', author }
 				: { kind: 'post', id: rename && i % 2 === 0 ? rename.post : id });
 		}
-		this.engine.schedule(600, { kind: 'publish', post: publishedPost });
+		this.engine.schedule(publishAt, { kind: 'publish', post: publishedPost });
 		for (let i = 1; i < demand.publishes; i++) {
-			const at = 600 + i;
+			const at = publishAt + i;
 			const post = { id: publishedPost.id + i, author: 1 + i % 3, title: 'Imported post ' + i };
 			this.engine.schedule(at, { kind: 'publish', post });
 		}

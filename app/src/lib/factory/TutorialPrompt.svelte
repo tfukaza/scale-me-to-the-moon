@@ -1,4 +1,5 @@
 <script lang="ts">
+	import LessonText from '../ui/LessonText.svelte';
 	import { tick } from 'svelte';
 	import type { TutorialAction, TutorialMessage } from './tutorial-prompts';
 	let { message, act, scope, inline = false, reveal = false, anchored = false }: {
@@ -145,7 +146,7 @@
 <div class="prompt" class:inline class:floating bind:this={bubble} hidden>
 	<div id={promptId} role="status" aria-live="polite">
 		<strong class="caption">Next step</strong>
-		{message.text}
+		<LessonText text={message.text} />
 		{#if destinationAway} Pan the floor to bring the destination into view first.{/if}
 	</div>
 	{#if message.comparison}
@@ -179,13 +180,13 @@
 		max-width: min(290px, calc(100vw - 20px));
 		padding: 9px 12px;
 		background: var(--lunar-inset);
-		border: 1px solid #e7ba88;
-		color: #fff0d7;
+		border: 1px solid var(--lunar-sand);
+		color: var(--lunar-light);
 		font: 14px/1.35 var(--lunar-pixel);
 		pointer-events: none;
 	}
 	table { width: 100%; margin-top: 7px; border-collapse: collapse; font-size: 12px; }
-	th, td { padding: 3px 0; border-bottom: 1px solid #ffffff26; }
+	th, td { padding: 3px 0; border-bottom: 1px solid var(--lunar-track); }
 	th { font-weight: 500; }
 	th:first-child { text-align: left; }
 	th:not(:first-child), td { padding-left: 8px; text-align: right; white-space: nowrap; }
@@ -197,13 +198,13 @@
 		position: absolute;
 		top: 100%;
 		left: calc(var(--tip) - 6px);
-		width:12px; height:6px; background:#e7ba88;
+		width:12px; height:6px; background:var(--lunar-sand);
 		clip-path:polygon(0 0,100% 0,100% 2px,10px 2px,10px 4px,8px 4px,8px 100%,4px 100%,4px 4px,2px 4px,2px 2px,0 2px);
 	}
-	.prompt.inline { position:static; width:auto; max-width:none; margin:8px 0; border-color:#8c785f; }
+	.prompt.inline { position:static; width:auto; max-width:none; margin:8px 0; border-color:var(--lunar-rim); }
 	.caption { display:block; margin-bottom: 4px; color: var(--lunar-sand); }
 	.prompt.inline::after, .prompt.floating::after { content:none; }
 	.prompt:global(.below)::after { top:auto; bottom:100%; transform:scaleY(-1); }
 	:global(body:has(dialog[open])) .prompt:not(.inline):not(:global(dialog *)) { display: none; }
-	:global(.lesson-target:not(.machine):not(.tile-target)) { outline: 2px solid #f4c38a; outline-offset: 1px; }
+	:global(.lesson-target:not(.machine):not(.tile-target)) { outline: 2px solid var(--lunar-sand); outline-offset: 1px; }
 </style>

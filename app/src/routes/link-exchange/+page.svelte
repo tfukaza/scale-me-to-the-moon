@@ -115,7 +115,7 @@
 	}
 	function finishWave(log?: RunLog) {
 		const result = { log, ...sim.scorecard(), summary: { goals: exchangeGoals(sim) } };
-		finishedCard = finishRun(result) ?? result;
+		finishedCard = finishRun(result, result.passed && sim.wave < exchangeWaves.length - 1 ? 'goal' : undefined) ?? result;
 		hasHistory = true;
 		running = false;
 		open('result');

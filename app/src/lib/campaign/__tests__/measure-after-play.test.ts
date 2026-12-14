@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { chapterOffers, scenarioById } from '../../factory/scenario-menu';
+import { forecastSurgeStart, rate } from '../../factory/workload';
 import { allChapterGoals } from '../installed-profiles';
 import { isLabWorkload } from '../lab-profiles';
 import { campaignFrames } from '../measure';
@@ -69,6 +71,34 @@ describe('a measurement after live play', () => {
 			expect(index).toBeGreaterThan(0);
 		}, 300_000);
 	}
+
+	it.each(['wide-surge', 'doorbusters', 'oncall-alert', 'oncall-sale'])('previews real events and updates live targets during %s', id => {
+		const chapter = allChapterGoals.find(entry => entry.workloads.includes(id))!;
+		const board = starterInstallation(chapter, id);
+		solve(id, board);
+		const contract = installedMission(id, board);
+		const run = contract.start({}, 7143);
+		const recorder = new RunRecorder(7143, id);
+		const frames = campaignFrames(contract, run);
+		const first = frames.next().value!;
+		expect(first.planned?.map(event => event.at)).toEqual([5, 10.04, 16, 25.04, 27]);
+		recorder.record(first);
+		expect(recorder.log.cases[0].events.every(event => event.at <= first.elapsed)).toBe(true);
+		const offer = scenarioById.get(id)?.offer ?? chapterOffers[id];
+		for (const event of first.planned!.filter(e => e.label === 'Traffic burst')) {
+			const offset = event.at - forecastSurgeStart;
+			expect(rate(event.at, offer, true, offset)).toBeGreaterThan(offer.peak * 1.25);
+			expect(rate(event.at + 1, offer, true, offset + 1)).toBeLessThan(offer.peak * 1.1);
+		}
+		const readings = [...frames].filter(frame => frame.metrics);
+		const at = (time: number) => readings.find(frame => frame.elapsed >= time)!.metrics!;
+		expect(at(1)['Timely reads (%)']).toBeNaN();
+		expect(at(13)['Timely reads (%)']).toBeGreaterThan(0);
+		expect(at(13)['Fresh author rereads']).toBe(1);
+		expect(at(29)['Fresh author rereads']).toBe(2);
+		expect(readings.at(-1)?.metrics).toEqual(score(contract, run).metrics);
+		expect(score(contract, run).passed).toBe(true);
+	});
 
 	it('writes the same journal however the measurement is played', () => {
 		const chapter = allChapterGoals.find(entry => entry.workloads.includes('network-bandwidth'))!;

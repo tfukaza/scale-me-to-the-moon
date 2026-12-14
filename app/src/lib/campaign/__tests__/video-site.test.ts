@@ -1,3 +1,5 @@
+import { classArrivals } from '../../factory/workload';
+import { solve } from './lab-solutions';
 import { starterInstallation } from '../workshop-design';
 import { findChapter } from '../chapters';
 import { describe, expect, it } from 'vitest';
@@ -274,5 +276,37 @@ describe('Make a video site · Final review', () => {
 		expect(result.passed).toBe(false);
 		const card = result.evidence?.find(table => table.title === 'Interview scorecard');
 		expect(card?.rows.find(row => row[0] === 'Zone failure')?.[2]).toBe('Misses');
+	});
+});
+
+describe('video tutorial replay', () => {
+	const chapter = findChapter('video-site')!;
+	it.each(['video-uploads', 'video-viral', 'video-views'])('previews the three %s waves and preserves total demand', id => {
+		const act = videoActById.get(id)!;
+		const board = starterInstallation(chapter, id);
+		const mission = installedMission(id, board);
+		const times = mission.start({}, 7143).planned?.map(event => event.at);
+		expect(times).toEqual([3, 10, 18]);
+		const averages = new Map([['upload', 3], ['page', 120], ['segment', 180], ['view', 120]]);
+		for (const request of act.classes.filter(c => c.rushes)) {
+			const counts = Array.from({ length: act.seconds }, (_, i) => classArrivals(request, i));
+			expect(counts.reduce((a, b) => a + b)).toBe(averages.get(request.id)! * act.seconds);
+			expect(counts.flatMap((n, i) => i && n > counts[i - 1] ? [i] : [])).toEqual(times);
+		}
+		solve(id, board);
+		for (const seed of [7143, 4919]) expect(measure(installedMission(id, board), {}, seed).passed).toBe(true);
+	});
+
+	it('accepts the larger replica through the final review with no second cache', () => {
+		const board = starterInstallation(chapter, 'video-debrief');
+		const cache = board.nodes.find(n => n.tool === 'cache' && n.settings.site === 'Site B')!;
+		board.nodes = board.nodes.filter(n => n !== cache);
+		board.links = board.links.filter(([from, to]) => from !== cache.id && to !== cache.id);
+		board.nodes.find(n => n.tool === 'replica')!.level = 3;
+		for (const id of ['video-zone-failure', 'video-debrief']) {
+			const mission = installedMission(id, board);
+			expect(mission.start({}, 7143).planned?.map(e => e.at)).toEqual(id === 'video-debrief' ? [8, 14, 20, 26] : [6, 12, 16, 22]);
+			for (const seed of [7143, 4919]) expect(measure(mission, {}, seed).passed).toBe(true);
+		}
 	});
 });

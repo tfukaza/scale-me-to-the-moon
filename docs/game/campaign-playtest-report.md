@@ -1,5 +1,155 @@
 # Campaign playtest report
 
+## Database scaling expansion
+
+The [curriculum](curriculum.md) includes 16 New Grad scenarios with 31 goals, including the first server. The following six additions span two difficulties. Older sections describe the builds tested at the time.
+
+The sequential test starts with one board per scenario, measures the previous design, changes exposed controls and wiring, and checks each passing design on seeds 7143 and 4919. The regular campaign tests cover load, resume and replay after edits. Chromium checked the new Workshop openings and measured preconfigured boards at 1250 px. Review lesson ran at 390 px. A separate run played The morning edition from the starter through both measurements, retries, cabling, routing and the closing recap. Other scenarios used automated checks for the configuration steps. After the initial browser run The viral link gained a timed destination edit.
+
+| Scenario | Observation from the simulation on seed 7143 |
+| --- | --- |
+| The morning edition | The primary alone served 9.38% in time. The replica brought this to 100%. Sending Rae to the primary fixed her verification while 113 public reads were stale. |
+| Short links | Four shards served all writes and redirects on time at $15/hr. Creator pages introduced a second lookup pattern. |
+| The reading list | On the quiet workload, assembling each list took eight lookups and zero background writes. The longest visit took 98 ms. |
+| Breaking news | Confirmation after a remote update took 354 ms. One isolated edit was declined. Recovery took 600 ms with no lost confirmations. |
+| The viral link | Four buckets and a half-second cache lifetime kept 98.125% of redirects correct and on time. 96 stale redirects still counted against that percentage. |
+| The celebrity problem | With a cutoff of 32 followers, two local posts required 32 writes. Two lookups per visit kept the slowest visit at 178 ms. |
+
+## New Grad story and recap review
+
+The review covered all 13 scenarios and 24 goals. Chromium opened the first-server introduction at both widths. For the 23 workshop goals, it advanced the opening pages at 1250 px and Review lesson at 390 px using keyboard navigation. The checks covered text overflow, exposed highlight markup and the transition to the board. Catalog launch passed on a second desk visit after allowing time for the page to load. The publishing Tutorial also ran through both measurements and retries to completion. The other entries describe a script and browser review, not fresh end-to-end wins.
+
+The [story window](../../app/src/lib/campaign/StoryWindow.svelte) now presents introductory prose before the worked example. This puts the scheduling rule before the Dispatch desk timeline and the slot definition before Premiere Night’s encoding table. Optional details stay available after the example.
+
+| Scenario and route | What the player should be able to explain |
+| --- | --- |
+| Your first web server · `/tutorial` | Follow story 42 from Rae’s corrected time to a family’s request. A quick reply alone cannot verify the correction. |
+| Catalog launch · `catalog` | Follow Maya’s price query and compare a growing queue with too many lookups running together. |
+| Guestbook · `guestbook` | Locate Jo’s note on a second machine or in the app’s own file. Check both the save and the readback. |
+| The publishing platform · `blog-data` | Explain why the import favors writes and why the newsletter reverses the decision. Distinguish a list of stories from a single article’s byline. |
+| Festival poster · `edge-cdn` | A trip saved benefits both fans and the origin. The gallery changes the requirement from correcting a link to preserving two editions. |
+| Dispatch desk · `dispatch` | Scanning can finish while labels wait. Follow Lina through the broker and explain what happens to the second truck. |
+| Order fulfillment · `fulfillment` | Separate the two jobs per order, then follow independent address changes and the dispatcher’s checklist across a restart. |
+| Public market · `public-market` | Locate the gateway and the bypass. Explain why the same address can require different decisions for Ada and Bo. |
+| The viral blog · `blog` | Locate Redis beside the app and trace a missing or stale copy. Switch to the eviction question once the guide is corrected. |
+| The byline correction · `byline` | Count the new article among the 73 copies. Compare the edit confirmation with the name an old article displays. |
+| The night shift · `night` | Follow Jo’s search to an endpoint, distinguish routing from account permissions and check both stages of a newsletter visit. |
+| Premiere Night · `premiere` | Separate conversion from delivery. Trace an accepted film and a failed upload. The private route is a scenario assumption. The [S3 example](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Welcome.html) uses a bucket and object key. |
+| Last seat · `seats` | Follow the initial race, the abandoned checkout and the later hold. Explain why knowing the seat alone cannot establish who can pay. |
+
+Workshop slugs use `/workshops/new-grad/`. The [curriculum](curriculum.md) gives the teaching order and prerequisite decisions.
+
+## New Grad publishing scenarios
+
+[The publishing platform and The byline correction](sql-vs-nosql.md) now cover the former hidden Blog data workloads. The New Grad desk has eight Tutorials including the first server and five Campaigns. The counts in older playtests below describe their original builds.
+
+In Chromium the guided import failed with index upkeep and passed without it. Goal 2 began with a scan. Adding the index brought timely correct articles from 6.63% to 38.55%. Switching Node.js to referenced documents produced the same 38.55%. Embedded names passed. The 390 px run included a wrong answer and a retry on the shared byline question, then reached Worth knowing.
+
+In the Campaign the background update left stale articles. Waiting for every copy missed the editor’s deadline. The optional walkthrough handed back control and a referenced document passed. A separate 390 px run skipped the walkthrough and reached the recap. [Automated walkthrough checks](../../app/src/lib/campaign/__tests__/publishing.test.ts) also cover switching to PostgreSQL.
+
+## Scenario menu audit
+
+The live desk listed 29 scenarios with 59 goals. The browser check compared Build options across 46 wired goals and the planner fields and dropdowns across 12 calendar goals. Your first web server has one introduction and no goal transition. Calendar day limits follow each forecast’s length. The set of policy fields stayed the same.
+
+The [inspector checks](../../app/src/lib/campaign/__tests__/inspector-profiles.test.ts) compare editable fields, values, choices and connection rules across goals, including serialized reference designs. The same board must expose the same controls. Order fulfillment, Lost acknowledgement and On call intentionally supply separate boards. The current scenario rule supersedes earlier proposals for menus keyed by workload below.
+
+The one additional discrepancy was in `/workshops/junior/receipts`. Goal 2 offered a direct Node.js connection to Celery even though the worker consumes RabbitMQ deliveries in both goals. The [connection rule](../../app/src/lib/campaign/job-network.ts) now applies to the entire scenario. In the browser, Goal 1 settled six writes with zero duplicates and one quarantined job. Goal 2 retained the two-second retry delay on reload and passed. Other scenarios received menu and automated checks without a full manual completion run.
+
+## New Grad and Junior story review
+
+The Scenarios desk lists 11 New Grad and 13 Junior scenarios (47 goals including the first server). The review covered the desktop openings and narrow lesson pages. The first server uses its own introduction and was played through to the recap on desktop. The planner runs reached all five goal targets and all four final recaps. In the Junior walkthroughs, replying on the first byte produced four unknown job IDs. Resuming from the saved offset recovered driver version 2. One shared bid queue reduced timely replies from 100% to 29.63%. Review lesson reopened after the upload and auction handoffs on a 390 px screen.
+
+The workshop comparisons below use the simulation tests and saved outcomes at seeds 7143 and 4919. Browser coverage of story pages does not establish that every wiring sequence was played to completion.
+
+| Scenario | Decision to check on the board |
+| --- | --- |
+| Your first web server · `/tutorial` | Follow Rae’s story ID from a saved correction to a new read. Distinguish the returned version from the time it took. |
+| Catalog launch · `/workshops/new-grad/catalog` | Find where lookups wait, then compare adding capacity with [pooling connections](https://www.pgbouncer.org/features.html) during the flash sale. |
+| Guestbook · `/workshops/new-grad/guestbook` | Compare the same note and readback across a separate database and an [embedded file](https://sqlite.org/whentouse.html). A room can have several notes. |
+| Festival poster · `/workshops/new-grad/edge-cdn` | Purge the printed link, then follow old and new [cache keys](https://developers.cloudflare.com/cache/how-to/cache-keys/) to different original files. |
+| Dispatch desk · `/workshops/new-grad/dispatch` | Trace the class on a parcel message. Compare time from each scan with the parcel’s deadline. |
+| Order fulfillment · `/workshops/new-grad/fulfillment` | A [chain](https://docs.celeryq.dev/en/stable/userguide/canvas.html) requires success. An order ID groups related jobs. A durable checklist survives a restart. |
+| Public market · `/workshops/new-grad/public-market` | Protect every entrance, then compare the owner when an edit arrives with the owner [when it saves](https://www.postgresql.org/docs/current/transaction-iso.html). |
+| The viral blog · `/workshops/new-grad/blog` | Compare article:42 before and after the platform correction. Use the same five reads for both [eviction policies](https://redis.io/docs/latest/develop/reference/eviction/). |
+| The night shift · `/workshops/new-grad/night` | Follow a ferry search, a report job and a newsletter reader through routing, permissions and [rate limiting](https://nginx.org/en/docs/http/ngx_http_limit_req_module.html). |
+| Premiere Night · `/workshops/new-grad/premiere` | Check which previews are ready at opening, then which accepted upload reaches its storage key through an outage. |
+| Last seat · `/workshops/new-grad/seats` | Separate reassignment of A1 from the B7 expiry boundary. Check both hold identity and time at commit. |
+| App outages · `/workshops/junior/app-outages` | Test the loss of each app and measure surviving capacity after the sale starts. |
+| Size the request path · `/workshops/junior/request-path` | Follow an image across the link and calibration queue. Compare dropped and late images with the cost of extra capacity. |
+| Shared render farm · `/workshops/junior/render-farm` | Compare reserving workers with lending idle slots. Check who occupies the worker when the next preview arrives. |
+| Upload intake · `/workshops/junior/upload-intake` | Test an early ID against the first [status lookup](https://learn.microsoft.com/en-us/azure/architecture/patterns/asynchronous-request-reply), then compare polling load and interrupted transfers. |
+| Lost acknowledgement · `/workshops/junior/receipts` | A [queue acknowledgement](https://www.rabbitmq.com/docs/confirms) and an atomic credit have separate effects. Reuse the receipt on retry and inspect attempts around recovery. |
+| Index updates · `/workshops/junior/indexes` | Compare [saved offsets](https://kafka.apache.org/40/javadoc/org/apache/kafka/clients/consumer/KafkaConsumer.html) with document versions. Two deliveries can represent one change. |
+| Auction Night · `/workshops/junior/auction-night` | Compare one line with per-lot ordering, then check whether Bo’s bid gets to storage before the bell. |
+| Midnight Drop · `/workshops/junior/midnight-drop` | Keep the pool installed. Measure app capacity separately from [cache freshness](https://learn.microsoft.com/en-us/azure/architecture/patterns/cache-aside) on the twelve deals. |
+| On call · `/workshops/junior/on-call` | Locate [saturation](https://sre.google/sre-book/monitoring-distributed-systems/) using app and database readings from the same wave. |
+
+### Junior planners
+
+The [ticket drop interview problem](https://www.scalemysystems.com/learn/b-ticket-drop) motivates starting capacity before the sale. [Kubernetes node autoscaling](https://kubernetes.io/docs/concepts/cluster-administration/node-autoscaling/) informs the separation between pending Pods and machines. [Hourly commitment accounting](https://docs.aws.amazon.com/savingsplans/latest/userguide/sp-applying.html) informs the last two plans. Durations and credit rates are game assumptions.
+
+| Scenario | Fixed forecast comparison using initial policy unless specified |
+| --- | --- |
+| Room to grow · `/workshops/junior/room-to-grow` | 94.70% served initially. Scheduling four nodes six hours early serves 99.24%. Fixed provisioning, twelve minimum Pods and seven hours serve 100%. |
+| The second rush · `/workshops/junior/second-rush` | Releasing immediately doubles starts from five to ten and lowers service from 96.86% to 94.50%. Five extra nodes eight hours early and a 25-hour idle delay serve 99.21% for 524 credits. |
+| Buy or rent? · `/workshops/junior/buy-or-rent` | Zero idle delay cuts the short job from 676 to 644 credits. Four purchased machines with a zero cloud minimum cost 2,388 credits over the quarter. Four 90-day commitments cost 1,800. Both pass. |
+| The hosting bill · `/workshops/junior/hosting-bill` | Covering eight for 90 days costs 3,600 credits. Covering three costs 2,040 at the same 98.65% service. |
+
+## Dispatch desk update
+
+The [job scheduler interview problem](https://www.hellointerview.com/learn/system-design/problem-breakdowns/job-scheduler) inspired a narrower New Grad question. When two workers are busy, who gets the next turn? On the same morning rush, FIFO, strict urgent priority and weighted scheduling deliver 0/8, 10/2 and 7/5 on-time urgent/routine parcels respectively. Only the last meets both promises at $10/hr.
+
+The depot’s Node.js producer runs off the board. Public fiber carries its [Celery-compatible tasks](https://docs.celeryq.dev/en/stable/getting-started/introduction.html) to RabbitMQ. [Redis is another supported broker](https://docs.celeryq.dev/en/stable/getting-started/backends-and-brokers/index.html). The exercise uses RabbitMQ throughout. The game assigns one task per free worker and groups the application rules on the broker panel. Real [RabbitMQ priorities](https://www.rabbitmq.com/docs/priority) depend on queue configuration and delivery behavior.
+
+## Order fulfillment
+
+The depot now shows Node.js on each board. Guided experiments use two workers and the same workload for each comparison. The older review below predates this split.
+
+| Decision | Seeded outcomes at 7143 and 4919 |
+| --- | --- |
+| [Delivery order](https://www.rabbitmq.com/docs/queues#message-ordering) versus [successful dependencies](https://docs.celeryq.dev/en/stable/userguide/canvas.html) | Parallel ships three too early. One at a time ships two valid orders by pickup. Both attempt to ship unavailable stock. Chaining ships three on time and cancels the fourth. |
+| [Grouped delivery](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/FIFO-queues-understanding-logic.html) | Job IDs print three outdated labels. One group prints two correct labels by pickup. Order IDs print all three correctly. Assume one unacknowledged delivery per group, with confirmation after processing. |
+| [Correlating messages](https://www.enterpriseintegrationpatterns.com/patterns/messaging/Aggregator.html) | Both stores ship four orders during healthy practice. At 5 s a Node.js restart loses the payment for order 2 and stock for order 3 in memory. PostgreSQL saves both and raises the lease from $18/hr to $30/hr. Providers do not resend consumed confirmations. |
+
+## Festival poster update
+
+I played all three goals from Scenarios in fresh Chromium sessions at 1250 and 390 px. I used Finish now, switched the diagram controls by keyboard and opened the completed card again. Both sessions returned to Opening day with a fresh board. The earlier New Grad review below predates the extra goal.
+
+| Goal | Result |
+| --- | --- |
+| Opening day | With no publication event, Cloudflare raised fast replies from 0 to 10 of 13. |
+| A last-minute correction | Overwriting the poster left three incorrect replies after the deadline. Overwrite and purge cleared all three and kept eight replies within 100 ms. |
+| The collector’s edition | Overwrite and purge returned all ten current requests correctly but broke three saved links. Publishing versioned files served all 13 correctly, with seven fast replies and three origin fetches per location. |
+
+At 4.3 s, a saved link at the far location missed the cache and fetched Poster-v1 from Node.js. A separate [simulation test](../../app/src/lib/campaign/__tests__/edge-delivery.test.ts) set both purge delays to zero. The overwrite still returned v2 for that link.
+
+## New Grad progression review
+
+December 13, 2026 · All 18 goals passed across six Tutorials and four Campaigns.
+
+I opened each card from Scenarios in a fresh Chromium session, followed the prompts, edited through the board controls, measured and advanced with Next goal. I used Finish now to shorten replays. This checks progression and results. It does not evaluate the feel of every replay at normal speed or freehand canvas interaction. I also completed the four Campaigns at 390 px with Start on my own and reopened each completed card at goal 1. After reloading, Review lesson reopened the story on all four boards.
+
+The table pairs the browser solutions with reproducible measurements from the [New Grad simulation fixtures](../../app/src/lib/campaign/__tests__/golden/new-grad.json) at seed 7143. The tests also cover seed 4919. Each comparison starts from the fixture board for that goal, so a player's carried-over board can give different starting numbers.
+
+| Scenario | What changed and what passed |
+| --- | --- |
+| Your first web server | Connected the request path, met the deadline on every request and read back the new value. |
+| Catalog launch | Scaling PostgreSQL raised timely reads from 0.55% to 100%. During the sale, a 10-connection pool raised them from 2.26% to 97.39% at $43/hr. |
+| Guestbook | Moved the note to SQLite on the app host. One write and its readback succeeded with no separate database server. |
+| Festival poster | Edge caching raised fast replies from zero to eight of 13. Compared purging with versioned URLs and served the new poster on every read. |
+| Dispatch desk | A 2-to-1 split served seven urgent and five routine jobs. Ordering by key eliminated three premature steps. |
+| Public market | Closed the bypass to eliminate two leaks. Checking ownership at commit raised correct reads from 50% to 100%. |
+| The viral blog | The $40/hr database exceeded the budget. Redis with a one-second lifetime reached 100% timely reads at $33/hr and 123 stale replies against a limit of 200. Compared FIFO and LRU across two access patterns. |
+| The night shift | Endpoint routing raised correct results from four to eight. Scoped permissions raised them from five to eleven. Limiting traffic to four per second doubled timely replies on the constrained path from ten to twenty. |
+| Premiere Night | Prioritizing previews raised the count ready by six seconds from two to eight. All eight HD jobs finished at $16/hr. Publishing through S3 accepted the intended output and rejected the other attempt. |
+| Last seat | Checked the hold ID and expiration at commit. Incorrect outcomes fell from five to zero. |
+
+The playthrough exposed a walkthrough that missed a machine upgrade and a board-copy failure during eviction changes. Both were fixed and replayed. Guestbook and Last seat also spend less time waiting for the decisive event.
+
+I separately played both goals of Midnight Drop and On call in Junior. Both start with PgBouncer configured. Midnight Drop tests capacity and price freshness. On call changes the bottleneck between incidents.
+
+## Earlier campaign review
+
 December 9, 2026 · Scale Me to the Moon
 
 The New Grad review covered all nine workshop chapters and three standalone scenarios. Three reviewers split the publishing, rendering, and storage exercises. A separate walkthrough followed a fresh player from the landing page through the first-server tutorial. The earlier Mid-level review changed eight exercises. Its results are included below.
@@ -407,3 +557,24 @@ During the review, standalone levels moved behind a reversible release switch so
 ## Junior engineering tradeoffs
 
 The Junior redesign keeps nine chapters and 21 graded goals. The recorded decisions cover the new customer contracts, scoped settings, workload changes, and measured costs of alternative solutions. [Design decisions and browser playthroughs](junior-workshop-design.md)
+
+## Tutorial clarity before Upload Intake
+
+December 13, 2026 · Nine visible New Grad goals and eight Junior goals through Shared render farm. This pass covered the guided tutorial, controls and result wording. It excluded balance changes, hidden chapters, and playthroughs to completion.
+
+The first unclear step was **Look around**. The guided path skips the standard brief, so players could reach a control before seeing the problem. In Guestbook, the menu described a personal site, the opening described an inn, and the cost of keeping a database server appeared only after exploring. The menu and lesson now describe the same inn. Each goal starts with the customer problem and targets, then compares one concrete example before the first board action. Review lesson repeats the example and identifies it as independent of the last run.
+
+| Chapter | Decision to explain |
+| --- | --- |
+| Catalog launch | Compare arriving and completed queries. Then limit active queries when CPU contention drives up latency. |
+| Guestbook | Save and read back the same note using a server or an embedded database. Consider the number of simultaneous writers. |
+| Festival poster | A stale scan at 4.3 s is allowed with printed tickets. The app has no grace period and can switch URLs. |
+| Dispatch desk | Compare both classes of deadlines and distinguish job delivery order from completion order. |
+| Public market | Follow each HTTP entry point, then check who owns the listing when the edit reaches storage. |
+| App outages | Test surviving capacity after one failure at 32 and 120 lookups per second. |
+| Size the request path | Follow 16 images through the uplink and workers. Distinguish a full buffer from a missed deadline before cutting cost. |
+| Shared render farm | The baseline of one preview per second continues during the four extra requests per second. Compare the same five-per-second burst at 14 s and 6 s. |
+
+Chrome checks opened each workload directly, advanced to its example, skipped the story, reloaded the saved attempt and opened the lesson link. The 17 comparison tables fit a 390 px viewport. The scorecard test verifies that an older attempt retains its original metric IDs and pass status when displayed with the revised labels.
+
+Technical references include [node-postgres pool configuration](https://node-postgres.com/apis/pool), [PgBouncer pooling modes](https://www.pgbouncer.org/config.html), [SQLite concurrency](https://www.sqlite.org/whentouse.html), [Cloudflare cache revalidation](https://developers.cloudflare.com/cache/concepts/revalidation/), [RabbitMQ ordering](https://www.rabbitmq.com/docs/queues#message-ordering), [Celery task acknowledgements](https://docs.celeryq.dev/en/stable/userguide/tasks.html), [OWASP authorization guidance](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html), [NGINX load balancing](https://nginx.org/en/docs/http/load_balancing.html), [Node.js worker threads](https://nodejs.org/api/worker_threads.html) and [percentiles in Prometheus](https://prometheus.io/docs/practices/histograms/).

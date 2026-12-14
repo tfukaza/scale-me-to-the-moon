@@ -21,12 +21,22 @@
 	import { mountMoonTools } from '$lib/factory/webmcp/tools';
 	import './factory.css';
 	const title = 'Scale Me to the Moon';
+	let grid = $state({ unit: 1, wordmark: 832, floor: 900, footer: 0, compact: false, smallMoon: false });
+	const wordmark = $derived(`/wordmark-${grid.wordmark}.png`);
 	const description = 'Build a backend factory and keep it running under pressure.';
-	const thumbnailAlt = 'Pixel-art orbital server factory with glowing network cables and the Moon behind it.';
+	const thumbnailAlt = 'Scale Me to the Moon wordmark beneath a pixel-art Moon in a starfield.';
 	const thumbnail = $derived(new URL(asset('/web-thumbnail.jpg'), page.url).href);
 	let saved = $state<ReturnType<typeof continueWorkshop>>(null);
 	let workshop = $state.raw<ReturnType<typeof resumeWorkshopLink>>();
 	let run = $state.raw<{ offer: string; board: Board; won?: string[]; previousWins?: string[]; newGradScoreVersion?: number; qualified?: string[] }>();
+	function titleFloor(layer: HTMLElement) {
+		const controller = new AbortController();
+		void import('$lib/factory/title-floor').then(({ drawTitleFloor }) => {
+			if (!controller.signal.aborted) return drawTitleFloor(layer, controller.signal, () => grid);
+		});
+		return { destroy: () => controller.abort() };
+	}
+
 	let scenarioLink = $state<HTMLAnchorElement>();
 	let deskDialog = $state<HTMLDialogElement>();
 	const scenarioPanelId = $props.id();
@@ -69,30 +79,35 @@
 	<meta property="og:image:height" content="630" />
 	<meta property="og:image:alt" content={thumbnailAlt} />
 	<meta name="twitter:card" content="summary_large_image" />
+	<meta name="twitter:image" content={thumbnail} />
 	<meta name="twitter:image:alt" content={thumbnailAlt} />
 </svelte:head>
-<main class="title-screen" use:pixelDensity>
-	<OrbitalTraffic title />
-	<div class="station-plane"><picture class="station"><source media="(max-width: 650px) and (orientation: portrait)" srcset="/station-small.png" /><img src="/factory-floor.png" alt="" /></picture></div>
+<main class="title-screen" use:pixelDensity={(next) => grid = next}>
+	<OrbitalTraffic title smallMoon={grid.smallMoon} />
 	<div class="menu">
-		<h1>Scale Me<br />to the <em>Moon</em></h1>
-		<nav class="main-links" aria-label="Main menu">
-			{#if workshop}
-				<a class="launch" href={workshop.href}><PixelIcon name="Play" size={18} /><span>Continue<small>{workshop.title}</small></span><PixelIcon name="ChevronRight" size={14} /></a>
-			{:else if saved}
-				<a class="launch" href={saved.mode === 'factory' && run ? chapterLocation(run.offer)?.href ?? '/factory' : '/' + saved.mode}>
-					<PixelIcon name="Play" size={18} /><span>Continue<small>{saved.name}</small></span><PixelIcon name="ChevronRight" size={14} />
-				</a>
-			{/if}
-			<a class:launch={!canContinue} href="/tutorial"><PixelIcon name="BookOpen" size={18} /><span>Play Tutorial</span><PixelIcon name="ChevronRight" size={14} /></a>
-			<a bind:this={scenarioLink} href="/?desk=contracts" data-sveltekit-noscroll aria-haspopup="dialog"><PixelIcon name="Boxes" size={18} /><span>Scenarios</span><PixelIcon name="ChevronRight" size={14} /></a>
-			{#if sandboxEnabled}
-				<a href="/sandbox"><PixelIcon name="Infinity" size={18} /><span>Sandbox</span><PixelIcon name="ChevronRight" size={14} /></a>
-			{/if}
-		</nav>
+		<h1 style:--pixels={grid.wordmark} style:--lettering={`url("${wordmark}")`}>
+			<img src={wordmark} alt={title} />
+		</h1>
+		<div class="station" style:--pixels={grid.floor} aria-hidden="true"><div class="scene" use:titleFloor></div></div>
+		<div class="actions">
+			<nav class="main-links" aria-label="Main menu">
+				{#if workshop}
+					<a class="launch" href={workshop.href} title={workshop.title}><PixelIcon name="Play" size={18} /><span>{workshop.href.endsWith('?restart=1') ? 'Restart scenario' : 'Continue scenario'}</span></a>
+				{:else if saved}
+					<a class="launch" title={saved.name} href={saved.mode === 'factory' && run ? chapterLocation(run.offer)?.href ?? '/factory' : '/' + saved.mode}>
+						<PixelIcon name="Play" size={18} /><span>Continue</span>
+					</a>
+				{/if}
+				<a class:launch={!canContinue} href="/tutorial"><PixelIcon name="BookOpen" size={18} /><span>Play Tutorial</span></a>
+				<a bind:this={scenarioLink} href="/?desk=contracts" data-sveltekit-noscroll aria-haspopup="dialog"><PixelIcon name="Boxes" size={18} /><span>Scenarios</span></a>
+				{#if sandboxEnabled}
+					<a href="/sandbox"><PixelIcon name="Infinity" size={18} /><span>Sandbox</span></a>
+				{/if}
+			</nav>
+			<div class="display-control"><AudioControls /><FullscreenButton /></div>
+		</div>
 		<small class="release-version">{releaseLabel}</small>
 	</div>
-	<div class="display-control"><AudioControls /><FullscreenButton /></div>
 	<div class="scenario-picker">
 		<GameWindow bind:dialog={deskDialog} open={deskOpen} title="Scenarios"
 			icon="Boxes" size="wide" fillHeight closeLabel="Close scenarios" dismiss={closeDesk}
@@ -110,7 +125,6 @@
 {/snippet}
 
 <style>
-	.release-version { margin-top: 14px; color: #c5beb0; font: 0.8rem var(--mono, monospace); }
 	.title-screen {
 		position: fixed;
 		inset: 0;
@@ -119,131 +133,150 @@
 		margin: 0;
 		padding: 0;
 		max-width: none;
-		color: #f0ebd8;
+		color: var(--lunar-text);
 		background: var(--orbital-scene);
-		image-rendering:pixelated;
-	}
-	.station-plane { position:absolute; inset:0; overflow:hidden; pointer-events:none; }
-	.station img { display:block; width:100%; height:auto; }
-	.station::after {
-		content:''; display:block; position:absolute; left:0; top:100%; height:100vh;
-		width:100%; background:url('/fiber-tail.png') left top / 100% auto repeat-y;
-	}
-	.station {
-		position: absolute;
-		pointer-events: none;
-		width: round(nearest, clamp(calc(634 * var(--art-unit,1px)),63vw,1268px),calc(634 * var(--physical-pixel,1px)));
-		height: auto;
-		right: round(nearest, -1%, var(--physical-pixel,1px));
-		bottom: round(nearest, 17%,var(--physical-pixel,1px));
 		image-rendering: pixelated;
 	}
 	.menu {
 		position: relative;
-		width: fit-content;
-		box-sizing: border-box;
-		margin-left: clamp(24px, 8vw, 160px);
-		min-height: 100%;
-		padding: 36px 0;
+		container-type: size;
 		display: flex;
-		flex-direction: column;
 		justify-content: center;
+		height: 100%;
+		min-height: 340px;
+		overflow: hidden;
+	}
+	h1, .station {
+		--unit: var(--art-unit, 1px);
+		--center: round(nearest, 50cqw - 50%, var(--unit));
+		position: absolute;
+		width: calc(var(--pixels) * var(--unit));
+		top: 0;
+		left: 0;
+		/* Compositing the snapped translation preserves fractional CSS
+		   coordinates that layout would round to a whole CSS pixel. */
+		will-change: transform;
 	}
 	h1 {
-		font: 400 clamp(62px, min(7vw, 13vh), 136px)/0.94 var(--display);
-		letter-spacing: -0.057em;
-		margin: 0 0 clamp(24px, 5vh, 64px);
+		--title-center: 39cqh;
+		transform: translate(var(--center), round(nearest, var(--title-center) - 50%, var(--unit)));
+		margin: 0;
+		z-index: 1;
+		pointer-events: none;
 	}
-	em {
-		color: #efb27f;
-		font-style: normal;
+	h1 img { display: block; width: 100%; }
+	@media (prefers-reduced-motion: no-preference) {
+		h1::before, h1::after {
+			content: '';
+			position: absolute;
+			opacity: 0;
+		}
+		h1::before {
+			inset: 0;
+			mask: var(--lettering) center / 100% 100% no-repeat;
+			background: linear-gradient(110deg, transparent 42%, #fff7db66 47%, white 49% 50%,
+				transparent 50% 51%, #ecfaffbf 51% 52%, transparent 56%) 100% 0 / 240% 100%;
+			animation: shine 9s linear infinite;
+		}
+		h1::after {
+			--ray: calc(15 * var(--unit));
+			width: var(--ray);
+			height: var(--ray);
+			top: round(nearest, 50% - var(--ray) / 2, var(--unit));
+			right: round(nearest, 3.3% - var(--ray) / 2, var(--unit));
+			background: #fffbe6;
+			clip-path: polygon(47% 0, 53% 0, 53% 33%, 67% 33%, 67% 47%, 100% 47%,
+				100% 53%, 67% 53%, 67% 67%, 53% 67%, 53% 100%, 47% 100%, 47% 67%,
+				33% 67%, 33% 53%, 0 53%, 0 47%, 33% 47%, 33% 33%, 47% 33%);
+			animation: sparkle 9s ease-out infinite;
+		}
 	}
+	@keyframes shine {
+		0%, 12% { opacity: 0; background-position-x: 100%; }
+		15%, 29% { opacity: .94; }
+		33%, 100% { opacity: 0; background-position-x: 0%; }
+	}
+	@keyframes sparkle {
+		0%, 28%, 34%, 100% { opacity: 0; }
+		30% { opacity: 1; }
+	}
+	.station {
+		transform: translate(var(--center), round(up, 100cqh - 100%, var(--unit)));
+		pointer-events: none;
+	}
+	.station :global(canvas) { display: block; width: 100%; }
+	.actions { display: contents; }
 	.main-links {
-		display:grid;
-		gap:4px;
-		width:min(292px, 84vw);
+		position: absolute;
+		top: 57%;
+		transform: translateY(-50%);
+		display: grid;
+		justify-items: start;
 	}
+	.main-links:has(a:nth-child(3)) { top: 54%; }
 	.main-links a {
-		display:grid;
-		grid-template-columns: 22px minmax(0,1fr) auto;
-		align-items:center;
-		gap:9px;
-		min-height:43px;
-		padding:6px 12px;
-		border:1px solid #57676d;
-		border-left:3px solid #7b8b90;
-		background:rgb(15 23 29 / 79%);
-		color:var(--lunar-light);
-		font:clamp(16px, 1.35vw, 19px)/1.2 var(--body);
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		padding-inline: 8px;
+		min-height: clamp(40px, 6svh, 56px);
+		color: var(--lunar-cyan);
+		font: clamp(19px, 2.7svh, 26px)/1.2 var(--body);
+		text-decoration: none;
 	}
-	.main-links a:hover, .main-links a:focus-visible {
-		border-color:var(--lunar-cyan);
-		background:rgb(36 51 60 / 96%);
+	.main-links a.launch { color: var(--lunar-sand); }
+	.main-links a:is(:hover, :focus-visible) {
+		color: var(--lunar-sand);
+		text-decoration: underline;
+		text-underline-offset: 4px;
 	}
-	.main-links a :global(svg) { color:var(--lunar-muted); }
-	.main-links a :global(svg:last-child) { justify-self:end; }
-	.main-links a.launch {
-		min-height:48px;
-		margin-bottom:4px;
-		color:var(--lunar-cyan);
-		border-color:#65929c;
-		border-left-color:var(--lunar-cyan);
-		background:rgb(35 59 68 / 90%);
-	}
-	.main-links a.launch :global(svg) { color:var(--lunar-cyan); }
-	small {
-		display: block;
-		margin-top: 4px;
-		color: var(--lunar-text);
-		font: 11px var(--mono);
+	.release-version {
+		position: absolute;
+		bottom: 24px;
+		left: 20px;
+		color: var(--lunar-muted);
+		font: 0.8rem var(--mono, monospace);
 	}
 	.display-control {
-		display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px;
-		position: fixed;
+		display: flex;
+		align-items: center;
+		position: absolute;
 		bottom: max(16px, env(safe-area-inset-bottom));
 		right: max(18px, env(safe-area-inset-right));
 	}
-	.display-control :global(button) {
-		background: color-mix(in srgb, var(--lunar-inset) 72%, transparent);
-		border-color: color-mix(in srgb, var(--lunar-stone) 33%, transparent);
+	.display-control :global(button.secondary) {
+		background: transparent;
+		border: none;
+		color: var(--lunar-cyan);
 	}
-	.scenario-picker :global(dialog::backdrop) { background: rgb(10 12 14 / 30%); }
-	@media (max-width: 650px) and (orientation: portrait) {
-		.title-screen { background-position: right 5% top 8%, center; }
-		.station::after { background-image:url('/fiber-tail-small.png'); }
-		.station {
-			width: round(nearest,83vw,calc(317 * var(--physical-pixel,1px)));
-			top: round(nearest,16%,var(--physical-pixel,1px));
-			bottom:auto;
-			left: round(nearest,2%,var(--physical-pixel,1px));
-			right:auto;
+	.display-control :global(button.secondary:hover) { color: var(--lunar-sand); }
+	.scenario-picker :global(dialog::backdrop) { background: color-mix(in srgb, var(--lunar-night) 30%, transparent); }
+	@media (max-width: 720px) and (orientation: portrait) {
+		.menu { min-height: 560px; }
+		h1 { --title-center: 36cqh; }
+		.actions {
+			display: grid;
+			position: absolute;
+			top: 59%;
+			transform: translateY(-50%);
+			justify-items: center;
+			gap: 14px;
+			width: 100%;
 		}
-		.menu {
-			justify-content: flex-end;
-			padding: 40svh 0 max(76px, 9svh);
-			margin-left: 8vw;
-		}
-		h1 {
-			font-size: clamp(34px, 13.5vw, 74px);
-			margin-bottom: 16px;
-			white-space: nowrap;
-		}
-		.main-links a {
-			font-size: 16px;
-			padding-block: 7px;
-		}
+		.display-control, .main-links { position: static; transform: none; }
+		.actions:has(a:nth-child(3)) { top: 55%; }
+		.main-links a { min-height: 44px; }
+		.release-version { bottom: 8px; right: 8px; left: auto; }
 	}
-	@media (max-height: 490px) {
-		.menu {
-			padding: 14px 0;
-		}
-		h1 {
-			font-size: clamp(34px, 12vw, 48px);
-			margin-bottom: 12px;
-		}
-		.main-links a {
-			min-height: 34px;
-			padding-block: 5px;
-		}
+	@media (max-height: 680px) and (orientation: portrait) {
+		.actions { top: 56%; gap: 6px; }
+		.main-links a { min-height: 5.8svh; font-size: 17px; }
+	}
+	@media (max-width: 420px) {
+		.display-control :global(button.secondary) { padding-inline: 4px; font-size: 13px; gap: 3px; }
+	}
+	@media (max-height: 600px) and (orientation: landscape) {
+		.display-control { bottom: 8px; right: 8px; }
+		.main-links a { min-height: clamp(26px, 7svh, 38px); font-size: 16px; }
 	}
 </style>

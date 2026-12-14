@@ -1,41 +1,48 @@
+import { aliases } from './machine-families.json';
 import { machineArt, machines, type Kind } from './topology';
-
-import { isStackArt, stackArt, stackTiers } from './stack-art';
+import { isStackArt, stackArt, stackRise, stackTiers, type StackArt } from './stack-art';
 import { serviceArt, type ServiceArt } from './service-art';
 
-const serviceSprites = new Map(
-	serviceArt.map((art) => [art, { art, motionUrl: '/machines/motion/' + art + '.png', url: '/machines/' + art + '.png', rise: 0 }]),
-);
+// A generic service uses the same physical machine as its named counterpart.
+// Keep the installed art id for labels, saved boards and interaction.
+const counterparts: Record<string, string> = aliases;
+export const kindArt: Partial<Record<string, StackArt>> = {
+	broker: 'rabbitmq',
+	counter: 'celery',
+	encoder: 'ffmpeg',
+	report: 'clickhouse',
+	object: 's3',
+	pooler: 'pgbouncer',
+	stream: 'kafka',
+	edge: 'cloudflare',
+	olap: 'clickhouse',
+};
 
-const artNames = new Set((Object.keys(machines) as Kind[]).map(machineArt));
-const byArt = new Map(
-	[...artNames].map((art) => {
-		const count = art === 'client' ? 1 : 4;
-		const tierHeight = art === 'primary' || art === 'replica' ? 14 : 13;
-		const tiers = Array.from({ length: count }, (_, index) => ({
-			art,
-			motionUrl: '/machines/motion/' + art + (index ? '-' + (index + 1) : '') + '.png',
-			url: '/machines/' + art + (index ? '-' + (index + 1) : '') + '.png',
-			rise: index * tierHeight,
-		}));
-		return [art, tiers] as const;
-	}),
-);
-
-const stackSprites = new Map(stackArt.map(art => {
-	const pitch = art.startsWith('postgresql') || art === 'mysql' ? 14 : 13;
-	const tiers = Array.from({ length: stackTiers(art) }, (_, index) => {
-		const file = art + (index ? '-' + (index + 1) : '') + '.png';
-		return { art, url: '/machines/stack/' + file, motionUrl: '/machines/stack/motion/' + file, rise: index * pitch };
+function register(art: string, count: number) {
+	const name = counterparts[art] ?? art;
+	const pitch = isStackArt(name) ? stackRise(name) : 0;
+	const dir = isStackArt(name) ? '/machines/stack/' : '/machines/';
+	return Array.from({ length: count }, (_, index) => {
+		const suffix = index ? '-' + (index + 1) : '';
+		const model = name + suffix;
+		const motionUrl = dir + 'motion/' + model + '.png';
+		const readUrl =
+			name === 'postgresql' || name === 'sqlite' ? dir + 'motion/' + name + '-read' + suffix + '.png' : motionUrl;
+		const lift = name === 'celery' || name === 'nodejs' ? name : undefined;
+		return { art, model, lift, tier: index + 1, url: dir + model + '.png', motionUrl, readUrl, rise: index * pitch };
 	});
-	return [art, tiers] as const;
-}));
+}
 
-export const machineSprites = [...[...byArt.values()].flat(), ...serviceSprites.values(), ...[...stackSprites.values()].flat()];
+const registry = new Map<string, ReturnType<typeof register>>();
+for (const id of new Set((Object.keys(machines) as Kind[]).map(machineArt)))
+	registry.set(id, register(id, id === 'client' ? 1 : 4));
+for (const id of serviceArt) registry.set(id, register(id, 1));
+for (const id of stackArt) registry.set(id, register(id, stackTiers(id)));
+
+export const machineSprites = [...registry.values()].flat();
 
 export function machineSprite(kind: Kind, level = 1, art?: ServiceArt) {
-	if (art && !isStackArt(art)) return serviceSprites.get(art)!;
-	const tiers = art ? stackSprites.get(art)! : byArt.get(machineArt(kind))!;
+	const tiers = registry.get(art ?? kindArt[kind] ?? machineArt(kind))!;
 	const index = Math.max(0, Math.min(tiers.length - 1, Math.floor(level) - 1));
 	return tiers[index] ?? tiers[0];
 }

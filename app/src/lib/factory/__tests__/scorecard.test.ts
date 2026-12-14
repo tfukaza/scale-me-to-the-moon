@@ -7,6 +7,15 @@ function localScores() {
 }
 
 describe('scenario scorecards', () => {
+	it('shows the current acknowledgement title for previously saved attempts', () => {
+		const storage = localScores();
+		const scenario = 'workshop:idempotent-writes';
+		recordScorecard({ scenario, workload: 'Lost receipt', design: 'starter', rows: [] }, storage);
+		expect(readScorecards(scenario, undefined, storage)).toMatchObject([
+			{ workload: 'Lost acknowledgement', attempt: 1, design: 'starter' },
+		]);
+	});
+
 	it('retains five attempts per stage with independent versions and immutable snapshots', () => {
 		const storage = localScores();
 		const row = { id: 'cost', label: 'Lease', value: 10 };

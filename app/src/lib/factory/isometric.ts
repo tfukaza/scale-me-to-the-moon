@@ -79,7 +79,7 @@ export function clampPlacement(p: Point, bounds: ReturnType<typeof deckBounds>):
 	// Clamp tile indices, so positions at the rim stay on whole cells too.
 	const margin = machineRadius;
 	return {
-		x: Math.max(margin, Math.min(tileCenter(bounds.width - margin), tileCenter(p.x))),
+		x: Math.max(bounds.x + margin, Math.min(tileCenter(bounds.x + bounds.width - margin, bounds.x), tileCenter(p.x, bounds.x))),
 		y: Math.max(bounds.y + margin, Math.min(tileCenter(bounds.y + bounds.height - margin, bounds.y), tileCenter(p.y, bounds.y))),
 	};
 }
@@ -94,11 +94,10 @@ function cableSide(a: Point, b: Point) {
 	return (a.x === b.x ? b.y >= a.y : b.x > a.x) ? 1 : -1;
 }
 
-// Put the cable mouth on the exposed mounting strip. The compact fiber
-// head fills its single tile and takes its connector on the outside lip.
+// The socket is flush with the vertical wall. Its height is applied only
+// after projection so the routing and drop tests stay in board coordinates.
 export function socketRadius(node: Machine) {
-	return footprintRadius(node.kind, node.art) < machineRadius
-		? tileSize / 2 + 4 : footprintRadius(node.kind, node.art) - tileSize / 4;
+	return footprintRadius(node.kind, node.art);
 }
 
 export function footprintOf(node: Machine): Footprint {
@@ -157,7 +156,8 @@ export function cablePorts(links: Board['links'], nodes: ReadonlyMap<string, Mac
 	}
 	const ports = new Map<string, RimPort>();
 	for (const { node, radius, faces } of groups.values()) {
-		const limit = radius - 5;
+		// Leave the end columns free for the upright corner ties.
+		const limit = radius === machineRadius ? 35 : radius - 5;
 		const capacity = Math.floor(2 * limit / cableSpacing) + 1;
 		for (const side of rimSides) {
 			const ends = faces.get(side);

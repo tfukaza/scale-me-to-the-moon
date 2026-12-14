@@ -1,10 +1,47 @@
 import { describe, expect, it } from 'vitest';
-import { cableDropTarget } from '../cable-target';
+import { cableDropTarget, cableProposal } from '../cable-target';
 import { project, rimEdge, rimPoint, rimSides, unproject } from '../isometric';
-import { footprintRadius, type Machine } from '../topology';
+import { footprintRadius, type Connection, type Machine } from '../topology';
 
 const machine = (id: string, x = 240, y = 240): Machine =>
 	({ id, x, y, kind: 'app', label: id, level: 1 });
+
+describe('cable lock-on', () => {
+	const fiber: Machine = { ...machine('fiber'), kind: 'client' };
+	const app = machine('app');
+	const db: Machine = { ...machine('db'), kind: 'primary' };
+	const link: Connection = ['app', 'db', 'wire-1'];
+	const installed = new Map([['app>db', link]]);
+
+	it('checks and installs the same direction when dragging back to the modem', () => {
+		const issue = (from: string, to: string) => from === 'fiber' && to === 'app' ? '' : 'Wrong direction';
+		for (const [anchor, target] of [[app, fiber], [fiber, app]]) {
+			expect(cableProposal(anchor, target, installed, null, { issue })).toMatchObject({
+				allowed: true, from: fiber, to: app, id: 'fiber>app',
+			});
+		}
+	});
+
+	it('excludes duplicates but lets a player move either end of the original cable', () => {
+		expect(cableProposal(app, db, installed, null, { allowMismatch: true })?.allowed).toBe(false);
+		expect(cableProposal(app, db, installed, { end: 'destination', link })?.allowed).toBe(true);
+		expect(cableProposal(db, machine('app2'), installed, { end: 'source', link })).toMatchObject({
+			allowed: true, id: 'app2>db',
+		});
+	});
+
+	it('keeps the original cable when a workshop refuses a replacement', () => {
+		const issue = (_a: string, _b: string, original?: Connection) => original === link ? 'Installed route' : '';
+		expect(cableProposal(db, machine('app2'), installed, { end: 'source', link }, { issue }))
+			.toMatchObject({ allowed: false, issue: 'Installed route' });
+	});
+
+	it('allows mismatches only on floors where they can actually be installed', () => {
+		expect(cableProposal(fiber, db, installed)?.allowed).toBe(false);
+		expect(cableProposal(fiber, db, installed, null, { allowMismatch: true })?.allowed).toBe(true);
+		expect(cableProposal(fiber, app, installed, null, undefined, 'other')).toBeUndefined();
+	});
+});
 
 // Step outward perpendicular to a rim by a distance in CSS pixels.
 function outside(node: Machine, side: (typeof rimSides)[number], pixels: number, scale: number) {

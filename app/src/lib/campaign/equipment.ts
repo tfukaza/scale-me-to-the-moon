@@ -56,7 +56,7 @@ export const equipment = {
 	log: device('kafka', 'balance', 7, ['event', 'record'], ['event', 'job']),
 	index: device('elasticsearch', 'primary', 6, ['event', 'record', 'query'], []),
 	mysql: device('mysql', 'primary', 12, ['query', 'record'], ['replication']),
-	mongo: device('mongodb', 'primary', 12, ['query', 'record'], [], 'Senior'),
+	mongo: device('mongodb', 'primary', 12, ['query', 'record'], []),
 	cdn: device('cloudflare', 'cache', 5, ['http'], ['http']),
 	firewall: device('nftables', 'router', 4, ['http'], ['http']),
 	cassandra: device('cassandra', 'primary', 10, ['record', 'query'], ['replication'], 'Senior'),

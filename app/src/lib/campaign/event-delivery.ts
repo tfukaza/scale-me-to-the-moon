@@ -87,6 +87,7 @@ type StreamEvent = { kind: 'publish'; id: number } | { kind: 'poll' };
  * each consumer group read at its own offset; a queue hands each record to one consumer and forgets it.
  */
 export class EventDelivery implements PlayableModel {
+	readonly planned;
 	private readonly log?: Log<Activity>;
 	private readonly broker?: Installed;
 	private readonly readers: { spec: Reader; node: Installed; seen: Set<number>; versions: Map<string, number> }[] = [];
@@ -101,6 +102,12 @@ export class EventDelivery implements PlayableModel {
 		private readonly board: Installation,
 		private readonly contract: StreamContract,
 	) {
+		const outage = contract.interruption;
+		this.planned = outage ? [
+			{ at: outage.start, label: 'Reader offline' },
+			...contract.updates.map(update => ({ at: update.second, label: update.key + ' · version ' + update.version })),
+			{ at: outage.end, label: 'Reader reconnects' },
+		].sort((a, b) => a.at - b.at) : [];
 		this.engine = new Engine<StreamEvent>({
 			open: () => undefined,
 			close: () => this.traffic.roll(),

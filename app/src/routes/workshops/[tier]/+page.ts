@@ -4,6 +4,6 @@ import type { PageLoad } from './$types';
 
 export const load: PageLoad = ({ params }) => {
 	const tier = difficulties.find(item => tierSlug(item) === params.tier);
-	if (!tier) error(404, 'Unknown workshop');
+	if (!tier) error(404, 'Unknown difficulty');
 	redirect(307, tierDesk(tier));
 };

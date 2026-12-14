@@ -12,11 +12,11 @@
 	} = $props();
 </script>
 
-<GameWindow {open} title="Workshop complete" subtitle={title} icon="Check" tone="success"
+<GameWindow {open} title="Scenario complete" subtitle={title} icon="Check" tone="success"
 	size="compact" result {dismiss} dismissOnBackdrop={false}>
 	<p>{summary}</p>
 	{#snippet footer()}
 		<!-- A finished level always returns to scenario selection, never straight into another scenario. -->
-		<a class="primary" href={tierDesk(tier)} onclick={dismiss}>Return to scenarios</a>
+		<a class="primary" href={tierDesk(tier)} onclick={dismiss}>Back to Scenarios</a>
 	{/snippet}
 </GameWindow>

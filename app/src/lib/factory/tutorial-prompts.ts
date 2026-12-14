@@ -88,8 +88,8 @@ export function tutorialPrompt(
 		if (ui.paletteOpen) return at(control(task.machine), 'Select the ' + name + '.');
 		if (ui.placing === task.machine) return at(control('tile'), 'Place the ' + name + ' here or on another free tile.');
 		const guidance = {
-			app: lesson === 'balance' ? 'Add a second app server to share the work.' : 'The fiber is already at the edge. Open Build to add your first app server.',
-			primary: 'Open Build to add a primary database for your pages.',
+			app: lesson === 'balance' ? 'Add a second app server to share the work.' : 'Open Build to add an app server. It will answer requests from the modem.',
+			primary: 'Open Build to add the primary database where Rae can save her correction.',
 			cache: 'Open Build to add a cache. It can serve repeat reads from memory.',
 			balance: 'Add a load balancer to distribute public requests across the two app servers.',
 		};

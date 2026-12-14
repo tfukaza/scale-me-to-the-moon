@@ -1,10 +1,27 @@
 import type { Kind, Offer } from './topology';
 import type { CacheLookup } from './cache-policy';
 import type { InstalledHop } from './connections';
+export const forecastSurgeStart = 5;
+export const editOffsets: readonly number[] = [5, 20];
+export const editDelayMs = 40;
+const openingRush = [0];
+
+export function rushOffsets(offer: Offer) {
+	return offer.rush ? offer.rush.offsets ?? openingRush : [];
+}
+
 /** Public reads in one simulated second. `surgeOffset` is seconds since the surge began. */
 export function rate(second: number, offer: Offer, peak: boolean, surgeOffset = -1) {
 	const wave = Math.sin(second * 0.73) * 3 + Math.sin(second * 1.91) * 2;
-	const rush = offer.rush && surgeOffset >= 0 && surgeOffset < offer.rush.seconds ? offer.rush.multiplier : 1;
+	let rush = 1;
+	if (offer.rush && surgeOffset >= 0) {
+		for (const start of rushOffsets(offer)) {
+			if (surgeOffset >= start && surgeOffset < start + offer.rush.seconds) {
+				rush = offer.rush.multiplier;
+				break;
+			}
+		}
+	}
 	if (peak) return Math.round(offer.peak * rush + wave);
 	return Math.round(26 + Math.sin(second * 0.27) * 5 + wave);
 }

@@ -33,13 +33,13 @@ function bids(board: Installation, phase: 'race' | 'rush' | 'closing'): Simulati
 export const transactionContracts: Readonly<Partial<Record<string, Contract>>> = {
 	'firewall-rules': {
 		title: 'Opening day',
-		objective: 'Copernicus Market opens to the public. Guests must load the catalog at /catalog through every way in from the internet, and no guest may reach the staff payouts page at /staff/payouts.',
+		objective: 'Copernicus Market’s online catalog shares an app with the finance team’s report of seller earnings. Every public connection must serve /catalog and refuse guest requests for /staff/payouts.',
 		targets: publicAccess, observations: ['Public paths tested', 'Incorrect responses'],
 		prepare: board => ({ model: market(board, false), interval: 500, duration: 1500, pace: webTiming.pace, speeds: webTiming.speeds }),
 	},
 	'market-day-policy': {
 		title: 'A listing changes hands',
-		objective: 'Ada sells her Moon mug listing to Bo, then tries to sabotage it with a withdraw request timed to land just after the sale. Once the sale is saved, only Bo may change the listing. Guests must keep seeing the current version, and the staff page stays private.',
+		objective: 'Ada asks to take the Moon mug off sale. Her edit reaches the database after Bo takes over the listing. Only Bo may edit it now. Guests must keep seeing the current version, and the staff page stays private.',
 		targets: [...publicAccess, maximum('Former owner edits saved', 0), minimum('New owner edits saved (%)', 100), minimum('Correct listing reads (%)', 100)],
 		observations: ['Incorrect responses'],
 		prepare: board => ({ model: market(board, true), interval: 500, duration: 4500, pace: webTiming.pace, speeds: webTiming.speeds }),
@@ -52,7 +52,7 @@ export const transactionContracts: Readonly<Partial<Record<string, Contract>>> =
 	},
 	'dead-letters': {
 		title: 'Recover a shard and isolate a bad job',
-		objective: 'The same six changes now share consumers with a malformed job. One customer’s shard returns at 6 seconds. Recover all valid work exactly once and move the malformed job to quarantine by 12 seconds.',
+		objective: 'One customer’s part of the loyalty database returns at 6 seconds. Settle all six valid credits exactly once and quarantine only the unreadable job by 12 seconds.',
 		targets: [...settled, maximum('Valid jobs quarantined', 0), minimum('Malformed job quarantined', 1)],
 		observations: recoveryMetrics, prepare: board => ({ model: recoverWrites(board, true), interval: 1000, duration: 13000, pace: jobTiming.pace }),
 	},

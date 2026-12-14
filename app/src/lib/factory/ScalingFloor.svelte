@@ -50,7 +50,7 @@
 		};
 	}
 	const frame = $derived.by((): FloorFrame => {
-		const nodes: FloorNode[] = [{ ...fixed.client, id: 'client', kind:'client', active:snap.demand > 0, sprite: machineSprite('client') }];
+		const nodes: FloorNode[] = [{ ...fixed.client, fullPad: true, id: 'client', kind:'client', active:snap.demand > 0, sprite: machineSprite('client') }];
 		if (database)
 			nodes.push({
 				...fixed.primary,
@@ -81,7 +81,7 @@
 				else wire('apps>' + id, [storage, { x: storage.x, y: pos.y }, pos], c.requests, c.replies);
 			}
 		}
-		return { nodes, routes, flow, replyFlow, traffic: snap.traffic, clock, frame: { left: 0, top: 0, width, height }, speed, paused: !running };
+		return { nodes, routes, flow, replyFlow, directCanvas: true, traffic: snap.traffic, clock, frame: { left: 0, top: 0, width, height }, speed, paused: !running };
 	});
 	onMount(() => {
 		const controller = new AbortController();

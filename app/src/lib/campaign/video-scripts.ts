@@ -2,7 +2,7 @@
 // Written to the quality bar in docs/game/curriculum.md and the capstone format in docs/game/senior-capstones.md:
 // story, requirements, a first design, measure, then a twist with options.
 import type { Installation, Installed, Tool } from './equipment';
-import type { GuideContext, GuidedScript, StoryPage } from './guided-scripts';
+import type { GuideContext, GuidedScript, ScriptedObjective, StoryPage } from './guided-scripts';
 import { capacityField } from './workshop-design';
 import { videoActById, videoMetrics as m } from './video-acts';
 import { grade, scorecardAreas } from './video-plan';
@@ -14,6 +14,8 @@ const tools = (board: Installation, tool: Tool) => board.nodes.filter(node => no
 const linked = (board: Installation, from: Installed, to: Installed) =>
 	board.links.some(([a, b]) => a === from.id && b === to.id);
 const apps = (board: Installation) => tools(board, 'app');
+const missingLink = (tool: Tool) => (board: Installation) =>
+	apps(board).find(app => !tools(board, tool).some(target => linked(board, app, target)));
 const firstApp = (board: Installation) => apps(board)[0];
 /** Every Node.js server is cabled to a machine with `tool`. */
 const everyAppReaches = (board: Installation, tool: Tool) =>
@@ -28,9 +30,24 @@ const opening: StoryPage[] = [
 	{
 		title: 'Copper Pot Cooking School',
 		paragraphs: [
-			'Copper Pot teaches cooking online. Until now its recipe videos sat behind a login, and the few hundred students watched them on a single Node.js server.',
-			'Next week the school opens every video to the public, and its teachers want to upload new ones every day. They have hired you to design the site.',
-			'This is a design interview played for real. You start from a near-empty floor, settle the requirements, build a first design, and then defend it as the site grows.',
+			'You’re the backend engineer helping Copper Pot open its video library to the public. Until now one Node.js server has served a few hundred students behind a login.',
+			'Next week anyone can watch. Chef Lina wants to publish her bread lesson before breakfast. Ari wants to press play with flour already on both hands.',
+		],
+		action: 'Next',
+	},
+	{
+		title: 'Follow Ari’s first click',
+		paragraphs: [
+			'Opening the page fetches [[metadata]], small details like the title and teacher. Pressing play fetches a [[segment]], a 2 MB piece of the video.',
+			'Lina sends a much larger file in the opposite direction. The site must convert it for playback and store it. All three requests share Node.js.',
+		],
+		action: 'Next',
+	},
+	{
+		title: 'What counts as a good launch?',
+		paragraphs: [
+			'Keep [[p95]] at or below 200 ms for pages and 300 ms for segments. That means at least 95 of every 100 replies of each kind meet their deadline.',
+			'Lose no uploads, keep overall failures at or below 1% and spend at most [[$48/hr]]. Your design review starts with one server on the floor.',
 		],
 		action: 'Take a look',
 	},
@@ -38,11 +55,10 @@ const opening: StoryPage[] = [
 
 const requirements: StoryPage[] = [
 	{
-		title: 'Settle the requirements first',
+		title: 'Estimate the traffic',
 		paragraphs: [
-			'Before drawing a single box, a good designer asks what the site must do and how big it will get. The answers decide where data lives and what costs money.',
-			'The school’s numbers: 24 viewers a second open a watch page, 36 a second start a video, each start fetches a 2 MB segment, and a teacher uploads a 40 MB clip every 2.5 seconds.',
-			'Answer three quick estimates in the objective panel. Round freely: an interviewer wants the order of magnitude, not the decimals.',
+			'Ari is one of 24 people opening pages each second. Players fetch 36 segments a second. Teachers send a 40 MB file every 2.5 seconds.',
+			'Which direction carries more data? Estimate bytes per second, storage per day and [[egress]], the data sent out of storage. Use the prices in this simulation.',
 		],
 		action: 'Start estimating',
 	},
@@ -50,35 +66,19 @@ const requirements: StoryPage[] = [
 
 const storage: StoryPage[] = [
 	{
-		title: 'Two kinds of data',
+		title: 'Where does the title live?',
 		paragraphs: [
-			'A video site keeps two very different things. Each video has a little metadata: its title, teacher, length and view count. And each video has its file: megabytes of footage.',
-			'The metadata is small, read on every watch page, and changes now and then. The files are huge, written once and then only read.',
+			'Lina corrects a typo. With a PostgreSQL row, the site can change the title without touching the footage. An indexed lookup then finds that row by video ID.',
+			'Keeping everything in one database simplifies updates, but every backup would include all that video too.',
 		],
-		lists: [
-			{
-				heading: 'PostgreSQL for metadata',
-				tone: 'good',
-				items: [
-					'Small rows, looked up by key on every watch page',
-					'Transactions keep titles, teachers and counts consistent',
-				],
-			},
-			{
-				heading: 'Object storage for files',
-				tone: 'good',
-				items: [
-					'Amazon S3 keeps any number of large files by key and never runs out of disk',
-					'You pay per gigabyte stored and per gigabyte sent out (egress)',
-				],
-			},
-			{
-				heading: 'Not a fit',
-				items: [
-					'Video files inside PostgreSQL bloat every backup and push metadata out of memory',
-					'Files on the Node.js disk are lost if the server goes, and a second server cannot see them',
-				],
-			},
+		action: 'Next',
+	},
+	{
+		title: 'Where does the footage live?',
+		about: { title: 'About Amazon S3', paragraphs: ['In this model, S3 holds the finished videos. The hourly bill includes the lease and data sent out. It does not track a growing archive.'] },
+		paragraphs: [
+			'A local disk is simple and cheap. If its server disappears, a replacement needs access to the files before Ari can watch.',
+			'With [[object storage]], the app asks Amazon S3 for a file by key. Another server can fetch it too. The tradeoff is an extra network trip and a bill for bytes sent.',
 		],
 		action: 'Add PostgreSQL',
 	},
@@ -86,37 +86,25 @@ const storage: StoryPage[] = [
 
 const busyApp: StoryPage[] = [
 	{
-		title: 'Node.js is doing everything',
+		title: 'Who is Ari waiting for?',
 		paragraphs: [
-			'The design works: pages, segments and uploads all reach their stores. But watch pages are too slow.',
-			'Open Node.js and look at its queue. Every request passes through it: watch pages, a stream of 2 MB segments, and uploads it transcodes before storing. Transcoding a 40 MB clip takes as long as twenty watch pages.',
-			'PostgreSQL and S3 are barely busy. The bottleneck is the one machine everything shares.',
+			'Compare the page p95 with the 200 ms promise. A page needs very little work, but it shares Node.js with every segment and upload.',
+			'[[Transcoding]] converts footage into a playable format. Here, one 40 MB conversion occupies the app for as long as twenty page requests. That shared processor can become the [[bottleneck]].',
 		],
-		action: 'What can I do?',
+		action: 'Next',
 	},
 	{
-		title: 'Give Node.js room',
-		paragraphs: ['For a first design, the simple fix is enough: more capacity where the queue is. Later acts will move the heavy work elsewhere.'],
-		lists: [
-			{
-				heading: 'A larger Node.js',
-				tone: 'good',
-				items: ['Set Capacity to 2× on Node.js: one change, and every request gets a faster server'],
-			},
-			{
-				heading: 'Two servers behind a load balancer',
-				tone: 'good',
-				items: [
-					'Add NGINX and a second Node.js: the load is split and one server can fail',
-					'Costs a little more: check the hourly cost against the budget',
-				],
-			},
-			{
-				heading: 'Not a fit',
-				items: ['A larger PostgreSQL or a Redis cache: they speed up a machine that is not the bottleneck'],
-			},
+		title: 'A larger server or a second one?',
+		example: {
+			headers: ['Node.js', 'Page p95', 'Bill/hr'],
+			rows: [['2×', '105 ms', '$43.64'], ['Target', '≤200 ms', '≤$48']],
+			decision: 'A single larger app fits at launch. What happens if it fails?',
+		},
+		paragraphs: [
+			'[[Scale up]] by setting Node.js to 2×. It fits the budget, but a crash stops the site. At 3× the bill exceeds $48/hr.',
+			'[[Scale out]] with two smaller apps behind NGINX. They can share traffic, but each needs access to both stores. A larger database alone leaves the conversion work on Node.js.',
 		],
-		action: backToBoard,
+		action: 'Back to the board',
 	},
 ];
 
@@ -143,7 +131,7 @@ function debriefFirstDesign({ board, metrics }: GuideContext): string | undefine
 	if (page === undefined || cost === undefined) return;
 	const design = apps(board).length > 1 ? 'Two Node.js servers' : 'A larger Node.js';
 	return design + ' brought watch pages to ' + ms(page) + ' at the 95th percentile, for $' + cost + ' an hour. $' + egress +
-		' of that is S3 egress, and it grows with every viewer. Hold on to that number: it comes back when a video goes viral.';
+		' of that is S3 egress, at this viewing rate. Hold on to that number: it comes back when a video goes viral.';
 }
 
 const firstOf = (tool: Tool) => (board: Installation) => tools(board, tool)[0];
@@ -155,58 +143,51 @@ const workersStore = (board: Installation) =>
 
 const uploadsOpening: StoryPage[] = [
 	{
-		title: 'Teachers go 4K',
+		title: 'Lina switches to 4K',
 		paragraphs: [
-			'The launch went well, and the teachers have noticed. They bought new cameras and now film every lesson in 4K.',
-			'Each upload is now 120 MB instead of 40, and with more teachers on board three arrive every second. Viewers keep coming at the same rate as before.',
-			'The school has one more wish: a teacher should get a reply to an upload within a second, and the video should be ready to play within 10 seconds.',
+			'The launch brought more teachers. They send 120 MB clips now. During three hand-in windows, uploads jump from two to six per second. That averages three per second.',
+			'Ari still wants to watch breakfast recipes while those files arrive. Watch the amber markers at 3, 10 and 18 seconds.',
 		],
-		action: 'Take a look',
+		action: 'Next',
+	},
+	{
+		title: 'Two deadlines for one upload',
+		paragraphs: [
+			'Lina needs an [[acknowledgement]] that her upload arrived. Ari needs a playable file. Keep p95 within one second for replies and ten seconds for readiness.',
+			'Lose no uploads and leave at most five processing at the end. Keep the 200 ms page and 300 ms segment targets for $56/hr.',
+		],
+		action: 'Test the launch design',
 	},
 ];
 
 const transcoding: StoryPage[] = [
 	{
-		title: 'Uploads crowd out viewers',
+		title: 'Should Lina wait for conversion?',
 		paragraphs: [
-			'Watch pages and segments are timing out, and most of them are turned away. Open Node.js: its queue is full.',
-			'Node.js transcodes every upload before it replies, and a 120 MB clip takes as long as sixty watch pages. Three a second is more work than Node.js can do, so viewers wait behind teachers.',
-			'Yet nobody needs that transcode right now. The teacher only needs to know the upload arrived.',
+			'[[Synchronous]] processing finishes the conversion before replying. Lina knows the file is playable, but every 120 MB clip costs the app about sixty page requests. Even 4× struggles here.',
+			'Converting on the teacher’s device saves server work, but makes upload time depend on that device. What if Lina could leave while the site finishes?',
 		],
-		action: 'What can I do?',
+		action: 'Next',
 	},
 	{
-		title: 'Do the slow work later',
+		title: 'Separate acceptance from completion',
+		about: { title: 'About RabbitMQ and FFmpeg', paragraphs: ['RabbitMQ holds pending jobs. Here each FFmpeg worker slot converts one clip at a time. Watch Uploads still processing to see how much work remains.'] },
 		paragraphs: [
-			'A job queue such as RabbitMQ takes work now and hands it out later. Node.js receives the file, puts a transcode job on the queue and replies with a receipt straight away. Workers such as FFmpeg take jobs from the queue one per slot, and store each finished video in S3.',
-		],
-		lists: [
-			{
-				heading: 'A queue and workers',
-				tone: 'good',
-				items: [
-					'Teachers get a reply in milliseconds, and viewers stop waiting behind transcodes',
-					'Workers can be sized for the uploads, apart from the web servers',
-					'A burst of uploads waits in the queue instead of being turned away',
-				],
-			},
-			{
-				heading: 'What it costs',
-				tone: 'bad',
-				items: [
-					'A video is not playable the moment its upload replies: the site has to show it as processing',
-					'If the workers are too few, the queue grows without end and videos take longer and longer',
-				],
-			},
-			{
-				heading: 'Not a fit this time',
-				items: [
-					'A 4× Node.js still transcodes in the request, and costs more than a small worker',
-					'Transcoding in the teacher’s browser saves the server, but phones and old laptops cannot keep up with 4K',
-				],
-			},
+			'Reuse the background queue from Dispatch desk. Node.js can acknowledge an upload once its job is queued. An FFmpeg worker takes the job, converts the file and stores it in S3.',
+			'Ari stops waiting behind conversions. Lina needs a processing status, and a fast reply can hide a growing [[backlog]] of unfinished work. Compare both clocks.',
 		],
 		action: 'Add RabbitMQ',
+	},
+];
+
+const slots: StoryPage[] = [
+	{
+		title: 'Move the budget with the work',
+		paragraphs: [
+			'One FFmpeg slot handles one clip at a time for about 0.7 s. Two slots at 1× can finish fewer than three clips a second. A queue can absorb a surge, but cannot fix that average deficit.',
+			'Four slots at [[2×]] can drain the queue between waves. Two 1× workers also work. Larger workers cost more. With conversion off the app, return Node.js to [[1×]] to pay for the slots.',
+		],
+		action: 'Size the workers',
 	},
 ];
 
@@ -220,7 +201,7 @@ function coachUploads({ board, metrics }: GuideContext): StoryPage[] | undefined
 	if (backlog !== undefined && backlog > 5) return [{
 		title: 'Not quite: FFmpeg falls behind',
 		paragraphs: [
-			backlog + ' uploads were still waiting or transcoding when the run ended, and the pile was growing.',
+			backlog + ' uploads were still waiting or transcoding at the end of the replay.',
 			'Each FFmpeg level has two slots, and a 120 MB clip keeps a slot busy for about 0.7 s. Three clips a second need more than two slots. Set FFmpeg to 2×, or add a second FFmpeg on the same queue.',
 		],
 		action: backToBoard,
@@ -243,7 +224,7 @@ function coachUploads({ board, metrics }: GuideContext): StoryPage[] | undefined
 function debriefUploads({ metrics }: GuideContext): string | undefined {
 	const reply = metrics[m.uploadP95], ready = metrics[m.readyP95];
 	if (reply === undefined || ready === undefined) return;
-	return 'Teachers got a receipt in ' + ms(reply) + ', and 95% of videos were ready to play within ' + ready +
+	return '95% of upload acknowledgements arrived in ' + ms(reply) + ', and 95% of videos were ready to play within ' + ready +
 		' s. That gap is the price of the queue: the site must show a new video as processing until FFmpeg has stored it.';
 }
 
@@ -258,49 +239,38 @@ const cacheInFront = (board: Installation) =>
 
 const viralOpening: StoryPage[] = [
 	{
-		title: 'The bread video',
+		title: 'Ari shares the bread lesson',
 		paragraphs: [
-			'Overnight, one teacher’s ten-minute sourdough lesson went viral. News sites link to it, and people share it everywhere.',
-			'Five times as many viewers arrive as yesterday, and four in five of them want that one video. Teachers keep uploading as before.',
-			'The school can spend up to $70 an hour while the rush lasts.',
+			'Three newsletters link to Lina’s recipe. The site sees five times the usual viewing traffic on average, and four in five requests are for her lesson.',
+			'That one popular video is a [[hot key]]. Compare watch pages and segments during each newsletter wave. Which work repeats?',
 		],
-		action: 'Take a look',
+		action: 'Next',
+	},
+	{
+		title: 'Keep the lesson playing',
+		paragraphs: [
+			'Keep page p95 within 200 ms, segment p95 within 300 ms and upload replies within one second at p95. Lose no uploads and leave at most five processing.',
+			'You have [[$70/hr]]. Look at storage egress as well as the equipment bill.',
+		],
+		action: 'Test the rush',
 	},
 ];
 
 const hotKey: StoryPage[] = [
 	{
-		title: 'Everyone wants the same bytes',
+		title: 'Which requests can skip the app?',
+		about: { title: 'About Cloudflare', paragraphs: ['In this simulation the edge serves cached segments. The app still handles page metadata, uploads and view events.'] },
 		paragraphs: [
-			'Every viewer of the bread video asks Node.js for the same watch page and S3 for the same first segments. Node.js and PostgreSQL do the same work hundreds of times a second, and the replies are identical.',
-			'When most traffic asks for one thing, keep a copy of that thing close to the viewers. Two copies help here, one for each kind of request.',
+			'A bigger app can handle more traffic, but still fetches the same video from S3. A [[content delivery network]] (CDN) keeps copies near viewers.',
+			'In this design Cloudflare fetches a missing segment through Node.js. Later viewers can use the copy. That saves egress for repeated plays, but the first viewer still pays for a fetch.',
 		],
-		lists: [
-			{
-				heading: 'Cloudflare for segments',
-				tone: 'good',
-				items: [
-					'A CDN keeps copies of video segments in cities near the viewers, so most never reach your floor',
-					'Segments never change once stored, so a copy is never wrong',
-					'S3 sends far less, so the egress bill shrinks',
-				],
-			},
-			{
-				heading: 'Redis for watch pages',
-				tone: 'good',
-				items: [
-					'The watch page’s title and description sit in memory in front of PostgreSQL',
-					'PostgreSQL stops reading the same row hundreds of times a second',
-				],
-			},
-			{
-				heading: 'Not a fit this time',
-				tone: 'bad',
-				items: [
-					'A 3× PostgreSQL reads the hot row faster but costs more than Redis, and does nothing for segments',
-					'More Node.js alone still asks PostgreSQL and S3 for every request',
-				],
-			},
+		action: 'Next',
+	},
+	{
+		title: 'What about the title?',
+		paragraphs: [
+			'Cloudflare handles segments here. Page requests still reach Node.js. Restore [[2×]] for that traffic. Buying a 3× database would exceed the budget.',
+			'Redis keeps popular metadata in memory. A [[cache hit]] saves a database read. A miss adds a lookup before PostgreSQL, and an edited title can leave a stale copy. Repeated reads make the trade worthwhile here.',
 		],
 		action: 'Add Cloudflare',
 	},
@@ -333,8 +303,8 @@ function coachViral({ board, metrics }: GuideContext): StoryPage[] | undefined {
 function debriefViral({ metrics }: GuideContext): string | undefined {
 	const segment = metrics[m.segmentP95], egress = metrics[m.egress];
 	if (segment === undefined || egress === undefined) return;
-	return 'Segments came back in ' + ms(segment) + ', most of them from Cloudflare, and S3 egress was only $' + egress +
-		' an hour for five times the viewers. A hot key is the easiest load to handle: keep a copy of it.';
+	return 'Segment p95 was ' + ms(segment) + ' and S3 egress cost $' + egress +
+		' an hour. Reusing the same segments let Ari share the lesson without a fresh storage request for every play.';
 }
 
 const logCounts = (board: Installation) =>
@@ -342,56 +312,38 @@ const logCounts = (board: Installation) =>
 
 const viewsOpening: StoryPage[] = [
 	{
-		title: 'How many people watched?',
+		title: 'Did Ari’s play count?',
 		paragraphs: [
-			'The bread video made the school famous, and the teachers want to know how they are doing. Every video should show its view count, and the home page should list what is trending.',
-			'Your engineer adds the obvious thing: each time someone presses play, Node.js runs UPDATE videos SET views = views + 1 on the video’s row in PostgreSQL.',
-			'Viewers keep coming at the viral rate, so 120 views a second arrive, and four in five are for the bread video.',
+			'Lina wants to see how many people watched. The team adds one to a PostgreSQL counter on each play. With modest traffic this gives a current total using the existing database.',
+			'Three more waves arrive. Of 120 plays per second on average, about 96 update the very same row.',
 		],
-		action: 'Take a look',
+		action: 'Next',
+	},
+	{
+		title: 'How fresh is fresh enough?',
+		paragraphs: [
+			'Lina can wait [[10 seconds]] for a view to count. Keep failures at or below 1%, page p95 within 200 ms and segment p95 within 300 ms.',
+			'Lose no uploads and leave at most five processing. Stay within [[$85/hr]]. Check the Views row in the result.',
+		],
+		action: 'Test the counter',
 	},
 ];
 
 const hotRow: StoryPage[] = [
 	{
-		title: 'One row, one writer at a time',
+		title: 'A line for one row',
 		paragraphs: [
-			'Almost every view times out, and the result names the reason: waiting for the row lock on video 0.',
-			'PostgreSQL lets only one transaction change a row at a time. Each increment holds the bread video’s row until it commits, about 15 ms, so the row takes at most about 66 increments a second. Nearly a hundred arrive, and the rest wait in line, each holding a database connection.',
-			'A bigger PostgreSQL has more cores, but the row is still one row. The fix is to stop writing it once per view.',
+			'A [[row lock]] makes the next writer wait until the current update commits. In this model an increment holds the row for 15 ms. That allows about 66 updates per second against 96 arrivals.',
+			'More database cores help different rows run in parallel. They cannot let two writers hold this same lock. Check for lock waits in the slowest requests.',
 		],
-		action: 'What can I do?',
+		action: 'Next',
 	},
 	{
-		title: 'Count in batches',
+		title: 'Would a delayed total work?',
+		about: { title: 'About the counting pipeline', paragraphs: ['Kafka holds view events. ClickHouse counts them. The one-second batch interval is a choice in this site design.'] },
 		paragraphs: [
-			'Kafka is an event log: Node.js appends a small view event and gets an answer at once, with no lock to wait for. Once a second Kafka hands the views it holds to ClickHouse, which adds a whole batch in one go. The bread video’s count goes up by ninety in one write instead of ninety writes.',
-		],
-		lists: [
-			{
-				heading: 'Kafka and ClickHouse',
-				tone: 'good',
-				items: [
-					'Views never wait on a row lock, so they cannot crowd out watch pages',
-					'ClickHouse adds up millions of events cheaply, which the trending list needs anyway',
-					'Kafka keeps the events, so a new report can replay them later',
-				],
-			},
-			{
-				heading: 'What it costs',
-				tone: 'bad',
-				items: [
-					'Counts are a second or two behind: a viewer may not see their own view at once',
-					'Two more systems to run and pay for',
-				],
-			},
-			{
-				heading: 'Not a fit this time',
-				items: [
-					'A 3× PostgreSQL costs more and still writes one row one increment at a time',
-					'Counting in Redis is fast, but a restart can lose counts, and it does not give you a trending list',
-				],
-			},
+			'Node.js can append one play at a time to Kafka, an [[event log]]. Here ClickHouse adds up each second’s events together. This is [[batching]].',
+			'It costs two extra services. Ari may refresh before the next batch and see the previous total for another second. This [[eventual consistency]] fits Lina’s ten-second limit. A live auction would need a different promise.',
 		],
 		action: 'Add Kafka',
 	},
@@ -419,7 +371,8 @@ function coachViews({ board, metrics }: GuideContext): StoryPage[] | undefined {
 function debriefViews({ metrics }: GuideContext): string | undefined {
 	const counted = metrics[m.viewsCounted], delay = metrics[m.countDelay];
 	if (counted === undefined || delay === undefined) return;
-	return counted + ' views were counted, each within ' + delay + ' s of the play. A counter that everyone writes is a hot row; batching turns thousands of writes into one a second.';
+	return 'Lina’s dashboard counted ' + counted + ' views. The longest measured delay was ' + delay +
+		' s. Batching trades a short wait for fewer updates to the same row.';
 }
 
 const siteOf = (node: Installed) => node.settings.site ?? 'Site A';
@@ -432,6 +385,24 @@ const secondAppWired = (board: Installation) => {
 	return sends.every(to => board.links.some(([from, target]) => from === second.id && target === to)) &&
 		board.links.some(([from, to]) => to === second.id && tools(board, 'cdn').some(cdn => cdn.id === from));
 };
+const backupTargets: readonly [Tool, string, string][] = [
+	['db', 'PostgreSQL', 'read metadata'],
+	['cache', 'Redis', 'reuse cached titles'],
+	['object', 'Amazon S3', 'fetch video segments'],
+	['queue', 'RabbitMQ', 'accept uploads'],
+	['log', 'Kafka', 'record plays'],
+];
+const backupLinks = backupTargets.map(([tool, name, reason]): ScriptedObjective => ({
+	id: 'backup-' + tool,
+	title: 'Connect Site B to ' + name,
+	detail: 'Connect the Site B app to [[' + name + ']] to ' + reason + '.',
+	done: ({ board }) => {
+		const a = appIn('Site A')(board), b = appIn('Site B')(board);
+		return !!a && !!b && tools(board, tool).every(target => !linked(board, a, target) || linked(board, b, target));
+	},
+	cue: { kind: 'inspect', station: appIn('Site B'), point: 'destination' },
+}));
+
 const replicaInB = (board: Installation) => tools(board, 'replica').find(replica => siteOf(replica) === 'Site B');
 const replicaServes = (board: Installation) => {
 	const replica = replicaInB(board);
@@ -440,42 +411,42 @@ const replicaServes = (board: Installation) => {
 
 const drillOpening: StoryPage[] = [
 	{
-		title: 'The zone drill',
+		title: 'A power cut during breakfast',
 		paragraphs: [
-			'An email from the cloud provider: next Tuesday they will cut power to each data center zone in turn, to prove their customers can survive it.',
-			'Every machine on your floor sits in Site A unless you say otherwise. Cloudflare, S3 and your managed RabbitMQ, Kafka, FFmpeg and ClickHouse already run across both sites. Node.js, PostgreSQL and Redis do not.',
-			'Site A goes dark from 6 s to 12 s, and Site B from 16 s to 22 s. Viewers should barely notice.',
+			'Copper Pot schedules a resilience test. Ari wants to keep watching even if a whole [[failure domain]], a group of machines sharing power, goes offline.',
+			'In this drill Cloudflare, S3 and the managed job and analytics services span both sites. The app, Redis and database start in Site A.',
 		],
-		action: 'Take a look',
+		action: 'Next',
+	},
+	{
+		title: 'Two outages, one rehearsal',
+		paragraphs: [
+			'Site A loses power from [[6 to 12 s]]. Site B goes offline from [[16 to 22 s]]. Follow the four timeline markers to see each loss and recovery.',
+			'Keep failures at or below 5% and both page and segment p95 within 300 ms. The budget is [[$120/hr]].',
+		],
+		action: 'Run the drill',
 	},
 ];
 
 const zones: StoryPage[] = [
 	{
-		title: 'One site is one point of failure',
+		title: 'What survives Site A?',
 		paragraphs: [
-			'While Site A is dark, Node.js, PostgreSQL and Redis are gone, and every watch page, view and upload fails. Moving them all to Site B only moves the problem to the second outage.',
-			'Each part needs a copy in the other site that can carry the load alone. Cloudflare already checks its origins, so it sends viewers to whichever Node.js still answers.',
+			'Moving everything to B would just move the outage. A second app in A can survive one server crash, but loses power at the same time.',
+			'Put a second app in B. Cloudflare can route to a surviving app. This is [[failover]]. Pay for enough capacity in each site to serve the full load alone.',
 		],
-		lists: [
-			{
-				heading: 'A second site',
-				tone: 'good',
-				items: [
-					'A Node.js in Site B, cabled to everything the first one uses',
-					'A read replica of PostgreSQL in Site B, so watch pages can still read the metadata',
-					'The replica must carry every read on its own while Site A’s Redis is dark',
-				],
-			},
-			{
-				heading: 'What it costs',
-				tone: 'bad',
-				items: [
-					'You pay for machines that sit half idle until a site fails',
-					'Requests in flight on a machine when its power goes are lost; clients retry them',
-					'A replica cannot take writes until it is promoted, which the Availability chapter covers',
-				],
-			},
+		action: 'Next',
+	},
+	{
+		title: 'Ari still needs the title',
+		example: {
+			headers: ['Site B', 'Bill/hr', 'Page p95'],
+			rows: [['3× replica', '$115.81', '80 ms'], ['1× + Redis', '$106.81', '79 ms']],
+			decision: 'Both designs pass this example drill. Which one depends on repeated reads?',
+		},
+		paragraphs: [
+			'A [[read replica]] copies PostgreSQL data to Site B. It can answer reads while A is down, though a recent edit may take time to appear. It cannot accept primary writes in this drill.',
+			'With A’s Redis offline, a 1× replica struggles. A 3× replica can serve reads alone. Another option is a smaller replica with a second Redis, cheaper here but dependent on cache hits.',
 		],
 		action: 'Add a second Node.js',
 	},
@@ -508,7 +479,7 @@ function coachDrill({ board, metrics }: GuideContext): StoryPage[] | undefined {
 		paragraphs: ['While Site A is dark, its Redis is too, so every watch page reaches the replica. Add a Redis in Site B and connect both Node.js servers to it, or set the replica to 3×.'],
 		action: backToBoard,
 	}];
-	if (cost !== undefined && cost > 110) return [{
+	if (cost !== undefined && cost > 120) return [{
 		title: 'Not quite: over budget',
 		paragraphs: ['The site costs $' + cost + ' an hour, above $120. A Redis in Site B or a 3× replica is enough; you do not need both.'],
 		action: backToBoard,
@@ -518,18 +489,25 @@ function coachDrill({ board, metrics }: GuideContext): StoryPage[] | undefined {
 function debriefDrill({ metrics }: GuideContext): string | undefined {
 	const failed = metrics[m.failed];
 	if (failed === undefined) return;
-	return 'Through both outages only ' + failed + '% of requests failed, all of them in flight on a machine at the moment its power went. Every part now has a copy in the other site that can carry the load alone.';
+	return 'Across both outages, ' + failed + '% of requests failed. Redundancy kept the site available, though requests already in flight could still be lost.';
 }
 
 const reviewOpening: StoryPage[] = [
 	{
-		title: 'The final review',
+		title: 'Copper Pot’s final review',
 		paragraphs: [
-			'The interviewer leans back. “You started with one Node.js. Let’s see the whole thing at once: the viral viewers, a view for every watch, the 4K uploads, and the zone drill.”',
-			'“Then I have three questions about running it.”',
-			'The school’s finance team has also set a ceiling: $90,000 a month for the whole site.',
+			'The school asks you to defend the design. Lina uploads in 4K, viewers stream and generate counts, and the team repeats the drill. This time A is down from 8 to 14 s and B from 20 to 26 s.',
+			'Finance asks for a monthly estimate. The simulation multiplies the hourly rate by 730. Stay within [[$90,000/month]].',
 		],
-		action: 'Take a look',
+		action: 'Next',
+	},
+	{
+		title: 'What happens to the slowest viewers?',
+		paragraphs: [
+			'The review tests [[tail latency]]. A page or segment [[p99]] of 500 ms means at least 99% finish within half a second. A good average can hide a slow tail.',
+			'Keep upload p95 within one second for replies and ten seconds for readiness. Count views within ten seconds and keep failures at or below 5%.',
+		],
+		action: 'Next',
 	},
 ];
 
@@ -538,7 +516,7 @@ const followUps: StoryPage[] = [
 		title: 'Questions about running it',
 		paragraphs: [
 			'A design review does not end when the numbers pass. The interviewer wants to hear that you know what each part costs, how it fails, and what a user will notice.',
-			'Answer the three questions in the objectives, then run everything at once. A wrong answer explains itself, and you can try again.',
+			'Answer the three questions in the goal panel, then run everything at once. A wrong answer explains itself, and you can try again.',
 		],
 		action: 'Answer the questions',
 	},
@@ -550,11 +528,12 @@ function debriefReview({ metrics }: GuideContext): string | undefined {
 	if (monthly === undefined || !act) return;
 	const card = scorecardAreas.map(({ area, metrics: names }) => area + ': ' + grade(act, metrics, names)).join(' · ');
 	return 'Interviewer’s scorecard. ' + card + '. Your site costs about $' + monthly.toLocaleString('en-US') +
-		' a month; the interviewer’s reference is the same shape at about $78,000. Each part earned its place: object storage for files, a queue for slow work, copies for hot data, a log for counters, and a second site for failure.';
+		' a month. The reference design with a second Redis costs about $78,000. Each part earned its place: object storage for files, a queue for slow work, copies for hot data, a log for counters, and a second site for failure.';
 }
 
 export const videoScripts: Readonly<Record<string, GuidedScript>> = {
 	'video-first-design': {
+		guideInspector: true,
 		opening,
 		lesson: [...opening, ...requirements, ...storage, ...busyApp],
 		complete: 'The first design serves pages, segments and uploads within budget. Select Next goal in the result: the teachers have bought new cameras.',
@@ -575,7 +554,7 @@ export const videoScripts: Readonly<Record<string, GuidedScript>> = {
 				done: answered('mix', 1),
 				cue: { kind: 'choice', answer: 1, options: ['Uploads', 'Video segments', 'Watch pages'], explain: [
 					'Uploads are big, but rare: 0.4 a second × 40 MB is 16 MB/s. Viewers far outnumber teachers.',
-					'Right. 36 segments a second × 2 MB is 72 MB/s, against 16 MB/s of uploads and almost nothing for pages. Video sites are read-heavy: real ones see around a thousand views per upload.',
+					'Right. 36 segments a second × 2 MB is 72 MB/s, against 16 MB/s of uploads and almost nothing for pages. This workload is read-heavy.',
 					'Watch pages are the most frequent request after segments, but each is a few kilobytes of metadata.',
 				] },
 				intro: requirements,
@@ -594,7 +573,7 @@ export const videoScripts: Readonly<Record<string, GuidedScript>> = {
 			{
 				id: 'egress',
 				title: 'Estimate: what does serving video cost?',
-				detail: 'S3 charges about $0.05 for every gigabyte it sends out. At 72 MB a second of segments, roughly what is the egress bill per hour?',
+				detail: 'This simulation charges $0.05 for every gigabyte it sends out. At 72 MB a second of segments, roughly what is the egress bill per hour?',
 				done: answered('egress', 1),
 				cue: { kind: 'choice', answer: 1, options: ['About $1', 'About $13', 'About $130'], explain: [
 					'Too low. 72 MB/s for an hour is about 250 GB.',
@@ -615,7 +594,7 @@ export const videoScripts: Readonly<Record<string, GuidedScript>> = {
 				title: 'Connect Node.js to PostgreSQL',
 				detail: 'Open Node.js and connect its output to PostgreSQL, so watch pages can read their metadata.',
 				done: ({ board }) => everyAppReaches(board, 'db'),
-				cue: { kind: 'inspect', station: firstApp, point: 'destination' },
+				cue: { kind: 'inspect', station: missingLink('db'), point: 'destination' },
 			},
 			{
 				id: 'add-object',
@@ -629,7 +608,7 @@ export const videoScripts: Readonly<Record<string, GuidedScript>> = {
 				title: 'Connect Node.js to S3',
 				detail: 'Open Node.js and connect its output to Amazon S3. Segments are fetched from it, and transcoded uploads are stored in it.',
 				done: ({ board }) => everyAppReaches(board, 'object'),
-				cue: { kind: 'inspect', station: firstApp, point: 'destination' },
+				cue: { kind: 'inspect', station: missingLink('object'), point: 'destination' },
 			},
 			{
 				id: 'rehearse',
@@ -656,9 +635,10 @@ export const videoScripts: Readonly<Record<string, GuidedScript>> = {
 		],
 	},
 	'video-uploads': {
+		guideInspector: true,
 		opening: uploadsOpening,
-		lesson: [...uploadsOpening, ...transcoding],
-		complete: 'Uploads get a receipt at once and FFmpeg keeps up. Select Next goal in the result: one video is about to go viral.',
+		lesson: [...uploadsOpening, ...transcoding, ...slots],
+		complete: 'Uploads get an acknowledgement at once and FFmpeg keeps up. Select Next goal in the result: one video is about to go viral.',
 		coach: coachUploads,
 		debrief: debriefUploads,
 		objectives: [
@@ -682,7 +662,7 @@ export const videoScripts: Readonly<Record<string, GuidedScript>> = {
 				title: 'Send uploads to RabbitMQ',
 				detail: 'Open Node.js and connect its output to RabbitMQ. Node.js then queues each upload’s transcode and replies at once.',
 				done: ({ board }) => everyAppReaches(board, 'queue'),
-				cue: { kind: 'inspect', station: firstApp, point: 'destination' },
+				cue: { kind: 'inspect', station: missingLink('queue'), point: 'destination' },
 			},
 			{
 				id: 'add-encode',
@@ -706,6 +686,21 @@ export const videoScripts: Readonly<Record<string, GuidedScript>> = {
 				cue: { kind: 'inspect', station: firstOf('encode'), point: 'destination' },
 			},
 			{
+				id: 'worker-slots',
+				title: 'Make room for each wave',
+				detail: 'Set FFmpeg [[Capacity]] to [[2×]] for four conversion slots.',
+				done: ({ board }) => tools(board, 'encode').reduce((sum, worker) => sum + worker.level, 0) >= 2,
+				cue: { kind: 'inspect', station: firstOf('encode'), point: capacityPoint },
+				intro: slots,
+			},
+			{
+				id: 'trim-app',
+				title: 'Reassign the budget',
+				detail: 'Set Node.js [[Capacity]] to [[1×]]. FFmpeg now handles the slow conversions.',
+				done: ({ board }) => apps(board).every(app => app.level === 1),
+				cue: { kind: 'inspect', station: board => apps(board).find(app => app.level > 1), point: capacityPoint },
+			},
+			{
 				id: 'measure',
 				title: 'Rehearse again',
 				detail: 'Select Measure. Replies within a second, 95% of videos ready within 10 s, no backlog building up, and the site within $56 an hour.',
@@ -715,6 +710,7 @@ export const videoScripts: Readonly<Record<string, GuidedScript>> = {
 		],
 	},
 	'video-viral': {
+		guideInspector: true,
 		opening: viralOpening,
 		lesson: [...viralOpening, ...hotKey],
 		complete: 'Cloudflare and Redis absorb the rush within budget. Select Next goal in the result: the teachers want view counts.',
@@ -737,11 +733,32 @@ export const videoScripts: Readonly<Record<string, GuidedScript>> = {
 				intro: hotKey,
 			},
 			{
-				id: 'cdn-front',
-				title: 'Put Cloudflare in front',
-				detail: 'Open Public fiber. Disconnect Node.js and connect Cloudflare, then open Cloudflare and connect it to Node.js.',
-				done: ({ board }) => cdnInFront(board),
+				id: 'remove-direct',
+				title: 'Stop bypassing the CDN',
+				detail: 'Disconnect Node.js from [[Public fiber]] so requests go through the edge cache.',
+				done: ({ board }) => !tools(board, 'fiber').some(f => apps(board).some(a => linked(board, f, a))),
 				cue: { kind: 'inspect', station: firstOf('fiber'), point: 'connections' },
+			},
+			{
+				id: 'edge-entry',
+				title: 'Route viewers to the edge',
+				detail: 'Connect [[Public fiber]] to Cloudflare to check for cached segments first.',
+				done: ({ board }) => tools(board, 'fiber').some(f => tools(board, 'cdn').some(c => linked(board, f, c))),
+				cue: { kind: 'inspect', station: firstOf('fiber'), point: 'destination' },
+			},
+			{
+				id: 'cdn-front',
+				title: 'Send misses to the app',
+				detail: 'Connect Cloudflare to [[Node.js]] so a missing segment can reach storage.',
+				done: ({ board }) => cdnInFront(board),
+				cue: { kind: 'inspect', station: firstOf('cdn'), point: 'destination' },
+			},
+			{
+				id: 'app-traffic',
+				title: 'Handle the extra pages',
+				detail: 'Set Node.js [[Capacity]] to [[2×]]. All watch pages still reach the app.',
+				done: ({ board }) => appRoom(board),
+				cue: { kind: 'inspect', station: firstApp, point: capacityPoint },
 			},
 			{
 				id: 'add-cache',
@@ -751,9 +768,16 @@ export const videoScripts: Readonly<Record<string, GuidedScript>> = {
 				cue: { kind: 'build', tool: 'cache' },
 			},
 			{
+				id: 'app-cache',
+				title: 'Look up the title',
+				detail: 'Connect Node.js to [[Redis]] to reuse popular titles.',
+				done: ({ board }) => everyAppReaches(board, 'cache'),
+				cue: { kind: 'inspect', station: missingLink('cache'), point: 'destination' },
+			},
+			{
 				id: 'cache-front',
-				title: 'Put Redis in front of PostgreSQL',
-				detail: 'Connect Node.js to Redis and Redis to PostgreSQL. Node.js then asks Redis first.',
+				title: 'Fetch a missing title',
+				detail: 'Connect Redis to [[PostgreSQL]] for cache misses.',
 				done: ({ board }) => cacheInFront(board),
 				cue: { kind: 'inspect', station: firstOf('cache'), point: 'destination' },
 			},
@@ -767,6 +791,7 @@ export const videoScripts: Readonly<Record<string, GuidedScript>> = {
 		],
 	},
 	'video-views': {
+		guideInspector: true,
 		opening: viewsOpening,
 		lesson: [...viewsOpening, ...hotRow],
 		complete: 'Views are counted in batches and the pages stay fast. Select Next goal in the result: the cloud provider is planning a zone drill.',
@@ -793,7 +818,7 @@ export const videoScripts: Readonly<Record<string, GuidedScript>> = {
 				title: 'Send views to Kafka',
 				detail: 'Open Node.js and connect its output to Kafka.',
 				done: ({ board }) => everyAppReaches(board, 'log'),
-				cue: { kind: 'inspect', station: firstApp, point: 'destination' },
+				cue: { kind: 'inspect', station: missingLink('log'), point: 'destination' },
 			},
 			{
 				id: 'add-report',
@@ -812,13 +837,14 @@ export const videoScripts: Readonly<Record<string, GuidedScript>> = {
 			{
 				id: 'measure',
 				title: 'Rehearse again',
-				detail: 'Select Measure. Fewer than 1% of requests may fail, views counted within 10 s, and the site within $85 an hour.',
+				detail: 'Select Measure. At most 1% of requests may fail, views counted within 10 s, and the site within $85 an hour.',
 				done: context => context.passed,
 				cue: { kind: 'measure' },
 			},
 		],
 	},
 	'video-zone-failure': {
+		guideInspector: true,
 		opening: drillOpening,
 		lesson: [...drillOpening, ...zones],
 		complete: 'The site rides out both outages within budget. Select Next goal in the result for the final review.',
@@ -843,41 +869,71 @@ export const videoScripts: Readonly<Record<string, GuidedScript>> = {
 			{
 				id: 'app-site',
 				title: 'Move it to Site B',
-				detail: 'Open the new Node.js and set Serving site to Site B. Set its Capacity to match the first one.',
+				detail: 'Set the new app’s [[Serving site]] to [[Site B]] so it survives the first outage.',
 				done: ({ board }) => !!appIn('Site B')(board) && !!appIn('Site A')(board),
 				cue: { kind: 'inspect', station: board => apps(board)[apps(board).length - 1], point: 'policy:site' },
 			},
 			{
-				id: 'app-wired',
-				title: 'Cable the Site B Node.js',
-				detail: 'Connect Cloudflare to it, and connect it to everything the Site A Node.js uses: PostgreSQL, Redis, S3, RabbitMQ and Kafka.',
-				done: ({ board }) => secondAppWired(board),
-				cue: { kind: 'inspect', station: board => appIn('Site B')(board) ?? firstApp(board), point: 'destination' },
+				id: 'app-size',
+				title: 'Carry the full load',
+				detail: 'Set the Site B app’s [[Capacity]] to [[2×]] so it can serve viewers alone.',
+				done: ({ board }) => (appIn('Site B')(board)?.level ?? 0) >= 2,
+				cue: { kind: 'inspect', station: appIn('Site B'), point: capacityPoint },
 			},
+			{
+				id: 'edge-backup',
+				title: 'Route to the surviving app',
+				detail: 'Connect Cloudflare to the [[Site B]] Node.js for failover.',
+				done: ({ board }) => tools(board, 'cdn').some(cdn => apps(board).some(app => siteOf(app) === 'Site B' && linked(board, cdn, app))),
+				cue: { kind: 'inspect', station: firstOf('cdn'), point: 'destination' },
+			},
+			...backupLinks,
 			{
 				id: 'add-replica',
 				title: 'Add a replica in Site B',
-				detail: 'Open Build and place a PostgreSQL replica, then set its Serving site to Site B.',
-				done: ({ board }) => !!replicaInB(board),
+				detail: 'Place a [[PostgreSQL replica]] to keep a second copy of the titles.',
+				done: ({ board }) => tools(board, 'replica').length > 0,
 				cue: { kind: 'build', tool: 'replica' },
 			},
 			{
-				id: 'replica-wired',
-				title: 'Let Node.js read from the replica',
-				detail: 'Connect PostgreSQL to the replica so it copies the data, and connect every Node.js to the replica.',
-				done: ({ board }) => replicaServes(board),
+				id: 'replica-site',
+				title: 'Keep the copy online',
+				detail: 'Set the replica’s [[Serving site]] to [[Site B]] so it survives loss of the primary.',
+				done: ({ board }) => !!replicaInB(board),
+				cue: { kind: 'inspect', station: firstOf('replica'), point: 'policy:site' },
+			},
+			{
+				id: 'replica-source',
+				title: 'Copy the metadata',
+				detail: 'Connect PostgreSQL to the [[replica]] to supply its data.',
+				done: ({ board }) => tools(board, 'db').some(db => tools(board, 'replica').some(r => siteOf(r) === 'Site B' && linked(board, db, r))),
 				cue: { kind: 'inspect', station: firstOf('db'), point: 'destination' },
+			},
+			{
+				id: 'replica-wired',
+				title: 'Give both apps a fallback',
+				detail: 'Connect this Node.js to the [[replica]] so it can read titles during an outage.',
+				done: ({ board }) => replicaServes(board),
+				cue: { kind: 'inspect', station: board => apps(board).find(app => !tools(board, 'replica').some(r => siteOf(r) === 'Site B' && linked(board, app, r))), point: 'destination' },
+			},
+			{
+				id: 'replica-size',
+				title: 'Handle reads without Site A',
+				detail: 'Set replica [[Capacity]] to [[3×]] for uncached reads, or connect both apps to a Site B Redis.',
+				done: ({ board }) => (replicaInB(board)?.level ?? 0) >= 3 || tools(board, 'cache').some(cache => siteOf(cache) === 'Site B' && apps(board).every(app => linked(board, app, cache))),
+				cue: { kind: 'inspect', station: replicaInB, point: capacityPoint },
 			},
 			{
 				id: 'measure',
 				title: 'Rehearse again',
-				detail: 'Select Measure. Fewer than 5% of requests may fail, pages and segments within 300 ms, and the site within $120 an hour.',
+				detail: 'Select Measure. At most 5% of requests may fail, pages and segments within 300 ms, and the site within $120 an hour.',
 				done: context => context.passed,
 				cue: { kind: 'measure' },
 			},
 		],
 	},
 	'video-debrief': {
+		guideInspector: true,
 		opening: [...reviewOpening, ...followUps],
 		lesson: [...reviewOpening, ...followUps],
 		complete: 'You designed, scaled and defended a video site. That is the whole interview.',
@@ -890,8 +946,8 @@ export const videoScripts: Readonly<Record<string, GuidedScript>> = {
 				done: answered('budget', 1),
 				cue: { kind: 'choice', answer: 1, options: ['Cloudflare', 'The Site B copies', 'Kafka and ClickHouse'], explain: [
 					'Cloudflare looks like a line item, but it answers most segments. Without it, S3 egress and Node.js load jump, and the bill goes up.',
-					'Right. The Site B copies only earn their keep during a zone outage, so removing them saves money without touching everyday speed. Say what it costs: during an outage, the site is down until Site A returns. That is the school’s call, not yours.',
-					'Without them, views go back to incrementing the bread video’s row, and half of all requests time out on its lock.',
+					'Right. The Site B copies cost money every hour. Removing them saves rent but leaves no fallback. Say what it costs: during an outage, the site is down until Site A returns. That is the school’s call, not yours.',
+					'Without them, views go back to incrementing the bread video’s row, so writers contend for the same lock again.',
 				] },
 			},
 			{
@@ -900,9 +956,9 @@ export const videoScripts: Readonly<Record<string, GuidedScript>> = {
 				detail: '“A teacher says her new video has said ‘processing’ for ten minutes. Where do you look first?”',
 				done: answered('processing', 0),
 				cue: { kind: 'choice', answer: 0, options: ['RabbitMQ’s queue depth and FFmpeg’s slots', 'Cloudflare’s cache', 'The PostgreSQL replica'], explain: [
-					'Right. A video is processing until FFmpeg has stored it. A long queue means too few slots; an empty queue means her job failed and needs a retry or a dead-letter queue.',
+					'Right. A video is processing until FFmpeg has stored it. A growing queue suggests too little capacity. If it’s empty, check running jobs, failures and storage.',
 					'Cloudflare only serves finished segments. It never sees a video that is still transcoding.',
-					'The replica copies metadata. The upload already has its receipt; the transcode is the slow part.',
+					'The replica copies metadata. The upload already has its acknowledgement; the transcode is the slow part.',
 				] },
 			},
 			{
@@ -911,7 +967,7 @@ export const videoScripts: Readonly<Record<string, GuidedScript>> = {
 				detail: '“A viewer watches a video and refreshes the page, but the view count has not moved. Is that a bug?”',
 				done: answered('counts', 2),
 				cue: { kind: 'choice', answer: 2, options: ['Yes: Kafka lost the view', 'Yes: Redis is serving an old page', 'No: views are counted in batches'], explain: [
-					'Kafka keeps every event it acknowledged. The view is there, waiting for the next batch.',
+					'A brief delay alone cannot prove loss. Check the next batch before investigating missing events.',
 					'Redis may hold the page briefly, but the count itself only changes when ClickHouse adds the batch.',
 					'Right. ClickHouse adds each second’s views in one batch, so a count is a second or two behind. That is eventual consistency, and it is the price of never locking the hot row. Say so in the interview.',
 				] },

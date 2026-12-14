@@ -1,13 +1,19 @@
 <script lang="ts">
+	import { raisedCable, socketRise } from './floor-cable';
+	import { alignedSpan } from './pixel-density';
 	import { TrafficPlayback, type SlotRow } from './traffic-playback';
+	import type { FloorState } from './floor-state';
+	import { warning } from './floor-exhaust';
 	import type { TrafficView } from '../game/traffic';
 	/** Simulated ms a machine keeps its busy animation after a packet leaves it, when the host has no playhead. */
 	const busyWindowMs = 300;
 	/** With a playhead, the busy animation lingers this many frames of simulated time: about a quarter second. */
 	const busyFrames = 15;
+	import { playCableSnap } from '$lib/audio/cues';
+	import { CableStretch } from '$lib/audio/cable-stretch';
 	import { cableColors } from './cable-colors';
 	import { cablesUnder, dropSummary, linksAfterDrop, type CableDrop } from './cable-drop';
-	import { cableDropTarget } from './cable-target';
+	import { cableDropTarget, cableProposal, type CablePolicy } from './cable-target';
 	import OrbitalTraffic from '$lib/factory/OrbitalTraffic.svelte';
 	import type { ServiceArt } from './service-art';
 	import type { CacheReading } from './cache-window';
@@ -32,10 +38,9 @@
 	} from './isometric';
 	import {
 		cableMismatch,
-		cableDirection,
 		fiberConnection,
 		fiberMount,
-		footprintRadius, footprintOccupied, nearestOpenTile, machineRadius,
+		footprintRadius, machineGrid, platformAt, occupiedAt, nearestOpenTile, machineRadius,
 		deckBounds,
 		extensionLength,
 
@@ -65,7 +70,7 @@
 				strokeLower.push(at(x) + (y + inset + 10) + 'px', at(end) + (y + inset + 10) + 'px');
 			}
 			return {
-				side, left: Math.min(a.x, b.x), top: Math.min(a.y, b.y) - thickness / 2,
+				side, left: Math.min(a.x, b.x), top: Math.min(a.y, b.y) - socketRise - thickness / 2,
 				width, height: rise + thickness,
 				band: 'polygon(' + upper.concat(lower.reverse()).join(',') + ')',
 				stroke: 'polygon(' + strokeUpper.concat(strokeLower.reverse()).join(',') + ')',
@@ -76,7 +81,7 @@
 	// The compact fiber head has one jack.
 	const fiberJack: RimPort = { side: 'right', offset: 0 };
 
-	interface MapSimulation {
+	interface MapSimulation extends Pick<FloorState, 'readLine' | 'recentRefusal'> {
 		flow: ReadonlyMap<string, number>;
 		replyFlow: ReadonlyMap<string, number>;
 		/** Every packet's crossings and stays. The floor plays it back at `clock`. */
@@ -108,6 +113,7 @@
 		inspect,
 		put,
 		connect,
+		cablePolicy,
 		disconnect,
 		move,
 		cancel,
@@ -144,6 +150,7 @@
 		/** `cable` is the one the new machine landed on and can join. */
 		put: (x: number, y: number, cable?: Connection) => void;
 		connect: (a: string, b: string, replace?: Connection, rims?: CableRims) => void;
+		cablePolicy?: CablePolicy;
 		disconnect?: (a: string, b: string) => void;
 		move: (id: string, x: number, y: number) => void;
 		cancel: () => void;
@@ -180,10 +187,23 @@
 		preview = $state<Point | null>(null);
 	let placementNotice = $state('');
 	let reduceMotion = $state(false), animateAnyway = $state(false);
-	const byId = $derived.by(() => {
+	const platforms=$derived(board.platforms?.map(p=>({...p,base:p.width})));
+	const bounds = $derived.by(() => {
 		revision;
-		return new Map(board.nodes.map((n) => [n.id, n]));
+		if(!platforms?.length)return deckBounds(board);
+		const x=Math.min(...platforms.map(p=>p.x)),y=Math.min(...platforms.map(p=>p.y));
+		return {x,y,width:Math.max(...platforms.map(p=>p.x+p.width))-x,height:Math.max(...platforms.map(p=>p.y+p.height))-y,base:platforms[0].width};
 	});
+	const grid = $derived.by(() => {
+		revision;
+		return machineGrid(board);
+	});
+	const byId = $derived(new Map(grid.map(n => [n.id, n])));
+	function inspectInstalled(node: Machine) {
+		// A legacy machine may have a separate visual pose. Inspect the live model.
+		const installed = board.nodes.find(n => n.id === node.id);
+		if (installed) inspect(installed);
+	}
 	// Sandbox owns a plain mutable board and signals changes with its revision.
 	const nodes = $derived.by(() => {
 		revision;
@@ -200,9 +220,16 @@
 				busy.add(to);
 			}
 		}
+		if (sim.readLine) for (const n of board.nodes) {
+			const line = sim.readLine(n.id);
+			if (!line?.intake) continue;
+			const age = (shown?.playhead ?? sim.traffic?.now ?? 0) - line.lastAdmission;
+			if (age >= 0 && age < 600) busy.add(line.intake.from);
+		}
 		return board.nodes
 			.map((n) => {
 				const art = n.art ?? (publishingStack ? publishingArt[n.kind] : undefined);
+				const line = sim.readLine?.(n.id);
 				const status =
 					board.publicIngress?.id === n.id ? board.publicIngress.status :
 					n.kind === 'client' && !n.fixed && !fiberConnection(board, n.id).connected
@@ -217,29 +244,23 @@
 					modules: n.modules,
 					moduleDescription: n.modules?.map(module => stackNames[module.art] + ' · ' + module.status).join(', '),
 					fixed:n.fixed, instancePhase:n.instancePhase,copies:n.copies, cluster:n.cluster,
-					...project(n),
+					...project(byId.get(n.id)!),
 					status,
 					queue: showQueueFeedback ? sim.queueFeedback?.(n) : undefined,
 					cache: n.kind === 'cache' ? sim.cache?.(n.id) : undefined,
-					smoking: n.kind !== 'client' && (
-						status === 'Queued' || status === 'Saturated' || status === 'Throttled'
-					),
+					line,
+					pressure: line && sim.recentRefusal?.(n.id) ? 'critical' as const
+						: line && line.depth >= line.capacity ? 'overloaded' as const
+						: warning(status),
 				};
 			})
 			.sort((a, b) => a.y - b.y);
-	});
-	const platforms=$derived(board.platforms?.map(p=>({...p,base:p.width})));
-	const bounds = $derived.by(() => {
-		revision;
-		if(!platforms?.length)return deckBounds(board);
-		const x=Math.min(...platforms.map(p=>p.x)),y=Math.min(...platforms.map(p=>p.y));
-		return {x,y,width:Math.max(...platforms.map(p=>p.x+p.width))-x,height:Math.max(...platforms.map(p=>p.y+p.height))-y,base:platforms[0].width};
 	});
 	// Traffic ticks leave cable geometry unchanged. Reuse the routed polylines until a socket moves.
 	let geometryKey='', previousPaths:ReturnType<typeof cablePaths>;
 	const paths = $derived.by(() => {
 		revision;
-		const key=JSON.stringify([bounds,board.nodes.map(n=>[n.id,n.x,n.y,n.kind,n.art]),board.links]);
+		const key=JSON.stringify([bounds,grid.map(n=>[n.id,n.x,n.y,n.kind,n.art]),board.links]);
 		if (key!==geometryKey) { previousPaths=cablePaths(board.links, byId, bounds);geometryKey=key; }
 		return previousPaths;
 	});
@@ -277,16 +298,22 @@
 	const machineRims = $derived(rimHandles(footprintRadius('app'), rimThickness));
 	const fiberRims = $derived(rimHandles(footprintRadius('client'), rimThickness));
 	const viewport = $derived(cameraFrame(cameraWidth, cameraHeight, center, scale));
-	const sceneView = $derived({ ...viewport, height: Math.ceil(viewHeight / scale) });
+	// Only the excess at the right and bottom is clipped. Panning, hit testing
+	// and labels still use the visible viewport and its original top left.
+	const sceneView = $derived({
+		...viewport,
+		width: alignedSpan(viewport.width, scale),
+		height: alignedSpan(Math.ceil(viewHeight / scale), scale),
+	});
 	const minPixels = $derived(Math.max(1, Math.round(dpr)));
 	const maxPixels = $derived(Math.max(minPixels * 4, fitPixels(cameraWidth, cameraHeight, frame, dpr)));
 	const extension = $derived([corners[1], project({ x: bounds.width + extensionLength, y: bounds.y }),
 		project({ x: bounds.width + extensionLength, y: bounds.y + bounds.height }), corners[2], corners[1]]);
 	function placement(p: Point) {
 		if(platforms){
-			const platform=platforms.find(d=>p.x>=d.x && p.x<d.x+d.width && p.y>=d.y && p.y<d.y+d.height);
+			const platform = platformAt(platforms, p);
 			if(!platform)return null;
-			return {x:Math.max(platform.x+48,Math.min(platform.x+platform.width-48,Math.round(p.x/32)*32)),y:Math.max(platform.y+48,Math.min(platform.y+platform.height-48,Math.round(p.y/32)*32))};
+			return clampPlacement(p, platform);
 		}
 		return deckPlacement(p, bounds);
 	}
@@ -298,7 +325,7 @@
 	const ghost = $derived(project(preview ?? suggestedTile));
 
 	function occupied(target: Point, except?: string) {
-		return footprintOccupied(board, target, except);
+		return occupiedAt(grid, target, except);
 	}
 
 
@@ -310,9 +337,9 @@
 		return (clamped - screenX) / scale + 'px';
 	}
 
-	function pointer(e: MouseEvent | PointerEvent) {
+	function pointer(e: MouseEvent | PointerEvent, rise = 0) {
 		const r = world.getBoundingClientRect();
-		return boardPoint({ x: e.clientX, y: e.clientY }, { x: r.left, y: r.top }, scale);
+		return boardPoint({ x: e.clientX, y: e.clientY + rise * scale }, { x: r.left, y: r.top }, scale);
 	}
 	let drag: {
 		pointerId: number;
@@ -348,10 +375,12 @@
 		updateCableTip(cableEvent);
 		edgeFrame = requestAnimationFrame(panCable);
 	}
-	function updateCableTip(e: PointerEvent) {
+	const stretch = new CableStretch();
+	function updateCableTip(e: PointerEvent, releasing = false) {
+		const previous = over;
 		const stack = document.elementsFromPoint(e.clientX, e.clientY);
 		const hit = stack[0];
-		cableTip = pointer(e);
+		cableTip = pointer(e, socketRise);
 		// Ignore UI chrome, but tolerate the gaps between the sprite and its stepped rim.
 		const onBoard = hit && (world.contains(hit) || hit === view.querySelector('.surface'));
 		// The source leans over its neighbors, so look through its own sprite and handles.
@@ -363,18 +392,30 @@
 			direct = id;
 			break;
 		}
-		const n = onBoard ? cableDropTarget(board.nodes, cableTip, scale, origin, {
+		const n = onBoard ? cableDropTarget(grid, cableTip, scale, origin, {
 			directId: direct || undefined, guidedTo: guidedConnection?.to, pointerType: e.pointerType,
 		}) : undefined;
-		over = n?.id ?? '';
+		pointedNode = n?.id ?? '';
 		// Dropping on a visible stretch of rim picks that face. Dropping on the machine lets the cable choose.
-		targetGrip = n && onRim(n, cableTip) && pinsFace(n, e, stack) ? gripAt(n, cableTip) : null;
+		targetGrip = over && n && onRim(n, cableTip) && pinsFace(n, e, stack) ? gripAt(n, cableTip) : null;
+
+		// Changing faces on one machine keeps the plug latched. Dropping it is not a snap-off.
+		if (over !== previous) {
+			stretch.stop();
+			playCableSnap(!!over);
+		}
+		if (!over && !releasing) stretch.move(polylineLength(draftCable));
 	}
 	let cableEdit = $state.raw<CableEdit | null>(null);
 	let pointedCable = $state('');
 	let focusedCable = $state('');
 	let cableTip = $state<Point | null>(null);
-	let over = $state('');
+	let pointedNode = $state('');
+	function proposalFor(id: string) {
+		return cableProposal(byId.get(origin), byId.get(id), paths, cableEdit, cablePolicy, guidedConnection?.to);
+	}
+	const proposal = $derived(proposalFor(pointedNode));
+	const over = $derived(proposal?.allowed ? pointedNode : '');
 	let suppress = false, movingNode = $state('');
 	// Where a pull on the modem began. The browser ends that drag with a click on the modem, wherever the pointer went.
 	let pulled: { x: number; y: number } | null = null;
@@ -405,7 +446,7 @@
 	function pointGrip(n: Machine, e: PointerEvent) {
 		if (cablePointer || drag) return;
 		rimHover = n.id;
-		const grip = pinsFace(n, e) ? gripAt(n, pointer(e)) : null;
+		const grip = pinsFace(n, e) ? gripAt(n, pointer(e, socketRise)) : null;
 		if (hoverGrip?.id !== grip?.id || hoverGrip?.port.side !== grip?.port.side || hoverGrip?.port.offset !== grip?.port.offset) hoverGrip = grip;
 	}
 	// Whether a floor point lies under a machine's sprite, by the same hexagon its button is clipped to.
@@ -414,7 +455,7 @@
 		const at = project(n);
 		const rise = n.cluster?.kind === 'host' ? Math.max(0, podStackHeight(n.cluster.pods) - 28)
 			: machineSprite(n.kind, n.level, n.art ?? (publishingStack ? publishingArt[n.kind] : undefined)).rise;
-		const origin = 60 + rise, height = 85 + rise;
+		const origin = 87 + rise, height = 112 + rise;
 		const x = (p.x - at.x + 49) / 98, y = p.y - at.y + origin;
 		if (x <= 0 || x >= 1) return false;
 		const top = x < 0.06 ? origin + (0.34 * height - origin) * x / 0.06
@@ -426,18 +467,15 @@
 	}
 	// A cable is picked up by its plug, or where it comes out from behind its own machine.
 	function cableGrab(route: (typeof routes)[number], source: boolean) {
-		const at = (px: number) => interpolatePolyline(route.pts, route.length ? (source ? px : route.length - px) / route.length : 0);
+		const optical = raisedCable(route.pts);
+		const at = (px: number) => interpolatePolyline(optical.pts, optical.length ? (source ? px : optical.length - px) / optical.length : 0);
 		const n = byId.get(route.link[source ? 0 : 1]);
-		if (coarsePointer || !n) return at(Math.min(route.length / 3, Math.max(12, 14 / scale)));
-		const reach = Math.min(72, route.length * 0.4);
+		if (coarsePointer || !n) return at(Math.min(optical.length / 3, Math.max(12, 14 / scale)));
+		const reach = Math.min(72, optical.length * 0.4);
 		let px = Math.min(3, reach), point = at(px);
-		if (!behindSprite(n, point)) {
-			// Sit back on the plug's body, clear of the rim line, so a new cable can start right beside it.
-			const plug = at(0), lead = at(Math.min(8, route.length));
-			const span = Math.hypot(lead.x - plug.x, lead.y - plug.y);
-			const back = Math.min(5, Math.max(0, endpointSize / 2 - 3.5));
-			return span ? { x: plug.x - (lead.x - plug.x) / span * back, y: plug.y - (lead.y - plug.y) / span * back } : plug;
-		}
+		// The barrel projects outward from the wall. Center the grab area
+		// on its collar, leaving the flanking rim free for new leads.
+		if (!behindSprite(n, point)) return at(Math.min(5, reach));
 		while (px < reach) {
 			px = Math.min(reach, px + 4);
 			point = at(px);
@@ -447,9 +485,9 @@
 	}
 	// Reveal the closest footprint before the pointer reaches its rim.
 	function nearbyMachine(e: PointerEvent) {
-		const p = pointer(e);
+		const p = pointer(e, socketRise);
 		let closest = '', distance = 0;
-		for (const n of board.nodes) {
+		for (const n of grid) {
 			if (n.fixed) continue;
 			const gap = Math.max(Math.abs(p.x - n.x), Math.abs(p.y - n.y)) - footprintRadius(n.kind, n.art);
 			if (gap <= 24 && (!closest || gap < distance)) {
@@ -479,21 +517,13 @@
 	const draggingCable = $derived(cableTip !== null);
 	const movingCableId = $derived(draggingCable ? cableEdit?.id : undefined);
 	const highlightedCable = $derived(!origin ? routes.find(route => route.id === (pointedCable || focusedCable)) : undefined);
-	const reversing = $derived(cableEdit?.end === 'source');
 	const snappedCable = $derived.by(() => {
-		if (!draggingCable) return null;
-		const first = byId.get(reversing ? over : origin);
-		const second = byId.get(reversing ? origin : over);
-		if (!first || !second || first === second) return null;
-		const [from, to] = cableDirection(first, second);
-		const id = from.id + '>' + to.id;
-		const issue=sim.connectionIssue?.(from.id,to.id)??cableMismatch(from,to);
-		const direction = from.label + ' → ' + to.label + (issue ? ' · ' + issue : '');
-		if (paths.has(id) && cableEdit?.id !== id) return { id, paths, direction };
+		if (!draggingCable || !proposal?.allowed) return null;
+		const { from, to, id } = proposal;
 		const links = board.links.slice();
 		const index = cableEdit ? links.indexOf(cableEdit.link) : links.length;
 		links[index < 0 ? links.length : index] = [from.id, to.id, undefined, undefined, selectedRims()];
-		return { id, direction, paths: cablePaths(links, byId, bounds) };
+		return { id, paths: cablePaths(links, byId, bounds) };
 	});
 	// A machine carried over the floor, with the cables as they run when it is not in their way.
 	let carried = $state.raw<{ id: string; paths: ReturnType<typeof cablePaths> } | null>(null);
@@ -574,12 +604,13 @@
 		return computeSimplePath(fixed, port.side, cableTip, tipSide).map(project);
 	});
 	function clearCable() {
+		stretch.stop();
 		cancelAnimationFrame(edgeFrame);
 		edgeFrame = 0;
 		cableEvent = undefined;
 		cablePointer = null;
 		cableEdit = null;
-		origin = over = '';
+		origin = pointedNode = '';
 		sourceGrip = targetGrip = hoverGrip = null;
 		rimHover = '';
 		cableTip = null;
@@ -603,7 +634,7 @@
 		const n = byId.get(from);
 		if (!n || (!destinationTap && !prepareCable(from, edit))) return;
 		e.preventDefault();
-		const grip = gripAt(n, edit ? unproject(edit.anchor) : pointer(e));
+		const grip = gripAt(n, edit ? unproject(edit.anchor) : pointer(e, socketRise));
 		const pinned = !body && pinsFace(n, e);
 		if (!destinationTap && pinned) sourceGrip = grip;
 		if (edit) {
@@ -620,16 +651,14 @@
 		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
 	}
 	function finishCable(to: string, dropOnFloor = false) {
-		const from = origin;
 		const edit = cableEdit;
-		const reverse = reversing;
+		const plan = to === pointedNode ? proposal : proposalFor(to);
 		const rims = selectedRims();
 		clearCable();
 		if (!editable || !wiring) return;
-		const target = byId.get(to);
-		if (target && !target.fixed && to !== from && (!guidedConnection || to === guidedConnection.to)) {
-			const source = reverse ? to : from;
-			const dest = reverse ? from : to;
+		if (plan) {
+			if (!plan.allowed) return cablePolicy?.reject?.(plan.issue);
+			const source = plan.from.id, dest = plan.to.id;
 			if (!edit || edit.link[0] !== source || edit.link[1] !== dest || rims?.[to]) connect(source, dest, edit?.link, rims);
 		} else if (dropOnFloor && edit) {
 			const [source, dest, id] = edit.link;
@@ -691,7 +720,8 @@
 			const point={x:drag.x+p.x-drag.start.x,y:drag.y+p.y-drag.start.y};
 			const target=platforms?placement(point):clampPlacement(point,bounds);
 			if(!target)return;
-			if ((drag.node.x === target.x && drag.node.y === target.y) || occupied(target, drag.node.id)) return;
+			const current = byId.get(drag.node.id);
+			if ((current?.x === target.x && current.y === target.y) || occupied(target, drag.node.id)) return;
 			if (!drag.repositioned) {
 				beginMove?.();
 				drag.repositioned = true;
@@ -735,9 +765,10 @@
 					finishCable(cable.destination.id);
 				}
 			} else if (moved) {
-				updateCableTip(e);
-				const hit = document.elementFromPoint(e.clientX, e.clientY);
-				finishCable(over, hit === view.querySelector('.surface'));
+				// Keep the audible lock and its exact socket through mouse-up jitter.
+				// A fast flick can still release somewhere we never saw a move for.
+				if (!over || !cableEvent || movedFrom(e, cableEvent.clientX, cableEvent.clientY)) updateCableTip(e, true);
+				finishCable(pointedNode, !pointedNode && document.elementFromPoint(e.clientX, e.clientY) === view.querySelector('.surface'));
 			} else if (cable.body) {
 				// A press on the machine that never moved is a click. Leave it to the click handler.
 				clearCable();
@@ -752,7 +783,7 @@
 					cableTip = null;
 				} else {
 					clearCable();
-					if (under && inspection) inspect(under);
+					if (under && inspection) inspectInstalled(under);
 				}
 			}
 		}
@@ -790,9 +821,10 @@
 		get placementError() { return placing ? placementNotice : ''; },
 		get toolHint() {
 			if (placing) return 'Place ' + ghostLabel + ' · ' + (landingHint || (platforms ? 'Choose a free tile' : 'Dashed edge extends floor'));
-			if (origin) return snappedCable?.direction ?? (cableEdit
+			if (origin && proposal) return proposal.from.label + ' → ' + proposal.to.label + (proposal.issue ? ' · ' + proposal.issue : '');
+			if (origin) return cableEdit
 				? 'Drop on a machine to reroute or on the floor to disconnect'
-				: 'Select a highlighted machine to connect');
+				: 'Select a highlighted machine to connect';
 			return '';
 		},
 		get active() {
@@ -816,7 +848,7 @@
 	}
 	export function focusNode(id: string, zoom = false) {
 		const node = byId.get(id);
-		if (node && zoom) { pixels=Math.max(dpr,1); center=project(node); }
+		if (node && zoom) { pixels=cameraPixels(Math.max(dpr,1)); center=project(node); }
 		else if (node) reveal(project(node));
 		world.querySelector<HTMLButtonElement>('[data-id="' + CSS.escape(id) + '"]')?.focus({ preventScroll: true });
 	}
@@ -826,7 +858,7 @@
 	export function focusBay(id:string) {
 		const bay=board.bays?.find(b=>b.id===id);
 		if (!bay) return;
-		pixels=Math.min(dpr,Math.max(dpr*0.4,dpr*cameraWidth/840));
+		pixels=cameraPixels(Math.min(dpr,Math.max(dpr*0.4,dpr*cameraWidth/840)));
 		const mid=project({x:bay.x+bay.width/2,y:bay.y+bay.height/2});
 		center={x:mid.x+(cameraWidth>700?Math.min(145,cameraWidth/8)/scale:0),
 			y:mid.y+(cameraWidth<=700?cameraHeight/6/scale:0)};
@@ -845,14 +877,6 @@
 		put(target.x, target.y, landingAt(target)?.cable);
 		preview = null;
 		clearCable();
-	}
-	function canConnectTo(id: string) {
-		const node = byId.get(id);
-		const source = byId.get(origin);
-		if (!source || !node || source.id === node.id || node.fixed) return false;
-		if (guidedConnection && guidedConnection.to !== node.id) return false;
-		const [from, to] = cableDirection(reversing ? node : source, reversing ? source : node);
-		return !(sim.connectionIssue?.(from.id, to.id) ?? cableMismatch(from, to));
 	}
 	function clickNode(e: MouseEvent, id: string) {
 		if (suppress && e.detail !== 0) {
@@ -876,7 +900,7 @@
 			if (!editable || cablePointer) return;
 			if (origin === id) clearCable();
 			else finishCable(id);
-		} else if (inspection) inspect(n);
+		} else if (inspection) inspectInstalled(n);
 	}
 	const marks = $derived([...markedPath,selected, highlight, origin, over, hovered, focused, movingNode]);
 	const deckCenter = $derived({ x: (corners[0].x + corners[2].x)/2, y: (corners[0].y + corners[2].y)/2 });
@@ -885,19 +909,25 @@
 		if (p.x < viewport.left + margin || p.x > viewport.left + viewport.width - margin ||
 			p.y < viewport.top + margin || p.y > viewport.top + viewport.height - margin) center = p;
 	}
+	// Prefer a whole physical pixel per art pixel. A very large board
+	// still needs a single downsampled overview to show every connection.
+	function cameraPixels(target: number) {
+		if (target < 0.88) return target;
+		return Math.max(1, Math.round(target));
+	}
 	function fitPoints(points: readonly Point[], maxScale: number) {
 		const left = Math.min(...points.map(p => p.x)), right = Math.max(...points.map(p => p.x));
 		const top = Math.min(...points.map(p => p.y)), bottom = Math.max(...points.map(p => p.y));
-		pixels = dpr * Math.min(maxScale, cameraWidth / (right - left + 220), cameraHeight / (bottom - top + 190));
+		pixels = cameraPixels(dpr * Math.min(maxScale, cameraWidth / (right - left + 220), cameraHeight / (bottom - top + 190)));
 		center = { x: (left + right) / 2, y: (top + bottom) / 2 - 28 };
 	}
 	function fitNetwork() {
 		if (!platforms && !fitBoard) { reset(); return; }
 		if (cameraWidth <= 680 && !platforms && !board.bays?.length && board.nodes.length) {
-			fitPoints(board.nodes.map(project), 1.2);
+			fitPoints(grid.map(project), 1.2);
 			return;
 		}
-		pixels = Math.min(dpr * 2, dpr * Math.min(cameraWidth / frame.width, cameraHeight / frame.height));
+		pixels = cameraPixels(Math.min(dpr * 2, dpr * Math.min(cameraWidth / frame.width, cameraHeight / frame.height)));
 		center = deckCenter;
 	}
 	$effect(() => {
@@ -926,8 +956,8 @@
 		if (target) reveal(project(target));
 		else if (placing) reveal(ghost);
 		else if (platforms?.length) {
-			const entrance=board.nodes.find(n=>n.kind==='client');
-			const app=board.nodes.find(n=>n.kind==='app');
+			const entrance=grid.find(n=>n.kind==='client');
+			const app=grid.find(n=>n.kind==='app');
 			if(entrance && app){const a=project(entrance),b=project(app);center={x:(a.x+b.x)/2,y:(a.y+b.y)/2};}
 		} else if (cameraWidth / scale < frame.width) reveal(fiberPosition);
 	}
@@ -946,8 +976,10 @@
 	function zoomBy(direction: number, pointer = { x: cameraWidth / 2, y: cameraHeight / 2 }) {
 		onCameraMove?.();
 		if (fitBoard || board.bays?.length) {
-			const fit=dpr*Math.min(cameraWidth/frame.width,cameraHeight/frame.height);
-			const next=Math.max(fit,Math.min(maxPixels,pixels*(direction>0?1.5:1/1.5)));
+			const fit = cameraPixels(dpr * Math.min(cameraWidth/frame.width, cameraHeight/frame.height));
+			const step = pixels < 1 || (pixels === 1 && direction < 0)
+				? cameraPixels(pixels * (direction > 0 ? 1.5 : 1/1.5)) : pixels + direction;
+			const next = Math.max(fit, Math.min(maxPixels, step));
 			center=zoomCenter(viewport,pointer,cameraWidth,cameraHeight,scale,next/dpr);
 			pixels=next;
 			return;
@@ -972,11 +1004,11 @@
 		const width = cameraWidth > 700 ? Math.max(280, cameraWidth - 380) : cameraWidth;
 		const height = cameraHeight * (cameraWidth > 700 ? 1 : .56);
 		const zoom = Math.min(1.25, width / (Math.abs(end.x-first.x)+180), height / (Math.abs(end.y-first.y)+160));
-		pixels = zoom * dpr;
+		pixels = cameraPixels(zoom * dpr);
 		center = { x: (first.x+end.x)/2 + (cameraWidth-width)/(2*zoom),
 			y: (first.y+end.y)/2 + (cameraHeight-height)/(2*zoom) };
 		framedSelection = entrance.id;
-		inspect(entrance);
+		inspectInstalled(entrance);
 	}
 	const scene = $derived({
 			nodes, animatePausedWarnings,
@@ -1025,6 +1057,7 @@
 		void import('./floor-renderer').then(({drawFloor}) => drawFloor(layer,() => scene,controller.signal));
 		return () => {
 			cancelAnimationFrame(edgeFrame);
+			stretch.stop();
 			coarse.removeEventListener('change', pointerChanged);
 			motion.removeEventListener('change',motionChanged);
 			resolution.removeEventListener('change', densityChanged);
@@ -1073,6 +1106,7 @@
 	bind:this={view}
 	role="region"
 	aria-label="Network construction canvas"
+	style:--world-unit={Math.max(1, pixels) / dpr + 'px'}
 	style:--label-size={13 / scale + 'px'}
 	style:--label-width={144 / scale + 'px'}
 	style:--endpoint-size={endpointSize + 'px'}
@@ -1090,7 +1124,7 @@
 	}}
 	onpointerleave={() => { preview = null; hovered = ''; }}
 >
-	<OrbitalTraffic />
+	<OrbitalTraffic {paused} />
 	<button
 		class="surface"
 		aria-label={placing ? 'Place ' + ghostLabel : 'Factory floor'}
@@ -1104,7 +1138,7 @@
 		}}
 	></button>
 	<div class="camera" bind:this={camera}>
-		<div class="layer" bind:this={layer} style:width={viewport.width * scale + 'px'} style:height={sceneView.height * scale + 'px'}></div>
+		<div class="layer" bind:this={layer} style:width={sceneView.width * scale + 'px'} style:height={sceneView.height * scale + 'px'}></div>
 		{#if entrancePin && scale < .65 && !placing && !origin}
 			{@const rightSide = entrancePin.x > cameraWidth / 2}
 			<button class="ingress-pin" class:rightSide class:below={entrancePin.y < 50}
@@ -1119,12 +1153,12 @@
 				{@const position=project({x:bay.x+bay.width/2,y:bay.y})}
 				<button class="bay-label" class:overview={scale<0.65}
 					class:smallOverview={scale<0.15} class:landmark={bay.id==='deployment' || bay.id==='activity' || bay.id==='auction-night'} style:left={position.x+'px'} style:top={position.y+'px'}
-					aria-label={'Inspect '+bay.label+' scenario'} onclick={()=>{focusBay(bay.id);const n=byId.get(bay.anchor);if (n) inspect(n);}}>{bay.label}</button>
+					aria-label={'Inspect '+bay.label+' scenario'} onclick={()=>{focusBay(bay.id);const n=byId.get(bay.anchor);if (n) inspectInstalled(n);}}>{bay.label}</button>
 			{/each}
 			{#each nodes as n (n.id)}
 				<button
 					class="machine"
-					class:connect-target={origin && canConnectTo(n.id)}
+					class:connect-target={origin && proposalFor(n.id)?.issue === ''}
 					class:pull={n.kind === 'client' && !n.fixed && editable && wiring && !placing && (!guidedConnection || guidedConnection.from === n.id)}
 					data-id={n.id}
 					data-teach={'machine:' + n.id}
@@ -1164,6 +1198,7 @@
 							(!!n.status && (!board.bays || scale>=0.65)) ||
 							n.id === selected ||
 							n.id === highlight}
+						class:broker-label={!!n.line}
 						class:worker-label={n.id.startsWith('worker-') && n.kind === 'app'}
 						class:alternate-label={Number(n.id.slice(7)) % 2 === 1}
 						style:--label-shift={labelOffset(n.x)}
@@ -1235,10 +1270,10 @@
 					{/each}
 				{/if}
 			{/if}
-			{#each visibleRoutes as r}{#if r.note && !r.down && !r.mismatch && !r.repliesBlocked}{@const mid = interpolatePolyline(r.pts, 0.5)}<b
+			{#each visibleRoutes as r}{#if r.note && !r.down && !r.mismatch && !r.repliesBlocked}{@const mid = interpolatePolyline(raisedCable(r.pts).pts, 0.5)}<b
 						class="broken idle-cable" style:left={mid.x + 'px'} style:top={mid.y + 'px'}
 						role="img" title={r.note} aria-label={r.note}>∅</b
-					>{/if}{#if r.down || r.mismatch || r.repliesBlocked}{@const mid = interpolatePolyline(r.pts, 0.5)}<b
+					>{/if}{#if r.down || r.mismatch || r.repliesBlocked}{@const mid = interpolatePolyline(raisedCable(r.pts).pts, 0.5)}<b
 						class="broken"
 						class:mismatch={!r.down}
 						style:left={mid.x + 'px'}
@@ -1265,13 +1300,13 @@
 			<button class="traffic-action" onclick={resumeTraffic}>▶ Resume traffic</button>
 			{:else if board.bays?.length && reduceMotion}
 			<button class="traffic-action" aria-pressed={animateAnyway} onclick={()=>animateAnyway=!animateAnyway}>Animate dots</button>
-			{:else if showTrafficKey}<TrafficKey directional={!!board.bays?.length} />{/if}{/if}
+			{:else if showTrafficKey}<TrafficKey />{/if}{/if}
 		{#if !dockCamera}<CameraControls {controls} />{/if}
 	</div>
 </div>
 
 <style>
-	.machine.connect-target { outline: 2px dashed var(--lunar-accent, #e9be87); outline-offset: 2px; }
+	.machine.connect-target { outline: 2px dashed var(--lunar-sand); outline-offset: 2px; }
 	.ingress-pin {
 		position:absolute; z-index:4; pointer-events:auto; cursor:pointer;
 		display:flex; align-items:center; padding:0 0 0 18px; min-height:44px;
@@ -1292,7 +1327,7 @@
 	.ingress-pin small { display:block; color:#ffc094; }
 	.bay-label {
 		position:absolute; transform: translate(-50%,-100%); z-index:1;
-		background:#273937; color:#d9e3ce; border:1px solid #819580; border-radius:2px;
+		background:var(--lunar-raised); color:var(--lunar-text); border:1px solid var(--lunar-rim); border-radius:2px;
 		font:600 13px var(--mono); padding:3px 8px; pointer-events:auto; white-space:nowrap;
 	}
 	.bay-label.overview { font-size:clamp(13px,calc(var(--label-size) * 0.72),36px); }
@@ -1305,6 +1340,7 @@
 		overflow: hidden;
 		touch-action: none;
 		background: var(--orbital-scene);
+		background-size: calc(960 * var(--world-unit)) calc(640 * var(--world-unit));
 		image-rendering:pixelated;
 	}
 	.layer, .surface { position:absolute; inset:0; }
@@ -1325,18 +1361,13 @@
 		position: absolute;
 		pointer-events: none;
 	}
-	@media (max-width: 700px) {
-		.viewport {
-			background-position: right 5% top 8%, center;
-		}
-	}
 	.machine {
-		--sprite-origin: calc(60px + var(--rise));
+		--sprite-origin: calc(87px + var(--rise));
 		position: absolute;
 		z-index: 4;
 		pointer-events: none;
 		width: 98px;
-		height: calc(85px + var(--rise));
+		height: calc(112px + var(--rise));
 		transform: translate(-50%, calc(-1 * var(--sprite-origin)));
 		padding: 0;
 		background: transparent;
@@ -1361,8 +1392,8 @@
 		position: absolute;
 		left: 84%;
 		pointer-events: none;
-		color: #fff1bd;
-		background: #202b31;
+		color: var(--lunar-sand);
+		background: var(--lunar-inset);
 		padding: 0 2px;
 		white-space: nowrap;
 		font: 9px/10px var(--mono);
@@ -1374,8 +1405,8 @@
 		transform: translateX(-50%);
 		white-space: nowrap;
 		display: none;
-		background: var(--finish), #232c30;
-		border: 1px solid #53615c;
+		background: var(--finish), var(--lunar-panel);
+		border: 1px solid var(--lunar-edge);
 		border-radius: 3px;
 		padding: 3px 7px;
 		font: var(--label-size) var(--body);
@@ -1389,6 +1420,7 @@
 	.machine:focus-visible > span {
 		display: block;
 	}
+	.machine > .broker-label { top: auto; bottom: calc(100% + 24px); }
 	.compact-label { display: none; }
 	@media (max-width: 680px) {
 		.machine > span { width: max-content; max-width: var(--label-width); white-space: normal; text-align: center; }
@@ -1406,8 +1438,9 @@
 		font-size: 0.9em;
 	}
 	.machine.fiber {
-		--sprite-origin: 50%;
-		height: max(50px, calc(2.6 * var(--label-size)));
+		--sprite-origin: 112px;
+		height: 137px;
+		margin-left: -24px;
 	}
 	.queue-feedback {
 		position: absolute;
@@ -1415,10 +1448,10 @@
 		left: 72%;
 		display: grid;
 		justify-items: start;
-		background: #232c30;
-		border: 1px solid #65716b;
+		background: var(--lunar-panel);
+		border: 1px solid var(--lunar-rim);
 		padding: 4px 6px;
-		color: #fff4db;
+		color: var(--lunar-light);
 		font: var(--label-size) var(--mono);
 		white-space: nowrap;
 		pointer-events: none;
@@ -1469,11 +1502,11 @@
 		z-index: 7;
 		transform: translate(-50%, -100%);
 		white-space: nowrap;
-		background: #232c30;
-		border: 1px solid #ffdc8c;
+		background: var(--lunar-panel);
+		border: 1px solid var(--lunar-sand);
 		border-radius: 3px;
 		padding: 3px 7px;
-		color: #ffdc8c;
+		color: var(--lunar-sand);
 		font: var(--label-size) var(--body);
 		pointer-events: none;
 	}
@@ -1487,7 +1520,7 @@
 		place-items: center;
 		border: 0;
 		padding: 0;
-		color: #f4d5a9;
+		color: var(--lunar-sand);
 		background: transparent;
 		cursor: crosshair;
 		touch-action: none;
@@ -1507,10 +1540,10 @@
 	.rim-handle::after { z-index: 5; clip-path: var(--rim-stroke); }
 	/* A fingertip is wider than the line, so on touch the sprite keeps the press. */
 	.coarse .rim-handle::after { z-index: 3; }
-	.rim-handle.revealed::after { background: rgb(255 200 113 / 65%); }
+	.rim-handle.revealed::after { background: color-mix(in srgb, var(--lunar-sand) 65%, transparent); }
 	/* The far edges run behind the machine, so they show through it faintly. */
-	.rim-handle.back.revealed::after { background: rgb(255 200 113 / 26%); }
-	.rim-handle:hover::after, .rim-handle:focus-visible::after { background: #ffdc8c; }
+	.rim-handle.back.revealed::after { background: color-mix(in srgb, var(--lunar-sand) 26%, transparent); }
+	.rim-handle:hover::after, .rim-handle:focus-visible::after { background: var(--lunar-sand); }
 	.cable-end { z-index: 6; width:var(--endpoint-size); height:var(--endpoint-size); cursor:grab; }
 	.coarse .cable-end { z-index: 3; }
 	.cable-end.raised::after {
@@ -1540,8 +1573,8 @@
 		align-items: center;
 		gap: 2px;
 		padding: 3px;
-		border: 1px solid #495557;
-		background: var(--finish), #232c30;
+		border: 1px solid var(--lunar-edge);
+		background: var(--finish), var(--lunar-panel);
 		border-radius: 1px;
 	}
 	.zoom {
@@ -1555,7 +1588,7 @@
 		width: 30px;
 		height: 28px;
 		background: transparent;
-		color: #c1ccc3;
+		color: var(--lunar-muted);
 	}
 	.zoom .traffic-action { width:auto; padding:0 7px; font:600 11px var(--mono); color:#d0ebbf; }
 	.broken {

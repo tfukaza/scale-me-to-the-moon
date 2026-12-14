@@ -1,8 +1,29 @@
+import { ventPath } from '../floor-exhaust';
 import { describe, expect, it } from 'vitest';
 import { machineSprite, machineSprites } from '../machine-sprites';
 import { publishingArt, stackArt, stackLabel, stackTiers } from '../stack-art';
 
 describe('technology artwork', () => {
+	it('resolves every base, service, technology and read variant to shipped art and registered vents', () => {
+		const files = import.meta.glob('/static/machines/**/*.png');
+		expect(new Set(machineSprites.map(s => s.art)).size).toBe(49);
+		for (const sprite of machineSprites) {
+			for (const url of [sprite.url, sprite.motionUrl, sprite.readUrl]) {
+				expect(files['/static' + url], url).toBeDefined();
+			}
+			expect(ventPath({ id: 'test', kind: 'primary', sprite, x: 0, y: 0 })).toHaveLength(36);
+		}
+		for (const art of ['celery', 'blender', 'ffmpeg', 'dynamodb'] as const)
+			expect(machineSprite('app', 4, art).rise).toBe(39);
+		for (const art of ['postgresql', 'sqlite'] as const) {
+			const sprite = machineSprite('primary', 1, art);
+			expect(sprite.motionUrl).not.toBe(sprite.readUrl);
+		}
+		expect(machineSprite('broker').model).toBe('rabbitmq');
+		expect(machineSprite('counter').model).toBe('celery');
+		expect(machineSprite('app').motionUrl).toBe(machineSprite('app', 1, 'nodejs').motionUrl);
+	});
+
 	it('registers every supported installation size with matching motion and preview art', () => {
 		for (const art of stackArt) {
 			const count = stackTiers(art);

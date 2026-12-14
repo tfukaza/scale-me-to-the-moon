@@ -1,3 +1,4 @@
+import { dataLessons, dataHandoffs } from './data-lessons';
 import { chapterLocation } from './chapters';
 import { isLabWorkload } from './lab-profiles';
 import { attach, install, installSqlite, type Installation } from './equipment';
@@ -30,7 +31,7 @@ function subscriber(b: Installation, tool: 'index' | 'worker', resume: boolean) 
 	node(b, tool).settings.resume = resume ? 'Committed offset' : 'Latest offset';
 }
 export const lessons: Readonly<Record<string, Lesson>> = {
-	...labLessons,
+	...labLessons, ...dataLessons,
 	'embedded-store': {
 		...lab('SQLite or a database service?',
 			'SQLite runs in the application process and uses a local file. It removes the database network hop and fits a single host with modest write contention. SQLite permits one writer at a time per database. PostgreSQL serves independent application hosts and can run concurrent writes, subject to transaction conflicts.',
@@ -114,59 +115,32 @@ export const lessons: Readonly<Record<string, Lesson>> = {
 		['Direct to database', 'Add a shared cache'],
 		'Timely reads (%)',
 		'The first reader fills the cache. Later readers can avoid waiting behind the crowd at the origin until the copy expires.',
-		'Check whether repeated reads or distinct items dominate this chapter’s traffic.',
+		'Check whether repeated reads or distinct items dominate this scenario’s traffic.',
 		(b, i) => {
 			node(b, 'app').level = 2;
 			if (i) cache(b, 4);
 		},
 	),
 	'wide-surge': lab(
-		'Too many open connections',
-		'Each Node.js process keeps its own pool of PostgreSQL connections and opens more whenever queries pile up. PostgreSQL runs one process per connection and refuses new ones past max_connections. PgBouncer keeps a few server connections open and shares them among every app.',
-		'Shoppers spread across 6,000 products, and the midnight rush piles up queries. Both runs use the same servers.',
-		'Database connections',
-		['Each Node.js opens its own', 'Share through PgBouncer'],
-		'Refused connections',
-		'Without PgBouncer the apps open connections until PostgreSQL refuses them, and every extra busy connection slows the rest. With PgBouncer only its 10 connections reach PostgreSQL, so it stays at full speed while callers wait a moment in line.',
-		'Watch how many connections reach the database, not only how many servers you run.',
-		(b, i) => { if (i) poolApps(b, '10'); },
-	),
+		'Many products, few repeat reads', 'A cache saves little work on a broad catalog.',
+		'Both apps share Redis and PgBouncer.', 'PostgreSQL capacity', ['1×','2×'], 'Timely reads (%)',
+		'The database answers more misses with extra capacity.', 'Compare app headroom with database demand.',
+		(b,i) => { for(const app of appsOf(b)) app.level=1; node(b,'db').level=i+1; }),
 	'oncall-alert': lab(
-		'Too many connections, or too little CPU?',
-		'Busy connections past about two per core get in each other’s way and slow every query. A database out of capacity runs every query at full speed and still falls behind. Halving the connections tells them apart.',
-		'The same 7 a.m. rush runs against PostgreSQL 2× through PgBouncer.',
-		'PgBouncer server connections',
-		['40', '20', '10'],
-		'Database query speed at peak (%)',
-		'Fewer connections raised query speed without losing throughput, so the database had too many connections, not too little capacity.',
-		'Read PostgreSQL’s query speed and cores busy before you spend money on capacity.',
-		(b, i) => { node(b, 'pool').settings.connections = ['40', '20', '10'][i]; },
-	),
+		'Where is the delay?', 'A slow app can leave database cores idle.',
+		'The same booking rush reaches one app.', 'Node.js capacity', ['1×','2×'], 'Timely reads (%)',
+		'More app capacity lets queries reach storage sooner.', 'Check which stage has spare capacity.',
+		(b,i) => { node(b,'app').level=i+1; }),
 	'oncall-sale': lab(
-		'Two problems behind one alert',
-		'Sizing PgBouncer restores full query speed, but a database out of capacity still falls behind. Only more capacity answers more queries.',
-		'The Saturday sale runs with PgBouncer sized for each database.',
-		'PostgreSQL capacity',
-		['2× · 10 connections', '3× · 10 connections'],
-		'Timely reads (%)',
-		'At 2× every core was busy at full speed and still behind. At 3× the same pool keeps up within budget.',
-		'Fix the free problem first, then check whether the database is still saturated.',
-		(b, i) => {
-			node(b, 'pool').settings.connections = '10';
-			node(b, 'db').level = i ? 3 : 2;
-		},
-	),
+		'Saturday demand', 'Three apps now send enough work to saturate storage.',
+		'The Saturday sale uses the same connection pool.', 'PostgreSQL capacity', ['2×','3×'], 'Timely reads (%)',
+		'At 2× the database runs at full speed and still falls behind.', 'Compare queries asked and answered.',
+		(b,i) => { node(b,'db').level=i+2; }),
 	doorbusters: lab(
-		'When everyone wants the same page',
-		'Cache-aside Redis pays off when reads repeat. Twelve deal pages fit in Redis, so nearly every page view is a hit and never needs a database connection at all.',
-		'Shoppers pile onto twelve doorbuster deals. Both runs share PostgreSQL through PgBouncer.',
-		'Read path',
-		['PgBouncer only', 'Add Redis in front'],
-		'Timely reads (%)',
-		'PgBouncer keeps PostgreSQL efficient, but 200 page views a second is more than PostgreSQL at 2× can answer. Redis answers the repeated pages, so only the occasional miss borrows a pooled connection.',
-		'Ask how often the same item is read before reaching for a cache.',
-		(b, i) => { if (i) for (const app of appsOf(b)) attach(b, app, node(b, 'cache')); },
-	),
+		'What happens to a cached price?', 'Edits can leave copies out of date.',
+		'The same twelve deals are popular in both runs.', 'On edit', ['Leave copy','Delete copy'], 'Stale public replies',
+		'Deleting a copy makes the next reader fetch the new price.', 'Compare stale prices with the merchant’s own reread.',
+		(b,i) => { for(const app of appsOf(b)) app.level=2; node(b,'cache').settings.writes=i?'Delete copy (invalidate)':'Leave copy (write-around)'; }),
 	'service-growth': lab(
 		'Launches change the workload',
 		'Launching every product at once overlaps several traffic mixes on the same installed capacity. Staging changes the timing of demand and which cohorts share the bottleneck.',
@@ -242,11 +216,11 @@ export const lessons: Readonly<Record<string, Lesson>> = {
 	'priority-fairness': lab(
 		'What happens to routine parcels?',
 		'Strict priority always serves the preferred class when both are waiting. Weighted scheduling gives the other class a turn as well.',
-		'Two scanners share routine parcels and an arriving urgent stream. Both policies prefer urgent parcels.',
+		'Two workers share routine parcels and an arriving urgent stream. Both policies prefer urgent parcels.',
 		'Dispatch',
 		['Strict priority', 'Weighted 2:1', 'Arrival order'],
 		'Routine scans within 6 s',
-		'The urgent stream can occupy both scanners while routine work ages. Sharing contested turns changes which parcels finish before their own deadlines.',
+		'The urgent stream can occupy both workers while routine work ages. Sharing contested turns changes which parcels finish before their own deadlines.',
 		'Compare both classes. Counting all completed scans can hide an entire class missing its deadline.',
 		(b, i) =>
 			Object.assign(node(b, 'queue').settings, {
@@ -254,28 +228,39 @@ export const lessons: Readonly<Record<string, Lesson>> = {
 				discipline: ['Strict priority', 'Weighted 2:1', 'Arrival order'][i],
 			}),
 	),
+	'task-chain': lab(
+		'When can shipping begin?', 'A shipment needs a successful reservation.',
+		'Four orders arrive and one item is unavailable.', 'Workflow',
+		['Parallel','One at a time','Celery chain'], 'Orders shipped by 8 s',
+		'A chain stops when the reservation fails. Independent orders still run together.',
+		'Compare the shipping times and the sold-out order.',
+		(b,i) => { node(b,'app').settings.workflow = ['Parallel','One at a time','Celery chain'][i]; },
+	),
 	'keyed-order': lab(
-		'Which orders must wait?',
-		'An ordering key identifies work on the same order. Serializing every job preserves order across all customers but can leave unrelated workers idle.',
-		'Each shipment follows a slower reservation for the same customer. Two workers can handle different customers.',
-		'Ordering',
-		['One job globally', 'One job per order', 'Parallel'],
-		'Orders shipped by 8 s',
-		'Per-order serialization lets different customers progress together. Fully parallel workers can finish a shipment while its reservation is still running.',
-		'Inspect delivery order for each customer and check the deadline for the whole batch.',
-		(b, i) => {
-			node(b, 'queue').settings.ordering = ['One at a time', 'FIFO per key', 'Parallel'][i];
-		},
+		'Which jobs belong together?', 'A broker can deliver one job at a time per message group.',
+		'Three customers change addresses before printing.', 'Message group',
+		['Job ID','One group','Order ID'], 'Correct labels by 8 s',
+		'One group delays other customers. Unique job IDs let printing overtake an update.',
+		'Choose a group on Node.js and compare correct labels by pickup.',
+		(b,i) => { node(b,'app').settings.groupBy = ['Job ID','One group','Order ID'][i]; },
+	),
+	'order-recovery': lab(
+		'Which orders survive?', 'Memory disappears when the dispatcher restarts.',
+		'Two customers have just one confirmation at 5 seconds.', 'Order progress',
+		['Memory','PostgreSQL'], 'Orders shipped by 11 s',
+		'Storing each confirmation outside the process lets the dispatcher recover it.',
+		'Compare orders 2 and 3 across the restart.',
+		(b,i) => { if (i) { wire(b,'app','db'); node(b,'app').settings.tracking = 'PostgreSQL'; } },
 	),
 	'idempotent-writes': lab(
-		'A write succeeds. Its receipt is lost.',
-		'At-least-once delivery leaves a crash window between committing a write and acknowledging the job. Deduplicate by a stable operation key at the destination, where the effect is applied.',
-		'The broker retries unacknowledged work. The destination receives the same write key twice.',
+		'One order, two deliveries',
+		'Maya earns 10 loyalty points on order 2. A Celery worker saves them in PostgreSQL, then crashes before it can tell the RabbitMQ queue.',
+		'“On handoff” clears the job as soon as a worker takes it. Maya keeps her points here, but a crash just before the write would cost her all 10. “After commit” waits for confirmation of the write, so RabbitMQ can retry in either case.',
 		'Repeated write',
-		['Apply write again', 'Return the stored receipt'],
+		['Apply again', 'Reuse receipt'],
 		'Duplicate writes',
-		'Retrying recovers work lost before a commit. Reusing the recorded receipt prevents a second effect when the original commit already succeeded.',
-		'Compare delivery attempts, settled writes and duplicate effects.',
+		'The database can store a receipt alongside the points. It takes extra space, but the order ID lets the database recognize a retry and return the receipt without adding points again. Repeating a job with the same effect as doing it once is called idempotency.',
+		'Choose Worker acknowledgement and Maximum attempts in RabbitMQ. A retry can recover a failed write. A malformed job fails every time, so the queue quarantines it after the last attempt. Then set Repeated write in the database and select Measure.',
 		(b, i) => {
 			node(b, 'queue').settings.ack = 'After commit';
 			node(b, 'db').settings.dedup = i ? 'Reuse receipt' : 'Apply again';
@@ -615,16 +600,16 @@ export function lessonComparison(id: string) {
 }
 
 export const lessonHandoffs: Readonly<Record<string, LessonHandoff>> = {
-	...labHandoffs,
+	...labHandoffs, ...dataHandoffs,
 	'embedded-store': { tool: 'app', field: 'destination' },
 	'primary-capacity': { tool: 'db', field: capacityField },
 	'connection-pool': { tool: 'pool', field: 'connections' },
 	'redis-hot-key': { tool: 'cache', field: 'ttl' },
 	'cache-eviction': { tool: 'cache', field: 'eviction' },
 	'watch-party': { tool: 'app' },
-	'wide-surge': { tool: 'pool', field: 'connections' },
-	doorbusters: { tool: 'cache', field: 'ttl' },
-	'oncall-alert': { tool: 'pool', field: 'connections' },
+	'wide-surge': { tool: 'db', field: '$level' },
+	doorbusters: { tool: 'cache', field: 'writes' },
+	'oncall-alert': { tool: 'app', field: '$level' },
 	'oncall-sale': { tool: 'db', field: '$level' },
 	'service-growth': { tool: 'app', field: recipeControl('service-growth', 'launch') },
 	'fleet-planning': { tool: 'app', field: recipeControl('warm-capacity', 'minimum') },
@@ -632,8 +617,10 @@ export const lessonHandoffs: Readonly<Record<string, LessonHandoff>> = {
 	'worker-capacity': { tool: 'queue', field: 'discipline' },
 	'private-render': { tool: 'encode' },
 	'priority-fairness': { tool: 'queue', field: 'discipline' },
-	'keyed-order': { tool: 'queue', field: 'ordering' },
-	'idempotent-writes': { tool: 'db', alternative: 'mysql', field: 'dedup' },
+	'task-chain': { tool: 'app', field: 'workflow' },
+	'keyed-order': { tool: 'app', field: 'groupBy' },
+	'order-recovery': { tool: 'app', field: 'tracking' },
+	'idempotent-writes': { tool: 'queue', field: 'ack' },
 	'api-gateway': { tool: 'gateway', field: recipeControl('api-gateway', 'route') },
 	'the-night-shift-policy': { tool: 'app', field: 'write' },
 	'ingress-rate-limit': { tool: 'gateway', field: recipeControl('ingress-rate-limit', 'limit') },

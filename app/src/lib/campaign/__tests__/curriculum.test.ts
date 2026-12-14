@@ -123,28 +123,21 @@ describe('Junior customer promises', () => {
 		expect(scanned).toMatchObject({passed: true, metrics:{ 'Publishes offered':34, 'Publishes within 200 ms (%)':100 }});
 	});
 
-	it('identifies stale edge hits under the same eight requests', () => {
+	it('distinguishes the edition a fan saved from the newest one', () => {
 		const mission = modelMission('edge-cdn');
-		const results = mission.dials[0].choices.map(assets => measure(mission, { assets, regions: 'One location' }));
-		expect(results.map(result => result.passed)).toEqual([false, false, true, true]);
-		expect(results.map(result => result.metrics['Origin fetches'])).toEqual([8, 2, 3, 3]);
-		expect(results.map(result => result.metrics['Stale viewer replies'])).toEqual([0, 2, 0, 0]);
+		for (const regions of ['One location', 'Two locations']) {
+			const results = mission.dials[1].choices.map(publish => measure(mission, { assets: 'CDN', publish, regions }));
+			expect(results.map(result => result.passed)).toEqual([false, false, true]);
+			expect(results[1].metrics['Correct saved links']).toBe(0);
+			expect(results[2].metrics['Correct editions (%)']).toBe(100);
+		}
+		const versioned = measure(mission, { assets: 'CDN', publish: 'Publish versioned files', regions: 'Two locations' });
+		expect(versioned.metrics).toMatchObject({
+			'Viewer replies delivered': 13, 'Correct saved links': 3, 'Correct current requests': 10,
+			'Origin fetches': 6, 'Most origin fetches per location': 3,
+		});
+		expect(versioned.evidence?.[0].rows).toContainEqual(['Far', 'Saved · Poster-v1', 'Edge miss → origin', 'v1', 'v1', '284 ms']);
 	});
-
-	it('warms each edge separately and keeps versioned URLs fresh through a delayed purge', () => {
-		const mission = modelMission('edge-cdn');
-		const purge = measure(mission, { assets: 'CDN + invalidate', regions: 'Two locations' });
-		const versioned = measure(mission, { assets: 'CDN + versioned URLs', regions: 'Two locations' });
-		expect(purge).toMatchObject({ passed: false, metrics: { 'Stale viewer replies': 1, 'Viewer requests offered': 13 } });
-		expect(purge.evidence?.[0].rows).toContainEqual(['Far', 'Poster', 'Edge hit', 'v2', 'v1', '53 ms']);
-		expect(versioned).toMatchObject({ passed: true, metrics: {
-			'Viewer replies delivered': 13, 'Stale viewer replies': 0, 'Origin fetches': 5, 'Most origin fetches per location': 3,
-		} });
-		expect(versioned.evidence?.[0].rows).toContainEqual(['Far', 'Poster-v2', 'Edge miss → origin', 'v2', 'v2', '284 ms']);
-		expect(versioned.evidence?.[1].rows).toEqual([['Near', '3'], ['Far', '2']]);
-	});
-
-
 
 	it('replays a sharp burst against the same packet design and budget', () => {
 		const mission = modelMission('packet-budget');

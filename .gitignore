@@ -61,4 +61,11 @@ app/.vite/
 
 !app/static/ethernet-*.png
 !app/static/orbital-shuttle.png
+!app/static/lunar-cycle.png
+!app/static/wordmark-*.png
+!app/static/glints-*.png
+!app/static/lunar-small.png
+!app/static/probe-*.png
 !app/static/scenario-thumbnails/*.png
+
+!app/static/lunar/*.png

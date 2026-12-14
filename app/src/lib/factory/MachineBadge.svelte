@@ -1,12 +1,14 @@
 <script lang="ts">
+	import { kindArt } from './machine-sprites';
 	import { serviceArt, type ServiceArt } from './service-art';
 	import { isStackArt, stackArt, stackTiers } from './stack-art';
 	let { kind, level = 1, art }: { kind: string; level?: number; art?: ServiceArt } = $props();
 	const families = ['client', 'app', 'cache', 'primary', 'replica', 'router', 'balance'];
-	const stack = $derived(isStackArt(art));
-	const row = $derived(isStackArt(art) ? stackArt.indexOf(art) : art ? serviceArt.indexOf(art)
-		: families.indexOf(kind === 'counter' ? 'app' : kind === 'report' ? 'primary' : kind));
-	const columns = $derived(isStackArt(art) ? stackTiers(art) : art || row === 0 ? 1 : 4);
+	const model = $derived(art ?? kindArt[kind]);
+	const stack = $derived(isStackArt(model));
+	const row = $derived(isStackArt(model) ? stackArt.indexOf(model) : model ? serviceArt.indexOf(model)
+		: families.indexOf(kind));
+	const columns = $derived(isStackArt(model) ? stackTiers(model) : art || row === 0 ? 1 : 4);
 	const column = $derived(Math.max(0, Math.min(columns - 1, Math.floor(level) - 1)));
 </script>
 

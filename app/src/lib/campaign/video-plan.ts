@@ -62,6 +62,13 @@ export function videoPlan(act: VideoAct, board: Installation, seed: number): Sim
 	const { sim, stats, rent, floor } = classRun({ id: act.id, title: act.title, objective: act.objective, client: 'Copper Pot',
 		keys: act.videos, budget: act.budget, classes: act.classes }, board, seed, drillOutages(act, board));
 	const duration = act.seconds * 1000;
+	// Pages, segments and view events can arrive in the same wave. Show one marker.
+	const waves = new Map<number, string>();
+	for (const request of act.classes) {
+		for (const rush of request.rushes ?? []) {
+			waves.set(rush.from, request.op === 'upload' ? 'Upload rush' : 'Viewer rush');
+		}
+	}
 	const readMetrics = (): Record<string, number> => {
 		const seconds = Math.max(1, Math.min(sim.now, duration) / 1000);
 		const egress = egressHourly(stats.egressMB, seconds);
@@ -87,6 +94,12 @@ export function videoPlan(act: VideoAct, board: Installation, seed: number): Sim
 	};
 	return {
 		model: {
+			planned: [
+				...Array.from(waves, ([at, label]) => ({ at, label })),
+				...(act.drill ?? []).flatMap(({ site, from, until }) => [
+					{ at: from, label: site + ' offline' }, { at: until, label: site + ' back online' },
+				]),
+			],
 			advanceTo(ms) { sim.advanceTo(ms); },
 			metrics: readMetrics,
 			evidence() {

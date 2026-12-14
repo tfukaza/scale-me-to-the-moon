@@ -180,6 +180,7 @@ export class Clickstream extends ClickReceipts {
 	get done() {
 		return this.time >= closeSecond + Math.max(1, this.drainSeconds);
 	}
+	get bufferFull() { return this.config.mode === 'buffered' && this.backlog >= this.config.buffer; }
 	get pendingRedirects() { return this.arrived - this.acknowledged - this.missing; }
 	get lateRedirects() { return this.acknowledged - this.onTime; }
 	get incidentMisses() { return this.arrivedDuringOutage - this.onTimeDuringOutage; }
@@ -206,7 +207,7 @@ export class Clickstream extends ClickReceipts {
 		if (click.duringOutage) this.arrivedDuringOutage++;
 		const traffic = this.traffic, visitor: Packet = { id, kind: 'read', key: id }, reached = at + messageHopMs;
 		traffic.leg(visitor, clients, redirect, at, reached);
-		if (click.buffered ? this.backlog >= this.config.buffer : !this.availableStore) {
+		if (click.buffered ? this.bufferFull : !this.availableStore) {
 			// A full buffer, or no store in reach of an inline count: the visitor gets nothing.
 			traffic.stay(visitor, redirect, reached, reached, reached, { rejected: true });
 			traffic.end(id, reached, true);

@@ -1,0 +1,98 @@
+---
+name: design-scale-me-to-the-moon-sprites
+description: Design, model, animate, bake, optimize and review Scale Me to the Moon world sprites. Use for modular machines, vertical and horizontal expansion, add-ons, configuration-specific idle, work and overload animations, shared smoke and fire effects, platforms, cables, packet crates, pixel grid alignment and sprite palette masks. Covers the Lunar Industrial Three.js to dithered 2D workflow.
+---
+
+# Scale Me to the Moon sprite direction
+
+Work from the game repository root. Read `AGENTS.md` and `tools/art/lunar/README.md`. Identify the requested surface. The Lunar Industrial study lives at `/preview/factory-art`, with full models at `/preview/factory-art/clockwork`. Check the actual consumers before changing release art. Keep an art study in the preview unless the request includes migration.
+
+## Start with the machine's job
+
+Use RabbitMQ as the visual benchmark. Inspect its idle, intake and dispatch poses in the gallery and watch its unlabeled dithered sprite on Dispatch desk. For a new machine, choose the recognizable silhouette, the verb it performs on a packet and how a player can spot that action when zoomed out. Prototype one machine and its payload before extending a new direction across a family.
+
+- Build compact industrial clockwork with restrained Art Deco geometry. Use the technology's identity to shape working parts where relevant. RabbitMQ has pneumatic ears and an interchangeable conveyor. PostgreSQL's elephant moves a record with its trunk. Node.js runs a carousel around a hexagonal spindle. Celery's C frame holds a stamp. SQLite's feather is the working pen. Leave generic infrastructure free of invented logos.
+- Choose a distinct, slightly muted enamel color related to the technology. Use cooler iron, pewter, nickel, ceramic, paper and timber for functional contrast. Reserve brighter colors for activity, tape and small status cues. Avoid uniform yellow, decorative brass rings, oversized controls, comical overhangs and glowing mechanical eyes.
+- Model original 3D geometry and materials in the offline Three.js workshop. Spend detail on the source, including moving internals. Texture maps can be procedural or generated when useful. Preserve forms, lighting and relief through reduction. Keep Three.js out of the game's runtime.
+
+## Contrast, fine detail and depth
+
+- **Set a simple silhouette beside a dense working area.** RabbitMQ pairs a broad enamel head and two upright ears with the exposed press, crank and rear air tank. Let the eye find the technology first, then the mechanism doing the work. Concentrate the tightest shapes, strongest light against shadow and most movement around that mechanism. Leave enough uninterrupted paint to separate it from the rest of the machine.
+- **Check every visible face, especially the shadow side.** Give large covers thickness, a fine seam, corner bolts or a small group of vent slits. Route thin pipes between fittings and show how they attach. Use the seeded wear in `clockwork.js` for fixed scoring and local grime. Choose details that belong to each panel. The modem's side louvers should read as a group even when individual screws only resolve up close.
+- **Show what is inside.** Cut an opening in the housing. Give it a near lip, a darker inner wall and a mechanism set back far enough for the lip to hide part of it. Follow the load from axle to linkage to tool. Sink gears into bearings and run pistons through sleeves. Use overlap, cast shadows and moving parts passing behind the case to show depth. Avoid decorative gears stuck onto a solid wall.
+- **Use motion to reveal construction.** Compare Celery's recessed crank as the press descends and PostgreSQL's ear sockets as the slides extend. Check idle, halfway and full travel from the game camera. At native size and far zoom the outline, opening and action should remain distinct. If dithering erases a vent or fills a recess, adjust its spacing, depth or edge light in 3D before adding more marks.
+
+## One grid across the whole game
+
+Every layer shares one pixel size **and origin**, including scenery, stars, moon, platform seams, machine layers, animated frames, cables, optical pulses, crates and effects. Use `app/src/lib/factory/pixel-density.ts` and `--art-unit`. At a given zoom an art pixel covers the same integer number of physical pixels on both axes everywhere. Snap projected origins, animation offsets and camera motion to that grid. Apply zoom once across the world. Disable smoothing and use nearest-neighbor sampling.
+
+**Never rotate, skew, stretch or independently scale a finished sprite.** Rotate the model about its real pivot and bake every required angle, including turning crates, wheels and tilted tools. Model size changes before rasterization or select a native variant at the target resolution. Do not use CSS transforms, canvas rotation, fractional scaling, mirroring a lit view, or pixelated filtering to simulate a missing pose. Compare the baked tipping sequence in `models.js` and the carousel's 3D yaw in `guestbook.js`.
+
+## Design a modular family before modeling
+
+**Cover every supported configuration and its behavior.** Read the actual equipment definitions, profiles, upgrade limits and simulation snapshots. Make a compact table of valid combinations for the machine being designed. For each combination record the parts installed, their anchors, the event that drives each mechanism and the payload's route in and out. Include combinations such as each server height with and without SQLite. Revisit this table whenever a setting is added.
+
+- Separate fixed infrastructure, repeatable sections, working assemblies and optional modules. Define the joins in model coordinates before detailing. Give each module a mounting surface, clearances, connections and a way for work to reach and leave it. A detached module should leave a finished machine.
+- Grow vertically with repeated floors under a moving head, horizontally with bays between end caps or linked units on the allowed grid, or by attaching a sidecar like SQLite. Use the footprint the game actually reserves. Keep the base datum, sockets and existing mounts registered. Project the full offset from that datum once for each moving part. Never enlarge existing pixels to represent capacity.
+- Map every legal combination to a composition and a motion sequence. Share geometry and poses when two settings look and behave alike. A change in routing, eligibility, concurrency or processing order may need a different mechanism even when the footprint stays the same. Avoid a silent fallback to a default animation that tells the wrong story.
+
+## Fit and registration
+
+- Use the shared 3×3 raised foundation for every building including the modem. Fill about 2×2 with the machine. Reserve the remaining rim for lifts, queue rails, sockets and optional modules. Avoid a second apron and decorative orange dots. Model cable jackets, connectors and glass cores. Route a narrow traveling highlight through the projected core to a real socket.
+- Reuse the orthographic camera, lighting, materials and helpers in `tools/art/lunar/`. Helpers generally take (x, z, elevation) with Y up. One tile spans about 34 model units and projects to a 24×14 art-pixel step. The current 160×160 cells use origin (80, 110). Read `rise`, projected mount offsets and paths from the generated manifest. Change anchors at their 3D source in `infrastructure.js`.
+- Check `stackTiers` in `app/src/lib/factory/stack-art.ts` and the level mapping in `machine-sprites.ts`. Support every real tier, currently 1 through 4 on Node.js and PostgreSQL. Round once per tier or bay. Accumulating rounded increments introduces drift.
+- Share a moving head across static tiers where occlusion permits, as in Node.js. Use distinct bakes when geometry or shadows cross layers, as with the elephant's variable-length trunk. Clip-on modules such as SQLite get their own registered layer. Check the highest point, widest pose, shadow and neighbors at every tier.
+
+## Give every building three readable states
+
+For every supported configuration, record the idle motion, each work action, the overload signal, the parts that show strain and their effect anchors in the configuration table. Share poses across configurations wherever the mechanisms agree.
+
+- **Idle.** Give the machine a quiet, intermittent loop even with no traffic. Let a pressure regulator breathe, RabbitMQ's ears settle or the crane's jib gently rise and fall. Reserve packet handling and full tool strokes for actual work.
+- **Working.** Exaggerate the mechanism that performs the operation. RabbitMQ's ears pump on intake, and the installed conveyor determines where a crate drops on dispatch. Keep simultaneous operations legible.
+- **Overworked.** Bake mechanical distress into the machine's 3D poses. Let gears rattle against their teeth, pistons recoil and individual panels vibrate apart to expose dark gaps and moving internals. Follow the strain through the assembly. PostgreSQL's ear slides might judder on retraction or Celery's stamp might rebound in its guides. At the extreme, shake the whole upper assembly violently while the foundation and cable sockets stay fixed.
+
+Keep the current operation and payload position continuous as strain rises or subsides. A jammed mechanism can shudder in place. Never restart a stroke, drop a crate or imply a successful transfer just because the load changed.
+
+## Layer smoke and fire over the mechanism
+
+Use the simulation's pressure signal. Healthy high throughput can stay in the working state. Where only a boolean overload flag exists, use the **Overloaded** treatment when set. Use the full range below when the simulation reports severity. Keep thresholds and pressure history in the simulation.
+
+| Severity | Machine motion | Shared effects |
+| --- | --- | --- |
+| Strained | Localized rattling and slight panel movement | Occasional small puffs of steam |
+| Overloaded | Pronounced shaking and seams opening under pressure | Sustained smoke escaping from vents and gaps |
+| Critical | Violent shuddering through the housing | Tall, dark plumes and intermittent flames at the source |
+
+- Bake independent, native-size steam, smoke and flame variations into a shared effects atlas. Increase emission frequency, select taller plumes or activate additional outlets as strain rises. Reuse these sprites across machines, heights and add-ons.
+- Author anchors at actual vents, exhausts and seams in the model. Export their projected positions with the pose and tier offsets. Snap each emission to the moving outlet on the shared grid. Let released smoke rise independently. Keep flames attached. On recovery, stop new emissions and let existing smoke dissipate.
+- Use a bounded pool and deterministic variation keyed to the machine and shared playhead. Freeze both layers on pause and reproduce them on replay. For reduced motion, hold a recognizable distress pose with a visible panel gap and static smoke cue.
+
+## Animate the transfer
+
+Trace a payload from arrival to departure. Identify its support in each pose, including handoffs. A pulse goes into the base, a lift brings the box through a visible opening, a tool engages it, the result leaves by a chute or a returning lift and the mechanism resets. Keep the object supported or in deliberate free fall. Clip it behind the actual lip, maintain contact with the pallet and expose enough travel to see a partial entry and exit. Avoid popping, teleporting, weightless turns and gears spinning without a load.
+
+Exaggerate the main action with anticipation, a readable extended pose and recovery. Keep joints connected, rods sliding in sleeves and sliders clear of nearby parts. Preserve continuous idle endpoints. Use a second cue besides color, such as PostgreSQL extending the viewer's left ear to write and right ear to read.
+
+For RabbitMQ, keep crates in arrival order. FIFO feeds the oldest crate into the end chute. When jobs can leave out of order, lift the same chassis over a continuous recessed rim. Open the support under the selected crate at its recorded slot, let it fall behind the lip, then close the gap. Nearby crates must keep their identities. Use the broker's recorded departures even when several workers take jobs together. Never infer selection from a tape color or a change in depth. Handle immediate handoffs, delayed jobs and overflow without inventing a visible departure.
+
+Drive poses from the existing clock, service and traffic snapshots. A visual fall may overlap an outgoing pulse. Keep counts, ordering, timing and outcomes in the shared simulation. Never add a scene timer or advance simulation in the painter.
+
+## Budget the baked art
+
+- Bake one geometry and pose set per genuine size, direction or occlusion change. For color-only variants tag the changeable material, render a registered grayscale lighting mask with the same depth, pose and shadows, and tint only that region. Give independently colored parts separate mask channels. Preserve alpha, wood, fasteners and wear. Never select tape by searching the final picture for similar RGB colors.
+- Follow `clockwork.js`, `models.js`, `bake.mjs` and `app/src/lib/factory/lunar-crates.ts`. A neutral strip and its tape mask supply routine, urgent and delayed crates. Cache bounded variants at load time. Crop empty borders and export the adjusted anchor. Avoid per-frame image readbacks, allocations, palette scans and duplicated full rows per color. Check decoded texture area as well as file bytes.
+- Use `lunar-art.ts` and `lunar-transit.ts` for the study renderer. Render at high resolution, downsample to the shared grid, reduce to the palette and apply stable ordered dithering. Keep row names, rest column, frame count and offsets synchronized. Rebuild generated images and `app/src/lib/factory/lunar-atlas.json` together.
+
+## Release sprites
+
+- Review the shipped machine sheets at `/preview/factory-art/catalog`. The **Game** treatment in `/preview/factory-art` exercises the production renderer with the shared broker. Check at least one playable map as well. Keep the compact telegraph for diagrams and the crowded Everything view. Use the crane for deck-edge modems.
+- Follow `tools/art/lunar/README.md` and `release-catalog.mjs` for offline generation. Register shared bodies and exact tier spacing in `app/src/lib/factory/machine-families.json`. Each model returns the physical vent anchor for each pose. Package the six-column idle, work and strain rows with their vent manifest and 24-pixel badges. Separate longer or configuration-specific actions into reusable layers like the broker gates, intake strokes and elevator heads.
+- Use the same camera, wear, palette reduction and stable dithering for orbital craft, scenario miniatures and compact fittings. Bake their native sizes and all moving angles. Decorative craft use instrument sweeps and moving joints during flight. Do not invent workload or failure signals for them. Respect pause and reduced motion.
+
+## Review before delivery
+
+1. From `tools/art/lunar` use `npm ci` and `npx playwright install chromium --only-shell` if needed. Run `npm run bake` after source changes and `npm run verify` to check exported assets. From `app` run relevant Vitest tests, `npm run check` and the production build for integration changes.
+2. Exercise each configuration through idle, repeated work, overload escalation and recovery. Change load mid-transfer. Check joins, extreme sizes, simultaneous actions and each payload path, including an urgent crate between two routine crates when a worker becomes free. Verify pause, replay and reduced motion.
+3. Compare a high-resolution still with Raw, Flat and Dither on the board. With labels off at normal and far zoom, distinguish all three states even with effects hidden. Restore effects and overload several neighbors together. Check that plumes originate at the right openings, clear on recovery and leave machines, packets and connections readable.
+4. Capture desktop and phone screenshots in motion, after resize and at fractional DPR. Inspect a physical-pixel crop across a seam. Edges on each axis should share one residue modulo the physical art-pixel width. Check for jitter, holes, clipping, mismatched pixels, overlapping neighbors and color leaking outside masks.
+5. Show a short motion sample or the playable preview, identify the changed surfaces and report checks and any remaining limits. Keep the approved reference intact unless the task changes it.

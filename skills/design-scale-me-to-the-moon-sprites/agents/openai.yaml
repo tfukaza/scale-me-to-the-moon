@@ -1,0 +1,4 @@
+interface:
+  display_name: "Scale Me to the Moon Sprites"
+  short_description: "Model, animate, bake and review factory sprites"
+  default_prompt: "Use $design-scale-me-to-the-moon-sprites to design and bake a stackable machine for Scale Me to the Moon."

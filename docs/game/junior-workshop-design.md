@@ -1,6 +1,6 @@
 # Junior workshop design decisions
 
-The Junior rank is for players who can already follow a request through a backend. Its nine chapters keep one service and one editable installation while the customer’s requirements change. Every goal has a measured lesson and its own restricted equipment profile. The challenge asks the player to choose a policy, predict its consequences, and inspect the actual request that proves or disproves the design.
+The Junior rank is for players who can already follow a request through a backend. Its ten chapters focus on one service at a time while the customer’s requirements change. Every goal has a measured lesson and its own restricted equipment profile. The challenge asks the player to choose a policy, predict its consequences, and inspect the actual request that proves or disproves the design.
 
 ## Why change the progression?
 
@@ -11,7 +11,7 @@ In the earlier round, twelve of 21 fresh Junior boards could pass after one sett
 | Blog data | Archive import → featured-author surge → acknowledged rename | Index maintenance costs writes during the import. An embedded byline saves a read per view during a surge and creates copies to update after a rename. Indexed SQL and referenced documents can both satisfy the final freshness promise. |
 | Public market | Public catalog and staff boundary → transfer a listing during an edit | Check every reachable entrance. A merchant can have authority when making the request and lose it before the write commits. Grade the response and the listing another customer actually reads. |
 | Edge assets | Permanent QR link → immediately published app link | A printed URL and an app-supplied URL give the publisher different options. Keep demand identical and compare when each edge expires a copy or misses on a new key. |
-| Upload intake | Return a pollable receipt → accept overlapping videos within a memory ceiling | Separate body transport, durable handoff, and readiness. Streaming trades more staging writes for less API memory. A client disconnect makes the partial-file policy observable. |
+| Upload intake | HTTP acknowledgements → polling under load → overlapping videos | A second wave of uploads competes with status polls. Compare slower polling, backoff while queued and more API capacity. Then stream uploads and reclaim partial files after disconnects. |
 | Worker recovery | Crash on either side of commit → temporary outage plus malformed work | Redelivery may land on another consumer. A stable operation key protects the durable effect. Retry timing and count determine whether healthy work can recover and malformed work is isolated on time. |
 | Size the request path | Paced batch → synchronized arrivals → fit the burst within 17 credits | Reuse sixteen requests. Stage-by-stage evidence distinguishes an adapter refusal from an app refusal or a late CPU completion. The final lease buys a measurable amount of deadline headroom. |
 | Shared render farm | Previews behind finals → the team reviews after the finals → the review moves into the finals | Keep the same four finals and steady previews. A quick lane guarantees previews but idles; final nodes lending to previews is safe, the quick node lending to finals is the trap; when every final node is mid-render nobody can lend, so previews need capacity of their own. |

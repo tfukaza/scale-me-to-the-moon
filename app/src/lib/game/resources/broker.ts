@@ -1,4 +1,4 @@
-import { canDispatch, WorkDispatcher, type DispatchPolicy } from '../work-queue';
+import { canDispatch, fifo, WorkDispatcher, type DispatchPolicy } from '../work-queue';
 
 /** One piece of work as its queue sees it. Times are simulated ms. */
 export interface Delivery {
@@ -45,6 +45,12 @@ export class BrokerQueue<J extends Delivery> {
 		let depth = 0;
 		for (const job of this.jobs) if (job.state === 'waiting') depth++;
 		return depth;
+	}
+
+	/** Arrival-order view. Sampling never advances the dispatch policy. */
+	readLine(at: number, into: QueueLine) {
+		into.policy = this.rules.policy;
+		into.sample(at, this.rules.capacity, this.jobs);
 	}
 
 	/** Accepts `job` if a place is free. */
@@ -120,5 +126,83 @@ export class BrokerQueue<J extends Delivery> {
 		let write = 0;
 		for (let read = 0; read < jobs.length; read++) if (jobs[read] !== job) jobs[write++] = jobs[read];
 		jobs.length = write;
+	}
+}
+
+function queueSample() {
+	return Array.from({ length: 8 }, () => ({
+		id: -1, kind: '', delayed: false, from: -1, movedAt: -Infinity, order: 0,
+	}));
+}
+
+/** Bounded view of the waiting line and the most recent batch of handoffs.
+ * Keep the exact origin of each visible job, including non-FIFO departures.
+ * Jobs taken immediately never occupy a visible place. */
+export class QueueLine {
+	/** Installed approach to this queue. Admission itself takes no simulated transit time. */
+	intake?: { readonly from: string; readonly cable: string };
+	policy: Readonly<DispatchPolicy> = fifo;
+	lastAdmission = -Infinity;
+	lastDispatch = -Infinity;
+	admissions = 0;
+	departureCount = 0;
+	depth = 0;
+	capacity = Infinity;
+	private current = queueSample();
+	private spare = queueSample();
+	private readonly positions = new Map<number, number>();
+	readonly departures = queueSample();
+
+	get places() { return this.current; }
+
+	recordAdmission(at: number) {
+		if (at !== this.lastAdmission) this.admissions = 0;
+		this.lastAdmission = at;
+		this.admissions++;
+	}
+
+	recordDispatch(id: number, at: number) {
+		if (at !== this.lastDispatch) this.departureCount = 0;
+		this.lastDispatch = at;
+		const from = this.positions.get(id);
+		if (from === undefined || this.departureCount === this.departures.length) return;
+		const departure = this.departures[this.departureCount];
+		Object.assign(departure, this.current[from]);
+		departure.from = from;
+		departure.movedAt = at;
+		departure.order = this.departureCount++;
+	}
+
+	sample(at: number, capacity: number, jobs: readonly Delivery[]) {
+		this.capacity = capacity;
+		this.depth = 0;
+		let order = 0;
+		for (const job of jobs) {
+			if (job.state !== 'waiting') continue;
+			const i = this.depth++;
+			const next = this.spare[i];
+			if (!next) continue;
+			const from = this.positions.get(job.id) ?? -1;
+			next.id = job.id;
+			next.kind = job.kind;
+			next.delayed = job.eligible > at;
+			if (from === i) {
+				// An unrelated event must not restart an in-progress movement.
+				const old = this.current[i];
+				next.from = old.from;
+				next.movedAt = old.movedAt;
+				next.order = old.order;
+			} else {
+				next.from = from;
+				next.movedAt = at;
+				next.order = from < 0 ? order++ : 0;
+			}
+		}
+		const old = this.current;
+		this.current = this.spare;
+		this.spare = old;
+		this.positions.clear();
+		for (let i = 0; i < Math.min(this.depth, this.current.length); i++)
+			this.positions.set(this.current[i].id, i);
 	}
 }
