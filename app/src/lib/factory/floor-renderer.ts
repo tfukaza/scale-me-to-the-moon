@@ -63,7 +63,10 @@ export interface FloorArt {
 	machine(ctx: CanvasRenderingContext2D, n: FloorNode, playback: TrafficPlayback, still: boolean): void;
 }
 export interface FloorFrame {
-	yard?: (ctx: CanvasRenderingContext2D, elapsedMs: number, still: boolean) => void;
+	yard?: {
+		draw(ctx: CanvasRenderingContext2D, elapsedMs: number, still: boolean): void;
+		signals(ctx: CanvasRenderingContext2D, elapsedMs: number, still: boolean): void;
+	};
 	art?: FloorArt;
 	/** Scrollable illustrations can present the raster directly to avoid WebGL scissoring. */
 	directCanvas?: boolean;
@@ -543,7 +546,7 @@ async function drawCanvasFloor(
 		if (f.extension) pixelPath(ctx, f.extension, '#b3c49d', 2, 7);
 		motion.paint(now, paintChip);
 		if (!f.art) jacks(f, true);
-		f.yard?.(ctx, elapsedMs, still);
+		f.yard?.draw(ctx, elapsedMs, still);
 		for (const part of motion.removed) {
 			const wide = crane && part.model === 'client';
 			const image = machineImage(wide ? craneLife : lifeUrl(part.model));
@@ -656,6 +659,7 @@ async function drawCanvasFloor(
 		}
 		if (ghost) paintGhost(ghost);
 		if (f.slots && !f.art) playback.paintIndicators(f.slots, scale, painter);
+		f.yard?.signals(ctx, elapsedMs, still);
 		present?.();
 	}
 	draw(performance.now());

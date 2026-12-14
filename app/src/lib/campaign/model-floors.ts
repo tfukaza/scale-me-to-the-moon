@@ -1,5 +1,5 @@
 import type { ActivityTrial } from '../factory/activity-history';
-import { clusterPlaces, hostId, type ClusterTrial } from '../factory/cluster';
+import { clusterPlaces, hostId, hostSlots, type ClusterTrial } from '../factory/cluster';
 import type { IncidentTrial } from '../factory/cases/trial';
 import type { FloorState } from '../factory/floor-state';
 import type { QueueTrial } from '../factory/queue-trial';
@@ -50,13 +50,17 @@ export function clusterFloor(sim: ClusterTrial): FloorState {
 	const queue = { ...machine(clusterPlaces.queue, 'Render queue', 'counter', 240, 'rabbitmq'), y: 400 };
 	const nodes: Machine[] = [clients, service, queue];
 	const links: FloorState['board']['links'] = [[clients.id, service.id]];
-	for (const host of snap.hosts) {
-		const id = hostId(host.slot);
+	for (const slot of hostSlots) {
+		const host = snap.hosts.find(h => h.slot === slot);
+		if (!host && !snap.cloudAuto) continue;
+		const id = hostId(slot);
+		const art = !host ? 'node-mount' : host.kind === 'cloud' ? 'node-cloud' : 'node-server';
 		nodes.push({
-			...machine(id, 'Node ' + (host.slot + 1), 'app', 440 + (host.slot % 2) * 160, host.kind === 'cloud' ? 'node-cloud' : 'node-server'),
-			y: 160 + Math.floor(host.slot / 2) * 130,
-			cluster: { kind: 'host' as const, pods: host.pods },
+			...machine(id, host ? 'Node ' + (slot + 1) : 'Cloud space ' + (slot + 1), 'app', 440 + (slot % 2) * 160, art),
+			y: 160 + Math.floor(slot / 2) * 130,
+			cluster: host ? { kind: 'host', pods: host.pods } : { kind: 'socket' },
 		});
+		if (!host) continue;
 		// A cable runs to a node only while one of its Pods can take that work.
 		if (host.pods.some(pod => pod.workload === 'web' && pod.phase === 'ready')) links.push([service.id, id]);
 		if (host.pods.some(pod => pod.workload === 'render' && pod.phase === 'ready')) links.push([queue.id, id]);

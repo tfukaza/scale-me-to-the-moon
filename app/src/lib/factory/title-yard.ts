@@ -1,8 +1,16 @@
+import { RadioLayer } from './radio-layer';
 import { lifeUrl, paintLife } from './life';
-import { decodeArt } from './floor-renderer';
+import { decodeArt, type FloorNode } from './floor-renderer';
 import { machineSprite } from './machine-sprites';
-import { markings, mast, receiver, screen, slotBrackets, type Sprites } from './infrastructure-art';
-import type { FloorNode } from './floor-renderer';
+import {
+	markings,
+	mast,
+	receiver,
+	screen,
+	slotBrackets,
+	standbyHatching,
+	type Sprites,
+} from './infrastructure-art';
 import { mountRise } from './floor-exhaust';
 import { titleIntro, titlePeriod, titleStep, type titleDemo } from './title-demo';
 
@@ -62,19 +70,32 @@ export function titleYard(
 			slots: [slot(u, 3 * v), slot(3 * u, v), slot(3 * u, 3 * v), slot(u, v)],
 		};
 	});
-	return function draw(ctx: CanvasRenderingContext2D, elapsed: number, still: boolean) {
-		const age = still ? 0 : elapsed - titleIntro;
-		const t = age < 0 ? age : age % titlePeriod;
-		const index = Math.max(0, Math.floor(t / titleStep));
-		const frame = demo.yard[index];
-		const next = demo.yard[(index + 1) % demo.yard.length];
-		for (let i = 0; i < frame.length; i++) {
+	const radio = new RadioLayer();
+	// Both passes read the same instant, including the intro and loop seam.
+	let age = 0,
+		t = 0,
+		index = 0;
+	let frame = demo.yard[0],
+		next = demo.yard[1];
+	function draw(ctx: CanvasRenderingContext2D, elapsed: number, still: boolean) {
+		age = still ? 0 : elapsed - titleIntro;
+		t = age < 0 ? age : age % titlePeriod;
+		index = Math.max(0, Math.floor(t / titleStep));
+		frame = demo.yard[index];
+		next = demo.yard[(index + 1) % demo.yard.length];
+		// Paint belongs to the deck for the entire loop, including before
+		// the first lease and after the last Pod has drained.
+		for (const bay of bays) ctx.drawImage(bay.paint, bay.x, bay.y);
+		for (let i = 0; i < bays.length; i++) {
 			const bay = bays[i];
 			const host = frame[i];
+			if (!host) {
+				standbyHatching(ctx, sprites.paint, bay.x + bay.paint.width / 2, bay.y + bay.paint.height / 2, 3);
+				continue;
+			}
 			const alpha =
 				i < 2 ? 1 : clamp((t - host.joined) / 200) * (next[i] ? 1 : clamp(((index + 1) * titleStep - t) / 200));
 			ctx.globalAlpha = alpha;
-			ctx.drawImage(bay.paint, bay.x, bay.y);
 			for (const { pod, birth, death, slot } of host.current) {
 				const since = still || (birth < 0 && age >= 0) ? Infinity : t - birth;
 				if (since < 0 || t >= death + 350) continue;
@@ -101,6 +122,10 @@ export function titleYard(
 			}
 			ctx.globalAlpha = 1;
 		}
+	}
+	// The control tower, receivers and beams sit above the regular machines.
+	function signals(ctx: CanvasRenderingContext2D, elapsed: number, still: boolean) {
+		radio.begin();
 		const built = clamp((age + 900) / 300);
 		if (built) mast(ctx, sprites, tower, elapsed, still, built);
 		for (let i = 0; i < frame.length; i++) {
@@ -110,10 +135,10 @@ export function titleYard(
 			if (!next[i]) ctx.globalAlpha = clamp(((index + 1) * titleStep - t) / 200);
 			receiver(
 				ctx,
+				radio,
 				sprites,
 				bays[i].dish,
 				built ? tower : undefined,
-				elapsed,
 				still,
 				clamp(turn / 450),
 				pulse,
@@ -125,5 +150,7 @@ export function titleYard(
 			);
 			ctx.globalAlpha = 1;
 		}
-	};
+		radio.paint(ctx);
+	}
+	return { draw, signals };
 }

@@ -64,7 +64,7 @@
 
 		return p;
 	}
-	let canvas: HTMLCanvasElement;
+	let canvas: HTMLCanvasElement, signals: HTMLCanvasElement;
 	let art = $state.raw<Sprites>();
 	let start = $state<Cell>(),
 		cursor = $state<Cell>(),
@@ -141,8 +141,8 @@
 			const box = parent.getBoundingClientRect();
 			const step = alignedSpan(1, pitch) * pitch;
 			const snap = (value: number) => Math.round(value / step) * step - value;
-			canvas.style.left = snap(box.left) + 'px';
-			canvas.style.top = snap(box.top) + 'px';
+			canvas.style.left = signals.style.left = snap(box.left) + 'px';
+			canvas.style.top = signals.style.top = snap(box.top) + 'px';
 		});
 		observer.observe(parent);
 		observer.observe(parent.parentElement!);
@@ -161,7 +161,7 @@
 			back.height = sceneHeight;
 		}
 		const world = back.getContext('2d')!;
-		drawRegion(
+		const radio = drawRegion(
 			world,
 			art,
 			plan,
@@ -199,6 +199,11 @@
 		}
 		const raster = compact ? small : back;
 		ctx.drawImage(raster, 0, 0, raster.width * pixels, raster.height * pixels);
+		const overlay = signals.getContext('2d')!;
+		overlay.resetTransform();
+		overlay.clearRect(0, 0, span, height);
+		if (compact) overlay.scale(0.5, 0.5);
+		radio.paint(overlay);
 	});
 	function point(e: PointerEvent) {
 		const bounds = canvas.getBoundingClientRect();
@@ -230,7 +235,11 @@
 		cursor = point(e);
 		const p = cursor;
 		if (source) {
-			if (control && close({ x: control.x, y: control.y - 22 }, p, 49) && !hosts.find((n) => n.id === source)?.joined)
+			if (
+				control &&
+				close({ x: control.x, y: control.y - 22 }, p, 49) &&
+				!hosts.find((n) => n.id === source)?.joined
+			)
 				join(source);
 		} else if (resizing && rect) resize(resizing, rect);
 		else if (rect) paint(rect);
@@ -310,6 +319,7 @@
 			).toFixed(2)} cr/s
 		</div>{/if}
 	{#if error}<div class="indicator">Could not load floor sprites. Reload to retry.</div>{/if}
+	<canvas class="signals" aria-hidden="true" bind:this={signals} width={span} {height}></canvas>
 </div>
 
 <style>
@@ -325,6 +335,12 @@
 		height: 100%;
 		image-rendering: pixelated;
 		cursor: pointer;
+	}
+	.signals {
+		position: absolute;
+		inset: 0;
+		z-index: 1;
+		pointer-events: none;
 	}
 	canvas.drawing {
 		touch-action: none;

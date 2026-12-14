@@ -1,3 +1,4 @@
+import { RadioLayer } from './radio-layer';
 import poses from './receiver.json';
 import { lifeUrl, paintLife } from './life';
 import { paintSheet, paintRows, paintCell, glyphs, glyphY, hatch } from './yard-paint';
@@ -100,8 +101,7 @@ function fill(ctx: Ctx, p: Cell, color: string, dy = 0) {
 }
 const amber = '#f6bf6a',
 	mint = '#99e2ac',
-	coral = '#ff8a80',
-	cyan = '#87cfef';
+	coral = '#ff8a80';
 /** A snake visits the whole rectangle without jumps. An allocation can wrap at the edge. */
 export function packed(h: Area, i: number) {
 	const row = Math.floor(i / h.width);
@@ -162,10 +162,10 @@ export function bearing(p: Cell, target: Cell, mastRise = 36) {
 }
 export function receiver(
 	ctx: Ctx,
+	radio: RadioLayer,
 	art: Sprites,
 	p: Cell,
 	target: Cell | undefined,
-	now: number,
 	still = false,
 	progress = 1,
 	pulseAge = Infinity,
@@ -179,27 +179,17 @@ export function receiver(
 	const yaw = (Math.round(q.yaw * progress) + 360) % 360;
 	const tilt = Math.round((90 - (90 - q.elevation) * progress) / 15);
 	const [sx, sy, w, h, ox, oy, dx, dy] = poses[tilt === 6 ? 2160 : tilt * 360 + yaw];
-	const anchor = { x: p.x + dx, y: p.y + dy };
 	if (target && connected) {
-		const feed = { x: target.x, y: target.y - 35 };
-		line(
-			ctx,
-			feed,
-			anchor,
-			down ? (still || now % 900 < 600 ? '#925453' : '#523d41') : selected ? cyan : '#6893a6a0',
+		radio.link(
+			target.x,
+			target.y - 35,
+			p.x + dx,
+			p.y + dy,
 			down,
+			selected,
+			still ? Infinity : pulseAge / 650,
+			ack,
 		);
-		const t = pulseAge / 650;
-		if (!down && !still && t >= 0 && t < 1) {
-			for (let i = 0; i < 3; i++) {
-				const f = ack ? 1 - t + i * 0.07 : t - i * 0.07;
-				if (f < 0 || f > 1) continue;
-				const x = Math.round(feed.x + (anchor.x - feed.x) * f),
-					y = Math.round(feed.y + (anchor.y - feed.y) * f);
-				ctx.fillStyle = ack ? mint : '#cffaff';
-				ctx.fillRect(x - 1, y - 3 + i, 3, 7 - i * 2);
-			}
-		}
 	}
 	ctx.drawImage(art.receiver, sx, sy, w, h, p.x + ox, p.y + oy, w, h);
 	ctx.fillStyle = down ? coral : connected ? mint : amber;
@@ -219,7 +209,14 @@ function coat(
 	ctx.drawImage(sheet, cell.x, cell.y, 48, 28, p.x - 24, p.y, 48, 28);
 }
 
-export function markings(ctx: Ctx, sheet: CanvasImageSource, h: Bay) {
+export function standbyHatching(ctx: Ctx, sheet: CanvasImageSource, x: number, y: number, count = 1) {
+	for (let i = 0; i < count; i++) {
+		const offset = i - (count - 1) / 2;
+		ctx.drawImage(sheet, hatch * 48, glyphY, 48, 28, x - 24 + offset * 24, y - 14 + offset * 14, 48, 28);
+	}
+}
+
+export function markings(ctx: Ctx, sheet: CanvasImageSource, h: Bay, standby = false) {
 	for (let x = 0; x < h.width; x++)
 		for (let y = 0; y < h.height; y++) {
 			const edges =
@@ -243,6 +240,12 @@ export function markings(ctx: Ctx, sheet: CanvasImageSource, h: Bay) {
 	if (h.width >= 4 && h.height >= 2) {
 		for (let i = 1; i < h.width - 1; i++) stencil(i + 0.5, 0.45, hatch);
 	}
+	// Chalk hatching across an empty cloud lane. Keep the provider's
+	// contract stencil and border separate from temporary occupancy.
+	if (standby && h.width >= 2 && h.height >= 2) {
+		const p = screen(h.x + h.width / 2, h.y + h.height / 2);
+		standbyHatching(ctx, sheet, p.x, p.y, Math.min(3, h.width - 1));
+	}
 }
 
 // Four corner stamps frame a two-tile title slot even when it is vacant.
@@ -254,7 +257,7 @@ export function slotBrackets(ctx: Ctx, sheet: CanvasImageSource, x: number, y: n
 }
 
 function platform(ctx: Ctx, sheet: CanvasImageSource, h: HostPlan, n: NodeView, selected: string) {
-	markings(ctx, sheet, h);
+	markings(ctx, sheet, h, h.purchase !== 'owned' && h.start !== 'always' && n.pods.length === 0);
 	for (const pod of n.pods) {
 		const adjacent = (u: number, v: number) => {
 			const index = v * h.width + (v % 2 ? h.width - 1 - u : u);
@@ -321,6 +324,7 @@ function stampPlatform(ctx: Ctx, sheet: CanvasImageSource, h: HostPlan, n: NodeV
 	}
 	ctx.drawImage(layer, left, top);
 }
+const managedSlot = (i: number) => ({ x: 54 + (i % 3) * 24, y: 334 + Math.floor(i / 3) * 24 });
 interface Fixture {
 	row: number;
 	size: number;
@@ -337,6 +341,7 @@ interface Exit extends Fixture {
 // Only remembers sprites long enough to finish an edit or release. Scheduling,
 // boot times and identities come from InfrastructureFrame.
 export class YardMotion {
+	readonly radio = new RadioLayer();
 	hosts: HostPlan[] = [];
 	private readonly fixtures = new Map<string, Fixture>();
 	readonly exits: Exit[] = [];
@@ -428,7 +433,7 @@ export class YardMotion {
 					const key = this.edit
 						? n.id + '/' + pod.group + '/' + count
 						: (this.ids.get(pod.id) ?? n.id + '/' + pod.group + '/#' + pod.id);
-					const p = h ? mount(h, pod) : { x: 54 + (i % 3) * 24, y: 334 + Math.floor(i / 3) * 24 };
+					const p = h ? mount(h, pod) : managedSlot(i);
 					const size = !h ? 24 : pod.units < 3 ? 36 : pod.units < 7 ? 48 : 72;
 					this.track(key, images[pod.image], size, p, pod);
 					this.nextIds.set(pod.id, key);
@@ -501,6 +506,7 @@ export function drawRegion(
 	now = frame.now,
 ) {
 	motion.update(plan, r, frame, still, time, now);
+	motion.radio.begin();
 	ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
 	ctx.imageSmoothingEnabled = false;
 	for (let x = 0; x < deck.width; x++)
@@ -594,10 +600,10 @@ export function drawRegion(
 		const progress = motion.join(h.id);
 		receiver(
 			ctx,
+			motion.radio,
 			art,
 			{ x: a.x, y: a.y + 10 },
 			roof,
-			now,
 			still,
 			progress,
 			now > 0 ? now - Math.max(n.signalAt, n.acknowledgedAt) : Infinity,
@@ -611,19 +617,16 @@ export function drawRegion(
 		// Provider capacity is outside the deck and never covers a buildable cell.
 		const pool = frame.nodes.find((n) => n.managed && n.region === r.id);
 		const site = { x: 78, y: 307 };
-		if (feed) line(ctx, site, feed, '#6893a6a0');
+		if (feed) motion.radio.link(feed.x, feed.y, site.x, site.y - 24, !region?.up, selected === 'control');
+		// Keep the managed pool's parking marks visible between leases.
+		for (let i = 0; i < Math.min(6, r.managed); i++) {
+			const p = managedSlot(i);
+			standbyHatching(ctx, art.paint, p.x, p.y);
+		}
 		machine(ctx, art, 7, site, 72, 0, motion.frame('pool'));
 		if (pool)
 			for (let i = 0; i < Math.min(6, pool.pods.length); i++)
-				machine(
-					ctx,
-					art,
-					images[pool.pods[i].image],
-					{ x: 54 + (i % 3) * 24, y: 334 + Math.floor(i / 3) * 24 },
-					24,
-					0,
-					motion.frame(pool.pods[i].id),
-				);
+				machine(ctx, art, images[pool.pods[i].image], managedSlot(i), 24, 0, motion.frame(pool.pods[i].id));
 	}
 	if (draft) pad(ctx, draft, free(plan, r.id, draft, except) ? mint : coral);
 	if (wire) line(ctx, wire.from, wire.to, amber, true);
@@ -631,4 +634,5 @@ export function drawRegion(
 		ctx.fillStyle = '#2e111885';
 		ctx.fillRect(0, 0, sceneWidth, sceneHeight);
 	}
+	return motion.radio;
 }
