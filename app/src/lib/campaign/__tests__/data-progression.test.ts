@@ -49,3 +49,19 @@ describe('database progression', () => {
 		});
 	}
 });
+
+it.each(['PostgreSQL · Composite', 'DynamoDB · Composite'])('accepts %s for the planned shortlist and explains the measured path', lookup => {
+	const chapter = chapters.find(c => c.id === 'unexpected-query')!;
+	const id = 'daily-filter';
+	const board = starterInstallation(chapter, id);
+	const app = board.nodes.find(n => n.tool === 'app')!;
+	const field = inspectorSettings(id, chapter.tier, app, board).editable.find(f => f.key === 'lookup')!;
+	expect(setInspectorField(app, field, lookup)).toBe(true);
+	const result = measure(installedMission(id, board), {}, 7143);
+	expect(result.passed).toBe(true);
+	expect(result.metrics).toMatchObject({ 'Index entries read': 10, 'Records fetched': 10, 'Indexes maintained': 3 });
+	const context = { board, looked: true, passed: false, metrics: result.metrics };
+	expect(guidedScripts[id].objectives.find(step => step.id === 'lookup')!.done(context)).toBe(true);
+	expect(guidedScripts[id].debrief?.({ ...context, passed: true })).toContain(lookup);
+	expect(measure(installedMission('new-filter', board), {}, 7143).passed).toBe(false);
+});

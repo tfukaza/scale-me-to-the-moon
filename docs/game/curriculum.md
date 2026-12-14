@@ -37,8 +37,8 @@ Twelve Tutorials introduce the foundations. Five Campaigns ask players to combin
 | The expanding catalog | Separate product shape from shared supplier identity | Compare PostgreSQL tables, JSONB and MongoDB documents |
 | The morning edition | Offload public reads, then protect the editor’s read-your-writes guarantee | A working PostgreSQL path. Place one read replica and wire both replication and queries |
 | Festival poster | Speed up repeat scans, correct a printed link with a purge, then preserve bookmarked artwork with immutable URLs | Node.js holds the original files. Cloudflare caching carries forward after opening day |
+| Short links | Introduce DynamoDB with a ticket scan, then compare confirmation speed with dashboard visibility | Choose PostgreSQL or DynamoDB on Node.js. Both lookups and all 800 links are supplied |
 | The unexpected query | Find films by language and genre with two existing indexes, then prepare a frequent lookup | Compare filtering after a query, intersecting IDs and maintaining a third index |
-| Short links | Compare prompt confirmation with immediate dashboard visibility | Choose PostgreSQL or DynamoDB on Node.js. Both lookups and all 800 links are supplied |
 | Sharding | Spread festival writes across servers | Keep PostgreSQL and its indexes. Build and wire three more servers. Compare per-server queues, rows and cost |
 | Dispatch desk | Trace a task from producer to broker to worker and share capacity between deadlines | RabbitMQ and two Celery workers are wired |
 | Order fulfillment | Chain shipments to successful reservations, group independent address and print requests, then recover payment and stock confirmations | Each goal supplies the task route and two workers. Choose workflow and group on Node.js. Install PostgreSQL for the restart |

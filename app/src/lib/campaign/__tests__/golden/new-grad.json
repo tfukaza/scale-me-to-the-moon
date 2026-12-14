@@ -1087,86 +1087,6 @@
 		},
 		"digest": "1073b3e8a3f54a10"
 	},
-	"new-filter | - | starter | 7143": {
-		"passed": false,
-		"metrics": {
-			"Indexes maintained": 2,
-			"Records fetched": 100,
-			"Index entries read": 100,
-			"On time (%)": 0
-		},
-		"digest": "0982eef379da7f7c"
-	},
-	"new-filter | - | starter | 4919": {
-		"passed": false,
-		"metrics": {
-			"Indexes maintained": 2,
-			"Records fetched": 100,
-			"Index entries read": 100,
-			"On time (%)": 0
-		},
-		"digest": "0982eef379da7f7c"
-	},
-	"new-filter | - | solved | 7143": {
-		"passed": true,
-		"metrics": {
-			"Indexes maintained": 2,
-			"Records fetched": 10,
-			"Index entries read": 200,
-			"On time (%)": 100
-		},
-		"digest": "914b7d922a7d33f0"
-	},
-	"new-filter | - | solved | 4919": {
-		"passed": true,
-		"metrics": {
-			"Indexes maintained": 2,
-			"Records fetched": 10,
-			"Index entries read": 200,
-			"On time (%)": 100
-		},
-		"digest": "914b7d922a7d33f0"
-	},
-	"daily-filter | - | starter | 7143": {
-		"passed": false,
-		"metrics": {
-			"Indexes maintained": 2,
-			"Records fetched": 10,
-			"Index entries read": 200,
-			"On time (%)": 25
-		},
-		"digest": "938da23624bc6190"
-	},
-	"daily-filter | - | starter | 4919": {
-		"passed": false,
-		"metrics": {
-			"Indexes maintained": 2,
-			"Records fetched": 10,
-			"Index entries read": 200,
-			"On time (%)": 25
-		},
-		"digest": "938da23624bc6190"
-	},
-	"daily-filter | - | solved | 7143": {
-		"passed": true,
-		"metrics": {
-			"Indexes maintained": 3,
-			"Records fetched": 10,
-			"Index entries read": 10,
-			"On time (%)": 100
-		},
-		"digest": "19f75bab768e924b"
-	},
-	"daily-filter | - | solved | 4919": {
-		"passed": true,
-		"metrics": {
-			"Indexes maintained": 3,
-			"Records fetched": 10,
-			"Index entries read": 10,
-			"On time (%)": 100
-		},
-		"digest": "19f75bab768e924b"
-	},
 	"follow-link | - | starter | 7143": {
 		"passed": false,
 		"metrics": {
@@ -1254,6 +1174,86 @@
 			"Timely creator pages (%)": 100
 		},
 		"digest": "090f18e887ef2e45"
+	},
+	"new-filter | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Indexes maintained": 2,
+			"Records fetched": 100,
+			"Index entries read": 100,
+			"On time (%)": 0
+		},
+		"digest": "0982eef379da7f7c"
+	},
+	"new-filter | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Indexes maintained": 2,
+			"Records fetched": 100,
+			"Index entries read": 100,
+			"On time (%)": 0
+		},
+		"digest": "0982eef379da7f7c"
+	},
+	"new-filter | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Indexes maintained": 2,
+			"Records fetched": 10,
+			"Index entries read": 200,
+			"On time (%)": 100
+		},
+		"digest": "914b7d922a7d33f0"
+	},
+	"new-filter | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Indexes maintained": 2,
+			"Records fetched": 10,
+			"Index entries read": 200,
+			"On time (%)": 100
+		},
+		"digest": "914b7d922a7d33f0"
+	},
+	"daily-filter | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Indexes maintained": 2,
+			"Records fetched": 10,
+			"Index entries read": 200,
+			"On time (%)": 25
+		},
+		"digest": "938da23624bc6190"
+	},
+	"daily-filter | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Indexes maintained": 2,
+			"Records fetched": 10,
+			"Index entries read": 200,
+			"On time (%)": 25
+		},
+		"digest": "938da23624bc6190"
+	},
+	"daily-filter | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Indexes maintained": 3,
+			"Records fetched": 10,
+			"Index entries read": 10,
+			"On time (%)": 100
+		},
+		"digest": "19f75bab768e924b"
+	},
+	"daily-filter | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Indexes maintained": 3,
+			"Records fetched": 10,
+			"Index entries read": 10,
+			"On time (%)": 100
+		},
+		"digest": "19f75bab768e924b"
 	},
 	"split-links | - | starter | 7143": {
 		"passed": false,

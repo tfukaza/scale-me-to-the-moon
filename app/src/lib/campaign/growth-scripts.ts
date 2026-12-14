@@ -8,7 +8,8 @@ function target(text: string, rows: string[][], decision: string): StoryPage {
 		action: 'Start goal',
 	};
 }
-function experiment(opening: StoryPage[], key: string, choice: string, why: string, lesson: string): GuidedScript {
+function experiment(opening: StoryPage[], key: string, choice: string | readonly string[], why: string, lesson: string): GuidedScript {
+	const choices = typeof choice === 'string' ? [choice] : choice;
 	return {
 		opening,
 		lesson: opening,
@@ -26,9 +27,9 @@ function experiment(opening: StoryPage[], key: string, choice: string, why: stri
 			{
 				id: key,
 				title: 'Compare the alternatives',
-				detail: 'On Node.js try [[' + choice + ']]. ' + why,
-				cue: { kind: 'inspect', station: (b) => b.nodes.find((n) => n.tool === 'app'), point: 'policy:' + key, choice },
-				done: (c) => c.passed || c.board.nodes.some((n) => n.tool === 'app' && n.settings[key] === choice),
+				detail: 'On Node.js try [[' + choices.join(']] or [[') + ']]. ' + why,
+				cue: { kind: 'inspect', station: (b) => b.nodes.find((n) => n.tool === 'app'), point: 'policy:' + key, choice: choices.length === 1 ? choices[0] : undefined },
+				done: (c) => c.passed || c.board.nodes.some((n) => n.tool === 'app' && choices.includes(n.settings[key])),
 			},
 			{
 				id: 'measure',
@@ -46,9 +47,14 @@ export const guided: Record<string, GuidedScript> = {
 	'new-filter': experiment(
 		[
 			p(
-				'A last-minute festival request',
-				'You run the trailer catalog at Tiny Orbit, a service that makes short URLs for film studios. Jo is putting together a festival program. She needs every Japanese-language comedy in the catalog.',
-				'Until today, editors searched by language or by genre. We loaded PostgreSQL and DynamoDB with the same 1,000 trailers and a separate index for each field so you can compare them. Jo wants to use both at once.',
+				'The festival needs a shortlist',
+				'Jo usually finds a trailer by scanning its ticket or opening Studio 29’s list of short links. Now the festival wants her to pick Japanese-language comedies from every studio. She has no codes to look up.',
+				'Tiny Orbit keeps a separate catalog of trailers behind those links. Each entry has a trailer ID, a language and a genre. Can Jo get her shortlist before the program goes to print?',
+			),
+			p(
+				'Two good lists, one new question',
+				'Editors already browse by language or genre. Each has its own [[index]], a list of matching trailer IDs. How much work will it take to use both conditions together?',
+				'For this test PostgreSQL and DynamoDB each have the same 1,000 catalog entries and the same two indexes. We can switch the catalog search on Node.js without changing the ticket service.',
 			),
 			{
 				...p(
@@ -83,55 +89,50 @@ export const guided: Record<string, GuidedScript> = {
 				},
 			},
 			p(
-				'What does DynamoDB read?',
-				'DynamoDB is a managed database organized around keys. For a Query, the app chooses one table or index and supplies its [[partition key]], the value that identifies a group. Here it asks the language index for Japanese trailers, then filters by genre.',
-				'That lookup is direct when you want every Japanese trailer. For Jo’s narrower request the filter drops other genres only after reading them. Adding a field is easy. Finding it efficiently still takes a suitable lookup.',
+				'Which list should the app open?',
+				'For a DynamoDB [[Query]], the app picks one table or index and supplies a [[partition key]]. Think of that key as the label on a group of entries. Here the app opens the language index at “Japanese”.',
+				'That’s a good fit for the original language page. For Jo’s shortlist, the app adds a genre filter. DynamoDB reads the group first, then discards the dramas. A filter can shrink the reply without reducing the work.',
 			),
 			target(
-				'Jo needs a one-off report. No new indexes are budgeted. In this exercise an index entry costs 0.25 ms to examine and a trailer costs 2 ms to fetch.',
-				[
-					['Complete within 200 ms', '95%'],
-					['Indexes', 'At most 2'],
-				],
-				'Compare full records fetched for the same ten matches.',
+				'The festival needs this report today. There’s no time to build another index. On this board reading an index entry costs 0.25 ms and reading a trailer record costs 2 ms.',
+				[['Complete within 200 ms', '95%'], ['Indexes', 'At most 2']],
+				'Measure DynamoDB. In Work per search, compare records fetched with matching trailers.',
 			),
 		],
 		'lookup',
 		'PostgreSQL',
-		'Check how many trailers the search fetches before filtering.',
-		'Reading two lists of IDs let the planner fetch only ten trailers. The language lookup fetched 100 before discarding 90.',
+		'Compare the number of records fetched for the same ten matches.',
+		'PostgreSQL examined 200 small index entries and fetched ten trailer records. The DynamoDB language query read 100 records to return the same ten. Here the extra index work saved 90 expensive reads.',
 	),
 	'daily-filter': experiment(
 		[
 			p(
 				'Jo’s picks go public',
-				'Tiny Orbit puts Jo’s festival shortlist on its home page. Thousands of visitors now ask for the same combination of language and genre. The two-index search saved work, but it repeats the intersection on every visit.',
+				'The festival loved Jo’s list. Now its home page shows Japanese-language comedies to every visitor. A search that was quick enough for one editor has a queue of readers waiting behind it.',
+				'Each visit repeats the work of finding IDs in both lists. The team can afford one more index. Could it do some of that work when a trailer arrives instead?',
 			),
 			{
-				...p(
-					'Prepare for a predictable question',
-					'A [[composite index]] keeps fields together. PostgreSQL can index both columns. DynamoDB can group by language and use genre as a [[sort key]], which orders items inside each group.',
-				),
-				code: {
-					caption: 'Inside the Japanese group',
-					text: 'Comedy  →  3, 7\nDrama   →  1, 5',
-					takeaway:
-						'Jump to Comedy within Japanese. Both prepared layouts visit only the matching entries. Each new trailer now updates a third index and that index needs space.',
+				...p('File each trailer under both fields',
+					'A [[composite index]] organizes entries by several fields together. PostgreSQL can keep one ordered list by language, then genre. In DynamoDB, language can label a group and genre can be its [[sort key]], which orders entries within that group.'),
+				tables: {
+					items: [{ caption: 'A few entries in the new index', headers: ['Language', 'Genre', 'IDs'],
+						rows: [['Japanese', 'Comedy', '3, 7'], ['Japanese', 'Drama', '1, 5']] }],
+					takeaway: 'Both designs can go straight to Japanese comedies. The app now supplies genre as part of the DynamoDB key condition, so the database can skip the dramas.',
 				},
 			},
+			p('Is a tie useful?',
+				'Yes. We know exactly what the home page asks for. Both Composite options can answer it with the same work in this experiment. Each new trailer also takes space and an update in the third index.',
+				'Imagine Jo asks for Japanese trailers by release year tomorrow. The new index still groups them by genre. Which part of her new request would need extra work?'),
 			target(
-				'Search plan on Node.js selects a prepared copy. Building an index on a real catalog takes time. Here both composite plans have the same costs.',
-				[
-					['Complete within 200 ms', '95%'],
-					['Indexes', 'At most 3'],
-				],
-				'Can a third index spare enough work during the rush?',
+				'Use Search plan on Node.js to test a prepared catalog. In production, building a new index takes time and storage.',
+				[['Complete within 200 ms', '95%'], ['Indexes', 'At most 3']],
+				'Measure the separate indexes under the rush. Then try either Composite plan.',
 			),
 		],
 		'lookup',
-		'DynamoDB · Composite',
-		'Compare the entries examined per search.',
-		'The combined lookup saves repeated intersection work. A recurring query can justify the extra storage and updates.',
+		['DynamoDB · Composite', 'PostgreSQL · Composite'],
+		'Compare index entries read and index writes per new trailer.',
+		'The combined lookup visited ten entries instead of intersecting two lists of 100. Each new trailer now updates three indexes instead of two.',
 	),
 	'move-keys': experiment(
 		[
@@ -253,9 +254,25 @@ export const campaigns = {
 		finding: () => 'Check the migration report.',
 	}),
 };
+const daily = guided['daily-filter'];
+daily.debrief = c => {
+	const plan = c.board.nodes.find(n => n.tool === 'app')?.settings.lookup;
+	return plan + ' read ' + c.metrics['Index entries read'] + ' index entries per search. The separate lists required 200. That saved enough work to keep up with the crowd. Each new trailer now updates three indexes instead of two.';
+};
+daily.takeaways = [
+	{ subtitle: 'Where does the data live?', paragraphs: [
+		'Picture one festival kiosk with an offline copy of the program. Like the inn’s Guestbook, it can use [[SQLite]]. The app reads a local file, can run SQL and can build the same two-column index. There’s no database server to run.',
+		'Now give dozens of editors a shared catalog. SQLite lets one writer at a time change a database file. A [[PostgreSQL]] server can coordinate concurrent edits and join trailers to studio records when the team asks new questions.',
+	] },
+	{ subtitle: 'What if most visits are scans?', paragraphs: [
+		'Fans scanning tickets already have the exact code. For large volumes of independent lookups, [[DynamoDB]] can distribute the data and manage the servers for you. You plan the keys around the requests you expect.',
+		'When requests change, a new field is easy to store. Finding it cheaply can require another index. PostgreSQL can sometimes combine existing indexes, as it did for Jo. It can also need a new one.',
+	] },
+];
 export const summaries = {
 	'unexpected-query': [
-		'PostgreSQL can combine existing indexes for an unexpected question. DynamoDB works well when the app already knows the key it will request. Both benefit from a composite index when the same question keeps coming back.',
+		'One fast search tells you that the index fits the question. All three databases can index several fields together.',
+		'Before choosing a database, ask who shares the data, how often the questions change and which answers must be current as soon as you save.',
 	],
 	'hash-ring': [
 		'Modulo routing is simple, but changing the divisor moved most links. Stable tokens limited movement. Several tokens shared the load. Copying records and catching up on edits made the new map safe to use.',

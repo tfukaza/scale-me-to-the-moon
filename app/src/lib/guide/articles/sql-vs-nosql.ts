@@ -77,24 +77,26 @@ Waiting for those copies makes the rename slower. Acknowledging first leaves a w
 		},
 		{
 			heading: 'Compare a specific design under the same traffic',
-			body: `What if the festival needs comedies in Japanese? Both databases can have a language index and a genre index. PostgreSQL can intersect lists of IDs before fetching full trailers. The planner may also pick one index or scan the table. A DynamoDB Query selects one table or index by key. Filtering the Japanese group for comedies still costs a read of the whole group. Both can maintain a combined lookup when that request becomes common.
-
-Tiny Orbit already had the code in PostgreSQL. It could add a code index to keep the studio dashboard and serve ticket scans. Building the index costs time and storage. Every new link then has two lookups to maintain.
+			body: `A QR code on a festival ticket opens a short URL. The app looks up one code to find its destination. An editor asks a different question on the dashboard. Which links did my studio publish most recently?
 
 **DynamoDB** manages data distribution for a team serving many independent codes. It allows optional attributes, but a new field alone does not make a fast lookup. A global secondary index can serve the dashboard while the main key serves scans. That index updates asynchronously. If editors must see a new link immediately, the PostgreSQL design in Short links waits for both lookups before reporting success.
 
 Short links supplies 800 identical starting records and both indexes. Try the printer’s 60 ms deadline first, then check dashboard visibility at confirmation. It skips backfilling a new index, moving live data and switching traffic. Equal queue speeds isolate the effect of the design. Real costs depend on the workload.
+
+What if the festival needs comedies in Japanese? Both databases can have a language index and a genre index. PostgreSQL can intersect lists of IDs before fetching full trailers. The planner may also pick one index or scan the table. A DynamoDB Query selects one table or index by key. Filtering the Japanese group for comedies still costs a read of the whole group. Both can maintain a combined lookup when that request becomes common.
+
+What if both combined indexes are equally quick? A single offline kiosk can use SQLite and maintain that same two-column index locally. Editors making concurrent changes to a shared catalog can benefit from PostgreSQL. For a large service built around predictable key lookups, DynamoDB handles distribution for the team. The index describes one search. The database has to fit the whole workload.
 
 Adding another database or cache also adds a path to configure, monitor, and recover. Start with the simplest layout that meets the customer promises, then replay a concrete change and inspect the cost. The game models these decisions with shared work budgets and simplified storage operations.`,
 			links: [
 				{ href: 'https://www.postgresql.org/docs/current/sql-createindex.html', label: 'Building a PostgreSQL index' },
 				{ href: 'https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.Partitions.html', label: 'DynamoDB partitions' },
 				{ href: 'https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/GSI.OnlineOps.html', label: 'Adding a global secondary index' },
+				{ href: '/workshops/new-grad/short-links', label: 'Play Short links' },
 				{ href: '/workshops/new-grad/unexpected-query', label: 'Play The unexpected query' },
+				{ href: '/workshops/new-grad/sharding', label: 'Play Sharding with PostgreSQL' },
 				{ href: '/workshops/junior/hash-ring', label: 'Play The hash ring' },
 				{ href: '/workshops/junior/growing-pains', label: 'Play Growing pains' },
-				{ href: '/workshops/new-grad/short-links', label: 'Play Short links' },
-				{ href: '/workshops/new-grad/sharding', label: 'Play Sharding with PostgreSQL' },
 				{ href: '/workshops/junior/marketplace', label: 'Play The marketplace' },
 			],
 		},
