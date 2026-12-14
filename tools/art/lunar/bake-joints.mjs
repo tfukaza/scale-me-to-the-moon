@@ -11,7 +11,8 @@ const image = '../../../app/static/machines/pallet-joints.png';
 const manifest = '../../../app/src/lib/pallet/works/joints.json';
 const atlas = new YardSheet();
 const coupled = [],
-	tags = [];
+	tags = [],
+	bands = [];
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 try {
 	const page = await artStudio(browser);
@@ -36,12 +37,13 @@ try {
 		}
 		coupled.push(row);
 		tags.push(await cell(i, -1));
+		bands.push(await cell(i, -2));
 	}
 } finally {
 	await browser.close();
 }
 const sheet = atlas.pack(120);
-const json = JSON.stringify({ coupled, tags }) + '\n';
+const json = JSON.stringify({ coupled, tags, bands }) + '\n';
 if (process.argv.includes('--verify')) {
 	const file = PNG.sync.read(readFileSync(image));
 	assert.equal(file.width, sheet.width);

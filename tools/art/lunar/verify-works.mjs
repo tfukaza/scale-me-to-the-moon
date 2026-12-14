@@ -96,14 +96,15 @@ async function verifyKits(p, phone) {
 	await grade(true);
 	await hit('Goal 3');
 	await grade(false);
+	await note(/0 correct pairs · 2 shipped/);
 	await hit('Trace joint');
-	await note(/0 correct pairs · 2 assembled/);
+	await note(/connectors differ/);
 	await pad(1);
 	await hit('Same stamp');
 	await hit('Nozzle key');
 	await hit('Same stamp');
 	await grade(false);
-	await note(/2 correct pairs · 4 assembled/);
+	await note(/2 correct pairs · 4 shipped/);
 	await pad(1);
 	await hit('Connector');
 	await hit('Nozzle key');
@@ -111,8 +112,32 @@ async function verifyKits(p, phone) {
 	await grade(true);
 	const seated = await pixels();
 	await hit('Inspect return');
-	await note(/2 correct pairs · 2 assembled/);
+	await note(/2 correct pairs · 2 shipped/);
 	assert.equal(await pixels(), seated, 'Inspect return should show the seated engine');
+	await hit('Finish');
+	await hit('Extra shift · The spare nozzle');
+	await grade(false);
+	await note(/2 correct pairs · 3 shipped/);
+	await hit('Trace joint');
+	await note(/stripe counts differ/);
+	const trace = await pixels();
+	await hit('Next pair');
+	await hit('Previous pair');
+	await note(/stripe counts differ/);
+	assert.equal(await pixels(), trace, 'Back should restore the same incompatible joint');
+	await hit('Fit marks');
+	await hit('Position');
+	await hit('Stripes');
+	await grade(false);
+	await note(/0 correct pairs · 0 shipped/);
+	await hit('Trace joint');
+	await note(/positions differ/);
+	await hit('Fit marks');
+	await hit('Position');
+	await grade(true);
+	await note(/2 correct pairs · 2 shipped/);
+	await hit('Original load');
+	await grade(true);
 	await hit('Goal 4');
 	await grade(false);
 	await hit('Trace edit');
@@ -164,10 +189,33 @@ async function verifyKits(p, phone) {
 	await note(/92 ms · 4 models/);
 	await hit('Newsletter comparison');
 	assert.equal(await p.locator('h1').innerText(), 'Landing day');
-	console.log('Kits, stale stock, surge, positional mismatch, surplus and joined pairs verified');
+	console.log('Verified kits, stale stock, surge, pair replay, compound keys and both blueprint edits');
 }
 async function checkTouch(p) {
 	await p.setViewportSize({ width: 360, height: 640 });
+	await p.goto(base + '/preview/pallet-works?chapter=rocket-kits&goal=3&extra=1', { waitUntil: 'networkidle' });
+	const tap = (name) => p.getByRole('button', { name, exact: true }).tap();
+	await tap('Finish packet');
+	await tap('Inspect joint');
+	const fits = () =>
+		p.evaluate(() => {
+			const packet = document.querySelector('.cutaway canvas').getBoundingClientRect();
+			const deck = document.querySelector('.field canvas');
+			const unit = deck.getBoundingClientRect().width / deck.width;
+			const label = document.querySelector('[data-pad="1"]').getBoundingClientRect();
+			// The press bed ends above the machine anchor, 37 native pixels above the label.
+			return (
+				packet.top >= -1 &&
+				label.top - 37 * unit < innerHeight &&
+				document.documentElement.scrollWidth <= innerWidth
+			);
+		});
+	assert(await fits(), 'Keep both the split parts and the press bed visible on a short phone');
+	await tap('Next pair');
+	assert(await fits(), 'Keep a coupled engine visible in the same space');
+	await tap('Previous pair');
+	await tap('Enlarge packet');
+	assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 	await p.goto(base + '/preview/pallet-works?chapter=marketplace', { waitUntil: 'networkidle' });
 	await p.getByRole('button', { name: 'Finish', exact: true }).tap();
 	const machine = p.locator('[data-pad="0"]');

@@ -1,3 +1,4 @@
+import type { Joint } from '../../game/packet-mark';
 import type { Shift } from './catalog';
 import type { Receipt, Mark, Check, Machine } from './types';
 import { Intake, spillDuration } from '../progress';
@@ -222,6 +223,9 @@ export class Playback {
 	readonly pages: boolean;
 	readonly inspect: number;
 	readonly preview?: Mark;
+	readonly comparisons: Joint[] = [];
+	readonly steps: number[] = [];
+	currentPair?: Mark;
 	chosen?: Mark;
 	edit?: Mark;
 	constructor(
@@ -237,6 +241,13 @@ export class Playback {
 		this.stations = shift.card.pads.map(({ kind }, i) => new StationView(kind, i, this.span, r.marks));
 		const gap = r.marks.findIndex((m) => m.slip && !m.slip.complete);
 		this.problem = r.checks.find((c) => !passes(c))?.focus ?? (gap >= 0 ? gap : r.marks.findIndex(missed));
+		if (shift.card.cargo === 'assemblies') {
+			for (const [index, m] of r.marks.entries()) {
+				if (m.comparison) this.comparisons.push(m.comparison);
+				// Stop once per pair, at the press verdict or the skipped comparison.
+				if (m.pair || (m.comparison && !m.comparison.matches)) this.steps.push(index);
+			}
+		}
 		this.preview = r.marks.find((m) => m.models && m.slip);
 		this.pages = r.marks.some((m) => m.slip !== undefined);
 		this.inspect = this.pages ? r.marks.findIndex((m) => m.slip?.complete && !m.slip.late) : -1;
@@ -254,6 +265,10 @@ export class Playback {
 	seek(now: number, index = -1) {
 		const focus = this.receipt.marks[index];
 		this.chosen = focus?.at === now ? focus : undefined;
+		if (this.comparisons.length) {
+			const m = this.chosen ?? this.receipt.marks[this.at(now)];
+			this.currentPair = m?.pair || m?.comparison ? m : undefined;
+		}
 		if (this.preview) {
 			const m = this.chosen ?? this.receipt.marks[this.at(now)];
 			this.edit = m?.models?.edit ? m : undefined;

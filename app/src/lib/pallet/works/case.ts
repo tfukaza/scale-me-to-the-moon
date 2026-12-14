@@ -1,8 +1,9 @@
 import { stamp } from '../cargo';
+import type { Joint } from '../../game/packet-mark';
 import type { Mark } from './types';
 import drawer from './case.json';
 import { frames, ghosts } from './parts.json';
-import { coupled, tags } from './joints.json';
+import { coupled, tags, bands } from './joints.json';
 
 export const caseArt = '/machines/pallet-case.png';
 
@@ -17,7 +18,8 @@ export function openCase(
 	x: number,
 	y: number,
 	mark: Mark | undefined,
-	assembly: boolean,
+	options: readonly Joint[],
+	focus: Mark | undefined,
 	phase: number,
 	saved = false,
 ) {
@@ -25,7 +27,7 @@ export function openCase(
 	const datum = Math.round(y) + drawer.offset + 16;
 	const step = Math.max(0, Math.min(5, Math.floor(phase)));
 	stamp(c, sheet, center, datum, drawer.case);
-	if (!assembly) {
+	if (!options.length) {
 		const contents = (saved && mark?.stored) || mark;
 		const slip = contents?.slip;
 		for (let i = 0; i < drawer.sockets.length; i++) {
@@ -45,36 +47,31 @@ export function openCase(
 		return;
 	}
 
-	// Each mount has its own group of three nests. The center takes the
-	// assembled unit. Incompatible parts remain separate on either side,
-	// even if the join ALSO produced a valid unit for this mount.
-	const pairs = mark?.assemblies;
-	for (let key = 0; key < 2; key++) {
-		const middle = 1 + key * 3;
-		const [dx, dy] = drawer.sockets[middle];
-		let connected = false;
-		if (pairs)
-			for (const pair of pairs) {
-				if (pair.left !== key) continue;
-				if (pair.right === key) {
-					connected = true;
-					continue;
-				}
-				for (let side = 0; side < 2; side++) {
-					const [u, v] = drawer.sockets[middle + side * 2 - 1];
-					stamp(c, sheet, center + u, datum, drawer.reject);
-					stamp(c, parts, center + u, datum + v, frames[side ? 2 : 4][step]);
-					stamp(c, joints, center + u, datum + v, tags[side ? pair.right : pair.left]);
-				}
-			}
-		if (connected) {
-			stamp(c, sheet, center + dx, datum, drawer.good);
-			stamp(c, joints, center + dx, datum + dy, coupled[key][step]);
-		} else {
-			if (pairs) stamp(c, sheet, center + dx, datum, drawer.empty);
-			stamp(c, parts, center + dx, datum + dy - 27, ghosts[4]);
-			stamp(c, joints, center + dx, datum + dy - 14, tags[key]);
-			stamp(c, parts, center + dx, datum + dy, ghosts[2]);
+	// Each bank belongs to one tank. The nozzle position always has the same
+	// offset within the bank. A skipped comparison leaves its output well empty.
+	const active = focus?.pair ?? focus?.comparison;
+	for (const option of options) {
+		const [dx, dy] = drawer.sockets[option.well];
+		const x = center + dx,
+			y = datum + dy;
+		const lit = active === option;
+		const finished = !!mark?.assemblies;
+		const pressed = finished ? mark?.assemblies?.includes(option) : focus?.pair === option;
+		if (finished && !pressed) continue;
+		const lamp = pressed ? (option.wanted ? drawer.good : drawer.reject) : lit ? drawer.primary : undefined;
+		if (lamp) stamp(c, sheet, x, datum, lamp);
+		if (pressed && option.wanted) {
+			stamp(c, joints, x, y, coupled[option.left][finished ? step : 5]);
+			if (option.leftBand !== undefined) stamp(c, joints, x, y + 2, bands[option.leftBand]);
+			continue;
 		}
+		if (active && !lit) c.globalAlpha = 0.34;
+		stamp(c, parts, x, y - 26, frames[4][0]);
+		stamp(c, parts, x, y, frames[2][0]);
+		stamp(c, joints, x - 9, y - 29, tags[option.left]);
+		stamp(c, joints, x - 9, y - 3, tags[option.right]);
+		if (option.leftBand !== undefined) stamp(c, joints, x + 8, y - 26, bands[option.leftBand]);
+		if (option.rightBand !== undefined) stamp(c, joints, x + 8, y, bands[option.rightBand]);
+		c.globalAlpha = 1;
 	}
 }

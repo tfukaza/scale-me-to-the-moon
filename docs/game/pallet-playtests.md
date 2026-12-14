@@ -4,6 +4,18 @@
 
 Run `npm run dev -- --host 127.0.0.1 --port 5197 --strictPort` from the study worktree's app directory. Progress in this experiment lasts for the page session. Open a level directly with `?level=3` or use the numbered tabs. Try Finish on the initial arrangement, inspect a missed ticket, then change the floor and rerun. Drag a sorter sign onto a pad or click to flip it.
 
+## The spare nozzle • 14 December
+
+[Play the changed load](http://127.0.0.1:5197/preview/pallet-works?chapter=rocket-kits&goal=3&extra=1) · [All eight configurations](rocket-kits.md#a-spare-that-fits-twice) · [Recording from 35 s](recordings/kits.mp4#t=35) · [Desktop](construction-images/kits-spare.png) · [Enlarged phone](construction-images/kits-spare-phone.png)
+
+**Hypothesis.** A nozzle sharing one mark with each tank should make the player ask which fields distinguish records. Two matching menu labels solved the earlier order. This time a single connector match admits the spare, a stripe match admits it on the other tank, and adding every gauge loses both wanted pairs.
+
+* The teaching reviewer swept all eight combinations. Each one-mark near miss produced two correct pairs and one extra. Only one build shipped exactly the customer's order. An incompatible pair counts as a shipped row, so the trace now distinguishes a key match from a physical fit. A skip explains the gauge that actually excluded the pair.
+* The phone tester found that stepping forward from a mismatch rewound time. The press now compares and acts on one pair before moving on. A fresh 390 × 844 touch test traced the stripe mismatch at 116 ms, stepped to a fit at 158 ms, then returned to the identical 116 ms verdict. Fitting all three gauges skipped both good pairs. Removing Position restored the two engines in 208 ms.
+* The independent art review compared live and paused frames against the original RabbitMQ machine. The first press drew six red crosses for two incompatible pairs. Each pair now has a single well and one signal. The input pieces rise from their racks and two little batch plates show why the ram stopped. A second review found the bed offscreen on short phones. Folding away repeated instructions during the trace kept the pieces and red stop in view at widths 360, 375, 390 and 1280. The enlarged packet fills more of the screen and can push the floor below it. Returning to normal size restores the combined view.
+* The browser checks exercise rewind, the failed and successful transfer, restoring Twin engines, and both blueprint workloads. Desktop and phone each replayed 16,107 samples across the 88 campaign goals with identical results to the earlier study. The eight original Yard puzzles and campaign progression remain separate.
+* All 2,470 tests passed, including the engine and profile boundaries. The sprite atlas matched its bake, the type checker reported no warnings or errors, and the production build succeeded. The 50-second recording has 1,500 frames at 1920 × 1080. At 37 and 43 seconds, watch the spare change tanks. At 49 seconds, both finished units fit in separate wells.
+
 ## Miniature blueprints • 14 December
 
 [Play the fourth goal](http://127.0.0.1:5197/preview/pallet-works?chapter=rocket-kits&goal=4) · [Measurements](rocket-kits.md#a-blueprint-can-contain-another-record) · [24-second comparison](recordings/blueprints.mp4)
@@ -17,7 +29,7 @@ Run `npm run dev -- --host 127.0.0.1 --port 5197 --strictPort` from the study wo
 
 ## Rocket kits • 14 December
 
-[Play the three goals](http://127.0.0.1:5197/preview/pallet-works?chapter=rocket-kits) · [Study and measurements](rocket-kits.md) · [35-second cutaway](recordings/kits.mp4) · [Launch window on desktop](construction-images/kits-launch.png) · [Phone mismatch](construction-images/kits-joint.png) · [Phone match](construction-images/kits-seated.png)
+[Play the first three goals](http://127.0.0.1:5197/preview/pallet-works?chapter=rocket-kits) · [Study and measurements](rocket-kits.md) · [50-second cutaway](recordings/kits.mp4) · [Launch window on desktop](construction-images/kits-launch.png) · [Phone mismatch](construction-images/kits-joint.png) · [Phone match](construction-images/kits-seated.png)
 
 **Hypothesis.** A physical view of one packet could expose the difference between a prepared box, a fresh clone and a bad assembly, even when the request was fast.
 

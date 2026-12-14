@@ -77,9 +77,25 @@ function assembly(m, key, frame, scene, count) {
 	tank(m, mating + 4);
 }
 
+// A replaceable batch plate below each connector. Model both sides at
+// the release camera pitch, sharing the existing joint's optical center.
+function band(m, count) {
+	const up = new T.Vector3(0, 1, 0);
+	const plate = (x, w, h, material, z) => {
+		const mesh = m.box(x, 0, 4 - h / 2, w, 1, h, material);
+		mesh.rotation.set(-tilt, Math.PI / 4, 0, 'YXZ');
+		mesh.position.applyAxisAngle(up, Math.PI / 4);
+		mesh.translateZ(z);
+	};
+	plate(0, 14, 7, nickel, 0);
+	plate(0, 12, 6, dark, 1);
+	for (let i = 0; i < count; i++) plate((2 * i + 1 - count) * 3, 3, 5, lamp(0x72fce1), 2);
+}
+
 export function jointFrame(key, frame) {
 	return releaseFrame(
 		(m, count, _, scene) => {
+			if (frame === -2) return band(m, key + 1);
 			const first = count();
 			if (frame >= 0) assembly(m, key, frame, scene, count);
 			badge(m, key, frame < 0 ? 6 : 13.7);

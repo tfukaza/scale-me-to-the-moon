@@ -1,6 +1,6 @@
 # Rocket kits • seeing the contents of a request
 
-[Play from the start](http://127.0.0.1:5197/preview/pallet-works?chapter=rocket-kits&goal=1) · [Launch window](http://127.0.0.1:5197/preview/pallet-works?chapter=rocket-kits&goal=2) · [Twin engines](http://127.0.0.1:5197/preview/pallet-works?chapter=rocket-kits&goal=3) · [Watch 35 seconds](recordings/kits.mp4)
+[Play from the start](http://127.0.0.1:5197/preview/pallet-works?chapter=rocket-kits&goal=1) · [Launch window](http://127.0.0.1:5197/preview/pallet-works?chapter=rocket-kits&goal=2) · [Twin engines](http://127.0.0.1:5197/preview/pallet-works?chapter=rocket-kits&goal=3) · [The spare nozzle](http://127.0.0.1:5197/preview/pallet-works?chapter=rocket-kits&goal=3&extra=1) · [Watch 50 seconds](recordings/kits.mp4)
 
 ## A blueprint can contain another record
 
@@ -77,12 +77,34 @@ Two tanks arrive in diamond, circle order. Two nozzles arrive in circle, diamond
 
 A constant is shared by every record. It is deliberately different from SQL NULL. The press uses a 40 ms reservation per candidate pair, so sending everything through also takes longer.
 
+### A spare that fits twice
+
+[Play the extra shift](http://127.0.0.1:5197/preview/pallet-works?chapter=rocket-kits&goal=3&extra=1) · [Press and order](construction-images/kits-spare.png) · [Enlarged phone view](construction-images/kits-spare-phone.png) · [Watch the last 15 seconds](recordings/kits.mp4#t=35)
+
+The customer wants a one-stripe diamond engine and a two-stripe circle engine. The extra nozzle has a diamond connector and two mint stripes. **Which tank would take it?** The answer changes with the mark you choose. Fit gauges on Node.js to decide which marks must agree. Removing every gauge lets every pair through.
+
+Run the installed build, open **Trace joint** and look at the bright well. Both parts have blue diamonds. The tank carries one stripe and the nozzle carries two. The press stops with the two halves apart. The join still shipped that row to the customer. A red cross counts that single incompatible row. Step forward and the next nozzle fits the same tank. Step back and the same mismatch returns. Remove the first gauge and try a different one. Can you predict where the red cross will move?
+
+| Gauges | Correct | Unwanted | Delivery | What happened |
+| --- | ---: | ---: | ---: | --- |
+| None | 2 | 4 | 368 ms | Every tank meets all three nozzles. |
+| Position | 0 | 2 | 208 ms | Both positions pick the wrong nozzle. |
+| Connector | 2 | 1 | 248 ms | The first tank also picks the spare. |
+| Stripes | 2 | 1 | 248 ms | The second tank also picks the same spare. |
+| Position and stripes | 0 | 1 | 168 ms | Only the spare gets through. |
+| Position and connector, with or without stripes | 0 | 0 | 128 ms | Neither wanted pair shares a position. |
+| Connector and stripes | 2 | 0 | 208 ms | Both engines seat. The spare stays behind. |
+
+Here the **compound key** is the pair of connector and stripe count. Comparing another field can discard valid rows, even when the answer arrives faster. One tank occupies each bank of three wells. The nozzle number determines the column. A blue mark shows a skipped comparison. Only shipped pairs fill the final case. Every finished engine stays inside one well.
+
+The [press application](../../app/src/lib/pallet/works/join.ts) compares each of six candidates for 2 ms and reserves 40 ms for each admitted pair. The last input arrives at 112 ms. Four more milliseconds carry the reply. Those are workshop costs for illustrating the consequences of output size. A database optimizer can choose a different execution plan. The [tests](../../app/src/lib/pallet/works/__tests__/join.test.ts) reuse the same tuple key for invoices numbered separately by region. Joining on invoice number alone produces five rows. Including the region retains both line items of the right invoice. No deduplication is necessary.
+
 ## What to keep and what to test next
 
-**Keep the visible before and after.** The most useful question for a player is “which of these six parts would change if you removed this cable or filter?” Correctness, service time and write work are independently observable. The recording shows the same box before and after lookup at 8–9 seconds, stale and fresh shared copies at 10–20 seconds and three ways to operate the press at 20–35 seconds.
+**Keep the visible before and after.** The most useful question for a player is “which of these six parts would change if you removed this cable or filter?” Correctness, service time and write work are independently observable. The recording shows the same box before and after lookup at 8–9 seconds, stale and fresh shared copies at 10–20 seconds and three ways to operate the press at 20–35 seconds. At 35–50 seconds the same spare lands in two different wells before it disappears from the shipment.
 
 **Give each operation a second use.** The [tests](../../app/src/lib/pallet/works/__tests__/packages.test.ts) combine local price sheets with a shared sale for two branches, and join invoices with multiple shipments. They also cover older writes, overlapping copies, an unused saved box, renamed menus, repeatable seeds and grading changes. The [store and join](../../app/src/lib/game/resources/package-store.ts) have no artwork, story text or curriculum IDs. The [application](../../app/src/lib/pallet/works/packages.ts) resolves the fitted pieces into typed choices. The existing engine and service lanes own timing. The [case](../../app/src/lib/pallet/works/case.ts) reads snapshots.
 
-**Try a harder join.** The teaching reviewer could solve Twin engines by matching identical labels. A useful following shipment would have both repeated connector shapes and repeated batch stripes. A connector alone and a stripe alone should each admit an extra pair. Let the player physically compare the two stamps and test a compound key. Verify that the wrong candidate remains identifiable in a paused frame.
+**Ask for a prediction before the next run.** A correct final setting alone is weak evidence. There are only eight possible builds. A stronger test asks a new player to identify which tank will take the spare when the active gauge changes, then give the equivalent key for a second dataset.
 
 **Retain separate infrastructure mechanics.** A connector match says nothing about admission, lock ownership, retry identity, or whether a job receipt survived a crash. A small vocabulary for manipulating data can coexist with independent rules for time, contention, permissions and durability. The pilots use fixed six-part orders, two connector types, a single press and one representative clone action per response. The case shows every returned slot. The store and queue still transport compact cartons. These boards test a direction for the [88-goal study](works.md). The other goals retain their existing presentations. Independent agent playtests establish solvability and expose friction. Human transfer and long-term enjoyment remain open questions.

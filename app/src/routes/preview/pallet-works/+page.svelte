@@ -111,14 +111,21 @@
 	const editSteps = $derived(receipt.marks.flatMap((m, i) => (m.models?.edit ? [i] : [])));
 	const nextStep = $derived(editSteps.find((i) => i > at));
 	const prevStep = $derived(editSteps.findLast((i) => i < at));
+	const pairing = $derived(play.steps.length > 0 && (running || time > 0) && !end);
+	const joint = $derived(stamp?.pair ?? stamp?.comparison);
+	const pairStep = $derived(joint ? play.comparisons.indexOf(joint) : -1);
+	const previousPair = $derived(joint ? play.steps[pairStep - 1] : delivery ? play.steps.at(-1) : undefined);
+	const nextPair = $derived(play.steps[pairStep + 1]);
 	const description = $derived(
-		editing
+		joint
 			? stamp?.text
-			: viewingRows
-				? (delivery?.models ?? play.preview?.models)?.description
-				: saved && delivery?.stored
-					? delivery.stored.text
-					: delivery?.text,
+			: editing
+				? stamp?.text
+				: viewingRows
+					? (delivery?.models ?? play.preview?.models)?.description
+					: saved && delivery?.stored
+						? delivery.stored.text
+						: delivery?.text,
 	);
 	const earlier = $derived(replies.findLast((i) => i < (displayed ?? -1)));
 	const later = $derived(replies.find((i) => i > at));
@@ -178,7 +185,13 @@
 		benchmark = previous = undefined;
 		history = [];
 		undoCount = 0;
-		install(new Playback(s, memory.get(s.key) ?? (s.bonus && base === shift ? play.pins : s.card.start)));
+		install(
+			new Playback(
+				s,
+				memory.get(s.key) ??
+					(s.bonus && base === shift && s.card.sockets.length === play.pins.length ? play.pins : s.card.start),
+			),
+		);
 		resize();
 		replaceState('/preview/pallet-works' + urlFor(s), page.state);
 	}
@@ -229,7 +242,13 @@
 			return;
 		}
 		seek(receipt.marks[i].at, i);
-		if ((receipt.marks[i].slip || receipt.marks[i].models?.edit) && (floor.b.compact || card.cargo)) {
+		if (
+			(receipt.marks[i].slip ||
+				receipt.marks[i].comparison ||
+				receipt.marks[i].pair ||
+				receipt.marks[i].models?.edit) &&
+			(floor.b.compact || card.cargo)
+		) {
 			selected = slot = -1;
 			showPacket();
 		}
@@ -426,6 +445,7 @@
 		class="brief"
 		class:watch={!!card.cargo && running}
 		class:withCase={!!card.cargo}
+		class:pairing
 		class:magnify
 		bind:this={brief}
 	>
@@ -454,19 +474,27 @@
 						aria-label={running ? 'Pause packet' : end ? 'Replay packet' : 'Run packet'}
 						>{running ? 'Pause' : end ? 'Replay' : time ? 'Resume' : '▶ Run'}</button
 					>
-					<button disabled={earlier === undefined} aria-label="Previous box" onclick={() => jump(earlier!)}
-						>‹</button
+					<button
+						disabled={(previousPair ?? earlier) === undefined}
+						aria-label={play.steps.length ? 'Previous pair' : 'Previous box'}
+						onclick={() => jump((previousPair ?? earlier)!)}>‹</button
 					>
 					<button onclick={zoomPacket}
-						>{editing
-							? 'Edit · ' + timestamp(time)
-							: displayed === undefined
-								? 'Blueprint'
-								: (viewingRows ? 'Rows · ' : saved ? 'Saved · ' : 'Box · ') +
-									timestamp(receipt.marks[displayed].at)}
+						>{joint
+							? 'Pair ' + (pairStep + 1) + ' / ' + play.steps.length
+							: editing
+								? 'Edit · ' + timestamp(time)
+								: displayed === undefined
+									? 'Blueprint'
+									: (viewingRows ? 'Rows · ' : saved ? 'Saved · ' : 'Box · ') +
+										timestamp(receipt.marks[displayed].at)}
 						{magnify ? '−' : '+'}</button
 					>
-					<button disabled={later === undefined} aria-label="Next box" onclick={() => jump(later!)}>›</button>
+					<button
+						disabled={(delivery ? later : (nextPair ?? later)) === undefined}
+						aria-label={nextPair !== undefined && !delivery ? 'Next pair' : 'Next box'}
+						onclick={() => jump(delivery ? later! : (nextPair ?? later)!)}>›</button
+					>
 					{#if end}<button onclick={() => document.querySelector('.result')?.scrollIntoView({ block: 'center' })}
 							>Results</button
 						>{:else}
@@ -487,13 +515,32 @@
 						)}
 					</p>{:else}<p>{card.brief}</p>{/if}
 				{#if description}
-					<strong class:stepNote={editing}>{description}</strong>
+					<strong class:stepNote={editing || !!joint}>{description}</strong>
+				{:else if pairing}
+					<strong class="stepNote">{stamp?.text ?? 'Reading the order'}</strong>
 				{:else if card.cargo === 'parts'}
 					<small>Open RabbitMQ or Node.js to choose which parts to copy.</small>
 				{:else}
-					<small>Set the two matching keys on Node.js. Red trays hold incompatible parts.</small>
+					<small>Each well tests one tank and nozzle. Step through them with the arrows.</small>
 				{/if}
-				{#if editing}
+				{#if play.steps.length}
+					<div class="row comparison">
+						<button onclick={() => focus(1)}>Fit marks</button>
+						{#if delivery && play.problem >= 0}<button
+								aria-label="Inspect joint"
+								onclick={() => jump(play.problem)}>Trace joint</button
+							>{/if}
+						{#if delivery}<button onclick={() => jump(play.steps[0])}>Compare pairs</button>
+						{:else}<button onclick={() => jump(replies[0])}>Delivery</button>{/if}
+					</div>
+					<small
+						>{delivery
+							? 'One light per attempted pair. A red cross means the two parts do not fit.'
+							: card.sockets[0].toggles
+								? 'Check the shape and the mint stripes. Each bank of three uses one tank.'
+								: 'Each bank uses one tank. The nozzle changes from left to right.'}</small
+					>
+				{:else if editing}
 					<div class="row comparison">
 						<button disabled={prevStep === undefined} onclick={() => jump(prevStep!)}>Previous step</button>
 						{#if nextStep !== undefined}<button onclick={() => jump(nextStep!)}>Next step</button>{:else}<button
@@ -632,7 +679,19 @@
 							Drag between here and {card.pads[socket.jack].name} to toggle fiber, or tap a part.{/if}
 					</p>
 					<div class="choices" class:sieve={!!socket.symbols}>
-						{#if socket.symbols}
+						{#if socket.toggles}
+							{#each socket.toggles as label, i}
+								{@const attached = (play.pins[slot] & (1 << i)) !== 0}
+								<button
+									aria-label={label}
+									class:chosen={attached}
+									aria-pressed={attached}
+									onclick={() => fit(play.pins[slot] ^ (1 << i))}
+								>
+									<i style={choiceStyle(i + 1)}></i>{attached ? '✓ ' : ''}{label}
+								</button>
+							{/each}
+						{:else if socket.symbols}
 							{#each socket.symbols as symbol, i}
 								{@const included = (play.pins[slot] & (1 << i)) !== 0}
 								<button
@@ -717,7 +776,7 @@
 							? 'Trace edit'
 							: incident?.models
 								? 'Trace reply'
-								: incident?.assemblies
+								: incident?.assemblies || incident?.pair || incident?.comparison
 									? 'Trace joint'
 									: incident?.slip
 										? incident.slip.complete
@@ -1226,6 +1285,15 @@
 	@media (max-width: 740px) {
 		.brief.withCase {
 			justify-content: center;
+		}
+		/* Make room for the ram and both input racks below the current pair. */
+		.pairing .order > p,
+		.pairing .order > small {
+			display: none;
+		}
+		.pairing .order {
+			gap: 4px;
+			font-size: 13px;
 		}
 		.withCase .cutaway {
 			width: 100%;

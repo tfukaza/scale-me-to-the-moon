@@ -135,6 +135,7 @@ try {
 		if (kits) {
 			const launch = experiments[1],
 				twin = experiments[2],
+				spare = extras.get(twin),
 				surge = extras.get(launch);
 			const orange = experiments[3],
 				engine = extras.get(orange);
@@ -242,6 +243,33 @@ try {
 								'Twin engines   /   Match connectors',
 								'Two compatible engines arrive despite reversed input order.',
 							],
+							[
+								spare,
+								[2],
+								false,
+								0,
+								285,
+								'The spare nozzle   /   Connector alone',
+								'Diamond connectors agree. The batch stripes differ.',
+							],
+							[
+								spare,
+								[4],
+								false,
+								0,
+								285,
+								'The spare nozzle   /   Stripes alone',
+								'The same spare now meets the wrong tank.',
+							],
+							[
+								spare,
+								[6],
+								true,
+								0,
+								245,
+								'The spare nozzle   /   Compound key',
+								'Two gauges keep both engines and leave the spare nozzle behind.',
+							],
 						]
 			).map(([shift, pins, expected, start, end, title, note]) => {
 				const play = new Playback(shift, pins);
@@ -254,19 +282,28 @@ try {
 					[770, 415],
 					[772, 186],
 				].map(([x, y]) => ({ x, y }));
-				const joint = shift === twin;
+				const joint = shift === twin || shift === spare;
 				if (joint || models) coords.splice(2, 4, { x: 769, y: 166 }, { x: 800, y: 395 });
 				const scene = document.createElement('canvas');
 				const render = printFloor(scene, board(960, 530), coords, art, play);
 				const box = document.createElement('canvas');
 				box.width = 320;
 				box.height = 108;
-				const upstream = models ? 3 : joint ? 2 : shift === launch ? 2 : 5;
+				const upstream = models || shift === spare ? 3 : joint ? 2 : shift === launch ? 2 : 5;
 				return { play, scene, coords, render, box, upstream, start, end, title, note };
 			});
 			window.capture = (index, f) => {
 				const { play, scene, coords, render, box, upstream, start, end, title, note } = scenes[index];
-				const time = Math.round(start + Math.min(1, f / (!models && index === 1 ? 0.53 : 0.81)) * (end - start));
+				// Hold the first incompatible pair briefly after the ram recoils.
+				const reject = play.receipt.marks[play.problem];
+				const hold = reject?.pair ? reject.at + 33 : undefined;
+				const speed = !models && index === 1 ? 0.53 : 0.81;
+				let t = f / speed;
+				if (hold !== undefined) {
+					const stop = (hold - start) / (end - start);
+					t = t < stop * 0.74 ? t / 0.74 : Math.max(stop, (t - 0.26) / 0.74);
+				}
+				const time = Math.round(start + Math.min(1, t) * (end - start));
 				play.seek(time);
 				render(time, false);
 				const saved = models
@@ -285,21 +322,23 @@ try {
 				}
 				c.drawImage(box, 4, 288, 640, 216);
 				const m = play.stations[0].last;
-				const state = models
-					? play.edit
-						? 'Writing'
+				const state = play.currentPair?.pair
+					? 'At the press'
+					: models
+						? play.edit
+							? 'Writing'
+							: saved
+								? 'Blueprint rows'
+								: 'Delivery'
 						: saved
-							? 'Blueprint rows'
-							: 'Delivery'
-					: saved
-						? 'Saved box'
-						: m?.slip
-							? m.slip.complete
-								? m.slip.late
-									? 'Late'
-									: 'Complete'
-								: 'Check contents'
-							: 'Blueprint';
+							? 'Saved box'
+							: m?.slip
+								? m.slip.complete
+									? m.slip.late
+										? 'Late'
+										: 'Complete'
+									: 'Check contents'
+								: 'Blueprint';
 				text(state, 664, 336, 18, !m?.slip ? '#9fcfef' : m.slip.complete ? '#a3ecce' : '#ff9986');
 				if (models) {
 					const details = (
@@ -309,6 +348,9 @@ try {
 				} else if (m?.slip) {
 					const details = (saved ? m.stored.text : m.text).split(' · ');
 					for (const [i, label] of details.slice(0, 6).entries()) text(label, 664, 365 + i * 24, 13, '#e2ecf3');
+				} else if (play.currentPair?.pair) {
+					for (const [i, label] of play.currentPair.text.split(' · ').entries())
+						text(label, 664, 365 + i * 24, 13, '#e2ecf3');
 				} else text('Waiting for a reply', 664, 373, 13, '#e2ecf3');
 				text(
 					!models && saved

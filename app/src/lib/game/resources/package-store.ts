@@ -65,3 +65,9 @@ export function pairBy<L, R, K>(
 	}
 	return pairs;
 }
+
+/** Fixed numeric or text columns form a typed equality key. An empty key is
+ * the same constant for every input. Include the column kind in unrelated domains. */
+export function keyOf<T>(columns: readonly (keyof T)[]) {
+	return (row: T) => JSON.stringify(columns.map((field) => row[field]));
+}

@@ -1,5 +1,6 @@
 import { frames as pieces, ghosts } from './parts.json';
-import { coupled, tags } from './joints.json';
+import type { Joint } from '../../game/packet-mark';
+import { coupled, tags, bands } from './joints.json';
 import { stamp } from '../cargo';
 import type { Mark } from './types';
 import { frames, sockets } from './returns.json';
@@ -34,7 +35,19 @@ export function receive(
 export const partArt = '/machines/pallet-parts.png';
 export const jointArt = '/machines/pallet-joints.png';
 const six = [0, 1, 4, 5, 8, 9];
-const four = [1, 4, 5, 8];
+const rack = [
+	[-26, 3],
+	[0, -10],
+	[26, 3],
+];
+const output = [
+	[-25, -12],
+	[0, -20],
+	[25, -12],
+	[-25, 11],
+	[0, 18],
+	[25, 11],
+];
 /** Blueprint wells belong to the customer. Only matched replies fill a well. */
 export function cargoDeck(
 	c: CanvasRenderingContext2D,
@@ -51,14 +64,19 @@ export function cargoDeck(
 	stamp(c, sheet, x, top, frames[0][0]);
 	if (assembly) {
 		const outputs = m?.assemblies;
-		const slots = outputs && outputs.length > 2 ? four : [5, 8];
-		for (const [index, slot] of slots.entries()) {
-			const [dx, dy] = sockets[slot];
-			const pair = outputs?.[index];
-			if (pair && pair.left === pair.right) stamp(c, joints, x + dx, top + dy, coupled[pair.left][phase]);
-			else if (outputs) stamp(c, sheet, x + dx, top + dy, frames[4][phase]);
-			else stamp(c, joints, x + dx, top + dy, tags[index]);
-		}
+		if (!outputs) {
+			for (const [index, slot] of [5, 8].entries()) {
+				const [dx, dy] = sockets[slot];
+				stamp(c, joints, x + dx, top + dy, tags[index]);
+			}
+		} else
+			for (const pair of outputs) {
+				const [dx, dy] = output[pair.well];
+				if (pair.wanted) {
+					stamp(c, joints, x + dx, top + dy, coupled[pair.left][phase]);
+					if (pair.leftBand !== undefined) stamp(c, joints, x + dx, top + dy + 2, bands[pair.leftBand]);
+				} else stamp(c, sheet, x + dx, top + dy, frames[4][phase]);
+			}
 		return;
 	}
 	for (let i = 0; i < six.length; i++) {
@@ -79,14 +97,17 @@ export function ingredientRack(
 	rows: readonly Mark[],
 	active: Mark | undefined,
 	phase: number,
+	focus: Joint | undefined,
+	tanks: boolean,
 ) {
 	const top = y - 58;
 	stamp(c, sheet, x, top, frames[0][0]);
 	for (let k = 0; k < rows.length; k++) {
 		const m = rows[k];
-		const [dx, dy] = sockets[k === 0 ? 5 : 8];
-		const pose = m === active ? phase : 0;
+		const [dx, dy] = rows.length === 3 ? rack[k] : sockets[k === 0 ? 5 : 8];
+		const pose = focus && (tanks ? focus.tank : focus.nozzle) === k ? 5 : m === active ? phase : 0;
 		stamp(c, parts, x + dx, top + dy, pieces[m.component!][pose]);
 		stamp(c, joints, x + dx, top + dy - 5 - pose, tags[m.connector!]);
+		if (m.band !== undefined) stamp(c, joints, x + dx, top + dy + 4 - pose, bands[m.band]);
 	}
 }

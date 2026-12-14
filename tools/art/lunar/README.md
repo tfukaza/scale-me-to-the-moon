@@ -128,3 +128,6 @@ Use the study worktree. These tools use the Playwright installation in this dire
 - `node record-works.mjs --proof` writes one still per segment to the system temporary directory. Omit the flag to regenerate [the reel](../../../docs/game/recordings/works.mp4) using ffmpeg. The six segments use the regular floor renderer and measured receipts on a fixed review deck. The time window and playback speed change between segments.
 - `node bake-return.mjs --verify` checks the replacement crane deck, three carton finishes, missing stops, late dial and all the projected mount offsets.
 - `node record-works.mjs --returns` renders the [18-second paired dock recording](../../../docs/game/recordings/returns.mp4) on matched timelines. Add `--proof` for stills only.
+- `node bake-joints.mjs --verify` checks the six coupling poses, connector badges and batch plates against the native atlas and registration offsets.
+- `node record-works.mjs --kits` renders [ten five-second shots](../../../docs/game/recordings/kits.mp4) including prepacked stock, stale copies, the two-key press and the spare nozzle. The recording pauses briefly on an incompatible pair.
+- `node record-works.mjs --models` records [the four blueprint comparisons](../../../docs/game/recordings/blueprints.mp4). Add `--proof` to either command for stills.

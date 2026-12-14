@@ -178,13 +178,18 @@ export function printFloor(canvas: HTMLCanvasElement, b: Board, coords: Point[],
 		lines.set(i * 10 + j, cable);
 	}
 	const dockBays = coords.map(({ x, y }) => [dockSlot(x, y, 0), dockSlot(x, y, 1)]);
-	const plugs = play.pinsByPad.map((sockets, i) =>
-		sockets.map((socket, j) => ({
-			x: coords[i].x + Math.round(34 + (11 * (sockets.length - 1)) / 2) - j * 11,
-			y: coords[i].y + Math.round(23 - (6 * (sockets.length - 1)) / 2) + j * 6,
-			sheet: parts[play.pins[socket] % parts.length],
-		})),
-	);
+	const plugs = play.pinsByPad.map((sockets, i) => {
+		const modules = sockets.flatMap((socket) => {
+			const keys = shift.card.sockets[socket].toggles;
+			if (!keys) return [play.pins[socket] % parts.length];
+			return keys.flatMap((_, key) => (play.pins[socket] & (1 << key) ? [key + 1] : []));
+		});
+		return modules.map((piece, j) => ({
+			x: coords[i].x + Math.round(34 + (11 * (modules.length - 1)) / 2) - j * 11,
+			y: coords[i].y + Math.round(23 - (6 * (modules.length - 1)) / 2) + j * 6,
+			sheet: parts[piece],
+		}));
+	});
 	function film(name: string, x: number, y: number, t: number, work: boolean, alarm: boolean) {
 		const img = all[name],
 			width = img.width / 6,
@@ -312,8 +317,8 @@ export function printFloor(canvas: HTMLCanvasElement, b: Board, coords: Point[],
 									jointSheet,
 									x,
 									y,
-									m?.pair ?? s.last?.pair,
-									m?.pair ? phase : s.last?.pair ? 5 : -1,
+									m?.pair ?? m?.comparison ?? s.last?.pair,
+									m?.comparison ? 0 : play.chosen?.pair ? 5 : m?.pair ? phase : s.last?.pair ? 5 : -1,
 								);
 							else if (inUse?.tier && inUse.tier > 1)
 								film('nodejs-' + Math.min(4, inUse.tier), x, y, t, active, failed);
@@ -344,7 +349,20 @@ export function printFloor(canvas: HTMLCanvasElement, b: Board, coords: Point[],
 										true,
 										phase,
 									);
-								else ingredientRack(c, all[returnArt], partSheet, jointSheet, x, y, ingredients[i], m, phase);
+								else
+									ingredientRack(
+										c,
+										all[returnArt],
+										partSheet,
+										jointSheet,
+										x,
+										y,
+										ingredients[i],
+										m,
+										phase,
+										play.currentPair?.pair ?? play.currentPair?.comparison,
+										i === 2,
+									);
 								break;
 							}
 							vault(
@@ -426,7 +444,8 @@ export function examine(
 			x,
 			y,
 			reply,
-			play.shift.card.cargo === 'assemblies',
+			play.comparisons,
+			play.currentPair,
 			still || !reply || saved || play.chosen?.slip ? 5 : Math.floor(((now - reply.at) * 10) / play.span),
 			saved,
 		);

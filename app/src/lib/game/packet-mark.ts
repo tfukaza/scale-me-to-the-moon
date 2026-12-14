@@ -12,7 +12,21 @@ export interface ModelTray {
 	readonly edit?: 'master' | 'copy' | 'index' | 'commit';
 	readonly socket?: number;
 }
+export interface Joint {
+	readonly left: number;
+	readonly right: number;
+	readonly leftBand?: number;
+	readonly rightBand?: number;
+	readonly tank: number;
+	readonly nozzle: number;
+	readonly well: number;
+	readonly matches: boolean;
+	readonly wanted: boolean;
+	readonly details: string;
+}
 export interface Mark {
+	band?: number;
+	comparison?: Joint;
 	models?: ModelTray;
 	component?: number;
 	/** Slots with a physical item that failed the revision check. */
@@ -20,8 +34,8 @@ export interface Mark {
 	/** Contents of this customer's saved box before serving this exact request. */
 	stored?: { slip: PackingSlip; stale: readonly number[]; text: string };
 	connector?: number;
-	pair?: { left: number; right: number };
-	assemblies?: readonly { left: number; right: number }[];
+	pair?: Joint;
+	assemblies?: readonly Joint[];
 	/** A returned page can be incomplete or late even though it reached the dock. */
 	slip?: PackingSlip;
 	wipe?: boolean;
