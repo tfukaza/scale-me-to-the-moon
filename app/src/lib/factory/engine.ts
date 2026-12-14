@@ -5,7 +5,8 @@ import type { WebEvent, Hop, BufferedWrite } from './request-path';
 import type { Capacity, CacheMeter, MachineState, WriteBuffer, WriteReceipt } from '../game/engine/kernel';
 import { Faults, type SiteOutage } from '../game/engine/faults';
 import { Stations } from '../game/engine/stations';
-import { webStation } from '../game/stations';
+import { stationsFor, webStation } from './web-application';
+import type { Application } from '../game/stations/app';
 import { RequestLinks } from './request-links';
 import { MediaJobs } from './media-jobs';
 import { ViewCounts } from './view-counts';
@@ -32,6 +33,7 @@ type Scheduled = WebEvent
 interface SecondPlan { count: number; offset: number; event: Incident | null }
 
 export interface FactoryWorkload {
+	readonly operations?: Application;
 	readsPerSecond: () => number;
 	hot: number;
 	authorEvery?: number;
@@ -950,7 +952,7 @@ export class Factory {
 			writeBuffer: id => this.writeBuffer(id),
 			invalidated: (_, at) => { if (this.surges.peak(at / 1000)) this.surges.counts.invalidations++; },
 			lost: (cache, writes) => this.loseWrites(cache, writes),
-		}), webStation);
+		}), this.workload?.operations ? stationsFor(this.workload.operations) : webStation);
 	}
 	private closeSecond(sec: number, { count, offset, event }: SecondPlan) {
 		this.recordDatabasePeak(sec);

@@ -1,30 +1,37 @@
-/** The producer supplies a business key independently of each delivery ID. */
-export function deliveryGroup(policy: string, order: number, task: number) {
-	return policy === 'Order ID' ? order : policy === 'One group' ? 0 : task;
+/** Select the scope that must run in order. A request key permits independent work. */
+export function groupKey<T>(scope: 'global' | 'record' | 'request', record: T, request: T, global: T) {
+	return scope === 'record' ? record : scope === 'global' ? global : request;
 }
 
-export interface Confirmation {
-	at: number;
-	key: number;
-	field: 'Payment' | 'Stock';
+/** Each destination owns its committed keys. A redelivery can reuse an existing result. */
+export function recordEffect<T>(records: Map<string, Set<T>>, store: string, key: T, reuse: boolean) {
+	let keys = records.get(store);
+	if (!keys) { keys = new Set<T>(); records.set(store, keys); }
+	if (keys.has(key)) return reuse ? 'reused' : 'duplicate';
+	keys.add(key);
+	return 'committed';
 }
 
-/** Single coordinator. A transaction records one fact and claims the release together.
- * A persistent instance represents rows owned by the connected store for this run. */
 export class ConfirmationJoin {
-	private readonly records = new Map<number, number>();
-	constructor(readonly persistent: boolean) {}
+	private readonly records = new Map<number, Set<string>>();
+	private readonly required: Set<string>;
+	constructor(readonly persistent: boolean, fields: readonly string[]) {
+		this.required = new Set(fields);
+		if (!this.required.size) throw new RangeError('Missing prerequisites');
+	}
 	restart() {
 		if (!this.persistent) this.records.clear();
 	}
-	has(key: number, field: Confirmation['field']) {
-		return Boolean((this.records.get(key) ?? 0) & (field === 'Payment' ? 1 : 2));
+	has(key: number, field: string) {
+		return this.records.get(key)?.has(field) ?? false;
 	}
-	commit({ key, field }: Confirmation) {
-		const prior = this.records.get(key) ?? 0;
-		const next = prior | (field === 'Payment' ? 1 : 2);
-		this.records.set(key, next);
-		return next === 3 && prior !== 3;
+	commit({ key, field }: { key: number; field: string; at?: number }) {
+		if (!this.required.has(field)) return false;
+		let facts = this.records.get(key);
+		if (!facts) this.records.set(key, facts = new Set());
+		if (facts.has(field)) return false;
+		facts.add(field);
+		return facts.size === this.required.size;
 	}
 }
 

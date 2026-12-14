@@ -300,7 +300,7 @@
 							: 'Collects logs for Pods on the same host.'}
 			</p>
 			{@render count('Units per Pod', w, 'units', w.units, 1, 140)}
-			{#if !profile && w.image === 'ffmpeg' && !w.standalone}
+			{#if can('controller') && w.image === 'ffmpeg' && !w.standalone}
 				{@render choice('Controller', w, 'controller', w.controller, ['Deployment', 'Job', 'CronJob'])}
 			{/if}
 			{#if w.controller === 'Deployment' && !w.standalone}
@@ -381,7 +381,7 @@
 					0,
 					100,
 				)}{/if}
-			{#if !profile}{#if w.image !== 'otel'}
+			{#if can('remove')}{#if can('service') && w.image !== 'otel'}
 					<details open={!!w.calls || groups.length > 1}>
 						<summary>Service &amp; traffic</summary>
 						<label
@@ -391,7 +391,7 @@
 								onchange={(e) => set(w, 'service', e.currentTarget.value.trim() || w.service)}
 							/></label
 						>
-						{#if w.image === 'nodejs'}
+						{#if can('calls') && w.image === 'nodejs'}
 							{@render count('Traffic weight', w, 'weight', w.weight, 0, 100)}
 							<label
 								>Calls<input

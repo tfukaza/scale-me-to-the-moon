@@ -1,5 +1,33 @@
 # Campaign playtest report
 
+## Junior and Senior construction review
+
+The regression suite in `campaign-construction.test.ts` builds seven Junior boards from Public fiber using the inspector defaults. Growing pains exercises the running cluster in the live migration suite. A second set of tests builds each Senior cluster once and reuses it through every goal. The preceding design misses the next set of promises in each of the seven infrastructure trials.
+
+| Campaign | Experiment and measured consequence |
+| --- | --- |
+| Upload intake | With a working status store and 500 ms polling, one worker completed five of eight previews by the deadline. A second slot cleared the batch. |
+| Lost acknowledgement | Carry commit acknowledgements and receipts into shard recovery. Immediate retries can exhaust the delivery limit before the shard returns. |
+| Auction Night | Compare replies at the closing bell against the saved winner. A read path must limit database reads without serving stale prices. |
+| The second rush and The hosting bill | A working path on the original fleet misses the first promotion or exceeds the payroll budget. One payroll policy costs 1,994.43 cr over 90 days including services. |
+| Live sports | With one plan for both forecasts, the reference path peaks at 16 queued host-hours. The overtime forecast costs 1,463 cr. Removing the queue loses work during encoder pauses. |
+| Rendering platform | During the two-studio wave, three paused hours leave 36 host-hours waiting. The reference plan publishes 99.68% on time. |
+| Release day | The initial deployment can roll safely but cannot expose only the intended share of trial visitors to v2. |
+| The second region | Public failover alone cannot deliver the edition across a private link. |
+| The overnight render farm | Keeping the masters on schedule leaves additional export and logging demand to place. |
+
+Browser spot checks covered Upload intake, Release day and Live sports at desktop and phone widths. The full solution runs use the simulation and inspector APIs.
+
+## Earlier architecture puzzle review
+
+The [44-scenario review](puzzle-review.md) links each script to the decision it exercises. Twenty scenarios form nine numbered series. IDs, difficulty order and progress keys are unchanged.
+
+- The marketplace now lets players route account history separately from choosing a database key and ordering. The PostgreSQL product layout with Cassandra and Neo4j passed at $32/hr. An event key failed the same workload. A user-keyed DynamoDB layout also passed. Moving products to MongoDB required shifting work back to PostgreSQL to keep the lease within budget.
+- Auction Night grouped by bidder fails because one bidder can act on several lots while other bidders act on the same lot. Grouping by auction ID used 23 checks in the first goal. Keeping the grouping while omitting the closing predicate failed the second.
+- Index updates now tries a longer Kafka history before asking players to recover a missed position. Retention alone left the index behind. Replaying from a saved position recovered the change.
+- Browser coverage included all 72 standard workshop goals with prepared installations and the graded demand. The restart experiment needed its graded variant and cache eviction needed a longer navigation wait. Both passed on retry. At 390 and 1250 px the two desks showed all cards without horizontal title overflow. The marketplace and the opening goals of Auction Night and Index updates passed after editing through the inspector and reloading at both widths.
+- The first server, two live runs, eight infrastructure goals and five calendar goals opened at both widths. These were layout checks. The automated simulation suites cover the underlying mechanics. This pass did not manually play every wiring gesture, hint or live deadline.
+
 ## Campaign balance
 
 The current desk has five New Grad Campaigns and ten Junior Campaigns, including two calendars. These 26 goals exclude hidden chapters, Tutorials and standalone fixtures. The sections below this review describe earlier builds.
@@ -23,7 +51,7 @@ The [sequential test](../../app/src/lib/campaign/__tests__/campaign-balance.test
 | growing-pains | Retain live routing, transfer pressure and cutover decisions. The virtual-node run moved 216 records with 99.85% on time and no wrong redirects or lost edits. Missing the deadline returned the starter. |
 | viral-link | Keep both opening wins. Four buckets and faster storage each solved the first bottleneck. Neither carried the hot code alone. Expanded disks also exceeded the later budget. |
 | marketplace | Keep the five linked choices. Book-only columns failed. Multiple product layouts can fit the query mix. The reference layout met 100% of requests in time for $32/hr. |
-| celebrity | Read-time assembly worked overnight but served only 25% of the morning visits in time. Preparing local lists took 330 ms with one slot and 170 ms with two. The new 250 ms deadline makes parallel delivery matter. |
+| celebrity | Read-time assembly worked overnight but served only 25% of the morning visits in time. Stopping delivery alone left IDs missing. Local deliveries finished in 330 ms against a 500 ms deadline without worker tuning. |
 | second-rush | Limit the planner to six capacity and timing controls. Scheduling five extra hosts seven hours early and keeping them through the lull cost 520.67 credits. A six-day schedule with immediate idle release cost 480.67. Early release after the shorter schedule missed service. |
 | hosting-bill | Limit the planner to six capacity and contract controls. Three covered equivalents for 90 days cost 2,040 credits at the starting idle delay. Immediate release reduced this to 1,960 against a 2,000 credit cap. |
 
@@ -62,7 +90,7 @@ The sequential test starts with one board per scenario, measures the previous de
 | The reading list | On the quiet workload, assembling each list took eight lookups and zero background writes. The longest visit took 98 ms. |
 | Breaking news | Confirmation after a remote update took 354 ms. One isolated edit was declined. Recovery took 600 ms with no lost confirmations. |
 | The viral link | Four buckets and a half-second cache lifetime kept 98.125% of redirects correct and on time. 96 stale redirects still counted against that percentage. |
-| The celebrity problem | With a cutoff of 32 followers, two local posts required 32 writes. Two lookups per visit kept the slowest visit at 178 ms. |
+| The celebrity problem | Desktop guided and narrow independent runs passed both goals. Preparing local posts and querying Kit cost 32 writes and 96 database lookups, with a 178 ms maximum. Redis with invalidation used 64 lookups, 188 ms on cold bursts and 108 ms on warm bursts. Leaving old copies hid the landing. Confirmed direct entry with a migrated save and restart from the first goal. |
 
 ## New Grad story and recap review
 
@@ -627,3 +655,16 @@ The first unclear step was **Look around**. The guided path skips the standard b
 Chrome checks opened each workload directly, advanced to its example, skipped the story, reloaded the saved attempt and opened the lesson link. The 17 comparison tables fit a 390 px viewport. The scorecard test verifies that an older attempt retains its original metric IDs and pass status when displayed with the revised labels.
 
 Technical references include [node-postgres pool configuration](https://node-postgres.com/apis/pool), [PgBouncer pooling modes](https://www.pgbouncer.org/config.html), [SQLite concurrency](https://www.sqlite.org/whentouse.html), [Cloudflare cache revalidation](https://developers.cloudflare.com/cache/concepts/revalidation/), [RabbitMQ ordering](https://www.rabbitmq.com/docs/queues#message-ordering), [Celery task acknowledgements](https://docs.celeryq.dev/en/stable/userguide/tasks.html), [OWASP authorization guidance](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html), [NGINX load balancing](https://nginx.org/en/docs/http/load_balancing.html), [Node.js worker threads](https://nodejs.org/api/worker_threads.html) and [percentiles in Prometheus](https://prometheus.io/docs/practices/histograms/).
+
+## Staff AI interviews
+
+Use the Staff desk or open each chapter at `/workshops/staff/<chapter>`. New players entering a later goal start with the preceding reference design. The following results are from the installed missions with seed 7143. The golden tests also exercise seed 4919.
+
+| Chapter | Opening evidence | Incident evidence |
+| --- | --- | --- |
+| agent-platform · teams and status | The starter saves no results. Two slots on one or two workers with shared context finish 12 runs for 4,800 tokens. | Acknowledging on completion takes up to 1,472 ms. An asynchronous design returns IDs within 110 ms and uses 129 status reads. |
+| agent-platform · surge and recovery | The previous design takes 1,558 ms for support. Separate lanes and added capacity cut that to 418 ms. | Early handoff loses two runs. Retrying from memory repeats five checks. The durable design resumes within 500 ms and completes all 15 runs. |
+| knowledge-assistant | Source scans take 960 ms at p95. The reference takes 380 ms and uses 1,600 tokens. | A missed edit and revoked access produce two stale citations and two disclosures. Updating the cache alone leaves the index behind. |
+| llm-serving | Chat first token p95 falls from 2,087 to 754 ms. | One lost slot raises the opening design to 7,783 ms. Separate lanes reach 694 ms. Letting spare archive capacity serve chat also passes. |
+
+Browser checks covered Staff listing, guided opening and skip, direct incident entry, measurement, request traces and optional answers. A phone viewport at 1.25 device pixel ratio was resized during measurement. Full solutions, disconnected boards, replay consistency and alternate designs were checked in Vitest. End-to-end manual cable placement and progression through every saved board were not covered.

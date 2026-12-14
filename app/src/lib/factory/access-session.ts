@@ -1,6 +1,6 @@
 import { Engine } from '../game/engine/engine';
 import { messageHopMs } from '../game/traffic';
-import { evaluateAccess, type AccessDecision } from '../game/resources/policy';
+import { evaluateAccess, type AccessDecision } from './access-rules';
 import type { AccessRequest, AccessScenario, AccessSettings } from './access-scenarios';
 import { CustomerMonitor } from './monitor';
 

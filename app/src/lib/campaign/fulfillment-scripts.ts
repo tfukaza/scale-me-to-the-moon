@@ -23,7 +23,7 @@ function tutorial(opening: StoryPage[], objectives: ScriptedObjective[], debrief
 }
 
 const chain = [
-	page('The last backpack', 'You’re the backend engineer at Comet Parcel. A hiking shop has hired your team to handle its orders. The pickup van is due any minute.',
+	page('The last backpack', 'You helped Comet Parcel schedule scans. Now the depot needs to know which parcels are ready to scan. A hiking shop has hired your team to handle its orders. The pickup van is due any minute.',
 		'Lina wants the last blue backpack for a weekend hike. A second shopper has just ordered the same bag. Only one can get it.'),
 	page('Who gets the bag?', 'The warehouse sets the bag aside for the first order it can fill. That’s a [[reservation]]. The driver needs to know which order won.',
 		'The shipping job depends on the reservation succeeding. Engineers call that relationship a [[dependency]].'),

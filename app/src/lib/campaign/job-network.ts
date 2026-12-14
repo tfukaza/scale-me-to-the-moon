@@ -1,5 +1,6 @@
 import { chapters } from './chapters';
-import { ConfirmationJoin, Continuations, deliveryGroup, type Confirmation } from '../game/resources/workflow';
+import { deliveryGroup, type Confirmation } from './order-operations';
+import { recordEffect, ConfirmationJoin, Continuations } from '../game/resources/workflow';
 import { Engine } from '../game/engine/engine';
 import { Wakes } from '../game/engine/wakes';
 import { QueueLine, BrokerQueue, type Delivery } from '../game/resources/broker';
@@ -228,7 +229,7 @@ export class JobNetwork implements PlayableModel {
 		this.dispatcher = app;
 		const policy = app?.settings;
 		const chain = batch.coordination === 'dependency' && policy?.workflow === 'Celery chain';
-		this.join = new ConfirmationJoin(policy?.tracking === 'PostgreSQL');
+		this.join = new ConfirmationJoin(policy?.tracking === 'PostgreSQL', ['Payment', 'Stock']);
 		this.store = board.nodes.find(n => n.tool === 'db' && board.links.some(([a,b]) => a === app?.id && b === n.id));
 		this.planned = batch.confirmations?.map(c => ({ at: c.at, label: c.field + ' · order ' + (c.key + 1) })) ??
 			[...new Set(batch.jobs.map(job => job.at))].map(at => ({
@@ -338,10 +339,7 @@ export class JobNetwork implements PlayableModel {
 		if (j.effect === 'commit') {
 			const wrote = store && j.failure !== 'malformed' && !(j.failure === 'before-write' && j.attempts === 1);
 			if (wrote) {
-				const keys = this.records.get(store.id) ?? new Set();
-				if (keys.has(j.key) && store.settings.dedup !== 'Reuse receipt') this.duplicates++;
-				keys.add(j.key);
-				this.records.set(store.id, keys);
+				if (recordEffect(this.records, store.id, j.key, store.settings.dedup === 'Reuse receipt') === 'duplicate') this.duplicates++;
 			}
 			// A queue that let go at handoff never learns of a lost acknowledgement, so only a late one retries it.
 			if (!wrote || (j.failure === 'lost-ack' && j.attempts === 1 && queue.rules.ack === 'commit')) {

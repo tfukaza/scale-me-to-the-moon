@@ -1,4 +1,4 @@
-import type { AccessDecision, AccessIdentity, AccessRule } from '../game/resources/policy';
+import type { AccessDecision, AccessIdentity, AccessRule } from './access-rules';
 
 export type AccessOperation = 'read' | 'write';
 export type CacheOrder = 'before-cache' | 'after-miss';

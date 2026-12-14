@@ -1,3 +1,4 @@
+import { fill, lookup } from '../resources/cache';
 import { cacheIsLive, cacheLookup, defaultCachePolicy } from '../../factory/cache-policy';
 import type { InstalledHop } from '../../factory/connections';
 import { datasetFor, machineDataset, writerFor, type StoredRecord } from '../../factory/records';
@@ -48,7 +49,7 @@ export class CacheStation implements Station {
 		t.cacheLookup = item ? cacheLookup(at, item.expires, item.record.version) : { outcome: 'cold' };
 		if (item && t.cacheLookup.outcome === 'hit') {
 			meter.hits++;
-			if (cache.cachePolicy?.eviction !== 'fifo') { items.delete(key); items.set(key, item); }
+			lookup(items, key, at, cache.cachePolicy?.eviction === 'fifo');
 			t.version = item.record.version; t.headline = item.record.headline; t.dataset = item.dataset;
 			t.steps.at(-1)!.operation = 'Cache hit · key ' + t.key;
 			k.lookup?.(t, true, cache.id, at);
@@ -159,16 +160,6 @@ export class CacheStation implements Station {
 		const items = k.cache(cache.id);
 		const key = dataset + '/' + recordKey;
 		const meter = k.cacheMeter(cache.id);
-		for (const [storedKey, item] of items) {
-			if (cacheIsLive(item.expires, at)) continue;
-			items.delete(storedKey);
-			meter.expired++;
-		}
-		items.delete(key);
-		items.set(key, { record, dataset, expires: at + policy.ttl * 1000 });
-		while (items.size > policy.entries) {
-			items.delete(items.keys().next().value!);
-			meter.evicted++;
-		}
+		fill(items, key, { record, dataset, expires: at + policy.ttl * 1000 }, at, policy.entries, meter);
 	}
 }

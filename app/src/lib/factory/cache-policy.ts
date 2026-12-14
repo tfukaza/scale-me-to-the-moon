@@ -1,3 +1,4 @@
+import { live as cacheIsLive } from '../game/resources/cache';
 export const defaultCachePolicy = { ttl: 8, entries: 32 } as const;
 export const cacheLifetimes: readonly number[] = [0.5, 1, 2, 4, 8];
 export const cityCacheLifetimes: readonly number[] = [0.5, 1, 2, 4, 6, 8, 20];
@@ -12,9 +13,7 @@ export type CacheLookup =
 	| { outcome: 'expired'; version: number }
 	| { outcome: 'cold' };
 
-export function cacheIsLive(expiresAt: number, now: number) {
-	return expiresAt > now;
-}
+export { cacheIsLive };
 
 export function cacheLookup(now: number, expiry: number, version: number, msPerUnit = 1): Exclude<CacheLookup, { outcome: 'cold' }> {
 	return cacheIsLive(expiry, now)

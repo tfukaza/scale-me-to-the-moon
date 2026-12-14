@@ -46,7 +46,7 @@ export function plan(id: string, board: Installation, seed: number): SimulationP
 	layout.secondary = true;
 	const installed = board.nodes.filter(n=>n.tool==='db');
 	const servers = installed.filter(n=>board.links.some(([a,b])=>a===app.id && b===n.id)).map(n=>n.id).sort();
-	if(!comparison && (installed.length>4 || (junior && servers.length!==4))) return invalid('Use four connected PostgreSQL servers.');
+	if(!comparison && installed.length>4) return invalid('The storage rack holds up to four servers.');
 	layout.partitionCount = comparison ? 1 : servers.length;
 	layout.buckets = junior && app.settings.buckets === '4' ? 4 : 1;
 	layout.capacity = junior && app.settings.diskPlan === 'Expanded' ? 'Expanded' : 'Standard';

@@ -6,6 +6,20 @@ export const load: PageLoad = ({ params, url }) => {
 	const tier = difficulties.find((t) => tierSlug(t) === params.tier);
 	if (!tier) error(404, 'Unknown difficulty');
 	const chapter = findChapter(params.chapter);
+	if (tier === 'Staff' && ['support-agent', 'agent-platform'].includes(params.chapter)) {
+		const previous = url.searchParams.get('workload') ?? 'support-agent-launch';
+		if (
+			params.chapter === 'support-agent' ||
+			(currentGoal(previous) !== previous && url.searchParams.has('workload'))
+		) {
+			const dest = new URL(
+				chapterLocation(currentGoal(previous))?.href ?? chapterLocation('platform-teams')!.href,
+				url,
+			);
+			for (const [k, v] of url.searchParams) if (k !== 'workload') dest.searchParams.set(k, v);
+			redirect(307, dest.pathname + dest.search);
+		}
+	}
 	if (params.chapter === 'blog-data' && tier === 'Senior') {
 		const goal = url.searchParams.get('workload') ?? 'three-tier-blog';
 		const target = chapterLocation(goal);

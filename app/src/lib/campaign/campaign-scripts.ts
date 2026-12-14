@@ -1,3 +1,4 @@
+import { aiScripts } from './ai-scripts';
 import { campaigns as storageScripts } from './storage-scripts';
 import { campaigns as replicasScripts } from './replicas-scripts';
 import { campaigns as growthScripts } from './growth-scripts';
@@ -111,7 +112,7 @@ export interface CampaignScript extends GuidedScript {
 export const campaignScripts: Partial<Record<string, CampaignScript>> = {
 	...replicasScripts, ...linksScripts, ...growthScripts, ...feedsScripts, ...storageScripts,
 	...gradCampaigns,
-	...auctionCampaigns,
+	...aiScripts, ...auctionCampaigns,
 	...indexCampaigns,
 	...uploadCampaigns,
 	'idempotent-writes': {

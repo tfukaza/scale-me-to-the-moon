@@ -7,6 +7,10 @@ type Exhibit = keyof typeof cells;
 // Pair each subject with the machinery the player will encounter.
 // The cap is the shared marker for a guided scenario across every rank.
 const campaigns = {
+
+ 'agent-platform':['celery','rabbitmq'],
+ 'knowledge-assistant':['elasticsearch','nodejs'],
+ 'llm-serving':['node-server','rabbitmq'],
 	'growing-pains': ['pod','postgresql'],
 	'overnight-farm': ['ffmpeg','node-server'],
 	'release-day': ['nodejs','pod'],

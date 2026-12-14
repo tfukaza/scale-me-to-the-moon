@@ -1,4 +1,4 @@
-import { evaluateAccess, type AccessDecision, type AccessIdentity, type AccessRule } from '../../game/resources/policy';
+import { evaluateAccess, type AccessDecision, type AccessIdentity, type AccessRule } from '../access-rules';
 
 export const cityAccessJobs = {
 	price: { label: 'Edit catalog price', rule: 'merchant-owner' },

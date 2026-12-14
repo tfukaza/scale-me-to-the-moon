@@ -1,3 +1,4 @@
+import { scenarioTitle } from './series';
 import {
 	host,
 	workload,
@@ -67,7 +68,7 @@ function chapter(
 	return {
 		tier,
 		id,
-		title,
+		...scenarioTitle(id, title),
 		brief,
 		recap,
 		goals,
@@ -128,7 +129,7 @@ export const clusterChapters: ClusterChapter[] = [
 		'Junior',
 		'keep-three',
 		'Keep three running',
-		'Nova Box Office needs its seat map to stay responsive while machines restart.',
+		'Nova’s seat map survived an app restart. Can it survive losing the machine underneath it?',
 		'A Service follows ready Pods as they change. Spread replicas and leave room for replacements. Spare space on the wrong host cannot keep a service online.',
 		{
 			id: 'host-loss',
@@ -466,10 +467,10 @@ export function score(frame: InfrastructureFrame, t: Targets) {
 		});
 	if (t.canary)
 		result.push({
-			label: 'v2 replies',
-			value: String(frame.versions[2] ?? 0),
+			label: "Trial v2 replies",
+			value: String((frame.versions[2] ?? 0) - frame.updated),
 			goal: `${t.canary - 10}–${t.canary + 10}`,
-			pass: Math.abs((frame.versions[2] ?? 0) - t.canary) <= 10,
+			pass: Math.abs(((frame.versions[2] ?? 0) - frame.updated) - t.canary) <= 10,
 		});
 	result.push({
 		label: 'Cost',
@@ -478,4 +479,77 @@ export function score(frame: InfrastructureFrame, t: Targets) {
 		pass: frame.cost <= t.cost,
 	});
 	return result;
+}
+
+/** The small incident boards remain isolated examples. Campaigns share the player's fleet. */
+export function constructionGoal(c: ClusterChapter, index: number): Challenge {
+	const g = c.goals[index];
+	if (c.tier !== 'Senior') return g;
+	const starter = floor([], [], c.id === 'second-region');
+	const base = { ...g, starter };
+	switch (g.id) {
+		case 'gpu-batch':
+			return {
+				...base,
+				story:
+					'Six masters arrive at 1 s. Each requires a GPU for 4.5 s. Spot hosts disappear from 5 to 8 s. Finish every master before the screening.',
+			};
+		case 'scheduled-export':
+			return {
+				...base,
+				story:
+					'Keep all six GPU masters running. Four additional reels arrive on the exports queue at 1, 6, 11 and 16 s. Log screening traffic while spot hosts disappear again.',
+				demand: {
+					...g.demand,
+					jobs: [...c.goals[0].demand.jobs!, ...g.demand.jobs!.map((j) => ({ ...j, service: 'exports' }))],
+					faults: c.goals[0].demand.faults,
+				},
+				targets: { ...g.targets, completed: 10, cost: 10 },
+			};
+		case 'canary-web':
+			return {
+				...base,
+				story:
+					'Start with v1 and v2 serving the same web endpoint. Only 10% of the first 2,000 visits may see v2. Then finish the rollout under load. From 16 s onward at least 1,100 visitors need v2.',
+				demand: { duration: 23, requests: [web(200, 12), { ...web(200, 22, 16), version: 2 }] },
+				targets: { service: 99, canary: 200, updated: 1100, cost: 4 },
+			};
+		case 'two-fibers':
+			return {
+				...base,
+				story:
+					'Serve readers in both regions. West loses its public fiber at 5–12 s. East loses its fiber at 13–16 s. Neither entrance alone can cover the event.',
+				demand: {
+					...g.demand,
+					faults: [...g.demand.faults!, { kind: 'fiber', target: 'East', at: 13, until: 16 }],
+				},
+				targets: { service: 98, cost: 2 },
+			};
+		case 'regional-failover':
+			return {
+				...base,
+				story:
+					'Handle 150 requests/s. West loses its fiber at 5–8 s, then the region at 10–15 s. East loses its fiber at 2–4 s.',
+				demand: {
+					...g.demand,
+					duration: 20,
+					requests: [web(150, 19)],
+					faults: [...g.demand.faults!, { kind: 'fiber', target: 'East', at: 2, until: 4 }],
+				},
+			};
+		case 'private-api':
+			return {
+				...base,
+				story:
+					'Both web entrances now need a downstream call to East/edition. West loses public access at 5–8 s and the whole region at 10–15 s. A private circuit breaks at 8–9 s. Keep the edition current, with at least 800 WAN crossings.',
+				demand: {
+					duration: 30,
+					requests: [{ ...web(150, 29), via: 'East/edition' }],
+					faults: [...c.goals[1].demand.faults!, ...g.demand.faults!],
+				},
+				targets: { service: 90, cost: 13, crossings: 800 },
+			};
+		default:
+			return base;
+	}
 }

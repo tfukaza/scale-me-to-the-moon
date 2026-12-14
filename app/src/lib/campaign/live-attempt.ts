@@ -2,6 +2,7 @@ import { footprintOccupied, growDeckFor } from '../factory/topology';
 import type { Entry, LiveCommand } from '../game/resources/migration';
 import { attach, install, validInstallation, type Installation } from './equipment';
 import { installedMission } from './workshop-run';
+import { LinkMigration } from './migration-profile';
 import { sources } from './growth-design';
 
 export class LiveAttempt {
@@ -19,8 +20,8 @@ export class LiveAttempt {
 		this.board = structuredClone(checkpoint);
 		this.spare = 'db' + (sources(id) + 1);
 		this.run = installedMission(id, this.board).start({}, seed);
-		if (!this.run.migration) throw new Error('Invalid live installation');
-		this.migration = this.run.migration;
+		if (!(this.run.live instanceof LinkMigration)) throw new Error('Invalid live installation');
+		this.migration = this.run.live;
 	}
 	command(command: LiveCommand) {
 		if (this.run.done) return false;

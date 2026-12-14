@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { LiveAttempt } from './live-attempt';
+	import { LinkMigration, limits } from './migration-profile';
 	import type { LiveCommand } from '../game/resources/migration';
 	import { liveHelp } from './growth-scripts';
 	import { playCue, resultCue } from '$lib/audio/cues';
 	import { onMount, tick, untrack } from 'svelte';
 	import GameShell from '../ui/GameShell.svelte';
+	import LessonText from '../ui/LessonText.svelte';
 	import GameWindow from '../ui/GameWindow.svelte';
 	import UploadReadout from './UploadReadout.svelte';
 	import WorkshopFloor from './WorkshopFloor.svelte';
@@ -20,6 +22,7 @@
 	import { currentObjectiveIndex, guidedScripts, notQuite, type GuideContext, type ObjectiveStep, type ScriptedObjective, type StoryPage } from './guided-scripts';
 	import ObjectivePanel from './ObjectivePanel.svelte';
 	import { tutorialLabel, tutorialScorecard } from './tutorial-labels';
+	import { aiById } from './ai-design';
 	import { campaignScripts } from './campaign-scripts';
 	import StoryWindow from './StoryWindow.svelte';
 	import {
@@ -46,10 +49,11 @@
 	import { PaceClock } from '../game/pace';
 	import type { LiveModel } from '../ui/pace-loop';
 	import { carryOn, installedMission, installedWorkloadVariant } from './workshop-run';
+	import { restoreFeeds } from './feeds-design';
 	import { restoreLinks } from './links-design';
 	import { restoreStorage } from './storage-migration';
-	import { cacheWriteChoices, InstalledGraph, starterInstallation } from './workshop-design';
-	import { inspectorSettings, setInspectorField, resetSavedSetting, workshopTools } from './inspector-profiles';
+	import { cacheWriteChoices, InstalledGraph, starterInstallation, constructionStart, buildFromScratch } from './workshop-design';
+	import { initializeSettings, inspectorSettings, setInspectorField, resetSavedSetting, workshopTools } from './inspector-profiles';
 	import { isLabWorkload } from './lab-profiles';
 	import {
 		attach,
@@ -75,17 +79,25 @@
 	const remove = (key: string) => progress.remove(key);
 	function currentScores() {
 		return readScorecards(scoreId).filter(card => card.playthrough === progress.generation
-			&& ((!uploads && chapter.id !== 'fulfillment' && !['edge-cdn','short-links','sharding','viral-link'].includes(chapter.id)) || card.version === gradingVersion));
+			&& ((!uploads && chapter.id !== 'fulfillment' && !['edge-cdn','short-links','sharding','viral-link','celebrity','marketplace'].includes(chapter.id)) || card.version === gradingVersion));
 	}
-	let board = $state<Installation>(untrack(() => starterInstallation(chapter, id)));
+	let board = $state<Installation>(untrack(() => constructionStart(chapter, id)));
 	const starterLevels = untrack(() => new Map(board.nodes.map(node => [node.id, node.level])));
 	let lessonOpen = $state(false);
 	let lessonRead = $state(false);
 	let briefSeen = $state(false);
 	let guiding = $state(false);
 	// Guided levels replace the brief and lesson with story pages and a granular objective list.
-	const campaign = $derived(campaignScripts[id]);
-	let walkthrough = $state(false);
+	const campaign = $derived.by(() => {
+		const script = campaignScripts[id];
+		if (!script || !buildFromScratch(chapter) || chapter.id === 'growing-pains') return script;
+		const note = 'Build your own service from Public fiber. Your design carries forward.' +
+			(script.independentOnly ? '' : ' The walkthrough uses a separate example. Return to your board to earn credit.');
+		return { ...script, opening: script.opening.map((page, i) => i ? page :
+			{ ...page, paragraphs: [note, ...page.paragraphs] }) };
+	});
+	let experiment = $state.raw<Installation>();
+ let walkthrough = $state(false);
 	const script = $derived(campaign ? (walkthrough ? campaign : undefined) : guidedScripts[id]);
 	const hasWorkedExample = $derived((campaign ?? script)?.lesson.some(page => page.example) ?? false);
 	const useLabels = $derived(hasWorkedExample || !!campaign || !!script);
@@ -95,7 +107,7 @@
 	let lookStartedAt = $state(0),
 		cameraMoved = $state(false),
 		looked = $state(false);
-	const guideKey = (part: string) => (['viral-link','sharding'].includes(chapter.id)?'guide:v4:':'guide:v1:') + id + ':' + (['on-call','midnight-drop','fulfillment','edge-cdn','short-links','sharding'].includes(chapter.id) ? 'v3:' : '') + part;
+	const guideKey = (part: string) => (['viral-link','sharding','celebrity','marketplace','indexes'].includes(chapter.id)?'guide:v4:':'guide:v1:') + id + ':' + (['on-call','midnight-drop','fulfillment','edge-cdn','short-links','sharding'].includes(chapter.id) ? 'v3:' : '') + part;
 	let edited = $state(false);
 	let closedAfterEdit = $state(false);
 	let ready = $state(false),
@@ -275,6 +287,23 @@
 		storyDone = after;
 	}
 	function chooseCampaignPath(guided: boolean) {
+		if (buildFromScratch(chapter) && !isLive) {
+			if (guided && !experiment) {
+				experiment = $state.snapshot(board);
+				board = starterInstallation(chapter, id);
+				practice = installedMission(id, board).start({});
+			} else if (!guided && experiment) {
+				board = experiment;
+				experiment = undefined;
+				previous = undefined;
+				deferred = false;
+				measuredBoard = undefined;
+				selected = '';
+				report = undefined;
+				evidence = undefined;
+				practice = installedMission(id, board).start({});
+			}
+		}
 		write(guideKey('opening'), guided ? 'guided' : 'independent');
 		walkthrough = guided;
 		guiding = true;
@@ -322,7 +351,7 @@
 	let revealedObjective = '';
 	$effect(() => {
 		const o = objective;
-		if (isLive || !guiding || storyPages || measuring || resultOpen) return;
+		if (isLive || !guiding || storyPages || measuring || resultOpen || explaining || recapOpen || deferred) return;
 		if (!o) {
 			if (campaign && walkthrough) {
 				const pages = campaign.handoff;
@@ -333,11 +362,7 @@
 			}
 			return;
 		}
-		const pages = coaching;
-		if (pages) {
-			untrack(() => showStory(pages, () => { coaching = undefined; }));
-			revealedObjective = o.id;
-		} else if (o.intro && read(guideKey('intro:' + o.id)) !== '1') {
+		if (o.intro && read(guideKey('intro:' + o.id)) !== '1') {
 			untrack(() => showStory(o.intro!, () => write(guideKey('intro:' + o.id), '1')));
 			revealedObjective = o.id;
 		} else if (revealedObjective !== o.id) {
@@ -505,6 +530,7 @@
 			})),
 		};
 		evidence = result.evidence;
+		if(experiment){measuredBoard=design;return;}
 		recordScorecard(report);
 		if (graded) {
 			measuredBoard = design;
@@ -516,7 +542,7 @@
 	const isLive = $derived(mission.mode === 'live');
 	let attempt = $state.raw<LiveAttempt>();
 	let wonAttempt = $state.raw<LiveAttempt>();
-	const preview = $derived(!attempt && !wonAttempt && isLive ? practice?.migration : undefined);
+	const preview = $derived(!attempt && !wonAttempt && isLive && practice?.live instanceof LinkMigration ? practice.live : undefined);
 	const journalKey = $derived(runKey + ':live');
 	const status = $derived.by(() => {
 		revision;
@@ -611,13 +637,14 @@
 	}
 	function edit(action: () => void) {
 		if (measuring || attempt || wonAttempt) return;
+		deferred = false;
 		previous = $state.snapshot(board);
 		action();
 		edited = true;
 		closedAfterEdit = false;
 		// A fresh measurement sees the complete edit, including the placement or removed cable.
 		board = { ...board };
-		write(designKey, JSON.stringify(board));
+		if(!experiment)write(designKey, JSON.stringify(board));
 		remove(runKey);
 		resumeAt = 0;
 		activeAt = 0;
@@ -638,6 +665,7 @@
 		edit(() => {
 			growDeckFor(board, x);
 			const node = install(board, tool, x, y);
+			if (buildFromScratch(chapter)) initializeSettings(id, tier, node, board);
 			playCue('install');
 			if (cable && !orders) dropOnCable(board, node, cable);
 			selected = addingTeachingStation ? '' : node.id;
@@ -707,6 +735,7 @@
 		recorder.log.seed = 7143;
 		practice = run;
 		coaching = undefined;
+		deferred = false;
 		const doneBefore = doneObjectives();
 		try {
 			// The goal meters are read where the journal samples the run, not on every interval.
@@ -727,7 +756,7 @@
 			// A failed run that completed no objective was a real attempt: explain what went wrong.
 			if (!campaign && script && graded && !result.passed && doneObjectives().every((done, i) => done === doneBefore[i] || !done))
 				coaching = script.coach?.(guideContext) ?? notQuite(missedGoal?.label);
-			if (graded && result.passed) {
+			if (!experiment && graded && result.passed) {
 				if (campaign) chooseCampaignPath(false);
 				write(workloadPassKey(id), '1');
 				passed = [...new Set([...passed, id])];
@@ -757,12 +786,12 @@
 				progress = playthrough(chapter);
 			}
 		}
-		const saved = read(designKey);
+		const saved = read(designKey) ?? (chapter.id==='receipts' ? read(chapterKey(chapter)+':'+id+':design') : null);
 		const savedVariant = read(variantKey) ?? (id === 'order-recovery' ? 'Healthy' : undefined);
 		if (savedVariant && variant?.choices.includes(savedVariant) && (!lab || read('practice:v' + gradingVersion + ':' + id))) workloadChoice = savedVariant;
 		try {
 			const data = JSON.parse(saved ?? 'null');
-			if (validInstallation(data, tier)) board = restoreLinks(chapter.id, restoreStorage(chapter.id, data));
+			if (validInstallation(data, tier)) board = restoreFeeds(chapter.id, restoreLinks(chapter.id, restoreStorage(chapter.id, data)));
 			else if (saved) notice = 'The saved board could not be restored. This scenario opened its starter board.';
 			const pending = JSON.parse(read(runKey) ?? 'null');
 			if (pending && pending.version !== measurementVersion) {
@@ -807,11 +836,11 @@
 			const path = read(guideKey('opening'));
 			if (page.url.searchParams.get('lesson') === '1') {
 				guiding = true;
-				walkthrough = path === 'guided' && !guideContext.passed;
+				walkthrough = !buildFromScratch(chapter) && path === 'guided' && !guideContext.passed;
 				showStory(campaign.lesson, undefined, true);
 			} else if (path || guideContext.passed) {
 				guiding = true;
-				walkthrough = path === 'guided' && !guideContext.passed;
+				walkthrough = !buildFromScratch(chapter) && path === 'guided' && !guideContext.passed;
 			} else showStory(campaign.opening, () => chooseCampaignPath(!campaign?.independentOnly));
 		} else if (script) {
 			briefSeen = lessonRead = true;
@@ -828,7 +857,7 @@
 		else openBrief();
 		function saveBoundary() {
 			if (attempt) write(journalKey,attempt.save());
-			if (activeAt) write(runKey, JSON.stringify({ version: measurementVersion, design: JSON.stringify(board), time: activeAt }));
+			if (activeAt && !experiment) write(runKey, JSON.stringify({ version: measurementVersion, design: JSON.stringify(board), time: activeAt }));
 		}
 		window.addEventListener('pagehide', saveBoundary);
 		return () => {
@@ -870,20 +899,41 @@
 	const goalSubtitle = $derived(chapter.workloads.length === 1 ? tier + ' · ' + goalNumber :
 		(chapter.title === mission.title ? goalNumber : chapter.title + ' · ' + goalNumber));
 	const next = $derived(nextChapterWorkload(chapter, id, passed));
-	const complete = $derived(graded && report?.passed === true && !next);
+	const complete = $derived(!experiment && graded && report?.passed === true && !next);
 	let recapOpen = $state(false);
+	let explaining = $state(false);
+	let deferred = $state(false);
+	function explainResult() {
+		resultOpen = false;
+		explaining = true;
+	}
+	function returnToBoard() {
+		resultOpen = explaining = false;
+		deferred = graded && report?.passed === false;
+		if (deferred) {
+			guiding = true;
+			if (campaign && walkthrough && !objective) chooseCampaignPath(false);
+		}
+	}
 	const goalNote = $derived(graded && report?.passed
 		? (campaign ?? script)?.debrief?.({ ...guideContext, board: measuredBoard ?? board }) : undefined);
 	const goalRecap = $derived(script?.explainSuccess && goalNote ? goalNote.split('\n\n') : undefined);
 	const takeaways = $derived(goalRecap && script?.takeaways?.length ? script.takeaways : undefined);
 	const scenarioRecap = $derived(complete ? recaps[chapter.id] : undefined);
-	const recap = $derived(complete && !takeaways ? scenarioRecap ?? goalRecap ?? [goalNote ?? mission.objective] : goalRecap);
 	function closeResults() {
+		if (experiment) {
+			resultOpen = false;
+			return;
+		}
+		if (!graded || !report?.passed) {
+			returnToBoard();
+			return;
+		}
 		resultOpen = false;
-		if (recap) recapOpen = true;
-		else if (graded && report?.passed === false) retryFromResult();
+		if ((goalNote && !goalRecap) || aiById.has(id) || (!complete && !goalRecap)) explaining = true;
+		else recapOpen = true;
 	}
-	const resultTitle = $derived(!graded ? 'Practice' : complete ? 'Scenario complete' : report?.passed ? 'Goal complete' : 'Goal incomplete');
+	const resultTitle = $derived(experiment ? 'Practice' : !graded ? 'Practice' : complete ? 'Scenario complete' : report?.passed ? 'Goal complete' : 'Goal incomplete');
 	const missedGoal = $derived(report?.summary?.goals.find(goal => goal.met !== true));
 	const issueIndex = $derived(evidence?.findIndex(table => !!table.issue) ?? -1);
 	const tradeoffs = $derived(lab && report && (report.passed || chapter.id === 'blog-data' || chapter.id === 'byline')
@@ -1048,12 +1098,12 @@
 			openGoals={() => workOpen = true}>
 			{#snippet action()}
 				{#if preview && campaign}
-					<p>{preview.input.strategy} · {preview.layout.moves.length} moves (limit 240) · spread {preview.layout.spread} (limit 80)</p>
+					<p>{preview.strategyLabel} · {preview.layout.moves.length} moves (limit {limits.moved}) · spread {preview.layout.spread} (limit {limits.spread})</p>
 					<button class="secondary" onclick={()=>selected='app1'}>Open Node.js</button>
 				{/if}
 				{#if status && attempt}
 					<div class="migration">
-						<span>{(status.time/1000).toFixed(1)} / 30 s · Rush at {attempt.migration.input.surge/1000} s</span>
+						<span>{(status.time/1000).toFixed(1)} / {attempt.run.duration/1000} s · Rush at {attempt.migration.input.surge/1000} s</span>
 						<div class="clock-track"><progress max={attempt.run.duration} value={status.time}></progress><i style:left={100*attempt.migration.input.surge/attempt.run.duration+'%'}></i></div>
 						<span>{status.copied}/{status.total} copied · {status.pending} pending · {status.time ? status.metrics['On time (%)'].toFixed(1)+'% on time' : 'Waiting for traffic'}</span>
 						<button class="secondary" onclick={()=>running=!running}>{running?'Pause run':'Resume run'}</button>
@@ -1096,6 +1146,8 @@
 					</div>
 					{#if choiceFeedback}<p class="choice-feedback" role="alert">{choiceFeedback}</p>{/if}
 				{/if}
+				{#if graded && report?.passed === false}<button class="secondary" onclick={explainResult}>Explain result</button>{/if}
+				{#if !graded && variant}<button class="secondary" onclick={() => changeWorkload(variant.graded)}>Return to graded goal</button>{/if}
 				{#if campaign && walkthrough}
 					<button class="secondary" onclick={skipCampaign}>End walkthrough</button>
 				{:else if campaign}
@@ -1444,10 +1496,13 @@
 	subtitle={complete ? chapter.title : graded ? mission.title : (workloadChoice ?? mission.title)}
 	card={report}
 	closeLabel="Close results"
-	dismissOnBackdrop={!recap}
-	dismiss={closeResults}
+	dismissOnBackdrop={false}
+	dismiss={returnToBoard}
 >
-	{#if orders || ['indexes','unexpected-query','hash-ring','growing-pains','short-links','sharding','viral-link'].includes(chapter.id)}{@render orderTable(evidence)}{/if}
+	{#if aiById.has(id)}
+		<details><summary>Inspect request trace</summary>{@render orderTable(evidence)}</details>
+	{/if}
+	{#if orders || ['indexes','unexpected-query','hash-ring','growing-pains','short-links','sharding','viral-link','celebrity'].includes(chapter.id)}{@render orderTable(evidence)}{/if}
 	{#if uploads}<UploadReadout tables={evidence} {id} card={report} previous={lastUpload} />{/if}
 	{#if (id === 'oncall-alert' || id === 'oncall-sale') && report}
 		<h3>PostgreSQL during the rush</h3>
@@ -1471,6 +1526,17 @@
 		{#if tradeoffs.length}
 			<ul aria-label="Measured tradeoffs">{#each tradeoffs as row (row.id)}<li>{row.label} · {row.value}{row.unit ? ' ' + row.unit : ''}</li>{/each}</ul>
 		{/if}
+	{/snippet}
+	{#snippet footer()}
+		{#if graded && report?.passed === false}
+			<button class="secondary" onclick={explainResult}>Explain result</button>
+		{/if}
+		<button class="primary" onclick={closeResults}>Continue</button>
+	{/snippet}
+</MeasurementResult>
+{#if explaining}
+	<GameWindow open title={report?.passed ? 'Design review' : 'What happened'} subtitle={mission.title}
+		icon="BookOpen" dismiss={returnToBoard} dismissOnBackdrop={false}>
 		{#if report?.passed === false}
 			<section class="result-finding" aria-label="What happened">
 				{#if isLive}<p>{evidence?.[0]?.issue ?? missedGoal?.label} Your starting board has been restored.</p>
@@ -1481,43 +1547,53 @@
 				{:else}
 					<p>{evidence?.[issueIndex]?.issue ?? missedGoal?.label ?? 'The design did not meet the targets.'}</p>
 				{/if}
-				<button class="secondary" onclick={retryFromResult}>Inspect board</button>
+				{#each coaching ?? [] as page}
+					{#each page.paragraphs as text}<p><LessonText {text} /></p>{/each}
+				{/each}
 			</section>
 		{/if}
-	{/snippet}
-	{#if goalNote && (!goalRecap || (complete && !takeaways))}
-		<p class="debrief"><strong>Why it worked</strong> {goalNote}</p>
+		{#if goalNote && !goalRecap}<p class="debrief"><strong>Why it worked</strong> {goalNote}</p>{/if}
+	{#if aiById.has(id)}
+		{@const interview = aiById.get(id)!}
+		<h3>Defend your design</h3>
+		<p>{interview.question}</p>
+		<details>
+			<summary>Interview self-review</summary>
+			<p>Give yourself one point for each question you can answer aloud. Aim for eight.</p>
+			<ol>
+				<li>Which customer promise is nonnegotiable?</li>
+				<li>How much capacity does peak demand require?</li>
+				<li>What does the API return and which keys do you store?</li>
+				<li>How does one failed request recover?</li>
+				<li>How would you test the model against labeled outcomes?</li>
+				<li>Where do you enforce permissions?</li>
+				<li>What does each successful request cost?</li>
+				<li>Which alternative would you defend if demand changed?</li>
+			</ol>
+		</details>
+		<details>
+			<summary>Show a reference design</summary>
+			<p>{interview.reference}</p>
+			<p>{interview.stress ? interview.summary : interview.context}</p>
+			{#if interview.alternative !== interview.summary}<p>{interview.alternative}</p>{/if}
+		</details>
 	{/if}
-	{#if graded && report?.passed && next}
-		<p>Next goal <strong>{installedMission(next, board).title}</strong></p>
-	{/if}
-	{#snippet footer()}
-		{#if !graded && variant}
-			<button class="secondary" onclick={() => { resultOpen = false; }}>Back to board</button>
-			<button class="primary" onclick={() => {
-				resultOpen = false;
-				changeWorkload(variant!.graded);
-				if (id !== 'order-recovery') openBrief();
-			}}>{id === 'order-recovery' ? 'Try the restart' : 'Return to graded goal'}</button>
-		{:else if recap}
-			<button class="primary" onclick={closeResults}>Continue</button>
-		{:else if report?.passed && next}
-			<button class="secondary" onclick={() => { resultOpen = false; }}>Back to board</button>
-			<a class="primary" href={chapterHref(chapter, next)} onclick={() => { resultOpen = false; }}>Next goal</a>
-		{:else}
-			{#if script || lessons[id]}
-				<button class="secondary" onclick={openLesson}>Review lesson</button>
+		{#if report?.passed && next}<p>Next goal · {installedMission(next, board).title}</p>{/if}
+		{#snippet footer()}
+			<button class="secondary" onclick={returnToBoard}>Back to board</button>
+			{#if !report?.passed}
+				<button class="primary" onclick={() => { explaining = deferred = false; retryFromResult(); }}>Inspect board</button>
+			{:else if goalRecap || complete}
+				<button class="primary" onclick={() => { explaining = false; recapOpen = true; }}>Continue</button>
+			{:else if next}
+				<a class="primary" href={chapterHref(chapter, next)}>Next goal</a>
 			{/if}
-			<button class="primary" onclick={() => {
-				resultOpen = false;
-				if (report?.passed === false) retryFromResult();
-			}}>Back to board</button>
-		{/if}
-	{/snippet}
-</MeasurementResult>
-{#if recapOpen && recap}
-	<WorthKnowing subtitle={complete && !takeaways ? chapter.title : mission.title} paragraphs={recap}
-		additionalPages={takeaways && scenarioRecap ? [...takeaways, { subtitle: chapter.title, paragraphs: scenarioRecap }] : takeaways}
+		{/snippet}
+	</GameWindow>
+{/if}
+{#if recapOpen}
+	<WorthKnowing subtitle={goalRecap ? mission.title : chapter.title} paragraphs={goalRecap ?? scenarioRecap ?? [mission.objective]}
+		additionalPages={goalRecap && scenarioRecap ? [...(takeaways ?? []), { subtitle: chapter.title, paragraphs: scenarioRecap }] : takeaways}
 		next={!!next} href={next ? chapterHref(chapter, next) : tierDesk(tier)}
 		dismiss={() => { recapOpen = false; }} />
 {/if}

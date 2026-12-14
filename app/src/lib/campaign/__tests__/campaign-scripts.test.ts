@@ -56,7 +56,7 @@ it('accepts an early solution without replaying the starter failure', () => {
 	expect(current(context)).toBeUndefined();
 });
 
-it.each(['redis-hot-key','worker-capacity','api-gateway','last-seat-expiry','buffer-admission','auction-night-queue'])('%s hands off after a measured trial', goal => {
+it.each(['location-index','redis-hot-key','worker-capacity','api-gateway','last-seat-expiry','buffer-admission','auction-night-queue'])('%s hands off after a measured trial', goal => {
 	const script = campaignScripts[goal]!;
 	const board = starterInstallation(chapterLocation(goal)!.chapter,goal);
 	const context: GuideContext = {board, looked:true, metrics:{}, passed:false};

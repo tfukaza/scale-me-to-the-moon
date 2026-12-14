@@ -1,7 +1,9 @@
+import { fill, lookup } from '../game/resources/cache';
 import { Engine } from '../game/engine/engine';
 import { BrokerQueue, type Delivery } from '../game/resources/broker';
 import { WorkerSlots } from '../game/resources/workers';
-import { FeedProjection } from '../game/resources/feed-projection';
+import { defaultCachePolicy } from './cache-policy';
+import { FeedProjection, type FeedReads } from '../game/resources/feed-projection';
 import { WorkLanes } from '../game/resources/lanes';
 import { fifo } from '../game/work-queue';
 import { messageHopMs as hop, type Packet } from '../game/traffic';
@@ -21,8 +23,10 @@ interface Read {
 }
 export interface FeedLoad {
 	audiences: number[];
+	members?: readonly (readonly number[])[];
 	writers: number[];
 	burst: number;
+	refreshAfter?: number;
 }
 interface Routes {
 	input: string;
@@ -30,11 +34,9 @@ interface Routes {
 	db: string;
 	queue?: string;
 	worker?: string;
+	cache?: { id: string; ttl: number; invalidate: boolean };
 }
-export const feedDuration = 6000;
-const spacing = 1800,
-	first = 200,
-	visitsAfter = 600;
+export interface FeedTiming { duration: number; first: number; spacing: number; visitsAfter: number; deadline: number; pageSize: number }
 
 /** Bounded episode. A write worker spends 20 ms per list entry. The query lane
  * spends 10 ms per ordered list, including its contribution to the merge. */
@@ -46,6 +48,13 @@ export class FeedService {
 	private readonly queries: WorkLanes;
 	private readonly eventsDue: RunEvent[] = [];
 	private readonly examples: string[][] = [];
+	// At most one entry per writer in this replay. All readers share these IDs.
+	private readonly copies = new Map<number, {ids: number[]; available: number; expires: number}>();
+	private hits = 0;
+	private misses = 0;
+	private database = 0;
+	private missing = 0;
+	private duplicates = 0;
 	private sequence = 0;
 	private writes = 0;
 	private worstLag = 0;
@@ -59,15 +68,16 @@ export class FeedService {
 	constructor(
 		private readonly board: Board,
 		private readonly route: Routes,
-		private readonly load: FeedLoad,
+		private readonly load: FeedLoad & FeedTiming,
 		threshold: number,
-		slots: number,
+		private readonly reads: FeedReads | undefined,
 		seed: number,
 	) {
-		this.data = new FeedProjection(load.audiences, threshold);
+		const { first, spacing, visitsAfter } = load;
+		this.data = new FeedProjection(load.audiences, threshold, reads, load.pageSize, load.members);
 		for (let author = 0; author < load.audiences.length; author++) {
 			const followers = this.data.publish(author, author + 1);
-			for (let reader = 0; reader < followers; reader++) this.data.deliver(reader, author + 1);
+			for (let reader = 0; reader < followers; reader++) this.data.deliver(load.members?.[author][reader] ?? reader, author + 1);
 		}
 		for (let i = 0; i < load.writers.length; i++) {
 			const at = first + spacing * i;
@@ -75,8 +85,9 @@ export class FeedService {
 				{ at: at / 1000, label: 'Publish to ' + load.audiences[load.writers[i]] + ' followers' },
 				{ at: (at + visitsAfter) / 1000, label: load.burst === 1 ? 'One visit' : load.burst + ' visits' },
 			);
+			if (load.refreshAfter) this.planned.push({at: (at + visitsAfter + load.refreshAfter) / 1000, label: 'Readers refresh'});
 		}
-		if (route.worker) this.workers.add(route.worker, [this.broker], slots);
+		if (route.worker) this.workers.add(route.worker, [this.broker], 1);
 		this.engine = new Engine<Read>(
 			{
 				open: (tick) => {
@@ -91,11 +102,11 @@ export class FeedService {
 					const delay = at - read.at;
 					this.longest = Math.max(this.longest, delay);
 					if (!read.current) this.outdated++;
-					else if (delay <= 200) this.timely++;
+					else if (delay <= load.deadline) this.timely++;
 				},
 			},
 			seed,
-			{ intervalMs: 10, durationMs: feedDuration },
+			{ intervalMs: 10, durationMs: load.duration },
 		);
 		this.queries = new WorkLanes([route.db]);
 	}
@@ -104,6 +115,9 @@ export class FeedService {
 		const traffic = this.engine.traffic;
 		traffic.trip({ id: ++this.sequence, kind: 'edit', key: post }, [input, app, db], at - 20, 6);
 		const count = this.data.publish(author, post);
+		const cache = this.route.cache;
+		if (cache?.invalidate && this.copies.delete(author))
+			traffic.trip({id: ++this.sequence, kind: 'edit', key: author}, [app, cache.id], at, 2);
 		this.eventsDue.push({
 			at: at / 1000,
 			kind: 'traffic',
@@ -113,7 +127,7 @@ export class FeedService {
 			for (let rank = 0; rank < count; rank++) {
 				const job: Update = {
 					id: ++this.sequence,
-					key: count - rank - 1,
+					key: this.load.members?.[author][count - rank - 1] ?? count - rank - 1,
 					kind: 'job',
 					state: 'waiting',
 					attempts: 0,
@@ -132,27 +146,61 @@ export class FeedService {
 		const { input, app, db } = this.route;
 		const traffic = this.engine.traffic;
 		const packet: Packet = { id: ++this.sequence, kind: 'read', key: reader };
-		const { lookups, expected, result } = this.data.read(reader);
+		const cache = this.route.cache;
+		const fills = new Map<number, number[]>();
+		let hits = 0;
+		const { lookups, expected, result } = this.data.read(reader, cache ? (author, ids) => {
+			traffic.trip({id: ++this.sequence, kind: 'read', key: author}, [app, cache.id], at + hop, 2);
+			const held = lookup(this.copies, author, at);
+			if (held) {
+				this.hits++;
+				hits++;
+				return held.ids;
+			}
+			this.misses++;
+			fills.set(author, ids);
+			return ids;
+		} : undefined, count => this.duplicates += count);
+		const work = lookups - hits;
+		this.database += work;
+		this.missing += expected.filter(id => !result.includes(id)).length;
 		const current = result.length === expected.length && expected.every((v, i) => result[i] === v);
 		this.offered++;
 		this.lookups += lookups;
 		traffic.count(input + '>' + app);
-		traffic.count(app + '>' + db);
 		traffic.leg(packet, input, app, at, at + hop);
-		traffic.leg(packet, app, db, at + hop, at + 2 * hop);
-		const stay = traffic.stay(packet, db, at + 2 * hop, Infinity, Infinity);
-		this.queries.enqueue(0, lookups, false, () => {
-			const end = this.engine.now + 10;
-			traffic.settle(stay, end - lookups * 10, end);
-			traffic.countReply(app + '>' + db);
+		const start = at + hop + (hits || fills.size ? 10 : 0);
+		const reply = (time: number) => {
 			traffic.countReply(input + '>' + app);
+			traffic.leg(packet, input, app, time, time + hop, true);
+			this.engine.schedule(time + hop, { packet, at, current });
+			if (example) this.examples.push([String(at), expected.join(', '), result.join(', '), String(time + hop - at)]);
+		};
+		if (!work) {
+			reply(Math.max(start, this.engine.now));
+			return;
+		}
+		traffic.count(app + '>' + db);
+		traffic.leg(packet, app, db, start, start + hop);
+		const stay = traffic.stay(packet, db, start + hop, Infinity, Infinity);
+		const enqueue = () => this.queries.enqueue(0, work, false, () => {
+			const end = this.engine.now + 10;
+			traffic.settle(stay, end - work * 10, end);
+			traffic.countReply(app + '>' + db);
 			traffic.leg(packet, app, db, end, end + hop, true);
-			traffic.leg(packet, input, app, end + hop, end + 2 * hop, true);
-			this.engine.schedule(end + 2 * hop, { packet, at, current });
-			if (example) this.examples.push([String(at), expected.join(', '), result.join(', '), String(end + 2 * hop - at)]);
+			if (cache) for (const [author, ids] of fills) {
+				traffic.trip({id: ++this.sequence, kind: 'edit', key: author}, [app, cache.id], end + hop, 2);
+				fill(this.copies, author, {ids, available: end + 2 * hop, expires: end + 2 * hop + cache.ttl}, end, defaultCachePolicy.entries);
+			}
+			reply(end + hop);
 		});
+		if (fills.size || hits) this.afterCache.push(enqueue);
+		else enqueue();
 	}
+	private readonly afterCache: Array<() => void> = [];
 	private step(at: number) {
+		for (const enqueue of this.afterCache) enqueue();
+		this.afterCache.length = 0;
 		const { queue, worker, db } = this.route;
 		const traffic = this.engine.traffic;
 		this.workers.finish(at, (job) => {
@@ -162,11 +210,12 @@ export class FeedService {
 			this.broker.settle(job);
 			traffic.end(job.id, at, false);
 		});
+		const { first, spacing, visitsAfter } = this.load;
 		const wave = Math.floor((at - first) / spacing);
 		if (wave >= 0 && wave < this.load.writers.length) {
 			const offset = at - first - wave * spacing;
 			if (!offset) this.publish(this.load.writers[wave], this.load.audiences.length + wave + 1, at);
-			if (offset === visitsAfter + 10) {
+			if (offset === visitsAfter + 10 || (this.load.refreshAfter && offset === visitsAfter + this.load.refreshAfter + 10)) {
 				this.eventsDue.push({
 					at: (at - 10) / 1000,
 					kind: 'traffic',
@@ -212,6 +261,10 @@ export class FeedService {
 			'Timely current lists (%)': this.offered ? (100 * this.timely) / this.offered : 0,
 			'List writes': this.writes,
 			'Peak queue': this.peak,
+			...(this.reads ? {
+				'Database lookups': this.database, 'Cache hits': this.hits, 'Cache misses': this.misses,
+				'Missing stories': this.missing, 'Duplicate IDs': this.duplicates,
+			} : {}),
 			'Pending updates': this.broker.jobs.length,
 			'Longest update (ms)': Math.max(this.worstLag, age),
 			'Outdated lists': this.outdated,

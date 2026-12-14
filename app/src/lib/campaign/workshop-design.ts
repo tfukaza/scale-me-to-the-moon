@@ -1,6 +1,8 @@
+import { platformGoals,platformReference } from './platform-design';
+import { aiGoals, aiById, reference } from './ai-design';
 import { dataDesigns, designFor } from './data-designs';
 import { recipes } from './catalog';
-import { type Chapter } from './chapters';
+import { chapters, type Chapter } from './chapters';
 import {
 	attach,
 	install,
@@ -21,7 +23,7 @@ import { videoStarter } from './video-designs';
 import { renderStarter } from './render-designs';
 import { fiberMount, type CacheWrites } from '../factory/topology';
 
-export const recipeById = new Map(recipes.map((r) => [r.id, r]));
+import {recipeById,policyKey,recipeControl} from './recipe-control';export {recipeById,policyKey,recipeControl};
 /** PgBouncer's query_wait_timeout: its real 120 s default first, then the short limits apps often set. */
 export const poolWaitTimes = [120000, 350, defaultPoolWaitMs] as const;
 export const evictionEntries = (level: number) => level + 1;
@@ -72,17 +74,6 @@ function add(tool: Tool, dial: Dial, tier: Tier = 'New Grad') {
 	controls.set(tool, group);
 }
 const skipModel = new Set(['publishing', 'render', 'privateRender', 'field', 'access', 'eviction', 'guestbook']);
-export function policyKey(recipe: Experiment, dial: Dial) {
-	if (recipe.model === 'uploadIntake' && dial.key === 'cleanup') return 'uploadIntake/cleanup/Interrupted transfer';
-	if (recipe.model === 'uploadIntake' && dial.key === 'mode') return 'queue/mode/Processing';
-	return String(typeof recipe.model === 'string' ? recipe.model : recipe.id) + '/' + dial.key + '/' + dial.label;
-}
-export function recipeControl(id: string, key: string) {
-	const recipe = recipeById.get(id);
-	const dial = recipe?.dials.find(d => d.key === key);
-	if (!recipe || !dial) throw new Error('Unknown workshop policy ' + id + '/' + key);
-	return policyKey(recipe, dial);
-}
 export const capacityField = '$level';
 for (const recipe of recipes) {
 	if (recipe.id === 'remote-commit' || (typeof recipe.model === 'string' && skipModel.has(recipe.model))) continue;
@@ -115,7 +106,7 @@ for (const [id, tool, keys] of [
 add('app', setting('workflow', 'Workflow', ['Parallel', 'One at a time', 'Celery chain']));
 add('app', setting('groupBy', 'Message group', ['Job ID', 'One group', 'Order ID']));
 add('app', setting('tracking', 'Order progress', ['Memory', 'PostgreSQL']));
-add('app', setting('queue', 'Service queue', ['Independent servers', 'One queue', 'Per auction']), 'Junior');
+add('app', setting('queue', 'Service queue', ['Independent servers', 'One queue', 'Per auction', 'Per bidder']), 'Junior');
 add('app', setting('marketRoutes', 'Public HTTP routes', ['All handlers', 'Catalog and listings']));
 add('db', setting('ownershipCheck', 'Evaluate listing ownership', ['At admission', 'At commit']));
 // Render farm lanes: a queue takes every job or one lane, and a render node checks one lane's queue first.
@@ -209,6 +200,7 @@ export function receiverSettings(recipe: Experiment, receiver: Installed): Setti
 }
 type Layout = readonly (readonly Tool[])[];
 const layouts: Record<string, Layout> = {
+ ...Object.fromEntries(aiGoals.map(g=>[g.chapter,g.design.layout])),
 	byline: [['fiber', 'gateway', 'app', 'db']],
 	'blog-data': [['fiber', 'gateway', 'app', 'db']],
 	'public-market': [['fiber', 'gateway', 'app', 'db']],
@@ -235,7 +227,7 @@ const layouts: Record<string, Layout> = {
 	premiere: [['fiber', 'queue', 'encode']],
 	fulfillment: [['fiber', 'app', 'queue', 'worker']],
 	dispatch: [['fiber', 'queue', 'worker']],
-	receipts: [['fiber', 'queue', 'worker', 'db']],
+	receipts: [['fiber', 'app', 'queue', 'worker', 'db']],
 	night: [['fiber', 'gateway', 'app', 'db']],
 	seats: [['fiber', 'app', 'mysql']],
 	chat: [
@@ -283,6 +275,20 @@ function onCallStarter(board: Installation, first: ReadonlyMap<Tool, Installed>,
 	}
 	pool.settings.connections = '10';
 	db.level = 2;
+}
+/** Prepared installations remain available to lessons and isolated experiments. */
+export function constructionStart(chapter: Chapter, id: string) {
+	const board = starterInstallation(chapter, id);
+	if (!buildFromScratch(chapter) || chapter.id === 'growing-pains') return board;
+	board.nodes = board.nodes.filter((n) => n.tool === 'fiber');
+	board.links = [];
+	return board;
+}
+export function buildFromScratch(chapter: Chapter) {
+	return (
+		chapter.tier === 'Junior' &&
+		chapters.some((c) => c.id === chapter.id && c.type === 'Campaign' && !c.hidden)
+	);
 }
 export function starterInstallation(chapter: Chapter, workload: string): Installation {
 	const design = designFor.get(workload);
@@ -406,6 +412,16 @@ export function starterInstallation(chapter: Chapter, workload: string): Install
 		first.get('worker')!.level = 2;
 	}
 	// A capstone act starts from the reference answers to the acts before it.
+	const ai = aiById.get(workload);
+	if (ai?.design.kind === 'search') {
+		first.get('cache')!.settings.ttl = '1';
+		first.get('app')!.settings.cacheOrder = 'On cache miss';
+	}
+	if (ai?.design.kind === 'platform') {
+ first.get('app')!.settings.workflow='One at a time';
+ const stage=platformGoals.findIndex(g=>g.id===workload);
+ if(stage>0)platformReference(board,stage-1);
+ } else if (ai?.stress) reference(board, aiById.get(ai.chapter + '-launch')!);
 	if (chapter.id === 'video-site') videoStarter(board, chapter.workloads.indexOf(workload));
 	if (chapter.id === 'render-farm') renderStarter(board, chapter.workloads.indexOf(workload));
 	return board;

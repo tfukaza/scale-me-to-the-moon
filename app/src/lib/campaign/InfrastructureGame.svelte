@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { clusterProfiles, allows, restoreMission, permitted, type ClusterProfile } from './cluster-profiles';
+	import { constructionProfile, clusterProfiles, allows, restoreMission, permitted, type ClusterProfile } from './cluster-profiles';
 	import PixelIcon from '../factory/PixelIcon.svelte';
 	import { read, write } from './progress';
 	import { onMount, untrack } from 'svelte';
@@ -12,7 +12,7 @@
 	import GameShell from '../ui/GameShell.svelte';
 	import StoryWindow from './StoryWindow.svelte';
 	import ClusterInspector from './ClusterInspector.svelte';
-	import { score, type ClusterChapter } from './infrastructure';
+	import { constructionGoal, score, type ClusterChapter } from './infrastructure';
 	import { chapterHref } from './chapters';
 	import { tierDesk } from './availability';
 	import {
@@ -26,16 +26,21 @@
 	import '../../routes/factory.css';
 	let { chapter, id }: { chapter: ClusterChapter; id: string } = $props();
 	const index = untrack(() => chapter.workloads.indexOf(id));
-	const goal = untrack(() => chapter.goals[index]);
+	const building = untrack(() => chapter.tier === 'Senior');
+	const goal = untrack(() => constructionGoal(chapter, index));
 	const { demand, targets } = goal;
-	const missionKey = 'infrastructure:v1:' + goal.id,
+	const missionKey = building
+			? 'infrastructure:v2:' + untrack(() => chapter.id)
+			: 'infrastructure:v1:' + goal.id,
 		freeKey = 'cluster-free:v1:' + goal.id;
 	let freePlay = $state(false),
 		resume = $state(false),
 		quick = $state(true),
 		panel = $state(true),
 		left = $state(false);
-	let profile = $state.raw<ClusterProfile | undefined>(untrack(() => clusterProfiles[chapter.id]));
+	let profile = $state.raw<ClusterProfile | undefined>(
+		untrack(() => (building ? constructionProfile(chapter.id) : clusterProfiles[chapter.id])),
+	);
 	const can = (key: string) => allows(profile, key);
 	const href = untrack(() => chapterHref(chapter, id));
 	let legacy = $state.raw<Infrastructure>();
@@ -151,7 +156,7 @@
 			title: 'Your goal',
 			paragraphs: [
 				summary + ' in ' + demand.duration + ' seconds.',
-				goal.experiment,
+				...(building ? ['Use Hosts to place and connect machines, then Workloads to deploy images. The public service is web. FFmpeg consumes video. Your design carries forward.'] : [goal.experiment]),
 				'Measure replays the same demand from the start.',
 			],
 			action: 'Open floor',
@@ -163,7 +168,7 @@
 		if (!freePlay && search.has('restart')) restartCompleted(chapter);
 		progress = playthrough(chapter);
 		if (!freePlay) rememberChapter(chapter, id);
-		const saved = load(progress.read(missionKey));
+		const saved = load(progress.read(missionKey) ?? (building ? progress.read('infrastructure:v1:'+id) : null));
 		let sandbox = load(read(freeKey));
 		if (saved && profile) {
 			if (permitted(saved, goal.starter, profile)) mission = saved;
@@ -186,13 +191,13 @@
 		regionId = plan.regions[0].id;
 		resetRun();
 		initialFocus();
-		reading = !freePlay && (!progress.read(missionKey + ':intro') || search.has('lesson'));
+		reading = !freePlay && (!progress.read(missionKey + (building ? ':'+id : '') + ':intro') || search.has('lesson'));
 		hint = false;
 		loaded = true;
 	});
 	function finishStory() {
 		reading = false;
-		if (!freePlay) progress.write(missionKey + ':intro', '1');
+		if (!freePlay) progress.write(missionKey + (building ? ':'+id : '') + ':intro', '1');
 	}
 	function resetRun() {
 		designTime = performance.now();
@@ -562,10 +567,7 @@
 			title={freePlay ? 'Free play results' : passed(last) ? 'Targets met' : 'Review the run'}
 			subtitle={goal.title + ' · ' + demand.duration + ' s'}
 			icon="Crosshair"
-			dismiss={() => {
-				showResult = false;
-				if (!freePlay && passed(last) && !next) recap = true;
-			}}
+			dismiss={() => (showResult = false)}
 		>
 			<div class="results">
 				{#each score(last, targets) as row, i}
@@ -578,7 +580,7 @@
 					</p>
 				{/each}
 				<p>Peak Pending {last.peakPending} · Replacements {last.replacements} · Restarts {last.crashes}</p>
-				{#each last.groups as g}{#if g.reason}<p>{g.id} · {g.reason}</p>{/if}{/each}
+
 				{#if demand.jobs}<p>
 						{last.completed}
 						{last.completed === 1 ? 'video' : 'videos'} · First {last.first ? last.first / 1000 + ' s' : '—'} · {last.retries}
@@ -593,32 +595,18 @@
 							.join(' · ') || '—'}
 					</p>{/if}
 				<p>Idle spend {last.idle} cr · {last.crossings} WAN crossings</p>
-				<p>
-					{passed(last)
-						? chapter.recap
-						: last.peakPending
-							? 'Some Pods could not start. Inspect the capacity, placement rules and startup time in Overview.'
-							: goal.lesson}
-				</p>
-				{#if freePlay}<button onclick={() => (showResult = false)}>Return to free play</button
-					>{:else if passed(last) && next}
-					<a class="primary" href={chapterHref(chapter, next)}>Next goal →</a>
-				{:else}
-					<button
-						class="primary"
-						onclick={() => {
-							showResult = false;
-							recap = passed(last);
-						}}>{passed(last) ? 'Worth knowing' : 'Edit design'}</button
-					>
-				{/if}
+				{#if !passed(last) && !freePlay}<button onclick={() => {showResult=false; recap=true;}}>Explain result</button>{/if}
+				<button class="primary" onclick={() => {showResult=false; recap=!freePlay && passed(last);}}>Continue</button>
 			</div>
 		</GameWindow>
 	{/if}
-	{#if recap}
-		<GameWindow open title="Worth knowing" subtitle={chapter.title} icon="BookOpen" dismiss={() => (recap = false)}>
-			<p>{chapter.recap}</p>
-			<a class="primary" href={tierDesk(chapter.tier)}>Back to Scenarios</a>
+	{#if recap && last}
+		<GameWindow open title={passed(last) ? 'What you learned' : 'What happened'} subtitle={chapter.title} icon="BookOpen" dismiss={() => (recap = false)}>
+			<p>{passed(last) ? next ? goal.lesson : chapter.recap : last.peakPending ? 'Some Pods could not start. Check capacity, placement and startup time.' : goal.lesson}</p>
+				{#each last.groups as g}{#if g.reason}<p>{g.id} · {g.reason}</p>{/if}{/each}
+			{#if !passed(last)}<button onclick={() => recap=false}>Back to board</button>
+			{:else if next}<a class="primary" href={chapterHref(chapter,next)}>Next goal</a>
+			{:else}<a class="primary" href={tierDesk(chapter.tier)}>Back to Scenarios</a>{/if}
 		</GameWindow>
 	{/if}
 </div>

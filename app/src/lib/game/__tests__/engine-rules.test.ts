@@ -80,3 +80,42 @@ describe('one engine for the whole game', () => {
 		expect(goals.filter(id => !installedProfiles.has(id))).toEqual([]);
 	});
 });
+
+it('keeps curriculum routing and mission selection out of shared operations', () => {
+	for (const [path, code] of sources) {
+		if (!/^\/src\/lib\/game\/(engine|stations|resources)\//.test(path)) continue;
+		expect(code, path).not.toMatch(/from\s+['"][^'"]*\/campaign\/|\b(?:chapterId|scenarioId|workloadId)\s*===/);
+	}
+});
+
+it('keeps campaign dependencies out of shared code, including through factory helpers', () => {
+	const files = new Map(sources);
+	const seen = new Set<string>();
+	function visit(path: string, via: string[]) {
+		if (seen.has(path)) return;
+		seen.add(path);
+		const route = [...via, path];
+		expect(path, route.join(' -> ')).not.toContain('/campaign/');
+		const source = files.get(path) ?? '';
+		for (const [, spec] of source.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)['"]([.$][^'"]+)['"]/g)) {
+			const base = new URL(spec.replace(/^\$lib\//, '/src/lib/'), 'file://' + path).pathname;
+			const next = [base, base + '.ts', base + '/index.ts'].find(id => files.has(id));
+			if (next) visit(next, route);
+		}
+	}
+	for (const [path] of sources) {
+		if (/^\/src\/lib\/(game\/|factory\/(machine-service|engine|connection-pool|request-path|feed-service)\.ts)/.test(path))
+			visit(path, []);
+	}
+});
+
+it('keeps known application fixtures, menu choices and grading out of shared resources', () => {
+	for (const [path, code] of sources) {
+		if (!path.startsWith('/src/lib/game/')) continue;
+		expect(code, path).not.toMatch(/\b(?:scenarioId|chapterId|workloadId|installedProfiles|fieldsByScenario)\b/);
+		if (path.includes('/resources/')) {
+			expect(code, path).not.toMatch(/North Mill|ram_gb|Wrong redirects|Verified before rush|merchant-owner|report-worker-resource|Japanese comedy|Private passages|\b(?:Film|AIWorkload|runPlatform)\b/);
+			expect(code, path).not.toMatch(/(?:===|includes\()\s*['"](?:Composite|PostgreSQL|DynamoDB|Order ID|One group|SQL scan|Virtual nodes)['"]/);
+		}
+	}
+});

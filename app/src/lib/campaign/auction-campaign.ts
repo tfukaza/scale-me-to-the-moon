@@ -17,12 +17,12 @@ export const auctionCampaigns = {
 		},
 		promise: 'Keep every winner and amount correct. Every bidder must get the right reply, called a [[receipt]]. Deliver at least 95% within 200 ms. Use at most 23 storage checks.',
 		compare: [
-			'[[Independent servers]] can start bids together. Two handlers may both see 60 and both ask PostgreSQL to check their bids.',
-			'[[One queue]] finishes each bid before starting the next. That can avoid checks, but even unrelated lots wait. [[Per auction]] keeps a separate line for each lot. A popular lot can still build a long line.',
+			'Grouping by [[Request ID]] lets bids start together. Two handlers may both see 60 and both ask PostgreSQL to check their bids.',
+			'[[One group]] makes every bid wait its turn. You can also group by [[Bidder]] or [[Auction ID]]. Sol bids on several lots while Ada and Bo both bid on Luna. Which requests need to see each other’s results?',
 		],
 		trial: {
 			tool: 'app', field: 'queue', value: 'One queue',
-			instruction: 'Try [[One queue]] under [[Service queue]] in Node.js. Watch what happens to bids for other lots while Luna is busy.',
+			instruction: 'Try [[One group]] under [[Group requests by]] in Node.js. Watch what happens to bids for other lots while Luna is busy.',
 		},
 		question: 'Which bids need to wait for each other? Compare storage checks with reply times across lots.',
 		finding: (c) => c.metrics['Bid checks at storage'] > 23
@@ -44,13 +44,13 @@ export const auctionCampaigns = {
 			},
 			action: 'Next',
 		},
-		promise: 'Use at most 24 storage checks. Preserve the correct winner and price for every lot. Tell every bidder whether their offer was Accepted, Outbid or Closed. At least 95% must get the correct reply within 200 ms.',
+		promise: 'Fans check Luna’s price every 50 ms for six seconds. Show the current price every time with at most 16 spectator reads from storage. Bids get a separate allowance of 24 checks. Preserve the correct winner and price for every lot. Tell every bidder whether their offer was Accepted, Outbid or Closed. At least 95% must get the correct reply within 200 ms.',
 		compare: [
 			'[[Any time]] leaves the auction open. [[clock < closesAt]] compares the clock with the deadline. The < sign excludes a bid exactly at the bell.',
 			'[[Server read]] can reject a late offer early. [[Database commit]] waits until storage decides, so the clock can cross the deadline between these two checks.',
 		],
 		question: 'Compare Bo’s arrival, read and storage decision in Bids and receipts. Which time determines his reply?',
-		finding: ({ metrics }) => metrics['Bid checks at storage'] > 24 ? 'Earlier bids used up the budget. Which offers could have been rejected without a storage check?' : metrics['Late replies'] > 0 ? 'Trace the waiting bids. Did an unrelated lot block them?' : 'Trace the 4,980 ms bid and the second attempt at 5,030 ms. Did either change a winner after the bell?',
+		finding: ({ metrics }) => metrics['Outdated prices']?'When does a spectator stop seeing the previous winner after a successful bid?':metrics['Spectator storage reads']>16?'Many viewers asked for the same price between successful bids. Compare saved reads with the age of each reply.':metrics['Bid checks at storage'] > 24 ? 'Earlier bids used up the budget. Which offers could have been rejected without a storage check?' : metrics['Late replies'] > 0 ? 'Trace the waiting bids. Did an unrelated lot block them?' : 'Trace the 4,980 ms bid and the second attempt at 5,030 ms. Did either change a winner after the bell?',
 		success: 'Bo reached the app before the bell, but his bid reached the storage decision too late. His receipt said Closed and Mira kept Luna at 102.',
 	}),
 };

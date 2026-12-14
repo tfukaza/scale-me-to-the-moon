@@ -53,7 +53,7 @@ describe('Campaign design decisions', () => {
 				find(board, 'app').settings.queue = 'Independent servers';
 			} else {
 				solve(id, board);
-				find(board, 'worker').settings.feedSlots = '1';
+				find(board, 'app').settings.deliveryMax = 'Always';
 			}
 			expect(measure(installedMission(id, board), {}, 7143).passed).toBe(false);
 		}

@@ -104,7 +104,7 @@
 	{@const started = scenario.started || scenario.passed > 0}
 		<ScenarioScene id={scenarioArt(scenario)} machine={scenarioMachine(scenario)} />
 		<span class="caption">
-			<strong>{scenario.name}</strong>
+			<strong>{#each scenario.name.split(' — ') as line}<span>{line}</span>{/each}</strong>
 			<small>{scenario.type} · {scenario.count} {scenario.count === 1 ? 'goal' : 'goals'}</small>
 			<small>{scenario.description}</small>
 			<span class="status" class:partial={started && !complete} class:fresh={!started && !complete}>
@@ -163,6 +163,7 @@
 		padding-block: 10px;
 		overflow-wrap: anywhere;
 	}
+	.caption strong span { display: block; }
 	.caption strong {
 		font: 600 16px/1.22 var(--body);
 	}

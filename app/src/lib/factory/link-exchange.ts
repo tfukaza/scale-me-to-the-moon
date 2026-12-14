@@ -1,4 +1,5 @@
-import { cacheIsLive, defaultCachePolicy } from './cache-policy';
+import { fill, lookup } from '../game/resources/cache';
+import { defaultCachePolicy } from './cache-policy';
 import { CacheWindow } from './cache-window';
 import { Engine } from '../game/engine/engine';
 import type { RunEvidence } from '../game/model-run';
@@ -11,14 +12,8 @@ import { countMetric, timingMetrics, type Scorecard } from './scorecard';
 export { preset, type LinkLayout, type StorageFamily } from './link-index';
 
 // Request costs are discrete storage work units. The scheduler gives each connected shard its own queue.
-export const exchangeWaves = [
-	{ name: 'Launch day', request: 'Take visitors to the right link within 200 ms.' },
-	{ name: 'Creator pages', request: 'Show creators their ten newest links within 200 ms.' },
-	{ name: 'The big publisher', request: 'Launch Desk is flooding the store. Keep creator pages current and redirects fast.' },
-] as const;
-export const exchangeWinKey = 'moon-campaign-v3:link-exchange:won-v2';
-const intakeSeconds = 16;
-export const waveSeconds = intakeSeconds + 2;
+import { exchangeWaves, intakeSeconds, waveSeconds, linkTargets, creatorName, record, openingCatalog } from './link-profile';
+export { exchangeWaves, exchangeWinKey, waveSeconds, openingCatalog } from './link-profile';
 const second = 1000;
 /** The store's disk does one round of work every ten milliseconds, and the wave's requests arrive on those rounds. */
 const quantum = 10;
@@ -28,14 +23,6 @@ const operations = ['Redirect', 'Creator page', 'Publish'] as const;
 export interface Trace {
 	operation: Operation; input: string; rows: number; partitions: number[]; result: string[];
 	latency: number; fresh: boolean; storageWrites?: number;
-}
-const creatorName = (n: number) => n === 0 ? 'Launch Desk' : 'Studio ' + n;
-function record(id: number, creator: string, created: number): LinkRecord {
-	const code = 'k' + id.toString(36);
-	return { code, creator, created, destination: '/story/' + code };
-}
-export function openingCatalog() {
-	return Array.from({ length: 800 }, (_, i) => record(i, creatorName(i % 32), Math.floor(i / 3)));
 }
 export interface ExchangeDemand {
 	readonly bursts: readonly number[];
@@ -177,21 +164,21 @@ export class LinkExchange {
 		const miss = this.demand?.cache && !hit && trace.operation === 'Redirect';
 		const hops = this.demand ? (miss ? 6 : 4) : 0;
 		trace.latency = this.now - began + (hit ? 0 : quantum) + hops * messageHopMs;
-		if (trace.operation === 'Publish' && trace.latency <= (this.demand?.publishDeadlineMs ?? 200)) this.promptPublishes++;
+		if (trace.operation === 'Publish' && trace.latency <= (this.demand?.publishDeadlineMs ?? linkTargets.deadline)) this.promptPublishes++;
 		this.replies[trace.operation]++;
 		if (trace.operation === 'Redirect' && !trace.fresh) this.staleRedirects++;
 		this.correct[trace.operation] += Number(trace.fresh);
-		this.late[trace.operation] += Number(trace.latency > 200);
+		this.late[trace.operation] += Number(trace.latency > linkTargets.deadline);
 		this.responseTimes[trace.operation].push(trace.latency);
 		this.serving[trace.operation].add(Math.floor(began / second));
-		if (trace.fresh && trace.latency <= 200) this.good[trace.operation]++;
+		if (trace.fresh && trace.latency <= linkTargets.deadline) this.good[trace.operation]++;
 		else {
 			this.failed[trace.operation]++;
 			this.missedExamples.set(trace.operation, trace);
 		}
 		this.reports.set(trace.operation, trace);
 		if (probe) {
-			this.immediateRedirect = Number(trace.fresh && trace.latency <= 200);
+			this.immediateRedirect = Number(trace.fresh && trace.latency <= linkTargets.deadline);
 			this.probeEvent('Redirect replied', trace.result[0] ?? 'Missing destination');
 		}
 		if (trace.operation === 'Creator page') {
@@ -219,13 +206,11 @@ export class LinkExchange {
 		const cache = operation === 'Redirect' && this.demand?.cache;
 		if (cache) {
 			this.query(cache);
-			const held = this.cached.get(key);
-			const hit = !!held && cacheIsLive(held.expires, this.now);
+			const held = lookup(this.cached, key, this.now);
+			const hit = !!held;
 			this.meter.record(Math.floor(this.time), hit);
 			if (hit) {
 				this.hits++;
-				this.cached.delete(key);
-				this.cached.set(key, held);
 				this.finish({ operation, input: key, result: [held.destination], rows: 0, partitions: [],
 					latency: 0, fresh: held.destination === this.catalog.get(key)?.destination }, this.now, probe, this.current);
 				return;
@@ -253,9 +238,7 @@ export class LinkExchange {
 			this.disk.enqueue(plan.nodes[i], plan.work[i], operation === 'Redirect' && plan.nodes.length === 1, () => {
 				if (--remaining) return;
 				if (cache && fresh) {
-					this.cached.delete(key);
-					if (this.cached.size >= defaultCachePolicy.entries) this.cached.delete(this.cached.keys().next().value!);
-					this.cached.set(key, { destination: result[0], expires: this.now + (this.demand?.cacheSeconds ?? defaultCachePolicy.ttl) * 1000 });
+					fill(this.cached, key, { destination: result[0], expires: this.now + (this.demand?.cacheSeconds ?? defaultCachePolicy.ttl) * 1000 }, this.now, defaultCachePolicy.entries);
 				}
 				this.finish(trace, began, probe, packet);
 			}, packet);
@@ -311,11 +294,11 @@ export class LinkExchange {
 		this.send(operation === 'Publish' ? 'edit' : 'read', code);
 		if (operation === 'Redirect') {
 			const original = this.initial[this.draw(this.initial.length)].code;
-			const recent = this.wave === 2 && this.sent.Redirect % 4 === 0 ? this.publishedCodes.at(-10) : undefined;
+			const recent = this.profile.skew && this.sent.Redirect % 4 === 0 ? this.publishedCodes.at(-10) : undefined;
 			if (code || recent) this.sameWaveRedirects++;
 			this.read(operation, code ?? recent ?? original, probe);
 		} else {
-			const creator = this.wave === 2 && this.draw(10) < 9 ? creatorName(0) : creatorName(this.draw(32));
+			const creator = this.profile.skew && this.draw(10) < this.profile.skew ? creatorName(0) : creatorName(this.draw(32));
 			if (operation === 'Creator page') this.read(operation, creator);
 			else {
 				const base = 10000 * (this.wave + 1);
@@ -364,8 +347,8 @@ export class LinkExchange {
 				for (let i = 0; i < (this.demand.repeatCount ?? 0); i++) this.offer('Redirect', this.demand.repeatedCode);
 			}
 			if (step % 5 === 0) this.offer('Redirect');
-			if (this.wave === 2 ? step % 20 < 10 : step % 20 === 0) this.offer('Publish');
-			if (this.wave && step % 20 === 19) this.offer('Creator page');
+			if (step % 20 < this.profile.publishRounds) this.offer('Publish');
+			if (this.profile.pages && step % 20 === 19) this.offer('Creator page');
 		}
 		for (let i = 0; i < (this.layout.partitionCount ?? 4); i++)
 			this.loads[i].peak = Math.max(this.loads[i].peak, this.disk.depth(i));
@@ -397,9 +380,10 @@ export class LinkExchange {
 	private get metCount() { return this.good.Redirect + this.good.Publish + this.good['Creator page']; }
 	private get missedCount() { return this.failed.Redirect + this.failed.Publish + this.failed['Creator page']; }
 	private percent(op: Operation) { return this.sent[op] ? this.good[op] * 100 / this.sent[op] : null; }
+	private get profile() { return exchangeWaves[this.wave]; }
 	private get passed() {
-		return this.done && (this.percent('Redirect') ?? 0) >= 95 && (this.percent('Publish') ?? 0) >= 95
-			&& (!this.wave || (this.percent('Creator page') ?? 0) >= 95);
+		return this.done && (this.percent('Redirect') ?? 0) >= linkTargets.minimum && (this.percent('Publish') ?? 0) >= linkTargets.minimum
+			&& (!this.profile.pages || (this.percent('Creator page') ?? 0) >= linkTargets.minimum);
 	}
 	scorecard(): Scorecard {
 		const { family, group, secondary, order, buckets, capacity } = this.layout;

@@ -981,12 +981,12 @@
 			"Settled writes": 5,
 			"Duplicate writes": 0,
 			"Malformed jobs quarantined": 0,
-			"Installed lease ($/hr)": 22,
+			"Installed lease ($/hr)": 30,
 			"Jobs offered": 7,
 			"Jobs finished": 5,
 			"Worker utilization (%)": 29
 		},
-		"digest": "87781a6168d2bc9c"
+		"digest": "72e0dc8ae013ac47"
 	},
 	"idempotent-writes | - | starter | 4919": {
 		"passed": false,
@@ -994,12 +994,12 @@
 			"Settled writes": 5,
 			"Duplicate writes": 0,
 			"Malformed jobs quarantined": 0,
-			"Installed lease ($/hr)": 22,
+			"Installed lease ($/hr)": 30,
 			"Jobs offered": 7,
 			"Jobs finished": 5,
 			"Worker utilization (%)": 29
 		},
-		"digest": "87781a6168d2bc9c"
+		"digest": "72e0dc8ae013ac47"
 	},
 	"idempotent-writes | - | solved | 7143": {
 		"passed": true,
@@ -1007,12 +1007,12 @@
 			"Settled writes": 6,
 			"Duplicate writes": 0,
 			"Malformed jobs quarantined": 1,
-			"Installed lease ($/hr)": 22,
+			"Installed lease ($/hr)": 30,
 			"Jobs offered": 7,
 			"Jobs finished": 6,
 			"Worker utilization (%)": 45
 		},
-		"digest": "8eca52d338affad0"
+		"digest": "42dd58c228ba5912"
 	},
 	"idempotent-writes | - | solved | 4919": {
 		"passed": true,
@@ -1020,12 +1020,12 @@
 			"Settled writes": 6,
 			"Duplicate writes": 0,
 			"Malformed jobs quarantined": 1,
-			"Installed lease ($/hr)": 22,
+			"Installed lease ($/hr)": 30,
 			"Jobs offered": 7,
 			"Jobs finished": 6,
 			"Worker utilization (%)": 45
 		},
-		"digest": "8eca52d338affad0"
+		"digest": "42dd58c228ba5912"
 	},
 	"dead-letters | - | starter | 7143": {
 		"passed": false,
@@ -1286,6 +1286,8 @@
 	"auction-night-closing | - | starter | 7143": {
 		"passed": false,
 		"metrics": {
+			"Spectator storage reads": 120,
+			"Outdated prices": 0,
 			"Customer promises met": 0,
 			"Wrong replies": 1,
 			"Late replies": 0,
@@ -1296,11 +1298,13 @@
 			"Correct bid replies within 200 ms (%)": 93.10344827586206,
 			"Bid reply p95 (ms)": 60
 		},
-		"digest": "bdd4f422bae2c4b8"
+		"digest": "b835991620e2acbe"
 	},
 	"auction-night-closing | - | starter | 4919": {
 		"passed": false,
 		"metrics": {
+			"Spectator storage reads": 120,
+			"Outdated prices": 0,
 			"Customer promises met": 0,
 			"Wrong replies": 1,
 			"Late replies": 0,
@@ -1311,11 +1315,13 @@
 			"Correct bid replies within 200 ms (%)": 93.10344827586206,
 			"Bid reply p95 (ms)": 60
 		},
-		"digest": "bdd4f422bae2c4b8"
+		"digest": "b835991620e2acbe"
 	},
 	"auction-night-closing | - | solved | 7143": {
 		"passed": true,
 		"metrics": {
+			"Spectator storage reads": 6,
+			"Outdated prices": 0,
 			"Customer promises met": 1,
 			"Wrong replies": 0,
 			"Late replies": 0,
@@ -1326,11 +1332,13 @@
 			"Correct bid replies within 200 ms (%)": 100,
 			"Bid reply p95 (ms)": 60
 		},
-		"digest": "d41496def9ff2116"
+		"digest": "e5e3994a19f69914"
 	},
 	"auction-night-closing | - | solved | 4919": {
 		"passed": true,
 		"metrics": {
+			"Spectator storage reads": 6,
+			"Outdated prices": 0,
 			"Customer promises met": 1,
 			"Wrong replies": 0,
 			"Late replies": 0,
@@ -1341,7 +1349,7 @@
 			"Correct bid replies within 200 ms (%)": 100,
 			"Bid reply p95 (ms)": 60
 		},
-		"digest": "d41496def9ff2116"
+		"digest": "e5e3994a19f69914"
 	},
 	"wide-surge | - | starter | 7143": {
 		"passed": false,
@@ -2078,9 +2086,9 @@
 			"Events examined": 720,
 			"Partitions visited": 720,
 			"Largest request (ms)": 3600,
-			"Slowest completed reply (ms)": 3972
+			"Slowest completed reply (ms)": 3996
 		},
-		"digest": "78dc67952c48bd62"
+		"digest": "f139125167806de8"
 	},
 	"market-storage | - | starter | 4919": {
 		"passed": false,
@@ -2091,9 +2099,9 @@
 			"Events examined": 720,
 			"Partitions visited": 720,
 			"Largest request (ms)": 3600,
-			"Slowest completed reply (ms)": 3972
+			"Slowest completed reply (ms)": 3996
 		},
-		"digest": "78dc67952c48bd62"
+		"digest": "f139125167806de8"
 	},
 	"market-storage | - | solved | 7143": {
 		"passed": true,
@@ -2104,9 +2112,9 @@
 			"Events examined": 10,
 			"Partitions visited": 1,
 			"Largest request (ms)": 32,
-			"Slowest completed reply (ms)": 52
+			"Slowest completed reply (ms)": 58
 		},
-		"digest": "fbd37cfc4e96b35a"
+		"digest": "187513adc20e4d4a"
 	},
 	"market-storage | - | solved | 4919": {
 		"passed": true,
@@ -2117,9 +2125,9 @@
 			"Events examined": 10,
 			"Partitions visited": 1,
 			"Largest request (ms)": 32,
-			"Slowest completed reply (ms)": 52
+			"Slowest completed reply (ms)": 58
 		},
-		"digest": "fbd37cfc4e96b35a"
+		"digest": "187513adc20e4d4a"
 	},
 	"delivery-backlog | - | starter | 7143": {
 		"passed": false,
@@ -2127,13 +2135,18 @@
 			"Timely current lists (%)": 0,
 			"List writes": 289,
 			"Peak queue": 348,
+			"Database lookups": 3,
+			"Cache hits": 0,
+			"Cache misses": 0,
+			"Missing stories": 6,
+			"Duplicate IDs": 0,
 			"Pending updates": 239,
 			"Longest update (ms)": 5130,
 			"Outdated lists": 3,
 			"Lookups per visit": 1,
 			"Longest visit (ms)": 28
 		},
-		"digest": "9d166416d2a08e95"
+		"digest": "e0a98b1052e217ac"
 	},
 	"delivery-backlog | - | starter | 4919": {
 		"passed": false,
@@ -2141,13 +2154,18 @@
 			"Timely current lists (%)": 0,
 			"List writes": 289,
 			"Peak queue": 348,
+			"Database lookups": 3,
+			"Cache hits": 0,
+			"Cache misses": 0,
+			"Missing stories": 6,
+			"Duplicate IDs": 0,
 			"Pending updates": 239,
 			"Longest update (ms)": 5130,
 			"Outdated lists": 3,
 			"Lookups per visit": 1,
 			"Longest visit (ms)": 28
 		},
-		"digest": "9d166416d2a08e95"
+		"digest": "e0a98b1052e217ac"
 	},
 	"delivery-backlog | - | solved | 7143": {
 		"passed": true,
@@ -2155,13 +2173,18 @@
 			"Timely current lists (%)": 100,
 			"List writes": 0,
 			"Peak queue": 0,
+			"Database lookups": 6,
+			"Cache hits": 0,
+			"Cache misses": 0,
+			"Missing stories": 0,
+			"Duplicate IDs": 0,
 			"Pending updates": 0,
 			"Longest update (ms)": 0,
 			"Outdated lists": 0,
 			"Lookups per visit": 2,
 			"Longest visit (ms)": 38
 		},
-		"digest": "3448169f46a01f3c"
+		"digest": "27f40321a4268d8d"
 	},
 	"delivery-backlog | - | solved | 4919": {
 		"passed": true,
@@ -2169,13 +2192,18 @@
 			"Timely current lists (%)": 100,
 			"List writes": 0,
 			"Peak queue": 0,
+			"Database lookups": 6,
+			"Cache hits": 0,
+			"Cache misses": 0,
+			"Missing stories": 0,
+			"Duplicate IDs": 0,
 			"Pending updates": 0,
 			"Longest update (ms)": 0,
 			"Outdated lists": 0,
 			"Lookups per visit": 2,
 			"Longest visit (ms)": 38
 		},
-		"digest": "3448169f46a01f3c"
+		"digest": "27f40321a4268d8d"
 	},
 	"mixed-audience | - | starter | 7143": {
 		"passed": false,
@@ -2183,13 +2211,18 @@
 			"Timely current lists (%)": 25,
 			"List writes": 0,
 			"Peak queue": 0,
+			"Database lookups": 432,
+			"Cache hits": 0,
+			"Cache misses": 0,
+			"Missing stories": 0,
+			"Duplicate IDs": 0,
 			"Pending updates": 0,
 			"Longest update (ms)": 0,
 			"Outdated lists": 0,
 			"Lookups per visit": 9,
 			"Longest visit (ms)": 738
 		},
-		"digest": "a4bdfaa89c1952a2"
+		"digest": "123b3233a3b13b23"
 	},
 	"mixed-audience | - | starter | 4919": {
 		"passed": false,
@@ -2197,13 +2230,18 @@
 			"Timely current lists (%)": 25,
 			"List writes": 0,
 			"Peak queue": 0,
+			"Database lookups": 432,
+			"Cache hits": 0,
+			"Cache misses": 0,
+			"Missing stories": 0,
+			"Duplicate IDs": 0,
 			"Pending updates": 0,
 			"Longest update (ms)": 0,
 			"Outdated lists": 0,
 			"Lookups per visit": 9,
 			"Longest visit (ms)": 738
 		},
-		"digest": "a4bdfaa89c1952a2"
+		"digest": "123b3233a3b13b23"
 	},
 	"mixed-audience | - | solved | 7143": {
 		"passed": true,
@@ -2211,13 +2249,18 @@
 			"Timely current lists (%)": 100,
 			"List writes": 32,
 			"Peak queue": 16,
+			"Database lookups": 96,
+			"Cache hits": 0,
+			"Cache misses": 0,
+			"Missing stories": 0,
+			"Duplicate IDs": 0,
 			"Pending updates": 0,
-			"Longest update (ms)": 170,
+			"Longest update (ms)": 330,
 			"Outdated lists": 0,
 			"Lookups per visit": 2,
 			"Longest visit (ms)": 178
 		},
-		"digest": "ec3bc31a63b1ba47"
+		"digest": "adcd2ec200085c5d"
 	},
 	"mixed-audience | - | solved | 4919": {
 		"passed": true,
@@ -2225,13 +2268,18 @@
 			"Timely current lists (%)": 100,
 			"List writes": 32,
 			"Peak queue": 16,
+			"Database lookups": 96,
+			"Cache hits": 0,
+			"Cache misses": 0,
+			"Missing stories": 0,
+			"Duplicate IDs": 0,
 			"Pending updates": 0,
-			"Longest update (ms)": 170,
+			"Longest update (ms)": 330,
 			"Outdated lists": 0,
 			"Lookups per visit": 2,
 			"Longest visit (ms)": 178
 		},
-		"digest": "ec3bc31a63b1ba47"
+		"digest": "adcd2ec200085c5d"
 	},
 	"oncall-alert | - | starter | 7143": {
 		"passed": false,

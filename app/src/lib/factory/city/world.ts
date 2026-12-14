@@ -24,7 +24,7 @@ import {
 	cityAccessChoices, cityAccessRule, cityListings, newCityAccessState,
 	type CityAccessJob, type CityActor, type CityListing,
 } from './access';
-import type { AccessRule } from '../../game/resources/policy';
+import type { AccessRule } from '../access-rules';
 import { CityMonitor, type RackHealth } from './monitor';
 import { cityScorecard, newCityScore } from './score';
 import { cacheIsLive } from '../cache-policy';

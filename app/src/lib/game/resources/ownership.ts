@@ -1,5 +1,5 @@
 import { hash } from './rows';
-export const strategies = ['Modulo', 'Hash ring', 'Virtual nodes'] as const;
+export type Strategy = 'modulo' | 'ring' | 'virtual';
 export interface Token {
 	end: number;
 	owner: number;
@@ -11,12 +11,12 @@ export function position(key: string) {
 	x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
 	return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
 }
-export function tokens(count: number, strategy: string, expanded: boolean): Token[] {
+export function tokens(count: number, strategy: Strategy, expanded: boolean): Token[] {
 	const map: Token[] = [];
 	for (let i = 0; i < count; i++) {
 		map.push({ end: ((i + 1) % count) / count, owner: i });
-		if (expanded && (strategy === 'Virtual nodes' || i === 0))
-			map.push({ end: (i + (strategy === 'Virtual nodes' ? 1 / (count + 1) : 0.5)) / count, owner: count });
+		if (expanded && (strategy === 'virtual' || i === 0))
+			map.push({ end: (i + (strategy === 'virtual' ? 1 / (count + 1) : 0.5)) / count, owner: count });
 	}
 	return map.sort((a, b) => a.end - b.end);
 }
@@ -28,13 +28,13 @@ export class Ownership {
 	readonly after: Token[];
 	constructor(
 		readonly count: number,
-		readonly strategy: string,
+		readonly strategy: Strategy,
 	) {
 		this.before = tokens(count, strategy, false);
 		this.after = tokens(count, strategy, true);
 	}
 	owner(key: string, expanded: boolean) {
-		if (this.strategy === 'Modulo') return hash(key) % (this.count + Number(expanded));
+		if (this.strategy === 'modulo') return hash(key) % (this.count + Number(expanded));
 		return ownerAt(expanded ? this.after : this.before, position(key));
 	}
 	distribution(keys: readonly string[]) {

@@ -118,7 +118,7 @@ export const guided: Record<string, GuidedScript> = {
 export const campaigns: Record<string, CampaignScript> = {
 	'big-publisher': campaign({
 		title: 'A national publisher joins', scene: 'You operate Tiny Orbit, a service that turns long web addresses into short links. Launch Desk now publishes nearly nine out of ten new links. Its editors complain that their newest links arrive late.',
-		path: 'Tiny Orbit spreads new links across four PostgreSQL shards. A second index lists the newest codes by creator. Every Launch Desk post updates the same creator entry, so one disk can be swamped while others sit idle. That’s a [[hot partition]].',
+		path: 'Tiny Orbit can spread new links across up to four PostgreSQL servers. A second index lists the newest codes by creator. Every Launch Desk post updates the same creator entry, so one disk can be swamped while others sit idle. That’s a [[hot partition]].',
 		context: { title: 'Can one creator use several disks?', paragraphs: [
 			'With one [[bucket]], the editor looks up one list. With four, the store uses each code’s hash to pick one of four smaller lists for that creator. The editor’s page now has to merge four lists to find the newest ten.',
 			'Standard storage costs $48/hr. Expanded adds $8/hr to speed up every disk. The connected Redis costs $5/hr when used for redirects. It can spare repeated lookups.',

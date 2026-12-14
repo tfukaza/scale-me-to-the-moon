@@ -5,7 +5,7 @@ export const article: GuideArticle = {
 	title: 'Choosing Between SQL and NoSQL Databases',
 	category: 'databases',
 	summary: 'Compare tables, documents, and caches by the reads, writes, and guarantees your application needs.',
-	practice: { href: '/workshops/new-grad/blog-data', label: 'Play The publishing platform' },
+	practice: { href: '/workshops/new-grad/blog-data', label: 'Play Moonrise Publishing · Part 1 — The publishing platform' },
 	sections: [
 		{
 			heading: 'Which question comes first?',
@@ -46,7 +46,7 @@ An index on author ID and publication order helps find that author’s newest po
 
 Waiting for those copies makes the rename slower. Acknowledging first leaves a window when a page can show the old name. Those are choices the application makes for this design. MongoDB also supports indexes, schema validation, and transactions across documents.`,
 			links: [
-				{ href: '/workshops/new-grad/byline', label: 'Play The byline correction' },
+				{ href: '/workshops/new-grad/byline', label: 'Play Moonrise Publishing · Part 2 — The byline correction' },
 				{ href: 'https://www.mongodb.com/docs/manual/data-modeling/', label: 'MongoDB data modeling' },
 				{
 					href: 'https://www.mongodb.com/docs/manual/data-modeling/referencing/',
@@ -65,7 +65,7 @@ Waiting for those copies makes the rename slower. Acknowledging first leaves a w
 **Cassandra** can spread incoming activity across machines by user. It fits a large stream of events with predictable reads. A new question such as “which accounts used this device?” might require a second table maintained on every write. If reports change frequently, an existing PostgreSQL database with an ordered index may be simpler. Choose a partition key for the query you need to serve, then consider whether your busiest key will concentrate too much work. Read and write consistency levels affect which replicas must reply. Activity history explores how ordering and time buckets affect the records a query visits.`,
 			links: [
 				{ href: '/workshops/new-grad/blog', label: 'Play Redis hot-key caching' },
-				{ href: '/workshops/new-grad/product-catalog', label: 'Play The expanding catalog' },
+				{ href: '/workshops/new-grad/product-catalog', label: 'Play Orbit Books · Part 1 — The expanding catalog' },
 				{ href: '/workshops/junior/history-store', label: 'Play Cassandra partition keys' },
 				{ href: '/workshops/junior/people', label: 'Play People you may know' },
 				{ href: 'https://redis.io/docs/latest/develop/use-cases/cache-aside/', label: 'Redis cache-aside' },
@@ -92,12 +92,12 @@ Adding another database or cache also adds a path to configure, monitor, and rec
 				{ href: 'https://www.postgresql.org/docs/current/sql-createindex.html', label: 'Building a PostgreSQL index' },
 				{ href: 'https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.Partitions.html', label: 'DynamoDB partitions' },
 				{ href: 'https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/GSI.OnlineOps.html', label: 'Adding a global secondary index' },
-				{ href: '/workshops/new-grad/short-links', label: 'Play Short links' },
-				{ href: '/workshops/new-grad/unexpected-query', label: 'Play The unexpected query' },
-				{ href: '/workshops/new-grad/sharding', label: 'Play Sharding with PostgreSQL' },
-				{ href: '/workshops/junior/hash-ring', label: 'Play The hash ring' },
-				{ href: '/workshops/junior/growing-pains', label: 'Play Growing pains' },
-				{ href: '/workshops/junior/marketplace', label: 'Play The marketplace' },
+				{ href: '/workshops/new-grad/short-links', label: 'Play Tiny Orbit Search · Part 1 — Short links' },
+				{ href: '/workshops/new-grad/unexpected-query', label: 'Play Tiny Orbit Search · Part 2 — The unexpected query' },
+				{ href: '/workshops/new-grad/sharding', label: 'Play Tiny Orbit Scaling · Part 1 — Sharding' },
+				{ href: '/workshops/junior/hash-ring', label: 'Play Tiny Orbit Scaling · Part 2 — The hash ring' },
+				{ href: '/workshops/junior/growing-pains', label: 'Play Tiny Orbit Scaling · Part 3 — Growing pains' },
+				{ href: '/workshops/junior/marketplace', label: 'Play Orbit Books · Part 2 — The marketplace' },
 			],
 		},
 	],

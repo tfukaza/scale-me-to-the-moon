@@ -118,7 +118,7 @@ export function validate(def: DatabaseScenario) {
 		}
 		if (rule.result) type(def.fields, rule.result);
 		for (const ref of rule.match ?? []) for (const key of options(ref)) compatible(type(def.fields, key), type(def.request, key));
-		if (rule.queueSlot && slot(rule.queueSlot).options.some(([v]) => !['perKey','single','none'].includes(v))) throw new Error('Unknown queue');
+		if (rule.queueSlot && slot(rule.queueSlot).options.some(([v]) => !['perKey','single','none'].includes(v) && !(v.startsWith('field:') && Object.hasOwn(def.request, v.slice(6))))) throw new Error('Unknown queue');
 		if (rule.timing && slot(rule.timing).options.some(([v]) => !['read','commit','perKey','single'].includes(v)))
 			throw new Error('Unknown write timing');
 	}

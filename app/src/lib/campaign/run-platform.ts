@@ -1,0 +1,434 @@
+import type { Board, Machine } from '../factory/topology';
+import type { Trace } from '../factory/workload';
+import { Engine } from '../game/engine/engine';
+import type { ServiceState } from '../game/engine/kernel';
+import { steadyService } from '../game/engine/service';
+import { serveInTurn, serviceRate } from '../game/stations/processor';
+import { BrokerQueue, type BrokerRules, type Delivery } from '../game/resources/broker';
+import { ConfirmationJoin } from '../game/resources/workflow';
+import { WorkerSlots } from '../game/resources/workers';
+import type { PlayableModel } from '../game/model-run';
+
+interface Api {
+	node: Machine;
+	db?: Machine;
+	queues: string[];
+	mode: string;
+	parallel: boolean;
+	durable: boolean;
+}
+interface Platform {
+	board: Board;
+	duration: number;
+	lease: number;
+	fiber: string;
+	gateway?: string;
+	apis: Api[];
+	queues: { id: string; lanes: string[]; rules: BrokerRules }[];
+	workers: { id: string; slots: number; sources: string[]; stores: string[]; cache?: string }[];
+	clients: number;
+	interval: number;
+	backoff: boolean;
+	quota: number;
+	requests: { start: number; kind: 'review' | 'dispute' | 'refund'; interrupt?: number }[];
+}
+interface Run {
+	id: number;
+	start: number;
+	kind: string;
+	interrupt?: number;
+	api: Api;
+	queue: string;
+	state: string;
+	join: ConfirmationJoin;
+	steps: Set<number>;
+	saved: Set<number>;
+	ack?: number;
+	done?: number;
+	seen: number;
+	lag: number;
+	crash?: number;
+	recovery?: number;
+	wait: number;
+	cause: string;
+	retry?: Task;
+}
+interface Task extends Delivery {
+	run: Run;
+	step: number;
+	throttled: boolean;
+	interrupted: boolean;
+}
+type Event = { run: (at: number) => void };
+
+export function runPlatform(p: Platform, seed: number): PlayableModel {
+	const engine = new Engine<Event, undefined, ServiceState>(
+		{ open: () => undefined, close: () => engine.traffic.roll(), handle: (at, e) => e.run(at) },
+		seed,
+		{ durationMs: p.duration },
+	);
+	const service = steadyService(engine),
+		traffic = engine.traffic;
+	const schedule = (at: number, run: Event['run']) => {
+		if (at < p.duration) engine.schedule(at, { run });
+	};
+	const queues = new Map(p.queues.map((q) => [q.id, new BrokerQueue<Task>(q.rules)]));
+	const workers = new WorkerSlots<Task, BrokerQueue<Task>>();
+	const machines = new Map(p.workers.map((w) => [w.id, w]));
+	for (const w of p.workers)
+		workers.add(
+			w.id,
+			w.sources.map((id) => queues.get(id)!),
+			w.slots,
+		);
+	const runs: Run[] = [],
+		exchanges: string[][] = [],
+		incidents: string[][] = [];
+	let seq = 0,
+		tokens = 0,
+		active = 0,
+		throttles = 0,
+		replayed = 0,
+		lost = 0,
+		unknown = 0,
+		gets = 0,
+		cursor = 0;
+	const api = () => p.apis[cursor++ % p.apis.length];
+	const trace = (r: Run, start: number, read = false): Trace => ({
+		id: ++seq,
+		kind: read ? 'read' : 'edit',
+		key: r.id,
+		start,
+		steps: [],
+		version: 0,
+		expected: 0,
+		ms: 0,
+		ok: false,
+	});
+	function leg(packet: Trace, from: string, to: string, start: number, end: number) {
+		traffic.count(from + '>' + to);
+		traffic.leg(packet, from, to, start, end);
+	}
+	function process(
+		r: Run,
+		from: string,
+		node: Machine,
+		start: number,
+		ms: number,
+		read: boolean,
+		done: Event['run'],
+	) {
+		const t = trace(r, start, read),
+			at = start + 4;
+		leg(t, from, node.id, start, at);
+		schedule(at, (time) => {
+			const slot = serveInTurn(t, node, time, service, (ms * serviceRate(node, service)) / (1000 * node.level));
+			if ('failure' in slot) return;
+			traffic.stay(t, node.id, time, slot.start, slot.end);
+			schedule(slot.end, done);
+		});
+	}
+	function request(r: Run, a: Api, at: number, read: boolean, done: Event['run']) {
+		if (p.gateway) leg(trace(r, at, read), p.fiber, p.gateway, at, at + 4);
+		process(r, p.gateway ?? p.fiber, a.node, at + (p.gateway ? 4 : 0), read ? 12 : 20, read, (end) => {
+			if (a.db) process(r, a.node.id, a.db, end, 2, read, done);
+			else if (read) unknown++;
+			else r.cause = 'No run store';
+		});
+	}
+	function poll(r: Run, at: number, client: number) {
+		const a = api();
+		gets++;
+		request(r, a, at, true, (end) => {
+			const status = a.db === r.api.db ? r.state : 'unknown';
+			if (status === 'unknown') unknown++;
+			if (client === 0 && r.id <= 2 && exchanges.length < 120)
+				exchanges.push([
+					String(Math.round(end)),
+					'GET /runs/' + r.id,
+					status === 'unknown' ? '404' : '200',
+					status,
+					String(r.saved.size),
+				]);
+			if (status === 'completed') {
+				r.seen++;
+				r.lag = Math.max(r.lag, end - r.done!);
+			} else if (status !== 'failed')
+				schedule(end + (p.backoff && status === 'queued' ? 1500 : p.interval), (t) => poll(r, t, client));
+		});
+	}
+	function ack(r: Run, at: number) {
+		r.ack = at;
+		if (p.clients && r.id <= 2)
+			exchanges.push([
+				String(Math.round(at)),
+				'POST /runs',
+				r.done ? '200' : '202',
+				'/runs/' + r.id,
+				String(r.saved.size),
+			]);
+		for (let i = 0; i < p.clients; i++) schedule(at, (t) => poll(r, t, i));
+	}
+	function complete(r: Run, at: number) {
+		r.done = at;
+		r.state = 'completed';
+		if (!r.saved.size) r.saved.add(5);
+		if (r.ack === undefined) ack(r, at);
+	}
+	function enqueue(r: Run, step: number, at: number) {
+		queues
+			.get(r.queue)!
+			.admit({
+				id: ++seq,
+				key: r.id,
+				kind: r.kind === 'dispute' ? 'urgent' : r.kind === 'refund' ? 'routine' : 'background',
+				eligible: at,
+				attempts: 0,
+				state: 'waiting',
+				run: r,
+				step,
+				throttled: false,
+				interrupted: false,
+			});
+	}
+	function finish(job: Task, node: string, at: number) {
+		const { run: r, step } = job;
+		const writer = machines.get(node)!;
+		if ((step === 5 || r.api.durable) && !writer.stores.includes(r.api.db!.id)) {
+			r.cause = 'No write to PostgreSQL';
+			return;
+		}
+		const advance = (time: number) => {
+			if (r.state === 'failed') return;
+			r.steps.add(step);
+			const joined = r.join.commit({ key: r.id, field: String(step) });
+			if (r.api.durable) r.saved.add(step);
+			if (step === 5) for (const completed of r.steps) r.saved.add(completed);
+			if (step === 5) {
+				complete(r, time);
+				return;
+			}
+			if (r.retry) {
+				// A tool retry waits for reconstruction of every input to the join.
+				if (r.steps.size === r.retry.step - 1) {
+					r.retry.eligible = time;
+					r.retry = undefined;
+				} else if (!r.api.parallel) enqueue(r, step + 1, time);
+			} else if (step === 4) enqueue(r, 5, time);
+			else if (joined) enqueue(r, 4, time);
+			else if (!r.api.parallel) enqueue(r, step + 1, time);
+			dispatch(time);
+		};
+		if (r.api.durable || step === 5) process(r, node, r.api.db!, at, 2, false, advance);
+		else advance(at);
+	}
+	// Checks 1–3 join before the tool (4). Publication (5) commits the final result.
+	// Provider throttling holds a slot for backoff without consuming a broker retry.
+	function dispatch(at: number) {
+		workers.dispatch(
+			at,
+			() => true,
+			(job, slot, owner) => {
+				const { run: r, step } = job,
+					worker = machines.get(slot.node)!;
+				const check = step <= 3,
+					model = check || r.kind !== 'review';
+				job.throttled = model && active >= p.quota;
+				job.interrupted = !job.throttled && step === r.interrupt && r.crash === undefined;
+				const duration = job.throttled
+					? 150
+					: (check ? 400 : step === 4 ? 500 : model ? 350 : 100) / (job.interrupted ? 2 : 1);
+				if (job.throttled) throttles++;
+				else {
+					if (model) active++;
+					tokens += check ? (worker.cache ? 200 : 400) : model ? 600 : 0;
+					if (r.state !== 'failed') r.state = 'running';
+					r.wait = Math.max(r.wait, at - job.eligible);
+					if (r.crash !== undefined && at >= r.crash + 500 && r.recovery === undefined) r.recovery = at - r.crash;
+				}
+				const t = trace(r, at);
+				leg(t, r.queue, worker.id, at, at + 4);
+				traffic.stay(t, worker.id, at + 4, at + 4, at + duration);
+				if (check && worker.cache && !job.throttled) leg(t, worker.id, worker.cache, at + 4, at + 8);
+				schedule(at + duration, (time) => {
+					if (job.interrupted) {
+						workers.interrupt(time, (j) => j === job);
+						if (model) active--;
+						r.crash = time;
+						const rebuild = (step === 4 || !r.api.parallel) && r.saved.size < step - 1;
+						const outcome = owner.fail(job, rebuild ? Infinity : time + 500);
+						if (rebuild && outcome === 'retry') r.retry = job;
+						incidents.push([
+							String(r.id),
+							check ? 'File check' : 'Tool wait',
+							String(r.steps.size),
+							String(r.saved.size),
+							outcome,
+						]);
+						if (outcome === 'retry') {
+							r.state = 'queued';
+							schedule(time + 500, (retry) => {
+								r.join.restart();
+								for (const s of r.steps)
+									if (!r.join.has(r.id, String(s))) {
+										replayed++;
+										r.steps.delete(s);
+										if (r.api.parallel || s === 1) enqueue(r, s, retry);
+									}
+								dispatch(retry);
+							});
+						} else {
+							lost++;
+							r.cause = outcome;
+							r.state = 'failed';
+						}
+					}
+					workers.finish(time, (j, s, q) => {
+						if (j.interrupted) return;
+						if (j.throttled) {
+							j.state = 'waiting';
+							j.attempts--;
+							j.eligible = time;
+							return;
+						}
+						if (j.step <= 3 || j.run.kind !== 'review') active--;
+						q.settle(j);
+						finish(j, s.node, time);
+					});
+					dispatch(time);
+				});
+				return duration;
+			},
+		);
+	}
+	for (const [i, input] of p.requests.entries()) {
+		schedule(input.start, (start) => {
+			if (!p.apis.length) return;
+			const a = api();
+			const r: Run = {
+				...input,
+				id: i + 1,
+				api: a,
+				queue: '',
+				state: 'unknown',
+				join: new ConfirmationJoin(a.durable, ['1', '2', '3']),
+				steps: new Set(),
+				saved: new Set(),
+				seen: 0,
+				lag: 0,
+				wait: 0,
+				cause: '',
+			};
+			runs.push(r);
+			if (a.mode === 'Before handoff') ack(r, start);
+			// An acknowledgement on the first byte races the creation of the run record.
+			request(r, a, start + 32, false, (end) => {
+				r.state = 'queued';
+				const lane = r.kind === 'review' ? 'Background' : r.kind === 'dispute' ? 'Urgent' : 'Routine';
+				const q = p.queues.find((q) => a.queues.includes(q.id) && q.lanes.includes(lane));
+				if (q) {
+					r.queue = q.id;
+					leg(trace(r, end), a.node.id, q.id, end, end + 4);
+					schedule(end + 4, (time) => {
+						enqueue(r, r.kind === 'review' ? 1 : 5, time);
+						if (r.kind === 'review' && a.parallel) {
+							enqueue(r, 2, time);
+							enqueue(r, 3, time);
+						}
+						if (a.mode === 'Buffered') ack(r, time);
+						dispatch(time);
+					});
+				} else if (r.kind === 'refund') {
+					tokens += 200;
+					r.state = 'running';
+					if (a.mode === 'Buffered') ack(r, end);
+					schedule(end + 160, (time) => process(r, a.node.id, a.db!, time, 2, false, (t) => complete(r, t)));
+				} else {
+					r.state = 'failed';
+					r.cause = 'No matching queue';
+				}
+			});
+		});
+	}
+	function metrics() {
+		let complete = 0,
+			visible = 0,
+			delay = 0,
+			post = 0,
+			support = 0,
+			review = 0,
+			recovery = 0;
+		for (const r of runs) {
+			if (r.done) {
+				complete++;
+				if (r.kind === 'review') review = Math.max(review, r.done - r.start);
+				else support = Math.max(support, r.done - r.start);
+			}
+			if (p.clients && r.done && r.seen === p.clients) visible++;
+			delay = Math.max(delay, r.lag);
+			post = Math.max(post, (r.ack ?? engine.now) - r.start);
+			if (r.crash !== undefined && r.state !== 'failed')
+				recovery = Math.max(recovery, r.recovery ?? engine.now - r.crash);
+		}
+		return {
+			'Correct outcomes': complete,
+			Tokens: tokens,
+			'Support max (ms)': Math.ceil(support),
+			'Review max (ms)': Math.ceil(review),
+			'POST max (ms)': Math.ceil(post),
+			'Unknown IDs': unknown,
+			'Runs seen': visible,
+			'Visibility max (ms)': Math.ceil(delay),
+			'Status reads': gets,
+			'Provider retries': throttles,
+			'Lost runs': lost,
+			'Repeated checks': replayed,
+			'Recovery (ms)': Math.ceil(recovery),
+			'Lease ($/hr)': p.lease,
+		};
+	}
+	return {
+		advanceTo: (ms) => engine.advanceTo(ms),
+		metrics,
+		liveMetrics: metrics,
+		evidence: () => [
+			{
+				title: 'Run trace',
+				columns: ['ID', 'Work', 'Result', 'Queue wait (ms)', 'Total (ms)'],
+				rows: runs.map((r) => [
+					String(r.id),
+					r.kind,
+					r.cause || r.state,
+					String(Math.round(r.wait)),
+					r.done ? String(Math.round(r.done - r.start)) : '—',
+				]),
+			},
+			...(p.clients
+				? [
+						{
+							title: 'API trace · first dashboard',
+							columns: ['ms', 'Request', 'HTTP', 'Location / state', 'Saved steps'],
+							rows: exchanges,
+						},
+					]
+				: []),
+			...(p.requests.some((r) => r.interrupt)
+				? [
+						{
+							title: 'Worker failures',
+							columns: ['ID', 'Interrupted', 'Finished', 'Saved', 'Delivery'],
+							rows: incidents,
+						},
+					]
+				: []),
+		],
+		floor: () => ({
+			board: p.board,
+			traffic,
+			flow: traffic.flow,
+			replyFlow: traffic.replyFlow,
+			queue: (n) => queues.get(n.id)?.depth ?? 0,
+			condition: () => '',
+		}),
+	};
+}

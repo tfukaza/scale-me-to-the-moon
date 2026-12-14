@@ -2,7 +2,7 @@ import { chapterHref, chapterLocation, currentGoal, type Chapter } from './chapt
 import { read, write, remove } from './progress';
 import { tierAvailable } from './availability';
 
-export const chapterKey = (chapter: Chapter) => (chapter.id === 'short-links' ? 'chapter:v3:' : 'chapter:v1:') + chapter.id;
+export const chapterKey = (chapter: Chapter) => (chapter.id === 'agent-platform' ? 'chapter:v2:' : chapter.id === 'short-links' ? 'chapter:v3:' : 'chapter:v1:') + chapter.id;
 const replayKey = (chapter: Chapter) => chapterKey(chapter) + ':replay';
 
 // Each replay reuses the same storage slots. A generation separates fresh state

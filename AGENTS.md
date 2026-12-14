@@ -1,5 +1,13 @@
 # Scale Me to the Moon — Development Conventions
 
+### Three responsibilities for every scenario
+
+1. **Universal engine** owns simulated time, seeded events, resource state, latency, queueing, failures, storage behavior and measured observations. The same machine receiving the same operations under the same conditions must behave identically across floors.
+2. **Application profile** defines what requests mean. Compose reusable operations for routing, key selection, reads, writes, authorization, delivery and retries. Resolve player-facing choices to typed operations at this boundary. Use the shared resources and clock.
+3. **Scenario profile** supplies the starter board, allowed buildings and settings across all goals, application selection, records, traffic, timed incidents, objectives, grading and feedback. Keep these definitions declarative. Goals can change the workload and targets while retaining the scenario's available tools.
+
+Before writing a new puzzle, identify the existing pieces it recombines and record which layer owns each proposed change. A new mechanism needs a second example using unrelated data. Check that renaming the story and menu labels leaves the simulation unchanged, changing a target only changes grading, and the same operations reproduce the same measurements with a fixed seed. Test a plausible failure and a passing design. Run the engine boundary and simulation profile tests. Never branch on curriculum identifiers in shared behavior, copy a machine implementation into a profile, or add a second clock.
+
 ## High priority — one pixel grid for all artwork
 
 Every piece of pixel art in a scene must share the same pixel size and grid origin. This includes backgrounds, stars, the moon, satellites, wordmarks, platforms, machines, cables, particles and animated frames. A single art pixel spans the same whole number of physical display pixels on both axes across all layers.
@@ -187,3 +195,17 @@ Design Campaigns like chess puzzles. Give the player a specific position, a reas
 Count independent decisions whose consequences interact. A machine and its required cable usually represent one decision. Aim for roughly two or three linked decisions across a New Grad Campaign and three to five in Junior. A quick first goal works when a later goal makes players reconcile earlier choices. Let harder puzzles grow through conflicting constraints, competing designs and timing. Reserve a full construction kit for genuinely open play.
 
 A single safe outcome can make an excellent puzzle. Show why reasonable alternatives fail through measured evidence. Accept any design that meets the promises. The optional experiment should help the player interpret a result and leave a real decision to make. See docs/game/curriculum.md and the Campaign playtest report.
+
+### Architectural independence
+
+Explicit strategy selectors can help in Tutorials and introductory New Grad puzzles. In Junior and harder Campaigns let players compose familiar components, routes and independent policies. For example, let delivery filters and read sources produce a hybrid feed. Name the pattern in the debrief. Keep routine machinery installed and the available choices bounded.
+
+Check whether a label gives away the solution, whether general controls can express it, and whether every setting matters to the lesson. Try an incomplete design, a plausible inefficient one and alternative wins. Require visible consequences and grade customer outcomes. Remove unrelated tuning and avoid turning one answer selector into several disguised ones.
+
+### Reuse the pieces
+
+Design a new position using familiar parts. Inventory what earlier boards teach and try different traffic, records, wiring, faults and budgets first. A familiar control can be explicit and still make a good puzzle. Check what it does in combination. Keep routine setup installed. Tutorials may preset operations that Campaigns let players compose.
+
+Grade the observed outcome. A reference design is a test fixture. Verify that a plausible incomplete or expensive alternative fails for a visible reason.
+
+Number direct sequels in the shared series registry across difficulties. Keep each subtitle, give returning players one bridge from the earlier outcome and keep direct entry understandable. Sharing a company alone does not make a sequel. Preserve IDs and progress.

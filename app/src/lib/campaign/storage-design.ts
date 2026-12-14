@@ -51,19 +51,22 @@ const orders = field(
 	['Separate writes', 'Transaction'],
 	'Save the order and reserve stock together or independently in PostgreSQL.',
 );
-const activity = field(
-	'events',
-	'Activity lookup',
-	['SQL scan', 'SQL ordered index', 'DynamoDB by event', 'Cassandra by user'],
-	'Find the latest ten events per user.',
-);
+const route = (key: string, label: string, stores: string[]) =>
+	field(key, label, stores, 'Choose a connected store. Inspect that store to configure how records are found.');
+const activity = route('events', 'Account history', ['PostgreSQL', 'DynamoDB', 'Cassandra']);
+const productStore = route('productStore', 'Product pages', ['PostgreSQL', 'MongoDB']);
+const contacts = route('contacts', 'Recommendations', ['PostgreSQL', 'Neo4j']);
+const limit = field('neighborLimit', 'Neighbors per person', ['All', '8'], 'A smaller search can miss a mutual connection.');
+const sqlIndex = (key: string, label: string) => field(key, label, ['Disabled', 'Enabled'], 'Build a lookup for this query on the shared database.');
 export const controls: Partial<Record<Tool, Dial[]>> = {
-	app: [products, supplier, graph, depth, orders, activity],
+	app: [products, supplier, graph, depth, orders, activity, productStore, contacts, limit],
+	db: [products, sqlIndex('eventIndex', 'Index by user and time'), sqlIndex('friendIndex', 'Index both friendship endpoints')],
+	dynamo: [partition, {...ordering, label: 'Sort key order'}],
 	cassandra: [partition, ordering],
 };
 const profile = (
 	stores: Tool[],
-	app: string[],
+	app: NonNullable<ProfileFields['app']>,
 	extra: ProfileFields = {},
 ): { tools: Tool[]; fields: ProfileFields } => ({ tools: ['fiber', 'app', ...stores], fields: { app, ...extra } });
 export const profiles: Record<string, ReturnType<typeof profile>> = {
@@ -72,7 +75,12 @@ export const profiles: Record<string, ReturnType<typeof profile>> = {
 	people: profile(['db', 'neo'], ['network', 'depth']),
 	marketplace: profile(
 		['db', 'mongo', 'neo', 'cassandra', 'dynamo'],
-		['product', 'orders', 'events', 'network', 'depth'],
+		['productStore', 'orders', 'events', 'contacts', {key: 'depth', choices: ['1 hop','2 hops','3 hops']}, 'neighborLimit'],
+		{
+			db: [{key:'product', choices: products.choices.slice(0,4)}, 'eventIndex', 'friendIndex'],
+			cassandra: ['historyKey','historyOrder'],
+			dynamo: [{key:'historyKey', choices:['Event','User']}, 'historyOrder'],
+		},
 	),
 };
 export const specs: Record<string, [string, string, string, string, string]> = {
@@ -106,14 +114,11 @@ export function starter(id: string) {
 	if (chapter === 'people')
 		Object.assign(settings, { network: id === 'popular-friends' ? 'Neo4j' : 'SQL index', depth: '1 hop' });
 	if (chapter === 'product-catalog') Object.assign(settings, { product: 'MongoDB document', supplier: 'Copy' });
-	if (chapter === 'marketplace')
-		Object.assign(settings, {
-			product: 'Category tables',
-			events: 'SQL scan',
-			network: 'SQL index',
-			depth: '2 hops',
-		});
-	settings[key] = initial;
+	if (chapter === 'marketplace') {
+		Object.assign(settings, {productStore:'PostgreSQL', events:'PostgreSQL', contacts:'PostgreSQL', depth:'2 hops', neighborLimit:'All'});
+		Object.assign(stores[0].settings, {product:'Category tables', friendIndex:'Enabled'});
+	}
+settings[key] = initial;
 	return b;
 }
 export function solve(id: string, b: Installation) {
@@ -121,11 +126,9 @@ export function solve(id: string, b: Installation) {
 	const settings = b.nodes.find((n) => n.tool === (chapter === 'history-store' ? 'cassandra' : 'app'))!.settings;
 	settings[key] = value;
 	if (id === 'mutual-friends') settings.network = 'Neo4j';
-	if (id === 'market-storage')
-		Object.assign(settings, {
-			product: 'PostgreSQL JSONB',
-			events: 'Cassandra by user',
-			network: 'Neo4j',
-			depth: '2 hops · cap 8',
-		});
+	if (id === 'market-storage') {
+		Object.assign(settings, {productStore:'PostgreSQL', events:'Cassandra', contacts:'Neo4j', depth:'2 hops', neighborLimit:'8'});
+		b.nodes.find(n => n.tool === 'db')!.settings.product = 'PostgreSQL JSONB';
+		Object.assign(b.nodes.find(n => n.tool === 'cassandra')!.settings, {historyKey:'User', historyOrder:'Newest first'});
+	}
 }

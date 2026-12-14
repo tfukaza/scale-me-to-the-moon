@@ -1,3 +1,4 @@
+import { ServiceFlow, type ServiceDemand, type ServiceCapacity } from './service-line';
 import { rentalRate } from '../infrastructure/capacity';
 import { Engine } from '../engine/engine';
 import { ModelRun } from '../model-run';
@@ -97,7 +98,9 @@ export class DailyLedger {
 		this.remaining = Math.max(0, this.end - h - 1) * count * price;
 		this.unused += Math.max(0, count - (this.p.interruptible ? 0 : cloud)) * price;
 		this.operations += owned;
-		this.excess += this.p.interruptible ? cloud * rentalRate(true) : Math.max(0, cloud - count) * rentalRate(false);
+		this.excess += this.p.interruptible
+			? cloud * rentalRate(true)
+			: Math.max(0, cloud - count) * rentalRate(false);
 		this.idle += idle * rentalRate(!!this.p.interruptible);
 	}
 	get spent() {
@@ -107,6 +110,8 @@ export class DailyLedger {
 
 /** A host equivalent has two application slots. One unit of load needs both at full utilization. */
 class Fleet {
+	readonly flow?: ServiceFlow;
+	private serviceCost = 0;
 	readonly hosts: Host[] = [];
 	readonly ledger: DailyLedger;
 	readonly history: Reading[] = [];
@@ -134,7 +139,9 @@ class Fleet {
 		readonly season: Season,
 		readonly forecast: Forecast,
 		readonly p: Policy,
+		service?: ServicePlan,
 	) {
+		if (service) this.flow = new ServiceFlow(service.demand, service.line);
 		this.ledger = new DailyLedger(p);
 		this.size = p.large ? 3 : 1;
 		for (let i = 0; i < Math.min(p.minimum, p.maximum); i++)
@@ -237,7 +244,11 @@ class Fleet {
 			this.incident = 'Interrupted work';
 			this.interruptions++;
 		}
-		const served = Math.max(0, Math.min(demand, this.pods / 2) - lost);
+		const capacity = Math.max(0, this.pods / 2 - lost);
+		const served = this.flow
+			? this.flow.step(h, demand, capacity)
+			: Math.max(0, Math.min(demand, this.pods / 2) - lost);
+		if (this.flow) this.serviceCost += this.flow.daily / 24;
 		this.previousLoad = Math.min(demand, this.pods / 2);
 		this.peakPending = Math.max(this.peakPending, desired - slots);
 		this.peakStarting = Math.max(this.peakStarting, starting);
@@ -265,14 +276,14 @@ class Fleet {
 				pods: this.pods,
 				desired,
 				pending: this.peakPending,
-				cost: round(this.ledger.spent - this.previousCost),
-				spent: round(this.ledger.spent),
+				cost: round(this.ledger.spent + this.serviceCost - this.previousCost),
+				spent: round(this.ledger.spent + this.serviceCost),
 				unused: round((this.ledger.unused - this.previousUnused) / 24),
 				missed: round(missed),
 				incident: this.incident,
 			});
 			this.peakPending = this.peakStarting = this.peakStopping = 0;
-			this.previousCost = this.ledger.spent;
+			this.previousCost = this.ledger.spent + this.serviceCost;
 			this.previousUnused = this.ledger.unused;
 			this.dailyLoss = this.dailyDemand = 0;
 		}
@@ -293,12 +304,17 @@ class Fleet {
 			remaining: b.remaining / 24,
 			unused: b.unused / 24,
 			idle: b.idle / 24,
-			cost: b.spent + b.remaining / 24,
+			services: this.serviceCost,
+			cost: b.spent + b.remaining / 24 + this.serviceCost,
 		};
 	}
 }
-export function portfolio(season: Season, policy: Policy, seed = 7143) {
-	const fleets = season.forecasts.map((f) => new Fleet(season, f, { ...policy }));
+export interface ServicePlan {
+	demand: ServiceDemand;
+	line: ServiceCapacity;
+}
+export function portfolio(season: Season, policy: Policy, seed = 7143, servicePlan?: ServicePlan) {
+	const fleets = season.forecasts.map((f) => new Fleet(season, f, { ...policy }, servicePlan));
 	const duration = season.days * day;
 	const engine = new Engine<never>(
 		{
@@ -339,7 +355,16 @@ export function portfolio(season: Season, policy: Policy, seed = 7143) {
 		metrics,
 		passed: () => {
 			const m = metrics();
-			return run.done && m.service >= season.service && m.cost <= season.budget + 1e-7 && m.longest <= 12;
+			return (
+				run.done &&
+				fleets.every(
+					(f) =>
+						!f.flow || (f.flow.report().delivered >= season.service && f.report().cost <= season.budget + 1e-7),
+				) &&
+				m.service >= season.service &&
+				m.cost <= season.budget + 1e-7 &&
+				m.longest <= 12
+			);
 		},
 	};
 }

@@ -129,7 +129,7 @@ export const guided: Record<string, GuidedScript> = {
 		] }]),
 	'missing-correction': lesson([
 		page('The school notice changed back',
-			'You’re on call for Moonrise News, the local newspaper. Yesterday a storm closed the schools. Rae changed the headline from “Schools open” to “Schools closed” and saw [[Saved]].',
+			'Your replica helped Moonrise News handle the morning rush. Now Rae needs it to protect corrections too. Yesterday a storm closed the schools. Rae changed the headline from “Schools open” to “Schools closed” and saw [[Saved]].',
 			'A split second later, a database server failed. When the site came back, parents saw “Schools open” again. How could a saved correction disappear?'),
 		{
 			...page('Two servers, one writer',

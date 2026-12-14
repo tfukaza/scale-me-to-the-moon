@@ -1,3 +1,4 @@
+import { Reservations } from './reservations';
 import { Engine } from '../engine/engine';
 import type { Packet } from '../traffic';
 export interface Access {
@@ -12,13 +13,21 @@ interface Step {
 	index: number;
 	latency?: number;
 }
+export interface RequestSchedule {
+	waves: readonly number[];
+	count: number;
+	spacing: number;
+	deadline: number;
+	duration: number;
+	interval: number;
+}
 export class StorageRun {
 	readonly engine: Engine<Step>;
 	private readonly pending = new Map<string, number>();
 	depth(id: string) {
 		return this.pending.get(id) ?? 0;
 	}
-	readonly free = new Map<string, number>();
+	private readonly lanes = new Reservations<string>();
 	readonly planned;
 	offered = 0;
 	good = 0;
@@ -27,10 +36,10 @@ export class StorageRun {
 		readonly requests: Access[],
 		input: string,
 		app: string,
-		spacing: number,
+		schedule: RequestSchedule,
 		seed: number,
 	) {
-		const waves = [100, 1600, 3100];
+		const { waves, count, spacing, deadline, duration, interval } = schedule;
 		this.planned = waves.map((at) => ({ at: at / 1000, label: 'Request burst' }));
 		this.engine = new Engine<Step>(
 			{
@@ -41,7 +50,7 @@ export class StorageRun {
 					const store = req.store;
 					if (latency !== undefined) {
 						this.pending.set(store, this.depth(store) - 1);
-						if (req.valid && latency <= 200) this.good++;
+						if (req.valid && latency <= deadline) this.good++;
 						this.longest = Math.max(this.longest, latency);
 						for (const key of [input + '>' + app, app + '>' + store]) this.engine.traffic.countReply(key);
 						return;
@@ -49,9 +58,9 @@ export class StorageRun {
 					this.offered++;
 					this.pending.set(store, this.depth(store) + 1);
 					const p: Packet = { id: this.engine.allocateId(), key: req.request, kind: req.write ? 'edit' : 'read' };
-					const start = Math.max(at + 8, this.free.get(store) ?? 0),
+					const start = this.lanes.reserve(store, at + 8, req.work),
 						end = start + req.work;
-					this.free.set(store, end);
+
 					const t = this.engine.traffic;
 					t.leg(p, input, app, at, at + 4);
 					t.leg(p, app, store, at + 4, at + 8);
@@ -63,10 +72,10 @@ export class StorageRun {
 				},
 			},
 			seed,
-			{ intervalMs: 100, durationMs: 5000 },
+			{ intervalMs: interval, durationMs: duration },
 		);
 		waves.forEach((at, i) => {
-			for (let j = 0; j < 12; j++) this.engine.schedule(at + j * spacing, { index: i * 12 + j });
+			for (let j = 0; j < count; j++) this.engine.schedule(at + j * spacing, { index: i * count + j });
 		});
 	}
 }

@@ -52,12 +52,12 @@ comparison('assemble-list', 'app', 'feedMode', 'When should we build a list?',
 comparison('prepare-list', 'app', 'feedMode', 'What changes during a reading rush?',
 	'Each visitor may need stories from several writers. Preparing lists in advance moves this repeated work away from the busiest moment.',
 	['On read', 'On publish'], 'Timely current lists (%)', 'Check whether the workers finish before the readers arrive.');
-comparison('delivery-backlog', 'app', 'feedMode', 'How much work can one story create?',
+comparison('delivery-backlog', 'app', 'deliveryMax', 'How much work can one story create?',
 	'A writer with a large audience can fill the delivery queue with a single post. Each entry takes time even if nobody checks the list.',
 	['On publish', 'On read'], 'List writes', 'Compare pending work and visits that missed the deadline.');
-comparison('mixed-audience', 'app', 'feedMode', 'Do all writers need the same policy?',
+comparison('mixed-audience', 'app', 'directAbove', 'Do all writers need the same policy?',
 	'Preparing a popular writer’s story for every follower is expensive. Fetching every local writer’s stories at each visit also adds up.',
-	['On read', 'Hybrid'], 'Timely current lists (%)', 'Compare the number of lookups with the cost of preparing lists.');
+	['Overnight design', 'Revised design'], 'Timely current lists (%)', 'Compare the number of lookups with the cost of preparing lists.');
 
 import {specs} from './storage-design';
 for(const [id,[chapter,title,key,initial,value]] of Object.entries(specs)){

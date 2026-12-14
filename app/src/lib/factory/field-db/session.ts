@@ -1,3 +1,4 @@
+import { groupKey } from '../../game/resources/workflow';
 import { Engine } from '../../game/engine/engine';
 import { messageHopMs, type Packet } from '../../game/traffic';
 import { WorkLanes } from '../../game/resources/lanes';
@@ -101,6 +102,7 @@ export class FieldSession {
 	}
 	/** The simulated ms the session has played up to. */
 	get time() { return this.engine.now; }
+	currentValue(key:Value,field:string){return this.store.primary.get(key)?.[field]}
 	get done() { return this.time >= this.duration; }
 	queue(p: number) { return this.disk.depth(p); }
 	private later(ms: number, event: FieldEvent) { this.engine.schedule(this.time + ms, event); }
@@ -180,7 +182,9 @@ export class FieldSession {
 		if (op.kind === 'page') { this.later(10, { kind: 'read', id: a.id }); return; }
 		const key = a.input[field(op.key, this.settings)];
 		const queue = op.queueSlot && this.settings[op.queueSlot];
-		const lock = queue === 'single' ? '*' : queue === 'perKey' ? JSON.stringify([key]) : undefined;
+		const scope = queue === 'single' ? 'global' : queue === 'perKey' || queue?.startsWith('field:') ? 'record' : 'request';
+		const group = queue?.startsWith('field:') ? a.input[queue.slice(6)] : key;
+		const lock = groupKey(scope, JSON.stringify([group]), undefined, '*');
 		attempt.key = key;
 		attempt.lock = lock;
 		// A request that finds its lock held waits in that lock's line and reads when its turn comes.

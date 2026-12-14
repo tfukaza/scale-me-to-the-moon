@@ -1,3 +1,4 @@
+import {lookup,fill} from '../game/resources/cache';
 import { MonitorTransitions } from '../measure/run';
 import { CityWorld } from '../factory/city/world';
 import { FieldSession } from '../factory/field-db/session';
@@ -28,6 +29,24 @@ const field: Model = s => {
 	const expectReceipt = (bid: { expected: string; incident: string }) => bid.expected === 'accepted' ? 'Accepted'
 		: ['In flight at closing', 'After closing'].includes(bid.incident) ? 'Closed' : 'Outbid';
 	const tickMs = auction ? 50 : 1000;
+	const copies = new Map<string, { expires: number; value: unknown }>();
+	let reads = 0,
+		stale = 0,
+		previous: unknown;
+	const spectators = s.bidPhase === 'closing' && !!s.observerKey;
+	function tick() {
+		session.tick(tickMs);
+		if (!spectators || session.time > 6000) return;
+		const key = s.observerKey,
+			price = session.currentValue(key, s.observerField);
+		if (price !== previous && s.observerWrites === 'Delete copy (invalidate)') copies.delete(key);
+		previous = price;
+		const hit = lookup(copies, key, session.time);
+		if (!hit) {
+			reads++;
+			fill(copies, key, { expires: session.time + Number(s.observerTTL), value: price }, session.time, 1);
+		} else if (hit.value !== price) stale++;
+	}
 	const bell = session.wave.initial[0]?.closesAt;
 	const planned = auction ? [
 		...session.wave.arrivals.filter(a => a.incident === 'Closing rush' || a.incident === 'Two bids for Luna')
@@ -37,10 +56,10 @@ const field: Model = s => {
 	] : definition.id === 'last-seat' ? session.wave.arrivals
 		.filter((a,i,all) => all.findIndex(other=>other.incident===a.incident)===i)
 		.map(a=>({at:a.at/1000,label:a.incident})) : undefined;
-	return {planned, events: () => monitor.read(session.snapshot().monitor), advanceTo: byInterval(tickMs, () => session.tick(tickMs)), metrics() {
+	return {planned, events: () => monitor.read(session.snapshot().monitor), advanceTo: byInterval(tickMs,tick), metrics() {
 		const snap = session.snapshot();
 		const auctionTiming = snap.auction ? timingMetrics(snap.latencies)[1].value : null;
-		return {'Customer promises met': Number(snap.passed), 'Wrong replies': snap.outcomes.incorrect, 'Late replies': snap.outcomes.late,
+		return {...(spectators?{'Spectator storage reads':reads,'Outdated prices':stale}:{}),'Customer promises met': Number(snap.passed), 'Wrong replies': snap.outcomes.incorrect, 'Late replies': snap.outcomes.late,
 			'Unanswered requests': snap.outcomes.unanswered, 'Record errors': snap.stateErrors,
 			...(snap.auction ? { 'Bid checks at storage': snap.auction.storageChecks,
 				'Wrong bidder receipts': snap.outcomes.unanswered + snap.auction.bids.filter(bid => bid.delivery !== undefined && bid.status !== expectReceipt(bid)).length,

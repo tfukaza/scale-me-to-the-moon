@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { AccessRule } from '$lib/game/resources/policy';
+	import type { AccessRule } from '../access-rules';
 	import {
 		cityAccessChoices, cityAccessJobs, cityActors, cityListings, cityRuleLabels,
 		type CityAccessJob, type CityActor, type CityListing,

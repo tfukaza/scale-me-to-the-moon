@@ -1,3 +1,4 @@
+import { aiGoals, reference } from './ai-design';
 import { dataLessons, dataHandoffs } from './data-lessons';
 import { chapterLocation } from './chapters';
 import { isLabWorkload } from './lab-profiles';
@@ -31,6 +32,16 @@ function subscriber(b: Installation, tool: 'index' | 'worker', resume: boolean) 
 	node(b, tool).settings.resume = resume ? 'Committed offset' : 'Latest offset';
 }
 export const lessons: Readonly<Record<string, Lesson>> = {
+	...Object.fromEntries(aiGoals.map(g => {
+		const metric = {
+			search: g.stress ? 'Private passages' : 'Latency p95 (ms)',
+			platform: ({'platform-teams':'Tokens','platform-status':'POST max (ms)','platform-surge':'Support max (ms)','platform-recovery':'Lost runs'} as Record<string,string>)[g.id],
+			inference: 'First token p95 (ms)',
+
+		}[g.design.kind];
+		return [g.id, lab(g.title, g.story, g.design.assumptions, 'Design', ['Starter', 'Reference'],
+			metric, g.summary, g.reference, (board, i) => { if (i) reference(board, g); })];
+	})),
 	...labLessons, ...dataLessons,
 	'embedded-store': {
 		...lab('SQLite or a database service?',
@@ -601,7 +612,8 @@ export function lessonComparison(id: string) {
 }
 
 export const lessonHandoffs: Readonly<Record<string, LessonHandoff>> = {
-	...labHandoffs, ...dataHandoffs,
+	...Object.fromEntries(aiGoals.map(g=>[g.id,{tool:g.design.trial[0],field:g.design.trial[1]}])),
+ ...labHandoffs, ...dataHandoffs,
 	'embedded-store': { tool: 'app', field: 'destination' },
 	'primary-capacity': { tool: 'db', field: capacityField },
 	'connection-pool': { tool: 'pool', field: 'connections' },

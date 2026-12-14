@@ -1,4 +1,548 @@
 {
+	"platform-teams | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Correct outcomes": 0,
+			"Tokens": 9000,
+			"Support max (ms)": 0,
+			"Review max (ms)": 0,
+			"POST max (ms)": 18000,
+			"Unknown IDs": 0,
+			"Runs seen": 0,
+			"Visibility max (ms)": 0,
+			"Status reads": 0,
+			"Provider retries": 0,
+			"Lost runs": 0,
+			"Repeated checks": 0,
+			"Recovery (ms)": 0,
+			"Lease ($/hr)": 25
+		},
+		"digest": "051ed87bd822fd3b"
+	},
+	"platform-teams | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Correct outcomes": 0,
+			"Tokens": 9000,
+			"Support max (ms)": 0,
+			"Review max (ms)": 0,
+			"POST max (ms)": 18000,
+			"Unknown IDs": 0,
+			"Runs seen": 0,
+			"Visibility max (ms)": 0,
+			"Status reads": 0,
+			"Provider retries": 0,
+			"Lost runs": 0,
+			"Repeated checks": 0,
+			"Recovery (ms)": 0,
+			"Lease ($/hr)": 25
+		},
+		"digest": "051ed87bd822fd3b"
+	},
+	"platform-teams | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Correct outcomes": 12,
+			"Tokens": 4800,
+			"Support max (ms)": 790,
+			"Review max (ms)": 1472,
+			"POST max (ms)": 1472,
+			"Unknown IDs": 0,
+			"Runs seen": 0,
+			"Visibility max (ms)": 0,
+			"Status reads": 0,
+			"Provider retries": 0,
+			"Lost runs": 0,
+			"Repeated checks": 0,
+			"Recovery (ms)": 0,
+			"Lease ($/hr)": 35
+		},
+		"digest": "8e928b7475b1d2f0"
+	},
+	"platform-teams | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Correct outcomes": 12,
+			"Tokens": 4800,
+			"Support max (ms)": 790,
+			"Review max (ms)": 1472,
+			"POST max (ms)": 1472,
+			"Unknown IDs": 0,
+			"Runs seen": 0,
+			"Visibility max (ms)": 0,
+			"Status reads": 0,
+			"Provider retries": 0,
+			"Lost runs": 0,
+			"Repeated checks": 0,
+			"Recovery (ms)": 0,
+			"Lease ($/hr)": 35
+		},
+		"digest": "8e928b7475b1d2f0"
+	},
+	"platform-status | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Correct outcomes": 12,
+			"Tokens": 4800,
+			"Support max (ms)": 790,
+			"Review max (ms)": 1472,
+			"POST max (ms)": 1472,
+			"Unknown IDs": 0,
+			"Runs seen": 12,
+			"Visibility max (ms)": 50,
+			"Status reads": 36,
+			"Provider retries": 0,
+			"Lost runs": 0,
+			"Repeated checks": 0,
+			"Recovery (ms)": 0,
+			"Lease ($/hr)": 35
+		},
+		"digest": "8e537525aaaccf12"
+	},
+	"platform-status | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Correct outcomes": 12,
+			"Tokens": 4800,
+			"Support max (ms)": 790,
+			"Review max (ms)": 1472,
+			"POST max (ms)": 1472,
+			"Unknown IDs": 0,
+			"Runs seen": 12,
+			"Visibility max (ms)": 50,
+			"Status reads": 36,
+			"Provider retries": 0,
+			"Lost runs": 0,
+			"Repeated checks": 0,
+			"Recovery (ms)": 0,
+			"Lease ($/hr)": 35
+		},
+		"digest": "8e537525aaaccf12"
+	},
+	"platform-status | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Correct outcomes": 12,
+			"Tokens": 4800,
+			"Support max (ms)": 790,
+			"Review max (ms)": 1472,
+			"POST max (ms)": 110,
+			"Unknown IDs": 0,
+			"Runs seen": 12,
+			"Visibility max (ms)": 266,
+			"Status reads": 129,
+			"Provider retries": 0,
+			"Lost runs": 0,
+			"Repeated checks": 0,
+			"Recovery (ms)": 0,
+			"Lease ($/hr)": 35
+		},
+		"digest": "9a4dfdaf6d89f48e"
+	},
+	"platform-status | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Correct outcomes": 12,
+			"Tokens": 4800,
+			"Support max (ms)": 790,
+			"Review max (ms)": 1472,
+			"POST max (ms)": 110,
+			"Unknown IDs": 0,
+			"Runs seen": 12,
+			"Visibility max (ms)": 266,
+			"Status reads": 129,
+			"Provider retries": 0,
+			"Lost runs": 0,
+			"Repeated checks": 0,
+			"Recovery (ms)": 0,
+			"Lease ($/hr)": 35
+		},
+		"digest": "9a4dfdaf6d89f48e"
+	},
+	"platform-surge | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Correct outcomes": 15,
+			"Tokens": 6600,
+			"Support max (ms)": 1558,
+			"Review max (ms)": 2190,
+			"POST max (ms)": 182,
+			"Unknown IDs": 0,
+			"Runs seen": 15,
+			"Visibility max (ms)": 358,
+			"Status reads": 435,
+			"Provider retries": 0,
+			"Lost runs": 0,
+			"Repeated checks": 0,
+			"Recovery (ms)": 0,
+			"Lease ($/hr)": 35
+		},
+		"digest": "ccff45908db7e1dd"
+	},
+	"platform-surge | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Correct outcomes": 15,
+			"Tokens": 6600,
+			"Support max (ms)": 1558,
+			"Review max (ms)": 2190,
+			"POST max (ms)": 182,
+			"Unknown IDs": 0,
+			"Runs seen": 15,
+			"Visibility max (ms)": 358,
+			"Status reads": 435,
+			"Provider retries": 0,
+			"Lost runs": 0,
+			"Repeated checks": 0,
+			"Recovery (ms)": 0,
+			"Lease ($/hr)": 35
+		},
+		"digest": "ccff45908db7e1dd"
+	},
+	"platform-surge | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Correct outcomes": 15,
+			"Tokens": 6600,
+			"Support max (ms)": 418,
+			"Review max (ms)": 1862,
+			"POST max (ms)": 112,
+			"Unknown IDs": 0,
+			"Runs seen": 15,
+			"Visibility max (ms)": 248,
+			"Status reads": 414,
+			"Provider retries": 0,
+			"Lost runs": 0,
+			"Repeated checks": 0,
+			"Recovery (ms)": 0,
+			"Lease ($/hr)": 48
+		},
+		"digest": "b837f343675b3cad"
+	},
+	"platform-surge | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Correct outcomes": 15,
+			"Tokens": 6600,
+			"Support max (ms)": 418,
+			"Review max (ms)": 1862,
+			"POST max (ms)": 112,
+			"Unknown IDs": 0,
+			"Runs seen": 15,
+			"Visibility max (ms)": 248,
+			"Status reads": 414,
+			"Provider retries": 0,
+			"Lost runs": 0,
+			"Repeated checks": 0,
+			"Recovery (ms)": 0,
+			"Lease ($/hr)": 48
+		},
+		"digest": "b837f343675b3cad"
+	},
+	"platform-recovery | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Correct outcomes": 13,
+			"Tokens": 6600,
+			"Support max (ms)": 418,
+			"Review max (ms)": 1862,
+			"POST max (ms)": 112,
+			"Unknown IDs": 0,
+			"Runs seen": 13,
+			"Visibility max (ms)": 248,
+			"Status reads": 384,
+			"Provider retries": 0,
+			"Lost runs": 2,
+			"Repeated checks": 0,
+			"Recovery (ms)": 0,
+			"Lease ($/hr)": 48
+		},
+		"digest": "dc888732c9d14e1b"
+	},
+	"platform-recovery | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Correct outcomes": 13,
+			"Tokens": 6600,
+			"Support max (ms)": 418,
+			"Review max (ms)": 1862,
+			"POST max (ms)": 112,
+			"Unknown IDs": 0,
+			"Runs seen": 13,
+			"Visibility max (ms)": 248,
+			"Status reads": 384,
+			"Provider retries": 0,
+			"Lost runs": 2,
+			"Repeated checks": 0,
+			"Recovery (ms)": 0,
+			"Lease ($/hr)": 48
+		},
+		"digest": "dc888732c9d14e1b"
+	},
+	"platform-recovery | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Correct outcomes": 15,
+			"Tokens": 6800,
+			"Support max (ms)": 418,
+			"Review max (ms)": 2592,
+			"POST max (ms)": 112,
+			"Unknown IDs": 0,
+			"Runs seen": 15,
+			"Visibility max (ms)": 250,
+			"Status reads": 438,
+			"Provider retries": 0,
+			"Lost runs": 0,
+			"Repeated checks": 0,
+			"Recovery (ms)": 500,
+			"Lease ($/hr)": 48
+		},
+		"digest": "cfcd0b2135d90cac"
+	},
+	"platform-recovery | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Correct outcomes": 15,
+			"Tokens": 6800,
+			"Support max (ms)": 418,
+			"Review max (ms)": 2592,
+			"POST max (ms)": 112,
+			"Unknown IDs": 0,
+			"Runs seen": 15,
+			"Visibility max (ms)": 250,
+			"Status reads": 438,
+			"Provider retries": 0,
+			"Lost runs": 0,
+			"Repeated checks": 0,
+			"Recovery (ms)": 500,
+			"Lease ($/hr)": 48
+		},
+		"digest": "cfcd0b2135d90cac"
+	},
+	"knowledge-assistant-launch | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Correct outcomes": 12,
+			"Lease ($/hr)": 25,
+			"Latency p95 (ms)": 960,
+			"Tokens": 4800,
+			"Correct decisions (%)": 100,
+			"Stale citations": 0,
+			"Private passages": 0
+		},
+		"digest": "97e46eef5cdabeec"
+	},
+	"knowledge-assistant-launch | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Correct outcomes": 12,
+			"Lease ($/hr)": 25,
+			"Latency p95 (ms)": 960,
+			"Tokens": 4800,
+			"Correct decisions (%)": 100,
+			"Stale citations": 0,
+			"Private passages": 0
+		},
+		"digest": "c71815ef8bfaeb4e"
+	},
+	"knowledge-assistant-launch | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Correct outcomes": 12,
+			"Lease ($/hr)": 31,
+			"Latency p95 (ms)": 380,
+			"Tokens": 1600,
+			"Correct decisions (%)": 100,
+			"Stale citations": 0,
+			"Private passages": 0
+		},
+		"digest": "5bd7476db3e193f9"
+	},
+	"knowledge-assistant-launch | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Correct outcomes": 12,
+			"Lease ($/hr)": 31,
+			"Latency p95 (ms)": 380,
+			"Tokens": 1600,
+			"Correct decisions (%)": 100,
+			"Stale citations": 0,
+			"Private passages": 0
+		},
+		"digest": "65eef86da4ceca37"
+	},
+	"knowledge-assistant-incident | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Correct outcomes": 8,
+			"Lease ($/hr)": 31,
+			"Latency p95 (ms)": 380,
+			"Tokens": 1600,
+			"Correct decisions (%)": 66.67,
+			"Stale citations": 2,
+			"Private passages": 2
+		},
+		"digest": "29af0eb218d60f8b"
+	},
+	"knowledge-assistant-incident | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Correct outcomes": 8,
+			"Lease ($/hr)": 31,
+			"Latency p95 (ms)": 380,
+			"Tokens": 1600,
+			"Correct decisions (%)": 66.67,
+			"Stale citations": 2,
+			"Private passages": 2
+		},
+		"digest": "06c1f3b2232bf765"
+	},
+	"knowledge-assistant-incident | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Correct outcomes": 12,
+			"Lease ($/hr)": 38,
+			"Latency p95 (ms)": 380,
+			"Tokens": 2000,
+			"Correct decisions (%)": 100,
+			"Stale citations": 0,
+			"Private passages": 0
+		},
+		"digest": "1de9b52c56adb983"
+	},
+	"knowledge-assistant-incident | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Correct outcomes": 12,
+			"Lease ($/hr)": 38,
+			"Latency p95 (ms)": 380,
+			"Tokens": 2000,
+			"Correct decisions (%)": 100,
+			"Stale citations": 0,
+			"Private passages": 0
+		},
+		"digest": "fce5b22c5deb33f3"
+	},
+	"llm-serving-launch | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Correct outcomes": 12,
+			"Lease ($/hr)": 13,
+			"Latency p95 (ms)": 2375,
+			"Tokens": 5016,
+			"Chats": 9,
+			"Summaries": 3,
+			"First token p95 (ms)": 2087,
+			"Decode tokens/s": 83.33,
+			"GPU busy (%)": 65.1
+		},
+		"digest": "578b2189f22397cf"
+	},
+	"llm-serving-launch | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Correct outcomes": 12,
+			"Lease ($/hr)": 13,
+			"Latency p95 (ms)": 2385,
+			"Tokens": 5016,
+			"Chats": 9,
+			"Summaries": 3,
+			"First token p95 (ms)": 2097,
+			"Decode tokens/s": 83.33,
+			"GPU busy (%)": 65.1
+		},
+		"digest": "a27a9354d0275efd"
+	},
+	"llm-serving-launch | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Correct outcomes": 12,
+			"Lease ($/hr)": 18,
+			"Latency p95 (ms)": 1152,
+			"Tokens": 5016,
+			"Chats": 9,
+			"Summaries": 3,
+			"First token p95 (ms)": 754,
+			"Decode tokens/s": 142.86,
+			"GPU busy (%)": 26.8
+		},
+		"digest": "ea4b2a6d6d066771"
+	},
+	"llm-serving-launch | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Correct outcomes": 12,
+			"Lease ($/hr)": 18,
+			"Latency p95 (ms)": 1152,
+			"Tokens": 5016,
+			"Chats": 9,
+			"Summaries": 3,
+			"First token p95 (ms)": 749,
+			"Decode tokens/s": 142.86,
+			"GPU busy (%)": 26.8
+		},
+		"digest": "4c3fb215c0f0e7a1"
+	},
+	"llm-serving-incident | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Correct outcomes": 8,
+			"Lease ($/hr)": 18,
+			"Latency p95 (ms)": 8071,
+			"Tokens": 7768,
+			"Chats": 4,
+			"Summaries": 4,
+			"First token p95 (ms)": 7783,
+			"Decode tokens/s": 83.33,
+			"GPU busy (%)": 98.47
+		},
+		"digest": "b9fd848445cc3665"
+	},
+	"llm-serving-incident | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Correct outcomes": 8,
+			"Lease ($/hr)": 18,
+			"Latency p95 (ms)": 8091,
+			"Tokens": 7768,
+			"Chats": 4,
+			"Summaries": 4,
+			"First token p95 (ms)": 7803,
+			"Decode tokens/s": 83.33,
+			"GPU busy (%)": 98.43
+		},
+		"digest": "2059c90dc8586227"
+	},
+	"llm-serving-incident | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Correct outcomes": 12,
+			"Lease ($/hr)": 28,
+			"Latency p95 (ms)": 3156,
+			"Tokens": 7768,
+			"Chats": 7,
+			"Summaries": 5,
+			"First token p95 (ms)": 694,
+			"Decode tokens/s": 128.43,
+			"GPU busy (%)": 30.21
+		},
+		"digest": "5cae4d13aabe4aaa"
+	},
+	"llm-serving-incident | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Correct outcomes": 12,
+			"Lease ($/hr)": 28,
+			"Latency p95 (ms)": 3154,
+			"Tokens": 7768,
+			"Chats": 7,
+			"Summaries": 5,
+			"First token p95 (ms)": 689,
+			"Decode tokens/s": 128.43,
+			"GPU busy (%)": 30.21
+		},
+		"digest": "d66796493b29cfa8"
+	},
 	"link-exchange | - | starter | 7143": {
 		"passed": false,
 		"metrics": {

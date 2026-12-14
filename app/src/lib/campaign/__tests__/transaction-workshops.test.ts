@@ -83,6 +83,8 @@ describe('Auction Night qualification', () => {
 		const independent = run(id, board);
 		expect(independent.metrics).toMatchObject({ 'Bid checks at storage': 27, 'Wrong bidder receipts': 0 });
 		expect(independent.passed).toBe(false);
+		station(board, 'app').settings.queue = 'Per bidder';
+		expect(run(id, board).passed).toBe(false);
 		station(board, 'app').settings.queue = 'Per auction';
 		const keyed = run(id, board);
 		expect(keyed.passed).toBe(true);
@@ -93,6 +95,11 @@ describe('Auction Night qualification', () => {
 		expect(boundary.metrics['Wrong bidder receipts']).toBeGreaterThan(0);
 		expect(boundary.evidence?.[0].issue).toContain('expected Closed');
 		station(board, 'db').settings.closing = 'clock < closesAt';
-		expect(run(close, board).passed).toBe(true);
+		expect(run(close,board).metrics['Spectator storage reads']).toBeGreaterThan(16);
+ const cache=install(board,'cache',400,400);
+ attach(board,station(board,'app'),cache);
+ expect(run(close,board).metrics['Outdated prices']).toBeGreaterThan(0);
+ cache.settings.writes='Delete copy (invalidate)';
+ expect(run(close, board).passed).toBe(true);
 	});
 });

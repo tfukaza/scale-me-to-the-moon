@@ -50,7 +50,7 @@ describe('curriculum', () => {
 		]);
 		// One full interview prompt per chapter; Stay online folds into its acts.
 		expect(ids('Senior')).toEqual(['video-site', 'overnight-farm', 'release-day', 'second-region', 'live-sports', 'render-platform']);
-		expect(ids('Staff')).toEqual(['hybrid-migration', 'capacity-plan', 'cloud-migration']);
+		expect(ids('Staff')).toEqual(['agent-platform','knowledge-assistant','llm-serving','hybrid-migration', 'capacity-plan', 'cloud-migration']);
 	});
 
 	it('places each workload in one chapter whose rank matches its mission', () => {
@@ -70,4 +70,17 @@ describe('curriculum', () => {
 		expect(chapterLocation('idempotent-writes')?.href).toBe('/workshops/junior/receipts');
 		expect(chapterHref(chapters.find((c) => c.id === 'blog-data')!)).toBe('/workshops/new-grad/blog-data');
 	});
+});
+
+it('keeps numbered continuations in playable order with distinct campaign and tutorial identities', () => {
+	const cards = [...menuChapters('New Grad'), ...menuChapters('Junior')];
+	const parts = new Map<string, number>();
+	for (const {title, series} of cards) {
+		if (!series) continue;
+		expect(series.part).toBe((parts.get(series.name) ?? 0) + 1);
+		expect(title).toBe(series.name + ' · Part ' + series.part + ' — ' + series.subtitle);
+		parts.set(series.name, series.part);
+	}
+	expect(parts.size).toBe(9);
+	expect(parts.get('Moonrise Feed')).toBe(2);
 });

@@ -652,6 +652,7 @@
 	const task = $derived(lessonState?.task);
 	const tutorialCanMeasure = $derived(task?.kind === 'observe' && !lessonState?.reading);
 	const lessonStage = $derived(lessonState?.lesson);
+	let explainTutorial = $state(false);
 	const tutorialPassed = $derived(!!lessonState?.reading);
 	const windowTitle = $derived(brief?.name ?? (modal === 'scenarios' ? 'Scenarios'
 		: modal === 'tutorial-brief' ? 'Your first web server' : modal === 'tutorial-results' ? (tutorialPassed ? 'Scenario complete' : 'Goal incomplete')
@@ -2058,7 +2059,6 @@
 			{/if}
 		</section>
 	{:else if modal === 'tutorial-results'}
-		<p>{tutorialPassed ? 'You met the reader deadline target. The app also read back a saved edit from the primary database, so the author saw the correction in time.' : 'One or more targets were missed. Compare each reading with its target marker, check the connections, and measure again.'}</p>
 		<div class="tutorial-results">
 			{#each tutorialGoalReadings(lessonState?.audienceCheck ?? null) as goal (goal.id)}
 				<ScoreGoalMeter {goal} />
@@ -2214,7 +2214,8 @@
 		{#if tutorialPassed}
 			<button class="primary" onclick={() => lessonAction('next')}>Continue <PixelIcon name="ChevronRight" size={14} /></button>
 		{:else}
-			<button class="primary" onclick={close}>Back to board</button>
+			<button onclick={() => { close(); explainTutorial = true; }}>Explain result</button>
+			<button class="primary" onclick={close}>Continue</button>
 		{/if}
 	{:else if brief}
 		{#if modal === 'preview'}<button class="secondary" onclick={close}><PixelIcon name="ArrowLeft" size={14} /> Back</button>{/if}
@@ -2248,6 +2249,12 @@
 	summary="All three goals passed. You found the longest qualifying lifetime, and used the primary to keep author rereads current. The viral blog scores public speed. Transit Alerts scores speed and freshness together."
 	dismiss={dismissCacheCompletion} />{/if}
 
+{#if explainTutorial}
+	<GameWindow open icon="BookOpen" title="What happened" subtitle="Your first web server" dismiss={() => explainTutorial=false}>
+		<p>Compare each reading with its target marker. Trace the reader request and the author's saved edit through the connected machines.</p>
+		<button onclick={() => explainTutorial=false}>Back to board</button>
+	</GameWindow>
+{/if}
 {#if modal === 'tutorial-recap'}
 	<WorthKnowing subtitle="Your first web server" paragraphs={recaps['first-server']}
 		href="/?desk=contracts#new-grad" dismiss={() => void goto('/?desk=contracts#new-grad')} />

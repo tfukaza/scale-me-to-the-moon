@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { servicesByChapter } from './seasons';
+	import { emptyLine, services, validLine, servicePlan, type ServiceLine } from './calendar-service';
 	import { onMount, untrack } from 'svelte';
 	import { PaceClock } from '../game/pace';
 	import GameShell from '../ui/GameShell.svelte';
@@ -28,7 +30,13 @@
 	const season = untrack(() => chapter.plans[index]);
 	const starter = { ...initialPolicy, start: season.peak, duration: season.length };
 	type Trial = ReturnType<typeof portfolio>;
-	type Attempt = { policy: Policy; trial: Trial; pass: boolean };
+	const demand = untrack(() => servicesByChapter[chapter.id]);
+	let line = $state(emptyLine());
+	let architecture = $state(!!demand);
+	function simulate(p: Policy, l: ServiceLine = line) {
+		return portfolio(season, p, 7143, demand ? servicePlan(demand, l) : undefined);
+	}
+	type Attempt = { line: ServiceLine; policy: Policy; trial: Trial; pass: boolean };
 	let policy = $state({ ...starter });
 	let completion = $state<'result' | 'recap'>();
 	let next = $state<string>();
@@ -41,7 +49,7 @@
 		running = $state(false),
 		ready = $state(false),
 		measuring = $state(false);
-	let preview = untrack(() => portfolio(season, starter));
+	let preview = untrack(() => simulate(starter));
 	let elapsed = $state(0);
 	let progress = untrack(() => playthrough(chapter));
 	let guided = $state(untrack(() => chapter.type === 'Tutorial'));
@@ -155,7 +163,7 @@
 			![30, 90, 180].includes(policy.term)
 		);
 	}
-	const invalid = $derived(invalidPolicy(policy));
+	const invalid = $derived(invalidPolicy(policy)||!!demand&&!validLine(line));
 	const graphs: [keyof Reading, keyof Reading, string][] = [
 		['demand', 'ready', 'Demand / ready'],
 		['desired', 'pods', 'Desired / ready Pods'],
@@ -169,7 +177,7 @@
 		running = false;
 		current = undefined;
 		elapsed = 0;
-		preview = portfolio(season, policy);
+		preview = simulate(policy);
 	}
 	function inspectDay(e: MouseEvent) {
 		if (!rows.length) return;
@@ -186,10 +194,10 @@
 		view = i;
 		cursor = 1;
 	}
-	function replay(p: Policy) {
-		const trial = portfolio(season, p);
+	function replay(p: Policy,l:ServiceLine) {
+		const trial = simulate(p,l);
 		trial.run.finish();
-		return { trial, policy: p, pass: trial.passed() };
+		return { line:l,trial, policy: p, pass: trial.passed() };
 	}
 	onMount(() => {
 		if (new URLSearchParams(location.search).has('restart')) restartCompleted(chapter);
@@ -199,14 +207,18 @@
 		try {
 			const saved = JSON.parse(progress.read(key) ?? 'null');
 			if (saved) {
+				if (demand && validLine(saved.line)) line = saved.line;
 				if (!invalidPolicy(saved.policy)) {
 					restore(saved.policy);
 					adjusted = Object.keys(starter).some(k => policy[k as keyof Policy] !== saved.policy[k]);
 				}
-				history = saved.history
+				history = (demand&&!saved.lines?[]:saved.history)
 					.slice(0, 5)
-					.filter((p: Policy) => !invalidPolicy(p))
-					.map((p: Policy) => replay(currentPolicy({ ...starter, ...p })));
+					.flatMap((p: Policy, i: number) => {
+						const path = saved.lines?.[i];
+						if (invalidPolicy(p) || (demand && !validLine(path))) return [];
+						return [replay(currentPolicy({ ...starter, ...p }), path ?? emptyLine())];
+					});
 			} else if (index > 0) {
 				const previous = JSON.parse(progress.read('calendar:v1:' + chapter.workloads[index - 1]) ?? 'null');
 				if (previous?.history?.length) {
@@ -224,13 +236,13 @@
 		ready = true;
 	});
 	$effect(() => {
-		if (ready && !invalid) progress.write(key, JSON.stringify({ policy, history: history.map((a) => a.policy) }));
+		if (ready && !invalid) progress.write(key, JSON.stringify({ policy,line,lines:history.map(a=>a.line), history: history.map((a) => a.policy) }));
 	});
 	function practice() {
 		if (invalid) return;
 		if (preview.run.done || !current) {
 			clock.reset();
-			preview = portfolio(season, { ...policy });
+			preview = simulate({ ...policy });
 			elapsed = 0;
 			cursor = 1;
 		}
@@ -257,7 +269,7 @@
 	};
 	function* measure() {
 		const design = { ...policy },
-			trial = portfolio(season, design);
+			trial = simulate(design);
 		const planned = season.forecasts.length === 1
 			? season.forecasts[0].waves.slice(1).map(([at, hosts]) => ({ at, label: 'Demand · ' + hosts + ' host equivalents' }))
 			: undefined;
@@ -279,12 +291,13 @@
 				};
 			}
 			const pass = trial.passed();
-			history = [{ trial, policy: design, pass }, ...history].slice(0, 5);
+			history = [{ line:$state.snapshot(line),trial, policy: design, pass }, ...history].slice(0, 5);
 			if (pass) {
 				progress.write(workloadPassKey(id), '1');
 				next = nextChapterWorkload(chapter, id, [...passedChapterWorkloads(chapter), id]);
-				if (!next) completion = 'result';
+
 			}
+			completion = 'result';
 		} finally {
 			measuring = false;
 			show(0);
@@ -345,7 +358,66 @@
 				</div>
 				<div class="layout">
 					<section>
-						<h2>Infrastructure policy</h2>
+						{#if demand}
+							<div class="line">
+								<button aria-pressed={architecture} onclick={() => (architecture = true)}>Architecture</button><button
+									aria-pressed={!architecture}
+									onclick={() => (architecture = false)}>Capacity plan</button
+								>
+							</div>
+							<p>
+								Serve {season.service}% of requests and publish {season.service}% of {demand.output} within {demand.deadline}
+								h in every forecast. Each forecast must fit the budget.
+							</p>
+						{/if}
+						{#if architecture && demand}
+							<h2>Service path</h2>
+							<p>
+								Build in delivery order. An incompatible input stops the path. The API takes submissions. {demand.output ===
+								'files'
+									? 'Encode media and publish files to shared storage.'
+									: 'Process jobs and save durable records.'} Workers need {demand.workerShare * 100}% of compute at
+								steady demand. The rest serves the API. {demand.cacheable
+									? 'Repeated playback can offload ' + demand.cacheable * 100 + '% of API work at the edge.'
+									: ''}
+							</p>
+							{#if demand.pause}<p>
+									On days {demand.pause.first}–{demand.pause.last}, encoders pause for the first {demand.pause.hours} h each
+									day. One waiting space holds one host-hour of demand.
+								</p>{/if}
+							<fieldset disabled={measuring || running}>
+								<legend>Public fiber</legend>
+								{#each line.stages as stage, i}
+									<div class="stage">
+										↓ {stage}
+										<span>
+											{#if i > 0}<button
+													aria-label={'Move ' + stage + ' earlier'}
+													onclick={() => line.stages.splice(i - 1, 2, stage, line.stages[i - 1])}>↑</button
+												>{/if}
+											<button aria-label={'Remove ' + stage} onclick={() => line.stages.splice(i, 1)}>×</button></span
+										>
+									</div>
+								{/each}
+								<div class="line">
+									{#each services as s}
+										{#if !line.stages.includes(s) && (s !== 'Cloudflare' || demand.cacheable)}
+											<button onclick={() => line.stages.push(s)}>+ {s}</button>
+										{/if}{/each}
+								</div>
+								<label>Worker capacity (%) <input type="number" min="10" max="90" bind:value={line.workers} /></label>
+								{#if line.stages.includes('RabbitMQ')}<label
+										>Queue capacity<select bind:value={line.buffer}
+											>{#each [4, 8, 16, 32, 64] as n}<option value={n}>{n}</option>{/each}</select
+										></label
+									>{/if}
+							</fieldset>
+							<p>
+								Each service costs 0.08 cr/day. A queue before processing carries unfinished work into later hours and
+								costs an extra 1 cr/day per 128 spaces. Unbuffered overflow is lost.
+							</p>
+						{:else}
+							<h2>Infrastructure policy</h2>
 						{#if adjusted}<p>We kept your editable settings. The team now manages the other settings, so previous plans were recalculated.</p>{/if}
 						<p>Measure starts fresh on day 1. Use ▶ for practice.</p>
 						{#each options as [title, fields, help], i}
@@ -381,7 +453,7 @@
 							</details>
 						{/each}
 						{#if invalid}<p role="alert">Use whole numbers in range. Keep minimums within limits.</p>{/if}
-						<button onclick={() => restore(starter)}>Reset policy</button>
+						<button onclick={() => restore(starter)}>Reset policy</button>{/if}
 					</section>
 					<section>
 						<details bind:open={guided}>
@@ -401,7 +473,7 @@
 						</div>
 						<p>{forecast.waves.map(([d, n]) => 'Day ' + d + ' · ' + n + ' hosts').join('　 /　 ')}</p>
 						{#if season.forecasts.length > 1}<p>
-								Every forecast must meet service targets. Cost is the average across forecasts.
+								Every forecast must meet service targets. The summary shows average cost.
 							</p>{/if}
 						{#if current && !measuring}
 							<h2>Practice · day {cursor}</h2>
@@ -421,22 +493,8 @@
 								<h2 class:success={attempt.pass} data-benchmark-result tabindex="-1">
 									{attempt.pass ? 'Targets met' : 'Revise your plan'}
 								</h2>
-								{#if attempt.pass && story}
-									<p>{story.success}</p>
-								{:else if !attempt.pass}
-									<p>
-										{summary.longest > 12
-											? 'A shortage lasted more than 12 hours. Check the node limit and maximum replicas against peak demand.'
-											: summary.service < season.service
-												? 'Demand exceeded ready capacity. Inspect the first spike in unserved demand and compare startup time with your lead time.'
-												: 'The bill exceeds the budget. Compare unused coverage with recurring on-demand charges.'}
-									</p>
-								{/if}
-								<button onclick={() => restore(attempt.policy)}>Restore this policy</button>
-								{#if attempt.pass}
-									{#if next}<a href={chapterHref(chapter, next)}>Next goal →</a>
-									{:else}<button onclick={() => completion = 'recap'}>What you learned</button>{/if}
-								{/if}
+								<button onclick={() => {line=structuredClone(attempt.line);restore(attempt.policy)}}>Restore design</button>
+								<button onclick={() => completion='recap'}>{attempt.pass?'Review result':'Explain result'}</button>
 							{/if}
 							<div class="line">
 								<strong>{money(summary.cost)} cr</strong><strong>{summary.service.toFixed(2)}% served</strong
@@ -451,7 +509,7 @@
 								</p>
 							{/if}
 							<p>
-								Hardware {money(report.purchase)} · Operations {money(report.operations)} · Contracts {money(
+								{#if demand}Services {money(report.services)} · {/if}Hardware {money(report.purchase)} · Operations {money(report.operations)} · Contracts {money(
 									report.contracts,
 								)} · On-demand {money(report.overage)} · Transfer {money(report.transfer)} · Outstanding {money(
 									report.remaining,
@@ -533,22 +591,57 @@
 				if (reading === 'opening') guided = true;
 				dismissStory();
 			}} />
-	{:else if completion === 'result' && summary}
-		<GameWindow open title="Scenario complete" subtitle={chapter.title} icon="Check" tone="success" result
-			closeLabel="Close results" dismissOnBackdrop={false} dismiss={() => completion = 'recap'}>
+	{:else if completion === 'result' && summary && attempt}
+		<GameWindow open title={attempt.pass ? next ? 'Goal complete' : 'Scenario complete' : 'Goal incomplete'} subtitle={chapter.title} icon="Activity" result
+			closeLabel="Close results" dismissOnBackdrop={false} dismiss={() => completion = undefined}>
 			<p>{summary.service.toFixed(2)}% served · {money(summary.cost)} cr</p>
 			<p>Longest shortage · {summary.longest} h</p>
+			{#each attempt.trial.fleets as f}
+				{#if f.flow}
+					{@const m = f.flow.report()}
+					<h3>{f.forecast.name} · {money(f.report().cost)} cr</h3>
+					<p>
+						Served {f.report().service.toFixed(2)}% · On time {m.delivered.toFixed(2)}% · Processed {money(
+							m.processed,
+						)} · Published {money(m.published)}
+					</p>
+					<p>
+						Peak queue {money(m.peak)} · Oldest {m.oldest} h · Rejected {money(m.rejected)} · Expired {money(
+							m.expired,
+						)} · Pending {money(m.pending)}
+					</p>
+				{/if}
+			{/each}
 			{#snippet footer()}
-				<button class="primary" onclick={() => completion = 'recap'}>Continue</button>
+				{#if !attempt.pass}<button onclick={() => completion='recap'}>Explain result</button>{/if}
+				<button class="primary" onclick={() => completion = attempt.pass ? 'recap' : undefined}>Continue</button>
 			{/snippet}
 		</GameWindow>
-	{:else if completion === 'recap'}
-		<WorthKnowing subtitle={chapter.title} paragraphs={recaps[chapter.id]} href={tierDesk(chapter.tier)}
-			dismiss={() => completion = undefined} />
+	{:else if completion === 'recap' && summary && attempt}
+		{#if attempt.pass}
+			<WorthKnowing subtitle={chapter.title} paragraphs={[story?.success ?? chapter.lesson, ...(!next ? recaps[chapter.id] ?? [] : [])]}
+				next={!!next} href={next ? chapterHref(chapter,next) : tierDesk(chapter.tier)} dismiss={() => completion = undefined} />
+		{:else}
+			<GameWindow open icon="BookOpen" title="What happened" subtitle={chapter.title} dismiss={() => completion=undefined}>
+				<p>{demand&&attempt.trial.fleets.some(f=>f.flow&&f.flow.report().delivered<season.service)?'Compare processed work with published results. Check the delivery order, worker share and queue age.':summary.longest>12 ? 'Check the node limit and maximum replicas against peak demand.' : summary.service<season.service ? 'Compare startup time with the first shortage.' : 'Compare unused coverage with recurring on-demand charges.'}</p>
+				<button onclick={() => completion=undefined}>Back to board</button>
+			</GameWindow>
+		{/if}
 	{/if}
 </div>
 
 <style>
+	.stage {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		border-bottom: 1px solid currentColor;
+		padding: 4px;
+	}
+	fieldset {
+		min-width: 0;
+	}
+
 	pre {
 		overflow: auto;
 		font: 12px/1.5 monospace;

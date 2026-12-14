@@ -1,3 +1,6 @@
+import { scenarioTitle } from './series';
+import { platformTitle,platformBrief,platformActs,legacyPlatform } from './platform-acts';
+import { stories } from './ai-stories';
 // The curriculum: every chapter, grouped by rank in play order. Workloads in one chapter share the installation.
 // See docs/game/curriculum.md for the rank guideline and the quality bar each level should meet.
 import { clusterChapters } from './infrastructure';
@@ -23,6 +26,7 @@ export interface Chapter {
 	readonly tier: Tier;
 	readonly id: string;
 	readonly title: string;
+	readonly series?: import('./series').SeriesPart;
 	readonly brief: string;
 	readonly workloads: readonly string[];
 	/** Kept in the curriculum but not listed in Scenarios until it meets the quality bar. */
@@ -32,7 +36,7 @@ export interface Chapter {
 }
 
 const chapter = (tier: Tier, id: string, title: string, brief: string, workloads: readonly string[], hidden = false): CatalogScenario =>
-	({ tier, id, title, brief, workloads, hidden, type: guidedScenarios.has(id) ? 'Tutorial' : 'Campaign' });
+	({ tier, id, ...scenarioTitle(id, title), brief, workloads, hidden, type: guidedScenarios.has(id) ? 'Tutorial' : 'Campaign' });
 
 // New Grad: fundamentals. A regular database first, then alternatives, edges, queues and access.
 const newGrad = (id: string, title: string, brief: string, workloads: readonly string[], hidden = false) =>
@@ -114,9 +118,9 @@ export const chapters: readonly CatalogScenario[] = [
 	junior('worker-recovery', 'Worker recovery',
 		'Background workers save customer changes from a queue, and one crashes mid-job. Finish every valid job exactly once, and deal with one job that will never succeed.',
 		['worker-ack'], true),
-	{ ...junior('receipts', 'Lost acknowledgement',
+	junior('receipts', 'Lost acknowledgement',
 		'Orbit Supply awards loyalty points after checkout. Make sure every valid order earns points exactly once, even after a worker crashes or a store goes offline.',
-		['idempotent-writes', 'dead-letters']), separateBoards: true },
+		['idempotent-writes', 'dead-letters']),
 	junior('indexes', 'Index updates',
 		'Mooncab riders use search to find nearby drivers and pickup guides. Recover updates that arrived during a disconnect and avoid writing the same page twice.',
 		['location-index', 'search-index']),
@@ -151,7 +155,9 @@ export const chapters: readonly CatalogScenario[] = [
 		'A busy chat channel keeps moving while people scroll back through history. A reader’s connection drops and returns, and a late subscriber needs everything they missed.',
 		['chat-catch-up-ordered', 'chat-reconnect', 'late-audit'], true),
 
-	senior('video-site', 'Make a video site',
+ chapter('Staff','agent-platform',platformTitle,platformBrief,platformActs.map(a=>a[0])),
+ ...stories.map(([id,title,brief]) => chapter('Staff',id,title,brief,[id+'-launch',id+'-incident'])),
+ senior('video-site', 'Make a video site',
 		'Copper Pot Cooking School wants its recipe videos open to everyone. Design the site from a blank floor, then keep it standing as creators upload, a video goes viral, view counts pile up and a zone goes dark.',
 		['video-first-design', 'video-uploads', 'video-viral', 'video-views', 'video-zone-failure', 'video-debrief']),
 	// Folded into capstones as acts; kept for their content until those acts replace them.
@@ -166,7 +172,8 @@ const chapterById = new Map(catalog.map((c) => [c.id, c]));
 const chapterByWorkload = new Map(catalog.flatMap((c) => c.workloads.map((w) => [w, c] as const)));
 
 export function currentGoal(id: string) {
-	return id === 'worker-ack' ? 'idempotent-writes' : id === 'auction-night-check' ? 'auction-night-queue' : id;
+	if(Object.hasOwn(legacyPlatform,id))return legacyPlatform[id];
+ return id === 'worker-ack' ? 'idempotent-writes' : id === 'auction-night-check' ? 'auction-night-queue' : id;
 }
 
 export const findChapter = (id: string) => chapterById.get(id);

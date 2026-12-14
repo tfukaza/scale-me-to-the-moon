@@ -1,3 +1,4 @@
+import {aiById,reference} from '../ai-design';
 import { designFor } from '../data-designs';
 import { videoReferences } from '../video-designs';
 import { renderReferences } from '../render-designs';
@@ -64,7 +65,7 @@ export function prepare(id: string, board: Installation) {
 		case 'buffer-admission': policy('app', 'mode', 'Buffered'); break;
 		case 'upload-status':
 		case 'async-receipt': {
-			const db=install(board,'db',460,370);
+			const db=board.nodes.find(n=>n.tool==='db')??install(board,'db',460,370);
 			attach(board,find(board,'app'),db);
 			attach(board,find(board,'worker'),db);
 			policy('fiber','poll','500','upload-status');
@@ -97,7 +98,10 @@ export function prepare(id: string, board: Installation) {
 		case 'auction-night-closing':
 			set('db', 'check', 'Database commit');
 			set('app', 'queue', 'Per auction');
-			if (id === 'auction-night-closing') set('db', 'closing', 'clock < closesAt');
+			if (id === 'auction-night-closing') {
+ set('db', 'closing', 'clock < closesAt');
+ wire(board,'app','cache');set('cache','writes','Delete copy (invalidate)');
+ }
 			break;
 		case 'lose-an-app': addWiredApp(id, board); break;
 		case 'survivor-capacity': addWiredApp(id, board); set('db', capacityField, '2'); break;
@@ -112,6 +116,7 @@ export function wire(board: Installation, ...path: Tool[]) {
 }
 /** Builds the passing design for a goal outside the labs on its starter floor `b`. Does nothing for a lab goal. */
 export function solve(id: string, b: Installation) {
+ const goal=aiById.get(id); if(goal)return reference(b,goal);
 	const design = designFor.get(id);
 	if (design) return design.solve(id, b);
 	const tier = rank(id);

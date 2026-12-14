@@ -77,6 +77,26 @@ export const clusterProfiles: Record<string, ClusterProfile> = {
 		focus: { 'hybrid-burst': 'control' },
 	},
 };
+/** A construction campaign starts with fixed regional control planes only. */
+export function constructionProfile(id: string): ClusterProfile {
+	const base = clusterProfiles[id];
+	return {
+		focus: {},
+		fields: [
+			...base.fields,
+			'build',
+			'width',
+			'height',
+			'joined',
+			'deploy',
+			'remove',
+			'purchase',
+			...(id === 'overnight-farm' ? (['controller', 'service'] as const) : []),
+			...(id === 'second-region' ? (['service', 'calls'] as const) : []),
+		],
+		images: id === 'overnight-farm' ? ['nodejs', 'ffmpeg', 'otel'] : ['nodejs'],
+	};
+}
 export function allows(profile: ClusterProfile | undefined, key: string) {
 	return !profile || profile.fields.some((k) => k === key);
 }
@@ -131,6 +151,7 @@ export function restoreMission(base: Infrastructure, saved: Infrastructure, prof
 			w,
 			saved.workloads.find((g) => g.id === w.id),
 			[
+				'controller','service','calls',
 				'units',
 				'replicas',
 				'autoscale',

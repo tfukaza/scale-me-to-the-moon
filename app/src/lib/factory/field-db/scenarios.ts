@@ -42,7 +42,7 @@ const auction: DatabaseScenario = {
 	description: 'Keep the winning bid as rival bidders race the closing bell.', promise: 'The highest bid committed before the bell wins.',
 	fields: { auctionId: 'string', highBid: 'number', winner: 'string', closesAt: 'number' },
 	request: { auctionId: 'string', amount: 'number', bidder: 'string' }, idField: 'auctionId',
-	slots: [timing, { id: 'queue', label: 'Service queue', unlock: 1, options: [['none','Independent servers'], ['single','One queue'], ['perKey','Per auction']] },
+	slots: [timing, { id: 'queue', label: 'Service queue', unlock: 1, options: [['none','Independent servers'], ['single','One queue'], ['perKey','Per auction'], ['field:bidder','Per bidder']] },
 		{ id: 'closing', label: 'Closing condition', unlock: 1, options: [['off','Any time'], ['on','clock < closesAt']] }],
 	operations: { Bid: { kind: 'write', key: 'auctionId', timing: 'check', queueSlot: 'queue', rejectKnownFailures: true,
 		when: [{ left: 'request.amount', op: '>', right: 'row.highBid' },

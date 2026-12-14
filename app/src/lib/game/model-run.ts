@@ -26,7 +26,7 @@ export interface RunVisual {
  * model shows. `advanceTo` is given times that never go back.
  */
 export interface PlayableModel {
-	readonly migration?: import("./resources/migration").Migration;
+	readonly live?: object;
 	readonly planned?: readonly PlannedEvent[];
 	/** Partial readings while the scored report is still accumulating. */
 	liveMetrics?(): Readonly<Record<string, number>>;
@@ -60,7 +60,7 @@ export function byInterval(intervalMs: number, play: (time: number) => void): (m
  * timed actions and how fast it plays. It has no engine: the model advances its own, and the run only says how far.
  */
 export class ModelRun {
-	get migration(){ return this.model.migration; }
+	get live() { return this.model.live; }
 	private intervals = 0;
 	private cursor = 0;
 	readonly actions: readonly ScheduledAction[];

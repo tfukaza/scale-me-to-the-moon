@@ -23,7 +23,9 @@ function bids(board: Installation, phase: 'race' | 'rush' | 'closing'): Simulati
 	const paths = new InstalledGraph(board);
 	const app = paths.receiver('app');
 	const db = app && paths.downstream(app, 'db');
-	const model = app && db ? models.field({ scenario: 'auction-night', bidPhase: phase,
+	const cache=app&&paths.downstream(app,'cache');
+ const model = app && db ? models.field({ scenario: 'auction-night', bidPhase: phase,
+ observerKey:'Luna',observerField:'highBid',observerTTL:String(cache?Number(cache.settings.ttl??8)*1000:0),observerWrites:cache?.settings.writes??'',
 		wave: phase === 'race' ? '0' : '1', checkBudget: '23', check: db.settings.check ?? 'Server read',
 		queue: phase === 'race' ? 'Independent servers' : app.settings.queue ?? 'Independent servers',
 		closing: phase === 'closing' ? (db.settings.closing ?? 'Any time') : 'Any time' })
@@ -68,7 +70,7 @@ export const transactionContracts: Readonly<Partial<Record<string, Contract>>> =
 	},
 	'auction-night-closing': {
 		title: 'Decide the last bid at the bell',
-		objective: 'Stay within 24 storage checks including the closing bids. Lunar Lots closes bidding at the PostgreSQL decision at 5,000 ms. Bo submits a high bid just before closing. Preserve the winning record and tell each bidder whether their bid was accepted, outbid, or closed. At least 95% need a correct reply within 200 ms.',
-		targets: [...winning, maximum('Bid checks at storage', 24)], observations: bidMetrics, prepare: board => bids(board, 'closing'),
+		objective: 'Serve current prices to spectators using at most 16 storage reads. Stay within 24 bid checks including the closing bids. Lunar Lots closes bidding at the PostgreSQL decision at 5,000 ms. Bo submits a high bid just before closing. Preserve the winning record and tell each bidder whether their bid was accepted, outbid, or closed. At least 95% need a correct reply within 200 ms.',
+		targets: [...winning, maximum('Bid checks at storage', 24),maximum('Spectator storage reads',16),maximum('Outdated prices',0)], observations: bidMetrics, prepare: board => bids(board, 'closing'),
 	},
 };

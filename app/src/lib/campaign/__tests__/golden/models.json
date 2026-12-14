@@ -536,7 +536,9 @@
 		"One queue · Server read": "fail e0a9720a3c6c7d0e",
 		"One queue · Database commit": "fail 57792f810f3b953a",
 		"Per auction · Server read": "fail 31a4a0e09c175305",
-		"Per auction · Database commit": "pass 0900b502db767dbf"
+		"Per auction · Database commit": "pass 0900b502db767dbf",
+		"Per bidder · Server read": "fail e23f910809741b42",
+		"Per bidder · Database commit": "fail 241b26f83ee5ad62"
 	},
 	"auction-night-closing": {
 		"Any time · Server read": "fail 030fbfb5a9cebc31",

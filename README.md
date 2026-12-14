@@ -8,14 +8,14 @@ A real-time strategy game where you build, scale, and defend backend infrastruct
 
 ## Play Scale Me to the Moon
 
-Choose **Play Tutorial** to build your first web server, or open **Scenarios** to choose a difficulty. New Grad covers the fundamentals, Junior explores design tradeoffs, and Senior takes you through a full video site. Staff is hidden until its scenarios are available.
+Choose **Play Tutorial** to build your first web server, or open **Scenarios** to choose a difficulty. New Grad covers the fundamentals, Junior explores design tradeoffs, and Senior takes you through a full video site. Staff includes capacity planning and three AI system design interviews. Start with Build an AI agent platform, then try Enterprise knowledge assistant and LLM inference platform.
 
 - **Tutorial** scenarios teach a concept through guided steps. In **Catalog launch**, follow a page request, measure launch traffic, and scale the database.
 - **Campaign** scenarios ask you to apply what you know. In **The viral blog**, try a guided experiment or start independently. Keep an editor’s corrections visible while serving a crowd, then decide which articles to keep in Redis.
 
 Each scenario has one or more **goals**. Select **Measure** to test your design against the current goal’s **targets**. Each measurement is an attempt. Check the result, adjust your design, and measure again. A practice attempt does not count toward completion.
 
-Choose **Next goal** after passing a goal. Most scenarios carry your design forward. **On call** and **Lost acknowledgement** give each goal its own board. **Continue scenario** resumes unfinished work. **Restart scenario** opens a completed scenario at goal 1 with the starter board and fresh steps. Previous completion and recent scores are retained locally.
+Choose **Next goal** after passing a goal. Most scenarios carry your design forward. **On call** gives each goal its own board. **Continue scenario** resumes unfinished work. **Restart scenario** opens a completed scenario at goal 1 with the starter board and fresh steps. Previous completion and recent scores are retained locally.
 
 [Junior curriculum and design decisions](docs/game/junior-workshop-design.md) · [Campaign curriculum and authoring](docs/game/campaign.md)
 

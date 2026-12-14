@@ -4,7 +4,8 @@ import {
 	productRead,
 	supplierUpdate,
 	checkout,
-} from '../game/resources/storage-access';
+} from './storage-operations';
+import { storageSchedule } from './request-schedule';
 import { StorageRun, type Access } from '../game/resources/storage-run';
 import { specs, profiles } from './storage-design';
 import { equipment, type Tool, type Installation } from './equipment';
@@ -15,6 +16,7 @@ const timely = 'Correct within 200 ms (%)',
 const limit = (metric: string, threshold: number) => ({ metric, threshold, maximum: true });
 export const goals = Object.entries(specs).map(([id, [chapter, title]]) => ({
 	id,
+	...(id === 'market-storage' ? {gradingVersion: 3, measurementVersion: 3} : {}),
 	title,
 	stack: profiles[chapter].tools.slice(1).map((t) => equipment[t].name),
 	objective:
@@ -31,7 +33,7 @@ export const goals = Object.entries(specs).map(([id, [chapter, title]]) => ({
 	observations: [
 		'Largest request (ms)',
 		'Slowest completed reply (ms)',
-		...(chapter === 'history-store' ? ['Events examined', 'Partitions visited'] : []),
+		...(chapter === 'history-store' || id === 'market-storage' ? ['Events examined', 'Partitions visited'] : []),
 	],
 }));
 export function plan(id: string, b: Installation, seed: number): SimulationPlan {
@@ -55,10 +57,11 @@ export function plan(id: string, b: Installation, seed: number): SimulationPlan 
 		requests.push({ request, result, work, valid, write, store: next(app?.id, tool)?.id ?? '' });
 	}
 	if (market || chapter === 'product-catalog') {
-		const tool = s.product === 'MongoDB document' ? 'mongo' : 'db',
+		const layout = market ? (s.productStore === 'MongoDB' ? 'MongoDB document' : next(app.id, 'db')?.settings.product) : s.product;
+		const tool = layout === 'MongoDB document' ? 'mongo' : 'db',
 			ref = s.supplier === 'Reference';
 		for (const kind of market ? ['laptop'] : ['book', 'shirt', 'laptop']) {
-			const p = productRead(s.product ?? 'Book columns', kind, ref);
+			const p = productRead(layout ?? 'Book columns', kind, ref);
 			add(
 				tool,
 				kind,
@@ -74,20 +77,16 @@ export function plan(id: string, b: Installation, seed: number): SimulationPlan 
 	}
 	if (market || chapter === 'history-store') {
 		const tool = market
-			? s.events === 'Cassandra by user'
+			? s.events === 'Cassandra'
 				? 'cassandra'
-				: s.events === 'DynamoDB by event'
+				: s.events === 'DynamoDB'
 					? 'dynamo'
 					: 'db'
 			: 'cassandra';
 		const config = next(app.id, tool)?.settings;
-		const group = market
-			? ['SQL ordered index', 'Cassandra by user'].includes(s.events)
-				? 'User'
-				: 'Event'
-			: (config?.historyKey ?? 'Event');
+		const group = tool === 'db' ? (config?.eventIndex === 'Enabled' ? 'User' : 'Event') : (config?.historyKey ?? 'Event');
 		const size = id === 'archive-events' ? 365 : id === 'find-events' ? 16 : 90;
-		const h = historyRead(group, market || config?.historyOrder === 'Newest first', size);
+		const h = historyRead(group, tool === 'db' || config?.historyOrder === 'Newest first', size);
 		rows = h.rows;
 		visits = h.visits;
 		maxSize = h.largest;
@@ -106,10 +105,13 @@ export function plan(id: string, b: Installation, seed: number): SimulationPlan 
 			graph.connect(person, 'Rae');
 		}
 		for (let i = 0; i < 140; i++) graph.connect(id === 'popular-friends' || market ? 'Bo' : 'Other', 'Fan ' + i);
-		const r = graph.query('Jo', Number(s.depth?.[0] ?? 1), s.network, s.depth?.includes('cap') ? 8 : Infinity);
+		const network = !market ? s.network : s.contacts === 'Neo4j' ? 'Neo4j'
+			: next(app.id, 'db')?.settings.friendIndex === 'Enabled' ? 'SQL index' : 'SQL scan';
+		const capped = market ? s.neighborLimit === '8' : s.depth?.includes('cap');
+		const r = graph.query('Jo', Number(s.depth?.[0] ?? 1), network, capped ? 8 : Infinity);
 		const direct = id === 'direct-friends';
 		add(
-			s.network === 'Neo4j' ? 'neo' : 'db',
+			network === 'Neo4j' ? 'neo' : 'db',
 			direct ? 'Jo’s contacts' : 'Top suggestion',
 			r.result.slice(0, direct ? 2 : 1).join(', ') + ' · ' + r.work + ' steps',
 			r.work * 2,
@@ -129,7 +131,7 @@ export function plan(id: string, b: Installation, seed: number): SimulationPlan 
 	}
 	for (const t of active) if (!next(app.id, t)) return invalid('Connect Node.js to ' + equipment[t].name + '.');
 	const rent = [...active].reduce((n, t) => n + equipment[t].price, 0);
-	const run = new StorageRun(requests, input.id, app.id, id === 'product-page' ? 34 : market ? 28 : 60, seed);
+	const run = new StorageRun(requests, input.id, app.id, storageSchedule(timing, id === 'product-page' ? 34 : market ? 22 : 60), seed);
 	return {
 		...timing,
 		model: {

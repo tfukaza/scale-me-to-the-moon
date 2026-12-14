@@ -1,6 +1,6 @@
 import type { Installation, Installed } from '../equipment';
 import { Engine } from '../../game/engine/engine';
-import { evaluateAccess, type AccessIdentity } from '../../game/resources/policy';
+import { evaluateAccess, type AccessIdentity } from '../../factory/access-rules';
 import type { RunEvidence, RunVisual } from '../../game/model-run';
 import { accessRuleByLabel } from '../../factory/access-scenarios';
 import type { PlayableModel } from '../runtime';

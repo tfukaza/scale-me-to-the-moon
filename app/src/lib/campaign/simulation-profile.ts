@@ -3,10 +3,12 @@ import { webTiming } from '../game/pace';
 
 export const defaultSimulationSeed = 7143;
 
-export interface SimulationPlan {
-	readonly model: PlayableModel;
+export interface RunTiming {
 	readonly interval: number;
 	readonly duration: number;
+}
+export interface SimulationPlan extends RunTiming {
+	readonly model: PlayableModel;
 	readonly events?: readonly ScheduledAction<string>[];
 	/** Simulated ms played per real ms at 1×. Defaults to one interval every 250 ms. */
 	readonly pace?: number;

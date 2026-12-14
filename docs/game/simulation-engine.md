@@ -1,6 +1,26 @@
 # Simulation engine
 
+### Three responsibilities for every scenario
+
+1. **Universal engine** owns simulated time, seeded events, resource state, latency, queueing, failures, storage behavior and measured observations. The same machine receiving the same operations under the same conditions must behave identically across floors.
+2. **Application profile** defines what requests mean. Compose reusable operations for routing, key selection, reads, writes, authorization, delivery and retries. Resolve player-facing choices to typed operations at this boundary. Use the shared resources and clock.
+3. **Scenario profile** supplies the starter board, allowed buildings and settings across all goals, application selection, records, traffic, timed incidents, objectives, grading and feedback. Keep these definitions declarative. Goals can change the workload and targets while retaining the scenario's available tools.
+
+Before writing a new puzzle, identify the existing pieces it recombines and record which layer owns each proposed change. A new mechanism needs a second example using unrelated data. Check that renaming the story and menu labels leaves the simulation unchanged, changing a target only changes grading, and the same operations reproduce the same measurements with a fixed seed. Test a plausible failure and a passing design. Run the engine boundary and simulation profile tests. Never branch on curriculum identifiers in shared behavior, copy a machine implementation into a profile, or add a second clock.
+
 A scenario supplies equipment, initial state, offered work, timed changes and customer promises. The world runs that work in simulated milliseconds. A renderer samples the resulting state. A benchmark advances the same scenario without a renderer.
+
+## Worked example for scenario authors
+
+Suppose a shop adds a search by color and size. The scenario supplies the products, the query, the available database configurations, the request schedule and the response deadline. The application maps the selected configuration to two field selectors and a lookup strategy. The engine reads posting lists and reports the entries examined, records fetched and work required. A film catalog can use the same operation with language and genre. Equal posting lists should yield equal work.
+
+For a change to the shop's launch-day traffic, edit the schedule. For a change to which fields the shop indexes, edit the application profile. For a change to how much work an intersection consumes in every application, edit the shared lookup resource. Check the boundary with the following command from `app/`.
+
+```sh
+npx vitest run engine-rules profile-boundary simulation-profiles golden-outcomes
+```
+
+Review unexpected differences in the saved outcomes before changing any expectations.
 
 ## One engine
 
@@ -149,3 +169,12 @@ A goal with `mode: 'live'` uses Ready on the same GameShell loop as Measure. Kee
 `LiveAttempt` isolates a copy of the starting installation. A versioned journal stores that checkpoint, seed, simulated time and accepted commands. Reload replays the journal on the shared model and returns paused. Abandon and failure discard the working copy. A successful run records the measured installation and score.
 
 `Ownership` maps an 800-code catalog before and after expansion. Every strategy starts with a matching old map, so comparisons omit the cost of changing strategies. `Migration` schedules snapshot transfers through each server’s queue, coalesces concurrent edits by key, then mirrors new edits after catch-up. Verify compares destination versions. Cutover switches routing even if verification was skipped. Old copies remain available in the model but receive no new reads after the switch. The exercise abstracts away retries, fencing and retiring old copies.
+
+## Reusable puzzle operations
+
+A scenario supplies its building palette, inspector fields, starting installation, request data, faults and customer promises. Its application profile selects the operations and wires through which a request travels. The engine advances time and the shared resources own each operation. Use the [New Grad and Junior review](puzzle-review.md) to find an existing example before adding a new rule.
+
+- The cache resource handles lookup, fill visibility, expiry and capacity for article records, redirect destinations and writer IDs. Applications supply keys and payloads. Stations own transport and edit propagation.
+- A grouping key maps a request to its ordering scope. The grouped FIFO broker orders deliveries and the transaction service reserves locks. Those mechanisms share the choice of scope but have independent lifetimes.
+- A committed operation belongs to its destination store. The same receipt decision applies on retry after a lost acknowledgement in either job path.
+- The marketplace routes reads through the connected stores, then uses the same history, product and graph operations as the individual Tutorials. Installed data layouts are teaching fixtures. Changing a key represents selecting a preloaded layout, not an instantaneous production migration.

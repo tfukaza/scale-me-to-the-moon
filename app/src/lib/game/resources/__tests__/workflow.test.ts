@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
-import { ConfirmationJoin, Continuations, deliveryGroup } from '../workflow';
+import { ConfirmationJoin, Continuations , groupKey } from '../workflow';
 
 it('groups independently from delivery identity', () => {
-	expect(['Job ID','One group','Order ID'].map(mode => deliveryGroup(mode, 7, 13))).toEqual([13,0,7]);
+	expect((['request','global','record'] as const).map(mode => groupKey(mode, 7, 13, 0))).toEqual([13,0,7]);
 });
 
 it('holds a continuation until success and drops a failed one', () => {
@@ -18,7 +18,7 @@ it('holds a continuation until success and drops a failed one', () => {
 });
 
 it.each([true,false])('joins either order of confirmations once, persistent = %s', persistent => {
-	const join = new ConfirmationJoin(persistent);
+	const join = new ConfirmationJoin(persistent, ['Stock', 'Payment']);
 	const stock = { at: 0, key: 1, field: 'Stock' } as const;
 	const payment = { at: 1, key: 1, field: 'Payment' } as const;
 	expect(join.commit(stock)).toBe(false);

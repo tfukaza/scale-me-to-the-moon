@@ -17,6 +17,7 @@ interface Reader {
 	joins: number;
 }
 interface StreamContract {
+	trackedKey?: string;
 	updates: Update[];
 	readers: Reader[];
 	end: number;
@@ -50,6 +51,7 @@ export const streams: Record<string, StreamContract> = {
 		targets: [{ metric: 'Live records delivered', threshold: 2 }],
 	},
 	'location-index': {
+		trackedKey: 'driver A',
 		updates: [
 			{ key: 'driver A', version: 1, second: 0 },
 			{ key: 'driver A', version: 2, second: 4 },
@@ -187,7 +189,7 @@ export class EventDelivery implements PlayableModel {
 		return {
 			'Live records delivered': history?.seen.size ?? 0,
 			'Audit records delivered': audit?.seen.size ?? 0,
-			'Latest indexed version': history?.versions.get('driver A') ?? 0,
+			'Latest indexed version': this.contract.trackedKey ? history?.versions.get(this.contract.trackedKey) ?? 0 : 0,
 			'Distinct pages indexed': history?.versions.size ?? 0,
 			'Index writes': this.writes,
 		};

@@ -269,7 +269,7 @@ export const gradCampaigns: Record<string, CampaignScript> = {
 		title: 'One account is out of reach',
 		scene:
 			'In Orbit Supply’s next test, the database [[shard]] holding one customer’s balance goes offline until 6 s. Meanwhile a malformed job keeps failing. How can the workers tell when to give up?',
-		path: 'The two workers now share a host. One still stops before saving and the other just after. The team has already set up acknowledgements after commit and receipts to prevent duplicate credits.',
+		path: 'Workers can still exit before saving or just after. Keep your earlier protection against missing or duplicate credits while the database recovers.',
 		dataExample: {
 			title: 'When can a retry start?',
 			paragraphs: ['On RabbitMQ, [[Maximum attempts]] includes the first try. [[Retry delay (s)]] is time spent waiting after a failed attempt before the job can return to a worker.'],

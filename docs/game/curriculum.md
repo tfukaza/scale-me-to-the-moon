@@ -26,36 +26,38 @@ Closing a completed scenario’s result opens **What you learned**. Add a short 
 
 ## New Grad
 
-Twelve Tutorials introduce the foundations. Five Campaigns ask players to combine them. Each row lists the new decision and the knowledge it builds on.
+Fourteen Tutorials introduce the foundations. Five Campaigns ask players to combine them. Each row lists the new decision and the knowledge it builds on.
 
 | Scenario | New decision | Prior knowledge or supplied setup |
 | --- | --- | --- |
 | Your first web server | Wire a request path and verify latency and read-your-writes | Modem and floor controls |
 | Catalog launch | Compare database capacity with limiting concurrent work through PgBouncer | Working web app and database |
 | Guestbook | Trade shared access for a single-host embedded store | Working remote database and readback |
-| [The publishing platform](sql-vs-nosql.md) | Balance index upkeep, joins and copying a byline | PostgreSQL holds the newsroom data |
-| The expanding catalog | Separate product shape from shared supplier identity | Compare PostgreSQL tables, JSONB and MongoDB documents |
-| The morning edition | Offload public reads, then protect the editor’s read-your-writes guarantee | A working PostgreSQL path. Place one read replica and wire both replication and queries |
+| [Moonrise Publishing · Part 1 — The publishing platform](sql-vs-nosql.md) | Balance index upkeep, joins and copying a byline | PostgreSQL holds the newsroom data |
+| Orbit Books · Part 1 — The expanding catalog | Separate product shape from shared supplier identity | Compare PostgreSQL tables, JSONB and MongoDB documents |
+| Moonrise Replication · Part 1 — The morning edition | Offload public reads, then protect the editor’s read-your-writes guarantee | A working PostgreSQL path. Place one read replica and wire both replication and queries |
 | Festival poster | Speed up repeat scans, correct a printed link with a purge, then preserve bookmarked artwork with immutable URLs | Node.js holds the original files. Cloudflare caching carries forward after opening day |
-| Short links | Introduce DynamoDB with a ticket scan, then compare confirmation speed with dashboard visibility | Choose PostgreSQL or DynamoDB on Node.js. Both lookups and all 800 links are supplied |
-| The unexpected query | Find films by language and genre with two existing indexes, then prepare a frequent lookup | Compare filtering after a query, intersecting IDs and maintaining a third index |
-| Sharding | Spread festival writes across servers | Keep PostgreSQL and its indexes. Build and wire three more servers. Compare per-server queues, rows and cost |
-| Dispatch desk | Trace a task from producer to broker to worker and share capacity between deadlines | RabbitMQ and two Celery workers are wired |
-| Order fulfillment | Chain shipments to successful reservations, group independent address and print requests, then recover payment and stock confirmations | Each goal supplies the task route and two workers. Choose workflow and group on Node.js. Install PostgreSQL for the restart |
-| The reading list | Decide whether to prepare lists on publish or combine stories on demand | Queue, worker, source rows and connections already installed |
+| Tiny Orbit Search · Part 1 — Short links | Introduce DynamoDB with a ticket scan, then compare confirmation speed with dashboard visibility | Choose PostgreSQL or DynamoDB on Node.js. Both lookups and all 800 links are supplied |
+| Tiny Orbit Search · Part 2 — The unexpected query | Find films by language and genre with two existing indexes, then prepare a frequent lookup | Compare filtering after a query, intersecting IDs and maintaining a third index |
+| Tiny Orbit Scaling · Part 1 — Sharding | Spread festival writes across servers | Keep PostgreSQL and its indexes. Build and wire three more servers. Compare per-server queues, rows and cost |
+| Comet Parcel · Part 1 — Dispatch desk | Trace a task from producer to broker to worker and share capacity between deadlines | RabbitMQ and two Celery workers are wired |
+| Comet Parcel · Part 2 — Order fulfillment | Chain shipments to successful reservations, group independent address and print requests, then recover payment and stock confirmations | Each goal supplies the task route and two workers. Choose workflow and group on Node.js. Install PostgreSQL for the restart |
+| Moonrise Feed · Part 1 — The reading list | Decide whether to prepare lists on publish or combine stories on demand | Queue, worker, source rows and connections already installed |
 | Public market | Protect all entrances and check ownership at commit | Existing gateway with a bypass |
 | The viral blog | Choose a cache lifetime and eviction policy | Apply freshness to Redis. The second goal reuses the cache |
-| The byline correction | Meet a freshness promise after changing 73 bylines | Revisit the publishing design under quieter traffic |
+| Moonrise Publishing · Part 2 — The byline correction | Meet a freshness promise after changing 73 bylines | Revisit the publishing design under quieter traffic |
 | The night shift | Route by endpoint, restrict report permissions and limit admission | Apply public access rules to several clients |
 | Premiere Night | Balance encoding slots and deadlines, then publish a file by key to shared object storage | Apply queue scheduling to jobs of unequal length |
 | Last seat | Check reservation identity and expiry atomically | Apply commit-time checks to concurrent buyers |
 
 ## Junior
 
+Junior and Senior Campaigns start with the traffic source and any infrastructure that is part of the problem. Existing records belong to the workload. Growing pains keeps the running cluster because the player must move live data. A guided example runs on a separate board and cannot earn credit. A passing design carries into the next goal. Judge the service by its customer promises, with no minimum machine count.
+
 | Scenario | New decision | What the player should remember |
 | --- | --- | --- |
-| App outages | Provide redundancy and size surviving capacity | Scaling one app cannot keep it online during a restart |
-| Breaking news | Confirm remote application, decline edits during a known break and recover the writer | The morning edition’s replica and both cables are in place |
+| Nova Seat Map · Part 1 — App outages | Provide redundancy and size surviving capacity | Scaling one app cannot keep it online during a restart |
+| Moonrise Replication · Part 2 — Breaking news | Confirm remote application, decline edits during a known break and recover the writer | The morning edition’s replica and both cables are in place |
 | Size the request path | Locate drops across bandwidth, buffers, threads and queue depth | Follow a request and compare deadlines and lease |
 | Shared render farm | Reserve workers and lend idle slots | Non-preemptive jobs can occupy a worker at the wrong time |
 | Upload intake | Choose HTTP acknowledgement timing, polling and interrupted upload handling | Apply durable progress to status reads and manage polling cost |
@@ -65,16 +67,16 @@ Twelve Tutorials introduce the foundations. Five Campaigns ask players to combin
 | Midnight Drop | Shift capacity as locality changes and keep cached prices current | Redis and PgBouncer are wired on arrival |
 | Activity history | Choose a Cassandra partition key, clustering order and time bucket | Follow a user query across a month boundary |
 | People you may know | Compare SQL adjacency lookups and Neo4j traversal | Follow two paths and bound expansion at a popular user |
-| The hash ring | Compare modulo, consistent hashing and virtual nodes. Move four servers to five | Two Measure experiments lead into a guided Ready run with concurrent edits |
-| Growing pains | Expand a live three-server cluster before the premiere | Choose routing before Ready. Place, wire, copy, catch up, verify and switch under load |
-| The viral link | Distinguish a busy creator partition from a single viral code | Four shards, a creator index and a connected Redis |
-| The marketplace | Assign product, history, checkout and graph queries under a shared lease | Apply the database Tutorials independently |
-| The celebrity problem | Choose which audiences justify background deliveries | A prepared list, a queue and a worker, with the audience split visible |
+| Tiny Orbit Scaling · Part 2 — The hash ring | Compare modulo, consistent hashing and virtual nodes. Move four servers to five | Two Measure experiments lead into a guided Ready run with concurrent edits |
+| Tiny Orbit Scaling · Part 3 — Growing pains | Expand a live three-server cluster before the premiere | Choose routing before Ready. Place, wire, copy, catch up, verify and switch under load |
+| Tiny Orbit Scaling · Part 4 — The viral link | Distinguish a busy creator partition from a single viral code | Size the shard set, split the creator index and decide what to cache |
+| Orbit Books · Part 2 — The marketplace | Assign product, history, checkout and graph queries under a shared lease | Apply the database Tutorials independently |
+| Moonrise Feed · Part 2 — The celebrity problem | Combine independent delivery filters and read sources. Test shared author caching | Build the write and read paths. Compare direct lookups with prepared lists |
 | On call | Distinguish app saturation from database saturation under similar symptoms | A tuned pool is provided for both incidents |
 | The shared machine | Resize a Pod for one trailer, then split the same ten units across preview encoders | FFmpeg and a connected host are supplied. A Pod must fit on one machine |
-| Keep three running | Restore Service capacity through a lost machine, then a zone outage | Two hosts can share one failure domain |
+| Nova Seat Map · Part 2 — Keep three running | Restore Service capacity through a lost machine, then a zone outage | Two hosts can share one failure domain |
 | Where did the data go? | Recover a seat after Pod replacement, then move the writer within the disk’s zone | PostgreSQL starts with temporary storage. Check the actual row after each interruption |
-| Opening night | Order cloud machines ahead of a sale, then scale replicas for an unexpected rush | A pending replica still needs a compatible host and startup time |
+| Nova Capacity · Part 1 — Opening night | Order cloud machines ahead of a sale, then scale replicas for an unexpected rush | A pending replica still needs a compatible host and startup time |
 
 Worker recovery and the introductory bid race remain internal fixtures. Old links lead to the corresponding live goals. Launch day and Chat catch-up remain hidden.
 
@@ -90,16 +92,16 @@ Senior integrates estimates, traffic shifts, failures and cost on one growing bo
 | --- | --- | --- |
 | Senior | The overnight render farm | Fit batch work to GPU hosts, then schedule recurring exports and collect logs. Check completed files and logged replies |
 | Senior | Release day | Leave capacity for a rolling update and expose a canary to a small share of visitors. Check replies by version |
-| Senior | The second region | Route two independent entrances without Kubernetes, survive a regional loss, then link private services. Inspect regional replies and paid crossings |
+| Senior | The second region | Build two independent entrances, survive a regional loss, then link private services. Inspect regional replies and paid crossings |
 | Staff | The hybrid migration | Extend an owned archive with cloud workers during a shortage and a spot interruption. Compare replies, export completions and total bill |
 
-[Calendar scenarios](../../app/src/lib/campaign/seasons.ts) have a separate progression from Junior through Staff where players choose capacity policies over time.
+[Calendar scenarios](../../app/src/lib/campaign/seasons.ts) have a separate progression from Junior through Staff where players choose capacity policies over time. In the four Junior and Senior Campaigns, players also build a service path. Measure scores the same hourly run for availability, timely publication, longest shortage and total spend in each forecast. The two Senior services also experience recurring encoder pauses.
 
 ### Calendar scenarios
 
 | Difficulty | Scenario | Horizon | Decision and evidence |
 | --- | --- | --- | --- |
-| Junior | Room to grow | 7 days | Schedule nodes before seat sales. Compare peak Pending Pods with lost demand. |
+| Junior | Nova Capacity · Part 2 — Room to grow | 7 days | Schedule nodes before seat sales. Compare peak Pending Pods with lost demand. |
 | Junior | The second rush | 14 days | Keep or release machines between promotions. Compare repeat starts with idle spend. |
 | Junior | Buy or rent? | 30 then 90 days | Compare short rentals, hardware delivery and commitments on sustained work. |
 | Junior | The hosting bill | 90 days | Cover the baseline or commit for peak demand. Inspect unused coverage. |
@@ -113,3 +115,19 @@ Senior integrates estimates, traffic shifts, failures and cost on one growing bo
 Read each goal in play order, including the first failed result, its coaching, the next prompt and the closing recap. Give each explanation one home. A worked example should apply the concept, the board cue should point to the next action, and the recap should draw out a consequence. Keep essential targets and direct-entry context. Move optional background to Review lesson when it would otherwise repeat an earlier step.
 
 Keep the difficulty consistent across the menu, routes, installed mission and available equipment. Give each wired scenario one Build menu and one set of inspector controls for all its goals. A setting may depend on the selected machine, its connections or another setting. Keep earlier choices visible and editable when the workload changes. A goal can still supply a separate starter board and its own targets. Use the shared engine and scenario profiles. Test the actual editor, a passing alternative, a failed attempt and a restart. Check both seeds in the campaign golden tests. See [the playtest checklist](campaign.md#reviewing-tutorials-and-workshops).
+
+## Staff AI interviews
+
+Choose any Campaign independently. Public fiber and Node.js are wired for the first goal. Each goal carries the design forward. A direct visit with no saved board supplies the previous reference design. The optional experiment varies one setting on a prepared board. Players discover the rest by inspecting individual requests and comparing outcomes. The platform has four goals with 12 to 15 runs over 18 simulated seconds. The other interviews use twelve cases in twelve seconds. All model behavior and rates are fictional.
+
+| Campaign | Opening decision | Follow-up | Evidence |
+| --- | --- | --- | --- |
+| Build an AI agent platform | Route support and review work within a shared token and lease budget | Expose a status API, protect support during a surge and resume after two worker failures | POST latency, GET volume, completion visibility, retries, lost runs and repeated checks |
+| Enterprise knowledge assistant | Combine indexed retrieval with cached answers | Recheck access and policy versions | Token use, stale citations, latency and exposure |
+| LLM inference platform | Balance batch delay and worker capacity | Absorb longer prompts with one GPU unavailable | Chat first token, completed summaries, utilization and lease |
+
+After Continue, practice aloud before opening the reference design. On a miss, use Explain result to open the optional review. The self-review covers API contracts, sizing, evaluation and alternatives. The measured score only covers simulated outcomes. See the [scenario scripts](scripts/) for sources.
+
+## Puzzle design review
+
+See the [review of all 44 playable New Grad and Junior scenarios](puzzle-review.md). Numbered parts continue one story in desk order across difficulties. The part number does not lock progression or transfer a board between scenarios.

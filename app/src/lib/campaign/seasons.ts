@@ -1,5 +1,25 @@
+import { scenarioTitle } from './series';
 import type { Season, Forecast, Policy } from '../game/resources/portfolio';
 import type { Chapter, ScenarioType } from './chapters';
+import type { ServiceDemand } from '../game/resources/service-line';
+export const servicesByChapter: Readonly<Partial<Record<string, ServiceDemand>>> = {
+	'second-rush': { output: 'records', workerShare: 0.5, deadline: 4, cacheable: 0 },
+	'hosting-bill': { output: 'records', workerShare: 0.6, deadline: 8, cacheable: 0 },
+	'live-sports': {
+		output: 'files',
+		workerShare: 0.65,
+		deadline: 1,
+		cacheable: 0.7,
+		pause: { first: 12, last: 14, hours: 1 },
+	},
+	'render-platform': {
+		output: 'files',
+		workerShare: 0.8,
+		deadline: 6,
+		cacheable: 0,
+		pause: { first: 46, last: 65, hours: 3 },
+	},
+};
 export interface CalendarChapter extends Chapter {
 	type: ScenarioType;
 	plans: Season[];
@@ -63,7 +83,7 @@ function entry(
 	return {
 		tier,
 		id,
-		title,
+		...scenarioTitle(id, title),
 		brief,
 		lesson,
 		experiment,

@@ -48,14 +48,16 @@ export const labProfiles: Readonly<Record<string, LabProfile>> = {
 	'edge-cdn': { tools: edge, fields: {
 		cdn: [recipe('edge-opening', 'assets')], app: [recipe('edge-ticket', 'publish')],
 	} },
-	'upload-intake': { tools: writes, fields: {
+	'upload-intake': { tools: writes, fields: { worker:[capacityField],
 		fiber: [recipe('upload-status', 'poll'), recipe('upload-status', 'backoff')],
 		app: [recipe('buffer-admission', 'mode'), capacityField, recipe('async-receipt', 'transport'), recipe('async-receipt', 'cleanup')],
 	} },
 	'worker-recovery': { tools: writes, fields: { queue: ['ack'], db: ['dedup'] } },
 	'request-path': { tools: packets, fields: { fiber: [packetLink, packetBuffer], app: [packetDepth, packetThreads] } },
 	'auction-practice': { tools: stack, fields: { db: ['check'] } },
-	'auction-night': { tools: stack, fields: { app: ['queue'], db: ['check', 'closing'] } },
+	'auction-night': { tools: [...stack,'cache'], fields: {cache:['ttl',{key:'writes',choices:['Leave copy (write-around)','Delete copy (invalidate)']}], app: [{key: 'queue', label: 'Group requests by', choiceLabels: {
+		'Independent servers':'Request ID', 'One queue':'One group', 'Per auction':'Auction ID', 'Per bidder':'Bidder'
+	}}], db: ['check', 'closing'] } },
 	'app-outages': { tools: stack, fields: { app: [capacityField], db: [capacityField] } },
 };
 

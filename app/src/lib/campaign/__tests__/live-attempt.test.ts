@@ -1,7 +1,7 @@
 import { it, expect } from 'vitest';
 import { LiveAttempt } from '../live-attempt';
 import { starter } from '../growth-design';
-import { lookup } from '../../game/resources/lookup';
+import { lookup } from '../growth-design';
 import { ownerAt, Ownership } from '../../game/resources/ownership';
 import { keys } from '../growth-design';
 
@@ -66,12 +66,12 @@ it('wraps at zero and only the new token takes keys on ring expansion', () => {
 			0.95,
 		),
 	).toBe(2);
-	const ring = new Ownership(4, 'Hash ring'),
-		virtual = new Ownership(4, 'Virtual nodes');
+	const ring = new Ownership(4, 'ring'),
+		virtual = new Ownership(4, 'virtual');
 	for (const map of [ring, virtual]) {
 		const moved = map.distribution(keys).moves;
 		expect(moved.every((k) => map.owner(k, true) === 4)).toBe(true);
-		expect(moved.length).toBeLessThan(new Ownership(4, 'Modulo').distribution(keys).moves.length);
+		expect(moved.length).toBeLessThan(new Ownership(4, 'modulo').distribution(keys).moves.length);
 	}
 	expect(virtual.distribution(keys).spread).toBeLessThan(ring.distribution(keys).spread);
 });

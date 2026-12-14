@@ -1,7 +1,7 @@
-import type { Machine } from '../../factory/topology';
-import type { Trace } from '../../factory/workload';
-import type { Kernel } from '../engine/kernel';
-import { targets } from './routing';
+import type { Machine } from './topology';
+import type { Trace } from './workload';
+import type { Kernel } from '../game/engine/kernel';
+import { targets } from '../game/stations/routing';
 
 /** Small requests' worth of app processing to transcode one megabyte of uploaded video on the spot. */
 export const transcodeWorkPerMB = 0.5;
@@ -65,3 +65,6 @@ function routeView(k: Kernel, t: Trace, app: Machine, at: number) {
 	if (!db) return k.path.reject(t, at, app.label + ' has nowhere to count views.');
 	k.path.hop(t, app, db, at, { role: 'store', via: app.id, reason: 'Add a view to video ' + t.key });
 }
+
+const media = { work: appWork, route: routeMedia };
+export const mediaOperations = { segment: media, upload: media, view: media, render: media, store: media, count: media };

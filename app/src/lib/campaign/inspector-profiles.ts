@@ -37,7 +37,20 @@ const authorRoute: Field = {
 const webServing = { app: [...webCapacity, authorRoute], db: webCapacity };
 const midnightDrop = { ...webServing, db: [capacityField, 'maxConnections'], pool: ['connections'], cache: ['ttl', 'writes', 'flush'] };
 
+const jobLane: Field = { key: 'lane', choices: ['All jobs', 'Urgent', 'Routine'] };
 const fieldsByScenario: Readonly<Record<string, Profile>> = {
+	'agent-platform': {
+ fiber:[recipeControl('upload-status','poll'),recipeControl('upload-status','backoff')],
+ app:[capacityField,recipeControl('buffer-admission','mode'),{key:'workflow',choices:['Parallel','One at a time']},{key:'tracking',label:'Progress store'}],
+ queue:[{key:'lane',choices:['All jobs','Non-routine','Urgent','Routine','Background']},'discipline',{...preferJobClass,choices:['None','urgent','routine']},'ack','deliveries'],
+ worker:[capacityField]
+ },
+	'knowledge-assistant': {
+		app: [{ key: 'read', choices: ['Anyone', 'Members', 'Nobody'] }, 'cacheOrder'],
+		cache: ['ttl', { key: 'writes', choices: ['Leave copy (write-around)', 'Delete copy (invalidate)'] }],
+		index: ['resume'],
+	},
+	'llm-serving': { queue: [jobLane], worker: [capacityField] },
 	guestbook: { app: ['destination'] },
 	catalog: { ...webServing, cache: ['eviction'], pool: ['connections', 'waitTimeout'] },
 	blog: { ...webServing, cache: ['ttl', 'eviction', 'writes', capacityField] },
@@ -97,6 +110,9 @@ const savedPolicies: Readonly<Record<string, Partial<Record<Tool, readonly strin
 // Resolve once for the whole scenario. A changing workload affects the measurement,
 // never the tools, policy choices or labels available on a given installation.
 const campaignEquipment: Partial<Record<string, readonly Tool[]>> = {
+ 'agent-platform':['fiber','gateway','app','queue','worker','db','cache'],
+ 'knowledge-assistant':['fiber','app','index','db','cache','log'],
+ 'llm-serving':['fiber','app','queue','worker'],
  blog: ['fiber','app','db','cache'],
  night: ['fiber','gateway','app','db'],
  premiere: ['fiber','queue','encode','object'],
@@ -234,4 +250,11 @@ export function setInspectorField(node: Installed, field: InspectorField, value:
 export function resetSavedSetting(node: Installed, setting: SavedSetting) {
 	if (setting.key === capacityField) node.level = Number(setting.reset);
 	else delete node.settings[setting.key];
+}
+
+/** New machines must run with the settings shown in the inspector, even before the first edit. */
+export function initializeSettings(id: string, tier: Tier, node: Installed, board: Installation) {
+	for (const field of inspectorSettings(id, tier, node, board).editable) {
+		if (field.key !== capacityField) node.settings[field.key] = field.value;
+	}
 }

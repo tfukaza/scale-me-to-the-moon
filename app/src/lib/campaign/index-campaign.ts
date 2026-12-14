@@ -22,10 +22,10 @@ export const indexCampaigns = {
 			'[[Committed offset]] resumes at the saved next position. Reading missed updates costs work and depends on Kafka still keeping them. These are the app’s restart policies.',
 		],
 		trial: {
-			tool: 'index', field: 'resume', value: 'Committed offset',
-			instruction: 'On Elasticsearch, change [[Subscription start]] to [[Committed offset]]. Check which version arrives when the reader reconnects.',
+			tool: 'log', field: 'storage', value: '20 seconds',
+			instruction: 'Try [[20 seconds]] of history on Kafka. Does keeping the move longer make the reader fetch it?',
 		},
-		question: 'A saved position lets the reader catch up. What happens if two updates describe the same change?',
+		question: 'Kafka still has the move. Where does the reader start when it reconnects?',
 		finding: ({ metrics }) => metrics['Latest indexed version'] === 1
 			? 'The index still shows the station. Driver A moved at 4 s, while the reader was offline. Did it revisit that part of the log?'
 			: 'No position reached the index. Trace the path from Node.js through Kafka to Elasticsearch.',

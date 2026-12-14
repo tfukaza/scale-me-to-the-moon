@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateAccess, type AccessIdentity } from '../policy';
+import { evaluateAccess, type AccessIdentity } from '../../../factory/access-rules';
 
 describe('Access rules', () => {
 	const merchant: AccessIdentity = { id: 'bo', authentication: 'authenticated', roles: ['merchant'] };

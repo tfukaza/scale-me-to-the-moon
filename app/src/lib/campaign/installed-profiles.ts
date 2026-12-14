@@ -1,3 +1,4 @@
+import { aiGoals, aiPlan } from './ai-design';
 import * as growth from './growth-design';
 import * as storage from './storage-plan';
 import * as replicas from './replicas-plan';
@@ -69,7 +70,7 @@ const installedObjectives: Readonly<Partial<Record<string, string>>> = {
 const goalOverrides: Readonly<Partial<Record<string, { gradingVersion?: number; targets?: readonly Target[]; extraTargets?: readonly Target[] }>>> = {
 	'blog-schema-design': { gradingVersion: 3 },
  'blog-author-rename': { gradingVersion: 3 },
- 'auction-night-closing': { gradingVersion: 2 },
+ 'auction-night-closing': { gradingVersion: 3 },
  'search-index': { gradingVersion: 2 },
  'private-render': { gradingVersion: 2 },
 	'the-night-shift-policy': { gradingVersion: 2 },
@@ -235,6 +236,10 @@ for (const series of [replicas, links, feeds, storage, growth]) {
 			({ board }, seed) => series.plan(goal.id, board, seed));
 	}
 }
+for(const g of aiGoals) register({
+ id:g.id,title:g.title,tier:'Staff',stack:[g.name],dials:[],objective:g.objective,targets:g.targets,
+ observations:[g.question],gradingVersion:1,measurementVersion:1
+},({board},seed)=>aiPlan(board,g,seed));
 // Senior capstone acts run their own traffic classes on the factory engine.
 for (const act of videoActs) {
 	const version = act.classes.some(c => c.rushes?.length) ? 2 : 1;

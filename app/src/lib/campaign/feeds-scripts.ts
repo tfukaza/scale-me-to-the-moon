@@ -5,33 +5,11 @@ import type { Installation } from './equipment';
 
 const page = (title: string, ...paragraphs: string[]): StoryPage => ({ title, paragraphs, action: 'Next' });
 const app = (board: Installation) => board.nodes.find((n) => n.tool === 'app');
-const lists: StoryPage = {
-	...page(
-		'What goes into Jo’s list?',
-		'Jo follows Ada and seven other writers. When she opens her [[feed]], a personal list of stories, she wants the ten newest posts from those writers, newest first.',
-	),
-	code: {
-		caption: 'Two tables in PostgreSQL',
-		text: 'posts(post_id, author_id, published_at)\nfollows(reader_id, author_id)',
-		takeaway: 'The follows table tells Node.js whose posts to fetch. Ada’s followers include Jo and 15 other readers.',
-	},
-};
-const projection: StoryPage = {
-	...page(
-		'What if we saved the answer?',
-		'Moonrise keeps a separate table in PostgreSQL. Every time Ada publishes, a background worker adds the post number to each follower’s list.',
-	),
-	code: {
-		caption: 'Prepared list · one entry per reader and post',
-		text: 'reading_list(reader_id, post_id)\ninsert (Jo, 42)\ninsert (Bo, 42)',
-		takeaway:
-			'The article itself stays in posts. The list only needs its ID. One post triggers many updates. This is [[fan-out on write]].',
-	},
-};
 const diagram: StoryPage = {
 	...page(
-		'Who does the extra work?',
-		'Node.js saves the post and sends 16 jobs to RabbitMQ. A Celery worker picks up one job at a time. Each job adds one entry to one reader’s list.',
+		'Follow story 9 through the queue',
+		'With [[Prepare on publish]], Node.js saves Ada’s photos as story 9. It looks up her followers and sends one job per follower to the RabbitMQ queue.',
+		'The Celery worker takes one job at a time and adds story 9 to that reader’s list in PostgreSQL. Switch to Read to see the shorter trip Jo makes later.',
 	),
 	diagram: {
 		description:
@@ -52,76 +30,112 @@ const diagram: StoryPage = {
 		],
 	},
 };
-const first = [
+const first: StoryPage[] = [
 	page(
-		'A personal edition for Jo',
-		'You run the website for Moonrise News, a local newspaper. Jo reads Ada’s astronomy column every week, but yesterday’s eclipse story slipped off the home page before Jo saw it.',
-		'Rae, your editor, wants subscribers to be able to follow their favorite writers. How should the site put their stories together?',
+		'Jo missed Ada’s report',
+		'You’re the backend engineer at Moonrise News, a local newspaper. By the time Jo got home yesterday, election coverage had pushed Ada’s eclipse report off the front page.',
+		'Jo reads Ada’s column every week. Rae, your editor, wants to give subscribers a personal front page, or [[feed]], so they can keep up with their favorite writers.',
 	),
-	lists,
 	page(
-		'Eight lookups for one visit',
-		'Node.js can fetch the newest post IDs for each of Jo’s eight writers and merge those results into one list. This is called [[fan-out on read]].',
-		'The database does one lookup per writer. In this test each takes 10 ms, including the work to merge its results. What if Jo and Bo both follow the same writers?',
+		'How will Jo get the photos?',
+		'Jo follows eight writers. Her feed should show their ten newest stories, newest first. Today Ada is publishing eclipse photos. Jo is one of 16 people who follow her.',
+		'Should we update all 16 reading lists as soon as Ada publishes? Or wait until someone opens the site?',
 	),
-	projection,
+	page(
+		'One story, three ways to deliver it',
+		'[[Fan-out]] means one action branches into many. On a [[write]], Ada publishes once and we update every follower’s list. On a [[read]], Jo visits once and we gather stories from every writer she follows.',
+		'We’ll test both. A third approach, [[Hybrid]], prepares some writers’ stories and fetches others when Jo visits. You’ll try that in the Junior Campaign “Moonrise Feed · Part 2 — The celebrity problem”.',
+	),
 	diagram,
+	{
+		...page(
+			'Fan-out on write',
+			'The article stays in the posts table. Each [[list write]] adds just a story number to a separate table in the same database.',
+		),
+		tables: {
+			items: [{
+				caption: 'Reading lists · 2 of 16 new entries',
+				headers: ['Reader', 'Story ID'],
+				rows: [['Jo', '9'], ['Bo', '9']],
+			}],
+			takeaway: 'One lookup gets Jo’s list of IDs. But she can miss story 9 if her job is still waiting. And we update Bo’s list even if he never visits.',
+		},
+		about: {
+			title: 'How does the site know who follows Ada?',
+			paragraphs: [
+				'A follows table pairs each reader with each writer they follow. Looking up Ada gives us 16 readers. Looking up Jo gives us eight writers.',
+			],
+		},
+	},
 	page(
-		'A quiet preview',
-		'The team already wired the worker and chose [[Prepare on publish]]. Today three stories go live, but only one reader checks after each post. Rae wonders how much work the preview really needs.',
+		'Fan-out on read',
+		'With [[Build on read]], we save story 9 once and skip the queue. When Jo visits, Node.js asks PostgreSQL for Ada’s recent stories and does the same for Jo’s seven other writers. It merges the results and keeps the newest ten.',
+		'Jo can see story 9 as soon as it’s saved. We do no work for Bo unless he visits. But if he follows the same writers and opens the site, we repeat all eight lookups.',
 	),
 	{
 		...page(
-			'Rae’s preview budget',
-			'Keep at least 95% of visits current and within 200 ms. A current list has all the right post IDs in the right order.',
-			'Allow at most 10 extra [[list writes]] across the three posts. Saving the original article is required either way and costs no list writes.',
+			'A quiet preview',
+			'The team has wired both routes and selected [[Prepare on publish]]. Three writers publish one story each. Only Jo opens her feed after each publication.',
+			'Rae wants at least 95% of visits to show the right stories in the right order within [[200 ms]]. She can afford only [[10 list writes]] across the preview. Saving the original stories doesn’t count.',
 		),
-		example: { headers: ['One story', 'People'], rows: [['Followers', '16'], ['Visitors', '1']],
-				decision: 'How many prepared entries will go unread in this test?' },
+		example: {
+			headers: ['For each story', 'People'],
+			rows: [['Followers', '16'], ['Visitors', '1']],
+			decision: 'Will the worker do less work because only Jo shows up?',
+		},
 		action: 'Test the preview',
 	},
 ];
-const second = [
+const second: StoryPage[] = [
 	page(
 		'The breakfast crowd',
-		'At Moonrise News, building the list when someone visited worked for a quiet preview. Now Rae has invited more subscribers to try it before work.',
-		'The same three posts go live. This time eight readers open their lists together after each post. Everyone follows the same eight writers.',
+		'At Moonrise News, [[Build on read]] worked when Jo had the database to herself. Now Rae puts a link to the feed in the breakfast newsletter.',
+		'Replay the same three stories. This time eight readers open their feeds together 600 ms after each publication. They all follow the same eight writers.',
 	),
 	{
 		...page(
-			'A promise to readers',
-			'At least 95% of visits must return the current list within 200 ms. Rae has lifted the write budget, but every background update must finish within [[500 ms]] of publication.',
-			'Readers arrive 600 ms after each story. Check [[Longest visit]] to see who waited.',
+			'What if Jo is last in line?',
+			'Rae still wants at least 95% of visits to show a current list within [[200 ms]]. She’s lifted the write budget, but any list updates must finish within [[500 ms]] of publication.',
+			'In this test the database handles one lookup at a time. Each takes 10 ms, including its share of the merge.',
 		),
-		example: { headers: ['Visitors', 'Writer lookups'], rows: [['1', '8'], ['8', '64']],
-				decision: 'At 10 ms per lookup, can the last visitor get a current list in time?' },
-		action: 'Measure the rush',
+		example: {
+			headers: ['Readers', 'Lookups on demand'],
+			rows: [['1', '8'], ['8', '64']],
+			decision: 'Can the last reader get a current list in time?',
+		},
+		action: 'Test the rush',
 	},
 ];
 function lesson(opening: StoryPage[], prepare: boolean): GuidedScript {
 	const value = prepare ? 'Prepare on publish' : 'Build on read';
 	const intro: StoryPage[] = [{
 		...page(
-			prepare ? 'Can the worker beat the crowd?' : 'Who used the prepared lists?',
+			prepare ? 'Where did Jo’s time go?' : 'Who used those entries?',
 			prepare
-				? 'With [[Build on read]], the last visitor waits behind the other seven. [[Prepare on publish]] cuts the group’s 64 lookups to eight, one per reader.'
-				: '[[Prepare on publish]] saved Jo seven lookups per visit. But 45 of the 48 entries went to subscribers who never opened the app.',
+				? 'With [[Build on read]], seven readers ahead of Jo need 56 lookups before her eight. That’s 640 ms of database work. Most of Jo’s wait comes from other people’s requests.'
+				: 'With [[Prepare on publish]], three stories times 16 followers means 48 list writes. Only Jo visited. The worker spent 45 of those writes on readers who never opened the site.',
 			prepare
-				? 'There’s a catch. Readers could see an old list until the worker finishes. Each of the 16 updates takes 20 ms. Can one worker meet Rae’s 500 ms deadline?'
-				: '[[Build on read]] skips those writes entirely. Can Jo afford eight lookups at 10 ms each?',
+				? 'Preparing lists cuts the group’s 64 lookups to eight. Each of the 16 updates takes 20 ms of worker time. Can the worker finish within 500 ms?'
+				: '[[Build on read]] skips all 48 writes. Each lookup takes 10 ms in this test. Can Jo afford eight of them plus travel time within 200 ms?',
 		),
 		action: 'Try it',
 	}];
 	return {
 		opening,
-		lesson: [...opening, ...intro],
+		lesson: [...opening, ...intro, ...(prepare ? [page(
+			'Further reading · CQRS',
+			'The worker builds a list shaped for reading, while writers publish to the original stories table. A broader design pattern called [[CQRS]] separates the model used to change data from the model used to answer queries.',
+			'CQRS stands for Command Query Responsibility Segregation. Both models can use the same database.',
+		)] : [])],
 		guideInspector: true,
 		explainSuccess: true,
 		objectives: [
 			{
 				id: 'baseline',
 				title: 'Measure the existing list',
-				detail: 'Select [[Measure]]. Compare list writes and lookups per visit.',
+				detail: prepare
+					? 'Select [[Measure]]. Check [[Longest visit]] against the 200 ms deadline.'
+					: 'Select [[Measure]]. Compare [[List writes]] with Rae’s budget of 10.',
 				cue: { kind: 'measure' },
 				done: (c) => !!c.measured || c.passed,
 			},
@@ -140,7 +154,9 @@ function lesson(opening: StoryPage[], prepare: boolean): GuidedScript {
 			{
 				id: 'measure',
 				title: 'Check the trade-off',
-				detail: 'Close Node.js and select [[Measure]]. Compare the cost to the worker and to the last reader.',
+				detail: prepare
+					? 'Close Node.js and select [[Measure]]. Check [[Longest update]] and [[Longest visit]].'
+					: 'Close Node.js and select [[Measure]]. Check [[List writes]] and [[Longest visit]].',
 				cue: { kind: 'measure' },
 				done: (c) => c.passed,
 			},
@@ -148,24 +164,33 @@ function lesson(opening: StoryPage[], prepare: boolean): GuidedScript {
 		complete: prepare ? 'Breakfast readers got their lists in time.' : 'Jo found Ada’s latest story.',
 		debrief: ({ metrics: m }) =>
 			prepare
-				? 'Readers needed just ' +
-					m['Lookups per visit'] +
-					' lookup per visit. The worker made ' +
-					m['List writes'] +
-					' list writes and took up to ' +
-					m['Longest update (ms)'] +
-					' ms to catch up. During that gap, an earlier visitor could have missed the new story.'
-				: 'Jo’s visit took ' +
-					m['Longest visit (ms)'] +
-					' ms. Looking up each writer separately kept the page current with zero extra list writes. What happens if a whole group of readers arrives together?',
+				? 'The worker made ' + m['List writes'] + ' list writes. The last update finished ' +
+					m['Longest update (ms)'] + ' ms after publication, before readers arrived at 600 ms. Each reader needed just ' +
+					m['Lookups per visit'] + ' lookup. Even the slowest visit took only ' + m['Longest visit (ms)'] + ' ms.'
+				: 'Jo found Ada’s photos with ' + m['Lookups per visit'] + ' lookups per visit and ' +
+					m['List writes'] + ' extra list writes. Her longest visit took ' + m['Longest visit (ms)'] +
+					' ms. She could afford to look up each writer because she had the database to herself.',
 		takeaways: prepare
 			? [
 					{
-						subtitle: 'Two views of the same news',
+						subtitle: 'Fast and fresh are different promises',
 						paragraphs: [
-							'A [[materialized read model]] stores an answer ahead of time. Here the worker builds a list of IDs from the original stories. When updates stop, the lists eventually catch up. This is [[eventual consistency]].',
-							'Separating the model used to change data from the model used to read it is called [[CQRS]], or Command Query Responsibility Segregation. Both can live in one database.',
-							'What happens to the queue if one writer suddenly has a huge following?',
+							'Jo’s prepared list is a [[materialized view]], a saved answer to “What’s new from my writers?” The worker keeps it in the same database as the stories.',
+							'If Jo visits just after Ada publishes, the database can return her list immediately and still leave out story 9. Once the worker catches up, the story appears. That’s [[eventual consistency]].',
+						],
+					},
+					{
+						subtitle: 'When one story becomes a million writes',
+						paragraphs: [
+							'Imagine Rae hires a columnist with a million followers. One story now triggers a million list updates. This multiplication of work is called [[write amplification]].',
+							'The columnist can finish publishing while the worker is still busy. If Ada publishes next, her 16 jobs could wait behind a million others. Even Jo could miss the photos again.',
+						],
+					},
+					{
+						subtitle: 'Does everyone need a delivery?',
+						paragraphs: [
+							'More workers could clear the queue sooner. They’d still have a million entries to write.',
+							'A [[hybrid feed]] could prepare Ada’s stories as usual and fetch the celebrity’s posts only when a fan visits. That saves writes but adds work to each fan’s visit.',
 						],
 					},
 				]
@@ -176,81 +201,68 @@ export const guided: Record<string, GuidedScript> = {
 	'assemble-list': lesson(first, false),
 	'prepare-list': lesson(second, true),
 };
-const hybrid: StoryPage = {
-	...page(
-		'Do all writers need the same policy?',
-		'Node.js can use [[Hybrid]]. It prepares lists for writers up to a chosen follower count and fetches larger writers’ posts when a reader visits. It merges both sets, newest first.',
-	),
-	diagram: diagram.diagram && {
-		...diagram.diagram,
-		routes: [
-			{ label: 'Small audience', path: ['app', 'q', 'w', 'db'], labels: { db: 'List IDs' } },
-			{ label: 'Large audience', path: ['app', 'db'], labels: { db: 'Live posts' } },
-		],
-	},
-	code: {
-		caption: 'One visit · example IDs',
-		text: 'prepared = [10, 7]\nlive = [9, 8]\nmerged = [10, 9, 8, 7]',
-		takeaway:
-			'A lower cutoff saves deliveries but adds live lookups. A higher one shortens the read path but risks a backlog.',
-	},
+const finding = ({ metrics: m }: Parameters<CampaignScript['finding']>[0]) => {
+	if (m['Pending updates'] || m['Longest update (ms)'] > 500)
+		return 'Which writer filled the queue? Compare the number of followers with the jobs waiting after publication.';
+	if (m['Missing stories']) return m['Cache hits']
+		? 'Compare expected and shown IDs after Kit publishes. Check whether a saved copy still contains the previous dispatch and whether every writer has a read path.'
+		: 'Some IDs are missing. For each writer, trace how their latest story reaches Jo after publication. Is the app reading a source that has it?';
+	if (m['Duplicate IDs']) return 'The same IDs arrived from multiple sources. The app removes duplicates, but you still pay for those lookups.';
+	if (m['Longest visit (ms)'] > 200)
+		return 'Check database lookups during the first rush. The last reader waits behind seven others, even if later refreshes are fast.';
+	return 'Compare list writes with the number of subscribers who actually visited.';
 };
-const finding = ({ metrics: m }: Parameters<CampaignScript['finding']>[0]) =>
-	m['Longest visit (ms)'] > 200
-		? 'Check how many lookups each visitor needs. The last reader waits for earlier queries too.'
-		: m['Peak queue'] > 0
-			? 'Compare the queue peak and the number of list writes with each writer’s audience. Which publication made the line grow?'
-			: 'Check both the direct query path and the worker’s route to PostgreSQL.';
 export const campaigns: Record<string, CampaignScript> = {
 	'delivery-backlog': campaign({
-		title: 'A famous guest columnist',
-		scene:
-			'You run the subscriber feed at Moonrise News. Rae has invited astronaut Kit to write about life in orbit. Readers who follow Kit expect to see each dispatch alongside their local stories.',
-		path: 'Node.js saves each story and queues one job per follower. Celery adds the story ID to each reading list. Kit has 256 followers in this test, Ada has 16. Kit posts twice with one local story in between.',
+		title: 'A guest column from orbit',
+		scene: 'You run the subscriber feed at Moonrise News. Jo follows Ada for local astronomy news. Tonight she also follows Kit, an astronaut sending dispatches from orbit. Rae wants both columns on Jo’s usual page, newest first.',
+		path: 'The breakfast design prepares a list for everyone. Node.js saves Kit’s story in PostgreSQL and sends 256 jobs through RabbitMQ. Celery adds one story ID to one list every 20 ms. What happens when Ada’s 16 deliveries get in line behind Kit’s?',
 		context: {
 			title: 'Most subscribers are asleep',
 			paragraphs: [
-				'One reader checks after each post and follows both writers. Prepare on publish saves that reader work but ties up the worker for 20 ms per entry. Build on read fetches both writers at each visit and skips deliveries. Hybrid prepares lists only for writers at or below a follower limit.',
+				'Kit posts twice with Ada’s story in between. Only Jo checks after each post.',
+				'Node.js controls delivery and reading separately. It can read Jo’s prepared list and query individual writers’ recent posts. It merges the results by date, keeping each story once. A writer left out of both sources disappears from Jo’s page.',
 			],
 		},
-		promise:
-			'Return current lists within 200 ms for at least 95% of visits. Leave zero updates pending and spend at most 10 list writes tonight.',
-		compare: ['A second slot can halve the time to drain a queue. Does it reduce the amount of work?'],
+		promise: 'Return current lists within 200 ms for at least 95% of visits. Leave zero updates pending and spend at most 10 list writes tonight.',
+		compare: ['What if we stop sending deliveries but keep reading the same table? Compare expected and shown story IDs.'],
 		trial: {
-			tool: 'worker',
-			field: 'feedSlots',
-			value: '2',
-			instruction: 'Set Celery to [[2]] delivery slots. Compare pending updates with list writes.',
+			tool: 'app', field: 'deliveryMax', value: 'Never',
+			instruction: 'Set [[Queue follower updates]] to [[Never]] on Node.js. Leave the read path alone for this experiment.',
 		},
-		question: 'How much of tonight’s work is useful if only one person visits after each story?',
-		success:
-			'Each visitor could afford to wait for two lookups. The team avoided writing hundreds of entries while the readers slept.',
+		question: 'The stories are still in PostgreSQL. Where can Jo find both columns without paying for deliveries to sleeping readers?',
+		success: 'With just two writers and one visitor at a time, Jo could afford to fetch both columns on demand. Nobody had to prepare hundreds of unused entries.',
 		finding,
 	}),
 	'mixed-audience': campaign({
 		title: 'Kit returns to Earth',
-		scene:
-			'You run the Moonrise News feed. Looking up two writers per visit worked overnight. Now eight readers follow Kit and eight local writers each. They all refresh together as Kit lands.',
-		path: 'Two local stories surround Kit’s landing report. Each local writer has 16 followers and Kit has 256. Readers visit 600 ms after each post. Each lookup takes 10 ms on one shared query lane.',
-		dataExample: hybrid,
-		promise:
-			'Return current lists within 200 ms for at least 95% of visits. Spend at most 40 list writes. To leave time for delivery to phones, finish every update within 250 ms of publication.',
-		compare: [
-			'Eight readers looking up nine writers each need 72 lookups. A prepared list takes just one lookup per reader. How many visits can the shared lane finish in 200 ms under each policy?',
-		],
-		question: 'Which audiences justify a prepared list? Compare the time Celery takes to deliver those entries with the update deadline.',
-		success:
-			'Parallel delivery kept the two local posts within the update deadline for 32 list entries. Fetching Kit’s latest dispatch during each visit cost one extra lookup and kept the delivery queue short.',
+		scene: 'Looking up two writers per visit worked overnight at Moonrise News. Now Rae links to the feed as Kit lands. Eight readers each follow Kit and eight local writers.',
+		path: 'Two local stories surround Kit’s landing report. Each local writer has 16 followers and Kit has 256. All eight readers arrive 600 ms after each story and refresh together 900 ms later.',
+		context: {
+			title: 'Who waits for the database?',
+			paragraphs: [
+				'Fetching nine writers for eight readers takes 72 lookups. The database handles one every 10 ms. Reading a prepared list takes one lookup per visitor, but preparing it costs 20 ms per follower.',
+				'Node.js merges the sources you enable. Check the IDs as well as the time. A fast page can still miss Kit’s landing.',
+			],
+		},
+		dataExample: {
+			...page('Can readers share a lookup?', 'Optionally connect Node.js to Redis. Direct writer queries check it first. On a miss, Node.js fetches the IDs from PostgreSQL and saves a copy. Readers arriving together can all miss before it fills.'),
+			code: { caption: 'One shared key per writer', text: 'author:kit → [9]', takeaway: 'After Kit publishes story 11, a hit on this old copy hides the landing. Check the lifetime and On edit policy.' },
+		},
+		promise: 'Return current lists within 200 ms for at least 95% of visits. Spend at most 40 list writes and finish every update within 500 ms of publication.',
+		compare: ['Which work can you afford to repeat for each follower? Which can you afford to repeat for each visitor?'],
+		question: 'Can Jo see every writer’s latest story in time?',
+		success: 'You built a hybrid feed. Two local stories cost 32 list writes. Fetching Kit’s recent posts when readers arrived saved 256 deliveries while keeping each visit within budget.',
 		finding,
 	}),
 };
 export const summaries: Record<string, readonly string[]> = {
 	'reading-list': [
-		'Building a feed when someone visits saved writes during the trial. At breakfast, the same work repeated for every reader.',
-		'Preparing a list of IDs moved work to publication. The worker needed time to catch up, so the team had to measure both page speed and freshness.',
+		'Count both sides of the feed. How many lists would each publication update? How many writers would each visitor need to look up?',
+		'Jo’s quiet preview favored building on read. The breakfast rush favored preparing lists. In the Junior Campaign “Moonrise Feed · Part 2 — The celebrity problem”, you’ll try mixing both when a famous writer’s fans arrive together.',
 	],
 	celebrity: [
-		'A writer with many followers can create a long delivery queue with a single post. More workers reduce the wait but still have to make every write.',
-		'The team prepared local stories and merged Kit’s posts at read time. A different audience could change which writers justify that extra work.',
+		'Your hybrid feed prepared local stories for each reader and fetched Kit’s posts on each visit. That kept one popular writer from flooding the delivery queue.',
+		'Redis can save repeated lookups for the same writer. Always check the first visit after publication as well as later refreshes. Fast replies can still carry old news.',
 	],
 };

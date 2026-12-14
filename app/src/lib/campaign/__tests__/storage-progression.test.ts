@@ -3,7 +3,7 @@ import { measure } from '../runtime';
 import { installedMission } from '../workshop-run';
 import { starter, solve } from '../storage-design';
 import * as links from '../links-design';
-import { Relationships, historyRead, productRead, supplierUpdate, checkout } from '../../game/resources/storage-access';
+import { Relationships, historyRead, productRead, supplierUpdate, checkout } from '../storage-operations';
 import { restoreStorage } from '../storage-migration';
 import { recipeControl } from '../workshop-design';
 import { inspectorSettings } from '../inspector-profiles';
@@ -48,9 +48,11 @@ it('supports two independent passing marketplace designs, with a real lease limi
 	const s = b.nodes.find((n) => n.tool === 'app')!.settings;
 	const run = () => measure(installedMission(id, b), {}, 7143);
 	expect(run().passed).toBe(true);
-	s.product = 'MongoDB document';
+	s.productStore = 'MongoDB';
 	expect(run().passed).toBe(false);
-	s.events = 'SQL ordered index';
+	s.events = 'PostgreSQL';
+	expect(run().passed).toBe(false);
+	b.nodes.find(n=>n.tool === 'db')!.settings.eventIndex = 'Enabled';
 	expect(run().passed).toBe(true);
 	s.orders = 'Separate writes';
 	expect(run().passed).toBe(false);
@@ -115,4 +117,26 @@ it('changes only the store, then isolates shard count on the festival board', ()
 			}
 		}
 	}
+});
+
+it('restores the old marketplace routing and keeps the selected physical layout on reload', () => {
+	const board = starter('market-storage');
+	const app = board.nodes.find(n => n.tool === 'app')!;
+	delete app.settings.productStore;
+	Object.assign(app.settings, {product:'PostgreSQL JSONB', orders:'Transaction', events:'Cassandra by user',
+		network:'Neo4j', depth:'2 hops · cap 8'});
+	restoreStorage('marketplace', board);
+	const run = () => measure(installedMission('market-storage',board), {},7143);
+	expect(run().passed).toBe(true);
+	const cassandra = board.nodes.find(n=>n.tool==='cassandra')!;
+	cassandra.settings.historyKey = 'Event';
+	restoreStorage('marketplace', board);
+	expect(run().passed).toBe(false);
+	expect(run().metrics['Events examined']).toBeGreaterThan(10);
+	app.settings.events = 'DynamoDB';
+	const dynamo = board.nodes.find(n=>n.tool==='dynamo')!;
+	dynamo.settings.historyKey = 'User';
+	expect(run().passed).toBe(true);
+	app.settings.neighborLimit = 'All';
+	expect(run().passed).toBe(false);
 });

@@ -9,7 +9,7 @@ import { DatabaseWindow } from './database-window';
 import type { WebEvent, Hop, BufferedWrite } from './request-path';
 import type { CacheItems, CacheMeter, Capacity, ServiceState, WriteBuffer } from '../game/engine/kernel';
 import { Stations } from '../game/engine/stations';
-import { webStation } from '../game/stations';
+import { webStation } from './web-application';
 import { RequestLinks, type RequestLink } from './request-links';
 import { Connections } from './connections';
 import { machines, serviceCapacity, type Board, type Machine } from './topology';

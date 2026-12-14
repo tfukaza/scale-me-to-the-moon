@@ -13,7 +13,7 @@ const lessons: Record<string, PlanLesson> = {
 	'room-to-grow-season-1': {
 		pages: [
 			page('Before tickets go on sale',
-				'You keep the seat map running at Nova Box Office. Fans usually browse a few shows at a time. Two rented machines handle that comfortably.',
+				'After opening night, Nova Box Office asks you to plan a whole week of seat sales. Fans usually browse a few shows at a time. Two rented machines handle that comfortably.',
 				'On day 4, a stadium tour goes on sale. Everyone wants to pick a seat at the same time. A map that loads after the front row sells out is little help.'),
 			page('Where can the app run?',
 				'The team runs copies of the map app in units called [[Pods]]. Each machine, or [[node]], has room for two Pods in this exercise.',

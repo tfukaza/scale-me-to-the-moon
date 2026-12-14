@@ -387,14 +387,14 @@ export const campaigns = {
 	'market-storage': campaign({
 		title: 'Orbit Books becomes a marketplace',
 		scene:
-			'You run the bookstore’s backend. Independent sellers just joined. Jo follows a recommendation, checks a laptop, orders it and opens her account history.',
+			'You expanded Orbit Books from books to laptops. Now independent sellers have joined. Jo follows a recommendation, checks a laptop, orders it and opens her account history.',
 		path: 'Node.js routes each request. A failure interrupts checkout after the order write and before stock is reserved. Separate writes leave half an order. A transaction rolls both changes back together.',
 		context: {
 			title: 'Which services share a queue?',
 			paragraphs: [
-				'Checkout already uses PostgreSQL. Sharing it saves rent, but product and history reads then wait in the checkout queue. A separate store buys an independent queue. The exercise preloads each option and charges only for active stores.',
-				'Jo knows her account number. DynamoDB here is keyed by event ID, so finding her history means searching across accounts. An ordered SQL index or Cassandra by user can go straight to her events.',
-				'Products need laptop attributes. Recommendations must find Rae through Bo and Cy even with 140 extra contacts. PostgreSQL and MongoDB each cost $12/hr. Each other active store costs $10/hr.',
+				'The order records belong in PostgreSQL. Requests now arrive 22 ms apart, up from one every 28 ms. Sharing it saves rent, but product and history reads then wait in the checkout queue. A separate store buys an independent queue. The exercise preloads each option and charges only for active stores.',
+				'Jo knows her account number. Choose where Node.js sends each request, then inspect the chosen database. Which key groups her events? Which ordering lets you stop after ten?',
+				'Products need laptop attributes. Recommendations must find Rae through Bo and Cy even with 140 extra contacts. More hops reach farther. A neighbor limit saves work but can hide a connection. PostgreSQL and MongoDB each cost $12/hr. Each other active store costs $10/hr.',
 			],
 		},
 		promise: goals.find((g) => g.id === 'market-storage')!.objective,
@@ -407,7 +407,11 @@ export const campaigns = {
 		},
 		question: 'Which requests can afford to share a database?',
 		success: 'Checkout rolled back safely and each route had enough capacity within budget.',
-		finding: () => 'Check each result for correctness, then compare shared work and the active storage lease.',
+		finding: ({metrics}) => {
+			if (metrics['Active storage ($/hr)'] > 34) return 'Which requests could share a store? Compare the lease with the queue time before moving them.';
+			if (metrics['Events examined'] > 10) return 'Jo needs ten events. Compare how many rows the history lookup examines with how many it returns.';
+			return 'Check the interrupted order and the recommendation in Storage work per request. If both are correct, compare service time with the slowest reply.';
+		},
 	}),
 };
 export const summaries = {

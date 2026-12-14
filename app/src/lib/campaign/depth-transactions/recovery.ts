@@ -1,3 +1,4 @@
+import { recordEffect } from '../../game/resources/workflow';
 import type { Installation, Installed } from '../equipment';
 import { Engine } from '../../game/engine/engine';
 import { Wakes } from '../../game/engine/wakes';
@@ -83,7 +84,7 @@ export function recoverWrites(board: Installation, quarantine: boolean): Playabl
 		queue: new BrokerQueue<Operation>({
 			capacity: Infinity, policy: fifo,
 			ack: (node.settings.ack ?? 'On handoff') === 'On handoff' ? 'handoff' : 'commit',
-			deliveries: batch.fixed?.deliveries ?? Number(node.settings.deliveries ?? 6),
+			deliveries: batch.fixed?.deliveries ?? Number(node.settings.deliveries ?? 3),
 		}),
 	}));
 	// A consumer's processes serve every queue wired to it.
@@ -148,13 +149,11 @@ export function recoverWrites(board: Installation, quarantine: boolean): Playabl
 		const offline = fault('store-offline', job);
 		if (offline && at < offline.until) return retry(job, 'Customer shard offline until ' + offline.until / 1000 + ' s.', at);
 		bump(job, job.worker.node, job.store.id, at);
-		let keys = committed.get(job.store.id);
-		if (!keys) { keys = new Set<string>(); committed.set(job.store.id, keys); }
-		if (keys.has(job.key) && job.store.settings.dedup === 'Reuse receipt') {
+		if (recordEffect(committed, job.store.id, job.key, job.store.settings.dedup === 'Reuse receipt') === 'reused') {
 			suppressed++;
 			record(job, 'Reused durable receipt for ' + job.key + '.', at);
 		} else {
-			keys.add(job.key); job.effects++;
+			job.effects++;
 			record(job, 'Committed durable effect #' + job.effects + ' for ' + job.key + '.', at);
 		}
 		if (fault('exit-after-commit', job)?.attempt === job.attempts)

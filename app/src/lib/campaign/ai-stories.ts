@@ -1,0 +1,26 @@
+export const stories = [
+	[
+		'knowledge-assistant',
+		'Enterprise knowledge assistant',
+		'Design a retrieval-augmented generation (RAG) service for Moonrise News. Can Rae ask about a travel allowance and get an answer backed by a current policy?',
+		'Find the policy',
+		'The app can scan a policy in PostgreSQL or retrieve matching passages through a search index. Redis stores answers by question. A hit skips generation, but an earlier reader may have had different permissions.',
+		'Access revoked',
+		'At 2 s the allowance changes and Rae loses membership. Only members may see drafts. The indexer disconnects from 1.8 to 2.4 s. The publisher emits an event for every edit. Can you protect the draft and still cite the new amount?',
+		'How would you invalidate answer caches after a permission change? How would you evaluate retrieval separately from generation?',
+		'Measure the retrieved passage and the cited revision separately. Wider search costs time. A relevant passage may still be outdated or private.',
+		'https://learn.microsoft.com/en-us/azure/search/search-document-level-access-overview',
+	],
+	[
+		'llm-serving',
+		'LLM inference platform',
+		'At Nova Compute, Bo waits for a chat response while agents summarize archives. Design a shared inference service with limited GPU time.',
+		'First token',
+		'Node.js sends each request to the first connected queue accepting its class. Workers take jobs only from connected queues. A GPU finishes its current job before starting another. Each opening wave starts with one summary followed by three chats. Bo cares when the first token arrives.',
+		'One GPU down',
+		'One slot on the largest worker goes offline for the whole run. The first wave brings three summaries just before Bo starts typing. The next two each bring one summary and three chats. Everyone needs a complete answer.',
+		'Why could throughput rise while chat feels slower? What would you shed first if another GPU failed?',
+		'Separate time to first token from decode speed. Protecting chat spends capacity that could finish long jobs. Revisit reservations when the traffic mix changes.',
+		'https://docs.vllm.ai/en/latest/usage/metrics/',
+	],
+] as const;

@@ -16,20 +16,19 @@ export class PostingIndex<T> {
 		return this.lists.get(key) ?? new Set();
 	}
 }
-export interface Film {
-	language: string;
-	genre: string;
-}
-export function lookup(rows: readonly Film[], query: Film, plan: string) {
-	const pair = (r: Film) => JSON.stringify([r.language, r.genre]);
-	const language = new PostingIndex(rows, (r) => r.language).get(query.language);
-	const genre = new PostingIndex(rows, (r) => r.genre).get(query.genre);
-	const joint = plan.includes('Composite');
-	const intersect = plan === 'PostgreSQL';
-	const ids = joint ? new PostingIndex(rows, pair).get(pair(query)) : language;
-	const candidates = Array.from(ids).filter((id) => !intersect || genre.has(id));
-	const found = candidates.filter((id) => pair(rows[id]) === pair(query));
-	const entries = ids.size + (intersect ? genre.size : 0);
+export type IndexPlan = 'filter' | 'intersect' | 'composite';
+
+/** Compare two equality predicates using individual or combined posting lists. */
+export function lookup<T>(rows: readonly T[], query: T, plan: IndexPlan,
+	first: (row: T) => string, second: (row: T) => string) {
+	const pair = (row: T) => JSON.stringify([first(row), second(row)]);
+	const joint = plan === 'composite';
+	const key = joint ? pair : first;
+	const ids = new PostingIndex(rows, key).get(key(query));
+	const other = plan === 'intersect' ? new PostingIndex(rows, second).get(second(query)) : undefined;
+	const candidates = Array.from(ids).filter(id => !other || other.has(id));
+	const found = candidates.filter(id => pair(rows[id]) === pair(query));
+	const entries = ids.size + (other?.size ?? 0);
 	return {
 		found,
 		entries,

@@ -1,8 +1,9 @@
 <script lang="ts">
+	import { routing } from './migration-profile';
 	import { Ownership, position, ownerAt } from '../game/resources/ownership';
 	import StackMachine from '../factory/StackMachine.svelte';
 	let mode = $state('Four servers');
-	const map = $derived(new Ownership(4, mode));
+	const map = $derived(new Ownership(4, routing(mode)));
 	const tokens = $derived(mode === 'Four servers' ? map.before : map.after);
 	const key = position('jo');
 	const x = (v: number) => 50 + 39 * Math.sin(2 * Math.PI * v);

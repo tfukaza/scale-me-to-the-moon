@@ -1,25 +1,36 @@
 import { attach, install, makeInstallation, type Tool, type Installation } from './equipment';
 import { fiberMount } from '../factory/topology';
 import { openingCatalog } from '../factory/link-exchange';
-import { Ownership, strategies } from '../game/resources/ownership';
-import { Migration, duration } from '../game/resources/migration';
+import { Ownership } from '../game/resources/ownership';
+import { LinkMigration, migrationTraffic, limits, strategies, routing as routingStrategy } from './migration-profile';
+import { storageSchedule } from './request-schedule';
 import { StorageRun, type Access } from '../game/resources/storage-run';
-import { lookup } from '../game/resources/lookup';
+import { lookup as search, type IndexPlan } from '../game/resources/lookup';
 import { missingPath, type SimulationPlan } from './simulation-profile';
 import type { Dial, Mission } from './runtime';
 import type { ProfileFields } from './lab-profiles';
+type Film = { language: string; genre: string };
+const plans: Record<string, { tool: Tool; path: IndexPlan }> = {
+	'DynamoDB': { tool: 'dynamo', path: 'filter' },
+	'PostgreSQL': { tool: 'db', path: 'intersect' },
+	'DynamoDB · Composite': { tool: 'dynamo', path: 'composite' },
+	'PostgreSQL · Composite': { tool: 'db', path: 'composite' },
+};
+export function lookup(rows: readonly Film[], query: Film, plan: string) {
+	return search(rows, query, plans[plan].path, row => row.language, row => row.genre);
+}
 export const controls: Partial<Record<Tool, Dial[]>> = {
 	app: [
 		{
 			key: 'lookup',
 			label: 'Search plan',
-			choices: ['DynamoDB', 'PostgreSQL', 'DynamoDB · Composite', 'PostgreSQL · Composite'],
+			choices: Object.keys(plans),
 			help: 'Compare prepared indexes on identical catalogs.',
 		},
 		{
 			key: 'routing',
 			label: 'Routing strategy',
-			choices: [...strategies],
+			choices: Object.keys(strategies),
 			help: 'Preview ownership when a server joins.',
 		},
 	],
@@ -35,7 +46,7 @@ export const liveGoal = (id: string) => id === 'live-move' || id === 'live-growt
 export const sources = (id: string) => (id === 'live-growth' ? 3 : 4);
 export const keys = openingCatalog().map((r) => r.code);
 const max = (metric: string, threshold: number) => ({ metric, threshold, maximum: true });
-const good = { metric: 'On time (%)', threshold: 95 };
+const good = { metric: 'On time (%)', threshold: limits.onTime };
 const titles: Record<string, string> = {
 	'new-filter': 'Japanese comedies',
 	'daily-filter': 'The daily shortlist',
@@ -61,8 +72,8 @@ export const goals: Omit<Mission, 'tier' | 'start' | 'dials'>[] = Object.entries
 	targets: queryGoal(id)
 		? [good, max('Indexes maintained', id === 'new-filter' ? 2 : 3)]
 		: [
-				max('Records moved', 240),
-				...(id === 'move-keys' ? [] : [max('Spread (records)', 80)]),
+				max('Records moved', limits.moved),
+				...(id === 'move-keys' ? [] : [max('Spread (records)', limits.spread)]),
 				...(liveGoal(id)
 					? [
 							good,
@@ -103,7 +114,8 @@ export function migration(id: string, b: Installation, seed: number) {
 			.sort();
 	const n = sources(id),
 		spare = dbs[n];
-	return new Migration({
+	return new LinkMigration({
+		...migrationTraffic,
 		keys,
 		client: b.nodes.find((n) => n.tool === 'fiber')!.id,
 		app: app.id,
@@ -111,12 +123,12 @@ export function migration(id: string, b: Installation, seed: number) {
 		spare,
 		wired: b.links.some(([a, z]) => a === app.id && z === spare),
 		seed,
-		strategy: app.settings.routing,
+		strategy: routingStrategy(app.settings.routing),
 		surge: id === 'live-growth' ? 18000 : 22000,
 	});
 }
 export function plan(id: string, board: Installation, seed: number): SimulationPlan {
-	const timing = { interval: 100, duration: liveGoal(id) ? duration : 5000, pace: liveGoal(id) ? 0.5 : 1 };
+	const timing = { interval: 100, duration: liveGoal(id) ? migrationTraffic.duration : 5000, pace: liveGoal(id) ? 0.5 : 1 };
 	const bad = (reason: string) => ({ ...timing, model: missingPath(reason) });
 	const fiber = board.nodes.find((n) => n.tool === 'fiber');
 	const children = (from: string | undefined, t: Tool) =>
@@ -146,7 +158,7 @@ export function plan(id: string, board: Installation, seed: number): SimulationP
 						title: 'Migration report',
 						columns: ['Checkpoint', 'Result'],
 						rows: [
-							['Map', m.input.strategy],
+							['Map', m.strategyLabel],
 							['Copied', m.status().copied + ' / ' + m.layout.moves.length],
 							['Pending edits', String(m.status().pending)],
 							['State', m.phase],
@@ -154,7 +166,7 @@ export function plan(id: string, board: Installation, seed: number): SimulationP
 						issue: m.status().reason,
 					},
 				],
-				migration: m,
+				live: m,
 			},
 		};
 	}
@@ -163,7 +175,7 @@ export function plan(id: string, board: Installation, seed: number): SimulationP
 		extra: Record<string, number> = {};
 	if (queryGoal(id)) {
 		const plan = app.settings.lookup ?? 'DynamoDB',
-			store = children(app.id, plan.startsWith('PostgreSQL') ? 'db' : 'dynamo')[0];
+			store = children(app.id, plans[plan]?.tool)[0];
 		if (!store) return bad('Connect the selected store to Node.js.');
 		const rows = Array.from({ length: 1000 }, (_, i) => ({
 			language: i % 10 ? 'Other' : 'Japanese',
@@ -186,14 +198,14 @@ export function plan(id: string, board: Installation, seed: number): SimulationP
 		});
 	} else {
 		if (dbs.length !== 5) return bad('Connect four original servers and one new server.');
-		const routing = new Ownership(4, app.settings.routing),
+		const routing = new Ownership(4, routingStrategy(app.settings.routing)),
 			layout = routing.distribution(keys);
 		extra = { 'Records moved': layout.moves.length, 'Spread (records)': layout.spread };
 		details = dbs.map((n, i) => [n.id, String(layout.loads[i])]);
 		for (const k of keys.slice(0, 12))
 			requests.push({ request: k, result: k, valid: true, work: 12, store: dbs[routing.owner(k, true)].id });
 	}
-	const run = new StorageRun(requests, fiber.id, app.id, id === 'daily-filter' ? 20 : 90, seed);
+	const run = new StorageRun(requests, fiber.id, app.id, storageSchedule(timing, id === 'daily-filter' ? 20 : 90), seed);
 	return {
 		...timing,
 		model: {
