@@ -20,6 +20,31 @@ The close-ups sample the same renderer and simulation as the game. Labels give t
 | 25–31 s | The CDN purges the old edition, fetches a replacement, then serves a local hit. |
 | 31–36 s | The copy arrives before the visitor. The nearby shelf already holds the new edition. |
 
+## Which deck gets a turn? • 14 December
+
+[Play Dispatch desk](http://127.0.0.1:5197/preview/pallet-yard?level=5) · [Watch the 17-second comparison](recordings/dispatch.mp4) · [Before on phone](construction-images/yard-dispatch-phone.png) · [After on desktop](construction-images/yard-dispatch-step.png)
+
+**Hypothesis.** Players can learn how weighted dispatch prevents starvation by changing one pin while watching the same pair of parcels compete.
+
+Previously a gold outline outlived the pickup it represented. At 247 ms it still marked the second rush pin although the next contested pickup would use the third pin. A player reviewing a late regular job landed at 518 ms, looking at a completely healthy database. Its own eventual dispatch had used no pin at all.
+
+**Try it.** Set all three turns to rush. Finish, select ticket 2 and choose **Show missed turn**. At 268 ms, the white lamp shows the upper gate took rush ticket 7. The brass clips on ticket 2 stay downstairs. Flip the third pin. The game replays the workload from the beginning and stops at the same time, with the lower gate taking ticket 2. Use Undo to switch back. Finish to check all eight promises.
+
+| Pins in order | Third contested pickup at 261 ms | Ticket 2 queue wait | Ticket 2 elapsed / allowed | On time |
+|---|---|---|---|---|
+| Rush, rush, rush | Rush 7 | 365 ms | 549 / 415 ms | 7/8 |
+| Rush, rush, regular | Regular 2 | 215 ms | 399 / 415 ms | 8/8 |
+
+Tap RabbitMQ or **Step** for one pickup. At 36 ms only regular work has arrived, so the lower lamp lights and the drum holds. Both lines have work at 111, 186 and 261 ms. The three-pin drum advances once per contest. The inspection pose is 7 ms after the decision, with the pin still engaged. At the third stop, ticket 2 has waited 222 ms on the left and left the queue after 215 ms on the right. Both designs have the same disk, 75 ms pickup interval and 4 ms fiber hops.
+
+The broker exposes its cursor. The application records which head of line it passed over. Review looks for the last such contest that still left enough time for the observed downstream work. If every contest was already too late, it shows the first one. A missed turn identifies a real choice. Changing the corresponding pin can change earlier decisions too, so the replay measures the entire run again.
+
+**Review findings.** The art reviewer chose the recessed wall between the existing rails for a cast nickel bearing. Reusing the original roller gates keeps the mouths, mast and ears visible. The reviewer checked the register on a 390 × 844 phone at DPR 2.625, saw the animated release and verified that Undo restored the same paused frame. The hands-on reviewer caught the Step button shifting with caption length. The fixed plate now holds its position across all eight pickups, including at 360 × 640. The gold edge appears only while a paused pin is physically engaged. The teaching reviewer found a second case where changing an earlier pin put rush ticket 7 into PostgreSQL by 418 ms. The selected ticket now retains its pickup wait during service, so the player can compare 322 ms still waiting with 240 ms spent in the queue before service.
+
+[Dispatch tests](../../app/src/lib/pallet/__tests__/wheel.test.ts) compare all eight patterns, manual and uninterrupted runs, a quiet gap, reduced motion, the two ticket comparisons and contested versus solo pickups. Browser checks caught and fixed a stale explanation when stepping twice without selecting a ticket. The checks also cover the bounded Undo history and fixed control positions. The 72 baked poses match their source renders. All 2,198 tests passed, as did Svelte checks and the production build. The six-floor browser replay returned the same 45 ticket receipts on desktop and phone after the change.
+
+One limitation remains on short phones. At 360 × 640 the wheel and Step are in reach together, but the detailed receipt can require scrolling down. A human test still needs to ask players to predict which line wins after one empties and refills.
+
 ## Follow one request • 14 December
 
 [Watch the 13-second editor comparison](recordings/editor.mp4) · [Play The morning edition](http://127.0.0.1:5197/preview/pallet-yard?level=3) · [Paused phone view](construction-images/yard-pickup-phone.png)
@@ -103,13 +128,15 @@ The warehouse uses 37 poses per shelf. The workshop renders the entire lift and 
 
 ## Reproduce the study
 
-Run these commands from `tools/art/lunar` with the workshop dependencies and Chromium installed. Omit `--verify` to rebuild the respective sprite sheet. The recorder needs FFmpeg with libx264 on the path and the local development server on port 5197. It generates the two silent MP4s above. The normal-speed capture uses an isolated browser context. If the dev server is busy rebuilding, run `--play-only` with `YARD_URL` pointing at a local preview of the production build.
+Run these commands from `tools/art/lunar` with the workshop dependencies and Chromium installed. Omit `--verify` to rebuild the respective sprite sheet. The recorder needs FFmpeg with libx264 on the path and the local development server on port 5197. It generates the silent MP4s linked above. The original full playthrough predates the two ticket inspection experiments. The normal-speed capture uses an isolated browser context. If the dev server is busy rebuilding, run `--play-only` with `YARD_URL` pointing at a local preview of the production build.
 
 ```sh
 node bake-pallet.mjs --verify
 node bake-switch.mjs --verify
 node bake-vault.mjs --verify
 node bake-edge.mjs --verify
+node bake-wheel.mjs --verify
 node record-yard.mjs --play
 node record-yard.mjs --editor
+node record-yard.mjs --dispatch
 ```

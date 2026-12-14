@@ -72,6 +72,9 @@ export const names = {
 };
 export const machines = { empty: 'Empty pad', primary: 'PostgreSQL', replica: 'Read replica', edge: 'CDN cache' };
 export const tracks = { none: 'No link', copy: 'Copy', purge: 'Purge', fetch: 'Fetch' };
+export function ticketName(o: Order, decks: boolean) {
+	return o.urgent ? 'Rush' : decks ? 'Regular' : o.editor ? 'Editor' : o.write ? 'Write' : 'Read';
+}
 export const policies = { fifo: 'Arrival order', strict: 'Rush first', weighted: 'Pickup wheel' };
 export function ticket(paths: Layout['paths'], o: Order): Ticket {
 	const special: Ticket = o.write
@@ -99,11 +102,16 @@ export interface Tray {
 	actual: number;
 	reason: string;
 	turn: number;
+	/** Ticket at the front of the other eligible line during a contested dispatch. */
+	passed?: number;
 	queued: number;
 	fetched: boolean;
 	dispatched: number;
 	droppedAt?: number;
 	landing: Side;
+}
+export function dispatchWait(t: Tray) {
+	return t.dispatched - t.order.at - ingress;
 }
 export interface Transfer extends Item {
 	at: number;
@@ -131,7 +139,15 @@ export class Yard {
 	private readonly broker: BrokerQueue<Job>;
 	private dispatchAt = 0;
 	private pending = false;
-	lastTurn = -1;
+	get nextTurn() {
+		return this.broker.nextTurn;
+	}
+	get nextPickup() {
+		if (this.pending) return this.dispatchAt;
+		let soonest = Infinity;
+		for (const t of this.trays) if (t.stage === 'arrive') soonest = Math.min(soonest, t.end);
+		return Math.max(this.dispatchAt, soonest);
+	}
 	routed?: Tray;
 	readonly racks: Job[][] = [[], []];
 	readonly decks = [new QueueLine(), new QueueLine()];
@@ -287,8 +303,8 @@ export class Yard {
 					this.result.late++;
 				}
 				const text =
-					(o.urgent ? 'Rush ' : o.editor ? 'Editor ' : o.write ? 'Write ' : 'Read ') +
-					'#' +
+					ticketName(o, !!this.level.interval) +
+					' #' +
 					t.id +
 					' · ' +
 					(t.reason || 'OK') +
@@ -315,10 +331,11 @@ export class Yard {
 			const t = this.seen.get(job.id)!;
 			this.routed = t;
 			t.dispatched = at;
-			t.queued = at - job.order.at - ingress;
-			t.turn = this.lastTurn = this.broker.lastTurn;
+			t.queued = dispatchWait(t);
+			t.turn = this.broker.lastTurn;
 			this.line.recordDispatch(job.id, at);
 			const row = t.order.urgent ? 1 : 0;
+			if (t.turn >= 0) t.passed = this.racks[1 - row][0].id;
 			const deck = this.decks[row];
 			if (t.queued > 0) deck.recordDispatch(job.id, at);
 			this.racks[row].shift();

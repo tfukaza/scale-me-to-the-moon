@@ -179,11 +179,66 @@ const editorShots = [
 		[2, 'dock', 378, 'Via A   Sealed', false, 0],
 	],
 ];
+// Pin the same ordinary request on each wheel. Both start with the
+// priority deck empty. Only the final pin differs between runs.
+function dispatchShot(seconds, speed, title, note, at, left, right, focus = 'gate') {
+	const pane = (rush, label) => [4, focus, at, label, false, undefined, [true, true, rush]];
+	return [seconds, speed, title, note, pane(true, left), pane(false, right)];
+}
+const dispatchShots = [
+	dispatchShot(
+		3,
+		0.3,
+		'One deck waiting',
+		'Regular #1 goes straight through. Neither wheel has spent its first turn.',
+		21,
+		'All rush',
+		'Third pin regular',
+	),
+	dispatchShot(
+		4,
+		0.5,
+		'Both decks waiting',
+		'Two rush pickups. Watch the brass clips on regular #2 in the lower row.',
+		98,
+		'All rush',
+		'Third pin regular',
+	),
+	dispatchShot(
+		2,
+		0,
+		'Turn 3',
+		'Only the third pin changed. The white lamp shows which deck opened.',
+		268,
+		'Rush #7',
+		'Regular #2',
+	),
+	dispatchShot(
+		3,
+		0.3,
+		'The next pickup',
+		'On the left, #2 waits again. On the right, #2 leaves the queue.',
+		268,
+		'Rush #8 next',
+		'Rush #7 next',
+	),
+	dispatchShot(
+		5,
+		0.5,
+		'Regular #2   /   415 ms allowed',
+		'Same disk, same requests. One pin cut the queue wait from 365 to 215 ms.',
+		370,
+		'549 ms   Late',
+		'399 ms   On time',
+		'dock',
+	),
+];
 async function closeups() {
 	const compare = process.argv.includes('--editor');
+	const dispatch = process.argv.includes('--dispatch');
 	const page = await browser.newPage();
 	await page.goto(url, { waitUntil: 'networkidle' });
-	const name = resolve(dir, compare ? 'editor.mp4' : 'machines.mp4');
+	const name = resolve(dir, dispatch ? 'dispatch.mp4' : compare ? 'editor.mp4' : 'machines.mp4');
 	const ff = spawn(
 		'ffmpeg',
 		[
@@ -237,12 +292,13 @@ async function closeups() {
 				c.textAlign = align;
 				c.fillText(s, x, y);
 			}
-			function pane([id, focus, start, label, starter, editor], k) {
+			function pane([id, focus, start, label, starter, editor, turns], k) {
 				const l = levels[id];
 				const layout = starter ? l.start : { ...l.start, ...design[id] };
-				if (editor !== undefined) layout.paths = { ...layout.paths, editor };
+				if (turns) layout.turns = turns;
+				if (editor != null) layout.paths = { ...layout.paths, editor };
 				const yard = new Yard(l, layout);
-				const selected = editor === undefined ? -1 : yard.trays.findIndex((t) => t.order.editor);
+				const selected = turns ? 1 : editor == null ? -1 : yard.trays.findIndex((t) => t.order.editor);
 
 				const can = document.createElement('canvas');
 				const render = scene(can, B, art, yard);
@@ -304,7 +360,7 @@ async function closeups() {
 				};
 			};
 		});
-		for (const [index, shot] of (compare ? editorShots : shots).entries()) {
+		for (const [index, shot] of (dispatch ? dispatchShots : compare ? editorShots : shots).entries()) {
 			console.log(shot[2]);
 			await page.evaluate(([s, i]) => window.shot(s, i), [shot, index]);
 			for (let f = 0; f < shot[0] * fps; f++) {

@@ -13,6 +13,8 @@ export const fifo: DispatchPolicy = { discipline: 'fifo', preferred: '', orderin
 const defaultTurns = [true, true, false];
 export class WorkDispatcher {
 	private contested = 0;
+	/** Cursor for the next weighted competition. A solo pickup leaves it in place. */
+	get nextTurn() { return this.contested; }
 	lastTurn = -1;
 	private readonly pendingKeys = new Set<string | number>();
 

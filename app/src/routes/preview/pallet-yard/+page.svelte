@@ -5,12 +5,14 @@
 	import { PaceClock } from '$lib/game/pace';
 	import { mountShellLoop } from '$lib/ui/GameShell.svelte';
 	import { alignedSpan, pixelDensity } from '$lib/factory/pixel-density';
-	import { describeTray, handoffAt } from '$lib/pallet/inspection';
+	import { describeTray, handoffAt, pickupSnapshot, pickupAt, reviewPickup } from '$lib/pallet/inspection';
+	import { grippedTurn } from '$lib/pallet/wheel';
 	import { bay, board, assets, scene } from '$lib/pallet/scene';
 	import { levels } from '$lib/pallet/levels';
 	import {
 		Yard,
 		machines,
+		ticketName,
 		names,
 		tracks,
 		type Side,
@@ -39,14 +41,21 @@
 	let edits = $state(0);
 	let cleared = $state<number[]>([]);
 	let status = $state.raw(untrack(() => ({ ...yard.result })));
-	let turn = $state(-1),
+	let grip = $state(-1),
+		pickup = $state.raw(untrack(() => pickupSnapshot(yard))),
 		flash = $state(false);
 	const done = $derived(time >= level.duration),
 		locked = $derived((time > 0 && !done) || running);
+	// A paused wheel edit replays from admission to the same instant.
+	const canEdit = $derived(!locked || (!!level.interval && !running));
+	const editTime = $derived(locked && level.interval ? time : 0);
 	const clock = new PaceClock();
 	let reduced = false;
 	function refresh() {
-		turn = yard.lastTurn;
+		if (yard.level.interval) {
+			grip = grippedTurn(yard);
+			pickup = pickupSnapshot(yard);
+		}
 		time = yard.engine.now;
 		status = { ...yard.result };
 		if (yard.engine.done) {
@@ -63,11 +72,11 @@
 		refresh();
 	}
 	function change(next: Layout) {
-		if (locked) return;
+		if (!canEdit) return;
 		history.push(layout);
 		if (history.length > 60) history.shift();
-		edits++;
-		load(next);
+		edits = history.length;
+		load(next, editTime);
 	}
 	function reset() {
 		selected = -1;
@@ -127,6 +136,16 @@
 		if (done) load(layout);
 		open = null;
 		running = !running;
+		if (!running) refresh();
+	}
+	function step() {
+		const at = yard.nextPickup;
+		if (!Number.isFinite(at)) return;
+		running = false;
+		yard.engine.advanceTo(pickupAt(at));
+		clock.reset(yard.engine.now);
+		refresh();
+		draw?.(reduced, selected);
 	}
 	function finish() {
 		running = false;
@@ -328,11 +347,14 @@
 			{/if}
 			<button
 				class="hit"
-				aria-label="Inspect sorter"
+				aria-label={level.interval ? 'Step RabbitMQ' : 'Inspect sorter'}
+				class:tower={level.interval}
+				disabled={!!level.interval && !pickup.available}
 				onpointerdown={aim}
-				style={style(b.gate, b.mid - 32)}
+				style={style(b.gate, b.mid - (level.interval ? 69 : 32))}
 				onclick={(event) => {
 					if (locked && inspectPallet(event)) return;
+					if (level.interval) return step();
 					flash = !flash;
 					hint = flash;
 				}}
@@ -340,20 +362,24 @@
 			<div
 				class="pin gate"
 				class:wheel={level.interval}
-				class:flash
+				class:flash={flash && !level.interval}
 				style={style(b.gate, b.mid + (level.interval ? 42 : 39))}
 			>
 				{#if level.interval}
 					{#each layout.turns ?? [] as rush, i}
 						<button
-							class:lit={time > 0 && turn === i}
+							class:clamped={!running && locked && grip === i}
 							class:lower={rush}
-							disabled={locked}
+							disabled={!canEdit}
 							aria-label={'Turn ' + (i + 1) + ' ' + (rush ? 'Rush' : 'Regular')}
 							onclick={() => toggleTurn(i)}><span>{i + 1}</span> {rush ? '●' : '◆'}</button
 						>
 					{/each}
 					<small><span>↑ ● Rush</span> <span>↓ ◆ Regular</span></small>
+					<div class="pickup">
+						<span>{pickup.label}</span>
+						<button onclick={step} disabled={!pickup.available} aria-label="Next pickup">Step ▸</button>
+					</div>
 				{:else}
 					{#each lanes as k}
 						<button
@@ -382,9 +408,9 @@
 			<button disabled={done} onclick={finish}>Finish</button>
 			<button onclick={() => (speed = speed === 1 ? 2 : speed === 2 ? 4 : 1)}>{speed}×</button>
 			<button
-				disabled={locked || !edits}
+				disabled={!canEdit || !edits}
 				onclick={() => {
-					load(history.pop()!);
+					load(history.pop()!, editTime);
 					edits--;
 				}}>Undo</button
 			>
@@ -425,7 +451,7 @@
 	<div class="notice" aria-live="polite">
 		{#if selected >= 0 && !done}
 			{@const t = yard.trays[selected]}
-			Ticket {t.id} · {t.order.editor ? 'Editor' : t.order.urgent ? 'Rush' : t.order.write ? 'Store' : 'Collect'}
+			Ticket {t.id} · {ticketName(t.order, !!level.interval)}
 			{t.order.key ? '●' : '◆'} · {t.order.limit} ms{!t.order.write && (t.order.min ?? t.order.version) > 1
 				? ' · Seal required'
 				: ''} · {time < t.order.at ? 'Waiting at dock' : describeTray(yard, t)}
@@ -438,25 +464,30 @@
 				>{status.overflow || status.first || 'Unfinished deliveries'}</span
 			> Inspect a red ticket or change the floor and run again.
 		{:else if done}<span>Inspect another ticket or adjust the floor.</span>
+		{:else if level.interval && locked && !running}{pickup.tip}
 		{:else if time}{status.overflow || status.last || 'Follow the first tray from the crane.'}
 		{:else}{level.interval
-				? 'Tap each wheel slot to toggle its pickup. The wheel advances only when both lines have work.'
+				? 'Tap a slot to change its class. Tap RabbitMQ to step through pickups.'
 				: 'Tap + to build. Flip a sign or drag it to a pad.'} Tap a tray or ticket to follow it.{/if}
 	</div>
+	{#if level.interval && locked && !running}
+		<div class="compare">Flip a slot to replay to {Math.floor(time)} ms. Undo to compare.</div>
+	{/if}
 	{#if done && selected >= 0}
 		{@const job = yard.trays[selected]}
 		<div class="analysis">
-			Ticket {job.id} · {job.order.editor
-				? 'Editor'
-				: job.order.urgent
-					? 'Rush'
-					: job.order.write
-						? 'Write'
-						: 'Read'}
+			Ticket {job.id} · {ticketName(job.order, !!level.interval)}
 			{job.order.key ? '●' : '◆'} · {job.order.limit} ms allowed · {describeTray(yard, job)}
-			<button onclick={() => load(layout, handoffAt(job))}
-				>{job.droppedAt !== undefined ? 'Show drop' : job.order.write ? 'Show write' : 'Show pickup'}</button
-			>
+			{#if level.interval && job.droppedAt === undefined}
+				{@const taken = reviewPickup(yard, job)}
+				<button onclick={() => load(layout, pickupAt(taken.dispatched))}
+					>{taken === job ? 'Show dispatch' : 'Show missed turn'}</button
+				>
+			{:else}
+				<button onclick={() => load(layout, handoffAt(job))}
+					>{job.droppedAt !== undefined ? 'Show drop' : job.order.write ? 'Show write' : 'Show pickup'}</button
+				>
+			{/if}
 		</div>
 	{/if}
 </main>
@@ -594,6 +625,9 @@
 		border: 2px solid transparent;
 		background: transparent;
 	}
+	.hit.tower {
+		height: calc(174 * var(--art-unit));
+	}
 	.hit:enabled:hover {
 		background: #fff1bf16;
 		border-style: dashed;
@@ -689,14 +723,23 @@
 		cursor: grab;
 	}
 	.gate.wheel {
+		/* A changing ticket number must never move Step out from under the pointer. */
+		width: min(220px, 85vw);
 		grid-template-columns: repeat(3, 1fr);
 	}
-	.wheel button {
+	.wheel .clamped {
+		border-color: var(--lunar-amber);
+	}
+	.compare {
+		color: var(--lunar-sand);
+		font-size: 12px;
+	}
+	.wheel > button {
 		font-size: 16px;
 		justify-content: center;
 		min-width: 42px;
 	}
-	.wheel button span {
+	.wheel > button span {
 		font-size: 11px;
 		color: var(--lunar-muted);
 	}
@@ -706,7 +749,7 @@
 		text-align: center;
 		font-size: 11px;
 	}
-	.wheel button:not(.lower),
+	.wheel > button:not(.lower),
 	.wheel small span:last-child {
 		color: #80ead9;
 	}
@@ -714,7 +757,24 @@
 		color: #ffb46b;
 		margin-right: 5px;
 	}
-	.gate .lit,
+	.pickup {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		border-top: 1px solid #43535c;
+		gap: 5px;
+		grid-column: 1/-1;
+		font-size: 11px;
+		padding: 3px 0 0 3px;
+	}
+	.pickup button {
+		font-size: 12px;
+		color: var(--lunar-sand);
+		background: #304553;
+	}
+	.pickup button:disabled {
+		opacity: 0.5;
+	}
 	.gate.flash button {
 		border-color: var(--lunar-amber);
 		background: #4f4333;

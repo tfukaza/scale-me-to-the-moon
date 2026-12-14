@@ -1,3 +1,4 @@
+import { drawWheel, wheelArt } from './wheel';
 import { Tracking } from './tracking';
 import { vaultArt, vault, landing, chamberSlot, pocket, bufferSlot } from './vault';
 import { sorterArt, drawRouter } from './sorter';
@@ -29,6 +30,7 @@ export async function assets() {
 			cargoArt,
 			vaultArt,
 			edgeArt,
+			wheelArt,
 			sorterArt,
 			'/machines/pallet-read.png',
 			'/machines/pallet-frames.png',
@@ -262,8 +264,12 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 				// Compress the release stroke to clear the next 75 ms handoff.
 				const deck = yard.decks[row];
 				conveyor.unload(c, deck, g, y, now, still, 24, tracking.queue);
-				frame(c, 3 + row + (!still && now - deck.lastDispatch < 36 ? 2 : 0), g - 51, y - 4);
+				// Immediate solo dispatches never enter a waiting slot, but still open the inlet.
+				const taken = yard.routed;
+				const lit = taken && Number(!!taken.order.urgent) === row && now - taken.dispatched < 36;
+				frame(c, 3 + row + (lit ? 2 : 0), g - 51, y - 4);
 			}
+			drawWheel(c, all[wheelArt], g, m, yard, still);
 		} else {
 			const age = now - yard.line.lastDispatch;
 			const routed = yard.routed;
