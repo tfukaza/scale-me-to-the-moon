@@ -178,13 +178,27 @@ export function deck(canvas: HTMLCanvasElement, b: Board, { all }: YardArt) {
 		const frame = Math.floor(now / (work ? 10 : 56)) % 6;
 		c.drawImage(all[name], frame * 136, (hot ? 2 : work ? 1 : 0) * 132, 136, 132, x - 68, y - 116, 136, 132);
 	}
-	return { c, a, ground, frame, pad, machine };
+	function spindle(g: number, m: number, read: boolean, pose: number) {
+		c.drawImage(all.lifts, 0, 8 * 132, 136, 132, g - 68, m - 132, 136, 132);
+		c.drawImage(
+			read ? all['pallet-read'] : all.lifts,
+			(pose % 6) * 136,
+			Math.floor(pose / 6) * 132,
+			136,
+			132,
+			g - 68,
+			m - 132,
+			136,
+			132,
+		);
+	}
+	return { c, a, ground, frame, pad, machine, spindle };
 }
 
 export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnType<typeof assets>>, yard: Yard) {
 	const { all, conveyor } = art;
 	const { dock: d, gate: g, store: p, rows, mid: m } = b;
-	const { c, a, ground, frame, pad, machine } = deck(canvas, b, art);
+	const { c, a, ground, frame, pad, machine, spindle } = deck(canvas, b, art);
 	const pads = yard.layout.pads;
 	const cables = wiring(b, pads[0] !== 'empty');
 	const inlet = fiber(a, all, '#a7c5c5', cables.inlet);
@@ -312,18 +326,7 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 			const routed = yard.routed;
 			if (!still && age >= 0 && age < timings.sort) {
 				const pose = Math.floor((24 * age) / timings.sort);
-				c.drawImage(all.lifts, 0, 8 * 132, 136, 132, g - 68, m - 132, 136, 132);
-				c.drawImage(
-					routed?.order.write ? all.lifts : all['pallet-read'],
-					(pose % 6) * 136,
-					Math.floor(pose / 6) * 132,
-					136,
-					132,
-					g - 68,
-					m - 132,
-					136,
-					132,
-				);
+				spindle(g, m, !routed?.order.write, pose);
 			} else machine('nodejs', g, m - 16, false, time);
 			if (routed && age >= 0 && age < timings.sort) tracking.mount(routed, g - 28, m - 7, true);
 			drawRouter(

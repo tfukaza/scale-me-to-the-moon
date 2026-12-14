@@ -1,4 +1,5 @@
-import { stamp } from './cargo';
+import { spillDuration, type Intake } from './progress';
+import { stamp, box } from './cargo';
 import tickets from './receipts.json';
 import parts from './status.json';
 
@@ -47,4 +48,39 @@ export function drawStatus(
 		const step = still ? 0 : Math.max(0, 4 - Math.floor(Math.max(0, age) / 6));
 		stamp(c, img, x, y, rack.leaves[i][state][step]);
 	}
+}
+
+// The press and three sockets are part of the front casting. Slide each
+// refusal clear of the housing, then let it fall without resetting older slips.
+export function intake(
+	c: CanvasRenderingContext2D,
+	sheet: HTMLImageElement,
+	paper: HTMLImageElement,
+	x: number,
+	y: number,
+) {
+	const rack = parts.intake;
+	return (view: Intake, now: number, still: boolean) => {
+		stamp(c, sheet, x, y, rack.bed[0]);
+		for (let k = Math.min(view.waiting.length, rack.slots.length) - 1; k >= 0; k--) {
+			const [dx, dy] = rack.slots[k],
+				order = view.waiting[k],
+				key = Number(order.key) - 1;
+			if (order.kind === 'read') claim(c, paper, x + dx, y - 16 + dy, key);
+			else box(c, x + dx, y - 16 + dy, key, 1);
+		}
+		stamp(c, sheet, x, y, rack.lip[0]);
+		const newest = view.refused.at(-1);
+		const age = newest ? now - newest.arrive : Infinity;
+		const stroke =
+			still && newest ? 5 : Math.round(5 * Math.max(0, Math.min(age / 3, 1, (spillDuration - age) / 10)));
+		stamp(c, sheet, x, y, rack.gate[stroke]);
+		for (const rejected of view.refused) {
+			const t = (now - rejected.arrive) / spillDuration;
+			const dx = Math.round(62 + 21 * Math.min(1, 3 * t) + 10 * t);
+			const dy = Math.round(-26 - 9 * t + 77 * t * t);
+			const pose = 2 * Math.round(t * 8) + Number(rejected.key) - 1;
+			stamp(c, sheet, x - dx, y + dy + 16, rack.drop[pose]);
+		}
+	};
 }

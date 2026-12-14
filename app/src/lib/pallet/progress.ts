@@ -1,6 +1,6 @@
 import { uploadService, type Job, type UploadFile } from '../game/upload-service';
 import type { Machine } from '../factory/topology';
-import { messageHopMs } from '../game/traffic';
+import { messageHopMs, type TrafficStay } from '../game/traffic';
 export type { Poll } from '../game/upload-service';
 
 export interface ProgressPlan {
@@ -13,6 +13,7 @@ export interface ProgressPlan {
 	pollBudget?: number;
 	keepHistory?: boolean;
 }
+export const apiWaitLimit = 24;
 export const pollIntervals = [10, 250, 1200] as const;
 export interface ProgressDesign {
 	ticket: 'early' | 'queued' | 'done';
@@ -52,7 +53,27 @@ function machine(id: string, kind: Machine['kind']): Machine {
 
 export type ProgressJob = Readonly<Job>;
 
+// A short view of the real admissions. The same message can never be in both
+// the waiting rack and the spindle. Keep simultaneous refusals separately.
+export const spillDuration = 32;
+export class Intake {
+	serving?: TrafficStay;
+	readonly waiting: TrafficStay[] = [];
+	readonly refused: TrafficStay[] = [];
+	read(stays: readonly TrafficStay[], now: number) {
+		this.serving = undefined;
+		this.waiting.length = this.refused.length = 0;
+		for (const stay of stays) {
+			if (stay.node !== 'api' || stay.arrive > now) continue;
+			if (stay.rejected) {
+				if (now - stay.arrive < spillDuration) this.refused.push(stay);
+			} else if (stay.start > now) this.waiting.push(stay);
+			else if (stay.end > now) this.serving = stay;
+		}
+	}
+}
 export class ProgressRun {
+	readonly intake = new Intake();
 	private readonly service;
 	readonly jobs: readonly [ProgressJob, ProgressJob];
 	constructor(
@@ -80,7 +101,7 @@ export class ProgressRun {
 			broker: 'queue',
 			workers: [{ id: 'worker', slots: 1, writes: design.linked }],
 			queryWork: 0.15,
-			maxWait: 24,
+			maxWait: apiWaitLimit,
 			chunk: 2,
 			tick: 250,
 			clients: 1,
@@ -118,6 +139,7 @@ export class ProgressRun {
 	}
 	advanceTo(ms: number) {
 		this.service.advanceTo(ms);
+		this.intake.read(this.traffic.stays, this.now);
 	}
 	records(i: number) {
 		return this.jobs[i].records;

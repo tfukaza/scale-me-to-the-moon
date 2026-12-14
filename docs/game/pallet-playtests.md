@@ -20,6 +20,32 @@ The close-ups sample the same renderer and simulation as the game. Labels give t
 | 25–31 s | The CDN purges the old edition, fetches a replacement, then serves a local hit. |
 | 31–36 s | The copy arrives before the visitor. The nearby shelf already holds the new edition. |
 
+## Which poll came back? • 14 December
+
+[Play The claim ticket](http://127.0.0.1:5197/preview/pallet-yard?level=8) · [Watch the 15-second comparison](recordings/intake.mp4) · [Desktop refusal](construction-images/yard-intake-refusal.png) · [Next reply on phone](construction-images/yard-intake-reply.png)
+
+**Hypothesis.** When packets overlap, a player can tell which request got through by following the paper at the intake. Give the waiting upload, active check and rejected check separate places. Show the send time on the reply. The test is whether a player can explain how a successful response can arrive two milliseconds after a refusal.
+
+**Try it.** Move the ID dispenser to **On enqueue**, wire **Write status**, turn the customer dial to **10 ms**, then choose **Finish** and **Show refusal**. Tap the red gate at Node.js or choose **Slow replay**. Follow the white ticket on the spindle and the orange upload behind the lip. Predict what **Next reply** will say. Change only the polling interval while paused. Undo returns to the same instant.
+
+| Time on the first shift | What the floor shows |
+|---|---|
+| 770 ms | ◆ sends a check. Its answer will travel back through Node.js. |
+| 800 ms | The ● upload reaches Node.js. ◆ sends another check. |
+| 804 ms | The new check would wait longer than 24 ms to start. The gate ejects ◆. |
+| 808 ms | The client sees 503. A different check is in service, ● is waiting and the refused slip is falling. |
+| 810 ms | The reply to the **770 ms** check arrives with Running. The successful request was already in flight when the refusal occurred. |
+
+At 810 ms, the aggressive design has sent 49 polls. With 250 ms polling, three checks have left the crane and the upload is already in service. Across the full 4,500 ms workload at seed 7143, the aggressive design produces 314 polls and 83 refusals. The second design produces 17 polls with zero refusals and passes. The physical sockets show the line. Admission uses the processor's wait limit. Counting empty sockets alone cannot predict acceptance.
+
+**What changed after independent play.** The touch tester could initially see a red cross on the customer while the server looked healthy. The teaching reviewer found the 808 → 810 ms sequence looked like an instantaneous retry. The art reviewer traced an orange upload and a rejected poll to overlapping positions at the old socket. The serving request also appeared twice. The new Node.js face takes its cues from RabbitMQ's recessed rail. Waiting paper and cartons sit behind a cast lip. The spindle raises one docket or package. A rejection lifts the red gate and tips the matching ticket out sideways. Each rejected slip falls independently for 32 simulated ms. The three waiting positions, gate, lip and nine poses per falling ticket share the machine's projected origin. The phone's RabbitMQ cable now leaves a separate right jack. The existing fiber hop time remains 4 ms.
+
+The independent art recheck confirmed the waiting carton, working spindle and refusal were distinct on live and paused desktop and phone views. The touch recheck caught the explanation below the fold. It now replaces the ordinary caption for these stops. A further teaching check exposed a change of customer midway through slow replay. The 48 ms replay now stays with the chosen mark until the stop. The same clock drives normal playback and the replay. The [browser check](../../tools/art/lunar/verify-status.mjs) compares the whole paused canvas before and after replay. The [model tests](../../app/src/lib/pallet/__tests__/progress-review.test.ts) check both marks, overlapping ejections, causal order and the alternative run.
+
+**Verification.** Both shifts passed on the five desktop and phone layouts below. The check sampled the new intake as well as both readers in physical pixels, including at DPR 1.25 and 2.625. An initial sample touched the HTML poll button on a 414 px phone. The corrected sample covers the wider, lower metal face and gate. The earlier seven levels returned identical results for all 47 tickets on desktop and phone. Both sprite sheets matched their source renders. All 2,223 tests, Svelte checks and the production build passed.
+
+**Scope.** The earlier response already existed in this particular workload. Other customers can get consecutive refusals. The game only explains a reversed arrival order when the send times show it. The meaning of this distinction for first-time human players remains untested.
+
 ## The claim ticket and the late shift • 14 December
 
 [Play level 8](http://127.0.0.1:5197/preview/pallet-yard?level=8) · [Start on the late shift](http://127.0.0.1:5197/preview/pallet-yard?level=8&shift=2) · [23-second comparison](recordings/status.mp4) · [Paused desktop](construction-images/yard-status-ready.png) · [Phone ledger](construction-images/yard-status-ledger.png) · [Teaching script and sources](scripts/pallet-status.md)
@@ -208,6 +234,7 @@ node verify-receipts.mjs
 node bake-status.mjs --verify
 node verify-status.mjs
 node record-status.mjs
+node record-status.mjs --intake
 node record-yard.mjs --play
 node record-yard.mjs --editor
 node record-yard.mjs --dispatch

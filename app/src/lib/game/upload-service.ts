@@ -57,6 +57,7 @@ export interface Poll {
 	at: number;
 	reply: number;
 	recordedAt?: number;
+	refusedBy?: string;
 	state: State | '404' | '503';
 }
 export type StatusRow = StateRecord<State>;
@@ -267,11 +268,11 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 		let stopped = false,
 			pending = 0,
 			nextAt = at;
-		function answer(sent: number, time: number, status: Poll['state'], recordedAt?: number) {
+		function answer(sent: number, time: number, status: Poll['state'], recordedAt?: number, refusedBy?: string) {
 			pending--;
 			if (stopped) return;
 			if (index === 0) {
-				const response = { at: sent, reply: time, state: status, recordedAt };
+				const response = { at: sent, reply: time, state: status, recordedAt, refusedBy };
 				job.latest = response;
 				if (job.pollLog.length < 512) job.pollLog.push(response);
 				if (!job.history.length) job.firstPollOk = status !== '503' && status !== '404';
@@ -303,23 +304,23 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 			job.polls++;
 			request(job, time, true, p.fiber, p.api, (end, ok) => {
 				if (!ok) {
-					if (!hop) return answer(time, end, '503');
-					return respond(end, '503');
+					if (!hop) return answer(time, end, '503', undefined, p.api.id);
+					return respond(end, '503', undefined, p.api.id);
 				}
 				const read = (t: number, success: boolean) => {
 					// Capture the committed value at lookup, even if a later write wins during the reply.
 					const row = success ? rows.lookup(job.id).found[0] : undefined;
 					const status = row?.state ?? (success ? '404' : '503');
 					if (hop && p.db && success) schedule(t + hop, (arrival) => respond(arrival, status, row?.at));
-					else respond(t, status, row?.at);
+					else respond(t, status, row?.at, success ? undefined : p.db?.id);
 				};
-				function respond(t: number, status: Poll['state'], recordedAt?: number) {
+				function respond(t: number, status: Poll['state'], recordedAt?: number, refusedBy?: string) {
 					// The HTTP response cannot leave until the status lookup has finished.
 					const reply = { id: ++sequence, kind: 'read' as const, key: job.id };
 					traffic.countReply(p.fiber + '>' + p.api.id);
 					traffic.leg(reply, p.fiber, p.api.id, t, t + replyMs, true);
 					traffic.end(reply.id, t + replyMs, false);
-					schedule(t + replyMs, (arrival) => answer(time, arrival, status, recordedAt));
+					schedule(t + replyMs, (arrival) => answer(time, arrival, status, recordedAt, refusedBy));
 				}
 				if (p.db) request(job, end, true, p.api.id, p.db, read);
 				else read(end, true);
@@ -513,7 +514,10 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 		metrics,
 		evidence,
 		visuals: () => [
-			{ label: 'Node.js', detail: depth() + ' queued · ' + refused + ' rejected · ' + busy + ' busy workers' },
+			{
+				label: 'Node.js',
+				detail: depth() + ' queued · ' + refused + ' rejected · ' + busy + ' busy workers',
+			},
 		],
 		floor: () => ({
 			board: p.board,

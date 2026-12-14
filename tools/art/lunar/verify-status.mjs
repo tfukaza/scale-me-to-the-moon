@@ -20,10 +20,16 @@ async function checkRacks(page) {
 	const n = Math.round(pitch);
 	assert(Math.abs(pitch - n) < 0.001);
 	const { data, width } = PNG.sync.read(await page.screenshot({ fullPage: true }));
-	for (const { x, y } of [sites.client, sites.db]) {
+	// The intake is wider and lower than the two readers. Sample the whole
+	// face and ejector, clear of the HTML interval button above the gate.
+	for (const { x, y, rise = 52, half = 32 } of [
+		sites.client,
+		sites.db,
+		{ x: sites.api.x - 43, y: sites.api.y, rise: 31, half: 43 },
+	]) {
 		let edges = 0;
-		for (let row = y - 52; row <= y + 7; row++) {
-			for (let col = x - 32; col <= x + 32; col++) {
+		for (let row = y - rise; row <= y + 7; row++) {
+			for (let col = x - half; col <= x + half; col++) {
 				const offset = 4 * ((Math.round(top) + row * n) * width + Math.round(left) + col * n);
 				const color = data.readUInt32BE(offset);
 				if (color !== data.readUInt32BE(offset + n * 4)) edges++;
@@ -76,7 +82,35 @@ async function play(browser, width, height, deviceScaleFactor) {
 		await click('Finish');
 		assert.match(await notice(), /59 refused/);
 		await click('Show refusal');
-		assert.match(await notice(), /Client 503/);
+		assert.match(await notice(), /Client 503.*Node.js.*800 ms.*24 ms/);
+		const atRefusal = await score();
+		assert.equal(atRefusal, '808 ms · 48 polls');
+		const visible = () =>
+			page.locator('.checks').evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight + 1);
+		assert(await visible(), 'Refusal controls below fold');
+		await page.mouse.move(0, 0);
+		await checkRacks(page);
+		const intake = () => page.locator('canvas').evaluate((c) => c.toDataURL());
+		const rejected = await intake();
+		await click(width < 700 ? 'Replay the Node.js intake' : 'Slow replay');
+		await page.mouse.move(0, 0);
+		await page.waitForTimeout(390);
+		assert.match(await notice(), /Slow replay.*◆/);
+		await click('Pause');
+		assert(await button('Follow ●').isDisabled());
+		await click('Resume');
+		await button('Slow replay').waitFor({ timeout: 6000 });
+		assert.equal(await score(), atRefusal);
+		assert.equal(await intake(), rejected, 'Slow replay changed the held pose');
+		await click('Next reply ▸');
+		assert.match(await notice(), /Client Running.*770 ms.*800 ms/);
+		assert(await visible(), 'Reply explanation below fold');
+		assert.equal(await score(), '810 ms · 49 polls');
+		await click('Change client polling interval');
+		assert.equal(await score(), '810 ms · 3 polls');
+		assert.doesNotMatch(await notice(), /refused/);
+		await click('Undo');
+		assert.match(await notice(), /Client Running.*770 ms.*800 ms/);
 		await click('Change client polling interval');
 		await click('Print ready');
 		assert.match(await notice(), /PostgreSQL Done · Client Running at 1560 ms/);

@@ -1,12 +1,12 @@
 import { paintSorter } from '../factory/floor-conveyor';
 import { unproject, project, floorAspectRatio } from '../factory/isometric';
 import { messageHopMs } from '../game/traffic';
-import { dock, dockSlot, tray, packet } from './cargo';
+import { dock, dockSlot, tray } from './cargo';
 import { cableRun, port, fiber } from './fiber';
 import { deck, type YardArt, type Board } from './scene';
 import { vault, vaultArt } from './vault';
 import { receiptArt } from './receipt-art';
-import { statusArt, drawStatus, claim, fileSlips } from './status-art';
+import { statusArt, drawStatus, claim, fileSlips, intake } from './status-art';
 import type { ProgressRun } from './progress';
 
 // The same five foundations fold into a diamond on a portrait deck.
@@ -46,11 +46,7 @@ export function statusWiring(b: Board) {
 	return {
 		'client>api': [from, { x: to.x, y: from.y }, to].map(project),
 		'api>db': cableRun(port(g.x, g.y, 'top'), unproject({ x: p.x - 59, y: p.y - 1 }), 'y'),
-		'api>queue': cableRun(
-			port(g.x, g.y, b.compact ? 'bottom' : 'right'),
-			port(q.x, q.y, b.compact ? 'top' : 'left'),
-			'x',
-		),
+		'api>queue': cableRun(port(g.x, g.y, 'right'), port(q.x, q.y, b.compact ? 'top' : 'left'), 'x'),
 		'queue>worker': cableRun(front, rear, 'y'),
 		'worker>db': link.reverse(),
 	};
@@ -59,7 +55,7 @@ export function statusWiring(b: Board) {
 const noop = () => {};
 export function progressScene(canvas: HTMLCanvasElement, b: Board, art: YardArt, run: ProgressRun) {
 	const { all, conveyor } = art;
-	const { c, a, pad, ground, frame, machine } = deck(canvas, b, art);
+	const { c, a, pad, ground, frame, machine, spindle } = deck(canvas, b, art);
 	const sites = stations(b);
 	const { client: d, api: g, db: p, queue: q, worker: w } = sites;
 	const paths = statusWiring(b);
@@ -79,7 +75,7 @@ export function progressScene(canvas: HTMLCanvasElement, b: Board, art: YardArt,
 	frame(a, 0, d.x, d.y - 18);
 	dock(a, d.x, d.y, 2);
 	a.drawImage(all.foundation, 160, 0, 160, 160, q.x - 80, q.y - 126, 160, 160);
-	const pending: (typeof run.traffic.stays)[number][] = [];
+	const admit = intake(c, all[statusArt], all[receiptArt], g.x, g.y);
 	const [one, two] = run.jobs;
 	const jobs = run.jobs;
 	const shelves: never[] = [];
@@ -110,29 +106,6 @@ export function progressScene(canvas: HTMLCanvasElement, b: Board, art: YardArt,
 								? '#f9b569'
 								: '#81efbe',
 				);
-		}
-		let waiting = 0,
-			serving = false,
-			apiKey = 0,
-			reading = false,
-			failed = -Infinity,
-			rejectedKey = 0;
-		for (let i = 0; i < run.traffic.stays.length; i++) {
-			const stay = run.traffic.stays[i];
-			if (stay.node !== 'api' || stay.arrive > now) continue;
-			if (stay.start > now && waiting < 3) {
-				pending[waiting] = stay;
-				waiting++;
-			}
-			if (stay.rejected && stay.arrive > failed) {
-				failed = stay.arrive;
-				rejectedKey = Number(stay.key) - 1;
-			}
-			if (stay.start <= now && now < stay.end) {
-				serving = true;
-				apiKey = Number(stay.key) - 1;
-				reading = stay.kind === 'read';
-			}
 		}
 		const time = still ? 0 : now;
 		const registered = all[statusArt];
@@ -175,14 +148,13 @@ export function progressScene(canvas: HTMLCanvasElement, b: Board, art: YardArt,
 			now,
 			still,
 		);
-		machine('nodejs', g.x, g.y - 16, serving, time, now - failed < 55);
-		if (serving) packet(c, g.x - 22, g.y + 2, apiKey, !reading);
-		for (let i = 0; i < waiting; i++) {
-			const stay = pending[i];
-			packet(c, g.x - 44, g.y + 11 - 10 * i, Number(stay.key) - 1, stay.kind !== 'read');
-		}
-		if (now - failed < 36)
-			packet(c, g.x - 53, g.y + 14 + (still ? 0 : Math.floor((now - failed) / 2)), rejectedKey, false);
+		const service = run.intake.serving;
+		if (service) {
+			const progress = (now - service.start) / (service.end - service.start);
+			// Only the live service rides the spindle. Use the read docket for a status check.
+			spindle(g.x, g.y, service.kind === 'read', still ? 7 : Math.floor(24 * progress));
+		} else machine('nodejs', g.x, g.y - 16, false, time);
+		admit(run.intake, now, still);
 		if (!paintSorter(c, all.sorter, run.queue, q.x, q.y - 16, now, still, 3))
 			machine('rabbitmq', q.x, q.y, run.queue.depth > 0, time);
 		conveyor.unload(c, run.queue, q.x, q.y - 16, now, still, 5, tag);

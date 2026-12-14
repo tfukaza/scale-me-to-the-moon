@@ -18,7 +18,7 @@ function face(m, u, d, h, w, depth, height, color) {
 
 // Matching stamped stubs at the broker and the unique insert press.
 // The long top edge and two perforations remain visible over the lip.
-function paper(m, k) {
+export function paper(m, k) {
 	face(m, 0, 0, 0, 13.8, 1.4, 20, iron);
 	face(m, 0, 1, 0, 12.5, 1, 19, lamp(0xffecc4));
 	for (const s of [-1, 1]) face(m, s * 4.6, 1.8, 15.3, 1.6, 0.5, 1.8, dark);

@@ -2,7 +2,7 @@
 	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { onMount, untrack } from 'svelte';
-	import { PaceClock } from '$lib/game/pace';
+	import { PaceClock, webTiming } from '$lib/game/pace';
 	import { mountShellLoop } from '$lib/ui/GameShell.svelte';
 	import { alignedSpan, pixelDensity } from '$lib/factory/pixel-density';
 	import { describeTray, handoffAt, pickupSnapshot, pickupAt, reviewPickup } from '$lib/pallet/inspection';
@@ -25,6 +25,7 @@
 		positions,
 		marks,
 		readout,
+		pollEvidence,
 		review,
 		resultText,
 		runAt,
@@ -57,6 +58,8 @@
 	let progress = $state.raw<ProgressRun>();
 	let sample = $state.raw<ReturnType<ProgressRun['snapshot']>>();
 	let noReply = $state(false);
+	let slowStop = $state<number>();
+	let reviewControls = $state<HTMLDivElement>();
 
 	let yard = $state.raw(new Yard(levels[0], structuredClone(levels[0].start)));
 	const layout = $derived(yard.layout);
@@ -81,6 +84,11 @@
 		time = $state(0),
 		selected = $state(-1);
 	const selectedJob = $derived(Math.max(selected, 0));
+	const evidence = $derived(sample && !running && !noReply ? pollEvidence(sample, selectedJob) : '');
+	$effect(() => {
+		// On short phones the extra replay control can fall below the visible area.
+		if (evidence && !done) reviewControls?.scrollIntoView({ block: 'nearest' });
+	});
 	let history: (Layout | ProgressDesign)[] = [];
 	let edits = $state(0);
 	let cleared = $state<number[]>([]);
@@ -124,6 +132,7 @@
 		}
 	}
 	function load(next: Layout | ProgressDesign, at = 0) {
+		slowStop = undefined;
 		clock.reset(at);
 		running = false;
 		open = null;
@@ -190,6 +199,16 @@
 		const { at, missing } = review(progress, selectedJob, stop);
 		load(progress.design, at);
 		noReply = missing;
+	}
+	// Use the same playhead and stop on exactly the selected frame. This is
+	// a replay of the busy intake, with no new outbound requests or retries.
+	function replayIntake() {
+		if (!progress || running || done) return;
+		const at = progress.now;
+		paper = false;
+		load(progress.design, Math.max(0, at - 48));
+		slowStop = at;
+		running = true;
 	}
 	function shiftAck() {
 		if (delivery)
@@ -260,6 +279,7 @@
 		draw?.(reduced || (!!progress && !running), selected);
 	}
 	function finish() {
+		slowStop = undefined;
 		running = false;
 		open = null;
 		if (progress) progress.advanceTo(progress.duration);
@@ -293,8 +313,7 @@
 		host.style.setProperty('--art-unit', unit + 'px');
 		// Round down to a native span with an integral CSS size, including at fractional DPRs.
 		const span = (limit: number) => {
-			for (let n = limit; n > limit - 32; n--)
-				if (Math.abs(n * unit - Math.round(n * unit)) < 0.001) return n;
+			for (let n = limit; n > limit - 32; n--) if (Math.abs(n * unit - Math.round(n * unit)) < 0.001) return n;
 			return limit;
 		};
 		const w = span(Math.floor(host.clientWidth / unit));
@@ -352,13 +371,19 @@
 		const loop = mountShellLoop(
 			{
 				active: () => running,
-				pace: () => (progress ? 0.26 : 0.085),
+				pace: () => (slowStop !== undefined ? webTiming.pace : progress ? 0.26 : 0.085),
 				speed: () => speed,
 				traffic: () => undefined,
 				busy: () => true,
 				advance: (t) => {
-					if (progress) progress.advanceTo(t);
-					else yard.engine.advanceTo(t);
+					if (progress) {
+						progress.advanceTo(Math.min(slowStop ?? t, t));
+						if (slowStop !== undefined && t >= slowStop) {
+							slowStop = undefined;
+							running = false;
+							refresh();
+						}
+					} else yard.engine.advanceTo(t);
 					draw?.(reduced || (!!progress && !running), selected);
 					return progress?.now ?? yard.engine.now;
 				},
@@ -389,11 +414,8 @@
 		<h1><span>◈</span> Pallet Yard</h1>
 		<nav aria-label="Level">
 			{#each chapters as l, i}
-				<button
-					class:active={index === i}
-					aria-pressed={index === i}
-					aria-label={l.title}
-					onclick={() => enter(i)}>{cleared.includes(i) ? '✓' : i + 1}<span>{l.title}</span></button
+				<button class:active={index === i} aria-pressed={index === i} aria-label={l.title} onclick={() => enter(i)}
+					>{cleared.includes(i) ? '✓' : i + 1}<span>{l.title}</span></button
 				>{/each}
 		</nav>
 	</header>
@@ -406,12 +428,7 @@
 	</div>
 	{#if hint}<p class="hint">{brief.hint}</p>{/if}
 	<div class="field" bind:this={host}>
-		<div
-			class="world"
-			class:compact={b.compact}
-			style:width={b.w * unit + 'px'}
-			style:height={b.h * unit + 'px'}
-		>
+		<div class="world" class:compact={b.compact} style:width={b.w * unit + 'px'} style:height={b.h * unit + 'px'}>
 			<canvas
 				bind:this={canvas}
 				aria-label={progress
@@ -425,9 +442,7 @@
 					change({
 						...design,
 						interval:
-							pollIntervals[
-								(pollIntervals.findIndex((v) => v === design.interval) + 1) % pollIntervals.length
-							],
+							pollIntervals[(pollIntervals.findIndex((v) => v === design.interval) + 1) % pollIntervals.length],
 					})}
 				{@const shiftTicket = () =>
 					change({
@@ -444,6 +459,15 @@
 						onclick={act}
 					></button>
 				{/each}
+				{#if evidence && !done && progress.intake.refused.length}
+					<button
+						class="hit eject"
+						aria-label="Replay the Node.js intake"
+						title="Slow replay"
+						style={style(sites.api.x - 65, sites.api.y - 12)}
+						onclick={replayIntake}
+					></button>
+				{/if}
 				<div class="pin task ledger" style={style(sites.db.x - (b.compact ? 24 : 0), sites.db.y + 34)}>
 					<button
 						bind:this={receiptButton}
@@ -461,15 +485,16 @@
 						role="group"
 					>
 						<div>
-							<b>PostgreSQL · {sample.retained} filed</b><button
-								aria-label="Close receipts"
-								onclick={closePaper}>×</button
+							<b>PostgreSQL · {sample.retained} filed</b><button aria-label="Close receipts" onclick={closePaper}
+								>×</button
 							>
 						</div>
 						<div>
 							{#each marks as mark, i}
-								<button aria-pressed={selectedJob === i} onclick={() => (selected = i)}
-									>{mark} Job {i + 1}</button
+								<button
+									disabled={slowStop !== undefined && selectedJob !== i}
+									aria-pressed={selectedJob === i}
+									onclick={() => (selected = i)}>{mark} Job {i + 1}</button
 								>
 							{/each}
 						</div>
@@ -598,8 +623,7 @@
 								</div>
 							{:else if open === side}
 								<div class="pick">
-									{#each level.machines as m}<button onclick={() => install(side, m)}>{machines[m]}</button
-										>{/each}
+									{#each level.machines as m}<button onclick={() => install(side, m)}>{machines[m]}</button>{/each}
 									{#if kind !== 'empty'}<button onclick={() => install(side, 'empty')}>Remove</button>{/if}
 								</div>
 							{/if}
@@ -619,8 +643,7 @@
 							>{layout.track === 'none' ? '+ Link' : tracks[layout.track]}</button
 						>
 						{#if open === 'link'}<div class="pick">
-								{#each level.links as k}<button onclick={() => change({ ...layout, track: k })}
-										>{tracks[k]}</button
+								{#each level.links as k}<button onclick={() => change({ ...layout, track: k })}>{tracks[k]}</button
 									>{/each}<button onclick={() => change({ ...layout, track: 'none' })}>Cut</button>
 							</div>{/if}
 					</div>
@@ -714,6 +737,7 @@
 						class:failed={done && !!progress.issue(sample.jobs[i])}
 						class:ok={done && !progress.issue(sample.jobs[i])}
 						aria-label={'Follow ' + mark}
+						disabled={slowStop !== undefined && selectedJob !== i}
 						aria-pressed={selectedJob === i}
 						class:current={selectedJob === i}
 						onclick={() => {
@@ -771,21 +795,29 @@
 					>{resultText(progress, selectedJob)}</span
 				>
 			{:else if noReply}No more replies for {marks[selectedJob]}. Try another job or change the floor.
+			{:else if slowStop !== undefined}Slow replay · Follow {marks[selectedJob]} at Node.js until {Math.floor(
+					slowStop,
+				)} ms.
+			{:else if evidence}<span class:bad={task.latest?.refusedBy}>{evidence}</span>
 			{:else if time}{readout(sample, selectedJob)}
 			{:else if reports}The office needs proof of each step. Tap Receipts at PostgreSQL to see what survives.
 			{:else}Tap the crane to set polling, Node.js to move the ID dispenser, or Celery to wire updates.
 			{/if}
 		</div>
 		{#if !running}
-			<div class="analysis checks">
+			<div class="analysis checks" bind:this={reviewControls}>
 				<button onclick={() => watch('first')}>First check</button>
 				<button onclick={() => watch('printed')}>Print ready</button>
-				{#if done && task.failures}<button onclick={() => watch('refusal')}>Show refusal</button
-					>{:else}<button disabled={done} onclick={() => watch('reply')}>Next reply ▸</button>{/if}
+				{#if done && task.failures}<button onclick={() => watch('refusal')}>Show refusal</button>{:else}<button
+						disabled={done}
+						onclick={() => watch('reply')}>Next reply ▸</button
+					>{/if}
 				{#if done}<span
 						>{readout(sample, selectedJob)} · {task.records.length}
 						{task.records.length === 1 ? 'receipt' : 'receipts'}</span
 					>
+				{:else if evidence}
+					<button onclick={replayIntake}>Slow replay</button>
 				{:else if time}<span>Change the floor to replay to {Math.floor(time)} ms.</span>{/if}
 			</div>
 		{/if}
@@ -843,11 +875,7 @@
 					>
 				{:else}
 					<button onclick={() => load(layout, handoffAt(job))}
-						>{job.droppedAt !== undefined
-							? 'Show drop'
-							: job.order.write
-								? 'Show write'
-								: 'Show pickup'}</button
+						>{job.droppedAt !== undefined ? 'Show drop' : job.order.write ? 'Show write' : 'Show pickup'}</button
 					>
 				{/if}
 			</div>
@@ -987,6 +1015,10 @@
 		transform: translate(-50%, -50%);
 		border: 2px solid transparent;
 		background: transparent;
+	}
+	.hit.eject {
+		width: max(34px, calc(42 * var(--art-unit)));
+		height: max(34px, calc(42 * var(--art-unit)));
 	}
 	.hit.tower {
 		height: calc(174 * var(--art-unit));
@@ -1396,6 +1428,15 @@
 		}
 		.brief {
 			align-items: start;
+		}
+	}
+	@media (max-width: 450px) {
+		.checks {
+			gap: 4px;
+		}
+		.checks button {
+			padding: 5px;
+			font-size: 11px;
 		}
 	}
 	@media (max-width: 370px) {

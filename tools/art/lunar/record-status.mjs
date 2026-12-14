@@ -1,5 +1,5 @@
 // Run the study app on 5197, then node record-status.mjs. Pass --proof
-// to inspect the seven split views as PNGs on stdout before recording.
+// to inspect the split views as PNGs on stdout. --intake records the refusal comparison.
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -7,6 +7,7 @@ import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 
 const proof = process.argv.includes('--proof');
+const intake = process.argv.includes('--intake');
 const fps = 30;
 const browser = await chromium.launch();
 const page = await browser.newPage();
@@ -14,7 +15,7 @@ try {
 	await page.goto((process.env.YARD_URL ?? 'http://127.0.0.1:5197') + '/preview/pallet-yard?level=8', {
 		waitUntil: 'networkidle',
 	});
-	const lengths = await page.evaluate(async () => {
+	const lengths = await page.evaluate(async (intake) => {
 		const { assets, board } = await import('/src/lib/pallet/scene.ts');
 		const { ProgressRun, progressPlan } = await import('/src/lib/pallet/progress.ts');
 		const { progressScene, stations } = await import('/src/lib/pallet/progress-scene.ts');
@@ -41,57 +42,118 @@ try {
 		const start = Math.floor(fast.entry) - 20;
 		const wait = Math.ceil(fast.commit) + 38;
 		const caught = Math.ceil(fast.reply) + 93;
-		const shots = [
-			[
-				3,
-				start,
-				start + 120,
-				'Follow the diamond',
-				'Watch the left slot on each rack. Amber means running.',
-				'racks',
-			],
-			[
-				3,
-				1200,
-				1540,
-				'One printer, two jobs',
-				'The circle waits in RabbitMQ while Celery prints the diamond.',
-				'floor',
-			],
-			[
-				3,
-				1540,
-				wait,
-				'Which copy changes first?',
-				'Celery saves the result in PostgreSQL. Watch the diamond turn green.',
-				'racks',
-			],
-			[
-				2,
-				wait,
-				wait,
-				'Same job, two answers',
-				'The print is ready. The customer still sees the previous reply.',
-				'racks',
-			],
-			[4, wait, caught, 'Checking every 250 ms', 'The next reply brings the check mark to the customer.', 'racks'],
-			[
-				4,
-				caught,
-				Math.ceil(slow.reply) + 150,
-				'How long until the customer knows?',
-				'After printing, confirmation takes ' + fast.delay + ' ms on the left and ' + slow.delay + ' ms on the right.',
-				'compare',
-			],
-			[
-				4,
-				wait,
-				wait,
-				'Rewind   /   One diamond job',
-				'Replace keeps the latest status. Append files a receipt for each change.',
-				'history',
-			],
-		];
+		function intakeReel() {
+			const busy = replay(10);
+			busy.advanceTo(busy.duration);
+			const replies = busy.jobs[0].pollLog;
+			const i = replies.findIndex((p) => p.refusedBy === 'api');
+			const refused = replies[i],
+				next = replies[i + 1];
+			if (!refused || next.state !== 'Running' || next.at >= refused.at)
+				throw Error('Expected a late response from an earlier poll');
+			const stop = Math.ceil(refused.reply),
+				after = Math.ceil(next.reply);
+			return [
+				[
+					4,
+					stop - 48,
+					stop,
+					'Which machine gets crowded?',
+					'The same two jobs arrive. Node.js admits uploads and status checks together.',
+					'intake',
+				],
+				[
+					3,
+					stop,
+					stop,
+					'One upload waits. One poll bounces.',
+					'Node.js refused the poll sent at ' +
+						Math.ceil(refused.at) +
+						' ms. The orange upload still has a place.',
+					'customer',
+				],
+				[
+					3,
+					after,
+					after,
+					'How did Running arrive so soon?',
+					'That reply belongs to a poll sent at ' + Math.ceil(next.at) + ' ms, before the refusal.',
+					'customer',
+				],
+				[
+					5,
+					after,
+					stop + 110,
+					'Change only the polling interval',
+					'Watch the intake clear on the right. Both customers still learn when printing finishes.',
+					'intake',
+				],
+			];
+		}
+		const shots = intake
+			? intakeReel()
+			: [
+					[
+						3,
+						start,
+						start + 120,
+						'Follow the diamond',
+						'Watch the left slot on each rack. Amber means running.',
+						'racks',
+					],
+					[
+						3,
+						1200,
+						1540,
+						'One printer, two jobs',
+						'The circle waits in RabbitMQ while Celery prints the diamond.',
+						'floor',
+					],
+					[
+						3,
+						1540,
+						wait,
+						'Which copy changes first?',
+						'Celery saves the result in PostgreSQL. Watch the diamond turn green.',
+						'racks',
+					],
+					[
+						2,
+						wait,
+						wait,
+						'Same job, two answers',
+						'The print is ready. The customer still sees the previous reply.',
+						'racks',
+					],
+					[
+						4,
+						wait,
+						caught,
+						'Checking every 250 ms',
+						'The next reply brings the check mark to the customer.',
+						'racks',
+					],
+					[
+						4,
+						caught,
+						Math.ceil(slow.reply) + 150,
+						'How long until the customer knows?',
+						'After printing, confirmation takes ' +
+							fast.delay +
+							' ms on the left and ' +
+							slow.delay +
+							' ms on the right.',
+						'compare',
+					],
+					[
+						4,
+						wait,
+						wait,
+						'Rewind   /   One diamond job',
+						'Replace keeps the latest status. Append files a receipt for each change.',
+						'history',
+					],
+				];
 		const out = document.createElement('canvas');
 		out.width = 960;
 		out.height = 540;
@@ -114,7 +176,8 @@ try {
 			const render = progressScene(canvas, b, art, run);
 			return { run, canvas, render };
 		}
-		const normal = view(250),
+		const busy = view(10),
+			normal = view(250),
 			sparse = view(1200),
 			replaced = view(250),
 			appended = view(250, true);
@@ -124,8 +187,8 @@ try {
 			const db = site === 'db',
 				reader = site === 'client';
 			const scale = db || reader ? 4 : 3;
-			const dx = db ? 37 : reader ? -25 : 0;
-			const dy = db || reader ? -19 : -51;
+			const dx = db ? 37 : reader ? -25 : site === 'api' ? -24 : 0;
+			const dy = db || reader ? -19 : site === 'api' ? -35 : -51;
 			c.save();
 			c.beginPath();
 			c.rect(x + 1, 50, 478, 440);
@@ -151,7 +214,7 @@ try {
 			const [, from, to, title, note, mode] = shots[index];
 			const ms = Math.round(from + (to - from) * t);
 			const paused = from === to;
-			if (mode !== 'history') {
+			if (mode !== 'history' && !intake) {
 				normal.run.advanceTo(ms);
 				normal.render(paused, 0);
 			}
@@ -160,7 +223,22 @@ try {
 			text('0' + (index + 1), 18, 34, 21, gold);
 			text(title, 66, 34, 21, cream);
 			text((paused ? 'Paused   ' : '') + ms + ' ms', 942, 33, 16, steel, 'right');
-			if (mode === 'history') {
+			if (intake) {
+				busy.run.advanceTo(ms);
+				busy.render(paused, 0);
+				normal.run.advanceTo(ms);
+				normal.render(paused, 0);
+				if (
+					paused &&
+					(!busy.run.intake.refused.length ||
+						busy.run.intake.waiting[0]?.kind !== 'edit' ||
+						normal.run.intake.refused.length)
+				)
+					throw Error('Expected one rejected check beside a waiting upload');
+				panel(busy, 'api', 'Node.js   /   Every 10 ms', 0);
+				if (mode === 'customer') panel(busy, 'client', 'Customer', 1);
+				else panel(normal, 'api', 'Node.js   /   Every 250 ms', 1);
+			} else if (mode === 'history') {
 				for (const model of [replaced, appended]) {
 					model.run.advanceTo(ms);
 					model.render(true, 0);
@@ -184,7 +262,8 @@ try {
 				panel(sparse, 'client', 'Every 1200 ms', 1);
 			} else {
 				const j = normal.run.jobs[0];
-				if (paused && (j.status !== 'Completed' || j.latest?.state !== 'Running')) throw Error('Expected polling lag');
+				if (paused && (j.status !== 'Completed' || j.latest?.state !== 'Running'))
+					throw Error('Expected polling lag');
 				panel(normal, 'db', 'PostgreSQL', 0);
 				panel(normal, 'client', 'Customer', 1);
 			}
@@ -194,7 +273,7 @@ try {
 			return out.toDataURL().split(',')[1];
 		};
 		return shots.map((s) => s[0]);
-	});
+	}, intake);
 	const encoder = proof
 		? null
 		: spawn(
@@ -224,7 +303,7 @@ try {
 					'yuv420p',
 					'-movflags',
 					'+faststart',
-					resolve(import.meta.dirname, '../../../docs/game/recordings/status.mp4'),
+					resolve(import.meta.dirname, '../../../docs/game/recordings', intake ? 'intake.mp4' : 'status.mp4'),
 				],
 				{ stdio: ['pipe', 'ignore', 'inherit'] },
 			);

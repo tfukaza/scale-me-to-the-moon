@@ -1,4 +1,12 @@
-import { ProgressRun, progressPlan, type ProgressPlan, type ProgressJob, type ProgressDesign } from './progress';
+import {
+	apiWaitLimit,
+	spillDuration,
+	ProgressRun,
+	progressPlan,
+	type ProgressPlan,
+	type ProgressJob,
+	type ProgressDesign,
+} from './progress';
 
 export const shop = {
 	title: 'The claim ticket',
@@ -43,6 +51,29 @@ export function readout(sample: ReturnType<ProgressRun['snapshot']>, i: number) 
 		display(reply?.state) +
 		(reply ? ' at ' + ms(reply.reply) : '')
 	);
+}
+// Match replies in delivery order. An older successful check can arrive
+// immediately after a 503 because it was already on its way back.
+export function pollEvidence(sample: ReturnType<ProgressRun['snapshot']>, i: number) {
+	const job = sample.jobs[i],
+		latest = job.latest;
+	if (!latest || sample.now - latest.reply >= spillDuration) return '';
+	const client = marks[i] + ' Client ' + display(latest.state) + ' · ';
+	if (latest.refusedBy === 'api')
+		return (
+			client +
+			'Node.js refused the poll sent at ' +
+			ms(latest.at) +
+			'. The wait would exceed ' +
+			ms(apiWaitLimit) +
+			'.'
+		);
+	if (latest.refusedBy === 'db') return client + 'PostgreSQL refused the status lookup.';
+	const previous = job.pollLog.at(-2);
+	if (previous?.refusedBy && previous.at > latest.at) {
+		return client + 'Poll sent at ' + ms(latest.at) + ', before the refused poll at ' + ms(previous.at) + '.';
+	}
+	return '';
 }
 export function reason(run: ProgressRun, j: ProgressJob) {
 	if (j.unknown) return '404 · The client checked before PostgreSQL had a card.';
@@ -98,7 +129,10 @@ export function review(run: ProgressRun, i: number, stop: Stop) {
 	if (stop === 'refusal') at = job.pollLog.find((p) => p.state === '503')?.reply ?? job.final;
 	if (stop === 'reply') at = job.pollLog.find((p) => p.reply > now)?.reply;
 	// advanceTo stops before an event at exactly its argument.
-	return { at: at === undefined ? now : Math.min(run.duration, Math.floor(at) + 1), missing: at === undefined };
+	return {
+		at: at === undefined ? now : Math.min(run.duration, Math.floor(at) + 1),
+		missing: at === undefined,
+	};
 }
 export function runAt(design: ProgressDesign, at: number, plan: ProgressPlan = progressPlan) {
 	const run = new ProgressRun(plan, design);
