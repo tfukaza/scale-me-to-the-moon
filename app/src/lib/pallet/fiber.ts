@@ -1,0 +1,87 @@
+import { drawCable, cableJackFacing, jackSprite, jackOrigin, cableSheet } from '../factory/ethernet-jack';
+import type { Point } from '../game/polyline';
+import { messageHopMs } from '../game/traffic';
+import { raisedCable } from '../factory/floor-cable';
+import { project, unproject, rimPoint, floorAspectRatio } from '../factory/isometric';
+import { machineRadius, type RimPort } from '../factory/topology';
+import type { Board } from './scene';
+// The exercise has fixed sockets. Route in deck space, then project like the campaign floor.
+export function wiring(b: Board) {
+	function port(x: number, y: number, side: RimPort['side'], offset = 0) {
+		return rimPoint(unproject({ x, y: y - 16 }), machineRadius, { side, offset });
+	}
+	function run(a: Point, z: Point, axis: 'x' | 'y') {
+		const mid = (a[axis] + z[axis]) / 2;
+		return [a, { ...a, [axis]: mid }, { ...z, [axis]: mid }, z].map(project);
+	}
+	const {
+		gate: g,
+		dock: d,
+		store: p,
+		mid: m,
+		rows: [top, bottom],
+	} = b;
+	const start = port(d, m, 'right'),
+		end = port(g, m, 'bottom');
+	const inlet = [start, { x: end.x, y: start.y }, end].map(project);
+	const lines = [
+		run(port(g, m, 'top'), port(p, top, 'bottom'), 'y'),
+		run(port(g, m, 'right'), port(p, bottom, 'left'), 'x'),
+	];
+	// Leave room for the copy/purge cable even on a portrait deck.
+	const a = project(port(p, top, 'right', 24)),
+		z = project(port(p, bottom, 'top', -24));
+	const reach = (z.y - a.y) / (2 * floorAspectRatio);
+	const turns = Math.max(1, Math.ceil((reach + 32) / (Math.max(1, b.w - a.x - 12) + 32)));
+	const bridge = [a];
+	const swing = (reach - 32 * (turns - 1)) / turns;
+	for (let i = 1; i <= 2 * turns; i++) {
+		const x = i === 2 * turns ? z.x : a.x + (i % 2 ? swing : -32);
+		const last = bridge[bridge.length - 1];
+		bridge.push({ x, y: last.y + Math.abs(x - last.x) * floorAspectRatio });
+	}
+	return { inlet, lines, bridge };
+}
+type Pen = CanvasRenderingContext2D;
+/** The geometry only determines where to draw the optical core. */
+export function fiber(c: Pen, images: Record<string, HTMLImageElement>, jacket: string, path: readonly Point[]) {
+	const { mounts: points, pts: curve } = raisedCable(path);
+	const samples: Point[] = [];
+	for (let i = 1; i < curve.length; i++) {
+		const a = curve[i - 1],
+			b = curve[i],
+			span = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y));
+		for (let j = 0; j < span; j++)
+			samples.push({
+				x: Math.round(a.x + ((b.x - a.x) * j) / span),
+				y: Math.round(a.y + ((b.y - a.y) * j) / span),
+			});
+	}
+	function plug(end: boolean) {
+		const p = points[end ? points.length - 1 : 0];
+		c.drawImage(images[jackSprite(cableJackFacing(points, end), false)], p.x - jackOrigin.x, p.y - jackOrigin.y);
+	}
+	return {
+		install() {
+			drawCable(c, images[cableSheet], points, jacket);
+			plug(false);
+			plug(true);
+		},
+		pulse(ctx: Pen, elapsed: number, reply = false, color = reply ? '#7ecbff' : '#6bffd5') {
+			if (elapsed < 0 || elapsed > messageHopMs + 6) return;
+			const front = Math.min(samples.length - 1, Math.round((elapsed / messageHopMs) * samples.length));
+			const alpha = elapsed > messageHopMs ? 1 - (elapsed - messageHopMs) / 6 : 1;
+			for (let i = Math.min(front, 24); i >= 0; i--) {
+				const p = samples[reply ? samples.length - 1 - front + i : front - i];
+				ctx.fillStyle = color;
+				ctx.globalAlpha = (1 - i / 25) * alpha;
+				ctx.fillRect(p.x - 2, p.y - 2, 5, 5);
+				if (i < 7) {
+					ctx.fillStyle = '#fffce6';
+					ctx.fillRect(p.x - 1, p.y - 1, 3, 3);
+				}
+			}
+			ctx.globalAlpha = 1;
+		},
+	};
+}

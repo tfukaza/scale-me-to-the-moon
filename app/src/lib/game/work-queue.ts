@@ -3,13 +3,17 @@ export type Discipline = 'fifo' | 'strict' | 'weighted';
 export type Ordering = 'parallel' | 'keyed' | 'serial';
 export interface DispatchPolicy {
 	discipline: Discipline;
+	/** For contested weighted turns only. True picks the preferred class. */
+	turns?: readonly boolean[];
 	preferred: string;
 	ordering: Ordering;
 }
 export const fifo: DispatchPolicy = { discipline: 'fifo', preferred: '', ordering: 'parallel' };
 
+const defaultTurns = [true, true, false];
 export class WorkDispatcher {
 	private contested = 0;
+	lastTurn = -1;
 	private readonly pendingKeys = new Set<string | number>();
 
 	take<T>(
@@ -21,6 +25,7 @@ export class WorkDispatcher {
 	): T | undefined {
 		let preferred: T | undefined;
 		let other: T | undefined;
+		this.lastTurn = -1;
 		this.pendingKeys.clear();
 		for (const job of jobs) {
 			if (policy.ordering === 'keyed' && pendingKey) {
@@ -38,8 +43,10 @@ export class WorkDispatcher {
 		}
 		if (preferred === undefined || other === undefined) return preferred ?? other;
 		if (policy.discipline === 'strict') return preferred;
-		const next = this.contested === 2 ? other : preferred;
-		this.contested = (this.contested + 1) % 3;
+		const sequence = policy.turns?.length ? policy.turns : defaultTurns;
+		this.lastTurn = this.contested % sequence.length;
+		const next = sequence[this.lastTurn] ? preferred : other;
+		this.contested = (this.lastTurn + 1) % sequence.length;
 		return next;
 	}
 }

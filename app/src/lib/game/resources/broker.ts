@@ -40,6 +40,8 @@ export class BrokerQueue<J extends Delivery> {
 	/** The rules may be replaced while the queue runs: the next handout follows the new ones. */
 	constructor(public rules: BrokerRules) {}
 
+	get lastTurn() { return this.dispatcher.lastTurn; }
+
 	/** How many deliveries wait, counting those waiting out a retry delay. */
 	get depth() {
 		let depth = 0;
