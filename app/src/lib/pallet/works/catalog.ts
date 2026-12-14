@@ -5,6 +5,10 @@ import { records } from './records';
 import { line } from './line';
 import { menuChapters } from '../../campaign/chapters';
 import { path } from './path';
+import { kitPath } from './kit-path';
+import { kitLine } from './kit-line';
+import { kitRecords } from './kit-records';
+import { kitStamps } from './kit-stamps';
 import type { OrderCard, Line, Receipt } from './types';
 
 export interface Shift {
@@ -13,6 +17,7 @@ export interface Shift {
 	chapter: string;
 	key: string;
 	total: number;
+	level?: number;
 	bonus?: boolean;
 	measure(pins: readonly number[], seed?: number): Receipt;
 }
@@ -49,8 +54,8 @@ export const shifts: Shift[] = syllabus.flatMap((c) =>
 		return [base];
 	}),
 );
-export const urlFor = ({ card, bonus }: Shift) =>
-	'?chapter=' + card.id + '&goal=' + card.goal + (bonus ? '&extra=1' : '');
+export const urlFor = ({ card, bonus, level }: Shift) =>
+	'?chapter=' + card.id + '&goal=' + card.goal + (bonus ? '&extra=1' : '') + (level ? '&mode=kits' : '');
 
 export const experiments: Shift[] = [...register(kits), ...register(joins), ...register(blueprints)].map(
 	({ extra, ...data }) => {
@@ -61,3 +66,21 @@ export const experiments: Shift[] = [...register(kits), ...register(joins), ...r
 	},
 );
 export const playable = [...shifts, ...experiments];
+
+// The course has its own practice memory. Compare either version of a goal
+// without replacing the other one's design or touching campaign progress.
+const workshop = [...register(kitPath), ...register(kitRecords), ...register(kitLine), ...register(kitStamps)];
+const newGrad = syllabus.filter((c) => c.tier === 'New Grad');
+export const kitShifts: Shift[] = shifts
+	.filter((s) => s.rank === 'New Grad')
+	.map((s) => {
+		const entry = workshop.find((e) => e.card.id === s.card.id && e.card.goal === s.card.goal);
+		if (!entry) throw new Error('Missing kit board ' + s.key);
+		return {
+			...s,
+			card: entry.card,
+			measure: entry.measure,
+			key: 'kits/' + s.key,
+			level: newGrad.findIndex((c) => c.id === s.card.id) + 1,
+		};
+	});

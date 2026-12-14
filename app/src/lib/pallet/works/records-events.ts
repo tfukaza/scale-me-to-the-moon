@@ -1,3 +1,4 @@
+import { inspectOrder, piece } from '../../game/resources/order';
 import { fill, lookup } from '../../game/resources/cache';
 import { messageHopMs } from '../../game/traffic';
 import { LockReservations } from '../../game/resources/locks';
@@ -11,16 +12,18 @@ export interface Inserts {
 	existing: number;
 	gap: number;
 	unit: number;
+	kit?: { part: number; group?: number; atSave?: boolean; deadline: number };
 }
 
 /** The acknowledgement callback sees exactly the rows visible at that simulated instant. */
 export function insertRows(t: Trial, w: Wiring, input: Inserts) {
-	type Row = { id: number; group: number };
+	const kit = input.kit;
+	type Row = { id: number; group: number; part: number };
 	const storage = new RowStore<Row>(
 		{ id: 'id', group: 'id', buckets: 1, order: [] },
 		w.index ? { id: 'id', group: 'group', buckets: 1, order: [{ field: 'id', descending: true }] } : undefined,
 	);
-	for (let id = 0; id < input.existing; id++) storage.seed({ id, group: id % 10 });
+	for (let id = 0; id < input.existing; id++) storage.seed({ id, group: id % 10, part: kit?.part ?? 0 });
 	for (let k = 0; k < input.total; k++) {
 		const id = k + input.existing;
 		const at = k * input.gap;
@@ -28,7 +31,7 @@ export function insertRows(t: Trial, w: Wiring, input: Inserts) {
 			t.mark(at, 1, 'work', id, 'New row ' + id + ' · group 0', 0);
 			let secondary = false;
 			storage.write(
-				{ id, group: 0 },
+				{ id, group: 0, part: kit?.part ?? 0 },
 				w.secondary === 'later',
 				(_, units, finish) => {
 					const cost = input.unit * units;
@@ -45,25 +48,57 @@ export function insertRows(t: Trial, w: Wiring, input: Inserts) {
 					secondary = true;
 					t.at(start + cost, () => {
 						finish();
-						if (storage.secondary?.get(id)) {
+						const row = storage.secondary?.get(id);
+						if (row && kit?.group !== undefined) {
+							const wanted = [piece(kit.part, id), piece(kit.group, id)];
+							const actual = [piece(row.part, row.id), piece(kit.group, row.id, 1, 'secondary')];
+							const result = inspectOrder(wanted, actual);
+							t.count('indexed', Number(result.slip.complete));
+							const entry = t.mark(
+								t.now,
+								2,
+								'copy',
+								id,
+								'Code ' + id + ' listed at ' + (t.now - at) + ' ms · family fins ready',
+							);
+							Object.assign(entry, result);
+						} else if (row) {
 							t.count('indexed');
 							t.mark(t.now, 2, 'copy', id, 'Group 0 now contains key ' + id);
 						}
 					});
 				},
 				() => {
-					const direct = storage.primary.get(id)?.id === id;
-					const listed =
-						storage.secondary?.read({
-							field: 'group',
-							value: 0,
-							order: [{ field: 'id', descending: true }],
-							limit: 1,
-						}).found[0]?.id === id;
+					const row = storage.primary.get(id);
+					const direct = row?.id === id;
+					const entry = storage.secondary?.read({
+						field: 'group',
+						value: 0,
+						order: [{ field: 'id', descending: true }],
+						limit: 1,
+					}).found[0];
+					const listed = entry?.id === id;
 					const elapsed = t.now - at;
+					t.max('ack', elapsed);
+					if (kit) {
+						const wanted = [piece(kit.part, id)];
+						const actual = row ? [piece(row.part, row.id)] : [];
+						const found = inspectOrder(wanted, actual);
+						t.count('direct', Number(found.slip.complete));
+						if (kit.group !== undefined && kit.atSave) {
+							wanted.push(piece(kit.group, id));
+							if (entry?.id === id) actual.push(piece(kit.group, entry.id, 1, 'secondary'));
+						}
+						const order = inspectOrder(wanted, actual, elapsed, kit.deadline);
+						t.count('listed', Number(kit.atSave ? order.slip.complete : listed));
+						const label = kit.group !== undefined ? 'Code ' + id : 'Blueprint ' + id;
+						const status = w.index ? (listed ? ' · listed' : ' · list pending') : ' · key only';
+						const receipt = t.mark(t.now, 0, 'reply', id, label + ' · ' + elapsed + ' ms' + status, 2);
+						Object.assign(receipt, order);
+						return;
+					}
 					t.count('direct', Number(direct));
 					t.count('listed', Number(listed));
-					t.max('ack', elapsed);
 					t.mark(
 						t.now,
 						0,

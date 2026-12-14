@@ -6,8 +6,11 @@ import { messageHopMs as hop } from '../traffic';
 import { fill, lookup } from './cache';
 import { RowStore } from './rows';
 import type { Mark } from '../packet-mark';
+import type { Supply } from './packing-slip';
 
 export interface Demand {
+	/** A compact payload. The stamp is on the address label, even for an empty tray. */
+	parcel?: { initial: number; load?: number; stamp: number };
 	at: number;
 	key: number;
 	put?: number;
@@ -28,6 +31,10 @@ export interface PathLoad {
 	edge?: number;
 }
 export interface Route {
+	echoLoaded?: boolean;
+	echoEmpty?: boolean;
+	writeToB?: number;
+	readToB?: number;
 	inlet: boolean;
 	db: boolean;
 	replies: boolean;
@@ -79,16 +86,26 @@ export const stockRoute: Route = {
 };
 
 type Event = { fire: () => void };
-type RecordItem = { code: string; version: number };
+type RecordItem = { code: string; version: number; key: number; contents: number };
 const table = () => new RowStore<RecordItem>({ id: 'code', group: 'code', order: [], buckets: 1 });
 const cpu = (n: number): Processor => ({ free: 0, lanes: Array(n).fill(0) });
 const ms = (n: number) => Math.round(n * 100) / 100;
-type Reading = { demand: Demand; at: number; version: number };
+type Reading = {
+	demand: Demand;
+	at: number;
+	version: number;
+	row?: RecordItem;
+	via: Supply;
+	origin: number;
+	mark: Mark;
+	echoed: boolean;
+};
 /** One reservation path for keyed reads and writes. Processor slots and connection
  * grants reserve time. Only the event at the end of service may mutate storage. */
 export class PacketLine {
 	readonly marks: Mark[] = [];
 	readonly received: Reading[] = [];
+	readonly blocked = new Map<Demand, Mark>();
 	readonly confirmed: Demand[] = [];
 	readonly remote = new Set<Demand>();
 	readonly stats = {
@@ -110,7 +127,7 @@ export class PacketLine {
 	private readonly processors: Processor[];
 	private readonly stores = [table(), table()];
 	private readonly pools: ConnectionPool[];
-	private readonly copies = new Map<string, { version: number; expires: number }>();
+	private readonly copies = new Map<string, RecordItem & { expires: number }>();
 	private readonly engine: Engine<Event>;
 	private readonly adapter = cpu(1);
 	private readonly pending = [0, 0];
@@ -127,8 +144,8 @@ export class PacketLine {
 		this.ready = Array.from({ length: plan.apps }, (_, i) => i).filter((i) => i !== load.down);
 		for (const d of load.requests) {
 			const code = this.code(d.key, 1);
-			const row = { code, version: 1 };
-			this.stores[this.owner(d.key)].seed(row);
+			const row = { code, version: 1, key: d.key, contents: d.parcel?.initial ?? 0 };
+			this.stores[this.owner(d, true)].seed(row);
 			if (plan.copy) this.stores[1].seed(row);
 			this.at(d.at, () => this.send(d));
 		}
@@ -163,8 +180,11 @@ export class PacketLine {
 		this.marks.push(mark);
 		return mark;
 	}
-	private owner(key: number) {
-		return key % this.plan.shards;
+	private owner(d: Demand, writing: boolean) {
+		const filter = writing ? this.plan.writeToB : this.plan.readToB;
+		if (filter !== undefined && d.parcel && this.plan.shards > 1)
+			return Number(!!(filter & (1 << d.parcel.stamp)));
+		return d.key % this.plan.shards;
 	}
 	private code(key: number, edition: number) {
 		return key + '/' + (this.plan.versioned ? edition : 0);
@@ -191,7 +211,10 @@ export class PacketLine {
 		);
 		if (!p.inlet || !this.ready.length) {
 			this.stats.unavailable++;
-			this.mark(0, 'drop', d.key, p.inlet ? 'No healthy app can take this pallet.' : 'No outbound fiber.');
+			this.blocked.set(
+				d,
+				this.mark(0, 'drop', d.key, p.inlet ? 'No healthy app can take this pallet.' : 'No outbound fiber.'),
+			);
 			return;
 		}
 		const i = this.ready[this.turn++ % this.ready.length];
@@ -229,6 +252,13 @@ export class PacketLine {
 		);
 		this.at(slot.end, () => {
 			this.pending[i]--;
+			if (d.put ? p.echoLoaded : p.echoEmpty) {
+				const row = d.put
+					? { code: this.code(d.key, d.put), key: d.key, version: d.put, contents: d.parcel?.load ?? 0 }
+					: undefined;
+				this.returnTo(d, pad, pad, row, 'primary', true);
+				return;
+			}
 			if (!d.put && !d.editor && p.cache) this.at(this.now + hop, () => this.probe(d, pad));
 			else this.route(d, pad);
 		});
@@ -253,7 +283,7 @@ export class PacketLine {
 				this.now + hop,
 				saved.version,
 			).shelf = this.edgeStock();
-			this.returnTo(d, pad, edge, saved.version);
+			this.returnTo(d, pad, edge, saved, 'cache');
 		} else {
 			this.mark(edge, 'read', d.key, 'Miss. Fetch from the owner.', pad).shelf = this.edgeStock();
 			this.route(d, pad, edge);
@@ -262,15 +292,18 @@ export class PacketLine {
 	private route(d: Demand, pad: number, source = pad) {
 		const p = this.plan;
 		if (!p.db && !p.embedded) {
-			this.mark(pad, 'drop', d.key, 'The app has no store.');
+			this.blocked.set(d, this.mark(pad, 'drop', d.key, 'The app has no store.'));
 			return;
 		}
 		const useCopy = !d.put && (d.editor ? p.editorCopy : p.publicCopy);
 		if (useCopy && !p.copy) {
-			this.mark(this.diskPad(1), 'drop', d.key, 'No replication feed has supplied this shelf.', source);
+			this.blocked.set(
+				d,
+				this.mark(this.diskPad(1), 'drop', d.key, 'No replication feed has supplied this shelf.', source),
+			);
 			return;
 		}
-		const disk = useCopy ? 1 : this.writer || this.owner(d.key);
+		const disk = useCopy ? 1 : this.writer || this.owner(d, d.put !== undefined);
 		this.at(this.now + (p.embedded ? 0 : hop), () => this.query(d, pad, source, disk));
 	}
 	private disconnected() {
@@ -342,13 +375,15 @@ export class PacketLine {
 				this.mark(target, 'drop', d.key, 'The writer failed during service.');
 				return;
 			}
-			if (d.put) this.write(d, pad, disk, { code, version: d.put });
+			if (d.put) this.write(d, pad, disk, { code, version: d.put, key: d.key, contents: d.parcel?.load ?? 0 });
 			else {
 				this.stats.fetches++;
-				const version = this.stores[disk].primary.get(code)?.version ?? 0;
+				const row = this.stores[disk].primary.get(code);
+				const version = row?.version ?? 0;
+				const via = disk ? 'secondary' : 'primary';
 				if (source !== pad)
 					this.at(this.now + hop, () => {
-						if (version) fill(this.copies, code, { version, expires: this.now + p.ttl }, this.now, p.cache);
+						if (row) fill(this.copies, code, { ...row, expires: this.now + p.ttl }, this.now, p.cache);
 						this.mark(
 							source,
 							'copy',
@@ -358,9 +393,9 @@ export class PacketLine {
 							undefined,
 							version,
 						).shelf = this.edgeStock();
-						this.returnTo(d, pad, source, version);
+						this.returnTo(d, pad, source, row, via);
 					});
-				else this.returnTo(d, pad, target, version);
+				else this.returnTo(d, pad, target, row, via);
 			}
 		});
 	}
@@ -377,7 +412,7 @@ export class PacketLine {
 				purge.purge = true;
 				purge.shelf = this.edgeStock();
 			});
-		if (!p.copy || disk || !p.sync) this.returnTo(d, pad, target, row.version);
+		if (!p.copy || disk || !p.sync) this.returnTo(d, pad, target, row, disk ? 'secondary' : 'primary');
 		if (p.copy && !disk) {
 			const lost = this.disconnected();
 			this.at(t + hop + (this.load.lag ?? 80), () => {
@@ -402,26 +437,43 @@ export class PacketLine {
 					undefined,
 					row.version,
 				);
-				if (p.sync) this.returnTo(d, pad, target, row.version);
+				if (p.sync) this.returnTo(d, pad, target, row, 'primary');
 			});
 		}
 	}
-	private returnTo(d: Demand, pad: number, source: number, version: number) {
+	private returnTo(
+		d: Demand,
+		pad: number,
+		source: number,
+		row: RecordItem | undefined,
+		via: Supply,
+		echoed = false,
+	) {
+		const version = row?.version ?? 0;
 		this.at(this.now + (pad === source ? 0 : hop), () => {
-			this.mark(pad, 'reply', d.key, version ? 'Return edition ' + version + '.' : 'Record missing.', source);
+			this.mark(
+				pad,
+				'reply',
+				d.key,
+				echoed
+					? 'Echo the incoming pallet without touching storage.'
+					: version
+						? 'Return edition ' + version + '.'
+						: 'Record missing.',
+				source,
+			);
 			if (!this.plan.replies) {
-				this.mark(pad, 'drop', d.key, 'Return fiber blocked.');
+				this.blocked.set(d, this.mark(pad, 'drop', d.key, 'Return fiber blocked.'));
 				return;
 			}
 			this.at(this.now + hop, () => {
-				if (d.put) {
+				if (d.put && !echoed) {
 					this.confirmed.push(d);
 					if (this.remote.has(d)) this.stats.synced++;
 					else if (source === 2 && this.failed(0)) this.stats.lost++;
 				}
-				this.received.push({ demand: d, at: this.now, version });
 				const wrong = d.expect !== undefined && version !== d.expect;
-				this.mark(
+				const mark = this.mark(
 					0,
 					wrong ? 'drop' : 'reply',
 					d.key,
@@ -433,6 +485,16 @@ export class PacketLine {
 					undefined,
 					version,
 				);
+				this.received.push({
+					demand: d,
+					at: this.now,
+					version,
+					row,
+					via,
+					origin: via === 'cache' ? this.load.edge! : this.diskPad(via === 'secondary' ? 1 : 0),
+					mark,
+					echoed,
+				});
 			});
 		});
 	}

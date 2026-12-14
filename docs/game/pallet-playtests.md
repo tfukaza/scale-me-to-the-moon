@@ -317,3 +317,13 @@ node record-yard.mjs --editor
 node record-yard.mjs --dispatch
 node record-yard.mjs --receipts
 ```
+
+## New Grad kits · 14 December · mechanism pass
+
+The [19-level review](new-grad-kits.md) and [36 measured comparisons](new-grad-kit-results.md) are the starting point for the next session. Open [New Grad kits](http://127.0.0.1:5197/preview/pallet-works?mode=kits) on the study server. Earlier Pallet Works, the original eight Yard studies, the construction comparison and the campaign remain separate. Animation work is paused.
+
+**Question.** Does the same physical inspection support an honest failure and an explainable fix in every introductory chapter? Test the first wrong tray, the changed workload and the outcome of keeping the old design. A receipt on a save, a row before assembly and the final delivery can differ.
+
+**Evidence.** Separate agents played the course, reviewed teaching and tried to win with flawed designs. The final browser exercise used isolated Chromium contexts on desktop and touch. It clicked through every starter and solution and tested all 15 compatible carryovers. An exhaustive simulator sweep covered 19,181 settings combinations across the 36 goals. Reference measurements for the earlier 88 goals were unchanged. Replaying the interrupted pair also caught two orders at the same final time competing for focus. Stepping now restores the correct contents for each event.
+
+**Remaining question.** Guestbook is still the least convincing test of whether a part teaches something. A second host trying to clone the same overnight kit could expose which storage is actually shared. Keep the first single-host promise available for comparison. Prioritize testing that difference or a blind transfer before adding additional controls. Preserve the scope of the New Grad study.

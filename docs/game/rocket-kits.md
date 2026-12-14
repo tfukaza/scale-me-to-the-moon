@@ -1,5 +1,7 @@
 # Rocket kits • seeing the contents of a request
 
+[Play the 19 New Grad kit levels](http://127.0.0.1:5197/preview/pallet-works?mode=kits) · [Level review](new-grad-kits.md) · [36 measured goals](new-grad-kit-results.md)
+
 [Play from the start](http://127.0.0.1:5197/preview/pallet-works?chapter=rocket-kits&goal=1) · [Launch window](http://127.0.0.1:5197/preview/pallet-works?chapter=rocket-kits&goal=2) · [Twin engines](http://127.0.0.1:5197/preview/pallet-works?chapter=rocket-kits&goal=3) · [The spare nozzle](http://127.0.0.1:5197/preview/pallet-works?chapter=rocket-kits&goal=3&extra=1) · [Watch 50 seconds](recordings/kits.mp4)
 
 ## A blueprint can contain another record

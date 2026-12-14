@@ -3,7 +3,7 @@ import { BrokerQueue, type Delivery } from '../../game/resources/broker';
 import { WorkerSlots } from '../../game/resources/workers';
 import { Continuations, groupKey } from '../../game/resources/workflow';
 import type { Mark } from './types';
-import type { Batch, StationPlan, Tape, Work } from './line-core';
+import { workClass, type Batch, type StationPlan, type Tape, type Work } from './line-core';
 import { Effects } from './line-effects';
 
 interface Parcel extends Delivery {
@@ -81,7 +81,7 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 			1,
 			'wait',
 			job.work.key,
-			job.kind + ' #' + job.work.key + ' · ' + q.depth + ' waiting',
+			job.work.kind + ' #' + job.work.key + ' · ' + q.depth + ' waiting',
 			0,
 			batch.duration,
 		);
@@ -109,7 +109,7 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 				effects.send(w, at, pad);
 				break;
 			case 'produce':
-				effects.output(w, at, pad);
+				effects.output(w, at, pad, schedule);
 				break;
 			case 'credit': {
 				const failure = effects.credit(w, at, pad, job.attempts);
@@ -146,14 +146,18 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 			(job, slot, source) => {
 				const w = job.work;
 				const pad = Number(slot.node);
+				const service =
+					w.operation === 'produce' && batch.msPerPiece && w.box
+						? batch.msPerPiece * w.box.payload.length
+						: w.work;
 				if (job.queued) job.queued.until = job.queued.at < at ? at : undefined;
-				const label = job.kind + ' #' + w.key;
+				const label = w.kind + ' #' + w.key;
 				const turn = source.lastTurn < 0 ? '' : ' · Turn ' + (source.lastTurn + 1);
 				const info = w.credit ? ' · Try ' + job.attempts : ' · Wait ' + (at - job.eligible) + ' ms';
-				tape.record(at, pad, 'work', w.key, label + turn + info, 1, at + w.work);
+				tape.record(at, pad, 'work', w.key, label + turn + info, 1, at + service);
 				if (plan.confirm === 'handoff') tape.record(at, 1, 'reply', w.key, 'ACK before write #' + w.key, pad);
-				schedule(at + w.work, pump);
-				return w.work;
+				schedule(at + service, pump);
+				return service;
 			},
 		);
 	}
@@ -165,7 +169,7 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 		const job: Parcel = {
 			id: i + 1,
 			key: groupKey(plan.group, w.key, i + 1, 0),
-			kind: w.kind,
+			kind: workClass(w),
 			work: w,
 			attempts: 0,
 			state: 'waiting',
@@ -181,7 +185,7 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 				undefined,
 				w.credit.offlineUntil,
 			);
-		if ((batch.signals || plan.chain) && w.operation === 'ship') {
+		if (((batch.signals && plan.fields.length) || plan.chain) && w.operation === 'ship') {
 			next.hold(w.key, job);
 			held.set(w.key, job);
 			tape.record(w.at, 0, 'wait', w.key, 'Hold shipment #' + w.key);
@@ -198,16 +202,23 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 			tape.record(at, 0, 'read', signal.key, signal.field + ' arrived · #' + signal.key),
 		);
 		schedule(signal.at + (plan.durable ? 50 : 0), (at) => {
-			if (effects.remember(signal.key, signal.field, at)) release(signal.key, at, true);
+			if (effects.remember(signal.key, signal.field, at, signal.item)) release(signal.key, at, true);
 		});
 	}
 	if (batch.restart !== undefined)
 		schedule(batch.restart, (at) => {
-			effects.confirmations.restart();
+			effects.restart();
 			tape.record(at, 0, 'off', 0, plan.durable ? 'Restart · Saved rows survive' : 'Restart · RAM cleared');
 		});
 	// Include a completion exactly on the last allowed millisecond.
 	engine.advanceTo(batch.duration + 1);
-	const priority = batch.work.filter((w) => w.kind === batch.priority).length;
+	for (const job of held.values()) effects.pending(job.work);
+	for (const slot of workers.slots) {
+		const work = slot.job?.work;
+		if (work?.box && work.operation === 'produce' && slot.due > batch.duration) {
+			effects.unfinished(work, Number(slot.node), slot.due - batch.duration);
+		}
+	}
+	const priority = batch.work.filter((w) => workClass(w) === batch.priority).length;
 	if (priority) tape.count('quickRate', Math.round((1000 * (tape.values.priority ?? 0)) / priority) / 10);
 }

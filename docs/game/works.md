@@ -1,5 +1,7 @@
 # Pallet Works
 
+[Play the 19 New Grad kit levels](http://127.0.0.1:5197/preview/pallet-works?mode=kits) · [Level review](new-grad-kits.md) · [36 measured goals](new-grad-kit-results.md)
+
 [Play all 44 chapters](http://127.0.0.1:5197/preview/pallet-works) · [Watch 27 seconds of playback](recordings/works.mp4) · [Compare all 88 goals](works-results.md) · [Original and new versions side by side](construction-coverage.md)
 
 **Keep one physical vocabulary, with a few different kinds of machine behind it.** A customer carries a tray, a copy fills a shelf, a queue holds real work and a receipt ties a decision to its consequence. The same gestures transferred to all 19 New Grad chapters (36 goals) and 25 Junior chapters (52 goals) in the study menu. The original campaign, hidden exercises, saves and advanced ranks stay separate.

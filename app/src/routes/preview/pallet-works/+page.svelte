@@ -8,7 +8,8 @@
 	import { alignedSpan, pixelDensity } from '$lib/factory/pixel-density';
 	import {
 		extras,
-		playable as shifts,
+		playable,
+		kitShifts,
 		experiments,
 		syllabus,
 		urlFor,
@@ -18,6 +19,7 @@
 	import { frames as pieces } from '$lib/pallet/works/parts.json';
 	import { examine, geometry, worksArt, printFloor } from '$lib/pallet/works/floor';
 	import type { Receipt } from '$lib/pallet/works/types';
+	import { names } from '$lib/pallet/works/packages';
 	import parts from '$lib/pallet/works/switchbank.json';
 	const memory = new Map<string, readonly number[]>();
 	const clock = new PaceClock();
@@ -26,6 +28,9 @@
 	let caseView = $state<HTMLCanvasElement>();
 	let magnify = $state(false);
 	let saved = $state(false);
+	let sheet = $state(0);
+	let inside = $state(false);
+	let carry = $state('');
 	let unit = $state(1);
 	let split = $state(false);
 	const width = $derived(alignedSpan(split ? 160 : 316, unit)),
@@ -65,10 +70,14 @@
 	let floor = $state(geometry(1024, 800, 1, 3));
 	let art = $state.raw<Awaited<ReturnType<typeof worksArt>>>();
 	let render = $state.raw<ReturnType<typeof printFloor>>();
-	let play = $state.raw(new Playback(shifts[0], shifts[0].card.start));
+	let play = $state.raw(new Playback(playable[0], playable[0].card.start));
 	let shift = $derived(play.shift),
 		card = $derived(shift.card),
 		receipt = $derived(play.receipt);
+	const shifts = $derived(shift.level ? kitShifts : playable);
+	const other = $derived(
+		(shift.level ? playable : kitShifts).find((s) => s.card.id === card.id && s.card.goal === card.goal),
+	);
 	let running = $state(false),
 		time = $state(0),
 		speed = $state(1),
@@ -103,9 +112,34 @@
 	const compared = $derived(comparison(receipt, previous));
 	const check = $derived(compared.check);
 	const prior = $derived(compared.before);
-	const replies = $derived(receipt.marks.flatMap((m, i) => (m.slip ? [i] : [])));
-	const displayed = $derived(replies.findLast((i) => i <= at));
+	const replies = $derived(play.boxes);
+	// More than one held order can be reported at the exact closing time.
+	// An explicit step at that time must take precedence over the summary.
+	let stepped = $state(false);
+	const showingMiss = $derived(end && !stepped && play.resultBox >= 0);
+	const displayed = $derived(showingMiss ? play.resultBox : replies.findLast((i) => i <= at));
 	const delivery = $derived(displayed === undefined ? undefined : receipt.marks[displayed]);
+	const showingOrder = $derived(!delivery || saved);
+	const input = $derived(inside ? delivery?.input : undefined);
+	const order = $derived(input?.order ?? (delivery ?? play.preview)?.order);
+	const pageCount = $derived(Math.max(1, Math.ceil((order?.wells.length ?? 0) / 6)));
+	const orderPage = $derived(Math.min(pageCount - 1, sheet));
+	const items = $derived(
+		order?.wells
+			.slice(orderPage * 6, orderPage * 6 + 6)
+			.flatMap((w) => {
+				const p = showingOrder ? w.wanted : w.actual;
+				if (!p) return w.wanted ? ['Missing ' + names[w.wanted.part]] : [];
+				return [
+					(showingOrder || w.fits ? '' : '× ') +
+						names[p.part] +
+						' ' +
+						p.key +
+						(p.revision === 1 && input ? '' : ' v' + p.revision),
+				];
+			})
+			.join(' · '),
+	);
 	const editing = $derived(!!stamp?.models?.edit);
 	const viewingRows = $derived(card.cargo === 'models' && (editing || saved || !delivery));
 	const editSteps = $derived(receipt.marks.flatMap((m, i) => (m.models?.edit ? [i] : [])));
@@ -125,19 +159,20 @@
 					? (delivery?.models ?? play.preview?.models)?.description
 					: saved && delivery?.stored
 						? delivery.stored.text
-						: delivery?.text,
+						: (input?.text ?? delivery?.text),
 	);
 	const earlier = $derived(replies.findLast((i) => i < (displayed ?? -1)));
-	const later = $derived(replies.find((i) => i > at));
+	const later = $derived(replies.find((i) => i > (showingMiss ? play.resultBox : at)));
 	const incident = $derived(receipt.marks[play.problem]);
 	const inspecting = $derived(!running && !!stamp?.slip && !end);
 	let brief = $state<HTMLElement>();
+	const menuShifts = $derived(rank === 'Kits' ? kitShifts : playable);
 	const groups = $derived(
 		syllabus.filter(
 			(c) =>
-				c.tier === rank &&
+				c.tier === (rank === 'Kits' ? 'New Grad' : rank) &&
 				(!search ||
-					[c.title, c.id, ...shifts.filter((g) => g.card.id === c.id).map((g) => g.card.title)]
+					[c.title, c.id, ...menuShifts.filter((g) => g.card.id === c.id).map((g) => g.card.title)]
 						.join(' ')
 						.toLowerCase()
 						.includes(search.toLowerCase())),
@@ -156,6 +191,9 @@
 		field.style.setProperty('--art-unit', floor.unit + 'px');
 	}
 	function seek(t: number, index?: number) {
+		stepped = index !== undefined && index >= 0;
+		sheet = 0;
+		inside = false;
 		running = false;
 		time = Math.min(receipt.duration, Math.max(0, t));
 		at = index ?? play.at(time);
@@ -166,7 +204,11 @@
 		if (end && play.passed && !completed.includes(shift.key)) completed = [...completed, shift.key];
 	}
 	function install(p: Playback, t = 0) {
+		stepped = false;
 		play = p;
+		inside = false;
+		carry = '';
+		sheet = 0;
 		saved = false;
 		running = false;
 		time = Math.min(t, p.receipt.duration);
@@ -177,7 +219,7 @@
 		if (end) benchmark = receipt;
 		if (end && play.passed && !completed.includes(shift.key)) completed = [...completed, shift.key];
 	}
-	function open(s: Shift) {
+	function open(s: Shift, advancing = false) {
 		dismiss();
 		magnify = false;
 		memory.set(shift.key, play.pins);
@@ -185,15 +227,23 @@
 		benchmark = previous = undefined;
 		history = [];
 		undoCount = 0;
-		install(
-			new Playback(
-				s,
-				memory.get(s.key) ??
-					(s.bonus && base === shift && s.card.sockets.length === play.pins.length ? play.pins : s.card.start),
-			),
-		);
+		const continuing = advancing && !!s.level && shift.card.id === s.card.id;
+		const same =
+			continuing &&
+			s.card.sockets.length === card.sockets.length &&
+			s.card.sockets.every((v, i) => v === card.sockets[i]);
+		const remembered = memory.get(s.key);
+		const useCurrent = same || (s.bonus && base === shift && s.card.sockets.length === play.pins.length);
+		install(new Playback(s, remembered ?? (useCurrent ? play.pins : s.card.start)));
+		if (continuing)
+			carry = remembered
+				? 'Restored your earlier build.'
+				: same
+					? 'Your build carried over. Starter loads the example fault.'
+					: 'New equipment for this experiment.';
 		resize();
 		replaceState('/preview/pallet-works' + urlFor(s), page.state);
+		if (s.level) window.scrollTo(0, 0);
 	}
 	function restart(pins: readonly number[] = card.start) {
 		history.push(play);
@@ -233,6 +283,7 @@
 	}
 	function jump(i: number) {
 		dismiss();
+		if (card.cargo === 'order') saved = false;
 		if (i < 0) {
 			seek(0, -1);
 			return;
@@ -254,6 +305,8 @@
 		}
 	}
 	function toggle() {
+		sheet = 0;
+		inside = false;
 		if (running) {
 			seek(clock.playhead);
 			return;
@@ -317,14 +370,14 @@
 		const draw = printFloor(canvas, floor.b, floor.positions, a, p);
 		render = (now, still) => {
 			draw(now, still);
-			if (view) examine(view, a, p, now, still, saved);
+			if (view) examine(view, a, p, now, still, saved, sheet, inside, showingMiss);
 		};
 	});
 	$effect(() => {
 		if (caseView && art) {
 			void width;
 			void height;
-			if (!running) examine(caseView, art, play, time, reduced, saved);
+			if (!running) examine(caseView, art, play, time, reduced, saved, orderPage, inside, showingMiss);
 		}
 	});
 	$effect(() => {
@@ -343,10 +396,11 @@
 		const query = new URLSearchParams(location.search);
 		const id = query.get('chapter'),
 			goal = Number(query.get('goal')) || 1;
+		const course = query.get('mode') === 'kits' ? kitShifts : playable;
 		const first =
-			shifts.find((s) => s.card.id === id && s.card.goal === goal) ??
-			shifts.find((s) => s.card.id === id) ??
-			shifts[0];
+			course.find((s) => s.card.id === id && s.card.goal === goal) ??
+			course.find((s) => s.card.id === id) ??
+			course[0];
 		const initial = query.get('extra') === '1' ? (extras.get(first) ?? first) : first;
 		install(new Playback(initial, initial.card.start));
 		rank = first.rank;
@@ -421,13 +475,13 @@
 			class="pick"
 			onclick={() => {
 				if (running) seek(clock.playhead);
-				rank = shift.rank === 'Lab' ? 'Junior' : shift.rank;
+				rank = shift.level ? 'Kits' : shift.rank === 'Lab' ? 'Junior' : shift.rank;
 				search = '';
 				panel = 'chapters';
 			}}>▦ Chapters</button
 		>
 		<div class="title">
-			<small>{shift.rank} · {shift.chapter}</small>
+			<small>{shift.level ? 'New Grad kits · ' + shift.level + '/19' : shift.rank} · {shift.chapter}</small>
 			<h1>{card.title}</h1>
 		</div>
 		<nav aria-label="Goals">
@@ -463,7 +517,7 @@
 						{height}
 						style:width={width * unit + 'px'}
 						style:height={height * unit + 'px'}
-						aria-label={description ?? 'Requested parts'}
+						aria-label={items || description || 'Requested parts'}
 					></canvas>
 				</button>
 				<div class="stepper">
@@ -485,9 +539,20 @@
 							: editing
 								? 'Edit · ' + timestamp(time)
 								: displayed === undefined
-									? 'Blueprint'
-									: (viewingRows ? 'Rows · ' : saved ? 'Saved · ' : 'Box · ') +
-										timestamp(receipt.marks[displayed].at)}
+									? card.cargo === 'order'
+										? 'Order'
+										: 'Blueprint'
+									: (viewingRows
+											? 'Rows · '
+											: saved
+												? card.cargo === 'order'
+													? 'Order · '
+													: 'Saved · '
+												: showingMiss
+													? 'Miss · '
+													: end && shift.level
+														? 'Last · '
+														: 'Box · ') + timestamp(receipt.marks[displayed].at)}
 						{magnify ? '−' : '+'}</button
 					>
 					<button
@@ -513,17 +578,70 @@
 						<strong>{play.passed ? 'Shipment cleared' : 'Try another arrangement'}</strong> · {goalText(check)} · {amount(
 							check.value,
 						)}
+						{#if shift.level && play.passed}
+							{#each receipt.checks as c}{#if c !== check && !c.max}
+									· {c.name} {amount(c.value)} / {c.target}{/if}{/each}
+						{/if}
 					</p>{:else}<p>{card.brief}</p>{/if}
+				{#if carry && !running && !time}<small>{carry}</small>{/if}
 				{#if description}
 					<strong class:stepNote={editing || !!joint}>{description}</strong>
 				{:else if pairing}
 					<strong class="stepNote">{stamp?.text ?? 'Reading the order'}</strong>
 				{:else if card.cargo === 'parts'}
 					<small>Open RabbitMQ or Node.js to choose which parts to copy.</small>
+				{:else if card.cargo === 'order'}
+					<small>Tap a machine marked + to fit parts. Run the line or step through the boxes.</small>
 				{:else}
 					<small>Each well tests one tank and nozzle. Step through them with the arrows.</small>
 				{/if}
-				{#if play.steps.length}
+				{#if card.cargo === 'order'}
+					<div class="row comparison">
+						<button
+							class:chosen={showingOrder}
+							aria-pressed={showingOrder}
+							onclick={() => {
+								if (running) seek(clock.playhead);
+								inside = false;
+								saved = true;
+							}}>Order</button
+						>
+						{#if delivery?.input}<button
+								class:chosen={!!input}
+								aria-pressed={!!input}
+								onclick={() => {
+									if (running) seek(clock.playhead);
+									saved = false;
+									inside = true;
+									sheet = 0;
+								}}>{delivery.input.label}</button
+							>{/if}
+						<button
+							class:chosen={!showingOrder && !input}
+							disabled={!replies.length}
+							aria-pressed={!showingOrder && !input}
+							onclick={() => {
+								if (running) seek(clock.playhead);
+								if (!delivery) jump(replies[0]);
+								inside = false;
+								saved = false;
+							}}>Delivery</button
+						>
+						{#if pageCount > 1}
+							<button
+								onclick={() => {
+									if (running) seek(clock.playhead);
+									sheet = (orderPage + 1) % pageCount;
+								}}>Tray {orderPage + 1} / {pageCount} →</button
+							>
+						{/if}
+						{#if showingMiss}<button onclick={() => jump(play.problem)}>Trace box</button>{/if}
+					</div>
+					<small class="contents"
+						>{items ||
+							(order ? (showingOrder ? 'No parts requested' : 'Empty tray') : 'Waiting for a delivery')}</small
+					>
+				{:else if play.steps.length}
 					<div class="row comparison">
 						<button onclick={() => focus(1)}>Fit marks</button>
 						{#if delivery && play.problem >= 0}<button
@@ -596,9 +714,9 @@
 						>
 					</div>
 					<div class="legend">
-						<span>● Master</span><span>●● Box</span><span>●●● CDN</span><span
-							>{saved ? '× Old' : '× Missing or old'}</span
-						>
+						<span>● Master</span><span>●● Box</span>{#if card.pads.some((p) => p.kind === 'cache')}<span
+								>●●● CDN</span
+							>{/if}<span>{saved ? '× Old' : '× Missing or old'}</span>
 					</div>{/if}
 			</div>
 		{:else if inspecting && stamp && floor.b.compact}
@@ -684,6 +802,7 @@
 								{@const attached = (play.pins[slot] & (1 << i)) !== 0}
 								<button
 									aria-label={label}
+									data-bit={i}
 									class:chosen={attached}
 									aria-pressed={attached}
 									onclick={() => fit(play.pins[slot] ^ (1 << i))}
@@ -692,20 +811,35 @@
 								</button>
 							{/each}
 						{:else if socket.symbols}
+							{@const masks = 1 << socket.symbols.length}
+							{@const mask = play.pins[slot] < masks ? play.pins[slot] : 0}
 							{#each socket.symbols as symbol, i}
-								{@const included = (play.pins[slot] & (1 << i)) !== 0}
+								{@const included = (mask & (1 << i)) !== 0}
 								<button
 									aria-label={symbol.name}
+									data-bit={i}
 									aria-pressed={included}
 									class:chosen={included}
-									onclick={() => fit(play.pins[slot] ^ (1 << i))}
+									onclick={() => fit(mask ^ (1 << i))}
 								>
 									<i class="piece" style={choiceStyle(symbol.part, true)}></i>
-									<span>{included ? '✓ ' : ''}{symbol.name}<small>{symbol.reach} boxes</small></span>
+									<span
+										>{included ? '✓ ' : ''}{symbol.name}{#if card.cargo === 'parts'}<small
+												>{symbol.reach} boxes</small
+											>{/if}</span
+									>
 								</button>
 							{/each}
 							<button onclick={() => fit(0)}>None</button>
-							<button onclick={() => fit(socket.options.length - 1)}>All</button>
+							<button onclick={() => fit(masks - 1)}>All</button>
+							{#each socket.options.slice(masks) as label, i}
+								<button
+									data-part={masks + i}
+									aria-pressed={play.pins[slot] === masks + i}
+									class:chosen={play.pins[slot] === masks + i}
+									onclick={() => fit(masks + i)}>{label}</button
+								>
+							{/each}
 						{:else}
 							{#each socket.options as label, i}
 								<button
@@ -748,7 +882,7 @@
 			>
 			<button aria-label="Speed" onclick={() => (speed = speed === 4 ? 0.25 : speed * 2)}>{speed}×</button>
 			<button disabled={!undoCount} onclick={undo}>Undo</button>
-			<button onclick={() => restart()}>Reset</button>
+			<button onclick={() => restart()}>{shift.level ? 'Starter' : 'Reset'}</button>
 			{#if reusable}<button onclick={() => restart(reusable)}>Try prior build</button>{/if}
 			<output>{timestamp(time)}</output>
 		</div>
@@ -768,10 +902,10 @@
 					<strong>{play.passed ? 'Shipment cleared' : 'Try another arrangement'}</strong>
 					{goalText(check)} · {prior ? amount(prior.value) + ' → ' : ''}{amount(check.value)}
 				</p>
-				{#if play.passed && next}<button onclick={() => open(next)}
+				{#if play.passed && next}<button onclick={() => open(next, true)}
 						>Next {next.card.id === card.id ? 'goal' : 'chapter'} →</button
 					>
-				{:else if play.problem >= 0}<button onclick={() => jump(play.problem)}
+				{:else if !play.passed && play.problem >= 0}<button onclick={() => jump(play.problem)}
 						>{incident?.models?.edit
 							? 'Trace edit'
 							: incident?.models
@@ -829,7 +963,10 @@
 	</section>
 	<footer>
 		<a href="/preview/pallet-yard">Pallet Yard</a><span>Practice · This page keeps your edits until reload</span>
-		{#if card.cargo}<button onclick={() => open(shifts.find((s) => s.key === 'celebrity/2')!)}
+		{#if other}<button onclick={() => open(other!)}
+				>{shift.level ? 'Compare earlier board' : 'Try New Grad kits'}</button
+			>{/if}
+		{#if shift.rank === 'Lab'}<button onclick={() => open(playable.find((s) => s.key === 'celebrity/2')!)}
 				>Newsletter comparison</button
 			>{:else}
 			<button onclick={() => open(experiments[0])}>Rocket kits</button>
@@ -839,20 +976,21 @@
 		{#if panel === 'chapters'}
 			<div class="row">
 				<button onclick={() => open(experiments[0])}>Rocket kits</button>
-				{#each ['New Grad', 'Junior'] as tier}<button
+				{#each ['Kits', 'New Grad', 'Junior'] as tier}<button
 						class:chosen={rank === tier}
 						onclick={() => {
 							search = '';
 							rank = tier;
-						}}>{tier}</button
+						}}>{tier === 'Kits' ? 'New Grad kits' : tier}</button
 					>{/each}
 				<input type="search" aria-label="Find a chapter" placeholder="Find a chapter" bind:value={search} />
 			</div>
 			{#each groups as c}
+				{@const first = menuShifts.find((s) => s.card.id === c.id)!}
 				<div class="chapter">
-					<button onclick={() => open(shifts.find((s) => s.card.id === c.id)!)}>{c.title}</button>
+					<button onclick={() => open(first)}>{first.level ? first.level + '. ' : ''}{c.title}</button>
 					<nav aria-label={c.title}>
-						{#each shifts.filter((s) => s.card.id === c.id) as g}
+						{#each menuShifts.filter((s) => s.card.id === c.id) as g}
 							<button
 								data-shift={g.key}
 								title={g.card.title}

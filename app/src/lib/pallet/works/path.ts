@@ -4,7 +4,7 @@ import type { Line, OrderCard, Pad, Check } from './types';
 
 type Part = Port<Route>;
 type Limit = { metric: keyof typeof measures; target: number; max?: boolean };
-interface Card extends OrderCard {
+export interface PathCard extends OrderCard {
 	sockets: readonly Part[];
 	fixed: Partial<Route>;
 	load: PathLoad;
@@ -30,18 +30,28 @@ const measures = {
 	rent: 'Remote stores',
 	worst: 'Worst wave on time',
 };
-function run(c: Card, pins: readonly number[], seed: number) {
+export function measurePath(
+	c: PathCard,
+	pins: readonly number[],
+	seed: number,
+	inspect?: (run: PacketLine) => ReadonlySet<Demand>,
+) {
 	const p = fit({ ...stockRoute, ...c.fixed }, c.sockets, pins);
 	const trial = new PacketLine(c.load, p, seed).finish();
 	const { stats: s, received, marks } = trial;
-	const good = ({ at, demand: d, version }: (typeof received)[number]) =>
-		at - d.at <= c.limit &&
-		(d.put === undefined && d.expect === undefined ? version > 0 : version === (d.put ?? d.expect));
+	const judge = (line: PacketLine) => {
+		const complete = inspect?.(line);
+		return ({ at, demand: d, version }: (typeof received)[number]) =>
+			at - d.at <= c.limit &&
+			(!complete || complete.has(d)) &&
+			(d.put === undefined && d.expect === undefined ? version > 0 : version === (d.put ?? d.expect));
+	};
+	const good = judge(trial);
 	const count = received.filter(good).length;
 	let worst = count;
 	if (c.load.down !== undefined) {
 		const other = new PacketLine({ ...c.load, down: 1 - c.load.down }, p, seed).finish();
-		const result = other.received.filter(good).length;
+		const result = other.received.filter(judge(other)).length;
 		worst = Math.min(count, result);
 		const offset = (marks.at(-1)?.at ?? 0) + 50;
 		marks.push({
@@ -210,7 +220,7 @@ const hot = [
 	rd(240, 0, 2),
 	...wave(9, 8, 1, 310).map((d) => ({ ...d, expect: 2 })),
 ];
-const cards: Card[] = [];
+const cards: PathCard[] = [];
 function batch(
 	id: string,
 	equipment: Pad[],
@@ -573,4 +583,4 @@ call(
 	[all(10), lease(8)],
 	{ appMs: 7, diskMs: 30 },
 );
-export const path: Line<Card> = { cards, run };
+export const path: Line<PathCard> = { cards, run: measurePath };

@@ -1,8 +1,10 @@
+import { inspectOrder, piece, type Piece } from '../../game/resources/order';
 import { packPage } from '../../game/resources/packing-slip';
 import { RowStore, type Order } from '../../game/resources/rows';
 import { lookup } from '../../game/resources/lookup';
 import { Relationships, writeBatch } from '../../game/resources/storage-access';
 import { Trial, type Wiring } from './records-core';
+import type { Mark } from './types';
 
 export interface RangeData {
 	accounts: number;
@@ -19,6 +21,8 @@ export interface FieldData {
 	rows: number;
 	fields: readonly (readonly string[])[];
 	rename?: boolean;
+	/** Model-specific fields and a component shared by every row with the same owner. */
+	kit?: { shared: number; base?: number; parts: Readonly<Record<string, number>> };
 }
 type Request = 'item' | 'owner' | 'history' | 'neighbors' | 'checkout' | 'match';
 export interface Queries {
@@ -26,18 +30,18 @@ export interface Queries {
 	fields?: FieldData;
 	history?: RangeData;
 	graph?: WalkData;
-	search?: { width: number; total: number };
+	search?: { width: number; total: number; kit?: { keys: readonly [number, number]; model: number } };
 	sequence: readonly Request[];
 	repeat: number;
 	gap: number;
 	interrupt?: number;
 	documents?: number;
 }
-interface Result {
+type Result = {
+	input?: Mark['input'];
 	page?: { wanted: number[]; got: number[]; monthStart: number };
 	text: string;
-	correct: boolean;
-}
+} & ({ correct: boolean; kit?: undefined } | { correct?: undefined; kit: { wanted: Piece[]; actual: Piece[] } });
 type Read = { work: number; pad?: number } & (Result | { inspect(): Result });
 
 type Activity = { id: number; account: number; bucket: number; time: number };
@@ -114,16 +118,62 @@ function walk(w: Wiring, data: WalkData): Read {
 }
 
 function both(t: Trial, w: Wiring, data: NonNullable<Queries['search']>): Read {
-	const { total, width } = data;
+	const { total, width, kit } = data;
 	const rows = Array.from({ length: total }, (_, i) => [i % width, Math.floor(i / width) % width]);
+	const probe = w.probe ?? (w.joined || w.intersect ? 'both' : 'first');
+	const first = probe === 'second' ? 1 : 0;
 	const plan = lookup(
 		rows,
-		[0, 0],
-		w.joined ? 'composite' : w.intersect ? 'intersect' : 'filter',
-		(r) => String(r[0]),
-		(r) => String(r[1]),
+		kit ? [...kit.keys] : [0, 0],
+		probe === 'none' ? 'scan' : probe !== 'both' ? 'filter' : w.joined ? 'composite' : 'intersect',
+		(r) => String(r[first]),
+		(r) => String(r[1 - first]),
 	);
-	t.max('indexes', plan.indexes);
+	// A fitted paired index takes space even when the reader supplies one key.
+	const shelves = w.joined ? 3 : 2;
+	t.max('indexes', shelves);
+	if (kit) {
+		const model = (id: number) => piece(kit.model, id);
+		const wanted = rows.flatMap(([a, b], id) => (a === kit.keys[0] && b === kit.keys[1] ? [model(id)] : []));
+		// Preserve row boundaries. A nozzle from one candidate cannot repair another.
+		const sample = plan.candidates.slice(0, 3);
+		const wells = sample.flatMap((id) =>
+			rows[id].map((key, i) => ({
+				wanted: piece(i === 0 ? 0 : 2, kit.keys[i]),
+				actual: piece(i === 0 ? 0 : 2, key),
+				fits: key === kit.keys[i],
+			})),
+		);
+		return {
+			work: Math.ceil(plan.work),
+			kit: { wanted, actual: plan.found.map(model) },
+			input: {
+				label: 'Fetched parts',
+				text:
+					'First ' +
+					sample.length +
+					' of ' +
+					plan.fetched +
+					' fetched · ' +
+					(plan.fetched - plan.found.length) +
+					' discarded. Each pair needs cone ' +
+					kit.keys[0] +
+					' and nozzle ' +
+					kit.keys[1] +
+					'.',
+				order: { wells, actual: wells.map((w) => w.actual), wanted: wells.map((w) => w.wanted) },
+			},
+			text:
+				shelves +
+				' indexes · ' +
+				plan.entries +
+				' IDs · ' +
+				plan.fetched +
+				' fetched · ' +
+				plan.found.length +
+				' capsules',
+		};
+	}
 	return {
 		work: Math.ceil(plan.work),
 		correct:
@@ -136,11 +186,13 @@ function both(t: Trial, w: Wiring, data: NonNullable<Queries['search']>): Read {
 /** The copied label and the shared owner row use the same single-row write lane. */
 function pages(t: Trial, w: Wiring, data: FieldData) {
 	type Item = { id: number; owner: number; label: number; fields: string };
+	const kit = data.kit;
+	const order: Order<Item>[] = kit ? [{ field: 'id', descending: true }] : [{ field: 'id' }];
 	const rows = new RowStore<Item>({
 		id: 'id',
 		group: w.index ? 'owner' : 'id',
 		buckets: 1,
-		order: [{ field: 'id' }],
+		order,
 	});
 	const linked = new Map<number, readonly string[]>();
 	const owners = new Map([[1, 1]]);
@@ -154,26 +206,76 @@ function pages(t: Trial, w: Wiring, data: FieldData) {
 			fields:
 				w.shape === 'linked'
 					? ''
-					: (w.shape === 'fixed' ? specs.filter((s) => s === 'pages' || s === 'author') : specs).join(','),
+					: (w.shape === 'fixed'
+							? specs.filter((s) =>
+									kit
+										? (w.columns?.includes(kit.parts[s]) ?? data.fields[0].includes(s))
+										: s === 'pages' || s === 'author',
+								)
+							: specs
+						).join(','),
 		});
 	}
 	if (data.rename) {
 		const writes = 1 + (w.copy ? data.rows : 0);
-		for (let i = 0; i < writes; i++) {
-			const done = t.lanes.reserve(2, 0, 3) + 3;
+		const later = !!kit && w.secondary === 'later';
+		// A background refresh submits its next copy only when the preceding
+		// update finishes. Reads can therefore arrive between two updates.
+		function submit(i: number) {
+			const done = t.lanes.reserve(2, t.now, 3) + 3;
 			t.at(done, () => {
 				if (!i) owners.set(1, 2);
 				else rows.seed({ ...rows.primary.get(i - 1)!, label: 2 });
-				if (i < 2 || i === writes - 1)
-					t.mark(done, 2, 'write', i, i ? 'Updated copy ' + i : 'Changed shared name', 1, undefined, 2);
-				t.max('ack', done);
+				if (i < 2 || i === writes - 1) {
+					const text = kit
+						? i
+							? 'Updated kit ' + (i - 1)
+							: 'Changed tank master'
+						: i
+							? 'Updated copy ' + i
+							: 'Changed shared name';
+					t.mark(done, 2, 'write', i, text, 1, undefined, 2);
+				}
+				if (!later || !i) t.max('ack', done);
+				if (kit && (later ? !i : i === writes - 1)) {
+					const part = piece(kit.shared, 1, 2);
+					const actual = piece(kit.shared, 1, owners.get(1));
+					const receipt = t.mark(
+						done,
+						0,
+						'reply',
+						1,
+						'Tank v2 confirmed at ' + done + ' ms · ' + (writes - i - 1) + ' copies pending',
+						2,
+					);
+					Object.assign(receipt, inspectOrder([part], [actual], done, 200));
+				}
+				if (later && i + 1 < writes) submit(i + 1);
 			});
 		}
-		t.mark(0, 1, 'work', 1, 'Edit one name · ' + writes + ' writes required', 0);
+		if (later) submit(0);
+		else for (let i = 0; i < writes; i++) submit(i);
+		t.mark(0, 1, 'work', 1, (kit ? 'Replace tank' : 'Edit one name') + ' · ' + writes + ' writes required', 0);
 	}
 	return (i: number, list: boolean): Read => {
 		if (list) {
-			const plan = rows.read({ field: 'owner', value: 1, order: [{ field: 'id' }], limit: 5 });
+			const plan = rows.read({ field: 'owner', value: 1, order, limit: 5 });
+			if (kit && kit.base !== undefined) {
+				const part = kit.base;
+				const wanted = Array.from({ length: Math.min(5, data.rows) }, (_, i) => piece(part, data.rows - 1 - i));
+				const actual = plan.found.map((row) => piece(part, row.id, 1, w.index ? 'secondary' : 'primary'));
+				return {
+					work: 2 * plan.rows + 4,
+					kit: { wanted, actual },
+					text:
+						(w.index ? 'Index' : 'Scan') +
+						' · ' +
+						plan.rows +
+						' rows checked · ' +
+						actual.length +
+						' newest cones',
+				};
+			}
 			return {
 				work: 2 * plan.rows + 4,
 				correct: plan.found.length === Math.min(5, data.rows),
@@ -183,13 +285,56 @@ function pages(t: Trial, w: Wiring, data: FieldData) {
 		const id = data.rename ? data.rows - 1 - (i % data.rows) : i % data.rows;
 		const item = rows.primary.get(id)!;
 		const fields = linked.get(id)?.join(',') ?? item.fields;
-		const slots = w.shape === 'wide' ? 6 : fields ? fields.split(',').length : 0;
-		const fetches = 1 + Number(linked.has(id)) + Number(!item.label);
+		const slots =
+			w.shape === 'fixed' && w.columns
+				? w.columns.length
+				: w.shape === 'wide'
+					? 6
+					: fields
+						? fields.split(',').length
+						: 0;
+		const fetches = 1 + Number(linked.has(id)) + Number(kit ? w.pickup : !item.label);
 		return {
 			work: 24 * fetches + 4 * slots,
 			// Item shape fixes the service cost. Its name can change while the request waits.
 			inspect() {
 				const row = rows.primary.get(id)!;
+				if (kit) {
+					const wanted = data.fields[id % data.fields.length].map((field) => piece(kit.parts[field], id));
+					const actual = fields
+						? fields
+								.split(',')
+								.map((field) => piece(kit.parts[field], row.id, 1, linked.has(id) ? 'secondary' : 'primary'))
+						: [];
+					if (kit.base !== undefined) {
+						wanted.push(piece(kit.base, id));
+						actual.push(piece(kit.base, row.id));
+					}
+					const master = w.pickup ? (owners.get(row.owner) ?? 0) : 0;
+					const revision = Math.max(master, row.label);
+					wanted.push(piece(kit.shared, 1, data.rename ? 2 : 1));
+					const stored = linked.has(id) ? [] : [...actual];
+					if (row.label) stored.push(piece(kit.shared, row.owner, row.label));
+					if (revision)
+						actual.push(piece(kit.shared, row.owner, revision, master > row.label ? 'secondary' : 'primary'));
+					const tank = revision ? 'tank v' + revision : 'tank missing';
+					return {
+						kit: { wanted, actual },
+						input: {
+							label: 'Stored row',
+							order: inspectOrder(wanted, stored).order,
+							text:
+								'Kit ' +
+								id +
+								' · ' +
+								(linked.has(id) ? 'Pair in linked row. ' : '') +
+								(row.label ? 'Embedded tank v' + row.label : 'Tank tag ' + row.owner) +
+								' · ' +
+								(w.pickup ? 'Fetch master v' + master : 'Skip master'),
+						},
+						text: 'Kit ' + id + ' · ' + fetches + ' rows · ' + slots + ' slots · ' + tank,
+					};
+				}
 				const label = row.label || owners.get(row.owner);
 				return {
 					correct: fields === data.fields[id % data.fields.length].join(',') && label === (data.rename ? 2 : 1),
@@ -264,7 +409,9 @@ export function readRequests(t: Trial, w: Wiring, q: Queries) {
 						controller,
 						start + plan.work,
 					);
-					const detail = result.correct
+					const inspected = result.kit && inspectOrder(result.kit.wanted, result.kit.actual, delay, 200);
+					const correct = inspected?.slip.complete ?? result.correct ?? false;
+					const detail = correct
 						? 'Correct'
 						: action === 'checkout'
 							? 'Partial checkout'
@@ -274,11 +421,17 @@ export function readRequests(t: Trial, w: Wiring, q: Queries) {
 					const delivery = t.mark(
 						reply,
 						0,
-						result.correct || (result.page && controller === 1) ? 'reply' : 'drop',
+						correct || (result.page && controller === 1) ? 'reply' : 'drop',
 						key,
 						'Request ' + (i + 1) + ' · ' + action + ' · ' + detail + ' · ' + delay + ' ms',
 						pad,
 					);
+					if (inspected) {
+						Object.assign(delivery, inspected);
+						delivery.input = result.input;
+						delivery.text = result.text + ' · ' + delay + ' ms';
+						t.count('stale', inspected.stale.length);
+					}
 					if (result.page && controller === 1) {
 						const page = result.page;
 						const slip = (delivery.slip = packPage(
@@ -305,9 +458,9 @@ export function readRequests(t: Trial, w: Wiring, q: Queries) {
 								? ' · Missing day ' + missing.id + ' in the previous month'
 								: ' · Days ' + page.got[0] + ' to ' + page.got.at(-1));
 					}
-					t.count('correct', Number(result.correct));
+					t.count('correct', Number(correct));
 					t.max('latency', delay);
-					t.count('timely', Number(result.correct && delay <= 200));
+					t.count('timely', Number(correct && delay <= 200));
 				},
 				'sample',
 			);

@@ -242,7 +242,8 @@ export function printFloor(canvas: HTMLCanvasElement, b: Board, coords: Point[],
 					switch (s.kind) {
 						case 'client': {
 							frame(c, 0, x, y - 18);
-							const card = play.chosen?.pad === i && play.chosen.slip ? play.chosen : s.last;
+							const card =
+								cargo === 'order' ? play.box : play.chosen?.pad === i && play.chosen.slip ? play.chosen : s.last;
 							if (cargo === 'models') {
 								modelDeck(
 									c,
@@ -256,7 +257,8 @@ export function printFloor(canvas: HTMLCanvasElement, b: Board, coords: Point[],
 										? 5
 										: Math.min(5, Math.floor(((now - (card?.at ?? 0)) * 10) / span)),
 								);
-							} else if (cargo)
+							} else if (cargo === 'order' && !card) receive(c, all[returnArt], x, y, undefined, 0, true);
+							else if (cargo)
 								cargoDeck(
 									c,
 									all[returnArt],
@@ -423,9 +425,18 @@ export function examine(
 	now: number,
 	still: boolean,
 	saved = false,
+	orderPage = 0,
+	input = false,
+	reviewMiss = false,
 ) {
 	const c = canvas.getContext('2d')!;
-	const m = play.chosen?.slip ? play.chosen : play.stations[0].last;
+	const result = reviewMiss ? play.receipt.marks[play.resultBox] : undefined;
+	const m =
+		play.shift.card.cargo === 'order'
+			? (result ?? play.box ?? play.preview)
+			: play.chosen?.slip
+				? play.chosen
+				: play.stations[0].last;
 	const reply = m?.slip ? m : undefined;
 	c.clearRect(0, 0, canvas.width, canvas.height);
 	c.imageSmoothingEnabled = false;
@@ -447,7 +458,9 @@ export function examine(
 			play.comparisons,
 			play.currentPair,
 			still || !reply || saved || play.chosen?.slip ? 5 : Math.floor(((now - reply.at) * 10) / play.span),
-			saved,
+			saved || (play.shift.card.cargo === 'order' && !play.box),
+			orderPage,
+			input,
 		);
 	};
 	if (canvas.height >= 208) {

@@ -220,11 +220,14 @@ export class Playback {
 	readonly wires: [number, number][];
 	readonly pinsByPad: number[][];
 	readonly problem: number;
+	readonly resultBox: number;
 	readonly pages: boolean;
 	readonly inspect: number;
 	readonly preview?: Mark;
 	readonly comparisons: Joint[] = [];
 	readonly steps: number[] = [];
+	readonly boxes: number[] = [];
+	box?: Mark;
 	currentPair?: Mark;
 	chosen?: Mark;
 	edit?: Mark;
@@ -240,7 +243,13 @@ export class Playback {
 		this.pinsByPad = shift.card.pads.map((_, i) => shift.card.sockets.flatMap((s, j) => (s.pad === i ? [j] : [])));
 		this.stations = shift.card.pads.map(({ kind }, i) => new StationView(kind, i, this.span, r.marks));
 		const gap = r.marks.findIndex((m) => m.slip && !m.slip.complete);
-		this.problem = r.checks.find((c) => !passes(c))?.focus ?? (gap >= 0 ? gap : r.marks.findIndex(missed));
+		const late = r.marks.findIndex((m) => m.slip?.late);
+		// A refused request or a scheduled outage can be entirely expected.
+		// Trace the actual broken delivery, never blame a fault for an over-budget lease.
+		this.problem =
+			r.checks.find((c) => !passes(c))?.focus ?? (gap >= 0 ? gap : shift.level ? late : r.marks.findIndex(missed));
+		this.resultBox =
+			!this.passed && shift.card.cargo === 'order' && r.marks[this.problem]?.order ? this.problem : -1;
 		if (shift.card.cargo === 'assemblies') {
 			for (const [index, m] of r.marks.entries()) {
 				if (m.comparison) this.comparisons.push(m.comparison);
@@ -248,7 +257,9 @@ export class Playback {
 				if (m.pair || (m.comparison && !m.comparison.matches)) this.steps.push(index);
 			}
 		}
-		this.preview = r.marks.find((m) => m.models && m.slip);
+		for (const [i, m] of r.marks.entries()) if (m.slip) this.boxes.push(i);
+		this.preview =
+			shift.card.cargo === 'order' ? r.marks.find((m) => m.order) : r.marks.find((m) => m.models && m.slip);
 		this.pages = r.marks.some((m) => m.slip !== undefined);
 		this.inspect = this.pages ? r.marks.findIndex((m) => m.slip?.complete && !m.slip.late) : -1;
 	}
@@ -265,6 +276,12 @@ export class Playback {
 	seek(now: number, index = -1) {
 		const focus = this.receipt.marks[index];
 		this.chosen = focus?.at === now ? focus : undefined;
+		if (this.shift.card.cargo === 'order') {
+			// Before Run, a blocked request at t=0 is still only a preview.
+			const cursor = this.chosen || now === 0 ? index : this.at(now);
+			const found = this.boxes.findLast((i) => i <= cursor);
+			this.box = found === undefined ? undefined : this.receipt.marks[found];
+		}
 		if (this.comparisons.length) {
 			const m = this.chosen ?? this.receipt.marks[this.at(now)];
 			this.currentPair = m?.pair || m?.comparison ? m : undefined;

@@ -16,7 +16,7 @@ export class PostingIndex<T> {
 		return this.lists.get(key) ?? new Set();
 	}
 }
-export type IndexPlan = 'filter' | 'intersect' | 'composite';
+export type IndexPlan = 'scan' | 'filter' | 'intersect' | 'composite';
 
 /** Compare two equality predicates using individual or combined posting lists. */
 export function lookup<T>(rows: readonly T[], query: T, plan: IndexPlan,
@@ -24,13 +24,14 @@ export function lookup<T>(rows: readonly T[], query: T, plan: IndexPlan,
 	const pair = (row: T) => JSON.stringify([first(row), second(row)]);
 	const joint = plan === 'composite';
 	const key = joint ? pair : first;
-	const ids = new PostingIndex(rows, key).get(key(query));
+	const ids = plan === 'scan' ? undefined : new PostingIndex(rows, key).get(key(query));
 	const other = plan === 'intersect' ? new PostingIndex(rows, second).get(second(query)) : undefined;
-	const candidates = Array.from(ids).filter(id => !other || other.has(id));
+	const candidates = ids ? Array.from(ids).filter(id => !other || other.has(id)) : Array.from(rows.keys());
 	const found = candidates.filter(id => pair(rows[id]) === pair(query));
-	const entries = ids.size + (other?.size ?? 0);
+	const entries = (ids?.size ?? 0) + (other?.size ?? 0);
 	return {
 		found,
+		candidates,
 		entries,
 		fetched: candidates.length,
 		indexes: joint ? 3 : 2,

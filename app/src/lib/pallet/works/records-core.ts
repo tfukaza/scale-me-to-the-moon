@@ -8,6 +8,8 @@ export { deck as pads } from './fitting';
 export interface Wiring {
 	index: boolean;
 	copy: boolean;
+	pickup?: boolean;
+	columns?: readonly number[];
 	shape: 'fixed' | 'linked' | 'wide' | 'nested' | 'document';
 	secondary: 'later' | 'together';
 	key: 'id' | 'group' | 'month';
@@ -15,6 +17,7 @@ export interface Wiring {
 	extend: boolean;
 	joined: boolean;
 	intersect: boolean;
+	probe?: 'none' | 'first' | 'second' | 'both';
 	walk: 'scan' | 'index' | 'adjacency';
 	hops: number;
 	cap: number;

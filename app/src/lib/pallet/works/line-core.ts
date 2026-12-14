@@ -1,3 +1,4 @@
+import type { Piece } from '../../game/resources/order';
 import { fit as configurePins, socket, type Port } from './fitting';
 export { deck as bench } from './fitting';
 import type { InsertKey } from '../../construction/identity';
@@ -79,6 +80,8 @@ export function configure(card: LineCard, pins: readonly number[]): StationPlan 
 	return configurePins<StationPlan>({ ...installed, ...card.fixed }, card.sockets, pins);
 }
 export interface Work {
+	/** Independent request and actual payload. An empty payload requests a clone from storage. */
+	box?: { wanted: readonly Piece[]; payload: readonly Piece[] };
 	kind: string;
 	operation: 'produce' | 'reserve' | 'edit' | 'ship' | 'print' | 'credit';
 	at: number;
@@ -94,7 +97,16 @@ export interface Work {
 		offlineUntil?: number;
 	};
 }
+/** Physical production jobs use the stamp on their first piece for pickup priority. */
+export function workClass(job: Work) {
+	const first = job.box?.payload[0];
+	return first ? String(first.part) : job.kind;
+}
 export interface Batch {
+	/** A worker pays this processing time for each input on a production job. */
+	msPerPiece?: number;
+	shelf?: readonly Piece[];
+	saved?: readonly { key: number; item: Piece }[];
 	mode: 'jobs';
 	duration: number;
 	work: readonly Work[];
@@ -103,7 +115,7 @@ export interface Batch {
 	base?: number;
 	incident?: { start: number; end: number };
 	publish?: boolean;
-	signals?: readonly { key: number; field: string; at: number }[];
+	signals?: readonly { key: number; field: string; at: number; item?: Piece }[];
 	restart?: number;
 }
 export interface Upload {

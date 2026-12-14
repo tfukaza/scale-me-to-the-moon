@@ -1,0 +1,61 @@
+# New Grad kits · goal-by-goal evidence
+
+[Study and level judgments](new-grad-kits.md) · [Play the course](http://127.0.0.1:5197/preview/pallet-works?mode=kits) · [Compare the earlier measurements](works-results.md)
+
+Each link opens the prepared starter. Both runs use the same demand and seed 7143. The two values on each line show the starter and one successful example. **Bold** identifies the starter’s broken promises. The carry column replays the previous example on the next workload. A separate bench has different equipment.
+
+The browser exercise played all 36 goals in sequence on a 1280 × 910 desktop and a 390 × 844 touch viewport. It tried the carried example at all 15 compatible transitions. Fourteen needed another edit. In Morning edition the example already protected the editor, so the new constraint held. Moving that read to the replica fails.
+
+The last column counts passing settings among all selectable arrangements, including inactive controls. These counts measure configuration space. They overstate the number of distinct ideas, especially when a later goal makes a previously idle socket useful. Across the 19,181 goal and settings combinations the simulator accepted 236. No passing trace contained an incomplete order slip. Dispatch has one passing arrangement with late jobs because it sets two on-time quotas. Some large workloads sample their visible slips. The exercise does not prove correctness for different traffic or measure human learning.
+
+| Chapter and goal | Starter → example · target | Previous example | Passing settings |
+|---|---|---|---:|
+| [1.1 · The new nozzle](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=first-server&goal=1) | **Correct in time 0 → 3 · ≥ 3**<br>**Fresh author checks 0 → 1 · ≥ 1** | — | 1 / 32 |
+| [2.1 · Twelve different kits](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=catalog&goal=1) | **Correct in time 3 → 12 · ≥ 12** | — | 6 / 12 |
+| [2.2 · Twenty empty trays](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=catalog&goal=2) | Correct in time 20 → 20 · ≥ 20<br>**Peak connections 20 → 4 · ≤ 10** | Miss | 2 / 12 |
+| [3.1 · The overnight handoff](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=guestbook&goal=1) | Correct in time 2 → 2 · ≥ 2<br>**Remote stores 1 → 0 · ≤ 0** | — | 1 / 4 |
+| [4.1 · The depot opens](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=blog-data&goal=1) | Cones saved 20 → 20 · ≥ 20<br>**Last save 320 → 140 · ≤ 200 ms** | — | 4 / 8 |
+| [4.2 · Rush at the depot](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=blog-data&goal=2) | **Complete in 200 ms 2 → 32 · ≥ 31** | Miss | 1 / 8 |
+| [5.1 · New parts](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=product-catalog&goal=1) | **Complete in 200 ms 1 → 3 · ≥ 3** | — | 15 / 204 |
+| [5.2 · Twenty orders](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=product-catalog&goal=2) | **Complete in 200 ms 7 → 20 · ≥ 19** | Miss | 2 / 204 |
+| [5.3 · One tank, 100 kits](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=product-catalog&goal=3) | **Tank saved 303 → 3 · ≤ 200 ms**<br>Old tanks 0 → 0 · ≤ 0<br>Complete in 200 ms 6 → 6 · ≥ 6 | Miss | 6 / 204 |
+| [6.1 · Two shelves](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=morning-edition&goal=1) | **Correct in time 1 → 7 · ≥ 7** | — | 2 / 8 |
+| [6.2 · Rae checks her work](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=morning-edition&goal=2) | **Correct in time 4 → 8 · ≥ 8**<br>**Fresh author checks 0 → 1 · ≥ 1** | Pass | 1 / 8 |
+| [7.1 · One printed ticket](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=edge-cdn&goal=1) | Correct in time 6 → 6 · ≥ 6<br>**Origin reads 6 → 1 · ≤ 1** | — | 4 / 8 |
+| [7.2 · A replacement nozzle](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=edge-cdn&goal=2) | **Correct in time 3 → 5 · ≥ 5**<br>Origin reads 1 → 2 · ≤ 2 | Miss | 1 / 8 |
+| [7.3 · The museum order](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=edge-cdn&goal=3) | **Correct in time 2 → 4 · ≥ 4**<br>**Saved links correct 1 → 3 · ≥ 3** | Miss | 4 / 8 |
+| [8.1 · Launch tickets](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=short-links&goal=1) | Working codes 3 → 3 · ≥ 3<br>Listed by end 3 → 3 · ≥ 3<br>**Last save 80 → 35 · ≤ 60 ms** | — | 1 / 4 |
+| [8.2 · Check before printing](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=short-links&goal=2) | Working codes 3 → 3 · ≥ 3<br>**Listed at save 0 → 3 · ≥ 3**<br>Last save 35 → 80 · ≤ 100 ms | Miss | 1 / 4 |
+| [9.1 · Two stamps](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=unexpected-query&goal=1) | **Complete in 200 ms 0 → 1 · ≥ 1**<br>Index shelves 2 → 2 · ≤ 2 | — | 1 / 8 |
+| [9.2 · The repeated order](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=unexpected-query&goal=2) | **Complete in 200 ms 3 → 8 · ≥ 8**<br>Index shelves 2 → 3 · ≤ 3 | Miss | 1 / 8 |
+| [10.1 · Two owners](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=sharding&goal=1) | **Correct in time 2 → 12 · ≥ 12** | — | 6 / 512 |
+| [11.1 · Shuttle pickup](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=dispatch&goal=1) | **Nozzles in 2 s 0 → 7 · ≥ 7**<br>Tanks in 6 s 8 → 5 · ≥ 5<br>Lease 10 → 10 · ≤ 10 $/hr | — | 1 / 8 |
+| [12.1 · One last cone](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=fulfillment&goal=1) | **Shipped by 8 s 0 → 3 · ≥ 3**<br>**Empty shipments 4 → 0 · ≤ 0** | — | 2 / 6 |
+| [12.2 · Revised flight plan](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=fulfillment&goal=2) | **Current by 8 s 0 → 3 · ≥ 3**<br>**Old capsules 3 → 0 · ≤ 0** | New bench | 1 / 3 |
+| [12.3 · The interrupted pair](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=fulfillment&goal=3) | **Shipped by 11 s 2 → 4 · ≥ 4**<br>Shipped without both slips 0 → 0 · ≤ 0 | New bench | 1 / 8 |
+| [13.1 · One test flight](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=reading-list&goal=1) | Current in 200 ms 100 → 100 · ≥ 95 %<br>**Box updates 48 → 0 · ≤ 10**<br>Pending copies 0 → 0 · ≤ 0 | — | 35 / 8192 |
+| [13.2 · Eight simultaneous flights](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=reading-list&goal=2) | **Current in 200 ms 37.5 → 100 · ≥ 95 %**<br>Slowest copy 0 → 330 · ≤ 500 ms<br>Pending copies 0 → 0 · ≤ 0 | Miss | 13 / 8192 |
+| [14.1 · The public parts desk](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=public-market&goal=1) | **Right deliveries 2 → 4 · ≥ 4**<br>**Unauthorized copies or edits 2 → 0 · ≤ 0** | — | 30 / 192 |
+| [14.2 · The master changes hands](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=public-market&goal=2) | **Right deliveries 6 → 8 · ≥ 8**<br>**Unauthorized copies or edits 1 → 0 · ≤ 0** | Miss | 5 / 192 |
+| [15.1 · The hot kit](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=blog&goal=1) | **Correct in time 3 → 21 · ≥ 21**<br>**Origin reads 20 → 2 · ≤ 4** | — | 4 / 36 |
+| [15.2 · Three kits, two slots](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=blog&goal=2) | Correct in time 5 → 5 · ≥ 5<br>**Shelf hits 1 → 2 · ≥ 2** | Miss | 3 / 36 |
+| [16.1 · The recall](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=byline&goal=1) | **Tank saved 222 → 3 · ≤ 200 ms**<br>Old tanks 0 → 0 · ≤ 0<br>**Complete in 200 ms 3 → 10 · ≥ 10** | — | 2 / 12 |
+| [17.1 · Two counters](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=night&goal=1) | **Correct counter deliveries 4 → 8 · ≥ 8** | — | 36 / 288 |
+| [17.2 · Two worker badges](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=night&goal=2) | Correct counter deliveries 8 → 8 · ≥ 8<br>**Right permissions 5 → 11 · ≥ 11** | Miss | 4 / 288 |
+| [17.3 · Address rush](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=night&goal=3) | Correct counter deliveries 8 → 8 · ≥ 8<br>Right permissions 11 → 11 · ≥ 11<br>Timely redirects 90 → 40 · ≥ 30<br>**Timely cones 0 → 20 · ≥ 18** | Miss | 2 / 288 |
+| [18.1 · Six seconds to curtain](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=premiere&goal=1) | **Previews by 6 s 2 → 8 · ≥ 8**<br>HD by 40 s 8 → 8 · ≥ 8<br>Lease 8 → 16 · ≤ 24 $/hr | — | 20 / 72 |
+| [18.2 · The uplink goes dark](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=premiere&goal=2) | Encoded by 6 s 2 → 2 · ≥ 2<br>**On S3 by 6 s 0 → 2 · ≥ 2**<br>Lease 16 → 16 · ≤ 24 $/hr | Miss | 16 / 72 |
+| [19.1 · The last nozzle](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=seats&goal=1) | **Correct by 200 ms 3 → 8 · ≥ 8**<br>**Wrong records 2 → 0 · ≤ 0** | — | 1 / 32 |
+
+## Reproduce the comparison
+
+From the study worktree, use the server on port 5197. Run `node tools/art/lunar/verify-new-grad-kits.mjs`. Setting `KIT_PROOF` to a JSON output path also saves the measurements, tested pin positions and counts. The [browser check](../../tools/art/lunar/verify-new-grad-kits.mjs) uses the same buttons available to a player for the paired builds, plus direct simulator calls for the full combination sweep. The [course tests](../../app/src/lib/pallet/works/__tests__/kit-course.test.ts) check the syllabus, grades, two seeds and stepping through simultaneous orders. Family tests also replace the story and alter goals without changing the work observed.
+
+The [earlier Works browser check](../../tools/art/lunar/verify-works.mjs) replays all 88 prior goals, including the 52 Junior goals. Its saved desktop measurements matched the baseline byte for byte. The original Yard, construction bench and campaign routes remain separate.
+
+## What changed after independent play
+
+- The hands-on tester found two stamp filters could each display 2/4 and silently disagree. The failed receipt now names the stamp, previous write owner and lookup owner. A player can open **Last save** and compare it to the tray.
+- The teaching reviewer found that advancing supplied a new expiry and even changed a successful replica route. Compatible builds carry over. The deliberately broken design is still available under **Starter**. The catalog now lets players fit individual wells. The search shows a sample of the rows fetched before filtering.
+- The challenge reviewer found that normal cancellation and an upload outage could draw attention away from late work. The summary now selects a delivery problem first, shows unfinished encoding at the deadline, and leaves a pure lease failure without a spurious outage diagnosis. Dispatch shows both quotas. A held shipment and an incomplete shipment have separate explanations.
+- A second pass through the interrupted pair found that two missing receipts at 12,000 ms could share the same inspector even when moving between them. The inspector now preserves the selected event. The browser verifies different trays and restores the first one when stepping back.

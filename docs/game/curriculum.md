@@ -26,6 +26,8 @@ Closing a completed scenario’s result opens **What you learned**. Add a short 
 
 ## New Grad
 
+The [New Grad kit study](new-grad-kits.md) tests the same 19 chapters on a separate practice floor. See the [36 comparisons](new-grad-kit-results.md) for where each decision holds under new demand. Campaign progression stays independent.
+
 Fourteen Tutorials introduce the foundations. Five Campaigns ask players to combine them. Each row lists the new decision and the knowledge it builds on.
 
 | Scenario | New decision | Prior knowledge or supplied setup |

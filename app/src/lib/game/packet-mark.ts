@@ -1,4 +1,5 @@
 import type { PackingSlip } from './resources/packing-slip';
+import type { Inspection } from './resources/order';
 
 export interface ModelTray {
 	readonly rows: readonly { id: number; left: number; right: number }[];
@@ -25,6 +26,9 @@ export interface Joint {
 	readonly details: string;
 }
 export interface Mark {
+	order?: Inspection;
+	/** A sampled input to this delivery, kept distinct from the customer's verdict. */
+	input?: { label: string; text: string; order: Inspection };
 	band?: number;
 	comparison?: Joint;
 	models?: ModelTray;

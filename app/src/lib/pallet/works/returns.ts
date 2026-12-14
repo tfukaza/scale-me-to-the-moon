@@ -81,6 +81,13 @@ export function cargoDeck(
 	}
 	for (let i = 0; i < six.length; i++) {
 		const [dx, dy] = sockets[six[i]];
+		if (m?.order) {
+			const well = m.order.wells[i];
+			if (!well) break;
+			if (well.actual) stamp(c, parts, x + dx, top + dy, pieces[well.actual.part][5]);
+			else stamp(c, sheet, x + dx, top + dy, frames[4][5]);
+			continue;
+		}
 		const bay = m?.slip?.bays[i];
 		if (bay?.via === 'missing') stamp(c, sheet, x + dx, top + dy, frames[4][phase]);
 		else stamp(c, parts, x + dx, top + dy, bay ? pieces[i][phase] : ghosts[i]);

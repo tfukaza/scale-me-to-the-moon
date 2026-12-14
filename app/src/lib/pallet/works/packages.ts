@@ -4,7 +4,7 @@ import { runFeed } from './line-feed';
 import { type Port } from './fitting';
 import type { Line } from './types';
 
-const names = ['Nose cone', 'Fins', 'Nozzle', 'Capsule', 'Fuel tank', 'Solar array'];
+export const names = ['Nose cone', 'Fins', 'Nozzle', 'Capsule', 'Fuel tank', 'Solar array'];
 const pads = bench(
 	['client', 'Launch dock'],
 	['app', 'Node.js'],
@@ -27,6 +27,32 @@ function sieve(
 		return value;
 	});
 	return { ...fit(pad, field, title, help, ...values), symbols };
+}
+export function packFilters(demand: number[]) {
+	return [
+		sieve(
+			2,
+			'distribute',
+			'Pack on write',
+			'Send each selected part to every linked box when the master changes. One insert takes 20 ms.',
+			demand,
+		),
+		fit(
+			1,
+			'list',
+			'Saved box',
+			'Clone the customer’s prepacked box. Cloning the whole box takes one read.',
+			['Skip box', false],
+			['Clone box', true],
+		),
+		sieve(
+			1,
+			'fetch',
+			'Add on read',
+			'Clone these masters when a request arrives. Each lookup costs 10 ms. The newest fitting copy wins.',
+			demand,
+		),
+	];
 }
 function order(
 	title: string,
@@ -56,28 +82,7 @@ function order(
 		pads,
 		load,
 		sockets: [
-			sieve(
-				2,
-				'distribute',
-				'Pack on write',
-				'Send each selected part to every linked box when the master changes. One insert takes 20 ms.',
-				demand,
-			),
-			fit(
-				1,
-				'list',
-				'Saved box',
-				'Clone the customer’s prepacked box. Cloning the whole box takes one read.',
-				['Skip box', false],
-				['Clone box', true],
-			),
-			sieve(
-				1,
-				'fetch',
-				'Add on read',
-				'Clone these masters when a request arrives. Each lookup costs 10 ms. The newest fitting copy wins.',
-				demand,
-			),
+			...packFilters(demand),
 			fit(
 				5,
 				'cache',
@@ -138,7 +143,7 @@ export const kits: Line<LineCard> = {
 		const batch = c.load;
 		if (batch.mode !== 'projection') throw Error('Expected a collection');
 		const tape = new Tape(batch.duration);
-		tape.fitted = [{}, {}, {}, {}, {}, { offline: plan.cache === 'none' }];
+		tape.fitted = c.pads.map((p) => (p.kind === 'cache' ? { offline: plan.cache === 'none' } : {}));
 		runFeed(
 			{
 				...batch,

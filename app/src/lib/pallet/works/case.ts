@@ -22,11 +22,31 @@ export function openCase(
 	focus: Mark | undefined,
 	phase: number,
 	saved = false,
+	orderPage = 0,
+	input = false,
 ) {
 	const center = Math.round(x);
 	const datum = Math.round(y) + drawer.offset + 16;
 	const step = Math.max(0, Math.min(5, Math.floor(phase)));
 	stamp(c, sheet, center, datum, drawer.case);
+	const order = (input && mark?.input?.order) || mark?.order;
+	if (order) {
+		for (let i = 0; i < drawer.sockets.length; i++) {
+			const well = order.wells[i + orderPage * drawer.sockets.length];
+			if (!well) break;
+			const [dx, dy] = drawer.sockets[i];
+			const item = saved ? well.wanted : well.actual;
+			if (item) {
+				const light = saved ? drawer.primary : well.fits ? drawer[item.via] : drawer.reject;
+				stamp(c, sheet, center + dx, datum, light);
+				stamp(c, parts, center + dx, datum + dy, frames[item.part][5]);
+			} else if (!saved && well.wanted) {
+				stamp(c, sheet, center + dx, datum, drawer.empty);
+				stamp(c, parts, center + dx, datum + dy, ghosts[well.wanted.part]);
+			}
+		}
+		return;
+	}
 	if (!options.length) {
 		const contents = (saved && mark?.stored) || mark;
 		const slip = contents?.slip;
