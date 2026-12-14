@@ -84,12 +84,15 @@ it('restarts only one workload and retires a deleted instance by its stable ID',
 	const id = draw(0);
 	expect(draw(2001)).toBe(id);
 	expect(motion.frame(id)).toBe(12);
+	expect(motion.platformFrame(id, 12)).toBe(-1);
 	draw(2300);
 	expect(motion.frame(id)).toBeGreaterThan(0);
 	expect(motion.exits).toHaveLength(0);
 	const next = draw(6001);
 	expect(next).not.toBe(id);
 	expect(motion.frame(next)).toBe(0);
+	expect(motion.platformFrame(next, 0)).toBe(0);
+	expect(motion.exits[0].platform).toBe(true);
 	expect(motion.exits).toHaveLength(1);
 });
 

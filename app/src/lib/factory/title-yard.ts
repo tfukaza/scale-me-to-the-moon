@@ -1,3 +1,4 @@
+import { podPlatform } from './pod-platform';
 import { curbSockets, slab } from './yard-slab';
 import { curbRise } from './yard-paint';
 import { liftSheet } from './floor-sprite';
@@ -125,7 +126,8 @@ export function titleYard(
 				const p = bay.slots[slot];
 				const { film, run } = pods[pod.workload];
 				const left = p.x - 68,
-					top = p.y - 100;
+					top = p.y - 103;
+				podPlatform(ctx, p.x, p.y, 136, step);
 				if (step >= 0) paintLife(ctx, film, step, left, top);
 				else {
 					const working = pod.phase === 'ready' && t >= 0;

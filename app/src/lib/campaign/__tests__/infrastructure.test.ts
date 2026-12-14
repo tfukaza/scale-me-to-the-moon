@@ -98,3 +98,38 @@ it('reports contiguous allocation offsets and deterministic placement and ready 
 	run.advanceTo(1001);
 	expect(run.snapshot().nodes[0].acknowledgedAt).toBe(1000);
 });
+
+function missedTargets(id: string, edit: (plan: Infrastructure) => void) {
+	const goal = clusterChapters.find((c) => c.id === id)!.goals[0];
+	const plan = structuredClone(goal.starter);
+	edit(plan);
+	expect(permitted(plan, goal.starter, clusterProfiles[id])).toBe(true);
+	const run = new InfrastructureRun(plan, goal.demand);
+	run.advanceTo(goal.demand.duration * 1000);
+	return score(run.snapshot(), goal.targets).filter((row) => !row.pass).map((row) => row.label);
+}
+
+it('charges for keeping the same four replicas warm outside the ticket rush', () => {
+	const compare = (start: 'always' | 'automatic' | 'scheduled') =>
+		missedTargets('opening-night', (plan) => {
+			plan.workloads[0].replicas = 4;
+			Object.assign(plan.hosts[1], { start, from: 4, until: 16 });
+		});
+	expect(compare('always')).toEqual(['Cost']);
+	expect(compare('automatic')).toEqual(['Cost']);
+	expect(compare('scheduled')).toEqual([]);
+});
+
+it('distinguishes contract cost, supply guarantees and interruption on the same four-unit rental', () => {
+	const compare = (purchase: Infrastructure['hosts'][number]['purchase'], start: 'always' | 'scheduled') =>
+		missedTargets('hybrid-migration', (plan) => {
+			const rental = host('rental', 'West', { x: 7, y: 5, width: 4, height: 1 }, purchase);
+			plan.hosts.push({ ...rental, start, from: 6, until: 24 });
+		});
+	expect(compare('on-demand', 'always')).toEqual(['Cost']);
+	expect(compare('on-demand', 'scheduled')).toEqual(['Videos']);
+	expect(compare('reserved', 'scheduled')).toEqual(['Cost']);
+	expect(compare('spot', 'always')).toContain('Videos');
+	expect(compare('committed', 'scheduled')).toEqual(['Videos']);
+	expect(compare('committed', 'always')).toEqual([]);
+});

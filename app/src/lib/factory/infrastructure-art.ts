@@ -1,3 +1,4 @@
+import { podPlatform } from './pod-platform';
 import { interpolatePolyline } from '../game/polyline';
 import { LinkMotion, paintLead } from './link-motion';
 import { YardLeads } from './yard-leads';
@@ -130,9 +131,10 @@ export function mount(h: HostPlan, pod: NodeView['pods'][number]) {
 	p.y -= curbRise;
 	return p;
 }
-export function machine(ctx: Ctx, art: Sprites, row: number, p: Cell, size = 72, pose = 0, life = -1) {
+export function machine(ctx: Ctx, art: Sprites, row: number, p: Cell, size = 72, pose = 0, life = -1, platformFrame?: number) {
+	if (platformFrame !== undefined) podPlatform(ctx, p.x, p.y, size, platformFrame);
 	const x = p.x - size / 2,
-		y = p.y - Math.round(size * 0.71);
+		y = p.y - Math.round(size * 0.71) - (platformFrame === undefined ? 0 : 3);
 	const film = art.films[row]?.[size];
 	if (life >= 0 && life < 21 && film) paintLife(ctx, film, life, x, y);
 	else
@@ -348,6 +350,7 @@ function stampPlatform(ctx: Ctx, art: Sprites, h: HostPlan, n: NodeView, selecte
 }
 const managedSlot = (i: number) => ({ x: 54 + (i % 3) * 24, y: 334 + Math.floor(i / 3) * 24 });
 interface Fixture {
+	platform: boolean;
 	row: number;
 	size: number;
 	p: Cell;
@@ -379,12 +382,13 @@ export class YardMotion {
 	private now = 0;
 	private edit = false;
 	private fresh = true;
-	private track(key: string, row: number, size: number, p: Cell, pod?: NodeView['pods'][number], delay = 0) {
+	private track(key: string, row: number, size: number, p: Cell, pod?: NodeView['pods'][number], delay = 0, platform = false) {
 		const old = this.fixtures.get(key);
 		const changed = !old || old.row !== row || (!this.edit && pod && old.pod !== pod.id);
 		if (changed && old) this.release(old);
 		if (changed) {
 			this.fixtures.set(key, {
+				platform,
 				row,
 				size,
 				p,
@@ -398,6 +402,7 @@ export class YardMotion {
 			old.seen = this.serial;
 			old.p = p;
 			old.size = size;
+			old.platform = platform;
 			old.pod = pod?.id;
 			if (
 				!this.edit &&
@@ -463,9 +468,9 @@ export class YardMotion {
 					const p = h ? mount(h, pod) : managedSlot(i);
 					const size = !h ? 24 : pod.units < 3 ? 36 : pod.units < 7 ? 48 : 72;
 					const delay = h && this.slabProgress(h.id) < 1 ? 280 : 0;
-					this.track(key, images[pod.image], size, p, pod, delay);
+					this.track(key, images[pod.image], size, p, pod, delay, !h || h.joined);
 					this.nextIds.set(pod.id, key);
-					if (pod.sidecar) this.track(key + '+', 3, 24, { x: p.x + 10, y: p.y + 3 }, undefined, delay);
+					if (pod.sidecar) this.track(key + '+', 3, 24, { x: p.x + 10, y: p.y + (h?.joined ? 0 : 3) }, undefined, delay);
 				}
 			}
 			for (const [id, f] of this.fixtures)
@@ -523,12 +528,18 @@ export class YardMotion {
 		const index = Math.floor(((elapsed - (f.restart ? 180 : 0)) * 12) / (f.size === 72 && f.row >= 4 ? 800 : 500));
 		return index < 12 ? index : -1;
 	}
+	platformFrame(id: number, life: number) {
+		// A container restart leaves the Pod and its pallet in place.
+		const f = this.fixtures.get(this.ids.get(id) ?? '');
+		return f?.platform ? (f.restart ? -1 : life) : undefined;
+	}
 	paintExits(ctx: Ctx, art: Sprites) {
 		let write = 0;
 		for (const f of this.exits) {
 			const t = ((f.edit ? this.time : this.now) - f.removed) / (f.row >= 4 ? 550 : 350);
 			if (t >= 1) continue;
-			machine(ctx, art, f.row, f.p, f.size, 0, 12 + Math.floor(9 * t));
+			const life = 12 + Math.floor(9 * t);
+			machine(ctx, art, f.row, f.p, f.size, 0, life, f.platform ? life : undefined);
 			this.exits[write++] = f;
 		}
 		this.exits.length = write;
@@ -605,8 +616,9 @@ export function drawRegion(
 			const p = motion.position(pod.id) ?? mount(h, pod);
 			const pose = motion.pose(pod, still);
 			const size = pod.units < 3 ? 36 : pod.units < 7 ? 48 : 72;
-			machine(ctx, art, images[pod.image], p, size, pose, motion.frame(pod.id));
-			if (pod.sidecar) machine(ctx, art, 3, { x: p.x + 10, y: p.y + 3 }, 24, pose >= 18 ? 6 + Math.floor((pose - 18) / 4) : pose, motion.frame(pod.id, true));
+			const life = motion.frame(pod.id);
+			machine(ctx, art, images[pod.image], p, size, pose, life, motion.platformFrame(pod.id, life));
+			if (pod.sidecar) machine(ctx, art, 3, { x: p.x + 10, y: p.y + (h?.joined ? 0 : 3) }, 24, pose >= 18 ? 6 + Math.floor((pose - 18) / 4) : pose, motion.frame(pod.id, true));
 			if (pod.image === 'postgresql' && frame.groups.some((g) => g.id === pod.group && g.volume)) {
 				ctx.fillStyle = '#a4c8d5';
 				ctx.fillRect(p.x + 6, p.y - 7, 8, 9);
@@ -661,8 +673,11 @@ export function drawRegion(
 		}
 		machine(ctx, art, 7, site, 72, 0, motion.frame('pool'));
 		if (pool)
-			for (let i = 0; i < Math.min(6, pool.pods.length); i++)
-				machine(ctx, art, images[pool.pods[i].image], managedSlot(i), 24, motion.pose(pool.pods[i], still), motion.frame(pool.pods[i].id));
+			for (let i = 0; i < Math.min(6, pool.pods.length); i++) {
+				const pod = pool.pods[i];
+				const life = motion.frame(pod.id);
+				machine(ctx, art, images[pod.image], managedSlot(i), 24, motion.pose(pod, still), life, motion.platformFrame(pod.id, life));
+			}
 	}
 	if (draft) pad(ctx, draft, free(plan, r.id, draft, except) ? mint : coral);
 	if (wire) line(ctx, wire.from, wire.to, amber, true);
