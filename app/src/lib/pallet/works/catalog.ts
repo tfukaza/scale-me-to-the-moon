@@ -76,11 +76,13 @@ export const kitShifts: Shift[] = shifts
 	.map((s) => {
 		const entry = workshop.find((e) => e.card.id === s.card.id && e.card.goal === s.card.goal);
 		if (!entry) throw new Error('Missing kit board ' + s.key);
-		return {
+		const base: Shift = {
 			...s,
 			card: entry.card,
 			measure: entry.measure,
 			key: 'kits/' + s.key,
 			level: newGrad.findIndex((c) => c.id === s.card.id) + 1,
 		};
+		if (entry.extra) extras.set(base, { ...base, ...entry.extra, key: base.key + '/extra', bonus: true });
+		return base;
 	});

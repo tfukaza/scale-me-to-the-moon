@@ -6,13 +6,13 @@ Each link opens the prepared starter. Both runs use the same demand and seed 714
 
 The browser exercise played all 36 goals in sequence on a 1280 × 910 desktop and a 390 × 844 touch viewport. It tried the carried example at all 15 compatible transitions. Fourteen needed another edit. In Morning edition the example already protected the editor, so the new constraint held. Moving that read to the replica fails.
 
-The last column counts passing settings among all selectable arrangements, including inactive controls. These counts measure configuration space. They overstate the number of distinct ideas, especially when a later goal makes a previously idle socket useful. Across the 19,181 goal and settings combinations the simulator accepted 236. No passing trace contained an incomplete order slip. Dispatch has one passing arrangement with late jobs because it sets two on-time quotas. Some large workloads sample their visible slips. The exercise does not prove correctness for different traffic or measure human learning.
+The last column counts passing settings among all selectable arrangements, including inactive controls. These counts measure configuration space. They overstate the number of distinct ideas, especially when a later goal makes a previously idle socket useful. Across the 19,181 goal and settings combinations the simulator accepted 233. No passing trace contained an incomplete order slip. Dispatch has one passing arrangement with late jobs because it sets two on-time quotas. Some large workloads sample their visible slips. The exercise does not prove correctness for different traffic or measure human learning. The optional two-host experiment is counted separately below.
 
 | Chapter and goal | Starter → example · target | Previous example | Passing settings |
 |---|---|---|---:|
 | [1.1 · The new nozzle](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=first-server&goal=1) | **Correct in time 0 → 3 · ≥ 3**<br>**Fresh author checks 0 → 1 · ≥ 1** | — | 1 / 32 |
-| [2.1 · Twelve different kits](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=catalog&goal=1) | **Correct in time 3 → 12 · ≥ 12** | — | 6 / 12 |
-| [2.2 · Twenty empty trays](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=catalog&goal=2) | Correct in time 20 → 20 · ≥ 20<br>**Peak connections 20 → 4 · ≤ 10** | Miss | 2 / 12 |
+| [2.1 · Twelve different kits](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=catalog&goal=1) | **Correct in time 3 → 12 · ≥ 12**<br>Lease credits 11 → 14 · ≤ 14 | — | 3 / 12 |
+| [2.2 · Twenty empty trays](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=catalog&goal=2) | **Correct in time 18 → 20 · ≥ 20**<br>Lease credits 14 → 14 · ≤ 14 | Miss | 2 / 12 |
 | [3.1 · The overnight handoff](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=guestbook&goal=1) | Correct in time 2 → 2 · ≥ 2<br>**Remote stores 1 → 0 · ≤ 0** | — | 1 / 4 |
 | [4.1 · The depot opens](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=blog-data&goal=1) | Cones saved 20 → 20 · ≥ 20<br>**Last save 320 → 140 · ≤ 200 ms** | — | 4 / 8 |
 | [4.2 · Rush at the depot](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=blog-data&goal=2) | **Complete in 200 ms 2 → 32 · ≥ 31** | Miss | 1 / 8 |
@@ -46,6 +46,33 @@ The last column counts passing settings among all selectable arrangements, inclu
 | [18.1 · Six seconds to curtain](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=premiere&goal=1) | **Previews by 6 s 2 → 8 · ≥ 8**<br>HD by 40 s 8 → 8 · ≥ 8<br>Lease 8 → 16 · ≤ 24 $/hr | — | 20 / 72 |
 | [18.2 · The uplink goes dark](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=premiere&goal=2) | Encoded by 6 s 2 → 2 · ≥ 2<br>**On S3 by 6 s 0 → 2 · ≥ 2**<br>Lease 16 → 16 · ≤ 24 $/hr | Miss | 16 / 72 |
 | [19.1 · The last nozzle](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=seats&goal=1) | **Correct by 200 ms 3 → 8 · ≥ 8**<br>**Wrong records 2 → 0 · ≤ 0** | — | 1 / 32 |
+
+## Replay the first three lessons
+
+**1 · Persistence.** Wire both links. Echo the loaded pallet and clone into empty trays. A reply arrives in 13 ms with no receipt. Both clones still have fins. Store the pallet and leave the return open for 3/3. Block the return and the commit still happens at 45 ms, with 0/3 replies delivered.
+
+**2 · Provisioning.** Carry two lanes and bypass from launch into the [burst](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=catalog&goal=2). Kit 19 misses first. **Trace wait** follows the longest queue, on kit 20. Keep the two lanes and change only PgBouncer. The previous ten-connection grading rule is gone. Each crew gets 350 ms and the total lease must stay within 14 credits.
+
+| Lanes | Pool | Lease | On time | Kit 20 pool wait | Disk wait | Query | Delivery |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 2 | Bypass | 14 | 18/20 | 0 ms | 300 ms | 48 ms | 389 ms |
+| 2 | 1 | 14 | 10/20 | 588 ms | 0 ms | 32 ms | 661 ms |
+| 2 | 4 | 14 | 20/20 | 236 ms | 32 ms | 32 ms | 341 ms |
+| 2 | 10 | 14 | 20/20 | 140 ms | 128 ms | 32 ms | 341 ms |
+| 4 | Bypass | 20 | 20/20 | 0 ms | 108 ms | 32 ms | 181 ms |
+
+The last tray takes another 41 ms in every row for app waiting, app service and fiber. Four connections save 32 ms of combined queueing and 16 ms of query service relative to bypass. The same two lanes can sit half idle with just one connection. On launch, either successful pool setting can already handle the burst. The carry column uses the bypass example.
+
+**3 · Storage ownership.** After a successful SQLite handoff, choose **Extra shift · The second host** or [open it directly](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=guestbook&goal=1&extra=1). The same save at 0 ms runs on A. B takes the same read at 90 ms. Both files begin with fins. Select **Last save** to check the nozzle against **Delivery**. The original one-host board remains a separate practice build.
+
+| Storage | Remote lease | A saves | B reads | Correct by 70 ms each |
+|---|---|---|---|---:|
+| Local files | Released | Nozzle in 45 ms | Fins in 45 ms | 1/2 |
+| Local files | Rented | Nozzle in 45 ms | Fins in 45 ms | 1/2 |
+| Remote | Released | No route | No route | 0/2 |
+| Remote | Rented | Nozzle in 53 ms | Nozzle in 53 ms | 2/2 |
+
+Only one of these four extra arrangements works. Each run starts fresh. The two local files are independent snapshots. Time alone will never copy this edit. The [separate directory test](../../app/src/lib/game/resources/__tests__/packet-line.test.ts) also writes from B, then reads from both hosts to distinguish local persistence from lost updates.
 
 ## Reproduce the comparison
 

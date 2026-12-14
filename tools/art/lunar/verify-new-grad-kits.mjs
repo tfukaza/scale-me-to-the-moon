@@ -90,6 +90,11 @@ async function course(width, height, deviceScaleFactor) {
 	const click = async (locator) => (phone ? locator.tap() : locator.click());
 	const press = (name) => click(page.getByRole('button', { name, exact: true }));
 	const selector = (s) => click(page.locator(s));
+	async function setPart(pad, slot, value) {
+		await selector('[data-pad="' + pad + '"]');
+		await selector('[data-slot="' + slot + '"]');
+		await selector('[data-part="' + value + '"]');
+	}
 	for (const [index, plan] of plans.entries()) {
 		try {
 			assert.equal(await page.locator('h1').innerText(), plan.title);
@@ -108,6 +113,13 @@ async function course(width, height, deviceScaleFactor) {
 			await page.locator('.result').waitFor();
 			assert.equal(await page.locator('.result.passed').count(), 0);
 			const order = page.locator('.order');
+			if (plan.key === 'catalog/2') {
+				assert.match(await order.innerText(), /Kit 19 .*381 ms · late/);
+				assert.match(await page.locator('.wait').innerText(), /Pallet 20 .*Disk wait 300 ms/);
+				await press('Trace wait');
+				assert.match(await page.locator('.slip').innerText(), /33 ms.*Pallet 20/);
+				await press('Finish');
+			}
 			if (plan.key === 'fulfillment/3') {
 				const pixels = () => page.locator('.cutaway canvas').evaluate((c) => c.toDataURL());
 				const stock = await pixels();
@@ -156,6 +168,43 @@ async function course(width, height, deviceScaleFactor) {
 			await press('Finish');
 			await page.locator('.result.passed').waitFor();
 			assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'page overflow');
+			if (plan.key === 'catalog/1') {
+				await setPart(2, 0, 2);
+				await press('Finish');
+				assert.match(await order.innerText(), /Lease credits ≤ 14 · 20/);
+				await press('Undo');
+				await press('Finish');
+				await page.locator('.result.passed').waitFor();
+			}
+			if (plan.key === 'catalog/2') {
+				assert.match(await page.locator('.wait').innerText(), /Query 48 → 32 ms/);
+				assert.match(await order.innerText(), /341 ms .*4 busy at admission/);
+			}
+			if (plan.key === 'guestbook/1') {
+				await press('Extra shift · The second host');
+				assert.match(await order.innerText(), /carried over/);
+				assert.match(page.url(), /extra=1&mode=kits/);
+				await press('Finish');
+				assert.match(await order.innerText(), /Saved at SQLite A v2 → SQLite B clone v1/);
+				assert.match(await order.innerText(), /Missing Nozzle .*Fins 1 v1/);
+				await press('Last save');
+				assert.match(await order.innerText(), /Host A .*Save receipt · SQLite A v2/);
+				assert.match(await order.innerText(), /Nozzle 1 v2/);
+				await press('Delivery');
+				await setPart(2, 1, 0);
+				await press('Finish');
+				assert.match(await order.innerText(), /SQLite B clone v1/);
+				await setPart(3, 0, 0);
+				for (const i of [1, 3]) assert.match(await page.locator('[data-pad="' + i + '"]').innerText(), /Remote/);
+				await press('Finish');
+				await page.locator('.result.passed').waitFor();
+				assert.match(await order.innerText(), /Host B .*PostgreSQL clone v2 · 53 ms/);
+				assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+				await press('Original load');
+				await press('Finish');
+				await page.locator('.result.passed').waitFor();
+				assert.match(await order.innerText(), /SQLite clone v2 · 45 ms/);
+			}
 			if (plan.key === 'product-catalog/3') {
 				await press('Stored row');
 				assert.match(await order.innerText(), /Tank tag/);

@@ -1,16 +1,18 @@
 import { expect, it } from 'vitest';
 import { kitPath } from '../kit-path';
 import { pathWins } from './kit-path-fixture';
-import { passes } from '../playback';
+import { comparison, passes, Playback } from '../playback';
+import { extras, kitShifts, urlFor } from '../catalog';
 function measure(key: string, pins: number[]) {
 	const card = kitPath.cards.find((c) => c.id + '/' + c.goal === key)!;
 	return kitPath.run(card, pins, 7143);
 }
-for (const card of kitPath.cards) {
+const transfers: Record<string, number[]> = { 'guestbook/1': [0, 0] };
+for (const card of [...kitPath.cards, ...(kitPath.extra?.values() ?? [])]) {
 	const key = card.id + '/' + card.goal;
-	it(key + ' verifies the kit that was returned', () => {
-		const win = pathWins[key];
-		const r = measure(key, win);
+	it(card.title + ' verifies the kit that was returned', () => {
+		const win = (kitPath.cards.includes(card) ? pathWins : transfers)[key];
+		const r = kitPath.run(card, win, 7143);
 		expect(r.checks.every(passes), JSON.stringify(r.checks)).toBe(true);
 		expect(r.marks.filter((m) => m.order)).toHaveLength(card.load.requests.length);
 		expect(kitPath.run(card, card.start, 7143).checks.every(passes)).toBe(false);
@@ -32,6 +34,67 @@ for (const card of kitPath.cards) {
 		).toEqual(r.marks);
 	});
 }
+it('prices the lanes in both loads and admits any pool that serves the rush within the lease', () => {
+	const launch = (lanes: number) => measure('catalog/1', [lanes, 0]);
+	expect([0, 1, 2].map((n) => launch(n).checks.map((c) => c.value))).toEqual([
+		[3, 11],
+		[12, 14],
+		[12, 20],
+	]);
+	expect(launch(2).checks.map(passes)).toEqual([true, false]);
+	const rush = (pool: number) => measure('catalog/2', [1, pool]);
+	const direct = rush(0);
+	expect(direct.checks.map((c) => c.value)).toEqual([18, 14]);
+	expect(direct.marks.at(-1)?.text).toContain('389 ms · late · 20 busy at admission · 48 ms query');
+	expect(rush(1).checks[0].value).toBe(10);
+	for (const n of [2, 3]) {
+		const r = rush(n);
+		expect(r.checks.every(passes)).toBe(true);
+		expect(r.marks.at(-1)?.at).toBe(341);
+		expect(comparison(r, direct).delta).toContain('Query 48 → 32 ms');
+	}
+	expect(measure('catalog/2', [2, 0]).checks.map(passes)).toEqual([true, false]);
+	expect(comparison(rush(2), direct).delta).toContain('Pool 0 → 236 ms · Disk 300 → 32 ms');
+});
+it('moves only the pickup to host B and keeps the previous local save visible', () => {
+	const base = kitShifts.find((s) => s.key === 'kits/guestbook/1')!;
+	const next = extras.get(base)!;
+	expect(urlFor(next)).toBe('?chapter=guestbook&goal=1&extra=1&mode=kits');
+	expect(next.card.sockets).toBe(base.card.sockets);
+	const original = pathWins['guestbook/1'];
+	expect(new Playback(base, original).passed).toBe(true);
+	for (const seed of [7143, 4919]) {
+		for (const [pins, count] of [
+			[[1, 1], 1],
+			[[1, 0], 1],
+			[[0, 1], 0],
+			[[0, 0], 2],
+		] as const) {
+			const r = next.measure(pins, seed);
+			expect(r.checks[0].value).toBe(count);
+			expect(r.checks.every(passes)).toBe(count === 2);
+		}
+	}
+	const local = new Playback(next, original);
+	expect(local.pinsByPad[3]).toEqual([0]);
+	expect(local.pinsByPad[3]).toEqual(local.pinsByPad[1]);
+	const failed = local.receipt.marks[local.resultBox];
+	expect(failed.text).toContain('Saved at SQLite A v2 → SQLite B clone v1');
+	expect(failed.input?.order.actual.map((p) => p.part)).toEqual([0, 2]);
+	expect(failed.order?.actual.map((p) => p.part)).toEqual([0, 1]);
+	expect(local.wires).toEqual([
+		[0, 1],
+		[0, 3],
+	]);
+	const shared = new Playback(next, [0, 0]);
+	expect(shared.wires).toEqual(
+		expect.arrayContaining([
+			[1, 2],
+			[2, 3],
+		]),
+	);
+	expect(shared.receipt.marks.at(-1)?.order?.actual.map((p) => p.part)).toEqual([0, 2]);
+});
 it('a save receipt proves a write, and readback tests the physical cargo independently of the revision', () => {
 	const card = kitPath.cards[0];
 	const requests = card.load.requests.map((d) => ({ ...d, parcel: { ...d.parcel!, load: d.parcel!.initial } }));

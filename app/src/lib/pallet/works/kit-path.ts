@@ -57,9 +57,19 @@ function unpack(bits: number, key: number, revision: number, via: Supply = 'prim
 	for (let i = 0; i < 6; i++) if (bits & (1 << i)) parts.push(piece(i, key + 1, revision, via));
 	return parts;
 }
-function inspect(trial: PacketLine, card: PathCard) {
+interface KitCard extends PathCard {
+	showQuery?: boolean;
+}
+function shelfName(origin: number, load: KitCard['load'], split: boolean) {
+	if (origin === 1) return load.double === undefined ? 'SQLite' : 'SQLite A';
+	if (origin === load.double) return 'SQLite B';
+	if (origin === load.edge) return 'Cache';
+	if (split) return origin === 2 ? 'Owner A' : 'Owner B';
+	return origin === load.secondary ? 'Replica' : 'PostgreSQL';
+}
+function inspect(trial: PacketLine, card: KitCard) {
 	const complete = new Set<Demand>();
-	const saves = new Map<number, { name: string; order: Inspection }>();
+	const saves = new Map<number, { name: string; host: string; order: Inspection }>();
 	for (const [d, mark] of trial.blocked) {
 		const revision = d.put ?? d.expect ?? 1;
 		Object.assign(mark, inspectOrder(unpack(manifest(d.key, revision), d.key, revision), []));
@@ -74,18 +84,7 @@ function inspect(trial: PacketLine, card: PathCard) {
 		const result = inspectOrder(wanted, actual, elapsed, card.limit);
 		Object.assign(mark, result);
 		const split = card.load.secondary !== undefined && card.load.lag === undefined;
-		const shelf =
-			origin === 1
-				? 'SQLite'
-				: origin === card.load.edge
-					? 'Cache'
-					: split
-						? origin === 2
-							? 'Owner A'
-							: 'Owner B'
-						: origin === card.load.secondary
-							? 'Replica'
-							: 'PostgreSQL';
+		const shelf = shelfName(origin, card.load, split);
 		const action = echoed
 			? d.put
 				? 'Echo · no save receipt'
@@ -99,18 +98,21 @@ function inspect(trial: PacketLine, card: PathCard) {
 				: !d.put && d.expect === undefined
 					? ' · either edition'
 					: '';
-		if (d.put && !echoed && row) saves.set(d.key, { name: shelf + ' v' + row.version, order: result.order });
+		const host = card.load.double === undefined ? '' : mark.from === card.load.double ? 'Host B · ' : 'Host A · ';
+		if (d.put && !echoed && row) saves.set(d.key, { name: shelf + ' v' + row.version, host, order: result.order });
 		const stamp = split && d.parcel ? families[d.parcel.stamp] + ' stamp · ' : '';
 		const save = !d.put ? saves.get(d.key) : undefined;
 		if (save)
 			mark.input = {
 				label: 'Last save',
-				text: 'Kit ' + (d.key + 1) + ' · ' + stamp + 'Save receipt · ' + save.name,
+				text: save.host + 'Kit ' + (d.key + 1) + ' · ' + stamp + 'Save receipt · ' + save.name,
 				order: save.order,
 			};
 		const prior = save && (split || !result.slip.complete) ? 'Saved at ' + save.name + ' → ' : '';
+		const query = card.showQuery && trial.queries.get(d);
 		mark.text =
 			(d.editor ? 'Rae · ' : '') +
+			host +
 			'Kit ' +
 			(d.key + 1) +
 			' · ' +
@@ -121,22 +123,24 @@ function inspect(trial: PacketLine, card: PathCard) {
 			' · ' +
 			Math.round(elapsed * 100) / 100 +
 			' ms' +
-			(result.slip.late ? ' · late' : '');
+			(result.slip.late ? ' · late' : '') +
+			(query ? ' · ' + query.busy + ' busy at admission · ' + query.serviceMs + ' ms query' : '');
 		if (result.slip.complete) complete.add(d);
 		else mark.op = 'drop';
 	}
 	return complete;
 }
 
-interface Brief {
+interface Brief extends Partial<Pick<KitCard, 'limit' | 'start' | 'check' | 'showQuery'>> {
 	title: string;
 	brief: string;
 	lesson: string;
 }
-const cards: PathCard[] = [];
+const cards: KitCard[] = [];
+const extra = new Map<KitCard, KitCard>();
 function chapter(id: string, goals: Brief[], shape?: (base: PathCard) => Pick<PathCard, 'sockets' | 'start'>) {
 	const original = path.cards.filter((c) => c.id === id);
-	for (const [i, goal] of goals.entries()) {
+	const group = goals.map((goal, i): KitCard => {
 		const base = original[i];
 		const requests = base.load.requests.map((d) => ({
 			...d,
@@ -146,15 +150,17 @@ function chapter(id: string, goals: Brief[], shape?: (base: PathCard) => Pick<Pa
 				load: d.put ? manifest(d.key, d.put) : undefined,
 			},
 		}));
-		cards.push({
+		return {
 			...base,
 			...goal,
 			...shape?.(base),
 			cargo: 'order',
 			load: { ...base.load, requests },
 			pads: [{ kind: 'client', name: 'Launch dock' }, ...base.pads.slice(1)],
-		});
-	}
+		};
+	});
+	cards.push(...group);
+	return group;
 }
 chapter(
 	'first-server',
@@ -168,26 +174,34 @@ chapter(
 		},
 	],
 	(base) => ({
-		sockets: [base.sockets[0], base.sockets[1], incoming, outgoing, base.sockets[2]],
+		sockets: [base.sockets[0], { ...base.sockets[1], title: 'DB link' }, incoming, outgoing, base.sockets[2]],
 		start: [0, 0, 0, 0, 1],
 	}),
 );
+const counterLease = { metric: 'budget', max: true, target: 14 } as const;
 chapter('catalog', [
 	{
 		title: 'Twelve different kits',
+		check: [{ metric: 'good', target: 12 }, counterLease],
+		showQuery: true,
 		brief:
-			'Twelve crews each want their own kit in 90 ms. A disk lane can make one clone at a time. Find the first late pallet.',
-		lesson: 'Independent lookups used several disk lanes at once. Each clone still took the same service time.',
+			'Twelve crews arrive 15 ms apart. Return each kit in 90 ms. You have 14 lease credits. Node.js uses 8 and each PostgreSQL lane costs 3.',
+		lesson:
+			'The first clone still took 32 ms to make. A second lane let the next crew start before it finished. More lanes would exceed the lease.',
 	},
 	{
 		title: 'Twenty empty trays',
+		limit: 350,
+		start: [1, 0],
+		check: [{ metric: 'good', target: 20 }, counterLease],
+		showQuery: true,
 		brief:
-			'Twenty crews arrive together. Return each kit within 185 ms with at most ten open connections. Where does the last tray wait?',
+			'All 20 crews arrive together. Return each kit in 350 ms. Same 14 credits, 8 for Node.js and 3 per lane. Where does the last tray wait?',
 		lesson:
-			'PgBouncer limits the pallets inside PostgreSQL. A tight pool moves waiting upstream and can leave disk lanes idle.',
+			'PgBouncer held some trays outside PostgreSQL. Both lanes stayed busy and the last query took 32 ms. A single connection would leave a lane idle.',
 	},
 ]);
-chapter(
+const [overnight] = chapter(
 	'guestbook',
 	[
 		{
@@ -195,7 +209,7 @@ chapter(
 			brief:
 				'One host, two shifts. Save the new nozzle and clone it for the morning crew within 70 ms each. Give back the rented server.',
 			lesson:
-				'Node.js could reach its own SQLite file after the rental ended. Another host would need a path to the same data.',
+				'Both shifts used the same SQLite file on one host. What would the next crew get if a different host filled its tray?',
 		},
 	],
 	(base) => ({
@@ -203,13 +217,31 @@ chapter(
 			{
 				...base.sockets[0],
 				title: 'Kit storage',
-				help: 'Store and clone in the same SQLite file on this host or use PostgreSQL over fiber.',
+				help: 'This setting applies to every Node.js host. Each uses its own SQLite file or reaches the same PostgreSQL server over fiber.',
 			},
-			base.sockets[1],
+			{ ...base.sockets[1], options: ['Rented', 'Released'] },
 		],
 		start: base.start,
 	}),
 );
+extra.set(overnight, {
+	...overnight,
+	title: 'The second host',
+	brief:
+		'Both hosts start with fins. A saves a nozzle. What will B send back? Run, then compare Last save and Delivery. Each trip has 70 ms. No lease cap.',
+	lesson:
+		'A saved the nozzle in PostgreSQL. B could read the same row. Two local files that started alike had no way to share the edit.',
+	pads: [
+		overnight.pads[0],
+		{ kind: 'app', name: 'Node.js A' },
+		overnight.pads[2],
+		{ kind: 'app', name: 'Node.js B', settingsFrom: 1 },
+	],
+	fixed: { ...overnight.fixed, apps: 2 },
+	load: { ...overnight.load, double: 3 },
+	start: [1, 1],
+	check: [{ metric: 'good', target: 2 }],
+});
 chapter('morning-edition', [
 	{
 		title: 'Two shelves',
@@ -287,7 +319,8 @@ chapter('blog', [
 			'Reading kit 1 renewed its place under LRU. FIFO would evict the oldest arrival even after it had just been used.',
 	},
 ]);
-export const kitPath: Line<PathCard> = {
+export const kitPath: Line<KitCard> = {
 	cards,
+	extra,
 	run: (card, pins, seed) => measurePath(card, pins, seed, (t) => inspect(t, card)),
 };

@@ -919,7 +919,7 @@
 										: 'Trace incident'}</button
 					>{/if}
 			</div>
-			{#if compared.wait >= 0 && (compared.delta || play.problem < 0)}
+			{#if compared.wait >= 0 && (compared.delta || play.problem < 0 || (incident?.slip?.late && receipt.marks[compared.wait].queue))}
 				<div class="row wait">
 					<button onclick={() => jump(compared.wait)}>Trace wait</button>{compared.delta ||
 						receipt.marks[compared.wait].text}
@@ -932,7 +932,7 @@
 					<button
 						onclick={() => {
 							if (extra) {
-								open(extra);
+								open(extra, !!extra.level);
 								brief?.scrollIntoView({ block: 'start' });
 							}
 						}}>Extra shift · {extra.card.title}</button

@@ -8,4 +8,4 @@ The return trip matters too. The row can already be saved while the customer sti
 
 ## Study notes
 
-Use PacketLine for hops and commits. The application chooses what to do with loaded and empty trays. The card supplies a three-request schedule and the two revisions. Keep the 80 ms promise.
+Use PacketLine for hops and commits. The application chooses what to do with loaded and empty trays. The card supplies a three-request schedule and the two revisions. Keep the 80 ms promise. Label the cable socket “DB link” so that only the write action is named “Store”.

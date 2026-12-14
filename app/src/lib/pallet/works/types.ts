@@ -5,6 +5,8 @@ export type Machine = 'client' | 'app' | 'queue' | 'worker' | 'store' | 'cache' 
 export interface Pad {
 	kind: Machine;
 	name: string;
+	/** Another instance of the same application can edit its shared configuration. */
+	settingsFrom?: number;
 }
 export interface Socket {
 	/** Optional second endpoint. A cable fits position 1, position 0 unplugs. */

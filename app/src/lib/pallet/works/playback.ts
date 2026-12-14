@@ -240,7 +240,9 @@ export class Playback {
 		this.pace = r.duration >= day ? day / 250 : Math.max(1 / 128, r.duration / 8500);
 		this.passed = r.checks.every(passes);
 		this.wires = connections(r, shift, pins);
-		this.pinsByPad = shift.card.pads.map((_, i) => shift.card.sockets.flatMap((s, j) => (s.pad === i ? [j] : [])));
+		this.pinsByPad = shift.card.pads.map((pad, i) =>
+			shift.card.sockets.flatMap((s, j) => (s.pad === (pad.settingsFrom ?? i) ? [j] : [])),
+		);
 		this.stations = shift.card.pads.map(({ kind }, i) => new StationView(kind, i, this.span, r.marks));
 		const gap = r.marks.findIndex((m) => m.slip && !m.slip.complete);
 		const late = r.marks.findIndex((m) => m.slip?.late);
@@ -318,7 +320,7 @@ export function comparison(current: Receipt, prior?: Receipt) {
 	const was = matched?.queue;
 	const now = point?.queue;
 	const delta =
-		was && now && (was.pool !== now.pool || was.processor !== now.processor)
+		was && now && (was.pool !== now.pool || was.processor !== now.processor || was.service !== now.service)
 			? 'Pallet ' +
 				(point.key + 1) +
 				' · Pool ' +
@@ -329,7 +331,8 @@ export function comparison(current: Receipt, prior?: Receipt) {
 				was.processor +
 				' → ' +
 				now.processor +
-				' ms'
+				' ms' +
+				(was.service !== now.service ? ' · Query ' + was.service + ' → ' + now.service + ' ms' : '')
 			: '';
 	return { check: current.checks[check], before, wait, delta };
 }

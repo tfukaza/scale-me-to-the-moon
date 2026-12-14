@@ -46,7 +46,7 @@ export interface Mark {
 	purge?: boolean;
 	/** Actual exposed stock after a cache mutation or when a storage slot opens. */
 	shelf?: readonly { key: number; version: number }[];
-	queue?: { pool: number; processor: number };
+	queue?: { pool: number; processor: number; service: number };
 	urgent?: boolean;
 	at: number; // ms in the shared engine, sorted by time
 	pad: number;

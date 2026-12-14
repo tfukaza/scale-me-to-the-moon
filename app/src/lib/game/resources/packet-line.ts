@@ -106,6 +106,8 @@ export class PacketLine {
 	readonly marks: Mark[] = [];
 	readonly received: Reading[] = [];
 	readonly blocked = new Map<Demand, Mark>();
+	/** One lookup per demand. Busy is sampled at admission, before any disk wait. */
+	readonly queries = new Map<Demand, { busy: number; serviceMs: number }>();
 	readonly confirmed: Demand[] = [];
 	readonly remote = new Set<Demand>();
 	readonly stats = {
@@ -145,8 +147,14 @@ export class PacketLine {
 		for (const d of load.requests) {
 			const code = this.code(d.key, 1);
 			const row = { code, version: 1, key: d.key, contents: d.parcel?.initial ?? 0 };
-			this.stores[this.owner(d, true)].seed(row);
-			if (plan.copy) this.stores[1].seed(row);
+			if (plan.embedded) {
+				// Local files start from the same snapshot. A later commit only
+				// replaces the row in the file on the host serving the request.
+				for (let i = 0; i < plan.apps; i++) this.stores[i].seed({ ...row });
+			} else {
+				this.stores[this.owner(d, true)].seed(row);
+				if (plan.copy) this.stores[1].seed(row);
+			}
 			this.at(d.at, () => this.send(d));
 		}
 		if (load.down !== undefined && plan.apps > load.down)
@@ -193,7 +201,7 @@ export class PacketLine {
 		return i === 1 ? this.load.double! : 1;
 	}
 	private diskPad(i: number) {
-		return this.plan.embedded ? 1 : i === 1 ? this.load.secondary! : 2;
+		return this.plan.embedded ? this.appPad(i) : i === 1 ? this.load.secondary! : 2;
 	}
 	private send(d: Demand) {
 		const { plan: p, now: t } = this;
@@ -291,7 +299,12 @@ export class PacketLine {
 	}
 	private route(d: Demand, pad: number, source = pad) {
 		const p = this.plan;
-		if (!p.db && !p.embedded) {
+		if (p.embedded) {
+			const local = pad === this.load.double ? 1 : 0;
+			this.at(this.now, () => this.query(d, pad, source, local));
+			return;
+		}
+		if (!p.db) {
 			this.blocked.set(d, this.mark(pad, 'drop', d.key, 'The app has no store.'));
 			return;
 		}
@@ -304,7 +317,7 @@ export class PacketLine {
 			return;
 		}
 		const disk = useCopy ? 1 : this.writer || this.owner(d, d.put !== undefined);
-		this.at(this.now + (p.embedded ? 0 : hop), () => this.query(d, pad, source, disk));
+		this.at(this.now + hop, () => this.query(d, pad, source, disk));
 	}
 	private disconnected() {
 		const gap = this.load.partition;
@@ -339,6 +352,7 @@ export class PacketLine {
 		this.stats.peak = Math.max(this.stats.peak, pool.peakBusy);
 		this.stats.poolWait = Math.max(this.stats.poolWait, grant.start - t);
 		this.stats.diskWait = Math.max(this.stats.diskWait, slot.start - grant.start);
+		const service = ms(slot.end - slot.start);
 		if (slot.start > t) {
 			const pool = ms(grant.start - t),
 				processor = ms(slot.start - grant.start);
@@ -350,18 +364,25 @@ export class PacketLine {
 				label,
 				pool ? undefined : source,
 				pool ? grant.start : slot.start,
-			).queue = { pool, processor };
+			).queue = { pool, processor, service };
 			if (pool && processor)
 				this.at(grant.start, () => this.mark(target, 'wait', d.key, label, source, slot.start));
 		}
 		const code = this.code(d.key, d.put ?? (d.saved ? d.expect! : 1));
 		this.at(slot.start, () => {
 			const stored = this.stores[disk].primary.get(code);
+			this.queries.set(d, { busy, serviceMs: service });
 			const mark = this.mark(
 				target,
 				d.put ? 'write' : 'read',
 				d.key,
-				(p.embedded ? 'Local file' : busy + ' open here') + ' · ' + ms(slot.end - slot.start) + ' ms service.',
+				'Pallet ' +
+					(d.key + 1) +
+					' · ' +
+					(p.embedded ? 'Local file' : busy + ' busy at admission') +
+					' · ' +
+					service +
+					' ms service.',
 				slot.start === grant.start ? source : undefined,
 				slot.end,
 				d.put ?? stored?.version,
@@ -380,7 +401,7 @@ export class PacketLine {
 				this.stats.fetches++;
 				const row = this.stores[disk].primary.get(code);
 				const version = row?.version ?? 0;
-				const via = disk ? 'secondary' : 'primary';
+				const via = disk && !p.embedded ? 'secondary' : 'primary';
 				if (source !== pad)
 					this.at(this.now + hop, () => {
 						if (row) fill(this.copies, code, { ...row, expires: this.now + p.ttl }, this.now, p.cache);
@@ -412,8 +433,9 @@ export class PacketLine {
 				purge.purge = true;
 				purge.shelf = this.edgeStock();
 			});
-		if (!p.copy || disk || !p.sync) this.returnTo(d, pad, target, row, disk ? 'secondary' : 'primary');
-		if (p.copy && !disk) {
+		if (p.embedded || !p.copy || disk || !p.sync)
+			this.returnTo(d, pad, target, row, disk && !p.embedded ? 'secondary' : 'primary');
+		if (p.copy && !p.embedded && !disk) {
 			const lost = this.disconnected();
 			this.at(t + hop + (this.load.lag ?? 80), () => {
 				if (lost || this.disconnected() || this.failed(0)) {
@@ -491,7 +513,12 @@ export class PacketLine {
 					version,
 					row,
 					via,
-					origin: via === 'cache' ? this.load.edge! : this.diskPad(via === 'secondary' ? 1 : 0),
+					origin:
+						via === 'cache'
+							? this.load.edge!
+							: this.plan.embedded
+								? pad
+								: this.diskPad(via === 'secondary' ? 1 : 0),
 					mark,
 					echoed,
 				});
