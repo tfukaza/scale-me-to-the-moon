@@ -88,7 +88,7 @@ const lessons: Record<string, PlanLesson> = {
 		pages: [
 			page('Payday at Orbit Payroll',
 				'You run the service employees use to download payslips. Three small machines handle everyday visits. For the last five days of each 30-day cycle, the same fleet also prepares the next payslips.',
-				'That takes the total to eight machines. Finance wants a cheaper quarter without leaving employees waiting.'),
+				'That takes the total to eight machines. Finance caps the quarter at 2,000 credits. After each batch, idle machines still cost money until you release them.'),
 			{
 				...page('Which hours qualify?', 'A contract discounts a fixed amount of standard rental use each hour. Extra use costs the regular rate.'),
 				code: {

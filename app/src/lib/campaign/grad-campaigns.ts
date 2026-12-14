@@ -6,7 +6,7 @@ export const gradCampaigns: Record<string, CampaignScript> = {
 	'blog-author-rename': campaign({
 		title: 'Ada checks her old stories',
 		scene: 'You run the website for Moonrise News. Ada is sending her portfolio to a journalism award committee. Her byline reads “Ada” on every story. She wants every article to show “Ada Moon” before she sends the links.',
-		path: 'Rae, the editor, publishes one last story for Ada and opens it to check. That makes 73 articles. The newsletter rush is over, so just 64 readers are browsing when Rae corrects Ada’s profile.',
+		path: 'Rae, the editor, publishes one last story for Ada and opens it to check. That makes 73 articles. The archive import left the author index off. The newsletter rush is over, so just 64 readers are browsing when Rae corrects Ada’s profile.',
 		dataExample: {
 			title: 'What does “Saved” mean?',
 			paragraphs: ['During the rush, Node.js saved a lookup by reading a copy of Ada’s name inside each PostgreSQL row. What happens if Rae opens an old article while those copies are still changing?'],
@@ -16,12 +16,12 @@ export const gradCampaigns: Record<string, CampaignScript> = {
 		},
 		promise: 'Confirm within [[200 ms]]. Every article opened after confirmation must show the new name. Keep at least 95% of each page type correct within 200 ms and verify the new article.',
 		compare: ['Background updates let Rae keep working right away. Waiting for all 73 copies protects readers, but can the last update finish in 200 ms?'],
-		trial: { tool: 'db', field: recipeControl('blog-author-rename', 'copies'), value: 'Wait for copies',
+		trial: { tool: 'db', field: recipeControl('blog-schema-design', 'index'), value: 'Index newest posts by author',
 			available: board => board.nodes.some(n => n.tool === 'db' && n.settings[recipeControl('blog-schema-design', 'layout')] === 'Copy author name'),
-                instruction: 'On PostgreSQL select [[Wait for copies]]. Compare stale pages with confirmation time.' },
+                instruction: 'Try [[Index newest posts by author]] on PostgreSQL. Compare records examined with the number of stale pages. Which problem remains?' },
 		question: 'How many records should one correction change? Reconsider how PostgreSQL stores the author. Check the cost to readers too.',
 		success: 'Rae changed one profile. Every story now looks up the current name. The quieter traffic leaves enough time for that extra read.',
-		finding: c => c.metrics['Stale post pages'] > 0 ? 'The site confirmed the edit while articles still carried the old name.'
+		finding: c => c.metrics['Author pages records examined per reply'] > 10 ? 'Author pages are scanning the archive. Those reads share a queue with Rae’s edit.' : c.metrics['Stale post pages'] > 0 ? 'The site confirmed the edit while articles still carried the old name.'
 			: c.metrics['Rename acknowledgement (ms)'] > 200 ? 'Rae waited for the copies. Compare the number of writes with the number of edits she made.'
 			: 'Check how many stories the active store examines for each author page.',
 	}),
@@ -154,13 +154,15 @@ export const gradCampaigns: Record<string, CampaignScript> = {
 		context: { title: 'Who gets through the door?', paragraphs: [
 			'NGINX can cap how many redirects it admits per second. That’s [[rate limiting]]. A request over the limit is turned away before it can occupy the app.',
 		] },
-		promise: 'Within 200 ms each, serve at least 30 redirects and 18 article reads across ten seconds.',
+		promise: 'Within 200 ms each, serve at least 30 redirects and 18 article reads across ten seconds. The team separately rechecks all eight feed and search routes and all eleven report permissions on this same board.',
 		compare: [
 			'Unlimited admission favors redirects. A tight limit protects articles but strands newsletter readers. Compare both counts for each limit.',
 		],
 		question: 'How many redirects can you admit each second while leaving room for articles?',
 		finding: (c) =>
-			c.metrics['Article reads within 200 ms'] < 18
+			c.metrics['Requests routed to their service'] < 8 ? 'Replay failed for feed or search. Can the gateway still reach both endpoints?'
+			: c.metrics['Correct requests'] < 11 ? 'The report permission checks changed. Inspect the app connected to the sales records.'
+			: c.metrics['Article reads within 200 ms'] < 18
 				? 'Article requests spend too long behind redirects.'
 				: 'Articles are protected. Are enough newsletter readers getting through?',
 		success: 'Newsletter readers can follow links and open articles before the deadline.',
@@ -200,8 +202,8 @@ export const gradCampaigns: Record<string, CampaignScript> = {
 	'private-render': campaign({
 		title: 'The uplink goes dark',
 		scene:
-			'The lobby is open at Tidepool Film Festival. Two directors are sending late films for the evening screenings. One FFmpeg worker is available. Making an HD copy is only half the job. How will the projectionist get it?',
-		path: 'The first film arrives at 0 s. At 2 s the public connection fails until 10 s. The second director tries to upload at 3 s. The festival’s internal network keeps running throughout.',
+			'The lobby is open at Tidepool Film Festival. Three directors send late films for the evening screenings. You keep your encoding setup. Each HD copy occupies a slot for four seconds. Making an HD copy is only half the job. How will the projectionist get it?',
+		path: 'Two films arrive together at 0 s. At 2 s the public connection fails until 10 s. The third director tries to upload at 3 s. The festival’s internal network keeps running throughout.',
 		context: { title: 'Where should the finished film live?', paragraphs: [
 			'A file on the encoder’s disk is easy for that machine to open. The projectionist needs a copy the screening rooms can fetch even when the encoder is busy or offline.',
 			'The festival uses [[Amazon S3]] for shared files. Here the festival can reach S3 over a private connection.',
@@ -216,13 +218,13 @@ export const gradCampaigns: Record<string, CampaignScript> = {
 			},
 			action: 'Next',
 		},
-		promise: 'Publish one HD rendition to private storage by 14 s. Use [[Delivery trace]] to tell a failed upload from an accepted job with nowhere to send its output.',
+		promise: 'Publish both accepted HD films to private storage by 6 s for at most $24/hr. Use [[Delivery trace]] to tell a failed upload from an accepted job with nowhere to send its output.',
 		compare: [
 			'Extra workers help a backlog. A private output path lets a finished file reach storage while public ingress is down. Neither can recover an upload that never arrived.',
 		],
 		question: 'Where should FFmpeg deliver the finished film so publication can continue without the public link?',
-		finding: () => 'Follow the accepted job to its last hop. Did it have somewhere to publish?',
-		success: 'The accepted film reached storage. The director whose upload missed the entrance still needs to retry.',
+		finding: ({ metrics }) => metrics['Installed lease ($/hr)'] > 24 ? 'Look for idle slots and leased equipment outside the delivery path.' : metrics['Published renditions'] === 1 ? 'One film arrived. Was the other waiting for a slot, or did its encoder lack a route to storage?' : 'Follow the accepted jobs to their last hop. Did they have somewhere to publish?',
+		success: 'Both accepted films reached storage in parallel. The director whose upload missed the entrance still needs to retry.',
 	}),
 	'last-seat-expiry': campaign({
 		title: 'The last seat in the front row',

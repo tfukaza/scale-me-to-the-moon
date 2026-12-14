@@ -179,3 +179,11 @@ npm run test:watch   # vitest in watch mode
 - `/preview/factory-windows` — factory design preview
 - `/guide` — learning guide (backend concepts)
 - `/guide/[id]` — individual guide article
+
+## Campaign difficulty
+
+Design Campaigns like chess puzzles. Give the player a specific position, a reason to change it and a small set of consequential moves. Keep routine infrastructure in place. Expose equipment and settings that support a plausible experiment anywhere in the scenario. Keep that menu stable across goals.
+
+Count independent decisions whose consequences interact. A machine and its required cable usually represent one decision. Aim for roughly two or three linked decisions across a New Grad Campaign and three to five in Junior. A quick first goal works when a later goal makes players reconcile earlier choices. Let harder puzzles grow through conflicting constraints, competing designs and timing. Reserve a full construction kit for genuinely open play.
+
+A single safe outcome can make an excellent puzzle. Show why reasonable alternatives fail through measured evidence. Accept any design that meets the promises. The optional experiment should help the player interpret a result and leave a real decision to make. See docs/game/curriculum.md and the Campaign playtest report.

@@ -94,9 +94,11 @@ describe('installed workshop', () => {
 	it('delivers accepted work after ingress closes and rejects arrivals during the outage', () => {
 		const board = boardFor('private-render');
 		wire(board, 'encode', 'object');
+		expect(run('private-render', board).passed).toBe(false);
+		machine(board,'encode').level = 2;
 		const result = run('private-render', board);
 		expect(result.passed).toBe(true);
-		expect(result.evidence?.[0].rows.map((row) => row.at(-1))).toEqual(['4 s', 'Ingress offline']);
+		expect(result.evidence?.[0].rows.map((row) => row.at(-1))).toEqual(['4 s', 'Ingress offline', '4 s']);
 	});
 	it('applies queue capacity and admission retries to the same film batch', () => {
 		const board = boardFor('worker-capacity'),

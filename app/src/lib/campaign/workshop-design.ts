@@ -321,6 +321,16 @@ export function starterInstallation(chapter: Chapter, workload: string): Install
 		first.get('cdn')!.settings[recipeControl(workload, 'assets')] = 'CDN';
 		if (workload === 'edge-cdn') first.get('app')!.settings[recipeControl(workload, 'publish')] = 'Overwrite and purge';
 	}
+	if (chapter.id === 'night' && workload !== 'api-gateway') {
+		const gateway = first.get('gateway')!;
+		const search = install(board, 'app', 300, 420);
+		search.settings.endpoint = '/api/search';
+		attach(board, gateway, search);
+		gateway.settings[recipeControl('api-gateway', 'route')] = 'Match endpoint';
+		if (workload === 'ingress-rate-limit') {
+			Object.assign(first.get('app')!.settings, { read: 'Report worker for this resource', write: 'Listing owner' });
+		}
+	}
 	if (workload === 'cache-eviction') attach(board, first.get('app')!, install(board, 'cache', 300, 370));
 	if (chapter.id === 'fulfillment') {
 		const broker = first.get('queue')!;
@@ -355,7 +365,7 @@ export function starterInstallation(chapter: Chapter, workload: string): Install
 	if (chapter.id === 'on-call') onCallStarter(board, first, workload);
 	if (chapter.id === 'blog-data' || chapter.id === 'byline') {
 		const index = recipeControl('blog-schema-design', 'index');
-		first.get('db')!.settings[index] = workload === 'blog-schema-design' ? 'No author index' : 'Index newest posts by author';
+		first.get('db')!.settings[index] = workload === 'blog-schema-design' || chapter.id === 'byline' ? 'No author index' : 'Index newest posts by author';
 		first.get('db')!.settings[recipeControl('blog-schema-design', 'layout')] =
 			workload === 'blog-author-rename' ? 'Copy author name' : 'PostgreSQL tables';
 	}

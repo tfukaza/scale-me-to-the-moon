@@ -33,7 +33,7 @@ export const auctionCampaigns = {
 	'auction-night-closing': campaign({
 		title: 'Twenty milliseconds to go',
 		scene: 'At Lunar Lots, Mira leads the bidding for Luna at 102. Bo offers 150 at 4,980 ms. He thinks he made it before the bell at 5,000 ms. The auctioneer asks you to check.',
-		path: 'The service still lines up bids by lot. This time storage has room for the rush. The auctioneer’s rule is strict. PostgreSQL must decide the bid before the bell, even if the app received it earlier.',
+		path: 'The rush continues. The extra bids buy you just one more storage check, for 24 in total. The auctioneer’s rule is strict. PostgreSQL must decide the bid before the bell, even if the app received it earlier.',
 		dataExample: {
 			title: 'What would Bo’s bid change?',
 			paragraphs: ['Here is the price check on its own. It says nothing yet about the bell.'],
@@ -44,13 +44,13 @@ export const auctionCampaigns = {
 			},
 			action: 'Next',
 		},
-		promise: 'Preserve the correct winner and price for every lot. Tell every bidder whether their offer was Accepted, Outbid or Closed. At least 95% must get the correct reply within 200 ms.',
+		promise: 'Use at most 24 storage checks. Preserve the correct winner and price for every lot. Tell every bidder whether their offer was Accepted, Outbid or Closed. At least 95% must get the correct reply within 200 ms.',
 		compare: [
 			'[[Any time]] leaves the auction open. [[clock < closesAt]] compares the clock with the deadline. The < sign excludes a bid exactly at the bell.',
 			'[[Server read]] can reject a late offer early. [[Database commit]] waits until storage decides, so the clock can cross the deadline between these two checks.',
 		],
 		question: 'Compare Bo’s arrival, read and storage decision in Bids and receipts. Which time determines his reply?',
-		finding: () => 'Trace the 4,980 ms bid and the second attempt at 5,030 ms. Did either change a winner after the bell?',
+		finding: ({ metrics }) => metrics['Bid checks at storage'] > 24 ? 'Earlier bids used up the budget. Which offers could have been rejected without a storage check?' : metrics['Late replies'] > 0 ? 'Trace the waiting bids. Did an unrelated lot block them?' : 'Trace the 4,980 ms bid and the second attempt at 5,030 ms. Did either change a winner after the bell?',
 		success: 'Bo reached the app before the bell, but his bid reached the storage decision too late. His receipt said Closed and Mira kept Luna at 102.',
 	}),
 };

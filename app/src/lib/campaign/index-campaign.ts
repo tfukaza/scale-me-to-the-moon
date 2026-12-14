@@ -34,7 +34,7 @@ export const indexCampaigns = {
 	'search-index': campaign({
 		title: 'Two visits to one page',
 		scene: 'Mooncab is adding a search box to its travel guide. Riders want to find the Moon Street pickup point. A [[crawler]] follows links and sends each page it finds to the indexing team.',
-		path: 'Two links lead to the same guide page. Both visits reach Kafka while the Elasticsearch reader is offline from 1 s to 6 s.',
+		path: 'Two links lead to the same guide page. Both visits reach Kafka while the Elasticsearch reader is offline from 1 s to 13 s. Kafka keeps records for a limited time, called [[retention]]. Keeping more history uses more disk. Even a saved offset cannot recover an expired record.',
 		dataExample: {
 			title: 'What changed between visits?',
 			paragraphs: ['The publisher assigns a new version when the text changes. The crawler includes that number with each page address.'],
@@ -46,15 +46,15 @@ export const indexCampaigns = {
 			},
 			action: 'Next',
 		},
-		promise: 'By [[8 s]], make /moon searchable with one distinct page indexed and at most one index write.',
+		promise: 'By [[15 s]], make /moon searchable with one distinct page indexed and at most one index write.',
 		compare: [
 			'Rewriting the same page can leave the right final text but still use two writes. Checking the stored version costs a comparison and can spare that work. This is [[deduplication]].',
 			'Compare [[Consumer deliveries]] with [[Index writes]]. Which should count visits, and which should count changes?',
 		],
 		question: 'How should the reader resume, and what should it do with the second copy of version 1?',
 		finding: ({ metrics }) => metrics['Distinct pages indexed'] === 0
-			? 'Neither visit made it into search. Where did the reader start when it came back at 6 s?'
+			? 'Neither visit made it into search. Where did the reader start when it came back at 13 s? Compare each record’s age with Kafka’s retention window.'
 			: 'Both visits wrote the same page. What does the second delivery tell you that the first one didn’t?',
-		success: 'The reader caught both visits and wrote /moon once. The saved offset recovered missed work. Comparing versions avoided repeating it.',
+		success: 'The reader caught both visits and wrote /moon once. Kafka retained the records long enough for the saved offset to recover missed work. Comparing versions avoided repeating it.',
 	}),
 };

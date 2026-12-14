@@ -1878,52 +1878,52 @@
 	"blog-author-rename | - | starter | 7143": {
 		"passed": false,
 		"metrics": {
-			"Published posts verified": 1,
-			"Index writes on publish": 1,
+			"Published posts verified": 0,
+			"Index writes on publish": 0,
 			"Publishes offered": 1,
-			"Publishes within 200 ms (%)": 100,
-			"Slowest completed publish (ms)": 9,
-			"Post pages correct and on time (%)": 84.61538461538461,
+			"Publishes within 200 ms (%)": 0,
+			"Slowest completed publish (ms)": 701,
+			"Post pages correct and on time (%)": 5.769230769230769,
 			"Post pages offered": 52,
-			"Post pages late": 0,
-			"Post pages missing": 0,
+			"Post pages late": 33,
+			"Post pages missing": 16,
 			"Post pages records examined per reply": 1,
-			"Author pages correct and on time (%)": 100,
+			"Author pages correct and on time (%)": 0,
 			"Author pages offered": 16,
-			"Author pages late": 0,
-			"Author pages missing": 0,
-			"Author pages records examined per reply": 5,
-			"Renames acknowledged within 200 ms": 1,
-			"Stale post pages": 8,
-			"Writes per rename": 74,
-			"Rename acknowledgement (ms)": 3
+			"Author pages late": 10,
+			"Author pages missing": 6,
+			"Author pages records examined per reply": 120.7,
+			"Renames acknowledged within 200 ms": 0,
+			"Stale post pages": 0,
+			"Writes per rename": 1,
+			"Rename acknowledgement (ms)": 1235
 		},
-		"digest": "e764717aa8d4144c"
+		"digest": "eb38e11ec68d31b4"
 	},
 	"blog-author-rename | - | starter | 4919": {
 		"passed": false,
 		"metrics": {
-			"Published posts verified": 1,
-			"Index writes on publish": 1,
+			"Published posts verified": 0,
+			"Index writes on publish": 0,
 			"Publishes offered": 1,
-			"Publishes within 200 ms (%)": 100,
-			"Slowest completed publish (ms)": 9,
-			"Post pages correct and on time (%)": 84.61538461538461,
+			"Publishes within 200 ms (%)": 0,
+			"Slowest completed publish (ms)": 701,
+			"Post pages correct and on time (%)": 5.769230769230769,
 			"Post pages offered": 52,
-			"Post pages late": 0,
-			"Post pages missing": 0,
+			"Post pages late": 33,
+			"Post pages missing": 16,
 			"Post pages records examined per reply": 1,
-			"Author pages correct and on time (%)": 100,
+			"Author pages correct and on time (%)": 0,
 			"Author pages offered": 16,
-			"Author pages late": 0,
-			"Author pages missing": 0,
-			"Author pages records examined per reply": 5,
-			"Renames acknowledged within 200 ms": 1,
-			"Stale post pages": 8,
-			"Writes per rename": 74,
-			"Rename acknowledgement (ms)": 3
+			"Author pages late": 10,
+			"Author pages missing": 6,
+			"Author pages records examined per reply": 120.7,
+			"Renames acknowledged within 200 ms": 0,
+			"Stale post pages": 0,
+			"Writes per rename": 1,
+			"Rename acknowledgement (ms)": 1235
 		},
-		"digest": "e764717aa8d4144c"
+		"digest": "eb38e11ec68d31b4"
 	},
 	"blog-author-rename | - | solved | 7143": {
 		"passed": true,
@@ -2046,9 +2046,11 @@
 			"Article reads within 200 ms": 10,
 			"Redirects delivered": 170,
 			"Refusals at ingress": 0,
-			"Other request failures": 240
+			"Other request failures": 240,
+			"Requests routed to their service": 8,
+			"Correct requests": 11
 		},
-		"digest": "7b1a2a9c57160873"
+		"digest": "f6c0ffd1643e2345"
 	},
 	"ingress-rate-limit | - | starter | 4919": {
 		"passed": false,
@@ -2057,9 +2059,11 @@
 			"Article reads within 200 ms": 10,
 			"Redirects delivered": 170,
 			"Refusals at ingress": 0,
-			"Other request failures": 240
+			"Other request failures": 240,
+			"Requests routed to their service": 8,
+			"Correct requests": 11
 		},
-		"digest": "7b1a2a9c57160873"
+		"digest": "f6c0ffd1643e2345"
 	},
 	"ingress-rate-limit | - | solved | 7143": {
 		"passed": true,
@@ -2068,9 +2072,11 @@
 			"Article reads within 200 ms": 20,
 			"Redirects delivered": 40,
 			"Refusals at ingress": 130,
-			"Other request failures": 240
+			"Other request failures": 240,
+			"Requests routed to their service": 8,
+			"Correct requests": 11
 		},
-		"digest": "1b6968c0b1353669"
+		"digest": "17f3a1cfb9e27f7c"
 	},
 	"ingress-rate-limit | - | solved | 4919": {
 		"passed": true,
@@ -2079,9 +2085,11 @@
 			"Article reads within 200 ms": 20,
 			"Redirects delivered": 40,
 			"Refusals at ingress": 130,
-			"Other request failures": 240
+			"Other request failures": 240,
+			"Requests routed to their service": 8,
+			"Correct requests": 11
 		},
-		"digest": "1b6968c0b1353669"
+		"digest": "17f3a1cfb9e27f7c"
 	},
 	"worker-capacity | - | starter | 7143": {
 		"passed": false,
@@ -2136,44 +2144,44 @@
 		"metrics": {
 			"Published renditions": 0,
 			"Installed lease ($/hr)": 8,
-			"Jobs offered": 2,
+			"Jobs offered": 3,
 			"Jobs finished": 0,
-			"Worker utilization (%)": 28
+			"Worker utilization (%)": 100
 		},
-		"digest": "9eba5e6213b1cace"
+		"digest": "32ae85ab17463462"
 	},
 	"private-render | - | starter | 4919": {
 		"passed": false,
 		"metrics": {
 			"Published renditions": 0,
 			"Installed lease ($/hr)": 8,
-			"Jobs offered": 2,
+			"Jobs offered": 3,
 			"Jobs finished": 0,
-			"Worker utilization (%)": 28
+			"Worker utilization (%)": 100
 		},
-		"digest": "9eba5e6213b1cace"
+		"digest": "32ae85ab17463462"
 	},
 	"private-render | - | solved | 7143": {
 		"passed": true,
 		"metrics": {
-			"Published renditions": 1,
-			"Installed lease ($/hr)": 11,
-			"Jobs offered": 2,
-			"Jobs finished": 1,
-			"Worker utilization (%)": 28
+			"Published renditions": 2,
+			"Installed lease ($/hr)": 19,
+			"Jobs offered": 3,
+			"Jobs finished": 2,
+			"Worker utilization (%)": 64
 		},
-		"digest": "0fc703b3db63f14a"
+		"digest": "75a5f9e9df780763"
 	},
 	"private-render | - | solved | 4919": {
 		"passed": true,
 		"metrics": {
-			"Published renditions": 1,
-			"Installed lease ($/hr)": 11,
-			"Jobs offered": 2,
-			"Jobs finished": 1,
-			"Worker utilization (%)": 28
+			"Published renditions": 2,
+			"Installed lease ($/hr)": 19,
+			"Jobs offered": 3,
+			"Jobs finished": 2,
+			"Worker utilization (%)": 64
 		},
-		"digest": "0fc703b3db63f14a"
+		"digest": "75a5f9e9df780763"
 	},
 	"last-seat-expiry | - | starter | 7143": {
 		"passed": false,

@@ -23,7 +23,7 @@ const preferJobClass: Field = {
 };
 const dispatch = ['discipline', preferJobClass];
 const admission = ['capacity', 'overflow'];
-const ordering = { key: 'ordering', label: 'Ordering' };
+
 const webCapacity = [capacityField];
 const authorRoute: Field = {
 	key: 'author',
@@ -58,12 +58,12 @@ const fieldsByScenario: Readonly<Record<string, Profile>> = {
 		],
 		db: webCapacity,
 	},
-	premiere: { queue: [...dispatch, ordering, ...admission], encode: webCapacity },
+	premiere: { queue: [...dispatch, ...admission], encode: webCapacity },
 	dispatch: { queue: dispatch, worker: webCapacity },
 	fulfillment: { app: ['workflow', 'groupBy', 'tracking'] },
 	receipts: {
-		queue: ['ack', 'deliveries', 'retrySpacing', ordering, ...admission],
-		worker: webCapacity, db: ['dedup'], mysql: ['dedup'],
+		queue: ['ack', 'deliveries', 'retrySpacing'],
+		worker: webCapacity, db: ['dedup'],
 	},
 	night: {
 		gateway: [{
@@ -79,7 +79,7 @@ const fieldsByScenario: Readonly<Record<string, Profile>> = {
 	},
 	seats: { mysql: ['check', 'owner', 'expiry'] },
 	chat: { db: ['cursor', 'group', 'ordered'], worker: ['resume', 'group'], log: ['storage'] },
-	indexes: { index: ['resume', 'duplicate'] },
+	indexes: { log: ['storage'], index: ['resume', 'duplicate'] },
 	availability: {
 		app: [...webServing.app, recipeControl('replica-routing', 'route')],
 		cache: ['ttl', 'eviction', 'writes', 'flush'], db: [capacityField, 'commit'], replica: webCapacity,
@@ -90,11 +90,21 @@ const savedPolicies: Readonly<Record<string, Partial<Record<Tool, readonly strin
 	catalog: { cache: ['ttl'] },
 	launch: { cache: ['ttl', 'eviction'] },
 	availability: { gateway: ['probe', 'misses', 'successes'], replica: ['promotion'] },
-	indexes: { log: ['storage'] },
+	premiere: { queue: ['ordering'] },
+	receipts: { queue: ['ordering','capacity','overflow'] },
 };
 
 // Resolve once for the whole scenario. A changing workload affects the measurement,
 // never the tools, policy choices or labels available on a given installation.
+const campaignEquipment: Partial<Record<string, readonly Tool[]>> = {
+ blog: ['fiber','app','db','cache'],
+ night: ['fiber','gateway','app','db'],
+ premiere: ['fiber','queue','encode','object'],
+ seats: ['fiber','app','mysql'],
+ receipts: ['fiber','app','queue','worker','db'],
+ indexes: ['fiber','app','log','index'],
+};
+
 function scenarioProfile(scenario: typeof chapters[number]) {
 	const { id, tier, workloads } = scenario;
 	const lab = labProfiles[id] ?? dataDesigns.find(entry => entry.profiles[id])?.profiles[id];
@@ -102,7 +112,7 @@ function scenarioProfile(scenario: typeof chapters[number]) {
 	if (!fields) throw new Error('Missing inspector profile for ' + id);
 	// Keep specialist stores in their own workshops.
 	const standard = toolkit(tier).filter(tool => !['mongo','neo','dynamo','cassandra'].includes(tool) || tier === 'Senior' || tier === 'Staff');
-	const tools: readonly Tool[] = lab?.tools ?? (id === 'fulfillment' ? ['db'] : standard);
+	const tools: readonly Tool[] = lab?.tools ?? campaignEquipment[id] ?? (id === 'fulfillment' ? ['db'] : standard);
 	const jobClasses = new Set(workloads.flatMap(goal => batches[goal]?.jobs.map(job => job.kind) ?? []));
 	return { id, fields, tools, jobClasses };
 }

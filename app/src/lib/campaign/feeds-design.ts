@@ -57,5 +57,8 @@ export function starter(id: string) {
 export function solve(id: string, board: Installation) {
 	const app = board.nodes.find((n) => n.tool === 'app')!;
 	app.settings.feedMode = id === 'prepare-list' ? modes[1] : id === 'mixed-audience' ? modes[2] : modes[0];
-	if (id === 'mixed-audience') app.settings.feedLimit = '32';
+	if (id === 'mixed-audience') {
+		app.settings.feedLimit = '32';
+		board.nodes.find(n => n.tool === 'worker')!.settings.feedSlots = '2';
+	}
 }

@@ -52,7 +52,7 @@ export function prepare(id: string, board: Installation) {
 			policy('db','index','Index newest posts by author');
 			policy('db','layout','Copy author name');
 			break;
-		case 'blog-author-rename': policy('db','layout','PostgreSQL tables'); break;
+		case 'blog-author-rename': policy('db','index','Index newest posts by author'); policy('db','layout','PostgreSQL tables'); break;
 		case 'market-day-policy': set('app', 'write', 'Listing owner'); set('db', 'ownershipCheck', 'At commit'); break;
 		case 'firewall-rules': set('app', 'marketRoutes', 'Catalog and listings'); break;
 		case 'edge-opening':
@@ -137,6 +137,7 @@ export function solve(id: string, b: Installation) {
 			tune('queue', { discipline: 'Strict priority', preferred: 'Preview' });
 			break;
 		case 'private-render':
+			tune('encode', { [capacityField]: '2' });
 			wire(b, 'encode', 'object');
 			break;
 		case 'priority-fairness':
@@ -257,6 +258,7 @@ export function solve(id: string, b: Installation) {
 		case 'location-index':
 		case 'search-index':
 			tune('index', { resume: 'Committed offset' });
+			if (id === 'search-index') tune('log', { storage: '20 seconds' });
 			if (id === 'search-index') tune('index', { duplicate: 'Ignore indexed version' });
 			break;
 		case 'ingress-failover':

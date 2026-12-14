@@ -68,7 +68,7 @@ export const transactionContracts: Readonly<Partial<Record<string, Contract>>> =
 	},
 	'auction-night-closing': {
 		title: 'Decide the last bid at the bell',
-		objective: 'With the rush over, storage has headroom again. Lunar Lots closes bidding at the PostgreSQL decision at 5,000 ms. Bo submits a high bid just before closing. Preserve the winning record and tell each bidder whether their bid was accepted, outbid, or closed. At least 95% need a correct reply within 200 ms.',
-		targets: winning, observations: bidMetrics, prepare: board => bids(board, 'closing'),
+		objective: 'Stay within 24 storage checks including the closing bids. Lunar Lots closes bidding at the PostgreSQL decision at 5,000 ms. Bo submits a high bid just before closing. Preserve the winning record and tell each bidder whether their bid was accepted, outbid, or closed. At least 95% need a correct reply within 200 ms.',
+		targets: [...winning, maximum('Bid checks at storage', 24)], observations: bidMetrics, prepare: board => bids(board, 'closing'),
 	},
 };

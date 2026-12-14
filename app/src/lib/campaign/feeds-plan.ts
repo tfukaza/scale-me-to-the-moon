@@ -49,11 +49,11 @@ export const goals: readonly Omit<Mission, 'tier' | 'start' | 'dials'>[] = [
 		observations,
 	},
 	{
-		id: 'mixed-audience',
+		id: 'mixed-audience', gradingVersion: 2, measurementVersion: 2,
 		title: 'A mixed audience',
 		objective:
-			'Return current lists within 200 ms for 95% of visits. Finish updates within 500 ms and spend at most 40 list writes.',
-		targets: [base, limit('Longest update (ms)', 500), limit('List writes', 40)],
+			'Return current lists within 200 ms for 95% of visits. Finish updates within 250 ms and spend at most 40 list writes.',
+		targets: [base, limit('Longest update (ms)', 250), limit('List writes', 40)],
 		stack,
 		observations,
 	},

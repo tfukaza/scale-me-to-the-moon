@@ -6,7 +6,6 @@ import {
 	workshopTools,
 	inspectorSettings,
 	recipeControl,
-	resetSavedSetting,
 	setInspectorField,
 } from '../inspector-profiles';
 import { lessonHandoffs } from '../learning-lab';
@@ -145,16 +144,13 @@ describe('Scenario inspectors', () => {
 		expect(queue.settings.preferred).toBe('Preview');
 	});
 
-	it('shows effective carried settings with an explicit reset', () => {
+	it('lets players edit retention from either index goal', () => {
 		const board = boardFor('location-index');
 		const log = machine(board, 'log');
 		log.settings.storage = '20 seconds';
 		const shown = inspectorSettings('location-index', 'Junior', log, board);
-		expect(shown.editable).toEqual([]);
-		expect(shown.saved[0]).toMatchObject({ label: 'History retention', value: '20 seconds' });
-		expect(log.settings.storage).toBe('20 seconds');
-		resetSavedSetting(log, shown.saved[0]);
-		expect(log.settings.storage).toBeUndefined();
+		expect(shown.editable[0]).toMatchObject({ label: 'History retention', value: '20 seconds' });
+		expect(inspectorSettings('search-index', 'Junior', log, board).editable).toEqual(shown.editable);
 		expect(inspectorSettings('location-index', 'Junior', log, board).saved).toEqual([]);
 	});
 

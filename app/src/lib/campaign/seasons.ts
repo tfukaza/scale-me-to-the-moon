@@ -1,8 +1,9 @@
-import type { Season, Forecast } from '../game/resources/portfolio';
+import type { Season, Forecast, Policy } from '../game/resources/portfolio';
 import type { Chapter, ScenarioType } from './chapters';
 export interface CalendarChapter extends Chapter {
 	type: ScenarioType;
 	plans: Season[];
+	policyFields?: readonly (keyof Policy)[];
 	lesson: string;
 	experiment: string;
 }
@@ -45,6 +46,10 @@ const staff = (budget: number, forecasts = [growth]): Season => ({
 	delay: 110,
 	failure: 130,
 });
+const campaignPolicies: Partial<Record<string, readonly (keyof Policy)[]>> = {
+	'second-rush': ['minimum', 'idle', 'extra', 'start', 'duration', 'lead'],
+	'hosting-bill': ['minimum', 'idle', 'covered', 'term', 'begin', 'renew'],
+};
 function entry(
 	tier: Chapter['tier'],
 	id: string,
@@ -63,6 +68,7 @@ function entry(
 		lesson,
 		experiment,
 		plans,
+		policyFields: campaignPolicies[id],
 		type,
 		workloads: plans.map((_, i) => id + '-season-' + (i + 1)),
 	};
@@ -104,7 +110,7 @@ export const seasons = [
 		'Orbit Payroll closes its books every 30 days. Staff still need payslips while batches run.',
 		'Base demand recurs every day. A contract covers a fixed amount each hour. Unused coverage expires each hour.',
 		'Cover the quiet workload for 90 days. Compare that bill with a contract covering the peak.',
-		[plan(90, 2200, 98, 26, 5, expected([1, 3], [26, 8], [31, 3], [56, 8], [61, 3], [86, 8]))],
+		[plan(90, 2000, 98, 26, 5, expected([1, 3], [26, 8], [31, 3], [56, 8], [61, 3], [86, 8]))],
 	),
 	entry(
 		'Senior',

@@ -32,8 +32,7 @@ describe('Lab workshops', () => {
 			const actual = starterInstallation(chapter, id);
 			const tools = workshopTools(id, chapter.tier);
 			const handoff = lessonHandoffs[id];
-			if (chapter.id === 'receipts') expect(tools).toEqual(toolkit(chapter.tier).filter(tool => !['mongo','dynamo','neo','cassandra'].includes(tool)));
-			else expect(tools.length, id).toBeLessThan(toolkit(chapter.tier).length);
+			expect(tools.length, id).toBeLessThan(toolkit(chapter.tier).length);
 			expect(tools, id).toContain(handoff.tool);
 			for (const tool of toolkit(chapter.tier)) {
 				const node = actual.nodes.find(node => node.tool === tool) ?? install(actual, tool, 280, 390);

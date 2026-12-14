@@ -234,13 +234,13 @@ export const campaigns: Record<string, CampaignScript> = {
 		path: 'Two local stories surround Kit’s landing report. Each local writer has 16 followers and Kit has 256. Readers visit 600 ms after each post. Each lookup takes 10 ms on one shared query lane.',
 		dataExample: hybrid,
 		promise:
-			'Return current lists within 200 ms for at least 95% of visits. Spend at most 40 list writes. Finish every update within 500 ms of publication.',
+			'Return current lists within 200 ms for at least 95% of visits. Spend at most 40 list writes. To leave time for delivery to phones, finish every update within 250 ms of publication.',
 		compare: [
 			'Eight readers looking up nine writers each need 72 lookups. A prepared list takes just one lookup per reader. How many visits can the shared lane finish in 200 ms under each policy?',
 		],
-		question: 'Where can the team afford to prepare lists? Which stories can readers fetch themselves?',
+		question: 'Which audiences justify a prepared list? Compare the time Celery takes to deliver those entries with the update deadline.',
 		success:
-			'The two local posts cost 32 list entries. Fetching Kit’s latest dispatch during each visit cost one extra lookup and kept the delivery queue short.',
+			'Parallel delivery kept the two local posts within the update deadline for 32 list entries. Fetching Kit’s latest dispatch during each visit cost one extra lookup and kept the delivery queue short.',
 		finding,
 	}),
 };

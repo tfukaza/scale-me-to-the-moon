@@ -11,13 +11,15 @@ it('recovers a missed position, then distinguishes replay from duplicate suppres
 		const run = () => measure(installedMission(id, board), {}, 7143);
 		const plan = installedMission(id, board).start({}, 7143).planned;
 		const location = id === 'location-index';
-		expect(plan?.map(event => event.at)).toEqual(location ? [0, 1, 4, 8] : [1, 2, 4, 6]);
+		expect(plan?.map(event => event.at)).toEqual(location ? [0, 1, 4, 8] : [1, 2, 4, 13]);
 		expect(indexCampaigns[id].independentOnly).toBe(!location);
 		expect(run().passed).toBe(false);
 		const reader = board.nodes.find(node => node.tool === 'index')!;
 		reader.settings.resume = 'Committed offset';
 		expect(run().passed).toBe(location);
 		if (!location) {
+			expect(run().metrics['Index writes']).toBe(0);
+			board.nodes.find(node => node.tool === 'log')!.settings.storage = '20 seconds';
 			expect(run().metrics['Index writes']).toBe(2);
 			reader.settings.duplicate = 'Ignore indexed version';
 			expect(run().passed).toBe(true);

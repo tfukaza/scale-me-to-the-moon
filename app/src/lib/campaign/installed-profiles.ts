@@ -68,7 +68,15 @@ const installedObjectives: Readonly<Partial<Record<string, string>>> = {
 };
 const goalOverrides: Readonly<Partial<Record<string, { gradingVersion?: number; targets?: readonly Target[]; extraTargets?: readonly Target[] }>>> = {
 	'blog-schema-design': { gradingVersion: 3 },
- 'blog-author-rename': { gradingVersion: 2 },
+ 'blog-author-rename': { gradingVersion: 3 },
+ 'auction-night-closing': { gradingVersion: 2 },
+ 'search-index': { gradingVersion: 2 },
+ 'private-render': { gradingVersion: 2 },
+	'the-night-shift-policy': { gradingVersion: 2 },
+	'ingress-rate-limit': { gradingVersion: 2, extraTargets: [
+		{ metric: 'Requests routed to their service', threshold: 8 },
+		{ metric: 'Correct requests', threshold: 11 },
+	] },
  'replica-routing': { gradingVersion: 2 },
 	'oncall-alert': { gradingVersion: 3 },
 	'oncall-sale': { gradingVersion: 3 },
@@ -88,7 +96,7 @@ const goalOverrides: Readonly<Partial<Record<string, { gradingVersion?: number; 
 	'edge-cdn': { gradingVersion: 3 },
 };
 const recipeOverrides: Readonly<Partial<Record<string, (recipe: Experiment) => Prepare>>> = {
-	'ingress-rate-limit': recipe => ({ board }) => ingressPlan(recipe, board),
+	'ingress-rate-limit': recipe => ({ board }, seed) => ingressPlan(recipe, board, seed),
 	'remote-commit': recipe => ({ board }, seed) => receiverPlan(recipe, board, seed, commitBinding),
 };
 const batchObservations = ['Jobs offered', 'Jobs finished', 'Worker utilization (%)', 'Installed lease ($/hr)'];

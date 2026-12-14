@@ -5,7 +5,7 @@ const samples: Record<string, Partial<Policy>[]> = {
 	'room-to-grow': [{ extra: 4, lead: 7, replicas: 12, dynamic: 0 }],
 	'second-rush': [{ extra: 5, lead: 8, idle: 25 }],
 	'buy-or-rent': [{ idle: 0 }, { covered: 4, term: 90 }],
-	'hosting-bill': [{ covered: 3, term: 90 }],
+	'hosting-bill': [{ covered: 3, term: 90, idle: 0 }],
 	'live-sports': [{ extra: 12, lead: 8, minimum: 4, covered: 4 }],
 	'render-platform': [{ covered: 6, term: 90 }],
 	'capacity-plan': [

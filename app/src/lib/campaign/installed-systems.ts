@@ -14,9 +14,9 @@ import { gatewayLesson } from './network-lessons';
 import type { PlayableModel, Settings } from './runtime';
 import { byInterval } from '../game/model-run';
 import { OutageCases } from './outage-cases';
-import { missingPath, webInterval, webPace, webSpeeds, type SimulationPlan } from './simulation-profile';
+import { startSimulation, missingPath, webInterval, webPace, webSpeeds, type SimulationPlan } from './simulation-profile';
 import { storageProbe } from './storage-probe';
-import { cacheWriteChoices, evictionEntries, InstalledGraph, owner, poolWaitTimes, receiverSettings } from './workshop-design';
+import { cacheWriteChoices, evictionEntries, InstalledGraph, owner, poolWaitTimes, recipeById, receiverSettings } from './workshop-design';
 
 export function webBoard(board: Installation): Board {
 	const nodes = board.nodes.filter((n) =>
@@ -314,9 +314,22 @@ export const commitBinding: ReceiverBinding = {
 	model: ({ board, receiver }) => commitDuringCut(webBoard(board), receiver.id, receiver.settings.commit === 'Wait for replica'),
 };
 
-export function ingressPlan(recipe: Experiment, board: Installation): SimulationPlan {
+export function ingressPlan(recipe: Experiment, board: Installation, seed: number): SimulationPlan {
 	const limits = Object.fromEntries(board.nodes.filter(node => node.tool === 'gateway')
 		.map(node => [node.id, Number(receiverSettings(recipe, node).limit)])
 		.filter(([, limit]) => Number.isFinite(limit)));
-	return { model: redirectRush(webBoard(board), limits), interval: 1000, duration: recipe.duration * 1000 };
+	// Run the earlier acceptance checks separately so probes don't change the surge.
+	const checks: Record<string, number> = {};
+	for (const id of ['api-gateway', 'the-night-shift-policy']) {
+		const previous = recipeById.get(id)!;
+		const run = startSimulation({ prepare: () => receiverPlan(previous, board, seed) }, {}, seed);
+		run.finish();
+		const readings = run.snapshot();
+		for (const target of previous.targets) checks[target.metric] = readings[target.metric] ?? 0;
+	}
+	const rush = redirectRush(webBoard(board), limits);
+	return {
+		model: { ...rush, metrics: () => ({ ...rush.metrics(), ...checks }) },
+		interval: 1000, duration: recipe.duration * 1000,
+	};
 }

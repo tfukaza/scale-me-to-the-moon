@@ -73,12 +73,13 @@ export const batches: Readonly<Record<string, Batch>> = {
 		jobs: [
 			{ ...films[1], effect: 'publish' },
 			{ ...films[3], at: 3, effect: 'publish' },
+			{ ...films[5], effect: 'publish' },
 		],
 		ingressOutage: { from: 2, until: 10 },
-		end: 14,
+		end: 6,
 		brief:
-			'Public ingress goes offline at 2 s. Deliver the film accepted before the outage to private storage. A second upload arrives during the outage.',
-		targets: [target('Published renditions', 1)],
+			'Public ingress goes offline at 2 s. Publish both accepted HD films by 6 s for at most $24/hr. A late upload arrives during the outage.',
+		targets: [target('Published renditions', 2), target('Installed lease ($/hr)', 24, true)],
 	},
 	'priority-fairness': {
 		jobs: [

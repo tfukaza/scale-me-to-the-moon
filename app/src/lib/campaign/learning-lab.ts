@@ -387,6 +387,7 @@ export const lessons: Readonly<Record<string, Lesson>> = {
 		'Compare distinct pages with total index writes after replay.',
 		(b, i) => {
 			subscriber(b, 'index', true);
+			node(b, 'log').settings.storage = '20 seconds';
 			node(b, 'index').settings.duplicate = i ? 'Ignore indexed version' : 'Index again';
 		},
 	),

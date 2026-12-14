@@ -59,10 +59,12 @@ it('compares indexed layouts on the same rush before copying names', () => {
 
 it('hands off after the slow acknowledgement and accepts an independent SQL solution', () => {
 	const { board, context, step, run } = play(correction);
-	expect(run()['Stale post pages']).toBeGreaterThan(0);
+	expect(run()['Author pages records examined per reply']).toBeGreaterThan(100);
 	expect(step()).toBe('experiment');
-	policy(board, correction, 'db', 'copies', 'Wait for copies');
+	policy(board, surge, 'db','index','Index newest posts by author');
 	expect(step()).toBe('compare');
+	expect(run()['Stale post pages']).toBeGreaterThan(0);
+	policy(board, correction, 'db', 'copies', 'Wait for copies');
 	expect(run()['Rename acknowledgement (ms)']).toBeGreaterThan(200);
 	expect(step()).toBeUndefined();
 	expect(context.passed).toBe(false);

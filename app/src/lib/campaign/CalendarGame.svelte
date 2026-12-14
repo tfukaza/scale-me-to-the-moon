@@ -75,7 +75,7 @@
 	});
 	const forecast = $derived(season.forecasts[selected]);
 	const money = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 });
-	const options: [string, [keyof Policy, string, number, number, string[]?][], string][] = [
+	const allOptions: [string, [keyof Policy, string, number, number, string[]?][], string][] = [
 		[
 			'Cloud pool',
 			[
@@ -130,6 +130,21 @@
 			'30 / 90 / 180 days cost 6 / 5 / 4 cr per equivalent daily. Pay even when idle. Unexpired terms count toward the budget.',
 		],
 	];
+	// The policy editor and saved-board restore use the same scenario boundary.
+	const allowed = untrack(() => chapter.policyFields);
+	const options = allOptions.map(([title, fields, help]): typeof allOptions[number] => [
+		title, fields.filter(([key]) => !allowed || allowed.includes(key)),
+		allowed && title === 'Cloud pool'
+			? 'Small nodes cost 8 credits per day. New nodes take six hours to start. Idle delay keeps spare machines ready after demand falls. Draining and shutdown add three billed hours.'
+			: help,
+	]).filter(([, fields]) => fields.length);
+	let adjusted = $state(false);
+	function currentPolicy(saved: Policy) {
+		if (!allowed) return saved;
+		const next = { ...starter };
+		for (const field of allowed) next[field] = saved[field];
+		return next;
+	}
 	function invalidPolicy(policy: Policy) {
 		return (
 			policy.maximum < policy.minimum ||
@@ -150,11 +165,11 @@
 		['missed', 'missed', 'Unserved (%)'],
 	];
 	function restore(p: Policy) {
-		policy = { ...p };
+		policy = currentPolicy({ ...p });
 		running = false;
 		current = undefined;
 		elapsed = 0;
-		preview = portfolio(season, p);
+		preview = portfolio(season, policy);
 	}
 	function inspectDay(e: MouseEvent) {
 		if (!rows.length) return;
@@ -184,11 +199,14 @@
 		try {
 			const saved = JSON.parse(progress.read(key) ?? 'null');
 			if (saved) {
-				if (!invalidPolicy(saved.policy)) restore(saved.policy);
+				if (!invalidPolicy(saved.policy)) {
+					restore(saved.policy);
+					adjusted = Object.keys(starter).some(k => policy[k as keyof Policy] !== saved.policy[k]);
+				}
 				history = saved.history
 					.slice(0, 5)
 					.filter((p: Policy) => !invalidPolicy(p))
-					.map((p: Policy) => replay({ ...starter, ...p }));
+					.map((p: Policy) => replay(currentPolicy({ ...starter, ...p })));
 			} else if (index > 0) {
 				const previous = JSON.parse(progress.read('calendar:v1:' + chapter.workloads[index - 1]) ?? 'null');
 				if (previous?.history?.length) {
@@ -328,6 +346,7 @@
 				<div class="layout">
 					<section>
 						<h2>Infrastructure policy</h2>
+						{#if adjusted}<p>We kept your editable settings. The team now manages the other settings, so previous plans were recalculated.</p>{/if}
 						<p>Measure starts fresh on day 1. Use ▶ for practice.</p>
 						{#each options as [title, fields, help], i}
 							<details open={i === 0}>

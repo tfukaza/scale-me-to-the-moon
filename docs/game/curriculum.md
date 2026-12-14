@@ -4,6 +4,14 @@ See the [system design coverage audit](system-design-coverage.md) for gaps and p
 
 Use the live order in [chapters.ts](../../app/src/lib/campaign/chapters.ts) plus Your first web server, which the New Grad desk adds at the front. Hidden scenarios cannot be prerequisites. A difficulty contains scenarios, each scenario has goals, and each goal has measurable targets.
 
+## How much freedom to give
+
+Think of a Campaign as a chess puzzle. A Tutorial can guide the decisive move. In a Campaign the player reads a prepared position, considers plausible alternatives and tests a plan. Count choices that affect one another across the scenario. Aim for two or three in New Grad and three to five in Junior. Use these as review prompts, never as click quotas or hard limits.
+
+For example, two FFmpeg slots on one machine and two machines with a slot each can both meet the opening deadline. The second design may need two private output routes when the films must reach storage. In Last seat the safety requirement has a single correct interpretation. Let the player discover why a seat number alone cannot authorize checkout by tracing the losing attempt.
+
+Review the shortest credible solution, a competing design and a near miss. Remove irrelevant options, keep useful alternatives visible throughout and make each failure explain a different cost. See the Campaign balance section of the playtest report.
+
 ## How guidance changes
 
 Teach each technology at its first meaningful decision. Reuse it whenever it makes a later problem more interesting. Supply routine infrastructure and wiring on the starter board unless rebuilding it is an explicit test. Give a brief reminder or optional review when the player needs a familiar concept. Direct entry should supply the same context as sequential play.

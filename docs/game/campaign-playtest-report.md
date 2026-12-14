@@ -1,5 +1,34 @@
 # Campaign playtest report
 
+## Campaign balance
+
+The current desk has five New Grad Campaigns and ten Junior Campaigns, including two calendars. These 26 goals exclude hidden chapters, Tutorials and standalone fixtures. The sections below this review describe earlier builds.
+
+The [sequential test](../../app/src/lib/campaign/__tests__/campaign-balance.test.ts) exercises the 13 wired Campaigns with seeds 7143 and 4919. It checks the starter or previous design against the new promise, respects separate boards and replays a successful design. The [calendar tests](../../app/src/lib/game/__tests__/portfolio.test.ts) cover planning. Both planning examples below also repeated on both seeds. Timing refers to simulated time. Costs and deadlines are scenario assumptions.
+
+| New Grad route | Experiment and decision |
+| --- | --- |
+| blog | A single app missed the deadline even with the reference cache. Keep capacity and freshness choices, then compare eviction on the small working set. FIFO lost featured hits. Restrict construction to the web path. |
+| byline | Start from the imported archive. Referencing Ada alone left author pages scanning over 100 records per reply. Indexing alone left eight stale articles. Together the changes met both deadlines. |
+| night | Route feed and search, limit sales permissions, then admit redirects. Both four and six per second worked. Four served 40 timely redirects and 20 articles. The final board now independently reruns eight routing and eleven permission checks. |
+| premiere | Two slots on one encoder or two single-slot encoders can make opening. With one output slot only one four-second HD job can finish by six seconds. Two slots and private storage delivered both films for $19/hr. The third upload never entered. |
+| seats | Retain the three independent safeguards. Changing any of commit timing, reservation identity or expiry on the passing board broke correctness. Narrow the equipment to the transaction path. |
+
+| Junior route | Experiment and decision |
+| --- | --- |
+| upload-intake | Keep the quick buffered opening. The later workload adds persistent status, polling and interrupted uploads. A 100 ms poll missed the dashboard goal. Both 250 and 500 ms could work there. |
+| receipts | Handoff lost work and late acknowledgement alone repeated an effect. Keep the retry alternatives. Six immediate attempts took more work than three paced attempts. Keep the producer available for the second board. |
+| indexes | Resume at the saved offset to recover the driver. On the longer outage both guide events expired with eight seconds of history. Twenty seconds recovered both, with one write only after suppressing repeated versions. |
+| auction-night | Retain the rush constraint at closing. Independent handlers used 28 checks against 24 allowed. One queue answered only 34.48% correctly in time. Per-lot queues with the commit deadline reached 100% within budget. |
+| growing-pains | Retain live routing, transfer pressure and cutover decisions. The virtual-node run moved 216 records with 99.85% on time and no wrong redirects or lost edits. Missing the deadline returned the starter. |
+| viral-link | Keep both opening wins. Four buckets and faster storage each solved the first bottleneck. Neither carried the hot code alone. Expanded disks also exceeded the later budget. |
+| marketplace | Keep the five linked choices. Book-only columns failed. Multiple product layouts can fit the query mix. The reference layout met 100% of requests in time for $32/hr. |
+| celebrity | Read-time assembly worked overnight but served only 25% of the morning visits in time. Preparing local lists took 330 ms with one slot and 170 ms with two. The new 250 ms deadline makes parallel delivery matter. |
+| second-rush | Limit the planner to six capacity and timing controls. Scheduling five extra hosts seven hours early and keeping them through the lull cost 520.67 credits. A six-day schedule with immediate idle release cost 480.67. Early release after the shorter schedule missed service. |
+| hosting-bill | Limit the planner to six capacity and contract controls. Three covered equivalents for 90 days cost 2,040 credits at the starting idle delay. Immediate release reduced this to 1,960 against a 2,000 credit cap. |
+
+Chromium exercised all 23 static wired goals at 1,250 and 390 px through the story and result UI with prepared saved installations. Both calendar Campaigns used the policy controls through the recap at both widths. Growing pains completed on desktop with pause, reload and an injected browser-only shortcut for the new cable. The narrow run missed the deadline and showed rollback. The original checkout and player storage stayed separate. These runs did not manually drag every cable, exercise every optional hint, or reproduce every historical save. Progress, recovery and walkthrough tests supplement the browser checks.
+
 ## Tiny Orbit playthrough
 
 Browser checks covered desktop (1,250 px) and narrow (390 px) layouts. The test used a temporary keyboard shortcut for cable completion and removed it afterward. Drag hit testing remains a manual check.

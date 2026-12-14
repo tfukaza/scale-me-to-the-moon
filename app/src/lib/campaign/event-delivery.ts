@@ -67,8 +67,8 @@ export const streams: Record<string, StreamContract> = {
 			{ key: '/moon', version: 1, second: 4 },
 		],
 		readers: [{ tool: 'index', group: 'history', joins: 0 }],
-		interruption: { start: 1, end: 6 },
-		end: 8,
+		interruption: { start: 1, end: 13 },
+		end: 15,
 		brief: 'Two crawl requests name the same URL while the feed is unavailable. Index the page once by close.',
 		targets: [
 			{ metric: 'Distinct pages indexed', threshold: 1 },

@@ -1128,7 +1128,7 @@
 			"Distinct pages indexed": 0,
 			"Index writes": 0
 		},
-		"digest": "c0691888a33f2caf"
+		"digest": "50c35287477ac36a"
 	},
 	"search-index | - | starter | 4919": {
 		"passed": false,
@@ -1139,7 +1139,7 @@
 			"Distinct pages indexed": 0,
 			"Index writes": 0
 		},
-		"digest": "c0691888a33f2caf"
+		"digest": "50c35287477ac36a"
 	},
 	"search-index | - | solved | 7143": {
 		"passed": true,
@@ -1150,7 +1150,7 @@
 			"Distinct pages indexed": 1,
 			"Index writes": 1
 		},
-		"digest": "fda0395d685b5ed5"
+		"digest": "bbe315669b63a36f"
 	},
 	"search-index | - | solved | 4919": {
 		"passed": true,
@@ -1161,7 +1161,7 @@
 			"Distinct pages indexed": 1,
 			"Index writes": 1
 		},
-		"digest": "fda0395d685b5ed5"
+		"digest": "bbe315669b63a36f"
 	},
 	"auction-night-check | - | starter | 7143": {
 		"passed": false,
@@ -2212,12 +2212,12 @@
 			"List writes": 32,
 			"Peak queue": 16,
 			"Pending updates": 0,
-			"Longest update (ms)": 330,
+			"Longest update (ms)": 170,
 			"Outdated lists": 0,
 			"Lookups per visit": 2,
 			"Longest visit (ms)": 178
 		},
-		"digest": "dee05f3c0aada08a"
+		"digest": "ec3bc31a63b1ba47"
 	},
 	"mixed-audience | - | solved | 4919": {
 		"passed": true,
@@ -2226,12 +2226,12 @@
 			"List writes": 32,
 			"Peak queue": 16,
 			"Pending updates": 0,
-			"Longest update (ms)": 330,
+			"Longest update (ms)": 170,
 			"Outdated lists": 0,
 			"Lookups per visit": 2,
 			"Longest visit (ms)": 178
 		},
-		"digest": "dee05f3c0aada08a"
+		"digest": "ec3bc31a63b1ba47"
 	},
 	"oncall-alert | - | starter | 7143": {
 		"passed": false,
