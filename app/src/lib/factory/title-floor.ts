@@ -8,7 +8,7 @@ import { loadSprites } from './infrastructure-art';
 import { titleDemo, titleIntro, titlePeriod, titleStep } from './title-demo';
 import { tileSize, type Machine, type Kind } from './topology';
 import { TrafficPlayback } from './traffic-playback';
-import { alignedSpan, type TitleGrid } from './pixel-density';
+import { alignedSpan, titleCamera, type TitleGrid } from './pixel-density';
 
 // One grid, stepped along its two long edges on wide screens. In portrait
 // the same backend folds into a shorter, deeper rectangular deck.
@@ -23,14 +23,13 @@ export function titleLayout(demo: ReturnType<typeof titleDemo>, compact: boolean
 			base: cols * tileSize,
 		};
 	}
-	const deck = compact ? span(0, 0, 30, 25) : span(0, 0, 40, 40);
+	const deck = compact ? span(0, 0, 34, 34) : span(0, 0, 45, 45);
 	const platforms = compact
 		? [deck]
-		: Array.from({ length: 8 }, (_, i) => {
+		: Array.from({ length: 9 }, (_, i) => {
 				const col = i * pitch;
-				const row = Math.max(0, 21 - col);
-				// An extra two tiles around the temporary host, clear of the foot of the deck.
-				return span(col, row, pitch, (i === 5 ? 27 : Math.min(40, 50 - col)) - row);
+				const row = Math.max(0, 25 - col);
+				return span(col, row, pitch, Math.min(45, 65 - col) - row);
 			});
 	// Tile indices refer to the center cell, including the larger yard bays.
 	const machines = new Map<string, Machine & { introAt: number }>();
@@ -55,36 +54,45 @@ export function titleLayout(demo: ReturnType<typeof titleDemo>, compact: boolean
 			art,
 		});
 	}
-	install('modem', 260, 'client', [2, 37], [2, 22]);
-	install('edge', 380, 'edge', [2, 32], [2, 17]);
-	install('proxy', 510, 'balance', [7, 32], [6, 17], 2);
-	install('redis', 660, 'cache', [13, 33], [11, 22], 2);
-	install('pool', 610, 'pooler', [11, 22], [7, 7]);
-	install('postgres', 740, 'primary', [6, 22], [7, 2], 3);
-	install('replica1', 825, 'replica', [2, 27], [2, 2], 2);
-	install('replica2', 900, 'replica', [12, 17], [12, 2], 2);
-	for (let i = 0; i < 3; i++) {
-		install(
-			'api' + i,
-			630 + i * 110,
-			'app',
-			[7 + i * 5 + (i === 2 ? 1 : 0), i === 2 ? 28 : 27],
-			i === 2 ? [12, 6] : [2 + i * 5, 12],
-			3,
-		);
-		install('worker' + i, 860 + i * 110, 'counter', [22 + i * 5, 7], [23, i * 5 + 2], 2);
-		install('encoder' + i, 1070 + i * 110, 'encoder', [27 + i * 5, 2], [28, i * 5 + 2], 2);
-	}
-	install('service', 1350, 'balance', [17, 17], [13, 10], 1, 'kube-service');
-	install('server', titleIntro - 800, 'app', [16, 23], [12, 16], 1, 'node-server');
-	install('cloud', titleIntro - 800, 'app', [23, 16], [18, 11], 1, 'node-cloud');
-	install('burst', titleIntro - 800, 'app', [23, 23], [18, 18], 1, 'node-mount');
-	install('docker', 1100, 'app', [17, 12], [17, 2], 1, 'docker');
-	install('queue', 990, 'broker', [22, 11], [23, 17]);
-	install('store', 1310, 'object', [27, 12], [28, 17]);
-	install('mirror', 1390, 'object', [38, 8], [28, 22]);
-	install('stream', 1150, 'stream', [28, 18], [16, 23]);
-	install('reports', 1240, 'olap', [33, 13], [22, 22], 3);
+	install('modem', 260, 'client', [2, 42], [2, 27]);
+	install('edge', 380, 'edge', [2, 37], [2, 22]);
+	install('firewall', 480, 'app', [7, 37], [7, 27], 1, 'nftables');
+	install('proxy', 540, 'balance', [2, 32], [2, 17], 2);
+	install('redis', 660, 'cache', [12, 32], [7, 17], 2);
+	install('cache2', 850, 'cache', [17, 32], [7, 22]);
+	install('pool', 610, 'pooler', [12, 22], [7, 7]);
+	install('postgres', 740, 'primary', [7, 22], [2, 2], 3);
+	install('replica1', 825, 'replica', [2, 27], [2, 7], 2);
+	install('replica2', 900, 'replica', [12, 17], [7, 2], 2);
+
+	install('api0', 630, 'app', [7, 27], [2, 12], 3);
+	install('api1', 740, 'app', [7, 32], [7, 12], 3);
+	install('api2', 850, 'app', [12, 27], [12, 7], 3);
+
+	install('worker0', 860, 'counter', [27, 7], [23, 2], 2);
+	install('worker1', 970, 'counter', [27, 12], [22, 7], 2);
+	install('worker2', 1080, 'counter', [32, 7], [27, 7], 2);
+	install('encoder0', 1070, 'encoder', [27, 2], [28, 2], 2);
+	install('encoder1', 1180, 'encoder', [32, 2], [32, 2], 2);
+	install('encoder2', 1290, 'encoder', [37, 2], [32, 7], 2);
+
+	install('service', 1350, 'balance', [17, 17], [12, 12], 1, 'kube-service');
+	install('server', titleIntro - 800, 'app', [17, 25], [12, 20], 1, 'node-server');
+	install('cloud', titleIntro - 800, 'app', [25, 17], [20, 12], 1, 'node-cloud');
+	install('burst', titleIntro - 800, 'app', [25, 25], [20, 20], 1, 'node-mount');
+
+	install('docker', 1100, 'app', [17, 12], [12, 2], 1, 'docker');
+	install('queue', 990, 'broker', [21, 8], [17, 1]);
+	install('store', 1310, 'object', [32, 12], [27, 12]);
+	install('mirror', 1390, 'object', [42, 2], [17, 27]);
+	install('stream', 1150, 'stream', [32, 17], [27, 17]);
+	install('reports', 1240, 'olap', [37, 12], [31, 16], 3);
+	install('blender', 1430, 'app', [37, 7], [32, 12], 2, 'blender');
+
+	install('search', 1060, 'app', [12, 37], [2, 32], 1, 'elasticsearch');
+	install('indexer', 1260, 'counter', [17, 37], [7, 32]);
+	install('telemetry', 1420, 'app', [22, 32], [12, 27], 1, 'otel');
+	install('traceStore', 1540, 'primary', [32, 22], [12, 32], 1, 'cassandra');
 
 	const routing = new Map<string, CableNode>(machines);
 	for (const { name, width, height } of titleBays) {
@@ -127,13 +135,14 @@ export function titleLayout(demo: ReturnType<typeof titleDemo>, compact: boolean
 		return stages[0].routes;
 	}
 
-	const center = project({ x: deck.width / 2, y: deck.height / 2 });
-	const width = (compact ? 55 : 80) * 24 + 286;
+	// Keep the back row and the radio yard in view. Crop the foreground
+	// about two thirds down the deck.
+	const origin = project(deck);
+	const camera = titleCamera(compact);
 	const view = {
-		left: center.x - width / 2,
-		top: center.y - (compact ? 510 : 310),
-		width,
-		height: compact ? 960 : 566,
+		...camera,
+		left: origin.x - camera.width / 2,
+		top: origin.y + camera.top,
 	};
 	return { view, scenes, routes, liveRoutes, deck, platforms };
 }
@@ -175,7 +184,7 @@ export async function drawTitleFloor(layer: HTMLElement, signal: AbortSignal, gr
 				frame.yard = titleYard(layout.scenes[0], demo, sprites, pods);
 			}
 			const rasterScale = size.floor / layout.view.width;
-			const rows = alignedSpan(Math.ceil(layout.view.height * rasterScale) + size.footer, size.unit);
+			const rows = alignedSpan(Math.ceil(layout.view.height * rasterScale), size.unit);
 			const height = Math.floor(rows / rasterScale);
 			if (frame.rasterScale !== rasterScale || frame.frame.height !== height) {
 				frame.rasterScale = rasterScale;

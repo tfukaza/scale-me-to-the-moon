@@ -3,8 +3,15 @@ export interface TitleGrid {
 	compact: boolean;
 	wordmark: number;
 	floor: number;
-	footer: number;
 	smallMoon: boolean;
+}
+
+// Native art pixels relative to the back corner of the title deck.
+const portraitView = { width: 1728, height: 752, top: -80 };
+const landscapeView = { width: 2446, height: 508, top: 266 };
+
+export function titleCamera(compact: boolean) {
+	return compact ? portraitView : landscapeView;
 }
 
 // Dimensions here are in art pixels. Select a native raster before applying the
@@ -13,12 +20,11 @@ function titleGrid(width: number, height: number, unit: number): TitleGrid {
 	const available = Math.min(width, height * 1.29);
 	const wordmark = [1088, 832, 640, 448, 360, 304].find(size => size <= available) ?? 304;
 	const compact = width < height * 1.04;
-	// Leave the bottom row clear for the controls. Only the crane's
-	// hanging fiber continues through it.
-	const footer = compact && width * unit <= 720 ? 0 : Math.round((height * unit <= 600 ? 36 : 50) / unit);
-	const bounds = compact ? (height * 0.345 - footer) * 1.78 : (height * 0.365 - footer) * 4.2;
-	const floor = alignedSpan(Math.max(1, Math.round(Math.min(width * (compact ? 1 : 0.97), bounds))), unit);
-	return { unit, wordmark, floor, footer, compact, smallMoon: height < 615 };
+	// The front of the station runs off the bottom of the title screen.
+	const camera = titleCamera(compact);
+	const bounds = (height * (compact ? 0.32 : 0.35) * camera.width) / camera.height;
+	const floor = alignedSpan(Math.max(1, Math.round(Math.min(width, bounds))), unit);
+	return { unit, wordmark, floor, compact, smallMoon: height < 615 };
 }
 
 export function pixelDensity(element: HTMLElement, setTitle?: (grid: TitleGrid) => void) {

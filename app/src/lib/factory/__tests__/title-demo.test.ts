@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { titleDemo, titleIntro, titlePeriod, titleStep } from '../title-demo';
 import { titleLayout } from '../title-floor';
 import { titleBays } from '../title-yard';
-import { unproject } from '../isometric';
+import { project, unproject } from '../isometric';
 import { machineRadius, tileSize } from '../topology';
 
 const demo = titleDemo();
@@ -35,6 +35,21 @@ describe('title demo', () => {
 		);
 		expect(new Set(departures.map((leg) => leg.to))).toEqual(new Set(['worker0', 'worker1', 'worker2', 'cloud']));
 		expect(Math.max(...demo.queues.map((line) => line.depth))).toBeGreaterThan(demo.queues[0].depth);
+	});
+
+	it.each([false, true])('frames the upper two thirds and keeps the broker clear (compact %s)', (compact) => {
+		const { platforms, scenes, view } = titleLayout(demo, compact);
+		const back = Math.min(...platforms.map((p) => project(p).y));
+		const front = Math.max(...platforms.map((p) => project({ x: p.x + p.width, y: p.y + p.height }).y));
+		expect(view.top).toBeLessThan(back);
+		expect((view.top + view.height - back) / (front - back)).toBeCloseTo(2 / 3, 1);
+
+		// The tall RabbitMQ sprite needs clearance in screen space as well as on the floor.
+		const broker = scenes[0].find((n) => n.id === 'queue')!;
+		for (const n of scenes[0]) {
+			if (n === broker) continue;
+			expect(Math.abs(n.x - broker.x) >= 120 || Math.abs(n.y - broker.y) >= 132, n.id).toBe(true);
+		}
 	});
 
 	it.each([false, true])('keeps pads, cables and traffic on one connected deck (compact %s)', (compact) => {
@@ -73,6 +88,7 @@ describe('title demo', () => {
 					).toBe(true);
 		}
 		expect(new Set(layout.routes.map((r) => r.id))).toEqual(new Set(visible.map((l) => l.cable)));
+		expect(new Set(visible.flatMap((l) => [l.from, l.to]))).toEqual(new Set(points.map((p) => p.id)));
 		for (const route of layout.routes) {
 			const path = route.pts.map(unproject);
 			expect(

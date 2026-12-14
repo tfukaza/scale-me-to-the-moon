@@ -21,7 +21,7 @@
 	import { mountMoonTools } from '$lib/factory/webmcp/tools';
 	import './factory.css';
 	const title = 'Scale Me to the Moon';
-	let grid = $state({ unit: 1, wordmark: 832, floor: 900, footer: 0, compact: false, smallMoon: false });
+	let grid = $state({ unit: 1, wordmark: 832, floor: 900, compact: false, smallMoon: false });
 	const wordmark = $derived(`/wordmark-${grid.wordmark}.png`);
 	const description = 'Build a backend factory and keep it running under pressure.';
 	const thumbnailAlt = 'Scale Me to the Moon wordmark beneath a pixel-art Moon in a starfield.';
@@ -143,7 +143,7 @@
 		display: flex;
 		justify-content: center;
 		height: 100%;
-		min-height: 340px;
+		min-height: 320px;
 		overflow: hidden;
 	}
 	h1, .station {
@@ -232,7 +232,7 @@
 	}
 	.release-version {
 		position: absolute;
-		bottom: 24px;
+		top: max(24px, env(safe-area-inset-top));
 		left: 20px;
 		color: var(--lunar-muted);
 		font: 0.8rem var(--mono, monospace);
@@ -241,7 +241,7 @@
 		display: flex;
 		align-items: center;
 		position: absolute;
-		bottom: max(16px, env(safe-area-inset-bottom));
+		top: max(16px, env(safe-area-inset-top));
 		right: max(18px, env(safe-area-inset-right));
 	}
 	.display-control :global(button.secondary) {
@@ -266,7 +266,7 @@
 		.display-control, .main-links { position: static; transform: none; }
 		.actions:has(a:nth-child(3)) { top: 55%; }
 		.main-links a { min-height: 44px; }
-		.release-version { bottom: 8px; right: 8px; left: auto; }
+		.release-version { top: auto; bottom: 8px; right: 8px; left: auto; }
 	}
 	@media (max-height: 680px) and (orientation: portrait) {
 		.actions { top: 56%; gap: 6px; }
@@ -275,8 +275,19 @@
 	@media (max-width: 420px) {
 		.display-control :global(button.secondary) { padding-inline: 4px; font-size: 13px; gap: 3px; }
 	}
+	@media (max-width: 840px) and (orientation: landscape) {
+		.display-control, .display-control :global(.audio-controls) {
+			flex-direction: column;
+			align-items: end;
+			gap: 0;
+		}
+		.display-control :global(button.secondary) {
+			font-size: 13px;
+			background: color-mix(in srgb, var(--lunar-night) 85%, transparent);
+		}
+	}
 	@media (max-height: 600px) and (orientation: landscape) {
-		.display-control { bottom: 8px; right: 8px; }
+		.display-control { top: max(8px, env(safe-area-inset-top)); right: 8px; }
 		.main-links a { min-height: clamp(26px, 7svh, 38px); font-size: 16px; }
 	}
 </style>

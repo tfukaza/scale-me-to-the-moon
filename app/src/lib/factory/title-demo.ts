@@ -133,7 +133,7 @@ export function titleDemo() {
 		const at = i * titleStep;
 		const [local, cloud, extra] = pods[index];
 		const api = 'api' + (index % 3);
-		const ingress = ['modem', 'edge', 'proxy', api];
+		const ingress = ['modem', 'edge', 'firewall', 'proxy', api];
 		// Load-balanced API reads hit Redis or a PostgreSQL replica. Writes
 		// go through the same pool to the primary and replicate outwards.
 		const replica = index % 4 < 2 ? 'replica1' : 'replica2';
@@ -143,7 +143,10 @@ export function titleDemo() {
 		} else {
 			send(at, 'edit', [...ingress, 'pool', 'postgres']);
 		}
-		send(at + 240, 'read', [api, 'redis']);
+		send(at + 240, 'read', [api, api === 'api2' ? 'cache2' : 'redis']);
+		if (index % 4 === 0) send(at + 100, 'read', ['api1', 'search']);
+		if (index % 4 === 2) send(at + 310, 'background', ['redis', 'indexer', 'search'], false);
+		if (index % 3 === 0) send(at + 460, 'background', ['api2', 'telemetry', 'traceStore'], false);
 
 		// Send before the next admission, including the one at the loop seam.
 		if (queues[(index + 1) % steps].admissions) send(at + titleStep - hop, 'job', ['server', 'queue'], false);
@@ -156,6 +159,7 @@ export function titleDemo() {
 				send(at, 'job', ['queue', 'worker' + lane, 'encoder' + lane, 'store'], false);
 				send(at + 540, 'background', ['store', 'stream', 'reports'], false);
 				send(at + 840, 'background', ['store', 'mirror'], false);
+				if (lane === 2) send(at + 1150, 'job', ['store', 'blender', 'mirror'], false);
 			}
 		}
 
