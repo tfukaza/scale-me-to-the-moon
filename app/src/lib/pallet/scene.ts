@@ -1,3 +1,4 @@
+import { receiptArt, catchSlip, printSlips } from './receipt-art';
 import { drawWheel, wheelArt } from './wheel';
 import { Tracking } from './tracking';
 import { vaultArt, vault, landing, chamberSlot, pocket, bufferSlot } from './vault';
@@ -31,6 +32,7 @@ export async function assets() {
 			vaultArt,
 			edgeArt,
 			wheelArt,
+			receiptArt,
 			sorterArt,
 			'/machines/pallet-read.png',
 			'/machines/pallet-frames.png',
@@ -64,8 +66,24 @@ export interface Board {
 	rows: [number, number];
 	compact: boolean;
 }
-export function board(w: number, h: number): Board {
+export function board(w: number, h: number, single = false): Board {
 	const compact = w < 660;
+	// With no expansion pad the press and crane can share the middle of
+	// the deck. Leave a stagger on narrow floors to expose both sockets.
+	if (single) {
+		const mid = round(h * (compact ? 0.65 : 0.62));
+		return {
+			w,
+			h,
+			compact,
+			mid,
+			dock: compact ? 67 : round(w * 0.15),
+			gate: round(w * (compact ? 0.48 : 0.45)),
+			store: round(w * (compact ? 0.75 : 0.8)),
+			rows: [compact ? Math.max(176, mid - 116) : mid - 60, mid + 40],
+			link: round(w * 0.91),
+		};
+	}
 	return {
 		w,
 		h,
@@ -209,7 +227,7 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 			if (t.stage === 'arrive') inlet.pulse(c, elapsed - timings.dock, false, color);
 			if (t.stage === 'forward') lines[t.side].pulse(c, elapsed - timings.sort, false, color);
 			if (t.stage === 'return') {
-				const error = t.droppedAt !== undefined;
+				const error = t.droppedAt !== undefined || (!!t.receipt && t.receipt.count !== 1);
 				lines[error ? t.landing : t.side].pulse(c, elapsed - timings.pack, true, error ? '#ff6542' : trace);
 				inlet.pulse(c, elapsed - timings.pack - messageHopMs - timings.relay, true, error ? '#ff6542' : trace);
 			}
@@ -234,7 +252,7 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 				tracking.mount(t, x, y);
 			}
 			c.fillStyle = ready ? '#aec6d1' : !returned ? '#faca7b' : t.reason ? '#ff887a' : '#8ce7ad';
-			if (t.droppedAt !== undefined) {
+			if (t.droppedAt !== undefined || (returned && t.receipt && t.reason)) {
 				c.fillStyle = '#ff644d';
 				for (let j = -4; j <= 4; j++) {
 					c.fillRect(x + j, y - 11 + j, 2, 2);
@@ -249,7 +267,16 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 			now - yard.result.lastAt < 50 || now - yard.line.lastAdmission < timings.dock,
 			time,
 		);
-		if (yard.level.interval) {
+		if (yard.book) {
+			const y = m - 16;
+			// The standard FIFO bed and priority rim have different mounting heights.
+			c.drawImage(all.foundation, 160, 0, 160, 160, g - 80, y - 110, 160, 160);
+			const mount = y;
+			if (!paintSorter(c, all.sorter, yard.line, g, mount, now, still, 12))
+				machine('rabbitmq', g, mount + 16, yard.line.depth > 0, time);
+			conveyor.unload(c, yard.line, g, y, now, still, 24);
+			catchSlip(c, all[receiptArt], g, m, yard.book.policy, yard.routed, now, still, tracking.mount);
+		} else if (yard.level.interval) {
 			// One head drives two independent rails, both on the same foundation.
 			const rise = 32;
 			for (const row of sides) {
@@ -363,6 +390,7 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 				c.fillRect(p - 10, y - 42, 21, 5);
 				c.fillRect(p - 2, y - 50, 5, 21);
 			}
+			if (yard.book && i === 0) printSlips(c, all[receiptArt], p, y, yard.book, now, still);
 			for (let j = 0; j < q.length; j++) {
 				const o = q[j].order;
 				const [x0, y0] = bufferSlot(pad, p, y);
@@ -426,7 +454,7 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 					if (elapsed < timings.dock) {
 						pos = lift(ix, Math.min(1, elapsed / 18));
 					} else if (elapsed >= timings.dock + messageHopMs) {
-						if (!yard.level.interval) {
+						if (!yard.level.interval && !yard.book) {
 							packet(c, g - 28, m - 7, o.key, !!o.write);
 							tracking.mount(t, g - 28, m - 7, true);
 						}
@@ -482,7 +510,7 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 								: swing(c, all[edgeArt], p, rows[k], pads[k] === 'edge', 0.45 * travel);
 					} else if (elapsed >= second + messageHopMs) pos = lift(ix, 1);
 					else if (elapsed >= timings.pack + messageHopMs && elapsed < second) {
-						if (!yard.level.interval) {
+						if (!yard.level.interval && !yard.book) {
 							packet(c, g, m + 9, o.key, !!o.write);
 							tracking.mount(t, g, m + 9, true);
 						}

@@ -14,9 +14,11 @@ The player can discover the boundary by sending one publication to the worker an
 
 In the other puzzle, the player can reuse the same **By ID** insert that previously dropped copies for different readers. Here two attempts really should share one receipt. Two purchases by the same person should not. A record's identity depends on what promise it represents. This is the bridge from a toy machine to a system design interview.
 
+[The second purchase](http://127.0.0.1:5197/preview/pallet-yard?level=7) puts that decision on the floor. At 533 ms RabbitMQ still holds a circle that PostgreSQL already printed. Changing only the stamp die makes the retry print another circle, block a legitimate sale or recognize its own receipt. The [22-second comparison](recordings/receipts.mp4) shows all three. This is a useful test for future modules. Can a player see which work survives the failure and predict what happens next?
+
 ## How far does it go?
 
-The isolated chapter desk opens **44 early-rank scenarios and 88 goals**. It reuses the original models, including the introductory factory, infrastructure and calendar. These provide a control group and a way to inspect decisions. The new worker graph independently implements **six workload adaptations from three chapters**. No existing level or save has been migrated.
+The isolated chapter desk opens **44 early-rank scenarios and 88 goals**. It reuses the original models, including the introductory factory, infrastructure and calendar. These provide a control group and a way to inspect decisions. The new worker graph independently implements **six workload adaptations from three chapters**. Pallet Yard has seven separate physical puzzles. The counts overlap because the worker lab and the yard explore some of the same decisions. No existing level or save has been migrated.
 
 | Design estimate | New Grad | Junior | Interpretation |
 |---|---:|---:|---|

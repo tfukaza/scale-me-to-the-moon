@@ -1,14 +1,14 @@
 # Pallet Yard • playtest notes
 
-[Play the six levels](http://127.0.0.1:5197/preview/pallet-yard) · [Design study](backend-construction-study.md)
+[Play the seven levels](http://127.0.0.1:5197/preview/pallet-yard) · [Design study](backend-construction-study.md)
 
 Run `npm run dev -- --host 127.0.0.1 --port 5197 --strictPort` from the study worktree's app directory. Progress in this experiment lasts for the page session. Open a level directly with `?level=3` or use the numbered tabs. Try Finish on the initial arrangement, inspect a missed ticket, then change the floor and rerun. Drag a sorter sign onto a pad or click to flip it.
 
 ## Watch the machines
 
-[36-second close-up reel](recordings/machines.mp4) · [All six levels at normal speed](recordings/playthrough.mp4)
+[36-second close-up reel](recordings/machines.mp4) · [First six levels at normal speed](recordings/playthrough.mp4)
 
-The close-ups sample the same renderer and simulation as the game. Labels give the playback speed and simulated time. The opening comparison aligns the write with a later read. Other comparisons use the same simulated time in both views. The full playthrough includes the controls, a failed run, and spoilers for all six puzzles.
+The close-ups sample the same renderer and simulation as the game. Labels give the playback speed and simulated time. The opening comparison aligns the write with a later read. Other comparisons use the same simulated time in both views. The full playthrough includes the controls, a failed run, and spoilers for the first six puzzles.
 
 | Reel time | What to watch |
 |---|---|
@@ -19,6 +19,35 @@ The close-ups sample the same renderer and simulation as the game. Labels give t
 | 20–25 s | Compare the red seals. The replica gets the correction at 366 simulated ms. |
 | 25–31 s | The CDN purges the old edition, fetches a replacement, then serves a local hit. |
 | 31–36 s | The copy arrives before the visitor. The nearby shelf already holds the new edition. |
+
+## The second purchase • 14 December
+
+[Play level 7](http://127.0.0.1:5197/preview/pallet-yard?level=7) · [Watch the 22-second comparison](recordings/receipts.mp4) · [Held slip on phone](construction-images/yard-receipt-phone.png) · [Duplicate on desktop](construction-images/yard-receipt-double.png) · [Teaching script and sources](scripts/pallet-receipt.md)
+
+**Hypothesis.** Seeing the same mark held by RabbitMQ and printed by PostgreSQL should help players distinguish a retried delivery from a second purchase by the same buyer.
+
+Maya buys ◆ and ●. She earns one stamp for each. First run the starter and inspect ticket 1. **Show crash** stops at 128 ms. Move the ACK punch to the right of Write. The broker still has the diamond. It can try again at 201 ms.
+
+Keep the blank die and choose **Finish**, ticket 2, then **Show lost ACK**. At 533 ms RabbitMQ holds a circle in its jaws and PostgreSQL has already printed one. Before watching the retry, predict what should happen to that circle. Finish again and choose **Show retry**. Swap dies while paused at 738 ms. Undo returns to the same instant with the previous die. Each edit replays the full workload from the beginning.
+
+| ACK timing | Stamp die | Printed marks in order | Observed result |
+|---|---|---|---|
+| Before write | Blank, Buyer or Purchase | ● | 1/2. The first slip is gone when the worker crashes. |
+| After write | Blank | ◆ ● ● | 1/2. The returning circle earns a second stamp. |
+| After write | Buyer | ◆ | 1/2. The second purchase collides with ticket 1. |
+| After write | Purchase | ◆ ● | 2/2. Both deliveries of the circle share one receipt. |
+
+The deadline is 440 ms per purchase. In the passing run both purchases take two deliveries. Their rows commit at 301 and 491 ms and their replies take 339 and 399 ms. The second ACK arrives at 724 ms. The grader checks committed rows per ticket, confirmation and elapsed time. An exhausted but unconfirmed delivery fails even with a printed receipt.
+
+**What the reviews changed.** The hands-on reviewer solved it on a phone but lost keyboard focus when closing the menu. Escape and selection now return to the die socket. Each die states what it matches. The teaching reviewer found that the Buyer die could show a lost ACK and zero stamps without explaining the collision. The replay now names ticket 1. Changing a die while watching the same retry was the strongest moment in that review.
+
+The art review compared the single lift with the original RabbitMQ pickup. We restored the roller bed, seated the jaws in the front casting and rotated the press into the PostgreSQL wall. Each new slip rises behind the front lip. A conflict pushes the original paper down and releases it. A closer view uses the space normally reserved for a second pad. A fractional text height moved the floor off the expected grid at DPR 1.25. The canvas and controls now move together to an aligned origin. The browser check samples both housings in motion and again after pausing and resizing. The independent reviewer rechecked 37,384 edges at 1280 × 910 and found a single pixel grid on entry and after resizing.
+
+**Reuse.** Both the worker lab and the yard resolve the same insert keys and use the indexed store's insert-if-absent operation. The original lab also stopped reporting a lost ACK after an early ACK had already arrived. The yard uses its usual engine clock, queue, disk service and fixed 4 ms fiber hops. The [tests](../../app/src/lib/pallet/__tests__/receipts.test.ts) include two readings from the same meter arriving out of order. Combining a delayed retry and weighted dispatch exposed a crash when the passed-over job had already left its arrival rack. The broker's eligible jobs now identify the waiting rival.
+
+**Verification.** The [replay check](../../tools/art/lunar/verify-receipts.mjs) passed on desktop at 1280 × 910 (DPR 1.25), 1440 × 980 (2) and 1680 × 1050 (1.5), and on phones at 360 × 640 (1.25), 390 × 844 (2.625) and 414 × 896 (3, reduced motion). It checks the keyboard menu, crash, collision, duplicate, Undo, successful replay and the physical pixels of both machines. The 35 new poses matched their source renders. The full suite passed 2,207 tests across 182 files. The Svelte check and production build passed. The recording is a silent 22-second, 30 fps close-up. It checks the printed marks against each die caption.
+
+**Limits.** This scene shows one retained slip at a time, two product marks and three visible receipt slots. It models one database effect. The earlier lab's malformed messages and quarantine stay in the lab. There is no evidence yet that first-time players can transfer the lesson to another backend. Ask one to predict what happens if Maya buys the same product twice, then retries the second purchase. A product key and a purchase key should now lead to different predictions.
 
 ## Which deck gets a turn? • 14 December
 
@@ -86,16 +115,17 @@ The third pass separated local handling from transport. Keep the main game's ort
 | Festival poster | A cached poster survives an update | Purge, accept a 272 ms fetch, then serve 136 ms hits, 9/9 |
 | Dispatch desk | Always serving rush starves regular work | Rush, rush, regular when contested, 8/8 |
 | Encore | Purge and route both public shapes to the edge, 6/9 | Copy in the quiet interval, send cold and editor reads to primary, 9/9 |
+| The second purchase | The broker releases the diamond too soon. Waiting alone can stamp the circle twice. | Wait for the write and use a purchase key, 2/2 |
 
 These are agent playtests and reproducible simulation checks. They establish that the choices matter. Human enjoyment and interview transfer remain open. Ask a player to predict which shelf will hold the old edition before opening the ticket. If they can solve by cycling signs without that prediction, improve the visible cause of the miss.
 
 ## Scope
 
-The shared engine owns time, broker contention, cache operations and row storage. The yard application interprets the tray, chooses its destination and orchestrates service and replies. Level data supplies orders, initial state, deadlines and offers. The experimental floor has fixed pads and a fixed route graph. It does not replace the campaign. Retry identity and fanout are tested in the earlier worker experiment. The next test is whether a repeated receipt can be distinguished from two genuine orders by sight alone.
+The shared engine owns time, broker contention, cache operations and row storage. The yard application interprets the tray, chooses its destination and orchestrates service and replies. Level data supplies orders, initial state, deadlines and offers. The experimental floor has fixed pads and a fixed route graph. It does not replace the campaign. The physical floor and worker lab both cover retry identity. Fanout is still a worker lab experiment.
 
 ## Browser replay
 
-The browser run tried the starter and a repaired arrangement in each of the six levels. All 45 individual ticket reports matched across 1280 × 910 at DPR 1.25 and 390 × 844 at DPR 2.625. Pausing and resizing preserved the score. The fiber test checks four routes on 52 deck sizes for bounds and the same 24 by 14 projection as the campaign.
+The browser run tried the starter and a repaired arrangement in each of the seven levels. All 47 individual ticket reports matched across 1280 × 910 at DPR 1.25 and 390 × 844 at DPR 2.625. Pausing and resizing preserved the score. The fiber test checks four routes on 52 deck sizes and both connected routes at 14 single-warehouse sizes. All obey the campaign’s 24 by 14 projection.
 
 [Replica on desktop](construction-images/yard-replica.png) · [Dispatch on phone](construction-images/yard-dispatch-phone.png)
 
@@ -128,7 +158,7 @@ The warehouse uses 37 poses per shelf. The workshop renders the entire lift and 
 
 ## Reproduce the study
 
-Run these commands from `tools/art/lunar` with the workshop dependencies and Chromium installed. Omit `--verify` to rebuild the respective sprite sheet. The recorder needs FFmpeg with libx264 on the path and the local development server on port 5197. It generates the silent MP4s linked above. The original full playthrough predates the two ticket inspection experiments. The normal-speed capture uses an isolated browser context. If the dev server is busy rebuilding, run `--play-only` with `YARD_URL` pointing at a local preview of the production build.
+Run these commands from `tools/art/lunar` with the workshop dependencies and Chromium installed. Omit `--verify` to rebuild the respective sprite sheet. The recorder needs FFmpeg with libx264 on the path and the local development server on port 5197. It generates the silent MP4s linked above. The linked playthrough captures the first six puzzles. Re-recording it now includes the seventh. The normal-speed capture uses an isolated browser context. If the dev server is busy rebuilding, run `--play-only` with `YARD_URL` pointing at a local preview of the production build.
 
 ```sh
 node bake-pallet.mjs --verify
@@ -136,7 +166,10 @@ node bake-switch.mjs --verify
 node bake-vault.mjs --verify
 node bake-edge.mjs --verify
 node bake-wheel.mjs --verify
+node bake-receipts.mjs --verify
+node verify-receipts.mjs
 node record-yard.mjs --play
 node record-yard.mjs --editor
 node record-yard.mjs --dispatch
+node record-yard.mjs --receipts
 ```

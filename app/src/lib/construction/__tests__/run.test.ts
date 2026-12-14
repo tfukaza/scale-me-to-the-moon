@@ -146,3 +146,10 @@ it('distinguishes meaningful policies from rotation or empty socket permutations
 		);
 	}
 });
+
+it('cannot lose an acknowledgement the broker already received', () => {
+	const early = play(credits, credits.starter);
+	const late = play(credits, safe);
+	expect(early.log.some((row) => row.text.includes('Lost acknowledgement'))).toBe(false);
+	expect(late.log.some((row) => row.text.includes('Lost acknowledgement'))).toBe(true);
+});

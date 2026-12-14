@@ -14,3 +14,20 @@ it('routes all four fibers along the projected deck axes', () => {
 		}
 	}
 });
+
+it('fits the single warehouse and keeps its two fibers on the same axes at closer zoom', () => {
+	for (const w of [355, 390, 483, 659, 660, 760, 1280]) {
+		for (const h of w < 660 ? [425, 520] : [340, 440]) {
+			const b = board(w, h, true);
+			expect(b.mid - 178).toBeGreaterThan(5);
+			expect(b.store + 80).toBeLessThan(w);
+			const { inlet, lines } = wiring(b);
+			for (const path of [inlet, lines[0]]) {
+				for (const [i, p] of path.entries()) {
+					expect(p.x > 6 && p.x < w - 6 && p.y > 16 && p.y < h - 6).toBe(true);
+					if (i) expect(Math.abs(p.x - path[i - 1].x) * 14).toBeCloseTo(Math.abs(p.y - path[i - 1].y) * 24);
+				}
+			}
+		}
+	}
+});

@@ -52,6 +52,7 @@ function edition(version: number) {
 }
 
 export function describeTray(yard: Yard, t: Tray) {
+	if (t.receipt && t.droppedAt === undefined && t.stage !== 'arrive') return receiptDetails(t);
 	const detail = stageLabel(yard, t);
 	if (!yard.level.interval || t.stage === 'done' || t.droppedAt !== undefined || !Number.isFinite(t.dispatched))
 		return detail;
@@ -104,4 +105,41 @@ function stageLabel(yard: Yard, t: Tray) {
 				(t.actual ? ' · ' + edition(t.actual) : '')
 			);
 	}
+}
+
+function receiptDetails(t: Tray) {
+	const r = t.receipt!;
+	const n = r.job.attempts;
+	const stamps = r.count + (r.count === 1 ? ' stamp' : ' stamps');
+	if (t.stage === 'done')
+		return (
+			(t.reason || 'Credited') +
+			' · ' +
+			stamps +
+			' · ' +
+			n +
+			(n === 1 ? ' delivery' : ' deliveries') +
+			' · ' +
+			(t.end - t.order.at) +
+			' ms'
+		);
+	const match =
+		r.matched === undefined ? '' : (r.matched === t.id ? 'Already saved' : 'Matched ticket ' + r.matched) + ' · ';
+	if (t.stage === 'sort' && r.retryAt < Infinity)
+		return (
+			match +
+			(t.order.fault === 'before' ? 'Crash before write' : 'ACK lost') +
+			' · ' +
+			stamps +
+			' · Retry at ' +
+			r.retryAt +
+			' ms'
+		);
+	if (t.reason) return (r.ackAt < r.failedAt ? 'Already ACKed · ' : '') + t.reason + ' · ' + stamps;
+	if (t.stage === 'service')
+		return r.matched !== undefined ? 'Checking against ticket ' + r.matched : 'PostgreSQL · Stamping';
+	if (t.stage === 'return')
+		return (match || 'PostgreSQL · ') + stamps + (r.held ? ' · Sending ACK' : ' · ACK received');
+	if (n) return (n > 1 ? 'Retry' : 'First delivery') + (r.held ? ' · RabbitMQ holds the slip' : ' · Already ACKed');
+	return t.stage === 'sort' ? 'Queued at RabbitMQ' : 'Leaving dock';
 }

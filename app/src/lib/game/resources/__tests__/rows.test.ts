@@ -32,6 +32,16 @@ describe('RowIndex', () => {
 describe('RowStore', () => {
 	const def = { id: 'id', group: 'id', order: [], buckets: 1 } as const;
 	const lookup = { id: 'id', group: 'team', order: [{ field: 'id' }], buckets: 1 } as const;
+	it('preserves the original and its secondary lookup when a retry collides', () => {
+		const store = new RowStore<Row>(def, lookup);
+		const original = { id: 'a', team: 'red' };
+		expect(store.insertIfAbsent(original)).toBeUndefined();
+		expect(store.insertIfAbsent({ id: 'a', team: 'blue' })).toBe(original);
+		expect(store.primary.get('a')).toBe(original);
+		expect(store.secondary!.read({field: 'team', value: 'red', order: lookup.order, limit: 5}).found).toEqual([original]);
+		expect(store.secondary!.read({field: 'team', value: 'blue', order: lookup.order, limit: 5}).found).toEqual([]);
+	});
+
 	const run = (store: RowStore<Row>, asyncIndex: boolean) => {
 		const work: (() => void)[] = [], log: string[] = [];
 		store.write({ id: 'a', team: 'red' }, asyncIndex, (_p, units, finish) => { log.push('work ' + units); work.push(finish); },

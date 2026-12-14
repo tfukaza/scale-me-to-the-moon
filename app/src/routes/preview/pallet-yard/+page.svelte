@@ -6,6 +6,7 @@
 	import { mountShellLoop } from '$lib/ui/GameShell.svelte';
 	import { alignedSpan, pixelDensity } from '$lib/factory/pixel-density';
 	import { describeTray, handoffAt, pickupSnapshot, pickupAt, reviewPickup } from '$lib/pallet/inspection';
+	import type { DeliveryPolicy } from '$lib/pallet/receipts';
 	import { grippedTurn } from '$lib/pallet/wheel';
 	import { bay, board, assets, scene } from '$lib/pallet/scene';
 	import { levels } from '$lib/pallet/levels';
@@ -24,6 +25,12 @@
 	const level = $derived(levels[index]);
 	let yard = $state.raw(new Yard(levels[0], structuredClone(levels[0].start)));
 	const layout = $derived(yard.layout);
+	const dies = ['append', 'group', 'once'] as const;
+	const dieNames = { append: 'Blank', group: 'Buyer', once: 'Purchase' };
+	const impressions = { append: 'Every delivery', group: 'Once per buyer', once: 'Once per purchase' };
+	const sockets: HTMLButtonElement[] = [];
+	let liveReceipt = $state('');
+	const delivery = $derived(layout.delivery);
 	const lanes = $derived(Object.keys(layout.paths) as Ticket[]);
 	let host: HTMLDivElement, canvas: HTMLCanvasElement;
 	let b = $state(board(960, 490)),
@@ -47,8 +54,8 @@
 	const done = $derived(time >= level.duration),
 		locked = $derived((time > 0 && !done) || running);
 	// A paused wheel edit replays from admission to the same instant.
-	const canEdit = $derived(!locked || (!!level.interval && !running));
-	const editTime = $derived(locked && level.interval ? time : 0);
+	const canEdit = $derived(!locked || (!!(level.interval || delivery) && !running));
+	const editTime = $derived(locked && (level.interval || delivery) ? time : 0);
 	const clock = new PaceClock();
 	let reduced = false;
 	function refresh() {
@@ -56,6 +63,8 @@
 			grip = grippedTurn(yard);
 			pickup = pickupSnapshot(yard);
 		}
+		const current = yard.routed;
+		liveReceipt = current?.receipt ? (current.order.key ? '● ' : '◆ ') + describeTray(yard, current) : '';
 		time = yard.engine.now;
 		status = { ...yard.result };
 		if (yard.engine.done) {
@@ -89,9 +98,22 @@
 		if (i === index) return;
 		index = i;
 		reset();
+		resize();
 		const url = new URL(location.href);
 		url.searchParams.set('level', String(i + 1));
 		replaceState(url, page.state);
+	}
+	function shiftAck() {
+		if (delivery)
+			change({ ...layout, delivery: { ...delivery, ack: delivery.ack === 'commit' ? 'handoff' : 'commit' } });
+	}
+	function closeDie() {
+		open = null;
+		sockets[0]?.focus({ preventScroll: true });
+	}
+	function fitDie(die: DeliveryPolicy['die']) {
+		closeDie();
+		if (delivery && delivery.die !== die) change({ ...layout, delivery: { ...delivery, die } });
 	}
 	function install(side: Side, m: Machine) {
 		const pads: Layout['pads'] = [...layout.pads];
@@ -162,13 +184,19 @@
 	}
 	function resize() {
 		const dpr = devicePixelRatio || 1;
+		const single = !level.machines.length && level.start.pads[1] === 'empty' && !level.interval;
+		// Zoom the entire floor in whole device pixels when the short line fits.
+		const close = single && host.clientWidth >= 800;
+		const pitch = close
+			? Math.min(Math.round(dpr * 1.65), Math.floor((host.clientWidth * dpr) / 660))
+			: Math.round(dpr);
 		unit =
 			Math.max(
 				1,
 				Math.min(
-					Math.round(dpr),
+					pitch,
 					Math.floor((host.clientWidth * dpr) / 355),
-					Math.floor(((innerHeight - 265) * dpr) / 510),
+					Math.floor(((innerHeight - (close ? 315 : 265)) * dpr) / (close ? 340 : 510)),
 				),
 			) / dpr;
 		host.style.setProperty('--art-unit', unit + 'px');
@@ -178,12 +206,11 @@
 			return limit;
 		};
 		const w = span(Math.floor(host.clientWidth / unit));
-		b = board(
-			w,
-			w < 660
-				? Math.max(alignedSpan(475, unit), span(Math.min(570, Math.floor((innerHeight - 263) / unit))))
-				: Math.max(alignedSpan(448, unit), span(Math.min(610, Math.floor((innerHeight - 315) / unit)))),
-		);
+		const compact = w < 660;
+		const min = single ? (compact ? 425 : 340) : compact ? 475 : 448;
+		const max = single ? (compact ? 520 : 440) : compact ? 570 : 610;
+		const room = Math.floor((innerHeight - (compact ? 263 : 315)) / unit);
+		b = board(w, Math.max(alignedSpan(min, unit), span(Math.min(max, room))), single);
 	}
 	$effect(() => {
 		if (!art) return;
@@ -202,13 +229,30 @@
 		q.addEventListener('change', motion);
 		const obs = new ResizeObserver(resize);
 		obs.observe(host);
-		resize();
+		// A fractional line of text or a centered margin can put the raster
+		// between device pixels. Move the deck and its hit targets together.
+		let dx = 0,
+			dy = 0;
+		function registerDeck() {
+			const box = canvas.getBoundingClientRect();
+			const step = alignedSpan(1, devicePixelRatio || 1);
+			const snap = (n: number) => Math.round(n / step) * step - n;
+			dx = snap(box.left + scrollX - dx);
+			dy = snap(box.top + scrollY - dy);
+			host.style.left = dx + 'px';
+			host.style.top = dy + 'px';
+		}
+		const registration = new ResizeObserver(registerDeck);
+		window.addEventListener('resize', registerDeck);
+		registration.observe(canvas);
+		registration.observe(host.parentElement!);
 		window.addEventListener('resize', resize);
 		const start = Number(new URLSearchParams(location.search).get('level'));
 		if (levels[start - 1]) {
 			index = start - 1;
 			reset();
 		}
+		resize();
 		assets()
 			.then((a) => (art = a))
 			.catch(() => (error = 'Could not load the machinery. Reload to retry.'));
@@ -231,6 +275,8 @@
 		return () => {
 			loop.stop();
 			obs.disconnect();
+			registration.disconnect();
+			window.removeEventListener('resize', registerDeck);
 			q.removeEventListener('change', motion);
 			window.removeEventListener('resize', resize);
 		};
@@ -238,6 +284,11 @@
 </script>
 
 <svelte:head><title>Pallet Yard · Scale Me to the Moon</title></svelte:head>
+<svelte:window
+	onkeydown={(event) => {
+		if (event.key === 'Escape' && delivery && open === 0) closeDie();
+	}}
+/>
 <main use:pixelDensity>
 	<header>
 		<h1><span>◈</span> Pallet Yard</h1>
@@ -293,16 +344,18 @@
 					{@const sideName = side ? 'B' : 'A'}
 					<button
 						class="hit"
-						aria-label={(allowed(side) ? 'Build on pad ' : 'Inspect pad ') + sideName}
-						disabled={locked}
-						style={style(b.store, b.rows[side] - 30)}
+						aria-label={delivery
+							? 'Inspect stamp press'
+							: (allowed(side) ? 'Build on pad ' : 'Inspect pad ') + sideName}
+						disabled={delivery ? !canEdit : locked}
+						style={style(b.store + (delivery ? 18 : 0), b.rows[side] - 30)}
 						ondragover={(e) => e.preventDefault()}
 						ondrop={(e) => {
 							e.preventDefault();
 							route(side);
 						}}
 						onclick={() => {
-							if (allowed(side)) open = open === side ? null : side;
+							if (delivery || allowed(side)) open = open === side ? null : side;
 							else hint = !hint;
 						}}
 					></button>
@@ -313,15 +366,30 @@
 						style={style(b.store, !side && b.compact ? Math.max(33 / unit, b.rows[side] - 134) : b.rows[side] + 38)}
 					>
 						<button
+							bind:this={sockets[side]}
 							class:empty={kind === 'empty'}
-							aria-label={sideName + ' · ' + (kind === 'empty' ? '+ Build' : machines[kind])}
+							aria-label={delivery
+								? 'Stamp die ' + dieNames[delivery.die]
+								: sideName + ' · ' + (kind === 'empty' ? '+ Build' : machines[kind])}
 							aria-expanded={open === side}
-							disabled={locked || !allowed(side)}
+							disabled={delivery ? !canEdit : locked || !allowed(side)}
 							onclick={() => (open = open === side ? null : side)}
-							><span class="letter">{sideName}</span><span>{kind === 'empty' ? '+ Build' : machines[kind]}</span
-							></button
+							>{#if delivery}<span class="letter">Die</span><span>{dieNames[delivery.die]} ▾</span>
+							{:else}<span class="letter">{sideName}</span><span
+									>{kind === 'empty' ? '+ Build' : machines[kind]}</span
+								>{/if}</button
 						>
-						{#if open === side}
+						{#if open === side && delivery}
+							<div class="pick dies">
+								{#each dies as die}<button
+										aria-label={dieNames[die]}
+										aria-describedby={'effect-' + die}
+										aria-pressed={delivery.die === die}
+										onclick={() => fitDie(die)}
+										>{dieNames[die]}<small id={'effect-' + die}>{impressions[die]}</small></button
+									>{/each}
+							</div>
+						{:else if open === side}
 							<div class="pick">
 								{#each level.machines as m}<button onclick={() => install(side, m)}>{machines[m]}</button>{/each}
 								{#if kind !== 'empty'}<button onclick={() => install(side, 'empty')}>Remove</button>{/if}
@@ -347,7 +415,7 @@
 			{/if}
 			<button
 				class="hit"
-				aria-label={level.interval ? 'Step RabbitMQ' : 'Inspect sorter'}
+				aria-label={delivery ? 'Move ACK punch' : level.interval ? 'Step RabbitMQ' : 'Inspect sorter'}
 				class:tower={level.interval}
 				disabled={!!level.interval && !pickup.available}
 				onpointerdown={aim}
@@ -355,6 +423,7 @@
 				onclick={(event) => {
 					if (locked && inspectPallet(event)) return;
 					if (level.interval) return step();
+					if (delivery) return shiftAck();
 					flash = !flash;
 					hint = flash;
 				}}
@@ -362,10 +431,19 @@
 			<div
 				class="pin gate"
 				class:wheel={level.interval}
-				class:flash={flash && !level.interval}
+				class:ack={delivery}
+				class:flash={flash && !level.interval && !delivery}
 				style={style(b.gate, b.mid + (level.interval ? 42 : 39))}
 			>
-				{#if level.interval}
+				{#if delivery}
+					<button
+						aria-label={delivery.ack === 'handoff' ? 'ACK before write' : 'ACK after write'}
+						disabled={!canEdit}
+						onclick={shiftAck}
+					>
+						{#if delivery.ack === 'handoff'}<b>ACK</b> → Write{:else}Write → <b>ACK</b>{/if}
+					</button>
+				{:else if level.interval}
 					{#each layout.turns ?? [] as rush, i}
 						<button
 							class:clamped={!running && locked && grip === i}
@@ -451,7 +529,7 @@
 	<div class="notice" aria-live="polite">
 		{#if selected >= 0 && !done}
 			{@const t = yard.trays[selected]}
-			Ticket {t.id} · {ticketName(t.order, !!level.interval)}
+			Ticket {t.id} · {delivery ? 'Purchase' : ticketName(t.order, !!level.interval)}
 			{t.order.key ? '●' : '◆'} · {t.order.limit} ms{!t.order.write && (t.order.min ?? t.order.version) > 1
 				? ' · Seal required'
 				: ''} · {time < t.order.at ? 'Waiting at dock' : describeTray(yard, t)}
@@ -465,20 +543,36 @@
 			> Inspect a red ticket or change the floor and run again.
 		{:else if done}<span>Inspect another ticket or adjust the floor.</span>
 		{:else if level.interval && locked && !running}{pickup.tip}
+		{:else if delivery && !time}Tap RabbitMQ to move ACK. Fit a die at PostgreSQL. Each paper stamp is one credit.
+		{:else if delivery && liveReceipt}{liveReceipt}
 		{:else if time}{status.overflow || status.last || 'Follow the first tray from the crane.'}
 		{:else}{level.interval
 				? 'Tap a slot to change its class. Tap RabbitMQ to step through pickups.'
 				: 'Tap + to build. Flip a sign or drag it to a pad.'} Tap a tray or ticket to follow it.{/if}
 	</div>
-	{#if level.interval && locked && !running}
-		<div class="compare">Flip a slot to replay to {Math.floor(time)} ms. Undo to compare.</div>
+	{#if (level.interval || delivery) && locked && !running}
+		<div class="compare">
+			{delivery ? 'Change ACK or the die' : 'Flip a slot'} to replay to {Math.floor(time)} ms. Undo to compare.
+		</div>
 	{/if}
 	{#if done && selected >= 0}
 		{@const job = yard.trays[selected]}
 		<div class="analysis">
-			Ticket {job.id} · {ticketName(job.order, !!level.interval)}
+			Ticket {job.id} · {delivery ? 'Purchase' : ticketName(job.order, !!level.interval)}
 			{job.order.key ? '●' : '◆'} · {job.order.limit} ms allowed · {describeTray(yard, job)}
-			{#if level.interval && job.droppedAt === undefined}
+			{#if job.receipt}
+				{@const r = job.receipt}
+				{#if Number.isFinite(r.failedAt)}
+					<button onclick={() => load(layout, r.failedAt + 42)}
+						>{job.order.fault === 'before' ? 'Show crash' : 'Show lost ACK'}</button
+					>
+				{/if}
+				{#if Number.isFinite(r.committedAt)}
+					<button onclick={() => load(layout, r.committedAt + 32)}
+						>{r.job.attempts > 1 ? 'Show retry' : 'Show stamp'}</button
+					>
+				{/if}
+			{:else if level.interval && job.droppedAt === undefined}
 				{@const taken = reviewPickup(yard, job)}
 				<button onclick={() => load(layout, pickupAt(taken.dispatched))}
 					>{taken === job ? 'Show dispatch' : 'Show missed turn'}</button
@@ -722,6 +816,18 @@
 	.gate button[draggable='true'] {
 		cursor: grab;
 	}
+	.gate.ack {
+		grid-template-columns: 1fr;
+	}
+	.ack button {
+		min-height: 34px;
+		gap: 9px;
+	}
+	.ack b {
+		padding: 4px 6px;
+		color: #111e26;
+		background: var(--lunar-amber);
+	}
 	.gate.wheel {
 		/* A changing ticket number must never move Step out from under the pointer. */
 		width: min(220px, 85vw);
@@ -799,6 +905,24 @@
 		left: 0;
 		right: auto;
 	}
+	.pick.dies {
+		left: auto;
+		right: calc(100% + 4px);
+		bottom: 0;
+	}
+	.above .pick.dies {
+		top: 0;
+		bottom: auto;
+	}
+	.pick.dies button[aria-pressed='true'] {
+		border-color: var(--lunar-amber);
+	}
+	.pick.dies small {
+		display: block;
+		color: #bbcdce;
+		font-size: 11px;
+		margin-top: 3px;
+	}
 	.pin:has(.pick) {
 		z-index: 5;
 	}
@@ -808,14 +932,14 @@
 		border-color: var(--lunar-sand);
 		color: var(--lunar-sand);
 	}
-	.compact .gate:not(.wheel) {
+	.compact .gate:not(.wheel, .ack) {
 		margin-left: -49px;
 	}
-	.compact .gate:not(.wheel) button {
+	.compact .gate:not(.wheel, .ack) button {
 		gap: 4px;
 		padding: 5px;
 	}
-	.compact .gate:not(.wheel)::before {
+	.compact .gate:not(.wheel, .ack)::before {
 		left: calc(50% + 44px);
 	}
 	section {
@@ -874,7 +998,7 @@
 		background: #142331;
 		z-index: 8;
 	}
-	@media (max-width: 1350px) {
+	@media (max-width: 1560px) {
 		nav button:not(.active) span {
 			display: none;
 		}
@@ -889,11 +1013,17 @@
 		nav span {
 			display: none;
 		}
+		nav {
+			gap: 2px;
+		}
+		nav button {
+			padding-inline: 5px;
+		}
 		header {
 			gap: 4px;
 		}
 		header button {
-			padding: 5px 7px;
+			padding: 5px;
 		}
 		.notice {
 			flex-wrap: wrap;

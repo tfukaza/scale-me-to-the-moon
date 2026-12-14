@@ -1,6 +1,8 @@
 import { messageHopMs } from '../game/traffic';
 import { Engine } from '../game/engine/engine';
-import { BrokerQueue, QueueLine, type Delivery } from '../game/resources/broker';
+import type { Fault } from '../construction/kit';
+import { Receipt, ReceiptBook, type DeliveryPolicy, type Parcel } from './receipts';
+import { BrokerQueue, QueueLine } from '../game/resources/broker';
 import { admitToBuffer, fifo, type Discipline } from '../game/work-queue';
 import { fill, lookup } from '../game/resources/cache';
 import { RowStore } from '../game/resources/rows';
@@ -34,6 +36,7 @@ export interface Layout {
 	track: Track;
 	policy: Discipline;
 	turns?: boolean[];
+	delivery?: DeliveryPolicy;
 }
 export interface Item {
 	key: number;
@@ -46,6 +49,8 @@ export interface Order extends Item {
 	urgent?: boolean;
 	limit: number;
 	min?: number;
+	group?: number;
+	fault?: Fault;
 }
 export interface Level {
 	title: string;
@@ -57,6 +62,7 @@ export interface Level {
 	links: Track[];
 	orders: Order[];
 	interval?: number;
+	redelivery?: { delay: number; attempts: number };
 	buffer?: number;
 	records: Item[];
 	duration: number;
@@ -88,9 +94,6 @@ export function ticket(paths: Layout['paths'], o: Order): Ticket {
 				: 'orange';
 	return special in paths ? special : o.write ? 'write' : 'read';
 }
-interface Job extends Delivery {
-	order: Order;
-}
 export type Leg = 'arrive' | 'sort' | 'forward' | 'wait' | 'service' | 'return' | 'miss' | 'fill' | 'done';
 export interface Tray {
 	order: Order;
@@ -108,6 +111,7 @@ export interface Tray {
 	fetched: boolean;
 	dispatched: number;
 	droppedAt?: number;
+	receipt?: Receipt;
 	landing: Side;
 }
 export function dispatchWait(t: Tray) {
@@ -120,8 +124,9 @@ export interface Transfer extends Item {
 	done: boolean;
 }
 type Event =
-	| { act: 'admit' | 'complete' | 'home' | 'arrive' | 'refill'; tray: Tray }
+	| { act: 'admit' | 'complete' | 'home' | 'arrive' | 'refill' | 'confirm'; tray: Tray }
 	| { act: 'dispatch' }
+	| { act: 'retry' }
 	| { act: 'transfer'; item: Transfer };
 type Stored = { key: number; version: number; expires: number };
 const rack = () => new RowStore<Stored>({ id: 'key', group: 'key', order: [], buckets: 1 });
@@ -136,20 +141,21 @@ export class Yard {
 	readonly busy: (Tray | undefined)[] = [undefined, undefined];
 	private readonly stores = [rack(), rack()];
 	private readonly copies = new Map<number, Stored>();
-	private readonly broker: BrokerQueue<Job>;
+	readonly book?: ReceiptBook;
+	private readonly broker: BrokerQueue<Parcel>;
 	private dispatchAt = 0;
 	private pending = false;
 	get nextTurn() {
 		return this.broker.nextTurn;
 	}
 	get nextPickup() {
-		if (this.pending) return this.dispatchAt;
 		let soonest = Infinity;
+		for (const job of this.broker.jobs) if (job.state === 'waiting') soonest = Math.min(soonest, job.eligible);
 		for (const t of this.trays) if (t.stage === 'arrive') soonest = Math.min(soonest, t.end);
 		return Math.max(this.dispatchAt, soonest);
 	}
 	routed?: Tray;
-	readonly racks: Job[][] = [[], []];
+	readonly racks: Parcel[][] = [[], []];
 	readonly decks = [new QueueLine(), new QueueLine()];
 	private readonly seen = new Map<number, Tray>();
 	readonly result = {
@@ -172,11 +178,12 @@ export class Yard {
 		this.engine = new Engine<Event>({ open() {}, close() {}, handle: (at, e) => this.handle(at, e) }, seed, {
 			durationMs: level.duration,
 		});
+		if (layout.delivery) this.book = new ReceiptBook(layout.delivery);
 		this.broker = new BrokerQueue({
 			capacity: 32,
 			policy: { ...fifo, discipline: layout.policy, preferred: 'urgent', turns: layout.turns },
-			ack: 'commit',
-			deliveries: 1,
+			ack: layout.delivery?.ack ?? 'commit',
+			deliveries: level.redelivery?.attempts ?? 1,
 		});
 		for (const deck of this.decks) deck.policy = this.broker.rules.policy;
 		for (const row of level.records) {
@@ -200,6 +207,7 @@ export class Yard {
 				dispatched: Infinity,
 				landing: 0,
 			};
+			if (this.book) tray.receipt = new Receipt(tray.id, order, tray.end);
 			this.trays.push(tray);
 			this.seen.set(tray.id, tray);
 			this.engine.schedule(tray.end, { act: 'admit', tray });
@@ -232,8 +240,8 @@ export class Yard {
 			} else this.put(1, e.item, at);
 			return;
 		}
-		if (e.act === 'dispatch') {
-			this.pending = false;
+		if (e.act === 'dispatch' || e.act === 'retry') {
+			if (e.act === 'dispatch') this.pending = false;
 			this.dispatch(at);
 			return;
 		}
@@ -245,7 +253,7 @@ export class Yard {
 				t.start = at;
 				t.end = Infinity;
 				const row = o.urgent ? 1 : 0;
-				const delivery: Job = {
+				const delivery: Parcel = t.receipt?.job ?? {
 					id: t.id,
 					key: o.key,
 					order: o,
@@ -263,10 +271,17 @@ export class Yard {
 				this.dispatch(at);
 				break;
 			}
+			case 'confirm':
+				this.confirm(t.receipt!, at);
+				break;
 			case 'arrive': {
 				const side: Side = t.stage === 'miss' ? 0 : t.side;
 				const q = this.waiting[side];
 				t.landing = side;
+				if (t.receipt?.interrupted('before')) {
+					this.interrupt(t, t.receipt, at);
+					break;
+				}
 				if (!admitToBuffer(q, t, !!this.busy[side], this.level.buffer)) {
 					t.droppedAt = this.overflowAt[side] = at;
 					t.reason = 'Dropped · buffer full';
@@ -293,6 +308,7 @@ export class Yard {
 				t.stage = 'done';
 				t.end = at;
 				const ms = at - o.at;
+				if (t.receipt && !t.reason) t.reason = t.receipt.outcome();
 				if (!t.reason && !t.actual) t.reason = 'Empty shelf';
 				if (!t.reason && t.actual < (o.min ?? o.version)) {
 					t.reason = 'Old copy';
@@ -323,6 +339,26 @@ export class Yard {
 			}
 		}
 	}
+	private confirm(receipt: Receipt, at: number) {
+		this.broker.settle(receipt.job);
+		receipt.ackAt = at;
+	}
+	private interrupt(t: Tray, r: Receipt, at: number) {
+		r.failedAt = at;
+		const retry = at + (this.level.redelivery?.delay ?? 0);
+		if (this.broker.fail(r.job, retry) !== 'retry') {
+			t.reason = r.count ? 'Unconfirmed' : 'Lost before write';
+			this.move(t, 'return', at, response, 'home');
+			return;
+		}
+		r.retryAt = retry;
+		t.stage = 'sort';
+		t.start = at;
+		t.end = retry;
+		this.line.recordAdmission(at);
+		this.broker.readLine(at, this.line);
+		this.engine.schedule(retry, { act: 'retry' });
+	}
 	private dispatch(at: number) {
 		if (this.pending) return;
 		if (at >= this.dispatchAt) {
@@ -331,16 +367,26 @@ export class Yard {
 			const t = this.seen.get(job.id)!;
 			this.routed = t;
 			t.dispatched = at;
-			t.queued = dispatchWait(t);
+			t.queued += at - t.start;
 			t.turn = this.broker.lastTurn;
 			this.line.recordDispatch(job.id, at);
 			const row = t.order.urgent ? 1 : 0;
-			if (t.turn >= 0) t.passed = this.racks[1 - row][0].id;
+			// A delayed retry can be first in line without occupying an arrival rack.
+			t.passed = undefined;
+			if (t.turn >= 0) {
+				for (const other of this.broker.jobs) {
+					if (other.kind === job.kind || other.state !== 'waiting' || other.eligible > at) continue;
+					t.passed = other.id;
+					break;
+				}
+			}
 			const deck = this.decks[row];
 			if (t.queued > 0) deck.recordDispatch(job.id, at);
-			this.racks[row].shift();
+			// A retry lives in the broker's delayed line, not on a fresh admission rack.
+			if (job.attempts === 1) this.racks[row].shift();
 			deck.sample(at, this.broker.rules.capacity, this.racks[row]);
-			this.broker.settle(job);
+			if (!t.receipt) this.broker.settle(job);
+			else if (this.broker.rules.ack === 'handoff') this.confirm(t.receipt, at);
 			this.broker.readLine(at, this.line);
 			this.move(t, 'forward', at, routed, 'arrive');
 			this.dispatchAt = at + (this.level.interval ?? 1);
@@ -357,6 +403,7 @@ export class Yard {
 		if (!t) return;
 		t.queued += at - t.start;
 		this.busy[side] = t;
+		if (t.receipt) t.receipt.matched = this.book?.match(t.receipt);
 		const machine = this.layout.pads[side];
 		this.move(t, 'service', at, machine === 'edge' || machine === 'empty' ? 12 : 60, 'complete');
 	}
@@ -365,6 +412,18 @@ export class Yard {
 		const m = this.layout.pads[side],
 			o = t.order;
 		this.busy[side] = undefined;
+		if (t.receipt && this.book && m === 'primary' && o.write) {
+			if (this.book.commit(t.receipt, at)) this.put(side, o, at);
+			t.actual = o.version;
+			this.start(side, at);
+			if (t.receipt.interrupted('after')) {
+				this.interrupt(t, t.receipt, at);
+				return;
+			}
+			if (t.receipt.held) this.engine.schedule(at + timings.pack + messageHopMs, { act: 'confirm', tray: t });
+			this.move(t, 'return', at, response, 'home');
+			return;
+		}
 		this.start(side, at);
 		if (m === 'empty') t.reason = 'No warehouse';
 		else if (o.write) {

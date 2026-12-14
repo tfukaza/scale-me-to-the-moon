@@ -49,7 +49,7 @@ export function vault(
 	const writing = !!order?.write;
 	let slot = 0;
 	while (slot < records.length && records[slot].key !== order?.key) slot++;
-	const contact = !!job && (writing ? !replica : slot < records.length);
+	const contact = !!job && job.receipt?.matched === undefined && (writing ? !replica : slot < records.length);
 	const progress = job ? (now - job.start) / (job.end - job.start) : 0;
 	const step = contact ? (still ? 16 : Math.round(steps * (writing ? progress : 1 - progress))) : 0;
 	const index = step + (contact ? slot : 0) * (steps + 1);

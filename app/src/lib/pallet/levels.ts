@@ -122,4 +122,23 @@ export const levels: Level[] = [
 			read(970, 0, 150, 2),
 		],
 	},
+
+	{
+		title: 'The second purchase',
+		intro:
+			'Maya bought ◆ and ●. Give each purchase one stamp. The worker crashes before saving ◆ and disconnects after trying to save ●.',
+		hint: 'ACK tells RabbitMQ to discard the slip. PostgreSQL prints one stamp per insert. A fitted die skips a matching buyer or purchase.',
+		lesson:
+			'Both purchases earned one stamp. Waiting for the write protected ◆. A unique purchase key made the retry of ● idempotent.',
+		machines: [],
+		links: [],
+		records: [],
+		duration: 870,
+		redelivery: { delay: 115, attempts: 2 },
+		start: { ...base, paths: { write: 0 }, delivery: { ack: 'handoff', die: 'append' } },
+		orders: [
+			{ ...write(10), group: 1, limit: 440, fault: 'before' },
+			{ ...write(355, 1), group: 1, limit: 440, fault: 'after' },
+		],
+	},
 ];

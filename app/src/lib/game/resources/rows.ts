@@ -151,6 +151,13 @@ export class RowStore<R extends Row> {
 		if (secondary) this.secondary = new RowIndex(secondary);
 	}
 	seed(row: R) { this.primary.add(row); this.secondary?.add(row); }
+	/** A single commit after the caller's service interval. A key collision
+	 * returns the original row and leaves both indexes untouched. */
+	insertIfAbsent(row: R): R | undefined {
+		const conflict = this.primary.get(row[this.primary.def.id]);
+		if (!conflict) this.seed(row);
+		return conflict;
+	}
 	read(query: Query<R>) {
 		const index = this.secondary?.def.group === query.field ? this.secondary : this.primary;
 		return index.read(query);

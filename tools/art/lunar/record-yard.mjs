@@ -33,6 +33,7 @@ const actions = [
 	['Build on pad B', 'CDN cache', '+ Link', 'Purge', 'Read ↗ A'],
 	['Turn 1 Regular', 'Turn 2 Regular'],
 	['Build on pad B', 'CDN cache', '+ Link', 'Copy', 'Read ◆ ↗ A'],
+	['ACK before write', 'Stamp die Blank', 'Purchase'],
 ];
 async function gameplay() {
 	const tmp = mkdtempSync(resolve(tmpdir(), 'study-play-'));
@@ -233,12 +234,71 @@ const dispatchShots = [
 		'dock',
 	),
 ];
+// Each pane plays the same two arrivals. Keep the early ACK experiment
+// separate from the insert-key comparison.
+function receipt(focus, at, label, die = 'append', ack = 'commit') {
+	return [6, focus, at, label, false, null, null, { ack, die }];
+}
+const receiptShots = [
+	[
+		4,
+		0.6,
+		'Crash before the first write',
+		'Only the broker on the right still holds the diamond after the crash.',
+		receipt('gate', 30, 'ACK before write', 'append', 'handoff'),
+		receipt('gate', 30, 'ACK after write'),
+	],
+	[
+		4,
+		0.4,
+		'The diamond returns',
+		'The retained slip makes a second trip. The first stamp prints on the right.',
+		receipt('A', 216, 'Early ACK', 'append', 'handoff'),
+		receipt('A', 216, 'Late ACK'),
+	],
+	[
+		4,
+		0.4,
+		'Second purchase',
+		'The circle commits. The worker disconnects before RabbitMQ gets an ACK.',
+		receipt('gate', 397, 'RabbitMQ'),
+		receipt('A', 397, 'PostgreSQL'),
+	],
+	[
+		2,
+		0,
+		'Lost acknowledgement',
+		'The same circle is waiting in the jaws and printed on a receipt.',
+		receipt('gate', 533, 'Waiting for retry'),
+		receipt('A', 533, 'Already saved'),
+	],
+	[
+		5,
+		0.4,
+		'Same retry, different die',
+		'The blank die prints another circle. The purchase die checks the existing slip.',
+		receipt('A', 599, 'Blank'),
+		receipt('A', 599, 'Purchase', 'once'),
+	],
+	[
+		3,
+		0,
+		'One buyer, two purchases',
+		'A buyer key blocks the second purchase. A purchase key skips only the extra stamp.',
+		receipt('A', 782, 'Buyer', 'group'),
+		receipt('A', 782, 'Purchase', 'once'),
+	],
+];
 async function closeups() {
 	const compare = process.argv.includes('--editor');
 	const dispatch = process.argv.includes('--dispatch');
+	const receipts = process.argv.includes('--receipts');
 	const page = await browser.newPage();
 	await page.goto(url, { waitUntil: 'networkidle' });
-	const name = resolve(dir, dispatch ? 'dispatch.mp4' : compare ? 'editor.mp4' : 'machines.mp4');
+	const name = resolve(
+		dir,
+		receipts ? 'receipts.mp4' : dispatch ? 'dispatch.mp4' : compare ? 'editor.mp4' : 'machines.mp4',
+	);
 	const ff = spawn(
 		'ffmpeg',
 		[
@@ -292,9 +352,10 @@ async function closeups() {
 				c.textAlign = align;
 				c.fillText(s, x, y);
 			}
-			function pane([id, focus, start, label, starter, editor, turns], k) {
+			function pane([id, focus, start, label, starter, editor, turns, delivery], k) {
 				const l = levels[id];
 				const layout = starter ? l.start : { ...l.start, ...design[id] };
+				if (delivery) layout.delivery = delivery;
 				if (turns) layout.turns = turns;
 				if (editor != null) layout.paths = { ...layout.paths, editor };
 				const yard = new Yard(l, layout);
@@ -313,6 +374,11 @@ async function closeups() {
 				return (dt) => {
 					const ms = start + dt;
 					yard.engine.advanceTo(ms);
+					if (delivery && ms > 750) {
+						const marks = yard.book.slips.map((s) => s.mark).join('');
+						const expected = { Blank: '011', Buyer: '0', Purchase: '01' }[label];
+						if (marks !== expected) throw new Error(label + ' expected ' + expected + ' got ' + marks);
+					}
 					render(false, selected);
 					c.save();
 					c.beginPath();
@@ -360,7 +426,14 @@ async function closeups() {
 				};
 			};
 		});
-		for (const [index, shot] of (dispatch ? dispatchShots : compare ? editorShots : shots).entries()) {
+		for (const [index, shot] of (receipts
+			? receiptShots
+			: dispatch
+				? dispatchShots
+				: compare
+					? editorShots
+					: shots
+		).entries()) {
 			console.log(shot[2]);
 			await page.evaluate(([s, i]) => window.shot(s, i), [shot, index]);
 			for (let f = 0; f < shot[0] * fps; f++) {

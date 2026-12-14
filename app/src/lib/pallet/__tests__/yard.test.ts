@@ -8,6 +8,7 @@ export const solutions: Partial<Layout>[] = [
 	{ pads: ['primary', 'edge'], paths: { write: 0, read: 1 }, track: 'purge' },
 	{ policy: 'weighted', turns: [true, true, false] },
 	{ pads: ['primary', 'edge'], paths: { write: 0, diamond: 1, orange: 0, editor: 0 }, track: 'copy' },
+	{ delivery: { ack: 'commit', die: 'once' } },
 ];
 function play(l: Level, edits: Partial<Layout>, step = 2000) {
 	const y = new Yard(l, { ...l.start, ...edits });

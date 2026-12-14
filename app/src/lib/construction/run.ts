@@ -1,3 +1,4 @@
+import { insertKey } from './identity';
 import { Engine } from '../game/engine/engine';
 import { RowStore } from '../game/resources/rows';
 import { BrokerQueue, type Delivery } from '../game/resources/broker';
@@ -51,7 +52,6 @@ export class ConstructionRun {
 	};
 	private readonly confirmed = new Set<number>();
 	private readonly effects = new Map<number, number>();
-	private readonly receipts = new Set<string>();
 	private readonly history: RecordSchema[] = [];
 	private readonly reverse = new Map<number, number[]>();
 	private serial = 0;
@@ -167,17 +167,10 @@ export class ConstructionRun {
 				note('Crash before insert');
 				break;
 			}
-			const key =
-				op === 'once'
-					? 'i' + r.id
-					: op === 'group'
-						? 'g' + r.group
-						: op === 'pair'
-							? 'p' + r.id + '/' + r.target
-							: 'a' + ++this.serial;
-			if (!this.receipts.has(key)) {
-				this.receipts.add(key);
-				this.output.seed({ key, id: r.id, target: r.target });
+			const mode = op === 'group' || op === 'pair' || op === 'once' ? op : 'append';
+			if (mode === 'append') this.serial++;
+			const key = insertKey(mode, r.id, r.group, r.target, this.serial);
+			if (!this.output.insertIfAbsent({ key, id: r.id, target: r.target })) {
 				if (!warm) {
 					const t = this.totals;
 					t.writes++;
@@ -188,7 +181,7 @@ export class ConstructionRun {
 					note('Inserted ' + r.value + ' · ' + key);
 				}
 			} else note('Key ' + key + ' already saved');
-			if (attempts === 1 && job.fault === 'after') {
+			if (!ack && attempts === 1 && job.fault === 'after') {
 				failed = true;
 				note('Lost acknowledgement');
 				break;
