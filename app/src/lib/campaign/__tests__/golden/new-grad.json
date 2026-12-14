@@ -332,7 +332,7 @@
 			"Author pages missing": 0,
 			"Author pages records examined per reply": 5
 		},
-		"digest": "16a9bb3589052de7"
+		"digest": "a147960c05975f7c"
 	},
 	"blog-schema-design | Browse | solved | 4919": {
 		"passed": true,
@@ -353,7 +353,7 @@
 			"Author pages missing": 0,
 			"Author pages records examined per reply": 5
 		},
-		"digest": "16a9bb3589052de7"
+		"digest": "a147960c05975f7c"
 	},
 	"blog-schema-design | Read surge | starter | 7143": {
 		"passed": false,
@@ -416,7 +416,7 @@
 			"Author pages missing": 0,
 			"Author pages records examined per reply": 5
 		},
-		"digest": "9843f5073b70ec77"
+		"digest": "97155ff6d699bf01"
 	},
 	"blog-schema-design | Read surge | solved | 4919": {
 		"passed": true,
@@ -437,7 +437,7 @@
 			"Author pages missing": 0,
 			"Author pages records examined per reply": 5
 		},
-		"digest": "9843f5073b70ec77"
+		"digest": "97155ff6d699bf01"
 	},
 	"blog-schema-design | Small blog import | starter | 7143": {
 		"passed": true,
@@ -500,7 +500,7 @@
 			"Author pages missing": 0,
 			"Author pages records examined per reply": 4.75
 		},
-		"digest": "2519a8c46626993b"
+		"digest": "3902e3b302e3a829"
 	},
 	"blog-schema-design | Small blog import | solved | 4919": {
 		"passed": false,
@@ -521,7 +521,163 @@
 			"Author pages missing": 0,
 			"Author pages records examined per reply": 4.75
 		},
-		"digest": "2519a8c46626993b"
+		"digest": "3902e3b302e3a829"
+	},
+	"new-products | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Correct within 200 ms (%)": 33.333333333333336,
+			"Active storage ($/hr)": 12,
+			"Largest partition (events)": 0,
+			"Events examined": 0,
+			"Partitions visited": 0,
+			"Largest request (ms)": 32,
+			"Slowest completed reply (ms)": 48
+		},
+		"digest": "e3a931ff7dadc920"
+	},
+	"new-products | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Correct within 200 ms (%)": 33.333333333333336,
+			"Active storage ($/hr)": 12,
+			"Largest partition (events)": 0,
+			"Events examined": 0,
+			"Partitions visited": 0,
+			"Largest request (ms)": 32,
+			"Slowest completed reply (ms)": 48
+		},
+		"digest": "e3a931ff7dadc920"
+	},
+	"new-products | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Correct within 200 ms (%)": 100,
+			"Active storage ($/hr)": 12,
+			"Largest partition (events)": 0,
+			"Events examined": 0,
+			"Partitions visited": 0,
+			"Largest request (ms)": 56,
+			"Slowest completed reply (ms)": 72
+		},
+		"digest": "54b8229172f5950c"
+	},
+	"new-products | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Correct within 200 ms (%)": 100,
+			"Active storage ($/hr)": 12,
+			"Largest partition (events)": 0,
+			"Events examined": 0,
+			"Partitions visited": 0,
+			"Largest request (ms)": 56,
+			"Slowest completed reply (ms)": 72
+		},
+		"digest": "54b8229172f5950c"
+	},
+	"product-page | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Correct within 200 ms (%)": 50,
+			"Active storage ($/hr)": 12,
+			"Largest partition (events)": 0,
+			"Events examined": 0,
+			"Partitions visited": 0,
+			"Largest request (ms)": 56,
+			"Slowest completed reply (ms)": 314
+		},
+		"digest": "beea8f483657c9c7"
+	},
+	"product-page | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Correct within 200 ms (%)": 50,
+			"Active storage ($/hr)": 12,
+			"Largest partition (events)": 0,
+			"Events examined": 0,
+			"Partitions visited": 0,
+			"Largest request (ms)": 56,
+			"Slowest completed reply (ms)": 314
+		},
+		"digest": "beea8f483657c9c7"
+	},
+	"product-page | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Correct within 200 ms (%)": 100,
+			"Active storage ($/hr)": 12,
+			"Largest partition (events)": 0,
+			"Events examined": 0,
+			"Partitions visited": 0,
+			"Largest request (ms)": 32,
+			"Slowest completed reply (ms)": 48
+		},
+		"digest": "735c193ce6863576"
+	},
+	"product-page | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Correct within 200 ms (%)": 100,
+			"Active storage ($/hr)": 12,
+			"Largest partition (events)": 0,
+			"Events examined": 0,
+			"Partitions visited": 0,
+			"Largest request (ms)": 32,
+			"Slowest completed reply (ms)": 48
+		},
+		"digest": "735c193ce6863576"
+	},
+	"supplier-edit | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Correct within 200 ms (%)": 25,
+			"Active storage ($/hr)": 12,
+			"Largest partition (events)": 0,
+			"Events examined": 0,
+			"Partitions visited": 0,
+			"Largest request (ms)": 303,
+			"Slowest completed reply (ms)": 637
+		},
+		"digest": "9936894e4578b0e8"
+	},
+	"supplier-edit | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Correct within 200 ms (%)": 25,
+			"Active storage ($/hr)": 12,
+			"Largest partition (events)": 0,
+			"Events examined": 0,
+			"Partitions visited": 0,
+			"Largest request (ms)": 303,
+			"Slowest completed reply (ms)": 637
+		},
+		"digest": "9936894e4578b0e8"
+	},
+	"supplier-edit | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Correct within 200 ms (%)": 100,
+			"Active storage ($/hr)": 12,
+			"Largest partition (events)": 0,
+			"Events examined": 0,
+			"Partitions visited": 0,
+			"Largest request (ms)": 56,
+			"Slowest completed reply (ms)": 72
+		},
+		"digest": "9d770bdffc8f76b7"
+	},
+	"supplier-edit | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Correct within 200 ms (%)": 100,
+			"Active storage ($/hr)": 12,
+			"Largest partition (events)": 0,
+			"Events examined": 0,
+			"Partitions visited": 0,
+			"Largest request (ms)": 56,
+			"Slowest completed reply (ms)": 72
+		},
+		"digest": "9d770bdffc8f76b7"
 	},
 	"morning-rush | - | starter | 7143": {
 		"passed": false,
@@ -931,173 +1087,229 @@
 		},
 		"digest": "1073b3e8a3f54a10"
 	},
+	"new-filter | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Indexes maintained": 2,
+			"Records fetched": 100,
+			"Index entries read": 100,
+			"On time (%)": 0
+		},
+		"digest": "0982eef379da7f7c"
+	},
+	"new-filter | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Indexes maintained": 2,
+			"Records fetched": 100,
+			"Index entries read": 100,
+			"On time (%)": 0
+		},
+		"digest": "0982eef379da7f7c"
+	},
+	"new-filter | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Indexes maintained": 2,
+			"Records fetched": 10,
+			"Index entries read": 200,
+			"On time (%)": 100
+		},
+		"digest": "914b7d922a7d33f0"
+	},
+	"new-filter | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Indexes maintained": 2,
+			"Records fetched": 10,
+			"Index entries read": 200,
+			"On time (%)": 100
+		},
+		"digest": "914b7d922a7d33f0"
+	},
+	"daily-filter | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Indexes maintained": 2,
+			"Records fetched": 10,
+			"Index entries read": 200,
+			"On time (%)": 25
+		},
+		"digest": "938da23624bc6190"
+	},
+	"daily-filter | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Indexes maintained": 2,
+			"Records fetched": 10,
+			"Index entries read": 200,
+			"On time (%)": 25
+		},
+		"digest": "938da23624bc6190"
+	},
+	"daily-filter | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Indexes maintained": 3,
+			"Records fetched": 10,
+			"Index entries read": 10,
+			"On time (%)": 100
+		},
+		"digest": "19f75bab768e924b"
+	},
+	"daily-filter | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Indexes maintained": 3,
+			"Records fetched": 10,
+			"Index entries read": 10,
+			"On time (%)": 100
+		},
+		"digest": "19f75bab768e924b"
+	},
 	"follow-link | - | starter | 7143": {
 		"passed": false,
 		"metrics": {
-			"Timely redirects (%)": 0,
-			"Timely publishes (%)": 0,
-			"Timely creator pages (%)": 0,
-			"Storage lease ($/hr)": 12,
-			"Peak shard queue": 391,
-			"Redis hits": 0,
-			"Stale redirects": 0,
-			"Stale creator pages": 0
+			"Publishes within 60 ms (%)": 0,
+			"Visible at confirmation (%)": 100,
+			"Timely redirects (%)": 100,
+			"Timely publishes (%)": 100,
+			"Timely creator pages (%)": 100
 		},
-		"digest": "d0c34c7f01f666e7"
+		"digest": "0dfd1e00775131e3"
 	},
 	"follow-link | - | starter | 4919": {
 		"passed": false,
 		"metrics": {
-			"Timely redirects (%)": 0,
-			"Timely publishes (%)": 0,
-			"Timely creator pages (%)": 0,
-			"Storage lease ($/hr)": 12,
-			"Peak shard queue": 391,
-			"Redis hits": 0,
-			"Stale redirects": 0,
-			"Stale creator pages": 0
+			"Publishes within 60 ms (%)": 0,
+			"Visible at confirmation (%)": 100,
+			"Timely redirects (%)": 100,
+			"Timely publishes (%)": 100,
+			"Timely creator pages (%)": 100
 		},
-		"digest": "eb9482cdca883af2"
+		"digest": "090f18e887ef2e45"
 	},
 	"follow-link | - | solved | 7143": {
 		"passed": true,
 		"metrics": {
+			"Publishes within 60 ms (%)": 100,
+			"Visible at confirmation (%)": 0,
 			"Timely redirects (%)": 100,
 			"Timely publishes (%)": 100,
-			"Timely creator pages (%)": 0,
-			"Storage lease ($/hr)": 12,
-			"Peak shard queue": 2,
-			"Redis hits": 0,
-			"Stale redirects": 0,
-			"Stale creator pages": 0
+			"Timely creator pages (%)": 100
 		},
-		"digest": "c428f5016efd145e"
+		"digest": "ddea42fb4278e395"
 	},
 	"follow-link | - | solved | 4919": {
 		"passed": true,
 		"metrics": {
+			"Publishes within 60 ms (%)": 100,
+			"Visible at confirmation (%)": 0,
 			"Timely redirects (%)": 100,
 			"Timely publishes (%)": 100,
-			"Timely creator pages (%)": 0,
-			"Storage lease ($/hr)": 12,
-			"Peak shard queue": 2,
-			"Redis hits": 0,
-			"Stale redirects": 0,
-			"Stale creator pages": 0
+			"Timely creator pages (%)": 100
 		},
-		"digest": "4d14068d685b08c7"
+		"digest": "ca2f46498bf311d1"
+	},
+	"creator-links | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Publishes within 60 ms (%)": 100,
+			"Visible at confirmation (%)": 0,
+			"Timely redirects (%)": 100,
+			"Timely publishes (%)": 100,
+			"Timely creator pages (%)": 100
+		},
+		"digest": "ddea42fb4278e395"
+	},
+	"creator-links | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Publishes within 60 ms (%)": 100,
+			"Visible at confirmation (%)": 0,
+			"Timely redirects (%)": 100,
+			"Timely publishes (%)": 100,
+			"Timely creator pages (%)": 100
+		},
+		"digest": "ca2f46498bf311d1"
+	},
+	"creator-links | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Publishes within 60 ms (%)": 0,
+			"Visible at confirmation (%)": 100,
+			"Timely redirects (%)": 100,
+			"Timely publishes (%)": 100,
+			"Timely creator pages (%)": 100
+		},
+		"digest": "0dfd1e00775131e3"
+	},
+	"creator-links | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Publishes within 60 ms (%)": 0,
+			"Visible at confirmation (%)": 100,
+			"Timely redirects (%)": 100,
+			"Timely publishes (%)": 100,
+			"Timely creator pages (%)": 100
+		},
+		"digest": "090f18e887ef2e45"
 	},
 	"split-links | - | starter | 7143": {
 		"passed": false,
 		"metrics": {
 			"Timely redirects (%)": 100,
-			"Timely publishes (%)": 17.058823529411764,
-			"Timely creator pages (%)": 0,
+			"Timely publishes (%)": 21.73913043478261,
+			"Timely creator pages (%)": 58.75,
 			"Storage lease ($/hr)": 12,
-			"Peak shard queue": 81,
+			"Peak shard queue": 48,
 			"Redis hits": 0,
 			"Stale redirects": 0,
 			"Stale creator pages": 0
 		},
-		"digest": "bebb96211dcda03a"
+		"digest": "51b12435a7bf718a"
 	},
 	"split-links | - | starter | 4919": {
 		"passed": false,
 		"metrics": {
 			"Timely redirects (%)": 100,
-			"Timely publishes (%)": 17.058823529411764,
-			"Timely creator pages (%)": 0,
+			"Timely publishes (%)": 21.73913043478261,
+			"Timely creator pages (%)": 58.75,
 			"Storage lease ($/hr)": 12,
-			"Peak shard queue": 81,
+			"Peak shard queue": 48,
 			"Redis hits": 0,
 			"Stale redirects": 0,
 			"Stale creator pages": 0
 		},
-		"digest": "d1ac4aef49f17c92"
+		"digest": "c4a69a94448cc101"
 	},
 	"split-links | - | solved | 7143": {
 		"passed": true,
 		"metrics": {
 			"Timely redirects (%)": 100,
 			"Timely publishes (%)": 100,
-			"Timely creator pages (%)": 0,
-			"Storage lease ($/hr)": 15,
-			"Peak shard queue": 3,
+			"Timely creator pages (%)": 100,
+			"Storage lease ($/hr)": 48,
+			"Peak shard queue": 6,
 			"Redis hits": 0,
 			"Stale redirects": 0,
 			"Stale creator pages": 0
 		},
-		"digest": "a630566a89a24b0d"
+		"digest": "6f61d14125b6f9f9"
 	},
 	"split-links | - | solved | 4919": {
 		"passed": true,
 		"metrics": {
 			"Timely redirects (%)": 100,
 			"Timely publishes (%)": 100,
-			"Timely creator pages (%)": 0,
-			"Storage lease ($/hr)": 15,
-			"Peak shard queue": 3,
-			"Redis hits": 0,
-			"Stale redirects": 0,
-			"Stale creator pages": 0
-		},
-		"digest": "1a5dd37c82300ddb"
-	},
-	"creator-links | - | starter | 7143": {
-		"passed": false,
-		"metrics": {
-			"Timely redirects (%)": 100,
-			"Timely publishes (%)": 0.14705882352941177,
-			"Timely creator pages (%)": 0,
-			"Storage lease ($/hr)": 15,
-			"Peak shard queue": 154,
-			"Redis hits": 0,
-			"Stale redirects": 0,
-			"Stale creator pages": 0
-		},
-		"digest": "f9a423d5d63a796d"
-	},
-	"creator-links | - | starter | 4919": {
-		"passed": false,
-		"metrics": {
-			"Timely redirects (%)": 100,
-			"Timely publishes (%)": 0.14705882352941177,
-			"Timely creator pages (%)": 0,
-			"Storage lease ($/hr)": 15,
-			"Peak shard queue": 154,
-			"Redis hits": 0,
-			"Stale redirects": 0,
-			"Stale creator pages": 0
-		},
-		"digest": "458c747027a59912"
-	},
-	"creator-links | - | solved | 7143": {
-		"passed": true,
-		"metrics": {
-			"Timely redirects (%)": 100,
-			"Timely publishes (%)": 95.29411764705883,
 			"Timely creator pages (%)": 100,
-			"Storage lease ($/hr)": 18,
-			"Peak shard queue": 14,
+			"Storage lease ($/hr)": 48,
+			"Peak shard queue": 6,
 			"Redis hits": 0,
 			"Stale redirects": 0,
 			"Stale creator pages": 0
 		},
-		"digest": "cf7dfacb56503216"
-	},
-	"creator-links | - | solved | 4919": {
-		"passed": true,
-		"metrics": {
-			"Timely redirects (%)": 100,
-			"Timely publishes (%)": 98.38235294117646,
-			"Timely creator pages (%)": 100,
-			"Storage lease ($/hr)": 18,
-			"Peak shard queue": 9,
-			"Redis hits": 0,
-			"Stale redirects": 0,
-			"Stale creator pages": 0
-		},
-		"digest": "10fd70ad976d511a"
+		"digest": "9b2a557da683bd8a"
 	},
 	"priority-fairness | - | starter | 7143": {
 		"passed": false,
@@ -1686,7 +1898,7 @@
 			"Writes per rename": 74,
 			"Rename acknowledgement (ms)": 3
 		},
-		"digest": "a47689b456cd84e5"
+		"digest": "e764717aa8d4144c"
 	},
 	"blog-author-rename | - | starter | 4919": {
 		"passed": false,
@@ -1711,7 +1923,7 @@
 			"Writes per rename": 74,
 			"Rename acknowledgement (ms)": 3
 		},
-		"digest": "a47689b456cd84e5"
+		"digest": "e764717aa8d4144c"
 	},
 	"blog-author-rename | - | solved | 7143": {
 		"passed": true,

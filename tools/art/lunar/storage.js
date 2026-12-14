@@ -797,7 +797,24 @@ function virtualDb(m, q) {
 	return [0, 0, y + 50 + lift];
 }
 
+function neo4j(m,q) {
+ m.skid(navy);
+ const y=disks(m,q,blue), f=bench(m,0.72);
+ const hubs=[[-18,0,y+10],[0,0,y+34],[19,0,y+16],[0,0,y+5]];
+ for(const [i,a] of hubs.entries()){
+  const b=hubs[(i+1)%4];
+  f.rod(a,b,2.2,pewter);
+  f.post(a[0],-4,y,2,a[2]-y,iron);
+  f.axle(...a,8,11,navy);
+  f.ball(a[0],6,a[2],6,3,teal);
+  f.ball(a[0],9,a[2],3,2,ivory);
+  const t=q.travel*4-i;
+  if(t>=0&&t<1) f.ball(a[0]+t*(b[0]-a[0]),11,a[2]+t*(b[2]-a[2]),3,3,corn);
+ }
+ return [0,0,y+42];
+}
 const machines = {
+ neo4j,
 	redis,
 	kafka,
 	cassandra,

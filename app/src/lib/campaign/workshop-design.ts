@@ -105,17 +105,13 @@ for (const tool of ['fiber', 'router', 'gateway', 'app', 'db', 'replica', 'cache
 for (const [id, tool, keys] of [
 	['network-bandwidth', 'fiber', ['bandwidth']],
 	['send-buffer', 'fiber', ['buffer']],
-	['blog-schema-design', 'mongo', ['layout', 'index']],
-	['blog-author-rename', 'mongo', ['copies']],
 ] as const) {
 	const recipe = recipeById.get(id)!;
 	for (const dial of recipe.dials)
 		if ((keys as readonly string[]).includes(dial.key))
-			add(tool, { ...dial, key: policyKey(recipe, dial), when: undefined,
-				...(tool === 'mongo' && dial.key === 'layout' ? { defaultWhenMissing: 'MongoDB references' } : {}),
-			}, tool === 'mongo' ? 'New Grad' : 'Junior');
+			add(tool, { ...dial, key: policyKey(recipe, dial), when: undefined }, 'Junior');
 }
-add('app', setting('schemaStore', 'Publishing store', ['PostgreSQL', 'MongoDB']));
+
 add('app', setting('workflow', 'Workflow', ['Parallel', 'One at a time', 'Celery chain']));
 add('app', setting('groupBy', 'Message group', ['Job ID', 'One group', 'Order ID']));
 add('app', setting('tracking', 'Order progress', ['Memory', 'PostgreSQL']));
@@ -189,7 +185,7 @@ for (const tool of ['db', 'dynamo'] as const) {
 		setting('secondary', 'Secondary index', ['Disabled', 'Enabled']),
 		setting('buckets', 'Partition buckets', ['1', '4']),
 	])
-		add(tool, d, tool === 'db' ? 'New Grad' : 'Staff');
+		add(tool, d, 'New Grad');
 }
 add('log', setting('storage', 'History retention', ['8 seconds', '20 seconds']));
 for (const design of dataDesigns)
@@ -360,13 +356,8 @@ export function starterInstallation(chapter: Chapter, workload: string): Install
 	if (chapter.id === 'blog-data' || chapter.id === 'byline') {
 		const index = recipeControl('blog-schema-design', 'index');
 		first.get('db')!.settings[index] = workload === 'blog-schema-design' ? 'No author index' : 'Index newest posts by author';
-		const mongo = install(board, 'mongo', 620, 365);
-		attach(board, first.get('app')!, mongo);
-		mongo.settings[index] = 'Index newest posts by author';
-		if (workload === 'blog-author-rename') {
-			first.get('app')!.settings.schemaStore = 'MongoDB';
-			mongo.settings[recipeControl('blog-schema-design', 'layout')] = 'MongoDB embedded author';
-		}
+		first.get('db')!.settings[recipeControl('blog-schema-design', 'layout')] =
+			workload === 'blog-author-rename' ? 'Copy author name' : 'PostgreSQL tables';
 	}
 	if (chapter.id === 'request-path') {
 		const fiber = first.get('fiber')!, app = first.get('app')!;

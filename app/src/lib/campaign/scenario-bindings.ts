@@ -26,11 +26,10 @@ function policy(workload: string, key: string, node: Installed | undefined, fall
 function blog(options: { rename?: boolean } = {}): BoardBinding {
 	return ({ paths, settings }) => {
 		const app = paths.receiver('app');
-		const mongo = app?.settings.schemaStore === 'MongoDB';
-		const storage = app && paths.downstream(app, mongo ? 'mongo' : 'db');
-		if (!storage) return missingPath('Connect Node.js to the publishing store selected in its inspector.');
+		const storage = app && paths.downstream(app, 'db');
+		if (!storage) return missingPath('Connect Node.js to PostgreSQL.');
 		return models.blogSchema({ ...settings,
-			layout: mongo ? policy('blog-schema-design', 'layout', storage, 'MongoDB references') : 'PostgreSQL tables',
+			layout: policy('blog-schema-design', 'layout', storage),
 			index: policy('blog-schema-design', 'index', storage),
 			...(options.rename ? { copies: policy('blog-author-rename', 'copies', storage) } : {}),
 		});

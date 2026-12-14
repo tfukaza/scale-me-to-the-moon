@@ -6,7 +6,7 @@ import { publishingArt, stackArt, stackLabel, stackTiers } from '../stack-art';
 describe('technology artwork', () => {
 	it('resolves every base, service, technology and read variant to shipped art and registered vents', () => {
 		const files = import.meta.glob('/static/machines/**/*.png');
-		expect(new Set(machineSprites.map(s => s.art)).size).toBe(49);
+		expect(new Set(machineSprites.map(s => s.art)).size).toBe(50);
 		for (const sprite of machineSprites) {
 			for (const url of [sprite.url, sprite.motionUrl, sprite.readUrl]) {
 				expect(files['/static' + url], url).toBeDefined();

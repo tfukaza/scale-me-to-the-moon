@@ -15,24 +15,20 @@ function run(board: Installation, id: string) {
 }
 
 describe('Junior matched workloads', () => {
-	it('keeps each publishing store viable when a rename must be immediately current', () => {
+	it('trades copied bylines for an immediately current shared name', () => {
 		const first = 'three-tier-blog', surge = 'blog-schema-design', rename = 'blog-author-rename';
 		const board = fresh(first);
 		policy(board, surge, 'db', 'index', 'No author index');
 		expect(run(board, first).passed).toBe(true);
 		expect(run(board, surge).passed).toBe(false);
 
-		const app = node(board, 'app');
-		app.settings.schemaStore = 'MongoDB';
-		policy(board, surge, 'mongo', 'layout', 'MongoDB embedded author');
+		policy(board, surge, 'db', 'index', 'Index newest posts by author');
+		policy(board, surge, 'db', 'layout', 'Copy author name');
 		expect(run(board, surge).passed).toBe(true);
 		const stale = run(board, rename);
 		expect(stale.passed).toBe(false);
 		expect(stale.evidence?.[0].rows[0][0]).toContain('Stale post page');
-		policy(board, surge, 'mongo', 'layout', 'MongoDB references');
-		expect(run(board, rename).passed).toBe(true);
-		app.settings.schemaStore = 'PostgreSQL';
-		policy(board, surge, 'db', 'index', 'Index newest posts by author');
+		policy(board, surge, 'db', 'layout', 'PostgreSQL tables');
 		expect(run(board, rename).passed).toBe(true);
 	});
 

@@ -6,11 +6,10 @@ import { blogIndexOptions, blogLayouts } from './blog-schema';
 const index = recipeControl('blog-schema-design', 'index');
 const layout = recipeControl('blog-schema-design', 'layout');
 const [scan, ordered] = blogIndexOptions;
-const embedded = blogLayouts[2];
+const embedded = blogLayouts[3];
 const station = (tool: Tool) => (board: Installation) => board.nodes.find(n => n.tool === tool);
-const mongo = (board: Installation) => station('app')(board)?.settings.schemaStore === 'MongoDB';
-const indexed = (board: Installation) => station(mongo(board) ? 'mongo' : 'db')(board)?.settings[index] === ordered;
-const copied = (board: Installation) => mongo(board) && station('mongo')(board)?.settings[layout] === embedded;
+const indexed = (board: Installation) => station('db')(board)?.settings[index] === ordered;
+const copied = (board: Installation) => station('db')(board)?.settings[layout] === embedded;
 const page = (title: string, ...paragraphs: string[]): StoryPage => ({ title, paragraphs, action: 'Next' });
 const measure = (id: string, title: string, detail: string, done: (c: GuideContext) => boolean): ScriptedObjective =>
 	({ id, title, detail, done: c => c.passed || done(c), cue: { kind: 'measure' } });
@@ -31,7 +30,7 @@ const archive: StoryPage[] = [
 		'You’re the backend engineer at Moonrise News, a local newspaper. Rae, your editor, wants readers to be able to find years of reporting that only exists in print.',
 		'Your team has put 12 stories online. Tonight Rae will upload 34 more in one batch. A newsletter will invite readers to explore the archive.'),
 	page('Will the upload slow readers down?',
-		'“If I upload all 34 stories at once, will readers have to wait for their pages?” Rae asks. “And could they slow down my upload?”',
+		'“Could readers slow down my upload?” Rae asks. “And would they have to wait for me?”',
 		'Both jobs take turns using the same database. To see where delays could creep in, you ask Rae which pages people visit.',
 		'“They often tap a writer’s name to see what else they’ve written.”'),
 	page('How could one tap delay Rae’s upload?',
@@ -63,7 +62,7 @@ const archive: StoryPage[] = [
 	{ ...page('Will the index slow Rae down?',
 		'Rae will reopen one story to verify the import while 16 readers browse.',
 		'At least 95% of saves must be confirmed within [[200 ms]]. The same target applies separately to correct articles and author pages.',
-		'The index is on. Measure once and look at “Publishes within 200 ms”.'),
+		'The test starts with the index on.'),
 		example: { headers: ['Design', 'Save one story', 'Find Ada’s posts'], rows: [
 			['No index', '6 ms', 'Scan all posts'],
 			['With index', '6 + 3 ms', 'Read Ada’s list'],
@@ -76,7 +75,7 @@ const surge: StoryPage[] = [
 		'Your import worked. Over the next few weeks Rae brings the Moonrise News archive from 46 stories to 120. She’s ready to share it.',
 		'Her newsletter links to stories and author pages. This time, 180 readers arrive in under a second while Rae publishes just one story, Ada’s “Observing the moon”.'),
 	{ ...page('Is the index worth it now?',
-		'The import was faster without the author index, so it’s still off. Now a reader opening Ada’s author page makes the database check all 120 posts. Everyone else waits behind that work.',
+		'The author index is still off after the import. Now a scan has to cover a much larger archive.',
 		'Can readers still open a story quickly if the person ahead of them asks for Ada’s latest five?'),
 		example: { headers: ['At Moonrise', 'New posts', 'Readers'], rows: [
 			['Import', '34', '16'],
@@ -85,18 +84,18 @@ const surge: StoryPage[] = [
 	},
 	{ ...page('Keep both pages fast',
 		'The deadline is still [[200 ms]]. At least 95% of each kind of page must be correct and on time. Rae also needs her new story confirmed on time and must be able to reopen it.',
-		'Start without the index. In the results, “Records per author page” tells you how many posts the database checked on average. Compare it with “Records per article”.'), action: 'Start goal' },
+		'Compare “Records per author page” with “Records per article” to see the average work behind each request.'), action: 'Start goal' },
 ];
 
 export const publishingScripts: Record<string, GuidedScript> = {
 	'three-tier-blog': lesson(archive, [
 		measure('baseline', 'Time Rae’s import', 'Select [[Measure]]. Do the readers or Rae miss the deadline?', c => !!c.measured),
 		change('scan', 'Pause index upkeep', 'On PostgreSQL choose [[No author index]]. Readers can still find Ada by scanning the posts.', 'db', index, scan,
-			c => mongo(c.board) || !indexed(c.board),
+			c => !indexed(c.board),
 			page('The readers were fine. Rae waited.',
-				'The importer sends one story every millisecond. In this simulation a save takes 6 ms. Adding it to the index takes another 3 ms. All 34 saves line up, so those extra milliseconds add up.',
+				'The importer sends one story every millisecond. Across 34 saves, those extra 3 ms per index update add up to 102 ms of database work.',
 				'Only four readers opened an author page. Let’s make those four requests do more work and see if that buys Rae enough time.')),
-		change('mongo-scan', 'Pause index upkeep', 'Choose [[No author index]] on MongoDB for this import.', 'mongo', index, scan, c => !mongo(c.board) || !indexed(c.board)),
+
 		measure('import', 'Replay the same import', 'Select [[Measure]]. Did the slowest publish improve? Check that author pages still meet their deadline.', () => false),
 	], ({ metrics }) => [
 		'Removing the author index sped up writes and slowed down reads of author pages. Each save took 6 ms of database work instead of 9 ms. Across 34 saves, less work piled up in the queue.',
@@ -112,16 +111,16 @@ export const publishingScripts: Record<string, GuidedScript> = {
 	'blog-schema-design': lesson(surge, [
 		measure('baseline', 'Watch the author pages', 'Select [[Measure]]. How many records does one author page examine to return five stories?', c => !!c.measured),
 		change('index', 'Restore the author index', 'On PostgreSQL select [[Index newest posts by author]].', 'db', index, ordered,
-			c => mongo(c.board) || indexed(c.board),
+			c => indexed(c.board),
 			page('120 checks for five stories',
 				'Remember Ada’s list? With the index, PostgreSQL can go straight to her five newest posts. This time only one new story needs a place in the list.',
 				'Restore the index and check both page types. Finding five posts is a different job from showing the writer’s name on one article.')),
 		measure('indexed', 'Check the articles too', 'Select [[Measure]]. Look for five records per author page. What percentage of articles arrive on time?',
-			c => mongo(c.board) || !!c.measured && indexed(c.measured)),
+			c => !!c.measured && indexed(c.measured)),
 		{
 			id: 'byline', title: 'What makes a correction easy?',
 			detail: 'Ada wants every post to show her full name. Why can Rae fix all her bylines with one edit in this design?',
-			done: c => c.passed || mongo(c.board) || c.answers?.byline === 1,
+			done: c => c.passed || c.answers?.byline === 1,
 			cue: { kind: 'choice', answer: 1, options: ['The index stores her name', 'Her posts share one author row', 'Each post has its own copy'], explain: [
 				'The index finds recent posts by writer ID. Where does the join get the name?',
 				'Every post points to Ada’s row. The next join reads her updated name.',
@@ -130,7 +129,7 @@ export const publishingScripts: Record<string, GuidedScript> = {
 			intro: [
 				page('Why are articles still late?',
 					'The index cut the author page from 120 records to five. But most readers open a single article. That still takes two records. Let’s follow a reader opening post 7 to see why.',
-					'PostgreSQL is a [[relational database]]. It keeps related facts in tables. We use a language called [[SQL]] to ask it questions about those tables.'),
+					'PostgreSQL is a [[relational database]]. In this design, one table holds posts and another holds the writers they refer to.'),
 				{
 					...page('Post 7 says “1”. Who wrote it?',
 						'Each writer has a unique ID, the [[primary key]] in authors. The number in author_id points to that writer. This link is called a [[foreign key]].'),
@@ -150,27 +149,11 @@ export const publishingScripts: Record<string, GuidedScript> = {
 				},
 			],
 		},
-		change('documents', 'Change only the database', 'On Node.js set [[Publishing store]] to [[MongoDB]]. Leave [[MongoDB references]] in place.', 'app', 'schemaStore', 'MongoDB',
-			c => mongo(c.board),
-			page('One request still reads two records',
-				'Sharing Ada’s row makes edits easy. But for each post, PostgreSQL reads the post and its writer. In this simulation that’s 3 ms each, or 6 ms total. Another reader arrives every 4 ms.',
-				'That’s how a small lookup turns into a long wait. Can we keep everything a reader needs together?'),
-			{
-				...page('Another way to store a post',
-					'[[NoSQL]] is a broad family of databases. We’ll try one kind, a [[document database]] called MongoDB. A document groups fields together and can hold another little record inside it.'),
-				code: { caption: 'Two ways to save post 7', text: 'Reference\n{ _id: 7, authorId: 1 }\n\nEmbedded name\n{ _id: 7, authorId: 1,\n  author: { name: "Ada" } }',
-					takeaway: 'A [[reference]] still points to a separate writer. [[Embedding]] puts a copy of Ada’s name inside the post so a reader can get both in one lookup.' },
-			},
-			page('Would switching alone help?',
-				'We’ve loaded the same archive into MongoDB for a test. It already has the same author index. Node.js sends requests to whichever database you select.',
-				'Start with references so only the database changes. Predict how many records we’ll need to display post 7.')),
-		change('mongo-index', 'Match the author index', 'On MongoDB select [[Index newest posts by author]] so both stores can stop at five.', 'mongo', index, ordered, c => indexed(c.board)),
-		measure('reference', 'Test the reference', 'Select [[Measure]]. Compare records per article with the two you saw in PostgreSQL.',
-			c => copied(c.board) || !!c.measured && mongo(c.measured) && indexed(c.measured)),
-		change('embed', 'Copy the byline into each post', 'On MongoDB set [[Author data]] to [[MongoDB embedded author]]. Keep the index.', 'mongo', layout, embedded, c => copied(c.board),
-			page('Still two records',
-				'MongoDB also had to follow the 1 to Ada’s profile. Both designs did the same work here. Now try saving her name inside each post.',
-				'This deliberate duplication is called [[denormalization]]. You could also copy the name into a SQL column. Either way, a later correction has to reach every copy.')),
-		measure('rush', 'Replay the newsletter', 'Select [[Measure]]. Look for one record per article. Can readers and Rae now meet the deadline?', () => false),
-	], () => 'The index found five recent stories quickly. Embedding the byline cut each post from two records to one, so readers stopped piling up. Switching to MongoDB with references alone kept the same two lookups.'),
+		change('embed', 'Copy the byline into each post', 'On PostgreSQL choose [[Copy author name]]. Keep the index.', 'db', layout, embedded, c => copied(c.board),
+            page('Why are readers still waiting?', 'The index fixed the author page. But each article still needs two records. In this exercise each takes 3 ms, and another reader arrives every 4 ms. The queue grows even with a single SQL request.'),
+            { ...page('What if each article carried its own byline?', 'Keeping Ada’s name in one place is [[normalization]]. Deliberately copying it to save work on reads is [[denormalization]]. Both layouts use PostgreSQL.'),
+              tables: { items: [{ caption: 'posts with a copied name', headers: ['id','author_id','author_name'], rows: [['4','1','Ada'],['7','1','Ada']] }],
+              takeaway: 'Now post 7 has everything a reader needs. If Ada corrects her name, which rows will Rae need to update?' } }),
+        measure('rush', 'Replay the newsletter', 'Select [[Measure]]. Look for one record per article. Can readers and Rae now meet the deadline?', () => false),
+	], () => 'The index found five recent stories quickly. Copying the byline cut each post from two records to one, so readers stopped piling up. The trade-off comes on the next correction. Every copy will need the edit.'),
 };

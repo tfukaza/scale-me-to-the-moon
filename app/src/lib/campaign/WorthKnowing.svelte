@@ -19,7 +19,7 @@
 	}
 </script>
 
-<GameWindow open title="Worth knowing" bind:body icon="BookOpen" {dismiss} dismissOnBackdrop={false} closeLabel="Close recap"
+<GameWindow open title="What you learned" bind:body icon="BookOpen" {dismiss} dismissOnBackdrop={false} closeLabel="Close recap"
 	subtitle={additionalPages.length ? page.subtitle + ' · ' + (index + 1) + ' of ' + (additionalPages.length + 1) : page.subtitle}>
 	<div aria-live="polite" aria-atomic="true">
 		{#each page.paragraphs as paragraph}

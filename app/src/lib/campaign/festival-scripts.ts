@@ -46,8 +46,7 @@ const landmarks: Pick<StoryDiagram, 'nodes' | 'platforms'> = {
 const rehearsal: StoryPage = {
 	title: 'Follow the scans',
 	paragraphs: [
-		'Measure replays opening day. Watch how many replies arrive within 100 ms and how often each group of fans asks Node.js for a file.',
-		'Look for the same poster making the same trip twice. Could the second fan get it sooner?',
+		'Compare the waits for fans near the festival and fans on Mei’s train. Both groups ask for the same file. What might explain a difference?',
 	],
 	action: backToBoard,
 };
@@ -72,27 +71,18 @@ const distance: StoryPage[] = [
 			],
 		},
 		paragraphs: [
-			'Imagine a server near the train station. When Mei scans, it gets the poster from the festival and saves a copy before sending it to her.',
-			'Her friend scans a second later. The nearby server sends him the saved copy, skipping the long trip to the festival and back.',
-			'Saving a copy for later requests is called [[caching]].',
+			'Imagine a server near the train station that can save copies for later requests. That’s [[caching]].',
+			'When Mei scans, the server has no poster yet. That’s a [[cache miss]]. It fetches the poster from the festival and saves a copy.',
+			'Her friend scans a second later and gets the saved copy. That’s a [[cache hit]]. Switch between the scans to see which trip he skips.',
 		],
 		action: 'Next',
 	},
 	{
 		title: 'A copy near each group of fans',
 		paragraphs: [
-			'One server near the station helps Mei’s friends. Fans in other towns would benefit from servers near them, too.',
+			'What about fans in other towns? They need nearby servers too.',
 			'A [[content delivery network]] (CDN) is a network of servers that deliver files to people nearby. [[Cloudflare]] runs the CDN you can add here.',
-			'We call those nearby locations the [[edge]] of the network. Saving copies there is [[edge caching]].',
-		],
-		action: 'Next',
-	},
-	{
-		title: 'Who sends the poster?',
-		paragraphs: [
-			'Mei asks first. Cloudflare has no copy at her location, so it has to fetch the poster from the origin. That’s a [[cache miss]]. Mei still waits for the long trip.',
-			'Her friend gets the saved copy. That’s a [[cache hit]]. His request never reaches Node.js.',
-			'Each location starts empty. A scan in another town can still miss even after Mei gets her poster.',
+			'We call those nearby locations the [[edge]] of the network. With [[edge caching]], each location starts empty, so the first scan in another town can still miss.',
 		],
 		action: 'Next',
 	},
@@ -146,7 +136,7 @@ const edgeOpening: StoryPage[] = [
 		example: {
 			headers: ['Scan', 'File', 'Origin fetches so far'],
 			rows: [['Mei', 'Poster', '1'], ['Her friend', 'Poster', '2']],
-			decision: 'Both fans ask for the same file. Could we avoid sending the second request all the way to the festival?',
+			decision: 'How many more files can the station request before it reaches its limit?',
 		},
 		action: 'Take a look',
 	},
@@ -193,7 +183,7 @@ const invalidation: StoryPage[] = [
 	{
 		title: 'Why did the old poster survive?',
 		paragraphs: [
-			'With [[Overwrite]], Node.js replaces the original. Cloudflare can still answer from an old copy without checking the original. That copy is now [[stale]].',
+			'Cloudflare answered from a saved copy without checking the origin. After the correction that copy was [[stale]].',
 			'Telling a cache to stop using a copy is called [[cache invalidation]]. A [[purge]] does this by removing the copy.',
 		],
 		action: 'Next',
@@ -244,7 +234,7 @@ const gallery: StoryPage[] = [
 	{
 		title: 'Your targets',
 		paragraphs: [
-			'Return the requested edition every time. From 4 s onward the homepage needs this year’s poster. Every saved link must still open last year’s poster.',
+			'Return the requested edition every time, even during publication.',
 			'Keep at least five replies within 100 ms and at most three origin fetches per location. Cloudflare still saves copies for you.',
 		],
 		action: 'See an example',
@@ -284,7 +274,7 @@ const editions: StoryPage[] = [
 		code: {
 			caption: 'Example cache entries at the station',
 			text: '/poster-v1.png  → last year’s art\n/poster-v2.png  → this year’s art',
-			takeaway: 'Each address on the left picks out one image on the right. Mei’s bookmark still asks for v1. The app’s homepage asks for v2. Neither request has to guess which image is newer.',
+			takeaway: 'Both can be cache hits. Cloudflare only needs the requested address to decide which file to send.',
 		},
 		action: 'Next',
 	},
@@ -378,32 +368,31 @@ export const festivalScripts: Readonly<Record<string, GuidedScript>> = {
 			{
 				id: 'rehearse',
 				title: 'Measure opening day',
-				detail: 'Select Measure to replay ticket scans against the site as it is. Fans expect the poster within 100 ms.',
+				detail: 'Select [[Measure]]. Why might the same file take longer to reach Mei’s train than the festival gate?',
 				done: measured('Fast replies within 100 ms'),
 				cue: { kind: 'measure' },
-				intro: [rehearsal],
 			},
 			{
 				id: 'add-cdn',
 				title: 'Add Cloudflare',
 				detail: 'Open Build and place Cloudflare on the floor. It will sit between the Public fiber and Node.js.',
 				done: ({ board }) => tools(board, 'cdn').length > 0,
-				cue: { kind: 'build', tool: 'cdn' },
+				cue: { kind: 'build', tool: 'cdn', near: 'fiber' },
 				intro: distance,
 			},
 			{
 				id: 'fiber-to-cdn',
 				title: 'Send fans to Cloudflare',
-				detail: 'Open Public fiber and connect its output to Cloudflare, so scans reach the CDN first.',
+				detail: 'Drag a cable from Public fiber to Cloudflare, so scans reach the CDN first.',
 				done: ({ board }) => fansReachCdn(board),
-				cue: { kind: 'inspect', station: fiber, point: 'destination' },
+				cue: { kind: 'connect', from: fiber, to: 'cdn' },
 			},
 			{
 				id: 'cdn-to-app',
 				title: 'Connect Cloudflare to Node.js',
-				detail: 'Open Cloudflare and connect its output to Node.js. On a miss, Cloudflare fetches the file from here.',
+				detail: 'Drag a cable from Cloudflare to Node.js. On a miss, Cloudflare fetches the file from here.',
 				done: ({ board }) => cdnReachesOrigin(board),
-				cue: { kind: 'inspect', station: edge, point: 'destination' },
+				cue: { kind: 'connect', from: edge, to: 'app' },
 			},
 			{
 				id: 'cache-on',
@@ -415,9 +404,9 @@ export const festivalScripts: Readonly<Record<string, GuidedScript>> = {
 			{
 				id: 'retire-direct',
 				title: 'Remove the direct cable',
-				detail: 'Open Public fiber and disconnect Public fiber → Node.js, so every scan goes through Cloudflare.',
+				detail: 'Select × on the cable Public fiber → Node.js, so every scan goes through Cloudflare.',
 				done: ({ board }) => !directCable(board),
-				cue: { kind: 'inspect', station: fiber, point: 'disconnect:app' },
+				cue: { kind: 'disconnect', from: fiber, to: 'app' },
 			},
 			{
 				id: 'cached-run',

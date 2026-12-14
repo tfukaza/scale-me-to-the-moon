@@ -315,8 +315,11 @@
 					{chapter.tier} / {chapter.type}　·　Goal {index + 1} of {chapter.plans.length}
 				</header>
 				<h1>{chapter.title}</h1>
-				<p>{story ? story.pages[0].paragraphs.join(' ') : chapter.brief}</p>
-				{#if story}<button onclick={() => reading = 'review'} disabled={measuring}>Review lesson</button>{/if}
+				{#if story}
+					<button onclick={() => reading = 'review'} disabled={measuring}>Review lesson</button>
+				{:else}
+					<p>{chapter.brief}</p>
+				{/if}
 				<div class="line">
 					<strong>{season.days} days</strong><strong>Serve ≥ {season.service}%</strong><strong
 						>Shortages ≤ 12 h</strong
@@ -413,7 +416,7 @@
 								<button onclick={() => restore(attempt.policy)}>Restore this policy</button>
 								{#if attempt.pass}
 									{#if next}<a href={chapterHref(chapter, next)}>Next goal →</a>
-									{:else}<button onclick={() => completion = 'recap'}>Worth knowing</button>{/if}
+									{:else}<button onclick={() => completion = 'recap'}>What you learned</button>{/if}
 								{/if}
 							{/if}
 							<div class="line">

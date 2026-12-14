@@ -67,7 +67,7 @@ const opening: StoryPage[] = [
 				["32 MB/s", "8 MB", "1 of 4"],
 				["128 MB/s", "32 MB", "4 of 4"],
 			],
-			decision: "The cameras produce 32 MB every quarter second. Compare that rate with the uplink, then check worker threads. How many images can two threads calibrate in a second?",
+			decision: "Which uplink can clear a group before the next arrives? How many images could two threads then calibrate in a second?",
 		},
 		action: 'How does an exposure get there?',
 	},
@@ -80,15 +80,14 @@ const opening: StoryPage[] = [
 			{
 				heading: 'Public fiber (the uplink)',
 				items: [
-					'The [[Send buffer]] holds the image on the wire and those waiting to go. Once it fills, the next image is dropped',
-					'Uplink bandwidth: how many MB per second leave the buffer. At 32 MB/s one 8 MB exposure takes 250 ms to send',
+					'The [[Send buffer]] includes the image on the wire. Once it fills, the next image is dropped.',
 				],
 			},
 			{
 				heading: 'Node.js (the calibration service)',
 				items: [
-					'Request capacity (running + waiting): the most exposures Node.js will hold at once, running or waiting. Past that it refuses new ones, the way a real server caps its backlog or connections',
-					'Worker threads: how many exposures it can calibrate at the same time. The rest wait their turn in the request slots',
+					'[[Request capacity (running + waiting)]] caps how many images Node.js accepts at once. Extra images are refused.',
+					'Each busy [[Worker thread]] lights one slot.',
 				],
 			},
 		],
@@ -96,21 +95,11 @@ const opening: StoryPage[] = [
 	},
 ];
 
-const rehearsal: StoryPage = {
-	title: 'Measure the batch',
-	paragraphs: [
-		'Measure replays one batch: four exposures every 250 ms, sixteen in all, and checks that every one is calibrated within 2 seconds.',
-		'In Simulate you can watch the same batch on the board at any time. Watch the Public fiber’s slots.',
-	],
-	action: 'Run Measure',
-};
-
 const slowLink: StoryPage[] = [
 	{
 		title: 'Dropped at the send buffer',
 		paragraphs: [
-			'At 32 MB/s the uplink needs 250 ms to send one exposure, but the cameras hand it four every 250 ms. The buffer fills faster than the cable empties it, and once its four slots are full the rest are dropped before they ever leave the mountain.',
-			'There are two dials on the uplink, and only one of them fixes this.',
+			'The first four images fill the buffer. By the time the next four arrive, only one slot has opened up. Three images never leave the mountain.',
 		],
 		lists: [
 			{
@@ -125,8 +114,8 @@ const slowLink: StoryPage[] = [
 				heading: 'A bigger buffer',
 				tone: 'bad',
 				items: [
-					'Only helps with short bursts. When work arrives faster than the link can send it, every second adds to the pile and a bigger buffer just fills a little later',
-					'Every exposure waiting in it is also time lost from the 2 second deadline',
+					'Absorbs short bursts. Under steady overload it only delays the first drop.',
+					'Waiting consumes part of the 2 s deadline.',
 				],
 			},
 		],
@@ -134,25 +123,18 @@ const slowLink: StoryPage[] = [
 	},
 ];
 
-const fastRehearsal: StoryPage = {
-	title: 'Try the faster uplink',
-	paragraphs: ['Measure again. With the link keeping up, every exposure should now reach Node.js. Does it finish in time?'],
-	action: 'Run Measure',
-};
-
 const cpuBound: StoryPage[] = [
 	{
 		title: 'Late at Node.js',
 		paragraphs: [
-			'Every exposure now reaches Node.js, but with 2 worker threads only two are calibrated at a time. Each takes a full second, so the rest wait in the request slots and the last ones finish seconds late.',
-			'This is a classic trap with Node.js. It runs your JavaScript on a single event loop, which is excellent for requests that mostly wait on a database or the network. CPU-heavy work like calibration blocks that loop, so this service uses a pool of worker threads.',
+			'With two threads and 16 images, calibration alone needs eight seconds. The queue has moved from the uplink to Node.js.',
+			'The Node.js [[event loop]] handles other requests while one waits for a database or network reply. Heavy computation on that loop would block incoming requests, so this service sends calibration to worker threads.',
 		],
 		lists: [
 			{
 				heading: 'Node.js with worker threads',
 				tone: 'good',
 				items: [
-					'The event loop stays free to accept requests while threads crunch numbers',
 					'You size the pool yourself: one thread per exposure you need running at once',
 				],
 			},
@@ -208,32 +190,25 @@ const burstOpening: StoryPage[] = [
 				["4", "1", "3", "0"],
 				["16", "1", "3", "12"],
 			],
-			decision: "The send buffer includes the image in transmission. Node.js request capacity includes running and waiting images. Which limit absorbs the burst, and which could reject it next?",
+			decision: "Would a faster cable make room for the other 12 images at the instant they arrive?",
 		},
 		action: 'Take a look',
 	},
 ];
 
-const burstRehearsal: StoryPage = {
-	title: 'Measure the burst',
-	paragraphs: ['Measure replays the new batch. In Simulate, watch what happens to the uplink’s four slots at the first instant.'],
-	action: 'Run Measure',
-};
-
 const buffers: StoryPage[] = [
 	{
 		title: 'Buffers absorb bursts',
 		paragraphs: [
-			'Sixteen exposures arrived together and the send buffer had room for four. The other twelve were dropped on the spot, even though the uplink could have sent all sixteen within a second.',
-			'This is the job a buffer is for: holding a short burst so the link can work through it at its own pace.',
+			'The uplink could send all 16 images in a second. The trouble came before the first image had even left the mountain.',
 		],
 		lists: [
 			{
 				heading: 'A bigger buffer',
 				tone: 'good',
 				items: [
-					'The link can accept the entire burst if there are enough free slots',
-					'Cheap: buffer slots are memory, not bandwidth',
+					'All 16 can enter if the buffer has room.',
+					'Extra slots cost memory. You can keep the current bandwidth.',
 				],
 			},
 			{
@@ -241,7 +216,6 @@ const buffers: StoryPage[] = [
 				tone: 'bad',
 				items: [
 					'The last exposure in a full buffer waits for every one ahead of it. Oversized buffers on real networks cause exactly this lag, called [[bufferbloat]]',
-					'It hides a link that is too slow. Under steady overload a big buffer only delays the drops, as you saw on the clear night',
 				],
 			},
 		],
@@ -282,7 +256,7 @@ const budgetOpening: StoryPage[] = [
 	{
 		title: "Which capacity can the observatory afford to lose?",
 		paragraphs: [
-			"Kestrel Peak’s cameras still send all 16 images together. The system on your board can calibrate them in 2 seconds, but its lease costs 20 credits. The observatory’s new grant only covers 17.",
+			"Kestrel Peak’s 16 images still arrive together. The observatory can no longer afford the 20-credit lease that let you finish in two seconds.",
 			"The operator can wait one extra second for each batch. Calibrate every image within 3 seconds and spend at most 17 credits.",
 		],
 		action: "See an example",
@@ -302,7 +276,7 @@ const budgetOpening: StoryPage[] = [
 	},
 	{
 		title: 'What each credit buys',
-		paragraphs: ['Every part of the path is leased. One credit buys any of these:'],
+		paragraphs: ['Each item below costs one credit.'],
 		lists: [
 			{
 				heading: 'Price list',
@@ -313,19 +287,13 @@ const budgetOpening: StoryPage[] = [
 				items: [
 					'Buffer and request slots buy room: exposures wait instead of being dropped',
 					'Uplink bandwidth and threads buy speed: exposures get through sooner',
-					'The extra second of deadline is time you can trade for speed you no longer need. Exposures can wait a little longer, as long as there is room for them to wait in',
+					'Where can an image safely wait one more second?',
 				],
 			},
 		],
 		action: 'Back to the board',
 	},
 ];
-
-const budgetRehearsal: StoryPage = {
-	title: 'Check the bill',
-	paragraphs: ['Measure the burst with the new 3 second deadline. The result shows what each part of the lease costs.'],
-	action: 'Run Measure',
-};
 
 function coachBudget(context: GuideContext): StoryPage[] | undefined {
 	const { board } = context;
@@ -369,15 +337,15 @@ export const packetScripts: Readonly<Record<string, GuidedScript>> = {
 	'network-bandwidth': {
 		explainSuccess: true,
 		opening,
-		lesson: [...opening, rehearsal, ...slowLink, fastRehearsal, ...cpuBound],
-		complete: 'Every exposure arrives and is calibrated in time. Select Next goal in the result: the camera vendor has an update.',
+		lesson: [...opening, ...slowLink, ...cpuBound],
+		complete: 'Every exposure made it. The camera vendor has an update.',
 		coach: coachClearNight,
 		debrief: ({ board }) => 'The uplink at ' + bandwidth(board) + ' MB/s sends each group before the next one arrives, so nothing piles up in its buffer, and ' + plural(threads(board), 'worker thread') + ' start every exposure the moment it reaches Node.js. Two stages, two different fixes: the link needed speed, and the CPU-bound work needed threads.',
 		objectives: [
 			{
 				id: 'look',
 				title: 'Watch a batch',
-				detail: 'Drag to pan and scroll to zoom. Each dot is one exposure: it waits in the Public fiber’s send-buffer slots, crosses the cable, then queues and runs on Node.js. Red means dropped.',
+				detail: 'Drag to pan and scroll to zoom. In Simulate, follow one image from Public fiber to Node.js.',
 				done: context => context.looked,
 				cue: { kind: 'look' },
 			},
@@ -387,7 +355,6 @@ export const packetScripts: Readonly<Record<string, GuidedScript>> = {
 				detail: 'Select Measure to check whether all sixteen exposures are calibrated within 2 seconds.',
 				done: measuredOnce,
 				cue: { kind: 'measure' },
-				intro: [rehearsal],
 			},
 			{
 				id: 'uplink',
@@ -403,7 +370,6 @@ export const packetScripts: Readonly<Record<string, GuidedScript>> = {
 				detail: 'Select Measure. Every exposure should now reach Node.js. Watch whether they finish in time.',
 				done: ({ measured }) => !!measured && bandwidth(measured) >= 128,
 				cue: { kind: 'measure' },
-				intro: [fastRehearsal],
 			},
 			{
 				id: 'threads',
@@ -425,18 +391,17 @@ export const packetScripts: Readonly<Record<string, GuidedScript>> = {
 	'server-queue': {
 		explainSuccess: true,
 		opening: burstOpening,
-		lesson: [...burstOpening, burstRehearsal, ...buffers],
-		complete: 'The burst fits. Select Next goal in the result: the grant is up for renewal.',
+		lesson: [...burstOpening, ...buffers],
+		complete: 'The burst fits. Now the grant is up for renewal.',
 		coach: coachBurst,
 		debrief: ({ board }) => 'The send buffer now holds the whole burst of sixteen, and the uplink works through it in about a second. Node.js has ' + depth(board) + ' request slots and ' + plural(threads(board), 'thread') + ', so nothing is refused downstream either. The buffer did not make anything faster. It gave the burst somewhere to wait.',
 		objectives: [
 			{
 				id: 'rehearse',
 				title: 'Measure the burst',
-				detail: 'Select Measure to replay sixteen exposures arriving at once.',
+				detail: 'Select [[Measure]]. Watch the uplink’s slots as the batch arrives.',
 				done: measuredOnce,
 				cue: { kind: 'measure' },
-				intro: [burstRehearsal],
 			},
 			{
 				id: 'buffer',
@@ -457,7 +422,7 @@ export const packetScripts: Readonly<Record<string, GuidedScript>> = {
 	},
 	'packet-budget': {
 		opening: budgetOpening,
-		lesson: [...budgetOpening, budgetRehearsal],
+		lesson: budgetOpening,
 		complete: 'The observatory runs within its grant. Head back to Scenarios for your next job.',
 		coach: coachBudget,
 		debrief: ({ board }) => {
@@ -473,7 +438,6 @@ export const packetScripts: Readonly<Record<string, GuidedScript>> = {
 				detail: 'Select Measure with the new 3 second deadline and read what the lease costs.',
 				done: measuredOnce,
 				cue: { kind: 'measure' },
-				intro: [budgetRehearsal],
 			},
 			{
 				id: 'trim',

@@ -1,6 +1,8 @@
 <script lang="ts">
+	import Ring from './Ring.svelte';
 	import StackMachine from '../factory/StackMachine.svelte';
 	import LessonTable from '$lib/ui/LessonTable.svelte';
+	import RelationshipDiagram from './RelationshipDiagram.svelte';
 	import RouteDiagram from './RouteDiagram.svelte';
 	import LessonText from '../ui/LessonText.svelte';
 	import GameWindow from '../ui/GameWindow.svelte';
@@ -41,6 +43,8 @@
 				{#each page.about.paragraphs as paragraph}<p><LessonText text={paragraph} /></p>{/each}
 			</details>
 		{/if}
+		{#if page.ring}<Ring />{/if}
+		{#if page.paths?.length}<RelationshipDiagram paths={page.paths} />{/if}
 		{#if page.diagram}<RouteDiagram diagram={page.diagram} />{/if}
 		{#if page.tables}
 			{#if page.tables.inside}

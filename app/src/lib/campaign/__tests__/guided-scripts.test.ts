@@ -339,7 +339,10 @@ describe('app outages guided scripts', () => {
 
 	it('walks maintenance night from one app to two', () => {
 		const board = starterInstallation(chapter, 'lose-an-app');
-		expect(at('lose-an-app', { board, looked: false, passed: false, metrics: {} })).toBe('look');
+		const script = guidedScripts['lose-an-app'];
+		expect(at('lose-an-app', { board, looked: false, passed: false, metrics: {} })).toBe('rehearse');
+		expect(script.objectives[0].intro).toBeUndefined();
+		expect(script.objectives.find(o => o.id === 'add-app')?.intro).toHaveLength(1);
 		expect(at('lose-an-app', { board, looked: true, passed: false, metrics: {} })).toBe('rehearse');
 		const first = rehearse('lose-an-app', board);
 		expect(first.passed).toBe(false);

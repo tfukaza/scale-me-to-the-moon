@@ -573,9 +573,14 @@ export function place(b: Board, kind: Kind, x: number, y: number) {
 	};
 	if (kind === 'replica') n.sourceId = b.nodes.find(m => m.kind === 'primary')?.id;
 	b.nodes.push(n);
-	const { width } = deckBounds(b);
-	if (n.x > width) b.deckLength = width + Math.ceil((n.x - width + 48) / extensionLength) * extensionLength;
+	growDeckFor(b, n.x);
 	return n;
+}
+
+export function growDeckFor(board: Board, x: number) {
+	if (board.platforms?.length) return;
+	const { width } = deckBounds(board);
+	if (x > width) board.deckLength = width + Math.ceil((x - width + machineRadius) / extensionLength) * extensionLength;
 }
 
 function nextLinkId(board: Board) {

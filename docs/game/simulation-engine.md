@@ -141,3 +141,11 @@ Calendar chapters supply a policy and one or more piecewise demand forecasts thr
 The simulator records closing capacity and peak scheduling delays every day. Operating charges accrue hourly at 1/24 of daily prices. Hardware is charged on order. Committed capacity expires hourly and the remaining noncancelable bill counts at close. The mean bill, lowest service and longest continuous shortage across forecasts determine the result.
 
 Measure always starts with a fresh inventory. Manual overrides are confined to practice. Each goal saves the draft and at most five measured policies in the chapter playthrough. Loading those policies reconstructs their reports without persisting daily series. Calendar chapters use the same menu and progression keys as installation workshops, with their own editor and tests in `game/__tests__/portfolio.test.ts`.
+
+### Live workshop goals
+
+A goal with `mode: 'live'` uses Ready on the same GameShell loop as Measure. Keep the loop busy throughout the timed attempt so the clock never skips a gap between customer arrivals. A Tutorial stops on a new phase. A Campaign keeps going. Pause freezes simulated time and allows commands.
+
+`LiveAttempt` isolates a copy of the starting installation. A versioned journal stores that checkpoint, seed, simulated time and accepted commands. Reload replays the journal on the shared model and returns paused. Abandon and failure discard the working copy. A successful run records the measured installation and score.
+
+`Ownership` maps an 800-code catalog before and after expansion. Every strategy starts with a matching old map, so comparisons omit the cost of changing strategies. `Migration` schedules snapshot transfers through each server’s queue, coalesces concurrent edits by key, then mirrors new edits after catch-up. Verify compares destination versions. Cutover switches routing even if verification was skipped. Old copies remain available in the model but receive no new reads after the switch. The exercise abstracts away retries, fencing and retiring old copies.

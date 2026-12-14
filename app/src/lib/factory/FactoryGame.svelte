@@ -660,7 +660,7 @@
 	const guidedTutorial = $derived(!!lessonStage && lessonStage !== 'free');
 	const tutorialBuilding = $derived(tutorial && (task?.kind === 'build' || task?.kind === 'connect'));
 	const inspectionAvailable = $derived(!tutorialBuilding);
-	const wiringAvailable = $derived(!tutorial || task?.kind === 'connect');
+	const wiringAvailable = $derived(!tutorial || task?.kind === 'connect' || task?.kind === 'disconnect' || task?.kind === 'reroute');
 	const guidedConnection = $derived(task?.kind === 'connect' ? { from: task.from.id, to: task.to.id } :
 		undefined);
 	const buildItems = $derived(lib.filter(item => canEquip(item.kind)));
@@ -948,7 +948,11 @@
 			notify(mismatch);
 			return;
 		}
-		if (tutorial && (task?.kind !== 'connect' || replace || src.id !== task.from.id || dst.id !== task.to.id)) return;
+		if (tutorial) {
+			if (task?.kind === 'reroute') {
+				if (replace?.[0] !== task.from.id || replace[1] !== task.to.id || src.id !== task.from.id || dst.id !== task.destination.id) return;
+			} else if (task?.kind !== 'connect' || replace || src.id !== task.from.id || dst.id !== task.to.id) return;
+		}
 		if (board.links.some(([x, y, id]) => x === src.id && y === dst.id && (!replace || id !== replace[2]))) {
 			notify('These machines are already connected.');
 			return;
@@ -1664,9 +1668,10 @@
 </GameWindow>
 			<section class="panel map-panel">
 				<MapView publishingStack dockCamera fitBoard={!!workshop || !tutorial && currentScenario?.difficulty === 'New Grad'}
-					guideEndpoints={cacheWire}
+					guideEndpoints={task?.kind === 'disconnect' ? {from: task.from.id, to: task.to.id} : cacheWire}
+					guideRemoval={task?.kind === 'disconnect'}
 					bind:this={map}
-					suggestion={task?.kind === 'build' && placing === task.machine ? task.spot : placing === 'cache' ? suggestedCache : undefined}
+					suggestion={task?.kind === 'build' && placing === task.machine ? task.spot : guideActive && placing === 'cache' ? suggestedCache : undefined}
 					{selected}
 					highlight={task?.kind === 'connect'
 							? (map?.controls.source === task.from.id ? task.to.id : task.from.id)
@@ -1693,7 +1698,9 @@
 					put={add}
 					connect={wire}
 					cablePolicy={{ allowMismatch: !newGrad && !workshop, reject: notify }}
-					disconnect={tutorial ? undefined : unlink}
+					disconnect={!tutorial || task?.kind === 'disconnect' ? unlink : undefined}
+					rerouteOnly={task?.kind === 'reroute'}
+					lockedLink={(a,b) => tutorial && ((task?.kind !== 'disconnect' && task?.kind !== 'reroute') || task.from.id !== a || task.to.id !== b)}
 					{move}
 					beginMove={remember}
 					endMove={save}
@@ -1869,13 +1876,7 @@
 											{board.nodes.find((n) => n.id === (a === selected ? b : a))?.label}
 											{#if wireExplanation(board, a, b)}<small>{wireExplanation(board, a, b)}</small
 												>{/if}
-										</span><button
-											title="Remove connection"
-											aria-label="Remove connection"
-											onclick={() => unlink(a, b)}
-										>
-											<PixelIcon name="X" size={12} />
-										</button>
+										</span>
 									</div>{:else}<p>No connections</p>{/each}
 								<button
 										class="remove"
@@ -2035,11 +2036,11 @@
 				<p>Tonight’s lead story tells families when to step outside for the eclipse. Rae, the night editor, just spotted a typo in the time.</p>
 			{:else if introPage === 1}
 				<p>Rae needs to fix the story herself. A fixed page is simple to serve, but every correction would mean asking you to replace the page.</p>
-				<p>Instead, give each story a number. A <strong>database</strong> keeps a row of information for each story. Rae can save a change and reopen the same story to check it.</p>
+				<p>A <strong>database</strong> lets Rae edit the details in a story’s row while the page layout stays the same.</p>
 			{:else if introPage === 2}
 				<LessonTable caption="One example story" headers={['Field', 'Value']}
 					rows={[['story_id', '42'], ['title', 'Tonight’s eclipse'], ['start_time', '9:15 pm']]} />
-				<p>The story number is its <strong>primary key</strong>. It tells the database which story Rae means. She changes 9:15 to 9:45 and saves story 42. That’s a <strong>write</strong>.</p>
+				<p>A unique story number, the <strong>primary key</strong>, tells the database which row to change. She changes 9:15 to 9:45 and saves story 42. That’s a <strong>write</strong>.</p>
 				<p>Opening story 42 again is a <strong>read</strong>. Rae should see 9:45 right away. Engineers call that <strong>read-your-writes</strong>.</p>
 			{:else if introPage === 3}
 				<p>How does 9:45 reach a family at home? Their request for story 42 enters through the <strong>modem</strong>. The <strong>app server</strong> looks up 42 in the <strong>primary database</strong> where Rae saved her edit, then sends the page back.</p>
@@ -2052,7 +2053,7 @@
 					<li><strong>Readers.</strong> At least {tutorialReadTarget}% of reads get a successful reply within {tutorialReplyDeadlineMs} ms.</li>
 					<li><strong>Authors.</strong> At least one author gets their latest saved edit within {tutorialReplyDeadlineMs} ms.</li>
 				</ul>
-				<p>Use <strong>Measure</strong> once the board is wired. Check both metrics. A timely reply alone cannot tell you which version an author received.</p>
+				<p>Once the board is wired, use <strong>Measure</strong>. Can a fast reply still show the wrong time?</p>
 			</section>
 			{/if}
 		</section>

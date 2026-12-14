@@ -100,8 +100,8 @@ function scenarioProfile(scenario: typeof chapters[number]) {
 	const lab = labProfiles[id] ?? dataDesigns.find(entry => entry.profiles[id])?.profiles[id];
 	const fields = lab?.fields ?? fieldsByScenario[id];
 	if (!fields) throw new Error('Missing inspector profile for ' + id);
-	// Only the publishing labs have a document-store binding in the first two ranks.
-	const standard = toolkit(tier).filter(tool => tool !== 'mongo' || tier === 'Senior' || tier === 'Staff');
+	// Keep specialist stores in their own workshops.
+	const standard = toolkit(tier).filter(tool => !['mongo','neo','dynamo','cassandra'].includes(tool) || tier === 'Senior' || tier === 'Staff');
 	const tools: readonly Tool[] = lab?.tools ?? (id === 'fulfillment' ? ['db'] : standard);
 	const jobClasses = new Set(workloads.flatMap(goal => batches[goal]?.jobs.map(job => job.kind) ?? []));
 	return { id, fields, tools, jobClasses };

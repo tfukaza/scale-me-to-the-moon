@@ -1,3 +1,5 @@
+import * as growth from './growth-design';
+import * as storage from './storage-plan';
 import * as replicas from './replicas-plan';
 import * as links from './links-plan';
 import * as feeds from './feeds-plan';
@@ -65,7 +67,9 @@ const installedObjectives: Readonly<Partial<Record<string, string>>> = {
 	'cache-eviction': 'Get at least two cache hits in the featured-last reading pattern for at most $10/hr of Redis. Compare the archive-last pattern before choosing your design.',
 };
 const goalOverrides: Readonly<Partial<Record<string, { gradingVersion?: number; targets?: readonly Target[]; extraTargets?: readonly Target[] }>>> = {
-	'replica-routing': { gradingVersion: 2 },
+	'blog-schema-design': { gradingVersion: 3 },
+ 'blog-author-rename': { gradingVersion: 2 },
+ 'replica-routing': { gradingVersion: 2 },
 	'oncall-alert': { gradingVersion: 3 },
 	'oncall-sale': { gradingVersion: 3 },
 	'wide-surge': { gradingVersion: 3 },
@@ -215,7 +219,7 @@ for (const recipe of recipeById.values()) {
 }
 
 for (const drill of drills) if (!profiles.has(drill.id)) registerDrill(drill);
-for (const series of [replicas, links, feeds]) {
+for (const series of [replicas, links, feeds, storage, growth]) {
 	for (const goal of series.goals) {
 		const location = chapterLocation(goal.id);
 		if (!location) throw new Error('Unplaced data workload ' + goal.id);

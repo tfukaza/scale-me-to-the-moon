@@ -48,11 +48,11 @@ export function prepare(id: string, board: Installation) {
 	switch (id) {
 		case 'three-tier-blog': policy('db','index','No author index'); break;
 		case 'blog-schema-design':
-			set('app','schemaStore','MongoDB');
-			policy('mongo','index','Index newest posts by author');
-			policy('mongo','layout','MongoDB embedded author');
+
+			policy('db','index','Index newest posts by author');
+			policy('db','layout','Copy author name');
 			break;
-		case 'blog-author-rename': set('app','schemaStore','PostgreSQL'); break;
+		case 'blog-author-rename': policy('db','layout','PostgreSQL tables'); break;
 		case 'market-day-policy': set('app', 'write', 'Listing owner'); set('db', 'ownershipCheck', 'At commit'); break;
 		case 'firewall-rules': set('app', 'marketRoutes', 'Catalog and listings'); break;
 		case 'edge-opening':

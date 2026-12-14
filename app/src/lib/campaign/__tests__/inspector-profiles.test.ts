@@ -37,7 +37,7 @@ describe('Scenario inspectors', () => {
 		const goals = chapters.flatMap((chapter) => chapter.workloads.filter(id => !isLabWorkload(id)).map(id => ({ id, tier: chapter.tier })));
 		const ids = goals.map(goal => goal.id);
 		expect(Object.keys(lessonHandoffs).filter(id => !isLabWorkload(id)).sort()).toEqual([...ids].sort());
-		expect(toolkit('New Grad')).toHaveLength(19);
+		expect(toolkit('New Grad')).toHaveLength(20);
 		for (const { id, tier } of goals) {
 			const board = boardFor(id);
 			const handoff = lessonHandoffs[id];

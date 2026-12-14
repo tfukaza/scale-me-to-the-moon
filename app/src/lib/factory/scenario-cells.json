@@ -32,5 +32,10 @@
 	"sqlite": [6, 3],
 	"cloudflare": [7, 3],
 	"pgbouncer": [0, 4],
-	"client": [1, 4]
+	"client": [1, 4],
+	"marketplace": [2, 4],
+	"neo4j": [3, 4],
+	"mongodb": [4, 4],
+	"cassandra": [5, 4],
+	"dynamodb": [6, 4]
 }

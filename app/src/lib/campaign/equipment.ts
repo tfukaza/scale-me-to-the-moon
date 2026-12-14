@@ -59,8 +59,9 @@ export const equipment = {
 	mongo: device('mongodb', 'primary', 12, ['query', 'record'], []),
 	cdn: device('cloudflare', 'cache', 5, ['http'], ['http']),
 	firewall: device('nftables', 'router', 4, ['http'], ['http']),
-	cassandra: device('cassandra', 'primary', 10, ['record', 'query'], ['replication'], 'Senior'),
-	dynamo: device('dynamodb', 'primary', 10, ['query', 'record'], [], 'Senior'),
+	cassandra: device('cassandra', 'primary', 10, ['record', 'query'], ['replication'], 'Junior'),
+	dynamo: device('dynamodb', 'primary', 10, ['query', 'record'], []),
+ neo: device('neo4j','primary',10,['query','record'],[],'Junior'),
 	report: device('clickhouse', 'report', 8, ['record', 'event', 'query'], [], 'Senior'),
 	collector: device('otel', 'counter', 4, ['event'], ['event'], 'Staff'),
 	cluster: {

@@ -2,10 +2,9 @@ import { lab, node, policy, type Lesson } from './lesson-design';
 import type { Installation } from './equipment';
 import { blogIndexOptions, blogLayouts } from './blog-schema';
 
-function schema(board: Installation, engine: 'db' | 'mongo', indexed: boolean, copies = false) {
-	node(board, 'app').settings.schemaStore = engine === 'db' ? 'PostgreSQL' : 'MongoDB';
+function schema(board: Installation, engine: 'db', indexed: boolean, copies = false) {
 	policy(board, 'blog-schema-design', engine, 'index', blogIndexOptions[Number(indexed)]);
-	if (engine === 'mongo') policy(board, 'blog-schema-design', engine, 'layout', blogLayouts[copies ? 2 : 1]);
+	policy(board, 'blog-schema-design', engine, 'layout', blogLayouts[copies ? 3 : 0]);
 }
 
 function packet(board: Installation, bandwidth: number, buffer: number, depth: number, threads: number) {
@@ -27,11 +26,11 @@ export const capacityLessons: Readonly<Record<string, Lesson>> = {
 	},
 	'blog-schema-design': {
 		...lab('What does a post page need to read?',
-			'PostgreSQL can join posts to the author by ID. MongoDB can store an author reference for the app to resolve, or copy the name into each post document. The copy saves a read per post view and adds work when a name changes.',
+			'PostgreSQL can join posts to the author by ID. It can also store a copy of the name on every row. The copy saves a read per post view and adds work when a name changes.',
 			'In each run the featured author attracts the same 180 readers. The active store indexes the five newest posts per author. Only the layout changes.',
-			'Byline lookup', ['PostgreSQL join','MongoDB reference','MongoDB embedded name'], 'Post pages correct and on time (%)',
+			'Byline lookup', ['PostgreSQL join','Copied name'], 'Post pages correct and on time (%)',
 			'The shared database queue makes one extra lookup per post visible during this rush. Two products with the same data layout do comparable work in this model.',
-			'Choose the publishing store on Node.js and examine its query layout. Check both post and feed deadlines.', (b,i) => schema(b,i ? 'mongo':'db',true,i===2)),
+			'Inspect Author data on PostgreSQL. Check both post and feed deadlines.', (b,i) => schema(b,'db',true,i===1)),
 		comparison: [{metric:'Post pages records examined per reply', label:'Records per post'}, {metric:'Author pages correct and on time (%)', label:'Timely feeds',unit:'%'},{metric:'Post pages correct and on time (%)', label:'Timely posts',unit:'%'}],
 	},
 	'blog-author-rename': {
@@ -42,8 +41,8 @@ export const capacityLessons: Readonly<Record<string, Lesson>> = {
 			'Readers can see an older copied name after an early acknowledgement. Waiting for every copy spends the editor’s latency budget. References keep the update small and retain the extra lookup on reads.',
 			'Compare the returned byline with the version expected at admission. The confirmation deadline and the reader’s freshness promise are separate obligations.',
 			(board, choice) => {
-				schema(board, 'mongo', true, true);
-				policy(board, 'blog-author-rename', 'mongo', 'copies', choice ? 'Wait for copies' : 'Update copies in background');
+				schema(board, 'db', true, true);
+				policy(board, 'blog-author-rename', 'db', 'copies', choice ? 'Wait for copies' : 'Update copies in background');
 			}),
 		comparison: [{metric:'Writes per rename',label:'Changed records'}, {metric:'Stale post pages',label:'Stale bylines'}, {metric:'Rename acknowledgement (ms)',label:'Confirmation',unit:' ms'}],
 	},

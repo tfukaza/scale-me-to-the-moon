@@ -40,11 +40,11 @@ describe('curriculum', () => {
 	it('lists the lesson chapters for New Grad and Junior and the capstones for Senior', () => {
 		expect(availableDifficulties).toEqual(['New Grad', 'Junior', 'Senior', 'Staff']);
 		// A regular database comes first, then alternatives, edges, queues and access.
-		expect(ids('New Grad')).toEqual(['catalog', 'guestbook', 'blog-data', 'morning-edition', 'edge-cdn', 'short-links', 'dispatch', 'fulfillment', 'reading-list', 'public-market', 'blog', 'byline', 'night', 'premiere', 'seats']);
+		expect(ids('New Grad')).toEqual(['catalog', 'guestbook', 'blog-data', 'product-catalog', 'morning-edition', 'edge-cdn', 'unexpected-query', 'short-links', 'sharding', 'dispatch', 'fulfillment', 'reading-list', 'public-market', 'blog', 'byline', 'night', 'premiere', 'seats']);
 		// Scaling and design concepts, not specific stacks.
 		expect(ids('Junior')).toEqual([
 			'app-outages', 'breaking-news', 'request-path', 'render-farm', 'upload-intake',
-			'receipts', 'indexes', 'auction-night', 'midnight-drop', 'viral-link', 'celebrity', 'on-call',
+			'receipts', 'indexes', 'auction-night', 'midnight-drop', 'history-store', 'people', 'hash-ring', 'growing-pains', 'viral-link', 'marketplace', 'celebrity', 'on-call',
 			'shared-machine', 'keep-three', 'recover-data', 'opening-night',
 			'room-to-grow', 'second-rush', 'buy-or-rent', 'hosting-bill',
 		]);

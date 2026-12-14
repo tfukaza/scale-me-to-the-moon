@@ -32,7 +32,7 @@ describe('Lab workshops', () => {
 			const actual = starterInstallation(chapter, id);
 			const tools = workshopTools(id, chapter.tier);
 			const handoff = lessonHandoffs[id];
-			if (chapter.id === 'receipts') expect(tools).toEqual(toolkit(chapter.tier).filter(tool => tool !== 'mongo'));
+			if (chapter.id === 'receipts') expect(tools).toEqual(toolkit(chapter.tier).filter(tool => !['mongo','dynamo','neo','cassandra'].includes(tool)));
 			else expect(tools.length, id).toBeLessThan(toolkit(chapter.tier).length);
 			expect(tools, id).toContain(handoff.tool);
 			for (const tool of toolkit(chapter.tier)) {
@@ -49,20 +49,18 @@ describe('Lab workshops', () => {
 			}
 		}
 	});
-	it('shows the rename acknowledgement control only when MongoDB embeds the author', () => {
+	it('shows the rename acknowledgement control only when PostgreSQL copies the author', () => {
 		const id = 'blog-author-rename';
 		const board = starterInstallation(chapterLocation(id)!.chapter, id);
-		const mongo = install(board, 'mongo', 360, 380);
+		const mongo = board.nodes.find(n=>n.tool==='db')!;
 		const layout = recipeControl(id, 'layout');
 		const copies = recipeControl(id, 'copies');
 		const choices = () => inspectorSettings(id, rank(id), mongo, board).editable.find(field => field.key === copies);
-		expect(choices()).toBeUndefined();
-		change(id, board, mongo, layout, 'MongoDB embedded author');
 		expect(choices()?.choices.map(choice => choice.value)).toEqual(['Update copies in background', 'Wait for copies']);
 		change(id, board, mongo, copies, 'Wait for copies');
-		change(id, board, mongo, layout, 'MongoDB references');
+		change(id, board, mongo, layout, 'PostgreSQL tables');
 		expect(choices()).toBeUndefined();
-		change(id, board, mongo, layout, 'MongoDB embedded author');
+		change(id, board, mongo, layout, 'Copy author name');
 		expect(choices()?.value).toBe('Wait for copies');
 	});
 	for (const { chapter, id } of goals) {

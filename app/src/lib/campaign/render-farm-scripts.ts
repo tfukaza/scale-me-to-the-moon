@@ -39,22 +39,10 @@ const previewQueue = (board: Installation) => queues(board, 'Preview renders')[0
 const secondQueue = (board: Installation) => tools(board, 'queue')[1] ?? tools(board, 'queue')[0];
 
 // The three policies of one pool, as the lesson's table: what each gets and what it costs.
-const sharedPage: StoryPage = {
-	title: 'Policy 1: share everything',
-	paragraphs: [
-		'Right now one RabbitMQ feeds all three nodes. Every node takes the next job in line, whatever it is.',
-		'A render cannot stop halfway. Once a node starts a six-second final, it is busy for six seconds, even if a half-second preview arrives just after.',
-	],
-	lists: [
-		{ heading: 'What you get', tone: 'good', items: ['No node sits idle while any job waits.'] },
-		{ heading: 'What it costs', tone: 'bad', items: ['Finals queued first can take every node. A preview then waits until one finishes, and more finals may be ahead of it.'] },
-	],
-	action: 'Next',
-};
 const quickLanePage: StoryPage = {
-	title: 'Policy 2: keep a dedicated preview queue',
+	title: 'What does a dedicated queue change?',
 	paragraphs: [
-		'Give previews a queue of their own and dedicate one node to it. Final jobs cannot use that worker. Each preview occupies it for half a second.',
+		'The shared queue keeps every worker busy when jobs are waiting. A separate preview queue lets you reserve one worker for artists.',
 	],
 	lists: [
 		{ heading: 'What you get', tone: 'good', items: ['Finals cannot block previews. A burst of previews can still cause a queue.'] },
@@ -63,34 +51,22 @@ const quickLanePage: StoryPage = {
 	action: backToBoard,
 };
 const lendingPage: StoryPage = {
-	title: 'Policy 3: share idle workers',
+	title: 'Share idle workers',
 	paragraphs: [
-		'A node cabled to two queues checks one first and takes from the other only when the first is empty. The preferred queue gets priority.',
+		'Connect two queues to one node. Its [[Preferred queue]] setting decides where it looks first.',
 		'A worker finishes its current job before checking the preferred queue again.',
 	],
 	code: {
 		caption: 'Preferred queue set to Final queue · pseudocode',
 		text: 'when a slot opens:\n  if finals waiting: take final\n  else if previews waiting: take preview',
-		takeaway: 'When the final queue is empty, a spare slot can help the artist. Both queues need a cable to this worker.',
+		takeaway: 'If a final arrives just after the worker picks a preview, how long must the final wait?',
 	},
 	action: 'Next',
 };
-const lendingCosts: StoryPage = {
-	title: 'Which team should lend a worker?',
-	paragraphs: [
-		'Changing [[Preferred queue]] changes who gets the next free slot.',
-	],
-	lists: [
-		{ heading: 'Safe: final workers take previews', tone: 'good', items: ['A preview takes half a second, so the node is back for the next final almost at once.'] },
-		{ heading: 'Dangerous: the preview worker takes finals', tone: 'bad', items: ['A final keeps it for six seconds. If artists preview in those seconds, the node you reserved for them is gone.'] },
-	],
-	action: backToBoard,
-};
 const reservePage: StoryPage = {
-	title: 'When can workers switch queues?',
+	title: 'Could a priority change help?',
 	paragraphs: [
-		'Only idle workers can switch queues. When the rush lands while every final node is mid-render, no worker is idle, and the previews line up behind the one preview worker.',
-		'Then the previews need more capacity of their own: a second preview worker, or a bigger one. The price is a node that waits for previews the rest of the day.',
+		'Giving previews higher priority cannot interrupt a final that has already started.',
 		'Some render farms save progress between frames so a scheduler can pause a final to process a preview. Without that, reserved capacity can protect short jobs.',
 	],
 	action: backToBoard,
@@ -126,19 +102,19 @@ const opening: StoryPage[] = [
 	{
 		title: "A preview arrives at 2 s",
 		paragraphs: [],
-		about: { title: 'About render workers', paragraphs: ['A render node runs Blender. Each worker slot processes one job at a time. RabbitMQ queues the jobs and Amazon S3 stores the results.'] },
 		example: {
 			headers: ["Workers at 0 s", "Preview starts", "Artist waits"],
 			rows: [
 				["All three start finals", "6 s", "4.5 s including rendering"],
 				["One reserved for previews", "2 s", "0.5 s if idle"],
 			],
-			decision: "A dedicated preview queue protects artists from long jobs but leaves fewer workers for finals. Compare the percentage of on-time previews with the last final’s completion time. Preview p95 is the time by which 95% of previews finish.",
+			decision: "What happens to the last final if one worker is reserved? Check its completion time alongside [[Preview p95]], the wait by which 95% of previews finish.",
 		},
 		action: 'Take a look',
 	},
 ];
 
+const reviewTargets = 'Keep 95% of previews within 1.5 s, all four finals ready by 20 s and the lease within $35/hr.';
 const lendingOpening: StoryPage[] = [
 	{
 		title: 'The whole team checks the sunrise',
@@ -148,10 +124,9 @@ const lendingOpening: StoryPage[] = [
 		],
 		action: 'Next',
 	},
-	targets,
 	{
-		title: "Five previews per second, half a second each",
-		paragraphs: [],
+		title: "Can the same farm handle the rush?",
+		paragraphs: [reviewTargets],
 		example: {
 			headers: ["Workers processing previews", "Capacity", "Compared with demand"],
 			rows: [
@@ -159,7 +134,7 @@ const lendingOpening: StoryPage[] = [
 				["2", "4/s", "1/s short"],
 				["3", "6/s", "1/s spare"],
 			],
-			decision: "A worker can pull from a second queue when its preferred queue is empty. Which job type could keep that worker away from its preferred queue longer? Check the effect on both deadlines.",
+			decision: "Each preview takes half a second. How many idle final workers would have to help to keep up for all three seconds?",
 		},
 		action: 'Take a look',
 	},
@@ -174,17 +149,16 @@ const reviewOpening: StoryPage[] = [
 		],
 		action: 'Next',
 	},
-	targets,
 	{
 		title: "Same preview demand, different start time",
-		paragraphs: [],
+		paragraphs: [reviewTargets],
 		example: {
 			headers: ["Preview burst", "Final jobs", "Preview capacity"],
 			rows: [
 				["14–17 s", "Finished", "6/s with help"],
 				["6–9 s", "Running", "2 previews/s"],
 			],
-			decision: "An idle worker can help only when it is free. A short backlog can still meet the latency target. Compare the cost of dedicated capacity with the number of previews that miss 1.5 s.",
+			decision: "A short backlog can still meet the latency target. Compare the cost of dedicated capacity with the number of previews that miss 1.5 s.",
 		},
 		action: 'Take a look',
 	},
@@ -227,8 +201,8 @@ function coachReview({ board, metrics }: GuideContext): StoryPage[] | undefined 
 export const renderFarmScripts: Readonly<Record<string, GuidedScript>> = {
 	'render-lane': {
 		guideInspector: true, explainSuccess: true, opening,
-		lesson: [...opening, sharedPage, quickLanePage],
-		complete: 'Previews come straight back and the finals make the review. Select Next goal in the result: the whole team is about to review at once.',
+		lesson: [...opening, quickLanePage],
+		complete: 'Previews come straight back and the finals make the review. Next, the whole team will review at once.',
 		coach: coachLane,
 		debrief: ({ metrics }) => metrics[m.lease] > 29
 			? 'Your farm met both deadlines with extra spending. Reserving one of the three original workers can also protect previews. Your last final was ready at ' + metrics[m.lastFinal] + ' s.'
@@ -237,7 +211,7 @@ export const renderFarmScripts: Readonly<Record<string, GuidedScript>> = {
 			{
 				id: 'look',
 				title: 'Look around',
-				detail: 'Drag to pan and scroll to zoom. Follow a job from the Public fiber through Node.js and RabbitMQ to a render node, and on to S3.',
+				detail: 'Drag to pan and scroll to zoom. Watch which Blender nodes take the first jobs.',
 				done: context => context.looked,
 				cue: { kind: 'look' },
 			},
@@ -258,19 +232,18 @@ export const renderFarmScripts: Readonly<Record<string, GuidedScript>> = {
 					'RabbitMQ never refused a job. They waited in it because no node was free.',
 					'Node.js queues each job in a moment. The time went to waiting for a render node.',
 				] },
-				intro: [sharedPage, quickLanePage],
 			},
 			{
-				id: 'add-queue',
+				id: 'add-queue', intro: [quickLanePage],
 				title: 'Add a preview queue',
-				detail: 'Open Build and place a second RabbitMQ. It will hold only previews.',
+				detail: 'Open Build and place a second RabbitMQ beside the first.',
 				done: ({ board }) => tools(board, 'queue').length > 1,
-				cue: { kind: 'build', tool: 'queue' },
+				cue: { kind: 'build', tool: 'queue', near: 'app' },
 			},
 			{
 				id: 'lanes',
 				title: 'Give previews their own queue',
-				detail: 'On the new RabbitMQ, set [[Accepted job types]] to [[Preview renders]]. This queue will only accept quick jobs.',
+				detail: 'On the new RabbitMQ, set [[Accepted job types]] to [[Preview renders]].',
 				done: ({ board }) => queues(board, 'Preview renders').length > 0,
 				cue: { kind: 'inspect', station: secondQueue, point: 'policy:lane' },
 			},
@@ -284,28 +257,28 @@ export const renderFarmScripts: Readonly<Record<string, GuidedScript>> = {
 			{
 				id: 'wire-app',
 				title: 'Send previews to their queue',
-				detail: 'Open Node.js and connect it to the preview queue. Node.js sends each job to the first queue that takes it.',
+				detail: 'Drag a cable from Node.js to the preview queue. Node.js sends each job to the first queue that takes it.',
 				done: ({ board }) => appsReach(board, 'Preview renders') && appsReach(board, 'Final renders'),
-				cue: { kind: 'inspect', station: board => tools(board, 'app')[0], point: 'destination' },
+				cue: { kind: 'connect', from: board => tools(board, 'app')[0], to: previewQueue },
 			},
 			{
 				id: 'quick-node',
 				title: 'Keep one node for previews',
 				detail: 'Connect the preview queue to one Blender node. Remember which one you chose.',
 				done: ({ board }) => tools(board, 'render').some(node => takesFrom(board, node, 'Preview renders')),
-				cue: { kind: 'inspect', station: previewQueue, point: 'destination' },
+				cue: { kind: 'connect', from: previewQueue, to: 'render' },
 			},
 			{
 				id: 'reserve-node',
 				title: 'Reserve that worker',
-				detail: 'Open the final queue. Disconnect it from the Blender node you picked so a long job can’t occupy that worker.',
+				detail: 'Disconnect the final queue from the Blender node you picked so a long job can’t occupy that worker.',
 				done: ({ board }) => quickNodes(board).length > 0,
-				cue: { kind: 'inspect', station: board => queues(board, 'Final renders')[0], point: 'connections' },
+				cue: { kind: 'disconnect', from: board => queues(board, 'Final renders')[0], to: board => tools(board, 'render').find(node => takesFrom(board, node, 'Preview renders') && takesFrom(board, node, 'Final renders')) },
 			},
 			{
 				id: 'measure',
 				title: 'Measure again',
-				detail: 'Select Measure. 95% of previews within 1.5 s, every final ready by 20 s, and the farm within $35 an hour.',
+				detail: 'Select [[Measure]]. Compare preview p95 with the last final’s completion time and check the lease.',
 				done: context => context.passed,
 				cue: { kind: 'measure' },
 			},
@@ -313,8 +286,8 @@ export const renderFarmScripts: Readonly<Record<string, GuidedScript>> = {
 	},
 	'render-lending': {
 		guideInspector: true, explainSuccess: true, opening: lendingOpening,
-		lesson: [...lendingOpening, lendingPage, lendingCosts],
-		complete: 'The final nodes help with the rush once their finals are done, at no extra cost. Select Next goal in the result: the review is moving earlier.',
+		lesson: [...lendingOpening, lendingPage],
+		complete: 'The final nodes help with the rush once their finals are done, at no extra cost. Now the review is moving earlier.',
 		coach: coachLending,
 		debrief: ({ board, metrics }) => lendsToPreviews(board).length
 			? 'The final nodes processed previews after 12 s and were never away for more than half a second. Your preview worker still never touched a final.'
@@ -336,19 +309,19 @@ export const renderFarmScripts: Readonly<Record<string, GuidedScript>> = {
 					'Right. A preview frees the node in half a second, so the finals barely notice.',
 					'A final would keep the preview worker for six seconds. If the review starts in those seconds, the node you kept for previews is gone.',
 				] },
-				intro: [lendingPage, lendingCosts],
+				intro: [lendingPage],
 			},
 			{
 				id: 'lend',
 				title: 'Let idle final workers process previews',
-				detail: 'Open the preview queue and connect it to both final nodes. Leave their Preferred queue on Final queue, so they take a preview only when no final waits.',
+				detail: 'Drag a cable from the preview queue to both final nodes. Leave their Preferred queue on Final queue, so they take a preview only when no final waits.',
 				done: ({ board }) => lendsToPreviews(board).length >= 2,
-				cue: { kind: 'inspect', station: previewQueue, point: 'destination' },
+				cue: { kind: 'connect', from: previewQueue, to: board => tools(board, 'render').find(node => takesFrom(board, node, 'Final renders') && !takesFrom(board, node, 'Preview renders')) },
 			},
 			{
 				id: 'measure',
 				title: 'Measure again',
-				detail: 'Select Measure. 95% of previews within 1.5 s, every final ready by 20 s, and the farm within $35 an hour.',
+				detail: 'Select [[Measure]]. Compare preview p95 with the last final’s completion time and check the lease.',
 				done: context => context.passed,
 				cue: { kind: 'measure' },
 			},
@@ -356,7 +329,7 @@ export const renderFarmScripts: Readonly<Record<string, GuidedScript>> = {
 	},
 	'render-review': {
 		guideInspector: true, opening: reviewOpening,
-		lesson: [...reviewOpening, sharedPage, quickLanePage, lendingPage, lendingCosts, reservePage],
+		lesson: [...reviewOpening, reservePage],
 		complete: 'Previews have capacity of their own, and the finals still make the review. You have used all three policies: shared queues, dedicated workers and secondary queues.',
 		coach: coachReview,
 		debrief: () => 'Shared workers use spare capacity efficiently. A dedicated worker protects previews from long jobs. When both workloads peak together, you pay for extra preview capacity even during quiet periods.',
@@ -400,7 +373,7 @@ export const renderFarmScripts: Readonly<Record<string, GuidedScript>> = {
 			{
 				id: 'measure',
 				title: 'Measure again',
-				detail: 'Select Measure. 95% of previews within 1.5 s, every final ready by 20 s, and the farm within $35 an hour.',
+				detail: 'Select [[Measure]]. Compare preview p95 with the last final’s completion time and check the lease.',
 				done: context => context.passed,
 				cue: { kind: 'measure' },
 			},

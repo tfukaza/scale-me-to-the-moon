@@ -52,11 +52,6 @@ const diagram: StoryPage = {
 		],
 	},
 };
-const compare = page(
-	'What if Jo never opens the app?',
-	'[[Prepare on publish]] makes one list lookup enough for Jo. But each post costs 16 list writes, even if nobody visits. The list can also fall behind until the worker catches up.',
-	'With [[Build on read]], Node.js looks up posts for each writer Jo follows and merges them when she visits. It skips the list writes, but every visit needs eight lookups.',
-);
 const first = [
 	page(
 		'A personal edition for Jo',
@@ -92,10 +87,6 @@ const second = [
 		'At Moonrise News, building the list when someone visited worked for a quiet preview. Now Rae has invited more subscribers to try it before work.',
 		'The same three posts go live. This time eight readers open their lists together after each post. Everyone follows the same eight writers.',
 	),
-	page(
-		'Eight people at once',
-		'The database still handles each lookup in 10 ms in this test. Even if Jo’s own list needs only 80 ms of database work, how long will the last reader wait behind seven others?',
-	),
 	{
 		...page(
 			'A promise to readers',
@@ -109,18 +100,18 @@ const second = [
 ];
 function lesson(opening: StoryPage[], prepare: boolean): GuidedScript {
 	const value = prepare ? 'Prepare on publish' : 'Build on read';
-	const intro = [
-		compare,
-		{
-			...page(
-				prepare ? 'Pay once for each follower' : 'Spend work on visitors',
-				prepare
-					? 'Eight readers each need eight writer lookups. A prepared list cuts those 64 lookups to eight. Each of the 16 updates takes 20 ms in the worker. Can it finish before the crowd arrives?'
-					: 'Three posts for 16 followers each would mean 48 writes. With only one visit after each post, try making those visitors wait for eight lookups instead.',
-			),
-			action: 'Try it',
-		},
-	];
+	const intro: StoryPage[] = [{
+		...page(
+			prepare ? 'Can the worker beat the crowd?' : 'Who used the prepared lists?',
+			prepare
+				? 'With [[Build on read]], the last visitor waits behind the other seven. [[Prepare on publish]] cuts the group’s 64 lookups to eight, one per reader.'
+				: '[[Prepare on publish]] saved Jo seven lookups per visit. But 45 of the 48 entries went to subscribers who never opened the app.',
+			prepare
+				? 'There’s a catch. Readers could see an old list until the worker finishes. Each of the 16 updates takes 20 ms. Can one worker meet Rae’s 500 ms deadline?'
+				: '[[Build on read]] skips those writes entirely. Can Jo afford eight lookups at 10 ms each?',
+		),
+		action: 'Try it',
+	}];
 	return {
 		opening,
 		lesson: [...opening, ...intro],
@@ -219,10 +210,9 @@ export const campaigns: Record<string, CampaignScript> = {
 		context: {
 			title: 'Most subscribers are asleep',
 			paragraphs: [
-				'One reader checks after each post and follows both writers. Prepare on publish saves that reader work but ties up the worker for 20 ms per entry. Build on read fetches both writers at each visit and skips deliveries.',
+				'One reader checks after each post and follows both writers. Prepare on publish saves that reader work but ties up the worker for 20 ms per entry. Build on read fetches both writers at each visit and skips deliveries. Hybrid prepares lists only for writers at or below a follower limit.',
 			],
 		},
-		dataExample: hybrid,
 		promise:
 			'Return current lists within 200 ms for at least 95% of visits. Leave zero updates pending and spend at most 10 list writes tonight.',
 		compare: ['A second slot can halve the time to drain a queue. Does it reduce the amount of work?'],
@@ -246,7 +236,7 @@ export const campaigns: Record<string, CampaignScript> = {
 		promise:
 			'Return current lists within 200 ms for at least 95% of visits. Spend at most 40 list writes. Finish every update within 500 ms of publication.',
 		compare: [
-			'Build on read spends nothing on list writes. Prepare on publish needs only one lookup per reader. In Hybrid, every writer above the cutoff adds a lookup to each follower’s visit.',
+			'Eight readers looking up nine writers each need 72 lookups. A prepared list takes just one lookup per reader. How many visits can the shared lane finish in 200 ms under each policy?',
 		],
 		question: 'Where can the team afford to prepare lists? Which stories can readers fetch themselves?',
 		success:

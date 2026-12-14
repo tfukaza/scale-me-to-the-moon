@@ -16,6 +16,7 @@
 	</div><figcaption><strong>Reroute</strong>Drag a cable end to a new machine. Drop on empty floor to disconnect.</figcaption></figure>
 </div>
 <dl>
+	<div><dt>Disconnect</dt><dd>Hover over or tap a cable, then select ×. With the keyboard, focus a cable end and press Delete.</dd></div>
 	<div><dt>Move equipment</dt><dd>Drag the machine body</dd></div>
 	<div><dt>Inspect</dt><dd>Click the machine inside the rim</dd></div>
 	<div><dt>Place equipment</dt><dd>Build → machine → tile</dd></div>

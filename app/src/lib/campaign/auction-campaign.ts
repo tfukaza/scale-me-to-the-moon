@@ -4,7 +4,7 @@ export const auctionCampaigns = {
 	'auction-night-queue': campaign({
 		title: 'Going once for Luna',
 		scene: 'You run the bidding service for Lunar Lots, an online auction house. Each item for sale is a [[lot]]. Ada bids 80 for a print called Luna. Bo offers 70 just ten milliseconds later. Both saw a starting price of 60.',
-		path: 'Node.js receives the bids. PostgreSQL checks the price again as it saves each winner. That keeps a lower offer from replacing a higher one. Now 18 more lots open. The database has room for only 23 bid checks during the rush.',
+		path: 'Node.js receives the bids. PostgreSQL checks the price again as it saves each winner. That keeps a lower offer from replacing a higher one. Now 18 more lots open. Storage checks are now scarce.',
 		dataExample: {
 			title: 'Which bids can affect each other?',
 			paragraphs: ['The bid book holds one row per lot. Its [[primary key]], auctionId, stays the same as the price climbs.'],
@@ -40,7 +40,7 @@ export const auctionCampaigns = {
 			code: {
 				caption: 'Pseudocode for the price check',
 				text: 'if offer > highBid:\n  highBid = offer\n  winner = bidder',
-				takeaway: 'The > sign means greater than. Bo’s 150 beats 102. Which time should you compare with the closing time before letting these two fields change?',
+				takeaway: 'Bo’s 150 is greater than 102, so this code alone would accept it even after the auction closes.',
 			},
 			action: 'Next',
 		},

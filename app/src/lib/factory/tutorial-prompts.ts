@@ -101,7 +101,7 @@ export function tutorialPrompt(
 		const line = task.from.id + '>' + task.to.id;
 		if (task.kind === 'reroute' || task.kind === 'disconnect') {
 			const end = '[data-cable-end="destination"][data-cable-link="' + line + '"]';
-			if (task.kind === 'disconnect') return at(end, 'Drag the direct cable onto empty floor so all traffic goes through the load balancer.');
+			if (task.kind === 'disconnect') return at('.cut-wire', 'Select × to remove the direct cable so all traffic goes through the load balancer.');
 			if (ui.cable === line) return at(machine(task.destination.id), 'Drop the cable on the load balancer to move live traffic to both servers.');
 			return {
 				...at(end, 'Drag this end of the fiber cable from the app server to the load balancer. The new route is ready.'),

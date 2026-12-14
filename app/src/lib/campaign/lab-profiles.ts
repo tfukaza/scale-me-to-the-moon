@@ -21,28 +21,24 @@ const packets = ['fiber', 'app'] as const;
 const edge = ['fiber', 'cdn', 'app'] as const;
 const protectedReads = ['Anyone', 'Signed-in users', 'Merchants', 'Nobody'];
 const listingEdits = ['Anyone', 'Merchants', 'Listing owner', 'Nobody'];
-const appStorage = { key: 'schemaStore', label: 'Publishing store' };
+
 const blogIndex = recipe('blog-schema-design', 'index');
 const blogLayout = recipe('blog-schema-design', 'layout');
 const blogCopies = recipe('blog-author-rename', 'copies');
-const documents = { key: blogLayout, choices: ['MongoDB references', 'MongoDB embedded author'], label: 'Author data' };
 const packetLink = recipe('network-bandwidth', 'bandwidth');
 const packetBuffer = recipe('send-buffer', 'buffer');
 const packetDepth = recipe('server-queue', 'depth');
 const packetThreads = recipe('cpu-contention', 'threads');
-
 const publishing: LabProfile = {
-	tools: [...stack, 'mongo'], fields: {
-		app: [appStorage], db: [blogIndex], mongo: [documents, blogIndex, {
-			key: blogCopies, available: node => node.settings[blogLayout] === 'MongoDB embedded author',
-		}],
-	},
+ tools: stack, fields: { db: [blogIndex, { key: blogLayout, choices: ['PostgreSQL tables','Copy author name'], choiceLabels: { 'PostgreSQL tables': 'Reference author' } }] },
 };
 
 // The palette and controls belong to the scenario, including on direct entry to a later goal.
 export const labProfiles: Readonly<Record<string, LabProfile>> = {
 	'blog-data': publishing,
-	byline: publishing,
+	byline: { tools: stack, fields: { db: [...publishing.fields.db!, {
+ key: blogCopies, available: node => node.settings[blogLayout] === 'Copy author name',
+ }] } },
 	'public-market': { tools: stack, fields: {
 		gateway: [recipe('firewall-rules', 'filter')],
 		app: ['marketRoutes', { key: 'read', choices: protectedReads }, { key: 'write', choices: listingEdits }],

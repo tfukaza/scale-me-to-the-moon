@@ -5,7 +5,7 @@ export type Row = Record<string, Value>;
 export type Field<R> = Extract<keyof R, string>;
 export interface Order<R> { field: Field<R>; descending?: boolean }
 export interface IndexDef<R> {
-	readonly partitionCount?: 1 | 4;
+	readonly partitionCount?: number;
 	id: Field<R>;
 	group: Field<R>;
 	order: readonly Order<R>[];
@@ -47,9 +47,10 @@ export class RowIndex<R extends Row> {
 	readonly nodes: readonly number[];
 	private readonly counts: number[];
 	constructor(readonly def: IndexDef<R>) {
-		this.nodes = def.partitionCount === 1 ? [0] : partitions;
+		this.nodes = def.partitionCount ? Array.from({length:def.partitionCount}, (_,i)=>i) : partitions;
 		this.counts = this.nodes.map(() => 0);
 	}
+	sizeAt(node: number) { return this.counts[node]; }
 	get(id: Value) { return this.records.get(id); }
 	values() { return this.records.values(); }
 	bucket(row: R) { return hash(row[this.def.id]) % this.def.buckets; }

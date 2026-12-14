@@ -2,7 +2,7 @@ import { width, height, origin, poses, columns, tail, paths } from './lunar-cran
 
 type Surface = CanvasRenderingContext2D;
 
-// One slow lift, a pause under tension and a longer descent. Sample the
+// Sweep the jib across the deck edge and ease back through the same poses. Sample the
 // existing playhead so a pause, replay or speed change also applies here.
 export function cranePose(elapsed: number, still: boolean) {
 	if (still) return 0;

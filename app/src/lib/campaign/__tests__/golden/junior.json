@@ -1495,19 +1495,481 @@
 		},
 		"digest": "547e6e5358e9b5da"
 	},
+	"find-events | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Correct within 200 ms (%)": 0,
+			"Active storage ($/hr)": 10,
+			"Largest partition (events)": 1,
+			"Events examined": 128,
+			"Partitions visited": 128,
+			"Largest request (ms)": 640,
+			"Slowest completed reply (ms)": 4136
+		},
+		"digest": "239ba666478a91c2"
+	},
+	"find-events | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Correct within 200 ms (%)": 0,
+			"Active storage ($/hr)": 10,
+			"Largest partition (events)": 1,
+			"Events examined": 128,
+			"Partitions visited": 128,
+			"Largest request (ms)": 640,
+			"Slowest completed reply (ms)": 4136
+		},
+		"digest": "239ba666478a91c2"
+	},
+	"find-events | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Correct within 200 ms (%)": 100,
+			"Active storage ($/hr)": 10,
+			"Largest partition (events)": 16,
+			"Events examined": 16,
+			"Partitions visited": 1,
+			"Largest request (ms)": 20,
+			"Slowest completed reply (ms)": 36
+		},
+		"digest": "3e6eda388264f997"
+	},
+	"find-events | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Correct within 200 ms (%)": 100,
+			"Active storage ($/hr)": 10,
+			"Largest partition (events)": 16,
+			"Events examined": 16,
+			"Partitions visited": 1,
+			"Largest request (ms)": 20,
+			"Slowest completed reply (ms)": 36
+		},
+		"digest": "3e6eda388264f997"
+	},
+	"latest-events | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Correct within 200 ms (%)": 25,
+			"Active storage ($/hr)": 10,
+			"Largest partition (events)": 90,
+			"Events examined": 90,
+			"Partitions visited": 1,
+			"Largest request (ms)": 94,
+			"Slowest completed reply (ms)": 484
+		},
+		"digest": "c2b04d2ca6741868"
+	},
+	"latest-events | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Correct within 200 ms (%)": 25,
+			"Active storage ($/hr)": 10,
+			"Largest partition (events)": 90,
+			"Events examined": 90,
+			"Partitions visited": 1,
+			"Largest request (ms)": 94,
+			"Slowest completed reply (ms)": 484
+		},
+		"digest": "c2b04d2ca6741868"
+	},
+	"latest-events | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Correct within 200 ms (%)": 100,
+			"Active storage ($/hr)": 10,
+			"Largest partition (events)": 90,
+			"Events examined": 10,
+			"Partitions visited": 1,
+			"Largest request (ms)": 14,
+			"Slowest completed reply (ms)": 30
+		},
+		"digest": "7fad54717b698202"
+	},
+	"latest-events | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Correct within 200 ms (%)": 100,
+			"Active storage ($/hr)": 10,
+			"Largest partition (events)": 90,
+			"Events examined": 10,
+			"Partitions visited": 1,
+			"Largest request (ms)": 14,
+			"Slowest completed reply (ms)": 30
+		},
+		"digest": "7fad54717b698202"
+	},
+	"archive-events | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Correct within 200 ms (%)": 100,
+			"Active storage ($/hr)": 10,
+			"Largest partition (events)": 365,
+			"Events examined": 10,
+			"Partitions visited": 1,
+			"Largest request (ms)": 14,
+			"Slowest completed reply (ms)": 30
+		},
+		"digest": "85851471fa8a9df9"
+	},
+	"archive-events | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Correct within 200 ms (%)": 100,
+			"Active storage ($/hr)": 10,
+			"Largest partition (events)": 365,
+			"Events examined": 10,
+			"Partitions visited": 1,
+			"Largest request (ms)": 14,
+			"Slowest completed reply (ms)": 30
+		},
+		"digest": "85851471fa8a9df9"
+	},
+	"archive-events | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Correct within 200 ms (%)": 100,
+			"Active storage ($/hr)": 10,
+			"Largest partition (events)": 30,
+			"Events examined": 10,
+			"Partitions visited": 2,
+			"Largest request (ms)": 18,
+			"Slowest completed reply (ms)": 34
+		},
+		"digest": "43ac394c9447ce12"
+	},
+	"archive-events | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Correct within 200 ms (%)": 100,
+			"Active storage ($/hr)": 10,
+			"Largest partition (events)": 30,
+			"Events examined": 10,
+			"Partitions visited": 2,
+			"Largest request (ms)": 18,
+			"Slowest completed reply (ms)": 34
+		},
+		"digest": "43ac394c9447ce12"
+	},
+	"direct-friends | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Correct within 200 ms (%)": 0,
+			"Active storage ($/hr)": 12,
+			"Largest partition (events)": 0,
+			"Events examined": 0,
+			"Partitions visited": 0,
+			"Largest request (ms)": 288,
+			"Slowest completed reply (ms)": 2944
+		},
+		"digest": "d2b73d0cab77a537"
+	},
+	"direct-friends | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Correct within 200 ms (%)": 0,
+			"Active storage ($/hr)": 12,
+			"Largest partition (events)": 0,
+			"Events examined": 0,
+			"Partitions visited": 0,
+			"Largest request (ms)": 288,
+			"Slowest completed reply (ms)": 2944
+		},
+		"digest": "d2b73d0cab77a537"
+	},
+	"direct-friends | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Correct within 200 ms (%)": 100,
+			"Active storage ($/hr)": 12,
+			"Largest partition (events)": 0,
+			"Events examined": 0,
+			"Partitions visited": 0,
+			"Largest request (ms)": 20,
+			"Slowest completed reply (ms)": 36
+		},
+		"digest": "f98d1b20dc2ba05e"
+	},
+	"direct-friends | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Correct within 200 ms (%)": 100,
+			"Active storage ($/hr)": 12,
+			"Largest partition (events)": 0,
+			"Events examined": 0,
+			"Partitions visited": 0,
+			"Largest request (ms)": 20,
+			"Slowest completed reply (ms)": 36
+		},
+		"digest": "f98d1b20dc2ba05e"
+	},
+	"mutual-friends | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Correct within 200 ms (%)": 0,
+			"Active storage ($/hr)": 12,
+			"Largest partition (events)": 0,
+			"Events examined": 0,
+			"Partitions visited": 0,
+			"Largest request (ms)": 20,
+			"Slowest completed reply (ms)": 36
+		},
+		"digest": "c4e1609b9ced5833"
+	},
+	"mutual-friends | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Correct within 200 ms (%)": 0,
+			"Active storage ($/hr)": 12,
+			"Largest partition (events)": 0,
+			"Events examined": 0,
+			"Partitions visited": 0,
+			"Largest request (ms)": 20,
+			"Slowest completed reply (ms)": 36
+		},
+		"digest": "c4e1609b9ced5833"
+	},
+	"mutual-friends | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Correct within 200 ms (%)": 100,
+			"Active storage ($/hr)": 10,
+			"Largest partition (events)": 0,
+			"Events examined": 0,
+			"Partitions visited": 0,
+			"Largest request (ms)": 18,
+			"Slowest completed reply (ms)": 34
+		},
+		"digest": "d4109b11331c5c91"
+	},
+	"mutual-friends | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Correct within 200 ms (%)": 100,
+			"Active storage ($/hr)": 10,
+			"Largest partition (events)": 0,
+			"Events examined": 0,
+			"Partitions visited": 0,
+			"Largest request (ms)": 18,
+			"Slowest completed reply (ms)": 34
+		},
+		"digest": "d4109b11331c5c91"
+	},
+	"popular-friends | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Correct within 200 ms (%)": 0,
+			"Active storage ($/hr)": 10,
+			"Largest partition (events)": 0,
+			"Events examined": 0,
+			"Partitions visited": 0,
+			"Largest request (ms)": 298,
+			"Slowest completed reply (ms)": 3104
+		},
+		"digest": "10340e821b099695"
+	},
+	"popular-friends | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Correct within 200 ms (%)": 0,
+			"Active storage ($/hr)": 10,
+			"Largest partition (events)": 0,
+			"Events examined": 0,
+			"Partitions visited": 0,
+			"Largest request (ms)": 298,
+			"Slowest completed reply (ms)": 3104
+		},
+		"digest": "10340e821b099695"
+	},
+	"popular-friends | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Correct within 200 ms (%)": 100,
+			"Active storage ($/hr)": 10,
+			"Largest partition (events)": 0,
+			"Events examined": 0,
+			"Partitions visited": 0,
+			"Largest request (ms)": 30,
+			"Slowest completed reply (ms)": 46
+		},
+		"digest": "9e568f8ea5bb1809"
+	},
+	"popular-friends | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Correct within 200 ms (%)": 100,
+			"Active storage ($/hr)": 10,
+			"Largest partition (events)": 0,
+			"Events examined": 0,
+			"Partitions visited": 0,
+			"Largest request (ms)": 30,
+			"Slowest completed reply (ms)": 46
+		},
+		"digest": "9e568f8ea5bb1809"
+	},
+	"move-keys | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Records moved": 645,
+			"Spread (records)": 9,
+			"On time (%)": 100
+		},
+		"digest": "20babb590bc177e8"
+	},
+	"move-keys | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Records moved": 645,
+			"Spread (records)": 9,
+			"On time (%)": 100
+		},
+		"digest": "20babb590bc177e8"
+	},
+	"move-keys | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Records moved": 89,
+			"Spread (records)": 141,
+			"On time (%)": 100
+		},
+		"digest": "d3f5092d9221b5d5"
+	},
+	"move-keys | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Records moved": 89,
+			"Spread (records)": 141,
+			"On time (%)": 100
+		},
+		"digest": "d3f5092d9221b5d5"
+	},
+	"balance-ring | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Records moved": 89,
+			"Spread (records)": 141,
+			"On time (%)": 100
+		},
+		"digest": "d3f5092d9221b5d5"
+	},
+	"balance-ring | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Records moved": 89,
+			"Spread (records)": 141,
+			"On time (%)": 100
+		},
+		"digest": "d3f5092d9221b5d5"
+	},
+	"balance-ring | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Records moved": 188,
+			"Spread (records)": 53,
+			"On time (%)": 100
+		},
+		"digest": "9e1b45f15f373a60"
+	},
+	"balance-ring | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Records moved": 188,
+			"Spread (records)": 53,
+			"On time (%)": 100
+		},
+		"digest": "9e1b45f15f373a60"
+	},
+	"live-move | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"On time (%)": 99.75352112676056,
+			"Wrong redirects": 0,
+			"Lost updates": 0,
+			"Verified before rush": 0,
+			"Records moved": 0,
+			"Spread (records)": 53,
+			"Lease ($/hr)": 56
+		},
+		"digest": "eb55fe20a8fb9061"
+	},
+	"live-move | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"On time (%)": 100,
+			"Wrong redirects": 0,
+			"Lost updates": 0,
+			"Verified before rush": 0,
+			"Records moved": 0,
+			"Spread (records)": 53,
+			"Lease ($/hr)": 56
+		},
+		"digest": "c8f68d8732ed2bea"
+	},
+	"live-growth | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"On time (%)": 97.85714285714286,
+			"Wrong redirects": 0,
+			"Lost updates": 0,
+			"Verified before rush": 0,
+			"Records moved": 0,
+			"Spread (records)": 2,
+			"Lease ($/hr)": 44
+		},
+		"digest": "7c87588ca28dd34c"
+	},
+	"live-growth | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"On time (%)": 92.67857142857143,
+			"Wrong redirects": 0,
+			"Lost updates": 0,
+			"Verified before rush": 0,
+			"Records moved": 0,
+			"Spread (records)": 2,
+			"Lease ($/hr)": 44
+		},
+		"digest": "2cd85f33e9a0647d"
+	},
+	"live-growth | - | solved | 7143": {
+		"passed": false,
+		"metrics": {
+			"On time (%)": 95.53571428571429,
+			"Wrong redirects": 0,
+			"Lost updates": 0,
+			"Verified before rush": 0,
+			"Records moved": 0,
+			"Spread (records)": 28,
+			"Lease ($/hr)": 44
+		},
+		"digest": "9f7e922ebb73e844"
+	},
+	"live-growth | - | solved | 4919": {
+		"passed": false,
+		"metrics": {
+			"On time (%)": 88.30357142857143,
+			"Wrong redirects": 0,
+			"Lost updates": 0,
+			"Verified before rush": 0,
+			"Records moved": 0,
+			"Spread (records)": 28,
+			"Lease ($/hr)": 44
+		},
+		"digest": "0477b096e5f10984"
+	},
 	"big-publisher | - | starter | 7143": {
 		"passed": false,
 		"metrics": {
 			"Timely redirects (%)": 77.5,
 			"Timely publishes (%)": 11,
 			"Timely creator pages (%)": 11.25,
-			"Storage lease ($/hr)": 18,
+			"Storage lease ($/hr)": 48,
 			"Peak shard queue": 115,
 			"Redis hits": 0,
 			"Stale redirects": 72,
 			"Stale creator pages": 0
 		},
-		"digest": "47e5ed48aa6b982e"
+		"digest": "71399438cbf0301b"
 	},
 	"big-publisher | - | starter | 4919": {
 		"passed": false,
@@ -1515,13 +1977,13 @@
 			"Timely redirects (%)": 77.5,
 			"Timely publishes (%)": 10,
 			"Timely creator pages (%)": 17.5,
-			"Storage lease ($/hr)": 18,
+			"Storage lease ($/hr)": 48,
 			"Peak shard queue": 104,
 			"Redis hits": 0,
 			"Stale redirects": 72,
 			"Stale creator pages": 0
 		},
-		"digest": "c7fb7b4521cf0e54"
+		"digest": "4fe82ef7bfb083b8"
 	},
 	"big-publisher | - | solved | 7143": {
 		"passed": true,
@@ -1529,13 +1991,13 @@
 			"Timely redirects (%)": 100,
 			"Timely publishes (%)": 100,
 			"Timely creator pages (%)": 100,
-			"Storage lease ($/hr)": 18,
+			"Storage lease ($/hr)": 48,
 			"Peak shard queue": 4,
 			"Redis hits": 0,
 			"Stale redirects": 0,
 			"Stale creator pages": 0
 		},
-		"digest": "2164ddfb0d209b01"
+		"digest": "ba971a7da9253bfb"
 	},
 	"big-publisher | - | solved | 4919": {
 		"passed": true,
@@ -1543,13 +2005,13 @@
 			"Timely redirects (%)": 100,
 			"Timely publishes (%)": 100,
 			"Timely creator pages (%)": 100,
-			"Storage lease ($/hr)": 18,
+			"Storage lease ($/hr)": 48,
 			"Peak shard queue": 4,
 			"Redis hits": 0,
 			"Stale redirects": 0,
 			"Stale creator pages": 0
 		},
-		"digest": "e350cf4911f8377e"
+		"digest": "1d8862fc388146ef"
 	},
 	"hot-link | - | starter | 7143": {
 		"passed": false,
@@ -1557,13 +2019,13 @@
 			"Timely redirects (%)": 5.56640625,
 			"Timely publishes (%)": 54.05742821473159,
 			"Timely creator pages (%)": 5,
-			"Storage lease ($/hr)": 18,
+			"Storage lease ($/hr)": 48,
 			"Peak shard queue": 2220,
 			"Redis hits": 0,
 			"Stale redirects": 35,
 			"Stale creator pages": 0
 		},
-		"digest": "61e287a791d60468"
+		"digest": "7e00bee5eb37679a"
 	},
 	"hot-link | - | starter | 4919": {
 		"passed": false,
@@ -1571,13 +2033,13 @@
 			"Timely redirects (%)": 5.76171875,
 			"Timely publishes (%)": 53.433208489388264,
 			"Timely creator pages (%)": 5,
-			"Storage lease ($/hr)": 18,
+			"Storage lease ($/hr)": 48,
 			"Peak shard queue": 2213,
 			"Redis hits": 0,
 			"Stale redirects": 35,
 			"Stale creator pages": 0
 		},
-		"digest": "1ad5fd045a09d28e"
+		"digest": "5347cb5ec75f7965"
 	},
 	"hot-link | - | solved | 7143": {
 		"passed": true,
@@ -1585,13 +2047,13 @@
 			"Timely redirects (%)": 98.125,
 			"Timely publishes (%)": 100,
 			"Timely creator pages (%)": 100,
-			"Storage lease ($/hr)": 23,
+			"Storage lease ($/hr)": 53,
 			"Peak shard queue": 10,
 			"Redis hits": 4705,
 			"Stale redirects": 96,
 			"Stale creator pages": 0
 		},
-		"digest": "5b06aad1cc72facf"
+		"digest": "c2d471b5cc6d609e"
 	},
 	"hot-link | - | solved | 4919": {
 		"passed": true,
@@ -1599,13 +2061,65 @@
 			"Timely redirects (%)": 98.4375,
 			"Timely publishes (%)": 100,
 			"Timely creator pages (%)": 100,
-			"Storage lease ($/hr)": 23,
+			"Storage lease ($/hr)": 53,
 			"Peak shard queue": 11,
 			"Redis hits": 4706,
 			"Stale redirects": 80,
 			"Stale creator pages": 0
 		},
-		"digest": "73b338d6424cb22f"
+		"digest": "38a16f61dfeab9dd"
+	},
+	"market-storage | - | starter | 7143": {
+		"passed": false,
+		"metrics": {
+			"Correct within 200 ms (%)": 2.7777777777777777,
+			"Active storage ($/hr)": 12,
+			"Largest partition (events)": 1,
+			"Events examined": 720,
+			"Partitions visited": 720,
+			"Largest request (ms)": 3600,
+			"Slowest completed reply (ms)": 3972
+		},
+		"digest": "78dc67952c48bd62"
+	},
+	"market-storage | - | starter | 4919": {
+		"passed": false,
+		"metrics": {
+			"Correct within 200 ms (%)": 2.7777777777777777,
+			"Active storage ($/hr)": 12,
+			"Largest partition (events)": 1,
+			"Events examined": 720,
+			"Partitions visited": 720,
+			"Largest request (ms)": 3600,
+			"Slowest completed reply (ms)": 3972
+		},
+		"digest": "78dc67952c48bd62"
+	},
+	"market-storage | - | solved | 7143": {
+		"passed": true,
+		"metrics": {
+			"Correct within 200 ms (%)": 100,
+			"Active storage ($/hr)": 32,
+			"Largest partition (events)": 90,
+			"Events examined": 10,
+			"Partitions visited": 1,
+			"Largest request (ms)": 32,
+			"Slowest completed reply (ms)": 52
+		},
+		"digest": "fbd37cfc4e96b35a"
+	},
+	"market-storage | - | solved | 4919": {
+		"passed": true,
+		"metrics": {
+			"Correct within 200 ms (%)": 100,
+			"Active storage ($/hr)": 32,
+			"Largest partition (events)": 90,
+			"Events examined": 10,
+			"Partitions visited": 1,
+			"Largest request (ms)": 32,
+			"Slowest completed reply (ms)": 52
+		},
+		"digest": "fbd37cfc4e96b35a"
 	},
 	"delivery-backlog | - | starter | 7143": {
 		"passed": false,

@@ -94,7 +94,7 @@ export interface FloorFrame {
 	scale?: number;
 	platforms?: readonly Deck[];
 	fibers?: Point[];
-	extension?: Point[];
+	guidePath?: readonly Point[];
 	draft?: Point[];
 	highlightCable?: FloorRoute;
 	marked?: readonly string[];
@@ -402,7 +402,7 @@ async function drawCanvasFloor(
 		const still = f.stillTraffic ?? reduced.matches;
 		// A host without its own clock shows its model's latest moment.
 		const playhead = f.clock?.playhead ?? f.traffic?.now ?? 0;
-		if (f === lastFrame && v === oldView && playhead === shownPlayhead && !links.moving && !motion.needsFrame(still, f.paused, f.animatePausedWarnings)) return;
+		if (!(f.guidePath || f.suggestion) && f === lastFrame && v === oldView && playhead === shownPlayhead && !links.moving && !motion.needsFrame(still, f.paused, f.animatePausedWarnings)) return;
 		lastFrame = f;
 		shownPlayhead = playhead;
 		// Below native zoom, sample the entire floor once at physical resolution.
@@ -498,7 +498,16 @@ async function drawCanvasFloor(
 			leads.imageSmoothingEnabled = false;
 			leads.setTransform(ratio, 0, 0, ratio, -v.left * ratio, -v.top * ratio);
 			if (f.art) f.art.mount(leads, f.nodes, f.routes);
-			else for (const lead of links.leads.values()) paintLead(leads, art.get(cableSheet)!, lead);
+			else for (const lead of links.leads.values()) {
+				const r = lead.route;
+				const core = raisedCable(r.pts);
+				paintLead(leads, art.get(cableSheet)!, lead);
+				if (lead.count === lead.parts.length && !r.down && !r.mismatch) {
+					leads.globalAlpha = 0.14;
+					pixelPath(leads, core.pts, '#b9fff4', 2);
+					leads.globalAlpha = 1;
+				}
+			}
 			oldRoutes = f.routes;
 		}
 		oldView = v;
@@ -539,6 +548,12 @@ async function drawCanvasFloor(
 		playback.paint({ routes: f.art ? f.routes : links.connected, nodes: f.nodes, traffic: f.traffic, playhead,
 			previous: Number.isNaN(drawnPlayhead) || playhead < drawnPlayhead ? f.clock?.previous ?? playhead : drawnPlayhead, scale, still, integrated: !!f.art, pulseDuration: f.art?.pulseDuration }, painter);
 		drawnPlayhead = playhead;
+		const emphasis = reduced.matches ? 1 : 0.72 + 0.28 * Math.cos(now * Math.PI / 650);
+		if (f.guidePath) {
+			ctx.globalAlpha = emphasis;
+			pixelPath(ctx, raisedCable(f.guidePath).mounts, '#ffcc83', streakWidth, 8);
+			ctx.globalAlpha = 1;
+		}
 		if (f.highlightCable) pixelPath(ctx, raisedCable(f.highlightCable.pts).pts, '#ffdc8c', 3);
 		if (f.draft) pixelPath(ctx, raisedCable(f.draft).mounts, f.destination ? '#b8dc9e' : '#ffdc8c', 4, 8);
 		if (!f.art) {
@@ -553,12 +568,12 @@ async function drawCanvasFloor(
 			if (n.instancePhase || n.copies?.length) virtualPad(n, n.instancePhase ?? n.copies![0]);
 			if (f.marked?.includes(n.id)) marker(n, n.id === f.destination, radius);
 		}
-		if (f.suggestion) marker(f.suggestion, false);
+		if (f.suggestion) { ctx.globalAlpha = emphasis; marker(f.suggestion, false); ctx.globalAlpha = 1; }
 		if (f.ghost) {
 			plate(f.ghost, f.ghost.radius);
 			marker(f.ghost, true, f.ghost.radius);
 		}
-		if (f.extension) pixelPath(ctx, f.extension, '#b3c49d', 2, 7);
+
 		motion.paint(now, paintChip);
 		if (!f.art) jacks(f, true);
 		f.yard?.draw(ctx, elapsedMs, still, links);

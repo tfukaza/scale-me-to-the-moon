@@ -110,6 +110,7 @@
 			undo?: () => void;
 			monitor?: () => void;
 			result?: (button: HTMLButtonElement) => void;
+			actionLabel?: string;
 			requestMeasure?: (button: HTMLButtonElement) => void;
 		};
 		paletteOpen?: boolean;
@@ -477,11 +478,11 @@
 	<div class="measure-station" role="group" aria-label="Measurement controls">
 		<GameButton aria-haspopup="dialog" data-teach="result" disabled={!factoryDock?.result}
 			onclick={event => factoryDock?.result?.(event.currentTarget)}>Result</GameButton>
-		<GameButton variant="primary" class="forecast-action" data-teach="run-forecast" aria-label="Measure"
+		<GameButton variant="primary" class="forecast-action" data-teach="run-forecast" aria-label={factoryDock?.actionLabel ?? "Measure"}
 			aria-describedby={measureHint ? measureHintId : undefined}
 			disabled={!mounted || !measure || measureDisabled}
 			onclick={event => (factoryDock?.requestMeasure ?? measureDesign)(event.currentTarget)}>
-			<PixelIcon name="FastForward" size={17} /> Measure
+			<PixelIcon name="FastForward" size={17} /> {factoryDock?.actionLabel ?? "Measure"}
 		</GameButton>
 		{#if measureHint}<span id={measureHintId} hidden>{measureHint}</span>{/if}
 	</div>

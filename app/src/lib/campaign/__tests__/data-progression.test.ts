@@ -1,3 +1,4 @@
+import { playLive } from './play-live';
 import { describe, expect, it } from 'vitest';
 import { chapters } from '../chapters';
 import { designFor } from '../data-designs';
@@ -13,9 +14,10 @@ import { recaps } from '../recaps';
 describe('database progression', () => {
 	for (const chapter of chapters.filter(c => designFor.has(c.workloads[0]))) {
 		it(chapter.title + ' can be completed in sequence with available controls', () => {
-			const board = starterInstallation(chapter, chapter.workloads[0]);
+			let board = starterInstallation(chapter, chapter.workloads[0]);
 			expect(recaps[chapter.id]?.length).toBeGreaterThan(0);
 			for (const id of chapter.workloads) {
+				if (chapter.separateBoards) board = starterInstallation(chapter,id);
 				const script = chapter.type === 'Tutorial' ? guidedScripts[id] : campaignScripts[id];
 				expect(script?.opening.length, id).toBeGreaterThan(1);
 				const goal = () => installedMission(id, board);
@@ -39,7 +41,7 @@ describe('database progression', () => {
 				for (const event of run.planned ?? [])
 					expect(event.at, id).toBeLessThan(run.duration / 1000);
 				for (const seed of [7143, 4919]) {
-					const result = measure(goal(), {}, seed);
+					const result = goal().mode === "live" ? playLive(id,board,seed) : measure(goal(), {}, seed);
 					expect(result.passed, id + JSON.stringify(result.metrics)).toBe(true);
 					expect(result.evidence?.length, id).toBeGreaterThan(0);
 				}

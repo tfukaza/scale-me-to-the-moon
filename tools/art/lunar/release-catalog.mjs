@@ -46,7 +46,7 @@ export const stacks = [
 	'mysql',
 	'celery',
 	'envoy',
-	'blender',
+	'blender', 'neo4j',
 ];
 export const { aliases } = familiesData;
 export const families = {
@@ -90,7 +90,7 @@ export const families = {
 		'ffmpeg',
 		'dynamodb',
 		'mysql',
-		'blender',
+		'blender', 'neo4j',
 		'vault',
 		'virtual-db',
 	],

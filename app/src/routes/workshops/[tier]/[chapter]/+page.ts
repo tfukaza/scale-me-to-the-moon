@@ -14,6 +14,7 @@ export const load: PageLoad = ({ params, url }) => {
 	if (!chapter || chapter.tier !== tier) error(404, 'Unknown scenario');
 	const old = url.searchParams.get('workload') ?? chapter.workloads[0];
 	if (
+		(chapter.id === 'short-links' && old === 'split-links') ||
 		(chapter.id === 'dispatch' && old === 'keyed-order') ||
 		(chapter.id === 'worker-recovery' && ['worker-ack', 'dead-letters'].includes(old)) ||
 		(chapter.id === 'auction-night' && old === 'auction-night-check')

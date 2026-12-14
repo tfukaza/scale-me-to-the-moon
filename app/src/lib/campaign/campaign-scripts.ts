@@ -1,4 +1,6 @@
+import { campaigns as storageScripts } from './storage-scripts';
 import { campaigns as replicasScripts } from './replicas-scripts';
+import { campaigns as growthScripts } from './growth-scripts';
 import { campaigns as linksScripts } from './links-scripts';
 import { campaigns as feedsScripts } from './feeds-scripts';
 import { auctionCampaigns } from './auction-campaign';
@@ -19,17 +21,9 @@ const opening: StoryPage[] = [
 	},
 	{
 		title: 'A faster checkout',
-		paragraphs: [
-			'In the first version, checkout saved Maya’s points directly in the database. Simple, but she had to wait for that extra write before she could leave.',
-			'Now checkout queues the job and Maya can leave while her points are added in the background. This is [[asynchronous processing]]. How will the team know her points made it?',
-		],
-		action: 'Next',
-	},
-	{
-		title: 'Follow Maya’s order',
 		path: ['RabbitMQ', 'Celery', 'PostgreSQL'],
 		paragraphs: [
-			'RabbitMQ holds the job in a queue. One of two Celery workers takes it and adds the points to Maya’s balance in PostgreSQL.',
+			'Maya used to wait at checkout while the shop updated her balance. Now checkout queues a job in RabbitMQ and lets her leave. One of two Celery workers adds the points in PostgreSQL.',
 			'A [[commit]] makes the database change permanent. An [[acknowledgement]] is a separate message from the worker telling RabbitMQ it can remove the job.',
 		],
 		action: 'Next',
@@ -61,14 +55,7 @@ const comparison: StoryPage[] = [
 	{
 		title: 'When can the queue let go?',
 		paragraphs: [
-			'One worker crashes before it saves any points. If the queue already removed that job, nobody will pick it up again.',
-			'Check [[Settled writes]] in the result. On the original board, only five of the six valid jobs settle.',
-		],
-		action: 'Next',
-	},
-	{
-		title: 'Two ways to acknowledge a job',
-		paragraphs: [
+			'On the original board, only five of six valid jobs settle. What happens to the order that loses its worker before the save?',
 			'[[On handoff]] lets the queue forget a job immediately. That avoids repeat deliveries, but a worker can lose the job before saving it.',
 			'[[After commit]] keeps the job until the worker confirms the save. The queue can retry missing work. What if the save succeeds and the acknowledgement gets lost?',
 		],
@@ -90,14 +77,14 @@ const independent: StoryPage[] = [
 		example: {
 			headers: ['Example', 'First delivery', 'After retry'],
 			rows: [['Add every time', '10 points', '20 points'], ['Recognize order 2', '10 points', '10 points']],
-			decision: 'In the second row, Maya gets 10 points even after a retry. The write is [[idempotent]] because repeating it has the same effect as doing it once. This property is called [[idempotency]].',
+			decision: 'The second row demonstrates [[idempotency]]. A write is [[idempotent]] when repeating it has the same effect as doing it once.',
 		},
 		paragraphs: ['The order ID can serve as an [[idempotency key]]. Saving it alongside the balance change takes space, but lets any worker recognize a retry. A new order gets a new key, so Maya can earn points again.'],
 		action: 'Next',
 	},
 	{
 		title: 'What would the second worker find?',
-		paragraphs: ['A [[receipt]] is a record of the credit in PostgreSQL. Here the order ID is unique because each purchase earns points once.'],
+		paragraphs: ['The worker stores the key in a PostgreSQL [[receipt]], a record of the credit. A unique constraint prevents two workers from creating a receipt for the same order.'],
 		code: {
 			caption: 'Example transaction · pseudocode',
 			text: 'begin transaction\n  if new receipt(order_id=2)\n    add 10 points to Maya\ncommit',
@@ -122,15 +109,14 @@ export interface CampaignScript extends GuidedScript {
 }
 
 export const campaignScripts: Partial<Record<string, CampaignScript>> = {
-	...replicasScripts, ...linksScripts, ...feedsScripts,
+	...replicasScripts, ...linksScripts, ...growthScripts, ...feedsScripts, ...storageScripts,
 	...gradCampaigns,
 	...auctionCampaigns,
 	...indexCampaigns,
 	...uploadCampaigns,
 	'idempotent-writes': {
 		opening,
-		lesson: [...opening.map(page => ({ ...page, action: 'Next' })), comparison[0],
-			{ ...comparison[1], action: 'Next' }, ...independent],
+		lesson: [...opening.map(page => ({ ...page, action: 'Next' })), { ...comparison[0], action: 'Next' }, ...independent],
 		handoff: independent,
 		finding: ({ metrics, measured }) => {
 			if (metrics['Duplicate writes'] > 0)

@@ -2,7 +2,7 @@ import { chapterHref, chapterLocation, currentGoal, type Chapter } from './chapt
 import { read, write, remove } from './progress';
 import { tierAvailable } from './availability';
 
-export const chapterKey = (chapter: Chapter) => 'chapter:v1:' + chapter.id;
+export const chapterKey = (chapter: Chapter) => (chapter.id === 'short-links' ? 'chapter:v3:' : 'chapter:v1:') + chapter.id;
 const replayKey = (chapter: Chapter) => chapterKey(chapter) + ':replay';
 
 // Each replay reuses the same storage slots. A generation separates fresh state
@@ -63,7 +63,7 @@ export function continueChapter(chapter: Chapter, fallback = chapter.workloads[0
 	return chapterHref(chapter, workload);
 }
 export const workloadPassKey = (id: string) =>
-	(id === 'keyed-order' ? 'workload:v2:' : id === 'edge-ticket' || id === 'edge-cdn' ? 'workload:v3:' : 'workload:v1:') + id + ':passed';
+	(['split-links','big-publisher','hot-link'].includes(id) ? 'workload:v4:' : id === 'keyed-order' ? 'workload:v2:' : id === 'edge-ticket' || ['edge-cdn', 'follow-link', 'creator-links', 'split-links'].includes(id) ? 'workload:v3:' : 'workload:v1:') + id + ':passed';
 export function passedWorkload(id: string) {
 	return read(workloadPassKey(id)) === '1' || read('workload:v1:' + id + ':passed') === '1';
 }

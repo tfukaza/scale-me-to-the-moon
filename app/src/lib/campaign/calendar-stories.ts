@@ -23,11 +23,11 @@ const lessons: Record<string, PlanLesson> = {
 				'Here a new node takes six hours to boot. Then the app takes another hour to start. A [[Schedule]] lets you pay for machines early. How much of the rush can you save?'),
 		],
 		experiment: [
-			'Measure the starting plan. Move the day slider to day 4. Compare Pending Pods and the percentage of demand left unmet.',
-			'Open Schedule. Set Extra cloud nodes to 4 and Lead time to 6 hours. Measure again. The machines can be ready at opening. When do the apps start?',
+			'Measure, then inspect day 4. Compare Pending Pods with unmet demand.',
+			'Open Schedule. Set Extra cloud nodes to 4 and Lead time to 6 hours. Measure again. When do the apps start?',
 			'For a full opening, try Fixed in Cloud pool. It follows your planned node count, so a higher Pod minimum won’t rent machines all week. Set Minimum Pods to 12 in Deployment and Lead time to 7 hours. Compare the bill and unmet demand.',
 		],
-		success: 'Enough fans got a map in time. Check day 4 for any unmet demand. A ready node can still be waiting for the app to start.',
+		success: 'Check day 4. Did you cover the opening minute or make up for a slow start later in the week?',
 	},
 	'second-rush-season-1': {
 		pages: [
@@ -36,11 +36,11 @@ const lessons: Record<string, PlanLesson> = {
 				'The deal returns on day 8. With just one quiet day between offers, should you send the extra machines back?'),
 			page('A day between deals',
 				'The [[idle delay]] is how long to keep an unneeded machine before releasing it. Keep it and pay through the lull, or release it and risk another six-hour startup.',
-				'Check the number of starts and the unmet demand on both opening days. Keeping a machine for the second rush can’t help the first one.'),
+				'What would still delay orders on day 4, even if you kept every machine through the lull?'),
 		],
 		experiment: [
 			'Measure with the starting 24-hour Idle delay. In Cloud pool, try 0 hours and measure again. Compare starts, cost and unmet demand on day 8.',
-			'Now inspect day 4. Which part of the plan could get the first orders moving sooner? Choose your own schedule and release policy.',
+			'Choose when to bring machines online for day 4 and how long to keep them.',
 		],
 		success: 'Both offers fit the same budget. Compare starts with the previous plan to see what you paid to avoid waiting again.',
 	},
@@ -57,12 +57,12 @@ const lessons: Record<string, PlanLesson> = {
 			'Measure the month. Inspect the daily bill on day 11, when the artists are back to ordinary work.',
 			'Under Cloud pool, change Idle delay from 24 hours to 0. Measure again. Did releasing machines sooner change how many frames you could serve?',
 		],
-		success: 'The trailer fit the monthly budget. The studio needed extra machines for five days. Once the work ended, another day of rent bought little protection.',
+		success: 'Once the trailer was finished, another day of rent bought little protection. What would change if the studio had a deadline every week?',
 	},
 	'buy-or-rent-season-2': {
 		pages: [
 			page('A whole series',
-				'You plan rendering at Paper Kite Studio. The trailer needed a few days of extra machines. Now a second customer wants episodes every week.',
+				'The trailer brought Paper Kite Studio a second customer. They want a new episode every week.',
 				'The studio needs four machines in total every day for 90 days, starting today. This time there’s no quiet stretch to save money by returning rentals.'),
 			page('Buy machines or promise to rent?',
 				'Buying spreads the upfront cost over many busy days. You still need rentals for the first 14 days while small servers ship.',
@@ -90,7 +90,7 @@ const lessons: Record<string, PlanLesson> = {
 				'You run the service employees use to download payslips. Three small machines handle everyday visits. For the last five days of each 30-day cycle, the same fleet also prepares the next payslips.',
 				'That takes the total to eight machines. Finance wants a cheaper quarter without leaving employees waiting.'),
 			{
-				...page('Which hours qualify?', 'A contract discounts a fixed amount of standard rental use each hour. Extra use costs the regular rate. Unused coverage expires that hour.'),
+				...page('Which hours qualify?', 'A contract discounts a fixed amount of standard rental use each hour. Extra use costs the regular rate.'),
 				code: {
 					caption: 'Example · one quiet hour',
 					text: 'covered = 5\nrented  = 3\nunused  = 2',
@@ -117,7 +117,7 @@ export function calendarStory(chapter: CalendarChapter, index: number) {
 			title: 'Your plan for ' + plan.days + ' days',
 			paragraphs: [
 				'Serve at least ' + plan.service + '% of demand for at most ' + plan.budget + ' credits. No single shortage can last more than 12 hours.',
-				'Select [[Measure]] to test the whole plan from day 1. Use the day slider below the result to inspect a particular day.',
+				'After measuring, use the day slider below the result to inspect a particular day.',
 			],
 			action: campaign ? 'Try an experiment' : 'Open planner',
 		}],

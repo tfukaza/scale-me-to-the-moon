@@ -25,12 +25,12 @@ it('compares both ways to handle a hot creator, then replays a hot key on each d
 		for (let ms = step; ms <= duration; ms += step) model.advanceTo(ms);
 		return model.metrics();
 	};
-	db.settings.diskPlan = 'Expanded';
-	expect(trial('big-publisher')).toMatchObject({ 'Storage lease ($/hr)': 26, 'Timely publishes (%)': 100 });
+	app.settings.diskPlan = 'Expanded';
+	expect(trial('big-publisher')).toMatchObject({ 'Storage lease ($/hr)': 56, 'Timely publishes (%)': 100 });
 	expect(trial('hot-link')['Timely redirects (%)']).toBeLessThan(95);
-	db.settings.diskPlan = 'Standard';
-	db.settings.buckets = '4';
-	expect(trial('big-publisher')).toMatchObject({ 'Storage lease ($/hr)': 18, 'Timely publishes (%)': 100 });
+	app.settings.diskPlan = 'Standard';
+	app.settings.buckets = '4';
+	expect(trial('big-publisher')).toMatchObject({ 'Storage lease ($/hr)': 48, 'Timely publishes (%)': 100 });
 	expect(trial('hot-link')['Timely redirects (%)']).toBeLessThan(95);
 	app.settings.linkCache = 'Redis first';
 	expect(trial('hot-link')['Stale redirects']).toBeGreaterThan(300);
@@ -47,4 +47,18 @@ it('leaves the bottleneck unsolved after the optional Redis experiment', () => {
 	const { model, duration } = plan('big-publisher', board, 7143);
 	model.advanceTo(duration);
 	expect(model.metrics()['Timely publishes (%)']).toBeLessThan(95);
+});
+
+it('charges for every installed server but routes only to wired shards', () => {
+	const board = starter('split-links');
+	solve('split-links',board);
+	for (const count of [4,3,2,1]) {
+		const {model,duration}=plan('split-links',board,7143);
+		model.advanceTo(duration);
+		const rows=model.evidence!()[0].rows;
+		expect(rows).toHaveLength(count);
+		expect(rows.every(row=>Number(row[1])>0 && Number(row[3])>0)).toBe(true);
+		expect(model.metrics()['Storage lease ($/hr)']).toBe(48);
+		board.links.pop();
+	}
 });

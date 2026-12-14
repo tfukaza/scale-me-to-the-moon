@@ -45,8 +45,8 @@ export const labLessons: Readonly<Record<string, Lesson>> = {
 
 export const labHandoffs: Readonly<Record<string, LessonHandoff>> = {
 	'three-tier-blog': { tool: 'db', field: recipeControl('blog-schema-design','index') },
-	'blog-schema-design': { tool: 'app', field: 'schemaStore' },
-	'blog-author-rename': { tool: 'app', field: 'schemaStore' },
+	'blog-schema-design': { tool: 'db', field: recipeControl('blog-schema-design','layout') },
+	'blog-author-rename': { tool: 'db', field: recipeControl('blog-schema-design','layout') },
 	'firewall-rules': { tool: 'gateway', field: recipeControl('firewall-rules', 'filter') },
 	'market-day-policy': { tool: 'app', field: 'write' },
 	'edge-opening': { tool: 'cdn', field: recipeControl('edge-opening', 'assets') },

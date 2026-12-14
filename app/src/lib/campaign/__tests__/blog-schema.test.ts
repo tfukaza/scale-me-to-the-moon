@@ -35,7 +35,7 @@ describe('blog schema chapters', () => {
 		expect(result).toMatchObject({ passed: true, metrics: {
 			'Published posts verified': 1, 'Index writes on publish': 1,
 			'Post pages offered': 49, 'Post pages correct and on time (%)': 100,
-			'Post pages records examined per reply': layout === embedded ? 1 : 2,
+			'Post pages records examined per reply': layout === embedded || layout === blogLayouts[3] ? 1 : 2,
 			'Author pages offered': 16, 'Author pages correct and on time (%)': 100,
 			'Author pages records examined per reply': 5,
 		} });
@@ -72,6 +72,7 @@ describe('blog schema chapters', () => {
 		const join = run('blog-schema-design', { ...design, layout: tables });
 		const reference = run('blog-schema-design', { ...design, layout: references });
 		const copied = run('blog-schema-design', { ...design, layout: embedded });
+		expect(run('blog-schema-design',{...design, layout:blogLayouts[3]}).metrics).toEqual(copied.metrics);
 		expect(join.passed).toBe(false);
 		expect(join.metrics).toEqual(reference.metrics);
 		expect(copied).toMatchObject({ passed: true, metrics: {

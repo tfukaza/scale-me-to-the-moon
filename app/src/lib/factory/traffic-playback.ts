@@ -84,11 +84,11 @@ export const dotsPerCable = 6;
 /** Past this many packets in flight per dot drawn, single packets are no longer drawn: the glow carries the flow. */
 const thinnestStride = 8;
 /** The glow follows the crossing rate over this much real time, in ms, so it rises and falls without flashing. */
-const glowWindowMs = 130;
+const glowWindowMs = 350;
 /** Crossings per real second at which a cable starts to glow, and at which the glow is fully lit. */
-const glowFrom = 15, glowFull = 120;
+const glowFull = 120;
 /** A fully lit glow is still dim: a bright, flashing cable is hard on the eyes. */
-export const glowAlpha = 0.35;
+export const glowAlpha = 0.48;
 /** A rejected packet flashes red for at least this long, in simulated ms. */
 const rejectFlashMs = 24;
 /** Dots shown beside one machine before the rest are counted. */
@@ -112,6 +112,7 @@ export class TrafficPlayback {
 	private nodes = new Map<string, PlaybackNode>();
 	private nodeList?: readonly PlaybackNode[];
 	private readonly points = Array.from({ length: 64 }, () => ({ x: 0, y: 0 }));
+	private readonly freshness = new Map<string, number>();
 	private readonly crossed = new Map<string, number>();
 	private readonly crossedBack = new Map<string, number>();
 	private readonly flying = new Map<string, number>();
@@ -199,7 +200,8 @@ export class TrafficPlayback {
 
 	/** The legs of the floor and of every floor mounted on it. */
 	private paintLegs(view: TrafficView, now: number, scale: number, painter: TrafficPainter, duration?: number) {
-		const stretch = duration ?? minCrossMs * this.rate, window = glowWindowMs * this.rate;
+		const stretch = duration ?? minCrossMs * this.rate, window = glowWindowMs * (this.rate || 1);
+		this.freshness.clear();
 		this.crossed.clear();
 		this.crossedBack.clear();
 		this.flying.clear();
@@ -221,7 +223,11 @@ export class TrafficPlayback {
 		for (const leg of legs) {
 			if (leg.t0 > now || !this.open(leg.cable)) continue;
 			if (now < leg.t0 + Math.max(leg.t1 - leg.t0, stretch)) bump(leg.reply ? flyingBack : flying, leg.cable);
-			if (leg.t1 <= now && leg.t1 > now - window) bump(leg.reply ? back : crossed, leg.cable);
+			if (leg.t1 > now - window) {
+				bump(leg.reply ? back : crossed, leg.cable);
+				const strength = Math.min(1, (1 - (now - leg.t1) / window) * 1.4);
+				if (strength > (this.freshness.get(leg.cable) ?? 0)) this.freshness.set(leg.cable, strength);
+			}
 		}
 	}
 
@@ -267,7 +273,7 @@ export class TrafficPlayback {
 	private glow(counts: Map<string, number>, reply: boolean, scale: number, painter: TrafficPainter) {
 		for (const [cable, count] of counts) {
 			const perSecond = count * 1000 / glowWindowMs;
-			const alpha = glowAlpha * Math.min(1, (perSecond - glowFrom) / (glowFull - glowFrom));
+			const alpha = (0.23 + (glowAlpha - 0.23) * Math.min(1, perSecond / glowFull)) * (this.freshness.get(cable) ?? 0);
 			if (alpha < 0.02) continue;
 			const route = this.routes.get(cable)!;
 			if (painter.flash) {

@@ -91,7 +91,7 @@ const opening: StoryPage[] = [
 			],
 		},
 		paragraphs: [
-			'Try freeing either worker. Lina’s job waits in RabbitMQ until it’s her turn. Just one worker takes it. The other can print a different label.',
+			'Switch between A free and B free. Either worker can print Lina’s label, but only one receives her job.',
 		],
 		action: 'Next',
 	},
@@ -121,7 +121,7 @@ const opening: StoryPage[] = [
 const rehearsal: StoryPage = {
 	title: 'Measure the morning rush',
 	paragraphs: [
-		'Eight routine jobs arrive at opening. Starting at 1 second, two urgent jobs arrive every second for five seconds.',
+		'Starting at 1 s, two urgent parcels arrive every second for five seconds.',
 		'Watch the waiting count at [[RabbitMQ]]. When both workers are busy, which parcels miss their truck under FIFO?',
 	],
 	action: backToBoard,
@@ -139,7 +139,7 @@ const stuckInLine: StoryPage[] = [
 	{
 		title: 'Who gets the next free worker?',
 		paragraphs: [
-			'The depot’s [[scheduling policy]] decides which waiting job goes next. You’ll edit the depot’s rules on the RabbitMQ panel. These are application choices, not built-in RabbitMQ settings.',
+			'You can change the depot’s [[scheduling policy]] on the RabbitMQ panel. The depot implements these rules in its application.',
 			'[[Strict priority]] always picks the preferred group first. [[Weighted 2:1]] gives that group two turns, then the other group one, while both have jobs waiting.',
 		],
 		action: 'Next',
@@ -166,7 +166,7 @@ const starved: StoryPage[] = [
 	{
 		title: 'Save a turn for routine parcels',
 		paragraphs: [
-			'Try [[Weighted 2:1]]. While both groups are waiting, the next three jobs are urgent, urgent, routine. If only one group has work, it gets every turn.',
+			'With [[Weighted 2:1]] and urgent first, a routine parcel gets the third turn. If one group runs out of jobs, the other gets every turn.',
 			'Some urgent parcels will wait longer. Check whether the depot can afford that delay and still fill both trucks.',
 		],
 		action: 'Share the workers',
@@ -214,17 +214,16 @@ export const dispatchScripts: Readonly<Record<string, GuidedScript>> = {
 			{
 				id: 'look',
 				title: 'Look around',
-				detail: 'Drag to pan and scroll to zoom. Find [[RabbitMQ]], where jobs wait, and the two [[Celery]] workers that print labels.',
+				detail: 'Drag to pan and scroll to zoom. Find the two cables leaving [[RabbitMQ]].',
 				done: context => context.looked,
 				cue: { kind: 'look' },
 			},
 			{
 				id: 'rehearse',
 				title: 'Measure the morning rush',
-				detail: 'Select Measure to replay the morning against the depot as it is.',
+				detail: 'Select [[Measure]]. From 1 s, two urgent parcels arrive each second for five seconds. Watch the RabbitMQ queue. Who misses their truck?',
 				done: measured('Urgent scans within 2 s'),
 				cue: { kind: 'measure' },
-				intro: [rehearsal],
 			},
 			{
 				id: 'priority',

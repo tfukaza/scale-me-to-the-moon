@@ -174,8 +174,8 @@ export function render(name, tier, phase, study = false, stepIndex) {
  for(let j=0;j<5;j++)for(let k=stages[j];k<stages[j+1];k++)scene.children[k].userData.stage=j;
 		const up = new T.Vector3(0, 1, 0);
 		for (let i = turntable; i < scene.children.length; i++) {
-			scene.children[i].position.applyAxisAngle(up, bearing);
-			scene.children[i].rotateOnWorldAxis(up, bearing);
+			scene.children[i].position.applyAxisAngle(up, bearing(phase));
+			scene.children[i].rotateOnWorldAxis(up, bearing(phase));
 		}
 	} else if (name.startsWith('tile')) {
 		box(0, 0, -1, 34, 34, 1, steel);

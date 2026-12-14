@@ -29,15 +29,15 @@ export const uploadCampaigns = {
 		finding: (c) => c.metrics['Unknown job IDs']
 			? 'An artist asked about an ID the service could not yet find. When does the service record the job?'
 			: 'Compare the 500 ms deadline with the time spent waiting for a preview. Which part of that wait does the artist need?',
-		success: 'The artists could check their entries while the workers were still making previews. Acknowledging acceptance let the two tasks proceed independently.',
+		success: 'The queue had accepted each preview job when its ID went out. Artists could track their entries while workers made previews.',
 	}),
 	'upload-status': campaign({
 		title: 'Four judges open their dashboards',
-		scene: 'Frame Festival has six entries on screen. Each of four judges wants to see every new preview as soon as it’s ready. While they wait, Mika and Sol try to upload two more entries.',
+		scene: 'Frame Festival has six entries on screen. While four judges watch for new previews, Mika and Sol try to upload two more entries.',
 		path: 'Each dashboard repeatedly asks Node.js whether a job is done. That’s [[polling]]. Status checks and uploads share the same service, or [[API]]. This round needs a shared jobs table so the API can see the worker’s updates.',
 		dataExample: {
 			title: 'Where does a judge look?',
-			paragraphs: ['The festival uses PostgreSQL for shared records. The job ID identifies one row through every stage of the work.'],
+			paragraphs: ['Each job keeps the same PostgreSQL row from upload to completion.'],
 			code: {
 				caption: 'Example row in jobs',
 				text: 'job_id = 1\nfile   = Ada.png\nstatus = Running',
@@ -59,7 +59,7 @@ export const uploadCampaigns = {
 	'async-receipt': campaign({
 		title: 'The festival opens its video category',
 		scene: 'Three Frame Festival artists send videos at once. A fourth loses the connection partway through Retake.mov. Their upload app always starts over, so any pieces left behind will go unused.',
-		path: 'Judges still follow preview jobs. Now Node.js also has just 8 MiB of temporary memory for incoming file data. Even the smallest complete video is 12 MiB. A [[MiB]] is a unit of data size.',
+		path: 'Judges still follow preview jobs. Now Node.js also has just 8 MiB of temporary memory for incoming file data. Even the smallest complete video is 12 MiB. One [[MiB]] is 1,048,576 bytes.',
 		promise: 'Acknowledge the three complete videos within 500 ms of the final byte. Keep their IDs valid, finish by 6 s and show completion within 600 ms. Stay within 8 MiB. Leave no partial data or accepted job for Retake.mov.',
 		compare: [
 			'[[Buffer entire request]] keeps the file in memory until it arrives. [[Stream to storage]] writes 2 MiB pieces as they come in. It frees memory sooner but creates more storage writes.',

@@ -860,12 +860,18 @@
 		"MongoDB references · Index newest posts by author · Browse": "pass eb935c562f0e272e",
 		"MongoDB references · Index newest posts by author · Read surge": "fail 4385c08ef9228f54",
 		"MongoDB references · Index newest posts by author · Small blog import": "fail 1cf092dab5b6e805",
-		"MongoDB embedded author · No author index · Browse": "fail 3545305108fdec15",
-		"MongoDB embedded author · No author index · Read surge": "fail 2ce6665df35ee5ec",
-		"MongoDB embedded author · No author index · Small blog import": "pass 7271072e2f2f4d35",
-		"MongoDB embedded author · Index newest posts by author · Browse": "pass ca1a9e96c99cc303",
-		"MongoDB embedded author · Index newest posts by author · Read surge": "pass 7fc5cc3c8b6daf1c",
-		"MongoDB embedded author · Index newest posts by author · Small blog import": "fail 9cb71b9091c1a0a7"
+		"MongoDB embedded author · No author index · Browse": "fail 1edb481891e618ab",
+		"MongoDB embedded author · No author index · Read surge": "fail 27c8c7311544fb6a",
+		"MongoDB embedded author · No author index · Small blog import": "pass d9f0af3bbe112efe",
+		"MongoDB embedded author · Index newest posts by author · Browse": "pass 2e2d6ca5720ffd02",
+		"MongoDB embedded author · Index newest posts by author · Read surge": "pass 5e24c9079c87e297",
+		"MongoDB embedded author · Index newest posts by author · Small blog import": "fail 6ad513c765fa9179",
+		"Copy author name · No author index · Browse": "fail 73d1ce3d67e562b7",
+		"Copy author name · No author index · Read surge": "fail c456c1023d747739",
+		"Copy author name · No author index · Small blog import": "pass fea553a449594311",
+		"Copy author name · Index newest posts by author · Browse": "pass 0333a68766bf7333",
+		"Copy author name · Index newest posts by author · Read surge": "pass eb82ad5150053776",
+		"Copy author name · Index newest posts by author · Small blog import": "fail 23af6d11e4e230bb"
 	},
 	"blog-author-rename": {
 		"PostgreSQL tables · No author index · Update copies in background": "fail 1894b2e14bd626b3",
@@ -876,10 +882,14 @@
 		"MongoDB references · No author index · Wait for copies": "fail 9c864f2099390c06",
 		"MongoDB references · Index newest posts by author · Update copies in background": "pass 1d5d4709395ccea4",
 		"MongoDB references · Index newest posts by author · Wait for copies": "pass 1d5d4709395ccea4",
-		"MongoDB embedded author · No author index · Update copies in background": "fail 5fd7069c53ef62b1",
-		"MongoDB embedded author · No author index · Wait for copies": "fail afdb70f99fec8f7d",
-		"MongoDB embedded author · Index newest posts by author · Update copies in background": "fail 2ccb741d2b26a480",
-		"MongoDB embedded author · Index newest posts by author · Wait for copies": "fail 8d7b614ffb6895be"
+		"MongoDB embedded author · No author index · Update copies in background": "fail e049c704579c143b",
+		"MongoDB embedded author · No author index · Wait for copies": "fail efa2c51fef130a90",
+		"MongoDB embedded author · Index newest posts by author · Update copies in background": "fail f30a33752468dfcc",
+		"MongoDB embedded author · Index newest posts by author · Wait for copies": "fail 77a45feed96d5e67",
+		"Copy author name · No author index · Update copies in background": "fail 03956f097fdb4dff",
+		"Copy author name · No author index · Wait for copies": "fail 41a81ab86c0046a2",
+		"Copy author name · Index newest posts by author · Update copies in background": "fail 8cf4ff97870cf5bd",
+		"Copy author name · Index newest posts by author · Wait for copies": "fail bb9c33a086cdfcf3"
 	},
 	"service-growth": {
 		"Private installation · Launch together": "fail 23206cf2af11c909",

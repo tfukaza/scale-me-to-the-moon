@@ -111,8 +111,8 @@ export const seasons = [
 		'live-sports',
 		'Build a live sports platform',
 		'Northstar Sports expects a final on day 12. Overtime and a replay may extend the audience surge.',
-		'The platform has two application slots per host equivalent. A schedule buys lead time. Leave enough room for overtime.',
-		'Compare the same schedule against both audience forecasts. Inspect the first day with missing capacity.',
+		'The two forecasts agree on kickoff. They differ on when you can safely release the extra machines.',
+		'Measure once. Switch from Expected to Overtime and check how many hosts are ready when the original schedule ends on day 15.',
 		[
 			plan(30, 1500, 99, 12, 3, expected([1, 4], [12, 16], [15, 4]), {
 				name: 'Overtime',
@@ -130,8 +130,8 @@ export const seasons = [
 		'render-platform',
 		'Build a rendering platform',
 		'Kite Cloud serves two studios. One customer doubles its compute order halfway through the season.',
-		'Large machines fit three host equivalents. Consider delivery time and unused capacity when choosing the mix.',
-		'Compare small and large nodes. Check how much capacity you rent while the hardware ships.',
+		'If you buy hardware, one machine goes offline for days 50–52. A failed large machine takes three equivalents out of service.',
+		'Compare small and large purchases. Check the rental bill during delivery and the shortage after the failure.',
 		[{ ...plan(90, 4700, 99, 46, 20, expected([1, 6], [46, 12], [66, 6])), failure: 50 }],
 	),
 	entry(
@@ -139,7 +139,7 @@ export const seasons = [
 		'capacity-plan',
 		'The capacity plan',
 		'You have six months to serve a growing company. Finance cuts the budget after the first forecast. Then sales changes the outlook.',
-		'One plan must survive every listed forecast. The board grades the lowest coverage and the mean bill. Supplier delays and hardware failures can upset the plan.',
+		'Hardware deliveries due on days 110–124 arrive on day 125. If you own machines, one goes offline on days 130–132.',
 		'Compare an elastic fleet with a committed baseline. Look at unused coverage and the longest shortage before signing a longer contract.',
 		[{ ...staff(15000), service: 99.8 }, staff(8500), staff(8900, forecastSet)],
 	),
@@ -148,7 +148,7 @@ export const seasons = [
 		'cloud-migration',
 		'The cloud migration',
 		'Atlas Archive needs a year of hosting while moving its customers in two waves. A supply delay and a server outage threaten the cutover.',
-		'Each cloud equivalent serving data over the private link costs another 2 cr per day. Hardware keeps costing money when demand falls. Cloud contracts also survive the end of the measurement.',
+		'Every cloud equivalent serving data over the private link adds 2 cr per day. Owned machines keep costing money after customers move away.',
 		'Compare an owned baseline with a fully leased year. Inspect the final renewal obligation.',
 		[
 			{

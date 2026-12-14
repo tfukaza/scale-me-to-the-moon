@@ -9,7 +9,7 @@ import type { Model } from './experiment';
 
 export { blogProfiles } from './blog-workloads';
 
-export const blogLayouts = ['PostgreSQL tables', 'MongoDB references', 'MongoDB embedded author'] as const;
+export const blogLayouts = ['PostgreSQL tables', 'MongoDB references', 'MongoDB embedded author', 'Copy author name'] as const;
 export const blogIndexOptions = ['No author index', 'Index newest posts by author'] as const;
 export const blogCopyOptions = ['Update copies in background', 'Wait for copies'] as const;
 export const blogDeadline = 200;
@@ -161,7 +161,7 @@ class BlogSchemaTrial {
 		}
 	}
 
-	private get embedded() { return this.design.layout === blogLayouts[2]; }
+	private get embedded() { return this.design.layout === blogLayouts[2] || this.design.layout === blogLayouts[3]; }
 
 	private insert(post: Post, profile: Profile) {
 		this.posts.set(post.id, post);
@@ -240,7 +240,7 @@ class BlogSchemaTrial {
 			const post = this.posts.get(id);
 			const profile = this.embedded ? this.embeddedProfiles.get(id) : post && this.profiles.get(post.author);
 			const examined = 1 + Number(!!post && !this.embedded);
-			const path = this.embedded ? 'posts document · embedded name'
+			const path = this.embedded ? 'posts · copied name'
 				: this.design.layout === blogLayouts[0] ? 'posts → authors · join on author_id' : 'posts → authors · resolve authorId';
 			return { durationMs: this.workload.costs.postPage(examined), complete: end => {
 				const matchesAuthor = !!post && !!profile && !!expected && profile.author === expected.author;
@@ -335,14 +335,14 @@ class BlogSchemaTrial {
 			rows: missed ? [missed, ...Array.from(new Set(this.samples.values())).filter(row => row !== missed)] : [...this.samples.values()],
 			issue: missed ? missed[0] + ' · ' + missed[6] + ' (' + missed[1] + ' ms)' : undefined,
 		};
-		const sql = this.design.layout === blogLayouts[0];
+		const sql = this.design.layout === blogLayouts[0] || this.design.layout === blogLayouts[3];
 		const primary = sql ? 'posts.id' : 'posts._id';
 		const author = sql ? 'posts.author_id' : 'posts.authorId';
 		const publication = sql ? 'published_at' : 'publishedAt';
 		const schema: RunEvidence = {
 			title: 'Blog storage keys', columns: ['Operation', 'Keys used', 'Data owner'], rows: [
 				['Find a post', primary + ' (primary key)', 'Publishing'],
-				['Display the author name', this.embedded ? 'posts.author.name · copied per post' : author + (sql ? ' → authors.id (foreign key)' : ' → authors._id (reference)'), 'Profiles owns the current name'],
+				['Display the author name', this.embedded ? 'posts.author_name · copied per post' : author + (sql ? ' → authors.id (foreign key)' : ' → authors._id (reference)'), 'Profiles owns the current name'],
 				['Find newest posts', this.design.indexed ? '(' + author + ', ' + publication + ' DESC, ' + primary + ' DESC)' : 'Scan posts and sort by ' + publication + ' and ' + primary, 'Publishing'],
 			],
 		};
@@ -356,7 +356,7 @@ class BlogSchemaTrial {
 
 	visuals(): RunVisual[] {
 		const model = this.design.layout === blogLayouts[0] ? 'posts.author_id → authors.id'
-			: this.embedded ? 'posts.author holds a copy of the name' : 'posts.authorId → authors._id';
+			: this.embedded ? 'posts.author_name holds a copy of the name' : 'posts.authorId → authors._id';
 		return [{ label: this.design.layout, detail: model },
 			{ label: 'Shared database queue', detail: this.queue.jobs.length + ' operations queued or running' },
 			{ label: 'Publishing', detail: this.publishesOnTime + '/' + this.publishesOffered + ' publishes within 200 ms · ' + this.indexWrites + ' index writes' },

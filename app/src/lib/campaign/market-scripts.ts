@@ -68,7 +68,7 @@ const opening: StoryPage[] = [
 		title: 'Before the catalog goes live',
 		paragraphs: [
 			'Guests must be able to browse [[/catalog]] through every public connection you keep. No guest should see [[/staff/payouts]] through any of them.',
-			'Follow the two cables from [[Public fiber]], then select [[Measure]] to test both addresses as a guest.',
+			'Find both connections on [[Public fiber]].',
 		],
 		action: 'Trace the connections',
 	},
@@ -77,8 +77,7 @@ const opening: StoryPage[] = [
 const rehearsal: StoryPage = {
 	title: 'Measure opening day',
 	paragraphs: [
-		'The test browser visits /catalog and /staff/payouts as a guest through each connection. In the results, [[200]] means the page loaded and [[403]] means access was refused.',
-		'The catalog must load everywhere. The payouts page must never reach a guest.',
+		'In each connection’s test results, [[200]] means the page loaded and [[403]] means access was refused. Which address should return 403?',
 	],
 	action: 'Back to the board',
 };
@@ -128,7 +127,7 @@ const sideEntrance: StoryPage[] = [
 		title: 'A side entrance',
 		paragraphs: [
 			'Better, but one staff request still got through.',
-			'Look at the two cables on [[Public fiber]]. One goes to NGINX. The other goes straight to Node.js, left over from testing. Requests on that cable never pass NGINX, so its rule never sees them.',
+			'Trace the leaked request back to [[Public fiber]]. It used the direct test cable and bypassed the rule you just added.',
 		],
 		action: 'What can I do?',
 	},
@@ -197,7 +196,7 @@ const appOpening: StoryPage[] = [
 	{
 		title: 'What changes in storage?',
 		paragraphs: [
-			'Node.js receives edits. The market stores each listing in one row in [[PostgreSQL]]. Its [[primary key]] identifies that listing even when its owner or title changes.',
+			'Here’s the PostgreSQL row Node.js reads when Ada asks to withdraw the mug.',
 		],
 		code: {
 			caption: 'Example row in listings · before transfer',
@@ -224,7 +223,7 @@ const appOpening: StoryPage[] = [
 		title: 'Replay the handover',
 		paragraphs: [
 			'Reject Ada’s late edit. A guest should still see “Moon mug”. When Bo renames it “Blue moon mug”, the next guest should see that new title.',
-			'Keep the catalog public and payouts private. Select [[Measure]] to see which edits the current design saves.',
+			'Keep the catalog public and payouts private throughout the handover.',
 		],
 		action: 'Inspect the listing',
 	},
@@ -249,14 +248,13 @@ const anyone: StoryPage[] = [
 	},
 	{
 		title: 'Who can edit a listing?',
-		paragraphs: ['Write permission decides who may change a listing.'],
+		paragraphs: [],
 		lists: [
 			{
 				heading: 'Listing owner',
 				tone: 'good',
 				items: [
 					'Node.js compares the signed-in seller with the listing’s owner, stored in PostgreSQL',
-					'Ada can edit Ada’s listings, and only those',
 				],
 			},
 			{
@@ -291,7 +289,7 @@ const stale: StoryPage[] = [
 	{
 		title: 'Which row can Ada change?',
 		paragraphs: [
-			'Here’s a simplified [[SQL]] statement, an instruction for the database. The app gets the seller ID from Ada’s signed-in account. Both conditions after [[WHERE]] must hold.',
+			'The app gets the seller ID from Ada’s signed-in account. Both conditions after [[WHERE]] must hold.',
 		],
 		code: {
 			caption: 'Example SQL · Ada’s delayed edit',
@@ -357,10 +355,9 @@ export const marketScripts: Readonly<Record<string, GuidedScript>> = {
 			{
 				id: 'rehearse',
 				title: 'Measure opening day',
-				detail: 'Select Measure. A guest asks for the catalog and the sellers’ payout report through each connection.',
+				detail: 'Select [[Measure]]. For each entrance, check which page loads ([[200]]) and which is refused ([[403]]).',
 				done: measured('Staff requests leaked'),
 				cue: { kind: 'measure' },
-				intro: [rehearsal],
 			},
 			{
 				id: 'filter',
@@ -380,9 +377,9 @@ export const marketScripts: Readonly<Record<string, GuidedScript>> = {
 			{
 				id: 'side-entrance',
 				title: 'Close the side entrance',
-				detail: 'Open Public fiber and disconnect Public fiber → Node.js, so every visitor comes through NGINX.',
+				detail: 'Select × on the cable Public fiber → Node.js, so every visitor comes through NGINX.',
 				done: ({ board }) => !backDoor(board) || appListensPublicOnly(board),
-				cue: { kind: 'inspect', station: fiber, point: 'disconnect:app' },
+				cue: { kind: 'disconnect', from: fiber, to: 'app' },
 				intro: sideEntrance,
 			},
 			{
@@ -405,10 +402,9 @@ export const marketScripts: Readonly<Record<string, GuidedScript>> = {
 			{
 				id: 'rehearse',
 				title: 'Replay the handover',
-				detail: 'Select Measure. Check what guests see after Ada’s edit and again after Bo’s.',
+				detail: 'Select [[Measure]]. Each [[PATCH]] asks to change the listing. Which title do guests see after Ada’s request and after Bo’s?',
 				done: measured('Former owner edits saved'),
 				cue: { kind: 'measure' },
-				intro: [appRehearsal],
 			},
 			{
 				id: 'owner',

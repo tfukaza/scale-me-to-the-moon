@@ -1,5 +1,7 @@
 import { clusterRecaps } from './infrastructure';
+import { summaries as storageScripts } from './storage-scripts';
 import { summaries as replicasScripts } from './replicas-scripts';
+import { summaries as growthScripts } from './growth-scripts';
 import { summaries as linksScripts } from './links-scripts';
 import { summaries as feedsScripts } from './feeds-scripts';
 export interface RecapPage {
@@ -10,7 +12,7 @@ export interface RecapPage {
 // Scenario-wide lessons stay true even when the player solves goals out of order
 // or finds a different passing design. Measured details belong to the goal debrief.
 export const recaps: Readonly<Record<string, readonly string[]>> = {
-	...clusterRecaps, ...replicasScripts, ...linksScripts, ...feedsScripts,
+	...clusterRecaps, ...replicasScripts, ...linksScripts, ...growthScripts, ...feedsScripts, ...storageScripts,
 	'first-server': [
 		'When someone opens the eclipse story, the [[app server]] looks up the story by its number in the database and sends the page back.',
 		'Readers tested [[latency]], the wait for a reply. Rae tested [[read-your-writes]] by saving a correction and checking it appeared when she reopened the story.',
@@ -22,14 +24,16 @@ export const recaps: Readonly<Record<string, readonly string[]>> = {
 	'blog-data': [
 		'Removing the author [[index]] made Rae’s writes faster but made readers wait longer for a list of stories. During the newsletter rush, one extra index update saved many repeated scans.',
 		'For one article, a SQL [[join]] matched the post to Ada’s row in one request. Her name lived in one place, so one edit could fix every byline.',
-		'MongoDB with a [[reference]] still read two records. [[Embedding]] Ada’s name in each post cut that to one. Now imagine Rae has to correct every copy.',
+		'[[Denormalization]] copied Ada’s name into a PostgreSQL column. Reading the name in each post cut that to one. Now imagine Rae has to correct every copy.',
 	],
 	byline: [
-		'An edit to one profile became 74 writes when 73 stories each held a copy. Confirming early exposed old names. Waiting kept the promise to readers but made Ada wait too long.',
-		'Keeping one current name lets every story pick up a correction through a [[reference]]. Both a SQL join and a document lookup can do that work. A historical byline frozen at publication would call for a different design.',
+		'Should a byline show a writer’s current name or the name printed on publication day? That choice changes what the database should remember.',
+		'A [[reference]] lets old stories follow future corrections. An embedded name can preserve a historical byline. Keeping 73 copies current would turn one profile correction into 74 writes.',
 	],
-	guestbook: ['Jo saved her tip and opened it again. With [[SQLite]], the app reads a file on its own machine. The inn can stop renting a second server.',
-		'One writer at a time is enough for the lobby tablet. If every branch had its own app server, how would a guest at one branch read a note saved at another?'],
+	guestbook: [
+		'An [[SQLite]] file belongs to its host. Imagine the inn adds a second app server with its own file. A note saved on one could be missing when the next visit goes to the other.',
+		'Where would both servers look for the same guestbook? That need for shared access can justify a separate database even before the site gets busy.',
+	],
 	'edge-cdn': [
 		'A nearby copy saves a round trip. When the stage changes, the printed ticket still points to the same address. A [[purge]] clears the old copy so the next visit can fetch the correction.',
 		'The gallery needs both editions. Publishing each under a [[versioned URL]] lets the app share the latest link while old bookmarks still work.',
@@ -48,9 +52,11 @@ export const recaps: Readonly<Record<string, readonly string[]>> = {
 		'Limiting redirects left room for articles. Too strict a limit would keep readers from getting an address in the first place. Check both steps of Jo’s visit.'],
 	premiere: ['Extra encoding slots cost money. Giving previews an earlier turn let visitors choose films sooner while the longer HD jobs waited.',
 		'Finishing a film and delivering it are separate steps. A private route to [[Amazon S3]] let the first film reach the screening room’s library. The second upload never reached the queue, so its director still needs to retry.'],
-	seats: ['Ada and Bo could both see A1 available. Checking and saving a hold in one [[atomic]] step let only one of them claim it. A competing request had to wait for that decision.',
-		'The chair stayed A1 after Ada left, but the hold changed. Checking the buyer, hold and expiry at the moment of sale kept a delayed checkout from taking Bo’s seat.'],
-	'app-outages': ['A second app gives seat requests another destination. The real test comes after one app goes offline. The remaining apps need enough [[spare capacity]] to handle the whole rush.'],
+	seats: [
+		'A seat number identifies the seat. A hold ID identifies one opportunity to buy it. Even the same customer might reserve the same seat twice.',
+		'Check the hold, buyer and expiry in the same [[atomic]] operation that records the purchase. Otherwise a valid hold could change between the check and the sale.',
+	],
+	'app-outages': ['The same backup that covered maintenance could fall behind during ticket sales. To plan for a failure, subtract the largest app’s capacity before comparing what’s left with peak demand.', 'Spare capacity costs money even when it sits idle. What would an hour of missed ticket sales cost the box office?'],
 	'request-path': ['A faster link moves images sooner. A buffer gives a burst somewhere to wait. Worker threads process the images that arrive. Follow an image from end to end to see which stage needs help.'],
 	'render-farm': ['Reserving workers protects previews from long renders. Lending idle capacity can cut waiting, but a worker already busy rendering may be unavailable when the next preview arrives.'],
 	'upload-intake': ['Accepting a video and finishing it are separate promises. A shared job record lets an artist check progress after the upload ends. Frequent polling spends capacity that other artists need to submit work.'],

@@ -20,7 +20,9 @@ describe('crane modem', () => {
 	});
 	it('keeps the drum end and the long drop registered while the sheave travels', () => {
 		const apex = (path: number[]) => Math.min(...path.filter((_, i) => i % 2 === 1));
-		expect(apex(paths[0]) - apex(paths[poses - 1])).toBeGreaterThan(20);
+		const reach = paths.map(path => Math.min(...path.slice(0, 150).filter((_, i) => i % 2 === 0)));
+		expect(Math.max(...reach) - Math.min(...reach)).toBeGreaterThan(12);
+		expect(Math.max(...paths.map(apex)) - Math.min(...paths.map(apex))).toBeGreaterThan(20);
 		for (const path of paths) {
 			expect(Math.abs(path[0] - paths[0][0])).toBeLessThanOrEqual(3);
 			expect(path[path.length - 2]).toBe(paths[0][paths[0].length - 2]);

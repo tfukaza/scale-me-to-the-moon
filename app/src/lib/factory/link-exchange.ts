@@ -10,7 +10,7 @@ import { linkIndexDef, linkQuery, keepNewest, otherGroup, partitions, preset, ty
 import { countMetric, timingMetrics, type Scorecard } from './scorecard';
 export { preset, type LinkLayout, type StorageFamily } from './link-index';
 
-// Request costs are discrete storage work units. The scheduler serves four independent partitions.
+// Request costs are discrete storage work units. The scheduler gives each connected shard its own queue.
 export const exchangeWaves = [
 	{ name: 'Launch day', request: 'Take visitors to the right link within 200 ms.' },
 	{ name: 'Creator pages', request: 'Show creators their ten newest links within 200 ms.' },
@@ -40,6 +40,9 @@ export function openingCatalog() {
 export interface ExchangeDemand {
 	readonly bursts: readonly number[];
 	readonly extraWrites?: number;
+	readonly burstDurationMs?: number;
+	readonly publishDeadlineMs?: number;
+	readonly checkCreatorVisibility?: boolean;
 	readonly repeatedCode?: string;
 	readonly repeatCount?: number;
 	readonly cache?: string;
@@ -48,6 +51,7 @@ export interface ExchangeDemand {
 	readonly client: string;
 	readonly app: string;
 	readonly store: string;
+	readonly servers?: readonly string[];
 }
 export class LinkExchange {
 	readonly meter = new CacheWindow();
@@ -81,6 +85,15 @@ export class LinkExchange {
 	get now() { return this.engine.now; }
 	private serial = 0;
 	private pendingIndex = 0;
+	private promptPublishes = 0;
+	private visibleOnPublish = 0;
+	get publishStats() {
+		const sent = this.sent.Publish;
+		return {
+			prompt: sent ? 100 * this.promptPublishes / sent : 0,
+			visible: sent ? 100 * this.visibleOnPublish / sent : 0,
+		};
+	}
 	private readonly publishedCodes: string[] = [];
 	private immediateRedirect = 0;
 	private readonly probeEvents: string[][] = [];
@@ -91,6 +104,10 @@ export class LinkExchange {
 	private readonly evidence = new Map<string, Trace>();
 	evidenceFor(target: string) { return this.evidence.get(target); }
 	indexProbeEvidence(): RunEvidence[] {
+		if (this.demand?.checkCreatorVisibility && this.probeEvents.length) {
+			return [{ title: 'First publish', columns: ['Event', 'Result'],
+				rows: this.probeEvents.map(([event, , result]) => [event, result]) }];
+		}
 		return this.probeEvents.length ? [{
 			title: 'Redirect immediately after publish', columns: ['Event', 'Run time (ms)', 'Result'], rows: this.probeEvents,
 		}] : [];
@@ -148,6 +165,8 @@ export class LinkExchange {
 		this.traffic.count(this.client + '>' + this.app);
 		this.traffic.leg(this.current, this.client, this.app, at, at + messageHopMs);
 	}
+	private owner(index: number) { return this.demand?.servers?.[index] ?? this.database; }
+	records(index: number) { return this.store.primary.sizeAt(index); }
 	private query(target: string, offset = messageHopMs) {
 		this.traffic.count(this.app + '>' + target);
 		this.traffic.leg(this.current, this.app, target, this.now + offset, this.now + offset + messageHopMs);
@@ -158,6 +177,7 @@ export class LinkExchange {
 		const miss = this.demand?.cache && !hit && trace.operation === 'Redirect';
 		const hops = this.demand ? (miss ? 6 : 4) : 0;
 		trace.latency = this.now - began + (hit ? 0 : quantum) + hops * messageHopMs;
+		if (trace.operation === 'Publish' && trace.latency <= (this.demand?.publishDeadlineMs ?? 200)) this.promptPublishes++;
 		this.replies[trace.operation]++;
 		if (trace.operation === 'Redirect' && !trace.fresh) this.staleRedirects++;
 		this.correct[trace.operation] += Number(trace.fresh);
@@ -178,7 +198,14 @@ export class LinkExchange {
 			if (!trace.fresh) this.stalePages++;
 			if (!this.slowPage || trace.latency > this.slowPage.latency) this.slowPage = trace;
 		}
-		const source = hit || this.database;
+		const source = hit || this.owner(trace.partitions[0]);
+		if (this.demand?.servers) {
+			for (let i = 1; i < trace.partitions.length; i++) {
+				const other = this.owner(trace.partitions[i]);
+				this.traffic.countReply(this.app + '>' + other);
+				if(packet) this.traffic.leg(packet,this.app,other,began+trace.latency-8,began+trace.latency-4,true);
+			}
+		}
 		this.traffic.countReply(this.app + '>' + source);
 		this.traffic.countReply(this.client + '>' + this.app);
 		if (packet) {
@@ -206,8 +233,9 @@ export class LinkExchange {
 			this.traffic.countReply(this.app + '>' + cache);
 			this.traffic.leg(this.current, this.app, cache, this.now + 2 * messageHopMs, this.now + 3 * messageHopMs, true);
 		}
-		this.query(this.database, (cache ? 3 : 1) * messageHopMs);
 		const plan = this.store.read(linkQuery(operation, key));
+		if (this.demand?.servers) for (const node of plan.nodes) this.query(this.owner(node), (cache ? 3 : 1) * messageHopMs);
+		else this.query(this.database, (cache ? 3 : 1) * messageHopMs);
 		// Compare against authoritative data at request arrival, including ordering and ties.
 		const expected = operation === 'Creator page' ? this.latest.get(key) ?? [] : undefined;
 		const fresh = expected ? expected.length === plan.found.length && expected.every((r, i) => r.code === plan.found[i].code)
@@ -234,7 +262,12 @@ export class LinkExchange {
 		}
 	}
 	private publish(row: LinkRecord, probe = false) {
-		this.query(this.database);
+		const primary = this.store.primary.partition(row);
+		this.query(this.owner(primary));
+		if (this.demand?.servers && this.store.secondary) {
+			const secondary = this.store.secondary.partition(row);
+			if (primary !== secondary) this.query(this.owner(secondary));
+		}
 		this.publishedCodes.push(row.code);
 		const began = this.now, packet = this.current;
 		this.store.write(row, this.layout.family === 'Key-value',
@@ -247,8 +280,15 @@ export class LinkExchange {
 				this.commit(row);
 				this.finish({ operation: 'Publish', input: row.code, rows: 1, partitions: nodes,
 					result: [row.code], latency: 0, fresh: true, storageWrites: this.store.secondary ? 2 : 1 }, began, false, packet);
+				if (this.demand?.checkCreatorVisibility &&
+					this.store.read(linkQuery('Creator page', row.creator)).found.some(item => item.code === row.code))
+					this.visibleOnPublish++;
 				if (probe) {
 					this.probeEvent('Publish acknowledged', row.code);
+                    if(this.demand && this.layout.secondary){
+                        const visible=this.store.read(linkQuery('Creator page',row.creator)).found.some(item=>item.code===row.code);
+                        this.probeEvent('Creator index at acknowledgement',visible?'New code visible':'New code still missing');
+                    }
 					this.offer('Redirect', row.code, true);
 				}
 			}, delta => this.pendingIndex += delta);
@@ -319,7 +359,7 @@ export class LinkExchange {
 					this.publish({ ...original, destination: edit.destination });
 				}
 			}
-			if (this.demand?.bursts.includes(Math.floor(this.time))) {
+			if (this.demand?.bursts.includes(Math.floor(this.time)) && this.now % second < (this.demand.burstDurationMs ?? second)) {
 				for (let i = 0; i < (this.demand.extraWrites ?? 0); i++) this.offer('Publish');
 				for (let i = 0; i < (this.demand.repeatCount ?? 0); i++) this.offer('Redirect', this.demand.repeatedCode);
 			}

@@ -25,17 +25,17 @@ function tutorial(opening: StoryPage[], objectives: ScriptedObjective[], debrief
 const chain = [
 	page('The last backpack', 'You’re the backend engineer at Comet Parcel. A hiking shop has hired your team to handle its orders. The pickup van is due any minute.',
 		'Lina wants the last blue backpack for a weekend hike. A second shopper has just ordered the same bag. Only one can get it.'),
-	page('Who gets the bag?', 'The warehouse sets the bag aside for the first order it can fill. That’s a [[reservation]]. Only then should the shop tell the van driver to collect it.',
+	page('Who gets the bag?', 'The warehouse sets the bag aside for the first order it can fill. That’s a [[reservation]]. The driver needs to know which order won.',
 		'The shipping job depends on the reservation succeeding. Engineers call that relationship a [[dependency]].'),
 	page('Two workers at checkout', 'For each order, the shop’s Node.js app sends two jobs to a queue in RabbitMQ. One Celery worker can reserve the bag while the other tells the van driver to collect it.',
-		'The shop chose [[Parallel]] so both workers could stay busy. But reserving takes 3 seconds and shipping takes just 1. Can a shipping job finish before anyone checks the shelf?'),
+		'The shop chose [[Parallel]] so both workers could stay busy. Will the two jobs finish in the order they started?'),
 	{ title: 'What happens to Lina?', action: 'Next', paragraphs: [], example: {
 		headers: ['Time','Worker A','Worker B'], rows: [['0 s','Reserve','Ship'],['1 s','Still checking','Finished'],['3 s','Reserved','Too late']],
 		decision: 'A queue can deliver jobs in order even when workers finish them in reverse. Look for [[Reservation missing]] in the Shipment column.',
 	} },
 	{ ...page('Before the van leaves', 'Lina is order 1. Orders 2 and 3 are for other items in stock. Order 4 is the second request for the backpack.',
 		'Ship orders 1 to 3 by [[8 seconds]]. Never ship before a reservation succeeds. Order 4 must stay behind.',
-		'First, [[Measure]] the current checkout. Find order 1 under [[Order progress]]. Did the bag ship while the reservation was still pending?'), action: 'Test checkout' },
+		'[[Measure]] the checkout. Find Lina’s order under [[Order progress]].'), action: 'Test checkout' },
 ];
 const chainChoice: StoryPage[] = [
 	page('What about order 4?', 'With one job at a time, each pair takes 4 seconds. Only two fit before pickup. Order 4 can still trigger a shipment even after the warehouse says “Sold out.”'),
@@ -95,16 +95,16 @@ const recovery = [
 		decision:'Order 3 gets stock first. The dispatcher needs a separate checklist for each order.',
 	} },
 	page('Maintenance during pickup', 'The team needs to restart Node.js for an update at [[5 seconds]]. RabbitMQ and both workers will stay online.',
-		'Order 2’s payment arrives before the restart. Its stock confirmation arrives after. What will the new process remember?'),
+		'At that moment, which half of order 2’s checklist does Node.js need to remember?'),
 	{ ...page('Four orders before pickup', 'Ship all four orders by [[11 seconds]], each with both confirmations.',
-		'First, [[Measure]] the Healthy practice run. Watch orders 2 and 3 fill in their checklists. Choose [[Try the restart]] in the results and measure again with the same messages.'), action:'Watch the checklist' },
+		'[[Measure]] the same messages with and without the restart. Compare the checklists for orders 2 and 3.'), action:'Watch the checklist' },
 ];
 const durable: StoryPage[] = [
 	page('Two parcels still waiting', 'When Node.js restarted, it lost the checklists in memory. Order 2 had already been paid for. Order 3 already had stock. Neither provider sends the missing confirmation again.',
 		'What if we saved each check in a database outside Node.js? [[PostgreSQL]] can keep one row per order. The dispatcher can read that row even after it restarts.'),
 	{
 		title: 'What goes in the checklist?',
-		paragraphs: ['The dispatcher uses the [[order ID]] on each message to update the same row in PostgreSQL. Store each confirmation separately because either one can arrive first.'],
+		paragraphs: ['Use the [[order ID]] to find the row and update just the field named by the incoming message.'],
 		code: {
 			caption: 'Example row · order 2 at 2 seconds',
 			text: 'order_id = 2\npaid = true\nstock_confirmed = false',
@@ -137,7 +137,7 @@ export const fulfillmentScripts: Record<string, GuidedScript> = {
 	'keyed-order': tutorial(groups, [
 		measure('Measure label printing','Select Measure. Compare job groups and old addresses.',c => 'Old addresses printed' in c.metrics),
 		setting('groupBy','One group','Set [[Message group]] to [[One group]] in Node.js to prevent overlapping jobs.',[
-			page('Keep every message in line?', 'A different group per job allows unrelated work to run freely, but also lets the print job race its update. One shared group prevents overlap. Test what happens when everyone shares it.'),
+			page('Keep every message in line?', 'The print job beat the update. Putting all six jobs in [[One group]] would fix the race. What happens to the second worker?'),
 		],'Order ID'),
 		measure('Measure one group','Select Measure. Are all three labels ready by pickup?',c => c.metrics['Old addresses printed'] === 0 || app(c.board)?.settings.groupBy === 'Order ID'),
 		setting('groupBy','Order ID','Set [[Message group]] to [[Order ID]] on Node.js so other orders can proceed.',byOrder),
@@ -145,8 +145,8 @@ export const fulfillmentScripts: Record<string, GuidedScript> = {
 	], 'Lina’s label showed the trail station. Using the order ID put her update and print request in the same line. The other worker could handle another order at the same time, so all three correct labels made pickup.'),
 	'order-recovery': tutorial(recovery, [
 		measure('Measure the dispatcher','Select Measure. After Healthy practice, choose Try the restart and measure again. Watch orders 2 and 3.', c => 'Orders shipped by 11 s' in c.metrics),
-		{ id:'add-db',title:'Add PostgreSQL',detail:'Build [[PostgreSQL]] to store confirmations outside Node.js.',intro:durable,done:c=>c.board.nodes.some(n=>n.tool==='db'),cue:{kind:'build',tool:'db'} },
-		{ id:'connect-db',title:'Connect Node.js to PostgreSQL',detail:'Connect Node.js to PostgreSQL so it can write the checklist.',done:c=>linked(c.board),cue:{kind:'inspect',station:app,point:'destination'} },
+		{ id:'add-db',title:'Add PostgreSQL',detail:'Build [[PostgreSQL]] to store confirmations outside Node.js.',intro:durable,done:c=>c.board.nodes.some(n=>n.tool==='db'),cue:{kind:'build',tool:'db', near: 'app' } },
+		{ id:'connect-db',title:'Connect Node.js to PostgreSQL',detail:'Connect Node.js to PostgreSQL so it can write the checklist.',done:c=>linked(c.board),cue:{ kind: 'connect', from: app, to: 'db' } },
 		setting('tracking','PostgreSQL','Set [[Order progress]] to [[PostgreSQL]] in Node.js. A cable alone leaves the checklist in memory.',[]),
 		final('Select Measure. Check both confirmations for each order after the restart.'),
 	], 'After the restart, Node.js found order 2’s payment and order 3’s stock check in PostgreSQL. When their other confirmations arrived, both orders could ship. All four made pickup.',true),

@@ -27,102 +27,45 @@ const opening: StoryPage[] = [
 	{
 		title: 'The night before tickets go on sale',
 		paragraphs: [
-			'You run the website for Nova Box Office, a concert ticket seller. Fans are checking the seat map tonight so they can pick a section before sales open tomorrow.',
-			'When a fan opens the map, NGINX forwards the request to a single Node.js app. The app looks up the seats in PostgreSQL. It can easily handle tonight’s 32 requests per second.',
+			'You run the website for Nova Box Office, a concert ticket seller. Tonight fans are checking the seat map so they can pick a section before sales open.',
+			'Your team needs to restart the app for a security update. Can fans keep browsing while it’s offline?',
 		],
 		action: 'Next',
 	},
 	{
-		title: 'Who serves seat maps during maintenance?',
+		title: 'Follow a seat request',
 		paragraphs: [
-			'Tonight the team has to restart Node.js to install a security update. While it restarts, NGINX has nowhere to send fans, even though PostgreSQL is still running.',
-			'Your job is to give requests another working path if an app goes offline. This extra capacity to handle a failure is called [[redundancy]].',
+			'NGINX acts as a [[load balancer]]. It picks an available app from its list of servers. That app reads the seats from PostgreSQL and builds the map.',
+			'Tonight the list has just one entry. That Node.js app easily handles 32 requests a second. Would making it faster help during the restart?',
 		],
-		action: 'Next',
-	},
-	{
-		title: 'Keep the map available',
-		paragraphs: [
-			'[[Measure]] shows one outage on the board. Behind the scenes it also tests every other app going offline one at a time.',
-			'In every test, at least 90% of seat maps must arrive within 200 ms. Meet that target during the outage itself and across the whole run.',
-		],
-		action: "See an example",
-	},
-	{
-		title: "One app goes offline",
-		paragraphs: [],
-		about: { title: 'About NGINX', paragraphs: ['NGINX distributes traffic among upstream app servers. During the simulated outage it immediately skips the unavailable app. Real detection can take time.'] },
 		example: {
-			headers: ["Deployment", "Apps still serving", "Requests per second per survivor"],
-			rows: [
-				["One larger app", "0", "No service"],
-				["Two smaller apps", "1", "32"],
-			],
-			decision: "Scaling up adds capacity to one app. Scaling out adds another instance. Which removes the single point of failure? Trace a surviving route from NGINX through Node.js to PostgreSQL.",
+			headers: ['Design', 'Apps available during restart'],
+			rows: [['One larger app', '0'], ['Two smaller apps', '1']],
+			decision: '[[Scaling up]] gives one machine more capacity. [[Scaling out]] adds another machine, with its own running costs and updates.',
 		},
-		action: 'What does NGINX do here?',
+		about: { title: 'How quickly does NGINX notice?', paragraphs: [
+			'The simulation skips a failed app immediately. In production, detection and retries depend on your configuration. The servers NGINX chooses from are called [[upstreams]].',
+		] },
+		action: 'Next',
 	},
 	{
-		title: 'NGINX as a load balancer',
+		title: 'Test tonight’s maintenance',
 		paragraphs: [
-			'In Public market, NGINX decided which requests to let through. Here it can spread requests across several apps. That’s [[load balancing]].',
-			'NGINX keeps a list of app servers that can answer a request, called its upstreams. Here it routes requests to the remaining apps immediately during an outage. In production, failure detection and retries depend on the NGINX configuration.',
-			'Right now that list has a single entry.',
+			'At least 90% of fans must get a map within [[200 ms]], both during the outage and over the whole run.',
+			'Measure shows one outage on the board and tests each app offline in turn. Every test must pass.',
 		],
-		action: 'Take a look',
+		action: 'Try the current site',
 	},
 ];
 
-const rehearsal: StoryPage = {
-	title: 'Measure the outage',
+const singlePoint: StoryPage[] = [{
+	title: 'The seat data was still there',
 	paragraphs: [
-		'Measure replays the evening once for each Node.js app on the board. In each test, that app goes offline part way through while fans keep opening the seat map.',
-		'Every test has to pass: at least 90% of fans get the seat map within 200 ms, during the outage and across the whole run.',
+		'PostgreSQL stayed online, but fans lost the only app that could build their map. That makes the app a [[single point of failure]].',
+		'A second app can serve any fan because both read the same seats. Neither needs to remember earlier visits. That’s a [[stateless]] app.',
 	],
-	action: 'Back to the board',
-};
-
-const singlePoint: StoryPage[] = [
-	{
-		title: 'Nobody left to answer',
-		paragraphs: [
-			'The moment Node.js went offline, every fan got an error. NGINX had nowhere else to send them.',
-			'Node.js is a single point of failure: one part whose loss takes the whole service down with it. NGINX and PostgreSQL are single points too, but tonight’s maintenance is on the app, so start there.',
-		],
-		action: 'What are my options?',
-	},
-	{
-		title: 'Scale up or scale out',
-		paragraphs: ['There are two ways to give a service more room, and they behave very differently when something breaks.'],
-		lists: [
-			{
-				heading: 'Scale up: a bigger machine',
-				tone: 'bad',
-				items: [
-					'Simple. Nothing about the design changes',
-					'But it is still one machine. When it goes offline, all of its capacity goes with it',
-				],
-			},
-			{
-				heading: 'Scale out: more copies of the app',
-				tone: 'good',
-				items: [
-					'Run a second Node.js and add it to NGINX’s list. If one goes offline, the other keeps answering',
-					'You can keep adding copies as the crowd grows',
-				],
-			},
-			{
-				heading: 'What scale out asks of you',
-				items: [
-					'Another machine to pay for and keep patched',
-					'Each copy can answer any fan because PostgreSQL holds the seat data. The app needs no memory of earlier visits. It’s [[stateless]]',
-					'Each copy needs its own cable to PostgreSQL',
-				],
-			},
-		],
-		action: 'Add a second app',
-	},
-];
+	action: 'Add a second app',
+}];
 
 function coachOutage({ board }: GuideContext): StoryPage[] | undefined {
 	const apps = tools(board, 'app');
@@ -134,7 +77,7 @@ function coachOutage({ board }: GuideContext): StoryPage[] | undefined {
 	const unlisted = apps.find(app => !fromGateway(board, app));
 	if (unlisted) return [{
 		title: 'Not quite: NGINX does not know the new app',
-		paragraphs: ['NGINX only sends requests to apps on its list. Open NGINX and connect its output to the new Node.js.'],
+		paragraphs: ['NGINX only sends requests to apps on its list. Drag a cable from NGINX to the new Node.js.'],
 		action: backToBoard,
 	}];
 	const unread = apps.find(app => !toDatabase(board, app));
@@ -142,100 +85,53 @@ function coachOutage({ board }: GuideContext): StoryPage[] | undefined {
 		title: 'Not quite: the new app cannot read the seats',
 		paragraphs: [
 			'NGINX sent fans to the new Node.js, but it has no cable to PostgreSQL, so it could not look up the free seats.',
-			'Open the new Node.js and connect its output to PostgreSQL.',
+			'Drag a cable from the new Node.js to PostgreSQL.',
 		],
 		action: backToBoard,
 	}];
 }
 
-const loadTest: StoryPage = {
-	title: 'The load test',
-	paragraphs: [
-		'Last week the team replayed 120 lookups per second against the box office. PostgreSQL fell behind and its queue filled up.',
-		'Every app looks up seats in the same database. A third app could share the work of building pages, but PostgreSQL would still have to handle 120 lookups per second.',
-		'A connection pool like PgBouncer helped in Catalog launch by limiting competition for connections. Here the database needs more time to process each batch than it has before the next one arrives. Check its [[Capacity]] before testing the apps.',
-	],
-	action: 'Check PostgreSQL',
-};
-
 const salesOpening: StoryPage[] = [
 	{
-		title: "Can the remaining apps handle the sale?",
+		title: 'The ticket office opens',
 		paragraphs: [
-			"Tickets go on sale at Nova Box Office this morning. Fans who browsed the map last night are back to pick their seats. Traffic jumps from 32 to 120 map requests per second.",
-			"NGINX can send fans to another Node.js app during an outage. But can the apps still running serve the entire crowd?",
+			'At Nova Box Office, the second app kept fans browsing during maintenance. Now tickets are on sale. Traffic jumps from 32 to 120 map requests per second.',
+			'The team’s load test found a bottleneck. Every map needs a database lookup, so even with more apps, PostgreSQL still gets all 120 requests each second.',
 		],
+		about: { title: 'Would a connection pool help?', paragraphs: [
+			'PgBouncer can limit competition for connections. Here the database needs more processing capacity even with a short line of clients.',
+		] },
 		action: 'Next',
 	},
 	{
-		title: 'The opening rush',
-		paragraphs: [
-			"Stay within $60/hr. Measure shows one outage and tests each app offline in turn. In every test, at least 90% of seat maps must arrive within 200 ms both during the outage and across the whole run.",
-		],
-		action: "See an example",
-	},
-	{
-		title: "Evenly distributed traffic at 120 requests/s",
-		paragraphs: [],
+		title: 'What happens when an app drops out?',
+		paragraphs: ['Once the database keeps up, the next question is how many maps each remaining app has to build. Assume the apps share requests evenly.'],
 		example: {
-			headers: ["Apps installed", "Normal load per app", "Load per app after one failure"],
-			rows: [
-				["2", "60/s", "120/s"],
-				["3", "40/s", "60/s"],
-			],
-			decision: "The surviving apps share the load, but every lookup still reaches PostgreSQL. Check database capacity first. Then compare adding instances with increasing each app’s capacity. Which failure leaves the least capacity?",
+			headers: ['Apps', 'Per app normally', 'Per app after a failure'],
+			rows: [['2', '60/s', '120/s'], ['3', '40/s', '60/s']],
+			decision: 'If you upgrade just one app, what happens when that one fails?',
 		},
-		action: 'Anything else?',
-	},
-	loadTest,
-];
-
-const salesRehearsal: StoryPage = {
-	title: 'Measure the sale',
-	paragraphs: ['PostgreSQL is ready. Measure replays opening sales at 120 lookups per second and takes each Node.js offline in turn.'],
-	action: 'Back to the board',
-};
-
-const survivor: StoryPage[] = [
-	{
-		title: 'The survivor gets everything',
-		paragraphs: [
-			'PostgreSQL keeps up. But when one Node.js goes offline, NGINX sends all 120 lookups per second to the other one. That is twice its usual share, and fans wait in its queue.',
-			'Sharing the work between apps is not enough. The apps that are left after a failure have to carry the whole crowd on their own. If N copies are enough for the whole crowd, running one extra is called [[N+1 redundancy]].',
-		],
-		action: 'How do I size them?',
+		action: 'Next',
 	},
 	{
-		title: 'Make room for the survivors',
-		paragraphs: ['Whichever app goes offline, the rest need about two 1× apps’ worth of capacity between them.'],
-		lists: [
-			{
-				heading: 'Add a third Node.js',
-				tone: 'good',
-				items: [
-					'With three apps, the two survivors share the crowd: 60 lookups per second each',
-					'Cheapest here: $8/hr more, $52 in total',
-					'Wire it like the second: NGINX → Node.js → PostgreSQL',
-				],
-			},
-			{
-				heading: 'Scale up both apps to 2×',
-				items: [
-					'One 2× survivor can carry the whole crowd alone. $16/hr more, which lands exactly on the $60 budget',
-					'Upgrade both, not one. Either one could be the app that goes offline',
-				],
-			},
-			{
-				heading: 'The catch',
-				tone: 'bad',
-				items: [
-					'Most of the day, that spare capacity sits idle. It is what you pay for staying online',
-				],
-			},
-		],
-		action: 'Make room',
+		title: 'Stay within $60/hr',
+		paragraphs: ['Test each app offline in turn. At least 90% of maps must arrive within [[200 ms]] during each outage and across the full run.'],
+		action: 'Test the sale',
 	},
 ];
+
+const survivor: StoryPage[] = [{
+	title: 'Budget for a failure',
+	paragraphs: [
+		'To serve this crowd, the surviving apps need two 1× units of capacity between them. Keeping one extra copy beyond the number needed is called [[N+1 redundancy]].',
+	],
+	example: {
+		headers: ['Design', 'After one failure', 'Total lease'],
+		rows: [['Three 1× apps', 'Two 1× apps', '$52/hr'], ['Two 2× apps', 'One 2× app', '$60/hr']],
+		decision: 'With PostgreSQL at 2×, the third app costs less. Upgrading both apps leaves fewer machines to manage.',
+	},
+	action: 'Choose a design',
+}];
 
 function coachSurvivors({ board, metrics }: GuideContext): StoryPage[] | undefined {
 	const lease = metrics['Installed lease ($/hr)'] ?? 0;
@@ -248,19 +144,19 @@ function coachSurvivors({ board, metrics }: GuideContext): StoryPage[] | undefin
 		],
 		action: backToBoard,
 	}];
-	if (databaseLevel(board) < 2) return [{ ...loadTest, title: 'Not quite: PostgreSQL ran out of capacity', action: backToBoard,
-		paragraphs: [...loadTest.paragraphs.slice(1), 'Open PostgreSQL and set Capacity to 2×.'] }];
+	if (databaseLevel(board) < 2) return [{ title: 'Not quite: PostgreSQL ran out of capacity', action: backToBoard,
+		paragraphs: ['The shared database is falling behind at 120 lookups per second.', 'Open PostgreSQL and set Capacity to 2×.'] }];
 	if (!survivorsReady(board)) {
 		const levels = serving(board).map(app => app.level);
 		return [{
-			...survivor[0],
+
 			title: 'Not quite: the survivor gets everything',
 			paragraphs: levels.length === 2 && Math.max(...levels) >= 2
 				? [
 					'One Node.js is at 2×, the other at 1×. When the bigger one goes offline, the 1× app gets the whole crowd and falls behind.',
 					'Any app could be the one that fails. Scale up both, or add a third Node.js instead.',
 				]
-				: survivor[0].paragraphs,
+				: ['Check the capacity left when your largest app is offline. Aim for at least two 1× units.'],
 			action: backToBoard,
 		}];
 	}
@@ -278,54 +174,46 @@ export const outageScripts: Readonly<Record<string, GuidedScript>> = {
 	'lose-an-app': {
 		guideInspector: true, explainSuccess: true,
 		opening,
-		lesson: [...opening, rehearsal, ...singlePoint],
+		lesson: [...opening, ...singlePoint],
 		complete: 'Either app can go offline now. Select Next goal in the result: ticket sales are about to open.',
 		coach: coachOutage,
 		debrief: ({ board }) => serving(board).length > 2
-			? 'With ' + serving(board).length + ' apps, NGINX always has somewhere to send fans. Each extra app also adds to the bill, so teams usually run just enough copies to cover one loss.'
-			: 'When either Node.js goes offline, NGINX sends fans to the other one. Both apps can read the same seats from PostgreSQL, so fans can still open the map during maintenance.',
+			? 'With ' + serving(board).length + ' apps providing [[redundancy]], NGINX always has somewhere to send fans. Each extra app also adds to the bill, so teams usually run just enough copies to cover one loss.'
+			: 'You added [[redundancy]]. Either app can now serve the map during a restart. The database and load balancer still have no backup. Which failures does tonight’s test leave out?',
 		objectives: [
-			{
-				id: 'look',
-				title: 'Look around',
-				detail: 'Drag to pan and scroll to zoom. Follow a seat-map request from the Public fiber through NGINX and Node.js to PostgreSQL.',
-				done: context => context.looked,
-				cue: { kind: 'look' },
-			},
 			{
 				id: 'rehearse',
 				title: 'Measure the outage',
-				detail: 'Select Measure. Node.js goes offline part way through while fans keep opening the seat map.',
+				detail: 'Select Measure and watch the requests when Node.js restarts.',
 				done: measured('Qualified fault cases (%)'),
 				cue: { kind: 'measure' },
-				intro: [rehearsal],
 			},
 			{
 				id: 'add-app',
 				title: 'Build a second Node.js',
 				detail: 'Open Build and place another Node.js on the floor.',
 				done: ({ board }) => tools(board, 'app').length > 1,
-				cue: { kind: 'build', tool: 'app' },
+				cue: { kind: 'build', tool: 'app', near: 'app' },
 				intro: singlePoint,
 			},
 			{
 				id: 'gateway-to-app',
 				title: 'Add it to NGINX’s list',
-				detail: 'Open NGINX and connect its output to the new Node.js, so NGINX can send fans there.',
+				detail: 'Drag a cable from NGINX to the new Node.js, so NGINX can send fans there.',
 				done: ({ board }) => tools(board, 'app').length > 1 && tools(board, 'app').every(app => fromGateway(board, app)),
-				cue: { kind: 'inspect', station: board => tools(board, 'gateway')[0], point: 'destination' },
+				cue: { kind: 'connect', from: board => tools(board, 'gateway')[0], to: board => tools(board, 'app').find(app => !fromGateway(board, app)) },
 			},
 			{
 				id: 'app-to-db',
 				title: 'Connect it to PostgreSQL',
-				detail: 'Open the new Node.js and connect its output to PostgreSQL, so it can look up the free seats.',
+				detail: 'Drag a cable from the new Node.js to PostgreSQL, so it can look up the free seats.',
 				done: ({ board }) => serving(board).length > 1 && tools(board, 'app').every(app => toDatabase(board, app)),
-				cue: { kind: 'inspect', station: board => tools(board, 'app').find(app => !toDatabase(board, app)) ?? spare(board), point: 'destination' },
+				cue: { kind: 'connect', from: board => tools(board, 'app').find(app => !toDatabase(board, app)) ?? spare(board), to: 'db' },
 			},
 			{
 				id: 'measure',
 				title: 'Measure again',
-				detail: 'Select Measure. Each Node.js goes offline in turn, and every test must keep 90% of fans under 200 ms.',
+				detail: 'Select Measure. Check how many outage tests passed.',
 				done: context => context.passed,
 				cue: { kind: 'measure' },
 			},
@@ -333,15 +221,15 @@ export const outageScripts: Readonly<Record<string, GuidedScript>> = {
 	},
 	'survivor-capacity': {
 		opening: salesOpening,
-		lesson: [...salesOpening, salesRehearsal, ...survivor],
+		lesson: [...salesOpening, ...survivor],
 		complete: 'The box office survives any one app going offline at full crowd, within budget. Head back to Scenarios for your next job.',
 		coach: coachSurvivors,
 		debrief: ({ board, metrics }) => {
 			const lease = metrics['Installed lease ($/hr)'];
 			const bill = lease === undefined ? '' : ' The installation costs $' + lease + '/hr.';
 			return serving(board).length > 2
-				? 'PostgreSQL has room for the full crowd, and when any app goes offline, the others share its load.' + bill + ' Scaling out the apps and scaling up the database is a very common pairing.'
-				: 'PostgreSQL has room for the full crowd, and either 2× app can carry it alone.' + bill + ' Most of the day, half of that app capacity waits for a failure. A third 1× app would cover the same loss for less.';
+				? 'PostgreSQL has room for the full crowd, and when any app goes offline, the others share its load.' + bill + ''
+				: 'PostgreSQL has room for the full crowd, and either 2× app can carry it alone.' + bill + '';
 		},
 		objectives: [
 			{
@@ -354,10 +242,9 @@ export const outageScripts: Readonly<Record<string, GuidedScript>> = {
 			{
 				id: 'rehearse',
 				title: 'Measure the sale',
-				detail: 'Select Measure to replay opening sales at 120 lookups per second, with each Node.js offline in turn.',
+				detail: 'Select Measure. Watch the queue at the surviving app.',
 				done: ({ measured }) => !!measured && databaseLevel(measured) >= 2,
 				cue: { kind: 'measure' },
-				intro: [salesRehearsal],
 			},
 			{
 				id: 'survivors',
@@ -373,7 +260,7 @@ export const outageScripts: Readonly<Record<string, GuidedScript>> = {
 			{
 				id: 'measure',
 				title: 'Measure the sale',
-				detail: 'Select Measure. Every outage test must keep 90% of fans under 200 ms, for at most $60/hr.',
+				detail: 'Select Measure and check the lease alongside the outage results.',
 				done: context => context.passed,
 				cue: { kind: 'measure' },
 			},

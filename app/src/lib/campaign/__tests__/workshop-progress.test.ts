@@ -113,3 +113,25 @@ it('keeps previous Festival results without skipping the new publishing lessons'
 		remove('workload:v1:edge-cdn:passed');
 	}
 });
+
+it('keeps old Tiny Orbit wins in history while separating new attempts and replays', () => {
+	const links = chapters.find(c => c.id === 'short-links')!;
+	const shards = chapters.find(c => c.id === 'sharding')!;
+	const old = [...links.workloads, ...shards.workloads].map(id => 'workload:v1:' + id + ':passed');
+	const last = 'chapter:v1:short-links:last';
+	try {
+		for (const key of old) write(key, '1');
+		write(last, 'creator-links');
+		expect(passedWorkload('split-links')).toBe(true);
+		expect(chapterStatus(shards).complete).toBe(false);
+		expect(scenarioLink(links)).toBe('/workshops/new-grad/short-links');
+		for (const id of links.workloads) write(workloadPassKey(id), '1');
+		expect(scenarioLink(links)).toContain('restart=1');
+		restartCompleted(links);
+		expect(chapterStatus(links).passed).toBe(0);
+		expect(passedWorkload('follow-link')).toBe(true);
+	} finally {
+		for (const key of [...old, last, ...links.workloads.map(workloadPassKey),
+			chapterKey(links) + ':last', chapterKey(links) + ':replay']) remove(key);
+	}
+});

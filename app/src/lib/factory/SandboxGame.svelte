@@ -1066,12 +1066,7 @@
 													onclick={() => inspectBench('wire', wireId!)}
 												>
 													Inspect link
-												</button>{/if}<button
-												aria-label="Disconnect"
-												onclick={() => disconnect(a, b)}
-											>
-												<PixelIcon name="X" size={12} />
-											</button>
+												</button>{/if}
 										</div>{:else}<p>No connections</p>{/each}</details>
 									{#if !['counter', 'report'].includes(node.kind)}<button
 											class="remove"

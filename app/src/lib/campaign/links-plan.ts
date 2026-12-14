@@ -6,18 +6,29 @@ import { advanced } from './links-design';
 
 type Goal = Omit<Mission, 'tier' | 'start' | 'dials'>;
 const redirects = 'Timely redirects (%)', writes = 'Timely publishes (%)', pages = 'Timely creator pages (%)', rent = 'Storage lease ($/hr)';
-const spec = (id: string, title: string, budget: number, wave: number): Goal => ({
-	id, title, objective: 'Deliver at least 95% of ' + (wave ? 'redirects, publishes and creator pages' : 'redirects and publishes') +
-		' each correctly within 200 ms. Keep storage at $' + budget + '/hr or less.',
-	stack: ['Node.js', 'PostgreSQL', ...(advanced(id) ? ['Redis'] : [])],
-	targets: [...[redirects, writes, ...(wave ? [pages] : [])].map(metric => ({ metric, threshold: 95 })),
-		{ metric: rent, threshold: budget, maximum: true }],
-	observations: ['Peak shard queue', ...(advanced(id) ? ['Redis hits', 'Stale redirects'] : []), ...(wave ? ['Stale creator pages'] : [])],
-});
+const prompt = 'Publishes within 60 ms (%)', visible = 'Visible at confirmation (%)';
+const spec = (id: string, title: string, budget: number): Goal => {
+	const junior = advanced(id), sharding = id === 'split-links', fast = id === 'follow-link';
+	const targets = [redirects, fast ? prompt : writes];
+	if (!fast) targets.push(pages);
+	return {
+		id, title, gradingVersion: junior || sharding ? 4 : 3, measurementVersion: junior || sharding ? 4 : 3,
+		objective: fast
+			? 'Confirm 95% of publishes within 60 ms and redirect 95% of visitors correctly within 200 ms.'
+			: 'Deliver at least 95% of redirects, publishes and creator pages each correctly within 200 ms. ' +
+				(id === 'creator-links' ? 'Every link must appear on the dashboard at confirmation.' : 'Keep storage at $' + budget + '/hr or less.'),
+		stack: ['Node.js', 'PostgreSQL', ...(junior ? ['Redis'] : sharding ? [] : ['DynamoDB'])],
+		targets: [...targets.map(metric => ({ metric, threshold: 95 })),
+			...(id === 'creator-links' ? [{ metric: visible, threshold: 100 }] : []),
+			...(junior || sharding ? [{ metric: rent, threshold: budget, maximum: true }] : [])],
+		observations: junior ? ['Peak shard queue', 'Redis hits', 'Stale redirects', 'Stale creator pages']
+			: sharding ? ['Peak shard queue'] : [fast ? visible : prompt],
+	};
+};
 export const goals: readonly Goal[] = [
-	spec('follow-link', 'Follow the link', 12, 0), spec('split-links', 'More links than one server can handle', 15, 0),
-	spec('creator-links', 'My links', 18, 1), spec('big-publisher', 'One enormous publisher', 26, 2),
-	spec('hot-link', 'One link goes viral', 23, 2),
+	spec('follow-link', 'Printing tickets', 15), spec('creator-links', 'Where is my link?', 15),
+	spec('split-links', 'The festival rush', 48), spec('big-publisher', 'One enormous publisher', 56),
+	spec('hot-link', 'One link goes viral', 53),
 ];
 export function plan(id: string, board: Installation, seed: number): SimulationPlan {
 	const interval = 100, duration = waveSeconds * 1000;
@@ -25,46 +36,58 @@ export function plan(id: string, board: Installation, seed: number): SimulationP
 	const fiber = board.nodes.find(n => n.tool === 'fiber');
 	const next = (source: string | undefined, tool: string) => board.nodes.find(n =>
 		n.tool === tool && board.links.some(([a,b]) => a === source && b === n.id));
-	const app = next(fiber?.id, 'app'), db = next(app?.id, 'db'), redis = next(app?.id, 'cache');
-	if (!fiber || !app || !db) return invalid('Connect Public fiber to Node.js and Node.js to PostgreSQL.');
+	const comparison = id === 'follow-link' || id === 'creator-links';
+	const app = next(fiber?.id, 'app'), kv = comparison && app?.settings.linkStore === 'DynamoDB';
+	const db = next(app?.id, kv ? 'dynamo' : 'db'), redis = next(app?.id, 'cache');
+	if (!fiber || !app || !db) return invalid('Connect Public fiber to Node.js and Node.js to the selected link store.');
 	const junior = advanced(id), cache = junior && app.settings.linkCache === 'Redis first';
 	if (cache && !redis) return invalid('Connect Redis to the Node.js query output.');
-	const layout = preset('Indexed SQL');
-	layout.group = !junior && db.settings.linkGroup === 'Creator' ? 'Creator' : 'Short code';
-	layout.secondary = junior || db.settings.secondary === 'Enabled';
-	layout.partitionCount = junior || db.settings.linkShards === '4' ? 4 : 1;
-	layout.buckets = junior && db.settings.buckets === '4' ? 4 : 1;
-	layout.capacity = junior && db.settings.diskPlan === 'Expanded' ? 'Expanded' : 'Standard';
-	const extraWrites = id === 'split-links' || id === 'creator-links' ? 1 : 0;
+	const layout = preset(kv?'Key-value':'Indexed SQL');
+	layout.secondary = true;
+	const installed = board.nodes.filter(n=>n.tool==='db');
+	const servers = installed.filter(n=>board.links.some(([a,b])=>a===app.id && b===n.id)).map(n=>n.id).sort();
+	if(!comparison && (installed.length>4 || (junior && servers.length!==4))) return invalid('Use four connected PostgreSQL servers.');
+	layout.partitionCount = comparison ? 1 : servers.length;
+	layout.buckets = junior && app.settings.buckets === '4' ? 4 : 1;
+	layout.capacity = junior && app.settings.diskPlan === 'Expanded' ? 'Expanded' : 'Standard';
+	const extraWrites = id === 'split-links' ? 1 : 0;
 	const repeatCount = id === 'hot-link' ? 8 : 0;
-	const bursts = extraWrites || repeatCount ? [1,2,6,7,11,12] : [];
+	const bursts = extraWrites ? [1,6,11] : repeatCount ? [1,2,6,7,11,12] : [];
 	const correction = repeatCount ? { at: 1900, code: 'k7x', destination: '/concert/live' } : undefined;
 	const planned = bursts.length ? [1,6,11].map(t => ({ at: t, label: repeatCount ? 'k7x shared' : 'Publishing rush' }))
 		: [{ at: 0, label: junior ? 'Launch Desk publishes' : 'First redirects' }];
 	if (correction) planned.splice(1, 0, { at: correction.at / 1000, label: 'Destination edited' });
-	const run = new LinkExchange(junior ? 2 : id === 'creator-links' ? 1 : 0, layout, undefined, false, seed, {
+	const run = new LinkExchange(junior ? 2 : 1, layout, undefined, comparison, seed, {
+		burstDurationMs: extraWrites ? 500 : undefined,
+		publishDeadlineMs: comparison ? 60 : undefined, checkCreatorVisibility: comparison,
 		bursts, extraWrites, repeatCount, repeatedCode: 'k7x', correction, cacheSeconds: Number(redis?.settings.ttl ?? 8),
-		client: fiber.id, app: app.id, store: db.id, cache: cache ? redis?.id : undefined,
+		servers: comparison ? undefined : servers, client: fiber.id, app: app.id, store: db.id, cache: cache ? redis?.id : undefined,
 	});
-	const cost = run.cost + layout.partitionCount - 1 + (cache ? 5 : 0);
+	const cost = installed.length*12 + (layout.capacity==='Expanded'?8:0) + (cache ? 5 : 0);
 	const loads = run.loads.slice(0, layout.partitionCount);
-	const depth = () => loads.reduce((sum, _, i) => sum + run.queue(i), 0);
+	const lanes = new Map((comparison?[db.id]:servers).map((name,i)=>[name,i]));
 	return { interval, duration, pace: 1, model: {
 		planned,
 		advanceTo: ms => run.advanceTo(ms),
 		floor: () => ({ board, traffic: run.traffic, flow: run.flow, replyFlow: run.replyFlow,
-			queue: node => node.id === db.id ? depth() : 0, condition: () => '',
+			queue: node => lanes.has(node.id) ? run.queue(lanes.get(node.id)!) : 0, condition: () => '',
 			cache: key => key === redis?.id ? run.meter.read(Math.floor(run.time)) : undefined }),
-		metrics: () => {
+		metrics: (): Record<string, number> => {
 			const data = run.snapshot();
+			if (comparison) return { [prompt]: run.publishStats.prompt, [visible]: run.publishStats.visible,
+				[redirects]: data.redirects ?? 0, [writes]: data.writes ?? 0, [pages]: data.pages ?? 0 };
 			return { [redirects]: data.redirects ?? 0, [writes]: data.writes ?? 0, [pages]: data.pages ?? 0,
 				[rent]: cost, 'Peak shard queue': Math.max(...loads.map(l => l.peak)), 'Redis hits': run.hits, 'Stale redirects': run.staleRedirects, 'Stale creator pages': data.stalePages };
 		},
-		evidence: () => [
-			{ title: 'Work by shard', columns: ['Shard', 'Reads', 'Writes', 'Work units', 'Peak queue'],
-				rows: loads.map((l,i) => [i,l.reads,l.writes,l.work,l.peak].map(String)) },
+		evidence: () => comparison ? [
+			...run.indexProbeEvidence(),
+			{ title: 'Last replies', columns: ['Request', 'Key', 'Time (ms)'],
+				rows: Object.values(run.snapshot().last).map(t => [t.operation, t.input, String(t.latency)]) },
+		] : [
+			{ title: 'Work by shard', columns: ['Server', 'Links', 'Reads', 'Writes', 'Work units', 'Peak queue'],
+				rows: loads.map((l,i) => [servers[i],run.records(i),l.reads,l.writes,l.work,l.peak].map(String)) },
 			{ title: 'Last replies', columns: ['Request', 'Key', 'Shards', 'Rows', 'Time'],
-				rows: Object.values(run.snapshot().last).map(t => [t.operation, t.input, t.partitions.join(', ') || 'Redis', String(t.rows), t.latency + ' ms']) },
+				rows: Object.values(run.snapshot().last).map(t => [t.operation, t.input, t.partitions.map(i=>servers[i]).join(', ') || 'Redis', String(t.rows), t.latency + ' ms']) },
 		],
 	} };
 }

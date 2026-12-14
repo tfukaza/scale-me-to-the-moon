@@ -42,7 +42,6 @@
 		fiberMount,
 		footprintRadius, machineGrid, platformAt, occupiedAt, nearestOpenTile, machineRadius,
 		deckBounds,
-		extensionLength,
 
 		machines,
 		type Board,
@@ -109,7 +108,7 @@
 		editable,
 		wiring = true,
 		inspection = true,
-		guidedConnection, guideEndpoints, showTrafficKey = true, showQueueFeedback = false, dockCamera = false,
+		guidedConnection, guideEndpoints, guideRemoval, lockedLink, rerouteOnly, showTrafficKey = true, showQueueFeedback = false, dockCamera = false,
 		inspect,
 		put,
 		connect,
@@ -143,6 +142,9 @@
 		wiring?: boolean;
 		inspection?: boolean;
 		guidedConnection?: { from: string; to: string };
+		guideRemoval?: boolean;
+		rerouteOnly?: boolean;
+		lockedLink?: (a: string, b: string) => boolean;
 		guideEndpoints?: { from: string; to: string };
 		showTrafficKey?: boolean;
 		dockCamera?: boolean;
@@ -274,7 +276,7 @@
 			const pts = paths.get(id);
 			if (!a || !b || !pts) return [];
 			return [{
-				id, link, jacket: jackets.get(id), fixed:!!a.fixed || !!b.fixed, repliesBlocked: link[3] === 'block', fromLabel: a.label, toLabel: b.label, down: id === downLink || !!sim.lineDown?.(link[2]??''),
+				id, link, jacket: jackets.get(id), fixed:!!a.fixed || !!b.fixed || !!lockedLink?.(from, to), repliesBlocked: link[3] === 'block', fromLabel: a.label, toLabel: b.label, down: id === downLink || !!sim.lineDown?.(link[2]??''),
 				mismatch: sim.connectionIssue?.(a.id,b.id) ?? (schematic ? '' : cableMismatch(a, b)), note: sim.cableNote?.(a.id,b.id) ?? '', pts, length: polylineLength(pts),
 			}];
 		});
@@ -307,8 +309,6 @@
 	});
 	const minPixels = $derived(Math.max(1, Math.round(dpr)));
 	const maxPixels = $derived(Math.max(minPixels * 4, fitPixels(cameraWidth, cameraHeight, frame, dpr)));
-	const extension = $derived([corners[1], project({ x: bounds.width + extensionLength, y: bounds.y }),
-		project({ x: bounds.width + extensionLength, y: bounds.y + bounds.height }), corners[2], corners[1]]);
 	function placement(p: Point) {
 		if(platforms){
 			const platform = platformAt(platforms, p);
@@ -516,7 +516,52 @@
 	});
 	const draggingCable = $derived(cableTip !== null);
 	const movingCableId = $derived(draggingCable ? cableEdit?.id : undefined);
-	const highlightedCable = $derived(!origin ? routes.find(route => route.id === (pointedCable || focusedCable)) : undefined);
+	const pairHint = $derived(guideEndpoints ?? guidedConnection);
+	const hintId = $derived(pairHint && pairHint.from + '>' + pairHint.to);
+	let cachedHint = '', hintPoints: Point[] | undefined;
+	const guidePath = $derived.by(() => {
+		if (!pairHint || !hintId || !editable || !wiring || placing || draggingCable) return;
+		if (guideRemoval) return paths.get(hintId);
+		if (paths.has(hintId) || !byId.has(pairHint.from) || !byId.has(pairHint.to)) return;
+		const key = geometryKey + hintId;
+		if (cachedHint !== key) {
+			cachedHint = key;
+			hintPoints = cablePaths([...board.links, [pairHint.from, pairHint.to]], byId, bounds).get(hintId);
+		}
+		return hintPoints;
+	});
+	let hit = $state.raw<{id: string; x: number; y: number}>();
+	const highlightedCable = $derived(!origin && editable && wiring && !placing && !movingNode && disconnect
+		? routes.find(route => !route.fixed && route.id === (pointedCable || hit?.id || focusedCable || (guideRemoval && hintId))) : undefined);
+	function pointCable(e: MouseEvent) {
+		if (e.target instanceof Element && e.target.closest('.cut-wire')) return;
+		if (!editable || !wiring || !disconnect || placing || origin || drag || !(e.target instanceof Element && e.target.matches('.surface'))) {
+			hit = undefined;
+			return;
+		}
+		const r = world.getBoundingClientRect();
+		const x = (e.clientX - r.left) / scale, y = (e.clientY - r.top) / scale;
+		let best = ((coarsePointer ? 15 : 9) / scale) ** 2;
+		let nearest: typeof hit;
+		for (const route of routes) {
+			if (route.fixed) continue;
+			const points = raisedCable(route.pts).pts;
+			for (let i = 1; i < points.length; i++) {
+				const a = points[i - 1], b = points[i], dx = b.x - a.x, dy = b.y - a.y;
+				const t = Math.max(0, Math.min(1, ((x-a.x)*dx + (y-a.y)*dy) / (dx*dx + dy*dy || 1)));
+				const px = a.x + t*dx, py = a.y + t*dy;
+				const distance = (x-px)**2 + (y-py)**2;
+				if (distance < best) {
+					best = distance;
+					nearest = {id: route.id, x: px, y: py};
+				}
+			}
+		}
+		hit = nearest;
+	}
+	export function focusWire(from: string, remove: boolean) {
+		view.querySelector<HTMLButtonElement>(remove ? '.cut-wire' : '[data-cable-source="' + CSS.escape(from) + '"]')?.focus({preventScroll:true});
+	}
 	const snappedCable = $derived.by(() => {
 		if (!draggingCable || !proposal?.allowed) return null;
 		const { from, to, id } = proposal;
@@ -549,6 +594,7 @@
 		revision;
 		if (!editable) return;
 		if (placing) {
+			if (!preview && !suggestion) return;
 			const tile = preview ?? suggestedTile;
 			return occupied(tile) ? undefined : landingAt(tile);
 		}
@@ -670,6 +716,7 @@
 		if (!e.isPrimary || e.button !== 0 || drag || cablePointer) return;
 		suppress = false;
 		pulled = null;
+		hit = undefined;
 		if (!n) clearCable();
 		if (n?.fixed) return;
 		if (n?.kind === 'client') {
@@ -820,7 +867,7 @@
 		get cable() { return cableEdit?.id ?? ''; },
 		get placementError() { return placing ? placementNotice : ''; },
 		get toolHint() {
-			if (placing) return 'Place ' + ghostLabel + ' · ' + (landingHint || (platforms ? 'Choose a free tile' : 'Dashed edge extends floor'));
+			if (placing) return 'Place ' + ghostLabel + ' · ' + (landingHint || 'Choose a free tile');
 			if (origin && proposal) return proposal.from.label + ' → ' + proposal.to.label + (proposal.issue ? ' · ' + proposal.issue : '');
 			if (origin) return cableEdit
 				? 'Drop on a machine to reroute or on the floor to disconnect'
@@ -866,7 +913,7 @@
 	function placeAt(p: Point) {
 		const target = placement(p);
 		if (!target) {
-			placementNotice = platforms?'Choose a tile on a platform':'Choose a floor tile or the dashed expansion strip';
+			placementNotice = platforms?'Choose a tile on a platform':'Choose a free tile';
 			return;
 		}
 		if (occupied(target)) {
@@ -892,7 +939,7 @@
 		if (!n) return;
 		if (n.fixed && origin) return;
 		if (placing) {
-			placeAt(preview ?? suggestedTile);
+			placeAt(e.detail ? pointer(e) : suggestedTile);
 			return;
 		}
 		if (origin) {
@@ -902,7 +949,7 @@
 			else finishCable(id);
 		} else if (inspection) inspectInstalled(n);
 	}
-	const marks = $derived([...markedPath,selected, highlight, origin, over, hovered, focused, movingNode]);
+	const marks = $derived([pairHint?.to ?? "",...markedPath,selected, highlight, origin, over, hovered, focused, movingNode]);
 	const deckCenter = $derived({ x: (corners[0].x + corners[2].x)/2, y: (corners[0].y + corners[2].y)/2 });
 	function reveal(p: Point) {
 		const margin = Math.min(90, viewport.width / 4, viewport.height / 4);
@@ -954,7 +1001,7 @@
 		center = deckCenter;
 		const target = byId.get(highlight || (followSelection ? selected : ''));
 		if (target) reveal(project(target));
-		else if (placing) reveal(ghost);
+		else if (placing && suggestion) reveal(ghost);
 		else if (platforms?.length) {
 			const entrance=grid.find(n=>n.kind==='client');
 			const app=grid.find(n=>n.kind==='app');
@@ -963,7 +1010,7 @@
 	}
 	let framedSelection = '';
 	$effect(() => {
-		const id = highlight || (followSelection ? selected : ''), spot = placing && suggestedTile;
+		const id = highlight || (followSelection ? selected : ''), spot = placing && suggestion && suggestedTile;
 		untrack(() => {
 			const n = byId.get(id);
 			if (framedSelection && framedSelection === id) { framedSelection = ''; return; }
@@ -1014,9 +1061,9 @@
 			nodes, animatePausedWarnings,
 			stillTraffic: board.bays?.length ? reduceMotion && !animateAnyway : undefined, ingressId:board.publicIngress?.id, routes: visibleRoutes, flow: sim.flow, replyFlow: sim.replyFlow, traffic: sim.traffic, slots: sim.slots ? (id: string) => sim.slots?.(id) : undefined, clock: clock ?? sim.clock, paused, speed, frame: sceneView, deck: bounds, platforms, fibers, bays:board.bays, scale,
 			rim: activeRim, marked: marks, destination: over !== origin ? over : '', highlightCable: highlightedCable,
-			draft: draftCable, extension: placing && !platforms ? extension : undefined,
-			suggestion: placing ? project(suggestedTile) : undefined,
-			ghost: placing ? { ...ghost, url: machineSprite(placing,1,ghostArt).url, radius: footprintRadius(placing,placingArt) } : undefined,
+			draft: draftCable, guidePath,
+			suggestion: placing && suggestion ? project(suggestedTile) : undefined,
+			ghost: placing && preview ? { ...ghost, url: machineSprite(placing,1,ghostArt).url, radius: footprintRadius(placing,placingArt) } : undefined,
 		});
 	onMount(() => {
 		const coarse = matchMedia('(pointer: coarse)');
@@ -1086,7 +1133,7 @@
 		onfocus={() => { focusedCable = route.id; reveal(point); }}
 		onblur={() => (focusedCable = '')}
 		onkeydown={(e) => {
-			if (e.key !== 'Delete' && e.key !== 'Backspace') return;
+			if (!disconnect || e.key !== 'Delete' && e.key !== 'Backspace') return;
 			e.preventDefault();
 			disconnect?.(route.link[0], route.link[1]);
 			clearCable();
@@ -1119,10 +1166,11 @@
 			hovered = machineAt(e.target instanceof Element ? e.target : null)
 				|| (e.target instanceof Element && e.target.matches('.surface') ? nearbyMachine(e) : '');
 		}
+		if (e.pointerType !== "touch") pointCable(e);
 		if (placing) preview = placement(pointer(e));
 		else if (origin && !cablePointer) updateCableTip(e);
 	}}
-	onpointerleave={() => { preview = null; hovered = ''; }}
+	onpointerleave={(e) => { preview = null; hovered = ''; if (e.pointerType !== 'touch') hit = undefined; }}
 >
 	<OrbitalTraffic {paused} />
 	<button
@@ -1134,6 +1182,7 @@
 		onclick={(e) => {
 			if (suppress) { suppress = false; return; }
 			if(placePlatform){placePlatform(pointer(e));return;}
+			if (!placing && e.detail) pointCable(e);
 			if (placing && editable) placeAt(e.detail ? pointer(e) : suggestedTile);
 		}}
 	></button>
@@ -1234,7 +1283,7 @@
 					{#each (node.sprite.art === 'client' && node.kind === 'client' ? fiberRims : machineRims) as rim, i}
 						{@const side = rim.side}
 						<button class="cable-handle rim-handle"
-							class:revealed={node.id === hovered || node.id === focused || node.id === rimHover || node.id === origin || node.id === over || (node.id === highlight && !origin)}
+							class:revealed={node.id === pairHint?.from || node.id === hovered || node.id === focused || node.id === rimHover || node.id === origin || node.id === over || (node.id === highlight && !origin)}
 							class:back={side === 'left' || side === 'top'}
 							style:--rim-band={rim.band} style:--rim-stroke={rim.stroke}
 							data-cable-source={node.id} data-cable-node={node.id} data-rim={side}
@@ -1263,7 +1312,7 @@
 						</button>
 					{/each}
 				{/each}
-				{#if disconnect && (!board.bays || scale >= 0.65)}
+				{#if (disconnect || rerouteOnly) && (!board.bays || scale >= 0.65)}
 					{#each routes.filter(r=>!r.fixed) as route (route.id)}
 						{@render cableEnd(route, 'source')}
 						{@render cableEnd(route, 'destination')}
@@ -1287,7 +1336,20 @@
 				{@const rise = machineSprite(held?.kind ?? placing ?? 'app', held?.level ?? 1, held?.art ?? ghostArt).rise}
 				<div class="join-hint" role="status" style:left={at.x + 'px'} style:top={at.y - 66 - rise + 'px'}>{landingHint}</div>
 			{/if}
-			{#if placing}
+			{#if highlightedCable}
+				{@const route = highlightedCable}
+				{@const at = hit?.id === route.id ? hit : interpolatePolyline(raisedCable(route.pts).pts, 0.5)}
+				<button class="cut-wire" style:left={at.x + 'px'} style:top={at.y + 'px'}
+					style:--size={(coarsePointer ? 44 : 26) / scale + 'px'}
+					aria-label={'Disconnect ' + route.fromLabel + ' to ' + route.toLabel}
+					onclick={() => {
+						const [from, to] = route.link;
+						hit = undefined;
+						pointedCable = focusedCable = '';
+						disconnect?.(from, to);
+					}}>×</button>
+			{/if}
+			{#if placing && suggestion}
 				{@const tile = project(suggestedTile)}
 				<div class="tile-target" data-teach="tile" style:left={tile.x + 'px'} style:top={tile.y + 'px'} aria-hidden="true"></div>
 			{/if}
@@ -1306,6 +1368,14 @@
 </div>
 
 <style>
+	.cut-wire {
+		position:absolute; z-index:20; pointer-events:auto; cursor:pointer;
+		transform:translate(-50%, -50%); padding:0; width:var(--size); height:var(--size);
+		display:grid; place-items:center; background:#1b2332; color:#ffcc83;
+		border:1px solid currentColor; font-size:calc(var(--size) * .75); line-height:1;
+	}
+	.cut-wire:hover, .cut-wire:focus-visible { color:#ff897d; }
+
 	.machine.connect-target { outline: 2px dashed var(--lunar-sand); outline-offset: 2px; }
 	.ingress-pin {
 		position:absolute; z-index:4; pointer-events:auto; cursor:pointer;

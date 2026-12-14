@@ -10,23 +10,28 @@ Teach each technology at its first meaningful decision. Reuse it whenever it mak
 
 A Tutorial guides the new decisions through short story pages, matched measurements and prompts beside the controls. A Campaign offers an optional experiment and leaves the final design to the player. Both formats begin with a customer, a reason to care, a request path and measurable requirements. Compare the costs of alternatives before recommending one. Explain the outcome using the measured board and accept valid alternatives.
 
+Guide wiring on the floor. Use a `connect` or `disconnect` cue with the actual source and destination for the current board. Resolve repeated machines by their role and remaining work. Explain why the cable belongs there, then let the blinking line or × guide the action. Keep the inspector for diagnostics and settings. For a building, give the `build` cue a `near` tool or a specific `spot` in board coordinates. Leave space to see the next cable. Accept any legal placement and test the hint with its preferred tile occupied.
+
 Each goal should make sense on its own. Introduce the customer and what changed, explain the problem before naming a new tool, then state the target and first experiment. On success, connect the measured outcome to the decision that produced it. In Order fulfillment the shop reserves Lina’s bag, the clerk needs her new address, and the shop then asks the dispatcher to check payment too.
 
-Closing a completed scenario’s result opens **Worth knowing**. Add a short [recap](../../app/src/lib/campaign/recaps.ts) for each scenario. Cover the whole scenario in terms that hold for different passing designs and goal orders. Keep numbers from the player’s attempt in the goal debrief. Name the work saved and the cost someone else paid. Give a concrete situation where that trade could reverse, such as logging every click but rarely reading the log. Practice and failed runs return to the experiment.
+Closing a completed scenario’s result opens **What you learned**. Add a short [recap](../../app/src/lib/campaign/recaps.ts) for each scenario. Cover the whole scenario in terms that hold for different passing designs and goal orders. Keep numbers from the player’s attempt in the goal debrief. Name the work saved and the cost someone else paid. Give a concrete situation where that trade could reverse, such as logging every click but rarely reading the log. Practice and failed runs return to the experiment.
 
 ## New Grad
 
-Eleven Tutorials introduce the foundations. Five Campaigns ask players to combine them. Each row lists the new decision and the knowledge it builds on.
+Twelve Tutorials introduce the foundations. Five Campaigns ask players to combine them. Each row lists the new decision and the knowledge it builds on.
 
 | Scenario | New decision | Prior knowledge or supplied setup |
 | --- | --- | --- |
 | Your first web server | Wire a request path and verify latency and read-your-writes | Modem and floor controls |
 | Catalog launch | Compare database capacity with limiting concurrent work through PgBouncer | Working web app and database |
 | Guestbook | Trade shared access for a single-host embedded store | Working remote database and readback |
-| [The publishing platform](sql-vs-nosql.md) | Balance index upkeep, join costs, document references and embedding | Both stores hold the same newsroom data |
+| [The publishing platform](sql-vs-nosql.md) | Balance index upkeep, joins and copying a byline | PostgreSQL holds the newsroom data |
+| The expanding catalog | Separate product shape from shared supplier identity | Compare PostgreSQL tables, JSONB and MongoDB documents |
 | The morning edition | Offload public reads, then protect the editor’s read-your-writes guarantee | A working PostgreSQL path. Place one read replica and wire both replication and queries |
 | Festival poster | Speed up repeat scans, correct a printed link with a purge, then preserve bookmarked artwork with immutable URLs | Node.js holds the original files. Cloudflare caching carries forward after opening day |
-| Short links | Choose a lookup key, divide writes across shards and pay for a second index for creator pages | Unique codes and a working app are provided. A single PostgreSQL icon represents the store and its shards |
+| The unexpected query | Find films by language and genre with two existing indexes, then prepare a frequent lookup | Compare filtering after a query, intersecting IDs and maintaining a third index |
+| Short links | Compare prompt confirmation with immediate dashboard visibility | Choose PostgreSQL or DynamoDB on Node.js. Both lookups and all 800 links are supplied |
+| Sharding | Spread festival writes across servers | Keep PostgreSQL and its indexes. Build and wire three more servers. Compare per-server queues, rows and cost |
 | Dispatch desk | Trace a task from producer to broker to worker and share capacity between deadlines | RabbitMQ and two Celery workers are wired |
 | Order fulfillment | Chain shipments to successful reservations, group independent address and print requests, then recover payment and stock confirmations | Each goal supplies the task route and two workers. Choose workflow and group on Node.js. Install PostgreSQL for the restart |
 | The reading list | Decide whether to prepare lists on publish or combine stories on demand | Queue, worker, source rows and connections already installed |
@@ -50,7 +55,12 @@ Eleven Tutorials introduce the foundations. Five Campaigns ask players to combin
 | Index updates | Resume a missed feed and suppress repeated versions | Replaying work can repeat an effect |
 | Auction Night | Serialize by lot under a storage budget and enforce the closing boundary | Commit checks from Last seat and grouping from Order fulfillment |
 | Midnight Drop | Shift capacity as locality changes and keep cached prices current | Redis and PgBouncer are wired on arrival |
+| Activity history | Choose a Cassandra partition key, clustering order and time bucket | Follow a user query across a month boundary |
+| People you may know | Compare SQL adjacency lookups and Neo4j traversal | Follow two paths and bound expansion at a popular user |
+| The hash ring | Compare modulo, consistent hashing and virtual nodes. Move four servers to five | Two Measure experiments lead into a guided Ready run with concurrent edits |
+| Growing pains | Expand a live three-server cluster before the premiere | Choose routing before Ready. Place, wire, copy, catch up, verify and switch under load |
 | The viral link | Distinguish a busy creator partition from a single viral code | Four shards, a creator index and a connected Redis |
+| The marketplace | Assign product, history, checkout and graph queries under a shared lease | Apply the database Tutorials independently |
 | The celebrity problem | Choose which audiences justify background deliveries | A prepared list, a queue and a worker, with the audience split visible |
 | On call | Distinguish app saturation from database saturation under similar symptoms | A tuned pool is provided for both incidents |
 | The shared machine | Resize a Pod for one trailer, then split the same ten units across preview encoders | FFmpeg and a connected host are supplied. A Pod must fit on one machine |
@@ -91,5 +101,7 @@ Senior integrates estimates, traffic shifts, failures and cost on one growing bo
 | Staff | The cloud migration | 365 days | Balance hardware lead time, transfer costs and contract renewals. |
 
 ## Authoring checks
+
+Read each goal in play order, including the first failed result, its coaching, the next prompt and the closing recap. Give each explanation one home. A worked example should apply the concept, the board cue should point to the next action, and the recap should draw out a consequence. Keep essential targets and direct-entry context. Move optional background to Review lesson when it would otherwise repeat an earlier step.
 
 Keep the difficulty consistent across the menu, routes, installed mission and available equipment. Give each wired scenario one Build menu and one set of inspector controls for all its goals. A setting may depend on the selected machine, its connections or another setting. Keep earlier choices visible and editable when the workload changes. A goal can still supply a separate starter board and its own targets. Use the shared engine and scenario profiles. Test the actual editor, a passing alternative, a failed attempt and a restart. Check both seeds in the campaign golden tests. See [the playtest checklist](campaign.md#reviewing-tutorials-and-workshops).

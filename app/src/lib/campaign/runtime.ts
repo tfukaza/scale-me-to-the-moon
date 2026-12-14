@@ -18,6 +18,7 @@ export interface Mission {
 	dials: readonly Dial[]; targets: readonly Target[];
 	observations?: readonly string[];
 	resources?: readonly { href: string; label: string }[];
+	mode?: 'live' | 'measure';
 	gradingVersion?: number;
 	measurementVersion?: number;
 	events?: readonly ScheduledAction<string>[];

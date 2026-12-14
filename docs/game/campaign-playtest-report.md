@@ -1,15 +1,35 @@
 # Campaign playtest report
 
+## Tiny Orbit playthrough
+
+Browser checks covered desktop (1,250 px) and narrow (390 px) layouts. The test used a temporary keyboard shortcut for cable completion and removed it afterward. Drag hit testing remains a manual check.
+
+| Scenario | Observed result |
+| --- | --- |
+| The unexpected query | The original DynamoDB lookup fetched 100 trailers. PostgreSQL intersected two lists and fetched 10. A combined index passed the busier second goal. |
+| Sharding | One server completed 21.74% of publishes on time. After installing and connecting three additional servers, all three request types reached 100%. |
+| The hash ring | Adding a single token moved 89 records with a spread of 141. Virtual nodes moved 188 with a spread of 53. The Tutorial stopped after the snapshot with one pending edit. Catch-up, verification and cutover passed. |
+| Growing pains | Restored a paused copy after reload. The successful run moved 216 links, switched before the 18 s rush and served 99.85% on time with zero lost updates or wrong redirects. A late switch failed even though all records arrived. |
+
+## Database models and access patterns
+
+The publishing workshops now use PostgreSQL for both shared and copied names. Earlier reports below describe retired controls. See [SQL and NoSQL](sql-vs-nosql.md) for the assumptions behind the new measurements.
+
+Chromium at 1250 px and 390 px checked the opening, starter measurement, settings, successful measurement and recap for each goal in The expanding catalog, Activity history, People you may know and The marketplace. The same checks covered the archive import, the byline correction and the first redirect. At 1250 px the newsletter run followed the join question through copying the byline. At both widths, Short links started on PostgreSQL, moved to DynamoDB for the print deadline and returned to PostgreSQL for immediate dashboard visibility. The old split-links bookmark opened Sharding. The festival rush passed on four PostgreSQL shards. Both goals of The viral link passed with four creator buckets and then a half-second Redis lifetime.
+
+[Storage regression checks](../../app/src/lib/campaign/__tests__/storage-progression.test.ts) cover matched JSONB and MongoDB outcomes, duplicate and cyclic paths, time buckets, typed fields, interrupted checkout, migration and two passing Marketplace layouts. These use a fixed sample workload. The browser checks did not exhaust alternate designs, every review dialog or every saved-board variation.
+
 ## Database scaling expansion
 
-The [curriculum](curriculum.md) includes 16 New Grad scenarios with 31 goals, including the first server. The following six additions span two difficulties. Older sections describe the builds tested at the time.
+At this earlier stage the [curriculum](curriculum.md) included 16 New Grad scenarios with 31 goals, including the first server. The following six additions span two difficulties. Older sections describe the builds tested at the time.
 
 The sequential test starts with one board per scenario, measures the previous design, changes exposed controls and wiring, and checks each passing design on seeds 7143 and 4919. The regular campaign tests cover load, resume and replay after edits. Chromium checked the new Workshop openings and measured preconfigured boards at 1250 px. Review lesson ran at 390 px. A separate run played The morning edition from the starter through both measurements, retries, cabling, routing and the closing recap. Other scenarios used automated checks for the configuration steps. After the initial browser run The viral link gained a timed destination edit.
 
 | Scenario | Observation from the simulation on seed 7143 |
 | --- | --- |
 | The morning edition | The primary alone served 9.38% in time. The replica brought this to 100%. Sending Rae to the primary fixed her verification while 113 public reads were stale. |
-| Short links | Four shards served all writes and redirects on time at $15/hr. Creator pages introduced a second lookup pattern. |
+| Short links | DynamoDB confirmed 100% of publishes within 60 ms. PostgreSQL made 100% visible at confirmation. |
+| Sharding | The four-shard PostgreSQL design met the festival targets at $18/hr. |
 | The reading list | On the quiet workload, assembling each list took eight lookups and zero background writes. The longest visit took 98 ms. |
 | Breaking news | Confirmation after a remote update took 354 ms. One isolated edit was declined. Recovery took 600 ms with no lost confirmations. |
 | The viral link | Four buckets and a half-second cache lifetime kept 98.125% of redirects correct and on time. 96 stale redirects still counted against that percentage. |

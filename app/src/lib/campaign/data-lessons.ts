@@ -5,12 +5,13 @@ import type { Tool } from './equipment';
 export const dataLessons: Record<string, Lesson> = {};
 export const dataHandoffs: Record<string, LessonHandoff> = {};
 
-function comparison(id: string, tool: Tool, field: string, title: string, concept: string, options: string[], metric: string, transfer: string) {
+function comparison(id: string, tool: Tool, field: string | undefined, title: string, concept: string, options: string[], metric: string, transfer: string) {
 	const design = designFor.get(id);
 	if (!design) throw new Error('Missing data design for ' + id);
 	dataHandoffs[id] = { tool, field };
 	dataLessons[id] = lab(title, concept, 'Replay the same arrivals on both designs.', title, options, metric,
-		transfer, transfer, (board, choice) => { if (choice) design.solve(id, board); });
+		transfer, transfer, (board, choice) => { if (id==='live-move' && !choice) board.nodes.find(n=>n.tool==='app')!.settings.routing='Hash ring';
+			else if (choice) design.solve(id, board); });
 }
 
 comparison('morning-rush', 'app', 'readTraffic', 'Who serves the morning rush?',
@@ -29,16 +30,16 @@ comparison('newsroom-outage', 'replica', 'promotion', 'Who takes over?',
 	'A readable copy needs permission to accept writes. Before it takes over, the system must prevent the previous writer from accepting conflicting changes.',
 	['Read only', 'Promote'], 'Writer recovered', 'Check the recovered version against the last save the newsroom confirmed.');
 
-comparison('follow-link', 'db', 'linkGroup', 'What does a visitor know?',
-	'A visitor supplies a short code. A lookup organized by creator has to search for that code across creators.',
-	['Creator', 'Short code'], 'Timely redirects (%)', 'Compare the rows checked for the same short code.');
-comparison('split-links', 'db', 'linkShards', 'Where do new links land?',
+comparison('follow-link', 'app', 'linkStore', 'How soon can we print?',
+	'Waiting for the studio index adds work before confirmation. A background update lets the printer start earlier.',
+	['PostgreSQL', 'DynamoDB'], 'Publishes within 60 ms (%)', 'Compare confirmation speed and dashboard visibility.');
+comparison('creator-links', 'app', 'linkStore', 'Can the editor verify the link immediately?',
+	'The editor needs to see the code as soon as publishing succeeds.',
+	['DynamoDB', 'PostgreSQL'], 'Visible at confirmation (%)', 'Check the creator index when the store confirms the write.');
+comparison('split-links', 'app', undefined, 'Where do new links land?',
 	'A hash turns a code into a number that selects its shard. Different shards have their own queues and can save different links at once.',
 	['One shard', 'Four shards'], 'Timely publishes (%)', 'Compare the busiest shard with the others during the rush.');
-comparison('creator-links', 'db', 'secondary', 'How can creators find their links?',
-	'A second index keeps links grouped by creator. Each publish has to update it, but the creator page can skip other people’s links.',
-	['One index', 'Two indexes'], 'Timely creator pages (%)', 'Check the cost of publishing as well as loading a creator page.');
-comparison('big-publisher', 'db', 'buckets', 'Which queue is growing?',
+comparison('big-publisher', 'app', 'buckets', 'Which queue is growing?',
 	'One busy publisher can overload a single shard. Spreading that creator’s entries across buckets makes the creator page combine several lists.',
 	['One bucket', 'Four buckets'], 'Peak shard queue', 'Compare work across shards and the number of shards needed for each page.');
 comparison('hot-link', 'app', 'linkCache', 'What if everyone asks for one code?',
@@ -57,3 +58,18 @@ comparison('delivery-backlog', 'app', 'feedMode', 'How much work can one story c
 comparison('mixed-audience', 'app', 'feedMode', 'Do all writers need the same policy?',
 	'Preparing a popular writer’s story for every follower is expensive. Fetching every local writer’s stories at each visit also adds up.',
 	['On read', 'Hybrid'], 'Timely current lists (%)', 'Compare the number of lookups with the cost of preparing lists.');
+
+import {specs} from './storage-design';
+for(const [id,[chapter,title,key,initial,value]] of Object.entries(specs)){
+ comparison(id,chapter==='history-store'?'cassandra':'app',key,title,'Follow the request through the selected storage layout.',[initial,value],id==='archive-events'?'Largest partition (events)':'Correct within 200 ms (%)','Compare the records examined and the work of maintaining each design.');
+}
+
+comparison('new-filter','app','lookup','Which trailers qualify?', 'Compare the records read for a two-field search.',
+	['Filter after lookup','Intersect IDs'],'Records fetched','Check the work per search.');
+comparison('daily-filter','app','lookup','Jo’s daily shortlist','A composite index stores two fields together.',
+	['Separate indexes','Composite index'],'Index entries read','Compare index work and maintenance.');
+comparison('move-keys','app','routing','A fifth server','A stable ring limits ownership changes.',
+	['Modulo','Hash ring'],'Records moved','Count how many records change hands.');
+for(const id of ['balance-ring','live-move','live-growth'])
+	comparison(id,'app','routing','Sharing the ranges','Preview the difference between the biggest and smallest shares.',
+		[id==='live-growth'?'Modulo':'Hash ring','Virtual nodes'],'Spread (records)','Compare the planned maps before moving records.');

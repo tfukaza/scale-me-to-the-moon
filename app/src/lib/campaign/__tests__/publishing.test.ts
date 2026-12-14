@@ -48,12 +48,9 @@ it('compares indexed layouts on the same rush before copying names', () => {
 	const join = run();
 	expect(step()).toBe('byline');
 	context.answers = { byline: 1 };
-	expect(step()).toBe('documents');
-	node(board, 'app').settings.schemaStore = 'MongoDB';
-	expect(step()).toBe('reference');
-	expect(run()).toEqual(join);
+	expect(join['Post pages records examined per reply']).toBe(2);
 	expect(step()).toBe('embed');
-	policy(board, surge, 'mongo', 'layout', 'MongoDB embedded author');
+	policy(board, surge, 'db', 'layout', 'Copy author name');
 	expect(step()).toBe('rush');
 	expect(run()['Post pages records examined per reply']).toBe(1);
 	expect(context.passed).toBe(true);
@@ -64,12 +61,12 @@ it('hands off after the slow acknowledgement and accepts an independent SQL solu
 	const { board, context, step, run } = play(correction);
 	expect(run()['Stale post pages']).toBeGreaterThan(0);
 	expect(step()).toBe('experiment');
-	policy(board, correction, 'mongo', 'copies', 'Wait for copies');
+	policy(board, correction, 'db', 'copies', 'Wait for copies');
 	expect(step()).toBe('compare');
 	expect(run()['Rename acknowledgement (ms)']).toBeGreaterThan(200);
 	expect(step()).toBeUndefined();
 	expect(context.passed).toBe(false);
-	node(board, 'app').settings.schemaStore = 'PostgreSQL';
+	policy(board, surge, 'db','layout','PostgreSQL tables');
 	expect(run()['Writes per rename']).toBe(1);
 	expect(context.passed).toBe(true);
 });
@@ -77,6 +74,6 @@ it('hands off after the slow acknowledgement and accepts an independent SQL solu
 it('does not point an independent player at a hidden copy policy', () => {
 	const { board, step, run } = play(correction);
 	run();
-	policy(board, surge, 'mongo', 'layout', 'MongoDB references');
+	policy(board, surge, 'db', 'layout', 'PostgreSQL tables');
 	expect(step()).toBeUndefined();
 });

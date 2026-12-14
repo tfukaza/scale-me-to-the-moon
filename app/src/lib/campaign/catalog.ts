@@ -322,7 +322,7 @@ recipes.push(
 	{...partitions('cassandra-partition-key','Cassandra partition keys','Read each user’s newest activity after all sixteen writes using the user ID.',
 		[dial('row','History partition key',['Event ID','User ID'],'A history query reads the partition identified by its user ID.')],[goal('Latest entries found by user',16)]),stack:['Apache Cassandra','Wide-column storage']},
 );
-const schemaLayout = dial('layout', 'Schema layout', [...blogLayouts],
+const schemaLayout = dial('layout', 'Author data', [...blogLayouts],
 	'Choose how Publishing finds the author name that Profiles owns. Compare layouts with the same traffic.');
 const schemaIndex = dial('index', 'Author’s newest posts', [...blogIndexOptions],
 	'An index on author and publication order limits the rows examined. A publish also has to update that index.');
@@ -330,7 +330,7 @@ const schemaObservations = ['Post pages offered', 'Post pages records examined p
 	'Author pages offered', 'Author pages records examined per reply', 'Author pages late', 'Author pages missing', 'Index writes on publish'];
 const schemaGoals = [goal('Post pages correct and on time (%)',95),goal('Author pages correct and on time (%)',95),
 	goal('Published posts verified',1)];
-const schemaLesson = exercise('New Grad','blogSchema',['PostgreSQL','MongoDB','Schema design'],blogDuration);
+const schemaLesson = exercise('New Grad','blogSchema',['PostgreSQL','Schema design'],blogDuration);
 recipes.push(
 	{...schemaLesson('three-tier-blog','Import the editorial archive',
 		'Rae is adding 34 stories to the Moonrise News archive. Can she upload them all at once while readers browse? Rae will reopen one article. At least 95% of saves, articles and author pages must each meet the 200 ms deadline.',
@@ -347,7 +347,7 @@ recipes.push(
 		'With the newsletter rush over, Ada asks the editor to correct the byline on every post. Confirm the rename within 200 ms. Readers arriving after confirmation must see the new name, including on Ada’s older posts. Keep at least 95% of both post and author pages correct and on time.',
 		[schemaLayout, schemaIndex, { ...dial('copies','When to acknowledge the rename',[...blogCopyOptions],
 			'Profiles can acknowledge after writing the name, or wait until Publishing updates every post that copies it.'),
-			when: { key: 'layout', value: blogLayouts[2] } }],
+			when: { key: 'layout', value: blogLayouts[3] } }],
 		[...schemaGoals, goal('Renames acknowledged within 200 ms',1),goal('Stale post pages',0,true)],{stage:'rename'}),
 		interval: blogInterval, observations: ['Rename acknowledgement (ms)', 'Writes per rename', 'Post pages records examined per reply', ...schemaObservations.filter(key => key !== 'Post pages records examined per reply')],
 		resources: [blogSchemaChapter, redisHotKey, databaseGuide]},

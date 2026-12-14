@@ -199,7 +199,24 @@ function migration({ box, wheel, plate }) {
 	plate(shape([[-5, 0], [-5, 13], [-14, 13], [0, 27], [14, 13], [5, 13], [5, 0]]), 0, 14, 27, 5, gold);
 }
 
+function marketplace({box,post}) {
+ box(0,0,8,49,31,18,wood);
+ box(0,0,26,52,35,3,bronze);
+ for(const x of [-22,22])post(x,-7,29,2,26,wood);
+ for(let i=0;i<7;i++){
+  const x=(i-3)*8, color=i%2?ivory:clay;
+  box(x,-3,54,8,31,5,color);
+  box(x,15,50,8,9,6,color);
+  box(x,19,44,8,3,7,color);
+ }
+ for(const [i,color] of [teal,gold,clay].entries()){
+  box((i-1)*15,4,29,12,16,9,color);
+  box((i-1)*15,4,29,3,17,10,ivory);
+ }
+}
+
 const exhibits = {
+ marketplace,
 	'workshop-cap': cap, newspaper, junction, film, ticket, upload, recovery,
 	acknowledgement: receipt, search, auction, waves: m => monitor(m, false), ledger,
 	stadium, frames, forecast: m => monitor(m, true), migration,

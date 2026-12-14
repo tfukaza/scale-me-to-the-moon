@@ -254,6 +254,7 @@ class Equipment {
 
 class Cable {
 	readonly ink: MeshSimple;
+	readonly glass = new Graphics();
 	private previous?: FloorRoute;
 	constructor(private atlas: Atlas, route: FloorRoute) {
 		this.ink = new MeshSimple({ texture: atlas.wire(cableJacket(route)) });
@@ -266,10 +267,14 @@ class Cable {
 		this.previous = r;
 		if (!old || old.jacket !== r.jacket || old.down !== r.down || old.mismatch !== r.mismatch)
 			this.ink.texture = this.atlas.wire(cableJacket(r));
+		this.glass.visible = count === parts.length && !r.down && !r.mismatch;
 		if (old && samePath(old.pts, r.pts)) {
 			this.show(count);
 			return;
 		}
+		this.glass.clear();
+		this.glass.alpha = 0.14;
+		stroke(this.glass, raisedCable(r.pts).pts, 0xb9fff4, 2);
 		// One unscaled quad per modeled sleeve or elbow. Reuse it for
 		// every frame until a socket moves or the route changes.
 		const vertices: number[] = [], uv: number[] = [], indices: number[] = [];
@@ -297,6 +302,7 @@ class Cable {
 		if (count) this.ink.geometry.indices = this.indices.subarray(0, count * 6);
 	}
 	destroy() {
+		this.glass.destroy();
 		this.ink.geometry.destroy();
 		this.ink.destroy();
 	}
@@ -498,7 +504,7 @@ export async function drawGpuFloor(
 			if (!cable) {
 				cable = new Cable(atlas, r);
 				cables.set(r.id, cable);
-				leads.addChild(cable.ink);
+				leads.addChild(cable.ink, cable.glass);
 			}
 			cable.update(lead);
 		}
@@ -556,7 +562,7 @@ export async function drawGpuFloor(
 				);
 		}
 		if (f.suggestion) outline(f.suggestion, machineRadius, 0xefbd82);
-		if (f.extension) stroke(overlay, f.extension, 0xb3c49d, 2, 7);
+		if (f.guidePath) stroke(cableOverlay, raisedCable(f.guidePath).mounts, 0xffcc83, 3, 8);
 		if (f.highlightCable) stroke(cableOverlay, raisedCable(f.highlightCable.pts).pts, 0xffdc8c, 3);
 		if (f.draft) stroke(cableOverlay, raisedCable(f.draft).mounts, f.destination ? 0xb8dc9e : 0xffdc8c, 4, 8);
 		ghost.visible = ghostPad.visible = ghostContact.visible = ghostChassis.visible = !!f.ghost;
@@ -602,7 +608,10 @@ export async function drawGpuFloor(
 		const still = f.stillTraffic ?? reduced.matches;
 		// A host without its own clock shows its model's latest moment.
 		const playhead = f.clock?.playhead ?? f.traffic?.now ?? 0;
-		if (previous === f && playhead === shownPlayhead && !links.moving && !motion.needsFrame(still, f.paused, f.animatePausedWarnings)) return;
+		const emphasis = reduced.matches ? 1 : 0.72 + 0.28 * Math.cos(now * Math.PI / 650);
+		cableOverlay.alpha = f.guidePath ? emphasis : 1;
+		overlay.alpha = f.suggestion ? emphasis : 1;
+		if (!f.guidePath && !f.suggestion && previous === f && playhead === shownPlayhead && !links.moving && !motion.needsFrame(still, f.paused, f.animatePausedWarnings)) return;
 		shownPlayhead = playhead;
 		// Render at native resolution above 1:1. At overview zoom rasterize
 		// the complete scene directly to the device grid in one pass.
@@ -631,7 +640,7 @@ export async function drawGpuFloor(
 			previous.nodes !== f.nodes ||
 			previous.routes !== f.routes ||
 			previous.marked !== f.marked ||
-			previous.extension !== f.extension ||
+			previous.guidePath !== f.guidePath || previous.suggestion !== f.suggestion ||
 			previous.highlightCable !== f.highlightCable ||
 			previous.draft !== f.draft ||
 			previous.ghost !== f.ghost ||

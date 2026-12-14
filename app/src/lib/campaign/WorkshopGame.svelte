@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { LiveAttempt } from './live-attempt';
+	import type { LiveCommand } from '../game/resources/migration';
+	import { liveHelp } from './growth-scripts';
 	import { playCue, resultCue } from '$lib/audio/cues';
 	import { onMount, tick, untrack } from 'svelte';
 	import GameShell from '../ui/GameShell.svelte';
@@ -13,7 +16,7 @@
 	import type MapView from '../factory/Map.svelte';
 	import MachineBadge from '../factory/MachineBadge.svelte';
 	import TutorialPrompt from '../factory/TutorialPrompt.svelte';
-	import { measureStep, type WorkshopStep } from './workshop-guide';
+	import { measureStep, placementFor, wireStep, type WorkshopStep } from './workshop-guide';
 	import { currentObjectiveIndex, guidedScripts, notQuite, type GuideContext, type ObjectiveStep, type ScriptedObjective, type StoryPage } from './guided-scripts';
 	import ObjectivePanel from './ObjectivePanel.svelte';
 	import { tutorialLabel, tutorialScorecard } from './tutorial-labels';
@@ -21,7 +24,7 @@
 	import StoryWindow from './StoryWindow.svelte';
 	import {
 		footprintOccupied,
-		nearestOpenTile,
+		growDeckFor, nearestOpenTile,
 		type Machine,
 		type Connection,
 		type CableRims,
@@ -43,6 +46,8 @@
 	import { PaceClock } from '../game/pace';
 	import type { LiveModel } from '../ui/pace-loop';
 	import { carryOn, installedMission, installedWorkloadVariant } from './workshop-run';
+	import { restoreLinks } from './links-design';
+	import { restoreStorage } from './storage-migration';
 	import { cacheWriteChoices, InstalledGraph, starterInstallation } from './workshop-design';
 	import { inspectorSettings, setInspectorField, resetSavedSetting, workshopTools } from './inspector-profiles';
 	import { isLabWorkload } from './lab-profiles';
@@ -70,7 +75,7 @@
 	const remove = (key: string) => progress.remove(key);
 	function currentScores() {
 		return readScorecards(scoreId).filter(card => card.playthrough === progress.generation
-			&& ((!uploads && chapter.id !== 'fulfillment' && chapter.id !== 'edge-cdn') || card.version === gradingVersion));
+			&& ((!uploads && chapter.id !== 'fulfillment' && !['edge-cdn','short-links','sharding','viral-link'].includes(chapter.id)) || card.version === gradingVersion));
 	}
 	let board = $state<Installation>(untrack(() => starterInstallation(chapter, id)));
 	const starterLevels = untrack(() => new Map(board.nodes.map(node => [node.id, node.level])));
@@ -90,7 +95,7 @@
 	let lookStartedAt = $state(0),
 		cameraMoved = $state(false),
 		looked = $state(false);
-	const guideKey = (part: string) => 'guide:v1:' + id + ':' + (['on-call','midnight-drop','fulfillment','edge-cdn'].includes(chapter.id) ? 'v3:' : '') + part;
+	const guideKey = (part: string) => (['viral-link','sharding'].includes(chapter.id)?'guide:v4:':'guide:v1:') + id + ':' + (['on-call','midnight-drop','fulfillment','edge-cdn','short-links','sharding'].includes(chapter.id) ? 'v3:' : '') + part;
 	let edited = $state(false);
 	let closedAfterEdit = $state(false);
 	let ready = $state(false),
@@ -109,8 +114,7 @@
 	let moduleOpen = $state(false);
 	let inspectorBody = $state<HTMLDivElement>();
 	let workOpen = $state(false),
-		passed = $state<string[]>([]),
-		target = $state('');
+		passed = $state<string[]>([]);
 	let report = $state.raw<Scorecard>(),
 		evidence = $state.raw<ReturnType<typeof score>['evidence']>();
 	let practice = $state.raw<ReturnType<ReturnType<typeof installedMission>['start']>>();
@@ -136,11 +140,7 @@
 	const current = $derived(board.nodes.find((n) => n.id === selected));
 	const settings = $derived(current && inspectorSettings(id, tier, current, board, starterLevels.get(current.id)));
 	const orders = $derived(chapter.id === 'fulfillment');
-	const fixedLink = (a: string, b: string) => orders && !board.nodes.some(n => n.tool === 'db' && (n.id === a || n.id === b));
-	const destinations = $derived(current ? board.nodes.filter(node =>
-		(!orders || (current.tool === 'app' && node.tool === 'db')) && node.id !== current.id && portsMatch(current.tool, node.tool) && !brokerIssue(id, current, node) &&
-		// A cable in either direction already joins the pair; a second one back would only form a loop.
-		!board.links.some(([from, to]) => (from === current.id && to === node.id) || (from === node.id && to === current.id))) : []);
+	const fixedLink = (a: string, b: string) => isLive || orders && !board.nodes.some(n => n.tool === 'db' && (n.id === a || n.id === b));
 	function machineName(id: string) {
 		const node = board.nodes.find(node => node.id === id);
 		if (!node) return id;
@@ -176,17 +176,23 @@
 	});
 	const lessonKey = $derived((uploads ? 'lesson:v2:' : 'lesson:v1:') + id + ':read');
 	const step = $derived.by((): WorkshopStep | undefined => {
+		if (isLive) {
+			if (campaign || !attempt) return;
+			if (status?.phase === 'Add PostgreSQL') return {kind:'build',tool:'db',spot:{x:512,y:416},text:'Build one PostgreSQL server to hold the incoming records.'};
+			if (status?.phase === 'Connect PostgreSQL') return {kind:'wire',from:'app1',to:attempt.spare,remove:false,text:'Wire Node.js to the empty server so it can copy links.'};
+			return;
+		}
 		if (resumeAt) return measureStep('Select Measure to resume the paused run at ' + resumeAt / 1000 + ' s.');
 		if (!guiding || (campaign && !walkthrough)) return;
 		if (script) return objective && scriptedStep(objective);
 		if (uploads && id !== 'buffer-admission') {
 			const db=board.nodes.find(n=>n.tool==='db');
-			if(!db) return {kind:'build',tool:'db',text:'Add PostgreSQL for the shared jobs table.'};
+			if(!db) return {kind:'build',tool:'db',near:'app',text:'Add PostgreSQL for the shared jobs table.'};
 			for(const station of board.nodes) {
 				if(station.tool!=='app' && station.tool!=='worker') continue;
 				if(!board.links.some(([,to])=>to===station.id)) continue;
 				if(!board.links.some(([a,b])=>a===station.id && b===db.id))
-					return {kind:'inspect',station,point:'destination',text:station.tool==='app'?'Connect to PostgreSQL so GET can read job status.':'Connect to PostgreSQL so the worker can update job status.'};
+					return {kind:'wire',from:station.id,to:db.id,remove:false,text:station.tool==='app'?'Connect to PostgreSQL so GET can read job status.':'Connect to PostgreSQL so the worker can update job status.'};
 			}
 			if(id==='upload-status' && !board.nodes.find(n=>n.tool==='fiber')?.settings['uploadIntake/poll/Polling interval']){
 				const station=board.nodes.find(n=>n.tool==='fiber');
@@ -207,6 +213,8 @@
 				.editable.some(field => field.key === handoff.field) ? 'policy:' + handoff.field : 'connections',
 		};
 	});
+	const placementHint = $derived(step?.kind === 'build' && placing === step.tool ? placementFor(board, step) : undefined);
+	const wireHint = $derived(step?.kind === 'wire' && !selected && !storyPages && !resultOpen && !measuring ? step : undefined);
 	const inspectorStep = $derived(step?.kind === 'inspect' && step.station.id === selected ? step : undefined);
 	// The objective panel already says what to do, so the inspector only outlines the control to change
 	// instead of covering its contents with a "Next step" callout.
@@ -219,10 +227,15 @@
 	});
 	const floorPrompt = $derived.by(() => {
 		if (!step || storyPages || lessonOpen || resultOpen || workOpen || measuring || selected || paletteOpen || moduleOpen) return;
+		if (placing && placementHint) return;
 		if (placing) return { selector: '[data-guide-point="place"]', text: 'Place ' + equipment[placing].name + ' on the floor.' };
-		if (step.kind === 'build') return { selector: '[data-teach="build"]', text: step.text };
-		if (step.kind === 'measure') return { selector: '[data-teach="run-forecast"]', text: step.text };
-		return { selector: '[data-id="' + CSS.escape(step.station.id) + '"]', text: 'Open ' + step.station.label + '. ' + step.text };
+		// The objective panel explains why. Point to the immediate action here, then
+		// show the full instruction inside the inspector when it covers the panel.
+		if (step.kind === 'build') return { selector: '[data-teach="build"]', text: script ? 'Build · ' + equipment[step.tool].name : step.text };
+		if (step.kind === 'measure') return { selector: '[data-teach="run-forecast"]', text: script && !resumeAt ? 'Select Measure.' : step.text };
+		if (step.kind === 'wire') return;
+		const open = 'Open ' + step.station.label + '.';
+		return { selector: '[data-id="' + CSS.escape(step.station.id) + '"]', text: script ? open : open + ' ' + step.text };
 	});
 	const guideMetrics = $derived<Readonly<Record<string, number>>>(graded && report && (report.version ?? 1) === gradingVersion
 		? Object.fromEntries(report.rows.flatMap(row => typeof row.value === 'number' ? [[row.id, row.value]] : [])) : {});
@@ -249,7 +262,8 @@
 		const cue = o.cue;
 		if (cue.kind === 'look' || cue.kind === 'choice') return;
 		if (cue.kind === 'measure') return measureStep(o.detail);
-		if (cue.kind === 'build') return { kind: 'build', tool: cue.tool, text: o.detail };
+		if (cue.kind === 'build') return { ...cue, text: o.detail };
+		if ('from' in cue) return wireStep(board, cue, o.detail);
 		const station = cue.station(board);
 		return station && { kind: 'inspect', station, point: cue.point, text: o.detail };
 	}
@@ -308,7 +322,7 @@
 	let revealedObjective = '';
 	$effect(() => {
 		const o = objective;
-		if (!guiding || storyPages || measuring || resultOpen) return;
+		if (isLive || !guiding || storyPages || measuring || resultOpen) return;
 		if (!o) {
 			if (campaign && walkthrough) {
 				const pages = campaign.handoff;
@@ -335,6 +349,7 @@
 	});
 	function openLesson() {
 		close();
+		if (attempt) running = false;
 		if (campaign) showStory(campaign.lesson, undefined, true);
 		else if (script) showStory(script.lesson, undefined, true);
 		else {
@@ -408,6 +423,7 @@
 			selected = '';
 			await tick();
 			if (nextStep.kind === 'build') document.querySelector<HTMLElement>('[data-teach="build"]')?.focus();
+			else if (nextStep.kind === 'wire') map?.focusWire(nextStep.from, nextStep.remove);
 			else measureButton()?.focus();
 			return;
 		}
@@ -417,7 +433,7 @@
 		if (storyPages || resultOpen || step?.kind !== 'inspect' || step.station.id !== station) return;
 		map?.focusNode(station);
 		if (campaign) return;
-		target = '';
+
 		selected = station;
 		await tick();
 		focusInspectorPoint();
@@ -450,11 +466,12 @@
 		const machine = selected;
 		closedAfterEdit = edited;
 		selected = '';
-		target = '';
+
 		await tick();
 		if (inspectingMeasurement && machine) map?.focusNode(machine);
 		else if (step?.kind === 'measure') measureButton()?.focus();
 		else if (step?.kind === 'inspect') map?.focusNode(step.station.id);
+		else if (step?.kind === 'wire') map?.focusWire(step.from, step.remove);
 		else if (step?.kind === 'build') document.querySelector<HTMLElement>('[data-teach="build"]')?.focus();
 		else if (!selected && machine) map?.focusNode(machine);
 	}
@@ -469,6 +486,95 @@
 			url.searchParams.delete('lesson');
 			replaceState(url, page.state);
 		}
+	}
+	function saveReport(contract: typeof mission, design: Installation, result: ReturnType<typeof score>, log?: Scorecard['log']) {
+		report = {
+			scenario: scoreId,
+			playthrough: progress.generation,
+			version: contract.gradingVersion ?? 1,
+			workload: contract.title,
+			design: design.nodes.length + ' installations · $' + (result.metrics['Lease ($/hr)'] ?? lease(design)) + '/hr',
+			passed: result.passed,
+			log,
+			summary: { goals: goals(result.metrics) },
+			rows: Object.entries(result.metrics).map(([label, value]) => ({
+				id: label,
+				label: label.endsWith(' (ms)') ? label.slice(0, -5) : labelFor(label),
+				value: Number(value.toFixed(2)),
+				unit: label.endsWith(' (ms)') ? 'ms' : undefined,
+			})),
+		};
+		evidence = result.evidence;
+		recordScorecard(report);
+		if (graded) {
+			measuredBoard = design;
+			write(guideKey('measured'), JSON.stringify(design));
+		}
+		if (graded && variant) write('practice:v' + gradingVersion + ':' + id, '1');
+		write(scoreId + ':evidence', JSON.stringify(evidence ?? []));
+	}
+	const isLive = $derived(mission.mode === 'live');
+	let attempt = $state.raw<LiveAttempt>();
+	let wonAttempt = $state.raw<LiveAttempt>();
+	const preview = $derived(!attempt && !wonAttempt && isLive ? practice?.migration : undefined);
+	const journalKey = $derived(runKey + ':live');
+	const status = $derived.by(() => {
+		revision;
+		return attempt?.migration.status();
+	});
+	function mountAttempt(next: LiveAttempt) {
+		attempt = next;
+		practice = next.run;
+		board = structuredClone(next.board);
+		previous = undefined;
+		running = false;
+		revision++;
+	}
+	function endAttempt(finish = false) {
+		if (!attempt) return;
+		close();
+		const {checkpoint, run, board: design} = attempt;
+		running = false;
+		if (finish) {
+			const result = score(mission, run);
+			saveReport(mission, design, result);
+			if (result.passed) {
+				wonAttempt = attempt;
+				write(workloadPassKey(id), '1');
+				passed = [...new Set([...passed,id])];
+				if (campaign) chooseCampaignPath(false);
+			}
+			resultOpen = true;
+			playCue(resultCue(result.passed));
+		}
+		attempt = undefined;
+		remove(journalKey);
+		if (wonAttempt) return;
+		board = checkpoint;
+		resetClock();
+	}
+	function toggleReady() {
+		if (attempt) return endAttempt();
+		if (wonAttempt) {
+			board = wonAttempt.checkpoint;
+			wonAttempt = undefined;
+			resetClock();
+			return;
+		}
+		close();
+		mountAttempt(new LiveAttempt(id, $state.snapshot(board)));
+		running = !!campaign;
+	}
+	function command(c: LiveCommand) {
+		if (!attempt || !attempt.command(c)) return;
+		if (c.type === 'build' || c.type === 'wire') {
+			board = structuredClone(attempt.board);
+			playCue(c.type === 'build' ? 'install' : 'connect');
+			placing = null;
+			map?.resetTool();
+		}
+		if (!campaign) running = false;
+		revision++;
 	}
 	function resetClock() {
 		practice = mission.start({}, 7143);
@@ -504,7 +610,7 @@
 		startGoal();
 	}
 	function edit(action: () => void) {
-		if (measuring) return;
+		if (measuring || attempt || wonAttempt) return;
 		previous = $state.snapshot(board);
 		action();
 		edited = true;
@@ -524,12 +630,17 @@
 	function put(x: number, y: number, cable?: Connection) {
 		const tool = placing;
 		if (!tool || footprintOccupied(board, { x, y })) return;
+		if (isLive) {
+			if (attempt && tool==='db') command({type:'build',id:attempt.spare,x,y});
+			return;
+		}
 		const addingTeachingStation = step?.kind === 'build' && step.tool === tool;
 		edit(() => {
+			growDeckFor(board, x);
 			const node = install(board, tool, x, y);
 			playCue('install');
 			if (cable && !orders) dropOnCable(board, node, cable);
-			selected = node.id;
+			selected = addingTeachingStation ? '' : node.id;
 		});
 		if (addingTeachingStation && !lab) edited = false;
 		placing = null;
@@ -538,6 +649,7 @@
 		else if (guiding) void focusAfterBoardAction();
 	}
 	function wiringIssue(a: string, b: string, replace?: Connection) {
+		if (isLive && (!attempt || replace || a!=='app1' || b!==attempt.spare)) return 'Only the new database needs a cable from Node.js.';
 		if (orders && (board.nodes.find(n => n.id === a)?.tool !== 'app' || board.nodes.find(n => n.id === b)?.tool !== 'db'
 			|| (replace && fixedLink(replace[0], replace[1])))) {
 			return 'The depot supplies the task route. Connect Node.js to storage for durable progress.';
@@ -553,6 +665,7 @@
 			notice = issue;
 			return;
 		}
+		if (isLive) return command({type:'wire',id:b});
 		const existing = board.links.find(([x, y]) => x === a && y === b);
 		if (existing && existing !== replace) return;
 		edit(() => {
@@ -563,20 +676,10 @@
 			}
 		});
 		notice = '';
-		target = '';
+
 		map?.resetTool();
 		if (step?.kind === 'inspect' && step.station.id !== selected) void revealStep();
 		else if (guiding) void focusAfterBoardAction();
-	}
-	async function chooseDestination(value: string) {
-		target = value;
-		if (script?.guideInspector && inspectorStep?.point === 'destination' && value) {
-			await tick();
-			inspectorBody?.querySelector<HTMLElement>('[data-guide-point="connect"]')?.focus();
-		} else if (inspectorStep?.point === 'connect') {
-			await tick();
-			focusInspectorPoint();
-		}
 	}
 	function disconnect(a: string, b: string) {
 		if (fixedLink(a,b)) return;
@@ -620,30 +723,7 @@
 			}
 			const result = score(contract, run);
 			recorder.log.cases[0].passed = result.passed;
-			report = {
-				scenario: scoreId,
-				playthrough: progress.generation,
-				version: contract.gradingVersion ?? 1,
-				workload: contract.title,
-				design: design.nodes.length + ' installations · $' + lease(design) + '/hr',
-				passed: result.passed,
-				log: recorder.log,
-				summary: { goals: goals(result.metrics) },
-				rows: Object.entries(result.metrics).map(([label, value]) => ({
-					id: label,
-					label: label.endsWith(' (ms)') ? label.slice(0, -5) : labelFor(label),
-					value: Number(value.toFixed(2)),
-					unit: label.endsWith(' (ms)') ? 'ms' : undefined,
-				})),
-			};
-			evidence = result.evidence;
-			recordScorecard(report);
-			if (graded) {
-				measuredBoard = design;
-				write(guideKey('measured'), JSON.stringify(design));
-			}
-			if (graded && variant) write('practice:v' + gradingVersion + ':' + id, '1');
-			write(scoreId + ':evidence', JSON.stringify(evidence ?? []));
+			saveReport(contract, design, result, recorder.log);
 			// A failed run that completed no objective was a real attempt: explain what went wrong.
 			if (!campaign && script && graded && !result.passed && doneObjectives().every((done, i) => done === doneBefore[i] || !done))
 				coaching = script.coach?.(guideContext) ?? notQuite(missedGoal?.label);
@@ -666,8 +746,12 @@
 	onMount(() => {
 		if (page.url.searchParams.get('restart') === '1') {
 			const url = new URL(page.url);
+			// On a direct visit SvelteKit finishes initializing the router after mount.
+			const restartHref = url.href;
 			url.searchParams.delete('restart');
-			replaceState(url, page.state);
+			void tick().then(() => {
+				if (page.url.href === restartHref) replaceState(url, page.state);
+			});
 			if (id === chapter.workloads[0]) {
 				restartCompleted(chapter);
 				progress = playthrough(chapter);
@@ -678,7 +762,7 @@
 		if (savedVariant && variant?.choices.includes(savedVariant) && (!lab || read('practice:v' + gradingVersion + ':' + id))) workloadChoice = savedVariant;
 		try {
 			const data = JSON.parse(saved ?? 'null');
-			if (validInstallation(data, tier)) board = data;
+			if (validInstallation(data, tier)) board = restoreLinks(chapter.id, restoreStorage(chapter.id, data));
 			else if (saved) notice = 'The saved board could not be restored. This scenario opened its starter board.';
 			const pending = JSON.parse(read(runKey) ?? 'null');
 			if (pending && pending.version !== measurementVersion) {
@@ -700,7 +784,7 @@
 		lessonRead = read(lessonKey) === '1';
 		try {
 			const measuredDesign: unknown = JSON.parse(read(guideKey('measured')) ?? 'null');
-			if (validInstallation(measuredDesign, tier)) measuredBoard = measuredDesign;
+			if (validInstallation(measuredDesign, tier)) measuredBoard = restoreStorage(chapter.id, measuredDesign);
 		} catch { measuredBoard = undefined; }
 		try {
 			const saved: unknown = JSON.parse(read(guideKey('answers')) ?? '{}');
@@ -711,7 +795,12 @@
 		if (resumeAt) practice?.advanceTo(resumeAt);
 		ready = true;
 		// Simulate mode always plays by default. A saved, paused measurement resumes separately through Measure.
-		running = true;
+		running = !isLive;
+		const savedAttempt = isLive && read(journalKey);
+		if (savedAttempt) {
+			try { mountAttempt(LiveAttempt.restore(id,savedAttempt)); }
+			catch { remove(journalKey); }
+		}
 		if (campaign) {
 			briefSeen = lessonRead = true;
 			looked = read(guideKey('looked')) === '1';
@@ -738,6 +827,7 @@
 		} else if (page.url.searchParams.get('lesson') === '1' && lessons[id]) lessonOpen = true;
 		else openBrief();
 		function saveBoundary() {
+			if (attempt) write(journalKey,attempt.save());
 			if (activeAt) write(runKey, JSON.stringify({ version: measurementVersion, design: JSON.stringify(board), time: activeAt }));
 		}
 		window.addEventListener('pagehide', saveBoundary);
@@ -748,12 +838,22 @@
 	});
 	/** The floor between measurements. The shell's loop plays it, and plays a measurement in its place on the same clock. */
 	const live: LiveModel = {
-		active: () => running && !measuring && !!practice,
+		active: () => running && !measuring && !!practice && (!isLive || !!attempt),
+		busy: () => attempt ? true : undefined,
 		pace: () => practice?.pace ?? 1,
 		traffic: () => practice?.floor()?.traffic,
 		now: () => practice?.time ?? 0,
 		advance(target) {
 			let run = practice!;
+			if (attempt) {
+				const phase = attempt.migration.phase;
+				while (!run.done && run.time < target) {
+					run.step();
+					if (!campaign && phase !== attempt.migration.phase) { running = false; break; }
+				}
+				if (run.done) endAttempt(true);
+				return run.time;
+			}
 			// Replay from the start once the floor has shown the end of the run.
 			if (run.done && pace.playhead >= run.time) {
 				run = practice = mission.start({}, 7143);
@@ -820,7 +920,7 @@
 		speeds={practice?.speeds}
 		bind:paletteOpen
 		notification={notice}
-		controls="Place equipment, connect its ports, and inspect a machine to change its policies. Measure to check the customer promises."
+		controls={isLive ? 'Choose routing before Ready. Pause to plan, build and connect. Abandon restores the starting board.' : 'Place equipment, connect its ports, and inspect a machine to change its policies. Measure to check the customer promises.'}
 		{measure}
 		{live}
 		clock={pace}
@@ -835,14 +935,20 @@
 		factoryDock={{
 			map,
 			workshop: mission,
+			requestMeasure: isLive ? toggleReady : undefined,
+			actionLabel: isLive ? (attempt ? 'Abandon' : wonAttempt ? 'Reset' : 'Ready') : undefined,
 			learn: script || lessons[id] ? openLesson : undefined,
 			lessonTried: lessonRead,
 			build: () => {
+				if (isLive && status?.phase !== 'Add PostgreSQL') {
+					notice = attempt ? 'The new server is installed.' : 'Select Ready before expanding the cluster.';
+					return;
+				}
 				selected = '';
 				placing = null;
 				paletteOpen = !paletteOpen;
 			},
-			result: report
+			result: report && !attempt
 				? () => {
 						resultOpen = true;
 					}
@@ -898,15 +1004,19 @@
 			selected,
 			inspect: (n) => {
 				selected = n.id;
-				target = '';
+
 				if (guiding) void tick().then(focusInspectorPoint);
 			},
 			put,
 			connect: wire,
+			lockedLink: fixedLink,
+			guideEndpoints: wireHint,
+			guideRemoval: wireHint?.remove,
+			suggestion: placementHint,
 			cablePolicy: { issue: wiringIssue, reject: reason => { notice = reason; } },
 			disconnect,
 			move: (key, x, y) =>
-				edit(() => {
+				!isLive && edit(() => {
 					const n = board.nodes.find((n) => n.id === key);
 					if (n) {
 						n.x = x;
@@ -914,12 +1024,14 @@
 					}
 				}),
 			cableDrop: (cable, key) => {
+				if (isLive) return;
+				if (!key && step?.kind === 'build' && step.tool === placing) return;
 				const tool = key ? board.nodes.find((n) => n.id === key)?.tool : placing;
 				return tool ? cableDrop(board, tool, cable, key) : undefined;
 			},
 			dropOnCable: (key, cable) => {
 				const n = board.nodes.find((n) => n.id === key);
-				if (n && cableDrop(board, n.tool, cable, key)) edit(() => dropOnCable(board, n, cable));
+				if (!isLive && n && cableDrop(board, n.tool, cable, key)) edit(() => dropOnCable(board, n, cable));
 			},
 			cancel: () => {
 				placing = null;
@@ -929,7 +1041,39 @@
 			},
 		}}
 	/>
-	{#if ready}
+	{#if ready && isLive}
+		<ObjectivePanel heading={chapter.title + ' · ' + goalNumber} title={status?.phase ?? mission.title}
+			detail={wonAttempt ? 'Migration complete. Reset to rehearse again.' : status ? (campaign && !walkthrough ? mission.objective : status.following && status.phase==='Catch up writes' ? 'The new server is following edits. Let the pending writes finish before verification.' : liveHelp[status.phase]) :
+				(campaign ? (walkthrough ? 'Try Hash ring on Node.js. Compare the forecast with the limits, then choose your own map before Ready.' : 'Choose routing on Node.js, then select Ready. Pause anytime to plan.') : 'Select Ready. The clock pauses while you learn each step.')}
+			openGoals={() => workOpen = true}>
+			{#snippet action()}
+				{#if preview && campaign}
+					<p>{preview.input.strategy} · {preview.layout.moves.length} moves (limit 240) · spread {preview.layout.spread} (limit 80)</p>
+					<button class="secondary" onclick={()=>selected='app1'}>Open Node.js</button>
+				{/if}
+				{#if status && attempt}
+					<div class="migration">
+						<span>{(status.time/1000).toFixed(1)} / 30 s · Rush at {attempt.migration.input.surge/1000} s</span>
+						<div class="clock-track"><progress max={attempt.run.duration} value={status.time}></progress><i style:left={100*attempt.migration.input.surge/attempt.run.duration+'%'}></i></div>
+						<span>{status.copied}/{status.total} copied · {status.pending} pending · {status.time ? status.metrics['On time (%)'].toFixed(1)+'% on time' : 'Waiting for traffic'}</span>
+						<button class="secondary" onclick={()=>running=!running}>{running?'Pause run':'Resume run'}</button>
+						{#if status.phase==='Ready to copy'}
+							<button class="secondary" onclick={()=>command({type:'copy'})}>Copy steadily</button>
+							<button class="secondary" onclick={()=>command({type:'fast'})}>Fast copy</button>
+						{:else if status.phase==='Catch up writes' && !status.following}
+							<button class="secondary" onclick={()=>command({type:'catch'})}>Catch up writes</button>
+						{:else if status.phase==='Verify records'}
+							<button class="secondary" onclick={()=>command({type:'verify'})}>Verify records</button>
+						{/if}
+						{#if ['Copying','Catch up writes','Verify records','Verified'].includes(status.phase)}
+							<button class="secondary" onclick={()=>command({type:'switch'})}>Switch traffic</button>
+						{/if}
+					</div>
+				{/if}
+				{#if walkthrough}<button class="secondary" onclick={skipCampaign}>End walkthrough</button>{/if}
+			{/snippet}
+		</ObjectivePanel>
+	{:else if ready}
 		<ObjectivePanel
 			heading={chapter.title + ' · ' + goalNumber}
 			title={script ? objective?.title ?? (campaign ? 'Your design' : 'All steps complete') : mission.title}
@@ -1009,7 +1153,7 @@
 >
 	<div class="tool-list">
 		{#if !palette.length}<p>The depot supplies the equipment. Open Node.js to change how work is assigned.</p>{/if}
-		{#each palette as tool}
+		{#each palette.filter(t=>!isLive || t==='db') as tool}
 			<button
 				data-tool={tool}
 				onclick={() => {
@@ -1075,7 +1219,7 @@
 		class="place-open secondary"
 		data-guide-point="place"
 		onclick={() => {
-			const point = nearestOpenTile(board, { x: 320, y: 365 });
+			const point = placementHint ?? nearestOpenTile(board, { x: 320, y: 365 });
 			if (point) put(point.x, point.y);
 			else notice = 'Choose an open tile on the board.';
 		}}>Place {equipment[placing].name} on an open tile</button
@@ -1085,10 +1229,8 @@
 	<GameWindow open inspection bind:body={inspectorBody} title={chapter.id === 'night' && current.tool === 'app' ? current.label + ' · ' + current.id : current.label} icon="Scan" dismiss={closeInspector}
 		closeTarget="close-workshop-inspector" floatingGuide
 		guide={!measuring && (campaign && walkthrough || script?.guideInspector) && !storyPages ? inspectorStep
-			? inspectorStep.point === 'destination' && target
-				? { selector: '[data-guide-point="connect"]', text: 'Select [[Connect]] to add the cable.' }
-				: { selector: '[data-guide-point="' + inspectorStep.point + '"]', text: inspectorStep.text }
-			: step?.kind === 'measure' || step?.kind === 'inspect' || script?.guideInspector && step?.kind === 'build'
+			? { selector: '[data-guide-point="' + inspectorStep.point + '"]', text: inspectorStep.text }
+			: step?.kind === 'measure' || step?.kind === 'inspect' || step?.kind === 'wire' || script?.guideInspector && step?.kind === 'build'
 				? { selector: '[data-teach="close-workshop-inspector"]', text: 'Close this window to continue on the board.' }
 				: undefined : undefined}>
 		{#if id === 'the-night-shift-policy' && current.tool === 'app'}
@@ -1107,7 +1249,7 @@
 		{:else if uploads && current.tool==='db'}
 			<p>Node.js creates and reads the job row. Celery writes Running and Completed. Connect both to this database.</p>
 		{/if}
-		{#if !measuring && settings.editable.length}
+		{#if !measuring && !attempt && !wonAttempt && settings.editable.length}
 			<h3>Settings</h3>
 			{#each settings.editable as field (field.key)}
 				{#if uploads && field.key==='queue/mode/Processing'}
@@ -1245,31 +1387,16 @@
 		{/if}
 		<h3 data-guide-point="connections" tabindex="-1">Connections</h3>
 		{#each board.links.filter(([a, b]) => a === selected || b === selected) as [a, b]}
-			<button class="secondary connection" data-guide-point={a === selected ? 'disconnect:' + board.nodes.find(node => node.id === b)?.kind : undefined}
-				disabled={fixedLink(a,b)} onclick={() => disconnect(a, b)}>{fixedLink(a,b) ? "Installed" : "Disconnect"} {machineName(a)} → {machineName(b)}</button>
+			<div class="connection">{machineName(a)} → {machineName(b)}
+				{#if fixedLink(a,b)} · Installed{/if}
+				{#if connectionIssue(a,b) || cableNote(a,b)}<small>{connectionIssue(a,b) || cableNote(a,b)}</small>{/if}
+			</div>
 		{:else}
 			<p>No cables attached.</p>
 		{/each}
-		{#if equipment[current.tool].outputs.length}
-			{#if destinations.length}
-				<label class="policy">
-					Connect output to
-					<select data-guide-point="destination" value={target} onchange={event => chooseDestination(event.currentTarget.value)}>
-						<option value="">Choose equipment</option>
-						{#each destinations as node (node.id)}<option value={node.id}>{node.label} · {node.id}</option>{/each}
-					</select>
-				</label>
-				<button class="secondary" data-guide-point="connect" disabled={!destinations.some(node => node.id === target)}
-					onclick={() => wire(selected, target)}>Connect</button>
-			{:else}
-				<p>{board.links.some(([from]) => from === selected)
-					? 'All compatible destinations are connected.'
-					: 'Add equipment with a compatible input to connect this output.'}</p>
-			{/if}
-		{/if}
 		<button
 			class="secondary"
-			disabled={orders && current.tool !== "db"} data-guide-point="remove"
+			disabled={isLive || orders && current.tool !== "db"} data-guide-point="remove"
 			onclick={() => {
 				const key = selected;
 				edit(() => {
@@ -1320,7 +1447,7 @@
 	dismissOnBackdrop={!recap}
 	dismiss={closeResults}
 >
-	{#if orders || chapter.id === 'indexes'}{@render orderTable(evidence)}{/if}
+	{#if orders || ['indexes','unexpected-query','hash-ring','growing-pains','short-links','sharding','viral-link'].includes(chapter.id)}{@render orderTable(evidence)}{/if}
 	{#if uploads}<UploadReadout tables={evidence} {id} card={report} previous={lastUpload} />{/if}
 	{#if (id === 'oncall-alert' || id === 'oncall-sale') && report}
 		<h3>PostgreSQL during the rush</h3>
@@ -1331,7 +1458,7 @@
 		</dl>
 	{/if}
 	{#snippet visual()}
-		{#if complete && chapter.title !== mission.title}<h3>{mission.title}</h3>{/if}
+		{#if complete && chapter.title !== mission.title && !(lab && chapter.workloads.length > 1)}<h3>{mission.title}</h3>{/if}
 		{#if lab && complete && chapter.workloads.length > 1}
 			<ul aria-label="Completed scenario goals">
 				{#each chapter.workloads as workload}
@@ -1346,7 +1473,8 @@
 		{/if}
 		{#if report?.passed === false}
 			<section class="result-finding" aria-label="What happened">
-				{#if finding}
+				{#if isLive}<p>{evidence?.[0]?.issue ?? missedGoal?.label} Your starting board has been restored.</p>
+				{:else if finding}
 					<p>{finding}</p>
 				{:else if hasWorkedExample && !evidence?.[issueIndex]?.issue && objective}
 					<p>Next step · {objective.title}</p>
@@ -1395,6 +1523,10 @@
 {/if}
 
 <style>
+	.migration {display:flex;flex-wrap:wrap;gap:6px;}
+	.clock-track {position:relative;width:100%}
+	.clock-track i {position:absolute;top:0;bottom:0;border-left:3px solid var(--lunar-amber)}
+	.migration span,.migration progress {width:100%;}
 	.order-progress { width: 100%; font: var(--game-label); text-align: center; border-collapse: collapse; }
 	.order-progress :is(th,td) { padding: 3px; border-bottom: 1px solid var(--lunar-edge); overflow-wrap: anywhere; }
 	.ack-options {border:1px solid var(--lunar-edge);padding:6px;min-width:0}

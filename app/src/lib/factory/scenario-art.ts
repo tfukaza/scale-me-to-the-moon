@@ -7,10 +7,12 @@ type Exhibit = keyof typeof cells;
 // Pair each subject with the machinery the player will encounter.
 // The cap is the shared marker for a guided scenario across every rank.
 const campaigns = {
+	'growing-pains': ['pod','postgresql'],
 	'overnight-farm': ['ffmpeg','node-server'],
 	'release-day': ['nodejs','pod'],
 	'second-region': ['client','node-server'],
 	'hybrid-migration': ['node-cloud','node-server'],
+	marketplace: ['marketplace', 'postgresql'],
 	'viral-link': ['redis', 'postgresql'],
 	celebrity: ['rabbitmq', 'celery'],
 	'second-rush': ['waves', 'pod'],
@@ -32,13 +34,18 @@ const campaigns = {
 } as const satisfies Record<string, readonly [Exhibit, Exhibit]>;
 
 const tutorials = {
+	'unexpected-query':'dynamodb','hash-ring':'postgresql',
 	'shared-machine': 'ffmpeg',
 	'keep-three': 'nodejs',
 	'recover-data': 'postgresql',
 	'opening-night': 'node-cloud',
+	'product-catalog': 'mongodb',
+	'history-store': 'cassandra',
+	people: 'neo4j',
 	'morning-edition': 'postgresql',
 	'breaking-news': 'postgresql',
-	'short-links': 'nodejs',
+	'short-links': 'dynamodb',
+	sharding: 'postgresql',
 	'reading-list': 'rabbitmq',
 	'first-server': 'nodejs',
 	catalog: 'postgresql',

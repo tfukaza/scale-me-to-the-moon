@@ -9,18 +9,17 @@ export const gradCampaigns: Record<string, CampaignScript> = {
 		path: 'Rae, the editor, publishes one last story for Ada and opens it to check. That makes 73 articles. The newsletter rush is over, so just 64 readers are browsing when Rae corrects Ada’s profile.',
 		dataExample: {
 			title: 'What does “Saved” mean?',
-			paragraphs: ['During the rush, Node.js saved a lookup by reading a copy of Ada’s name inside each MongoDB article. What happens if Rae opens an old article while those copies are still changing?'],
-			code: { caption: 'While the update is in progress', text: 'authors[1].name = "Ada Moon"\nposts[72].author.name = "Ada"',
+			paragraphs: ['During the rush, Node.js saved a lookup by reading a copy of Ada’s name inside each PostgreSQL row. What happens if Rae opens an old article while those copies are still changing?'],
+			code: { caption: 'While the update is in progress', text: 'authors[1].name = "Ada Moon"\nposts[72].author_name = "Ada"',
 				takeaway: 'A reader who sees the old name after confirmation gets a [[stale read]].' },
 			action: 'Next',
 		},
 		promise: 'Confirm within [[200 ms]]. Every article opened after confirmation must show the new name. Keep at least 95% of each page type correct within 200 ms and verify the new article.',
-		compare: ['Updating copies in the background confirms quickly but leaves a gap when readers can see old names. Waiting for every copy closes that gap. How long will Rae have to wait?'],
-		trial: { tool: 'mongo', field: recipeControl('blog-author-rename', 'copies'), value: 'Wait for copies',
-			available: board => board.nodes.some(n => n.tool === 'app' && n.settings.schemaStore === 'MongoDB')
-				&& board.nodes.some(n => n.tool === 'mongo' && n.settings[recipeControl('blog-schema-design', 'layout')] === 'MongoDB embedded author'),
-			instruction: 'On MongoDB select [[Wait for copies]]. Compare stale pages with confirmation time.' },
-		question: 'How many records should one correction change? You can reconsider how MongoDB stores the author or switch Node.js to the preloaded PostgreSQL tables. Check the cost to readers too.',
+		compare: ['Background updates let Rae keep working right away. Waiting for all 73 copies protects readers, but can the last update finish in 200 ms?'],
+		trial: { tool: 'db', field: recipeControl('blog-author-rename', 'copies'), value: 'Wait for copies',
+			available: board => board.nodes.some(n => n.tool === 'db' && n.settings[recipeControl('blog-schema-design', 'layout')] === 'Copy author name'),
+                instruction: 'On PostgreSQL select [[Wait for copies]]. Compare stale pages with confirmation time.' },
+		question: 'How many records should one correction change? Reconsider how PostgreSQL stores the author. Check the cost to readers too.',
 		success: 'Rae changed one profile. Every story now looks up the current name. The quieter traffic leaves enough time for that extra read.',
 		finding: c => c.metrics['Stale post pages'] > 0 ? 'The site confirmed the edit while articles still carried the old name.'
 			: c.metrics['Rename acknowledgement (ms)'] > 200 ? 'Rae waited for the copies. Compare the number of writes with the number of edits she made.'
@@ -30,10 +29,10 @@ export const gradCampaigns: Record<string, CampaignScript> = {
 		title: 'The wrong platform',
 		scene:
 			'You run the website for Moonrise News, a local paper. Its editor, Rae, posted directions to tonight’s eclipse viewing party. Thousands of readers are opening the same article just as Rae learns the train will leave from a different platform.',
-		path: 'Every reader makes Node.js ask PostgreSQL for the same directions. While the database answers those requests, Rae’s correction has to wait its turn. Could the app reuse one answer for several readers?',
+		path: 'Rae’s correction is waiting in PostgreSQL behind thousands of identical lookups. Could Node.js reuse one answer for several readers?',
 		context: { title: 'A copy beside the app', paragraphs: [
-			'[[Redis]] is a separate service that keeps data in memory. Node.js can check it for a saved copy before asking PostgreSQL, where Rae edits the original.',
-			'If the copy is missing, Node.js reads the original and puts a copy in Redis. This is called [[cache-aside]]. It saves work on repeat visits. What happens when Rae changes the directions?',
+			'Even with an index, ten thousand readers can send ten thousand requests to PostgreSQL. Rae edits the original there. [[Redis]] lets Node.js keep a copy in memory so most readers can skip that queue.',
+			'If the copy is missing, Node.js reads PostgreSQL and fills Redis. That’s [[cache-aside]]. If every reader asked for a different story, the app would often pay for both lookups. Here thousands want the same one.',
 		] },
 		dataExample: {
 			title: 'What would Redis remember?',
@@ -73,7 +72,7 @@ export const gradCampaigns: Record<string, CampaignScript> = {
 	'cache-eviction': campaign({
 		title: 'Two spaces on the shelf',
 		scene: 'Rae has corrected the directions. Readers at Moonrise News are switching between her featured guide and an older story about the last eclipse. Now a photographer posts a new photo album. Can the small cache keep up with all three pages?',
-		path: 'Redis is already connected. Finding a page there is a [[cache hit]]. Copies stay fresh throughout this test, but the starter cache only holds two. Removing a copy to make room for another is called [[eviction]].',
+		path: 'Redis is connected and holds two pages. All copies stay fresh in this test. Removing a copy to make room for another is called [[eviction]].',
 		dataExample: {
 			title: 'Who comes back?',
 			paragraphs: ['Both replays start empty and ask for one page per second. Look at what happens when the album arrives fourth.'],
@@ -84,7 +83,7 @@ export const gradCampaigns: Record<string, CampaignScript> = {
 			},
 			action: 'Next',
 		},
-		promise: 'Get at least two hits when the featured page comes last. Spend at most $10/hr on Redis. Compare the archive-last reading too.',
+		promise: 'Get at least two [[cache hits]] when the featured page comes last. Spend at most $10/hr on Redis. Compare the archive-last reading too.',
 		compare: [
 			'[[First in, first out]] (FIFO) removes the page stored earliest. [[Least recently used]] (LRU) removes the page nobody has read for the longest time. These are simplified policies for this replay.',
 			'You can also buy more room under [[Cache entries]]. Compare the lease with the cost of sending a reader back to the database.',
@@ -98,14 +97,14 @@ export const gradCampaigns: Record<string, CampaignScript> = {
 		title: 'Midnight at North Pier',
 		scene:
 			'You’re on the website team at North Pier Daily, a local paper. Jo reads the headlines on her way to the dock. Tonight she tries the new search box to check a ferry cancellation and gets the headlines again.',
-		path: 'Jo’s browser asks for headlines at /api/feed and sends her search to /api/search. Each address is an [[endpoint]]. Both requests reach the same front door, NGINX.',
+		path: 'Jo’s browser asks for headlines at /api/feed and sends her search to /api/search. Each address is an [[endpoint]]. Both reach NGINX.',
 		context: { title: 'Why did Jo get headlines?', paragraphs: [
 			'NGINX is the site’s [[API gateway]]. It reads the address and decides which app will answer. Each Node.js app’s [[HTTP endpoint]] setting tells you which address it handles.',
-			'When the paper only had headlines, sending everything to the first connected app worked. That app still answers every request. What happens when Jo searches for a ferry?',
+			'The paper launched with one app for headlines. NGINX still sends every request there, including Jo’s search.',
 		] },
 		promise: 'Deliver all eight requests to their intended service. Follow both /api/feed and /api/search.',
 		compare: [
-			'[[First connected service]] works when one app handles everything. Matching the [[endpoint]] splits responsibility, but each destination must exist and be connected.',
+			'[[First connected service]] ignores the address. [[Match endpoint]] looks for an app serving that exact path. What happens if none is connected?',
 		],
 		trial: {
 			tool: 'gateway',
@@ -128,7 +127,7 @@ export const gradCampaigns: Record<string, CampaignScript> = {
 			'Get all 11 permission decisions right. Only the assigned worker may read the sales total. Only the listing owner may edit the price.',
 		dataExample: {
 			title: 'Who is assigned to what?',
-			paragraphs: ['Two programs can both be report workers. Only one is assigned to this total.'],
+			paragraphs: ['The night team runs two programs, report-job and other-job. Both have the same role.'],
 			code: {
 				caption: 'Example records in the sales app',
 				text: 'total = 1540\nreport_reader = report-job\n\nprice = 16\nowner = pricing',
@@ -150,11 +149,10 @@ export const gradCampaigns: Record<string, CampaignScript> = {
 	'ingress-rate-limit': campaign({
 		title: 'The morning newsletter',
 		scene:
-			'As the overnight report finishes, North Pier Daily emails a short link to the ferry update Jo was searching for. Jo taps it. The site sends her browser the full article address, a reply called a [[redirect]]. Then her browser asks for the article.',
+			'As the overnight report finishes, North Pier Daily emails a short link to the ferry update Jo was searching for. Jo’s browser follows the [[redirect]] to the full article address.',
 		path: 'In ten seconds, 410 redirect requests compete with 20 article reads on the same app. Jo might get the right address immediately, then wait behind hundreds of redirects for the article itself.',
 		context: { title: 'Who gets through the door?', paragraphs: [
 			'NGINX can cap how many redirects it admits per second. That’s [[rate limiting]]. A request over the limit is turned away before it can occupy the app.',
-			'A lower cap leaves time for article reads. But a reader whose redirect is refused never gets the article address. Which two counts would you check?',
 		] },
 		promise: 'Within 200 ms each, serve at least 30 redirects and 18 article reads across ten seconds.',
 		compare: [
@@ -178,7 +176,7 @@ export const gradCampaigns: Record<string, CampaignScript> = {
 			example: {
 				headers: ['Time', 'Job'],
 				rows: [['0–1 s', 'Film 1 preview'], ['1–5 s', 'Film 1 HD'], ['5–6 s', 'Film 2 preview']],
-				decision: 'An HD job keeps its slot for four seconds. What happens to the other previews while it runs?',
+				decision: 'How many previews can this slot finish before the doors open?',
 			},
 			action: 'Next',
 		},
@@ -206,7 +204,7 @@ export const gradCampaigns: Record<string, CampaignScript> = {
 		path: 'The first film arrives at 0 s. At 2 s the public connection fails until 10 s. The second director tries to upload at 3 s. The festival’s internal network keeps running throughout.',
 		context: { title: 'Where should the finished film live?', paragraphs: [
 			'A file on the encoder’s disk is easy for that machine to open. The projectionist needs a copy the screening rooms can fetch even when the encoder is busy or offline.',
-			'The festival uses [[Amazon S3]] for shared files. In this simulation the festival can reach S3 over a private connection. Transferring the file takes a working path from the encoder.',
+			'The festival uses [[Amazon S3]] for shared files. Here the festival can reach S3 over a private connection.',
 		] },
 		dataExample: {
 			title: 'Where will the projectionist look?',
@@ -237,7 +235,7 @@ export const gradCampaigns: Record<string, CampaignScript> = {
 		] },
 		dataExample: {
 			title: 'Same seat, different checkout',
-			paragraphs: ['Each reservation gets its own [[hold ID]]. The seat stays A1 when Ada’s hold H1 expires and Bo gets H3. The expiry time tells the box office when that hold ends.'],
+			paragraphs: ['Each reservation gets a unique [[hold ID]] and an expiry time. Bo’s new hold is H3. Ada’s old one was H1.'],
 			code: {
 				caption: 'Expected A1 row after reassignment · times in ms',
 				text: 'seatId: A1\nholdId: H3\ncustomer: Bo\nexpiresAt: 4500\nsold: false',
@@ -258,7 +256,7 @@ export const gradCampaigns: Record<string, CampaignScript> = {
 			instruction: 'Set MySQL [[Check at]] to [[Database commit]]. Replay the race and look for other wrong replies.',
 		},
 		question:
-			'A seat ID survives reassignment. What identifies a particular hold, and which clock decides whether it has expired?',
+			'Which fields must still match when MySQL saves the payment? Which clock decides whether the hold has expired?',
 		finding: (c) =>
 			'There are ' +
 			(c.metrics['Wrong replies'] ?? 0) +
@@ -268,7 +266,7 @@ export const gradCampaigns: Record<string, CampaignScript> = {
 	'dead-letters': campaign({
 		title: 'One account is out of reach',
 		scene:
-			'Orbit Supply now splits its loyalty accounts across parts of the database called [[shards]]. During another recovery test, the shard for one customer goes offline. At 6 s that shard can accept writes again. A separate job is unreadable no matter how long you wait.',
+			'In Orbit Supply’s next test, the database [[shard]] holding one customer’s balance goes offline until 6 s. Meanwhile a malformed job keeps failing. How can the workers tell when to give up?',
 		path: 'The two workers now share a host. One still stops before saving and the other just after. The team has already set up acknowledgements after commit and receipts to prevent duplicate credits.',
 		dataExample: {
 			title: 'When can a retry start?',
@@ -284,7 +282,7 @@ export const gradCampaigns: Record<string, CampaignScript> = {
 		compare: [
 			'Immediate retries can exhaust the delivery limit before recovery. Longer spacing saves attempts but can delay quarantine past the deadline.',
 		],
-		question: 'Which retry schedule gives the shard time to recover without letting the malformed job linger?',
+		question: 'Use the attempt history to predict which jobs will reach their final try before the shard returns.',
 		finding: (c) =>
 			c.metrics['Duplicate writes']
 				? 'A retry credited the same order twice. Check how PostgreSQL handles an existing receipt.'

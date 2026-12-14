@@ -9,7 +9,7 @@ export const exchangeArt = (family: StorageFamily) => family === 'Indexed SQL' ?
 export type GroupKey = 'Short code' | 'Creator';
 export type LinkOrder = 'Creation time' | 'Short code';
 export interface LinkLayout {
-	partitionCount?: 1 | 4;
+	partitionCount?: number;
 	family: StorageFamily;
 	group: GroupKey;
 	order: LinkOrder;

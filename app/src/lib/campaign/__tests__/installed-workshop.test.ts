@@ -1,3 +1,4 @@
+import { playLive } from './play-live';
 import { describe, expect, it } from 'vitest';
 import { rankChapters } from '../rank-chapters';
 import { chapters, chapterLocation } from '../chapters';
@@ -150,7 +151,7 @@ describe('installed workshop', () => {
 			it(id + ' has a measurable design that meets its promises', () => {
 				const b = boardFor(id);
 				solve(id, b);
-				const r = run(id, b);
+				const r = installedMission(id,b).mode==="live" ? playLive(id,b,7143) : run(id, b);
 				expect(r.passed, JSON.stringify(r.metrics)).toBe(true);
 				b.links.length = 0;
 				expect(run(id, b).passed, 'isolated equipment').toBe(false);

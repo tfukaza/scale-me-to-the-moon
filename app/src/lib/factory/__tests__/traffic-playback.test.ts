@@ -68,7 +68,7 @@ describe('TrafficPlayback', () => {
 		const t = new Traffic();
 		t.leg(read(1), 'app', 'db', 0, 10);
 		t.stay(read(1), 'db', 10, 10, 50);
-		expect(paint(t, 5)).toMatchObject({ dots: [{ x: 50, style: 'request' }], streaks: [] });
+		expect(paint(t, 5)).toMatchObject({ dots: [{ x: 50, style: 'request' }], streaks: [expect.any(Number)] });
 		expect(paint(t, 20).dots).toEqual([{ x: 100, style: 'request' }]);
 		expect(paint(t, 60).dots).toHaveLength(0);
 	});
@@ -141,7 +141,7 @@ describe('TrafficPlayback', () => {
 		expect(paint(t, 1000, undefined, true, playing(t, 1000), 1000).streaks).toHaveLength(0);
 	});
 
-	it('thins the dots on a fairly busy cable and leaves a quiet one dark', () => {
+	it('thins the dots on a fairly busy cable and lights even a single short crossing', () => {
 		const t = new Traffic();
 		for (let i = 0; i < 4 * dotsPerCable; i++) t.leg(read(i), 'app', 'db', 0, 1000);
 		const dots = paint(t, 500).dots.length;
@@ -149,7 +149,9 @@ describe('TrafficPlayback', () => {
 		expect(dots).toBeLessThan(2 * dotsPerCable);
 		const quiet = new Traffic();
 		quiet.leg(read(1), 'app', 'db', 990, 994);
-		expect(paint(quiet, 1000, undefined, false, playing(quiet, 1000), 1000).streaks).toHaveLength(0);
+		expect(paint(quiet, 1000, undefined, false, playing(quiet, 1000), 1000).streaks[0]).toBeGreaterThan(0.2);
+		expect(paint(quiet, 1300, undefined, false, playing(quiet, 1300), 1300).streaks[0]).toBeLessThan(0.2);
+		expect(paint(quiet, 1400, undefined, false, playing(quiet, 1400), 1400).streaks).toHaveLength(0);
 	});
 
 	it('finds busy machines near the playhead', () => {

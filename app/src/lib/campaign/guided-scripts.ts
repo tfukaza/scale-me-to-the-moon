@@ -1,4 +1,6 @@
+import { guided as storageScripts } from './storage-scripts';
 import { guided as replicasScripts } from './replicas-scripts';
+import { guided as growthScripts } from './growth-scripts';
 import { guided as linksScripts } from './links-scripts';
 import { guided as feedsScripts } from './feeds-scripts';
 import type { RecapPage } from './recaps';
@@ -42,6 +44,8 @@ export interface StoryPage {
 	paragraphs: string[];
 	path?: string[];
 	diagram?: StoryDiagram;
+	ring?: boolean;
+	paths?: readonly (readonly [string,string,string])[];
 	/** Illustrative data or code. Preserve line breaks and render as plain text. */
 	code?: { caption: string; text: string; takeaway: string };
 	tables?: { takeaway: string } & (
@@ -72,7 +76,9 @@ export interface GuideContext {
 
 export type ObjectiveCue =
 	| { kind: 'look' }
-	| { kind: 'build'; tool: Tool }
+	| { kind: 'build'; tool: Tool; near?: Tool; spot?: { x: number; y: number } }
+	| { kind: 'connect' | 'disconnect'; from: (board: Installation) => Installed | undefined;
+		to: Tool | ((board: Installation) => Installed | undefined) }
 	| { kind: 'inspect'; station: (board: Installation) => Installed | undefined; point: string; choice?: string }
 	| { kind: 'measure' }
 	/**
@@ -112,7 +118,7 @@ export interface GuidedScript {
 	explainSuccess?: boolean;
 	/** Optional follow-up pages after the measured goal debrief. */
 	takeaways?: readonly RecapPage[];
-	/** Explain the passing design. Separate Worth knowing paragraphs with a blank line. */
+	/** Explain the passing design. Separate What you learned paragraphs with a blank line. */
 	debrief?: (context: GuideContext) => string | undefined;
 }
 
@@ -139,7 +145,7 @@ const sqliteLesson: StoryPage[] = [
 	{
 		title: 'Meet SQLite',
 		paragraphs: [
-			'Even when Jo’s note comes back intact, the inn still has two servers to pay for. Could Node.js open a database file on its own disk? [[SQLite]] is an [[embedded database]]. Its code runs inside the app, so each save and lookup avoids a trip to a second machine.',
+			'[[SQLite]] is an [[embedded database]]. Its code runs inside Node.js, so the app can save and read a file on its own disk.',
 		],
 		example: {
 			headers: ['Database backend', 'Where Jo’s note lives'],
@@ -170,8 +176,8 @@ const measured = (metric: string) => (context: GuideContext) => context.metrics[
 const rehearsalPage: StoryPage = {
 	title: 'Measure before you change',
 	paragraphs: [
-		'It is tempting to buy bigger servers straight away. Experienced engineers first replay realistic traffic and find out where it actually hurts. Otherwise you can spend money on a machine that was never the problem.',
-		'Measure replays a recording of launch traffic against your board: shoppers opening product pages, plus a few merchants changing prices and checking their change.',
+		'Before buying more capacity, find out which machine makes Maya wait.',
+		'[[Measure]] replays the same launch traffic each time so you can compare designs fairly.',
 	],
 	action: 'Back to the board',
 };
@@ -181,8 +187,8 @@ const bottleneckLesson: StoryPage[] = [
 		title: 'Shoppers are waiting',
 		paragraphs: [
 			'On the starter board, fewer than 1 in 100 shoppers get their page within 200 ms. Compare that baseline with the on-time percentage in your result.',
-			'Every product page takes the same path: Public fiber, then Node.js, then a lookup in PostgreSQL, then back. When one server in that path is slower than the rest, requests line up in front of it. That server is the [[bottleneck]], and it sets the pace for everyone.',
-			'Here the line forms at PostgreSQL. Node.js hands it lookups faster than it can answer, so each shopper waits behind everyone who arrived first.',
+			'The slowest step sets the pace for the whole path. That step is the [[bottleneck]].',
+			'On this board, the line forms at PostgreSQL. Which upgrade would help it finish more queries each second?',
 		],
 		action: 'What can I do?',
 	},
@@ -418,7 +424,7 @@ const sharedPoolLesson: StoryPage[] = [
 	{
 		title: 'Where should Maya wait?',
 		paragraphs: [
-			'With the direct route, both apps can send all twenty lookups to PostgreSQL at once. Another step up in database size costs $12/hr, taking the $40/hr setup over budget.',
+			'Another database upgrade would take the $40/hr setup to $52/hr, over budget. Could the two apps share a limit instead?',
 			'For $3/hr, [[PgBouncer]] can sit between Node.js and PostgreSQL and share one pool across both apps. Here each lookup borrows a connection for one unit of work, a [[transaction]]. The next shopper can use it as soon as that work finishes.',
 		],
 		action: 'Next',
@@ -437,7 +443,7 @@ const poolLesson: StoryPage[] = [
 	{
 		title: 'Twenty was too many',
 		paragraphs: [
-			'With the default limit of 20, PgBouncer can pass along just as many queries as the two apps could send directly. The same crowd can still slow down PostgreSQL.',
+			'The default limit of 20 leaves the same competition for CPU time as the direct route.',
 			'PostgreSQL at 2× runs about 10 busy connections at full speed. Try a limit of 10 and compare the share of pages that arrive on time. A short wait in PgBouncer can save Maya a longer wait in PostgreSQL.',
 		],
 		action: 'Size the pool',
@@ -454,13 +460,13 @@ const primaryOpening: StoryPage[] = [
 		title: 'Your first launch',
 		paragraphs: [
 			'You’re a backend engineer at Orbit Supply, an online shop for stargazers. Maya opens a telescope page to check the price before this weekend’s meteor shower.',
-			'The shop runs its app on the web server using [[Node.js]]. When Maya opens the page, the app asks a separate database server running [[PostgreSQL]] for the latest price.',
+			'Her request travels through Public fiber to the shop’s web app, running on [[Node.js]]. The app asks a separate [[PostgreSQL]] database server for the latest price.',
 		],
 		action: 'Next',
 	},
 	{
 		title: 'Which price does Maya see?',
-		paragraphs: ['Each product has a unique number, its [[primary key]]. Node.js sends a question, called a [[query]], in the database language [[SQL]]. Here it asks for the price in the row with ID 42.'],
+		paragraphs: ['Maya’s telescope has the [[primary key]] 42. Node.js sends a question, called a [[query]], in the database language [[SQL]].'],
 		code: {
 			caption: 'Example product row and SQL lookup',
 			text: 'id: 42, price: 89\n\nSELECT price FROM products\nWHERE id = 42',
@@ -480,21 +486,20 @@ const primaryOpening: StoryPage[] = [
 		title: 'Your targets',
 		paragraphs: [
 			'Return at least 95% of pages within 200 ms for $52/hr or less.',
-			'Both merchants must see their own new price immediately after saving it. This is [[read-your-writes consistency]].',
+			'Both merchants need [[read-your-writes]] consistency. They must see their own new prices immediately after saving.',
 		],
 		action: 'See an example',
 	},
 	{
 		title: "How a queue grows in one second",
 		paragraphs: [],
-		about: { title: 'About PostgreSQL', paragraphs: ['Node.js sends SQL queries to PostgreSQL over a connection. A product page needs one lookup here. More database capacity can reduce queueing even when the work per lookup stays the same.'] },
 		example: {
 			headers: ["Queries received", "Queries completed", "Still waiting or running"],
 			rows: [
 				["100", "40", "60"],
 				["100", "100", "0"],
 			],
-			decision: "Start with an empty system. If another 100 arrive each second, which database keeps up? The number of queries completed per second is [[throughput]]. The time Maya waits for her page is [[latency]]. Even a fast query can spend most of its time waiting.",
+			decision: "Start with an empty system. If another 100 arrive each second, which database keeps up? The number of queries completed per second is [[throughput]]. Which queue leaves more of Maya’s 200 ms for the trip back?",
 		},
 		action: 'Take a look',
 	},
@@ -511,7 +516,7 @@ const embeddedOpening: StoryPage[] = [
 	},
 	{
 		title: 'Where does the tip go?',
-		paragraphs: ['The tablet sends Jo’s note to the inn’s app server. Node.js gives the note a unique ID and sends it across the network to a separate PostgreSQL server.'],
+		paragraphs: ['The tablet sends Jo’s tip to Node.js, which saves this row on a separate PostgreSQL server.'],
 		code: {
 			caption: 'Example guestbook row',
 			text: 'note_id: 1\nroom: 7\nmessage: "Try the bakery. It opens at five!"',
@@ -530,20 +535,20 @@ const embeddedOpening: StoryPage[] = [
 	{
 		title: 'Your targets',
 		paragraphs: [
-			'Jo should see a save confirmation, called a [[write acknowledgement]]. Then the test asks for that note by ID and checks that the text matches.',
+			'The test saves Jo’s note, then asks for it by ID.',
 			'Get both checks to pass with zero separate database servers. First, measure the current setup to see which target it misses.',
 		],
 		example: {
 			headers: ['Check', 'What Jo sees'],
-			rows: [['Write acknowledgement', '“Saved”'], ['Readback', 'The bakery tip']],
-			decision: 'Getting “Saved” is only the first check. Can Jo open the note again?',
+			rows: [['Write acknowledgement', '“Saved”'], ['Readback', 'The exact bakery tip']],
+			decision: 'Which requirement would still fail even if both replies were correct?',
 		},
 		action: 'Take a look',
 	},
 ];
 
 export const guidedScripts: Readonly<Record<string, GuidedScript>> = {
-	...replicasScripts, ...linksScripts, ...feedsScripts,
+	...replicasScripts, ...linksScripts, ...growthScripts, ...feedsScripts, ...storageScripts,
 	...festivalScripts,
 	...publishingScripts, ...dispatchScripts, ...fulfillmentScripts,
 	...marketScripts,
@@ -613,28 +618,28 @@ export const guidedScripts: Readonly<Record<string, GuidedScript>> = {
 				title: 'Add PgBouncer',
 				detail: 'Open Build and place PgBouncer on the floor. It will sit between Node.js and PostgreSQL.',
 				done: ({ board }) => tools(board, 'pool').length > 0,
-				cue: { kind: 'build', tool: 'pool' },
+				cue: { kind: 'build', tool: 'pool', near: 'app' },
 			},
 			{
 				id: 'app-to-pool',
 				title: 'Connect Node.js to PgBouncer',
-				detail: 'Open Node.js and connect its output to PgBouncer, so queries go to the pool.',
+				detail: 'Drag a cable from Node.js to PgBouncer, so queries go to the pool.',
 				done: ({ board }) => tools(board, 'app').some(app => tools(board, 'pool').some(pool => linked(board, app, pool))),
-				cue: { kind: 'inspect', station: board => tools(board, 'app')[0], point: 'destination' },
+				cue: { kind: 'connect', from: board => tools(board, 'app')[0], to: 'pool' },
 			},
 			{
 				id: 'pool-to-database',
 				title: 'Connect PgBouncer to PostgreSQL',
-				detail: 'Open PgBouncer and connect its output to PostgreSQL. This is where the pooled connections go.',
+				detail: 'Drag a cable from PgBouncer to PostgreSQL. This is where the pooled connections go.',
 				done: ({ board }) => tools(board, 'pool').some(pool => databases(board).some(db => linked(board, pool, db))),
-				cue: { kind: 'inspect', station: board => tools(board, 'pool')[0], point: 'destination' },
+				cue: { kind: 'connect', from: board => tools(board, 'pool')[0], to: 'db' },
 			},
 			{
 				id: 'retire-direct',
 				title: 'Remove the direct cable',
-				detail: 'Open Node.js and disconnect Node.js → PostgreSQL. Every query should borrow a pooled connection instead.',
+				detail: 'Select × on the cable Node.js → PostgreSQL. Every query should borrow a pooled connection instead.',
 				done: ({ board }) => !tools(board, 'app').some(app => databases(board).some(db => linked(board, app, db))),
-				cue: { kind: 'inspect', station: board => tools(board, 'app')[0], point: 'disconnect:primary' },
+				cue: { kind: 'disconnect', from: board => tools(board, 'app')[0], to: 'db' },
 			},
 			{
 				id: 'first-burst',
@@ -666,7 +671,7 @@ export const guidedScripts: Readonly<Record<string, GuidedScript>> = {
 		lesson: [...embeddedOpening, ...sqliteLesson],
 		complete: 'The guestbook runs on one host. Head back to Scenarios for your next job.',
 		coach: coachGuestbook,
-		debrief: () => 'The guest received a write acknowledgement and the next read returned the same note. SQLite keeps that data on the app host, so the inn can retire the database server. If the inn adds another app host, it will need a way for both hosts to access the same notes.',
+		debrief: () => 'The guest’s tablet got a save confirmation and read back the same note. With SQLite on the app host, the inn can retire the separate database server.',
 		objectives: [
 			{
 				id: 'look',
