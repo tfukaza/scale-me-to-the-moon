@@ -31,6 +31,7 @@
 			<h1>Construction lab</h1>
 		</div>
 		<nav>
+			<a href={'/preview/pallet-works' + (card ? '?chapter=' + id : '')}>Pallet Works</a>
 			<a class:chosen={id === 'lists'} href="?chapter=lists">01 · Reading lists</a><a
 				class:chosen={id === 'credits'}
 				href="?chapter=credits">02 · Order credits</a

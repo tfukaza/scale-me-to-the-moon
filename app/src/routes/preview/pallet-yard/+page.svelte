@@ -412,6 +412,7 @@
 <main use:pixelDensity>
 	<header>
 		<h1><span>◈</span> Pallet Yard</h1>
+		<a class="works" href="/preview/pallet-works">44 chapters →</a>
 		<nav aria-label="Level">
 			{#each chapters as l, i}
 				<button class:active={index === i} aria-pressed={index === i} aria-label={l.title} onclick={() => enter(i)}
@@ -889,6 +890,7 @@
 		background: #0c151f;
 		color: var(--lunar-text);
 	}
+	.works { color: var(--lunar-amber); font: var(--game-label); }
 	main {
 		max-width: 1400px;
 		margin: auto;

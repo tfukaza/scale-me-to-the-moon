@@ -1,0 +1,271 @@
+import { assets, board, deck, type Board, type YardArt } from '../scene';
+import { loom } from './loom';
+import { paintSorter } from '../../factory/floor-conveyor';
+import { messageHopMs } from '../../game/traffic';
+import { vault, vaultArt } from '../vault';
+import { drawEdge, edgeArt } from '../edge';
+import { intake, statusArt } from '../status-art';
+import { receiptArt } from '../receipt-art';
+import { fiber } from '../fiber';
+import { dock, dockSlot, tray, box, stamp } from '../cargo';
+import type { Point } from '../../game/polyline';
+import type { Playback } from './playback';
+import type { Pad } from './types';
+import parts from './switchbank.json';
+import { alignedSpan } from '../../factory/pixel-density';
+
+const bank = '/machines/pallet-switchbank.png';
+const types = new Map([
+	['MySQL', 'mysql'],
+	['FFmpeg', 'ffmpeg'],
+	['Blender', 'blender'],
+	['S3', 's3'],
+	['Kafka', 'kafka'],
+	['Render farm', 'ffmpeg'],
+	['H1', 'node-server'],
+	['H2', 'node-server'],
+	['Rentals', 'node-cloud'],
+	['Depot', 'node-server'],
+	['NGINX', 'nginx'],
+	['Billing', 'terminal'],
+	['Firewall', 'nftables'],
+	['Gateway', 'envoy'],
+]);
+const groundTypes = new Set(['node-cloud', 'node-server', 'terminal']);
+function filmFor(pad: Pad) {
+	return types.get(pad.name) ?? types.get(pad.name.split(' ')[0]);
+}
+export async function worksArt() {
+	const art = await assets();
+	const films = [...new Set(types.values()), 'nodejs-2', 'nodejs-3', 'nodejs-4'];
+	await Promise.all(
+		[bank, ...films].map(async (name) => {
+			const img = new Image();
+			img.src =
+				name === bank ? bank : '/machines/' + (groundTypes.has(name) ? '' : 'stack/') + 'motion/' + name + '.png';
+			await img.decode();
+			art.all[name] = img;
+		}),
+	);
+	return art;
+}
+
+export function geometry(width: number, height: number, dpr: number, count: number) {
+	const wide = width >= 740;
+	const minW = wide ? (count > 3 ? 686 : 586) : 345;
+	const target = wide ? Math.min(2, width / 745) : 1;
+	const pixels = Math.max(
+		1,
+		Math.min(
+			Math.round(dpr * target),
+			Math.floor((width * dpr) / minW),
+			Math.floor((Math.max(445, height - 224) * dpr) / (wide ? (count > 3 ? 422 : 335) : 485)),
+		),
+	);
+	const unit = pixels / dpr;
+	const w = alignedSpan(Math.floor(width / unit) - 1, unit);
+	const h = alignedSpan(
+		w < 578 ? (count > 4 ? 744 : count === 4 ? 579 : count === 2 ? 353 : 518) : count > 3 ? 465 : 365,
+		unit,
+	);
+	const b = board(w, h);
+	b.compact = w < 578;
+	const pt = (x: number, y: number) => ({ x: Math.round(x), y: Math.round(y) });
+	const left = Math.max(83, w * 0.19),
+		right = w - left;
+	let positions: Point[];
+	if (b.compact) {
+		const y = Math.min(h - 99, 173);
+		positions =
+			count === 2
+				? [pt(left, y + 28), pt(right, y + 51)]
+				: count === 3
+					? [pt(left, y + 37), pt(w / 2, h - 116), pt(right, y - 24)]
+					: count === 4
+						? [pt(left, y + 36), pt(left, h - 124), pt(right, y - 20), pt(right, h - 169)]
+						: [pt(left, 159), pt(w * 0.54, 387), pt(right, 153), pt(left, h - 117), pt(right, h - 127)];
+	} else {
+		positions =
+			count === 2
+				? [pt(w * 0.29, 219), pt(w * 0.71, 190)]
+				: count === 3
+					? [pt(w * 0.16, 207), pt(w * 0.49, h - 99), pt(w * 0.825, 167)]
+					: count === 4
+						? [pt(w * 0.145, 238), pt(w * 0.45, 286), pt(w * 0.755, 142), pt(w * 0.81, h - 96)]
+						: [
+								pt(w * 0.13, 240),
+								pt(w * 0.375, 228),
+								pt(w * 0.613, 134),
+								pt(w * 0.613, h - 96),
+								pt(w * 0.86, 245),
+							];
+	}
+	return { unit, b, positions };
+}
+const noop = () => {};
+export function printFloor(canvas: HTMLCanvasElement, b: Board, coords: Point[], art: YardArt, play: Playback) {
+	const { c, a, pad, ground, frame, machine, spindle } = deck(canvas, b, art);
+	const { all, conveyor } = art;
+	const { stations, shift, receipt, span } = play;
+	const faces = shift.card.pads.map(filmFor);
+	const order = coords.map((_, i) => i).sort((i, j) => coords[i].y - coords[j].y);
+	const storage = coords.map(({ x, y }) => intake(c, all[statusArt], all[receiptArt], x, y));
+	const lines = new Map<number, ReturnType<typeof fiber>>();
+	for (const i of order) {
+		const { x, y } = coords[i];
+		pad(x, y - 16, receipt.fitted?.[i]?.offline);
+		if (stations[i].kind === 'queue') a.drawImage(all.foundation, 160, 0, 160, 160, x - 80, y - 126, 160, 160);
+	}
+	const runs = loom(b.w, b.h, coords, play.wires);
+	for (const [k, [i, j]] of play.wires.entries()) {
+		const cable = fiber(
+			a,
+			all,
+			stations[j].kind === 'queue' ? '#f2a865' : stations[i].kind === 'store' ? '#5ce3bb' : '#9bcaeb',
+			runs[k],
+		);
+		cable.install();
+		lines.set(i * 10 + j, cable);
+	}
+	const dockBays = coords.map(({ x, y }) => [dockSlot(x, y, 0), dockSlot(x, y, 1)]);
+	const plugs = play.pinsByPad.map((sockets, i) =>
+		sockets.map((socket, j) => ({
+			x: coords[i].x + Math.round(34 + (11 * (sockets.length - 1)) / 2) - j * 11,
+			y: coords[i].y + Math.round(23 - (6 * (sockets.length - 1)) / 2) + j * 6,
+			sheet: parts[play.pins[socket] % parts.length],
+		})),
+	);
+	function film(name: string, x: number, y: number, t: number, work: boolean, alarm: boolean) {
+		const img = all[name],
+			width = img.width / 6,
+			height = img.height / 3;
+		const pose = Math.floor(t / (work ? 10 : 56)) % 6;
+		c.drawImage(
+			img,
+			pose * width,
+			(alarm ? 2 : work ? 1 : 0) * height,
+			width,
+			height,
+			x - width / 2,
+			y - height,
+			width,
+			height,
+		);
+	}
+	return (now: number, reduced: boolean) => {
+		c.drawImage(ground, 0, 0);
+		const t = reduced ? 0 : (now * 60) / span;
+		const hold = Math.max(6, play.pace * 120);
+		const end = play.at(now + messageHopMs);
+		for (let k = end; k >= 0; k--) {
+			const { at, pad, from, op } = receipt.marks[k];
+			if (at < now - hold) break;
+			if (from === undefined || from === pad) continue;
+			lines
+				.get(Math.min(pad, from) * 10 + Math.max(pad, from))
+				?.pulse(
+					c,
+					(now > at ? ((now - at) * 6) / hold : now - at) + messageHopMs,
+					from > pad,
+					op === 'drop' ? '#ff695e' : op === 'reply' ? '#a5edff' : '#f9c775',
+				);
+		}
+		for (const i of order) {
+			const { x, y } = coords[i],
+				s = stations[i],
+				m = s.work?.mark;
+			const active = !!m,
+				failed = !!s.reject || !!s.loss;
+			const ratio = s.work && m ? Math.min(0.999, Math.max(0, (now - m.at) / (s.work.until - m.at))) : 0;
+			const inUse = receipt.fitted?.[i];
+			const phase = active ? (reduced ? 2 : Math.floor(ratio * 6)) : 0;
+			if (!inUse?.offline) {
+				if (s.loss) c.globalAlpha = 0.4;
+				const skin = faces[i];
+				if (skin) film(skin, x, y, t, active, failed);
+				else
+					switch (s.kind) {
+						case 'client': {
+							frame(c, 0, x, y - 18);
+							dock(c, x, y, 2);
+							machine('client', x, y - 16, active, t, failed);
+							const card = s.last;
+							if (card && card.op !== 'drop' && card.op !== 'off') {
+								const [u, v] = dockBays[i][card.key % 2];
+								tray(
+									c,
+									u,
+									v,
+									card.key % 3,
+									card.version ?? 1,
+									card.op === 'reply' || card.op === 'write',
+									card.op === 'write',
+								);
+							}
+							break;
+						}
+						case 'app': {
+							if (inUse?.tier && inUse.tier > 1)
+								film('nodejs-' + Math.min(4, inUse.tier), x, y, t, active, failed);
+							else if (active) spindle(x, y, m.op === 'read', reduced ? 7 : Math.floor(24 * ratio));
+							else machine('nodejs', x, y - 16, false, t, failed);
+							storage[i](s.intake, now, reduced);
+							break;
+						}
+						case 'queue':
+							if (!paintSorter(c, all.sorter, s.line, x, y - 16, now, reduced, 350 / span))
+								machine('rabbitmq', x, y, active || s.line.depth > 0, t, failed);
+							conveyor.unload(c, s.line, x, y - 16, now, reduced, 480 / span);
+							break;
+						case 'store':
+						case 'replica':
+							vault(
+								c,
+								all[vaultArt],
+								x,
+								y,
+								s.kind === 'replica',
+								s.shelf,
+								s.work?.tray,
+								now,
+								reduced,
+								m?.op === 'copy' ? Math.min(4, phase) : -1,
+								false,
+								failed,
+								noop,
+							);
+							break;
+						case 'cache':
+							drawEdge(
+								c,
+								all[edgeArt],
+								x,
+								y,
+								s.shelf,
+								m?.purge ? undefined : s.work?.tray,
+								now,
+								reduced,
+								m?.op === 'copy' || m?.purge ? Math.min(4, phase) : -1,
+								!!m?.purge,
+								failed,
+								noop,
+							);
+							break;
+						case 'worker':
+							machine('celery', x, y - 16, active, t, failed);
+							break;
+					}
+				c.globalAlpha = 1;
+				if (s.kind !== 'queue' && s.kind !== 'app') {
+					for (let j = 0; j < Math.min(3, s.waiting.length); j++)
+						box(c, x - 51, y + 13 - 11 * j, s.waiting[j].key % 3, 1);
+					if (s.reject) {
+						const f = reduced ? 0.55 : (now - s.reject.at) / span;
+						box(c, x - 54 - Math.round(17 * f), y + 11 + Math.round(43 * f * f), s.reject.key % 3, 2);
+					}
+				}
+			}
+			for (const p of plugs[i]) stamp(c, all[bank], p.x, p.y, p.sheet[phase]);
+		}
+	};
+}

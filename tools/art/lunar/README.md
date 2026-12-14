@@ -118,3 +118,11 @@ The four static Node.js racks share the same animated roof. Project the full hei
 - Draw live work after the chassis. The broker sample is in arrival order, with the oldest visible job on the right. The inlet lift feeds the track on the left. Green and orange bands distinguish routine and urgent jobs. Use the policy from `QueueLine` to select the conveyor and each departure's recorded position to open its gate. Keep surviving crates in their original slots until the supports return. Jobs taken immediately bypass the track. A plus count covers jobs beyond the eight drawn positions.
 - Dispatch admissions occur at the queue. Each accepted batch triggers intake lights because there is no timed incoming cable leg. Worker transfers and Guestbook round trips use the recorded legs. The outgoing light deliberately starts during the crate’s fall. These visual durations use the shared playhead and never change a job’s timing. Queue depth includes retries and excludes jobs in service.
 - Compare Game and Dither with labels off, then try Overload, one and two workers, priority, and SQLite with all four host tiers. Check movement, pause and reduced motion at integer and fractional display densities.
+
+## Pallet Works study
+
+Use the study worktree. These tools use the Playwright installation in this directory. The replay and recorder expect the study development server on port 5197. Set `YARD_URL` to change its origin.
+
+- `node bake-switchbank.mjs --verify` renders the six socket mechanisms through all six positions and compares native pixels and registration points. Omit the flag to regenerate the PNG and JSON.
+- `node verify-works.mjs` plays every starter and passing fixture through the chapter desk, opens a receipt, jumps to it, fits parts and checks the grade. It also draws sampled frames at two densities, resizes the phone and checks touch controls. Set `WORKS_PROOF=/tmp/works-results.json` to save the paired check values for the [results table](../../../docs/game/works-results.md).
+- `node record-works.mjs --proof` writes one still per segment to the system temporary directory. Omit the flag to regenerate [the reel](../../../docs/game/recordings/works.mp4) using ffmpeg. The six segments use the regular floor renderer and measured receipts on a fixed review deck. The time window and playback speed change between segments.

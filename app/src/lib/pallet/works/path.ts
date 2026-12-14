@@ -1,0 +1,576 @@
+import { PacketLine, stockRoute, type Demand, type PathLoad, type Route } from '../../game/resources/packet-line';
+import { fit, wired, type Port } from './fitting';
+import type { Line, OrderCard, Pad, Check } from './types';
+
+type Part = Port<Route>;
+type Limit = { metric: keyof typeof measures; target: number; max?: boolean };
+interface Card extends OrderCard {
+	sockets: readonly Part[];
+	fixed: Partial<Route>;
+	load: PathLoad;
+	limit: number;
+	check: readonly Limit[];
+}
+const measures = {
+	good: 'Correct in time',
+	fresh: 'Fresh author checks',
+	saved: 'Saved links correct',
+	hits: 'Shelf hits',
+	writes: 'Writes confirmed',
+	synced: 'Confirmed after remote apply',
+	fetches: 'Origin reads',
+	budget: 'Lease credits',
+	pool: 'Peak connections',
+	declined: 'Rejected before commit',
+	lost: 'Confirmed edits lost',
+	unsafe: 'Overlapping leases',
+	timeout: 'Commit timeouts',
+	refused: 'Intake drops',
+	stale: 'Wrong replies',
+	rent: 'Remote stores',
+	worst: 'Worst wave on time',
+};
+function run(c: Card, pins: readonly number[], seed: number) {
+	const p = fit({ ...stockRoute, ...c.fixed }, c.sockets, pins);
+	const trial = new PacketLine(c.load, p, seed).finish();
+	const { stats: s, received, marks } = trial;
+	const good = ({ at, demand: d, version }: (typeof received)[number]) =>
+		at - d.at <= c.limit &&
+		(d.put === undefined && d.expect === undefined ? version > 0 : version === (d.put ?? d.expect));
+	const count = received.filter(good).length;
+	let worst = count;
+	if (c.load.down !== undefined) {
+		const other = new PacketLine({ ...c.load, down: 1 - c.load.down }, p, seed).finish();
+		const result = other.received.filter(good).length;
+		worst = Math.min(count, result);
+		const offset = (marks.at(-1)?.at ?? 0) + 50;
+		marks.push({
+			at: offset,
+			pad: 0,
+			op: 'work',
+			key: 0,
+			text: 'Repeat the same crowd with the other app offline.',
+		});
+		for (const m of other.marks)
+			marks.push({ ...m, at: m.at + offset, until: m.until === undefined ? undefined : m.until + offset });
+	}
+	const values: Record<keyof typeof measures, number> = {
+		good: count,
+		worst,
+		fresh: received.filter((v) => v.demand.editor && good(v)).length,
+		saved: received.filter((v) => v.demand.saved && good(v)).length,
+		hits: s.hits,
+		fetches: s.fetches,
+		writes: trial.confirmed.length,
+		synced: s.synced,
+		declined: s.declined,
+		lost: s.lost,
+		unsafe: s.unsafe,
+		timeout: s.timedOut,
+		refused: s.refused,
+		pool: s.peak,
+		stale: received.filter((v) => v.demand.expect !== undefined && v.version !== v.demand.expect).length,
+		rent: +p.db,
+		budget:
+			p.api * 2 * p.apps +
+			p.disks * 3 * p.shards +
+			(p.cache ? 2 : 0) +
+			(p.transfer ? 48 / p.transfer : 0) +
+			(p.buffer < 64 ? p.buffer : 0),
+	};
+	const checks: Check[] = c.check.map(({ metric, target, max }) => ({
+		name: measures[metric],
+		value: values[metric],
+		target,
+		max,
+	}));
+	const fitted = c.pads.map((pad, i) => {
+		if (i === 1 || i === c.load.double) return { tier: p.api, offline: i !== 1 && p.apps === 1 };
+		if (i === 2) return { tier: p.disks, offline: !p.db };
+		if (i === c.load.edge) return { offline: !p.cache };
+		if (i === c.load.secondary) return { offline: !p.copy && p.shards === 1, tier: p.disks };
+		return {};
+	});
+	return { marks, checks, fitted, duration: Math.ceil(marks.at(-1)!.at + 35) };
+}
+const min = (metric: Limit['metric'], target: number): Limit => ({ metric, target });
+const max = (metric: Limit['metric'], target: number): Limit => ({ metric, target, max: true });
+const all = (n: number) => min('good', n);
+const lease = (n: number) => max('budget', n);
+const client: Pad = { name: 'Customers', kind: 'client' },
+	app: Pad = { name: 'Node.js', kind: 'app' },
+	db: Pad = { name: 'PostgreSQL', kind: 'store' },
+	other: Pad = { name: 'PostgreSQL B', kind: 'store' },
+	copy: Pad = { name: 'Replica', kind: 'replica' },
+	edge: Pad = { name: 'CDN', kind: 'cache' },
+	redis: Pad = { name: 'Redis', kind: 'cache' };
+const pads = [client, app, db];
+const part = (pad: number, title: string, help: string, choices: Record<string, Partial<Route>>): Part => ({
+	pad,
+	title,
+	help,
+	options: Object.keys(choices),
+	parts: Object.values(choices),
+});
+const cores = part(1, 'App slots', 'Each slot can run one request at a time.', {
+	'1 slot': { api: 1 },
+	'2 slots': { api: 2 },
+	'4 slots': { api: 4 },
+});
+const disks = part(2, 'Disk lanes', 'Each lane can run one query. An extra lane costs three credits.', {
+	'1 lane': { disks: 1 },
+	'2 lanes': { disks: 2 },
+	'4 lanes': { disks: 4 },
+});
+const pool = part(
+	1,
+	'PgBouncer',
+	'Once the connections fill, further requests wait outside the database. Too many active connections slow queries.',
+	{ Bypass: { pool: 100 }, '1 open': { pool: 1 }, '4 open': { pool: 4 }, '10 open': { pool: 10 } },
+);
+const feed = wired(
+	2,
+	part(3, 'Copy feed', 'Connect the replica to the writer. Updates travel after each commit.', {
+		Unwired: { copy: false },
+		Replicate: { copy: true },
+	}),
+);
+const browse = part(1, 'Public reads', 'Send an empty tray to its owner or the copy.', {
+	Primary: { publicCopy: false },
+	Replica: { publicCopy: true },
+});
+const editor = part(1, 'Editor reads', 'The person who just saved the edit checks again.', {
+	Primary: { editorCopy: false },
+	Replica: { editorCopy: true },
+});
+const split = wired(
+	1,
+	part(3, 'Ownership', 'Send matching reads and writes to the same owner. A second disk can run in parallel.', {
+		'One store': { shards: 1 },
+		'Split by key': { shards: 2 },
+	}),
+);
+const shelf = (pad = 3) =>
+	wired(
+		1,
+		part(pad, 'Read shelf', 'Keep the last two boxes here. A miss goes to the origin.', {
+			Bypass: { cache: 0 },
+			'2 places': { cache: 2 },
+		}),
+	);
+const purge = (pad = 3) =>
+	part(pad, 'On write', 'Send a signal to evict an entry when its owner commits.', {
+		Keep: { purge: false },
+		Purge: { purge: true },
+	});
+const ttl = part(3, 'Expiry', 'Count from when the shelf receives the copy.', {
+	'10 s': { ttl: 10000 },
+	'120 ms': { ttl: 120 },
+	'20 ms': { ttl: 20 },
+});
+const order = part(3, 'Evict', 'When both slots fill, choose the oldest arrival or least recently used copy.', {
+	FIFO: { fifo: true },
+	LRU: { fifo: false },
+});
+const gate = part(2, 'Confirmation', 'Which commit releases the receipt?', {
+	Local: { sync: false },
+	'Both sites': { sync: true },
+});
+const decline = part(2, 'If link down', 'A rejected edit has no local effect. A timeout may have one.', {
+	Accept: { decline: false },
+	Decline: { decline: true },
+});
+const lock = part(3, 'Write lease', 'The old lease has 60 ms left when contact fails.', {
+	Ignore: { fence: false },
+	'Wait for expiry': { fence: true },
+});
+const switcher = part(3, 'After loss', 'Allow the surviving database to take writes.', {
+	'Read only': { promote: false },
+	Promote: { promote: true },
+});
+const line = part(0, 'Adapter', 'Time to serialize one image. Faster ports cost more. Fiber still takes 4 ms.', {
+	'24 ms': { transfer: 24 },
+	'12 ms': { transfer: 12 },
+	'6 ms': { transfer: 6 },
+});
+const buffer = part(1, 'Waiting rack', 'Waiting pallets take space but no CPU slot until admitted.', {
+	'No rack': { buffer: 0 },
+	'2 places': { buffer: 2 },
+	'6 places': { buffer: 6 },
+});
+const rd = (at: number, key = 0, expect = 1, editor = false): Demand => ({ at, key, expect, editor });
+const wr = (at: number, key = 0, put = 2): Demand => ({ at, key, put });
+const wave = (n: number, gap: number, keys = n, start = 0) =>
+	Array.from({ length: n }, (_, i) => rd(start + i * gap, i % keys));
+const archive = [rd(0), rd(75, 1), rd(150), rd(225, 2), rd(300)];
+const hot = [
+	rd(0),
+	...wave(9, 8, 1, 70),
+	wr(160),
+	rd(240, 0, 2),
+	...wave(9, 8, 1, 310).map((d) => ({ ...d, expect: 2 })),
+];
+const cards: Card[] = [];
+function batch(
+	id: string,
+	equipment: Pad[],
+	sockets: Part[],
+	fixed: Partial<Route>,
+	base: Omit<PathLoad, 'requests'> = {},
+) {
+	let goal = 0;
+	return (
+		title: string,
+		brief: string,
+		lesson: string,
+		start: number[],
+		requests: Demand[],
+		limit: number,
+		check: Limit[],
+		extra: Partial<PathLoad> = {},
+	) =>
+		cards.push({
+			id,
+			goal: ++goal,
+			title,
+			brief,
+			lesson,
+			start,
+			pads: equipment,
+			sockets,
+			fixed,
+			load: { ...base, requests, ...extra },
+			limit,
+			check,
+		});
+}
+batch(
+	'first-server',
+	pads,
+	[
+		wired(
+			1,
+			part(0, 'Outbound', 'Connect the customer crane to Node.js.', {
+				Loose: { inlet: false },
+				Fiber: { inlet: true },
+			}),
+		),
+		wired(2, part(1, 'Store', 'Connect Node.js to the database.', { Loose: { db: false }, Fiber: { db: true } })),
+		part(1, 'Return', 'Allow the reply to leave the app.', {
+			Blocked: { replies: false },
+			Open: { replies: true },
+		}),
+	],
+	{},
+)(
+	'The return trip',
+	'Rae saves an edit and reads it back. Return all three pallets within 80 ms each.',
+	'A committed write can still leave its sender waiting. Follow the reply back to Rae.',
+	[0, 0, 0],
+	[wr(0), rd(75, 0, 2, true), rd(140, 0, 2)],
+	80,
+	[all(3), min('fresh', 1)],
+);
+const launch = batch('catalog', pads, [disks, pool], { api: 4 });
+launch(
+	'Opening hour',
+	'Twelve product pages need an answer within 90 ms each.',
+	'More lanes ran independent queries together. The latency of one query stayed the same.',
+	[0, 0],
+	wave(12, 15),
+	90,
+	[all(12)],
+);
+launch(
+	'Every shopper at once',
+	'Serve twenty simultaneous lookups in 185 ms. Hold at most ten connections.',
+	'A pool shifts waiting upstream. Too few connections can also leave lanes idle.',
+	[2, 0],
+	wave(20, 0),
+	185,
+	[all(20), max('pool', 10)],
+);
+batch(
+	'guestbook',
+	pads,
+	[
+		part(1, 'Notes', 'Attach a local file to the app or query the server.', {
+			Remote: { embedded: false },
+			SQLite: { embedded: true },
+		}),
+		part(2, 'Lease', 'A connected or idle server costs the same.', {
+			Rented: { db: true },
+			Return: { db: false },
+		}),
+	],
+	{},
+)(
+	'One quiet inn',
+	'Save and read a note on one host within 70 ms each. Release the rented database.',
+	'Both visits reached one local file. A different host would need access to that same data.',
+	[0, 0],
+	[wr(0), rd(90, 0, 2)],
+	70,
+	[all(2), max('rent', 0)],
+);
+const morning = batch(
+	'morning-edition',
+	[...pads, copy],
+	[feed, browse, editor],
+	{ api: 2 },
+	{ secondary: 3, lag: 180 },
+);
+const rush = [wr(0), ...wave(6, 32, 1, 5).map((d) => ({ ...d, expect: undefined }))];
+morning(
+	'Newsstand',
+	'A correction shares a disk with six visitors. Public readers can see yesterday’s news. Return each tray within 64 ms.',
+	'Replicas offload reads. They need both a copy source and a query route.',
+	[0, 0, 0],
+	rush,
+	64,
+	[all(7)],
+);
+morning(
+	'The editor checks',
+	'Keep public reads under 65 ms. Rae also needs the correction on her first check.',
+	'Rae read her own write at its source while the public used the lagging copy.',
+	[1, 1, 1],
+	[...rush, rd(75, 0, 2, true)],
+	64,
+	[all(8), min('fresh', 1)],
+);
+const poster = batch(
+	'edge-cdn',
+	[...pads, edge],
+	[
+		shelf(),
+		purge(),
+		part(
+			2,
+			'URL',
+			'Reusing the same key replaces the original. With edition keys a saved ticket always keeps its old address.',
+			{ Shared: { versioned: false }, 'Per edition': { versioned: true } },
+		),
+	],
+	{},
+	{ edge: 3 },
+);
+poster(
+	'Festival gates',
+	'Six visitors scan one poster. Fetch from origin at most once.',
+	'The first miss filled a shelf. The next scan could take a local copy.',
+	[0, 0, 0],
+	wave(6, 70, 1),
+	75,
+	[all(6), max('fetches', 1)],
+);
+poster(
+	'Stage change',
+	'The printed URL has to show the corrected stage. Serve four reads with only two origin reads.',
+	'Purging a shared URL lets the next visitor refill it from the origin.',
+	[1, 0, 0],
+	[rd(0), rd(80), wr(155), rd(225, 0, 2), rd(300, 0, 2)],
+	75,
+	[all(5), max('fetches', 2)],
+);
+poster(
+	'Saved posters',
+	'The gallery needs both editions after the correction. Return each saved ticket’s own poster within 80 ms.',
+	'Distinct keys preserve history. Evicting a cache entry cannot undo an overwrite.',
+	[1, 1, 0],
+	[wr(0), { ...rd(85), saved: true }, { ...rd(170, 0, 2), saved: true }, { ...rd(250), saved: true }],
+	80,
+	[all(4), min('saved', 3)],
+);
+batch('sharding', [...pads, other], [split], { api: 2 }, { secondary: 3 })(
+	'Parallel studios',
+	'Keep eight publishes and four redirects within 72 ms. Every redirect must find its own studio’s edit.',
+	'A shard owns different records. Adding a replica would copy every write.',
+	[0],
+	[...wave(8, 16).map((d) => wr(d.at, d.key)), ...wave(4, 16, 4, 200).map((d) => ({ ...d, expect: 2 }))],
+	72,
+	[all(12)],
+);
+const viral = batch('blog', [...pads, redis], [cores, shelf(), ttl, order], {}, { edge: 3, appMs: 12 });
+viral(
+	'The front page',
+	'Return each tray within 85 ms. Readers arrive in waves and the second wave needs a correction. Use at most four origin reads.',
+	'A fast reply can still be stale. The expiry must span nearby visits and end before the next edition.',
+	[0, 0, 0, 0],
+	hot,
+	85,
+	[all(hot.length), max('fetches', 4)],
+);
+viral(
+	'Two shelf slots',
+	'Readers open A, B, A, C, A. Keep two hits in a two-place shelf.',
+	'A second visit renewed A’s place under LRU. FIFO would have kept B instead.',
+	[1, 1, 0, 0],
+	archive,
+	90,
+	[all(5), min('hits', 2)],
+);
+const outage = batch(
+	'app-outages',
+	[...pads, { name: 'Node.js B', kind: 'app' }],
+	[
+		part(3, 'Instances', 'Route to healthy processes. One app is offline in each wave.', {
+			One: { apps: 1 },
+			Pair: { apps: 2 },
+		}),
+		cores,
+		disks,
+	],
+	{},
+	{ double: 3, down: 0, appMs: 30 },
+);
+outage(
+	'One outage at a time',
+	'Either app can disappear. Replay five seat checks twice and meet 95 ms even in the weaker wave.',
+	'More CPU in one process disappears with it. A separate instance took over.',
+	[0, 0, 0],
+	wave(5, 40),
+	95,
+	[min('worst', 5)],
+);
+outage(
+	'Opening rush',
+	'Survive either outage when twelve fans arrive 10 ms apart. Meet 100 ms per request.',
+	'Both the remaining app and the shared database need room for the full crowd.',
+	[1, 0, 0],
+	wave(12, 10),
+	100,
+	[min('worst', 12)],
+);
+const news = batch(
+	'breaking-news',
+	[...pads, copy],
+	[gate, decline, lock, switcher],
+	{ copy: true },
+	{ secondary: 3 },
+);
+news(
+	'Two confirmed edits',
+	'For each reporter, apply the copy before returning a confirmation.',
+	'A local acknowledgement can precede the remote commit. Synchronous confirmation includes the copy delay.',
+	[0, 0, 0, 0],
+	[wr(0), wr(65, 1)],
+	180,
+	[min('synced', 2), min('writes', 2)],
+);
+news(
+	'Cut fiber',
+	'The link fails from 75–250 ms. Refuse the isolated write before commit, and confirm both healthy edits at both sites.',
+	'Declining before commit avoids a local change hidden behind a timeout.',
+	[1, 0, 0, 0],
+	[wr(0), wr(105, 1), wr(285, 2)],
+	180,
+	[min('synced', 2), min('declined', 1), max('timeout', 0)],
+	{ partition: [75, 250], lag: 18 },
+);
+news(
+	'Lease handoff',
+	'Confirm the first edit at both sites. Refuse an isolated edit during the 150–230 ms cut. At 260 ms the writer vanishes. Preserve its edit and resume writes without competing leases.',
+	'A surviving copy can take writes once the earlier writer is fenced. Replication alone does not elect it.',
+	[1, 1, 0, 0],
+	[wr(0), wr(167, 2), rd(335, 0, 2), wr(395, 1)],
+	180,
+	[all(3), min('synced', 1), min('declined', 1), max('unsafe', 0), max('lost', 0)],
+	{ loss: 260, partition: [150, 230] },
+);
+const frames = (n: number, gap: number) => wave(n, gap).map((d) => wr(d.at, d.key));
+const images = batch('request-path', pads, [line, cores, buffer], {}, { appMs: 26, diskMs: 5 });
+images(
+	'Camera uplink',
+	'Move ten frames 12 ms apart through the uplink and CPU within 85 ms each.',
+	'Serialization competes for the link. A faster link can expose a busy processor.',
+	[0, 0, 0],
+	frames(10, 12),
+	85,
+	[all(10)],
+);
+images(
+	'The burst',
+	'Save every image from one burst of eight. The rack can hold work until a slot frees. Allow 150 ms.',
+	'A deeper rack absorbs a short burst. It cannot increase sustained service capacity.',
+	[2, 1, 0],
+	frames(8, 0),
+	150,
+	[all(8), max('refused', 0)],
+);
+images(
+	'Grant renewal',
+	'Meet 150 ms for eight frames at 15 ms intervals. Spend at most 12 credits. The disk costs 3, each CPU slot 2, each waiting space 1 and ports 2, 4 or 8.',
+	'A slower link still met the steady arrival rate and freed enough budget.',
+	[2, 2, 2],
+	frames(8, 15),
+	150,
+	[all(8), lease(12)],
+);
+const sale = batch('midnight-drop', [...pads, redis], [disks, pool, shelf(), purge()], { api: 4 }, { edge: 3 });
+sale(
+	'Full catalog',
+	'Twenty visitors each want a different product within 190 ms. Keep peak connections at ten or fewer.',
+	'The wide set never hit the shelf. Disk lanes and a bounded pool handled the cold burst.',
+	[0, 0, 1, 0],
+	wave(20, 0),
+	190,
+	[all(20), max('pool', 10)],
+);
+sale(
+	'Doorbusters',
+	'Now the crowd wants one corrected deal. Meet 85 ms and use at most three origin reads.',
+	'The hot set changed which work could be reused. Hits after a price change must be fresh.',
+	[2, 3, 0, 0],
+	hot,
+	85,
+	[all(hot.length), max('fetches', 3), max('stale', 0)],
+);
+const popular = batch(
+	'viral-link',
+	[...pads, other, redis],
+	[split, disks, shelf(4), purge(4)],
+	{ api: 3 },
+	{ secondary: 3, edge: 4 },
+);
+popular(
+	'One busy publisher',
+	'Eight codes from one publisher are written 16 ms apart. Confirm each within 72 ms.',
+	'More lanes or splitting ownership by code let separate records proceed together.',
+	[0, 0, 0, 0],
+	wave(8, 16).map((d) => wr(d.at, d.key)),
+	72,
+	[all(8)],
+);
+const mixedTraffic = [...hot, ...wave(7, 16, 7, 70).map((d) => wr(d.at, d.key + 1))].sort((a, b) => a.at - b.at);
+popular(
+	'One busy code',
+	'A hot link changes destination while seven other codes publish. Meet 90 ms and three origin reads. Spend 14 credits including 6 for the app, 3 per disk lane and 2 for Redis.',
+	'One hot key still maps to one owner. Copies help if they follow the edit.',
+	[1, 0, 0, 0],
+	mixedTraffic,
+	90,
+	[all(mixedTraffic.length), max('fetches', 3), lease(14)],
+);
+const call = batch('on-call', pads, [cores, disks], {});
+call(
+	'Weekday schedule',
+	'Find the wait. Return ten class lookups in 82 ms each. Lease at most 8 credits. App slots cost 2 and disk lanes cost 3.',
+	'The app queue grew while the disk waited. A second app slot cleared the backlog.',
+	[0, 0],
+	wave(10, 18),
+	82,
+	[all(10), lease(8)],
+	{ appMs: 30, diskMs: 7 },
+);
+call(
+	'Saturday schedule',
+	'Serve ten lookups within 82 ms each. Spend at most 8 credits, 2 per app slot and 3 per disk lane. Try the weekday fix first.',
+	'Now the processor was free while queries waited on storage. Follow the queue before scaling.',
+	[1, 0],
+	wave(10, 18),
+	82,
+	[all(10), lease(8)],
+	{ appMs: 7, diskMs: 30 },
+);
+export const path: Line<Card> = { cards, run };

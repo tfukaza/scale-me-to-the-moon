@@ -1,0 +1,285 @@
+import type { Shift } from './catalog';
+import type { Receipt, Mark, Check, Machine } from './types';
+import { Intake, spillDuration } from '../progress';
+import { QueueLine, type Delivery } from '../../game/resources/broker';
+import type { TrafficStay } from '../../game/traffic';
+import type { Tray, Item } from '../yard';
+
+export const passes = (check: Check) =>
+	Number.isFinite(check.value) && (check.max ? check.value <= check.target : check.value >= check.target);
+export const amount = (v: number) => (Number.isFinite(v) ? String(Number(v.toFixed(2))) : '—');
+export const goalText = (check: Check) =>
+	check.name + (check.max ? ' ≤ ' : ' ≥ ') + amount(check.target) + (check.unit ? ' ' + check.unit : '');
+const day = 86400000;
+export const timestamp = (n: number) =>
+	n >= day ? 'Day ' + Math.floor(n / day) + ' + ' + Math.floor((n % day) / 3600000) + ' h' : amount(n) + ' ms';
+const shape = (m: Mark) => Math.abs(Math.floor(m.key)) % 3;
+export function connections(receipt: Receipt, shift: Shift, pins: readonly number[]) {
+	const pairs = new Map<number, [number, number]>();
+	for (const { from, pad } of receipt.marks) {
+		if (from === undefined || from === pad || receipt.fitted?.[from]?.offline || receipt.fitted?.[pad]?.offline)
+			continue;
+		const i = Math.min(from, pad),
+			j = Math.max(from, pad);
+		pairs.set(i * 10 + j, [i, j]);
+	}
+	for (const [index, { jack, pad }] of shift.card.sockets.entries()) {
+		if (jack === undefined || !pins[index] || receipt.fitted?.[pad]?.offline || receipt.fitted?.[jack]?.offline)
+			continue;
+		const i = Math.min(pad, jack),
+			j = Math.max(pad, jack);
+		pairs.set(i * 10 + j, [i, j]);
+	}
+	return [...pairs.values()];
+}
+
+function crate(m: Mark, span: number): Tray {
+	return {
+		id: m.key,
+		side: 0,
+		landing: 0,
+		order: { at: m.at, key: shape(m), version: m.version ?? 1, write: m.op === 'write', limit: 0 },
+		stage: 'service',
+		start: m.at,
+		end: Math.max(m.at + 1, m.until ?? m.at + span),
+		actual: 0,
+		reason: '',
+		turn: 0,
+		queued: 0,
+		fetched: false,
+		dispatched: m.at,
+	};
+}
+interface Stroke {
+	mark: Mark;
+	until: number;
+	tray: Tray;
+	item: Item;
+}
+export class StationView {
+	readonly intake = new Intake();
+	readonly line = new QueueLine();
+	private readonly stays: TrafficStay[] = [];
+	private readonly strokes: Stroke[] = [];
+	private readonly jobs: Delivery[] = [];
+	private readonly waits = new Map<number, Delivery[]>();
+	private index = 0;
+	private time = -Infinity;
+	last?: Mark;
+	work?: Stroke;
+	reject?: Mark;
+	loss?: Mark;
+	readonly shelf: Item[] = [];
+	readonly waiting: Mark[] = [];
+	constructor(
+		readonly kind: Machine,
+		readonly indexOnDeck: number,
+		readonly span: number,
+		marks: readonly Mark[],
+	) {
+		for (const receipt of marks) {
+			if (receipt.pad !== indexOnDeck && !(kind === 'queue' && receipt.from === indexOnDeck)) continue;
+			// The box leaves the broker at pickup. It reaches the worker one fiber hop later.
+			const m =
+				receipt.from === indexOnDeck && receipt.departed !== undefined
+					? { ...receipt, at: receipt.departed }
+					: receipt;
+			const until = m.until ?? m.at + span;
+			this.strokes.push({
+				mark: m,
+				until,
+				tray: crate(m, span),
+				item: { key: shape(m), version: m.version ?? 1 },
+			});
+			if (kind === 'app' && (m.op === 'wait' || m.op === 'drop'))
+				this.stays.push({
+					id: this.stays.length,
+					node: 'api',
+					key: 1 + (shape(m) % 2),
+					kind: 'edit',
+					arrive: m.at,
+					start: until,
+					end: until,
+					rejected: m.op === 'drop',
+					lost: false,
+				});
+		}
+		if (kind === 'queue') this.strokes.sort((a, b) => a.mark.at - b.mark.at);
+	}
+	private queue(m: Mark) {
+		const incoming = m.pad === this.indexOnDeck;
+		if (incoming && m.op === 'wait') {
+			const delivery: Delivery = {
+				id: this.index,
+				key: m.key,
+				kind: m.urgent ? 'urgent' : 'waiting',
+				eligible: m.at,
+				attempts: 0,
+				state: 'waiting',
+			};
+			this.jobs.push(delivery);
+			let q = this.waits.get(m.key);
+			if (!q) this.waits.set(m.key, (q = []));
+			q.push(delivery);
+			this.line.recordAdmission(m.at);
+		} else if (!incoming) {
+			const job = this.waits.get(m.key)?.shift();
+			if (job) {
+				this.line.recordDispatch(job.id, m.at);
+				job.state = 'working';
+			}
+		}
+		this.line.sample(m.at, Infinity, this.jobs);
+	}
+	private stock(s: Stroke) {
+		// Two exposed positions show the most recently handled record shapes.
+		const i = this.shelf.findIndex((row) => row.key === s.item.key);
+		if (i >= 0) this.shelf[i] = s.item;
+		else {
+			if (this.shelf.length === 2) {
+				const removed = this.shelf.shift();
+				if (removed?.key === this.work?.tray.order.key) this.work = s;
+			}
+			this.shelf.push(s.item);
+		}
+	}
+	seek(now: number) {
+		if (now < this.time) {
+			this.index = this.shelf.length = this.jobs.length = 0;
+			this.waits.clear();
+			this.work = this.reject = this.last = this.loss = undefined;
+			this.line.lastAdmission = this.line.lastDispatch = -Infinity;
+			this.line.departureCount = this.line.admissions = 0;
+			this.line.sample(0, Infinity, this.jobs);
+		}
+		this.time = now;
+		while (this.index < this.strokes.length && this.strokes[this.index].mark.at <= now) {
+			const s = this.strokes[this.index++],
+				m = s.mark;
+			if (this.kind === 'queue') this.queue(m);
+			if (m.pad !== this.indexOnDeck) continue;
+			this.last = m;
+			if (m.wipe) {
+				this.shelf.length = 0;
+				this.work = undefined;
+			}
+			if (m.op === 'off') {
+				this.loss = m;
+				this.work = undefined;
+			} else if (m.op === 'drop') this.reject = m;
+			else if (m.op !== 'wait') {
+				if (this.loss && this.loss.until === undefined) this.loss = undefined;
+				if (
+					!this.work ||
+					this.work.until <= m.at ||
+					m.until !== undefined ||
+					m.purge ||
+					m.op === 'write' ||
+					m.op === 'copy'
+				)
+					this.work = s;
+				if (this.kind === 'store' || this.kind === 'replica' || this.kind === 'cache') {
+					if (m.shelf) {
+						this.shelf.length = 0;
+						for (const item of m.shelf) this.shelf.push(item);
+					} else if (
+						!m.wipe &&
+						(m.op === 'copy' || m.op === 'write' || (m.op === 'read' && (this.kind !== 'cache' || m.version)))
+					)
+						this.stock(s);
+				}
+			}
+		}
+		if (this.loss && (this.loss.until ?? Infinity) <= now) this.loss = undefined;
+		if (this.reject && this.reject.at + this.span <= now) this.reject = undefined;
+		if (this.work && this.work.until <= now) this.work = undefined;
+		this.waiting.length = 0;
+		for (let i = 0; i < this.index; i++) {
+			const s = this.strokes[i];
+			if (s.mark.op === 'wait' && s.until > now) this.waiting.push(s.mark);
+		}
+		if (this.kind === 'app') this.intake.read(this.stays, now);
+	}
+	get rejectionTime() {
+		return this.reject ? this.reject.at + spillDuration : 0;
+	}
+}
+
+/** The floor only plays a completed measurement. Rewinding reconstructs the
+ * sampled racks from the same finite log. No gameplay or grading runs here. */
+export class Playback {
+	readonly receipt: Receipt;
+	readonly span: number;
+	readonly pace: number;
+	readonly passed: boolean;
+	readonly stations: StationView[];
+	readonly wires: [number, number][];
+	readonly pinsByPad: number[][];
+	readonly problem: number;
+	constructor(
+		readonly shift: Shift,
+		readonly pins: readonly number[],
+	) {
+		const r = (this.receipt = shift.measure(pins));
+		this.span = Math.max(12, r.duration / 32);
+		this.pace = r.duration >= day ? day / 250 : Math.max(1 / 128, r.duration / 8500);
+		this.passed = r.checks.every(passes);
+		this.wires = connections(r, shift, pins);
+		this.pinsByPad = shift.card.pads.map((_, i) => shift.card.sockets.flatMap((s, j) => (s.pad === i ? [j] : [])));
+		this.stations = shift.card.pads.map(({ kind }, i) => new StationView(kind, i, this.span, r.marks));
+		this.problem = r.marks.findIndex((m) => m.op === 'drop' || m.op === 'off');
+	}
+	at(now: number) {
+		let lo = 0,
+			hi = this.receipt.marks.length;
+		while (lo < hi) {
+			const m = (lo + hi) >>> 1;
+			if (this.receipt.marks[m].at <= now) lo = m + 1;
+			else hi = m;
+		}
+		return lo - 1;
+	}
+	seek(now: number) {
+		for (const station of this.stations) station.seek(now);
+	}
+}
+
+/** A passing run should explain the constraint that the previous attempt missed. */
+export function comparison(current: Receipt, prior?: Receipt) {
+	let index = current.checks.findIndex((c) => !passes(c));
+	if (index === -1 && prior) {
+		index = prior.checks.findIndex((c) => !passes(c));
+		if (index === -1) index = current.checks.findIndex((c, i) => c.value !== prior.checks[i]?.value);
+	}
+	const check = Math.max(0, index);
+	const before = prior?.checks[check];
+	let wait = -1,
+		cost = 0;
+	for (const [i, m] of current.marks.entries()) {
+		if (m.op !== 'wait' || m.until === undefined) continue;
+		const delay = m.queue ? m.queue.pool + m.queue.processor : m.until - m.at;
+		if (delay > cost || (delay === cost && m.queue)) {
+			wait = i;
+			cost = delay;
+		}
+	}
+	const point = current.marks[wait];
+	const matched = point?.queue && prior?.marks.find((m) => m.key === point.key && m.at === point.at && m.queue);
+	const was = matched?.queue;
+	const now = point?.queue;
+	const delta =
+		was && now && (was.pool !== now.pool || was.processor !== now.processor)
+			? 'Pallet ' +
+				(point.key + 1) +
+				' · Pool ' +
+				was.pool +
+				' → ' +
+				now.pool +
+				' ms · Disk ' +
+				was.processor +
+				' → ' +
+				now.processor +
+				' ms'
+			: '';
+	return { check: current.checks[check], before, wait, delta };
+}

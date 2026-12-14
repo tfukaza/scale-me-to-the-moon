@@ -1,0 +1,54 @@
+import type { Line, OrderCard, Receipt } from './types';
+import { Trial, wiring, type Goal, type Port, type Wiring } from './records-core';
+import { readRequests, type Queries } from './records-queries';
+import { conditional, insertRows, replay, type Changes, type Inserts, type Updates } from './records-events';
+import { route, type Access } from './records-access';
+import { shelves } from './records-shelves';
+import { counters } from './records-counters';
+
+export interface RecordCard extends OrderCard {
+	sockets: readonly Port[];
+	fixed?: Partial<Wiring>;
+	work: Queries | Inserts | Changes | Updates | Access;
+	targets: readonly Goal[];
+	minimum?: number;
+}
+
+export const records: Line<RecordCard> = {
+	cards: [...shelves, ...counters],
+	run(card, pins, seed) {
+		const w = wiring(card.sockets, pins, card.fixed);
+		const t = new Trial(seed);
+		const work = card.work;
+		switch (work.op) {
+			case 'read':
+				readRequests(t, w, work);
+				break;
+			case 'insert':
+				insertRows(t, w, work);
+				break;
+			case 'guard':
+				conditional(t, w, work);
+				break;
+			case 'replay':
+				replay(t, w, work);
+				break;
+			case 'route':
+				route(t, w, work);
+				break;
+		}
+		const receipt = t.finish(card.targets, card.minimum ?? 1);
+		if (work.op === 'read' && work.documents !== undefined) {
+			receipt.fitted = card.pads.map((_, i) => ({
+				offline:
+					(i === work.documents && w.shape !== 'document') ||
+					(i === 3 && w.archive === 'shared') ||
+					(i === 4 && w.graph === 'shared'),
+			}));
+		}
+		if (work.op === 'guard') receipt.fitted = card.pads.map((p) => ({ offline: p.kind === 'cache' && !w.cache }));
+		if (work.op === 'route' && work.routes.length)
+			receipt.fitted = card.pads.map((_, i) => ({ offline: i === 3 && !w.second }));
+		return receipt;
+	},
+};

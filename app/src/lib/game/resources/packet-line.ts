@@ -1,0 +1,460 @@
+import { ConnectionPool, connectionEfficiency } from '../../factory/connection-pool';
+import type { Processor } from '../../factory/machine-service';
+import { Engine } from '../engine/engine';
+import { serveProcessor } from '../stations/processor';
+import { messageHopMs as hop } from '../traffic';
+import { fill, lookup } from './cache';
+import { RowStore } from './rows';
+import type { Mark } from '../packet-mark';
+
+export interface Demand {
+	at: number;
+	key: number;
+	put?: number;
+	expect?: number;
+	editor?: boolean;
+	saved?: boolean;
+}
+export interface PathLoad {
+	requests: readonly Demand[];
+	appMs?: number;
+	diskMs?: number;
+	lag?: number;
+	partition?: readonly [number, number];
+	loss?: number;
+	down?: number;
+	double?: number;
+	secondary?: number;
+	edge?: number;
+}
+export interface Route {
+	inlet: boolean;
+	db: boolean;
+	replies: boolean;
+	embedded: boolean;
+	api: number;
+	disks: number;
+	apps: number;
+	buffer: number;
+	transfer: number;
+	pool: number;
+	cache: number;
+	purge: boolean;
+	ttl: number;
+	fifo: boolean;
+	versioned: boolean;
+	shards: number;
+	copy: boolean;
+	publicCopy: boolean;
+	editorCopy: boolean;
+	sync: boolean;
+	decline: boolean;
+	fence: boolean;
+	promote: boolean;
+}
+export const stockRoute: Route = {
+	inlet: true,
+	db: true,
+	replies: true,
+	embedded: false,
+	api: 1,
+	disks: 1,
+	apps: 1,
+	buffer: 64,
+	transfer: 0,
+	pool: 100,
+	cache: 0,
+	purge: false,
+	ttl: 10000,
+	fifo: false,
+	versioned: false,
+	shards: 1,
+	copy: false,
+	publicCopy: false,
+	editorCopy: false,
+	sync: false,
+	decline: false,
+	fence: false,
+	promote: false,
+};
+
+type Event = { fire: () => void };
+type RecordItem = { code: string; version: number };
+const table = () => new RowStore<RecordItem>({ id: 'code', group: 'code', order: [], buckets: 1 });
+const cpu = (n: number): Processor => ({ free: 0, lanes: Array(n).fill(0) });
+const ms = (n: number) => Math.round(n * 100) / 100;
+type Reading = { demand: Demand; at: number; version: number };
+/** One reservation path for keyed reads and writes. Processor slots and connection
+ * grants reserve time. Only the event at the end of service may mutate storage. */
+export class PacketLine {
+	readonly marks: Mark[] = [];
+	readonly received: Reading[] = [];
+	readonly confirmed: Demand[] = [];
+	readonly remote = new Set<Demand>();
+	readonly stats = {
+		synced: 0,
+		hits: 0,
+		fetches: 0,
+		poolWait: 0,
+		appWait: 0,
+		diskWait: 0,
+		declined: 0,
+		timedOut: 0,
+		unsafe: 0,
+		refused: 0,
+		peak: 0,
+		unavailable: 0,
+		lost: 0,
+		committed: 0,
+	};
+	private readonly processors: Processor[];
+	private readonly stores = [table(), table()];
+	private readonly pools: ConnectionPool[];
+	private readonly copies = new Map<string, { version: number; expires: number }>();
+	private readonly engine: Engine<Event>;
+	private readonly adapter = cpu(1);
+	private readonly pending = [0, 0];
+	private writer = 0;
+	private readonly ready: number[];
+	constructor(
+		private readonly load: PathLoad,
+		private readonly plan: Route,
+		seed: number,
+	) {
+		this.engine = new Engine<Event>({ open() {}, close() {}, handle: (_, e) => e.fire() }, seed);
+		this.processors = [cpu(plan.api), cpu(plan.api), cpu(plan.disks), cpu(plan.disks)];
+		this.pools = [new ConnectionPool(plan.pool, Infinity), new ConnectionPool(plan.pool, Infinity)];
+		this.ready = Array.from({ length: plan.apps }, (_, i) => i).filter((i) => i !== load.down);
+		for (const d of load.requests) {
+			const code = this.code(d.key, 1);
+			const row = { code, version: 1 };
+			this.stores[this.owner(d.key)].seed(row);
+			if (plan.copy) this.stores[1].seed(row);
+			this.at(d.at, () => this.send(d));
+		}
+		if (load.down !== undefined && plan.apps > load.down)
+			this.mark(this.appPad(load.down), 'off', 0, 'App offline for this wave.');
+		if (load.partition) {
+			this.at(load.partition[0], () =>
+				this.mark(load.secondary!, 'off', 0, 'Replication link lost.', 2, load.partition![1]),
+			);
+			this.at(load.partition[1], () => this.mark(load.secondary!, 'work', 0, 'Replication link restored.'));
+		}
+		if (load.loss !== undefined) this.at(load.loss, () => this.failover());
+	}
+	private horizon = 1;
+	private at(at: number, fire: () => void) {
+		this.horizon = Math.max(this.horizon, Math.ceil(at) + 1);
+		this.engine.schedule(at, { fire });
+	}
+	private get now() {
+		return this.engine.now;
+	}
+	private mark(
+		pad: number,
+		op: Mark['op'],
+		key: number,
+		text: string,
+		from?: number,
+		until?: number,
+		version?: number,
+	) {
+		const mark: Mark = { at: this.now, pad, op, key, text, from, until, version };
+		this.marks.push(mark);
+		return mark;
+	}
+	private owner(key: number) {
+		return key % this.plan.shards;
+	}
+	private code(key: number, edition: number) {
+		return key + '/' + (this.plan.versioned ? edition : 0);
+	}
+	private appPad(i: number) {
+		return i === 1 ? this.load.double! : 1;
+	}
+	private diskPad(i: number) {
+		return this.plan.embedded ? 1 : i === 1 ? this.load.secondary! : 2;
+	}
+	private send(d: Demand) {
+		const { plan: p, now: t } = this;
+		this.mark(
+			0,
+			d.put ? 'write' : 'read',
+			d.key,
+			'Pallet ' +
+				(d.key + 1) +
+				' · ' +
+				(d.put ? 'Send edition ' + d.put + '.' : d.saved ? 'Open a saved link.' : 'Ask for a copy.'),
+			undefined,
+			t + p.transfer + hop,
+			d.put,
+		);
+		if (!p.inlet || !this.ready.length) {
+			this.stats.unavailable++;
+			this.mark(0, 'drop', d.key, p.inlet ? 'No healthy app can take this pallet.' : 'No outbound fiber.');
+			return;
+		}
+		const i = this.ready[this.turn++ % this.ready.length];
+		const end = serveProcessor(this.adapter, t, 1000 / (p.transfer || 1), Infinity);
+		const finish = p.transfer && end !== 'queue' ? end.end : t;
+		if (finish > t + p.transfer)
+			this.mark(0, 'wait', d.key, 'The adapter is still sending another image.', undefined, finish - p.transfer);
+		this.at(finish + hop, () => this.enter(d, i));
+	}
+	private turn = 0;
+	private enter(d: Demand, i: number) {
+		const { plan: p, now: t } = this,
+			pad = this.appPad(i);
+		if (this.pending[i] >= p.api + p.buffer) {
+			this.stats.refused++;
+			this.mark(pad, 'drop', d.key, 'All slots and waiting sockets are full.', 0);
+			return;
+		}
+		const slot = serveProcessor(this.processors[i], t, (p.api * 1000) / (this.load.appMs ?? 5), Infinity);
+		if (slot === 'queue') return;
+		this.pending[i]++;
+		this.stats.appWait = Math.max(this.stats.appWait, slot.start - t);
+		if (slot.start > t)
+			this.mark(pad, 'wait', d.key, 'Wait ' + ms(slot.start - t) + ' ms for an app slot.', 0, slot.start);
+		this.at(slot.start, () =>
+			this.mark(
+				pad,
+				d.put ? 'write' : 'read',
+				d.key,
+				'App takes pallet ' + (d.key + 1) + '.',
+				slot.start === t ? 0 : undefined,
+				slot.end,
+				d.put,
+			),
+		);
+		this.at(slot.end, () => {
+			this.pending[i]--;
+			if (!d.put && !d.editor && p.cache) this.at(this.now + hop, () => this.probe(d, pad));
+			else this.route(d, pad);
+		});
+	}
+	private edgeStock() {
+		const items: { key: number; version: number }[] = [];
+		for (const [code, item] of this.copies)
+			if (this.now < item.expires) items.push({ key: Number(code.split('/')[0]) % 3, version: item.version });
+		return items;
+	}
+	private probe(d: Demand, pad: number) {
+		const saved = lookup(this.copies, this.code(d.key, d.saved ? d.expect! : 1), this.now, this.plan.fifo);
+		const edge = this.load.edge!;
+		if (saved) {
+			this.stats.hits++;
+			this.mark(
+				edge,
+				'read',
+				d.key,
+				'Hit. Return edition ' + saved.version + '.',
+				pad,
+				this.now + hop,
+				saved.version,
+			).shelf = this.edgeStock();
+			this.returnTo(d, pad, edge, saved.version);
+		} else {
+			this.mark(edge, 'read', d.key, 'Miss. Fetch from the owner.', pad).shelf = this.edgeStock();
+			this.route(d, pad, edge);
+		}
+	}
+	private route(d: Demand, pad: number, source = pad) {
+		const p = this.plan;
+		if (!p.db && !p.embedded) {
+			this.mark(pad, 'drop', d.key, 'The app has no store.');
+			return;
+		}
+		const useCopy = !d.put && (d.editor ? p.editorCopy : p.publicCopy);
+		if (useCopy && !p.copy) {
+			this.mark(this.diskPad(1), 'drop', d.key, 'No replication feed has supplied this shelf.', source);
+			return;
+		}
+		const disk = useCopy ? 1 : this.writer || this.owner(d.key);
+		this.at(this.now + (p.embedded ? 0 : hop), () => this.query(d, pad, source, disk));
+	}
+	private disconnected() {
+		const gap = this.load.partition;
+		return !!gap && this.now >= gap[0] && this.now < gap[1];
+	}
+	private failed(disk: number) {
+		return disk === 0 && this.load.loss !== undefined && this.now >= this.load.loss;
+	}
+	private query(d: Demand, pad: number, source: number, disk: number) {
+		const { now: t, plan: p } = this,
+			target = this.diskPad(disk);
+		if (this.failed(disk)) {
+			this.mark(target, 'drop', d.key, 'Writer unavailable.', source);
+			return;
+		}
+		if (d.put && p.decline && this.disconnected()) {
+			this.stats.declined++;
+			this.mark(target, 'drop', d.key, 'Refused before commit. The other site is unreachable.', source);
+			return;
+		}
+		const pool = this.pools[disk],
+			grant = pool.reserve(t)!;
+		const busy = pool.inUse(grant.start) + 1;
+		const slot = serveProcessor(
+			this.processors[2 + disk],
+			grant.start,
+			(p.disks * 1000 * connectionEfficiency(busy, p.disks)) / (this.load.diskMs ?? 32),
+			Infinity,
+		);
+		if (slot === 'queue') return;
+		pool.commit(grant, slot.end);
+		this.stats.peak = Math.max(this.stats.peak, pool.peakBusy);
+		this.stats.poolWait = Math.max(this.stats.poolWait, grant.start - t);
+		this.stats.diskWait = Math.max(this.stats.diskWait, slot.start - grant.start);
+		if (slot.start > t) {
+			const pool = ms(grant.start - t),
+				processor = ms(slot.start - grant.start);
+			const label = 'Pallet ' + (d.key + 1) + ' · Pool wait ' + pool + ' ms. Disk wait ' + processor + ' ms.';
+			this.mark(
+				pool ? pad : target,
+				'wait',
+				d.key,
+				label,
+				pool ? undefined : source,
+				pool ? grant.start : slot.start,
+			).queue = { pool, processor };
+			if (pool && processor)
+				this.at(grant.start, () => this.mark(target, 'wait', d.key, label, source, slot.start));
+		}
+		const code = this.code(d.key, d.put ?? (d.saved ? d.expect! : 1));
+		this.at(slot.start, () => {
+			const stored = this.stores[disk].primary.get(code);
+			const mark = this.mark(
+				target,
+				d.put ? 'write' : 'read',
+				d.key,
+				(p.embedded ? 'Local file' : busy + ' open here') + ' · ' + ms(slot.end - slot.start) + ' ms service.',
+				slot.start === grant.start ? source : undefined,
+				slot.end,
+				d.put ?? stored?.version,
+			);
+			// The sled exposes the requested row. A write carries its new edition
+			// on the lift until its commit actually changes the row below.
+			mark.shelf = stored ? [{ key: d.key % 3, version: stored.version }] : [];
+		});
+		this.at(slot.end, () => {
+			if (this.failed(disk)) {
+				this.mark(target, 'drop', d.key, 'The writer failed during service.');
+				return;
+			}
+			if (d.put) this.write(d, pad, disk, { code, version: d.put });
+			else {
+				this.stats.fetches++;
+				const version = this.stores[disk].primary.get(code)?.version ?? 0;
+				if (source !== pad)
+					this.at(this.now + hop, () => {
+						if (version) fill(this.copies, code, { version, expires: this.now + p.ttl }, this.now, p.cache);
+						this.mark(
+							source,
+							'copy',
+							d.key,
+							version ? 'File edition ' + version + ' on the shelf.' : 'No matching edition.',
+							target,
+							undefined,
+							version,
+						).shelf = this.edgeStock();
+						this.returnTo(d, pad, source, version);
+					});
+				else this.returnTo(d, pad, target, version);
+			}
+		});
+	}
+	private write(d: Demand, pad: number, disk: number, row: RecordItem) {
+		const { plan: p, now: t } = this,
+			target = this.diskPad(disk);
+		this.stores[disk].seed(row);
+		this.stats.committed++;
+		this.mark(target, 'write', d.key, 'Committed edition ' + row.version + '.', undefined, undefined, row.version);
+		if (p.purge && p.cache)
+			this.at(t + hop, () => {
+				this.copies.delete(row.code);
+				const purge = this.mark(this.load.edge!, 'work', d.key, 'Invalidate the old entry.', target);
+				purge.purge = true;
+				purge.shelf = this.edgeStock();
+			});
+		if (!p.copy || disk || !p.sync) this.returnTo(d, pad, target, row.version);
+		if (p.copy && !disk) {
+			const lost = this.disconnected();
+			this.at(t + hop + (this.load.lag ?? 80), () => {
+				if (lost || this.disconnected() || this.failed(0)) {
+					if (p.sync) this.stats.timedOut++;
+					this.mark(
+						target,
+						'drop',
+						d.key,
+						p.sync ? 'Local commit survived. Remote confirmation timed out.' : 'The copy never arrived.',
+					);
+					return;
+				}
+				this.stores[1].seed(row);
+				this.remote.add(d);
+				this.mark(
+					this.diskPad(1),
+					'copy',
+					d.key,
+					'Applied edition ' + row.version + ' on the replica.',
+					target,
+					undefined,
+					row.version,
+				);
+				if (p.sync) this.returnTo(d, pad, target, row.version);
+			});
+		}
+	}
+	private returnTo(d: Demand, pad: number, source: number, version: number) {
+		this.at(this.now + (pad === source ? 0 : hop), () => {
+			this.mark(pad, 'reply', d.key, version ? 'Return edition ' + version + '.' : 'Record missing.', source);
+			if (!this.plan.replies) {
+				this.mark(pad, 'drop', d.key, 'Return fiber blocked.');
+				return;
+			}
+			this.at(this.now + hop, () => {
+				if (d.put) {
+					this.confirmed.push(d);
+					if (this.remote.has(d)) this.stats.synced++;
+					else if (source === 2 && this.failed(0)) this.stats.lost++;
+				}
+				this.received.push({ demand: d, at: this.now, version });
+				const wrong = d.expect !== undefined && version !== d.expect;
+				this.mark(
+					0,
+					wrong ? 'drop' : 'reply',
+					d.key,
+					(wrong ? 'Expected ' + d.expect + ', got ' + version : 'Received edition ' + version) +
+						' in ' +
+						ms(this.now - d.at) +
+						' ms.',
+					pad,
+					undefined,
+					version,
+				);
+			});
+		});
+	}
+	private failover() {
+		this.mark(2, 'off', 0, 'Lost contact with the writer.');
+		for (const d of this.confirmed) if (!this.remote.has(d)) this.stats.lost++;
+		if (!this.plan.promote) return;
+		if (!this.plan.fence) this.stats.unsafe++;
+		this.at(this.now + (this.plan.fence ? 60 : 5), () => {
+			this.writer = 1;
+			this.mark(
+				this.diskPad(1),
+				'work',
+				0,
+				this.plan.fence
+					? 'Old lease expired. Replica took the write lease.'
+					: 'Promoted while the old write lease is valid.',
+			);
+		});
+	}
+	finish() {
+		while (this.now < this.horizon) this.engine.advanceTo(this.horizon);
+		return this;
+	}
+}

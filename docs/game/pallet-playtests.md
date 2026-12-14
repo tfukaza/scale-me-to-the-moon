@@ -4,6 +4,34 @@
 
 Run `npm run dev -- --host 127.0.0.1 --port 5197 --strictPort` from the study worktree's app directory. Progress in this experiment lasts for the page session. Open a level directly with `?level=3` or use the numbered tabs. Try Finish on the initial arrangement, inspect a missed ticket, then change the floor and rerun. Drag a sorter sign onto a pad or click to flip it.
 
+## Pallet Works • 14 December
+
+[Play the port](http://127.0.0.1:5197/preview/pallet-works) · [Study](works.md) · [All goals and results](works-results.md) · [27-second comparison](recordings/works.mp4) · [Reproduce the checks](../../tools/art/lunar/README.md#pallet-works-study)
+
+**Question.** Can a player identify the cause of a miss on an unfamiliar board, then see what changed when the next build clears it? The test cases hold demand fixed and vary the installed parts. Replaying one receipt and carrying a compatible build forward make the comparison possible. The wider study adds 44 chapters alongside the eight closer Yard experiments. Its 88 goals include 36 New Grad and 52 Junior workloads.
+
+### What changed after independent review
+
+- **Hands-on play.** The phone playtester could clear Byline and Marketplace but the result initially repeated a throughput figure that had already passed. Keep the last finished run across partial replays. When the next run clears, compare the old failed promise. [Catalog](construction-images/works-pool.png) compares 20 versus four open connections and traces where the same pallet waited. Marketplace can compare 44 versus 32 dollars per hour with 80 successful orders either way.
+- **Enjoyment and teaching.** A review of 45 goals found three ways to obscure the original lesson. Byline could return a name older than a completed correction. History let a monthly bucket suffice without ordered rows. Auction skipped its spectators. Service-time reads, a five-device burst and 120 spectator reads now force those distinctions. A successful eviction clears the cache rack without a red dropped parcel. See [the paired tests](works-records.md#replay-findings).
+- **Reliability.** The outage review found a reply that could cross a failure boundary uncounted and an exercise that punished a faster replica. The [path tests](../../app/src/lib/pallet/works/__tests__/path.test.ts) reproduce both and check that the visible shelf changes at commit. A mixed workload admits a split or a larger disk with the same corrected hot key. Removing any safeguard breaks the final takeover.
+- **Art.** A separate reviewer watched paused and moving desktop and phone scenes against the original RabbitMQ pickup. Paths leaving the deck and cutting under Celery B prompted new bounds for the orthographic router. The signal now briefly illuminates the arriving jack. A tight bend remains near the replica. The [Dispatch switches](construction-images/works-dispatch.png) fit on the front edge. A later review caught an adjacent roof behind a label at 375 px. Staggering three rows and opening parts above the upper pads keeps [the selected machine visible](construction-images/works-marketplace.png) even at 360 × 640. The reviewer rechecked both fixes.
+- **Handoffs.** An author-level admission could outlive the deliveries for its readers. The playback now pairs real broker arrivals and worker pickups. On Landing day the first 16 inserts arrive at 204 ms. One leaves for the worker at 210 ms. The last leaves by 510 ms. The art reviewer saw the drain in the recording, then verified it during live phone playback and on pause. An overloaded publisher still leaves a visible backlog. The [line tests](../../app/src/lib/pallet/works/__tests__/line.test.ts) also rewind the same queue.
+
+### What to watch in the recording
+
+| Elapsed | Observation |
+|---|---|
+| 0–8 s | The same 20 shoppers before and after fitting PgBouncer. Follow the queue from the store back to the app. |
+| 8–13 s | Two urgent turns and one routine turn on RabbitMQ. Both kinds of parcel leave the housing. |
+| 13–17 s | The public inlet goes offline. Two accepted films can still reach private storage. |
+| 17–22 s | An isolated write is refused. A lease changes hands after the writer dies. |
+| 22–27 s | A small publisher fills the queue, then the large publisher is read directly. The last small batch drains again. |
+
+The reel uses a fixed deck and selected time ranges. The clock on each scene shows simulated time. For the actual controls, see the screenshots above. At 1280 × 910 (DPR 1.25) and 390 × 844 (DPR 2.625), the browser sweep opened the 88 goals, observed all 88 starter failures, jumped to a receipt, installed example parts with the board buttons and observed all 88 wins. It drew 16,106 sampled frames per size, with no clipped pad captions, page errors or console errors. Dedicated touch checks also fit and undo a part at 360 × 640 and measure the roof clearance at 375 × 812. The original Yard still passed its seven-board replay and the separate two-shift rack tests at five sizes. The full suite passed 2,440 tests in 191 files. Type checking and the production build passed.
+
+The agents verified specific failures and possible wins. To test transfer with people, ask someone who passed On call on a weekday to predict Saturday's bottleneck before changing a part. Then watch whether they trace the waiting pallet or try every setting. The longest calendar runs and fixed placement choices are the least convincing as physical play.
+
 ## Watch the machines
 
 [36-second close-up reel](recordings/machines.mp4) · [First six levels at normal speed](recordings/playthrough.mp4)

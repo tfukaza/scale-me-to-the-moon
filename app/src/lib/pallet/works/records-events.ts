@@ -1,0 +1,304 @@
+import { fill, lookup } from '../../game/resources/cache';
+import { messageHopMs } from '../../game/traffic';
+import { LockReservations } from '../../game/resources/locks';
+import { Log } from '../../game/resources/log';
+import { RowStore } from '../../game/resources/rows';
+import { Trial, type Wiring } from './records-core';
+
+export interface Inserts {
+	op: 'insert';
+	total: number;
+	existing: number;
+	gap: number;
+	unit: number;
+}
+
+/** The acknowledgement callback sees exactly the rows visible at that simulated instant. */
+export function insertRows(t: Trial, w: Wiring, input: Inserts) {
+	type Row = { id: number; group: number };
+	const storage = new RowStore<Row>(
+		{ id: 'id', group: 'id', buckets: 1, order: [] },
+		w.index ? { id: 'id', group: 'group', buckets: 1, order: [{ field: 'id', descending: true }] } : undefined,
+	);
+	for (let id = 0; id < input.existing; id++) storage.seed({ id, group: id % 10 });
+	for (let k = 0; k < input.total; k++) {
+		const id = k + input.existing;
+		const at = k * input.gap;
+		t.at(at, () => {
+			t.mark(at, 1, 'work', id, 'New row ' + id + ' · group 0', 0);
+			let secondary = false;
+			storage.write(
+				{ id, group: 0 },
+				w.secondary === 'later',
+				(_, units, finish) => {
+					const cost = input.unit * units;
+					const start = t.lanes.reserve(2, t.now, cost);
+					t.mark(
+						start,
+						2,
+						secondary ? 'copy' : 'write',
+						id,
+						(secondary ? 'Group entry ' : 'Primary key ') + id + ' · ' + cost + ' ms',
+						1,
+						start + cost,
+					);
+					secondary = true;
+					t.at(start + cost, () => {
+						finish();
+						if (storage.secondary?.get(id)) {
+							t.count('indexed');
+							t.mark(t.now, 2, 'copy', id, 'Group 0 now contains key ' + id);
+						}
+					});
+				},
+				() => {
+					const direct = storage.primary.get(id)?.id === id;
+					const listed =
+						storage.secondary?.read({
+							field: 'group',
+							value: 0,
+							order: [{ field: 'id', descending: true }],
+							limit: 1,
+						}).found[0]?.id === id;
+					const elapsed = t.now - at;
+					t.count('direct', Number(direct));
+					t.count('listed', Number(listed));
+					t.max('ack', elapsed);
+					t.mark(
+						t.now,
+						0,
+						'reply',
+						id,
+						'Saved in ' +
+							elapsed +
+							' ms · ' +
+							(direct ? 'key visible' : 'key missing') +
+							(w.index ? (listed ? ' · listed' : ' · list behind') : ''),
+						2,
+					);
+				},
+				() => {},
+			);
+		});
+	}
+}
+
+export interface Updates {
+	op: 'replay';
+	down: number;
+	up: number;
+	events: readonly { at: number; id: number; version: number }[];
+}
+
+export function replay(t: Trial, w: Wiring, data: Updates) {
+	const log = new Log<Updates['events'][number]>(w.retention);
+	const index = new RowStore<{ id: number; version: number }>({ id: 'id', group: 'id', order: [], buckets: 1 });
+	const consume = (skip: boolean) => {
+		log.consume('history', Infinity, (event) => {
+			const { id, version } = event;
+			if (skip) {
+				t.mark(t.now, 2, 'drop', id, 'Resume at tail · skipped v' + version, 1, undefined, version);
+				return true;
+			}
+			const start = t.lanes.reserve(3, t.now, 20);
+			t.mark(t.now, 2, 'read', id, 'Read event from ' + event.at + ' ms · v' + version, 1, undefined, version);
+			t.at(start + 20, () => {
+				if (w.dedup && index.primary.get(id)?.version === version) {
+					t.mark(t.now, 3, 'read', id, 'Already indexed v' + version, 2, undefined, version);
+					return;
+				}
+				index.seed({ id, version });
+				t.count('writes');
+				t.metrics.set('version', index.primary.get(id)!.version);
+				t.mark(t.now, 3, 'write', id, 'Search now returns v' + version, 2, undefined, version);
+			});
+			return true;
+		});
+	};
+	t.at(data.down, () => t.mark(t.now, 2, 'off', 0, 'Reader offline', undefined, data.up));
+	for (const event of data.events)
+		t.at(event.at, () => {
+			log.append(event, event.id);
+			t.mark(t.now, 1, 'write', event.id, 'Appended v' + event.version, 0, undefined, event.version);
+			if (event.at < data.down || event.at >= data.up) consume(false);
+		});
+	t.at(data.up, () => {
+		log.expire(t.now, (r) => t.mark(t.now, 1, 'drop', r.id, 'Expired entry from ' + r.at + ' ms'));
+		t.mark(t.now, 2, 'work', 0, 'Reconnected · ' + log.snapshot().retained + ' retained');
+		consume(!w.resume);
+	});
+}
+
+type Verdict = 'accepted' | 'outbid' | 'closed' | 'busy' | 'invalid';
+interface Entry {
+	owner: number;
+	value: number;
+	expires: number;
+	sold?: boolean;
+}
+interface Change {
+	at: number;
+	key: number;
+	actor: number;
+	value: number;
+	action: 'hold' | 'buy' | 'raise';
+	expect: Verdict;
+}
+export interface Changes {
+	op: 'guard';
+	initial: Entry;
+	lease: number;
+	changes: readonly Change[];
+	reads?: readonly { at: number; key: number; expected: number }[];
+	final: readonly { key: number; owner: number; value: number; sold?: boolean }[];
+}
+
+/** Compare the record visible at the configured boundary, then publish all fields in one commit. */
+function predicate(w: Wiring, request: Change, row: Entry, when: number): Verdict {
+	const expired = w.clock && when >= row.expires;
+	switch (request.action) {
+		case 'raise':
+			return expired ? 'closed' : request.value > row.value ? 'accepted' : 'outbid';
+		case 'hold':
+			return row.sold || (row.owner && !expired) ? 'busy' : 'accepted';
+		case 'buy':
+			return row.sold || expired || !row.owner || (w.token && row.value !== request.value)
+				? 'invalid'
+				: 'accepted';
+	}
+}
+
+export function conditional(t: Trial, w: Wiring, input: Changes) {
+	const locks = new LockReservations();
+	const ledger = new Map<number, Entry>();
+	const copies = new Map<number, { value: number; expires: number }>();
+	// The open rack shows the last two touches. The cache itself can hold more.
+	const edition = (price: number) => (price === input.initial.value ? 1 : 2);
+	const rack = () => Array.from(copies, ([key, row]) => ({ key: key % 3, version: edition(row.value) })).slice(-2);
+	for (const { at, key, expected } of input.reads ?? []) {
+		t.at(
+			at,
+			() => {
+				const hit = w.cache ? lookup(copies, key, at) : undefined;
+				const value = hit?.value ?? (ledger.get(key) ?? input.initial).value;
+				const pad = hit ? 3 : 2;
+				const read = t.mark(
+					at,
+					pad,
+					'read',
+					key,
+					'Key ' + key + ' · ' + (hit ? 'cache hit' : 'storage read') + ' · ' + value,
+					1,
+					undefined,
+					edition(value),
+				);
+				if (hit) read.shelf = rack();
+				if (!hit) {
+					t.count('fetches');
+					if (w.cache) {
+						fill(copies, key, { value, expires: at + 6000 }, at, 16);
+						t.mark(at, 3, 'copy', key, 'Cached key ' + key + ' · ' + value, 2, undefined, edition(value)).shelf =
+							rack();
+					}
+				}
+				const current = value === expected;
+				t.count('fresh', Number(current));
+				t.mark(
+					at + messageHopMs,
+					0,
+					current ? 'reply' : 'drop',
+					key,
+					'Key ' + key + ' · returned ' + value + (current ? '' : ' · expected ' + expected),
+					pad,
+				);
+			},
+			'sample',
+		);
+	}
+	let end = 0;
+	for (const [i, request] of input.changes.entries()) {
+		const { at, key, actor, value } = request;
+		const lock = w.lock === 'all' ? 0 : w.lock === 'key' ? key : w.lock === 'actor' ? actor : i;
+		const finish = locks.reserve(String(lock), at, 36, Infinity)!;
+		end = Math.max(end, finish);
+		const start = finish - 36;
+		t.mark(at, 1, 'work', key, request.action + ' ' + value + ' · actor ' + actor + ' · key ' + key, 0);
+		if (start > at)
+			t.mark(at, 1, 'wait', key, 'Group ' + lock + ' busy for ' + (start - at) + ' ms', undefined, start);
+		// Read after commits that release the same lock at this instant.
+		t.at(
+			start,
+			() => {
+				const seen = ledger.get(key) ?? input.initial;
+				const staleBid = request.action === 'raise' && value <= seen.value;
+				const reply = (answer: Verdict) => {
+					const correct = answer === request.expect;
+					const delay = t.now - at;
+					t.count('errors', Number(!correct));
+					t.count('timely', Number(correct && delay <= 200));
+					t.mark(
+						t.now,
+						0,
+						correct ? 'reply' : 'drop',
+						key,
+						'Actor ' +
+							actor +
+							' · ' +
+							answer +
+							' in ' +
+							delay +
+							' ms' +
+							(correct ? '' : ' · expected ' + request.expect),
+						staleBid ? 1 : 2,
+					);
+				};
+				t.mark(start, 1, 'read', key, 'Key ' + key + ' · saw ' + seen.value + ' at ' + start + ' ms');
+				if (staleBid) {
+					t.at(start + 4, () => reply('outbid'));
+					return;
+				}
+				t.count('checks');
+				t.at(finish, () => {
+					const current = ledger.get(key) ?? input.initial;
+					// A price update always compares the stored amount at commit. The deadline is independent.
+					const row = w.commit || request.action === 'raise' ? current : seen;
+					const verdict = predicate(w, request, row, w.commit ? finish : start);
+					if (verdict === 'accepted') {
+						ledger.set(key, {
+							owner: actor,
+							value,
+							sold: request.action === 'buy',
+							expires: request.action === 'hold' ? finish + input.lease : current.expires,
+						});
+					}
+					const saved = ledger.get(key) ?? input.initial;
+					t.mark(
+						finish,
+						2,
+						verdict === 'accepted' ? 'write' : 'read',
+						key,
+						'Key ' + key + ' · owner ' + saved.owner + ' · value ' + saved.value + ' · expiry ' + saved.expires,
+						1,
+					);
+					if (verdict === 'accepted' && w.invalidate && copies.delete(key)) {
+						const purge = t.mark(finish, 3, 'work', key, 'Commit evicted key ' + key, 2);
+						purge.purge = true;
+						purge.shelf = rack();
+					}
+					reply(verdict);
+				});
+			},
+			'sample',
+		);
+	}
+	// Verify every expected row after the last queued decision, independently of replies.
+	t.at(end + 1, () => {
+		for (const expected of input.final) {
+			const r = ledger.get(expected.key) ?? input.initial;
+			const correct = r.owner === expected.owner && r.value === expected.value && !!r.sold === !!expected.sold;
+			t.count('wrong', Number(!correct));
+			if (!correct)
+				t.mark(t.now, 2, 'drop', expected.key, 'Readback · owner ' + r.owner + ', expected ' + expected.owner);
+		}
+	});
+}

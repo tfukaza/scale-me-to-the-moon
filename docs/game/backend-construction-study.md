@@ -1,5 +1,7 @@
 # Can players build the application?
 
+[Play all 44 chapters](http://127.0.0.1:5197/preview/pallet-works) · [Watch the 27-second comparison](recordings/works.mp4) · [Read the port study](works.md)
+
 [Play Pallet Yard](http://127.0.0.1:5197/preview/pallet-yard) · [Watch the machines](recordings/machines.mp4) · [Physical prototype and playtest findings](pallet-playtests.md)
 
 **Recommendation — keep the whole backend visible, then let players open a machine and change the few operations responsible for its behavior.** A designer should be able to change a puzzle by changing the records, relationships, demand, deadlines and failures. A player should be able to explain a win by following one record and then predicting what happens to a thousand.
@@ -22,7 +24,7 @@ In the other puzzle, the player can reuse the same **By ID** insert that previou
 
 ## How far does it go?
 
-The isolated chapter desk opens **44 early-rank scenarios and 88 goals**. It reuses the original models, including the introductory factory, infrastructure and calendar. These provide a control group and a way to inspect decisions. The new worker graph independently implements **six workload adaptations from three chapters**. Pallet Yard has eight physical levels, with two shifts in the eighth. The counts overlap because the worker lab and the yard explore some of the same decisions. No existing level or save has been migrated.
+The isolated chapter desk runs the original models. **Pallet Works covers the same 44 early chapters and 88 goals with physical adaptations.** The new floor combines four families of machine operations. It keeps the earlier experiments available for comparison. The worker graph models six workloads across three chapters. Pallet Yard has eight slower physical levels, with two shifts in the eighth. The counts overlap. This study leaves the released campaign and saves intact.
 
 | Design estimate | New Grad | Junior | Interpretation |
 |---|---:|---:|---|
@@ -32,7 +34,7 @@ The isolated chapter desk opens **44 early-rank scenarios and 88 goals**. It reu
 | Specialized | 0 | 8 | Host placement, failure domains, schedules and purchasing need their own controls. |
 | Total | 19 | 25 | The independent reviews cover every playable early-rank chapter. |
 
-The 27 direct and composable candidates are an estimate of design fit. Only the operation-kit column in the [matrix](construction-coverage.md) indicates a playable reconstruction. The individual reviews describe what each candidate still has to prove. Subject-matter review by agents and repeatable simulations establish useful counterexamples. They cannot establish how much people learned or whether the new game is more enjoyable.
+The estimates above describe the small worker graph before the port. The [matrix](construction-coverage.md) now links every adaptation and its control. Each has [a verified failure and win](works-results.md). Agent reviews and repeatable simulations identify counterexamples. Human testing is still needed to tell whether players enjoy the puzzles and transfer those lessons.
 
 ## Why CRUD runs out
 
@@ -75,7 +77,9 @@ Use the floor for expensive, shared resources. Use a small internal board for se
 
 The four sockets are a readability experiment. The mixed query fills exactly four. A fifth useful step would currently require a redesign. Avoid turning that artificial limit into a lesson about Node.js. The two trial views have identical budgets and execution. The floor supports drag placement within tracks, while both views allow swapping and forward cables. Neither offers arbitrary spatial routing or extra processor boards. The [comparison](construction-evaluation.md) explains why that distinction matters.
 
-## Migration order and acceptance criteria
+## Original migration plan and release criteria
+
+[The prototype results](works.md) document what worked and what still needs a release-quality trial. These were the criteria set before building the larger experiment.
 
 1. **Prove transfer between two domains.** Retain the six workloads as fixtures. Move membership direction, selection, projection key, merge and result comparison into typed data. Reuse them for product bylines and relationship queries. Preserve the two subscriber groups, the stale-name counterexample and the cost of looking up neighbors.
 2. **Connect the record kit to real machines.** Start with Morning edition, Sharding and Catalog launch. Use the existing replication, partition and pool resources. Require independent reproduction of a fast stale read, a hot shard despite idle servers and slower service from excess concurrency. The compact bench is the control in each case.

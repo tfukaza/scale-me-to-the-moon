@@ -1,0 +1,48 @@
+import type { Mark } from '../../game/packet-mark';
+export type { Mark };
+/** Each station owns physical sockets. A pin's value is its position, independent of translated labels. */
+export type Machine = 'client' | 'app' | 'queue' | 'worker' | 'store' | 'cache' | 'replica';
+export interface Pad {
+	kind: Machine;
+	name: string;
+}
+export interface Socket {
+	/** Optional second endpoint. A cable fits position 1, position 0 unplugs. */
+	jack?: number;
+	pad: number;
+	title: string;
+	options: readonly string[];
+	help: string;
+}
+export interface OrderCard {
+	id: string; // chapter id
+	goal: number; // 1-based
+	title: string;
+	brief: string;
+	lesson: string;
+	pads: readonly Pad[]; // 2–5 machines, indexed from 0
+	sockets: readonly Socket[];
+	start: readonly number[]; // indices into options
+}
+export interface Check {
+	name: string;
+	value: number;
+	target: number;
+	max?: boolean; // at most. Default is at least
+	unit?: string;
+}
+export interface Receipt {
+	fitted?: readonly Fitted[];
+	marks: Mark[];
+	checks: Check[];
+	duration: number; // ms
+}
+export interface Line<T extends OrderCard = OrderCard> {
+	cards: readonly T[];
+	run: (card: T, pins: readonly number[], seed: number) => Receipt;
+}
+
+export interface Fitted {
+	offline?: boolean;
+	tier?: number;
+}

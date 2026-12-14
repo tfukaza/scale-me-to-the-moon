@@ -1,0 +1,186 @@
+import { fit as configurePins, socket, type Port } from './fitting';
+export { deck as bench } from './fitting';
+import type { InsertKey } from '../../construction/identity';
+import type { Mark, Fitted, OrderCard, Receipt } from './types';
+import type { DispatchPolicy } from '../../game/work-queue';
+import type { UploadFile } from '../../game/upload-service';
+import type { FeedLoad } from '../../factory/feed-service';
+
+export interface StationPlan {
+	first: boolean;
+	second: boolean;
+	third: boolean;
+	discipline: DispatchPolicy['discipline'];
+	slots: number;
+	extra: number;
+	reserved: number;
+	lend: boolean;
+	borrow: boolean;
+	privateA: boolean;
+	privateB: boolean;
+	chain: boolean;
+	group: 'request' | 'global' | 'record';
+	durable: boolean;
+	fields: readonly string[];
+	receipt: InsertKey;
+	confirm: 'commit' | 'handoff';
+	tries: number;
+	delay: number;
+	validate: boolean;
+	expandThrough: number;
+	readAbove: number;
+	list: boolean;
+	cache: 'none' | 'ttl' | 'invalidate';
+	ticket: 'early' | 'queued' | 'done';
+	poll: number;
+	backoff: boolean;
+	update: boolean;
+	stream: boolean;
+	discard: boolean;
+}
+const installed: StationPlan = {
+	first: true,
+	second: true,
+	third: true,
+	discipline: 'fifo',
+	slots: 2,
+	extra: 0,
+	reserved: 0,
+	lend: false,
+	borrow: false,
+	privateA: false,
+	privateB: false,
+	chain: false,
+	group: 'request',
+	durable: false,
+	fields: ['Payment', 'Stock'],
+	receipt: 'append',
+	confirm: 'commit',
+	tries: 1,
+	delay: 0,
+	validate: true,
+	expandThrough: 0,
+	readAbove: Infinity,
+	list: false,
+	cache: 'none',
+	ticket: 'queued',
+	poll: 500,
+	backoff: false,
+	update: true,
+	stream: false,
+	discard: false,
+};
+export const fit = socket<StationPlan>();
+export function configure(card: LineCard, pins: readonly number[]): StationPlan {
+	return configurePins<StationPlan>({ ...installed, ...card.fixed }, card.sockets, pins);
+}
+export interface Work {
+	kind: string;
+	operation: 'produce' | 'reserve' | 'edit' | 'ship' | 'print' | 'credit';
+	at: number;
+	key: number;
+	work: number;
+	expiry?: number;
+	unavailable?: boolean;
+	credit?: {
+		buyer: number;
+		amount: number;
+		valid: boolean;
+		fault?: 'before' | 'after';
+		offlineUntil?: number;
+	};
+}
+export interface Batch {
+	mode: 'jobs';
+	duration: number;
+	work: readonly Work[];
+	priority?: string;
+	lease: number;
+	base?: number;
+	incident?: { start: number; end: number };
+	publish?: boolean;
+	signals?: readonly { key: number; field: string; at: number }[];
+	restart?: number;
+}
+export interface Upload {
+	mode: 'ingest';
+	files: UploadFile[];
+	clients: number;
+	duration: number;
+	due: number;
+}
+export interface Feed {
+	mode: 'projection';
+	load: FeedLoad;
+	duration: number;
+}
+export type Metric =
+	| 'priority'
+	| 'other'
+	| 'quickRate'
+	| 'lease'
+	| 'published'
+	| 'early'
+	| 'soldOut'
+	| 'correct'
+	| 'settled'
+	| 'duplicate'
+	| 'quarantine'
+	| 'invalid'
+	| 'lost'
+	| 'onTime'
+	| 'writes'
+	| 'longest'
+	| 'pending'
+	| 'ids'
+	| 'ready'
+	| 'seen'
+	| 'memory'
+	| 'orphan'
+	| 'partial';
+export type Goal = readonly [Metric, string, number, boolean?, string?];
+export interface LineCard extends OrderCard {
+	sockets: readonly Port<StationPlan>[];
+	fixed?: Partial<StationPlan>;
+	load: Batch | Upload | Feed;
+	goals: readonly Goal[];
+}
+
+/** Collect only observations. Targets are never passed to the operation scheduling work. */
+export class Tape {
+	readonly marks: Mark[] = [];
+	fitted?: Fitted[];
+	readonly values: Partial<Record<Metric, number>> = {};
+	constructor(readonly duration: number) {}
+	count(field: Metric, amount = 1) {
+		this.values[field] = (this.values[field] ?? 0) + amount;
+	}
+	record(at: number, pad: number, op: Mark['op'], key: number, text: string, from?: number, until?: number) {
+		if (at > this.duration) return;
+		const mark: Mark = {
+			at,
+			pad,
+			op,
+			key,
+			text,
+			from,
+			until: until !== undefined && until > at ? Math.min(this.duration, until) : undefined,
+		};
+		this.marks.push(mark);
+		return mark;
+	}
+	receipt(goals: readonly Goal[]): Receipt {
+		return {
+			duration: this.duration,
+			fitted: this.fitted,
+			marks: this.marks.sort((a, b) => a.at - b.at),
+			checks: goals.map(([metric, name, target, max, unit]) => ({
+				name,
+				value: this.values[metric] ?? 0,
+				target,
+				max,
+				unit,
+			})),
+		};
+	}
+}
