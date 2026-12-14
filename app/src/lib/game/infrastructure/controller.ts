@@ -174,6 +174,7 @@ export class ClusterController {
 			p.pool = new ConnectionPool(w.units * appPoolSize, 100);
 		}
 		if (p.until > at) return;
+		if (p.phase === 'starting' && p.version !== 3) p.node.acknowledgedAt = at;
 		if (p.phase === 'draining') this.remove(p, at);
 		else if (p.phase === 'starting') p.phase = p.version === 3 ? 'failed' : 'ready';
 	}
@@ -301,7 +302,9 @@ export class ClusterController {
 	step(second: number, depth: (s: string, region: string) => number) {
 		const at = second * 1000;
 		for (const n of this.nodes) {
+			const before = n.phase;
 			n.update(at, this.network);
+			if (before !== n.phase) n.signalAt = at;
 			if (n.managed) {
 				const r = this.plan.regions.find((r) => r.id === n.spec.region)!;
 				if ((this.ledger.poolSpend.get(r.id) ?? 0) + (n.used * this.ledger.prices.managed) / 100 > r.managed)

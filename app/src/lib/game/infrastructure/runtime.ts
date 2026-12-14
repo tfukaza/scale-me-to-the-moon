@@ -288,11 +288,13 @@ export class InfrastructureRuntime {
 			used += n.used;
 			if (n.phase === 'ready') capacity += n.managed ? n.used : n.size;
 			const pods = [];
+			let offset = 0;
 			for (const p of c.pods.values())
-				if (p.node === n)
+				if (p.node === n) {
 					pods.push({
 						id: p.id,
 						group: p.group.spec.id,
+						offset,
 						image: p.group.spec.image,
 						phase: p.phase,
 						units: unitsOf(p.group.spec),
@@ -301,10 +303,14 @@ export class InfrastructureRuntime {
 						busy: !!p.job || p.processor.free > this.now,
 						restarts: p.restarts,
 					});
+					offset += unitsOf(p.group.spec);
+				}
 			return {
 				id: n.spec.id,
 				region: n.spec.region,
 				phase: n.phase,
+				signalAt: n.signalAt,
+				acknowledgedAt: n.acknowledgedAt,
 				taint: n.taint,
 				seconds: n.phase === 'starting' ? Math.ceil((n.until - this.now) / 1000) : 0,
 				ingress: this.traffic.flow.get('fiber-' + n.spec.region + '>' + n.spec.id) ?? 0,

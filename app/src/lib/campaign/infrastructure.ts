@@ -105,7 +105,7 @@ export const clusterChapters: ClusterChapter[] = [
 			lesson:
 				'An image packages an application. Running it creates a container. Kubernetes places a group of containers called a Pod on one host. Each square reserves one unit of compute. Four units halve the time for one encode here.',
 			experiment:
-				'Measure once. Open Workloads and raise Units per Pod to 4. Compare the completion time after the one-second startup. Can the editor save more time?',
+				'Measure once. Select FFmpeg and raise Units per Pod to 4. Compare the completion time after the one-second startup. Can the editor save more time?',
 			starter: one(),
 			demand: { duration: 12, jobs: [batch(1)] },
 			targets: { first: 6100, cost: 6.3 },
@@ -151,7 +151,7 @@ export const clusterChapters: ClusterChapter[] = [
 			lesson:
 				'A zone is a group of machines that can fail together. Moving a machine to another zone makes it independent of this power outage. Spread by zone keeps copies apart when possible.',
 			experiment:
-				'Open Hosts and change H2 to zone B. Set Spread to zone in Workloads. Check how many seats still load.',
+				'Select H2 and change its power supply to zone B. Select Node.js and choose Spread by zone in More settings. Check how many seats still load.',
 			starter: floor(pair(), [app('nodejs', { replicas: 3 })]),
 			demand: {
 				duration: 16,
@@ -175,7 +175,7 @@ export const clusterChapters: ClusterChapter[] = [
 			lesson:
 				'A StatefulSet gives the writer a stable identity. Temporary Pod storage survives a container restart here. A persistent volume keeps the record when a new Pod takes over.',
 			experiment:
-				'Measure both lookups. In Storage, attach a persistent volume to PostgreSQL. Measure the same two lookups again.',
+				'Measure both lookups. Select PostgreSQL and attach a persistent volume. Measure the same two lookups again.',
 			starter: floor([small()], [app('postgresql')]),
 			demand: {
 				duration: 12,
@@ -224,7 +224,7 @@ export const clusterChapters: ClusterChapter[] = [
 			story:
 				'Sales jump from 40 to 320 seat checks per second at 8 s. A rental needs three seconds to boot. The show ends at 16 s.',
 			lesson:
-				'A painted rectangle is one cloud machine. Always starts warm, scheduled boots at a chosen second, and automatic waits for a Pod that cannot fit. On-demand billing includes startup and idle time.',
+				'Each blue loading bay is one cloud machine. Always starts warm, scheduled boots at a chosen second, and automatic waits for a Pod that cannot fit. On-demand billing includes startup and idle time.',
 			experiment:
 				'Try four replicas on automatic hosts. Then schedule H2 from 4 to 16 s. Compare service and idle spend.',
 			starter: rush(),

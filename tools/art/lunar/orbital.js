@@ -260,3 +260,11 @@ export function render(name, pose, poses, width, height) {
 	renderer.render(scene, camera);
 	return renderer.domElement.toDataURL().split(',')[1];
 }
+
+// The receiver collapses against its support when unpaired.
+export function yardRadio(parent, pose) {
+ const receiver = pose >= 6;
+ const base = assembly(parent);
+ base.post(0,0,0,receiver?3:5,12,iron);
+ dish(base,0,0,12,receiver?8:17,pose===7?1.48:.84,receiver?-.46:pose*.4-.8,aqua);
+}

@@ -3,6 +3,8 @@
 	import { alignedSpan } from './pixel-density';
 	import {
 		beacon,
+		mount,
+		lift,
 		drawRegion,
 		loadSprites,
 		sceneHeight,
@@ -15,6 +17,7 @@
 		area,
 		controlArea,
 		inside,
+		type HostPlan,
 		type Area,
 		type Cell,
 		type Infrastructure,
@@ -22,6 +25,9 @@
 	} from '../game/infrastructure/plan';
 	import type { InfrastructureFrame } from '../game/infrastructure/runtime';
 	let {
+		allowResize,
+		allowConnect,
+		resize,
 		plan,
 		region,
 		frame,
@@ -39,11 +45,20 @@
 		tool: string;
 		selected: string;
 		paint: (rect: Area) => void;
-		pick: (id: string) => void;
+		allowResize: boolean;
+		allowConnect: boolean;
+		resize: (h: HostPlan, box: Area) => void;
+		pick: (id: string, x?: number) => void;
 		join: (id: string) => void;
 		zoom: number;
 		details: boolean;
 	} = $props();
+	let resizing = $state.raw<HostPlan>();
+	function corner(h: HostPlan) {
+		const p = screen(h.x + h.width, h.y + h.height);
+		p.y -= lift(h);
+		return p;
+	}
 	let canvas: HTMLCanvasElement;
 	let art = $state.raw<Sprites>();
 	let start = $state<Cell>(),
@@ -56,9 +71,16 @@
 		still = $state(false),
 		error = $state(false);
 	let hosts = $derived(plan.hosts.filter((h) => h.region === region.id));
+	let active = $derived(hosts.find((h) => h.id === selected));
 	let control = $derived(region.control && screen(region.control.x + 1.5, region.control.y + 1.5));
 	let rect = $derived.by(() => {
-		if (!start || !cursor || source || !tool) return;
+		if (!start || !cursor || source) return;
+		if (resizing) {
+			const h = resizing;
+			const end = tile({ x: cursor.x, y: cursor.y + lift(h) + 14 });
+			return { x: h.x, y: h.y, width: Math.max(1, end.x - h.x), height: Math.max(1, end.y - h.y) };
+		}
+		if (!tool) return;
 		const t = tile(cursor);
 		if (tool === 'control') return controlArea(t);
 		return {
@@ -133,7 +155,15 @@
 			back.width = sceneWidth;
 			back.height = sceneHeight;
 		}
-		drawRegion(back.getContext('2d')!, art, plan, region, frame, selected, rect, wire, still);
+		const world = back.getContext('2d')!;
+		drawRegion(world, art, plan, region, frame, selected, rect, wire, still, resizing?.id);
+		if (active && allowResize && !tool) {
+			const p = corner(active);
+			world.fillStyle = '#162332';
+			world.fillRect(p.x - 5, p.y - 5, 11, 11);
+			world.fillStyle = '#fff9df';
+			world.fillRect(p.x - 3, p.y - 3, 7, 7);
+		}
 		ctx.imageSmoothingEnabled = false;
 		ctx.clearRect(0, 0, canvas.width, canvas.height);
 		// Bake the compact composition at native resolution before integer physical zoom.
@@ -162,7 +192,8 @@
 		if (!e.isPrimary) return;
 		const p = point(e);
 		const h = hosts.find((n) => close(beacon(n), p, 16));
-		if (e.button === 2 && !h) return;
+		if (!tool && allowResize && active && e.button === 0 && close(corner(active), p, 10)) resizing = active;
+		if (e.button === 2 && (!h || !allowConnect)) return;
 		source = e.button === 2 && h ? h.id : '';
 		if (!source && e.button !== 0) return;
 		canvas.setPointerCapture(e.pointerId);
@@ -170,6 +201,7 @@
 		cursor = p;
 	}
 	function cancel() {
+		resizing = undefined;
 		source = '';
 		start = undefined;
 		cursor = undefined;
@@ -179,13 +211,34 @@
 		cursor = point(e);
 		const p = cursor;
 		if (source) {
-			if (control && close(control, p, 53) && !hosts.find((n) => n.id === source)?.joined) join(source);
-		} else if (rect) paint(rect);
-		else if (control && close(control, p, 44)) pick('control');
+			if (
+				control &&
+				close({ x: control.x, y: control.y - 22 }, p, 49) &&
+				!hosts.find((n) => n.id === source)?.joined
+			)
+				join(source);
+		} else if (resizing && rect) resize(resizing, rect);
+		else if (rect) paint(rect);
 		else {
-			const h = hosts.find((h) => close(beacon(h), p, 14) || inside(h, tile(p)));
-			if (h) pick(h.id);
-			else if (close(screen(1, 4.5), p, 36)) pick('fiber');
+			let target = '';
+			for (const h of hosts) {
+				const n = frame.nodes.find((n) => n.id === h.id);
+				if (n)
+					for (const pod of n.pods) {
+						const m = mount(h, pod);
+						if (close({ x: m.x, y: m.y - 5 }, p, pod.units >= 7 ? 19 : 11)) target = pod.group;
+					}
+				if (!target && (close(beacon(h), p, 12) || inside(h, tile({ x: p.x, y: p.y + lift(h) })))) target = h.id;
+			}
+			if (!target && control && close({ x: control.x, y: control.y - 25 }, p, 42)) target = 'control';
+			if (!target && close(screen(1, 4.5), p, 30)) target = 'fiber';
+			if (
+				!target &&
+				frame.districts.some((d) => d.id === region.id && d.waiting !== undefined) &&
+				close({ x: 470, y: 55 }, p, 30)
+			)
+				target = 'queue';
+			pick(target, e.clientX);
 		}
 		cancel();
 	}
@@ -196,7 +249,7 @@
 		bind:this={canvas}
 		width={span * pixels}
 		height={height * pixels}
-		class:drawing={!!tool}
+		class:drawing={!!tool || !!(active && allowResize)}
 		onpointerdown={down}
 		onpointermove={(e) => {
 			if (start) cursor = point(e);
@@ -206,12 +259,13 @@
 		oncontextmenu={(e) => e.preventDefault()}
 		aria-label={region.id + ' infrastructure. Use the Hosts and Regions panels for keyboard editing.'}
 	></canvas>
+
 	{#if !tool && !source && details}
 		{#if control}
 			<button
 				class="tag control"
 				style:left={control.x * unit + 'px'}
-				style:top={Math.max(0, (control.y - 100) * unit) + 'px'}
+				style:top={Math.max(0, (control.y - 108) * unit) + 'px'}
 				onclick={() => pick('control')}>{compact ? 'K8s' : 'Control plane'}</button
 			>
 		{/if}
@@ -225,14 +279,21 @@
 				style:top={(p.y + (h.width + h.height) * 7 + 3) * unit + 'px'}
 				onclick={() => pick(h.id)}
 			>
-				{h.id} · {n?.used}/{area(h)}
+				{h.id} · {h.zone} · {n?.used}/{area(h)}
 				{h.joined ? '' : '○'}
 				{n?.phase !== 'ready' ? n?.phase : ''}
 				{n?.seconds ? n.seconds + 's' : ''}
 			</button>
 		{/each}
 	{/if}
-	{#if rect}<div class="indicator">{rect.width} × {rect.height} · {area(rect)} units</div>{/if}
+	{#if rect}<div class="indicator">
+			{rect.width} × {rect.height} · {area(rect)} units · {(
+				(area(rect) *
+					frame.prices[resizing?.purchase ?? (tool === 'Owned host' ? 'owned' : 'on-demand')] *
+					(resizing?.gpu ? 2 : 1)) /
+				100
+			).toFixed(2)} cr/s
+		</div>{/if}
 	{#if error}<div class="indicator">Could not load floor sprites. Reload to retry.</div>{/if}
 </div>
 
@@ -261,12 +322,13 @@
 		border: 1px solid #688097;
 		color: var(--lunar-light);
 		font: var(--game-label);
-		padding: 4px 7px;
+		padding: 3px 5px;
 		white-space: nowrap;
 		transform: translateX(-50%);
 	}
 	.tag {
 		cursor: pointer;
+		font-size: 11px;
 	}
 	.tag:hover,
 	.chosen {

@@ -105,6 +105,7 @@
 			workshop?: Mission;
 			learn?: () => void;
 			lessonTried?: boolean;
+			showBuild?: boolean;
 			build?: () => void;
 			undo?: () => void;
 			monitor?: () => void;
@@ -468,7 +469,7 @@
 		<button bind:this={scenarioButton} aria-label="Brief" data-hud-tip="Brief" aria-haspopup="dialog" onclick={openScenario}>
 			<PixelIcon name="Crosshair" size={17} />
 		</button>
-		<MapTools map={factoryDock?.map} editable={true} bind:paletteOpen bind:buildButton build={factoryDock?.build}
+		<MapTools showBuild={factoryDock?.showBuild ?? true} map={factoryDock?.map} editable={true} bind:paletteOpen bind:buildButton build={factoryDock?.build}
 			undo={factoryDock?.undo} canUndo={!!factoryDock?.undo} />
 		<div class="camera-station"><CameraControls controls={factoryDock?.map?.controls} /></div>
 	</div></div>

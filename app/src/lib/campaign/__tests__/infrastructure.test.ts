@@ -1,3 +1,4 @@
+import { permitted, clusterProfiles, restoreMission } from '../cluster-profiles';
 import { describe, expect, it } from 'vitest';
 import { clusterChapters, score, wan } from '../infrastructure';
 import { InfrastructureRun } from '../../game/infrastructure/runtime';
@@ -52,6 +53,10 @@ for (const chapter of clusterChapters)
 				baseline.advanceTo(60000);
 				expect(score(baseline.snapshot(), goal.targets).every((r) => r.pass)).toBe(false);
 				designs[goal.id](plan);
+				const profile = clusterProfiles[chapter.id];
+				expect(profile).toBeDefined();
+				expect(permitted(plan, goal.starter, profile)).toBe(true);
+				expect(restoreMission(goal.starter, plan, profile)).toEqual(plan);
 				expect(validPlan(plan)).toBe(true);
 				const run = new InfrastructureRun(plan, goal.demand);
 				run.advanceTo(60000);
@@ -62,3 +67,34 @@ for (const chapter of clusterChapters)
 				expect(replay.snapshot()).toEqual(run.snapshot());
 			});
 	});
+
+it('keeps legacy settings in free play while restoring chapter boundaries', () => {
+	const chapter = clusterChapters[0],
+		base = chapter.goals[0].starter,
+		profile = clusterProfiles[chapter.id];
+	const old = structuredClone(base);
+	old.workloads[0].units = 4;
+	old.workloads[0].version = 3;
+	old.hosts[0].gpu = true;
+	expect(permitted(old, base, profile)).toBe(false);
+	expect(permitted(old, base)).toBe(true);
+	const restored = restoreMission(base, old, profile);
+	expect(restored.hosts).toEqual(base.hosts);
+	expect(restored.workloads[0]).toEqual({ ...base.workloads[0], units: 4 });
+	expect(old.workloads[0].version).toBe(3);
+});
+
+it('reports contiguous allocation offsets and deterministic placement and ready signals', () => {
+	const goal = clusterChapters[0].goals[1],
+		plan = structuredClone(goal.starter);
+	designs[goal.id](plan);
+	const run = new InfrastructureRun(plan, goal.demand);
+	const host = run.snapshot().nodes[0];
+	expect(host.pods.map((p) => p.offset)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+	expect(host.signalAt).toBe(0);
+	expect(host.acknowledgedAt).toBe(-1);
+	run.advanceTo(1000);
+	expect(run.snapshot().nodes[0].acknowledgedAt).toBe(-1);
+	run.advanceTo(1001);
+	expect(run.snapshot().nodes[0].acknowledgedAt).toBe(1000);
+});

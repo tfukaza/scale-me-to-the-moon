@@ -28,6 +28,8 @@ export class NodeCapacity {
 	phase: HostPhase = 'idle';
 	until = 0;
 	emptySince = 0;
+	signalAt = 0;
+	acknowledgedAt = -1;
 	used = 0;
 	/** A started second is billed even when a batch Pod exits during it. */
 	billableUnits = 0;
@@ -80,6 +82,7 @@ export class NodeCapacity {
 		if (h.start !== 'automatic') this.start(at);
 	}
 	change(w: WorkloadPlan, delta: 1 | -1, at: number) {
+		this.signalAt = at;
 		this.used += delta * unitsOf(w);
 		if (!this.used) this.emptySince = at;
 		this.peers.set(w.id, (this.peers.get(w.id) ?? 0) + delta);

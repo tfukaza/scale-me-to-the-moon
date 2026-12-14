@@ -282,7 +282,7 @@ export function releaseFrame(build, width, height, ox, oy, scale) {
 	const move = (from, dy) => {
 		for (let i = from; i < scene.children.length; i++) scene.children[i].position.y += dy;
 	};
-	const vent = build(tools, () => scene.children.length, move);
+	const vent = build(tools, () => scene.children.length, move, scene);
 	if (scene.children.length === first) throw new Error('Empty foundry model');
 	camera.setViewOffset(160, 160, 80 - ox, 110 - oy, width, height);
 	if (renderer.domElement.width !== width * scale || renderer.domElement.height !== height * scale)

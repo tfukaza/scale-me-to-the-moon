@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { clusterProfiles, allows, restoreMission, permitted, type ClusterProfile } from './cluster-profiles';
+	import PixelIcon from '../factory/PixelIcon.svelte';
+	import { read, write } from './progress';
 	import { onMount, untrack } from 'svelte';
 	import { PaceClock } from '../game/pace';
 	import { host, free, validPlan, type Infrastructure, type Area } from '../game/infrastructure/plan';
@@ -25,7 +28,38 @@
 	const index = untrack(() => chapter.workloads.indexOf(id));
 	const goal = untrack(() => chapter.goals[index]);
 	const { demand, targets } = goal;
-	const key = 'infrastructure:v1:' + goal.id;
+	const missionKey = 'infrastructure:v1:' + goal.id,
+		freeKey = 'cluster-free:v1:' + goal.id;
+	let freePlay = $state(false),
+		resume = $state(false),
+		quick = $state(true),
+		panel = $state(true),
+		left = $state(false);
+	let profile = $state.raw<ClusterProfile | undefined>(untrack(() => clusterProfiles[chapter.id]));
+	const can = (key: string) => allows(profile, key);
+	const href = untrack(() => chapterHref(chapter, id));
+	let legacy = $state.raw<Infrastructure>();
+	let mission = structuredClone(goal.starter);
+	function save() {
+		if (freePlay) write(freeKey, JSON.stringify(plan));
+		else progress.write(missionKey, JSON.stringify(plan));
+	}
+	function load(raw: string | null) {
+		try {
+			const data = JSON.parse(raw ?? 'null');
+			if (validPlan(data)) return data;
+		} catch {
+			return undefined;
+		}
+	}
+	function reset() {
+		edit(() => (plan = structuredClone(freePlay ? mission : goal.starter)));
+		focus(plan.regions[0].id);
+		initialFocus();
+	}
+	function initialFocus() {
+		pick(profile?.focus[id] ?? plan.workloads[0]?.id ?? 'control');
+	}
 	let progress = untrack(() => playthrough(chapter));
 	const clock = new PaceClock();
 	let plan = $state.raw(structuredClone(goal.starter));
@@ -48,7 +82,7 @@
 		showResult = $state(false),
 		recap = $state(false),
 		next = $state<string>();
-	let inspector: HTMLElement, stage: HTMLElement;
+	let stage: HTMLElement;
 	let details = $state(true);
 	let networkView = $state(untrack(() => goal.starter.regions.length > 1));
 	const map = {
@@ -103,7 +137,13 @@
 				f.target + ' · ' + f.kind + (f.kind === 'crash' || f.kind === 'delete' ? '' : ' until ' + f.until + ' s'),
 		})),
 	].sort((a, b) => a.at - b.at);
-	const tabs = ['Overview', 'Workloads', 'Hosts', 'Storage', 'Regions'];
+	const tabs = $derived([
+		'Overview',
+		'Workloads',
+		'Hosts',
+		...(can('volume') ? ['Storage'] : []),
+		...(can('links') || can('managed') ? ['Regions'] : []),
+	]);
 	const passed = (s: InfrastructureFrame) => score(s, targets).every((t) => t.pass);
 	const pages = [
 		{ title: goal.title, paragraphs: [goal.story], action: 'Next' },
@@ -119,25 +159,41 @@
 		},
 	];
 	onMount(() => {
-		if (new URLSearchParams(location.search).has('restart')) restartCompleted(chapter);
+		const search = new URLSearchParams(location.search);
+		freePlay = search.get('mode') === 'free';
+		if (!freePlay && search.has('restart')) restartCompleted(chapter);
 		progress = playthrough(chapter);
-		rememberChapter(chapter, id);
-		try {
-			const data = JSON.parse(progress.read(key) ?? 'null');
-			if (validPlan(data)) {
-				plan = data;
-				resetRun();
+		if (!freePlay) rememberChapter(chapter, id);
+		const saved = load(progress.read(missionKey));
+		let sandbox = load(read(freeKey));
+		if (saved && profile) {
+			if (permitted(saved, goal.starter, profile)) mission = saved;
+			else {
+				write(freeKey + ':legacy', JSON.stringify(saved));
+				if (!sandbox) {
+					sandbox = saved;
+					write(freeKey, JSON.stringify(saved));
+				}
+				mission = restoreMission(goal.starter, saved, profile);
+				progress.write(missionKey, JSON.stringify(mission));
+				notice = 'Previous design saved for free play. Mission controls restored.';
 			}
-		} catch {
-			notice = 'The saved layout could not be read. Loaded the starter.';
 		}
-		reading = !progress.read(key + ':intro') || new URLSearchParams(location.search).has('lesson');
-		hint = chapter.type === 'Tutorial';
+		legacy = load(read(freeKey + ':legacy'));
+		resume = !!sandbox;
+		if (freePlay) profile = undefined;
+		plan = structuredClone(freePlay && sandbox ? sandbox : mission);
+		if (freePlay) save();
+		regionId = plan.regions[0].id;
+		resetRun();
+		initialFocus();
+		reading = !freePlay && (!progress.read(missionKey + ':intro') || search.has('lesson'));
+		hint = false;
 		loaded = true;
 	});
 	function finishStory() {
 		reading = false;
-		progress.write(key + ':intro', '1');
+		if (!freePlay) progress.write(missionKey + ':intro', '1');
 	}
 	function resetRun() {
 		running = false;
@@ -149,7 +205,7 @@
 		if (measuring) return;
 		const saved = structuredClone(plan);
 		apply();
-		if (!validPlan(plan)) {
+		if (!permitted(plan, goal.starter, profile)) {
 			plan = saved;
 			resetRun();
 			notice = 'Check the host footprint and setting ranges.';
@@ -159,7 +215,7 @@
 		previous = saved;
 		plan = structuredClone(plan);
 		resetRun();
-		progress.write(key, JSON.stringify(plan));
+		save();
 	}
 	function undo() {
 		if (!previous) return;
@@ -168,9 +224,10 @@
 		resetRun();
 		notice = '';
 		tool = '';
-		progress.write(key, JSON.stringify(plan));
+		save();
 	}
 	function focus(id: string) {
+		if (quick) panel = false;
 		regionId = id;
 		selected = '';
 		tool = '';
@@ -178,15 +235,29 @@
 	}
 	function openTab(value: string) {
 		tab = value;
+		quick = false;
+		panel = true;
 		tool = '';
 		notice = '';
-		if (innerWidth < 850) inspector?.scrollIntoView({ block: 'start' });
 	}
-	function pick(id: string) {
+	function pick(id: string, x?: number) {
 		selected = id;
-		openTab(id === 'fiber' ? 'Regions' : id === 'control' ? 'Workloads' : 'Hosts');
+		panel = !!id;
+		quick = true;
+		left = x !== undefined && x > innerWidth * 0.58;
+		tab =
+			id === 'fiber'
+				? 'Regions'
+				: id === 'queue'
+					? 'Queue'
+					: id === 'control'
+						? 'Overview'
+						: plan.workloads.some((w) => w.id === id)
+							? 'Workloads'
+							: 'Hosts';
 	}
 	function join(id: string) {
+		if (!can('joined')) return;
 		const h = plan.hosts.find((h) => h.id === id);
 		if (!h || !region.control) return;
 		edit(() => {
@@ -196,6 +267,7 @@
 		pick(id);
 	}
 	function paint(box: Area) {
+		if (!can('build')) return;
 		if (!free(plan, region.id, box) || !Number.isInteger(box.width) || !Number.isInteger(box.height)) {
 			notice = 'Choose whole, clear tiles on this platform.';
 			return;
@@ -210,9 +282,9 @@
 			h.joined = false;
 			edit(() => plan.hosts.push(h));
 			selected = h.id;
-			notice = 'Placed ' + h.id + '. Connect its beacon or run standalone software.';
+			notice = 'Placed ' + h.id + '. Connect the receiver to the control plane.';
 		}
-		tab = 'Hosts';
+		pick(selected);
 		tool = '';
 	}
 	function practice() {
@@ -247,7 +319,7 @@
 			finished = true;
 			run = trial;
 			history = [trial.snapshot(), ...history].slice(0, 4);
-			if (passed(history[0])) {
+			if (!freePlay && passed(history[0])) {
 				progress.write(workloadPassKey(id), '1');
 				next = nextChapterWorkload(chapter, id, [...passedChapterWorkloads(chapter), id]);
 			}
@@ -278,15 +350,20 @@
 		measureDisabled={!loaded}
 		showScenarioOnStart={false}
 		factoryDock={{
+			showBuild: can('build') || can('deploy'),
 			tier: chapter.tier,
 			map,
-			build: () => openTab('Hosts'),
+			build: can('build') ? () => openTab('Hosts') : can('deploy') ? () => openTab('Workloads') : undefined,
 			undo: previous ? undo : undefined,
 			result: last ? () => (showResult = true) : undefined,
 		}}
 		dismiss={() => {
 			if (tool) {
 				tool = '';
+				return true;
+			}
+			if (panel) {
+				panel = false;
 				return true;
 			}
 			return false;
@@ -297,24 +374,24 @@
 			<div class="workspace">
 				<header class="line">
 					<a href={tierDesk(chapter.tier)}>← Scenarios</a>
-					<span>{chapter.tier} / {chapter.type} · Goal {index + 1} of {chapter.goals.length}</span>
+					<span>{freePlay ? 'Free play · Ungraded' : chapter.title}　/　{goal.title}</span>
+					<a data-sveltekit-reload href={freePlay ? href : href + (href.includes('?') ? '&' : '?') + 'mode=free'}
+						>{freePlay ? 'Return to mission' : resume ? 'Resume free play' : 'Open in free play'}</a
+					>
 					<button
 						onclick={() => {
 							review = true;
 							reading = true;
 						}}>Review lesson</button
 					>
-					<button
-						onclick={() => {
-							edit(() => (plan = structuredClone(goal.starter)));
-							focus(goal.starter.regions[0].id);
-						}}>Reset design</button
-					>
+					{#if freePlay && legacy}<button
+							onclick={() => {
+								const backup = legacy;
+								if (backup) edit(() => (plan = structuredClone(backup)));
+								focus(plan.regions[0].id);
+							}}>Restore original</button
+						>{/if}<button onclick={reset}>{freePlay ? 'Reset from mission' : 'Reset design'}</button>
 				</header>
-				<div class="title">
-					<h1>{chapter.title}</h1>
-					<span>{goal.title}</span>
-				</div>
 				<div class="targets">
 					{#each checks as c}<div>
 							<small>{c.label} {c.goal}</small><b class:ok={c.pass && frame.now > 0}>{c.value}</b>
@@ -324,6 +401,7 @@
 				<div class="layout">
 					<div class="map" bind:this={stage}>
 						<div class="line strip">
+							<button onclick={() => openTab('Overview')}><PixelIcon name="Layers3" /> Cluster settings</button>
 							{#each frame.districts as d}
 								<button aria-pressed={region.id === d.id} onclick={() => focus(d.id)}
 									>{d.id} · {d.up ? (d.fiber ? 'Fiber online' : 'Fiber down') : 'Offline'}</button
@@ -353,9 +431,12 @@
 											tool={site === region ? tool : ''}
 											{selected}
 											{paint}
-											pick={(id) => {
+											allowResize={can('width')}
+											allowConnect={can('joined')}
+											resize={(h, box) => edit(() => Object.assign(h, box))}
+											pick={(id, x) => {
 												regionId = site.id;
-												pick(id);
+												pick(id, x);
 											}}
 											join={(id) => {
 												regionId = site.id;
@@ -378,13 +459,22 @@
 						{/each}
 						<div class="line strip readings">
 							<span>{frame.used}/{frame.capacity} units</span><span>{frame.ready}/{frame.desired} ready</span>
-							<span class:warning={frame.pending > 0}>{frame.pending} Pending</span>
+							{#if frame.pending}<button
+									class="warning"
+									onclick={() => {
+										const g = frame.groups.find((g) => g.pending);
+										if (g) {
+											regionId = plan.workloads.find((w) => w.id === g.id)!.region;
+											pick(g.id);
+										}
+									}}>{frame.pending} Pending</button
+								>{/if}
 							{#if demand.jobs}<span>RabbitMQ　{frame.waiting} queued · {frame.completed} done</span>{/if}
 							{#if demand.requests}<span>{frame.served}/{frame.total} replies</span>{/if}
 							{#if demand.records}<span>{frame.writes} writes · {frame.reads} recovered</span>{/if}
 						</div>
 						<div class="brief">
-							<p>{goal.story}</p>
+							{#if hint}<p>{goal.story}</p>{/if}
 							<div class="line">
 								<button aria-pressed={hint} onclick={() => (hint = !hint)}
 									>{hint ? 'Hide experiment' : 'Try an experiment'}</button
@@ -394,31 +484,46 @@
 							{#if hint}<p class="hint">{goal.experiment}</p>{/if}
 						</div>
 					</div>
-					<aside bind:this={inspector}>
-						<nav>
-							{#each tabs as name}<button aria-pressed={tab === name} onclick={() => openTab(name)}>{name}</button
-								>{/each}
-						</nav>
-						<ClusterInspector
-							{plan}
-							{region}
-							{frame}
-							bind:tab
-							bind:selected
-							bind:notice
-							bind:tool
-							draw={() => {
-								if (innerWidth < 850) stage.scrollIntoView();
-							}}
-							{edit}
-							{paint}
-							{join}
-							{focus}
-							regions={chapter.tier !== 'Junior' || goal.starter.regions.length > 1}
-						/>
-						<button class="return" onclick={() => stage.scrollIntoView()}>↑ Floor</button>
-						<small class="note">Editing restarts practice. Measure runs the saved design from 0 s.</small>
-					</aside>
+					{#if panel && !measuring}<aside class:quick class:left aria-label="Cluster controls">
+							<button
+								class="close"
+								aria-label="Close controls"
+								onclick={() => {
+									panel = false;
+									tool = '';
+								}}>×</button
+							>{#if !quick}
+								<nav>
+									{#each tabs as name}<button aria-pressed={tab === name} onclick={() => openTab(name)}
+											>{name}</button
+										>{/each}
+								</nav>{/if}
+							<ClusterInspector
+								{profile}
+								bind:quick
+								starter={goal.starter}
+								{plan}
+								{region}
+								{frame}
+								bind:tab
+								bind:selected
+								bind:notice
+								bind:tool
+								draw={() => {
+									if (innerWidth < 850) stage.scrollIntoView();
+								}}
+								{edit}
+								{paint}
+								{join}
+								{focus}
+								regions={can('links')}
+							/>
+							{#if quick}<button
+									class="more"
+									onclick={() => openTab(tab === 'Queue' ? 'Overview' : tabs.includes(tab) ? tab : 'Overview')}
+									>More settings ›</button
+								>{:else}<small class="note">Editing restarts practice.</small>{/if}
+						</aside>{/if}
 				</div>
 			</div>
 		</div>
@@ -429,7 +534,7 @@
 			subtitle={chapter.title}
 			reviewing={review}
 			finish={() => {
-				hint = true;
+				hint = false;
 				finishStory();
 			}}
 			independent={chapter.type === 'Campaign'
@@ -444,12 +549,12 @@
 		<GameWindow
 			open
 			result
-			title={passed(last) ? 'Targets met' : 'Review the run'}
+			title={freePlay ? 'Free play results' : passed(last) ? 'Targets met' : 'Review the run'}
 			subtitle={goal.title + ' · ' + demand.duration + ' s'}
 			icon="Crosshair"
 			dismiss={() => {
 				showResult = false;
-				if (passed(last) && !next) recap = true;
+				if (!freePlay && passed(last) && !next) recap = true;
 			}}
 		>
 			<div class="results">
@@ -485,7 +590,8 @@
 							? 'Some Pods could not start. Inspect the capacity, placement rules and startup time in Overview.'
 							: goal.lesson}
 				</p>
-				{#if passed(last) && next}
+				{#if freePlay}<button onclick={() => (showResult = false)}>Return to free play</button
+					>{:else if passed(last) && next}
 					<a class="primary" href={chapterHref(chapter, next)}>Next goal →</a>
 				{:else}
 					<button
@@ -531,7 +637,6 @@
 		padding: 6px 0 26px;
 	}
 	.line,
-	.title,
 	.workspace :global(.row),
 	nav {
 		display: flex;
@@ -545,20 +650,6 @@
 	header span {
 		flex: 1;
 		color: var(--lunar-muted);
-	}
-	.title {
-		margin: 16px 0;
-		gap: 15px;
-		color: var(--lunar-amber);
-	}
-	.title span {
-		background: var(--lunar-inset);
-		padding: 4px 8px;
-	}
-	h1 {
-		font: var(--game-title);
-		color: var(--lunar-sand);
-		margin: 0;
 	}
 	.workspace :global(h2) {
 		display: flex;
@@ -645,7 +736,8 @@
 	}
 	.surface {
 		overflow: auto;
-		max-height: 55dvh;
+		/* Keep the native floor out of a separately composited scrolling layer at fit zoom. */
+		max-height: max(calc(420 * var(--art-unit)), 62dvh);
 		display: flex;
 	}
 	.strip,
@@ -739,32 +831,78 @@
 	.right {
 		margin-left: auto;
 	}
-	.return {
-		display: none;
+	.layout {
+		display: block;
+		position: relative;
 	}
-	@media (max-width: 849px) {
-		.layout {
-			grid-template-columns: 1fr;
-		}
-		aside {
-			max-height: none;
-		}
-		.return {
-			display: block;
-			margin: 10px;
+	header {
+		margin-bottom: 10px;
+	}
+	.targets div {
+		display: flex;
+		align-items: center;
+		gap: 14px;
+		padding: 6px 12px;
+	}
+	.targets b {
+		margin: 0;
+	}
+	.line button {
+		display: flex;
+		align-items: center;
+		gap: 7px;
+	}
+	aside {
+		position: absolute;
+		right: clamp(10px, calc(50% - 640px), 100px);
+		top: 60px;
+		width: min(425px, 95%);
+		max-height: min(65dvh, 520px);
+		z-index: 3;
+		border: 1px solid var(--lunar-muted);
+	}
+	aside.quick {
+		width: 300px;
+		top: 100px;
+	}
+	aside.left {
+		left: 10px;
+		right: auto;
+	}
+	.close {
+		float: right;
+		margin: 6px;
+		position: relative;
+		z-index: 2;
+	}
+	.more {
+		margin: 0 12px 12px;
+	}
+	.note {
+		display: block;
+	}
+	.surface {
+		min-height: min(52dvh, 480px);
+	}
+	@media (max-width: 1150px) {
+		aside,
+		aside.quick,
+		aside.left {
+			position: fixed;
+			bottom: calc(var(--dock-clearance, 95px) + 8px);
+			top: auto;
+			right: 8px;
+			left: auto;
+			max-height: 45dvh;
 		}
 		.surface {
-			max-height: none;
+			min-height: 0;
 		}
 		.targets div {
-			padding: 7px;
+			padding: 5px;
 		}
 		.line {
-			gap: 7px;
-		}
-		header span {
-			flex-basis: 100%;
-			order: -1;
+			gap: 5px;
 		}
 	}
 </style>
