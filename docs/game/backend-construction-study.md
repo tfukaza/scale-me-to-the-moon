@@ -1,6 +1,6 @@
 # Can players build the application?
 
-[Play Pallet Yard](http://127.0.0.1:5197/preview/pallet-yard) · [Physical prototype and playtest findings](pallet-playtests.md)
+[Play Pallet Yard](http://127.0.0.1:5197/preview/pallet-yard) · [Watch the machines](recordings/machines.mp4) · [Physical prototype and playtest findings](pallet-playtests.md)
 
 **Recommendation — keep the whole backend visible, then let players open a machine and change the few operations responsible for its behavior.** A designer should be able to change a puzzle by changing the records, relationships, demand, deadlines and failures. A player should be able to explain a win by following one record and then predicting what happens to a thousand.
 

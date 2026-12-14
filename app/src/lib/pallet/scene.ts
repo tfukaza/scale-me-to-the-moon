@@ -1,6 +1,10 @@
-import { chamber, packet, prepareCargo, cargoArt, dock, dockSlot, shelfSlot, tray, box, shelf } from './cargo';
+import { vaultArt, vault, landing, chamberSlot, pocket, bufferSlot } from './vault';
+import { sorterArt, drawRouter } from './sorter';
+import { edgeArt, drawEdge, swing } from './edge';
+import { packet, prepareCargo, cargoArt, dock, dockSlot, tray, box } from './cargo';
 import { conveyorPainter, paintSorter } from '../factory/floor-conveyor';
-import { deckShadowSheet, stampShadow } from '../factory/deck-sprites';
+import { paintSheet, paintCell } from '../factory/yard-paint';
+import { deckShadowSheet, deckVariant, stampShadow } from '../factory/deck-sprites';
 import { rim } from '../factory/lunar-atlas.json';
 import { timings, type Yard, type Side } from './yard';
 import { fiber, wiring } from './fiber';
@@ -13,22 +17,19 @@ const sides: Side[] = [0, 1];
 export function bay(b: Board, i: number): Point {
 	return dockSlot(b.dock, b.mid, i);
 }
-const images = [
-	'client',
-	'stack/nodejs',
-	'stack/postgresql',
-	'stack/postgresql-read',
-	'stack/postgresql-replica',
-	'stack/cloudflare',
-	'stack/rabbitmq',
-];
+const images = ['client', 'stack/nodejs', 'stack/rabbitmq'];
 export async function assets() {
 	const all: Record<string, HTMLImageElement> = {};
 	await Promise.all(
 		[
 			...ethernetArt,
+			paintSheet,
 			deckShadowSheet,
 			cargoArt,
+			vaultArt,
+			edgeArt,
+			sorterArt,
+			'/machines/pallet-read.png',
 			'/machines/pallet-frames.png',
 			'/machines/lifts.png',
 			...images.map(
@@ -70,11 +71,11 @@ export function board(w: number, h: number): Board {
 		store: round(w * (compact ? 0.735 : 0.692)),
 		link: round(w * (compact ? 0.91 : 0.894)),
 		mid: round(h / 2),
-		rows: [round(h / 2) - round(h * 0.236), round(h / 2) + round(h * 0.236)],
+		rows: [Math.max(compact ? 173 : 143, round(h / 2) - round(h * 0.236)), round(h / 2) + round(h * 0.236)],
 		compact,
 	};
 }
-const artKey = { primary: 'postgresql', edge: 'cloudflare', replica: 'postgresql-replica', empty: '' };
+
 export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnType<typeof assets>>, yard: Yard) {
 	const { all, conveyor } = art;
 	const { dock: d, gate: g, store: p, rows, mid: m, w, h, compact } = b;
@@ -111,9 +112,15 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 	a.lineTo(5, cut / 2 + 5);
 	a.closePath();
 	a.fill();
-	a.fillStyle = '#12233499';
+	// Cool peripheral falloff and a restrained pool of work light on the steel.
+	const shade = a.createRadialGradient(w / 2, h * 0.48, 0, w / 2, h * 0.48, Math.max(w, h) * 0.63);
+	shade.addColorStop(0, '#14263b38');
+	shade.addColorStop(0.56, '#0c192b7b');
+	shade.addColorStop(1, '#081224de');
+	a.fillStyle = shade;
 	a.fill();
-	const cables = wiring(b, yard.layout.pads[0] !== 'empty');
+	const pads = yard.layout.pads;
+	const cables = wiring(b, pads[0] !== 'empty');
 	function frame(ctx: Pen, index: number, x: number, y: number) {
 		ctx.drawImage(all['pallet-frames'], index * 160, 0, 160, 224, x - 80, y - 178, 160, 224);
 	}
@@ -123,14 +130,36 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 	const bridge = fiber(a, all, '#5fe2bb', cables.bridge);
 	const hasB = yard.level.machines.length > 0 || yard.layout.pads[1] !== 'empty';
 	const connected = yard.layout.track !== 'none';
-	const pad = (x: number, y: number) => {
+	const pad = (x: number, y: number, empty = false) => {
+		// Locate the feet with the workshop's worn paint, leaving the fiber clear.
+		const extent = compact ? 4 : 5;
+		a.globalAlpha = empty ? 0.93 : 0.58;
+		for (let i = 0; i < extent; i++)
+			for (let j = 0; j < extent; j++) {
+				const edges = Number(!j) + 2 * Number(i === extent - 1) + 4 * Number(j === extent - 1) + 8 * Number(!i);
+				if (!edges) continue;
+				const cell = paintCell(edges, deckVariant(i, j), empty ? 'owned' : 'allocation');
+				a.drawImage(
+					all[paintSheet],
+					cell.x,
+					cell.y,
+					48,
+					28,
+					x + 24 * (i - j) - 24,
+					y + 14 * (i + j - extent) + 17,
+					48,
+					28,
+				);
+			}
+		a.globalAlpha = 1;
+
 		stampShadow(a, all[deckShadowSheet], x, y);
 		a.drawImage(all.foundation, 0, 0, 160, 160, x - 80, y - 110, 160, 160);
 		stampShadow(a, all[deckShadowSheet], x, y, true);
 	};
 	pad(d, m - 16);
 	pad(g, m - 16);
-	for (const i of sides) if (!i || hasB) pad(p, rows[i] - 16);
+	for (const i of sides) if (!i || hasB) pad(p, rows[i] - 16, pads[i] === 'empty');
 
 	inlet.install();
 	for (const i of sides) if (!i || hasB) lines[i].install();
@@ -162,6 +191,28 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 		const now = yard.engine.now,
 			time = still ? 0 : now;
 		c.drawImage(ground, 0, 0);
+		// All the optical cores are behind the housings.
+		for (const item of yard.transfers)
+			if (!item.done)
+				bridge.pulse(
+					c,
+					now - item.at - (item.remove ? timings.purge : timings.copy),
+					false,
+					item.remove ? '#ff9883' : '#a1ffba',
+				);
+		for (const t of yard.trays) {
+			const elapsed = now - t.start;
+			const color = t.order.write ? '#ffb360' : '#7bffd9';
+			if (t.stage === 'miss' || t.stage === 'fill') bridge.pulse(c, elapsed - timings.upstream, t.stage === 'miss');
+			if (t.stage === 'arrive') inlet.pulse(c, elapsed - timings.dock, false, color);
+			if (t.stage === 'forward') lines[t.side].pulse(c, elapsed - timings.sort, false, color);
+			if (t.stage === 'return') {
+				const error = t.droppedAt !== undefined;
+				lines[error ? t.landing : t.side].pulse(c, elapsed - timings.pack, true, error ? '#ff6542' : undefined);
+				inlet.pulse(c, elapsed - timings.pack - messageHopMs - timings.relay, true, error ? '#ff6542' : undefined);
+			}
+		}
+
 		for (let i = 0; i < yard.trays.length; i++) {
 			const t = yard.trays[i],
 				o = t.order;
@@ -214,11 +265,30 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 			}
 		} else {
 			const age = now - yard.line.lastDispatch;
+			const routed = yard.routed;
 			if (!still && age >= 0 && age < timings.sort) {
 				const pose = Math.floor((24 * age) / timings.sort);
 				c.drawImage(all.lifts, 0, 8 * 132, 136, 132, g - 68, m - 132, 136, 132);
-				c.drawImage(all.lifts, (pose % 6) * 136, Math.floor(pose / 6) * 132, 136, 132, g - 68, m - 132, 136, 132);
+				c.drawImage(
+					routed?.order.write ? all.lifts : all['pallet-read'],
+					(pose % 6) * 136,
+					Math.floor(pose / 6) * 132,
+					136,
+					132,
+					g - 68,
+					m - 132,
+					136,
+					132,
+				);
 			} else machine('nodejs', g, m - 16, false, time);
+			drawRouter(
+				c,
+				all[sorterArt],
+				g,
+				m,
+				routed?.side ?? 0,
+				age < timings.sort ? (still ? 0.5 : age / timings.sort) : -1,
+			);
 		}
 		for (const i of sides) {
 			if (i && !hasB) continue;
@@ -226,41 +296,58 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 				job = yard.busy[i],
 				y = rows[i],
 				q = yard.waiting[i];
-			machine(
-				pad === 'primary' && job && !job.order.write ? 'postgresql-read' : artKey[pad],
-				p,
-				y - 16,
-				!!job,
-				job && !still ? (60 * (now - job.start)) / (job.end - job.start) : time,
-				q.length >= 2,
-			);
-			if (pad !== 'empty') {
-				const rise = job && !still ? stroke((now - job.start) / (job.end - job.start)) : 0;
-				shelf(c, p, y, yard.shelves[i], rise, now - yard.overflowAt[i] < 85);
-				if (connected) {
-					const purge = yard.layout.track === 'purge';
-					let phase = 0;
-					for (const item of yard.transfers) {
-						if (item.done) continue;
-						const lag = item.remove ? timings.purge : timings.copy;
-						const age = now - item.at;
-						const amount = i === 0 ? age / lag : (age - lag - messageHopMs) / timings.apply;
-						if (amount >= 0 && amount <= 1) phase = still ? 2 : stroke(amount);
-					}
-					// On misses the edge jaws draw in the fetched record even on a fetch-only link.
-					if (!phase)
-						for (const tray of yard.trays) {
-							if (tray.stage !== 'fill' && tray.stage !== 'miss') continue;
-							const sending = (tray.stage === 'fill') === (i === 0);
-							const age = now - tray.start;
-							const t = sending ? age / timings.upstream : (age - timings.upstream - messageHopMs) / timings.stage;
-							if (t >= 0 && t <= 1) {
-								phase = still ? 2 : stroke(t);
-								break;
-							}
-						}
-					chamber(c, p, y, purge, phase);
+			const purge = yard.layout.track === 'purge';
+			let phase = connected ? 0 : -1;
+			if (connected) {
+				for (const item of yard.transfers) {
+					if (item.done) continue;
+					const lag = item.remove ? timings.purge : timings.copy;
+					const age = now - item.at;
+					const amount = i === 0 ? age / lag : (age - lag - messageHopMs) / timings.apply;
+					if (amount >= 0 && amount <= 1) phase = still ? 2 : stroke(amount);
 				}
+				// On misses the edge jaws draw in the fetched record even on a fetch-only link.
+				if (!phase)
+					for (const tray of yard.trays) {
+						if (tray.stage !== 'fill' && tray.stage !== 'miss') continue;
+						const sending = (tray.stage === 'fill') === (i === 0);
+						const age = now - tray.start;
+						const t = sending ? age / timings.upstream : (age - timings.upstream - messageHopMs) / timings.stage;
+						if (t >= 0 && t <= 1) {
+							phase = still ? 2 : stroke(t);
+							break;
+						}
+					}
+			}
+			if (pad === 'primary' || pad === 'replica')
+				vault(
+					c,
+					all[vaultArt],
+					p,
+					y,
+					pad === 'replica',
+					yard.shelves[i],
+					job,
+					now,
+					still,
+					phase,
+					purge,
+					now - yard.overflowAt[i] < 85,
+				);
+			else if (pad === 'edge') {
+				drawEdge(
+					c,
+					all[edgeArt],
+					p,
+					y,
+					yard.shelves[i],
+					job,
+					now,
+					still,
+					phase,
+					purge,
+					now - yard.overflowAt[i] < 85,
+				);
 			} else {
 				c.fillStyle = '#f2ce8d';
 				c.fillRect(p - 10, y - 42, 21, 5);
@@ -268,7 +355,8 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 			}
 			for (let j = 0; j < q.length; j++) {
 				const o = q[j].order;
-				packet(c, p - 49, y + 12 - j * 12, o.key, !!o.write);
+				const [x0, y0] = bufferSlot(pad, p, y);
+				packet(c, x0, y0 - j * 12, o.key, !!o.write);
 			}
 		}
 		// Cartons only move on local lifting gear. The network carries light alone.
@@ -276,17 +364,23 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 			if (item.done) continue;
 			const elapsed = now - item.at;
 			const lag = item.remove ? timings.purge : timings.copy;
-			bridge.pulse(c, elapsed - lag, false, item.remove ? '#ff9883' : '#a1ffba');
+
 			if (item.remove) continue;
 			if (elapsed < lag) {
 				const v = still ? 1 : Math.min(1, elapsed / 40);
-				box(c, p + 29, rows[0] + 8 - round(10 * v), item.key, item.version);
+				const [x, y] = chamberSlot(pads[0], p, rows[0]);
+				box(c, x, y + 6 - round(6 * v), item.key, item.version);
 			} else if (elapsed >= lag + messageHopMs) {
 				const amount = still ? 0 : (elapsed - lag - messageHopMs) / timings.apply;
+				let idx = 0;
+				const items = yard.shelves[1];
+				while (idx < items.length && items[idx].key !== item.key) idx++;
+				const [x, y] = chamberSlot(pads[1], p, rows[1]);
+				const [tx, ty] = pocket(pads[1], p, rows[1], idx);
 				box(
 					c,
-					p + 29 - round(49 * amount),
-					rows[1] + 6 - round(6 * amount + 16 * Math.sin(Math.PI * amount)),
+					round(x + (tx - x) * amount),
+					round(y + (ty - y) * amount - 10 * Math.sin(Math.PI * amount)),
 					item.key,
 					item.version,
 				);
@@ -298,83 +392,77 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 			if (now < o.at || t.stage === 'sort' || t.stage === 'wait' || (t.stage === 'done' && now - t.end >= 18))
 				continue;
 			const k = t.side,
-				elapsed = now - t.start,
-				u = elapsed / (t.end - t.start || 1);
+				elapsed = now - t.start;
 			let pos: Point,
 				loaded = !!o.write,
 				version = o.version;
-			const payloadColor = o.write ? '#ffb360' : '#7bffd9';
 			if (t.droppedAt !== undefined) {
 				const age = now - t.droppedAt;
 				if (age < 40) {
 					const progress = still ? 0 : age / 40;
-					const x = p - 49 - round(24 * progress),
-						y =
-							rows[t.landing] +
-							12 -
-							12 * (yard.level.buffer ?? 1) +
-							round(50 * progress * progress - 17 * progress);
+					const [x0, y0] = bufferSlot(pads[t.landing], p, rows[t.landing]);
+					const x = x0 - round(31 * progress),
+						y = y0 - 12 * (yard.level.buffer ?? 1) + round(50 * progress * progress - 17 * progress);
 					c.globalAlpha = Math.min(1, (40 - age) / 12);
 					packet(c, x, y, o.key, !!o.write);
 					c.globalAlpha = 1;
 				}
-				if (t.stage === 'return') lines[t.landing].pulse(c, elapsed - timings.pack, true, '#ff6542');
 				continue;
 			}
 			switch (t.stage) {
 				case 'arrive':
-					inlet.pulse(c, elapsed - timings.dock, false, payloadColor);
 					if (elapsed < timings.dock) {
 						pos = lift(ix, Math.min(1, elapsed / 18));
-					} else if (elapsed >= timings.dock + messageHopMs) pos = [g - 18, m + 3];
-					else continue;
+					} else if (elapsed >= timings.dock + messageHopMs) {
+						if (!yard.level.interval) packet(c, g - 28, m - 7, o.key, !!o.write);
+						continue;
+					} else continue;
 					break;
 				case 'forward':
-					lines[k].pulse(c, elapsed - timings.sort, false, payloadColor);
 					if (elapsed < timings.sort) {
 						continue;
-					} else if (elapsed >= timings.sort + messageHopMs) pos = [p - 29, rows[k] + 14];
-					else continue;
+					} else if (elapsed >= timings.sort + messageHopMs) {
+						const [bx, by] = bufferSlot(pads[k], p, rows[k]);
+						const [sx, sy] = landing(pads[k], p, rows[k]);
+						const progress = still
+							? 0
+							: Math.max(0, (2 * (elapsed - timings.sort - messageHopMs)) / timings.unload - 1);
+						if (yard.busy[k] || progress < 0.12) {
+							packet(c, bx, by - 12 * yard.waiting[k].length, o.key, !!o.write);
+							continue;
+						}
+						pos = [round(bx + (sx - bx) * progress), round(by + (sy - by) * progress)];
+					} else continue;
 					break;
-				case 'service': {
-					const i = yard.busy[0] === t ? 0 : 1,
-						y = rows[i];
-					const mount = y + 14 - (still ? 0 : 2 * stroke(u));
-					pos = [p - 29, mount];
-					const items = yard.shelves[i];
-					let idx = 0;
-					while (idx < items.length && items[idx].key !== o.key) idx++;
-					if ((o.write && yard.layout.pads[i] === 'primary') || (!o.write && idx < items.length)) {
-						const amount = still ? 0.5 : o.write ? u : 1 - u;
-						loaded = false;
-						const [tx, ty] = shelfSlot(p, y, idx);
-						const x = round(p - 29 + amount * (tx - p + 29));
-						const top = round(mount + amount * (ty - mount) - 20 * 4 * amount * (1 - amount));
-						tray(c, p - 29, mount + 7, o.key, version, false, !!o.write);
-						box(c, x, top, o.key, o.write ? version : items[idx].version);
-						continue;
-					}
+				case 'service':
+					// Each machine draws its own load and gripper in a single pose.
+					if (pads[k] !== 'empty') continue;
+					pos = landing(pads[k], p, rows[k]);
 					break;
-				}
 				case 'miss':
 				case 'fill': {
 					const miss = t.stage === 'miss';
-					bridge.pulse(c, elapsed - timings.upstream, miss);
-					if (elapsed < timings.upstream) pos = [p + 29, rows[miss ? 1 : 0]];
-					else if (elapsed >= timings.upstream + messageHopMs) pos = [p + 29, rows[miss ? 0 : 1]];
-					else continue;
+					const sending = elapsed < timings.upstream;
+					if (!sending && elapsed < timings.upstream + messageHopMs) continue;
+					const i = miss === sending ? 1 : 0;
+					const amount = still
+						? 0.5
+						: sending
+							? elapsed / timings.upstream
+							: 1 - (elapsed - timings.upstream - messageHopMs) / timings.stage;
+					pos = swing(c, all[edgeArt], p, rows[i], pads[i] === 'edge', amount);
 					loaded = !miss;
 					version = t.actual;
 					break;
 				}
 				case 'return': {
 					const second = timings.pack + messageHopMs + timings.relay;
-					lines[k].pulse(c, elapsed - timings.pack, true);
-					inlet.pulse(c, elapsed - second, true);
-					if (elapsed < timings.pack) pos = [p - 29, rows[k] + 14];
+					if (elapsed < timings.pack) pos = landing(pads[k], p, rows[k]);
 					else if (elapsed >= second + messageHopMs) pos = lift(ix, 1);
-					else if (elapsed >= timings.pack + messageHopMs && elapsed < second) pos = [g, m + 6];
-					else continue;
+					else if (elapsed >= timings.pack + messageHopMs && elapsed < second) {
+						if (!yard.level.interval) packet(c, g, m + 9, o.key, !!o.write);
+						continue;
+					} else continue;
 					loaded = o.write ? !t.actual : !!t.actual;
 					version = t.actual || o.version;
 					break;

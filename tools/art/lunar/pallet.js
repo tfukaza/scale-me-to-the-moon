@@ -148,85 +148,11 @@ function platform(m, count) {
 	slots.forEach(([i, j], n) => socket(m, i * 28, j * 28, n < count));
 }
 
-// A single stepped casting wraps the elephant's front foot. A ram lifts
-// the customer's pallet up to the file pockets. The optional side chamber
-// keys into the other face and closes its jaws over a duplicate.
-function shelves(m, state) {
-	const { block, post } = m;
-	const lift = state % 5,
-		alarm = state >= 5;
-	block(8, 58, -14, 68, 36, 12, paint);
-	block(8, 58, -15, 70, 37, 3, dark);
-	block(8, 58, -3, 70, 37, 3, edge);
-	block(8, 58, 0, 68, 35, 1, iron);
-	for (const x of [-21, 4, 39]) {
-		post(x, 76, -14, 2, 16, pewter);
-		block(x, 76, -5, 4, 2, 3, gold);
-	}
-	for (const x of [-9, 21]) {
-		block(x, 76, -12, 20, 1, 7, dark);
-		for (let j = -2; j <= 2; j++) block(x + j * 3, 77, -11, 1, 1, 5, pewter);
-	}
-	for (const [x, z] of [
-		[0, 28],
-		[28, 28],
-		[28, 0],
-		[-9, 60],
-		[20, 60],
-	]) {
-		block(x, z, -10, 28, 28, 11, paint);
-		block(x, z, 1, 27, 27, 1, nickel);
-		block(x, z, 2, 25, 25, 1, dark);
-		if (z === 60 && x > 0) {
-			post(x, z, 2, 8, 2 + lift * 2.5, pewter);
-			block(x, z, 4 + lift * 2.5, 25, 25, 2, brass);
-			block(x, z, 6 + lift * 2.5, 22, 22, 1, iron);
-		} else {
-			for (const dx of [-10, 10]) block(x + dx, z, 3, 2.5, 20, 1.6, brass);
-		}
-		for (const t of [-1, 1]) post(x + 12 * t, z + 12, -9, 1.5, 14, pewter);
-	}
-	// Bell on the front post, outside the falling slip's trajectory.
-	block(39, 75, -12, 6, 6, 19, iron);
-	post(39, 75, 7, 5, 2, nickel);
-	post(39, 75, 9, 4, 8, alarm ? lamp(0xff321d) : 0x6e3932);
-	post(39, 75, 17, 3.6, 1, alarm ? lamp(0xffebae) : gold);
-}
-function chamber({ block, post }, state) {
-	const purge = state >= 5;
-	const stroke = state % 5;
-	const accent = purge ? brass : paint;
-	block(57, 16, -12, 33, 52, 15, accent);
-	block(57, 16, -13, 34, 53, 3, dark);
-	block(57, 16, 3, 34, 53, 2, nickel);
-	block(57, 16, 5, 31, 50, 2, iron);
-	block(57, 16, 7, 25, 29, 1, dark);
-	for (const z of [-6, 38]) {
-		post(72, z, -11, 2, 20, nickel);
-		block(57, z, 7, 29, 6, 7, accent);
-		for (const x of [48, 65]) block(x, z, 14, 3, 4, 1, gold);
-	}
-	for (const s of [-1, 1]) {
-		const z = 16 + s * (16 - stroke * 3.3);
-		block(57, z, 8, 25, 5, 6, accent);
-		block(57, z, 14, 24, 3, 1, nickel);
-	}
-	block(74, 16, -9, 1, 24, 9, dark);
-	for (const j of [-2, -1, 0, 1, 2])
-		block(75, 16 + j * 4, -7, 1, 2, 5, j <= stroke - 2 ? lamp(purge ? 0xff5132 : 0x69f3ba) : pewter);
-}
 export function bakeCargo(type, index, scale) {
-	const [w, h, x, y] =
-		type === 'shelf' || type === 'chamber'
-			? [160, 112, 80, 44]
-			: type === 'dock'
-				? [144, 112, 72, 56]
-				: [44, 36, 22, type === 'box' ? 28 : 24];
+	const [w, h, x, y] = type === 'dock' ? [144, 112, 72, 56] : [44, 36, 22, type === 'box' ? 28 : 24];
 	return releaseFrame(
 		(m) => {
 			if (type === 'dock') platform(m, index);
-			else if (type === 'shelf') shelves(m, index);
-			else if (type === 'chamber') chamber(m, index);
 			else if (type === 'box') carton(m, index % 3, index >= 3);
 			else if (type === 'packet') message(m, index % 3, index >= 3);
 			else skid(m, index % 3, index >= 3);

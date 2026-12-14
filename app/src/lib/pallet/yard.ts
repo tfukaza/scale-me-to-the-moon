@@ -132,6 +132,7 @@ export class Yard {
 	private dispatchAt = 0;
 	private pending = false;
 	lastTurn = -1;
+	routed?: Tray;
 	readonly racks: Job[][] = [[], []];
 	readonly decks = [new QueueLine(), new QueueLine()];
 	private readonly seen = new Map<number, Tray>();
@@ -312,6 +313,7 @@ export class Yard {
 			const job = this.broker.take(at);
 			if (!job) return;
 			const t = this.seen.get(job.id)!;
+			this.routed = t;
 			t.dispatched = at;
 			t.queued = at - job.order.at - ingress;
 			t.turn = this.lastTurn = this.broker.lastTurn;

@@ -4,6 +4,22 @@
 
 Run `npm run dev -- --host 127.0.0.1 --port 5197 --strictPort` from the study worktree's app directory. Progress in this experiment lasts for the page session. Open a level directly with `?level=3` or use the numbered tabs. Try Finish on the initial arrangement, inspect a missed ticket, then change the floor and rerun. Drag a sorter sign onto a pad or click to flip it.
 
+## Watch the machines
+
+[36-second close-up reel](recordings/machines.mp4) · [All six levels at normal speed](recordings/playthrough.mp4)
+
+The close-ups sample the same renderer and simulation as the game. Labels give the playback speed and simulated time. The opening comparison aligns the write with a later read. Other comparisons use the same simulated time in both views. The full playthrough includes the controls, a failed run, and spoilers for all six puzzles.
+
+| Reel time | What to watch |
+|---|---|
+| 0–5 s | PostgreSQL lifts a full pallet on the left and an empty one on the right. The stored carton stays put on a read. |
+| 5–11 s | RabbitMQ picks from the upper and lower rows. Watch which shelf the warehouse accesses next. |
+| 11–15 s | The crane lowers a write. Node.js raises the A contact before the pulse. |
+| 15–20 s | One receiver drops the eighth request. Two warehouses keep the same two shapes on separate disks. |
+| 20–25 s | Compare the red seals. The replica gets the correction at 366 simulated ms. |
+| 25–31 s | The CDN purges the old edition, fetches a replacement, then serves a local hit. |
+| 31–36 s | The copy arrives before the visitor. The nearby shelf already holds the new edition. |
+
 ## What changed after playing
 
 The first pass made the solution too easy to guess from policy names. Dispatch now gives you three pickup positions. Each picks a class when both queues have work. Players can watch the wheel skip contention when a row empties. Exhausting the eight settings found one winning sequence. The ordering matters because a late urgent tray and a starved regular tray both cost a delivery.
@@ -37,25 +53,39 @@ The browser run tried the starter and a repaired arrangement in each of the six 
 
 ## Physical modules and art direction • 14 December
 
-We replaced the suspended slot diagram, storage strip and freestanding priority rack with orthographic castings. The dock lifts a tagged pallet down its right mast. The top and bottom queue decks share a RabbitMQ head. The database and CDN have a stepped footprint with a working table, buffer and an optional side chamber. A slot with a request slip is different from a stored carton. The red double stripe marks the newer version.
+We replaced the suspended slot diagram, storage strip and freestanding priority rack with orthographic castings. The dock lifts a tagged pallet down its right mast. The top and bottom queue decks share a RabbitMQ head. A blue two-story PostgreSQL warehouse and a lower orange CDN share a receiving socket and a recessed port for an optional link. A slot with a request slip is different from a stored carton. The red double stripe marks the newer version.
 
 | Assembly | Visible action | Source of motion |
 |---|---|---|
 | Crane and freight lift | A pallet moves down the gantry to the terminal and returns to its original socket | Dock handling, reply collection and completion |
-| Node.js | A 24-pose carousel carries the routed work around its spindle | Dispatch to fiber send |
+| Node.js | The carousel carries a slip or carton. A mechanical switch raises the selected A or B contact | Dispatch to fiber send |
 | RabbitMQ | Two roller gates and one pneumatic head. The orange upper lens or teal lower lens flashes at pickup | QueueLine snapshots for each class, using the same broker decision |
-| PostgreSQL | A hydraulic table lifts the tray as the elephant files a carton or retrieves a copy | Active read/write service interval |
-| Read replica | The secondary elephant serves reads. A copy press closes over an updated record and the receiving jaws seat it after the network hop | Asynchronous stage, send and apply |
-| CDN | The orange cloud cover lifts on access. Side jaws cycle on a miss and refill. A copper purge module closes as the old record is cleared | Cache service, fetch, fill and invalidation |
+| PostgreSQL | A winch moves the pallet. A telescoping fork inserts the carton or draws a copy from one of two shelves | Active read/write service interval |
+| Read replica | Mint bands mark the second warehouse. Its copy press accepts changes from the primary and its lift serves reads | Asynchronous stage, send and apply |
+| CDN | A spring-loaded arm pulls a hit from the shelf. A miss opens the shutter. A pivoting shoe carries the empty tray to the side port and brings the refilled tray back | Cache service, fetch, fill and invalidation |
 
 One reviewer found that a full-sized crate spilling implied loss of stored data. Waiting packets now carry small paper slips. Another spotted a red square floating above the dropped job and a pallet hanging off the gantry. A lamp now mounts directly to the receiving bay. A lift shoe supports the tray above the jack. The independent reviewer also reproduced a one-pixel phase shift on a 390 × 844 phone at DPR 2.625. Aligning both native spans gave a 483 × 567 canvas with a 966 × 1134 physical image and preserved paired pixels during motion and pause.
 
 In Two busy studios we tightened the second burst. At 419 ms jobs 6 and 7 occupy both waiting places. The receiver rejects job 8 at 420 ms before storage service. The dock retains a cross and the ticket retains the timestamp. In a simulator-only comparison with a third waiting slot, the same job succeeds too late. Both single-disk arrangements deliver 2/8 on time. Splitting ownership by shape delivers 8/8. The newsroom also uses the bounded receiver. A zero-buffer test rejects a concurrent update without changing the record.
 
-Run `node bake-pallet.mjs` and `node bake-pallet-frames.mjs` in `tools/art/lunar` to rebuild the experimental sheets. Verify the cargo bake with `node bake-pallet.mjs --verify`. Keep the workshop dependencies offline from the client. New modules can extend beyond the standard foundation. Give each one a mounting face, a payload path and a distinct action driven by actual service.
+## What the art reviews changed
 
-The periodic art review is separate from the gameplay and teaching reviews. Inspect both still and moving frames at normal zoom. Check that a player can identify which part just worked and why. Look for detached hardware, occluded sockets, mistaken data loss and grid drift. Check the same run again after a fix.
+The first PostgreSQL version put an elephant on top of several competing bases. Its drawer and the loose carton appeared to do separate jobs. The new model gives the winch, two shelf openings, and receiving socket one housing. The elephant survives as a cast relief on the side. The fork, table and carton use the same projected coordinates. A separate foreground pass lets the shelf lip cover the bottom of the carton. The alarm sits on the opposite post so it never hides a revision seal.
 
-[Overflow during the burst](construction-images/yard-overflow.png) · [Queue tower](construction-images/yard-dispatch-phone.png) · [Replica copy chamber](construction-images/yard-replica.png)
+Slow playback revealed a tray cutting across the case during a cache fetch. A jointed shoe now swings around the corner on both machines. A second reviewer noticed the first sharding comparison hid the other destination. The revised reel shows both warehouses at once. This makes it possible to check that the orange records moved and survived.
 
-A follow-up found the falling slip could obscure the alarm. The final storage casting moves the lamp onto the front post. A browser trace of sprite draws saw all 24 carousel poses plus the base, all five table and chamber positions and eleven sorter frames during the sampled playthrough. The two viewport runs returned identical reports for all 45 tickets.
+The warehouse uses 37 poses per shelf. The workshop renders the entire lift and case together for occlusion, stores invariant pixels once, and packs just the moving regions. In a frame comparison this reduced the PostgreSQL sheet from about 2 MB to 559 KB with identical rendered pixels. Tests cover contact at both ends of each lift, retrieval, and pivot stroke. The art supports two distinct records per warehouse. Expanding that limit needs another physical shelf.
+
+[Overflow during the burst](construction-images/yard-overflow.png) · [Queue tower](construction-images/yard-dispatch-phone.png) · [CDN fetch](construction-images/yard-cache-phone.png) · [Replica copy chamber](construction-images/yard-replica.png)
+
+## Reproduce the study
+
+Run these commands from `tools/art/lunar` with the workshop dependencies and Chromium installed. Omit `--verify` to rebuild the respective sprite sheet. The recorder needs FFmpeg with libx264 on the path and the local development server on port 5197. It generates the two silent MP4s above. The normal-speed capture uses an isolated browser context. If the dev server is busy rebuilding, run `--play-only` with `YARD_URL` pointing at a local preview of the production build.
+
+```sh
+node bake-pallet.mjs --verify
+node bake-switch.mjs --verify
+node bake-vault.mjs --verify
+node bake-edge.mjs --verify
+node record-yard.mjs --play
+```

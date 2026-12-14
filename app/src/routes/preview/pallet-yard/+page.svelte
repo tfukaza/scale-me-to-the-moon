@@ -296,7 +296,7 @@
 						class="pin station"
 						class:lower={side === 1}
 						class:above={!side && b.compact}
-						style={style(b.store, !side && b.compact ? Math.max(33 / unit, b.rows[side] - 117) : b.rows[side] + 38)}
+						style={style(b.store, !side && b.compact ? Math.max(33 / unit, b.rows[side] - 134) : b.rows[side] + 38)}
 					>
 						<button
 							class:empty={kind === 'empty'}

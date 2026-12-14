@@ -25,7 +25,7 @@ export function wiring(b: Board, loadingBay = true) {
 		end = port(g, m, 'bottom');
 	const inlet = [start, { x: end.x, y: start.y }, end].map(project);
 	const lines = [
-		run(port(g, m, 'top'), loadingBay ? unproject({ x: p - 52, y: top + 32 }) : port(p, top, 'bottom'), 'y'),
+		run(port(g, m, 'top'), loadingBay ? unproject({ x: p - 59, y: top - 1 }) : port(p, top, 'bottom'), 'y'),
 		run(port(g, m, 'right'), port(p, bottom, 'left'), 'x'),
 	];
 	// Leave room for the copy/purge cable even on a portrait deck.

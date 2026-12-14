@@ -6,7 +6,7 @@ import { artStudio } from './studio.mjs';
 import { raster } from './raster.mjs';
 import assert from 'node:assert/strict';
 process.chdir(import.meta.dirname);
-const sheet = new PNG({ width: 800, height: 780 });
+const sheet = new PNG({ width: 288, height: 332 });
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 try {
 	const page = await artStudio(browser);
@@ -21,10 +21,6 @@ try {
 		PNG.bitblt(cell, sheet, 0, 0, cell.width, cell.height, x, y);
 	}
 	await add('dock', 3, 0, 0);
-	for (let i = 0; i < 10; i++) {
-		await add('shelf', i, (i % 5) * 160, 332 + Math.floor(i / 5) * 112);
-		await add('chamber', i, (i % 5) * 160, 556 + Math.floor(i / 5) * 112);
-	}
 	await add('dock', 8, 0, 112);
 	await add('dock', 9, 144, 112);
 	for (let i = 0; i < 6; i++) {
