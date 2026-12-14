@@ -134,3 +134,42 @@ export function yardPaint() {
 	for (let i = 0; i <= hatch; i++) stencil(sheet, i);
 	return sheet;
 }
+
+// Cast concrete panels. Each column of a diamond owns exactly the same
+// pixels as the deck below it. Only the two exposed faces get a curb.
+export function concrete(rise) {
+	const height = 28 + rise;
+	const sheet = new PNG({ width: 16 * 48, height: 4 * height });
+	for (let variant = 0; variant < 16; variant++) {
+		const top = new PNG({ width: 48, height });
+		for (let x = 0; x < 48; x++) {
+			const half = Math.round(Math.min(x + 0.5, 47.5 - x) * 14 / 24);
+			for (let y = 14 - half; y < 14 + half; y++) {
+				const grit = noise(x, y, variant);
+				const stone = noise(x >> 1, y >> 1, variant + 17);
+				const patch = noise(x >> 3, y >> 3, variant + 31);
+				const nick = grit < 0.04 ? -15 : grit > 0.967 ? 14 : 0;
+				const joint = y === 14 - half ? -20 : y === 13 + half ? 12 : 0;
+				const level = 90 + Math.round((grit - 0.5) * 10 + (stone - 0.5) * 8 +
+					(patch - 0.5) * 5 + (variant - 8) * 0.7 + nick + joint);
+				top.data.set([level - 4, level + 4, level + 8, 255], (y * 48 + x) * 4);
+			}
+		}
+		for (let edge = 0; edge < 4; edge++) {
+			PNG.bitblt(top, sheet, 0, 0, 48, height, variant * 48, edge * height);
+			for (let x = 0; x < 48; x++) {
+				const right = x >= 24;
+				if (!(edge & (right ? 1 : 2))) continue;
+				const y = 14 + Math.round((right ? 47.5 - x : x + 0.5) * 14 / 24);
+				for (let z = 0; z < rise; z++) {
+					const joint = x === 0 || x === 47;
+					const tone = z === rise - 1 ? 25 : z === 0 ? 122 : right ? 48 : 66;
+					const value = tone + Math.round((noise(x, z, variant) - 0.5) * 17) - (joint ? 14 : 0);
+					const offset = ((edge * height + y + z) * sheet.width + variant * 48 + x) * 4;
+					sheet.data.set([value - 4, value + 4, value + 9, 255], offset);
+				}
+			}
+		}
+	}
+	return sheet;
+}

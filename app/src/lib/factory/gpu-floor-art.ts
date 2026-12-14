@@ -1,3 +1,4 @@
+import { padFilm, padSteps } from './yard-atlas';
 import { decodeArt } from './floor-renderer';
 import { liftSheet } from './floor-sprite';
 import { MeshSimple, Rectangle, Texture } from 'pixi.js';
@@ -101,6 +102,9 @@ export function floorAtlas(images: Map<string, HTMLImageElement>) {
 	for (let i = 0; i < 32; i++)
 		frames.set('smoke' + i, new Rectangle(smoke.x + (i % 8) * 64, smoke.y + Math.floor(i / 8) * 96, 64, 96));
 	const pad = frames.get(foundationSheet)!;
+	const build = frames.get(padFilm)!;
+	for (let i = 0; i < padSteps; i++)
+		frames.set('pad' + i, new Rectangle(build.x + (i % 4) * 160, build.y + Math.floor(i / 4) * 160, 160, 160));
 	frames.set('plate', new Rectangle(pad.x, pad.y, 160, 160));
 	frames.set('rail', new Rectangle(pad.x + 160, pad.y, 160, 160));
 	const shadows = frames.get(deckShadowSheet)!;

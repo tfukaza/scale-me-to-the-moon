@@ -44,3 +44,24 @@ it('draws a returning pulse above a later crossing beam and suppresses it on a f
 	radio.paint(ctx);
 	expect(new Set(ctx.pixels.values())).toEqual(new Set(['#f79283']));
 });
+
+it('moves the wave between fixed endpoints and retracts to the mast in steps', () => {
+	const radio = new RadioLayer();
+	function draw(time: number, extent = 1) {
+		const ctx = raster();
+		radio.begin(time);
+		radio.link(0, 40, 320, 40, false, false, Infinity, false, extent);
+		radio.paint(ctx);
+		return ctx.pixels;
+	}
+	const a = draw(0);
+	const b = draw(300);
+	for (const pixels of [a, b]) {
+		expect(pixels.has('5,12')).toBe(true);
+		expect(pixels.has('85,12')).toBe(true);
+		expect(new Set([...pixels.keys()].map((key) => key.split(',')[0])).size).toBe(81);
+	}
+	expect(a).not.toEqual(b);
+	expect(draw(300, 0.5).has('85,12')).toBe(false);
+	expect(draw(300, 0).size).toBe(0);
+});

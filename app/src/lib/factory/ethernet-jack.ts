@@ -73,7 +73,7 @@ interface Sleeve {
 const pieces: Readonly<Record<string, Sleeve>> = fitting.pieces;
 const slope = 14 / 24;
 
-type Stamp = (sx: number, sy: number, w: number, h: number, x: number, y: number) => void;
+type Stamp = (sx: number, sy: number, w: number, h: number, x: number, y: number, direction?: number, vertical?: boolean) => void;
 
 function turn(a: Point, b: Point, c: Point) {
 	const x = a.x - b.x, z = c.x - b.x;
@@ -116,7 +116,7 @@ function isometricRun(a: Point, b: Point, start: number, end: number, stamp?: St
 		// At a jog shorter than a hose diameter the two cuts butt together
 		// instead of taking an elbow. Include their shared end column.
 		const width = !hanging && left + w === Math.max(x0, x1) ? w + 1 : w;
-		stamp?.(tile.x + tile.ox - (cx - left), tile.y, width, tile.h, left, Math.round(cy) - tile.oy);
+		stamp?.(tile.x + tile.ox - (cx - left), tile.y, width, tile.h, left, Math.round(cy) - tile.oy, sign);
 		if (trace && hanging) {
 			for (let j = 1; j < 8; j++) {
 				const px = x + sign * w * j / 8;
@@ -137,10 +137,12 @@ function diagramRun(a: Point, b: Point, start: number, end: number, stamp: Stamp
 	const last = Math.round(vertical ? b.y : b.x);
 	const near = first < last ? first + start : last + end;
 	const far = first < last ? last - end : first - start;
-	for (let i = near; i < far; i += 64) {
-		const span = Math.min(64, far - i);
-		if (vertical) stamp(tile.x, tile.y, tile.w, span, Math.round(a.x) - tile.ox, i);
-		else stamp(tile.x, tile.y, span, tile.h, i, Math.round(a.y) - tile.oy);
+	const sign = Math.sign(last - first);
+	for (let offset = 0; offset < far - near; offset += 64) {
+		const span = Math.min(64, far - near - offset);
+		const i = sign > 0 ? near + offset : far - offset - span;
+		if (vertical) stamp(tile.x, tile.y, tile.w, span, Math.round(a.x) - tile.ox, i, sign, true);
+		else stamp(tile.x, tile.y, span, tile.h, i, Math.round(a.y) - tile.oy, sign);
 	}
 }
 
@@ -221,11 +223,34 @@ export function cableCurve(points: readonly Point[]): Point[] {
 	return trace;
 }
 
-export function cablePieces(points: readonly Point[], emit: Stamp): void {
-	layout(points, emit);
+export function cablePieces(points: readonly Point[], emit: (sx: number, sy: number, w: number, h: number, x: number, y: number) => void): void {
+	layout(points, (sx, sy, w, h, x, y) => emit(sx, sy, w, h, x, y));
 }
 
 export function drawCable(ctx: CanvasRenderingContext2D, sheet: HTMLImageElement, points: readonly Point[], jacket: string): void {
 	const loom = jacketSheet(sheet, jacket);
 	cablePieces(points, (sx, sy, w, h, x, y) => ctx.drawImage(loom, sx, sy, w, h, x, y, w, h));
+}
+
+// Split long sleeves in travel order. Keep the baked profile of each span
+// (including its sag), and install bends and S-joints in one piece.
+export function cableSections(points: readonly Point[]) {
+	const sections: { sx: number; sy: number; w: number; h: number; x: number; y: number }[] = [];
+	layout(points, (sx, sy, w, h, x, y, sign, vertical) => {
+		if (!sign) {
+			sections.push({ sx, sy, w, h, x, y });
+			return;
+		}
+		const length = vertical ? h : w;
+		const count = Math.max(2, Math.ceil(length / 12));
+		for (let i = 0; i < count; i++) {
+			const j = sign > 0 ? i : count - i - 1;
+			const from = Math.round(length * j / count);
+			const size = Math.round(length * (j + 1) / count) - from;
+			if (!size) continue;
+			if (vertical) sections.push({ sx, sy: sy + from, w, h: size, x, y: y + from });
+			else sections.push({ sx: sx + from, sy, w: size, h, x: x + from, y });
+		}
+	});
+	return sections;
 }

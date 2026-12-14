@@ -13,3 +13,6 @@ export function paintCell(edges: number, finish: number, layer: (typeof paintRow
 		y: (paintRows.indexOf(layer) * 8 + (edges >> 1)) * 28,
 	};
 }
+
+export const concreteSheet = '/machines/yard-concrete.png';
+export const curbRise = 4;

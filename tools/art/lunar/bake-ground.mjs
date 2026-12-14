@@ -4,8 +4,8 @@
 import { strict as assert } from 'node:assert';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { PNG } from 'pngjs';
-import { yardPaint } from './yard-paint.mjs';
-import { paintSheet } from '../../../app/src/lib/factory/yard-paint.ts';
+import { yardPaint, concrete } from './yard-paint.mjs';
+import { paintSheet, concreteSheet, curbRise } from '../../../app/src/lib/factory/yard-paint.ts';
 import { bayer } from './studio.mjs';
 import { out } from './release-catalog.mjs';
 import {
@@ -158,3 +158,4 @@ publish(deckTileSheet, sheet);
 publish(deckRepeatSheet, repeat(sheet));
 publish(deckShadowSheet, shadows());
 publish(paintSheet, yardPaint());
+publish(concreteSheet, concrete(curbRise));

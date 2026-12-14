@@ -1,9 +1,9 @@
 import { polylineLength } from '$lib/game/polyline';
 import { cableColors } from './cable-colors';
 import { drawFloor, type FloorFrame, type FloorNode } from './floor-renderer';
-import { cablePaths, project } from './isometric';
+import { cablePaths, project, type CableNode } from './isometric';
 import { machineSprite } from './machine-sprites';
-import { titleYard, titlePods } from './title-yard';
+import { titleBays, titleYard, titlePods } from './title-yard';
 import { loadSprites } from './infrastructure-art';
 import { titleDemo, titleIntro, titlePeriod, titleStep } from './title-demo';
 import { tileSize, type Machine, type Kind } from './topology';
@@ -86,12 +86,18 @@ export function titleLayout(demo: ReturnType<typeof titleDemo>, compact: boolean
 	install('stream', 1150, 'stream', [28, 18], [16, 23]);
 	install('reports', 1240, 'olap', [33, 13], [22, 22], 3);
 
-	const paths = cablePaths(demo.links, machines, deck);
+	const routing = new Map<string, CableNode>(machines);
+	for (const { name, width, height } of titleBays) {
+		routing.set(name, { ...machines.get(name)!, span: { width: width * tileSize, height: height * tileSize } });
+	}
+	const paths = cablePaths(demo.links, routing, deck);
 	const jackets = cableColors(paths);
 	const routes = Array.from(paths, ([id, pts]) => ({
 		id,
 		pts,
 		jacket: jackets.get(id),
+		yardStart: !!routing.get(id.split('>')[0])?.span,
+		yardEnd: !!routing.get(id.split('>')[1])?.span,
 		length: polylineLength(pts),
 		down: false,
 		mismatch: '',

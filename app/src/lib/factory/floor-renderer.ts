@@ -1,8 +1,9 @@
+import { LinkMotion, paintLead } from './link-motion';
+import { padFilm, padSteps } from './yard-atlas';
 import { lifeUrl, paintLife } from './life';
 import { deckTileSheet, deckRepeatSheet, deckShadowSheet, stampShadow } from './deck-sprites';
 import { handoffSheet, updateHandoff, paintHandoff } from './floor-handoff';
 import { raisedCable, socketRise } from './floor-cable';
-import { cableJacket } from './cable-colors';
 import { motionStep, FloorMotion } from './floor-motion';
 import type { InstancePhase } from './service-art';
 import { podArtUrls, podOpacity, podInset, podSpriteX, podSpriteY, podStackHeight, podUrl } from './pod-art';
@@ -16,7 +17,7 @@ import { pixelLine } from './pixel-line';
 import type { ViewFrame } from './pixel-camera';
 import { TrafficPlayback, dotSize, dotStyles, pixelCount, serviceSlotColor, slotOutline, slotOutlineColor, streakColors, type DotStyle, type PlaybackFrame, type PlaybackRoute, type TrafficPainter } from './traffic-playback';
 import type { TrafficView } from '../game/traffic';
-import { ethernetArt, jackOrigin, jackSprite, drawCable, cableSheet, cableJackFacing, jackFacing, type JackFacing } from './ethernet-jack';
+import { ethernetArt, jackOrigin, jackSprite, cableSheet, cableJackFacing, jackFacing, type JackFacing } from './ethernet-jack';
 
 import { renderCrane } from './lunar-crane';
 import { crateStamp } from './lunar-crates';
@@ -46,6 +47,8 @@ export interface FloorNode extends Point {
 	active?: boolean;
 }
 export interface FloorRoute {
+	yardStart?: boolean;
+	yardEnd?: boolean;
 	jacket?: string;
 	id: string;
 	pts: Point[];
@@ -64,7 +67,7 @@ export interface FloorArt {
 }
 export interface FloorFrame {
 	yard?: {
-		draw(ctx: CanvasRenderingContext2D, elapsedMs: number, still: boolean): void;
+		draw(ctx: CanvasRenderingContext2D, elapsedMs: number, still: boolean, links: LinkMotion): void;
 		signals(ctx: CanvasRenderingContext2D, elapsedMs: number, still: boolean): void;
 	};
 	art?: FloorArt;
@@ -121,7 +124,7 @@ async function loadArt(f: FloorFrame) {
 	// The GPU atlas covers every buildable bay. Smaller canvas boards decode new machines as placed.
 	const sprites = f.bays?.length ? machineSprites : f.art ? [] : f.nodes.map(node => node.sprite);
 	const urls = new Set([...sprites.flatMap(s => [s.motionUrl, s.readUrl]),
-		exhaustSheet, foundationSheet, deckTileSheet, deckShadowSheet, handoffSheet, crateStrip, ...ethernetArt]);
+		exhaustSheet, foundationSheet, padFilm, deckTileSheet, deckShadowSheet, handoffSheet, crateStrip, ...ethernetArt]);
 	if (!f.bays?.length) {
 		for (const s of sprites) if (s.art !== 'client' || !f.deck || f.fibers?.length === 0) urls.add(lifeUrl(s.model));
 		if (f.nodes.some(n => n.cluster)) {
@@ -277,18 +280,24 @@ async function drawCanvasFloor(
 		last = 0,
 		raf = 0;
 	const motion = new FloorMotion();
+	const links = new LinkMotion();
 	const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 	const plates = new Map(
 		[machineRadius, footprintRadius('client')].map((r) => [r, mountingPlate(r)]),
 	);
-	function plate(p: Point, radius: number) {
+	function drawPad(x: number, y: number, stage: number) {
+		if (stage < 0) return;
+		if (stage >= padSteps) ctx.drawImage(footing, 0, 0, 160, 160, x - 80, y - 110, 160, 160);
+		else ctx.drawImage(art.get(padFilm)!, (stage % 4) * 160, Math.floor(stage / 4) * 160, 160, 160, x - 80, y - 110, 160, 160);
+		if (stage >= padSteps - 1) stampShadow(ctx, shadows, x, y, true);
+	}
+	function plate(p: Point, radius: number, stage = padSteps) {
 		// Keep the original single ingress socket and extend the other two
 		// rows of the modem pad off deck, clear of the buildable cells.
 		const edge = radius !== machineRadius;
 		const x = Math.round(p.x) - (edge ? 24 : 0);
 		const y = Math.round(p.y) - (edge ? 14 : 0);
-		ctx.drawImage(footing, 0, 0, 160, 160, x - 80, y - 110, 160, 160);
-		stampShadow(ctx, shadows, x, y, true);
+		drawPad(x, y, stage);
 	}
 	function marker(p: Point, valid: boolean, radius = machineRadius) {
 		ctx.save();
@@ -302,10 +311,12 @@ async function drawCanvasFloor(
 			Math.round(point.y) - jackOrigin.y);
 	}
 	function jacks(f: FloorFrame, front: boolean) {
-		for (const r of f.routes) {
+		for (const { route: r, count, parts } of links.leads.values()) {
+			if (!count) continue;
 			const mounts = raisedCable(r.pts).mounts;
 			if (mounts.length < 2) continue;
-			for (let i = 0; i < 2; i++) {
+			for (let i = 0; i < (count === parts.length ? 2 : 1); i++) {
+				if (i ? r.yardEnd : r.yardStart) continue;
 				const facing = cableJackFacing(mounts, !!i);
 				if (front === (facing === 'right' || facing === 'bottom'))
 					paintJack(mounts[i ? mounts.length - 1 : 0], r === f.highlightCable, facing);
@@ -391,7 +402,7 @@ async function drawCanvasFloor(
 		const still = f.stillTraffic ?? reduced.matches;
 		// A host without its own clock shows its model's latest moment.
 		const playhead = f.clock?.playhead ?? f.traffic?.now ?? 0;
-		if (f === lastFrame && v === oldView && playhead === shownPlayhead && !motion.needsFrame(still, f.paused, f.animatePausedWarnings)) return;
+		if (f === lastFrame && v === oldView && playhead === shownPlayhead && !links.moving && !motion.needsFrame(still, f.paused, f.animatePausedWarnings)) return;
 		lastFrame = f;
 		shownPlayhead = playhead;
 		// Below native zoom, sample the entire floor once at physical resolution.
@@ -454,15 +465,6 @@ async function drawCanvasFloor(
 				if (f.art) f.art.deck(ground, f.deck);
 				else if (f.platforms) for (const platform of f.platforms) drawDeck(ground, platform, v, tiles);
 				else drawDeck(ground, f.deck, v, tiles);
-				// Cache stationary contact with the terrain. Source-atop keeps
-				// the penumbra on the deck even under an overhanging crane.
-				ground.globalCompositeOperation = 'source-atop';
-				for (const n of f.nodes) {
-					if (n.park) continue;
-					const edge = !f.art && !n.fullPad && footprintRadius(n.kind, n.sprite.art) !== machineRadius;
-					stampShadow(ground, shadows, n.x - (edge ? 24 : 0), n.y - (edge ? 14 : 0));
-				}
-				ground.globalCompositeOperation = 'source-over';
 				for (const bay of f.bays ?? []) {
 					const { x, y, width: w, height: h } = bay;
 					const border = [
@@ -480,8 +482,9 @@ async function drawCanvasFloor(
 			oldPlatforms = f.platforms;
 		}
 		oldFibers = f.fibers;
+		const rewired = !f.art && links.update(f.routes, now, elapsedMs, still, f.paused);
 		if (
-			moved ||
+			moved || rewired ||
 			(f.art && relocated) || f.routes.length !== oldRoutes?.length ||
 			f.routes.some((r, i) => {
 				const prior = oldRoutes?.[i];
@@ -495,8 +498,7 @@ async function drawCanvasFloor(
 			leads.imageSmoothingEnabled = false;
 			leads.setTransform(ratio, 0, 0, ratio, -v.left * ratio, -v.top * ratio);
 			if (f.art) f.art.mount(leads, f.nodes, f.routes);
-			else for (const r of f.routes)
-				drawCable(leads, art.get(cableSheet)!, raisedCable(r.pts).mounts, cableJacket(r));
+			else for (const lead of links.leads.values()) paintLead(leads, art.get(cableSheet)!, lead);
 			oldRoutes = f.routes;
 		}
 		oldView = v;
@@ -518,6 +520,15 @@ async function drawCanvasFloor(
 		}
 		ctx.drawImage(terrain, 0, 0);
 		ctx.setTransform(ratio, 0, 0, ratio, -v.left * ratio, -v.top * ratio);
+		if (f.deck) {
+			ctx.globalCompositeOperation = 'source-atop';
+			for (const n of f.nodes) {
+				if (n.park || motion.poses.get(n.id)!.pad < 0) continue;
+				const edge = !f.art && !n.fullPad && footprintRadius(n.kind, n.sprite.art) !== machineRadius;
+				stampShadow(ctx, shadows, n.x - (edge ? 24 : 0), n.y - (edge ? 14 : 0));
+			}
+			ctx.globalCompositeOperation = 'source-over';
+		}
 		ctx.drawImage(wires, v.left, v.top, width / ratio, height / ratio);
 		const scale = f.scale ?? 1;
 		markerDiameter = dotSize(scale);
@@ -525,16 +536,20 @@ async function drawCanvasFloor(
 		integratedArt = f.art;
 		painter.pulse = f.art ? pulse : undefined;
 		if (!still) f.art?.admissions(ctx);
-		playback.paint({ routes: f.routes, nodes: f.nodes, traffic: f.traffic, playhead,
+		playback.paint({ routes: f.art ? f.routes : links.connected, nodes: f.nodes, traffic: f.traffic, playhead,
 			previous: Number.isNaN(drawnPlayhead) || playhead < drawnPlayhead ? f.clock?.previous ?? playhead : drawnPlayhead, scale, still, integrated: !!f.art, pulseDuration: f.art?.pulseDuration }, painter);
 		drawnPlayhead = playhead;
 		if (f.highlightCable) pixelPath(ctx, raisedCable(f.highlightCable.pts).pts, '#ffdc8c', 3);
 		if (f.draft) pixelPath(ctx, raisedCable(f.draft).mounts, f.destination ? '#b8dc9e' : '#ffdc8c', 4, 8);
-		if (!f.art) jacks(f, false);
+		if (!f.art) {
+			jacks(f, false);
+			for (const part of motion.removed) if (part.pad !== undefined)
+				drawPad(part.x + 68, part.z, part.pad);
+		}
 		for (const n of f.nodes) {
 			if (n.park) continue;
 			const radius = f.art || n.fullPad ? machineRadius : footprintRadius(n.kind, n.sprite.art);
-			if (!f.art) plate(n, radius);
+			if (!f.art) plate(n, radius, motion.poses.get(n.id)!.pad);
 			if (n.instancePhase || n.copies?.length) virtualPad(n, n.instancePhase ?? n.copies![0]);
 			if (f.marked?.includes(n.id)) marker(n, n.id === f.destination, radius);
 		}
@@ -546,7 +561,7 @@ async function drawCanvasFloor(
 		if (f.extension) pixelPath(ctx, f.extension, '#b3c49d', 2, 7);
 		motion.paint(now, paintChip);
 		if (!f.art) jacks(f, true);
-		f.yard?.draw(ctx, elapsedMs, still);
+		f.yard?.draw(ctx, elapsedMs, still, links);
 		for (const part of motion.removed) {
 			const wide = crane && part.model === 'client';
 			const image = machineImage(wide ? craneLife : lifeUrl(part.model));

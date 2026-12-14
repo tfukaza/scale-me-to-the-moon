@@ -123,3 +123,26 @@ describe('one-time construction reel', () => {
 		expect(demo.yard.some((hosts) => hosts.some((h) => h.ack))).toBe(true);
 	});
 });
+
+it.each([false, true])('terminates data leads exactly on the rectangular host curbs (compact %s)', compact => {
+	const layout = titleLayout(demo, compact);
+	for (const bay of titleBays) {
+		const center = unproject(layout.scenes[0].find(n => n.id === bay.name)!);
+		const sockets = new Set<string>();
+		for (const r of layout.routes) {
+			const [a,b] = r.id.split('>');
+			if (a !== bay.name && b !== bay.name) continue;
+			const start = a === bay.name;
+			expect(start ? r.yardStart : r.yardEnd).toBe(true);
+			const p = unproject(start ? r.pts[0] : r.pts.at(-1)!);
+			const dx = Math.abs(p.x - center.x) - bay.width * tileSize / 2;
+			const dy = Math.abs(p.y - center.y) - bay.height * tileSize / 2;
+			expect(Math.max(dx, dy), r.id).toBeCloseTo(0);
+			expect(Math.min(dx, dy), r.id).toBeLessThan(-10);
+			const key = p.x + ',' + p.y;
+			expect(sockets.has(key), r.id).toBe(false);
+			sockets.add(key);
+		}
+		expect(sockets.size).toBeGreaterThan(1);
+	}
+});

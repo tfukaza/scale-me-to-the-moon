@@ -1,3 +1,5 @@
+import { padSteps } from './yard-atlas';
+import { LinkMotion, type Lead } from './link-motion';
 import { machineSprites } from './machine-sprites';
 import { lifeUrl, lifeAlpha } from './life';
 import { liftSheet, liftBed, liftHead, liftOffset } from './floor-sprite';
@@ -28,7 +30,7 @@ import { footprintRadius, machineRadius } from './topology';
 import type { InstancePhase } from './service-art';
 import { TrafficPlayback, dotSize, pixelCount, serviceSlotColor, slotOutline, slotOutlineColor, streakColors, type TrafficPainter } from './traffic-playback';
 import { pixelLine } from './pixel-line';
-import { jackOrigin, jackSprite, cableJackFacing, cablePieces, jackFacing, type JackFacing } from './ethernet-jack';
+import { jackOrigin, jackSprite, cableJackFacing, jackFacing, type JackFacing } from './ethernet-jack';
 
 const colors: Record<InstancePhase, number> = {
 	ready: 0x93ead7,
@@ -162,6 +164,10 @@ class Equipment {
 
 	animate(pose: Pose, handoff: ReturnType<typeof updateHandoff>) {
 		const { node, dx, dy, frame, read } = pose;
+		this.contact.visible = this.plate.visible = pose.pad >= 0;
+		this.plate.texture = this.atlas.get(pose.pad >= padSteps || pose.pad < 0 ? 'plate' : 'pad' + pose.pad);
+		this.chassis.visible = pose.pad >= padSteps - 1;
+		if (this.rail) this.rail.visible = node.sprite.model === 'rabbitmq' && pose.life === -1;
 		this.assembly.visible = pose.life !== -2;
 		const building = pose.life !== -1;
 		this.lights.visible = !building;
@@ -253,29 +259,42 @@ class Cable {
 		this.ink = new MeshSimple({ texture: atlas.wire(cableJacket(route)) });
 		this.ink.autoUpdate = false;
 	}
-	update(r: FloorRoute) {
+	private count = -1;
+	private indices = new Uint32Array();
+	update({ route: r, count, parts }: Lead) {
 		const old = this.previous;
 		this.previous = r;
 		if (!old || old.jacket !== r.jacket || old.down !== r.down || old.mismatch !== r.mismatch)
 			this.ink.texture = this.atlas.wire(cableJacket(r));
-		if (old && samePath(old.pts, r.pts)) return;
+		if (old && samePath(old.pts, r.pts)) {
+			this.show(count);
+			return;
+		}
 		// One unscaled quad per modeled sleeve or elbow. Reuse it for
 		// every frame until a socket moves or the route changes.
 		const vertices: number[] = [], uv: number[] = [], indices: number[] = [];
 		const { width, height } = this.ink.texture;
-		cablePieces(raisedCable(r.pts).mounts, (sx, sy, w, h, x, y) => {
+		for (const { sx, sy, w, h, x, y } of parts) {
 			const i = vertices.length / 2;
 			const u = sx / width, v = sy / height;
 			const right = (sx + w) / width, bottom = (sy + h) / height;
 			vertices.push(x, y, x + w, y, x + w, y + h, x, y + h);
 			uv.push(u, v, right, v, right, bottom, u, bottom);
 			indices.push(i, i + 1, i + 2, i, i + 2, i + 3);
-		});
+		}
 		this.ink.visible = indices.length > 0;
 		if (!this.ink.visible) return;
 		this.ink.geometry.positions = new Float32Array(vertices);
 		this.ink.geometry.uvs = new Float32Array(uv);
-		this.ink.geometry.indices = new Uint32Array(indices);
+		this.indices = new Uint32Array(indices);
+		this.count = -1;
+		this.show(count);
+	}
+	private show(count: number) {
+		if (count === this.count) return;
+		this.count = count;
+		this.ink.visible = count > 0;
+		if (count) this.ink.geometry.indices = this.indices.subarray(0, count * 6);
 	}
 	destroy() {
 		this.ink.geometry.destroy();
@@ -382,6 +401,8 @@ export async function drawGpuFloor(
 		raf = 0,
 		stopped = false;
 	const motion = new FloorMotion();
+	const links = new LinkMotion();
+	const oldPads: Sprite[] = [];
 	const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 	function clearTerrain() {
 		for (const child of ground.removeChildren()) {
@@ -470,20 +491,19 @@ export async function drawGpuFloor(
 				equipment.delete(id);
 			}
 	}
-	function syncCables(f: FloorFrame) {
-		const ids = new Set<string>();
-		for (const r of f.routes) {
+	function syncCables() {
+		for (const lead of links.leads.values()) {
+			const r = lead.route;
 			let cable = cables.get(r.id);
 			if (!cable) {
 				cable = new Cable(atlas, r);
 				cables.set(r.id, cable);
 				leads.addChild(cable.ink);
 			}
-			cable.update(r);
-			ids.add(r.id);
+			cable.update(lead);
 		}
 		for (const [id, c] of cables)
-			if (!ids.has(id)) {
+			if (!links.leads.has(id)) {
 				c.destroy();
 				cables.delete(id);
 			}
@@ -500,11 +520,12 @@ export async function drawGpuFloor(
 	}
 	function syncJacks(f: FloorFrame) {
 		jackCount = 0;
-		for (const r of f.routes) {
+		for (const { route: r, parts, count } of links.leads.values()) {
+			if (!count) continue;
 			const { mounts } = raisedCable(r.pts);
 			if (mounts.length < 2) continue;
 			paintJack(mounts[0], r === f.highlightCable, cableJackFacing(mounts, false));
-			paintJack(mounts[mounts.length - 1], r === f.highlightCable, cableJackFacing(mounts, true));
+			if (count === parts.length) paintJack(mounts[mounts.length - 1], r === f.highlightCable, cableJackFacing(mounts, true));
 		}
 		if (f.rim) {
 			const { side, socket } = f.rim;
@@ -581,7 +602,7 @@ export async function drawGpuFloor(
 		const still = f.stillTraffic ?? reduced.matches;
 		// A host without its own clock shows its model's latest moment.
 		const playhead = f.clock?.playhead ?? f.traffic?.now ?? 0;
-		if (previous === f && playhead === shownPlayhead && !motion.needsFrame(still, f.paused, f.animatePausedWarnings)) return;
+		if (previous === f && playhead === shownPlayhead && !links.moving && !motion.needsFrame(still, f.paused, f.animatePausedWarnings)) return;
 		shownPlayhead = playhead;
 		// Render at native resolution above 1:1. At overview zoom rasterize
 		// the complete scene directly to the device grid in one pass.
@@ -596,9 +617,10 @@ export async function drawGpuFloor(
 		if (previous?.fibers !== f.fibers) syncFibers(f);
 		for (const t of tails) t.height = Math.max(1, v.top + v.height - t.y);
 		if (previous?.nodes !== f.nodes) syncMachines(f);
-		if (previous?.routes !== f.routes) syncCables(f);
+		const rewired = links.update(f.routes, now, elapsedMs, still, f.paused);
+		if (rewired) syncCables();
 		if (
-			!previous ||
+			rewired || !previous ||
 			previous.routes !== f.routes ||
 			previous.highlightCable !== f.highlightCable ||
 			previous.rim !== f.rim
@@ -621,8 +643,15 @@ export async function drawGpuFloor(
 		motion.update(f.nodes, now, elapsedMs, still, f.paused && f.animatePausedWarnings ? now : elapsedMs, f.paused);
 		// The live Equipment has already been removed. Its final pixels remain
 		// depth-sorted with the surviving machines until the collapse finishes.
+		let oldCount = 0;
 		for (let i = 0; i < motion.removed.length; i++) {
-			const { x, y, z, model, life } = motion.removed[i];
+			const { x, y, z, model, life, pad } = motion.removed[i];
+			if (pad !== undefined) {
+				const base = oldPads[oldCount++] ??= pads.addChild(new Sprite());
+				base.texture = atlas.get(pad >= padSteps ? 'plate' : 'pad' + pad);
+				base.position.set(x - 12, z - 110);
+				base.visible = true;
+			}
 			const sprite = debris[i] ??= props.addChild(new Sprite());
 			sprite.texture = atlas.animation(lifeUrl(model), life);
 			sprite.alpha = lifeAlpha(life);
@@ -630,6 +659,7 @@ export async function drawGpuFloor(
 			sprite.zIndex = z + 0.01;
 			sprite.visible = true;
 		}
+		for (let i = oldCount; i < oldPads.length && oldPads[i].visible; i++) oldPads[i].visible = false;
 		for (let i = motion.removed.length; i < debris.length && debris[i].visible; i++) debris[i].visible = false;
 		chips.clear();
 		motion.paint(now, paintChip);
@@ -638,7 +668,7 @@ export async function drawGpuFloor(
 		streakWidth = Math.max(2, Math.round(3 / Math.min(1, scale)));
 		streaks.clear();
 		counts.clear();
-		playback.paint({ routes: f.routes, nodes: f.nodes, traffic: f.traffic, playhead,
+		playback.paint({ routes: links.connected, nodes: f.nodes, traffic: f.traffic, playhead,
 			previous: Number.isNaN(drawnPlayhead) || playhead < drawnPlayhead ? f.clock?.previous ?? playhead : drawnPlayhead, scale, still, slots: f.slots }, painter);
 		drawnPlayhead = playhead;
 		for (const [id, pose] of motion.poses) {

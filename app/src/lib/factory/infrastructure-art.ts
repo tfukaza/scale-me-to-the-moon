@@ -1,7 +1,14 @@
+import { interpolatePolyline } from '../game/polyline';
+import { LinkMotion, paintLead } from './link-motion';
+import { YardLeads } from './yard-leads';
+import { curbSockets, slab } from './yard-slab';
+import { mastY, yardX, yardY } from './yard-atlas';
+import { cableSheet } from './ethernet-jack';
+import { raisedCable } from './floor-cable';
 import { RadioLayer } from './radio-layer';
 import poses from './receiver.json';
 import { lifeUrl, paintLife } from './life';
-import { paintSheet, paintRows, paintCell, glyphs, glyphY, hatch } from './yard-paint';
+import { concreteSheet, curbRise, paintSheet, paintRows, paintCell, glyphs, glyphY, hatch } from './yard-paint';
 import { deckVariant, stampDeckTile } from './deck-sprites';
 import {
 	area,
@@ -27,9 +34,11 @@ export function tile(p: Cell) {
 }
 export function beacon(h: HostPlan) {
 	const p = screen(h.x + 0.5, h.y + h.height - 0.5);
-	return { x: p.x - 16, y: p.y - 10 };
+	return { x: p.x - 16, y: p.y - 10 - curbRise };
 }
 const urls = {
+	concrete: concreteSheet,
+	cable: cableSheet,
 	paint: paintSheet,
 	receiver: '/machines/receiver.png',
 	deck: '/machines/deck-tiles.png',
@@ -41,7 +50,7 @@ export async function loadSprites(menu = false) {
 	const images = {} as Sprites;
 	await Promise.all(
 		(Object.keys(urls) as Keys[]).map(async (k) => {
-			if (menu && k === 'deck') return;
+			if (menu && (k === 'deck' || k === 'cable')) return;
 			const img = new Image();
 			img.src = urls[k];
 			await img.decode();
@@ -117,7 +126,9 @@ export function mount(h: HostPlan, pod: NodeView['pods'][number]) {
 		x += cell.x;
 		y += cell.y;
 	}
-	return screen(x / pod.units + 0.5, y / pod.units + 0.5);
+	const p = screen(x / pod.units + 0.5, y / pod.units + 0.5);
+	p.y -= curbRise;
+	return p;
 }
 export function machine(ctx: Ctx, art: Sprites, row: number, p: Cell, size = 72, pose = 0, life = -1) {
 	const x = p.x - size / 2,
@@ -127,8 +138,8 @@ export function machine(ctx: Ctx, art: Sprites, row: number, p: Cell, size = 72,
 	else
 		ctx.drawImage(
 			art.yard,
-			pose * 180 + (size === 72 ? 108 : size === 48 ? 60 : size === 36 ? 24 : 0) * (row < 4 ? 1 : 0),
-			row * 72,
+			yardX(row, size, pose),
+			yardY(row, pose),
 			size,
 			size,
 			x,
@@ -140,7 +151,7 @@ export function machine(ctx: Ctx, art: Sprites, row: number, p: Cell, size = 72,
 const images = { nodejs: 0, ffmpeg: 1, postgresql: 2, otel: 3 };
 export function mast(ctx: Ctx, art: Sprites, p: Cell, now: number, still = false, progress = 1) {
 	const stage = Math.min(5, Math.floor(progress * 6));
-	ctx.drawImage(art.yard, stage * 64, 576, 64, 64, p.x - 32, p.y - 48, 64, 64);
+	ctx.drawImage(art.yard, stage * 64, mastY, 64, 64, p.x - 32, p.y - 48, 64, 64);
 	if (stage === 5) {
 		ctx.fillStyle = still || now % 1200 < 920 ? '#ffc773' : '#fffce3';
 		ctx.fillRect(p.x - 1, p.y - 36, 3, 3);
@@ -174,6 +185,7 @@ export function receiver(
 	selected = false,
 	connected = !!target,
 	mastRise = 36,
+	extent = 1,
 ) {
 	const q = target ? bearing(p, target, mastRise) : { yaw: 0, elevation: 90 };
 	const yaw = (Math.round(q.yaw * progress) + 360) % 360;
@@ -189,6 +201,7 @@ export function receiver(
 			selected,
 			still ? Infinity : pulseAge / 650,
 			ack,
+			extent,
 		);
 	}
 	ctx.drawImage(art.receiver, sx, sy, w, h, p.x + ox, p.y + oy, w, h);
@@ -290,7 +303,12 @@ function platform(ctx: Ctx, sheet: CanvasImageSource, h: HostPlan, n: NodeView, 
 }
 // Cache the painted boundaries and stencils between changes to allocations.
 const surfaces = new WeakMap<HostPlan, { layer: HTMLCanvasElement; selected: string; pods: NodeView['pods'] }>();
-function stampPlatform(ctx: Ctx, sheet: CanvasImageSource, h: HostPlan, n: NodeView, selected: string) {
+function stampPlatform(ctx: Ctx, art: Sprites, h: HostPlan, n: NodeView, selected: string, progress: number) {
+	if (progress < 1) {
+		const p = screen(h.x, h.y);
+		slab(ctx, art.concrete, h, p.x, p.y, progress);
+		return;
+	}
 	const key = selected === h.id || n.pods.some((p) => p.group === selected) ? selected : '';
 	let cached = surfaces.get(h);
 	const { x, y } = screen(h.x, h.y),
@@ -318,7 +336,11 @@ function stampPlatform(ctx: Ctx, sheet: CanvasImageSource, h: HostPlan, n: NodeV
 	) {
 		const brush = layer.getContext('2d')!;
 		brush.clearRect(left, top, layer.width, layer.height);
-		platform(brush, sheet, h, n, key);
+		slab(brush, art.concrete, h, x, y);
+		brush.save();
+		brush.translate(0, -curbRise);
+		platform(brush, art.paint, h, n, key);
+		brush.restore();
 		cached.selected = key;
 		cached.pods = n.pods;
 	}
@@ -334,6 +356,7 @@ interface Fixture {
 	edit: boolean;
 	seen: number;
 	pod?: number;
+	stroke?: number;
 }
 interface Exit extends Fixture {
 	removed: number;
@@ -342,10 +365,12 @@ interface Exit extends Fixture {
 // boot times and identities come from InfrastructureFrame.
 export class YardMotion {
 	readonly radio = new RadioLayer();
+	readonly links = new LinkMotion();
+	private readonly paths = new YardLeads();
 	hosts: HostPlan[] = [];
 	private readonly fixtures = new Map<string, Fixture>();
 	readonly exits: Exit[] = [];
-	private joins = new Map<string, { joined: boolean; start: number; seen: number }>();
+	private joins = new Map<string, { joined: boolean; start: number; seen: number; laid: number }>();
 	private previous?: InfrastructureFrame;
 	private layout?: Infrastructure;
 	private serial = 0;
@@ -354,7 +379,7 @@ export class YardMotion {
 	private now = 0;
 	private edit = false;
 	private fresh = true;
-	private track(key: string, row: number, size: number, p: Cell, pod?: NodeView['pods'][number]) {
+	private track(key: string, row: number, size: number, p: Cell, pod?: NodeView['pods'][number], delay = 0) {
 		const old = this.fixtures.get(key);
 		const changed = !old || old.row !== row || (!this.edit && pod && old.pod !== pod.id);
 		if (changed && old) this.release(old);
@@ -363,7 +388,7 @@ export class YardMotion {
 				row,
 				size,
 				p,
-				start: this.fresh ? -Infinity : this.edit ? this.time : (pod?.createdAt ?? this.now),
+				start: this.fresh ? -Infinity : this.edit ? this.time + delay : (pod?.createdAt ?? this.now),
 				edit: this.edit,
 				seen: this.serial,
 				pod: pod?.id,
@@ -405,6 +430,7 @@ export class YardMotion {
 				this.joins.clear();
 				this.ids.clear();
 			}
+			this.links.update(this.paths.read(this.hosts, r, frame, screen(0, 0)), time, now, this.fresh, this.edit);
 			if (this.edit && this.previous?.now) this.exits.length = 0;
 			this.serial++;
 			if (r.control) this.track('mast', 4, 72, screen(r.control.x + 1.5, r.control.y + 1.5));
@@ -418,6 +444,7 @@ export class YardMotion {
 					if (!old || old.joined !== joined)
 						this.joins.set(h.id, {
 							joined,
+							laid: old?.laid ?? (this.fresh ? -Infinity : time),
 							start: this.fresh || (!old && !joined) ? -Infinity : time,
 							seen: this.serial,
 						});
@@ -435,9 +462,10 @@ export class YardMotion {
 						: (this.ids.get(pod.id) ?? n.id + '/' + pod.group + '/#' + pod.id);
 					const p = h ? mount(h, pod) : managedSlot(i);
 					const size = !h ? 24 : pod.units < 3 ? 36 : pod.units < 7 ? 48 : 72;
-					this.track(key, images[pod.image], size, p, pod);
+					const delay = h && this.slabProgress(h.id) < 1 ? 280 : 0;
+					this.track(key, images[pod.image], size, p, pod, delay);
 					this.nextIds.set(pod.id, key);
-					if (pod.sidecar) this.track(key + '+', 3, 24, { x: p.x + 10, y: p.y + 3 });
+					if (pod.sidecar) this.track(key + '+', 3, 24, { x: p.x + 10, y: p.y + 3 }, undefined, delay);
 				}
 			}
 			for (const [id, f] of this.fixtures)
@@ -453,7 +481,24 @@ export class YardMotion {
 			this.site = r.id;
 			this.layout = plan;
 			this.previous = frame;
+		} else if (this.links.moving) {
+			this.links.update(this.paths.read(this.hosts, r, frame, screen(0, 0)), time, now, false, this.edit);
 		}
+	}
+	slabProgress(id: string) {
+		return Math.min(1, (this.time - (this.joins.get(id)?.laid ?? -Infinity)) / 280);
+	}
+	pose(pod: NodeView['pods'][number], still: boolean) {
+		const f = this.fixtures.get(this.ids.get(pod.id) ?? '');
+		const failed = pod.phase === 'failed';
+		if (!f || still) return failed ? 12 : pod.busy ? 9 : 0;
+		const lift = pod.image === 'nodejs' && !failed;
+		const period = lift ? 960 : 510;
+		if (f.stroke !== undefined && (this.now < f.stroke || this.now - f.stroke >= period)) f.stroke = undefined;
+		if ((pod.busy || failed) && f.stroke === undefined) f.stroke = this.now;
+		if (f.stroke === undefined) return Math.floor((this.now + pod.id * 67) / 390) % 6;
+		const t = this.now - f.stroke;
+		return lift ? 18 + Math.floor(t / 40) : (failed ? 12 : 6) + Math.floor(t / 85);
 	}
 	position(id: number) {
 		return this.fixtures.get(this.ids.get(id) ?? '')?.p;
@@ -506,7 +551,7 @@ export function drawRegion(
 	now = frame.now,
 ) {
 	motion.update(plan, r, frame, still, time, now);
-	motion.radio.begin();
+	motion.radio.begin(still ? undefined : now);
 	ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
 	ctx.imageSmoothingEnabled = false;
 	for (let x = 0; x < deck.width; x++)
@@ -526,12 +571,26 @@ export function drawRegion(
 	const jack = screen(1, 4.5),
 		control = r.control && screen(r.control.x + 1.5, r.control.y + 1.5);
 	line(ctx, { x: 0, y: jack.y - 58 }, jack, region?.fiber ? mint : coral);
-	const pulse = still ? 0 : Math.floor(frame.now / 15) % 100;
+	const pulse = (now % 1500) / 1500;
 	const hosts = motion.hosts;
 	const roof = control && { x: control.x, y: control.y - 36 };
 	const feed = roof && { x: roof.x, y: roof.y - 35 };
+	for (const lead of motion.links.leads.values()) {
+		paintLead(ctx, art.cable, lead);
+		if (still || !now || lead.closing || lead.count !== lead.parts.length) continue;
+		const queue = lead.route.id.startsWith('queue>');
+		if (queue && !frame.nodes.find((n) => n.id === lead.route.id.slice(6))?.dispatched) continue;
+		const p = interpolatePolyline(raisedCable(lead.route.pts).pts, pulse);
+		ctx.fillStyle = queue ? amber : mint;
+		ctx.fillRect(Math.round(p.x) - 2, Math.round(p.y) - 2, 5, 5);
+	}
+	for (const h of hosts) {
+		const n = frame.nodes.find((n) => n.id === h.id);
+		if (n) stampPlatform(ctx, art, h, n, selected, motion.slabProgress(h.id));
+	}
+	curbSockets(ctx, art.yard, motion.links);
 	motion.paintExits(ctx, art);
-	const queue = { x: 470, y: 68 };
+	const queue = screen(5.5, -3);
 	if (region?.waiting !== undefined) {
 		machine(ctx, art, 5, queue);
 		for (let i = 0; i < Math.min(region.waiting, 10); i++)
@@ -541,39 +600,13 @@ export function drawRegion(
 		const n = frame.nodes.find((n) => n.id === h.id);
 		if (!n) continue;
 
-		if (region?.waiting !== undefined && n.pods.some((p) => p.image === 'ffmpeg')) {
-			const dest = screen(h.x + h.width / 2, h.y + h.height / 2);
-			line(ctx, queue, dest, '#788899');
-			if (n.dispatched) {
-				ctx.fillStyle = amber;
-				ctx.fillRect(
-					queue.x + Math.round(((dest.x - queue.x) * pulse) / 100),
-					queue.y + Math.round(((dest.y - queue.y) * pulse) / 100),
-					5,
-					5,
-				);
-			}
-		}
-		if (n.ingress && region?.fiber) {
-			const dest = screen(h.x + h.width / 2, h.y + h.height / 2);
-			line(ctx, jack, dest, '#364457');
-			if (frame.now) {
-				ctx.fillStyle = mint;
-				ctx.fillRect(
-					jack.x + Math.round(((dest.x - jack.x) * pulse) / 100) - 2,
-					jack.y + Math.round(((dest.y - jack.y) * pulse) / 100) - 2,
-					5,
-					5,
-				);
-			}
-		}
-		stampPlatform(ctx, art.paint, h, n, selected);
+		if (motion.slabProgress(h.id) < 1) continue;
 		for (const pod of n.pods) {
 			const p = motion.position(pod.id) ?? mount(h, pod);
-			const pose = pod.phase === 'failed' ? 3 : pod.busy && !still ? 1 + (Math.floor(frame.now / 190) % 2) : 0;
+			const pose = motion.pose(pod, still);
 			const size = pod.units < 3 ? 36 : pod.units < 7 ? 48 : 72;
 			machine(ctx, art, images[pod.image], p, size, pose, motion.frame(pod.id));
-			if (pod.sidecar) machine(ctx, art, 3, { x: p.x + 10, y: p.y + 3 }, 24, 0, motion.frame(pod.id, true));
+			if (pod.sidecar) machine(ctx, art, 3, { x: p.x + 10, y: p.y + 3 }, 24, pose >= 18 ? 6 + Math.floor((pose - 18) / 4) : pose, motion.frame(pod.id, true));
 			if (pod.image === 'postgresql' && frame.groups.some((g) => g.id === pod.group && g.volume)) {
 				ctx.fillStyle = '#a4c8d5';
 				ctx.fillRect(p.x + 6, p.y - 7, 8, 9);
@@ -595,6 +628,7 @@ export function drawRegion(
 	for (const h of hosts) {
 		const n = frame.nodes.find((n) => n.id === h.id);
 		if (!n) continue;
+		if (motion.slabProgress(h.id) < 1) continue;
 		const a = beacon(h),
 			joined = !!roof && h.joined;
 		const progress = motion.join(h.id);
@@ -610,7 +644,9 @@ export function drawRegion(
 			n.acknowledgedAt > n.signalAt,
 			n.phase === 'offline' || n.phase === 'unavailable',
 			selected === 'control' || selected === h.id,
-			joined && motion.progress('mast') === 1,
+			(joined || progress > 0) && motion.progress('mast') === 1,
+			36 + curbRise,
+			Math.ceil(progress * 14) / 14,
 		);
 	}
 	if (r.managed) {
@@ -626,7 +662,7 @@ export function drawRegion(
 		machine(ctx, art, 7, site, 72, 0, motion.frame('pool'));
 		if (pool)
 			for (let i = 0; i < Math.min(6, pool.pods.length); i++)
-				machine(ctx, art, images[pool.pods[i].image], managedSlot(i), 24, 0, motion.frame(pool.pods[i].id));
+				machine(ctx, art, images[pool.pods[i].image], managedSlot(i), 24, motion.pose(pool.pods[i], still), motion.frame(pool.pods[i].id));
 	}
 	if (draft) pad(ctx, draft, free(plan, r.id, draft, except) ? mint : coral);
 	if (wire) line(ctx, wire.from, wire.to, amber, true);

@@ -159,3 +159,27 @@ export function umbilical(scale) {
 		}
 	}, 160, 260, 160, 84, scale).data;
 }
+
+// A squat cast pedestal straddles the four-pixel concrete curb. The jacket
+// meets the same optical datum as a tall foundation, eight pixels above grade.
+export function curbSocket(face) {
+	return releaseFrame((m) => {
+		const alongX = face === 'right' || face === 'left';
+		const sign = face === 'left' || face === 'top' ? -1 : 1;
+		function block(t, u, h, w, d, height, color) {
+			m.box(alongX ? sign * t : u, alongX ? u : sign * t, h,
+				alongX ? d : w, alongX ? w : d, height, color);
+		}
+		block(-4, 0, -6, 23, 16, 2, dark);
+		block(-5, 0, -4, 21, 13, 9, iron);
+		block(-5, 0, 5, 22, 14, 1.5, nickel);
+		block(-5, 0, 6.5, 17, 10, 1.5, 0x455664);
+		for (const u of [-8, 8]) {
+			block(-5, u, -4, 2, 15, 10, 0x946039);
+			block(-5, u, 6, 2, 13, 1.5, 0xe8ad53);
+		}
+		for (const u of [-4, 0, 4]) block(-5, u, 8, 1.6, 6, 0.6, dark);
+		block(-9, 0, 8, 8, 1.6, 0.8, lamp(0x8ae0d5));
+		fitting(m, face, false);
+	}, 48, 40, 24.5, 20.5, 8).data;
+}

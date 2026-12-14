@@ -92,3 +92,37 @@ it('restarts only one workload and retires a deleted instance by its stable ID',
 	expect(motion.frame(next)).toBe(0);
 	expect(motion.exits).toHaveLength(1);
 });
+
+it('lays a new slab once and leaves it in place on receiver edits', () => {
+	const motion = new YardMotion();
+	function draw(plan: Infrastructure, time: number) {
+		const frame = new InfrastructureRun(plan, { duration: 10 }).snapshot();
+		motion.update(plan, plan.regions[0], frame, false, time, 0);
+		return motion.slabProgress('H1');
+	}
+	const plan = yard();
+	draw({ ...plan, hosts: [] }, 0);
+	expect(draw(plan, 10)).toBe(0);
+	expect(draw(plan, 150)).toBeCloseTo(0.5);
+	expect(draw(plan, 310)).toBe(1);
+	const change = structuredClone(plan);
+	change.hosts[0].joined = !change.hosts[0].joined;
+	expect(draw(change, 320)).toBe(1);
+});
+
+it('plays the full lift and ordinary work cycles on a host even for a short burst', () => {
+	for (const image of ['nodejs', 'ffmpeg', 'postgresql', 'otel'] as const) {
+		const plan = yard();
+		plan.workloads[0].image = image;
+		const motion = new YardMotion();
+		const frame = new InfrastructureRun(plan, { duration: 10 }).snapshot();
+		const pod = frame.nodes[0].pods[0];
+		const lift = image === 'nodejs';
+		for (let i = 0; i < (lift ? 24 : 6); i++) {
+			const t = i * (lift ? 40 : 85);
+			motion.update(plan, plan.regions[0], frame, false, t, t);
+			expect(motion.pose({ ...pod, busy: i === 0 }, false)).toBe((lift ? 18 : 6) + i);
+		}
+		expect(motion.pose({ ...pod, busy: true }, true)).toBe(9);
+	}
+});

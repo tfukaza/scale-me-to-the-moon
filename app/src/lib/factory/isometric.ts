@@ -96,31 +96,41 @@ function cableSide(a: Point, b: Point) {
 
 // The socket is flush with the vertical wall. Its height is applied only
 // after projection so the routing and drop tests stay in board coordinates.
-export function socketRadius(node: Machine) {
+export type CableNode = Pick<Machine, 'id' | 'kind' | 'art' | 'x' | 'y'> & {
+	/** Rectangular yards are measured in board units, independently on each axis. */
+	span?: { width: number; height: number };
+};
+export function socketRadius(node: CableNode, side: RimPort['side'] = 'right') {
+	if (node.span) return (side === 'left' || side === 'right' ? node.span.width : node.span.height) / 2;
 	return footprintRadius(node.kind, node.art);
 }
 
-export function footprintOf(node: Machine): Footprint {
-	const radius = footprintRadius(node.kind, node.art);
-	return { left: node.x - radius, right: node.x + radius, top: node.y - radius, bottom: node.y + radius };
+export function footprintOf(node: CableNode): Footprint {
+	const x = socketRadius(node), y = socketRadius(node, 'bottom');
+	return { left: node.x - x, right: node.x + x, top: node.y - y, bottom: node.y + y };
 }
 
-/** Where a cable clears its own machine before it may turn. */
-function exitPoint(node: Machine, port: RimPort) {
-	return rimPoint(node, footprintRadius(node.kind, node.art) + cableClearance, port);
+function exitPoint(node: CableNode, port: RimPort, extra = cableClearance) {
+	const radius = socketRadius(node, port.side) + extra;
+	// An offset on the long wall can be larger than the depth of the pad.
+	if (!node.span) return rimPoint(node, radius, port);
+	const { side, offset } = port;
+	return side === 'left' || side === 'right'
+		? { x: node.x + (side === 'left' ? -radius : radius), y: node.y + offset }
+		: { x: node.x + offset, y: node.y + (side === 'top' ? -radius : radius) };
 }
 
 // The compact fiber head has one jack, facing the deck.
-const singleJack = (node: Machine) => footprintRadius(node.kind, node.art) < machineRadius;
+const singleJack = (node: CableNode) => footprintRadius(node.kind, node.art) < machineRadius;
 const opposite = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' } as const;
 
-export function cablePorts(links: Board['links'], nodes: ReadonlyMap<string, Machine>, deck?: ReturnType<typeof deckBounds>) {
+export function cablePorts(links: Board['links'], nodes: ReadonlyMap<string, CableNode>, deck?: ReturnType<typeof deckBounds>) {
 	type End = { key: string; along: number; requested?: RimPort };
-	const groups = new Map<string, { node: Machine; radius: number; faces: Map<RimPort['side'], End[]> }>();
+	const groups = new Map<string, { node: CableNode; radius: number; faces: Map<RimPort['side'], End[]> }>();
 	const footprints = Array.from(nodes.values(), node => ({ node, box: footprintOf(node) }));
 	// A face is walled when a cable leaving it would run straight into a neighbor or off the deck.
 	const walls = new Map<string, boolean>();
-	function walled(node: Machine, side: RimPort['side']) {
+	function walled(node: CableNode, side: RimPort['side']) {
 		const key = node.id + ':' + side;
 		let wall = walls.get(key);
 		if (wall === undefined) {
@@ -131,7 +141,7 @@ export function cablePorts(links: Board['links'], nodes: ReadonlyMap<string, Mac
 		}
 		return wall;
 	}
-	function facing(node: Machine, peer: Point): RimPort['side'] {
+	function facing(node: CableNode, peer: Point): RimPort['side'] {
 		const dx = peer.x - node.x, dy = peer.y - node.y;
 		const across: RimPort['side'] = dx >= 0 ? 'right' : 'left', along: RimPort['side'] = dy >= 0 ? 'bottom' : 'top';
 		const first = Math.abs(dx) >= Math.abs(dy) ? across : along, second = first === across ? along : across;
@@ -157,16 +167,18 @@ export function cablePorts(links: Board['links'], nodes: ReadonlyMap<string, Mac
 	const ports = new Map<string, RimPort>();
 	for (const { node, radius, faces } of groups.values()) {
 		// Leave the end columns free for the upright corner ties.
-		const limit = radius === machineRadius ? 35 : radius - 5;
-		const capacity = Math.floor(2 * limit / cableSpacing) + 1;
+		const reachOf = (side: RimPort['side']) => node.span
+			? Math.max(0, socketRadius(node, side === 'left' || side === 'right' ? 'bottom' : 'right') - 13)
+			: radius === machineRadius ? 35 : radius - 5;
+		const capacity = (side: RimPort['side']) => Math.floor(2 * reachOf(side) / (node.span ? 30 : cableSpacing)) + 1;
 		for (const side of rimSides) {
 			const ends = faces.get(side);
 			if (!ends) continue;
 			ends.sort((a,b) => a.along - b.along || a.key.localeCompare(b.key));
-			while (ends.length > capacity) {
+			while (ends.length > capacity(side)) {
 				const index = ends.map(end => !end.requested).lastIndexOf(true);
 				if (index < 0) break;
-				const dest = rimSides.find(other => other !== side && (faces.get(other)?.length ?? 0) < capacity &&
+				const dest = rimSides.find(other => other !== side && (faces.get(other)?.length ?? 0) < capacity(other) &&
 					Math.abs(rimSides.indexOf(other) - rimSides.indexOf(side)) !== 2 && !walled(node, other));
 				if (!dest) break;
 				const next = faces.get(dest) ?? [];
@@ -176,14 +188,15 @@ export function cablePorts(links: Board['links'], nodes: ReadonlyMap<string, Mac
 		}
 		for (const [side, ends] of faces) {
 			ends.sort((a,b) => Number(!!b.requested) - Number(!!a.requested) || a.along - b.along || a.key.localeCompare(b.key));
-			const spacing = Math.min(26, 2 * limit / Math.max(1, ends.length - 1));
+			const reach = reachOf(side);
+			const spacing = Math.min(node.span ? 36 : 26, 2 * reach / Math.max(1, ends.length - 1));
 			const used: number[] = [];
 			for (const [i, end] of ends.entries()) {
 				const ideal = end.requested?.offset ?? (i - (ends.length - 1) / 2) * spacing;
-				let offset = Math.max(-limit, Math.min(limit, ideal));
+				let offset = Math.max(-reach, Math.min(reach, ideal));
 				if (used.some(v => Math.abs(v - offset) < Math.min(10, spacing))) {
 					let score = -Infinity;
-					for (let t = -limit; t <= limit; t++) {
+					for (let t = -reach; t <= reach; t++) {
 						const gap = Math.min(...used.map(v => Math.abs(t - v)));
 						const rank = Math.min(gap, spacing, 10) * 1000 - Math.abs(t - ideal);
 						if (rank > score) { score = rank; offset = t; }
@@ -200,7 +213,7 @@ export function cablePorts(links: Board['links'], nodes: ReadonlyMap<string, Mac
 type CableSegment = { lane: number; start: number; end: number; id: string };
 type Tracks = Map<number, CableSegment[]>;
 
-export function cablePaths(links: Board['links'], nodes: ReadonlyMap<string, Machine>, deck: ReturnType<typeof deckBounds>) {
+export function cablePaths(links: Board['links'], nodes: ReadonlyMap<string, CableNode>, deck: ReturnType<typeof deckBounds>) {
 	const ports = cablePorts(links, nodes, deck);
 	const footprints = new Map(Array.from(nodes.values(), node => [node.id, footprintOf(node)] as const));
 	const boxes = [...footprints.values()];
@@ -236,10 +249,10 @@ export function cablePaths(links: Board['links'], nodes: ReadonlyMap<string, Mac
 		const sign = cableSide(a, b);
 		const source = ports.get(id + ':out')!;
 		const destination = ports.get(id + ':in')!;
-		const start = rimPoint(a, socketRadius(a), source);
-		const end = rimPoint(b, socketRadius(b), destination);
-		checkSegment(start, rimPoint(a, socketRadius(a) + leadLength, source), id, true);
-		checkSegment(end, rimPoint(b, socketRadius(b) + leadLength, destination), id, true);
+		const start = exitPoint(a, source, 0);
+		const end = exitPoint(b, destination, 0);
+		checkSegment(start, exitPoint(a, source, leadLength), id, true);
+		checkSegment(end, exitPoint(b, destination, leadLength), id, true);
 		return [{ a, b, start, end, sign, id, source, destination }];
 	});
 

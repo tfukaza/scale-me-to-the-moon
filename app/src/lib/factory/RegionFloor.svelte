@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { curbRise } from './yard-paint';
 	import { alignedSpan } from './pixel-density';
 	import {
 		beacon,
@@ -62,6 +63,7 @@
 	function corner(h: HostPlan) {
 		const p = screen(h.x + h.width, h.y + h.height);
 
+		p.y -= curbRise;
 		return p;
 	}
 	let canvas: HTMLCanvasElement, signals: HTMLCanvasElement;
@@ -82,7 +84,7 @@
 		if (!start || !cursor || source) return;
 		if (resizing) {
 			const h = resizing;
-			const end = tile({ x: cursor.x, y: cursor.y + 14 });
+			const end = tile({ x: cursor.x, y: cursor.y + 14 + curbRise });
 			return { x: h.x, y: h.y, width: Math.max(1, end.x - h.x), height: Math.max(1, end.y - h.y) };
 		}
 		if (!tool) return;
@@ -252,7 +254,7 @@
 						const m = mount(h, pod);
 						if (close({ x: m.x, y: m.y - 5 }, p, pod.units >= 7 ? 19 : 11)) target = pod.group;
 					}
-				if (!target && (close(beacon(h), p, 12) || inside(h, tile(p)))) target = h.id;
+				if (!target && (close(beacon(h), p, 12) || inside(h, tile({ x: p.x, y: p.y + curbRise })))) target = h.id;
 			}
 			if (!target && control && close({ x: control.x, y: control.y - 25 }, p, 42)) target = 'control';
 			if (!target && close(screen(1, 4.5), p, 30)) target = 'fiber';

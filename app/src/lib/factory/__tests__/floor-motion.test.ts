@@ -160,3 +160,24 @@ describe('equipment transitions', () => {
 		expect(motion.transitioning).toBe(false);
 	});
 });
+
+it('places the pedestal before the title chassis and leaves it intact through upgrades', () => {
+	const motion = new FloorMotion();
+	const nodes = [{ ...server, introAt: 500 }];
+	const pose = () => motion.poses.get(server.id)!;
+	motion.update(nodes, 0, 0, false);
+	expect(pose().pad).toBe(-1);
+	for (let i = 0; i < 8; i++) {
+		const t = 244 + 32 * i;
+		motion.update(nodes, t, t, false);
+		expect(pose()).toMatchObject({ pad: i, life: -2 });
+	}
+	motion.update(nodes, 500, 500, false);
+	expect(pose()).toMatchObject({ pad: 8, life: 0 });
+	motion.update([{ ...server, sprite: machineSprite('app', 2) }], 1400, 1400, false);
+	expect(pose()).toMatchObject({ pad: 8, life: -1 });
+	motion.update([], 1500, 1400, false);
+	expect(motion.removed[0].pad).toBe(8);
+	motion.update([], 1900, 1400, false);
+	expect(motion.removed[0].pad).toBeLessThan(8);
+});

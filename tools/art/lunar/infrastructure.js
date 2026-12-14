@@ -30,14 +30,18 @@ const iron = 0x222e39,
 	glass = 0x338c95;
 const bright = new T.MeshBasicMaterial({ color: 0x70d5cd });
 const groove = new T.MeshBasicMaterial({ color: 0x326473 });
-export function foundation({ box, plate, drum }, finish) {
+export function foundation({ box, plate, drum }, finish, stage) {
 	const h = pedestal;
+	stage?.(0);
 	plate(101, 0, rubber);
 	plate(100, 1.7, steel);
+	stage?.(1);
 	plate(98, 3, iron, h);
+	stage?.(3);
 	plate(100, h + 1, rubber);
 	plate(101, h + 3, trim);
 	plate(99, h + 4, steel);
+	stage?.(4);
 	plate(79, h + 4.25, iron);
 	plate(74, h + 5, steel);
 	// Recessed equipment trays on both visible retaining walls. The central
@@ -45,6 +49,7 @@ export function foundation({ box, plate, drum }, finish) {
 	for (const side of [false, true]) {
 		const slab = (u, v, y, w, d, t, c) =>
 			box(side ? v : u, side ? u : v, y, side ? d : w, side ? w : d, t, finish(c));
+		stage?.(2);
 		slab(0, 49, 4, 90, 1.6, h - 3, iron);
 		slab(0, 50, 6, 86, 0.65, h - 7, rubber);
 		for (const sign of [-1, 1]) {
@@ -62,6 +67,7 @@ export function foundation({ box, plate, drum }, finish) {
 		slab(0, 50, 4, 87, 1, 1, trim);
 		slab(0, 50, h, 87, 1.5, 1.3, steel);
 		for (const u of [-11, 0, 11]) slab(u, 50, 8, 7, 1, 5, iron);
+		stage?.(3);
 		// Service seams and recessed tiedowns in the top flange.
 		for (const u of [-35, 0, 35]) {
 			slab(u, 42, h + 5.95, 0.8, 13, 0.25, iron);

@@ -1,3 +1,4 @@
+import { padSteps } from './yard-atlas';
 import type { Handoff } from './floor-handoff';
 import { podHeight, podSpriteY, podInset, podSpriteX } from './pod-art';
 import { Exhaust, mountRise } from './floor-exhaust';
@@ -15,6 +16,8 @@ interface PodPose {
 }
 
 export interface Pose {
+	pad: number;
+	padAt: number;
 	manual: boolean;
 	life: number;
 	modules: number[];
@@ -50,6 +53,7 @@ type PaintChip = (x: number, y: number, size: number, color: number) => void;
 /** Presentation time is independent of the simulation so construction works while paused. */
 export class FloorMotion {
 	readonly removed: {
+		pad?: number;
 		model: string;
 		x: number;
 		y: number;
@@ -163,6 +167,7 @@ export class FloorMotion {
 				const existing = this.poses.get(node.id);
 				if (existing) {
 					if (!still && existing.node.cluster?.kind === 'socket' && node.cluster?.kind === 'host') {
+						existing.padAt = -Infinity;
 						existing.placed = editing ? now : clock;
 						existing.manual = editing;
 						this.bursts.push({ x: node.x, y: node.y, start: now + 310, rubble: false });
@@ -190,6 +195,8 @@ export class FloorMotion {
 					node,
 					seen: this.generation,
 					seed: seed % 2048,
+					pad: -1,
+					padAt: drop ? (editing ? now : clock) : -Infinity,
 					life: -1,
 					tierY: 0,
 					tierClip: 0,
@@ -211,6 +218,7 @@ export class FloorMotion {
 				if (!still) this.bursts.push({ x: pose.node.x, y: pose.node.y, start: now + 210, rubble: true });
 				if (!still) {
 					this.retire(pose.node, now);
+					this.removed[this.removed.length - 1].pad = padSteps;
 					this.attachments(pose, { ...pose.node, modules: undefined }, now, true);
 					for (const v of pose.pods?.values() ?? [])
 						this.retire(pose.node, now, v.model, podSpriteX, podInset + Math.round(v.y), 350);
@@ -230,6 +238,7 @@ export class FloorMotion {
 		for (const part of this.removed) {
 			const age = (part.manual ? now : clock) - part.at;
 			if (still || age >= part.duration) continue;
+			if (part.pad !== undefined) part.pad = Math.min(padSteps, Math.floor((part.duration - age) / 32));
 			part.life = 12 + Math.floor((9 * age) / part.duration);
 			this.removed[retained++] = part;
 		}
@@ -260,6 +269,12 @@ export class FloorMotion {
 			const warning = !!(pose.node.smoking || pose.node.pressure);
 			const t = (warning ? warningClock : clock) + pose.seed;
 			const age = (pose.manual ? now : clock) - pose.placed;
+			// Title foundations lead the chassis. A replacement on a reserved
+			// socket, a pod restart and a tier change all keep the existing pad.
+			const padAge = pose.node.introAt === undefined
+				? (pose.manual ? now : clock) - pose.padAt
+				: clock - pose.node.introAt + 256;
+			pose.pad = still || padAge >= 256 ? padSteps : Math.max(-1, Math.floor(padAge / 32));
 			const active = pose.node.active || warning;
 			// Finish a started stroke even if its triggering packet has already left.
 			// Pressure swaps the row in place, preserving contact with a carried load.
