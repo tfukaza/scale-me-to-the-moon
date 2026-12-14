@@ -18,7 +18,8 @@ export const levels: Level[] = [
 	},
 	{
 		title: 'Two busy studios',
-		intro: 'Two studios share one slow disk. Keep each shape with its own warehouse, including the empty trays.',
+		intro:
+			'Two studios share one slow disk. Each socket can hold two waiting trays. Keep both studios running without losing a delivery.',
 		hint: 'Install a second PostgreSQL. Separate writes by shape and use the same split for reads.',
 		lesson:
 			'Sharding splits ownership by key. Each disk served a different record, so both queues could work at once.',
@@ -26,8 +27,9 @@ export const levels: Level[] = [
 		links: [],
 		records: [],
 		duration: 870,
+		buffer: 2,
 		start: { ...base, paths: { save0: 0, save1: 0, diamond: 0, orange: 0 } },
-		orders: [write(10), write(36, 1), read(210), read(236, 1), read(300), read(326, 1), read(500, 1), read(530)],
+		orders: [write(10), write(36, 1), read(210), read(220, 1), read(272), read(282, 1), read(334, 1), read(344)],
 	},
 	{
 		title: 'The morning edition',
@@ -40,6 +42,7 @@ export const levels: Level[] = [
 		links: ['copy'],
 		records: stock,
 		duration: 850,
+		buffer: 1,
 		start: { ...base, paths: { write: 0, read: 0, editor: 0 } },
 		orders: [
 			write(10, 0, 2),
@@ -80,7 +83,7 @@ export const levels: Level[] = [
 		title: 'Dispatch desk',
 		intro:
 			'Load the pickup wheel. RabbitMQ takes one tray every 75 ms. When both lines are waiting, the three slots repeat.',
-		hint: 'Watch the orange flags. Leaving all the ordinary jobs until last can miss their pickups.',
+		hint: 'Rush jobs ride the upper deck. Watch the orange tape. Leaving all the ordinary jobs until last can miss their pickups.',
 		lesson:
 			'Weighted dispatch gives two urgent jobs a turn, then a regular job. All regular slots delay rush parcels. All rush slots delay the second regular pickup.',
 		machines: [],

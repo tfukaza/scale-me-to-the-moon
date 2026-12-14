@@ -84,8 +84,9 @@ export function gates<Context>(
 	y: number,
 	now: number,
 	still: boolean,
+	motionRate = 1,
 ) {
-	const phase = Math.floor((now - line.lastDispatch) / gateFrameMs);
+	const phase = Math.floor(((now - line.lastDispatch) * motionRate) / gateFrameMs);
 	let mask = 0;
 	if (!still && phase > 0 && phase < strokes) {
 		for (let i = 0; i < line.departureCount; i++) mask |= 1 << line.departures[i].from;
@@ -106,10 +107,11 @@ export function crates<Context>(
 	y: number,
 	now: number,
 	still: boolean,
+	motionRate = 1,
 ) {
 	const raised = usesRim(line);
 	if (raised) y += rim.trackY;
-	const frame = (now - line.lastDispatch) / gateFrameMs;
+	const frame = ((now - line.lastDispatch) * motionRate) / gateFrameMs;
 	const picking = raised && !still && line.departureCount > 0 && frame >= 0 && frame < strokes;
 	for (const slot of railOrder) {
 		// Paint in the old slots' depth order until the gates have closed.
@@ -145,7 +147,7 @@ export function crates<Context>(
 		const target = track[track.length - 1 - i];
 		const fresh = job.from < 0;
 		const origin = fresh ? inlet : track[track.length - 1 - job.from];
-		const age = now - job.movedAt;
+		const age = (now - job.movedAt) * motionRate;
 		// Wait for the supports to re-engage before sliding into vacated bays.
 		const hold = raised && line.departureCount && job.movedAt === line.lastDispatch ? strokes * gateFrameMs : 0;
 		const elapsed = age - (fresh ? (hold || signalMs) + pitchMs * job.order : hold || 65);
@@ -163,7 +165,7 @@ export function crates<Context>(
 	for (let i = 0; i < line.departureCount; i++) {
 		const job = line.departures[i];
 		const p = track[track.length - 1 - job.from];
-		const elapsed = now - job.movedAt - i * 80;
+		const elapsed = (now - job.movedAt) * motionRate - i * 80;
 		if (elapsed >= 330) continue;
 		const t = clamp(elapsed / 232);
 		const px = p[0] + (outlet[0] - p[0]) * t;
@@ -174,9 +176,9 @@ export function crates<Context>(
 }
 
 // A stroke plays once per handoff, including simultaneous arrivals and departures.
-export function sorterPose(now: number, admitted: number, dispatched: number, still: boolean) {
+export function sorterPose(now: number, admitted: number, dispatched: number, still: boolean, motionRate = 1) {
 	const at = Math.max(admitted, dispatched);
-	const age = now - at;
+	const age = (now - at) * motionRate;
 	if (still || age < 0 || age >= strokes * 50) return 0;
 	return 1 + Math.floor(age / 50);
 }

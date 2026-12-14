@@ -1,7 +1,7 @@
 import { messageHopMs } from '../game/traffic';
 import { Engine } from '../game/engine/engine';
 import { BrokerQueue, QueueLine, type Delivery } from '../game/resources/broker';
-import { fifo, type Discipline } from '../game/work-queue';
+import { admitToBuffer, fifo, type Discipline } from '../game/work-queue';
 import { fill, lookup } from '../game/resources/cache';
 import { RowStore } from '../game/resources/rows';
 // Fixed costs of staging a tray, serialization, and reception. Only the middle
@@ -57,6 +57,7 @@ export interface Level {
 	links: Track[];
 	orders: Order[];
 	interval?: number;
+	buffer?: number;
 	records: Item[];
 	duration: number;
 }
@@ -97,12 +98,11 @@ export interface Tray {
 	end: number;
 	actual: number;
 	reason: string;
-	wait: number;
 	turn: number;
 	queued: number;
 	fetched: boolean;
 	dispatched: number;
-	pickup: number;
+	droppedAt?: number;
 	landing: Side;
 }
 export interface Transfer extends Item {
@@ -123,6 +123,7 @@ export class Yard {
 	readonly transfers: Transfer[] = [];
 	readonly line = new QueueLine();
 	readonly shelves: Item[][] = [[], []];
+	readonly overflowAt = [-Infinity, -Infinity];
 	readonly waiting: Tray[][] = [[], []];
 	readonly busy: (Tray | undefined)[] = [undefined, undefined];
 	private readonly stores = [rack(), rack()];
@@ -131,11 +132,13 @@ export class Yard {
 	private dispatchAt = 0;
 	private pending = false;
 	lastTurn = -1;
-	readonly racks: Tray[][] = [[], []];
+	readonly racks: Job[][] = [[], []];
+	readonly decks = [new QueueLine(), new QueueLine()];
 	private readonly seen = new Map<number, Tray>();
 	readonly result = {
 		good: 0,
 		bad: 0,
+		overflow: '',
 		late: 0,
 		stale: 0,
 		hits: 0,
@@ -158,6 +161,7 @@ export class Yard {
 			ack: 'commit',
 			deliveries: 1,
 		});
+		for (const deck of this.decks) deck.policy = this.broker.rules.policy;
 		for (const row of level.records) {
 			if (layout.pads[0] === 'primary') this.put(0, row, 0);
 			if (layout.pads[1] === 'replica' && layout.track === 'copy' && layout.pads[0] === 'primary')
@@ -173,12 +177,10 @@ export class Yard {
 				end: order.at + ingress,
 				actual: 0,
 				reason: '',
-				wait: 0,
 				turn: -1,
 				queued: 0,
 				fetched: false,
 				dispatched: Infinity,
-				pickup: -1,
 				landing: 0,
 			};
 			this.trays.push(tray);
@@ -221,12 +223,12 @@ export class Yard {
 		const t = e.tray,
 			o = t.order;
 		switch (e.act) {
-			case 'admit':
+			case 'admit': {
 				t.stage = 'sort';
 				t.start = at;
 				t.end = Infinity;
-				this.racks[o.urgent ? 1 : 0].push(t);
-				this.broker.admit({
+				const row = o.urgent ? 1 : 0;
+				const delivery: Job = {
 					id: t.id,
 					key: o.key,
 					order: o,
@@ -234,21 +236,33 @@ export class Yard {
 					state: 'waiting',
 					attempts: 0,
 					eligible: at,
-				});
+				};
+				this.broker.admit(delivery);
+				this.racks[row].push(delivery);
+				this.decks[row].recordAdmission(at);
+				this.decks[row].sample(at, this.broker.rules.capacity, this.racks[row]);
 				this.line.recordAdmission(at);
 				this.broker.readLine(at, this.line);
 				this.dispatch(at);
 				break;
+			}
 			case 'arrive': {
 				const side: Side = t.stage === 'miss' ? 0 : t.side;
 				const q = this.waiting[side];
+				if (!admitToBuffer(q, t, !!this.busy[side], this.level.buffer)) {
+					t.landing = side;
+					t.droppedAt = this.overflowAt[side] = at;
+					t.reason = 'Dropped · buffer full';
+					this.result.overflow ||=
+						'Ticket ' + t.id + ' dropped at ' + (side ? 'B' : 'A') + ' · buffer full at ' + at + ' ms';
+					this.move(t, 'return', at, response, 'home');
+					break;
+				}
 				t.stage = 'wait';
 				t.start = at;
 				t.end = Infinity;
-				t.wait = q.length;
-				q.push(t);
-				this.result.peak = Math.max(this.result.peak, q.length);
 				this.start(side, at);
+				this.result.peak = Math.max(this.result.peak, q.length);
 				break;
 			}
 			case 'complete':
@@ -303,8 +317,10 @@ export class Yard {
 			t.turn = this.lastTurn = this.broker.lastTurn;
 			this.line.recordDispatch(job.id, at);
 			const row = t.order.urgent ? 1 : 0;
+			const deck = this.decks[row];
+			if (t.queued > 0) deck.recordDispatch(job.id, at);
 			this.racks[row].shift();
-			if (t.queued > 0) t.pickup = row * 4;
+			deck.sample(at, this.broker.rules.capacity, this.racks[row]);
 			this.broker.settle(job);
 			this.broker.readLine(at, this.line);
 			this.move(t, 'forward', at, routed, 'arrive');
@@ -320,7 +336,6 @@ export class Yard {
 		const q = this.waiting[side],
 			t = q.shift();
 		if (!t) return;
-		for (let i = 0; i < q.length; i++) q[i].wait = i;
 		t.queued += at - t.start;
 		t.landing = side;
 		this.busy[side] = t;

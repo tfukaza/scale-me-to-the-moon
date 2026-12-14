@@ -8,9 +8,9 @@ type Context = CanvasRenderingContext2D;
 export const sorterSheet = '/machines/sorter.png';
 
 /** An accepted batch and a simultaneous pickup drive opposite ears of the same chassis. */
-export function paintSorter(ctx: Context, sheet: HTMLImageElement, line: QueueLine, x: number, y: number, now: number, still: boolean) {
+export function paintSorter(ctx: Context, sheet: HTMLImageElement, line: QueueLine, x: number, y: number, now: number, still: boolean, motionRate = 1) {
 	const { lastAdmission, lastDispatch } = line;
-	const phase = sorterPose(now, lastAdmission, lastDispatch, still);
+	const phase = sorterPose(now, lastAdmission, lastDispatch, still, motionRate);
 	if (!phase) return false;
 	const action = lastAdmission === lastDispatch ? 2 : lastAdmission > lastDispatch ? 0 : 1;
 	const cell = action * strokes + phase - 1;
@@ -68,10 +68,10 @@ export async function conveyorPainter(conveyor: HTMLImageElement, treatment: str
 	};
 	return {
 		railing,
-		unload(ctx: Context, line: QueueLine, x: number, y: number, now: number, still: boolean) {
+		unload(ctx: Context, line: QueueLine, x: number, y: number, now: number, still: boolean, motionRate = 1) {
 			const raised = usesRim(line);
-			if (raised) gates(ctx, gate, line, x, y, now, still);
-			crates(ctx, packet, line, x, y, now, still);
+			if (raised) gates(ctx, gate, line, x, y, now, still, motionRate);
+			crates(ctx, packet, line, x, y, now, still, motionRate);
 			if (raised) railing(ctx, x, y, true);
 			if (line.depth > track.length) {
 				ctx.fillStyle = '#fff9df';

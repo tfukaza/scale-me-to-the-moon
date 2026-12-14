@@ -4,7 +4,7 @@
 	import { onMount, untrack } from 'svelte';
 	import { PaceClock } from '$lib/game/pace';
 	import { mountShellLoop } from '$lib/ui/GameShell.svelte';
-	import { pixelDensity } from '$lib/factory/pixel-density';
+	import { alignedSpan, pixelDensity } from '$lib/factory/pixel-density';
 	import { bay, board, assets, scene } from '$lib/pallet/scene';
 	import { levels } from '$lib/pallet/levels';
 	import {
@@ -12,7 +12,6 @@
 		machines,
 		names,
 		tracks,
-		policies,
 		type Side,
 		type Ticket,
 		type Layout,
@@ -102,7 +101,30 @@
 		turns[i] = !turns[i];
 		change({ ...layout, turns });
 	}
+	function inspectPallet(event: MouseEvent, slot: number) {
+		// Physical slots may overlap. Keyboard activation addresses the focused slot directly.
+		if (event.detail) {
+			const rect = canvas.getBoundingClientRect();
+			const x = ((event.clientX - rect.left) * b.w) / rect.width;
+			const y = ((event.clientY - rect.top) * b.h) / rect.height;
+			let nearest = 18;
+			slot = -1;
+			for (let i = 0; i < yard.trays.length; i++) {
+				const [cx, cy] = bay(b, i);
+				const distance = Math.hypot(x - cx, y - (cy - 12));
+				if (distance <= nearest) {
+					nearest = distance;
+					slot = i;
+				}
+			}
+			if (slot === -1) return;
+		}
+		selected = selected === slot ? -1 : slot;
+	}
 	function inspect(t: (typeof yard.trays)[number]) {
+		if (t.droppedAt !== undefined) {
+			return 'Dropped · buffer full · ' + (t.landing ? 'B' : 'A') + ' at ' + t.droppedAt + ' ms';
+		}
 		if (t.stage !== 'done') return t.stage;
 		return (
 			(t.reason || 'Delivered') +
@@ -147,12 +169,17 @@
 				),
 			) / dpr;
 		host.style.setProperty('--art-unit', unit + 'px');
-		const w = Math.floor(host.clientWidth / unit);
+		// Round down to a native span with an integral CSS size, including at fractional DPRs.
+		const span = (limit: number) => {
+			for (let n = limit; n > limit - 32; n--) if (Math.abs(n * unit - Math.round(n * unit)) < 0.001) return n;
+			return limit;
+		};
+		const w = span(Math.floor(host.clientWidth / unit));
 		b = board(
 			w,
 			w < 660
-				? Math.max(475, Math.min(570, Math.floor((innerHeight - 263) / unit)))
-				: Math.max(448, Math.min(610, Math.floor((innerHeight - 315) / unit))),
+				? Math.max(alignedSpan(475, unit), span(Math.min(570, Math.floor((innerHeight - 263) / unit))))
+				: Math.max(alignedSpan(448, unit), span(Math.min(610, Math.floor((innerHeight - 315) / unit)))),
 		);
 	}
 	$effect(() => {
@@ -227,7 +254,7 @@
 	</div>
 	{#if hint}<p class="hint">{level.hint}</p>{/if}
 	<div class="field" bind:this={host}>
-		<div class="world" style:width={b.w * unit + 'px'} style:height={b.h * unit + 'px'}>
+		<div class="world" class:compact={b.compact} style:width={b.w * unit + 'px'} style:height={b.h * unit + 'px'}>
 			<canvas
 				bind:this={canvas}
 				aria-label="Fiber links carry requests and replies between the crane, sorter and warehouses"
@@ -238,13 +265,13 @@
 				<button
 					class="dockslot"
 					style={style(origin[0], origin[1] - 12)}
-					style:width={42 * unit + 'px'}
-					style:height={32 * unit + 'px'}
+					style:width={36 * unit + 'px'}
+					style:height={36 * unit + 'px'}
 					aria-label={'Inspect pallet ' + job.id}
-					onclick={() => (selected = selected === i ? -1 : i)}
+					onclick={(e) => inspectPallet(e, i)}
 				></button>
 			{/each}
-			<div class="pin source" style={style(b.dock, b.mid + 32)}>Dock</div>
+
 			{#each [0, 1] as n}
 				{@const side = n as Side}
 				{#if !side || level.machines.length}
@@ -265,12 +292,20 @@
 							else hint = !hint;
 						}}
 					></button>
-					<div class="pin station" style={style(b.store, b.rows[side] + (!side && b.compact ? -124 : 46))}>
+					<div
+						class="pin station"
+						class:lower={side === 1}
+						class:above={!side && b.compact}
+						style={style(b.store, !side && b.compact ? Math.max(33 / unit, b.rows[side] - 117) : b.rows[side] + 38)}
+					>
 						<button
 							class:empty={kind === 'empty'}
+							aria-label={sideName + ' · ' + (kind === 'empty' ? '+ Build' : machines[kind])}
+							aria-expanded={open === side}
 							disabled={locked || !allowed(side)}
 							onclick={() => (open = open === side ? null : side)}
-							>{sideName} · {kind === 'empty' ? '+ Build' : machines[kind]}</button
+							><span class="letter">{sideName}</span><span>{kind === 'empty' ? '+ Build' : machines[kind]}</span
+							></button
 						>
 						{#if open === side}
 							<div class="pick">
@@ -282,10 +317,11 @@
 				{/if}
 			{/each}
 			{#if level.links.length}
-				<div class="pin link" style={style(b.link - Math.round(52 / unit), b.mid - 30)}>
+				<div class="pin link" style={style(b.compact ? b.store + 4 : b.link - Math.round(50 / unit), b.mid - 28)}>
 					<button
 						disabled={locked}
 						class:empty={layout.track === 'none'}
+						aria-expanded={open === 'link'}
 						onclick={() => (open = open === 'link' ? null : 'link')}
 						>{layout.track === 'none' ? '+ Link' : tracks[layout.track]}</button
 					>
@@ -308,7 +344,7 @@
 				class="pin gate"
 				class:wheel={level.interval}
 				class:flash
-				style={style(b.gate, b.mid + (level.interval ? 119 : b.compact ? 56 : 46))}
+				style={style(b.gate, b.mid + (level.interval ? 42 : 39))}
 			>
 				{#if level.interval}
 					{#each layout.turns ?? [] as rush, i}
@@ -317,10 +353,10 @@
 							class:lower={rush}
 							disabled={locked}
 							aria-label={'Turn ' + (i + 1) + ' ' + (rush ? 'Rush' : 'Regular')}
-							onclick={() => toggleTurn(i)}>{i + 1} {rush ? '●' : '◆'}</button
+							onclick={() => toggleTurn(i)}><span>{i + 1}</span> {rush ? '●' : '◆'}</button
 						>
 					{/each}
-					<small>◆ Regular · ● Rush</small>
+					<small><span>↑ ● Rush</span> <span>↓ ◆ Regular</span></small>
 				{:else}
 					{#each lanes as k}
 						<button
@@ -332,7 +368,9 @@
 							ondragend={() => (dragging = undefined)}
 							class:lower={layout.paths[k]}
 							disabled={locked}
-							onclick={() => flip(k)}>{names[k]} {layout.paths[k] ? '↘ B' : '↗ A'}</button
+							aria-label={names[k] + ' ' + (layout.paths[k] ? '↘ B' : '↗ A')}
+							onclick={() => flip(k)}
+							><span>{names[k]}</span><span class="go">{layout.paths[k] ? '↘ B' : '↗ A'}</span></button
 						>
 					{/each}
 				{/if}
@@ -358,17 +396,22 @@
 		<div class="slots" aria-label="Delivery tickets">
 			{#each yard.trays as t, i}
 				{@const arrived = time >= t.end && t.stage === 'done'}
+				{@const dropped = time >= (t.droppedAt ?? Infinity)}
 				<button
 					class:ok={arrived && !t.reason}
-					class:failed={arrived && !!t.reason}
+					class:failed={(arrived && !!t.reason) || dropped}
 					class:current={selected === i}
 					aria-label={'Ticket ' + t.id}
 					onclick={() => (selected = selected === i ? -1 : i)}
 				>
-					{arrived
-						? t.reason
-							? '×'
-							: '✓'
+					{arrived || dropped
+						? t.droppedAt !== undefined
+							? '✕'
+							: t.reason === 'Late'
+								? '◷'
+								: t.reason
+									? '×'
+									: '✓'
 						: t.order.urgent
 							? '!'
 							: t.order.editor
@@ -393,14 +436,14 @@
 				onclick={() => enter((index + 1) % levels.length)}
 				>{index === levels.length - 1 ? 'Play again' : 'Next level →'}</button
 			>
-		{:else if done && selected < 0}<span class="bad">{status.first || 'Unfinished deliveries'}</span> Inspect a red ticket
-			or change the floor and run again.
+		{:else if done && selected < 0}<span class="bad"
+				>{status.overflow || status.first || 'Unfinished deliveries'}</span
+			> Inspect a red ticket or change the floor and run again.
 		{:else if done}<span>Inspect another ticket or adjust the floor.</span>
-		{:else if time}{status.last || 'Follow the first tray from the crane.'}
+		{:else if time}{status.overflow || status.last || 'Follow the first tray from the crane.'}
 		{:else}{level.interval
 				? 'Tap each wheel slot to toggle its pickup. The wheel advances only when both lines have work.'
-				: 'Tap + to build. Switch a sign or drag it onto a pad. Fiber takes 4 ms per hop at any distance.'} Select a ticket
-			to see its deadline.{/if}
+				: 'Tap + to build. Flip a sign or drag it to a pad.'} Select a ticket to see its deadline.{/if}
 	</div>
 	{#if done && selected >= 0}
 		{@const job = yard.trays[selected]}
@@ -439,8 +482,8 @@
 		gap: 12px;
 	}
 	header {
-		border-bottom: 2px solid var(--lunar-track);
-		padding-bottom: 12px;
+		border-bottom: 1px solid var(--lunar-track);
+		padding-bottom: 8px;
 	}
 	h1,
 	h2 {
@@ -461,6 +504,16 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: 5px;
+	}
+	nav button {
+		background: transparent;
+		border-color: transparent;
+		color: var(--lunar-muted);
+		padding: 6px 8px;
+	}
+	nav button.active {
+		border-color: transparent;
+		border-bottom-color: var(--lunar-amber);
 	}
 	nav span {
 		margin-left: 7px;
@@ -483,7 +536,7 @@
 		cursor: default;
 	}
 	.brief {
-		padding: 14px 0;
+		padding: 11px 0;
 	}
 	.hint {
 		color: var(--lunar-amber);
@@ -516,8 +569,8 @@
 	}
 	.hit {
 		position: absolute;
-		width: 108px;
-		height: 92px;
+		width: calc(116 * var(--art-unit));
+		height: calc(102 * var(--art-unit));
 		transform: translate(-50%, -50%);
 		border: 2px solid transparent;
 		background: transparent;
@@ -526,48 +579,126 @@
 		background: #fff1bf16;
 		border-style: dashed;
 	}
-	.gate.wheel {
-		grid-template-columns: repeat(3, 1fr);
-	}
-	.gate.wheel small {
-		grid-column: 1/-1;
-		background: #13222d;
-		padding: 3px;
-		text-align: center;
-	}
-	.gate .lit,
-	.gate.flash button {
-		outline: 2px solid #ffdab0;
-	}
 	.pin {
 		position: absolute;
 		transform: translateX(-50%);
 		white-space: nowrap;
 		font: var(--game-label);
+		--route: #9cd4ed;
+		--paint: #203b4b;
 	}
-	.pin button,
-	.source {
-		background: #152330f5;
-		padding: 7px 10px;
-		border: 2px solid #768e9d;
+	.lower {
+		--route: #f6b878;
+		--paint: #473127;
+	}
+	.pin button {
+		font-size: 12px;
+		line-height: 1.15;
+		padding: 6px 8px;
+		min-height: 28px;
+		border: 1px solid transparent;
+		color: var(--lunar-light);
+		background: #182733;
+	}
+	.station > button,
+	.link > button {
+		display: flex;
+		padding: 0;
+		align-items: center;
+		border-color: #101c25;
+	}
+	.station > button > span {
+		padding: 5px 7px;
+	}
+	.station .letter {
+		color: #13212c;
+		background: var(--route);
+		align-self: stretch;
+		display: grid;
+		place-items: center;
+	}
+	.station.above {
+		transform: translate(-50%, -100%);
+	}
+	.station::before,
+	.gate::before {
+		content: '';
+		position: absolute;
+		width: 6px;
+		height: calc(14 * var(--art-unit));
+		background: #657987;
+		border-inline: 2px solid #182632;
+		bottom: 100%;
+		left: calc(50% - 5px);
+	}
+	.above::before {
+		bottom: auto;
+		top: 100%;
+	}
+	.link > button {
+		padding-inline: 9px;
+		color: #a4e7cf;
+		border-inline: 3px solid #78b89f;
+	}
+	.pin .empty {
+		background: #302d28;
+		color: var(--lunar-amber);
+		border: 1px dashed #c79860;
 	}
 	.gate {
 		display: grid;
-		grid-template-columns: auto auto;
-		gap: 4px;
+		grid-template-columns: repeat(2, auto);
+		background: #0e1b24;
+		border: 1px solid #6a7d84;
+		gap: 2px;
+		padding: 3px;
 	}
 	.gate button {
-		border-color: #92c7de;
-		color: #b7dfec;
+		color: var(--route);
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		background: var(--paint);
+		gap: 6px;
+		padding: 4px 6px;
 	}
-	.gate .lower {
-		border-color: #d18e4e;
-		color: #ffcc96;
+	.gate .go {
+		border-left: 1px solid #72828c;
+		padding-left: 5px;
 	}
-	.pin .empty {
-		border-style: dashed;
-		color: var(--lunar-amber);
+	.gate button[draggable='true'] {
+		cursor: grab;
+	}
+	.gate.wheel {
+		grid-template-columns: repeat(3, 1fr);
+	}
+	.wheel button {
+		font-size: 16px;
+		justify-content: center;
+		min-width: 42px;
+	}
+	.wheel button span {
+		font-size: 11px;
+		color: var(--lunar-muted);
+	}
+	.wheel small {
+		grid-column: 1/-1;
+		padding: 2px 5px;
+		text-align: center;
+		font-size: 11px;
+	}
+	.wheel button:not(.lower),
+	.wheel small span:last-child {
+		color: #80ead9;
+	}
+	.wheel small span:first-child {
+		color: #ffb46b;
+		margin-right: 5px;
+	}
+	.gate .lit,
+	.gate.flash button {
 		border-color: var(--lunar-amber);
+		background: #4f4333;
 	}
 	.pick {
 		position: absolute;
@@ -575,12 +706,38 @@
 		gap: 3px;
 		bottom: 100%;
 		background: #101a21;
-		padding: 6px;
+		padding: 4px;
 		right: 0;
-		border: 2px solid #8fa6ab;
+		border: 1px solid #8fa6ab;
+	}
+	.pick button {
+		text-align: left;
+		min-height: 34px;
+	}
+	.above .pick {
+		top: 100%;
+		bottom: auto;
+		left: 0;
+		right: auto;
 	}
 	.pin:has(.pick) {
 		z-index: 5;
+	}
+	.pin button:hover:enabled,
+	.pin button:focus-visible,
+	.pin button[aria-expanded='true'] {
+		border-color: var(--lunar-sand);
+		color: var(--lunar-sand);
+	}
+	.compact .gate:not(.wheel) {
+		margin-left: -49px;
+	}
+	.compact .gate:not(.wheel) button {
+		gap: 4px;
+		padding: 5px;
+	}
+	.compact .gate:not(.wheel)::before {
+		left: calc(50% + 44px);
 	}
 	section {
 		margin-top: 14px;
@@ -591,7 +748,8 @@
 		color: #bcd8e2;
 	}
 	.slots button {
-		padding: 7px 8px;
+		padding: 6px;
+		border-width: 1px;
 	}
 	.slots .ok,
 	.run {
@@ -649,8 +807,7 @@
 		h1 {
 			font-size: 18px;
 		}
-		nav span,
-		.source {
+		nav span {
 			display: none;
 		}
 		header {
@@ -658,19 +815,6 @@
 		}
 		header button {
 			padding: 5px 7px;
-		}
-		.pin button {
-			font-size: 12px;
-			padding: 7px 6px;
-		}
-		.station button {
-			padding: 5px;
-		}
-		.gate:not(.wheel) {
-			margin-left: -54px;
-		}
-		.gate {
-			grid-template-columns: auto auto;
 		}
 		.notice {
 			flex-wrap: wrap;
@@ -683,6 +827,24 @@
 		}
 		.brief {
 			align-items: start;
+		}
+	}
+	@media (max-width: 370px) {
+		h1 {
+			font-size: 15px;
+			white-space: nowrap;
+		}
+		nav {
+			gap: 1px;
+		}
+		header button {
+			padding-inline: 5px;
+		}
+		.pin button {
+			font-size: 11px;
+		}
+		.gate:not(.wheel) button {
+			padding-inline: 3px;
 		}
 	}
 </style>
