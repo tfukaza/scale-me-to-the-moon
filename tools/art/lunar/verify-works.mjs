@@ -29,6 +29,16 @@ async function checkTouch(p) {
 		return store.getBoundingClientRect().top - parseFloat(getComputedStyle(store, '::before').height) - app.bottom;
 	});
 	assert(gap >= 0, 'Store and app label overlap when the floor is narrow');
+	const button = (name) => p.getByRole('button', { name, exact: true }).tap();
+	await button('Finish');
+	await button('Trace late reply');
+	const top = await p.evaluate(() => {
+		const label = document.querySelector('[data-pad="0"]').getBoundingClientRect();
+		const canvas = document.querySelector('.field canvas');
+		const pitch = canvas.getBoundingClientRect().width / canvas.width;
+		return (label.top - canvas.getBoundingClientRect().top) / pitch - 37;
+	});
+	assert(top > 199, 'Receiving crane clipped on phone');
 }
 try {
 	for (const [width, height, deviceScaleFactor] of [
@@ -45,7 +55,7 @@ try {
 		await p.waitForSelector('[data-pad]');
 		const report = await p.evaluate(async () => {
 			const src = '/src/lib/pallet/works/';
-			const { shifts } = await import(src + 'catalog.ts');
+			const { shifts, extras } = await import(src + 'catalog.ts');
 			const { Playback } = await import(src + 'playback.ts');
 			const { printFloor, worksArt, geometry } = await import(src + 'floor.ts');
 			const art = await worksArt();
@@ -82,8 +92,9 @@ try {
 					if (!get('[data-shift="' + key + '"]')) await action(shift.rank);
 					await tap('[data-shift="' + key + '"]');
 					if (get('h1').textContent !== c.title) throw Error('Did not enter goal');
-					const box = get('.field').getBoundingClientRect();
 					const checkCrop = () => {
+						// The taller extra brief moves the board and scroll origin.
+						const box = get('.field').getBoundingClientRect();
 						for (const b of document.querySelectorAll('[data-pad]')) {
 							const r = b.getBoundingClientRect();
 							if (
@@ -119,7 +130,13 @@ try {
 					await action('Finish');
 					if (!get('.result.passed')) throw Error('Edited grade ' + get('.result')?.textContent);
 					checkCrop();
-					const layout = geometry(get('.field').clientWidth, innerHeight, devicePixelRatio, c.pads.length);
+					const layout = geometry(
+						get('.field').clientWidth,
+						innerHeight,
+						devicePixelRatio,
+						c.pads.length,
+						c.pads[0].kind === 'client',
+					);
 					for (const pins of [c.start, target]) {
 						const play = new Playback(shift, pins);
 						const draw = printFloor(canvas, layout.b, layout.positions, art, play);
@@ -143,6 +160,31 @@ try {
 								win: pins === target,
 								checks: play.receipt.checks,
 							});
+					}
+					const extra = extras.get(shift);
+					if (extra) {
+						await action('Extra shift · ' + extra.card.title);
+						if (get('h1').textContent !== extra.card.title) throw Error('No extra load');
+						checkCrop();
+						await action('Finish');
+						if (get('.result.passed') || !get('.result').textContent.includes('85.71'))
+							throw Error('Extra workload should bottleneck on reads');
+						await action('Trace late reply');
+						if (!get('.slip').textContent.includes('28 ms late')) throw Error('Wrong deadline');
+						await action('Finish');
+						await tap('[data-pad="4"]');
+						await action('8 s');
+						await action('Finish');
+						await action('Trace gap');
+						if (!get('.slip').textContent.includes('Redis still holds #9')) throw Error('Missing stale copy');
+						await tap('[data-pad="4"]');
+						await action('Purge');
+						await action('Finish');
+						if (!get('.result.passed')) throw Error('Extra workload failed');
+						await action('Original load');
+						await action('Finish');
+						if (!get('.result.passed') || !get('[data-pad="4"]').textContent.includes('Off'))
+							throw Error('Lost prior build');
 					}
 					report.total++;
 				} catch (e) {

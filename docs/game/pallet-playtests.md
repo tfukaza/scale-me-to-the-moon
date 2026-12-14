@@ -4,6 +4,21 @@
 
 Run `npm run dev -- --host 127.0.0.1 --port 5197 --strictPort` from the study worktree's app directory. Progress in this experiment lasts for the page session. Open a level directly with `?level=3` or use the numbered tabs. Try Finish on the initial arrangement, inspect a missed ticket, then change the floor and rerun. Drag a sorter sign onto a pad or click to flip it.
 
+## The receiving crane • 14 December
+
+[Play Landing day](http://127.0.0.1:5197/preview/pallet-works?chapter=celebrity&goal=2) · [A desk doubles](http://127.0.0.1:5197/preview/pallet-works?chapter=celebrity&goal=2&extra=1) · [18-second comparison](recordings/returns.mp4) · [History across months](http://127.0.0.1:5197/preview/pallet-works?chapter=history-store&goal=3)
+
+**Hypothesis.** Keeping an incomplete answer on the dock should let a player tell a missing source from a delayed reply or a dropped request. On the old board Reading list and Celebrity sampled the last reader in a burst. Some earlier wrong answers looked correct. Others fell off the pad like the disconnected upload in Premiere.
+
+The new crane checks the expected IDs against each returned page. A single blue strap is a direct read, two green straps show a prepared list, and a violet ring means Redis. A missing ID leaves the red stop raised. A pocket watch rises if the response missed its deadline. The receipt distinguishes the time taken from the amount overdue. The same mechanism on Activity history marks day 360 absent when the cursor stops after the five newest days. All ten events arrive once the query continues into the preceding month. This equipment visualizes the first ten requested positions. Unexpected rows are kept on the slip and cannot fill a missing position.
+
+* The independent phone tester cleared all four feed goals. A 28 ms answer lacked #9 because no route included the 256-follower publisher. An 8 s cache produced a 38 ms reply without #11 because Redis still held #9. Both had nine correct entries. A complete answer can still arrive late. Reader 3 took 288 ms at a 200 ms deadline.
+* The art reviewer compared both cases with the lost upload, the working RabbitMQ line and a winning return in live and paused desktop and phone views. The mobile crane had been cropped by about 38 native pixels. Reserving space for its posts restored the entire roof through 360 px. The updated dial, seats and falling parcels could be distinguished. No blocking visual issue remained.
+* The teaching reviewer swept all 316 settings across Quiet desks, Morning rush, A guest from orbit and Landing day. They found 2, 1, 16 and 8 passing positions respectively. Every win in Landing day split 16 and 256 the same way. An optional extra shift now carries a previous build into a changed audience without losing the original.
+* On the extra shift a local desk reaches 32 followers and seven customers return per wave. The original split serves 85.71% correctly within 200 ms. Adding an eight-second cache lowers that to 28.57%. Copying through 32 takes 48 inserts and 650 ms. Retiring stale copies with the lower threshold clears 40 of 42 visits in time, meeting 95%. The reviewer reproduced all four outcomes in the UI and returned to the earlier 100% build. Exactly one of 150 settings passed this workload.
+
+Seed 7143 and the same six-second schedule were used for the matched runs. The [tests](../../app/src/lib/pallet/works/__tests__/returns.test.ts) compare the observed replies with all visits, including any still awaiting an answer at close. The observer leaves the campaign metrics alone. Replaying all 88 starter and winning pairs again returned identical scores at both browser sizes. The browser sweep drew 16,107 sample frames per size. All 2,446 tests, the production build and type checks passed.
+
 ## Pallet Works • 14 December
 
 [Play the port](http://127.0.0.1:5197/preview/pallet-works) · [Study](works.md) · [All goals and results](works-results.md) · [27-second comparison](recordings/works.mp4) · [Reproduce the checks](../../tools/art/lunar/README.md#pallet-works-study)

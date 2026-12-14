@@ -5,6 +5,8 @@ import { QueueLine, type Delivery } from '../../game/resources/broker';
 import type { TrafficStay } from '../../game/traffic';
 import type { Tray, Item } from '../yard';
 
+export const missed = (m: Mark) =>
+	m.op === 'drop' || m.op === 'off' || (!!m.slip && (!m.slip.complete || m.slip.late));
 export const passes = (check: Check) =>
 	Number.isFinite(check.value) && (check.max ? check.value <= check.target : check.value >= check.target);
 export const amount = (v: number) => (Number.isFinite(v) ? String(Number(v.toFixed(2))) : '—');
@@ -216,6 +218,9 @@ export class Playback {
 	readonly wires: [number, number][];
 	readonly pinsByPad: number[][];
 	readonly problem: number;
+	readonly pages: boolean;
+	readonly inspect: number;
+	chosen?: Mark;
 	constructor(
 		readonly shift: Shift,
 		readonly pins: readonly number[],
@@ -227,7 +232,10 @@ export class Playback {
 		this.wires = connections(r, shift, pins);
 		this.pinsByPad = shift.card.pads.map((_, i) => shift.card.sockets.flatMap((s, j) => (s.pad === i ? [j] : [])));
 		this.stations = shift.card.pads.map(({ kind }, i) => new StationView(kind, i, this.span, r.marks));
-		this.problem = r.marks.findIndex((m) => m.op === 'drop' || m.op === 'off');
+		const gap = r.marks.findIndex((m) => m.slip && !m.slip.complete);
+		this.problem = gap >= 0 ? gap : r.marks.findIndex(missed);
+		this.pages = r.marks.some((m) => m.slip !== undefined);
+		this.inspect = this.pages ? r.marks.findIndex((m) => m.slip?.complete && !m.slip.late) : -1;
 	}
 	at(now: number) {
 		let lo = 0,
@@ -239,7 +247,9 @@ export class Playback {
 		}
 		return lo - 1;
 	}
-	seek(now: number) {
+	seek(now: number, index = -1) {
+		const focus = this.receipt.marks[index];
+		this.chosen = focus?.at === now ? focus : undefined;
 		for (const station of this.stations) station.seek(now);
 	}
 }

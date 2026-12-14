@@ -1,4 +1,5 @@
 import { assets, board, deck, type Board, type YardArt } from '../scene';
+import { returnArt, receive } from './returns';
 import { loom } from './loom';
 import { paintSorter } from '../../factory/floor-conveyor';
 import { messageHopMs } from '../../game/traffic';
@@ -39,10 +40,12 @@ export async function worksArt() {
 	const art = await assets();
 	const films = [...new Set(types.values()), 'nodejs-2', 'nodejs-3', 'nodejs-4'];
 	await Promise.all(
-		[bank, ...films].map(async (name) => {
+		[bank, returnArt, ...films].map(async (name) => {
 			const img = new Image();
 			img.src =
-				name === bank ? bank : '/machines/' + (groundTypes.has(name) ? '' : 'stack/') + 'motion/' + name + '.png';
+				name === bank || name === returnArt
+					? name
+					: '/machines/' + (groundTypes.has(name) ? '' : 'stack/') + 'motion/' + name + '.png';
 			await img.decode();
 			art.all[name] = img;
 		}),
@@ -50,7 +53,7 @@ export async function worksArt() {
 	return art;
 }
 
-export function geometry(width: number, height: number, dpr: number, count: number) {
+export function geometry(width: number, height: number, dpr: number, count: number, crane = false) {
 	const wide = width >= 740;
 	const minW = wide ? (count > 3 ? 686 : 586) : 345;
 	const target = wide ? Math.min(2, width / 745) : 1;
@@ -64,8 +67,10 @@ export function geometry(width: number, height: number, dpr: number, count: numb
 	);
 	const unit = pixels / dpr;
 	const w = alignedSpan(Math.floor(width / unit) - 1, unit);
+	// The crane roof needs 200 native pixels above its anchor on a phone.
+	const clearance = count === 5 && crane ? 54 : 0;
 	const h = alignedSpan(
-		w < 578 ? (count > 4 ? 744 : count === 4 ? 579 : count === 2 ? 353 : 518) : count > 3 ? 465 : 365,
+		w < 578 ? (count > 4 ? 744 + clearance : count === 4 ? 579 : count === 2 ? 353 : 518) : count > 3 ? 465 : 365,
 		unit,
 	);
 	const b = board(w, h);
@@ -83,7 +88,13 @@ export function geometry(width: number, height: number, dpr: number, count: numb
 					? [pt(left, y + 37), pt(w / 2, h - 116), pt(right, y - 24)]
 					: count === 4
 						? [pt(left, y + 36), pt(left, h - 124), pt(right, y - 20), pt(right, h - 169)]
-						: [pt(left, 159), pt(w * 0.54, 387), pt(right, 153), pt(left, h - 117), pt(right, h - 127)];
+						: [
+								pt(left, 159 + clearance),
+								pt(w * 0.54, 387 + clearance),
+								pt(right, 153),
+								pt(left, h - 117),
+								pt(right, h - 127),
+							];
 	} else {
 		positions =
 			count === 2
@@ -187,10 +198,11 @@ export function printFloor(canvas: HTMLCanvasElement, b: Board, coords: Point[],
 					switch (s.kind) {
 						case 'client': {
 							frame(c, 0, x, y - 18);
-							dock(c, x, y, 2);
+							const card = play.chosen?.pad === i && play.chosen.slip ? play.chosen : s.last;
+							if (play.pages) receive(c, all[returnArt], x, y, card, (now - (card?.at ?? 0)) / span, reduced);
+							else dock(c, x, y, 2);
 							machine('client', x, y - 16, active, t, failed);
-							const card = s.last;
-							if (card && card.op !== 'drop' && card.op !== 'off') {
+							if (!play.pages && card && card.op !== 'drop' && card.op !== 'off') {
 								const [u, v] = dockBays[i][card.key % 2];
 								tray(
 									c,

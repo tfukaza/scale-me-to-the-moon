@@ -3,7 +3,7 @@ import { Engine } from '../game/engine/engine';
 import { BrokerQueue, type Delivery } from '../game/resources/broker';
 import { WorkerSlots } from '../game/resources/workers';
 import { defaultCachePolicy } from './cache-policy';
-import { FeedProjection, type FeedReads } from '../game/resources/feed-projection';
+import { FeedProjection, type FeedReads, type SourceRead } from '../game/resources/feed-projection';
 import { WorkLanes } from '../game/resources/lanes';
 import { fifo } from '../game/work-queue';
 import { messageHopMs as hop, type Packet } from '../game/traffic';
@@ -20,6 +20,7 @@ interface Read {
 	packet: Packet;
 	at: number;
 	current: boolean;
+	page?: FeedPage;
 }
 export interface FeedLoad {
 	audiences: number[];
@@ -27,6 +28,15 @@ export interface FeedLoad {
 	writers: number[];
 	burst: number;
 	refreshAfter?: number;
+}
+export interface FeedPage {
+	readonly packet: Packet;
+	readonly sent: number;
+	readonly at: number;
+	readonly expected: readonly number[];
+	readonly received: readonly number[];
+	readonly sources: readonly SourceRead[];
+	readonly hits: ReadonlySet<number>;
 }
 interface Routes {
 	input: string;
@@ -72,6 +82,7 @@ export class FeedService {
 		threshold: number,
 		private readonly reads: FeedReads | undefined,
 		seed: number,
+		private readonly onPage?: (page: FeedPage) => void,
 	) {
 		const { first, spacing, visitsAfter } = load;
 		this.data = new FeedProjection(load.audiences, threshold, reads, load.pageSize, load.members);
@@ -103,6 +114,7 @@ export class FeedService {
 					this.longest = Math.max(this.longest, delay);
 					if (!read.current) this.outdated++;
 					else if (delay <= load.deadline) this.timely++;
+					if (read.page) this.onPage?.(read.page);
 				},
 			},
 			seed,
@@ -149,10 +161,12 @@ export class FeedService {
 		const cache = this.route.cache;
 		const fills = new Map<number, number[]>();
 		let hits = 0;
+		const trace = this.onPage ? {sources: new Array<SourceRead>(), hits: new Set<number>()} : undefined;
 		const { lookups, expected, result } = this.data.read(reader, cache ? (author, ids) => {
 			traffic.trip({id: ++this.sequence, kind: 'read', key: author}, [app, cache.id], at + hop, 2);
 			const held = lookup(this.copies, author, at);
 			if (held) {
+				trace?.hits.add(author);
 				this.hits++;
 				hits++;
 				return held.ids;
@@ -160,7 +174,7 @@ export class FeedService {
 			this.misses++;
 			fills.set(author, ids);
 			return ids;
-		} : undefined, count => this.duplicates += count);
+		} : undefined, count => this.duplicates += count, trace?.sources);
 		const work = lookups - hits;
 		this.database += work;
 		this.missing += expected.filter(id => !result.includes(id)).length;
@@ -173,7 +187,8 @@ export class FeedService {
 		const reply = (time: number) => {
 			traffic.countReply(input + '>' + app);
 			traffic.leg(packet, input, app, time, time + hop, true);
-			this.engine.schedule(time + hop, { packet, at, current });
+			const page = trace && { packet, sent: at, at: time + hop, expected, received: result, ...trace };
+			this.engine.schedule(time + hop, { packet, at, current, page });
 			if (example) this.examples.push([String(at), expected.join(', '), result.join(', '), String(time + hop - at)]);
 		};
 		if (!work) {

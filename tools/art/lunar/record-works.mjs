@@ -9,12 +9,13 @@ import assert from 'node:assert/strict';
 const browser = await chromium.launch();
 const proof = process.argv.includes('--proof');
 const fps = 30;
+const returns = process.argv.includes('--returns');
 try {
 	const p = await browser.newPage();
 	await p.goto((process.env.YARD_URL ?? 'http://127.0.0.1:5197') + '/preview/pallet-works', {
 		waitUntil: 'networkidle',
 	});
-	const lengths = await p.evaluate(async () => {
+	const lengths = await p.evaluate(async (returns) => {
 		const { shifts } = await import('/src/lib/pallet/works/catalog.ts');
 		const { Playback, timestamp } = await import('/src/lib/pallet/works/playback.ts');
 		const { worksArt, printFloor } = await import('/src/lib/pallet/works/floor.ts');
@@ -125,6 +126,77 @@ try {
 			if (x < 0 || x + w >= 960) throw Error('Caption too long ' + label);
 			c.fillText(label, x, y);
 		}
+		if (returns) {
+			// Compare the same customer gantry. Use only integral magnification
+			// and a shared clock within each pair, without redrawing the results.
+			const pairs = [
+				[
+					'celebrity/2',
+					'Landing day   /   Did the right boxes arrive?',
+					730,
+					1170,
+					['Read every author', [0, 0, 0, 0], 'All ten arrive. Reader 3 misses the deadline.'],
+					['Read the small lists alone', [2, 1, 4, 0], 'The 256-follower publisher has no route.'],
+				],
+				[
+					'celebrity/2',
+					'Landing day   /   The publisher just posted again',
+					2520,
+					2880,
+					['Keep the cached copy', [2, 1, 2, 1], 'Redis still holds #9. The new #11 is missing.'],
+					['Purge on publication', [2, 1, 2, 2], 'Eight list entries and two direct matches.'],
+				],
+				[
+					'history-store/3',
+					'Activity history   /   Five days into a new month',
+					0,
+					92,
+					['Read one partition', [2, 1, 0], 'Five events arrived. Five seats stay empty.'],
+					['Fill the page', [2, 1, 1], 'Five more come from the previous month.'],
+				],
+			].map(([key, title, start, end, ...sides]) => {
+				const shift = shifts.find((s) => s.key === key);
+				return {
+					title,
+					start,
+					end,
+					sides: sides.map(([label, pins, caption]) => {
+						const play = new Playback(shift, pins);
+						const scene = document.createElement('canvas');
+						const coords = clips.find((c) => c.coords.length === shift.card.pads.length).coords;
+						const render = printFloor(scene, b, coords, art, play);
+						return { label, caption, scene, render, play, point: coords[0] };
+					}),
+				};
+			});
+			window.capture = (index, f) => {
+				const { title, start, end, sides } = pairs[index];
+				const t = Math.round(start + Math.min(1, f / 0.82) * (end - start));
+				c.fillStyle = '#0c151f';
+				c.fillRect(0, 0, 960, 540);
+				text(title, 18, 33, 20, '#f2e1be');
+				text(timestamp(t), 813, 32, 15, '#9fcfef');
+				for (const [i, side] of sides.entries()) {
+					const { label, caption, scene, render, play, point } = side;
+					play.seek(t);
+					render(t, false);
+					const x = 240 + 480 * i;
+					text(label, x, 74, 16, '#b2d9f8', true);
+					c.drawImage(scene, point.x - 108, point.y - 208, 216, 181, x - 216, 94, 432, 362);
+					const m = play.stations[0].last;
+					let summary = 'Awaiting reply';
+					if (m?.slip)
+						summary = m.text
+							.split(' · ')
+							.slice(0, m.slip.late ? 4 : 3)
+							.join(' · ');
+					text(summary, x, 484, 14, m?.slip?.late || (m?.slip && !m.slip.complete) ? '#ff9986' : '#a3ecce', true);
+					text(caption, x, 517, 13, '#f2e1be', true);
+				}
+				return out.toDataURL().split(',')[1];
+			};
+			return [6, 6, 6];
+		}
 		window.capture = (index, f) => {
 			const { play, render, scene, coords, start, end, title, note } = clips[index];
 			const time = Math.min(play.receipt.duration, start + Math.min(1, f * 1.06) * (end - start));
@@ -151,7 +223,7 @@ try {
 			return out.toDataURL().split(',')[1];
 		};
 		return clips.map((c) => c.seconds);
-	});
+	}, returns);
 	const encoder = proof
 		? null
 		: spawn(
@@ -181,7 +253,10 @@ try {
 					'yuv420p',
 					'-movflags',
 					'+faststart',
-					resolve(import.meta.dirname, '../../../docs/game/recordings/works.mp4'),
+					resolve(
+						import.meta.dirname,
+						returns ? '../../../docs/game/recordings/returns.mp4' : '../../../docs/game/recordings/works.mp4',
+					),
 				],
 				{ stdio: ['pipe', 'ignore', 'inherit'] },
 			);
@@ -190,9 +265,12 @@ try {
 		for (const [i, length] of lengths.entries()) {
 			const frames = proof ? 1 : length * fps;
 			for (let j = 0; j < frames; j++) {
-				const data = await p.evaluate(([i, t]) => window.capture(i, t), [i, proof ? 0.46 : j / (frames - 1)]);
+				const data = await p.evaluate(
+					([i, t]) => window.capture(i, t),
+					[i, proof ? (returns ? 0.94 : 0.46) : j / (frames - 1)],
+				);
 				const bytes = Buffer.from(data, 'base64');
-				if (proof) writeFileSync('/tmp/works-proof' + i + '.png', bytes);
+				if (proof) writeFileSync((returns ? '/tmp/works-return' : '/tmp/works-proof') + i + '.png', bytes);
 				else if (!encoder.stdin.write(bytes)) await once(encoder.stdin, 'drain');
 			}
 		}

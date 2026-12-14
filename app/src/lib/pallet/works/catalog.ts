@@ -11,13 +11,20 @@ export interface Shift {
 	chapter: string;
 	key: string;
 	total: number;
+	bonus?: boolean;
 	measure(pins: readonly number[], seed?: number): Receipt;
 }
-const register = <T extends OrderCard>(line: Line<T>) =>
-	line.cards.map((card) => ({
+const register = <T extends OrderCard>(line: Line<T>) => {
+	const load = (card: T) => ({
 		card,
 		measure: (pins: readonly number[], seed = 7143) => line.run(card, pins, seed),
-	}));
+	});
+	return line.cards.map((card) => {
+		const other = line.extra?.get(card);
+		return { ...load(card), extra: other ? load(other) : undefined };
+	});
+};
+export const extras = new Map<Shift, Shift>();
 const entries = [...register(path), ...register(fleet), ...register(records), ...register(line)];
 export const syllabus = [
 	{ tier: 'New Grad', title: 'Your first web server', id: 'first-server', workloads: ['first-server'] },
@@ -27,9 +34,18 @@ export const syllabus = [
 export const shifts: Shift[] = syllabus.flatMap((c) =>
 	c.workloads.flatMap((_, i) => {
 		const shift = entries.find((e) => e.card.id === c.id && e.card.goal === i + 1);
-		return shift
-			? [{ ...shift, rank: c.tier, chapter: c.title, key: c.id + '/' + (i + 1), total: c.workloads.length }]
-			: [];
+		if (!shift) return [];
+		const { extra, ...data } = shift;
+		const base: Shift = {
+			...data,
+			rank: c.tier,
+			chapter: c.title,
+			key: c.id + '/' + (i + 1),
+			total: c.workloads.length,
+		};
+		if (extra) extras.set(base, { ...base, ...extra, key: base.key + '/extra', bonus: true });
+		return [base];
 	}),
 );
-export const urlFor = ({ card }: Shift) => '?chapter=' + card.id + '&goal=' + card.goal;
+export const urlFor = ({ card, bonus }: Shift) =>
+	'?chapter=' + card.id + '&goal=' + card.goal + (bonus ? '&extra=1' : '');

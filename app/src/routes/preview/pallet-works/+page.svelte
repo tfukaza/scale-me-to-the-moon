@@ -6,8 +6,8 @@
 	import { mountShellLoop } from '$lib/ui/GameShell.svelte';
 	import { PaceClock } from '$lib/game/pace';
 	import { alignedSpan, pixelDensity } from '$lib/factory/pixel-density';
-	import { shifts, syllabus, urlFor, type Shift } from '$lib/pallet/works/catalog';
-	import { Playback, comparison, amount, passes, timestamp, goalText } from '$lib/pallet/works/playback';
+	import { extras, shifts, syllabus, urlFor, type Shift } from '$lib/pallet/works/catalog';
+	import { Playback, comparison, amount, missed, passes, timestamp, goalText } from '$lib/pallet/works/playback';
 	import { geometry, worksArt, printFloor } from '$lib/pallet/works/floor';
 	import type { Receipt } from '$lib/pallet/works/types';
 	import parts from '$lib/pallet/works/switchbank.json';
@@ -45,12 +45,14 @@
 	let benchmark: Receipt | undefined;
 	let completed = $state<string[]>([]);
 	let opened = $state(false);
-	const previousShift = $derived(shifts[shifts.indexOf(shift) - 1]);
+	const base = $derived(shift.bonus ? shifts.find((s) => extras.get(s) === shift)! : shift);
+	const extra = $derived(extras.get(base));
+	const previousShift = $derived(shift.bonus ? base : shifts[shifts.indexOf(base) - 1]);
 	const reusable = $derived.by(() => {
 		if (previousShift?.card.id !== card.id || previousShift.card.sockets.length !== card.sockets.length) return;
 		if (card.sockets.every((s, i) => s === previousShift.card.sockets[i])) return memory.get(previousShift.key);
 	});
-	const next = $derived(shifts[shifts.indexOf(shift) + 1]);
+	const next = $derived(shifts[shifts.indexOf(base) + 1]);
 	const end = $derived(time >= receipt.duration);
 	const stamp = $derived(receipt.marks[at]);
 	const socket = $derived(card.sockets[slot]);
@@ -59,6 +61,9 @@
 	const compared = $derived(comparison(receipt, previous));
 	const check = $derived(compared.check);
 	const prior = $derived(compared.before);
+	const incident = $derived(receipt.marks[play.problem]);
+	const inspecting = $derived(!running && !!stamp?.slip && !end);
+	let brief = $state<HTMLElement>();
 	const groups = $derived(
 		syllabus.filter(
 			(c) =>
@@ -72,7 +77,13 @@
 	);
 	function resize() {
 		if (!field) return;
-		floor = geometry(field.clientWidth, innerHeight, devicePixelRatio || 1, card.pads.length);
+		floor = geometry(
+			field.clientWidth,
+			innerHeight,
+			devicePixelRatio || 1,
+			card.pads.length,
+			card.pads[0].kind === 'client',
+		);
 		field.style.setProperty('--art-unit', floor.unit + 'px');
 	}
 	function seek(t: number, index?: number) {
@@ -80,7 +91,7 @@
 		time = Math.min(receipt.duration, Math.max(0, t));
 		at = index ?? play.at(time);
 		clock.reset(time);
-		play.seek(time);
+		play.seek(time, at);
 		render?.(time, reduced);
 		if (end) benchmark = receipt;
 		if (end && play.passed && !completed.includes(shift.key)) completed = [...completed, shift.key];
@@ -103,7 +114,7 @@
 		benchmark = previous = undefined;
 		history = [];
 		undoCount = 0;
-		install(new Playback(s, memory.get(s.key) ?? s.card.start));
+		install(new Playback(s, memory.get(s.key) ?? (s.bonus && base === shift ? play.pins : s.card.start)));
 		resize();
 		replaceState('/preview/pallet-works' + urlFor(s), page.state);
 	}
@@ -154,6 +165,10 @@
 			return;
 		}
 		seek(receipt.marks[i].at, i);
+		if (receipt.marks[i].slip && floor.b.compact) {
+			selected = slot = -1;
+			brief?.scrollIntoView({ block: 'start' });
+		}
 	}
 	function toggle() {
 		if (running) {
@@ -216,7 +231,7 @@
 	});
 	$effect(() => {
 		if (!running) {
-			play.seek(time);
+			play.seek(time, at);
 			render?.(time, reduced);
 		}
 	});
@@ -234,7 +249,8 @@
 			shifts.find((s) => s.card.id === id && s.card.goal === goal) ??
 			shifts.find((s) => s.card.id === id) ??
 			shifts[0];
-		install(new Playback(first, first.card.start));
+		const initial = query.get('extra') === '1' ? (extras.get(first) ?? first) : first;
+		install(new Playback(initial, initial.card.start));
 		rank = first.rank;
 		opened = true;
 		const motion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -327,8 +343,17 @@
 			{/each}
 		</nav>
 	</header>
-	<div class="brief">
-		<p>{card.brief}</p>
+	<div class="brief" bind:this={brief}>
+		{#if inspecting && stamp && floor.b.compact}
+			<p>{stamp.text}</p>
+			<button
+				onclick={() => {
+					seek(receipt.duration);
+					field.nextElementSibling?.scrollIntoView({ block: 'nearest' });
+				}}>Results</button
+			>
+		{:else}<p>{card.brief}</p>{/if}
+		{#if shift.bonus}<button onclick={() => open(base)}>Original load</button>{/if}
 		<button
 			onclick={() => {
 				if (running) seek(clock.playhead);
@@ -461,7 +486,13 @@
 				{#if play.passed && next}<button onclick={() => open(next)}
 						>Next {next.card.id === card.id ? 'goal' : 'chapter'} →</button
 					>
-				{:else if play.problem >= 0}<button onclick={() => jump(play.problem)}>Trace incident</button>{/if}
+				{:else if play.problem >= 0}<button onclick={() => jump(play.problem)}
+						>{incident?.slip
+							? incident.slip.complete
+								? 'Trace late reply'
+								: 'Trace gap'
+							: 'Trace incident'}</button
+					>{/if}
 			</div>
 			{#if compared.wait >= 0 && (compared.delta || play.problem < 0)}
 				<div class="row wait">
@@ -469,7 +500,23 @@
 						receipt.marks[compared.wait].text}
 				</div>
 			{/if}
-			{#if play.passed}<p>{card.lesson}</p>{/if}
+			{#if play.passed}
+				<p>{card.lesson}</p>
+				{#if play.inspect >= 0}<button onclick={() => jump(play.inspect)}>Inspect return</button>{/if}
+				{#if extra && !shift.bonus}
+					<button
+						onclick={() => {
+							if (extra) {
+								open(extra);
+								brief?.scrollIntoView({ block: 'start' });
+							}
+						}}>Extra shift · {extra.card.title}</button
+					>
+				{/if}
+				{#if shift.bonus && play.problem >= 0}
+					<button onclick={() => jump(play.problem)}>Trace late reply</button>
+				{/if}
+			{/if}
 		{/if}
 		<div class="row slip">
 			<button aria-label="Previous receipt" disabled={at < 0} onclick={() => jump(at - 1)}>‹</button>
@@ -514,7 +561,7 @@
 								data-shift={g.key}
 								title={g.card.title}
 								aria-label={g.card.title}
-								class:chosen={shift === g}
+								class:chosen={base === g}
 								onclick={() => open(g)}>{completed.includes(g.key) ? '✓' : g.card.goal}</button
 							>
 						{/each}
@@ -537,12 +584,7 @@
 			{/each}
 			<h3>Receipts · tap to replay</h3>
 			{#each receipt.marks as m, i}
-				<button
-					class="entry"
-					class:missed={m.op === 'drop' || m.op === 'off'}
-					class:chosen={i === at}
-					onclick={() => jump(i)}
-				>
+				<button class="entry" class:missed={missed(m)} class:chosen={i === at} onclick={() => jump(i)}>
 					<small>{timestamp(m.at)} · {card.pads[m.pad].name}</small>{m.text}
 				</button>
 			{/each}

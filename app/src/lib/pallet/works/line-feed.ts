@@ -1,5 +1,6 @@
 import type { Mark } from './types';
-import { FeedService } from '../../factory/feed-service';
+import { packPage } from '../../game/resources/packing-slip';
+import { FeedService, type FeedPage } from '../../factory/feed-service';
 import { editions } from '../../construction/profiles';
 import { bench, fit, type Feed, type Goal, type LineCard, type StationPlan, type Tape } from './line-core';
 
@@ -15,8 +16,8 @@ const readList = fit(
 	'list',
 	'Read list',
 	'Include saved story IDs for this reader. Merge by ID, newest first.',
-	['Skip', false],
-	['Include', true],
+	['Skip list', false],
+	['Use list', true],
 );
 const local = [
 	fit(
@@ -33,8 +34,8 @@ const local = [
 		'readAbove',
 		'Read authors',
 		'Look up every followed author directly, or skip these reads.',
-		['All', 0],
-		['None', Infinity],
+		['All authors', 0],
+		['No authors', Infinity],
 	),
 ];
 const mixed = [
@@ -55,11 +56,11 @@ const mixed = [
 		'readAbove',
 		'Read authors',
 		'Fetch stories directly from followed authors above this follower count. Each lookup costs 10 ms.',
-		['All', 0],
+		['All authors', 0],
 		['> 8', 8],
 		['> 16', 16],
 		['> 32', 32],
-		['None', Infinity],
+		['No authors', Infinity],
 	),
 	fit(
 		4,
@@ -159,9 +160,93 @@ export const celebrity = [
 	),
 ];
 
+// Keep the installed parts and goals. Only the traffic and audience change.
+const landing = celebrity[1];
+if (landing.load.mode !== 'projection') throw new Error('Expected a publication batch');
+export const growth: LineCard = {
+	...landing,
+	title: 'A desk doubles',
+	brief:
+		'Extra shift · One local desk grew from 16 to 32 followers. Seven readers return twice per wave. Keep 95% current within 200 ms, at most 40 writes and no copy over 500 ms.',
+	start: [2, 1, 2, 0],
+	lesson:
+		'Fetching two authors increased read work. A shared copy saved lookups on repeat visits, but the next publication had to retire that copy.',
+	load: {
+		...landing.load,
+		load: {
+			...landing.load.load,
+			burst: 7,
+			audiences: landing.load.load.audiences.map((n, i) => (i === 1 ? 32 : n)),
+		},
+	},
+};
+
+const deadline = 200;
+function unpack(page: FeedPage, batch: Feed, plan: StationPlan, tape: Tape) {
+	const reader = Number(page.packet.key);
+	const elapsed = page.at - page.sent;
+	const slip = packPage(
+		page.expected,
+		page.received,
+		(id) => {
+			const source = page.sources.find((s) => s.pulled?.includes(id));
+			return !source ? 'secondary' : page.hits.has(source.author) ? 'cache' : 'primary';
+		},
+		elapsed,
+		deadline,
+	);
+	const gap = slip.bays.find((b) => b.via === 'missing');
+	let detail = '';
+	if (gap) {
+		const source = page.sources.find((s) => s.ids.includes(gap.id))!;
+		const audience = batch.load.audiences[source.author];
+		const prepared = audience <= plan.expandThrough;
+		const cause = page.hits.has(source.author)
+			? 'Redis still holds ' + (source.pulled?.map((n) => '#' + n).join(', ') || 'an empty list')
+			: !prepared
+				? 'No copy or author lookup'
+				: !plan.list
+					? 'Prepared list skipped'
+					: 'Copy not ready at read';
+		detail = 'Missing #' + gap.id + ' · ' + audience + ' followers · ' + cause;
+	} else if (!slip.complete) detail = 'Out of order';
+	else {
+		const count = (route: string) => slip.bays.filter((b) => b.via === route).length;
+		detail = [
+			['secondary', 'list'],
+			['primary', 'direct'],
+			['cache', 'Redis'],
+		]
+			.map(([k, label]) => (count(k) ? count(k) + ' ' + label : ''))
+			.filter(Boolean)
+			.join(' · ');
+	}
+	const entry = tape.record(
+		page.at,
+		0,
+		'reply',
+		reader,
+		'Reader ' +
+			(reader + 1) +
+			' · ' +
+			elapsed +
+			' ms' +
+			(slip.late ? ' total · ' + (elapsed - deadline) + ' ms late' : '') +
+			' · ' +
+			slip.matched +
+			'/' +
+			slip.bays.length +
+			' · ' +
+			detail,
+		1,
+	);
+	if (entry) entry.slip = slip;
+}
+
 /** Observe the real service before its rolling traffic record expires. One slip per publication,
  * per example visit and per sampled worker handoff. The service still processes every subscriber. */
 export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape) {
+	const replies = new Set<number>();
 	const model = new FeedService(
 		{ nodes: [], links: [], authorPrimary: false, replicaShare: 0 },
 		{
@@ -179,15 +264,19 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 			first: 200,
 			spacing: 1800,
 			visitsAfter: 600,
-			deadline: 200,
+			deadline,
 			pageSize: 10,
 		},
 		plan.expandThrough,
 		{ list: plan.list, above: plan.readAbove },
 		seed,
+		(page) => {
+			replies.add(page.packet.id);
+			unpack(page, batch, plan, tape);
+		},
 	);
 	const traffic = model.floor().traffic;
-	const starts = new Map<number, number>();
+	const requests = new Map<number, number>();
 	const deliveries = new Map<number, number>();
 	// Follow both ends of each sampled delivery, including the quiet readers.
 	// An author ID can cover hundreds of copies, each with its own queue lifetime.
@@ -229,7 +318,7 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 				}
 			}
 			if (leg.from === 'readers' && leg.kind === 'read') {
-				starts.set(leg.id, leg.t0);
+				requests.set(leg.id, Number(leg.key));
 				tape.record(
 					leg.t1,
 					1,
@@ -273,31 +362,10 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 				);
 			}
 		}
-		for (const leg of traffic.legs) {
-			if (!leg.reply || leg.kind !== 'read' || leg.from !== 'readers' || leg.t1 < ms - 1000 || leg.t1 >= ms)
-				continue;
-			const sent = starts.get(leg.id);
-			if (sent === undefined) continue;
-			const example = model.evidence()[0].rows.find((row) => Number(row[0]) === sent);
-			const last = Number(leg.key) === batch.load.burst - 1;
-			const bad = last && example && example[1] !== example[2];
-			const visible = new Set(example?.[2].split(', '));
-			const missing = bad && example?.[1].split(', ').find((id) => !visible.has(id));
-			const info =
-				last && example
-					? (missing ? ' · Missing story ' + missing : bad ? ' · Wrong order' : '') +
-						' · IDs ' +
-						(example[2] || 'none')
-					: '';
-			tape.record(
-				leg.t1,
-				0,
-				bad || leg.t1 - sent > 200 ? 'drop' : 'reply',
-				Number(leg.key),
-				'Reader ' + (Number(leg.key) + 1) + ' · ' + (leg.t1 - sent) + ' ms' + info,
-				1,
-			);
-		}
+	}
+	for (const [id, reader] of requests) {
+		if (!replies.has(id))
+			tape.record(batch.duration, 1, 'wait', reader, 'Reader ' + (reader + 1) + ' · still waiting at close');
 	}
 	const result = model.metrics();
 	tape.count('onTime', Math.round(result['Timely current lists (%)'] * 100) / 100);

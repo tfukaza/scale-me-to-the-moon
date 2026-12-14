@@ -1,3 +1,4 @@
+import { packPage } from '../../game/resources/packing-slip';
 import { RowStore, type Order } from '../../game/resources/rows';
 import { lookup } from '../../game/resources/lookup';
 import { Relationships, writeBatch } from '../../game/resources/storage-access';
@@ -33,6 +34,7 @@ export interface Queries {
 	documents?: number;
 }
 interface Result {
+	page?: { wanted: number[]; got: number[]; monthStart: number };
 	text: string;
 	correct: boolean;
 }
@@ -81,6 +83,11 @@ function latest(t: Trial, w: Wiring, data: RangeData): Read {
 	return {
 		work,
 		pad: w.archive === 'separate' ? 3 : 2,
+		page: {
+			wanted: Array.from({ length: data.take }, (_, i) => data.days - i),
+			got: result.map((r) => r.time + 1),
+			monthStart: w.key === 'month' ? Math.floor((data.days - 1) / 30) * 30 + 1 : 1,
+		},
 		correct:
 			result.length === data.take && result.every((r, i) => r.account === 0 && r.time === data.days - i - 1),
 		text: 'Account 0 · ' + visits + ' lookups · ' + examined + ' rows checked · ' + result.length + ' returned',
@@ -264,14 +271,40 @@ export function readRequests(t: Trial, w: Wiring, q: Queries) {
 							: action === 'owner'
 								? 'Wrong list'
 								: result.text;
-					t.mark(
+					const delivery = t.mark(
 						reply,
 						0,
-						result.correct ? 'reply' : 'drop',
+						result.correct || (result.page && controller === 1) ? 'reply' : 'drop',
 						key,
 						'Request ' + (i + 1) + ' · ' + action + ' · ' + detail + ' · ' + delay + ' ms',
 						pad,
 					);
+					if (result.page && controller === 1) {
+						const page = result.page;
+						const slip = (delivery.slip = packPage(
+							page.wanted,
+							page.got,
+							(day) => (day < page.monthStart ? 'secondary' : 'primary'),
+							delay,
+							200,
+						));
+						const missing = slip.bays.find((b) => b.via === 'missing');
+						delivery.text =
+							'Device ' +
+							(key + 1) +
+							' · ' +
+							delay +
+							' ms' +
+							(slip.late ? ' total · ' + (delay - 200) + ' ms late' : '') +
+							' · ' +
+							slip.matched +
+							'/' +
+							slip.bays.length +
+							' events' +
+							(missing
+								? ' · Missing day ' + missing.id + ' in the previous month'
+								: ' · Days ' + page.got[0] + ' to ' + page.got.at(-1));
+					}
 					t.count('correct', Number(result.correct));
 					t.max('latency', delay);
 					t.count('timely', Number(result.correct && delay <= 200));

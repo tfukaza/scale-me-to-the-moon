@@ -1,4 +1,8 @@
+import type { PackingSlip } from './resources/packing-slip';
+
 export interface Mark {
+	/** A returned page can be incomplete or late even though it reached the dock. */
+	slip?: PackingSlip;
 	wipe?: boolean;
 	purge?: boolean;
 	/** Actual exposed stock after a cache mutation or when a storage slot opens. */

@@ -39,6 +39,8 @@ export interface Receipt {
 }
 export interface Line<T extends OrderCard = OrderCard> {
 	cards: readonly T[];
+	/** Optional same-board transfer after a clear. */
+	extra?: ReadonlyMap<T, T>;
 	run: (card: T, pins: readonly number[], seed: number) => Receipt;
 }
 

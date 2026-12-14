@@ -13,6 +13,11 @@ function save(store: RowStore<Entry>, owner: number, post: number) {
 
 /** Posts are numbered in publication order. Without explicit membership, reader IDs run from zero to count minus one. */
 export interface FeedReads { list: boolean; above: number }
+export interface SourceRead {
+	readonly author: number;
+	readonly ids: readonly number[];
+	readonly pulled?: readonly number[];
+}
 export class FeedProjection {
 	private readonly source = lists();
 	private readonly prepared = lists();
@@ -34,7 +39,7 @@ export class FeedProjection {
 	deliver(reader: number, post: number) {
 		save(this.prepared, reader, post);
 	}
-	read(reader: number, lookup?: (author: number, ids: number[]) => readonly number[], duplicates?: (count: number) => void) {
+	read(reader: number, lookup?: (author: number, ids: number[]) => readonly number[], duplicates?: (count: number) => void, trace?: SourceRead[]) {
 		const expected: number[] = [],
 			result: number[] = [];
 		let lookups = 0,
@@ -47,8 +52,13 @@ export class FeedProjection {
 			expected.push(...ids);
 			if (pull) {
 				lookups++;
-				result.push(...(lookup ? lookup(author, ids) : ids));
-			} else if (!this.reads) usesList = true;
+				const pulled = lookup ? lookup(author, ids) : ids;
+				result.push(...pulled);
+				trace?.push({author, ids, pulled});
+			} else {
+				trace?.push({author, ids});
+				if (!this.reads) usesList = true;
+			}
 		}
 		if (usesList) {
 			lookups++;
