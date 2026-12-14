@@ -1,3 +1,4 @@
+import type { PackagePlan } from '../game/resources/package-store';
 import { fill, lookup } from '../game/resources/cache';
 import { Engine } from '../game/engine/engine';
 import { BrokerQueue, type Delivery } from '../game/resources/broker';
@@ -23,6 +24,7 @@ interface Read {
 	page?: FeedPage;
 }
 export interface FeedLoad {
+	program?: PackagePlan;
 	audiences: number[];
 	members?: readonly (readonly number[])[];
 	writers: number[];
@@ -85,7 +87,7 @@ export class FeedService {
 		private readonly onPage?: (page: FeedPage) => void,
 	) {
 		const { first, spacing, visitsAfter } = load;
-		this.data = new FeedProjection(load.audiences, threshold, reads, load.pageSize, load.members);
+		this.data = new FeedProjection(load.audiences, threshold, reads, load.pageSize, load.members, load.program);
 		for (let author = 0; author < load.audiences.length; author++) {
 			const followers = this.data.publish(author, author + 1);
 			for (let reader = 0; reader < followers; reader++) this.data.deliver(load.members?.[author][reader] ?? reader, author + 1);

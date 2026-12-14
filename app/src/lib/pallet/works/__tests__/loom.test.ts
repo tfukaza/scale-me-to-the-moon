@@ -11,7 +11,7 @@ for (const [w, h, dpr] of [
 	[1440, 1024, 2],
 ])
 	it('keeps fiber on the deck at ' + w + ' DPR ' + dpr, () => {
-		for (let count = 2; count <= 5; count++) {
+		for (let count = 2; count <= 6; count++) {
 			const { b, positions } = geometry(w * 0.96, h, dpr, count);
 			const all: [number, number][] = [];
 			for (let i = 0; i < count; i++) for (let j = i + 1; j < count; j++) all.push([i, j]);

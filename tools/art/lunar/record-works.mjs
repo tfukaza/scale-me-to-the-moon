@@ -9,16 +9,20 @@ import assert from 'node:assert/strict';
 const browser = await chromium.launch();
 const proof = process.argv.includes('--proof');
 const fps = 30;
+const kits = process.argv.includes('--kits');
 const returns = process.argv.includes('--returns');
 try {
 	const p = await browser.newPage();
 	await p.goto((process.env.YARD_URL ?? 'http://127.0.0.1:5197') + '/preview/pallet-works', {
 		waitUntil: 'networkidle',
 	});
-	const lengths = await p.evaluate(async (returns) => {
-		const { shifts } = await import('/src/lib/pallet/works/catalog.ts');
+	const mode = kits ? 'kits' : returns ? 'returns' : 'works';
+	const lengths = await p.evaluate(async (mode) => {
+		const kits = mode === 'kits',
+			returns = mode === 'returns';
+		const { shifts, experiments, extras } = await import('/src/lib/pallet/works/catalog.ts');
 		const { Playback, timestamp } = await import('/src/lib/pallet/works/playback.ts');
-		const { worksArt, printFloor } = await import('/src/lib/pallet/works/floor.ts');
+		const { worksArt, printFloor, examine } = await import('/src/lib/pallet/works/floor.ts');
 		const { board } = await import('/src/lib/pallet/scene.ts');
 		const art = await worksArt();
 		await document.fonts.load('16px "Super Pixel Bitmap"');
@@ -126,6 +130,141 @@ try {
 			if (x < 0 || x + w >= 960) throw Error('Caption too long ' + label);
 			c.fillText(label, x, y);
 		}
+		if (kits) {
+			const launch = experiments[1],
+				twin = experiments[2],
+				surge = extras.get(launch);
+			const scenes = [
+				[
+					launch,
+					[62, 1, 0, 0],
+					false,
+					155,
+					985,
+					'Launch window   /   One empty socket',
+					'Five parts were packed early. Nobody fetched the nose cone.',
+				],
+				[
+					launch,
+					[62, 1, 1, 0],
+					true,
+					155,
+					1100,
+					'Launch window   /   A complete box',
+					'Green lights show five saved parts. Blue marks a clone made on request.',
+				],
+				[
+					surge,
+					[46, 1, 17, 1],
+					false,
+					1890,
+					2820,
+					'A bigger fleet   /   Old stock',
+					'The nose cone changed. The CDN still returns the previous revision.',
+				],
+				[
+					surge,
+					[46, 1, 17, 2],
+					true,
+					1890,
+					2820,
+					'A bigger fleet   /   Purge on change',
+					'Four saved parts, one fresh master and one shared copy.',
+				],
+				[
+					twin,
+					[0, 0],
+					false,
+					0,
+					216,
+					'Twin engines   /   Match positions',
+					'The first tank meets the first nozzle. Their connectors disagree.',
+				],
+				[
+					twin,
+					[1, 1],
+					false,
+					0,
+					296,
+					'Twin engines   /   One stamp on every part',
+					'Four possible pairs. Two engines fit but the order contains two extras.',
+				],
+				[
+					twin,
+					[2, 2],
+					true,
+					0,
+					216,
+					'Twin engines   /   Match connectors',
+					'Two compatible engines arrive despite reversed input order.',
+				],
+			].map(([shift, pins, expected, start, end, title, note]) => {
+				const play = new Playback(shift, pins);
+				if (play.passed !== expected) throw Error('Changed kit fixture ' + title);
+				const coords = [
+					[120, 224],
+					[420, 198],
+					[137, 414],
+					[405, 417],
+					[770, 415],
+					[772, 186],
+				].map(([x, y]) => ({ x, y }));
+				const joint = shift === twin;
+				if (joint) coords.splice(2, 4, { x: 769, y: 166 }, { x: 800, y: 395 });
+				const scene = document.createElement('canvas');
+				const render = printFloor(scene, board(960, 530), coords, art, play);
+				const box = document.createElement('canvas');
+				box.width = 320;
+				box.height = 108;
+				const upstream = joint ? 2 : shift === launch ? 2 : 5;
+				return { play, scene, coords, render, box, upstream, start, end, title, note };
+			});
+			window.capture = (index, f) => {
+				const { play, scene, coords, render, box, upstream, start, end, title, note } = scenes[index];
+				const time = Math.round(start + Math.min(1, f / (index === 1 ? 0.53 : 0.79)) * (end - start));
+				play.seek(time);
+				render(time, false);
+				const saved = index === 1 && f < 0.75 && !!play.stations[0].last?.stored;
+				examine(box, art, play, time, false, saved);
+				c.fillStyle = '#0c151f';
+				c.fillRect(0, 0, 960, 540);
+				text(title, 18, 31, 20, '#f2e1be');
+				text(timestamp(time), 824, 31, 15, '#9fcfef');
+				for (const [i, pad] of [upstream, 1, 0].entries()) {
+					const { x, y } = coords[pad];
+					const dy = pad === 0 ? 213 : 144;
+					c.drawImage(scene, x - 79, y - dy, 158, 119, 320 * i + 2, 48, 316, 238);
+					text(play.shift.card.pads[pad].name, i * 320 + 160, 275, 13, '#f2e1be', true);
+				}
+				c.drawImage(box, 4, 288, 640, 216);
+				const m = play.stations[0].last;
+				const state = saved
+					? 'Saved box'
+					: m?.slip
+						? m.slip.complete
+							? m.slip.late
+								? 'Late'
+								: 'Complete'
+							: 'Check contents'
+						: 'Blueprint';
+				text(state, 664, 336, 18, !m?.slip ? '#9fcfef' : m.slip.complete ? '#a3ecce' : '#ff9986');
+				if (m?.slip) {
+					const details = (saved ? m.stored.text : m.text).split(' · ');
+					for (const [i, label] of details.slice(0, 6).entries()) text(label, 664, 365 + i * 24, 13, '#e2ecf3');
+				} else text('Waiting for a reply', 664, 373, 13, '#e2ecf3');
+				text(
+					saved ? 'Before the request, five slots are already filled. The nose cone is still open.' : note,
+					18,
+					524,
+					15,
+					'#f3c975',
+				);
+				c.fillStyle = '#f2c276';
+				c.fillRect(0, 537, Math.floor((960 * (index + f)) / scenes.length), 3);
+				return out.toDataURL().split(',')[1];
+			};
+			return scenes.map(() => 5);
+		}
 		if (returns) {
 			// Compare the same customer gantry. Use only integral magnification
 			// and a shared clock within each pair, without redrawing the results.
@@ -223,7 +362,7 @@ try {
 			return out.toDataURL().split(',')[1];
 		};
 		return clips.map((c) => c.seconds);
-	}, returns);
+	}, mode);
 	const encoder = proof
 		? null
 		: spawn(
@@ -255,7 +394,11 @@ try {
 					'+faststart',
 					resolve(
 						import.meta.dirname,
-						returns ? '../../../docs/game/recordings/returns.mp4' : '../../../docs/game/recordings/works.mp4',
+						kits
+							? '../../../docs/game/recordings/kits.mp4'
+							: returns
+								? '../../../docs/game/recordings/returns.mp4'
+								: '../../../docs/game/recordings/works.mp4',
 					),
 				],
 				{ stdio: ['pipe', 'ignore', 'inherit'] },
@@ -267,10 +410,14 @@ try {
 			for (let j = 0; j < frames; j++) {
 				const data = await p.evaluate(
 					([i, t]) => window.capture(i, t),
-					[i, proof ? (returns ? 0.94 : 0.46) : j / (frames - 1)],
+					[i, proof ? (kits || returns ? 0.94 : 0.46) : j / (frames - 1)],
 				);
 				const bytes = Buffer.from(data, 'base64');
-				if (proof) writeFileSync((returns ? '/tmp/works-return' : '/tmp/works-proof') + i + '.png', bytes);
+				if (proof)
+					writeFileSync(
+						(kits ? '/tmp/works-kits' : returns ? '/tmp/works-return' : '/tmp/works-proof') + i + '.png',
+						bytes,
+					);
 				else if (!encoder.stdin.write(bytes)) await once(encoder.stdin, 'drain');
 			}
 		}

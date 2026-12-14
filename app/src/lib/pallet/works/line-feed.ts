@@ -1,3 +1,4 @@
+import { messageHopMs } from '../../game/traffic';
 import type { Mark } from './types';
 import { packPage } from '../../game/resources/packing-slip';
 import { FeedService, type FeedPage } from '../../factory/feed-service';
@@ -184,6 +185,7 @@ export const growth: LineCard = {
 const deadline = 200;
 function unpack(page: FeedPage, batch: Feed, plan: StationPlan, tape: Tape) {
 	const reader = Number(page.packet.key);
+	const stock = batch.stock;
 	const elapsed = page.at - page.sent;
 	const slip = packPage(
 		page.expected,
@@ -200,33 +202,59 @@ function unpack(page: FeedPage, batch: Feed, plan: StationPlan, tape: Tape) {
 	if (gap) {
 		const source = page.sources.find((s) => s.ids.includes(gap.id))!;
 		const audience = batch.load.audiences[source.author];
-		const prepared = audience <= plan.expandThrough;
-		const cause = page.hits.has(source.author)
-			? 'Redis still holds ' + (source.pulled?.map((n) => '#' + n).join(', ') || 'an empty list')
-			: !prepared
-				? 'No copy or author lookup'
-				: !plan.list
-					? 'Prepared list skipped'
-					: 'Copy not ready at read';
-		detail = 'Missing #' + gap.id + ' · ' + audience + ' followers · ' + cause;
+		const prepared = batch.load.program ? plan.distribute.includes(source.author) : audience <= plan.expandThrough;
+		if (stock) {
+			const reason = page.hits.has(source.author)
+				? 'CDN has an old copy'
+				: !prepared
+					? 'No copy or master lookup'
+					: !plan.list
+						? 'Saved box skipped'
+						: 'Update still in transit';
+			detail = stock[source.author] + (source.returned !== undefined ? ' outdated' : ' missing') + ' · ' + reason;
+		} else {
+			const cause = page.hits.has(source.author)
+				? 'Redis still holds ' + (source.pulled?.map((n) => '#' + n).join(', ') || 'an empty list')
+				: !prepared
+					? 'No copy or author lookup'
+					: !plan.list
+						? 'Prepared list skipped'
+						: 'Copy not ready at read';
+			detail = 'Missing #' + gap.id + ' · ' + audience + ' followers · ' + cause;
+		}
 	} else if (!slip.complete) detail = 'Out of order';
 	else {
 		const count = (route: string) => slip.bays.filter((b) => b.via === route).length;
 		detail = [
-			['secondary', 'list'],
+			['secondary', stock ? 'prepacked' : 'list'],
 			['primary', 'direct'],
-			['cache', 'Redis'],
+			['cache', stock ? 'CDN' : 'Redis'],
 		]
 			.map(([k, label]) => (count(k) ? count(k) + ' ' + label : ''))
 			.filter(Boolean)
 			.join(' · ');
+	}
+	if (stock && slip.matched) {
+		// The scanner shows one of this reply's actual clones. The case shows the whole result.
+		const direct = slip.bays.flatMap((bay, i) => (bay.via === 'primary' || bay.via === 'cache' ? [i] : []));
+		const part = direct.length ? direct[reader % direct.length] : slip.bays.findIndex((b) => b.via !== 'missing');
+		const src = slip.bays[part].via;
+		const mark = tape.record(
+			page.at - messageHopMs,
+			1,
+			'work',
+			reader,
+			src === 'secondary' ? 'Clone saved box' : 'Clone ' + stock[part],
+			src === 'cache' ? 5 : 4,
+		);
+		if (mark) mark.component = part;
 	}
 	const entry = tape.record(
 		page.at,
 		0,
 		'reply',
 		reader,
-		'Reader ' +
+		(stock ? 'Crew ' : 'Reader ') +
 			(reader + 1) +
 			' · ' +
 			elapsed +
@@ -240,12 +268,42 @@ function unpack(page: FeedPage, batch: Feed, plan: StationPlan, tape: Tape) {
 			detail,
 		1,
 	);
-	if (entry) entry.slip = slip;
+	if (entry) {
+		entry.slip = slip;
+		if (stock) {
+			entry.stale = page.sources.flatMap((s) =>
+				s.returned !== undefined && !s.ids.includes(s.returned) ? [s.author] : [],
+			);
+			const ids = page.sources.flatMap((s) => (s.stored === undefined ? [] : [s.stored]));
+			const stored = packPage(page.expected, ids, () => 'secondary', 0, deadline);
+			const stale = page.sources.flatMap((s) =>
+				s.stored !== undefined && !s.ids.includes(s.stored) ? [s.author] : [],
+			);
+			entry.stored = {
+				slip: stored,
+				stale,
+				text:
+					'Crew ' +
+					(reader + 1) +
+					' · ' +
+					stored.matched +
+					'/' +
+					stored.bays.length +
+					' current before lookup' +
+					(stale.length ? ' · ' + stale.length + ' old' : '') +
+					(plan.list ? ' · Box cloned' : ' · Box skipped'),
+			};
+		}
+	}
 }
 
 /** Observe the real service before its rolling traffic record expires. One slip per publication,
  * per example visit and per sampled worker handoff. The service still processes every subscriber. */
 export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape) {
+	const stock = batch.stock;
+	const jobs = new Map<number, number>();
+	const first = 200,
+		spacing = 1800;
 	const replies = new Set<number>();
 	const model = new FeedService(
 		{ nodes: [], links: [], authorPrimary: false, replicaShare: 0 },
@@ -261,8 +319,8 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 		{
 			...batch.load,
 			duration: batch.duration,
-			first: 200,
-			spacing: 1800,
+			first,
+			spacing,
 			visitsAfter: 600,
 			deadline,
 			pageSize: 10,
@@ -283,14 +341,28 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 	const waiting = new Map<number, Mark>();
 	const visibleReader = (key: number) => key < 16 || key % 16 === 15;
 	const cacheWaves = new Set<number>();
+	const cacheShelf = new Map<number, { key: number; version: number }>();
 	let wave = 0;
 	for (let ms = 1000; ms <= batch.duration; ms += 1000) {
 		model.advanceTo(ms);
 		for (const event of model.events()) {
 			const at = Math.round(event.at * 1000);
-			if (event.at * 1000 === 200 + 1800 * wave) {
+			if (at === first + spacing * wave) {
 				const author = batch.load.writers[wave++];
-				tape.record(at, 4, 'write', author, event.label, 1);
+				const change = tape.record(
+					at,
+					4,
+					'write',
+					author,
+					stock
+						? stock[author] +
+								' saved · ' +
+								(plan.distribute.includes(author) ? batch.load.audiences[author] : 0) +
+								' box updates'
+						: event.label,
+					1,
+				);
+				if (stock && change) change.component = author;
 			}
 		}
 		for (const leg of traffic.legs) {
@@ -298,23 +370,41 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 			if (leg.kind === 'job' && visibleReader(Number(leg.key))) {
 				const key = Number(leg.key);
 				if (leg.to === 'broker') {
+					const slot = batch.load.writers[(leg.t0 - first) / spacing];
 					const mark = tape.record(
 						leg.t1,
 						2,
 						'wait',
 						key,
-						'Queue insert for reader ' + (key + 1),
+						(stock ? stock[slot] + ' → box ' : 'Queue insert for reader ') + (key + 1),
 						1,
 						batch.duration,
 					);
-					if (mark) waiting.set(leg.id, mark);
+					if (mark) {
+						waiting.set(leg.id, mark);
+						if (stock) {
+							mark.component = slot;
+							jobs.set(leg.id, slot);
+						}
+					}
 				}
 				if (leg.from === 'broker') {
 					const queued = waiting.get(leg.id);
 					if (queued) queued.until = leg.t0;
 					waiting.delete(leg.id);
-					const pickup = tape.record(leg.t1, 3, 'work', key, 'Insert for reader ' + (key + 1), 2, leg.t0 + 20);
-					if (pickup) pickup.departed = leg.t0;
+					const pickup = tape.record(
+						leg.t1,
+						3,
+						'work',
+						key,
+						(stock ? 'Pack box ' : 'Insert for reader ') + (key + 1),
+						2,
+						leg.t0 + 20,
+					);
+					if (pickup) {
+						pickup.departed = leg.t0;
+						if (stock) pickup.component = queued?.component;
+					}
 				}
 			}
 			if (leg.from === 'readers' && leg.kind === 'read') {
@@ -324,12 +414,39 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 					1,
 					'read',
 					Number(leg.key),
-					'Reader ' + (Number(leg.key) + 1) + ' requests newest IDs',
+					stock
+						? 'Crew ' + (Number(leg.key) + 1) + ' requests six parts'
+						: 'Reader ' + (Number(leg.key) + 1) + ' requests newest IDs',
 					0,
 				);
 			}
-			if (leg.to === 'cache' && !cacheWaves.has(leg.t0)) {
-				cacheWaves.add(leg.t0);
+			if (leg.to === 'cache' && !cacheWaves.has(stock ? leg.t0 * stock.length + Number(leg.key) : leg.t0)) {
+				cacheWaves.add(stock ? leg.t0 * stock.length + Number(leg.key) : leg.t0);
+				if (stock) {
+					const slot = Number(leg.key);
+					const purge = leg.kind === 'edit' && (leg.t0 - first) % spacing === 0;
+					const op = leg.kind === 'read' ? 'read' : 'copy';
+					const mark = tape.record(
+						leg.t1,
+						5,
+						op,
+						slot,
+						(purge ? 'Purge ' : op === 'read' ? 'Check ' : 'Save ') + stock[slot],
+						1,
+					);
+					if (mark) {
+						mark.component = slot;
+						if (purge) {
+							cacheShelf.delete(slot);
+							mark.purge = true;
+						} else if (op === 'copy') {
+							cacheShelf.delete(slot);
+							cacheShelf.set(slot, { key: slot % 3, version: 1 });
+						}
+						mark.shelf = [...cacheShelf.values()].slice(-2);
+					}
+					continue;
+				}
 				tape.record(
 					leg.t1,
 					4,
@@ -347,7 +464,18 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 				const count = (deliveries.get(key) ?? 0) + 1;
 				deliveries.set(key, count);
 				if (!visibleReader(key)) continue;
-				tape.record(stay.end, 4, 'copy', key, 'Reader ' + (key + 1) + ' · Copy ' + count, 3);
+				const part = jobs.get(stay.id);
+				const m = tape.record(
+					stay.end,
+					4,
+					'copy',
+					key,
+					stock && part !== undefined
+						? stock[part] + ' in box ' + (key + 1)
+						: 'Reader ' + (key + 1) + ' · Copy ' + count,
+					3,
+				);
+				if (m && stock) m.component = part;
 			}
 			if (stay.kind === 'read') {
 				const work = (stay.end - stay.start) / 10;
@@ -365,7 +493,13 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 	}
 	for (const [id, reader] of requests) {
 		if (!replies.has(id))
-			tape.record(batch.duration, 1, 'wait', reader, 'Reader ' + (reader + 1) + ' · still waiting at close');
+			tape.record(
+				batch.duration,
+				1,
+				'wait',
+				reader,
+				(stock ? 'Crew ' : 'Reader ') + (reader + 1) + ' · still waiting at close',
+			);
 	}
 	const result = model.metrics();
 	tape.count('onTime', Math.round(result['Timely current lists (%)'] * 100) / 100);

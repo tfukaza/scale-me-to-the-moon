@@ -4,6 +4,119 @@ import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 const base = process.env.YARD_URL ?? 'http://127.0.0.1:5197';
 const browser = await chromium.launch();
+async function verifyKits(p, phone) {
+	const hit = async (name) => {
+		const button = p.getByRole('button', { name, exact: true });
+		if (phone) await button.tap();
+		else await button.click();
+	};
+	const pad = async (i) => p.locator('[data-pad="' + i + '"]').click();
+	const grade = async (expected) => {
+		await hit('Finish');
+		assert.equal(await p.locator('.result.passed').count(), expected ? 1 : 0);
+	};
+	const note = async (match) => assert.match(await p.locator('.order').innerText(), match);
+	p.setDefaultTimeout(3600);
+	await p.goto(base + '/preview/pallet-works?chapter=rocket-kits', { waitUntil: 'networkidle' });
+	await grade(false);
+	await pad(2);
+	await hit('None');
+	await pad(1);
+	await hit('Skip box');
+	await hit('Add on read');
+	await hit('All');
+	await grade(true);
+	await hit('Next goal →');
+	const pitch = () =>
+		p.locator('.cutaway canvas').evaluate((c) => (c.getBoundingClientRect().width / c.width) * devicePixelRatio);
+	const before = await pitch();
+	await hit('Enlarge packet');
+	const after = await pitch();
+	assert(after > before, 'Packet should actually enlarge');
+	for (const n of [before, after]) assert(Math.abs(n - Math.round(n)) < 0.001, 'Subpixel pitch ' + n);
+	assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+	await hit('Reduce packet');
+	await hit('▶ Run');
+	await p.waitForTimeout(700);
+	assert(
+		await p.evaluate(() => {
+			const top = document.querySelector('.cutaway').getBoundingClientRect();
+			const app = document.querySelector('[data-pad="1"]').getBoundingClientRect();
+			const dock = document.querySelector('[data-pad="0"]').getBoundingClientRect();
+			return top.top >= -1 && top.bottom < innerHeight && app.bottom < innerHeight && dock.bottom < innerHeight;
+		}),
+		'Run keeps the packet, launch dock and Node.js visible',
+	);
+	await hit('Pause packet');
+	await grade(false);
+	await hit('Trace late reply');
+	await note(/58 ms late/);
+	await hit('Next box');
+	await note(/Crew 5/);
+	await hit('Previous box');
+	await note(/Crew 4/);
+	await pad(2);
+	await hit('All');
+	await hit('Nose cone');
+	await pad(1);
+	await hit('Clone box');
+	await hit('Add on read');
+	await hit('None');
+	await grade(false);
+	await hit('Trace gap');
+	await note(/Nose cone missing/);
+	await pad(1);
+	await hit('Add on read');
+	await hit('Nose cone');
+	await grade(true);
+	await note(/5 prepacked · 1 direct/);
+	const box = p.locator('.cutaway canvas');
+	const pixels = () => box.evaluate((c) => c.toDataURL());
+	const delivered = await pixels();
+	await hit('Saved box');
+	await note(/5\/6 current before lookup/);
+	assert.notEqual(await pixels(), delivered);
+	await hit('Delivery');
+	assert.equal(await pixels(), delivered);
+	await hit('Extra shift · A bigger fleet');
+	await grade(false);
+	await pad(2);
+	await hit('Fuel tank');
+	await pad(1);
+	await hit('Add on read');
+	await hit('Fuel tank');
+	await grade(false);
+	await pad(5);
+	await hit('Keep 8 s');
+	await grade(false);
+	await hit('Trace gap');
+	await note(/Nose cone outdated/);
+	await pad(5);
+	await hit('Purge');
+	await grade(true);
+	await hit('Goal 3');
+	await grade(false);
+	await hit('Trace joint');
+	await note(/0 correct pairs · 2 assembled/);
+	await pad(1);
+	await hit('Same stamp');
+	await hit('Nozzle key');
+	await hit('Same stamp');
+	await grade(false);
+	await note(/2 correct pairs · 4 assembled/);
+	await pad(1);
+	await hit('Connector');
+	await hit('Nozzle key');
+	await hit('Connector');
+	await grade(true);
+	const seated = await pixels();
+	await hit('Inspect return');
+	await note(/2 correct pairs · 2 assembled/);
+	assert.equal(await pixels(), seated, 'Inspect return should show the seated engine');
+	await hit('Newsletter comparison');
+	assert.equal(await p.locator('h1').innerText(), 'Landing day');
+	console.log('Kits, stale stock, surge, positional mismatch, surplus and joined pairs verified');
+}
 async function checkTouch(p) {
 	await p.setViewportSize({ width: 360, height: 640 });
 	await p.goto(base + '/preview/pallet-works?chapter=marketplace', { waitUntil: 'networkidle' });
@@ -194,6 +307,7 @@ try {
 			}
 			return report;
 		});
+		await verifyKits(p, width < 500);
 		if (width < 500) await checkTouch(p);
 		console.log({
 			width,

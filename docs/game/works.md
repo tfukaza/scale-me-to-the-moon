@@ -6,6 +6,8 @@
 
 The critical difference came from **what survives after the box moves on**. A queue ACK can erase the only remaining copy of a job. A receipt in a volatile worker can vanish with it. A durable order key can prevent the same purchase being charged twice. A retained sequence of state changes can answer a different question from a single status row. CRUD can express those records. Players still need control over placement, ownership, order, deadlines and recovery.
 
+[Open the rocket kit experiment](rocket-kits.md) for a close-up of the saved box and its delivery, plus an assembly press for matching two records.
+
 ## Start with three comparisons
 
 1. [Catalog launch, goal 2](http://127.0.0.1:5197/preview/pallet-works?chapter=catalog&goal=2). Press **Finish** then **Trace wait**. Look for pallet 20. Change the pool in Node.js, finish and trace again. Both designs can serve all 20 shoppers. Where did the 108 ms wait go?

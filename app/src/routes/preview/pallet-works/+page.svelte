@@ -1,20 +1,62 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { page } from '$app/state';
 	import { replaceState } from '$app/navigation';
 	import GameWindow from '$lib/ui/GameWindow.svelte';
 	import { mountShellLoop } from '$lib/ui/GameShell.svelte';
 	import { PaceClock } from '$lib/game/pace';
 	import { alignedSpan, pixelDensity } from '$lib/factory/pixel-density';
-	import { extras, shifts, syllabus, urlFor, type Shift } from '$lib/pallet/works/catalog';
+	import {
+		extras,
+		playable as shifts,
+		experiments,
+		syllabus,
+		urlFor,
+		type Shift,
+	} from '$lib/pallet/works/catalog';
 	import { Playback, comparison, amount, missed, passes, timestamp, goalText } from '$lib/pallet/works/playback';
-	import { geometry, worksArt, printFloor } from '$lib/pallet/works/floor';
+	import { frames as pieces } from '$lib/pallet/works/parts.json';
+	import { examine, geometry, worksArt, printFloor } from '$lib/pallet/works/floor';
 	import type { Receipt } from '$lib/pallet/works/types';
 	import parts from '$lib/pallet/works/switchbank.json';
 	const memory = new Map<string, readonly number[]>();
 	const clock = new PaceClock();
 	let field = $state<HTMLDivElement>()!;
 	let canvas: HTMLCanvasElement;
+	let caseView = $state<HTMLCanvasElement>();
+	let magnify = $state(false);
+	let saved = $state(false);
+	let unit = $state(1);
+	let split = $state(false);
+	const width = $derived(alignedSpan(split ? 160 : 316, unit)),
+		height = $derived(alignedSpan(split ? 208 : 104, unit));
+	function camera() {
+		if (!field) return;
+		const dpr = devicePixelRatio || 1;
+		split = magnify && field.clientWidth < 740;
+		const span = split ? 160 : 316;
+		const max = magnify
+			? Math.min(3.6, (innerHeight * 0.61) / (split ? 208 : 104))
+			: field.clientWidth < 740
+				? 1.4
+				: (field.clientWidth * 0.44) / 320;
+		let pixels = Math.max(1, Math.floor(Math.min((field.clientWidth - 1) / span, max) * dpr));
+		while (pixels > 1 && (alignedSpan(span, pixels / dpr) * pixels) / dpr > field.clientWidth) pixels--;
+		unit = pixels / dpr;
+	}
+	function zoomPacket() {
+		magnify = !magnify;
+		camera();
+		showPacket();
+	}
+	function showPacket() {
+		// A sticky case is already at the top even when the machines are offscreen.
+		void tick().then(() => {
+			const anchor = brief?.previousElementSibling;
+			if (anchor) window.scrollBy(0, anchor.getBoundingClientRect().bottom);
+		});
+	}
+
 	let panel = $state<'chapters' | 'receipts'>();
 	function dismiss() {
 		panel = undefined;
@@ -61,6 +103,12 @@
 	const compared = $derived(comparison(receipt, previous));
 	const check = $derived(compared.check);
 	const prior = $derived(compared.before);
+	const replies = $derived(receipt.marks.flatMap((m, i) => (m.slip ? [i] : [])));
+	const displayed = $derived(replies.findLast((i) => i <= at));
+	const delivery = $derived(displayed === undefined ? undefined : receipt.marks[displayed]);
+	const description = $derived(saved && delivery?.stored ? delivery.stored.text : delivery?.text);
+	const earlier = $derived(replies.findLast((i) => i < (displayed ?? -1)));
+	const later = $derived(replies.find((i) => i > at));
 	const incident = $derived(receipt.marks[play.problem]);
 	const inspecting = $derived(!running && !!stamp?.slip && !end);
 	let brief = $state<HTMLElement>();
@@ -77,6 +125,7 @@
 	);
 	function resize() {
 		if (!field) return;
+		camera();
 		floor = geometry(
 			field.clientWidth,
 			innerHeight,
@@ -98,6 +147,7 @@
 	}
 	function install(p: Playback, t = 0) {
 		play = p;
+		saved = false;
 		running = false;
 		time = Math.min(t, p.receipt.duration);
 		at = t ? p.at(time) : -1;
@@ -109,6 +159,7 @@
 	}
 	function open(s: Shift) {
 		dismiss();
+		magnify = false;
 		memory.set(shift.key, play.pins);
 		selected = slot = -1;
 		benchmark = previous = undefined;
@@ -165,9 +216,9 @@
 			return;
 		}
 		seek(receipt.marks[i].at, i);
-		if (receipt.marks[i].slip && floor.b.compact) {
+		if (receipt.marks[i].slip && (floor.b.compact || card.cargo)) {
 			selected = slot = -1;
-			brief?.scrollIntoView({ block: 'start' });
+			showPacket();
 		}
 	}
 	function toggle() {
@@ -176,6 +227,7 @@
 			return;
 		}
 		if (end) seek(0, -1);
+		if (card.cargo) showPacket();
 		selected = slot = -1;
 		running = true;
 	}
@@ -211,8 +263,8 @@
 		}
 		fit(Number(raw));
 	}
-	function choiceStyle(i: number) {
-		const [sx, sy, w, h] = parts[i % parts.length][0];
+	function choiceStyle(i: number, shape = false) {
+		const [sx, sy, w, h] = shape ? pieces[i][5] : parts[i % parts.length][0];
 		return (
 			'width:calc(' +
 			w +
@@ -227,7 +279,21 @@
 	}
 	$effect(() => {
 		if (!art) return;
-		render = printFloor(canvas, floor.b, floor.positions, art, play);
+		const a = art,
+			p = play,
+			view = caseView;
+		const draw = printFloor(canvas, floor.b, floor.positions, a, p);
+		render = (now, still) => {
+			draw(now, still);
+			if (view) examine(view, a, p, now, still, saved);
+		};
+	});
+	$effect(() => {
+		if (caseView && art) {
+			void width;
+			void height;
+			if (!running) examine(caseView, art, play, time, reduced, saved);
+		}
 	});
 	$effect(() => {
 		if (!running) {
@@ -323,7 +389,7 @@
 			class="pick"
 			onclick={() => {
 				if (running) seek(clock.playhead);
-				rank = shift.rank;
+				rank = shift.rank === 'Lab' ? 'Junior' : shift.rank;
 				search = '';
 				panel = 'chapters';
 			}}>▦ Chapters</button
@@ -343,8 +409,102 @@
 			{/each}
 		</nav>
 	</header>
-	<div class="brief" bind:this={brief}>
-		{#if inspecting && stamp && floor.b.compact}
+	<div
+		class="brief"
+		class:watch={!!card.cargo && running}
+		class:withCase={!!card.cargo}
+		class:magnify
+		bind:this={brief}
+	>
+		{#if card.cargo}
+			<div class="cutaway">
+				<button
+					class="enlarge"
+					aria-label={magnify ? 'Reduce packet' : 'Enlarge packet'}
+					aria-pressed={magnify}
+					onclick={zoomPacket}
+				>
+					<canvas
+						bind:this={caseView}
+						{width}
+						{height}
+						style:width={width * unit + 'px'}
+						style:height={height * unit + 'px'}
+						aria-label={description ?? 'Requested parts'}
+					></canvas>
+				</button>
+				<div class="stepper">
+					<button
+						class="play"
+						disabled={!art}
+						onclick={toggle}
+						aria-label={running ? 'Pause packet' : end ? 'Replay packet' : 'Run packet'}
+						>{running ? 'Pause' : end ? 'Replay' : time ? 'Resume' : '▶ Run'}</button
+					>
+					<button disabled={earlier === undefined} aria-label="Previous box" onclick={() => jump(earlier!)}
+						>‹</button
+					>
+					<button onclick={zoomPacket}
+						>{displayed === undefined
+							? 'Blueprint'
+							: (saved ? 'Saved · ' : 'Box · ') + timestamp(receipt.marks[displayed].at)}
+						{magnify ? '−' : '+'}</button
+					>
+					<button disabled={later === undefined} aria-label="Next box" onclick={() => jump(later!)}>›</button>
+					{#if end}<button onclick={() => document.querySelector('.result')?.scrollIntoView({ block: 'center' })}
+							>Results</button
+						>{:else}
+						<button
+							aria-label="Finish packet"
+							onclick={() => {
+								selected = slot = -1;
+								seek(receipt.duration);
+								showPacket();
+							}}>Finish</button
+						>{/if}
+				</div>
+			</div>
+			<div class="order">
+				{#if end}<p>
+						<strong>{play.passed ? 'Shipment cleared' : 'Try another arrangement'}</strong> · {goalText(check)} · {amount(
+							check.value,
+						)}
+					</p>{:else}<p>{card.brief}</p>{/if}
+				{#if description}
+					<strong>{description}</strong>
+				{:else if card.cargo === 'parts'}
+					<small>Open RabbitMQ or Node.js to choose which parts to copy.</small>
+				{:else}
+					<small>Set the two matching keys on Node.js. Red trays hold incompatible parts.</small>
+				{/if}
+				{#if card.cargo === 'parts'}
+					<div class="row comparison">
+						<button
+							disabled={!delivery}
+							class:chosen={!!delivery && saved}
+							aria-pressed={saved}
+							onclick={() => {
+								if (running) seek(clock.playhead);
+								saved = true;
+							}}>Saved box</button
+						>
+						<button
+							disabled={!delivery}
+							class:chosen={!!delivery && !saved}
+							aria-pressed={!saved}
+							onclick={() => {
+								if (running) seek(clock.playhead);
+								saved = false;
+							}}>Delivery</button
+						>
+					</div>
+					<div class="legend">
+						<span>● Master</span><span>●● Box</span><span>●●● CDN</span><span
+							>{saved ? '× Old' : '× Missing or old'}</span
+						>
+					</div>{/if}
+			</div>
+		{:else if inspecting && stamp && floor.b.compact}
 			<p>{stamp.text}</p>
 			<button
 				onclick={() => {
@@ -421,22 +581,38 @@
 						{socket.help}{#if socket.jack !== undefined}
 							Drag between here and {card.pads[socket.jack].name} to toggle fiber, or tap a part.{/if}
 					</p>
-					<div class="choices">
-						{#each socket.options as label, i}
-							<button
-								data-part={i}
-								draggable="true"
-								ondragstart={(e) => {
-									e.dataTransfer?.setData('application/x-factory-part', String(i));
-								}}
-								ondragend={() => (hover = -1)}
-								aria-pressed={play.pins[slot] === i}
-								class:chosen={play.pins[slot] === i}
-								onclick={() => fit(i)}
-							>
-								<i style={choiceStyle(i)}></i>{label}
-							</button>
-						{/each}
+					<div class="choices" class:sieve={!!socket.symbols}>
+						{#if socket.symbols}
+							{#each socket.symbols as symbol, i}
+								{@const included = (play.pins[slot] & (1 << i)) !== 0}
+								<button
+									aria-label={symbol.name}
+									aria-pressed={included}
+									class:chosen={included}
+									onclick={() => fit(play.pins[slot] ^ (1 << i))}
+								>
+									<i class="piece" style={choiceStyle(symbol.part, true)}></i>
+									<span>{included ? '✓ ' : ''}{symbol.name}<small>{symbol.reach} boxes</small></span>
+								</button>
+							{/each}
+							<button onclick={() => fit(0)}>None</button>
+							<button onclick={() => fit(socket.options.length - 1)}>All</button>
+						{:else}
+							{#each socket.options as label, i}
+								<button
+									data-part={i}
+									draggable="true"
+									ondragstart={(e) => {
+										e.dataTransfer?.setData('application/x-factory-part', String(i));
+									}}
+									ondragend={() => (hover = -1)}
+									aria-pressed={play.pins[slot] === i}
+									class:chosen={play.pins[slot] === i}
+									onclick={() => fit(i)}
+								>
+									<i style={choiceStyle(i)}></i>{label}
+								</button>
+							{/each}{/if}
 					</div>
 				</div>
 			{:else}
@@ -487,11 +663,13 @@
 						>Next {next.card.id === card.id ? 'goal' : 'chapter'} →</button
 					>
 				{:else if play.problem >= 0}<button onclick={() => jump(play.problem)}
-						>{incident?.slip
-							? incident.slip.complete
-								? 'Trace late reply'
-								: 'Trace gap'
-							: 'Trace incident'}</button
+						>{incident?.assemblies
+							? 'Trace joint'
+							: incident?.slip
+								? incident.slip.complete
+									? 'Trace late reply'
+									: 'Trace gap'
+								: 'Trace incident'}</button
 					>{/if}
 			</div>
 			{#if compared.wait >= 0 && (compared.delta || play.problem < 0)}
@@ -538,11 +716,16 @@
 	</section>
 	<footer>
 		<a href="/preview/pallet-yard">Pallet Yard</a><span>Practice · This page keeps your edits until reload</span>
-		<a href={'/preview/backend-construction?chapter=' + card.id + '&compare'}>Original bench</a>
+		{#if card.cargo}<button onclick={() => open(shifts.find((s) => s.key === 'celebrity/2')!)}
+				>Newsletter comparison</button
+			>{:else}
+			<button onclick={() => open(experiments[0])}>Rocket kits</button>
+			<a href={'/preview/backend-construction?chapter=' + card.id + '&compare'}>Original bench</a>{/if}
 	</footer>
 	<GameWindow title="Chapters" icon="BookOpen" open={panel === 'chapters'} {dismiss} closeLabel="Close chapters">
 		{#if panel === 'chapters'}
 			<div class="row">
+				<button onclick={() => open(experiments[0])}>Rocket kits</button>
 				{#each ['New Grad', 'Junior'] as tier}<button
 						class:chosen={rank === tier}
 						onclick={() => {
@@ -603,6 +786,119 @@
 		margin: auto;
 		padding: 12px 2vw;
 		font: var(--game-reading);
+	}
+	.brief.watch {
+		position: sticky;
+		top: 0;
+		z-index: 2;
+		background: #0c151f;
+	}
+	.cutaway {
+		display: grid;
+		justify-items: center;
+		gap: 3px;
+	}
+	.cutaway canvas {
+		image-rendering: pixelated;
+		display: block;
+	}
+	.cutaway .enlarge {
+		padding: 0;
+		border: 0;
+		background: transparent;
+		cursor: zoom-in;
+	}
+	.magnify .enlarge {
+		cursor: zoom-out;
+	}
+	.stepper {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		align-items: center;
+		gap: 4px;
+	}
+	.stepper button {
+		font-size: 13px;
+		padding: 6px 9px;
+		min-width: 32px;
+	}
+	.stepper button.play {
+		min-width: 63px;
+	}
+	@media (max-width: 480px) {
+		.stepper button {
+			font-size: 11px;
+			padding: 6px;
+			min-width: 29px;
+		}
+	}
+	@media (max-width: 740px) {
+		.brief.watch.magnify {
+			position: static;
+		}
+	}
+
+	.order {
+		display: grid;
+		gap: 7px;
+		flex: 1;
+		min-width: 220px;
+	}
+	.order small {
+		color: var(--lunar-muted);
+	}
+	.comparison button {
+		font-size: 12px;
+		padding: 5px 8px;
+	}
+	.legend {
+		display: flex;
+		gap: 10px;
+		flex-wrap: wrap;
+		font-size: 13px;
+	}
+	.legend span:first-child {
+		color: #86d3ff;
+	}
+	.legend span:nth-child(2) {
+		color: #82dbb2;
+	}
+	.legend span:nth-child(3) {
+		color: #c0a5ff;
+	}
+	.legend span:last-child {
+		color: #ff9980;
+	}
+	.brief.withCase {
+		flex-wrap: wrap;
+		column-gap: 18px;
+	}
+	.magnify .cutaway {
+		width: 100%;
+	}
+	.choices.sieve {
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+	}
+	.sieve button {
+		font-size: 13px;
+		min-height: 44px;
+		justify-content: center;
+		text-wrap: balance;
+	}
+	.sieve small {
+		display: block;
+		color: var(--lunar-muted);
+		margin-top: 4px;
+	}
+	.sieve i.piece {
+		background-image: url(/machines/pallet-parts.png);
+		background-size: calc(128 * var(--art-unit)) auto;
+		flex-shrink: 0;
+	}
+	.rack:has(.sieve) p {
+		max-width: 29%;
 	}
 	main.above {
 		display: flex;
@@ -871,6 +1167,18 @@
 		color: var(--lunar-coral);
 	}
 	@media (max-width: 740px) {
+		.brief.withCase {
+			justify-content: center;
+		}
+		.withCase .cutaway {
+			width: 100%;
+		}
+		.choices.sieve {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+		.rack:has(.sieve) p {
+			max-width: none;
+		}
 		main {
 			padding: 6px 1vw;
 			font-size: 14px;

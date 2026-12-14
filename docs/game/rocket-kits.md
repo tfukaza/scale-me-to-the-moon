@@ -1,0 +1,66 @@
+# Rocket kits • seeing the contents of a request
+
+[Play from the start](http://127.0.0.1:5197/preview/pallet-works?chapter=rocket-kits&goal=1) · [Launch window](http://127.0.0.1:5197/preview/pallet-works?chapter=rocket-kits&goal=2) · [Twin engines](http://127.0.0.1:5197/preview/pallet-works?chapter=rocket-kits&goal=3) · [Watch 35 seconds](recordings/kits.mp4)
+
+## The experiment
+
+Can you explain why a fast delivery is wrong by opening its box? The first two boards use the same request, queue, lookup and cache machinery as [Landing day](http://127.0.0.1:5197/preview/pallet-works?chapter=celebrity&goal=2). Instead of asking which strategy to use, each board gives the player six objects and two independent places to put a filter. The third board changes what it means to combine records.
+
+Try **Next box** in Launch window, then switch between **Saved box** and **Delivery**. These are two views of one crew's actual request. The first shows the stock at the time of the read, even when the player skipped the saved box. The second shows what arrived after all lookups. Inspecting a box costs no simulated work. The reply time stays fixed. A ghost in a saved box means free space. A red cross on a ghost means a required part never arrived. A red cross on a solid part means that an old revision arrived.
+
+The cutaway uses a separate close-up camera. Tap it on a small phone to split the same six wells across two rows. The machine floor keeps one orthographic pixel grid and the original fiber routing. A longer cable still takes the same four simulated milliseconds per hop. The larger view is especially useful when a tiny change of connector or version decides whether a shipment is valid.
+
+## What the player builds
+
+| Workshop action | Backend operation | What has to stay true |
+| --- | --- | --- |
+| Store a new master | Put by identity and revision | An older delivery cannot reverse an update. |
+| Select shapes at RabbitMQ | Filter and distribute on write | A change generates one job per linked box, including crews that never order. |
+| Fit the box pickup at Node.js | Read a prepared view | One lookup retrieves a snapshot. Its contents can lag. |
+| Select shapes at Node.js | Fetch masters on request | A clone leaves the original intact. Each selected lookup occupies service capacity. |
+| Keep or purge a shared copy | Cache a read and invalidate on write | Fast retrieval of yesterday's part still fails today's order. |
+| Fit copies into typed wells | Merge by slot | On overlap, the newest version of a part wins. In the newsletter, distinct publication IDs survive and sort newest first. |
+| Bring two stamped pieces to the press | Equality join | Every matching pair is emitted. Two matches for the same input can produce surplus assemblies. |
+
+The difference between a box and a newsletter matters. A new nose cone replaces the previous nose cone. A publisher's second post can coexist with the first. A generic “merge” needs a declared identity and ordering rule. A join has different semantics again. It makes new combinations of compatible records.
+
+## What happened
+
+These are measured runs of the same six-second inputs for each design on a given board, using seed 7143. The 200 ms check includes both completeness and freshness. Box updates count completed inserts during the measurement. A separate pending-work check prevents a backlog from looking cheap.
+
+| Board and build | Complete within 200 ms | Box updates | Slowest update | Pending |
+| --- | ---: | ---: | ---: | ---: |
+| A single order, prepack everything | 33.33% | 215 | 4,000 ms | 73 |
+| A single order, fetch all six on demand | 100% | 0 | — | 0 |
+| Launch window, keep fetching all six | 37.50% | 0 | — | 0 |
+| Launch window, prepack five, fetch the nose cone | 100% | 32 | 330 ms | 0 |
+| A bigger fleet, carry that design forward | 95.24% | 48 | 650 ms | 0 |
+| A bigger fleet, fetch tank and nose cone, keep copies for eight seconds | 28.57% | 16 | 330 ms | 0 |
+| A bigger fleet, purge those copies on change | 95.24% | 16 | 330 ms | 0 |
+
+The nose cone is the celebrity. One master fits 256 boxes. The other parts initially fit 16 each. In the rush, crew 4 gets all six parts in 258 ms when every part needs a lookup. With five prepacked parts and no nose cone route, even crew 8 gets a reply in 98 ms, but it is missing a part. Giving that crew one direct lookup alongside its saved box makes the answer complete in 178 ms.
+
+In [A bigger fleet](http://127.0.0.1:5197/preview/pallet-works?chapter=rocket-kits&goal=2&extra=1), the tank now fits 32 boxes. The prior design meets the customer target but misses both the 40-update budget and the 500 ms update limit. Fetching the two most widely shared masters on request without caching yields 85.71%. A cache helps on repeat reads only when freshness is handled.
+
+### A join you can see
+
+Two tanks arrive in diamond, circle order. Two nozzles arrive in circle, diamond order. The blueprint requires one engine of each connector. The response is checked against independent part identities.
+
+| Left and right keys | Candidates | Correct | Unwanted | Visible consequence |
+| --- | ---: | ---: | ---: | --- |
+| Position and position | 2 | 0 | 2 | Each pair recoils under the press. |
+| Same constant on both sides | 4 | 2 | 2 | Two engines seat and the spare halves still occupy red trays. |
+| Position and connector | 0 | 0 | 0 | The two kinds of marks have no common value. |
+| Connector and connector | 2 | 2 | 0 | Two assembled engines arrive in 184 ms. |
+
+A constant is shared by every record. It is deliberately different from SQL NULL. The press uses a 40 ms reservation per candidate pair, so sending everything through also takes longer.
+
+## What to keep and what to test next
+
+**Keep the visible before and after.** The most useful question for a player is “which of these six parts would change if you removed this cable or filter?” Correctness, service time and write work are independently observable. The recording shows the same box before and after lookup at 8–9 seconds, stale and fresh shared copies at 10–20 seconds and three ways to operate the press at 20–35 seconds.
+
+**Give each operation a second use.** The [tests](../../app/src/lib/pallet/works/__tests__/packages.test.ts) combine local price sheets with a shared sale for two branches, and join invoices with multiple shipments. They also cover older writes, overlapping copies, an unused saved box, renamed menus, repeatable seeds and grading changes. The [store and join](../../app/src/lib/game/resources/package-store.ts) have no artwork, story text or curriculum IDs. The [application](../../app/src/lib/pallet/works/packages.ts) resolves the fitted pieces into typed choices. The existing engine and service lanes own timing. The [case](../../app/src/lib/pallet/works/case.ts) reads snapshots.
+
+**Try a harder join.** The teaching reviewer could solve Twin engines by matching identical labels. A useful following shipment would have both repeated connector shapes and repeated batch stripes. A connector alone and a stripe alone should each admit an extra pair. Let the player physically compare the two stamps and test a compound key. Verify that the wrong candidate remains identifiable in a paused frame.
+
+**Retain separate infrastructure mechanics.** A connector match says nothing about admission, lock ownership, retry identity, or whether a job receipt survived a crash. A small vocabulary for manipulating data can coexist with independent rules for time, contention, permissions and durability. The pilots use fixed six-part orders, two connector types, a single press and one representative clone action per response. The case shows every returned slot. The store and queue still transport compact cartons. These boards test a direction for the [88-goal study](works.md). The other goals retain their existing presentations. Independent agent playtests establish solvability and expose friction. Human transfer and long-term enjoyment remain open questions.

@@ -4,6 +4,17 @@
 
 Run `npm run dev -- --host 127.0.0.1 --port 5197 --strictPort` from the study worktree's app directory. Progress in this experiment lasts for the page session. Open a level directly with `?level=3` or use the numbered tabs. Try Finish on the initial arrangement, inspect a missed ticket, then change the floor and rerun. Drag a sorter sign onto a pad or click to flip it.
 
+## Rocket kits • 14 December
+
+[Play the three goals](http://127.0.0.1:5197/preview/pallet-works?chapter=rocket-kits) · [Study and measurements](rocket-kits.md) · [35-second cutaway](recordings/kits.mp4) · [Launch window on desktop](construction-images/kits-launch.png) · [Phone mismatch](construction-images/kits-joint.png) · [Phone match](construction-images/kits-seated.png)
+
+**Hypothesis.** A physical view of one packet could expose the difference between a prepared box, a fresh clone and a bad assembly, even when the request was fast.
+
+* The hands-on tester cleared Launch window and Twin engines on phone and desktop. They followed crew 4's 58 ms miss to crew 5's 118 ms miss, recovered the previous receipt and verified the successful hybrid. They caught mobile zoom changing only its label. The two-row zoom passed retesting at widths 360 and 390. Finish is available beside the packet as well as below the floor.
+* The independent art review compared live and paused states with the original queue. Lower Run had scrolled the loaded dock and cutaway out of sight. Both now stay visible on launch at 1280/1.25, 390/2.625, 375/3 and 360/2.75. The shorter input racks cleared the cropped posts. The final 360 px check found no horizontal overflow. Selecting Inspect return seats the assemblies immediately, while live motion retains all six poses.
+* The teaching reviewer found that the filter split transfers to a changed audience, and that the press could be solved by matching two identical menu labels. The next join test should require reading two independent marks. The comparison now lets the player look inside the actual stored box and the delivery for the very same request. The old version remains physically present under a red cross. An absent part leaves a ghost.
+* The browser run exercised both board sizes, all three lab goals and the changed-fleet transfer. The original 88 goals retained identical checks against the pre-pilot evidence across 16,107 sampled frames per size. Reproduce with `node tools/art/lunar/verify-works.mjs`. Record the close-ups with `node tools/art/lunar/record-works.mjs --kits` against the study server.
+
 ## The receiving crane • 14 December
 
 [Play Landing day](http://127.0.0.1:5197/preview/pallet-works?chapter=celebrity&goal=2) · [A desk doubles](http://127.0.0.1:5197/preview/pallet-works?chapter=celebrity&goal=2&extra=1) · [18-second comparison](recordings/returns.mp4) · [History across months](http://127.0.0.1:5197/preview/pallet-works?chapter=history-store&goal=3)

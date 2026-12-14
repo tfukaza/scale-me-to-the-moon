@@ -174,6 +174,7 @@ export class StationView {
 				if (
 					!this.work ||
 					this.work.until <= m.at ||
+					(m.component !== undefined && this.work.mark.op === 'read' && m.op === 'work') ||
 					m.until !== undefined ||
 					m.purge ||
 					m.op === 'write' ||

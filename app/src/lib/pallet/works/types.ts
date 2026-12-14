@@ -9,18 +9,20 @@ export interface Pad {
 export interface Socket {
 	/** Optional second endpoint. A cable fits position 1, position 0 unplugs. */
 	jack?: number;
+	symbols?: readonly { name: string; part: number; reach: number }[];
 	pad: number;
 	title: string;
 	options: readonly string[];
 	help: string;
 }
 export interface OrderCard {
+	cargo?: 'parts' | 'assemblies';
 	id: string; // chapter id
 	goal: number; // 1-based
 	title: string;
 	brief: string;
 	lesson: string;
-	pads: readonly Pad[]; // 2–5 machines, indexed from 0
+	pads: readonly Pad[]; // 2–6 machines, indexed from 0
 	sockets: readonly Socket[];
 	start: readonly number[]; // indices into options
 }

@@ -7,6 +7,8 @@ import type { UploadFile } from '../../game/upload-service';
 import type { FeedLoad } from '../../factory/feed-service';
 
 export interface StationPlan {
+	distribute: readonly number[];
+	fetch: readonly number[];
 	first: boolean;
 	second: boolean;
 	third: boolean;
@@ -39,6 +41,8 @@ export interface StationPlan {
 	discard: boolean;
 }
 const installed: StationPlan = {
+	distribute: [],
+	fetch: [],
 	first: true,
 	second: true,
 	third: true,
@@ -111,6 +115,7 @@ export interface Upload {
 }
 export interface Feed {
 	mode: 'projection';
+	stock?: readonly string[];
 	load: FeedLoad;
 	duration: number;
 }

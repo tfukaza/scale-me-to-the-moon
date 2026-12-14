@@ -1,6 +1,14 @@
 import type { PackingSlip } from './resources/packing-slip';
 
 export interface Mark {
+	component?: number;
+	/** Slots with a physical item that failed the revision check. */
+	stale?: readonly number[];
+	/** Contents of this customer's saved box before serving this exact request. */
+	stored?: { slip: PackingSlip; stale: readonly number[]; text: string };
+	connector?: number;
+	pair?: { left: number; right: number };
+	assemblies?: readonly { left: number; right: number }[];
 	/** A returned page can be incomplete or late even though it reached the dock. */
 	slip?: PackingSlip;
 	wipe?: boolean;
