@@ -250,8 +250,8 @@ export class Yard {
 			case 'arrive': {
 				const side: Side = t.stage === 'miss' ? 0 : t.side;
 				const q = this.waiting[side];
+				t.landing = side;
 				if (!admitToBuffer(q, t, !!this.busy[side], this.level.buffer)) {
-					t.landing = side;
 					t.droppedAt = this.overflowAt[side] = at;
 					t.reason = 'Dropped · buffer full';
 					this.result.overflow ||=
@@ -339,7 +339,6 @@ export class Yard {
 			t = q.shift();
 		if (!t) return;
 		t.queued += at - t.start;
-		t.landing = side;
 		this.busy[side] = t;
 		const machine = this.layout.pads[side];
 		this.move(t, 'service', at, machine === 'edge' || machine === 'empty' ? 12 : 60, 'complete');

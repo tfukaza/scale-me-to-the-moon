@@ -1,3 +1,4 @@
+import type { Mount } from './tracking';
 import { edgeLanding, edgeChamber, edgePocket, edgeBuffer } from './edge';
 import { box, tray, stamp } from './cargo';
 import type { Item, Tray, Machine } from './yard';
@@ -42,6 +43,7 @@ export function vault(
 	phase: number,
 	purge: boolean,
 	alarm: boolean,
+	mount: Mount,
 ) {
 	const order = job?.order;
 	const writing = !!order?.write;
@@ -60,7 +62,7 @@ export function vault(
 		const [dx, dy] = anchors.pockets[j];
 		box(ctx, x + dx, y + datum + dy + 7, item.key, item.version);
 	}
-	if (order) {
+	if (job && order) {
 		const { table, record } = anchors.positions[index];
 		tray(ctx, x + table[0], y + datum + table[1] + 8, order.key, order.version, !contact && writing, writing);
 		if (contact)
@@ -71,6 +73,7 @@ export function vault(
 				order.key,
 				writing ? order.version : records[slot].version,
 			);
+		mount(job, x + table[0], y + datum + table[1] + 8);
 	}
 	moduleFrame(ctx, art, x, y, alarm ? 12 : 11);
 }

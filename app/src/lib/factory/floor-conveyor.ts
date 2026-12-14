@@ -1,5 +1,5 @@
 import { crate, rim, track, strokes } from './lunar-atlas.json';
-import { crates, gates, sorterPose, usesRim, type Stamp } from './lunar-transit';
+import { crates, gates, sorterPose, usesRim, type CrateMount, type Stamp } from './lunar-transit';
 import { crateSheets, type CrateKind } from './lunar-crates';
 import type { QueueLine } from '../game/resources/broker';
 import { pixelCount } from './traffic-playback';
@@ -68,10 +68,10 @@ export async function conveyorPainter(conveyor: HTMLImageElement, treatment: str
 	};
 	return {
 		railing,
-		unload(ctx: Context, line: QueueLine, x: number, y: number, now: number, still: boolean, motionRate = 1) {
+		unload(ctx: Context, line: QueueLine, x: number, y: number, now: number, still: boolean, motionRate = 1, mount?: CrateMount) {
 			const raised = usesRim(line);
 			if (raised) gates(ctx, gate, line, x, y, now, still, motionRate);
-			crates(ctx, packet, line, x, y, now, still, motionRate);
+			crates(ctx, packet, line, x, y, now, still, motionRate, mount);
 			if (raised) railing(ctx, x, y, true);
 			if (line.depth > track.length) {
 				ctx.fillStyle = '#fff9df';

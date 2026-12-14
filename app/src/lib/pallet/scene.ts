@@ -1,3 +1,4 @@
+import { Tracking } from './tracking';
 import { vaultArt, vault, landing, chamberSlot, pocket, bufferSlot } from './vault';
 import { sorterArt, drawRouter } from './sorter';
 import { edgeArt, drawEdge, swing } from './edge';
@@ -181,13 +182,10 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 		const frame = Math.floor(now / (work ? 10 : 56)) % 6;
 		c.drawImage(all[name], frame * 136, (hot ? 2 : work ? 1 : 0) * 132, 136, 132, x - 68, y - 116, 136, 132);
 	}
-	function mark(x: number, y: number, color: string) {
-		c.fillStyle = '#131b23';
-		c.fillRect(x - 5, y - 5, 11, 11);
-		c.fillStyle = color;
-		c.fillRect(x - 3, y - 3, 7, 7);
-	}
-	return (still: boolean, selected = -1) => {
+	const tracking = new Tracking(c, yard.trays);
+	function paint(still: boolean, selected = -1) {
+		tracking.begin(selected);
+		const pinned = yard.trays[selected];
 		const now = yard.engine.now,
 			time = still ? 0 : now;
 		c.drawImage(ground, 0, 0);
@@ -202,14 +200,16 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 				);
 		for (const t of yard.trays) {
 			const elapsed = now - t.start;
-			const color = t.order.write ? '#ffb360' : '#7bffd9';
-			if (t.stage === 'miss' || t.stage === 'fill') bridge.pulse(c, elapsed - timings.upstream, t.stage === 'miss');
+			const trace = pinned === t ? '#ffe261' : t.order.editor ? '#fff4ce' : undefined;
+			const color = trace ?? (t.order.write ? '#ffb360' : '#7bffd9');
+			if (t.stage === 'miss' || t.stage === 'fill')
+				bridge.pulse(c, elapsed - timings.upstream, t.stage === 'miss', trace);
 			if (t.stage === 'arrive') inlet.pulse(c, elapsed - timings.dock, false, color);
 			if (t.stage === 'forward') lines[t.side].pulse(c, elapsed - timings.sort, false, color);
 			if (t.stage === 'return') {
 				const error = t.droppedAt !== undefined;
-				lines[error ? t.landing : t.side].pulse(c, elapsed - timings.pack, true, error ? '#ff6542' : undefined);
-				inlet.pulse(c, elapsed - timings.pack - messageHopMs - timings.relay, true, error ? '#ff6542' : undefined);
+				lines[error ? t.landing : t.side].pulse(c, elapsed - timings.pack, true, error ? '#ff6542' : trace);
+				inlet.pulse(c, elapsed - timings.pack - messageHopMs - timings.relay, true, error ? '#ff6542' : trace);
 			}
 		}
 
@@ -219,7 +219,7 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 			const [x, y] = bay(b, i);
 			const ready = now < o.at,
 				returned = t.stage === 'done' && now >= t.end + 18;
-			if (ready || (returned && t.droppedAt === undefined))
+			if (ready || (returned && t.droppedAt === undefined)) {
 				tray(
 					c,
 					x,
@@ -229,6 +229,8 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 					ready ? !!o.write : o.write ? !t.actual : !!t.actual,
 					!!o.write,
 				);
+				tracking.mount(t, x, y);
+			}
 			c.fillStyle = ready ? '#aec6d1' : !returned ? '#faca7b' : t.reason ? '#ff887a' : '#8ce7ad';
 			if (t.droppedAt !== undefined) {
 				c.fillStyle = '#ff644d';
@@ -237,7 +239,6 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 					c.fillRect(x + j, y - 11 - j, 2, 2);
 				}
 			} else if (!ready) c.fillRect(x - 3, y - 4, 6, 2);
-			if (i === selected) mark(x, y - 26, '#fff0a7');
 		}
 		machine(
 			'client',
@@ -260,7 +261,7 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 				}
 				// Compress the release stroke to clear the next 75 ms handoff.
 				const deck = yard.decks[row];
-				conveyor.unload(c, deck, g, y, now, still, 24);
+				conveyor.unload(c, deck, g, y, now, still, 24, tracking.queue);
 				frame(c, 3 + row + (!still && now - deck.lastDispatch < 36 ? 2 : 0), g - 51, y - 4);
 			}
 		} else {
@@ -281,6 +282,7 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 					132,
 				);
 			} else machine('nodejs', g, m - 16, false, time);
+			if (routed && age >= 0 && age < timings.sort) tracking.mount(routed, g - 28, m - 7, true);
 			drawRouter(
 				c,
 				all[sorterArt],
@@ -333,6 +335,7 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 					phase,
 					purge,
 					now - yard.overflowAt[i] < 85,
+					tracking.mount,
 				);
 			else if (pad === 'edge') {
 				drawEdge(
@@ -347,6 +350,7 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 					phase,
 					purge,
 					now - yard.overflowAt[i] < 85,
+					tracking.mount,
 				);
 			} else {
 				c.fillStyle = '#f2ce8d';
@@ -357,6 +361,7 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 				const o = q[j].order;
 				const [x0, y0] = bufferSlot(pad, p, y);
 				packet(c, x0, y0 - j * 12, o.key, !!o.write);
+				tracking.mount(q[j], x0, y0 - j * 12, true);
 			}
 		}
 		// Cartons only move on local lifting gear. The network carries light alone.
@@ -405,6 +410,7 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 						y = y0 - 12 * (yard.level.buffer ?? 1) + round(50 * progress * progress - 17 * progress);
 					c.globalAlpha = Math.min(1, (40 - age) / 12);
 					packet(c, x, y, o.key, !!o.write);
+					tracking.mount(t, x, y, true);
 					c.globalAlpha = 1;
 				}
 				continue;
@@ -414,7 +420,10 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 					if (elapsed < timings.dock) {
 						pos = lift(ix, Math.min(1, elapsed / 18));
 					} else if (elapsed >= timings.dock + messageHopMs) {
-						if (!yard.level.interval) packet(c, g - 28, m - 7, o.key, !!o.write);
+						if (!yard.level.interval) {
+							packet(c, g - 28, m - 7, o.key, !!o.write);
+							tracking.mount(t, g - 28, m - 7, true);
+						}
 						continue;
 					} else continue;
 					break;
@@ -429,6 +438,7 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 							: Math.max(0, (2 * (elapsed - timings.sort - messageHopMs)) / timings.unload - 1);
 						if (yard.busy[k] || progress < 0.12) {
 							packet(c, bx, by - 12 * yard.waiting[k].length, o.key, !!o.write);
+							tracking.mount(t, bx, by - 12 * yard.waiting[k].length, true);
 							continue;
 						}
 						pos = [round(bx + (sx - bx) * progress), round(by + (sy - by) * progress)];
@@ -457,10 +467,19 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 				}
 				case 'return': {
 					const second = timings.pack + messageHopMs + timings.relay;
-					if (elapsed < timings.pack) pos = landing(pads[k], p, rows[k]);
-					else if (elapsed >= second + messageHopMs) pos = lift(ix, 1);
+					if (elapsed < timings.pack) {
+						// Pack replies on the corner shoe so the next arrival has a free lift.
+						const travel = still ? 1 : Math.min(1, (elapsed * 2) / timings.pack);
+						pos =
+							pads[k] === 'empty'
+								? landing(pads[k], p, rows[k])
+								: swing(c, all[edgeArt], p, rows[k], pads[k] === 'edge', 0.45 * travel);
+					} else if (elapsed >= second + messageHopMs) pos = lift(ix, 1);
 					else if (elapsed >= timings.pack + messageHopMs && elapsed < second) {
-						if (!yard.level.interval) packet(c, g, m + 9, o.key, !!o.write);
+						if (!yard.level.interval) {
+							packet(c, g, m + 9, o.key, !!o.write);
+							tracking.mount(t, g, m + 9, true);
+						}
 						continue;
 					} else continue;
 					loaded = o.write ? !t.actual : !!t.actual;
@@ -478,7 +497,8 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 			if ((t.stage === 'done' || t.stage === 'return' || t.stage === 'arrive') && x === d + 48 && y >= m - 145)
 				frame(c, 2, x, y + 4);
 			tray(c, x, y + 7, o.key, version, loaded, !!o.write);
-			if (o.editor) mark(x + 8, y - 12, '#fff6cb');
+			tracking.mount(t, x, y + 7);
 		}
-	};
+	}
+	return Object.assign(paint, { hit: (x: number, y: number) => tracking.hit(x, y) });
 }

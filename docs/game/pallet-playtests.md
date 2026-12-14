@@ -20,6 +20,29 @@ The close-ups sample the same renderer and simulation as the game. Labels give t
 | 25–31 s | The CDN purges the old edition, fetches a replacement, then serves a local hit. |
 | 31–36 s | The copy arrives before the visitor. The nearby shelf already holds the new edition. |
 
+## Follow one request • 14 December
+
+[Watch the 13-second editor comparison](recordings/editor.mp4) · [Play The morning edition](http://127.0.0.1:5197/preview/pallet-yard?level=3) · [Paused phone view](construction-images/yard-pickup-phone.png)
+
+**Question.** Can a player tell that an editor received old data even when the replica looks up to date at delivery?
+
+Three independent reviews found the same blind spot. A hands-on player tapped the moving tray at 212 ms and selected nothing. The live description only said “service” at the warehouse. The art reviewer compared selected and unselected frames at 304 ms on desktop and phone. All 121 changed pixels belonged to the square on the vacant crane slot. The teaching reviewer noticed that the replica catches up between pickup and delivery. Inspecting the final shelves can lead to the wrong diagnosis.
+
+Select ticket 4 or tap its pallet. An ivory E identifies the editor. Brass clips follow the selected carrier through the crane, queue, service and return. A gold pulse identifies its fiber hop. Tap a different tray to switch jobs. The clip stays with the same order when changing a route. After finishing, use **Show pickup**, **Show write** or **Show drop** to pause the same workload halfway through packing the reply. Resume continues on the existing simulation clock. Finish returns to the results.
+
+Install a read replica, link Copy, route public reads to B, then change only the editor destination. These are matched runs with seed 7143, eight requests and an 850 ms window.
+
+| Editor route | Selected tray at 343 ms | Reply at 384 ms | Timely and correct |
+|---|---|---|---|
+| B, read replica | Original | 184 ms, no queue wait, old copy | 7/8 |
+| A, PostgreSQL | Sealed | 184 ms, no queue wait, fresh copy | 8/8 |
+
+The read completes at 336 ms. The replica accepts the correction at 366 ms, after the reply left the shelf. The returned pallet keeps the edition it actually fetched. As a second test, Encore ticket 6 can return stale data from the CDN in 136 ms or fresh data from the primary in 184 ms. The faster route misses the freshness promise.
+
+The art reviewer confirmed that deselecting now removes the clips on the lift while the credential stays. A further frame check exposed a collision with the next arrival. Packing the response on the pivoting shoe freed the lift. The reviewer rechecked both trays at 4.5 seconds and both returned editions at 12 seconds in the clip. The original RabbitMQ roller animation exposes its parcel positions to the tracking tool. Its pickup timing and the fixed 4 ms fiber cost are unchanged.
+
+Browser checks covered 1280 × 900 at DPR 1.25, 390 × 844 at 2.625 and 414 × 896 with reduced motion at 3. They included tapping the active handoff, resuming, switching the editor route, replaying the eighth spill from Two busy studios, and following a rush job on the upper queue. [Replay tests](../../app/src/lib/pallet/__tests__/inspection.test.ts) verify both destinations and identical final results after inspection. The comparison tests whether the evidence is visible. It leaves open whether first-time players can predict the outcome without the captions.
+
 ## What changed after playing
 
 The first pass made the solution too easy to guess from policy names. Dispatch now gives you three pickup positions. Each picks a class when both queues have work. Players can watch the wheel skip contention when a row empties. Exhausting the eight settings found one winning sequence. The ordering matters because a late urgent tray and a starved regular tray both cost a delivery.
@@ -88,4 +111,5 @@ node bake-switch.mjs --verify
 node bake-vault.mjs --verify
 node bake-edge.mjs --verify
 node record-yard.mjs --play
+node record-yard.mjs --editor
 ```

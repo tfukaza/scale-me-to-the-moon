@@ -1,3 +1,4 @@
+import type { Mount } from './tracking';
 import { box, tray, stamp } from './cargo';
 import type { Item, Tray } from './yard';
 import model from './edge.json';
@@ -52,6 +53,7 @@ export function drawEdge(
 	phase: number,
 	purge: boolean,
 	alarm: boolean,
+	mount: Mount,
 ) {
 	const order = job?.order;
 	let slot = 0;
@@ -83,5 +85,6 @@ export function drawEdge(
 		const saved = records[slot];
 		box(c, x + u, y + datum + v + 7, saved.key, saved.version);
 	}
+	if (job) mount(job, x + model.table[0], y + datum + model.table[1] + 8);
 	stamp(c, art, x, y, model.alarm[Number(alarm)]);
 }

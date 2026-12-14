@@ -5,6 +5,7 @@
 	import { PaceClock } from '$lib/game/pace';
 	import { mountShellLoop } from '$lib/ui/GameShell.svelte';
 	import { alignedSpan, pixelDensity } from '$lib/factory/pixel-density';
+	import { describeTray, handoffAt } from '$lib/pallet/inspection';
 	import { bay, board, assets, scene } from '$lib/pallet/scene';
 	import { levels } from '$lib/pallet/levels';
 	import {
@@ -27,7 +28,7 @@
 		unit = $state(1),
 		art = $state.raw<Awaited<ReturnType<typeof assets>>>(),
 		error = $state('');
-	let draw = $state.raw<(still: boolean, selected?: number) => void>();
+	let draw = $state.raw<ReturnType<typeof scene>>();
 	let open = $state<Side | 'link' | null>(null),
 		hint = $state(false),
 		running = $state(false),
@@ -53,12 +54,12 @@
 			if (yard.won && !cleared.includes(index)) cleared = [...cleared, index];
 		}
 	}
-	function load(next: Layout) {
-		clock.reset();
+	function load(next: Layout, at = 0) {
+		clock.reset(at);
 		running = false;
 		open = null;
-		selected = -1;
 		yard = new Yard(level, structuredClone(next));
+		if (at) yard.engine.advanceTo(at);
 		refresh();
 	}
 	function change(next: Layout) {
@@ -69,6 +70,7 @@
 		load(next);
 	}
 	function reset() {
+		selected = -1;
 		history = [];
 		edits = 0;
 		hint = false;
@@ -101,43 +103,25 @@
 		turns[i] = !turns[i];
 		change({ ...layout, turns });
 	}
-	function inspectPallet(event: MouseEvent, slot: number) {
-		// Physical slots may overlap. Keyboard activation addresses the focused slot directly.
-		if (event.detail) {
-			const rect = canvas.getBoundingClientRect();
-			const x = ((event.clientX - rect.left) * b.w) / rect.width;
-			const y = ((event.clientY - rect.top) * b.h) / rect.height;
-			let nearest = 18;
-			slot = -1;
-			for (let i = 0; i < yard.trays.length; i++) {
-				const [cx, cy] = bay(b, i);
-				const distance = Math.hypot(x - cx, y - (cy - 12));
-				if (distance <= nearest) {
-					nearest = distance;
-					slot = i;
-				}
-			}
-			if (slot === -1) return;
-		}
-		selected = selected === slot ? -1 : slot;
+	// Sample a moving target when the pointer goes down. Only a completed tap
+	// selects it, so scrolling a narrow floor does not claim a passing tray.
+	let pressed = -1;
+	function aim(event: PointerEvent) {
+		pressed = -1;
+		if (!event.isPrimary || event.button !== 0) return;
+		const rect = canvas.getBoundingClientRect();
+		pressed =
+			draw?.hit(
+				((event.clientX - rect.left) * b.w) / rect.width,
+				((event.clientY - rect.top) * b.h) / rect.height,
+			) ?? -1;
 	}
-	function inspect(t: (typeof yard.trays)[number]) {
-		if (t.droppedAt !== undefined) {
-			return 'Dropped · buffer full · ' + (t.landing ? 'B' : 'A') + ' at ' + t.droppedAt + ' ms';
-		}
-		if (t.stage !== 'done') return t.stage;
-		return (
-			(t.reason || 'Delivered') +
-			' in ' +
-			(t.end - t.order.at) +
-			' ms · ' +
-			(t.side ? 'B' : 'A') +
-			(t.fetched ? ' → A → B' : '') +
-			' · ' +
-			t.queued +
-			' ms waiting' +
-			(t.actual ? ' · ' + (t.actual > 1 ? 'sealed' : 'original') : '')
-		);
+	function inspectPallet(event: MouseEvent, slot = -1) {
+		if (event.detail) slot = pressed;
+		pressed = -1;
+		if (slot < 0) return false;
+		selected = selected === slot ? -1 : slot;
+		return true;
 	}
 	function play() {
 		if (done) load(layout);
@@ -149,7 +133,7 @@
 		open = null;
 		yard.engine.advanceTo(level.duration);
 		refresh();
-		draw?.(reduced);
+		draw?.(reduced, selected);
 	}
 	function style(x: number, y: number) {
 		return 'left:' + Math.round(x * unit) + 'px;top:' + Math.round(y * unit) + 'px';
@@ -193,7 +177,7 @@
 		const q = matchMedia('(prefers-reduced-motion: reduce)');
 		const motion = () => {
 			reduced = q.matches;
-			draw?.(reduced);
+			draw?.(reduced, selected);
 		};
 		motion();
 		q.addEventListener('change', motion);
@@ -260,14 +244,25 @@
 				aria-label="Fiber links carry requests and replies between the crane, sorter and warehouses"
 			></canvas>
 			{#if !art}<div class="loading">{error || 'Lowering the crane…'}</div>{/if}
+			{#if locked}
+				<button
+					class="track"
+					onpointerdown={aim}
+					tabindex="-1"
+					aria-hidden="true"
+					onclick={(event) => inspectPallet(event)}
+				></button>
+			{/if}
 			{#each yard.trays as job, i}
 				{@const origin = bay(b, i)}
 				<button
 					class="dockslot"
+					onpointerdown={aim}
 					style={style(origin[0], origin[1] - 12)}
 					style:width={36 * unit + 'px'}
 					style:height={36 * unit + 'px'}
 					aria-label={'Inspect pallet ' + job.id}
+					aria-pressed={selected === i}
 					onclick={(e) => inspectPallet(e, i)}
 				></button>
 			{/each}
@@ -334,8 +329,10 @@
 			<button
 				class="hit"
 				aria-label="Inspect sorter"
+				onpointerdown={aim}
 				style={style(b.gate, b.mid - 32)}
-				onclick={() => {
+				onclick={(event) => {
+					if (locked && inspectPallet(event)) return;
 					flash = !flash;
 					hint = flash;
 				}}
@@ -402,6 +399,7 @@
 					class:failed={(arrived && !!t.reason) || dropped}
 					class:current={selected === i}
 					aria-label={'Ticket ' + t.id}
+					aria-pressed={selected === i}
 					onclick={() => (selected = selected === i ? -1 : i)}
 				>
 					{arrived || dropped
@@ -428,9 +426,9 @@
 		{#if selected >= 0 && !done}
 			{@const t = yard.trays[selected]}
 			Ticket {t.id} · {t.order.editor ? 'Editor' : t.order.urgent ? 'Rush' : t.order.write ? 'Store' : 'Collect'}
-			{t.order.key ? 'orange circle' : 'teal diamond'} · {t.order.limit} ms allowed · {time < t.order.at
-				? 'Waiting at dock'
-				: inspect(t)}
+			{t.order.key ? '●' : '◆'} · {t.order.limit} ms{!t.order.write && (t.order.min ?? t.order.version) > 1
+				? ' · Seal required'
+				: ''} · {time < t.order.at ? 'Waiting at dock' : describeTray(yard, t)}
 		{:else if done && yard.won}<span>✓ {level.lesson}</span><button
 				class="run"
 				onclick={() => enter((index + 1) % levels.length)}
@@ -443,7 +441,7 @@
 		{:else if time}{status.overflow || status.last || 'Follow the first tray from the crane.'}
 		{:else}{level.interval
 				? 'Tap each wheel slot to toggle its pickup. The wheel advances only when both lines have work.'
-				: 'Tap + to build. Flip a sign or drag it to a pad.'} Select a ticket to see its deadline.{/if}
+				: 'Tap + to build. Flip a sign or drag it to a pad.'} Tap a tray or ticket to follow it.{/if}
 	</div>
 	{#if done && selected >= 0}
 		{@const job = yard.trays[selected]}
@@ -455,7 +453,10 @@
 					: job.order.write
 						? 'Write'
 						: 'Read'}
-			{job.order.key ? '●' : '◆'} · {job.order.limit} ms allowed · {inspect(job)}
+			{job.order.key ? '●' : '◆'} · {job.order.limit} ms allowed · {describeTray(yard, job)}
+			<button onclick={() => load(layout, handoffAt(job))}
+				>{job.droppedAt !== undefined ? 'Show drop' : job.order.write ? 'Show write' : 'Show pickup'}</button
+			>
 		</div>
 	{/if}
 </main>
@@ -555,6 +556,24 @@
 		width: 100%;
 		height: 100%;
 		image-rendering: pixelated;
+	}
+	.track {
+		position: absolute;
+		inset: 0;
+		background: transparent;
+		border: 0;
+		cursor: default;
+	}
+	.track:hover:enabled {
+		background: transparent;
+	}
+	.hit:disabled {
+		pointer-events: none;
+	}
+	.analysis button {
+		margin-left: 6px;
+		padding: 5px 8px;
+		font-size: 12px;
 	}
 	.analysis {
 		color: var(--lunar-amber);

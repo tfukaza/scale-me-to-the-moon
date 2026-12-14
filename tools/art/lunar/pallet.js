@@ -87,6 +87,40 @@ function skid(m, key, write) {
 	emblem(m, -5.1, 13.3, 6.9, key, 4.5);
 }
 
+// An editor's paper docket sits in a steel sleeve on the right corner.
+// The brass tracking clamps ride the two front pallet rails. Both parts
+// fit the smaller slip carrier at the socket and on the dispatch deck.
+function fitting({ block, box }, kind) {
+	const small = kind >= 2;
+	const r = small ? 6 : 11;
+	if (kind % 2) {
+		const x = r - 0.5,
+			z = small ? -1 : -3;
+		block(x, z, 0, 3, 4, 13, iron);
+		const plate = (u, d, h, w, thick, height, color) => {
+			const part = box(x + (u + d) * Math.SQRT1_2, z + (d - u) * Math.SQRT1_2, h, w, thick, height, lamp(color));
+			part.rotation.y = Math.PI / 4;
+		};
+		const base = small ? 5 : 10;
+		plate(0, 1, base, 11, 2, 14, 0x172736);
+		plate(0, 2.2, base + 1, 9, 1, 12, 0xfff0c7);
+		plate(-2, 3.6, base + 3, 2.4, 1, 8, 0x142235);
+		for (const y of [3, 6, 9]) plate(0, 3, base + y, 5.8, 1, 1.55, 0x142235);
+		return;
+	}
+	const n = small ? 4 : 7;
+	for (const side of [-1, 1]) {
+		const led = lamp(0xffde61);
+		const x = side * r;
+		block(x, r, 0, 4, 4, 7, brass);
+		box(x, r, 6, 4, 4, 2, led);
+		box(x - side * (n / 2), r, 5, n, 3, 3, led);
+		box(x, r - n / 2, 5, 3, n, 3, led);
+		box(x, r + 2, 1, 3, 1, 5, led);
+	}
+	// A central cross bar locks both clips to the stiles.
+	block(0, r + 1, 0, 2 * r, 1.5, 2, gold);
+}
 function socket(m, x, z, open) {
 	const { block, shaft, post } = m;
 	block(x, z, -4, 27, 27, 2.3, dark);
@@ -153,6 +187,7 @@ export function bakeCargo(type, index, scale) {
 	return releaseFrame(
 		(m) => {
 			if (type === 'dock') platform(m, index);
+			else if (type === 'fitting') fitting(m, index);
 			else if (type === 'box') carton(m, index % 3, index >= 3);
 			else if (type === 'packet') message(m, index % 3, index >= 3);
 			else skid(m, index % 3, index >= 3);

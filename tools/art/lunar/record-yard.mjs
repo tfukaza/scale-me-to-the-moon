@@ -143,10 +143,47 @@ const shots = [
 		[5, 'B', 710, 'CDN cache'],
 	],
 ];
+// Matched editor reads. Keep the two physical deliveries synchronized and
+// hold the same inspection point as Show pickup before letting the copy land.
+const editorShots = [
+	[
+		4,
+		0.25,
+		'Follow the editor',
+		'Watch the brass clips. Which tray will leave with the sealed correction?',
+		[2, 'B', 258, 'B   Read replica', false, 1],
+		[2, 'A', 258, 'A   PostgreSQL', false, 0],
+	],
+	[
+		2,
+		0,
+		'At pickup',
+		'The replica still holds the original. The editor needs the red seal.',
+		[2, 'B', 343, 'B   Read replica', false, 1],
+		[2, 'A', 343, 'A   PostgreSQL', false, 0],
+	],
+	[
+		3,
+		0.15,
+		'Copy arrives',
+		'The replica catches up at 366 ms. The reply is already on its way.',
+		[2, 'B', 343, 'B   Read replica', false, 1],
+		[2, 'A', 343, 'A   PostgreSQL', false, 0],
+	],
+	[
+		4,
+		0.2,
+		'Back at the dock',
+		'Both reads took 184 ms. Only the tray on the right brought back the correction.',
+		[2, 'dock', 378, 'Via B   Original', false, 1],
+		[2, 'dock', 378, 'Via A   Sealed', false, 0],
+	],
+];
 async function closeups() {
+	const compare = process.argv.includes('--editor');
 	const page = await browser.newPage();
 	await page.goto(url, { waitUntil: 'networkidle' });
-	const name = resolve(dir, 'machines.mp4');
+	const name = resolve(dir, compare ? 'editor.mp4' : 'machines.mp4');
 	const ff = spawn(
 		'ffmpeg',
 		[
@@ -200,9 +237,13 @@ async function closeups() {
 				c.textAlign = align;
 				c.fillText(s, x, y);
 			}
-			function pane([id, focus, start, label, starter], k) {
+			function pane([id, focus, start, label, starter, editor], k) {
 				const l = levels[id];
-				const yard = new Yard(l, starter ? l.start : { ...l.start, ...design[id] });
+				const layout = starter ? l.start : { ...l.start, ...design[id] };
+				if (editor !== undefined) layout.paths = { ...layout.paths, editor };
+				const yard = new Yard(l, layout);
+				const selected = editor === undefined ? -1 : yard.trays.findIndex((t) => t.order.editor);
+
 				const can = document.createElement('canvas');
 				const render = scene(can, B, art, yard);
 				const cx = focus === 'gate' ? B.gate : focus === 'dock' ? B.dock : B.store;
@@ -216,7 +257,7 @@ async function closeups() {
 				return (dt) => {
 					const ms = start + dt;
 					yard.engine.advanceTo(ms);
-					render(false);
+					render(false, selected);
 					c.save();
 					c.beginPath();
 					c.rect(x + 1, 50, 478, 440);
@@ -247,7 +288,7 @@ async function closeups() {
 					c.fillRect(0, 0, 960, 540);
 					text('0' + (index + 1), 18, 34, 21, gold);
 					text(title, 66, 34, 21, cream);
-					text(speed + 'x', 942, 33, 16, steel, 'right');
+					text(speed ? speed + 'x' : 'Paused', 942, 33, 16, steel, 'right');
 					paintL(sec * 85 * speed);
 					paintR(sec * 85 * speed);
 					let size = 16;
@@ -263,7 +304,7 @@ async function closeups() {
 				};
 			};
 		});
-		for (const [index, shot] of shots.entries()) {
+		for (const [index, shot] of (compare ? editorShots : shots).entries()) {
 			console.log(shot[2]);
 			await page.evaluate(([s, i]) => window.shot(s, i), [shot, index]);
 			for (let f = 0; f < shot[0] * fps; f++) {

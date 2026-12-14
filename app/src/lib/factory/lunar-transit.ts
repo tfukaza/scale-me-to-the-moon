@@ -97,6 +97,8 @@ export function gates<Context>(
 	}
 }
 
+export type CrateMount = (id: number, x: number, y: number) => void;
+
 /** Place on the two roller runs, turning on the corner plate. No pose history
  * lives in the painter. Pause, replay and redraw all sample the same clock. */
 export function crates<Context>(
@@ -108,6 +110,7 @@ export function crates<Context>(
 	now: number,
 	still: boolean,
 	motionRate = 1,
+	mount?: CrateMount,
 ) {
 	const raised = usesRim(line);
 	if (raised) y += rim.trackY;
@@ -139,6 +142,7 @@ export function crates<Context>(
 					0,
 					Math.max(0, dy - 6),
 				);
+				if (dy < 7) mount?.(departing.id, x + p[0], y + p[1] + dy);
 				continue;
 			}
 		}
@@ -160,6 +164,7 @@ export function crates<Context>(
 		const py = t === 1 ? target[1] : t === 0 ? origin[1] : corner[1] - (Math.abs(px) * 14) / 24;
 		const sink = !still && fresh ? 13 * (1 - clamp(elapsed / emergeMs)) : 0;
 		stamp(ctx, nameFor(job.kind, job.delayed), x + px, y + py, 0, sink);
+		if (sink < 7) mount?.(job.id, x + px, y + py + sink);
 	}
 	if (still || raised) return;
 	for (let i = 0; i < line.departureCount; i++) {
@@ -172,6 +177,7 @@ export function crates<Context>(
 		const py = p[1] + (outlet[1] - p[1]) * t - 4 * t * (1 - t) * (12 + Math.abs(outlet[0] - p[0]) * 0.15);
 		const sink = 15 * clamp((elapsed - 232) / 98) ** 2;
 		stamp(ctx, nameFor(job.kind, job.delayed), x + px, y + py, Math.round(strokes * clamp(elapsed / 320)), sink);
+		if (sink < 7) mount?.(job.id, x + px, y + py + sink);
 	}
 }
 

@@ -54,3 +54,8 @@ export function stamp(c: Pen, art: HTMLImageElement, x: number, y: number, frame
 	const [sx, sy, w, h, u, v] = frame;
 	c.drawImage(art, sx, sy, w, h, x + u, y - 16 + v, w, h);
 }
+
+export function fitting(c: Pen, x: number, y: number, small: boolean, editor: boolean) {
+	const index = (small ? 2 : 0) + Number(editor);
+	c.drawImage(sheet, index * 44, 332, 44, 36, x - 22, y - (small ? 29 : 34), 44, 36);
+}
