@@ -4,9 +4,15 @@ import { writeFileSync } from 'node:fs';
 import { artStudio } from './studio.mjs';
 import { raster } from './raster.mjs';
 import { families, out } from './release-catalog.mjs';
+import { bakeRadio, verifyRadio } from './bake-radio.mjs';
+if (process.argv.includes('--verify')) {
+	verifyRadio();
+	process.exit(0);
+}
 const browser = await chromium.launch({ channel: process.env.CHROME, args: ['--enable-unsafe-swiftshader'] });
 try {
 	const page = await artStudio(browser);
+	await bakeRadio(page);
 	const atlas = new PNG({ width: 720, height: 640 });
 	for (const [row, art] of [
 		'nodejs',
@@ -20,13 +26,13 @@ try {
 		'radio',
 	].entries()) {
 		const family = Object.keys(families).find((k) => families[k].includes(art));
-		for (const [col, index] of (row === 8 ? [0, 1, 2, 3, 4, 5, 6, 7] : row < 4 ? [0, 7, 9, 16] : [0]).entries()) {
+		for (const [col, index] of (row === 8 ? [0, 1, 2, 3, 4, 5] : row < 4 ? [0, 7, 9, 16] : [0]).entries()) {
 			const data = await page.evaluate(
 				async (args) => {
 					if (args.art === 'radio') {
-						const { yardRadio } = await import('/orbital.js');
+						const { radioTower } = await import('/orbital.js');
 						return (await import('/models.js')).releaseFrame(
-							(m, c, f, scene) => yardRadio(scene, args.index),
+							(m, c, f, scene) => radioTower(scene, args.index),
 							64,
 							64,
 							32,

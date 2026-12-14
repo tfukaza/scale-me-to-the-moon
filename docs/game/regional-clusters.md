@@ -4,7 +4,7 @@ Start at `/workshops/junior/shared-machine`. Measure the trailer once, then chan
 
 ## Mission and free play
 
-Select a Pod for workload controls, the dish for an inventory, a host for capacity, or a fiber terminal for routing. **Cluster settings** offers keyboard access. The white handle resizes an editable platform. A solid pallet represents one allocation, with paint and corner locks around its perimeter. The dish sends a pulse for placement and receives a return signal for readiness. A broken beam marks an outage.
+Select a Pod for workload controls, the radio mast for an inventory, a host for capacity, or a fiber terminal for routing. **Cluster settings** offers keyboard access. The white handle resizes a host. Painted outlines mark individual allocations. Each receiver faces skyward until it connects, then turns toward the control mast. The mast sends a pulse for placement and receives a return signal for readiness. A broken beam marks an outage.
 
 Each chapter in `cluster-profiles.ts` defines available edits for all its goals. The focus map selects the first object to inspect. Test each reference solution through the same permission check used for editor changes and reloads.
 
@@ -12,7 +12,7 @@ Each chapter in `cluster-profiles.ts` defines available edits for all its goals.
 
 ## Reading the floor
 
-- One rectangle is one host. In free play, drag any whole number of tiles using **Hosts → Owned host** for a raised platform or **Cloud host** for a blue rental platform. Use **Place in free space** for keyboard or touch placement.
+- One rectangle is one host. In free play, drag any whole number of tiles using **Hosts → Owned host** for amber markings or **Cloud host** for blue markings and a contract stencil. Use **Place in free space** for keyboard or touch placement.
 - Right-drag its corner receiver to the control plane, or use **Connect**. A disconnected host can run software set to **Run on** that machine. Joining moves that software under cluster control. Click the control plane to edit workloads.
 - One tile bundles CPU and memory. Every Pod needs all its units on the same host. Tiles show the allocation, so the renderer can rearrange them freely without changing a Pod’s identity. A logging sidecar shares the Pod and needs another tile. A per-host agent needs one allocation per eligible host.
 - **Require host** and **Require pool** constrain the scheduler. A toleration grants permission on a dedicated host. Spreading and preferring owned or cloud capacity are preferences. The Overview shows the first Pending Pod’s reasons on each candidate host.

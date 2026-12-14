@@ -45,6 +45,8 @@ export class Instance {
 	pool: ConnectionPool;
 	epoch = 0;
 	restarts = 0;
+	restartedAt = -1;
+	readonly createdAt: number;
 	finished = 0;
 	constructor(
 		readonly id: number,
@@ -54,6 +56,7 @@ export class Instance {
 		readonly disk: Disk | undefined,
 		at: number,
 	) {
+		this.createdAt = at;
 		this.until = at + 1000;
 		this.processor = processor(group.spec, at);
 		this.pool = new ConnectionPool(group.spec.units * appPoolSize, 100);
@@ -86,8 +89,7 @@ export class Group {
 	}
 	rescale(second: number, depth: number) {
 		const w = this.spec;
-		if (w.controller === 'Deployment' && !w.standalone && w.rollAt && second >= w.rollAt)
-			this.version = w.nextVersion;
+		if (w.controller === 'Deployment' && !w.standalone && w.rollAt && second >= w.rollAt) this.version = w.nextVersion;
 		if (w.standalone || w.controller === 'StatefulSet') this.desired = 1;
 		else if (this.batch) {
 			if (w.controller === 'CronJob' && second % w.every === 0) this.due += w.completions;
@@ -169,6 +171,7 @@ export class ClusterController {
 			p.epoch++;
 			this.crashes++;
 			p.restarts++;
+			p.restartedAt = at;
 			p.until = at + 1000;
 			p.processor = processor(w, at);
 			p.pool = new ConnectionPool(w.units * appPoolSize, 100);

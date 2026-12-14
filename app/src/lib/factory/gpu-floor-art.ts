@@ -1,3 +1,4 @@
+import { decodeArt } from './floor-renderer';
 import { liftSheet } from './floor-sprite';
 import { MeshSimple, Rectangle, Texture } from 'pixi.js';
 import { dotStyles, type DotStyle } from './traffic-playback';
@@ -56,7 +57,7 @@ export function materialFace(tex: Texture, pts: readonly Point[], uv: number[]) 
 // Pack decoded art and small generated stamps together so depth-sorted machines still batch.
 export function floorAtlas(images: Map<string, HTMLImageElement>) {
 	const stamps = new Map<string, HTMLImageElement | HTMLCanvasElement>(images);
-	for (const key of images.keys()) if (key.includes('/motion/') || key.startsWith('/lunar/')) stamps.delete(key);
+	for (const key of images.keys()) if (key.includes('/motion/') || key.includes('/life/') || key.startsWith('/lunar/')) stamps.delete(key);
 	for (const key of [deckRepeatSheet, deckTileSheet, cableSheet, handoffSheet, liftSheet]) stamps.delete(key);
 	for (const style of dotStyles) {
 		stamps.set(style, crateStamp(images.get('/lunar/crate-strip.png')!, style));
@@ -127,32 +128,51 @@ export function floorAtlas(images: Map<string, HTMLImageElement>) {
 		wires.set(jacket, tex);
 		return tex;
 	}
-	// Keep each six-column sheet on its own texture and upload it on first use.
+	// One request per registered model, even when multiple replicas appear together.
+	// Previewing a placement starts the decode before the first construction frame.
+	const requested = new Set<string>();
+	let disposed = false;
+	function prepare(url: string) {
+		if (images.has(url) || requested.has(url)) return;
+		requested.add(url);
+		void decodeArt(url).then((image) => {
+			if (!disposed) images.set(url, image);
+		}).catch((error) => console.warn('Could not load lifecycle sprite', url, error));
+	}
+
+	// Motion and lifecycle strips upload separately, on first use.
 	const animations = new Map<string, Texture[]>();
 	const sources: Texture[] = [];
 	function animation(url: string, index: number) {
 		let poses = animations.get(url);
 		if (!poses) {
-			const image = images.get(url)!;
+			const image = images.get(url);
+			if (!image) {
+				prepare(url);
+				return Texture.EMPTY;
+			}
 			const base = Texture.from(image, true);
 			base.source.scaleMode = 'nearest';
 			sources.push(base);
 			const rows = url === liftSheet ? 10 : 3;
-			const width = image.width / 6, height = image.height / rows;
-			poses = Array.from({ length: rows * 6 }, (_, i) => new Texture({
+			const columns = url.includes('/life/') ? 7 : 6;
+			const width = image.width / columns, height = image.height / rows;
+			poses = Array.from({ length: rows * columns }, (_, i) => new Texture({
 				source: base.source,
-				frame: new Rectangle(i % 6 * width, Math.floor(i / 6) * height, width, height),
+				frame: new Rectangle(i % columns * width, Math.floor(i / columns) * height, width, height),
 			}));
 			animations.set(url, poses);
 		}
 		return poses[index];
 	}
 	return {
+		prepare,
 		animation,
 		wire,
 		handoff: (style: DotStyle, frame: number) => handoffs.get(style)![frame],
 		get: (key: string) => textures.get(key)!,
 		destroy() {
+			disposed = true;
 			for (const strip of handoffs.values()) for (const pose of strip) pose.destroy();
 			for (const poses of animations.values()) for (const pose of poses) pose.destroy();
 			for (const source of sources) source.destroy(true);

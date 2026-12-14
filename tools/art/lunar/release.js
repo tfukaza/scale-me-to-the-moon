@@ -1,3 +1,4 @@
+import { assemble } from './assembly.js';
 import { releaseFrame } from './models.js';
 import { projectPoint } from './infrastructure.js';
 import { iron, dark, pewter, nickel } from './mechanics.js';
@@ -36,7 +37,7 @@ function floor(m, art, y, rise) {
 	}
 }
 
-export async function release({ family, art, index, tier, pitch, width, height, ox, oy, scale }) {
+export async function release({ family, art, index, tier, pitch, width, height, ox, oy, scale, stepIndex }) {
 	const model = (await import('./' + family + '.js'))[family];
 	const frame = index % 6;
 	const state = ['idle', 'work', 'overload'][Math.floor(index / 6)];
@@ -51,7 +52,7 @@ export async function release({ family, art, index, tier, pitch, width, height, 
 		shake: state === 'overload' ? [0.75, -1, 0.45, -0.85, 1, -0.5][frame] : 0,
 	};
 	return releaseFrame(
-		(m, count, move) => {
+		(m, count, move, scene) => {
 			const first = count();
 			const [x, z, y] = model(m, art, motion, tier);
 			const step = pitch / Math.sqrt(1 - (14 / 24) ** 2);
@@ -60,13 +61,14 @@ export async function release({ family, art, index, tier, pitch, width, height, 
 				move(first, extra);
 				for (let i = 1; i < tier; i++) floor(m, art, 6 + (i - 1) * step, step);
 			}
+			if (stepIndex !== undefined) assemble(scene, first, m, art, stepIndex);
 			return projectPoint(x, z, y + extra);
 		},
 		width,
 		height,
 		ox,
 		oy,
-		scale
+		scale,
 	);
 }
 
@@ -81,6 +83,6 @@ export function drawers(tier) {
 		132,
 		68,
 		100,
-		6
+		6,
 	);
 }

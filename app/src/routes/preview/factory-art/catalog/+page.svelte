@@ -8,6 +8,7 @@
 	import { deckShadowSheet, stampShadow } from '$lib/factory/deck-sprites';
 	import { handoffSheet, updateHandoff, paintHandoff } from '$lib/factory/floor-handoff';
 	import { TrafficPlayback } from '$lib/factory/traffic-playback';
+	import { lifeUrl, paintLife } from '$lib/factory/life';
 	import { FloorMotion } from '$lib/factory/floor-motion';
 	import type { FloorNode } from '$lib/factory/floor-renderer';
 	import { machineSprite } from '$lib/factory/machine-sprites';
@@ -16,7 +17,7 @@
 	import { stackArt, stackNames, stackTiers } from '$lib/factory/stack-art';
 	import { machineArt, machines, type Kind } from '$lib/factory/topology';
 
-	const states = ['Idle', 'Working', 'Overload'];
+	const states = ['Idle', 'Working', 'Overload', 'Construction', 'Destruction'];
 	const pressures: { level: Pressure; label: string }[] = [
 		{ level: 'strained', label: 'Strained' },
 		{ level: 'overloaded', label: 'Overloaded' },
@@ -47,6 +48,20 @@
 		paused = $state(true),
 		labels = $state(true),
 		zoom = $state(1);
+	const sequence = $derived(row === 3 ? { start: 0, count: 12, duration: 800 } :
+		row === 4 ? { start: 12, count: 9, duration: 550 } : undefined);
+	let slow = $state(false);
+	let current = $state(0);
+	let seek = $state(0);
+
+	function step(direction: number) {
+		if (!sequence) return;
+		paused = true;
+		const target = (current + direction + sequence.count) % sequence.count;
+		elapsed = ((target + 0.5) * sequence.duration) / sequence.count;
+		seek++;
+	}
+
 	let assembly = $state.raw({ tier: 1, floor: new FloorMotion() });
 	const tier = $derived(assembly.tier);
 	let pressure = $state<Pressure>('overloaded'),
@@ -72,7 +87,7 @@
 		{
 			title: 'Factory',
 			items: factoryArt.map((key) => ({
-				title: key === 'client' ? 'Telegraph modem' : machines[key].name,
+				title: key === 'client' ? 'Crane modem' : machines[key].name,
 				stacked: key !== 'client',
 				sprite: machineSprite(key, tier),
 			})),
@@ -99,7 +114,7 @@
 				sprite,
 				x: Math.floor(width / 2),
 				y: height - 61,
-				active: row !== 0,
+				active: row === 1 || row === 2,
 				pressure: row === 2 ? pressure : undefined,
 			})),
 		),
@@ -137,6 +152,7 @@
 	let elapsed = 0;
 	function paint(items: FloorNode[], still: boolean, exhaust: boolean) {
 		const { floor } = assembly;
+		if (sequence) current = Math.floor(((elapsed % sequence.duration) * sequence.count) / sequence.duration);
 		floor.update(items, elapsed, elapsed, still);
 		const base = sheets.get(foundationSheet)!,
 			smoke = sheets.get(exhaustSheet)!;
@@ -153,6 +169,10 @@
 			surface.drawImage(base, 0, 0, 160, 160, x - 80, y - 110, 160, 160);
 			stampShadow(surface, sheets.get(deckShadowSheet)!, x, y, true);
 			if (sprite.model === 'rabbitmq') surface.drawImage(base, 160, 0, 160, 160, x - 80, top - 110, 160, 160);
+			if (sequence) {
+				paintLife(surface, sheets.get(lifeUrl(sprite.model))!, sequence.start + current, x - 68, top - 100 - sprite.rise);
+				continue;
+			}
 			paintMachine(surface, pose, x + pose.dx, top, image, sheets.get(liftSheet));
 			const handoff = updateHandoff(pose, playback, elapsed, still, !!pose.node.active);
 			if (handoff) paintHandoff(surface, sheets.get(handoffSheet)!, handoff);
@@ -165,8 +185,10 @@
 		const items = nodes,
 			frozen = paused,
 			still = staticPose && frozen,
-			exhaust = effects;
-		const urls = new Set([deckShadowSheet, handoffSheet, foundationSheet, exhaustSheet, liftSheet, ...items.map((node) => node.sprite.motionUrl)]);
+			exhaust = effects,
+			speed = sequence && slow ? 0.25 : 1;
+		void seek;
+		const urls = new Set([deckShadowSheet, handoffSheet, foundationSheet, exhaustSheet, liftSheet, ...items.map(({ sprite }) => sequence ? lifeUrl(sprite.model) : sprite.motionUrl)]);
 		let raf = 0,
 			last = 0,
 			disposed = false;
@@ -174,7 +196,7 @@
 			if (disposed) return;
 			if (!frozen) raf = requestAnimationFrame(draw);
 			if (last && now - last < 32) return;
-			if (last) elapsed += Math.min(100, now - last);
+			if (last) elapsed += speed * Math.min(100, now - last);
 			last = now;
 			paint(items, still, exhaust);
 		}
@@ -216,6 +238,10 @@
 				<button
 					aria-pressed={row === index}
 					onclick={() => {
+						if (row >= 3 || index >= 3) {
+							elapsed = 0;
+							seek++;
+						}
 						row = index;
 						staticPose = paused;
 					}}>{option}</button
@@ -233,6 +259,18 @@
 				<PixelIcon name={paused ? 'Play' : 'Pause'} />
 			</button>
 		</div>
+		{#if sequence}
+			<div role="group" aria-label="Frame controls" class="frames">
+				<button aria-label="Previous frame" title="Previous frame" onclick={() => step(-1)}>
+					<PixelIcon name="ChevronLeft" />
+				</button>
+				<output aria-label="Current frame">{current + 1} / {sequence.count}</output>
+				<button aria-label="Next frame" title="Next frame" onclick={() => step(1)}>
+					<PixelIcon name="ChevronRight" />
+				</button>
+				<button aria-pressed={slow} aria-label="Slow motion" onclick={() => (slow = !slow)}>0.25×</button>
+			</div>
+		{/if}
 		{#if row === 2}
 			<div role="group" aria-label="Pressure" class="pressure">
 				{#each pressures as option}
@@ -372,6 +410,14 @@
 		background: var(--lunar-sand);
 		color: var(--base);
 	}
+	output {
+		color: var(--lunar-text);
+		min-width: 68px;
+		text-align: center;
+		font-size: 12px;
+	}
+	.toolbar { row-gap: 5px; }
+	[role='group']:first-child { flex-wrap: wrap; }
 	button.play {
 		margin-left: 6px;
 	}
@@ -447,6 +493,11 @@
 		}
 	}
 	@media (max-width: 715px) {
+		.frames {
+			order: 1;
+			flex-basis: 100%;
+			justify-content: center;
+		}
 		header {
 			gap: 8px;
 		}
@@ -467,6 +518,16 @@
 		[role='group']:first-child button.play {
 			flex: none;
 			width: 42px;
+		}
+	}
+	@media (max-width: 460px) {
+		[role='group']:first-child {
+			display: grid;
+			grid-template-columns: repeat(3, minmax(0, 1fr));
+		}
+		[role='group']:first-child button.play {
+			width: auto;
+			margin-left: 0;
 		}
 	}
 	@media (max-width: 370px) {

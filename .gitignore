@@ -58,6 +58,7 @@ app/.vite/
 
 !app/static/machines/pods/*.png
 !app/static/machines/motion/*.png
+!app/static/machines/life/*.png
 
 !app/static/ethernet-*.png
 !app/static/orbital-shuttle.png

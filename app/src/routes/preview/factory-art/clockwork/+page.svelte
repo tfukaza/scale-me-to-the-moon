@@ -10,10 +10,10 @@
 				'Twin optical cables run from the winding drums over the boom and down to Earth. The crane lifts the cables and lets them settle again.',
 		},
 		{
-			title: 'Telegraph',
+			title: 'Compact crane',
 			file: 'client',
 			detail:
-				'A telegraph key rocks above two coils as the register feeds punched tape. Three vents on the right let heat escape from the motor.',
+				'A short jib carries the optical pair over a compact deck. The cabin and pulley rise with each transfer.',
 		},
 	];
 	const machines = [
@@ -130,7 +130,7 @@
 		<small>LUNAR INDUSTRIAL &nbsp; / &nbsp; STUDY 11</small><a
 			href={'/preview/factory-art' +
 				(selected.file === 'client'
-					? '?modem=telegraph'
+					? '?modem=compact'
 					: selected.file === 'rabbitPriority'
 						? '?scene=priority'
 						: machine.scene

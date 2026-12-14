@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
-import { packed, screen, tile } from '../infrastructure-art';
-import { deck, inside } from '../../game/infrastructure/plan';
+import { bearing, YardMotion, packed, screen, tile } from '../infrastructure-art';
+import { InfrastructureRun } from '../../game/infrastructure/runtime';
+import { host, workload, type Infrastructure, deck, inside } from '../../game/infrastructure/plan';
 it('every rectangular allocation covers its tiles exactly once and hit tests on the same grid', () => {
 	for (let width = 1; width <= deck.width; width++)
 		for (let height = 1; height <= deck.height; height++) {
@@ -14,4 +15,80 @@ it('every rectangular allocation covers its tiles exactly once and hit tests on 
 			}
 			expect(visited.size).toBe(width * height);
 		}
+});
+
+it('aims around the full compass in world space using the height of the tower', () => {
+	const base = screen(4, 4);
+	for (const [x, y, yaw] of [
+		[4, 9, 0],
+		[9, 4, 90],
+		[4, 0, 180],
+		[0, 4, -90],
+	]) {
+		const p = screen(x, y);
+		const aim = bearing(base, { x: p.x, y: p.y - 36 });
+		expect(aim.yaw).toBeCloseTo(yaw);
+		expect(aim.elevation).toBeGreaterThan(15);
+		expect(aim.elevation).toBeLessThan(45);
+	}
+});
+function yard(): Infrastructure {
+	return {
+		hosts: [host('H1', 'West', { x: 7, y: 2, width: 4, height: 3 })],
+		regions: [{ id: 'West', control: { x: 2, y: 2 }, managed: 0, weight: 100 }],
+		workloads: [workload('web', 'West', 'nodejs')],
+		links: [],
+		routing: 'weighted',
+		ttl: 1,
+	};
+}
+it('loads existing buildings complete and settles only the changed parts during edits', () => {
+	const motion = new YardMotion();
+	const draw = (plan: Infrastructure, ms: number, still = false) => {
+		const frame = new InfrastructureRun(plan, { duration: 10 }).snapshot();
+		motion.update(plan, plan.regions[0], frame, still, ms, 0);
+		return frame.nodes[0].pods[0].id;
+	};
+	const a = yard();
+	const id = draw(a, 0);
+	expect(motion.frame(id)).toBe(-1);
+	const b = structuredClone(a);
+	b.workloads[0].sidecar = true;
+	draw(b, 500);
+	expect(motion.frame(id)).toBe(-1);
+	expect(motion.frame(id, true)).toBe(0);
+	draw(b, 900);
+	expect(motion.frame(id, true)).toBe(9);
+	draw(a, 1200);
+	expect(motion.exits).toHaveLength(1);
+	draw(b, 1300, true);
+	expect(motion.exits).toHaveLength(0);
+	expect(motion.frame(id, true)).toBe(-1);
+});
+it('restarts only one workload and retires a deleted instance by its stable ID', () => {
+	const plan = yard();
+	const motion = new YardMotion();
+	const run = new InfrastructureRun(plan, {
+		duration: 12,
+		faults: [
+			{ at: 2, until: 3, kind: 'crash', target: 'web' },
+			{ at: 6, until: 7, kind: 'delete', target: 'web' },
+		],
+	});
+	function draw(at: number) {
+		run.advanceTo(at);
+		const frame = run.snapshot();
+		motion.update(plan, plan.regions[0], frame, false, at, at);
+		return frame.nodes[0].pods[0].id;
+	}
+	const id = draw(0);
+	expect(draw(2001)).toBe(id);
+	expect(motion.frame(id)).toBe(12);
+	draw(2300);
+	expect(motion.frame(id)).toBeGreaterThan(0);
+	expect(motion.exits).toHaveLength(0);
+	const next = draw(6001);
+	expect(next).not.toBe(id);
+	expect(motion.frame(next)).toBe(0);
+	expect(motion.exits).toHaveLength(1);
 });

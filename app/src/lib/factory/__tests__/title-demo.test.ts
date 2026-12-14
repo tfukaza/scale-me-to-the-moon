@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { titleDemo, titlePeriod, titleStep } from '../title-demo';
+import { titleDemo, titleIntro, titlePeriod, titleStep } from '../title-demo';
 import { titleLayout } from '../title-floor';
 import { unproject } from '../isometric';
 import { machineRadius, tileSize } from '../topology';
@@ -65,5 +65,46 @@ describe('title demo', () => {
 				route.id,
 			).toBe(true);
 		}
+	});
+});
+
+describe('one-time construction reel', () => {
+	it('uses the same schedule in portrait and landscape, with cables joining finished endpoints', () => {
+		const wide = titleLayout(demo, false);
+		const compact = titleLayout(demo, true);
+		const timing = (layout: typeof wide) => new Map(layout.scenes[0].map((n) => [n.id, n.introAt!]));
+		const opening = timing(wide);
+		expect(opening).toEqual(timing(compact));
+		expect(opening.get('docker')).toBeLessThan(opening.get('service')!);
+		expect(wide.liveRoutes(0, false)).toEqual([]);
+		for (const node of wide.scenes[0]) {
+			expect(Number.isFinite(node.introAt)).toBe(true);
+			expect(node.introAt! + 800).toBeLessThanOrEqual(titleIntro);
+			expect(node.park).toBe(['server', 'cloud', 'burst'].includes(node.id));
+		}
+		for (const { id } of wide.routes) {
+			const at = Math.max(...id.split('>').map((n) => opening.get(n)!)) + 800;
+			expect(wide.liveRoutes(at - 1, false).some((r) => r.id === id)).toBe(false);
+			expect(wide.liveRoutes(at, true).some((r) => r.id === id)).toBe(true);
+			expect(wide.liveRoutes(titleIntro, false).some((r) => r.id === id)).toBe(!id.includes('burst'));
+		}
+	});
+
+	it('records the first three Pod births before traffic, with no reconstruction at the seam', () => {
+		const birth = (step: number) => demo.yard[step].flatMap((h) => h.current.map((p) => p.birth));
+		expect(birth(0)).toHaveLength(3);
+		expect(birth(0).every((t) => t <= -500)).toBe(true);
+		expect(birth(demo.yard.length - 1)).toEqual(birth(0));
+		const records = demo.yard.flatMap((hosts, i) =>
+			hosts.flatMap((h) => h.current.map((p) => ({ ...p, at: i * titleStep }))),
+		);
+		const ids = (type: 'birth' | 'death') =>
+			records
+				.filter((p) => p[type] === p.at)
+				.map((p) => p.pod.id)
+				.sort();
+		expect(ids('birth')).toHaveLength(4);
+		expect(ids('death')).toEqual(ids('birth'));
+		expect(demo.yard.some((hosts) => hosts.some((h) => h.ack))).toBe(true);
 	});
 });

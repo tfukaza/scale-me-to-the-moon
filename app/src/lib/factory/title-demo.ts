@@ -1,12 +1,13 @@
 import { BrokerQueue, QueueLine, type Delivery } from '../game/resources/broker';
 import { Traffic, type PacketKind } from '../game/traffic';
 import { fifo } from '../game/work-queue';
-import { ClusterTrial } from './cluster';
+import { ClusterTrial, type AssignedPod } from './cluster';
 import type { Board } from './topology';
 
 // One pass through the first surge in the cluster drill, condensed to 16s.
 // Record the controller's actual placement, boot and drain decisions once.
 // The title only reads these frames, independent of campaign saves and scores.
+export const titleIntro = 3000;
 export const titleStep = 500;
 const steps = 32;
 export const titlePeriod = titleStep * steps;
@@ -30,6 +31,35 @@ function podFrames() {
 		// Release the temporary node only after both workloads drain.
 		if (trial.time === 39) trial.release(2);
 		return trial.snapshot().hosts.map((host) => host.pods);
+	});
+}
+
+// Record transitions once. At the seam, the three resident Pods survive
+// unchanged. Their first build belongs to the opening, never to a loop.
+function yardFrames(frames: AssignedPod[][][]) {
+	const born = new Map<number, number>();
+	const joined = new Map<number, number>();
+	const pulses = new Map<number, { at: number; ack: boolean }>();
+	return frames.map((hosts, i) => {
+		const at = i * titleStep;
+		const prior = frames[(i + steps - 1) % steps];
+		return hosts.map((pods, host) => {
+			if (!joined.has(host)) joined.set(host, i ? at : -800 + host * 100);
+			const old = prior[host] ?? [];
+			const current = pods.map((pod, slot) => {
+				if (!born.has(pod.id)) born.set(pod.id, i ? at : -750 + host * 120 + slot * 90);
+				return { pod, slot, birth: born.get(pod.id)!, death: Infinity };
+			});
+			for (const [slot, pod] of old.entries()) {
+				if (!pods.some((other) => other.id === pod.id))
+					current.push({ pod, slot, birth: born.get(pod.id)!, death: at });
+			}
+			const ack = pods.some((p) => p.phase === 'ready' && old.some((q) => q.id === p.id && q.phase === 'starting'));
+			const signal = current.some((p) => p.birth === at || p.death === at);
+			if (signal || ack) pulses.set(host, { at, ack });
+			const pulse = pulses.get(host);
+			return { current, joined: joined.get(host)!, ack: !!pulse?.ack, signalAt: pulse?.at ?? -Infinity };
+		});
 	});
 }
 
@@ -151,5 +181,5 @@ export function titleDemo() {
 				send(at, 'background', [name, 'docker']);
 		}
 	}
-	return { traffic, links, pods, queues };
+	return { traffic, links, pods, queues, yard: yardFrames(pods) };
 }

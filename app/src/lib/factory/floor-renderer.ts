@@ -1,3 +1,4 @@
+import { lifeUrl, paintLife } from './life';
 import { deckTileSheet, deckRepeatSheet, deckShadowSheet, stampShadow } from './deck-sprites';
 import { handoffSheet, updateHandoff, paintHandoff } from './floor-handoff';
 import { raisedCable, socketRise } from './floor-cable';
@@ -27,6 +28,9 @@ import type { QueueLine } from '../game/resources/broker';
 import { exhaustSheet, foundationSheet, moduleSheet, readModuleSheet, mountRise, type Pressure } from './floor-exhaust';
 
 export interface FloorNode extends Point {
+	/** The yard draws this host directly on the deck. */
+	park?: boolean;
+	introAt?: number;
 	line?: QueueLine;
 	/** Center the assembly when a diagram already reserves the entire pad for its intake. */
 	fullPad?: boolean;
@@ -59,6 +63,7 @@ export interface FloorArt {
 	machine(ctx: CanvasRenderingContext2D, n: FloorNode, playback: TrafficPlayback, still: boolean): void;
 }
 export interface FloorFrame {
+	yard?: (ctx: CanvasRenderingContext2D, elapsedMs: number, still: boolean) => void;
 	art?: FloorArt;
 	/** Scrollable illustrations can present the raster directly to avoid WebGL scissoring. */
 	directCanvas?: boolean;
@@ -98,10 +103,11 @@ export interface FloorFrame {
 const elbow = '/fiber-elbow.png',
 	drop = '/fiber-drop.png';
 const crateStrip = '/lunar/crate-strip.png';
+const craneLife = '/lunar/crane-life.png';
 const craneSheet = '/lunar/crane-sheet.png';
 const conveyorSheet = '/lunar/rabbit-rim.png';
 
-async function decodeArt(url: string) {
+export async function decodeArt(url: string) {
 	const image = new Image();
 	image.src = url;
 	await image.decode();
@@ -113,11 +119,21 @@ async function loadArt(f: FloorFrame) {
 	const sprites = f.bays?.length ? machineSprites : f.art ? [] : f.nodes.map(node => node.sprite);
 	const urls = new Set([...sprites.flatMap(s => [s.motionUrl, s.readUrl]),
 		exhaustSheet, foundationSheet, deckTileSheet, deckShadowSheet, handoffSheet, crateStrip, ...ethernetArt]);
+	if (!f.bays?.length) {
+		for (const s of sprites) if (s.art !== 'client' || !f.deck || f.fibers?.length === 0) urls.add(lifeUrl(s.model));
+		if (f.nodes.some(n => n.cluster)) {
+			urls.add(lifeUrl('pod-web-ready'));
+			urls.add(lifeUrl('pod-render-ready'));
+		}
+	}
 	if (f.bays?.length) for (const sprite of sprites) urls.add(sprite.url);
 	if (f.bays?.length || f.nodes.some(n => n.cluster)) for (const url of podArtUrls) urls.add(url);
 	if (f.bays?.length || f.nodes.some(n => n.modules?.length)) { urls.add(moduleSheet); urls.add(readModuleSheet); }
 	if (f.bays?.length) { urls.add(deckRepeatSheet); urls.add(elbow); urls.add(drop); }
-	else if (!f.art && f.fibers?.length !== 0 && f.deck && f.nodes.some(n => n.sprite.art === 'client')) urls.add(craneSheet);
+	else if (!f.art && f.fibers?.length !== 0 && f.deck && f.nodes.some(n => n.sprite.art === 'client')) {
+		urls.add(craneSheet);
+		urls.add(craneLife);
+	}
 	if (!f.art && !f.bays?.length) urls.add(conveyorSheet);
 	if (!f.art && f.nodes.some(n => n.line)) urls.add(sorterSheet);
 	if (!f.art && sprites.some(s => s.lift)) urls.add(liftSheet);
@@ -355,6 +371,8 @@ async function drawCanvasFloor(
 	}
 	function paintGhost(ghost: NonNullable<FloorFrame['ghost']>) {
 		const preview = machineImage(ghost.url);
+		const model = ghost.url.split('/').pop()?.replace(/\.png$/, '');
+		if (model) machineImage(lifeUrl(model));
 		if (!preview) return;
 		ctx.globalAlpha = 0.7;
 		ctx.drawImage(preview, Math.round(ghost.x) - 68, Math.round(ghost.y) - 100 - mountRise);
@@ -437,6 +455,7 @@ async function drawCanvasFloor(
 				// the penumbra on the deck even under an overhanging crane.
 				ground.globalCompositeOperation = 'source-atop';
 				for (const n of f.nodes) {
+					if (n.park) continue;
 					const edge = !f.art && !n.fullPad && footprintRadius(n.kind, n.sprite.art) !== machineRadius;
 					stampShadow(ground, shadows, n.x - (edge ? 24 : 0), n.y - (edge ? 14 : 0));
 				}
@@ -481,13 +500,14 @@ async function drawCanvasFloor(
 		ctx.setTransform(1, 0, 0, 1, 0, 0);
 		ctx.clearRect(0, 0, width, height);
 		if (!f.paused && !still) elapsedMs += motionStep(dt, f.speed);
-		motion.update(f.nodes, now, elapsedMs, still, f.paused && f.animatePausedWarnings ? now : elapsedMs);
+		motion.update(f.nodes, now, elapsedMs, still, f.paused && f.animatePausedWarnings ? now : elapsedMs, f.paused);
 		// A wide deck can cross in front of the long drop. Tuck the hanging
 		// section behind the deck and draw the moving jib with the machines.
 		if (crane) {
 			ctx.setTransform(ratio, 0, 0, ratio, -v.left * ratio, -v.top * ratio);
 			for (const n of f.nodes) if (n.sprite.art === 'client') {
 				const pose = motion.poses.get(n.id)!;
+				if (pose.life !== -1) continue;
 				crane(ctx, Math.round(n.x) - (n.fullPad ? 0 : 24), Math.round(n.y) - (n.fullPad ? 0 : 14) - mountRise, elapsedMs, still,
 					n.active ? (elapsedMs % 750) / 750 : -1, false, v.top + v.height, 'tail', pose.dx);
 			}
@@ -509,6 +529,7 @@ async function drawCanvasFloor(
 		if (f.draft) pixelPath(ctx, raisedCable(f.draft).mounts, f.destination ? '#b8dc9e' : '#ffdc8c', 4, 8);
 		if (!f.art) jacks(f, false);
 		for (const n of f.nodes) {
+			if (n.park) continue;
 			const radius = f.art || n.fullPad ? machineRadius : footprintRadius(n.kind, n.sprite.art);
 			if (!f.art) plate(n, radius);
 			if (n.instancePhase || n.copies?.length) virtualPad(n, n.instancePhase ?? n.copies![0]);
@@ -522,6 +543,12 @@ async function drawCanvasFloor(
 		if (f.extension) pixelPath(ctx, f.extension, '#b3c49d', 2, 7);
 		motion.paint(now, paintChip);
 		if (!f.art) jacks(f, true);
+		f.yard?.(ctx, elapsedMs, still);
+		for (const part of motion.removed) {
+			const wide = crane && part.model === 'client';
+			const image = machineImage(wide ? craneLife : lifeUrl(part.model));
+			if (image) paintLife(ctx, image, part.life, part.x - (wide ? 196 : 0), part.y - (wide ? 76 : 0));
+		}
 		if (f.rim) {
 			const { center, radius, side } = f.rim;
 			ctx.save();
@@ -538,6 +565,7 @@ async function drawCanvasFloor(
 		// The machine being placed takes its turn in the back-to-front order, so nearer machines stand in front of it.
 		let ghost = f.ghost;
 		for (const n of f.nodes) {
+			if (n.park) continue;
 			if (ghost && n.y > ghost.y) {
 				paintGhost(ghost);
 				ghost = undefined;
@@ -550,6 +578,13 @@ async function drawCanvasFloor(
 			const modem = n.sprite.art === 'client';
 			const bx = Math.round(n.x) - (modem && !n.fullPad ? 24 : 0);
 			const by = Math.round(n.y) - mountRise - (modem && !n.fullPad ? 14 : 0);
+			if (pose.life === -2) continue;
+			if (pose.life >= 0) {
+				const wide = modem && crane;
+				const image = machineImage(wide ? craneLife : lifeUrl(n.sprite.model));
+				if (image) paintLife(ctx, image, pose.life, bx - (wide ? 264 : 68), by - (wide ? 176 : 100 + n.sprite.rise));
+				continue;
+			}
 			if (modem && crane) {
 				crane(ctx, bx, by, elapsedMs, still, n.active ? (elapsedMs % 750) / 750 : -1,
 					false, v.top + v.height, 'body', pose.dx);
@@ -570,12 +605,20 @@ async function drawCanvasFloor(
 			if (!sheet) continue;
 			const col = pose.frame % 6, row = Math.floor(pose.frame / 6);
 			const sorter = line && (!n.pressure || n.pressure === 'strained') && machineImage(sorterSheet);
-			if (!sorter || !line || !paintSorter(ctx, sorter, line, x, y, playhead, still))
+			if (pose.tierY) {
+				const h = 132 + n.sprite.rise - pose.tierClip;
+				ctx.drawImage(sheet, 0, 0, 136, h, x - 68, y - 100 - n.sprite.rise + pose.tierY, 136, h);
+			} else if (!sorter || !line || !paintSorter(ctx, sorter, line, x, y, playhead, still))
 				paintMachine(ctx, pose, x, y, sheet, n.sprite.lift ? machineImage(liftSheet) : undefined);
 			if (line) conveyor?.unload(ctx, line, bx, by, playhead, still);
 			const handoff = updateHandoff(pose, playback, elapsedMs, still, !f.traffic && !!n.active);
 			if (handoff) paintHandoff(ctx, art.get(handoffSheet)!, handoff);
 			if (n.modules) for (let i = 0; i < n.modules.length; i++) {
+				if (pose.modules[i] >= 0) {
+					const film = machineImage(lifeUrl('sqlite'));
+					if (film) paintLife(ctx, film, pose.modules[i], bx - 37, by - 84 - i * 28);
+					continue;
+				}
 				const module = n.modules[i];
 				const image = machineImage(pose.read ? readModuleSheet : moduleSheet);
 				if (!image) continue;
@@ -589,6 +632,12 @@ async function drawCanvasFloor(
 					const pod = pods[i];
 					const top = pose.pods?.get(pod.id)?.y ?? podSpriteY - podStackHeight(pods, i);
 					ctx.globalAlpha = podOpacity(pod.phase, now, !!f.paused || (f.stillTraffic ?? reduced.matches));
+					const part = pose.pods?.get(pod.id);
+					if (part && part.life >= 0) {
+						const film = machineImage(lifeUrl(part.model));
+						if (film) paintLife(ctx, film, part.life, x - 68 + podSpriteX, y - 100 + podInset + Math.round(top));
+						continue;
+					}
 					const podImage = machineImage(podUrl(pod));
 					if (podImage) ctx.drawImage(podImage, x - 68 + podSpriteX, y - 100 + podInset + Math.round(top));
 				}

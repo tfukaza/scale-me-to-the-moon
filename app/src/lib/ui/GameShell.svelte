@@ -325,6 +325,7 @@
 		speed: () => speed ?? 1,
 		traffic: () => live?.traffic(),
 		busy: () => live?.busy?.(),
+		present: now => live?.present?.(now),
 		advance: target => player ? player.advance(target) : live ? live.advance(target) : target,
 		changed() {
 			showMeasurement();

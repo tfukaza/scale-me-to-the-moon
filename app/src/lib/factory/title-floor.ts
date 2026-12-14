@@ -3,7 +3,9 @@ import { cableColors } from './cable-colors';
 import { drawFloor, type FloorFrame, type FloorNode } from './floor-renderer';
 import { cablePaths, project } from './isometric';
 import { machineSprite } from './machine-sprites';
-import { titleDemo, titlePeriod, titleStep } from './title-demo';
+import { titleYard } from './title-yard';
+import { loadSprites } from './infrastructure-art';
+import { titleDemo, titleIntro, titlePeriod, titleStep } from './title-demo';
 import { tileSize, type Machine, type Kind } from './topology';
 import { TrafficPlayback } from './traffic-playback';
 import { alignedSpan, type TitleGrid } from './pixel-density';
@@ -29,9 +31,11 @@ export function titleLayout(demo: ReturnType<typeof titleDemo>, compact: boolean
 				const row = Math.max(0, 21 - col);
 				return span(col, row, pitch, Math.min(40, 50 - col) - row);
 			});
-	const machines = new Map<string, Machine>();
+	// Construction order is shared between projections, even during a resize.
+	const machines = new Map<string, Machine & { introAt: number }>();
 	function install(
 		id: string,
+		introAt: number,
 		kind: Kind,
 		wide: [number, number],
 		narrow: [number, number],
@@ -42,31 +46,31 @@ export function titleLayout(demo: ReturnType<typeof titleDemo>, compact: boolean
 		const front = !compact && col + row === 8 ? 1 : 0;
 		const x = ((col + 0.5) * pitch + front) * tileSize,
 			y = ((row + 0.5) * pitch + front) * tileSize;
-		machines.set(id, { id, kind, label: id, x, y, level, art });
+		machines.set(id, { id, introAt, kind, label: id, x, y, level, art });
 	}
-	install('modem', 'client', [0, 7], [0, 4]);
-	install('edge', 'edge', [0, 6], [0, 3]);
-	install('proxy', 'balance', [1, 6], [1, 3], 2);
-	install('redis', 'cache', [2, 6], [2, 4], 2);
-	install('pool', 'pooler', [2, 4], [1, 1]);
-	install('postgres', 'primary', [1, 4], [1, 0], 3);
-	install('replica1', 'replica', [0, 5], [0, 0], 2);
-	install('replica2', 'replica', [2, 3], [2, 0], 2);
+	install('modem', 260, 'client', [0, 7], [0, 4]);
+	install('edge', 380, 'edge', [0, 6], [0, 3]);
+	install('proxy', 510, 'balance', [1, 6], [1, 3], 2);
+	install('redis', 660, 'cache', [2, 6], [2, 4], 2);
+	install('pool', 610, 'pooler', [2, 4], [1, 1]);
+	install('postgres', 740, 'primary', [1, 4], [1, 0], 3);
+	install('replica1', 825, 'replica', [0, 5], [0, 0], 2);
+	install('replica2', 900, 'replica', [2, 3], [2, 0], 2);
 	for (let i = 0; i < 3; i++) {
-		install('api' + i, 'app', [1 + i, 5], [i, 2], 3);
-		install('worker' + i, 'counter', [4 + i, 1], [4, i], 2);
-		install('encoder' + i, 'encoder', [5 + i, 0], [5, i], 2);
+		install('api' + i, 630 + i * 110, 'app', [1 + i, 5], [i, 2], 3);
+		install('worker' + i, 860 + i * 110, 'counter', [4 + i, 1], [4, i], 2);
+		install('encoder' + i, 1070 + i * 110, 'encoder', [5 + i, 0], [5, i], 2);
 	}
-	install('service', 'balance', [3, 4], [2, 3], 1, 'kube-service');
-	install('server', 'app', [3, 3], [3, 1], 1, 'node-server');
-	install('cloud', 'app', [4, 3], [3, 2], 1, 'node-cloud');
-	install('burst', 'app', [4, 4], [3, 3], 1, 'node-mount');
-	install('docker', 'app', [3, 2], [3, 0], 1, 'docker');
-	install('queue', 'broker', [4, 2], [4, 3]);
-	install('store', 'object', [5, 2], [5, 3]);
-	install('mirror', 'object', [7, 1], [5, 4]);
-	install('stream', 'stream', [5, 3], [3, 4]);
-	install('reports', 'olap', [6, 2], [4, 4], 3);
+	install('service', 1350, 'balance', [3, 3], [3, 1], 1, 'kube-service');
+	install('server', titleIntro - 800, 'app', [3, 4], [2, 3], 1, 'node-server');
+	install('cloud', titleIntro - 800, 'app', [4, 3], [3, 2], 1, 'node-cloud');
+	install('burst', titleIntro - 800, 'app', [4, 4], [3, 3], 1, 'node-mount');
+	install('docker', 1100, 'app', [3, 2], [3, 0], 1, 'docker');
+	install('queue', 990, 'broker', [4, 2], [4, 3]);
+	install('store', 1310, 'object', [5, 2], [5, 3]);
+	install('mirror', 1390, 'object', [7, 1], [5, 4]);
+	install('stream', 1150, 'stream', [5, 3], [3, 4]);
+	install('reports', 1240, 'olap', [6, 2], [4, 4], 3);
 
 	const paths = cablePaths(demo.links, machines, deck);
 	const jackets = cableColors(paths);
@@ -84,20 +88,24 @@ export function titleLayout(demo: ReturnType<typeof titleDemo>, compact: boolean
 		sprite: machineSprite(node.kind, node.level, node.art),
 		...project(node),
 		active: false,
+		introAt: node.introAt,
+		park: node.id === 'server' || node.id === 'cloud' || node.id === 'burst',
 		fullPad: true,
 	})).sort((a, b) => a.y - b.y);
-	const scenes = demo.pods.map(([server, cloud, burst], i) =>
-		nodes.map((n): FloorNode => {
-			if (n.id === 'burst')
-				return burst
-					? { ...n, sprite: machineSprite('app', 1, 'node-cloud'), cluster: { kind: 'host', pods: burst } }
-					: { ...n, cluster: { kind: 'socket' } };
-			if (n.id === 'server' || n.id === 'cloud')
-				return { ...n, cluster: { kind: 'host', pods: n.id === 'server' ? server : cloud } };
-			if (n.id === 'queue') return { ...n, line: demo.queues[i] };
-			return n;
-		}),
-	);
+	const scenes = demo.queues.map((line) => nodes.map((n) => (n.id === 'queue' ? { ...n, line } : n)));
+	const wired = routes.filter((r) => !r.id.split('>').includes('burst'));
+	const connects = wired.map((r) => Math.max(...r.id.split('>').map((id) => machines.get(id)!.introAt)) + 800);
+	const stages = [...new Set([0, ...connects])]
+		.sort((a, b) => a - b)
+		.map((at) => ({
+			at,
+			routes: wired.filter((_, i) => connects[i] <= at),
+		}));
+	function liveRoutes(age: number, burst: boolean) {
+		if (age >= titleIntro) return burst ? routes : wired;
+		for (let i = stages.length - 1; i > 0; i--) if (age >= stages[i].at) return stages[i].routes;
+		return stages[0].routes;
+	}
 
 	const center = project({ x: deck.width / 2, y: deck.height / 2 });
 	const width = (compact ? 55 : 80) * 24 + 286;
@@ -107,10 +115,13 @@ export function titleLayout(demo: ReturnType<typeof titleDemo>, compact: boolean
 		width,
 		height: compact ? 960 : 566,
 	};
-	return { view, scenes, routes, deck, platforms };
+	return { view, scenes, routes, liveRoutes, deck, platforms };
 }
 
-export function drawTitleFloor(layer: HTMLElement, signal: AbortSignal, grid: () => TitleGrid) {
+export async function drawTitleFloor(layer: HTMLElement, signal: AbortSignal, grid: () => TitleGrid) {
+	const sprites = await loadSprites(true);
+	if (signal.aborted) return;
+	const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 	const demo = titleDemo();
 	const busy = new Set<string>();
 	const clock = { previous: 0, playhead: 0 };
@@ -129,6 +140,7 @@ export function drawTitleFloor(layer: HTMLElement, signal: AbortSignal, grid: ()
 		paused: false,
 		speed: 1,
 		directCanvas: true,
+		yard: titleYard(layout.scenes[0], demo, sprites),
 	};
 	return drawFloor(
 		layer,
@@ -140,7 +152,7 @@ export function drawTitleFloor(layer: HTMLElement, signal: AbortSignal, grid: ()
 				frame.frame = layout.view;
 				frame.deck = layout.deck;
 				frame.platforms = layout.platforms;
-				frame.routes = layout.routes;
+				frame.yard = titleYard(layout.scenes[0], demo, sprites);
 			}
 			const rasterScale = size.floor / layout.view.width;
 			const rows = alignedSpan(Math.ceil(layout.view.height * rasterScale) + size.footer, size.unit);
@@ -151,9 +163,15 @@ export function drawTitleFloor(layer: HTMLElement, signal: AbortSignal, grid: ()
 				frame.frame = { ...layout.view, height };
 			}
 			clock.previous = clock.playhead;
-			clock.playhead = elapsed % titlePeriod;
-			frame.nodes = layout.scenes[Math.floor(clock.playhead / titleStep)];
-			TrafficPlayback.busy(demo.traffic, clock.playhead, 70, busy);
+			const age = reduced.matches ? titleIntro : elapsed;
+			const opening = age < titleIntro;
+			clock.playhead = opening ? 0 : (age - titleIntro) % titlePeriod;
+			const index = Math.floor(clock.playhead / titleStep);
+			frame.nodes = layout.scenes[index];
+			frame.routes = layout.liveRoutes(age, !!demo.pods[index][2]);
+			frame.traffic = opening ? undefined : demo.traffic;
+			if (opening) busy.clear();
+			else TrafficPlayback.busy(demo.traffic, clock.playhead, 70, busy);
 			for (const node of frame.nodes) node.active = busy.has(node.id);
 			return frame;
 		},

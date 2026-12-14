@@ -244,11 +244,12 @@ function lattice(m, pose) {
 	}
 }
 
-export function crane(m, pose) {
+export function crane(m, pose, stage=()=>{}) {
+ stage(0);
 	pedestal(m);
-	cabin(m);
-	derrick(m, pose);
-	lattice(m, pose);
+	stage(1); cabin(m);
+	stage(2); derrick(m, pose);
+	stage(3); lattice(m, pose);stage(4);
 	for (const s of [-1, 1]) {
 		const curve = opticalRun(pose, s);
 		const conduit = (path, r, c) => m.part(new T.TubeGeometry(path, 380, r, 16, false), 0, 0, 0, c);

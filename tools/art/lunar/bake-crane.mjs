@@ -53,6 +53,39 @@ try {
 			'base64',
 		);
 	for (let i = 0; i < poses; i++) bake(PNG.sync.read(await render(i)), i);
+	const film = new PNG({ width: width * 7, height: height * 3 });
+	for (let i = 0; i < 21; i++) {
+		const src = PNG.sync.read(
+			Buffer.from(
+				await page.evaluate(async (i) => (await import('/models.js')).render('crane', 1, 0, false, i), i),
+				'base64',
+			),
+		);
+		const cell = new PNG({ width, height });
+		for (let y = 0; y < height; y++)
+			for (let x = 0; x < width; x++) {
+				const offset = (y * 8 * src.width + x * 8) * 4;
+				let a = 0,
+					r = 0,
+					g = 0,
+					b = 0;
+				for (let j = 0; j < 8; j++)
+					for (let k = 0; k < 8; k++) {
+						const p = offset + (j * src.width + k) * 4;
+						a += src.data[p + 3];
+						r += src.data[p];
+						g += src.data[p + 1];
+						b += src.data[p + 2];
+					}
+				if (a >= 128 * 64)
+					cell.data.set(
+						nearest([r / 64, g / 64, b / 64], enamel, (bayer[(y % 4) * 4 + (x % 4)] - 7.5) * 1.2),
+						(y * width + x) * 4,
+					);
+			}
+		PNG.bitblt(cell, film, 0, 0, width, height, (i % 7) * width, Math.floor(i / 7) * height);
+	}
+	writeFileSync(out + 'crane-life.png', PNG.sync.write(film));
 	const study = await render(5, true);
 	writeFileSync(out + 'crane.png', study);
 	writeFileSync(out + 'crane-sheet.png', PNG.sync.write(atlas));

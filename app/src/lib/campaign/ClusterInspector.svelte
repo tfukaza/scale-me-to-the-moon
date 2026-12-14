@@ -439,7 +439,7 @@
 			{#if tool !== 'control'}{@render size()}{/if}
 			<button onclick={autoPlace}>Place in free space</button> <button onclick={() => (tool = '')}>Cancel</button>
 		{:else}
-			{#if can('joined')}<p>Right-drag a receiver to the dish or use Connect.</p>{/if}
+			{#if can('joined')}<p>Right-drag a receiver to the radio mast or use Connect.</p>{/if}
 			<div class="row">
 				{#each hosts as n}<button aria-pressed={n === h} onclick={() => (selected = n.id)}>{n.id}</button>{/each}
 			</div>

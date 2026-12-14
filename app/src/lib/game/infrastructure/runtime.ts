@@ -238,8 +238,7 @@ export class InfrastructureRuntime {
 				if (v.record === 'write') {
 					if (!p.disk?.write(key, v.id, at)) return this.fail(v, at);
 					this.versions.set(key, v.id);
-				} else if (!this.versions.has(key) || p.disk?.read(key) !== this.versions.get(key))
-					return this.fail(v, at);
+				} else if (!this.versions.has(key) || p.disk?.read(key) !== this.versions.get(key)) return this.fail(v, at);
 			}
 		}
 		v.path.pop();
@@ -302,6 +301,8 @@ export class InfrastructureRuntime {
 						version: p.version,
 						busy: !!p.job || p.processor.free > this.now,
 						restarts: p.restarts,
+						createdAt: p.createdAt,
+						restartedAt: p.restartedAt,
 					});
 					offset += unitsOf(p.group.spec);
 				}

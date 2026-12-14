@@ -22,22 +22,24 @@ describe('equipment transitions', () => {
 		expect(pose().frame).toBeLessThan(6);
 	});
 
-	it('drops only new machines, including while the simulation clock is paused', () => {
+	it('assembles only new machines, including while the simulation clock is paused', () => {
 		const motion = new FloorMotion();
 		const nodes = [server, { ...server, id: 'new' }];
 		motion.update([server], 0, 0, false);
 		expect(motion.transitioning).toBe(false);
 		motion.update(nodes, 50, 0, false);
-		expect(motion.poses.get('new')?.dy).toBe(-46);
+		expect(motion.poses.get('new')?.life).toBe(0);
+		expect(motion.poses.get(server.id)?.life).toBe(-1);
 		motion.update(nodes, 270, 0, false);
-		expect(motion.poses.get('new')?.dy).toBeCloseTo(0);
+		expect(motion.poses.get('new')?.life).toBe(3);
 		let chips = 0;
-		motion.paint(270, () => chips++);
+		motion.paint(370, () => chips++);
 		expect(chips).toBeGreaterThan(0);
 		motion.update([], 900, 0, false);
 		expect(motion.poses.size).toBe(0);
 		expect(motion.transitioning).toBe(true);
-		motion.update([], 1400, 0, false);
+		expect(motion.removed).toHaveLength(2);
+		motion.update([], 1450, 0, false);
 		expect(motion.transitioning).toBe(false);
 	});
 
@@ -49,25 +51,38 @@ describe('equipment transitions', () => {
 		motion.update(nodes, 400, 0, false);
 		expect(motion.needsFrame(false, true)).toBe(true);
 		// The burst is over. Nothing is left to animate, but the canvas still shows its last chips.
-		motion.update(nodes, 800, 0, false);
+		motion.update(nodes, 860, 0, false);
 		expect(motion.transitioning).toBe(false);
 		expect(motion.needsFrame(false, true)).toBe(true);
 		let chips = 0;
 		motion.paint(800, () => chips++);
 		expect(chips).toBe(0);
-		motion.update(nodes, 816, 0, false);
+		motion.update(nodes, 876, 0, false);
 		expect(motion.needsFrame(false, true)).toBe(false);
 	});
 
 	it('drops a new Pod sprite and settles only the sprites above a removed Pod', () => {
 		const motion = new FloorMotion();
-		const host = (...ids: number[]) => [{ ...server, cluster: { kind: 'host' as const,
-			pods: ids.map(id => ({ id, workload: 'web' as const, revision: 1, phase: 'ready' as const, remaining: 0 })),
-		} }];
+		const host = (...ids: number[]) => [
+			{
+				...server,
+				cluster: {
+					kind: 'host' as const,
+					pods: ids.map((id) => ({
+						id,
+						workload: 'web' as const,
+						revision: 1,
+						phase: 'ready' as const,
+						remaining: 0,
+					})),
+				},
+			},
+		];
 		const y = (id: number) => motion.poses.get(server.id)!.pods!.get(id)!.y;
 		motion.update(host(1, 2), 0, 0, false);
 		motion.update(host(1, 2, 3), 10, 0, false);
 		expect(y(3)).toBeLessThan(18);
+		expect(motion.poses.get(server.id)?.pods?.get(3)?.life).toBe(0);
 		motion.update(host(1, 2, 3), 400, 0, false);
 		expect(y(3)).toBe(18);
 		motion.update(host(1, 3), 420, 0, false);
@@ -75,10 +90,33 @@ describe('equipment transitions', () => {
 		expect(y(3)).toBeGreaterThan(18);
 		expect(y(3)).toBeLessThan(34);
 		expect(y(1)).toBe(50);
+		expect(motion.removed[0]).toMatchObject({ model: 'pod-web-ready', life: 15 });
 		motion.update(host(1, 3), 541, 0, true);
 		expect(y(3)).toBe(34);
 	});
 
+	it('reserves opening choreography for the title and keeps the assembled body on upgrades', () => {
+		const motion = new FloorMotion();
+		const node = { ...server, introAt: 200 };
+		motion.update([node], 0, 0, false);
+		expect(motion.poses.get(server.id)?.life).toBe(-2);
+		motion.update([node], 400, 400, false);
+		expect(motion.poses.get(server.id)?.life).toBe(3);
+		motion.update([{ ...node, sprite: machineSprite('app', 2) }], 1100, 1100, false);
+		expect(motion.poses.get(server.id)).toMatchObject({ life: -1, tierY: 13 });
+	});
+	it('holds automatic construction and collapse on pause', () => {
+		const motion = new FloorMotion();
+		motion.update([], 0, 0, false);
+		motion.update([server], 100, 100, false, 100, false);
+		motion.update([server], 1400, 180, false, 180, true);
+		expect(motion.poses.get('server')?.life).toBe(1);
+		motion.update([], 1500, 1000, false, 1000, false);
+		motion.update([], 3000, 1000, false, 1000, true);
+		expect(motion.removed[0].life).toBe(12);
+		motion.update([], 3100, 1600, false, 1600, false);
+		expect(motion.removed).toHaveLength(0);
+	});
 	it('shudders only during overload and holds a warning pose under reduced motion', () => {
 		const motion = new FloorMotion();
 		const nodes = [{ ...server, smoking: true }];

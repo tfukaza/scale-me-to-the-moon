@@ -1,3 +1,5 @@
+import { machineSprites } from './machine-sprites';
+import { lifeUrl, lifeAlpha } from './life';
 import { liftSheet, liftBed, liftHead, liftOffset } from './floor-sprite';
 import type { AssignedPod } from './cluster';
 import { podInset, podOpacity, podSpriteX, podSpriteY, podStackHeight, podUrl } from './pod-art';
@@ -12,6 +14,7 @@ import {
 	RendererType,
 	Sprite,
 	TilingSprite,
+	Texture,
 } from 'pixi.js';
 import type { Point } from '$lib/game/polyline';
 import type { FloorFrame, FloorNode, FloorRoute } from './floor-renderer';
@@ -54,11 +57,15 @@ function samePath(a: readonly Point[], b: readonly Point[]) {
 	return a === b || (a.length === b.length && a.every((p, i) => p.x === b[i].x && p.y === b[i].y));
 }
 
+const previewLife = new Map(machineSprites.map((sprite) => [sprite.url, lifeUrl(sprite.model)]));
+
 type Atlas = ReturnType<typeof floorAtlas>;
 class Equipment {
 	readonly assembly: Container;
 	readonly body: Sprite;
-	private podSprites: Sprite[] = [];
+	private readonly podSprites: Sprite[] = [];
+	private readonly podTextures: Texture[] = [];
+	private tierWindow?: Texture;
 	private readonly modules: Sprite[] = [];
 	private rail?: Sprite;
 	private handoff?: Sprite;
@@ -129,7 +136,7 @@ class Equipment {
 			const pod = pods?.[i];
 			sprite.visible = !!pod;
 			if (pods && pod) {
-				sprite.texture = this.atlas.get(podUrl(pod));
+				this.podTextures[i] = this.atlas.get(podUrl(pod));
 				sprite.position.set(podSpriteX, podSpriteY + podInset - podStackHeight(pods, i));
 			}
 		}
@@ -155,7 +162,10 @@ class Equipment {
 
 	animate(pose: Pose, handoff: ReturnType<typeof updateHandoff>) {
 		const { node, dx, dy, frame, read } = pose;
-		const lifting = node.sprite.lift && frame >= 6 && frame < 12;
+		this.assembly.visible = pose.life !== -2;
+		const building = pose.life !== -1;
+		this.lights.visible = !building;
+		const lifting = !building && !pose.tierY && node.sprite.lift && frame >= 6 && frame < 12;
 		const bed = lifting ? liftBed(pose) : -1;
 		if (bed >= 0) {
 			const socket = this.bed ??= this.assembly.addChildAt(new Sprite(), 0);
@@ -163,12 +173,23 @@ class Equipment {
 			socket.y = node.sprite.rise;
 			socket.visible = true;
 		} else if (this.bed) this.bed.visible = false;
-		this.body.texture = lifting ? this.atlas.animation(liftSheet, liftHead(pose))
-			: this.atlas.animation(read ? node.sprite.readUrl : node.sprite.motionUrl, frame);
-		this.body.y = lifting ? node.sprite.rise + liftOffset(pose) : 0;
+		const image = pose.life >= 0 ? this.atlas.animation(lifeUrl(node.sprite.model), pose.life)
+			: lifting ? this.atlas.animation(liftSheet, liftHead(pose))
+			: this.atlas.animation(read ? node.sprite.readUrl : node.sprite.motionUrl, pose.tierY ? 0 : frame);
+		// Clip the moving head at its mounting surface without scaling or mutating a shared frame.
+		if (image !== Texture.EMPTY && pose.tierClip > 0) {
+			const window = this.tierWindow ??= new Texture({ source: image.source, frame: image.frame, dynamic: true });
+			if (window.source !== image.source) window.source = image.source;
+			window.frame.copyFrom(image.frame);
+			window.frame.height -= pose.tierClip;
+			window.update();
+			this.body.texture = window;
+		} else this.body.texture = image;
+		this.body.alpha = pose.life >= 0 ? lifeAlpha(pose.life) : 1;
+		this.body.y = lifting ? node.sprite.rise + liftOffset(pose) : pose.tierY;
 		this.assembly.position.set(this.x + dx - 68, this.y - mountRise - 100 - node.sprite.rise + dy);
 		this.lights.position.set(this.x + dx, this.y + dy - mountRise);
-		if (handoff) {
+		if (!building && handoff) {
 			const stamp = this.handoff ??= this.props.addChild(new Sprite());
 			stamp.texture = this.atlas.handoff(handoff.style, handoff.frame);
 			stamp.zIndex = node.y + 0.125;
@@ -177,11 +198,15 @@ class Equipment {
 		} else if (this.handoff) this.handoff.visible = false;
 		if (node.modules) for (let i = 0; i < node.modules.length; i++) {
 			const module = this.modules[i];
+			module.visible = !building;
 			const col = node.modules[i].status === 'File closed' ? 0 : frame;
-			module.texture = this.atlas.animation(read ? readModuleSheet : moduleSheet, col);
+			const life = pose.modules[i];
+			module.texture = life >= 0 ? this.atlas.animation(lifeUrl('sqlite'), life)
+				: this.atlas.animation(read ? readModuleSheet : moduleSheet, col);
+			module.alpha = life >= 0 ? lifeAlpha(life) : 1;
 			module.position.set(31 - dx, 16 + node.sprite.rise - dy - i * 28);
 		}
-		const stamps = pose.exhaust?.stamps;
+		const stamps = building ? undefined : pose.exhaust?.stamps;
 		for (let i = 0; i < Math.max(this.exhaust.length, stamps?.length ?? 0); i++) {
 			const puff = stamps?.[i];
 			if (!puff || puff.cell < 0) {
@@ -195,15 +220,21 @@ class Equipment {
 			sprite.visible = true;
 		}
 	}
-	placePods(pods: readonly AssignedPod[], positions: ReadonlyMap<number, { y: number }>, clock: number, still: boolean) {
+	placePods(pods: readonly AssignedPod[], positions: NonNullable<Pose['pods']>, clock: number, still: boolean) {
 		for (let i = 0; i < pods.length; i++) {
-			this.podSprites[i].alpha = podOpacity(pods[i].phase, clock, still);
-			this.podSprites[i].y = Math.round(positions.get(pods[i].id)!.y) + podInset;
+			const sprite = this.podSprites[i];
+			const { life, y, model } = positions.get(pods[i].id)!;
+			sprite.texture = life >= 0
+				? this.atlas.animation(lifeUrl(model), life)
+				: this.podTextures[i];
+			sprite.alpha = podOpacity(pods[i].phase, clock, still) * (life >= 0 ? lifeAlpha(life) : 1);
+			sprite.y = Math.round(y) + podInset;
 		}
 	}
 
 	destroy() {
 		this.assembly.destroy({ children: true });
+		this.tierWindow?.destroy();
 		this.handoff?.destroy();
 		this.contact.destroy();
 		this.chassis.destroy();
@@ -308,7 +339,8 @@ export async function drawGpuFloor(
 	ghost.alpha = 0.7;
 	const equipment = new Map<string, Equipment>(),
 		cables = new Map<string, Cable>();
-	const packets: Sprite[] = [],
+	const debris: Sprite[] = [],
+		packets: Sprite[] = [],
 		jacks: Sprite[] = [],
 		tails: TilingSprite[] = [];
 	let previous: FloorFrame | undefined,
@@ -513,6 +545,8 @@ export async function drawGpuFloor(
 			ghostPad.position.set(x - 80, y - 110);
 			ghostContact.position.set(x - 96, y - 76);
 			ghostChassis.position.copyFrom(ghostContact.position);
+			const film = previewLife.get(f.ghost.url);
+			if (film) atlas.prepare(film);
 			ghost.texture = atlas.get(f.ghost.url);
 			ghost.position.set(x - 68, y - 100 - mountRise);
 			ghost.zIndex = f.ghost.y;
@@ -584,7 +618,19 @@ export async function drawGpuFloor(
 		)
 			syncOverlay(f);
 		if (!f.paused && !(f.stillTraffic ?? reduced.matches)) elapsedMs += motionStep(dt, f.speed);
-		motion.update(f.nodes, now, elapsedMs, still, f.paused && f.animatePausedWarnings ? now : elapsedMs);
+		motion.update(f.nodes, now, elapsedMs, still, f.paused && f.animatePausedWarnings ? now : elapsedMs, f.paused);
+		// The live Equipment has already been removed. Its final pixels remain
+		// depth-sorted with the surviving machines until the collapse finishes.
+		for (let i = 0; i < motion.removed.length; i++) {
+			const { x, y, z, model, life } = motion.removed[i];
+			const sprite = debris[i] ??= props.addChild(new Sprite());
+			sprite.texture = atlas.animation(lifeUrl(model), life);
+			sprite.alpha = lifeAlpha(life);
+			sprite.position.set(x, y);
+			sprite.zIndex = z + 0.01;
+			sprite.visible = true;
+		}
+		for (let i = motion.removed.length; i < debris.length && debris[i].visible; i++) debris[i].visible = false;
 		chips.clear();
 		motion.paint(now, paintChip);
 		index = 0;

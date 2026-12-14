@@ -17,6 +17,8 @@ export interface PacedModel {
 	advance(target: number): number;
 	/** Tells the UI the model changed. Called at most every `uiIntervalMs`. */
 	changed(): void;
+	/** Presentation only. Lets a paused edit settle on the existing frame loop. */
+	present?(now: number): void;
 }
 
 /**
@@ -48,6 +50,7 @@ export function startPaceLoop(model: PacedModel, clock = new PaceClock()) {
 			clock.hold(reached);
 			dirty = true;
 		} else clock.previous = clock.playhead;
+		model.present?.(now);
 		if (dirty && now - notified >= uiIntervalMs) {
 			notified = now;
 			dirty = false;

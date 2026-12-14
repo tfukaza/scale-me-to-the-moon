@@ -23,13 +23,21 @@ From this directory, **npm run bake** rebuilds the study, the edge crane and all
 
 For faster iteration, run `node bake-release.mjs --sample network nginx frr` to inspect four poses per model in `/tmp/network.png`. After one full bake, `node bake-release.mjs network pack` regenerates only that family and combines its badges and vents with the other cached families. Always include the generated sheets and matching JSON changes together. The local intermediate cache is disposable.
 
+### Construction and collapse
+
+Run `node bake-life.mjs` after the release stills. The output under `machines/life` uses the same anchors as idle. Each sheet has seven columns and three rows. Frames 0–11 assemble the machine and 12–20 collapse it. The two adjoining frames reuse the exact idle image. The full crane uses its wider camera in `bake-crane.mjs`.
+
+The offline builder in `assembly.js` groups geometry by position in the assembled mechanism. Supply explicit stages for parts that span several layers, such as the crane cables. Keep temporary internals hidden once the casing closes. Review both sequences one frame at a time in the equipment catalog, including the tallest machine and smallest pod.
+
+The yard uses deck paint and a separate radio sheet. Rebuild it with `node bake-yard.mjs`. The receiver index records the pivot and feed of each pose. Native angles share identical pixels where possible. The title intro runs once before the recorded cluster workload loops.
+
 ### Registering a machine
 
 1. Add the model to the appropriate family in `release-catalog.mjs` and its builder. Match row order to the TypeScript registries. Return the model-space exhaust outlet from the builder. Put aliases and tier spacing in `app/src/lib/factory/machine-families.json` so both bake and runtime use the same physical parts.
 2. Use six columns and three rows for idle, working and overworked poses. Base cells measure 136 × 132 with origin (68, 100). Add the tier rise to both the height and the origin Y. The raised pad stays fixed at the tile origin. The chassis mounts 16 pixels above it. Preserve the ingress socket on existing boards by extending the crane pad off the deck.
 3. Keep dense actions separate when they need more frames. The 24-frame Node.js and Celery lifts share one head across heights. RabbitMQ reuses the same intake, discharge and simultaneous strokes over both rail configurations. PostgreSQL and SQLite have distinct read and write passes. Use the registered tape mask for crate colors.
 4. Read workload from the shared clock and reported machine state. `FloorMotion` selects poses, completes short actions and drives a fixed pool of vent effects. Queued machines vent steam, throttled machines vent smoke and critical pressure adds fire. Paused and reduced-motion presentation must keep the same packet positions and outcomes.
-5. Check the rendered machine at native zoom, beside a neighbor and fully stacked. Verify the title, scrollable studies, camera resize and the GPU atlas when changing the shared registration. The compact telegraph serves schematics and the dense Everything view. Edge intakes use the crane.
+5. Check the rendered machine at native zoom, beside a neighbor and fully stacked. Verify the title, scrollable studies, camera resize and the GPU atlas when changing the shared registration. Use the short-jib crane in diagrams and on the dense Everything deck. Edge intakes use the crane.
 
 ## Study 11
 
@@ -39,7 +47,7 @@ Use [the project sprite skill](../../../skills/design-scale-me-to-the-moon-sprit
 
 ### Edge modem
 
-The [crane modem](http://localhost:5173/preview/factory-art/clockwork?model=crane) uses the normal pad and socket at the western edge. The jib reaches past the westernmost corner of the entire deck. Two independent jackets wrap around offset pulleys and hang toward Earth. The [telegraph study](http://localhost:5173/preview/factory-art?modem=telegraph) remains available for comparison.
+The [crane modem](http://localhost:5173/preview/factory-art/clockwork?model=crane) uses the normal pad and socket at the western edge. The jib reaches past the westernmost corner of the entire deck. Two independent jackets wrap around offset pulleys and hang toward Earth. The [compact crane](http://localhost:5173/preview/factory-art?modem=compact) shares the same socket.
 
 `crane-rig.js` defines the hinge, sheave tangents and drop geometry. `crane.js` builds the cab, revolving machinery and Warren trusses. Use `npm run bake:crane` to rebuild just this module. The full bake includes it. The camera covers a wider rectangle at the same pixel density. The final sheet packs 17 lift positions, Raw and Flat stills, and a repeating strip for the straight part of the drop. `lunar-crane.json` registers the drum, pulleys and light paths with the sheet.
 
@@ -70,7 +78,7 @@ Use RabbitMQ as the reference for future sprites. Let a recognizable part of the
 | Machine | What to watch | Source |
 | --- | --- | --- |
 | Crane modem | The winding gear turns as the jib rises. A light travels along the hanging fibre and around the pulley. | `crane.js` |
-| Telegraph modem | The contact bar rocks above exposed windings and the paper advances. The louvered cover on the right shelters the tape motor. | `dispatch.js` |
+| Compact crane | A short jib lifts the paired fibre over the winding drum. | `short.js` |
 | RabbitMQ | The ears drive the intake press. The side shutter and counterweight move during dispatch. Both conveyor modules share the intake, dispatch and simultaneous strokes. | `clockwork.js` |
 | Celery | An elevator lifts a crate onto the rollers. A crank recessed into the C-frame drives the stamp through a slotted yoke. Three rods rebound as the blue-banded crate falls through the outlet. | `dispatch.js` |
 | Node.js | A pallet lifts a crate through the roof into a fork. The fork makes a full turn and returns the pallet to the shaft. The sign settles as the pallet descends. | `guestbook.js` |

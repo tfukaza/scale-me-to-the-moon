@@ -78,7 +78,7 @@
 	onMount(() => {
 		const params = new URL(window.location.href).searchParams;
 		const scene = params.get('scene');
-		crane = params.get('modem') !== 'telegraph';
+		crane = params.get('modem') !== 'compact';
 		if (scene === 'guestbook' || scene === 'sqlite') {
 			settings.dispatch = false;
 			settings.embedded = scene === 'sqlite';

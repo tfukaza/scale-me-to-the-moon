@@ -261,10 +261,52 @@ export function render(name, pose, poses, width, height) {
 	return renderer.domElement.toDataURL().split(',')[1];
 }
 
-// The receiver collapses against its support when unpaired.
-export function yardRadio(parent, pose) {
- const receiver = pose >= 6;
- const base = assembly(parent);
- base.post(0,0,0,receiver?3:5,12,iron);
- dish(base,0,0,12,receiver?8:17,pose===7?1.48:.84,receiver?-.46:pose*.4-.8,aqua);
+// Reuse the camera, materials and lights of the orbital workshop. Each dish
+// pose is rendered around the two real bearings of its saddle.
+export function radioStudio() {
+	const camera = new T.OrthographicCamera(-20,20,32,-8,0.1,500);
+	camera.position.set(100,Math.SQRT2 * 100 * Math.tan(Math.asin(14/24)),100);
+	camera.lookAt(0,0,0);
+	renderer.shadowMap.enabled = false;
+	renderer.setSize(160,160);
+	scene.clear();
+	scene.add(light,sky,rim);
+	const base=assembly(scene);
+	base.post(0,0,0,5,2,iron);
+	base.ring(0,0,2,4,.75,copper);
+	base.post(0,0,2,2,7,pewter);
+	dish(base,0,0,11,9,0,0,aqua);
+	const mount=base.group.children.at(-1);
+	const bowl=mount.children.at(-1);
+	return (yaw,tilt)=>{
+		mount.rotation.y=yaw*Math.PI/180;
+		bowl.rotation.x=tilt*Math.PI/180;
+		renderer.render(scene,camera);
+		return renderer.domElement.toDataURL().split(',')[1];
+	};
+}
+
+export function radioTower(parent, stage) {
+	const m=assembly(parent);
+	m.post(0,0,0,8,3,iron);
+	m.post(0,0,3,7,1,nickel);
+	for(let i=0;i<3;i++) {
+		const leg=(i,t)=>[Math.cos(i*tau/3)*(7-t),Math.sin(i*tau/3)*(7-t),3+t*7];
+		for(let j=0;j<Math.min(4,stage);j++) {
+			m.strut(leg(i,j),leg(i,j+1),1.05,j%2?clay:ivory);
+			m.strut(leg(i,j),leg(i+1,j+1),.7,nickel);
+			m.strut(leg(i,j),leg(i+1,j),.8,iron);
+		}
+		if(stage>4){
+			const [x,z]=leg(i,3);
+			m.post(x,z,24,1.2,11,pewter);
+			m.post(x,z,28,1.5,6,ivory);
+		}
+	}
+	if(stage>4) {
+		m.post(0,0,30,2,10,iron);
+		m.post(0,0,36,1.5,5,clay);
+		m.ring(0,0,31,4,1,copper);
+		m.post(0,0,41,2,3,amber);
+	}
 }

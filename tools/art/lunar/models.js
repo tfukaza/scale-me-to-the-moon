@@ -1,3 +1,4 @@
+import { assemble } from './assembly.js';
 import { nodeRack, nodeLoop, postgres, sqlite } from './guestbook.js';
 import {
 	foundation,
@@ -12,7 +13,7 @@ import {
 } from './infrastructure.js';
 import { clockwork, finish, conveyorRim, rollerGate } from './clockwork.js';
 import { mechanism } from './mechanics.js';
-import { modem, celery } from './dispatch.js';
+import { shortCrane } from "./short.js"; import { celery } from './dispatch.js';
 import { crane } from './crane.js';
 import { bearing, rig } from './crane-rig.js';
 import * as T from 'three';
@@ -150,7 +151,7 @@ function crate(x, z, y, kind, scale = 1, tip = 0, floor, yaw = 0) {
 const tools = mechanism({ ...kit, crate });
 const matte = new T.MeshBasicMaterial({ color: 0 });
 
-export function render(name, tier, phase, study = false) {
+export function render(name, tier, phase, study = false, stepIndex) {
 	// Reframe the taller gallery portrait only. Atlas layers share one camera.
 	if (name === 'rabbitPriority') camera.setViewOffset(160, 160, -6, -15, 172, 172);
 	else if (camera.view?.enabled) camera.clearViewOffset();
@@ -167,7 +168,10 @@ export function render(name, tier, phase, study = false) {
 	if (oversized) {
 		tools.skid(0x763a38);
 		const turntable = scene.children.length;
-		crane(tools, phase);
+		const stages=[];
+ crane(tools, phase,()=>stages.push(scene.children.length));
+ stages.push(scene.children.length);
+ for(let j=0;j<5;j++)for(let k=stages[j];k<stages[j+1];k++)scene.children[k].userData.stage=j;
 		const up = new T.Vector3(0, 1, 0);
 		for (let i = turntable; i < scene.children.length; i++) {
 			scene.children[i].position.applyAxisAngle(up, bearing);
@@ -246,7 +250,7 @@ export function render(name, tier, phase, study = false) {
 				}
 			}
 		}
-	} else if (name === 'client' || name === 'receive') modem(tools, phase, name === 'receive');
+	} else if (name === 'client' || name === 'receive') shortCrane(tools, phase*0.7);
 	else if (name === 'celery') celery(tools, phase);
 	else if (name === 'nodeLoop') nodeLoop(tools, phase);
 	else if (name === 'nodejs') {
@@ -265,7 +269,8 @@ export function render(name, tier, phase, study = false) {
 			for (let i = start; i < scene.children.length; i++)
 				scene.children[i].position.add(new T.Vector3(sqliteMount.x, 0, sqliteMount.z));
 	} else throw new Error('No model for ' + name);
-	if (study) wellPlane.constant -= pedestal;
+	if(stepIndex!==undefined) assemble(scene,base,tools,name,stepIndex);
+ if (study) wellPlane.constant -= pedestal;
 	if (study) for (let i = base; i < scene.children.length; i++) scene.children[i].position.y += pedestal;
 	renderer.render(scene, oversized ? craneCamera : camera);
 	return renderer.domElement.toDataURL().split(',')[1];

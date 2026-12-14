@@ -133,8 +133,7 @@
 		...(demand.records ?? []).map((j) => ({ at: j.at, label: j.action + ' record ' + j.key })),
 		...(demand.faults ?? []).map((f) => ({
 			at: f.at,
-			label:
-				f.target + ' · ' + f.kind + (f.kind === 'crash' || f.kind === 'delete' ? '' : ' until ' + f.until + ' s'),
+			label: f.target + ' · ' + f.kind + (f.kind === 'crash' || f.kind === 'delete' ? '' : ' until ' + f.until + ' s'),
 		})),
 	].sort((a, b) => a.at - b.at);
 	const tabs = $derived([
@@ -196,6 +195,9 @@
 		if (!freePlay) progress.write(missionKey + ':intro', '1');
 	}
 	function resetRun() {
+		designTime = performance.now();
+		presentation = designTime;
+		playhead = 0;
 		running = false;
 		clock.reset();
 		run = new InfrastructureRun(plan, demand);
@@ -291,7 +293,16 @@
 		if (run.engine.done) resetRun();
 		running = true;
 	}
+	let presentation = $state(0),
+		playhead = $state(0);
+	let designTime = -Infinity;
 	const live = {
+		present(now: number) {
+			if (running || measuring || now - designTime < 950 || playhead !== clock.playhead) {
+				presentation = now;
+				playhead = clock.playhead;
+			}
+		},
 		active: () => running,
 		pace: () => 1,
 		traffic: () => run.traffic,
@@ -427,6 +438,8 @@
 										<RegionFloor
 											{plan}
 											region={site}
+											{presentation}
+											playhead={measuring ? frame.now : Math.max(frame.now, playhead)}
 											{frame}
 											tool={site === region ? tool : ''}
 											{selected}
@@ -451,9 +464,7 @@
 						</div>
 						{#each plan.links as l, i}
 							<div class="line strip">
-								<span class:warning={!frame.links[i]}
-									>{l.a} ━ WAN ━ {l.b} {frame.links[i] ? 'Online' : 'Offline'}</span
-								>
+								<span class:warning={!frame.links[i]}>{l.a} ━ WAN ━ {l.b} {frame.links[i] ? 'Online' : 'Offline'}</span>
 								{l.latencyMs} ms · {l.perSecond}/s · {frame.crossings} crossings total
 							</div>
 						{/each}
@@ -494,8 +505,7 @@
 								}}>×</button
 							>{#if !quick}
 								<nav>
-									{#each tabs as name}<button aria-pressed={tab === name} onclick={() => openTab(name)}
-											>{name}</button
+									{#each tabs as name}<button aria-pressed={tab === name} onclick={() => openTab(name)}>{name}</button
 										>{/each}
 								</nav>{/if}
 							<ClusterInspector
@@ -606,13 +616,7 @@
 		</GameWindow>
 	{/if}
 	{#if recap}
-		<GameWindow
-			open
-			title="Worth knowing"
-			subtitle={chapter.title}
-			icon="BookOpen"
-			dismiss={() => (recap = false)}
-		>
+		<GameWindow open title="Worth knowing" subtitle={chapter.title} icon="BookOpen" dismiss={() => (recap = false)}>
 			<p>{chapter.recap}</p>
 			<a class="primary" href={tierDesk(chapter.tier)}>Back to Scenarios</a>
 		</GameWindow>

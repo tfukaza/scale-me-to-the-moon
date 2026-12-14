@@ -3,9 +3,9 @@
 	"type": "module",
 	"scripts": {
 		"bake": "node bake.mjs && npm run bake:crane && npm run bake:release",
-		"bake:release": "node bake-release.mjs && node bake-effects.mjs && node bake-ground.mjs && node bake-handoff.mjs && node bake-jacks.mjs && node bake-orbital.mjs && node bake-scenarios.mjs && node bake-yard.mjs",
+		"bake:release": "node bake-release.mjs && node bake-effects.mjs && node bake-ground.mjs && node bake-handoff.mjs && node bake-jacks.mjs && node bake-orbital.mjs && node bake-scenarios.mjs && node bake-yard.mjs && node bake-life.mjs",
 		"bake:crane": "node bake-crane.mjs",
-		"verify": "node verify.mjs && node verify-release.mjs && node bake-ground.mjs --verify && node bake-handoff.mjs --verify && node bake-orbital.mjs --verify && node bake-scenarios.mjs --verify"
+		"verify": "node verify.mjs && node verify-release.mjs && node bake-ground.mjs --verify && node bake-handoff.mjs --verify && node bake-orbital.mjs --verify && node bake-scenarios.mjs --verify && node bake-yard.mjs --verify && node bake-life.mjs --verify"
 	},
 	"dependencies": {
 		"playwright": "^1.66.0",

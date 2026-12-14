@@ -1,4 +1,4 @@
-import { modem, celery } from './dispatch.js';
+import { shortCrane } from "./short.js"; import { celery } from './dispatch.js';
 import { clockwork } from './clockwork.js';
 import { nodeRack, nodeLoop, postgres, sqlite } from './guestbook.js';
 import { iron, pewter, dark, nickel, ice, lamp, mint } from './mechanics.js';
@@ -8,8 +8,8 @@ export function workshop(m, art, motion, tier) {
 	const phase = state === 'idle' ? 0 : frame * 2;
 	switch (art) {
 		case 'client':
-			modem(m, phase, false, motion);
-			return [32, 0, 29];
+			shortCrane(m, 5*idle+9*stroke+3*shake);
+			return [8,0,66];
 		case 'nodejs':
 			nodeRack(m, tier);
 			nodeLoop(m, phase * 2, tier, motion);
