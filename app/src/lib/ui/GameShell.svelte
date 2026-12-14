@@ -1,3 +1,10 @@
+<script module lang="ts">
+	import { startPaceLoop } from './pace-loop';
+	/** Compact study floors use the same lifecycle and pace driver as the full shell. */
+	export function mountShellLoop(...args: Parameters<typeof startPaceLoop>) {
+		return startPaceLoop(...args);
+	}
+</script>
 <script lang="ts">
 	import HelpTip from '$lib/ui/HelpTip.svelte';
 	import { preparationFor } from '../campaign/workshop-handoffs';
@@ -5,7 +12,7 @@
 	import { RunRecorder, type MeasureSample, type MeasureMarker, type RunEvent } from '$lib/measure/run';
 	import { MeasurePlayback } from '$lib/measure/playback';
 	import { PaceClock } from '$lib/game/pace';
-	import { startPaceLoop, type LiveModel } from './pace-loop';
+	import type { LiveModel } from './pace-loop';
 	import { dismissOpenWindows } from './window-stack';
 	import { tierDesk } from '$lib/campaign/availability';
 	import { newSeed } from '$lib/factory/incidents';
@@ -320,7 +327,7 @@
 	}
 	onDestroy(() => player?.cancel());
 	// One loop plays the page: the live floor at the chosen speed, or a measurement in its place on the same clock.
-	onMount(() => startPaceLoop({
+	onMount(() => mountShellLoop({
 		active: () => player ? !measurePaused : !!live?.active(),
 		pace: () => live?.pace() ?? pace,
 		speed: () => speed ?? 1,
