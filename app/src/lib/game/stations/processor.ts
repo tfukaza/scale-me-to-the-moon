@@ -1,4 +1,4 @@
-import { reserveService } from '../../factory/machine-service';
+import { reserveService, type Processor } from '../../factory/machine-service';
 import { serviceCapacity, type Machine } from '../../factory/topology';
 import type { Trace } from '../../factory/workload';
 import type { Service } from '../engine/kernel';
@@ -35,4 +35,9 @@ export function queueFull(node: Machine, at: number, c: Service): Rejection {
 	if (state.rejections?.second === second) state.rejections.count++;
 	else state.rejections = { second, count: 1 };
 	return { failure: node.label + ' queue is full.', wait: Math.round(Math.max(at, state.free) - at) };
+}
+
+/** The same CPU admission primitive for service endpoints without a factory Trace. */
+export function serveProcessor(state: Processor, at: number, rate: number, waitUntil: number) {
+	return reserveService(state, at, rate, waitUntil);
 }

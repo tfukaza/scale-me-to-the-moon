@@ -1,3 +1,4 @@
+import { rentalRate } from '../infrastructure/capacity';
 import { Engine } from '../engine/engine';
 import { ModelRun } from '../model-run';
 
@@ -96,8 +97,8 @@ export class DailyLedger {
 		this.remaining = Math.max(0, this.end - h - 1) * count * price;
 		this.unused += Math.max(0, count - (this.p.interruptible ? 0 : cloud)) * price;
 		this.operations += owned;
-		this.excess += this.p.interruptible ? cloud * 3 : Math.max(0, cloud - count) * 8;
-		this.idle += idle * (this.p.interruptible ? 3 : 8);
+		this.excess += this.p.interruptible ? cloud * rentalRate(true) : Math.max(0, cloud - count) * rentalRate(false);
+		this.idle += idle * rentalRate(!!this.p.interruptible);
 	}
 	get spent() {
 		return this.purchase + (this.transfer + this.operations + this.committed + this.excess) / 24;

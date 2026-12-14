@@ -53,6 +53,10 @@ Eleven Tutorials introduce the foundations. Five Campaigns ask players to combin
 | The viral link | Distinguish a busy creator partition from a single viral code | Four shards, a creator index and a connected Redis |
 | The celebrity problem | Choose which audiences justify background deliveries | A prepared list, a queue and a worker, with the audience split visible |
 | On call | Distinguish app saturation from database saturation under similar symptoms | A tuned pool is provided for both incidents |
+| The shared machine | Resize a Pod for one trailer, then split the same ten units across preview encoders | FFmpeg and a connected host are supplied. A Pod must fit on one machine |
+| Keep three running | Restore Service capacity through a lost machine, then a zone outage | Two hosts can share one failure domain |
+| Where did the data go? | Recover a seat after Pod replacement, then move the writer within the disk’s zone | PostgreSQL starts with temporary storage. Check the actual row after each interruption |
+| Opening night | Order cloud machines ahead of a sale, then scale replicas for an unexpected rush | A pending replica still needs a compatible host and startup time |
 
 Worker recovery and the introductory bid race remain internal fixtures. Old links lead to the corresponding live goals. Launch day and Chat catch-up remain hidden.
 
@@ -60,7 +64,18 @@ Worker recovery and the introductory bid race remain internal fixtures. Old link
 
 Senior integrates estimates, traffic shifts, failures and cost on one growing board. [Make a video site](senior-capstones.md) is the current six-goal example. Stay online remains hidden. Aim for independent end-to-end designs from requirements and a near-empty board at Staff.
 
-The tables above cover wired boards. [Calendar scenarios](../../app/src/lib/campaign/seasons.ts) have a separate progression from Junior through Staff where players choose capacity policies over time.
+### Regional infrastructure campaigns
+
+[Regional clusters](regional-clusters.md) follow the earlier wired scenarios within each tier. Each goal supplies an editable design. The same customer demand plays again after every change.
+
+| Difficulty | Scenario | Decision and evidence |
+| --- | --- | --- |
+| Senior | The overnight render farm | Fit batch work to GPU hosts, then schedule recurring exports and collect logs. Check completed files and logged replies |
+| Senior | Release day | Leave capacity for a rolling update and expose a canary to a small share of visitors. Check replies by version |
+| Senior | The second region | Route two independent entrances without Kubernetes, survive a regional loss, then link private services. Inspect regional replies and paid crossings |
+| Staff | The hybrid migration | Extend an owned archive with cloud workers during a shortage and a spot interruption. Compare replies, export completions and total bill |
+
+[Calendar scenarios](../../app/src/lib/campaign/seasons.ts) have a separate progression from Junior through Staff where players choose capacity policies over time.
 
 ### Calendar scenarios
 

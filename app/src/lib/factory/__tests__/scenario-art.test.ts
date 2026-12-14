@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { availableDifficulties } from '../../campaign/availability';
 import { menuChapters } from '../../campaign/chapters';
+import { clusterById } from '../../campaign/infrastructure';
 import { seasonById } from '../../campaign/seasons';
 import { starterInstallation } from '../../campaign/workshop-design';
 import { machineSprites } from '../machine-sprites';
@@ -23,6 +24,15 @@ describe('scenario illustrations', () => {
 	it('shows equipment from the actual workshop or the module the player installs', () => {
 		for (const tier of availableDifficulties) for (const chapter of menuChapters(tier)) {
 			if (seasonById.has(chapter.id)) continue;
+			const cluster = clusterById.get(chapter.id);
+			if (cluster) {
+				const art = cluster.goals.flatMap(({ starter }) => [
+					...starter.workloads.map(w => w.image), 'pod',
+					...starter.hosts.map(h => h.purchase === 'owned' ? 'node-server' : 'node-cloud'),
+				]);
+				expect(art).toContain(scenarioMachine(chapter));
+				continue;
+			}
 			const installed = new Set(chapter.workloads.flatMap(id =>
 				starterInstallation(chapter, id).nodes.map(node => node.art ?? node.kind)));
 			// Guestbook starts with a separate PostgreSQL server. Its lesson installs SQLite.

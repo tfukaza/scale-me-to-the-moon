@@ -147,6 +147,7 @@ export function serviceCapacity(machine: Machine) {
 	return (machine.baseCapacity ?? machines[machine.kind].capacity) * machine.level;
 }
 export interface Machine {
+	region?: string;
 	baseCapacity?: number;
 	id: string;
 	kind: Kind;
@@ -206,6 +207,7 @@ export const machineArt = (kind: Kind) =>
 		: kind === 'olap' ? 'primary' : kind;
 export interface PlatformBounds {x:number; y:number; width:number; height:number}
 export interface Board {
+	infrastructure?: import('../game/infrastructure/plan').Infrastructure;
 	publicIngress?: { id: string; next?: string; status: '' | 'Offline' | 'Cable offline' | 'Disconnected' };
 	platforms?: PlatformBounds[];
 	bays?: (PlatformBounds & { id:string; label:string; anchor:string })[];

@@ -1,3 +1,4 @@
+import { RegionalNetwork, regionOf, connects } from '../game/infrastructure/regions';
 import { backbonePaths } from './components/backbone-paths';
 import { compatible, cableMismatch, type Board, type Machine } from './topology';
 import type { WorldIncident } from './world-events';
@@ -15,6 +16,7 @@ export function forwardingTarget(candidates: readonly Machine[], cursor: number)
 }
 
 export class Connections {
+	readonly network?: RegionalNetwork;
 	private machines: Map<string, Machine>;
 	private cables = new Map<string, string | undefined>();
 	private blockedReplies = new Set<string>();
@@ -31,6 +33,7 @@ export class Connections {
 	) {
 		const nodes = new Map(board.nodes.map((n) => [n.id, n]));
 		this.machines = nodes;
+		if (board.infrastructure) this.network = new RegionalNetwork(board.infrastructure);
 		const reaches = (start: string, target: string) => {
 			const seen = new Set<string>(), visit = [start];
 			while (visit.length) {
@@ -49,6 +52,13 @@ export class Connections {
 			const dest = nodes.get(to);
 			const source = nodes.get(from);
 			if (!source || !dest) continue;
+			if (regionOf(source) !== regionOf(dest) &&
+				!this.network?.plan.links.some(l => connects(l, regionOf(source), regionOf(dest)))) {
+				const reason = 'Install a private inter-region link.';
+				this.invalid.set(from, [reason]);
+				this.failures.set(from, { next: dest, reason, rejected: true });
+				continue;
+			}
 			this.cables.set(from + '>' + to, id);
 			if (replyPolicy === 'block') this.blockedReplies.add(from + '>' + to);
 			if (!compatible(source.kind, dest.kind)) {

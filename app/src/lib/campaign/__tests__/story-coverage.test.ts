@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { clusterById } from '../infrastructure';
 import { calendarStory } from '../calendar-stories';
 import { campaignScripts } from '../campaign-scripts';
 import { menuChapters } from '../chapters';
@@ -11,6 +12,12 @@ for (const chapter of [...menuChapters('New Grad'), ...menuChapters('Junior')]) 
 		expect(recaps[chapter.id]?.length).toBeGreaterThan(0);
 		const planner = seasonById.get(chapter.id);
 		for (const [index, id] of chapter.workloads.entries()) {
+			const challenge = clusterById.get(chapter.id)?.goals[index];
+			if (challenge) {
+				expect(challenge.id).toBe(id);
+				for (const text of [challenge.lesson, challenge.experiment, challenge.story]) expect(text.length).toBeGreaterThan(0);
+				continue;
+			}
 			if (planner) {
 				const story = calendarStory(planner, index)!;
 				expect(story.pages.length).toBeGreaterThanOrEqual(3);

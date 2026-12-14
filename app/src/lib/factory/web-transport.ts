@@ -1,3 +1,4 @@
+import { regionOf } from '../game/infrastructure/regions';
 import type { Connections, InstalledHop } from './connections';
 import type { RequestLinks } from './request-links';
 import type { Machine } from './topology';
@@ -37,7 +38,15 @@ export class WebTransport {
 			if (buffered) this.traffic?.stay(packet, wire.from, at, at, at, { rejected: true });
 			return null;
 		}
-		const arrives = Math.max(slot.end, at + minimum);
+		let arrives = Math.max(slot.end, at + minimum);
+		if (this.graph.network) {
+			const a = regionOf(this.graph.machine(wire.from)!), b = regionOf(this.graph.machine(wire.to)!);
+			if (a !== b) {
+				const end = this.graph.network.cross(reply ? b : a, reply ? a : b, at);
+				if (end === undefined || end > deadline) return null;
+				arrives = Math.max(arrives, end);
+			}
+		}
 		if (!this.traffic) return arrives;
 		if (buffered) {
 			this.traffic.stay(packet, wire.from, at, slot.start, slot.end);

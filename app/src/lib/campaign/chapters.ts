@@ -1,5 +1,6 @@
 // The curriculum: every chapter, grouped by rank in play order. Workloads in one chapter share the installation.
 // See docs/game/curriculum.md for the rank guideline and the quality bar each level should meet.
+import { clusterChapters } from './infrastructure';
 import { seasons } from './seasons';
 import { tierSlug } from './availability';
 import type { Tier } from './runtime';
@@ -150,7 +151,7 @@ export const chapters: readonly CatalogScenario[] = [
 ];
 
 // Calendar scenarios take a policy instead of a wired Installation.
-const catalog: readonly CatalogScenario[] = [...chapters, ...seasons];
+const catalog: readonly CatalogScenario[] = [...chapters, ...clusterChapters, ...seasons];
 const chapterById = new Map(catalog.map((c) => [c.id, c]));
 const chapterByWorkload = new Map(catalog.flatMap((c) => c.workloads.map((w) => [w, c] as const)));
 

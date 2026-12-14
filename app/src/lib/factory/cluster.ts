@@ -1,3 +1,4 @@
+import { insufficient, excluded, placementRank } from '../game/infrastructure/capacity';
 import { Engine } from '../game/engine/engine';
 import { Wakes } from '../game/engine/wakes';
 import { BrokerQueue, type Delivery } from '../game/resources/broker';
@@ -329,24 +330,22 @@ export class ClusterTrial {
 		if (host.phase === 'offline') return 'Node is offline';
 		if (pod.template.selector && host.pool !== pod.template.selector)
 			return 'Requires pool=' + pod.template.selector;
-		if (host.taint && !pod.template.tolerations.includes(host.taint))
+		if (host.taint && excluded(host.taint, pod.template.tolerations.includes(host.taint)))
 			return 'Untolerated dedicated=render:' + host.taint;
 		const spec = workloadSpec[pod.workload];
-		if (used.cpu + spec.cpu > hostCapacity.cpu) return 'Insufficient CPU';
-		if (used.memory + spec.memory > hostCapacity.memory) return 'Insufficient memory';
-		return '';
+		return insufficient(spec.cpu, spec.memory, hostCapacity.cpu - used.cpu, hostCapacity.memory - used.memory);
 	}
 
 	private schedule(pod: Pod) {
-		const candidates = hostSlots.flatMap((slot) => {
-			const host = this.hosts.get(slot);
-			if (!host) return [];
+		let host: Host | undefined, best = Infinity;
+		for (const slot of hostSlots) {
+			const candidate = this.hosts.get(slot);
+			if (!candidate) continue;
 			const used = this.usage(slot);
-			return this.blocked(pod, host, used) ? [] : [{ slot, used }];
-		});
-		candidates.sort((a, b) =>
-			a.used[pod.workload] - b.used[pod.workload] || a.used.cpu - b.used.cpu || a.slot - b.slot);
-		const host = candidates[0];
+			if (this.blocked(pod, candidate, used)) continue;
+			const rank = placementRank(used.cpu, used[pod.workload]);
+			if (rank < best) { host = candidate; best = rank; }
+		}
 		if (host) Object.assign(pod, { host: host.slot, phase: 'starting', until: this.time + podBoot });
 	}
 

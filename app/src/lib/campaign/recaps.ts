@@ -1,3 +1,4 @@
+import { clusterRecaps } from './infrastructure';
 import { summaries as replicasScripts } from './replicas-scripts';
 import { summaries as linksScripts } from './links-scripts';
 import { summaries as feedsScripts } from './feeds-scripts';
@@ -9,7 +10,7 @@ export interface RecapPage {
 // Scenario-wide lessons stay true even when the player solves goals out of order
 // or finds a different passing design. Measured details belong to the goal debrief.
 export const recaps: Readonly<Record<string, readonly string[]>> = {
-	...replicasScripts, ...linksScripts, ...feedsScripts,
+	...clusterRecaps, ...replicasScripts, ...linksScripts, ...feedsScripts,
 	'first-server': [
 		'When someone opens the eclipse story, the [[app server]] looks up the story by its number in the database and sends the page back.',
 		'Readers tested [[latency]], the wait for a reply. Rae tested [[read-your-writes]] by saving a correction and checking it appeared when she reopened the story.',

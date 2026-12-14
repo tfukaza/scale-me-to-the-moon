@@ -7,6 +7,10 @@ type Exhibit = keyof typeof cells;
 // Pair each subject with the machinery the player will encounter.
 // The cap is the shared marker for a guided scenario across every rank.
 const campaigns = {
+	'overnight-farm': ['ffmpeg','node-server'],
+	'release-day': ['nodejs','pod'],
+	'second-region': ['client','node-server'],
+	'hybrid-migration': ['node-cloud','node-server'],
 	'viral-link': ['redis', 'postgresql'],
 	celebrity: ['rabbitmq', 'celery'],
 	'second-rush': ['waves', 'pod'],
@@ -28,6 +32,10 @@ const campaigns = {
 } as const satisfies Record<string, readonly [Exhibit, Exhibit]>;
 
 const tutorials = {
+	'shared-machine': 'ffmpeg',
+	'keep-three': 'nodejs',
+	'recover-data': 'postgresql',
+	'opening-night': 'node-cloud',
 	'morning-edition': 'postgresql',
 	'breaking-news': 'postgresql',
 	'short-links': 'nodejs',

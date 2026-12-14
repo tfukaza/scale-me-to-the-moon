@@ -1,3 +1,4 @@
+import { clusterById } from '../infrastructure';
 import { seasonById } from '../seasons';
 import { describe, expect, it } from 'vitest';
 import { availableDifficulties } from '../availability';
@@ -26,7 +27,9 @@ describe('curriculum', () => {
 				}
 				for (const goal of scenario.workloads) {
 					const calendar = seasonById.get(scenario.id);
-					if (calendar) expect(calendar.plans[calendar.workloads.indexOf(goal)]?.days).toBeGreaterThan(0);
+					const cluster = clusterById.get(scenario.id);
+					if (cluster) expect(cluster.goals.find(g => g.id === goal)?.demand.duration).toBeGreaterThan(0);
+					else if (calendar) expect(calendar.plans[calendar.workloads.indexOf(goal)]?.days).toBeGreaterThan(0);
 					else expect(Boolean(guidedScripts[goal])).toBe(scenario.type === 'Tutorial');
 					if (campaignScripts[goal]) expect(scenario.type).toBe('Campaign');
 				}
@@ -42,11 +45,12 @@ describe('curriculum', () => {
 		expect(ids('Junior')).toEqual([
 			'app-outages', 'breaking-news', 'request-path', 'render-farm', 'upload-intake',
 			'receipts', 'indexes', 'auction-night', 'midnight-drop', 'viral-link', 'celebrity', 'on-call',
+			'shared-machine', 'keep-three', 'recover-data', 'opening-night',
 			'room-to-grow', 'second-rush', 'buy-or-rent', 'hosting-bill',
 		]);
 		// One full interview prompt per chapter; Stay online folds into its acts.
-		expect(ids('Senior')).toEqual(['video-site', 'live-sports', 'render-platform']);
-		expect(ids('Staff')).toEqual(['capacity-plan', 'cloud-migration']);
+		expect(ids('Senior')).toEqual(['video-site', 'overnight-farm', 'release-day', 'second-region', 'live-sports', 'render-platform']);
+		expect(ids('Staff')).toEqual(['hybrid-migration', 'capacity-plan', 'cloud-migration']);
 	});
 
 	it('places each workload in one chapter whose rank matches its mission', () => {

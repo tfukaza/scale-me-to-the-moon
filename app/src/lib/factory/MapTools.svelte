@@ -13,7 +13,7 @@
 		monitorOpen = false,
 		showBuild = true, showDetails = true, showUndo = true,
 	}: {
-		map?: MapView;
+		map?: { controls: Pick<MapView['controls'], 'active' | 'details' | 'toggleDetails'> };
 		editable: boolean;
 		paletteOpen: boolean;
 		buildButton?: HTMLButtonElement;
