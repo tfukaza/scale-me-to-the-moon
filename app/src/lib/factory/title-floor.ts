@@ -3,7 +3,7 @@ import { cableColors } from './cable-colors';
 import { drawFloor, type FloorFrame, type FloorNode } from './floor-renderer';
 import { cablePaths, project } from './isometric';
 import { machineSprite } from './machine-sprites';
-import { titleYard } from './title-yard';
+import { titleYard, titlePods } from './title-yard';
 import { loadSprites } from './infrastructure-art';
 import { titleDemo, titleIntro, titlePeriod, titleStep } from './title-demo';
 import { tileSize, type Machine, type Kind } from './topology';
@@ -29,9 +29,10 @@ export function titleLayout(demo: ReturnType<typeof titleDemo>, compact: boolean
 		: Array.from({ length: 8 }, (_, i) => {
 				const col = i * pitch;
 				const row = Math.max(0, 21 - col);
-				return span(col, row, pitch, Math.min(40, 50 - col) - row);
+				// An extra two tiles around the temporary host, clear of the foot of the deck.
+				return span(col, row, pitch, (i === 5 ? 27 : Math.min(40, 50 - col)) - row);
 			});
-	// Construction order is shared between projections, even during a resize.
+	// Tile indices refer to the center cell, including the larger yard bays.
 	const machines = new Map<string, Machine & { introAt: number }>();
 	function install(
 		id: string,
@@ -43,34 +44,47 @@ export function titleLayout(demo: ReturnType<typeof titleDemo>, compact: boolean
 		art?: Machine['art'],
 	) {
 		const [col, row] = compact ? narrow : wide;
-		const front = !compact && col + row === 8 ? 1 : 0;
-		const x = ((col + 0.5) * pitch + front) * tileSize,
-			y = ((row + 0.5) * pitch + front) * tileSize;
-		machines.set(id, { id, introAt, kind, label: id, x, y, level, art });
+		machines.set(id, {
+			id,
+			introAt,
+			kind,
+			label: id,
+			x: (col + 0.5) * tileSize,
+			y: (row + 0.5) * tileSize,
+			level,
+			art,
+		});
 	}
-	install('modem', 260, 'client', [0, 7], [0, 4]);
-	install('edge', 380, 'edge', [0, 6], [0, 3]);
-	install('proxy', 510, 'balance', [1, 6], [1, 3], 2);
-	install('redis', 660, 'cache', [2, 6], [2, 4], 2);
-	install('pool', 610, 'pooler', [2, 4], [1, 1]);
-	install('postgres', 740, 'primary', [1, 4], [1, 0], 3);
-	install('replica1', 825, 'replica', [0, 5], [0, 0], 2);
-	install('replica2', 900, 'replica', [2, 3], [2, 0], 2);
+	install('modem', 260, 'client', [2, 37], [2, 22]);
+	install('edge', 380, 'edge', [2, 32], [2, 17]);
+	install('proxy', 510, 'balance', [7, 32], [6, 17], 2);
+	install('redis', 660, 'cache', [13, 33], [11, 22], 2);
+	install('pool', 610, 'pooler', [11, 22], [7, 7]);
+	install('postgres', 740, 'primary', [6, 22], [7, 2], 3);
+	install('replica1', 825, 'replica', [2, 27], [2, 2], 2);
+	install('replica2', 900, 'replica', [12, 17], [12, 2], 2);
 	for (let i = 0; i < 3; i++) {
-		install('api' + i, 630 + i * 110, 'app', [1 + i, 5], [i, 2], 3);
-		install('worker' + i, 860 + i * 110, 'counter', [4 + i, 1], [4, i], 2);
-		install('encoder' + i, 1070 + i * 110, 'encoder', [5 + i, 0], [5, i], 2);
+		install(
+			'api' + i,
+			630 + i * 110,
+			'app',
+			[7 + i * 5 + (i === 2 ? 1 : 0), i === 2 ? 28 : 27],
+			i === 2 ? [12, 6] : [2 + i * 5, 12],
+			3,
+		);
+		install('worker' + i, 860 + i * 110, 'counter', [22 + i * 5, 7], [23, i * 5 + 2], 2);
+		install('encoder' + i, 1070 + i * 110, 'encoder', [27 + i * 5, 2], [28, i * 5 + 2], 2);
 	}
-	install('service', 1350, 'balance', [3, 3], [3, 1], 1, 'kube-service');
-	install('server', titleIntro - 800, 'app', [3, 4], [2, 3], 1, 'node-server');
-	install('cloud', titleIntro - 800, 'app', [4, 3], [3, 2], 1, 'node-cloud');
-	install('burst', titleIntro - 800, 'app', [4, 4], [3, 3], 1, 'node-mount');
-	install('docker', 1100, 'app', [3, 2], [3, 0], 1, 'docker');
-	install('queue', 990, 'broker', [4, 2], [4, 3]);
-	install('store', 1310, 'object', [5, 2], [5, 3]);
-	install('mirror', 1390, 'object', [7, 1], [5, 4]);
-	install('stream', 1150, 'stream', [5, 3], [3, 4]);
-	install('reports', 1240, 'olap', [6, 2], [4, 4], 3);
+	install('service', 1350, 'balance', [17, 17], [13, 10], 1, 'kube-service');
+	install('server', titleIntro - 800, 'app', [16, 23], [12, 16], 1, 'node-server');
+	install('cloud', titleIntro - 800, 'app', [23, 16], [18, 11], 1, 'node-cloud');
+	install('burst', titleIntro - 800, 'app', [23, 23], [18, 18], 1, 'node-mount');
+	install('docker', 1100, 'app', [17, 12], [17, 2], 1, 'docker');
+	install('queue', 990, 'broker', [22, 11], [23, 17]);
+	install('store', 1310, 'object', [27, 12], [28, 17]);
+	install('mirror', 1390, 'object', [38, 8], [28, 22]);
+	install('stream', 1150, 'stream', [28, 18], [16, 23]);
+	install('reports', 1240, 'olap', [33, 13], [22, 22], 3);
 
 	const paths = cablePaths(demo.links, machines, deck);
 	const jackets = cableColors(paths);
@@ -119,7 +133,7 @@ export function titleLayout(demo: ReturnType<typeof titleDemo>, compact: boolean
 }
 
 export async function drawTitleFloor(layer: HTMLElement, signal: AbortSignal, grid: () => TitleGrid) {
-	const sprites = await loadSprites(true);
+	const [sprites, pods] = await Promise.all([loadSprites(true), titlePods()]);
 	if (signal.aborted) return;
 	const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 	const demo = titleDemo();
@@ -140,7 +154,7 @@ export async function drawTitleFloor(layer: HTMLElement, signal: AbortSignal, gr
 		paused: false,
 		speed: 1,
 		directCanvas: true,
-		yard: titleYard(layout.scenes[0], demo, sprites),
+		yard: titleYard(layout.scenes[0], demo, sprites, pods),
 	};
 	return drawFloor(
 		layer,
@@ -152,7 +166,7 @@ export async function drawTitleFloor(layer: HTMLElement, signal: AbortSignal, gr
 				frame.frame = layout.view;
 				frame.deck = layout.deck;
 				frame.platforms = layout.platforms;
-				frame.yard = titleYard(layout.scenes[0], demo, sprites);
+				frame.yard = titleYard(layout.scenes[0], demo, sprites, pods);
 			}
 			const rasterScale = size.floor / layout.view.width;
 			const rows = alignedSpan(Math.ceil(layout.view.height * rasterScale) + size.footer, size.unit);

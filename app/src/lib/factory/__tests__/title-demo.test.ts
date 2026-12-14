@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { titleDemo, titleIntro, titlePeriod, titleStep } from '../title-demo';
 import { titleLayout } from '../title-floor';
+import { titleBays } from '../title-yard';
 import { unproject } from '../isometric';
 import { machineRadius, tileSize } from '../topology';
 
@@ -47,15 +48,29 @@ describe('title demo', () => {
 		}
 		const onDeck = (x: number, y: number) =>
 			sections.some((s) => x >= s.x && x <= s.x + s.width && y >= s.y && y <= s.y + s.height);
-		const points = layout.scenes[0].map(unproject);
+		const points = layout.scenes[0].map((node) => {
+			const bay = titleBays.find((b) => b.name === node.id);
+			return {
+				...unproject(node),
+				id: node.id,
+				rx: bay ? (bay.width * tileSize) / 2 : machineRadius,
+				ry: bay ? (bay.height * tileSize) / 2 : machineRadius,
+			};
+		});
+		expect(points.filter((p) => p.rx > machineRadius && p.ry > machineRadius)).toHaveLength(3);
 		for (const p of points) {
 			expect(p.x % tileSize).toBe(tileSize / 2);
 			expect(p.y % tileSize).toBe(tileSize / 2);
-			for (const x of [-machineRadius, machineRadius])
-				for (const y of [-machineRadius, machineRadius]) expect(onDeck(p.x + x, p.y + y)).toBe(true);
-			for (const other of points)
-				if (other !== p)
-					expect(Math.max(Math.abs(p.x - other.x), Math.abs(p.y - other.y))).toBeGreaterThanOrEqual(machineRadius * 2);
+			// A corner-only check can miss the steps at the edge of the deck.
+			for (let x = -p.rx + tileSize / 2; x < p.rx; x += tileSize)
+				for (let y = -p.ry + tileSize / 2; y < p.ry; y += tileSize)
+					expect(onDeck(p.x + x, p.y + y), p.id).toBe(true);
+			for (const q of points)
+				if (q !== p)
+					expect(
+						Math.abs(p.x - q.x) >= p.rx + q.rx || Math.abs(p.y - q.y) >= p.ry + q.ry,
+						p.id + ' overlaps ' + q.id,
+					).toBe(true);
 		}
 		expect(new Set(layout.routes.map((r) => r.id))).toEqual(new Set(visible.map((l) => l.cable)));
 		for (const route of layout.routes) {

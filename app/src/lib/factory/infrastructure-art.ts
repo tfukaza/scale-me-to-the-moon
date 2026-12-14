@@ -1,6 +1,7 @@
 import poses from './receiver.json';
 import { lifeUrl, paintLife } from './life';
-import { stampDeckTile } from './deck-sprites';
+import { paintSheet, paintRows, paintCell, glyphs, glyphY, hatch } from './yard-paint';
+import { deckVariant, stampDeckTile } from './deck-sprites';
 import {
 	area,
 	deck,
@@ -27,7 +28,12 @@ export function beacon(h: HostPlan) {
 	const p = screen(h.x + 0.5, h.y + h.height - 0.5);
 	return { x: p.x - 16, y: p.y - 10 };
 }
-const urls = { receiver: '/machines/receiver.png', deck: '/machines/deck-tiles.png', yard: '/machines/yard.png' };
+const urls = {
+	paint: paintSheet,
+	receiver: '/machines/receiver.png',
+	deck: '/machines/deck-tiles.png',
+	yard: '/machines/yard.png',
+};
 type Keys = keyof typeof urls;
 export type Sprites = Record<Keys, HTMLImageElement> & { films: Record<number, HTMLImageElement>[] };
 export async function loadSprites(menu = false) {
@@ -41,19 +47,19 @@ export async function loadSprites(menu = false) {
 			images[k] = img;
 		}),
 	);
+	images.films = [];
+	if (menu) return images;
 	images.films = await Promise.all(
 		['nodejs', 'ffmpeg', 'postgresql', 'otel', 'kube-service', 'rabbitmq', 'client', 'node-cloud'].map(
 			async (model, row) => {
 				const films: Record<number, HTMLImageElement> = {};
 				await Promise.all(
-					(menu ? (row === 0 ? [48] : row === 1 ? [48, 72] : []) : row < 4 ? [24, 36, 48, 72] : [72]).map(
-						async (size) => {
-							const img = new Image();
-							img.src = lifeUrl(model, size);
-							await img.decode();
-							films[size] = img;
-						},
-					),
+					(row < 4 ? [24, 36, 48, 72] : [72]).map(async (size) => {
+						const img = new Image();
+						img.src = lifeUrl(model, size);
+						await img.decode();
+						films[size] = img;
+					}),
 				);
 				return films;
 			},
@@ -67,7 +73,12 @@ function line(ctx: Ctx, a: Cell, b: Cell, color: string, dash = false) {
 	ctx.fillStyle = color;
 	for (let i = 0; i <= length; i++)
 		if (!dash || i % 8 < 5)
-			ctx.fillRect(Math.round(a.x + ((b.x - a.x) * i) / length), Math.round(a.y + ((b.y - a.y) * i) / length), 2, 2);
+			ctx.fillRect(
+				Math.round(a.x + ((b.x - a.x) * i) / length),
+				Math.round(a.y + ((b.y - a.y) * i) / length),
+				2,
+				2,
+			);
 }
 function pad(ctx: Ctx, rect: Area, color: string) {
 	const { x, y, width: w, height: h } = rect;
@@ -194,151 +205,89 @@ export function receiver(
 	ctx.fillStyle = down ? coral : connected ? mint : amber;
 	ctx.fillRect(p.x - 2, p.y - 3, 4, 2);
 }
-// Paint in deck coordinates so a shared seam is always registered to its neighbour.
-const stencils: Record<string, number> = {
-	H: 0b101101111101101,
-	0: 0b111101101101111,
-	1: 0b010110010010111,
-	2: 0b111001111100111,
-	3: 0b111001111001111,
-	4: 0b101101111001001,
-	5: 0b111100111001111,
-	6: 0b111100111101111,
-	7: 0b111001010010010,
-	8: 0b111101111101111,
-	9: 0b111101111001111,
-};
 type Bay = Pick<HostPlan, 'id' | 'x' | 'y' | 'width' | 'height' | 'purchase'>;
-const contracts = {
-	owned: [31, 17, 21, 17, 31],
-	spot: [6, 12, 31, 6, 12],
-	reserved: [14, 17, 31, 31, 31],
-	committed: [0, 31, 0, 31, 0],
-	'on-demand': [4, 6, 31, 6, 4],
-};
-export function markings(ctx: Ctx, h: Bay) {
-	const owned = h.purchase === 'owned',
-		ink = owned ? '#edb95e' : '#79c6ef',
-		white = owned ? '#efdcb0' : '#cbebf9';
-	const at = (x: number, y: number) => screen(h.x + x, h.y + y);
+function coat(
+	ctx: Ctx,
+	sheet: CanvasImageSource,
+	x: number,
+	y: number,
+	edges: number,
+	layer: (typeof paintRows)[number],
+) {
+	const p = screen(x, y);
+	const cell = paintCell(edges, deckVariant(x, y), layer);
+	ctx.drawImage(sheet, cell.x, cell.y, 48, 28, p.x - 24, p.y, 48, 28);
+}
+
+export function markings(ctx: Ctx, sheet: CanvasImageSource, h: Bay) {
 	for (let x = 0; x < h.width; x++)
 		for (let y = 0; y < h.height; y++) {
-			const p = at(x + 0.5, y + 0.5);
-			fill(ctx, p, owned ? '#efb13614' : '#46afff26');
-			ctx.fillStyle = white + '80';
-			ctx.fillRect(p.x - 3, p.y, 7, 1);
-			ctx.fillRect(p.x, p.y - 2, 1, 5);
-			for (const s of [0, 1]) {
-				const a = at(x + 0.08, y + 0.08),
-					b = at(x + (s ? 0.08 : 0.28), y + (s ? 0.28 : 0.08));
-				line(ctx, a, b, white + '83');
-			}
+			const edges =
+				Number(y === 0) + 2 * Number(x === h.width - 1) + 4 * Number(y === h.height - 1) + 8 * Number(x === 0);
+			coat(ctx, sheet, h.x + x, h.y + y, edges, h.purchase);
 		}
-	// Short hatches at the safety lane, solid corner brackets, worn stripe
-	// through the center. Coordinates remain deck-local through every zoom.
-	for (let side = 0; side < 4; side++) {
-		const length = side % 2 ? h.height : h.width;
-		const point = (u: number, v: number) =>
-			side === 0
-				? at(u, v)
-				: side === 1
-					? at(h.width - v, u)
-					: side === 2
-						? at(h.width - u, h.height - v)
-						: at(v, h.height - u);
-		const run = (a: number, b: number, v: number, c: string) => line(ctx, point(a, v), point(b, v), c);
-		for (let i = 0; i < length; i++) {
-			run(i + 0.04, i + 0.96, 0.06, ink + '54');
-			for (let j = 0; j < 12; j++) {
-				const t = i + j / 12;
-				if (h.purchase === 'spot' && j % 6 >= 4) continue;
-				const seed = (h.x * 13 + h.y * 27 + side * 7 + i * 3 + j * 5) % 17;
-				run(t, t + 1 / 12, 0.06, seed === 1 ? ink + '47' : seed < 4 ? ink + 'bb' : ink);
-			}
-			if ((side === 2 || side === 3) && length > 1) {
-				for (let j = 0; j < 5; j++) {
-					const t = i + 0.29 + j * 0.115;
-					line(ctx, point(t, 0.12), point(t - 0.09, 0.26), j % 2 ? white : ink);
-				}
-			} else {
-				run(i + 0.43, i + 0.57, 0.17, white);
-			}
-		}
-		if (h.purchase === 'committed') run(0.12, length - 0.12, 0.16, ink);
-		for (const v of [0.02, 0.08, 0.13]) {
-			run(0.02, 0.32, v, white);
-			run(length - 0.32, length - 0.02, v, white);
-		}
-		if (h.purchase === 'reserved')
-			for (const v of [0.22, 0.26]) {
-				run(0.2, 0.46, v, ink);
-				run(length - 0.46, length - 0.2, v, ink);
-			}
+	function stencil(x: number, y: number, index: number) {
+		const p = screen(h.x + x, h.y + y);
+		ctx.drawImage(sheet, index * 48, glyphY, 48, 28, p.x - 24, p.y - 14, 48, 28);
 	}
-	const badge = at(h.width - 0.32, h.height - 0.32);
-	ctx.fillStyle = '#172330';
-	ctx.fillRect(badge.x - 4, badge.y - 4, 9, 9);
-	ctx.fillStyle = h.purchase === 'spot' ? amber : white;
-	contracts[h.purchase].forEach((bits, y) => {
-		for (let x = 0; x < 5; x++) if (bits & (1 << x)) ctx.fillRect(badge.x + 2 - x, badge.y - 2 + y, 1, 1);
-	});
-	if (h.width >= 2) {
-		const p = at(0.86, h.height - 0.35);
-		ctx.fillStyle = '#192632bd';
-		ctx.fillRect(p.x - 8, p.y - 4, 17, 9);
-		ctx.fillStyle = white;
-		for (const [i, c] of [...h.id.slice(0, 3)].entries()) {
-			const mask = stencils[c];
-			if (!mask) continue;
-			for (let j = 0; j < 15; j++)
-				if (mask & (1 << (14 - j))) ctx.fillRect(p.x - 6 + i * 5 + (j % 3), p.y - 2 + Math.floor(j / 3), 1, 1);
+	const symbol = glyphs.length + paintRows.indexOf(h.purchase);
+	// Keep a clear strip along the near side for the bay number and contract.
+	if (h.width >= 3) {
+		const label = h.id.slice(0, 3);
+		for (let i = 0; i < label.length; i++) {
+			const glyph = glyphs.indexOf(label[i]);
+			if (glyph >= 0) stencil(0.86 + i * 0.51, h.height - 0.55, glyph);
 		}
+	}
+	if (h.width >= 2 || h.height >= 2) stencil(h.width - 0.56, h.height - 0.56, symbol);
+	if (h.width >= 4 && h.height >= 2) {
+		for (let i = 1; i < h.width - 1; i++) stencil(i + 0.5, 0.45, hatch);
 	}
 }
-function platform(ctx: Ctx, h: HostPlan, n: NodeView, selected: string) {
-	markings(ctx, h);
+
+// Four corner stamps frame a two-tile title slot even when it is vacant.
+export function slotBrackets(ctx: Ctx, sheet: CanvasImageSource, x: number, y: number) {
+	coat(ctx, sheet, x - 1, y - 1, 9, 'allocation');
+	coat(ctx, sheet, x, y - 1, 3, 'allocation');
+	coat(ctx, sheet, x, y, 6, 'allocation');
+	coat(ctx, sheet, x - 1, y, 12, 'allocation');
+}
+
+function platform(ctx: Ctx, sheet: CanvasImageSource, h: HostPlan, n: NodeView, selected: string) {
+	markings(ctx, sheet, h);
 	for (const pod of n.pods) {
-		const edge =
-			pod.group === selected
-				? '#fff3be'
-				: pod.phase === 'failed'
-					? coral
-					: pod.phase === 'starting'
-						? amber
-						: pod.phase === 'draining'
-							? '#999ba0'
-							: '#92b8ad';
+		const adjacent = (u: number, v: number) => {
+			const index = v * h.width + (v % 2 ? h.width - 1 - u : u);
+			return (
+				u >= 0 && v >= 0 && u < h.width && v < h.height && index >= pod.offset && index < pod.offset + pod.units
+			);
+		};
 		for (let j = 0; j < pod.units; j++) {
 			const c = packed(h, pod.offset + j),
 				x = c.x - h.x,
 				y = c.y - h.y;
-			const q = (a: number, b: number) => screen(c.x + a, c.y + b);
-			const adjacent = (u: number, v: number) => {
-				const index = v * h.width + (v % 2 ? h.width - 1 - u : u);
-				return u >= 0 && v >= 0 && u < h.width && v < h.height && index >= pod.offset && index < pod.offset + pod.units;
-			};
-			const l = adjacent(x - 1, y) ? 0 : 0.21,
-				r = adjacent(x + 1, y) ? 1 : 0.79,
-				t = adjacent(x, y - 1) ? 0 : 0.21,
-				bottom = adjacent(x, y + 1) ? 1 : 0.79;
-			const corners = [q(l, t), q(r, t), q(r, bottom), q(l, bottom)];
-			for (let k = 0; k < 4; k++) {
-				const u = x + [0, 1, 0, -1][k],
-					v = y + [-1, 0, 1, 0][k];
-				if (adjacent(u, v)) continue;
-				const a = corners[k],
-					b = corners[(k + 1) % 4];
-				line(ctx, a, b, edge + 'b8');
-				ctx.fillStyle = edge;
-				ctx.fillRect(a.x - 1, a.y - 1, 3, 3);
-			}
+			const edges =
+				Number(!adjacent(x, y - 1)) +
+				2 * Number(!adjacent(x + 1, y)) +
+				4 * Number(!adjacent(x, y + 1)) +
+				8 * Number(!adjacent(x - 1, y));
+			if (edges) coat(ctx, sheet, c.x, c.y, edges, pod.group === selected ? 'focus' : 'allocation');
 		}
 	}
-	if (selected === h.id) pad(ctx, h, '#fff9df');
+	// Selection is a set of handles. Leave the painted perimeter alone.
+	if (selected === h.id)
+		for (const x of [h.x, h.x + h.width])
+			for (const y of [h.y, h.y + h.height]) {
+				const p = screen(x, y);
+				ctx.fillStyle = '#1b2530';
+				ctx.fillRect(p.x - 3, p.y - 3, 7, 7);
+				ctx.fillStyle = '#ded5b7';
+				ctx.fillRect(p.x - 2, p.y - 2, 5, 5);
+			}
 }
 // Cache the painted boundaries and stencils between changes to allocations.
 const surfaces = new WeakMap<HostPlan, { layer: HTMLCanvasElement; selected: string; pods: NodeView['pods'] }>();
-function stampPlatform(ctx: Ctx, h: HostPlan, n: NodeView, selected: string) {
+function stampPlatform(ctx: Ctx, sheet: CanvasImageSource, h: HostPlan, n: NodeView, selected: string) {
 	const key = selected === h.id || n.pods.some((p) => p.group === selected) ? selected : '';
 	let cached = surfaces.get(h);
 	const { x, y } = screen(h.x, h.y),
@@ -359,14 +308,14 @@ function stampPlatform(ctx: Ctx, h: HostPlan, n: NodeView, selected: string) {
 		pods.some(
 			(p, i) =>
 				p.id !== n.pods[i].id ||
-				p.phase !== n.pods[i].phase ||
+				p.offset !== n.pods[i].offset ||
 				p.units !== n.pods[i].units ||
 				p.group !== n.pods[i].group,
 		)
 	) {
 		const brush = layer.getContext('2d')!;
 		brush.clearRect(left, top, layer.width, layer.height);
-		platform(brush, h, n, key);
+		platform(brush, sheet, h, n, key);
 		cached.selected = key;
 		cached.pods = n.pods;
 	}
@@ -557,7 +506,15 @@ export function drawRegion(
 	for (let x = 0; x < deck.width; x++)
 		for (let y = 0; y < deck.height; y++) {
 			const p = screen(x, y);
-			stampDeckTile(ctx, art.deck, x, y, Number(x === deck.width - 1) + 2 * Number(y === deck.height - 1), p.x, p.y);
+			stampDeckTile(
+				ctx,
+				art.deck,
+				x,
+				y,
+				Number(x === deck.width - 1) + 2 * Number(y === deck.height - 1),
+				p.x,
+				p.y,
+			);
 		}
 	const region = frame.districts.find((d) => d.id === r.id);
 	const jack = screen(1, 4.5),
@@ -604,7 +561,7 @@ export function drawRegion(
 				);
 			}
 		}
-		stampPlatform(ctx, h, n, selected);
+		stampPlatform(ctx, art.paint, h, n, selected);
 		for (const pod of n.pods) {
 			const p = motion.position(pod.id) ?? mount(h, pod);
 			const pose = pod.phase === 'failed' ? 3 : pod.busy && !still ? 1 + (Math.floor(frame.now / 190) % 2) : 0;
@@ -617,7 +574,8 @@ export function drawRegion(
 				ctx.fillStyle = '#26415b';
 				for (let j = 0; j < 3; j++) ctx.fillRect(p.x + 7, p.y - 6 + j * 3, 6, 2);
 			}
-			ctx.fillStyle = pod.phase === 'failed' ? coral : pod.phase !== 'ready' ? amber : pod.busy ? '#c5ffae' : '#579379';
+			ctx.fillStyle =
+				pod.phase === 'failed' ? coral : pod.phase !== 'ready' ? amber : pod.busy ? '#c5ffae' : '#579379';
 			ctx.fillRect(p.x - 2, p.y + 2, 5, 2);
 		}
 	}

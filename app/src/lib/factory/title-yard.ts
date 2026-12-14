@@ -1,37 +1,65 @@
-import { machine, markings, mast, receiver, screen, type Sprites } from './infrastructure-art';
+import { lifeUrl, paintLife } from './life';
+import { decodeArt } from './floor-renderer';
+import { machineSprite } from './machine-sprites';
+import { markings, mast, receiver, screen, slotBrackets, type Sprites } from './infrastructure-art';
 import type { FloorNode } from './floor-renderer';
 import { mountRise } from './floor-exhaust';
 import { titleIntro, titlePeriod, titleStep, type titleDemo } from './title-demo';
 
-const hosts = ['server', 'cloud', 'burst'] as const;
-const contracts = ['owned', 'reserved', 'spot'] as const;
-const start = screen(1.5, 1.5);
+export const titleBays = [
+	{ name: 'server', width: 7, height: 5, purchase: 'owned' },
+	{ name: 'cloud', width: 5, height: 7, purchase: 'reserved' },
+	{ name: 'burst', width: 5, height: 5, purchase: 'spot' },
+] as const;
 const clamp = (t: number) => Math.max(0, Math.min(1, t));
+
+// The menu has two-by-two equipment slots, large enough for the native
+// single-tier mechanisms and their assembly films without foundations.
+export async function titlePods() {
+	async function load(art: 'nodejs' | 'ffmpeg') {
+		const body = machineSprite('app', 1, art);
+		const [film, run] = await Promise.all([decodeArt(lifeUrl(body.model)), decodeArt(body.motionUrl)]);
+		return { film, run };
+	}
+	const [web, render] = await Promise.all([load('nodejs'), load('ffmpeg')]);
+	return { web, render };
+}
 
 // Cache the paint in native deck pixels. The four possible Pod positions
 // are fixed to the host, so they stay put even as the busy slots change.
-export function titleYard(nodes: FloorNode[], demo: ReturnType<typeof titleDemo>, sprites: Sprites) {
+export function titleYard(
+	nodes: FloorNode[],
+	demo: ReturnType<typeof titleDemo>,
+	sprites: Sprites,
+	pods: Awaited<ReturnType<typeof titlePods>>,
+) {
 	const service = nodes.find((n) => n.id === 'service')!;
 	const tower = { x: service.x + 6, y: service.y - mountRise - 65 };
-	const bays = hosts.map((name, i) => {
+	const bays = titleBays.map(({ name, width, height, purchase }, i) => {
 		const { x, y } = nodes.find((n) => n.id === name)!;
 		const paint = document.createElement('canvas');
-		paint.width = 160;
-		paint.height = 100;
+		paint.width = (width + height) * 24;
+		paint.height = (width + height) * 14;
 		const brush = paint.getContext('2d')!;
-		brush.translate(80 - start.x, 50 - start.y);
-		markings(brush, { x: 0, y: 0, width: 3, height: 3, id: 'H' + (i + 1), purchase: contracts[i] });
+		const start = screen(width / 2, height / 2);
+		brush.translate(paint.width / 2 - start.x, paint.height / 2 - start.y);
+		markings(brush, sprites.paint, { x: 0, y: 0, width, height, id: 'H' + (i + 1), purchase });
+		const point = (a: number, b: number) => {
+			const p = screen(a, b);
+			return { x: x + p.x - start.x, y: y + p.y - start.y };
+		};
+		const slot = (a: number, b: number) => {
+			slotBrackets(brush, sprites.paint, a, b);
+			return point(a, b);
+		};
+		const u = width / 4,
+			v = height / 4;
 		return {
-			x,
-			y,
+			x: x - paint.width / 2,
+			y: y - paint.height / 2,
 			paint,
-			dish: { x: x - 54, y },
-			slots: [
-				{ x: x - 19, y: y - 1 },
-				{ x: x + 24, y: y + 1 },
-				{ x, y: y + 22 },
-				{ x, y: y - 19 },
-			],
+			dish: point(0.15, height - 0.15),
+			slots: [slot(u, 3 * v), slot(3 * u, v), slot(3 * u, 3 * v), slot(u, v)],
 		};
 	});
 	return function draw(ctx: CanvasRenderingContext2D, elapsed: number, still: boolean) {
@@ -46,15 +74,26 @@ export function titleYard(nodes: FloorNode[], demo: ReturnType<typeof titleDemo>
 			const alpha =
 				i < 2 ? 1 : clamp((t - host.joined) / 200) * (next[i] ? 1 : clamp(((index + 1) * titleStep - t) / 200));
 			ctx.globalAlpha = alpha;
-			ctx.drawImage(bay.paint, bay.x - 80, bay.y - 50);
+			ctx.drawImage(bay.paint, bay.x, bay.y);
 			for (const { pod, birth, death, slot } of host.current) {
 				const since = still || (birth < 0 && age >= 0) ? Infinity : t - birth;
 				if (since < 0 || t >= death + 350) continue;
 				const step =
-					t >= death ? 12 + Math.floor(((t - death) * 9) / 350) : since < 500 ? Math.floor((since * 12) / 500) : -1;
+					t >= death
+						? 12 + Math.floor(((t - death) * 9) / 350)
+						: since < 500
+							? Math.floor((since * 12) / 500)
+							: -1;
 				const p = bay.slots[slot];
-				const pose = pod.phase === 'ready' && !still && t >= 0 ? 1 + (Math.floor(t / 210) % 2) : 0;
-				machine(ctx, sprites, pod.workload === 'web' ? 0 : 1, p, pod.workload === 'web' ? 48 : 72, pose, step);
+				const { film, run } = pods[pod.workload];
+				const left = p.x - 68,
+					top = p.y - 100;
+				if (step >= 0) paintLife(ctx, film, step, left, top);
+				else {
+					const working = pod.phase === 'ready' && t >= 0;
+					const pose = still ? 0 : Math.floor(elapsed / (working ? 130 : 390)) % 6;
+					ctx.drawImage(run, pose * 136, working ? 132 : 0, 136, 132, left, top, 136, 132);
+				}
 				if (step < 0) {
 					ctx.fillStyle = pod.phase === 'ready' ? '#79cf9a' : pod.phase === 'starting' ? '#f5b860' : '#ed7856';
 					ctx.fillRect(p.x - 3, p.y + 2, 6, 2);
