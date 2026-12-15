@@ -1,4 +1,4 @@
-import { inspectOrder, piece, type Piece } from '../../game/resources/order';
+import { inspectOrder, piece, requestSlip, type Piece } from '../../game/resources/order';
 import { packPage } from '../../game/resources/packing-slip';
 import { RowStore, type Order } from '../../game/resources/rows';
 import { lookup } from '../../game/resources/lookup';
@@ -38,6 +38,8 @@ export interface Queries {
 	documents?: number;
 }
 type Result = {
+	selection?: { address: string; stamps: readonly Piece[] };
+	packageId?: number;
 	input?: Mark['input'];
 	page?: { wanted: number[]; got: number[]; monthStart: number };
 	text: string;
@@ -124,10 +126,11 @@ function both(t: Trial, w: Wiring, data: NonNullable<Queries['search']>): Read {
 	const rows = Array.from({ length: total }, (_, i) => [i % width, Math.floor(i / width) % width]);
 	const probe = w.probe ?? (w.joined || w.intersect ? 'both' : 'first');
 	const first = probe === 'second' ? 1 : 0;
+	const method = probe === 'none' ? 'scan' : probe !== 'both' ? 'filter' : w.joined ? 'composite' : 'intersect';
 	const plan = lookup(
 		rows,
 		kit ? [...kit.keys] : [0, 0],
-		probe === 'none' ? 'scan' : probe !== 'both' ? 'filter' : w.joined ? 'composite' : 'intersect',
+		method,
 		(r) => String(r[first]),
 		(r) => String(r[1 - first]),
 	);
@@ -135,18 +138,26 @@ function both(t: Trial, w: Wiring, data: NonNullable<Queries['search']>): Read {
 	const shelves = w.joined ? 3 : 2;
 	t.max('indexes', shelves);
 	if (kit) {
+		const label = {
+			scan: 'Scan',
+			filter: first === 0 ? 'Cone list' : 'Nozzle list',
+			intersect: 'Intersect',
+			composite: 'Paired lookup',
+		}[method];
+		const filters = [piece(0, kit.keys[0]), piece(2, kit.keys[1])];
 		const model = (id: number) => piece(kit.model, id);
 		const wanted = rows.flatMap(([a, b], id) => (a === kit.keys[0] && b === kit.keys[1] ? [model(id)] : []));
 		// Preserve row boundaries. A nozzle from one candidate cannot repair another.
 		const sample = plan.candidates.slice(0, 3);
 		const wells = sample.flatMap((id) =>
 			rows[id].map((key, i) => ({
-				wanted: piece(i === 0 ? 0 : 2, kit.keys[i]),
+				wanted: filters[i],
 				actual: piece(i === 0 ? 0 : 2, key),
 				fits: key === kit.keys[i],
 			})),
 		);
 		return {
+			selection: { address: 'catalog · match both stamps', stamps: filters },
 			work: Math.ceil(plan.work),
 			kit: { wanted, actual: plan.found.map(model) },
 			input: {
@@ -166,10 +177,10 @@ function both(t: Trial, w: Wiring, data: NonNullable<Queries['search']>): Read {
 				order: { wells, actual: wells.map((w) => w.actual), wanted: wells.map((w) => w.wanted) },
 			},
 			text:
-				shelves +
-				' indexes · ' +
+				label +
+				' · ' +
 				plan.entries +
-				' IDs · ' +
+				' index entries · ' +
 				plan.fetched +
 				' fetched · ' +
 				plan.found.length +
@@ -258,6 +269,7 @@ function pages(t: Trial, w: Wiring, data: FieldData) {
 						2,
 					);
 					Object.assign(receipt, inspectOrder([part], [actual], done, 200));
+					receipt.request = requestSlip(0, 'Update', 'Blueprint', '· tank ' + edited, [part]);
 				}
 				if (later && i + 1 < writes) submit(i + 1);
 			});
@@ -290,6 +302,7 @@ function pages(t: Trial, w: Wiring, data: FieldData) {
 				const actual = plan.found.map((row) => piece(part, row.id, 1, w.index ? 'secondary' : 'primary'));
 				return {
 					work: 2 * plan.rows + 4,
+					selection: { address: 'catalog · newest five', stamps: [piece(kit.shared, requested)] },
 					kit: { wanted, actual },
 					text:
 						'Tank ' +
@@ -355,6 +368,7 @@ function pages(t: Trial, w: Wiring, data: FieldData) {
 						(slots ? ' · ' + slots + (slots === 1 ? ' slot' : ' slots') : '');
 					return {
 						kit: { wanted, actual },
+						packageId: id,
 						input,
 						text: 'Kit ' + id + ' · ' + tank + ' · ' + source + ' · ' + work,
 					};
@@ -452,8 +466,23 @@ export function readRequests(t: Trial, w: Wiring, q: Queries) {
 					);
 					if (inspected) {
 						Object.assign(delivery, inspected);
+						if (result.selection)
+							delivery.request = requestSlip(
+								at,
+								'Read',
+								'Blueprint',
+								result.selection.address,
+								result.selection.stamps,
+							);
+						else if (result.packageId !== undefined)
+							delivery.request = requestSlip(at, 'Read', 'Package', String(result.packageId));
 						delivery.input = result.input;
-						delivery.text = result.text + ' · ' + delay + ' ms';
+						delivery.text =
+							result.text +
+							(result.selection && start > at + 4 ? ' · waited ' + (start - at - 4) + ' ms' : '') +
+							' · ' +
+							delay +
+							' ms';
 						t.count('stale', inspected.stale.length);
 					}
 					if (result.page && controller === 1) {

@@ -29,7 +29,7 @@ export function openCase(
 	const datum = Math.round(y) + drawer.offset + 16;
 	const step = Math.max(0, Math.min(5, Math.floor(phase)));
 	stamp(c, sheet, center, datum, drawer.case);
-	const order = (input && mark?.input?.order) || mark?.order;
+	const order = (input && mark?.input?.order) || (saved && mark?.request?.order) || mark?.order;
 	if (order) {
 		for (let i = 0; i < drawer.sockets.length; i++) {
 			const well = order.wells[i + orderPage * drawer.sockets.length];

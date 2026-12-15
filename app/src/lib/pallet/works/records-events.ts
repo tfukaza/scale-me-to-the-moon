@@ -1,4 +1,4 @@
-import { inspectOrder, piece } from '../../game/resources/order';
+import { inspectOrder, piece, requestSlip } from '../../game/resources/order';
 import { fill, lookup } from '../../game/resources/cache';
 import { messageHopMs } from '../../game/traffic';
 import { LockReservations } from '../../game/resources/locks';
@@ -30,7 +30,25 @@ export function insertRows(t: Trial, w: Wiring, input: Inserts) {
 		const at = k * input.gap;
 		t.at(at, () => {
 			const group = kit?.tank ? tagAt(kit.tank.tags, id) : 0;
-			const tag = kit?.tank ? 'Tank ' + group : 'Group ' + group;
+			const family = kit?.group;
+			const tag = kit?.tank ? 'Tank ' + group : family !== undefined ? 'Family ' + (group + 1) : 'Group ' + group;
+			const request = kit && requestSlip(at, 'Create', 'Blueprint', id + ' · ' + tag, [piece(kit.part, id)]);
+			const lookupList = () =>
+				storage.secondary?.read({
+					field: 'group',
+					value: group,
+					order: [{ field: 'id', descending: true }],
+					limit: family === undefined ? 1 : 3,
+				}).found;
+			function snapshot(rows: readonly Row[] | undefined) {
+				if (family === undefined || !rows) return;
+				const parts = rows.map((r) => piece(family, r.id, 1, 'secondary'));
+				return {
+					label: 'Family list',
+					text: 'Newest codes · ' + (t.now - at) + ' ms after submission',
+					order: inspectOrder(parts, parts).order,
+				};
+			}
 			t.mark(at, 1, 'work', id, 'New row ' + id + ' · ' + tag, 0);
 			let secondary = false;
 			storage.write(
@@ -65,6 +83,8 @@ export function insertRows(t: Trial, w: Wiring, input: Inserts) {
 								'Code ' + id + ' listed at ' + (t.now - at) + ' ms · family fins ready',
 							);
 							Object.assign(entry, result);
+							entry.request = request;
+							entry.input = snapshot(lookupList());
 						} else if (row) {
 							t.count('indexed');
 							t.mark(t.now, 2, 'copy', id, tag + ' now contains key ' + id);
@@ -74,12 +94,8 @@ export function insertRows(t: Trial, w: Wiring, input: Inserts) {
 				() => {
 					const row = storage.primary.get(id);
 					const direct = row?.id === id;
-					const entry = storage.secondary?.read({
-						field: 'group',
-						value: group,
-						order: [{ field: 'id', descending: true }],
-						limit: 1,
-					}).found[0];
+					const list = lookupList();
+					const entry = list?.[0];
 					const listed = entry?.id === id;
 					const elapsed = t.now - at;
 					t.max('ack', elapsed);
@@ -101,9 +117,11 @@ export function insertRows(t: Trial, w: Wiring, input: Inserts) {
 								: ' · list pending'
 							: kit.tank
 								? ' · no tank index'
-								: ' · key only';
+								: ' · no family index';
 						const receipt = t.mark(t.now, 0, 'reply', id, label + ' · ' + elapsed + ' ms' + status, 2);
 						Object.assign(receipt, order);
+						receipt.request = request;
+						receipt.input = snapshot(list);
 						if (kit.tank && row) {
 							receipt.input = storedRow(id, actual, kit.tank.part, row.group, row.embedded);
 							receipt.text += ' · ' + tag;

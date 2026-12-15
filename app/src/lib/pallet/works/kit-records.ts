@@ -226,7 +226,7 @@ const cards: RecordCard[] = [
 		cargo: 'order',
 		title: 'Launch tickets',
 		brief:
-			'Issue three codes. Each must open a capsule at confirmation within 60 ms. Its fins mark the family listing, due by closing.',
+			'Issue three codes. Each must open a capsule within 60 ms. Its fins mark a family listing due by closing. Compare the receipt and the next box.',
 		lesson:
 			'A primary key can work while the secondary index is still behind. Compare the receipt with the later listing.',
 		pads: tickets,
@@ -245,7 +245,7 @@ const cards: RecordCard[] = [
 		cargo: 'order',
 		title: 'Check before printing',
 		brief:
-			'The printer now checks the capsule and its fins together at confirmation. Issue all three tickets within 100 ms each.',
+			'The printer now checks the capsule and family list together at confirmation. Return both pieces within 100 ms per code.',
 		lesson:
 			'Waiting for the second write protects the family lookup at confirmation. Direct access alone cannot prove the list is ready.',
 		pads: tickets,

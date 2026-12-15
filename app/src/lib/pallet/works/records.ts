@@ -38,6 +38,23 @@ export const records: Line<RecordCard> = {
 				break;
 		}
 		const receipt = t.finish(card.targets, card.minimum ?? 1);
+		if (work.op === 'insert' && work.kit?.group !== undefined) {
+			const box = receipt.marks.find((m) => m.op === 'reply' && m.request);
+			if (box?.request) {
+				const listing = receipt.marks.find((m) => m.op === 'copy' && m.request === box.request);
+				const issued = box.request.at;
+				receipt.review = {
+					box,
+					note:
+						'Code ' +
+						box.key +
+						' · receipt ' +
+						(box.at - issued) +
+						' ms · ' +
+						(listing ? 'listed ' + (listing.at - issued) + ' ms' : 'no listing'),
+				};
+			}
+		}
 		if (work.op === 'read' && work.fields?.kit) {
 			const box = receipt.marks.find((m) => m.input);
 			const count = (k: string) => t.metrics.get(k) ?? 0;

@@ -10,4 +10,4 @@ Reuse service lanes and owner selection in PacketLine. The application routes wr
 
 ## Inspect the return address
 
-Compare the owner on the previous save receipt with the owner visited by an empty tray. Two filters can each select two families yet disagree on which ones. Follow the family stamp on the missed tray.
+Node.js lists the families sent to B on loaded trays first and on empty trays second. Two filters can each select two families yet disagree on which ones. Follow the stamp from **Order** to **Last save** to **Delivery**. Does the returning customer need a copy of the parts to find the owner?

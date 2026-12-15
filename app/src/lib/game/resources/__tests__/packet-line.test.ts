@@ -1,20 +1,56 @@
 import { expect, it } from 'vitest';
 import { PacketLine, stockRoute, type Demand } from '../packet-line';
 
+it('uses a saved address for both the edge and origin, independently of an expected directory revision', () => {
+	const key = 73;
+	const requests: Demand[] = [
+		{ at: 0, key, put: 2, parcel: { load: 220, stamp: 7 } },
+		{ at: 85, key, ticket: 1, expect: 1 },
+		{ at: 170, key, ticket: 2, expect: 2 },
+		{ at: 250, key, ticket: 1, expect: 1 },
+		{ at: 330, key, ticket: 3, expect: 1 },
+	];
+	for (const seed of [7143, 4919]) {
+		const run = (load: Demand[]) =>
+			new PacketLine(
+				{ requests: load, edge: 3, initial: [{ key, contents: 110 }] },
+				{ ...stockRoute, versioned: true, cache: 2 },
+				seed,
+			).finish();
+		const expected = run(requests);
+		const changed = run(requests.map((d) => (d.ticket === 1 ? { ...d, expect: 2 } : d)));
+		for (const r of [expected, changed]) {
+			expect(r.received.map((v) => v.row?.contents)).toEqual([220, 110, 220, 110, undefined]);
+			expect(r.received.map((v) => v.at)).toEqual([53, 146, 231, 271, 391]);
+			expect(r.stats.hits).toBe(1);
+			expect(r.stats.fetches).toBe(3);
+		}
+		expect(changed.received[1].mark.op).toBe('drop');
+		expect(expected.received[1].mark.op).toBe('reply');
+	}
+});
+
 it('keeps two local address files private, including when the second host writes first for a key', () => {
 	// Two offices start from yesterday's directory. A changes room 73 and B
 	// changes room 48, then each reads the other office's edit and its own.
-	const a = { initial: 110, load: 220, stamp: 7 };
-	const b = { initial: 300, load: 310, stamp: 9 };
+	const a = { load: 220, stamp: 7 };
+	const b = { load: 310, stamp: 9 };
 	const requests: Demand[] = [
 		{ at: 0, key: 73, put: 2, parcel: a },
 		{ at: 0, key: 48, put: 3, parcel: b },
-		{ at: 90, key: 48, expect: 3, parcel: b },
-		{ at: 90, key: 73, expect: 2, parcel: a },
-		{ at: 180, key: 73, expect: 2, parcel: a },
-		{ at: 180, key: 48, expect: 3, parcel: b },
+		{ at: 90, key: 48, expect: 3 },
+		{ at: 90, key: 73, expect: 2 },
+		{ at: 180, key: 73, expect: 2 },
+		{ at: 180, key: 48, expect: 3 },
 	];
-	const load = { requests, double: 3 };
+	const load = {
+		requests,
+		double: 3,
+		initial: [
+			{ key: 73, contents: 110 },
+			{ key: 48, contents: 300 },
+		],
+	};
 	for (const seed of [7143, 4919]) {
 		const run = (embedded: boolean) =>
 			new PacketLine(load, { ...stockRoute, apps: 2, embedded, db: !embedded }, seed).finish();

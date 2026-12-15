@@ -1,4 +1,4 @@
-import { inspectOrder, piece, type Inspection } from '../../game/resources/order';
+import { inspectOrder, piece, requestSlip, type Inspection } from '../../game/resources/order';
 import type { Supply } from '../../game/resources/packing-slip';
 import type { PacketLine, Route, Demand } from '../../game/resources/packet-line';
 import { path, measurePath, type PathCard } from './path';
@@ -24,16 +24,25 @@ const outgoing = pin(
 );
 const families = ['Nose cone', 'Fins', 'Nozzle', 'Capsule'];
 function sorter(field: 'writeToB' | 'readToB', title: string): Port<Route> {
-	const choices = Array.from({ length: 16 }, (_, i): [string, number] => [
-		families.filter((_, j) => i & (1 << j)).length + ' / 4',
-		i,
-	]);
+	const short = ['Cone', ...families.slice(1)];
+	const choices = Array.from({ length: 16 }, (_, i): [string, number] => {
+		const selected = short.filter((_, j) => i & (1 << j));
+		const label =
+			i === 0
+				? 'None'
+				: i === 15
+					? 'All'
+					: selected.length === 3
+						? 'All but ' + short.find((_, j) => !(i & (1 << j)))
+						: selected.join('+');
+		return [label, i];
+	});
 	return {
 		...pin(
 			1,
 			field,
 			title,
-			'Selected stamps go to B when connected. Others go to A. Each wave repeats cone, fins, nozzle, capsule.',
+			'Selected stamps go to B when connected. Others go to A. Node.js lists the loaded filter first, then the empty filter.',
 			...choices,
 		),
 		symbols: families.map((name, part) => ({ name, part, reach: 2 })),
@@ -70,11 +79,22 @@ function shelfName(origin: number, load: KitCard['load'], split: boolean) {
 function inspect(trial: PacketLine, card: KitCard) {
 	const complete = new Set<Demand>();
 	const saves = new Map<number, { name: string; host: string; order: Inspection }>();
+	const split = card.load.secondary !== undefined && card.load.lag === undefined;
+	const edge = card.load.edge !== undefined;
+	function request(d: Demand) {
+		const tag = split && d.parcel ? ' · ' + families[d.parcel.stamp] + ' stamp' : '';
+		const kind = d.ticket !== undefined ? ' · saved' : edge && !d.put ? ' · fixed' : '';
+		const address = edge ? trial.address(d) + kind : String(d.key + 1) + tag + (d.editor ? ' · Rae' : '');
+		const cargo = d.put ? unpack(d.parcel?.load ?? 0, d.key, d.put) : [];
+		return requestSlip(d.at, d.put ? 'Update' : 'Read', 'Package', address, cargo);
+	}
 	for (const [d, mark] of trial.blocked) {
+		mark.request = request(d);
 		const revision = d.put ?? d.expect ?? 1;
 		Object.assign(mark, inspectOrder(unpack(manifest(d.key, revision), d.key, revision), []));
 	}
 	for (const { demand: d, at, via, origin, row, mark, echoed } of trial.received) {
+		mark.request = request(d);
 		const elapsed = at - d.at;
 		const revision = d.put ?? d.expect ?? row?.version ?? 1;
 		const wanted = unpack(manifest(d.key, revision), d.key, revision);
@@ -83,7 +103,6 @@ function inspect(trial: PacketLine, card: KitCard) {
 		const actual = !echoed && row ? unpack(row.contents, row.key, row.version, via) : [];
 		const result = inspectOrder(wanted, actual, elapsed, card.limit);
 		Object.assign(mark, result);
-		const split = card.load.secondary !== undefined && card.load.lag === undefined;
 		const shelf = shelfName(origin, card.load, split);
 		const action = echoed
 			? d.put
@@ -99,7 +118,9 @@ function inspect(trial: PacketLine, card: KitCard) {
 					? ' · either edition'
 					: '';
 		const host = card.load.double === undefined ? '' : mark.from === card.load.double ? 'Host B · ' : 'Host A · ';
-		if (d.put && !echoed && row) saves.set(d.key, { name: shelf + ' v' + row.version, host, order: result.order });
+		const address = edge ? ' · ' + trial.address(d) : '';
+		if (d.put && !echoed && row)
+			saves.set(d.key, { name: shelf + ' v' + row.version + address, host, order: result.order });
 		const stamp = split && d.parcel ? families[d.parcel.stamp] + ' stamp · ' : '';
 		const save = !d.put ? saves.get(d.key) : undefined;
 		if (save)
@@ -115,6 +136,7 @@ function inspect(trial: PacketLine, card: KitCard) {
 			host +
 			'Kit ' +
 			(d.key + 1) +
+			address +
 			' · ' +
 			stamp +
 			prior +
@@ -150,17 +172,21 @@ function chapter(
 		const requests = (schedule ?? base.load.requests).map((d) => ({
 			...d,
 			parcel: {
-				initial: manifest(d.key, 1),
 				stamp: templates[d.key % templates.length][0],
 				load: d.put ? manifest(d.key, d.put) : undefined,
 			},
+		}));
+		const initial = Array.from(new Set(requests.map((d) => d.key)), (key) => ({
+			key,
+			contents: manifest(key, 1),
+			stamp: templates[key % templates.length][0],
 		}));
 		return {
 			...base,
 			...goal,
 			...shape?.(base),
 			cargo: 'order',
-			load: { ...base.load, requests },
+			load: { ...base.load, initial, requests },
 			pads: [{ kind: 'client', name: 'Launch dock' }, ...base.pads.slice(1)],
 		};
 	});
@@ -291,15 +317,20 @@ chapter('edge-cdn', [
 	{
 		title: 'A replacement nozzle',
 		brief:
-			'A single printed ticket must now give out the new kit. Serve both waves within 75 ms each and use at most two origin reads.',
+			'Two scans want fins. After a nozzle update, two more scan the same printed address for the nozzle. Allow 75 ms each and two origin reads.',
 		lesson: 'A purge on save made room for a fresh clone. The next miss still needed an origin read.',
 	},
 	{
 		title: 'The museum order',
 		brief:
-			'The museum kept both tickets. After the change it requests fins, nozzle, fins. Return the exact kit on each ticket in 80 ms.',
+			'The museum kept both tickets. After the change it requests fins, nozzle, fins. Allow 80 ms each and two origin reads.',
+		check: [
+			{ metric: 'good', target: 4 },
+			{ metric: 'saved', target: 3 },
+			{ metric: 'fetches', target: 2, max: true },
+		],
 		lesson:
-			'Edition keys kept two separate rows. Clearing a cache alone could never recover an overwritten original.',
+			'Two addresses kept both editions. The third scan reused the first copy. Clearing a cache could never recover an overwritten original.',
 	},
 ]);
 chapter(

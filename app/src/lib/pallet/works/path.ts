@@ -1,6 +1,6 @@
 import { PacketLine, stockRoute, type Demand, type PathLoad, type Route } from '../../game/resources/packet-line';
 import { fit, wired, type Port } from './fitting';
-import type { Line, OrderCard, Pad, Check } from './types';
+import type { Line, OrderCard, Pad, Check, Receipt } from './types';
 
 type Part = Port<Route>;
 type Limit = { metric: keyof typeof measures; target: number; max?: boolean };
@@ -68,7 +68,7 @@ export function measurePath(
 		good: count,
 		worst,
 		fresh: received.filter((v) => v.demand.editor && good(v)).length,
-		saved: received.filter((v) => v.demand.saved && good(v)).length,
+		saved: received.filter((v) => v.demand.ticket !== undefined && good(v)).length,
 		hits: s.hits,
 		fetches: s.fetches,
 		writes: trial.confirmed.length,
@@ -101,13 +101,33 @@ export function measurePath(
 		if (i === c.load.secondary) return { offline: !p.copy && p.shards === 1, tier: p.disks };
 		return {};
 	});
-	const check = c.cargo && received.find((r) => r.demand.editor);
+	const review: Receipt['review'] = (() => {
+		if (!c.cargo) return;
+		const editor = received.find((r) => r.demand.editor);
+		if (editor) return { box: editor.mark };
+		if (c.load.edge === undefined) return;
+		const save = received.find((r) => r.demand.put);
+		const sample = save
+			? received.find((r) => !r.demand.put && r.demand.at > save.at)
+			: received.find((r) => r.via === 'cache');
+		const box = sample ?? received[0];
+		if (!box) return;
+		const purge = marks.find((m) => m.purge);
+		const counts =
+			s.fetches +
+			' origin ' +
+			(s.fetches === 1 ? 'read' : 'reads') +
+			' · ' +
+			s.hits +
+			(s.hits === 1 ? ' hit' : ' hits');
+		return { box: box.mark, note: (purge ? purge.text + ' · ' : '') + counts };
+	})();
 	return {
 		marks,
 		checks,
 		fitted,
 		duration: Math.ceil(marks.at(-1)!.at + 35),
-		...(check ? { review: { box: check.mark } } : {}),
+		review,
 	};
 }
 const min = (metric: Limit['metric'], target: number): Limit => ({ metric, target });
@@ -395,7 +415,7 @@ poster(
 	'The gallery needs both editions after the correction. Return each saved ticket’s own poster within 80 ms.',
 	'Distinct keys preserve history. Evicting a cache entry cannot undo an overwrite.',
 	[1, 1, 0],
-	[wr(0), { ...rd(85), saved: true }, { ...rd(170, 0, 2), saved: true }, { ...rd(250), saved: true }],
+	[wr(0), { ...rd(85), ticket: 1 }, { ...rd(170, 0, 2), ticket: 2 }, { ...rd(250), ticket: 1 }],
 	80,
 	[all(4), min('saved', 3)],
 );

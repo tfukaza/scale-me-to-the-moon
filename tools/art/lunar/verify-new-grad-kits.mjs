@@ -109,6 +109,10 @@ async function course(width, height, deviceScaleFactor) {
 			assert.equal(plan.sweep.incomplete, 0, 'passing shipment with missing or extra cargo');
 			assert(plan.sweep.wins > 0 && plan.sweep.wins < plan.sweep.combinations);
 			assert(plan.win.boxes > 0, plan.key + ' missing order slips');
+			if (plan.key === 'unexpected-query/1') {
+				assert.equal(await page.locator('.contents').innerText(), 'Nose cone 3 · Nozzle 7');
+				assert.doesNotMatch(await page.locator('.order').innerText(), /Capsule 73/);
+			}
 			await press('Finish');
 			await page.locator('.result').waitFor();
 			assert.equal(await page.locator('.result.passed').count(), 0);
@@ -140,7 +144,25 @@ async function course(width, height, deviceScaleFactor) {
 				await press('Previous box');
 				assert.equal(await pixels(), stock);
 			}
-			if (plan.key === 'short-links/2') assert.match(await order.innerText(), /35 ms/);
+			if (plan.key === 'edge-cdn/2') {
+				assert.match(await order.innerText(), /Cache clone v1 · need v2 · 21 ms/);
+				await press('Order');
+				assert.match(await order.innerText(), /Read · Package \/1 · fixed/);
+				assert.equal(await page.locator('.contents').innerText(), 'Empty pallet');
+				await press('Delivery');
+			}
+			if (plan.key === 'short-links/2') {
+				assert.match(await order.innerText(), /receipt 35 ms · listed 80 ms/);
+				await press('Family list');
+				assert.equal(await page.locator('.contents').innerText(), 'Fins 790 · Fins 780 · Fins 770');
+				await press('Next box');
+				await press('Family list');
+				assert.equal(await page.locator('.contents').innerText(), 'Fins 800 · Fins 790 · Fins 780');
+				await press('Previous box');
+				await press('Family list');
+				assert.match(await order.innerText(), /Fins 790 · Fins 780 · Fins 770/);
+				await press('Finish');
+			}
 			if (plan.key === 'morning-edition/2') {
 				assert.match(await order.innerText(), /Rae .*Replica clone v1 .*53 ms/);
 				assert.doesNotMatch(await order.innerText(), /late/);
@@ -150,10 +172,16 @@ async function course(width, height, deviceScaleFactor) {
 				assert.match(await order.innerText(), /Missing Nozzle/);
 			}
 			if (plan.key === 'unexpected-query/1') {
+				assert.match(await order.innerText(), /Cone list · 100 index entries/);
 				await press('Fetched parts');
 				assert.match(await order.innerText(), /90 discarded/);
 				await press('Delivery');
+				await click(page.locator('.comparison button').filter({ hasText: 'Tray 1 / 2' }));
+				await press('Order');
+				assert.equal(await page.locator('.contents').innerText(), 'Nose cone 3 · Nozzle 7');
+				await press('Delivery');
 			}
+			if (plan.key === 'unexpected-query/2') assert.match(await order.innerText(), /waited 138 ms · 216 ms/);
 			if (await page.getByRole('button', { name: 'Trace box', exact: true }).count()) {
 				await press('Trace box');
 				await press('Order');
@@ -246,9 +274,10 @@ async function course(width, height, deviceScaleFactor) {
 				await press('Finish');
 				assert.equal(await page.locator('.result.passed').count(), 0);
 				assert.match(await order.innerText(), /Kit 149 .*Row v1/);
-				assert.match(await order.innerText(), /× Fuel tank 1 v1/);
+				assert.match(await order.innerText(), /× Fuel tank 1 v1 \(need v2\)/);
 				await press('Order');
-				assert.match(await order.innerText(), /Fuel tank 1 v2/);
+				assert.match(await order.innerText(), /Read · Package 149/);
+				assert.equal(await page.locator('.contents').innerText(), 'Empty pallet');
 				assert.doesNotMatch(await order.innerText(), /Row v1/);
 				await press('Delivery');
 				await press('Undo');
@@ -267,7 +296,45 @@ async function course(width, height, deviceScaleFactor) {
 				await press('Finish');
 			}
 			if (plan.key === 'dispatch/1') assert.match(await order.innerText(), /Tanks in 6 s 5 \/ 5/);
+			if (plan.key === 'edge-cdn/2') {
+				assert.match(await order.innerText(), /Purge \/1 · removed v1/);
+				assert.match(await order.innerText(), /PostgreSQL clone v2 · 61 ms/);
+				await setPart(2, 2, 1);
+				await press('Finish');
+				assert.equal(await page.locator('.result.passed').count(), 0);
+				assert.match(await order.innerText(), /Purge \/1\/v2 · no copy here/);
+				assert.match(await order.innerText(), /\/1\/v1 .*Cache clone v1/);
+				await press('Last save');
+				assert.match(await order.innerText(), /Save receipt · PostgreSQL v2 · \/1\/v2/);
+				await press('Undo');
+				await press('Finish');
+			}
+			if (plan.key === 'edge-cdn/3') {
+				assert.match(await order.innerText(), /2 origin reads · 1 hit/);
+				await press('Order');
+				assert.match(await order.innerText(), /Read · Package \/1\/v1 · saved/);
+				await press('Next box');
+				assert.match(await order.innerText(), /\/1\/v2 .*PostgreSQL clone v2/);
+				await press('Next box');
+				assert.match(await order.innerText(), /\/1\/v1 .*Cache clone v1/);
+				await press('Finish');
+				await setPart(3, 0, 0);
+				await press('Finish');
+				assert.match(await order.innerText(), /Origin reads ≤ 2 · 3/);
+				await press('Undo');
+				await press('Finish');
+			}
+			if (plan.key === 'short-links/1') {
+				assert.match(await order.innerText(), /Code 800 · 35 ms · list pending/);
+				await press('Order');
+				assert.match(await order.innerText(), /Create · Blueprint 800/);
+				await press('Next box');
+				assert.match(await order.innerText(), /Code 800 listed at 80 ms/);
+				await press('Finish');
+			}
+			if (plan.key === 'short-links/2') assert.match(await order.innerText(), /receipt 80 ms · listed 80 ms/);
 			if (plan.key === 'unexpected-query/1') {
+				assert.match(await order.innerText(), /Intersect · 200 index entries/);
 				const next = page.locator('.comparison button').filter({ hasText: 'Tray 1 / 2' });
 				await click(next);
 				assert.equal(
@@ -277,6 +344,24 @@ async function course(width, height, deviceScaleFactor) {
 						.then((t) => t.split(' · ').length),
 					4,
 				);
+			}
+			if (plan.key === 'unexpected-query/2')
+				assert.match(await order.innerText(), /Paired lookup · 10 index entries/);
+			if (plan.key === 'sharding/1') {
+				assert.match(await page.locator('[data-pad="1"]').innerText(), /Fins\+Capsule · Fins\+Capsule/);
+				await selector('[data-pad="1"]');
+				await selector('[data-slot="2"]');
+				await selector('[data-bit="1"]');
+				await selector('[data-bit="0"]');
+				await press('Finish');
+				assert.match(await page.locator('[data-pad="1"]').innerText(), /Fins\+Capsule · Cone\+Capsule/);
+				await press('Order');
+				assert.match(await order.innerText(), /Read · Package 1 · Nose cone stamp/);
+				await press('Delivery');
+				assert.match(await order.innerText(), /Saved at Owner A v2 → Owner B/);
+				await press('Undo');
+				await press('Undo');
+				await press('Finish');
 			}
 			if (index === 0) {
 				await press('Compare earlier board');

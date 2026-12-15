@@ -23,6 +23,26 @@ export interface Inspection {
 	readonly wells: readonly Well[];
 }
 
+/** The pallet at dispatch. Reads carry lookup stamps or an empty tray.
+ * Neither the expected return nor the chosen store belongs on this slip. */
+export interface RequestSlip {
+	readonly at: number;
+	readonly operation: 'Create' | 'Read' | 'Update' | 'Delete';
+	readonly object: 'Package' | 'Blueprint' | 'Receipt';
+	readonly address: string;
+	readonly order: Inspection;
+}
+
+export function requestSlip(
+	at: number,
+	operation: RequestSlip['operation'],
+	object: RequestSlip['object'],
+	address: string,
+	parts: readonly Piece[] = [],
+): RequestSlip {
+	return { at, operation, object, address, order: inspectOrder(parts, parts).order };
+}
+
 /** Physical orders are bags. First reserve exact matches, then pair outdated
  * revisions for inspection. A spare can never fill a different order. */
 export function inspectOrder(wanted: readonly Piece[], actual: readonly Piece[], elapsed = 0, limit = Infinity) {

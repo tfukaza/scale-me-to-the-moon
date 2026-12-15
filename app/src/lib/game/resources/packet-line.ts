@@ -10,16 +10,20 @@ import type { Supply } from './packing-slip';
 
 export interface Demand {
 	/** A compact payload. The stamp is on the address label, even for an empty tray. */
-	parcel?: { initial: number; load?: number; stamp: number };
+	parcel?: { load?: number; stamp: number };
 	at: number;
 	key: number;
 	put?: number;
+	/** Edition printed on a saved ticket. Ordinary reads open the initial address. */
+	ticket?: number;
+	/** Only used to check the reply. It never selects a row or a cache key. */
 	expect?: number;
 	editor?: boolean;
-	saved?: boolean;
 }
 export interface PathLoad {
 	requests: readonly Demand[];
+	/** Initial stock belongs to the warehouse. An empty read carries only its address. */
+	initial?: readonly { key: number; contents: number; stamp?: number }[];
 	appMs?: number;
 	diskMs?: number;
 	lag?: number;
@@ -145,19 +149,26 @@ export class PacketLine {
 		this.processors = [cpu(plan.api), cpu(plan.api), cpu(plan.disks), cpu(plan.disks)];
 		this.pools = [new ConnectionPool(plan.pool, Infinity), new ConnectionPool(plan.pool, Infinity)];
 		this.ready = Array.from({ length: plan.apps }, (_, i) => i).filter((i) => i !== load.down);
-		for (const d of load.requests) {
-			const code = this.code(d.key, 1);
-			const row = { code, version: 1, key: d.key, contents: d.parcel?.initial ?? 0 };
+		// The original abstract boards use a v1 placeholder per key.
+		const initial =
+			load.initial ??
+			Array.from(new Set(load.requests.map((d) => d.key)), (key) => ({
+				key,
+				contents: 0,
+				stamp: undefined,
+			}));
+		for (const { key, contents, stamp } of initial) {
+			const row = { code: this.code(key, 1), version: 1, key, contents };
 			if (plan.embedded) {
 				// Local files start from the same snapshot. A later commit only
 				// replaces the row in the file on the host serving the request.
 				for (let i = 0; i < plan.apps; i++) this.stores[i].seed({ ...row });
 			} else {
-				this.stores[this.owner(d, true)].seed(row);
+				this.stores[this.owner(key, stamp, true)].seed(row);
 				if (plan.copy) this.stores[1].seed(row);
 			}
-			this.at(d.at, () => this.send(d));
 		}
+		for (const d of load.requests) this.at(d.at, () => this.send(d));
 		if (load.down !== undefined && plan.apps > load.down)
 			this.mark(this.appPad(load.down), 'off', 0, 'App offline for this wave.');
 		if (load.partition) {
@@ -189,14 +200,18 @@ export class PacketLine {
 		this.marks.push(mark);
 		return mark;
 	}
-	private owner(d: Demand, writing: boolean) {
+	private owner(key: number, stamp: number | undefined, writing: boolean) {
 		const filter = writing ? this.plan.writeToB : this.plan.readToB;
-		if (filter !== undefined && d.parcel && this.plan.shards > 1)
-			return Number(!!(filter & (1 << d.parcel.stamp)));
-		return d.key % this.plan.shards;
+		if (filter !== undefined && stamp !== undefined && this.plan.shards > 1)
+			return Number(!!(filter & (1 << stamp)));
+		return key % this.plan.shards;
 	}
 	private code(key: number, edition: number) {
-		return key + '/' + (this.plan.versioned ? edition : 0);
+		return '/' + (key + 1) + (this.plan.versioned ? '/v' + edition : '');
+	}
+	/** One address for the request, the edge lookup and the origin lookup. */
+	address(d: Demand) {
+		return this.code(d.key, d.put ?? d.ticket ?? 1);
 	}
 	private appPad(i: number) {
 		return i === 1 ? this.load.double! : 1;
@@ -213,7 +228,8 @@ export class PacketLine {
 			'Pallet ' +
 				(d.key + 1) +
 				' · ' +
-				(d.put ? 'Send edition ' + d.put + '.' : d.saved ? 'Open a saved link.' : 'Ask for a copy.'),
+				(d.put ? 'Send edition ' + d.put + '.' : d.ticket !== undefined ? 'Open saved link.' : 'Ask for a copy.') +
+				(this.load.edge !== undefined ? ' ' + this.address(d) : ''),
 			undefined,
 			t + p.transfer + hop,
 			d.put,
@@ -274,12 +290,13 @@ export class PacketLine {
 	}
 	private edgeStock() {
 		const items: { key: number; version: number }[] = [];
-		for (const [code, item] of this.copies)
-			if (this.now < item.expires) items.push({ key: Number(code.split('/')[0]) % 3, version: item.version });
+		for (const item of this.copies.values())
+			if (this.now < item.expires) items.push({ key: item.key % 3, version: item.version });
 		return items;
 	}
 	private probe(d: Demand, pad: number) {
-		const saved = lookup(this.copies, this.code(d.key, d.saved ? d.expect! : 1), this.now, this.plan.fifo);
+		const address = this.address(d);
+		const saved = lookup(this.copies, address, this.now, this.plan.fifo);
 		const edge = this.load.edge!;
 		if (saved) {
 			this.stats.hits++;
@@ -287,14 +304,14 @@ export class PacketLine {
 				edge,
 				'read',
 				d.key,
-				'Hit. Return edition ' + saved.version + '.',
+				'Hit ' + address + ' · return v' + saved.version,
 				pad,
 				this.now + hop,
 				saved.version,
 			).shelf = this.edgeStock();
 			this.returnTo(d, pad, edge, saved, 'cache');
 		} else {
-			this.mark(edge, 'read', d.key, 'Miss. Fetch from the owner.', pad).shelf = this.edgeStock();
+			this.mark(edge, 'read', d.key, 'Miss ' + address + ' · fetch from owner', pad).shelf = this.edgeStock();
 			this.route(d, pad, edge);
 		}
 	}
@@ -317,7 +334,7 @@ export class PacketLine {
 			);
 			return;
 		}
-		const disk = useCopy ? 1 : this.writer || this.owner(d, d.put !== undefined);
+		const disk = useCopy ? 1 : this.writer || this.owner(d.key, d.parcel?.stamp, d.put !== undefined);
 		this.at(this.now + hop, () => this.query(d, pad, source, disk));
 	}
 	private disconnected() {
@@ -369,7 +386,7 @@ export class PacketLine {
 			if (pool && processor)
 				this.at(grant.start, () => this.mark(target, 'wait', d.key, label, source, slot.start));
 		}
-		const code = this.code(d.key, d.put ?? (d.saved ? d.expect! : 1));
+		const code = this.address(d);
 		this.at(slot.start, () => {
 			const stored = this.stores[disk].primary.get(code);
 			this.queries.set(d, { busy, serviceMs: service });
@@ -410,7 +427,7 @@ export class PacketLine {
 							source,
 							'copy',
 							d.key,
-							version ? 'File edition ' + version + ' on the shelf.' : 'No matching edition.',
+							version ? 'File v' + version + ' at ' + code : 'No matching edition at ' + code,
 							target,
 							undefined,
 							version,
@@ -429,8 +446,10 @@ export class PacketLine {
 		this.mark(target, 'write', d.key, 'Committed edition ' + row.version + '.', undefined, undefined, row.version);
 		if (p.purge && p.cache)
 			this.at(t + hop, () => {
+				const old = this.copies.get(row.code);
 				this.copies.delete(row.code);
-				const purge = this.mark(this.load.edge!, 'work', d.key, 'Invalidate the old entry.', target);
+				const outcome = old && this.now < old.expires ? 'removed v' + old.version : 'no copy here';
+				const purge = this.mark(this.load.edge!, 'work', d.key, 'Purge ' + row.code + ' · ' + outcome, target);
 				purge.purge = true;
 				purge.shelf = this.edgeStock();
 			});

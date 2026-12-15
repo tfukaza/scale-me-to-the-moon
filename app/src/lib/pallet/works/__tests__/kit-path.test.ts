@@ -97,7 +97,9 @@ it('moves only the pickup to host B and keeps the previous local save visible', 
 });
 it('a save receipt proves a write, and readback tests the physical cargo independently of the revision', () => {
 	const card = kitPath.cards[0];
-	const requests = card.load.requests.map((d) => ({ ...d, parcel: { ...d.parcel!, load: d.parcel!.initial } }));
+	const requests = card.load.requests.map((d) =>
+		d.put ? { ...d, parcel: { ...d.parcel!, load: card.load.initial![0].contents } } : d,
+	);
 	const wrong = kitPath.run({ ...card, load: { ...card.load, requests } }, pathWins['first-server/1'], 7143);
 	expect(wrong.checks[0].value).toBe(0);
 	const returned = wrong.marks.filter((m) => m.order);
@@ -130,6 +132,60 @@ it('the reader sees the actual CDN clone, including an obsolete part', () => {
 		[1, 'cache'],
 	]);
 	expect(stale.order!.wanted.map((p) => p.part)).toEqual([0, 2]);
+});
+
+it('shows which address a purge touched and which one the original ticket still opens', () => {
+	const fixed = measure('edge-cdn/2', [1, 1, 0]);
+	const split = measure('edge-cdn/2', [1, 1, 1]);
+	const kept = measure('edge-cdn/2', [1, 0, 0]);
+	expect(fixed.review?.note).toContain('Purge /1 · removed v1');
+	expect(split.review?.note).toContain('Purge /1/v2 · no copy here');
+	expect(split.marks.find((m) => m.purge)?.shelf).toEqual([{ key: 0, version: 1 }]);
+	expect(kept.review?.box.request).toEqual(fixed.review?.box.request);
+	expect(split.review?.box.request).toMatchObject({
+		operation: 'Read',
+		at: 225,
+		address: '/1/v1 · fixed',
+		order: { actual: [] },
+	});
+	expect(split.review?.box.input?.text).toContain('/1/v2');
+	expect(split.review?.box.at).toBe(246);
+	expect(fixed.review?.box.at).toBe(286);
+	expect(kept.review?.box.at).toBe(246);
+	expect([kept, split, fixed].map((r) => r.checks[0].value)).toEqual([3, 3, 5]);
+});
+
+it('keeps the museum tickets constant if grading changes and charges for a third unnecessary origin read', () => {
+	const c = kitPath.cards.find((c) => c.id === 'edge-cdn' && c.goal === 3)!;
+	const run = (expect: number) => {
+		const requests = c.load.requests.map((d, i) => (i === 1 ? { ...d, expect } : d));
+		return kitPath.run({ ...c, load: { ...c.load, requests } }, [1, 0, 1], 7143);
+	};
+	const right = run(1);
+	const wrong = run(2);
+	const physical = (r: typeof right) =>
+		r.marks.filter((m) => m.request).map((m) => [m.at, m.request, m.order?.actual]);
+	expect(physical(wrong)).toEqual(physical(right));
+	expect(right.checks.map((c) => c.value)).toEqual([4, 3, 2]);
+	expect(wrong.checks.map((c) => c.value)).toEqual([3, 2, 2]);
+	expect(measure('edge-cdn/3', [0, 0, 1]).checks.map((c) => c.value)).toEqual([4, 3, 3]);
+	expect(measure('edge-cdn/3', [1, 1, 1]).checks.every(passes)).toBe(true);
+});
+
+it('keeps a family stamp on an empty read even when its owner changes', () => {
+	const boxes = (read: number) => measure('sharding/1', [1, 3, read]).marks.filter((m) => m.order);
+	const matched = boxes(3);
+	const wrong = boxes(5);
+	expect(matched.map((m) => m.request)).toEqual(wrong.map((m) => m.request));
+	expect(matched[1].request).toMatchObject({ operation: 'Update', address: '2 · Fins stamp' });
+	expect(matched[1].request?.order.actual.map((p) => p.part)).toEqual([1, 4]);
+	expect(matched[9].request).toMatchObject({
+		operation: 'Read',
+		address: '2 · Fins stamp',
+		order: { actual: [] },
+	});
+	expect(matched[9].order?.actual.length).toBe(2);
+	expect(wrong[9].order?.actual.length).toBe(0);
 });
 it('isolates stale readback from latency on the same visitor schedule', () => {
 	const first = kitShifts.find((s) => s.key === 'kits/morning-edition/1')!;

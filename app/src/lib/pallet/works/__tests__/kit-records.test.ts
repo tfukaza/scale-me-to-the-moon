@@ -43,6 +43,12 @@ for (const card of kitRecords.cards) {
 it('preserves the two actual model parts, with an independent join for a tank', () => {
 	const mold = run('product-catalog', 1, 3, 1, 0);
 	const second = mold.marks.filter((m) => m.order)[1];
+	expect(second.request).toMatchObject({
+		operation: 'Read',
+		object: 'Package',
+		address: '1',
+		order: { actual: [] },
+	});
 	expect(second.order?.actual.map((p) => p.part)).toEqual([4]);
 	expect(second.order?.wanted.map((p) => p.part)).toEqual([2, 3, 4]);
 	for (const shape of [31, 32, 33]) expect(run('product-catalog', 1, shape, 1, 0).checks.every(passes)).toBe(true);
@@ -74,6 +80,48 @@ it('checks the actual ticket at confirmation, even if the list catches up later'
 	expect(early.marks.find((m) => m.order)?.order?.actual.map((p) => p.part)).toEqual([3]);
 	expect(early.marks.find((m) => m.op === 'copy' && m.order)?.order?.actual.map((p) => p.part)).toEqual([3, 1]);
 	expect(run('short-links', 1, 0, 1).checks.every(passes)).toBe(false);
+});
+
+it('preserves the family list as it stood at each confirmation and subsequent listing', () => {
+	const early = run('short-links', 2, 1, 1);
+	const both = run('short-links', 2, 1, 0);
+	const snapshots = (r: typeof early) =>
+		r.marks.filter((m) => m.input).map((m) => [m.at, m.request?.at, m.input!.order.actual.map((p) => p.key)]);
+	expect(snapshots(early).slice(0, 3)).toEqual([
+		[35, 0, [790, 780, 770]],
+		[80, 0, [800, 790, 780]],
+		[155, 120, [800, 790, 780]],
+	]);
+	expect(snapshots(both).slice(0, 2)).toEqual([
+		[80, 0, [800, 790, 780]],
+		[80, 0, [800, 790, 780]],
+	]);
+	expect(early.review?.box.request).toEqual(both.review?.box.request);
+	expect(early.review?.box.request?.order.actual.map((p) => p.part)).toEqual([3]);
+	expect(early.review?.note).toContain('receipt 35 ms · listed 80 ms');
+	expect(both.review?.note).toContain('receipt 80 ms · listed 80 ms');
+	expect(run('short-links', 1, 0, 1).review?.note).toContain('no listing');
+});
+
+it('asks for stamps and never gives the reader the resulting model IDs', () => {
+	const first = run('unexpected-query', 1, 1, 0).marks.find((m) => m.request)!;
+	expect(first.request?.order.actual.map((p) => [p.part, p.key])).toEqual([
+		[0, 3],
+		[2, 7],
+	]);
+	expect(first.text).toContain('Cone list · 100 index entries');
+	const rush = run('unexpected-query', 2, 3, 0).marks.filter((m) => m.request);
+	const quick = run('unexpected-query', 2, 3, 1).marks.filter((m) => m.request);
+	expect(rush[0].request).toEqual(first.request);
+	expect(rush.map((m) => m.request)).toEqual(quick.map((m) => m.request));
+	expect(rush[3].request?.at).toBe(72);
+	expect(rush[3].text).toContain('waited 138 ms · 216 ms');
+	expect(quick[3].text).toContain('Paired lookup · 10 index entries');
+	expect(rush[3].order).toEqual(quick[3].order);
+	expect(quick[3].order?.actual).toHaveLength(10);
+	const list = run('blog-data', 2, 1, 1, 0).marks.filter((m) => m.request)[1];
+	expect(list.request?.order.actual.map((p) => [p.part, p.key])).toEqual([[4, 1]]);
+	expect(list.order?.actual.map((p) => p.key)).toEqual([72, 69, 66, 63, 60]);
 });
 
 it('loads the same IDs from a scan, either list, their intersection and a paired lookup', () => {

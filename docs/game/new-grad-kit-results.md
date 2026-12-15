@@ -6,7 +6,7 @@ Each link opens the prepared starter. Both runs use the same demand and seed 714
 
 The browser exercise played all 36 goals in sequence on a 1280 × 910 desktop and a 390 × 844 touch viewport. Each of the 15 compatible transitions needed another edit with the examples below. Other successful builds can anticipate the next load. For example a player who protects the editor in Morning edition before Rae checks her work keeps that route.
 
-The last column counts passing settings among all selectable arrangements, including inactive controls. These counts measure configuration space. They overstate the number of distinct ideas, especially when a later goal makes a previously idle socket useful. Across the 19,181 goal and settings combinations the simulator accepted 233. No passing trace contained an incomplete order slip. Dispatch has one passing arrangement with late jobs because it sets two on-time quotas. Some large workloads sample their visible slips. The exercise does not prove correctness for different traffic or measure human learning. The optional two-host experiment is counted separately below.
+The last column counts passing settings among all selectable arrangements, including inactive controls. These counts measure configuration space. They overstate the number of distinct ideas, especially when a later goal makes a previously idle socket useful. Across the 19,181 goal and settings combinations the simulator accepted 231. No passing trace contained an incomplete order slip. Dispatch has one passing arrangement with late jobs because it sets two on-time quotas. Some large workloads sample their visible slips. The exercise does not prove correctness for different traffic or measure human learning. The optional two-host experiment is counted separately below.
 
 | Chapter and goal | Starter → example · target | Previous example | Passing settings |
 |---|---|---|---:|
@@ -23,7 +23,7 @@ The last column counts passing settings among all selectable arrangements, inclu
 | [6.2 · Rae checks her work](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=morning-edition&goal=2) | **Correct in time 7 → 8 · ≥ 8**<br>**Fresh author checks 0 → 1 · ≥ 1** | Miss | 1 / 8 |
 | [7.1 · One printed ticket](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=edge-cdn&goal=1) | Correct in time 6 → 6 · ≥ 6<br>**Origin reads 6 → 1 · ≤ 1** | — | 4 / 8 |
 | [7.2 · A replacement nozzle](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=edge-cdn&goal=2) | **Correct in time 3 → 5 · ≥ 5**<br>Origin reads 1 → 2 · ≤ 2 | Miss | 1 / 8 |
-| [7.3 · The museum order](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=edge-cdn&goal=3) | **Correct in time 2 → 4 · ≥ 4**<br>**Saved links correct 1 → 3 · ≥ 3** | Miss | 4 / 8 |
+| [7.3 · The museum order](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=edge-cdn&goal=3) | **Correct in time 2 → 4 · ≥ 4**<br>**Saved links correct 1 → 3 · ≥ 3**<br>Origin reads 1 → 2 · ≤ 2 | Miss | 2 / 8 |
 | [8.1 · Launch tickets](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=short-links&goal=1) | Working codes 3 → 3 · ≥ 3<br>Listed by end 3 → 3 · ≥ 3<br>**Last save 80 → 35 · ≤ 60 ms** | — | 1 / 4 |
 | [8.2 · Check before printing](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=short-links&goal=2) | Working codes 3 → 3 · ≥ 3<br>**Listed at save 0 → 3 · ≥ 3**<br>Last save 35 → 80 · ≤ 100 ms | Miss | 1 / 4 |
 | [9.1 · Two stamps](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=unexpected-query&goal=1) | **Complete in 200 ms 0 → 1 · ≥ 1**<br>Index shelves 2 → 2 · ≤ 2 | — | 1 / 8 |
@@ -100,6 +100,24 @@ The winning lane spends 24 ms on a kit and 14 ms on a list every 32 ms. It can a
 The last two designs both win. The extra 24 ms lookup protects the hybrid while its row is waiting for the background update. The same lookup on kit 148 finds the v1 it already holds. The simulation assumes the dependent keys are known. The price of finding those keys is outside this experiment.
 
 **6 · Is a quick clone fresh?** On [Two shelves](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=morning-edition) feed the replica and route public reads to it. Keep **With receipt** on **Follow public**. The next load adds Rae at 101 ms. Every trip finishes in 53 ms. Only Rae receives a wrong kit. Her receipt shows a saved nozzle, but her delivery at 154 ms contains fins. Send receipt holders to the primary and repeat. The same request now carries the nozzle at exactly the same time. Check either adjacent visitor, then the last. Visitors at 122 and 186 ms still get fins. The replica applies the edit at 229 ms and a visitor gets the nozzle at 282 ms.
+
+## Follow the address through chapters 7–10
+
+**7 · What does the ink point to?** The [same printed ticket](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=edge-cdn&goal=2) needs new contents. Run with a two-place CDN. Compare **Order**, **Last save** and **Delivery** for the first scan after the edit, dispatched at 225 ms. All three builds are fast enough.
+
+| Update | Printed address | Purge at 204 ms | First return after the save | Correct |
+|---|---|---|---|---:|
+| Shared, keep | /1 | None | Cached fins in 21 ms | 3/5 |
+| Per edition, purge | /1/v1 | No entry at /1/v2 | Cached fins in 21 ms | 3/5 |
+| Shared, purge | /1 | Removed v1 at /1 | Nozzle from origin in 61 ms | 5/5 |
+
+The [museum](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=edge-cdn&goal=3) needs the old edition as well. Publishing under distinct addresses preserves both. With a CDN the three saved tickets return at 146, 231 and 271 ms. The last scan reuses the first copy. Bypassing the CDN returns all three correctly but needs three origin reads against a budget of two. Changing just the expected edition of the first scan to v2 in a simulator test leaves all three trips unchanged and lowers the total from 4/4 to 3/4. Changing the ticket itself changes the trips.
+
+**8 · Can the printer find the new code?** In [Check before printing](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=short-links&goal=2), open **Family list** on the first receipt. With After key, code 800 opens at 35 ms. The three newest listing entries are 790, 780 and 770. Step to **Next box** and inspect the same list. At 80 ms it starts with 800, 790 and 780. After both sends the receipt at 80 ms with code 800 already listed. Closing stock is identical in both runs. Removing the list gives the same 35 ms receipt and never supplies the other lookup.
+
+**9 · Which IDs are known before the search?** The [first search](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=unexpected-query) starts with only cone 3 and nozzle 7. All designs ship the same ten capsules. A two-stamp reader with two individual indexes sees 200 entries and fetches ten records. One stamp sees 100 entries, fetches 100 records and discards 90. The paired index sees ten entries and fetches ten records. It exceeds the first shelf limit. The [crowd](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=unexpected-query&goal=2) justifies that extra shelf. The fourth intersection waits 138 ms and arrives in 216 ms. No parts were discarded, yet only 3/8 orders finish in time. With the paired lookup 8/8 finish.
+
+**10 · Does an empty tray have an owner?** In [Two owners](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=sharding) connect B and send cone and fins writes to B. Send nozzle and capsule reads to B. Each disk gets equal work. Four lookups visit the wrong owner and only 8/12 succeed. Match the two filters to reach 12/12. The four lookups take exactly the same time in both runs. Sending everything to B returns complete kits, but ten trips arrive late. Six distinct ways to choose two families for B succeed.
 
 ## Reproduce the comparison
 

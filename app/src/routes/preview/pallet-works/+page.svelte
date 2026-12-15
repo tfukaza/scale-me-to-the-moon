@@ -121,7 +121,8 @@
 	const delivery = $derived(displayed === undefined ? undefined : receipt.marks[displayed]);
 	const showingOrder = $derived(!delivery || saved);
 	const input = $derived(inside ? delivery?.input : undefined);
-	const order = $derived(input?.order ?? (delivery ?? play.preview)?.order);
+	const request = $derived(showingOrder ? (delivery ?? play.preview)?.request : undefined);
+	const order = $derived(input?.order ?? request?.order ?? (delivery ?? play.preview)?.order);
 	const pageCount = $derived(Math.max(1, Math.ceil((order?.wells.length ?? 0) / 6)));
 	const orderPage = $derived(Math.min(pageCount - 1, sheet));
 	const items = $derived(
@@ -135,7 +136,10 @@
 						names[p.part] +
 						' ' +
 						p.key +
-						(p.revision === 1 && input ? '' : ' v' + p.revision),
+						(p.revision === 1 && (input || request) ? '' : ' v' + p.revision) +
+						(!showingOrder && !input && !w.fits && w.wanted && p.revision !== w.wanted.revision
+							? ' (need v' + w.wanted.revision + ')'
+							: ''),
 				];
 			})
 			.join(' · '),
@@ -159,9 +163,11 @@
 					? (delivery?.models ?? play.preview?.models)?.description
 					: saved && delivery?.stored
 						? delivery.stored.text
-						: saved && delivery?.order
-							? 'Requested parts'
-							: (input?.text ?? delivery?.text),
+						: request
+							? request.operation + ' · ' + request.object + ' ' + request.address
+							: saved && delivery?.order
+								? 'Requested parts'
+								: (input?.text ?? delivery?.text),
 	);
 	const earlier = $derived(replies.findLast((i) => i < (displayed ?? -1)));
 	const later = $derived(replies.find((i) => i > (showingResult ? play.resultBox : at)));
@@ -194,6 +200,7 @@
 	}
 	function seek(t: number, index?: number) {
 		stepped = index !== undefined && index >= 0;
+		if (card.cargo === 'order' && t >= receipt.duration) saved = false;
 		sheet = 0;
 		inside = false;
 		running = false;
@@ -314,6 +321,7 @@
 			return;
 		}
 		if (end) seek(0, -1);
+		if (card.cargo === 'order') saved = false;
 		if (card.cargo) showPacket();
 		selected = slot = -1;
 		running = true;
@@ -556,7 +564,7 @@
 														: 'Miss · '
 													: end && shift.level
 														? 'Last · '
-														: 'Box · ') + timestamp(receipt.marks[displayed].at)}
+														: 'Box · ') + timestamp(request?.at ?? receipt.marks[displayed].at)}
 						{magnify ? '−' : '+'}</button
 					>
 					<button
@@ -609,6 +617,7 @@
 							onclick={() => {
 								if (running) seek(clock.playhead);
 								inside = false;
+								sheet = 0;
 								saved = true;
 							}}>Order</button
 						>
@@ -630,6 +639,7 @@
 								if (running) seek(clock.playhead);
 								if (!delivery) jump(replies[0]);
 								inside = false;
+								sheet = 0;
 								saved = false;
 							}}>Delivery</button
 						>
@@ -645,13 +655,15 @@
 					</div>
 					<small class="contents"
 						>{items ||
-							(input
-								? 'References only'
-								: order
-									? showingOrder
-										? 'No parts requested'
-										: 'Empty tray'
-									: 'Waiting for a delivery')}</small
+							(request
+								? 'Empty pallet'
+								: input
+									? 'References only'
+									: order
+										? showingOrder
+											? 'No parts requested'
+											: 'Empty tray'
+										: 'Waiting for a delivery')}</small
 					>
 				{:else if play.steps.length}
 					<div class="row comparison">
