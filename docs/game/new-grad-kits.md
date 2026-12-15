@@ -2,7 +2,7 @@
 
 [Play from level 1](http://127.0.0.1:5197/preview/pallet-works?mode=kits) · [All 36 measurements and playable goals](new-grad-kit-results.md) · [Earlier boards](works.md) · [Rocket experiments](rocket-kits.md)
 
-[Try the two Node.js placement puzzles](#nodejs-as-a-platform)
+[Try the two Node.js placement puzzles](#nodejs-as-a-platform) · [Can Junior use the same parts?](junior-kit-review.md)
 
 **Keep the physical orders. Keep the real backend constraints too.** The strongest puzzles let a player predict which object will be missing, late, private or obsolete, then find it at the machine that made that choice. A stored kit, a shipment and a receipt have different owners and can disagree. That gives the player a reason to intervene. A disk lane or a connection pool still needs a visible queue. Replacing its name with a rocket part would lose useful information.
 
