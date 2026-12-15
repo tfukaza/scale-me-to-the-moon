@@ -1,5 +1,5 @@
 import { platformLayout, platformsFor } from './platform';
-import { platformFloor } from './platform-floor';
+import { platformFloor, type PlacementPreview } from './platform-floor';
 import { platformArt } from './platform-art';
 import { uplink, uplinkArt } from './uplink';
 import { assemble, assemblerArt } from './assembler';
@@ -100,7 +100,7 @@ export function geometry(
 			? 686
 			: 586
 		: platforms === 'stamps' || (platforms && count === 6)
-			? 438
+			? 396
 			: platforms
 				? 302
 				: 345;
@@ -356,7 +356,7 @@ export function printFloor(
 			height,
 		);
 	}
-	return (now: number, reduced: boolean, leadPreview = -1) => {
+	return (now: number, reduced: boolean, preview?: PlacementPreview) => {
 		c.drawImage(ground, 0, 0);
 		const screen = play.pace.screenAt(now);
 		const t = reduced ? 0 : screen / 8;
@@ -395,7 +395,7 @@ export function printFloor(
 			const ratio = s.work && m ? Math.min(0.999, Math.max(0, (now - m.at) / (s.work.until - m.at))) : 0;
 			const platform = platforms.get(i);
 			if (platform && play.modules) {
-				platform(play.modules, reduced, leadPreview, screen);
+				platform(play.modules, reduced, preview, screen);
 				for (const draw of aprons[i]) draw();
 				continue;
 			}

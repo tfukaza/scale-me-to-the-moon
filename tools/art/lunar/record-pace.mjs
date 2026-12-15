@@ -1,6 +1,7 @@
 // Capture the actual 1× button in Chromium at fixed intervals. Give each
 // comparison an isolated save, then let the shell drive every frame.
 import { chromium } from 'playwright';
+import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { once } from 'node:events';
 import { spawn } from 'node:child_process';
@@ -8,15 +9,28 @@ import { mkdirSync } from 'node:fs';
 
 const output = resolve(import.meta.dirname, '../../../app/.svelte-kit/pace-study');
 const name = process.argv[2] ?? 'after';
-if (!['before', 'after', 'compare', 'modules', 'platform', 'router', 'swap', 'chain'].includes(name))
-	throw Error('Choose before, after, compare, modules, platform, router, swap or chain');
+const modes = [
+	'before',
+	'after',
+	'compare',
+	'modules',
+	'platform',
+	'router',
+	'swap',
+	'chain',
+	'adjacent',
+	'mounts',
+];
+if (!modes.includes(name)) throw Error('Choose ' + modes.join(', '));
 mkdirSync(output, { recursive: true });
 const site = process.env.YARD_URL || 'http://127.0.0.1:5197';
 const browser = await chromium.launch();
 const fps = 25;
 const swap = name === 'swap';
-const build = name === 'platform' || name === 'router' || swap;
-const reel = swap ? 'reverse-lead' : name === 'router' ? 'filter-router' : 'node-platform';
+const adjacent = name === 'adjacent';
+const build = name === 'platform' || name === 'router' || swap || adjacent;
+const reel = adjacent ? name : swap ? 'reverse-lead' : name === 'router' ? 'filter-router' : 'node-platform';
+const tile = (page, pad, position) => page.locator(`[data-module-pad="${pad}"][data-tile="${position}"]`);
 async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = chapter, pad } = {}) {
 	const wide = {
 		deviceScaleFactor: swap ? 2.5 : 1,
@@ -27,7 +41,8 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 				: { width: 980, height: 936 },
 	};
 	const close = { deviceScaleFactor: 4, viewport: { width: 1060, height: 976 } };
-	const page = await browser.newPage(pad ? close : wide);
+	const deck = { deviceScaleFactor: 1.5, viewport: { width: 1200, height: 880 } };
+	const page = await browser.newPage(pad ? close : adjacent ? deck : wide);
 	const path = site + '/campaign?chapter=' + chapter + '&goal=' + goal + (extra ? '&extra=1' : '');
 	const key = chapter + '/' + goal;
 	await page.routeWebSocket('**/*', () => {});
@@ -91,15 +106,28 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	);
 	const done = once(encoder, 'exit');
 	try {
-		if (!build) await page.getByRole('button', { name: '▶ Run', exact: true }).evaluate((b) => b.click());
+		if (!build && name !== 'mounts')
+			await page.getByRole('button', { name: '▶ Run', exact: true }).evaluate((b) => b.click());
 		if (skip) await page.clock.runFor(skip * 1000);
 		for (let f = 0; f < sec * fps; f++) {
 			if (name === 'platform') await demonstrate(page, f);
 			if (name === 'router' || swap) await owners(page, f);
+			if (adjacent) await placeRouter(page, f);
+			if (name === 'mounts') {
+				const front = tile(page, pad, 2);
+				if (f === 12) await tile(page, pad, pad === 1 ? 0 : 1).click();
+				if (f === 22) await front.hover();
+				if (f === 38) {
+					await front.click();
+					await page.mouse.move(5, 5);
+					assert.match(await front.getAttribute('aria-label'), /Filter → (Router|Assembler)/);
+				}
+				if (f === 50) await page.getByRole('button', { name: '▶ Run', exact: true }).click();
+			}
 			await page.clock.runFor(1000 / fps);
 			if (f % fps === 0) console.log(clip, skip + f / fps, await page.locator('output').first().innerText());
 			const data = await page.screenshot({ clip: crop });
-			if (!swap && build && f === (name === 'router' ? 15 * fps + 14 : 21 * fps))
+			if (!swap && !adjacent && build && f === (name === 'router' ? 15 * fps + 14 : 21 * fps))
 				await page.screenshot({
 					path: resolve(import.meta.dirname, '../../../docs/game/art/' + reel + '.png'),
 				});
@@ -110,6 +138,40 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	}
 	if ((await done)[0] !== 0) throw Error(chapter);
 	await page.close();
+}
+// Keep the stamp rules and both disks fixed. First try parallel modules,
+// then the right order and the wrong order on the very same front tile.
+async function placeRouter(page, frame) {
+	const hit = (name) => page.getByRole('button', { name, exact: true }).click();
+	const finish = async (pass) => {
+		await hit('Finish');
+		assert.equal(await page.locator('.result.passed').count(), Number(pass));
+	};
+	// Let the placement preview appear before committing each move.
+	if (frame === 2 * fps + 10) return tile(page, 1, 2).hover();
+	if (frame === 5 * fps + 10) return tile(page, 1, 0).hover();
+	switch (frame / fps) {
+		case 0:
+			return finish(false);
+		case 2:
+			return tile(page, 1, 1).click();
+		case 3:
+			return tile(page, 1, 2).click();
+		case 4:
+			return finish(true);
+		case 5:
+			return tile(page, 1, 2).click();
+		case 6:
+			return tile(page, 1, 0).click();
+		case 7:
+			return finish(false);
+		case 9:
+			return hit('Undo');
+		case 10:
+			return hit('▶ Run');
+		case 15:
+			return finish(true);
+	}
 }
 // Start with two CPUs. Perform each edit through the same buttons as touch
 // players, and use Finish between trials to skip the quiet maintenance windows.
@@ -125,11 +187,9 @@ async function demonstrate(page, frame) {
 		case 3:
 			return hit('Finish');
 		case 6:
-			return hit('Wire modules');
-		case 7:
-			return slot(2);
-		case 9:
 			return slot(3);
+		case 7:
+			return tap(tile(page, 2, 2));
 		case 10:
 			return hit('Finish');
 		case 12:
@@ -151,8 +211,7 @@ async function owners(page, frame) {
 	const tap = (button) => button.evaluate((b) => b.click());
 	const fit = (key, value) => tap(page.locator('[data-' + key + '="' + value + '"]'));
 	const hit = (name) => tap(page.getByRole('button', { name, exact: true }));
-	// The same two bays in a phone viewport. Only the lead direction
-	// changes between the failed run and the final run.
+	// Swap the same two modules on a phone, then restore the order.
 	if (swap) {
 		switch (frame / fps) {
 			case 0:
@@ -166,9 +225,9 @@ async function owners(page, frame) {
 			case 6:
 				return hit('Trace');
 			case 8:
-				return fit('output', 4);
+				return tap(tile(page, 1, 2));
 			case 9:
-				return fit('module-slot', 3);
+				return tap(tile(page, 1, 0));
 			case 10:
 				return page.getByRole('slider', { name: 'Replay' }).evaluate((input) => {
 					input.valueAsNumber = 0;
@@ -193,9 +252,9 @@ async function owners(page, frame) {
 		case 4:
 			return fit('pad', 1);
 		case 5:
-			return fit('output', 3);
+			return tap(tile(page, 1, 1));
 		case 6:
-			return fit('module-slot', 4);
+			return tap(tile(page, 1, 2));
 		case 7:
 			return fit('stamp', '1-1');
 		case 8:
@@ -215,8 +274,15 @@ async function owners(page, frame) {
 			break;
 	}
 }
+async function mounts() {
+	// Keep both side modules in sight as one slides into the adjacent well.
+	// These are the actual full-difficulty decks. Only the camera is cropped.
+	await film('sharding', 1, 7, { pins: [1, 10, 10, 2, 2, 0], pad: 1 });
+	await film('night', 3, 7, { extra: true, pins: [0, 1, 1, 2, 2, 0, 0, 0, 0, 0], pad: 2 });
+	await stitch(['sharding', 'night'], 'mounts');
+}
 async function chain() {
-	// Reverse the shard lead so the Filter sends right to left. In the CPU
+	// Mount the Router in front of the right-side Filter. In the CPU
 	// lab, direct packages go to B, leaving A's two-stage line in clear view.
 	await film('sharding', 1, 6, { pins: [1, 10, 10, 2, 2, 2], pad: 1 });
 	await film('night', 3, 7, { extra: true, pins: [0, 1, 1, 2, 2, 0, 1, 0, 0, 0], pad: 2 });
@@ -316,7 +382,9 @@ async function compare() {
 }
 try {
 	if (name === 'compare') await compare();
+	else if (adjacent) await film('sharding', 1, 17, { pins: [1, 10, 10, 1, 1, 0] });
 	else if (name === 'chain') await chain();
+	else if (name === 'mounts') await mounts();
 	else if (name === 'modules') await modules();
 	else if (swap) await film('sharding', 1, 18, { pins: [1, 10, 10, 1, 1, 1] });
 	else if (name === 'router') await film('sharding', 1, 28, { pins: [0, 0, 0, 1, 0, 0] });

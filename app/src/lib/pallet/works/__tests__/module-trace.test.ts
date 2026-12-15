@@ -47,6 +47,12 @@ describe('Node.js pallet paths', () => {
 		expect(at(reverse, 7).sockets[4].transfer).toEqual(at(play, 7).sockets[3].transfer);
 		expect(at(reverse, 7).sockets[3].transfer).toBeUndefined();
 		expect(at(play, 7).sockets[4].destinations).toEqual([2]);
+		// Neither the local handoff nor the DB leg prints the client receipt.
+		expect(at(play, 7).hosts[1].returnPhase).toBe(0);
+		expect(at(play, 47).hosts[1].returnPhase).toBe(0);
+		expect([49, 50, 51, 52, 52.5, 53].map((t) => at(play, t).hosts[1].returnPhase)).toEqual([
+			1, 2, 3, 4, 5, 0,
+		]);
 		expect(working(at(play, 9))).toEqual([]);
 		expect(at(play, 8.9).sockets[3].signal).toBe(5);
 		expect(at(play, 9).sockets[3].signal).toBe(0);

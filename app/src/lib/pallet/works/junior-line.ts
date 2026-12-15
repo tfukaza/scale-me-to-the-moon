@@ -162,7 +162,7 @@ function outlet(from: number): Port<StationPlan> {
 			1,
 			from === left ? 'leftReply' : 'rightReply',
 			from === left ? 'CPU 1 out' : 'CPU 2 out',
-			'Reply merges both sources. Wire into the other bay to fill only the spaces left in the tray.',
+			'Both sides read together. A reader in front only fills the space left by the first reader.',
 			['Reply', 'reply'],
 			['Disconnected', 'open'],
 			[from === left ? 'CPU 2' : 'CPU 1', 'peer'],

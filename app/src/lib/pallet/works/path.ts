@@ -67,10 +67,10 @@ function stampCircuit(
 	if (!via) return fault('missing', 'No Filter');
 	if (left === 'filter' && right === 'filter') return fault('duplicate', 'Two Filters');
 	if (left === 'empty' || right === 'empty') return fault('missing', 'No Router');
-	if (!ownerLead || ownerLead === 'open') return fault('unwired', 'Filter disconnected');
+	if (!ownerLead || ownerLead === 'open') return fault('unwired', 'Filter isolated');
 	const destination = ownerLead === 'right' ? right : left;
 	if (destination !== 'router')
-		return fault('reversed', 'Reverse lead', ownerLead === 'right' ? lead.patch.from : lead.patch.to);
+		return fault('reversed', 'Router first', ownerLead === 'right' ? lead.patch.from : lead.patch.to);
 	if (shards === 1) return { ...fault('owner', 'B disconnected'), via: 'filter-router' };
 	return { via: 'filter-router' };
 }

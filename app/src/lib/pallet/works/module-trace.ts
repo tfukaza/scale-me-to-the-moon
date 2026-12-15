@@ -21,6 +21,7 @@ interface Host {
 	offline: boolean;
 	refused: boolean;
 	returning: boolean;
+	returnPhase: number;
 }
 export interface ModuleFrame {
 	readonly sockets: readonly Readonly<Bay>[];
@@ -42,9 +43,11 @@ export class ModuleTrace {
 	private readonly rejected = new Map<RequestSlip, number>();
 
 	constructor(card: OrderCard, receipt: Receipt, pins: readonly number[], pace: ReplayPace) {
+		const automatic = new Set<number>();
 		const mounts = card.pads.map(() => new Map<Input, number[]>());
 		for (const [i, { pad, module, legacyPin }] of card.sockets.entries()) {
 			if (!module) continue;
+			if (module.input === 'stamp-cpu') automatic.add(pad);
 			// The installed tool, not its side, determines where to light a
 			// stamp or show a dispatch. A vacant bay is never an empty-tray lane.
 			const tool = module.tools?.[pins[i] ?? legacyPin ?? 0];
@@ -72,6 +75,18 @@ export class ModuleTrace {
 				hold(start + (phase - 1) * step, phase === 5 ? end : start + phase * step, (f) => {
 					f.hosts[card.sockets[i].pad].working = true;
 					f.sockets[i].phase = phase;
+				});
+			}
+		}
+		// The printer follows the measured return leg. It is not a CPU
+		// reservation and can run while either worker starts another order.
+		function print(host: number, mark: Mark) {
+			const start = departure(mark);
+			const step = (mark.at - start) / 5;
+			for (let phase = 1; phase <= 5; phase++) {
+				hold(start + (phase - 1) * step, phase === 5 ? mark.at : start + phase * step, (f) => {
+					f.hosts[host].returning = true;
+					f.hosts[host].returnPhase = phase;
 				});
 			}
 		}
@@ -120,10 +135,7 @@ export class ModuleTrace {
 					if (reply) signal(i, departure(m), at);
 					else if (until !== undefined) stroke(i, at, until);
 				}
-				if (reply)
-					hold(departure(m), at, (f) => {
-						f.hosts[host].returning = true;
-					});
+				if (reply) print(host, m);
 			} else if (m.cpu !== undefined && until !== undefined) {
 				const i = slot(pad, 'cpu', m.cpu);
 				if (i < 0) continue;
@@ -177,9 +189,7 @@ export class ModuleTrace {
 				const source = m.from;
 				const worker = request && this.workers.get(request);
 				if (worker !== undefined) signal(worker, departure(m));
-				hold(departure(m), at, (f) => {
-					f.hosts[source].returning = true;
-				});
+				print(source, m);
 			} else if (m.routeVia && routeTo !== undefined && until !== undefined) {
 				// Both local operations share the original app reservation. The
 				// outgoing fiber starts at its measured end in either layout.
@@ -211,6 +221,8 @@ export class ModuleTrace {
 				}
 			} else if ((m.op === 'write' || m.op === 'read') && until !== undefined) {
 				stroke(slot(pad, m.op === 'write' ? 'loaded' : 'empty'), at, until);
+			} else if (m.op === 'reply' && m.from !== undefined && automatic.has(m.from)) {
+				print(m.from, m);
 			} else if (m.op === 'reply') {
 				const i = slot(pad, 'return');
 				if (i < 0) continue;
@@ -237,6 +249,7 @@ export class ModuleTrace {
 					offline: false,
 					refused: false,
 					returning: false,
+					returnPhase: 0,
 				})),
 			};
 			for (const draw of active) draw(frame);

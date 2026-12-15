@@ -3,12 +3,19 @@ import type { PlatformModule } from './platform-art';
 
 export const platformMount = { spacing: 48, body: -48, output: -3, reply: 25, label: 65 };
 
+// Mount centers share the 12:7 axes of the projected deck. The white
+// crosses lie four native pixels above each tool origin.
+export const mounts = [
+	{ x: -platformMount.spacing, y: -25 },
+	{ x: platformMount.spacing, y: -25 },
+	{ x: 0, y: 3 },
+] as const;
+
 export interface Bay {
 	index: number;
 	pad: number;
 	patch: number;
-	peer: number;
-	/** A single reversible cable has three states: open, forward, reverse. */
+	/** The saved output value when this CPU feeds the front mount. */
 	link: 1 | 2;
 	unplug: 0 | 1 | 2;
 	module: NonNullable<Socket['module']>;
@@ -21,7 +28,7 @@ export interface Platform {
 	secondary: number;
 }
 
-/** The same two mount points are used for floor art, cables, and hit testing.
+/** Two logical CPUs can occupy three physical positions on the floor.
  * Router labels and story names never decide what a bay can do. */
 export function platformsFor(card: OrderCard): Platform[] {
 	const bays = new Map<number, Bay[]>();
@@ -38,7 +45,6 @@ export function platformsFor(card: OrderCard): Platform[] {
 			pad,
 			module,
 			patch,
-			peer: lead ? (reverse ? lead.from : lead.to) : -1,
 			link: reverse ? 2 : (lead?.peerPin ?? 1),
 			unplug: lead?.reversible ? 0 : lead?.peerPin === 2 ? 1 : 2,
 		});
@@ -90,13 +96,6 @@ export function leadMode(bay: Bay, setting: number) {
 	return bay.unplug === 0 ? 'inbound' : 'reply';
 }
 
-export function leadPin(source: Bay, current: number, destination?: Bay) {
-	if (source.patch < 0) return;
-	if (destination ? source.peer !== destination.index : source.unplug === 0) return;
-	const next = destination ? source.link : 0;
-	return current === next ? source.unplug : next;
-}
-
 // A Filter may be fitted in either bay. Show its saved choices even
 // when it is absent or unplugged so replacing it restores the same route.
 export function readFilter(host: Platform | undefined, pins: readonly number[]) {
@@ -116,21 +115,6 @@ export function readFilter(host: Platform | undefined, pins: readonly number[]) 
 		installed = true;
 	}
 	return installed ? 'unwired' : 'missing';
-}
-
-export function swapTools(pins: readonly number[], a: Bay, b: Bay) {
-	if (a.module.input !== b.module.input || a === b) return;
-	const left = toolAt(a, pins[a.index]),
-		right = toolAt(b, pins[b.index]);
-	if (left === right) return;
-	// A swap moves the module, keeping the deck's physical wiring intact.
-	const x = a.module.parts.findIndex((_, value) => toolAt(a, value) === right);
-	const y = b.module.parts.findIndex((_, value) => toolAt(b, value) === left);
-	if (x < 0 || y < 0) return;
-	const next = [...pins];
-	next[a.index] = x;
-	next[b.index] = y;
-	return next;
 }
 
 // Keep the lowest stamp clear of the enlarged touch targets on small grids.

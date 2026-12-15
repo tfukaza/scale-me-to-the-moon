@@ -1,20 +1,19 @@
 <script lang="ts">
-	import PixelIcon from '$lib/factory/PixelIcon.svelte';
 	import type { Check, OrderCard } from './types';
 	import type { ModuleFrame } from './module-trace';
 	import type { geometry } from './floor';
 	import StampRack from './StampRack.svelte';
 	import {
 		isDispatch,
+		mounts,
 		stampClearance,
-		leadMode,
-		leadPin,
-		swapTools,
 		platformMount as mount,
 		toolAt,
 		type Bay,
 		type Platform,
 	} from './platform';
+	import { deckTiles, placeTool, type Tile } from './placement';
+	import type { PlacementPreview, MountMark } from './platform-floor';
 	import { passes } from './playback';
 	import { ghosts } from './parts.json';
 
@@ -30,6 +29,7 @@
 		cpuLease,
 		disabled,
 		leadPreview = $bindable(-1),
+		preview = $bindable(),
 	}: {
 		card: OrderCard;
 		hosts: Platform[];
@@ -42,6 +42,7 @@
 		cpuLease?: Check;
 		disabled: boolean;
 		leadPreview: number;
+		preview?: PlacementPreview;
 	} = $props();
 
 	type Tool = ReturnType<typeof toolAt>;
@@ -49,8 +50,14 @@
 		id: Tool;
 		name: string;
 	}
+	interface Spot {
+		host: Platform;
+		tile: Tile;
+		bay?: Bay;
+		tool: Tool;
+		name: string;
+	}
 	const readers = $derived(hosts.some((h) => h.bays[0].module.input === 'read-cpu'));
-	const hasWiring = $derived(hosts.some((h) => h.bays.some((b) => b.patch >= 0)));
 	const rack = $derived.by(() => {
 		const parts = new Map<Tool, Part>();
 		let router = false;
@@ -68,14 +75,27 @@
 		if (router) parts.set('router', { id: 'router', name: 'Router' });
 		return [...parts.values()];
 	});
+	const tiles = ['Left', 'Right', 'Front'];
+	const decks = $derived(
+		hosts.map((host) => {
+			const movable = host.bays[0].patch >= 0;
+			const cells = movable ? deckTiles(host, pins) : host.bays;
+			const spots = cells.map((bay, i): Spot => {
+				const tool = bay ? toolAt(bay, pins[bay.index]) : 'empty';
+				const part = bay?.module.parts[pins[bay.index]] ?? 'Empty';
+				const name = tool === 'router' && isDispatch(bay?.module.input) ? 'Router · ' + part : part;
+				return { host, bay, tool, tile: i as Tile, name };
+			});
+			const side = spots.find((s) => s.tile !== 2 && s.tool !== 'empty');
+			const front = movable && spots[2].tool !== 'empty' ? spots[2] : undefined;
+			const chain = front && side ? side.name + ' → ' + front.name : '';
+			return { host, movable, spots, chain, full: spots.filter((s) => s.tool !== 'empty').length === 2 };
+		}),
+	);
 	const unit = $derived(floor.unit);
 	const px = (n: number) => n * unit + 'px';
-	// Keep adjoining targets distinct even on fractional-density handsets.
-	const body = $derived(Math.min(mount.body * unit, mount.output * unit - 38));
-	// Let the touch area extend outboard on a one-device-pixel floor.
-	const bayX = $derived(Math.max(23, mount.spacing * unit));
-	const jackX = $derived(Math.max(34, mount.spacing * unit));
-	const reply = $derived(mount.reply * unit);
+	const body = $derived(Math.min(mount.body * unit, -38));
+	const bayX = $derived(Math.max(30, mount.spacing * unit));
 	const [gx, gy, gw, gh] = ghosts[0];
 	const images: Record<Tool, number> = {
 		filter: 0,
@@ -88,30 +108,18 @@
 	};
 	let deck = $state<HTMLElement>();
 	let picked = $state.raw<Part>();
-	let target = $state.raw<Bay>();
-	let source = $state.raw<Bay>();
-	let wiring = $state(false);
+	let target = $state.raw<Spot>();
+	let hover = $state.raw<Spot>();
 	let notice = $state('');
-	let hint = $state('');
 	const token = 'application/x-moon-module';
-	const title = (b: Bay) => card.pads[b.pad].name + ' · ' + card.sockets[b.index].title;
-	const name = (b: Bay) =>
-		isDispatch(b.module.input) && pins[b.index] !== 3
-			? 'Router · ' + b.module.parts[pins[b.index]]
-			: b.module.parts[pins[b.index]];
-	const outlet = (b: Bay) => (b.unplug === 0 ? card.sockets[b.peer].title : 'module or reply');
-	const loose = (b: Bay) => leadMode(b, pins[b.patch]) === 'open';
-	const canWire = (b: Bay) =>
-		b.patch >= 0 || (isDispatch(b.module.input) && toolAt(b, pins[b.index]) !== 'empty');
-	function describeLead(b: Bay, origin: string) {
-		const pin = pins[b.patch];
-		if (b.unplug !== 0) return origin + ' → ' + card.sockets[b.patch].options[pin];
-		if (loose(b)) return origin + ' · ' + card.sockets[b.patch].options[pin];
-		return origin + (pin === b.link ? ' → ' : ' ← ') + outlet(b);
-	}
-	const lead = (b: Bay) => describeLead(b, title(b));
-	const movable = (b: Bay) =>
-		b.module.input === 'cpu' || b.module.input === 'stamp-cpu' || b.module.input === 'read-cpu';
+	const tileTitle = (spot: Spot) =>
+		card.pads[spot.host.pad].name +
+		' · ' +
+		(spot.bay ? card.sockets[spot.bay.index].title + ' · ' : '') +
+		tiles[spot.tile] +
+		' · ' +
+		spot.name;
+
 	function position(b: Bay, p: Part) {
 		if (isDispatch(b.module.input)) {
 			if (p.id === 'empty') return 3;
@@ -120,16 +128,25 @@
 		}
 		return b.module.parts.findIndex((_, value) => toolAt(b, value) === p.id);
 	}
-	function accepts(b: Bay) {
-		if (picked) return position(b, picked) >= 0;
-		if (wiring) return source ? source.peer === b.index : canWire(b);
-		return target?.module.input === b.module.input && movable(b) && target !== b;
+	function project(spot: Spot, part = picked) {
+		if (spot.host.bays[0].patch < 0) return;
+		const source = part?.id ?? target;
+		if (!source || (typeof source !== 'string' && source.host.bays[0].patch < 0)) return;
+		// Tap an empty seat first, then the machine to move there.
+		if (typeof source !== 'string' && source.tool === 'empty') {
+			if (spot.tool === 'empty') return;
+			return placeTool(pins, source.host, source.tile, spot);
+		}
+		return placeTool(pins, spot.host, spot.tile, source);
+	}
+	function accepts(spot: Spot) {
+		if (spot.host.bays[0].patch >= 0) return !!project(spot);
+		return !!(picked && spot.bay && position(spot.bay, picked) >= 0);
 	}
 	function reset() {
-		picked = target = source = undefined;
-		wiring = false;
+		picked = target = hover = undefined;
 		leadPreview = -1;
-		notice = hint = '';
+		notice = '';
 	}
 	$effect(() => {
 		void card;
@@ -137,84 +154,92 @@
 		void disabled;
 		reset();
 	});
-	function install(b: Bay, p: Part) {
-		const value = position(b, p);
+	// Preview a physical layout on the floor. Simulated work stays on
+	// the installed equipment until a valid drop commits the whole move.
+	const nextLayout = $derived(hover && project(hover));
+	$effect(() => {
+		if (disabled || (!target && !picked && !hover)) {
+			preview = undefined;
+			return;
+		}
+		const marks = new Map<number, MountMark[]>();
+		for (const { host, spots, movable } of decks) {
+			if (!movable) continue;
+			marks.set(
+				host.pad,
+				spots.map((spot) =>
+					spot === target ? 'selected' : spot === hover ? 'hover' : accepts(spot) ? 'available' : undefined,
+				),
+			);
+		}
+		preview = { marks, pins: nextLayout };
+	});
+	function install(spot: Spot, p: Part) {
+		if (spot.host.bays[0].patch >= 0) {
+			const next = project(spot, p);
+			if (next) {
+				reset();
+				rebuild(next);
+			} else if (spot.tool === p.id) reset();
+			else if (spot.tool === 'empty' && decks.some((d) => d.host === spot.host && d.full)) {
+				// Do not leave a replacement armed after a refused third CPU.
+				take(spot);
+				notice = '2 CPUs · Tap one to move';
+			} else {
+				reset();
+				notice = 'Choose a different module';
+			}
+			return;
+		}
+		if (!spot.bay) return;
+		const value = position(spot.bay, p);
 		if (value < 0) {
-			notice = 'Choose a lit bay';
+			notice = 'Choose a lit mount';
 			return;
 		}
 		reset();
-		place(b.index, value);
+		place(spot.bay.index, value);
 	}
 	function select(p: Part) {
-		if (source && p.id === 'empty') return install(source, p);
 		if (target) return install(target, p);
 		const repeat = picked?.id === p.id;
 		reset();
 		if (!repeat) picked = p;
 	}
-	function start(b: Bay) {
-		if (!canWire(b)) {
-			notice = 'Choose an output';
-			return;
-		}
-		const repeat = source?.index === b.index;
+	function take(spot: Spot) {
 		reset();
-		if (!repeat) {
-			source = b;
-			wiring = true;
-			leadPreview = b.index;
-		}
+		target = spot;
+		if (spot.bay && isDispatch(spot.bay.module.input) && spot.tool !== 'empty') leadPreview = spot.bay.index;
 	}
-	function patch(host: number, bay?: Bay) {
-		if (!source) return;
-		const index = source.patch;
-		const next = leadPin(source, pins[index], bay);
-		if (host !== source.pad || next === undefined) {
-			notice = 'Choose a lit socket';
-			return;
+	function choose(spot: Spot) {
+		if (picked) return install(spot, picked);
+		if (target === spot) return reset();
+		if (target) {
+			const next = project(spot);
+			if (next) {
+				reset();
+				rebuild(next);
+				return;
+			}
 		}
-		reset();
-		place(index, next);
+		take(spot);
 	}
-	function swap(a: Bay, b: Bay) {
-		const next = swapTools(pins, a, b);
-		reset();
-		if (next) rebuild(next);
-	}
-	function choose(b: Bay) {
-		if (picked) return install(b, picked);
-		if (wiring) {
-			if (!source || b.index === source.index) return start(b);
-			return patch(b.pad, b);
-		}
-		if (isDispatch(b.module.input) && canWire(b)) return start(b);
-		if (target && accepts(b)) return swap(target, b);
-		const repeat = target?.index === b.index;
-		reset();
-		if (!repeat) target = b;
-	}
-	function lift(e: DragEvent, p: Part | Bay, wire = false) {
-		reset();
-		if ('id' in p) picked = p;
-		else if (wire) start(p);
-		else target = p;
+	function lift(e: DragEvent, p: Part | Spot) {
+		if ('id' in p) {
+			reset();
+			picked = p;
+		} else take(p);
 		if (e.dataTransfer) {
 			e.dataTransfer.setData(token, 'fit');
 			e.dataTransfer.effectAllowed = 'copyMove';
-			if (!('id' in p)) {
-				const icon = deck?.querySelector<HTMLElement>(
-					wire ? '.wire' : '[data-module-part="' + name(p) + '"] i',
-				);
-				if (icon) e.dataTransfer.setDragImage(icon, icon.offsetWidth / 2, icon.offsetHeight / 2);
-			}
+			const id = 'id' in p ? p.id : p.tool;
+			const icon = deck?.querySelector<HTMLElement>('[data-tool="' + id + '"] i');
+			if (icon) e.dataTransfer.setDragImage(icon, icon.offsetWidth / 2, icon.offsetHeight / 2);
 		}
 	}
-	function drop(e: DragEvent, b?: Bay, pad?: number) {
+	function drop(e: DragEvent, spot: Spot) {
 		e.preventDefault();
-		if (e.dataTransfer?.getData(token) !== 'fit') return;
-		if (b) choose(b);
-		else if (pad !== undefined) patch(pad);
+		if (e.dataTransfer?.getData(token) === 'fit' && accepts(spot)) choose(spot);
 	}
 	function purpose(id: Tool) {
 		if (!readers) return '';
@@ -222,33 +247,40 @@
 	}
 	function describe() {
 		if (notice) return notice;
-		if (picked) return purpose(picked.id) || (picked.id === 'empty' ? 'Clear a bay' : 'Fit ' + picked.name);
-		if (source && readers) return 'Chain to fill gaps · or Reply';
-		if (source)
-			return (
-				card.sockets[source.index].title +
-				' → ' +
-				(isDispatch(source.module.input) ? 'A / B' : outlet(source))
+		if (leadPreview >= 0) return card.sockets[leadPreview].title + ' → A / B';
+		if (hover && nextLayout) {
+			const settings = nextLayout;
+			const cells = deckTiles(hover.host, settings);
+			const names = cells.map((b) =>
+				b && toolAt(b, settings[b.index]) !== 'empty' ? b.module.parts[settings[b.index]] : '',
 			);
-		if (wiring) return 'Choose a source';
-
-		if (target?.unplug === 0) return 'Swap bays · wire at jack';
+			const side = names[0] || names[1];
+			if (names[2] && side) return side + ' → ' + names[2];
+			if (names[0] && names[1]) return names[0] + ' + ' + names[1];
+			return names[2] || side || 'Clear mount';
+		}
+		if (picked) {
+			if (picked.id === 'empty') return 'Clear a mount';
+			if (decks.some((d) => d.movable) && picked.id !== 'router' && !readers)
+				return 'Front chains · sides split';
+			return purpose(picked.id) || 'Fit ' + picked.name;
+		}
+		if (target?.tool === 'empty')
+			return decks.some((d) => d.host === target?.host && d.movable && d.full)
+				? 'Move a module here'
+				: 'Choose a module';
 		if (target)
 			return (
-				purpose(toolAt(target, pins[target.index])) ||
-				name(target) + (target.patch >= 0 ? ' · Move or replace' : ' · Replace')
+				purpose(target.tool) ||
+				target.name + (target.host.bays[0].patch >= 0 ? ' · Move or swap' : ' · Replace')
 			);
-		if (readers && !hint) {
-			const bays = hosts[0].bays;
-			const start = bays.find((b) => pins[b.patch] === b.link && toolAt(b, pins[b.index]) !== 'empty');
-			if (start) {
-				const peer = bays[0] === start ? bays[1] : bays[0];
-				if (pins[peer.patch] === peer.link) return 'Loop · no Reply';
-				if (loose(peer) || toolAt(peer, pins[peer.index]) === 'empty') return 'Chain · no Reply';
-				return name(start) + ' → ' + name(peer) + ' · fill gaps';
-			}
-		}
-		return hint;
+		if (hover?.tool === 'empty' && hover.host.bays[0].patch >= 0)
+			return hover.tile === 2 ? 'Front · receives from side' : 'Side · feeds front';
+		if (hover) return purpose(hover.tool) || hover.name;
+		const chain = decks.find((d) => d.chain);
+		if (chain) return chain.chain;
+		if (decks.some((d) => d.movable)) return 'Front chains · sides split';
+		return '';
 	}
 </script>
 
@@ -266,70 +298,92 @@
 />
 
 <section class="deck" bind:this={deck} aria-label="Node.js modules">
-	{#each hosts as host}
+	{#each decks as layout}
+		{@const { host, movable, spots } = layout}
 		{@const { pad, gate } = host}
 		{@const p = floor.positions[pad]}
 		{@const state = activity?.hosts[pad]}
-		{@const returning = gate >= 0 ? activity?.sockets[gate]?.phase : state?.returning}
 		{#if p}
 			<div
 				class="host"
 				class:refused={state?.refused}
 				data-offline={state?.offline || undefined}
-				inert={disabled || (isDispatch(source?.module.input) && host.bays[0].module.input === 'cpu')}
+				inert={disabled || (leadPreview >= 0 && movable)}
 				style:left={px(p.x)}
 				style:top={px(p.y)}
 			>
-				{#each host.bays as b, side}
-					{@const i = b.index}
-					{@const current = activity?.sockets[i]}
-					{@const pos = (side ? bayX : -bayX) + 'px'}
-					{@const fits = accepts(b)}
-					{@const dispatch = isDispatch(b.module.input)}
-					{@const vacant = toolAt(b, pins[i]) === 'empty'}
+				{#each spots as spot}
+					{@const { bay: b, tile, tool } = spot}
+					{@const i = b?.index}
+					{@const current = i === undefined ? undefined : activity?.sockets[i]}
+					{@const fits = accepts(spot)}
+					{@const dispatch = isDispatch(b?.module.input)}
+					{@const vacant = tool === 'empty'}
 					{@const status = state?.offline
 						? 'Offline'
 						: current?.blocked
 							? 'Blocked'
 							: current?.phase
 								? 'Working'
-								: worker === i
+								: i !== undefined && worker === i
 									? 'Selected receipt'
 									: ''}
 					{@const label =
-						title(b) +
-						' · ' +
-						name(b) +
+						tileTitle(spot) +
 						(status ? ' · ' + status : '') +
-						(current?.queued ? ' · ' + current.queued + ' queued' : '')}
+						(current?.queued ? ' · ' + current.queued + ' queued' : '') +
+						(layout.chain && !vacant ? ' · ' + layout.chain : '')}
 					<button
 						class="bay"
-						style:left={pos}
-						style:top={body + 'px'}
+						style:left={(tile === 2 ? 0 : tile ? bayX : -bayX) + 'px'}
+						style:top={movable ? px(mounts[tile].y - (vacant ? 4 : 18)) : body + 'px'}
+						class:movable
+						class:tiny={movable && tile === 2 && unit < 0.5}
 						class:available={fits}
 						class:vacant
 						class:blocked={current?.blocked}
 						data-module-pad={pad}
 						data-module-slot={i}
+						data-tile={tile}
+						data-lead={b && movable ? pins[b.patch] : undefined}
+						data-connected={(b &&
+							movable &&
+							!vacant &&
+							(b.unplug === 1 ? pins[b.patch] !== b.unplug : pins[b.patch] === b.link)) ||
+							undefined}
 						data-working={(!vacant && current?.phase) || undefined}
 						data-queued={current?.queued || undefined}
-						data-selected={worker === i || undefined}
+						data-selected={(i !== undefined && worker === i) || undefined}
 						aria-label={label}
-						aria-pressed={target === b || source === b}
-						title={label + ' · ' + card.sockets[i].help}
-						draggable={canWire(b) && !vacant}
-						ondragstart={(e) => lift(e, b, wiring || dispatch)}
+						aria-pressed={target === spot}
+						title={label +
+							(movable
+								? tile === 2
+									? ' · Receives from the side'
+									: ' · Feeds the front'
+								: b
+									? ' · ' + card.sockets[b.index].help
+									: '')}
+						draggable={(movable || dispatch) && !vacant}
+						ondragstart={(e) => lift(e, spot)}
 						ondragend={reset}
 						ondragover={(e) => {
-							if (fits) e.preventDefault();
+							if (fits) {
+								e.preventDefault();
+								hover = spot;
+							}
 						}}
-						ondrop={(e) => drop(e, b)}
-						onmouseenter={() => (hint = b.patch >= 0 ? describeLead(b, name(b)) : name(b))}
-						onmouseleave={() => (hint = '')}
-						onclick={() => choose(b)}
+						ondragleave={() => {
+							if (hover === spot) hover = undefined;
+						}}
+						ondrop={(e) => drop(e, spot)}
+						onmouseenter={() => (hover = spot)}
+						onmouseleave={() => (hover = undefined)}
+						onfocus={() => (hover = spot)}
+						onblur={() => (hover = undefined)}
+						onclick={() => choose(spot)}
 					>
-						{#if vacant}<strong aria-hidden="true">+</strong>{/if}
-						{#if dispatch && b.module.outputs}
+						{#if dispatch && b?.module.outputs && i !== undefined}
 							<span class="inlet" class:sending={current?.destinations.length} aria-hidden="true">
 								{#if b.module.input === 'blueprint'}
 									<i
@@ -339,87 +393,31 @@
 										style:background-position={px(-gx) + ' ' + px(-gy)}
 									></i>
 								{:else}<i class="box"></i>{/if}
-								<span
-									>{#if pins[i] === 0 || pins[i] === 2}<b
+								<span>
+									{#if pins[i] === 0 || pins[i] === 2}<b
 											class:live={current?.destinations.includes(b.module.outputs[0])}>A</b
 										>{/if}{#if pins[i] === 2}+{/if}{#if pins[i] === 1 || pins[i] === 2}<b
 											class:live={current?.destinations.includes(b.module.outputs[1])}>B</b
-										>{/if}{#if pins[i] > 2}×{/if}</span
-								>
+										>{/if}{#if pins[i] > 2}×{/if}
+								</span>
 							</span>
 						{/if}
-						{#if source && fits}<span
-								>{pins[source.patch] === source.link
-									? 'Unplug'
-									: source.unplug === 0 && pins[source.patch]
-										? 'Reverse'
-										: name(b)}</span
-							>{/if}
 					</button>
 				{/each}
-				{#each host.bays as b, side}
-					{#if b.patch >= 0}
-						<button
-							class="jack"
-							class:loose={loose(b)}
-							class:available={wiring && !source}
-							class:blocked={activity?.sockets[b.index].blocked}
-							style:left={(side ? jackX : -jackX) + 'px'}
-							style:top={px(mount.output)}
-							data-output={b.index}
-							data-lead={pins[b.patch]}
-							data-connected={(b.unplug === 1
-								? pins[b.patch] !== b.unplug && toolAt(b, pins[b.index]) !== 'empty'
-								: pins[b.patch] === b.link) || undefined}
-							aria-label={lead(b)}
-							aria-pressed={source === b}
-							title={lead(b) + ' · Wire to ' + outlet(b)}
-							draggable="true"
-							ondragstart={(e) => lift(e, b, true)}
-							ondragend={reset}
-							onmouseenter={() => (hint = lead(b))}
-							onmouseleave={() => (hint = '')}
-							ondragover={(e) => {
-								if (source && source !== b && source.pad === b.pad) e.preventDefault();
-							}}
-							ondrop={(e) => drop(e, b)}
-							onclick={() => {
-								if (source && source !== b && source.pad === b.pad) patch(b.pad, b);
-								else start(b);
-							}}
-						>
-							{#if loose(b) && (b.unplug !== 0 || toolAt(b, pins[b.index]) === 'filter')}<span>×</span>{/if}
-						</button>
-					{/if}
-				{/each}
-				{#if gate >= 0 || host.bays[0].module.input === 'cpu' || host.bays[0].module.input === 'read-cpu'}
+				{#if gate >= 0}
 					<button
 						class="reply"
-						style:top={reply + 'px'}
-						data-module-slot={gate >= 0 ? gate : undefined}
-						data-working={returning || undefined}
+						style:top={px(mount.reply)}
+						data-module-slot={gate}
+						data-working={activity?.sockets[gate]?.phase || undefined}
 						data-reply={pad}
-						class:available={source?.pad === pad}
-						aria-label={card.pads[pad].name +
-							' · Reply' +
-							(gate >= 0 ? ' · ' + card.sockets[gate].options[pins[gate]] : '')}
-						title={gate >= 0 ? 'Toggle reply' : 'Reply to the crew'}
-						ondragover={(e) => {
-							if (source?.pad === pad) e.preventDefault();
-						}}
-						ondrop={(e) => drop(e, undefined, pad)}
+						aria-label={card.pads[pad].name + ' · Reply · ' + card.sockets[gate].options[pins[gate]]}
+						title="Toggle reply"
 						onclick={() => {
-							if (source) patch(pad);
-							else if (gate >= 0) {
-								reset();
-								place(gate, 1 - pins[gate]);
-							} else {
-								reset();
-								wiring = true;
-							}
+							reset();
+							place(gate, 1 - pins[gate]);
 						}}
 					>
-						{#if source?.pad === pad}<span>{pins[source.patch] === 0 ? 'Unplug' : 'Reply'}</span>{/if}
 					</button>
 				{:else if host.bays[0].module.input === 'stamp-cpu'}
 					{@const filter = host.bays.find((b) => toolAt(b, pins[b.index]) === 'filter')}
@@ -459,10 +457,12 @@
 					class="part"
 					draggable="true"
 					data-module-part={part.name}
-					class:available={target && position(target, part) >= 0}
+					data-tool={part.id}
+					class:available={target &&
+						(target.host.bays[0].patch >= 0
+							? !!project(target, part)
+							: target.bay && position(target.bay, part) >= 0)}
 					title={(purpose(part.id) || part.name) + ' · ' + (i + 1)}
-					onmouseenter={() => (hint = purpose(part.id))}
-					onmouseleave={() => (hint = '')}
 					aria-keyshortcuts={String(i + 1)}
 					aria-pressed={picked?.id === part.id}
 					onclick={() => select(part)}
@@ -475,25 +475,6 @@
 					<span>{part.name}</span>
 				</button>
 			{/each}
-			{#if hasWiring}
-				<button
-					class="part wire"
-					aria-label="Wire modules"
-					title={readers
-						? 'Chain to fill remaining spaces, or wire both to Reply'
-						: 'Connect an output to the next module or reply'}
-					aria-pressed={wiring}
-					onclick={() => {
-						const on = !wiring;
-						const bay = target;
-						reset();
-						if (on && bay && canWire(bay)) start(bay);
-						else wiring = on;
-					}}
-				>
-					<PixelIcon name="Cable" size={22} /><span>Wire</span>
-				</button>
-			{/if}
 		</div>
 	</div>
 </section>
@@ -527,8 +508,22 @@
 	}
 	.bay {
 		width: max(44px, calc(74 * var(--art-unit)));
-		height: max(38px, calc(54 * var(--art-unit)));
+		height: max(40px, calc(46 * var(--art-unit)));
 		cursor: grab;
+	}
+	.bay.movable {
+		/* The upper half follows the tool. The lower half follows its
+		   mounting diamond, so each steel cross stays reachable. */
+		width: max(44px, calc(78 * var(--art-unit)));
+		height: max(44px, calc(78 * var(--art-unit)));
+		clip-path: polygon(50% 0, 100% 28%, 100% 72%, 50% 100%, 0 72%, 0 28%);
+	}
+	.bay.movable.vacant {
+		height: max(42px, calc(48 * var(--art-unit)));
+		clip-path: polygon(50% 0, 100% 43%, 100% 57%, 50% 100%, 0 57%, 0 43%);
+	}
+	.bay.movable.tiny {
+		width: calc(82 * var(--art-unit));
 	}
 	.bay.vacant {
 		cursor: pointer;
@@ -536,22 +531,10 @@
 	.bay[draggable='false'] {
 		cursor: pointer;
 	}
-	.vacant strong {
-		background: var(--lunar-inset);
-		border: 1px dashed var(--lunar-rim);
-		color: var(--lunar-mint);
-		font-size: 16px;
-		padding: 2px 6px;
-	}
-	.jack,
 	.reply {
 		width: clamp(32px, calc(40 * var(--art-unit)), 50px);
 		height: clamp(32px, calc(34 * var(--art-unit)), 48px);
-		cursor: crosshair;
-	}
-	.jack.loose span {
-		color: var(--lunar-coral);
-		background: var(--lunar-night);
+		cursor: pointer;
 	}
 	.blocked,
 	.refused .bay {
@@ -566,22 +549,6 @@
 		bottom: 0;
 		border-left: 3px solid var(--lunar-light);
 		border-bottom: 3px solid var(--lunar-light);
-	}
-	.bay.available > span:not(.inlet),
-	.reply.available span {
-		position: absolute;
-		top: -1px;
-		left: 50%;
-		transform: translate(-50%, -100%);
-		padding: 2px 5px;
-		color: var(--lunar-mint);
-		background: var(--lunar-night);
-		font-size: 11px;
-	}
-	.reply.available span {
-		top: 100%;
-		transform: translateX(-50%);
-		z-index: 1;
 	}
 	.filter {
 		position: absolute;
@@ -693,12 +660,6 @@
 	.part strong {
 		font-size: 22px;
 		font-weight: 400;
-	}
-	.part.wire {
-		cursor: crosshair;
-	}
-	.part.wire :global(svg),
-	.part strong {
 		margin-bottom: 6px;
 	}
 	.chip {
@@ -707,15 +668,15 @@
 		background-image: url(/machines/pallet-platform-stock.png);
 		background-size: calc(240 * var(--art-unit)) auto;
 	}
-	button.available {
+	button.available:not(.movable) {
 		outline: 2px dashed var(--lunar-mint);
 		background-color: #79e6b21a;
 	}
-	button:hover,
-	button:focus-visible {
+	button:not(.movable):hover,
+	button:not(.movable):focus-visible {
 		outline: 2px solid var(--lunar-cyan);
 	}
-	button[aria-pressed='true'] {
+	button:not(.movable)[aria-pressed='true'] {
 		outline: 2px solid var(--lunar-light);
 		background-color: #82daf121;
 	}
@@ -727,7 +688,6 @@
 			flex-direction: row;
 			justify-content: center;
 		}
-		.readers .part.wire :global(svg),
 		.readers .part strong {
 			margin: 0;
 		}

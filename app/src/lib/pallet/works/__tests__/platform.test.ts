@@ -1,17 +1,9 @@
 import { expect, it } from 'vitest';
 import { geometry } from '../floor';
 import { loom } from '../loom';
-import { leadPath } from '../platform-floor';
-import {
-	platformMount,
-	platformsFor,
-	routePin,
-	toolAt,
-	leadMode,
-	leadPin,
-	swapTools,
-	readFilter,
-} from '../platform';
+import { replyPath, slidePoint } from '../platform-floor';
+import { platformMount, platformsFor, routePin, toolAt, leadMode, readFilter } from '../platform';
+import { placeTool } from '../placement';
 import { matchAndAssemble } from '../kit-platform';
 import { gradKits, juniorKits } from '../catalog';
 
@@ -38,18 +30,22 @@ it('uses the same mount geometry for cloned pallets and two-stage queries', () =
 	]);
 });
 
-it('keeps leads on the same projected axes as the floor in either direction', () => {
-	for (const side of [-1, 1])
-		for (const chain of [true, false]) {
-			const lead = leadPath(0, 0, side, chain);
-			expect(lead[0]).toEqual({ x: side * platformMount.spacing, y: platformMount.output });
-			expect(lead.at(-1)).toEqual(chain ? { x: -side * 24, y: -17 } : { x: side * 12, y: 18 });
-			for (let j = 1; j < lead.length; j++) {
-				const p = lead[j],
-					q = lead[j - 1];
-				expect(12 * Math.abs(p.y - q.y)).toBe(7 * Math.abs(p.x - q.x));
-			}
+it('keeps side-to-front handoffs aligned to the projected mounting grid', () => {
+	for (const side of [-1, 1]) {
+		const lead = replyPath(0, 0, side);
+		expect(lead[0]).toEqual({ x: side * platformMount.spacing, y: platformMount.output });
+		expect(lead[1]).toEqual({ x: side * 12, y: 18 });
+		const a = slidePoint(0, 0, side, 0);
+		const b = slidePoint(0, 0, side, 1);
+		expect(a.x).toBe(side * platformMount.spacing);
+		expect(b.x).toBe(side * 12);
+		expect(12 * Math.abs(a.y - b.y)).toBe(7 * Math.abs(a.x - b.x));
+		for (let i = 0; i <= 36; i++) {
+			const p = slidePoint(0, 0, side, i / 36);
+			expect(p.x).toEqual(side * (48 - i));
+			expect(Math.abs(p.y - (a.y + (7 * i) / 12))).toBeLessThanOrEqual(0.50001);
 		}
+	}
 });
 
 it('fits both full platforms and their controls after resizing on fractional grids', () => {
@@ -85,27 +81,20 @@ it('disconnects individual dispatch fibers without removing the mounted Router',
 	expect([0, 1, 2, 3, 4].map((pin) => routePin(pin, 1))).toEqual([2, 4, 0, 3, 1]);
 });
 
-it('moves typed modules between opposite pin orders and leaves the lead anchored', () => {
+it('uses typed tools in both directions when swapping positions on the same slide', () => {
 	const mounted = gradKits.find((s) => s.card.sockets.some((p) => p.patch?.reversible))!;
 	const [deck] = platformsFor(mounted.card);
 	const [left, right] = deck.bays;
 	expect(left.patch).toBe(right.patch);
 	expect(deck.secondary).toBe(0);
 	const built = [1, 9, 9, 1, 1, 1];
-	const moved = swapTools(built, left, right)!;
+	const moved = placeTool(built, deck, 2, { host: deck, tile: 0 })!;
 	expect(moved).toEqual([1, 9, 9, 2, 2, 1]);
 	expect([toolAt(left, moved[left.index]), toolAt(right, moved[right.index])]).toEqual(['router', 'filter']);
 	expect(leadMode(left, moved[left.patch])).toBe('peer');
 	expect(leadMode(right, moved[right.patch])).toBe('inbound');
-	expect(leadPin(right, 1, left)).toBe(2);
-	expect(leadPin(right, 2, left)).toBe(0);
-	expect(leadPin(left, 1, right)).toBe(0);
-	expect(leadPin(left, 2, right)).toBe(1);
-	expect(leadPin(right, 2)).toBeUndefined();
-	expect(leadPin(right, 2, right)).toBeUndefined();
-	expect(swapTools(moved, right, left)).toEqual(built);
-	expect(swapTools(mounted.card.start, left, right)).toEqual([0, 0, 0, 0, 2, 0]);
-	expect(swapTools([1, 9, 9, 1, 2, 1], left, right)).toBeUndefined();
+	expect(placeTool(moved, deck, 0, { host: deck, tile: 2 })).toEqual(built);
+	expect(placeTool(mounted.card.start, deck, 1, { host: deck, tile: 0 })).toEqual([0, 0, 0, 0, 2, 0]);
 });
 
 it('leaves both the stamp rack and the second fiber jack inside the phone floor', () => {
@@ -121,7 +110,7 @@ it('leaves both the stamp rack and the second fiber jack inside the phone floor'
 		}
 });
 
-it('moves a read source without moving the cable or losing workshop choices', () => {
+it('retains an old disconnected reader until a physical placement rebuilds the pair', () => {
 	const { card } = juniorKits.find((s) =>
 		s.card.sockets.some((socket) => socket.module?.input === 'read-cpu'),
 	)!;
@@ -131,20 +120,16 @@ it('moves a read source without moving the cable or losing workshop choices', ()
 	expect(readFilter(host, initial)).toBe('ready');
 	for (const socket of [a, b]) {
 		expect(leadMode(socket, 0)).toBe('reply');
-		expect(leadPin(socket, 0)).toBe(1);
 		expect(leadMode(socket, 1)).toBe('open');
-		expect(leadPin(socket, 1)).toBe(0);
-		expect(leadPin(socket, 0, socket === a ? b : a)).toBe(2);
 		expect(leadMode(socket, 2)).toBe('peer');
-		expect(leadPin(socket, 2, socket === a ? b : a)).toBe(1);
 	}
 	initial[b.patch] = 1;
 	expect(readFilter(host, initial)).toBe('unwired');
-	const moved = swapTools(initial, b, a)!;
+	const moved = placeTool(initial, host, 0, { host, tile: 1 })!;
 	expect([toolAt(a, moved[a.index]), toolAt(b, moved[b.index])]).toEqual(['filter', 'clone']);
-	expect(moved[b.patch]).toBe(1);
+	expect(moved[b.patch]).toBe(0);
 	expect(readFilter(host, moved)).toBe('ready');
-	expect(swapTools(moved, b, a)).toEqual(initial);
+	expect(placeTool(moved, host, 1, { host, tile: 0 })).toEqual(card.start);
 	moved[a.index] = 0;
 	expect(readFilter(host, moved)).toBe('missing');
 });

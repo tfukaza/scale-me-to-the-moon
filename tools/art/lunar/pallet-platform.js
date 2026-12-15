@@ -24,7 +24,7 @@ const elevation = Math.cos(Math.asin(7 / 12));
 
 // The chamfered sill is below the mounting plane. The side panels project
 // along the same 24×14 tile axes as the deck and the external fiber.
-function foundation(m) {
+function foundation(m, frontWell) {
 	for (const [width, h, tint, depth] of [
 		[175, -13, ink, 3],
 		[180, -11, slate, 1.5],
@@ -115,18 +115,8 @@ function foundation(m) {
 			2.1,
 			steel,
 		);
-		// Unoccupied docks have contacts under a recessed, stamped hatch.
-		m.block(port, -port, 0.85, 56, 56, 1.5, ink);
-		m.block(port, -port, 2.35, 52, 52, 0.7, steel);
-		m.block(port, -port, 3.05, 49, 49, 0.6, ink);
-		m.block(port, -port, 3.65, 45, 45, 0.55, iron);
-		for (const k of [-1, 1]) {
-			m.block(port + k * 19, -port, 4.2, 4, 31, 0.6, ink);
-			for (let j = -3; j <= 3; j++) m.block(port + k * 19, -port + j * 4, 4.8, 3, 2, 0.6, nickel);
-			m.block(port, -port + k * 23, 3.65, 17, 2.5, 1, green);
-		}
-		for (const width of [5, 20])
-			m.block(port, -port, 4.25, width, width === 5 ? 28 : 7, 0.8, nickel).rotation.y = Math.PI / 4;
+		well(m, port, -port);
+		if (frontWell) continue;
 		// Two-stage steel jack. Its lip meets the centerline of the patch lead.
 		const d = ((22 + 6 * elevation) * Math.SQRT1_2 * 12) / 7;
 		m.post(port + d, -port + d, 1, 10, 2.2, ink);
@@ -134,11 +124,29 @@ function foundation(m) {
 		m.post(port + d, -port + d, 6, 7, 0.9, nickel);
 		m.post(port + d, -port + d, 6.9, 5, 0.45, ink);
 	}
+	// Two full tiles along +X from the left well and +Z from the right.
+	// The diagonal contacts now meet directly, without patch jacks.
+	if (frontWell) well(m, pitch, pitch);
 	m.post(-42, -42, 24.5, 4.5, 1, nickel);
 	for (let i = 0; i < 8; i++) {
 		const a = (tau * i) / 8;
 		m.block(-42 + 7 * Math.sin(a), -42 + 7 * Math.cos(a), 24.5, 3.5, 5, 1, steel).rotation.y = a + 0.4;
 	}
+}
+
+// Unoccupied docks have contacts under a recessed, stamped hatch.
+function well(m, x, z) {
+	m.block(x, z, 0.85, 56, 56, 1.5, ink);
+	m.block(x, z, 2.35, 52, 52, 0.7, steel);
+	m.block(x, z, 3.05, 49, 49, 0.6, ink);
+	m.block(x, z, 3.65, 45, 45, 0.55, iron);
+	for (const k of [-1, 1]) {
+		m.block(x + k * 19, z, 4.2, 4, 31, 0.6, ink);
+		for (let j = -3; j <= 3; j++) m.block(x + k * 19, z + j * 4, 4.8, 3, 2, 0.6, nickel);
+		m.block(x, z + k * 23, 3.65, 17, 2.5, 1, green);
+	}
+	for (const width of [5, 20])
+		m.block(x, z, 4.25, width, width === 5 ? 28 : 7, 0.8, nickel).rotation.y = Math.PI / 4;
 }
 
 // Shared insert, guide rails, active lamp. The plate drops over the contacts.
@@ -189,6 +197,34 @@ function reply(m, phase) {
 		m.block(0, 0, 9, 12, 1.5, h, chalk);
 		for (let i = 0; i < h - 3; i += 3) m.block(-1, 1, 9 + h - i - 2, 8, 0.5, 1, sage);
 		m.box(8, 3, 10, 3, 3, 2, lamp(0x8becbd));
+	}
+}
+
+// Compact ticket printer bolted through the break in the nose rail. The paper
+// feeds between two rollers. A cutoff latch caps the slot on a failed return.
+function printer(m, phase) {
+	for (const [y, r, h, c] of [
+		[0, 11.5, 2.5, ink],
+		[2.5, 10.5, 1.5, steel],
+		[4, 10.5, 3, pine],
+		[7, 10.8, 1, nickel],
+		[8, 9, 0.8, iron],
+	])
+		m.post(0, 0, y, r, h, c);
+	m.block(0, 0, 8.8, 14, 8, 0.8, ink);
+	for (const side of [-1, 1]) {
+		m.shaft(0, side * 2.9, 10, 1.3, 12.5, steel, true);
+		m.post(side * 8, 0, 8.7, 1.45, 1.2, nickel);
+	}
+	if (phase === -1) {
+		m.block(0, 0, 10.5, 15, 9, 3.5, carmine);
+		m.block(0, 0, 14, 10, 2, 0.8, chalk);
+	} else if (phase) {
+		const height = [0, 4, 8, 11, 9, 6][phase];
+		m.block(0, 0, 9.6, 10, 1.25, height, chalk);
+		for (let n = 2; n < height - 1; n += 3)
+			m.block(-0.5, 0.72, 9.6 + height - n, n === 2 ? 7 : 5, 0.4, 1.1, pine);
+		m.drum(8, 0, 9.9, 1.35, 0.9, lamp(0x8bf7d8));
 	}
 }
 
@@ -473,6 +509,35 @@ function router(m, phase, route) {
 	m.drum(14, 14, 31, 5, 1.5, phase > 0 && phase <= 2 ? lamp(0xadfaff) : finish(steel));
 }
 
+// Sliding contact between two adjacent tool shoes. The contact line runs
+// 36 native pixels across and 21 down, along +X or +Z on the deck. Both
+// halves are fixed and share a dark recess for the direction indicator.
+function slide(m, right) {
+	const rail = (u, v, y, length, width, h, color) =>
+		right ? m.block(v, u, y, width, length, h, color) : m.block(u, v, y, length, width, h, color);
+	const cap = (u, v, y, r, h, c) => (right ? m.post(v, u, y, r, h, c) : m.post(u, v, y, r, h, c));
+	const span = 36 * Math.SQRT2;
+	// Recessed bed, exposed sill and a pair of unbroken steel guide rails.
+	rail(0, 0, -4.5, span, 13, 2.8, ink);
+	rail(0, 0, -4.5, span - 5, 17, 2.8, iron);
+	rail(0, 0, -2.1, span - 2, 15, 2, slate);
+	rail(0, 0, -0.1, span - 3, 12, 0.3, ink);
+	for (const side of [-1, 1]) {
+		rail(0, side * 7, -1.1, span - 6, 2, 2, steel);
+		rail(0, side * 6.7, 0.9, span - 7, 1, 0.5, nickel);
+		// Each shoe ends in a raised, clamped ferrule. The two small
+		// contact strips face inwards, leaving the channel unbroken.
+		const edge = side * span * 0.5;
+		rail(edge - side, 0, -2.8, 8, 10, 3.8, iron);
+		rail(edge - side, 0, 1, 6, 9, 0.8, steel);
+		rail(edge - side, 0, 1.8, 4, 8, 0.6, pine);
+		rail(edge - side * 4, 0, -2, 2, 15, 4.4, nickel);
+		rail(edge - side * 7, 0, 0.2, 5, 10, 1.2, sage);
+		rail(edge - side * 10, 0, 0.2, 2, 10, 1.5, steel);
+		for (const face of [-1, 1]) cap(edge - side, face * 3, 2.4, 1, 0.55, nickel);
+	}
+}
+
 // Each bay has one inward-facing lead socket. The two views share geometry,
 // but the light and shadow differ on the X and Z faces.
 function inlet(m, side) {
@@ -501,8 +566,11 @@ const builders = {
 	router,
 	lock,
 	inlet,
-	base: foundation,
+	slide,
+	base: (m) => foundation(m, false),
+	three: (m) => foundation(m, true),
 	return: reply,
+	printer,
 	assemble,
 	clone,
 	echo,

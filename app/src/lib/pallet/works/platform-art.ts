@@ -6,7 +6,7 @@ const routes = { a: 0, b: 1, both: 2 };
 export type PlatformRoute = keyof typeof routes | 'unwired';
 export type PlatformModule = keyof typeof rows | 'empty';
 
-function tool(
+export function paintTool(
 	c: CanvasRenderingContext2D,
 	img: HTMLImageElement,
 	x: number,
@@ -42,8 +42,8 @@ export function paintPlatform(
 	rightRoute: PlatformRoute = 'both',
 ) {
 	c.drawImage(img, 0, offline ? 640 : 0, 256, 160, x - 128, y - 101, 256, 160);
-	tool(c, img, x - 48, y - 25, left, leftPhase, offline, leftRoute);
-	tool(c, img, x + 48, y - 25, right, rightPhase, offline, rightRoute);
+	paintTool(c, img, x - 48, y - 25, left, leftPhase, offline, leftRoute);
+	paintTool(c, img, x + 48, y - 25, right, rightPhase, offline, rightRoute);
 	if (offline) c.drawImage(img, 304, 96, 48, 48, x - 24, y - 103, 48, 48);
 	// The inner receiver lies 24 pixels inboard of each bay center.
 	c.drawImage(img, 256, 96, 20, 20, x - 34, y - 27, 20, 20);

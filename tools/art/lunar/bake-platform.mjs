@@ -1,7 +1,7 @@
-// Regenerate the two-bay Node.js foundry sheet with node bake-platform.mjs.
+// Regenerate the Node.js foundry sheet with node bake-platform.mjs.
 // --verify checks registration, clipping, motion and the checked-in pixels.
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
 import { artStudio, enamel, nearest } from './studio.mjs';
@@ -11,7 +11,7 @@ process.chdir(import.meta.dirname);
 const path = '../../../app/static/machines/pallet-platform.png';
 const stockPath = '../../../app/static/machines/pallet-platform-stock.png';
 const stock = new PNG({ width: 240, height: 44 });
-const atlas = new PNG({ width: 480, height: 1088 });
+const atlas = new PNG({ width: 480, height: 1408 });
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 try {
 	const page = await artStudio(browser);
@@ -26,6 +26,33 @@ try {
 		return frame.data;
 	}
 	await bake('base', 0, 0, 0, 256, 160, 128, 76);
+	// The added deck shares its mounting plane with both original sockets.
+	// It needs a shorter printer below the front tool, including during service.
+	const deck = await bake('three', 0, 0, 1088, 256, 160, 128, 76);
+	// The bright hatch cross sits four pixels above its mounting plane.
+	for (const [x, y] of [[80, 76], [176, 76], [128, 104]]) {
+		for (const dx of [-8, 0, 8])
+			assert.ok(deck[4 * (x + dx + (y - 4) * 256)] > 125, 'Misaligned platform socket at ' + x);
+	}
+	dim(0, 1088, 256, 160, 0, 1248);
+	const printer = [];
+	for (let i = 0; i < 7; i++) {
+		const x = 256 + (i % 4) * 48;
+		const y = 1088 + Math.floor(i / 4) * 48;
+		const pixels = await bake('printer', i - 1, x, y, 48, 48, 24, 32);
+		// The printer begins at +8. The front shoe extends through +19.
+		assert.ok(!pixels.subarray(0, 4 * 48 * 12).some(Boolean), 'Printer touches front module');
+		assert.ok(!printer.some((f) => pixels.equals(f)), 'Missing printer pose ' + (i - 1));
+		printer.push(pixels);
+	}
+	dim(304, 1088, 48, 48, 400, 1136);
+	// The middle of the two contacts lies at y=+1.5. Render the half
+	// pixel in the supersampled camera so each endpoint lands on the grid.
+	for (let side = 0; side < 2; side++) {
+		const x = 256 + side * 64;
+		await bake('slide', side, x, 1184, 64, 48, 32, 23.5);
+		dim(x, 1184, 64, 48, x, 1232);
+	}
 	await bake('lock', 0, 304, 96, 48, 48, 24, 24);
 	dim(0, 0, 256, 160, 0, 640);
 	for (let i = 0; i < 2; ++i) await bake('inlet', i, 256 + i * 20, 96, 20, 20, 10, 10);
@@ -79,7 +106,10 @@ for (const [file, sheet] of [
 		assert.equal(actual.width, sheet.width);
 		assert.equal(actual.height, sheet.height);
 		assert.ok(sheet.data.equals(actual.data));
-	} else writeFileSync(file, PNG.sync.write(sheet, { deflateStrategy: 0 }));
+	} else {
+		const bytes = PNG.sync.write(sheet, { deflateStrategy: 0 });
+		if (!existsSync(file) || !bytes.equals(readFileSync(file))) writeFileSync(file, bytes);
+	}
 }
 
 // Opaque maintenance masks keep the floor from showing through stacked

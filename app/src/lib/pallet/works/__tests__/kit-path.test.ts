@@ -149,7 +149,7 @@ it('only a complete Filter to Router path can split ownership, independently on 
 		[0, 'B disconnected'],
 		[3, 'No Filter'],
 		[4, 'No Router'],
-		[5, 'Filter disconnected'],
+		[5, 'Filter isolated'],
 	] as const) {
 		const pins = [1, 10, 10, 1, 1, 1];
 		pins[pin] = 0;
@@ -189,9 +189,9 @@ it('serves the same owners at the same time with either Filter position and a ma
 
 it('swapping modules without moving the lead leaves the original owner handling every call', () => {
 	for (const [left, right, lead, reason] of [
-		[1, 1, 2, 'Reverse lead'],
-		[2, 2, 1, 'Reverse lead'],
-		[2, 2, 0, 'Filter disconnected'],
+		[1, 1, 2, 'Router first'],
+		[2, 2, 1, 'Router first'],
+		[2, 2, 0, 'Filter isolated'],
 		[1, 2, 1, 'Two Filters'],
 		[2, 1, 2, 'Two Routers'],
 		[0, 2, 2, 'No Router'],

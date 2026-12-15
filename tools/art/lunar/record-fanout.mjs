@@ -1,4 +1,4 @@
-// Build both readers on the live floor. Compare a broken reply, a slow
+// Build both readers on the live floor. Compare a missing reader, a slow
 // scan and the indexed read, playing through the first delivery at 1×.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -70,10 +70,6 @@ try {
 		await key.click();
 		await show(12);
 	}
-	async function toggleReply() {
-		await change('[data-output="1"]');
-		await change('[data-reply="1"]');
-	}
 	async function review(passed, evidence) {
 		await page.getByRole('button', { name: 'Finish', exact: true }).click();
 		assert.equal(await page.locator('.result.passed').count(), Number(passed));
@@ -84,18 +80,14 @@ try {
 		await show(fps * 3);
 		await page.evaluate(() => window.scrollTo(0, 0));
 	}
-	const hybrid = [
-		'[data-route="0-1"]',
-		'[data-route="2-1"]',
-		'[data-module-part="Clone"]',
-		'[data-module-slot="1"]',
-	];
+	const tile = (position) => `[data-module-pad="1"][data-tile="${position}"]`;
+	const split = ['[data-route="0-1"]', '[data-route="2-1"]'];
+	const addClone = ['[data-module-part="Clone"]', tile(0)];
 	async function showReaders() {
 		await show(fps);
-		for (const control of hybrid) await change(control);
-		await toggleReply();
-		await review(false, /Missing #10 .* Clone disconnected/);
-		await toggleReply();
+		for (const control of split) await change(control);
+		await review(false, /Missing #10 .* No Clone/);
+		for (const control of addClone) await change(control);
 		await review(false, /96 DB lookups · 7168 box rows examined/);
 		await change('[data-switch="5"]');
 		await page.getByRole('button', { name: '▶ Run', exact: true }).click();
@@ -109,9 +101,9 @@ try {
 	async function showChain() {
 		const hit = (name) => page.getByRole('button', { name, exact: true }).click();
 		const tray = () => page.locator('.brief canvas').first().getAttribute('aria-label');
-		const wire = async (from, to) => {
-			await change(`[data-output="${from}"]`);
-			await change(`[data-module-slot="${to}"]`);
+		const toFront = async (from) => {
+			await change(tile(from));
+			await change(tile(2));
 		};
 		const finish = async (passed) => {
 			await hit('Finish');
@@ -119,16 +111,16 @@ try {
 			if (passed) assert.match(await tray(), /#12 box · #11 direct/);
 			else assert.match(await page.locator('.brief').innerText(), /Missing #11/);
 		};
-		// Establish the successful parallel build, then change only the lead.
-		for (const control of hybrid) await page.locator(control).click();
+		// Establish the successful parallel build, then try each reader in front.
+		for (const control of [...split, ...addClone]) await page.locator(control).click();
 		await page.locator('[data-switch="5"]').click();
 		await finish(true);
 		await show(1.5 * fps);
-		await wire(1, 6);
+		await toFront(1);
 		await finish(false);
 		await show(2 * fps);
 		await change('[aria-label="Undo"]');
-		await wire(6, 1);
+		await toFront(0);
 		await hit('▶ Run');
 		// Skip the initial publication. Record the actual 1× run continuously
 		// from the first read through the next workshop's new launch.

@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { replaceState } from '$app/navigation';
 	import PixelIcon from '$lib/factory/PixelIcon.svelte';
+	import type { PlacementPreview } from './platform-floor';
 	import ModuleDeck from './ModuleDeck.svelte';
 	import { isDispatch, routePin, platformsFor, platformMount, readFilter } from './platform';
 	import FloorControls from './FloorControls.svelte';
@@ -128,6 +129,7 @@
 	let source = $state(-1);
 	let linkSlot = $state(-1);
 	let leadPreview = $state(-1);
+	let preview = $state.raw<PlacementPreview>();
 	let details = $state(false);
 	let info = $state(false);
 	const modules = $derived(!!campaign && card.sockets.some((s) => !!s.module));
@@ -659,7 +661,7 @@
 			view = caseView;
 		const draw = printFloor(canvas, floor.b, floor.positions, a, p);
 		render = (now, still) => {
-			draw(now, still, leadPreview);
+			draw(now, still, preview);
 			if (view) examine(view, a, p, now, still, saved, sheet, inside, showingResult);
 		};
 	});
@@ -1418,6 +1420,7 @@
 						{hosts}
 						{floor}
 						bind:leadPreview
+						bind:preview
 						pins={play.pins}
 						{place}
 						{rebuild}

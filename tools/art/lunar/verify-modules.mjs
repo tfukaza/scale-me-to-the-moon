@@ -11,6 +11,7 @@ const page = await browser.newPage({
 	hasTouch: phone,
 	reducedMotion: 'reduce',
 });
+await page.routeWebSocket('**/*', () => {});
 page.setDefaultTimeout(6500);
 const errors = [];
 page.on('pageerror', (error) => errors.push(error.stack));
@@ -21,6 +22,7 @@ const tap = (target) => (phone ? target.tap() : target.click());
 const hit = (name) => tap(page.getByRole('button', { name, exact: true }));
 const replay = page.getByRole('slider', { name: 'Replay', exact: true });
 const bay = (slot) => page.locator(`[data-module-slot="${slot}"]`);
+const tile = (pad, position) => page.locator(`[data-module-pad="${pad}"][data-tile="${position}"]`);
 const machine = (pad) => page.locator(`[data-pad="${pad}"]`);
 const preview = () => page.locator('.inspect').innerText();
 const blueprint = 0;
@@ -30,7 +32,7 @@ const hostB = 3;
 const slots = (state) =>
 	page
 		.locator('[data-module-slot]' + state)
-		.evaluateAll((bays) => bays.map((b) => Number(b.dataset.moduleSlot)));
+		.evaluateAll((bays) => bays.map((b) => Number(b.dataset.moduleSlot)).sort((a, b) => a - b));
 
 async function pair(from, to) {
 	await tap(from);
@@ -192,14 +194,37 @@ try {
 	await hit('Next lab →');
 	assert.equal(await page.locator('h1').innerText(), 'Match and assemble');
 	await hit('Starter');
-	const jack = (slot) => page.locator(`[data-output="${slot}"]`);
-	const lead = () => jack(2).getAttribute('data-lead');
+	const left = tile(hostA, 0);
+	const right = tile(hostA, 1);
+	const front = tile(hostA, 2);
+	const lead = () => left.getAttribute('data-lead');
+	assert.equal(await page.locator('[data-module-pad="2"][data-tile]').count(), 3);
 	assert.match(await preview(), /Nose cone X/);
 	await finish(false);
 	assert.match(await preview(), /Filter · 2 blueprints/);
 	assert.match(await page.locator('.machine.miss').innerText(), /Node.js A/);
 	await hit('Starter');
-	await move(jack(2), jack(3));
+	// The third position changes order, but it never provides a third CPU.
+	await pair(page.locator('[data-module-part="Filter"]'), front);
+	assert.equal(await front.getAttribute('data-module-slot'), null);
+	assert.equal(await front.getAttribute('aria-pressed'), 'true');
+	assert.match(await left.getAttribute('aria-label'), /Left · Filter/);
+	assert.match(await right.getAttribute('aria-label'), /Right · Assembler/);
+	// The refusal selects the empty seat. This tap must move the installed
+	// Assembler there, not replace the Assembler with another Filter.
+	await tap(right);
+	assert.match(await front.getAttribute('aria-label'), /Front · Assembler/);
+	assert.match(await right.getAttribute('aria-label'), /Right · Empty/);
+	assert.equal(await lead(), '1');
+	await hit('Undo');
+	assert.equal(await lead(), '0');
+	assert.match(await right.getAttribute('aria-label'), /Right · Assembler/);
+	// Mount the Assembler directly in front, where it takes the Filter's
+	// matches. A direct package can occupy it before those matches arrive.
+	await install('Empty', 3);
+	await move(page.locator('[data-module-part="Assembler"]'), front);
+	assert.match(await front.getAttribute('aria-label'), /Assembler/);
+	assert.equal(await front.getAttribute('data-module-slot'), '3');
 	assert.equal(await lead(), '1');
 	assert.match(await preview(), /Nose cone X/);
 	await seek(41, [2, 3]); // B has finished its only direct order.
@@ -215,37 +240,40 @@ try {
 
 	await page.reload({ waitUntil: 'networkidle' });
 	assert.equal(await lead(), '1');
-	await hit('Wire modules');
-	await tap(bay(2));
-	await tap(bay(3)); // remove the currently fitted lead
-	assert.equal(await lead(), '2');
+	assert.match(await front.getAttribute('aria-label'), /Assembler/);
+	// Spreading out returns blueprint IDs alone. Moving the same two
+	// tools into the opposite order also leaves the order incomplete.
+	await move(front, right);
+	assert.equal(await lead(), '0');
 	await finish(false);
-	assert.match(await preview(), /Output disconnected/);
+	assert.match(await preview(), /Filter · 2 blueprints/);
 	await hit('Undo');
 	assert.equal(await lead(), '1');
-	await tap(jack(2));
-	await tap(page.locator('[data-reply="2"]'));
+	await move(front, left);
+	assert.match(await left.getAttribute('aria-label'), /Left · Assembler/);
+	assert.match(await front.getAttribute('aria-label'), /Front · Filter/);
+	await finish(false);
+	await hit('Undo');
+	await move(front, right);
 	assert.equal(await lead(), '0');
-	if (phone) {
-		await hit('Wire modules');
-		await tap(bay(2));
-		await tap(bay(3));
-	} else {
-		await jack(2).press('Enter');
+	if (phone) await pair(front, right); // choose the empty seat first
+	else {
+		await right.press('Enter');
 		await page.keyboard.press('Escape');
-		assert.equal(await jack(2).getAttribute('aria-pressed'), 'false');
-		await jack(2).press('Enter');
-		await bay(3).press('Enter');
+		assert.equal(await right.getAttribute('aria-pressed'), 'false');
+		await right.press('Enter');
+		await front.press('Enter');
 	}
 	assert.equal(await lead(), '1');
 	await finish(true);
 
-	// A move is one reversible edit. The lead stays attached to its bay.
-	await move(bay(3), bay(5));
+	// A cross-host move is one reversible edit, including its local connection.
+	await move(front, tile(hostB, 1));
 	assert.match(await bay(3).getAttribute('aria-label'), /Empty/);
 	assert.match(await bay(5).getAttribute('aria-label'), /Assembler/);
+	assert.equal(await lead(), '0');
 	await hit('Undo');
-	assert.match(await bay(3).getAttribute('aria-label'), /Assembler/);
+	assert.match(await front.getAttribute('aria-label'), /Assembler/);
 	assert.match(await bay(5).getAttribute('aria-label'), /Empty/);
 	await finish(true);
 	await hit('Goal 1');
