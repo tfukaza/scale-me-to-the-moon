@@ -21,7 +21,7 @@ export interface PathCard extends OrderCard {
 }
 const measures = {
 	good: 'Correct in time',
-	fresh: 'Fresh author checks',
+	fresh: 'Fresh readbacks',
 	saved: 'Saved links correct',
 	hits: 'Shelf hits',
 	writes: 'Writes confirmed',
@@ -233,6 +233,8 @@ const pool = part(
 	'Once the connections fill, further requests wait outside the database. Too many active connections slow queries.',
 	{ Bypass: { pool: 100 }, '1 open': { pool: 1 }, '4 open': { pool: 4 }, '10 open': { pool: 10 } },
 );
+// A bypass is a physical position on the pool lever, before the finite limits.
+for (const socket of [cores, disks, pool]) socket.dial = true;
 const feed = wired(
 	2,
 	part(3, 'Copy feed', 'Connect the replica to the writer. Updates travel after each commit.', {
@@ -370,7 +372,7 @@ batch(
 	[
 		wired(
 			1,
-			part(0, 'Outbound', 'Connect the customer crane to Node.js.', {
+			part(0, 'Outbound', 'Connect the launch dock to Node.js.', {
 				Loose: { inlet: false },
 				Fiber: { inlet: true },
 			}),

@@ -6,10 +6,10 @@ import { dark, iron, nickel, pewter, lamp } from './mechanics.js';
 
 const paint = 0x436984,
 	edge = 0xa3bcc1,
-	gold = 0xce8b42,
-	brass = 0xb96837;
-const tape = [0x1dafa0, 0xff8d22, 0xab7adb];
-const badges = [0x70f9df, 0xffab45, 0xdaaaff];
+	rail = 0xa1a39b,
+	steel = 0x66534d;
+const tape = [0x1dafa0, 0xb64e52, 0xab7adb];
+const badges = [0x70f9df, 0xff9a92, 0xdaaaff];
 
 function emblem(m, x, z, h, k, r) {
 	// A die-cut plate on the front-facing wall. Keep the negative space
@@ -25,14 +25,14 @@ function emblem(m, x, z, h, k, r) {
 
 function carton(m, key, revised, y = 0) {
 	const { block, box } = m;
-	block(0, 0, y, 15.6, 15.6, 12.2, 0x6a4936);
+	block(0, 0, y, 15.6, 15.6, 12.2, 0x464343);
 	for (let j = -1; j <= 1; j++) {
-		block(0, 0, y + 5.2 + j * 2.95, 16, 16, 2.8, j === 0 ? 0xd49a5e : 0xbe8147);
-		block(j * 5.3, 0, y + 12.2, 5.15, 15.9, 0.7, 0xe2b370);
+		block(0, 0, y + 5.2 + j * 2.95, 16, 16, 2.8, j === 0 ? 0x858e92 : 0x6b767b);
+		block(j * 5.3, 0, y + 12.2, 5.15, 15.9, 0.7, 0xc3c6bd);
 	}
 	for (const sign of [-1, 1]) {
-		for (const side of [-1, 1]) block(sign * 7, side * 7, y + 0.7, 2.5, 2.5, 11.3, 0xd8a761);
-		block(0, 0, y + (sign < 0 ? 0 : 10.2), 16.5, 16.5, 2, 0xe0ac65);
+		for (const side of [-1, 1]) block(sign * 7, side * 7, y + 0.7, 2.5, 2.5, 11.3, 0x465560);
+		block(0, 0, y + (sign < 0 ? 0 : 10.2), 16.5, 16.5, 2, 0xb0b0a7);
 		block(sign * 8.3, 0, y, 0.65, 5, 12.9, tape[key]);
 		block(0, sign * 8.25, y + 2, 4.3, 0.65, 11, tape[key]);
 	}
@@ -41,7 +41,7 @@ function carton(m, key, revised, y = 0) {
 	emblem(m, 0, 8.95, y + 6.6, key, 4.7);
 	if (revised) {
 		// A raised two-stripe seal stands high enough to see from the dock.
-		block(3.5, -4, y + 13, 8, 7, 2.1, brass);
+		block(3.5, -4, y + 13, 8, 7, 2.1, steel);
 		box(3.5, -1.5, y + 13.3, 10, 2, 9, lamp(0xf44c3e));
 		for (const delta of [-2.2, 2.2]) box(3.5 + delta, -0.3, y + 14.4, 2, 0.6, 6.5, lamp(0xfff8d6));
 	}
@@ -51,9 +51,9 @@ function message(m, key, write) {
 	// Low-profile courier case. A sealed request carries a slip of paper,
 	// distinct from a full-height record returned by a store.
 	const { block, box, shaft } = m;
-	block(0, 0, 0, 11.8, 11.8, 7, 0xa46737);
-	block(0, 0, 0, 12.3, 12.3, 1.2, 0x855439);
-	block(0, 0, 6, 12.3, 12.3, 1.5, 0xe4b475);
+	block(0, 0, 0, 11.8, 11.8, 7, 0x757474);
+	block(0, 0, 0, 12.3, 12.3, 1.2, 0x473f3c);
+	block(0, 0, 6, 12.3, 12.3, 1.5, 0xb5b7ae);
 	for (const x of [-4.7, 4.7]) {
 		block(x, 0, 7.5, 2, 12.3, 0.35, tape[key]);
 		block(x, 6.15, 0, 2, 0.4, 7.8, tape[key]);
@@ -82,13 +82,13 @@ function skid(m, key, write) {
 		block(s * 11, 0, 5.3, 2.5, 24.6, 0.9, edge);
 		for (const side of [-1, 1]) block(s * 10.6, side * 10.6, 0, 3.6, 3.6, 5.3, nickel);
 	}
-	box(12.2, 0, 1.3, 0.7, 13, 3.1, lamp(write ? 0xff8e3c : 0x9addf7));
+	box(12.2, 0, 1.3, 0.7, 13, 3.1, lamp(write ? 0xe17069 : 0x9addf7));
 	block(-5.1, 12, 0.7, 12.4, 1.9, 12.4, edge);
 	emblem(m, -5.1, 13.3, 6.9, key, 4.5);
 }
 
 // An editor's paper docket sits in a steel sleeve on the right corner.
-// The brass tracking clamps ride the two front pallet rails. Both parts
+// The steel tracking clamps ride the two front pallet rails. Both parts
 // fit the smaller slip carrier at the socket and on the dispatch deck.
 function fitting({ block, box }, kind) {
 	const small = kind >= 2;
@@ -110,16 +110,16 @@ function fitting({ block, box }, kind) {
 	}
 	const n = small ? 4 : 7;
 	for (const side of [-1, 1]) {
-		const led = lamp(0xffde61);
+		const led = lamp(0xc8e8dc);
 		const x = side * r;
-		block(x, r, 0, 4, 4, 7, brass);
+		block(x, r, 0, 4, 4, 7, steel);
 		box(x, r, 6, 4, 4, 2, led);
 		box(x - side * (n / 2), r, 5, n, 3, 3, led);
 		box(x, r - n / 2, 5, 3, n, 3, led);
 		box(x, r + 2, 1, 3, 1, 5, led);
 	}
 	// A central cross bar locks both clips to the stiles.
-	block(0, r + 1, 0, 2 * r, 1.5, 2, gold);
+	block(0, r + 1, 0, 2 * r, 1.5, 2, rail);
 }
 function socket(m, x, z, open) {
 	const { block, shaft, post } = m;
@@ -136,7 +136,7 @@ function socket(m, x, z, open) {
 		return;
 	}
 	for (let n = -3; n <= 3; n++) shaft(x + n * 3.55, z, -1.1, 1.25, 23.8, n % 2 ? pewter : nickel);
-	for (const dx of [-11, 11]) for (const dz of [-11, 11]) post(x + dx, z + dz, -1, 1.3, 1.9, gold);
+	for (const dx of [-11, 11]) for (const dz of [-11, 11]) post(x + dx, z + dz, -1, 1.3, 1.9, rail);
 }
 
 function platform(m, count) {
@@ -158,7 +158,7 @@ function platform(m, count) {
 		}
 		for (const t of [-1, 1]) {
 			post(s * 42, t * 42, -11, 2.6, 14, iron);
-			post(s * 42, t * 42, 3, 2.3, 1.7, gold);
+			post(s * 42, t * 42, 3, 2.3, 1.7, rail);
 			box(s * 42, t * 42, 4.7, 2.6, 2.6, 1, lamp(0xffda83));
 		}
 	}
@@ -166,8 +166,8 @@ function platform(m, count) {
 		post(-42, p, 2, 1, 9, nickel);
 		post(p, -42, 2, 1, 9, nickel);
 	}
-	shaft(-42, 0, 11, 1.18, 82, brass);
-	shaft(0, -42, 11, 1.18, 82, brass, true);
+	shaft(-42, 0, 11, 1.18, 82, steel);
+	shaft(0, -42, 11, 1.18, 82, steel, true);
 	const slots = [
 		[-1, -1],
 		[0, -1],

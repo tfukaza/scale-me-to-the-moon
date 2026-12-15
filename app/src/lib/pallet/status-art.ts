@@ -77,10 +77,10 @@ export function intake(
 		stamp(c, sheet, x, y, rack.gate[stroke]);
 		for (const rejected of view.refused) {
 			const t = (now - rejected.arrive) / spillDuration;
-			const dx = Math.round(62 + 21 * Math.min(1, 3 * t) + 10 * t);
-			const dy = Math.round(-26 - 9 * t + 77 * t * t);
+			const dx = rack.ejector[0] - Math.round(21 * Math.min(1, 3 * t) + 10 * t);
+			const dy = rack.ejector[1] + Math.round(-9 * t + 77 * t * t);
 			const pose = 2 * Math.round(t * 8) + Number(rejected.key) - 1;
-			stamp(c, sheet, x - dx, y + dy + 16, rack.drop[pose]);
+			stamp(c, sheet, x + dx, y + dy, rack.drop[pose]);
 		}
 	};
 }

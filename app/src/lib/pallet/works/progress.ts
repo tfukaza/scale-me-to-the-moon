@@ -1,0 +1,70 @@
+import type { Shift } from './catalog';
+
+const key = 'moon-rocket-campaign-v1';
+interface Progress {
+	last: string;
+	completed: string[];
+	builds: Map<string, readonly number[]>;
+}
+
+function read(storage: Pick<Storage, 'getItem'>) {
+	try {
+		const data = JSON.parse(storage.getItem(key) ?? 'null');
+		if (
+			typeof data?.last === 'string' &&
+			Array.isArray(data.completed) &&
+			data.builds &&
+			typeof data.builds === 'object'
+		) {
+			return data as { last: string; completed: unknown[]; builds: Record<string, unknown> };
+		}
+	} catch {
+		// An unreadable browser save should never block the first board.
+	}
+}
+
+export const hasCampaign = (storage: Pick<Storage, 'getItem'>) => !!read(storage)?.last;
+
+export function resume(storage: Pick<Storage, 'getItem'>, boards: readonly Shift[]): Progress {
+	const data = read(storage);
+	const builds = new Map<string, readonly number[]>();
+	const completed: string[] = [];
+	const cleared = new Set(data?.completed);
+	let last = boards[0].key;
+	for (const board of boards) {
+		if (board.key === data?.last) last = board.key;
+		if (cleared.has(board.key)) completed.push(board.key);
+		const pins = data?.builds[board.key];
+		const sockets = board.card.sockets;
+		if (
+			Array.isArray(pins) &&
+			pins.length === sockets.length &&
+			pins.every((pin, i) => Number.isInteger(pin) && pin >= 0 && pin < sockets[i].options.length)
+		)
+			builds.set(board.key, pins);
+	}
+	return { last, completed, builds };
+}
+
+// Keep only fitted parts and cleared keys. Playback, traffic and undo history
+// are reconstructed or discarded. Merge wins from other open tabs on each save.
+export function record(
+	storage: Storage,
+	board: Shift,
+	pins: readonly number[],
+	completed: readonly string[],
+	boards: readonly Shift[],
+) {
+	const progress = resume(storage, boards);
+	progress.builds.set(board.key, pins);
+	const wins = [...new Set([...progress.completed, ...completed])];
+	storage.setItem(
+		key,
+		JSON.stringify({
+			last: board.key,
+			completed: wins,
+			builds: Object.fromEntries(progress.builds),
+		}),
+	);
+	return wins;
+}

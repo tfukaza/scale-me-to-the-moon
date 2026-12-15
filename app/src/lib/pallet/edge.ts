@@ -54,22 +54,36 @@ export function drawEdge(
 	purge: boolean,
 	alarm: boolean,
 	mount: Mount,
+	copying = false,
 ) {
 	const order = job?.order;
 	let slot = 0;
 	while (slot < records.length && records[slot].key !== order?.key) slot++;
 	const hit = !!order && !order.write && slot < records.length;
-	const progress = job ? (still ? 0.5 : Math.min(1, Math.max(0, (now - job.start) / (job.end - job.start)))) : 0;
-	const step = Math.round(12 * progress);
-	const pick = hit ? slot * 13 + step : 0;
+	// Local reads lower a duplicate. A fill runs the pickup from the tray to
+	// the shelf, leaving the newly stored carton there as the shoe retracts.
+	const handling = !!order && (copying || hit);
+	slot = Math.min(slot, model.slots.length - 1);
+	const progress =
+		job && job.end > job.start
+			? still
+				? 0.5
+				: Math.min(1, Math.max(0, (now - job.start) / (job.end - job.start)))
+			: 0;
+	const step = Math.round(12 * (copying ? 1 - progress : progress));
+	const pick = handling ? slot * 13 + step : 0;
 	// A miss exposes an empty bypass hatch. No retrieval on refused writes.
-	const gate = order && !order.write && !hit ? Math.round(5 * Math.sin(Math.PI * progress)) : 0;
+	const gate = order && !order.write && !handling ? Math.round(5 * Math.sin(Math.PI * progress)) : 0;
 	stamp(c, art, x, y, model.case[0]);
 	stamp(c, art, x, y, model.gate[gate]);
-	if (phase >= 0) stamp(c, art, x, y, model.copy[phase + (purge ? 5 : 0)]);
+	if (phase >= 0) {
+		const jaw = copying && !still ? Math.round(4 * Math.sin(Math.PI * progress)) : phase;
+		stamp(c, art, x, y, model.copy[jaw + (purge ? 5 : 0)]);
+	}
 	stamp(c, art, x, y, model.rail[pick]);
-	if (!hit || !step || step === 12) stamp(c, art, x, y, model.claw[pick]);
-	for (let i = 0; i < records.length; i++) {
+	if (!handling || !step || step === 12) stamp(c, art, x, y, model.claw[pick]);
+	for (let i = 0; i < Math.min(records.length, model.slots.length); i++) {
+		if (copying && i === slot && step >= 2) continue;
 		const item = records[i],
 			[u, v] = model.slots[i];
 		box(c, x + u, y + datum + v + 7, item.key, item.version);
@@ -79,10 +93,10 @@ export function drawEdge(
 		tray(c, x + u, y + datum + v + 8, order.key, order.version, !!order.write, !!order.write);
 	}
 
-	if (hit && step > 0 && step < 12) stamp(c, art, x, y, model.claw[pick]);
-	if (hit && step >= 2) {
+	if (handling && step > 0 && step < 12) stamp(c, art, x, y, model.claw[pick]);
+	if (handling && step >= 2) {
 		const [u, v] = model.records[pick];
-		const saved = records[slot];
+		const saved = copying ? job.order : records[slot];
 		box(c, x + u, y + datum + v + 7, saved.key, saved.version);
 	}
 	if (job) mount(job, x + model.table[0], y + datum + model.table[1] + 8);

@@ -28,7 +28,7 @@ export interface Shift {
 	bonus?: boolean;
 	measure(pins: readonly number[], seed?: number): Receipt;
 }
-const register = <T extends OrderCard>(line: Line<T>) => {
+export const register = <T extends OrderCard>(line: Line<T>) => {
 	const load = (card: T) => ({
 		card,
 		measure: (pins: readonly number[], seed = 7143) => line.run(card, pins, seed),

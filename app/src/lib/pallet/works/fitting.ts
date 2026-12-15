@@ -16,6 +16,11 @@ export function mount<T>() {
 			pad,
 			title,
 			help,
+			dial:
+				choices.length > 2 &&
+				choices.every(
+					([, value], i) => typeof value === 'number' && (i === 0 || Number(choices[i - 1][1]) < value),
+				),
 			options: choices.map(([label]) => label),
 			parts: choices.map(([, value]) => {
 				const part: Partial<T> = {};
@@ -47,8 +52,13 @@ export function deck(...pads: [Machine, string][]): Pad[] {
 
 export function socket<T>() {
 	const part = mount<T>();
-	return <K extends keyof T>(pad: number, key: K, title: string, help: string, ...choices: [string, T[K]][]) =>
-		part(pad, key, title, help, choices);
+	return <K extends keyof T>(
+		pad: number,
+		key: K,
+		title: string,
+		help: string,
+		...choices: [string, T[K]][]
+	) => part(pad, key, title, help, choices);
 }
 
 export function wired<T extends Socket>(jack: number, part: T): T {

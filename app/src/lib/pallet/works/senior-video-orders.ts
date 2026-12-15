@@ -1,0 +1,273 @@
+import { videoMetrics as m } from '../../campaign/video-acts';
+import { transcodeMs } from '../../factory/media-jobs';
+import type { Trace } from '../../factory/workload';
+import { piece, requestSlip } from '../../game/resources/order';
+import type { Supply } from '../../game/resources/packing-slip';
+import type { Slip } from './fleet-model';
+import { pack } from './fleet-orders';
+import type { ArchiveCard } from './senior-video-line';
+import type { Mark } from './types';
+
+export const lostAfterReceipt = 'Lost after receipt';
+
+const origin = (t: Trace) => t.origin ?? t.start;
+const end = (t: Trace) => t.start + t.ms;
+const elapsed = (t: Trace) => Math.round(end(t) - origin(t));
+const source = (t: Trace) => t.steps.at(-1)?.kind;
+const pad: Partial<Record<NonNullable<Trace['steps'][number]['kind']>, number>> = {
+	client: 0,
+	edge: 0,
+	app: 1,
+	balance: 1,
+	primary: 2,
+	replica: 2,
+	cache: 2,
+	broker: 3,
+	encoder: 4,
+	object: 4,
+	stream: 5,
+	olap: 5,
+};
+function shipment(s: Slip, t: Trace, card: ArchiveCard) {
+	const at = origin(t),
+		key = t.key,
+		finish = Math.min(s.duration, end(t));
+	const kind = source(t);
+	const station = kind ? (pad[kind] ?? 1) : 1;
+	const via: Supply =
+		kind === 'edge' || kind === 'cache' ? 'cache' : kind === 'replica' ? 'secondary' : 'primary';
+	const label = 'Model ' + key;
+	const read = t.op === 'page' || t.op === 'segment';
+	const stamp = t.op === 'view';
+	const stored = t.op === 'store';
+	const early = t.op === 'upload' && kind === 'broker';
+	const raw = card.raw.map((id) => piece(id, key));
+	const input = read ? [] : stamp ? [piece(5, key)] : raw;
+	const request = requestSlip(
+		at,
+		read ? 'Read' : 'Create',
+		stamp ? 'Receipt' : t.op === 'page' ? 'Blueprint' : 'Package',
+		label,
+		input,
+	);
+	const wanted = read
+		? [piece(t.op === 'page' ? 0 : 3, key, t.op === 'page' ? t.expected : 1)]
+		: early
+			? [piece(5, key)]
+			: input;
+	const got = !t.ok
+		? []
+		: read
+			? [piece(t.op === 'page' ? 0 : 3, key, t.op === 'page' ? t.version : 1, via)]
+			: wanted;
+	const path = t.steps
+		.slice(1)
+		.map((step) => (step.kind === 'replica' ? 'Replica B' : step.name))
+		.join(' → ');
+	const delay = t.steps.reduce((total, step) => total + step.wait, 0);
+	const reason = t.failure?.replace('video ', 'model ') ?? 'No reply.';
+	const message = !t.ok
+		? (stored ? 'Lost after receipt. ' : t.op === 'upload' ? 'No build receipt. ' : '') + reason
+		: early
+			? 'Receipt issued. Build still due.'
+			: stamp
+				? kind === 'stream'
+					? 'Receipt logged. Count pending.'
+					: 'Counter committed.'
+				: stored
+					? 'Stored in S3.'
+					: read
+						? 'Copy delivered.'
+						: 'Built inline and stored.';
+	const text =
+		label +
+		' · ' +
+		message +
+		' ' +
+		elapsed(t) +
+		' ms' +
+		(delay ? ' (' + Math.round(delay) + ' ms waiting)' : '') +
+		' · ' +
+		path;
+	if (stored) {
+		const start = t.start - transcodeMs(t.sizeMB ?? 0);
+		s.mark(
+			start,
+			4,
+			'work',
+			key,
+			'FFmpeg started ' + label + ' ' + Math.round(start - at) + ' ms after submission.',
+			3,
+			t.start,
+		);
+	} else {
+		s.mark(at, 0, read ? 'read' : 'write', key, request.operation + ' ' + request.object + ' · ' + label);
+		// Cache misses can have multiple return legs. The final two timed
+		// handoffs identify the real origin reply and the route home.
+		const app = t.steps.find((x) => x.kind === 'app');
+		if (app) {
+			const hop = t.replies?.find((reply) => reply.from === app.name);
+			s.mark(
+				hop ? Math.min(finish, hop.at) : finish,
+				1,
+				'work',
+				key,
+				app.name + ' handled ' + label + '.',
+				0,
+			);
+		}
+	}
+	if (station > 1 && !stored) {
+		const hop = t.replies?.findLast((reply) => reply.from === t.steps.at(-1)?.name);
+		s.mark(
+			hop ? Math.min(finish, hop.at) : finish,
+			station,
+			t.ok ? (read ? 'read' : 'write') : 'drop',
+			key,
+			text,
+			1,
+		);
+	}
+	const reply = s.mark(
+		finish,
+		stored ? 4 : 0,
+		!t.ok ? 'drop' : stored ? 'write' : 'reply',
+		key,
+		text,
+		stored || !station ? undefined : 1,
+	);
+	return pack(
+		reply,
+		request,
+		wanted,
+		got,
+		!t.ok ? 'Blocked' : early ? 'Queued' : stamp ? 'Ledger' : stored || !read ? 'Stored' : 'Result',
+	);
+}
+
+// Sample bounded examples for the player. The full factory scorecard is produced
+// independently from every completed trace. At most one build enters per ms on
+// this board, so its original submission time survives the worker's new trace ID.
+export class ArchiveOrders {
+	private readonly first = new Map<string, Trace>();
+	private readonly worst = new Map<string, Trace>();
+	private readonly failed = new Map<string, Trace>();
+	private readonly outstanding = new Map<number, Trace>();
+	private readonly samples = new Map<string, Trace>();
+	// The original scorecard combines failed submissions and failed background
+	// stores. Split the latter out before sampling so every receipt is counted.
+	private lost = 0;
+	metrics(totals: Readonly<Record<string, number>>): Record<string, number> {
+		return { ...totals, [lostAfterReceipt]: this.lost };
+	}
+	readonly observe = (t: Trace) => {
+		const op = t.op;
+		if (!op) return;
+		if (op === 'store' && t.origin !== undefined) this.outstanding.delete(t.origin);
+		if (!t.ok) {
+			if (op === 'store') this.lost++;
+			if (!this.failed.has(op)) this.failed.set(op, t);
+			return;
+		}
+		if (op === 'upload' && source(t) === 'broker') this.outstanding.set(t.start, t);
+		if (!this.first.has(op)) this.first.set(op, t);
+		const worst = this.worst.get(op);
+		if (!worst || elapsed(t) > elapsed(worst)) this.worst.set(op, t);
+		const slot = op + '/' + source(t) + '/' + Math.floor(t.start / 4000);
+		if (!this.samples.has(slot)) this.samples.set(slot, t);
+	};
+	describe(s: Slip, card: ArchiveCard, r: Readonly<Record<string, number>>) {
+		const pending = this.outstanding.values().next().value;
+		const stored = this.first.get('store');
+		const traces = new Set([...this.samples.values(), ...this.worst.values(), ...this.failed.values()]);
+		if (pending) traces.add(pending);
+		const outcomes = new Map<Trace, Mark>();
+		for (const t of traces) {
+			if (t.op === 'count') {
+				const note =
+					(t.batch ?? 0) +
+					' receipts · ' +
+					(t.ok ? 'ClickHouse counted the batch' : 'Batch lost') +
+					' · oldest stamp ' +
+					elapsed(t) +
+					' ms.';
+				outcomes.set(t, s.mark(Math.min(s.duration, end(t)), 5, t.ok ? 'write' : 'drop', t.id, note));
+			} else outcomes.set(t, shipment(s, t, card));
+		}
+		for (const cut of card.load.drill ?? []) {
+			s.mark(cut.from * 1000, 0, 'work', 0, cut.site + ' lost power. Requests already inside may fail.');
+			s.mark(cut.until * 1000, 0, 'work', 0, cut.site + ' back online.');
+		}
+		const box = (t?: Trace) => t && outcomes.get(t);
+		const focus = (metric: string, t?: Trace) => {
+			const chosen = box(t);
+			if (chosen) s.focus.set(metric, chosen);
+		};
+		const lag = (op: string) => this.worst.get(op) ?? this.failed.get(op);
+		for (const metric of [m.pageP95, m.pageP99]) focus(metric, lag('page'));
+		for (const metric of [m.segmentP95, m.segmentP99]) focus(metric, lag('segment'));
+		focus(m.uploadP95, lag('upload'));
+		focus(m.uploadsFailed, this.failed.get('upload') ?? this.failed.get('store'));
+		focus(lostAfterReceipt, this.failed.get('store'));
+		focus(m.failed, this.failed.get('view') ?? this.failed.values().next().value);
+		focus(m.countDelay, this.worst.get('count') ?? this.failed.get('view') ?? this.first.get('view'));
+		focus(m.readyP95, lag('store') ?? lag('upload'));
+		if (pending) {
+			const t = box(pending)!;
+			const mark = s.mark(
+				s.duration,
+				3,
+				'wait',
+				pending.key,
+				'Model ' +
+					pending.key +
+					' has a receipt but no finished package at close. ' +
+					r[m.uploadsProcessing] +
+					' unfinished.',
+			);
+			pack(mark, t.request!, t.request!.order.actual, [], 'Held');
+			s.focus.set(m.uploadsProcessing, mark);
+			if (!stored) s.focus.set(m.readyP95, mark);
+		}
+		const bill = s.mark(
+			s.duration,
+			4,
+			'work',
+			0,
+			'$' +
+				r[m.lease] +
+				'/hr for machines + $' +
+				r[m.egress] +
+				'/hr for S3 transfers. Total $' +
+				r[m.cost] +
+				'/hr.',
+		);
+		s.focus.set(m.cost, bill);
+		s.focus.set(m.monthly, bill);
+		const review =
+			card.review === 'replica'
+				? Array.from(traces).find((t) => t.ok && source(t) === 'replica')
+				: card.review === 'segment'
+					? Array.from(traces).find((t) => t.ok && source(t) === 'edge')
+					: this.first.get(card.review);
+		const example = box(review) ?? box(stored) ?? box(this.first.get('page'));
+		if (example) {
+			const note =
+				r[m.uploadsStored] +
+				' builds ready · ' +
+				r[m.uploadsProcessing] +
+				' unfinished · ' +
+				(r[m.uploadsFailed] - r[lostAfterReceipt]) +
+				' failed before receipt · ' +
+				r[lostAfterReceipt] +
+				' lost after receipt' +
+				(card.load.classes.some((c) => c.op === 'view')
+					? ' · ' + r[m.viewsCounted] + ' stamps counted'
+					: '') +
+				' · $' +
+				r[m.egress] +
+				'/hr S3 transfers.';
+			s.review = { box: example, note };
+		}
+	}
+}

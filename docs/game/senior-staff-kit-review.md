@@ -1,5 +1,7 @@
 # Can the rocket kit carry Senior and Staff?
 
+> This is the pre-port assessment. The [v0.3 campaign](flight-workshop.md) now includes all 28 goals reviewed here.
+
 **Keep the four verbs and three objects.** Across 15 Senior and 13 Staff goals I found no reason to give customers a fifth action, introduce an AI-specific building or invent another family of parts. The work still needed is in how machines share resources and how players see what happened to an order. This is a transfer study. The 28 goals still run in their original campaigns.
 
 My first port would be **One GPU down**. Seven crews want a small package quickly. Five others need a much longer assembly. Every design below leases four slots for $28/hr and loses one slot. A small box should start arriving within 800 ms. All twelve orders must finish, with completion p95 at most 3,400 ms.

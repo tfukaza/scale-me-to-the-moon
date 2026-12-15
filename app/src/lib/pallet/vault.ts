@@ -44,27 +44,48 @@ export function vault(
 	purge: boolean,
 	alarm: boolean,
 	mount: Mount,
+	copying = false,
 ) {
 	const order = job?.order;
-	const writing = !!order?.write;
+	// A follower accepts applied copies but refuses direct writes. Do not
+	// infer the operation from the presence of a connected copy module.
+	const writing = copying || !!order?.write;
 	let slot = 0;
 	while (slot < records.length && records[slot].key !== order?.key) slot++;
-	const contact = !!job && job.receipt?.matched === undefined && (writing ? !replica : slot < records.length);
-	const progress = job ? (now - job.start) / (job.end - job.start) : 0;
+	const contact =
+		!!job && job.receipt?.matched === undefined && (writing ? copying || !replica : slot < records.length);
+	// Only the front two stock positions are visible.
+	slot = Math.min(slot, anchors.pockets.length - 1);
+	const progress =
+		job && job.end > job.start ? Math.min(1, Math.max(0, (now - job.start) / (job.end - job.start))) : 0;
 	const step = contact ? (still ? 16 : Math.round(steps * (writing ? progress : 1 - progress))) : 0;
 	const index = step + (contact ? slot : 0) * (steps + 1);
 	stamp(ctx, art, x, y, anchors.housing);
 	stamp(ctx, art, x, y, anchors.positions[index].lift);
 	if (replica) moduleFrame(ctx, art, x, y, 0);
-	if (phase >= 0) moduleFrame(ctx, art, x, y, phase + (purge ? 6 : 1));
-	for (let j = 0; j < records.length; j++) {
+	if (phase >= 0) {
+		const jaw = copying && !still ? Math.round(4 * Math.sin(Math.PI * progress)) : phase;
+		moduleFrame(ctx, art, x, y, jaw + (purge ? 6 : 1));
+	}
+	for (let j = 0; j < Math.min(records.length, anchors.pockets.length); j++) {
+		// In the replay the new shelf entry is already recorded. Show it once,
+		// supported by the moving fork, until it seats at the shelf.
+		if (contact && writing && j === slot && records[j].version === order?.version) continue;
 		const item = records[j];
 		const [dx, dy] = anchors.pockets[j];
 		box(ctx, x + dx, y + datum + dy + 7, item.key, item.version);
 	}
 	if (job && order) {
 		const { table, record } = anchors.positions[index];
-		tray(ctx, x + table[0], y + datum + table[1] + 8, order.key, order.version, !contact && writing, writing);
+		tray(
+			ctx,
+			x + table[0],
+			y + datum + table[1] + 8,
+			order.key,
+			order.version,
+			!contact && writing,
+			!!order.write,
+		);
 		if (contact)
 			box(
 				ctx,

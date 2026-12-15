@@ -33,12 +33,13 @@ const truck: LineCard = {
 	...dispatch,
 	cargo: 'order',
 	title: 'Shuttle pickup',
+	promise: '7 nozzles in 2 s · 5 tanks in 6 s',
 	brief:
 		'Eight tanks wait. Two urgent nozzles arrive each second from 1 to 5 s. Each Celery worker finishes one part a second. Get 7 nozzles ready within 2 s each and 5 tanks within 6 s.',
 	lesson:
 		'Both workers stay busy either way. Weighted turns share them between deadlines. Always picking urgent nozzles leaves tanks behind.',
-	sockets: (['first', 'second', 'third'] as const).map((key, i) =>
-		fit(
+	sockets: (['first', 'second', 'third'] as const).map((key, i) => ({
+		...fit(
 			1,
 			key,
 			'Turn ' + (i + 1),
@@ -46,7 +47,8 @@ const truck: LineCard = {
 			['Tank', false],
 			['Nozzle', true],
 		),
-	),
+		faces: [4, 2],
+	})),
 	load: assemble(dispatch, [2], [4], ['Nozzle', 'Tank']),
 	goals: [
 		['priority', 'Nozzles in 2 s', 7],

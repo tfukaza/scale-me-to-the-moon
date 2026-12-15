@@ -12,7 +12,7 @@ export const sockets = wells.map(([x, z]) => [
 	Math.round(((x + z) * Math.SQRT1_2 * 14) / 24),
 ]);
 const steel = 0x426586;
-const brass = 0xc17b3b;
+const collar = 0x74615a;
 function base({ box, block, post, shaft }) {
 	block(0, 0, -11, 90, 82, 8, iron);
 	block(0, 0, -4, 90, 79, 3, dark);
@@ -20,8 +20,8 @@ function base({ box, block, post, shaft }) {
 		for (const t of [-1, 1]) {
 			block(s * 41, t * 39, -12, 9, 9, 10, steel);
 			post(s * 43, t * 40, -11, 3, 15, iron);
-			post(s * 43, t * 40, 4, 2.6, 1.6, brass);
-			post(s * 43, t * 40, 5.5, 1.5, 0.6, lamp(0xffdb86));
+			post(s * 43, t * 40, 4, 2.6, 1.6, collar);
+			post(s * 43, t * 40, 5.5, 1.5, 0.6, lamp(0x9ec7c6));
 		}
 		block(s * 45, 0, -9, 3, 80, 10, steel);
 		block(0, s * 39, -9, 90, 7, 10, steel);
@@ -35,7 +35,7 @@ function base({ box, block, post, shaft }) {
 				block(s * 47.9, i * 13, h, 0.7, 7, 1, pewter);
 			}
 		}
-		for (let k = -3; k <= 3; k++) block(k * 11, s * 39, 2, 6, 2.5, 0.6, brass);
+		for (let k = -3; k <= 3; k++) block(k * 11, s * 39, 2, 6, 2.5, 0.6, collar);
 	}
 	for (const [x, z] of wells) {
 		block(x, z, -2, 21, 21, 3, pewter);
@@ -53,7 +53,7 @@ function container({ block, box, post }, index, frame) {
 	const h = 2 + frame;
 	block(0, 0, 1, 14, 14, h, iron);
 	block(0, 0, h, 17, 17, 6, shade);
-	block(0, 0, h + 6, 17.5, 17.5, 1.6, 0xdeac69);
+	block(0, 0, h + 6, 17.5, 17.5, 1.6, 0xb7b9b4);
 	block(0, 0, h + 7.6, 15, 15, 1, shade);
 	if (index === 2) {
 		post(0, 0, h + 8.6, 5, 0.7, lamp(tape));
@@ -76,7 +76,7 @@ function vacancy({ box, block }, frame) {
 function clock({ shaft, block, box }, frame) {
 	const y = 9 + frame;
 	block(0, 0, 2, 7, 7, 5 + frame, iron);
-	shaft(0, 0, y, 10, 6, brass);
+	shaft(0, 0, y, 10, 6, collar);
 	shaft(0, 3, y, 9, 2, lamp(0xffba46));
 	shaft(0, 4, y, 7, 1, dark);
 	box(0, 4.7, y - 1, 2.8, 1, 7, lamp(0xffe499));

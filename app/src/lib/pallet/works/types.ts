@@ -11,6 +11,15 @@ export interface Pad {
 export interface Socket {
 	/** Optional second endpoint. A cable fits position 1, position 0 unplugs. */
 	jack?: number;
+	/** A physical part or payload at each setting. Also mounts directly on the machine. */
+	faces?: readonly number[];
+	/** Increasing equipment settings can be changed on the foundation. */
+	dial?: boolean;
+	module?: {
+		input: 'loaded' | 'empty' | 'return' | 'cpu' | 'blueprint' | 'package';
+		parts: readonly string[];
+		sprites: readonly number[];
+	};
 	toggles?: readonly string[];
 	/** Show the number of subscriber boxes for each part. */
 	reach?: boolean;
@@ -26,6 +35,8 @@ export interface OrderCard {
 	goal: number; // 1-based
 	title: string;
 	brief: string;
+	/** Short promise for the folded order ticket. Full constraints stay in the brief. */
+	promise?: string;
 	lesson: string;
 	pads: readonly Pad[]; // 2–6 machines, indexed from 0
 	sockets: readonly Socket[];

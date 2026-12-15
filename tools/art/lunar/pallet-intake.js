@@ -7,18 +7,19 @@ import { releaseFrame } from './models.js';
 import { dark, iron, nickel, pewter, lamp } from './mechanics.js';
 import { finish } from './clockwork.js';
 
-const enamel = 0x286147,
-	green = 0x43885c,
-	copper = 0xcf8640;
-const yaw = Math.PI / 4 - Math.PI / 6;
-const c = Math.cos(yaw),
-	s = Math.sin(yaw);
+const enamel = 0x38463f,
+	green = 0x52675a,
+	trim = 0x978f84;
+// Parallel to the foundation. Project the gate and tray centres with the
+// same camera that bakes the moving pieces.
 function point(u, d, h) {
-	return [14 * Math.SQRT1_2 + u * c + d * s, 66 * Math.SQRT1_2 - u * s + d * c, h];
+	return [u + 5, 43 + d, h];
 }
 function face(m, u, d, h, w, depth, height, paint) {
-	const mesh = m.box(...point(u, d, h), w, depth, height, typeof paint === 'number' ? finish(paint) : paint);
-	mesh.rotation.y = yaw;
+	m.box(...point(u, d, h), w, depth, height, typeof paint === 'number' ? finish(paint) : paint);
+}
+export function ejector() {
+	return projectPoint(...point(-36, -2, 14));
 }
 const seats = [18, 0, -18];
 export function mounts() {
@@ -51,7 +52,7 @@ function rail(m) {
 	for (const u of seats) {
 		face(m, u, 11, 4, 13, 1, 8, iron);
 		for (const x of [-4, 0, 4]) face(m, u + x, 12, 5, 1.8, 1, 6, dark);
-		face(m, u, 11, 14, 11, 1, 2, copper);
+		face(m, u, 11, 14, 11, 1, 2, trim);
 	}
 	for (const u of [-27, -9, 9, 27]) face(m, u, 11, 5, 2, 2, 14, pewter);
 }
@@ -63,7 +64,7 @@ function gate(m, stroke) {
 	face(m, -36, -2, 10, 19, 17, 2, nickel);
 	face(m, -36, -2, 12, 17, 11, 1, dark);
 	for (const x of [-43, -29]) m.post(...point(x, -2, 10), 1.4, 5 + rise, pewter);
-	face(m, -36, -2, 12 + rise, 18, 7, 3, copper);
+	face(m, -36, -2, 12 + rise, 18, 7, 3, trim);
 	face(m, -36, 1, 1 + rise, 16, 3, 12, stroke ? 0xa93732 : iron);
 	face(m, -36, 3, 2 + rise, 14, 1, 10, dark);
 	if (stroke) {

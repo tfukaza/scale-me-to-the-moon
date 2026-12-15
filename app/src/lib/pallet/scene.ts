@@ -6,6 +6,7 @@ import { vaultArt, vault, landing, chamberSlot, pocket, bufferSlot } from './vau
 import { sorterArt, drawRouter } from './sorter';
 import { edgeArt, drawEdge, swing } from './edge';
 import { packet, prepareCargo, cargoArt, dock, dockSlot, tray, box } from './cargo';
+import type { CrateFinish } from '../factory/lunar-crates';
 import { conveyorPainter, paintSorter } from '../factory/floor-conveyor';
 import { paintSheet, paintCell } from '../factory/yard-paint';
 import { deckShadowSheet, deckVariant, stampShadow } from '../factory/deck-sprites';
@@ -22,7 +23,7 @@ export function bay(b: Board, i: number): Point {
 	return dockSlot(b.dock, b.mid, i);
 }
 const images = ['client', 'stack/nodejs', 'stack/rabbitmq', 'stack/celery'];
-export async function assets() {
+export async function assets(crateFinish?: CrateFinish) {
 	const all: Record<string, HTMLImageElement> = {};
 	await Promise.all(
 		[
@@ -55,7 +56,7 @@ export async function assets() {
 		}),
 	);
 	prepareCargo(all[cargoArt]);
-	return { all, conveyor: await conveyorPainter(all['rabbit-rim'], 'Dither') };
+	return { all, conveyor: await conveyorPainter(all['rabbit-rim'], 'Dither', crateFinish) };
 }
 export interface Board {
 	w: number;

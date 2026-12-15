@@ -1,6 +1,6 @@
 import { crate, rim, track, strokes } from './lunar-atlas.json';
 import { crates, gates, sorterPose, usesRim, type CrateMount, type Stamp } from './lunar-transit';
-import { crateSheets, type CrateKind } from './lunar-crates';
+import { crateSheets, type CrateFinish, type CrateKind } from './lunar-crates';
 import type { QueueLine } from '../game/resources/broker';
 import { pixelCount } from './traffic-playback';
 
@@ -20,8 +20,8 @@ export function paintSorter(ctx: Context, sheet: HTMLImageElement, line: QueueLi
 
 // Fixed rails stay on the pad. A priority conveyor raises the body and
 // opens its individual roller pairs at the broker's recorded pickup slots.
-export async function conveyorPainter(conveyor: HTMLImageElement, treatment: string) {
-	const packets = await crateSheets('strip');
+export async function conveyorPainter(conveyor: HTMLImageElement, treatment: string, finish?: CrateFinish) {
+	const packets = await crateSheets('strip', finish);
 	const dither = treatment === 'Dither';
 	const column = dither ? 2 : Number(treatment === 'Flat');
 	function railing(ctx: Context, x: number, y: number, front: boolean) {

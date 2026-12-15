@@ -1,0 +1,283 @@
+import { runPlatform, type PlatformObserver } from '../../campaign/run-platform';
+import { install, makeInstallation, lease } from '../../campaign/equipment';
+import type { Target } from '../../campaign/runtime';
+import { fifo } from '../../game/work-queue';
+import { inspectOrder, piece, requestSlip, type Piece } from '../../game/resources/order';
+import type { Batch, StationSettings } from './staff-ai';
+import { Dock } from './staff-ai-trace';
+import type { Mark } from './types';
+
+const names = ['', 'Cone check', 'Nozzle check', 'Tank check', 'Tool call', 'Publish'];
+const parts = [0, 2, 4];
+const task = (payload: readonly Piece[]): 'review' | 'dispute' | 'refund' =>
+	payload[0].part === 0 ? 'review' : payload[0].part === 3 ? 'dispute' : 'refund';
+const review = 'Review max (ms)',
+	support = 'Support max (ms)',
+	lag = 'Visibility max (ms)';
+const snapshot = (parts: Piece[]) => inspectOrder(parts, parts).order;
+
+export function runChecks(load: Batch, s: StationSettings, goals: readonly Target[], seed: number) {
+	const board = makeInstallation();
+	const fiber = install(board, 'fiber', 0, 0),
+		app = install(board, 'app', 1, 0),
+		db = install(board, 'db', 2, 0);
+	const main = install(board, 'queue', 2, 1),
+		worker = install(board, 'worker', 3, 1);
+	const cache = s.context ? install(board, 'cache', 4, 1) : undefined;
+	app.level = s.cpu;
+	worker.level = s.slots;
+	const lanes = ['Background'];
+	if (!s.split) lanes.push('Urgent');
+	if (!s.local) lanes.push('Routine');
+	const rules = { capacity: Infinity, policy: fifo, ack: s.ack, deliveries: s.attempts };
+	const queues = [
+		{ id: main.id, lanes, rules },
+		{ id: 'express', lanes: ['Urgent'], rules },
+	];
+	const workers = [{ id: worker.id, slots: s.slots, sources: [main.id], stores: [db.id], cache: cache?.id }];
+	if (s.spare)
+		workers.push({
+			id: install(board, 'worker', 3, 2).id,
+			slots: s.spare,
+			sources: ['express'],
+			stores: [db.id],
+			cache: undefined,
+		});
+	const duration = 18000,
+		dock = new Dock(duration);
+	const requests = load.orders.map(({ at, parts, interrupt }, i) => {
+		const key = i + 1,
+			kind = task(parts);
+		const request = requestSlip(at, 'Create', 'Package', kind + ' #' + key, parts);
+		dock.offer(key, request, 'Submit ' + request.address);
+		dock.mark({ key, at: at + 36, pad: 1, from: 0, op: 'write', text: 'Register ' + request.address });
+		return { start: at, kind, interrupt };
+	});
+	const held = new Map<number, Mark>();
+	const stamps = load.orders.map(() => new Map<number, Piece>());
+	const finished = new Map<number, number>();
+	const name = (key: number, step: number) =>
+		step === 5 ? dock.request(key).address : names[step] + ' #' + key;
+	const ticket = (key: number, step: number) => key * 10 + step;
+	const paid = new Map<number, number>();
+	const trace: PlatformObserver = {
+		ack(key, at) {
+			const request = dock.request(key);
+			const mark = dock.mark({
+				at,
+				key,
+				pad: 0,
+				from: 1,
+				op: 'reply',
+				stage: 'Ledger',
+				request,
+				order: snapshot([piece(5, key)]),
+				text: 'ID #' + key + ' issued after ' + (at - request.at) + ' ms',
+			});
+			dock.sample('POST max (ms)', mark, at - request.at);
+		},
+		poll(key, client, at, end, status) {
+			const done = finished.get(key),
+				delay = done === undefined ? 0 : end - done;
+			// Keep every final observation and the first observer's intermediate reads.
+			if (client !== 0 && status !== 'completed') return;
+			const request = requestSlip(at, 'Read', 'Receipt', 'Job ' + key);
+			const contents =
+				status === 'unknown' ? [] : [piece(status === 'completed' ? 3 : status === 'running' ? 4 : 0, key)];
+			const m = dock.mark({
+				key,
+				at: end,
+				pad: 0,
+				from: 1,
+				op: status === 'unknown' ? 'drop' : 'reply',
+				request,
+				order: snapshot(contents),
+				stage: 'Ledger',
+				text:
+					'GET #' +
+					key +
+					' · ' +
+					(status === 'unknown' ? '404 before ID was stored' : status) +
+					(status === 'completed' ? ' · seen ' + delay + ' ms after save' : ''),
+			});
+			if (status === 'unknown') dock.sample('Unknown IDs', m);
+			if (status === 'completed') dock.sample(lag, m, delay);
+			dock.sample('Status reads', m, end);
+		},
+		enqueue(key, step, at) {
+			const id = ticket(key, step);
+			held.set(
+				id,
+				dock.mark({
+					at,
+					key: id,
+					pad: 2,
+					from: 1,
+					op: 'wait',
+					until: duration,
+					urgent: requests[key - 1].kind === 'dispute',
+					text: 'Queued · ' + name(key, step),
+				}),
+			);
+		},
+		dispatch(key, step, at, length, throttled) {
+			const id = ticket(key, step),
+				wait = held.get(id);
+			if (wait) {
+				wait.until = at;
+				held.delete(id);
+			}
+			const text =
+				name(key, step) + (throttled ? ' · provider full, retry in 150 ms' : ' · ' + length + ' ms');
+			const m = dock.mark({
+				at: at + 4,
+				key: id,
+				pad: 3,
+				from: 2,
+				departed: at,
+				op: 'work',
+				until: Math.min(duration, at + length),
+				text,
+			});
+			if (throttled) dock.sample('Provider retries', m);
+			else if (step <= 3) {
+				const cost = s.context ? 200 : 400;
+				paid.set(key, (paid.get(key) ?? 0) + cost);
+				if (s.context)
+					dock.mark({
+						at: at + 8,
+						key,
+						pad: 5,
+						from: 3,
+						op: 'read',
+						text: 'Shared review context · ' + cost + ' tokens',
+					});
+			}
+		},
+		commit(key, step, at) {
+			if (step > 3) return;
+			const request = dock.request(key),
+				row = stamps[key - 1];
+			row.set(step, piece(parts[step - 1], request.at));
+			const order = snapshot([...row.values()]);
+			dock.mark({
+				at,
+				key,
+				pad: s.durable ? 4 : 3,
+				from: s.durable ? 3 : undefined,
+				op: 'write',
+				stage: 'Ledger',
+				request,
+				order,
+				text: name(key, step) + ' · ' + row.size + '/3 in ' + (s.durable ? 'PostgreSQL' : 'RAM'),
+			});
+		},
+		crash(key, at, step, saved, retry) {
+			const current = [...stamps[key - 1].values()];
+			const m = dock.mark({
+				at,
+				key,
+				pad: 3,
+				op: 'drop',
+				stage: 'Held',
+				request: dock.request(key),
+				order: snapshot(s.durable ? current : []),
+				input: { label: 'Before crash', text: 'Completed checks', order: snapshot(current) },
+				text:
+					name(key, step) +
+					' interrupted · ' +
+					saved +
+					' saved · ' +
+					(retry ? 'retry in 500 ms' : 'lost at broker'),
+			});
+			dock.sample('Crash', m, saved);
+			if (!retry) dock.sample('Lost runs', m);
+		},
+		repeat(key, step, at) {
+			stamps[key - 1].delete(step);
+			const mark = dock.mark({
+				key,
+				at,
+				pad: 3,
+				op: 'work',
+				stage: 'Processing',
+				request: dock.request(key),
+				order: snapshot([...stamps[key - 1].values()]),
+				text: name(key, step) + ' must repeat · checkpoint missing',
+			});
+			dock.sample('Repeated checks', mark);
+		},
+		done(key, at) {
+			finished.set(key, at);
+			const request = dock.request(key),
+				kind = requests[key - 1].kind;
+			const wanted = request.order.actual;
+			const actual =
+				kind === 'review' ? [...stamps[key - 1].values()] : [piece(kind === 'dispute' ? 3 : 1, request.at)];
+			const elapsed = at - request.at;
+			const cost = paid.get(key) ?? (kind === 'refund' && s.local ? 200 : 600);
+			dock.mark({
+				key,
+				at,
+				pad: 4,
+				from: kind === 'refund' && s.local ? 1 : 3,
+				op: 'write',
+				text: 'Receipt #' + key + ' · completed',
+			});
+			const m = dock.ship(
+				key,
+				at,
+				4,
+				wanted,
+				actual,
+				request.address + ' · saved in ' + elapsed + ' ms · ' + cost + ' tokens',
+			);
+			dock.sample(kind === 'review' ? review : support, m, elapsed);
+			dock.sample('Tokens', m, cost);
+		},
+	};
+	const run = runPlatform(
+		{
+			board,
+			duration,
+			lease: lease(board),
+			fiber: fiber.id,
+			queues,
+			workers,
+			requests,
+			apis: [
+				{
+					node: app,
+					db,
+					queues: queues.map((q) => q.id),
+					mode: s.mode,
+					parallel: s.parallel,
+					durable: s.durable,
+				},
+			],
+			clients: load.clients,
+			quota: 3,
+			interval: s.poll,
+			backoff: false,
+			observe: trace,
+		},
+		seed,
+	);
+	run.advanceTo(duration);
+	dock.pending((key) => {
+		const request = dock.request(key);
+		const reason =
+			requests[key - 1].kind === 'dispute' && s.split && !s.spare
+				? 'no express worker'
+				: 'no completed receipt';
+		dock.ship(key, duration, 4, request.order.actual, [], request.address + ' · ' + reason, 'Held');
+	});
+	const m = run.metrics();
+	return dock.report(
+		goals,
+		m,
+		[{}, { tier: s.cpu }, {}, { tier: s.slots + s.spare }, {}, { offline: !s.context }],
+		load.orders.some((o) => o.interrupt) ? 'Crash' : load.clients ? lag : review,
+		m['Correct outcomes'] + ' saved · ' + m.Tokens + ' tokens · ' + m['Status reads'] + ' status reads',
+	);
+}

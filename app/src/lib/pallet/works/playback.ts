@@ -239,6 +239,9 @@ export class Playback {
 	readonly comparisons: Joint[] = [];
 	readonly steps: number[] = [];
 	readonly boxes: number[] = [];
+	private readonly dispatches: Mark[] = [];
+	/** Most recent input on the lift. The order slip never exposes its future response. */
+	dispatched?: Mark;
 	box?: Mark;
 	/** The client can only display a shipment that has reached it. */
 	delivered?: Mark;
@@ -277,6 +280,8 @@ export class Playback {
 		}
 		for (const [i, m] of r.marks.entries()) if (m.slip) this.boxes.push(i);
 		if (shift.card.cargo === 'order') {
+			this.dispatches.push(...this.boxes.map((i) => r.marks[i]).filter((m) => !!m.request));
+			this.dispatches.sort((a, b) => a.request!.at - b.request!.at);
 			// A fast rejection can arrive before the first submitted order returns.
 			for (const i of this.boxes) {
 				const m = r.marks[i];
@@ -306,6 +311,14 @@ export class Playback {
 		this.chosen = focus?.at === now ? focus : undefined;
 		if (this.shift.card.cargo === 'order') {
 			// Before Run, a blocked request at t=0 is still only a preview.
+			let left = 0,
+				right = this.dispatches.length;
+			while (left < right) {
+				const mid = (left + right) >>> 1;
+				if (this.dispatches[mid].request!.at <= now) left = mid + 1;
+				else right = mid;
+			}
+			this.dispatched = now === 0 ? this.preview : this.dispatches[left - 1];
 			const cursor = this.chosen || now === 0 ? index : this.at(now);
 			const found = (this.receipt.stops ?? this.boxes).findLast((i) => i <= cursor);
 			this.box = this.chosen?.order
@@ -326,7 +339,10 @@ export class Playback {
 			const m = this.chosen ?? this.receipt.marks[this.at(now)];
 			this.edit = m?.models?.edit ? m : undefined;
 		}
-		for (const station of this.stations) station.seek(now);
+		// At the parked start no event has fired yet. A deliberate step to
+		// receipt zero must still show a drop or a pickup at exactly 0 ms.
+		const previewing = this.shift.card.cargo === 'order' && now === 0 && index < 0;
+		for (const station of this.stations) station.seek(previewing ? -Infinity : now);
 	}
 }
 

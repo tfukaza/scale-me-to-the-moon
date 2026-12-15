@@ -25,7 +25,22 @@ export class InfrastructureRuntime {
 	private served = 0;
 	private total = 0;
 	/** A failed web visit has no delivered version, even if a Pod started work. */
-	onResponse?: (origin: number, at: number, version?: number) => void;
+	onResponse?: (
+		origin: number,
+		at: number,
+		version?: number,
+		home?: string,
+		logged?: boolean,
+		want?: number,
+	) => void;
+	/** Observe the original queue ID across delivery attempts. Observers own only their payloads. */
+	onJob?: (
+		event: 'queued' | 'assigned' | 'retry' | 'done',
+		id: number,
+		at: number,
+		service: string,
+		host?: string,
+	) => void;
 	/** A row stores the ID of its committed write. The application owns the payload for that ID. */
 	onRecord?: (packet: number, committed: number) => void;
 	private updated = 0;
@@ -69,6 +84,7 @@ export class InfrastructureRuntime {
 				const region = p.node.spec.region;
 				if (this.queues.get(region)!.fail(job, at) === 'retry') {
 					this.retries++;
+					this.onJob?.('retry', job.id, at, job.kind, p.node.spec.id);
 					this.traffic.enqueue({ id: job.id, kind: 'job' }, 'queue-' + region, at);
 				}
 				p.job = undefined;
@@ -116,8 +132,10 @@ export class InfrastructureRuntime {
 							kind: batch.service,
 							cls: batch.gpu ? 'gpu' : '',
 						})
-					)
+					) {
 						this.traffic.enqueue({ id, kind: 'job' }, 'queue-' + region, at);
+						this.onJob?.('queued', id, at, batch.service);
+					}
 				}
 			}
 		if (second > 0) this.controller.step(second, this.depth);
@@ -137,6 +155,7 @@ export class InfrastructureRuntime {
 			p.job = job;
 			const packet = { id: job.id, kind: 'job' as const, key: job.key };
 			this.traffic.dequeue(job.id, at);
+			this.onJob?.('assigned', job.id, at, job.kind, p.node.spec.id);
 			this.traffic.count('queue-' + w.region + '>' + p.node.spec.id);
 			this.traffic.leg(packet, 'queue-' + w.region, p.node.spec.id, at, at + 4);
 			const end = at + 4 + Math.ceil(jobMs(job) / Math.sqrt(w.units));
@@ -146,7 +165,7 @@ export class InfrastructureRuntime {
 	}
 	private fail(v: Visit, at: number) {
 		this.traffic.end(v.id, at, true);
-		if (!v.record) this.onResponse?.(v.origin, at);
+		if (!v.record) this.onResponse?.(v.origin, at, undefined, v.home, false, v.want);
 	}
 	private route(v: Visit, service: string, at: number, region: string) {
 		const previous = v.path.at(-1)?.pod;
@@ -175,6 +194,7 @@ export class InfrastructureRuntime {
 			p.group.completed++;
 			this.traffic.end(e.job.id, at, false);
 			this.completed++;
+			this.onJob?.('done', e.job.id, at, e.job.kind, p.node.spec.id);
 			if (!this.first) this.first = at;
 			if (p.group.batch) this.controller.remove(p, at);
 			this.dispatch(at);
@@ -187,7 +207,7 @@ export class InfrastructureRuntime {
 			this.entry = record?.service ?? wave!.service;
 			const home = record?.region ?? this.network.ingress(at, this.healthy, this.entry);
 			if (!home) {
-				if (!record) this.onResponse?.(at, at);
+				if (!record) this.onResponse?.(at, at, undefined, undefined, false, wave?.version);
 				return;
 			}
 			const v: Visit = {
@@ -215,7 +235,7 @@ export class InfrastructureRuntime {
 			else if (v.record === 'write') this.writes++;
 			else {
 				this.served++;
-				this.onResponse?.(v.origin, at, v.version);
+				this.onResponse?.(v.origin, at, v.version, v.home, v.logged, v.want);
 				if (v.logged) this.logged++;
 				if (v.want === 2 && v.version === v.want) this.updated++;
 				if (v.want === 1 && v.version === v.want) this.original++;

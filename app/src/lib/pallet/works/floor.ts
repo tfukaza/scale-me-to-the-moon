@@ -1,8 +1,10 @@
+import { uplink, uplinkArt } from './uplink';
 import { assemble, assemblerArt } from './assembler';
 import { modelCase, modelDeck, modelArt } from './model-art';
 import { assets, board, deck, type Board, type YardArt } from '../scene';
 import { caseArt, openCase } from './case';
 import { press, pressArt } from './press';
+import { processor, processorArt } from './processor';
 import { replicate, replicatorArt } from './replicator';
 import { cargoDeck, ingredientRack, partArt, jointArt, returnArt, receive } from './returns';
 import { loom } from './loom';
@@ -20,6 +22,7 @@ import type { Pad } from './types';
 import parts from './switchbank.json';
 import { alignedSpan } from '../../factory/pixel-density';
 
+const dispatch = '/machines/pallet-dispatch.png';
 const bank = '/machines/pallet-switchbank.png';
 const types = new Map([
 	['MySQL', 'mysql'],
@@ -43,24 +46,43 @@ function filmFor(pad: Pad) {
 	return types.get(pad.name) ?? types.get(pad.name.split(' ')[0]);
 }
 export async function worksArt() {
-	const art = await assets();
+	const art = await assets('steel');
 	const films = [...new Set(types.values()), 'nodejs-2', 'nodejs-3', 'nodejs-4'];
 	await Promise.all(
-		[bank, returnArt, partArt, jointArt, caseArt, pressArt, replicatorArt, modelArt, assemblerArt, ...films].map(
-			async (name) => {
-				const img = new Image();
-				img.src = name.startsWith('/')
-					? name
-					: '/machines/' + (groundTypes.has(name) ? '' : 'stack/') + 'motion/' + name + '.png';
-				await img.decode();
-				art.all[name] = img;
-			},
-		),
+		[
+			bank,
+			dispatch,
+			uplinkArt,
+			processorArt,
+			returnArt,
+			partArt,
+			jointArt,
+			caseArt,
+			pressArt,
+			replicatorArt,
+			modelArt,
+			assemblerArt,
+			...films,
+		].map(async (name) => {
+			const img = new Image();
+			img.src = name.startsWith('/')
+				? name
+				: '/machines/' + (groundTypes.has(name) ? '' : 'stack/') + 'motion/' + name + '.png';
+			await img.decode();
+			art.all[name] = img;
+		}),
 	);
 	return art;
 }
 
-export function geometry(width: number, height: number, dpr: number, count: number, crane = false) {
+export function geometry(
+	width: number,
+	height: number,
+	dpr: number,
+	count: number,
+	crane = false,
+	controls = false,
+) {
 	const wide = width >= 740;
 	const minW = wide ? (count > 3 ? 686 : 586) : 345;
 	const target = wide ? Math.min(2, width / 745) : 1;
@@ -88,7 +110,9 @@ export function geometry(width: number, height: number, dpr: number, count: numb
 						? 579
 						: count === 2
 							? 353
-							: 518
+							: controls && !crane
+								? 467
+								: 518
 				: count > 3
 					? 465
 					: 365,
@@ -102,9 +126,16 @@ export function geometry(width: number, height: number, dpr: number, count: numb
 	let positions: Point[];
 	if (count === 6) {
 		positions = b.compact
-			? [pt(left, 211), pt(right, 167), pt(left, 440), pt(left, h - 110), pt(right, h - 115), pt(right, 397)]
+			? [
+					pt(left, crane ? 211 : 155),
+					pt(right, 167),
+					pt(left, 440),
+					pt(left, h - 110),
+					pt(right, h - 115),
+					pt(right, 397),
+				]
 			: [
-					pt(w * 0.14, 218),
+					pt(w * 0.14, crane ? 218 : 163),
 					pt(w * 0.445, 163),
 					pt(w * 0.175, h - 105),
 					pt(w * 0.52, h - 105),
@@ -117,7 +148,7 @@ export function geometry(width: number, height: number, dpr: number, count: numb
 			count === 2
 				? [pt(left, y + 28), pt(right, y + 51)]
 				: count === 3
-					? [pt(left, y + 37), pt(w / 2, h - 116), pt(right, y - 24)]
+					? [pt(left, controls && !crane ? 148 : y + 37), pt(w / 2, h - 116), pt(right, y - 24)]
 					: count === 4
 						? [pt(left, y + 36), pt(left, h - 124), pt(right, y - 20), pt(right, h - 169)]
 						: [
@@ -143,10 +174,22 @@ export function geometry(width: number, height: number, dpr: number, count: numb
 								pt(w * 0.86, 245),
 							];
 	}
+	// The floor buttons are sized for fingertips in CSS pixels. Reserve
+	// their actual footprint even at fractional DPR on narrow screens.
+	if (controls) {
+		const bottom = h - 37 - Math.ceil(70 / unit);
+		for (const p of positions) p.y = Math.min(bottom, p.y);
+	}
 	return { unit, b, positions };
 }
 const noop = () => {};
-export function printFloor(canvas: HTMLCanvasElement, b: Board, coords: Point[], art: YardArt, play: Playback) {
+export function printFloor(
+	canvas: HTMLCanvasElement,
+	b: Board,
+	coords: Point[],
+	art: YardArt,
+	play: Playback,
+) {
 	const { c, a, pad, ground, frame, machine, spindle } = deck(canvas, b, art);
 	const { all, conveyor } = art;
 	const { stations, shift, receipt, span } = play;
@@ -165,14 +208,15 @@ export function printFloor(canvas: HTMLCanvasElement, b: Board, coords: Point[],
 	for (const i of order) {
 		const { x, y } = coords[i];
 		pad(x, y - 16, receipt.fitted?.[i]?.offline);
-		if (stations[i].kind === 'queue') a.drawImage(all.foundation, 160, 0, 160, 160, x - 80, y - 126, 160, 160);
+		if (stations[i].kind === 'queue')
+			a.drawImage(all.foundation, 160, 0, 160, 160, x - 80, y - 126, 160, 160);
 	}
 	const runs = loom(b.w, b.h, coords, play.wires);
 	for (const [k, [i, j]] of play.wires.entries()) {
 		const cable = fiber(
 			a,
 			all,
-			stations[j].kind === 'queue' ? '#f2a865' : stations[i].kind === 'store' ? '#5ce3bb' : '#9bcaeb',
+			stations[j].kind === 'queue' ? '#bda89e' : stations[i].kind === 'store' ? '#5ce3bb' : '#9bcaeb',
 			runs[k],
 		);
 		cable.install();
@@ -180,17 +224,48 @@ export function printFloor(canvas: HTMLCanvasElement, b: Board, coords: Point[],
 	}
 	const dockBays = coords.map(({ x, y }) => [dockSlot(x, y, 0), dockSlot(x, y, 1)]);
 	const plugs = play.pinsByPad.map((sockets, i) => {
+		if (receipt.fitted?.[i]?.offline) return [];
 		const modules = sockets.flatMap((socket) => {
-			const keys = shift.card.sockets[socket].toggles;
+			const { toggles: keys, module } = shift.card.sockets[socket];
+			if (module) return [module.sprites[play.pins[socket]]];
 			if (!keys) return [play.pins[socket] % parts.length];
-			return keys.flatMap((_, key) => (play.pins[socket] & (1 << key) ? [key + 1] : []));
+			return keys.flatMap((_, key) => (play.pins[socket] & (1 << key) ? [(key + 1) % parts.length] : []));
 		});
-		return modules.map((piece, j) => ({
-			x: coords[i].x + Math.round(34 + (11 * (modules.length - 1)) / 2) - j * 11,
-			y: coords[i].y + Math.round(23 - (6 * (modules.length - 1)) / 2) + j * 6,
-			sheet: parts[piece],
-		}));
+		// The 3-tile fascia has room for five half-tile drawers between
+		// its bevels. Project the ledge once, with extra bays resting on it.
+		// RabbitMQ already has a roller bed there. Its two-bay strip sits
+		// on the lower service door, between the two corner struts.
+		const broker = stations[i].kind === 'queue';
+		const count = Math.min(broker ? 2 : 5, modules.length);
+		return modules
+			.map((piece, j) => {
+				const row = Math.floor(j / count);
+				const along = (j % count) - (count - 1) / 2;
+				return {
+					x: coords[i].x + (broker ? 24 : 36) - 12 * along,
+					y: coords[i].y + Math.round((broker ? 2 : 21) + 7 * along) - 13 * row,
+					sheet: parts[piece],
+					row,
+				};
+			})
+			.sort((a, b) => b.row - a.row);
 	});
+	// Both strips share the queue painter's foundation anchor. RabbitMQ's
+	// return stroke ends on frame 11 at rest. Workers traverse one complete
+	// 24-frame cam cycle per measured service, including the die handoff.
+	function action(index: number, x: number, y: number) {
+		c.drawImage(
+			all[dispatch],
+			(index % 6) * 160,
+			Math.floor(index / 6) * 160,
+			160,
+			160,
+			x - 80,
+			y - 110,
+			160,
+			160,
+		);
+	}
 	function film(name: string, x: number, y: number, t: number, work: boolean, alarm: boolean) {
 		const img = all[name],
 			width = img.width / 6,
@@ -212,7 +287,7 @@ export function printFloor(canvas: HTMLCanvasElement, b: Board, coords: Point[],
 		c.drawImage(ground, 0, 0);
 		const t = reduced ? 0 : (now * 60) / span;
 		const hold = Math.max(6, play.pace * 120);
-		const end = play.at(now + messageHopMs);
+		const end = cargo === 'order' && now === 0 && !play.chosen ? -1 : play.at(now + messageHopMs);
 		for (let k = end; k >= 0; k--) {
 			const { at, pad, from, op } = receipt.marks[k];
 			if (at < now - hold) break;
@@ -223,7 +298,7 @@ export function printFloor(canvas: HTMLCanvasElement, b: Board, coords: Point[],
 					c,
 					(now > at ? ((now - at) * 6) / hold : now - at) + messageHopMs,
 					from > pad,
-					op === 'drop' ? '#ff695e' : op === 'reply' ? '#a5edff' : '#f9c775',
+					op === 'drop' ? '#ff695e' : op === 'reply' ? '#a5edff' : '#d2d9ce',
 				);
 		}
 		for (const i of order) {
@@ -242,9 +317,18 @@ export function printFloor(canvas: HTMLCanvasElement, b: Board, coords: Point[],
 				else
 					switch (s.kind) {
 						case 'client': {
+							if (cargo === 'order') {
+								const newerRequest = (play.dispatched?.request?.at ?? -1) > (play.delivered?.at ?? -1);
+								const reply = newerRequest ? undefined : play.delivered;
+								const step =
+									reduced || now === receipt.duration || play.chosen?.slip
+										? 5
+										: Math.min(5, Math.max(0, Math.floor(((now - (reply?.at ?? now)) * 6) / span)));
+								uplink(c, all[uplinkArt], partSheet, all[returnArt], x, y, play.dispatched, reply, step);
+								break;
+							}
 							frame(c, 0, x, y - 18);
-							const card =
-								cargo === 'order' ? play.delivered : play.chosen?.pad === i && play.chosen.slip ? play.chosen : s.last;
+							const card = play.chosen?.pad === i && play.chosen.slip ? play.chosen : s.last;
 							if (cargo === 'models') {
 								modelDeck(
 									c,
@@ -258,8 +342,7 @@ export function printFloor(canvas: HTMLCanvasElement, b: Board, coords: Point[],
 										? 5
 										: Math.min(5, Math.floor(((now - (card?.at ?? 0)) * 10) / span)),
 								);
-							} else if (cargo === 'order' && !card) receive(c, all[returnArt], x, y, undefined, 0, true);
-							else if (cargo)
+							} else if (cargo)
 								cargoDeck(
 									c,
 									all[returnArt],
@@ -273,7 +356,8 @@ export function printFloor(canvas: HTMLCanvasElement, b: Board, coords: Point[],
 										? 5
 										: Math.max(0, Math.min(5, Math.floor(((now - (card?.at ?? 0)) * 10) / span))),
 								);
-							else if (play.pages) receive(c, all[returnArt], x, y, card, (now - (card?.at ?? 0)) / span, reduced);
+							else if (play.pages)
+								receive(c, all[returnArt], x, y, card, (now - (card?.at ?? 0)) / span, reduced);
 							else dock(c, x, y, 2);
 							machine('client', x, y - 16, active, t, failed);
 							if (!play.pages && card && card.op !== 'drop' && card.op !== 'off') {
@@ -323,6 +407,19 @@ export function printFloor(canvas: HTMLCanvasElement, b: Board, coords: Point[],
 									m?.pair ?? m?.comparison ?? s.last?.pair,
 									m?.comparison ? 0 : play.chosen?.pair ? 5 : m?.pair ? phase : s.last?.pair ? 5 : -1,
 								);
+							else if (cargo === 'order')
+								processor(
+									c,
+									all[processorArt],
+									x,
+									y,
+									inUse?.tier ?? 1,
+									t,
+									active ? ratio : undefined,
+									failed,
+									reduced,
+									m?.op === 'read',
+								);
 							else if (inUse?.tier && inUse.tier > 1)
 								film('nodejs-' + Math.min(4, inUse.tier), x, y, t, active, failed);
 							else if (active) spindle(x, y, m.op === 'read', reduced ? 7 : Math.floor(24 * ratio));
@@ -331,7 +428,10 @@ export function printFloor(canvas: HTMLCanvasElement, b: Board, coords: Point[],
 							break;
 						}
 						case 'queue':
-							if (!paintSorter(c, all.sorter, s.line, x, y - 16, now, reduced, 350 / span))
+							if (cargo === 'order') {
+								if (!paintSorter(c, all[dispatch], s.line, x, y - 16, now, reduced, 350 / span))
+									action(11, x, y - 16);
+							} else if (!paintSorter(c, all.sorter, s.line, x, y - 16, now, reduced, 350 / span))
 								machine('rabbitmq', x, y, active || s.line.depth > 0, t, failed);
 							conveyor.unload(c, s.line, x, y - 16, now, reduced, 480 / span);
 							break;
@@ -382,6 +482,7 @@ export function printFloor(canvas: HTMLCanvasElement, b: Board, coords: Point[],
 								false,
 								failed,
 								noop,
+								m?.op === 'copy',
 							);
 							break;
 						case 'cache':
@@ -398,10 +499,13 @@ export function printFloor(canvas: HTMLCanvasElement, b: Board, coords: Point[],
 								!!m?.purge,
 								failed,
 								noop,
+								m?.op === 'copy',
 							);
 							break;
 						case 'worker':
-							machine('celery', x, y - 16, active, t, failed);
+							if (cargo === 'order')
+								action(36 + (active ? (reduced ? 12 : Math.floor(24 * ratio)) : 0), x, y - 32);
+							else machine('celery', x, y - 16, active, t, failed);
 							break;
 					}
 				c.globalAlpha = 1;
@@ -414,7 +518,9 @@ export function printFloor(canvas: HTMLCanvasElement, b: Board, coords: Point[],
 					}
 				}
 			}
-			for (const p of plugs[i]) stamp(c, all[bank], p.x, p.y, p.sheet[phase]);
+			if (s.loss) c.globalAlpha = 0.4;
+			for (const p of plugs[i]) stamp(c, all[bank], p.x, p.y, p.sheet[s.loss ? 0 : phase]);
+			c.globalAlpha = 1;
 		}
 	};
 }
@@ -445,8 +551,19 @@ export function examine(
 		const tray = play.edit?.models ?? reply?.models ?? play.preview?.models;
 		if (tray) {
 			const pose =
-				still || !reply || play.chosen?.slip ? 5 : Math.min(5, Math.floor(((now - reply.at) * 10) / play.span));
-			return modelCase(c, art.all[caseArt], art.all[modelArt], x, y, tray, !!play.edit || saved || !reply, pose);
+				still || !reply || play.chosen?.slip
+					? 5
+					: Math.min(5, Math.floor(((now - reply.at) * 10) / play.span));
+			return modelCase(
+				c,
+				art.all[caseArt],
+				art.all[modelArt],
+				x,
+				y,
+				tray,
+				!!play.edit || saved || !reply,
+				pose,
+			);
 		}
 		openCase(
 			c,

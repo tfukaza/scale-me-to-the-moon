@@ -1,12 +1,16 @@
 # Scale Me to the Moon
 
-Current release **v0.2**. [Release history](CHANGELOG.md)
+Development version **v0.3**. [Release history](CHANGELOG.md)
 
 A real-time strategy game where you build, scale, and defend backend infrastructure. Think Factorio, but instead of conveyor belts and assembly machines, you're wiring up the backend systems that power the internet.
 
 [Simulation architecture and scenario inventory](docs/game/simulation-engine.md)
 
 ## Play Scale Me to the Moon
+
+Choose **Play campaign** for the [v0.3 rocket workshop](docs/game/flight-workshop.md). Fit modules on Node.js, connect machines with fiber and follow real orders through 56 chapters and 116 goals. The campaign remembers your builds on this device.
+
+### Earlier scenarios
 
 Choose **Play Tutorial** to build your first web server, or open **Scenarios** to choose a difficulty. New Grad covers the fundamentals, Junior explores design tradeoffs, and Senior takes you through a full video site. Staff includes capacity planning and three AI system design interviews. Start with Build an AI agent platform, then try Enterprise knowledge assistant and LLM inference platform.
 

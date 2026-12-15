@@ -66,7 +66,20 @@ export const platforms = deck(
 	['app', 'Node.js A'],
 	['app', 'Node.js B'],
 );
-export const sockets = [route('Blueprint'), route('Package'), slot(2, 1), slot(2, 2), slot(3, 1), slot(3, 2)];
+function mount(port: Port<Wiring>, input: 'blueprint' | 'package' | 'cpu'): Port<Wiring> {
+	return {
+		...port,
+		module: { input, parts: port.options, sprites: input === 'cpu' ? [0, 1, 5] : [1, 2, 4] },
+	};
+}
+export const sockets = [
+	mount(route('Blueprint'), 'blueprint'),
+	mount(route('Package'), 'package'),
+	mount(slot(2, 1), 'cpu'),
+	mount(slot(2, 2), 'cpu'),
+	mount(slot(3, 1), 'cpu'),
+	mount(slot(3, 2), 'cpu'),
+];
 
 const same = (a: Reference, b: Reference) => a.key === b.key && a.part === b.part;
 const hostName = (pad: Host) => (pad === 2 ? 'A' : 'B');
@@ -87,7 +100,9 @@ function read(order: Visit) {
  * hides inside a socket. Only workers installed on the selected host run. */
 function execute(card: ModuleCard, order: Visit) {
 	if (order.subject === 'Blueprint') {
-		const actual = card.rows.filter((row) => row.refs.some((ref) => same(ref, order.stamp))).map((row) => row.id);
+		const actual = card.rows
+			.filter((row) => row.refs.some((ref) => same(ref, order.stamp)))
+			.map((row) => row.id);
 		const candidates = card.rows.map((row) => row.id);
 		return {
 			actual,
@@ -198,7 +213,14 @@ export function runModules(card: ModuleCard, pins: readonly number[], seed: numb
 					0,
 					ok ? 'reply' : 'drop',
 					i,
-					context + detail + ' · ' + (at - order.at) + ' ms' + (result.slip.late ? ' · late' : '') + ' · ' + name,
+					context +
+						detail +
+						' · ' +
+						(at - order.at) +
+						' ms' +
+						(result.slip.late ? ' · late' : '') +
+						' · ' +
+						name,
 					1,
 				);
 				Object.assign(mark, result, { request, input: output?.input });
@@ -207,7 +229,10 @@ export function runModules(card: ModuleCard, pins: readonly number[], seed: numb
 				if (order.at === card.reviewAt && !review) review = mark;
 			};
 			if (!pad)
-				return reply(t.now + hop, 'No live host on ' + (route === 'both' ? 'either route' : route.toUpperCase()));
+				return reply(
+					t.now + hop,
+					'No live host on ' + (route === 'both' ? 'either route' : route.toUpperCase()),
+				);
 			t.at(t.now + hop, () => {
 				const arrival = t.now;
 				// The gateway may have admitted work just before a host went down.

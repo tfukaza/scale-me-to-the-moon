@@ -1,5 +1,13 @@
 # Release history
 
+## v0.3 · In development
+
+- Play 116 rocket workshop goals from New Grad through Staff. Resume builds from the title screen and revisit the earlier scenarios with their original saves.
+- Connect fiber on the floor, route loaded and empty pallets through Node.js modules, set pickup turns with parts and try the three-CPU outage challenge.
+- Watch the receiving lift, processor, storage hoist, replica, cache and queue work on physical cargo. Inspect a pallet or trace a missed delivery back through the machinery.
+
+See the [campaign guide and motion study](docs/game/flight-workshop.md).
+
 ## v0.2
 
 - Play tutorials, campaigns, and drills on a shared simulation engine. Individual packets travel between machines, and results use simulated milliseconds.

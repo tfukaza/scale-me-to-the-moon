@@ -1,15 +1,17 @@
-// A low cache house. The crown follows the lobes of the Cloudflare bell in
-// network.js. Two local copies can be accessed directly under the bell.
 import * as T from 'three';
 import { vaultTransfer } from './pallet-vault.js';
 import { releaseFrame } from './models.js';
 import { projectPoint } from './infrastructure.js';
-import { dark, iron, pewter, nickel, ivory, lamp, ease, panel } from './mechanics.js';
-const orange = 0xeb8736,
-	sun = 0xffb854,
-	rust = 0x9b5034,
-	oxide = 0x683831,
-	red = 0xce6231;
+import { dark, iron, pewter, nickel, lamp, ease } from './mechanics.js';
+// The shallow cache is a refrigerated holding cabinet with two condenser
+// fans. Its gantry lowers a local copy onto a pallet under the open shelf.
+const enamel = 0x387777,
+	lip = 0x709999,
+	recessed = 0x203c40,
+	sill = 0x5d625f,
+	wall = 0x315858,
+	bracket = 0x98968b,
+	steel = 0xbfc3b9;
 const slots = [
 	[-17, 29, 41],
 	[16, 29, 41],
@@ -18,52 +20,70 @@ const inlet = [-39, 45, 8],
 	output = [42, -22, 13],
 	table = [-11, 35, 9];
 const project = (p) => projectPoint(...p);
-function cloud(r) {
-	const s = new T.Shape();
-	s.moveTo(-41 * r, 0);
-	s.lineTo(-41 * r, 7 * r);
-	s.bezierCurveTo(-41 * r, 16 * r, -35 * r, 23 * r, -26 * r, 23 * r);
-	s.bezierCurveTo(-19 * r, 53 * r, 12 * r, 48 * r, 17 * r, 24 * r);
-	s.bezierCurveTo(29 * r, 30 * r, 41 * r, 20 * r, 41 * r, 8 * r);
-	s.lineTo(41 * r, 0);
-	s.closePath();
-	return s;
-}
-function bell({ profile, block, box, shaft, ring }) {
-	// Full-width pressed orange enclosure with rolled seams and a cast front cap.
-	profile(cloud(1), 0, -37, 69, 76, orange);
-	for (const z of [-36, -12, 12, 36]) {
-		profile(cloud(1.022), 0, z, 69, 2.4, red);
-		profile(cloud(1.03), 0, z + 1.2, 69, 1, sun);
+function condenser({ block, profile, post, ring, shaft, box, tube }) {
+	// Flat-faced pressed casing. The shoulder clears the lifting head at
+	// full travel. The fans sit down in circular wells under welded covers.
+	const cap = new T.Shape();
+	cap.moveTo(-40, 0);
+	for (const [x, h] of [
+		[-40, 9],
+		[-34, 15],
+		[34, 15],
+		[40, 9],
+		[40, 0],
+	])
+		cap.lineTo(x, h);
+	cap.closePath();
+	profile(cap, 0, -39, 67, 76, enamel);
+	for (const z of [-37, 28]) {
+		profile(cap, 0, z, 67.8, 5, sill);
+		for (const x of [-30, 30]) post(x, z + 2.5, 82.8, 1.3, 1, steel);
 	}
-	profile(cloud(1), 0, 39, 69, 2, oxide);
-	profile(cloud(0.96), 0, 41, 70, 1.5, orange);
-	const wing = new T.Shape();
-	wing.moveTo(12, 0);
-	wing.lineTo(19, 20);
-	wing.bezierCurveTo(29, 24, 37, 16, 37, 7);
-	wing.lineTo(37, 0);
-	wing.closePath();
-	profile(wing, 0, 42.7, 71, 1, sun);
-	// Blower intake, shutoff and eyebrow above the retrieval rail.
-	shaft(-7, 43, 90, 10.6, 2, rust);
-	shaft(-7, 44, 90, 8, 2, dark);
-	ring(-7, 45, 90, 9, 1.1, sun, 'z');
-	for (let j = -2; j <= 2; j++) block(-7, 45, 89 + j * 3, 14 - Math.abs(j) * 2, 1.2, 1.7, pewter);
-	for (const x of [-34, 31]) shaft(x, 44, 78, 1.4, 2, nickel);
-	block(0, 43, 68, 80, 5, 6, oxide);
-	box(0, 46, 70, 72, 1, 2, lamp(0xffe5a6));
+	for (const x of [-17, 17]) {
+		block(x, 0, 82, 32, 48, 1.25, wall);
+		block(x, 0, 83, 30, 46, 1.25, enamel);
+		for (const z of [-19, 19]) for (const dx of [-12, 12]) post(x + dx, z, 84.1, 1.1, 1, bracket);
+		post(x, 1, 84.25, 13.8, 1.25, dark);
+		ring(x, 1, 85.5, 13.6, 1.4, bracket);
+		for (let j = 0; j < 7; j++) {
+			const a = (j * Math.PI * 2) / 7;
+			const blade = block(x + 6.5 * Math.cos(a), 1 + 6.5 * Math.sin(a), 85.4, 9, 3.7, 0.65, pewter);
+			blade.rotation.y = 0.35 - a;
+		}
+		post(x, 1, 85.8, 4, 1.3, nickel);
+		for (const j of [-1, 1]) block(x + j * 5, 1, 86, 1.6, 26, 1.5, iron);
+		for (const z of [-6, 6]) block(x, 1 + z, 86.5, 24, 1.4, 1.25, iron);
+	}
+	block(0, 38, 67, 80, 5, 11, sill);
+	block(0, 41, 68, 75, 1, 7, recessed);
+	box(0, 42, 72, 64, 1, 1.5, lamp(0x9bc7ba));
+	for (const x of [-37, 37]) shaft(x, 42, 69, 1.25, 1.8, bracket);
+	// A pair of returns sit on the far side of the fan pack.
+	for (const x of [-20, 20]) {
+		tube(
+			[
+				[x, -21, 83],
+				[x, -21, 91],
+				[x * 0.68, -21, 95],
+				[x * 0.35, -21, 95],
+				[x * 0.3, -21, 84],
+			],
+			1.9,
+			bracket,
+		);
+		for (const u of [x, x * 0.3]) post(u, -21, 83.5, 3.2, 4, sill);
+	}
 }
 function casework(m) {
-	const { block, post, box, shaft, ring, profile } = m;
+	const { block, post, box, shaft, ring, tube } = m;
 	block(0, 0, 0, 81, 80, 4, iron);
 	block(0, 0, 4, 80, 79, 3, pewter);
-	block(0, -12, 7, 77, 52, 62, oxide);
+	block(0, -12, 7, 77, 52, 62, recessed);
 	block(0, 14, 7, 74, 2, 60, dark);
 	for (const x of [-36, 36]) {
-		block(x, 0, 7, 5, 78, 62, red);
-		block(x, 41, 7, 5, 4, 61, rust);
-		block(x, 43, 8, 2, 1, 60, sun);
+		block(x, 0, 7, 5, 78, 62, wall);
+		block(x, 41, 7, 5, 4, 61, sill);
+		block(x, 43, 8, 2, 1, 60, lip);
 		for (const h of [7, 61]) block(x, 40, h, 7, 8, 6, pewter);
 	}
 	// The upper apertures remain visible behind the order picker.
@@ -71,53 +91,74 @@ function casework(m) {
 		block(x, 15, h, 31, 2, 23, 0x101b25);
 		block(x, 16, h, 28, 1, 20, iron);
 		for (let i = -2; i <= 2; i++) block(x, 17, h + 10 + i * 3, 21, 1, 1.5, dark);
-		block(x, z, h - 5, 32, 28, 4, rust);
+		block(x, z, h - 5, 32, 28, 4, sill);
 		block(x, z, h - 1, 30, 26, 1, pewter);
 		for (const j of [-1, 1]) {
 			block(x + j * 13, z, h, 2, 25, 3, iron);
 			post(x + j * 14, z - 10, h, 1.5, 22, nickel);
 		}
-		block(x, z + 14, h - 5, 32, 2, 4, red);
-		block(x, z + 15, h - 2, 32, 1, 1, sun);
-		box(x, 20, h + 21, 24, 3, 1, lamp(0xffe4bd));
+		block(x, z + 14, h - 5, 32, 2, 4, wall);
+		block(x, z + 15, h - 2, 32, 1, 1, lip);
+		box(x, 20, h + 21, 24, 3, 1, lamp(0xd6d5bc));
 	}
 	// The receiving shoe and its separate waiting lip sit inside the sill.
 	const [x, z, h] = table;
-	block(x, z, h - 6, 31, 27, 5, rust);
+	block(x, z, h - 6, 31, 27, 5, sill);
 	block(x, z, h - 1, 30, 26, 1, dark);
 	for (let j = -3; j <= 3; j++) shaft(x + 4 * j, z, h - 1, 1.7, 24, j % 2 ? pewter : nickel);
-	for (const sign of [-1, 1]) block(x + 14 * sign, z, h, 2, 27, 3, sun);
-	block(x, z + 14, h - 6, 31, 2, 6, orange);
-	block(x, z + 15, h - 5, 24, 1, 3, oxide);
+	for (const sign of [-1, 1]) block(x + 14 * sign, z, h, 2, 27, 3, lip);
+	block(x, z + 14, h - 6, 31, 2, 6, enamel);
+	block(x, z + 15, h - 5, 24, 1, 3, recessed);
 	for (let j = -2; j <= 2; j++) block(x + 4 * j, z + 16, h - 5, 2, 1, 3, nickel);
 	for (const u of [-26, 5]) {
-		block(u, 18, h, 4, 6, 26, rust);
+		block(u, 18, h, 4, 6, 26, sill);
 		post(u, 21, h, 1.6, 26, nickel);
 	}
-	block(20, 31, 6, 24, 18, 29, red);
-	block(20, 41, 9, 20, 2, 22, rust);
+	block(20, 31, 6, 24, 18, 29, wall);
+	block(20, 41, 9, 20, 2, 22, sill);
 	for (let j = -2; j <= 2; j++) {
 		block(20 + j * 3.3, 42, 12, 2, 1, 15, dark);
 		block(20 + j * 3.3, 43, 12, 0.8, 1, 14, pewter);
 	}
 	const [a, b] = inlet;
-	block(a, b, 0, 20, 20, 5, rust);
+	block(a, b, 0, 20, 20, 5, sill);
 	for (const j of [-1, 1]) block(a + j * 10, b, 4, 2, 20, 5, pewter);
 	for (let j = -2; j <= 2; j++) shaft(a + j * 4, b, 6, 2, 18, j % 2 ? nickel : iron);
 	block(a, b + 10, 1, 21, 2, 5, iron);
-	block(a, b + 11, 5, 20, 1, 1, orange);
+	block(a, b + 11, 5, 20, 1, 1, enamel);
 	// Separate transmission valve on the +X cheek. The top shutter lifts
 	// on a miss to expose the pneumatic return to the origin.
-	block(38, 0, 7, 2, 76, 61, rust);
-	profile(panel(0, 0, 69, 45, 4), 39, 0, 45, 1.4, oxide, true);
-	profile(panel(0, 0, 66, 41, 3), 40, 0, 45, 1.3, red, true);
-	profile(cloud(0.56), 42, 0, 42, 1.8, ivory, true);
+	block(38, 0, 7, 2, 76, 61, sill);
+	for (const z of [-19, 17]) {
+		block(39.5, z, 40, 2, 35, 26, wall);
+		block(41, z, 41, 1.4, 33, 24, enamel);
+		for (const y of [44, 62]) for (const d of [-12, 12]) shaft(42, z + d, y, 1.1, 1.5, nickel, true);
+	}
+	for (let j = 0; j < 4; j++) {
+		block(42, -19, 45 + j * 4, 1.5, 18, 2, dark);
+		block(42, -19, 47 + j * 4, 2, 18, 1.2, lip);
+	}
+	for (const z of [8, 17, 26]) {
+		tube(
+			[
+				[39, z, 78],
+				[44, z, 77],
+				[46, z, 70],
+				[46, z, 51],
+				[44, z, 46],
+				[40, z, 46],
+			],
+			2,
+			pewter,
+		);
+		for (const y of [50, 68]) post(46, z, y, 2.8, 3.5, bracket);
+	}
 	block(40, -9, 22, 3, 45, 15, dark);
 	for (let j = 0; j < 5; j++) block(41, 5 + j * 6, 9, 2, 3, 11, iron);
-	block(41, 18, 20, 2, 32, 2, orange);
+	block(41, 18, 20, 2, 32, 2, enamel);
 	shaft(39, -22, 14, 10, 2, iron, true);
 	ring(40, -22, 14, 8, 1.5, nickel, 'x');
-	bell(m);
+	condenser(m);
 }
 function pickup(slot, t) {
 	// A normally retracted vacuum cup. Lead the duplicate out past the
@@ -139,22 +180,34 @@ function pickup(slot, t) {
 	];
 	return { record, arm };
 }
-function rail(m, state, active) {
-	const { block, box, shaft } = m;
-	const [x, z, h] = state.arm;
-	shaft(0, 45, 74, 1.8, 71, nickel, true);
-	block(x, 41, 69, 13, 9, 5, iron);
-	block(x, 45, 69, 11, 3, 6, orange);
-	box(x, 47, 71, 8, 1, 2, lamp(active ? 0x8affcf : 0xffd66e));
-	block(x, (45 + z) / 2, 69, 6, Math.abs(45 - z) + 4, 2, pewter);
+function rail({ block, box, shaft }, state, active) {
+	const [x, z] = state.arm;
+	shaft(0, 44, 69, 2.2, 74, steel, true);
+	for (const sign of [-1, 1]) {
+		block(sign * 34, 43, 64, 6, 9, 10, sill);
+		shaft(sign * 34, 48, 69, 1.8, 2, nickel);
+	}
+	block(x, 43, 65, 16, 10, 9, iron);
+	block(x, 48, 66, 14, 4, 8, bracket);
+	for (const side of [-1, 1]) shaft(x + side * 5, 50, 70, 1.15, 2, iron);
+	box(x, 50, 68, 5, 1, 2, lamp(active ? 0x86eed4 : 0x7d8a82));
+	block(x, (44 + z) / 2, 69, 6, Math.abs(44 - z) + 5, 2, pewter);
 }
-function claw(m, state, active) {
-	const { post, spring } = m;
+function claw({ post, block }, state, active) {
 	const [x, z, h] = state.arm;
-	post(x, z, h, 2.4, 70 - h, nickel);
-	if (h < 57) spring(x, z, h + 3, 3.6, 62 - h, 5, 0.8, 0xefa342);
-	post(x, z, h, 7, 1.5, iron);
-	post(x, z, h + 1.5, 5, 2, active ? 0x59dab4 : rust);
+	// Three nested cylinders hang from the rail. Each stage remains in
+	// its bushing as the pickup shoe clears the shelf and lowers a copy.
+	const travel = 70 - h;
+	post(x, z, h, 2.1, travel, nickel);
+	post(x, z, h + travel * 0.33, 3, travel * 0.67, sill);
+	post(x, z, h + travel * 0.63, 4, travel * 0.37, iron);
+	if (travel > 8) {
+		post(x, z, h + travel * 0.33, 3.4, 2, bracket);
+		post(x, z, h + travel * 0.63, 4.5, 2, steel);
+	}
+	post(x, z, h, 6.6, 1.6, dark);
+	post(x, z, h + 1.5, 5.5, 2, active ? lip : bracket);
+	if (travel > 6) block(x, z, h + 3.5, 8, 8, 2, iron);
 }
 function bypass(m, step) {
 	const { block, box, post, shaft } = m;
@@ -164,36 +217,36 @@ function bypass(m, step) {
 	for (let i = 0; i < 3; i++) {
 		const z = 19 - i * 12;
 		for (const s of [-1, 1]) {
-			const wedge = box(45, z, 28 + 2.5 * s, 1.6, 8, 3, step > i ? lamp(0xffca65) : iron);
+			const wedge = box(45, z, 28 + 2.5 * s, 1.6, 8, 3, step > i ? lamp(0x9ad9d5) : iron);
 			wedge.rotation.x = -s * 0.75;
 		}
 	}
-	// Roll the slats into a fixed head instead of passing through the cloud.
-	for (let j = 0; j < 5; j++) if (j + step < 5) block(47, 7, 23 + j * 3 + lift, 2, 44, 2.8, orange);
-	block(47, 7, 21 + lift, 2, 46, 2, sun);
-	block(46, 7, 37, 3, 47, 3, rust);
+	// Roll the slats into a fixed head instead of passing through the cover.
+	for (let j = 0; j < 5; j++) if (j + step < 5) block(47, 7, 23 + j * 3 + lift, 2, 44, 2.8, enamel);
+	block(47, 7, 21 + lift, 2, 46, 2, lip);
+	block(46, 7, 37, 3, 47, 3, sill);
 	for (const z of [-17, 31]) {
 		post(47, z, 19, 1.5, 21, nickel);
-		shaft(48, z, 22 + lift, 2.3, 3, rust, true);
+		shaft(48, z, 22 + lift, 2.3, 3, sill, true);
 	}
 }
 function chamber({ block, box }, phase, purge) {
 	const [x, z, h] = output;
-	block(x, z, 1, 20, 27, 8, rust);
+	block(x, z, 1, 20, 27, 8, sill);
 	block(x, z, 9, 22, 26, 2, nickel);
 	block(x, z, 11, 20, 25, 2, dark);
 	for (const j of [-1, 1]) {
 		const p = z + j * (11 - phase * 1.8);
-		block(x, p, h, 22, 4, 5, purge ? red : pewter);
+		block(x, p, h, 22, 4, 5, purge ? 0x995048 : pewter);
 		block(x, p, h + 5, 22, 4, 1, nickel);
 	}
 	for (let j = 0; j < 5; j++)
 		box(x + 10, z - 8 + j * 4, 3, 1, 2.4, 4, j <= phase ? lamp(purge ? 0xff935e : 0x6af3cb) : iron);
 }
 function bellLamp({ post, box }, alarm) {
-	post(30, 40, 80, 4, 3, rust);
-	post(30, 40, 83, 3.6, 7, alarm ? 0xff4b2e : oxide);
-	box(30, 40, 90, 4, 4, 1, alarm ? lamp(0xffe4a0) : nickel);
+	post(30, 39, 76, 4, 3, sill);
+	post(30, 39, 79, 3.2, 5, alarm ? 0xe55744 : 0x487575);
+	box(30, 39, 84, 5, 5, 1, alarm ? lamp(0xffe4a0) : nickel);
 }
 // Both sides of a miss use the same telescoping shoe. The arm folds
 // around a low bearing on the front corner instead of crossing the wall.
@@ -205,7 +258,7 @@ function transfer(index) {
 	const [x, z, h] = from.map((v, i) => v + (to[i] - v) * t + (i === 2 ? 5 : 38) * curve);
 	const data = releaseFrame(
 		({ block, post, strut }) => {
-			const tint = local ? rust : 0x345e89;
+			const tint = local ? sill : 0x345e89;
 			const start = [40, 40, 0];
 			const end = [x, z, h - 13];
 			strut(start, end, 2.7, nickel);
@@ -217,11 +270,11 @@ function transfer(index) {
 			);
 			post(40, 40, -4, 5.7, 9, iron);
 			post(40, 40, 5, 5, 1.5, pewter);
-			post(40, 40, 6.5, 2, 1.5, sun);
+			post(40, 40, 6.5, 2, 1.5, lip);
 			post(x, z, h - 16, 6, 6, iron);
 			block(x, z, h - 11, 26, 26, 2, tint);
 			block(x, z, h - 9, 27, 27, 1.5, nickel);
-			for (const side of [-1, 1]) block(x + side * 12, z, h - 7.5, 2, 26, 1.6, sun);
+			for (const side of [-1, 1]) block(x + side * 12, z, h - 7.5, 2, 26, 1.6, lip);
 		},
 		160,
 		176,

@@ -1,5 +1,9 @@
 # Pallet Works
 
+[Play the v0.3 campaign](http://127.0.0.1:5197/campaign) · [Campaign and controls](flight-workshop.md)
+
+The following practice boards preserve the earlier comparisons.
+
 [Play the 19 New Grad kit levels](http://127.0.0.1:5197/preview/pallet-works?mode=kits) · [Level review](new-grad-kits.md) · [36 measured goals](new-grad-kit-results.md)
 
 [Play all 44 chapters](http://127.0.0.1:5197/preview/pallet-works) · [Watch 27 seconds of playback](recordings/works.mp4) · [Compare all 88 goals](works-results.md) · [Original and new versions side by side](construction-coverage.md)
@@ -12,7 +16,7 @@ The critical difference came from **what survives after the box moves on**. A qu
 
 [Try Cron jobs](http://127.0.0.1:5197/preview/pallet-works?chapter=cron-jobs) to build timed read parcels on two terminals. The [three-goal study](scripts/cron-jobs.md) compares blueprint refreshes with polling job receipts and shows when eliminating a queue can hurt a customer.
 
-[Senior and Staff transfer review](senior-staff-kit-review.md) covers all 28 visible goals, including a kit replay of the GPU outage and a placement rematch using an existing host failure. These experiments run outside the playable menu.
+[Senior and Staff transfer review](senior-staff-kit-review.md) covers all 28 visible goals, including a kit replay of the GPU outage and a placement rematch using an existing host failure. The original review predates their integration into the v0.3 campaign.
 
 ## Start with three comparisons
 

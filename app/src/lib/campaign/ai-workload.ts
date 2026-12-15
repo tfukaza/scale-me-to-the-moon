@@ -10,7 +10,17 @@ interface Source {
 	lane: string;
 	workers: string[];
 }
+// Optional observations carry the actual reservation and lookup result to replay.
+// A reservation may extend past close. Only the finish callback confirms delivery.
+export interface WorkObserver {
+	arrive(id: number, at: number): void;
+	lookup(id: number, revoked: boolean, denied: boolean, cached: boolean, revision: number, current: number, end: number): void;
+	reserved(id: number, queue: string, worker: string, start: number, first: number, end: number): void;
+	finish(id: number, end: number): void;
+	lost(worker: string): void;
+}
 export interface Workload {
+	observe?: WorkObserver;
 	sources: Source[];
 	index?: string;
 	log?: string;
@@ -96,6 +106,7 @@ export class AIWorkload {
 			const lost = this.fleet.reduce((a, b) => (this.counts.get(a)! >= this.counts.get(b)! ? a : b));
 			this.fleet.splice(this.fleet.indexOf(lost), 1);
 			this.counts.set(lost, this.counts.get(lost)! - 1);
+			plan.observe?.lost(lost);
 		}
 		const change = plan.change;
 		if (change)
@@ -131,6 +142,7 @@ export class AIWorkload {
 		this.readings[key] = list[Math.ceil(list.length * 0.95) - 1];
 	}
 	private finish(r: Result) {
+		this.plan.observe?.finish(r.id, r.end);
 		const m = this.readings;
 		if (r.correct) m['Correct outcomes']++;
 		if (r.label === 'Chat') m.Chats++;
@@ -139,6 +151,7 @@ export class AIWorkload {
 		this.rows.push([String(r.id + 1), r.label, r.detail, String(r.end - r.start)]);
 	}
 	private arrive(at: number, i: number) {
+		this.plan.observe?.arrive(i, at);
 		const { route, kind, change } = this.plan;
 		const [fiber, app, target] = route;
 		const pool = kind === 'inference';
@@ -177,6 +190,7 @@ export class AIWorkload {
 				m.Tokens += 400;
 				if (cache) fill(this.answers, key, { expires: r.end + ttl, version }, at, defaultCachePolicy.entries);
 			}
+			this.plan.observe?.lookup(i, revoked, deny, cached, version, current, r.end);
 			if (revoked && !deny) m['Private passages']++;
 			if (!deny && version !== current) m['Stale citations']++;
 			r.correct = revoked ? deny : !deny && version === current;
@@ -199,6 +213,7 @@ export class AIWorkload {
 			r.label = archive ? 'Archive' : 'Chat';
 			r.end = this.reserve(i + 100, r.end, prefill + decode, source, slot);
 			r.first = r.end - decode;
+			this.plan.observe?.reserved(i, source.id, this.fleet[slot], r.first - prefill - 4, r.first, r.end);
 			if (!archive) this.engine.schedule(r.first, { token: r.first - at });
 			m.Tokens += output + (archive ? 1200 : 100);
 			this.outputTokens += output;

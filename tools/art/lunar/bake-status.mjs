@@ -13,7 +13,10 @@ const frames = {};
 const atlas = new YardSheet();
 try {
 	const page = await artStudio(browser);
-	frames.intake = { slots: await page.evaluate(async () => (await import('/pallet-intake.js')).mounts()) };
+	frames.intake = await page.evaluate(async () => {
+		const { mounts, ejector } = await import('/pallet-intake.js');
+		return { slots: mounts(), ejector: ejector() };
+	});
 	for (const [part, count] of Object.entries({ bed: 1, lip: 1, gate: 6, drop: 18 })) {
 		const row = [];
 		for (let i = 0; i < count; i++) {

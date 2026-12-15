@@ -1,0 +1,139 @@
+import { it, expect } from 'vitest';
+import { constructionGoal, clusterById, score } from '../../../campaign/infrastructure';
+import { InfrastructureRun } from '../../../game/infrastructure/runtime';
+import { validPlan } from '../../../game/infrastructure/plan';
+import { advancedFleet } from '../advanced-fleet';
+import { planned } from '../advanced-fleet-calendar';
+import { installed } from '../advanced-fleet-run';
+import { interruptedBurst } from '../advanced-fleet-cluster';
+import { passes } from '../playback';
+import { advancedFleetWins as wins, interruptedBurstWin } from './advanced-fleet-wins';
+
+const cards = advancedFleet.cards;
+const play = (i: number, pins = wins[i]) => advancedFleet.run(cards[i], pins, 7143);
+const values = (i: number, pins = wins[i]) => play(i, pins).checks.map((c) => c.value);
+it('fits each chapter with a stable kit and a design that needs changing', () => {
+	expect(cards).toHaveLength(14);
+	expect(wins).toHaveLength(cards.length);
+	for (const [i, card] of cards.entries()) {
+		expect(card.pads.length).toBeLessThanOrEqual(6);
+		if (card.goal > 1) expect(card.sockets).toBe(cards[i - 1].sockets);
+	}
+});
+for (const [i, c] of cards.entries()) {
+	it(
+		c.id +
+			'/' +
+			c.goal +
+			' agrees with shared grading on two seeds and keeps labels and thresholds out of work',
+		() => {
+			for (const seed of [7143, 4919]) {
+				for (const pins of [c.start, wins[i]]) {
+					const result = advancedFleet.run(c, pins, seed);
+					const pass = result.checks.every(passes);
+					expect(pass).toBe(pins !== c.start);
+					if (c.kind === 'portfolio') {
+						const base = planned(c, pins, seed);
+						base.run.finish();
+						expect(base.passed()).toBe(pass);
+						for (const f of base.fleets)
+							expect(result.marks.some((m) => m.request?.address.includes(f.forecast.name))).toBe(true);
+					} else {
+						const goal = constructionGoal(clusterById.get(c.id)!, c.goal - 1);
+						const plan = installed(c, pins);
+						expect(validPlan(plan)).toBe(true);
+						const base = new InfrastructureRun(plan, goal.demand, seed);
+						base.advanceTo(result.duration);
+						const f = base.snapshot();
+						expect(score(f, goal.targets).every((q) => q.pass)).toBe(pass);
+						expect(result.checks.at(-1)!.value).toBe(f.cost);
+						expect(
+							result.marks.filter((m) => m.request?.operation === 'Create' && m.slip?.complete),
+						).toHaveLength(f.completed);
+					}
+					expect(result.marks.length).toBeLessThan(500);
+					expect(result.marks.some((m) => m.request)).toBe(true);
+					expect(
+						result.marks.every(
+							(m) =>
+								m.at <= result.duration &&
+								m.pad < c.pads.length &&
+								(!m.request || (m.request.at <= m.at && !!m.order && !!m.slip)),
+						),
+					).toBe(true);
+				}
+			}
+			const alt = structuredClone(c);
+			alt.id = alt.title = alt.lesson = alt.brief = 'unrelated';
+			for (const p of alt.pads) p.name = 'renamed';
+			for (const s of alt.sockets) {
+				s.title = 'other';
+				s.options = s.options.map(() => '?');
+			}
+			const before = play(i);
+			expect(advancedFleet.run(alt, wins[i], 7143)).toEqual(before);
+			alt.targets = [];
+			expect(advancedFleet.run(alt, wins[i], 7143)).toEqual({ ...before, checks: [] });
+		},
+	);
+}
+it('keeps the original package and charges work for actual contents', () => {
+	const card = structuredClone(cards[0]);
+	if (card.kind !== 'infrastructure') throw Error();
+	card.batches!.video.contents = [0, 2];
+	const r = advancedFleet.run(card, wins[0], 7143);
+	expect(r.checks[0].value).toBe(0);
+	const short = r.marks.find((m) => m.request)!;
+	expect(short.at).toBe(4004);
+	expect(short.order?.wanted).toHaveLength(3);
+	expect(short.order?.actual).toHaveLength(2);
+	const spot = play(0, [1, 0, 1, 2, 0, 0, 0]);
+	expect(spot.checks[0].value).toBe(3);
+	expect(spot.marks.filter((m) => m.request)).toHaveLength(6);
+	expect(spot.marks.some((m) => m.text.includes('interrupted'))).toBe(true);
+});
+it('separates recurrent worker availability from logging and from arrivals', () => {
+	expect(values(1)).toEqual([100, 10, 3400, 7.7]);
+	expect(values(1, [1, 1, 1, 2, 1, 0, 2])).toEqual([100, 8, 3400, 7.7]);
+	expect(values(1, [1, 1, 1, 2, 1, 2, 2])).toEqual(values(1));
+	expect(values(1, [1, 1, 1, 2, 1, 1, 0])).toEqual([100, 10, 0, 7.7]);
+});
+it('checks the serving edition even if every request was timely', () => {
+	const stale = play(2, [0, 1, 1, 0, 0, 0]);
+	expect(stale.checks.map((c) => c.value)).toEqual([100, 420, 0, 1.36]);
+	expect(stale.marks[stale.checks[2].focus!].stale).toHaveLength(2);
+	expect(values(3, [3, 2, 0, 0, 1, 2])).toEqual([100, 120, 200, 200, 3.65]);
+	expect(values(3)).toEqual([100, 1140, 200, 200, 3.65]);
+});
+it('checks WAN delivery, not just traffic', () => {
+	const slow = values(6, [0, 0, 1, 1, 2, 1, 2]);
+	expect(slow[1]).toBe(1338);
+	expect(slow[0]).toBeCloseTo(81.48);
+	expect(values(6)[0]).toBeCloseTo(97.68);
+});
+it('checks each sports forecast and keeps separate records for intake and publish', () => {
+	const fixed = play(7, [1, 5, 2, 3, 4, 0, 2, 1]);
+	expect(fixed.checks[0].value).toBe(100);
+	expect(fixed.checks[1].value).toBeCloseTo(81.385, 2);
+	const late = fixed.marks[fixed.checks[1].focus!];
+	expect(late.text).toContain('Overtime');
+	expect(late.order!.actual.length).toBeLessThan(late.input!.order.actual.length);
+	expect(values(7)).toEqual([100, 100, 0, 1463]);
+	expect(values(8, [3, 3, 3, 1, 0, 1])[1]).toBeCloseTo(97.23);
+	expect(values(8)[1]).toBeCloseTo(99.2);
+});
+it('holds the fleet fixed during the host loss rematch and rewards placement', () => {
+	const run = (p: readonly number[]) =>
+		advancedFleet.run(interruptedBurst, p, 7143).checks.map((c) => c.value);
+	expect(run(interruptedBurst.start)[0]).toBeCloseTo(98.71);
+	expect(run(interruptedBurstWin)).toEqual([100, 8, 5.92]);
+	expect(run([4, 0, 3, 2, 2, 2])).toEqual([100, 6, 5.92]);
+});
+it('surfaces the rapid shortage and includes obligations after the final day', () => {
+	const multi = play(12, cards[12].start);
+	expect(multi.checks[1].value).toBe(192);
+	expect(multi.marks[multi.checks[1].focus!].text).toContain('Rapid');
+	expect(values(12)[2]).toBeCloseTo(7617.67);
+	expect(values(13, cards[13].start)[2]).toBeCloseTo(14199.42);
+	expect(values(13)[2]).toBeCloseTo(12441.42);
+});

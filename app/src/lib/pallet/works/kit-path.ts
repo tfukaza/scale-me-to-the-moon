@@ -210,7 +210,9 @@ export function packPath(base: KitCard): KitCard {
 	};
 }
 
-interface Brief extends Partial<Pick<KitCard, 'limit' | 'start' | 'check' | 'showQuery' | 'revisit'>> {
+interface Brief extends Partial<
+	Pick<KitCard, 'limit' | 'start' | 'check' | 'showQuery' | 'revisit' | 'promise'>
+> {
 	requests?: readonly Demand[];
 	title: string;
 	brief: string;
@@ -241,6 +243,7 @@ chapter(
 	[
 		{
 			title: 'The new nozzle',
+			promise: 'Save once · Return 2 copies · 80 ms each',
 			brief:
 				'Rae brings a nozzle to replace the fins. Wire the dock, Node.js and PostgreSQL. Return a save receipt and two copies of the new kit within 80 ms each.',
 			lesson:
@@ -248,7 +251,13 @@ chapter(
 		},
 	],
 	(base) => ({
-		sockets: [base.sockets[0], { ...base.sockets[1], title: 'DB link' }, incoming, outgoing, base.sockets[2]],
+		sockets: [
+			base.sockets[0],
+			{ ...base.sockets[1], title: 'DB link' },
+			{ ...incoming, module: { input: 'loaded', sprites: [0, 1], parts: incoming.options } },
+			{ ...outgoing, module: { input: 'empty', sprites: [0, 2], parts: outgoing.options } },
+			{ ...base.sockets[2], module: { input: 'return', sprites: [3, 4], parts: base.sockets[2].options } },
+		],
 		start: [0, 0, 0, 0, 1],
 	}),
 );

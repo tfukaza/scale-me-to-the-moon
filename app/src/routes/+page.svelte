@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { hasCampaign } from '$lib/pallet/works/progress';
 	import { releaseLabel, sandboxEnabled } from '$lib/release';
 	import AudioControls from '$lib/audio/AudioControls.svelte';
 	import OrbitalTraffic from '$lib/factory/OrbitalTraffic.svelte';
@@ -42,7 +43,7 @@
 	const scenarioPanelId = $props.id();
 	let tier = $state<Difficulty>('New Grad');
 	const deskOpen = $derived(page.url.searchParams.get('desk') === 'contracts');
-	const canContinue = $derived(!!workshop || !!saved);
+	let resumeCampaign = $state(false);
 
 	$effect(() => {
 		const rank = page.url.hash.slice(1);
@@ -56,6 +57,7 @@
 
 	onMount(() => {
 		try {
+			resumeCampaign = hasCampaign(localStorage);
 			saved = continueWorkshop(localStorage);
 			run = readPlayableFactoryRun(localStorage);
 			if (localStorage.getItem('moon-last-workshop') === 'campaign') workshop = resumeWorkshopLink();
@@ -91,14 +93,15 @@
 		<div class="station" style:--pixels={grid.floor} aria-hidden="true"><div class="scene" use:titleFloor></div></div>
 		<div class="actions">
 			<nav class="main-links" aria-label="Main menu">
+				<a class="launch" href="/campaign"><PixelIcon name="Play" size={18} /><span>{resumeCampaign ? 'Continue campaign' : 'Play campaign'}</span></a>
 				{#if workshop}
-					<a class="launch" href={workshop.href} title={workshop.title}><PixelIcon name="Play" size={18} /><span>{workshop.href.endsWith('?restart=1') ? 'Restart scenario' : 'Continue scenario'}</span></a>
+					<a href={workshop.href} title={workshop.title}><PixelIcon name="Play" size={18} /><span>{workshop.href.endsWith('?restart=1') ? 'Restart scenario' : 'Continue scenario'}</span></a>
 				{:else if saved}
-					<a class="launch" title={saved.name} href={saved.mode === 'factory' && run ? chapterLocation(run.offer)?.href ?? '/factory' : '/' + saved.mode}>
+					<a title={saved.name} href={saved.mode === 'factory' && run ? chapterLocation(run.offer)?.href ?? '/factory' : '/' + saved.mode}>
 						<PixelIcon name="Play" size={18} /><span>Continue</span>
 					</a>
 				{/if}
-				<a class:launch={!canContinue} href="/tutorial"><PixelIcon name="BookOpen" size={18} /><span>Play Tutorial</span></a>
+				<a href="/tutorial"><PixelIcon name="BookOpen" size={18} /><span>Play Tutorial</span></a>
 				<a bind:this={scenarioLink} href="/?desk=contracts" data-sveltekit-noscroll aria-haspopup="dialog"><PixelIcon name="Boxes" size={18} /><span>Scenarios</span></a>
 				{#if sandboxEnabled}
 					<a href="/sandbox"><PixelIcon name="Infinity" size={18} /><span>Sandbox</span></a>

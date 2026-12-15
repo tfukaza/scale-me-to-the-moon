@@ -17,7 +17,19 @@ interface Api {
 	parallel: boolean;
 	durable: boolean;
 }
+// Replay receives primitive snapshots only. It never holds live jobs or mutable run state.
+export interface PlatformObserver {
+	ack(id: number, at: number): void;
+	poll(id: number, client: number, at: number, end: number, status: string): void;
+	enqueue(id: number, step: number, at: number): void;
+	dispatch(id: number, step: number, at: number, duration: number, throttled: boolean): void;
+	crash(id: number, time: number, step: number, saved: number, retry: boolean): void;
+	repeat(id: number, step: number, at: number): void;
+	commit(id: number, step: number, at: number): void;
+	done(id: number, at: number): void;
+}
 interface Platform {
+	observe?: PlatformObserver;
 	board: Board;
 	duration: number;
 	lease: number;
@@ -141,6 +153,7 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 		gets++;
 		request(r, a, at, true, (end) => {
 			const status = a.db === r.api.db ? r.state : 'unknown';
+			p.observe?.poll(r.id, client, at, end, status);
 			if (status === 'unknown') unknown++;
 			if (client === 0 && r.id <= 2 && exchanges.length < 120)
 				exchanges.push([
@@ -159,6 +172,7 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 	}
 	function ack(r: Run, at: number) {
 		r.ack = at;
+		p.observe?.ack(r.id, at);
 		if (p.clients && r.id <= 2)
 			exchanges.push([
 				String(Math.round(at)),
@@ -171,11 +185,13 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 	}
 	function complete(r: Run, at: number) {
 		r.done = at;
+		p.observe?.done(r.id, at);
 		r.state = 'completed';
 		if (!r.saved.size) r.saved.add(5);
 		if (r.ack === undefined) ack(r, at);
 	}
 	function enqueue(r: Run, step: number, at: number) {
+		p.observe?.enqueue(r.id, step, at);
 		queues
 			.get(r.queue)!
 			.admit({
@@ -201,6 +217,7 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 		const advance = (time: number) => {
 			if (r.state === 'failed') return;
 			r.steps.add(step);
+			p.observe?.commit(r.id, step, time);
 			const joined = r.join.commit({ key: r.id, field: String(step) });
 			if (r.api.durable) r.saved.add(step);
 			if (step === 5) for (const completed of r.steps) r.saved.add(completed);
@@ -238,6 +255,7 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 				const duration = job.throttled
 					? 150
 					: (check ? 400 : step === 4 ? 500 : model ? 350 : 100) / (job.interrupted ? 2 : 1);
+				p.observe?.dispatch(r.id, step, at, duration, job.throttled);
 				if (job.throttled) throttles++;
 				else {
 					if (model) active++;
@@ -257,6 +275,7 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 						r.crash = time;
 						const rebuild = (step === 4 || !r.api.parallel) && r.saved.size < step - 1;
 						const outcome = owner.fail(job, rebuild ? Infinity : time + 500);
+						p.observe?.crash(r.id, time, step, r.saved.size, outcome === 'retry');
 						if (rebuild && outcome === 'retry') r.retry = job;
 						incidents.push([
 							String(r.id),
@@ -272,6 +291,7 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 								for (const s of r.steps)
 									if (!r.join.has(r.id, String(s))) {
 										replayed++;
+										p.observe?.repeat(r.id, s, retry);
 										r.steps.delete(s);
 										if (r.api.parallel || s === 1) enqueue(r, s, retry);
 									}

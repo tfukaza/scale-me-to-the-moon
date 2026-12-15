@@ -27,11 +27,15 @@ try {
 		const { initialPolicy, portfolio } = await import('/src/lib/game/resources/portfolio.ts');
 		const { inspectOrder, piece } = await import('/src/lib/game/resources/order.ts');
 		const ranks = ['Senior', 'Staff'];
-		const chapters = ranks.flatMap(menuChapters);
+		// Keep the original side-by-side study reproducible when new desk chapters ship.
+		const { campaign: course } = await import('/src/lib/pallet/works/course.ts');
+		const visible = ranks.flatMap(menuChapters);
+		const ported = new Set(course.map((s) => s.card.id));
+		const chapters = visible.filter((c) => ported.has(c.id));
 		const offDesk = ranks.map((rank) => ({
 			rank,
 			goals: rankChapters(rank)
-				.filter((c) => !chapters.some((visible) => visible.id === c.id))
+				.filter((c) => !visible.some((entry) => entry.id === c.id))
 				.flatMap((c) => c.workloads),
 		}));
 		const records = [];
@@ -394,6 +398,7 @@ try {
 			records,
 			alternatives,
 			offDesk,
+			outsideStudy: visible.filter((c) => !ported.has(c.id)).map((c) => c.id),
 			batches,
 			checks,
 			cacheTrace,

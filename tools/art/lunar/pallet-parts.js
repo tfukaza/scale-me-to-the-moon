@@ -6,10 +6,10 @@ import { finish } from './clockwork.js';
 import { dark, iron, pewter, nickel, ivory, lamp } from './mechanics.js';
 
 export const names = ['Nose cone', 'Fins', 'Nozzle', 'Capsule', 'Fuel tank', 'Solar array'];
-const red = 0xff403e,
-	blue = 0x238cfa,
-	orange = 0xff6315,
-	gold = 0xffd83b;
+const red = 0xc34943,
+	blue = 0x487fa5,
+	alloy = 0x879296,
+	tankPaint = 0x53998b;
 const tilt = Math.asin(14 / 24);
 const front = Math.PI / 4;
 const along = (angle, x, y, z) => new T.Vector3(x, y, z).applyAxisAngle(new T.Vector3(0, 1, 0), angle);
@@ -56,15 +56,15 @@ function fins(m, y) {
 
 function nozzle(m, y) {
 	// Open bell facing up, with a dark inner throat and a rolled lip.
-	m.post(0, 0, y, 6.1, 2, orange);
+	m.post(0, 0, y, 6.1, 2, alloy);
 	m.post(0, 0, y + 2, 4, 3.6, dark);
 	m.ring(0, 0, y + 3.8, 4.6, 1, nickel);
-	taper(m, y + 5.6, 7.7, 4.3, 8.5, orange);
-	m.ring(0, 0, y + 9, 6.1, 0.7, 0xa34e1a);
-	m.post(0, 0, y + 13.3, 8.5, 1.3, orange);
-	m.post(0, 0, y + 14.6, 7.2, 0.3, 0x913f21);
+	taper(m, y + 5.6, 7.7, 4.3, 8.5, alloy);
+	m.ring(0, 0, y + 9, 6.1, 0.7, 0x5e6974);
+	m.post(0, 0, y + 13.3, 8.5, 1.3, alloy);
+	m.post(0, 0, y + 14.6, 7.2, 0.3, 0x3e5259);
 	m.post(0, 0, y + 14.9, 5.7, 0.2, 0x1d1623);
-	m.ring(0, 0, y + 14.9, 8, 0.95, 0xff9c40);
+	m.ring(0, 0, y + 14.9, 8, 0.95, 0xd6d6c6);
 }
 
 function capsule(m, y) {
@@ -98,20 +98,20 @@ function tank(m, y) {
 		const body = m.post(x, 0, y + 7.5 - length / 2, r, length, c);
 		turn(body, angle).rotation.z = Math.PI / 2;
 	};
-	cylinder(0, 6.6, 13.8, gold);
+	cylinder(0, 6.6, 13.8, tankPaint);
 	for (const sign of [-1, 1]) {
-		cylinder(sign * 4.8, 6.9, 1.4, 0x70512e);
-		cylinder(sign * 7.1, 5.6, 1.2, gold);
+		cylinder(sign * 4.8, 6.9, 1.4, 0x343d43);
+		cylinder(sign * 7.1, 5.6, 1.2, tankPaint);
 		cylinder(sign * 7.9, 2.3, 0.7, nickel);
 	}
 	m.post(0, 0, y + 14, 1.8, 1.4, iron);
-	m.post(0, 0, y + 15.4, 2.3, 1, 0xffc632);
+	m.post(0, 0, y + 15.4, 2.3, 1, 0xaac2be);
 }
 
 function solar(m, y) {
 	m.post(0, 0, y, 3.3, 2.6, pewter);
 	m.post(0, 0, y + 2.6, 1.35, 9, nickel);
-	turn(m.block(0, 0, y + 9.6, 14, 1.5, 1.4, gold), front);
+	turn(m.block(0, 0, y + 9.6, 14, 1.5, 1.4, tankPaint), front);
 	const pitch = -0.41;
 	for (const x of [-5.15, 5.15]) {
 		const panel = (dx, dy, z, width, height, depth, color) => {
@@ -120,7 +120,7 @@ function solar(m, y) {
 		};
 		panel(0, 0, 0, 7.8, 13.8, 1.6, dark);
 		for (const dx of [-1.8, 1.8])
-			for (const dy of [-4.2, 0, 4.2]) panel(dx, dy, 0.9, 3.1, 3.45, 0.4, lamp(dx < 0 ? 0x9d6ce6 : 0xbb96ff));
+			for (const dy of [-4.2, 0, 4.2]) panel(dx, dy, 0.9, 3.1, 3.45, 0.4, lamp(dx < 0 ? 0x8668ac : 0xa090c0));
 	}
 }
 

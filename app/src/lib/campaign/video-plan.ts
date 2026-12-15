@@ -1,4 +1,5 @@
 import { egressHourly } from '../factory/class-stats';
+import type { Trace } from '../factory/workload';
 import type { SiteOutage } from '../game/engine/faults';
 import { classPercentile as percentile, classRun } from './class-run';
 import type { Installation } from './equipment';
@@ -58,9 +59,14 @@ function scorecard(act: VideoAct, metrics: Readonly<Record<string, number>>) {
  * Runs one act of the video site on the installed floor. Every request is a real one on the shared factory engine,
  * so an upload transcoded on an app server holds the same processor the watch pages need.
  */
-export function videoPlan(act: VideoAct, board: Installation, seed: number): SimulationPlan {
+export function videoPlan(act: VideoAct, board: Installation, seed: number, observe?: (trace: Trace) => void): SimulationPlan {
 	const { sim, stats, rent, floor } = classRun({ id: act.id, title: act.title, objective: act.objective, client: 'Copper Pot',
 		keys: act.videos, budget: act.budget, classes: act.classes }, board, seed, drillOutages(act, board));
+	// A replay may sample the same completed requests that feed the scorecard.
+	if (observe) {
+		const record = sim.workloadReplyObserved;
+		sim.workloadReplyObserved = trace => { record?.(trace); observe(trace); };
+	}
 	const duration = act.seconds * 1000;
 	// Pages, segments and view events can arrive in the same wave. Show one marker.
 	const waves = new Map<number, string>();

@@ -4,9 +4,9 @@ import * as T from 'three';
 import { releaseFrame } from './models.js';
 import { dark, iron, nickel, pewter, lamp } from './mechanics.js';
 
-const body = 0x395575,
-	edge = 0x698caf,
-	brass = 0xc38943;
+const body = 0x4c5254,
+	edge = 0x8d9a9e,
+	latch = 0x918a7d;
 const up = new T.Vector3(0, 1, 0);
 const tilt = Math.asin(14 / 24);
 const width = 48;
@@ -66,7 +66,7 @@ function build(m, mode) {
 	box(0, -31, 50, 298, 7, 2, edge);
 	for (const s of [-1, 1]) {
 		box(s * 145, -28, -6, 7, 5, 57, nickel);
-		box(s * 143, -26, 38, 8, 4, 9, brass);
+		box(s * 143, -26, 38, 8, 4, 9, latch);
 		box(s * 143, -24, 40, 4, 3, 4, iron);
 	}
 	box(0, 0, -15, 298, 57, 13, body);
@@ -92,7 +92,7 @@ function build(m, mode) {
 	}
 	for (const x of [-96, 0, 96]) {
 		box(x, 26, -16, 10, 8, 16, iron);
-		box(x, 27, -10, 8, 9, 11, brass);
+		box(x, 27, -10, 8, 9, 11, latch);
 		box(x, 31, -8, 4, 2, 5, dark);
 		box(x, -24, 1, 11, 7, 4, pewter);
 	}
@@ -100,7 +100,7 @@ function build(m, mode) {
 		box(s * 148, 0, -16, 8, 59, 21, body);
 		box(s * 148, 0, 5, 8, 57, 1, nickel);
 		box(s * 151, 0, -7, 8, 34, 7, dark);
-		box(s * 155, 0, -6, 5, 35, 7, brass);
+		box(s * 155, 0, -6, 5, 35, 7, latch);
 		for (const z of [-24, 24]) post(s * 148, z, 6, 1.6, 1.1, iron);
 	}
 }
