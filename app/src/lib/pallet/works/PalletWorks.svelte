@@ -24,7 +24,9 @@
 	import {
 		Playback,
 		comparison,
-		amount,
+		evidence,
+		measure,
+		outcome,
 		missed,
 		passes,
 		timestamp,
@@ -79,17 +81,23 @@
 		showPacket();
 	}
 	function showPacket() {
-		// A sticky case is already at the top even when the machines are offscreen.
 		void tick().then(() => {
-			const anchor = brief?.previousElementSibling;
-			if (anchor) window.scrollBy(0, anchor.getBoundingClientRect().bottom);
+			if (campaign) brief?.parentElement?.scrollIntoView({ block: 'start' });
+			else if (brief?.previousElementSibling)
+				window.scrollBy(0, brief.previousElementSibling.getBoundingClientRect().bottom);
 		});
 	}
 
-	let panel = $state<'chapters' | 'receipts'>();
+	let panel = $state<'chapters' | 'targets' | 'receipts'>();
 	function targets() {
 		if (running) seek(clock.playhead);
+		panel = 'targets';
+	}
+	function receipts() {
+		if (running) seek(clock.playhead);
 		panel = 'receipts';
+		if (campaign)
+			void tick().then(() => document.querySelector('.entry.chosen')?.scrollIntoView({ block: 'center' }));
 	}
 	function dismiss() {
 		panel = undefined;
@@ -131,7 +139,7 @@
 			return dials.length === 1 ? dials : [];
 		}),
 	);
-	const hasWires = $derived(card.sockets.some((s) => s.jack !== undefined));
+
 	let selected = $state(-1),
 		slot = $state(-1),
 		hover = $state(-1),
@@ -142,7 +150,7 @@
 	let history: Playback[] = [];
 	let undoCount = $state(0);
 	let previous = $state.raw<Receipt>();
-	let benchmark: Receipt | undefined;
+	let benchmark = $state.raw<Receipt>();
 	let completed = $state<string[]>([]);
 	let opened = $state(false);
 	const base = $derived(shift.bonus ? shifts.find((s) => extras.get(s) === shift)! : shift);
@@ -279,6 +287,25 @@
 	const earlier = $derived(replies.findLast((i) => (pending ? i <= at : i < (displayed ?? -1))));
 	const later = $derived(replies.find((i) => i > selectedMark));
 	const incident = $derived(receipt.marks[play.problem]);
+	// A traced delivery keeps its own evidence, even when several replies share a timestamp.
+	const fault = $derived(
+		campaign && !running
+			? stepped && stamp && (missed(stamp) || (benchmark === receipt && !play.passed && at === play.problem))
+				? stamp
+				: end && !stepped && !play.passed
+					? incident
+					: undefined
+			: undefined,
+	);
+	const result = $derived(end || (benchmark === receipt && !!fault && at === play.problem));
+	const action = $derived(running ? 'Pause' : end ? 'Replay' : time ? 'Resume' : '▶ Run');
+	const reset = $derived(shift.level ? 'Starter' : 'Reset');
+	const chapter = $derived(
+		(shift.level ? shift.rank + (campaign ? ' · ' : ' kits · ') + shift.level + '/' + chapters : shift.rank) +
+			' · ' +
+			shift.chapter,
+	);
+	const goals = $derived(shifts.filter((g) => g.card.id === card.id));
 	const inspecting = $derived(!running && !!stamp?.slip && !end);
 	let brief = $state<HTMLElement>();
 	const menuShifts = $derived(campaign ?? (rank.endsWith(' kits') ? kitShifts : playable));
@@ -303,6 +330,15 @@
 	function resize() {
 		if (!field) return;
 		camera();
+		// Leave the module rack within reach. Trim empty deck before shrinking the sprites.
+		const room =
+			modules && !magnify && field.clientWidth >= 816
+				? innerHeight -
+					Math.max(124, height * unit) -
+					(transportHeight || 46) -
+					(platform?.offsetHeight || 116) -
+					16
+				: undefined;
 		floor = geometry(
 			field.clientWidth,
 			innerHeight,
@@ -311,6 +347,7 @@
 			card.pads[0].kind === 'client' && card.cargo !== 'order',
 			!!campaign,
 			!!campaign && !!card.controls,
+			room,
 		);
 		field.style.setProperty('--art-unit', floor.unit + 'px');
 	}
@@ -340,6 +377,16 @@
 			completed = [...completed, shift.key];
 			saveBuild();
 		}
+	}
+	function finish() {
+		seek(receipt.duration);
+		// The playbar stays on screen while editing the last machine on a phone.
+		// Only reveal the verdict if it scrolled away. Keep manual scrubbing in place.
+		if (campaign && !magnify)
+			void tick().then(() => {
+				const ticket = brief?.querySelector('.order');
+				if (ticket && ticket.getBoundingClientRect().top < 0) ticket.scrollIntoView({ block: 'start' });
+			});
 	}
 	function install(p: Playback, t = 0) {
 		stepped = false;
@@ -392,11 +439,17 @@
 		const useCurrent = !s.level && s.bonus && base === shift && s.card.sockets.length === play.pins.length;
 		install(new Playback(s, remembered ?? carried ?? (useCurrent ? play.pins : s.card.start)));
 		if (continuing)
-			carry = remembered
-				? 'Restored your earlier build.'
-				: carried
-					? 'Your build carried over. ' + (s.level ? 'Starter' : 'Reset') + ' loads the example fault.'
-					: 'New equipment for this experiment.';
+			carry = campaign
+				? remembered
+					? 'Build restored'
+					: carried
+						? 'Build carried over'
+						: 'New equipment'
+				: remembered
+					? 'Restored your earlier build.'
+					: carried
+						? 'Your build carried over. ' + (s.level ? 'Starter' : 'Reset') + ' loads the example fault.'
+						: 'New equipment for this experiment.';
 		resize();
 		replaceState(
 			campaign ? '/campaign' + urlFor(s).replace('&mode=kits', '') : '/preview/pallet-works' + urlFor(s),
@@ -643,7 +696,7 @@
 					const n = Math.min(receipt.duration, t);
 					play.seek(n);
 					render?.(n, reduced);
-					if (n === receipt.duration) seek(n);
+					if (n === receipt.duration) finish();
 					return n;
 				},
 				changed: () => {
@@ -675,22 +728,55 @@
 		}
 	}}
 />
+{#snippet review()}
+	{#if compared.wait >= 0 && (compared.delta || play.problem < 0 || (incident?.slip?.late && receipt.marks[compared.wait].queue))}
+		<div class="row wait">
+			<button onclick={() => jump(compared.wait)}>Trace wait</button>{compared.delta ||
+				receipt.marks[compared.wait].text}
+		</div>
+	{/if}
+	{#if play.passed}
+		<p>{card.lesson}</p>
+		{#if play.inspect >= 0}<button onclick={() => jump(play.inspect)}>Inspect return</button>{/if}
+		{#if shift.bonus && play.problem >= 0 && !card.cargo}
+			<button onclick={() => jump(play.problem)}>Trace late reply</button>
+		{/if}
+	{/if}
+{/snippet}
 {#snippet transport()}
 	<div class="row">
-		<button class="play" disabled={!art} onclick={toggle}
-			>{running ? 'Pause' : end ? 'Replay' : time ? 'Resume' : '▶ Run'}</button
-		>
+		<button class="play" disabled={!art} onclick={toggle} aria-label={action} title={action}>
+			{#if campaign}<PixelIcon
+					name={running ? 'Pause' : end ? 'Replay' : 'Play'}
+					size={18}
+				/>{:else}{action}{/if}
+		</button>
 		<button
 			disabled={!art}
+			title="Finish"
+			aria-label="Finish"
 			onclick={() => {
 				selected = slot = linkSlot = -1;
-				seek(receipt.duration);
-			}}>Finish</button
+				finish();
+			}}
+			>{#if campaign}<PixelIcon name="StepForward" size={18} />{:else}Finish{/if}</button
 		>
-		<button aria-label="Speed" onclick={() => (speed = speed === 4 ? 0.25 : speed * 2)}>{speed}×</button>
-		<button disabled={!undoCount} onclick={undo}>Undo</button>
-		<button onclick={() => restart()}>{shift.level ? 'Starter' : 'Reset'}</button>
-		{#if reusable}<button onclick={() => restart(reusable)}>Try prior build</button>{/if}
+		<button aria-label="Speed" title="Playback speed" onclick={() => (speed = speed === 4 ? 0.25 : speed * 2)}
+			>{speed}×</button
+		>
+		<button disabled={!undoCount} aria-label="Undo" title="Undo" onclick={undo}>
+			{#if campaign}<PixelIcon name="Undo" size={18} />{:else}Undo{/if}
+		</button>
+		<button onclick={() => restart()} title={reset} aria-label={reset}>
+			{#if campaign}<PixelIcon name="RotateCcw" size={18} />{:else}{reset}{/if}
+		</button>
+		{#if reusable}<button
+				title="Try prior build"
+				aria-label="Try prior build"
+				onclick={() => restart(reusable)}
+			>
+				{#if campaign}<PixelIcon name="Workflow" size={18} />{:else}Try prior build{/if}
+			</button>{/if}
 		{#if campaign}
 			<button
 				aria-label="Show settings"
@@ -717,370 +803,380 @@
 {/snippet}
 
 <main use:pixelDensity class:above class:flight={!!campaign}>
-	<header>
-		<button
-			class="pick"
-			onclick={() => {
-				if (running) seek(clock.playhead);
-				rank = campaign
-					? shift.rank
-					: shift.level
-						? shift.rank + ' kits'
-						: shift.rank === 'Lab'
-							? 'Junior'
-							: shift.rank;
-				search = '';
-				panel = 'chapters';
-			}}>▦ Chapters</button
-		>
-		<div class="title">
-			<small
-				>{shift.level
-					? shift.rank + (campaign ? ' · ' : ' kits · ') + shift.level + '/' + chapters
-					: shift.rank} · {shift.chapter}</small
+	<div class="console" class:compact={!!campaign && !magnify && !!card.cargo}>
+		<header>
+			<button
+				class="pick"
+				aria-label="Chapters"
+				title="Chapters"
+				onclick={() => {
+					if (running) seek(clock.playhead);
+					rank = campaign
+						? shift.rank
+						: shift.level
+							? shift.rank + ' kits'
+							: shift.rank === 'Lab'
+								? 'Junior'
+								: shift.rank;
+					search = '';
+					panel = 'chapters';
+				}}
+				>{#if campaign}<PixelIcon name="BookOpen" size={18} />{:else}▦ Chapters{/if}</button
 			>
-			<h1>{card.title}</h1>
-		</div>
-		<nav aria-label="Goals">
-			{#each shifts.filter((g) => g.card.id === card.id) as s}
-				<button
-					class:chosen={s === shift}
-					aria-label={'Goal ' + s.card.goal}
-					aria-pressed={s === shift}
-					onclick={() => open(s)}>{completed.includes(s.key) ? '✓' : s.card.goal}</button
-				>
-			{/each}
-		</nav>
-	</header>
-	<div
-		class="brief"
-		class:watch={!!card.cargo && running}
-		class:withCase={!!card.cargo}
-		class:pairing
-		class:magnify
-		bind:this={brief}
-	>
-		{#if card.cargo}
-			<div class="cutaway">
-				<button
-					class="enlarge"
-					aria-label={magnify ? 'Reduce packet' : 'Enlarge packet'}
-					aria-pressed={magnify}
-					onclick={zoomPacket}
-				>
-					<canvas
-						bind:this={caseView}
-						{width}
-						{height}
-						style:width={width * unit + 'px'}
-						style:height={height * unit + 'px'}
-						aria-label={items || description || 'Requested parts'}
-					></canvas>
-				</button>
-				{#if !campaign || magnify}
-					<div class="stepper">
-						{#if !campaign}
-							<button
-								class="play"
-								disabled={!art}
-								onclick={toggle}
-								aria-label={running ? 'Pause packet' : end ? 'Replay packet' : 'Run packet'}
-								>{running ? 'Pause' : end ? 'Replay' : time ? 'Resume' : '▶ Run'}</button
-							>
-						{/if}
-						<button
-							disabled={(previousPair ?? earlier) === undefined}
-							aria-label={play.steps.length ? 'Previous pair' : 'Previous box'}
-							onclick={() => jump((previousPair ?? earlier)!)}>‹</button
-						>
-						<button onclick={zoomPacket}
-							>{joint
-								? 'Pair ' + (pairStep + 1) + ' / ' + play.steps.length
-								: editing
-									? 'Edit · ' + timestamp(time)
-									: displayed === undefined
-										? card.cargo === 'order'
-											? pending?.request
-												? 'Order · ' + timestamp(pending.request.at)
-												: 'Order'
-											: 'Blueprint'
-										: (viewingRows
-												? 'Rows · '
-												: saved
-													? card.cargo === 'order'
-														? 'Order · '
-														: 'Saved · '
-													: delivery?.stage
-														? delivery.stage + ' · '
-														: showingResult
-															? play.passed
-																? 'Check at '
-																: delivery?.slip?.late || !delivery?.slip?.complete
-																	? 'Miss at '
-																	: 'Trace at '
-															: end && shift.level
-																? 'Last · '
-																: 'Box · ') + timestamp(request?.at ?? receipt.marks[displayed].at)}
-							{magnify ? '−' : '+'}</button
-						>
-						<button
-							disabled={(delivery ? later : (nextPair ?? later)) === undefined}
-							aria-label={nextPair !== undefined && !delivery ? 'Next pair' : 'Next box'}
-							onclick={() => jump(delivery ? later! : (nextPair ?? later)!)}>›</button
-						>
-						{#if !campaign}
-							{#if end}<button
-									onclick={() => document.querySelector('.result')?.scrollIntoView({ block: 'center' })}
-									>Results</button
-								>{:else}
-								<button
-									aria-label="Finish packet"
-									onclick={() => {
-										selected = slot = -1;
-										seek(receipt.duration);
-										showPacket();
-									}}>Finish</button
-								>{/if}
-						{/if}
-					</div>
-				{/if}
+			<div class="title" title={chapter}>
+				{#if !campaign || details}<small>{chapter}</small>{/if}
+				<h1>{card.title}</h1>
 			</div>
-			<div class="order">
-				{#if campaign && !magnify}
-					<div class="ticket">
-						<button class="target" onclick={targets} aria-label="Targets">
-							<PixelIcon name="Crosshair" size={18} />
-							{#if end}
-								<span class:good={play.passed} class:missed={!play.passed}>
-									{play.passed ? '✓' : '×'}
-									{goalText(check)} · {amount(check.value)}
-								</span>
-							{:else}
-								<span
-									>{card.promise ?? goalText(receipt.checks[0])}
-									{#if card.controls}
-										{#each receipt.checks.slice(1) as limit}
-											{#if limit.target > 0}
-												· {goalText(limit)}{/if}
-										{/each}
-									{/if}
-								</span>
+			<nav aria-label="Goals">
+				{#each goals as s}
+					<button
+						class:chosen={s === shift}
+						title={s.card.title}
+						aria-label={'Goal ' + s.card.goal}
+						aria-pressed={s === shift}
+						onclick={() => open(s)}>{completed.includes(s.key) ? '✓' : s.card.goal}</button
+					>
+				{/each}
+			</nav>
+		</header>
+		<div
+			class="brief"
+			class:watch={!!card.cargo && running}
+			class:withCase={!!card.cargo}
+			class:pairing
+			class:magnify
+			bind:this={brief}
+		>
+			{#if card.cargo}
+				<div class="cutaway">
+					<button
+						class="enlarge"
+						aria-label={magnify ? 'Reduce packet' : 'Enlarge packet'}
+						aria-pressed={magnify}
+						onclick={zoomPacket}
+					>
+						<canvas
+							bind:this={caseView}
+							{width}
+							{height}
+							style:width={width * unit + 'px'}
+							style:height={height * unit + 'px'}
+							aria-label={items || description || 'Requested parts'}
+						></canvas>
+					</button>
+					{#if !campaign || magnify}
+						<div class="stepper">
+							{#if !campaign}
+								<button
+									class="play"
+									disabled={!art}
+									onclick={toggle}
+									aria-label={running ? 'Pause packet' : end ? 'Replay packet' : 'Run packet'}
+									>{running ? 'Pause' : end ? 'Replay' : time ? 'Resume' : '▶ Run'}</button
+								>
 							{/if}
-							<small>Targets</small>
-						</button>
-						{#if end && play.passed && next && unfinished}
-							<button class="advance" onclick={() => open(next, true)}>Next {nextLabel} →</button>
-						{:else if !time && !running && completed.includes(shift.key) && unfinished}
-							<button class="advance" onclick={() => unfinished && open(unfinished, true)}>Continue →</button>
-						{/if}
-					</div>
-					<div class="ticket stamp">
-						<button aria-label="Previous box" disabled={earlier === undefined} onclick={() => jump(earlier!)}
-							>‹</button
-						>
-						<button class="inspect" onclick={zoomPacket} title="Inspect pallet">
-							{#if delivery}
-								{showingResult && missed(delivery) ? 'Miss' : (delivery.stage ?? 'Delivery')} · {timestamp(
-									delivery.at,
-								)}
-								{#if pageCount > 1}
-									· {orderPage + 1}/{pageCount}{/if}
-							{:else}
-								{request ? request.operation + ' · ' + request.object + ' ' + request.address : 'Order'}
+							<button
+								disabled={(previousPair ?? earlier) === undefined}
+								aria-label={play.steps.length ? 'Previous pair' : 'Previous box'}
+								onclick={() => jump((previousPair ?? earlier)!)}>‹</button
+							>
+							<button onclick={zoomPacket}
+								>{joint
+									? 'Pair ' + (pairStep + 1) + ' / ' + play.steps.length
+									: editing
+										? 'Edit · ' + timestamp(time)
+										: displayed === undefined
+											? card.cargo === 'order'
+												? pending?.request
+													? 'Order · ' + timestamp(pending.request.at)
+													: 'Order'
+												: 'Blueprint'
+											: (viewingRows
+													? 'Rows · '
+													: saved
+														? card.cargo === 'order'
+															? 'Order · '
+															: 'Saved · '
+														: delivery?.stage
+															? delivery.stage + ' · '
+															: showingResult
+																? play.passed
+																	? 'Check at '
+																	: delivery?.slip?.late || !delivery?.slip?.complete
+																		? 'Miss at '
+																		: 'Trace at '
+																: end && shift.level
+																	? 'Last · '
+																	: 'Box · ') + timestamp(request?.at ?? receipt.marks[displayed].at)}
+								{magnify ? '−' : '+'}</button
+							>
+							<button
+								disabled={(delivery ? later : (nextPair ?? later)) === undefined}
+								aria-label={nextPair !== undefined && !delivery ? 'Next pair' : 'Next box'}
+								onclick={() => jump(delivery ? later! : (nextPair ?? later)!)}>›</button
+							>
+							{#if !campaign}
+								{#if end}<button
+										onclick={() => document.querySelector('.result')?.scrollIntoView({ block: 'center' })}
+										>Results</button
+									>{:else}
+									<button
+										aria-label="Finish packet"
+										onclick={() => {
+											selected = slot = -1;
+											seek(receipt.duration);
+											showPacket();
+										}}>Finish</button
+									>{/if}
 							{/if}
-							<PixelIcon name="Search" size={16} />
-						</button>
-						<button aria-label="Next box" disabled={later === undefined} onclick={() => jump(later!)}
-							>›</button
-						>
-						{#if end && !play.passed && play.problem >= 0}<button onclick={() => jump(play.problem)}
-								>Trace</button
-							>{/if}
-					</div>
-					{#if armed}
-						<small
-							>{play.pins[linkSlot] ? 'Disconnect' : 'Connect'}
-							{card.pads[armed.pad].name} → {card.pads[armed.jack!].name}</small
-						>
-					{:else if end && !play.passed && incident}
-						<small class="missed">{incident.text}</small>
-					{:else if carry && !time && !running}<small>{carry}</small>
-					{:else if modules && hasWires && !time && !running}
-						<small>Tap a cable socket, then its destination.</small>
-					{:else if details && !running}<small>{card.brief}</small>{/if}
-				{:else}
-					{#if end}<p>
-							<strong>{play.passed ? 'Shipment cleared' : 'Try another arrangement'}</strong> · {goalText(
-								check,
-							)} · {amount(check.value)}
-							{#if shift.level && play.passed}
-								{#each receipt.checks as c}{#if c !== check && !c.max}
-										· {c.name} {amount(c.value)} / {c.target}{/if}{/each}
-							{/if}
-						</p>
-						{#if receipt.review?.note && (!receipt.review.onlyHere || receipt.review.box === delivery)}<small
-								>{receipt.review.note}</small
-							>{/if}
-					{:else}<p>{card.brief}</p>{/if}
-					{#if carry && !running && !time}<small>{carry}</small>{/if}
-					{#if description}
-						<strong class:stepNote={editing || !!joint}>{description}</strong>
-					{:else if pairing}
-						<strong class="stepNote">{stamp?.text ?? 'Reading the order'}</strong>
-					{:else if card.cargo === 'parts'}
-						<small>Open RabbitMQ or Node.js to choose which parts to copy.</small>
-					{:else if card.cargo === 'order'}
-						<small>Tap a machine marked + to fit parts. Run the line or step through the boxes.</small>
-					{:else}
-						<small>Each well tests one tank and nozzle. Step through them with the arrows.</small>
+						</div>
 					{/if}
-					{#if card.cargo === 'order'}
-						<div class="row comparison">
-							{#if !delivery?.stage || delivery.request}<button
-									class:chosen={showingOrder}
-									aria-pressed={showingOrder}
+				</div>
+				<div class="order">
+					{#if campaign && !magnify}
+						<div class="ticket">
+							<button class="target" onclick={targets} aria-label="Targets" title="Targets">
+								<PixelIcon name="Crosshair" size={18} />
+								{#if result}
+									<span class:good={play.passed} class:missed={!play.passed}>
+										{play.passed ? '✓' : '×'}
+										{outcome(check)}
+									</span>
+								{:else}
+									<span
+										>{card.promise ?? goalText(receipt.checks[0])}
+										{#if card.controls && receipt.checks[1]}
+											· {goalText(receipt.checks[1])}{/if}
+									</span>
+								{/if}
+								{#if receipt.checks.length > 1}
+									<span class="checks" aria-hidden="true">
+										{#each receipt.checks as c}
+											<span class:met={result && passes(c)} class:short={result && !passes(c)}></span>
+										{/each}
+									</span>
+								{/if}
+							</button>
+							{#if end && play.passed && next && unfinished}
+								<button class="advance" onclick={() => open(next, true)}>Next {nextLabel} →</button>
+							{:else if !time && !running && completed.includes(shift.key) && unfinished}
+								<button class="advance" onclick={() => unfinished && open(unfinished, true)}
+									>Continue →</button
+								>
+							{/if}
+						</div>
+						<div class="ticket stamp">
+							<button
+								aria-label="Previous box"
+								disabled={earlier === undefined}
+								onclick={() => jump(earlier!)}>‹</button
+							>
+							<button class="inspect" class:missed={!!fault} onclick={zoomPacket} title="Inspect pallet">
+								{#if fault}
+									{evidence(fault)}
+								{:else if delivery}
+									{delivery.stage ?? 'Delivery'} · {timestamp(delivery.at)}
+								{:else}
+									{request ? request.operation + ' · ' + request.object + ' ' + request.address : 'Order'}
+								{/if}
+								<PixelIcon name="Search" size={16} />
+							</button>
+							<button aria-label="Next box" disabled={later === undefined} onclick={() => jump(later!)}
+								>›</button
+							>
+							{#if end && !play.passed && play.problem >= 0 && (!stepped || at !== play.problem)}
+								<button onclick={() => jump(play.problem)} title="Trace the incident">Trace</button>
+							{/if}
+							{#if at >= 0}
+								<button onclick={receipts} aria-label="Receipts" title="Receipts"
+									><PixelIcon name="Receipt" size={18} /></button
+								>
+							{/if}
+						</div>
+						{#if armed}
+							<small
+								>{play.pins[linkSlot] ? 'Disconnect' : 'Connect'}
+								{card.pads[armed.pad].name} → {card.pads[armed.jack!].name}</small
+							>
+						{:else if carry && !time && !running}<small>{carry}</small>
+						{:else if details && !running}<small>{card.brief}</small>{/if}
+					{:else}
+						{#if end}<p>
+								<strong>{play.passed ? 'Shipment cleared' : 'Try another arrangement'}</strong> · {goalText(
+									check,
+								)} · {measure(check)}
+								{#if shift.level && play.passed}
+									{#each receipt.checks as c}{#if c !== check && !c.max}
+											· {c.name} {measure(c)} / {measure(c, c.target)}{/if}{/each}
+								{/if}
+							</p>
+							{#if receipt.review?.note && (!receipt.review.onlyHere || receipt.review.box === delivery)}<small
+									>{receipt.review.note}</small
+								>{/if}
+						{:else}<p>{card.brief}</p>{/if}
+						{#if carry && !running && !time}<small>{carry}</small>{/if}
+						{#if description}
+							<strong class:stepNote={editing || !!joint}>{description}</strong>
+						{:else if pairing}
+							<strong class="stepNote">{stamp?.text ?? 'Reading the order'}</strong>
+						{:else if card.cargo === 'parts'}
+							<small>Open RabbitMQ or Node.js to choose which parts to copy.</small>
+						{:else if card.cargo === 'order'}
+							<small>Tap a machine marked + to fit parts. Run the line or step through the boxes.</small>
+						{:else}
+							<small>Each well tests one tank and nozzle. Step through them with the arrows.</small>
+						{/if}
+						{#if card.cargo === 'order'}
+							<div class="row comparison">
+								{#if !delivery?.stage || delivery.request}<button
+										class:chosen={showingOrder}
+										aria-pressed={showingOrder}
+										onclick={() => {
+											if (running) seek(clock.playhead);
+											inside = false;
+											sheet = 0;
+											saved = true;
+										}}>Order</button
+									>{/if}
+								{#if delivery?.input}<button
+										class:chosen={!!input}
+										aria-pressed={!!input}
+										onclick={() => {
+											if (running) seek(clock.playhead);
+											saved = false;
+											inside = true;
+											sheet = 0;
+										}}>{delivery.input.label}</button
+									>{/if}
+								<button
+									class:chosen={!showingOrder && !input}
+									disabled={!play.boxes.length}
+									aria-pressed={!showingOrder && !input}
 									onclick={() => {
 										if (running) seek(clock.playhead);
+										if (!delivery) jump(pending ? receipt.marks.indexOf(pending) : play.boxes[0]);
 										inside = false;
 										sheet = 0;
+										saved = false;
+									}}>{delivery?.stage ?? 'Delivery'}</button
+								>
+								{#if pageCount > 1}
+									<button
+										onclick={() => {
+											if (running) seek(clock.playhead);
+											sheet = (orderPage + 1) % pageCount;
+										}}>Tray {orderPage + 1} / {pageCount} →</button
+									>
+								{/if}
+								{#if showingResult}<button onclick={() => jump(play.resultBox)}>Trace box</button>{/if}
+							</div>
+							<small class="contents"
+								>{items ||
+									(request
+										? 'Empty pallet'
+										: input
+											? (input.empty ?? 'References only')
+											: order
+												? showingOrder
+													? 'No parts requested'
+													: delivery?.stage === 'Ledger'
+														? 'Empty ledger'
+														: 'Empty tray'
+												: 'Waiting for a delivery')}</small
+							>
+						{:else if play.steps.length}
+							<div class="row comparison">
+								<button onclick={() => focus(1)}>Fit marks</button>
+								{#if delivery && play.problem >= 0}<button
+										aria-label="Inspect joint"
+										onclick={() => jump(play.problem)}>Trace joint</button
+									>{/if}
+								{#if delivery}<button onclick={() => jump(play.steps[0])}>Compare pairs</button>
+								{:else}<button onclick={() => jump(replies[0])}>Delivery</button>{/if}
+							</div>
+							<small
+								>{delivery
+									? 'One light per attempted pair. A red cross means the two parts do not fit.'
+									: card.sockets[0].toggles
+										? 'Check the shape and the mint stripes. Each bank of three uses one tank.'
+										: 'Each bank uses one tank. The nozzle changes from left to right.'}</small
+							>
+						{:else if editing}
+							<div class="row comparison">
+								<button disabled={prevStep === undefined} onclick={() => jump(prevStep!)}
+									>Previous step</button
+								>
+								{#if nextStep !== undefined}<button onclick={() => jump(nextStep!)}>Next step</button
+									>{:else}<button onclick={() => jump(later!)}>After edit</button>{/if}
+							</div>
+							<small>Green marks the affected rows. Violet marks index work. Each fiber hop costs 4 ms.</small
+							>
+						{:else if card.cargo === 'models'}
+							<div class="row comparison">
+								<button
+									class:chosen={viewingRows}
+									aria-pressed={viewingRows}
+									onclick={() => {
+										if (running) seek(clock.playhead);
 										saved = true;
-									}}>Order</button
-								>{/if}
-							{#if delivery?.input}<button
-									class:chosen={!!input}
-									aria-pressed={!!input}
+									}}>Blueprint rows</button
+								>
+								<button
+									class:chosen={!viewingRows}
+									aria-pressed={!viewingRows}
+									onclick={() => {
+										if (running) seek(clock.playhead);
+										if (!delivery) jump(play.boxes[0]);
+										saved = false;
+									}}>Delivery</button
+								>
+								<button aria-label="Inspect edit" onclick={() => jump(editSteps[0])}>Trace edit</button>
+							</div>
+							<small
+								>{viewingRows
+									? 'Blue lights show rows read. A tag links to the parts table.'
+									: 'Each lit well is a matching model. Compare the first and last deliveries.'}</small
+							>
+						{:else if card.cargo === 'parts'}
+							<div class="row comparison">
+								<button
+									disabled={!delivery}
+									class:chosen={!!delivery && saved}
+									aria-pressed={saved}
+									onclick={() => {
+										if (running) seek(clock.playhead);
+										saved = true;
+									}}>Saved box</button
+								>
+								<button
+									disabled={!delivery}
+									class:chosen={!!delivery && !saved}
+									aria-pressed={!saved}
 									onclick={() => {
 										if (running) seek(clock.playhead);
 										saved = false;
-										inside = true;
-										sheet = 0;
-									}}>{delivery.input.label}</button
-								>{/if}
-							<button
-								class:chosen={!showingOrder && !input}
-								disabled={!play.boxes.length}
-								aria-pressed={!showingOrder && !input}
-								onclick={() => {
-									if (running) seek(clock.playhead);
-									if (!delivery) jump(pending ? receipt.marks.indexOf(pending) : play.boxes[0]);
-									inside = false;
-									sheet = 0;
-									saved = false;
-								}}>{delivery?.stage ?? 'Delivery'}</button
-							>
-							{#if pageCount > 1}
-								<button
-									onclick={() => {
-										if (running) seek(clock.playhead);
-										sheet = (orderPage + 1) % pageCount;
-									}}>Tray {orderPage + 1} / {pageCount} →</button
+									}}>Delivery</button
 								>
-							{/if}
-							{#if showingResult}<button onclick={() => jump(play.resultBox)}>Trace box</button>{/if}
-						</div>
-						<small class="contents"
-							>{items ||
-								(request
-									? 'Empty pallet'
-									: input
-										? (input.empty ?? 'References only')
-										: order
-											? showingOrder
-												? 'No parts requested'
-												: delivery?.stage === 'Ledger'
-													? 'Empty ledger'
-													: 'Empty tray'
-											: 'Waiting for a delivery')}</small
-						>
-					{:else if play.steps.length}
-						<div class="row comparison">
-							<button onclick={() => focus(1)}>Fit marks</button>
-							{#if delivery && play.problem >= 0}<button
-									aria-label="Inspect joint"
-									onclick={() => jump(play.problem)}>Trace joint</button
-								>{/if}
-							{#if delivery}<button onclick={() => jump(play.steps[0])}>Compare pairs</button>
-							{:else}<button onclick={() => jump(replies[0])}>Delivery</button>{/if}
-						</div>
-						<small
-							>{delivery
-								? 'One light per attempted pair. A red cross means the two parts do not fit.'
-								: card.sockets[0].toggles
-									? 'Check the shape and the mint stripes. Each bank of three uses one tank.'
-									: 'Each bank uses one tank. The nozzle changes from left to right.'}</small
-						>
-					{:else if editing}
-						<div class="row comparison">
-							<button disabled={prevStep === undefined} onclick={() => jump(prevStep!)}>Previous step</button>
-							{#if nextStep !== undefined}<button onclick={() => jump(nextStep!)}>Next step</button
-								>{:else}<button onclick={() => jump(later!)}>After edit</button>{/if}
-						</div>
-						<small>Green marks the affected rows. Violet marks index work. Each fiber hop costs 4 ms.</small>
-					{:else if card.cargo === 'models'}
-						<div class="row comparison">
-							<button
-								class:chosen={viewingRows}
-								aria-pressed={viewingRows}
-								onclick={() => {
-									if (running) seek(clock.playhead);
-									saved = true;
-								}}>Blueprint rows</button
-							>
-							<button
-								class:chosen={!viewingRows}
-								aria-pressed={!viewingRows}
-								onclick={() => {
-									if (running) seek(clock.playhead);
-									if (!delivery) jump(play.boxes[0]);
-									saved = false;
-								}}>Delivery</button
-							>
-							<button aria-label="Inspect edit" onclick={() => jump(editSteps[0])}>Trace edit</button>
-						</div>
-						<small
-							>{viewingRows
-								? 'Blue lights show rows read. A tag links to the parts table.'
-								: 'Each lit well is a matching model. Compare the first and last deliveries.'}</small
-						>
-					{:else if card.cargo === 'parts'}
-						<div class="row comparison">
-							<button
-								disabled={!delivery}
-								class:chosen={!!delivery && saved}
-								aria-pressed={saved}
-								onclick={() => {
-									if (running) seek(clock.playhead);
-									saved = true;
-								}}>Saved box</button
-							>
-							<button
-								disabled={!delivery}
-								class:chosen={!!delivery && !saved}
-								aria-pressed={!saved}
-								onclick={() => {
-									if (running) seek(clock.playhead);
-									saved = false;
-								}}>Delivery</button
-							>
-						</div>
-						<div class="legend">
-							<span>● Master</span><span>●● Box</span>{#if card.pads.some((p) => p.kind === 'cache')}<span
-									>●●● CDN</span
-								>{/if}<span>{saved ? '× Old' : '× Missing or old'}</span>
-						</div>{/if}
-				{/if}
-			</div>
-		{:else if inspecting && stamp && floor.b.compact}
-			<p>{stamp.text}</p>
-			<button
-				onclick={() => {
-					seek(receipt.duration);
-					field.nextElementSibling?.scrollIntoView({ block: 'nearest' });
-				}}>Results</button
-			>
-		{:else}<p>{card.brief}</p>{/if}
-		{#if shift.bonus && !campaign}<button onclick={() => open(base)}>Original load</button>{/if}
-		{#if !campaign || magnify}<button onclick={targets}>Targets</button>{/if}
+							</div>
+							<div class="legend">
+								<span>● Master</span><span>●● Box</span>{#if card.pads.some((p) => p.kind === 'cache')}<span
+										>●●● CDN</span
+									>{/if}<span>{saved ? '× Old' : '× Missing or old'}</span>
+							</div>{/if}
+					{/if}
+				</div>
+			{:else if inspecting && stamp && floor.b.compact}
+				<p>{stamp.text}</p>
+				<button
+					onclick={() => {
+						seek(receipt.duration);
+						field.nextElementSibling?.scrollIntoView({ block: 'nearest' });
+					}}>Results</button
+				>
+			{:else}<p>{card.brief}</p>{/if}
+			{#if shift.bonus && !campaign}<button onclick={() => open(base)}>Original load</button>{/if}
+			{#if !campaign || magnify}<button onclick={targets}>Targets</button>{/if}
+		</div>
 	</div>
 	{#if campaign}
 		<div class="transport" bind:offsetHeight={transportHeight}>{@render transport()}</div>
@@ -1099,7 +1195,7 @@
 				{@const fixed = !pins.length}
 				<button
 					class="machine"
-					class:miss={!!campaign && end && !play.passed && incident?.pad === i}
+					class:miss={fault?.pad === i}
 					class:destination={armed?.jack === i}
 					class:here={armed?.jack === i ||
 						selected === i ||
@@ -1128,12 +1224,7 @@
 					ondragleave={() => (hover = -1)}
 					ondrop={(e) => drop(e, i)}
 				>
-					<span
-						>{#if campaign && end && !play.passed && incident?.pad === i}×
-						{/if}{fixed || (campaign && end && !play.passed && incident?.pad === i)
-							? ''
-							: '+ '}{pad.name}</span
-					>
+					<span>{fault?.pad === i ? '× ' : fixed ? '' : '+ '}{pad.name}</span>
 					{#if fixed && receipt.fitted?.[i]?.offline}<small>Offline</small>{/if}
 					{#if !fixed && (!campaign || details)}<small>{pins.map(mounted).join(' · ')}</small>{/if}
 				</button>
@@ -1352,14 +1443,22 @@
 		{#if hint}<p role="alert">{hint}</p>{/if}
 		{#if end}
 			<div class="result" class:passed={play.passed} aria-live="polite">
-				<p>
-					{#if campaign && !magnify && receipt.review?.note && (!receipt.review.onlyHere || receipt.review.box === delivery)}
-						{receipt.review.note}
-					{:else}
+				{#if campaign}
+					<details>
+						<summary>{play.passed ? 'Why it worked' : 'Review run'}</summary>
+						{#if receipt.review?.note && (!receipt.review.onlyHere || receipt.review.box === delivery)}
+							<p>{receipt.review.note}</p>
+						{/if}
+						{#if !play.passed && incident && evidence(incident) !== incident.text}<p>{incident.text}</p>{/if}
+						<p>{goalText(check)} · {prior ? measure(prior) + ' → ' : ''}{measure(check)}</p>
+						{@render review()}
+					</details>
+				{:else}
+					<p>
 						<strong>{play.passed ? 'Shipment cleared' : 'Try another arrangement'}</strong>
-						{goalText(check)} · {prior ? amount(prior.value) + ' → ' : ''}{amount(check.value)}
-					{/if}
-				</p>
+						{goalText(check)} · {prior ? measure(prior) + ' → ' : ''}{measure(check)}
+					</p>
+				{/if}
 				{#if play.passed && nextExtra}
 					<button onclick={() => nextExtra && open(nextExtra, true)}
 						>Extra shift · {nextExtra.card.title}</button
@@ -1373,7 +1472,8 @@
 					>
 				{:else if play.passed && !next && unfinished}
 					<button onclick={() => unfinished && open(unfinished, true)}>First unfinished goal →</button>
-				{:else if !play.passed && play.problem >= 0}<button onclick={() => jump(play.problem)}
+				{:else if !play.passed && play.problem >= 0 && (!campaign || magnify)}<button
+						onclick={() => jump(play.problem)}
 						>{incident?.models?.edit
 							? 'Trace edit'
 							: incident?.models
@@ -1391,15 +1491,8 @@
 											: 'Trace incident'}</button
 					>{/if}
 			</div>
-			{#if compared.wait >= 0 && (compared.delta || play.problem < 0 || (incident?.slip?.late && receipt.marks[compared.wait].queue))}
-				<div class="row wait">
-					<button onclick={() => jump(compared.wait)}>Trace wait</button>{compared.delta ||
-						receipt.marks[compared.wait].text}
-				</div>
-			{/if}
+			{#if !campaign}{@render review()}{/if}
 			{#if play.passed}
-				<p>{card.lesson}</p>
-				{#if play.inspect >= 0}<button onclick={() => jump(play.inspect)}>Inspect return</button>{/if}
 				{#if extra && !shift.bonus}
 					<button
 						onclick={() => {
@@ -1410,12 +1503,9 @@
 						}}>Extra shift · {extra.card.title}</button
 					>
 				{/if}
-				{#if shift.bonus && play.problem >= 0 && !card.cargo}
-					<button onclick={() => jump(play.problem)}>Trace late reply</button>
-				{/if}
 			{/if}
 		{/if}
-		{#if !campaign || details || (time && !end)}
+		{#if !campaign || details}
 			<div class="row slip">
 				<button
 					aria-label="Previous receipt"
@@ -1436,12 +1526,7 @@
 					{:else}Tap a + machine, then tap or drag a part to fit it.{#if card.sockets.some((s) => s.jack !== undefined)}
 							{' '}Drag between machines to connect or cut fiber.{/if}{/if}
 				</p>
-				<button
-					onclick={() => {
-						if (running) seek(clock.playhead);
-						panel = 'receipts';
-					}}>Receipts</button
-				>
+				{#if !campaign || magnify}<button onclick={receipts}>Receipts</button>{/if}
 			</div>
 		{/if}
 	</section>
@@ -1449,12 +1534,11 @@
 		{#if campaign}
 			<a href="/">Main menu</a>
 			{#if shift.bonus}<button onclick={() => open(base)}>Original load</button>{/if}
-			{#if end && !details}<button onclick={targets}>Receipts</button>{/if}
-			<span>{cleared} / {campaign.length} goals · {stored ? 'Saved on this device' : 'This tab only'}</span>
-			{#if !unfinished}<strong>Campaign complete</strong>
-			{:else if completed.includes(shift.key)}<button onclick={() => unfinished && open(unfinished, true)}
-					>First unfinished goal →</button
-				>{/if}
+			{#if magnify && !details && at >= 0}<button onclick={receipts}>Receipts</button>{/if}
+			<span title={stored ? 'Saved on this device' : 'This tab only'}
+				>{cleared} / {campaign.length} goals{#if !stored}
+					· This tab only{/if}</span
+			>
 		{:else}
 			<a href="/preview/pallet-yard">Pallet Yard</a><span
 				>Practice · This page keeps your edits until reload</span
@@ -1529,25 +1613,27 @@
 	</GameWindow>
 	<GameWindow
 		title={card.title}
-		icon="FileText"
-		open={panel === 'receipts'}
+		icon={panel === 'targets' ? 'Crosshair' : 'Receipt'}
+		open={panel === 'receipts' || panel === 'targets'}
 		{dismiss}
 		closeLabel="Close receipts"
 	>
-		{#if panel === 'receipts'}
+		{#if panel === 'targets' || (!campaign && panel === 'receipts')}
 			{#if campaign}<p>{card.brief}</p>{/if}
 			<h3>Shipment targets</h3>
 			{#each receipt.checks as c, i}
 				<p class="test" class:missed={end && !passes(c)}>
 					{goalText(c)}
 					{#if end}<b
-							>{previous ? amount(previous.checks[i].value) + ' → ' : ''}{amount(c.value)}
+							>{previous ? measure(previous.checks[i]) + ' → ' : ''}{measure(c)}
 							{passes(c) ? '✓' : '×'}</b
 						>{/if}
 				</p>
 			{/each}
+		{/if}
+		{#if panel === 'receipts' || (!campaign && panel === 'targets')}
 			<h3>Receipts · tap to replay</h3>
-			{#each receipt.marks as m, i}
+			{#each campaign ? receipt.marks.slice(0, at + 1) : receipt.marks as m, i}
 				<button
 					class="entry"
 					class:missed={missed(m)}
@@ -1669,8 +1755,120 @@
 		padding: 3px 0;
 		font: var(--game-reading);
 	}
-	.target small {
-		text-decoration: underline;
+	.checks {
+		display: flex;
+		gap: 3px;
+		padding: 6px;
+		border: 1px solid var(--lunar-edge);
+	}
+	.checks span {
+		width: 6px;
+		height: 6px;
+		background: var(--lunar-edge);
+	}
+	.checks .met {
+		background: var(--lunar-mint);
+	}
+	.checks .short {
+		background: var(--lunar-coral);
+	}
+	.ticket .target:is(:hover, :focus-visible) .checks {
+		border-color: currentColor;
+	}
+	.flight header {
+		padding: 0;
+		border: 0;
+	}
+	.flight .pick,
+	.flight .transport button {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		min-height: 36px;
+		min-width: 36px;
+		padding: 4px 7px;
+	}
+	.flight .transport .play {
+		min-width: 48px;
+	}
+	.flight .transport .row {
+		gap: 4px;
+	}
+	.flight .transport output {
+		min-width: 76px;
+		white-space: nowrap;
+	}
+	.flight .ticket.stamp {
+		flex-wrap: nowrap;
+	}
+	.flight .ticket.stamp button {
+		padding-inline: 7px;
+		min-width: 36px;
+	}
+	.flight .ticket.stamp button:not(.inspect) {
+		flex-shrink: 0;
+	}
+	.flight .ticket.stamp .inspect {
+		overflow-wrap: anywhere;
+		border-color: transparent;
+		background: transparent;
+		text-align: left;
+	}
+	.flight .ticket.stamp .inspect:hover,
+	.flight .ticket.stamp .inspect:focus-visible {
+		border-color: currentColor;
+	}
+	.flight .ticket.stamp .inspect.missed {
+		color: var(--lunar-coral);
+	}
+	.flight .result {
+		flex-wrap: wrap;
+		font: var(--game-reading);
+	}
+	.result details {
+		flex: 1 1 240px;
+	}
+	.result summary {
+		cursor: pointer;
+		font: var(--game-label);
+		padding: 4px;
+	}
+	.result details p {
+		margin-block: 6px;
+	}
+	@media (min-width: 741px) {
+		.console.compact {
+			display: grid;
+			grid-template-columns: auto minmax(0, 1fr);
+			align-items: center;
+			align-content: center;
+			gap: 4px 18px;
+		}
+		.compact header {
+			grid-column: 2;
+			align-self: end;
+		}
+		.compact .brief {
+			display: contents;
+		}
+		.compact .cutaway {
+			grid-column: 1;
+			grid-row: 1 / 3;
+		}
+		.compact .order {
+			gap: 2px;
+			align-self: start;
+		}
+	}
+	@media (min-width: 741px) and (max-width: 960px) {
+		/* Give a full chapter of goal buttons the width of both columns. */
+		.compact header {
+			grid-column: 1 / -1;
+			grid-row: 1;
+		}
+		.compact .cutaway {
+			grid-row: 2;
+		}
 	}
 	.ticket .advance {
 		background: #264b3d;
@@ -1707,6 +1905,31 @@
 		}
 		.flight .title small {
 			font-size: 10px;
+		}
+		.flight .transport .row {
+			gap: 2px;
+		}
+		.flight .transport output {
+			min-width: 0;
+		}
+		.flight .ticket.stamp {
+			gap: 2px;
+		}
+		.flight .ticket.stamp .inspect {
+			padding-inline: 2px;
+			gap: 3px;
+		}
+		.flight .brief:not(.magnify) {
+			gap: 1px;
+			padding-block: 2px;
+		}
+		.flight header nav {
+			flex-wrap: wrap;
+			max-width: 49%;
+			gap: 2px;
+		}
+		.flight h1 {
+			overflow-wrap: anywhere;
 		}
 		.flight .transport button {
 			padding: 4px 6px;

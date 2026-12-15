@@ -66,13 +66,41 @@ try {
 	await hit('Close chapters');
 	await hit('Targets');
 	assert.match(await page.locator('dialog[open]').innerText(), /80 ms/);
+	assert.equal(await page.locator('dialog[open] .entry').count(), 0, 'receipts before the first run');
 	await hit('Close receipts');
 	for (const [i, plan] of plans.entries()) {
 		console.log(i + 1, plan.key);
 		assert.equal(await page.locator('h1').innerText(), plan.title);
 		await tally(i);
 		await hit('Starter');
+		if (phone && plan.key === 'kits/celebrity/2')
+			await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
 		await finish(false);
+		if (plan.key === 'kits/celebrity/2') {
+			const brief = page.locator('.brief');
+			const order = await brief.locator('.order').boundingBox();
+			assert(
+				order && order.y >= -1 && order.y + order.height <= page.viewportSize().height,
+				'hidden verdict',
+			);
+			assert.match(await brief.innerText(), /88 ms late/);
+			await hit('Trace');
+			assert.match(await brief.innerText(), /88 ms late/);
+			await page.locator('.machine.miss').waitFor();
+			const [time, end] = await page
+				.getByRole('slider', { name: 'Replay', exact: true })
+				.evaluate((slider) => [slider.valueAsNumber, Number(slider.max)]);
+			assert(time > 0 && time < end, 'trace should rewind to the late delivery');
+			await hit('Receipts');
+			const entries = page.locator('dialog[open] .entry small');
+			await entries.first().waitFor();
+			for (const stamp of await entries.allInnerTexts()) {
+				const match = stamp.match(/^(\d+(?:\.\d+)?) ms\b/i);
+				assert(match && Number(match[1]) <= time, `unexpected receipt at ${time} ms: ${stamp}`);
+			}
+			await hit('Close receipts');
+			await finish(false);
+		}
 		let open = -1;
 		for (const [j, value] of plan.win.entries()) {
 			if (plan.start[j] === value) continue;

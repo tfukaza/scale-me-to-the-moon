@@ -203,7 +203,10 @@ function packageRead(page: FeedPage, entry: Mark, stock: readonly string[], clon
 			actual.push(piece(author, crew, returned, via));
 		}
 	}
-	entry.request = requestSlip(page.sent, 'Read', 'Package', crew + ' · complete kit');
+	entry.request = {
+		...requestSlip(page.sent, 'Read', 'Package', crew + ' · complete kit'),
+		recipient: 'Crew ' + crew,
+	};
 	entry.order = inspectOrder(wanted, actual).order;
 	entry.input = {
 		label: 'Saved box',
@@ -230,7 +233,8 @@ function launchRead(page: FeedPage, entry: Mark, plan: StationPlan) {
 		const found = page.sources.find((source) => source.pulled?.includes(id));
 		return piece(5, id, 1, !found ? 'secondary' : page.hits.has(found.author) ? 'cache' : 'primary');
 	});
-	entry.request = requestSlip(page.sent, 'Read', 'Receipt', 'Crew ' + crew + ' · newest 10');
+	const recipient = 'Crew ' + crew;
+	entry.request = { ...requestSlip(page.sent, 'Read', 'Receipt', recipient + ' · newest 10'), recipient };
 	entry.contents = 'receipts';
 	const inspection = inspectPage(wanted, actual, page.at - page.sent, deadline);
 	Object.assign(entry, inspection);

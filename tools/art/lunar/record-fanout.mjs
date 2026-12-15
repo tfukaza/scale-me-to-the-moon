@@ -11,7 +11,7 @@ const path = resolve(import.meta.dirname, '../../../docs/game/recordings/landing
 const fps = 20;
 const browser = await chromium.launch();
 try {
-	const page = await browser.newPage({ viewport: { width: 1220, height: 980 } });
+	const page = await browser.newPage({ viewport: { width: 1220, height: 1080 } });
 	await page.goto(site + '/campaign?chapter=celebrity&goal=2', { waitUntil: 'networkidle' });
 	await page.locator('[data-route="0-1"]').waitFor();
 	await page.evaluate(() => document.fonts.ready);
@@ -67,6 +67,7 @@ try {
 			await show();
 		}
 		await page.getByRole('button', { name: 'Finish', exact: true }).click();
+		await page.locator('.result summary').click();
 		assert.match(
 			await page.locator('.result').innerText(),
 			new RegExp('96 DB lookups · ' + expectedRows + ' box rows examined'),

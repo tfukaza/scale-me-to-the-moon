@@ -6,11 +6,13 @@ it('requires the requested shapes, exact typed keys and quantities, independent 
 	const actual = [piece(2, 2, 1, 'cache'), piece(1, 1, 1, 'secondary'), piece(1, 1)];
 	const check = inspectOrder(order, actual, 20, 20);
 	expect(check.slip).toMatchObject({ complete: true, late: false, matched: 3 });
+	expect(check.slip.lateByMs).toBeUndefined();
 	expect(check.slip.bays.map((b) => b.via)).toEqual(['secondary', 'primary', 'cache']);
 	expect(inspectOrder(order, actual.slice(0, 2)).slip.complete).toBe(false);
 	expect(inspectOrder(order, [...actual, piece(0, 1)]).slip.complete).toBe(false);
 	expect(inspectOrder(order, [piece(2, 2), piece(1, 1), piece(1, '1')]).slip.complete).toBe(false);
 	expect(inspectOrder(order, actual, 20.01, 20).slip).toMatchObject({ complete: true, late: true });
+	expect(inspectOrder(order, actual, 20.01, 20).slip.lateByMs).toBeCloseTo(0.01);
 });
 it('reserves exact copies before pairing old revisions', () => {
 	const { slip, order, stale } = inspectOrder(
@@ -39,7 +41,7 @@ it('keeps delivery order and multiplicity for pages while loose parts still fit 
 	const swapped = inspectPage([a, b], [c, a]);
 	expect(swapped.slip).toMatchObject({ matched: 0, complete: false });
 	expect(swapped.order.wells.map((w) => w.actual)).toEqual([c, a]);
-	expect(inspectPage([a, b], [a, c], 6, 5).slip).toMatchObject({ matched: 2, complete: true, late: true });
+	expect(inspectPage([a, b], [a, c], 6, 5).slip).toMatchObject({ matched: 2, complete: true, late: true, lateByMs: 1 });
 	expect(inspectPage([a, b], [a, a]).slip.complete).toBe(false);
 	expect(inspectPage([b], [piece(2, 7, 2)]).stale).toEqual([0]);
 	expect(inspectPage([b], [piece(2, '7', 3)]).slip.complete).toBe(false);

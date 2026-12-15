@@ -12,8 +12,38 @@ export const missed = (m: Mark) =>
 export const passes = (check: Check) =>
 	Number.isFinite(check.value) && (check.max ? check.value <= check.target : check.value >= check.target);
 export const amount = (v: number) => (Number.isFinite(v) ? String(Number(v.toFixed(2))) : '—');
+/** Keep the full event in the log. Only shorten a failure when its cause is known from the delivery. */
+export function evidence(mark: Mark): string {
+	const { request, slip, order, text } = mark;
+	if (!request?.recipient || !slip || mark.op !== 'reply' || (slip.complete && !slip.late)) return text;
+	let reason = request.recipient;
+	if (!slip.complete) {
+		if (mark.contents !== 'receipts' || !order) return text;
+		// A missing receipt shifts the whole page. A misplaced or stale receipt is still present.
+		const missing = order.wanted.find((p) => !order.actual.some((a) => p.part === a.part && p.key === a.key));
+		if (!missing) return text;
+		reason += ' · Missing #' + missing.key;
+	}
+	if (slip.late) {
+		const ms = slip.lateByMs;
+		if (ms === undefined || !Number.isFinite(ms) || ms <= 0) return text;
+		reason += ' · ' + (ms < 0.01 ? '<0.01' : amount(ms)) + ' ms late';
+	}
+	return reason;
+}
+export function measure(check: Check, value = check.value) {
+	const { unit } = check;
+	if (!unit || !Number.isFinite(value)) return amount(value);
+	if (unit === '$') return '$' + amount(value);
+	return amount(value) + (unit === '%' ? '%' : ' ' + unit);
+}
 export const goalText = (check: Check) =>
-	check.name + (check.max ? ' ≤ ' : ' ≥ ') + amount(check.target) + (check.unit ? ' ' + check.unit : '');
+	check.name + (check.max ? ' ≤ ' : ' ≥ ') + measure(check, check.target);
+export function outcome(check: Check) {
+	if (!Number.isFinite(check.value)) return goalText(check) + ' · —';
+	const relation = passes(check) ? (check.max ? ' ≤ ' : ' ≥ ') : check.max ? ' > ' : ' < ';
+	return check.name + ' · ' + measure(check) + relation + measure(check, check.target);
+}
 const day = 86400000;
 export const timestamp = (n: number) =>
 	n >= 3600000

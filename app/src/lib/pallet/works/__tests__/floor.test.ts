@@ -22,3 +22,14 @@ it.each([
 it('retains wide layout when both controls and artwork fit', () => {
 	expect(geometry(1280, 900, 1.25, 6, false, true).b.compact).toBe(false);
 });
+
+it('reserves the module deck on a laptop without scaling the floor or clipping sockets', () => {
+	const room = 458;
+	const { b, unit, positions } = geometry(1280, 810, 1.25, 3, false, true, false, room);
+	expect(unit).toBe(geometry(1280, 810, 1.25, 3, false, true).unit);
+	expect(b.h * unit).toBeLessThanOrEqual(room + 5 * unit);
+	for (const { y } of positions) {
+		expect(y).toBeGreaterThanOrEqual(135);
+		expect((b.h - y - 37) * unit).toBeGreaterThanOrEqual(70);
+	}
+});

@@ -5,10 +5,11 @@ Choose **Play campaign** on the title screen or [open the floor](http://127.0.0.
 ## Playing the floor
 
 - Tap a cable socket and its highlighted destination, or drag between machines. The length of the drawn fiber has no effect on latency.
-- In the Node.js deck, drag a module into a socket or tap both in either order. The two pallet paths share a return gate. The machines can receive and store a part even when the reply never reaches the crew.
+- In the [Node.js deck](art/nozzle-deck.png), follow the loaded and empty pallets to their sockets. Drag a module into a socket or tap both in either order. With focus on the deck, a number key picks the matching part. Both paths share a return gate. A machine can store a part even when the reply never reaches the crew.
 - Adjust a lane with **−** and **+**. At [Dispatch](http://127.0.0.1:5197/campaign?chapter=dispatch), each part under RabbitMQ is one turn in the repeating pickup order. Tap it to exchange the tank and nozzle. The split red band marks urgent jobs. Routine jobs have a solid teal band.
 - Use **Run** to follow the work or **Finish** to see the outcome. Tap the pallet to compare the order, the delivery and, when available, the stored input. A cross marks the observed miss. Trace the shipment to find its cause.
-- Tap a machine for its other sockets. **How it works** explains the selected control. **Alt** or the layers button shows fitted settings. **Targets** holds the full brief, measurements and receipts.
+- Tap a machine for its other sockets. **How it works** explains the selected control. **Alt** or the layers button shows fitted settings.
+- Tap the crosshair to see every target. Each square beside the goal represents one check. The receipt button shows events through the current replay position. Open **Review run** or **Why it worked** below the floor for a breakdown and comparisons with the previous build.
 - Continue from the same board after a reload. **Starter** only resets the current layout and **Undo** restores it. On the same equipment, the next goal inherits the last placement unless you already tried that goal. The browser stores progress under `moon-rocket-campaign-v1`. When storage is blocked, play continues in the current tab.
 
 | Rank | Chapters | Goals | A decision to observe |
@@ -19,6 +20,18 @@ Choose **Play campaign** on the title screen or [open the floor](http://127.0.0.
 | Staff | 6 | 13 | Which checkpoints survive a crash, and when can the crew observe that recovery? |
 
 Complete the 116 required goals in any order. **Chapters** can return to the first unfinished one. Optional shifts and practice labs do not increase this count. **Scenarios** and **Play Tutorial** on the title screen still open the earlier game with separate saves.
+
+## How much text belongs on the floor?
+
+The first view keeps the order, the goal and the tools together. In [Landing day on a phone](art/landing-day-trace.png), three checks passed and the delivery deadline failed. Tap **Trace**. The clock rewinds from 6,000 ms to 1,088 ms. The crew stays marked and the ticket still reads “Crew 3 · 88 ms late.” Open the receipt to see that all ten launches arrived and the request took 288 ms in total. A missing launch calls for a different fix.
+
+| Board and state | Earlier screen | Revised screen |
+| --- | ---: | ---: |
+| The new nozzle, before Run | 50 | 27 |
+| Landing day, starter failure | 73 | 41 |
+| The final countdown, starter failure | 62 | 30 |
+
+Counts compare the campaign with `587eb65` in a fresh browser. They include the whole page, even below the fold, and count space-separated words containing letters. Hidden explanations and numbers alone are excluded. On a 390 × 844 phone the factory in Landing day starts 104 pixels higher. The remaining playtest question is whether a new player can find the copy budget, identify a late box and choose a repair without prompting.
 
 ## Reading the floor at 1×
 
@@ -33,7 +46,7 @@ The original replay fit most runs into 8.5 seconds. A 4 ms fiber crossing in a s
 | Landing day | 6 s | 5.7 ms | 320 ms | 24 s |
 | Video site, goal 6 | 30 s | 1.1 ms | 320 ms | 24 s |
 
-Short runs play at a steady pace. Longer runs give the first complete trip on each route and the first short request more time. **»** beside the simulated time means the replay is moving faster between those detailed stretches. Compare latency using the printed milliseconds. A fading trace shows where a fast burst just went. Simultaneous requests stay simultaneous, so use Pause and the tray arrows to read individual receipts. Changing playback speed scales the same sequence. **Finish** still jumps straight to the outcome. Calendar boards retain 250 ms per simulated day.
+Short runs play at a steady pace. Longer runs give the first complete trip on each route and the first short request more time. **»** beside the simulated time means the replay is moving faster between those detailed stretches. Compare latency using the printed milliseconds. A fading trace shows where a fast burst just went. Simultaneous requests stay simultaneous, so pause and use the arrows beside the ticket to step between deliveries. The tray selector inside the magnified view shows more items in the same delivery. Changing playback speed scales the same sequence. **Finish** still jumps straight to the outcome. Calendar boards retain 250 ms per simulated day.
 
 The [pacing test](../../app/src/lib/pallet/works/__tests__/replay-pace.test.ts) exercises a starter and a passing design for each of 116 goals. Among the 208 non-calendar recordings with a complete fiber hop, 116 previously gave the first hop less than one 60 Hz frame. All 208 now give it at least 250 ms. The tradeoff is more viewing time. The average non-calendar replay rose from 8.5 to 20.9 seconds, with a ceiling of 24 seconds at 1×. These are playback measurements. A useful human playtest is whether a new player can point to the first write, the acknowledgement and a subsequent clone without pausing.
 

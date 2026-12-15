@@ -61,12 +61,17 @@
 	function position(m: Mount, p: Part) {
 		return m.parts.findIndex((_, value) => key(m, value) === p.id);
 	}
+	let deck = $state<HTMLElement>();
 	let picked = $state.raw<Part>();
+	let hint = $state.raw<Part>();
+	let hovering = $state(-1);
 	let target = $state.raw<Mount>();
 	let notice = $state('');
 	const token = 'application/x-moon-module';
 	function reset() {
 		picked = target = undefined;
+		hint = undefined;
+		hovering = -1;
 		notice = '';
 	}
 	$effect(() => {
@@ -83,7 +88,11 @@
 		place(m.index, value);
 	}
 	function select(p: Part) {
-		if (target && position(target, p) >= 0) return install(target, p);
+		if (target) {
+			if (position(target, p) >= 0) return install(target, p);
+			notice = 'Choose a lit part';
+			return;
+		}
 		const repeat = picked?.id === p.id;
 		reset();
 		if (!repeat) picked = p;
@@ -107,7 +116,7 @@
 		const current = pins[m.index];
 		reset();
 		if (current === host) {
-			notice = 'Connect the other host first';
+			notice = 'Connect ' + m.parts[1 - host] + ' first';
 			return;
 		}
 		place(m.index, current === 2 ? 1 - host : 2);
@@ -131,55 +140,70 @@
 <svelte:window
 	onkeydown={(e) => {
 		if (e.key === 'Escape') reset();
+		if (e.repeat || e.altKey || e.ctrlKey || e.metaKey || !deck?.contains(document.activeElement)) return;
+		const piece = rack[Number(e.key) - 1];
+		if (piece) {
+			e.preventDefault();
+			select(piece);
+		}
 	}}
 />
 
-{#snippet chip(p: Part)}
+{#snippet chip(p: Part, stock = false)}
 	{#if p.id === 'cpu/0'}
-		<span class="vacant" aria-hidden="true">+</span>
+		<span class="vacant" aria-hidden="true">{stock ? '−' : '+'}</span>
 	{:else}
 		<i class="chip" style={crop(bank[p.face][0])} aria-hidden="true"></i>
 	{/if}
-	<span>{p.name}</span>
+	{#if stock || p.id !== 'cpu/0'}
+		<kbd aria-hidden="true">{rack.findIndex((item) => item.id === p.id) + 1}</kbd>
+	{/if}
 {/snippet}
 
 {#snippet bay(m: Mount)}
 	{@const mounted = part(m, pins[m.index])}
 	{@const fits = picked && position(m, picked) >= 0}
+	{@const preview = fits && hovering === m.index ? picked : undefined}
+	{@const label = card.pads[m.pad].name + ' · ' + card.sockets[m.index].title + ' · ' + mounted.name}
 	<button
 		class="bay"
 		class:available={fits}
+		class:hint={!picked && !target && hint && position(m, hint) >= 0}
+		class:dim={picked && !fits}
 		class:empty={mounted.id === 'cpu/0'}
 		data-module-pad={m.pad}
 		data-module-slot={m.index}
 		aria-pressed={target?.index === m.index}
-		aria-label={card.pads[m.pad].name + ' · ' + card.sockets[m.index].title + ' · ' + mounted.name}
-		title={card.sockets[m.index].help}
+		aria-label={label}
+		title={label + ' · ' + card.sockets[m.index].help}
 		onclick={() => choose(m)}
+		onpointerenter={() => (hovering = m.index)}
+		onpointerleave={() => (hovering = -1)}
+		ondragleave={() => (hovering = -1)}
 		ondragover={(e) => {
-			if (fits) e.preventDefault();
+			if (fits) {
+				e.preventDefault();
+				hovering = m.index;
+			}
 		}}
 		ondrop={(e) => {
 			e.preventDefault();
 			if (picked && e.dataTransfer?.getData(token) === picked.id) install(m, picked);
 		}}
 	>
-		{@render chip(mounted)}
+		{@render chip(preview ?? mounted)}
+		{#if fits && mounted.id !== 'cpu/0'}<b aria-hidden="true">{picked?.id === 'cpu/0' ? '−' : '+'}</b>{/if}
 	</button>
 {/snippet}
 
 {#if sockets.length}
-	<section aria-label="Node.js modules" class="deck">
+	<section aria-label="Node.js modules" class="deck" bind:this={deck}>
 		<div class="workbench">
 			{#if gate}
 				<div class="circuit">
 					{#each paths as m}
-						{@const loaded = m.input === 'loaded'}
 						<div class="path">
-							<span class="source">
-								<i aria-hidden="true" class="tray" class:loaded></i>
-								{loaded ? 'Loaded' : 'Empty'}
-							</span>
+							<i aria-hidden="true" class="tray" class:loaded={m.input === 'loaded'} title={card.sockets[m.index].title}></i>
 							<span class="lead" aria-hidden="true"></span>
 							{@render bay(m)}
 						</div>
@@ -199,6 +223,7 @@
 				<div class="router">
 					{#each hosts as pad, host}
 						{@const jobs = cpus.filter((s) => s.pad === pad)}
+						{@const linked = routes.some((m) => pins[m.index] === host || pins[m.index] === 2)}
 						<div class="host">
 							<div class="links">
 								{#each routes as m}
@@ -216,58 +241,57 @@
 										title={card.sockets[m.index].help}
 										onclick={() => route(m, host)}
 									>
+										{#if host === 0}<span>{card.sockets[m.index].title}</span>{/if}
 										{#if m.input === 'blueprint'}
 											<i class="print" style={crop(ghosts[0])} aria-hidden="true"></i>
 										{:else}
 											<i class="box" aria-hidden="true"></i>
 										{/if}
-										<span>{card.sockets[m.index].title}</span>
 										<b aria-hidden="true">{live ? '✓' : '+'}</b>
 									</button>
 								{/each}
 							</div>
-							<span class="lead" aria-hidden="true"></span>
-							<span class="label">
-								<span>{card.pads[pad].name}</span>
-								<b>{routes[0].parts[host]}</b>
-							</span>
+							<span class="lead" class:closed={!linked} aria-hidden="true"></span>
+							<strong title={card.pads[pad].name}>{routes[0].parts[host]}</strong>
 							<div class="processors">
 								{#each jobs as m}
 									{@render bay(m)}
 								{/each}
 							</div>
 							<span class="lead outbound" aria-hidden="true"></span>
-							<i class="ticket" aria-hidden="true"></i>
+							<i class="ticket" class:stopped={!linked} aria-hidden="true"></i>
 						</div>
 					{/each}
 				</div>
 			{/if}
 			<div class="kit">
 				<div class="caption">
-					<strong
-						>{hosts.length
-							? 'Node.js · ' + occupied + (occupied === 1 ? ' CPU' : ' CPUs')
-							: 'Node.js'}</strong
-					>
-					<span role="status"
-						>{notice ||
-							(picked ? 'Fit to a lit socket' : target ? 'Choose a lit part' : 'Drag or tap a part')}</span
-					>
+					<strong>Node.js{#if hosts.length} · CPU × {occupied}{/if}</strong>
+					<span role="status">{notice || (picked ? (picked.id === 'cpu/0' ? 'Clear a socket' : 'Fit ' + picked.name) : target ? card.sockets[target.index].title : '')}</span>
 				</div>
 				<div class="tools">
-					{#each rack as piece}
+					{#each rack as piece, i}
+						{@const fits = target && position(target, piece) >= 0}
 						<button
 							class="part"
 							draggable="true"
 							data-module-part={piece.name}
-							class:available={target && position(target, piece) >= 0}
-							title={piece.name}
+							class:available={fits}
+							class:dim={target && !fits}
+							class:gate={gate && position(gate, piece) === 0}
+							title={piece.name + ' · ' + (i + 1)}
+							aria-keyshortcuts={String(i + 1)}
 							aria-pressed={picked?.id === piece.id}
+							onmouseenter={() => (hint = piece)}
+							onmouseleave={() => (hint = undefined)}
+							onfocus={() => (hint = piece)}
+							onblur={() => (hint = undefined)}
 							onclick={() => select(piece)}
 							ondragstart={(e) => lift(e, piece)}
 							ondragend={reset}
 						>
-							{@render chip(piece)}
+							{@render chip(piece, true)}
+							<span>{piece.name}</span>
 						</button>
 					{/each}
 				</div>
@@ -283,34 +307,23 @@
 		background: var(--lunar-inset);
 		border-block: 2px solid var(--lunar-edge);
 	}
-	.workbench,
-	.path,
-	.exit,
-	.host,
-	.source,
-	.tools,
-	.links,
-	.processors,
-	.caption,
-	button {
+	.workbench, .path, .exit, .host, .tools, .links, .processors, .caption, button {
 		display: flex;
 		align-items: center;
 	}
 	.workbench {
-		padding: 7px 12px;
 		justify-content: center;
-		gap: 24px;
+		gap: 28px;
+		padding: 6px 12px;
 	}
 	.circuit {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) 18px auto;
-		row-gap: 6px;
+		grid-template-columns: minmax(0, 1fr) 20px auto;
+		row-gap: 5px;
 		flex: 1;
-		max-width: 520px;
+		max-width: 360px;
 	}
-	.path {
-		grid-column: 1;
-	}
+	.path { grid-column: 1; }
 	.join {
 		grid-column: 2;
 		grid-row: 1 / 3;
@@ -323,28 +336,22 @@
 		grid-column: 3;
 		grid-row: 1 / 3;
 	}
-	.outlet {
-		position: relative;
-	}
-	.outlet > span {
+	.outlet { position: relative; }
+	.outlet > span, .route > span {
 		position: absolute;
-		bottom: calc(100% + 2px);
-		width: 100%;
+		bottom: calc(100% + 3px);
 		color: var(--lunar-muted);
+		font: var(--game-label);
+		white-space: nowrap;
+		width: 100%;
 		text-align: center;
 	}
-	.stopped {
-		opacity: 0.35;
-	}
-	.source {
-		gap: 5px;
-		width: calc(36 * var(--art-unit) + 58px);
-	}
+	.stopped, .dim { opacity: .45; }
 	.lead {
 		height: 2px;
 		background: var(--lunar-rim);
 		color: var(--lunar-cyan);
-		min-width: 16px;
+		min-width: 22px;
 		flex: 1;
 		position: relative;
 	}
@@ -357,48 +364,30 @@
 		border-left-color: currentColor;
 		border-right: none;
 	}
-	.outbound {
-		flex: 0 0 16px;
-	}
-	.closed {
-		color: var(--lunar-coral);
-		background: transparent;
-	}
+	.outbound { flex: 0 0 22px; }
+	.closed { color: var(--lunar-coral); background: transparent; }
 	.closed::after {
 		content: '×';
 		top: -9px;
 		right: 4px;
 		border: none;
 	}
-	.tools,
-	.processors,
-	.links {
-		gap: 5px;
-	}
-	.kit {
-		border-left: 1px solid var(--lunar-track);
-		padding-left: 20px;
-	}
+	.tools, .processors, .links { gap: 5px; }
+	.kit { border-left: 1px solid var(--lunar-track); padding-left: 26px; }
 	.caption {
 		justify-content: space-between;
 		color: var(--lunar-muted);
 		margin-bottom: 5px;
-		gap: 12px;
+		gap: 8px;
 	}
-	strong {
-		color: var(--lunar-light);
-		font-weight: 400;
-		white-space: nowrap;
-	}
-	.caption span {
-		text-align: right;
-	}
+	strong { color: var(--lunar-light); font-weight: 400; white-space: nowrap; }
+	.caption span { text-align: right; color: var(--lunar-mint); }
 	button {
+		position: relative;
 		box-sizing: border-box;
 		font: inherit;
-		padding: 3px 6px;
-		height: 42px;
-		gap: 5px;
+		padding: 2px 4px;
+		min-height: 44px;
 		justify-content: center;
 		color: var(--lunar-light);
 		background: var(--lunar-raised);
@@ -406,68 +395,58 @@
 		cursor: pointer;
 		touch-action: manipulation;
 	}
+	button > * { pointer-events: none; }
 	.part {
+		flex-direction: column;
+		gap: 2px;
+		width: 76px;
+		min-height: 58px;
 		cursor: grab;
+		border-top-color: var(--lunar-rim);
+		border-bottom: 4px solid var(--lunar-track);
 	}
-	.part:active {
-		cursor: grabbing;
-	}
+	.router + .kit .part { width: 94px; }
+	.part.gate { margin-left: 8px; }
+	.part:active { cursor: grabbing; }
 	.bay {
+		width: 74px;
 		background: var(--lunar-night);
-		width: 104px;
-		border-color: var(--lunar-rim);
+		border-color: var(--lunar-track);
+		border-bottom-color: var(--lunar-rim);
 	}
-	.bay.empty {
-		border-style: dashed;
+	kbd, b {
+		position: absolute;
+		top: 2px;
+		right: 3px;
+		font: var(--game-label);
+		font-size: 11px;
+		color: var(--lunar-cyan);
 	}
-	.vacant {
-		color: var(--lunar-muted);
-		width: calc(21 * var(--art-unit));
+	kbd {
+		min-width: 12px;
+		line-height: 12px;
+		background: var(--lunar-night);
+		border: 1px solid var(--lunar-edge);
 	}
+	.bay b { right: auto; left: 3px; color: var(--lunar-mint); }
+	.bay.empty { border-style: dashed; border-color: var(--lunar-rim); }
+	.bay.hint { border-color: var(--lunar-cyan); }
+	.vacant { font-size: 18px; line-height: 23px; color: var(--lunar-muted); }
 	.router {
 		display: grid;
-		gap: 6px;
+		gap: 5px;
+		padding-top: 19px;
 		flex: 1;
-		max-width: 680px;
+		max-width: 420px;
 	}
-	.label {
-		margin: 0 9px;
-		white-space: nowrap;
-	}
-	.label b {
-		display: none;
-	}
-	.route {
-		color: var(--lunar-muted);
-		font-size: 12px;
-	}
-	.route.live {
-		background: #284437;
-		border-color: #62886f;
-	}
-	b {
-		display: inline-block;
-		width: 13px;
-		font-weight: 400;
-	}
-	.live b {
-		color: var(--lunar-mint);
-	}
-	.processors .bay {
-		width: 118px;
-	}
-	button.available {
-		border-color: var(--lunar-mint);
-	}
-	button[aria-pressed='true']:not(.route) {
-		border-color: var(--lunar-light);
-		background: #355664;
-	}
-	button:hover,
-	button:focus-visible {
-		outline: 2px solid var(--lunar-cyan);
-		outline-offset: 0;
-	}
+	.host strong { margin: 0 10px; }
+	.route { width: 78px; border-bottom: 4px solid var(--lunar-track); }
+	.route:not(.live) i { opacity: .65; }
+	.route.live { background: #284437; border-color: #62886f; border-bottom-color: var(--lunar-mint); }
+	.live b { color: var(--lunar-mint); }
+	button.available { border-color: var(--lunar-mint); background: #21383a; }
+	button[aria-pressed='true']:not(.route) { border-color: var(--lunar-light); background: #355664; }
+	button:hover, button:focus-visible { outline: 2px solid var(--lunar-cyan); outline-offset: 0; }
 	i {
 		flex: none;
 		display: block;
@@ -484,15 +463,12 @@
 		background-image: url(/machines/pallet-parts.png);
 		background-size: calc(128 * var(--art-unit)) auto;
 	}
-	.tray,
-	.box,
-	.ticket {
+	.tray, .box, .ticket {
 		width: calc(36 * var(--art-unit));
 		height: calc(36 * var(--art-unit));
 		background-position: calc(-4 * var(--art-unit)) calc(-260 * var(--art-unit));
 	}
-	.box,
-	.tray.loaded::before {
+	.box, .tray.loaded::before {
 		background-position: calc(-4 * var(--art-unit)) calc(-224 * var(--art-unit));
 	}
 	.tray.loaded::before {
@@ -506,141 +482,38 @@
 	}
 	.ticket {
 		width: calc(16 * var(--art-unit));
-		background-position: calc(-67 * var(--art-unit)) calc(-332 * var(--art-unit));
+		height: calc(22 * var(--art-unit));
+		background-position: calc(-67 * var(--art-unit)) calc(-339 * var(--art-unit));
 	}
 	.box {
 		height: calc(24 * var(--art-unit));
 		background-position-y: calc(-235 * var(--art-unit));
 	}
-	@container (min-width: 926px) and (max-width: 1090px) {
-		.workbench {
-			padding-inline: 5px;
-			gap: 10px;
-		}
-		.kit {
-			padding-left: 9px;
-		}
-		button {
-			padding: 3px;
-			font-size: 12px;
-		}
-		.route {
-			gap: 2px;
-		}
-		.processors .bay {
-			width: 103px;
-		}
+	@container (max-width: 815px) {
+		.workbench { flex-direction: column; gap: 4px; padding: 5px 4px; }
+		.kit, .router, .circuit { width: 100%; }
+		.kit { max-width: 420px; padding-left: 0; border-left: none; }
+		.tools button { flex: 1; }
 	}
-	@container (max-width: 925px) {
-		.workbench {
-			flex-direction: column;
-			gap: 6px;
-		}
-		.kit,
-		.router,
-		.circuit {
-			width: 100%;
-		}
-		.kit {
-			max-width: 600px;
-			padding-left: 0;
-			border-left: none;
-		}
-		.tools button {
-			flex: 1;
-		}
+	@container (max-width: 460px) {
+		.workbench { font-size: 11px; }
+		.host strong { margin: 0 6px; }
+		.caption { margin-bottom: 3px; }
+		kbd, b { right: 1px; font-size: 10px; }
+		kbd { min-width: 10px; line-height: 10px; }
+		.bay { width: 17cqi; }
+		.route { width: 17.5cqi; }
+		.route > span { font-size: 11px; }
+		.router { padding-top: 16px; }
+		.processors, .links, .tools { gap: 3px; }
+		.lead { min-width: 12px; }
+		.outbound { flex-basis: 12px; }
+		.part { min-height: 51px; }
+		.part.gate { margin-left: 3px; }
 	}
-	@container (max-width: 680px) {
-		.workbench {
-			padding: 6px 3px;
-			font-size: 11px;
-		}
-		.bay {
-			width: 81px;
-		}
-		.source {
-			gap: 0;
-			width: calc(36 * var(--art-unit) + 46px);
-		}
-		.circuit {
-			grid-template-columns: minmax(0, 1fr) 9px auto;
-		}
-		.lead {
-			min-width: 11px;
-		}
-		.tools,
-		.processors,
-		.links {
-			gap: 3px;
-		}
-		.processors .bay,
-		.outlet .bay,
-		.route,
-		.tools .part {
-			flex-direction: column;
-			padding: 2px;
-			height: 49px;
-			gap: 1px;
-			font-size: 11px;
-		}
-		.label {
-			white-space: normal;
-			width: 45px;
-			margin: 0 3px;
-			text-align: center;
-		}
-		.outbound {
-			flex-basis: 12px;
-		}
-		.processors .bay {
-			width: 72px;
-		}
-		.route {
-			position: relative;
-			width: 62px;
-		}
-		.route b {
-			position: absolute;
-			top: 0;
-			right: 0;
-		}
-	}
-	@container (max-width: 382px) {
-		.label {
-			width: 16px;
-		}
-		.label span {
-			display: none;
-		}
-		.label b {
-			display: block;
-		}
-	}
-	@container (max-width: 350px) {
-		.processors .bay {
-			width: 64px;
-			font-size: 10px;
-		}
-		.route {
-			width: 53px;
-			font-size: 10px;
-		}
-		.label {
-			margin-inline: 2px;
-		}
-		.caption {
-			gap: 3px;
-			font-size: 10px;
-		}
-		.host .outbound {
-			flex-basis: 10px;
-		}
-		.bay {
-			width: 72px;
-		}
-		button {
-			padding-inline: 1px;
-			gap: 2px;
-		}
+	@container (max-width: 355px) {
+		.route > span, .caption { font-size: 10px; }
+		.host strong { margin-inline: 4px; }
+		.processors .bay { width: 16cqi; }
 	}
 </style>

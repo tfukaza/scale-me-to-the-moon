@@ -84,6 +84,7 @@ export function geometry(
 	crane = false,
 	controls = false,
 	banks = false,
+	moduleRoom?: number,
 ) {
 	const wide = width >= 740;
 	const minW = wide ? (count > 3 ? 686 : 586) : 345;
@@ -133,7 +134,9 @@ export function geometry(
 					? banks
 						? Math.max(465, 134 + 172 + Math.ceil((rail ? 162 : 118) / unit) + foot)
 						: 465
-					: 365,
+					: moduleRoom === undefined || count !== 3 || crane
+						? 365
+						: Math.max(280, Math.min(365, Math.floor(moduleRoom / unit))),
 		unit,
 	);
 	const b = board(w, h);

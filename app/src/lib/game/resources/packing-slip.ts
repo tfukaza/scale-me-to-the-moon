@@ -6,6 +6,8 @@ export interface PackingSlip {
 	readonly extras: readonly number[];
 	readonly complete: boolean;
 	readonly late: boolean;
+	/** Only measured overruns have a duration. A job still open at close can also be marked late. */
+	readonly lateByMs?: number;
 	readonly matched: number;
 }
 export function packPage(
@@ -33,5 +35,6 @@ export function packPage(
 		matched,
 		complete: requested.length === received.length && requested.every((v, i) => v === received[i]),
 		late: latency > deadline,
+		lateByMs: latency > deadline ? latency - deadline : undefined,
 	};
 }

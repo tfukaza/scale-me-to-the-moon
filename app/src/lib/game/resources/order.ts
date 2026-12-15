@@ -30,6 +30,8 @@ export interface RequestSlip {
 	readonly operation: 'Create' | 'Read' | 'Update' | 'Delete';
 	readonly object: 'Package' | 'Blueprint' | 'Receipt';
 	readonly address: string;
+	/** Optional short destination, distinct from a full query such as a requested page. */
+	readonly recipient?: string;
 	readonly order: Inspection;
 }
 
@@ -75,6 +77,7 @@ export function inspectOrder(
 		matched,
 		complete: matched === wanted.length && matched === actual.length,
 		late: elapsed > limit,
+		lateByMs: elapsed > limit ? elapsed - limit : undefined,
 	};
 	return { order: { wanted, actual, wells } satisfies Inspection, slip, stale };
 }
@@ -109,6 +112,7 @@ export function inspectPage(
 		matched,
 		complete: matched === wanted.length && matched === actual.length,
 		late: elapsed > limit,
+		lateByMs: elapsed > limit ? elapsed - limit : undefined,
 	};
 	return { order: { wanted, actual, wells } satisfies Inspection, slip, stale };
 }
