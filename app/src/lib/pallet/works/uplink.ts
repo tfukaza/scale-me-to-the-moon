@@ -2,6 +2,7 @@ import { stamp } from '../cargo';
 import { frames, sockets } from './uplink.json';
 import { frames as pieces } from './parts.json';
 import { frames as stops } from './returns.json';
+import { receiptRack } from './returns';
 import type { Mark } from './types';
 
 export const uplinkArt = '/machines/pallet-uplink.png';
@@ -18,13 +19,22 @@ export function uplink(
 	preview: Mark | undefined,
 	delivery: Mark | undefined,
 	phase: number,
+	idleContents?: Mark['contents'],
 ) {
 	const order = delivery ? delivery.order : preview?.request?.order;
 	const bad = delivery?.slip && (!delivery.slip.complete || delivery.slip.late);
 	const step = delivery ? phase : 0;
 	stamp(c, machine, x, y, frames[step && bad ? step + 5 : step]);
-	if (!order) return;
 	const nests = sockets[step];
+	const load = delivery ?? preview;
+	if ((load ? load.contents : idleContents) === 'receipts') {
+		// The diagonal from the far corner to the near corner follows the lift.
+		// An incoming read can raise an empty rack, never a future reply.
+		const top = y + Math.round((nests[0][1] + nests[nests.length - 1][1]) / 2);
+		receiptRack(c, returns, x, top, delivery, step);
+		return;
+	}
+	if (!order) return;
 	for (let i = 0; i < nests.length && i < order.wells.length; i++) {
 		const well = order.wells[i];
 		const [dx, dy] = nests[i];

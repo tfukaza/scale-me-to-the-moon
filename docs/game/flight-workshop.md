@@ -28,6 +28,21 @@ In the first load, two Assemblers on A and a Filter on B serve all six rush orde
 
 The individual module deck is available on the opener and two CPU shifts. Other boards expose the equipment they teach, including fiber jacks, priority slots, numeric controls, filters and policies. A general visual programming language for every policy remains a design question.
 
+## Moving work between writes and reads
+
+[One test flight](http://127.0.0.1:5197/campaign?chapter=reading-list) and [Landing day](http://127.0.0.1:5197/campaign?chapter=celebrity&goal=2) use the same controls. RabbitMQ packs selected items on write. Node.js can clone the saved box and add selected items directly on read. A lit strip means the route is connected. The two routes are independent. Leave a part out of both and inspect the gap. Connect it twice and check the extra work.
+
+In New Grad, tap a part or use the + or − on the row to change the whole set. In Junior, each switch groups workshops by reach. The **8×16** switch represents eight workshops of 16 crews each. A single launch at one of those workshops has 16 destinations. The rematch moves one workshop to a 32-crew group. Old cutoff settings still load. You can also try deliberately packing only the largest workshop.
+
+The [19-second recording](recordings/landing-day.mp4) holds the routes fixed and changes the PostgreSQL index. Both runs make 32 updates and 96 database lookups.
+
+| PostgreSQL access | Box rows examined | Slowest copy | Current in 200 ms |
+| --- | ---: | ---: | ---: |
+| Scan | 7,168 | 170 ms | 2.08% |
+| Crew and newest launch | 448 | 330 ms | 100% |
+
+The index saves read work but adds 10 ms per insert in this model. The lift carries ten receipts. Enlarge the case to read their launch numbers across two trays. On a failed run the case shows the first miss, while the floor stays at closing time. **Trace** moves the floor back to that delivery.
+
 ## What the player sees and what is measured
 
 The [course](../../app/src/lib/pallet/works/course.ts) maps physical boards into syllabus order. The [shared player](../../app/src/lib/pallet/works/PalletWorks.svelte) displays placements and observations. The four operations apply to packages, blueprints and receipts. A profile maps their contents and the fitted parts to the shared engines. The renderer consumes the recorded events. A passing build is a test fixture and has no role in grading.
@@ -52,6 +67,7 @@ With the app development server at `http://127.0.0.1:5197`, run these from the r
 node tools/art/lunar/verify-campaign.mjs
 node tools/art/lunar/verify-campaign.mjs --phone
 node tools/art/lunar/record-campaign.mjs
+node tools/art/lunar/record-fanout.mjs
 ```
 
 The recording samples the live renderer at chosen simulation times. The camera framing and playback rates were set for review. The game clock and recorded outcomes are unchanged.

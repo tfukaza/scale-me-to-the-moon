@@ -1,7 +1,8 @@
 import { piece } from '../../game/resources/order';
 import { line } from './line';
 import { renderFarm, receipts } from './line-cards';
-import { configure, fit, Tape, type LineCard } from './line-core';
+import { configure, fit, Tape, type LineCard, type StationPlan } from './line-core';
+import type { Port } from './fitting';
 import { celebrity, growth, runFeed } from './line-feed';
 import { uploads } from './line-upload';
 import type { Line } from './types';
@@ -87,7 +88,8 @@ const ledger: LineCard[] = receipts.map((card, i) => {
 		cargo: 'order',
 		sockets: creditSockets,
 		brief:
-			incidents[i] + ' Award ten points once per solar array. Settle all six and quarantine the tank by 12 s.',
+			incidents[i] +
+			' Award ten points once per solar array. Settle all six and quarantine the tank by 12 s.',
 		load: {
 			...card.load,
 			work: card.load.work.map((job) => ({
@@ -102,11 +104,40 @@ const ledger: LineCard[] = receipts.map((card, i) => {
 });
 
 const [send, include, fetch, cache] = celebrity[0].sockets;
+// The same installed switches survive changes of workload. Existing pins
+// remain valid, even when a cutoff has no matching workshops this shift.
+const sizes = [
+	...new Set(
+		[...celebrity, growth].flatMap((card) =>
+			card.load.mode === 'projection' ? card.load.load.audiences : [],
+		),
+	),
+].sort((a, b) => a - b);
+function reachFilter(port: Port<StationPlan>, field: 'copySizes' | 'readSizes') {
+	const masks = port.parts.map((choice) =>
+		sizes.reduce((bits, size, i) => {
+			const enabled = field === 'copySizes' ? size <= choice.expandThrough! : size > choice.readAbove!;
+			return enabled ? bits | (1 << i) : bits;
+		}, 0),
+	);
+	const parts = [...port.parts];
+	const options = [...port.options];
+	for (let bits = 0; bits < 1 << sizes.length; bits++) {
+		if (masks.includes(bits)) continue;
+		const selected = sizes.filter((_, i) => bits & (1 << i));
+		masks.push(bits);
+		options.push(selected.join(' + ') + ' crews');
+		parts.push({ [field]: selected });
+	}
+	return { masks, socket: { ...port, parts, options, dial: false } };
+}
+const pack = reachFilter(send, 'copySizes');
+const pull = reachFilter({ ...fetch, options: ['All', '> 8', '> 16', '> 32', 'None'] }, 'readSizes');
 const launchSockets = [
 	{
-		...send,
+		...pack.socket,
 		title: 'Copy on launch',
-		help: 'At or below this audience size, send a receipt to every crew box. Each insert takes 10 ms plus 10 ms for a crew index.',
+		help: 'Pick workshop sizes. At launch, send a receipt to every crew box in that workshop. Each insert takes 10 ms plus 10 ms for a crew index.',
 	},
 	{
 		...include,
@@ -115,10 +146,9 @@ const launchSockets = [
 		help: 'Clone saved receipts for this crew. Merge with any direct reads by launch number, newest first.',
 	},
 	{
-		...fetch,
+		...pull.socket,
 		title: 'Read workshops',
-		options: ['All', '> 8', '> 16', '> 32', 'None'],
-		help: 'Pull receipts directly from workshops above this audience size. Each lookup takes 10 ms.',
+		help: 'Pick workshop sizes. At pickup, read those workshops directly. Each workshop costs one 10 ms lookup.',
 	},
 	{
 		...cache,
@@ -145,6 +175,20 @@ const launchSockets = [
 ];
 function launches(card: LineCard, title: string, brief: string, lesson: string, start: number[]): LineCard {
 	if (card.load.mode !== 'projection') throw Error('Expected subscribed crews');
+	const audiences = card.load.load.audiences;
+	const keys = sizes.flatMap((size, i) => {
+		const count = audiences.filter((n) => n === size).length;
+		return count
+			? [
+					{
+						bit: 1 << i,
+						name: count + (count === 1 ? ' workshop' : ' workshops') + ' × ' + size + ' crews',
+						size,
+						count,
+					},
+				]
+			: [];
+	});
 	return {
 		...card,
 		title,
@@ -159,6 +203,14 @@ function launches(card: LineCard, title: string, brief: string, lesson: string, 
 			{ kind: 'cache', name: 'Redis' },
 		],
 		sockets: launchSockets,
+		controls: [
+			{ kind: 'filter', label: 'Pack on write', keys, masks: pack.masks },
+			{ kind: 'switch', label: 'Clone box', settings: ['Off', 'On'] },
+			{ kind: 'filter', label: 'Add on read', keys, masks: pull.masks },
+			{ kind: 'switch', label: 'Cache' },
+			{ kind: 'switch', label: 'Key' },
+			{ kind: 'switch', label: 'Index', settings: ['Scan', 'Crew ↓'] },
+		],
 		goals: card.goals.map((goal) => (goal[0] === 'writes' ? ['writes', 'Box updates', goal[2], true] : goal)),
 		load: { ...card.load, orders: true, load: { ...card.load.load, order: 'revision' } },
 	};
@@ -199,8 +251,8 @@ export const juniorLine: Line<LineCard> = {
 		const program = {
 			key: plan.identity,
 			index: plan.boxIndex,
-			distribute: select((n) => n <= plan.expandThrough),
-			fetch: select((n) => n > plan.readAbove),
+			distribute: select((n) => plan.copySizes?.includes(n) ?? n <= plan.expandThrough),
+			fetch: select((n) => plan.readSizes?.includes(n) ?? n > plan.readAbove),
 		};
 		runFeed({ ...batch, load: { ...batch.load, program } }, plan, seed, tape);
 		return tape.receipt(card.goals);

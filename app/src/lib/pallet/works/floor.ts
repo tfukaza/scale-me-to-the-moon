@@ -82,6 +82,7 @@ export function geometry(
 	count: number,
 	crane = false,
 	controls = false,
+	banks = false,
 ) {
 	const wide = width >= 740;
 	const minW = wide ? (count > 3 ? 686 : 586) : 345;
@@ -96,16 +97,30 @@ export function geometry(
 	);
 	const unit = pixels / dpr;
 	const w = alignedSpan(Math.floor(width / unit) - 1, unit);
+	// A one-device-pixel sprite can fit twice the art columns on a small
+	// high-density phone. Its labels and touch targets still need CSS space.
+	const compact = width < (banks ? 740 : 578) || w < 578;
+	const rail = banks && (compact || width < 960);
+	// Pins under a machine must clear the roof across the aisle. In
+	// compact layouts the two filter rows stay large enough to tap.
+	const pitch = (space: number, label: number) => Math.max(0, 172 + Math.ceil(label / unit) - space);
+	const gap = controls && compact && count === 6 ? pitch(230, banks ? 140 : 70) : 0;
+	const lower = controls && compact && count === 6 ? pitch(255, banks ? 105 : 70) : 0;
+	const foot = controls ? Math.max(110, 37 + Math.ceil((banks ? 102 : 70) / unit)) : 110;
+	const partsGap = rail && compact && count === 5 ? pitch(234, 162) : 0;
+	const gateGap = rail && compact && count === 5 ? pitch(230, 197) : 0;
 	// The crane roof needs 200 native pixels above its anchor on a phone.
 	const clearance = count === 5 && crane ? 54 : 0;
 	const h = alignedSpan(
 		count === 6
-			? w < 578
-				? 805
-				: 510
-			: w < 578
+			? compact
+				? 695 + gap + lower + foot
+				: banks
+					? Math.max(510, 163 + 172 + Math.ceil(140 / unit) + foot)
+					: 510
+			: compact
 				? count > 4
-					? 744 + clearance
+					? 744 + clearance + partsGap + gateGap + (banks ? foot - 110 : 0)
 					: count === 4
 						? 579
 						: count === 2
@@ -114,14 +129,16 @@ export function geometry(
 								? 467
 								: 518
 				: count > 3
-					? 465
+					? banks
+						? Math.max(465, 134 + 172 + Math.ceil((rail ? 162 : 118) / unit) + foot)
+						: 465
 					: 365,
 		unit,
 	);
 	const b = board(w, h);
-	b.compact = w < 578;
+	b.compact = compact;
 	const pt = (x: number, y: number) => ({ x: Math.round(x), y: Math.round(y) });
-	const left = Math.max(83, w * 0.19),
+	const left = Math.max(83, w * 0.19, banks ? Math.ceil(74 / unit) : 0),
 		right = w - left;
 	let positions: Point[];
 	if (count === 6) {
@@ -129,10 +146,10 @@ export function geometry(
 			? [
 					pt(left, crane ? 211 : 155),
 					pt(right, 167),
-					pt(left, 440),
-					pt(left, h - 110),
-					pt(right, h - 115),
-					pt(right, 397),
+					pt(left, 440 + gap),
+					pt(left, h - foot),
+					pt(right, h - foot - 5),
+					pt(right, 397 + gap),
 				]
 			: [
 					pt(w * 0.14, crane ? 218 : 163),
@@ -153,7 +170,7 @@ export function geometry(
 						? [pt(left, y + 36), pt(left, h - 124), pt(right, y - 20), pt(right, h - 169)]
 						: [
 								pt(left, 159 + clearance),
-								pt(w * 0.54, 387 + clearance),
+								pt(w * 0.54, 387 + clearance + partsGap),
 								pt(right, 153),
 								pt(left, h - 117),
 								pt(right, h - 127),
@@ -177,7 +194,7 @@ export function geometry(
 	// The floor buttons are sized for fingertips in CSS pixels. Reserve
 	// their actual footprint even at fractional DPR on narrow screens.
 	if (controls) {
-		const bottom = h - 37 - Math.ceil(70 / unit);
+		const bottom = h - 37 - Math.ceil((banks ? 102 : 70) / unit);
 		for (const p of positions) p.y = Math.min(bottom, p.y);
 	}
 	return { unit, b, positions };
@@ -324,7 +341,18 @@ export function printFloor(
 									reduced || now === receipt.duration || play.chosen?.slip
 										? 5
 										: Math.min(5, Math.max(0, Math.floor(((now - (reply?.at ?? now)) * 6) / span)));
-								uplink(c, all[uplinkArt], partSheet, all[returnArt], x, y, play.dispatched, reply, step);
+								uplink(
+									c,
+									all[uplinkArt],
+									partSheet,
+									all[returnArt],
+									x,
+									y,
+									play.dispatched,
+									reply,
+									step,
+									play.preview?.contents,
+								);
 								break;
 							}
 							frame(c, 0, x, y - 18);
@@ -570,6 +598,7 @@ export function examine(
 			art.all[caseArt],
 			art.all[partArt],
 			art.all[jointArt],
+			art.all[receiptArt],
 			x,
 			y,
 			reply,

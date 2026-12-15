@@ -20,11 +20,22 @@ export function receive(
 	elapsed: number,
 	still: boolean,
 ) {
-	const top = y - 137;
+	const phase = still ? 5 : Math.min(5, Math.floor(elapsed * 10));
+	receiptRack(c, sheet, x, y - 137, card, phase);
+}
+
+/** The same ten wells fit the fixed crane and the lift on the moving client. */
+export function receiptRack(
+	c: CanvasRenderingContext2D,
+	sheet: HTMLImageElement,
+	x: number,
+	top: number,
+	card: Mark | undefined,
+	phase: number,
+) {
 	stamp(c, sheet, x, top, frames[0][0]);
 	if (!card?.slip) return;
 	const { bays, late } = card.slip;
-	const phase = still ? 5 : Math.min(5, Math.floor(elapsed * 10));
 	for (let i = 0; i < bays.length && i < sockets.length; i++) {
 		const [dx, dy] = sockets[i];
 		stamp(c, sheet, x + dx, top + dy, frames[skin[bays[i].via]][phase]);

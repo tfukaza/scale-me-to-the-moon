@@ -231,9 +231,11 @@ function launchRead(page: FeedPage, entry: Mark, plan: StationPlan) {
 		return piece(5, id, 1, !found ? 'secondary' : page.hits.has(found.author) ? 'cache' : 'primary');
 	});
 	entry.request = requestSlip(page.sent, 'Read', 'Receipt', 'Crew ' + crew + ' · newest 10');
+	entry.contents = 'receipts';
 	const inspection = inspectPage(wanted, actual, page.at - page.sent, deadline);
 	Object.assign(entry, inspection);
-	const read = plan.list ? (page.box?.examined ?? 0) + ' rows examined' : 'skipped';
+	const examined = page.box?.examined ?? 0;
+	const read = plan.list ? examined + (examined === 1 ? ' row examined' : ' rows examined') : 'skipped';
 	entry.input = {
 		label: 'Crew box',
 		text: 'Crew ' + crew + ' · ' + saved.length + ' saved · ' + read,
@@ -283,20 +285,22 @@ function unpack(page: FeedPage, batch: Feed, plan: StationPlan, tape: Tape) {
 						: 'Update still in transit';
 			detail = stock[source.author] + (source.returned !== undefined ? ' outdated' : ' missing') + ' · ' + reason;
 		} else {
-			const cause = page.hits.has(source.author)
-				? 'Redis still holds ' + (source.pulled?.map((n) => '#' + n).join(', ') || 'an empty list')
-				: !prepared
-					? 'No copy or author lookup'
-					: !plan.list
-						? 'Prepared list skipped'
-						: 'Copy not ready at read';
-			detail = 'Missing #' + gap.id + ' · ' + audience + ' followers · ' + cause;
+			let cause = 'Copy not ready at read';
+			if (page.hits.has(source.author)) {
+				const empty = batch.orders ? 'an empty stack' : 'an empty list';
+				cause = 'Redis still holds ' + (source.pulled?.map((n) => '#' + n).join(', ') || empty);
+			} else if (!prepared) cause = batch.orders ? 'No copy or workshop lookup' : 'No copy or author lookup';
+			else if (!plan.list) cause = batch.orders ? 'Saved stack skipped' : 'Prepared list skipped';
+			const reach = batch.orders
+				? 'workshop ' + (source.author + 1) + ' · ' + audience + ' crews'
+				: audience + ' followers';
+			detail = 'Missing #' + gap.id + ' · ' + reach + ' · ' + cause;
 		}
 	} else if (!slip.complete) detail = 'Out of order';
 	else {
 		const count = (route: string) => slip.bays.filter((b) => b.via === route).length;
 		detail = [
-			['secondary', stock ? 'prepacked' : 'list'],
+			['secondary', stock ? 'prepacked' : batch.orders ? 'from box' : 'list'],
 			['primary', 'direct'],
 			['cache', stock ? 'CDN' : 'Redis'],
 		]
@@ -448,6 +452,7 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 					change.request = requestSlip(at - 20, 'Create', 'Receipt', 'Workshop ' + (author + 1), [piece(5, id)]);
 					change.order = change.request.order;
 					change.stage = 'Ledger';
+					change.contents = 'receipts';
 				}
 			}
 		}
@@ -580,19 +585,18 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 					]);
 					m.order = m.request.order;
 					m.stage = 'Ledger';
+					m.contents = 'receipts';
 				}
 			}
 			if (stay.kind === 'read') {
-				const work = (stay.end - stay.start) / 10;
+				const elapsed = stay.end - stay.start;
+				const work = launchOrders ? 'DB read ' + elapsed + ' ms' : elapsed / 10 + ' lookups';
 				tape.record(
 					stay.start,
 					4,
 					'read',
 					key,
-					work +
-						(batch.load.program?.index ? ' query units · Wait ' : ' lookups · Wait ') +
-						Math.max(0, stay.start - stay.arrive) +
-						' ms',
+					work + ' · Wait ' + Math.max(0, stay.start - stay.arrive) + ' ms',
 					1,
 					stay.end,
 				);
@@ -613,6 +617,7 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 	if (batch.orders) {
 		const box = tape.marks.findLast((m) => m.slip && m.request);
 		const duplicate = result['Duplicate IDs'] ?? 0;
+		const savedRows = result['Saved rows examined'];
 		if (box)
 			tape.review = {
 				box,
@@ -621,6 +626,7 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 					' box updates · ' +
 					(result['Database lookups'] ?? 0) +
 					' DB lookups' +
+					(savedRows !== undefined ? ' · ' + savedRows + ' box rows examined' : '') +
 					(duplicate ? ' · ' + duplicate + ' duplicates merged' : ''),
 			};
 	}

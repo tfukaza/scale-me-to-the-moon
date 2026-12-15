@@ -156,6 +156,8 @@ const clearance: LineCard = {
 
 const audience = [16, 16, 16, 16, 16, 16];
 const filters = packFilters(audience);
+const keys = names.map((name, part) => ({ bit: 1 << part, name, part }));
+const masks = filters[0].options.map((_, bits) => bits);
 function crews(
 	card: LineCard,
 	burst: number,
@@ -174,6 +176,11 @@ function crews(
 		cargo: 'order',
 		pads: [{ kind: 'client', name: 'Launch dock' }, ...card.pads.slice(1)],
 		sockets: filters,
+		controls: [
+			{ kind: 'filter', label: 'Pack on write', keys, masks },
+			{ kind: 'switch', label: 'Clone box', settings: ['Off', 'On'] },
+			{ kind: 'filter', label: 'Add on read', keys, masks },
+		],
 		load: {
 			mode: 'projection',
 			orders: true,

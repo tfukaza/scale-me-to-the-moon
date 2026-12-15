@@ -37,6 +37,9 @@ export interface StationPlan {
 	receiptPart?: number;
 	expandThrough: number;
 	readAbove: number;
+	/** Explicit reach filters can also select non-contiguous audiences. */
+	copySizes?: readonly number[];
+	readSizes?: readonly number[];
 	list: boolean;
 	cache: 'none' | 'ttl' | 'invalidate';
 	ticket: 'early' | 'queued' | 'done';

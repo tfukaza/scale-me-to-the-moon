@@ -53,6 +53,7 @@ try {
 				faces: s.faces,
 				bits: (s.symbols ?? s.toggles)?.length,
 			})),
+			controls: card.controls,
 			win: builds[card.id + '/' + card.goal],
 		}));
 	});
@@ -76,6 +77,20 @@ try {
 		for (const [j, value] of plan.win.entries()) {
 			if (plan.start[j] === value) continue;
 			const { pad, bits, module, jack, faces } = plan.slots[j];
+			const control = plan.controls?.[j];
+			if (control) {
+				if (control.kind === 'filter') {
+					const changes = control.masks[plan.start[j]] ^ control.masks[value];
+					for (const { bit } of control.keys) {
+						if (changes & bit) await pick('[data-route="' + j + '-' + bit + '"]');
+					}
+				} else {
+					assert.equal(Math.abs(value - plan.start[j]), 1);
+					await pick('[data-switch="' + j + '"]');
+				}
+				assert.equal(await page.locator('.fitter').count(), 0, 'fitting opened a menu');
+				continue;
+			}
 			if (module || jack !== undefined || faces) {
 				if (open !== -1) await hit('Close parts');
 				open = -1;

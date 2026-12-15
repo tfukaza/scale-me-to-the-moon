@@ -1,4 +1,6 @@
 import { stamp } from '../cargo';
+import { pixelDigits } from '../../factory/traffic-playback';
+import { paper } from '../receipts.json';
 import type { Joint } from '../../game/packet-mark';
 import type { Mark } from './types';
 import drawer from './case.json';
@@ -6,6 +8,8 @@ import { frames, ghosts } from './parts.json';
 import { coupled, tags, bands } from './joints.json';
 
 export const caseArt = '/machines/pallet-case.png';
+const receiptsBySource = { primary: paper[0], secondary: paper[1], cache: paper[2] };
+const printedNumber = /^\d{1,8}$/;
 
 /** A centered cutaway of the actual delivery. With no delivery, the unlit
  * drawer displays a complete reference kit. The shared stamp subtracts 16
@@ -15,6 +19,7 @@ export function openCase(
 	sheet: HTMLImageElement,
 	parts: HTMLImageElement,
 	joints: HTMLImageElement,
+	receipts: HTMLImageElement,
 	x: number,
 	y: number,
 	mark: Mark | undefined,
@@ -36,6 +41,23 @@ export function openCase(
 			if (!well) break;
 			const [dx, dy] = drawer.sockets[i];
 			const item = saved ? well.wanted : well.actual;
+			if (mark?.contents === 'receipts') {
+				const docket = item ?? well.wanted;
+				if (!docket) continue;
+				const light = !item ? drawer.empty : saved || well.fits ? drawer[item.via] : drawer.reject;
+				stamp(c, sheet, center + dx, datum, light);
+				if (item) stamp(c, receipts, center + dx, datum + dy, receiptsBySource[item.via]);
+				// The paper carries a record ID, never the stock number of a part.
+				const id = String(docket.key);
+				if (printedNumber.test(id)) {
+					const size = id.length <= 4 ? 2 : 1;
+					const ink = c.fillStyle;
+					c.fillStyle = saved || well.fits ? '#e8dfcb' : '#f89d91';
+					pixelDigits(c, id, center + dx - Math.floor(((4 * id.length - 1) * size) / 2), datum - 58, size);
+					c.fillStyle = ink;
+				}
+				continue;
+			}
 			if (item) {
 				const light = saved ? drawer.primary : well.fits ? drawer[item.via] : drawer.reject;
 				stamp(c, sheet, center + dx, datum, light);

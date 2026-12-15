@@ -68,6 +68,7 @@ export class FeedService {
 	private hits = 0;
 	private misses = 0;
 	private database = 0;
+	private savedRows = 0;
 	private missing = 0;
 	private duplicates = 0;
 	private sequence = 0;
@@ -187,6 +188,9 @@ export class FeedService {
 		const extraPages = scanned ? Math.max(0, Math.ceil(scanned / this.load.pageSize) - 1) : 0;
 		const work = reads + extraPages;
 		this.database += reads;
+		// Charge the selected saved-list path, including a scan whose reply
+		// arrives after close. An inspection of a skipped box costs no work.
+		this.savedRows += scanned ?? 0;
 		this.missing += expected.filter(id => !result.includes(id)).length;
 		const current = result.length === expected.length && expected.every((v, i) => result[i] === v);
 		this.offered++;
@@ -286,6 +290,7 @@ export class FeedService {
 			'Timely current lists (%)': this.offered ? (100 * this.timely) / this.offered : 0,
 			'List writes': this.writes,
 			'Peak queue': this.peak,
+			...(this.load.program?.index ? { 'Saved rows examined': this.savedRows } : {}),
 			...(this.reads ? {
 				'Database lookups': this.database, 'Cache hits': this.hits, 'Cache misses': this.misses,
 				'Missing stories': this.missing, 'Duplicate IDs': this.duplicates,

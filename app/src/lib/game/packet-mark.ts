@@ -40,6 +40,8 @@ export interface Mark {
 		| 'Queued'
 		| 'Result';
 	order?: Inspection;
+	/** Ordered paper records use their stamped key instead of a part silhouette. */
+	contents?: 'receipts';
 	/** A sampled input to this delivery, kept distinct from the customer's verdict. */
 	input?: { label: string; text: string; order: Inspection; empty?: string };
 	band?: number;

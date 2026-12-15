@@ -450,7 +450,12 @@ export function pixelCount(sink: Pick<CanvasRenderingContext2D, 'fillRect'>, cou
 	const text = String(Math.min(count, 999));
 	sink.fillRect(x, y + 2 * size, 3 * size, size);
 	sink.fillRect(x + size, y + size, size, 3 * size);
-	let left = x + 4 * size;
+	return 4 * size + pixelDigits(sink, text, x + 4 * size, y, size);
+}
+
+/** Print a numeric identifier without the count chip's plus sign or cap. */
+export function pixelDigits(sink: Pick<CanvasRenderingContext2D, 'fillRect'>, text: string, x: number, y: number, size: number) {
+	let left = x;
 	for (const char of text) {
 		const bits = digits[char.charCodeAt(0) - 48];
 		for (let i = 0; i < 15; i++) if (bits[i] === '1') sink.fillRect(left + (i % 3) * size, y + Math.floor(i / 3) * size, size, size);

@@ -4,6 +4,7 @@
 	import { replaceState } from '$app/navigation';
 	import PixelIcon from '$lib/factory/PixelIcon.svelte';
 	import ModuleDeck from './ModuleDeck.svelte';
+	import FloorControls from './FloorControls.svelte';
 	import GameWindow from '$lib/ui/GameWindow.svelte';
 	import { mountShellLoop } from '$lib/ui/GameShell.svelte';
 	import { PaceClock } from '$lib/game/pace';
@@ -94,6 +95,8 @@
 		panel = undefined;
 	}
 	let bench = $state<HTMLElement>();
+	// The playback bar wraps on narrow phones and when a prior build is available.
+	let transportHeight = $state(0);
 	let platform = $state<HTMLDivElement>();
 	let floor = $state(geometry(1024, 800, 1, 3));
 	let art = $state.raw<Awaited<ReturnType<typeof worksArt>>>();
@@ -118,6 +121,7 @@
 	let details = $state(false);
 	let info = $state(false);
 	const modules = $derived(!!campaign && card.sockets.some((s) => !!s.module));
+	const direct = $derived(!!campaign && !!card.controls && !details);
 	const armed = $derived(card.sockets[linkSlot]);
 	const ports = $derived(
 		play.pinsByPad.map((indices) => {
@@ -167,6 +171,16 @@
 	const end = $derived(time >= receipt.duration);
 	const stamp = $derived(receipt.marks[at]);
 	const socket = $derived(card.sockets[slot]);
+	const control = $derived(campaign ? card.controls?.[slot] : undefined);
+	function mounted(j: number) {
+		const port = card.controls?.[j];
+		if (campaign && port?.kind === 'filter' && !card.sockets[j].symbols) {
+			const mask = port.masks[play.pins[j]];
+			const enabled = port.keys.filter((k) => mask & k.bit);
+			return enabled.length ? enabled.map((k) => k.size).join(' + ') + ' crews' : 'None';
+		}
+		return card.sockets[j].options[play.pins[j]];
+	}
 	const dispatches = $derived(receipt.fitted?.[selected]?.dispatches);
 	// Open parts beside the nearest edge so the selected machine stays visible.
 	const above = $derived(
@@ -202,6 +216,16 @@
 			.slice(orderPage * 6, orderPage * 6 + 6)
 			.flatMap((w) => {
 				const p = showingOrder ? w.wanted : w.actual;
+				if ((delivery ?? play.preview)?.contents === 'receipts') {
+					if (!p) return w.wanted ? ['Missing #' + w.wanted.key] : [];
+					const via = p.via === 'secondary' ? 'box' : p.via === 'cache' ? 'Redis' : 'direct';
+					return [
+						'#' +
+							p.key +
+							(showingOrder || delivery?.stage ? '' : ' ' + via) +
+							(!showingOrder && !w.fits && w.wanted ? ' (need #' + w.wanted.key + ')' : ''),
+					];
+				}
 				if (!p) return w.wanted ? ['Missing ' + names[w.wanted.part] + ' ' + w.wanted.key] : [];
 				return [
 					(showingOrder || w.fits ? '' : '× ') +
@@ -281,6 +305,7 @@
 			card.pads.length,
 			card.pads[0].kind === 'client' && card.cargo !== 'order',
 			!!campaign,
+			!!campaign && !!card.controls,
 		);
 		field.style.setProperty('--art-unit', floor.unit + 'px');
 	}
@@ -549,6 +574,7 @@
 	$effect(() => {
 		if (bench && selected >= 0 && !running) {
 			void slot;
+			void transportHeight;
 			bench.scrollIntoView({ block: above ? 'start' : 'nearest' });
 		}
 	});
@@ -820,7 +846,15 @@
 									{goalText(check)} · {amount(check.value)}
 								</span>
 							{:else}
-								<span>{card.promise ?? goalText(receipt.checks[0])}</span>
+								<span
+									>{card.promise ?? goalText(receipt.checks[0])}
+									{#if card.controls}
+										{#each receipt.checks.slice(1) as limit}
+											{#if limit.target > 0}
+												· {goalText(limit)}{/if}
+										{/each}
+									{/if}
+								</span>
 							{/if}
 							<small>Targets</small>
 						</button>
@@ -836,7 +870,11 @@
 						>
 						<button class="inspect" onclick={zoomPacket} title="Inspect pallet">
 							{#if delivery}
-								{delivery.stage ?? 'Delivery'} · {timestamp(delivery.at)}
+								{showingResult && missed(delivery) ? 'Miss' : (delivery.stage ?? 'Delivery')} · {timestamp(
+									delivery.at,
+								)}
+								{#if pageCount > 1}
+									· {orderPage + 1}/{pageCount}{/if}
 							{:else}
 								{request ? request.operation + ' · ' + request.object + ' ' + request.address : 'Order'}
 							{/if}
@@ -1035,7 +1073,7 @@
 		{#if !campaign || magnify}<button onclick={targets}>Targets</button>{/if}
 	</div>
 	{#if campaign}
-		<div class="transport">{@render transport()}</div>
+		<div class="transport" bind:offsetHeight={transportHeight}>{@render transport()}</div>
 	{/if}
 	<div class="field" bind:this={field} style:height={floor.b.h * floor.unit + 'px'}>
 		<canvas
@@ -1087,11 +1125,23 @@
 							: '+ '}{pad.name}</span
 					>
 					{#if fixed && receipt.fitted?.[i]?.offline}<small>Offline</small>{/if}
-					{#if !fixed && (!campaign || details)}<small
-							>{pins.map((j) => card.sockets[j].options[play.pins[j]]).join(' · ')}</small
-						>{/if}
+					{#if !fixed && (!campaign || details)}<small>{pins.map(mounted).join(' · ')}</small>{/if}
 				</button>
-				{#if campaign && !details && ports[i].length}
+				{#if direct && pins.length}
+					<div
+						class="mounts"
+						style:left={Math.round(p.x * floor.unit) + 'px'}
+						style:top={Math.round((p.y + 37) * floor.unit) + 26 + 'px'}
+					>
+						<FloorControls
+							{card}
+							slots={pins}
+							pins={play.pins}
+							{place}
+							compact={floor.b.compact || floor.b.w * floor.unit < 960}
+						/>
+					</div>
+				{:else if campaign && !details && ports[i].length}
 					<div
 						class="mounts"
 						style:left={Math.round(p.x * floor.unit) + 'px'}
@@ -1158,10 +1208,12 @@
 		{:else}<span class="loading">{hint || 'Fitting machines…'}</span>{/if}
 	</div>
 	{#if modules}
-		<div class="platform" bind:this={platform}><ModuleDeck {card} pins={play.pins} {place} /></div>
+		<div class="platform" bind:this={platform} style:scroll-margin-top={transportHeight + 'px'}>
+			<ModuleDeck {card} pins={play.pins} {place} />
+		</div>
 	{/if}
 	{#if selected >= 0}
-		<section class="fitter" bind:this={bench}>
+		<section class="fitter" bind:this={bench} style:scroll-margin-top={transportHeight + 'px'}>
 			<div class="row">
 				<strong>{card.pads[selected].name}</strong>
 				{#each play.pinsByPad[selected] as j}
@@ -1237,6 +1289,17 @@
 									aria-pressed={play.pins[slot] === masks + i}
 									class:chosen={play.pins[slot] === masks + i}
 									onclick={() => fit(masks + i)}>{label}</button
+								>
+							{/each}
+						{:else if control?.kind === 'filter'}
+							{@const mask = control.masks[play.pins[slot]]}
+							{#each control.keys as key}
+								{@const enabled = !!(mask & key.bit)}
+								<button
+									aria-pressed={enabled}
+									class:chosen={enabled}
+									onclick={() => fit(control.masks.indexOf(mask ^ key.bit))}
+									>{enabled ? '✓ ' : ''}{key.name}</button
 								>
 							{/each}
 						{:else}

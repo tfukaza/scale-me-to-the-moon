@@ -1,0 +1,200 @@
+<script lang="ts">
+	import type { OrderCard } from './types';
+	import { frames } from './parts.json';
+
+	let {
+		card,
+		slots,
+		pins,
+		place,
+		compact,
+	}: {
+		card: OrderCard;
+		slots: readonly number[];
+		pins: readonly number[];
+		place: (index: number, value: number) => void;
+		compact: boolean;
+	} = $props();
+
+	const filter = $derived(slots.find((i) => card.controls?.[i].kind === 'filter'));
+	const rail = $derived(filter === undefined ? undefined : card.controls?.[filter]);
+	const switches = $derived(slots.filter((i) => card.controls?.[i].kind === 'switch'));
+</script>
+
+<div class="block">
+	{#if filter !== undefined && rail?.kind === 'filter'}
+		{@const mask = rail.masks[pins[filter]]}
+		{@const socket = card.sockets[filter]}
+		<div
+			class="rail"
+			class:parts={rail.keys[0].part !== undefined}
+			style:grid-template-columns={'repeat(' + Math.min(rail.keys.length, compact ? 3 : 6) + ', 1fr)'}
+		>
+			{#if rail.keys[0].part !== undefined}
+				{@const full = rail.keys.reduce((value, k) => value | k.bit, 0)}
+				{@const action = mask === full ? 'Clear all' : 'Fit all'}
+				<button
+					class="all"
+					title={action}
+					aria-label={rail.label + ' · ' + action}
+					data-bank={filter}
+					onclick={() => place(filter, rail.masks.indexOf(mask === full ? 0 : full))}
+				>
+					{rail.label} <span aria-hidden="true">{mask === full ? '−' : '+'}</span>
+				</button>
+			{:else}<strong>{rail.label}</strong>{/if}
+			{#each rail.keys as key}
+				{@const on = !!(mask & key.bit)}
+				{@const name = socket.title + ' · ' + key.name}
+				<button
+					class:lit={on}
+					title={name}
+					aria-label={name}
+					aria-pressed={on}
+					data-route={filter + '-' + key.bit}
+					onclick={() => place(filter, rail.masks.indexOf(mask ^ key.bit))}
+				>
+					{#if key.part !== undefined}
+						{@const [x, y, w, h] = frames[key.part][5]}
+						<i
+							aria-hidden="true"
+							style:width={'calc(' + w + ' * var(--art-unit))'}
+							style:height={'calc(' + h + ' * var(--art-unit))'}
+							style:background-position={'calc(-' +
+								x +
+								' * var(--art-unit)) calc(-' +
+								y +
+								' * var(--art-unit))'}
+						></i>
+					{:else}
+						<span>{key.count && key.count > 1 ? key.count + '×' : ''}{key.size}</span><small>crews</small>
+					{/if}
+				</button>
+			{/each}
+		</div>
+	{/if}
+	{#if switches.length}
+		<div class="switches">
+			{#each switches as i}
+				{@const socket = card.sockets[i]}
+				{@const control = card.controls?.[i]}
+				{@const value = pins[i]}
+				{#if control?.kind === 'switch'}
+					{@const next = (value + 1) % socket.options.length}
+					<button
+						class:lit={!!value}
+						class:inset={filter !== undefined}
+						aria-label={socket.title + ' · ' + socket.options[value] + ' → ' + socket.options[next]}
+						aria-pressed={socket.options.length === 2 ? !!value : undefined}
+						data-switch={i}
+						title={socket.help}
+						onclick={() => place(i, next)}
+					>
+						<small>{control.label}</small>
+						<span>{control.settings?.[value] ?? socket.options[value]}</span>
+					</button>
+				{/if}
+			{/each}
+		</div>
+	{/if}
+</div>
+
+<style>
+	.block {
+		display: grid;
+		width: max-content;
+		padding: 2px;
+		gap: 2px;
+		background: #0c161e;
+		border: 1px solid #4b6574;
+	}
+	.rail {
+		display: grid;
+		gap: 2px;
+	}
+	.rail strong,
+	.rail .all {
+		grid-row: 1;
+		grid-column: 1 / -1;
+		font: var(--game-label);
+		color: #c1d3da;
+		text-align: center;
+	}
+	.rail .all {
+		flex-direction: row;
+		gap: 5px;
+		min-height: 30px;
+		padding: 1px;
+		background: #243745;
+	}
+	.rail .all::after {
+		display: none;
+	}
+	button {
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		justify-content: center;
+		align-items: center;
+		min-width: 44px;
+		min-height: 42px;
+		padding: 2px 4px 6px;
+		border: 1px solid #455662;
+		background: #172530;
+		color: #acbbc4;
+		cursor: pointer;
+		font: var(--game-label);
+	}
+	.parts button {
+		min-width: 36px;
+		padding-inline: 1px;
+	}
+	button::after {
+		content: '';
+		position: absolute;
+		bottom: 2px;
+		left: 4px;
+		width: 5px;
+		height: 3px;
+		background: #76848c;
+	}
+	button.lit {
+		color: #e7f2ec;
+		background: #25413f;
+		border-color: #60958c;
+	}
+	button.lit::after {
+		width: calc(100% - 8px);
+		background: var(--lunar-mint);
+	}
+	button:hover,
+	button:focus-visible {
+		border-color: #f9faf3;
+	}
+	i {
+		display: block;
+		background: url(/machines/pallet-parts.png) no-repeat;
+		background-size: calc(128 * var(--art-unit)) auto;
+		image-rendering: pixelated;
+	}
+	button:not(.lit) i {
+		opacity: 0.48;
+	}
+	small {
+		font-size: 11px;
+		color: #b7c9d1;
+	}
+	.switches {
+		display: flex;
+		gap: 2px;
+	}
+	.switches button {
+		flex: 1 auto;
+		min-width: 58px;
+	}
+	.switches button.inset {
+		flex-direction: row;
+		gap: 8px;
+		min-height: 34px;
+	}
+</style>

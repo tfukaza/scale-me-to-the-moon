@@ -29,6 +29,16 @@ export interface Socket {
 	options: readonly string[];
 	help: string;
 }
+/** Each fitted switch drives the same socket as the detailed equipment view.
+ * A filter's pin order may include older presets used by saved builds. */
+export type FloorControl =
+	| { kind: 'switch'; label: string; settings?: readonly string[] }
+	| {
+			kind: 'filter';
+			label: string;
+			masks: readonly number[];
+			keys: readonly { bit: number; name: string; part?: number; size?: number; count?: number }[];
+	  };
 export interface OrderCard {
 	cargo?: 'parts' | 'assemblies' | 'models' | 'order';
 	id: string; // chapter id
@@ -40,6 +50,8 @@ export interface OrderCard {
 	lesson: string;
 	pads: readonly Pad[]; // 2–6 machines, indexed from 0
 	sockets: readonly Socket[];
+	/** Optional on-machine controls in socket order. */
+	controls?: readonly FloorControl[];
 	start: readonly number[]; // indices into options
 }
 export interface Check {
