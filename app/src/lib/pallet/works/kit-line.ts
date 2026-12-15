@@ -232,7 +232,7 @@ const films: LineCard[] = premiere.map((card) => ({
 films[0].brief =
 	'Eight launch films need a one-part preview by 6 s and a four-part HD package by 40 s. Each FFmpeg slot handles one part per second for $8/hr. Spend at most $24/hr.';
 films[1].brief =
-	'Two films arrive now. Public fiber fails at 2 s. A third upload starts at 3 s. Get two four-part HD packages into private S3 by 6 s for $24/hr or less.';
+	'Films #1 and #3 arrive now. Public fiber fails at 2 s. Film #2 starts uploading at 3 s. Get two four-part HD packages into private S3 by 6 s for $24/hr or less.';
 
 export const kitLine: Line<LineCard> = {
 	extra: new Map([[rush, limited]]),

@@ -3,7 +3,7 @@ import type { Processor } from '../../factory/machine-service';
 import { Engine } from '../engine/engine';
 import { serveProcessor } from '../stations/processor';
 import { messageHopMs as hop } from '../traffic';
-import { fill, lookup } from './cache';
+import { fill, live, lookup } from './cache';
 import { RowStore } from './rows';
 import type { Mark } from '../packet-mark';
 import type { Supply } from './packing-slip';
@@ -92,6 +92,13 @@ export const stockRoute: Route = {
 
 type Event = { fire: () => void };
 type RecordItem = { code: string; version: number; key: number; contents: number };
+type Removal = { reason: 'expired' | 'evicted' | 'purged'; at: number };
+interface Probe {
+	at: number;
+	/** Live entries in eviction order immediately before the lookup touches a row. */
+	stock: readonly RecordItem[];
+	removed?: Removal;
+}
 const table = () => new RowStore<RecordItem>({ id: 'code', group: 'code', order: [], buckets: 1 });
 const cpu = (n: number): Processor => ({ free: 0, lanes: Array(n).fill(0) });
 const ms = (n: number) => Math.round(n * 100) / 100;
@@ -113,6 +120,8 @@ export class PacketLine {
 	readonly blocked = new Map<Demand, Mark>();
 	/** One lookup per demand. Busy is sampled at admission, before any disk wait. */
 	readonly queries = new Map<Demand, { busy: number; serviceMs: number }>();
+	readonly probes = new Map<Demand, Probe>();
+	private readonly removals = new Map<string, Removal>();
 	readonly confirmed: Demand[] = [];
 	readonly remote = new Set<Demand>();
 	readonly stats = {
@@ -296,6 +305,12 @@ export class PacketLine {
 	}
 	private probe(d: Demand, pad: number) {
 		const address = this.address(d);
+		const stock: RecordItem[] = [];
+		for (const row of this.copies.values()) {
+			if (live(row.expires, this.now)) stock.push(row);
+			else this.removals.set(row.code, { reason: 'expired', at: row.expires });
+		}
+		this.probes.set(d, { at: this.now, stock, removed: this.removals.get(address) });
 		const saved = lookup(this.copies, address, this.now, this.plan.fifo);
 		const edge = this.load.edge!;
 		if (saved) {
@@ -422,7 +437,22 @@ export class PacketLine {
 				const via = disk && !p.embedded ? 'secondary' : 'primary';
 				if (source !== pad)
 					this.at(this.now + hop, () => {
-						if (row) fill(this.copies, code, { ...row, expires: this.now + p.ttl }, this.now, p.cache);
+						if (row) {
+							// Observe the actual removals made by fill. A TTL can expire between
+							// a miss and the reply that displaces a still-live entry.
+							const previous = Array.from(this.copies.values());
+							fill(this.copies, code, { ...row, expires: this.now + p.ttl }, this.now, p.cache);
+							this.removals.delete(code);
+							for (const old of previous) {
+								if (this.copies.has(old.code)) continue;
+								this.removals.set(
+									old.code,
+									live(old.expires, this.now)
+										? { reason: 'evicted', at: this.now }
+										: { reason: 'expired', at: old.expires },
+								);
+							}
+						}
 						this.mark(
 							source,
 							'copy',
@@ -448,6 +478,13 @@ export class PacketLine {
 			this.at(t + hop, () => {
 				const old = this.copies.get(row.code);
 				this.copies.delete(row.code);
+				if (old)
+					this.removals.set(
+						row.code,
+						live(old.expires, this.now)
+							? { reason: 'purged', at: this.now }
+							: { reason: 'expired', at: old.expires },
+					);
 				const outcome = old && this.now < old.expires ? 'removed v' + old.version : 'no copy here';
 				const purge = this.mark(this.load.edge!, 'work', d.key, 'Purge ' + row.code + ' · ' + outcome, target);
 				purge.purge = true;

@@ -41,12 +41,10 @@ for (const s of kitShifts)
 					p.seek(event.at, i);
 					expect(p.box).toBe(event);
 					expect(event.order).toBeDefined();
-					if (s.level && s.level <= 13) {
-						expect(event.request).toBeDefined();
-						expect(event.request!.at).toBeLessThanOrEqual(event.at);
-						if (event.request!.operation === 'Read' && event.request!.object === 'Package')
-							expect(event.request!.order.wells).toEqual([]);
-					}
+					expect(event.request).toBeDefined();
+					expect(event.request!.at).toBeLessThanOrEqual(event.at);
+					if (event.request!.operation === 'Read' && event.request!.object === 'Package')
+						expect(event.request!.order.wells).toEqual([]);
 				}
 			}
 		}

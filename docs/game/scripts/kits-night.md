@@ -23,3 +23,5 @@ The shift uses a fixed per-wave allowance. [NGINX rate limiting](https://nginx.o
 ### Playtest
 
 The shape sorter delivered a cone to a nozzle tray when left on A. Sending that tray to an unplugged B left it empty. Checking role alone gave 10 of 11 right decisions. Admitting 2, 4, 6 or all 41 redirects each second yielded 20, 40, 60 or 90 timely address capsules and 20, 20, 20 or zero timely cones. On a 390 × 844 phone the six-per-second design delivered the last cone in 176 ms with 140 ms in line.
+
+The limit of two now opens the first refusal. At 1,008 ms the third address has made one round trip to the gateway. The last admitted cone still makes its deadline. Widening the gate trades refusals for waiting. Fit the wrong destination for cones and inspect a later wave. A connected nozzle desk sends a nozzle, and an unplugged one sends nothing. Stock edits, reports and the audit read use the stock desk at A. Plan orders go through the sorter in both phases.

@@ -6,7 +6,7 @@ Each link opens the prepared starter. Both runs use the same demand and seed 714
 
 The browser exercise played all 36 goals in sequence on a 1280 × 910 desktop and a 390 × 844 touch viewport. Each of the 15 compatible transitions needed another edit with the examples below. Other successful builds can anticipate the next load. For example a player who protects the editor in Morning edition before Rae checks her work keeps that route.
 
-The last column counts passing settings among all selectable arrangements, including inactive controls. These counts measure configuration space. They overstate the number of distinct ideas, especially when a later goal makes a previously idle socket useful. Across the 19,181 goal and settings combinations the simulator accepted 231. No passing trace contained an incomplete order slip. Dispatch has one passing arrangement with late jobs because it sets two on-time quotas. Some large workloads sample their visible slips. The exercise does not prove correctness for different traffic or measure human learning. The two optional shifts are counted separately below.
+The last column counts passing settings among all selectable arrangements, including inactive controls. These counts measure configuration space. They overstate the number of distinct ideas, especially when a later goal makes a previously idle socket useful. Across the 19,181 goal and settings combinations the simulator accepted 231. No passing trace contained an incomplete order slip. Dispatch has one passing arrangement with late jobs because it sets two on-time quotas. Some large workloads sample their visible slips. The exercise does not prove correctness for different traffic or measure human learning. The three optional shifts are counted separately below.
 
 | Chapter and goal | Starter → example · target | Previous example | Passing settings |
 |---|---|---|---:|
@@ -146,6 +146,40 @@ Each durable save takes 50 ms. With the stock gate, order 3's payment reaches th
 | Pack five, add fins at pickup | 32 | 48 | 178 ms | 100% |
 
 The redundant cone lookup merges 24 duplicates. [One fewer batch](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=reading-list&goal=2&extra=1) keeps the same visits and adds a 32-update limit. Only fins, cones and tanks change, once each. Each change touches 16 boxes. Moving one of these three to pickup saves a batch. Moving the array saves nothing. Three of 8,192 settings pass this extra shift, compared with thirteen on the main rush. Initial stock is already packed. This measures the cost of keeping it current.
+
+## Follow the decision through chapters 14–19
+
+**14 · What did the guest ask for?** In [The public parts desk](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=public-market) Jo’s tank order arrives empty on either path. Filtering just NGINX lets the second tank through the direct cable, giving 3/4. Remove that cable or fit the filter at Node.js to get 4/4. In [The master changes hands](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=public-market&goal=2), open Ada’s **Order** at 200 ms. It carries v2. **Before write** shows the original v1, with Ada at the 208 ms app read and Bo at the 240 ms commit. An early owner check accepts the edit and Jo gets v2. A check in the write refuses it and Jo gets v1. Both runs finish with Bo’s v3. Measuring the final version alone misses two incorrect replies.
+
+**15 · Which copy did Redis lose?** In [The hot kit](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=blog), a 10 s lifetime serves 11 current kits in time with one origin read. With 120 ms all 21 arrive current using two reads. At 20 ms only nine do, with thirteen origin reads. Carry 120 ms to [Three kits, two slots](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=blog&goal=2). Kit 1 expires at 180 ms even though the previous visitor just got it at 178 ms. Both policies miss the second hit. Use a 10 s lifetime and open **Cache at read** for the fifth order. At 320 ms see what survived the arrival of kit 3 at 285 ms.
+
+| Requests | Policy | Next out first | Final customer | Hits |
+|---|---|---|---|---:|
+| 1, 2, 1, 3, 1 | FIFO | 2 then 3 | PostgreSQL at 368 ms | 1 |
+| 1, 2, 1, 3, 1 | LRU | 1 then 3 | Redis at 328 ms | 2 |
+| 1, 2, 1, 3, 2 | LRU | 1 then 3 | PostgreSQL at 368 ms | 1 |
+| 1, 2, 1, 3, 2 | FIFO | 2 then 3 | Redis at 328 ms | 2 |
+
+[The other regular](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=blog&goal=2&extra=1) changes only the last request. All five returns are timely. Three of 36 settings win the extra shift, one per app size.
+
+**16 · What transfers from the earlier tank recall?** In [Byline correction](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=byline) with the index, waiting for all 73 copies takes 222 ms and delivers ten correct kits. Replying after the 3 ms master save gives nine correct kits. Looking up the master protects the tenth. A tag and a lookup also work. They spend one write instead of 74. This time the original field belongs to every model.
+
+**17 · Where did the request stop?** In [Two counters](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=night), send a nozzle request to A to receive a cone, then to an unplugged B to receive nothing. Sending it to a connected B gets the nozzle. For [Two worker badges](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=night&goal=2), checking only the role gives B the tank report assigned to A. Check the assignment as well to move from 10/11 to 11/11. The stock desk handles reports, edits and their audit read. The sorter handles ordinary orders, including the later rush.
+
+In [Address rush](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=night&goal=3) each of ten waves has 41 redirects followed by two cone orders. Each needs 20 ms of service. A request refused at NGINX spends no time in that queue.
+
+| Allowed per wave | Redirects refused per wave | Timely redirects | Timely cones | What to inspect |
+|---:|---:|---:|---:|---|
+| 2 | 39 | 20 | 20 | Third redirect refused at 1,008 ms |
+| 4 | 37 | 40 | 20 | Second cone in 136 ms, 100 ms waiting |
+| 6 | 35 | 60 | 20 | Second cone in 176 ms, 140 ms waiting |
+| 41 | 0 | 90 | 0 | First cone in 856 ms, 820 ms waiting |
+
+Send every plan to B and leave four redirects per wave. With B connected the cone order gets a nozzle. With B unplugged it gets an empty tray. Both score zero timely cones. Adding a service that stocks different plans cannot share this load.
+
+**18 · Where did the second slot run?** In [Premiere Night](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=premiere), one slot taking previews first finishes six previews in time. Two slots on A and one slot on each of A and B both finish all eight previews and eight HD packages for $16/hr. Carry both designs into [The uplink goes dark](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=premiere&goal=2). Film 2 hits the public outage at 3,000 ms. Its four parts never enter the queue. Films 1 and 3 finish locally at 4,000 ms. With just A connected to S3, two slots on A store both packages at 4,004 ms. Splitting the slots leaves film 3 on B. Add B’s route to store both at 4,004 ms again. The public outage never takes down either encoder. This exercise tests connectivity and capacity and makes no claim about surviving a host loss.
+
+**19 · Which stamp belongs to this visit?** In [The last nozzle](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=seats), compare Bo’s incoming hold request with Ada’s H1 at commit. The early check saw a free nozzle and returns H2 despite that existing hold. With an atomic hold, try removing just the hold ID check at pickup. Bo presents H1 against H3. The final sale can have the right buyer while only six of eight replies are right. Without the expiry check, Cy takes B7 exactly at 2,040 ms. Requiring the same counter rejects a genuine H3 from West against the row from East. Only one of 32 builds answers all eight and leaves both records correct. The field session uses one deterministic race for both seed inputs.
 
 ## Reproduce the comparison
 

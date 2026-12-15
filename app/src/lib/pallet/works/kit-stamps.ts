@@ -230,7 +230,7 @@ const nightDesk: StampCard[] = [
 		goal: 2,
 		title: 'Two worker badges',
 		brief:
-			'Keep all eight deliveries working. Only job A may clone the tank report. Job B has the same role at another shop. Only Ada can replace the cone.',
+			'Keep eight deliveries working. Stock checks and edits go to desk A. Only job A may clone the tank report. Job B works at another shop. Only Ada can replace the cone.',
 		lesson:
 			'Least privilege ties each operation to its own record. Sharing a job role gives no claim on another shop’s report.',
 		start: [2, 1, 0, 0, 3],
@@ -242,7 +242,7 @@ const nightDesk: StampCard[] = [
 		goal: 3,
 		title: 'Address rush',
 		brief:
-			'Each second 41 redirects reach A just before two cone orders. Over ten waves, deliver 30 address capsules and 18 cones within 200 ms each. Keep routing and permissions intact.',
+			'Each second 41 redirects reach A before two cone orders go through the sorter. Over ten waves, deliver 30 address capsules and 18 cones within 200 ms each. Keep routing and permissions intact.',
 		lesson:
 			'Rate limiting protects capacity before the shared queue. A very tight limit denies too many readers the address they need.',
 		start: [2, 1, 1, 1, 3],

@@ -131,6 +131,20 @@ function inspect(trial: PacketLine, card: KitCard) {
 			};
 		const prior = save && (split || !result.slip.complete) ? 'Saved at ' + save.name + ' → ' : '';
 		const query = card.showQuery && trial.queries.get(d);
+		const probe = trial.probes.get(d);
+		let miss = '';
+		if (probe && !save) {
+			const stock = probe.stock.flatMap((row) => unpack(row.contents, row.key, row.version, 'cache'));
+			const items = probe.stock.map((row) => row.code).join(' → ');
+			const removed = probe.removed;
+			if (removed) miss = ' · ' + removed.reason + ' at ' + removed.at + ' ms';
+			mark.input = {
+				label: 'Cache at read',
+				text: probe.at + ' ms · ' + (items ? 'Next out first · ' + items : 'Nothing live') + miss,
+				order: inspectOrder(stock, stock).order,
+				empty: 'Empty shelf',
+			};
+		}
 		mark.text =
 			(d.editor ? 'Rae · ' : !d.put && d.expect === undefined ? 'Visitor · ' : '') +
 			host +
@@ -142,6 +156,7 @@ function inspect(trial: PacketLine, card: KitCard) {
 			prior +
 			action +
 			need +
+			miss +
 			' · ' +
 			Math.round(elapsed * 100) / 100 +
 			' ms' +
@@ -153,7 +168,7 @@ function inspect(trial: PacketLine, card: KitCard) {
 	return complete;
 }
 
-interface Brief extends Partial<Pick<KitCard, 'limit' | 'start' | 'check' | 'showQuery'>> {
+interface Brief extends Partial<Pick<KitCard, 'limit' | 'start' | 'check' | 'showQuery' | 'revisit'>> {
 	requests?: readonly Demand[];
 	title: string;
 	brief: string;
@@ -358,7 +373,7 @@ chapter(
 		start: [0, 0, 0],
 	}),
 );
-chapter('blog', [
+const [, revisit] = chapter('blog', [
 	{
 		title: 'The hot kit',
 		brief:
@@ -368,11 +383,23 @@ chapter('blog', [
 	},
 	{
 		title: 'Three kits, two slots',
+		revisit: true,
 		brief: 'The order is kit 1, 2, 1, 3, 1. Find two hits in a two-slot Redis shelf. Each tray has 90 ms.',
 		lesson:
 			'Reading kit 1 renewed its place under LRU. FIFO would evict the oldest arrival even after it had just been used.',
 	},
 ]);
+const visits = revisit.load.requests;
+extra.set(revisit, {
+	...revisit,
+	title: 'The other regular',
+	brief:
+		'The last crew now asks for kit 2. Keep two hits and five timely deliveries for 1, 2, 1, 3, 2. Each tray has 90 ms.',
+	lesson:
+		'The third visit protected kit 1 under LRU. FIFO kept kit 2 when the third kit arrived. The last order decides which retained copy earns another hit.',
+	start: [1, 1, 0, 1],
+	load: { ...revisit.load, requests: [...visits.slice(0, -1), { ...visits[1], at: visits.at(-1)!.at }] },
+});
 export const kitPath: Line<KitCard> = {
 	cards,
 	extra,

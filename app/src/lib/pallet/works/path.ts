@@ -9,6 +9,8 @@ export interface PathCard extends OrderCard {
 	fixed: Partial<Route>;
 	load: PathLoad;
 	limit: number;
+	/** Follow the final revisit on both sides of the cache comparison. */
+	revisit?: boolean;
 	check: readonly Limit[];
 }
 const measures = {
@@ -107,11 +109,17 @@ export function measurePath(
 		if (editor) return { box: editor.mark };
 		if (c.load.edge === undefined) return;
 		const save = received.find((r) => r.demand.put);
-		const sample = save
-			? received.find((r) => !r.demand.put && r.demand.at > save.at)
-			: received.find((r) => r.via === 'cache');
+		const sample = c.revisit
+			? received.at(-1)
+			: save
+				? received.find((r) => !r.demand.put && r.demand.at > save.at)
+				: received.find((r) => r.via === 'cache');
 		const box = sample ?? received[0];
 		if (!box) return;
+		if (c.revisit) {
+			const index = c.check.findIndex((c) => c.metric === 'hits');
+			if (index >= 0) checks[index].focus = marks.indexOf(box.mark);
+		}
 		const purge = marks.find((m) => m.purge);
 		const counts =
 			s.fetches +

@@ -206,11 +206,43 @@ async function course(width, height, deviceScaleFactor) {
 				await press('Delivery');
 			}
 			if (plan.key === 'unexpected-query/2') assert.match(await order.innerText(), /waited 138 ms · 216 ms/);
+			if (plan.key === 'public-market/1') {
+				assert.match(await order.innerText(), /Unauthorized/);
+				await press('Order');
+				assert.match(await order.innerText(), /Read · Blueprint Fuel tank T · Jo/);
+				assert.equal(await page.locator('.contents').innerText(), 'Empty pallet');
+				await press('Delivery');
+			}
+			if (plan.key === 'blog/2') {
+				assert.match(await order.innerText(), /evicted at 285 ms · 68 ms/);
+				await press('Cache at read');
+				assert.match(await order.innerText(), /320 ms · Next out first · \/2 → \/3/);
+				await press('Delivery');
+			}
+			if (plan.key === 'night/3') assert.match(await order.innerText(), /A sent C · 856 ms · 820 ms in line/);
+			if (plan.key === 'premiere/2') {
+				assert.match(await order.innerText(), /No private route to S3 from A/);
+				await press('Local copy');
+				assert.match(await order.innerText(), /4000 ms .*Encoder A/);
+				await press('Blocked');
+			}
+			if (plan.key === 'seats/1') {
+				await press('Order');
+				assert.match(await order.innerText(), /Create · Receipt A1 · Bo · East · hold H2/);
+				assert.equal(await page.locator('.contents').innerText(), 'Empty pallet');
+				await press('Before write');
+				assert.equal(await page.locator('.contents').innerText(), 'Capsule H1');
+				await press('Delivery');
+			}
 			if (await page.getByRole('button', { name: 'Trace box', exact: true }).count()) {
 				await press('Trace box');
 				await press('Order');
 				assert((await page.locator('.contents').innerText()).length);
-				await click(order.locator('.comparison button').filter({ hasText: /^(Delivery|Held|Processing)$/ }));
+				await click(
+					order
+						.locator('.comparison button')
+						.filter({ hasText: /^(Delivery|Held|Processing|Refused|Encoded|Blocked|Stored)$/ }),
+				);
 				await press('Finish');
 			}
 			let pad = -1;
@@ -433,6 +465,65 @@ async function course(width, height, deviceScaleFactor) {
 				await press('Undo');
 				await press('Undo');
 				await press('Finish');
+			}
+			if (plan.key === 'public-market/2') {
+				assert.match(await order.innerText(), /Owner Ada → Bo · Refused/);
+				await press('Order');
+				assert.match(await order.innerText(), /Update · Blueprint Nose cone C · Ada/);
+				assert.equal(await page.locator('.contents').innerText(), 'Nose cone C v2');
+				await press('Before write');
+				assert.match(await order.innerText(), /Ada at 208 ms · Owner Bo at 240 ms/);
+				assert.equal(await page.locator('.contents').innerText(), 'Nose cone C');
+				await press('Refused');
+				assert.equal(await page.locator('.contents').innerText(), 'Empty tray');
+			}
+			if (plan.key === 'blog/2') {
+				assert.match(await order.innerText(), /Kit 1 .*Cache clone v1 · 28 ms/);
+				await press('Cache at read');
+				assert.match(await order.innerText(), /320 ms · Next out first · \/1 → \/3/);
+				await press('Extra shift · The other regular');
+				assert.match(await order.innerText(), /carried over/);
+				await press('Finish');
+				assert.match(await order.innerText(), /Kit 2 .*evicted at 285 ms/);
+				await setPart(3, 3, 0);
+				await press('Finish');
+				await page.locator('.result.passed').waitFor();
+				assert.match(await order.innerText(), /Kit 2 .*Cache clone v1 · 28 ms/);
+				await press('Original load');
+				await press('Finish');
+				await page.locator('.result.passed').waitFor();
+			}
+			if (plan.key === 'night/3') {
+				assert.match(await order.innerText(), /A sent C · 136 ms · 100 ms in line/);
+				await setPart(1, 4, 0);
+				await press('Finish');
+				assert.match(await order.innerText(), /2 redirects admitted · 39 refused/);
+				assert.match(await order.innerText(), /Redirect 3 · NGINX refused before queue/);
+				await press('Order');
+				assert.match(await order.innerText(), /Read · Package Capsule URL/);
+				await press('Undo');
+				await press('Finish');
+			}
+			if (plan.key === 'premiere/2') {
+				assert.match(await order.innerText(), /Published HD #3 to S3/);
+				await press('Local copy');
+				assert.match(await order.innerText(), /4000 ms .*Encoder B/);
+				await press('Receipts');
+				await click(page.locator('button.entry').filter({ hasText: 'Upload #2 never reached' }));
+				assert.match(await order.innerText(), /Blocked/);
+				await press('Order');
+				assert.match(await order.innerText(), /Create · Package 2/);
+				assert.match(await order.innerText(), /Capsule 2/);
+				await press('Finish');
+			}
+			if (plan.key === 'seats/1') {
+				await press('Order');
+				assert.match(await order.innerText(), /Update · Package A1 · Bo · West · pickup/);
+				assert.equal(await page.locator('.contents').innerText(), 'Capsule H3');
+				await press('Before write');
+				assert.match(await order.innerText(), /Bo H3 until 4500 ms · East/);
+				await press('Delivery');
+				assert.equal(await page.locator('.contents').innerText(), 'Nozzle A1 v1');
 			}
 			if (index === 0) {
 				await press('Compare earlier board');

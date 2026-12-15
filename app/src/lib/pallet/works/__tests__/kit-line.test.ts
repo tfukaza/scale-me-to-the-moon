@@ -209,3 +209,32 @@ describe('Jobs with stamped contents', () => {
 		expect(ready.some((m) => m.pad === 0 && m.op === 'drop' && m.at === 3000)).toBe(true);
 	});
 });
+
+it('distinguishes an interrupted upload, a local encode and the stored object on each host', () => {
+	const partial = run(7, [1, 0, 1, 1, 0]);
+	const blocked = partial.marks.find((m) => m.key === 2 && m.stage === 'Blocked')!;
+	expect(blocked.at).toBe(3000);
+	expect(blocked.request?.order.actual).toHaveLength(4);
+	expect(blocked.order?.actual).toEqual([]);
+	expect(blocked.slip).toBeUndefined();
+	const local = partial.marks.find((m) => m.key === 3 && m.stage === 'Encoded')!;
+	const missed = partial.marks.find((m) => m.key === 3 && m.stage === 'Blocked')!;
+	expect(missed.request).toEqual(local.request);
+	expect(missed.input?.order).toEqual(local.order);
+	expect(missed.input?.text).toContain('Encoder B');
+	expect(missed.order?.actual).toEqual([]);
+	const split = run(7, [1, 0, 1, 1, 1]);
+	const vertical = run(7, [1, 1, 0, 1, 0]);
+	expect(vertical.checks).toEqual(split.checks);
+	for (const [run, from] of [
+		[split, [2, 3]],
+		[vertical, [2, 2]],
+	] as const) {
+		const stored = run.marks.filter((m) => m.stage === 'Stored');
+		expect(stored.map((m) => m.from)).toEqual(from);
+		expect(stored.map((m) => m.at)).toEqual([4004, 4004]);
+		expect(run.review?.box).toBe(stored[1]);
+		expect(stored[1].order?.actual).toEqual(local.order?.actual);
+		expect(stored[1].input?.text).toContain('4000 ms');
+	}
+});

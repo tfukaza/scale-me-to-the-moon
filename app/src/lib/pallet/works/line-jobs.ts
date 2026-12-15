@@ -192,8 +192,7 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 			continue;
 		}
 		schedule(w.at, (at) => {
-			if (outage && at >= outage.start && at < outage.end)
-				tape.record(at, 0, 'drop', w.key, 'Upload #' + w.key + ' never reached the queue');
+			if (outage && at >= outage.start && at < outage.end) effects.blocked(w, at);
 			else admit(job, at);
 		});
 	}

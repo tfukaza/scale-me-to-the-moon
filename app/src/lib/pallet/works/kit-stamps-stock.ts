@@ -1,6 +1,6 @@
 import { FieldSession } from '../../factory/field-db/session';
 import type { DatabaseScenario } from '../../factory/field-db/rules';
-import { inspectOrder, piece, type Piece } from '../../game/resources/order';
+import { inspectOrder, piece, requestSlip, type Piece } from '../../game/resources/order';
 import { messageHopMs as hop } from '../../game/traffic';
 import type { Goal } from './records-core';
 import type { Mark, Receipt } from './types';
@@ -188,6 +188,25 @@ export function claim(
 				? r.before?.counter + ' → ' + r.input.counter + ' · '
 				: '';
 		const detail = title + ' · ' + compare + ' · ' + move + result + ' at ' + r.commitAt + ' ms';
+		const address = code + ' · ' + buyer + ' · ' + r.input.counter;
+		const request =
+			op === 'hold'
+				? requestSlip(r.at, 'Create', 'Receipt', address + ' · hold ' + hold)
+				: requestSlip(r.at, 'Update', 'Package', address + ' · pickup', [capsule(hold)]);
+		const row = r.before?.hold ? [capsule(String(r.before.hold))] : [];
+		const input = {
+			label: 'Before write',
+			text:
+				code +
+				' at ' +
+				r.commitAt +
+				' ms · ' +
+				(r.before?.sold ? 'sold · ' : '') +
+				prior +
+				(row.length ? ' · ' + r.before?.counter : ''),
+			order: inspectOrder(row, row).order,
+			empty: 'No hold on file',
+		};
 		marks.push(
 			{ at: r.at + hop, pad: 1, op: 'work', from: 0, key, text: title },
 			{
@@ -201,7 +220,18 @@ export function claim(
 			},
 			{ at: r.commitAt, pad: 2, op: accepted ? 'write' : 'read', key, text: detail },
 			{ at: r.commitAt + hop, pad: 1, op: 'reply', from: 2, key, text: result },
-			{ at: r.at + r.latency, pad: 0, op: ok ? 'reply' : 'drop', key, from: 1, text: detail, ...inspected },
+			{
+				at: r.at + r.latency,
+				pad: 0,
+				op: ok ? 'reply' : 'drop',
+				key,
+				from: 1,
+				text: detail,
+				request,
+				input,
+				stage: accepted ? undefined : 'Refused',
+				...inspected,
+			},
 		);
 	}
 	marks.sort((a, b) => a.at - b.at);
@@ -211,6 +241,7 @@ export function claim(
 	]);
 	return {
 		marks,
+		review: marks.length ? { box: marks.at(-1)! } : undefined,
 		checks: goals.map(([metric, name, target, max, unit]) => ({
 			name,
 			value: metrics.get(metric) ?? 0,

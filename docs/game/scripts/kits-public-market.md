@@ -21,3 +21,5 @@ The access experiment follows [OWASP's per-request authorization guidance](https
 ### Playtest
 
 On the 390 × 844 touch layout, leaving the bypass connected and filtering at NGINX returned the unauthorized fuel tank at 163 ms. Removing the cable reached 4/4 and the guest received an empty tray at 143 ms. A second tested win leaves the cable and filters at Node.js. In the handover test, checking the initial owner let Jo receive revision 2. Checking on write kept revision 1. Both then delivered Bo’s revision 3. Looking at the final copy alone would hide the mistake.
+
+At the handover, open **Order**, **Before write** and **Refused** on the same attempt. Ada brought a cone even though the right answer is an empty tray. The 208 ms read and 240 ms write observed different owner stamps. Step to Jo’s next order and compare the revision a guest actually saw.

@@ -106,6 +106,16 @@ export class Effects {
 		}
 	}
 
+	blocked(job: Work, at: number) {
+		const mark = this.tape.record(at, 0, 'drop', job.key, 'Upload #' + job.key + ' never reached the queue');
+		if (!mark || !job.box) return;
+		// The public outage kept this request outside the broker. There is
+		// no worker output or late delivery to count.
+		mark.stage = 'Blocked';
+		mark.request = requestSlip(at, 'Create', 'Package', String(job.key), job.box.payload);
+		mark.order = inspectOrder([], []).order;
+	}
+
 	pending(job: Work) {
 		if (!job.box) return;
 		const contents = this.boxes.clone(job.key);
@@ -230,12 +240,29 @@ export class Effects {
 			key,
 			label + ' · ' + (!correct ? 'Wrong parts' : onTime ? 'Finished' : 'Late') + ' in ' + (at - job.at) + ' ms',
 		);
-		if (output && result) this.trace(job, output, result);
+		if (output && result) {
+			this.trace(job, output, result);
+			if (this.batch.publish !== undefined) {
+				output.stage = 'Encoded';
+				output.text += ' · ' + (pad === 2 ? 'Encoder A' : 'Encoder B');
+			}
+		}
 		if (!this.batch.publish) return;
 		const cable = pad === 2 ? this.plan.privateA : this.plan.privateB;
+		const local = result && { label: 'Local copy', text: at + ' ms · ' + output?.text, order: result.order };
 		if (!cable) {
-			const missed = this.tape.record(at, pad, 'drop', key, label + ' · No private route to S3');
-			if (missed && box) this.trace(job, missed, inspectOrder(box.wanted, []));
+			const missed = this.tape.record(
+				at,
+				pad,
+				'drop',
+				key,
+				label + ' · No private route to S3' + (box ? ' from ' + (pad === 2 ? 'A' : 'B') : ''),
+			);
+			if (missed && box) {
+				this.trace(job, missed, inspectOrder(box.wanted, []));
+				missed.stage = 'Blocked';
+				missed.input = local;
+			}
 			return;
 		}
 		if (box) {
@@ -244,7 +271,12 @@ export class Effects {
 				for (const item of box.payload) this.shared.put(path, item);
 				const copy = inspectOrder(box.wanted, this.shared.clone(path), time, job.expiry);
 				const mark = this.tape.record(time, 4, 'write', key, 'Published ' + label + ' to S3', pad);
-				if (mark) this.trace(job, mark, copy);
+				if (mark) {
+					this.trace(job, mark, copy);
+					mark.stage = 'Stored';
+					mark.input = local;
+					this.tape.review = { box: mark };
+				}
 				if (copy.slip.complete && !copy.slip.late) this.tape.count('published');
 			});
 			return;

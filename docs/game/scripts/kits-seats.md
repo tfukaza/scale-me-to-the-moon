@@ -17,3 +17,5 @@ This follows the [interview booking exercise](https://interviewloop.dev/system-d
 ### Playtest
 
 The phone starter scored 3/8. Enforcing all four stamps even with a conditional hold scored 7/8. Bo’s valid cross-counter pickup failed. Releasing the counter constraint kept the buyer, hold and deadline checks and shipped A1 at 3,340 ms for 8/8. The deterministic test exercises all 32 combinations, including the wrong hold, wrong buyer and exact-expiry cases individually. Replacing the nozzle in storage with fins still wrote the expected sale but broke one delivery.
+
+A hold request asks for a numbered receipt. Its pallet arrives empty. At pickup the pallet carries the actual capsule. Open **Order**, **Before write**, then **Refused** or **Delivery**. Compare the old H1 presented by Bo with the H3 now on file. For the last pickup the same H3 appears on both sides. Only the counter differs. Ignoring hold ID gives the correct final owner despite two incorrect replies.

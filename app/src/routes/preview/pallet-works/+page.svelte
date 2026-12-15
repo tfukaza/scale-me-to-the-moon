@@ -946,9 +946,11 @@
 									: incident?.stage === 'Held'
 										? 'Trace hold'
 										: incident?.slip
-											? incident.slip.complete
-												? 'Trace late reply'
-												: 'Trace gap'
+											? !incident.slip.complete
+												? 'Trace gap'
+												: incident.slip.late
+													? 'Trace late reply'
+													: 'Trace lookup'
 											: 'Trace incident'}</button
 					>{/if}
 			</div>

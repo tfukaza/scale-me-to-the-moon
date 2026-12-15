@@ -28,7 +28,7 @@ export interface Joint {
 export interface Mark {
 	request?: RequestSlip;
 	/** A ledger observation or work still at the factory is distinct from a shipment. */
-	stage?: 'Incoming' | 'Ledger' | 'Held' | 'Stored' | 'Processing';
+	stage?: 'Incoming' | 'Ledger' | 'Held' | 'Stored' | 'Processing' | 'Refused' | 'Encoded' | 'Blocked';
 	order?: Inspection;
 	/** A sampled input to this delivery, kept distinct from the customer's verdict. */
 	input?: { label: string; text: string; order: Inspection; empty?: string };

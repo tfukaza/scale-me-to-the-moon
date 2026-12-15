@@ -7,7 +7,7 @@ function measure(key: string, pins: number[]) {
 	const card = kitPath.cards.find((c) => c.id + '/' + c.goal === key)!;
 	return kitPath.run(card, pins, 7143);
 }
-const transfers: Record<string, number[]> = { 'guestbook/1': [0, 0] };
+const transfers: Record<string, number[]> = { 'guestbook/1': [0, 0], 'blog/2': [1, 1, 0, 0] };
 for (const card of [...kitPath.cards, ...(kitPath.extra?.values() ?? [])]) {
 	const key = card.id + '/' + card.goal;
 	it(card.title + ' verifies the kit that was returned', () => {
@@ -214,4 +214,32 @@ it('isolates stale readback from latency on the same visitor schedule', () => {
 		expect(boxes[7].text).toContain('Replica clone v2');
 		expect(p.receipt.marks.find((m) => m.op === 'copy')?.at).toBe(229);
 	}
+});
+
+it('reverses the eviction tradeoff by changing only the final visitor', () => {
+	const base = kitShifts.find((s) => s.key === 'kits/blog/2')!;
+	const other = extras.get(base)!;
+	expect(urlFor(other)).toBe('?chapter=blog&goal=2&extra=1&mode=kits');
+	expect(other.card.sockets).toBe(base.card.sockets);
+	for (const seed of [7143, 4919])
+		for (const policy of [0, 1]) {
+			const settings = [1, 1, 0, policy];
+			const original = base.measure(settings, seed);
+			const swapped = other.measure(settings, seed);
+			expect(original.marks.filter((m) => m.at < 300)).toEqual(swapped.marks.filter((m) => m.at < 300));
+			expect(original.checks.map((c) => c.value)).toEqual([5, policy ? 2 : 1]);
+			expect(swapped.checks.map((c) => c.value)).toEqual([5, policy ? 1 : 2]);
+			for (const run of [original, swapped]) {
+				const visit = run.review!.box;
+				expect(visit).toBe(run.marks[run.checks[1].focus!]);
+				expect(visit.request?.at).toBe(300);
+				expect(visit.input?.text).toContain(policy ? '/1 → /3' : '/2 → /3');
+				expect(visit.input?.order.actual.map((p) => p.key)).toEqual(policy ? [1, 1, 3, 3] : [2, 2, 3, 3]);
+				if (run.checks.every(passes)) expect(visit.at).toBe(328);
+				else expect(visit.text).toContain('evicted at 285 ms');
+			}
+			const ttl = base.measure([1, 1, 1, policy], seed);
+			expect(ttl.review?.box.input?.order.actual.map((p) => p.key)).toEqual([3, 3]);
+			expect(ttl.review?.box.text).toContain('expired at 180 ms');
+		}
 });

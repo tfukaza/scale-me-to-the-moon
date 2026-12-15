@@ -67,3 +67,25 @@ it('keeps two local address files private, including when the second host writes
 		expect(shared.received.map((r) => r.at - r.demand.at)).toEqual([53, 85, 53, 85, 53, 85]);
 	}
 });
+
+it('observes why an address left without changing a later lookup or an earlier snapshot', () => {
+	const requests = [73, 48, 73].map((key, i) => ({ at: i * 100, key }));
+	const trace = (ttl: number) =>
+		new PacketLine({ requests, edge: 3 }, { ...stockRoute, cache: 1, ttl }, 7143).finish();
+	const full = trace(1000);
+	const short = trace(90);
+	const expired = trace(60);
+	for (const trial of [full, short, expired]) {
+		expect(trial.received.map((r) => r.row?.key)).toEqual([73, 48, 73]);
+		expect(trial.stats.fetches).toBe(3);
+	}
+	for (const trial of [full, short])
+		expect(trial.probes.get(requests[2])?.stock.map((row) => row.key)).toEqual([48]);
+	// Both probes land on the exact boundary of the previous copy's TTL.
+	expect(expired.probes.get(requests[1])?.stock).toEqual([]);
+	expect(expired.probes.get(requests[2])?.stock).toEqual([]);
+	expect(full.probes.get(requests[1])?.stock.map((r) => r.key)).toEqual([73]);
+	expect(full.probes.get(requests[2])?.removed).toEqual({ reason: 'evicted', at: 153 });
+	expect(short.probes.get(requests[2])?.removed).toEqual({ reason: 'expired', at: 143 });
+	expect(expired.probes.get(requests[2])?.removed).toEqual({ reason: 'expired', at: 113 });
+});
