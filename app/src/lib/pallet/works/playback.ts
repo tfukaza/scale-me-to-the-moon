@@ -428,7 +428,8 @@ export class Playback {
 		// At the parked start no event has fired yet. A deliberate step to
 		// receipt zero must still show a drop or a pickup at exactly 0 ms.
 		const previewing = this.shift.card.cargo === 'order' && now === 0 && index < 0;
-		this.modules = this.moduleTrace?.at(previewing ? -Infinity : now);
+		const selected = now >= this.receipt.duration ? this.receipt.marks[this.resultBox] : this.chosen;
+		this.modules = this.moduleTrace?.at(previewing ? -Infinity : now, selected);
 		for (const station of this.stations) station.seek(previewing ? -Infinity : now);
 	}
 }

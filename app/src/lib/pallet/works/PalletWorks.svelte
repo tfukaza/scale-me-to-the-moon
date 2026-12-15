@@ -78,7 +78,7 @@
 	}
 	function zoomPacket() {
 		magnify = !magnify;
-		camera();
+		resize();
 		showPacket();
 	}
 	function showPacket() {
@@ -132,6 +132,7 @@
 	let info = $state(false);
 	const modules = $derived(!!campaign && card.sockets.some((s) => !!s.module));
 	const hosts = $derived(platformsFor(card));
+	const stampFloor = $derived(hosts.some((h) => h.bays[0].module.input === 'stamp-cpu'));
 	const outputs = $derived.by(() => {
 		const port = card.sockets[leadPreview]?.module;
 		return isDispatch(port?.input) ? port?.outputs : undefined;
@@ -318,6 +319,7 @@
 	const result = $derived(end || (benchmark === receipt && !!fault && at === play.problem));
 	const faultPad = $derived.by(() => {
 		if (!fault) return;
+		if (fault.routeFault) return fault.routeFault.pad;
 		const serving = play.moduleTrace?.worker(fault);
 		return (
 			play.moduleTrace?.rejectedAt(fault) ?? (serving === undefined ? fault.pad : card.sockets[serving].pad)
@@ -383,8 +385,9 @@
 			!!campaign,
 			!!campaign && !!card.controls,
 			room,
-			hosts.some((h) => h.bays[0].module.input === 'matcher') ? 'stamps' : hosts.length > 0,
+			stampFloor ? 'stamps' : hosts.length > 0,
 		);
+		if (stampFloor && !magnify && floor.b.compact) unit = floor.unit;
 	}
 	function saveBuild() {
 		if (!campaign) return;
@@ -847,7 +850,15 @@
 {/snippet}
 
 <main use:pixelDensity class:above class:flight={!!campaign}>
-	<div class="console" class:compact={!!campaign && !magnify && !!card.cargo}>
+	<div
+		class="console"
+		class:shortDeck={stampFloor &&
+			!magnify &&
+			goals.length === 1 &&
+			!details &&
+			width * unit + 80 <= floor.b.w * floor.unit}
+		class:compact={!!campaign && !magnify && !!card.cargo}
+	>
 		<header>
 			<button
 				class="pick"
@@ -1247,6 +1258,11 @@
 					{@const connected =
 						receiver >= 0 && (play.pins[leadPreview] === 2 || play.pins[leadPreview] === receiver)}
 					{@const mountedHost = hosts.some((h) => h.pad === i)}
+					{@const inlineJack =
+						floor.b.compact &&
+						!details &&
+						ports[i].length === 1 &&
+						hosts.some((h) => h.secondary === ports[i][0])}
 					{@const labelY = (p.y + (mountedHost ? platformMount.label : 37)) * floor.unit}
 					<button
 						class="machine"
@@ -1271,12 +1287,16 @@
 									: ' · Fit parts')}
 						aria-pressed={selected === i}
 						data-pad={i}
-						style:left={Math.round(p.x * floor.unit) + 'px'}
-						style:top={Math.round(labelY) + 'px'}
-						style:width={Math.min(
-							Math.max(111, 145 * floor.unit),
-							floor.b.compact ? field.clientWidth * 0.43 : field.clientWidth * 0.205,
+						style:left={Math.round(
+							Math.max(stampFloor && floor.b.compact ? 56 : 0, p.x * floor.unit - (inlineJack ? 21 : 0)),
 						) + 'px'}
+						style:top={Math.round(labelY) + 'px'}
+						style:width={(inlineJack
+							? 106
+							: Math.min(
+									Math.max(111, 145 * floor.unit),
+									floor.b.compact ? field.clientWidth * 0.43 : field.clientWidth * 0.205,
+								)) + 'px'}
 						onclick={() => focus(i)}
 						draggable={!running &&
 							card.sockets.some((s) => s.jack !== undefined && (s.pad === i || s.jack === i))}
@@ -1296,7 +1316,7 @@
 									: '+ '
 								: faultPad === i
 									? '× '
-									: fixed || mountedHost
+									: fixed || mountedHost || inlineJack
 										? ''
 										: '+ '}{pad.name}</span
 						>
@@ -1320,8 +1340,8 @@
 					{:else if campaign && !details && ports[i].length}
 						<div
 							class="mounts"
-							style:left={Math.round(p.x * floor.unit) + 'px'}
-							style:top={Math.round(labelY) + 26 + 'px'}
+							style:left={Math.round(p.x * floor.unit + (inlineJack ? 53 : 0)) + 'px'}
+							style:top={Math.round(labelY) + (inlineJack ? -5 : 26) + 'px'}
 						>
 							{#each ports[i] as index}
 								{@const port = card.sockets[index]}
@@ -2035,6 +2055,40 @@
 		}
 		.flight .mounts button {
 			min-height: 38px;
+		}
+	}
+	/* On a short phone, flank the tray with chapter controls and keep
+	   the target beside the title so both warehouses are within reach. */
+	@media (max-width: 740px) and (max-height: 795px) {
+		.flight .compact.shortDeck {
+			display: grid;
+			grid-template-columns: 36px minmax(0, 1fr) minmax(0, 1.5fr) 36px;
+			align-items: center;
+		}
+		.flight .shortDeck.compact :is(header, .brief, .order) {
+			display: contents;
+		}
+		.shortDeck .pick {
+			grid-area: 1/1;
+		}
+		.shortDeck.compact .cutaway {
+			grid-area: 1/2/2/4;
+		}
+		.flight .shortDeck header nav {
+			grid-area: 1/4;
+			max-width: none;
+			justify-content: end;
+		}
+		.shortDeck .title {
+			grid-area: 2/1/3/3;
+		}
+		.shortDeck .ticket {
+			grid-area: 2/3/3/-1;
+			justify-content: end;
+		}
+		.shortDeck .ticket.stamp {
+			grid-area: 3/1/4/-1;
+			justify-content: start;
 		}
 	}
 	.brief.watch {

@@ -18,9 +18,11 @@ export interface Socket {
 	/** Increasing equipment settings can be changed on the foundation. */
 	dial?: boolean;
 	/** A local lead, indexed by source and destination bay. The default path returns the result. */
-	patch?: { from: number; to: number };
+	patch?: { from: number; to: number; reversible?: boolean };
 	module?: {
-		input: 'loaded' | 'empty' | 'return' | 'cpu' | 'blueprint' | 'package' | 'matcher' | 'router';
+		input: 'loaded' | 'empty' | 'return' | 'cpu' | 'blueprint' | 'package' | 'stamp-cpu';
+		/** Saved pin order can vary by bay. Always move the actual tool. */
+		tools?: readonly ('empty' | 'filter' | 'router')[];
 		parts: readonly string[];
 		/** Physical A and B terminals for a two-output Router. */
 		outputs?: readonly [number, number];

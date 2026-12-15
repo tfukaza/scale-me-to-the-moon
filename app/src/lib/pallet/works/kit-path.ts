@@ -1,7 +1,7 @@
 import { inspectOrder, piece, requestSlip, type Inspection } from '../../game/resources/order';
 import type { Supply } from '../../game/resources/packing-slip';
 import type { PacketLine, Route, Demand } from '../../game/resources/packet-line';
-import { path, measurePath, type PathCard, type PathSettings } from './path';
+import { path, measurePath, type PathCard, type PathSettings, type StampTool } from './path';
 import { socket, type Port } from './fitting';
 import type { Line } from './types';
 
@@ -44,22 +44,28 @@ function sorter(field: 'writeToB' | 'readToB', title: string): Port<Route> {
 	};
 }
 
-function routingModule(input: 'matcher' | 'router', name: string, help: string): Port<PathSettings> {
+function routingModule(side: 'leftTool' | 'rightTool'): Port<PathSettings> {
+	// Position 1 preserves both older fixed-purpose bays. The tool order
+	// drives the visible inventory and the typed operations together.
+	const tools: StampTool[] =
+		side === 'leftTool' ? ['empty', 'filter', 'router'] : ['empty', 'router', 'filter'];
+	const names = { empty: 'Empty', filter: 'Filter', router: 'Router' };
+	const sprites = { empty: 0, filter: 1, router: 2 };
 	const port = mount(
 		1,
-		input === 'matcher' ? 'stampFilter' : 'ownerRouter',
-		name,
-		help,
-		['Empty', false],
-		[name, true],
+		side,
+		side === 'leftTool' ? 'CPU 1' : 'CPU 2',
+		'Fit either module here. The Filter marks stamps for B. The Router sends marked trays to B.',
+		...tools.map((tool): [string, StampTool] => [names[tool], tool]),
 	);
 	return {
 		...port,
 		module: {
-			input,
-			outputs: input === 'router' ? [2, 3] : undefined,
+			input: 'stamp-cpu',
+			tools,
+			outputs: [2, 3],
 			parts: port.options,
-			sprites: [0, input === 'matcher' ? 1 : 2],
+			sprites: tools.map((tool) => sprites[tool]),
 		},
 		legacyPin: 1,
 	};
@@ -427,18 +433,19 @@ chapter(
 			},
 			sorter('writeToB', 'Loaded → B'),
 			sorter('readToB', 'Empty → B'),
-			routingModule('matcher', 'Filter', 'Mark the stamps for B on loaded and empty trays.'),
-			routingModule('router', 'Router', 'Send marked trays to B when connected. All others go to A.'),
+			routingModule('leftTool'),
+			routingModule('rightTool'),
 			{
 				...mount(
 					1,
 					'ownerLead',
-					'Filter out',
+					'Local lead',
 					'Feed the Filter result into the Router.',
-					['Disconnected', false],
-					['Router', true],
+					['Disconnected', 'open'],
+					['CPU 1 → 2', 'right'],
+					['CPU 2 → 1', 'left'],
 				),
-				patch: { from: 3, to: 4 },
+				patch: { from: 3, to: 4, reversible: true },
 				legacyPin: 1,
 			},
 		],

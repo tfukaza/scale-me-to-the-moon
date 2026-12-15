@@ -129,7 +129,17 @@ it('only a complete Filter to Router path can split ownership, independently on 
 	expect(card.start).toEqual([0, 0, 0, 1, 0, 0]);
 	expect(card.pads.slice(2).map((pad) => pad.name)).toEqual(['PostgreSQL A', 'PostgreSQL B']);
 	expect(card.sockets[0]).toMatchObject({ pad: 3, jack: 1 });
-	expect(card.sockets[5].patch).toEqual({ from: 3, to: 4 });
+	expect(card.sockets[3].module).toMatchObject({
+		input: 'stamp-cpu',
+		tools: ['empty', 'filter', 'router'],
+		outputs: [2, 3],
+	});
+	expect(card.sockets[4].module).toMatchObject({
+		input: 'stamp-cpu',
+		tools: ['empty', 'router', 'filter'],
+		outputs: [2, 3],
+	});
+	expect(card.sockets[5].patch).toEqual({ from: 3, to: 4, reversible: true });
 	const starter = run(...card.start);
 	const delivered = (r: typeof starter) => r.marks.filter((m) => m.slip).map((m) => m.at);
 	const destinations = (r: typeof starter) =>
@@ -158,6 +168,42 @@ it('only a complete Filter to Router path can split ownership, independently on 
 	expect(destinations(wrong)).toEqual([2, 3, 2, 3, 2, 3, 2, 3, 3, 2, 3, 2]);
 	expect(wrong.checks[0].value).toBe(8);
 	expect(wrong.marks.find((m) => m.slip && !m.slip.complete)?.text).toMatch(/Owner A.*Owner B/);
+});
+
+it('serves the same owners at the same time with either Filter position and a matching lead', () => {
+	const card = kitPath.cards.find((c) => c.id === 'sharding')!;
+	const renamed = {
+		...card,
+		id: 'office-directory',
+		sockets: card.sockets.map((s) => ({ ...s, title: '?', options: s.options.map(() => '?') })),
+		pads: card.pads.map((p) => ({ ...p, name: '?' })),
+	};
+	for (const mask of [3, 5, 6, 9, 10, 12]) {
+		const forward = kitPath.run(card, [1, mask, mask, 1, 1, 1], 7143);
+		const reverse = kitPath.run(renamed, [1, mask, mask, 2, 2, 2], 7143);
+		expect(reverse).toEqual(forward);
+		expect(reverse.checks[0].value).toBe(12);
+	}
+	expect(kitPath.run(card, [1, 10, 5, 2, 2, 2], 4919).checks[0].value).toBe(8);
+});
+
+it('swapping modules without moving the lead leaves the original owner handling every call', () => {
+	for (const [left, right, lead, reason] of [
+		[1, 1, 2, 'Reverse lead'],
+		[2, 2, 1, 'Reverse lead'],
+		[2, 2, 0, 'Filter disconnected'],
+		[1, 2, 1, 'Two Filters'],
+		[2, 1, 2, 'Two Routers'],
+		[0, 2, 2, 'No Router'],
+		[2, 0, 2, 'No Filter'],
+		[0, 0, 1, 'No modules'],
+	] as const) {
+		const r = measure('sharding/1', [1, 10, 10, left, right, lead]);
+		expect(r.checks[0].value).toBe(2);
+		expect(r.marks.find((m) => m.slip?.late)?.text).toContain(reason);
+		expect(r.marks.filter((m) => m.routeTo !== undefined).map((m) => m.routeTo)).toEqual(Array(12).fill(2));
+		expect(r.marks.every((m) => m.routeVia !== 'filter-router')).toBe(true);
+	}
 });
 it('the reader sees the actual CDN clone, including an obsolete part', () => {
 	const stale = measure('edge-cdn/2', [1, 0, 0])

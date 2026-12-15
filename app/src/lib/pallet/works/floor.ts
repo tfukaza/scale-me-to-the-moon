@@ -95,7 +95,7 @@ export function geometry(
 	platforms: boolean | 'stamps' = false,
 ) {
 	const wide = width >= 740;
-	const minW = wide ? (count > 3 ? 686 : 586) : platforms ? 302 : 345;
+	const minW = wide ? (count > 3 ? 686 : 586) : platforms === 'stamps' ? 438 : platforms ? 302 : 345;
 	const target = wide ? Math.min(2, width / 745) : platforms ? Math.min(1, Math.max(0.78, width / 455)) : 1;
 	const pixels = Math.max(
 		1,

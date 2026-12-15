@@ -8,17 +8,23 @@ import { mkdirSync } from 'node:fs';
 
 const output = resolve(import.meta.dirname, '../../../app/.svelte-kit/pace-study');
 const name = process.argv[2] ?? 'after';
-if (!['before', 'after', 'compare', 'modules', 'platform', 'router'].includes(name))
-	throw Error('Choose before, after, compare, modules, platform or router');
+if (!['before', 'after', 'compare', 'modules', 'platform', 'router', 'swap'].includes(name))
+	throw Error('Choose before, after, compare, modules, platform, router or swap');
 mkdirSync(output, { recursive: true });
 const site = process.env.YARD_URL || 'http://127.0.0.1:5197';
 const browser = await chromium.launch();
 const fps = 25;
-const build = name === 'platform' || name === 'router';
-const reel = name === 'router' ? 'filter-router' : 'node-platform';
+const swap = name === 'swap';
+const build = name === 'platform' || name === 'router' || swap;
+const reel = swap ? 'reverse-lead' : name === 'router' ? 'filter-router' : 'node-platform';
 async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = chapter } = {}) {
 	const page = await browser.newPage({
-		viewport: name === 'modules' || build ? { width: 1160, height: 826 } : { width: 980, height: 936 },
+		deviceScaleFactor: swap ? 2.5 : 1,
+		viewport: swap
+			? { width: 400, height: 848 }
+			: name === 'modules' || build
+				? { width: 1160, height: 826 }
+				: { width: 980, height: 936 },
 	});
 	const path = site + '/campaign?chapter=' + chapter + '&goal=' + goal + (extra ? '&extra=1' : '');
 	const key = chapter + '/' + goal;
@@ -74,11 +80,11 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 		if (skip) await page.clock.runFor(skip * 1000);
 		for (let f = 0; f < sec * fps; f++) {
 			if (name === 'platform') await demonstrate(page, f);
-			if (name === 'router') await owners(page, f);
+			if (name === 'router' || swap) await owners(page, f);
 			await page.clock.runFor(1000 / fps);
 			if (f % fps === 0) console.log(clip, skip + f / fps, await page.locator('output').first().innerText());
 			const data = await page.screenshot();
-			if (build && f === (name === 'router' ? 15 * fps + 14 : 21 * fps))
+			if (!swap && build && f === (name === 'router' ? 15 * fps + 14 : 21 * fps))
 				await page.screenshot({
 					path: resolve(import.meta.dirname, '../../../docs/game/art/' + reel + '.png'),
 				});
@@ -130,6 +136,38 @@ async function owners(page, frame) {
 	const tap = (button) => button.evaluate((b) => b.click());
 	const fit = (key, value) => tap(page.locator('[data-' + key + '="' + value + '"]'));
 	const hit = (name) => tap(page.getByRole('button', { name, exact: true }));
+	// The same two bays in a phone viewport. Only the lead direction
+	// changes between the failed run and the final run.
+	if (swap) {
+		switch (frame / fps) {
+			case 0:
+				return hit('Finish');
+			case 2:
+				return fit('module-slot', 3);
+			case 3:
+				return fit('module-slot', 4);
+			case 4:
+				return hit('Finish');
+			case 6:
+				return hit('Trace');
+			case 8:
+				return fit('output', 4);
+			case 9:
+				return fit('module-slot', 3);
+			case 10:
+				return page.getByRole('slider', { name: 'Replay' }).evaluate((input) => {
+					input.valueAsNumber = 0;
+					input.dispatchEvent(new Event('input', { bubbles: true }));
+				});
+			case 11:
+				return hit('▶ Run');
+			case 16:
+				return hit('Finish');
+			case 17:
+				return page.locator('.result.passed').waitFor();
+		}
+		return;
+	}
 	switch (frame / fps) {
 		case 1:
 			return fit('module-part', 'Router');
@@ -257,6 +295,7 @@ async function compare() {
 try {
 	if (name === 'compare') await compare();
 	else if (name === 'modules') await modules();
+	else if (swap) await film('sharding', 1, 18, { pins: [1, 10, 10, 1, 1, 1] });
 	else if (name === 'router') await film('sharding', 1, 28, { pins: [0, 0, 0, 1, 0, 0] });
 	else if (name === 'platform')
 		await film('night', 3, 27, { extra: true, pins: [0, 2, 1, 0, 2, 0, 0, 0, 0, 0] });

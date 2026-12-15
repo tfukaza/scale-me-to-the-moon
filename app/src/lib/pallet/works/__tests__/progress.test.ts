@@ -30,13 +30,28 @@ it('restores the fixed Filter and Router of earlier stamp-based saves only as a 
 	expect(upgraded.builds.get(board.key)).toEqual([...old, 1, 1, 1]);
 	expect(upgraded.completed).toContain(board.key);
 	expect(board.measure(upgraded.builds.get(board.key)!)).toEqual(board.measure(old));
-	const changed = [...old, 1, 1, 0];
-	record(saves, board, changed, [], gradKits);
-	expect(resume(saves, gradKits).builds.get(board.key)).toEqual(changed);
+	// Existing six-pin layouts keep their exact parts and leads. A load
+	// never silently repairs a swapped platform with its old lead in place.
+	for (const hardware of [
+		[1, 1, 0],
+		[1, 0, 0],
+		[0, 1, 1],
+		[1, 1, 1],
+		[2, 2, 1],
+		[2, 2, 2],
+	]) {
+		const changed = [...old, ...hardware];
+		record(saves, board, changed, [], gradKits);
+		const { builds, completed } = resume(saves, gradKits);
+		expect(builds.get(board.key)).toEqual(changed);
+		expect(completed).toContain(board.key);
+	}
 	for (const incomplete of [
 		[...old, 1],
 		[...old, 1, 1],
 		[1, 16, 0],
+		[...old, 3, 1, 1],
+		[...old, 1, 1, 3],
 	]) {
 		record(saves, board, incomplete, [], gradKits);
 		expect(resume(saves, gradKits).builds.has(board.key)).toBe(false);

@@ -3,7 +3,7 @@ import { messageHopMs } from '../../game/traffic';
 import { departure, type ReplayPace } from './replay-pace';
 import type { Mark, OrderCard, Receipt, Socket } from './types';
 
-type Input = NonNullable<Socket['module']>['input'];
+type Input = NonNullable<Socket['module']>['input'] | 'filter' | 'router';
 interface Bay {
 	phase: number;
 	/** Recent handoff on the output jack, independent of the CPU's next job. */
@@ -34,17 +34,22 @@ type Draw = (frame: Frame) => void;
  * overlap on the same machine, so a single "last event" is insufficient. */
 export class ModuleTrace {
 	private readonly frames: { at: number; frame: ModuleFrame }[] = [];
+	private readonly inspections = new Map<Mark, { arrival: ModuleFrame; result: ModuleFrame }>();
 	private readonly stages = new Map<Mark, number>();
 	private readonly workers = new Map<RequestSlip, number>();
 	private readonly rejected = new Map<RequestSlip, number>();
 
 	constructor(card: OrderCard, receipt: Receipt, pins: readonly number[], pace: ReplayPace) {
 		const mounts = card.pads.map(() => new Map<Input, number[]>());
-		for (const [i, { pad, module }] of card.sockets.entries()) {
+		for (const [i, { pad, module, legacyPin }] of card.sockets.entries()) {
 			if (!module) continue;
-			const slots = mounts[pad].get(module.input) ?? [];
+			// The installed tool, not its side, determines where to light a
+			// stamp or show a dispatch. A vacant bay is never an empty-tray lane.
+			const tool = module.tools?.[pins[i] ?? legacyPin ?? 0];
+			const input = tool === 'filter' || tool === 'router' ? tool : module.input;
+			const slots = mounts[pad].get(input) ?? [];
 			slots.push(i);
-			mounts[pad].set(module.input, slots);
+			mounts[pad].set(input, slots);
 		}
 		const slot = (pad: number, input: Input, index = 0) => mounts[pad].get(input)?.[index] ?? -1;
 		const edges: { at: number; draw: Draw; on: boolean }[] = [];
@@ -66,10 +71,15 @@ export class ModuleTrace {
 		const clear = (at: number) => pace.simulatedAt(pace.screenAt(at) + 480);
 		// Light the actual output lead after a local handoff. Its glow decays
 		// in replay time, never delaying service on the receiving CPU.
-		function signal(i: number, at: number) {
+		function signal(i: number, at: number, finish?: number) {
 			const start = pace.screenAt(at);
+			// A local stamp must cross completely before the Router emits its
+			// outbound call. Independent lab CPUs keep their usual 400 ms glow.
+			const end = finish === undefined ? start + 400 : Math.min(start + 400, pace.screenAt(finish));
+			const step = (end - start) / 5;
 			for (let n = 0; n < 5; n++) {
-				hold(n ? pace.simulatedAt(start + 80 * n) : at, pace.simulatedAt(start + 80 * (n + 1)), (f) => {
+				const until = pace.simulatedAt(start + step * (n + 1));
+				hold(n ? pace.simulatedAt(start + step * n) : at, Math.min(until, finish ?? Infinity), (f) => {
 					f.sockets[i].signal = n + 1;
 				});
 			}
@@ -133,7 +143,7 @@ export class ModuleTrace {
 			} else if (m.routeVia && routeTo !== undefined && until !== undefined) {
 				// Both local operations share the original app reservation. The
 				// outgoing fiber starts at its measured end in either layout.
-				const matcher = slot(pad, 'matcher');
+				const matcher = slot(pad, 'filter');
 				const router = slot(pad, 'router');
 				if (matcher < 0) continue;
 				// The selected address remains legible until its call reaches
@@ -147,7 +157,7 @@ export class ModuleTrace {
 				if (m.routeVia === 'filter-router' && router >= 0) {
 					const handoff = (at + until) / 2;
 					stroke(matcher, at, handoff);
-					signal(matcher, handoff);
+					signal(matcher, handoff, until);
 					stroke(router, handoff, until);
 					signal(router, until);
 					hold(handoff, until + messageHopMs, (f) => {
@@ -199,9 +209,38 @@ export class ModuleTrace {
 			else active.delete(draw);
 			if (edges[i + 1]?.at !== at) snapshot(at);
 		}
+		// A late delivery can coincide with an unrelated tray entering the
+		// Filter. Inspect the selected tray's stamp without moving the clock
+		// or borrowing another call's service interval.
+		for (const mark of receipt.marks) {
+			const fault = mark.routeFault;
+			if (!fault) continue;
+			const filter = slot(fault.pad, 'filter');
+			const stamp =
+				mark.routeStamp === undefined
+					? undefined
+					: {
+							loaded: mark.request?.operation !== 'Read',
+							part: mark.routeStamp,
+						};
+			const inspect = (at: number) => {
+				const frame = this.at(at);
+				const sockets = frame.sockets.map((bay, i) => {
+					const lamp = fault.output === undefined ? bay.blocked : i === fault.output;
+					if (i === filter) return { ...bay, stamp, blocked: lamp };
+					return bay.blocked === lamp ? bay : { ...bay, blocked: lamp };
+				});
+				return { ...frame, sockets };
+			};
+			this.inspections.set(mark, { arrival: inspect(mark.at), result: inspect(receipt.duration) });
+		}
 	}
 
-	at(now: number) {
+	at(now: number, selected?: Mark): ModuleFrame {
+		if (selected?.routeFault) {
+			const inspection = this.inspections.get(selected);
+			if (inspection) return now === selected.at ? inspection.arrival : inspection.result;
+		}
 		let lo = 0,
 			hi = this.frames.length;
 		while (lo + 1 < hi) {

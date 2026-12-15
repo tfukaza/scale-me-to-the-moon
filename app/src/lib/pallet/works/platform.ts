@@ -7,6 +7,10 @@ export interface Bay {
 	index: number;
 	pad: number;
 	patch: number;
+	peer: number;
+	/** A single reversible cable has three states: open, forward, reverse. */
+	link: 1 | 2;
+	unplug: 0 | 2;
 	module: NonNullable<Socket['module']>;
 }
 export interface Platform {
@@ -24,7 +28,20 @@ export function platformsFor(card: OrderCard): Platform[] {
 	for (const [index, { pad, module }] of card.sockets.entries()) {
 		if (!module || module.input === 'return') continue;
 		const row = bays.get(pad) ?? [];
-		row.push({ index, pad, module, patch: card.sockets.findIndex((s) => s.patch?.from === index) });
+		const patch = card.sockets.findIndex(
+			(s) => s.patch?.from === index || (s.patch?.reversible && s.patch.to === index),
+		);
+		const lead = card.sockets[patch]?.patch;
+		const reverse = lead?.to === index;
+		row.push({
+			index,
+			pad,
+			module,
+			patch,
+			peer: lead ? (reverse ? lead.from : lead.to) : -1,
+			link: reverse ? 2 : 1,
+			unplug: lead?.reversible ? 0 : 2,
+		});
 		bays.set(pad, row);
 	}
 	const platforms: Platform[] = [];
@@ -55,10 +72,8 @@ export function toolAt(bay: Bay, value: number): PlatformModule {
 		case 'blueprint':
 		case 'package':
 			return value === 3 ? 'empty' : 'router';
-		case 'matcher':
-			return value ? 'filter' : 'empty';
-		case 'router':
-			return value ? 'router' : 'empty';
+		case 'stamp-cpu':
+			return bay.module.tools?.[value] ?? 'empty';
 		case 'loaded':
 			return value ? 'store' : 'echo';
 		case 'empty':
@@ -67,6 +82,37 @@ export function toolAt(bay: Bay, value: number): PlatformModule {
 			return value === 1 ? 'filter' : value === 2 ? 'assemble' : 'empty';
 	}
 }
+
+export function leadMode(bay: Bay, setting: number) {
+	if (setting === bay.unplug) return 'open';
+	if (setting === bay.link) return 'peer';
+	return bay.unplug === 0 ? 'inbound' : 'reply';
+}
+
+export function leadPin(source: Bay, current: number, destination?: Bay) {
+	if (source.patch < 0) return;
+	if (destination ? source.peer !== destination.index : source.unplug === 0) return;
+	const next = destination ? source.link : 0;
+	return current === next ? source.unplug : next;
+}
+
+export function swapTools(pins: readonly number[], a: Bay, b: Bay) {
+	if (a.module.input !== b.module.input || a === b) return;
+	const left = toolAt(a, pins[a.index]),
+		right = toolAt(b, pins[b.index]);
+	if (left === right) return;
+	// A swap moves the module, keeping the deck's physical wiring intact.
+	const x = a.module.parts.findIndex((_, value) => toolAt(a, value) === right);
+	const y = b.module.parts.findIndex((_, value) => toolAt(b, value) === left);
+	if (x < 0 || y < 0) return;
+	const next = [...pins];
+	next[a.index] = x;
+	next[b.index] = y;
+	return next;
+}
+
+// Keep the lowest stamp clear of the enlarged touch targets on small grids.
+export const stampClearance = (unit: number) => Math.max(110, Math.ceil(64 / unit));
 
 /** A two-bay base is wider than a tower. Reserve its entire footprint
  * including the controls on the apron, in the floor's native grid. */
@@ -90,18 +136,25 @@ export function platformLayout(
 				h: y + apron,
 				positions: [top[0], pt(w / 2, y), top[1]],
 			};
-		const hubMargin = stamps ? Math.max(146, Math.ceil(138 / unit)) : 140;
+		const hubMargin = stamps ? Math.max(140, Math.min(w - 283, Math.ceil(137 / unit))) : 140;
 		const narrow = w < 280 + hubMargin;
 		// In portrait the fibers run down both sides. Mount the two stamp
 		// rails above the Filter so that neither return path runs behind them.
-		const overhead = stamps ? Math.ceil(98 / unit) : 0;
-		const hub = narrow ? pt(w / 2, 340 + overhead) : pt(w - hubMargin, 147 + overhead);
-		const inlet = pt(narrow ? w / 2 : 80, narrow ? 129 : hub.y - 8);
+		const overhead = stamps ? Math.ceil(91 / unit) + stampClearance(unit) - 110 : 0;
+		const hub = narrow ? pt(w / 2, 340 + overhead) : pt(w - hubMargin, stamps ? 114 + overhead : 147);
+		const inlet = pt(narrow ? w / 2 : 80, narrow ? 129 : hub.y + (stamps ? 15 : -8));
+		if (stamps) {
+			const stores = hub.y + 205 + Math.ceil(28 / unit);
+			return {
+				h: stores + 37 + Math.ceil(44 / unit),
+				positions: [inlet, hub, pt(margin, stores), pt(w - margin, stores)],
+			};
+		}
 		const first = hub.y + 122 + apron;
-		const last = stamps ? first : first + 116 + apron;
+		const last = first + 116 + apron;
 		return {
-			h: last + apron + (stamps ? 14 : 0),
-			positions: [inlet, hub, pt(stamps ? margin : w / 2, first), pt(stamps ? w - margin : w / 2, last)],
+			h: last + apron,
+			positions: [inlet, hub, pt(w / 2, first), pt(w / 2, last)],
 		};
 	}
 	if (count === 3) {

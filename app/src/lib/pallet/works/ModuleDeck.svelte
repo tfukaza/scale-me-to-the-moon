@@ -4,7 +4,17 @@
 	import type { ModuleFrame } from './module-trace';
 	import type { geometry } from './floor';
 	import StampRack from './StampRack.svelte';
-	import { isDispatch, platformMount as mount, toolAt, type Bay, type Platform } from './platform';
+	import {
+		isDispatch,
+		stampClearance,
+		leadMode,
+		leadPin,
+		swapTools,
+		platformMount as mount,
+		toolAt,
+		type Bay,
+		type Platform,
+	} from './platform';
 	import { passes } from './playback';
 	import { ghosts } from './parts.json';
 
@@ -62,6 +72,7 @@
 	// Keep adjoining targets distinct even on fractional-density handsets.
 	const body = $derived(Math.min(mount.body * unit, mount.output * unit - 38));
 	// Let the touch area extend outboard on a one-device-pixel floor.
+	const bayX = $derived(Math.max(23, mount.spacing * unit));
 	const jackX = $derived(Math.max(34, mount.spacing * unit));
 	const reply = $derived(mount.reply * unit);
 	const [gx, gy, gw, gh] = ghosts[0];
@@ -87,13 +98,18 @@
 		isDispatch(b.module.input) && pins[b.index] !== 3
 			? 'Router · ' + b.module.parts[pins[b.index]]
 			: b.module.parts[pins[b.index]];
-	const outlet = (b: Bay) => (b.module.input === 'matcher' ? 'Router' : 'module or reply');
-	const loose = (b: Bay) => pins[b.patch] === (b.module.input === 'matcher' ? 0 : 2);
+	const outlet = (b: Bay) => (b.unplug === 0 ? card.sockets[b.peer].title : 'module or reply');
+	const loose = (b: Bay) => leadMode(b, pins[b.patch]) === 'open';
 	const canWire = (b: Bay) =>
-		b.module.input === 'cpu' ||
-		((isDispatch(b.module.input) || b.module.input === 'matcher') && toolAt(b, pins[b.index]) !== 'empty');
-	const destination = (b: Bay) => card.sockets[b.patch].options[pins[b.patch]];
-	const lead = (b: Bay) => title(b) + ' → ' + destination(b);
+		b.patch >= 0 || (isDispatch(b.module.input) && toolAt(b, pins[b.index]) !== 'empty');
+	function describeLead(b: Bay, origin: string) {
+		const pin = pins[b.patch];
+		if (b.unplug !== 0) return origin + ' → ' + card.sockets[b.patch].options[pin];
+		if (loose(b)) return origin + ' · ' + card.sockets[b.patch].options[pin];
+		return origin + (pin === b.link ? ' → ' : ' ← ') + outlet(b);
+	}
+	const lead = (b: Bay) => describeLead(b, title(b));
+	const movable = (b: Bay) => b.module.input === 'cpu' || b.module.input === 'stamp-cpu';
 	function position(b: Bay, p: Part) {
 		if (isDispatch(b.module.input)) {
 			if (p.id === 'empty') return 3;
@@ -104,8 +120,8 @@
 	}
 	function accepts(b: Bay) {
 		if (picked) return position(b, picked) >= 0;
-		if (wiring) return source ? card.sockets[source.patch]?.patch?.to === b.index : canWire(b);
-		return target?.module.input === 'cpu' && b.module.input === 'cpu' && target !== b;
+		if (wiring) return source ? source.peer === b.index : canWire(b);
+		return target?.module.input === b.module.input && movable(b) && target !== b;
 	}
 	function reset() {
 		picked = target = source = undefined;
@@ -151,22 +167,18 @@
 	function patch(host: number, bay?: Bay) {
 		if (!source) return;
 		const index = source.patch;
-		const next = bay ? 1 : 0;
-		if (index < 0 || host !== source.pad || (bay && card.sockets[index].patch?.to !== bay.index)) {
+		const next = leadPin(source, pins[index], bay);
+		if (host !== source.pad || next === undefined) {
 			notice = 'Choose a lit socket';
 			return;
 		}
 		reset();
-		// Tapping the far end of the fitted lead unplugs it.
-		place(index, pins[index] === next ? (card.sockets[index].options.length === 2 ? 0 : 2) : next);
+		place(index, next);
 	}
 	function swap(a: Bay, b: Bay) {
-		const next = [...pins];
-		next[a.index] = pins[b.index];
-		next[b.index] = pins[a.index];
+		const next = swapTools(pins, a, b);
 		reset();
-		// Wiring belongs to the platform. Moving a module leaves the lead in place.
-		if (next[b.index] !== pins[b.index]) rebuild(next);
+		if (next) rebuild(next);
 	}
 	function choose(b: Bay) {
 		if (picked) return install(b, picked);
@@ -174,8 +186,8 @@
 			if (!source || b.index === source.index) return start(b);
 			return patch(b.pad, b);
 		}
-		if (canWire(b) && b.module.input !== 'cpu') return start(b);
-		if (target && target.module.input === 'cpu' && b.module.input === 'cpu') return swap(target, b);
+		if (isDispatch(b.module.input) && canWire(b)) return start(b);
+		if (target && accepts(b)) return swap(target, b);
 		const repeat = target?.index === b.index;
 		reset();
 		if (!repeat) target = b;
@@ -212,6 +224,7 @@
 				(isDispatch(source.module.input) ? 'A / B' : outlet(source))
 			);
 		if (wiring) return 'Choose a source';
+		if (target?.unplug === 0) return 'Swap bays · wire at jack';
 		if (target) return name(target) + (target.patch >= 0 ? ' · Move or replace' : ' · Replace');
 		return hint;
 	}
@@ -248,7 +261,7 @@
 				{#each host.bays as b, side}
 					{@const i = b.index}
 					{@const current = activity?.sockets[i]}
-					{@const pos = px(side ? mount.spacing : -mount.spacing)}
+					{@const pos = (side ? bayX : -bayX) + 'px'}
 					{@const fits = accepts(b)}
 					{@const dispatch = isDispatch(b.module.input)}
 					{@const vacant = toolAt(b, pins[i]) === 'empty'}
@@ -283,13 +296,13 @@
 						aria-pressed={target === b || source === b}
 						title={label + ' · ' + card.sockets[i].help}
 						draggable={canWire(b) && !vacant}
-						ondragstart={(e) => lift(e, b, wiring || b.module.input !== 'cpu')}
+						ondragstart={(e) => lift(e, b, wiring || dispatch)}
 						ondragend={reset}
 						ondragover={(e) => {
 							if (fits) e.preventDefault();
 						}}
 						ondrop={(e) => drop(e, b)}
-						onmouseenter={() => (hint = name(b) + (b.patch >= 0 ? ' → ' + destination(b) : ''))}
+						onmouseenter={() => (hint = b.patch >= 0 ? describeLead(b, name(b)) : name(b))}
 						onmouseleave={() => (hint = '')}
 						onclick={() => choose(b)}
 					>
@@ -313,7 +326,13 @@
 								>
 							</span>
 						{/if}
-						{#if source && fits}<span>{pins[source.patch] === 1 ? 'Unplug' : name(b)}</span>{/if}
+						{#if source && fits}<span
+								>{pins[source.patch] === source.link
+									? 'Unplug'
+									: source.unplug === 0 && pins[source.patch]
+										? 'Reverse'
+										: name(b)}</span
+							>{/if}
 					</button>
 				{/each}
 				{#each host.bays as b, side}
@@ -327,6 +346,7 @@
 							style:top={px(mount.output)}
 							data-output={b.index}
 							data-lead={pins[b.patch]}
+							data-connected={pins[b.patch] === b.link || undefined}
 							aria-label={lead(b)}
 							aria-pressed={source === b}
 							title={lead(b) + ' · Wire to ' + outlet(b)}
@@ -344,7 +364,7 @@
 								else start(b);
 							}}
 						>
-							{#if loose(b)}<span>×</span>{/if}
+							{#if loose(b) && (b.unplug !== 0 || toolAt(b, pins[b.index]) === 'filter')}<span>×</span>{/if}
 						</button>
 					{/if}
 				{/each}
@@ -377,11 +397,13 @@
 					>
 						{#if source?.pad === pad}<span>{pins[source.patch] === 0 ? 'Unplug' : 'Reply'}</span>{/if}
 					</button>
-				{:else if host.bays[0].module.input === 'matcher'}
+				{:else if host.bays[0].module.input === 'stamp-cpu'}
+					{@const filter = host.bays.find((b) => toolAt(b, pins[b.index]) === 'filter')}
 					<div
 						class="filter"
 						class:above={floor.b.compact}
-						style:top={floor.b.compact ? px(-110) : 'calc(' + px(mount.label) + ' + 30px)'}
+						style:left={Math.min(0, (floor.b.w - p.x) * unit - 131) + 'px'}
+						style:top={floor.b.compact ? px(-stampClearance(unit)) : 'calc(' + px(mount.label) + ' + 30px)'}
 					>
 						<StampRack
 							sockets={card.sockets}
@@ -389,8 +411,8 @@
 							{pins}
 							{unit}
 							{place}
-							enabled={!!pins[host.bays[0].index]}
-							stamp={activity?.sockets[host.bays[0].index]?.stamp}
+							enabled={!!filter}
+							stamp={filter && activity?.sockets[filter.index]?.stamp}
 						/>
 					</div>
 				{/if}
@@ -700,6 +722,12 @@
 		}
 		kbd {
 			display: none;
+		}
+	}
+	@media (max-width: 740px) and (max-height: 795px) {
+		.kit {
+			gap: 2px;
+			padding-block: 2px;
 		}
 	}
 </style>

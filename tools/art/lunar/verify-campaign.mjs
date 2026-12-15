@@ -25,6 +25,44 @@ const stamps = async (slot, changed) => {
 	for (let bit = 1; bit <= changed; bit *= 2)
 		if (changed & bit) await pick('[data-stamp="' + slot + '-' + bit + '"]');
 };
+const bay = (slot) => page.locator(`[data-module-slot="${slot}"]`);
+const connected = () =>
+	page
+		.locator('[data-output][data-connected]')
+		.evaluateAll((ports) => ports.map((p) => Number(p.dataset.output)));
+const patchLead = async (from, to) => {
+	await pick(`[data-output="${from}"]`);
+	await tap(bay(to));
+};
+const checkStampFlow = async (filter, router) => {
+	assert.deepEqual(await connected(), [filter]);
+	assert.match(await page.locator('[data-output="' + router + '"]').getAttribute('aria-label'), /←/);
+	assert.match(await bay(filter).getAttribute('aria-label'), /Filter/);
+	assert.match(await bay(router).getAttribute('aria-label'), /Router/);
+	for (const [time, stamp, slot] of [
+		[4, '1-1', filter],
+		[7, '1-1', router],
+		[13, null, null],
+		[23, '1-2', router],
+		[223, '2-2', router],
+	]) {
+		await page.getByRole('slider', { name: 'Replay', exact: true }).evaluate((input, t) => {
+			input.valueAsNumber = t;
+			input.dispatchEvent(new Event('input', { bubbles: true }));
+		}, time);
+		assert.deepEqual(
+			await page.locator('[data-reading]').evaluateAll((keys) => keys.map((k) => k.dataset.stamp)),
+			stamp ? [stamp] : [],
+		);
+		assert.deepEqual(
+			await page
+				.locator('[data-module-slot][data-working]')
+				.evaluateAll((bays) => bays.map((b) => Number(b.dataset.moduleSlot))),
+			slot === null ? [] : [slot],
+			`active module at ${time} ms`,
+		);
+	}
+};
 const tally = async (i) =>
 	assert.match(await page.locator('footer').innerText(), new RegExp('^' + i + ' / 116 goals', 'm'));
 const finish = async (ok) => {
@@ -107,11 +145,13 @@ try {
 			await finish(false);
 		}
 		let open = -1;
-		const owners = plan.slots.some((s) => s.module?.input === 'matcher');
+		const ownerLead = plan.slots.find(
+			(s) => s.patch && plan.slots[s.patch.from].module?.input === 'stamp-cpu',
+		)?.patch;
 		for (const [j, value] of plan.win.entries()) {
 			if (plan.start[j] === value) continue;
 			const { pad, bits, module, patch, jack, faces } = plan.slots[j];
-			if (owners && bits) {
+			if (ownerLead && bits) {
 				await stamps(j, plan.start[j] ^ value);
 				continue;
 			}
@@ -120,8 +160,7 @@ try {
 				// the single owner still queues all the work.
 				await finish(false);
 				assert.match(await page.locator('.inspect').innerText(), /Filter disconnected/);
-				await pick('[data-output="' + patch.from + '"]');
-				await pick('[data-module-slot="' + patch.to + '"]');
+				await patchLead(patch.from, patch.to);
 				continue;
 			}
 			const control = plan.controls?.[j];
@@ -161,30 +200,43 @@ try {
 						await pick('[data-bit="' + k + '"]');
 			} else await pick('[data-part="' + value + '"]');
 		}
-		if (owners) {
-			for (const [time, active] of [
-				[4, '1-1'],
-				[13, null],
-				[23, '1-2'],
-				[223, '2-2'],
-			]) {
-				await page.getByRole('slider', { name: 'Replay', exact: true }).evaluate((input, t) => {
-					input.valueAsNumber = t;
-					input.dispatchEvent(new Event('input', { bubbles: true }));
-				}, time);
-				assert.deepEqual(
-					await page.locator('[data-reading]').evaluateAll((keys) => keys.map((k) => k.dataset.stamp)),
-					active ? [active] : [],
-				);
-			}
+		if (ownerLead) {
+			const { from, to } = ownerLead;
+			await checkStampFlow(from, to);
 			// Reverse only the empty-tray stamps. Both owners stay fast but
 			// each lookup now goes to the opposite shelf from the save.
 			await stamps(2, 15);
 			await finish(false);
 			assert.match(await page.locator('.inspect').innerText(), /Owner A.*Owner B/);
 			await stamps(2, 15);
+			await finish(true);
+			await tally(i + 1);
+
+			// Swapping the tools leaves the lead on the platform. Neither the
+			// stamps nor the traffic change when the player reverses that lead.
+			if (phone) {
+				await tap(bay(from));
+				await tap(bay(to));
+			} else await bay(from).dragTo(bay(to));
+			assert.match(await bay(from).getAttribute('aria-label'), /Router/);
+			assert.match(await bay(to).getAttribute('aria-label'), /Filter/);
+			assert.deepEqual(await connected(), [from], 'the lead stays in the original bay');
+			await finish(false);
+			assert.match(await page.locator('.inspect').innerText(), /Reverse lead · A only · 85 ms · late/);
+			assert.match(await page.locator('.machine.miss').innerText(), /Node.js/);
+			assert.equal(await page.locator('[data-output="' + from + '"].blocked').count(), 1);
+			await hit('Trace');
+			assert.match(await page.locator('.machine.miss').innerText(), /Node.js/);
+			assert.equal(await page.locator('[data-output="' + from + '"].blocked').count(), 1);
+			// The traced delivery carries the nozzle. A new capsule happens
+			// to occupy the Filter at its arrival time.
+			assert.equal(await page.locator('[data-reading]').getAttribute('data-stamp'), '1-4');
+			await patchLead(to, from);
+			await checkStampFlow(to, from);
+			await finish(true);
 			await page.reload({ waitUntil: 'networkidle' });
-			await tally(i);
+			await tally(i + 1);
+			await checkStampFlow(to, from);
 			assert.equal(await page.locator('.fitter').count(), 0);
 		}
 		if (i === 0) {

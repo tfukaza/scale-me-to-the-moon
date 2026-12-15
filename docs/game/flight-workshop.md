@@ -69,7 +69,13 @@ The [pacing test](../../app/src/lib/pallet/works/__tests__/replay-pace.test.ts) 
 | Opposite partitions on saves and lookups | 8/12 |
 | Any two families to B for both saves and lookups | 12/12 |
 
+[Watch the 18-second phone replay](recordings/reverse-lead.mp4). Swap the two machines by dragging one onto the other or tapping both in turn. The lead stays on the deck. The same split now delivers only **2/12** on time. The red jack marks the wrong end of the lead. Tap the new Filter output and then the Router to reverse the lead. Both orientations can deliver **12/12**.
+
+The first late reply arrives at 117 ms, 85 ms after the request. Another kit is already in service by then. **Trace** keeps the nozzle stamp and failed lead from the selected receipt visible while the live machine continues to represent the newer capsule. At 1× the handoff signal travels for 200 ms on screen. It reaches the Router before the database fiber lights up.
+
 There are six winning partitions. Putting everything on one owner is consistent but slow. Balancing the saves alone leaves lookups with no way to find the saved version. The grader checks each returned kit and its deadline.
+
+The layout check covered 13,824 builds. All twelve wins used one Filter connected to one Router, with matching balanced partitions. Old three-setting saves restored the original pair and lead. Previous six-setting saves kept the installed hardware and wiring.
 
 For the first tray, Node.js is occupied from 4 to 9 ms. The two tools share this reservation. The Filter hands its decision to the Router at 6.5 ms and the fiber delivers it at 13 ms. This local lead takes no additional network time. The separate CPU lab below tests the cost of giving each stage its own CPU.
 
@@ -97,7 +103,9 @@ In the first load, two Assemblers on A and a Filter on B serve all six rush orde
 
 The local connection adds no network hop. Each module still reserves its own CPU for 32 ms. At 620 ms, B is offline. A receives the search at 628 ms, hands the matches directly to the other CPU at 660 ms and finishes assembly at 692 ms. The crew receives the parts at 700 ms.
 
-The opener uses two fixed pallet inputs and a shared gate. All three CPU labs allow local wiring. Their current vocabulary supports a Filter producing matching blueprints and an Assembler consuming those matches. An Assembler emits finished parts, so a loop or a wire into another Filter cannot satisfy this contract. Two owners uses a dedicated Filter bay and a Router bay. The rest of the campaign still uses its existing controls. A useful next test is whether players can predict what happens when they reverse the order of two compatible tools on a general CPU platform.
+The opener uses two fixed pallet inputs and a shared gate. All three CPU labs allow local wiring. Their current vocabulary supports a Filter producing matching blueprints and an Assembler consuming those matches. An Assembler emits finished parts, so a loop or a wire into another Filter cannot satisfy this contract. In Two owners either bay takes a Filter or a Router. Duplicate tools are legal. The two bays share one local lead and the original 5 ms reservation. The rest of the campaign still uses its existing controls.
+
+A design test for Junior is [Landing day](http://127.0.0.1:5197/campaign?chapter=celebrity&goal=2). In the existing controls the playtest found 25% on time with direct reads. Saving stacks for small workshops and reading large ones at pickup with Clone enabled gave 2.08% on a scan and 100% with the crew and newest index. Try independent Filter and Clone inputs feeding Reply on Node.js. Keep the separate write filter at RabbitMQ and let overlapping or incomplete choices play out. Check that the same index choice still matters.
 
 ### Follow a module in service
 
@@ -164,6 +172,7 @@ node tools/art/lunar/verify-modules.mjs
 node tools/art/lunar/verify-modules.mjs --phone
 node tools/art/lunar/record-pace.mjs platform
 node tools/art/lunar/record-pace.mjs router
+node tools/art/lunar/record-pace.mjs swap
 node tools/art/lunar/bake-platform.mjs --verify
 node tools/art/lunar/record-campaign.mjs
 node tools/art/lunar/record-fanout.mjs

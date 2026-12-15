@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { geometry } from '../floor';
 import { loom } from '../loom';
 import { leadPath } from '../platform-floor';
-import { platformMount, platformsFor, routePin, toolAt } from '../platform';
+import { platformMount, platformsFor, routePin, toolAt, leadMode, leadPin, swapTools } from '../platform';
 import { matchAndAssemble } from '../kit-platform';
 import { gradKits } from '../catalog';
 
@@ -74,4 +74,40 @@ it('fits both full platforms and their controls after resizing on fractional gri
 it('disconnects individual dispatch fibers without removing the mounted Router', () => {
 	expect([0, 1, 2, 3, 4].map((pin) => routePin(pin, 0))).toEqual([4, 2, 1, 3, 0]);
 	expect([0, 1, 2, 3, 4].map((pin) => routePin(pin, 1))).toEqual([2, 4, 0, 3, 1]);
+});
+
+it('moves typed modules between opposite pin orders and leaves the lead anchored', () => {
+	const mounted = gradKits.find((s) => s.card.sockets.some((p) => p.patch?.reversible))!;
+	const [deck] = platformsFor(mounted.card);
+	const [left, right] = deck.bays;
+	expect(left.patch).toBe(right.patch);
+	expect(deck.secondary).toBe(0);
+	const built = [1, 9, 9, 1, 1, 1];
+	const moved = swapTools(built, left, right)!;
+	expect(moved).toEqual([1, 9, 9, 2, 2, 1]);
+	expect([toolAt(left, moved[left.index]), toolAt(right, moved[right.index])]).toEqual(['router', 'filter']);
+	expect(leadMode(left, moved[left.patch])).toBe('peer');
+	expect(leadMode(right, moved[right.patch])).toBe('inbound');
+	expect(leadPin(right, 1, left)).toBe(2);
+	expect(leadPin(right, 2, left)).toBe(0);
+	expect(leadPin(left, 1, right)).toBe(0);
+	expect(leadPin(left, 2, right)).toBe(1);
+	expect(leadPin(right, 2)).toBeUndefined();
+	expect(leadPin(right, 2, right)).toBeUndefined();
+	expect(swapTools(moved, right, left)).toEqual(built);
+	expect(swapTools(mounted.card.start, left, right)).toEqual([0, 0, 0, 0, 2, 0]);
+	expect(swapTools([1, 9, 9, 1, 2, 1], left, right)).toBeUndefined();
+});
+
+it('leaves both the stamp rack and the second fiber jack inside the phone floor', () => {
+	for (const width of [312, 352, 382, 405, 580, 672])
+		for (const dpr of [1, 1.25, 1.5, 1.875, 2, 2.625, 3]) {
+			const { unit, b, positions } = geometry(width, 844, dpr, 4, false, true, false, undefined, 'stamps');
+			const [, hub, , db] = positions;
+			expect(unit * dpr).toBeCloseTo(Math.round(unit * dpr));
+			expect(Math.min(hub.x, b.w - hub.x)).toBeGreaterThanOrEqual(128);
+			expect((hub.y - 110) * unit).toBeGreaterThanOrEqual(84);
+			expect((b.h - db.y - 37) * unit).toBeGreaterThanOrEqual(38);
+			expect((b.w - db.x) * unit).toBeGreaterThanOrEqual(72);
+		}
 });

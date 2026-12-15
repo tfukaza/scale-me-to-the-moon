@@ -70,6 +70,12 @@ export interface Mark {
 	routeStamp?: number;
 	/** Local work within one app reservation before dispatch to a key owner. */
 	routeVia?: 'filter' | 'filter-router';
+	/** Source of a late single-owner delivery. The receipt itself still arrives at the dock. */
+	routeFault?: {
+		pad: number;
+		kind: 'reversed' | 'missing' | 'duplicate' | 'unwired' | 'owner';
+		output?: number;
+	};
 	urgent?: boolean;
 	at: number; // ms in the shared engine, sorted by time
 	pad: number;

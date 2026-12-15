@@ -7,12 +7,13 @@ import {
 } from '../../game/resources/packet-line';
 import { fit, wired, type Port } from './fitting';
 import { modulePins } from './modules';
-import type { Line, OrderCard, Pad, Check, Receipt } from './types';
+import type { Line, Mark, OrderCard, Pad, Check, Receipt } from './types';
 
+export type StampTool = 'empty' | 'filter' | 'router';
 export interface PathSettings extends Route {
-	stampFilter?: boolean;
-	ownerRouter?: boolean;
-	ownerLead?: boolean;
+	leftTool?: StampTool;
+	rightTool?: StampTool;
+	ownerLead?: 'open' | 'right' | 'left';
 }
 type Part = Port<PathSettings>;
 type Limit = { metric: keyof typeof measures; target: number; max?: boolean };
@@ -45,6 +46,35 @@ const measures = {
 	rent: 'Remote stores',
 	worst: 'Worst wave on time',
 };
+
+/** A Filter can tag a tray even when its output goes nowhere. Only an
+ * intact path from the Filter's output to the Router can select an owner. */
+function stampCircuit(
+	{ leftTool: left, rightTool: right, ownerLead, shards }: PathSettings,
+	sockets: readonly Part[],
+): { via?: Mark['routeVia']; fault?: Mark['routeFault']; reason?: string } | undefined {
+	if (left === undefined || right === undefined) return;
+	const lead = sockets.find((s) => s.parts[0].ownerLead !== undefined);
+	if (!lead?.patch) throw new Error('Stamp bays require a local lead');
+	const via: Mark['routeVia'] = left === 'filter' || right === 'filter' ? 'filter' : undefined;
+	const fault = (kind: NonNullable<Mark['routeFault']>['kind'], reason: string, output?: number) => ({
+		via,
+		reason,
+		fault: { kind, pad: lead.pad, output },
+	});
+	if (left === 'empty' && right === 'empty') return fault('missing', 'No modules');
+	if (left === 'router' && right === 'router') return fault('duplicate', 'Two Routers');
+	if (!via) return fault('missing', 'No Filter');
+	if (left === 'filter' && right === 'filter') return fault('duplicate', 'Two Filters');
+	if (left === 'empty' || right === 'empty') return fault('missing', 'No Router');
+	if (!ownerLead || ownerLead === 'open') return fault('unwired', 'Filter disconnected');
+	const destination = ownerLead === 'right' ? right : left;
+	if (destination !== 'router')
+		return fault('reversed', 'Reverse lead', ownerLead === 'right' ? lead.patch.from : lead.patch.to);
+	if (shards === 1) return { ...fault('owner', 'B disconnected'), via: 'filter-router' };
+	return { via: 'filter-router' };
+}
+
 export function measurePath(
 	c: PathCard,
 	pins: readonly number[],
@@ -52,11 +82,8 @@ export function measurePath(
 	inspect?: (run: PacketLine) => ReadonlySet<Demand>,
 ) {
 	const p = fit<PathSettings>({ ...stockRoute, ...c.fixed }, c.sockets, modulePins(c.sockets, pins));
-	// A fitted matcher classifies stamps. Its masks only affect ownership
-	// if the signal reaches a Router. The stock path always goes to A.
-	const modular = p.stampFilter !== undefined;
-	const linked = p.stampFilter && p.ownerRouter && p.ownerLead;
-	if (modular && !linked) p.writeToB = p.readToB = 0;
+	const circuit = stampCircuit(p, c.sockets);
+	if (circuit && circuit.via !== 'filter-router') p.writeToB = p.readToB = 0;
 	const hosts = c.load.hostPads;
 	if (hosts) {
 		p.hostSlots = hosts.map((pad) => {
@@ -68,24 +95,16 @@ export function measurePath(
 	const { stats: s, received, marks } = trial;
 	const judge = (line: PacketLine) => {
 		const complete = inspect?.(line);
-		if (modular) {
-			if (p.stampFilter)
-				for (const m of line.marks) {
-					if (m.routeTo !== undefined) m.routeVia = linked ? 'filter-router' : 'filter';
-				}
-			const fault = !p.stampFilter
-				? 'No Filter'
-				: !p.ownerRouter
-					? 'No Router'
-					: !p.ownerLead
-						? 'Filter disconnected'
-						: p.shards === 1
-							? 'B disconnected'
-							: undefined;
-			if (fault)
-				for (const { mark, at, demand } of line.received) {
-					if (mark.slip?.late) mark.text = fault + ' · A only · ' + (at - demand.at) + ' ms · late';
-				}
+		if (circuit?.via) {
+			for (const m of line.marks) if (m.routeTo !== undefined) m.routeVia = circuit.via;
+		}
+		if (circuit?.fault) {
+			for (const { mark, at, demand } of line.received) {
+				if (!mark.slip?.late) continue;
+				mark.routeFault = circuit.fault;
+				mark.routeStamp = demand.parcel?.stamp;
+				mark.text = circuit.reason + ' · A only · ' + (at - demand.at) + ' ms · late';
+			}
 		}
 		return ({ at, demand: d, version }: (typeof received)[number]) =>
 			at - d.at <= c.limit &&

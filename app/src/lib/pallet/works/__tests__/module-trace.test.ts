@@ -39,6 +39,8 @@ describe('Node.js pallet paths', () => {
 		expect(at(play, 6.5).sockets[3].signal).toBe(1);
 		expect(at(play, 7).sockets[4].destinations).toEqual([2]);
 		expect(working(at(play, 9))).toEqual([]);
+		expect(at(play, 8.9).sockets[3].signal).toBe(5);
+		expect(at(play, 9).sockets[3].signal).toBe(0);
 		expect(at(play, 9).sockets[4]).toMatchObject({ signal: 1, destinations: [2] });
 		expect(at(play, 13).sockets[4].destinations).toEqual([]);
 		expect(at(play, 23).sockets[4].destinations).toEqual([3]);
@@ -52,6 +54,59 @@ describe('Node.js pallet paths', () => {
 		expect(at(disconnected, 23).sockets[4].destinations).toEqual([]);
 		const oneDisk = new Playback(shift, [0, 10, 10, 1, 1, 1]);
 		expect(at(oneDisk, 23).sockets[4].destinations).toEqual([2]);
+	});
+
+	it('moves each live stamp, pulse and destination with the fitted tools when the lead is reversed', () => {
+		const shift = kitShifts.find((s) => s.key === 'kits/sharding/1')!;
+		const forward = new Playback(shift, [1, 10, 10, 1, 1, 1]);
+		const old = new Playback(shift, [1, 10, 10]);
+		const reverse = new Playback(shift, [1, 10, 10, 2, 2, 2]);
+		for (const time of [0, 4, 6.5, 7, 9, 13, 20, 23, 223, 247, 224, 7]) {
+			const expected = at(forward, time);
+			expect(at(old, time)).toEqual(expected);
+			const actual = at(reverse, time);
+			expect(actual.sockets[4]).toEqual(expected.sockets[3]);
+			expect(actual.sockets[3]).toEqual(expected.sockets[4]);
+			expect(actual.hosts).toEqual(expected.hosts);
+		}
+		const wrong = new Playback(shift, [1, 10, 10, 2, 2, 1]);
+		expect(working(at(wrong, 23))).toEqual([4]);
+		expect(at(wrong, 25).sockets[4].blocked).toBe(true);
+		expect(at(wrong, 25).sockets[3].destinations).toEqual([]);
+		const empty = new Playback(shift, [1, 10, 10, 0, 0, 1]);
+		expect(working(at(empty, 223))).toEqual([]);
+	});
+
+	it('identifies the actual wrong-way jack on late receipt review, never the launch dock', () => {
+		const shift = kitShifts.find((s) => s.key === 'kits/sharding/1')!;
+		for (const [tool, lead, output] of [
+			[1, 2, 4],
+			[2, 1, 3],
+		]) {
+			const play = new Playback(shift, [1, 10, 10, tool, tool, lead]);
+			const fault = play.receipt.marks[play.problem];
+			expect(fault.routeFault).toEqual({ kind: 'reversed', pad: 1, output });
+			const blocked = () => play.modules!.sockets.flatMap((s, i) => (s.blocked ? [i] : []));
+			play.seek(play.receipt.duration);
+			expect(blocked()).toEqual([output]);
+			const filter = output === 3 ? 4 : 3;
+			expect(play.modules!.sockets[filter].stamp).toEqual({ loaded: true, part: 2 });
+			expect(working(play.modules!)).toEqual([]);
+			play.seek(fault.at, play.problem);
+			expect(play.modules!.sockets[filter].stamp).toEqual({ loaded: true, part: 2 });
+			// The simultaneous live call is a different kit.
+			expect(play.moduleTrace!.at(fault.at).sockets[filter].stamp).toEqual({ loaded: true, part: 3 });
+			expect(blocked()).toEqual([output]);
+			const first = play.boxes[0];
+			expect(play.receipt.marks[first].routeFault).toBeUndefined();
+			play.seek(play.receipt.marks[first].at, first);
+			expect(blocked()).not.toContain(output);
+			play.seek(0);
+			expect(blocked()).toEqual([]);
+		}
+		const missing = new Playback(shift, [1, 10, 10, 2, 0, 2]);
+		expect(missing.receipt.marks[missing.problem].routeFault).toMatchObject({ kind: 'missing', pad: 1 });
+		expect(missing.receipt.marks[missing.problem].routeFault?.output).toBeUndefined();
 	});
 
 	it('keeps the idle fiber to a bare platform until its Router is unplugged', () => {
