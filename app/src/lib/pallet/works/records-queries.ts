@@ -1,4 +1,11 @@
-import { inspectOrder, piece, requestSlip, type Piece } from '../../game/resources/order';
+import {
+	inspectOrder,
+	inspectPage,
+	piece,
+	requestSlip,
+	type Piece,
+	type RequestSlip,
+} from '../../game/resources/order';
 import { packPage } from '../../game/resources/packing-slip';
 import { RowStore, type Order } from '../../game/resources/rows';
 import { lookup } from '../../game/resources/lookup';
@@ -10,10 +17,20 @@ export interface RangeData {
 	accounts: number;
 	days: number;
 	take: number;
+	/** A daily receipt is identified by its crew and flight day. */
+	kit?: { crew: number; part: number };
 }
 export interface WalkData {
 	crowd: number;
-	expected: string;
+	expected?: string;
+	kit?: {
+		query: 'direct' | 'shared';
+		source: string;
+		left: string;
+		right: string;
+		link: string;
+		wanted: readonly string[];
+	};
 	mutual: number;
 	late?: boolean;
 }
@@ -35,15 +52,21 @@ export interface Queries {
 	repeat: number;
 	gap: number;
 	interrupt?: number;
+	bundle?: { order: number; stock: number };
 	documents?: number;
 }
 type Result = {
+	issue?: (at: number) => RequestSlip;
+	rollback?: boolean;
 	selection?: { address: string; stamps: readonly Piece[] };
 	packageId?: number;
 	input?: Mark['input'];
 	page?: { wanted: number[]; got: number[]; monthStart: number };
 	text: string;
-} & ({ correct: boolean; kit?: undefined } | { correct?: undefined; kit: { wanted: Piece[]; actual: Piece[] } });
+} & (
+	| { correct: boolean; kit?: undefined }
+	| { correct?: undefined; kit: { wanted: Piece[]; actual: Piece[]; ordered?: boolean } }
+);
 type Read = { work: number; pad?: number } & (Result | { inspect(): Result });
 
 type Activity = { id: number; account: number; bucket: number; time: number };
@@ -53,6 +76,7 @@ const pickupCost = ' (+' + rowMs + ' ms)';
 
 /** Execute a range query with the same account number regardless of physical layout. */
 function latest(t: Trial, w: Wiring, data: RangeData): Read {
+	const crew = data.kit?.crew ?? 0;
 	const group = w.key === 'month' ? 'bucket' : w.key === 'group' ? 'account' : 'id';
 	const rows = new RowStore<Activity>({
 		id: 'id',
@@ -78,7 +102,7 @@ function latest(t: Trial, w: Wiring, data: RangeData): Read {
 		const partitioned = group === 'bucket';
 		const plan = rows.read({
 			field: partitioned ? 'bucket' : 'account',
-			value: partitioned ? month * data.accounts : 0,
+			value: partitioned ? month * data.accounts + crew : crew,
 			order: newest,
 			limit: data.take - result.length,
 		});
@@ -88,9 +112,52 @@ function latest(t: Trial, w: Wiring, data: RangeData): Read {
 		result.push(...plan.found);
 		if (!partitioned || !w.extend) break;
 	}
+	const pad = w.archive === 'separate' ? 3 : 2;
+	if (data.kit) {
+		const part = data.kit.part;
+		const monthStart = w.key === 'month' ? Math.floor((data.days - 1) / 30) * 30 : 0;
+		const stamp = (owner: number, day: number) => owner + '/' + day;
+		const wanted = Array.from({ length: data.take }, (_, i) => piece(part, stamp(crew, data.days - i)));
+		const actual = result.map((r) =>
+			piece(part, stamp(r.account, r.time + 1), 1, r.time < monthStart ? 'secondary' : 'primary'),
+		);
+		const current = actual.filter((p) => p.via === 'primary');
+		return {
+			work,
+			pad,
+			issue: (at) => requestSlip(at, 'Read', 'Receipt', 'Crew ' + crew + ' · newest ' + data.take),
+			kit: { wanted, actual, ordered: true },
+			input: {
+				label: monthStart ? 'This month' : 'First page',
+				text:
+					'Crew ' +
+					crew +
+					' · ' +
+					current.length +
+					' pulled from ' +
+					(monthStart ? 'this month' : 'the first lookup'),
+				order: inspectOrder(current, current).order,
+			},
+			text:
+				'Crew ' +
+				crew +
+				' · ' +
+				visits +
+				(visits === 1 ? ' lookup · ' : ' lookups · ') +
+				examined +
+				' rows checked · ' +
+				actual.length +
+				'/' +
+				data.take +
+				' receipts' +
+				(monthStart ? ' · ' + (actual.length - current.length) + ' from last month' : '') +
+				' · largest group ' +
+				(t.metrics.get('size') ?? 0),
+		};
+	}
 	return {
 		work,
-		pad: w.archive === 'separate' ? 3 : 2,
+		pad,
 		page: {
 			wanted: Array.from({ length: data.take }, (_, i) => data.days - i),
 			got: result.map((r) => r.time + 1),
@@ -98,20 +165,52 @@ function latest(t: Trial, w: Wiring, data: RangeData): Read {
 		},
 		correct:
 			result.length === data.take && result.every((r, i) => r.account === 0 && r.time === data.days - i - 1),
-		text: 'Account 0 · ' + visits + ' lookups · ' + examined + ' rows checked · ' + result.length + ' returned',
+		text:
+			'Account 0 · ' + visits + ' lookups · ' + examined + ' rows checked · ' + result.length + ' returned',
 	};
 }
 
 function walk(w: Wiring, data: WalkData): Read {
 	const network = new Relationships();
-	network.connect('Jo', 'Bo');
-	network.connect('Jo', 'Cy');
-	if (!data.late) network.connect('Bo', 'Rae');
-	network.connect('Cy', 'Rae');
-	for (let i = 0; i < data.crowd; i++) network.connect('Bo', 'Guest ' + i);
-	if (data.late) network.connect('Bo', 'Rae');
+	const { source, left, right, link } = data.kit ?? { source: 'Jo', left: 'Bo', right: 'Cy', link: 'Rae' };
+	network.connect(source, left);
+	network.connect(source, right);
+	if (!data.late) network.connect(left, link);
+	network.connect(right, link);
+	for (let i = 0; i < data.crowd; i++) network.connect(left, 'Guest ' + i);
+	if (data.late) network.connect(left, link);
 	for (let i = 0; i < 96; i++) network.connect('A' + i, 'B' + i);
-	const { result, mutual, work } = network.query('Jo', w.hops, w.walk, w.cap);
+	const { result, mutual, work } = network.query(source, w.hops, w.walk, w.cap);
+	if (data.kit) {
+		// One destination per capsule. Each distinct common neighbor earns one fin.
+		const pack = (ids: readonly string[], paths: number) => [
+			...ids.map((id) => piece(3, id)),
+			...Array.from({ length: paths }, () => piece(1, ids[0])),
+		];
+		const ids = w.hops === 1 ? result : result.slice(0, 1);
+		const query = data.kit.query;
+		return {
+			issue: (at) =>
+				requestSlip(
+					at,
+					'Read',
+					'Blueprint',
+					source + (query === 'shared' ? ' · best shared fit' : ' · direct fits'),
+				),
+			kit: { wanted: pack(data.kit.wanted, data.mutual), actual: pack(ids, mutual) },
+			work: work * 2,
+			pad: w.graph === 'separate' ? 4 : 2,
+			text:
+				source +
+				' → ' +
+				(ids.join(' + ') || 'no fit') +
+				' · ' +
+				mutual +
+				' shared links · ' +
+				work +
+				' steps',
+		};
+	}
 	const found = w.hops === 1 ? result.join(' + ') : result[0];
 	return {
 		correct: found === data.expected && mutual === data.mutual,
@@ -126,7 +225,8 @@ function both(t: Trial, w: Wiring, data: NonNullable<Queries['search']>): Read {
 	const rows = Array.from({ length: total }, (_, i) => [i % width, Math.floor(i / width) % width]);
 	const probe = w.probe ?? (w.joined || w.intersect ? 'both' : 'first');
 	const first = probe === 'second' ? 1 : 0;
-	const method = probe === 'none' ? 'scan' : probe !== 'both' ? 'filter' : w.joined ? 'composite' : 'intersect';
+	const method =
+		probe === 'none' ? 'scan' : probe !== 'both' ? 'filter' : w.joined ? 'composite' : 'intersect';
 	const plan = lookup(
 		rows,
 		kit ? [...kit.keys] : [0, 0],
@@ -332,7 +432,7 @@ function pages(t: Trial, w: Wiring, data: FieldData) {
 					: fields
 						? fields.split(',').length
 						: 0;
-		const fetches = 1 + Number(linked.has(id)) + Number(kit ? w.pickup : !item.label);
+		const fetches = 1 + Number(linked.has(id)) + Number(kit ? !!w.pickup : !item.label);
 		return {
 			work: rowMs * fetches + 4 * slots,
 			// Item shape fixes the service cost. Its name can change while the request waits.
@@ -375,7 +475,8 @@ function pages(t: Trial, w: Wiring, data: FieldData) {
 				}
 				const label = row.label || owners.get(row.owner);
 				return {
-					correct: fields === data.fields[id % data.fields.length].join(',') && label === (data.rename ? 2 : 1),
+					correct:
+						fields === data.fields[id % data.fields.length].join(',') && label === (data.rename ? 2 : 1),
 					text: 'Item ' + id + ' · ' + fetches + ' rows · ' + (fields || 'no specs') + ' · name v' + label,
 				};
 			},
@@ -412,6 +513,28 @@ export function readRequests(t: Trial, w: Wiring, q: Queries) {
 						return items!(key, true);
 					case 'checkout': {
 						const fault = orders++ === q.interrupt;
+						if (q.bundle) {
+							const order = piece(q.bundle.order, key);
+							const stock = piece(q.bundle.stock, key);
+							const reserved = piece(q.bundle.stock, key, 2);
+							const batch = writeBatch([order, reserved], w.atomic, fault ? 1 : 2);
+							const actual = [...batch.committed];
+							if (actual.length < 2) actual.push(stock);
+							if (batch.committed.length === 1) t.count('partial');
+							return {
+								work: 16 * batch.steps,
+								rollback: fault,
+								issue: (time) => requestSlip(time, 'Create', 'Package', 'Order ' + key, [order, reserved]),
+								kit: { wanted: fault ? [stock] : [order, reserved], actual },
+								text:
+									'Order ' +
+									key +
+									(fault
+										? ' · interrupted · ' +
+											(batch.committed.length ? 'order saved without stock' : 'rolled back · original stock')
+										: ' · saved with stock v2'),
+							};
+						}
 						const batch = writeBatch(['order', 'stock'], w.atomic, fault ? 1 : 2);
 						if (batch.committed.length === 1) t.count('partial');
 						return {
@@ -431,7 +554,14 @@ export function readRequests(t: Trial, w: Wiring, q: Queries) {
 			const start = t.lanes.reserve(pad, at + 4, plan.work);
 			const reply = start + plan.work + 4;
 			const delay = reply - at;
-			t.mark(at, controller, 'work', key, 'Request ' + (i + 1) + ' · ' + action, controller === 0 ? undefined : 0);
+			t.mark(
+				at,
+				controller,
+				'work',
+				key,
+				'Request ' + (i + 1) + ' · ' + action,
+				controller === 0 ? undefined : 0,
+			);
 			if (start > at + 4)
 				t.mark(at + 4, pad, 'wait', key, 'Queued for ' + (start - at - 4) + ' ms', controller, start);
 			t.at(
@@ -447,7 +577,14 @@ export function readRequests(t: Trial, w: Wiring, q: Queries) {
 						controller,
 						start + plan.work,
 					);
-					const inspected = result.kit && inspectOrder(result.kit.wanted, result.kit.actual, delay, 200);
+					const inspected =
+						result.kit &&
+						(result.kit.ordered ? inspectPage : inspectOrder)(
+							result.kit.wanted,
+							result.kit.actual,
+							delay,
+							200,
+						);
 					const correct = inspected?.slip.complete ?? result.correct ?? false;
 					const detail = correct
 						? 'Correct'
@@ -466,7 +603,8 @@ export function readRequests(t: Trial, w: Wiring, q: Queries) {
 					);
 					if (inspected) {
 						Object.assign(delivery, inspected);
-						if (result.selection)
+						if (result.issue) delivery.request = result.issue(at);
+						else if (result.selection)
 							delivery.request = requestSlip(
 								at,
 								'Read',
@@ -476,10 +614,14 @@ export function readRequests(t: Trial, w: Wiring, q: Queries) {
 							);
 						else if (result.packageId !== undefined)
 							delivery.request = requestSlip(at, 'Read', 'Package', String(result.packageId));
+						if (result.rollback) delivery.stage = 'Ledger';
+						if (result.kit?.ordered && action === 'history') t.sample('size', delivery);
 						delivery.input = result.input;
 						delivery.text =
 							result.text +
-							(result.selection && start > at + 4 ? ' · waited ' + (start - at - 4) + ' ms' : '') +
+							((result.issue || result.selection) && start > at + 4
+								? ' · waited ' + (start - at - 4) + ' ms'
+								: '') +
 							' · ' +
 							delay +
 							' ms';

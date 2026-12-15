@@ -54,6 +54,8 @@ Fourteen Tutorials introduce the foundations. Five Campaigns ask players to comb
 
 ## Junior
 
+[Junior rocket kit study](junior-kits.md) maps the 25 visible chapters to the experimental practice boards with measured alternatives for all 52 goals.
+
 Junior and Senior Campaigns start with the traffic source and any infrastructure that is part of the problem. Existing records belong to the workload. Growing pains keeps the running cluster because the player must move live data. A guided example runs on a separate board and cannot earn credit. A passing design carries into the next goal. Judge the service by its customer promises, with no minimum machine count.
 
 | Scenario | New decision | What the player should remember |

@@ -2,7 +2,10 @@ import { RowStore } from './rows';
 
 /** A revision number identifies a single input record across the whole finite workload. */
 export type Keying = 'revision' | 'slot';
+export type PackageIndex = 'scan' | 'owner';
 export interface PackagePlan {
+	/** Optional access path on the saved boxes. It never determines which records survive. */
+	readonly index?: PackageIndex;
 	readonly key: Keying;
 	/** Selected source slots. A service can alternatively select by destination count. */
 	readonly distribute: readonly number[];
@@ -13,8 +16,16 @@ const descending = [{ field: 'revision', descending: true }] as const;
 
 /** A bucket can keep every publication or just the current record in each named slot. */
 export class PackageStore {
-	private readonly rows = new RowStore<Entry>({ id: 'key', group: 'owner', order: [...descending], buckets: 1 });
-	constructor(readonly by: Keying) {}
+	private readonly rows: RowStore<Entry>;
+	constructor(
+		readonly by: Keying,
+		readonly index: PackageIndex = 'owner',
+	) {
+		this.rows = RowStore.keyed<Entry>(
+			'key',
+			index === 'owner' ? { group: 'owner', order: descending, buckets: 1 } : undefined,
+		);
+	}
 	put(owner: number, slot: number, revision: number) {
 		const key = owner + '/' + (this.by === 'slot' ? slot : revision);
 		const prior = this.rows.primary.get(key);
@@ -22,10 +33,12 @@ export class PackageStore {
 		this.rows.seed({ key, owner, slot, revision });
 		return true;
 	}
+	select(owner: number, limit: number) {
+		const { found, rows } = this.rows.read({ field: 'owner', value: owner, order: descending, limit });
+		return { ids: found.map((row) => row.revision), examined: rows };
+	}
 	clone(owner: number, limit: number) {
-		return this.rows
-			.read({ field: 'owner', value: owner, order: [...descending], limit })
-			.found.map((row) => row.revision);
+		return this.select(owner, limit).ids;
 	}
 }
 /** A merge consumes each identity just once. Pick the newest revision before applying a limit. */

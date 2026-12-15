@@ -127,6 +127,7 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 						pad,
 						retry ? due : undefined,
 					);
+					if (job.queued && w.box) effects.receipt(w, job.queued);
 					if (retry) schedule(due, pump);
 					else if (result === 'dead' && !w.credit?.valid) tape.count('quarantine');
 					else tape.count('lost');
@@ -206,6 +207,24 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 	// Include a completion exactly on the last allowed millisecond.
 	engine.advanceTo(batch.duration + 1);
 	for (const job of held.values()) effects.pending(job.work);
+	for (const queue of [general, quick]) {
+		for (const { work, eligible } of queue.jobs) {
+			if (!work.box || !work.credit) continue;
+			const why = eligible > batch.duration ? 'next attempt at ' + eligible + ' ms' : 'still in progress';
+			const open = tape.record(
+				batch.duration,
+				1,
+				'drop',
+				work.key,
+				'#' + work.key + ' · unresolved at close · ' + why,
+			);
+			if (open) {
+				effects.receipt(work, open);
+				open.stage = 'Held';
+				if (open.slip) open.slip = { ...open.slip, late: true };
+			}
+		}
+	}
 	for (const slot of workers.slots) {
 		const work = slot.job?.work;
 		if (work?.box && work.operation === 'produce' && slot.due > batch.duration) {
@@ -213,6 +232,22 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 		}
 	}
 	const priority = batch.work.filter((w) => workClass(w) === batch.priority).length;
+	if (batch.msPerPiece && batch.priority && batch.publish === undefined && plan.discipline === 'fifo') {
+		const previews = tape.marks.filter((m) => m.slip && String(m.order?.actual[0]?.part) === batch.priority);
+		const loans = previews.filter((m) => plan.reserved && m.pad === 2);
+		const box = loans[0] ?? previews[0];
+		if (box)
+			tape.review = {
+				box,
+				note:
+					(plan.reserved ? loans.length + ' previews on idle final slots' : 'One shared queue') +
+					' · ' +
+					capacity +
+					' slots · $' +
+					tape.values.lease +
+					'/hr',
+			};
+	}
 	if (plan.discipline === 'weighted' && batch.msPerPiece) {
 		const box = tape.marks.findLast(
 			(m) => m.slip?.complete && !m.slip.late && String(m.order?.actual[0]?.part) === batch.priority,

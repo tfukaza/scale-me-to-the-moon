@@ -1,9 +1,19 @@
 import { servicePlan } from '../../campaign/calendar-service';
 import { seasonById, servicesByChapter } from '../../campaign/seasons';
 import type { ServiceDemand } from '../../game/resources/service-line';
-import { day, hour, initialPolicy, portfolio, type Policy, type Season } from '../../game/resources/portfolio';
+import {
+	day,
+	demandAt,
+	hour,
+	initialPolicy,
+	portfolio,
+	type Policy,
+	type Season,
+} from '../../game/resources/portfolio';
 import { deck, fit, mount, positions } from './fitting';
 import { Slip, type Fixture } from './fleet-model';
+import { inspectOrder, piece, requestSlip } from '../../game/resources/order';
+import { pack } from './fleet-orders';
 
 type Controls = Policy & { workers: number };
 type Reading = 'service' | 'delivered' | 'cost' | 'longest';
@@ -11,6 +21,8 @@ export interface CalendarCard extends Fixture<Controls, Reading> {
 	kind: 'calendar';
 	season: Season;
 	demand?: ServiceDemand;
+	/** Item stamped on one full lot of work. The installed line sets throughput. */
+	lot?: number;
 }
 
 const pin = mount<Controls>();
@@ -191,6 +203,120 @@ export const calendarCards: CalendarCard[] = [
 
 const amount = (n: number) => Number(n.toFixed(2));
 
+interface Cohort {
+	start: number;
+	demand: number;
+	pods: number;
+	accepted: number;
+	published: number;
+	end: number;
+}
+
+/** The service measures divisible work. Show one part per whole lot, keep
+ * fractional credit in the ledger and never credit work to a later order. */
+class LotLedger {
+	private readonly daily: Cohort[] = [];
+	private readonly pending = new Map<number, Cohort>();
+	private cumulative = 0;
+	private biggestGap?: Cohort;
+	private gap = 0;
+	private current!: Cohort;
+	constructor(
+		private readonly slip: Slip,
+		private readonly part: number,
+		private readonly deadline?: number,
+	) {}
+
+	open(start: number, demand: number) {
+		this.current = { start, demand, accepted: 0, published: 0, pods: 0, end: start + hour };
+		this.pending.set(start / hour, this.current);
+	}
+	readonly publish = (arrival: number, hourNo: number, lots: number) => {
+		const row = this.pending.get(arrival)!;
+		row.published += lots;
+		row.end = (hourNo + 1) * hour;
+	};
+
+	close(accepted: number, pods: number) {
+		const order = this.current;
+		order.pods = pods;
+		order.accepted = accepted - this.cumulative;
+		this.cumulative = accepted;
+		if (this.deadline === undefined) order.published = order.accepted;
+		const now = order.start + hour;
+		for (const [id, row] of this.pending) {
+			const due = row.start + ((this.deadline ?? 0) + 1) * hour;
+			if (now < due && now < this.slip.duration) break;
+			this.pending.delete(id);
+			if (row.published + 1e-8 < row.demand) row.end = now;
+			if (now >= due && row.accepted - row.published > this.gap + 1e-8) {
+				this.gap = row.accepted - row.published;
+				this.biggestGap = row;
+			}
+			const d = Math.floor(row.start / day);
+			const other = this.daily[d];
+			// A single sample per day. Maximize the shortfall using the unrounded observation.
+			if (!other || row.demand - row.published > other.demand - other.published + 1e-8) this.daily[d] = row;
+		}
+	}
+
+	report(cost: number, unused: number, idle: number) {
+		if (this.biggestGap && !this.daily.includes(this.biggestGap)) this.daily.push(this.biggestGap);
+		let peak = -Infinity;
+		for (const row of this.daily) {
+			const id = row.start / hour;
+			const label = 'Day ' + (Math.floor(id / 24) + 1) + ' · hour ' + ((id % 24) + 1);
+			const wanted = Array.from({ length: row.demand }, (_, i) => piece(this.part, i + 1));
+			const actual = wanted.slice(0, Math.floor(row.published + 1e-8));
+			const ok = actual.length === wanted.length;
+			const shipment = this.deadline !== undefined;
+			const text =
+				label +
+				' · ' +
+				row.pods +
+				' Pods · ' +
+				amount(row.accepted) +
+				'/' +
+				row.demand +
+				(shipment ? ' accepted · ' + amount(row.published) + ' published.' : ' lots finished.');
+			const mark = this.slip.mark(row.end, shipment ? 4 : 1, ok ? 'reply' : 'drop', id, text, shipment ? 1 : 2);
+			pack(
+				mark,
+				requestSlip(row.start, 'Create', 'Package', label, wanted),
+				wanted,
+				actual,
+				ok ? 'Result' : 'Held',
+			);
+			if (shipment)
+				mark.input = {
+					label: 'Intake',
+					text: amount(row.accepted) + ' lots accepted by Node.js. Each part represents a full lot.',
+					order: inspectOrder(wanted, wanted.slice(0, Math.floor(row.accepted + 1e-8))).order,
+				};
+			if (row.accepted + 1e-8 < row.demand && !this.slip.focus.has('service')) {
+				this.slip.focus.set('service', mark);
+				this.slip.focus.set('longest', mark);
+			}
+			if (row === this.biggestGap || (!ok && !this.slip.focus.has('delivered')))
+				this.slip.focus.set('delivered', mark);
+			if (row.demand > peak) {
+				peak = row.demand;
+				this.slip.review = {
+					box: mark,
+					note:
+						amount(cost) +
+						' cr total · ' +
+						amount(unused) +
+						' unused coverage · ' +
+						amount(idle) +
+						' idle at list price · one part per full lot',
+				};
+				this.slip.focus.set('cost', mark);
+			}
+		}
+	}
+}
+
 export function calendarRun(card: CalendarCard, pins: readonly number[], seed: number) {
 	const { season, demand } = card;
 	const { workers, ...policy } = fit<Controls>(
@@ -210,6 +336,9 @@ export function calendarRun(card: CalendarCard, pins: readonly number[], seed: n
 	// All Junior schedules have one forecast. The portfolio is the only source of
 	// elapsed hours, bills, host starts, demand, published work and readiness.
 	const waves = new Map(fleet.forecast.waves);
+	const lots = card.lot === undefined ? undefined : new LotLedger(s, card.lot, demand?.deadline);
+	if (lots && fleet.flow) fleet.flow.onPublish = lots.publish;
+	let previousPods = -1;
 	if (policy.covered)
 		s.mark(
 			0,
@@ -228,10 +357,33 @@ export function calendarRun(card: CalendarCard, pins: readonly number[], seed: n
 			d = start / day + 1;
 		const load = waves.get(d);
 		if (load !== undefined) {
-			s.mark(start, 0, 'read', d, 'Day ' + d + ' · demand now needs ' + load + ' hosts.');
-			s.mark(start, 1, 'read', d, 'Intake needs ' + load + ' host equivalents.', 0);
+			s.mark(
+				start,
+				0,
+				'read',
+				d,
+				'Day ' + d + (lots ? ' · order ' + load + ' lots per hour.' : ' · demand now needs ' + load + ' hosts.'),
+			);
+			s.mark(
+				start,
+				1,
+				'read',
+				d,
+				lots && plan
+					? 'At a balanced split each host handles ' + plan.line.throughput + ' lots per hour.'
+					: 'Intake needs ' + load + ' host equivalents.',
+				0,
+			);
 		}
+		lots?.open(start, demandAt(fleet.forecast, Math.floor(start / day) + 1));
 		run.step();
+		if (lots) {
+			lots.close(fleet.accepted, fleet.running);
+			if (fleet.running !== previousPods) {
+				s.mark(start, 1, 'work', fleet.running, fleet.running + ' Pods serving this hour.', 2);
+				previousPods = fleet.running;
+			}
+		}
 		const at = run.time,
 			report = fleet.report();
 		if (report.starts > starts) {
@@ -304,7 +456,7 @@ export function calendarRun(card: CalendarCard, pins: readonly number[], seed: n
 				r.day,
 				date +
 					amount(flow.published - delivered) +
-					' host-hours published. ' +
+					(lots ? ' lots published. ' : ' host-hours published. ') +
 					amount(flow.pending) +
 					' still queued.',
 				1,
@@ -329,5 +481,6 @@ export function calendarRun(card: CalendarCard, pins: readonly number[], seed: n
 			0,
 			'Plus ' + amount(r.remaining) + ' cr due after the season on the signed contract.',
 		);
+	lots?.report(r.cost, r.unused, r.idle);
 	return s.receipt(card.targets, { ...trial.metrics(), delivered: fleet.flow?.report().delivered ?? 0 });
 }

@@ -144,6 +144,14 @@ export class RowIndex<R extends Row> {
  * afterwards when the store acknowledges first and indexes later.
  */
 export class RowStore<R extends Row> {
+	/** A stamp can open a second, ordered path to the same records. Both
+	 * paths always use the same row identity, including on a re-stamp. */
+	static keyed<R extends Row>(id: Field<R>, lookup?: Omit<IndexDef<R>, 'id'>, partitionCount?: number) {
+		return new RowStore<R>(
+			{ id, group: id, order: [], buckets: 1, partitionCount },
+			lookup && { ...lookup, id, partitionCount: lookup.partitionCount ?? partitionCount },
+		);
+	}
 	readonly primary: RowIndex<R>;
 	readonly secondary?: RowIndex<R>;
 	constructor(primary: IndexDef<R>, secondary?: IndexDef<R>) {
@@ -163,18 +171,31 @@ export class RowStore<R extends Row> {
 		return index.read(query);
 	}
 	write(row: R, asyncIndex: boolean, enqueue: (p: number, units: number, finish: () => void) => void,
-		ack: (nodes: number[]) => void, pending: (delta: number) => void) {
+		ack: (nodes: number[]) => void, pending: (delta: number) => void,
+		condition?: { operation: 'Create' | 'Update'; reject: () => void }) {
 		const nodes = [this.primary.partition(row)];
-		const commit = () => { this.primary.add(row); ack(nodes); };
+		// A conflict is decided when the write would become visible. Two
+		// concurrent creates must not both succeed, even with different stamps.
+		const commit = (lookup?: RowIndex<R>) => {
+			const conflict = condition && this.primary.get(row[this.primary.def.id]);
+			if (condition && (condition.operation === 'Create' ? !!conflict : !conflict)) {
+				condition.reject();
+				return false;
+			}
+			this.primary.add(row);
+			lookup?.add(row);
+			ack(nodes);
+			return true;
+		};
 		enqueue(nodes[0], 7, () => {
 			const lookup = this.secondary;
 			if (!lookup) { commit(); return; }
 			const target = lookup.partition(row);
 			if (!nodes.includes(target)) nodes.push(target);
-			if (asyncIndex) { commit(); pending(1); }
+			if (asyncIndex) { if (!commit()) return; pending(1); }
 			enqueue(target, 9, () => {
-				lookup.add(row);
-				if (asyncIndex) pending(-1); else commit();
+				if (asyncIndex) { lookup.add(row); pending(-1); }
+				else commit(lookup);
 			});
 		});
 	}

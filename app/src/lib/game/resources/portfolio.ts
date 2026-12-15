@@ -117,6 +117,13 @@ class Fleet {
 	readonly history: Reading[] = [];
 	private owned = 0;
 	private served = 0;
+	/** Cumulative intake in host-hours. Batch publication can lag behind this total. */
+	get accepted() {
+		return this.served;
+	}
+	get running() {
+		return this.pods;
+	}
 	private offered = 0;
 	private gap = 0;
 	private longest = 0;

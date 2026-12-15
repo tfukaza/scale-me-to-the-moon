@@ -66,7 +66,7 @@ function unpack(bits: number, key: number, revision: number, via: Supply = 'prim
 	for (let i = 0; i < 6; i++) if (bits & (1 << i)) parts.push(piece(i, key + 1, revision, via));
 	return parts;
 }
-interface KitCard extends PathCard {
+export interface KitCard extends PathCard {
 	showQuery?: boolean;
 }
 function shelfName(origin: number, load: KitCard['load'], split: boolean) {
@@ -79,7 +79,7 @@ function shelfName(origin: number, load: KitCard['load'], split: boolean) {
 function inspect(trial: PacketLine, card: KitCard) {
 	const complete = new Set<Demand>();
 	const saves = new Map<number, { name: string; host: string; order: Inspection }>();
-	const split = card.load.secondary !== undefined && card.load.lag === undefined;
+	const split = card.load.secondary !== undefined && !card.fixed.copy && card.load.lag === undefined;
 	const edge = card.load.edge !== undefined;
 	function request(d: Demand) {
 		const tag = split && d.parcel ? ' · ' + families[d.parcel.stamp] + ' stamp' : '';
@@ -91,7 +91,10 @@ function inspect(trial: PacketLine, card: KitCard) {
 	for (const [d, mark] of trial.blocked) {
 		mark.request = request(d);
 		const revision = d.put ?? d.expect ?? 1;
-		Object.assign(mark, inspectOrder(unpack(manifest(d.key, revision), d.key, revision), []));
+		if (trial.declined.has(d)) {
+			mark.stage = 'Refused';
+			Object.assign(mark, inspectOrder([], []));
+		} else Object.assign(mark, inspectOrder(unpack(manifest(d.key, revision), d.key, revision), []));
 	}
 	for (const { demand: d, at, via, origin, row, mark, echoed } of trial.received) {
 		mark.request = request(d);
@@ -117,7 +120,14 @@ function inspect(trial: PacketLine, card: KitCard) {
 				: !d.put && d.expect === undefined
 					? ' · either edition'
 					: '';
-		const host = card.load.double === undefined ? '' : mark.from === card.load.double ? 'Host B · ' : 'Host A · ';
+		const host =
+			card.load.hostPads && mark.from !== undefined
+				? 'Host ' + String.fromCharCode(65 + card.load.hostPads.indexOf(mark.from)) + ' · '
+				: card.load.double === undefined
+					? ''
+					: mark.from === card.load.double
+						? 'Host B · '
+						: 'Host A · ';
 		const address = edge ? ' · ' + trial.address(d) : '';
 		if (d.put && !echoed && row)
 			saves.set(d.key, { name: shelf + ' v' + row.version + address, host, order: result.order });
@@ -162,10 +172,42 @@ function inspect(trial: PacketLine, card: KitCard) {
 			' ms' +
 			(result.slip.late ? ' · late' : '') +
 			(query ? ' · ' + query.busy + ' busy at admission · ' + query.serviceMs + ' ms query' : '');
+		if (d.put && card.fixed.copy && origin === 2) {
+			const remote = trial.appliedAtReply.get(d);
+			const stock = remote ? unpack(remote.contents, remote.key, remote.version, 'secondary') : [];
+			mark.input = {
+				label: 'Replica at ACK',
+				text: remote ? 'Applied v' + remote.version + ' before the receipt' : 'This change was still missing',
+				order: inspectOrder(stock, stock).order,
+				empty: 'No remote copy of this update yet',
+			};
+			mark.text += remote ? ' · both sites' : ' · local only';
+		}
 		if (result.slip.complete) complete.add(d);
 		else mark.op = 'drop';
 	}
 	return complete;
+}
+
+export function packPath(base: KitCard): KitCard {
+	const requests = base.load.requests.map((d) => ({
+		...d,
+		parcel: {
+			stamp: templates[d.key % templates.length][0],
+			load: d.put ? manifest(d.key, d.put) : undefined,
+		},
+	}));
+	const initial = Array.from(new Set(requests.map((d) => d.key)), (key) => ({
+		key,
+		contents: manifest(key, 1),
+		stamp: templates[key % templates.length][0],
+	}));
+	return {
+		...base,
+		cargo: 'order',
+		load: { ...base.load, initial, requests },
+		pads: [{ kind: 'client', name: 'Launch dock' }, ...base.pads.slice(1)],
+	};
 }
 
 interface Brief extends Partial<Pick<KitCard, 'limit' | 'start' | 'check' | 'showQuery' | 'revisit'>> {
@@ -184,26 +226,12 @@ function chapter(
 	const original = path.cards.filter((c) => c.id === id);
 	const group = goals.map(({ requests: schedule, ...goal }, i): KitCard => {
 		const base = original[i];
-		const requests = (schedule ?? base.load.requests).map((d) => ({
-			...d,
-			parcel: {
-				stamp: templates[d.key % templates.length][0],
-				load: d.put ? manifest(d.key, d.put) : undefined,
-			},
-		}));
-		const initial = Array.from(new Set(requests.map((d) => d.key)), (key) => ({
-			key,
-			contents: manifest(key, 1),
-			stamp: templates[key % templates.length][0],
-		}));
-		return {
+		return packPath({
 			...base,
 			...goal,
 			...shape?.(base),
-			cargo: 'order',
-			load: { ...base.load, initial, requests },
-			pads: [{ kind: 'client', name: 'Launch dock' }, ...base.pads.slice(1)],
-		};
+			load: { ...base.load, requests: schedule ?? base.load.requests },
+		});
 	});
 	cards.push(...group);
 	return group;
@@ -298,7 +326,10 @@ const withReceipt = pin(
 );
 // Leave one service slot free on either shelf for the check. The last
 // visitor reaches the replica after the delayed copy has caught up.
-const samples: Demand[] = [{ at: 0, key: 0, put: 2 }, ...[5, 37, 69, 133, 165, 229].map((at) => ({ at, key: 0 }))];
+const samples: Demand[] = [
+	{ at: 0, key: 0, put: 2 },
+	...[5, 37, 69, 133, 165, 229].map((at) => ({ at, key: 0 })),
+];
 chapter(
 	'morning-edition',
 	[

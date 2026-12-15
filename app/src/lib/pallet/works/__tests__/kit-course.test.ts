@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { kitShifts, shifts, urlFor } from '../catalog';
+import { gradKits as kitShifts, shifts, urlFor } from '../catalog';
 import { Playback, passes } from '../playback';
 import { pathWins } from './kit-path-fixture';
 import { lineWins } from './kit-line-fixture';

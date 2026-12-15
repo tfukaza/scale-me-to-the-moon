@@ -22,6 +22,8 @@ export class ServiceFlow {
 	private submitted = 0;
 	private finished = 0;
 	private published = 0;
+	/** Portions of an hourly cohort may be published in different hours. */
+	onPublish?: (arrival: number, hour: number, amount: number) => void;
 	private oldest = 0;
 	private rejected = 0;
 	private expired = 0;
@@ -68,7 +70,10 @@ export class ServiceFlow {
 			const first = this.pending[0];
 			const done = Math.min(first.amount, budget);
 			this.finished += done;
-			if (this.line.publish) this.published += done;
+			if (this.line.publish) {
+				this.published += done;
+				this.onPublish?.(first.hour, hour, done);
+			}
 			first.amount -= done;
 			budget -= done;
 			this.depth -= done;

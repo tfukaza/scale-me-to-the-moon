@@ -61,7 +61,7 @@ const match = [
 		['Add pair', true],
 	),
 ];
-const range = [
+export const range = [
 	socket(
 		2,
 		'key',
@@ -88,7 +88,7 @@ const range = [
 		['Fill the page', true],
 	),
 ];
-const walk = [
+export const walk = [
 	socket(
 		2,
 		'walk',

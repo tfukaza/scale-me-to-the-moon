@@ -15,19 +15,31 @@ export const goalText = (check: Check) =>
 	check.name + (check.max ? ' ≤ ' : ' ≥ ') + amount(check.target) + (check.unit ? ' ' + check.unit : '');
 const day = 86400000;
 export const timestamp = (n: number) =>
-	n >= day ? 'Day ' + Math.floor(n / day) + ' + ' + Math.floor((n % day) / 3600000) + ' h' : amount(n) + ' ms';
+	n >= 3600000
+		? Math.floor(n / day) + ' d ' + Math.floor((n % day) / 3600000) + ' h elapsed'
+		: amount(n) + ' ms';
 const shape = (m: Mark) => Math.abs(Math.floor(m.key)) % 3;
 export function connections(receipt: Receipt, shift: Shift, pins: readonly number[]) {
 	const pairs = new Map<number, [number, number]>();
 	for (const { from, pad } of receipt.marks) {
-		if (from === undefined || from === pad || receipt.fitted?.[from]?.offline || receipt.fitted?.[pad]?.offline)
+		if (
+			from === undefined ||
+			from === pad ||
+			receipt.fitted?.[from]?.offline ||
+			receipt.fitted?.[pad]?.offline
+		)
 			continue;
 		const i = Math.min(from, pad),
 			j = Math.max(from, pad);
 		pairs.set(i * 10 + j, [i, j]);
 	}
 	for (const [index, { jack, pad }] of shift.card.sockets.entries()) {
-		if (jack === undefined || !pins[index] || receipt.fitted?.[pad]?.offline || receipt.fitted?.[jack]?.offline)
+		if (
+			jack === undefined ||
+			!pins[index] ||
+			receipt.fitted?.[pad]?.offline ||
+			receipt.fitted?.[jack]?.offline
+		)
 			continue;
 		const i = Math.min(pad, jack),
 			j = Math.max(pad, jack);
@@ -249,7 +261,8 @@ export class Playback {
 		// A refused request or a scheduled outage can be entirely expected.
 		// Trace the actual broken delivery, never blame a fault for an over-budget lease.
 		this.problem =
-			r.checks.find((c) => !passes(c))?.focus ?? (gap >= 0 ? gap : shift.level ? late : r.marks.findIndex(missed));
+			r.checks.find((c) => !passes(c))?.focus ??
+			(gap >= 0 ? gap : shift.level ? late : r.marks.findIndex(missed));
 		const review = this.passed && r.review ? r.marks.indexOf(r.review.box) : -1;
 		this.resultBox =
 			!this.passed && shift.card.cargo === 'order' && r.marks[this.problem]?.order ? this.problem : review;
@@ -261,10 +274,17 @@ export class Playback {
 			}
 		}
 		for (const [i, m] of r.marks.entries()) if (m.slip) this.boxes.push(i);
-		this.preview =
-			shift.card.cargo === 'order'
-				? r.marks.find((m) => m.order && m.slip)
-				: r.marks.find((m) => m.models && m.slip);
+		if (shift.card.cargo === 'order') {
+			// A fast rejection can arrive before the first submitted order returns.
+			for (const i of this.boxes) {
+				const m = r.marks[i];
+				if (
+					m.order &&
+					(!this.preview || (m.request?.at ?? m.at) < (this.preview.request?.at ?? this.preview.at))
+				)
+					this.preview = m;
+			}
+		} else this.preview = r.marks.find((m) => m.models && m.slip);
 		this.pages = r.marks.some((m) => m.slip !== undefined);
 		this.inspect =
 			review >= 0 ? review : this.pages ? r.marks.findIndex((m) => m.slip?.complete && !m.slip.late) : -1;
@@ -286,7 +306,11 @@ export class Playback {
 			// Before Run, a blocked request at t=0 is still only a preview.
 			const cursor = this.chosen || now === 0 ? index : this.at(now);
 			const found = this.boxes.findLast((i) => i <= cursor);
-			this.box = this.chosen?.order ? this.chosen : found === undefined ? undefined : this.receipt.marks[found];
+			this.box = this.chosen?.order
+				? this.chosen
+				: found === undefined
+					? undefined
+					: this.receipt.marks[found];
 		}
 		if (this.comparisons.length) {
 			const m = this.chosen ?? this.receipt.marks[this.at(now)];
@@ -320,7 +344,8 @@ export function comparison(current: Receipt, prior?: Receipt) {
 		}
 	}
 	const point = current.marks[wait];
-	const matched = point?.queue && prior?.marks.find((m) => m.key === point.key && m.at === point.at && m.queue);
+	const matched =
+		point?.queue && prior?.marks.find((m) => m.key === point.key && m.at === point.at && m.queue);
 	const was = matched?.queue;
 	const now = point?.queue;
 	const delta =

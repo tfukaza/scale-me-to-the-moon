@@ -45,7 +45,12 @@ export function requestSlip(
 
 /** Physical orders are bags. First reserve exact matches, then pair outdated
  * revisions for inspection. A spare can never fill a different order. */
-export function inspectOrder(wanted: readonly Piece[], actual: readonly Piece[], elapsed = 0, limit = Infinity) {
+export function inspectOrder(
+	wanted: readonly Piece[],
+	actual: readonly Piece[],
+	elapsed = 0,
+	limit = Infinity,
+) {
 	const unmatched = new Set(actual.keys());
 	function take(item: Piece, exact: boolean) {
 		for (const i of unmatched) {
@@ -67,6 +72,40 @@ export function inspectOrder(wanted: readonly Piece[], actual: readonly Piece[],
 	const slip: PackingSlip = {
 		bays: wanted.map((p, i) => ({ id: p.part, via: exact[i]?.via ?? 'missing' })),
 		extras: [...unmatched].map((i) => actual[i].part),
+		matched,
+		complete: matched === wanted.length && matched === actual.length,
+		late: elapsed > limit,
+	};
+	return { order: { wanted, actual, wells } satisfies Inspection, slip, stale };
+}
+
+/** An ordered stack keeps the physical delivery sequence. A correct part
+ * in the wrong slot cannot silently trade places with its neighbour. */
+export function inspectPage(
+	wanted: readonly Piece[],
+	actual: readonly Piece[],
+	elapsed = 0,
+	limit = Infinity,
+) {
+	const wells: Well[] = [];
+	const stale: number[] = [];
+	const bays: PackingSlip['bays'][number][] = [];
+	const extras: number[] = [];
+	let matched = 0;
+	for (let i = 0; i < Math.max(wanted.length, actual.length); i++) {
+		const expected = wanted[i],
+			received = actual[i];
+		const same = !!expected && !!received && expected.part === received.part && expected.key === received.key;
+		const fits = same && expected.revision === received.revision;
+		if (fits) matched++;
+		else if (same) stale.push(i);
+		wells.push({ wanted: expected, actual: received, fits });
+		if (expected) bays.push({ id: expected.part, via: fits ? received.via : 'missing' });
+		else extras.push(received.part);
+	}
+	const slip: PackingSlip = {
+		bays,
+		extras,
 		matched,
 		complete: matched === wanted.length && matched === actual.length,
 		late: elapsed > limit,

@@ -31,6 +31,8 @@ export interface PathLoad {
 	loss?: number;
 	down?: number;
 	double?: number;
+	/** Optional individually provisioned hosts, in dispatch order. */
+	hostPads?: readonly number[];
 	secondary?: number;
 	edge?: number;
 }
@@ -44,6 +46,9 @@ export interface Route {
 	replies: boolean;
 	embedded: boolean;
 	api: number;
+	hostSlots?: readonly number[];
+	/** Includes the pallet currently being serialized. */
+	sendSlots?: number;
 	disks: number;
 	apps: number;
 	buffer: number;
@@ -124,6 +129,8 @@ export class PacketLine {
 	private readonly removals = new Map<string, Removal>();
 	readonly confirmed: Demand[] = [];
 	readonly remote = new Set<Demand>();
+	readonly appliedAtReply = new Map<Demand, RecordItem>();
+	readonly declined = new Set<Demand>();
 	readonly stats = {
 		synced: 0,
 		hits: 0,
@@ -135,18 +142,21 @@ export class PacketLine {
 		timedOut: 0,
 		unsafe: 0,
 		refused: 0,
+		overflow: 0,
 		peak: 0,
 		unavailable: 0,
 		lost: 0,
 		committed: 0,
 	};
 	private readonly processors: Processor[];
-	private readonly stores = [table(), table()];
+	private readonly disks: Processor[];
+	private readonly capacity: readonly number[];
+	private readonly stores: ReturnType<typeof table>[];
 	private readonly pools: ConnectionPool[];
 	private readonly copies = new Map<string, RecordItem & { expires: number }>();
 	private readonly engine: Engine<Event>;
 	private readonly adapter = cpu(1);
-	private readonly pending = [0, 0];
+	private readonly pending: number[];
 	private writer = 0;
 	private readonly ready: number[];
 	constructor(
@@ -155,9 +165,13 @@ export class PacketLine {
 		seed: number,
 	) {
 		this.engine = new Engine<Event>({ open() {}, close() {}, handle: (_, e) => e.fire() }, seed);
-		this.processors = [cpu(plan.api), cpu(plan.api), cpu(plan.disks), cpu(plan.disks)];
+		this.capacity = plan.hostSlots ?? Array(plan.apps).fill(plan.api);
+		this.processors = this.capacity.map(cpu);
+		this.disks = [cpu(plan.disks), cpu(plan.disks)];
+		this.pending = this.capacity.map(() => 0);
+		this.stores = Array.from({ length: Math.max(2, this.capacity.length) }, table);
 		this.pools = [new ConnectionPool(plan.pool, Infinity), new ConnectionPool(plan.pool, Infinity)];
-		this.ready = Array.from({ length: plan.apps }, (_, i) => i).filter((i) => i !== load.down);
+		this.ready = this.capacity.flatMap((n, i) => (n && i !== load.down ? [i] : []));
 		// The original abstract boards use a v1 placeholder per key.
 		const initial =
 			load.initial ??
@@ -171,14 +185,14 @@ export class PacketLine {
 			if (plan.embedded) {
 				// Local files start from the same snapshot. A later commit only
 				// replaces the row in the file on the host serving the request.
-				for (let i = 0; i < plan.apps; i++) this.stores[i].seed({ ...row });
+				for (let i = 0; i < this.capacity.length; i++) this.stores[i].seed({ ...row });
 			} else {
 				this.stores[this.owner(key, stamp, true)].seed(row);
 				if (plan.copy) this.stores[1].seed(row);
 			}
 		}
 		for (const d of load.requests) this.at(d.at, () => this.send(d));
-		if (load.down !== undefined && plan.apps > load.down)
+		if (load.down !== undefined && this.capacity[load.down])
 			this.mark(this.appPad(load.down), 'off', 0, 'App offline for this wave.');
 		if (load.partition) {
 			this.at(load.partition[0], () =>
@@ -223,7 +237,7 @@ export class PacketLine {
 		return this.code(d.key, d.put ?? d.ticket ?? 1);
 	}
 	private appPad(i: number) {
-		return i === 1 ? this.load.double! : 1;
+		return this.load.hostPads?.[i] ?? (i === 1 ? this.load.double! : 1);
 	}
 	private diskPad(i: number) {
 		return this.plan.embedded ? this.appPad(i) : i === 1 ? this.load.secondary! : 2;
@@ -237,7 +251,11 @@ export class PacketLine {
 			'Pallet ' +
 				(d.key + 1) +
 				' · ' +
-				(d.put ? 'Send edition ' + d.put + '.' : d.ticket !== undefined ? 'Open saved link.' : 'Ask for a copy.') +
+				(d.put
+					? 'Send edition ' + d.put + '.'
+					: d.ticket !== undefined
+						? 'Open saved link.'
+						: 'Ask for a copy.') +
 				(this.load.edge !== undefined ? ' ' + this.address(d) : ''),
 			undefined,
 			t + p.transfer + hop,
@@ -251,23 +269,41 @@ export class PacketLine {
 			);
 			return;
 		}
+		// A departure at t frees its place for an arrival at t. The adapter
+		// serializes one equal-size parcel at a time, independent of fiber delay.
+		if (p.transfer && p.sendSlots !== undefined && this.adapter.free - t > (p.sendSlots - 1) * p.transfer) {
+			this.stats.overflow++;
+			this.blocked.set(
+				d,
+				this.mark(0, 'drop', d.key, 'Send buffer full · this pallet never entered the fiber.'),
+			);
+			return;
+		}
 		const i = this.ready[this.turn++ % this.ready.length];
 		const end = serveProcessor(this.adapter, t, 1000 / (p.transfer || 1), Infinity);
 		const finish = p.transfer && end !== 'queue' ? end.end : t;
 		if (finish > t + p.transfer)
-			this.mark(0, 'wait', d.key, 'The adapter is still sending another image.', undefined, finish - p.transfer);
+			this.mark(
+				0,
+				'wait',
+				d.key,
+				'The adapter is still sending another image.',
+				undefined,
+				finish - p.transfer,
+			);
 		this.at(finish + hop, () => this.enter(d, i));
 	}
 	private turn = 0;
 	private enter(d: Demand, i: number) {
 		const { plan: p, now: t } = this,
 			pad = this.appPad(i);
-		if (this.pending[i] >= p.api + p.buffer) {
+		const slots = this.capacity[i];
+		if (this.pending[i] >= slots + p.buffer) {
 			this.stats.refused++;
-			this.mark(pad, 'drop', d.key, 'All slots and waiting sockets are full.', 0);
+			this.blocked.set(d, this.mark(pad, 'drop', d.key, 'All slots and waiting sockets are full.', 0));
 			return;
 		}
-		const slot = serveProcessor(this.processors[i], t, (p.api * 1000) / (this.load.appMs ?? 5), Infinity);
+		const slot = serveProcessor(this.processors[i], t, (slots * 1000) / (this.load.appMs ?? 5), Infinity);
 		if (slot === 'queue') return;
 		this.pending[i]++;
 		this.stats.appWait = Math.max(this.stats.appWait, slot.start - t);
@@ -363,19 +399,23 @@ export class PacketLine {
 		const { now: t, plan: p } = this,
 			target = this.diskPad(disk);
 		if (this.failed(disk)) {
-			this.mark(target, 'drop', d.key, 'Writer unavailable.', source);
+			this.blocked.set(d, this.mark(target, 'drop', d.key, 'Writer unavailable.', source));
 			return;
 		}
 		if (d.put && p.decline && this.disconnected()) {
 			this.stats.declined++;
-			this.mark(target, 'drop', d.key, 'Refused before commit. The other site is unreachable.', source);
+			this.declined.add(d);
+			this.blocked.set(
+				d,
+				this.mark(target, 'drop', d.key, 'Refused before commit. The other site is unreachable.', source),
+			);
 			return;
 		}
 		const pool = this.pools[disk],
 			grant = pool.reserve(t)!;
 		const busy = pool.inUse(grant.start) + 1;
 		const slot = serveProcessor(
-			this.processors[2 + disk],
+			this.disks[disk],
 			grant.start,
 			(p.disks * 1000 * connectionEfficiency(busy, p.disks)) / (this.load.diskMs ?? 32),
 			Infinity,
@@ -426,10 +466,11 @@ export class PacketLine {
 		});
 		this.at(slot.end, () => {
 			if (this.failed(disk)) {
-				this.mark(target, 'drop', d.key, 'The writer failed during service.');
+				this.blocked.set(d, this.mark(target, 'drop', d.key, 'The writer failed during service.'));
 				return;
 			}
-			if (d.put) this.write(d, pad, disk, { code, version: d.put, key: d.key, contents: d.parcel?.load ?? 0 });
+			if (d.put)
+				this.write(d, pad, disk, { code, version: d.put, key: d.key, contents: d.parcel?.load ?? 0 });
 			else {
 				this.stats.fetches++;
 				const row = this.stores[disk].primary.get(code);
@@ -473,7 +514,15 @@ export class PacketLine {
 			target = this.diskPad(disk);
 		this.stores[disk].seed(row);
 		this.stats.committed++;
-		this.mark(target, 'write', d.key, 'Committed edition ' + row.version + '.', undefined, undefined, row.version);
+		this.mark(
+			target,
+			'write',
+			d.key,
+			'Committed edition ' + row.version + '.',
+			undefined,
+			undefined,
+			row.version,
+		);
 		if (p.purge && p.cache)
 			this.at(t + hop, () => {
 				const old = this.copies.get(row.code);
@@ -486,7 +535,13 @@ export class PacketLine {
 							: { reason: 'expired', at: old.expires },
 					);
 				const outcome = old && this.now < old.expires ? 'removed v' + old.version : 'no copy here';
-				const purge = this.mark(this.load.edge!, 'work', d.key, 'Purge ' + row.code + ' · ' + outcome, target);
+				const purge = this.mark(
+					this.load.edge!,
+					'work',
+					d.key,
+					'Purge ' + row.code + ' · ' + outcome,
+					target,
+				);
 				purge.purge = true;
 				purge.shelf = this.edgeStock();
 			});
@@ -497,12 +552,13 @@ export class PacketLine {
 			this.at(t + hop + (this.load.lag ?? 80), () => {
 				if (lost || this.disconnected() || this.failed(0)) {
 					if (p.sync) this.stats.timedOut++;
-					this.mark(
+					const drop = this.mark(
 						target,
 						'drop',
 						d.key,
 						p.sync ? 'Local commit survived. Remote confirmation timed out.' : 'The copy never arrived.',
 					);
+					if (p.sync) this.blocked.set(d, drop);
 					return;
 				}
 				this.stores[1].seed(row);
@@ -548,8 +604,11 @@ export class PacketLine {
 			this.at(this.now + hop, () => {
 				if (d.put && !echoed) {
 					this.confirmed.push(d);
-					if (this.remote.has(d)) this.stats.synced++;
-					else if (source === 2 && this.failed(0)) this.stats.lost++;
+					if (this.remote.has(d)) {
+						this.stats.synced++;
+						const applied = this.stores[1].primary.get(this.address(d));
+						if (applied) this.appliedAtReply.set(d, applied);
+					} else if (source === 2 && this.failed(0)) this.stats.lost++;
 				}
 				const wrong = d.expect !== undefined && version !== d.expect;
 				const mark = this.mark(

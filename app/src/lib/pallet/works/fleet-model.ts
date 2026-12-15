@@ -10,6 +10,8 @@ export interface Fixture<T, K extends string> extends OrderCard {
 /** Timestamped observations from a finite run. No animation or second simulation clock. */
 export class Slip {
 	private readonly marks: Mark[] = [];
+	readonly focus = new Map<string, Mark>();
+	review?: Receipt['review'];
 	constructor(readonly duration: number) {}
 	mark(
 		at: number,
@@ -30,11 +32,16 @@ export class Slip {
 		measured: Record<K, number>,
 		fitted?: Fitted[],
 	): Receipt {
+		const marks = this.marks.sort((a, b) => a.at - b.at);
 		return {
 			duration: this.duration,
 			fitted,
-			marks: this.marks.sort((a, b) => a.at - b.at),
-			checks: targets.map(([key, name, target, max, unit]) => ({ name, target, value: measured[key], max, unit })),
+			marks,
+			...(this.review ? { review: this.review } : {}),
+			checks: targets.map(([key, name, target, max, unit]) => {
+				const mark = this.focus.get(key);
+				return { name, target, value: measured[key], max, unit, ...(mark ? { focus: marks.indexOf(mark) } : {}) };
+			}),
 		};
 	}
 }

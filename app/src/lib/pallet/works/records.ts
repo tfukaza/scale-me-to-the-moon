@@ -38,6 +38,7 @@ export const records: Line<RecordCard> = {
 				break;
 		}
 		const receipt = t.finish(card.targets, card.minimum ?? 1);
+		const count = (k: string) => t.metrics.get(k) ?? 0;
 		if (work.op === 'insert' && work.kit?.group !== undefined) {
 			const box = receipt.marks.find((m) => m.op === 'reply' && m.request);
 			if (box?.request) {
@@ -57,7 +58,6 @@ export const records: Line<RecordCard> = {
 		}
 		if (work.op === 'read' && work.fields?.kit) {
 			const box = receipt.marks.find((m) => m.input);
-			const count = (k: string) => t.metrics.get(k) ?? 0;
 			const notes: string[] = [];
 			if (count('ownerOffered'))
 				notes.push(
@@ -81,6 +81,35 @@ export const records: Line<RecordCard> = {
 				);
 			if (box && notes.length) receipt.review = { box, note: notes.join(' · ') };
 		}
+		if (work.op === 'replay' && work.kit) {
+			const box = receipt.marks.find((m) => m.request?.operation === 'Read');
+			if (box)
+				receipt.review = {
+					box,
+					note:
+						count('expired') +
+						' expired · ' +
+						count('retained') +
+						' retained · ' +
+						count('skipped') +
+						' skipped on reconnect',
+				};
+		}
+		if (work.op === 'read' && work.bundle) {
+			const box = receipt.marks.find((m) => m.stage === 'Ledger');
+			if (box) {
+				const groups = [
+					['item', 'kits'],
+					['history', 'stacks'],
+					['neighbors', 'fits'],
+					['checkout', 'orders'],
+				];
+				const totals = groups
+					.filter(([key]) => count(key + 'Offered'))
+					.map(([key, label]) => count(key + 'Timely') + '/' + count(key + 'Offered') + ' ' + label);
+				receipt.review = { box, note: 'On time · ' + totals.join(' · ') };
+			}
+		}
 		if (work.op === 'read' && work.documents !== undefined) {
 			receipt.fitted = card.pads.map((_, i) => ({
 				offline:
@@ -89,7 +118,30 @@ export const records: Line<RecordCard> = {
 					(i === 4 && w.graph === 'shared'),
 			}));
 		}
-		if (work.op === 'guard') receipt.fitted = card.pads.map((p) => ({ offline: p.kind === 'cache' && !w.cache }));
+		if (work.op === 'guard') {
+			receipt.fitted = card.pads.map((p) => ({ offline: p.kind === 'cache' && !w.cache }));
+			if (work.kit) {
+				const bell = work.initial.expires;
+				const inFlight = receipt.marks.find(
+					(m) => m.request?.operation === 'Update' && m.request.at < bell && m.at >= bell,
+				);
+				const box =
+					inFlight ??
+					receipt.marks.find((m) => m.op === 'reply' && m.from === 1 && m.request?.operation === 'Update');
+				if (box)
+					receipt.review = {
+						box,
+						note: work.reads
+							? count('fresh') +
+								'/' +
+								work.reads.length +
+								' current prices · ' +
+								count('fetches') +
+								' storage reads'
+							: undefined,
+					};
+			}
+		}
 		if (work.op === 'route' && work.routes.length)
 			receipt.fitted = card.pads.map((_, i) => ({ offline: i === 3 && !w.second }));
 		return receipt;

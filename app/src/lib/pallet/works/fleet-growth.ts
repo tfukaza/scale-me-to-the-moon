@@ -6,6 +6,8 @@ import { Ownership, type Strategy } from '../../game/resources/ownership';
 import { StorageRun } from '../../game/resources/storage-run';
 import { deck, fit, mount, positions } from './fitting';
 import { Slip, type Fixture } from './fleet-model';
+import { inspectOrder, piece, requestSlip } from '../../game/resources/order';
+import { pack } from './fleet-orders';
 
 interface Transfer {
 	ring: boolean;
@@ -21,6 +23,7 @@ export interface GrowthCard extends Fixture<Transfer, Reading> {
 	keys: readonly string[];
 	sources: number;
 	surge?: number;
+	parts?: readonly number[];
 }
 const keys = openingCatalog().map((r) => r.code);
 const pin = mount<Transfer>();
@@ -200,6 +203,10 @@ function mapMarks(
 		);
 }
 
+function blueprint(parts: readonly number[], key: string, version: number) {
+	return parts.map((part) => piece(part, key, version));
+}
+
 function preview(card: GrowthCard, strategy: Strategy, seed: number) {
 	const map = new Ownership(card.sources, strategy),
 		layout = map.distribution(card.keys);
@@ -214,14 +221,46 @@ function preview(card: GrowthCard, strategy: Strategy, seed: number) {
 	const trial = new StorageRun(access, 'input', 'app', schedule, seed),
 		s = new Slip(schedule.duration);
 	mapMarks(s, map, layout, card.keys);
+	const labels = new Map<number, ReturnType<typeof requestSlip>>();
+	const routes = new Map(access.map((req) => [req.request, req]));
 	// Sample the real traffic before its bounded retention window passes.
 	for (let start = 0; start < s.duration; start += 1000) {
 		trial.engine.advanceTo(start + 1000);
 		for (const leg of trial.engine.traffic.legs) {
 			if (leg.t0 < start || leg.t0 >= start + 1000) continue;
 			if (leg.from === 'input') {
-				if (leg.reply) s.mark(leg.t1, 0, 'reply', leg.id, 'Reader received ' + leg.key + '.', 1);
-				else s.mark(leg.t1, 1, 'read', leg.id, 'Reader requested ' + leg.key + '.', 0);
+				const key = String(leg.key);
+				if (!leg.reply) {
+					s.mark(leg.t1, 1, 'read', leg.id, 'Reader requested ' + leg.key + '.', 0);
+					if (card.parts) labels.set(leg.id, requestSlip(leg.t0, 'Read', 'Blueprint', key));
+					continue;
+				}
+				const mark = s.mark(leg.t1, 0, 'reply', leg.id, 'Reader received ' + leg.key + '.', 1);
+				const request = labels.get(leg.id);
+				if (request && card.parts) {
+					labels.delete(leg.id);
+					const old = map.owner(key, false);
+					const row = routes.get(key)!;
+					const dest = Number(row.store);
+					mark.text =
+						key +
+						' · disk ' +
+						(old + 1) +
+						(old === dest ? ' keeps it.' : ' → disk ' + (dest + 1) + ' in the preview.');
+					pack(
+						mark,
+						request,
+						blueprint(card.parts, key, 1),
+						leg.lost || !row.valid ? [] : blueprint(card.parts, row.result, 1),
+						'Result',
+						schedule.deadline,
+					);
+					if (!s.review || old !== dest) {
+						s.review = { box: mark, note: 'Blueprint counts · ' + layout.loads.join(' / ') };
+						s.focus.set('moved', mark);
+						s.focus.set('spread', mark);
+					}
+				}
 				continue;
 			}
 			const owner = Number(leg.to),
@@ -333,6 +372,63 @@ function move(card: GrowthCard, settings: Transfer, strategy: Strategy, seed: nu
 	const old = map.owner(probe, false),
 		next = map.owner(probe, true);
 	const destination = next === card.sources ? 3 : 2;
+	if (card.parts) {
+		const parts = card.parts;
+		let sampled = -1;
+		trial.onRead = (at, due, key, owner, expected, actual) => {
+			const missed = expected !== actual;
+			const late = due - at > trial.input.deadline;
+			const second = Math.floor(at / 1000);
+			// Keep an actual customer read of the moving record and the first
+			// broken order. Never substitute the value visible at replay time.
+			if (
+				(key !== probe || second === sampled) &&
+				(!missed || s.focus.has('wrong')) &&
+				(!late || s.focus.has('timely'))
+			)
+				return;
+			if (key === probe) sampled = second;
+			const end = Math.min(due, s.duration);
+			const returned = actual !== undefined && due <= s.duration;
+			const text =
+				key +
+				' · disk ' +
+				(owner + 1) +
+				(due > s.duration
+					? ' still serving at close.'
+					: actual === undefined
+						? ' had no row.'
+						: ' sent v' + actual + ' in ' + (due - at) + ' ms.') +
+				(missed ? ' Needed v' + expected + '.' : '');
+			const mark = s.mark(end, 0, returned ? 'reply' : 'drop', second, text, 1);
+			const wanted = blueprint(parts, key, expected);
+			pack(
+				mark,
+				requestSlip(at, 'Read', 'Blueprint', key),
+				wanted,
+				returned ? blueprint(parts, key, actual) : [],
+				returned ? 'Result' : 'Blocked',
+				trial.input.deadline,
+			);
+			const before = map.owner(key, false);
+			const stored = trial.stores[before].get(key);
+			if (before !== owner && stored !== undefined) {
+				const oldParts = blueprint(parts, key, stored);
+				mark.input = {
+					label: 'Old owner',
+					text: 'Disk ' + (before + 1) + ' held v' + stored + ' at lookup.',
+					order: inspectOrder(oldParts, oldParts).order,
+				};
+			}
+			if (missed && !s.focus.has('wrong')) {
+				s.focus.set('wrong', mark);
+				s.focus.set('lost', mark);
+				s.focus.set('verified', mark);
+			}
+			if (late && !s.focus.has('timely')) s.focus.set('timely', mark);
+			if (!missed && returned && (!s.review || (before !== owner && key === probe))) s.review = { box: mark };
+		};
+	}
 	let previousErrors = 0,
 		prior = trial.status(),
 		lastVersion = 0,
@@ -410,7 +506,7 @@ function move(card: GrowthCard, settings: Transfer, strategy: Strategy, seed: nu
 				state.metrics['On time (%)'].toFixed(1) +
 					'% timely so far. ' +
 					bad +
-					' wrong redirects. ' +
+					(card.parts ? ' wrong blueprints. ' : ' wrong redirects. ') +
 					(state.switched ? 'New map.' : 'Old map.'),
 				1,
 			);

@@ -1,3 +1,4 @@
+import type { Keying, PackageIndex } from '../../game/resources/package-store';
 import type { Piece } from '../../game/resources/order';
 import { fit as configurePins, socket, type Port } from './fitting';
 export { deck as bench } from './fitting';
@@ -8,6 +9,8 @@ import type { UploadFile } from '../../game/upload-service';
 import type { FeedLoad } from '../../factory/feed-service';
 
 export interface StationPlan {
+	identity: Keying;
+	boxIndex: PackageIndex;
 	distribute: readonly number[];
 	fetch: readonly number[];
 	first: boolean;
@@ -30,6 +33,8 @@ export interface StationPlan {
 	tries: number;
 	delay: number;
 	validate: boolean;
+	/** Shape accepted by a receipt worker. Leave open to pass all cargo. */
+	receiptPart?: number;
 	expandThrough: number;
 	readAbove: number;
 	list: boolean;
@@ -42,6 +47,8 @@ export interface StationPlan {
 	discard: boolean;
 }
 const installed: StationPlan = {
+	identity: 'revision',
+	boxIndex: 'owner',
 	distribute: [],
 	fetch: [],
 	first: true,
@@ -120,6 +127,8 @@ export interface Batch {
 }
 export interface Upload {
 	mode: 'ingest';
+	/** Payload and requested chunks per upload. The service stages 2 MiB per piece. */
+	boxes?: readonly { wanted: readonly Piece[]; payload: readonly Piece[] }[];
 	files: UploadFile[];
 	clients: number;
 	duration: number;

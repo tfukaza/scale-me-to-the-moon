@@ -1,7 +1,7 @@
 import { messageHopMs } from '../../game/traffic';
 import type { Mark } from './types';
 import { packPage } from '../../game/resources/packing-slip';
-import { inspectOrder, piece, requestSlip, type Piece } from '../../game/resources/order';
+import { inspectOrder, inspectPage, piece, requestSlip, type Piece } from '../../game/resources/order';
 import { FeedService, type FeedPage } from '../../factory/feed-service';
 import { editions } from '../../construction/profiles';
 import { bench, fit, type Feed, type Goal, type LineCard, type StationPlan, type Tape } from './line-core';
@@ -222,6 +222,28 @@ function packageRead(page: FeedPage, entry: Mark, stock: readonly string[], clon
 	if (pulls.length > 0 && pulls.length <= 2) entry.text += ' · read ' + pulls.join(' + ');
 }
 
+function launchRead(page: FeedPage, entry: Mark, plan: StationPlan) {
+	const crew = Number(page.packet.key) + 1;
+	const saved = (page.box?.ids ?? []).map((id) => piece(5, id, 1, 'secondary'));
+	const wanted = page.expected.map((id) => piece(5, id));
+	const actual = page.received.map((id) => {
+		const found = page.sources.find((source) => source.pulled?.includes(id));
+		return piece(5, id, 1, !found ? 'secondary' : page.hits.has(found.author) ? 'cache' : 'primary');
+	});
+	entry.request = requestSlip(page.sent, 'Read', 'Receipt', 'Crew ' + crew + ' · newest 10');
+	const inspection = inspectPage(wanted, actual, page.at - page.sent, deadline);
+	Object.assign(entry, inspection);
+	const read = plan.list ? (page.box?.examined ?? 0) + ' rows examined' : 'skipped';
+	entry.input = {
+		label: 'Crew box',
+		text: 'Crew ' + crew + ' · ' + saved.length + ' saved · ' + read,
+		order: inspectOrder(saved, saved).order,
+		empty: 'Empty box',
+	};
+	if (plan.list) entry.text += ' · ' + read;
+	if (!inspection.slip.complete) entry.text += ' · ' + inspection.slip.matched + ' in place';
+}
+
 function unpack(page: FeedPage, batch: Feed, plan: StationPlan, tape: Tape) {
 	const reader = Number(page.packet.key);
 	const stock = batch.stock;
@@ -241,8 +263,17 @@ function unpack(page: FeedPage, batch: Feed, plan: StationPlan, tape: Tape) {
 	if (gap) {
 		const source = page.sources.find((s) => s.ids.includes(gap.id))!;
 		const audience = batch.load.audiences[source.author];
-		const prepared = batch.load.program ? plan.distribute.includes(source.author) : audience <= plan.expandThrough;
-		if (stock) {
+		const prepared = batch.load.program
+			? batch.load.program.distribute.includes(source.author)
+			: audience <= plan.expandThrough;
+		if (
+			batch.load.order === 'revision' &&
+			batch.load.program?.key === 'slot' &&
+			source.ids.length > 1 &&
+			source.ids[0] !== gap.id
+		) {
+			detail = 'Launch #' + gap.id + ' replaced by #' + source.ids[0] + ' in workshop ' + (source.author + 1);
+		} else if (stock) {
 			const reason = page.hits.has(source.author)
 				? 'CDN has an old copy'
 				: !prepared
@@ -293,7 +324,7 @@ function unpack(page: FeedPage, batch: Feed, plan: StationPlan, tape: Tape) {
 		0,
 		'reply',
 		reader,
-		(stock ? 'Crew ' : 'Reader ') +
+		(stock || batch.orders ? 'Crew ' : 'Reader ') +
 			(reader + 1) +
 			' · ' +
 			elapsed +
@@ -303,14 +334,16 @@ function unpack(page: FeedPage, batch: Feed, plan: StationPlan, tape: Tape) {
 			slip.matched +
 			'/' +
 			slip.bays.length +
+			(batch.orders && !stock ? ' present' : '') +
 			' · ' +
 			detail,
 		1,
 	);
 	if (entry) {
 		entry.slip = slip;
-		if (stock && batch.orders) {
-			packageRead(page, entry, stock, plan.list);
+		if (batch.orders) {
+			if (stock) packageRead(page, entry, stock, plan.list);
+			else launchRead(page, entry, plan);
 			return;
 		}
 		if (stock) {
@@ -345,6 +378,7 @@ function unpack(page: FeedPage, batch: Feed, plan: StationPlan, tape: Tape) {
 export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape) {
 	const stock = batch.stock;
 	const jobs = new Map<number, number>();
+	const launchOrders = batch.orders && !stock;
 	const first = 200,
 		spacing = 1800;
 	const replies = new Set<number>();
@@ -406,6 +440,15 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 					1,
 				);
 				if (stock && change) change.component = author;
+				if (launchOrders && change) {
+					const id = batch.load.audiences.length + wave;
+					const reach = batch.load.audiences[author];
+					const copies = batch.load.program?.distribute.includes(author) ? reach : 0;
+					change.text = 'Launch #' + id + ' · workshop ' + (author + 1) + ' · ' + copies + ' copies';
+					change.request = requestSlip(at - 20, 'Create', 'Receipt', 'Workshop ' + (author + 1), [piece(5, id)]);
+					change.order = change.request.order;
+					change.stage = 'Ledger';
+				}
 			}
 		}
 		for (const leg of traffic.legs) {
@@ -428,6 +471,10 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 						if (stock) {
 							mark.component = slot;
 							jobs.set(leg.id, slot);
+						} else if (launchOrders) {
+							const id = batch.load.audiences.length + (leg.t0 - first) / spacing + 1;
+							jobs.set(leg.id, id);
+							mark.text = 'Launch #' + id + ' → crew ' + (key + 1);
 						}
 					}
 				}
@@ -440,9 +487,9 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 						3,
 						'work',
 						key,
-						(stock ? 'Pack box ' : 'Insert for reader ') + (key + 1),
+						(stock || launchOrders ? 'Pack box ' : 'Insert for reader ') + (key + 1),
 						2,
-						leg.t0 + 20,
+						leg.t0 + model.insertMs,
 					);
 					if (pickup) {
 						pickup.departed = leg.t0;
@@ -459,7 +506,9 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 					Number(leg.key),
 					stock
 						? 'Crew ' + (Number(leg.key) + 1) + ' requests six parts'
-						: 'Reader ' + (Number(leg.key) + 1) + ' requests newest IDs',
+						: batch.orders
+							? 'Crew ' + (Number(leg.key) + 1) + ' requests newest 10 launches'
+							: 'Reader ' + (Number(leg.key) + 1) + ' requests newest IDs',
 					0,
 				);
 			}
@@ -490,14 +539,19 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 					}
 					continue;
 				}
-				tape.record(
+				const purge = launchOrders && leg.kind === 'edit' && (leg.t0 - first) % spacing === 0;
+				const copy = tape.record(
 					leg.t1,
-					4,
+					launchOrders ? 5 : 4,
 					leg.kind === 'read' ? 'read' : 'copy',
 					Number(leg.key),
-					'Redis · Author ' + (Number(leg.key) + 1),
+					(launchOrders
+						? (purge ? 'Purge' : leg.kind === 'read' ? 'Check' : 'Save') + ' workshop '
+						: 'Redis · Author ') +
+						(Number(leg.key) + 1),
 					1,
 				);
+				if (copy && purge) copy.purge = true;
 			}
 		}
 		for (const stay of traffic.stays) {
@@ -519,6 +573,14 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 					3,
 				);
 				if (m && stock) m.component = part;
+				if (m && launchOrders && part !== undefined) {
+					m.text = 'Crew ' + (key + 1) + ' · saved launch #' + part + ' · ' + model.insertMs + ' ms';
+					m.request = requestSlip(stay.end - model.insertMs, 'Create', 'Receipt', 'Crew ' + (key + 1), [
+						piece(5, part),
+					]);
+					m.order = m.request.order;
+					m.stage = 'Ledger';
+				}
 			}
 			if (stay.kind === 'read') {
 				const work = (stay.end - stay.start) / 10;
@@ -527,7 +589,10 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 					4,
 					'read',
 					key,
-					work + ' lookups · Wait ' + Math.max(0, stay.start - stay.arrive) + ' ms',
+					work +
+						(batch.load.program?.index ? ' query units · Wait ' : ' lookups · Wait ') +
+						Math.max(0, stay.start - stay.arrive) +
+						' ms',
 					1,
 					stay.end,
 				);
@@ -541,7 +606,7 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 				1,
 				'wait',
 				reader,
-				(stock ? 'Crew ' : 'Reader ') + (reader + 1) + ' · still waiting at close',
+				(stock || batch.orders ? 'Crew ' : 'Reader ') + (reader + 1) + ' · still waiting at close',
 			);
 	}
 	const result = model.metrics();

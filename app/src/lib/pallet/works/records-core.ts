@@ -121,6 +121,7 @@ export class Trial {
 	readonly metrics = new Map<string, number>();
 	readonly engine: Engine<{ perform: () => void }>;
 	private horizon = 0;
+	private readonly samples = new Map<string, Mark>();
 
 	constructor(seed: number) {
 		this.engine = new Engine<{ perform: () => void }>(
@@ -157,6 +158,10 @@ export class Trial {
 		this.marks.push(mark);
 		return mark;
 	}
+	/** Sample one explanatory event per metric, independent of the goal's thresholds. */
+	sample(metric: string, mark: Mark) {
+		if (!this.samples.has(metric)) this.samples.set(metric, mark);
+	}
 	count(field: string, n = 1) {
 		this.metrics.set(field, (this.metrics.get(field) ?? 0) + n);
 	}
@@ -174,6 +179,7 @@ export class Trial {
 			checks: goals.map(([metric, name, target, max, unit]) => ({
 				name,
 				value: this.metrics.get(metric) ?? 0,
+				...(this.samples.has(metric) && { focus: this.marks.indexOf(this.samples.get(metric)!) }),
 				target,
 				max,
 				unit,

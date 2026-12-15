@@ -1,4 +1,10 @@
-import { PacketLine, stockRoute, type Demand, type PathLoad, type Route } from '../../game/resources/packet-line';
+import {
+	PacketLine,
+	stockRoute,
+	type Demand,
+	type PathLoad,
+	type Route,
+} from '../../game/resources/packet-line';
 import { fit, wired, type Port } from './fitting';
 import type { Line, OrderCard, Pad, Check, Receipt } from './types';
 
@@ -28,6 +34,7 @@ const measures = {
 	unsafe: 'Overlapping leases',
 	timeout: 'Commit timeouts',
 	refused: 'Intake drops',
+	overflow: 'Send buffer drops',
 	stale: 'Wrong replies',
 	rent: 'Remote stores',
 	worst: 'Worst wave on time',
@@ -39,6 +46,13 @@ export function measurePath(
 	inspect?: (run: PacketLine) => ReadonlySet<Demand>,
 ) {
 	const p = fit({ ...stockRoute, ...c.fixed }, c.sockets, pins);
+	const hosts = c.load.hostPads;
+	if (hosts) {
+		p.hostSlots = hosts.map((pad) => {
+			const i = c.sockets.findIndex((s) => s.pad === pad && s.parts.some((part) => part.api !== undefined));
+			return i < 0 ? 0 : (c.sockets[i].parts[pins[i]].api ?? 0);
+		});
+	}
 	const trial = new PacketLine(c.load, p, seed).finish();
 	const { stats: s, received, marks } = trial;
 	const judge = (line: PacketLine) => {
@@ -51,21 +65,42 @@ export function measurePath(
 	const good = judge(trial);
 	const count = received.filter(good).length;
 	let worst = count;
+	let worstStart = 0;
+	const waves: string[] = [];
 	if (c.load.down !== undefined) {
-		const other = new PacketLine({ ...c.load, down: 1 - c.load.down }, p, seed).finish();
-		const result = other.received.filter(judge(other)).length;
-		worst = Math.min(count, result);
-		const offset = (marks.at(-1)?.at ?? 0) + 50;
-		marks.push({
-			at: offset,
-			pad: 0,
-			op: 'work',
-			key: 0,
-			text: 'Repeat the same crowd with the other app offline.',
-		});
-		for (const m of other.marks)
-			marks.push({ ...m, at: m.at + offset, until: m.until === undefined ? undefined : m.until + offset });
+		const summarize = (down: number, served: number) =>
+			waves.push(String.fromCharCode(65 + down) + ' off · ' + served + '/' + c.load.requests.length);
+		summarize(c.load.down, count);
+		for (let down = 0; down < (hosts?.length ?? 2); down++) {
+			if (down === c.load.down) continue;
+			const other = new PacketLine({ ...c.load, down }, p, seed).finish();
+			const result = other.received.filter(judge(other)).length;
+			summarize(down, result);
+			if (result < worst) worstStart = marks.length;
+			worst = Math.min(worst, result);
+			const offset = (marks.at(-1)?.at ?? 0) + 50;
+			marks.push({
+				at: offset,
+				pad: 0,
+				op: 'work',
+				key: 0,
+				text: 'Repeat the same crowd with host ' + String.fromCharCode(65 + down) + ' offline.',
+			});
+			for (const m of other.marks)
+				marks.push({
+					...m,
+					at: m.at + offset,
+					until: m.until === undefined ? undefined : m.until + offset,
+					request: m.request && { ...m.request, at: m.request.at + offset },
+				});
+		}
 	}
+	const synced = inspect
+		? received.filter((v) => {
+				const applied = trial.appliedAtReply.get(v.demand);
+				return good(v) && !!applied && applied.version === v.version && applied.contents === v.row?.contents;
+			}).length
+		: s.synced;
 	const values: Record<keyof typeof measures, number> = {
 		good: count,
 		worst,
@@ -74,21 +109,23 @@ export function measurePath(
 		hits: s.hits,
 		fetches: s.fetches,
 		writes: trial.confirmed.length,
-		synced: s.synced,
+		synced,
 		declined: s.declined,
 		lost: s.lost,
 		unsafe: s.unsafe,
 		timeout: s.timedOut,
 		refused: s.refused,
+		overflow: s.overflow,
 		pool: s.peak,
 		stale: received.filter((v) => v.demand.expect !== undefined && v.version !== v.demand.expect).length,
 		rent: +p.db,
 		budget:
-			p.api * 2 * p.apps +
+			(p.hostSlots?.reduce((total, n) => total + n, 0) ?? p.api * p.apps) * 2 +
 			p.disks * 3 * p.shards +
 			(p.cache ? 2 : 0) +
 			(p.transfer ? 48 / p.transfer : 0) +
-			(p.buffer < 64 ? p.buffer : 0),
+			(p.buffer < 64 ? p.buffer : 0) +
+			(p.sendSlots ?? 0),
 	};
 	const checks: Check[] = c.check.map(({ metric, target, max }) => ({
 		name: measures[metric],
@@ -97,6 +134,8 @@ export function measurePath(
 		max,
 	}));
 	const fitted = c.pads.map((pad, i) => {
+		const host = hosts?.indexOf(i) ?? -1;
+		if (host >= 0 && p.hostSlots) return { tier: p.hostSlots[host], offline: !p.hostSlots[host] };
 		if (i === 1 || i === c.load.double) return { tier: p.api, offline: i !== 1 && p.apps === 1 };
 		if (i === 2) return { tier: p.disks, offline: !p.db };
 		if (i === c.load.edge) return { offline: !p.cache };
@@ -105,6 +144,22 @@ export function measurePath(
 	});
 	const review: Receipt['review'] = (() => {
 		if (!c.cargo) return;
+		if (waves.length) {
+			const first = marks.findIndex((m, i) => i >= worstStart && m.slip && (!m.slip.complete || m.slip.late));
+			const check = checks[c.check.findIndex((v) => v.metric === 'worst')];
+			if (first >= 0 && check) check.focus = first;
+			const box = first >= 0 ? marks[first] : marks.find((m) => m.slip);
+			if (box) return { box, note: waves.join(' · ') };
+		}
+		const sync = checks[c.check.findIndex((v) => v.metric === 'synced')];
+		if (sync) {
+			const local = received.filter((r) => r.demand.put && r.origin === 2);
+			const unprotected = local.find((r) => !trial.appliedAtReply.has(r.demand) || !good(r));
+			if (unprotected) sync.focus = marks.indexOf(unprotected.mark);
+			const box = unprotected ?? local[0];
+			if (box)
+				return { box: box.mark, note: synced + '/' + local.length + ' confirmed in time with both copies' };
+		}
 		const editor = received.find((r) => r.demand.editor);
 		if (editor) return { box: editor.mark };
 		if (c.load.edge === undefined) return;
@@ -119,6 +174,11 @@ export function measurePath(
 		if (c.revisit) {
 			const index = c.check.findIndex((c) => c.metric === 'hits');
 			if (index >= 0) checks[index].focus = marks.indexOf(box.mark);
+		}
+		const originCap = checks[c.check.findIndex((v) => v.metric === 'fetches')];
+		if (originCap && !c.revisit) {
+			const repeated = received.find((r) => !r.demand.put && r.via !== 'cache' && r.demand.at > 0);
+			if (repeated) originCap.focus = marks.indexOf(repeated.mark);
 		}
 		const purge = marks.find((m) => m.purge);
 		const counts =
@@ -190,10 +250,15 @@ const editor = part(1, 'Editor reads', 'The person who just saved the edit check
 });
 const split = wired(
 	1,
-	part(3, 'Ownership', 'Send matching reads and writes to the same owner. A second disk can run in parallel.', {
-		'One store': { shards: 1 },
-		'Split by key': { shards: 2 },
-	}),
+	part(
+		3,
+		'Ownership',
+		'Send matching reads and writes to the same owner. A second disk can run in parallel.',
+		{
+			'One store': { shards: 1 },
+			'Split by key': { shards: 2 },
+		},
+	),
 );
 const shelf = (pad = 3) =>
 	wired(
@@ -213,10 +278,15 @@ const ttl = part(3, 'Expiry', 'Count from when the shelf receives the copy.', {
 	'120 ms': { ttl: 120 },
 	'20 ms': { ttl: 20 },
 });
-const order = part(3, 'Evict', 'When both slots fill, choose the oldest arrival or least recently used copy.', {
-	FIFO: { fifo: true },
-	LRU: { fifo: false },
-});
+const order = part(
+	3,
+	'Evict',
+	'When both slots fill, choose the oldest arrival or least recently used copy.',
+	{
+		FIFO: { fifo: true },
+		LRU: { fifo: false },
+	},
+);
 const gate = part(2, 'Confirmation', 'Which commit releases the receipt?', {
 	Local: { sync: false },
 	'Both sites': { sync: true },
@@ -233,11 +303,16 @@ const switcher = part(3, 'After loss', 'Allow the surviving database to take wri
 	'Read only': { promote: false },
 	Promote: { promote: true },
 });
-const line = part(0, 'Adapter', 'Time to serialize one image. Faster ports cost more. Fiber still takes 4 ms.', {
-	'24 ms': { transfer: 24 },
-	'12 ms': { transfer: 12 },
-	'6 ms': { transfer: 6 },
-});
+const line = part(
+	0,
+	'Adapter',
+	'Time to serialize one image. Faster ports cost more. Fiber still takes 4 ms.',
+	{
+		'24 ms': { transfer: 24 },
+		'12 ms': { transfer: 12 },
+		'6 ms': { transfer: 6 },
+	},
+);
 const buffer = part(1, 'Waiting rack', 'Waiting pallets take space but no CPU slot until admitted.', {
 	'No rack': { buffer: 0 },
 	'2 places': { buffer: 2 },
@@ -300,7 +375,10 @@ batch(
 				Fiber: { inlet: true },
 			}),
 		),
-		wired(2, part(1, 'Store', 'Connect Node.js to the database.', { Loose: { db: false }, Fiber: { db: true } })),
+		wired(
+			2,
+			part(1, 'Store', 'Connect Node.js to the database.', { Loose: { db: false }, Fiber: { db: true } }),
+		),
 		part(1, 'Return', 'Allow the reply to leave the app.', {
 			Blocked: { replies: false },
 			Open: { replies: true },
@@ -552,7 +630,13 @@ images(
 	150,
 	[all(8), lease(12)],
 );
-const sale = batch('midnight-drop', [...pads, redis], [disks, pool, shelf(), purge()], { api: 4 }, { edge: 3 });
+const sale = batch(
+	'midnight-drop',
+	[...pads, redis],
+	[disks, pool, shelf(), purge()],
+	{ api: 4 },
+	{ edge: 3 },
+);
 sale(
 	'Full catalog',
 	'Twenty visitors each want a different product within 190 ms. Keep peak connections at ten or fewer.',
@@ -587,7 +671,9 @@ popular(
 	72,
 	[all(8)],
 );
-const mixedTraffic = [...hot, ...wave(7, 16, 7, 70).map((d) => wr(d.at, d.key + 1))].sort((a, b) => a.at - b.at);
+const mixedTraffic = [...hot, ...wave(7, 16, 7, 70).map((d) => wr(d.at, d.key + 1))].sort(
+	(a, b) => a.at - b.at,
+);
 popular(
 	'One busy code',
 	'A hot link changes destination while seven other codes publish. Meet 90 ms and three origin reads. Spend 14 credits including 6 for the app, 3 per disk lane and 2 for Redis.',

@@ -11,6 +11,8 @@ import { workClass, type Batch, type StationPlan, type Tape, type Work } from '.
 export class Effects {
 	private readonly inventory = new Set<number>();
 	private readonly receipts = new Map<string, Set<string>>();
+	private readonly posted = new Map<number, Piece[]>();
+	private readonly original = new Map<string, readonly Piece[]>();
 	private readonly balances = new Map<number, number>();
 	private readonly files = new PublishedAssets(false);
 	private readonly confirmations?: ConfirmationJoin;
@@ -286,22 +288,62 @@ export class Effects {
 		if (this.files.read(label) === 1) this.tape.count('published');
 	}
 
+	/** The incoming stamp, the row that blocked a duplicate, and the actual
+	 * balance can all refer to different orders when a key is too broad. */
+	receipt(job: Work, mark: Mark, id?: string, prior?: readonly Piece[]) {
+		if (!job.box || !job.credit) return;
+		const { key, at, box, credit } = job;
+		const contents = this.posted.get(key) ?? [];
+		const inspection = inspectOrder(box.wanted, contents.slice());
+		if (mark.op === 'wait') {
+			mark.order = inspectOrder(box.payload, box.payload).order;
+			mark.stage = 'Queued';
+		} else {
+			Object.assign(mark, inspection);
+			mark.stage = 'Ledger';
+		}
+		mark.request = requestSlip(at, 'Create', 'Receipt', 'Order ' + key + ' · crew ' + credit.buyer, box.payload);
+		if (prior) {
+			mark.input = {
+				label: 'Existing row',
+				text: 'Key ' + id + ' · previously committed order ' + prior[0]?.key,
+				order: inspectOrder(prior, prior).order,
+			};
+			mark.text += ' · existing order ' + prior[0]?.key;
+			if (prior[0]?.key === key)
+				this.tape.review = { box: mark, onlyHere: true, note: 'Same order redelivered · one committed credit' };
+		}
+		return inspection.slip.complete;
+	}
+
 	/** Returns why the delivery failed. A duplicate-safe write may still need a new ACK. */
 	credit(job: Work, at: number, pad: number, attempt: number) {
 		const c = job.credit!;
-		if (this.plan.validate && !c.valid) return 'Malformed order';
+		const item = job.box?.payload[0];
+		if (job.box) {
+			const match = job.box.payload.length === 1 && item?.part === this.plan.receiptPart && item?.key === job.key;
+			if (this.plan.receiptPart !== undefined && !match) return 'Stamp rejected';
+		} else if (this.plan.validate && !c.valid) return 'Malformed order';
 		if (at < (c.offlineUntil ?? 0)) return 'Shard unavailable';
 		if (attempt === 1 && c.fault === 'before') return 'Crashed before insert';
 		const id = insertKey(this.plan.receipt, job.key, c.buyer, c.buyer, ++this.serial);
+		const prior = this.original.get(id);
 		const reused = recordEffect(this.receipts, 'balance', id, true) === 'reused';
 		if (!reused) {
 			const previous = this.balances.get(job.key) ?? 0;
 			this.balances.set(job.key, previous + c.amount);
+			if (job.box) {
+				const deposits = this.posted.get(job.key) ?? [];
+				deposits.push(...job.box.payload);
+				this.posted.set(job.key, deposits);
+				this.original.set(id, job.box.payload);
+			}
 			if (previous) this.tape.count('duplicate');
-			if (!c.valid) this.tape.count('invalid');
+			if (!c.valid || (job.box && !inspectOrder(job.box.wanted, job.box.payload).slip.complete))
+				this.tape.count('invalid');
 		}
 		const amount = this.balances.get(job.key) ?? 0;
-		this.tape.record(
+		const entry = this.tape.record(
 			at,
 			4,
 			reused ? 'read' : 'write',
@@ -309,8 +351,9 @@ export class Effects {
 			'#' + job.key + ' · ' + (reused ? 'Matched ' : 'Saved ') + id + ' · ' + amount + ' points',
 			pad,
 		);
+		const complete = entry && this.receipt(job, entry, id, prior);
 		if (attempt === 1 && c.fault === 'after' && this.plan.confirm === 'commit') return 'Saved but ACK lost';
-		if (c.valid && amount === c.amount) this.tape.count('settled');
+		if (c.valid && amount === c.amount && complete !== false) this.tape.count('settled');
 		return undefined;
 	}
 }

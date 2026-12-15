@@ -68,6 +68,8 @@ export interface Job extends UploadFile {
 	running?: number;
 	done?: number;
 	latest?: Poll;
+	/** Last observer to receive Completed, including the value captured at lookup. */
+	lastSeen?: Poll;
 	pollLog: Poll[];
 	failures: number;
 	id: number;
@@ -285,6 +287,7 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 			if (status === 'Completed') {
 				job.seen++;
 				job.observed = Math.max(job.observed ?? 0, time);
+				job.lastSeen = { at: sent, reply: time, state: status, recordedAt };
 				stopped = true;
 			}
 			if (!p.clients) stopped = true;

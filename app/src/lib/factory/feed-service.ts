@@ -1,10 +1,10 @@
-import type { PackagePlan } from '../game/resources/package-store';
+import type { Keying, PackagePlan } from '../game/resources/package-store';
 import { fill, lookup } from '../game/resources/cache';
 import { Engine } from '../game/engine/engine';
 import { BrokerQueue, type Delivery } from '../game/resources/broker';
 import { WorkerSlots } from '../game/resources/workers';
 import { defaultCachePolicy } from './cache-policy';
-import { FeedProjection, type FeedReads, type SourceRead } from '../game/resources/feed-projection';
+import { FeedProjection, type BoxRead, type FeedReads, type SourceRead } from '../game/resources/feed-projection';
 import { WorkLanes } from '../game/resources/lanes';
 import { fifo } from '../game/work-queue';
 import { messageHopMs as hop, type Packet } from '../game/traffic';
@@ -25,6 +25,8 @@ interface Read {
 }
 export interface FeedLoad {
 	program?: PackagePlan;
+	/** What a visitor asks for, separate from the player's primary key. */
+	order?: Keying;
 	audiences: number[];
 	members?: readonly (readonly number[])[];
 	writers: number[];
@@ -39,6 +41,7 @@ export interface FeedPage {
 	readonly received: readonly number[];
 	readonly sources: readonly SourceRead[];
 	readonly hits: ReadonlySet<number>;
+	readonly box?: BoxRead;
 }
 interface Routes {
 	input: string;
@@ -50,8 +53,8 @@ interface Routes {
 }
 export interface FeedTiming { duration: number; first: number; spacing: number; visitsAfter: number; deadline: number; pageSize: number }
 
-/** Bounded episode. A write worker spends 20 ms per list entry. The query lane
- * spends 10 ms per ordered list, including its contribution to the merge. */
+/** Bounded episode. A list insert costs 10 ms and maintaining the owner index
+ * another 10 ms. One 10 ms query unit examines up to one page of rows. */
 export class FeedService {
 	private readonly broker = new BrokerQueue<Update>({ capacity: 2048, policy: fifo, ack: 'commit', deliveries: 1 });
 	private readonly workers = new WorkerSlots<Update, BrokerQueue<Update>>();
@@ -87,7 +90,7 @@ export class FeedService {
 		private readonly onPage?: (page: FeedPage) => void,
 	) {
 		const { first, spacing, visitsAfter } = load;
-		this.data = new FeedProjection(load.audiences, threshold, reads, load.pageSize, load.members, load.program);
+		this.data = new FeedProjection(load.audiences, threshold, reads, load.pageSize, load.members, load.program, load.order);
 		for (let author = 0; author < load.audiences.length; author++) {
 			const followers = this.data.publish(author, author + 1);
 			for (let reader = 0; reader < followers; reader++) this.data.deliver(load.members?.[author][reader] ?? reader, author + 1);
@@ -156,6 +159,9 @@ export class FeedService {
 			}
 		this.peak = Math.max(this.peak, this.broker.depth);
 	}
+	get insertMs() {
+		return this.load.program?.index === 'scan' ? 10 : 20;
+	}
 	private visit(reader: number, at: number, example: boolean) {
 		const { input, app, db } = this.route;
 		const traffic = this.engine.traffic;
@@ -164,7 +170,7 @@ export class FeedService {
 		const fills = new Map<number, number[]>();
 		let hits = 0;
 		const trace = this.onPage ? {sources: new Array<SourceRead>(), hits: new Set<number>()} : undefined;
-		const { lookups, expected, result } = this.data.read(reader, cache ? (author, ids) => {
+		const { lookups, expected, result, box, scanned } = this.data.read(reader, cache ? (author, ids) => {
 			traffic.trip({id: ++this.sequence, kind: 'read', key: author}, [app, cache.id], at + hop, 2);
 			const held = lookup(this.copies, author, at);
 			if (held) {
@@ -177,8 +183,10 @@ export class FeedService {
 			fills.set(author, ids);
 			return ids;
 		} : undefined, count => this.duplicates += count, trace?.sources);
-		const work = lookups - hits;
-		this.database += work;
+		const reads = lookups - hits;
+		const extraPages = scanned ? Math.max(0, Math.ceil(scanned / this.load.pageSize) - 1) : 0;
+		const work = reads + extraPages;
+		this.database += reads;
 		this.missing += expected.filter(id => !result.includes(id)).length;
 		const current = result.length === expected.length && expected.every((v, i) => result[i] === v);
 		this.offered++;
@@ -189,7 +197,7 @@ export class FeedService {
 		const reply = (time: number) => {
 			traffic.countReply(input + '>' + app);
 			traffic.leg(packet, input, app, time, time + hop, true);
-			const page = trace && { packet, sent: at, at: time + hop, expected, received: result, ...trace };
+			const page = trace && { packet, sent: at, at: time + hop, expected, received: result, ...(box && {box}), ...trace };
 			this.engine.schedule(time + hop, { packet, at, current, page });
 			if (example) this.examples.push([String(at), expected.join(', '), result.join(', '), String(time + hop - at)]);
 		};
@@ -251,8 +259,8 @@ export class FeedService {
 					traffic.leg(job, queue, worker, at, at + hop);
 					traffic.count(worker + '>' + db);
 					traffic.leg(job, worker, db, at + hop, at + 2 * hop);
-					traffic.stay(job, db, at + 2 * hop, at + 2 * hop, at + 20);
-					return 20;
+					traffic.stay(job, db, at + 2 * hop, at + 2 * hop, at + this.insertMs);
+					return this.insertMs;
 				},
 			);
 		this.queries.step(1);

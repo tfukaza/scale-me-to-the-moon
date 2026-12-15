@@ -56,6 +56,9 @@ export class Migration {
 	protected wrong = 0;
 	protected loss = 0;
 
+	/** The value selected at lookup time can differ from the current value when the reply arrives. */
+	onRead?: (origin: number, due: number, key: string, owner: number, expected: number, actual?: number) => void;
+
 	protected movingKey: string;
 	protected spare?: string;
 	protected wired: boolean;
@@ -197,8 +200,11 @@ export class Migration {
 		for (let j = 0; j < (this.input.reads[Number(burst)]); j++) {
 			const key = j === 0 && i % this.input.probeEvery === 0 ? this.movingKey : keys[Math.floor(this.engine.random() * keys.length)];
 			const node = this.routing.owner(key, this.switched);
-			const correct = this.stores[node].get(key) === this.latest.get(key);
+			const actual = this.stores[node].get(key);
+			const expected = this.latest.get(key)!;
+			const correct = actual === expected;
 			const ms = this.work(node, key, 14, false);
+			this.onRead?.(this.now, this.now + ms + 8, key, node, expected, actual);
 			this.sent++;
 			if (!correct) this.wrong++;
 			else if (ms + 8 <= this.input.deadline && this.now + ms < this.input.duration) this.timely++;

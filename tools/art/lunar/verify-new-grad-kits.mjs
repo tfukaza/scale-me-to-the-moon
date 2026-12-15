@@ -23,7 +23,7 @@ async function course(width, height, deviceScaleFactor) {
 	await page.locator('[data-pad="1"]').waitFor();
 	const plans = await page.evaluate(async () => {
 		const directory = '/src/lib/pallet/works/';
-		const { kitShifts } = await import(directory + 'catalog.ts');
+		const { gradKits: kitShifts } = await import(directory + 'catalog.ts');
 		const { passes } = await import(directory + 'playback.ts');
 		const pins = {};
 		for (const [file, name] of [

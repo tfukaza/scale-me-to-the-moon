@@ -18,7 +18,7 @@ const checks: Goal[] = [
 	['wrong', 'Wrong records', 0, true],
 ];
 const log = pads(['client', 'Publisher'], ['queue', 'Kafka'], ['worker', 'Indexer'], ['store', 'Search']);
-const recovery = [
+export const recovery = [
 	socket(
 		2,
 		'resume',
@@ -45,7 +45,7 @@ const recovery = [
 	),
 ];
 const lots = pads(['client', 'Bidders'], ['app', 'Node.js'], ['store', 'Bid book'], ['cache', 'Redis']);
-const bidding = [
+export const bidding = [
 	socket(
 		1,
 		'lock',
@@ -85,7 +85,7 @@ const bidding = [
 		['Evict', true],
 	),
 ];
-const burst: Changes = {
+export const burst: Changes = {
 	op: 'guard',
 	initial: { owner: 0, value: 60, expires: 5000 },
 	lease: 0,

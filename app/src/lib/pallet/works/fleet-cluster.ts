@@ -2,6 +2,8 @@ import { clusterById, type Targets } from '../../campaign/infrastructure';
 import type { Demand, HostPlan, Infrastructure, WorkloadPlan } from '../../game/infrastructure/plan';
 import { InfrastructureRun, type InfrastructureFrame } from '../../game/infrastructure/runtime';
 import type { Mark } from './types';
+import { piece, requestSlip, type Piece, type RequestSlip } from '../../game/resources/order';
+import { pack } from './fleet-orders';
 import { deck, fit, mount, positions } from './fitting';
 import { Slip, type Fixture } from './fleet-model';
 
@@ -16,6 +18,10 @@ export interface ClusterCard extends Fixture<Placement, Reading> {
 	kind: 'cluster';
 	plan: Infrastructure;
 	demand: Demand;
+	shipment?:
+		| { kind: 'assembly'; wanted: readonly number[]; contents: readonly number[]; msPerPart: number; due: number }
+		| { kind: 'lookup'; model: string; revision: number; parts: readonly number[] }
+		| { kind: 'row'; wanted: readonly number[]; contents: readonly number[] };
 }
 
 const pin = mount<Placement>();
@@ -328,7 +334,35 @@ function placement(s: Slip, frame: InfrastructureFrame, plan: Infrastructure, pr
 	}
 }
 
-function traceRows(s: Slip, run: InfrastructureRun, second: number) {
+/** Data belongs to the write that put it on disk. A new Pod only gets that
+ * write ID after the volume is mounted and its row has been read back. */
+class MountedPackages {
+	private readonly writes = new Map<number, readonly Piece[]>();
+	private readonly committed = new Map<number, number>();
+	recovered = 0;
+	constructor(
+		run: InfrastructureRun,
+		private readonly plan: Extract<Shipment, { kind: 'row' }>,
+	) {
+		run.onRecord = (id, write) => this.committed.set(id, write);
+	}
+	trace(s: Slip, result: Mark, at: number, key: string, write: boolean, id?: number) {
+		const payload = write ? this.plan.contents.map((part) => piece(part, key)) : [];
+		const request = requestSlip(at, write ? 'Create' : 'Read', 'Package', key, payload);
+		const commit = id === undefined ? undefined : this.committed.get(id);
+		if (write && commit !== undefined) this.writes.set(commit, request.order.actual);
+		const wanted = this.plan.wanted.map((part) => piece(part, key));
+		const actual = result.op === 'reply' && commit !== undefined ? (this.writes.get(commit) ?? []) : [];
+		pack(result, request, wanted, actual, result.op !== 'reply' ? 'Blocked' : write ? 'Stored' : 'Result');
+		if (write) return;
+		if (result.slip?.complete) {
+			this.recovered++;
+			s.review = { box: result };
+		} else if (!s.focus.has('reads')) s.focus.set('reads', result);
+	}
+}
+
+function traceRows(s: Slip, run: InfrastructureRun, second: number, packages?: MountedPackages) {
 	for (const row of run.demand.records ?? []) {
 		if (row.at !== second) continue;
 		const at = second * 1000;
@@ -349,38 +383,141 @@ function traceRows(s: Slip, run: InfrastructureRun, second: number) {
 					pad,
 				);
 		}
-		if (reply)
-			s.mark(
-				reply.t1,
-				0,
-				'reply',
-				key,
-				'Row ' + row.key + (row.action === 'write' ? ' saved.' : ' recovered.'),
-				1,
-			);
-		else
-			s.mark(
-				at + 900,
-				0,
-				'drop',
-				key,
-				'Row ' + row.key + ' unavailable. ' + (leg ? 'No matching value returned.' : 'No ready writer.'),
+		const result = reply
+			? s.mark(
+					reply.t1,
+					0,
+					'reply',
+					key,
+					(packages ? 'Package ' : 'Row ') +
+						row.key +
+						(row.action === 'write' ? ' saved.' : ' recovered.') +
+						(packages ? ' Via ' + reply.to + '.' : ''),
+					1,
+				)
+			: s.mark(
+					at + 900,
+					0,
+					'drop',
+					key,
+					(packages ? 'Package ' : 'Row ') +
+						row.key +
+						' unavailable. ' +
+						(leg ? 'No matching value returned.' : 'No ready writer.'),
+				);
+		packages?.trace(s, result, at, row.key, row.action === 'write', leg?.id);
+	}
+}
+
+type Shipment = NonNullable<ClusterCard['shipment']>;
+
+class AssemblyOrders {
+	readonly pending = new Map<number, RequestSlip>();
+	completed = 0;
+	first?: number;
+
+	constructor(
+		private readonly s: Slip,
+		private readonly plan: Extract<Shipment, { kind: 'assembly' }>,
+	) {}
+
+	enqueue(mark: Mark) {
+		const { key, at } = mark;
+		const cargo = this.plan.contents.map((part) => piece(part, key));
+		const request = requestSlip(at, 'Create', 'Package', String(key), cargo);
+		this.pending.set(key, request);
+		mark.request = request;
+		mark.order = request.order;
+		mark.stage = 'Queued';
+	}
+	finish(mark: Mark) {
+		const request = this.pending.get(mark.key);
+		if (!request) return;
+		const shipped = mark.op === 'reply';
+		const wanted = this.plan.wanted.map((part) => piece(part, mark.key));
+		pack(
+			mark,
+			request,
+			wanted,
+			shipped ? request.order.actual : [],
+			shipped ? 'Result' : 'Held',
+			this.plan.due - request.at,
+		);
+		this.pending.delete(mark.key);
+		if (mark.slip?.complete) {
+			if (!this.completed) {
+				this.s.focus.set('first', mark);
+				this.s.review = { box: mark };
+			}
+			this.first ??= mark.at;
+			this.completed++;
+		} else if (!this.s.focus.has('completed')) {
+			this.s.focus.set('completed', mark);
+			this.s.focus.set('first', mark);
+		}
+	}
+	close() {
+		for (const key of this.pending.keys())
+			this.finish(
+				this.s.mark(this.s.duration, 1, 'drop', key, 'Package ' + key + ' still waiting or in progress at close.'),
 			);
 	}
 }
 
-function traceJobs(s: Slip, run: InfrastructureRun, second: number, waiting: Map<number, Mark>) {
+/** Keep one actual success and one miss per second. Every visit still counts. */
+function traceRequests(s: Slip, run: InfrastructureRun, plan: Extract<Shipment, { kind: 'lookup' }>) {
+	const wanted = plan.parts.map((part) => piece(part, plan.model, plan.revision));
+	const samples = new Set<number>();
+	let correct = 0;
+	run.onResponse = (at, end, version) => {
+		const ok = version === plan.revision;
+		if (ok) correct++;
+		const id = 2 * Math.floor(at / 1000) + Number(ok);
+		if (samples.has(id)) return;
+		samples.add(id);
+		const elapsed = Number((end - at).toFixed(2));
+		const text =
+			version === undefined
+				? end === at
+					? 'No ready Pod for this read.'
+					: 'Read failed after ' + elapsed + ' ms.'
+				: plan.model + ' v' + version + ' returned in ' + elapsed + ' ms.';
+		const m = s.mark(end, 0, version ? 'reply' : 'drop', id, text, version ? 1 : undefined);
+		const actual = version ? plan.parts.map((part) => piece(part, plan.model, version)) : [];
+		pack(m, requestSlip(at, 'Read', 'Blueprint', plan.model), wanted, actual, version ? 'Result' : 'Blocked');
+		if (!ok && !s.focus.has('service')) s.focus.set('service', m);
+		if (ok && !s.review) s.review = { box: m };
+	};
+	return () => correct;
+}
+
+function traceJobs(
+	s: Slip,
+	run: InfrastructureRun,
+	second: number,
+	waiting: Map<number, Mark>,
+	orders?: AssemblyOrders,
+) {
+	const subject = orders ? 'Package ' : 'File ';
 	const start = second * 1000;
 	const inWindow = (at: number) => at >= start && at < start + 1000;
 	const units = run.plan.workloads[0].units;
 	for (const stay of run.traffic.stays) {
 		if (stay.kind !== 'job') continue;
 		if (stay.node.startsWith('queue-')) {
-			if (inWindow(stay.arrive))
-				waiting.set(
+			if (inWindow(stay.arrive)) {
+				const queue = s.mark(
+					stay.arrive,
+					0,
+					'wait',
 					stay.id,
-					s.mark(stay.arrive, 0, 'wait', stay.id, 'File ' + stay.id + ' entered RabbitMQ.', undefined, s.duration),
+					subject + stay.id + ' entered RabbitMQ.',
+					undefined,
+					s.duration,
 				);
+				waiting.set(stay.id, queue);
+				orders?.enqueue(queue);
+			}
 			continue;
 		}
 		const pad = 2 + run.plan.hosts.findIndex((h) => h.id === stay.node);
@@ -395,22 +532,44 @@ function traceJobs(s: Slip, run: InfrastructureRun, second: number, waiting: Map
 				pad,
 				'work',
 				stay.id,
-				'File ' + stay.id + ' occupies ' + units + (units === 1 ? ' unit on ' : ' units on ') + stay.node + '.',
+				subject + stay.id + ' occupies ' + units + (units === 1 ? ' unit on ' : ' units on ') + stay.node + '.',
 				0,
 				Math.min(stay.end, s.duration),
 			);
 		}
-		if (!stay.lost && inWindow(stay.end))
-			s.mark(stay.end, 1, 'reply', stay.id, 'File ' + stay.id + ' ready at ' + stay.end + ' ms.', pad);
+		if (!stay.lost && inWindow(stay.end)) {
+			const mark = s.mark(
+				stay.end,
+				1,
+				'reply',
+				stay.id,
+				subject + stay.id + ' ready at ' + stay.end + ' ms.',
+				pad,
+			);
+			orders?.finish(mark);
+		}
 	}
 }
 
 export function clusterRun(card: ClusterCard, pins: readonly number[], seed: number) {
-	const plan = setup(card, pins),
-		d = card.demand;
+	const plan = setup(card, pins);
+	const shipment = card.shipment;
+	const d =
+		shipment?.kind === 'assembly'
+			? {
+					...card.demand,
+					jobs: card.demand.jobs?.map((batch) => ({
+						...batch,
+						workMs: shipment.contents.length * shipment.msPerPart,
+					})),
+				}
+			: card.demand;
 	const run = new InfrastructureRun(plan, d, seed);
 	const s = new Slip(d.duration * 1000);
 	const waiting = new Map<number, Mark>();
+	const orders = shipment?.kind === 'assembly' ? new AssemblyOrders(s, shipment) : undefined;
+	const packages = shipment?.kind === 'row' ? new MountedPackages(run, shipment) : undefined;
+	const replies = shipment?.kind === 'lookup' ? traceRequests(s, run, shipment) : undefined;
 	const tier = (n: number) => (n >= 4 ? 4 : n >= 2 ? 2 : 1);
 	const fitted = card.pads.map((_, i) => {
 		if (i === 1) return { tier: tier(plan.workloads[0].replicas) };
@@ -424,7 +583,10 @@ export function clusterRun(card: ClusterCard, pins: readonly number[], seed: num
 			1,
 			'read',
 			wave.at,
-			wave.rate + ' seat checks per second until ' + wave.until + ' s.',
+			wave.rate +
+				(shipment ? ' blueprint reads per second until ' : ' seat checks per second until ') +
+				wave.until +
+				' s.',
 			0,
 			wave.until * 1000,
 		);
@@ -441,7 +603,12 @@ export function clusterRun(card: ClusterCard, pins: readonly number[], seed: num
 				0,
 				'work',
 				now.waiting,
-				now.waiting + (now.waiting === 1 ? ' file waiting in RabbitMQ.' : ' files waiting in RabbitMQ.'),
+				now.waiting +
+					(orders
+						? ' packages waiting in RabbitMQ.'
+						: now.waiting === 1
+							? ' file waiting in RabbitMQ.'
+							: ' files waiting in RabbitMQ.'),
 			);
 		run.advanceTo((second + 1) * 1000);
 		const end = run.snapshot();
@@ -457,8 +624,8 @@ export function clusterRun(card: ClusterCard, pins: readonly number[], seed: num
 				1,
 			);
 		}
-		if (d.records) traceRows(s, run, second);
-		if (d.jobs) traceJobs(s, run, second, waiting);
+		if (d.records) traceRows(s, run, second, packages);
+		if (d.jobs) traceJobs(s, run, second, waiting, orders);
 		if (d.requests)
 			for (const [i, n] of end.nodes.entries())
 				if (n.ingress) {
@@ -466,14 +633,15 @@ export function clusterRun(card: ClusterCard, pins: readonly number[], seed: num
 				}
 		previous = now;
 	}
+	orders?.close();
 	const final = run.snapshot();
 	return s.receipt(
 		card.targets,
 		{
-			first: final.first || s.duration,
-			completed: final.completed,
-			reads: final.reads,
-			service: final.service,
+			first: (orders ? orders.first : final.first) || s.duration,
+			completed: orders?.completed ?? final.completed,
+			reads: packages?.recovered ?? final.reads,
+			service: replies && final.total ? (100 * replies()) / final.total : final.service,
 			cost: final.cost,
 		},
 		fitted,

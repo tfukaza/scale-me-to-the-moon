@@ -5,6 +5,11 @@ import { records } from './records';
 import { line } from './line';
 import { menuChapters } from '../../campaign/chapters';
 import { path } from './path';
+import { juniorFleet } from './junior-fleet';
+import { juniorPath } from './junior-path';
+import { juniorRecords } from './junior-records';
+import { juniorLine } from './junior-line';
+import { juniorIndex } from './junior-index';
 import { kitPath } from './kit-path';
 import { kitLine } from './kit-line';
 import { kitRecords } from './kit-records';
@@ -61,7 +66,13 @@ export const urlFor = ({ card, bonus, level }: Shift) =>
 export const experiments: Shift[] = [...register(kits), ...register(joins), ...register(blueprints)].map(
 	({ extra, ...data }) => {
 		const { card } = data;
-		const base: Shift = { ...data, rank: 'Lab', chapter: 'Rocket kits', key: card.id + '/' + card.goal, total: 4 };
+		const base: Shift = {
+			...data,
+			rank: 'Lab',
+			chapter: 'Rocket kits',
+			key: card.id + '/' + card.goal,
+			total: 4,
+		};
 		if (extra) extras.set(base, { ...base, ...extra, key: base.key + '/extra', bonus: true });
 		return base;
 	},
@@ -70,23 +81,32 @@ export const playable = [...shifts, ...experiments];
 
 // The course has its own practice memory. Compare either version of a goal
 // without replacing the other one's design or touching campaign progress.
-const workshop = [...register(kitPath), ...register(kitRecords), ...register(kitLine), ...register(kitStamps)];
+const workshop = [
+	...register(kitPath),
+	...register(kitRecords),
+	...register(kitLine),
+	...register(kitStamps),
+	...register(juniorPath),
+	...register(juniorRecords),
+	...register(juniorFleet),
+	...register(juniorLine),
+	...register(juniorIndex),
+];
 // A separate bench can change the available sockets without changing the core campaign.
 const benches = register(platformLab);
-const newGrad = syllabus.filter((c) => c.tier === 'New Grad');
-export const kitShifts: Shift[] = shifts
-	.filter((s) => s.rank === 'New Grad')
-	.map((s) => {
-		const entry = workshop.find((e) => e.card.id === s.card.id && e.card.goal === s.card.goal);
-		if (!entry) throw new Error('Missing kit board ' + s.key);
-		const base: Shift = {
-			...s,
-			card: entry.card,
-			measure: entry.measure,
-			key: 'kits/' + s.key,
-			level: newGrad.findIndex((c) => c.id === s.card.id) + 1,
-		};
-		const extra = entry.extra ?? benches.find(({ card }) => card.id === s.card.id && card.goal === s.card.goal);
-		if (extra) extras.set(base, { ...base, ...extra, key: base.key + '/extra', bonus: true });
-		return base;
-	});
+export const kitShifts: Shift[] = shifts.map((s) => {
+	const entry = workshop.find((e) => e.card.id === s.card.id && e.card.goal === s.card.goal);
+	if (!entry) throw new Error('Missing kit board ' + s.key);
+	const base: Shift = {
+		...s,
+		card: entry.card,
+		measure: entry.measure,
+		key: 'kits/' + s.key,
+		level: syllabus.filter((c) => c.tier === s.rank).findIndex((c) => c.id === s.card.id) + 1,
+	};
+	const extra = entry.extra ?? benches.find(({ card }) => card.id === s.card.id && card.goal === s.card.goal);
+	if (extra) extras.set(base, { ...base, ...extra, key: base.key + '/extra', bonus: true });
+	return base;
+});
+export const gradKits = kitShifts.filter((s) => s.rank === 'New Grad');
+export const juniorKits = kitShifts.filter((s) => s.rank === 'Junior');

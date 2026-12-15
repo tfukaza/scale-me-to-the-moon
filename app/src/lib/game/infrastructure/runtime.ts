@@ -24,6 +24,10 @@ export class InfrastructureRuntime {
 	private readonly queues = new Map<string, BrokerQueue<MediaJob>>();
 	private served = 0;
 	private total = 0;
+	/** A failed web visit has no delivered version, even if a Pod started work. */
+	onResponse?: (origin: number, at: number, version?: number) => void;
+	/** A row stores the ID of its committed write. The application owns the payload for that ID. */
+	onRecord?: (packet: number, committed: number) => void;
 	private updated = 0;
 	private original = 0;
 	private logged = 0;
@@ -142,6 +146,7 @@ export class InfrastructureRuntime {
 	}
 	private fail(v: Visit, at: number) {
 		this.traffic.end(v.id, at, true);
+		if (!v.record) this.onResponse?.(v.origin, at);
 	}
 	private route(v: Visit, service: string, at: number, region: string) {
 		const previous = v.path.at(-1)?.pod;
@@ -181,7 +186,10 @@ export class InfrastructureRuntime {
 			if (!record) this.total++;
 			this.entry = record?.service ?? wave!.service;
 			const home = record?.region ?? this.network.ingress(at, this.healthy, this.entry);
-			if (!home) return;
+			if (!home) {
+				if (!record) this.onResponse?.(at, at);
+				return;
+			}
 			const v: Visit = {
 				id: this.engine.allocateId(),
 				kind: record?.action === 'write' ? 'edit' : 'read',
@@ -207,6 +215,7 @@ export class InfrastructureRuntime {
 			else if (v.record === 'write') this.writes++;
 			else {
 				this.served++;
+				this.onResponse?.(v.origin, at, v.version);
 				if (v.logged) this.logged++;
 				if (v.want === 2 && v.version === v.want) this.updated++;
 				if (v.want === 1 && v.version === v.want) this.original++;
@@ -238,7 +247,12 @@ export class InfrastructureRuntime {
 				if (v.record === 'write') {
 					if (!p.disk?.write(key, v.id, at)) return this.fail(v, at);
 					this.versions.set(key, v.id);
-				} else if (!this.versions.has(key) || p.disk?.read(key) !== this.versions.get(key)) return this.fail(v, at);
+					this.onRecord?.(v.id, v.id);
+				} else {
+					const stored = p.disk?.read(key);
+					if (stored === undefined || stored !== this.versions.get(key)) return this.fail(v, at);
+					this.onRecord?.(v.id, stored);
+				}
 			}
 		}
 		v.path.pop();

@@ -10,6 +10,8 @@
 		extras,
 		playable,
 		kitShifts,
+		juniorKits,
+		gradKits,
 		experiments,
 		syllabus,
 		urlFor,
@@ -74,7 +76,8 @@
 	let shift = $derived(play.shift),
 		card = $derived(shift.card),
 		receipt = $derived(play.receipt);
-	const shifts = $derived(shift.level ? kitShifts : playable);
+	const shifts = $derived(shift.level ? (shift.rank === 'Junior' ? juniorKits : gradKits) : playable);
+	const chapters = $derived(shift.level ? shifts.at(-1)?.level : undefined);
 	const other = $derived(
 		(shift.level ? playable : kitShifts).find((s) => s.card.id === card.id && s.card.goal === card.goal),
 	);
@@ -145,8 +148,10 @@
 						' ' +
 						p.key +
 						(p.revision === 1 && (input || request) ? '' : ' v' + p.revision) +
-						(!showingOrder && !input && !w.fits && w.wanted && p.revision !== w.wanted.revision
-							? ' (need v' + w.wanted.revision + ')'
+						(!showingOrder && !input && !w.fits && w.wanted
+							? ' (need ' + (w.wanted.part === p.part && w.wanted.key === p.key
+								? 'v' + w.wanted.revision
+								: names[w.wanted.part] + ' ' + w.wanted.key) + ')'
 							: ''),
 				];
 			})
@@ -182,11 +187,11 @@
 	const incident = $derived(receipt.marks[play.problem]);
 	const inspecting = $derived(!running && !!stamp?.slip && !end);
 	let brief = $state<HTMLElement>();
-	const menuShifts = $derived(rank === 'Kits' ? kitShifts : playable);
+	const menuShifts = $derived(rank.endsWith(' kits') ? kitShifts : playable);
 	const groups = $derived(
 		syllabus.filter(
 			(c) =>
-				c.tier === (rank === 'Kits' ? 'New Grad' : rank) &&
+				c.tier === rank.replace(' kits', '') &&
 				(!search ||
 					[c.title, c.id, ...menuShifts.filter((g) => g.card.id === c.id).map((g) => g.card.title)]
 						.join(' ')
@@ -504,13 +509,13 @@
 			class="pick"
 			onclick={() => {
 				if (running) seek(clock.playhead);
-				rank = shift.level ? 'Kits' : shift.rank === 'Lab' ? 'Junior' : shift.rank;
+				rank = shift.level ? shift.rank + ' kits' : shift.rank === 'Lab' ? 'Junior' : shift.rank;
 				search = '';
 				panel = 'chapters';
 			}}>▦ Chapters</button
 		>
 		<div class="title">
-			<small>{shift.level ? 'New Grad kits · ' + shift.level + '/19' : shift.rank} · {shift.chapter}</small>
+			<small>{shift.level ? shift.rank + ' kits · ' + shift.level + '/' + chapters : shift.rank} · {shift.chapter}</small>
 			<h1>{card.title}</h1>
 		</div>
 		<nav aria-label="Goals">
@@ -581,8 +586,8 @@
 													? delivery.stage + ' · '
 													: showingResult
 														? play.passed
-															? 'Check · '
-															: 'Miss · '
+															? 'Check at '
+															: delivery?.slip?.late || !delivery?.slip?.complete ? 'Miss at ' : 'Trace at '
 														: end && shift.level
 															? 'Last · '
 															: 'Box · ') + timestamp(request?.at ?? receipt.marks[displayed].at)}
@@ -616,7 +621,7 @@
 									· {c.name} {amount(c.value)} / {c.target}{/if}{/each}
 						{/if}
 					</p>
-					{#if receipt.review?.note}<small>{receipt.review.note}</small>{/if}
+					{#if receipt.review?.note && (!receipt.review.onlyHere || receipt.review.box === delivery)}<small>{receipt.review.note}</small>{/if}
 				{:else}<p>{card.brief}</p>{/if}
 				{#if carry && !running && !time}<small>{carry}</small>{/if}
 				{#if description}
@@ -1023,7 +1028,7 @@
 	<footer>
 		<a href="/preview/pallet-yard">Pallet Yard</a><span>Practice · This page keeps your edits until reload</span>
 		{#if other}<button onclick={() => open(other!)}
-				>{shift.level ? 'Compare earlier board' : 'Try New Grad kits'}</button
+				>{shift.level ? 'Compare earlier board' : 'Try ' + shift.rank + ' kits'}</button
 			>{/if}
 		{#if shift.rank === 'Lab'}<button onclick={() => open(playable.find((s) => s.key === 'celebrity/2')!)}
 				>Newsletter comparison</button
@@ -1035,12 +1040,12 @@
 		{#if panel === 'chapters'}
 			<div class="row">
 				<button onclick={() => open(experiments[0])}>Rocket kits</button>
-				{#each ['Kits', 'New Grad', 'Junior'] as tier}<button
+				{#each ['New Grad kits', 'Junior kits', 'New Grad', 'Junior'] as tier}<button
 						class:chosen={rank === tier}
 						onclick={() => {
 							search = '';
 							rank = tier;
-						}}>{tier === 'Kits' ? 'New Grad kits' : tier}</button
+						}}>{tier}</button
 					>{/each}
 				<input type="search" aria-label="Find a chapter" placeholder="Find a chapter" bind:value={search} />
 			</div>

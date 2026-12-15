@@ -1,5 +1,7 @@
 import { wired } from './fitting';
-import { uploadService, type UploadFile } from '../../game/upload-service';
+import { uploadService, type Job, type Poll, type UploadFile } from '../../game/upload-service';
+import { inspectOrder, piece, requestSlip } from '../../game/resources/order';
+import type { Mark } from './types';
 import { messageHopMs } from '../../game/traffic';
 import type { Machine } from '../../factory/topology';
 import { bench, fit, type Goal, type LineCard, type StationPlan, type Tape, type Upload } from './line-core';
@@ -156,14 +158,40 @@ export const uploads: LineCard[] = [
 	},
 ];
 
+const statusPart = { Queued: 0, Running: 4, Completed: 3 } as const;
+const done = (job: Job) => piece(statusPart.Completed, job.id);
+
+function statusReply(mark: Mark, job: Job, poll: Poll, last: boolean) {
+	// Each copy comes from the value captured by that particular lookup.
+	const { state, recordedAt } = poll;
+	const items = state === '404' || state === '503' ? [] : [piece(statusPart[state], job.id)];
+	const expected = last ? [done(job)] : items.length ? items : [piece(statusPart.Queued, job.id)];
+	Object.assign(
+		mark,
+		inspectOrder(expected, items, last && job.ready !== undefined ? mark.at - job.ready : 0, 600),
+	);
+	mark.request = requestSlip(poll.at, 'Read', 'Receipt', 'Job ' + job.id);
+	if (recordedAt !== undefined)
+		mark.input = {
+			label: 'SQL at lookup',
+			text: 'Job ' + job.id + ' · ' + state + ' saved at ' + Math.round(recordedAt) + ' ms',
+			order: inspectOrder(items, items).order,
+		};
+	if (last) mark.stage = 'Result';
+}
+
 const machine = (id: string, kind: Machine['kind']): Machine => ({ id, label: id, kind, level: 1, x: 0, y: 0 });
 export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: Tape) {
 	const api = machine('api', 'app'),
 		db = machine('db', 'primary');
 	const chunk = 2,
 		tick = 250;
+	const files = batch.files.map((file, i) => {
+		const box = batch.boxes?.[i];
+		return box ? { ...file, size: box.payload.length * chunk } : file;
+	});
 	const service = uploadService({
-		files: batch.files,
+		files,
 		clients: batch.clients,
 		duration: batch.duration,
 		deadline: batch.due,
@@ -191,8 +219,7 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 	});
 	// Inspect the real service just after incoming chunks. Don't synthesize a write for a cancelled part.
 	const rounds = new Set<number>();
-	for (const f of batch.files)
-		for (let i = 0; i < (f.cancelAt ?? f.size) / chunk; i++) rounds.add(f.start + i * tick);
+	for (const f of files) for (let i = 0; i < (f.cancelAt ?? f.size) / chunk; i++) rounds.add(f.start + i * tick);
 	const received = new Map<number, number>();
 	for (const at of [...rounds].sort((a, b) => a - b)) {
 		service.advanceTo(at + 1);
@@ -202,12 +229,39 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 			received.set(job.id, job.bytes);
 			tape.record(at, 1, 'write', job.id, job.name + ' · ' + job.bytes + '/' + job.size + ' MiB', 0);
 			if (job.aborted) {
-				tape.record(at, 4, 'drop', job.id, job.name + ' disconnected · ' + job.staged + ' MiB left on disk', 1);
+				const cancelled = tape.record(
+					at,
+					4,
+					'drop',
+					job.id,
+					job.name + ' disconnected · ' + job.staged + ' MiB left on disk',
+					1,
+				);
+				const box = batch.boxes?.[job.id - 1];
+				if (box && cancelled) {
+					cancelled.request = requestSlip(
+						job.start,
+						'Create',
+						'Package',
+						'Job ' + job.id,
+						box.payload.slice(0, job.bytes / chunk),
+					);
+					Object.assign(cancelled, inspectOrder([], box.payload.slice(0, job.staged / chunk)));
+					cancelled.stage = 'Stored';
+					if (!job.staged)
+						tape.review = {
+							box: cancelled,
+							onlyHere: true,
+							note: 'Disconnect · ' + job.bytes + ' MiB received · nothing left on disk',
+						};
+				}
 			} else if (job.staged) tape.record(at, 4, 'write', job.id, job.name + ' · ' + job.staged + ' MiB staged', 1);
 		}
 	}
 	service.advanceTo(batch.duration);
+	let damaged = 0;
 	for (const j of service.jobs) {
+		const box = batch.boxes?.[j.id - 1];
 		const mark = (
 			at: number | undefined,
 			pad: number,
@@ -216,29 +270,129 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 			from?: number,
 			until?: number,
 		) => {
-			if (at !== undefined) tape.record(at, pad, op, j.id, j.name + ' · ' + text, from, until);
+			if (at !== undefined) return tape.record(at, pad, op, j.id, j.name + ' · ' + text, from, until);
 		};
-		if (j.rejected) mark(j.final, 1, 'drop', 'Upload refused behind status checks', 0);
-		mark(j.queued, 4, 'write', 'Queued', 1);
+		const save = (at: number | undefined, state: keyof typeof statusPart, from: number) => {
+			const row = mark(at, 4, 'write', state, from);
+			if (box && row) {
+				row.request = requestSlip(row.at, state === 'Queued' ? 'Create' : 'Update', 'Receipt', 'Job ' + j.id, [
+					piece(statusPart[state], j.id),
+				]);
+				row.order = row.request.order;
+				row.stage = 'Ledger';
+			}
+		};
+		const refused = j.rejected && mark(j.final, 1, 'drop', 'Upload refused behind status checks', 0);
+		if (refused && box) {
+			refused.request = requestSlip(j.start, 'Create', 'Package', 'Job ' + j.id, box.payload);
+			Object.assign(refused, inspectOrder(box.wanted, []));
+			refused.stage = 'Refused';
+		}
+		save(j.queued, 'Queued', 1);
 		mark(j.enqueued, 2, 'wait', 'Waiting for Celery', 1, j.startWork);
-		mark(j.ack, 0, 'reply', 'ID ' + j.id + ' issued', 1);
+		const ack = mark(j.ack, 0, 'reply', 'ID ' + j.id + ' issued', 1);
+		if (ack && box) {
+			const elapsed = ack.at - (j.final ?? Infinity);
+			const accepted = j.enqueued !== undefined && j.enqueued <= ack.at;
+			ack.request = requestSlip(
+				j.start,
+				'Create',
+				'Package',
+				'Job ' + j.id,
+				box.payload.slice(0, Math.min(box.payload.length, 1 + Math.floor((ack.at - j.start) / tick))),
+			);
+			ack.text += accepted ? ' · ' + Math.round(elapsed) + ' ms after upload' : ' · no queued job yet';
+			const ticket = piece(statusPart.Queued, j.id);
+			Object.assign(ack, inspectOrder([ticket], accepted ? [ticket] : [], elapsed, 500));
+		}
+		if (!ack && box && !j.aborted && !j.rejected) {
+			const missing = mark(batch.duration, 0, 'drop', 'No ID · still waiting for completion in PostgreSQL');
+			if (missing) {
+				missing.request = requestSlip(j.start, 'Create', 'Package', 'Job ' + j.id, box.payload);
+				Object.assign(missing, inspectOrder([piece(statusPart.Queued, j.id)], []));
+				missing.stage = 'Held';
+			}
+		}
 		mark(j.startWork, 3, 'work', 'Making preview', 2, j.ready);
-		mark(j.running, 4, 'write', 'Running', 3);
-		mark(j.ready, 3, 'reply', j.done === undefined ? 'Preview ready locally' : 'Preview ready');
-		mark(j.done, 4, 'write', 'Completed', 3);
+		save(j.running, 'Running', 3);
+		const ready = mark(j.ready, 3, 'reply', j.done === undefined ? 'Preview ready locally' : 'Preview ready');
+		if (ready && box) {
+			ready.request = requestSlip(j.start, 'Create', 'Package', 'Job ' + j.id, box.payload);
+			const result = inspectOrder(box.wanted, box.payload.slice(0, j.staged / chunk), ready.at, batch.due);
+			Object.assign(ready, result);
+			if (!result.slip.complete && !result.slip.late) damaged++;
+			if (!tape.review && !batch.clients && j.ack !== undefined && j.queued !== undefined)
+				tape.review = {
+					box: ready,
+					onlyHere: true,
+					note:
+						'Job ' +
+						j.id +
+						' · saved ' +
+						Math.round(j.queued) +
+						' ms · ID ' +
+						Math.round(j.ack) +
+						' ms · ready ' +
+						Math.round(ready.at) +
+						' ms',
+				};
+		}
+		save(j.done, 'Completed', 3);
 		let previous = '';
 		for (const poll of j.pollLog) {
 			if (poll.state === previous) continue;
 			previous = poll.state;
 			mark(poll.at, 1, 'read', 'Check ID ' + j.id, 0);
-			mark(poll.reply, 0, poll.state === '404' || poll.state === '503' ? 'drop' : 'reply', poll.state, 1);
+			const reply = mark(
+				poll.reply,
+				0,
+				poll.state === '404' || poll.state === '503' ? 'drop' : 'reply',
+				poll.state,
+				1,
+			);
+			if (box && reply) statusReply(reply, j, poll, false);
 		}
-		if (j.seen === batch.clients && batch.clients && j.ready !== undefined && j.observed !== undefined)
-			mark(j.observed, 0, 'reply', 'Last judge saw Done after ' + Math.ceil(j.observed - j.ready) + ' ms', 1);
+		if (j.seen === batch.clients && batch.clients && j.ready !== undefined && j.observed !== undefined) {
+			const last = mark(
+				j.observed,
+				0,
+				'reply',
+				'Last judge saw Done after ' + Math.ceil(j.observed - j.ready) + ' ms',
+				1,
+			);
+			if (box && last && j.lastSeen) {
+				statusReply(last, j, j.lastSeen, true);
+				if (!tape.review?.note)
+					tape.review = {
+						box: last,
+						onlyHere: true,
+						note:
+							'Job ' +
+							j.id +
+							' · ready ' +
+							Math.round(j.ready) +
+							' ms · SQL ' +
+							Math.round(j.done!) +
+							' ms · seen ' +
+							Math.round(j.observed) +
+							' ms',
+					};
+			}
+		} else if (
+			box &&
+			batch.clients &&
+			j.ready !== undefined &&
+			j.latest &&
+			j.latest.reply >= j.ready &&
+			j.latest.state !== 'Completed'
+		) {
+			const stuck = mark(j.latest.reply, 0, 'reply', 'Worker finished · last check still ' + j.latest.state, 1);
+			if (stuck) statusReply(stuck, j, j.latest, true);
+		}
 	}
 	const metrics = service.metrics();
 	tape.count('ids', metrics['Valid acks within 500 ms']);
-	tape.count('ready', metrics['Jobs completed by deadline']);
+	tape.count('ready', metrics['Jobs completed by deadline'] - damaged);
 	tape.count('seen', metrics['All dashboards updated within 600 ms (jobs)']);
 	tape.count('memory', metrics['Peak API body memory (MiB)']);
 	tape.count('orphan', metrics['Orphaned upload data (MiB)']);
