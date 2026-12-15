@@ -1,5 +1,5 @@
 import { crate, rim, track, strokes } from './lunar-atlas.json';
-import { crates, gates, sorterPose, usesRim, type CrateMount, type Stamp } from './lunar-transit';
+import { crates, gates, sorterPose, usesRim, type CrateMount, type MotionRate, type Stamp } from './lunar-transit';
 import { crateSheets, type CrateFinish, type CrateKind } from './lunar-crates';
 import type { QueueLine } from '../game/resources/broker';
 import { pixelCount } from './traffic-playback';
@@ -8,7 +8,7 @@ type Context = CanvasRenderingContext2D;
 export const sorterSheet = '/machines/sorter.png';
 
 /** An accepted batch and a simultaneous pickup drive opposite ears of the same chassis. */
-export function paintSorter(ctx: Context, sheet: HTMLImageElement, line: QueueLine, x: number, y: number, now: number, still: boolean, motionRate = 1) {
+export function paintSorter(ctx: Context, sheet: HTMLImageElement, line: QueueLine, x: number, y: number, now: number, still: boolean, motionRate: MotionRate = 1) {
 	const { lastAdmission, lastDispatch } = line;
 	const phase = sorterPose(now, lastAdmission, lastDispatch, still, motionRate);
 	if (!phase) return false;
@@ -68,7 +68,7 @@ export async function conveyorPainter(conveyor: HTMLImageElement, treatment: str
 	};
 	return {
 		railing,
-		unload(ctx: Context, line: QueueLine, x: number, y: number, now: number, still: boolean, motionRate = 1, mount?: CrateMount) {
+		unload(ctx: Context, line: QueueLine, x: number, y: number, now: number, still: boolean, motionRate: MotionRate = 1, mount?: CrateMount) {
 			const raised = usesRim(line);
 			if (raised) gates(ctx, gate, line, x, y, now, still, motionRate);
 			crates(ctx, packet, line, x, y, now, still, motionRate, mount);

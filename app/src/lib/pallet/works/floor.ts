@@ -10,6 +10,7 @@ import { cargoDeck, ingredientRack, partArt, jointArt, returnArt, receive } from
 import { loom } from './loom';
 import { paintSorter } from '../../factory/floor-conveyor';
 import { messageHopMs } from '../../game/traffic';
+import { departure } from './replay-pace';
 import { vault, vaultArt } from '../vault';
 import { drawEdge, edgeArt } from '../edge';
 import { intake, statusArt } from '../status-art';
@@ -302,20 +303,32 @@ export function printFloor(
 	}
 	return (now: number, reduced: boolean) => {
 		c.drawImage(ground, 0, 0);
-		const t = reduced ? 0 : (now * 60) / span;
-		const hold = Math.max(6, play.pace * 120);
+		const screen = play.pace.screenAt(now);
+		const t = reduced ? 0 : screen / 8;
+		const hold = 210;
+		const oldest = play.pace.simulatedAt(screen - hold);
 		const end = cargo === 'order' && now === 0 && !play.chosen ? -1 : play.at(now + messageHopMs);
 		for (let k = end; k >= 0; k--) {
-			const { at, pad, from, op } = receipt.marks[k];
-			if (at < now - hold) break;
+			const mark = receipt.marks[k];
+			const { at, pad, from, op } = mark;
+			if (at < oldest) break;
 			if (from === undefined || from === pad) continue;
+			const start = departure(mark);
+			if (now < start) continue;
+			const arrival = play.pace.screenAt(at);
+			const travel = arrival - play.pace.screenAt(start);
+			const fade = Math.max(0, (screen - arrival) / hold);
+			// A fast burst can begin and end between frames. Leave the
+			// crossed path lit behind its arrival, never ahead of it.
+			const trail = Math.max(0, 1 - travel / 180) * (1 - fade);
 			lines
 				.get(Math.min(pad, from) * 10 + Math.max(pad, from))
 				?.pulse(
 					c,
-					(now > at ? ((now - at) * 6) / hold : now - at) + messageHopMs,
+					now >= at ? messageHopMs + fade * 6 : messageHopMs * ((now - start) / (at - start)),
 					from > pad,
 					op === 'drop' ? '#ff695e' : op === 'reply' ? '#a5edff' : '#d2d9ce',
+					trail,
 				);
 		}
 		for (const i of order) {
@@ -335,12 +348,14 @@ export function printFloor(
 					switch (s.kind) {
 						case 'client': {
 							if (cargo === 'order') {
-								const newerRequest = (play.dispatched?.request?.at ?? -1) > (play.delivered?.at ?? -1);
-								const reply = newerRequest ? undefined : play.delivered;
+								const reply = play.liftReply;
 								const step =
 									reduced || now === receipt.duration || play.chosen?.slip
 										? 5
-										: Math.min(5, Math.max(0, Math.floor(((now - (reply?.at ?? now)) * 6) / span)));
+										: Math.min(
+												5,
+												Math.max(0, Math.floor((screen - play.pace.screenAt(reply?.at ?? now)) / 65)),
+											);
 								uplink(
 									c,
 									all[uplinkArt],
@@ -457,11 +472,11 @@ export function printFloor(
 						}
 						case 'queue':
 							if (cargo === 'order') {
-								if (!paintSorter(c, all[dispatch], s.line, x, y - 16, now, reduced, 350 / span))
+								if (!paintSorter(c, all[dispatch], s.line, x, y - 16, now, reduced, play.pace))
 									action(11, x, y - 16);
-							} else if (!paintSorter(c, all.sorter, s.line, x, y - 16, now, reduced, 350 / span))
+							} else if (!paintSorter(c, all.sorter, s.line, x, y - 16, now, reduced, play.pace))
 								machine('rabbitmq', x, y, active || s.line.depth > 0, t, failed);
-							conveyor.unload(c, s.line, x, y - 16, now, reduced, 480 / span);
+							conveyor.unload(c, s.line, x, y - 16, now, reduced, play.pace);
 							break;
 						case 'store':
 						case 'replica':
@@ -566,9 +581,10 @@ export function examine(
 ) {
 	const c = canvas.getContext('2d')!;
 	const result = reviewResult ? play.receipt.marks[play.resultBox] : undefined;
+	const pending = result ? undefined : play.pendingOrder;
 	const m =
 		play.shift.card.cargo === 'order'
-			? (result ?? play.box ?? play.preview)
+			? (result ?? pending ?? play.box ?? play.preview)
 			: play.chosen?.slip
 				? play.chosen
 				: play.stations[0].last;
@@ -605,9 +621,9 @@ export function examine(
 			play.comparisons,
 			play.currentPair,
 			still || !reply || saved || play.chosen?.slip ? 5 : Math.floor(((now - reply.at) * 10) / play.span),
-			saved || (play.shift.card.cargo === 'order' && !play.box),
+			saved || !!pending || (play.shift.card.cargo === 'order' && !play.box),
 			orderPage,
-			input,
+			input && !pending,
 		);
 	};
 	if (canvas.height >= 208) {

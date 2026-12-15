@@ -44,6 +44,13 @@ export function trafficAhead(view: TrafficView | undefined, at: number) {
 	return false;
 }
 
+/** A recorded run may give different parts of its timeline different
+ * amounts of screen time. This conversion has no mutable time of its own. */
+export interface ReplayScale {
+	screenAt(simulatedMs: number): number;
+	simulatedAt(screenMs: number): number;
+}
+
 /**
  * The playhead the floor draws at, in simulated ms. The host advances the model until it covers the playhead;
  * the floor plays the model's traffic record at the playhead. Pure and frame-driven, so it is easy to test.
@@ -59,10 +66,16 @@ export class PaceClock {
 	}
 
 	/** Moves the playhead for one frame and returns the simulated time the model must reach. */
-	advance(realMs: number, pace: number, speed: number, busy: boolean) {
+	advance(realMs: number, pace: number | ReplayScale, speed: number, busy: boolean) {
 		this.previous = this.playhead;
-		const rate = busy ? pace * speed : Math.max(pace * speed, idlePace);
-		this.playhead += Math.min(Math.max(0, realMs), longestFrameMs) * rate;
+		const elapsed = Math.min(Math.max(0, realMs), longestFrameMs);
+		if (typeof pace === 'number') {
+			const rate = busy ? pace * speed : Math.max(pace * speed, idlePace);
+			this.playhead += elapsed * rate;
+		} else if (elapsed && speed) {
+			// Integrate across every pace boundary crossed by this frame.
+			this.playhead = pace.simulatedAt(pace.screenAt(this.playhead) + elapsed * speed);
+		}
 		return this.playhead;
 	}
 

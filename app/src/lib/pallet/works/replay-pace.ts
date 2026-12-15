@@ -1,0 +1,130 @@
+import type { ReplayScale } from '../../game/pace';
+import { messageHopMs } from '../../game/traffic';
+import type { Mark, Receipt } from './types';
+
+const day = 86_400_000;
+const normalRun = 11_000;
+const maxRun = 24_000;
+const detail = 80; // A 4 ms fiber crossing gets 320 ms at 1×.
+const settle = 8; // Up to 640 ms of screen time after a handoff.
+
+export function departure(m: Mark) {
+	// Some observations are simultaneous, including jobs already on the
+	// floor at zero. Never show a packet before its recorded dispatch.
+	return Math.max(0, m.at - messageHopMs, m.departed ?? 0, m.request?.at ?? 0);
+}
+
+interface Boundary {
+	at: number;
+	priority: number;
+	change: number;
+}
+
+/** Build one reversible mapping of simulated time to screen time. Adjacent
+ * arrivals share the same interval, so eight simultaneous copies still
+ * appear together. Never inspect a goal, scenario, verdict or grade. */
+export class ReplayPace implements ReplayScale {
+	private readonly times = [0];
+	private readonly screens = [0];
+	private readonly rates: number[];
+	private readonly detailRate: number;
+	readonly length: number;
+
+	constructor({ duration, marks }: Pick<Receipt, 'duration' | 'marks'>) {
+		const base = Math.min(128, normalRun / duration);
+		if (duration >= day || duration * detail <= maxRun) {
+			const connected = marks.some((m) => m.from !== undefined && m.from !== m.pad);
+			const rate = duration >= day ? 250 / day : connected ? Math.max(base, detail) : base;
+			this.rates = [rate];
+			this.detailRate = rate;
+			this.length = duration * rate;
+			return;
+		}
+
+		// An opening trip gets first claim on the time budget. Repeated
+		// trips share what remains. Long work and quiet spans keep advancing.
+		const boundaries: Boundary[] = [];
+		const seen = new Set<string>();
+		let firstReply = true;
+		function cover(start: number, end: number, priority: number) {
+			if (start >= duration || start >= end) return;
+			boundaries.push({ at: start, priority, change: 1 });
+			boundaries.push({ at: Math.min(end, duration), priority, change: -1 });
+		}
+		for (const m of marks) {
+			if (m.from !== undefined && m.from !== m.pad) {
+				const route = m.from + '/' + m.pad + '/' + m.op;
+				const start = departure(m);
+				// A preloaded tray or a simultaneous observation has no
+				// complete flight to follow. Save the close look for one that does.
+				const fresh = m.at - start >= messageHopMs - 1e-7 && !seen.has(route);
+				if (fresh) seen.add(route);
+				cover(start, m.at + settle, fresh ? 2 : 1);
+			}
+			if (firstReply && m.request && m.slip) {
+				// Follow a short query all the way through service. A multi-
+				// second job already has visible work between its handoffs.
+				if (m.at - m.request.at <= 100) cover(Math.max(0, m.request.at), m.at + settle, 2);
+				firstReply = false;
+			}
+		}
+		boundaries.sort((a, b) => a.at - b.at);
+		const active = [0, 0, 0];
+		const lengths = [0, 0, 0];
+		const priorities: number[] = [];
+		let prev = 0;
+		const interval = (end: number) => {
+			if (end <= prev) return;
+			const priority = active[2] ? 2 : active[1] ? 1 : 0;
+			lengths[priority] += end - prev;
+			if (priorities.at(-1) !== priority) {
+				if (prev) this.times.push(prev);
+				priorities.push(priority);
+			}
+			prev = end;
+		};
+		for (const b of boundaries) {
+			interval(b.at);
+			active[b.priority] += b.change;
+		}
+		interval(duration);
+		let budget = maxRun - normalRun;
+		const rates = [base, base, base];
+		for (const priority of [2, 1]) {
+			if (!lengths[priority]) continue;
+			const extra = Math.min(detail - base, Math.max(0, budget) / lengths[priority]);
+			rates[priority] += extra;
+			budget -= extra * lengths[priority];
+		}
+		this.rates = priorities.map((p) => rates[p]);
+		this.detailRate = Math.max(...rates);
+		for (let i = 1; i < this.times.length; i++)
+			this.screens.push(this.screens[i - 1] + (this.times[i] - this.times[i - 1]) * this.rates[i - 1]);
+		this.length = this.screenAt(duration);
+	}
+
+	private index(at: number, starts: readonly number[]) {
+		let lo = 0,
+			hi = starts.length;
+		while (hi - lo > 1) {
+			const mid = (lo + hi) >>> 1;
+			if (starts[mid] <= at) lo = mid;
+			else hi = mid;
+		}
+		return lo;
+	}
+
+	screenAt(at: number) {
+		const i = this.index(at, this.times);
+		return this.screens[i] + (at - this.times[i]) * this.rates[i];
+	}
+
+	compressed(at: number) {
+		return this.rates[this.index(at, this.times)] * 1.5 < this.detailRate;
+	}
+
+	simulatedAt(screenMs: number) {
+		const i = this.index(screenMs, this.screens);
+		return this.times[i] + (screenMs - this.screens[i]) / this.rates[i];
+	}
+}

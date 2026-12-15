@@ -72,4 +72,6 @@ export interface Mark {
 	from?: number; // fiber from another pad for this handoff
 	version?: number;
 	until?: number; // end of sustained work, optional
+	/** Records the outcome of an earlier timed operation without starting another one. */
+	completesService?: boolean;
 }

@@ -67,10 +67,21 @@ export function fiber(c: Pen, images: Record<string, HTMLImageElement>, jacket: 
 			plug(false);
 			plug(true);
 		},
-		pulse(ctx: Pen, elapsed: number, reply = false, color = reply ? '#7ecbff' : '#6bffd5') {
+		pulse(ctx: Pen, elapsed: number, reply = false, color = reply ? '#7ecbff' : '#6bffd5', trailFraction = 0) {
 			if (elapsed < 0 || elapsed > messageHopMs + 6) return;
 			const front = Math.min(samples.length - 1, Math.round((elapsed / messageHopMs) * samples.length));
 			const alpha = elapsed > messageHopMs ? 1 - (elapsed - messageHopMs) / 6 : 1;
+			// A compressed hop may fit between frames. Leave a dim trace back from the receiving
+			// socket on the same optical core, without extending the flight or moving its tip.
+			if (elapsed >= messageHopMs && trailFraction > 0 && alpha > 0) {
+				const tail = Math.round(front * Math.min(1, trailFraction));
+				ctx.fillStyle = color;
+				for (let i = 25; i <= tail; i += 2) {
+					const p = samples[reply ? i : front - i];
+					ctx.globalAlpha = alpha * (0.07 + 0.32 * (1 - i / tail));
+					ctx.fillRect(p.x - 1, p.y - 1, 3, 3);
+				}
+			}
 			for (let i = Math.min(front, 24); i >= 0; i--) {
 				const p = samples[reply ? samples.length - 1 - front + i : front - i];
 				ctx.fillStyle = color;

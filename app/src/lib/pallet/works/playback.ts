@@ -1,5 +1,6 @@
 import type { Joint } from '../../game/packet-mark';
 import type { Shift } from './catalog';
+import { ReplayPace } from './replay-pace';
 import type { Receipt, Mark, Check, Machine } from './types';
 import { Intake, spillDuration } from '../progress';
 import { QueueLine, type Delivery } from '../../game/resources/broker';
@@ -91,6 +92,7 @@ export class StationView {
 		readonly indexOnDeck: number,
 		readonly span: number,
 		marks: readonly Mark[],
+		pace?: ReplayPace,
 	) {
 		for (const receipt of marks) {
 			if (receipt.pad !== indexOnDeck && !(kind === 'queue' && receipt.from === indexOnDeck)) continue;
@@ -99,11 +101,14 @@ export class StationView {
 				receipt.from === indexOnDeck && receipt.departed !== undefined
 					? { ...receipt, at: receipt.departed }
 					: receipt;
-			const until = m.until ?? m.at + span;
+			// A measured service always occupies its real interval. Brief
+			// acknowledgement strokes should finish before the next handoff.
+			const until =
+				m.until ?? (pace && m.op !== 'wait' ? pace.simulatedAt(pace.screenAt(m.at) + 400) : m.at + span);
 			this.strokes.push({
 				mark: m,
 				until,
-				tray: crate(m, span),
+				tray: crate(m, until - m.at),
 				item: { key: shape(m), version: m.version ?? 1 },
 			});
 			if (kind === 'app' && (m.op === 'wait' || m.op === 'drop'))
@@ -153,7 +158,7 @@ export class StationView {
 		else {
 			if (this.shelf.length === 2) {
 				const removed = this.shelf.shift();
-				if (removed?.key === this.work?.tray.order.key) this.work = s;
+				if (!s.mark.completesService && removed?.key === this.work?.tray.order.key) this.work = s;
 			}
 			this.shelf.push(s.item);
 		}
@@ -185,13 +190,14 @@ export class StationView {
 			else if (m.op !== 'wait') {
 				if (this.loss && this.loss.until === undefined) this.loss = undefined;
 				if (
-					!this.work ||
-					this.work.until <= m.at ||
-					(m.component !== undefined && this.work.mark.op === 'read' && m.op === 'work') ||
-					m.until !== undefined ||
-					m.purge ||
-					m.op === 'write' ||
-					m.op === 'copy'
+					!m.completesService &&
+					(!this.work ||
+						this.work.until <= m.at ||
+						(m.component !== undefined && this.work.mark.op === 'read' && m.op === 'work') ||
+						m.until !== undefined ||
+						m.purge ||
+						m.op === 'write' ||
+						m.op === 'copy')
 				)
 					this.work = s;
 				if (this.kind === 'store' || this.kind === 'replica' || this.kind === 'cache') {
@@ -226,7 +232,7 @@ export class StationView {
 export class Playback {
 	readonly receipt: Receipt;
 	readonly span: number;
-	readonly pace: number;
+	readonly pace: ReplayPace;
 	readonly passed: boolean;
 	readonly stations: StationView[];
 	readonly wires: [number, number][];
@@ -245,6 +251,10 @@ export class Playback {
 	box?: Mark;
 	/** The client can only display a shipment that has reached it. */
 	delivered?: Mark;
+	/** Last delivered box still on the lift, cleared by the next dispatch. */
+	liftReply?: Mark;
+	/** A newer dispatch supersedes the case's previous stop. Show only its request slip. */
+	pendingOrder?: Mark;
 	currentPair?: Mark;
 	chosen?: Mark;
 	edit?: Mark;
@@ -254,13 +264,15 @@ export class Playback {
 	) {
 		const r = (this.receipt = shift.measure(pins));
 		this.span = Math.max(12, r.duration / 32);
-		this.pace = r.duration >= day ? day / 250 : Math.max(1 / 128, r.duration / 8500);
+		this.pace = new ReplayPace(r);
 		this.passed = r.checks.every(passes);
 		this.wires = connections(r, shift, pins);
 		this.pinsByPad = shift.card.pads.map((pad, i) =>
 			shift.card.sockets.flatMap((s, j) => (s.pad === (pad.settingsFrom ?? i) ? [j] : [])),
 		);
-		this.stations = shift.card.pads.map(({ kind }, i) => new StationView(kind, i, this.span, r.marks));
+		this.stations = shift.card.pads.map(
+			({ kind }, i) => new StationView(kind, i, this.span, r.marks, this.pace),
+		);
 		const gap = r.marks.findIndex((m) => m.slip && !m.slip.complete);
 		const late = r.marks.findIndex((m) => m.slip?.late);
 		// A refused request or a scheduled outage can be entirely expected.
@@ -326,10 +338,18 @@ export class Playback {
 				: found === undefined
 					? undefined
 					: this.receipt.marks[found];
-			if (this.receipt.stops) {
+			if (this.receipt.stops || (this.box && !this.box.slip)) {
 				const last = this.boxes.findLast((i) => i <= cursor);
 				this.delivered = last === undefined ? undefined : this.receipt.marks[last];
 			} else this.delivered = this.box;
+			// The dock follows the latest physical handoff. A selected ledger entry
+			// or an intermediate stop can still be open in the cutaway above it.
+			const sent = this.dispatched?.request?.at ?? -Infinity;
+			this.liftReply = this.delivered && this.delivered.at >= sent ? this.delivered : undefined;
+			this.pendingOrder =
+				!this.chosen?.order && now < this.receipt.duration && sent > (this.box?.at ?? -Infinity)
+					? this.dispatched
+					: undefined;
 		}
 		if (this.comparisons.length) {
 			const m = this.chosen ?? this.receipt.marks[this.at(now)];

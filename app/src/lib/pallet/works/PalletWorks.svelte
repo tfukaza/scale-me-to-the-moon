@@ -195,13 +195,18 @@
 	let stepped = $state(false);
 	const showingResult = $derived(end && !stepped && play.resultBox >= 0);
 	const selectedMark = $derived(showingResult ? play.resultBox : at);
-	const displayed = $derived(
-		showingResult ? play.resultBox : !running && stamp?.order ? at : replies.findLast((i) => i <= at),
-	);
+	const pickedOrder = $derived(!running && stamp?.order && stamp.at === time);
+	const pending = $derived(time < receipt.duration && !pickedOrder ? play.pendingOrder : undefined);
+	const displayed = $derived.by(() => {
+		if (pending) return;
+		if (showingResult) return play.resultBox;
+		if (pickedOrder) return at;
+		return replies.findLast((i) => i <= at);
+	});
 	const delivery = $derived(displayed === undefined ? undefined : receipt.marks[displayed]);
 	const showingOrder = $derived(!delivery || saved);
 	const input = $derived(inside ? delivery?.input : undefined);
-	const request = $derived(showingOrder ? (delivery ?? play.preview)?.request : undefined);
+	const request = $derived(showingOrder ? (pending ?? delivery ?? play.preview)?.request : undefined);
 	const order = $derived(input?.order ?? request?.order ?? (delivery ?? play.preview)?.order);
 	const pageCount = $derived(Math.max(1, Math.ceil((order?.wells.length ?? 0) / 6)));
 	const orderPage = $derived(Math.min(pageCount - 1, sheet));
@@ -216,7 +221,7 @@
 			.slice(orderPage * 6, orderPage * 6 + 6)
 			.flatMap((w) => {
 				const p = showingOrder ? w.wanted : w.actual;
-				if ((delivery ?? play.preview)?.contents === 'receipts') {
+				if ((pending ?? delivery ?? play.preview)?.contents === 'receipts') {
 					if (!p) return w.wanted ? ['Missing #' + w.wanted.key] : [];
 					const via = p.via === 'secondary' ? 'box' : p.via === 'cache' ? 'Redis' : 'direct';
 					return [
@@ -271,7 +276,7 @@
 									? 'Lookup stamps · ' + delivery?.text
 									: (input?.text ?? delivery?.text),
 	);
-	const earlier = $derived(replies.findLast((i) => i < (displayed ?? -1)));
+	const earlier = $derived(replies.findLast((i) => (pending ? i <= at : i < (displayed ?? -1))));
 	const later = $derived(replies.find((i) => i > selectedMark));
 	const incident = $derived(receipt.marks[play.problem]);
 	const inspecting = $derived(!running && !!stamp?.slip && !end);
@@ -695,7 +700,10 @@
 				onclick={() => (details = !details)}><PixelIcon name="Layers3" size={18} /></button
 			>
 		{/if}
-		<output>{timestamp(time)}</output>
+		<output title="Simulated time. The double arrow marks faster playback between detailed passes.">
+			{#if running && play.pace.compressed(time)}<span class="catchup" aria-hidden="true">»</span>{/if}
+			{timestamp(time)}
+		</output>
 	</div>
 	<input
 		aria-label="Replay"
@@ -792,7 +800,9 @@
 									? 'Edit · ' + timestamp(time)
 									: displayed === undefined
 										? card.cargo === 'order'
-											? 'Order'
+											? pending?.request
+												? 'Order · ' + timestamp(pending.request.at)
+												: 'Order'
 											: 'Blueprint'
 										: (viewingRows
 												? 'Rows · '
@@ -952,7 +962,7 @@
 								aria-pressed={!showingOrder && !input}
 								onclick={() => {
 									if (running) seek(clock.playhead);
-									if (!delivery) jump(play.boxes[0]);
+									if (!delivery) jump(pending ? receipt.marks.indexOf(pending) : play.boxes[0]);
 									inside = false;
 									sheet = 0;
 									saved = false;
@@ -1630,6 +1640,13 @@
 	.transport input {
 		flex: 1;
 		min-width: 65px;
+	}
+	.catchup {
+		color: var(--lunar-mint);
+	}
+	.transport output {
+		text-align: right;
+		min-width: 106px;
 	}
 	.transport button,
 	.ticket button {

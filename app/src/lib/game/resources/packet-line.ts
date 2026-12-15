@@ -522,7 +522,7 @@ export class PacketLine {
 			undefined,
 			undefined,
 			row.version,
-		);
+		).completesService = true;
 		if (p.purge && p.cache)
 			this.at(t + hop, () => {
 				const old = this.copies.get(row.code);

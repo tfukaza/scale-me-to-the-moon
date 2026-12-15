@@ -1,11 +1,11 @@
-import { PaceClock, trafficAhead } from '../game/pace';
+import { PaceClock, trafficAhead, type ReplayScale } from '../game/pace';
 import type { TrafficView } from '../game/traffic';
 
 export interface PacedModel {
 	/** False while paused: the playhead stands still. */
 	active(): boolean;
-	/** Simulated ms per real ms at 1×. */
-	pace(): number;
+	/** Simulated ms per real ms at 1×, or the complete mapping for a recording. */
+	pace(): number | ReplayScale;
 	speed(): number;
 	traffic(): TrafficView | undefined;
 	/**

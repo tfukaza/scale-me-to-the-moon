@@ -20,6 +20,23 @@ Choose **Play campaign** on the title screen or [open the floor](http://127.0.0.
 
 Complete the 116 required goals in any order. **Chapters** can return to the first unfinished one. Optional shifts and practice labs do not increase this count. **Scenarios** and **Play Tutorial** on the title screen still open the earlier game with separate saves.
 
+## Reading the floor at 1×
+
+[Watch the 16-second comparison](recordings/pace-comparison.mp4). Both sides start together with the same winning build. Watch the first six seconds of **The new nozzle**, then the first ten seconds of **Landing day**. In the opener, follow the loaded pallet to PostgreSQL and the acknowledgement back to the launch dock. On Landing day, follow a receipt through RabbitMQ and Celery into the crew boxes before the first crew arrives.
+
+The original replay fit most runs into 8.5 seconds. A 4 ms fiber crossing in a six-second workload took 5.7 ms on screen. At 60 Hz, the crossing could fall entirely between frames. The revised 1× gives a complete opening crossing about 320 ms. The individual machines still share the same playhead.
+
+| Winning build | Simulated duration | Previous first full hop on screen | Revised first full hop | Revised run at 1× |
+| --- | ---: | ---: | ---: | ---: |
+| The new nozzle | 228 ms | 149 ms | 320 ms | 18.24 s |
+| Edge CDN, goal 2 | 356 ms | 96 ms | 320 ms | 21.26 s |
+| Landing day | 6 s | 5.7 ms | 320 ms | 24 s |
+| Video site, goal 6 | 30 s | 1.1 ms | 320 ms | 24 s |
+
+Short runs play at a steady pace. Longer runs give the first complete trip on each route and the first short request more time. **»** beside the simulated time means the replay is moving faster between those detailed stretches. Compare latency using the printed milliseconds. A fading trace shows where a fast burst just went. Simultaneous requests stay simultaneous, so use Pause and the tray arrows to read individual receipts. Changing playback speed scales the same sequence. **Finish** still jumps straight to the outcome. Calendar boards retain 250 ms per simulated day.
+
+The [pacing test](../../app/src/lib/pallet/works/__tests__/replay-pace.test.ts) exercises a starter and a passing design for each of 116 goals. Among the 208 non-calendar recordings with a complete fiber hop, 116 previously gave the first hop less than one 60 Hz frame. All 208 now give it at least 250 ms. The tradeoff is more viewing time. The average non-calendar replay rose from 8.5 to 20.9 seconds, with a ceiling of 24 seconds at 1×. These are playback measurements. A useful human playtest is whether a new player can point to the first write, the acknowledgement and a subsequent clone without pausing.
+
 ## Two ways to learn the same operation
 
 [The CPU lab](http://127.0.0.1:5197/campaign?chapter=night&goal=1&extra=1) exposes the routing and placement problem after the introductory Store and Clone exercise. Two Node.js hosts share three rented CPUs. Each socket accepts a Filter, an Assembler or an empty slot. The router can send each input type to A, B or both.
@@ -70,4 +87,4 @@ node tools/art/lunar/record-campaign.mjs
 node tools/art/lunar/record-fanout.mjs
 ```
 
-The recording samples the live renderer at chosen simulation times. The camera framing and playback rates were set for review. The game clock and recorded outcomes are unchanged.
+The workshop and fan-out recordings sample the live renderer at chosen simulation times. The pacing comparison uses the actual Run control with 40 ms browser steps on both sides. To reproduce it, run `node tools/art/lunar/record-pace.mjs before` against a server at the baseline revision `ffca084`. Point the runner at the revised build and use `after`, then `compare`. All three commands use the same recording directory in the study checkout.
