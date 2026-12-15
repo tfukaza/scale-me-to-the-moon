@@ -12,6 +12,8 @@ export interface Socket {
 	/** Optional second endpoint. A cable fits position 1, position 0 unplugs. */
 	jack?: number;
 	toggles?: readonly string[];
+	/** Show the number of subscriber boxes for each part. */
+	reach?: boolean;
 	symbols?: readonly { name: string; part: number; reach?: number }[];
 	pad: number;
 	title: string;

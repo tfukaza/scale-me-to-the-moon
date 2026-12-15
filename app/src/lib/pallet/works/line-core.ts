@@ -81,7 +81,7 @@ export function configure(card: LineCard, pins: readonly number[]): StationPlan 
 }
 export interface Work {
 	/** Independent request and actual payload. An empty payload requests a clone from storage. */
-	box?: { wanted: readonly Piece[]; payload: readonly Piece[] };
+	box?: { wanted: readonly Piece[]; payload: readonly Piece[]; pick?: Piece };
 	kind: string;
 	operation: 'produce' | 'reserve' | 'edit' | 'ship' | 'print' | 'credit';
 	at: number;
@@ -128,6 +128,8 @@ export interface Upload {
 export interface Feed {
 	mode: 'projection';
 	stock?: readonly string[];
+	/** Show the input envelope and the actual pieces pulled from the saved box. */
+	orders?: boolean;
 	load: FeedLoad;
 	duration: number;
 }
@@ -166,6 +168,7 @@ export interface LineCard extends OrderCard {
 /** Collect only observations. Targets are never passed to the operation scheduling work. */
 export class Tape {
 	readonly marks: Mark[] = [];
+	review?: Receipt['review'];
 	fitted?: Fitted[];
 	readonly values: Partial<Record<Metric, number>> = {};
 	constructor(readonly duration: number) {}
@@ -190,6 +193,7 @@ export class Tape {
 		return {
 			duration: this.duration,
 			fitted: this.fitted,
+			review: this.review,
 			marks: this.marks.sort((a, b) => a.at - b.at),
 			checks: goals.map(([metric, name, target, max, unit]) => ({
 				name,

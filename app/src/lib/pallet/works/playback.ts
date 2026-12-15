@@ -262,7 +262,9 @@ export class Playback {
 		}
 		for (const [i, m] of r.marks.entries()) if (m.slip) this.boxes.push(i);
 		this.preview =
-			shift.card.cargo === 'order' ? r.marks.find((m) => m.order) : r.marks.find((m) => m.models && m.slip);
+			shift.card.cargo === 'order'
+				? r.marks.find((m) => m.order && m.slip)
+				: r.marks.find((m) => m.models && m.slip);
 		this.pages = r.marks.some((m) => m.slip !== undefined);
 		this.inspect =
 			review >= 0 ? review : this.pages ? r.marks.findIndex((m) => m.slip?.complete && !m.slip.late) : -1;
@@ -284,7 +286,7 @@ export class Playback {
 			// Before Run, a blocked request at t=0 is still only a preview.
 			const cursor = this.chosen || now === 0 ? index : this.at(now);
 			const found = this.boxes.findLast((i) => i <= cursor);
-			this.box = found === undefined ? undefined : this.receipt.marks[found];
+			this.box = this.chosen?.order ? this.chosen : found === undefined ? undefined : this.receipt.marks[found];
 		}
 		if (this.comparisons.length) {
 			const m = this.chosen ?? this.receipt.marks[this.at(now)];

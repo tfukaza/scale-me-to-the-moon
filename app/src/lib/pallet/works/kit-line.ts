@@ -72,7 +72,7 @@ const reservations: LineCard = {
 		work: jobs(reserve).work.map((job) => ({
 			...job,
 			unavailable: undefined,
-			box: { wanted: [requests[job.key - 1]], payload: [] },
+			box: { wanted: [requests[job.key - 1]], payload: [], pick: requests[job.key - 1] },
 		})),
 	},
 	goals: [
@@ -112,7 +112,7 @@ const clearance: LineCard = {
 	cargo: 'order',
 	title: 'The interrupted pair',
 	brief:
-		'A tank proves stock. A solar array proves payment. Both receipts carry the order number. Node.js restarts at 5 s. Send four complete pairs by 11 s.',
+		'Tank means stock. Solar array means payment. Match both receipts by order. Node.js restarts at 5 s. Ship four pairs by 11 s.',
 	lesson:
 		'A gate can join receipts by order in either arrival order. Durable storage lets a receipt from before the restart meet its partner afterward.',
 	sockets: [
@@ -129,7 +129,10 @@ const clearance: LineCard = {
 			),
 			toggles: ['Stock', 'Payment'],
 		},
-		confirm.sockets[1],
+		{
+			...confirm.sockets[1],
+			help: 'Node.js loses its RAM at restart. PostgreSQL keeps each receipt and takes 50 ms per save.',
+		},
 	],
 	start: [3, 0],
 	goals: [
@@ -166,11 +169,12 @@ function crews(
 		brief,
 		lesson,
 		start,
-		cargo: 'parts',
+		cargo: 'order',
 		pads: [{ kind: 'client', name: 'Launch dock' }, ...card.pads.slice(1)],
 		sockets: filters,
 		load: {
 			mode: 'projection',
+			orders: true,
 			stock: names,
 			duration: card.load.duration,
 			load: { audiences: audience, writers: [1, 0, 4], burst },
@@ -195,6 +199,19 @@ const rush = crews(
 	'Fan-out on write prepares a materialized view. Readers can clone it cheaply once updates arrive. Fetching a missing master on read still costs a lookup per crew.',
 );
 
+// Same workload, with one fewer batch of writes available. The saved
+// designs that differ only in which master they read can now diverge.
+const limited: LineCard = {
+	...rush,
+	title: 'One fewer batch',
+	brief:
+		'Same eight crews. Fins, nose cones and tanks change in turn. Keep 95% current in 200 ms and every update within 500 ms. You can spend 32 box updates.',
+	lesson:
+		'One changed master went straight into each delivery. That avoided 16 box updates. A part that never changed would have saved no writes.',
+	start: [63, 1, 0],
+	goals: [...rush.goals, ['writes', 'Box updates', 32, true]],
+};
+
 const filmSlots = [
 	fit(
 		1,
@@ -218,6 +235,7 @@ films[1].brief =
 	'Two films arrive now. Public fiber fails at 2 s. A third upload starts at 3 s. Get two four-part HD packages into private S3 by 6 s for $24/hr or less.';
 
 export const kitLine: Line<LineCard> = {
+	extra: new Map([[rush, limited]]),
 	cards: [truck, reservations, revisions, clearance, quiet, rush, ...films],
 	run(card, pins, seed) {
 		return card.load.mode === 'projection' ? kits.run(card, pins, seed) : line.run(card, pins, seed);

@@ -117,7 +117,10 @@
 	// An explicit step at that time must take precedence over the summary.
 	let stepped = $state(false);
 	const showingResult = $derived(end && !stepped && play.resultBox >= 0);
-	const displayed = $derived(showingResult ? play.resultBox : replies.findLast((i) => i <= at));
+	const selectedMark = $derived(showingResult ? play.resultBox : at);
+	const displayed = $derived(
+		showingResult ? play.resultBox : !running && stamp?.order ? at : replies.findLast((i) => i <= at),
+	);
 	const delivery = $derived(displayed === undefined ? undefined : receipt.marks[displayed]);
 	const showingOrder = $derived(!delivery || saved);
 	const input = $derived(inside ? delivery?.input : undefined);
@@ -170,7 +173,7 @@
 								: (input?.text ?? delivery?.text),
 	);
 	const earlier = $derived(replies.findLast((i) => i < (displayed ?? -1)));
-	const later = $derived(replies.find((i) => i > (showingResult ? play.resultBox : at)));
+	const later = $derived(replies.find((i) => i > selectedMark));
 	const incident = $derived(receipt.marks[play.problem]);
 	const inspecting = $derived(!running && !!stamp?.slip && !end);
 	let brief = $state<HTMLElement>();
@@ -304,6 +307,7 @@
 		seek(receipt.marks[i].at, i);
 		if (
 			(receipt.marks[i].slip ||
+				receipt.marks[i].stage ||
 				receipt.marks[i].comparison ||
 				receipt.marks[i].pair ||
 				receipt.marks[i].models?.edit) &&
@@ -558,13 +562,15 @@
 												? card.cargo === 'order'
 													? 'Order · '
 													: 'Saved · '
-												: showingResult
-													? play.passed
-														? 'Check · '
-														: 'Miss · '
-													: end && shift.level
-														? 'Last · '
-														: 'Box · ') + timestamp(request?.at ?? receipt.marks[displayed].at)}
+												: delivery?.stage
+													? delivery.stage + ' · '
+													: showingResult
+														? play.passed
+															? 'Check · '
+															: 'Miss · '
+														: end && shift.level
+															? 'Last · '
+															: 'Box · ') + timestamp(request?.at ?? receipt.marks[displayed].at)}
 						{magnify ? '−' : '+'}</button
 					>
 					<button
@@ -611,16 +617,16 @@
 				{/if}
 				{#if card.cargo === 'order'}
 					<div class="row comparison">
-						<button
-							class:chosen={showingOrder}
-							aria-pressed={showingOrder}
-							onclick={() => {
-								if (running) seek(clock.playhead);
-								inside = false;
-								sheet = 0;
-								saved = true;
-							}}>Order</button
-						>
+						{#if !delivery?.stage || delivery.request}<button
+								class:chosen={showingOrder}
+								aria-pressed={showingOrder}
+								onclick={() => {
+									if (running) seek(clock.playhead);
+									inside = false;
+									sheet = 0;
+									saved = true;
+								}}>Order</button
+							>{/if}
 						{#if delivery?.input}<button
 								class:chosen={!!input}
 								aria-pressed={!!input}
@@ -641,7 +647,7 @@
 								inside = false;
 								sheet = 0;
 								saved = false;
-							}}>Delivery</button
+							}}>{delivery?.stage ?? 'Delivery'}</button
 						>
 						{#if pageCount > 1}
 							<button
@@ -658,11 +664,13 @@
 							(request
 								? 'Empty pallet'
 								: input
-									? 'References only'
+									? (input.empty ?? 'References only')
 									: order
 										? showingOrder
 											? 'No parts requested'
-											: 'Empty tray'
+											: delivery?.stage === 'Ledger'
+												? 'Empty ledger'
+												: 'Empty tray'
 										: 'Waiting for a delivery')}</small
 					>
 				{:else if play.steps.length}
@@ -848,8 +856,7 @@
 								>
 									<i class="piece" style={choiceStyle(symbol.part, true)}></i>
 									<span
-										>{included ? '✓ ' : ''}{symbol.name}{#if card.cargo === 'parts'}<small
-												>{symbol.reach} boxes</small
+										>{included ? '✓ ' : ''}{symbol.name}{#if socket.reach}<small>{symbol.reach} boxes</small
 											>{/if}</span
 									>
 								</button>
@@ -936,11 +943,13 @@
 								? 'Trace reply'
 								: incident?.assemblies || incident?.pair || incident?.comparison
 									? 'Trace joint'
-									: incident?.slip
-										? incident.slip.complete
-											? 'Trace late reply'
-											: 'Trace gap'
-										: 'Trace incident'}</button
+									: incident?.stage === 'Held'
+										? 'Trace hold'
+										: incident?.slip
+											? incident.slip.complete
+												? 'Trace late reply'
+												: 'Trace gap'
+											: 'Trace incident'}</button
 					>{/if}
 			</div>
 			{#if compared.wait >= 0 && (compared.delta || play.problem < 0 || (incident?.slip?.late && receipt.marks[compared.wait].queue))}
@@ -968,12 +977,18 @@
 			{/if}
 		{/if}
 		<div class="row slip">
-			<button aria-label="Previous receipt" disabled={at < 0} onclick={() => jump(at - 1)}>‹</button>
-			<button aria-label="Next receipt" disabled={at >= receipt.marks.length - 1} onclick={() => jump(at + 1)}
-				>›</button
+			<button aria-label="Previous receipt" disabled={selectedMark < 0} onclick={() => jump(selectedMark - 1)}
+				>‹</button
+			>
+			<button
+				aria-label="Next receipt"
+				disabled={selectedMark >= receipt.marks.length - 1}
+				onclick={() => jump(selectedMark + 1)}>›</button
 			>
 			<p>
-				{#if stamp}<strong>{card.pads[stamp.pad].name} · {timestamp(stamp.at)}</strong> {stamp.text}
+				{#if showingResult && delivery}<strong>{card.pads[delivery.pad].name} · {timestamp(delivery.at)}</strong>
+					{delivery.text}
+				{:else if stamp}<strong>{card.pads[stamp.pad].name} · {timestamp(stamp.at)}</strong> {stamp.text}
 				{:else}Tap a + machine, then tap or drag a part to fit it.{#if card.sockets.some((s) => s.jack !== undefined)}
 						{' '}Drag between machines to connect or cut fiber.{/if}{/if}
 			</p>
@@ -1042,7 +1057,7 @@
 			{/each}
 			<h3>Receipts · tap to replay</h3>
 			{#each receipt.marks as m, i}
-				<button class="entry" class:missed={missed(m)} class:chosen={i === at} onclick={() => jump(i)}>
+				<button class="entry" class:missed={missed(m)} class:chosen={i === selectedMark} onclick={() => jump(i)}>
 					<small>{timestamp(m.at)} · {card.pads[m.pad].name}</small>{m.text}
 				</button>
 			{/each}

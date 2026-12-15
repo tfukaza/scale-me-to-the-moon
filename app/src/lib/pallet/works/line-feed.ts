@@ -1,6 +1,7 @@
 import { messageHopMs } from '../../game/traffic';
 import type { Mark } from './types';
 import { packPage } from '../../game/resources/packing-slip';
+import { inspectOrder, piece, requestSlip, type Piece } from '../../game/resources/order';
 import { FeedService, type FeedPage } from '../../factory/feed-service';
 import { editions } from '../../construction/profiles';
 import { bench, fit, type Feed, type Goal, type LineCard, type StationPlan, type Tape } from './line-core';
@@ -183,6 +184,44 @@ export const growth: LineCard = {
 };
 
 const deadline = 200;
+
+/** Inspect the same slot snapshot that served this visit. A revision is a
+ * publication ID, shared by all the boxes that received that master. */
+function packageRead(page: FeedPage, entry: Mark, stock: readonly string[], cloned: boolean) {
+	const crew = Number(page.packet.key) + 1;
+	const wanted: Piece[] = [];
+	const actual: Piece[] = [];
+	const stored: Piece[] = [];
+	const pulls: string[] = [];
+	for (const source of page.sources) {
+		const { author, ids, returned, pulled } = source;
+		if (ids.length) wanted.push(piece(author, crew, ids[0]));
+		if (source.stored !== undefined) stored.push(piece(author, crew, source.stored, 'secondary'));
+		if (pulled) pulls.push(stock[author]);
+		if (returned !== undefined) {
+			const via = !pulled?.includes(returned) ? 'secondary' : page.hits.has(author) ? 'cache' : 'primary';
+			actual.push(piece(author, crew, returned, via));
+		}
+	}
+	entry.request = requestSlip(page.sent, 'Read', 'Package', crew + ' · complete kit');
+	entry.order = inspectOrder(wanted, actual).order;
+	entry.input = {
+		label: 'Saved box',
+		text:
+			'Crew ' +
+			crew +
+			' · ' +
+			stored.length +
+			'/' +
+			wanted.length +
+			' packed · ' +
+			(cloned ? 'cloned' : 'skipped'),
+		order: inspectOrder(stored, stored).order,
+		empty: 'Empty box',
+	};
+	if (pulls.length > 0 && pulls.length <= 2) entry.text += ' · read ' + pulls.join(' + ');
+}
+
 function unpack(page: FeedPage, batch: Feed, plan: StationPlan, tape: Tape) {
 	const reader = Number(page.packet.key);
 	const stock = batch.stock;
@@ -270,6 +309,10 @@ function unpack(page: FeedPage, batch: Feed, plan: StationPlan, tape: Tape) {
 	);
 	if (entry) {
 		entry.slip = slip;
+		if (stock && batch.orders) {
+			packageRead(page, entry, stock, plan.list);
+			return;
+		}
 		if (stock) {
 			entry.stale = page.sources.flatMap((s) =>
 				s.returned !== undefined && !s.ids.includes(s.returned) ? [s.author] : [],
@@ -502,6 +545,20 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 			);
 	}
 	const result = model.metrics();
+	if (batch.orders) {
+		const box = tape.marks.findLast((m) => m.slip && m.request);
+		const duplicate = result['Duplicate IDs'] ?? 0;
+		if (box)
+			tape.review = {
+				box,
+				note:
+					result['List writes'] +
+					' box updates · ' +
+					(result['Database lookups'] ?? 0) +
+					' DB lookups' +
+					(duplicate ? ' · ' + duplicate + ' duplicates merged' : ''),
+			};
+	}
 	tape.count('onTime', Math.round(result['Timely current lists (%)'] * 100) / 100);
 	tape.count('writes', result['List writes']);
 	tape.count('longest', result['Longest update (ms)']);

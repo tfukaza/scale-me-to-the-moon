@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { kitLine } from '../kit-line';
 import { lineWins } from './kit-line-fixture';
-import { passes } from '../playback';
+import { passes, Playback } from '../playback';
 import { piece } from '../../../game/resources/order';
+import { extras, kitShifts, urlFor } from '../catalog';
 
 const run = (i: number, pins: readonly number[]) => kitLine.run(kitLine.cards[i], pins, 7143);
 const values = (i: number, pins: readonly number[]) => run(i, pins).checks.map((c) => c.value);
@@ -45,6 +46,9 @@ describe('Jobs with stamped contents', () => {
 		expect(values(0, [1, 1, 1])).toEqual([10, 2, 10]);
 		expect(values(0, [0, 1, 1])).toEqual([5, 6, 10]);
 		expect(values(0, [1, 1, 0])).toEqual([7, 5, 10]);
+		const fair = run(0, [1, 1, 0]).review!;
+		expect(fair.box).toMatchObject({ at: 6000, key: 15, request: { at: 4000, operation: 'Create' } });
+		expect(fair.note).toContain('6 late');
 		for (const pins of [
 			[1, 1, 1],
 			[1, 1, 0],
@@ -64,7 +68,7 @@ describe('Jobs with stamped contents', () => {
 		expect(missing.checks.map((c) => c.value)).toEqual([2, 0]);
 		expect(
 			missing.marks
-				.filter((m) => m.order)
+				.filter((m) => m.slip)
 				.map((m) => m.key)
 				.sort(),
 		).toEqual([2, 3]);
@@ -74,9 +78,26 @@ describe('Jobs with stamped contents', () => {
 		expect(values(2, [1])).toEqual([2, 0]);
 		expect(run(2, [1]).marks.filter((m) => m.slip?.late)).toHaveLength(1);
 		expect(values(2, [2])).toEqual([3, 0]);
+		const read = run(2, [0]).marks.find((m) => m.slip)!;
+		expect(read.request).toMatchObject({ operation: 'Read', at: 250, order: { actual: [] } });
+		expect(read.order?.actual).toEqual([piece(3, 1)]);
+		expect(read.input).toBeUndefined();
+		expect(run(2, [2]).marks.find((m) => m.slip)?.input?.order.actual).toEqual([piece(3, 1, 2)]);
+	});
+	it('uses a reservation tag separately from the expected contents', () => {
+		const card = kitLine.cards[1];
+		if (card.load.mode !== 'jobs') throw Error();
+		const work = card.load.work.map((w) =>
+			w.key === 1 && w.box ? { ...w, box: { ...w.box, wanted: [piece(4, 'Z')] } } : w,
+		);
+		const result = kitLine.run({ ...card, load: { ...card.load, work } }, [1, 0], 7143);
+		const sent = result.marks.find((m) => m.key === 1 && m.slip)!;
+		expect(sent.order?.actual).toEqual([piece(0, 'X')]);
+		expect(sent.slip?.complete).toBe(false);
+		expect(result.marks.some((m) => m.key === 4 && m.slip)).toBe(false);
 	});
 	it('matches independent receipts for the same order across a restart', () => {
-		const lost = run(3, [3, 0]).marks.filter((m) => m.order && !m.slip?.complete);
+		const lost = run(3, [3, 0]).marks.filter((m) => m.slip && !m.slip.complete);
 		expect(lost.map((m) => [m.key, m.order?.actual[0].part])).toEqual([
 			[2, 4],
 			[3, 5],
@@ -99,6 +120,69 @@ describe('Jobs with stamped contents', () => {
 		expect(values(5, [31, 1, 0])).toEqual([0, 330, 0]);
 		expect(values(5, [31, 1, 32])).toEqual([100, 330, 0]);
 		expect(values(5, [63, 1, 63])).toEqual([25, 330, 0]);
+	});
+	it('inspects the selected receipt, the surviving ledger and the shipped pair separately', () => {
+		const base = kitShifts.find((s) => s.key === 'kits/fulfillment/3')!;
+		const ram = new Playback(base, [3, 0]);
+		const db = new Playback(base, [3, 1]);
+		const cleared = ram.receipt.marks.find((m) => m.op === 'off')!;
+		expect(cleared.input?.order.actual).toHaveLength(4);
+		expect(cleared.order?.actual).toEqual([]);
+		expect(db.receipt.marks.find((m) => m.op === 'off')?.order).toEqual(cleared.input?.order);
+		const payment = db.receipt.marks.find((m) => m.stage === 'Incoming' && m.at === 2000)!;
+		expect(payment.request?.order.actual).toEqual([piece(5, 2)]);
+		for (const [at, part] of [
+			[2000, 5],
+			[6000, 4],
+		]) {
+			const atReceipt = ram.receipt.marks.findIndex((m) => m.stage === 'Ledger' && m.at === at);
+			ram.seek(at, atReceipt);
+			expect(ram.box?.request).toMatchObject({ operation: 'Create', object: 'Receipt', at });
+			expect(ram.box?.order?.actual).toEqual([piece(part, 2)]);
+			expect(ram.boxes).not.toContain(atReceipt);
+		}
+		const held = ram.receipt.marks[ram.resultBox];
+		expect(held.stage).toBe('Held');
+		expect(held.input?.order.actual).toEqual([piece(5, 2)]);
+		expect(held.order?.actual).toEqual([piece(4, 2)]);
+		const delivered = db.receipt.marks[db.resultBox];
+		expect(delivered.op).toBe('reply');
+		expect(delivered.at).toBe(7050);
+		expect(delivered.input?.order.actual).toEqual(held.input?.order.actual);
+		expect(delivered.order?.actual).toEqual([piece(5, 2), piece(4, 2)]);
+		expect(db.inspect).toBe(db.resultBox);
+		const partial = run(3, [1, 1]).marks.find((m) => m.slip && !m.slip.complete);
+		expect(partial).toMatchObject({ key: 3, at: 4050 });
+		expect(partial?.stage).toBeUndefined();
+		const recorded = run(3, [1, 1]).marks.find((m) => m.stage === 'Ledger' && m.key === 3 && m.at === 7050);
+		expect(recorded?.text).toContain('already released');
+		expect(recorded?.order?.actual).toHaveLength(2);
+		expect(partial?.order?.actual).toHaveLength(1);
+	});
+	it('measures how often the selected part actually changed in a transfer with the same readers', () => {
+		const base = kitShifts.find((s) => s.key === 'kits/reading-list/2')!;
+		const limited = extras.get(base)!;
+		expect(urlFor(limited)).toBe('?chapter=reading-list&goal=2&extra=1&mode=kits');
+		expect(limited.card.sockets).toBe(base.card.sockets);
+		for (const seed of [4919, 7143]) {
+			for (const part of [0, 1, 2, 3, 4, 5]) {
+				const mask = 1 << part;
+				const pins = [63 ^ mask, 1, mask];
+				const normal = base.measure(pins, seed);
+				const transfer = limited.measure(pins, seed);
+				const changes = [0, 1, 4].includes(part);
+				expect(normal.marks).toEqual(transfer.marks);
+				expect(normal.checks.every(passes)).toBe(true);
+				expect(transfer.checks.every(passes)).toBe(changes);
+				expect(transfer.review?.note).toBe((changes ? 32 : 48) + ' box updates · 48 DB lookups');
+				const last = transfer.review!.box;
+				expect(last.at - last.request!.at).toBe(178);
+				expect(last.input?.order.actual.map((p) => p.part)).not.toContain(part);
+				expect(last.order?.actual.find((p) => p.part === part)?.via).toBe('primary');
+				expect(last.order?.actual).toHaveLength(6);
+			}
+			expect(limited.measure([63, 1, 1], seed).review?.note).toContain('24 duplicates merged');
+		}
 	});
 	it('charges for each piece and rejects an incomplete HD package even if it finishes earlier', () => {
 		const card = kitLine.cards[6];

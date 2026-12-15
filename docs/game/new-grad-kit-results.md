@@ -6,7 +6,7 @@ Each link opens the prepared starter. Both runs use the same demand and seed 714
 
 The browser exercise played all 36 goals in sequence on a 1280 × 910 desktop and a 390 × 844 touch viewport. Each of the 15 compatible transitions needed another edit with the examples below. Other successful builds can anticipate the next load. For example a player who protects the editor in Morning edition before Rae checks her work keeps that route.
 
-The last column counts passing settings among all selectable arrangements, including inactive controls. These counts measure configuration space. They overstate the number of distinct ideas, especially when a later goal makes a previously idle socket useful. Across the 19,181 goal and settings combinations the simulator accepted 231. No passing trace contained an incomplete order slip. Dispatch has one passing arrangement with late jobs because it sets two on-time quotas. Some large workloads sample their visible slips. The exercise does not prove correctness for different traffic or measure human learning. The optional two-host experiment is counted separately below.
+The last column counts passing settings among all selectable arrangements, including inactive controls. These counts measure configuration space. They overstate the number of distinct ideas, especially when a later goal makes a previously idle socket useful. Across the 19,181 goal and settings combinations the simulator accepted 231. No passing trace contained an incomplete order slip. Dispatch has one passing arrangement with late jobs because it sets two on-time quotas. Some large workloads sample their visible slips. The exercise does not prove correctness for different traffic or measure human learning. The two optional shifts are counted separately below.
 
 | Chapter and goal | Starter → example · target | Previous example | Passing settings |
 |---|---|---|---:|
@@ -118,6 +118,34 @@ The [museum](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=edge-c
 **9 · Which IDs are known before the search?** The [first search](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=unexpected-query) starts with only cone 3 and nozzle 7. All designs ship the same ten capsules. A two-stamp reader with two individual indexes sees 200 entries and fetches ten records. One stamp sees 100 entries, fetches 100 records and discards 90. The paired index sees ten entries and fetches ten records. It exceeds the first shelf limit. The [crowd](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=unexpected-query&goal=2) justifies that extra shelf. The fourth intersection waits 138 ms and arrives in 216 ms. No parts were discarded, yet only 3/8 orders finish in time. With the paired lookup 8/8 finish.
 
 **10 · Does an empty tray have an owner?** In [Two owners](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=sharding) connect B and send cone and fins writes to B. Send nozzle and capsule reads to B. Each disk gets equal work. Four lookups visit the wrong owner and only 8/12 succeed. Match the two filters to reach 12/12. The four lookups take exactly the same time in both runs. Sending everything to B returns complete kits, but ten trips arrive late. Six distinct ways to choose two families for B succeed.
+
+## Follow a job through chapters 11–13
+
+**11 · Who gets the next free worker?** In [Shuttle pickup](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=dispatch), both workers finish 18 jobs for the same lease. Give all contested turns to tanks and all eight tanks make their deadline, but none of the ten nozzles do. Give all three turns to nozzles and the result reverses to ten nozzles and two tanks. Repeat nozzle, nozzle, tank. Nozzle 15 arrives at 4 s. At 6 s it finishes alongside tank 5, both exactly on time. Seven nozzles and five tanks make it. The six late jobs are still visible on a win.
+
+**12 · What must happen before release?** In [One last cone](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=fulfillment), ordering by key still sends an empty fourth package. A reservation can finish without obtaining a cone. Releasing only on success sends three full boxes and cancels the fourth. In [Revised flight plan](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=fulfillment&goal=2) a clone request arrives empty at 250 ms. Without ordering, the first crew receives v1 at 1,250 ms and all three get stale capsules. A single global key prevents stale copies but one arrives late. A key per crew delivers three current copies by 8 s.
+
+In [The interrupted pair](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=fulfillment&goal=3), order 2 pays at 2 s. Order 3 confirms stock at 3 s. Open **Receipts** at 5 s and compare **Before restart** to **Ledger**. Return to the end and check the same orders.
+
+| Required stamps and store | Order 2 | Order 3 | Complete shipments |
+|---|---|---|---:|
+| Both in Node.js RAM | Held with stock only | Held with payment only | 2/4 |
+| Stock in PostgreSQL | Ships with both | Ships at 4,050 ms without payment | 3/4 |
+| Both in PostgreSQL | Ships at 7,050 ms with both | Ships at 8,050 ms with both | 4/4 |
+
+Each durable save takes 50 ms. With the stock gate, order 3's payment reaches the ledger at 7,050 ms. The earlier shipment still lacks that stamp. A receipt records what has happened to one order. The ledger can retain it across restarts. This board lets a player inspect history and has no client polling traffic.
+
+**13 · Which master belongs outside the saved box?** On [One test flight](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=reading-list), the three single visits need 18 direct lookups. Each takes 78 ms and the factory makes zero box updates. On [Eight simultaneous flights](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=reading-list&goal=2) the same plan misses the 200 ms deadline for crew 4 at 258 ms. Three waves of eight visit the same six masters. Compare crew 8's empty **Order**, **Saved box** and **Delivery**.
+
+| During the rush | Box updates | DB lookups | Last crew | Current in time |
+|---|---:|---:|---:|---:|
+| Fetch six masters on demand | 0 | 144 | 498 ms | 37.5% |
+| Clone a full box | 48 | 24 | 98 ms | 100% |
+| Clone a full box and fetch the cone again | 48 | 48 | 178 ms | 100% |
+| Pack five, add solar array at pickup | 48 | 48 | 178 ms | 100% |
+| Pack five, add fins at pickup | 32 | 48 | 178 ms | 100% |
+
+The redundant cone lookup merges 24 duplicates. [One fewer batch](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=reading-list&goal=2&extra=1) keeps the same visits and adds a 32-update limit. Only fins, cones and tanks change, once each. Each change touches 16 boxes. Moving one of these three to pickup saves a batch. Moving the array saves nothing. Three of 8,192 settings pass this extra shift, compared with thirteen on the main rush. Initial stock is already packed. This measures the cost of keeping it current.
 
 ## Reproduce the comparison
 

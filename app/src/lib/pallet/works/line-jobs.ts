@@ -198,18 +198,12 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 		});
 	}
 	for (const signal of batch.signals ?? []) {
-		schedule(signal.at, (at) =>
-			tape.record(at, 0, 'read', signal.key, signal.field + ' arrived · #' + signal.key),
-		);
+		schedule(signal.at, (at) => effects.arrive(signal.key, signal.field, at, signal.item));
 		schedule(signal.at + (plan.durable ? 50 : 0), (at) => {
-			if (effects.remember(signal.key, signal.field, at, signal.item)) release(signal.key, at, true);
+			if (effects.remember(signal, at, held.has(signal.key))) release(signal.key, at, true);
 		});
 	}
-	if (batch.restart !== undefined)
-		schedule(batch.restart, (at) => {
-			effects.restart();
-			tape.record(at, 0, 'off', 0, plan.durable ? 'Restart · Saved rows survive' : 'Restart · RAM cleared');
-		});
+	if (batch.restart !== undefined) schedule(batch.restart, (at) => effects.restart(at));
 	// Include a completion exactly on the last allowed millisecond.
 	engine.advanceTo(batch.duration + 1);
 	for (const job of held.values()) effects.pending(job.work);
@@ -220,5 +214,12 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 		}
 	}
 	const priority = batch.work.filter((w) => workClass(w) === batch.priority).length;
+	if (plan.discipline === 'weighted' && batch.msPerPiece) {
+		const box = tape.marks.findLast(
+			(m) => m.slip?.complete && !m.slip.late && String(m.order?.actual[0]?.part) === batch.priority,
+		);
+		const late = tape.marks.reduce((n, m) => n + Number(!!m.slip?.late), 0);
+		if (box) tape.review = { box, note: late + ' late · both groups have on-time quotas' };
+	}
 	if (priority) tape.count('quickRate', Math.round((1000 * (tape.values.priority ?? 0)) / priority) / 10);
 }

@@ -18,6 +18,8 @@ Four crews each need a tank reservation and a payment receipt. Both carry an ord
 
 A single receipt can release a box early. A correct pair can still be lost if one receipt disappears with Node.js. Each PostgreSQL save takes 50 ms here. Follow what survives and what the client receives.
 
+In **Receipts**, select the payment for order 2 and switch between **Order** and **Ledger**. Inspect the restart itself to see the full ledger before and after. At closing, **Held** means the package never left. Compare that snapshot with **Before restart**. Try accepting stock alone, then look at the actual **Delivery** for order 3. Can a late payment change what already shipped?
+
 ## Model notes
 
 The three desks follow the [separate original boards](fulfillment.md). The profile supplies initial pieces, reservations, edits, receipts and restart. The application maps success, grouping and required receipt fields to Continuations, BrokerQueue and ConfirmationJoin. Shared bins move a finite piece on reservation or clone a saved version on read. The order check measures exact pieces in each shipment. The two receipts use a tank and a solar array as their physical stamps. Ordering per key is an application discipline. [Celery chains](https://docs.celeryq.dev/en/stable/userguide/canvas.html#chains) describe linked tasks.

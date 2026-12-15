@@ -26,7 +26,7 @@ function sieve(
 		const value: [string, readonly number[]] = [selected.length + ' / ' + symbols.length, selected];
 		return value;
 	});
-	return { ...fit(pad, field, title, help, ...values), symbols };
+	return { ...fit(pad, field, title, help, ...values), symbols, reach: true };
 }
 export function packFilters(demand: number[]) {
 	return [

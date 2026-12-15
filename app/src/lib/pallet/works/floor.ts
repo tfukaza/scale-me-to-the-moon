@@ -437,7 +437,7 @@ export function examine(
 			: play.chosen?.slip
 				? play.chosen
 				: play.stations[0].last;
-	const reply = m?.slip ? m : undefined;
+	const reply = m?.slip || m?.order ? m : undefined;
 	c.clearRect(0, 0, canvas.width, canvas.height);
 	c.imageSmoothingEnabled = false;
 	const draw = (x: number, y: number) => {

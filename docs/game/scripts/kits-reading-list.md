@@ -12,6 +12,12 @@ Now eight crews order together 600 ms after each change. Keep the same delivery 
 
 Fan-out on write spends work for absent crews. Fan-out on read repeats lookups when many people ask at once. A saved answer is a materialized view. A missing update can make it stale.
 
+## Extra shift · One fewer batch
+
+Keep the same eight crews. The factory can now afford 32 box updates. Three parts change during the run. Each change reaches sixteen boxes when selected. On each attempt, inspect crew 8's empty order, its saved box and the six delivered parts. Try changing just which one of the six masters the reader adds at pickup. Why does an identical last delivery cost a different number of writes?
+
+This shift reuses the same projection service, filters, records, schedule and receipt comparison. Only the profile's write budget changes. Initial boxes are already populated at the start of the run. The cost comparison counts updates during the three publication waves.
+
 ## Model notes
 
 The original [ordered news feed](reading-list.md) keeps multiple stories per author, while the six wells keep one current revision per part. This port tests work placement and freshness. It drops newest-ten sorting and reduces the eight sources to six. The profile supplies three edits and uniform audiences. The application fits independent prepare, clone and look-up filters. FeedService, PackageStore and the existing kit line own timed delivery and exact order comparisons. See [an interview exercise on feed fan-out](https://www.systemdesign.academy/interview/design-meta-news-feed).

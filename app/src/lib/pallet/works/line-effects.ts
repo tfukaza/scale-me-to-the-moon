@@ -2,7 +2,8 @@ import { insertKey } from '../../construction/identity';
 import { ConfirmationJoin, recordEffect } from '../../game/resources/workflow';
 import { PublishedAssets } from '../../game/resources/published-assets';
 import { PieceBins } from '../../game/resources/piece-bins';
-import { inspectOrder, type Piece } from '../../game/resources/order';
+import { inspectOrder, requestSlip, type Piece } from '../../game/resources/order';
+import type { Mark } from './types';
 import { messageHopMs } from '../../game/traffic';
 import { workClass, type Batch, type StationPlan, type Tape, type Work } from './line-core';
 
@@ -15,6 +16,8 @@ export class Effects {
 	private readonly confirmations?: ConfirmationJoin;
 	private readonly shelf = new PieceBins<Piece['key']>();
 	private readonly boxes = new PieceBins<number>();
+	private readonly latest = new Map<number, Mark>();
+	private readonly prior = new Map<number, Mark>();
 	private readonly shared = new PieceBins<string>();
 	private readonly required = new ConfirmationJoin(true, ['Payment', 'Stock']);
 	private readonly cleared = new Set<number>();
@@ -29,16 +32,78 @@ export class Effects {
 		for (const { key, item } of batch.saved ?? []) this.boxes.put(key, item);
 	}
 
-	restart() {
+	restart(at: number) {
+		this.prior.clear();
+		for (const [key, entry] of this.latest) this.prior.set(key, entry);
 		this.confirmations?.restart();
-		if (!this.plan.durable) this.boxes.clear();
+		if (!this.plan.durable) {
+			this.boxes.clear();
+			this.latest.clear();
+		}
+		const mark = this.tape.record(
+			at,
+			0,
+			'off',
+			0,
+			this.plan.durable ? 'Restart · Saved rows survive' : 'Restart · RAM cleared',
+		);
+		if (mark && this.prior.size) {
+			const snapshot = (entries: Map<number, Mark>) => {
+				const parts = Array.from(entries.values()).flatMap((entry) => entry.order?.actual ?? []);
+				return inspectOrder(parts, parts).order;
+			};
+			mark.stage = 'Ledger';
+			mark.input = {
+				label: 'Before restart',
+				text: 'All recorded receipts before restart',
+				order: snapshot(this.prior),
+			};
+			mark.order = snapshot(this.latest);
+		}
+	}
+
+	arrive(key: number, field: string, at: number, item?: Piece) {
+		const mark = this.tape.record(at, 0, 'read', key, field + ' arrived · #' + key);
+		if (item && mark) {
+			mark.stage = 'Incoming';
+			mark.request = requestSlip(at, 'Create', 'Receipt', key + ' · ' + field, [item]);
+			mark.order = mark.request.order;
+		}
+	}
+
+	/** Each receipt is an immutable observation. Stepping back must never
+	 * borrow a later confirmation or the previous customer's shipment. */
+	private trace(job: Work, mark: Mark, result: ReturnType<typeof inspectOrder>) {
+		const { at, key, box } = job;
+		if (!box) return;
+		Object.assign(mark, result);
+		const read = job.operation === 'print';
+		const address = box.pick
+			? key + ' · reserve ' + box.pick.key
+			: this.batch.signals
+				? key + ' · awaiting receipts'
+				: String(key);
+		mark.request = requestSlip(at, read ? 'Read' : 'Create', 'Package', address, box.payload);
+		const before = this.prior.get(key);
+		const entry = before ?? this.latest.get(key);
+		if (entry?.order) {
+			mark.input = {
+				label: before ? 'Before restart' : 'Last save',
+				text: entry.at + ' ms · ' + entry.text,
+				order: entry.order,
+			};
+			if (before && !this.tape.review) this.tape.review = { box: mark };
+		}
 	}
 
 	unfinished(job: Work, pad: number, remaining: number) {
 		if (!job.box) return;
 		const text = job.kind + ' #' + job.key + ' · still processing at close · ' + remaining + ' ms left';
 		const m = this.tape.record(this.batch.duration, pad, 'drop', job.key, text);
-		if (m) Object.assign(m, inspectOrder(job.box.wanted, []));
+		if (m) {
+			m.stage = 'Processing';
+			this.trace(job, m, inspectOrder(job.box.wanted, []));
+		}
 	}
 
 	pending(job: Work) {
@@ -49,38 +114,63 @@ export class Effects {
 		const signal = this.batch.signals?.find((s) => s.key === job.key && s.item?.part === missing?.part);
 		const reason = (signal?.field ?? 'Receipt') + ' missing at close';
 		const mark = this.tape.record(this.batch.duration, 0, 'drop', job.key, 'Held #' + job.key + ' · ' + reason);
-		if (mark) Object.assign(mark, result);
+		if (mark) {
+			mark.stage = 'Held';
+			this.trace(job, mark, result);
+		}
 	}
 
-	remember(key: number, field: string, at: number, item?: Piece) {
+	remember(signal: NonNullable<Batch['signals']>[number], at: number, waiting: boolean) {
+		const { key, field, item, at: sent } = signal;
 		if (item) this.boxes.put(key, item);
 		else if (this.required.commit({ key, field })) this.cleared.add(key);
-		const release = this.confirmations?.commit({ key, field });
-		const medium = this.plan.durable ? 'PostgreSQL' : 'RAM';
-		this.tape.record(
+		const release = this.confirmations?.commit({ key, field }) && waiting;
+		const status = !this.confirmations
+			? 'skipped gate'
+			: !waiting
+				? 'already released'
+				: release
+					? 'release'
+					: 'held';
+		const medium = this.plan.durable ? 'PostgreSQL' : 'Node.js RAM';
+		const mark = this.tape.record(
 			at,
 			this.plan.durable ? 4 : 0,
 			'write',
 			key,
-			medium +
-				' · ' +
-				field +
-				' for #' +
-				key +
-				(release ? ' · release' : this.confirmations ? ' · held' : ' · skipped gate'),
+			medium + ' · ' + field + ' for #' + key + ' · ' + status,
 			this.plan.durable ? 0 : undefined,
 		);
+		if (item && mark) {
+			const contents = this.boxes.clone(key);
+			mark.stage = 'Ledger';
+			mark.request = requestSlip(sent, 'Create', 'Receipt', key + ' · ' + field, [item]);
+			mark.order = inspectOrder(contents, contents).order;
+			this.latest.set(key, mark);
+		}
 		return release;
 	}
 
 	save(job: Work, at: number, pad: number) {
 		if (job.box) {
 			const edit = job.operation === 'edit';
-			const request = job.box.wanted[0];
-			const item = edit ? job.box.payload[0] : this.shelf.take(request.key, request.part);
+			const pick = job.box.pick;
+			const item = edit ? job.box.payload[0] : pick && this.shelf.take(pick.key, pick.part);
 			if (item) this.boxes.put(job.key, item);
 			const status = !item ? 'Shelf empty' : edit ? 'Saved revision ' + item.revision : 'Reserved';
-			this.tape.record(at, pad, item ? 'write' : 'drop', job.key, status + ' · #' + job.key);
+			const mark = this.tape.record(at, pad, item ? 'write' : 'drop', job.key, status + ' · #' + job.key);
+			if (item && mark) {
+				mark.stage = 'Stored';
+				mark.request = requestSlip(
+					job.at,
+					edit ? 'Update' : 'Create',
+					'Package',
+					String(job.key),
+					job.box.payload,
+				);
+				mark.order = inspectOrder([item], [item]).order;
+				this.latest.set(job.key, mark);
+			}
 			return !!item;
 		}
 		if (!job.unavailable) this.inventory.add(job.key);
@@ -120,7 +210,7 @@ export class Effects {
 			job.kind + ' #' + key + ' · ' + (!ready ? reason : onTime ? 'Ready' : 'Missed pickup'),
 			pad,
 		);
-		if (mark && result) Object.assign(mark, result);
+		if (mark && result) this.trace(job, mark, result);
 		if (!ready) this.tape.count(unavailable ? 'soldOut' : 'early');
 		else if (onTime) this.tape.count('correct');
 	}
@@ -140,12 +230,12 @@ export class Effects {
 			key,
 			label + ' · ' + (!correct ? 'Wrong parts' : onTime ? 'Finished' : 'Late') + ' in ' + (at - job.at) + ' ms',
 		);
-		if (output && result) Object.assign(output, result);
+		if (output && result) this.trace(job, output, result);
 		if (!this.batch.publish) return;
 		const cable = pad === 2 ? this.plan.privateA : this.plan.privateB;
 		if (!cable) {
 			const missed = this.tape.record(at, pad, 'drop', key, label + ' · No private route to S3');
-			if (missed && box) Object.assign(missed, inspectOrder(box.wanted, []));
+			if (missed && box) this.trace(job, missed, inspectOrder(box.wanted, []));
 			return;
 		}
 		if (box) {
@@ -154,7 +244,7 @@ export class Effects {
 				for (const item of box.payload) this.shared.put(path, item);
 				const copy = inspectOrder(box.wanted, this.shared.clone(path), time, job.expiry);
 				const mark = this.tape.record(time, 4, 'write', key, 'Published ' + label + ' to S3', pad);
-				if (mark) Object.assign(mark, copy);
+				if (mark) this.trace(job, mark, copy);
 				if (copy.slip.complete && !copy.slip.late) this.tape.count('published');
 			});
 			return;

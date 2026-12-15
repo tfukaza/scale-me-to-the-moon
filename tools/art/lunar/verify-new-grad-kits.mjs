@@ -138,11 +138,35 @@ async function course(width, height, deviceScaleFactor) {
 				const pixels = () => page.locator('.cutaway canvas').evaluate((c) => c.toDataURL());
 				const stock = await pixels();
 				assert.match(await order.innerText(), /Held #2 · Payment missing/);
+				assert.match(await page.locator('.slip').innerText(), /Held #2/);
+				assert.equal(await order.getByText('Delivery', { exact: true }).count(), 0);
+				await press('Before restart');
+				assert.match(await order.innerText(), /2000 ms · Node.js RAM · Payment for #2/);
+				assert.equal(await page.locator('.contents').innerText(), 'Solar array 2');
+				await press('Held');
 				await press('Next box');
 				assert.match(await order.innerText(), /Held #3 · Stock missing/);
 				assert.notEqual(await pixels(), stock);
 				await press('Previous box');
 				assert.equal(await pixels(), stock);
+				const replay = async (text) => {
+					await press('Receipts');
+					await click(page.locator('button.entry').filter({ hasText: text }));
+				};
+				await replay('Payment arrived · #2');
+				assert.match(await order.innerText(), /Incoming/);
+				assert.equal(await page.locator('.contents').innerText(), 'Solar array 2 v1');
+				await replay('RAM · Payment for #2');
+				assert.match(await order.innerText(), /Ledger/);
+				await press('Order');
+				assert.match(await order.innerText(), /Create · Receipt 2/);
+				await replay('Restart · RAM cleared');
+				assert.match(await order.innerText(), /Empty ledger/);
+				await press('Before restart');
+				assert.match(await order.innerText(), /Solar array 2 · Fuel tank 3/);
+				await replay('RAM · Stock for #2');
+				assert.equal(await page.locator('.contents').innerText(), 'Fuel tank 2 v1');
+				await press('Finish');
 			}
 			if (plan.key === 'edge-cdn/2') {
 				assert.match(await order.innerText(), /Cache clone v1 · need v2 · 21 ms/);
@@ -186,7 +210,7 @@ async function course(width, height, deviceScaleFactor) {
 				await press('Trace box');
 				await press('Order');
 				assert((await page.locator('.contents').innerText()).length);
-				await press('Delivery');
+				await click(order.locator('.comparison button').filter({ hasText: /^(Delivery|Held|Processing)$/ }));
 				await press('Finish');
 			}
 			let pad = -1;
@@ -295,7 +319,54 @@ async function course(width, height, deviceScaleFactor) {
 				assert.match(await order.innerText(), /Replica clone v2/);
 				await press('Finish');
 			}
-			if (plan.key === 'dispatch/1') assert.match(await order.innerText(), /Tanks in 6 s 5 \/ 5/);
+			if (plan.key === 'dispatch/1') {
+				assert.match(await order.innerText(), /Tanks in 6 s 5 \/ 5/);
+				assert.match(await order.innerText(), /6 late · both groups/);
+				assert.match(await order.innerText(), /Nozzle #15 · Finished in 2000 ms/);
+			}
+			if (plan.key === 'fulfillment/3') {
+				assert.match(await order.innerText(), /ship #2 · Ready/);
+				await press('Before restart');
+				assert.match(await order.innerText(), /2050 ms · PostgreSQL · Payment for #2/);
+				await press('Inspect return');
+				assert.match(await order.innerText(), /Fuel tank 2 v1 · Solar array 2 v1/);
+				await press('Finish');
+			}
+			if (plan.key === 'reading-list/2') {
+				assert.match(await order.innerText(), /48 box updates · 24 DB lookups/);
+				await press('Extra shift · One fewer batch');
+				assert.match(await order.innerText(), /carried over/);
+				await press('Finish');
+				assert.match(await order.innerText(), /Box updates ≤ 32 · 48/);
+				const toggleParts = async (bits) => {
+					for (const [pad, slot] of [
+						[2, 0],
+						[1, 2],
+					]) {
+						await selector('[data-pad="' + pad + '"]');
+						await selector('[data-slot="' + slot + '"]');
+						for (const bit of bits) await selector('[data-bit="' + bit + '"]');
+					}
+					await press('Finish');
+				};
+				await toggleParts([5]);
+				assert.match(await order.innerText(), /48 box updates · 48 DB lookups/);
+				assert.match(await order.innerText(), /Crew 8 · 178 ms.*read Solar array/);
+				await toggleParts([5, 1]);
+				await page.locator('.result.passed').waitFor();
+				assert.match(await order.innerText(), /32 box updates · 48 DB lookups/);
+				assert.match(await order.innerText(), /Crew 8 · 178 ms.*read Fins/);
+				await press('Saved box');
+				assert.doesNotMatch(await page.locator('.contents').innerText(), /Fins/);
+				await press('Inspect return');
+				assert.match(await page.locator('.contents').innerText(), /Fins 8 v7/);
+				await press('Order');
+				assert.match(await order.innerText(), /Read · Package 8/);
+				assert.equal(await page.locator('.contents').innerText(), 'Empty pallet');
+				await press('Original load');
+				await press('Finish');
+				assert.match(await order.innerText(), /Crew 8 · 98 ms/);
+			}
 			if (plan.key === 'edge-cdn/2') {
 				assert.match(await order.innerText(), /Purge \/1 · removed v1/);
 				assert.match(await order.innerText(), /PostgreSQL clone v2 · 61 ms/);
