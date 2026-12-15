@@ -1,10 +1,11 @@
 import { piece } from '../../game/resources/order';
 import { line } from './line';
 import { renderFarm, receipts } from './line-cards';
-import { configure, fit, Tape, type LineCard, type StationPlan } from './line-core';
+import { configure, fit, Tape, type Feed, type LineCard, type ReadTool, type StationPlan } from './line-core';
 import type { Port } from './fitting';
 import { celebrity, growth, runFeed } from './line-feed';
 import { uploads } from './line-upload';
+import { modulePins } from './modules';
 import type { Line } from './types';
 
 const renderSockets = [
@@ -103,7 +104,7 @@ const ledger: LineCard[] = receipts.map((card, i) => {
 	};
 });
 
-const [send, include, fetch, cache] = celebrity[0].sockets;
+const [send, , fetch, cache] = celebrity[0].sockets;
 // The same installed switches survive changes of workload. Existing pins
 // remain valid, even when a cutoff has no matching workshops this shift.
 const sizes = [
@@ -133,18 +134,61 @@ function reachFilter(port: Port<StationPlan>, field: 'copySizes' | 'readSizes') 
 }
 const pack = reachFilter(send, 'copySizes');
 const pull = reachFilter({ ...fetch, options: ['All', '> 8', '> 16', '> 32', 'None'] }, 'readSizes');
+const left = 1,
+	right = 6;
+function reader(side: 'leftReader' | 'rightReader'): Port<StationPlan> {
+	// Preserve the old Clone switch. The formerly fixed direct reader sits
+	// in the other bay and defaults to Filter, even on a restored build.
+	const tools: ReadTool[] =
+		side === 'leftReader' ? ['empty', 'clone', 'filter'] : ['filter', 'empty', 'clone'];
+	const names = { empty: 'Empty', filter: 'Filter', clone: 'Clone' };
+	const sprites = { empty: 0, filter: 1, clone: 2 };
+	const socket = fit(
+		1,
+		side,
+		side === 'leftReader' ? 'CPU 1' : 'CPU 2',
+		'Filter reads selected workshops. Clone reads the crew box. Reply merges by launch ID, newest first.',
+		...tools.map((tool): [string, ReadTool] => [names[tool], tool]),
+	);
+	return {
+		...socket,
+		module: { input: 'read-cpu', tools, parts: socket.options, sprites: tools.map((tool) => sprites[tool]) },
+		legacyPin: side === 'rightReader' ? 0 : undefined,
+	};
+}
+function outlet(from: number): Port<StationPlan> {
+	return {
+		...fit(
+			1,
+			from === left ? 'leftReply' : 'rightReply',
+			from === left ? 'CPU 1 out' : 'CPU 2 out',
+			'Connect a source to request it once per visit.',
+			['Reply', true],
+			['Disconnected', false],
+		),
+		patch: { from, to: -1, replyOnly: true },
+		legacyPin: 0,
+	};
+}
+
+function connectedReaders(plan: StationPlan) {
+	const readers: NonNullable<Feed['readers']> = {};
+	function add(output: number, tool?: ReadTool, connected = false) {
+		if (!tool || tool === 'empty' || readers[tool]?.connected) return;
+		readers[tool] = { output, connected };
+	}
+	add(left, plan.leftReader, plan.leftReply);
+	add(right, plan.rightReader, plan.rightReply);
+	return readers;
+}
+
 const launchSockets = [
 	{
 		...pack.socket,
 		title: 'Copy on launch',
 		help: 'Pick workshop sizes. At launch, send a receipt to every crew box in that workshop. Each insert takes 10 ms plus 10 ms for a crew index.',
 	},
-	{
-		...include,
-		title: 'Saved stack',
-		options: ['Skip', 'Clone'],
-		help: 'Clone saved receipts for this crew. Merge with any direct reads by launch number, newest first.',
-	},
+	reader('leftReader'),
 	{
 		...pull.socket,
 		title: 'Read workshops',
@@ -172,6 +216,9 @@ const launchSockets = [
 		['Scan', 'scan'],
 		['Crew + newest', 'owner'],
 	),
+	reader('rightReader'),
+	outlet(left),
+	outlet(right),
 ];
 function launches(card: LineCard, title: string, brief: string, lesson: string, start: number[]): LineCard {
 	if (card.load.mode !== 'projection') throw Error('Expected subscribed crews');
@@ -193,7 +240,7 @@ function launches(card: LineCard, title: string, brief: string, lesson: string, 
 		...card,
 		title,
 		lesson,
-		start,
+		start: [...start, 0, 0, 0],
 		brief: brief + ' Return the newest ten launch receipts, or all if fewer. Serve 95% in 200 ms.',
 		cargo: 'order',
 		pads: [
@@ -205,11 +252,14 @@ function launches(card: LineCard, title: string, brief: string, lesson: string, 
 		sockets: launchSockets,
 		controls: [
 			{ kind: 'filter', label: 'Pack on write', keys, masks: pack.masks },
-			{ kind: 'switch', label: 'Clone box', settings: ['Off', 'On'] },
+			{ kind: 'module' },
 			{ kind: 'filter', label: 'Add on read', keys, masks: pull.masks },
 			{ kind: 'switch', label: 'Cache' },
 			{ kind: 'switch', label: 'Key' },
 			{ kind: 'switch', label: 'Index', settings: ['Scan', 'Crew ↓'] },
+			{ kind: 'module' },
+			{ kind: 'module' },
+			{ kind: 'module' },
 		],
 		goals: card.goals.map((goal) => (goal[0] === 'writes' ? ['writes', 'Box updates', goal[2], true] : goal)),
 		load: { ...card.load, orders: true, load: { ...card.load.load, order: 'revision' } },
@@ -242,7 +292,9 @@ export const juniorLine: Line<LineCard> = {
 	extra: new Map([[landing, surge]]),
 	run(card, pins, seed) {
 		if (card.load.mode !== 'projection') return line.run(card, pins, seed);
-		const plan = configure(card, pins);
+		const plan = configure(card, modulePins(card.sockets, pins));
+		const readers = connectedReaders(plan);
+		plan.list = !!readers.clone?.connected;
 		const batch = card.load;
 		const tape = new Tape(batch.duration);
 		tape.fitted = card.pads.map((p) => ({ offline: p.kind === 'cache' && plan.cache === 'none' }));
@@ -252,9 +304,16 @@ export const juniorLine: Line<LineCard> = {
 			key: plan.identity,
 			index: plan.boxIndex,
 			distribute: select((n) => plan.copySizes?.includes(n) ?? n <= plan.expandThrough),
-			fetch: select((n) => plan.readSizes?.includes(n) ?? n > plan.readAbove),
+			fetch: readers.filter?.connected
+				? select((n) => plan.readSizes?.includes(n) ?? n > plan.readAbove)
+				: [],
 		};
-		runFeed({ ...batch, load: { ...batch.load, program } }, plan, seed, tape);
-		return tape.receipt(card.goals);
+		runFeed({ ...batch, readers, load: { ...batch.load, program } }, plan, seed, tape);
+		const receipt = tape.receipt(card.goals);
+		// Stop once per launch and once per returned page, never per fan-out copy.
+		receipt.stops = receipt.marks.flatMap((m, i) =>
+			m.slip || (m.op === 'write' && m.stage === 'Ledger' && m.request?.operation === 'Create') ? [i] : [],
+		);
+		return receipt;
 	},
 };

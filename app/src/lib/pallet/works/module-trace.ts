@@ -3,7 +3,7 @@ import { messageHopMs } from '../../game/traffic';
 import { departure, type ReplayPace } from './replay-pace';
 import type { Mark, OrderCard, Receipt, Socket } from './types';
 
-type Input = NonNullable<Socket['module']>['input'] | 'filter' | 'router';
+type Input = NonNullable<Socket['module']>['input'] | 'filter' | 'router' | 'clone';
 interface Bay {
 	phase: number;
 	/** Recent handoff on the output jack, independent of the CPU's next job. */
@@ -46,7 +46,9 @@ export class ModuleTrace {
 			// The installed tool, not its side, determines where to light a
 			// stamp or show a dispatch. A vacant bay is never an empty-tray lane.
 			const tool = module.tools?.[pins[i] ?? legacyPin ?? 0];
-			const input = tool === 'filter' || tool === 'router' ? tool : module.input;
+			const reply = card.sockets.findIndex((s) => s.patch?.replyOnly && s.patch.from === i);
+			const connected = reply < 0 || !(pins[reply] ?? card.sockets[reply].legacyPin);
+			const input = connected && tool && tool !== 'empty' ? tool : module.input;
 			const slots = mounts[pad].get(input) ?? [];
 			slots.push(i);
 			mounts[pad].set(input, slots);
@@ -90,6 +92,22 @@ export class ModuleTrace {
 				hold(at, until, (f) => {
 					f.hosts[pad].offline = true;
 				});
+			} else if (m.readVia && m.from !== undefined) {
+				// One query can serve both sources. During a Redis hit only
+				// Clone still needs the DB. Signal both again at the final merge.
+				const host = m.from;
+				const reply = m.op === 'reply';
+				for (const source of ['filter', 'clone'] as const) {
+					if (m.readVia !== 'both' && m.readVia !== source) continue;
+					const i = slot(host, source);
+					if (i < 0) continue;
+					if (reply) signal(i, departure(m), at);
+					else if (until !== undefined) stroke(i, at, until);
+				}
+				if (reply)
+					hold(departure(m), at, (f) => {
+						f.hosts[host].returning = true;
+					});
 			} else if (m.cpu !== undefined && until !== undefined) {
 				const i = slot(pad, 'cpu', m.cpu);
 				if (i < 0) continue;

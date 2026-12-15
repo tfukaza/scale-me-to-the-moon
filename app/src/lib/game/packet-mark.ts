@@ -70,11 +70,14 @@ export interface Mark {
 	routeStamp?: number;
 	/** Local work within one app reservation before dispatch to a key owner. */
 	routeVia?: 'filter' | 'filter-router';
-	/** Source of a late single-owner delivery. The receipt itself still arrives at the dock. */
+	/** Sources actually queried during a lookup or combined on its outgoing reply. */
+	readVia?: 'filter' | 'clone' | 'both';
+	/** Origin of a failed delivery. The receipt itself still arrives at the dock. */
 	routeFault?: {
 		pad: number;
 		kind: 'reversed' | 'missing' | 'duplicate' | 'unwired' | 'owner';
 		output?: number;
+		source?: 'filter' | 'clone';
 	};
 	urgent?: boolean;
 	at: number; // ms in the shared engine, sorted by time

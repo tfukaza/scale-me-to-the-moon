@@ -104,6 +104,70 @@ describe('Junior work orders', () => {
 		expect(once.order?.actual).toHaveLength(1);
 		expect(run('receipts/2', [1, 2, 1, 3, 3]).marks.some((m) => m.stage === 'Held' && m.slip?.late)).toBe(true);
 	});
+	it('uses the same saved and direct readers in either order, including on the growth shift', () => {
+		const first = get('celebrity/1'),
+			landing = get('celebrity/2');
+		for (const [card, saved, swapped] of [
+			[first, [0, 0, 0, 0, 1, 0], [0, 2, 0, 0, 1, 0, 1, 0, 0]],
+			[landing, [2, 1, 2, 0, 1, 1], [2, 2, 2, 0, 1, 1, 2, 0, 0]],
+			[juniorLine.extra!.get(landing)!, [2, 1, 2, 2, 1, 1], [2, 2, 2, 2, 1, 1, 2, 0, 0]],
+		] as const) {
+			const old = juniorLine.run(card, saved, 7143);
+			expect(old.checks.every(passes)).toBe(true);
+			expect(juniorLine.run(card, [...saved, 0, 0, 0], 7143)).toEqual(old);
+			expect(juniorLine.run(card, swapped, 4919)).toEqual(old);
+		}
+	});
+	it('coalesces duplicate tools but charges overlapping data sources and merges their rows', () => {
+		const key = 'celebrity/2';
+		const duplicateFilters = run(key, [2, 2, 2, 0, 1, 1, 0, 0, 0]);
+		const duplicateClones = run(key, [2, 1, 2, 0, 1, 1, 2, 0, 0]);
+		expect(duplicateFilters.review?.note).toContain('48 DB lookups · 0 box rows examined');
+		expect(duplicateClones.review?.note).toContain('48 DB lookups · 448 box rows examined');
+		expect(duplicateFilters.marks.find((m) => m.slip)?.routeFault).toMatchObject({
+			source: 'clone',
+			kind: 'missing',
+		});
+		expect(duplicateClones.marks.find((m) => m.slip)?.routeFault).toMatchObject({
+			source: 'filter',
+			kind: 'missing',
+		});
+		const overlap = run(key, [2, 1, 0, 0, 1, 1, 0, 0, 0]);
+		expect(overlap.review?.note).toContain('480 DB lookups · 448 box rows examined · 448 duplicates merged');
+		expect(overlap.checks[0].value).toBe(12.5);
+		expect(overlap.marks.filter((m) => m.slip).every((m) => m.slip?.complete)).toBe(true);
+		const neither = run(key, [2, 1, 2, 0, 1, 1, 0, 1, 1]);
+		expect(neither.review?.note).toContain('32 box updates · 0 DB lookups · 0 box rows examined');
+		expect(neither.marks.filter((m) => m.slip).every((m) => m.order?.actual.length === 0)).toBe(true);
+		expect(neither.marks.some((m) => m.readVia)).toBe(false);
+	});
+	it('attributes actual membership lookups for two disjoint delivery histories', () => {
+		const template = get('celebrity/1');
+		if (template.load.mode !== 'projection') throw Error();
+		const card = {
+			...template,
+			id: 'parcel-history',
+			load: {
+				...template.load,
+				duration: 2000,
+				load: {
+					audiences: [1, 10],
+					members: [[0], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]],
+					writers: [0],
+					burst: 2,
+					order: 'revision' as const,
+				},
+			},
+		};
+		const result = juniorLine.run(card, [1, 1, 1, 0, 1, 1, 0, 0, 0], 4919);
+		const returns = result.marks.filter((m) => m.slip);
+		// The first customer has no direct lookup. The second checks an
+		// empty saved stack before receiving only the direct entry.
+		expect(returns.map((m) => m.order?.actual.map((p) => p.key))).toEqual([[3, 1], [2]]);
+		expect(returns.map((m) => m.readVia)).toEqual(['clone', 'both']);
+		expect(result.review?.note).toContain('1 box updates · 3 DB lookups · 2 box rows examined');
+		expect(result.checks.every(passes)).toBe(true);
+	});
 	it('checks the order supplied by the crew even when an upsert replaces a launch', () => {
 		const key = 'celebrity/2';
 		const pages = (pins?: number[]) => run(key, pins).marks.filter((m) => m.slip);

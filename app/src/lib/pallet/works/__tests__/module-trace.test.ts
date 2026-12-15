@@ -154,6 +154,65 @@ describe('Node.js pallet paths', () => {
 	});
 });
 
+describe('Reply sources', () => {
+	const shift = kitShifts.find((s) => s.key === 'kits/celebrity/2')!;
+	const signals = (frame: ModuleFrame) => frame.sockets.flatMap((s, i) => (s.signal ? [i] : []));
+
+	it('tracks a combined query and pulses its two leads only for the measured return trip', () => {
+		const play = new Playback(shift, [2, 1, 2, 0, 1, 1]);
+		expect(working(at(play, 809))).toEqual([]);
+		expect(working(at(play, 810))).toEqual([1, 6]);
+		expect(signals(at(play, 833))).toEqual([]);
+		expect(signals(at(play, 834))).toEqual([1, 6]);
+		expect(at(play, 834).hosts[1].returning).toBe(true);
+		expect(signals(at(play, 838))).toEqual([]);
+		// The next request has its own DB reservation during the reply.
+		expect(working(at(play, 838))).toEqual([1, 6]);
+		expect(working(at(play, 970))).toEqual([]);
+	});
+
+	it('shows Filter on a Redis probe and only Clone in PostgreSQL on a cache hit', () => {
+		for (const [pins, filter, clone] of [
+			[[2, 1, 2, 2, 1, 1, 0, 0, 0], 6, 1],
+			[[2, 2, 2, 2, 1, 1, 2, 0, 0], 1, 6],
+		] as const) {
+			const play = new Playback(shift, pins);
+			expect(working(at(play, 808))).toEqual([filter]);
+			expect(working(at(play, 810))).toEqual([]);
+			expect(working(at(play, 820))).toEqual([1, 6]);
+			expect(working(at(play, 1709))).toEqual([filter]);
+			expect(working(at(play, 1720))).toEqual([clone]);
+			expect(signals(at(play, 1734))).toEqual([1, 6]);
+			expect(working(at(play, 1720))).toEqual([clone]);
+		}
+	});
+
+	it('distinguishes unplugged sources from a connected Filter set to select no workshops', () => {
+		for (const [a, b, live, loose, source, count] of [
+			[1, 0, 6, 1, 'clone', 1],
+			[0, 1, 1, 6, 'filter', 9],
+		] as const) {
+			const play = new Playback(shift, [2, 1, 2, 0, 1, 1, 0, a, b]);
+			const first = play.receipt.marks[play.problem];
+			expect(first.routeFault).toMatchObject({ kind: 'unwired', pad: 1, source, output: loose });
+			expect(first.order?.actual).toHaveLength(count);
+			expect(working(at(play, 810))).toEqual([live]);
+			expect(signals(at(play, 824))).toEqual([live]);
+			play.seek(first.at, play.problem);
+			expect(play.modules!.sockets[loose].blocked).toBe(true);
+			expect(play.modules!.sockets[live].blocked).toBe(false);
+		}
+		const none = new Playback(shift, [2, 1, 4, 0, 1, 1]);
+		expect(working(at(none, 810))).toEqual([1]);
+		expect(none.receipt.marks[none.problem].routeFault).toBeUndefined();
+		const bothFilters = new Playback(shift, [2, 2, 2, 0, 1, 1, 0, 0, 0]);
+		const secondOnly = new Playback(shift, [2, 2, 2, 0, 1, 1, 0, 1, 0]);
+		expect(working(at(bothFilters, 810))).toEqual([1]);
+		expect(working(at(secondOnly, 810))).toEqual([6]);
+		expect(secondOnly.receipt).toEqual(bothFilters.receipt);
+	});
+});
+
 describe('CPU sockets', () => {
 	it('shows independent queues alongside parallel work and a return alongside the next job', () => {
 		const play = new Playback(lab, vertical);

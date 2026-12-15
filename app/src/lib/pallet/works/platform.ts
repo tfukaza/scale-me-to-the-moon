@@ -10,7 +10,7 @@ export interface Bay {
 	peer: number;
 	/** A single reversible cable has three states: open, forward, reverse. */
 	link: 1 | 2;
-	unplug: 0 | 2;
+	unplug: 0 | 1 | 2;
 	module: NonNullable<Socket['module']>;
 }
 export interface Platform {
@@ -40,7 +40,7 @@ export function platformsFor(card: OrderCard): Platform[] {
 			patch,
 			peer: lead ? (reverse ? lead.from : lead.to) : -1,
 			link: reverse ? 2 : 1,
-			unplug: lead?.reversible ? 0 : 2,
+			unplug: lead?.reversible ? 0 : lead?.replyOnly ? 1 : 2,
 		});
 		bays.set(pad, row);
 	}
@@ -72,6 +72,7 @@ export function toolAt(bay: Bay, value: number): PlatformModule {
 		case 'blueprint':
 		case 'package':
 			return value === 3 ? 'empty' : 'router';
+		case 'read-cpu':
 		case 'stamp-cpu':
 			return bay.module.tools?.[value] ?? 'empty';
 		case 'loaded':
@@ -94,6 +95,19 @@ export function leadPin(source: Bay, current: number, destination?: Bay) {
 	if (destination ? source.peer !== destination.index : source.unplug === 0) return;
 	const next = destination ? source.link : 0;
 	return current === next ? source.unplug : next;
+}
+
+// A Filter may be fitted in either bay. Show its saved choices even
+// when it is absent or unplugged so replacing it restores the same route.
+export function readFilter(host: Platform | undefined, pins: readonly number[]) {
+	if (host?.bays[0].module.input !== 'read-cpu') return;
+	let installed = false;
+	for (const bay of host.bays) {
+		if (toolAt(bay, pins[bay.index]) !== 'filter') continue;
+		if (leadMode(bay, pins[bay.patch]) === 'reply') return 'ready';
+		installed = true;
+	}
+	return installed ? 'unwired' : 'missing';
 }
 
 export function swapTools(pins: readonly number[], a: Bay, b: Bay) {
@@ -126,6 +140,36 @@ export function platformLayout(
 ) {
 	const pt = (x: number, y: number) => ({ x: Math.round(x), y: Math.round(y) });
 	const apron = platformMount.label + Math.ceil((count === 3 ? 74 : 56) / unit);
+	if (count === 6) {
+		// The crew filters live on the two aprons. Leave a clear aisle between
+		// those controls and the roofs below them, even at phone densities.
+		if (compact) {
+			const inset = Math.max(141, Math.ceil(76 / unit));
+			const narrow = w < 278 + inset;
+			const hub = pt(narrow ? w / 2 : w - inset, narrow ? 324 : 124);
+			const inlet = pt(narrow ? w / 2 : 79, 141);
+			const margin = Math.max(w * 0.235, Math.ceil(78 / unit));
+			const mid = hub.y + platformMount.label + Math.ceil(96 / unit) + 125;
+			const last = mid + 37 + Math.ceil(96 / unit) + 130;
+			return {
+				h: last + 37 + Math.ceil(86 / unit),
+				positions: [inlet, hub, pt(margin, mid), pt(margin, last), pt(w - margin, last), pt(w - margin, mid)],
+			};
+		}
+		const h = Math.max(303 + Math.ceil(190 / unit), Math.min(555, Math.floor((room ?? 555) / unit)));
+		const y = h - 37 - Math.ceil(100 / unit);
+		return {
+			h,
+			positions: [
+				pt(w * 0.13, 149),
+				pt(w * 0.43, 122),
+				pt(w * 0.16, y),
+				pt(w * 0.575, y + 34),
+				pt(w * 0.84, y),
+				pt(w * 0.72, 111),
+			],
+		};
+	}
 	if (compact) {
 		const margin = Math.max(76, w * 0.24);
 		const y = Math.max(336, 292 + Math.ceil((count === 3 ? 78 : 38) / unit));

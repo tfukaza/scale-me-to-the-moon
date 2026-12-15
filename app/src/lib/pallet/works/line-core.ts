@@ -8,6 +8,8 @@ import type { DispatchPolicy } from '../../game/work-queue';
 import type { UploadFile } from '../../game/upload-service';
 import type { FeedLoad } from '../../factory/feed-service';
 
+export type ReadTool = 'empty' | 'filter' | 'clone';
+
 export interface StationPlan {
 	identity: Keying;
 	boxIndex: PackageIndex;
@@ -40,6 +42,10 @@ export interface StationPlan {
 	/** Explicit reach filters can also select non-contiguous audiences. */
 	copySizes?: readonly number[];
 	readSizes?: readonly number[];
+	leftReader?: ReadTool;
+	rightReader?: ReadTool;
+	leftReply?: boolean;
+	rightReply?: boolean;
 	list: boolean;
 	cache: 'none' | 'ttl' | 'invalidate';
 	ticket: 'early' | 'queued' | 'done';
@@ -139,6 +145,8 @@ export interface Upload {
 }
 export interface Feed {
 	mode: 'projection';
+	/** At most one lookup of each source per request, even with duplicate tools. */
+	readers?: Partial<Record<Exclude<ReadTool, 'empty'>, { output: number; connected: boolean }>>;
 	stock?: readonly string[];
 	/** Show the input envelope and the actual pieces pulled from the saved box. */
 	orders?: boolean;

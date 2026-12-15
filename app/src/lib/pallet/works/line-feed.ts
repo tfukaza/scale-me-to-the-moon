@@ -250,6 +250,10 @@ function launchRead(page: FeedPage, entry: Mark, plan: StationPlan) {
 	if (!inspection.slip.complete) entry.text += ' · ' + inspection.slip.matched + ' in place';
 }
 
+function readVia(filter: boolean, clone: boolean): Mark['readVia'] {
+	return filter ? (clone ? 'both' : 'filter') : clone ? 'clone' : undefined;
+}
+
 function unpack(page: FeedPage, batch: Feed, plan: StationPlan, tape: Tape) {
 	const reader = Number(page.packet.key);
 	const stock = batch.stock;
@@ -266,6 +270,7 @@ function unpack(page: FeedPage, batch: Feed, plan: StationPlan, tape: Tape) {
 	);
 	const gap = slip.bays.find((b) => b.via === 'missing');
 	let detail = '';
+	let fault: Mark['routeFault'];
 	if (gap) {
 		const source = page.sources.find((s) => s.ids.includes(gap.id))!;
 		const audience = batch.load.audiences[source.author];
@@ -299,6 +304,18 @@ function unpack(page: FeedPage, batch: Feed, plan: StationPlan, tape: Tape) {
 				? 'workshop ' + (source.author + 1) + ' · ' + audience + ' crews'
 				: audience + ' followers';
 			detail = 'Missing #' + gap.id + ' · ' + reach + ' · ' + cause;
+			// Diagnose a disconnected source only when it would have served
+			// the missing ID. A slow copy or stale Redis entry is a different fault.
+			if (batch.readers && source.pulled === undefined) {
+				const direct = plan.readSizes?.includes(audience) ?? audience > plan.readAbove;
+				const tool = !plan.list && page.box?.ids.includes(gap.id) ? 'clone' : direct ? 'filter' : undefined;
+				if (tool && !batch.readers[tool]?.connected) {
+					const output = batch.readers[tool]?.output;
+					const label = tool === 'clone' ? 'Clone' : 'Filter';
+					fault = { pad: 1, kind: output === undefined ? 'missing' : 'unwired', output, source: tool };
+					detail += ' · ' + (output === undefined ? 'No ' + label : label + ' disconnected');
+				}
+			}
 		}
 	} else if (!slip.complete) detail = 'Out of order';
 	else {
@@ -351,7 +368,15 @@ function unpack(page: FeedPage, batch: Feed, plan: StationPlan, tape: Tape) {
 		entry.slip = slip;
 		if (batch.orders) {
 			if (stock) packageRead(page, entry, stock, plan.list);
-			else launchRead(page, entry, plan);
+			else {
+				launchRead(page, entry, plan);
+				if (batch.readers)
+					entry.readVia = readVia(
+						page.sources.some((s) => s.pulled !== undefined),
+						plan.list,
+					);
+				if (fault) entry.routeFault = fault;
+			}
 			return;
 		}
 		if (stock) {
@@ -390,6 +415,11 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 	const first = 200,
 		spacing = 1800;
 	const replies = new Set<number>();
+	// The reply and DB service can land in different traffic windows.
+	// Attribute one batched lookup by packet ID, never by crew or timestamp.
+	const queries = new Map<number, Mark>();
+	const origins = new Map<number, Mark['readVia']>();
+	const probes = new Map<number, Mark>();
 	const model = new FeedService(
 		{ nodes: [], links: [], authorPrimary: false, replicaShare: 0 },
 		{
@@ -415,6 +445,10 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 		seed,
 		(page) => {
 			replies.add(page.packet.id);
+			if (batch.readers) {
+				const direct = page.sources.some((s) => s.pulled !== undefined && !page.hits.has(s.author));
+				origins.set(page.packet.id, readVia(direct, plan.list));
+			}
 			unpack(page, batch, plan, tape);
 		},
 	);
@@ -561,9 +595,16 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 					1,
 				);
 				if (copy && purge) copy.purge = true;
+				if (batch.readers && copy?.op === 'read') probes.set(leg.id, copy);
 			}
 		}
 		for (const stay of traffic.stays) {
+			const probe = probes.get(stay.id);
+			if (probe && stay.node === 'cache') {
+				probe.readVia = 'filter';
+				probe.until = stay.end;
+				probes.delete(stay.id);
+			}
 			if (stay.node !== 'db' || stay.end < ms - 1000 || stay.end >= ms || !Number.isFinite(stay.end)) continue;
 			const key = Number(stay.key);
 			if (stay.kind === 'job') {
@@ -595,7 +636,7 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 			if (stay.kind === 'read') {
 				const elapsed = stay.end - stay.start;
 				const work = launchOrders ? 'DB read ' + elapsed + ' ms' : elapsed / 10 + ' lookups';
-				tape.record(
+				const query = tape.record(
 					stay.start,
 					4,
 					'read',
@@ -604,9 +645,11 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 					1,
 					stay.end,
 				);
+				if (batch.readers && query) queries.set(stay.id, query);
 			}
 		}
 	}
+	for (const [id, query] of queries) query.readVia = origins.get(id);
 	for (const [id, reader] of requests) {
 		if (!replies.has(id))
 			tape.record(

@@ -2,9 +2,18 @@ import { expect, it } from 'vitest';
 import { geometry } from '../floor';
 import { loom } from '../loom';
 import { leadPath } from '../platform-floor';
-import { platformMount, platformsFor, routePin, toolAt, leadMode, leadPin, swapTools } from '../platform';
+import {
+	platformMount,
+	platformsFor,
+	routePin,
+	toolAt,
+	leadMode,
+	leadPin,
+	swapTools,
+	readFilter,
+} from '../platform';
 import { matchAndAssemble } from '../kit-platform';
-import { gradKits } from '../catalog';
+import { gradKits, juniorKits } from '../catalog';
 
 it('uses the same mount geometry for cloned pallets and two-stage queries', () => {
 	const first = gradKits[0].card;
@@ -110,4 +119,61 @@ it('leaves both the stamp rack and the second fiber jack inside the phone floor'
 			expect((b.h - db.y - 37) * unit).toBeGreaterThanOrEqual(38);
 			expect((b.w - db.x) * unit).toBeGreaterThanOrEqual(72);
 		}
+});
+
+it('moves a read source without moving the cable or losing workshop choices', () => {
+	const { card } = juniorKits.find((s) =>
+		s.card.sockets.some((socket) => socket.module?.input === 'read-cpu'),
+	)!;
+	const [host] = platformsFor(card);
+	const [a, b] = host.bays;
+	const initial = [...card.start];
+	expect(readFilter(host, initial)).toBe('ready');
+	for (const socket of [a, b]) {
+		expect(leadMode(socket, 0)).toBe('reply');
+		expect(leadPin(socket, 0)).toBe(1);
+		expect(leadMode(socket, 1)).toBe('open');
+		expect(leadPin(socket, 1)).toBe(0);
+		expect(leadPin(socket, 0, socket === a ? b : a)).toBeUndefined();
+	}
+	initial[b.patch] = 1;
+	expect(readFilter(host, initial)).toBe('unwired');
+	const moved = swapTools(initial, b, a)!;
+	expect([toolAt(a, moved[a.index]), toolAt(b, moved[b.index])]).toEqual(['filter', 'clone']);
+	expect(moved[b.patch]).toBe(1);
+	expect(readFilter(host, moved)).toBe('ready');
+	expect(swapTools(moved, b, a)).toEqual(initial);
+	moved[a.index] = 0;
+	expect(readFilter(host, moved)).toBe('missing');
+});
+
+it('keeps the platform, three-key reach switches and fibers in frame on a six-machine board', () => {
+	for (const width of [312, 352, 382, 405, 580, 734, 748, 1002, 1340, 1740]) {
+		for (const dpr of [1, 1.25, 1.5, 1.875, 2, 2.625, 3]) {
+			const { unit, positions, b } = geometry(width, 844, dpr, 6, false, true, true, 520, true);
+			const [, hub, broker, , , cache] = positions;
+			expect(unit * dpr).toBeCloseTo(Math.round(unit * dpr));
+			expect(Math.min(hub.x, b.w - hub.x)).toBeGreaterThanOrEqual(128);
+			for (const { x } of [hub, broker])
+				expect(Math.min(x * unit, width - x * unit)).toBeGreaterThanOrEqual(71);
+			expect((b.h - broker.y - 37) * unit).toBeGreaterThanOrEqual(92);
+			expect(cache.y).toBeGreaterThanOrEqual(104);
+			const paths = loom(
+				b.w,
+				b.h,
+				positions,
+				[
+					[1, 4],
+					[1, 2],
+					[2, 3],
+					[3, 4],
+					[0, 1],
+					[1, 5],
+				],
+				new Set([1]),
+			);
+			for (const path of paths)
+				expect(path.every((p) => p.x >= 0 && p.x <= b.w && p.y >= 0 && p.y < b.h)).toBe(true);
+		}
+	}
 });

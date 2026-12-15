@@ -25,6 +25,10 @@ it('each installed switch has a valid next position, including every old save', 
 		expect(card.controls).toHaveLength(card.sockets.length);
 		for (const [i, control] of card.controls!.entries()) {
 			const socket = card.sockets[i];
+			if (control.kind === 'module') {
+				expect(socket.module?.input === 'read-cpu' || socket.patch?.replyOnly).toBe(true);
+				continue;
+			}
 			if (control.kind === 'switch') {
 				if (control.settings) expect(control.settings).toHaveLength(socket.options.length);
 				continue;
@@ -49,6 +53,30 @@ it('a single part can move to the read path, or be skipped or paid for twice', (
 	expect(result(both).checks.every(passes)).toBe(false);
 	expect(result(routed).checks.every(passes)).toBe(true);
 	expect(result(routed).review?.note).toContain('32 box updates');
+});
+
+it('keeps the same two interchangeable read bays and independent Reply leads across launch workloads', () => {
+	const [first, landing] = juniorLine.cards.filter((c) => c.id === 'celebrity');
+	for (const card of [first, landing, juniorLine.extra!.get(landing)!]) {
+		expect(card.start.slice(6)).toEqual([0, 0, 0]);
+		expect(card.sockets).toBe(first.sockets);
+		expect(card.controls!.map((c) => c.kind)).toEqual([
+			'filter',
+			'module',
+			'filter',
+			'switch',
+			'switch',
+			'switch',
+			'module',
+			'module',
+			'module',
+		]);
+		expect(card.sockets[1].module?.tools).toEqual(['empty', 'clone', 'filter']);
+		expect(card.sockets[6].module?.tools).toEqual(['filter', 'empty', 'clone']);
+		expect(card.sockets.slice(7).map((s) => s.patch)).toEqual(
+			[1, 6].map((from) => ({ from, to: -1, replyOnly: true })),
+		);
+	}
 });
 
 it('a high-reach workshop can be packed alone, or read directly with a gap-free indexed box', () => {

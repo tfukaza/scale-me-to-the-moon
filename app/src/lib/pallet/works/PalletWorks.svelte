@@ -4,7 +4,7 @@
 	import { replaceState } from '$app/navigation';
 	import PixelIcon from '$lib/factory/PixelIcon.svelte';
 	import ModuleDeck from './ModuleDeck.svelte';
-	import { isDispatch, routePin, platformsFor, platformMount } from './platform';
+	import { isDispatch, routePin, platformsFor, platformMount, readFilter } from './platform';
 	import FloorControls from './FloorControls.svelte';
 	import GameWindow from '$lib/ui/GameWindow.svelte';
 	import { mountShellLoop } from '$lib/ui/GameShell.svelte';
@@ -132,6 +132,7 @@
 	let info = $state(false);
 	const modules = $derived(!!campaign && card.sockets.some((s) => !!s.module));
 	const hosts = $derived(platformsFor(card));
+	const readFloor = $derived(hosts.find((h) => h.bays[0].module.input === 'read-cpu'));
 	const stampFloor = $derived(hosts.some((h) => h.bays[0].module.input === 'stamp-cpu'));
 	const outputs = $derived.by(() => {
 		const port = card.sockets[leadPreview]?.module;
@@ -182,7 +183,7 @@
 			return memory.get(previousShift.key);
 	});
 	const cpuLab = $derived(
-		campaign?.map((s) => extras.get(s)).find((s) => s?.card.sockets.some((p) => p.module)),
+		campaign?.map((s) => extras.get(s)).find((s) => s?.card.sockets.some((p) => p.module?.input === 'cpu')),
 	);
 	const next = $derived(shifts[shifts.indexOf(base) + 1]);
 	const cleared = $derived(campaign?.filter((s) => completed.includes(s.key)).length ?? 0);
@@ -249,7 +250,7 @@
 			.flatMap((w) => {
 				const p = showingOrder ? w.wanted : w.actual;
 				if ((pending ?? delivery ?? play.preview)?.contents === 'receipts') {
-					if (!p) return w.wanted ? ['Missing #' + w.wanted.key] : [];
+					if (!p) return w.wanted ? ['Empty'] : [];
 					const via = p.via === 'secondary' ? 'box' : p.via === 'cache' ? 'Redis' : 'direct';
 					return [
 						'#' +
@@ -387,7 +388,7 @@
 			room,
 			stampFloor ? 'stamps' : hosts.length > 0,
 		);
-		if (stampFloor && !magnify && floor.b.compact) unit = floor.unit;
+		if (!magnify && ((stampFloor && floor.b.compact) || readFloor)) unit = floor.unit;
 	}
 	function saveBuild() {
 		if (!campaign) return;
@@ -1034,6 +1035,8 @@
 								{:else if worker !== undefined && delivery}
 									{@const cpu = card.sockets[worker]}
 									{card.pads[cpu.pad].name} · {cpu.title} · {timestamp(delivery.at)}
+								{:else if delivery?.stage === 'Ledger' && delivery.op === 'write' && delivery.contents === 'receipts'}
+									{delivery.text}
 								{:else if delivery}
 									{delivery.stage ?? 'Delivery'} · {timestamp(delivery.at)}
 								{:else}
@@ -1288,7 +1291,10 @@
 						aria-pressed={selected === i}
 						data-pad={i}
 						style:left={Math.round(
-							Math.max(stampFloor && floor.b.compact ? 56 : 0, p.x * floor.unit - (inlineJack ? 21 : 0)),
+							Math.max(
+								(stampFloor || readFloor) && floor.b.compact ? 56 : 0,
+								p.x * floor.unit - (inlineJack ? 21 : 0),
+							),
 						) + 'px'}
 						style:top={Math.round(labelY) + 'px'}
 						style:width={(inlineJack
@@ -1330,6 +1336,7 @@
 							style:top={Math.round(labelY) + 26 + 'px'}
 						>
 							<FloorControls
+								reader={readFloor?.pad === i ? readFilter(readFloor, play.pins) : undefined}
 								{card}
 								slots={pins}
 								pins={play.pins}

@@ -103,9 +103,28 @@ In the first load, two Assemblers on A and a Filter on B serve all six rush orde
 
 The local connection adds no network hop. Each module still reserves its own CPU for 32 ms. At 620 ms, B is offline. A receives the search at 628 ms, hands the matches directly to the other CPU at 660 ms and finishes assembly at 692 ms. The crew receives the parts at 700 ms.
 
-The opener uses two fixed pallet inputs and a shared gate. All three CPU labs allow local wiring. Their current vocabulary supports a Filter producing matching blueprints and an Assembler consuming those matches. An Assembler emits finished parts, so a loop or a wire into another Filter cannot satisfy this contract. In Two owners either bay takes a Filter or a Router. Duplicate tools are legal. The two bays share one local lead and the original 5 ms reservation. The rest of the campaign still uses its existing controls.
+The opener uses two fixed pallet inputs and a shared gate. All three CPU labs allow local wiring. Their current vocabulary supports a Filter producing matching blueprints and an Assembler consuming those matches. An Assembler emits finished parts, so a loop or a wire into another Filter cannot satisfy this contract. In Two owners either bay takes a Filter or a Router. Duplicate tools are legal. The two bays share one local lead and the original 5 ms reservation. The Junior launch log uses two independent leads that meet at Reply. Other boards still use their existing controls.
 
-A design test for Junior is [Landing day](http://127.0.0.1:5197/campaign?chapter=celebrity&goal=2). In the existing controls the playtest found 25% on time with direct reads. Saving stacks for small workshops and reading large ones at pickup with Clone enabled gave 2.08% on a scan and 100% with the crew and newest index. Try independent Filter and Clone inputs feeding Reply on Node.js. Keep the separate write filter at RabbitMQ and let overlapping or incomplete choices play out. Check that the same index choice still matters.
+### Two sources on a Node.js platform
+
+[Build the Junior launch log](http://127.0.0.1:5197/campaign?chapter=celebrity) · [Watch the 31-second playtest](recordings/launch-readers.mp4)
+
+On the first shift, one crew can afford to fetch both workshops directly. Fit Filter in either bay and choose both workshop sizes on the blue strip. Store by launch ID to preserve earlier launches. With no copies to pack and no Clone, the three visits use six database lookups. Carry that build into **Landing day** and only 25% of visits get current receipts in time.
+
+Try packing the small workshops at RabbitMQ, fetching the large workshop with Filter and reading saved boxes with Clone. Tap either module's jack and the front Reply socket to disconnect or reconnect it. Drag one machine onto the other to swap them, or tap the two bays in order. Each lead stays with its bay. A gray strip preserves the selected sizes when Filter is absent or disconnected.
+
+| Change on the indexed board | Observation |
+| --- | --- |
+| Disconnect Clone | The first crew gets one receipt. Launch #10 is missing. |
+| Disconnect Filter instead | Nine arrive. Launch #9 is missing. |
+| Reconnect both, then swap the machines | All 48 visits succeed in either layout. Both runs make 96 database lookups. |
+| Read the small workshops directly as well | The merge removes 448 duplicates. The database still does 480 lookups and just 12.5% arrive in time. |
+
+The case starts with the receipt submitted by the workshop. At 200 ms the original reaches the ledger. The case keeps that launch in view while the workers copy it. At 800 ms the crew sends an empty request. The first two-source query occupies PostgreSQL from 810 to 830 ms. The two leads light from 834 to 838 ms, then the tray shows #10 from the box and #9 from the workshop. Use the arrows to step between original launches and crew deliveries. Individual copies remain in the event log.
+
+The two tools select data for one batched read. A second identical tool contributes no new source or throughput. The motion on each machine shows its participation in the measured query, including a separate Filter probe when Redis is enabled. There is no extra CPU charge for merging. At 1× the first reply pulse lasts 320 ms on screen. Later pulses can take only 24 ms, so use the tray or pause to inspect them.
+
+In **A workshop doubles**, a previously unused 32-crew selection can carry into the shift. Packing that group as well takes 48 updates against a limit of 40. Fetching it at pickup brings the indexed build to 85.71%. An eight-second Redis copy can miss #11. Purging on each launch clears the shift at 95.24%. The original load and the extra keep separate builds.
 
 ### Follow a module in service
 
@@ -132,11 +151,11 @@ The [module trace](../../app/src/lib/pallet/works/module-trace.ts) reads the ori
 
 ## Moving work between writes and reads
 
-[One test flight](http://127.0.0.1:5197/campaign?chapter=reading-list) and [Landing day](http://127.0.0.1:5197/campaign?chapter=celebrity&goal=2) use the same controls. RabbitMQ packs selected items on write. Node.js can clone the saved box and add selected items directly on read. A lit strip means the route is connected. The two routes are independent. Leave a part out of both and inspect the gap. Connect it twice and check the extra work.
+[One test flight](http://127.0.0.1:5197/campaign?chapter=reading-list) and [Landing day](http://127.0.0.1:5197/campaign?chapter=celebrity&goal=2) share the same choice of when to fetch data. RabbitMQ packs selected items on write. Node.js can clone the saved box and add selected items directly on read. A lit strip means the route is connected. The two routes are independent. Leave a part out of both and inspect the gap. Connect it twice and check the extra work.
 
 In New Grad, tap a part or use the + or − on the row to change the whole set. In Junior, each switch groups workshops by reach. The **8×16** switch represents eight workshops of 16 crews each. A single launch at one of those workshops has 16 destinations. The rematch moves one workshop to a 32-crew group. Old cutoff settings still load. You can also try deliberately packing only the largest workshop.
 
-The [19-second recording](recordings/landing-day.mp4) holds the routes fixed and changes the PostgreSQL index. Both runs make 32 updates and 96 database lookups.
+The [earlier 19-second recording](recordings/landing-day.mp4) uses the previous switch controls. It holds the routes fixed and changes the PostgreSQL index. Both runs make 32 updates and 96 database lookups.
 
 | PostgreSQL access | Box rows examined | Slowest copy | Current in 200 ms |
 | --- | ---: | ---: | ---: |

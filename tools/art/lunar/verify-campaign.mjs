@@ -26,6 +26,17 @@ const stamps = async (slot, changed) => {
 		if (changed & bit) await pick('[data-stamp="' + slot + '-' + bit + '"]');
 };
 const bay = (slot) => page.locator(`[data-module-slot="${slot}"]`);
+const swap = async (from, to) => {
+	if (phone) {
+		await tap(bay(from));
+		await tap(bay(to));
+	} else await bay(from).dragTo(bay(to));
+};
+const install = async (slot, name) => {
+	await pick(`[data-module-part="${name}"]`);
+	await tap(bay(slot));
+	assert((await bay(slot).getAttribute('aria-label')).includes(name), `${name} in slot ${slot}`);
+};
 const connected = () =>
 	page
 		.locator('[data-output][data-connected]')
@@ -33,6 +44,10 @@ const connected = () =>
 const patchLead = async (from, to) => {
 	await pick(`[data-output="${from}"]`);
 	await tap(bay(to));
+};
+const toggleReply = async (slot, pad) => {
+	await pick(`[data-output="${slot}"]`);
+	await pick(`[data-reply="${pad}"]`);
 };
 const checkStampFlow = async (filter, router) => {
 	assert.deepEqual(await connected(), [filter]);
@@ -74,6 +89,60 @@ const finish = async (ok) => {
 		'horizontal overflow',
 	);
 };
+const brief = page.locator('.brief');
+const launchTray = () => brief.locator('canvas').first().getAttribute('aria-label');
+const checkDirect = async () => {
+	assert.deepEqual(await connected(), [6]);
+	assert.match(await bay(1).getAttribute('aria-label'), /Empty/);
+	assert.match(await bay(6).getAttribute('aria-label'), /Filter/);
+	for (const size of [1, 4]) {
+		assert.equal(await page.locator(`[data-route="0-${size}"]`).getAttribute('aria-pressed'), 'false');
+		assert.equal(await page.locator(`[data-route="2-${size}"]`).getAttribute('aria-pressed'), 'true');
+	}
+};
+const checkHybrid = async (filter, clone) => {
+	assert.deepEqual(await connected(), [1, 6]);
+	assert.match(await bay(filter).getAttribute('aria-label'), /Filter/);
+	assert.match(await bay(clone).getAttribute('aria-label'), /Clone/);
+	await finish(true);
+	assert.match(await launchTray(), /#12 box · #11 direct/);
+	assert.match(await page.locator('.result').textContent(), /32 box updates · 96 DB lookups/);
+};
+async function checkLaunchReaders() {
+	await checkHybrid(6, 1);
+	// Cutting each output loses a different set of receipts on the same workload.
+	for (const [slot, missing] of [
+		[1, /Missing #10/],
+		[6, /Missing #9/],
+	]) {
+		await toggleReply(slot, 1);
+		assert.deepEqual(await connected(), [slot === 1 ? 6 : 1]);
+		await finish(false);
+		assert.match(await brief.innerText(), missing);
+		await hit('Undo');
+	}
+	await swap(1, 6);
+	await checkHybrid(1, 6);
+	await hit('Extra shift · A workshop doubles');
+	assert.match(await bay(1).getAttribute('aria-label'), /Filter/);
+	assert.match(await bay(6).getAttribute('aria-label'), /Clone/);
+	// The first build packed every workshop size, including a group of 32
+	// that had no launches until now. Fetching it adds a second direct lookup.
+	await finish(false);
+	assert.match(await brief.innerText(), /48 > 40/);
+	await pick('[data-route="0-2"]');
+	await pick('[data-route="2-2"]');
+	await finish(false);
+	assert.match(await brief.innerText(), /28 ms late/);
+	await pick('[data-switch="3"]'); // eight-second cache
+	await finish(false);
+	assert.match(await brief.innerText(), /Missing #11/);
+	await pick('[data-switch="3"]'); // purge on launch
+	await finish(true);
+	assert.match(await brief.innerText(), /95\.24%/);
+	await hit('Original load');
+	assert.match(await page.locator('[data-switch="3"]').getAttribute('aria-label'), /Off →/);
+}
 try {
 	await page.goto(site, { waitUntil: 'networkidle' });
 	await page.getByRole('link', { name: 'Play campaign' }).click();
@@ -115,12 +184,15 @@ try {
 		console.log(i + 1, plan.key);
 		assert.equal(await page.locator('h1').innerText(), plan.title);
 		await tally(i);
-		await hit('Starter');
+		// Let the direct-read build continue into the busier launch workload.
+		if (plan.key === 'kits/celebrity/2') await checkDirect();
+		else await hit('Starter');
 		if (phone && plan.key === 'kits/celebrity/2')
 			await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
 		await finish(false);
 		if (plan.key === 'kits/celebrity/2') {
-			const brief = page.locator('.brief');
+			assert.match(await brief.innerText(), /25%/);
+			assert.match(await launchTray(), /#10 direct/);
 			const order = await brief.locator('.order').boundingBox();
 			assert(
 				order && order.y >= -1 && order.y + order.height <= page.viewportSize().height,
@@ -155,6 +227,10 @@ try {
 				await stamps(j, plan.start[j] ^ value);
 				continue;
 			}
+			if (patch?.replyOnly) {
+				await toggleReply(patch.from, pad);
+				continue;
+			}
 			if (patch) {
 				// Both modules and the second disk are present. Without a lead
 				// the single owner still queues all the work.
@@ -164,7 +240,7 @@ try {
 				continue;
 			}
 			const control = plan.controls?.[j];
-			if (control) {
+			if (control && control.kind !== 'module') {
 				if (control.kind === 'filter') {
 					const changes = control.masks[plan.start[j]] ^ control.masks[value];
 					for (const { bit } of control.keys) {
@@ -181,8 +257,7 @@ try {
 				if (open !== -1) await hit('Close parts');
 				open = -1;
 				if (module) {
-					await pick('[data-module-part="' + module.parts[value] + '"]');
-					await pick('[data-module-slot="' + j + '"]');
+					await install(j, module.parts[value]);
 				} else if (jack !== undefined) {
 					await pick('[data-connector="' + j + '"]');
 					await pick('[data-pad="' + jack + '"]');
@@ -214,10 +289,7 @@ try {
 
 			// Swapping the tools leaves the lead on the platform. Neither the
 			// stamps nor the traffic change when the player reverses that lead.
-			if (phone) {
-				await tap(bay(from));
-				await tap(bay(to));
-			} else await bay(from).dragTo(bay(to));
+			await swap(from, to);
 			assert.match(await bay(from).getAttribute('aria-label'), /Router/);
 			assert.match(await bay(to).getAttribute('aria-label'), /Filter/);
 			assert.deepEqual(await connected(), [from], 'the lead stays in the original bay');
@@ -243,7 +315,13 @@ try {
 			await page.reload({ waitUntil: 'networkidle' });
 			await tally(0);
 		}
+		if (plan.key === 'kits/celebrity/2') await checkLaunchReaders();
 		await finish(true);
+		if (plan.key === 'kits/celebrity/1') {
+			await checkDirect();
+			assert.match(await launchTray(), /#5 direct · #4 direct/);
+			assert.match(await page.locator('.result').textContent(), /0 box updates · 6 DB lookups/);
+		}
 		await tally(i + 1);
 		const next = plans[i + 1];
 		if (next) {

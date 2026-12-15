@@ -95,14 +95,25 @@ export function geometry(
 	platforms: boolean | 'stamps' = false,
 ) {
 	const wide = width >= 740;
-	const minW = wide ? (count > 3 ? 686 : 586) : platforms === 'stamps' ? 438 : platforms ? 302 : 345;
+	const minW = wide
+		? count > 3
+			? 686
+			: 586
+		: platforms === 'stamps' || (platforms && count === 6)
+			? 438
+			: platforms
+				? 302
+				: 345;
 	const target = wide ? Math.min(2, width / 745) : platforms ? Math.min(1, Math.max(0.78, width / 455)) : 1;
 	const pixels = Math.max(
 		1,
 		Math.min(
 			Math.round(dpr * target),
 			Math.floor((width * dpr) / minW),
-			Math.floor((Math.max(445, height - 224) * dpr) / (wide ? (count > 3 ? 422 : 335) : 485)),
+			Math.floor(
+				(Math.max(445, height - 224) * dpr) /
+					(wide ? (platforms && count === 6 ? 480 : count > 3 ? 422 : 335) : 485),
+			),
 		),
 	);
 	const unit = pixels / dpr;

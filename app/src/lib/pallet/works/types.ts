@@ -18,11 +18,11 @@ export interface Socket {
 	/** Increasing equipment settings can be changed on the foundation. */
 	dial?: boolean;
 	/** A local lead, indexed by source and destination bay. The default path returns the result. */
-	patch?: { from: number; to: number; reversible?: boolean };
+	patch?: { from: number; to: number; reversible?: boolean; replyOnly?: boolean };
 	module?: {
-		input: 'loaded' | 'empty' | 'return' | 'cpu' | 'blueprint' | 'package' | 'stamp-cpu';
+		input: 'loaded' | 'empty' | 'return' | 'cpu' | 'blueprint' | 'package' | 'stamp-cpu' | 'read-cpu';
 		/** Saved pin order can vary by bay. Always move the actual tool. */
-		tools?: readonly ('empty' | 'filter' | 'router')[];
+		tools?: readonly ('empty' | 'filter' | 'router' | 'clone')[];
 		parts: readonly string[];
 		/** Physical A and B terminals for a two-output Router. */
 		outputs?: readonly [number, number];
@@ -40,6 +40,7 @@ export interface Socket {
 /** Each fitted switch drives the same socket as the detailed equipment view.
  * A filter's pin order may include older presets used by saved builds. */
 export type FloorControl =
+	| { kind: 'module' }
 	| { kind: 'switch'; label: string; settings?: readonly string[] }
 	| {
 			kind: 'filter';

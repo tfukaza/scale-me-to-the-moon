@@ -47,7 +47,7 @@ export function platformFloor(
 		const input = run[run.length - 1];
 		const attached = shared ? chain : mode !== 'open' && tools[i] !== 'empty';
 		const dir = -side;
-		const color = chain ? '#8cccb3' : '#90b5d2';
+		const color = chain || (b.module.input === 'read-cpu' && tools[i] === 'clone') ? '#8cccb3' : '#90b5d2';
 		const anchor = x + side * 92;
 		return (frame: ModuleFrame, reduced: boolean, preview: number) => {
 			const state = frame.sockets[b.index];
@@ -78,7 +78,7 @@ export function platformFloor(
 				// Trace the alternate connection on the actual deck without fitting it.
 				const alpha = c.globalAlpha;
 				c.globalAlpha = 0.7;
-				drawCable(c, all[cableSheet], alternate, '#92f5b7');
+				if (b.unplug !== 1) drawCable(c, all[cableSheet], alternate, '#92f5b7');
 				if (!shared && mode === 'open') drawCable(c, all[cableSheet], run, '#92f5b7');
 				c.globalAlpha = alpha;
 			}

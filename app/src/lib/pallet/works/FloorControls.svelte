@@ -1,16 +1,19 @@
 <script lang="ts">
+	import type { readFilter } from './platform';
 	import type { OrderCard } from './types';
 	import { frames } from './parts.json';
 
 	let {
 		card,
 		slots,
+		reader,
 		pins,
 		place,
 		compact,
 	}: {
 		card: OrderCard;
 		slots: readonly number[];
+		reader?: ReturnType<typeof readFilter>;
 		pins: readonly number[];
 		place: (index: number, value: number) => void;
 		compact: boolean;
@@ -27,6 +30,7 @@
 		{@const socket = card.sockets[filter]}
 		<div
 			class="rail"
+			data-reader={reader}
 			class:parts={rail.keys[0].part !== undefined}
 			style:grid-template-columns={'repeat(' + Math.min(rail.keys.length, compact ? 3 : 6) + ', 1fr)'}
 		>
@@ -42,7 +46,9 @@
 				>
 					{rail.label} <span aria-hidden="true">{mask === full ? '−' : '+'}</span>
 				</button>
-			{:else}<strong>{rail.label}</strong>{/if}
+			{:else}<strong
+					>{reader === 'missing' ? 'No Filter' : reader === 'unwired' ? 'Filter ×' : rail.label}</strong
+				>{/if}
 			{#each rail.keys as key}
 				{@const on = !!(mask & key.bit)}
 				{@const name = socket.title + ' · ' + key.name}
@@ -166,6 +172,24 @@
 	button.lit::after {
 		width: calc(100% - 8px);
 		background: var(--lunar-mint);
+	}
+	[data-reader='ready'] button.lit {
+		border-color: #7295b3;
+		background: #223c52;
+	}
+	[data-reader='ready'] button.lit::after {
+		background: #a6d5f8;
+	}
+	[data-reader]:not([data-reader='ready']) strong {
+		color: var(--lunar-coral);
+	}
+	[data-reader]:not([data-reader='ready']) button {
+		background: #16232e;
+		color: var(--lunar-muted);
+		border-color: #455662;
+	}
+	[data-reader]:not([data-reader='ready']) button.lit::after {
+		background: #80929e;
 	}
 	button:hover,
 	button:focus-visible {

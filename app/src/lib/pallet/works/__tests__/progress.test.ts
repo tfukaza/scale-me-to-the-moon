@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { extras, gradKits } from '../catalog';
+import { extras, gradKits, juniorKits } from '../catalog';
 import { hasCampaign, record, resume } from '../progress';
 
 function store() {
@@ -20,6 +20,32 @@ function store() {
 	};
 }
 const [a, b] = gradKits;
+
+it('migrates a saved Clone switch and direct filter together, preserving later custom wiring', () => {
+	const landing = juniorKits.find((s) => s.key === 'kits/celebrity/2')!;
+	const first = juniorKits.find((s) => s.key === 'kits/celebrity/1')!;
+	const boards = [first, landing, extras.get(landing)!];
+	const saves = store();
+	for (const board of boards) {
+		const pins = board.card.start.slice(0, 6);
+		record(saves, board, pins, [], boards);
+		const migrated = resume(saves, boards).builds.get(board.key)!;
+		expect(migrated).toEqual([...pins, 0, 0, 0]);
+		expect(board.measure(migrated)).toEqual(board.measure(pins));
+		const rewired = [2, 2, 2, 0, 1, 1, 2, 1, 0];
+		record(saves, board, rewired, [], boards);
+		expect(resume(saves, boards).builds.get(board.key)).toEqual(rewired);
+		for (const invalid of [
+			[...pins, 0],
+			[...pins, 0, 0],
+			[...pins, 3, 0, 0],
+			[...pins, 0, 0, 2],
+		]) {
+			record(saves, board, invalid, [], boards);
+			expect(resume(saves, boards).builds.has(board.key)).toBe(false);
+		}
+	}
+});
 
 it('restores the fixed Filter and Router of earlier stamp-based saves only as a complete pair', () => {
 	const board = gradKits.find((s) => s.key === 'kits/sharding/1')!;

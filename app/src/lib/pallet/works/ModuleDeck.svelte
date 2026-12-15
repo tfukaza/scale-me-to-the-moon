@@ -49,6 +49,7 @@
 		id: Tool;
 		name: string;
 	}
+	const readers = $derived(hosts.some((h) => h.bays[0].module.input === 'read-cpu'));
 	const hasWiring = $derived(hosts.some((h) => h.bays.some((b) => b.patch >= 0)));
 	const rack = $derived.by(() => {
 		const parts = new Map<Tool, Part>();
@@ -98,7 +99,8 @@
 		isDispatch(b.module.input) && pins[b.index] !== 3
 			? 'Router · ' + b.module.parts[pins[b.index]]
 			: b.module.parts[pins[b.index]];
-	const outlet = (b: Bay) => (b.unplug === 0 ? card.sockets[b.peer].title : 'module or reply');
+	const outlet = (b: Bay) =>
+		b.unplug === 0 ? card.sockets[b.peer].title : b.unplug === 1 ? 'Reply' : 'module or reply';
 	const loose = (b: Bay) => leadMode(b, pins[b.patch]) === 'open';
 	const canWire = (b: Bay) =>
 		b.patch >= 0 || (isDispatch(b.module.input) && toolAt(b, pins[b.index]) !== 'empty');
@@ -109,7 +111,8 @@
 		return origin + (pin === b.link ? ' → ' : ' ← ') + outlet(b);
 	}
 	const lead = (b: Bay) => describeLead(b, title(b));
-	const movable = (b: Bay) => b.module.input === 'cpu' || b.module.input === 'stamp-cpu';
+	const movable = (b: Bay) =>
+		b.module.input === 'cpu' || b.module.input === 'stamp-cpu' || b.module.input === 'read-cpu';
 	function position(b: Bay, p: Part) {
 		if (isDispatch(b.module.input)) {
 			if (p.id === 'empty') return 3;
@@ -214,9 +217,13 @@
 		if (b) choose(b);
 		else if (pad !== undefined) patch(pad);
 	}
+	function purpose(id: Tool) {
+		if (!readers) return '';
+		return id === 'clone' ? 'Clone · crew box' : id === 'filter' ? 'Filter · workshops' : '';
+	}
 	function describe() {
 		if (notice) return notice;
-		if (picked) return picked.id === 'empty' ? 'Clear a bay' : 'Fit ' + picked.name;
+		if (picked) return purpose(picked.id) || (picked.id === 'empty' ? 'Clear a bay' : 'Fit ' + picked.name);
 		if (source)
 			return (
 				card.sockets[source.index].title +
@@ -225,7 +232,11 @@
 			);
 		if (wiring) return 'Choose a source';
 		if (target?.unplug === 0) return 'Swap bays · wire at jack';
-		if (target) return name(target) + (target.patch >= 0 ? ' · Move or replace' : ' · Replace');
+		if (target)
+			return (
+				purpose(toolAt(target, pins[target.index])) ||
+				name(target) + (target.patch >= 0 ? ' · Move or replace' : ' · Replace')
+			);
 		return hint;
 	}
 </script>
@@ -346,7 +357,9 @@
 							style:top={px(mount.output)}
 							data-output={b.index}
 							data-lead={pins[b.patch]}
-							data-connected={pins[b.patch] === b.link || undefined}
+							data-connected={(b.unplug === 1
+								? pins[b.patch] === 0 && toolAt(b, pins[b.index]) !== 'empty'
+								: pins[b.patch] === b.link) || undefined}
 							aria-label={lead(b)}
 							aria-pressed={source === b}
 							title={lead(b) + ' · Wire to ' + outlet(b)}
@@ -368,7 +381,7 @@
 						</button>
 					{/if}
 				{/each}
-				{#if gate >= 0 || host.bays[0].module.input === 'cpu'}
+				{#if gate >= 0 || host.bays[0].module.input === 'cpu' || host.bays[0].module.input === 'read-cpu'}
 					<button
 						class="reply"
 						style:top={reply + 'px'}
@@ -420,7 +433,7 @@
 		{/if}
 	{/each}
 
-	<div class="kit" data-stock inert={disabled}>
+	<div class="kit" class:readers data-stock inert={disabled}>
 		<div class="caption">
 			<strong
 				>Node.js{#if cpuLease}{' · '}<span class:excess={!passes(cpuLease)}
@@ -436,7 +449,9 @@
 					draggable="true"
 					data-module-part={part.name}
 					class:available={target && position(target, part) >= 0}
-					title={part.name + ' · ' + (i + 1)}
+					title={(purpose(part.id) || part.name) + ' · ' + (i + 1)}
+					onmouseenter={() => (hint = purpose(part.id))}
+					onmouseleave={() => (hint = '')}
 					aria-keyshortcuts={String(i + 1)}
 					aria-pressed={picked?.id === part.id}
 					onclick={() => select(part)}
@@ -453,7 +468,7 @@
 				<button
 					class="part wire"
 					aria-label="Wire modules"
-					title="Connect an output to the next module or reply"
+					title={readers ? 'Connect an output to Reply' : 'Connect an output to the next module or reply'}
 					aria-pressed={wiring}
 					onclick={() => {
 						const on = !wiring;
@@ -690,6 +705,19 @@
 	button[aria-pressed='true'] {
 		outline: 2px solid var(--lunar-light);
 		background-color: #82daf121;
+	}
+	@media (min-width: 751px) {
+		.readers .part {
+			width: 116px;
+			min-height: max(44px, calc(44 * var(--art-unit) + 4px));
+			padding: 0;
+			flex-direction: row;
+			justify-content: center;
+		}
+		.readers .part.wire :global(svg),
+		.readers .part strong {
+			margin: 0;
+		}
 	}
 	@media (max-width: 750px) {
 		.kit {

@@ -1,4 +1,5 @@
 import { isDispatch } from './platform';
+import { modulePins } from './modules';
 import type { Joint } from '../../game/packet-mark';
 import type { Shift } from './catalog';
 import { ReplayPace } from './replay-pace';
@@ -273,6 +274,7 @@ export class StationView {
 /** The floor only plays a completed measurement. Rewinding reconstructs the
  * sampled racks from the same finite log. No gameplay or grading runs here. */
 export class Playback {
+	readonly pins: readonly number[];
 	readonly receipt: Receipt;
 	readonly span: number;
 	readonly pace: ReplayPace;
@@ -305,8 +307,9 @@ export class Playback {
 	edit?: Mark;
 	constructor(
 		readonly shift: Shift,
-		readonly pins: readonly number[],
+		saved: readonly number[],
 	) {
+		const pins = (this.pins = modulePins(shift.card.sockets, saved));
 		const r = (this.receipt = shift.measure(pins));
 		this.span = Math.max(12, r.duration / 32);
 		this.pace = new ReplayPace(r);
@@ -339,7 +342,16 @@ export class Playback {
 		}
 		for (const [i, m] of r.marks.entries()) if (m.slip) this.boxes.push(i);
 		if (shift.card.cargo === 'order') {
-			this.dispatches.push(...this.boxes.map((i) => r.marks[i]).filter((m) => !!m.request));
+			// A write can end at the ledger without a crew delivery. Only the
+			// original submission is a stop. Downstream copies keep the same ticket.
+			for (const i of r.stops ?? this.boxes) {
+				const m = r.marks[i];
+				if (
+					m.request &&
+					(m.slip || (m.stage === 'Ledger' && m.op === 'write' && m.request.operation === 'Create'))
+				)
+					this.dispatches.push(m);
+			}
 			// A platform accepts simultaneous calls. Show the first dispatched
 			// request in each wave even if another CPU returns sooner. The
 			// receipt list below stays in measured completion order.

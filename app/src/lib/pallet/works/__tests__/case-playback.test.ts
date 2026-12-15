@@ -101,3 +101,36 @@ it('keeps an intermediate ledger, its previous contents and held output distinct
 	expect(run.box?.order?.actual[0].part).toBe(4);
 	expect(run.pendingOrder).toBeUndefined();
 });
+
+it('previews each publication, then follows the empty request and actual reply without stepping every copy', () => {
+	const shift = campaign.find((s) => s.key === 'kits/celebrity/2')!;
+	const run = new Playback(shift, [2, 1, 2, 0, 1, 1]);
+	expect(run.pins).toEqual([2, 1, 2, 0, 1, 1, 0, 0, 0]);
+	const stops = run.receipt.stops!.map((i) => run.receipt.marks[i]);
+	expect(stops.filter((m) => m.op === 'write')).toHaveLength(3);
+	expect(stops.filter((m) => m.slip)).toHaveLength(48);
+	expect(stops.some((m) => m.op === 'copy')).toBe(false);
+	for (const now of [0, 180, 199]) {
+		run.seek(now);
+		expect(run.pendingOrder?.request?.operation).toBe('Create');
+		expect(run.pendingOrder?.request?.order.actual[0].key).toBe(10);
+		expect(run.liftReply).toBeUndefined();
+	}
+	for (const now of [200, 330, 799]) {
+		run.seek(now);
+		expect(run.box?.text).toContain('Launch #10 · workshop 1 · 16 copies');
+		expect(run.liftReply).toBeUndefined();
+	}
+	run.seek(800);
+	expect(run.pendingOrder?.request?.operation).toBe('Read');
+	expect(run.pendingOrder?.request?.order.actual).toEqual([]);
+	run.seek(838);
+	expect(run.liftReply?.order?.actual.slice(0, 2).map((p) => p.key)).toEqual([10, 9]);
+	run.seek(1980);
+	expect(run.pendingOrder?.request?.order.actual[0].key).toBe(11);
+	expect(run.liftReply).toBeUndefined();
+	run.seek(2000);
+	expect(run.box?.text).toContain('Launch #11');
+	run.seek(799);
+	expect(run.box).toBe(stops[0]);
+});

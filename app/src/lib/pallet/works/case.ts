@@ -42,13 +42,13 @@ export function openCase(
 			const [dx, dy] = drawer.sockets[i];
 			const item = saved ? well.wanted : well.actual;
 			if (mark?.contents === 'receipts') {
-				const docket = item ?? well.wanted;
-				if (!docket) continue;
+				if (!item && !well.wanted) continue;
 				const light = !item ? drawer.empty : saved || well.fits ? drawer[item.via] : drawer.reject;
 				stamp(c, sheet, center + dx, datum, light);
-				if (item) stamp(c, receipts, center + dx, datum + dy, receiptsBySource[item.via]);
+				if (!item) continue;
+				stamp(c, receipts, center + dx, datum + dy, receiptsBySource[item.via]);
 				// The paper carries a record ID, never the stock number of a part.
-				const id = String(docket.key);
+				const id = String(item.key);
 				if (printedNumber.test(id)) {
 					const size = id.length <= 4 ? 2 : 1;
 					const ink = c.fillStyle;
