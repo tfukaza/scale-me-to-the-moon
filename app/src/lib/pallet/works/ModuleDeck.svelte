@@ -99,8 +99,7 @@
 		isDispatch(b.module.input) && pins[b.index] !== 3
 			? 'Router · ' + b.module.parts[pins[b.index]]
 			: b.module.parts[pins[b.index]];
-	const outlet = (b: Bay) =>
-		b.unplug === 0 ? card.sockets[b.peer].title : b.unplug === 1 ? 'Reply' : 'module or reply';
+	const outlet = (b: Bay) => (b.unplug === 0 ? card.sockets[b.peer].title : 'module or reply');
 	const loose = (b: Bay) => leadMode(b, pins[b.patch]) === 'open';
 	const canWire = (b: Bay) =>
 		b.patch >= 0 || (isDispatch(b.module.input) && toolAt(b, pins[b.index]) !== 'empty');
@@ -224,6 +223,7 @@
 	function describe() {
 		if (notice) return notice;
 		if (picked) return purpose(picked.id) || (picked.id === 'empty' ? 'Clear a bay' : 'Fit ' + picked.name);
+		if (source && readers) return 'Chain to fill gaps · or Reply';
 		if (source)
 			return (
 				card.sockets[source.index].title +
@@ -231,12 +231,23 @@
 				(isDispatch(source.module.input) ? 'A / B' : outlet(source))
 			);
 		if (wiring) return 'Choose a source';
+
 		if (target?.unplug === 0) return 'Swap bays · wire at jack';
 		if (target)
 			return (
 				purpose(toolAt(target, pins[target.index])) ||
 				name(target) + (target.patch >= 0 ? ' · Move or replace' : ' · Replace')
 			);
+		if (readers && !hint) {
+			const bays = hosts[0].bays;
+			const start = bays.find((b) => pins[b.patch] === b.link && toolAt(b, pins[b.index]) !== 'empty');
+			if (start) {
+				const peer = bays[0] === start ? bays[1] : bays[0];
+				if (pins[peer.patch] === peer.link) return 'Loop · no Reply';
+				if (loose(peer) || toolAt(peer, pins[peer.index]) === 'empty') return 'Chain · no Reply';
+				return name(start) + ' → ' + name(peer) + ' · fill gaps';
+			}
+		}
 		return hint;
 	}
 </script>
@@ -358,7 +369,7 @@
 							data-output={b.index}
 							data-lead={pins[b.patch]}
 							data-connected={(b.unplug === 1
-								? pins[b.patch] === 0 && toolAt(b, pins[b.index]) !== 'empty'
+								? pins[b.patch] !== b.unplug && toolAt(b, pins[b.index]) !== 'empty'
 								: pins[b.patch] === b.link) || undefined}
 							aria-label={lead(b)}
 							aria-pressed={source === b}
@@ -468,7 +479,9 @@
 				<button
 					class="part wire"
 					aria-label="Wire modules"
-					title={readers ? 'Connect an output to Reply' : 'Connect an output to the next module or reply'}
+					title={readers
+						? 'Chain to fill remaining spaces, or wire both to Reply'
+						: 'Connect an output to the next module or reply'}
 					aria-pressed={wiring}
 					onclick={() => {
 						const on = !wiring;

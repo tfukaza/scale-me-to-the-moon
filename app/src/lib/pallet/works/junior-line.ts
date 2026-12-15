@@ -162,24 +162,42 @@ function outlet(from: number): Port<StationPlan> {
 			1,
 			from === left ? 'leftReply' : 'rightReply',
 			from === left ? 'CPU 1 out' : 'CPU 2 out',
-			'Connect a source to request it once per visit.',
-			['Reply', true],
-			['Disconnected', false],
+			'Reply merges both sources. Wire into the other bay to fill only the spaces left in the tray.',
+			['Reply', 'reply'],
+			['Disconnected', 'open'],
+			[from === left ? 'CPU 2' : 'CPU 1', 'peer'],
 		),
-		patch: { from, to: -1, replyOnly: true },
+		patch: { from, to: from === left ? right : left, peerPin: 2 },
 		legacyPin: 0,
 	};
 }
 
 function connectedReaders(plan: StationPlan) {
 	const readers: NonNullable<Feed['readers']> = {};
-	function add(output: number, tool?: ReadTool, connected = false) {
-		if (!tool || tool === 'empty' || readers[tool]?.connected) return;
-		readers[tool] = { output, connected };
+	const a = { output: left, tool: plan.leftReader, lead: plan.leftReply };
+	const b = { output: right, tool: plan.rightReader, lead: plan.rightReply };
+	const head =
+		a.lead === 'peer' && a.tool !== 'empty' ? a : b.lead === 'peer' && b.tool !== 'empty' ? b : undefined;
+	const tail = head === a ? b : a;
+	let chainFault: Feed['chainFault'];
+	let firstReader: Feed['firstReader'];
+	if (head && head.tool && head.tool !== 'empty') {
+		if (!tail.tool || tail.tool === 'empty')
+			chainFault = { output: head.output, reason: 'Chain ends at an empty bay' };
+		else if (tail.lead === 'peer') chainFault = { output: tail.output, reason: 'Loop · no Reply' };
+		else if (tail.lead !== 'reply')
+			chainFault = { output: tail.output, reason: 'Chain · Reply disconnected' };
+		else if (tail.tool !== head.tool) firstReader = head.tool;
 	}
-	add(left, plan.leftReader, plan.leftReply);
-	add(right, plan.rightReader, plan.rightReply);
-	return readers;
+	for (const { tool, output, lead } of [a, b]) {
+		if (!tool || tool === 'empty' || readers[tool]?.connected) continue;
+		// Two identical sources collapse into the one that returns the result.
+		readers[tool] = {
+			output,
+			connected: !chainFault && (lead === 'reply' || (lead === 'peer' && !!firstReader)),
+		};
+	}
+	return { readers, firstReader, chainFault };
 }
 
 const launchSockets = [
@@ -293,7 +311,8 @@ export const juniorLine: Line<LineCard> = {
 	run(card, pins, seed) {
 		if (card.load.mode !== 'projection') return line.run(card, pins, seed);
 		const plan = configure(card, modulePins(card.sockets, pins));
-		const readers = connectedReaders(plan);
+		const wiring = connectedReaders(plan);
+		const { readers } = wiring;
 		plan.list = !!readers.clone?.connected;
 		const batch = card.load;
 		const tape = new Tape(batch.duration);
@@ -308,11 +327,13 @@ export const juniorLine: Line<LineCard> = {
 				? select((n) => plan.readSizes?.includes(n) ?? n > plan.readAbove)
 				: [],
 		};
-		runFeed({ ...batch, readers, load: { ...batch.load, program } }, plan, seed, tape);
+		runFeed({ ...batch, ...wiring, load: { ...batch.load, program } }, plan, seed, tape);
 		const receipt = tape.receipt(card.goals);
 		// Stop once per launch and once per returned page, never per fan-out copy.
 		receipt.stops = receipt.marks.flatMap((m, i) =>
-			m.slip || (m.op === 'write' && m.stage === 'Ledger' && m.request?.operation === 'Create') ? [i] : [],
+			m.slip || m.handoff || (m.op === 'write' && m.stage === 'Ledger' && m.request?.operation === 'Create')
+				? [i]
+				: [],
 		);
 		return receipt;
 	},

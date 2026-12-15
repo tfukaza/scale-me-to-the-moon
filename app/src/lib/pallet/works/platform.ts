@@ -39,8 +39,8 @@ export function platformsFor(card: OrderCard): Platform[] {
 			module,
 			patch,
 			peer: lead ? (reverse ? lead.from : lead.to) : -1,
-			link: reverse ? 2 : 1,
-			unplug: lead?.reversible ? 0 : lead?.replyOnly ? 1 : 2,
+			link: reverse ? 2 : (lead?.peerPin ?? 1),
+			unplug: lead?.reversible ? 0 : lead?.peerPin === 2 ? 1 : 2,
 		});
 		bays.set(pad, row);
 	}
@@ -104,7 +104,15 @@ export function readFilter(host: Platform | undefined, pins: readonly number[]) 
 	let installed = false;
 	for (const bay of host.bays) {
 		if (toolAt(bay, pins[bay.index]) !== 'filter') continue;
-		if (leadMode(bay, pins[bay.patch]) === 'reply') return 'ready';
+		const mode = leadMode(bay, pins[bay.patch]);
+		const peer = host.bays[0] === bay ? host.bays[1] : host.bays[0];
+		if (
+			mode === 'reply' ||
+			(mode === 'peer' &&
+				toolAt(peer, pins[peer.index]) !== 'empty' &&
+				leadMode(peer, pins[peer.patch]) === 'reply')
+		)
+			return 'ready';
 		installed = true;
 	}
 	return installed ? 'unwired' : 'missing';

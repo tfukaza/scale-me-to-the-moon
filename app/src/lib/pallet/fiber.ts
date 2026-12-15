@@ -43,9 +43,9 @@ export function wiring(b: Board, loadingBay = true) {
 	return { inlet, lines, bridge };
 }
 type Pen = CanvasRenderingContext2D;
-/** The geometry only determines where to draw the optical core. */
-export function fiber(c: Pen, images: Record<string, HTMLImageElement>, jacket: string, path: readonly Point[]) {
-	const { mounts: points, pts: curve } = raisedCable(path);
+// A bend and a straight run have different numbers of control points.
+// Sample the actual centerline once so a parcel travels evenly through both.
+export function cableSamples(curve: readonly Point[]) {
 	const samples: Point[] = [];
 	for (let i = 1; i < curve.length; i++) {
 		const a = curve[i - 1],
@@ -57,6 +57,13 @@ export function fiber(c: Pen, images: Record<string, HTMLImageElement>, jacket: 
 				y: Math.round(a.y + ((b.y - a.y) * j) / span),
 			});
 	}
+	return samples;
+}
+
+/** The geometry only determines where to draw the optical core. */
+export function fiber(c: Pen, images: Record<string, HTMLImageElement>, jacket: string, path: readonly Point[]) {
+	const { mounts: points, pts: curve } = raisedCable(path);
+	const samples = cableSamples(curve);
 	function plug(end: boolean, ctx = c, frontOnly = false) {
 		const p = points[end ? points.length - 1 : 0];
 		const facing = cableJackFacing(points, end);

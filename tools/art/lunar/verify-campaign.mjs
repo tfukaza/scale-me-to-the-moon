@@ -12,6 +12,8 @@ const page = await browser.newPage({
 	hasTouch: phone,
 	reducedMotion: 'reduce',
 });
+// A Vite hot reload during a gesture can replace the board mid-drag.
+await page.routeWebSocket('**/*', () => {});
 page.setDefaultTimeout(6500);
 const errors = [];
 page.on('pageerror', (error) => errors.push(error.stack));
@@ -26,6 +28,7 @@ const stamps = async (slot, changed) => {
 		if (changed & bit) await pick('[data-stamp="' + slot + '-' + bit + '"]');
 };
 const bay = (slot) => page.locator(`[data-module-slot="${slot}"]`);
+const output = (slot) => page.locator(`[data-output="${slot}"]`);
 const swap = async (from, to) => {
 	if (phone) {
 		await tap(bay(from));
@@ -42,16 +45,21 @@ const connected = () =>
 		.locator('[data-output][data-connected]')
 		.evaluateAll((ports) => ports.map((p) => Number(p.dataset.output)));
 const patchLead = async (from, to) => {
-	await pick(`[data-output="${from}"]`);
+	await tap(output(from));
 	await tap(bay(to));
 };
 const toggleReply = async (slot, pad) => {
-	await pick(`[data-output="${slot}"]`);
+	await tap(output(slot));
 	await pick(`[data-reply="${pad}"]`);
 };
+const seek = (time) =>
+	page.getByRole('slider', { name: 'Replay', exact: true }).evaluate((input, t) => {
+		input.valueAsNumber = t;
+		input.dispatchEvent(new Event('input', { bubbles: true }));
+	}, time);
 const checkStampFlow = async (filter, router) => {
 	assert.deepEqual(await connected(), [filter]);
-	assert.match(await page.locator('[data-output="' + router + '"]').getAttribute('aria-label'), /←/);
+	assert.match(await output(router).getAttribute('aria-label'), /←/);
 	assert.match(await bay(filter).getAttribute('aria-label'), /Filter/);
 	assert.match(await bay(router).getAttribute('aria-label'), /Router/);
 	for (const [time, stamp, slot] of [
@@ -61,10 +69,7 @@ const checkStampFlow = async (filter, router) => {
 		[23, '1-2', router],
 		[223, '2-2', router],
 	]) {
-		await page.getByRole('slider', { name: 'Replay', exact: true }).evaluate((input, t) => {
-			input.valueAsNumber = t;
-			input.dispatchEvent(new Event('input', { bubbles: true }));
-		}, time);
+		await seek(time);
 		assert.deepEqual(
 			await page.locator('[data-reading]').evaluateAll((keys) => keys.map((k) => k.dataset.stamp)),
 			stamp ? [stamp] : [],
@@ -110,6 +115,37 @@ const checkHybrid = async (filter, clone) => {
 };
 async function checkLaunchReaders() {
 	await checkHybrid(6, 1);
+	// A complete saved stack can still be stale. Changing which reader
+	// gets the first look changes how often the other reader runs.
+	const link = async (from, to) => {
+		if (phone) await patchLead(from, to);
+		else await output(from).dragTo(bay(to));
+		assert.equal(await output(from).getAttribute('data-lead'), '2');
+	};
+	await link(1, 6);
+	await finish(false);
+	assert.match(await brief.innerText(), /66\.67%/);
+	assert.match(await page.locator('.result').textContent(), /32 box updates · 80 DB lookups/);
+	assert.match(await brief.innerText(), /Missing #11/);
+	// Wiring both outputs into the other reader leaves no path to Reply.
+	await link(6, 1);
+	assert.equal(await output(1).getAttribute('data-lead'), '2');
+	await finish(false);
+	assert.match(await page.locator('.result').textContent(), /32 box updates · 0 DB lookups/);
+	assert.match(await brief.innerText(), /Loop · no Reply/);
+	assert.match(await output(6).getAttribute('class'), /\bblocked\b/);
+	await hit('Undo');
+	assert.equal(await output(6).getAttribute('data-lead'), '0');
+	assert.equal(await output(1).getAttribute('data-lead'), '2');
+	await hit('Undo');
+	assert.equal(await output(1).getAttribute('data-lead'), '0');
+	await link(6, 1);
+	await seek(824);
+	assert.match(await brief.innerText(), /Filter → Clone/);
+	assert.equal(await launchTray(), '#9');
+	await checkHybrid(6, 1);
+	await hit('Undo');
+	assert.equal(await output(6).getAttribute('data-lead'), '0');
 	// Cutting each output loses a different set of receipts on the same workload.
 	for (const [slot, missing] of [
 		[1, /Missing #10/],
@@ -227,8 +263,12 @@ try {
 				await stamps(j, plan.start[j] ^ value);
 				continue;
 			}
-			if (patch?.replyOnly) {
-				await toggleReply(patch.from, pad);
+			if (patch?.peerPin === 2) {
+				// Disconnect by repeating the live wire gesture.
+				const target = value === 1 ? plan.start[j] : value;
+				if (target === patch.peerPin) await patchLead(patch.from, patch.to);
+				else await toggleReply(patch.from, pad);
+				assert.equal(await output(patch.from).getAttribute('data-lead'), String(value));
 				continue;
 			}
 			if (patch) {

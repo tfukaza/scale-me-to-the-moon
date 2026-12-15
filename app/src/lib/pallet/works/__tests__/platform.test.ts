@@ -134,7 +134,9 @@ it('moves a read source without moving the cable or losing workshop choices', ()
 		expect(leadPin(socket, 0)).toBe(1);
 		expect(leadMode(socket, 1)).toBe('open');
 		expect(leadPin(socket, 1)).toBe(0);
-		expect(leadPin(socket, 0, socket === a ? b : a)).toBeUndefined();
+		expect(leadPin(socket, 0, socket === a ? b : a)).toBe(2);
+		expect(leadMode(socket, 2)).toBe('peer');
+		expect(leadPin(socket, 2, socket === a ? b : a)).toBe(1);
 	}
 	initial[b.patch] = 1;
 	expect(readFilter(host, initial)).toBe('unwired');

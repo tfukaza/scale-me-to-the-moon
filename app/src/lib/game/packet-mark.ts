@@ -31,6 +31,7 @@ export interface Mark {
 	stage?:
 		| 'Incoming'
 		| 'Ledger'
+		| 'Handoff'
 		| 'Held'
 		| 'Stored'
 		| 'Processing'
@@ -72,6 +73,8 @@ export interface Mark {
 	routeVia?: 'filter' | 'filter-router';
 	/** Sources actually queried during a lookup or combined on its outgoing reply. */
 	readVia?: 'filter' | 'clone' | 'both';
+	/** Snapshot at the first reader's output, before the next lookup. */
+	handoff?: { source: 'filter' | 'clone'; by: number; full: boolean };
 	/** Origin of a failed delivery. The receipt itself still arrives at the dock. */
 	routeFault?: {
 		pad: number;

@@ -18,7 +18,7 @@ export interface Socket {
 	/** Increasing equipment settings can be changed on the foundation. */
 	dial?: boolean;
 	/** A local lead, indexed by source and destination bay. The default path returns the result. */
-	patch?: { from: number; to: number; reversible?: boolean; replyOnly?: boolean };
+	patch?: { from: number; to: number; reversible?: boolean; peerPin?: 1 | 2 };
 	module?: {
 		input: 'loaded' | 'empty' | 'return' | 'cpu' | 'blueprint' | 'package' | 'stamp-cpu' | 'read-cpu';
 		/** Saved pin order can vary by bay. Always move the actual tool. */

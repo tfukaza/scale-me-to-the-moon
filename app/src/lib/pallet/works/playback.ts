@@ -21,7 +21,7 @@ export function evidence(mark: Mark): string {
 	if (!request?.recipient || !slip || mark.op !== 'reply' || (slip.complete && !slip.late)) return text;
 	let reason = request.recipient;
 	if (!slip.complete) {
-		if (mark.contents !== 'receipts' || !order) return text;
+		if (mark.contents !== 'receipts' || !order || (mark.routeFault && !mark.routeFault.source)) return text;
 		// A missing receipt shifts the whole page. A misplaced or stale receipt is still present.
 		const missing = order.wanted.find((p) => !order.actual.some((a) => p.part === a.part && p.key === a.key));
 		if (!missing) return text;

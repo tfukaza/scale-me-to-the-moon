@@ -395,7 +395,7 @@ export function printFloor(
 			const ratio = s.work && m ? Math.min(0.999, Math.max(0, (now - m.at) / (s.work.until - m.at))) : 0;
 			const platform = platforms.get(i);
 			if (platform && play.modules) {
-				platform(play.modules, reduced, leadPreview);
+				platform(play.modules, reduced, leadPreview, screen);
 				for (const draw of aprons[i]) draw();
 				continue;
 			}

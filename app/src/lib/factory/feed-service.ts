@@ -4,7 +4,7 @@ import { Engine } from '../game/engine/engine';
 import { BrokerQueue, type Delivery } from '../game/resources/broker';
 import { WorkerSlots } from '../game/resources/workers';
 import { defaultCachePolicy } from './cache-policy';
-import { FeedProjection, type BoxRead, type FeedReads, type SourceRead } from '../game/resources/feed-projection';
+import { FeedProjection, type BoxRead, type FeedReads, type FeedSource, type SourceRead } from '../game/resources/feed-projection';
 import { WorkLanes } from '../game/resources/lanes';
 import { fifo } from '../game/work-queue';
 import { messageHopMs as hop, type Packet } from '../game/traffic';
@@ -22,6 +22,11 @@ interface Read {
 	at: number;
 	current: boolean;
 	page?: FeedPage;
+}
+type Event = Read | { resume: () => void };
+interface ReadTrace {
+	sources: SourceRead[];
+	hits: Set<number>;
 }
 export interface FeedLoad {
 	program?: PackagePlan;
@@ -42,7 +47,17 @@ export interface FeedPage {
 	readonly sources: readonly SourceRead[];
 	readonly hits: ReadonlySet<number>;
 	readonly box?: BoxRead;
+	readonly chain?: {
+		readonly first: FeedSource;
+		readonly at: number;
+		readonly ids: readonly number[];
+		readonly full: boolean;
+		readonly queries: readonly { id: number; source: FeedSource }[];
+	};
 }
+export type PendingTransfer = Pick<FeedPage, 'packet' | 'sent' | 'sources' | 'hits'> & {
+	readonly chain: NonNullable<FeedPage['chain']>;
+};
 interface Routes {
 	input: string;
 	app: string;
@@ -58,10 +73,13 @@ export interface FeedTiming { duration: number; first: number; spacing: number; 
 export class FeedService {
 	private readonly broker = new BrokerQueue<Update>({ capacity: 2048, policy: fifo, ack: 'commit', deliveries: 1 });
 	private readonly workers = new WorkerSlots<Update, BrokerQueue<Update>>();
-	private readonly engine: Engine<Read>;
+	private readonly engine: Engine<Event>;
 	private readonly data: FeedProjection;
 	private readonly queries: WorkLanes;
 	private readonly eventsDue: RunEvent[] = [];
+	// Retained only for observed, unfinished visits. A downstream queue
+	// can still own the tray when this finite workload closes.
+	private readonly transfers = new Map<number, PendingTransfer>();
 	private readonly examples: string[][] = [];
 	// At most one entry per writer in this replay. All readers share these IDs.
 	private readonly copies = new Map<number, {ids: number[]; available: number; expires: number}>();
@@ -105,7 +123,7 @@ export class FeedService {
 			if (load.refreshAfter) this.planned.push({at: (at + visitsAfter + load.refreshAfter) / 1000, label: 'Readers refresh'});
 		}
 		if (route.worker) this.workers.add(route.worker, [this.broker], 1);
-		this.engine = new Engine<Read>(
+		this.engine = new Engine<Event>(
 			{
 				open: (tick) => {
 					this.step(tick * 10);
@@ -115,11 +133,13 @@ export class FeedService {
 					if (tick % 100 === 99) this.engine.traffic.roll();
 				},
 				handle: (at, read) => {
+					if ('resume' in read) return read.resume();
 					this.engine.traffic.end(read.packet.id, at, false);
 					const delay = at - read.at;
 					this.longest = Math.max(this.longest, delay);
 					if (!read.current) this.outdated++;
 					else if (delay <= load.deadline) this.timely++;
+					if (read.page?.chain) this.transfers.delete(read.packet.id);
 					if (read.page) this.onPage?.(read.page);
 				},
 			},
@@ -164,49 +184,104 @@ export class FeedService {
 		return this.load.program?.index === 'scan' ? 10 : 20;
 	}
 	private visit(reader: number, at: number, example: boolean) {
-		const { input, app, db } = this.route;
+		const { input, app } = this.route;
 		const traffic = this.engine.traffic;
 		const packet: Packet = { id: ++this.sequence, kind: 'read', key: reader };
-		const cache = this.route.cache;
-		const fills = new Map<number, number[]>();
-		let hits = 0;
-		const trace = this.onPage ? {sources: new Array<SourceRead>(), hits: new Set<number>()} : undefined;
-		const { lookups, expected, result, box, scanned } = this.data.read(reader, cache ? (author, ids) => {
-			traffic.trip({id: ++this.sequence, kind: 'read', key: author}, [app, cache.id], at + hop, 2);
-			const held = lookup(this.copies, author, at);
-			if (held) {
-				trace?.hits.add(author);
-				this.hits++;
-				hits++;
-				return held.ids;
-			}
-			this.misses++;
-			fills.set(author, ids);
-			return ids;
-		} : undefined, count => this.duplicates += count, trace?.sources);
-		const reads = lookups - hits;
-		const extraPages = scanned ? Math.max(0, Math.ceil(scanned / this.load.pageSize) - 1) : 0;
-		const work = reads + extraPages;
-		this.database += reads;
-		// Charge the selected saved-list path, including a scan whose reply
-		// arrives after close. An inspection of a skipped box costs no work.
-		this.savedRows += scanned ?? 0;
-		this.missing += expected.filter(id => !result.includes(id)).length;
-		const current = result.length === expected.length && expected.every((v, i) => result[i] === v);
+		const trace: ReadTrace | undefined = this.onPage ? { sources: [], hits: new Set() } : undefined;
+		const first = this.reads?.first;
+		const queries: { id: number; source: FeedSource }[] = [];
 		this.offered++;
-		this.lookups += lookups;
-		traffic.count(input + '>' + app);
-		traffic.leg(packet, input, app, at, at + hop);
-		const start = at + hop + (hits || fills.size ? 10 : 0);
-		const reply = (time: number) => {
-			traffic.countReply(input + '>' + app);
-			traffic.leg(packet, input, app, time, time + hop, true);
-			const page = trace && { packet, sent: at, at: time + hop, expected, received: result, ...(box && {box}), ...trace };
-			this.engine.schedule(time + hop, { packet, at, current, page });
-			if (example) this.examples.push([String(at), expected.join(', '), result.join(', '), String(time + hop - at)]);
+		// The order belongs to the original arrival, even if a second source
+		// sees a later cache expiry, publication or delivery into the saved box.
+		let expected: number[] | undefined;
+		let box: BoxRead | undefined;
+		let chain: FeedPage['chain'];
+		const run = (start: number, source?: FeedSource) => {
+			const second = chain !== undefined;
+			const task = second ? { ...packet, id: ++this.sequence } : packet;
+			const cache = this.route.cache;
+			const fills = new Map<number, number[]>();
+			let hits = 0;
+			const sources: SourceRead[] | undefined = second && trace ? [] : trace?.sources;
+			const page = this.data.read(reader, cache ? (author, ids) => {
+				traffic.trip({id: ++this.sequence, kind: 'read', key: author}, [app, cache.id], start, 2);
+				const held = lookup(this.copies, author, second ? start : at);
+				if (held) {
+					trace?.hits.add(author);
+					this.hits++;
+					hits++;
+					return held.ids;
+				}
+				this.misses++;
+				fills.set(author, ids);
+				return ids;
+			} : undefined, count => this.duplicates += count, sources, source, chain?.ids);
+			if (!second) {
+				traffic.count(input + '>' + app);
+				traffic.leg(packet, input, app, at, at + hop);
+			}
+			const wanted = expected ??= page.expected;
+			if (!second || source === 'list') box = page.box;
+			if (second && trace && sources) {
+				// Preserve the original IDs for missing-record evidence. Only
+				// the stage that issued direct lookups can supply pulled rows.
+				trace.sources = sources.map((row, i) => {
+					const old = trace.sources[i];
+					return source === 'direct'
+						? { ...row, ids: old.ids, stored: old.stored }
+						: { ...row, ids: old.ids, pulled: old.pulled };
+				});
+			}
+			const { result, lookups, scanned } = page;
+			const full = result.length >= this.load.pageSize;
+			const follow = first && !second && !full;
+			if (!follow) this.missing += wanted.filter(id => !result.includes(id)).length;
+			const reads = lookups - hits;
+			const extraPages = scanned ? Math.max(0, Math.ceil(scanned / this.load.pageSize) - 1) : 0;
+			const work = reads + extraPages;
+			this.database += reads;
+			this.savedRows += scanned ?? 0;
+			this.lookups += lookups;
+			if (source && work) queries.push({ id: task.id, source });
+			const finish = (time: number) => {
+				if (first && !second) {
+					chain = { first, at: time, ids: result, full, queries };
+					if (trace) this.transfers.set(packet.id, { packet, sent: at, chain, ...trace });
+					if (follow) {
+						// No network hop across a local lead. Start the next
+						// operation when the upstream result reaches the app.
+						const resume = () => run(time, first === 'direct' ? 'list' : 'direct');
+						if (time <= this.engine.now) resume();
+						else this.engine.schedule(time, { resume });
+						return;
+					}
+					if (first === 'direct' && box) box = { ids: box.ids, examined: 0 };
+				}
+				if (second) traffic.end(task.id, time, false);
+				const current = result.length === wanted.length && wanted.every((v, i) => result[i] === v);
+				traffic.countReply(input + '>' + app);
+				traffic.leg(packet, input, app, time, time + hop, true);
+				const delivered = trace && { packet, sent: at, at: time + hop, expected: wanted,
+					received: result, ...(box && {box}), ...(chain && {chain}), ...trace };
+				this.engine.schedule(time + hop, { packet, at, current, page: delivered });
+				if (example) this.examples.push([String(at), wanted.join(', '), result.join(', '), String(time + hop - at)]);
+			};
+			// An empty selector has no network leg. The peer receives the
+			// untouched tray on arrival, even within the same service tick.
+			if (follow && !lookups) finish(start);
+			else this.query(task, start, hits, fills, work, finish);
 		};
+		run(at + hop, first);
+	}
+
+	/** One measured DB round trip, shared by batched and serial reads. */
+	private query(packet: Packet, at: number, hits: number, fills: Map<number, number[]>, work: number,
+		finish: (at: number) => void) {
+		const { app, db, cache } = this.route;
+		const traffic = this.engine.traffic;
+		const start = at + (hits || fills.size ? 10 : 0);
 		if (!work) {
-			reply(Math.max(start, this.engine.now));
+			finish(Math.max(start, this.engine.now));
 			return;
 		}
 		traffic.count(app + '>' + db);
@@ -221,9 +296,12 @@ export class FeedService {
 				traffic.trip({id: ++this.sequence, kind: 'edit', key: author}, [app, cache.id], end + hop, 2);
 				fill(this.copies, author, {ids, available: end + 2 * hop, expires: end + 2 * hop + cache.ttl}, end, defaultCachePolicy.entries);
 			}
-			reply(end + hop);
+			finish(end + hop);
 		});
-		if (fills.size || hits) this.afterCache.push(enqueue);
+		// Batched probes join the lane at their original next tick. A peer
+		// can start mid-tick, so never admit it ahead of its actual DB arrival.
+		if (!this.reads?.first && (fills.size || hits)) this.afterCache.push(enqueue);
+		else if (start + hop > this.engine.now) this.engine.schedule(start + hop, { resume: enqueue });
 		else enqueue();
 	}
 	private readonly afterCache: Array<() => void> = [];
@@ -268,6 +346,11 @@ export class FeedService {
 				},
 			);
 		this.queries.step(1);
+	}
+	*pendingTransfers() {
+		for (const transfer of this.transfers.values()) {
+			if (transfer.chain.at <= this.engine.now) yield transfer;
+		}
 	}
 	advanceTo(ms: number) {
 		this.engine.advanceTo(ms);

@@ -103,7 +103,7 @@ In the first load, two Assemblers on A and a Filter on B serve all six rush orde
 
 The local connection adds no network hop. Each module still reserves its own CPU for 32 ms. At 620 ms, B is offline. A receives the search at 628 ms, hands the matches directly to the other CPU at 660 ms and finishes assembly at 692 ms. The crew receives the parts at 700 ms.
 
-The opener uses two fixed pallet inputs and a shared gate. All three CPU labs allow local wiring. Their current vocabulary supports a Filter producing matching blueprints and an Assembler consuming those matches. An Assembler emits finished parts, so a loop or a wire into another Filter cannot satisfy this contract. In Two owners either bay takes a Filter or a Router. Duplicate tools are legal. The two bays share one local lead and the original 5 ms reservation. The Junior launch log uses two independent leads that meet at Reply. Other boards still use their existing controls.
+The opener uses two fixed pallet inputs and a shared gate. All three CPU labs allow local wiring. Their current vocabulary supports a Filter producing matching blueprints and an Assembler consuming those matches. An Assembler emits finished parts, so a loop or a wire into another Filter cannot satisfy this contract. In Two owners either bay takes a Filter or a Router. Duplicate tools are legal. The two bays share one local lead and the original 5 ms reservation. The Junior launch log lets either module feed its neighbour or return its own result. Other boards still use their existing controls.
 
 ### Two sources on a Node.js platform
 
@@ -122,9 +122,34 @@ Try packing the small workshops at RabbitMQ, fetching the large workshop with Fi
 
 The case starts with the receipt submitted by the workshop. At 200 ms the original reaches the ledger. The case keeps that launch in view while the workers copy it. At 800 ms the crew sends an empty request. The first two-source query occupies PostgreSQL from 810 to 830 ms. The two leads light from 834 to 838 ms, then the tray shows #10 from the box and #9 from the workshop. Use the arrows to step between original launches and crew deliveries. Individual copies remain in the event log.
 
-The two tools select data for one batched read. A second identical tool contributes no new source or throughput. The motion on each machine shows its participation in the measured query, including a separate Filter probe when Redis is enabled. There is no extra CPU charge for merging. At 1× the first reply pulse lasts 320 ms on screen. Later pulses can take only 24 ms, so use the tray or pause to inspect them.
+With both leads going to Reply, the tools select data for one batched read. A second identical tool contributes no new source or throughput. The motion on each machine shows its participation in the measured query, including a separate Filter probe when Redis is enabled. There is no extra CPU charge for merging. At 1× the first reply pulse lasts 320 ms on screen. Later pulses can take only 24 ms, so use the tray or pause to inspect them.
 
 In **A workshop doubles**, a previously unused 32-crew selection can carry into the shift. Packing that group as well takes 48 updates against a limit of 40. Fetching it at pickup brings the indexed build to 85.71%. An eight-second Redis copy can miss #11. Purging on each launch clears the shift at 95.24%. The original load and the extra keep separate builds.
+
+### Chaining modules
+
+[Watch the two socket handoffs at 1×](recordings/chain.mp4) · [Compare both orders on Landing day](recordings/launch-chain.mp4)
+
+Drag from the small jack below one machine to the other machine. On touch, tap the jack and then the destination. Leave the last output connected to the front Reply socket. Moving the machines leaves the wires in place. Try **Undo** to compare the same workload with the previous layout.
+
+In **Two owners** a large box carries a write and a slim packet carries a read. In **Match and assemble** the Filter sends the matching blueprints to the Assembler. The measured handoff is instantaneous. The animation follows the same fiber curve as the cable art. A busy Assembler counts the waiting order immediately and stacks its box after the crossing finishes. Neither distance nor screen speed changes the result.
+
+In [Landing day](http://127.0.0.1:5197/campaign?chapter=celebrity&goal=2), each chain fills a ten-receipt tray. The first module loads its results. If the tray is full, the second module passes it through without fetching. Otherwise it reads its own source, merges by launch ID and keeps the newest ten. Only the last jack sends a reply. A loop has no way to return a result.
+
+| Same indexed build, different connections | First delivery | Database lookups | Current within 200 ms |
+| --- | ---: | ---: | ---: |
+| Both to Reply | 838 ms | 96 | 48 of 48 |
+| Filter → Clone → Reply | 908 ms | 96 | 48 of 48 |
+| Clone → Filter → Reply | 908 ms | 80 | 32 of 48 |
+| Both into each other | No usable delivery | 0 | 0 of 48 |
+
+Follow the first Filter → Clone request. The crew sends it at 800 ms. Filter hands off #9 at 824 ms. The next database request waits 62 ms behind other callers. Clone reads at 890–900 ms and the crew receives the merged tray at 908 ms. The same number of lookups can take longer when one depends on the other.
+
+Reversing the connection cuts 16 lookups. In the final wave the crew box already holds ten receipts, so Filter never fetches #11. **A full tray can still be stale.** In the growth shift, with the 16-crew group packed and Redis purged on launch, Clone first reaches 95.24% while Filter first reaches 90.48%. Neither order is a universal answer.
+
+The first eight handoffs on the indexed board are 800 ms apart on screen at 1×. Each crossing occupies 400 ms of that interval. During compressed repeats the floor finishes one visible crossing before sampling the next parcel. Every handoff remains available with the case arrows, including a partial result whose second lookup misses closing time. Reduced motion shows the parcel at the receiving jack.
+
+The two-bay floor currently supports these input combinations. The opening Store and Clone still handle separate kinds of pallets. A useful follow-up is testing a third bay with a visible, typed input and output before expanding the tool rack.
 
 ### Follow a module in service
 
@@ -192,9 +217,11 @@ node tools/art/lunar/verify-modules.mjs --phone
 node tools/art/lunar/record-pace.mjs platform
 node tools/art/lunar/record-pace.mjs router
 node tools/art/lunar/record-pace.mjs swap
+node tools/art/lunar/record-pace.mjs chain
 node tools/art/lunar/bake-platform.mjs --verify
 node tools/art/lunar/record-campaign.mjs
 node tools/art/lunar/record-fanout.mjs
+node tools/art/lunar/record-fanout.mjs chain
 ```
 
-The workshop and fan-out recordings sample the live renderer at chosen simulation times. The pacing comparison uses the actual Run control with 40 ms browser steps on both sides. To reproduce it, run `node tools/art/lunar/record-pace.mjs before` against a server at the baseline revision `ffca084`. Point the runner at the revised build and use `after`, then `compare`. All three commands use the same recording directory in the study checkout.
+The workshop recording samples the live renderer at chosen simulation times. The chain recordings use the game clock at 1× with cuts between the builds. The pacing comparison uses the actual Run control with 40 ms browser steps on both sides. To reproduce it, run `node tools/art/lunar/record-pace.mjs before` against a server at the baseline revision `ffca084`. Point the runner at the revised build and use `after`, then `compare`. All three commands use the same recording directory in the study checkout.

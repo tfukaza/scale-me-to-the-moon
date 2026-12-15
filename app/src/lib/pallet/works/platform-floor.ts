@@ -1,5 +1,6 @@
 import { cableSheet, drawCable, cableCurve } from '../../factory/ethernet-jack';
 import type { Point } from '../../game/polyline';
+import { cableSamples } from '../fiber';
 import { cargoArt, tray } from '../cargo';
 import type { ModuleFrame } from './module-trace';
 import { leadMode, platformMount as mount, toolAt, type Platform } from './platform';
@@ -41,7 +42,8 @@ export function platformFloor(
 		const chain = mode === 'peer';
 		const open = mode === 'open' && (!shared || tools[i] === 'filter');
 		const run = leadPath(x, y, side, chain);
-		const curve = cableCurve(run);
+		const curve = cableSamples(cableCurve(run));
+		curve.push(run[run.length - 1]);
 		const alternate = leadPath(x, y, side, !chain);
 		const jack = run[0];
 		const input = run[run.length - 1];
@@ -49,7 +51,7 @@ export function platformFloor(
 		const dir = -side;
 		const color = chain || (b.module.input === 'read-cpu' && tools[i] === 'clone') ? '#8cccb3' : '#90b5d2';
 		const anchor = x + side * 92;
-		return (frame: ModuleFrame, reduced: boolean, preview: number) => {
+		return (frame: ModuleFrame, reduced: boolean, preview: number, screen: number) => {
 			const state = frame.sockets[b.index];
 			const blocked = state.blocked || (shared && chain && frame.sockets[b.peer].blocked);
 			const hot = state.signal || (gate >= 0 && state.phase);
@@ -68,7 +70,7 @@ export function platformFloor(
 						if (blocked) c.fillRect(input.x - n - 1, input.y + n, 3, 1);
 					}
 				}
-				if (hot && !reduced && state.signal) {
+				if (!chain && !state.transfer && !reduced && state.signal) {
 					const p = curve[Math.round(((curve.length - 1) * (state.signal - 1)) / 4)];
 					c.fillStyle = '#ebfff2';
 					c.fillRect(Math.round(p.x) - 2, Math.round(p.y) - 2, 5, 5);
@@ -78,7 +80,7 @@ export function platformFloor(
 				// Trace the alternate connection on the actual deck without fitting it.
 				const alpha = c.globalAlpha;
 				c.globalAlpha = 0.7;
-				if (b.unplug !== 1) drawCable(c, all[cableSheet], alternate, '#92f5b7');
+				drawCable(c, all[cableSheet], alternate, '#92f5b7');
 				if (!shared && mode === 'open') drawCable(c, all[cableSheet], run, '#92f5b7');
 				c.globalAlpha = alpha;
 			}
@@ -87,6 +89,16 @@ export function platformFloor(
 				c.fillRect(jack.x - 3, jack.y - 2, 7, 4);
 			} else {
 				tray(c, anchor, y - 6, 0, 1, b.module.input === 'loaded', b.module.input === 'loaded');
+			}
+			const cargo = state.transfer;
+			if (attached && cargo && !(shared && preview === b.peer)) {
+				const t = reduced ? 1 : Math.max(0, Math.min(1, (screen - cargo.start) / (cargo.end - cargo.start)));
+				// Seat the parcel in both sockets even on a short transfer.
+				const eased = t * t * (3 - 2 * t);
+				const p = curve[Math.round((curve.length - 1) * eased)];
+				if (cargo.column >= 3)
+					c.drawImage(all[cargoArt], (cargo.column - 3) * 44 + 10, 235, 24, 24, p.x - 12, p.y - 18, 24, 24);
+				else c.drawImage(all[cargoArt], cargo.column * 44 + 12, 308, 20, 17, p.x - 10, p.y - 13, 20, 17);
 			}
 			for (let j = 0; j < state.parcels.length; j++)
 				c.drawImage(
@@ -102,7 +114,7 @@ export function platformFloor(
 				);
 		};
 	});
-	return (frame: ModuleFrame, reduced: boolean, preview: number) => {
+	return (frame: ModuleFrame, reduced: boolean, preview: number, screen: number) => {
 		const host = frame.hosts[pad];
 		const a = frame.sockets[bays[0].index].phase,
 			b = frame.sockets[bays[1].index].phase;
@@ -122,7 +134,7 @@ export function platformFloor(
 			direction(frame, 1),
 		);
 		if (host.offline) c.globalAlpha = 0.48;
-		for (const lead of leads) lead?.(frame, reduced, preview);
+		for (const lead of leads) lead?.(frame, reduced, preview, screen);
 		c.globalAlpha = 1;
 	};
 }

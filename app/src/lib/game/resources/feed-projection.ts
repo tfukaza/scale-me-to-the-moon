@@ -1,9 +1,12 @@
 import { PackageStore, combine, type Keying, type PackagePlan } from './package-store';
 
+export type FeedSource = 'list' | 'direct';
 /** Posts are numbered in publication order. Without explicit membership, reader IDs run from zero to count minus one. */
 export interface FeedReads {
 	list: boolean;
 	above: number;
+	/** A wired first reader fills the tray before any remaining source is requested. */
+	first?: FeedSource;
 }
 export interface SourceRead {
 	readonly author: number;
@@ -62,12 +65,14 @@ export class FeedProjection {
 		lookup?: (author: number, ids: number[]) => readonly number[],
 		duplicates?: (count: number) => void,
 		trace?: SourceRead[],
+		source?: FeedSource,
+		tray?: readonly number[],
 	) {
 		const ordering = this.order ?? this.plan?.key ?? 'revision';
 		const expected: number[] = [],
-			result: number[] = [];
+			result: number[] = tray ? [...tray] : [];
 		let lookups = 0,
-			usesList = this.reads?.list ?? false;
+			usesList = source === 'direct' ? false : this.reads?.list ?? false;
 		for (let author = 0; author < this.audiences.length; author++) {
 			const followers = this.audiences[author];
 			if (this.members ? !this.members[author].includes(reader) : reader >= followers) continue;
@@ -76,7 +81,7 @@ export class FeedProjection {
 				: followers > (this.reads?.above ?? this.prepareThrough);
 			const ids = this.order ? (this.issued.get(author) ?? []) : this.source.clone(author, this.pageSize);
 			expected.push(...ids);
-			if (pull) {
+			if (pull && source !== 'list') {
 				lookups++;
 				const available = this.order ? this.source.clone(author, this.pageSize) : ids;
 				const pulled = lookup ? lookup(author, available) : available;
@@ -84,7 +89,7 @@ export class FeedProjection {
 				trace?.push({ author, ids, pulled });
 			} else {
 				trace?.push({ author, ids });
-				if (!this.reads) usesList = true;
+				if (!this.reads && source !== 'direct') usesList = true;
 			}
 		}
 		// An inspection observes the same point-in-time snapshot even if the plan skips

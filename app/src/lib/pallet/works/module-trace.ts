@@ -8,6 +8,8 @@ interface Bay {
 	phase: number;
 	/** Recent handoff on the output jack, independent of the CPU's next job. */
 	signal: number;
+	/** A parcel already handed to the next bay. Times are positions on ReplayPace. */
+	transfer?: { column: number; start: number; end: number };
 	queued: number;
 	parcels: number[];
 	blocked: boolean;
@@ -46,8 +48,12 @@ export class ModuleTrace {
 			// The installed tool, not its side, determines where to light a
 			// stamp or show a dispatch. A vacant bay is never an empty-tray lane.
 			const tool = module.tools?.[pins[i] ?? legacyPin ?? 0];
-			const reply = card.sockets.findIndex((s) => s.patch?.replyOnly && s.patch.from === i);
-			const connected = reply < 0 || !(pins[reply] ?? card.sockets[reply].legacyPin);
+			const reply = card.sockets.findIndex((s) => s.patch?.peerPin === 2 && s.patch.from === i);
+			const peer = card.sockets[reply]?.patch?.to;
+			// Identical sources coalesce to one lookup on the returning bay.
+			const duplicate =
+				pins[reply] === 2 && peer !== undefined && tool === card.sockets[peer].module?.tools?.[pins[peer]];
+			const connected = reply < 0 || (pins[reply] !== 1 && !duplicate);
 			const input = connected && tool && tool !== 'empty' ? tool : module.input;
 			const slots = mounts[pad].get(input) ?? [];
 			slots.push(i);
@@ -73,18 +79,25 @@ export class ModuleTrace {
 		const clear = (at: number) => pace.simulatedAt(pace.screenAt(at) + 480);
 		// Light the actual output lead after a local handoff. Its glow decays
 		// in replay time, never delaying service on the receiving CPU.
-		function signal(i: number, at: number, finish?: number) {
+		const occupied = new Float64Array(card.sockets.length);
+		function signal(i: number, at: number, finish?: number, column?: number) {
 			const start = pace.screenAt(at);
 			// A local stamp must cross completely before the Router emits its
 			// outbound call. Independent lab CPUs keep their usual 400 ms glow.
 			const end = finish === undefined ? start + 400 : Math.min(start + 400, pace.screenAt(finish));
+			// On compressed repeat waves, finish the visible crossing before
+			// sampling the next box. Every actual handoff still lights the lead.
+			const transfer = column === undefined || start < occupied[i] ? undefined : { column, start, end };
+			if (transfer) occupied[i] = end;
 			const step = (end - start) / 5;
 			for (let n = 0; n < 5; n++) {
 				const until = pace.simulatedAt(start + step * (n + 1));
 				hold(n ? pace.simulatedAt(start + step * n) : at, Math.min(until, finish ?? Infinity), (f) => {
 					f.sockets[i].signal = n + 1;
+					if (transfer) f.sockets[i].transfer = transfer;
 				});
 			}
+			return Math.min(pace.simulatedAt(end), finish ?? Infinity);
 		}
 		for (const m of receipt.marks) {
 			const { pad, at, until, request, routeTo } = m;
@@ -92,6 +105,9 @@ export class ModuleTrace {
 				hold(at, until, (f) => {
 					f.hosts[pad].offline = true;
 				});
+			} else if (m.handoff) {
+				const i = slot(pad, m.handoff.source);
+				if (i >= 0) signal(i, at, m.handoff.by, m.key % 3);
 			} else if (m.readVia && m.from !== undefined) {
 				// One query can serve both sources. During a Redis hit only
 				// Clone still needs the DB. Signal both again at the final merge.
@@ -112,17 +128,23 @@ export class ModuleTrace {
 				const i = slot(pad, 'cpu', m.cpu);
 				if (i < 0) continue;
 				this.stages.set(m, i);
+				let parked = at;
 				if (request) {
 					const previous = this.workers.get(request);
-					if (previous !== undefined && previous !== i) signal(previous, at);
+					if (previous !== undefined && previous !== i) parked = signal(previous, at, until, m.key % 3);
 					this.workers.set(request, i);
 				}
-				if (m.stage === 'Queued')
+				if (m.stage === 'Queued') {
+					// Count immediately, but the same box cannot sit in the stack
+					// and on the local lead at the same time.
 					hold(at, until, (f) => {
+						f.sockets[i].queued++;
+					});
+					hold(parked, until, (f) => {
 						const bay = f.sockets[i];
-						bay.queued++;
 						if (bay.parcels.length < 3) bay.parcels.push(m.key % 3);
 					});
+				}
 				if (m.stage === 'Processing') stroke(i, at, until);
 			} else if (m.stage === 'Incoming' && request) {
 				if (m.op === 'drop') {
@@ -175,7 +197,7 @@ export class ModuleTrace {
 				if (m.routeVia === 'filter-router' && router >= 0) {
 					const handoff = (at + until) / 2;
 					stroke(matcher, at, handoff);
-					signal(matcher, handoff, until);
+					signal(matcher, handoff, until, ((m.routeStamp ?? m.key) % 3) + (m.op === 'write' ? 3 : 0));
 					stroke(router, handoff, until);
 					signal(router, until);
 					hold(handoff, until + messageHopMs, (f) => {

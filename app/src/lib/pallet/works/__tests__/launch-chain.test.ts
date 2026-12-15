@@ -1,0 +1,143 @@
+import { expect, it } from 'vitest';
+import { extras, juniorKits } from '../catalog';
+import { juniorLine } from '../junior-line';
+import { Playback, evidence } from '../playback';
+import { readFilter, platformsFor } from '../platform';
+
+const landing = juniorKits.find((s) => s.key === 'kits/celebrity/2')!;
+const growth = extras.get(landing)!;
+const indexed = [2, 1, 2, 0, 1, 1, 0]; // slot 1 is Clone, slot 6 is Filter
+const directFirst = [...indexed, 0, 2];
+const boxFirst = [...indexed, 2, 0];
+const board = juniorLine.cards.find((c) => c.id === landing.card.id && c.goal === 2)!;
+
+it('shows the actual intermediate tray, including the wait before the next reader gets the database', () => {
+	const run = new Playback(landing, directFirst);
+	const stops = run.receipt.stops!.map((i) => run.receipt.marks[i]);
+	const first = stops.find((m) => m.handoff)!;
+	expect(first.at).toBe(824);
+	expect(first.order?.actual.map((p) => [p.key, p.via])).toEqual([[9, 'primary']]);
+	expect(first.request?.order.actual).toEqual([]);
+	const result = stops.find((m) => m.slip)!;
+	expect(result.request).toBe(first.request);
+	expect(result.at).toBe(908);
+	expect(result.order?.actual.slice(0, 2).map((p) => p.key)).toEqual([10, 9]);
+	expect(result.readVia).toBe('clone');
+	const db = run.receipt.marks.filter((m) => m.pad === 4 && m.op === 'read' && m.key === 0 && m.at < 908);
+	expect(db.map((m) => [m.at, m.until, m.readVia])).toEqual([
+		[810, 820, 'filter'],
+		[890, 900, 'clone'],
+	]);
+	run.seek(824);
+	expect(run.box).toBe(first);
+	expect(run.liftReply).toBeUndefined();
+	expect(run.modules?.sockets[6].transfer?.column).toBe(0);
+	expect(run.modules?.sockets[1].phase).toBe(0);
+	run.seek(905);
+	expect(run.modules?.sockets[1].signal).toBeGreaterThan(0);
+	expect(run.modules?.sockets[6].signal).toBe(0);
+	run.seek(908);
+	expect(run.liftReply).toBe(result);
+	run.seek(824);
+	expect(run.box).toBe(first);
+	expect(run.liftReply).toBeUndefined();
+	expect(run.passed).toBe(true);
+});
+
+it('lets a full tray bypass a source without inspecting the expected IDs', () => {
+	const run = new Playback(landing, boxFirst);
+	const r = run.receipt;
+	expect(r.checks[0].value).toBe(66.67);
+	expect(r.review?.note).toContain('80 DB lookups');
+	const full = r.marks.filter((m) => m.handoff?.full);
+	expect(full).toHaveLength(16);
+	expect(full[0].order?.actual).toHaveLength(10);
+	expect(full[0].order?.actual.map((p) => p.key)).not.toContain(11);
+	expect(r.marks.filter((m) => m.slip && !m.slip.complete)).toHaveLength(16);
+	expect(evidence(r.marks[run.problem])).toContain('Missing #11');
+	expect(r.marks[run.problem].text.match(/full tray skipped/gi)).toHaveLength(1);
+	const flip = [2, 2, 2, 0, 1, 1, 2, 0, 2];
+	expect(landing.measure(flip)).toEqual(r);
+	const changed = {
+		...board,
+		id: 'repair-log',
+		title: 'Shift report',
+		sockets: board.sockets.map((s) => ({ ...s, title: '?' })),
+	};
+	expect(juniorLine.run(changed, boxFirst, 7143)).toEqual(juniorLine.run(board, boxFirst, 7143));
+});
+
+it('keeps a loop, an empty destination and a loose return from running lookups', () => {
+	for (const [pins, reason] of [
+		[[...indexed, 2, 2], 'Loop'],
+		[[...indexed, 2, 1], 'disconnected'],
+		[[...indexed.slice(0, 6), 1, 2, 0], 'empty bay'],
+	] as const) {
+		const play = new Playback(landing, pins);
+		expect(play.passed).toBe(false);
+		const failure = play.receipt.marks[play.problem];
+		expect(evidence(failure)).toContain(reason);
+		expect(play.receipt.review?.note).toContain('0 DB lookups');
+		expect(play.receipt.marks.some((m) => m.handoff || m.readVia)).toBe(false);
+		expect(play.receipt.marks.filter((m) => m.slip)).toHaveLength(48);
+		play.seek(play.receipt.duration);
+		expect(play.modules!.sockets[failure.routeFault!.output!].blocked).toBe(true);
+	}
+	const [host] = platformsFor(landing.card);
+	expect(readFilter(host, directFirst)).toBe('ready');
+	expect(readFilter(host, [...indexed, 2, 2])).toBe('unwired');
+});
+
+it('coalesces identical tools at the returning socket without fabricating a transfer', () => {
+	for (const [cables, slot] of [
+		[[2, 0], 6],
+		[[0, 2], 1],
+	] as const) {
+		const run = new Playback(landing, [2, 2, 2, 0, 1, 1, 0, ...cables]);
+		expect(run.receipt.review?.note).toContain('48 DB lookups');
+		expect(run.receipt.marks.some((m) => m.handoff)).toBe(false);
+		run.seek(810);
+		expect(run.modules!.sockets[slot].phase).toBeGreaterThan(0);
+	}
+});
+
+it('keeps every opening handoff visible and never swaps a sampled parcel in mid-flight', () => {
+	const run = new Playback(landing, directFirst);
+	const { pace, moduleTrace } = run;
+	const drops = run.receipt.marks.filter((m) => m.handoff);
+	expect(drops).toHaveLength(48);
+	expect(pace.length).toBeLessThanOrEqual(24000.01);
+	let seen = 0;
+	for (const [n, mark] of drops.entries()) {
+		const start = pace.screenAt(mark.at);
+		const parcel = moduleTrace!.at(mark.at).sockets[6].transfer;
+		if (n < 8) {
+			expect(parcel?.start).toBeCloseTo(start);
+			expect(parcel!.end - parcel!.start).toBeCloseTo(400);
+		}
+		if (!parcel || parcel.start !== start) continue;
+		seen++;
+		for (let t = parcel.start + 20; t < parcel.end; t += 25) {
+			expect(moduleTrace!.at(pace.simulatedAt(t)).sockets[6].transfer).toBe(parcel);
+		}
+	}
+	expect(seen).toBeGreaterThan(8);
+});
+
+it('retains a meaningful choice between the two orders as the workload grows', () => {
+	const purge = (pins: number[]) => pins.map((pin, i) => (i === 3 ? 2 : pin));
+	expect(growth.measure(purge(directFirst)).checks[0].value).toBe(90.48);
+	expect(growth.measure(purge(boxFirst)).checks[0].value).toBe(95.24);
+});
+
+it('keeps measured first-stage work when a scan holds the second lookup past closing', () => {
+	const run = new Playback(landing, [4, 1, 2, 0, 1, 0, 0, 0, 2]);
+	const marks = run.receipt.marks;
+	expect(marks.some((m) => m.pad === 4 && m.op === 'read' && !m.readVia)).toBe(false);
+	const returned = new Set(marks.filter((m) => m.slip).map((m) => m.request));
+	const partial = marks.filter((m) => m.handoff && !returned.has(m.request));
+	expect(partial.length).toBeGreaterThan(0);
+	expect(partial.every((m) => m.at <= run.receipt.duration && m.handoff?.source === 'filter')).toBe(true);
+	expect(run.boxes.length).toBe(returned.size);
+	expect(run.passed).toBe(false);
+});

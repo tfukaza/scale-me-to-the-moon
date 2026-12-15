@@ -46,6 +46,7 @@ export class ReplayPace implements ReplayScale {
 		const boundaries: Boundary[] = [];
 		const seen = new Set<string>();
 		let firstReply = true;
+		let firstTransfer = true;
 		function cover(start: number, end: number, priority: number) {
 			if (start >= duration || start >= end) return;
 			boundaries.push({ at: start, priority, change: 1 });
@@ -60,6 +61,13 @@ export class ReplayPace implements ReplayScale {
 				const fresh = m.at - start >= messageHopMs - 1e-7 && !seen.has(route);
 				if (fresh) seen.add(route);
 				cover(start, m.at + settle, fresh ? 2 : 1);
+			}
+			// A split lookup can span a whole queue of callers. Give its
+			// first transfer and follow-up service the same close look as a
+			// short query, within the shared replay budget.
+			if (firstTransfer && m.handoff) {
+				cover(m.at, Math.min(m.at + 100, m.handoff.by), 2);
+				firstTransfer = false;
 			}
 			if (firstReply && m.request && m.slip) {
 				// Follow a short query all the way through service. A multi-

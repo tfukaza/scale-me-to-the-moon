@@ -601,7 +601,7 @@
 		}
 		if (end) seek(0, -1);
 		if (card.cargo === 'order') saved = false;
-		if (card.cargo && !campaign) showPacket();
+		if (card.cargo && (!campaign || (readFloor && !time && floor.b.compact))) showPacket();
 		selected = slot = -1;
 		running = true;
 	}
@@ -1035,7 +1035,7 @@
 								{:else if worker !== undefined && delivery}
 									{@const cpu = card.sockets[worker]}
 									{card.pads[cpu.pad].name} · {cpu.title} · {timestamp(delivery.at)}
-								{:else if delivery?.stage === 'Ledger' && delivery.op === 'write' && delivery.contents === 'receipts'}
+								{:else if delivery?.handoff || (delivery?.stage === 'Ledger' && delivery.op === 'write' && delivery.contents === 'receipts')}
 									{delivery.text}
 								{:else if delivery}
 									{delivery.stage ?? 'Delivery'} · {timestamp(delivery.at)}

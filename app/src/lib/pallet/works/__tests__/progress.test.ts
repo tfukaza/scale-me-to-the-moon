@@ -32,14 +32,16 @@ it('migrates a saved Clone switch and direct filter together, preserving later c
 		const migrated = resume(saves, boards).builds.get(board.key)!;
 		expect(migrated).toEqual([...pins, 0, 0, 0]);
 		expect(board.measure(migrated)).toEqual(board.measure(pins));
-		const rewired = [2, 2, 2, 0, 1, 1, 2, 1, 0];
-		record(saves, board, rewired, [], boards);
-		expect(resume(saves, boards).builds.get(board.key)).toEqual(rewired);
+		for (const lead of [1, 2]) {
+			const rewired = [2, 2, 2, 0, 1, 1, 2, lead, 0];
+			record(saves, board, rewired, [], boards);
+			expect(resume(saves, boards).builds.get(board.key)).toEqual(rewired);
+		}
 		for (const invalid of [
 			[...pins, 0],
 			[...pins, 0, 0],
 			[...pins, 3, 0, 0],
-			[...pins, 0, 0, 2],
+			[...pins, 0, 0, 3],
 		]) {
 			record(saves, board, invalid, [], boards);
 			expect(resume(saves, boards).builds.has(board.key)).toBe(false);

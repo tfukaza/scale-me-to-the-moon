@@ -8,8 +8,8 @@ import { mkdirSync } from 'node:fs';
 
 const output = resolve(import.meta.dirname, '../../../app/.svelte-kit/pace-study');
 const name = process.argv[2] ?? 'after';
-if (!['before', 'after', 'compare', 'modules', 'platform', 'router', 'swap'].includes(name))
-	throw Error('Choose before, after, compare, modules, platform, router or swap');
+if (!['before', 'after', 'compare', 'modules', 'platform', 'router', 'swap', 'chain'].includes(name))
+	throw Error('Choose before, after, compare, modules, platform, router, swap or chain');
 mkdirSync(output, { recursive: true });
 const site = process.env.YARD_URL || 'http://127.0.0.1:5197';
 const browser = await chromium.launch();
@@ -17,15 +17,17 @@ const fps = 25;
 const swap = name === 'swap';
 const build = name === 'platform' || name === 'router' || swap;
 const reel = swap ? 'reverse-lead' : name === 'router' ? 'filter-router' : 'node-platform';
-async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = chapter } = {}) {
-	const page = await browser.newPage({
+async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = chapter, pad } = {}) {
+	const wide = {
 		deviceScaleFactor: swap ? 2.5 : 1,
 		viewport: swap
 			? { width: 400, height: 848 }
 			: name === 'modules' || build
 				? { width: 1160, height: 826 }
 				: { width: 980, height: 936 },
-	});
+	};
+	const close = { deviceScaleFactor: 4, viewport: { width: 1060, height: 976 } };
+	const page = await browser.newPage(pad ? close : wide);
 	const path = site + '/campaign?chapter=' + chapter + '&goal=' + goal + (extra ? '&extra=1' : '');
 	const key = chapter + '/' + goal;
 	await page.routeWebSocket('**/*', () => {});
@@ -45,6 +47,19 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	await page.reload({ waitUntil: 'networkidle' });
 	await page.locator('[data-pad="1"]').waitFor();
 	await page.clock.pauseAt(new Date('2026-01-01T10:01:00Z'));
+	// Anchor to the installed platform's nameplate. Keep the native pixel
+	// grid, including the fiber approaches and the entire return jack.
+	let crop;
+	if (pad) {
+		const plate = await page.locator(`[data-pad="${pad}"]`).boundingBox();
+		if (!plate) throw Error('Missing Node.js platform');
+		crop = {
+			x: Math.round(plate.x + plate.width / 2) - 200,
+			y: Math.round(plate.y) - 225,
+			width: 400,
+			height: 225,
+		};
+	}
 	const encoder = spawn(
 		'ffmpeg',
 		[
@@ -83,7 +98,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 			if (name === 'router' || swap) await owners(page, f);
 			await page.clock.runFor(1000 / fps);
 			if (f % fps === 0) console.log(clip, skip + f / fps, await page.locator('output').first().innerText());
-			const data = await page.screenshot();
+			const data = await page.screenshot({ clip: crop });
 			if (!swap && build && f === (name === 'router' ? 15 * fps + 14 : 21 * fps))
 				await page.screenshot({
 					path: resolve(import.meta.dirname, '../../../docs/game/art/' + reel + '.png'),
@@ -200,17 +215,24 @@ async function owners(page, frame) {
 			break;
 	}
 }
+async function chain() {
+	// Reverse the shard lead so the Filter sends right to left. In the CPU
+	// lab, direct packages go to B, leaving A's two-stage line in clear view.
+	await film('sharding', 1, 6, { pins: [1, 10, 10, 2, 2, 2], pad: 1 });
+	await film('night', 3, 7, { extra: true, pins: [0, 1, 1, 2, 2, 0, 1, 0, 0, 0], pad: 2 });
+	await stitch(['sharding', 'night'], 'chain');
+}
 async function modules() {
 	// First follow a complete write and the next read. Then repeat the
 	// outage with identical CPU spend and a different placement.
 	await film('first-server', 1, 8);
 	await film('night', 1, 12, { extra: true, pins: [1, 0, 2, 2, 1, 0], clip: 'vertical' });
 	await film('night', 1, 5, { extra: true, pins: [1, 2, 2, 0, 1, 2], skip: 8, clip: 'split' });
-	const clips = ['first-server', 'vertical', 'split'].flatMap((clip) => [
-		'-i',
-		resolve(output, clip + '-modules.mp4'),
-	]);
-	const path = resolve(import.meta.dirname, '../../../docs/game/recordings/module-paths.mp4');
+	await stitch(['first-server', 'vertical', 'split'], 'module-paths');
+}
+async function stitch(shots, title) {
+	const clips = shots.flatMap((clip) => ['-i', resolve(output, clip + '-' + name + '.mp4')]);
+	const path = resolve(import.meta.dirname, '../../../docs/game/recordings/' + title + '.mp4');
 	const video = spawn(
 		'ffmpeg',
 		[
@@ -219,7 +241,7 @@ async function modules() {
 			'error',
 			...clips,
 			'-filter_complex',
-			'[0:v][1:v][2:v]concat=n=3:v=1:a=0',
+			shots.map((_, i) => '[' + i + ':v]').join('') + 'concat=n=' + shots.length + ':v=1:a=0',
 			'-an',
 			'-c:v',
 			'libx264',
@@ -294,6 +316,7 @@ async function compare() {
 }
 try {
 	if (name === 'compare') await compare();
+	else if (name === 'chain') await chain();
 	else if (name === 'modules') await modules();
 	else if (swap) await film('sharding', 1, 18, { pins: [1, 10, 10, 1, 1, 1] });
 	else if (name === 'router') await film('sharding', 1, 28, { pins: [0, 0, 0, 1, 0, 0] });

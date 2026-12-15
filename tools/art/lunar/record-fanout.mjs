@@ -7,11 +7,20 @@ import { resolve } from 'node:path';
 import { chromium } from 'playwright';
 
 const site = process.env.YARD_URL || 'http://127.0.0.1:5197';
-const path = resolve(import.meta.dirname, '../../../docs/game/recordings/launch-readers.mp4');
+const chain = process.argv[2] === 'chain';
+const path = resolve(
+	import.meta.dirname,
+	'../../../docs/game/recordings/',
+	chain ? 'launch-chain.mp4' : 'launch-readers.mp4',
+);
 const fps = 20;
 const browser = await chromium.launch();
 try {
-	const page = await browser.newPage({ viewport: { width: 1300, height: 1024 } });
+	const page = await browser.newPage(
+		chain
+			? { viewport: { width: 1200, height: 880 }, deviceScaleFactor: 1.5 }
+			: { viewport: { width: 1300, height: 1024 } },
+	);
 	await page.routeWebSocket('**/*', () => {});
 	await page.clock.install({ time: new Date('2026-01-01T10:00:00Z') });
 	await page.goto(site + '/campaign?chapter=celebrity&goal=2', { waitUntil: 'networkidle' });
@@ -75,12 +84,15 @@ try {
 		await show(fps * 3);
 		await page.evaluate(() => window.scrollTo(0, 0));
 	}
-	try {
+	const hybrid = [
+		'[data-route="0-1"]',
+		'[data-route="2-1"]',
+		'[data-module-part="Clone"]',
+		'[data-module-slot="1"]',
+	];
+	async function showReaders() {
 		await show(fps);
-		await change('[data-route="0-1"]');
-		await change('[data-route="2-1"]');
-		await change('[data-module-part="Clone"]');
-		await change('[data-module-slot="1"]');
+		for (const control of hybrid) await change(control);
 		await toggleReply();
 		await review(false, /Missing #10 .* Clone disconnected/);
 		await toggleReply();
@@ -93,6 +105,50 @@ try {
 		}
 		await review(true, /96 DB lookups · 448 box rows examined/);
 		await show(fps);
+	}
+	async function showChain() {
+		const hit = (name) => page.getByRole('button', { name, exact: true }).click();
+		const tray = () => page.locator('.brief canvas').first().getAttribute('aria-label');
+		const wire = async (from, to) => {
+			await change(`[data-output="${from}"]`);
+			await change(`[data-module-slot="${to}"]`);
+		};
+		const finish = async (passed) => {
+			await hit('Finish');
+			assert.equal(await page.locator('.result.passed').count(), Number(passed));
+			if (passed) assert.match(await tray(), /#12 box · #11 direct/);
+			else assert.match(await page.locator('.brief').innerText(), /Missing #11/);
+		};
+		// Establish the successful parallel build, then change only the lead.
+		for (const control of hybrid) await page.locator(control).click();
+		await page.locator('[data-switch="5"]').click();
+		await finish(true);
+		await show(1.5 * fps);
+		await wire(1, 6);
+		await finish(false);
+		await show(2 * fps);
+		await change('[aria-label="Undo"]');
+		await wire(6, 1);
+		await hit('▶ Run');
+		// Skip the initial publication. Record the actual 1× run continuously
+		// from the first read through the next workshop's new launch.
+		await page.clock.runFor(4500);
+		let handoff = false;
+		let delivery = false;
+		for (let i = 0; i < 13 * fps; i++) {
+			await page.clock.runFor(1000 / fps);
+			const label = await tray();
+			handoff ||= label === '#9';
+			delivery ||= label.startsWith('#10 box · #9 direct');
+			await show();
+		}
+		assert(handoff && delivery, 'Expected Filter to pass #9 to Clone before the completed tray');
+		await finish(true);
+		await show(2 * fps);
+	}
+	try {
+		if (chain) await showChain();
+		else await showReaders();
 	} finally {
 		ffmpeg.stdin.end();
 	}

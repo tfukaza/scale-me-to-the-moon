@@ -37,6 +37,15 @@ describe('Node.js pallet paths', () => {
 		expect(at(play, 223).sockets[3].stamp).toEqual({ loaded: false, part: 1 });
 		expect(working(at(play, 6.5))).toEqual([4]);
 		expect(at(play, 6.5).sockets[3].signal).toBe(1);
+		expect(at(play, 6.5).sockets[3].transfer).toEqual({
+			column: 3,
+			start: play.pace.screenAt(6.5),
+			end: play.pace.screenAt(9),
+		});
+		expect(at(play, 9).sockets[3].transfer).toBeUndefined();
+		const reverse = new Playback(shift, [1, 10, 10, 2, 2, 2]);
+		expect(at(reverse, 7).sockets[4].transfer).toEqual(at(play, 7).sockets[3].transfer);
+		expect(at(reverse, 7).sockets[3].transfer).toBeUndefined();
 		expect(at(play, 7).sockets[4].destinations).toEqual([2]);
 		expect(working(at(play, 9))).toEqual([]);
 		expect(at(play, 8.9).sockets[3].signal).toBe(5);
@@ -296,6 +305,12 @@ describe('local handoffs', () => {
 		const handoff = at(p, 40);
 		expect(handoff.sockets[2].signal).toBe(1);
 		expect(handoff.sockets[3].queued).toBe(1);
+		expect(handoff.sockets[2].transfer?.column).toBe(0);
+		expect(handoff.sockets[3].parcels).toEqual([]);
+		const done = p.pace.simulatedAt(handoff.sockets[2].transfer!.end);
+		expect(at(p, done).sockets[2].transfer).toBeUndefined();
+		expect(at(p, done).sockets[3].parcels).toEqual([0]);
+		expect(at(p, 72).sockets[2].transfer?.column).toBe(1);
 		expect(handoff.hosts[2].returning).toBe(true); // a direct package finishes concurrently
 		expect(at(p, 72).sockets[3].queued).toBe(1);
 		expect(at(p, 40)).toEqual(handoff);
@@ -332,6 +347,7 @@ describe('local handoffs', () => {
 		expect(failure.sockets[2].blocked).toBe(true);
 		expect(failure.sockets[3].phase).toBe(0);
 		expect(failure.sockets[2].signal).toBe(0);
+		expect(failure.sockets[2].transfer).toBeUndefined();
 		expect(at(p, 8).sockets[2].blocked).toBe(false);
 	});
 });

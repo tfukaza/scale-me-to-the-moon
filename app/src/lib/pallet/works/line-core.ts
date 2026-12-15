@@ -44,8 +44,8 @@ export interface StationPlan {
 	readSizes?: readonly number[];
 	leftReader?: ReadTool;
 	rightReader?: ReadTool;
-	leftReply?: boolean;
-	rightReply?: boolean;
+	leftReply?: 'reply' | 'open' | 'peer';
+	rightReply?: 'reply' | 'open' | 'peer';
 	list: boolean;
 	cache: 'none' | 'ttl' | 'invalidate';
 	ticket: 'early' | 'queued' | 'done';
@@ -146,6 +146,8 @@ export interface Upload {
 export interface Feed {
 	mode: 'projection';
 	/** At most one lookup of each source per request, even with duplicate tools. */
+	firstReader?: 'filter' | 'clone';
+	chainFault?: { output: number; reason: string };
 	readers?: Partial<Record<Exclude<ReadTool, 'empty'>, { output: number; connected: boolean }>>;
 	stock?: readonly string[];
 	/** Show the input envelope and the actual pieces pulled from the saved box. */

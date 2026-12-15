@@ -2,7 +2,7 @@ import { messageHopMs } from '../../game/traffic';
 import type { Mark } from './types';
 import { packPage } from '../../game/resources/packing-slip';
 import { inspectOrder, inspectPage, piece, requestSlip, type Piece } from '../../game/resources/order';
-import { FeedService, type FeedPage } from '../../factory/feed-service';
+import { FeedService, type FeedPage, type PendingTransfer } from '../../factory/feed-service';
 import { editions } from '../../construction/profiles';
 import { bench, fit, type Feed, type Goal, type LineCard, type StationPlan, type Tape } from './line-core';
 
@@ -114,7 +114,11 @@ function edition(
 				)
 			: desks,
 		sockets: cache ? mixed : local,
-		goals: [['onTime', 'Current in 200 ms', 95, false, '%'], ...budget, ['pending', 'Pending copies', 0, true]],
+		goals: [
+			['onTime', 'Current in 200 ms', 95, false, '%'],
+			...budget,
+			['pending', 'Pending copies', 0, true],
+		],
 	};
 }
 const quiet: Goal = ['writes', 'List writes', 10, true];
@@ -225,6 +229,11 @@ function packageRead(page: FeedPage, entry: Mark, stock: readonly string[], clon
 	if (pulls.length > 0 && pulls.length <= 2) entry.text += ' · read ' + pulls.join(' + ');
 }
 
+function crewRequest(page: Pick<FeedPage, 'packet' | 'sent'>) {
+	const recipient = 'Crew ' + (Number(page.packet.key) + 1);
+	return { ...requestSlip(page.sent, 'Read', 'Receipt', recipient + ' · newest 10'), recipient };
+}
+
 function launchRead(page: FeedPage, entry: Mark, plan: StationPlan) {
 	const crew = Number(page.packet.key) + 1;
 	const saved = (page.box?.ids ?? []).map((id) => piece(5, id, 1, 'secondary'));
@@ -233,13 +242,15 @@ function launchRead(page: FeedPage, entry: Mark, plan: StationPlan) {
 		const found = page.sources.find((source) => source.pulled?.includes(id));
 		return piece(5, id, 1, !found ? 'secondary' : page.hits.has(found.author) ? 'cache' : 'primary');
 	});
-	const recipient = 'Crew ' + crew;
-	entry.request = { ...requestSlip(page.sent, 'Read', 'Receipt', recipient + ' · newest 10'), recipient };
+	entry.request = crewRequest(page);
 	entry.contents = 'receipts';
 	const inspection = inspectPage(wanted, actual, page.at - page.sent, deadline);
 	Object.assign(entry, inspection);
 	const examined = page.box?.examined ?? 0;
-	const read = plan.list ? examined + (examined === 1 ? ' row examined' : ' rows examined') : 'skipped';
+	const read =
+		plan.list && !(page.chain?.full && page.chain.first === 'direct')
+			? examined + (examined === 1 ? ' row examined' : ' rows examined')
+			: 'skipped';
 	entry.input = {
 		label: 'Crew box',
 		text: 'Crew ' + crew + ' · ' + saved.length + ' saved · ' + read,
@@ -248,6 +259,42 @@ function launchRead(page: FeedPage, entry: Mark, plan: StationPlan) {
 	};
 	if (plan.list) entry.text += ' · ' + read;
 	if (!inspection.slip.complete) entry.text += ' · ' + inspection.slip.matched + ' in place';
+}
+
+function handoff(page: FeedPage | PendingTransfer, tape: Tape, entry?: Mark) {
+	const chain = page.chain;
+	if (!chain) return;
+	const fromBox = chain.first === 'list';
+	const source = fromBox ? 'clone' : 'filter';
+	const target = fromBox ? 'filter' : 'clone';
+	const route = fromBox ? 'Clone → Filter' : 'Filter → Clone';
+	const note = route + ' · ' + (chain.full ? 'full · skip' : chain.ids.length + ' on tray');
+	// The output bay alone drives Reply. A full tray passes through its
+	// neighbour without issuing a second lookup.
+	if (entry) {
+		entry.readVia = target;
+		entry.text += ' · ' + route;
+		if (chain.full && entry.slip?.complete) entry.text += ' · full tray';
+	}
+	const transfer = tape.record(chain.at, 1, 'work', Number(page.packet.key), note);
+	if (!transfer) return;
+	const pieces = chain.ids.map((id) =>
+		piece(
+			5,
+			id,
+			1,
+			fromBox
+				? 'secondary'
+				: page.sources.some((s) => page.hits.has(s.author) && s.pulled?.includes(id))
+					? 'cache'
+					: 'primary',
+		),
+	);
+	transfer.stage = 'Handoff';
+	transfer.contents = 'receipts';
+	transfer.order = inspectOrder(pieces, pieces).order;
+	transfer.handoff = { source, by: entry?.at ?? tape.duration, full: chain.full };
+	transfer.request = entry?.request ?? crewRequest(page);
 }
 
 function readVia(filter: boolean, clone: boolean): Mark['readVia'] {
@@ -292,10 +339,12 @@ function unpack(page: FeedPage, batch: Feed, plan: StationPlan, tape: Tape) {
 					: !plan.list
 						? 'Saved box skipped'
 						: 'Update still in transit';
-			detail = stock[source.author] + (source.returned !== undefined ? ' outdated' : ' missing') + ' · ' + reason;
+			detail =
+				stock[source.author] + (source.returned !== undefined ? ' outdated' : ' missing') + ' · ' + reason;
 		} else {
 			let cause = 'Copy not ready at read';
-			if (page.hits.has(source.author)) {
+			if (page.chain?.full) cause = 'Full tray skipped ' + (page.chain.first === 'list' ? 'Filter' : 'Clone');
+			else if (page.hits.has(source.author)) {
 				const empty = batch.orders ? 'an empty stack' : 'an empty list';
 				cause = 'Redis still holds ' + (source.pulled?.map((n) => '#' + n).join(', ') || empty);
 			} else if (!prepared) cause = batch.orders ? 'No copy or workshop lookup' : 'No copy or author lookup';
@@ -332,7 +381,9 @@ function unpack(page: FeedPage, batch: Feed, plan: StationPlan, tape: Tape) {
 	if (stock && slip.matched) {
 		// The scanner shows one of this reply's actual clones. The case shows the whole result.
 		const direct = slip.bays.flatMap((bay, i) => (bay.via === 'primary' || bay.via === 'cache' ? [i] : []));
-		const part = direct.length ? direct[reader % direct.length] : slip.bays.findIndex((b) => b.via !== 'missing');
+		const part = direct.length
+			? direct[reader % direct.length]
+			: slip.bays.findIndex((b) => b.via !== 'missing');
 		const src = slip.bays[part].via;
 		const mark = tape.record(
 			page.at - messageHopMs,
@@ -375,7 +426,12 @@ function unpack(page: FeedPage, batch: Feed, plan: StationPlan, tape: Tape) {
 						page.sources.some((s) => s.pulled !== undefined),
 						plan.list,
 					);
+				if (batch.chainFault) {
+					fault = { kind: 'unwired', pad: 1, output: batch.chainFault.output };
+					entry.text = 'Crew ' + (reader + 1) + ' · ' + batch.chainFault.reason;
+				}
 				if (fault) entry.routeFault = fault;
+				handoff(page, tape, entry);
 			}
 			return;
 		}
@@ -429,7 +485,9 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 			queue: 'broker',
 			worker: 'worker',
 			cache:
-				plan.cache === 'none' ? undefined : { id: 'cache', ttl: 8000, invalidate: plan.cache === 'invalidate' },
+				plan.cache === 'none'
+					? undefined
+					: { id: 'cache', ttl: 8000, invalidate: plan.cache === 'invalidate' },
 		},
 		{
 			...batch.load,
@@ -441,11 +499,18 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 			pageSize: 10,
 		},
 		plan.expandThrough,
-		{ list: plan.list, above: plan.readAbove },
+		{
+			list: plan.list,
+			above: plan.readAbove,
+			first: batch.firstReader === 'filter' ? 'direct' : batch.firstReader === 'clone' ? 'list' : undefined,
+		},
 		seed,
 		(page) => {
 			replies.add(page.packet.id);
-			if (batch.readers) {
+			if (page.chain) {
+				for (const query of page.chain.queries)
+					origins.set(query.id, query.source === 'list' ? 'clone' : 'filter');
+			} else if (batch.readers) {
 				const direct = page.sources.some((s) => s.pulled !== undefined && !page.hits.has(s.author));
 				origins.set(page.packet.id, readVia(direct, plan.list));
 			}
@@ -487,7 +552,9 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 					const reach = batch.load.audiences[author];
 					const copies = batch.load.program?.distribute.includes(author) ? reach : 0;
 					change.text = 'Launch #' + id + ' · workshop ' + (author + 1) + ' · ' + copies + ' copies';
-					change.request = requestSlip(at - 20, 'Create', 'Receipt', 'Workshop ' + (author + 1), [piece(5, id)]);
+					change.request = requestSlip(at - 20, 'Create', 'Receipt', 'Workshop ' + (author + 1), [
+						piece(5, id),
+					]);
 					change.order = change.request.order;
 					change.stage = 'Ledger';
 					change.contents = 'receipts';
@@ -605,7 +672,8 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 				probe.until = stay.end;
 				probes.delete(stay.id);
 			}
-			if (stay.node !== 'db' || stay.end < ms - 1000 || stay.end >= ms || !Number.isFinite(stay.end)) continue;
+			if (stay.node !== 'db' || stay.end < ms - 1000 || stay.end >= ms || !Number.isFinite(stay.end))
+				continue;
 			const key = Number(stay.key);
 			if (stay.kind === 'job') {
 				const count = (deliveries.get(key) ?? 0) + 1;
@@ -648,6 +716,13 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 				if (batch.readers && query) queries.set(stay.id, query);
 			}
 		}
+	}
+	// A slow second lookup must not erase a real first handoff. These
+	// transfers have no customer reply and remain absent from grading.
+	for (const pending of model.pendingTransfers()) {
+		for (const query of pending.chain.queries)
+			origins.set(query.id, query.source === 'list' ? 'clone' : 'filter');
+		handoff(pending, tape);
 	}
 	for (const [id, query] of queries) query.readVia = origins.get(id);
 	for (const [id, reader] of requests) {

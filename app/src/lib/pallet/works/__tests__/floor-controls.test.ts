@@ -26,7 +26,7 @@ it('each installed switch has a valid next position, including every old save', 
 		for (const [i, control] of card.controls!.entries()) {
 			const socket = card.sockets[i];
 			if (control.kind === 'module') {
-				expect(socket.module?.input === 'read-cpu' || socket.patch?.replyOnly).toBe(true);
+				expect(socket.module?.input === 'read-cpu' || socket.patch?.peerPin === 2).toBe(true);
 				continue;
 			}
 			if (control.kind === 'switch') {
@@ -74,7 +74,7 @@ it('keeps the same two interchangeable read bays and independent Reply leads acr
 		expect(card.sockets[1].module?.tools).toEqual(['empty', 'clone', 'filter']);
 		expect(card.sockets[6].module?.tools).toEqual(['filter', 'empty', 'clone']);
 		expect(card.sockets.slice(7).map((s) => s.patch)).toEqual(
-			[1, 6].map((from) => ({ from, to: -1, replyOnly: true })),
+			[1, 6].map((from) => ({ from, to: from === 1 ? 6 : 1, peerPin: 2 })),
 		);
 	}
 });
