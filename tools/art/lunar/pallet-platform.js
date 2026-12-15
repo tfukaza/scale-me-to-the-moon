@@ -1,0 +1,430 @@
+// Field-replaceable Node.js modules. The bays and the turret on the service
+// spine share a flush mounting plane. No stretching or re-projection at runtime.
+import { releaseFrame } from './models.js';
+import { finish } from './clockwork.js';
+import { lamp, panel, tau } from './mechanics.js';
+
+const ink = 0x141c24,
+	iron = 0x313a40,
+	slate = 0x4b575b,
+	steel = 0x737f80,
+	nickel = 0xbac3bd,
+	chalk = 0xe6e3ce,
+	pine = 0x23483e,
+	sage = 0x417158,
+	green = 0x70a586,
+	carmine = 0xa1433e;
+const blue = 0x447eab,
+	aubergine = 0x84678c,
+	ocean = 0x367987,
+	jade = 0x449573;
+
+const pitch = 24 * Math.SQRT2;
+const elevation = Math.cos(Math.asin(7 / 12));
+
+// The chamfered sill is below the mounting plane. The side panels project
+// along the same 24×14 tile axes as the deck and the external fiber.
+function foundation(m) {
+	for (const [width, h, tint, depth] of [
+		[175, -13, ink, 3],
+		[180, -11, slate, 1.5],
+		[178, -9.5, pine, 7],
+		[181, -4, steel, 1.5],
+		[181, -2.5, ink, 1.5],
+		[179, -1, nickel, 1],
+		[173, 0, iron, 0.4],
+	])
+		m.plate(width, h, finish(tint), depth);
+	for (let i = -2; i <= 2; i++) {
+		for (let j = -2; j <= 2; j++) {
+			const u = Math.abs(i) === 2 ? 5 : 0,
+				v = Math.abs(j) === 2 ? 5 : 0;
+			m.block(
+				i * pitch - Math.sign(i) * u,
+				j * pitch - Math.sign(j) * v,
+				0.4,
+				33 - 2 * u,
+				33 - 2 * v,
+				0.45,
+				(i + j) % 2 ? slate : 0x465052,
+			);
+		}
+	}
+	for (const side of [false, true]) {
+		const wall = (u, v, y, w, d, h, c) =>
+			side ? m.block(v, u, y, d, w, h, c) : m.block(u, v, y, w, d, h, c);
+		for (let k = -2; k <= 2; k++) {
+			wall(k * pitch, 89.2, -9.5, 31, 1, 5.5, sage);
+			for (const u of [-13, 13]) wall(k * pitch + u, 89.9, -7.5, 1.5, 0.6, 1.5, steel);
+			if (k % 2) {
+				wall(k * pitch, 90, -9, 20, 1, 4.5, ink);
+				for (let n = -2; n <= 2; n++) wall(k * pitch + 4 * n, 90.6, -9, 1.4, 1, 4.5, slate);
+			}
+			for (const sign of [-1, 1]) {
+				const u = k * pitch,
+					v = sign * 81;
+				wall(u, v, 0.38, 32, 9, 1.1, slate);
+				wall(u, v, 1.48, 31.5, 7, 0.8, k === 0 ? sage : steel);
+				for (const du of [-12, 12]) {
+					const x = side ? v : u + du,
+						z = side ? u + du : v;
+					m.post(x, z, 2.28, 1.5, 0.55, iron);
+					m.post(x, z, 2.83, 0.75, 0.3, nickel);
+				}
+			}
+		}
+		// Four vertical locks for each stringer.
+		for (const u of [-80, -50, 50, 80]) {
+			wall(u, 90, -11, 5, 2.8, 10, iron);
+			wall(u, 91, -10, 3, 1.6, 10, steel);
+			wall(u, 91, -3, 3, 2.4, 1.2, nickel);
+		}
+		// Rear louvres take air from the plenum below the bay.
+		wall(-24, -65, 1, 64, 16, 2, pine);
+		wall(-24, -65, 3, 59, 13, 0.8, ink);
+		for (let i = -6; i <= 6; i++) wall(-24 + i * 4.5, -65, 3.75, 2, 12, 1, steel);
+	}
+	// Power hub at the rear. The six-sided cover picks up the Node.js form.
+	for (const [h, r, depth, c] of [
+		[1, 19, 4, ink],
+		[5, 18, 2.5, steel],
+		[7.5, 17, 10, pine],
+		[17.5, 18, 2, nickel],
+		[19.5, 17, 3, sage],
+		[22.5, 13, 1, pine],
+		[23.5, 11, 1, ink],
+	])
+		m.hex(-42, -42, h, r, depth, c).rotation.y = Math.PI / 4;
+	for (const side of [-1, 1]) {
+		const d = side * 15;
+		m.post(-42 + d, -42 - d, 1, 4, 10, pine);
+		m.post(-42 + d, -42 - d, 11, 3.9, 1.2, steel);
+		m.post(-42 + d, -42 - d, 12.2, 2.5, 1.2, nickel);
+	}
+	for (const n of [-1, 0, 1]) m.block(-31.2, -31.2, 12 + n * 2.7, 12, 1, 1.2, steel).rotation.y = Math.PI / 4;
+	for (const sign of [-1, 1]) {
+		const port = sign * pitch;
+		m.tube(
+			[
+				[-42, -42, 8],
+				[port < 0 ? -65 : -42, port > 0 ? -65 : -42, 8],
+				[port < 0 ? -65 : 0, port > 0 ? -65 : 0, 6],
+				[port < 0 ? -65 : 29, port > 0 ? -65 : 29, 6],
+				[port, -port, 4],
+			],
+			2.1,
+			steel,
+		);
+		// Unoccupied docks have contacts under a recessed, stamped hatch.
+		m.block(port, -port, 0.85, 56, 56, 1.5, ink);
+		m.block(port, -port, 2.35, 52, 52, 0.7, steel);
+		m.block(port, -port, 3.05, 49, 49, 0.6, ink);
+		m.block(port, -port, 3.65, 45, 45, 0.55, iron);
+		for (const k of [-1, 1]) {
+			m.block(port + k * 19, -port, 4.2, 4, 31, 0.6, ink);
+			for (let j = -3; j <= 3; j++) m.block(port + k * 19, -port + j * 4, 4.8, 3, 2, 0.6, nickel);
+			m.block(port, -port + k * 23, 3.65, 17, 2.5, 1, green);
+		}
+		for (const width of [5, 20])
+			m.block(port, -port, 4.25, width, width === 5 ? 28 : 7, 0.8, nickel).rotation.y = Math.PI / 4;
+		// Two-stage steel jack. Its lip meets the centerline of the patch lead.
+		const d = ((22 + 6 * elevation) * Math.SQRT1_2 * 12) / 7;
+		m.post(port + d, -port + d, 1, 10, 2.2, ink);
+		m.post(port + d, -port + d, 3.2, 8.9, 2.8, steel);
+		m.post(port + d, -port + d, 6, 7, 0.9, nickel);
+		m.post(port + d, -port + d, 6.9, 5, 0.45, ink);
+	}
+	m.post(-42, -42, 24.5, 4.5, 1, nickel);
+	for (let i = 0; i < 8; i++) {
+		const a = (tau * i) / 8;
+		m.block(-42 + 7 * Math.sin(a), -42 + 7 * Math.cos(a), 24.5, 3.5, 5, 1, steel).rotation.y = a + 0.4;
+	}
+}
+
+// Shared insert, guide rails, active lamp. The plate drops over the contacts.
+// Each tool exposes a different working surface and retains its own silhouette.
+function shoe(m, enamel, phase) {
+	for (const [width, h, c, depth] of [
+		[53, 3.5, ink, 2],
+		[51, 5.5, steel, 1.6],
+		[49, 7.1, iron, 5],
+		[50, 12.1, enamel, 2],
+		[48, 14.1, nickel, 1.2],
+		[45, 15.3, ink, 1],
+	])
+		m.plate(width, h, finish(c), depth);
+	for (const side of [false, true]) {
+		for (const k of [-1, 1]) {
+			const x = side ? 25 : k * 16,
+				z = side ? k * 16 : 25;
+			m.block(x, z, 7, side ? 2 : 4, side ? 4 : 2, 7, slate);
+			m.shaft(x, z, 10, 1.3, 3, nickel, side);
+		}
+		for (let i = -2; i <= 2; ++i)
+			m.block(side ? 24.5 : i * 4, side ? i * 4 : 24.5, 7.8, side ? 1 : 2.5, side ? 2.5 : 1, 3.5, ink);
+	}
+	m.box(23.4, 23.4, 8.4, 8, 3, 5, phase ? lamp(0x84ecc6) : finish(steel)).rotation.y = Math.PI / 4;
+}
+
+function parcel(m, x, z, h, stripe) {
+	m.block(x, z, h, 14, 13, 8, nickel);
+	m.block(x, z, h + 8, 15, 14, 1.7, chalk);
+	for (const s of [-1, 1]) m.block(x + s * 4.5, z, h, 2.4, 14.5, 10, stripe);
+}
+
+// The front fitting is deliberately low. A receipt emerges between rollers.
+// A tripped relay has a transverse red safety cover in place of a slip.
+function reply(m, phase) {
+	m.post(0, 0, 0, 15.5, 2.7, ink);
+	m.post(0, 0, 2.7, 14.5, 3, steel);
+	m.post(0, 0, 5.7, 13.8, 1, nickel);
+	m.post(0, 0, 6.7, 11.8, 1, pine);
+	m.block(0, 0, 7.7, 16, 8, 2, ink);
+	for (const z of [-3, 3]) m.shaft(0, z, 10, 1.7, 15, steel, true);
+	if (phase === -1) {
+		m.block(0, 0, 11, 21, 9, 4, carmine);
+		m.block(0, 0, 15, 14, 3, 0.8, chalk);
+	} else if (phase) {
+		const h = [0, 5, 11, 16, 15, 8][phase];
+		m.block(0, 0, 9, 12, 1.5, h, chalk);
+		for (let i = 0; i < h - 3; i += 3) m.block(-1, 1, 9 + h - i - 2, 8, 0.5, 1, sage);
+		m.box(8, 3, 10, 3, 3, 2, lamp(0x8becbd));
+	}
+}
+
+// Punch-card reader. A U-frame traverses the guide rods and raises the
+// matching card above its neighbours as the optical comb passes over.
+function filter(m, phase) {
+	shoe(m, blue, phase);
+	const z = [-14, -12, -3, 6, 14, 1][phase];
+	for (const side of [-1, 1]) {
+		const x = side * 17;
+		m.shaft(x, 0, 20, 1.8, 39, nickel);
+		for (const end of [-18, 18]) {
+			m.block(x, end, 16, 7.5, 5, 6, slate);
+			m.post(x, end, 22, 1.2, 1, nickel);
+		}
+		m.block(x, z, 17, 10, 10, 9, iron);
+		m.block(x, z, 26, 8, 9, 25, blue);
+		m.block(x, z + 4.6, 28, 4, 1.3, 18, 0x8fbac9);
+		m.block(x, z - 4.5, 32, 8, 2, 12, slate);
+		m.shaft(x, z + 5, 24, 2, 1.6, nickel);
+	}
+	const arch = panel(0, 49, 44, 10, 3);
+	m.profile(arch, 0, z - 4.5, 0, 9, blue);
+	m.block(0, z, 50, 30, 10, 4, 0x6693af);
+	m.block(0, z, 54, 24, 7, 0.7, 0x396188);
+	for (let i = -2; i <= 2; i++) m.block(4 * i, z, 54.7, 1.6, 5.8, 0.6, ink);
+	m.block(0, z + 4.8, 47, 27, 1, 4.5, ink);
+	m.box(0, z + 5.4, 48, 23, 0.9, 2.5, phase ? lamp(0x9ae9ff) : finish(slate));
+	for (const x of [-16, 16]) m.shaft(x, z + 4.7, 48, 1.35, 1, nickel);
+	// Stagger the cards. The selected tab stays raised on the return pass.
+	for (let k = -2; k <= 2; k++) {
+		const h = k === 1 ? [9, 9, 11, 18, 19, 12][phase] : 9;
+		m.block(0, k * 6, 16, 21, 4, h, k % 2 ? steel : slate);
+		m.block(0, k * 6, 16 + h, 21, 4, 1.5, k === 1 ? 0xcce7ef : nickel);
+		m.box(k * 3, k * 6, 17.5 + h, 6, 3, 1, k === 1 && phase ? lamp(0x7ecadf) : finish(blue));
+	}
+}
+
+function assemble(m, phase) {
+	shoe(m, aubergine, phase);
+	const drop = [0, 0.5, 4, 13, 8, 1][phase],
+		gap = [9, 9, 6, 3.5, 3.5, 9][phase];
+	// Slotted press. The cylinder and T-shaped head telescope together.
+	m.block(-4, -15, 15, 26, 12, 40, iron);
+	m.profile(panel(-4, 37, 26, 42, 5), 0, -21, 0, 12, aubergine);
+	for (let i = 0; i < 4; ++i) m.block(9, -15, 28 + i * 4, 2, 8, 2, ink);
+	for (const x of [-14, 5]) {
+		m.post(x, -9, 16, 2.5, 37, nickel);
+		m.post(x, -9, 30, 3.5, 12, slate);
+	}
+	m.block(0, -4, 50, 20, 32, 9, aubergine);
+	m.block(0, -4, 59, 16, 29, 1.8, 0xae95ac);
+	m.post(0, 6, 46, 12, 12, ink);
+	m.post(0, 6, 49, 13, 12, aubergine);
+	m.post(0, 6, 60.5, 11.5, 2, nickel);
+	m.post(0, 6, 62.5, 9, 1.5, slate);
+	for (const angle of [0, Math.PI / 2, Math.PI, 1.5 * Math.PI]) {
+		m.post(10 * Math.sin(angle), 6 + 10 * Math.cos(angle), 62.5, 1, 1.1, iron);
+	}
+	// Fluted channels provide a fixed reference for the travelling die.
+	m.post(0, 6, 50, 13.4, 1.5, nickel);
+	m.post(0, 6, 54, 13.5, 1.8, 0x674d6c);
+	m.post(0, 6, 57, 13.5, 1.8, 0x674d6c);
+	m.post(0, 6, 64, 6, 1.5, iron);
+	m.drum(0, 6, 65.5, 3.5, 0.8, phase ? lamp(0xe3b5d9) : finish(steel));
+	m.post(0, 6, 42 - drop, 5, 5 + drop, nickel);
+	m.post(0, 6, 40 - drop, 7, 3, slate);
+	m.block(0, 6, 40 - drop, 17, 15, 2.5, nickel);
+	m.tube(
+		[
+			[-4, -20, 18],
+			[-10, -21, 41],
+			[-9, -18, 48],
+			[-10, 0, 53],
+			[0, 6, 53],
+		],
+		1.9,
+		steel,
+	);
+	m.block(0, 6, 16, 34, 18, 2, slate);
+	for (const k of [-1, 1]) {
+		m.block(k * (gap + 6), 6, 18, 5, 16, 9, aubergine);
+		m.block(k * (gap + 6), 6, 27, 5, 16, 1.5, nickel);
+		m.shaft(k * (gap + 6), 14, 23, 1.25, 1.5, steel);
+		if (phase === 1 || phase === 2 || phase === 3) {
+			m.block(k * gap, 6, 18, 6.7, 13, 8, k === -1 ? steel : nickel);
+			m.block(k * gap, 6, 26, 6.7, 13, 1, chalk);
+		}
+	}
+	if (phase === 4 || phase === 5) parcel(m, phase === 4 ? 0 : 6, 6, 18, aubergine);
+}
+
+// A write lowers its cartridge on the elevator and pushes it into the rack.
+function store(m, phase) {
+	shoe(m, ocean, phase);
+	m.block(0, -11, 16, 40, 16, 39, pine);
+	m.profile(panel(0, 36, 41, 42, 4), 0, -19, 0, 15, ocean);
+	m.block(0, -3.5, 20, 32, 2, 31, ink);
+	m.block(0, -12, 56, 32, 12, 2, steel);
+	for (let i = 0; i < 6; i++) m.block(-10 + 4 * i, -12, 58, 2, 9, 0.6, ink);
+	for (let i = 0; i < 4; i++) {
+		const h = 22 + i * 7;
+		m.block(0, -2, h, 28, 3, 5.5, i === 1 && phase !== 5 ? ink : steel);
+		m.block(0, -0.5, h + 4.5, 28, 1, 1.5, nickel);
+		m.block(11, -0.5, h + 1, 4, 2, 2, ocean);
+	}
+	for (const z of [-16, -7]) {
+		m.post(20, z, 19, 1.2, 29, steel);
+		m.post(20, z, 47, 1.75, 3, nickel);
+	}
+	const lift = [17, 41, 39, 29, 29, 21][phase];
+	for (const x of [-15, 15]) {
+		m.post(x, 9, 16, 1.8, 30, nickel);
+		m.post(x, 9, 45, 2.4, 3, slate);
+		m.block(x, 9, lift, 6, 7, 5, ocean);
+		m.block(x, 13, lift + 2, 5, 1, 2, nickel);
+	}
+	m.block(0, 9, lift, 32, 16, 3, iron);
+	m.block(0, 9, lift + 3, 24, 15, 1, steel);
+	if (phase > 0 && phase < 5) parcel(m, 0, phase === 4 ? 0 : 10, lift + 4, ocean);
+}
+
+// A source remains on its table under the two optics. The second table
+// surfaces with a copy, then returns to the well behind the front edge.
+function clone(m, phase) {
+	shoe(m, jade, phase);
+	m.block(0, -13, 16, 39, 12, 13, pine);
+	for (const side of [-1, 1]) {
+		const x = side * 10;
+		m.post(x, -11, 25, 5.5, 21, steel);
+		m.post(x, -11, 28, 7.2, 15, jade);
+		m.post(x, -11, 43, 7, 1.5, nickel);
+		m.block(x, -2, 39, 11, 20, 6, sage);
+		const k = (side < 0 ? [0, 5, 10, 3, 1, 0] : [0, 1, 3, 10, 6, 1])[phase];
+		m.post(x, 7, 36 - k, 4.5, 5 + k, nickel);
+		m.post(x, 7, 36, 8.6, 10, jade);
+		m.post(x, 7, 37, 8.8, 1.2, steel);
+		m.post(x, 7, 43, 8.8, 1.3, pine);
+		m.post(x, 7, 46, 8.8, 1, nickel);
+		m.post(x, 7, 47, 6, 1, pine);
+		m.drum(x, 7, 48, 4.5, 1, k > 4 ? lamp(0x8afada) : finish(green));
+		m.post(x, 7, 34 - k, 6.5, 2, steel);
+		m.drum(x, 7, 33 - k, 5.6, 1.2, k > 4 ? lamp(0xb1ffe5) : finish(sage));
+		m.block(x, 7, 16.3, 17, 17, 1, steel);
+		m.block(x, 7, 17.3, 15, 15, 1, ink);
+	}
+	parcel(m, -10, 7, 18.3, jade);
+	if (phase >= 3) parcel(m, 10, 7, phase === 3 ? 13 : phase === 4 ? 18.3 : 14, jade);
+}
+
+// Bypass loop. No package is made, so the telltale runs back to its inlet.
+function echo(m, phase) {
+	shoe(m, steel, phase);
+	for (const x of [-12, 12]) {
+		m.post(x, 0, 16, 8.5, 5, slate);
+		m.post(x, 0, 21, 7, 2, nickel);
+	}
+	for (const x of [-12, 12]) {
+		m.post(x, 0, 23, 6.5, 1.6, sage);
+		m.post(x, 0, 24.6, 6.1, 1.6, nickel);
+	}
+	m.tube(
+		[
+			[-12, 0, 22],
+			[-12, 0, 35],
+			[-10, 0, 40],
+			[0, 0, 44],
+			[10, 0, 40],
+			[12, 0, 35],
+			[12, 0, 22],
+		],
+		4.7,
+		steel,
+	);
+	for (const [i, [x, y]] of [
+		[-12, 27],
+		[-11, 37],
+		[0, 44],
+		[11, 37],
+		[12, 27],
+	].entries()) {
+		m.shaft(x, 4.4, y, 4.2, 1.7, iron);
+		if (i + 1 === phase) m.shaft(x, 4.4, y, 5.8, 1.5, jade);
+		const dot = m.drum(
+			x,
+			5.4,
+			y - 0.5,
+			i + 1 === phase ? 4 : 2.4,
+			1,
+			i + 1 === phase ? lamp(0x93f2d7) : finish(nickel),
+		);
+		dot.rotation.x = Math.PI / 2;
+	}
+}
+
+// Each bay has one inward-facing lead socket. The two views share geometry,
+// but the light and shadow differ on the X and Z faces.
+function inlet(m, side) {
+	for (const [offset, r, c] of [
+		[-4, 5.3, iron],
+		[-2, 5.5, steel],
+		[0, 4.8, nickel],
+		[1, 3, ink],
+	]) {
+		m.shaft(side ? 0 : offset, side ? offset : 0, 0, r, 2, c, !side);
+	}
+}
+
+// The service disconnect clamps the power hub while the host is offline.
+function lock(m) {
+	m.hex(0, 0, -2, 13, 3, ink).rotation.y = Math.PI / 4;
+	m.hex(0, 0, 1, 12, 1.4, carmine).rotation.y = Math.PI / 4;
+	m.block(0, 0, 2.4, 16, 5, 1.3, chalk).rotation.y = Math.PI / 4;
+	for (const sign of [-1, 1]) {
+		m.post(sign * 7, sign * -7, -1, 2.1, 3, steel);
+		m.post(sign * 7, sign * -7, 2, 1.2, 1.5, nickel);
+	}
+}
+
+const builders = { lock, inlet, base: foundation, return: reply, assemble, clone, echo, filter, store };
+export function platformFrame(row, phase, width, height, ox, oy, size) {
+	return releaseFrame(
+		(m, first, move, scene) => {
+			const start = first();
+			builders[row](m, phase);
+			// Bake smaller, separately lit stock models at their native density.
+			if (size === 1) return;
+			for (let n = start; n < scene.children.length; ++n) {
+				scene.children[n].position.multiplyScalar(size);
+				scene.children[n].scale.multiplyScalar(size);
+			}
+		},
+		width,
+		height,
+		ox,
+		oy,
+		6,
+	).data;
+}

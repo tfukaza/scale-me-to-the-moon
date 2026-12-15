@@ -1,6 +1,14 @@
 import { expect, it } from 'vitest';
 import { ModuleHost } from '../module-host';
 
+it('keeps a local handoff on its wired socket even with an idle equivalent lane', () => {
+	const host = new ModuleHost(['decode', 'decode', undefined, 'index'], []);
+	expect(host.reserve('decode', 0, 12, 1)).toMatchObject({ cpu: 1, start: 0 });
+	expect(host.reserve('decode', 1, 4, 1)).toMatchObject({ cpu: 1, start: 12 });
+	for (const target of [2, 3, 4]) expect(host.reserve('decode', 2, 4, target)).toBe('unsupported');
+	expect(host.reserve('decode', 3, 5)).toMatchObject({ cpu: 0, start: 3 });
+});
+
 it('keeps dedicated lanes separate and assigns equivalent work to the first free socket', () => {
 	const host = new ModuleHost(['map', undefined, 'group', 'map'], []);
 	expect(host.size).toBe(3);

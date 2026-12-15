@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { gradKits } from '../catalog';
+import { extras, gradKits } from '../catalog';
 import { hasCampaign, record, resume } from '../progress';
 
 function store() {
@@ -54,4 +54,35 @@ it('bounds saved pins by socket and ignores obsolete goals, broken JSON and bloc
 			},
 		}),
 	).toBe(false);
+});
+
+it('restores fixed-return platforms and saves their new leads without losing progress', () => {
+	const lab = extras.get(gradKits.find((s) => s.key === 'kits/night/1')!)!;
+	const boards = [a, lab];
+	const old = [1, 2, 2, 0, 1, 2];
+	const saves = store();
+	saves.setItem(
+		'moon-rocket-campaign-v1',
+		JSON.stringify({
+			last: lab.key,
+			completed: [a.key, lab.key],
+			builds: { [lab.key]: old },
+		}),
+	);
+	const pins = resume(saves, boards).builds.get(lab.key)!;
+	expect(pins).toEqual([...old, 0, 0, 0, 0]);
+	expect(lab.measure(pins)).toEqual(lab.measure(old));
+	const rewired = [...old, 1, 0, 0, 2];
+	record(saves, lab, rewired, [], boards);
+	const saved = resume(saves, boards);
+	expect(saved.completed).toEqual([a.key, lab.key]);
+	expect(saved.builds.get(lab.key)).toEqual(rewired);
+	for (const malformed of [
+		[9, ...old.slice(1)],
+		[...old, 2],
+		[...old, 0, 0, 0, -1],
+	]) {
+		record(saves, lab, malformed, [], boards);
+		expect(resume(saves, boards).builds.has(lab.key)).toBe(false);
+	}
 });

@@ -8,15 +8,16 @@ import { mkdirSync } from 'node:fs';
 
 const output = resolve(import.meta.dirname, '../../../app/.svelte-kit/pace-study');
 const name = process.argv[2] ?? 'after';
-if (!['before', 'after', 'compare', 'modules'].includes(name))
-	throw Error('Choose before, after, compare or modules');
+if (!['before', 'after', 'compare', 'modules', 'platform'].includes(name))
+	throw Error('Choose before, after, compare, modules or platform');
 mkdirSync(output, { recursive: true });
 const site = process.env.YARD_URL || 'http://127.0.0.1:5197';
 const browser = await chromium.launch();
 const fps = 25;
 async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = chapter } = {}) {
 	const page = await browser.newPage({
-		viewport: name === 'modules' ? { width: 1160, height: 826 } : { width: 980, height: 936 },
+		viewport:
+			name === 'modules' || name === 'platform' ? { width: 1160, height: 826 } : { width: 980, height: 936 },
 	});
 	const path = site + '/campaign?chapter=' + chapter + '&goal=' + goal + (extra ? '&extra=1' : '');
 	const key = chapter + '/' + goal;
@@ -60,18 +61,26 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 			'14',
 			'-pix_fmt',
 			'yuv420p',
-			resolve(output, clip + '-' + name + '.mp4'),
+			name === 'platform'
+				? resolve(import.meta.dirname, '../../../docs/game/recordings/node-platform.mp4')
+				: resolve(output, clip + '-' + name + '.mp4'),
 		],
 		{ stdio: ['pipe', 'ignore', 'inherit'] },
 	);
 	const done = once(encoder, 'exit');
 	try {
-		await page.getByRole('button', { name: '▶ Run', exact: true }).evaluate((b) => b.click());
+		if (name !== 'platform')
+			await page.getByRole('button', { name: '▶ Run', exact: true }).evaluate((b) => b.click());
 		if (skip) await page.clock.runFor(skip * 1000);
 		for (let f = 0; f < sec * fps; f++) {
+			if (name === 'platform') await demonstrate(page, f);
 			await page.clock.runFor(1000 / fps);
 			if (f % fps === 0) console.log(clip, skip + f / fps, await page.locator('output').first().innerText());
 			const data = await page.screenshot();
+			if (name === 'platform' && f === 21 * fps)
+				await page.screenshot({
+					path: resolve(import.meta.dirname, '../../../docs/game/art/node-platform.png'),
+				});
 			if (!encoder.stdin.write(data)) await once(encoder.stdin, 'drain');
 		}
 	} finally {
@@ -79,6 +88,38 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	}
 	if ((await done)[0] !== 0) throw Error(chapter);
 	await page.close();
+}
+// Start with two CPUs. Perform each edit through the same buttons as touch
+// players, and use Finish between trials to skip the quiet maintenance windows.
+async function demonstrate(page, frame) {
+	const tap = async (target) => target.evaluate((button) => button.click());
+	const hit = (name) => tap(page.getByRole('button', { name, exact: true }));
+	const slot = (n) => tap(page.locator('[data-module-slot="' + n + '"]'));
+	switch (frame / fps) {
+		case 1:
+			return tap(page.locator('[data-module-part="Assembler"]'));
+		case 2:
+			return slot(3);
+		case 3:
+			return hit('Finish');
+		case 6:
+			return hit('Wire modules');
+		case 7:
+			return slot(2);
+		case 9:
+			return slot(3);
+		case 10:
+			return hit('Finish');
+		case 13:
+			return hit('Package to Node.js A');
+		case 14:
+			return hit('▶ Run');
+		case 24:
+			return hit('Finish');
+		case 25:
+			await page.locator('.result.passed').waitFor();
+			break;
+	}
 }
 async function modules() {
 	// First follow a complete write and the next read. Then repeat the
@@ -175,6 +216,8 @@ async function compare() {
 try {
 	if (name === 'compare') await compare();
 	else if (name === 'modules') await modules();
+	else if (name === 'platform')
+		await film('night', 3, 27, { extra: true, pins: [0, 2, 1, 0, 2, 0, 0, 0, 0, 0] });
 	else await Promise.all([film('first-server', 1, 6), film('celebrity', 2, 10)]);
 } finally {
 	await browser.close();

@@ -4,6 +4,7 @@
 	import { replaceState } from '$app/navigation';
 	import PixelIcon from '$lib/factory/PixelIcon.svelte';
 	import ModuleDeck from './ModuleDeck.svelte';
+	import { platformsFor, platformMount } from './platform';
 	import FloorControls from './FloorControls.svelte';
 	import GameWindow from '$lib/ui/GameWindow.svelte';
 	import { mountShellLoop } from '$lib/ui/GameShell.svelte';
@@ -126,9 +127,11 @@
 		at = $state(-1);
 	let source = $state(-1);
 	let linkSlot = $state(-1);
+	let leadPreview = $state(-1);
 	let details = $state(false);
 	let info = $state(false);
 	const modules = $derived(!!campaign && card.sockets.some((s) => !!s.module));
+	const hosts = $derived(platformsFor(card));
 	const cpuLease = $derived(modules ? receipt.checks.find((c) => c.resource === 'cpu') : undefined);
 	const moduleFrame = $derived.by(() => {
 		void time;
@@ -303,7 +306,13 @@
 			: undefined,
 	);
 	const result = $derived(end || (benchmark === receipt && !!fault && at === play.problem));
-	const faultPad = $derived(fault && (play.moduleTrace?.rejectedAt(fault) ?? fault.pad));
+	const faultPad = $derived.by(() => {
+		if (!fault) return;
+		const serving = play.moduleTrace?.worker(fault);
+		return (
+			play.moduleTrace?.rejectedAt(fault) ?? (serving === undefined ? fault.pad : card.sockets[serving].pad)
+		);
+	});
 	const worker = $derived(
 		!running && (stepped || showingResult) ? play.moduleTrace?.worker(stepped ? stamp : delivery) : undefined,
 	);
@@ -314,7 +323,14 @@
 			' · ' +
 			shift.chapter,
 	);
-	const goals = $derived(shifts.filter((g) => g.card.id === card.id));
+	const goals = $derived(
+		shifts
+			.filter((g) => g.card.id === card.id)
+			.map((g) => {
+				const lab = extras.get(g);
+				return shift.bonus && modules && lab?.card.sockets === card.sockets ? lab : g;
+			}),
+	);
 	const inspecting = $derived(!running && !!stamp?.slip && !end);
 	let brief = $state<HTMLElement>();
 	const menuShifts = $derived(campaign ?? (rank.endsWith(' kits') ? kitShifts : playable));
@@ -345,7 +361,7 @@
 				? innerHeight -
 					Math.max(124, height * unit) -
 					(transportHeight || 46) -
-					(platform?.offsetHeight || 116) -
+					(platform?.querySelector<HTMLElement>('[data-stock]')?.offsetHeight || 85) -
 					16
 				: undefined;
 		floor = geometry(
@@ -357,8 +373,8 @@
 			!!campaign,
 			!!campaign && !!card.controls,
 			room,
+			hosts.length > 0,
 		);
-		field.style.setProperty('--art-unit', floor.unit + 'px');
 	}
 	function saveBuild() {
 		if (!campaign) return;
@@ -410,6 +426,7 @@
 		clock.reset(time);
 		p.seek(time);
 		hint = '';
+		leadPreview = -1;
 		if (end) benchmark = receipt;
 		if (!campaign && end && play.passed && !completed.includes(shift.key))
 			completed = [...completed, shift.key];
@@ -499,7 +516,7 @@
 		hint = '';
 		if (platform && !details && play.pinsByPad[i].some((j) => card.sockets[j].module)) {
 			selected = slot = -1;
-			platform.scrollIntoView({ block: 'nearest' });
+			platform.querySelector('[data-module-pad="' + i + '"]')?.scrollIntoView({ block: 'nearest' });
 			platform
 				.querySelector<HTMLButtonElement>('[data-module-pad="' + i + '"]')
 				?.focus({ preventScroll: true });
@@ -516,6 +533,11 @@
 		if (slot < 0 || i === play.pins[slot] || i < 0 || i >= socket.options.length) return;
 		const pins = [...play.pins];
 		pins[slot] = i;
+		rebuild(pins);
+	}
+	// A move between bays is one edit, including when the CPUs trade places.
+	function rebuild(pins: readonly number[]) {
+		if (running) seek(clock.playhead);
 		const fresh = new Playback(shift, pins);
 		history.push(play);
 		if (history.length > 32) history.shift();
@@ -621,7 +643,7 @@
 			view = caseView;
 		const draw = printFloor(canvas, floor.b, floor.positions, a, p);
 		render = (now, still) => {
-			draw(now, still);
+			draw(now, still, leadPreview);
 			if (view) examine(view, a, p, now, still, saved, sheet, inside, showingResult);
 		};
 	});
@@ -683,8 +705,9 @@
 			const snap = (n: number) => Math.round(n / step) * step - n;
 			dx = snap(r.left + scrollX - dx);
 			dy = snap(r.top + scrollY - dy);
-			field.style.left = dx + 'px';
-			field.style.top = dy + 'px';
+			const stage = field.parentElement!;
+			stage.style.left = dx + 'px';
+			stage.style.top = dy + 'px';
 		}
 		const reg = new ResizeObserver(align);
 		reg.observe(canvas);
@@ -966,7 +989,7 @@
 									</span>
 								{/if}
 							</button>
-							{#if end && play.passed && nextExtra}
+							{#if nextExtra && ((end && play.passed) || (!time && !running && completed.includes(shift.key)))}
 								<button class="advance" onclick={() => nextExtra && open(nextExtra, true)}>Next lab →</button>
 							{:else if end && play.passed && next && unfinished}
 								<button class="advance" onclick={() => open(next, true)}>Next {nextLabel} →</button>
@@ -1195,139 +1218,158 @@
 	{#if campaign}
 		<div class="transport" bind:offsetHeight={transportHeight}>{@render transport()}</div>
 	{/if}
-	<div class="field" bind:this={field} style:height={floor.b.h * floor.unit + 'px'}>
-		<canvas
-			bind:this={canvas}
-			style:width={floor.b.w * floor.unit + 'px'}
-			style:height={floor.b.h * floor.unit + 'px'}
-			aria-label="Pallet factory"
-		></canvas>
-		{#if art && opened}
-			{#each floor.positions as p, i}
-				{@const pad = card.pads[i]}
-				{@const pins = play.pinsByPad[i]}
-				{@const fixed = !pins.length}
-				<button
-					class="machine"
-					class:miss={faultPad === i}
-					class:destination={armed?.jack === i}
-					class:here={armed?.jack === i ||
-						selected === i ||
-						hover === i ||
-						(source >= 0 && wireSlot(source, i) >= 0)}
-					class:active={moduleFrame?.hosts[i]?.working ?? (stamp?.pad === i && time > 0)}
-					class:outage={moduleFrame?.hosts[i]?.offline}
-					class:fixed
-					aria-label={pad.name + (fixed ? ' · Inspect' : ' · Fit parts')}
-					aria-pressed={selected === i}
-					data-pad={i}
-					style:left={Math.round(p.x * floor.unit) + 'px'}
-					style:top={Math.round((p.y + 37) * floor.unit) + 'px'}
-					style:width={Math.min(
-						Math.max(111, 145 * floor.unit),
-						floor.b.compact ? field.clientWidth * 0.43 : field.clientWidth * 0.205,
-					) + 'px'}
-					onclick={() => focus(i)}
-					draggable={!running &&
-						card.sockets.some((s) => s.jack !== undefined && (s.pad === i || s.jack === i))}
-					ondragstart={(event) => grab(event, i)}
-					ondragend={() => (source = -1)}
-					ondragover={(e) => {
-						e.preventDefault();
-						hover = i;
-					}}
-					ondragleave={() => (hover = -1)}
-					ondrop={(e) => drop(e, i)}
-				>
-					<span>{faultPad === i ? '× ' : fixed ? '' : '+ '}{pad.name}</span>
-					{#if fixed && receipt.fitted?.[i]?.offline}<small>Offline</small>{/if}
-					{#if !fixed && (!campaign || details)}<small>{pins.map(mounted).join(' · ')}</small>{/if}
-				</button>
-				{#if direct && pins.length}
-					<div
-						class="mounts"
+	<div class="stage" style:--art-unit={floor.unit + 'px'}>
+		<div class="field" bind:this={field} style:height={floor.b.h * floor.unit + 'px'}>
+			<canvas
+				bind:this={canvas}
+				style:width={floor.b.w * floor.unit + 'px'}
+				style:height={floor.b.h * floor.unit + 'px'}
+				aria-label="Pallet factory"
+			></canvas>
+			{#if art && opened}
+				{#each floor.positions as p, i}
+					{@const pad = card.pads[i]}
+					{@const pins = play.pinsByPad[i]}
+					{@const fixed = !pins.length}
+					{@const mountedHost = hosts.some((h) => h.pad === i)}
+					{@const labelY = (p.y + (mountedHost ? platformMount.label : 37)) * floor.unit}
+					<button
+						class="machine"
+						class:mountedHost
+						class:miss={faultPad === i}
+						class:destination={armed?.jack === i}
+						class:here={armed?.jack === i ||
+							selected === i ||
+							hover === i ||
+							(source >= 0 && wireSlot(source, i) >= 0)}
+						class:active={moduleFrame?.hosts[i]?.working ?? (stamp?.pad === i && time > 0)}
+						class:outage={moduleFrame?.hosts[i]?.offline}
+						class:fixed
+						aria-label={pad.name + (fixed ? ' · Inspect' : ' · Fit parts')}
+						aria-pressed={selected === i}
+						data-pad={i}
 						style:left={Math.round(p.x * floor.unit) + 'px'}
-						style:top={Math.round((p.y + 37) * floor.unit) + 26 + 'px'}
+						style:top={Math.round(labelY) + 'px'}
+						style:width={Math.min(
+							Math.max(111, 145 * floor.unit),
+							floor.b.compact ? field.clientWidth * 0.43 : field.clientWidth * 0.205,
+						) + 'px'}
+						onclick={() => focus(i)}
+						draggable={!running &&
+							card.sockets.some((s) => s.jack !== undefined && (s.pad === i || s.jack === i))}
+						ondragstart={(event) => grab(event, i)}
+						ondragend={() => (source = -1)}
+						ondragover={(e) => {
+							e.preventDefault();
+							hover = i;
+						}}
+						ondragleave={() => (hover = -1)}
+						ondrop={(e) => drop(e, i)}
 					>
-						<FloorControls
-							{card}
-							slots={pins}
-							pins={play.pins}
-							{place}
-							compact={floor.b.compact || floor.b.w * floor.unit < 960}
-						/>
-					</div>
-				{:else if campaign && !details && ports[i].length}
-					<div
-						class="mounts"
-						style:left={Math.round(p.x * floor.unit) + 'px'}
-						style:top={Math.round((p.y + 37) * floor.unit) + 26 + 'px'}
-					>
-						{#each ports[i] as index}
-							{@const port = card.sockets[index]}
-							{@const value = play.pins[index]}
-							{#if port.jack !== undefined}
-								{@const label =
-									(value ? 'Disconnect ' : 'Connect ') + pad.name + ' and ' + card.pads[port.jack].name}
-								<button
-									aria-label={label}
-									title={label}
-									class:wired={value > 0}
-									class:chosen={linkSlot === index}
-									aria-pressed={linkSlot === index}
-									data-connector={index}
-									onclick={() => connect(index)}
-								>
-									<PixelIcon name="Cable" size={18} />
-									{value ? '−' : '+'}
-								</button>
-							{:else if port.dial}
-								<button
-									class="nudge"
-									data-decrease={index}
-									aria-label={'Decrease ' + port.title}
-									disabled={!value}
-									onclick={() => place(index, value - 1)}>−</button
-								>
-								<button
-									class="reading"
-									title={port.title}
-									onclick={() => {
-										if (running) seek(clock.playhead);
-										selected = i;
-										slot = index;
-										info = true;
-									}}>{port.options[value]}</button
-								>
-								<button
-									class="nudge"
-									data-increase={index}
-									aria-label={'Increase ' + port.title}
-									disabled={value + 1 === port.options.length}
-									onclick={() => place(index, value + 1)}>+</button
-								>
-							{:else if port.faces}
-								{@const label = port.title + ' · ' + port.options[value]}
-								<button
-									aria-label={label}
-									title={label}
-									data-turn={index}
-									onclick={() => place(index, (value + 1) % port.options.length)}
-								>
-									<i class="piece" style={choiceStyle(port.faces[value], true)}></i>
-								</button>
-							{/if}
-						{/each}
-					</div>
-				{/if}
-			{/each}
-		{:else}<span class="loading">{hint || 'Fitting machines…'}</span>{/if}
-	</div>
-	{#if modules}
-		<div class="platform" bind:this={platform} style:scroll-margin-top={transportHeight + 'px'}>
-			<ModuleDeck {card} pins={play.pins} {place} activity={moduleFrame} {worker} {cpuLease} {reduced} />
+						<span>{faultPad === i ? '× ' : fixed ? '' : '+ '}{pad.name}</span>
+						{#if fixed && receipt.fitted?.[i]?.offline}<small>Offline</small>{/if}
+						{#if !fixed && (!campaign || details)}<small>{pins.map(mounted).join(' · ')}</small>{/if}
+					</button>
+					{#if direct && pins.length}
+						<div
+							class="mounts"
+							style:left={Math.round(p.x * floor.unit) + 'px'}
+							style:top={Math.round(labelY) + 26 + 'px'}
+						>
+							<FloorControls
+								{card}
+								slots={pins}
+								pins={play.pins}
+								{place}
+								compact={floor.b.compact || floor.b.w * floor.unit < 960}
+							/>
+						</div>
+					{:else if campaign && !details && ports[i].length}
+						<div
+							class="mounts"
+							style:left={Math.round(p.x * floor.unit) + 'px'}
+							style:top={Math.round(labelY) + 26 + 'px'}
+						>
+							{#each ports[i] as index}
+								{@const port = card.sockets[index]}
+								{@const value = play.pins[index]}
+								{#if port.jack !== undefined}
+									{@const label =
+										(value ? 'Disconnect ' : 'Connect ') + pad.name + ' and ' + card.pads[port.jack].name}
+									<button
+										aria-label={label}
+										title={label}
+										class:wired={value > 0}
+										class:chosen={linkSlot === index}
+										aria-pressed={linkSlot === index}
+										data-connector={index}
+										onclick={() => connect(index)}
+									>
+										<PixelIcon name="Cable" size={18} />
+										{value ? '−' : '+'}
+									</button>
+								{:else if port.dial}
+									<button
+										class="nudge"
+										data-decrease={index}
+										aria-label={'Decrease ' + port.title}
+										disabled={!value}
+										onclick={() => place(index, value - 1)}>−</button
+									>
+									<button
+										class="reading"
+										title={port.title}
+										onclick={() => {
+											if (running) seek(clock.playhead);
+											selected = i;
+											slot = index;
+											info = true;
+										}}>{port.options[value]}</button
+									>
+									<button
+										class="nudge"
+										data-increase={index}
+										aria-label={'Increase ' + port.title}
+										disabled={value + 1 === port.options.length}
+										onclick={() => place(index, value + 1)}>+</button
+									>
+								{:else if port.faces}
+									{@const label = port.title + ' · ' + port.options[value]}
+									<button
+										aria-label={label}
+										title={label}
+										data-turn={index}
+										onclick={() => place(index, (value + 1) % port.options.length)}
+									>
+										<i class="piece" style={choiceStyle(port.faces[value], true)}></i>
+									</button>
+								{/if}
+							{/each}
+						</div>
+					{/if}
+				{/each}
+			{:else}<span class="loading">{hint || 'Fitting machines…'}</span>{/if}
 		</div>
-	{/if}
+		{#if modules}
+			<div class="platform" bind:this={platform} style:scroll-margin-top={transportHeight + 'px'}>
+				{#if art && opened}
+					<ModuleDeck
+						{card}
+						{hosts}
+						{floor}
+						bind:leadPreview
+						pins={play.pins}
+						{place}
+						{rebuild}
+						activity={moduleFrame}
+						{worker}
+						{cpuLease}
+						disabled={details || !!armed || !!panel}
+					/>
+				{/if}
+			</div>
+		{/if}
+	</div>
 	{#if selected >= 0}
 		<section class="fitter" bind:this={bench} style:scroll-margin-top={transportHeight + 'px'}>
 			<div class="row">
@@ -2172,6 +2214,21 @@
 	}
 	.brief {
 		padding: 10px 0;
+	}
+	.stage {
+		position: relative;
+	}
+	.platform {
+		display: contents;
+	}
+	.machine.mountedHost {
+		max-width: min(135px, 32vw);
+	}
+	.machine.mountedHost:before {
+		pointer-events: none;
+	}
+	.machine.mountedHost.destination:before {
+		pointer-events: auto;
 	}
 	.field {
 		position: relative;

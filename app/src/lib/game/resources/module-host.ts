@@ -19,11 +19,14 @@ export class ModuleHost<T> {
 	down(at: number) {
 		return this.outages.some(({ start, end }) => start <= at && at < end);
 	}
-	reserve(needed: T, arrival: number, duration: number) {
+	/** A local wire terminates on one specific CPU. Only unconstrained
+	 * arrivals can spill across equivalent workers on the platform. */
+	reserve(needed: T, arrival: number, duration: number, target?: number) {
 		if (!this.size || this.down(arrival)) return 'offline' as const;
 		let cpu = -1,
 			free = Infinity;
 		for (let index = 0; index < this.sockets.length; index++) {
+			if (target !== undefined && index !== target) continue;
 			if (this.sockets[index] !== needed) continue;
 			const available = this.lanes.free(index);
 			if (available < free) {

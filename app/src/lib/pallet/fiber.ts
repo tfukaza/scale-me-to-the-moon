@@ -57,11 +57,18 @@ export function fiber(c: Pen, images: Record<string, HTMLImageElement>, jacket: 
 				y: Math.round(a.y + ((b.y - a.y) * j) / span),
 			});
 	}
-	function plug(end: boolean) {
+	function plug(end: boolean, ctx = c, frontOnly = false) {
 		const p = points[end ? points.length - 1 : 0];
-		c.drawImage(images[jackSprite(cableJackFacing(points, end), false)], p.x - jackOrigin.x, p.y - jackOrigin.y);
+		const facing = cableJackFacing(points, end);
+		if (frontOnly && facing !== 'right' && facing !== 'bottom') return;
+		ctx.drawImage(images[jackSprite(facing, false)], p.x - jackOrigin.x, p.y - jackOrigin.y);
 	}
 	return {
+		// Wide platforms cover the rear jacks, but a jack on the apron
+		// belongs in front of the base, like the plug on a rackmount.
+		frontPlug(ctx: Pen, end: boolean) {
+			plug(end, ctx, true);
+		},
 		install() {
 			drawCable(c, images[cableSheet], points, jacket);
 			plug(false);

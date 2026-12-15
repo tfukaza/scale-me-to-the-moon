@@ -12,13 +12,14 @@ export const platform: ModuleCard = {
 	goal: 1,
 	title: 'Three CPUs',
 	cargo: 'order',
+	promise: '6 rush · 2 in outages · 80 ms each',
 	brief:
 		'Rent up to 3 CPUs. Filter two blueprint searches and assemble four packages at once. Then A and B go offline in turn for one package each. Allow 80 ms per order. Each job takes 32 ms plus 16 ms round trip.',
 	lesson:
 		'Two Assemblers on A shared the burst but stopped together. Splitting them kept one available. The Filter could stay on one host because no searches arrived during maintenance.',
 	pads: platforms,
 	sockets,
-	start: [1, 0, 2, 2, 1, 0],
+	start: [1, 0, 2, 2, 1, 0, 0, 0, 0, 0],
 	service: 32,
 	limit: 80,
 	reviewAt: 320,
@@ -76,7 +77,34 @@ export const lateSearch: ModuleCard = {
 		'Same rush, 3 CPUs and 80 ms per order. While A is down, a crew asks for package 2. While B is down, a crew now searches for cone X. Each CPU takes 32 ms plus a 16 ms round trip.',
 	lesson:
 		'Only B needed to assemble during maintenance. A could run the search. The first rush still needed two Assemblers working in parallel. Both can live on B or one can live on each host.',
-	start: [1, 2, 2, 0, 1, 2],
+	start: [1, 2, 2, 0, 1, 2, 0, 0, 0, 0],
 	visits: [...platform.visits.slice(0, -1), { ...platform.visits[0], at: 620 }],
 };
-export const platformLab: Line<ModuleCard> = { cards: [platform, lateSearch], run: runModules };
+// The same local rows and the same maintenance windows. Crews now want
+// the parts for every match, so stamp searches and keyed orders can contend.
+export const matchAndAssemble: ModuleCard = {
+	...platform,
+	goal: 3,
+	title: 'Match and assemble',
+	promise: 'Assemble matches · 112 ms each',
+	brief:
+		'Crews want parts for every matching blueprint. Two searches arrive with three package orders. A goes offline during one more package order, B during a search. Rent up to 3 CPUs. Allow 32 ms per stage and 16 ms per round trip.',
+	lesson:
+		'The Filter passed matching blueprints to the Assembler. Sharing that CPU with direct orders would delay the second search. The other host could serve all three direct orders in 112 ms.',
+	start: [0, 2, 1, 2, 2, 0, 0, 0, 0, 0],
+	limit: 112,
+	reviewAt: 620,
+	visits: [
+		{ at: 0, subject: 'Blueprint', stamp: cone, expect: [cone, nozzle, cone, tank] },
+		{ at: 0, subject: 'Blueprint', stamp: coneY, expect: [coneY, tank] },
+		...platform.visits.slice(2, 5),
+		platform.visits[6],
+		{ at: 620, subject: 'Blueprint', stamp: cone, expect: [cone, nozzle, cone, tank] },
+	],
+	goals: [
+		['normal', 'Rush in 112 ms', 5],
+		['outage', 'During maintenance', 2],
+		['lease', 'CPUs', 3, true],
+	],
+};
+export const platformLab: Line<ModuleCard> = { cards: [platform, lateSearch, matchAndAssemble], run: runModules };

@@ -1,24 +1,20 @@
 import { ModuleHost } from '../../game/resources/module-host';
-import { inspectOrder, requestSlip, type Piece } from '../../game/resources/order';
+import { inspectOrder, requestSlip, type Piece, type RequestSlip } from '../../game/resources/order';
 import { pairBy } from '../../game/resources/package-store';
 import { messageHopMs as hop } from '../../game/traffic';
 import { deck, fit, socket, type Port } from './fitting';
 import { Trial, type Goal } from './records-core';
-import type { Mark, OrderCard, Receipt } from './types';
+import type { Mark, OrderCard, Receipt, Socket } from './types';
 import { names } from './packages';
 
 type Host = 2 | 3;
 type Module = 'filter' | 'assemble' | 'empty';
 type Route = 'a' | 'b' | 'both';
 type Subject = 'Blueprint' | 'Package';
-interface Wiring {
-	Blueprint: Route;
-	Package: Route;
-	a1: Module;
-	a2: Module;
-	b1: Module;
-	b2: Module;
-}
+const bays = { 2: ['a1', 'a2'], 3: ['b1', 'b2'] } as const;
+type Bay = (typeof bays)[Host][number];
+type Output = 'reply' | 'open' | number;
+type Wiring = Record<Subject, Route> & Record<Bay, Module> & Partial<Record<`${Bay}Out`, Output>>;
 interface Reference {
 	part: number;
 	key: Piece['key'];
@@ -50,11 +46,11 @@ const route = (subject: Subject) =>
 		['B', 'b'],
 		['Both', 'both'],
 	);
-const slot = (host: Host, index: 1 | 2) =>
+const slot = (host: Host, index: number) =>
 	pin(
 		host,
-		host === 2 ? (index === 1 ? 'a1' : 'a2') : index === 1 ? 'b1' : 'b2',
-		'CPU ' + index,
+		bays[host][index],
+		'CPU ' + (index + 1),
 		'One installed module rents one CPU. Filter finds blueprints by stamp. Assembler joins a package to its parts. A second copy works in parallel.',
 		['Empty', 'empty'],
 		['Filter', 'filter'],
@@ -72,14 +68,38 @@ function mount(port: Port<Wiring>, input: 'blueprint' | 'package' | 'cpu'): Port
 		module: { input, parts: port.options, sprites: input === 'cpu' ? [0, 1, 5] : [1, 2, 4] },
 	};
 }
-export const sockets = [
-	mount(route('Blueprint'), 'blueprint'),
-	mount(route('Package'), 'package'),
-	mount(slot(2, 1), 'cpu'),
-	mount(slot(2, 2), 'cpu'),
-	mount(slot(3, 1), 'cpu'),
-	mount(slot(3, 2), 'cpu'),
-];
+const engines: Host[] = [2, 3];
+const inputs = [mount(route('Blueprint'), 'blueprint'), mount(route('Package'), 'package')];
+const workers = engines.flatMap((pad) => bays[pad].map((_, index) => mount(slot(pad, index), 'cpu')));
+const outputs = engines.flatMap((pad, host) =>
+	bays[pad].map((bay, cpu): Port<Wiring> => {
+		const first = inputs.length + host * bays[pad].length;
+		const peer = 1 - cpu;
+		return {
+			...pin(
+				pad,
+				`${bay}Out`,
+				'CPU ' + (cpu + 1) + ' out',
+				'Send the result to the crew or feed matching blueprints into an Assembler on this platform.',
+				['Reply', 'reply'],
+				['CPU ' + (peer + 1), peer],
+				['Disconnected', 'open'],
+			),
+			patch: { from: first + cpu, to: first + peer },
+		};
+	}),
+);
+export const sockets = [...inputs, ...workers, ...outputs];
+
+/** Before patch leads, every installed CPU returned directly to the crew.
+ * Only upgrade that exact layout. Partial rewires remain invalid saves. */
+export function modulePins(sockets: readonly Socket[], pins: readonly number[]): readonly number[] {
+	if (pins.length !== sockets.length && sockets.findIndex((s) => s.patch) === pins.length) {
+		const tail = sockets.slice(pins.length);
+		if (tail.every((s) => s.patch)) return [...pins, ...tail.map(() => 0)];
+	}
+	return pins;
+}
 
 const same = (a: Reference, b: Reference) => a.key === b.key && a.part === b.part;
 const hostName = (pad: Host) => (pad === 2 ? 'A' : 'B');
@@ -98,31 +118,38 @@ function read(order: Visit) {
 
 /** Identical read-only snapshots on each host. No network or database work
  * hides inside a socket. Only workers installed on the selected host run. */
-function execute(card: ModuleCard, order: Visit) {
-	if (order.subject === 'Blueprint') {
-		const actual = card.rows
-			.filter((row) => row.refs.some((ref) => same(ref, order.stamp)))
-			.map((row) => row.id);
-		const candidates = card.rows.map((row) => row.id);
-		return {
-			actual,
-			input: {
-				label: 'Local rows',
-				text:
-					names[order.stamp.part] +
-					' stamps · ' +
-					card.rows
-						.map((row) => {
-							const tags = row.refs.filter((ref) => ref.part === order.stamp.part).map((ref) => ref.key);
-							return row.id.key + ' → ' + (tags.join('/') || 'none');
-						})
-						.join(' · '),
-				order: inspectOrder(candidates, candidates).order,
-			},
-		};
-	}
-	const row = card.rows.find((row) => row.id.key === order.key);
-	const refs = row?.refs ?? [];
+interface OutputTray {
+	actual: Piece[];
+	input: NonNullable<Mark['input']>;
+	/** Local references travel with the IDs so repeated keys cannot
+	 * accidentally include a row the Filter did not select. */
+	blueprints?: ModuleCard['rows'];
+}
+function filter(card: ModuleCard, stamp: Piece): OutputTray {
+	const blueprints = card.rows.filter((row) => row.refs.some((ref) => same(ref, stamp)));
+	const candidates = card.rows.map((row) => row.id);
+	return {
+		actual: blueprints.map((row) => row.id),
+		blueprints,
+		input: {
+			label: 'Local rows',
+			text:
+				names[stamp.part] +
+				' stamps · ' +
+				card.rows
+					.map((row) => {
+						const tags = row.refs.filter((ref) => ref.part === stamp.part).map((ref) => ref.key);
+						return row.id.key + ' → ' + (tags.join('/') || 'none');
+					})
+					.join(' · '),
+			order: inspectOrder(candidates, candidates).order,
+		},
+	};
+}
+
+function assemble(card: ModuleCard, rows: ModuleCard['rows']): OutputTray {
+	const ids = rows.map((row) => row.id);
+	const refs = rows.flatMap((row) => row.refs);
 	const actual = pairBy(
 		refs,
 		card.masters,
@@ -131,18 +158,128 @@ function execute(card: ModuleCard, order: Visit) {
 	)
 		.filter(({ left, right }) => same(left, right))
 		.map(({ right }) => right);
-	const id = row ? [row.id] : [];
 	return {
 		actual,
 		input: {
-			label: 'Blueprint',
-			text: row
-				? 'Model ' + row.id.key + ' · ' + refs.map((ref) => names[ref.part] + ' ' + ref.key).join(' + ')
+			label: rows.length > 1 ? 'Blueprints' : 'Blueprint',
+			text: rows.length
+				? rows
+						.map(
+							(row) =>
+								'Model ' + row.id.key + ' · ' + row.refs.map((ref) => names[ref.part] + ' ' + ref.key).join(' + '),
+						)
+						.join(' / ')
 				: 'No matching model',
-			order: inspectOrder(id, id).order,
+			order: inspectOrder(ids, ids).order,
 			empty: 'Missing blueprint',
 		},
 	};
+}
+
+function trace(mark: Mark, request: RequestSlip, stage: Mark['stage'], order = request.order) {
+	mark.stage = stage;
+	mark.order = order;
+	mark.request = request;
+}
+
+interface Handoff {
+	target: number;
+	matches: RequestSlip['order'];
+	blueprints: ModuleCard['rows'];
+	waited: number;
+}
+type Reply = (at: number, detail: string, tray?: OutputTray, waited?: number) => void;
+
+function contents(tray: OutputTray) {
+	const count = tray.actual.length;
+	return count + (tray.blueprints ? ' blueprint' : ' part') + (count === 1 ? '' : 's');
+}
+
+function execute(card: ModuleCard, order: Visit, link?: Handoff) {
+	if (link) return assemble(card, link.blueprints);
+	if (order.subject === 'Blueprint') return filter(card, order.stamp);
+	const row = card.rows.find((row) => row.id.key === order.key);
+	return assemble(card, row ? [row] : []);
+}
+
+/** NGINX dispatches only once. The selected host follows the physical
+ * outputs and shares the same CPU lanes for local and external arrivals. */
+function install(t: Trial, card: ModuleCard, wiring: Wiring, pad: Host) {
+	const host = new ModuleHost(
+		bays[pad].map((bay) => (wiring[bay] === 'empty' ? undefined : wiring[bay])),
+		card.outages.filter((e) => e.pad === pad),
+	);
+	const name = hostName(pad);
+	function serve(i: number, request: RequestSlip, reply: Reply) {
+		const order = card.visits[i];
+		function send(detail: string, tray?: OutputTray, waited?: number) {
+			const actual = tray?.actual ?? [];
+			const text = waited === undefined ? detail : detail + ' · Wait ' + waited + ' ms';
+			trace(
+				t.mark(t.now + hop, 1, 'reply', i, text, pad),
+				request,
+				tray ? 'Result' : 'Blocked',
+				inspectOrder(actual, actual).order,
+			);
+			reply(t.now + 2 * hop, detail, tray, waited);
+		}
+		function refuse(detail: string, input: RequestSlip['order'], from?: number) {
+			trace(t.mark(t.now, pad, 'drop', i, detail, from), request, 'Incoming', input);
+			send(detail);
+		}
+		function process(link?: Handoff) {
+			const arrival = t.now;
+			const from = link ? undefined : 1;
+			const input = link?.matches ?? request.order;
+			const needed = link || order.subject === 'Package' ? 'assemble' : 'filter';
+			const role = needed === 'assemble' ? 'Assembler' : 'Filter';
+			const slot = host.reserve(needed, arrival, card.service, link?.target);
+			if (slot === 'offline') return reply(arrival + 2 * hop, name + ' went offline in transit');
+			if (slot === 'unsupported') {
+				const detail = link
+					? name + ' · CPU ' + (link.target + 1) + ' needs an Assembler'
+					: name + ' has no ' + role;
+				return refuse(detail, input, from);
+			}
+			const { cpu, start, finish, interrupted } = slot;
+			const worker = name + ' · CPU ' + (cpu + 1) + ' · ' + role;
+			if (start > arrival) {
+				const wait = t.mark(arrival, pad, 'wait', i, worker + ' · Wait ' + (start - arrival) + ' ms', from, start);
+				wait.cpu = cpu;
+				trace(wait, request, 'Queued', input);
+			}
+			if (start < finish) {
+				const label = link ? 'Filter → Assembler' : order.subject + ' ' + request.address;
+				const work = t.mark(
+					start,
+					pad,
+					'work',
+					i,
+					worker + ' · ' + label,
+					start > arrival ? undefined : from,
+					finish,
+				);
+				work.cpu = cpu;
+				trace(work, request, 'Processing', input);
+			}
+			t.at(finish, () => {
+				if (interrupted) return send(worker + ' · interrupted');
+				const out = wiring[`${bays[pad][cpu]}Out`] ?? 'reply';
+				const waited = (link?.waited ?? 0) + start - arrival;
+				const result = execute(card, order, link);
+				if (out === 'reply') return send(worker, result, waited);
+				const output = inspectOrder(result.actual, result.actual).order;
+				if (out === 'open') return refuse(worker + ' · Output disconnected', output);
+				if (link) return refuse(worker + ' · Loop to CPU ' + (out + 1), output);
+				if (!result.blueprints) return refuse(worker + ' · No module takes assembled parts', output);
+				// Only the Filter emits blueprint IDs. Pass its actual result
+				// at completion, so earlier arrivals keep their FIFO position.
+				process({ target: out, matches: output, blueprints: result.blueprints, waited });
+			});
+		}
+		process();
+	}
+	return { size: host.size, down: (at: number) => host.down(at), serve };
 }
 
 export function runModules(card: ModuleCard, pins: readonly number[], seed: number): Receipt {
@@ -150,15 +287,9 @@ export function runModules(card: ModuleCard, pins: readonly number[], seed: numb
 	const wiring = fit<Wiring>(
 		{ Blueprint: 'a', Package: 'a', a1: 'empty', a2: 'empty', b1: 'empty', b2: 'empty' },
 		card.sockets,
-		pins,
+		modulePins(card.sockets, pins),
 	);
-	const install = (pad: Host, ...slots: Module[]) =>
-		new ModuleHost(
-			slots.map((m) => (m === 'empty' ? undefined : m)),
-			card.outages.filter((e) => e.pad === pad),
-		);
-	const hosts = { 2: install(2, wiring.a1, wiring.a2), 3: install(3, wiring.b1, wiring.b2) };
-	const engines: Host[] = [2, 3];
+	const hosts = { 2: install(t, card, wiring, 2), 3: install(t, card, wiring, 3) };
 	const turns = { Blueprint: 0, Package: 0 };
 	const installed = hosts[2].size + hosts[3].size;
 	t.count('lease', installed);
@@ -171,13 +302,6 @@ export function runModules(card: ModuleCard, pins: readonly number[], seed: numb
 	for (const [i, order] of card.visits.entries()) {
 		const request = read(order);
 		const name = order.subject + ' ' + request.address;
-		const needed = order.subject === 'Package' ? 'assemble' : 'filter';
-		const role = needed === 'assemble' ? 'Assembler' : 'Filter';
-		function trace(mark: Mark, stage: Mark['stage'], order = request.order) {
-			mark.stage = stage;
-			mark.order = order;
-			mark.request = request;
-		}
 		t.at(order.at + hop, () => {
 			const route = wiring[order.subject];
 			const live = engines.filter(
@@ -198,8 +322,8 @@ export function runModules(card: ModuleCard, pins: readonly number[], seed: numb
 				0,
 			);
 			if (pad !== undefined) dispatch.routeTo = pad;
-			trace(dispatch, 'Incoming');
-			const reply = (at: number, detail: string, output?: ReturnType<typeof execute>) => {
+			trace(dispatch, request, 'Incoming');
+			const reply: Reply = (at, detail, output, waited) => {
 				const result = inspectOrder(order.expect, output?.actual ?? [], at - order.at, card.limit);
 				// A successful search can legitimately return no rows. A missing
 				// worker never performed that search and cannot earn the same credit.
@@ -207,66 +331,22 @@ export function runModules(card: ModuleCard, pins: readonly number[], seed: numb
 				const ok = result.slip.complete && !result.slip.late;
 				const metric = absent ? 'outage' : 'normal';
 				t.count(metric, Number(ok));
-				const mark = t.mark(
-					at,
-					0,
-					ok ? 'reply' : 'drop',
-					i,
-					context +
-						detail +
-						' · ' +
-						(at - order.at) +
-						' ms' +
-						(result.slip.late ? ' · late' : '') +
-						' · ' +
-						name,
-					1,
-				);
+				// Keep the folded failure ticket focused on the physical mismatch or the missed deadline.
+				let text = context + detail;
+				if (output && !result.slip.complete) text += ' · ' + contents(output);
+				else if (waited !== undefined) text += ' · Wait ' + waited + ' ms';
+				text += ' · ' + (at - order.at) + ' ms';
+				if (result.slip.late) text += ' · ' + result.slip.lateByMs + ' ms late';
+				if (ok) text += ' · ' + name;
+				const mark = t.mark(at, 0, ok ? 'reply' : 'drop', i, text, 1);
 				Object.assign(mark, result, { request, input: output?.input });
 				if (!output) mark.stage = 'Blocked';
 				if (!ok && !failures.has(metric)) failures.set(metric, mark);
 				if (order.at === card.reviewAt && !review) review = mark;
 			};
 			if (!pad)
-				return reply(
-					t.now + hop,
-					'No live host on ' + (route === 'both' ? 'either route' : route.toUpperCase()),
-				);
-			t.at(t.now + hop, () => {
-				const arrival = t.now;
-				// The gateway may have admitted work just before a host went down.
-				const slot = hosts[pad].reserve(needed, arrival, card.service);
-				if (slot === 'offline') return reply(arrival + 2 * hop, hostName(pad) + ' went offline in transit');
-				if (slot === 'unsupported') {
-					const detail = hostName(pad) + ' has no ' + role;
-					trace(t.mark(arrival, pad, 'drop', i, detail, 1), 'Incoming');
-					trace(t.mark(arrival + hop, 1, 'reply', i, detail, pad), 'Blocked', inspectOrder([], []).order);
-					return reply(arrival + 2 * hop, detail);
-				}
-				const { cpu, start, finish, interrupted } = slot;
-				const worker = hostName(pad) + ' · CPU ' + (cpu + 1) + ' · ' + role;
-				if (start > arrival) {
-					const wait = t.mark(arrival, pad, 'wait', i, worker + ' · Wait ' + (start - arrival) + ' ms', 1, start);
-					wait.cpu = cpu;
-					trace(wait, 'Queued');
-				}
-				if (start < finish) {
-					const work = t.mark(start, pad, 'work', i, worker + ' · ' + name, start > arrival ? undefined : 1, finish);
-					work.cpu = cpu;
-					trace(work, 'Processing');
-				}
-				t.at(finish, () => {
-					const result = interrupted ? undefined : execute(card, order);
-					const detail = worker + (interrupted ? ' · interrupted' : ' · Wait ' + (start - arrival) + ' ms');
-					const actual = result?.actual ?? [];
-					trace(
-						t.mark(t.now + hop, 1, 'reply', i, detail, pad),
-						result ? 'Result' : 'Blocked',
-						inspectOrder(actual, actual).order,
-					);
-					reply(t.now + 2 * hop, detail, result);
-				});
-			});
+				return reply(t.now + hop, 'No live host on ' + (route === 'both' ? 'either route' : route.toUpperCase()));
+			t.at(t.now + hop, () => hosts[pad].serve(i, request, reply));
 		});
 	}
 	const receipt = t.finish(card.goals, 1);

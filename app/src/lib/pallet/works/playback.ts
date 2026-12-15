@@ -330,7 +330,26 @@ export class Playback {
 		for (const [i, m] of r.marks.entries()) if (m.slip) this.boxes.push(i);
 		if (shift.card.cargo === 'order') {
 			this.dispatches.push(...this.boxes.map((i) => r.marks[i]).filter((m) => !!m.request));
-			this.dispatches.sort((a, b) => a.request!.at - b.request!.at);
+			// A platform accepts simultaneous calls. Show the first dispatched
+			// request in each wave even if another CPU returns sooner. The
+			// receipt list below stays in measured completion order.
+			if (shift.card.sockets.some((s) => s.patch)) {
+				const arrivals = new Map<Mark['request'], number>();
+				for (const m of r.marks) {
+					if (m.stage === 'Incoming' && m.request && !arrivals.has(m.request))
+						arrivals.set(m.request, arrivals.size);
+				}
+				this.dispatches.sort(
+					(a, b) =>
+						a.request!.at - b.request!.at || (arrivals.get(a.request) ?? 0) - (arrivals.get(b.request) ?? 0),
+				);
+				let n = 0;
+				for (const m of this.dispatches) {
+					if (!n || this.dispatches[n - 1].request!.at !== m.request!.at) this.dispatches[n++] = m;
+				}
+				this.dispatches.length = n;
+				this.preview = this.dispatches[0];
+			} else this.dispatches.sort((a, b) => a.request!.at - b.request!.at);
 			// A fast rejection can arrive before the first submitted order returns.
 			for (const i of this.boxes) {
 				const m = r.marks[i];

@@ -1,3 +1,4 @@
+import { modulePins } from './modules';
 import type { Shift } from './catalog';
 
 const key = 'moon-rocket-campaign-v1';
@@ -34,10 +35,12 @@ export function resume(storage: Pick<Storage, 'getItem'>, boards: readonly Shift
 	for (const board of boards) {
 		if (board.key === data?.last) last = board.key;
 		if (cleared.has(board.key)) completed.push(board.key);
-		const pins = data?.builds[board.key];
+		const saved = data?.builds[board.key];
+		if (!Array.isArray(saved)) continue;
 		const sockets = board.card.sockets;
+		// The first platform builds had a fixed return lead on every worker.
+		const pins = modulePins(sockets, saved);
 		if (
-			Array.isArray(pins) &&
 			pins.length === sockets.length &&
 			pins.every((pin, i) => Number.isInteger(pin) && pin >= 0 && pin < sockets[i].options.length)
 		)

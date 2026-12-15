@@ -1,3 +1,6 @@
+import { platformLayout, platformsFor } from './platform';
+import { platformFloor } from './platform-floor';
+import { platformArt } from './platform-art';
 import { uplink, uplinkArt } from './uplink';
 import { assemble, assemblerArt } from './assembler';
 import { modelCase, modelDeck, modelArt } from './model-art';
@@ -55,6 +58,7 @@ export async function worksArt() {
 	await Promise.all(
 		[
 			bank,
+			platformArt,
 			dispatch,
 			uplinkArt,
 			processorArt,
@@ -88,10 +92,11 @@ export function geometry(
 	controls = false,
 	banks = false,
 	moduleRoom?: number,
+	platforms = false,
 ) {
 	const wide = width >= 740;
-	const minW = wide ? (count > 3 ? 686 : 586) : 345;
-	const target = wide ? Math.min(2, width / 745) : 1;
+	const minW = wide ? (count > 3 ? 686 : 586) : platforms ? 302 : 345;
+	const target = wide ? Math.min(2, width / 745) : platforms ? Math.min(1, Math.max(0.78, width / 455)) : 1;
 	const pixels = Math.max(
 		1,
 		Math.min(
@@ -104,7 +109,13 @@ export function geometry(
 	const w = alignedSpan(Math.floor(width / unit) - 1, unit);
 	// A one-device-pixel sprite can fit twice the art columns on a small
 	// high-density phone. Its labels and touch targets still need CSS space.
-	const compact = width < (banks ? 740 : 578) || w < 578;
+	const compact = width < (banks || platforms ? 740 : 578) || w < 578;
+	if (platforms) {
+		const layout = platformLayout(w, unit, compact, count, moduleRoom);
+		const b = board(w, alignedSpan(layout.h, unit));
+		b.compact = compact;
+		return { unit, b, positions: layout.positions };
+	}
 	const rail = banks && (compact || width < 960);
 	// Pins under a machine must clear the roof across the aisle. In
 	// compact layouts the two filter rows stay large enough to tap.
@@ -229,13 +240,17 @@ export function printFloor(
 	const order = coords.map((_, i) => i).sort((i, j) => coords[i].y - coords[j].y);
 	const storage = coords.map(({ x, y }) => intake(c, all[statusArt], all[receiptArt], x, y));
 	const lines = new Map<number, ReturnType<typeof fiber>>();
+	const aprons = coords.map((): (() => void)[] => []);
+	const platforms = new Map<number, ReturnType<typeof platformFloor>>();
+	for (const platform of platformsFor(shift.card))
+		platforms.set(platform.pad, platformFloor(c, all, coords[platform.pad], platform, play.pins));
 	for (const i of order) {
 		const { x, y } = coords[i];
 		pad(x, y - 16, receipt.fitted?.[i]?.offline);
 		if (stations[i].kind === 'queue')
 			a.drawImage(all.foundation, 160, 0, 160, 160, x - 80, y - 126, 160, 160);
 	}
-	const runs = loom(b.w, b.h, coords, play.wires);
+	const runs = loom(b.w, b.h, coords, play.wires, platforms);
 	for (const [k, [i, j]] of play.wires.entries()) {
 		const cable = fiber(
 			a,
@@ -244,19 +259,22 @@ export function printFloor(
 			runs[k],
 		);
 		cable.install();
+		if (platforms.has(i)) aprons[i].push(() => cable.frontPlug(c, false));
+		if (platforms.has(j)) aprons[j].push(() => cable.frontPlug(c, true));
 		lines.set(i * 10 + j, cable);
 	}
 	const dockBays = coords.map(({ x, y }) => [dockSlot(x, y, 0), dockSlot(x, y, 1)]);
 	const moduleBank = shift.card.sockets.some((s) => s.module);
 	const plugs = play.pinsByPad.map((sockets, i) => {
-		if (receipt.fitted?.[i]?.offline) return [];
+		if (platforms.has(i) || receipt.fitted?.[i]?.offline) return [];
 		const modules: { piece: number; socket?: number; vacant?: boolean }[] = [];
 		for (const socket of sockets) {
 			const { toggles: keys, module, jack } = shift.card.sockets[socket];
 			const pin = play.pins[socket];
 			// A fiber already has a physical jack. It doesn't rent a module bay.
 			if (moduleBank && jack !== undefined) continue;
-			if (module) modules.push({ piece: module.sprites[pin], socket, vacant: module.input === 'cpu' && !pin });
+			if (module)
+				modules.push({ piece: module.sprites[pin], socket, vacant: module.input === 'cpu' && !pin });
 			else if (keys) {
 				for (let key = 0; key < keys.length; key++)
 					if (pin & (1 << key)) modules.push({ piece: (key + 1) % parts.length });
@@ -327,7 +345,7 @@ export function printFloor(
 			height,
 		);
 	}
-	return (now: number, reduced: boolean) => {
+	return (now: number, reduced: boolean, leadPreview = -1) => {
 		c.drawImage(ground, 0, 0);
 		const screen = play.pace.screenAt(now);
 		const t = reduced ? 0 : screen / 8;
@@ -364,6 +382,12 @@ export function printFloor(
 			const active = !!m,
 				failed = !!s.reject || !!s.loss;
 			const ratio = s.work && m ? Math.min(0.999, Math.max(0, (now - m.at) / (s.work.until - m.at))) : 0;
+			const platform = platforms.get(i);
+			if (platform && play.modules) {
+				platform(play.modules, reduced, leadPreview);
+				for (const draw of aprons[i]) draw();
+				continue;
+			}
 			const inUse = receipt.fitted?.[i];
 			const phase = active ? (reduced ? 2 : Math.floor(ratio * 6)) : 0;
 			if (!inUse?.offline) {

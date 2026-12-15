@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { piece } from '../../../game/resources/order';
 import { extras, kitShifts, urlFor } from '../catalog';
-import { lateSearch, platform } from '../kit-platform';
-import { runModules, type ModuleCard } from '../modules';
+import { lateSearch, matchAndAssemble, platform } from '../kit-platform';
+import { modulePins, runModules, type ModuleCard } from '../modules';
 import { passes, Playback } from '../playback';
 
 const main = kitShifts.find((s) => s.key === 'kits/night/1')!;
@@ -17,7 +17,16 @@ describe('CPU modules', () => {
 	it('keeps the two fixed counters and the optional programmable platform independent', () => {
 		expect(urlFor(lab)).toBe('?chapter=night&goal=1&extra=1&mode=kits');
 		expect(main.card.sockets).toHaveLength(5);
-		expect(lab.card.sockets).toHaveLength(6);
+		expect(lab.card.sockets).toHaveLength(10);
+		expect(lab.card.sockets.slice(6).map((s) => s.patch)).toEqual([
+			{ from: 2, to: 3 },
+			{ from: 3, to: 2 },
+			{ from: 4, to: 5 },
+			{ from: 5, to: 4 },
+		]);
+		expect(modulePins(platform.sockets, vertical)).toEqual(platform.start);
+		expect(lab.measure(platform.start)).toEqual(lab.measure(vertical));
+		expect(() => lab.measure([...vertical, 1])).toThrow(RangeError);
 		expect(sample(vertical).passed).toBe(false);
 		expect(sample(horizontal).passed).toBe(true);
 		for (const seed of [4919, 7143]) {
@@ -268,4 +277,159 @@ it('changing just the final request changes which operation needs redundancy', (
 		expect(original.checks.every(passes)).toBe(pins === spread);
 	}
 	expect(runModules(shifted, horizontal, 7143).checks.map((c) => c.value)).toEqual([6, 1, 3]);
+});
+
+describe('local module wiring', () => {
+	const third = extras.get(kitShifts.find((s) => s.key === 'kits/night/3')!)!;
+	const patched = [0, 2, 1, 2, 2, 0, 1, 0, 0, 0];
+	const split = [0, 1, 1, 2, 2, 0, 1, 0, 0, 0];
+	const check = (pins: readonly number[]) => third.measure(pins).checks.map((c) => c.value);
+
+	it('returns matching IDs until their output is connected and then contends with direct orders', () => {
+		expect(third.card).toBe(matchAndAssemble);
+		expect(third.card.sockets).toBe(platform.sockets);
+		expect(check(third.card.start)).toEqual([3, 1, 3]);
+		const starter = third.measure(third.card.start);
+		const ids = [piece(3, 1), piece(3, 3)];
+		const wrong = starter.marks.find((m) => m.key === 0 && m.slip)!;
+		expect(wrong.order?.actual).toEqual(ids);
+		expect(wrong.text).toContain('Filter · 2 blueprints');
+		expect(check(patched)).toEqual([4, 2, 3]);
+		const overloaded = new Playback(third, patched);
+		const late = overloaded.receipt.marks[overloaded.resultBox];
+		expect(late).toMatchObject({ key: 1, at: 144, slip: { complete: true, lateByMs: 32 } });
+		expect(late.text).toContain('144 ms · 32 ms late');
+		const first = overloaded.receipt.marks.filter((m) => m.key === 0 && m.request);
+		expect(first.map((m) => [m.stage, m.at, m.from, m.cpu])).toEqual([
+			['Incoming', 4, 0, undefined],
+			['Processing', 8, 1, 0],
+			['Queued', 40, undefined, 1],
+			['Processing', 72, undefined, 1],
+			['Result', 108, 2, undefined],
+			[undefined, 112, 1, undefined],
+		]);
+		expect(first.every((m) => m.request === first[0].request)).toBe(true);
+		expect(first[2].order?.actual).toEqual(ids);
+		expect(first[3].order).toBe(first[2].order);
+		expect(first[5].input?.order.actual).toEqual(ids);
+		expect(first[5].order?.actual).toEqual([piece(0, 'X'), piece(2, 'N'), piece(0, 'X'), piece(4, 'T')]);
+	});
+
+	it('accepts either physical direction and attributes simultaneous replies to the final worker', () => {
+		for (const pins of [split, [0, 1, 2, 1, 0, 2, 0, 1, 0, 0]]) {
+			const p = new Playback(third, pins);
+			expect(check(pins)).toEqual([5, 2, 3]);
+			const jobs = p.receipt.marks.filter((m) => m.slip);
+			expect(jobs.map((m) => m.at)).toEqual([48, 80, 80, 112, 112, 368, 700]);
+			expect(jobs.every((m) => m.slip?.complete && !m.slip.late)).toBe(true);
+			for (const m of jobs) {
+				const final = p.receipt.marks.findLast((w) => w.request === m.request && w.stage === 'Processing')!;
+				expect(p.moduleTrace!.worker(m)).toBe(2 + (final.pad - 2) * 2 + final.cpu!);
+			}
+			expect(
+				p.receipt.marks
+					.filter((m) => m.request?.at === 620 && m.stage === 'Processing')
+					.map((m) => [m.at, m.until, m.pad]),
+			).toEqual([
+				[628, 660, 2],
+				[660, 692, 2],
+			]);
+		}
+		expect(check([0, 2, 1, 2, 2, 2, 1, 0, 0, 0])).toEqual([4, 2, 4]);
+		expect(check([0, 1, 1, 2, 2, 2, 1, 0, 0, 0])).toEqual([5, 2, 4]);
+	});
+
+	it('rejects breaks, invalid inputs and cycles without a phantom worker or unbounded replay', () => {
+		for (const [changes, reason, at] of [
+			[[6, 2], 'Output disconnected', 48],
+			[[3, 0], 'CPU 2 needs an Assembler', 48],
+			[[3, 1], 'CPU 2 needs an Assembler', 48],
+			[[7, 1], 'Loop to CPU 1', 80],
+			[[7, 2], 'Output disconnected', 80],
+		] as const) {
+			const pins = split.slice();
+			pins[changes[0]] = changes[1];
+			const receipt = third.measure(pins);
+			expect(receipt.marks.filter((m) => m.slip)).toHaveLength(7);
+			const jobs = receipt.marks.filter((m) => m.key === 0 && m.request);
+			const blocked = jobs.at(-1)!;
+			expect(blocked).toMatchObject({ stage: 'Blocked', at, slip: { complete: false } });
+			expect(blocked.text).toContain(reason);
+			expect(jobs.filter((m) => m.cpu !== undefined)).toHaveLength(at === 48 ? 1 : 2);
+			expect(jobs.find((m) => m.op === 'drop')).toMatchObject({ pad: 2, from: undefined });
+		}
+		const wrongWay = third.measure([0, 1, 1, 2, 2, 1, 1, 0, 1, 0]);
+		expect(wrongWay.marks.find((m) => m.key === 2 && m.slip)?.text).toContain('No module takes assembled parts');
+	});
+
+	it('honours failure at either stage and the local FIFO handoff time', () => {
+		const visits = [matchAndAssemble.visits[0], { ...matchAndAssemble.visits[2], at: 10 }];
+		const test = (start: number) =>
+			runModules(
+				{
+					...matchAndAssemble,
+					visits,
+					outages: [{ pad: 2, start, end: 90 }],
+				},
+				[0, 0, 1, 2, 0, 0, 1, 0, 0, 0],
+				4919,
+			);
+		for (const time of [40, 45, 60, 82]) {
+			const result = test(time);
+			const search = result.marks.find((m) => m.key === 0 && m.slip);
+			expect(search).toMatchObject({ stage: 'Blocked', at: time + 8 });
+			expect(result.marks.every((m) => m.cpu === undefined || m.until! <= time)).toBe(true);
+		}
+		const recovered = test(83);
+		expect(recovered.marks.filter((m) => m.slip).map((m) => [m.key, m.at])).toEqual([
+			[1, 58],
+			[0, 90],
+		]);
+		expect(recovered.marks.find((m) => m.stage === 'Queued')).toMatchObject({ key: 0, at: 40, until: 50 });
+	});
+
+	it('joins actual directory matches to contact details without consulting the expected answers', () => {
+		const group = piece(5, 'Design');
+		const phone = piece(4, '42');
+		const office = piece(1, '42');
+		const person = piece(3, 'Lee');
+		const desk: ModuleCard = {
+			...matchAndAssemble,
+			id: 'directory',
+			sockets: matchAndAssemble.sockets.map((s) => ({ ...s, title: '?', options: s.options.map(() => '?') })),
+			masters: [group, phone, office],
+			rows: [
+				{ id: person, refs: [group, phone] },
+				{ id: piece(3, 'Lee', 2), refs: [office] },
+				{ id: piece(3, 'Jo'), refs: [office] },
+			],
+			visits: [{ at: 0, subject: 'Blueprint', stamp: group, expect: [group, phone] }],
+			goals: [['normal', 'Contacts', 1]],
+		};
+		const actual = runModules(desk, split, 4919);
+		expect(actual.checks.every(passes)).toBe(true);
+		expect(actual.marks.find((m) => m.slip)?.input?.order.actual).toEqual([person]);
+		expect(runModules(desk, split, 4919)).toEqual(actual);
+		const renamed = {
+			...desk,
+			id: 'another-floor',
+			title: 'Another floor',
+			pads: desk.pads.map((p) => ({ ...p, name: '?' })),
+			sockets: matchAndAssemble.sockets,
+		};
+		expect(runModules(renamed, split, 4919)).toEqual(actual);
+		const tightened = runModules({ ...desk, goals: [['normal', 'Contacts', 2]] }, split, 4919);
+		expect(tightened.checks.every(passes)).toBe(false);
+		expect(tightened.marks).toEqual(actual.marks);
+		const forged = runModules(
+			{ ...desk, visits: desk.visits.map((v) => ({ ...v, expect: [office] })) },
+			split,
+			4919,
+		);
+		expect(forged.checks.every(passes)).toBe(false);
+		expect(forged.marks.find((m) => m.slip)?.order?.actual).toEqual([group, phone]);
+		const missing = runModules({ ...desk, masters: [group, office] }, split, 4919);
+		expect(missing.checks.every(passes)).toBe(false);
+		expect(missing.marks.find((m) => m.slip)?.order?.actual).toEqual([group]);
+	});
 });

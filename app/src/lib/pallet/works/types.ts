@@ -15,6 +15,8 @@ export interface Socket {
 	faces?: readonly number[];
 	/** Increasing equipment settings can be changed on the foundation. */
 	dial?: boolean;
+	/** A local lead, indexed by source and destination bay. The default path returns the result. */
+	patch?: { from: number; to: number };
 	module?: {
 		input: 'loaded' | 'empty' | 'return' | 'cpu' | 'blueprint' | 'package';
 		parts: readonly string[];

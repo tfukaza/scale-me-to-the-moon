@@ -20,23 +20,30 @@ function box({ x, y }: Point, r: number): Footprint {
 
 /** Each link owns two distinct jacks. The campaign router operates in deck
  * coordinates, so project its candidates to keep them inside a portrait crop. */
-export function loom(width: number, height: number, coords: readonly Point[], pairs: readonly [number, number][]) {
-	const centres = coords.map(({ x, y }) => unproject({ x, y: y - 16 }));
+export function loom(
+	width: number,
+	height: number,
+	coords: readonly Point[],
+	pairs: readonly [number, number][],
+	platforms?: { has(i: number): boolean },
+) {
+	const radius = (i: number) => (platforms?.has(i) ? machineRadius * (16 / 9) : machineRadius);
+	const centres = coords.map(({ x, y }, i) => unproject({ x, y: y - (platforms?.has(i) ? 11 : 16) }));
 	const jack = (i: number, j: number) => {
 		const a = centres[i],
 			b = centres[j];
-		const facing = pickRim(a, machineRadius, b);
+		const facing = pickRim(a, radius(i), b);
 		const peers = pairs
 			.flatMap(([u, v]) => (i === u ? [v] : i === v ? [u] : []))
-			.filter((k) => pickRim(a, machineRadius, centres[k]).side === facing.side);
+			.filter((k) => pickRim(a, radius(i), centres[k]).side === facing.side);
 		const axis = facing.side === 'right' || facing.side === 'left' ? 'y' : 'x';
 		peers.sort((u, v) => centres[u][axis] - centres[v][axis]);
 		const offset = Math.round(24 * (peers.indexOf(j) - (peers.length - 1) / 2));
 		const port = { side: facing.side, offset };
 		return {
 			side: port.side,
-			base: rimPoint(a, machineRadius, port),
-			lead: rimPoint(a, machineRadius + 18, port),
+			base: rimPoint(a, radius(i), port),
+			lead: rimPoint(a, radius(i) + 18, port),
 		};
 	};
 	const inside = ({ x, y }: Point) => x >= 16 && x <= width - 16 && y >= 24 && y <= height - 20;
@@ -48,7 +55,7 @@ export function loom(width: number, height: number, coords: readonly Point[], pa
 		const obstacles: Footprint[] = [];
 		for (const [k, center] of centres.entries()) {
 			if (k === i || k === j) continue;
-			obstacles.push(box(center, machineRadius));
+			obstacles.push(box(center, radius(k)));
 			// Also keep out from behind the head and its hood.
 			obstacles.push(box(unproject({ x: coords[k].x, y: coords[k].y - 81 }), 37));
 		}

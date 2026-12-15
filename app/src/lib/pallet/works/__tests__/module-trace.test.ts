@@ -67,8 +67,8 @@ describe('CPU sockets', () => {
 		const play = new Playback(lab, vertical);
 		const rush = at(play, 8);
 		expect(working(rush)).toEqual([2, 3, 4]);
-		expect(rush.sockets.slice(2).map((s) => s.queued)).toEqual([1, 1, 1, 0]);
-		expect(rush.sockets.slice(2).map((s) => s.parcels)).toEqual([[1], [2], [1], []]);
+		expect(rush.sockets.slice(2, 6).map((s) => s.queued)).toEqual([1, 1, 1, 0]);
+		expect(rush.sockets.slice(2, 6).map((s) => s.parcels)).toEqual([[1], [2], [1], []]);
 		expect(play.stations[2].intake.waiting.map((s) => Number(s.key) - 1)).toEqual(
 			rush.sockets.slice(2, 4).flatMap((s) => s.parcels),
 		);
@@ -130,5 +130,57 @@ describe('CPU sockets', () => {
 		expect(reply?.stage).toBe('Blocked');
 		expect(refused.moduleTrace!.rejectedAt(reply!)).toBe(3);
 		expect(refused.moduleTrace!.worker(reply)).toBeUndefined();
+	});
+});
+
+describe('local handoffs', () => {
+	const third = extras.get(kitShifts.find((s) => s.key === 'kits/night/3')!)!;
+	const linked = [0, 2, 1, 2, 2, 0, 1, 0, 0, 0];
+
+	it('shows one handoff on entry to the queue and attributes both stages to the correct machines', () => {
+		const p = new Playback(third, linked);
+		const job = p.receipt.marks.filter((m) => m.key === 0 && m.request);
+		expect(job.map((m) => p.moduleTrace!.worker(m))).toEqual([undefined, 2, 3, 3, 3, 3]);
+		expect(at(p, 39).sockets[2].signal).toBe(0);
+		const handoff = at(p, 40);
+		expect(handoff.sockets[2].signal).toBe(1);
+		expect(handoff.sockets[3].queued).toBe(1);
+		expect(handoff.hosts[2].returning).toBe(true); // a direct package finishes concurrently
+		expect(at(p, 72).sockets[3].queued).toBe(1);
+		expect(at(p, 40)).toEqual(handoff);
+		const dedicated = new Playback(third, [0, 1, ...linked.slice(2)]);
+		const parallel = at(dedicated, 40);
+		expect(parallel.hosts[2].returning).toBe(false);
+		expect(parallel.sockets[2].signal).toBe(1);
+		expect(parallel.sockets[3].queued).toBe(0);
+		expect(working(parallel)).toEqual([2, 3, 4]);
+		expect(at(dedicated, 660).sockets[2].signal).toBe(1);
+		expect(at(dedicated, 692).sockets[3].signal).toBe(1);
+	});
+
+	it('keeps the same stamp on the preview even when a direct package wins the race', () => {
+		for (const pins of [third.card.start, linked, [0, 1, ...linked.slice(2)]]) {
+			const p = new Playback(third, pins);
+			expect(p.preview?.key).toBe(0);
+			for (const ms of [0, 8, 20, 41]) {
+				p.seek(ms);
+				expect(p.pendingOrder?.request).toBe(p.preview?.request);
+				expect(p.pendingOrder?.request?.address).toContain('X');
+			}
+			p.seek(48);
+			expect(p.delivered?.at).toBe(48);
+			p.seek(320);
+			expect(p.pendingOrder?.request?.at).toBe(320);
+		}
+	});
+
+	it('marks the jack that broke the chain without inventing service on the next CPU', () => {
+		const p = new Playback(third, [0, 1, 1, 2, 2, 0, 2, 0, 0, 0]);
+		const failure = at(p, 40);
+		expect(failure.hosts[2].refused).toBe(true);
+		expect(failure.sockets[2].blocked).toBe(true);
+		expect(failure.sockets[3].phase).toBe(0);
+		expect(failure.sockets[2].signal).toBe(0);
+		expect(at(p, 8).sockets[2].blocked).toBe(false);
 	});
 });

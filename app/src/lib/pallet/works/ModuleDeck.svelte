@@ -1,613 +1,672 @@
 <script lang="ts">
-	import type { Check, OrderCard, Socket } from './types';
+	import PixelIcon from '$lib/factory/PixelIcon.svelte';
+	import type { Check, OrderCard } from './types';
 	import type { ModuleFrame } from './module-trace';
+	import type { geometry } from './floor';
+	import { platformMount as mount, toolAt, type Bay, type Platform } from './platform';
 	import { passes } from './playback';
-	import bank from './switchbank.json';
 	import { ghosts } from './parts.json';
 
 	let {
 		card,
+		hosts,
+		floor,
 		pins,
 		place,
+		rebuild,
 		activity,
-		reduced,
 		worker,
 		cpuLease,
+		disabled,
+		leadPreview = $bindable(-1),
 	}: {
 		card: OrderCard;
+		hosts: Platform[];
+		floor: ReturnType<typeof geometry>;
 		pins: readonly number[];
 		place: (index: number, value: number) => void;
+		rebuild: (pins: readonly number[]) => void;
 		activity?: ModuleFrame;
-		reduced: boolean;
 		worker?: number;
 		cpuLease?: Check;
+		disabled: boolean;
+		leadPreview: number;
 	} = $props();
 
-	type Module = NonNullable<Socket['module']>;
-	interface Mount extends Module {
-		index: number;
-		pad: number;
-	}
+	type Tool = ReturnType<typeof toolAt>;
 	interface Part {
-		id: string;
+		id: Tool;
 		name: string;
-		face: number;
 	}
-
-	const sockets: Mount[] = $derived(
-		card.sockets.flatMap(({ module, pad }, index) => (module ? [{ ...module, index, pad }] : [])),
+	const routes = $derived(
+		card.sockets.flatMap((s, index) =>
+			s.module?.input === 'blueprint' || s.module?.input === 'package' ? [{ ...s, index }] : [],
+		),
 	);
-	const paths = $derived(sockets.filter((s) => s.input === 'loaded' || s.input === 'empty'));
-	const gate = $derived(sockets.find((s) => s.input === 'return'));
-	const routes = $derived(sockets.filter((s) => s.input === 'blueprint' || s.input === 'package'));
-	const cpus = $derived(sockets.filter((s) => s.input === 'cpu'));
-	const hosts = $derived([...new Set(cpus.map((s) => s.pad))]);
-	const gateState = $derived(gate && activity?.sockets[gate.index]);
-
-	// Echo is interchangeable between both pallet lanes. The four CPU bays
-	// similarly take the same parts, independent of their translated labels.
-	function key(m: Mount, value: number) {
-		if (!value && (m.input === 'loaded' || m.input === 'empty')) return 'echo';
-		return m.input + '/' + value;
-	}
-	function part(m: Mount, value: number): Part {
-		return {
-			id: key(m, value),
-			name: m.parts[value],
-			face: m.sprites[value],
-		};
-	}
 	const rack = $derived.by(() => {
-		const parts = new Map<string, Part>();
-		for (const mount of sockets) {
-			if (routes.includes(mount)) continue;
-			mount.parts.forEach((_, index) => {
-				const piece = part(mount, index);
-				parts.set(piece.id, piece);
-			});
-		}
+		const parts = new Map<Tool, Part>();
+		for (const host of hosts)
+			for (const bay of host.bays)
+				bay.module.parts.forEach((name, value) => {
+					const id = toolAt(bay, value);
+					parts.set(id, { id, name });
+				});
 		return [...parts.values()];
 	});
-	function position(m: Mount, p: Part) {
-		return m.parts.findIndex((_, value) => key(m, value) === p.id);
-	}
+	const unit = $derived(floor.unit);
+	const px = (n: number) => n * unit + 'px';
+	// Keep adjoining targets distinct even on fractional-density handsets.
+	const body = $derived(Math.min(mount.body * unit, mount.output * unit - 38));
+	// Let the touch area extend outboard on a one-device-pixel floor.
+	const jackX = $derived(Math.max(34, mount.spacing * unit));
+	const reply = $derived(mount.reply * unit);
+	const [gx, gy, gw, gh] = ghosts[0];
+	const images: Record<Tool, number> = { filter: 0, assemble: 1, store: 2, clone: 3, echo: 4, empty: -1 };
 	let deck = $state<HTMLElement>();
 	let picked = $state.raw<Part>();
-	let hint = $state.raw<Part>();
-	let hovering = $state(-1);
-	let target = $state.raw<Mount>();
+	let target = $state.raw<Bay>();
+	let source = $state.raw<Bay>();
+	let wiring = $state(false);
 	let notice = $state('');
+	let hint = $state('');
 	const token = 'application/x-moon-module';
+	const title = (b: Bay) => card.pads[b.pad].name + ' · ' + card.sockets[b.index].title;
+	const name = (b: Bay) => b.module.parts[pins[b.index]];
+	const destination = (b: Bay) => card.sockets[b.patch].options[pins[b.patch]];
+	const lead = (b: Bay) => title(b) + ' → ' + destination(b);
+	const position = (b: Bay, p: Part) => b.module.parts.findIndex((_, value) => toolAt(b, value) === p.id);
 	function reset() {
-		picked = target = undefined;
-		hint = undefined;
-		hovering = -1;
-		notice = '';
+		picked = target = source = undefined;
+		wiring = false;
+		leadPreview = -1;
+		notice = hint = '';
 	}
 	$effect(() => {
 		void card;
+		void pins;
+		void disabled;
 		reset();
 	});
-	function install(m: Mount, p: Part) {
-		const value = position(m, p);
+	function install(b: Bay, p: Part) {
+		const value = position(b, p);
 		if (value < 0) {
-			notice = 'Choose a lit socket';
+			notice = 'Choose a lit bay';
 			return;
 		}
 		reset();
-		place(m.index, value);
+		place(b.index, value);
 	}
 	function select(p: Part) {
-		if (target) {
-			if (position(target, p) >= 0) return install(target, p);
-			notice = 'Choose a lit part';
-			return;
-		}
+		if (target) return install(target, p);
 		const repeat = picked?.id === p.id;
 		reset();
 		if (!repeat) picked = p;
 	}
-	function choose(m: Mount) {
-		if (picked) return install(m, picked);
-		const repeat = target?.index === m.index;
+	function start(b: Bay) {
+		const repeat = source?.index === b.index;
 		reset();
-		if (!repeat) target = m;
-	}
-	function lift(e: DragEvent, p: Part) {
-		reset();
-		picked = p;
-		if (e.dataTransfer) {
-			e.dataTransfer.setData(token, p.id);
-			e.dataTransfer.effectAllowed = 'copy';
+		if (!repeat) {
+			source = b;
+			wiring = true;
+			leadPreview = b.index;
 		}
 	}
-	function route(m: Mount, host: number) {
-		// Both is round-robin. Unplugging one side leaves the other live.
-		const current = pins[m.index];
-		reset();
-		if (current === host) {
-			notice = 'Connect ' + m.parts[1 - host] + ' first';
+	function patch(host: number, bay?: Bay) {
+		if (!source) return;
+		const index = source.patch;
+		const next = bay ? 1 : 0;
+		if (host !== source.pad || (bay && card.sockets[index].patch?.to !== bay.index)) {
+			notice = 'Choose a lit socket';
 			return;
 		}
-		place(m.index, current === 2 ? 1 - host : 2);
+		reset();
+		// Tapping the far end of the fitted lead unplugs it.
+		place(index, pins[index] === next ? 2 : next);
 	}
-	function crop(frame: number[]) {
-		const [x, y, w, h] = frame;
-		return (
-			'width:calc(' +
-			w +
-			' * var(--art-unit)); height:calc(' +
-			h +
-			' * var(--art-unit)); background-position:calc(-' +
-			x +
-			' * var(--art-unit)) calc(-' +
-			y +
-			' * var(--art-unit))'
-		);
+	function swap(a: Bay, b: Bay) {
+		const next = [...pins];
+		next[a.index] = pins[b.index];
+		next[b.index] = pins[a.index];
+		reset();
+		// Wiring belongs to the platform. Moving a module leaves the lead in place.
+		if (next[b.index] !== pins[b.index]) rebuild(next);
+	}
+	function choose(b: Bay) {
+		if (picked) return install(b, picked);
+		if (wiring) {
+			if (!source || b.index === source.index) return start(b);
+			return patch(b.pad, b);
+		}
+		if (target && target.module.input === 'cpu' && b.module.input === 'cpu') return swap(target, b);
+		const repeat = target?.index === b.index;
+		reset();
+		if (!repeat) target = b;
+	}
+	function lift(e: DragEvent, p: Part | Bay, wire = false) {
+		reset();
+		if ('id' in p) picked = p;
+		else if (wire) start(p);
+		else target = p;
+		if (e.dataTransfer) {
+			e.dataTransfer.setData(token, 'fit');
+			e.dataTransfer.effectAllowed = 'copyMove';
+			if (!('id' in p)) {
+				const icon = deck?.querySelector<HTMLElement>(
+					wire ? '.wire' : '[data-module-part="' + name(p) + '"] i',
+				);
+				if (icon) e.dataTransfer.setDragImage(icon, icon.offsetWidth / 2, icon.offsetHeight / 2);
+			}
+		}
+	}
+	function drop(e: DragEvent, b?: Bay, pad?: number) {
+		e.preventDefault();
+		if (e.dataTransfer?.getData(token) !== 'fit') return;
+		if (b) choose(b);
+		else if (pad !== undefined) patch(pad);
+	}
+	function route(index: number, host: number) {
+		const current = pins[index];
+		reset();
+		if (current === host) {
+			notice = 'Connect ' + card.sockets[index].options[1 - host] + ' first';
+			return;
+		}
+		place(index, current === 2 ? 1 - host : 2);
+	}
+	function describe() {
+		if (notice) return notice;
+		if (picked) return picked.id === 'empty' ? 'Clear a bay' : 'Fit ' + picked.name;
+		if (source) return card.sockets[source.index].title + ' → module or reply';
+		if (wiring) return 'Choose a source';
+		if (target) return name(target) + (target.patch >= 0 ? ' · Move or replace' : ' · Replace');
+		return hint;
 	}
 </script>
 
 <svelte:window
 	onkeydown={(e) => {
 		if (e.key === 'Escape') reset();
-		if (e.repeat || e.altKey || e.ctrlKey || e.metaKey || !deck?.contains(document.activeElement)) return;
-		const piece = rack[Number(e.key) - 1];
-		if (piece) {
+		if (disabled || e.repeat || e.altKey || e.ctrlKey || e.metaKey || !deck?.contains(document.activeElement))
+			return;
+		const part = rack[Number(e.key) - 1];
+		if (part) {
 			e.preventDefault();
-			select(piece);
+			select(part);
 		}
 	}}
 />
 
-{#snippet chip(p: Part, stock = false, phase = 0)}
-	{#if p.id === 'cpu/0'}
-		<span class="vacant" aria-hidden="true">{stock ? '−' : '+'}</span>
-	{:else}
-		<i class="chip" style={crop(bank[p.face][phase])} aria-hidden="true"></i>
-	{/if}
-	{#if stock || p.id !== 'cpu/0'}
-		<kbd aria-hidden="true">{rack.findIndex((item) => item.id === p.id) + 1}</kbd>
-	{/if}
-{/snippet}
-
-{#snippet bay(m: Mount)}
-	{@const mounted = part(m, pins[m.index])}
-	{@const fits = picked && position(m, picked) >= 0}
-	{@const preview = fits && hovering === m.index ? picked : undefined}
-	{@const label = card.pads[m.pad].name + ' · ' + card.sockets[m.index].title + ' · ' + mounted.name}
-	{@const state = activity?.sockets[m.index]}
-	{@const phase = state?.phase ?? 0}
-	{@const queued = state?.queued ?? 0}
-	{@const note = activity?.hosts[m.pad].offline ? 'Offline' : state?.blocked ? 'Reply blocked' : phase ? 'Working' : worker === m.index ? 'Selected receipt' : ''}
-	{@const status = note + (queued ? ' · ' + queued + ' queued' : '')}
-	<button
-		class="bay"
-		data-working={phase || undefined}
-		data-queued={queued || undefined}
-		data-selected={worker === m.index || undefined}
-		class:refused={state?.blocked}
-		class:available={fits}
-		class:hint={!picked && !target && hint && position(m, hint) >= 0}
-		class:dim={picked && !fits}
-		class:empty={mounted.id === 'cpu/0'}
-		data-module-pad={m.pad}
-		data-module-slot={m.index}
-		aria-pressed={target?.index === m.index}
-		aria-label={label + (status ? ' · ' + status : '')}
-		title={label + (status ? ' · ' + status : '') + ' · ' + card.sockets[m.index].help}
-		onclick={() => choose(m)}
-		onpointerenter={() => (hovering = m.index)}
-		onpointerleave={() => (hovering = -1)}
-		ondragleave={() => (hovering = -1)}
-		ondragover={(e) => {
-			if (fits) {
-				e.preventDefault();
-				hovering = m.index;
-			}
-		}}
-		ondrop={(e) => {
-			e.preventDefault();
-			if (picked && e.dataTransfer?.getData(token) === picked.id) install(m, picked);
-		}}
-	>
-		{@render chip(preview ?? mounted, false, preview || !phase ? 0 : reduced ? 2 : phase)}
-		{#if queued && state}
-			<span class="pile" aria-hidden="true">
-				{#each state.parcels as key}
-					<i style:background-position-x={'calc(-' + (key * 44 + 12) + ' * var(--art-unit))'}></i>
+<section class="deck" bind:this={deck} aria-label="Node.js modules">
+	{#each hosts as host, h}
+		{@const { pad, gate } = host}
+		{@const p = floor.positions[pad]}
+		{@const state = activity?.hosts[pad]}
+		{@const returning = gate >= 0 ? activity?.sockets[gate]?.phase : state?.returning}
+		{#if p}
+			<div
+				class="host"
+				class:refused={state?.refused}
+				data-offline={state?.offline || undefined}
+				inert={disabled}
+				style:left={px(p.x)}
+				style:top={px(p.y)}
+			>
+				{#each host.bays as b, side}
+					{@const i = b.index}
+					{@const current = activity?.sockets[i]}
+					{@const pos = px(side ? mount.spacing : -mount.spacing)}
+					{@const fits = picked
+						? position(b, picked) >= 0
+						: wiring
+							? !source || card.sockets[source.patch].patch?.to === i
+							: target?.patch !== undefined && target.patch >= 0 && target !== b}
+					{@const status = state?.offline
+						? 'Offline'
+						: current?.blocked
+							? 'Blocked'
+							: current?.phase
+								? 'Working'
+								: worker === i
+									? 'Selected receipt'
+									: ''}
+					{@const label =
+						title(b) +
+						' · ' +
+						name(b) +
+						(status ? ' · ' + status : '') +
+						(current?.queued ? ' · ' + current.queued + ' queued' : '')}
+					<button
+						class="bay"
+						style:left={pos}
+						style:top={body + 'px'}
+						class:available={fits}
+						class:vacant={toolAt(b, pins[i]) === 'empty'}
+						data-module-pad={pad}
+						data-module-slot={i}
+						data-working={current?.phase || undefined}
+						data-queued={current?.queued || undefined}
+						data-selected={worker === i || undefined}
+						aria-label={label}
+						aria-pressed={target === b}
+						title={label + ' · ' + card.sockets[i].help}
+						draggable={b.patch >= 0 && !!pins[i]}
+						ondragstart={(e) => lift(e, b, wiring)}
+						ondragend={reset}
+						ondragover={(e) => {
+							if (fits) e.preventDefault();
+						}}
+						ondrop={(e) => drop(e, b)}
+						onmouseenter={() => (hint = name(b) + (b.patch >= 0 ? ' → ' + destination(b) : ''))}
+						onmouseleave={() => (hint = '')}
+						onclick={() => choose(b)}
+					>
+						{#if toolAt(b, pins[i]) === 'empty'}<strong aria-hidden="true">+</strong>{/if}
+						{#if source && fits}<span>{pins[source.patch] === 1 ? 'Unplug' : name(b)}</span>{/if}
+					</button>
 				{/each}
-				{#if queued > 3}+{/if}
-			</span>
-		{/if}
-		{#if fits && mounted.id !== 'cpu/0'}<b aria-hidden="true">{picked?.id === 'cpu/0' ? '−' : '+'}</b>{/if}
-	</button>
-{/snippet}
-
-{#if sockets.length}
-	<section aria-label="Node.js modules" class="deck" bind:this={deck}>
-		<div class="workbench">
-			{#if gate}
-				<div class="circuit">
-					{#each paths as m}
-						<div class="path" class:lit={!!activity?.sockets[m.index].phase}>
-							<i aria-hidden="true" class="tray" class:loaded={m.input === 'loaded'} title={card.sockets[m.index].title}></i>
-							<span class="lead" aria-hidden="true"></span>
-							{@render bay(m)}
-						</div>
-					{/each}
-					<div class="join" aria-hidden="true"></div>
-					<div class="exit" class:lit={!!gateState?.phase} class:refused={gateState?.blocked}>
-						<span class="lead" aria-hidden="true"></span>
-						<div class="outlet">
-							<span>{card.sockets[gate.index].title}</span>
-							{@render bay(gate)}
-						</div>
-						<span class="lead" class:closed={!pins[gate.index]} aria-hidden="true"></span>
-						<i class="ticket" class:stopped={!pins[gate.index]} aria-hidden="true"></i>
-					</div>
-				</div>
-			{:else if hosts.length}
-				<div class="router">
-					{#each hosts as pad, host}
-						{@const jobs = cpus.filter((s) => s.pad === pad)}
-						{@const linked = routes.some((m) => pins[m.index] === host || pins[m.index] === 2)}
-						{@const station = activity?.hosts[pad]}
-						<div class="host" data-offline={station?.offline || undefined}
-							class:refused={station?.refused} class:returning={station?.returning}>
-							<div class="links">
-								{#each routes as m}
-									{@const state = pins[m.index]}
-									{@const live = state === host || state === 2}
-									{@const signal = activity?.sockets[m.index]}
-									<button
-										class="route"
-										class:live
-										class:sending={signal?.destinations.includes(pad)}
-										class:refused={live && signal?.blocked}
-										data-module-pad={m.pad}
-										data-route={m.input}
-										data-host={m.parts[host]}
-										aria-label={card.sockets[m.index].title + ' to ' + card.pads[pad].name}
-										aria-pressed={live}
-										aria-disabled={state === host}
-										title={card.sockets[m.index].help}
-										onclick={() => route(m, host)}
-									>
-										{#if host === 0}<span>{card.sockets[m.index].title}</span>{/if}
-										{#if m.input === 'blueprint'}
-											<i class="print" style={crop(ghosts[0])} aria-hidden="true"></i>
-										{:else}
-											<i class="box" aria-hidden="true"></i>
-										{/if}
-										<b aria-hidden="true">{live && signal?.blocked ? '×' : live ? '✓' : '+'}</b>
-									</button>
-								{/each}
-							</div>
-							<span class="lead" class:closed={!linked} aria-hidden="true"></span>
-							<strong title={card.pads[pad].name + (station?.offline ? ' · Offline' : station?.refused ? ' · Unsupported' : '')}>{routes[0].parts[host]}</strong>
-							<div class="processors">
-								{#each jobs as m}
-									{@render bay(m)}
-								{/each}
-							</div>
-							<span class="lead outbound" aria-hidden="true"></span>
-							<i class="ticket" class:stopped={!linked} aria-hidden="true"></i>
-						</div>
-					{/each}
-				</div>
-			{/if}
-			<div class="kit">
-				<div class="caption">
-					<strong>Node.js{#if cpuLease} · <span class:excess={!passes(cpuLease)}>CPU {cpuLease.value}/{cpuLease.target}</span>{/if}</strong>
-					<span role="status">{notice || (picked ? (picked.id === 'cpu/0' ? 'Clear a socket' : 'Fit ' + picked.name) : target ? card.sockets[target.index].title : '')}</span>
-				</div>
-				<div class="tools">
-					{#each rack as piece, i}
-						{@const fits = target && position(target, piece) >= 0}
+				{#each host.bays as b, side}
+					{#if b.patch >= 0}
 						<button
-							class="part"
+							class="jack"
+							class:loose={pins[b.patch] === 2}
+							class:available={wiring && !source}
+							class:blocked={activity?.sockets[b.index].blocked}
+							style:left={(side ? jackX : -jackX) + 'px'}
+							style:top={px(mount.output)}
+							data-output={b.index}
+							data-lead={pins[b.patch]}
+							aria-label={lead(b)}
+							aria-pressed={source === b}
+							title={lead(b) + ' · Wire to a module or reply'}
 							draggable="true"
-							data-module-part={piece.name}
-							class:available={fits}
-							class:dim={target && !fits}
-							class:gate={gate && position(gate, piece) === 0}
-							title={piece.name + ' · ' + (i + 1)}
-							aria-keyshortcuts={String(i + 1)}
-							aria-pressed={picked?.id === piece.id}
-							onmouseenter={() => (hint = piece)}
-							onmouseleave={() => (hint = undefined)}
-							onfocus={() => (hint = piece)}
-							onblur={() => (hint = undefined)}
-							onclick={() => select(piece)}
-							ondragstart={(e) => lift(e, piece)}
+							ondragstart={(e) => lift(e, b, true)}
 							ondragend={reset}
+							onmouseenter={() => (hint = lead(b))}
+							onmouseleave={() => (hint = '')}
+							ondragover={(e) => {
+								if (source && source !== b && source.pad === b.pad) e.preventDefault();
+							}}
+							ondrop={(e) => drop(e, b)}
+							onclick={() => {
+								if (source && source !== b && source.pad === b.pad) patch(b.pad, b);
+								else start(b);
+							}}
 						>
-							{@render chip(piece, true)}
-							<span>{piece.name}</span>
+							{#if pins[b.patch] === 2}<span>×</span>{/if}
 						</button>
-					{/each}
-				</div>
+					{/if}
+				{/each}
+				<button
+					class="reply"
+					style:top={reply + 'px'}
+					data-module-slot={gate >= 0 ? gate : undefined}
+					data-working={returning || undefined}
+					data-reply={pad}
+					class:available={source?.pad === pad}
+					aria-label={card.pads[pad].name +
+						' · Reply' +
+						(gate >= 0 ? ' · ' + card.sockets[gate].options[pins[gate]] : '')}
+					title={gate >= 0 ? 'Toggle reply' : 'Reply to the crew'}
+					ondragover={(e) => {
+						if (source?.pad === pad) e.preventDefault();
+					}}
+					ondrop={(e) => drop(e, undefined, pad)}
+					onclick={() => {
+						if (source) patch(pad);
+						else if (gate >= 0) {
+							reset();
+							place(gate, 1 - pins[gate]);
+						} else {
+							reset();
+							wiring = true;
+						}
+					}}
+				>
+					{#if source?.pad === pad}<span>{pins[source.patch] === 0 ? 'Unplug' : 'Reply'}</span>{/if}
+				</button>
+				{#each routes as m, j}
+					{@const signal = activity?.sockets[m.index]}
+					{@const live = pins[m.index] === h || pins[m.index] === 2}
+					{@const text = m.title + ' to ' + card.pads[pad].name}
+					<button
+						class="route"
+						class:live
+						class:sending={signal?.destinations.includes(pad)}
+						class:refused={live && signal?.blocked}
+						class:right={j > 0}
+						style:top={px(mount.label)}
+						aria-label={text}
+						aria-pressed={live}
+						aria-disabled={pins[m.index] === h}
+						data-module-pad={m.pad}
+						data-route={m.module?.input}
+						data-host={m.options[h]}
+						title={text + ' · ' + m.help}
+						onmouseenter={() => (hint = text)}
+						onmouseleave={() => (hint = '')}
+						onclick={() => route(m.index, h)}
+					>
+						{#if m.module?.input === 'blueprint'}
+							<i
+								class="print"
+								style:width={px(gw)}
+								style:height={px(gh)}
+								style:background-position={px(-gx) + ' ' + px(-gy)}
+							></i>
+						{:else}<i class="box"></i>{/if}
+						<b>{live && signal?.blocked ? '×' : live ? '✓' : '+'}</b>
+					</button>
+				{/each}
 			</div>
+		{/if}
+	{/each}
+
+	<div class="kit" data-stock inert={disabled}>
+		<div class="caption">
+			<strong
+				>Node.js{#if cpuLease}{' · '}<span class:excess={!passes(cpuLease)}
+						>CPU {cpuLease.value}/{cpuLease.target}</span
+					>{/if}</strong
+			>
+			<span role="status">{describe()}</span>
 		</div>
-	</section>
-{/if}
+		<div class="tools">
+			{#each rack as part, i}
+				<button
+					class="part"
+					draggable="true"
+					data-module-part={part.name}
+					class:available={target && position(target, part) >= 0}
+					title={part.name + ' · ' + (i + 1)}
+					aria-keyshortcuts={String(i + 1)}
+					aria-pressed={picked?.id === part.id}
+					onclick={() => select(part)}
+					ondragstart={(e) => lift(e, part)}
+					ondragend={reset}
+				>
+					{#if part.id === 'empty'}<strong>−</strong>
+					{:else}<i class="chip" style:background-position-x={px(-40 * images[part.id])}></i>{/if}
+					<kbd aria-hidden="true">{i + 1}</kbd>
+					<span>{part.name}</span>
+				</button>
+			{/each}
+			{#if routes.length}
+				<button
+					class="part wire"
+					aria-label="Wire modules"
+					title="Connect an output to the next module or reply"
+					aria-pressed={wiring}
+					onclick={() => {
+						const on = !wiring;
+						const bay = target;
+						reset();
+						if (on && bay) start(bay);
+						else wiring = on;
+					}}
+				>
+					<PixelIcon name="Cable" size={22} /><span>Wire</span>
+				</button>
+			{/if}
+		</div>
+	</div>
+</section>
 
 <style>
 	.deck {
-		container-type: inline-size;
+		display: contents;
 		font: var(--game-label);
-		background: var(--lunar-inset);
-		border-block: 2px solid var(--lunar-edge);
 	}
-	.workbench, .path, .exit, .host, .tools, .links, .processors, .caption, button {
-		display: flex;
-		align-items: center;
-	}
-	.workbench {
-		justify-content: center;
-		gap: 28px;
-		padding: 6px 12px;
-	}
-	.circuit {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) 20px auto;
-		row-gap: 5px;
-		flex: 1;
-		max-width: 360px;
-	}
-	.path { grid-column: 1; }
-	.join {
-		grid-column: 2;
-		grid-row: 1 / 3;
-		height: 50%;
-		align-self: center;
-		border: 2px solid var(--lunar-rim);
-		border-left: none;
-	}
-	.exit {
-		grid-column: 3;
-		grid-row: 1 / 3;
-	}
-	.outlet { position: relative; }
-	.outlet > span, .route > span {
-		position: absolute;
-		bottom: calc(100% + 3px);
-		color: var(--lunar-muted);
-		font: var(--game-label);
-		white-space: nowrap;
-		width: 100%;
-		text-align: center;
-	}
-	.stopped, .dim { opacity: .45; }
-	.lead {
-		height: 2px;
-		background: var(--lunar-rim);
-		color: var(--lunar-cyan);
-		min-width: 22px;
-		flex: 1;
-		position: relative;
-	}
-	.lead::after {
-		content: '';
-		position: absolute;
-		right: 1px;
-		top: -4px;
-		border: 5px solid transparent;
-		border-left-color: currentColor;
-		border-right: none;
-	}
-	.outbound { flex: 0 0 22px; }
-	.closed { color: var(--lunar-coral); background: transparent; }
-	.closed::after {
-		content: '×';
-		top: -9px;
-		right: 4px;
-		border: none;
-	}
-	.tools, .processors, .links { gap: 5px; }
-	.kit { border-left: 1px solid var(--lunar-track); padding-left: 26px; }
-	.caption {
-		justify-content: space-between;
-		color: var(--lunar-muted);
-		margin-bottom: 5px;
-		gap: 8px;
-	}
-	strong { color: var(--lunar-light); font-weight: 400; white-space: nowrap; }
-	.caption span { text-align: right; color: var(--lunar-mint); }
 	button {
 		position: relative;
 		box-sizing: border-box;
 		font: inherit;
-		padding: 2px 4px;
-		min-height: 44px;
-		justify-content: center;
 		color: var(--lunar-light);
-		background: var(--lunar-raised);
-		border: 2px solid var(--lunar-edge);
+		padding: 0;
+		border: 0;
+		background: transparent;
 		cursor: pointer;
 		touch-action: manipulation;
 	}
-	button > * { pointer-events: none; }
-	.part {
-		flex-direction: column;
-		gap: 2px;
-		width: 76px;
-		min-height: 58px;
-		cursor: grab;
-		border-top-color: var(--lunar-rim);
-		border-bottom: 4px solid var(--lunar-track);
+	button > * {
+		pointer-events: none;
 	}
-	.router + .kit .part { width: 94px; }
-	.part.gate { margin-left: 8px; }
-	.part:active { cursor: grabbing; }
-	.bay {
-		width: 74px;
-		background: var(--lunar-night);
-		border-color: var(--lunar-track);
-		border-bottom-color: var(--lunar-rim);
-	}
-	kbd, b {
+	.host,
+	.host button {
 		position: absolute;
-		top: 2px;
-		right: 3px;
-		font: var(--game-label);
-		font-size: 11px;
-		color: var(--lunar-cyan);
 	}
-	kbd {
-		min-width: 12px;
-		line-height: 12px;
+	.host button {
+		transform: translate(-50%, -50%);
+		scroll-margin-block: 92px 120px;
+	}
+	.bay {
+		width: max(44px, calc(74 * var(--art-unit)));
+		height: max(38px, calc(54 * var(--art-unit)));
+		cursor: grab;
+	}
+	.bay.vacant {
+		cursor: pointer;
+	}
+	.bay[draggable='false'] {
+		cursor: pointer;
+	}
+	.vacant strong {
+		background: var(--lunar-inset);
+		border: 1px dashed var(--lunar-rim);
+		color: var(--lunar-mint);
+		font-size: 16px;
+		padding: 2px 6px;
+	}
+	.jack,
+	.reply {
+		width: clamp(32px, calc(40 * var(--art-unit)), 50px);
+		height: clamp(32px, calc(34 * var(--art-unit)), 48px);
+		cursor: crosshair;
+	}
+	.jack.loose span {
+		color: var(--lunar-coral);
 		background: var(--lunar-night);
-		border: 1px solid var(--lunar-edge);
 	}
-	.bay b { right: auto; left: 3px; color: var(--lunar-mint); }
-	.bay.empty { border-style: dashed; border-color: var(--lunar-rim); }
-	.bay.hint { border-color: var(--lunar-cyan); }
-	.vacant { font-size: 18px; line-height: 23px; color: var(--lunar-muted); }
-	.router {
-		display: grid;
-		gap: 5px;
-		padding-top: 19px;
-		flex: 1;
-		max-width: 420px;
-	}
-	.host strong { margin: 0 10px; }
-	.route { width: 78px; border-bottom: 4px solid var(--lunar-track); }
-	.route:not(.live) i { opacity: .65; }
-	.route.live { background: #284437; border-color: #62886f; border-bottom-color: var(--lunar-mint); }
-	.live b { color: var(--lunar-mint); }
-	/* The socket is live only during service. The corner on a receipt stays
-	   separate so stepping a completed job never suggests more CPU work. */
-	.bay[data-working], .route.sending {
-		background: #234650;
-		border-color: #8fd8ec;
-		border-bottom-color: #d0f0f4;
+	.blocked,
+	.refused .bay {
+		outline: 2px solid var(--lunar-coral);
 	}
 	.bay[data-selected]::after {
 		content: '';
 		position: absolute;
-		left: 2px;
-		bottom: 2px;
-		width: 8px;
-		height: 8px;
+		width: 10px;
+		height: 10px;
+		left: 0;
+		bottom: 0;
 		border-left: 3px solid var(--lunar-light);
 		border-bottom: 3px solid var(--lunar-light);
 	}
-	.bay[data-selected]:not([data-working]) { border-color: var(--lunar-sand); }
-	.pile {
+	.bay.available span,
+	.reply.available span {
 		position: absolute;
-		left: 0;
-		bottom: 1px;
-		display: flex;
-		flex-direction: column-reverse;
-		color: #ddd6ad;
-	}
-	.pile i {
-		width: calc(20 * var(--art-unit));
-		height: calc(17 * var(--art-unit));
-		margin-top: calc(-9 * var(--art-unit));
-		background-position-y: calc(-308 * var(--art-unit));
-	}
-	.bay[data-queued] .chip { left: calc(3 * var(--art-unit)); }
-	.lit .lead, .host:has(.sending) .lead:not(.outbound) {
-		background: #8fd8ec;
-		color: #8fd8ec;
-	}
-	.returning .outbound, .exit.lit .lead:last-of-type {
-		background: var(--lunar-mint);
+		top: -1px;
+		left: 50%;
+		transform: translate(-50%, -100%);
+		padding: 2px 5px;
 		color: var(--lunar-mint);
+		background: var(--lunar-night);
+		font-size: 11px;
 	}
-	.ticket { opacity: .55; }
-	.returning .ticket, .lit .ticket { opacity: 1; }
-	.host strong { position: relative; }
-	.host[data-offline] .processors, .host[data-offline] .ticket { opacity: .42; }
-	.host[data-offline] .lead { background: transparent; color: var(--lunar-coral); }
-	.host[data-offline] strong, .host.refused strong, .caption .excess {
-		color: var(--lunar-coral);
-	}
-	.host[data-offline] strong::after, .host.refused strong::after {
-		content: '×';
-		position: absolute;
+	.reply.available span {
 		top: 100%;
-		left: 0;
-		color: var(--lunar-coral);
+		transform: translateX(-50%);
+		z-index: 1;
 	}
-	.host.refused .processors { outline: 2px solid var(--lunar-coral); }
-	button.refused, .route.live.refused {
+	.host .route {
+		--offset: clamp(96px, calc(76 * var(--art-unit) + 26px), 132px);
+		left: calc(-1 * var(--offset));
+		transform: translate(-50%, -4px);
+		width: max(46px, calc(48 * var(--art-unit)));
+		height: max(38px, calc(30 * var(--art-unit)));
+		display: grid;
+		place-items: center;
+		border: 1px dashed var(--lunar-rim);
+		background: var(--lunar-inset);
+	}
+	.host .route.right {
+		left: var(--offset);
+	}
+	.route.live {
+		background: #284437;
+		border: 1px solid #648975;
+		border-bottom: 3px solid var(--lunar-mint);
+	}
+	.route:not(.live) i {
+		opacity: 0.55;
+	}
+	.route.sending {
+		border-color: #8fd8ec;
+		background: #234650;
+	}
+	.route.refused {
 		border-color: var(--lunar-coral);
 		background: #47292b;
 	}
-	.route.refused b, .exit.refused .closed { color: var(--lunar-coral); }
-	button.available { border-color: var(--lunar-mint); background: #21383a; }
-	button[aria-pressed='true']:not(.route) { border-color: var(--lunar-light); background: #355664; }
-	button:hover, button:focus-visible { outline: 2px solid var(--lunar-cyan); outline-offset: 0; }
-	i {
-		flex: none;
-		display: block;
-		position: relative;
-		background: url(/machines/pallet-yard.png) no-repeat;
-		background-size: calc(288 * var(--art-unit)) auto;
-		image-rendering: pixelated;
+	.route b,
+	kbd {
+		position: absolute;
+		top: 1px;
+		right: 2px;
+		font: var(--game-label);
+		font-size: 11px;
+		color: var(--lunar-cyan);
 	}
-	.chip {
-		background-image: url(/machines/pallet-switchbank.png);
-		background-size: calc(192 * var(--art-unit)) auto;
+	.route.live b {
+		color: var(--lunar-mint);
+	}
+	i {
+		display: block;
+		image-rendering: pixelated;
+		background-repeat: no-repeat;
 	}
 	.print {
 		background-image: url(/machines/pallet-parts.png);
 		background-size: calc(128 * var(--art-unit)) auto;
 	}
-	.tray, .box, .ticket {
-		width: calc(36 * var(--art-unit));
-		height: calc(36 * var(--art-unit));
-		background-position: calc(-4 * var(--art-unit)) calc(-260 * var(--art-unit));
-	}
-	.box, .tray.loaded::before {
-		background-position: calc(-4 * var(--art-unit)) calc(-224 * var(--art-unit));
-	}
-	.tray.loaded::before {
-		content: '';
-		position: absolute;
-		inset: 0;
-		top: calc(-8 * var(--art-unit));
-		background-image: inherit;
-		background-repeat: no-repeat;
-		background-size: inherit;
-	}
-	.ticket {
-		width: calc(16 * var(--art-unit));
-		height: calc(22 * var(--art-unit));
-		background-position: calc(-67 * var(--art-unit)) calc(-339 * var(--art-unit));
-	}
 	.box {
+		width: calc(36 * var(--art-unit));
 		height: calc(24 * var(--art-unit));
-		background-position-y: calc(-235 * var(--art-unit));
+		background-image: url(/machines/pallet-yard.png);
+		background-size: calc(288 * var(--art-unit)) auto;
+		background-position: calc(-4 * var(--art-unit)) calc(-235 * var(--art-unit));
 	}
-	@container (max-width: 815px) {
-		.workbench { flex-direction: column; gap: 4px; padding: 5px 4px; }
-		.kit, .router, .circuit { width: 100%; }
-		.kit { max-width: 420px; padding-left: 0; border-left: none; }
-		.tools button { flex: 1; }
+	.kit,
+	.tools,
+	.part,
+	.caption {
+		display: flex;
+		align-items: center;
 	}
-	@container (max-width: 460px) {
-		.workbench { font-size: 11px; }
-		.host strong { margin: 0 6px; }
-		.caption { margin-bottom: 3px; }
-		kbd, b { right: 1px; font-size: 10px; }
-		kbd { min-width: 10px; line-height: 10px; }
-		.bay { width: 17cqi; }
-		.route { width: 17.5cqi; }
-		.route > span { font-size: 11px; }
-		.router { padding-top: 16px; }
-		.processors, .links, .tools { gap: 3px; }
-		.lead { min-width: 12px; }
-		.outbound { flex-basis: 12px; }
-		.part { min-height: 51px; }
-		.part.gate { margin-left: 3px; }
+	.kit {
+		position: sticky;
+		bottom: 0;
+		background: var(--lunar-inset);
+		border-block: 2px solid var(--lunar-edge);
+		justify-content: center;
+		gap: 10px;
+		padding: 5px 6px;
 	}
-	@container (max-width: 355px) {
-		.route > span, .caption { font-size: 10px; }
-		.host strong { margin-inline: 4px; }
-		.processors .bay { width: 16cqi; }
+	.caption {
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 5px;
+		width: 196px;
+	}
+	.caption strong {
+		font-weight: 400;
+		white-space: nowrap;
+		color: var(--lunar-light);
+	}
+	.caption .excess {
+		color: var(--lunar-coral);
+	}
+	.caption span[role] {
+		color: var(--lunar-mint);
+		font-size: 11px;
+		min-height: 15px;
+	}
+	.tools {
+		gap: 5px;
+	}
+	.part {
+		width: 105px;
+		gap: 4px;
+		flex-direction: column;
+		justify-content: flex-end;
+		min-height: max(60px, calc(44 * var(--art-unit) + 23px));
+		padding-bottom: 4px;
+		background: var(--lunar-raised);
+		border: 1px solid var(--lunar-edge);
+		border-top-color: var(--lunar-rim);
+		cursor: grab;
+	}
+	.part strong {
+		font-size: 22px;
+		font-weight: 400;
+	}
+	.part.wire {
+		cursor: crosshair;
+	}
+	.part.wire :global(svg),
+	.part strong {
+		margin-bottom: 6px;
+	}
+	.chip {
+		width: calc(40 * var(--art-unit));
+		height: calc(44 * var(--art-unit));
+		background-image: url(/machines/pallet-platform-stock.png);
+		background-size: calc(200 * var(--art-unit)) auto;
+	}
+	button.available {
+		outline: 2px dashed var(--lunar-mint);
+		background-color: #79e6b21a;
+	}
+	button:hover,
+	button:focus-visible {
+		outline: 2px solid var(--lunar-cyan);
+	}
+	button[aria-pressed='true']:not(.route) {
+		outline: 2px solid var(--lunar-light);
+		background-color: #82daf121;
+	}
+	@media (max-width: 750px) {
+		.kit {
+			flex-direction: column;
+			gap: 4px;
+			padding: 5px 3px;
+		}
+		.caption,
+		.tools {
+			width: 100%;
+			max-width: 460px;
+			justify-content: space-between;
+		}
+		.caption {
+			flex-direction: row;
+			align-items: center;
+		}
+		.tools {
+			gap: 3px;
+		}
+		.part {
+			flex: 1;
+			width: auto;
+			font-size: 11px;
+			gap: 1px;
+		}
+		.caption strong,
+		.caption span[role] {
+			font-size: 10px;
+		}
+		kbd {
+			display: none;
+		}
+		.host .route {
+			--offset: clamp(88px, 25vw, 108px);
+		}
 	}
 </style>

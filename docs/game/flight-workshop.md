@@ -5,7 +5,7 @@ Choose **Play campaign** on the title screen or [open the floor](http://127.0.0.
 ## Playing the floor
 
 - Tap a cable socket and its highlighted destination, or drag between machines. The length of the drawn fiber has no effect on latency.
-- In the [Node.js deck](art/nozzle-deck.png), follow the loaded and empty pallets to their sockets. Drag a module into a socket or tap both in either order. With focus on the deck, a number key picks the matching part. Both paths share a return gate. A machine can store a part even when the reply never reaches the crew.
+- On the opening Node.js platform, fit Store beside the loaded pallet and Clone beside the empty one. Drag a part onto the machine or tap the part and the bay in either order. With focus on the machine, a number key picks the matching part. Tap the shared front gate to block or restore replies. A machine can store a part even when the reply never reaches the crew.
 - Adjust a lane with **−** and **+**. At [Dispatch](http://127.0.0.1:5197/campaign?chapter=dispatch), each part under RabbitMQ is one turn in the repeating pickup order. Tap it to exchange the tank and nozzle. The split red band marks urgent jobs. Routine jobs have a solid teal band.
 - Use **Run** to follow the work or **Finish** to see the outcome. Tap the pallet to compare the order, the delivery and, when available, the stored input. A cross marks the observed miss. Trace the shipment to find its cause.
 - Tap a machine for its other sockets. **How it works** explains the selected control. **Alt** or the layers button shows fitted settings.
@@ -50,17 +50,35 @@ Short runs play at a steady pace. Longer runs give the first complete trip on ea
 
 The [pacing test](../../app/src/lib/pallet/works/__tests__/replay-pace.test.ts) exercises a starter and a passing design for each of 116 goals. Among the 208 non-calendar recordings with a complete fiber hop, 116 previously gave the first hop less than one 60 Hz frame. All 208 now give it at least 250 ms. The tradeoff is more viewing time. The average non-calendar replay rose from 8.5 to 20.9 seconds, with a ceiling of 24 seconds at 1×. These are playback measurements. A useful human playtest is whether a new player can point to the first write, the acknowledgement and a subsequent clone without pausing.
 
-## Two ways to learn the same operation
+## Building on Node.js
 
 [The CPU lab](http://127.0.0.1:5197/campaign?chapter=night&goal=1&extra=1) exposes the routing and placement problem after the introductory Store and Clone exercise. Two Node.js hosts share three rented CPUs. Each socket accepts a Filter, an Assembler or an empty slot. The router can send each input type to A, B or both.
 
 In the first load, two Assemblers on A and a Filter on B serve all six rush orders. Only one of the two maintenance orders returns on time. Move one Assembler to B **and** route packages to both hosts. All eight orders now pass with the same CPU count. In the second load, the order during B's outage changes to a search. Reconsider the Filter's failure domain. This example is useful for checking that a player understands horizontal scaling.
 
-The individual module deck is available on the opener and two CPU shifts. Other boards expose the equipment they teach, including fiber jacks, priority slots, numeric controls, filters and policies. A general visual programming language for every policy remains a design question.
+### Connect two modules
+
+[Play Match and assemble](http://127.0.0.1:5197/campaign?chapter=night&goal=3&extra=1) or [watch the 27-second build](recordings/node-platform.mp4). The first search asks for the parts of every rocket that uses cone X. Models 1 and 3 match. Both need their own cone. Inspect the returned tray to check for two cones, a nozzle and a tank.
+
+![A wired Filter and Assembler sharing a Node.js platform](art/node-platform.png)
+
+- Move a CPU by dragging the module between bays or tapping both bays. Occupied bays swap. Local wires stay on their original bays. Undo restores a move in one step.
+- Choose **Wire**, then tap a source module and its neighbour. You can also drag from the small jack below a module to the next module. Its green lead passes the matching records along. Connect to the front gate to return a result. Selecting the existing destination unplugs it. Escape cancels.
+- The cone and box beside each platform are the NGINX routes for searches and direct packages. Enabling both hosts alternates calls across live destinations. An online CPU can still lack the required operation.
+
+| Three CPUs, identical workload | Rush within 112 ms | During outages | What the crew observes |
+| --- | ---: | ---: | --- |
+| Independent workers on A | 3/5 | 1/2 | The first search returns two blueprint IDs at 48 ms. The crew needs parts. |
+| Feed A’s Filter into its Assembler | 4/5 | 2/2 | The parts are correct. Direct packages also occupy the Assembler, so the second search takes 144 ms. |
+| Send direct packages only to B | 5/5 | 2/2 | At 40 ms A starts assembling the first search while filtering the second. Both crews get their parts by 112 ms. |
+
+The local connection adds no network hop. Each module still reserves its own CPU for 32 ms. At 620 ms, B is offline. A receives the search at 628 ms, hands the matches directly to the other CPU at 660 ms and finishes assembly at 692 ms. The crew receives the parts at 700 ms.
+
+The opener uses two fixed pallet inputs and a shared gate. All three CPU labs allow local wiring. Their current vocabulary supports a Filter producing matching blueprints and an Assembler consuming those matches. An Assembler emits finished parts, so a loop or a wire into another Filter cannot satisfy this contract. The remaining campaign uses its existing controls. The next design test is whether another operation can consume a typed output without adding special routing for a story.
 
 ### Follow a module in service
 
-[Watch the 25-second 1× recording](recordings/module-paths.mp4). Watch the lower sockets and the drawers on the machine together. The highlighted socket shows what is running. A parcel at its left is waiting for that particular CPU. When stepping through a delivery, a white corner marks the CPU that handled it. That CPU may already be serving somebody else.
+[The earlier 25-second study](recordings/module-paths.mp4) shows these timings with a separate socket panel. The current platform puts the working tools and waiting parcels on the machine. A white corner marks the CPU responsible for a selected receipt, even if it has started another job.
 
 | Video | Look for |
 | --- | --- |
@@ -121,7 +139,8 @@ node tools/art/lunar/verify-campaign.mjs
 node tools/art/lunar/verify-campaign.mjs --phone
 node tools/art/lunar/verify-modules.mjs
 node tools/art/lunar/verify-modules.mjs --phone
-node tools/art/lunar/record-pace.mjs modules
+node tools/art/lunar/record-pace.mjs platform
+node tools/art/lunar/bake-platform.mjs --verify
 node tools/art/lunar/record-campaign.mjs
 node tools/art/lunar/record-fanout.mjs
 ```

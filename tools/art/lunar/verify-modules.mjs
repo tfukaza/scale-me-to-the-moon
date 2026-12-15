@@ -138,8 +138,82 @@ try {
 	await seek(328, [5]);
 	await seek(640, [3]);
 	await finish(true);
+	// Reloading or using the goal buttons should keep the lab equipment.
+	await page.reload({ waitUntil: 'networkidle' });
+	await hit('Next lab →');
+	assert.equal(await page.locator('h1').innerText(), 'Match and assemble');
+	await hit('Starter');
+	const jack = (slot) => page.locator(`[data-output="${slot}"]`);
+	const bay = (slot) => page.locator(`[data-module-slot="${slot}"]`);
+	const lead = () => jack(2).getAttribute('data-lead');
+	const preview = () => page.locator('.inspect').innerText();
+	assert.match(await preview(), /Nose cone X/);
+	await finish(false);
+	assert.match(await preview(), /Filter · 2 blueprints/);
+	assert.match(await page.locator('.machine.miss').innerText(), /Node.js A/);
+	await hit('Starter');
+	if (phone) {
+		await tap(jack(2));
+		await tap(jack(3));
+	} else await jack(2).dragTo(jack(3));
+	assert.equal(await lead(), '1');
+	assert.match(await preview(), /Nose cone X/);
+	await seek(41, [2, 3]); // B has finished its only direct order.
+	assert.equal(await bay(3).getAttribute('data-queued'), '1');
+	await finish(false);
+	assert.match(await preview(), /144 ms · 32 ms late/);
+	await hit('Package to Node.js A');
+	await seek(41, [2, 3, 4]);
+	assert.equal(await bay(3).getAttribute('data-queued'), null);
+	await seek(634, [2]);
+	await seek(667, [3]);
+	await finish(true);
+
+	await page.reload({ waitUntil: 'networkidle' });
+	assert.equal(await lead(), '1');
+	await hit('Wire modules');
+	await tap(bay(2));
+	await tap(bay(3)); // remove the currently fitted lead
+	assert.equal(await lead(), '2');
+	await finish(false);
+	assert.match(await preview(), /Output disconnected/);
+	await hit('Undo');
+	assert.equal(await lead(), '1');
+	await tap(jack(2));
+	await tap(page.locator('[data-reply="2"]'));
+	assert.equal(await lead(), '0');
+	if (phone) {
+		await hit('Wire modules');
+		await tap(bay(2));
+		await tap(bay(3));
+	} else {
+		await jack(2).press('Enter');
+		await page.keyboard.press('Escape');
+		assert.equal(await jack(2).getAttribute('aria-pressed'), 'false');
+		await jack(2).press('Enter');
+		await bay(3).press('Enter');
+	}
+	assert.equal(await lead(), '1');
+	await finish(true);
+
+	// A move is one reversible edit. The lead stays attached to its bay.
+	if (phone) {
+		await tap(bay(3));
+		await tap(bay(5));
+	} else await bay(3).dragTo(bay(5));
+	assert.match(await bay(3).getAttribute('aria-label'), /Empty/);
+	assert.match(await bay(5).getAttribute('aria-label'), /Assembler/);
+	await hit('Undo');
+	assert.match(await bay(3).getAttribute('aria-label'), /Assembler/);
+	assert.match(await bay(5).getAttribute('aria-label'), /Empty/);
+	await finish(true);
+	await hit('Goal 1');
+	assert.equal(await page.locator('h1').innerText(), 'Three CPUs');
+	await hit('Goal 3');
+	assert.equal(await lead(), '1');
+	await finish(true);
 	assert.deepEqual(errors, []);
-	console.log('Opener and both CPU lab goals passed.', phone ? 'phone' : 'desktop');
+	console.log('Opener and all three CPU labs passed.', phone ? 'phone' : 'desktop');
 } catch (error) {
 	console.error(errors, (await page.locator('body').innerText()).slice(-1150));
 	throw error;

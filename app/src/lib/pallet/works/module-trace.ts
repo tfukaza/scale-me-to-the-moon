@@ -6,6 +6,8 @@ import type { Mark, OrderCard, Receipt, Socket } from './types';
 type Input = NonNullable<Socket['module']>['input'];
 interface Bay {
 	phase: number;
+	/** Recent handoff on the output jack, independent of the CPU's next job. */
+	signal: number;
 	queued: number;
 	parcels: number[];
 	blocked: boolean;
@@ -31,6 +33,7 @@ type Draw = (frame: Frame) => void;
  * overlap on the same machine, so a single "last event" is insufficient. */
 export class ModuleTrace {
 	private readonly frames: { at: number; frame: ModuleFrame }[] = [];
+	private readonly stages = new Map<Mark, number>();
 	private readonly workers = new Map<RequestSlip, number>();
 	private readonly rejected = new Map<RequestSlip, number>();
 
@@ -60,6 +63,16 @@ export class ModuleTrace {
 		}
 		// Failure lamps linger for inspection. They never extend a reservation.
 		const clear = (at: number) => pace.simulatedAt(pace.screenAt(at) + 480);
+		// Light the actual output lead after a local handoff. Its glow decays
+		// in replay time, never delaying service on the receiving CPU.
+		function signal(i: number, at: number) {
+			const start = pace.screenAt(at);
+			for (let n = 0; n < 5; n++) {
+				hold(n ? pace.simulatedAt(start + 80 * n) : at, pace.simulatedAt(start + 80 * (n + 1)), (f) => {
+					f.sockets[i].signal = n + 1;
+				});
+			}
+		}
 		for (const m of receipt.marks) {
 			const { pad, at, until, request, routeTo } = m;
 			if (m.op === 'off' && until !== undefined) {
@@ -69,7 +82,12 @@ export class ModuleTrace {
 			} else if (m.cpu !== undefined && until !== undefined) {
 				const i = slot(pad, 'cpu', m.cpu);
 				if (i < 0) continue;
-				if (request) this.workers.set(request, i);
+				this.stages.set(m, i);
+				if (request) {
+					const previous = this.workers.get(request);
+					if (previous !== undefined && previous !== i) signal(previous, at);
+					this.workers.set(request, i);
+				}
 				if (m.stage === 'Queued')
 					hold(at, until, (f) => {
 						const bay = f.sockets[i];
@@ -80,6 +98,11 @@ export class ModuleTrace {
 			} else if (m.stage === 'Incoming' && request) {
 				if (m.op === 'drop') {
 					this.rejected.set(request, pad);
+					const source = this.workers.get(request);
+					if (source !== undefined)
+						hold(at, clear(at + 2 * messageHopMs), (f) => {
+							f.sockets[source].blocked = true;
+						});
 					hold(at, clear(at + 2 * messageHopMs), (f) => {
 						f.hosts[pad].refused = true;
 					});
@@ -101,6 +124,8 @@ export class ModuleTrace {
 				}
 			} else if (m.op === 'reply' && m.from !== undefined && m.stage === 'Result') {
 				const source = m.from;
+				const worker = request && this.workers.get(request);
+				if (worker !== undefined) signal(worker, departure(m));
 				hold(departure(m), at, (f) => {
 					f.hosts[source].returning = true;
 				});
@@ -121,6 +146,7 @@ export class ModuleTrace {
 			const frame: Frame = {
 				sockets: card.sockets.map(() => ({
 					phase: 0,
+					signal: 0,
 					queued: 0,
 					parcels: [],
 					blocked: false,
@@ -159,8 +185,8 @@ export class ModuleTrace {
 	/** Concurrent calls can share an address, arrival time and finish time.
 	 * Follow the request object carried through reservation and delivery. */
 	worker(mark?: Mark) {
-		if (mark?.request && (mark.slip || mark.cpu !== undefined || mark.stage === 'Result'))
-			return this.workers.get(mark.request);
+		if (mark?.cpu !== undefined) return this.stages.get(mark);
+		if (mark?.request && (mark.slip || mark.stage === 'Result')) return this.workers.get(mark.request);
 	}
 
 	rejectedAt(mark: Mark) {
