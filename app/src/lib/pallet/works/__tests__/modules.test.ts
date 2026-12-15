@@ -37,7 +37,12 @@ describe('CPU modules', () => {
 				title: 'Another warehouse',
 				brief: '',
 				lesson: '',
-				sockets: platform.sockets.map((s) => ({ ...s, title: '', help: '', options: s.options.map(() => '?') })),
+				sockets: platform.sockets.map((s) => ({
+					...s,
+					title: '',
+					help: '',
+					options: s.options.map(() => '?'),
+				})),
 				pads: platform.pads.map((p) => ({ ...p, name: '?' })),
 			};
 			expect(runModules(renamed, horizontal, seed)).toEqual(lab.measure(horizontal, seed));
@@ -62,7 +67,11 @@ describe('CPU modules', () => {
 			return p.receipt.marks[p.resultBox];
 		};
 		expect(response([1, 0, 2, 0, 1, 0])).toMatchObject({ at: 112, slip: { complete: true, late: true } });
-		expect(response(vertical)).toMatchObject({ at: 328, stage: 'Blocked', request: { at: 320, address: '2' } });
+		expect(response(vertical)).toMatchObject({
+			at: 328,
+			stage: 'Blocked',
+			request: { at: 320, address: '2' },
+		});
 		expect(response([1, 2, 2, 2, 1, 0]).text).toContain('B has no Assembler');
 		expect(response([2, 2, 1, 2, 1, 2])).toBeUndefined();
 	});
@@ -102,6 +111,36 @@ describe('CPU modules', () => {
 		expect(incompatible[1]).toMatchObject({ at: 328, pad: 3, op: 'drop' });
 		expect(incompatible.slice(1).every((m) => m.routeTo === undefined)).toBe(true);
 		expect([...blocked, ...incompatible].every((m) => m.cpu === undefined)).toBe(true);
+	});
+
+	it('refuses only the affected input at NGINX if its Router or its leads are missing', () => {
+		for (const input of [0, 1]) {
+			const object = input ? 'Package' : 'Blueprint';
+			for (const mode of [3, 4]) {
+				const pins = [...horizontal, 0, 0, 0, 0];
+				pins[input] = mode;
+				const p = sample(pins);
+				expect(p.passed).toBe(false);
+				const calls = p.receipt.marks.filter((m) => m.slip);
+				expect(calls).toHaveLength(8);
+				for (const reply of calls) {
+					if (reply.request?.object !== object) {
+						expect(reply.slip?.complete).toBe(true);
+						continue;
+					}
+					expect(reply.stage).toBe('Blocked');
+					expect(reply.at).toBe(reply.request.at + 8);
+					expect(reply.text).toContain(mode === 3 ? 'No ' + object + ' Router' : object + ' Router disconnected');
+					expect(p.moduleTrace!.rejectedAt(reply)).toBe(1);
+					expect(p.moduleTrace!.worker(reply)).toBeUndefined();
+				}
+				expect(p.moduleTrace!.at(4).sockets[input]).toMatchObject({
+					blocked: true,
+					phase: 0,
+					destinations: [],
+				});
+			}
+		}
 	});
 
 	it('moves the same total capacity into separate failure domains', () => {

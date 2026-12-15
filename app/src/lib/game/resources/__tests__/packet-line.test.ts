@@ -1,6 +1,33 @@
 import { expect, it } from 'vitest';
 import { PacketLine, stockRoute, type Demand } from '../packet-line';
 
+it('records the destination of simultaneous office-directory reads and writes on the dispatching service', () => {
+	// The even office goes to B and the odd one to A. Swapping only the
+	// lookup rule misses both records without moving either stored row.
+	const requests: Demand[] = [
+		{ at: 0, key: 42, put: 2, parcel: { stamp: 7, load: 220 } },
+		{ at: 0, key: 73, put: 2, parcel: { stamp: 6, load: 310 } },
+		{ at: 90, key: 42, expect: 2, parcel: { stamp: 7 } },
+		{ at: 90, key: 73, expect: 2, parcel: { stamp: 6 } },
+	];
+	for (const readToB of [1 << 7, 1 << 6]) {
+		const trial = new PacketLine(
+			{ requests, secondary: 3, initial: [] },
+			{ ...stockRoute, api: 2, shards: 2, writeToB: 1 << 7, readToB },
+			7143,
+		).finish();
+		const calls = trial.marks.filter((m) => m.routeTo !== undefined);
+		const match = readToB === 1 << 7;
+		expect(calls.map((m) => m.routeTo)).toEqual(match ? [3, 2, 3, 2] : [3, 2, 2, 3]);
+		expect(calls.map((m) => m.routeTo)).toEqual(trial.received.map((r) => r.origin));
+		expect(calls.map((m) => m.until)).toEqual([9, 9, 99, 99]);
+		expect(trial.received.map((r) => r.at)).toEqual([53, 53, 143, 143]);
+		expect(trial.received.slice(-2).map((r) => r.row?.contents)).toEqual(
+			match ? [220, 310] : [undefined, undefined],
+		);
+	}
+});
+
 it('uses a saved address for both the edge and origin, independently of an expected directory revision', () => {
 	const key = 73;
 	const requests: Demand[] = [

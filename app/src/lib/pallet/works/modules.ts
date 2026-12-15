@@ -9,7 +9,7 @@ import { names } from './packages';
 
 type Host = 2 | 3;
 type Module = 'filter' | 'assemble' | 'empty';
-type Route = 'a' | 'b' | 'both';
+type Route = 'a' | 'b' | 'both' | 'empty' | 'unwired';
 type Subject = 'Blueprint' | 'Package';
 const bays = { 2: ['a1', 'a2'], 3: ['b1', 'b2'] } as const;
 type Bay = (typeof bays)[Host][number];
@@ -41,10 +41,12 @@ const route = (subject: Subject) =>
 		1,
 		subject,
 		subject,
-		'Route these reads to one host or alternate between live hosts. A host with the wrong module can still be live.',
+		'Fit a Router and wire one or both hosts. It alternates between live hosts, even if a host lacks the right module.',
 		['A', 'a'],
 		['B', 'b'],
 		['Both', 'both'],
+		['Empty', 'empty'],
+		['Disconnected', 'unwired'],
 	);
 const slot = (host: Host, index: number) =>
 	pin(
@@ -65,10 +67,15 @@ export const platforms = deck(
 function mount(port: Port<Wiring>, input: 'blueprint' | 'package' | 'cpu'): Port<Wiring> {
 	return {
 		...port,
-		module: { input, parts: port.options, sprites: input === 'cpu' ? [0, 1, 5] : [1, 2, 4] },
+		module: {
+			input,
+			outputs: input === 'cpu' ? undefined : engines,
+			parts: port.options,
+			sprites: input === 'cpu' ? [0, 1, 5] : [1, 2, 4, 0, 3],
+		},
 	};
 }
-const engines: Host[] = [2, 3];
+const engines = [2, 3] as const;
 const inputs = [mount(route('Blueprint'), 'blueprint'), mount(route('Package'), 'package')];
 const workers = engines.flatMap((pad) => bays[pad].map((_, index) => mount(slot(pad, index), 'cpu')));
 const outputs = engines.flatMap((pad, host) =>
@@ -86,19 +93,24 @@ const outputs = engines.flatMap((pad, host) =>
 				['Disconnected', 'open'],
 			),
 			patch: { from: first + cpu, to: first + peer },
+			legacyPin: 0,
 		};
 	}),
 );
 export const sockets = [...inputs, ...workers, ...outputs];
 
-/** Before patch leads, every installed CPU returned directly to the crew.
- * Only upgrade that exact layout. Partial rewires remain invalid saves. */
+/** Older builds had fixed hardware that is now removable. Restore only the
+ * entire declared suffix. A partially missing wiring plan stays invalid. */
 export function modulePins(sockets: readonly Socket[], pins: readonly number[]): readonly number[] {
-	if (pins.length !== sockets.length && sockets.findIndex((s) => s.patch) === pins.length) {
-		const tail = sockets.slice(pins.length);
-		if (tail.every((s) => s.patch)) return [...pins, ...tail.map(() => 0)];
+	if (pins.length === sockets.length || sockets.findIndex((s) => s.legacyPin !== undefined) !== pins.length)
+		return pins;
+	const restored = [...pins];
+	for (let i = pins.length; i < sockets.length; i++) {
+		const value = sockets[i].legacyPin;
+		if (value === undefined) return pins;
+		restored.push(value);
 	}
-	return pins;
+	return restored;
 }
 
 const same = (a: Reference, b: Reference) => a.key === b.key && a.part === b.part;
@@ -166,7 +178,10 @@ function assemble(card: ModuleCard, rows: ModuleCard['rows']): OutputTray {
 				? rows
 						.map(
 							(row) =>
-								'Model ' + row.id.key + ' · ' + row.refs.map((ref) => names[ref.part] + ' ' + ref.key).join(' + '),
+								'Model ' +
+								row.id.key +
+								' · ' +
+								row.refs.map((ref) => names[ref.part] + ' ' + ref.key).join(' + '),
 						)
 						.join(' / ')
 				: 'No matching model',
@@ -244,7 +259,15 @@ function install(t: Trial, card: ModuleCard, wiring: Wiring, pad: Host) {
 			const { cpu, start, finish, interrupted } = slot;
 			const worker = name + ' · CPU ' + (cpu + 1) + ' · ' + role;
 			if (start > arrival) {
-				const wait = t.mark(arrival, pad, 'wait', i, worker + ' · Wait ' + (start - arrival) + ' ms', from, start);
+				const wait = t.mark(
+					arrival,
+					pad,
+					'wait',
+					i,
+					worker + ' · Wait ' + (start - arrival) + ' ms',
+					from,
+					start,
+				);
 				wait.cpu = cpu;
 				trace(wait, request, 'Queued', input);
 			}
@@ -313,12 +336,18 @@ export function runModules(card: ModuleCard, pins: readonly number[], seed: numb
 			const pad = live.length ? live[turns[order.subject]++ % live.length] : undefined;
 			const absent = engines.find((pad) => hosts[pad].down(t.now));
 			const context = absent ? hostName(absent) + ' down · ' : '';
+			const missing =
+				route === 'empty'
+					? 'No ' + order.subject + ' Router'
+					: route === 'unwired'
+						? order.subject + ' Router disconnected'
+						: undefined;
 			const dispatch = t.mark(
 				t.now,
 				1,
 				'work',
 				i,
-				name + ' · ' + context + (pad ? 'Send to ' + hostName(pad) : 'No live destination'),
+				name + ' · ' + context + (pad ? 'Send to ' + hostName(pad) : (missing ?? 'No live destination')),
 				0,
 			);
 			if (pad !== undefined) dispatch.routeTo = pad;
@@ -345,7 +374,10 @@ export function runModules(card: ModuleCard, pins: readonly number[], seed: numb
 				if (order.at === card.reviewAt && !review) review = mark;
 			};
 			if (!pad)
-				return reply(t.now + hop, 'No live host on ' + (route === 'both' ? 'either route' : route.toUpperCase()));
+				return reply(
+					t.now + hop,
+					missing ?? 'No live host on ' + (route === 'both' ? 'either route' : route.toUpperCase()),
+				);
 			t.at(t.now + hop, () => hosts[pad].serve(i, request, reply));
 		});
 	}

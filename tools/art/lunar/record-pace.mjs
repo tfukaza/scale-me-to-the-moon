@@ -8,16 +8,17 @@ import { mkdirSync } from 'node:fs';
 
 const output = resolve(import.meta.dirname, '../../../app/.svelte-kit/pace-study');
 const name = process.argv[2] ?? 'after';
-if (!['before', 'after', 'compare', 'modules', 'platform'].includes(name))
-	throw Error('Choose before, after, compare, modules or platform');
+if (!['before', 'after', 'compare', 'modules', 'platform', 'router'].includes(name))
+	throw Error('Choose before, after, compare, modules, platform or router');
 mkdirSync(output, { recursive: true });
 const site = process.env.YARD_URL || 'http://127.0.0.1:5197';
 const browser = await chromium.launch();
 const fps = 25;
+const build = name === 'platform' || name === 'router';
+const reel = name === 'router' ? 'filter-router' : 'node-platform';
 async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = chapter } = {}) {
 	const page = await browser.newPage({
-		viewport:
-			name === 'modules' || name === 'platform' ? { width: 1160, height: 826 } : { width: 980, height: 936 },
+		viewport: name === 'modules' || build ? { width: 1160, height: 826 } : { width: 980, height: 936 },
 	});
 	const path = site + '/campaign?chapter=' + chapter + '&goal=' + goal + (extra ? '&extra=1' : '');
 	const key = chapter + '/' + goal;
@@ -61,25 +62,25 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 			'14',
 			'-pix_fmt',
 			'yuv420p',
-			name === 'platform'
-				? resolve(import.meta.dirname, '../../../docs/game/recordings/node-platform.mp4')
+			build
+				? resolve(import.meta.dirname, '../../../docs/game/recordings/' + reel + '.mp4')
 				: resolve(output, clip + '-' + name + '.mp4'),
 		],
 		{ stdio: ['pipe', 'ignore', 'inherit'] },
 	);
 	const done = once(encoder, 'exit');
 	try {
-		if (name !== 'platform')
-			await page.getByRole('button', { name: '▶ Run', exact: true }).evaluate((b) => b.click());
+		if (!build) await page.getByRole('button', { name: '▶ Run', exact: true }).evaluate((b) => b.click());
 		if (skip) await page.clock.runFor(skip * 1000);
 		for (let f = 0; f < sec * fps; f++) {
 			if (name === 'platform') await demonstrate(page, f);
+			if (name === 'router') await owners(page, f);
 			await page.clock.runFor(1000 / fps);
 			if (f % fps === 0) console.log(clip, skip + f / fps, await page.locator('output').first().innerText());
 			const data = await page.screenshot();
-			if (name === 'platform' && f === 21 * fps)
+			if (build && f === (name === 'router' ? 15 * fps + 14 : 21 * fps))
 				await page.screenshot({
-					path: resolve(import.meta.dirname, '../../../docs/game/art/node-platform.png'),
+					path: resolve(import.meta.dirname, '../../../docs/game/art/' + reel + '.png'),
 				});
 			if (!encoder.stdin.write(data)) await once(encoder.stdin, 'drain');
 		}
@@ -110,13 +111,53 @@ async function demonstrate(page, frame) {
 			return slot(3);
 		case 10:
 			return hit('Finish');
+		case 12:
+			return slot(1);
 		case 13:
-			return hit('Package to Node.js A');
+			return tap(page.locator('[data-pad="2"]'));
 		case 14:
 			return hit('▶ Run');
 		case 24:
 			return hit('Finish');
 		case 25:
+			await page.locator('.result.passed').waitFor();
+			break;
+	}
+}
+// Build on the untouched floor. Split the saves first, inspect the wrong
+// shelf, then match the reads. Show the opening saves at the normal 1x pace.
+async function owners(page, frame) {
+	const tap = (button) => button.evaluate((b) => b.click());
+	const fit = (key, value) => tap(page.locator('[data-' + key + '="' + value + '"]'));
+	const hit = (name) => tap(page.getByRole('button', { name, exact: true }));
+	switch (frame / fps) {
+		case 1:
+			return fit('module-part', 'Router');
+		case 2:
+			return fit('module-slot', 4);
+		case 3:
+			return fit('connector', 0);
+		case 4:
+			return fit('pad', 1);
+		case 5:
+			return fit('output', 3);
+		case 6:
+			return fit('module-slot', 4);
+		case 7:
+			return fit('stamp', '1-1');
+		case 8:
+			return fit('stamp', '1-8');
+		case 9:
+			return hit('Finish');
+		case 12:
+			return fit('stamp', '2-1');
+		case 13:
+			return fit('stamp', '2-8');
+		case 15:
+			return hit('▶ Run');
+		case 25:
+			return hit('Finish');
+		case 26:
 			await page.locator('.result.passed').waitFor();
 			break;
 	}
@@ -216,6 +257,7 @@ async function compare() {
 try {
 	if (name === 'compare') await compare();
 	else if (name === 'modules') await modules();
+	else if (name === 'router') await film('sharding', 1, 28, { pins: [0, 0, 0, 1, 0, 0] });
 	else if (name === 'platform')
 		await film('night', 3, 27, { extra: true, pins: [0, 2, 1, 0, 2, 0, 0, 0, 0, 0] });
 	else await Promise.all([film('first-server', 1, 6), film('celebrity', 2, 10)]);

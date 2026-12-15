@@ -64,8 +64,12 @@ export interface Mark {
 	queue?: { pool: number; processor: number; service: number };
 	/** Physical CPU socket reserved on this pad, zero-based even across empty bays. */
 	cpu?: number;
-	/** Destination pad chosen at dispatch, before the host checks the requested operation. */
+	/** Destination chosen at dispatch, before the next machine admits the call. */
 	routeTo?: number;
+	/** Address stamp read at dispatch, even on an empty pallet. */
+	routeStamp?: number;
+	/** Local work within one app reservation before dispatch to a key owner. */
+	routeVia?: 'filter' | 'filter-router';
 	urgent?: boolean;
 	at: number; // ms in the shared engine, sorted by time
 	pad: number;

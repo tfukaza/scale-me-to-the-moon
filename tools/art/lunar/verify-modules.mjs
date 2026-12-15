@@ -20,19 +20,35 @@ page.on('console', (message) => {
 const tap = (target) => (phone ? target.tap() : target.click());
 const hit = (name) => tap(page.getByRole('button', { name, exact: true }));
 const replay = page.getByRole('slider', { name: 'Replay', exact: true });
+const bay = (slot) => page.locator(`[data-module-slot="${slot}"]`);
+const machine = (pad) => page.locator(`[data-pad="${pad}"]`);
+const preview = () => page.locator('.inspect').innerText();
+const blueprint = 0;
+const parcel = 1;
+const hostA = 2;
+const hostB = 3;
 const slots = (state) =>
 	page
 		.locator('[data-module-slot]' + state)
 		.evaluateAll((bays) => bays.map((b) => Number(b.dataset.moduleSlot)));
 
+async function pair(from, to) {
+	await tap(from);
+	await tap(to);
+}
+
+const move = (from, to) => (phone ? pair(from, to) : from.dragTo(to));
+
 async function install(name, slot) {
-	const part = page.locator(`[data-module-part="${name}"]`);
-	const bay = page.locator(`[data-module-slot="${slot}"]`);
-	if (phone) {
-		await tap(part);
-		await tap(bay);
-	} else await part.dragTo(bay);
-	assert((await bay.getAttribute('aria-label')).includes(name), `${name} in slot ${slot}`);
+	await move(page.locator(`[data-module-part="${name}"]`), bay(slot));
+	assert((await bay(slot).getAttribute('aria-label')).includes(name), `${name} in slot ${slot}`);
+}
+
+async function route(slot, host, expected, gesture = pair) {
+	await gesture(bay(slot), machine(host));
+	const label = await bay(slot).getAttribute('aria-label');
+	assert.match(label, /Router/);
+	assert.match(label, new RegExp(`\\b${expected}\\b`), `router ${slot} → ${expected}`);
 }
 
 async function seek(ms, working) {
@@ -61,8 +77,7 @@ try {
 		[0, 1],
 		[1, 2],
 	]) {
-		await tap(page.locator(`[data-connector="${socket}"]`));
-		await tap(page.locator(`[data-pad="${pad}"]`));
+		await pair(page.locator(`[data-connector="${socket}"]`), machine(pad));
 	}
 	await install('Store', 2);
 	await install('Clone', 3);
@@ -72,7 +87,31 @@ try {
 	await seek(81, [3]);
 	await finish(true);
 
-	await page.goto(site + '/campaign?chapter=night&goal=1&extra=1', { waitUntil: 'networkidle' });
+	await hit('Chapters');
+	await hit('Node.js CPU lab');
+	assert.equal(await page.locator('h1').innerText(), 'Three CPUs');
+	assert.equal(await page.getByRole('button', { name: /^(Blueprint|Package) to Node.js/ }).count(), 0);
+	// The two NGINX bays serve different traffic. Replacing a Router leaves its
+	// links unplugged. Both failure modes must refuse the two searches at NGINX.
+	await seek(6, [blueprint, parcel]);
+	await install('Empty', blueprint);
+	assert.match(await page.locator('.caption').innerText(), /CPU 3\/3/);
+	await seek(16, [2, 3]);
+	await finish(false);
+	assert.match(await page.locator('.machine.miss').innerText(), /NGINX/);
+	assert.match(await preview(), /No Blueprint Router · 8 ms/);
+	await install('Router', blueprint);
+	assert.match(await bay(blueprint).getAttribute('aria-label'), /Disconnected/);
+	await seek(16, [2, 3]);
+	await finish(false);
+	assert.match(await page.locator('.machine.miss').innerText(), /NGINX/);
+	assert.match(await preview(), /Blueprint Router disconnected · 8 ms/);
+	await route(blueprint, hostB, 'B', move);
+	await seek(16, [2, 3, 4]);
+	await route(blueprint, hostB, 'Disconnected'); // unplug its last host without removing the machine
+	await seek(16, [2, 3]);
+	await hit('Undo');
+	await seek(6, [blueprint, parcel]);
 	await seek(16, [2, 3, 4]);
 	assert.deepEqual(await slots('[data-queued="1"]'), [2, 3, 4]);
 	await seek(55, [2, 3, 4]);
@@ -94,15 +133,15 @@ try {
 		await hit('Next box');
 		assert.equal(await replay.inputValue(), '48');
 		assert.deepEqual(await slots('[data-selected]'), [slot], 'worker for this 48 ms receipt');
-		assert((await page.locator('.inspect').innerText()).includes(worker), worker);
+		assert((await preview()).includes(worker), worker);
 	}
 
 	// B is available but only has a Filter. A fourth CPU solves the
 	// deliveries, but exceeds the lease. Move the redundant one off A.
-	await hit('Package to Node.js B');
+	await route(parcel, hostB, 'Both', move);
 	await finish(false);
 	assert.match(await page.locator('.machine.miss').innerText(), /Node.js B/);
-	assert.match(await page.locator('.inspect').innerText(), /B has no Assembler/);
+	assert.match(await preview(), /B has no Assembler/);
 	await hit('Trace');
 	await page.locator('.host.refused [data-module-slot="4"]').waitFor();
 	await install('Assembler', 5);
@@ -114,6 +153,15 @@ try {
 	await seek(328, [5]);
 	await seek(628, [2]);
 	await finish(true);
+	// The other bay owns package traffic. Undo brings back both of its links.
+	await install('Empty', parcel);
+	await seek(16, [4]);
+	await finish(false);
+	assert.match(await preview(), /No Package Router · 8 ms/);
+	await hit('Undo');
+	await seek(328, [5]);
+	await seek(628, [2]);
+	await finish(true);
 	await hit('Next lab →');
 	assert.equal(await page.locator('h1').innerText(), 'The late search');
 	await hit('Starter');
@@ -121,17 +169,18 @@ try {
 	await finish(false);
 
 	// This time only the Filter needs to survive B's outage. Both Assemblers can share B.
-	await hit('Blueprint to Node.js A');
-	await hit('Blueprint to Node.js B');
-	await hit('Package to Node.js A');
-	await install('Filter', 2);
-	await install('Assembler', 4);
+	await route(blueprint, hostA, 'Both');
+	await route(blueprint, hostB, 'A');
+	await route(parcel, hostA, 'B');
+	await move(bay(4), bay(2)); // swap Filter and Assembler in one move
+	assert.match(await bay(2).getAttribute('aria-label'), /Filter/);
+	assert.match(await bay(4).getAttribute('aria-label'), /Assembler/);
 	await seek(328, [4]);
 	await seek(640, [2]);
 	await finish(true);
 
 	// A split also works. Leave B's first bay empty so the active CPU must retain its slot.
-	await hit('Package to Node.js A');
+	await route(parcel, hostA, 'Both');
 	await install('Empty', 4);
 	await install('Assembler', 2);
 	await install('Filter', 3);
@@ -144,25 +193,20 @@ try {
 	assert.equal(await page.locator('h1').innerText(), 'Match and assemble');
 	await hit('Starter');
 	const jack = (slot) => page.locator(`[data-output="${slot}"]`);
-	const bay = (slot) => page.locator(`[data-module-slot="${slot}"]`);
 	const lead = () => jack(2).getAttribute('data-lead');
-	const preview = () => page.locator('.inspect').innerText();
 	assert.match(await preview(), /Nose cone X/);
 	await finish(false);
 	assert.match(await preview(), /Filter · 2 blueprints/);
 	assert.match(await page.locator('.machine.miss').innerText(), /Node.js A/);
 	await hit('Starter');
-	if (phone) {
-		await tap(jack(2));
-		await tap(jack(3));
-	} else await jack(2).dragTo(jack(3));
+	await move(jack(2), jack(3));
 	assert.equal(await lead(), '1');
 	assert.match(await preview(), /Nose cone X/);
 	await seek(41, [2, 3]); // B has finished its only direct order.
 	assert.equal(await bay(3).getAttribute('data-queued'), '1');
 	await finish(false);
 	assert.match(await preview(), /144 ms · 32 ms late/);
-	await hit('Package to Node.js A');
+	await route(parcel, hostA, 'B');
 	await seek(41, [2, 3, 4]);
 	assert.equal(await bay(3).getAttribute('data-queued'), null);
 	await seek(634, [2]);
@@ -197,10 +241,7 @@ try {
 	await finish(true);
 
 	// A move is one reversible edit. The lead stays attached to its bay.
-	if (phone) {
-		await tap(bay(3));
-		await tap(bay(5));
-	} else await bay(3).dragTo(bay(5));
+	await move(bay(3), bay(5));
 	assert.match(await bay(3).getAttribute('aria-label'), /Empty/);
 	assert.match(await bay(5).getAttribute('aria-label'), /Assembler/);
 	await hit('Undo');

@@ -309,8 +309,9 @@ export class PacketLine {
 		this.stats.appWait = Math.max(this.stats.appWait, slot.start - t);
 		if (slot.start > t)
 			this.mark(pad, 'wait', d.key, 'Wait ' + ms(slot.start - t) + ' ms for an app slot.', 0, slot.start);
-		this.at(slot.start, () =>
-			this.mark(
+		let service: Mark;
+		this.at(slot.start, () => {
+			service = this.mark(
 				pad,
 				d.put ? 'write' : 'read',
 				d.key,
@@ -318,8 +319,8 @@ export class PacketLine {
 				slot.start === t ? 0 : undefined,
 				slot.end,
 				d.put,
-			),
-		);
+			);
+		});
 		this.at(slot.end, () => {
 			this.pending[i]--;
 			if (d.put ? p.echoLoaded : p.echoEmpty) {
@@ -330,7 +331,7 @@ export class PacketLine {
 				return;
 			}
 			if (!d.put && !d.editor && p.cache) this.at(this.now + hop, () => this.probe(d, pad));
-			else this.route(d, pad);
+			else this.route(d, pad, pad, service);
 		});
 	}
 	private edgeStock() {
@@ -366,7 +367,7 @@ export class PacketLine {
 			this.route(d, pad, edge);
 		}
 	}
-	private route(d: Demand, pad: number, source = pad) {
+	private route(d: Demand, pad: number, source: number, service?: Mark) {
 		const p = this.plan;
 		if (p.embedded) {
 			const local = pad === this.load.double ? 1 : 0;
@@ -386,6 +387,12 @@ export class PacketLine {
 			return;
 		}
 		const disk = useCopy ? 1 : this.writer || this.owner(d.key, d.parcel?.stamp, d.put !== undefined);
+		// Annotate the exact reservation which sent this call. A later disk
+		// queue or missing row cannot change the destination already chosen.
+		if (service) {
+			service.routeTo = this.diskPad(disk);
+			if (d.parcel) service.routeStamp = d.parcel.stamp;
+		}
 		this.at(this.now + hop, () => this.query(d, pad, source, disk));
 	}
 	private disconnected() {

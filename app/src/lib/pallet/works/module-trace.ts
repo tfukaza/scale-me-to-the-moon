@@ -12,6 +12,7 @@ interface Bay {
 	parcels: number[];
 	blocked: boolean;
 	destinations: number[];
+	stamp?: { loaded: boolean; part: number };
 }
 interface Host {
 	working?: boolean;
@@ -129,6 +130,35 @@ export class ModuleTrace {
 				hold(departure(m), at, (f) => {
 					f.hosts[source].returning = true;
 				});
+			} else if (m.routeVia && routeTo !== undefined && until !== undefined) {
+				// Both local operations share the original app reservation. The
+				// outgoing fiber starts at its measured end in either layout.
+				const matcher = slot(pad, 'matcher');
+				const router = slot(pad, 'router');
+				if (matcher < 0) continue;
+				// The selected address remains legible until its call reaches
+				// storage. This is not extra time on the Filter CPU.
+				if (m.routeStamp !== undefined) {
+					const stamp = { loaded: m.op === 'write', part: m.routeStamp };
+					hold(at, until + messageHopMs, (f) => {
+						f.sockets[matcher].stamp = stamp;
+					});
+				}
+				if (m.routeVia === 'filter-router' && router >= 0) {
+					const handoff = (at + until) / 2;
+					stroke(matcher, at, handoff);
+					signal(matcher, handoff);
+					stroke(router, handoff, until);
+					signal(router, until);
+					hold(handoff, until + messageHopMs, (f) => {
+						f.sockets[router].destinations.push(routeTo);
+					});
+				} else {
+					stroke(matcher, at, until);
+					hold(until, clear(until), (f) => {
+						f.sockets[matcher].blocked = true;
+					});
+				}
 			} else if ((m.op === 'write' || m.op === 'read') && until !== undefined) {
 				stroke(slot(pad, m.op === 'write' ? 'loaded' : 'empty'), at, until);
 			} else if (m.op === 'reply') {

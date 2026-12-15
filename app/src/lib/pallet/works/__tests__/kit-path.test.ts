@@ -123,6 +123,42 @@ it('the same capacity can produce missing, late or correct packages', () => {
 		expect(measure('sharding/1', pins).checks[0].value).toBeLessThan(12);
 	for (const mask of [5, 10]) expect(measure('sharding/1', [1, mask, mask]).checks[0].value).toBe(12);
 });
+it('only a complete Filter to Router path can split ownership, independently on writes and reads', () => {
+	const card = kitPath.cards.find((c) => c.id === 'sharding')!;
+	const run = (...pins: number[]) => kitPath.run(card, pins, 7143);
+	expect(card.start).toEqual([0, 0, 0, 1, 0, 0]);
+	expect(card.pads.slice(2).map((pad) => pad.name)).toEqual(['PostgreSQL A', 'PostgreSQL B']);
+	expect(card.sockets[0]).toMatchObject({ pad: 3, jack: 1 });
+	expect(card.sockets[5].patch).toEqual({ from: 3, to: 4 });
+	const starter = run(...card.start);
+	const delivered = (r: typeof starter) => r.marks.filter((m) => m.slip).map((m) => m.at);
+	const destinations = (r: typeof starter) =>
+		r.marks.flatMap((m) => (m.routeTo === undefined ? [] : [m.routeTo]));
+	const a = Array(12).fill(2);
+	for (const [pin, reason] of [
+		[0, 'B disconnected'],
+		[3, 'No Filter'],
+		[4, 'No Router'],
+		[5, 'Filter disconnected'],
+	] as const) {
+		const pins = [1, 10, 10, 1, 1, 1];
+		pins[pin] = 0;
+		const r = run(...pins);
+		expect(r.checks[0].value).toBe(2);
+		expect(destinations(r)).toEqual(a);
+		expect(delivered(r)).toEqual(delivered(starter));
+		expect(r.marks.find((m) => m.slip?.late)?.text).toContain(reason);
+	}
+	const split = run(1, 10, 10, 1, 1, 1);
+	expect(split).toEqual(run(1, 10, 10));
+	expect(split.checks[0].value).toBe(12);
+	expect(destinations(split)).toEqual([2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3]);
+	const wrong = run(1, 10, 5, 1, 1, 1);
+	expect(delivered(wrong)).toEqual(delivered(split));
+	expect(destinations(wrong)).toEqual([2, 3, 2, 3, 2, 3, 2, 3, 3, 2, 3, 2]);
+	expect(wrong.checks[0].value).toBe(8);
+	expect(wrong.marks.find((m) => m.slip && !m.slip.complete)?.text).toMatch(/Owner A.*Owner B/);
+});
 it('the reader sees the actual CDN clone, including an obsolete part', () => {
 	const stale = measure('edge-cdn/2', [1, 0, 0])
 		.marks.filter((m) => m.order)

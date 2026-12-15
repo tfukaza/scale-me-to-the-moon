@@ -21,6 +21,10 @@ page.on('console', (m) => {
 const tap = (l) => (phone ? l.tap() : l.click());
 const pick = (s) => tap(page.locator(s));
 const hit = (name) => tap(page.getByRole('button', { name, exact: true }));
+const stamps = async (slot, changed) => {
+	for (let bit = 1; bit <= changed; bit *= 2)
+		if (changed & bit) await pick('[data-stamp="' + slot + '-' + bit + '"]');
+};
 const tally = async (i) =>
 	assert.match(await page.locator('footer').innerText(), new RegExp('^' + i + ' / 116 goals', 'm'));
 const finish = async (ok) => {
@@ -49,6 +53,7 @@ try {
 			slots: card.sockets.map((s) => ({
 				pad: s.pad,
 				module: s.module,
+				patch: s.patch,
 				jack: s.jack,
 				faces: s.faces,
 				bits: (s.symbols ?? s.toggles)?.length,
@@ -102,9 +107,23 @@ try {
 			await finish(false);
 		}
 		let open = -1;
+		const owners = plan.slots.some((s) => s.module?.input === 'matcher');
 		for (const [j, value] of plan.win.entries()) {
 			if (plan.start[j] === value) continue;
-			const { pad, bits, module, jack, faces } = plan.slots[j];
+			const { pad, bits, module, patch, jack, faces } = plan.slots[j];
+			if (owners && bits) {
+				await stamps(j, plan.start[j] ^ value);
+				continue;
+			}
+			if (patch) {
+				// Both modules and the second disk are present. Without a lead
+				// the single owner still queues all the work.
+				await finish(false);
+				assert.match(await page.locator('.inspect').innerText(), /Filter disconnected/);
+				await pick('[data-output="' + patch.from + '"]');
+				await pick('[data-module-slot="' + patch.to + '"]');
+				continue;
+			}
 			const control = plan.controls?.[j];
 			if (control) {
 				if (control.kind === 'filter') {
@@ -141,6 +160,32 @@ try {
 					if ((value ^ (plan.start[j] < 1 << bits ? plan.start[j] : 0)) & (1 << k))
 						await pick('[data-bit="' + k + '"]');
 			} else await pick('[data-part="' + value + '"]');
+		}
+		if (owners) {
+			for (const [time, active] of [
+				[4, '1-1'],
+				[13, null],
+				[23, '1-2'],
+				[223, '2-2'],
+			]) {
+				await page.getByRole('slider', { name: 'Replay', exact: true }).evaluate((input, t) => {
+					input.valueAsNumber = t;
+					input.dispatchEvent(new Event('input', { bubbles: true }));
+				}, time);
+				assert.deepEqual(
+					await page.locator('[data-reading]').evaluateAll((keys) => keys.map((k) => k.dataset.stamp)),
+					active ? [active] : [],
+				);
+			}
+			// Reverse only the empty-tray stamps. Both owners stay fast but
+			// each lookup now goes to the opposite shelf from the save.
+			await stamps(2, 15);
+			await finish(false);
+			assert.match(await page.locator('.inspect').innerText(), /Owner A.*Owner B/);
+			await stamps(2, 15);
+			await page.reload({ waitUntil: 'networkidle' });
+			await tally(i);
+			assert.equal(await page.locator('.fitter').count(), 0);
 		}
 		if (i === 0) {
 			await page.reload({ waitUntil: 'networkidle' });

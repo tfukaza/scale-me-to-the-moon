@@ -92,7 +92,7 @@ export function geometry(
 	controls = false,
 	banks = false,
 	moduleRoom?: number,
-	platforms = false,
+	platforms: boolean | 'stamps' = false,
 ) {
 	const wide = width >= 740;
 	const minW = wide ? (count > 3 ? 686 : 586) : platforms ? 302 : 345;
@@ -111,7 +111,7 @@ export function geometry(
 	// high-density phone. Its labels and touch targets still need CSS space.
 	const compact = width < (banks || platforms ? 740 : 578) || w < 578;
 	if (platforms) {
-		const layout = platformLayout(w, unit, compact, count, moduleRoom);
+		const layout = platformLayout(w, unit, compact, count, moduleRoom, platforms === 'stamps');
 		const b = board(w, alignedSpan(layout.h, unit));
 		b.compact = compact;
 		return { unit, b, positions: layout.positions };

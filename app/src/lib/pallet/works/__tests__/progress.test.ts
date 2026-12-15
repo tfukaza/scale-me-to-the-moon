@@ -21,6 +21,28 @@ function store() {
 }
 const [a, b] = gradKits;
 
+it('restores the fixed Filter and Router of earlier stamp-based saves only as a complete pair', () => {
+	const board = gradKits.find((s) => s.key === 'kits/sharding/1')!;
+	const saves = store();
+	const old = [1, 5, 5];
+	record(saves, board, old, [board.key], gradKits);
+	const upgraded = resume(saves, gradKits);
+	expect(upgraded.builds.get(board.key)).toEqual([...old, 1, 1, 1]);
+	expect(upgraded.completed).toContain(board.key);
+	expect(board.measure(upgraded.builds.get(board.key)!)).toEqual(board.measure(old));
+	const changed = [...old, 1, 1, 0];
+	record(saves, board, changed, [], gradKits);
+	expect(resume(saves, gradKits).builds.get(board.key)).toEqual(changed);
+	for (const incomplete of [
+		[...old, 1],
+		[...old, 1, 1],
+		[1, 16, 0],
+	]) {
+		record(saves, board, incomplete, [], gradKits);
+		expect(resume(saves, gradKits).builds.has(board.key)).toBe(false);
+	}
+});
+
 it('resumes a draft without changing old progress and keeps wins from multiple tabs', () => {
 	const saves = store();
 	saves.setItem('moon-last-workshop', 'campaign');

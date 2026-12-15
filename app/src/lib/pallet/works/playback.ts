@@ -1,3 +1,4 @@
+import { isDispatch } from './platform';
 import type { Joint } from '../../game/packet-mark';
 import type { Shift } from './catalog';
 import { ReplayPace } from './replay-pace';
@@ -65,7 +66,16 @@ export function connections(receipt: Receipt, shift: Shift, pins: readonly numbe
 			j = Math.max(from, pad);
 		pairs.set(i * 10 + j, [i, j]);
 	}
-	for (const [index, { jack, pad }] of shift.card.sockets.entries()) {
+	// A connected but idle Router still has a physical fiber.
+	for (const [index, { jack, pad, module }] of shift.card.sockets.entries()) {
+		if (module?.outputs && isDispatch(module.input)) {
+			for (const [host, target] of module.outputs.entries()) {
+				if (pins[index] !== 2 && pins[index] !== host) continue;
+				const i = Math.min(pad, target),
+					j = Math.max(pad, target);
+				pairs.set(i * 10 + j, [i, j]);
+			}
+		}
 		if (
 			jack === undefined ||
 			!pins[index] ||

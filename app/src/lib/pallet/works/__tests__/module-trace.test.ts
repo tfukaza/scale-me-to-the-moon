@@ -26,6 +26,43 @@ describe('Node.js pallet paths', () => {
 	const empty = first.card.sockets.findIndex((s) => s.module?.input === 'empty');
 	const gate = first.card.sockets.findIndex((s) => s.module?.input === 'return');
 
+	it('hands each stamp to the Router inside a single reservation and shows the measured owner', () => {
+		const shift = kitShifts.find((s) => s.key === 'kits/sharding/1')!;
+		const play = new Playback(shift, [1, 10, 10, 1, 1, 1]);
+		expect(working(at(play, 4))).toEqual([3]);
+		expect(at(play, 4).sockets[3].stamp).toEqual({ loaded: true, part: 0 });
+		expect(at(play, 12).sockets[3].stamp).toEqual({ loaded: true, part: 0 });
+		expect(at(play, 13).sockets[3].stamp).toBeUndefined();
+		expect(at(play, 23).sockets[3].stamp).toEqual({ loaded: true, part: 1 });
+		expect(at(play, 223).sockets[3].stamp).toEqual({ loaded: false, part: 1 });
+		expect(working(at(play, 6.5))).toEqual([4]);
+		expect(at(play, 6.5).sockets[3].signal).toBe(1);
+		expect(at(play, 7).sockets[4].destinations).toEqual([2]);
+		expect(working(at(play, 9))).toEqual([]);
+		expect(at(play, 9).sockets[4]).toMatchObject({ signal: 1, destinations: [2] });
+		expect(at(play, 13).sockets[4].destinations).toEqual([]);
+		expect(at(play, 23).sockets[4].destinations).toEqual([3]);
+		expect(at(play, 223).sockets[4].destinations).toEqual([3]);
+		const swapped = new Playback(shift, [1, 10, 5, 1, 1, 1]);
+		expect(at(swapped, 223).sockets[4].destinations).toEqual([2]);
+		expect(at(swapped, 23).sockets[4].destinations).toEqual([3]);
+		const disconnected = new Playback(shift, [1, 10, 10, 1, 1, 0]);
+		expect(working(at(disconnected, 7))).toEqual([3]);
+		expect(at(disconnected, 9).sockets[3].blocked).toBe(true);
+		expect(at(disconnected, 23).sockets[4].destinations).toEqual([]);
+		const oneDisk = new Playback(shift, [0, 10, 10, 1, 1, 1]);
+		expect(at(oneDisk, 23).sockets[4].destinations).toEqual([2]);
+	});
+
+	it('keeps the idle fiber to a bare platform until its Router is unplugged', () => {
+		const wired = new Playback(lab, [1, 0, 2, 2, 0, 0]);
+		expect(wired.wires).toContainEqual([1, 3]);
+		expect(wired.wires).toContainEqual([1, 2]);
+		const removed = new Playback(lab, [3, 0, 2, 2, 0, 0]);
+		expect(removed.wires).not.toContainEqual([1, 3]);
+		expect(removed.wires).toContainEqual([1, 2]);
+	});
+
 	it('uses only the admitted lane and leaves the return gate quiet during storage', () => {
 		const play = new Playback(first, [1, 1, 1, 1, 1]);
 		expect(working(at(play, 0))).toEqual([]);

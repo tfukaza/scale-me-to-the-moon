@@ -4,7 +4,7 @@
 	import { replaceState } from '$app/navigation';
 	import PixelIcon from '$lib/factory/PixelIcon.svelte';
 	import ModuleDeck from './ModuleDeck.svelte';
-	import { platformsFor, platformMount } from './platform';
+	import { isDispatch, routePin, platformsFor, platformMount } from './platform';
 	import FloorControls from './FloorControls.svelte';
 	import GameWindow from '$lib/ui/GameWindow.svelte';
 	import { mountShellLoop } from '$lib/ui/GameShell.svelte';
@@ -132,6 +132,16 @@
 	let info = $state(false);
 	const modules = $derived(!!campaign && card.sockets.some((s) => !!s.module));
 	const hosts = $derived(platformsFor(card));
+	const outputs = $derived.by(() => {
+		const port = card.sockets[leadPreview]?.module;
+		return isDispatch(port?.input) ? port?.outputs : undefined;
+	});
+	function toggleRoute(i: number) {
+		const host = outputs?.indexOf(i) ?? -1;
+		if (host < 0) return false;
+		place(leadPreview, routePin(play.pins[leadPreview], host));
+		return true;
+	}
 	const cpuLease = $derived(modules ? receipt.checks.find((c) => c.resource === 'cpu') : undefined);
 	const moduleFrame = $derived.by(() => {
 		void time;
@@ -373,7 +383,7 @@
 			!!campaign,
 			!!campaign && !!card.controls,
 			room,
-			hosts.length > 0,
+			hosts.some((h) => h.bays[0].module.input === 'matcher') ? 'stamps' : hosts.length > 0,
 		);
 	}
 	function saveBuild() {
@@ -505,6 +515,7 @@
 		linkSlot = linkSlot === index ? -1 : index;
 	}
 	function focus(i: number) {
+		if (toggleRoute(i)) return;
 		if (armed) {
 			if (armed.jack === i) {
 				place(linkSlot, play.pins[linkSlot] ? 0 : 1);
@@ -600,6 +611,7 @@
 	function drop(event: DragEvent, i: number) {
 		event.preventDefault();
 		hover = -1;
+		if (event.dataTransfer?.getData('application/x-moon-module') && toggleRoute(i)) return;
 		const cable = event.dataTransfer?.getData('application/x-factory-lead');
 		if (cable) {
 			const j = wireSlot(Number(cable), i);
@@ -1231,21 +1243,32 @@
 					{@const pad = card.pads[i]}
 					{@const pins = play.pinsByPad[i]}
 					{@const fixed = !pins.length}
+					{@const receiver = outputs?.indexOf(i) ?? -1}
+					{@const connected =
+						receiver >= 0 && (play.pins[leadPreview] === 2 || play.pins[leadPreview] === receiver)}
 					{@const mountedHost = hosts.some((h) => h.pad === i)}
 					{@const labelY = (p.y + (mountedHost ? platformMount.label : 37)) * floor.unit}
 					<button
 						class="machine"
 						class:mountedHost
 						class:miss={faultPad === i}
-						class:destination={armed?.jack === i}
+						class:destination={armed?.jack === i || receiver >= 0}
 						class:here={armed?.jack === i ||
+							receiver >= 0 ||
 							selected === i ||
 							hover === i ||
 							(source >= 0 && wireSlot(source, i) >= 0)}
 						class:active={moduleFrame?.hosts[i]?.working ?? (stamp?.pad === i && time > 0)}
 						class:outage={moduleFrame?.hosts[i]?.offline}
 						class:fixed
-						aria-label={pad.name + (fixed ? ' · Inspect' : ' · Fit parts')}
+						aria-label={pad.name +
+							(receiver >= 0
+								? connected
+									? ' · Unplug'
+									: ' · Connect'
+								: fixed
+									? ' · Inspect'
+									: ' · Fit parts')}
 						aria-pressed={selected === i}
 						data-pad={i}
 						style:left={Math.round(p.x * floor.unit) + 'px'}
@@ -1266,7 +1289,17 @@
 						ondragleave={() => (hover = -1)}
 						ondrop={(e) => drop(e, i)}
 					>
-						<span>{faultPad === i ? '× ' : fixed ? '' : '+ '}{pad.name}</span>
+						<span
+							>{receiver >= 0
+								? connected
+									? '− '
+									: '+ '
+								: faultPad === i
+									? '× '
+									: fixed || mountedHost
+										? ''
+										: '+ '}{pad.name}</span
+						>
 						{#if fixed && receipt.fitted?.[i]?.offline}<small>Offline</small>{/if}
 						{#if !fixed && (!campaign || details)}<small>{pins.map(mounted).join(' · ')}</small>{/if}
 					</button>
@@ -2228,6 +2261,9 @@
 		pointer-events: none;
 	}
 	.machine.mountedHost.destination:before {
+		width: calc(190 * var(--art-unit));
+		left: calc(50% - 95 * var(--art-unit));
+		height: calc(153 * var(--art-unit));
 		pointer-events: auto;
 	}
 	.field {

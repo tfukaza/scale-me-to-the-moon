@@ -6,9 +6,15 @@ import {
 	type Route,
 } from '../../game/resources/packet-line';
 import { fit, wired, type Port } from './fitting';
+import { modulePins } from './modules';
 import type { Line, OrderCard, Pad, Check, Receipt } from './types';
 
-type Part = Port<Route>;
+export interface PathSettings extends Route {
+	stampFilter?: boolean;
+	ownerRouter?: boolean;
+	ownerLead?: boolean;
+}
+type Part = Port<PathSettings>;
 type Limit = { metric: keyof typeof measures; target: number; max?: boolean };
 export interface PathCard extends OrderCard {
 	sockets: readonly Part[];
@@ -45,7 +51,12 @@ export function measurePath(
 	seed: number,
 	inspect?: (run: PacketLine) => ReadonlySet<Demand>,
 ) {
-	const p = fit({ ...stockRoute, ...c.fixed }, c.sockets, pins);
+	const p = fit<PathSettings>({ ...stockRoute, ...c.fixed }, c.sockets, modulePins(c.sockets, pins));
+	// A fitted matcher classifies stamps. Its masks only affect ownership
+	// if the signal reaches a Router. The stock path always goes to A.
+	const modular = p.stampFilter !== undefined;
+	const linked = p.stampFilter && p.ownerRouter && p.ownerLead;
+	if (modular && !linked) p.writeToB = p.readToB = 0;
 	const hosts = c.load.hostPads;
 	if (hosts) {
 		p.hostSlots = hosts.map((pad) => {
@@ -57,6 +68,25 @@ export function measurePath(
 	const { stats: s, received, marks } = trial;
 	const judge = (line: PacketLine) => {
 		const complete = inspect?.(line);
+		if (modular) {
+			if (p.stampFilter)
+				for (const m of line.marks) {
+					if (m.routeTo !== undefined) m.routeVia = linked ? 'filter-router' : 'filter';
+				}
+			const fault = !p.stampFilter
+				? 'No Filter'
+				: !p.ownerRouter
+					? 'No Router'
+					: !p.ownerLead
+						? 'Filter disconnected'
+						: p.shards === 1
+							? 'B disconnected'
+							: undefined;
+			if (fault)
+				for (const { mark, at, demand } of line.received) {
+					if (mark.slip?.late) mark.text = fault + ' · A only · ' + (at - demand.at) + ' ms · late';
+				}
+		}
 		return ({ at, demand: d, version }: (typeof received)[number]) =>
 			at - d.at <= c.limit &&
 			(!complete || complete.has(d)) &&

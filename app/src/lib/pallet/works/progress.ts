@@ -38,7 +38,7 @@ export function resume(storage: Pick<Storage, 'getItem'>, boards: readonly Shift
 		const saved = data?.builds[board.key];
 		if (!Array.isArray(saved)) continue;
 		const sockets = board.card.sockets;
-		// The first platform builds had a fixed return lead on every worker.
+		// Restore components previously fixed in place, including local leads.
 		const pins = modulePins(sockets, saved);
 		if (
 			pins.length === sockets.length &&

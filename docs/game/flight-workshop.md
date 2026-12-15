@@ -52,19 +52,42 @@ The [pacing test](../../app/src/lib/pallet/works/__tests__/replay-pace.test.ts) 
 
 ## Building on Node.js
 
-[The CPU lab](http://127.0.0.1:5197/campaign?chapter=night&goal=1&extra=1) exposes the routing and placement problem after the introductory Store and Clone exercise. Two Node.js hosts share three rented CPUs. Each socket accepts a Filter, an Assembler or an empty slot. The router can send each input type to A, B or both.
+### Route by a part stamp
+
+[Play Two owners](http://127.0.0.1:5197/campaign?chapter=sharding) or [watch the 28-second build](recordings/filter-router.mp4). Eight saves arrive in a burst. Four empty pallets then ask for the latest kits. Every request has 72 ms.
+
+![The Filter reads a nose cone stamp and sends its result across the short lead to the Router](art/filter-router.png)
+
+1. Fit a Router in the free bay on Node.js. Attach PostgreSQL B to the platform using its fiber jack. Both disks are ready, but A still gets all the traffic.
+2. Tap the Filter's output and then the Router. Set the nose cone and capsule on the **loaded** row. Run it. The save reached B, but a later empty pallet went to A. The receipt shows the two owners.
+3. Set the same two stamps on the **empty** row and replay. Watch the outline jump to the stamp being read, the signal travel between machines and the selected Router arm rise. Follow the outgoing fiber to the warehouse.
+
+| Experiment | Correct within 72 ms |
+| --- | ---: |
+| Both disks, matching stamps, Filter unplugged | 2/12 |
+| Nose cone and capsule to B only on saves | 9/12 |
+| Opposite partitions on saves and lookups | 8/12 |
+| Any two families to B for both saves and lookups | 12/12 |
+
+There are six winning partitions. Putting everything on one owner is consistent but slow. Balancing the saves alone leaves lookups with no way to find the saved version. The grader checks each returned kit and its deadline.
+
+For the first tray, Node.js is occupied from 4 to 9 ms. The two tools share this reservation. The Filter hands its decision to the Router at 6.5 ms and the fiber delivers it at 13 ms. This local lead takes no additional network time. The separate CPU lab below tests the cost of giving each stage its own CPU.
+
+### Route by request type
+
+[The CPU lab](http://127.0.0.1:5197/campaign?chapter=night&goal=1&extra=1) exposes the routing and placement problem after the introductory Store and Clone exercise. Two Node.js hosts share three rented CPUs. Each socket accepts a Filter, an Assembler or an empty slot. The two NGINX Routers handle blueprint searches and direct packages separately. Tap one and then a Node.js platform to add or remove its fiber. A disconnected Router refuses work. Reinstalling it leaves its leads unplugged.
 
 In the first load, two Assemblers on A and a Filter on B serve all six rush orders. Only one of the two maintenance orders returns on time. Move one Assembler to B **and** route packages to both hosts. All eight orders now pass with the same CPU count. In the second load, the order during B's outage changes to a search. Reconsider the Filter's failure domain. This example is useful for checking that a player understands horizontal scaling.
 
 ### Connect two modules
 
-[Play Match and assemble](http://127.0.0.1:5197/campaign?chapter=night&goal=3&extra=1) or [watch the 27-second build](recordings/node-platform.mp4). The first search asks for the parts of every rocket that uses cone X. Models 1 and 3 match. Both need their own cone. Inspect the returned tray to check for two cones, a nozzle and a tank.
+[Play Match and assemble](http://127.0.0.1:5197/campaign?chapter=night&goal=3&extra=1) or [watch the earlier 27-second build](recordings/node-platform.mp4). The first search asks for the parts of every rocket that uses cone X. Models 1 and 3 match. Both need their own cone. Inspect the returned tray to check for two cones, a nozzle and a tank.
 
 ![A wired Filter and Assembler sharing a Node.js platform](art/node-platform.png)
 
 - Move a CPU by dragging the module between bays or tapping both bays. Occupied bays swap. Local wires stay on their original bays. Undo restores a move in one step.
 - Choose **Wire**, then tap a source module and its neighbour. You can also drag from the small jack below a module to the next module. Its green lead passes the matching records along. Connect to the front gate to return a result. Selecting the existing destination unplugs it. Escape cancels.
-- The cone and box beside each platform are the NGINX routes for searches and direct packages. Enabling both hosts alternates calls across live destinations. An online CPU can still lack the required operation.
+- The cone and box above NGINX identify its two Routers. Enabling both hosts alternates calls across live destinations. The lit letter shows the actual recipient. An online CPU can still lack the required operation.
 
 | Three CPUs, identical workload | Rush within 112 ms | During outages | What the crew observes |
 | --- | ---: | ---: | --- |
@@ -74,7 +97,7 @@ In the first load, two Assemblers on A and a Filter on B serve all six rush orde
 
 The local connection adds no network hop. Each module still reserves its own CPU for 32 ms. At 620 ms, B is offline. A receives the search at 628 ms, hands the matches directly to the other CPU at 660 ms and finishes assembly at 692 ms. The crew receives the parts at 700 ms.
 
-The opener uses two fixed pallet inputs and a shared gate. All three CPU labs allow local wiring. Their current vocabulary supports a Filter producing matching blueprints and an Assembler consuming those matches. An Assembler emits finished parts, so a loop or a wire into another Filter cannot satisfy this contract. The remaining campaign uses its existing controls. The next design test is whether another operation can consume a typed output without adding special routing for a story.
+The opener uses two fixed pallet inputs and a shared gate. All three CPU labs allow local wiring. Their current vocabulary supports a Filter producing matching blueprints and an Assembler consuming those matches. An Assembler emits finished parts, so a loop or a wire into another Filter cannot satisfy this contract. Two owners uses a dedicated Filter bay and a Router bay. The rest of the campaign still uses its existing controls. A useful next test is whether players can predict what happens when they reverse the order of two compatible tools on a general CPU platform.
 
 ### Follow a module in service
 
@@ -140,6 +163,7 @@ node tools/art/lunar/verify-campaign.mjs --phone
 node tools/art/lunar/verify-modules.mjs
 node tools/art/lunar/verify-modules.mjs --phone
 node tools/art/lunar/record-pace.mjs platform
+node tools/art/lunar/record-pace.mjs router
 node tools/art/lunar/bake-platform.mjs --verify
 node tools/art/lunar/record-campaign.mjs
 node tools/art/lunar/record-fanout.mjs

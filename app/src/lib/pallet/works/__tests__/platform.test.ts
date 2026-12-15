@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { geometry } from '../floor';
 import { loom } from '../loom';
 import { leadPath } from '../platform-floor';
-import { platformMount, platformsFor, toolAt } from '../platform';
+import { platformMount, platformsFor, routePin, toolAt } from '../platform';
 import { matchAndAssemble } from '../kit-platform';
 import { gradKits } from '../catalog';
 
@@ -18,10 +18,12 @@ it('uses the same mount geometry for cloned pallets and two-stage queries', () =
 	};
 	const hosts = platformsFor(renamed);
 	expect(hosts.map(({ bays }) => bays.map((b) => b.patch))).toEqual([
+		[-1, -1],
 		[6, 7],
 		[8, 9],
 	]);
 	expect(hosts.map(({ bays }) => bays.map((b) => toolAt(b, renamed.start[b.index])))).toEqual([
+		['router', 'router'],
 		['filter', 'assemble'],
 		['assemble', 'empty'],
 	]);
@@ -67,4 +69,9 @@ it('fits both full platforms and their controls after resizing on fractional gri
 			}
 		}
 	}
+});
+
+it('disconnects individual dispatch fibers without removing the mounted Router', () => {
+	expect([0, 1, 2, 3, 4].map((pin) => routePin(pin, 0))).toEqual([4, 2, 1, 3, 0]);
+	expect([0, 1, 2, 3, 4].map((pin) => routePin(pin, 1))).toEqual([2, 4, 0, 3, 1]);
 });

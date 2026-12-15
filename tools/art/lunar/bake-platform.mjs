@@ -10,15 +10,15 @@ import { raster } from './raster.mjs';
 process.chdir(import.meta.dirname);
 const path = '../../../app/static/machines/pallet-platform.png';
 const stockPath = '../../../app/static/machines/pallet-platform-stock.png';
-const stock = new PNG({ width: 200, height: 44 });
-const atlas = new PNG({ width: 480, height: 800 });
+const stock = new PNG({ width: 240, height: 44 });
+const atlas = new PNG({ width: 480, height: 1088 });
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 try {
 	const page = await artStudio(browser);
-	async function bake(row, phase, x, y, w, h, ox, oy, sheet = atlas, size = 1) {
+	async function bake(row, phase, x, y, w, h, ox, oy, sheet = atlas, size = 1, route = 'both') {
 		const data = await page.evaluate(
 			async (args) => (await import('/pallet-platform.js')).platformFrame(...args),
-			[row, phase, w, h, ox, oy, size],
+			[row, phase, w, h, ox, oy, size, route],
 		);
 		const src = PNG.sync.read(Buffer.from(data, 'base64'));
 		const frame = raster(src, 6, 'Node.js platform ' + row + '/' + phase);
@@ -38,15 +38,33 @@ try {
 			const pixels = await bake(row, phase, 80 * phase, 160 + 96 * i, 80, 96, 40, 72);
 			assert.ok(!frames.some((f) => pixels.equals(f)), row + ' missing stroke ' + phase);
 			frames.push(pixels);
-			if (!phase) {
-				// The resting pose has a tighter crop than the full stroke.
-				for (let y = 0; y < 96; y++)
-					for (let x = 0; x < 80; x++) {
-						if (pixels[4 * (y * 80 + x) + 3])
-							assert.ok(x >= 4 && x < 76 && y >= 9 && y < 89, row + ' clipped in maintenance');
-					}
-				dim(4, 169 + i * 96, 72, 80, 256 + (i % 3) * 72, 640 + Math.floor(i / 3) * 80);
+			if (!phase) maintenance(row, i, pixels, 0, 160 + i * 96);
+		}
+	}
+	// Keep the old mount registration and atlas offsets. Only the six
+	// router frames vary with the actual A, B or simultaneous A+B dispatch.
+	await bake('router', 0, 200, 0, 40, 44, 20, 34, stock, 0.5);
+	// This spare cell next to the printer holds the two folded contacts.
+	const parked = await bake('router', 0, 400, 48, 80, 96, 40, 72, atlas, 1, 'unwired');
+	maintenance('router', 5, parked, 400, 48);
+	const branches = [parked];
+	assert.ok(!receiver(parked, 7) && !receiver(parked, 51), 'Unwired switch still engaged');
+	for (const [i, route] of ['a', 'b', 'both'].entries()) {
+		let idle;
+		for (let phase = 0; phase < 6; phase++) {
+			const pixels = await bake('router', phase, phase * 80, 800 + i * 96, 80, 96, 40, 72, atlas, 1, route);
+			assert.ok(!branches.some((f) => pixels.equals(f)), 'Missing switch pose ' + route + '/' + phase);
+			// A lamp alone cannot demonstrate which output is connected.
+			if (!phase) idle = pixels;
+			for (const [side, x] of [
+				['a', 7],
+				['b', 51],
+			]) {
+				const raised = route === 'both' || route === side;
+				assert.equal(receiver(pixels, x), raised, 'Wrong receiver for ' + route);
+				if (phase > 0) assert.equal(moved(pixels, idle, x), raised, 'Wrong arm moved for ' + route);
 			}
+			branches.push(pixels);
 		}
 	}
 } finally {
@@ -65,7 +83,7 @@ for (const [file, sheet] of [
 }
 
 // Opaque maintenance masks keep the floor from showing through stacked
-// sprites. Only these six resting layers need the dim lighting treatment.
+// sprites. Only the resting layers need the dim lighting treatment.
 function dim(sx, sy, w, h, dx, dy) {
 	const shadow = new Map();
 	for (let y = 0; y < h; y++)
@@ -80,4 +98,28 @@ function dim(sx, sy, w, h, dx, dy) {
 			}
 			atlas.data.set(shadow.get(id), 4 * (dx + x + (dy + y) * atlas.width));
 		}
+}
+
+// The resting pose has a tighter crop than the full stroke.
+function maintenance(row, i, pixels, sx, sy) {
+	for (let y = 0; y < 96; y++)
+		for (let x = 0; x < 80; x++) {
+			if (pixels[4 * (y * 80 + x) + 3])
+				assert.ok(x >= 4 && x < 76 && y >= 9 && y < 89, row + ' clipped in maintenance');
+		}
+	dim(sx + 4, sy + 9, 72, 80, 256 + (i % 3) * 72, 640 + Math.floor(i / 3) * 80);
+}
+
+// A seated outlet clears the top of a retracted outlet by several pixels.
+// Sample each collar away from the shared input and the illuminated plinth.
+function receiver(pixels, x) {
+	for (let y = 8; y < 26; y++) for (let j = x; j < x + 22; j++) if (pixels[4 * (80 * y + j) + 3]) return true;
+	return false;
+}
+function moved(pixels, idle, x) {
+	for (let y = 8; y < 33; y++) {
+		const start = 4 * (80 * y + x);
+		if (!pixels.subarray(start, start + 88).equals(idle.subarray(start, start + 88))) return true;
+	}
+	return false;
 }

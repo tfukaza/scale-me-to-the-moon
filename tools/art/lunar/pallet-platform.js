@@ -384,6 +384,95 @@ function echo(m, phase) {
 	}
 }
 
+// A duplex optical switch. The side keepers share a fixed inlet but have
+// independent contacts, so simultaneous transfers can use both at once.
+// The plugged sides sit high in their forks. On the way out of the inlet,
+// each signal drives a ferrule along the guide into the sprung receiver.
+function router(m, phase, route) {
+	const enamel = 0x8a4844,
+		gasket = 0x523336;
+	shoe(m, enamel, phase);
+	// Winding drum and cable guides tucked behind the moving arms.
+	m.post(-8, -8, 16, 12, 4, iron);
+	m.post(-8, -8, 20, 10.5, 7, pine);
+	m.post(-8, -8, 27, 11, 1.6, steel);
+	m.post(-8, -8, 28.6, 9, 1.2, ink);
+	m.post(-8, -8, 29.8, 5, 1.4, sage);
+	for (const side of ['a', 'b']) {
+		const engaged = route === side || route === 'both';
+		const hot = phase > 0 && engaged;
+		const point = (u, v, h) => (side === 'a' ? [u, v, h] : [v, u, h]);
+		const post = (u, v, h, r, d, tint) => m.post(...point(u, v, h), r, d, tint);
+		const shaft = (u, v, h, r, d, tint) => m.shaft(...point(u, v, h), r, d, tint, side === 'b');
+		// Vertical guides seat the upper receiver as the clutch engages.
+		const lift = engaged ? [0, 0.5, 1, 3, 4, 2][phase] : -8;
+		const height = 51 + lift;
+		post(-16, 4, 16, 6.6, 6, slate);
+		post(-16, 4, 22, 5.5, 15, gasket);
+		post(-16, 4, 35, 6, 2, steel);
+		post(-16, 4, 37, 3.2, height - 37, nickel);
+		// A separate front stanchion keeps the unselected, lowered port
+		// legible against the dark well when its arm is folded away.
+		post(-16, 15, 16, 6.6, 4, steel);
+		post(-16, 15, 20, 5.4, 10, iron);
+		post(-16, 15, 30, 3.4, height - 30, steel);
+		post(-16, 15, 29, 5.9, 1.5, nickel);
+		// Flexible line carries the signal away from the high selector.
+		m.tube(
+			[
+				point(-17, 13, height),
+				point(-21, 9, height + 1),
+				point(-22, -3, height - 4),
+				point(-20, -9, 29),
+				point(-17, -9, 24),
+			],
+			1.75,
+			slate,
+		);
+		shaft(-16, 10, height, 5, 13, steel);
+		// Metal receiver and its launch lamp. One ring on A, two on B.
+		post(-16, 15, height - 6, 7.2, 3, ink);
+		post(-16, 15, height - 3, 7.9, 7, engaged ? enamel : slate);
+		post(-16, 15, height + 3, 8.4, 2, engaged ? nickel : steel);
+		if (side === 'b') post(-16, 15, height - 1, 8.3, 1.5, engaged ? nickel : steel);
+		post(-16, 15, height + 5, 7.1, 1.5, ink);
+		const lit = hot && phase >= 3;
+		m.drum(
+			...point(-16, 15, height + 6.5),
+			5.8,
+			lit ? 2.3 : 1,
+			lit ? lamp(0xadfaff) : finish(engaged ? green : iron),
+		);
+		// Telescoping optical coupler. Its nose drops into a low detent when
+		// disconnected. Both sides pivot on the same front bearing.
+		const start = point(14, 14, 23);
+		const end = engaged ? point(-16, 14, height) : point(-11, 14, 26);
+		const along = (p) => start.map((v, i) => v + (end[i] - v) * p);
+		m.strut(start, end, 4.7, engaged ? nickel : slate);
+		if (!engaged) m.strut(along(0.56), along(0.63), 5.1, steel);
+		m.strut(along(0.07), along(0.35), 6.2, engaged ? enamel : slate);
+		m.strut(along(0.29), along(0.36), 6.6, steel);
+		m.strut(along(0.8), end, 5.6, engaged ? steel : iron);
+		if (engaged) {
+			const stop = [0.36, 0.39, 0.5, 0.66, 0.72, 0.57][phase];
+			m.strut(along(stop), along(stop + 0.16), 6.3, sage);
+			if (hot) m.strut(along(stop + 0.02), along(stop + 0.15), 6.9, nickel, 16, 5).material = lamp(0x8cecd2);
+		}
+	}
+	for (const [h, r, depth, c] of [
+		[16, 11, 4, iron],
+		[20, 10, 7, enamel],
+		[27, 10.5, 1.5, nickel],
+		[28.5, 9, 1.2, gasket],
+		[29.7, 7, 1.2, ink],
+	])
+		m.post(14, 14, h, r, depth, c);
+	for (const t of [-1, 0, 1]) {
+		m.block(21 + t * 3, 21 - t * 3, 22, 2, 1.6, 4, steel).rotation.y = Math.PI / 4;
+	}
+	m.drum(14, 14, 31, 5, 1.5, phase > 0 && phase <= 2 ? lamp(0xadfaff) : finish(steel));
+}
+
 // Each bay has one inward-facing lead socket. The two views share geometry,
 // but the light and shadow differ on the X and Z faces.
 function inlet(m, side) {
@@ -408,12 +497,23 @@ function lock(m) {
 	}
 }
 
-const builders = { lock, inlet, base: foundation, return: reply, assemble, clone, echo, filter, store };
-export function platformFrame(row, phase, width, height, ox, oy, size) {
+const builders = {
+	router,
+	lock,
+	inlet,
+	base: foundation,
+	return: reply,
+	assemble,
+	clone,
+	echo,
+	filter,
+	store,
+};
+export function platformFrame(row, phase, width, height, ox, oy, size, route) {
 	return releaseFrame(
 		(m, first, move, scene) => {
 			const start = first();
-			builders[row](m, phase);
+			builders[row](m, phase, route);
 			// Bake smaller, separately lit stock models at their native density.
 			if (size === 1) return;
 			for (let n = start; n < scene.children.length; ++n) {

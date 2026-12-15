@@ -9,6 +9,8 @@ export interface Pad {
 	settingsFrom?: number;
 }
 export interface Socket {
+	/** Fitted by default only when opening a build from before these sockets existed. */
+	legacyPin?: number;
 	/** Optional second endpoint. A cable fits position 1, position 0 unplugs. */
 	jack?: number;
 	/** A physical part or payload at each setting. Also mounts directly on the machine. */
@@ -18,8 +20,10 @@ export interface Socket {
 	/** A local lead, indexed by source and destination bay. The default path returns the result. */
 	patch?: { from: number; to: number };
 	module?: {
-		input: 'loaded' | 'empty' | 'return' | 'cpu' | 'blueprint' | 'package';
+		input: 'loaded' | 'empty' | 'return' | 'cpu' | 'blueprint' | 'package' | 'matcher' | 'router';
 		parts: readonly string[];
+		/** Physical A and B terminals for a two-output Router. */
+		outputs?: readonly [number, number];
 		sprites: readonly number[];
 	};
 	toggles?: readonly string[];

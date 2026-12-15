@@ -1,11 +1,12 @@
 import { inspectOrder, piece, requestSlip, type Inspection } from '../../game/resources/order';
 import type { Supply } from '../../game/resources/packing-slip';
 import type { PacketLine, Route, Demand } from '../../game/resources/packet-line';
-import { path, measurePath, type PathCard } from './path';
+import { path, measurePath, type PathCard, type PathSettings } from './path';
 import { socket, type Port } from './fitting';
 import type { Line } from './types';
 
 const pin = socket<Route>();
+const mount = socket<PathSettings>();
 const incoming = pin(
 	1,
 	'echoLoaded',
@@ -38,14 +39,29 @@ function sorter(field: 'writeToB' | 'readToB', title: string): Port<Route> {
 		return [label, i];
 	});
 	return {
-		...pin(
-			1,
-			field,
-			title,
-			'Selected stamps go to B when connected. Others go to A. Node.js lists the loaded filter first, then the empty filter.',
-			...choices,
-		),
+		...pin(1, field, title, 'The Filter marks these stamps for B. A receives the rest.', ...choices),
 		symbols: families.map((name, part) => ({ name, part, reach: 2 })),
+	};
+}
+
+function routingModule(input: 'matcher' | 'router', name: string, help: string): Port<PathSettings> {
+	const port = mount(
+		1,
+		input === 'matcher' ? 'stampFilter' : 'ownerRouter',
+		name,
+		help,
+		['Empty', false],
+		[name, true],
+	);
+	return {
+		...port,
+		module: {
+			input,
+			outputs: input === 'router' ? [2, 3] : undefined,
+			parts: port.options,
+			sprites: [0, input === 'matcher' ? 1 : 2],
+		},
+		legacyPin: 1,
 	};
 }
 
@@ -223,7 +239,7 @@ const extra = new Map<KitCard, KitCard>();
 function chapter(
 	id: string,
 	goals: Brief[],
-	shape?: (base: PathCard) => Pick<PathCard, 'sockets'> & { start?: readonly number[] },
+	shape?: (base: PathCard) => Pick<PathCard, 'sockets'> & Partial<Pick<PathCard, 'pads' | 'start'>>,
 ) {
 	const original = path.cards.filter((c) => c.id === id);
 	const group = goals.map(({ requests: schedule, ...goal }, i): KitCard => {
@@ -393,24 +409,40 @@ chapter(
 	[
 		{
 			title: 'Two owners',
+			promise: '12 kits · 72 ms each',
 			brief:
-				'Eight kits arrive in repeating stamp order. Store them, then serve four reads within 72 ms each. Each tray must find its own kit.',
+				'Eight saves, then four reads. Owner A takes every tray by default. A Filter marks stamps for B and a Router sends them there. Each trip has 72 ms.',
 			lesson:
 				'Splitting ownership let both disks write in parallel. A lookup needed the same stamp rule as the write. Replication alone would leave one writer.',
 		},
 	],
 	(base) => ({
+		pads: base.pads.map((pad, i) => (i === 2 ? { ...pad, name: 'PostgreSQL A' } : pad)),
 		sockets: [
 			{
 				...base.sockets[0],
 				title: 'PostgreSQL B',
 				options: ['Unwired', 'Connect'],
-				help: 'Attach a second independent owner. Set both stamp filters at Node.js.',
+				help: 'Attach a second independent owner to Node.js.',
 			},
 			sorter('writeToB', 'Loaded → B'),
 			sorter('readToB', 'Empty → B'),
+			routingModule('matcher', 'Filter', 'Mark the stamps for B on loaded and empty trays.'),
+			routingModule('router', 'Router', 'Send marked trays to B when connected. All others go to A.'),
+			{
+				...mount(
+					1,
+					'ownerLead',
+					'Filter out',
+					'Feed the Filter result into the Router.',
+					['Disconnected', false],
+					['Router', true],
+				),
+				patch: { from: 3, to: 4 },
+				legacyPin: 1,
+			},
 		],
-		start: [0, 0, 0],
+		start: [0, 0, 0, 1, 0, 0],
 	}),
 );
 const [, revisit] = chapter('blog', [

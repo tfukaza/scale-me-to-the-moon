@@ -3,7 +3,7 @@ import type { Point } from '../../game/polyline';
 import { cargoArt, tray } from '../cargo';
 import type { ModuleFrame } from './module-trace';
 import { platformMount as mount, toolAt, type Platform } from './platform';
-import { paintPlatform, platformArt } from './platform-art';
+import { paintPlatform, platformArt, type PlatformRoute } from './platform-art';
 
 type Pen = CanvasRenderingContext2D;
 
@@ -19,11 +19,23 @@ export function platformFloor(
 	c: Pen,
 	all: Record<string, HTMLImageElement>,
 	{ x, y }: Point,
-	{ pad, bays, gate }: Platform,
+	{ pad, bays, gate, secondary }: Platform,
 	pins: readonly number[],
 ) {
 	const tools = bays.map((b) => toolAt(b, pins[b.index]));
+	const direction = (frame: ModuleFrame, i: number): PlatformRoute => {
+		const b = bays[i];
+		if (!b.module.outputs) return 'unwired';
+		const [a, other] = b.module.outputs;
+		const live = frame.sockets[b.index].destinations;
+		if (live.length) return live.includes(a) ? (live.includes(other) ? 'both' : 'a') : 'b';
+		if (b.module.input === 'router') return pins[secondary] ? 'both' : 'a';
+		const mode = pins[b.index];
+		return mode === 0 ? 'a' : mode === 1 ? 'b' : mode === 2 ? 'both' : 'unwired';
+	};
 	const leads = bays.map((b, i) => {
+		if (b.patch < 0 && gate < 0) return;
+		const matcher = b.module.input === 'matcher';
 		const side = i ? 1 : -1;
 		const setting = pins[b.patch] ?? 0;
 		const run = leadPath(x, y, side, setting === 1);
@@ -31,7 +43,7 @@ export function platformFloor(
 		const alternate = leadPath(x, y, side, setting !== 1);
 		const jack = run[0];
 		const input = run[run.length - 1];
-		const attached = setting !== 2 && tools[i] !== 'empty';
+		const attached = (matcher ? setting === 1 : setting !== 2) && tools[i] !== 'empty';
 		const dir = -side;
 		const color = setting === 1 ? '#8cccb3' : '#90b5d2';
 		const anchor = x + side * 92;
@@ -53,7 +65,7 @@ export function platformFloor(
 					c.fillRect(Math.round(p.x) - 2, Math.round(p.y) - 2, 5, 5);
 				}
 			}
-			if (preview === b.index) {
+			if (preview === b.index && (!matcher || !attached)) {
 				// Trace the alternate connection on the actual deck without fitting it.
 				const alpha = c.globalAlpha;
 				c.globalAlpha = 0.7;
@@ -63,7 +75,13 @@ export function platformFloor(
 			}
 			if (gate < 0) {
 				c.fillStyle =
-					state.blocked || setting === 2 ? '#f19583' : hot ? '#effff3' : attached ? color : '#6a7e85';
+					state.blocked || setting === 2 || (matcher && !attached)
+						? '#f19583'
+						: hot
+							? '#effff3'
+							: attached
+								? color
+								: '#6a7e85';
 				c.fillRect(jack.x - 3, jack.y - 2, 7, 4);
 			} else {
 				tray(c, anchor, y - 6, 0, 1, b.module.input === 'loaded', b.module.input === 'loaded');
@@ -98,9 +116,11 @@ export function platformFloor(
 			reduced && b ? 2 : b,
 			reduced && reply > 0 ? 2 : reply,
 			host.offline,
+			direction(frame, 0),
+			direction(frame, 1),
 		);
 		if (host.offline) c.globalAlpha = 0.48;
-		for (const lead of leads) lead(frame, reduced, preview);
+		for (const lead of leads) lead?.(frame, reduced, preview);
 		c.globalAlpha = 1;
 	};
 }
