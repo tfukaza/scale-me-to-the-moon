@@ -53,7 +53,8 @@ export interface Route {
 	shards: number;
 	copy: boolean;
 	publicCopy: boolean;
-	editorCopy: boolean;
+	/** No override means a pallet with a save receipt follows the normal read route. */
+	editorCopy?: boolean;
 	sync: boolean;
 	decline: boolean;
 	fence: boolean;
@@ -308,7 +309,7 @@ export class PacketLine {
 			this.blocked.set(d, this.mark(pad, 'drop', d.key, 'The app has no store.'));
 			return;
 		}
-		const useCopy = !d.put && (d.editor ? p.editorCopy : p.publicCopy);
+		const useCopy = !d.put && (d.editor ? (p.editorCopy ?? p.publicCopy) : p.publicCopy);
 		if (useCopy && !p.copy) {
 			this.blocked.set(
 				d,

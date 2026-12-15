@@ -111,7 +111,7 @@ function inspect(trial: PacketLine, card: KitCard) {
 		const prior = save && (split || !result.slip.complete) ? 'Saved at ' + save.name + ' → ' : '';
 		const query = card.showQuery && trial.queries.get(d);
 		mark.text =
-			(d.editor ? 'Rae · ' : '') +
+			(d.editor ? 'Rae · ' : !d.put && d.expect === undefined ? 'Visitor · ' : '') +
 			host +
 			'Kit ' +
 			(d.key + 1) +
@@ -132,17 +132,22 @@ function inspect(trial: PacketLine, card: KitCard) {
 }
 
 interface Brief extends Partial<Pick<KitCard, 'limit' | 'start' | 'check' | 'showQuery'>> {
+	requests?: readonly Demand[];
 	title: string;
 	brief: string;
 	lesson: string;
 }
 const cards: KitCard[] = [];
 const extra = new Map<KitCard, KitCard>();
-function chapter(id: string, goals: Brief[], shape?: (base: PathCard) => Pick<PathCard, 'sockets' | 'start'>) {
+function chapter(
+	id: string,
+	goals: Brief[],
+	shape?: (base: PathCard) => Pick<PathCard, 'sockets'> & { start?: readonly number[] },
+) {
 	const original = path.cards.filter((c) => c.id === id);
-	const group = goals.map((goal, i): KitCard => {
+	const group = goals.map(({ requests: schedule, ...goal }, i): KitCard => {
 		const base = original[i];
-		const requests = base.load.requests.map((d) => ({
+		const requests = (schedule ?? base.load.requests).map((d) => ({
 			...d,
 			parcel: {
 				initial: manifest(d.key, 1),
@@ -242,22 +247,40 @@ extra.set(overnight, {
 	start: [1, 1],
 	check: [{ metric: 'good', target: 2 }],
 });
-chapter('morning-edition', [
-	{
-		title: 'Two shelves',
-		brief:
-			'Rae saves a nozzle while six visitors ask for samples. They accept either kit. Serve every tray within 64 ms.',
-		lesson:
-			'A replica needs stock and a route for empty trays. It can keep serving the fins kit while the writer saves the nozzle.',
-	},
-	{
-		title: 'Rae checks her work',
-		brief:
-			'Keep the 64 ms promise. Visitors still accept either kit, but Rae needs the new nozzle on her first read.',
-		lesson:
-			'The creator’s receipt identified a read that could not tolerate lag. A separate route protected it while the public kept using a copy.',
-	},
-]);
+const withReceipt = pin(
+	1,
+	'editorCopy',
+	'With receipt',
+	'A tray carrying its save receipt can follow public reads or take a separate route to the primary.',
+	['Primary', false],
+	['Follow public', undefined],
+);
+// Leave one service slot free on either shelf for the check. The last
+// visitor reaches the replica after the delayed copy has caught up.
+const samples: Demand[] = [{ at: 0, key: 0, put: 2 }, ...[5, 37, 69, 133, 165, 229].map((at) => ({ at, key: 0 }))];
+chapter(
+	'morning-edition',
+	[
+		{
+			title: 'Two shelves',
+			start: [0, 0, 1],
+			requests: samples,
+			brief:
+				'Rae saves a nozzle while six visitors ask for samples. They accept either kit. Serve every tray within 64 ms.',
+			lesson:
+				'The replica served fins while the primary saved the nozzle. The last visitor got the new kit. Which would Rae see with her save receipt?',
+		},
+		{
+			title: 'Rae checks her work',
+			requests: [...samples, { at: 101, key: 0, editor: true, expect: 2 }].sort((a, b) => a.at - b.at),
+			brief:
+				'Rae brings her save receipt at 101 ms. She needs the nozzle on that first read. Visitors still accept either kit. Keep every trip within 64 ms.',
+			lesson:
+				'Rae’s receipt sent her to the primary while the replica still held fins. Step forward to see the last visitor receive a nozzle from the replica.',
+		},
+	],
+	(base) => ({ sockets: [base.sockets[0], base.sockets[1], withReceipt] }),
+);
 chapter('edge-cdn', [
 	{
 		title: 'One printed ticket',

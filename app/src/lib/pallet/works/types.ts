@@ -40,6 +40,8 @@ export interface Check {
 }
 export interface Receipt {
 	fitted?: readonly Fitted[];
+	/** The particular delivery worth comparing after a clear, and any workload breakdown. */
+	review?: { box: Mark; note?: string };
 	marks: Mark[];
 	checks: Check[];
 	duration: number; // ms

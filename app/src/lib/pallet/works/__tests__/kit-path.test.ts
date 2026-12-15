@@ -131,3 +131,31 @@ it('the reader sees the actual CDN clone, including an obsolete part', () => {
 	]);
 	expect(stale.order!.wanted.map((p) => p.part)).toEqual([0, 2]);
 });
+it('isolates stale readback from latency on the same visitor schedule', () => {
+	const first = kitShifts.find((s) => s.key === 'kits/morning-edition/1')!;
+	const check = kitShifts.find((s) => s.key === 'kits/morning-edition/2')!;
+	const route = pathWins['morning-edition/1'];
+	expect(first.card.start[2]).toBe(route[2]);
+	expect(new Playback(first, route).passed).toBe(true);
+	expect(new Playback(first, [1, 0, 1]).passed).toBe(false);
+	const stale = new Playback(check, route);
+	const current = new Playback(check, pathWins['morning-edition/2']);
+	expect(stale.receipt.checks.map((c) => c.value)).toEqual([7, 0]);
+	expect(current.receipt.checks.map((c) => c.value)).toEqual([8, 1]);
+	const guarded = current.receipt.marks[current.resultBox];
+	const wrong = stale.receipt.marks[stale.resultBox];
+	expect(guarded.at).toBe(154);
+	expect(guarded.at).toBe(wrong.at);
+	expect(guarded.input?.order.actual).toEqual(wrong.input?.order.actual);
+	expect(guarded.order?.actual.map((p) => p.part)).toEqual([0, 2]);
+	expect(wrong.order?.actual.map((p) => p.part)).toEqual([0, 1]);
+	expect(current.inspect).toBe(current.resultBox);
+	for (const p of [stale, current]) {
+		const boxes = p.boxes.map((i) => p.receipt.marks[i]);
+		expect(boxes).toHaveLength(8);
+		expect(boxes.every((m) => !m.slip?.late)).toBe(true);
+		expect(boxes[5].text).toContain('Replica clone v1');
+		expect(boxes[7].text).toContain('Replica clone v2');
+		expect(p.receipt.marks.find((m) => m.op === 'copy')?.at).toBe(229);
+	}
+});

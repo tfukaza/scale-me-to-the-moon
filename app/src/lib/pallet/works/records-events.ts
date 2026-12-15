@@ -4,7 +4,7 @@ import { messageHopMs } from '../../game/traffic';
 import { LockReservations } from '../../game/resources/locks';
 import { Log } from '../../game/resources/log';
 import { RowStore } from '../../game/resources/rows';
-import { Trial, type Wiring } from './records-core';
+import { storedRow, tagAt, Trial, type Tags, type Wiring } from './records-core';
 
 export interface Inserts {
 	op: 'insert';
@@ -12,26 +12,29 @@ export interface Inserts {
 	existing: number;
 	gap: number;
 	unit: number;
-	kit?: { part: number; group?: number; atSave?: boolean; deadline: number };
+	kit?: { part: number; group?: number; atSave?: boolean; deadline: number; tank?: { part: number; tags: Tags } };
 }
 
 /** The acknowledgement callback sees exactly the rows visible at that simulated instant. */
 export function insertRows(t: Trial, w: Wiring, input: Inserts) {
 	const kit = input.kit;
-	type Row = { id: number; group: number; part: number };
+	type Row = { id: number; group: number; part: number; embedded: number };
 	const storage = new RowStore<Row>(
 		{ id: 'id', group: 'id', buckets: 1, order: [] },
 		w.index ? { id: 'id', group: 'group', buckets: 1, order: [{ field: 'id', descending: true }] } : undefined,
 	);
-	for (let id = 0; id < input.existing; id++) storage.seed({ id, group: id % 10, part: kit?.part ?? 0 });
+	for (let id = 0; id < input.existing; id++)
+		storage.seed({ id, group: id % 10, part: kit?.part ?? 0, embedded: 0 });
 	for (let k = 0; k < input.total; k++) {
 		const id = k + input.existing;
 		const at = k * input.gap;
 		t.at(at, () => {
-			t.mark(at, 1, 'work', id, 'New row ' + id + ' · group 0', 0);
+			const group = kit?.tank ? tagAt(kit.tank.tags, id) : 0;
+			const tag = kit?.tank ? 'Tank ' + group : 'Group ' + group;
+			t.mark(at, 1, 'work', id, 'New row ' + id + ' · ' + tag, 0);
 			let secondary = false;
 			storage.write(
-				{ id, group: 0, part: kit?.part ?? 0 },
+				{ id, group, part: kit?.part ?? 0, embedded: kit?.tank && w.copy ? 1 : 0 },
 				w.secondary === 'later',
 				(_, units, finish) => {
 					const cost = input.unit * units;
@@ -64,7 +67,7 @@ export function insertRows(t: Trial, w: Wiring, input: Inserts) {
 							Object.assign(entry, result);
 						} else if (row) {
 							t.count('indexed');
-							t.mark(t.now, 2, 'copy', id, 'Group 0 now contains key ' + id);
+							t.mark(t.now, 2, 'copy', id, tag + ' now contains key ' + id);
 						}
 					});
 				},
@@ -73,7 +76,7 @@ export function insertRows(t: Trial, w: Wiring, input: Inserts) {
 					const direct = row?.id === id;
 					const entry = storage.secondary?.read({
 						field: 'group',
-						value: 0,
+						value: group,
 						order: [{ field: 'id', descending: true }],
 						limit: 1,
 					}).found[0];
@@ -92,9 +95,19 @@ export function insertRows(t: Trial, w: Wiring, input: Inserts) {
 						const order = inspectOrder(wanted, actual, elapsed, kit.deadline);
 						t.count('listed', Number(kit.atSave ? order.slip.complete : listed));
 						const label = kit.group !== undefined ? 'Code ' + id : 'Blueprint ' + id;
-						const status = w.index ? (listed ? ' · listed' : ' · list pending') : ' · key only';
+						const status = w.index
+							? listed
+								? ' · listed'
+								: ' · list pending'
+							: kit.tank
+								? ' · no tank index'
+								: ' · key only';
 						const receipt = t.mark(t.now, 0, 'reply', id, label + ' · ' + elapsed + ' ms' + status, 2);
 						Object.assign(receipt, order);
+						if (kit.tank && row) {
+							receipt.input = storedRow(id, actual, kit.tank.part, row.group, row.embedded);
+							receipt.text += ' · ' + tag;
+						}
 						return;
 					}
 					t.count('direct', Number(direct));

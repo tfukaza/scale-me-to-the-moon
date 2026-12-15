@@ -116,8 +116,8 @@
 	// More than one held order can be reported at the exact closing time.
 	// An explicit step at that time must take precedence over the summary.
 	let stepped = $state(false);
-	const showingMiss = $derived(end && !stepped && play.resultBox >= 0);
-	const displayed = $derived(showingMiss ? play.resultBox : replies.findLast((i) => i <= at));
+	const showingResult = $derived(end && !stepped && play.resultBox >= 0);
+	const displayed = $derived(showingResult ? play.resultBox : replies.findLast((i) => i <= at));
 	const delivery = $derived(displayed === undefined ? undefined : receipt.marks[displayed]);
 	const showingOrder = $derived(!delivery || saved);
 	const input = $derived(inside ? delivery?.input : undefined);
@@ -159,10 +159,12 @@
 					? (delivery?.models ?? play.preview?.models)?.description
 					: saved && delivery?.stored
 						? delivery.stored.text
-						: (input?.text ?? delivery?.text),
+						: saved && delivery?.order
+							? 'Requested parts'
+							: (input?.text ?? delivery?.text),
 	);
 	const earlier = $derived(replies.findLast((i) => i < (displayed ?? -1)));
-	const later = $derived(replies.find((i) => i > (showingMiss ? play.resultBox : at)));
+	const later = $derived(replies.find((i) => i > (showingResult ? play.resultBox : at)));
 	const incident = $derived(receipt.marks[play.problem]);
 	const inspecting = $derived(!running && !!stamp?.slip && !end);
 	let brief = $state<HTMLElement>();
@@ -370,14 +372,14 @@
 		const draw = printFloor(canvas, floor.b, floor.positions, a, p);
 		render = (now, still) => {
 			draw(now, still);
-			if (view) examine(view, a, p, now, still, saved, sheet, inside, showingMiss);
+			if (view) examine(view, a, p, now, still, saved, sheet, inside, showingResult);
 		};
 	});
 	$effect(() => {
 		if (caseView && art) {
 			void width;
 			void height;
-			if (!running) examine(caseView, art, play, time, reduced, saved, orderPage, inside, showingMiss);
+			if (!running) examine(caseView, art, play, time, reduced, saved, orderPage, inside, showingResult);
 		}
 	});
 	$effect(() => {
@@ -548,8 +550,10 @@
 												? card.cargo === 'order'
 													? 'Order · '
 													: 'Saved · '
-												: showingMiss
-													? 'Miss · '
+												: showingResult
+													? play.passed
+														? 'Check · '
+														: 'Miss · '
 													: end && shift.level
 														? 'Last · '
 														: 'Box · ') + timestamp(receipt.marks[displayed].at)}
@@ -582,7 +586,9 @@
 							{#each receipt.checks as c}{#if c !== check && !c.max}
 									· {c.name} {amount(c.value)} / {c.target}{/if}{/each}
 						{/if}
-					</p>{:else}<p>{card.brief}</p>{/if}
+					</p>
+					{#if receipt.review?.note}<small>{receipt.review.note}</small>{/if}
+				{:else}<p>{card.brief}</p>{/if}
 				{#if carry && !running && !time}<small>{carry}</small>{/if}
 				{#if description}
 					<strong class:stepNote={editing || !!joint}>{description}</strong>
@@ -635,11 +641,17 @@
 								}}>Tray {orderPage + 1} / {pageCount} →</button
 							>
 						{/if}
-						{#if showingMiss}<button onclick={() => jump(play.problem)}>Trace box</button>{/if}
+						{#if showingResult}<button onclick={() => jump(play.resultBox)}>Trace box</button>{/if}
 					</div>
 					<small class="contents"
 						>{items ||
-							(order ? (showingOrder ? 'No parts requested' : 'Empty tray') : 'Waiting for a delivery')}</small
+							(input
+								? 'References only'
+								: order
+									? showingOrder
+										? 'No parts requested'
+										: 'Empty tray'
+									: 'Waiting for a delivery')}</small
 					>
 				{:else if play.steps.length}
 					<div class="row comparison">
@@ -794,7 +806,7 @@
 				<div class="rack">
 					<p>
 						{socket.help}{#if socket.jack !== undefined}
-							Drag between here and {card.pads[socket.jack].name} to toggle fiber, or tap a part.{/if}
+							{' '}Drag between here and {card.pads[socket.jack].name} to toggle fiber, or tap a part.{/if}
 					</p>
 					<div class="choices" class:sieve={!!socket.symbols}>
 						{#if socket.toggles}
@@ -951,7 +963,7 @@
 			<p>
 				{#if stamp}<strong>{card.pads[stamp.pad].name} · {timestamp(stamp.at)}</strong> {stamp.text}
 				{:else}Tap a + machine, then tap or drag a part to fit it.{#if card.sockets.some((s) => s.jack !== undefined)}
-						Drag between machines to connect or cut fiber.{/if}{/if}
+						{' '}Drag between machines to connect or cut fiber.{/if}{/if}
 			</p>
 			<button
 				onclick={() => {

@@ -4,11 +4,13 @@ Which parts belong to one kit and which belong to a supplier? Orbit used to sell
 
 A linked row holds the unusual parts separately. A wide row carries every possible slot. A flexible record carries only the occupied slots. Try all three on the same quiet orders. Then send twenty crews 34 ms apart. Each extra fetch occupies the storage lane for 24 ms and each slot costs 4 ms. Can nineteen complete kits reach their crews within 200 ms each?
 
-A replacement tank turns a quick sale into a recall. The same tank fits 100 kits. Its master and every embedded copy cost 3 ms each to change. Waiting until every copy is ready protects later crews. Starting the copies in the background can expose an older revision. Decide where to pick up the current tank and check both confirmation time and six delivered revisions.
+A replacement tank turns a quick sale into a recall. Tank 1 fits 100 of 150 kits. Tank 2 fits the other 50. Only tank 1 changes. Its master and every matching embedded copy cost 3 ms each to change. Waiting until every copy is ready protects later crews. Starting the copies in the background can expose an older revision.
+
+Compare kits 149 and 148. Which one should still have its original tank? If a stored copy and a fresh master both arrive, use the newest revision for the matching tag. Check confirmation time, pending rewrites and six deliveries. A live join can protect a read during the rewrite. What did the extra lookup buy on a row that was already current?
 
 ## Study notes
 
-RowStore holds the model slots. Shared Trial reservations govern reads and edits. The application links by tank identity and checks each cloned kit against the independent order. The profile names three templates, one master and two traffic rates. A sparse JSONB field and a flexible document share a fictional slot cost here. Database brand does not determine the winner. See [MongoDB on references and duplication](https://www.mongodb.com/docs/manual/data-modeling/best-practices/) and [the original catalog](product-catalog.md).
+RowStore holds the model slots. Shared Trial reservations govern reads and edits. The application links by tank identity and checks each cloned kit against the independent order. The profile names three templates, two masters and two traffic rates. The repeating pattern of tank tags is 1, 2, 1. The update targets the first tag. The affected keys are known up front and the model charges for writes only. A sparse JSONB field and a flexible document share a fictional slot cost here. Database brand does not determine the winner. See [PostgreSQL joins](https://www.postgresql.org/docs/current/tutorial-join.html), [MongoDB on references and duplication](https://www.mongodb.com/docs/manual/data-modeling/best-practices/) and [the original catalog](product-catalog.md).
 
 ## Try a custom schema
 

@@ -4,7 +4,7 @@
 
 Each link opens the prepared starter. Both runs use the same demand and seed 7143. The two values on each line show the starter and one successful example. **Bold** identifies the starter’s broken promises. The carry column replays the previous example on the next workload. A separate bench has different equipment.
 
-The browser exercise played all 36 goals in sequence on a 1280 × 910 desktop and a 390 × 844 touch viewport. It tried the carried example at all 15 compatible transitions. Fourteen needed another edit. In Morning edition the example already protected the editor, so the new constraint held. Moving that read to the replica fails.
+The browser exercise played all 36 goals in sequence on a 1280 × 910 desktop and a 390 × 844 touch viewport. Each of the 15 compatible transitions needed another edit with the examples below. Other successful builds can anticipate the next load. For example a player who protects the editor in Morning edition before Rae checks her work keeps that route.
 
 The last column counts passing settings among all selectable arrangements, including inactive controls. These counts measure configuration space. They overstate the number of distinct ideas, especially when a later goal makes a previously idle socket useful. Across the 19,181 goal and settings combinations the simulator accepted 233. No passing trace contained an incomplete order slip. Dispatch has one passing arrangement with late jobs because it sets two on-time quotas. Some large workloads sample their visible slips. The exercise does not prove correctness for different traffic or measure human learning. The optional two-host experiment is counted separately below.
 
@@ -19,8 +19,8 @@ The last column counts passing settings among all selectable arrangements, inclu
 | [5.1 · New parts](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=product-catalog&goal=1) | **Complete in 200 ms 1 → 3 · ≥ 3** | — | 15 / 204 |
 | [5.2 · Twenty orders](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=product-catalog&goal=2) | **Complete in 200 ms 7 → 20 · ≥ 19** | Miss | 2 / 204 |
 | [5.3 · One tank, 100 kits](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=product-catalog&goal=3) | **Tank saved 303 → 3 · ≤ 200 ms**<br>Old tanks 0 → 0 · ≤ 0<br>Complete in 200 ms 6 → 6 · ≥ 6 | Miss | 6 / 204 |
-| [6.1 · Two shelves](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=morning-edition&goal=1) | **Correct in time 1 → 7 · ≥ 7** | — | 2 / 8 |
-| [6.2 · Rae checks her work](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=morning-edition&goal=2) | **Correct in time 4 → 8 · ≥ 8**<br>**Fresh author checks 0 → 1 · ≥ 1** | Pass | 1 / 8 |
+| [6.1 · Two shelves](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=morning-edition&goal=1) | **Correct in time 4 → 7 · ≥ 7** | — | 2 / 8 |
+| [6.2 · Rae checks her work](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=morning-edition&goal=2) | **Correct in time 7 → 8 · ≥ 8**<br>**Fresh author checks 0 → 1 · ≥ 1** | Miss | 1 / 8 |
 | [7.1 · One printed ticket](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=edge-cdn&goal=1) | Correct in time 6 → 6 · ≥ 6<br>**Origin reads 6 → 1 · ≤ 1** | — | 4 / 8 |
 | [7.2 · A replacement nozzle](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=edge-cdn&goal=2) | **Correct in time 3 → 5 · ≥ 5**<br>Origin reads 1 → 2 · ≤ 2 | Miss | 1 / 8 |
 | [7.3 · The museum order](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=edge-cdn&goal=3) | **Correct in time 2 → 4 · ≥ 4**<br>**Saved links correct 1 → 3 · ≥ 3** | Miss | 4 / 8 |
@@ -73,6 +73,33 @@ The last tray takes another 41 ms in every row for app waiting, app service and 
 | Remote | Rented | Nozzle in 53 ms | Nozzle in 53 ms | 2/2 |
 
 Only one of these four extra arrangements works. Each run starts fresh. The two local files are independent snapshots. Time alone will never copy this edit. The [separate directory test](../../app/src/lib/game/resources/__tests__/packet-line.test.ts) also writes from B, then reads from both hosts to distinguish local persistence from lost updates.
+
+## Follow one component through chapters 4–6
+
+**4 · Can the same index serve every order?** At the [depot](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=blog-data) open **Stored row** after a save. Tags 1, 2 and 3 repeat. The switch to 73 preloaded models keeps the layout. The first kit uses tank 1, so the next list contains cones 72, 69, 66, 63 and 60. The list for tank 2 starts with 70. Scanning and indexing produce the same five for each tag. They inspect 73 and 5 rows respectively.
+
+| Layout | Timely kits | Timely lists | First kit |
+|---|---:|---:|---|
+| Scan, tag, join | 1/16 | 1/16 | From master in 56 ms |
+| Index, tag, join | 5/16 | 5/16 | From master in 56 ms |
+| Index, embed, join | 5/16 | 5/16 | From stored row in 56 ms, duplicate lookup |
+| Index, tag, skip | 0/16 | 16/16 | No tank at 32 ms |
+| Index, embed, skip | 16/16 | 16/16 | From stored row in 32 ms |
+
+The winning lane spends 24 ms on a kit and 14 ms on a list every 32 ms. It can absorb this burst within the deadline. A reviewer doubled the burst to 64 orders in the simulator and saw 58 arrive on time. Sustained load would require another change.
+
+**5 · Which tanks should a recall change?** Open [One tank, 100 kits](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=product-catalog&goal=3). Tank 1 appears in 100 models. Tank 2 appears in 50. Check the difference between a valid reference on **Stored row** and a missing part on **Delivery**. The first order pulls tank 1 from kit 149. The next needs tank 2 from kit 148.
+
+| JSONB layout | Writes | Pending at confirmation | Confirmation | Current orders | Kit 149 |
+|---|---:|---:|---:|---:|---|
+| Embed, wait, skip | 101 | 0 | 303 ms | 6/6 | v2 after the rewrite |
+| Embed, later, skip | 101 | 100 | 3 ms | 5/6 | Stale v1 at 240 ms |
+| Embed, later, join | 101 | 100 | 3 ms | 6/6 | Row v1, master v2 at 264 ms |
+| Tag, join | 1 | 0 | 3 ms | 6/6 | Tag 1, master v2 at 264 ms |
+
+The last two designs both win. The extra 24 ms lookup protects the hybrid while its row is waiting for the background update. The same lookup on kit 148 finds the v1 it already holds. The simulation assumes the dependent keys are known. The price of finding those keys is outside this experiment.
+
+**6 · Is a quick clone fresh?** On [Two shelves](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=morning-edition) feed the replica and route public reads to it. Keep **With receipt** on **Follow public**. The next load adds Rae at 101 ms. Every trip finishes in 53 ms. Only Rae receives a wrong kit. Her receipt shows a saved nozzle, but her delivery at 154 ms contains fins. Send receipt holders to the primary and repeat. The same request now carries the nozzle at exactly the same time. Check either adjacent visitor, then the last. Visitors at 122 and 186 ms still get fins. The replica applies the edit at 229 ms and a visitor gets the nozzle at 282 ms.
 
 ## Reproduce the comparison
 

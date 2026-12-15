@@ -3,7 +3,7 @@ import { packPage } from '../../game/resources/packing-slip';
 import { RowStore, type Order } from '../../game/resources/rows';
 import { lookup } from '../../game/resources/lookup';
 import { Relationships, writeBatch } from '../../game/resources/storage-access';
-import { Trial, type Wiring } from './records-core';
+import { storedRow, tagAt, Trial, type Tags, type Wiring } from './records-core';
 import type { Mark } from './types';
 
 export interface RangeData {
@@ -22,7 +22,7 @@ export interface FieldData {
 	fields: readonly (readonly string[])[];
 	rename?: boolean;
 	/** Model-specific fields and a component shared by every row with the same owner. */
-	kit?: { shared: number; base?: number; parts: Readonly<Record<string, number>> };
+	kit?: { shared: number; base?: number; tags?: Tags; parts: Readonly<Record<string, number>> };
 }
 type Request = 'item' | 'owner' | 'history' | 'neighbors' | 'checkout' | 'match';
 export interface Queries {
@@ -46,6 +46,8 @@ type Read = { work: number; pad?: number } & (Result | { inspect(): Result });
 
 type Activity = { id: number; account: number; bucket: number; time: number };
 const newest: Order<Activity>[] = [{ field: 'time', descending: true }, { field: 'id' }];
+const rowMs = 24;
+const pickupCost = ' (+' + rowMs + ' ms)';
 
 /** Execute a range query with the same account number regardless of physical layout. */
 function latest(t: Trial, w: Wiring, data: RangeData): Read {
@@ -195,13 +197,18 @@ function pages(t: Trial, w: Wiring, data: FieldData) {
 		order,
 	});
 	const linked = new Map<number, readonly string[]>();
-	const owners = new Map([[1, 1]]);
+	const tags = kit?.tags ?? [1];
+	const edited = tags[0];
+	const owners = new Map(tags.map((key) => [key, 1]));
+	const copies: number[] = [];
 	for (let i = 0; i < data.rows; i++) {
+		const owner = tagAt(tags, i);
+		if (data.rename && w.copy && owner === edited) copies.push(i);
 		const specs = data.fields[i % data.fields.length];
 		if (w.shape === 'linked') linked.set(i, specs);
 		rows.seed({
 			id: i,
-			owner: 1,
+			owner,
 			label: w.copy ? 1 : 0,
 			fields:
 				w.shape === 'linked'
@@ -217,20 +224,21 @@ function pages(t: Trial, w: Wiring, data: FieldData) {
 		});
 	}
 	if (data.rename) {
-		const writes = 1 + (w.copy ? data.rows : 0);
+		const writes = 1 + copies.length;
+		t.count('editWrites', writes);
 		const later = !!kit && w.secondary === 'later';
 		// A background refresh submits its next copy only when the preceding
 		// update finishes. Reads can therefore arrive between two updates.
 		function submit(i: number) {
 			const done = t.lanes.reserve(2, t.now, 3) + 3;
 			t.at(done, () => {
-				if (!i) owners.set(1, 2);
-				else rows.seed({ ...rows.primary.get(i - 1)!, label: 2 });
+				if (!i) owners.set(edited, 2);
+				else rows.seed({ ...rows.primary.get(copies[i - 1])!, label: 2 });
 				if (i < 2 || i === writes - 1) {
 					const text = kit
 						? i
-							? 'Updated kit ' + (i - 1)
-							: 'Changed tank master'
+							? 'Updated kit ' + copies[i - 1]
+							: 'Changed tank ' + edited + ' master'
 						: i
 							? 'Updated copy ' + i
 							: 'Changed shared name';
@@ -238,14 +246,15 @@ function pages(t: Trial, w: Wiring, data: FieldData) {
 				}
 				if (!later || !i) t.max('ack', done);
 				if (kit && (later ? !i : i === writes - 1)) {
-					const part = piece(kit.shared, 1, 2);
-					const actual = piece(kit.shared, 1, owners.get(1));
+					const part = piece(kit.shared, edited, 2);
+					const actual = piece(kit.shared, edited, owners.get(edited));
+					t.count('pendingAtAck', writes - i - 1);
 					const receipt = t.mark(
 						done,
 						0,
 						'reply',
-						1,
-						'Tank v2 confirmed at ' + done + ' ms · ' + (writes - i - 1) + ' copies pending',
+						edited,
+						'Tank ' + edited + ' v2 confirmed at ' + done + ' ms · ' + (writes - i - 1) + ' copies pending',
 						2,
 					);
 					Object.assign(receipt, inspectOrder([part], [actual], done, 200));
@@ -255,19 +264,37 @@ function pages(t: Trial, w: Wiring, data: FieldData) {
 		}
 		if (later) submit(0);
 		else for (let i = 0; i < writes; i++) submit(i);
-		t.mark(0, 1, 'work', 1, (kit ? 'Replace tank' : 'Edit one name') + ' · ' + writes + ' writes required', 0);
+		t.mark(
+			0,
+			1,
+			'work',
+			edited,
+			(kit ? 'Replace tank ' + edited : 'Edit one name') +
+				' · ' +
+				writes +
+				(writes === 1 ? ' write required' : ' writes required'),
+			0,
+		);
 	}
 	return (i: number, list: boolean): Read => {
+		const id = data.rename ? data.rows - 1 - (i % data.rows) : i % data.rows;
+		const requested = tagAt(tags, id);
 		if (list) {
-			const plan = rows.read({ field: 'owner', value: 1, order, limit: 5 });
+			const plan = rows.read({ field: 'owner', value: requested, order, limit: 5 });
 			if (kit && kit.base !== undefined) {
 				const part = kit.base;
-				const wanted = Array.from({ length: Math.min(5, data.rows) }, (_, i) => piece(part, data.rows - 1 - i));
+				// Build the customer order from the independent catalog, not the query plan.
+				const wanted: Piece[] = [];
+				for (let k = data.rows - 1; k >= 0 && wanted.length < 5; k--)
+					if (tagAt(tags, k) === requested) wanted.push(piece(part, k));
 				const actual = plan.found.map((row) => piece(part, row.id, 1, w.index ? 'secondary' : 'primary'));
 				return {
 					work: 2 * plan.rows + 4,
 					kit: { wanted, actual },
 					text:
+						'Tank ' +
+						requested +
+						' · ' +
 						(w.index ? 'Index' : 'Scan') +
 						' · ' +
 						plan.rows +
@@ -282,7 +309,6 @@ function pages(t: Trial, w: Wiring, data: FieldData) {
 				text: 'Owner 1 · ' + plan.rows + ' rows examined · ' + plan.found.length + ' matches',
 			};
 		}
-		const id = data.rename ? data.rows - 1 - (i % data.rows) : i % data.rows;
 		const item = rows.primary.get(id)!;
 		const fields = linked.get(id)?.join(',') ?? item.fields;
 		const slots =
@@ -295,7 +321,7 @@ function pages(t: Trial, w: Wiring, data: FieldData) {
 						: 0;
 		const fetches = 1 + Number(linked.has(id)) + Number(kit ? w.pickup : !item.label);
 		return {
-			work: 24 * fetches + 4 * slots,
+			work: rowMs * fetches + 4 * slots,
 			// Item shape fixes the service cost. Its name can change while the request waits.
 			inspect() {
 				const row = rows.primary.get(id)!;
@@ -312,27 +338,25 @@ function pages(t: Trial, w: Wiring, data: FieldData) {
 					}
 					const master = w.pickup ? (owners.get(row.owner) ?? 0) : 0;
 					const revision = Math.max(master, row.label);
-					wanted.push(piece(kit.shared, 1, data.rename ? 2 : 1));
-					const stored = linked.has(id) ? [] : [...actual];
-					if (row.label) stored.push(piece(kit.shared, row.owner, row.label));
+					wanted.push(piece(kit.shared, requested, data.rename && requested === edited ? 2 : 1));
+					const input = storedRow(id, actual, kit.shared, row.owner, row.label, linked.has(id));
 					if (revision)
 						actual.push(piece(kit.shared, row.owner, revision, master > row.label ? 'secondary' : 'primary'));
-					const tank = revision ? 'tank v' + revision : 'tank missing';
+					const tank = 'tank ' + row.owner;
+					const source =
+						master > row.label
+							? (row.label ? 'Row v' + row.label : 'Tag') + ' → master v' + master + pickupCost
+							: row.label
+								? 'Row v' + row.label + (master ? ' · same master' + pickupCost : '')
+								: 'Tag only · missing';
+					const work =
+						fetches +
+						(fetches === 1 ? ' row' : ' rows') +
+						(slots ? ' · ' + slots + (slots === 1 ? ' slot' : ' slots') : '');
 					return {
 						kit: { wanted, actual },
-						input: {
-							label: 'Stored row',
-							order: inspectOrder(wanted, stored).order,
-							text:
-								'Kit ' +
-								id +
-								' · ' +
-								(linked.has(id) ? 'Pair in linked row. ' : '') +
-								(row.label ? 'Embedded tank v' + row.label : 'Tank tag ' + row.owner) +
-								' · ' +
-								(w.pickup ? 'Fetch master v' + master : 'Skip master'),
-						},
-						text: 'Kit ' + id + ' · ' + fetches + ' rows · ' + slots + ' slots · ' + tank,
+						input,
+						text: 'Kit ' + id + ' · ' + tank + ' · ' + source + ' · ' + work,
 					};
 				}
 				const label = row.label || owners.get(row.owner);
@@ -461,6 +485,10 @@ export function readRequests(t: Trial, w: Wiring, q: Queries) {
 					t.count('correct', Number(correct));
 					t.max('latency', delay);
 					t.count('timely', Number(correct && delay <= 200));
+					if (q.fields?.kit) {
+						t.count(action + 'Offered');
+						t.count(action + 'Timely', Number(correct && delay <= 200));
+					}
 				},
 				'sample',
 			);

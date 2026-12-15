@@ -98,6 +98,62 @@ it('separates missing tanks from slow scans during the read rush', () => {
 	expect(run('blog-data', 2, 1, 1, 1).checks.every(passes)).toBe(false);
 	expect(run('blog-data', 2, 1, 1, 0).checks.every(passes)).toBe(true);
 });
+it('groups both stored rows and lists by their matching tank, even when the latest cone belongs elsewhere', () => {
+	const tags = run('blog-data', 1, 0, 0, 1).marks.filter((m) => m.input);
+	const embedded = run('blog-data', 1, 0, 1, 1).marks.filter((m) => m.input);
+	expect(tags[1].input?.text).toContain('Tank tag 2');
+	expect(tags[1].input?.order.actual.map((p) => p.part)).toEqual([0]);
+	expect(embedded[1].input?.order.actual.at(-1)).toMatchObject({ part: 4, key: 2, revision: 1 });
+	for (const index of [0, 1]) {
+		const read = run('blog-data', 2, index, 1, 0).marks.filter((m) => m.order);
+		expect(read[1].text).toContain((index ? 5 : 73) + ' rows checked');
+		expect(read[1].order?.actual.map((p) => p.key)).toEqual([72, 69, 66, 63, 60]);
+		expect(read[3].order?.actual.map((p) => p.key)).toEqual([70, 67, 64, 61, 58]);
+		expect(read[5].order?.actual.map((p) => p.key)).toEqual([71, 68, 65, 62, 59]);
+	}
+	const missed = run('blog-data', 2, 1, 0, 0);
+	expect(missed.review?.note).toContain('Kits 0/16 · Lists 16/16');
+	expect(missed.review?.box.input?.order.wells.every((w) => w.fits)).toBe(true);
+	expect(missed.review?.box.slip?.complete).toBe(false);
+	const redundant = run('blog-data', 2, 1, 1, 1);
+	const skip = run('blog-data', 2, 1, 1, 0);
+	expect(redundant.review?.box.text).toContain('same master (+24 ms)');
+	expect(redundant.review?.box.at).toBe(56);
+	expect(skip.review?.box.at).toBe(32);
+	expect(skip.review?.box.order).toEqual(redundant.review?.box.order);
+});
+it('only updates rows carrying the recalled tag and shows why a master pickup can rescue a stale copy', () => {
+	const sync = run('product-catalog', 3, 33, 1, 0);
+	const late = run('product-catalog', 3, 33, 2, 0);
+	const hybrid = run('product-catalog', 3, 33, 2, 1);
+	const linked = run('product-catalog', 3, 33, 0, 1);
+	expect(late.checks.map((c) => c.value)).toEqual([3, 1, 5]);
+	expect(hybrid.checks).toEqual(linked.checks);
+	expect(hybrid.review?.note).toBe('101 writes · 100 pending at confirmation');
+	expect(linked.review?.note).toBe('1 write · 0 pending at confirmation');
+	expect(hybrid.review?.box.input?.order.actual.at(-1)).toMatchObject({ key: 1, revision: 1 });
+	expect(hybrid.review?.box.order?.actual.at(-1)).toMatchObject({ key: 1, revision: 2, via: 'secondary' });
+	expect(hybrid.review?.box.at).toBeLessThan(hybrid.marks.find((m) => m.text === 'Updated kit 149')!.at);
+	for (const result of [sync, hybrid, linked]) {
+		const shipped = result.marks.filter((m) => m.input).map((m) => m.order!.actual.at(-1)!);
+		expect(shipped.map((p) => [p.key, p.revision])).toEqual([
+			[1, 2],
+			[2, 1],
+			[1, 2],
+			[1, 2],
+			[2, 1],
+			[1, 2],
+		]);
+	}
+});
+it('follows a different set of owner keys on a second parts list without changing the application', () => {
+	const c = kitRecords.cards.find((c) => c.id === 'product-catalog' && c.goal === 3)!;
+	if (c.work.op !== 'read' || !c.work.fields?.kit) throw Error('Expected a kit order');
+	const fields = { ...c.work.fields, rows: 9, kit: { ...c.work.fields.kit, tags: [7, 9, 5] as const } };
+	const r = kitRecords.run({ ...c, work: { ...c.work, fields } }, [33, 1, 0], 7143);
+	expect(r.checks.map((c) => c.value)).toEqual([12, 0, 6]);
+	expect(r.marks.filter((m) => m.input).map((m) => m.order!.actual.at(-1)!.revision)).toEqual([1, 1, 2, 1, 1, 2]);
+});
 
 it('uses the same scan and paired key on a different two-field price list', () => {
 	const items = [

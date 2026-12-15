@@ -3,7 +3,7 @@ export const pathWins: Record<string, number[]> = {
 	'catalog/1': [1, 0],
 	'catalog/2': [1, 2],
 	'guestbook/1': [1, 1],
-	'morning-edition/1': [1, 1, 0],
+	'morning-edition/1': [1, 1, 1],
 	'morning-edition/2': [1, 1, 0],
 	'edge-cdn/1': [1, 0, 0],
 	'edge-cdn/2': [1, 1, 0],

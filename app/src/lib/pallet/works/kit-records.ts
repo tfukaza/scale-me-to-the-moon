@@ -6,6 +6,7 @@ import type { FieldData } from './records-queries';
 const depot = pads(['client', 'Crews'], ['app', 'Node.js'], ['store', 'PostgreSQL']);
 const tickets = pads(['client', 'Printer'], ['app', 'Node.js'], ['store', 'Code store']);
 const shared = 4;
+const tankTags = [1, 2, 3] as const;
 const cone = 0;
 const capsule = 3;
 const tanks = socket(
@@ -28,7 +29,7 @@ const pickup = socket(
 	1,
 	'pickup',
 	'Tank pickup',
-	'Clone the tank matching the tag on every read. A second copy costs a lookup. Keep the newest revision.',
+	'Fetch the matching tank from its master for 24 ms per order. If the row already holds a tank, keep the newer revision.',
 	['Skip', false],
 	['Join master', true],
 );
@@ -112,13 +113,13 @@ const archiveData: FieldData = {
 	kit: { shared, base: cone, parts: {} },
 };
 const pairs: FieldData = {
-	rows: 100,
+	rows: 150,
 	fields: [
 		['cone', 'fins'],
 		['nozzle', 'capsule'],
 		['capsule', 'array'],
 	],
-	kit: { shared, parts: { cone, fins: 1, nozzle: 2, capsule, array: 5 } },
+	kit: { shared, tags: [1, 2, 1], parts: { cone, fins: 1, nozzle: 2, capsule, array: 5 } },
 };
 const code = { op: 'insert', existing: 800, total: 3, gap: 120, unit: 5 } as const;
 const stamps = { width: 10, total: 1000, kit: { keys: [3, 7] as const, model: capsule } };
@@ -134,12 +135,20 @@ const cards: RecordCard[] = [
 		goal: 1,
 		cargo: 'order',
 		title: 'The depot opens',
-		brief: 'Save 20 new nose cones within 200 ms. Each blueprint takes 7 ms. Filing it under its tank adds 9 ms.',
+		brief:
+			'Save 20 cones in 200 ms. Each blueprint takes 7 ms. Filing it under one of three tank tags adds 9 ms. Check Stored row after a save.',
 		lesson: 'A second index costs a write per model. Watch what happens when crews start searching by tank.',
 		pads: depot,
 		sockets: archive,
 		start: [1, 0, 1],
-		work: { op: 'insert', existing: 0, total: 20, gap: 0, unit: 1, kit: { part: cone, deadline: 200 } },
+		work: {
+			op: 'insert',
+			existing: 0,
+			total: 20,
+			gap: 0,
+			unit: 1,
+			kit: { part: cone, deadline: 200, tank: { part: shared, tags: tankTags } },
+		},
 		targets: [
 			['direct', 'Cones saved', 20],
 			['ack', 'Last save', 200, true, 'ms'],
@@ -151,13 +160,19 @@ const cards: RecordCard[] = [
 		cargo: 'order',
 		title: 'Rush at the depot',
 		brief:
-			'Crews alternate every 16 ms. Ship a cone with its tank, then list the five newest cones using that tank. Serve 31 of 32 in 200 ms each.',
+			'73 models now use three tanks. Every 16 ms, crews alternate ordering a kit and listing the five newest cones for its tank. Serve 31 of 32 in 200 ms each.',
 		lesson:
 			'The index skips a scan of 73 blueprints. An embedded tank saves one join per order. What if the tank changes?',
 		pads: depot,
 		sockets: archive,
 		start: [0, 0, 1],
-		work: { op: 'read', fields: archiveData, repeat: 16, gap: 16, sequence: ['item', 'owner'] },
+		work: {
+			op: 'read',
+			fields: { ...archiveData, kit: { shared, base: cone, parts: {}, tags: tankTags } },
+			repeat: 16,
+			gap: 16,
+			sequence: ['item', 'owner'],
+		},
 		targets: [timely(31)],
 	},
 	{
@@ -196,9 +211,9 @@ const cards: RecordCard[] = [
 		cargo: 'order',
 		title: 'One tank, 100 kits',
 		brief:
-			'Replace the shared tank within 200 ms. Each write takes 3 ms. Deliver the new tank with all six orders, even the last kit in the archive.',
+			'Replace tank 1 in 200 ms. It fits 100 of 150 kits. Each write takes 3 ms. Deliver six correct kits in 200 ms each. Tank 2 stays unchanged.',
 		lesson:
-			'A link can fetch the replacement immediately. Confirming before all copies change leaves a window for old tanks.',
+			'Only tank 1 changed. A master lookup can rescue a stale copy, but every embedded copy of tank 1 still needs a write. Compare Stored row and Delivery.',
 		pads: depot,
 		sockets: products,
 		start: [33, 1, 0],

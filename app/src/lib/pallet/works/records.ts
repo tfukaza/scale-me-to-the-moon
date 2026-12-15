@@ -38,6 +38,32 @@ export const records: Line<RecordCard> = {
 				break;
 		}
 		const receipt = t.finish(card.targets, card.minimum ?? 1);
+		if (work.op === 'read' && work.fields?.kit) {
+			const box = receipt.marks.find((m) => m.input);
+			const count = (k: string) => t.metrics.get(k) ?? 0;
+			const notes: string[] = [];
+			if (count('ownerOffered'))
+				notes.push(
+					'Kits ' +
+						count('itemTimely') +
+						'/' +
+						count('itemOffered') +
+						' · Lists ' +
+						count('ownerTimely') +
+						'/' +
+						count('ownerOffered') +
+						' on time',
+				);
+			if (work.fields.rename)
+				notes.push(
+					count('editWrites') +
+						(count('editWrites') === 1 ? ' write' : ' writes') +
+						' · ' +
+						count('pendingAtAck') +
+						' pending at confirmation',
+				);
+			if (box && notes.length) receipt.review = { box, note: notes.join(' · ') };
+		}
 		if (work.op === 'read' && work.documents !== undefined) {
 			receipt.fitted = card.pads.map((_, i) => ({
 				offline:

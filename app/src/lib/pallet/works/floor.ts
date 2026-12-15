@@ -427,10 +427,10 @@ export function examine(
 	saved = false,
 	orderPage = 0,
 	input = false,
-	reviewMiss = false,
+	reviewResult = false,
 ) {
 	const c = canvas.getContext('2d')!;
-	const result = reviewMiss ? play.receipt.marks[play.resultBox] : undefined;
+	const result = reviewResult ? play.receipt.marks[play.resultBox] : undefined;
 	const m =
 		play.shift.card.cargo === 'order'
 			? (result ?? play.box ?? play.preview)

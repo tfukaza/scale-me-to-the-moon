@@ -113,6 +113,16 @@ async function course(width, height, deviceScaleFactor) {
 			await page.locator('.result').waitFor();
 			assert.equal(await page.locator('.result.passed').count(), 0);
 			const order = page.locator('.order');
+			if (plan.key === 'blog-data/1') {
+				await press('Stored row');
+				assert.match(await order.innerText(), /Tank tag 1/);
+				assert.doesNotMatch(await order.innerText(), /Missing Fuel tank/);
+				await press('Delivery');
+			}
+			if (plan.key === 'blog-data/2') {
+				assert.match(await order.innerText(), /Kits 1\/16 · Lists 1\/16/);
+				assert.match(await order.innerText(), /Tag → master v1/);
+			}
 			if (plan.key === 'catalog/2') {
 				assert.match(await order.innerText(), /Kit 19 .*381 ms · late/);
 				assert.match(await page.locator('.wait').innerText(), /Pallet 20 .*Disk wait 300 ms/);
@@ -132,7 +142,8 @@ async function course(width, height, deviceScaleFactor) {
 			}
 			if (plan.key === 'short-links/2') assert.match(await order.innerText(), /35 ms/);
 			if (plan.key === 'morning-edition/2') {
-				assert.match(await order.innerText(), /Rae/);
+				assert.match(await order.innerText(), /Rae .*Replica clone v1 .*53 ms/);
+				assert.doesNotMatch(await order.innerText(), /late/);
 				await press('Last save');
 				assert.match(await order.innerText(), /Save receipt/);
 				await press('Delivery');
@@ -205,12 +216,55 @@ async function course(width, height, deviceScaleFactor) {
 				await page.locator('.result.passed').waitFor();
 				assert.match(await order.innerText(), /SQLite clone v2 · 45 ms/);
 			}
+			if (plan.key === 'blog-data/2') {
+				assert.match(await order.innerText(), /Kits 16\/16 · Lists 16\/16/);
+				assert.match(await order.innerText(), /Kit 0 .*Row v1 .*32 ms/);
+				await press('Next box');
+				assert.match(await order.innerText(), /Tank 1 · Index · 5 rows checked/);
+				assert.match(await order.innerText(), /Nose cone 72 .*Nose cone 69 .*Nose cone 66/);
+				await press('Finish');
+			}
 			if (plan.key === 'product-catalog/3') {
+				assert.match(await order.innerText(), /Kit 149 .*Tag → master v2/);
 				await press('Stored row');
 				assert.match(await order.innerText(), /Tank tag/);
-				assert.match(await order.innerText(), /Missing Fuel tank/);
+				assert.doesNotMatch(await order.innerText(), /Missing Fuel tank/);
 				await press('Delivery');
 				assert.match(await order.innerText(), /Fuel tank 1 v2/);
+				await press('Next box');
+				assert.match(await order.innerText(), /Kit 148 .*Tag → master v1/);
+				assert.match(await order.innerText(), /Fuel tank 2 v1/);
+				await press('Finish');
+				await setPart(2, 1, 2);
+				await press('Finish');
+				assert.match(await order.innerText(), /101 writes · 100 pending/);
+				assert.match(await order.innerText(), /Row v1 → master v2/);
+				await press('Stored row');
+				assert.match(await order.innerText(), /Embedded tank 1 v1/);
+				await press('Delivery');
+				await setPart(1, 2, 0);
+				await press('Finish');
+				assert.equal(await page.locator('.result.passed').count(), 0);
+				assert.match(await order.innerText(), /Kit 149 .*Row v1/);
+				assert.match(await order.innerText(), /× Fuel tank 1 v1/);
+				await press('Order');
+				assert.match(await order.innerText(), /Fuel tank 1 v2/);
+				assert.doesNotMatch(await order.innerText(), /Row v1/);
+				await press('Delivery');
+				await press('Undo');
+				await press('Finish');
+				await page.locator('.result.passed').waitFor();
+			}
+			if (plan.key === 'morning-edition/2') {
+				assert.match(await order.innerText(), /Rae .*PostgreSQL clone v2 · 53 ms/);
+				await press('Inspect return');
+				assert.match(await order.innerText(), /Rae .*PostgreSQL clone v2/);
+				await press('Next box');
+				assert.match(await order.innerText(), /Visitor .*Replica clone v1/);
+				await press('Next box');
+				await press('Next box');
+				assert.match(await order.innerText(), /Replica clone v2/);
+				await press('Finish');
 			}
 			if (plan.key === 'dispatch/1') assert.match(await order.innerText(), /Tanks in 6 s 5 \/ 5/);
 			if (plan.key === 'unexpected-query/1') {

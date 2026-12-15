@@ -2,6 +2,7 @@ import { Engine } from '../../game/engine/engine';
 import { Reservations } from '../../game/resources/reservations';
 import type { Mark, Receipt } from './types';
 import { fit, socket as mount, type Port as Pin } from './fitting';
+import { inspectOrder, piece, type Piece } from '../../game/resources/order';
 export { deck as pads } from './fitting';
 
 /** The application reads machine settings, never card titles, pad names or chapter IDs. */
@@ -43,6 +44,36 @@ export interface Wiring {
 
 export type Port = Pin<Wiring>;
 export const socket = mount<Wiring>();
+
+/** A template repeats the foreign keys in its declared order. */
+export type Tags = readonly [number, ...number[]];
+export function tagAt(tags: Tags, id: number) {
+	return tags[id % tags.length];
+}
+
+/** A reference is a valid stored field. Only the assembled delivery is
+ * compared to the customer's full manifest. */
+export function storedRow(
+	id: number,
+	fields: Piece[],
+	tank: number,
+	owner: number,
+	embedded: number,
+	linked = false,
+): NonNullable<Mark['input']> {
+	const parts = linked ? [] : [...fields];
+	if (embedded) parts.push(piece(tank, owner, embedded));
+	return {
+		label: 'Stored row',
+		text:
+			'Kit ' +
+			id +
+			' · ' +
+			(linked ? 'Pair in linked row · ' : '') +
+			(embedded ? 'Embedded tank ' + owner + ' v' + embedded : 'Tank tag ' + owner),
+		order: inspectOrder(parts, parts).order,
+	};
+}
 
 export function wiring(ports: readonly Port[], pins: readonly number[], installed?: Partial<Wiring>) {
 	const config: Wiring = {

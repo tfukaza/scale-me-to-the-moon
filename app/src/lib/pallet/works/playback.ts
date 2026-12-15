@@ -250,8 +250,9 @@ export class Playback {
 		// Trace the actual broken delivery, never blame a fault for an over-budget lease.
 		this.problem =
 			r.checks.find((c) => !passes(c))?.focus ?? (gap >= 0 ? gap : shift.level ? late : r.marks.findIndex(missed));
+		const review = this.passed && r.review ? r.marks.indexOf(r.review.box) : -1;
 		this.resultBox =
-			!this.passed && shift.card.cargo === 'order' && r.marks[this.problem]?.order ? this.problem : -1;
+			!this.passed && shift.card.cargo === 'order' && r.marks[this.problem]?.order ? this.problem : review;
 		if (shift.card.cargo === 'assemblies') {
 			for (const [index, m] of r.marks.entries()) {
 				if (m.comparison) this.comparisons.push(m.comparison);
@@ -263,7 +264,8 @@ export class Playback {
 		this.preview =
 			shift.card.cargo === 'order' ? r.marks.find((m) => m.order) : r.marks.find((m) => m.models && m.slip);
 		this.pages = r.marks.some((m) => m.slip !== undefined);
-		this.inspect = this.pages ? r.marks.findIndex((m) => m.slip?.complete && !m.slip.late) : -1;
+		this.inspect =
+			review >= 0 ? review : this.pages ? r.marks.findIndex((m) => m.slip?.complete && !m.slip.late) : -1;
 	}
 	at(now: number) {
 		let lo = 0,

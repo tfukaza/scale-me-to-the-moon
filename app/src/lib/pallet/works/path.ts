@@ -101,7 +101,14 @@ export function measurePath(
 		if (i === c.load.secondary) return { offline: !p.copy && p.shards === 1, tier: p.disks };
 		return {};
 	});
-	return { marks, checks, fitted, duration: Math.ceil(marks.at(-1)!.at + 35) };
+	const check = c.cargo && received.find((r) => r.demand.editor);
+	return {
+		marks,
+		checks,
+		fitted,
+		duration: Math.ceil(marks.at(-1)!.at + 35),
+		...(check ? { review: { box: check.mark } } : {}),
+	};
 }
 const min = (metric: Limit['metric'], target: number): Limit => ({ metric, target });
 const max = (metric: Limit['metric'], target: number): Limit => ({ metric, target, max: true });
