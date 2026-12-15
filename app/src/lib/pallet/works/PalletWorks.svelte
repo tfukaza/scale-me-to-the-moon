@@ -129,6 +129,11 @@
 	let details = $state(false);
 	let info = $state(false);
 	const modules = $derived(!!campaign && card.sockets.some((s) => !!s.module));
+	const cpuLease = $derived(modules ? receipt.checks.find((c) => c.resource === 'cpu') : undefined);
+	const moduleFrame = $derived.by(() => {
+		void time;
+		return play.modules;
+	});
 	const direct = $derived(!!campaign && !!card.controls && !details);
 	const armed = $derived(card.sockets[linkSlot]);
 	const ports = $derived(
@@ -298,6 +303,10 @@
 			: undefined,
 	);
 	const result = $derived(end || (benchmark === receipt && !!fault && at === play.problem));
+	const faultPad = $derived(fault && (play.moduleTrace?.rejectedAt(fault) ?? fault.pad));
+	const worker = $derived(
+		!running && (stepped || showingResult) ? play.moduleTrace?.worker(stepped ? stamp : delivery) : undefined,
+	);
 	const action = $derived(running ? 'Pause' : end ? 'Replay' : time ? 'Resume' : '▶ Run');
 	const reset = $derived(shift.level ? 'Starter' : 'Reset');
 	const chapter = $derived(
@@ -729,7 +738,7 @@
 	}}
 />
 {#snippet review()}
-	{#if compared.wait >= 0 && (compared.delta || play.problem < 0 || (incident?.slip?.late && receipt.marks[compared.wait].queue))}
+	{#if compared.wait >= 0 && (play.passed || check.resource !== 'cpu') && (compared.delta || play.problem < 0 || (incident?.slip?.late && receipt.marks[compared.wait].queue))}
 		<div class="row wait">
 			<button onclick={() => jump(compared.wait)}>Trace wait</button>{compared.delta ||
 				receipt.marks[compared.wait].text}
@@ -957,7 +966,9 @@
 									</span>
 								{/if}
 							</button>
-							{#if end && play.passed && next && unfinished}
+							{#if end && play.passed && nextExtra}
+								<button class="advance" onclick={() => nextExtra && open(nextExtra, true)}>Next lab →</button>
+							{:else if end && play.passed && next && unfinished}
 								<button class="advance" onclick={() => open(next, true)}>Next {nextLabel} →</button>
 							{:else if !time && !running && completed.includes(shift.key) && unfinished}
 								<button class="advance" onclick={() => unfinished && open(unfinished, true)}
@@ -974,6 +985,9 @@
 							<button class="inspect" class:missed={!!fault} onclick={zoomPacket} title="Inspect pallet">
 								{#if fault}
 									{evidence(fault)}
+								{:else if worker !== undefined && delivery}
+									{@const cpu = card.sockets[worker]}
+									{card.pads[cpu.pad].name} · {cpu.title} · {timestamp(delivery.at)}
 								{:else if delivery}
 									{delivery.stage ?? 'Delivery'} · {timestamp(delivery.at)}
 								{:else}
@@ -1195,13 +1209,14 @@
 				{@const fixed = !pins.length}
 				<button
 					class="machine"
-					class:miss={fault?.pad === i}
+					class:miss={faultPad === i}
 					class:destination={armed?.jack === i}
 					class:here={armed?.jack === i ||
 						selected === i ||
 						hover === i ||
 						(source >= 0 && wireSlot(source, i) >= 0)}
-					class:active={stamp?.pad === i && time > 0}
+					class:active={moduleFrame?.hosts[i]?.working ?? (stamp?.pad === i && time > 0)}
+					class:outage={moduleFrame?.hosts[i]?.offline}
 					class:fixed
 					aria-label={pad.name + (fixed ? ' · Inspect' : ' · Fit parts')}
 					aria-pressed={selected === i}
@@ -1224,7 +1239,7 @@
 					ondragleave={() => (hover = -1)}
 					ondrop={(e) => drop(e, i)}
 				>
-					<span>{fault?.pad === i ? '× ' : fixed ? '' : '+ '}{pad.name}</span>
+					<span>{faultPad === i ? '× ' : fixed ? '' : '+ '}{pad.name}</span>
 					{#if fixed && receipt.fitted?.[i]?.offline}<small>Offline</small>{/if}
 					{#if !fixed && (!campaign || details)}<small>{pins.map(mounted).join(' · ')}</small>{/if}
 				</button>
@@ -1310,7 +1325,7 @@
 	</div>
 	{#if modules}
 		<div class="platform" bind:this={platform} style:scroll-margin-top={transportHeight + 'px'}>
-			<ModuleDeck {card} pins={play.pins} {place} />
+			<ModuleDeck {card} pins={play.pins} {place} activity={moduleFrame} {worker} {cpuLease} {reduced} />
 		</div>
 	{/if}
 	{#if selected >= 0}
@@ -1459,7 +1474,7 @@
 						{goalText(check)} · {prior ? measure(prior) + ' → ' : ''}{measure(check)}
 					</p>
 				{/if}
-				{#if play.passed && nextExtra}
+				{#if play.passed && nextExtra && (!campaign || magnify)}
 					<button onclick={() => nextExtra && open(nextExtra, true)}
 						>Extra shift · {nextExtra.card.title}</button
 					>
@@ -1670,6 +1685,11 @@
 	}
 	.flight .machine.here {
 		background: #30434b;
+	}
+	.flight .machine.outage {
+		color: var(--lunar-muted);
+		text-decoration: line-through;
+		border-style: dashed;
 	}
 	.flight .machine.miss {
 		border-color: var(--lunar-coral);

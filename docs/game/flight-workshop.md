@@ -58,6 +58,29 @@ In the first load, two Assemblers on A and a Filter on B serve all six rush orde
 
 The individual module deck is available on the opener and two CPU shifts. Other boards expose the equipment they teach, including fiber jacks, priority slots, numeric controls, filters and policies. A general visual programming language for every policy remains a design question.
 
+### Follow a module in service
+
+[Watch the 25-second 1× recording](recordings/module-paths.mp4). Watch the lower sockets and the drawers on the machine together. The highlighted socket shows what is running. A parcel at its left is waiting for that particular CPU. When stepping through a delivery, a white corner marks the CPU that handled it. That CPU may already be serving somebody else.
+
+| Video | Look for |
+| --- | --- |
+| 0–8 s | Store takes the loaded pallet at 4–9 ms. The app sits idle during the disk write. The return gate opens at 49 ms. At 79 ms the empty pallet goes to Clone. |
+| 8–20 s | All three workers start at 8 ms with a second job queued on each. A goes down at 300 ms. Both Assemblers disappear together and the router has no live destination for package 2. |
+| 20–25 s | The same outage repeats with one Assembler on each host. B's second CPU takes package 2 at 328 ms and the crew gets it at 368 ms. |
+
+The first CPU lab has six simultaneous calls at 0 ms and one call in each maintenance window, at 320 and 620 ms. Each CPU takes 32 ms per job. Each round trip includes four 4 ms hops. The table uses the same eight requests and 80 ms deadline throughout.
+
+| Package route and placement | Rush on time | Maintenance on time | CPUs |
+| --- | ---: | ---: | ---: |
+| Packages to A, both Assemblers on A, Filter on B | 6/6 | 1/2 | 3 |
+| Add B to the route with just its Filter | 4/6 | 1/2 | 3 |
+| Add an Assembler to B as well | 6/6 | 2/2 | 4, over budget |
+| Remove one Assembler from A | 6/6 | 2/2 | 3 |
+
+Use **Next lab** to test the design against a different final order. In *The late search*, keeping both Assemblers on B works if A handles searches. A split also works with an Assembler on each host and the Filter on A. In either case, moving a part into an empty second bay preserves its position on the machine and the receipt.
+
+The [module trace](../../app/src/lib/pallet/works/module-trace.ts) reads the original dispatch, CPU reservation and maintenance intervals. It uses the same playhead for the floor and deck. The [browser checks](../../tools/art/lunar/verify-modules.mjs) step through the three replies at 48 ms and verify different serving sockets even though all three timestamps match. A remaining playtest question is whether a new player can distinguish a queued parcel from the white receipt marker without opening the log.
+
 ## Moving work between writes and reads
 
 [One test flight](http://127.0.0.1:5197/campaign?chapter=reading-list) and [Landing day](http://127.0.0.1:5197/campaign?chapter=celebrity&goal=2) use the same controls. RabbitMQ packs selected items on write. Node.js can clone the saved box and add selected items directly on read. A lit strip means the route is connected. The two routes are independent. Leave a part out of both and inspect the gap. Connect it twice and check the extra work.
@@ -96,6 +119,9 @@ With the app development server at `http://127.0.0.1:5197`, run these from the r
 ```sh
 node tools/art/lunar/verify-campaign.mjs
 node tools/art/lunar/verify-campaign.mjs --phone
+node tools/art/lunar/verify-modules.mjs
+node tools/art/lunar/verify-modules.mjs --phone
+node tools/art/lunar/record-pace.mjs modules
 node tools/art/lunar/record-campaign.mjs
 node tools/art/lunar/record-fanout.mjs
 ```

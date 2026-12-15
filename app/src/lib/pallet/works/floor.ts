@@ -9,6 +9,7 @@ import { replicate, replicatorArt } from './replicator';
 import { cargoDeck, ingredientRack, partArt, jointArt, returnArt, receive } from './returns';
 import { loom } from './loom';
 import { paintSorter } from '../../factory/floor-conveyor';
+import { floorAspectRatio } from '../../factory/isometric';
 import { messageHopMs } from '../../game/traffic';
 import { departure } from './replay-pace';
 import { vault, vaultArt } from '../vault';
@@ -25,6 +26,8 @@ import { alignedSpan } from '../../factory/pixel-density';
 
 const dispatch = '/machines/pallet-dispatch.png';
 const bank = '/machines/pallet-switchbank.png';
+// The drawer travels out along +X. Keep its back inside the eight-pixel guide.
+const drawerTravel = [0, 2, 4, 5, 4, 2];
 const types = new Map([
 	['MySQL', 'mysql'],
 	['FFmpeg', 'ffmpeg'],
@@ -244,28 +247,48 @@ export function printFloor(
 		lines.set(i * 10 + j, cable);
 	}
 	const dockBays = coords.map(({ x, y }) => [dockSlot(x, y, 0), dockSlot(x, y, 1)]);
+	const moduleBank = shift.card.sockets.some((s) => s.module);
 	const plugs = play.pinsByPad.map((sockets, i) => {
 		if (receipt.fitted?.[i]?.offline) return [];
-		const modules = sockets.flatMap((socket) => {
-			const { toggles: keys, module } = shift.card.sockets[socket];
-			if (module) return [module.sprites[play.pins[socket]]];
-			if (!keys) return [play.pins[socket] % parts.length];
-			return keys.flatMap((_, key) => (play.pins[socket] & (1 << key) ? [(key + 1) % parts.length] : []));
-		});
+		const modules: { piece: number; socket?: number; vacant?: boolean }[] = [];
+		for (const socket of sockets) {
+			const { toggles: keys, module, jack } = shift.card.sockets[socket];
+			const pin = play.pins[socket];
+			// A fiber already has a physical jack. It doesn't rent a module bay.
+			if (moduleBank && jack !== undefined) continue;
+			if (module) modules.push({ piece: module.sprites[pin], socket, vacant: module.input === 'cpu' && !pin });
+			else if (keys) {
+				for (let key = 0; key < keys.length; key++)
+					if (pin & (1 << key)) modules.push({ piece: (key + 1) % parts.length });
+			} else modules.push({ piece: pin % parts.length });
+		}
 		// The 3-tile fascia has room for five half-tile drawers between
 		// its bevels. Project the ledge once, with extra bays resting on it.
 		// RabbitMQ already has a roller bed there. Its two-bay strip sits
 		// on the lower service door, between the two corner struts.
 		const broker = stations[i].kind === 'queue';
 		const count = Math.min(broker ? 2 : 5, modules.length);
+		const railX = coords[i].x + (broker ? 24 : 36);
+		const railY = coords[i].y + (broker ? 2 : 21);
+		// A center jack occupies the same sill. Slide a two-bay bank to
+		// the far end, so even an extended drawer clears the fiber.
+		const corner =
+			moduleBank &&
+			count === 2 &&
+			play.wires.some(([from, to], k) => {
+				const tip = i === from ? runs[k][0] : i === to ? runs[k].at(-1) : undefined;
+				return tip && Math.round(tip.x) === railX && Math.round(tip.y) === railY - 16;
+			});
 		return modules
-			.map((piece, j) => {
+			.map(({ piece, socket, vacant }, j) => {
 				const row = Math.floor(j / count);
-				const along = (j % count) - (count - 1) / 2;
+				const along = (j % count) - (corner ? 2 : (count - 1) / 2);
 				return {
-					x: coords[i].x + (broker ? 24 : 36) - 12 * along,
-					y: coords[i].y + Math.round((broker ? 2 : 21) + 7 * along) - 13 * row,
+					x: railX - 12 * along,
+					y: railY + 7 * along - 13 * row,
 					sheet: parts[piece],
+					socket,
+					vacant,
 					row,
 				};
 			})
@@ -565,7 +588,14 @@ export function printFloor(
 				}
 			}
 			if (s.loss) c.globalAlpha = 0.4;
-			for (const p of plugs[i]) stamp(c, all[bank], p.x, p.y, p.sheet[s.loss ? 0 : phase]);
+			for (const p of plugs[i]) {
+				// A vacant CPU leaves its gap in the rail, even if its neighbour works.
+				if (p.vacant) continue;
+				const turn = p.socket === undefined ? phase : (play.modules?.sockets[p.socket]?.phase ?? 0);
+				const pose = s.loss ? 0 : reduced && turn ? 2 : turn;
+				const out = p.socket === undefined ? 0 : drawerTravel[pose];
+				stamp(c, all[bank], p.x + out, Math.round(p.y + out * floorAspectRatio), p.sheet[pose]);
+			}
 			c.globalAlpha = 1;
 		}
 	};

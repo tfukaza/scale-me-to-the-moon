@@ -189,17 +189,16 @@ export function runModules(card: ModuleCard, pins: readonly number[], seed: numb
 			const pad = live.length ? live[turns[order.subject]++ % live.length] : undefined;
 			const absent = engines.find((pad) => hosts[pad].down(t.now));
 			const context = absent ? hostName(absent) + ' down · ' : '';
-			trace(
-				t.mark(
-					t.now,
-					1,
-					'work',
-					i,
-					name + ' · ' + context + (pad ? 'Send to ' + hostName(pad) : 'No live destination'),
-					0,
-				),
-				'Incoming',
+			const dispatch = t.mark(
+				t.now,
+				1,
+				'work',
+				i,
+				name + ' · ' + context + (pad ? 'Send to ' + hostName(pad) : 'No live destination'),
+				0,
 			);
+			if (pad !== undefined) dispatch.routeTo = pad;
+			trace(dispatch, 'Incoming');
 			const reply = (at: number, detail: string, output?: ReturnType<typeof execute>) => {
 				const result = inspectOrder(order.expect, output?.actual ?? [], at - order.at, card.limit);
 				// A successful search can legitimately return no rows. A missing
@@ -246,16 +245,16 @@ export function runModules(card: ModuleCard, pins: readonly number[], seed: numb
 				}
 				const { cpu, start, finish, interrupted } = slot;
 				const worker = hostName(pad) + ' · CPU ' + (cpu + 1) + ' · ' + role;
-				if (start > arrival)
-					trace(
-						t.mark(arrival, pad, 'wait', i, worker + ' · Wait ' + (start - arrival) + ' ms', 1, start),
-						'Queued',
-					);
-				if (start < finish)
-					trace(
-						t.mark(start, pad, 'work', i, worker + ' · ' + name, start > arrival ? undefined : 1, finish),
-						'Processing',
-					);
+				if (start > arrival) {
+					const wait = t.mark(arrival, pad, 'wait', i, worker + ' · Wait ' + (start - arrival) + ' ms', 1, start);
+					wait.cpu = cpu;
+					trace(wait, 'Queued');
+				}
+				if (start < finish) {
+					const work = t.mark(start, pad, 'work', i, worker + ' · ' + name, start > arrival ? undefined : 1, finish);
+					work.cpu = cpu;
+					trace(work, 'Processing');
+				}
 				t.at(finish, () => {
 					const result = interrupted ? undefined : execute(card, order);
 					const detail = worker + (interrupted ? ' · interrupted' : ' · Wait ' + (start - arrival) + ' ms');
@@ -272,6 +271,7 @@ export function runModules(card: ModuleCard, pins: readonly number[], seed: numb
 	}
 	const receipt = t.finish(card.goals, 1);
 	for (const [i, [metric]] of card.goals.entries()) {
+		if (metric === 'lease') receipt.checks[i].resource = 'cpu';
 		const first = failures.get(metric);
 		if (first) receipt.checks[i].focus = receipt.marks.indexOf(first);
 	}

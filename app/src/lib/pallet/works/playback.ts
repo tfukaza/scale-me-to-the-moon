@@ -1,6 +1,7 @@
 import type { Joint } from '../../game/packet-mark';
 import type { Shift } from './catalog';
 import { ReplayPace } from './replay-pace';
+import { ModuleTrace, type ModuleFrame } from './module-trace';
 import type { Receipt, Mark, Check, Machine } from './types';
 import { Intake, spillDuration } from '../progress';
 import { QueueLine, type Delivery } from '../../game/resources/broker';
@@ -145,7 +146,9 @@ export class StationView {
 				this.stays.push({
 					id: this.stays.length,
 					node: 'api',
-					key: 1 + (shape(m) % 2),
+					// The intake and module deck share all three parcel shapes.
+					// Only the ejection animation has a two-column sprite sheet.
+					key: 1 + (m.op === 'drop' ? shape(m) % 2 : shape(m)),
 					kind: 'edit',
 					arrive: m.at,
 					start: until,
@@ -263,6 +266,8 @@ export class Playback {
 	readonly receipt: Receipt;
 	readonly span: number;
 	readonly pace: ReplayPace;
+	readonly moduleTrace?: ModuleTrace;
+	modules?: ModuleFrame;
 	readonly passed: boolean;
 	readonly stations: StationView[];
 	readonly wires: [number, number][];
@@ -295,6 +300,8 @@ export class Playback {
 		const r = (this.receipt = shift.measure(pins));
 		this.span = Math.max(12, r.duration / 32);
 		this.pace = new ReplayPace(r);
+		if (shift.card.sockets.some((s) => s.module))
+			this.moduleTrace = new ModuleTrace(shift.card, r, pins, this.pace);
 		this.passed = r.checks.every(passes);
 		this.wires = connections(r, shift, pins);
 		this.pinsByPad = shift.card.pads.map((pad, i) =>
@@ -392,6 +399,7 @@ export class Playback {
 		// At the parked start no event has fired yet. A deliberate step to
 		// receipt zero must still show a drop or a pickup at exactly 0 ms.
 		const previewing = this.shift.card.cargo === 'order' && now === 0 && index < 0;
+		this.modules = this.moduleTrace?.at(previewing ? -Infinity : now);
 		for (const station of this.stations) station.seek(previewing ? -Infinity : now);
 	}
 }

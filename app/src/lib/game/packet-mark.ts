@@ -62,6 +62,10 @@ export interface Mark {
 	/** Actual exposed stock after a cache mutation or when a storage slot opens. */
 	shelf?: readonly { key: number; version: number }[];
 	queue?: { pool: number; processor: number; service: number };
+	/** Physical CPU socket reserved on this pad, zero-based even across empty bays. */
+	cpu?: number;
+	/** Destination pad chosen at dispatch, before the host checks the requested operation. */
+	routeTo?: number;
 	urgent?: boolean;
 	at: number; // ms in the shared engine, sorted by time
 	pad: number;

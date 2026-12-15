@@ -58,6 +58,43 @@ describe('CPU modules', () => {
 		expect(response([2, 2, 1, 2, 1, 2])).toBeUndefined();
 	});
 
+	it('keeps both simultaneous reservations and their queued successors on their actual sockets', () => {
+		const { marks } = lab.measure(vertical);
+		const rush = marks.filter((m) => m.pad === 2 && m.at < 80);
+		expect(rush.map((m) => [m.key, m.stage, m.cpu, m.at, m.until])).toEqual([
+			[2, 'Processing', 0, 8, 40],
+			[3, 'Processing', 1, 8, 40],
+			[4, 'Queued', 0, 8, 40],
+			[5, 'Queued', 1, 8, 40],
+			[4, 'Processing', 0, 40, 72],
+			[5, 'Processing', 1, 40, 72],
+		]);
+		expect(marks.every((m) => m.cpu === undefined || m.stage === 'Queued' || m.stage === 'Processing')).toBe(true);
+	});
+
+	it('preserves empty bays and records the live destination on each side of maintenance', () => {
+		const { marks } = lab.measure([1, 2, 0, 2, 1, 2]);
+		const a = marks.filter((m) => m.pad === 2 && m.cpu !== undefined);
+		expect(a.length).toBeGreaterThan(0);
+		expect(a.every((m) => m.cpu === 1)).toBe(true);
+		const dispatches = marks.filter((m) => m.stage === 'Incoming' && m.pad === 1);
+		expect(dispatches.map((m) => m.routeTo)).toEqual([3, 3, 2, 3, 2, 3, 3, 2]);
+		for (const dispatch of dispatches) {
+			expect(marks.find((m) => m.key === dispatch.key && m.stage === 'Processing')?.pad).toBe(dispatch.routeTo);
+		}
+	});
+
+	it('distinguishes no route from a live but incompatible host without inventing CPU work', () => {
+		const blocked = lab.measure(vertical).marks.filter((m) => m.key === 6);
+		expect(blocked.map((m) => m.stage)).toEqual(['Incoming', 'Blocked']);
+		expect(blocked[0].routeTo).toBeUndefined();
+		const incompatible = lab.measure([1, 2, 2, 2, 1, 0]).marks.filter((m) => m.key === 6);
+		expect(incompatible[0]).toMatchObject({ at: 324, pad: 1, stage: 'Incoming', routeTo: 3 });
+		expect(incompatible[1]).toMatchObject({ at: 328, pad: 3, op: 'drop' });
+		expect(incompatible.slice(1).every((m) => m.routeTo === undefined)).toBe(true);
+		expect([...blocked, ...incompatible].every((m) => m.cpu === undefined)).toBe(true);
+	});
+
 	it('moves the same total capacity into separate failure domains', () => {
 		const local = returns(vertical);
 		const split = returns(horizontal);

@@ -1,5 +1,7 @@
 <script lang="ts">
-	import type { OrderCard, Socket } from './types';
+	import type { Check, OrderCard, Socket } from './types';
+	import type { ModuleFrame } from './module-trace';
+	import { passes } from './playback';
 	import bank from './switchbank.json';
 	import { ghosts } from './parts.json';
 
@@ -7,10 +9,18 @@
 		card,
 		pins,
 		place,
+		activity,
+		reduced,
+		worker,
+		cpuLease,
 	}: {
 		card: OrderCard;
 		pins: readonly number[];
 		place: (index: number, value: number) => void;
+		activity?: ModuleFrame;
+		reduced: boolean;
+		worker?: number;
+		cpuLease?: Check;
 	} = $props();
 
 	type Module = NonNullable<Socket['module']>;
@@ -32,7 +42,7 @@
 	const routes = $derived(sockets.filter((s) => s.input === 'blueprint' || s.input === 'package'));
 	const cpus = $derived(sockets.filter((s) => s.input === 'cpu'));
 	const hosts = $derived([...new Set(cpus.map((s) => s.pad))]);
-	const occupied = $derived(cpus.filter((s) => pins[s.index] > 0).length);
+	const gateState = $derived(gate && activity?.sockets[gate.index]);
 
 	// Echo is interchangeable between both pallet lanes. The four CPU bays
 	// similarly take the same parts, independent of their translated labels.
@@ -149,11 +159,11 @@
 	}}
 />
 
-{#snippet chip(p: Part, stock = false)}
+{#snippet chip(p: Part, stock = false, phase = 0)}
 	{#if p.id === 'cpu/0'}
 		<span class="vacant" aria-hidden="true">{stock ? '−' : '+'}</span>
 	{:else}
-		<i class="chip" style={crop(bank[p.face][0])} aria-hidden="true"></i>
+		<i class="chip" style={crop(bank[p.face][phase])} aria-hidden="true"></i>
 	{/if}
 	{#if stock || p.id !== 'cpu/0'}
 		<kbd aria-hidden="true">{rack.findIndex((item) => item.id === p.id) + 1}</kbd>
@@ -165,8 +175,17 @@
 	{@const fits = picked && position(m, picked) >= 0}
 	{@const preview = fits && hovering === m.index ? picked : undefined}
 	{@const label = card.pads[m.pad].name + ' · ' + card.sockets[m.index].title + ' · ' + mounted.name}
+	{@const state = activity?.sockets[m.index]}
+	{@const phase = state?.phase ?? 0}
+	{@const queued = state?.queued ?? 0}
+	{@const note = activity?.hosts[m.pad].offline ? 'Offline' : state?.blocked ? 'Reply blocked' : phase ? 'Working' : worker === m.index ? 'Selected receipt' : ''}
+	{@const status = note + (queued ? ' · ' + queued + ' queued' : '')}
 	<button
 		class="bay"
+		data-working={phase || undefined}
+		data-queued={queued || undefined}
+		data-selected={worker === m.index || undefined}
+		class:refused={state?.blocked}
 		class:available={fits}
 		class:hint={!picked && !target && hint && position(m, hint) >= 0}
 		class:dim={picked && !fits}
@@ -174,8 +193,8 @@
 		data-module-pad={m.pad}
 		data-module-slot={m.index}
 		aria-pressed={target?.index === m.index}
-		aria-label={label}
-		title={label + ' · ' + card.sockets[m.index].help}
+		aria-label={label + (status ? ' · ' + status : '')}
+		title={label + (status ? ' · ' + status : '') + ' · ' + card.sockets[m.index].help}
 		onclick={() => choose(m)}
 		onpointerenter={() => (hovering = m.index)}
 		onpointerleave={() => (hovering = -1)}
@@ -191,7 +210,15 @@
 			if (picked && e.dataTransfer?.getData(token) === picked.id) install(m, picked);
 		}}
 	>
-		{@render chip(preview ?? mounted)}
+		{@render chip(preview ?? mounted, false, preview || !phase ? 0 : reduced ? 2 : phase)}
+		{#if queued && state}
+			<span class="pile" aria-hidden="true">
+				{#each state.parcels as key}
+					<i style:background-position-x={'calc(-' + (key * 44 + 12) + ' * var(--art-unit))'}></i>
+				{/each}
+				{#if queued > 3}+{/if}
+			</span>
+		{/if}
 		{#if fits && mounted.id !== 'cpu/0'}<b aria-hidden="true">{picked?.id === 'cpu/0' ? '−' : '+'}</b>{/if}
 	</button>
 {/snippet}
@@ -202,14 +229,14 @@
 			{#if gate}
 				<div class="circuit">
 					{#each paths as m}
-						<div class="path">
+						<div class="path" class:lit={!!activity?.sockets[m.index].phase}>
 							<i aria-hidden="true" class="tray" class:loaded={m.input === 'loaded'} title={card.sockets[m.index].title}></i>
 							<span class="lead" aria-hidden="true"></span>
 							{@render bay(m)}
 						</div>
 					{/each}
 					<div class="join" aria-hidden="true"></div>
-					<div class="exit">
+					<div class="exit" class:lit={!!gateState?.phase} class:refused={gateState?.blocked}>
 						<span class="lead" aria-hidden="true"></span>
 						<div class="outlet">
 							<span>{card.sockets[gate.index].title}</span>
@@ -224,14 +251,19 @@
 					{#each hosts as pad, host}
 						{@const jobs = cpus.filter((s) => s.pad === pad)}
 						{@const linked = routes.some((m) => pins[m.index] === host || pins[m.index] === 2)}
-						<div class="host">
+						{@const station = activity?.hosts[pad]}
+						<div class="host" data-offline={station?.offline || undefined}
+							class:refused={station?.refused} class:returning={station?.returning}>
 							<div class="links">
 								{#each routes as m}
 									{@const state = pins[m.index]}
 									{@const live = state === host || state === 2}
+									{@const signal = activity?.sockets[m.index]}
 									<button
 										class="route"
 										class:live
+										class:sending={signal?.destinations.includes(pad)}
+										class:refused={live && signal?.blocked}
 										data-module-pad={m.pad}
 										data-route={m.input}
 										data-host={m.parts[host]}
@@ -247,12 +279,12 @@
 										{:else}
 											<i class="box" aria-hidden="true"></i>
 										{/if}
-										<b aria-hidden="true">{live ? '✓' : '+'}</b>
+										<b aria-hidden="true">{live && signal?.blocked ? '×' : live ? '✓' : '+'}</b>
 									</button>
 								{/each}
 							</div>
 							<span class="lead" class:closed={!linked} aria-hidden="true"></span>
-							<strong title={card.pads[pad].name}>{routes[0].parts[host]}</strong>
+							<strong title={card.pads[pad].name + (station?.offline ? ' · Offline' : station?.refused ? ' · Unsupported' : '')}>{routes[0].parts[host]}</strong>
 							<div class="processors">
 								{#each jobs as m}
 									{@render bay(m)}
@@ -266,7 +298,7 @@
 			{/if}
 			<div class="kit">
 				<div class="caption">
-					<strong>Node.js{#if hosts.length} · CPU × {occupied}{/if}</strong>
+					<strong>Node.js{#if cpuLease} · <span class:excess={!passes(cpuLease)}>CPU {cpuLease.value}/{cpuLease.target}</span>{/if}</strong>
 					<span role="status">{notice || (picked ? (picked.id === 'cpu/0' ? 'Clear a socket' : 'Fit ' + picked.name) : target ? card.sockets[target.index].title : '')}</span>
 				</div>
 				<div class="tools">
@@ -444,6 +476,68 @@
 	.route:not(.live) i { opacity: .65; }
 	.route.live { background: #284437; border-color: #62886f; border-bottom-color: var(--lunar-mint); }
 	.live b { color: var(--lunar-mint); }
+	/* The socket is live only during service. The corner on a receipt stays
+	   separate so stepping a completed job never suggests more CPU work. */
+	.bay[data-working], .route.sending {
+		background: #234650;
+		border-color: #8fd8ec;
+		border-bottom-color: #d0f0f4;
+	}
+	.bay[data-selected]::after {
+		content: '';
+		position: absolute;
+		left: 2px;
+		bottom: 2px;
+		width: 8px;
+		height: 8px;
+		border-left: 3px solid var(--lunar-light);
+		border-bottom: 3px solid var(--lunar-light);
+	}
+	.bay[data-selected]:not([data-working]) { border-color: var(--lunar-sand); }
+	.pile {
+		position: absolute;
+		left: 0;
+		bottom: 1px;
+		display: flex;
+		flex-direction: column-reverse;
+		color: #ddd6ad;
+	}
+	.pile i {
+		width: calc(20 * var(--art-unit));
+		height: calc(17 * var(--art-unit));
+		margin-top: calc(-9 * var(--art-unit));
+		background-position-y: calc(-308 * var(--art-unit));
+	}
+	.bay[data-queued] .chip { left: calc(3 * var(--art-unit)); }
+	.lit .lead, .host:has(.sending) .lead:not(.outbound) {
+		background: #8fd8ec;
+		color: #8fd8ec;
+	}
+	.returning .outbound, .exit.lit .lead:last-of-type {
+		background: var(--lunar-mint);
+		color: var(--lunar-mint);
+	}
+	.ticket { opacity: .55; }
+	.returning .ticket, .lit .ticket { opacity: 1; }
+	.host strong { position: relative; }
+	.host[data-offline] .processors, .host[data-offline] .ticket { opacity: .42; }
+	.host[data-offline] .lead { background: transparent; color: var(--lunar-coral); }
+	.host[data-offline] strong, .host.refused strong, .caption .excess {
+		color: var(--lunar-coral);
+	}
+	.host[data-offline] strong::after, .host.refused strong::after {
+		content: '×';
+		position: absolute;
+		top: 100%;
+		left: 0;
+		color: var(--lunar-coral);
+	}
+	.host.refused .processors { outline: 2px solid var(--lunar-coral); }
+	button.refused, .route.live.refused {
+		border-color: var(--lunar-coral);
+		background: #47292b;
+	}
+	.route.refused b, .exit.refused .closed { color: var(--lunar-coral); }
 	button.available { border-color: var(--lunar-mint); background: #21383a; }
 	button[aria-pressed='true']:not(.route) { border-color: var(--lunar-light); background: #355664; }
 	button:hover, button:focus-visible { outline: 2px solid var(--lunar-cyan); outline-offset: 0; }

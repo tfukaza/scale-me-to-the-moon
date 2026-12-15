@@ -55,6 +55,8 @@ export interface OrderCard {
 	start: readonly number[]; // indices into options
 }
 export interface Check {
+	/** Optional physical counter that also belongs on the machine. */
+	resource?: 'cpu';
 	/** Index of the sampled event that explains this measurement. */
 	focus?: number;
 	name: string;

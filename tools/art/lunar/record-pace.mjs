@@ -8,25 +8,31 @@ import { mkdirSync } from 'node:fs';
 
 const output = resolve(import.meta.dirname, '../../../app/.svelte-kit/pace-study');
 const name = process.argv[2] ?? 'after';
-if (!['before', 'after', 'compare'].includes(name)) throw Error('Choose before, after or compare');
+if (!['before', 'after', 'compare', 'modules'].includes(name))
+	throw Error('Choose before, after, compare or modules');
 mkdirSync(output, { recursive: true });
 const site = process.env.YARD_URL || 'http://127.0.0.1:5197';
 const browser = await chromium.launch();
 const fps = 25;
-async function film(chapter, goal, sec) {
-	const page = await browser.newPage({ viewport: { width: 980, height: 936 } });
-	const path = site + '/campaign?chapter=' + chapter + '&goal=' + goal;
+async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = chapter } = {}) {
+	const page = await browser.newPage({
+		viewport: name === 'modules' ? { width: 1160, height: 826 } : { width: 980, height: 936 },
+	});
+	const path = site + '/campaign?chapter=' + chapter + '&goal=' + goal + (extra ? '&extra=1' : '');
 	const key = chapter + '/' + goal;
 	await page.routeWebSocket('**/*', () => {});
 	await page.goto(path, { waitUntil: 'networkidle' });
-	await page.evaluate(async (key) => {
-		const { builds } = await import('/src/lib/pallet/works/__tests__/course-fixture.ts');
-		const id = 'kits/' + key;
-		localStorage.setItem(
-			'moon-rocket-campaign-v1',
-			JSON.stringify({ last: id, builds: { [id]: builds[key] }, completed: [] }),
-		);
-	}, key);
+	await page.evaluate(
+		async ({ key, extra, pins }) => {
+			const { builds } = await import('/src/lib/pallet/works/__tests__/course-fixture.ts');
+			const id = 'kits/' + key + (extra ? '/extra' : '');
+			localStorage.setItem(
+				'moon-rocket-campaign-v1',
+				JSON.stringify({ last: id, builds: { [id]: pins ?? builds[key] }, completed: [] }),
+			);
+		},
+		{ key, extra, pins },
+	);
 	await page.clock.install({ time: new Date('2026-01-01T10:00:00Z') });
 	await page.reload({ waitUntil: 'networkidle' });
 	await page.locator('[data-pad="1"]').waitFor();
@@ -54,16 +60,17 @@ async function film(chapter, goal, sec) {
 			'14',
 			'-pix_fmt',
 			'yuv420p',
-			resolve(output, chapter + '-' + name + '.mp4'),
+			resolve(output, clip + '-' + name + '.mp4'),
 		],
 		{ stdio: ['pipe', 'ignore', 'inherit'] },
 	);
 	const done = once(encoder, 'exit');
 	try {
 		await page.getByRole('button', { name: '▶ Run', exact: true }).evaluate((b) => b.click());
+		if (skip) await page.clock.runFor(skip * 1000);
 		for (let f = 0; f < sec * fps; f++) {
 			await page.clock.runFor(1000 / fps);
-			if (f % fps === 0) console.log(chapter, f / fps, await page.locator('output').first().innerText());
+			if (f % fps === 0) console.log(clip, skip + f / fps, await page.locator('output').first().innerText());
 			const data = await page.screenshot();
 			if (!encoder.stdin.write(data)) await once(encoder.stdin, 'drain');
 		}
@@ -72,6 +79,42 @@ async function film(chapter, goal, sec) {
 	}
 	if ((await done)[0] !== 0) throw Error(chapter);
 	await page.close();
+}
+async function modules() {
+	// First follow a complete write and the next read. Then repeat the
+	// outage with identical CPU spend and a different placement.
+	await film('first-server', 1, 8);
+	await film('night', 1, 12, { extra: true, pins: [1, 0, 2, 2, 1, 0], clip: 'vertical' });
+	await film('night', 1, 5, { extra: true, pins: [1, 2, 2, 0, 1, 2], skip: 8, clip: 'split' });
+	const clips = ['first-server', 'vertical', 'split'].flatMap((clip) => [
+		'-i',
+		resolve(output, clip + '-modules.mp4'),
+	]);
+	const path = resolve(import.meta.dirname, '../../../docs/game/recordings/module-paths.mp4');
+	const video = spawn(
+		'ffmpeg',
+		[
+			'-y',
+			'-loglevel',
+			'error',
+			...clips,
+			'-filter_complex',
+			'[0:v][1:v][2:v]concat=n=3:v=1:a=0',
+			'-an',
+			'-c:v',
+			'libx264',
+			'-crf',
+			'14',
+			'-pix_fmt',
+			'yuv420p',
+			'-movflags',
+			'+faststart',
+			path,
+		],
+		{ stdio: ['ignore', 'ignore', 'inherit'] },
+	);
+	if ((await once(video, 'exit'))[0] !== 0) throw Error('Module video assembly failed');
+	console.log(path);
 }
 async function compare() {
 	const label = await browser.newPage({ viewport: { width: 1960, height: 62 } });
@@ -131,6 +174,7 @@ async function compare() {
 }
 try {
 	if (name === 'compare') await compare();
+	else if (name === 'modules') await modules();
 	else await Promise.all([film('first-server', 1, 6), film('celebrity', 2, 10)]);
 } finally {
 	await browser.close();

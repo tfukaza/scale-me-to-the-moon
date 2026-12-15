@@ -1,0 +1,134 @@
+import { describe, expect, it } from 'vitest';
+import { extras, kitShifts } from '../catalog';
+import { platform } from '../kit-platform';
+import { ModuleTrace, type ModuleFrame } from '../module-trace';
+import { runModules } from '../modules';
+import { Playback } from '../playback';
+import { ReplayPace } from '../replay-pace';
+
+const first = kitShifts.find((s) => s.key === 'kits/first-server/1')!;
+const lab = extras.get(kitShifts.find((s) => s.key === 'kits/night/1')!)!;
+const vertical = [1, 0, 2, 2, 1, 0];
+const split = [1, 2, 0, 2, 1, 2];
+
+function at(play: Playback, time: number) {
+	play.seek(time);
+	return play.modules!;
+}
+
+// Activity is independent of which animation frame illustrates a service.
+function working(frame: ModuleFrame) {
+	return frame.sockets.flatMap((s, i) => (s.phase > 0 ? [i] : []));
+}
+
+describe('Node.js pallet paths', () => {
+	const loaded = first.card.sockets.findIndex((s) => s.module?.input === 'loaded');
+	const empty = first.card.sockets.findIndex((s) => s.module?.input === 'empty');
+	const gate = first.card.sockets.findIndex((s) => s.module?.input === 'return');
+
+	it('uses only the admitted lane and leaves the return gate quiet during storage', () => {
+		const play = new Playback(first, [1, 1, 1, 1, 1]);
+		expect(working(at(play, 0))).toEqual([]);
+		expect(working(at(play, 4))).toEqual([loaded]);
+		expect(working(at(play, 9))).toEqual([]);
+		expect(working(at(play, 45))).toEqual([]); // Commit precedes the return hop.
+		expect(working(at(play, 49))).toEqual([gate]);
+		expect(working(at(play, 53))).toEqual([]);
+		expect(working(at(play, 79))).toEqual([empty]);
+		expect(working(at(play, 124))).toEqual([gate]);
+		expect(working(at(play, 128))).toEqual([]);
+	});
+
+	it('shows the echo returning immediately, even though the shipment fails inspection', () => {
+		const play = new Playback(first, [1, 1, 0, 0, 1]);
+		expect(working(at(play, 8))).toEqual([loaded]);
+		expect(working(at(play, 9))).toEqual([gate]);
+		expect(working(at(play, 13))).toEqual([]);
+		expect(play.delivered?.slip?.complete).toBe(false);
+		expect(working(at(play, 80))).toEqual([empty]);
+		expect(working(at(play, 84))).toEqual([gate]);
+	});
+
+	it('separates a blocked return from a missing store or a pallet that never left the dock', () => {
+		const blocked = new Playback(first, [1, 1, 1, 1, 0]);
+		expect(at(blocked, 48).sockets[gate].blocked).toBe(false);
+		expect(at(blocked, 49).sockets[gate]).toMatchObject({ blocked: true, phase: 0 });
+		expect(at(blocked, 79).sockets[gate].blocked).toBe(false);
+		const missing = new Playback(first, [1, 0, 1, 1, 1]);
+		expect(working(at(missing, 4))).toEqual([loaded]);
+		expect(at(missing, 9).sockets[gate]).toMatchObject({ blocked: false, phase: 0 });
+		const unplugged = new Playback(first, first.card.start);
+		for (const m of unplugged.receipt.marks) expect(working(at(unplugged, m.at))).toEqual([]);
+	});
+});
+
+describe('CPU sockets', () => {
+	it('shows independent queues alongside parallel work and a return alongside the next job', () => {
+		const play = new Playback(lab, vertical);
+		const rush = at(play, 8);
+		expect(working(rush)).toEqual([2, 3, 4]);
+		expect(rush.sockets.slice(2).map((s) => s.queued)).toEqual([1, 1, 1, 0]);
+		expect(rush.sockets.slice(2).map((s) => s.parcels)).toEqual([[1], [2], [1], []]);
+		expect(play.stations[2].intake.waiting.map((s) => Number(s.key) - 1)).toEqual(
+			rush.sockets.slice(2, 4).flatMap((s) => s.parcels),
+		);
+		expect(rush.hosts.map((s) => s.working)).toEqual([undefined, false, true, true]);
+		expect(rush.hosts[2].returning).toBe(false);
+		const next = at(play, 40);
+		expect(working(next)).toEqual([2, 3, 4]);
+		expect(next.sockets.every((s) => !s.queued)).toBe(true);
+		expect(next.hosts[2].returning).toBe(true);
+		expect(at(play, 44).hosts[2].returning).toBe(false);
+		expect(working(at(play, 72))).toEqual([]);
+		expect(at(play, 72).hosts.some((h) => h.working)).toBe(false);
+		const job = play.receipt.marks.filter((m) => m.key === 5);
+		expect(job.map((m) => play.moduleTrace!.worker(m))).toEqual([undefined, 3, 3, 3, 3]);
+	});
+
+	it('follows distinct requests even when address, dispatch and delivery times are identical', () => {
+		const visit = platform.visits[2];
+		const card = { ...platform, visits: [visit, visit] };
+		const receipt = runModules(card, vertical, 7143);
+		const trace = new ModuleTrace(card, receipt, vertical, new ReplayPace(receipt));
+		const [a, b] = receipt.marks.filter((m) => m.slip);
+		expect(a.request).toEqual(b.request);
+		expect(a.request).not.toBe(b.request);
+		expect(a.at).toBe(b.at);
+		expect([trace.worker(a), trace.worker(b)]).toEqual([2, 3]);
+	});
+
+	it('keeps the empty first socket, follows each surviving host and restores the rush on rewind', () => {
+		const play = new Playback(lab, split);
+		const dispatch = at(play, 4);
+		expect(dispatch.sockets[0].destinations).toEqual([3, 3]);
+		expect(dispatch.sockets[1].destinations).toEqual([2, 3, 2, 3]);
+		const rush = at(play, 8);
+		expect(working(rush)).toEqual([3, 4, 5]);
+		expect(rush.sockets[2].queued).toBe(0);
+		expect(at(play, 300).hosts[2].offline).toBe(true);
+		expect(at(play, 324).sockets[1].destinations).toEqual([3]);
+		expect(working(at(play, 328))).toEqual([5]);
+		expect(at(play, 460).hosts[2].offline).toBe(false);
+		expect(at(play, 624).hosts[3].offline).toBe(true);
+		expect(at(play, 624).sockets[1].destinations).toEqual([2]);
+		expect(working(at(play, 628))).toEqual([3]);
+		expect(at(play, 8)).toEqual(rush);
+		expect(at(play, 4)).toEqual(dispatch);
+		expect(working(at(play, 0))).toEqual([]);
+	});
+
+	it('distinguishes no live destination from refusal by a live host without an Assembler', () => {
+		const blocked = new Playback(lab, vertical);
+		expect(at(blocked, 324).sockets[1]).toMatchObject({ blocked: true, destinations: [] });
+		expect(at(blocked, 328).hosts.every((h) => !h.refused)).toBe(true);
+		const refused = new Playback(lab, [1, 2, 2, 2, 1, 0]);
+		expect(at(refused, 324).sockets[1]).toMatchObject({ blocked: false, destinations: [3] });
+		const failure = at(refused, 328);
+		expect(failure.hosts[3]).toMatchObject({ offline: false, refused: true, returning: false });
+		expect(working(failure)).toEqual([]);
+		const reply = refused.receipt.marks.find((m) => m.key === 6 && m.slip);
+		expect(reply?.stage).toBe('Blocked');
+		expect(refused.moduleTrace!.rejectedAt(reply!)).toBe(3);
+		expect(refused.moduleTrace!.worker(reply)).toBeUndefined();
+	});
+});
