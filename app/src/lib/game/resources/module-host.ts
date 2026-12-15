@@ -1,0 +1,44 @@
+import { Reservations } from './reservations';
+
+interface Window {
+	readonly start: number;
+	readonly end: number;
+}
+
+/** One reserved lane per installed module. Arrivals are submitted in clock
+ * order. An offline interval discards queued work and ends active service. */
+export class ModuleHost<T> {
+	private readonly lanes = new Reservations<number>();
+	readonly size: number;
+	constructor(
+		private readonly sockets: readonly (T | undefined)[],
+		private readonly outages: readonly Window[],
+	) {
+		this.size = sockets.reduce((n, op) => n + Number(op !== undefined), 0);
+	}
+	down(at: number) {
+		return this.outages.some(({ start, end }) => start <= at && at < end);
+	}
+	reserve(needed: T, arrival: number, duration: number) {
+		if (!this.size || this.down(arrival)) return 'offline' as const;
+		let cpu = -1,
+			free = Infinity;
+		for (let index = 0; index < this.sockets.length; index++) {
+			if (this.sockets[index] !== needed) continue;
+			const available = this.lanes.free(index);
+			if (available < free) {
+				cpu = index;
+				free = available;
+			}
+		}
+		if (cpu < 0) return 'unsupported' as const;
+		// A worker cannot start queued work after it has gone offline.
+		// Jobs ending exactly at failure lose their completion too.
+		let cutoff = Infinity;
+		for (const { start } of this.outages) if (start > arrival) cutoff = Math.min(cutoff, start);
+		const requested = Math.max(arrival, free) + duration;
+		const finish = Math.min(requested, cutoff);
+		const start = this.lanes.reserve(cpu, arrival, finish - Math.max(arrival, free));
+		return { cpu, start, finish, interrupted: cutoff <= requested };
+	}
+}

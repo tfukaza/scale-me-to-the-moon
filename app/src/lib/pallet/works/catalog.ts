@@ -9,6 +9,7 @@ import { kitPath } from './kit-path';
 import { kitLine } from './kit-line';
 import { kitRecords } from './kit-records';
 import { kitStamps } from './kit-stamps';
+import { platformLab } from './kit-platform';
 import type { OrderCard, Line, Receipt } from './types';
 
 export interface Shift {
@@ -70,6 +71,8 @@ export const playable = [...shifts, ...experiments];
 // The course has its own practice memory. Compare either version of a goal
 // without replacing the other one's design or touching campaign progress.
 const workshop = [...register(kitPath), ...register(kitRecords), ...register(kitLine), ...register(kitStamps)];
+// A separate bench can change the available sockets without changing the core campaign.
+const benches = register(platformLab);
 const newGrad = syllabus.filter((c) => c.tier === 'New Grad');
 export const kitShifts: Shift[] = shifts
 	.filter((s) => s.rank === 'New Grad')
@@ -83,6 +86,7 @@ export const kitShifts: Shift[] = shifts
 			key: 'kits/' + s.key,
 			level: newGrad.findIndex((c) => c.id === s.card.id) + 1,
 		};
-		if (entry.extra) extras.set(base, { ...base, ...entry.extra, key: base.key + '/extra', bonus: true });
+		const extra = entry.extra ?? benches.find(({ card }) => card.id === s.card.id && card.goal === s.card.goal);
+		if (extra) extras.set(base, { ...base, ...extra, key: base.key + '/extra', bonus: true });
 		return base;
 	});

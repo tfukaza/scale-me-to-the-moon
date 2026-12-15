@@ -104,6 +104,11 @@
 		if (card.sockets.every((s, i) => s === previousShift.card.sockets[i])) return memory.get(previousShift.key);
 	});
 	const next = $derived(shifts[shifts.indexOf(base) + 1]);
+	const nextExtra = $derived.by(() => {
+		if (!shift.bonus || next?.card.id !== card.id) return;
+		const linked = extras.get(next);
+		if (linked?.card.sockets === card.sockets) return linked;
+	});
 	const end = $derived(time >= receipt.duration);
 	const stamp = $derived(receipt.marks[at]);
 	const socket = $derived(card.sockets[slot]);
@@ -133,7 +138,7 @@
 			.slice(orderPage * 6, orderPage * 6 + 6)
 			.flatMap((w) => {
 				const p = showingOrder ? w.wanted : w.actual;
-				if (!p) return w.wanted ? ['Missing ' + names[w.wanted.part]] : [];
+				if (!p) return w.wanted ? ['Missing ' + names[w.wanted.part] + ' ' + w.wanted.key] : [];
 				return [
 					(showingOrder || w.fits ? '' : '× ') +
 						names[p.part] +
@@ -240,17 +245,27 @@
 		history = [];
 		undoCount = 0;
 		const continuing = advancing && !!s.level && shift.card.id === s.card.id;
-		const same =
-			continuing &&
-			s.card.sockets.length === card.sockets.length &&
-			s.card.sockets.every((v, i) => v === card.sockets[i]);
+		// A chapter can have a second bench with different equipment. Keep
+		// each build on its own bench when moving between successive goals.
+		const compatible = (from?: Shift) =>
+			from?.card.id === s.card.id &&
+			s.card.sockets.length === from.card.sockets.length &&
+			s.card.sockets.every((v, i) => v === from.card.sockets[i]);
+		const previousBench = shift.bonus ? base : s.bonus && previousShift ? extras.get(previousShift) : undefined;
+		const carried = continuing
+			? compatible(shift)
+				? play.pins
+				: previousBench && compatible(previousBench)
+					? memory.get(previousBench.key)
+					: undefined
+			: undefined;
 		const remembered = memory.get(s.key);
-		const useCurrent = same || (s.bonus && base === shift && s.card.sockets.length === play.pins.length);
-		install(new Playback(s, remembered ?? (useCurrent ? play.pins : s.card.start)));
+		const useCurrent = !s.level && s.bonus && base === shift && s.card.sockets.length === play.pins.length;
+		install(new Playback(s, remembered ?? carried ?? (useCurrent ? play.pins : s.card.start)));
 		if (continuing)
 			carry = remembered
 				? 'Restored your earlier build.'
-				: same
+				: carried
 					? 'Your build carried over. Starter loads the example fault.'
 					: 'New equipment for this experiment.';
 		resize();
@@ -933,6 +948,9 @@
 					<strong>{play.passed ? 'Shipment cleared' : 'Try another arrangement'}</strong>
 					{goalText(check)} · {prior ? amount(prior.value) + ' → ' : ''}{amount(check.value)}
 				</p>
+				{#if play.passed && nextExtra}
+					<button onclick={() => nextExtra && open(nextExtra, true)}>Extra shift · {nextExtra.card.title}</button>
+				{/if}
 				{#if play.passed && next}<button onclick={() => open(next, true)}
 						>Next {next.card.id === card.id ? 'goal' : 'chapter'} →</button
 					>

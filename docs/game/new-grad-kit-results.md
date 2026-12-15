@@ -6,7 +6,7 @@ Each link opens the prepared starter. Both runs use the same demand and seed 714
 
 The browser exercise played all 36 goals in sequence on a 1280 × 910 desktop and a 390 × 844 touch viewport. Each of the 15 compatible transitions needed another edit with the examples below. Other successful builds can anticipate the next load. For example a player who protects the editor in Morning edition before Rae checks her work keeps that route.
 
-The last column counts passing settings among all selectable arrangements, including inactive controls. These counts measure configuration space. They overstate the number of distinct ideas, especially when a later goal makes a previously idle socket useful. Across the 19,181 goal and settings combinations the simulator accepted 231. No passing trace contained an incomplete order slip. Dispatch has one passing arrangement with late jobs because it sets two on-time quotas. Some large workloads sample their visible slips. The exercise does not prove correctness for different traffic or measure human learning. The three optional shifts are counted separately below.
+The last column counts passing settings among all selectable arrangements, including inactive controls. These counts measure configuration space. They overstate the number of distinct ideas, especially when a later goal makes a previously idle socket useful. Across the 19,181 goal and settings combinations the simulator accepted 231. No passing trace contained an incomplete order slip. Dispatch has one passing arrangement with late jobs because it sets two on-time quotas. Some large workloads sample their visible slips. The exercise does not prove correctness for different traffic or measure human learning. The five optional shifts are counted separately below.
 
 | Chapter and goal | Starter → example · target | Previous example | Passing settings |
 |---|---|---|---:|
@@ -180,6 +180,31 @@ Send every plan to B and leave four redirects per wave. With B connected the con
 **18 · Where did the second slot run?** In [Premiere Night](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=premiere), one slot taking previews first finishes six previews in time. Two slots on A and one slot on each of A and B both finish all eight previews and eight HD packages for $16/hr. Carry both designs into [The uplink goes dark](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=premiere&goal=2). Film 2 hits the public outage at 3,000 ms. Its four parts never enter the queue. Films 1 and 3 finish locally at 4,000 ms. With just A connected to S3, two slots on A store both packages at 4,004 ms. Splitting the slots leaves film 3 on B. Add B’s route to store both at 4,004 ms again. The public outage never takes down either encoder. This exercise tests connectivity and capacity and makes no claim about surviving a host loss.
 
 **19 · Which stamp belongs to this visit?** In [The last nozzle](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=seats), compare Bo’s incoming hold request with Ada’s H1 at commit. The early check saw a free nozzle and returns H2 despite that existing hold. With an atomic hold, try removing just the hold ID check at pickup. Bo presents H1 against H3. The final sale can have the right buyer while only six of eight replies are right. Without the expiry check, Cy takes B7 exactly at 2,040 ms. Requiring the same counter rejects a genuine H3 from West against the row from East. Only one of 32 builds answers all eight and leaves both records correct. The field session uses one deterministic race for both seed inputs.
+
+## Where should the next CPU go?
+
+[Three CPUs](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=night&goal=1&extra=1) and [The late search](http://127.0.0.1:5197/preview/pallet-works?mode=kits&chapter=night&goal=2&extra=1) are optional after Night 1 and 2. A second path opens the next extra shift directly from the first win. **Next goal** continues the main course. The main and module benches remember their own builds until reload.
+
+Both hosts start with the same three local blueprints. Model 1 matches X and N, model 2 matches Y and T, model 3 matches X and T. Filtering for cone X returns model stamps 1 and 3. Assembling model 2 joins its references to the actual cone Y and tank T. The grader checks the parts and revisions even if a CPU completes on time.
+
+At 0 ms, two searches and four package orders arrive together. With two assembler workers and a filter the first three replies take 48 ms, the next three exactly 80 ms. Each uses four 4 ms fiber hops and a 32 ms worker turn. The second group waits 32 ms. One assembler alone sends the third and fourth packages at 112 and 144 ms. Each filled socket costs one CPU. The budget is three.
+
+| Placement and route | Rush on time | Maintenance on time | CPUs | First consequence |
+|---|---:|---:|---:|---|
+| A assembles twice, B filters. Packages go to A | 6/6 | 1/2 | 3 | At 324 ms A is down. The router cannot send package 2 anywhere. |
+| Same workers. Packages alternate across A and B | 4/6 | 1/2 | 3 | The first package routed to B finds no Assembler. |
+| Fit an Assembler in B’s free socket | 6/6 | 2/2 | 4 | All deliveries are right but the lease exceeds the budget. |
+| Release one Assembler on A | 6/6 | 2/2 | 3 | B returns package 2 at 368 ms. A returns package 3 at 668 ms. |
+| Same three workers. Alternate searches as well | 5/6 | 2/2 | 3 | A can assemble but cannot filter. |
+
+**Change just the last request.** The first six orders and the order while A is offline stay fixed. At 620 ms while B is down, ask for blueprints matching X. The previous build with the only Filter on B now fails. An A Filter and two Assemblers on B can win. An A Filter with one Assembler on each host can also win. In either case the final response contains capsules 1 and 3 at 668 ms.
+
+| Out of 729 settings per load | Rush cleared | Maintenance cleared | Both cleared | Both within budget |
+|---|---:|---:|---:|---:|
+| Three CPUs | 34 | 75 | 24 | 8 |
+| The late search | 34 | 100 | 19 | 6 |
+
+The eight first-shift wins mirror which host has the Filter and where each worker sits. They all split assembly. In a simulator-only test, relaxing the deadline to 1,000 ms leaves eight first-shift wins. Redundancy alone forces enough capacity there. On the second shift loosening that deadline raises six wins to 24. A player now has to plan both capacity and placement.
 
 ## Reproduce the comparison
 

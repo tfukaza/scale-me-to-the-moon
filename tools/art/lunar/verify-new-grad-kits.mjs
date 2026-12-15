@@ -493,6 +493,65 @@ async function course(width, height, deviceScaleFactor) {
 				await press('Finish');
 				await page.locator('.result.passed').waitFor();
 			}
+			if (plan.key === 'night/1') {
+				await press('Extra shift · Three CPUs');
+				assert.match(await order.innerText(), /New equipment/);
+				await press('Finish');
+				assert.match(await order.innerText(), /A down · No live host on A/);
+				await setPart(1, 1, 2);
+				await press('Finish');
+				assert.match(await order.innerText(), /B has no Assembler/);
+				await setPart(3, 5, 2);
+				await press('Finish');
+				assert.match(await order.innerText(), /CPUs ≤ 3 · 4/);
+				await setPart(2, 3, 0);
+				await press('Finish');
+				await page.locator('.result.passed').waitFor();
+				assert.match(await order.innerText(), /A down · B · CPU 2 · Assembler/);
+				await press('Blueprint');
+				assert.match(await order.innerText(), /Model 2 · Nose cone Y \+ Fuel tank T/);
+				await press('Delivery');
+				const receiptFor = async (text) => {
+					await press('Receipts');
+					await click(page.locator('button.entry').filter({ hasText: text }).first());
+					await press('Order');
+				};
+				await receiptFor('Package 2 · A down · Send to B');
+				assert.match(await order.innerText(), /Read · Package 2/);
+				assert.equal(await page.locator('.contents').innerText(), 'Empty pallet');
+				await receiptFor('Filter · Wait 32 ms');
+				assert.equal(await page.locator('.contents').innerText(), 'Nose cone Y');
+				await receiptFor('Nose cone Y · Send to B');
+				assert.equal(await page.locator('.contents').innerText(), 'Nose cone Y');
+				await press('Finish');
+				assert.equal(await page.getByRole('button', { name: 'Extra shift · The late search' }).count(), 1);
+				assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+			}
+			if (plan.key === 'night/2') {
+				await press('Extra shift · The late search');
+				assert.match(await order.innerText(), /carried over/);
+				await press('Finish');
+				assert.match(await order.innerText(), /B down · No live host on B/);
+				assert.equal(await page.locator('.contents').innerText(), 'Missing Capsule 1 · Missing Capsule 3');
+				await press('Order');
+				assert.equal(await page.locator('.contents').innerText(), 'Nose cone X');
+				await setPart(1, 0, 0);
+				await setPart(2, 3, 1);
+				await setPart(3, 4, 0);
+				await press('Finish');
+				await page.locator('.result.passed').waitFor();
+				assert.match(await order.innerText(), /B down · A · CPU 2 · Filter/);
+				await press('Local rows');
+				assert.match(await order.innerText(), /1 → X · 2 → Y · 3 → X/);
+				await press('Delivery');
+				assert.equal(await page.locator('.contents').innerText(), 'Capsule 1 v1 · Capsule 3 v1');
+				await setPart(1, 1, 1);
+				await setPart(2, 2, 0);
+				await setPart(3, 4, 2);
+				await press('Finish');
+				await page.locator('.result.passed').waitFor();
+				assert.match(await order.innerText(), /A · 1 CPU · B · 2 CPU/);
+			}
 			if (plan.key === 'night/3') {
 				assert.match(await order.innerText(), /A sent C · 136 ms · 100 ms in line/);
 				await setPart(1, 4, 0);
