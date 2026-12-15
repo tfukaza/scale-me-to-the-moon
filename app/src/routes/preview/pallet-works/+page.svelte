@@ -13,6 +13,7 @@
 		juniorKits,
 		gradKits,
 		experiments,
+		cronLab,
 		syllabus,
 		urlFor,
 		type Shift,
@@ -115,12 +116,13 @@
 	const end = $derived(time >= receipt.duration);
 	const stamp = $derived(receipt.marks[at]);
 	const socket = $derived(card.sockets[slot]);
+	const dispatches = $derived(receipt.fitted?.[selected]?.dispatches);
 	// Open parts beside the nearest edge so the selected machine stays visible.
 	const above = $derived(floor.b.compact && selected >= 0 && floor.positions[selected]?.y < floor.b.h * 0.46);
 	const compared = $derived(comparison(receipt, previous));
 	const check = $derived(compared.check);
 	const prior = $derived(compared.before);
-	const replies = $derived(play.boxes);
+	const replies = $derived(receipt.stops ?? play.boxes);
 	// More than one held order can be reported at the exact closing time.
 	// An explicit step at that time must take precedence over the summary.
 	let stepped = $state(false);
@@ -136,6 +138,10 @@
 	const order = $derived(input?.order ?? request?.order ?? (delivery ?? play.preview)?.order);
 	const pageCount = $derived(Math.max(1, Math.ceil((order?.wells.length ?? 0) / 6)));
 	const orderPage = $derived(Math.min(pageCount - 1, sheet));
+	const lookupStamps = $derived(
+		delivery?.stage === 'Incoming' && delivery.request?.operation === 'Read' &&
+		delivery.order === delivery.request.order && !!delivery.order.actual.length,
+	);
 	const items = $derived(
 		order?.wells
 			.slice(orderPage * 6, orderPage * 6 + 6)
@@ -147,7 +153,7 @@
 						names[p.part] +
 						' ' +
 						p.key +
-						(p.revision === 1 && (input || request) ? '' : ' v' + p.revision) +
+						(p.revision === 1 && (input || request || lookupStamps) ? '' : ' v' + p.revision) +
 						(!showingOrder && !input && !w.fits && w.wanted
 							? ' (need ' + (w.wanted.part === p.part && w.wanted.key === p.key
 								? 'v' + w.wanted.revision
@@ -180,7 +186,9 @@
 							? request.operation + ' · ' + request.object + ' ' + request.address
 							: saved && delivery?.order
 								? 'Requested parts'
-								: (input?.text ?? delivery?.text),
+								: lookupStamps && !input
+									? 'Lookup stamps · ' + delivery?.text
+									: (input?.text ?? delivery?.text),
 	);
 	const earlier = $derived(replies.findLast((i) => i < (displayed ?? -1)));
 	const later = $derived(replies.find((i) => i > selectedMark));
@@ -249,7 +257,7 @@
 		benchmark = previous = undefined;
 		history = [];
 		undoCount = 0;
-		const continuing = advancing && !!s.level && shift.card.id === s.card.id;
+		const continuing = advancing && (!!s.level || cronLab.includes(s)) && shift.card.id === s.card.id;
 		// A chapter can have a second bench with different equipment. Keep
 		// each build on its own bench when moving between successive goals.
 		const compatible = (from?: Shift) =>
@@ -271,11 +279,11 @@
 			carry = remembered
 				? 'Restored your earlier build.'
 				: carried
-					? 'Your build carried over. Starter loads the example fault.'
+					? 'Your build carried over. ' + (s.level ? 'Starter' : 'Reset') + ' loads the example fault.'
 					: 'New equipment for this experiment.';
 		resize();
 		replaceState('/preview/pallet-works' + urlFor(s), page.state);
-		if (s.level) window.scrollTo(0, 0);
+		if (s.level || cronLab.includes(s)) window.scrollTo(0, 0);
 	}
 	function restart(pins: readonly number[] = card.start) {
 		history.push(play);
@@ -659,11 +667,11 @@
 							>{/if}
 						<button
 							class:chosen={!showingOrder && !input}
-							disabled={!replies.length}
+							disabled={!play.boxes.length}
 							aria-pressed={!showingOrder && !input}
 							onclick={() => {
 								if (running) seek(clock.playhead);
-								if (!delivery) jump(replies[0]);
+								if (!delivery) jump(play.boxes[0]);
 								inside = false;
 								sheet = 0;
 								saved = false;
@@ -733,7 +741,7 @@
 							aria-pressed={!viewingRows}
 							onclick={() => {
 								if (running) seek(clock.playhead);
-								if (!delivery) jump(replies[0]);
+								if (!delivery) jump(play.boxes[0]);
 								saved = false;
 							}}>Delivery</button
 						>
@@ -842,6 +850,20 @@
 				{/each}
 				<button class="close" aria-label="Close parts" onclick={() => (selected = slot = -1)}>×</button>
 			</div>
+			{#if dispatches}
+				{#if dispatches.length}
+					{@const parcel = receipt.marks[dispatches[0]].request!}
+					<div class="row">
+						<strong>{parcel.operation} {parcel.object} · {parcel.address}</strong>
+						<span>Trace dispatch (ms)</span>
+						{#each dispatches as i}
+							<button onclick={() => jump(i)}>{receipt.marks[i].at}</button>
+						{/each}
+					</div>
+				{:else}
+					<p>Parked · Fit a stamp to start sending parcels.</p>
+				{/if}
+			{/if}
 			{#if socket}
 				<div class="rack">
 					<p>
@@ -1030,7 +1052,9 @@
 		{#if other}<button onclick={() => open(other!)}
 				>{shift.level ? 'Compare earlier board' : 'Try ' + shift.rank + ' kits'}</button
 			>{/if}
-		{#if shift.rank === 'Lab'}<button onclick={() => open(playable.find((s) => s.key === 'celebrity/2')!)}
+		{#if cronLab.includes(shift)}
+			<button onclick={() => open(experiments[0])}>Rocket kits</button>
+		{:else if shift.rank === 'Lab'}<button onclick={() => open(playable.find((s) => s.key === 'celebrity/2')!)}
 				>Newsletter comparison</button
 			>{:else}
 			<button onclick={() => open(experiments[0])}>Rocket kits</button>
@@ -1040,6 +1064,7 @@
 		{#if panel === 'chapters'}
 			<div class="row">
 				<button onclick={() => open(experiments[0])}>Rocket kits</button>
+				<button onclick={() => open(cronLab[0])}>Cron jobs</button>
 				{#each ['New Grad kits', 'Junior kits', 'New Grad', 'Junior'] as tier}<button
 						class:chosen={rank === tier}
 						onclick={() => {

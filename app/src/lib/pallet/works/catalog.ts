@@ -1,3 +1,4 @@
+import { cronJobs } from './cron-jobs';
 import { blueprints } from './blueprints';
 import { kits, joins } from './packages';
 import { fleet } from './fleet';
@@ -63,21 +64,27 @@ export const shifts: Shift[] = syllabus.flatMap((c) =>
 export const urlFor = ({ card, bonus, level }: Shift) =>
 	'?chapter=' + card.id + '&goal=' + card.goal + (bonus ? '&extra=1' : '') + (level ? '&mode=kits' : '');
 
-export const experiments: Shift[] = [...register(kits), ...register(joins), ...register(blueprints)].map(
-	({ extra, ...data }) => {
+function lab(chapter: string, entries: ReturnType<typeof register>): Shift[] {
+	return entries.map(({ extra, ...data }) => {
 		const { card } = data;
 		const base: Shift = {
 			...data,
 			rank: 'Lab',
-			chapter: 'Rocket kits',
+			chapter,
 			key: card.id + '/' + card.goal,
-			total: 4,
+			total: entries.length,
 		};
 		if (extra) extras.set(base, { ...base, ...extra, key: base.key + '/extra', bonus: true });
 		return base;
-	},
-);
-export const playable = [...shifts, ...experiments];
+	});
+}
+export const experiments = lab('Rocket kits', [
+	...register(kits),
+	...register(joins),
+	...register(blueprints),
+]);
+export const cronLab = lab('Cron jobs', register(cronJobs));
+export const playable = [...shifts, ...experiments, ...cronLab];
 
 // The course has its own practice memory. Compare either version of a goal
 // without replacing the other one's design or touching campaign progress.

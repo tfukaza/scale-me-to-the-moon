@@ -1,7 +1,7 @@
 import type { Mark } from '../../game/packet-mark';
 export type { Mark };
 /** Each station owns physical sockets. A pin's value is its position, independent of translated labels. */
-export type Machine = 'client' | 'app' | 'queue' | 'worker' | 'store' | 'cache' | 'replica';
+export type Machine = 'client' | 'app' | 'queue' | 'worker' | 'store' | 'cache' | 'replica' | 'cron';
 export interface Pad {
 	kind: Machine;
 	name: string;
@@ -41,6 +41,8 @@ export interface Check {
 	unit?: string;
 }
 export interface Receipt {
+	/** Optional packet stops for the cutaway, including internal handoffs. */
+	stops?: readonly number[];
 	fitted?: readonly Fitted[];
 	/** The particular delivery worth comparing after a clear, and any workload breakdown. */
 	review?: { box: Mark; note?: string; onlyHere?: boolean };
@@ -56,6 +58,8 @@ export interface Line<T extends OrderCard = OrderCard> {
 }
 
 export interface Fitted {
+	/** Replay positions of parcels emitted by this machine. */
+	dispatches?: readonly number[];
 	offline?: boolean;
 	tier?: number;
 }

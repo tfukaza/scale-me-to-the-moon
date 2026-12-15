@@ -10,6 +10,8 @@ The critical difference came from **what survives after the box moves on**. A qu
 
 [Open the rocket kit experiment](rocket-kits.md) for a close-up of the saved box and its delivery, plus an assembly press for matching two records.
 
+[Try Cron jobs](http://127.0.0.1:5197/preview/pallet-works?chapter=cron-jobs) to build timed read parcels on two terminals. The [three-goal study](scripts/cron-jobs.md) compares blueprint refreshes with polling job receipts and shows when eliminating a queue can hurt a customer.
+
 ## Start with three comparisons
 
 1. [Catalog launch, goal 2](http://127.0.0.1:5197/preview/pallet-works?chapter=catalog&goal=2). Press **Finish** then **Trace wait**. Look for pallet 20. Change the pool in Node.js, finish and trace again. Both designs can serve all 20 shoppers. Where did the 108 ms wait go?

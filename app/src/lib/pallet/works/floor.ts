@@ -39,6 +39,7 @@ const types = new Map([
 ]);
 const groundTypes = new Set(['node-cloud', 'node-server', 'terminal']);
 function filmFor(pad: Pad) {
+	if (pad.kind === 'cron') return 'terminal';
 	return types.get(pad.name) ?? types.get(pad.name.split(' ')[0]);
 }
 export async function worksArt() {
@@ -243,7 +244,7 @@ export function printFloor(canvas: HTMLCanvasElement, b: Board, coords: Point[],
 						case 'client': {
 							frame(c, 0, x, y - 18);
 							const card =
-								cargo === 'order' ? play.box : play.chosen?.pad === i && play.chosen.slip ? play.chosen : s.last;
+								cargo === 'order' ? play.delivered : play.chosen?.pad === i && play.chosen.slip ? play.chosen : s.last;
 							if (cargo === 'models') {
 								modelDeck(
 									c,

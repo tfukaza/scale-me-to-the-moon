@@ -240,6 +240,8 @@ export class Playback {
 	readonly steps: number[] = [];
 	readonly boxes: number[] = [];
 	box?: Mark;
+	/** The client can only display a shipment that has reached it. */
+	delivered?: Mark;
 	currentPair?: Mark;
 	chosen?: Mark;
 	edit?: Mark;
@@ -305,12 +307,16 @@ export class Playback {
 		if (this.shift.card.cargo === 'order') {
 			// Before Run, a blocked request at t=0 is still only a preview.
 			const cursor = this.chosen || now === 0 ? index : this.at(now);
-			const found = this.boxes.findLast((i) => i <= cursor);
+			const found = (this.receipt.stops ?? this.boxes).findLast((i) => i <= cursor);
 			this.box = this.chosen?.order
 				? this.chosen
 				: found === undefined
 					? undefined
 					: this.receipt.marks[found];
+			if (this.receipt.stops) {
+				const last = this.boxes.findLast((i) => i <= cursor);
+				this.delivered = last === undefined ? undefined : this.receipt.marks[last];
+			} else this.delivered = this.box;
 		}
 		if (this.comparisons.length) {
 			const m = this.chosen ?? this.receipt.marks[this.at(now)];
