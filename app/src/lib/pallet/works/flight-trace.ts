@@ -15,13 +15,26 @@ export function trafficMarks(receipt: Receipt): readonly Mark[] {
 	return [...marks];
 }
 
+type Hue = 'fault' | 'reply' | 'urgent' | 'job' | 'request';
+
+/** An admission decision belongs to the receiving station. A rejection
+ * already on the way back, by contrast, leaves its sender as a fault. */
+function emitted(m: Mark): Hue {
+	if (m.op === 'reply') return m.stage === 'Blocked' ? 'fault' : 'reply';
+	if (m.op === 'drop' && m.stage !== 'Incoming' && m.bufferFull !== 'intake') return 'fault';
+	if (m.urgent) return 'urgent';
+	return m.lane !== undefined ? 'job' : 'request';
+}
+
 export interface Flight {
 	readonly mark: Mark;
 	readonly start: number;
 	readonly end: number;
 	readonly cable: number;
 	readonly reverse: boolean;
-	readonly hue: 'fault' | 'reply' | 'urgent' | 'job' | 'request';
+	readonly emitted: Hue;
+	readonly refusedAt?: number;
+	hue: Hue;
 	readonly landed: number;
 	readonly hold: number;
 	readonly trail: number;
@@ -52,22 +65,15 @@ export class FlightTrace {
 				end = arrival(m);
 			const landed = pace.screenAt(end);
 			const crossing = landed - pace.screenAt(start);
-			const hue =
-				m.op === 'drop'
-					? 'fault'
-					: m.op === 'reply'
-						? 'reply'
-						: m.urgent
-							? 'urgent'
-							: m.lane !== undefined
-								? 'job'
-								: 'request';
+			const hue = emitted(m);
 			this.legs.push({
 				mark: m,
 				start,
 				end,
 				cable: Math.min(from, pad) * 10 + Math.max(from, pad),
 				reverse: from > pad,
+				emitted: hue,
+				refusedAt: m.op === 'drop' && hue !== 'fault' ? m.at : undefined,
 				hue,
 				landed,
 				hold: start === end ? 320 : 210,
@@ -110,7 +116,8 @@ export class FlightTrace {
 				prior.end === f.end &&
 				prior.cable === f.cable &&
 				prior.reverse === f.reverse &&
-				prior.hue === f.hue
+				prior.emitted === f.emitted &&
+				prior.refusedAt === f.refusedAt
 			)
 				continue;
 			this.visible.push(f);
@@ -119,6 +126,7 @@ export class FlightTrace {
 		for (const f of this.visible) {
 			const fade = Math.max(0, (screen - f.landed) / f.hold);
 			if (fade >= 1) continue;
+			f.hue = f.refusedAt !== undefined && now >= f.refusedAt ? 'fault' : f.emitted;
 			f.elapsed =
 				now >= f.end ? messageHopMs + fade * 6 : messageHopMs * ((now - f.start) / (f.end - f.start));
 			f.strength = f.trail * (1 - fade);

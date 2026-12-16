@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { messageHopMs } from '../../../game/traffic';
 import { FlightTrace, trafficMarks } from '../flight-trace';
+import { extras } from '../catalog';
 import { campaign } from '../course';
 import { Playback } from '../playback';
 import type { Mark, Receipt } from '../types';
@@ -56,6 +57,46 @@ it('keeps distinct jobs with the same key while merging repeated references to o
 	trace.seek(8);
 	expect(trace.visible).toHaveLength(2);
 	expect(receipt.marks).toEqual([packet]);
+});
+
+it('shows the same request until the live worker accepts or refuses it, then carries the rejection home', () => {
+	const lab = extras.get(campaign.find((s) => s.key === 'kits/night/1')!)!;
+	const missing = new Playback(lab, [1, 2, 2, 2, 1, 0]);
+	const ready = new Playback(lab, [1, 2, 2, 0, 1, 2]);
+	const signal = (play: Playback, at: number, from: number, pad: number) => {
+		play.seek(at);
+		return play.flights.visible.find(
+			(f) => f.mark.request?.at === 320 && f.mark.from === from && f.mark.pad === pad,
+		)?.hue;
+	};
+	for (const at of [326, 327.99, 328, 326, 328]) {
+		expect(signal(missing, at, 1, 3)).toBe(at < 328 ? 'request' : 'fault');
+		expect(signal(ready, at, 1, 3)).toBe('request');
+	}
+	expect(signal(missing, 330, 3, 1)).toBe('fault');
+	expect(signal(missing, 334, 1, 0)).toBe('fault');
+	expect(signal(ready, 362, 3, 1)).toBe('reply');
+	expect(missing.receipt.checks.map((c) => c.value)).toEqual([4, 1, 3]);
+	expect(ready.receipt.checks.map((c) => c.value)).toEqual([6, 2, 3]);
+});
+
+it('keeps a full intake from advertising a failure to the sender during transmission', () => {
+	const shift = campaign.find((s) => s.key === 'kits/request-path/1')!;
+	const play = new Playback(shift, [0, 0, 0, 1]);
+	for (const at of [50, 52, 50]) {
+		play.seek(at);
+		const inbound = play.flights.visible.find((f) => f.mark.bufferFull === 'intake' && f.end === 52);
+		expect(inbound?.hue).toBe(at < 52 ? 'request' : 'fault');
+	}
+});
+
+it('preserves simultaneous arrivals whose receiving tips diverge after a later refusal', () => {
+	const rejected: Mark = { ...packet, key: 21, at: 13, op: 'drop', stage: 'Incoming' };
+	const trace = new FlightTrace([packet, rejected], pace);
+	for (const at of [10, 12, 13, 12]) {
+		trace.seek(at);
+		expect(trace.visible.map((f) => f.hue)).toEqual(['request', at === 13 ? 'fault' : 'request']);
+	}
 });
 
 it('keeps the cable dark until the simultaneous pickup, even just before arrival at a free slot', () => {
