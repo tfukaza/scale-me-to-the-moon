@@ -57,3 +57,47 @@ A separate agent started from the landing page after the controls were installed
 In **Preview rush**, order 7 arrives at 750 ms. Three local CPUs finish it at 1,260 ms. A single dedicated worker leaves it waiting for 780 ms before the same 500 ms of work. It finishes late at 2,030 ms. Two dedicated workers cut the wait to 22 ms and finish at 1,272 ms. Both completed returns are films, even when the customer deadline was missed. On the floor a new job can occupy the outlet immediately. The order view retains the corresponding output.
 
 In **Six launch masters**, inspect video 1 at the 5,000 ms reclaim and again at 16,504 ms. The first view contains the original request. The second contains film 1. There are still only six customer numbers. The reel uses independent poses in the [cargo register](http://localhost:5173/preview/cargo), with the same mask and soft edge as the other physical items.
+
+## Sizing a Pod and requesting copies
+
+[Watch Ten launches at 1×](recordings/pod-fit.mp4) on the desktop. The Assembler stamps request Pods. Drag across the blades on H1 to set the number of slots each Pod needs. Both controls offer 1, 2, 4, 5 and 10. A held selection previews the scheduler's placement on both machines. Release to keep it as one edit. Escape cancels. Each stamp also accepts a click, Enter or Space.
+
+The first run requests four Pods with four slots each. Only two fit. H1 shows eight reserved slots, two dark blades and two separate cartons. The two amber stamps on the Assembler are unscheduled Pods. Eight packages remain in RabbitMQ at 1,000 ms. Two packages are crossing the fiber until 1,004 ms. The first pair finishes at 6,004 ms. At the 12 s cutoff, four packages have shipped, two are in service and four are still waiting.
+
+At 13 seconds in the recording, shrink the worker footprint on H1. At 15 seconds, raise the number of requests on the Assembler. In the second run ten independent processors each lift one keyed carton and all ten jobs finish at 11,004 ms. A cooling blade never gets a second carton for the same job. Changing the displayed distance changes none of these times.
+
+| Slots per Pod | First package ready | Most packages delivered by 12 s |
+| ---: | ---: | ---: |
+| 1 | 11,004 ms | 10 |
+| 2 | 8,076 ms | 5 |
+| 4 | 6,004 ms | 4 |
+| 5 | 5,477 ms | 4 |
+| 10 | 4,167 ms | 3 |
+
+[The 50 builds](../../app/src/lib/pallet/works/__tests__/junior-demand.test.ts) cover every supported pair on both goals. The host always costs 6.2 credits. One worker owns the whole urgent package. Four slots halve its service time, and adding a second worker cannot split that package. The late marker now points to H1 and reports how long that one worker took. The goal grades time from the opening of the shift, which includes the 1,000 ms before the order and the 4 ms crossing.
+
+### First-time desktop agents
+
+Before the edit, one agent could win both goals but mistook two startup rings for two workers and missed the control by clicking a raised ring. After the change, a fresh agent at 1120×720 and 1440×900, both at desktop density 1.25, tried one and then two two-slot workers. Both took 8,076 ms. Two four-slot workers passed the urgent goal. On the next goal, raising two four-slot workers to ten produced eight pending requests and the same four deliveries. Ten single-slot workers cleared the burst on attempt three. The agent also found that the old failure marker pointed to Assembler and that ten busy workers appeared to share one carton.
+
+The agent rechecked the H1 diagnosis, the two rows of five cartons and the two-worker handoff at 1×. A lone wide worker still sent its carton past the back of the rack. It now uses the same integrated well as the parallel layout. Desktop frame checks at 2,984 and 6,166.91 ms confirmed that both cartons stay on the rear processor. [The control replay](../../tools/art/lunar/verify-pod-fit.mjs) checks drag, cancellation, keyboard, pause, Undo, save and restoration. These were agent trials. Independent human feedback is still open.
+
+## Failure domains and releases
+
+[The host power replay](../../tools/art/lunar/verify-host-power.mjs) starts with one overloaded Pod. A second Pod raises on-time service from 48.46% to 96.92%. Carry that setup into **A zone goes dark**. Before the outage, each host has a lettered breaker. Change H2 from A to B to raise service from 30.67% to 97.21%. Both supplies go dark together in the original design. In **Find the disk** the same change strands a volume in A. Returning H2 to A recovers the package. The test compares the actual breaker pixels at 4,000 and 6,750 ms, then checks Undo and reload.
+
+[The release replay](../../tools/art/lunar/verify-rollout.mjs) compares three states at 6,210 ms while the old release is still serving.
+
+| A safe release | What the deck shows | Later v2 replies |
+| --- | --- | ---: |
+| Two slots, request v3 | Two v1 Pods and a pending request | 0 |
+| Three slots, request v3 | Failed readiness on the occupied third slot | 0 |
+| Three slots, request v2 | One v1 and one v2 serving, one v1 draining | 1,400 |
+
+In **A trial run**, the carried design delivers 90.97% on time. The first overload points to Node.js. Giving the trial one Pod and 10% of traffic consumes the remaining slot and yields just 120 later v2 replies. Four slots and a rollout at 12 s give 99.69% on time, 200 early and 1,200 later v2 replies. The two controllers can serve the same revision. Sampled replies retain the Deployment chosen at dispatch.
+
+## Reading deadlines
+
+The depot ticket now includes its 200 ms deadline. The indexed starter finishes its last save at 320 ms. Review selects that save on PostgreSQL. Launch tickets distinguishes listing by closing from listing at receipt. A 35 ms receipt can beat the 80 ms listing. A missing list points to storage and premature confirmation points to the receipt gate on Node.js.
+
+In Address rush, a reply arriving at 1,176 ms for an order sent at 1,000 ms now reads “Delivery in 176 ms”. In Four judges, the last status request took 59.68 ms, while the final judge learned of completion 337 ms after the job was ready. The ticket preserves that discovery delay. The replay slider keeps the absolute time in both cases.
