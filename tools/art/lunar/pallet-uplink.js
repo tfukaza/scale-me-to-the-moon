@@ -100,3 +100,32 @@ export function uplink(step, fault) {
 	const { data, vent: nests } = releaseFrame((m) => stand(m, lift, fault), 160, 176, 80, 122, 6);
 	return { data, nests, holds: holds.map((p) => projectPoint(...p)) };
 }
+
+// Interchangeable serializer cassette, keyed to the two lift guides. Slots
+// advance diagonally towards the jack. The three counterfoil pockets stay
+// outside the lift, so a printed claim never occupies a sending position.
+export function cassette(count) {
+	const { data, vent: bays } = releaseFrame(({ block, shaft, post }) => {
+		const positions = [];
+		block(0, 0, 34, 69, 47, 3, iron);
+		for (const z of [-11, 11]) {
+			for (let i = 0; i < 4; i++) {
+				const x = 17 * (i - 1.5);
+				const open = count === 8 || (z > 0 && (count === 4 || Math.abs(x) < 10));
+				if (open) {
+					block(x, z, 37, 16, 21, 1, dark);
+					for (const u of [-5, 0, 5]) shaft(x + u, z, 38, 1.45, 17, pewter);
+					block(x, z + 9.5, 38, 13, 1.5, 2, rim);
+					positions.push([x, z, 40]);
+				} else {
+					block(x, z, 37, 16.5, 21, 2, cast);
+					block(x, z, 39, 15, 20, 1, pewter);
+					for (const u of [-3, 0, 3]) block(x + u, z, 40, 1.5, 10, 1, iron);
+					for (const t of [-1, 1]) post(x + t * 5, z + t * 8, 40, 1, 1, nickel);
+				}
+			}
+		}
+		return positions.sort(([x, z], [a, b]) => x + z - a - b).map((p) => projectPoint(...p));
+	}, 160, 176, 80, 122, 6);
+	return { data, bays };
+}

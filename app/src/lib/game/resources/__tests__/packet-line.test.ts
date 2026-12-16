@@ -1,6 +1,18 @@
 import { expect, it } from 'vitest';
 import { PacketLine, stockRoute, type Demand } from '../packet-line';
 
+it('reuses the actual freed sender place, including at an exact departure with repeated addresses', () => {
+	const requests = [{ at: 0, key: 7 }, { at: 0, key: 7, put: 2 }, { at: 5, key: 7 }, { at: 6, key: 7 }];
+	const line = new PacketLine({ requests }, { ...stockRoute, transfer: 6, sendSlots: 2 }, 7143).finish();
+	expect(requests.map((d) => line.sends.get(d)?.adapter)).toEqual([
+		{ slot: 0, start: 0, end: 6 }, { slot: 1, start: 6, end: 12 }, undefined, { slot: 0, start: 12, end: 18 },
+	]);
+	expect(line.blocked.get(requests[2])).toMatchObject({ at: 5, pad: 0, bufferFull: 'sender' });
+	expect(line.marks.filter((m) => m.pad === 0 && (m.op === 'read' || m.op === 'write')).map((m) => m.until))
+		.toEqual([6, 12, 5, 18]);
+	expect(line.marks.filter((m) => m.from === 0).map((m) => m.at)).toEqual([10, 16, 22]);
+});
+
 it('captures seeded owner rows before service and preserves distinct keys with the same silhouette', () => {
 	const initial = [0, 6, 2, 3].map((key) => ({ key, contents: key + 1 }));
 	const requests = [{ at: 0, key: 6, put: 2 }, { at: 90, key: 2 }];

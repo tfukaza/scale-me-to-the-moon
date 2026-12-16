@@ -8,6 +8,7 @@ import { ModuleTrace, type ModuleFrame } from './module-trace';
 import type { Receipt, Mark, Check, Machine, Fitted } from './types';
 import { Intake, spillDuration } from '../progress';
 import { DockTrace } from './dock-trace';
+import { SenderTrace } from './sender-trace';
 import { LogTrace } from './log-trace';
 import { BrokerTrace } from './broker-trace';
 import { CoreTrace } from './cores';
@@ -436,7 +437,11 @@ export class Playback {
 		// A packing verdict can belong to storage or a worker. Conversely, an
 		// ID and its status lookups reach the client without a grading slip.
 		const client = shift.card.pads.findIndex((p) => p.kind === 'client');
-		if (client >= 0 && shift.card.cargo === 'order') this.dock = new DockTrace(r.marks, client);
+		if (client >= 0 && shift.card.cargo === 'order') {
+			const slots = r.fitted?.[client]?.sendSlots;
+			const sender = slots ? new SenderTrace(slots, r.marks, client, this.pace) : undefined;
+			this.dock = new DockTrace(r.marks, client, sender);
+		}
 		this.drawerRows = shift.card.cargo === 'order' ? 1 : 2;
 		for (const [i, m] of r.marks.entries()) {
 			if (m.slip) this.boxes.push(i);
@@ -448,6 +453,7 @@ export class Playback {
 				this.drawerRows = 2;
 			if (
 				m.pad === client &&
+				!m.bufferFull &&
 				m.order &&
 				(m.slip || m.contents === 'receipts') &&
 				(m.op === 'reply' || m.op === 'drop')

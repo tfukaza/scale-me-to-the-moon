@@ -340,7 +340,10 @@
 	const showingOrder = $derived(!delivery || saved);
 	const input = $derived(inside ? delivery?.input : undefined);
 	const request = $derived(showingOrder ? (pending ?? delivery ?? play.preview)?.request : undefined);
-	const order = $derived(input?.order ?? request?.order ?? (delivery ?? play.preview)?.order);
+	// A full buffer rejected the incoming pallet before a reply could exist.
+	const dropped = $derived(delivery?.bufferFull ? delivery.request : undefined);
+	const stage = $derived(dropped ? 'Dropped' : delivery?.stage);
+	const order = $derived(input?.order ?? request?.order ?? dropped?.order ?? (delivery ?? play.preview)?.order);
 	const pageCount = $derived(Math.max(1, Math.ceil((order?.wells.length ?? 0) / 6)));
 	const orderPage = $derived(Math.min(pageCount - 1, sheet));
 	const lookupStamps = $derived(
@@ -1214,8 +1217,8 @@
 														? card.cargo === 'order'
 															? 'Order · '
 															: 'Saved · '
-														: delivery?.stage
-															? delivery.stage + ' · '
+														: stage
+															? stage + ' · '
 															: showingResult
 																? play.passed
 																	? 'Check at '
@@ -1339,9 +1342,9 @@
 									{:else if delivery?.handoff || (delivery?.stage === 'Ledger' && delivery.contents === 'receipts')}
 										{delivery.text}
 									{:else if delivery?.request?.recipient}
-										{delivery.request.recipient} · {delivery.stage ?? 'Delivery'} · {timestamp(delivery.at)}
+										{delivery.request.recipient} · {stage ?? 'Delivery'} · {timestamp(delivery.at)}
 									{:else if delivery}
-										{delivery.stage ?? 'Delivery'} · {timestamp(delivery.at)}
+										{stage ?? 'Delivery'} · {timestamp(delivery.at)}
 									{:else}
 										{request ? request.operation + ' · ' + request.object + ' ' + request.address : 'Order'}
 									{/if}
@@ -1434,7 +1437,7 @@
 										inside = false;
 										sheet = 0;
 										saved = false;
-									}}>{delivery?.stage ?? 'Delivery'}</button
+									}}>{stage ?? 'Delivery'}</button
 								>
 								{#if pageCount > 1}
 									<button
@@ -1448,7 +1451,7 @@
 							</div>
 							<small class="contents"
 								>{items ||
-									(request
+									(request || dropped
 										? 'Empty pallet'
 										: input
 											? (input.empty ?? 'References only')

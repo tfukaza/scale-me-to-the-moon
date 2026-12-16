@@ -109,7 +109,10 @@ function inspect(trial: PacketLine, card: KitCard) {
 		const kind = d.ticket !== undefined ? ' · saved' : edge && !d.put ? ' · fixed' : '';
 		const address = edge ? trial.address(d) + kind : String(d.key + 1) + tag + (d.editor ? ' · Rae' : '');
 		const cargo = d.put ? unpack(d.parcel?.load ?? 0, d.key, d.put) : [];
-		return requestSlip(d.at, d.put ? 'Update' : 'Read', 'Package', address, cargo);
+		const slip = requestSlip(d.at, d.put ? 'Update' : 'Read', 'Package', address, cargo);
+		const input = trial.sends.get(d);
+		if (input) input.request = slip;
+		return slip;
 	}
 	for (const [d, mark] of trial.blocked) {
 		mark.request = request(d);

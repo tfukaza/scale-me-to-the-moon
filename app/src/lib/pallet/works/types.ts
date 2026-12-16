@@ -122,6 +122,8 @@ export interface Line<T extends OrderCard = OrderCard> {
 }
 
 export interface Fitted {
+	/** Includes the active send, excludes calls already on the wire. */
+	sendSlots?: number;
 	/** Visible rows before the first packet, restored on rewind. */
 	initialShelf?: readonly { key: number; version: number }[];
 	/** A complete machine history when the journal keeps only selected examples. */

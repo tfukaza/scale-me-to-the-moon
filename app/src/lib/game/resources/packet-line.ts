@@ -128,6 +128,7 @@ export class PacketLine {
 	readonly initialShelves: readonly (readonly { key: number; version: number }[])[];
 	readonly received: Reading[] = [];
 	readonly blocked = new Map<Demand, Mark>();
+	readonly sends = new Map<Demand, Mark>();
 	/** One lookup per demand. Busy is sampled at admission, before any disk wait. */
 	readonly queries = new Map<
 		Demand,
@@ -271,9 +272,10 @@ export class PacketLine {
 			rows[1] = { key: focus.key, version: focus.version };
 		return rows;
 	}
+	private nextSendSlot = 0;
 	private send(d: Demand) {
 		const { plan: p, now: t } = this;
-		this.mark(
+		const input = this.mark(
 			0,
 			d.put ? 'write' : 'read',
 			d.key,
@@ -309,15 +311,24 @@ export class PacketLine {
 		// serializes one equal-size parcel at a time, independent of fiber delay.
 		if (p.transfer && p.sendSlots !== undefined && this.adapter.free - t > (p.sendSlots - 1) * p.transfer) {
 			this.stats.overflow++;
-			this.blocked.set(
-				d,
-				this.mark(0, 'drop', d.key, 'Send buffer full · this pallet never entered the fiber.'),
-			);
+			input.until = t;
+			const drop = this.mark(0, 'drop', d.key, 'Send buffer full · this pallet never entered the fiber.');
+			drop.bufferFull = 'sender';
+			drop.version = d.put;
+			this.blocked.set(d, drop);
 			return;
 		}
 		const i = this.ready[this.turn++ % this.ready.length];
 		const end = serveProcessor(this.adapter, t, 1000 / (p.transfer || 1), Infinity);
 		const finish = p.transfer && end !== 'queue' ? end.end : t;
+		// All parcels on one adapter take the same time, so accepted
+		// requests free their slots in order. A refusal never advances it.
+		if (p.transfer && p.sendSlots && end !== 'queue') {
+			input.until = finish;
+			input.adapter = { slot: this.nextSendSlot, start: end.start, end: finish };
+			this.sends.set(d, input);
+			this.nextSendSlot = (this.nextSendSlot + 1) % p.sendSlots;
+		}
 		if (finish > t + p.transfer)
 			this.mark(
 				0,
@@ -337,7 +348,9 @@ export class PacketLine {
 		const line = this.lines?.[i];
 		if (line ? !line.hasRoom(t, p.buffer) : this.pending[i] >= slots + p.buffer) {
 			this.stats.refused++;
-			this.blocked.set(d, this.mark(pad, 'drop', d.key, 'All slots and waiting sockets are full.', 0));
+			const drop = this.mark(pad, 'drop', d.key, 'All slots and waiting sockets are full.', 0);
+			drop.bufferFull = 'intake';
+			this.blocked.set(d, drop);
 			return;
 		}
 		const visit = line?.reserve(t);

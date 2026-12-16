@@ -1,5 +1,6 @@
 import type { Mark } from './types';
 import type { RequestSlip } from '../../game/resources/order';
+import type { SenderTrace } from './sender-trace';
 
 interface Counterfoil {
 	readonly request: RequestSlip;
@@ -23,30 +24,33 @@ export class DockTrace {
 	private cursor = 0;
 	private time = -Infinity;
 
-	constructor(marks: readonly Mark[], client: number) {
+	constructor(marks: readonly Mark[], client: number, readonly sender?: SenderTrace) {
 		const seen = new Set<RequestSlip>();
 		const handoffs = new Set<number>();
-		const calls: { request: RequestSlip; until: number }[] = [];
+		const sent = new Map<RequestSlip, number>();
+		const calls: { request: RequestSlip; start: number; until: number }[] = [];
 		for (const m of marks) {
 			const request = m.request;
-			const returned = m.pad === client && (m.op === 'reply' || m.op === 'drop');
+			if (request && m.adapter) sent.set(request, m.adapter.end);
+			const returned = m.pad === client && (m.op === 'reply' || m.op === 'drop') && !m.bufferFull;
+			const refused = m.from === client && m.bufferFull === 'intake';
 			const accepted = m.from === client && m.op === 'write' && m.stage === 'Ledger';
-			if (!returned && !accepted) continue;
+			if (!returned && !accepted && !refused) continue;
 			if (returned && m.order) handoffs.add(m.at);
 			if (!request || seen.has(request)) continue;
 			handoffs.add(request.at);
 			if (request.at >= m.at) continue;
 			seen.add(request);
-			calls.push({ request, until: m.at });
+			calls.push({ request, start: sent.get(request) ?? request.at, until: m.at });
 		}
 		this.handoffs = [...handoffs].sort((a, b) => a - b);
 		// Keep each ticket in one physical pocket even when its neighbour
 		// clears first. Overflow can move into the first vacancy if still due.
 		const free = this.pockets.map(() => -Infinity);
-		for (const { request, until } of calls.sort((a, b) => a.request.at - b.request.at)) {
-			let slot = free.findIndex((at) => at <= request.at);
+		for (const { request, start, until } of calls.sort((a, b) => a.start - b.start)) {
+			let slot = free.findIndex((at) => at <= start);
 			if (slot === -1) slot = free.indexOf(Math.min(...free));
-			const visibleAt = Math.max(request.at, free[slot]);
+			const visibleAt = Math.max(start, free[slot]);
 			if (visibleAt >= until) continue;
 			free[slot] = until;
 			this.calls.push({ request, until, visibleAt, slot, band: (request.order.actual[0]?.part ?? 0) % 3 });
@@ -54,6 +58,7 @@ export class DockTrace {
 	}
 
 	seek(now: number) {
+		this.sender?.seek(now);
 		if (now < this.time) this.first = this.cursor = 0;
 		this.time = now;
 		while (this.cursor < this.handoffs.length && this.handoffs[this.cursor] <= now) this.cursor++;

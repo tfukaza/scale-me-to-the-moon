@@ -43,6 +43,9 @@ export interface Joint {
 	readonly details: string;
 }
 export interface Mark {
+	/** Sender ownership ends when serialization completes, before the fiber hop. */
+	adapter?: { readonly slot: number; readonly start: number; readonly end: number };
+	bufferFull?: 'sender' | 'intake';
 	/** The broker can hold two different deliveries of the same business key. */
 	deliveryId?: number;
 	/** A reader advances on a retained log without removing the receipt.

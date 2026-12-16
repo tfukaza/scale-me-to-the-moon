@@ -157,6 +157,7 @@ export function measurePath(
 				marks.push({
 					...m,
 					at: m.at + offset,
+					adapter: m.adapter && { slot: m.adapter.slot, start: m.adapter.start + offset, end: m.adapter.end + offset },
 					until: m.until === undefined ? undefined : m.until + offset,
 					localWork: m.localWork?.map(({ start, end }) => ({ start: start + offset, end: end + offset })),
 					request: m.request && { ...m.request, at: m.request.at + offset },
@@ -220,6 +221,14 @@ export function measurePath(
 						}
 					: undefined,
 	}));
+	// A busy app can reject an earlier pallet than the sender does.
+	// Trace the event that actually contributed to the selected count.
+	for (const [i, { metric }] of c.check.entries()) {
+		if ((metric !== 'overflow' && metric !== 'refused') || !checks[i].value) continue;
+		const buffer = metric === 'overflow' ? 'sender' : 'intake';
+		const first = marks.findIndex((m) => m.bufferFull === buffer);
+		if (first >= 0) checks[i].focus = first;
+	}
 	const writes = c.load.requests.some((d) => d.put !== undefined);
 	const reads = c.load.requests.some((d) => d.put === undefined);
 	const bank = (count: number) => ({
@@ -227,6 +236,7 @@ export function measurePath(
 		tool: writes ? (reads ? ('both' as const) : ('store' as const)) : ('clone' as const),
 	});
 	const fitted = c.pads.map((pad, i) => {
+		if (i === 0 && p.transfer && p.sendSlots) return { sendSlots: p.sendSlots };
 		const host = hosts?.indexOf(i) ?? -1;
 		if (host >= 0 && p.hostSlots) return { tier: p.hostSlots[host], cores: bank(p.hostSlots[host]), offline: !p.hostSlots[host] };
 		if (i === 1 || i === c.load.double) {

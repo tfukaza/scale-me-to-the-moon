@@ -1,7 +1,8 @@
 import { jobs } from '../receipts.json';
 import { packet, stamp } from '../cargo';
 import type { DockTrace } from './dock-trace';
-import { frames, sockets, holds } from './uplink.json';
+import type { SenderTrace } from './sender-trace';
+import { frames, sockets, holds, cassettes } from './uplink.json';
 import { frames as pieces } from './parts.json';
 import { frames as stops } from './returns.json';
 import { receiptRack } from './returns';
@@ -26,6 +27,48 @@ function aperture(c: CanvasRenderingContext2D, x: number, y: number, radius: num
 function retraction(screen: number, start: number, end: number, stroke: number) {
 	const dwell = Math.min(stroke, (end - start) / 3);
 	return dwell > 0 ? Math.max(0, 1 - Math.min(screen - start, end - screen) / dwell) : 0;
+}
+
+function adapter(
+	c: CanvasRenderingContext2D,
+	machine: HTMLImageElement,
+	x: number,
+	y: number,
+	sender: SenderTrace,
+	moving: boolean,
+) {
+	const { places, screen, spills } = sender;
+	const { plate, bays } = cassettes[places.length <= 2 ? 0 : places.length <= 4 ? 1 : 2];
+	stamp(c, machine, x, y, plate);
+	for (let i = 0; i < bays.length; i++) {
+		const parcel = places[i];
+		if (!parcel) continue;
+		const [u, v] = bays[i];
+		const px = x + u;
+		const py = y - 16 + v;
+		// Rise once on admission. A queued load stays up until its own
+		// send starts. The entire carrier clears before the fiber lights.
+		const t = moving ? retraction(screen, parcel.arrival, parcel.end, Math.min(180, parcel.end - parcel.start)) : 0;
+		const inset = Math.round(16 * t);
+		if (inset) aperture(c, px, py, 11);
+		packet(c, px, py + 5 + inset, parcel.key, parcel.loaded);
+		if (inset) c.restore();
+	}
+}
+
+function overflow(c: CanvasRenderingContext2D, x: number, y: number, sender: SenderTrace, moving: boolean) {
+	// Two small piles by the cable gland, outside the counterfoil pockets.
+	// Stagger the falls within the same indication, never the actual drops.
+	for (let i = 0; i < sender.spills.length; i++) {
+		const parcel = sender.spills[i];
+		const t = moving ? Math.min(1, Math.max(0, (sender.screen - parcel.start - i * 40) / 300)) : 1;
+		const column = i % 2;
+		const px = x + 35 + Math.round((12 + 13 * column) * t);
+		const py = y - 13 + Math.round((34 - 8 * column) * t * t) - Math.floor(i / 2) * 9;
+		c.globalAlpha = moving ? Math.min(1, t * 4, (parcel.end - sender.screen) / 210) : 1;
+		packet(c, px, py, parcel.key, parcel.loaded);
+	}
+	c.globalAlpha = 1;
 }
 
 // A dispatch only knows the input. Lift the actual delivery on reply and
@@ -53,6 +96,8 @@ export function uplink(
 	const travel = Math.min(screen - start, end - screen);
 	const step = delivery ? Math.min(5, Math.max(0, Math.floor(travel / 65))) : 0;
 	stamp(c, machine, x, y, frames[step && bad ? step + 5 : step]);
+	const sender = dock?.sender;
+	if (sender) adapter(c, machine, x, y + sockets[step][0][1] - sockets[0][0][1], sender, !!pace);
 	if (dock)
 		for (let i = 0; i < dock.pockets.length; i++) {
 			const ticket = dock.pockets[i];
@@ -64,9 +109,13 @@ export function uplink(
 				: 0;
 			if (drop === 18) continue;
 			if (drop) aperture(c, x + u, y - 16 + v, 12);
-			packet(c, x + u, y - 16 + v + 5 + drop, band, request.operation !== 'Read');
+			packet(c, x + u, y - 16 + v + 5 + drop, band, !sender && request.operation !== 'Read');
 			if (drop) c.restore();
 		}
+	if (sender) {
+		overflow(c, x, y, sender, !!pace);
+		return;
+	}
 	// A save prints proof of the committed parts. Only a clone brings them back.
 	if (delivery?.stage === 'Save receipt') return;
 	// Keep the dispatch inspectable in transit, but clear its physical lift.

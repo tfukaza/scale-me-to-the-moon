@@ -34,7 +34,10 @@ export function openCase(
 	const datum = Math.round(y) + drawer.offset + 16;
 	const step = Math.max(0, Math.min(5, Math.floor(phase)));
 	stamp(c, sheet, center, datum, drawer.case);
-	const order = (input && mark?.input?.order) || (saved && mark?.request?.order) || mark?.order;
+	// A rejected pallet still held its cargo. Light the latch red without
+	// drawing silhouettes for parts that were never supposed to come back.
+	const dropped = !saved && !input && mark?.bufferFull && !!mark.request;
+	const order = (input && mark?.input?.order) || ((saved || dropped) && mark?.request?.order) || mark?.order;
 	if (order) {
 		if (!saved && !input && !order.actual.length && mark?.request?.order.actual[0]?.stamp) {
 			// A missing lookup has no returned paper. Show the same empty clip as the dock.
@@ -50,7 +53,7 @@ export function openCase(
 			const item = saved ? well.wanted : well.actual;
 			if (item?.stamp || packetContents(mark, saved) === 'receipts') {
 				if (!item && !well.wanted) continue;
-				const light = !item ? drawer.empty : saved || well.fits ? drawer[item.via] : drawer.reject;
+				const light = !item ? drawer.empty : saved || (well.fits && !dropped) ? drawer[item.via] : drawer.reject;
 				stamp(c, sheet, center + dx, datum, light);
 				if (!item) continue;
 				stamp(
@@ -72,7 +75,7 @@ export function openCase(
 				continue;
 			}
 			if (item) {
-				const light = saved ? drawer.primary : well.fits ? drawer[item.via] : drawer.reject;
+				const light = saved ? drawer.primary : well.fits && !dropped ? drawer[item.via] : drawer.reject;
 				stamp(c, sheet, center + dx, datum, light);
 				stamp(c, parts, center + dx, datum + dy, frames[item.part][5]);
 			} else if (!saved && well.wanted) {

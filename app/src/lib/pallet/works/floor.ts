@@ -533,7 +533,7 @@ export function printFloor(
 									now,
 									packetContents(play.preview, true),
 									play.dock,
-									reduced || now === receipt.duration || (reply && play.chosen === reply)
+									reduced || now === receipt.duration || play.chosen?.bufferFull || (reply && play.chosen === reply)
 										? undefined
 										: play.pace,
 								);
@@ -754,7 +754,9 @@ export function printFloor(
 							break;
 					}
 				c.globalAlpha = 1;
-				if (s.kind !== 'queue' && s.kind !== 'app' && !s.encoder) {
+				// An installed serializer already owns the waiting and spilled
+				// loads. Never draw a second generic stack on the other side.
+				if (s.kind !== 'queue' && s.kind !== 'app' && !s.encoder && !(s.kind === 'client' && play.dock?.sender)) {
 					if (s.waiting.length) {
 						// Keep the top tray clear of the fork. The warehouse landing
 						// is one tray pitch (32 across, 19 down) from its lift.

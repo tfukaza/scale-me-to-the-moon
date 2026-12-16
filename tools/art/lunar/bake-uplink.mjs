@@ -11,7 +11,8 @@ const path = '../../../app/static/machines/pallet-uplink.png';
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 let holds;
 const frames = [],
-	sockets = [];
+	sockets = [],
+	cassettes = [];
 const atlas = new YardSheet();
 try {
 	const page = await artStudio(browser);
@@ -31,14 +32,22 @@ try {
 		if (i <= 5) sockets.push(nests);
 		else assert.deepEqual(nests, sockets[step]);
 	}
+	for (const count of [2, 4, 8]) {
+		const { data, bays } = await page.evaluate(
+			async (n) => (await import('/pallet-uplink.js')).cassette(n), count,
+		);
+		assert.equal(bays.length, count);
+		const plate = atlas.add(raster(PNG.sync.read(Buffer.from(data, 'base64')), 6, 'adapter ' + count));
+		cassettes.push({ plate, bays });
+	}
 } finally {
 	await browser.close();
 }
 const sheet = atlas.pack(448);
 if (process.argv.includes('--verify')) {
 	assert.ok(PNG.sync.read(readFileSync(path)).data.equals(sheet.data));
-	assert.equal(readFileSync(manifest, 'utf8').trim(), JSON.stringify({ frames, sockets, holds }));
+	assert.equal(readFileSync(manifest, 'utf8').trim(), JSON.stringify({ frames, sockets, holds, cassettes }));
 } else {
 	writeFileSync(path, PNG.sync.write(sheet));
-	writeFileSync(manifest, JSON.stringify({ frames, sockets, holds }) + '\n');
+	writeFileSync(manifest, JSON.stringify({ frames, sockets, holds, cassettes }) + '\n');
 }
