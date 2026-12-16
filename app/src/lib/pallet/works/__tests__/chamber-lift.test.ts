@@ -125,13 +125,16 @@ it('packs a saved result under Clone before moving it onto the joint, once', () 
 	const pins = [2, 1, 2, 0, 1, 1, 0, 2, 0];
 	const at = view(launch, 1, pins);
 	const play = new Playback(launch, pins);
-	const stroke = play.moduleTrace!.at(823.99).sockets[1].cargo!;
+	const seam = play.receipt.marks.find((m) => m.handoff)!.at;
+	expect(seam).toBe(824.5);
+	const stroke = play.moduleTrace!.at(seam - 0.01).sockets[1].cargo!;
+	expect(stroke.end).toBeCloseTo(play.pace.screenAt(seam));
 	const halfway = play.pace.simulatedAt((stroke.start + stroke.end) / 2);
 	const pressing = at(halfway);
 	expect(pressing[0][1]).toBe(296);
 	expect(pressing.slice(1)).toHaveLength(24);
 	expect(pressing.slice(1).every(([, y]) => y === 224)).toBe(true);
-	const joined = at(824);
+	const joined = at(seam);
 	expect(joined).toHaveLength(1);
 	expect(joined[0][1]).toBe(224);
 	expect(joined[0][4]).toBe(pressing[0][4]);
