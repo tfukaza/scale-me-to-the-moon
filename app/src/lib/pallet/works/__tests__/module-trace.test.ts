@@ -220,7 +220,10 @@ describe('Node.js pallet paths', () => {
 		const play = new Playback(first, [1, 1, 1, 1, 1]);
 		expect(working(at(play, 0))).toEqual([]);
 		expect(working(at(play, 4))).toEqual([loaded]);
-		expect(at(play, 4).sockets.every((s) => !s.cargo && !s.transfer)).toBe(true);
+		expect(at(play, 4).sockets[loaded].cargo).toMatchObject({ column: 6, from: -0.5 });
+		expect(at(play, 4).sockets.every((s) => !s.transfer)).toBe(true);
+		expect(at(play, 6).sockets[loaded].cargo).toMatchObject({ column: 6, from: 0, to: 0 });
+		expect(at(play, 9).sockets[loaded].cargo).toBeUndefined();
 		expect(working(at(play, 9))).toEqual([]);
 		expect(working(at(play, 45))).toEqual([]); // Commit precedes the return hop.
 		expect(working(at(play, 49))).toEqual([gate]);
@@ -232,6 +235,9 @@ describe('Node.js pallet paths', () => {
 
 	it('separates the empty read stroke, waiting on the shelf, a returning copy and delivery', () => {
 		const play = new Playback(first, [1, 1, 1, 1, 1]);
+		expect(at(play, 81).sockets[empty].cargo?.column).toBe(0);
+		for (const t of [84, 88, 120, 123.99, 128]) expect(at(play, t).sockets[empty].cargo).toBeUndefined();
+		expect(at(play, 126).sockets[empty].cargo?.column).toBe(6);
 		expect(at(play, 49).sockets[loaded].reply).toBeDefined();
 		expect(at(play, 52.99).sockets[loaded].reply?.copy).toBeUndefined();
 		for (const t of [53, 79, 82, 84, 88, 120, 123.99, 128, 140, 188.99, 193]) {
@@ -252,6 +258,7 @@ describe('Node.js pallet paths', () => {
 		expect(at(echo, 84).sockets[empty].reply?.copy).toBeUndefined();
 		const stale = new Playback(first, [1, 1, 0, 1, 1]);
 		expect(at(stale, 124).sockets[empty].reply?.copy?.version).toBe(1);
+		expect(at(stale, 126).sockets[empty].cargo?.column).toBe(3);
 		expect(stale.passed).toBe(false);
 		const read = stale.receipt.marks.find((m) => m.request?.operation === 'Read')!;
 		const miss = { ...read, order: { wanted: read.order!.wanted, actual: [], wells: [] } };
@@ -310,9 +317,25 @@ describe('Node.js pallet paths', () => {
 			run.seek(0);
 			expect(lit()).toEqual([]);
 		}
-		for (const pins of [[0, 1, 0, 0, 0], [1, 0, 1, 1, 0], [1, 1, 1, 1, 1]]) {
+		for (const pins of [[0, 1, 0, 0, 0], [1, 1, 1, 1, 1]]) {
 			const run = new Playback(first, pins);
 			expect(run.receipt.marks.some((m) => m.routeFault || m.diagnosis)).toBe(false);
+		}
+	});
+
+	it('trips only the disconnected storage jack after the actual attempt, including on rewind', () => {
+		const missing = new Playback(first, [1, 0, 1, 1, 0]);
+		const trips = (t: number) => at(missing, t).sockets.flatMap((s, i) => s.interlock ? [i] : []);
+		expect(trips(8.99)).toEqual([]);
+		expect(trips(9)).toEqual([loaded]);
+		expect(trips(15)).toEqual([]);
+		expect(trips(84)).toEqual([empty]);
+		expect(trips(9)).toEqual([loaded]);
+		missing.seek(missing.receipt.duration);
+		expect(missing.modules!.sockets[loaded].interlock).toBe(true);
+		for (const pins of [[1, 1, 1, 1, 1], [1, 1, 1, 1, 0], [1, 0, 0, 0, 1]]) {
+			const run = new Playback(first, pins);
+			for (const m of run.receipt.marks) expect(at(run, m.at).sockets.some((s) => s.interlock)).toBe(false);
 		}
 	});
 });

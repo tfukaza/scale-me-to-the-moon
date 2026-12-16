@@ -108,6 +108,23 @@ function load(c: Pen, img: CanvasImageSource, column: number, p: Point, rise = 0
 	}
 }
 
+function drawLoad(
+	c: Pen,
+	payloads: CanvasImageSource,
+	point: Point,
+	cargo: NonNullable<ModuleFrame['sockets'][number]['cargo']>,
+	screen: number,
+	position: number,
+	reduced: boolean,
+) {
+	let depth = Math.max(0, Math.abs(position) - 16) / 8;
+	const packing = cargo.packing && cargo.column >= 3 && !reduced;
+	if (packing) depth = Math.max(0, (cargo.end - screen) / (cargo.end - cargo.start));
+	const inset = Math.round(depth * silhouette(cargo.column));
+	if (packing && inset) load(c, payloads, cargo.column % 3, point);
+	load(c, payloads, cargo.column, point, -inset);
+}
+
 function paintFitting(c: Pen, img: HTMLImageElement, x: number, y: number, axisZ: boolean, id: number) {
 	c.drawImage(
 		img,
@@ -153,9 +170,16 @@ export function platformFloor(
 	};
 	if (bays[0].patch < 0) {
 		const tools = bays.map((b) => toolAt(b, pins[b.index]));
+		const beds = tools.map((tool, i) => {
+			if (tool !== 'store' && tool !== 'clone') return;
+			const cx = x + mounts[i].x, cy = y + mounts[i].y;
+			const path = Array.from({ length: 33 }, (_, k) => chamberPoint(cx, cy, i === 1, k - 16));
+			return { tool, cx, cy, path };
+		});
+		const payloads = cargoSheet(all[cargoArt]);
 		const paths = gate >= 0 ? [-1, 1].map((side) => replyPath(x, y, side)) : [];
 		const cores = paths.map((path) => cableSamples(cableCurve(path)));
-		return (frame: ModuleFrame, reduced: boolean) => {
+		return (frame: ModuleFrame, reduced: boolean, _preview: PlacementPreview | undefined, screen: number) => {
 			const state = frame.hosts[pad];
 			const a = frame.sockets[bays[0].index].phase,
 				b = frame.sockets[bays[1].index].phase;
@@ -165,16 +189,44 @@ export function platformFloor(
 				img,
 				x,
 				y,
-				tools[0],
-				tools[1],
+				beds[0] ? 'empty' : tools[0],
+				beds[1] ? 'empty' : tools[1],
 				reduced && a ? 2 : a,
 				reduced && b ? 2 : b,
 				reduced && reply > 0 ? 2 : reply,
 				state.offline,
 				direction(frame, 0),
 				direction(frame, 1),
-				frame.sockets[bays[1].index].reply?.copy ? (reduced ? 3 : reply) : 0,
 			);
+			// Both lanes share the open machinery of an expandable bank.
+			// Keep their separate reply jacks in front of the near cheeks.
+			for (let pass = 0; pass < 2; pass++) {
+				for (let i = 0; i < beds.length; i++) {
+					const bed = beds[i];
+					if (!bed) continue;
+					const { phase, motor } = frame.sockets[bays[i].index];
+					paintChamber(
+						c, all[chamberArt], bed.cx, bed.cy, i === 1, bed.tool,
+						state.offline ? 6 : reduced && phase ? 2 : phase,
+						'unwired', pass === 1, screen, reduced ? undefined : motor,
+					);
+				}
+				if (pass || state.offline) continue;
+				for (let i = 0; i < beds.length; i++) {
+					const bed = beds[i];
+					const cargo = frame.sockets[bays[i].index].cargo;
+					if (!bed || !cargo) continue;
+					const position = reduced ? 0 : 48 * cargoPosition(cargo, screen);
+					const point = bed.path[16 + Math.round(Math.min(16, Math.max(-16, position)))];
+					drawLoad(c, payloads, point, cargo, screen, position, reduced);
+				}
+			}
+			for (let i = 0; i < bays.length; i++) {
+				const lock = !state.offline && frame.sockets[bays[i].index].interlock;
+				const jack = x + (i ? 24 : -24);
+				if (lock) c.drawImage(img, 256 + i * 24, 116, 24, 24, jack - 12, y - 29, 24, 24);
+				else c.drawImage(img, 256 + i * 20, 96, 20, 20, jack - 10, y - 27, 20, 20);
+			}
 			for (let i = 0; i < paths.length; i++) {
 				const write = bays[i].module.input === 'loaded';
 				const current = frame.sockets[bays[i].index];
@@ -187,11 +239,8 @@ export function platformFloor(
 					const core = cores[i];
 					for (let j = 1; j < core.length - 1; j++) c.fillRect(core[j].x, core[j].y, 2, 2);
 				}
-				// The Store lift takes its load inside. Echo keeps the incoming
-				// box at the inlet. A read exposes only the edition sent back.
-				const held = write && current.phase > 0 && tools[i] === 'echo';
-				const copy = leg?.copy;
-				tray(c, x + (i ? 85 : -85), y - 10, copy?.key ?? 0, copy?.version ?? 1, held || !!copy, write);
+				// The bypass has no chamber. Leave the original at its inlet.
+				if (!beds[i]) tray(c, x + (i ? 85 : -85), y - 10, 0, 1, write && current.phase > 0, write);
 			}
 		};
 	}
@@ -328,7 +377,7 @@ export function deckPainter(
 						item.tool,
 						dual && !write ? 0 : pose,
 						item.tool === 'router' && !item.ports.outputs.includes('secondary')
-							? 'a'
+							? 'solo'
 							: direction(frame, item.route),
 						pass === 1,
 						screen,
@@ -402,15 +451,7 @@ export function deckPainter(
 						const lift = transfer.waiting ? Math.round(Math.min(1, t * 1.4) * Math.min(rise, 14)) : 0;
 						load(c, payloads, transfer.column, head.path[24 + Math.round(steps * t)], lift);
 					}
-					if (cargo && !feeding) {
-						const point = item.path[24 + step];
-						let depth = Math.max(0, Math.abs(position) - 16) / 8;
-						const packing = cargo.packing && cargo.column >= 3 && !reduced;
-						if (packing) depth = Math.max(0, (cargo.end - screen) / (cargo.end - cargo.start));
-						const inset = Math.round(depth * silhouette(cargo.column));
-						if (packing && inset) load(c, payloads, cargo.column % 3, point);
-						load(c, payloads, cargo.column, point, -inset);
-					}
+					if (cargo && !feeding) drawLoad(c, payloads, item.path[24 + step], cargo, screen, position, reduced);
 				}
 			}
 			if (lower) c.drawImage(support, offline ? 256 : 0, 256, 256, 256, x - 128, y - 197, 256, 256);

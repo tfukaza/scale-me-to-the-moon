@@ -188,28 +188,31 @@ function clone({ box, post, shaft }, phase, split, route, sweep) {
 
 // A two-throw selector. A and B have an independent receiver, so a parallel
 // route can close both contacts. The blade clears the opening on the way back.
-function router({ box, post, bar }, phase, split, route) {
-	const hot = [0, 0.2, 0.68, 1, 0.88, 0.34][phase];
-	const connected = (s) => route === 'both' || (s < 0 ? route === 'a' : route === 'b');
+function router({ box, post, bar }, phase, split, route, sweep) {
+	const hot = sweep ?? [0, 0.2, 0.68, 1, 0.88, 0.34][phase];
+	const selected = (s) => route === 'both' || (s < 0 ? route === 'a' || route === 'solo' : route === 'b');
 	box(0, -20, 24, 41, 12, 10, vermilion);
 	post(0, -19, 34, 7, 8, iron);
 	post(0, -19, 42, 7.5, 2, steel);
 	post(0, -19, 44, 5.3, 2.2, vermilion);
 	for (const s of [-1, 1]) {
-		const enabled = connected(s);
+		// Switching one order must not retract the other installed
+		// receiver. Only an absent secondary outlet folds into the base.
+		const enabled = selected(s);
+		const fitted = enabled || (sweep !== undefined && route !== 'solo');
 		const lift = enabled ? hot : 0;
-		const top = enabled ? 55 + 4 * lift : 42;
+		const top = fitted ? 55 + 4 * lift : 42;
 		const u = s * 16;
 		post(u, -20, 31, 6.6, 8, iron);
 		post(u, -20, 39, 3.7, top - 41, nickel);
-		post(u, -20, top - 2, 6.6, 4, enabled ? vermilion : slate);
+		post(u, -20, top - 2, 6.6, 4, fitted ? vermilion : slate);
 		post(u, -20, top + 2, 7, 1.3, nickel);
 		post(u, -20, top + 3.3, 5.3, 1.2, ink);
 		post(u, -20, top + 4.5, 3.9, 1, lift > 0.65 ? signal : enabled ? 0x65a37a : iron);
 	}
 	split();
 	for (const s of [-1, 1]) {
-		const lift = connected(s) ? hot : 0;
+		const lift = selected(s) ? hot : 0;
 		const a = [s * 3, -18, 40];
 		const b = [s * (5 + 11 * lift), -2 + 9 * lift, 42 - 4 * lift];
 		const middle = a.map((v, i) => v + (b[i] - v) * 0.5);

@@ -71,9 +71,9 @@ export async function cutawaySheets(page, dim, checkHead) {
 	const variants = ['filter', 'assemble', 'clone', 'a', 'b', 'both', 'unwired', 'store'];
 	const baseHeight = height * variants.length * 2;
 	const stock = new PNG({ width: 160, height: 44 });
-	async function bake(index, phase, axisZ, layer, sweep) {
-		const args = [variants[index] === 'store' ? 4 : Math.min(index, 3), phase, axisZ, variants[index], layer, sweep];
-		const label = 'Cutaway ' + variants[index] + '/' + phase + '/' + layer + (axisZ ? ' Z' : ' X');
+	async function bake(index, phase, axisZ, layer, sweep, variant = variants[index]) {
+		const args = [variant === 'store' ? 4 : Math.min(index, 3), phase, axisZ, variant, layer, sweep];
+		const label = 'Cutaway ' + variant + '/' + phase + '/' + layer + (axisZ ? ' Z' : ' X');
 		const frame = await stableFrame(
 			page,
 			async ([row, phase, axisZ, route, layer, sweep, reverse]) => {
@@ -96,8 +96,12 @@ export async function cutawaySheets(page, dim, checkHead) {
 		['assemble', 16],
 		['clone', 30],
 		['store', 11],
+		['a', 18],
+		['b', 18],
+		['both', 18],
+		['solo', 18],
 	]) {
-		const index = variants.indexOf(tool);
+		const index = variants.indexOf(tool === 'solo' ? 'a' : tool);
 		const cells = motion[tool] = { back: [], front: [] };
 		for (const layer of ['back', 'front']) {
 			for (const axisZ of [false, true]) {
@@ -107,7 +111,7 @@ export async function cutawaySheets(page, dim, checkHead) {
 				const sweep = [];
 				for (let n = 0; n < count; n++) {
 					const t = n / (cycle ? count : count - 1);
-					const frame = await bake(index, t >= 0.9 ? 3 : 1, axisZ, layer, t);
+					const frame = await bake(index, t >= 0.9 ? 3 : 1, axisZ, layer, t, tool);
 					if (layer === 'front')
 						assert(!sweep.some((p) => p.data.equals(frame.data)), 'Duplicate ' + tool + ' position ' + n);
 					sweep.push(frame);

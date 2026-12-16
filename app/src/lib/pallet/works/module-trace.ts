@@ -14,6 +14,8 @@ interface FloorBay extends MachineCargo {
 	signal: number;
 	queued: number;
 	blocked: boolean;
+	/** The dispatch port is closed. An Echo or return fault leaves it open. */
+	interlock?: boolean;
 	destinations: number[];
 	stamp?: { loaded: boolean; part: number };
 	/** A reply leaving this bay, independent of the next CPU reservation. */
@@ -138,7 +140,11 @@ export class ModuleTrace {
 		traceCargo(
 			receipt,
 			pace,
-			slot,
+			(pad, input, cpu) => {
+				const i = slot(pad, input, cpu);
+				// A bypass echoes its input without using the storage lift.
+				return (input === 'loaded' || input === 'empty') && !pins[i] ? -1 : i;
+			},
 			(i, start, end, paint) => hold(pace.simulatedAt(start), pace.simulatedAt(end), (f) => paint(lane(f, i))),
 			(i, start, end, action) => {
 				if (action === 'stroke') return stroke(i, start, end, true);
@@ -154,6 +160,13 @@ export class ModuleTrace {
 		);
 		for (const m of receipt.marks) {
 			const { pad, at, until, request, routeTo } = m;
+			const fault = m.routeFault;
+			if (m.op === 'drop' && fault?.kind === 'unwired' && fault.output !== undefined) {
+				const output = fault.output;
+				hold(at, clear(at), (f) => {
+					f.sockets[output].interlock = f.sockets[output].blocked = true;
+				});
+			}
 			// Drive the local return lead from the actual outgoing message.
 			// Parsing an empty request, echoing it and failing to reach a store
 			// all look alike at admission. None provides a kit to put on a tray.
@@ -340,6 +353,8 @@ export class ModuleTrace {
 				const frame = this.at(at);
 				const sockets = frame.sockets.map((bay, i) => {
 					const lamp = output === undefined ? bay.blocked : i === output;
+					if (mark.op === 'drop' && lamp && fault.kind === 'unwired' && i === output)
+						return { ...bay, blocked: true, interlock: true };
 					if (i === filter) return { ...bay, stamp, blocked: lamp };
 					return bay.blocked === lamp ? bay : { ...bay, blocked: lamp };
 				});

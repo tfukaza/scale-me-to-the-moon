@@ -113,6 +113,11 @@ function inspect(trial: PacketLine, card: KitCard) {
 	}
 	for (const [d, mark] of trial.blocked) {
 		mark.request = request(d);
+		if (mark.routeFault?.kind === 'unwired') {
+			const input = d.put ? 'loaded' : 'empty';
+			const output = card.sockets.findIndex((s) => s.pad === mark.pad && s.module?.input === input);
+			if (output >= 0) mark.routeFault.output = output;
+		}
 		if (mark.routeFault?.kind === 'reply') {
 			const output = card.sockets.findIndex((s) => s.pad === mark.pad && s.module?.input === 'return');
 			if (output >= 0) {

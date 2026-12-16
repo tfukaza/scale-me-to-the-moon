@@ -10,6 +10,7 @@ const art = (file) =>
 	PNG.sync.read(readFileSync(new URL('../../../app/static/machines/' + file, import.meta.url)));
 const sheet = art('pallet-platform.png');
 const chambers = art('pallet-cutaway.png');
+const motion = JSON.parse(readFileSync(new URL('../../../app/src/lib/pallet/works/chamber-motion.json', import.meta.url)));
 const cargo = art('pallet-yard.png');
 const pixel = (png, x, y) => png.data.readUInt32BE((y * png.width + x) * 4);
 // Registration on the native three-seat deck. The painted crosses sit
@@ -41,14 +42,18 @@ function checkSeam(side, check) {
 	const direction = side > 0 ? 8 : 0;
 	const box = pixel(cargo, 132 + 22, 224 + 20);
 	const bed = pixel(chambers, 52 - side * 24, direction * 112 + 69);
-	const edge = pixel(cargo, 132 + 22 - side * 10, 224 + 20);
-	// Router A, phase two. Its near arm passes in front of the box.
-	const arm = pixel(chambers, (7 + 2) * 104 + 52 + side * 14, (direction + 3) * 112 + 43);
+	const edge = pixel(cargo, 132 + 22 - side * 11, 224 + 20);
+	// Router at 7.25 ms, 30% through the 6.5–9 ms job. The near arm
+	// covers the eleventh column of the box in both orientations.
+	const [x, y, w, h, dx, dy] = motion.solo.front[Number(side > 0)][11];
+	const u = side * 13 - dx, v = -37 - dy;
+	assert(u >= 0 && u < w && v >= 0 && v < h);
+	const arm = pixel(chambers, x + u, y + v);
 	for (const layer of [box, bed, edge, arm]) assert.equal(layer & 255, 255);
 	assert.notEqual(box, bed);
 	assert.notEqual(arm, edge);
 	check(side * 24, -34, box, 'parcel over Filter bed');
-	check(side * 14, -34, arm, 'Router arm over parcel');
+	check(side * 13, -34, arm, 'Router arm over parcel');
 }
 
 // Compare a patch of actual screenshot pixels to each native canvas

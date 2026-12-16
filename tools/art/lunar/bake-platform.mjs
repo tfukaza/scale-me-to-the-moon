@@ -22,7 +22,7 @@ try {
 			async (args) => (await import('/pallet-platform.js')).platformFrame(...args),
 			[row, phase, w, h, ox, oy, size, route],
 			'Node.js platform ' + row + '/' + phase + '/' + route,
-			row === 'clone' || row === 'spindle',
+			row === 'clone' || row === 'spindle' || row === 'interlock',
 		);
 		PNG.bitblt(frame, sheet, 0, 0, w, h, x, y);
 		return frame.data;
@@ -62,6 +62,7 @@ try {
 	await bake('lock', 0, 304, 96, 48, 48, 24, 24);
 	dim(0, 0, 256, 160, 0, 640);
 	for (let i = 0; i < 2; ++i) await bake('inlet', i, 256 + i * 20, 96, 20, 20, 10, 10);
+	for (let i = 0; i < 2; ++i) await bake('interlock', i, 256 + i * 24, 116, 24, 24, 12, 12);
 	for (let i = 0; i < 7; ++i)
 		await bake('return', i - 1, 256 + (i % 4) * 48, Math.floor(i / 4) * 48, 48, 48, 24, 32);
 	for (const [i, row] of ['filter', 'assemble', 'store', 'clone', 'echo'].entries()) {

@@ -671,6 +671,18 @@ function inlet(m, side) {
 	}
 }
 
+// A tripped dispatch jack closes its neck with a transverse stop.
+// The pale inlay still reads across the red edge in low contrast.
+function interlock(m, side) {
+	inlet(m, side);
+	const bar = (u, h, w, depth, height, material) =>
+		m.box(side ? 0 : u, side ? u : 0, h, side ? w : depth, side ? depth : w, height, material);
+	bar(2.9, -4.8, 15, 2.9, 10, finish(iron));
+	bar(4.5, -3.9, 14, 1.6, 8.9, finish(carmine));
+	bar(4.5, 4.8, 14, 1.8, 1.9, lamp(0xff6757));
+	bar(5.5, -0.7, 9, 0.8, 2.3, lamp(0xffefd3));
+}
+
 // The service disconnect clamps the power hub while the host is offline.
 function lock(m) {
 	m.hex(0, 0, -2, 13, 3, ink).rotation.y = Math.PI / 4;
@@ -687,6 +699,7 @@ const builders = {
 	router,
 	lock,
 	inlet,
+	interlock,
 	base: (m) => foundation(m, false),
 	three: (m) => foundation(m, true),
 	return: reply,
@@ -704,7 +717,7 @@ export function platformFrame(row, phase, width, height, ox, oy, size, route, re
 			builders[row](m, phase, route);
 			// Bake smaller, separately lit stock models at their native density.
 			for (let n = start; n < scene.children.length; ++n) {
-				if (row === 'clone' || row === 'spindle')
+				if (row === 'clone' || row === 'spindle' || row === 'interlock')
 					scene.children[n].renderOrder = reverse ? scene.children.length - n : n;
 				if (size === 1) continue;
 				scene.children[n].position.multiplyScalar(size);

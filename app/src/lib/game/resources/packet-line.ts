@@ -429,7 +429,9 @@ export class PacketLine {
 			return;
 		}
 		if (!p.db) {
-			this.blocked.set(d, this.mark(pad, 'drop', d.key, 'No database connection.'));
+			const stopped = this.mark(pad, 'drop', d.key, 'No database connection.');
+			stopped.routeFault = { kind: 'unwired', pad };
+			this.blocked.set(d, stopped);
 			return;
 		}
 		const useCopy = !d.put && (d.editor ? (p.editorCopy ?? p.publicCopy) : p.publicCopy);

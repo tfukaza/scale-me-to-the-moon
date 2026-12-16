@@ -43,7 +43,7 @@ interface Trip {
 	assembled?: boolean;
 }
 type Reader = 'filter' | 'clone';
-type Slot = (pad: number, type: Reader | 'router' | 'cpu', cpu?: number) => number;
+type Slot = (pad: number, type: Reader | 'router' | 'cpu' | 'loaded' | 'empty', cpu?: number) => number;
 type Hold = (i: number, start: number, end: number, paint: (bay: MachineCargo) => void) => void;
 type AccessMotion = (i: number, start: number, end: number, action: 'stroke' | 'pass' | 'blocked') => void;
 
@@ -233,6 +233,23 @@ export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, hold:
 				work(i, start, screen(until), input, output, { centered: chained, fromStack: trip.queuedAt === i });
 				trip.queuedAt = undefined;
 			}
+		} else if ((m.op === 'read' || m.op === 'write') && until !== undefined) {
+			// A fixed lane receives the request on the same bed used by
+			// scalable banks. The database still owns the result until reply.
+			const i = slot(pad, m.op === 'write' ? 'loaded' : 'empty');
+			if (i < 0) continue;
+			const column = cargoColumn(m.key, m.op === 'write', m.version);
+			work(i, screen(at), screen(until), column, column);
+		} else if (
+			(m.op === 'reply' || m.op === 'drop') && m.from !== undefined && m.from !== pad &&
+			request?.operation === 'Read' && m.slip && m.order?.actual.length
+		) {
+			const i = slot(m.from, 'empty');
+			if (i < 0) continue;
+			// A stale copy is still cargo. Use its own seal even when the
+			// customer's inspection ultimately rejects the delivery.
+			const column = cargoColumn(m.key, true, m.order.actual[0].revision);
+			work(i, screen(departure(m)), screen(at), column, column);
 		}
 	}
 

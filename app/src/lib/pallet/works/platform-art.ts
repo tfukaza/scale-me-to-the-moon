@@ -41,19 +41,23 @@ export function paintChamber(
 	axisZ: boolean,
 	tool: keyof typeof chambers,
 	phase: number,
-	route: PlatformRoute,
+	route: PlatformRoute | 'solo',
 	front: boolean,
 	screen: number,
 	motor?: Bay['motor'],
 ) {
-	if (motor && phase > 0 && phase < 6 && tool !== 'router') {
-		const cells = motion[tool][front ? 'front' : 'back'][Number(axisZ)];
-		const sweep = motorPose(tool, motor.start, motor.end, screen);
+	const key = tool === 'router' ? route : tool;
+	// A fibre pulse can outlast the switch stroke. Park the selected
+	// arm without retracting the other receiver on a two-output switch.
+	const selected = key === 'a' || key === 'b';
+	if (key !== 'unwired' && phase < 6 && (selected || (motor && phase > 0))) {
+		const cells = motion[key][front ? 'front' : 'back'][Number(axisZ)];
+		const sweep = motor ? motorPose(key, motor.start, motor.end, screen) : phase ? motorPose(key, 0, 2, 1) : 0;
 		layer(c, img, x, y, cells[0]);
 		if (cells.length > 1) layer(c, img, x, y, cells[1 + sweep]);
 		return;
 	}
-	const row = chambers[tool] + (tool !== 'router' ? 0 : route === 'unwired' ? 3 : routes[route]);
+	const row = chambers[tool] + (tool !== 'router' ? 0 : route === 'unwired' ? 3 : route === 'solo' ? 0 : routes[route]);
 	c.drawImage(
 		img,
 		104 * (phase + (front ? 7 : 0)),
@@ -76,14 +80,11 @@ function paintTool(
 	phase: number,
 	offline: boolean,
 	route: PlatformRoute,
-	copyPhase: number,
 ) {
 	if (module === 'empty') return;
 	const row = rows[module];
 	if (offline) {
 		c.drawImage(img, 256 + (row % 3) * 72, 640 + Math.floor(row / 3) * 80, 72, 80, x - 36, y - 63, 72, 80);
-	} else if (module === 'clone' && copyPhase) {
-		c.drawImage(img, 80 * (copyPhase - 1), 1408, 80, 96, x - 40, y - 72, 80, 96);
 	} else if (module === 'router') {
 		// A mounted switch without a lead has both contacts parked.
 		if (route === 'unwired') c.drawImage(img, 400, 48, 80, 96, x - 40, y - 72, 80, 96);
@@ -104,15 +105,11 @@ export function paintPlatform(
 	offline: boolean,
 	leftRoute: PlatformRoute = 'both',
 	rightRoute: PlatformRoute = 'both',
-	copyPhase = 0,
 ) {
 	c.drawImage(img, 0, offline ? 640 : 0, 256, 160, x - 128, y - 101, 256, 160);
-	paintTool(c, img, x - 48, y - 25, left, leftPhase, offline, leftRoute, 0);
-	paintTool(c, img, x + 48, y - 25, right, rightPhase, offline, rightRoute, copyPhase);
+	paintTool(c, img, x - 48, y - 25, left, leftPhase, offline, leftRoute);
+	paintTool(c, img, x + 48, y - 25, right, rightPhase, offline, rightRoute);
 	if (offline) c.drawImage(img, 304, 96, 48, 48, x - 24, y - 103, 48, 48);
-	// The inner receiver lies 24 pixels inboard of each bay center.
-	c.drawImage(img, 256, 96, 20, 20, x - 34, y - 27, 20, 20);
-	c.drawImage(img, 276, 96, 20, 20, x + 14, y - 27, 20, 20);
 	const reply = offline ? 0 : 1 + replyPhase;
 	c.drawImage(img, 256 + (reply % 4) * 48, Math.floor(reply / 4) * 48, 48, 48, x - 24, y - 7, 48, 48);
 }

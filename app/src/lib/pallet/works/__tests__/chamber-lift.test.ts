@@ -59,7 +59,10 @@ it('scans both tiers and returns home before the next CPU job, including after r
 	const play = new Playback(shift, [0, 2, 1, 2, 2, 0, 1, 0, 0, 0, 1, 0]);
 	const start = play.pace.screenAt(8);
 	const end = play.pace.screenAt(40);
-	for (const [tool, travel] of [['filter', 27], ['assemble', 15], ['store', 10]] as const) {
+	for (const [tool, travel] of [
+		['filter', 27], ['assemble', 15], ['store', 10],
+		['solo', 17], ['a', 17], ['b', 17], ['both', 17],
+	] as const) {
 		for (const pass of [motion[tool].back, motion[tool].front]) {
 			expect(pass.map((cells) => cells.length)).toEqual([travel + 2, travel + 2]);
 		}

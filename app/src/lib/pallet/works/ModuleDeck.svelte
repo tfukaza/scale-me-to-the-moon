@@ -453,7 +453,8 @@
 						class:tiny={movable && tile === 2 && unit < 0.5}
 						class:available={fits}
 						class:vacant
-						class:blocked={current?.blocked}
+						class:blocked={current?.blocked && !current.interlock}
+						data-interlock={current?.interlock || undefined}
 						data-module-pad={pad}
 						data-module-slot={i}
 						data-tile={tile}

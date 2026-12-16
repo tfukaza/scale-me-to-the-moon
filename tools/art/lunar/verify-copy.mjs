@@ -81,8 +81,71 @@ async function play(browser, tool, path, pins, end) {
 	return frames;
 }
 
+// Read the physical safety stops and the red revision seal on the
+// introductory deck. The normal contact has no illuminated red pixels.
+function sampleDeck() {
+	const canvas = document.querySelector('.field canvas');
+	const floor = canvas.getBoundingClientRect();
+	const host = document.querySelector('[data-module-pad="1"]').closest('.host').getBoundingClientRect();
+	const x = Math.round(((host.left - floor.left) * canvas.width) / floor.width);
+	const y = Math.round(((host.top - floor.top) * canvas.height) / floor.height);
+	function red(cx, cy, size) {
+		const d = canvas.getContext('2d').getImageData(cx - size / 2, cy - size / 2, size, size).data;
+		let count = 0;
+		for (let i = 0; i < d.length; i += 4)
+			if (d[i] >= 150 && d[i] > d[i + 1] * 1.24 && d[i] > d[i + 2] * 1.2) count++;
+		return count;
+	}
+	return [-1, 1].map((side) => ({
+		stop: red(x + side * 24, y - 17, 24) > 20,
+		seal: red(x + side * 48, y - 57, 44) > 10,
+	}));
+}
+
+async function checkInlets(browser) {
+	const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1.25 });
+	page.setDefaultTimeout(5000);
+	await page.routeWebSocket('**/*', () => {});
+	await page.goto(site + '/campaign?chapter=first-server&goal=1', { waitUntil: 'networkidle' });
+	const hit = (name) => page.getByRole('button', { name, exact: typeof name === 'string' }).click();
+	const inspect = async (at) => {
+		await page.locator('input[aria-label="Replay"]').evaluate((bar, value) => {
+			bar.valueAsNumber = value;
+			bar.dispatchEvent(new Event('input', { bubbles: true }));
+		}, at);
+		return page.evaluate(sampleDeck);
+	};
+	await hit('Connect Launch dock and Node.js');
+	await page.locator('[data-pad="1"]').click();
+	await hit('Store');
+	await hit(/Loaded pallet.*Left/);
+	await hit('Clone');
+	await hit(/Empty pallet.*Right/);
+	const quiet = { stop: false, seal: false };
+	const blocked = { stop: true, seal: false };
+	const revision = { stop: false, seal: true };
+	for (const connected of [false, true]) {
+		if (connected) {
+			await hit('Connect Node.js and PostgreSQL');
+			await page.locator('[data-pad="2"]').click();
+		}
+		await hit('Finish');
+		assert.equal(await page.locator('.result.passed').count(), Number(connected));
+		assert.deepEqual(await inspect(6), [revision, quiet]);
+		assert.deepEqual(await inspect(9), [connected ? quiet : blocked, quiet]);
+		assert.deepEqual(await inspect(16), [quiet, quiet]);
+		assert.deepEqual(await inspect(81), [quiet, quiet]);
+		assert.deepEqual(await inspect(84), [quiet, connected ? quiet : blocked]);
+		assert.deepEqual(await inspect(126), [quiet, connected ? revision : quiet]);
+		assert.deepEqual(await inspect(9), [connected ? quiet : blocked, quiet]);
+	}
+	await page.close();
+	console.log('Store, Clone, both dispatch stops, recovery and rewind passed');
+}
+
 const browser = await chromium.launch();
 try {
+	await checkInlets(browser);
 	const copy = await play(browser, 'Clone', 'on-call/1', [1, 0], 34);
 	movement(copy, 'reader', 4, 24);
 	movement(copy, 'writer', 14, 34);
