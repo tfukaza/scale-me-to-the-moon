@@ -4,7 +4,7 @@ import { messageHopMs as hop } from '../../game/traffic';
 import type { ModelTray } from '../../game/packet-mark';
 import { fit, deck, socket, type Port } from './fitting';
 import { Trial, type Goal } from './records-core';
-import type { Line, OrderCard } from './types';
+import type { Line, Mark, OrderCard } from './types';
 
 type Kind = 'tank' | 'nozzle' | 'engine' | 'cone' | 'rocket';
 type Field = Exclude<Kind, 'rocket'>;
@@ -200,6 +200,11 @@ function run(c: Card, pins: readonly number[], seed: number) {
 		engines = ids('engine');
 	const tanks = ids('tank'),
 		nozzles = ids('nozzle');
+	// Edits only replace revisions. The physical lookup plan (including a
+	// completed subassembly) stays fixed, but its values may change in line.
+	const workById = new Map(
+		[...c.orders, ...(c.spares ?? [])].map((id) => [id, store.read(id).keys.length * readMs]),
+	);
 	const edit = store.prepare(change);
 	const changes = c.changes.map(([id]) => {
 		const kind = expected.get(id)!.kind;
@@ -287,174 +292,204 @@ function run(c: Card, pins: readonly number[], seed: number) {
 		mark.component = model;
 		return mark;
 	}
-	function launch(sent: number, crews: readonly number[], spares?: readonly number[]) {
-		const tray = snapshot();
+	// Keep one immutable view per committed inventory for in-flight replies.
+	let inventory = snapshot();
+	function launch(sent: number, crews: readonly number[], spares?: readonly number[], probe = false) {
 		const engineOnly = expected.get(crews[0])!.kind === 'engine';
 		const metric = engineOnly ? 'spares' : 'last';
+		const models = c.orders.map(() => -1);
+		const arrived = sent + 2 * hop;
 		for (const [i, id] of crews.entries()) {
-			const { product, keys, strokes } = store.read(id);
-			const arrived = sent + 2 * hop;
-			const work = keys.length * readMs;
-			const begin = trial.lanes.reserve(2, arrived, work);
-			const done = begin + work;
-			const key = sent === 0 ? 0 : engineOnly ? c.orders.length + i + 1 : i + 1;
+			const key = probe ? 0 : engineOnly ? c.orders.length + i + 1 : i + 1;
 			const crew = (engineOnly ? 'Repair ' : 'Crew ') + (i + 1);
+			const last = !probe && i === crews.length - 1;
 			trial.mark(sent + hop, 1, 'read', key, (engineOnly ? 'Spare ' : 'Rocket ') + (i + 1), 0, arrived);
-			if (begin > arrived) {
-				const wait = trial.mark(
-					arrived,
-					2,
-					'wait',
-					key,
-					crew + ' · PostgreSQL busy · ' + (begin - arrived) + ' ms',
-					1,
-					begin,
-				);
-				wait.waitingFor = 'read';
-				if (i === crews.length - 1) {
-					wait.diagnosis = { pad: 2, summary: crew + ' waited ' + (begin - arrived) + ' ms' };
-					trial.sample(metric, wait);
+			const work = workById.get(id)!;
+			trial.service(2, arrived, work, (begin, done) => {
+				const tray = inventory;
+				const requested = order(id);
+				const { product, keys, strokes } = store.read(id);
+				const lookup = keys.map((k) => expected.get(k)!.kind).join(' + ');
+				if (begin > arrived) {
+					const wait = trial.mark(
+						arrived,
+						2,
+						'wait',
+						key,
+						crew + ' · PostgreSQL busy · ' + (begin - arrived) + ' ms',
+						1,
+						begin,
+					);
+					wait.waitingFor = 'read';
+					if (last) {
+						wait.diagnosis = { pad: 2, summary: crew + ' waited ' + (begin - arrived) + ' ms' };
+						trial.sample(metric, wait);
+					}
 				}
-			}
-			const lookup = keys.map((k) => expected.get(k)!.kind).join(' + ');
-			trial.mark(
-				begin,
-				2,
-				'read',
-				key,
-				lookup + ' · ' + work + ' ms',
-				begin === arrived ? 1 : undefined,
-				done,
-			);
-			const model = engineOnly ? engineShape(product) : rocketShape(product);
-			let ready = done + hop;
-			if (!strokes.length) trial.mark(ready, 1, 'reply', key, 'Collect saved engine', 2, ready);
-			for (const [j, stroke] of strokes.entries()) {
-				const step = press(ready, key, stroke.kind === 'engine', model, j === 0, j > 0);
-				if (j + 1 < strokes.length) step.holdAssembly = true;
-				if (engineOnly && i === crews.length - 1) trial.sample(metric, step);
-				ready = step.until!;
-			}
-			const delivered = ready + hop;
-			const elapsed = delivered - sent;
-			const reply = trial.mark(
-				delivered,
-				0,
-				'reply',
-				key,
-				crew +
-					' · ' +
-					lookup +
-					' · ' +
-					keys.length +
-					(keys.length === 1 ? ' row' : ' rows') +
-					' · ' +
-					elapsed +
-					' ms',
-				1,
-			);
-			reply.diagnosis = {
-				pad: 2,
-				summary: keys.length + (engineOnly ? ' rows per spare · ' : ' rows per rocket · ') + work + ' ms',
-			};
-			reply.slip = packPage(order(id), manifest(product), () => 'primary', elapsed, Infinity);
-			tray.models[i] = model;
-			reply.models = {
-				...tray,
-				recipe: {
-					...recipe,
-					reads: keys.length,
-					engines: engineOnly ? masters : recipe.engines,
-					focus: engineOnly ? engines.indexOf(id) : layout.engine ? tray.rows[i].right : i,
-				},
-				engineOnly,
-				spares,
-				models: [...tray.models],
-				inspected: [i],
-			};
-			if (!reply.slip.complete) trial.count('errors');
-			if (sent > 0) trial.max(metric, elapsed);
-			if (i === crews.length - 1 && sent > 0) trial.sample(metric, reply);
+				trial.mark(
+					begin,
+					2,
+					'read',
+					key,
+					lookup + ' · ' + work + ' ms',
+					begin === arrived ? 1 : undefined,
+					done,
+				);
+				const model = engineOnly ? engineShape(product) : rocketShape(product);
+				trial.at(
+					done + hop,
+					() => {
+						let ready = trial.now;
+						if (!strokes.length) trial.mark(ready, 1, 'reply', key, 'Collect saved engine', 2, ready);
+						for (const [j, stroke] of strokes.entries()) {
+							const step = press(ready, key, stroke.kind === 'engine', model, j === 0, j > 0);
+							if (j + 1 < strokes.length) step.holdAssembly = true;
+							if (engineOnly && last) trial.sample(metric, step);
+							ready = step.until!;
+						}
+						trial.at(ready + hop, deliver);
+					},
+					'sample',
+				);
+
+				function deliver() {
+					const elapsed = trial.now - sent;
+					const count = keys.length + (keys.length === 1 ? ' row' : ' rows');
+					const reply = trial.mark(
+						trial.now,
+						0,
+						'reply',
+						key,
+						crew + ' · ' + lookup + ' · ' + count + ' · ' + elapsed + ' ms',
+						1,
+					);
+					reply.diagnosis = {
+						pad: 2,
+						summary: keys.length + (engineOnly ? ' rows per spare · ' : ' rows per rocket · ') + work + ' ms',
+					};
+					reply.slip = packPage(requested, manifest(product), () => 'primary', elapsed, Infinity);
+					models[i] = model;
+					reply.models = {
+						...tray,
+						recipe: {
+							...recipe,
+							reads: keys.length,
+							engines: engineOnly ? masters : recipe.engines,
+							focus: engineOnly ? engines.indexOf(id) : layout.engine ? tray.rows[i].right : i,
+						},
+						engineOnly,
+						spares: spares?.slice(0, c.spares?.length),
+						models: [...models],
+						inspected: [i],
+					};
+					if (!reply.slip.complete) trial.count('errors');
+					if (!probe) trial.max(metric, elapsed);
+					if (last) trial.sample(metric, reply);
+				}
+			});
 		}
-		return tray.models.slice(0, crews.length);
+		return models;
 	}
 
-	trial.at(0, () => launch(0, [c.orders[0]]));
+	trial.at(0, () => launch(0, [c.orders[0]], undefined, true));
 	trial.at(c.editAt, () => {
-		const before = snapshot();
-		let ready = trial.now;
-		let firstStep;
-		if (edit.reads.length) {
-			const work = edit.reads.length * readMs;
-			const load = trial.lanes.reserve(2, ready + hop, work);
+		const before = inventory;
+		let firstStep: Mark | undefined;
+		function wait(arrival: number, begin: number, operation: 'read' | 'write') {
+			if (begin === arrival) return;
+			const delay = begin - arrival;
+			const mark = trial.mark(arrival, 2, 'wait', 0, 'PostgreSQL busy · ' + delay + ' ms', 1, begin);
+			mark.waitingFor = operation;
+			mark.diagnosis = { pad: 2, summary: 'Save waited ' + delay + ' ms' };
+			trial.sample('save', mark);
+		}
+
+		function saveBatch(ready: number) {
+			const arrival = ready + hop;
+			trial.service(2, arrival, edit.writes.length * writeMs, (begin, done) => {
+				wait(arrival, begin, 'write');
+				const save = done + hop - c.editAt;
+				for (const [i, id] of edit.writes.entries()) {
+					const at = begin + writeMs * i;
+					const row = expected.get(id)!;
+					const label = i + 1 + '/' + edit.writes.length + (change.has(id) ? ' · Update ' : ' · Rewrite ');
+					const write = trial.mark(
+						at,
+						2,
+						'write',
+						id,
+						label + row.kind + ' · ' + writeMs + ' ms',
+						i === 0 && begin === arrival ? 1 : undefined,
+						at + writeMs,
+					);
+					write.models = { ...before, inspected: affected(id), edit: change.has(id) ? 'master' : 'copy' };
+					firstStep ??= write;
+				}
+				if (firstStep) {
+					const prep = ready - c.editAt;
+					firstStep.diagnosis = {
+						pad: 2,
+						summary: prep
+							? prep + ' ms prep + ' + (save - prep) + ' ms save'
+							: edit.writes.length + ' writes × ' + writeMs + ' ms + ' + 2 * hop + ' ms',
+					};
+					trial.sample('save', firstStep);
+				}
+				trial.at(
+					done,
+					() => {
+						edit.commit();
+						for (const [id, revision] of change) expected.set(id, { ...expected.get(id)!, revision });
+						inventory = snapshot();
+						const confirmation = trial.mark(
+							done + hop,
+							1,
+							'work',
+							0,
+							edit.writes.length +
+								(edit.writes.length === 1 ? ' row saved' : ' rows saved') +
+								' · ' +
+								save +
+								' ms',
+							2,
+						);
+						confirmation.models = { ...inventory, edit: 'commit' };
+						trial.count('save', save);
+					},
+					done === begin ? 'sample' : 'delivery',
+				);
+			});
+		}
+
+		if (!edit.reads.length) return saveBatch(trial.now);
+		const work = edit.reads.length * readMs;
+		const arrival = trial.now + hop;
+		trial.service(2, arrival, work, (load, done) => {
+			wait(arrival, load, 'read');
 			const fetch = trial.mark(
 				load,
 				2,
 				'read',
 				0,
 				'Refresh · ' + edit.reads.length + ' rows · ' + work + ' ms',
-				1,
-				load + work,
+				load === arrival ? 1 : undefined,
+				done,
 			);
 			fetch.models = { ...before, edit: 'refresh' };
 			firstStep = fetch;
-			ready = load + work + hop;
-			for (const [i, part] of edit.refresh.entries()) {
-				const stroke = press(ready, 0, true, engineShape(part), i === 0);
-				stroke.models = { ...before, inspected: affected(part.id), edit: 'refresh' };
-				ready = stroke.until!;
-			}
-		}
-		const begin = trial.lanes.reserve(2, ready + hop, edit.writes.length * writeMs);
-		const done = begin + edit.writes.length * writeMs;
-		const save = done + hop - trial.now;
-		for (const [i, id] of edit.writes.entries()) {
-			const at = begin + writeMs * i;
-			const row = expected.get(id)!;
-
-			const write = trial.mark(
-				at,
-				2,
-				'write',
-				id,
-				i +
-					1 +
-					'/' +
-					edit.writes.length +
-					' · ' +
-					(change.has(id) ? 'Update ' : 'Rewrite ') +
-					row.kind +
-					' · ' +
-					writeMs +
-					' ms',
-				i === 0 ? 1 : undefined,
-				at + writeMs,
-			);
-			write.models = { ...before, inspected: affected(id), edit: change.has(id) ? 'master' : 'copy' };
-			if (!firstStep) firstStep = write;
-		}
-		if (firstStep) {
-			firstStep.diagnosis = {
-				pad: 2,
-				summary: edit.reads.length
-					? ready - trial.now + ' ms prep + ' + (save - ready + trial.now) + ' ms save'
-					: edit.writes.length + ' writes × ' + writeMs + ' ms + ' + 2 * hop + ' ms',
-			};
-			trial.sample('save', firstStep);
-		}
-		trial.at(done, () => {
-			edit.commit();
-			for (const [id, revision] of change) expected.set(id, { ...expected.get(id)!, revision });
-			const confirmation = trial.mark(
+			trial.at(
 				done + hop,
-				1,
-				'work',
-				0,
-				edit.writes.length + (edit.writes.length === 1 ? ' row saved' : ' rows saved') + ' · ' + save + ' ms',
-				2,
+				() => {
+					let ready = trial.now;
+					for (const [i, part] of edit.refresh.entries()) {
+						const stroke = press(ready, 0, true, engineShape(part), i === 0);
+						stroke.models = { ...before, inspected: affected(part.id), edit: 'refresh' };
+						ready = stroke.until!;
+					}
+					saveBatch(ready);
+				},
+				'sample',
 			);
-			confirmation.models = { ...snapshot(), edit: 'commit' };
-			trial.count('save', save);
 		});
 	});
 	trial.at(c.launchAt, () => {

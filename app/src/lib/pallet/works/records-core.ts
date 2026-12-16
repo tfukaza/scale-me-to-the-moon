@@ -143,6 +143,14 @@ export class Trial {
 		this.horizon = Math.max(this.horizon, at);
 		this.engine.schedule(at, { perform }, phase);
 	}
+	/** Join the FIFO on arrival. Observe state at service start, after any
+	 * delivery (including a preceding commit) at that same instant. */
+	service(pad: number, arrival: number, work: number, serve: (begin: number, done: number) => void) {
+		this.at(arrival, () => {
+			const begin = this.lanes.reserve(pad, this.now, work);
+			this.at(begin, () => serve(begin, begin + work), 'sample');
+		});
+	}
 	mark(
 		at: number,
 		pad: number,
