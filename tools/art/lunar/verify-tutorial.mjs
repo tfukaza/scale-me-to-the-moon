@@ -4,9 +4,11 @@ import { chromium } from 'playwright';
 import { site } from './campaign-site.mjs';
 
 const phone = process.argv.includes('--phone');
+const short = process.argv.includes('--short');
+const viewport = phone ? { width: 390, height: 844 } : { width: 1366, height: 768 };
 const browser = await chromium.launch();
 const page = await browser.newPage({
-	viewport: phone ? { width: 390, height: 844 } : { width: 1366, height: 768 },
+	viewport,
 	deviceScaleFactor: phone ? 2.625 : 1.25,
 	hasTouch: phone,
 	reducedMotion: phone ? 'reduce' : 'no-preference',
@@ -23,6 +25,12 @@ const hit = (name) => tap(page.getByRole('button', { name, exact: true }));
 const follow = page.locator('button[data-cue]');
 const lesson = page.locator('.lesson-list');
 const save = () => page.evaluate(() => localStorage.getItem('moon-rocket-campaign-v1'));
+const reachable = () => {
+	const el = document.querySelector('button[data-cue]');
+	if (!el) return false;
+	const r = el.getBoundingClientRect();
+	return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+};
 
 try {
 	await page.goto(site, { waitUntil: 'networkidle' });
@@ -48,6 +56,7 @@ try {
 	await hit('Show goal');
 
 	const firstRun = [];
+	if (short) await page.setViewportSize(phone ? { width: 844, height: 390 } : { width: 1024, height: 500 });
 	for (let index = 1; index <= count; index++) {
 		const title = await lesson.innerText();
 		assert(title.startsWith('Tutorial ' + index + '/'), title);
@@ -70,6 +79,11 @@ try {
 			const label = await follow.evaluate((e) => e.ariaLabel || e.innerText);
 			assert(await follow.isEnabled(), label);
 			if (index === 1) firstRun.push(label);
+			if (short && index === 1 && ((phone && (i === 1 || i === 2)) || label === 'Last save')) {
+				// Before Playwright can auto-scroll, the next tap must be accessible
+				// even after the previous step scrolled the instructions away.
+				await page.waitForFunction(reachable);
+			}
 			if (index === 1 && i === 2) {
 				await page.reload({ waitUntil: 'networkidle' });
 				assert.equal(await follow.getAttribute('aria-label'), label);
@@ -83,13 +97,7 @@ try {
 				if (phone) await tap(page.locator('.prompt button'));
 				else await page.locator('.prompt button').press('Enter');
 				assert(await follow.evaluate((el) => el === document.activeElement), label);
-				assert(
-					await follow.evaluate((el) => {
-						const r = el.getBoundingClientRect();
-						return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
-					}),
-					label,
-				);
+				assert(await page.evaluate(reachable), label);
 			}
 			if (!phone && index === 1) await page.keyboard.press('Enter');
 			else await tap(follow);
@@ -123,6 +131,7 @@ try {
 				assert.match(await page.locator('.contents').innerText(), /Missing Nozzle/);
 		}
 		assert.equal(await save(), original);
+		if (short && index === 1) await page.setViewportSize(viewport);
 		if (index < count) await hit('Next lesson →');
 	}
 	for (const label of ['Trace', 'Last save', 'Delivery', 'Clone']) assert(firstRun.includes(label), label);

@@ -14,9 +14,18 @@
 		direction = '';
 		if (!button) return;
 		button.setAttribute('data-cue', '');
+		let first = true;
 		const observer = new IntersectionObserver(
 			([entry]) => {
 				direction = entry.intersectionRatio >= 0.65 ? '' : entry.boundingClientRect.y < 0 ? '↑' : '↓';
+				// The previous step may have scrolled the hint away. Reveal a new
+				// target once if both are hidden, then leave scrolling and focus alone.
+				if (first && direction) {
+					const r = strip.getBoundingClientRect();
+					if (!strip.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)))
+						button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+				}
+				first = false;
 			},
 			{ threshold: 0.65 },
 		);
@@ -81,6 +90,8 @@
 	:global(main.flight button[data-cue]) {
 		outline: 2px dashed var(--lunar-mint);
 		outline-offset: 1px;
+		/* Leave room for a wrapped line as the direction arrow changes. */
+		scroll-margin-block: 28px;
 	}
 	:global(main.flight button[data-cue]:focus-visible) {
 		outline: 3px solid var(--lunar-light);
