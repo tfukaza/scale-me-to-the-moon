@@ -12,7 +12,9 @@ Run `node verify-crafting.mjs` to check both storage layouts, the edit stepper a
 
 `node verify-packing.mjs` checks when the seal on the carton meets the lowest Assembler die pixels. It samples the running deck at 1× in both orientations, including arrivals from the queue. Recreate the [chained modules](../../../docs/game/recordings/chain.mp4) with `node record-pace.mjs chain`.
 
-`node bake-uplink.mjs --verify` checks the three serializer plates against the camera that registered the crane's carrier. Each place stays occupied through the end of its send. Paper stubs move to the three side pockets as the fiber lights. `node verify-sender.mjs` checks both kinds of rejection, a paused burst and a full delivery. Recreate the [same burst at each capacity](../../../docs/game/recordings/sender-buffer.mp4) with `node record-pace.mjs sender`.
+`node bake-uplink.mjs --verify` checks the three serializer plates against the camera that registered the crane's carrier. Each place stays occupied through the end of its send. Paper stubs move to the three side pockets as the fiber lights. `node verify-sender.mjs` checks both kinds of rejection, a paused burst, cycling the latch on the left side of Node.js and a full delivery. Recreate the [sender comparison](../../../docs/game/recordings/sender-buffer.mp4) and [receiver comparison](../../../docs/game/recordings/receiving-rack.mp4) with `node record-pace.mjs sender`. Verify every rail pose with `node bake-intake-rack.mjs --verify`.
+
+For the [parallel and chained readers](../../../docs/game/recordings/reader-cpus.mp4), use `node record-pace.mjs readers`. The central spindle follows actual CPU reservations. The two chambers can continue reading from storage while the spindle rests. Overlapping Redis probes share a sweep. Consecutive SQL reads reset between rows.
 
 ## Release artwork
 

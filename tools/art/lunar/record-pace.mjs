@@ -38,6 +38,7 @@ const modes = [
 	'repairs',
 	'modem',
 	'sender',
+	'readers',
 ];
 if (!modes.includes(name)) throw Error('Choose ' + modes.join(', '));
 mkdirSync(output, { recursive: true });
@@ -558,6 +559,18 @@ try {
 		for (const [i, clip] of ['two', 'four', 'eight'].entries())
 			await film('request-path', 2, i === 2 ? 7 : 4, { pins: [2, 1, 2, i], clip });
 		await stitch(['two', 'four', 'eight'], 'sender-buffer');
+		// Hold the sender at eight places. The CPU count and port speed
+		// stay fixed. Only the ground-level waiting rail changes.
+		for (const [i, clip] of ['bare', 'short'].entries())
+			await film('request-path', 2, 6, { pins: [2, 1, i, 2], clip });
+		await stitch(['bare', 'short', 'eight'], 'receiving-rack');
+	} else if (name === 'readers') {
+		// Cut straight to the first visit. Same crew, records, index
+		// and two reader CPUs. The front mount makes a serial handoff.
+		const pins = [2, 1, 2, 0, 1, 1, 0, 0];
+		await film('celebrity', 2, 5, { pad: 1, clip: 'parallel', skip: 5.4, pins: [...pins, 0] });
+		await film('celebrity', 2, 10, { pad: 1, clip: 'chained', skip: 4.2, pins: [...pins, 2] });
+		await stitch(['parallel', 'chained'], 'reader-cpus');
 	} else if (name === 'modem') {
 		await film('first-server',1,13);
 		await film('catalog',1,6);
