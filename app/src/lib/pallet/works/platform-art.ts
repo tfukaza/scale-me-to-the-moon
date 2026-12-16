@@ -22,7 +22,10 @@ export const chambers = { filter: 0, assemble: 1, clone: 2, router: 3, store: 7 
 // the common housing and the remaining cells are native tool poses.
 export function motorPose(tool: keyof typeof motion, start: number, end: number, screen: number) {
 	const t = end > start ? Math.max(0, Math.min(1, (screen - start) / (end - start))) : 0;
-	return Math.round((motion[tool].front[0].length - 2) * (1 - Math.abs(2 * t - 1)));
+	// Clone reads first and stamps second, so reversing its descent
+	// would repeat the copy. Its baked sequence already returns home.
+	const position = tool === 'clone' ? t : 1 - Math.abs(2 * t - 1);
+	return Math.round((motion[tool].front[0].length - 2) * position);
 }
 
 function layer(c: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, cell: number[]) {
@@ -43,7 +46,7 @@ export function paintChamber(
 	screen: number,
 	motor?: Bay['motor'],
 ) {
-	if (motor && (tool === 'filter' || tool === 'assemble')) {
+	if (motor && phase > 0 && phase < 6 && tool !== 'router') {
 		const cells = motion[tool][front ? 'front' : 'back'][Number(axisZ)];
 		const sweep = motorPose(tool, motor.start, motor.end, screen);
 		layer(c, img, x, y, cells[0]);

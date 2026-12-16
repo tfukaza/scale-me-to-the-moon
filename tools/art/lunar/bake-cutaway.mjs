@@ -91,20 +91,30 @@ export async function cutawaySheets(page, dim, checkHead) {
 	}
 	const pack = new YardSheet();
 	const motion = {};
-	for (const [tool, count] of [['filter', 28], ['assemble', 16]]) {
+	for (const [tool, count] of [
+		['filter', 28],
+		['assemble', 16],
+		['clone', 30],
+		['store', 11],
+	]) {
 		const index = variants.indexOf(tool);
 		const cells = motion[tool] = { back: [], front: [] };
 		for (const layer of ['back', 'front']) {
 			for (const axisZ of [false, true]) {
+				// Clone has two overlapping strokes across a full cycle.
+				// Reuse the opening cell at rest. The other tools reverse.
+				const cycle = tool === 'clone';
 				const sweep = [];
 				for (let n = 0; n < count; n++) {
-					const t = n / (count - 1);
+					const t = n / (cycle ? count : count - 1);
 					const frame = await bake(index, t >= 0.9 ? 3 : 1, axisZ, layer, t);
 					if (layer === 'front')
 						assert(!sweep.some((p) => p.data.equals(frame.data)), 'Duplicate ' + tool + ' position ' + n);
 					sweep.push(frame);
 				}
-				cells[layer].push(packSweep(pack, sweep));
+				const row = packSweep(pack, sweep);
+				if (cycle && row.length > 1) row.push(row[1]);
+				cells[layer].push(row);
 			}
 		}
 	}

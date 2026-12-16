@@ -98,6 +98,7 @@ export class CoreTrace {
 				if (bay.queued++ < 3) bay.parcels.push(cargo.column);
 			} else {
 				bay.cargo = cargo;
+				bay.motor = cargo;
 				bay.phase = 1 + Math.min(4, Math.floor((5 * (screen - cargo.start)) / (cargo.end - cargo.start)));
 				host.working = true;
 			}
@@ -113,5 +114,6 @@ export class CoreTrace {
 function clear(bay: ReturnType<typeof emptyBay>) {
 	bay.phase = bay.queued = bay.parcels.length = 0;
 	bay.cargo = undefined;
+	bay.motor = undefined;
 	bay.stackLift = undefined;
 }

@@ -159,7 +159,7 @@ function assemble({ box, post, shaft }, phase, split, route, sweep) {
 
 // Two copying heads cycle in sequence. The drum over the incoming half
 // reads the original and the drum over the far half stamps the copy.
-function clone({ box, post, shaft }, phase, split) {
+function clone({ box, post, shaft }, phase, split, route, sweep) {
 	box(0, -21, 24, 42, 10, 10, jade);
 	for (const s of [-1, 1]) {
 		const u = s * 11;
@@ -169,7 +169,11 @@ function clone({ box, post, shaft }, phase, split) {
 	split();
 	for (const s of [-1, 1]) {
 		const u = s * 11;
-		const h = (s < 0 ? [44, 41, 36, 39, 42, 44] : [44, 44, 41, 39, 36, 40])[phase];
+		// A complete cycle spans three beats. The receiver descends
+		// while the reader retracts. Both are parked at either end.
+		const h = sweep === undefined
+			? (s < 0 ? [44, 41, 36, 39, 42, 44] : [44, 44, 41, 39, 36, 40])[phase]
+			: 44 - 8 * Math.max(0, 1 - Math.abs(3 * sweep - (s < 0 ? 1 : 2)));
 		box(u, -11, 47, 11, 23, 6, jade);
 		post(u, 0, 46, 9, 7.5, jade);
 		post(u, 0, 53.5, 9.55, 1.5, nickel);
@@ -218,8 +222,9 @@ function router({ box, post, bar }, phase, split, route) {
 
 // The Store head addresses an incoming row. A double-acting horizontal
 // shuttle lowers a single write shoe, then retracts for the outgoing call.
-function store({ box, shaft, post }, phase, split) {
-	const h = [44, 42, 39, 36, 38, 41][phase];
+function store({ box, shaft, post }, phase, split, route, sweep) {
+	const h = sweep === undefined ? [44, 42, 39, 36, 38, 41][phase] : 44 - 8 * sweep;
+	const indicator = sweep === undefined ? phase - 2 : Math.round(3 * sweep) - 1;
 	box(0, -21, 24, 43, 10, 10, cobalt);
 	for (const side of [-1, 1]) {
 		post(side * 13, -20, 34, 4, 15, steel);
@@ -230,7 +235,7 @@ function store({ box, shaft, post }, phase, split) {
 	box(0, -10, 50, 19, 27, 6, cobalt);
 	box(0, -9, 56, 17, 25, 1, nickel);
 	box(0, -10, 57, 13, 19, 1, cobalt);
-	for (let i = 0; i < 3; i++) box(0, -16 + i * 4, 58, 10, 2, 1, i === phase - 2 ? ice : ink);
+	for (let i = 0; i < 3; i++) box(0, -16 + i * 4, 58, 10, 2, 1, i === indicator ? ice : ink);
 	post(0, 0, h + 5, 4.5, 50 - h - 4, steel);
 	box(0, -2, h, 16, 9, 1.6, h < 38 ? ice : nickel);
 	box(0, -2, h + 1.6, 16, 8, 4.1, cobalt);

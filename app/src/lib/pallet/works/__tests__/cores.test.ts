@@ -42,11 +42,15 @@ it('duplicates whole floors and restores a host before the next wave dispatches'
 		expect(b.host.offline).toBe(false);
 		expect(b.sockets[0].cargo?.column).toBe(0);
 		expect(b.sockets[0].lower?.cargo?.column).toBe(2);
+		expect(b.sockets[0].motor).toBe(b.sockets[0].cargo);
+		expect(b.sockets[0].lower?.motor).toBe(b.sockets[0].lower?.cargo);
 		play.seek(next.at);
 		expect(a.host.offline).toBe(false);
 		expect(b.host.offline).toBe(true);
 		expect(b.sockets[0].lower?.cargo).toBeUndefined();
 		expect(b.sockets[0].cargo).toBeUndefined();
+		expect(b.sockets[0].lower?.motor).toBeUndefined();
+		expect(b.sockets[0].motor).toBeUndefined();
 	}
 });
 
@@ -60,10 +64,14 @@ it('keeps a waiting write with its reserved machine across the exact handoff', (
 		[7, 6],
 	]);
 	expect(bank.sockets[0].parcels).toEqual([7]);
+	const active = bank.sockets[0].motor;
+	expect(active?.end).toBeCloseTo(play.pace.screenAt(36));
 	play.seek(36);
+	expect(bank.sockets[0].motor?.start).toBe(active?.end);
 	expect(bank.sockets[0].cargo).toMatchObject({ column: 7, fromStack: true });
 	expect(bank.sockets[0].parcels).toEqual([]);
 	play.seek(35);
+	expect(bank.sockets[0].motor).toBe(active);
 	expect(bank.sockets[0].parcels).toEqual([7]);
 });
 

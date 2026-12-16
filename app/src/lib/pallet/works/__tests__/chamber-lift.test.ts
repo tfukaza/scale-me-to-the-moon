@@ -59,7 +59,7 @@ it('scans both tiers and returns home before the next CPU job, including after r
 	const play = new Playback(shift, [0, 2, 1, 2, 2, 0, 1, 0, 0, 0, 1, 0]);
 	const start = play.pace.screenAt(8);
 	const end = play.pace.screenAt(40);
-	for (const [tool, travel] of [['filter', 27], ['assemble', 15]] as const) {
+	for (const [tool, travel] of [['filter', 27], ['assemble', 15], ['store', 10]] as const) {
 		for (const pass of [motion[tool].back, motion[tool].front]) {
 			expect(pass.map((cells) => cells.length)).toEqual([travel + 2, travel + 2]);
 		}
@@ -75,6 +75,16 @@ it('scans both tiers and returns home before the next CPU job, including after r
 		expect(bay.lower?.motor).toEqual(bay.motor);
 	}
 	expect(play.moduleTrace!.at(328).sockets[2].motor).toBeUndefined();
+});
+
+it('reads then stamps once on Clone before returning both heads to rest', () => {
+	for (const pass of [motion.clone.back, motion.clone.front]) {
+		for (const view of pass) {
+			expect(view).toHaveLength(32);
+			expect(view[1]).toEqual(view.at(-1));
+		}
+	}
+	for (let i = 0; i <= 30; i++) expect(motorPose('clone', 400, 1000, 400 + i * 20)).toBe(i);
 });
 
 it('raises and lowers the same carton behind the near lip on either axis, leaving the joint open', () => {
