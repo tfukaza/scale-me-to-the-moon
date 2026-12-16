@@ -40,6 +40,7 @@ export class InfrastructureRuntime {
 		at: number,
 		service: string,
 		host?: string,
+		pod?: number,
 	) => void;
 	/** A row stores the ID of its committed write. The application owns the payload for that ID. */
 	onRecord?: (packet: number, committed: number) => void;
@@ -155,7 +156,7 @@ export class InfrastructureRuntime {
 			p.job = job;
 			const packet = { id: job.id, kind: 'job' as const, key: job.key };
 			this.traffic.dequeue(job.id, at);
-			this.onJob?.('assigned', job.id, at, job.kind, p.node.spec.id);
+			this.onJob?.('assigned', job.id, at, job.kind, p.node.spec.id, p.id);
 			this.traffic.count('queue-' + w.region + '>' + p.node.spec.id);
 			this.traffic.leg(packet, 'queue-' + w.region, p.node.spec.id, at, at + 4);
 			const end = at + 4 + Math.ceil(jobMs(job) / Math.sqrt(w.units));

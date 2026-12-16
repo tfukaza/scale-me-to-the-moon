@@ -188,7 +188,7 @@ export class StationView {
 			else this.broker = new BrokerTrace(indexOnDeck, marks, fitted);
 		}
 		this.line = this.broker?.lines[0] ?? new QueueLine();
-		if (kind === 'worker' && !encoder) {
+		if ((kind === 'worker' || fitted?.host) && !encoder) {
 			const trace = new WorkerTrace(indexOnDeck, marks, pace);
 			if (trace.measured) this.worker = trace;
 		} else if (kind === 'app' && fitted?.cores && pace)

@@ -133,6 +133,14 @@ export interface Line<T extends OrderCard = OrderCard> {
 }
 
 export interface Fitted {
+	/** Actual cluster placement after each change, in host capacity units. */
+	host?: {
+		capacity: number;
+		placements: {
+			at: number;
+			pods: readonly { id: number; slot: number; offset: number; units: number; ready: boolean }[];
+		}[];
+	};
 	/** Includes the active send, excludes calls already on the wire. */
 	sendSlots?: number;
 	/** Visible rows before the first packet, restored on rewind. */

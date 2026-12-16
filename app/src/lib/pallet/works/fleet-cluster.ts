@@ -1,7 +1,7 @@
 import { clusterById, type Targets } from '../../campaign/infrastructure';
 import type { Demand, HostPlan, Infrastructure, WorkloadPlan } from '../../game/infrastructure/plan';
 import { InfrastructureRun, type InfrastructureFrame } from '../../game/infrastructure/runtime';
-import type { Mark } from './types';
+import type { Fitted, Mark } from './types';
 import { piece, requestSlip, type Piece, type RequestSlip } from '../../game/resources/order';
 import { pack } from './fleet-orders';
 import { deck, fit, mount, positions } from './fitting';
@@ -412,6 +412,17 @@ function traceRows(s: Slip, run: InfrastructureRun, second: number, packages?: M
 type Shipment = NonNullable<ClusterCard['shipment']>;
 
 class AssemblyOrders {
+	// Engine IDs also count provisioned Pods. Customers keep their package
+	// numbers when the player changes capacity and replays the same batch.
+	private readonly labels = new Map<number, number>();
+	private readonly active = new Map<number, Mark>();
+	numberFor(id: number) {
+		if (!this.labels.has(id)) this.labels.set(id, this.labels.size + 1);
+		return this.labels.get(id)!;
+	}
+	start(work: Mark) {
+		this.active.set(work.key, work);
+	}
 	readonly pending = new Map<number, RequestSlip>();
 	completed = 0;
 	first?: number;
@@ -444,6 +455,7 @@ class AssemblyOrders {
 			this.plan.due - request.at,
 		);
 		this.pending.delete(mark.key);
+		this.active.delete(mark.key);
 		if (mark.slip?.complete) {
 			if (!this.completed) {
 				this.s.focus.set('first', mark);
@@ -457,10 +469,14 @@ class AssemblyOrders {
 		}
 	}
 	close() {
-		for (const key of this.pending.keys())
-			this.finish(
-				this.s.mark(this.s.duration, 1, 'drop', key, 'Package ' + key + ' still waiting or in progress at close.'),
-			);
+		for (const key of this.pending.keys()) {
+			const work = this.active.get(key);
+			const pad = work?.pad ?? 0;
+			const reason = work ? 'Still processing' : 'Waiting in RabbitMQ';
+			const mark = this.s.mark(this.s.duration, pad, 'drop', key, 'Package ' + key + ' · ' + reason);
+			mark.diagnosis = { pad, summary: mark.text };
+			this.finish(mark);
+		}
 	}
 }
 
@@ -496,6 +512,7 @@ function traceJobs(
 	run: InfrastructureRun,
 	second: number,
 	waiting: Map<number, Mark>,
+	assigned: Map<number, number>,
 	orders?: AssemblyOrders,
 ) {
 	const subject = orders ? 'Package ' : 'File ';
@@ -504,14 +521,15 @@ function traceJobs(
 	const units = run.plan.workloads[0].units;
 	for (const stay of run.traffic.stays) {
 		if (stay.kind !== 'job') continue;
+		const key = orders?.numberFor(stay.id) ?? stay.id;
 		if (stay.node.startsWith('queue-')) {
 			if (inWindow(stay.arrive)) {
 				const queue = s.mark(
 					stay.arrive,
 					0,
 					'wait',
-					stay.id,
-					subject + stay.id + ' entered RabbitMQ.',
+					key,
+					subject + key + ' entered RabbitMQ.',
 					undefined,
 					s.duration,
 				);
@@ -527,23 +545,27 @@ function traceJobs(
 				queued.until = stay.start;
 				waiting.delete(stay.id);
 			}
-			s.mark(
+			const work = s.mark(
 				stay.start,
 				pad,
 				'work',
-				stay.id,
-				subject + stay.id + ' occupies ' + units + (units === 1 ? ' unit on ' : ' units on ') + stay.node + '.',
+				key,
+				subject + key + ' occupies ' + units + (units === 1 ? ' unit on ' : ' units on ') + stay.node + '.',
 				0,
 				Math.min(stay.end, s.duration),
 			);
+			work.workerSlot = assigned.get(stay.id);
+			orders?.start(work);
+			if (stay.end > s.duration) work.serviceEnd = stay.end;
+			assigned.delete(stay.id);
 		}
 		if (!stay.lost && inWindow(stay.end)) {
 			const mark = s.mark(
 				stay.end,
 				1,
 				'reply',
-				stay.id,
-				subject + stay.id + ' ready at ' + stay.end + ' ms.',
+				key,
+				subject + key + ' ready at ' + stay.end + ' ms.',
 				pad,
 			);
 			orders?.finish(mark);
@@ -571,11 +593,25 @@ export function clusterRun(card: ClusterCard, pins: readonly number[], seed: num
 	const packages = shipment?.kind === 'row' ? new MountedPackages(run, shipment) : undefined;
 	const replies = shipment?.kind === 'lookup' ? traceRequests(s, run, shipment) : undefined;
 	const tier = (n: number) => (n >= 4 ? 4 : n >= 2 ? 2 : 1);
-	const fitted = card.pads.map((_, i) => {
+	const assigned = new Map<number, number>();
+	// A stable, dense motor index survives reordering and replacement.
+	// Raw Pod IDs share an allocator with potentially thousands of reads.
+	const motors = new Map<number, number>();
+	function slotFor(id: number) {
+		if (!motors.has(id)) motors.set(id, motors.size);
+		return motors.get(id)!;
+	}
+	if (d.jobs)
+		run.onJob = (event, id, _time, _service, _host, pod) => {
+			if (event === 'assigned' && pod !== undefined) assigned.set(id, slotFor(pod));
+		};
+	const fitted: Fitted[] = card.pads.map((_, i) => {
 		if (i === 1) return { tier: tier(plan.workloads[0].replicas) };
 		if (i < 2) return {};
 		const host = plan.hosts[i - 2];
-		return host ? { tier: tier(host.width * host.height) } : { offline: true };
+		if (!host) return { offline: true };
+		const capacity = host.width * host.height;
+		return { tier: tier(capacity), host: { capacity, placements: [] } };
 	});
 	for (const wave of d.requests ?? [])
 		s.mark(
@@ -596,6 +632,20 @@ export function clusterRun(card: ClusterCard, pins: readonly number[], seed: num
 	for (let second = 0; second < d.duration; second++) {
 		run.advanceTo(second * 1000 + 1);
 		const now = run.snapshot();
+		// The controller places whole Pods on its second boundary. Record
+		// those decisions before jobs start, even on a partly empty host.
+		for (const [i, node] of now.nodes.entries()) {
+			const host = fitted[i + 2]?.host;
+			if (!host) continue;
+			const prior = host.placements.at(-1)?.pods;
+			if (prior && prior.length === node.pods.length && node.pods.every((p, j) =>
+				p.id === prior[j].id && p.offset === prior[j].offset && p.units === prior[j].units &&
+				(p.phase === 'ready') === prior[j].ready)) continue;
+			host.placements.push({
+				at: second * 1000,
+				pods: node.pods.map(({ id, offset, units, phase }) => ({ id, slot: slotFor(id), offset, units, ready: phase === 'ready' })),
+			});
+		}
 		placement(s, now, plan, previous);
 		if (now.waiting !== previous?.waiting && (now.waiting || previous?.waiting))
 			s.mark(
@@ -625,7 +675,7 @@ export function clusterRun(card: ClusterCard, pins: readonly number[], seed: num
 			);
 		}
 		if (d.records) traceRows(s, run, second, packages);
-		if (d.jobs) traceJobs(s, run, second, waiting, orders);
+		if (d.jobs) traceJobs(s, run, second, waiting, assigned, orders);
 		if (d.requests)
 			for (const [i, n] of end.nodes.entries())
 				if (n.ingress) {

@@ -13,6 +13,7 @@ import { assets, board, deck, type Board, type YardArt } from '../scene';
 import { caseArt, openCase } from './case';
 import { press, pressArt } from './press';
 import { processor, processorArt } from './processor';
+import { podArt, podRack } from './pod-rack';
 import { coreFloor, coreLayout, intakeArt } from './core-floor';
 import { replicate, replicatorArt } from './replicator';
 import { cargoDeck, ingredientRack, partArt, jointArt, returnArt, receive } from './returns';
@@ -82,6 +83,7 @@ export async function worksArt() {
 			logArt,
 			encoderArt,
 			processorArt,
+			podArt,
 			returnArt,
 			partArt,
 			jointArt,
@@ -308,6 +310,11 @@ export function printFloor(
 	const { all, conveyor } = art;
 	const { stations, shift, receipt, span } = play;
 	const faces = shift.card.pads.map(filmFor);
+	const racks = stations.map((station, i) => {
+		const host = receipt.fitted?.[i]?.host;
+		if (host && host.placements.length && host.capacity > 0 && host.capacity <= 10)
+			return podRack(host, station.worker);
+	});
 	// Only the casing varies. Both caches use the same registered moving parts.
 	const casings = shift.card.pads.map((pad) => (pad.name === 'Redis' ? 'redis' : 'edge'));
 	const hasPostgres = shift.card.pads.some((pad) => pad.name === 'PostgreSQL');
@@ -376,6 +383,7 @@ export function printFloor(
 		// already occupy the front service wall.
 		if (
 			platforms.has(i) ||
+			racks[i] ||
 			// The service hatches replace the generic strip of fitted parts.
 			(postgres[i] && receipt.fitted?.[i]?.diskLanes) ||
 			stations[i].kind === 'cache' ||
@@ -508,6 +516,10 @@ export function printFloor(
 				else if (skin === 'elasticsearch' && active)
 					// One lens sweep per observed lookup, including a paused or rewound search.
 					film(skin, x, y, phase, true, failed);
+				else if (racks[i]) {
+					film('node-server', x, y, machineColumn(t, active), active, failed);
+					if (!s.loss) racks[i]!(c, all[podArt], x, y, now, reduced);
+				}
 				else if (skin) film(skin, x, y, machineColumn(t, active), active, failed);
 				else
 					switch (s.kind) {
