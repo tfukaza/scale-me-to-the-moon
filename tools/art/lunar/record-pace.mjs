@@ -2,7 +2,7 @@
 // comparison an isolated save, then let the shell drive every frame.
 import { chromium } from 'playwright';
 import { site } from './campaign-site.mjs';
-import { buildMissing, openRack, trace, wire } from './construction.mjs';
+import { buildMissing, openRack, trace } from './construction.mjs';
 import { fps, frameAt, frameStep, installCaptureClock, pauseForCapture } from './capture-rate.mjs';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
@@ -112,7 +112,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	await page.reload({ waitUntil: 'networkidle' });
 	await page.locator(tutorial ? '[data-build="0"]' : '[data-pad="1"]').waitFor();
 	const tap = (control) => control.evaluate((b) => b.click());
-	if (closeup || floors || build) {
+	if (closeup || floors || (build && name !== 'router')) {
 		await buildMissing(page, tap);
 		await openRack(page, pad ?? 1, tap);
 	}
@@ -306,7 +306,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 			}
 			if (f % fps === 0) console.log(clip, skip + f / fps, await page.locator('output').first().innerText());
 			const data = await page.screenshot({ clip: crop });
-			if (!swap && !adjacent && build && f === (name === 'router' ? frameAt(15560) : 21 * fps))
+			if (!swap && !adjacent && build && f === (name === 'router' ? frameAt(21890) : 21 * fps))
 				await page.screenshot({
 					path: resolve(import.meta.dirname, '../../../docs/game/art/' + reel + '.png'),
 				});
@@ -462,32 +462,56 @@ async function owners(page, frame) {
 	}
 	switch (frame / fps) {
 		case 1:
-			return fit('module-part', 'Router');
+			return fit('build', 3);
 		case 2:
-			return fit('module-slot', 4);
+			return fit('foundation', 3);
 		case 3:
-			return wire(page, 1, 3, tap);
+			return tap(page.locator('[data-fiber]'));
 		case 4:
-			return openRack(page, 1, tap);
+			return fit('pad', 3);
 		case 5:
-			return tap(tile(page, 1, 1));
+			return fit('pad', 1);
 		case 6:
-			return tap(tile(page, 1, 2));
+			return openRack(page, 1, tap);
 		case 7:
-			return fit('stamp', '1-1');
+			return fit('module-part', 'Router');
 		case 8:
-			return fit('stamp', '1-8');
+			return fit('module-slot', 4);
 		case 9:
+			return fit('stamp', '1-2');
+		case 10:
+			return fit('stamp', '1-8');
+		case 11:
 			return hit('Finish');
-		case 12:
-			return fit('stamp', '2-1');
 		case 13:
-			return fit('stamp', '2-8');
+			assert.match(await page.locator('.inspect').innerText(), /Filter isolated/);
+			return openRack(page, 1, tap);
+		case 14:
+			return tap(tile(page, 1, 1));
 		case 15:
-			return hit('▶ Run');
-		case 25:
+			return tap(tile(page, 1, 2));
+		case 16:
 			return hit('Finish');
-		case 26:
+		case 18:
+			assert.match(await page.locator('.inspect').innerText(), /Owner B.*Owner A/);
+			return openRack(page, 1, tap);
+		case 19:
+			return fit('stamp', '2-2');
+		case 20:
+			return fit('stamp', '2-8');
+		case 21:
+			return hit('▶ Run');
+		case 22:
+			return hit('Pause');
+		case 23:
+			assert.equal(await page.locator('[data-reading]').getAttribute('data-owner'), 'A');
+			return hit('Resume');
+		case 25:
+			assert.equal(await page.locator('[data-reading]').getAttribute('data-owner'), 'B');
+			break;
+		case 31:
+			return hit('Finish');
+		case 32:
 			await page.locator('.result.passed').waitFor();
 			break;
 	}
@@ -794,7 +818,7 @@ try {
 	} else if (closeup) await mounts();
 	else if (name === 'modules') await modules();
 	else if (swap) await film('sharding', 1, 18, { pins: [1, 10, 10, 1, 1, 1] });
-	else if (name === 'router') await film('sharding', 1, 28, { pins: [0, 0, 0, 1, 0, 0] });
+	else if (name === 'router') await film('sharding', 1, 34, { pins: [0, 0, 0, 1, 0, 0] });
 	else if (name === 'platform')
 		await film('night', 3, 27, { extra: true, pins: [0, 2, 1, 0, 2, 0, 0, 0, 0, 0] });
 	else await Promise.all([film('first-server', 1, 6), film('celebrity', 2, 10)]);

@@ -225,6 +225,17 @@ On [Landing day](http://localhost:5173/campaign?chapter=celebrity&goal=2), start
 
 ## Follow a build from RabbitMQ to S3
 
+Try [The launch archive](http://localhost:5173/campaign?chapter=video-site&goal=1) first. Model 265 takes the Node.js CPU at 2,754 ms. Model 67 waits 217 ms. Once the build leaves for S3, the CPU serves other requests. Model 267 gets service at 2,992.64 ms, during the S3 write from 2,985.27 to 3,035.27 ms. The upload client waits until about 3,039 ms.
+
+| Desktop build | Blueprint p95 | Package p95 | Ready | Hourly rent |
+| --- | ---: | ---: | ---: | ---: |
+| Inline on 1× Node.js | 240 ms | 203 ms | 7/8 | $35.50 |
+| Same with two unused FFmpeg slots | 240 ms | 203 ms | 7/8 | $43.50 |
+| Inline on 2× Node.js | 105 ms | 63 ms | 8/8 | $43.64 |
+| 1× Node.js, RabbitMQ and two FFmpeg slots | 58 ms | 34 ms | 7/8 | $43.64 |
+
+At the same price, both of the last two designs pass. The larger host has one more package ready at closing. The separate workers keep reads faster. Wiring RabbitMQ alone leaves all eight jobs queued. An early receipt doesn't tell the crew whether a file is ready.
+
 [Watch the 1× close-up](recordings/encode-and-store.mp4). The first seven seconds show a read and a build. The two closing shots compare four and six FFmpeg slots under the same surge.
 
 | What moves | What happened |
@@ -268,9 +279,12 @@ Earlier saves retain their layouts. Replaying a saved build charges each stage i
 
 [Play Two owners](http://localhost:5173/campaign?chapter=sharding). Eight saves arrive in a burst. Four empty pallets then ask for the latest kits. Every request has 72 ms.
 
-1. Connect PostgreSQL B to Node.js. Select fins and capsule on both stamp rows. Place Router across from Filter on the other side and run. **Filter isolated** means the decision never reaches the Router. A takes every request.
-2. Move Router to the front. Watch the Filter read a stamp, the packet slide to Router and the selected arm rise. Follow the fiber to the owner.
-3. Swap the modules. **Router first** means the route is chosen before the stamp is read. Undo the swap, clear the **empty** row and inspect kit 2. B saved it, but A received the lookup.
+[Watch the 34-second build](recordings/filter-router.mp4). The floor starts with the Filter installed. Open Node.js and select Filter or fit a Router to edit the two rows. An A or B beside each part is its configured owner. The small tag during playback shows the actual trip. It waits for a routing decision before showing an arrow. Open Node.js again to edit either rule after a run.
+
+1. Place PostgreSQL B and connect it to Node.js with Fiber. Fit Router in the other side bay. Switch the fins and capsule in the loaded row to B. At 11 seconds, **Filter isolated** means the decision never reaches the Router. A takes every request.
+2. Move Router to the front. At 16 seconds the empty pallet with fins goes to A. B has the saved kit. The lookup comes back empty.
+3. Set both parts to B in the empty row too. At 22 seconds the first loaded cone goes to A. At 25 seconds the fins go to B. The 1× recording pauses for a second at the first handoff. Finish at 31 seconds to check all twelve deliveries.
+4. Try swapping both modules. **Router first** means the route is chosen before the stamp is read. Undo, then try a different split.
 
 | Experiment | Correct within 72 ms |
 | --- | ---: |
