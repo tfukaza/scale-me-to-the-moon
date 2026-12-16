@@ -7,20 +7,24 @@ import { lamp } from './mechanics.js';
 const ink = 0x101922,
 	iron = 0x313b42,
 	slate = 0x47545a,
-	steel = 0x79878a,
-	nickel = 0xbfcac7,
+	steel = 0x889597,
+	alloy = 0xb2b9b1,
+	nickel = 0xd8ded4,
 	ceramic = 0xe9e6d2,
 	blue = 0x4581b7,
-	violet = 0x966c99,
-	jade = 0x3c9669,
-	vermilion = 0xae4942;
-const cobalt = 0x496582;
+	violet = 0xa679a4,
+	jade = 0x419f75,
+	vermilion = 0xbb554a;
+const cobalt = 0x4e799c;
 const finishes = [blue, violet, jade, vermilion, cobalt];
 const pitch = 24 * Math.SQRT2;
 const signal = lamp(0x94fae3);
 const ice = lamp(0xb7e7ff);
 const shade = new MeshBasicMaterial({ colorWrite: false, depthWrite: false });
 const mask = new MeshBasicMaterial({ colorWrite: false });
+
+// Alternate the shaft finish to separate the rollers on the shadow side.
+export const rollerSteel = (index) => index % 2 ? alloy : nickel;
 
 export function atAxis(m, axisZ) {
 	const pt = (u, v, y) => (axisZ ? [v, u, y] : [u, v, y]);
@@ -49,40 +53,44 @@ export function atAxis(m, axisZ) {
 function bed({ box, post, shaft, bar }, color) {
 	const span = pitch * 2;
 	box(0, 0, 3.5, span + 1.5, span + 1.5, 3, ink);
+	// All tools have a replaceable enamel shell. The pale cast rim
+	// separates it from the dark host socket and the graphite channel.
 	box(0, 0, 6.5, span + 0.5, span + 0.5, 2, steel);
-	box(0, 0, 8.5, span, span, 5.3, iron);
-	box(0, 0, 13.8, span, span - 1, 1.7, color);
-	box(0, 0, 15.5, span, span - 3, 0.6, slate);
+	box(0, 0, 8.5, span, span, 5.3, color);
+	box(0, 0, 13.8, span, span - 1, 1.7, nickel);
+	box(0, 0, 15.5, span, span - 3, 0.6, alloy);
 
 	// Inboard transfer rollers and two equal hoist pockets. The carriage
 	// meets the load at 18, level with the joint and both nickel rails.
 	box(0, 0, 16.1, span, 26, 0.4, ink);
-	for (let i = -2; i <= 2; i++) shaft(i * 4.7, 0, 16.45, 1.55, 20.8, i % 2 ? steel : slate);
+	for (let i = -2; i <= 2; i++) shaft(i * 4.7, 0, 16.45, 1.55, 20.8, rollerSteel(i));
 	for (const side of [-1, 1]) {
-		box(0, side * 11.4, 16.5, span, 1.7, 1.5, nickel);
+		box(0, side * 11.4, 16.5, span, 1.7, 1.5, ceramic);
 		box(0, side * 14.25, 16.1, span, 4, 3.1, iron);
-		box(0, side * 14.25, 19.2, span, 3.9, 1, steel);
+		box(0, side * 14.25, 19.2, span, 3.9, 1, alloy);
 		const u = side * 22.7;
-		box(u, 0, 16.5, 21, 21, 0.7, steel);
-		box(u, 0, 17.2, 19.2, 19.2, 0.8, ink);
+		box(u, 0, 16.5, 21, 21, 0.7, nickel);
+		box(u, 0, 17.2, 18, 18, 0.4, ink);
 		for (const v of [-1, 1]) {
+			// The small rollers on the lift end flush with the transfer bed.
+			shaft(u + v * 6.8, 0, 17.05, 0.95, 16.5, steel);
 			bar([u - 3.2, v * 5.7, 17.95], [u + 2.5, 0, 17.95], 1.28, ceramic);
 			// Stepped shoulders meet the next tool without exposed deck.
-			box(side * 29.75, v * 23.3, 16.1, 8.3, 14.4, 3.7, iron);
-			box(side * 29.75, v * 23.3, 19.8, 8.3, 14, 1.1, steel);
+			box(side * 29.75, v * 23.3, 16.1, 8.3, 14.4, 3.7, steel);
+			box(side * 29.75, v * 23.3, 19.8, 8.3, 14, 1.1, nickel);
 			post(side * 30, v * 27, 20.9, 1.65, 0.9, ink);
 		}
 		box(side * 18, -16.65, 16.1, 15, 6.5, 7.4, color);
 		box(side * 18, -16.65, 23.5, 15, 6, 0.8, nickel);
 		// End plates run continuously along the perimeter of the line.
-		box(0, side * 31, 16.1, span, 3.8, 1.2, steel);
+		box(0, side * 31, 16.1, span, 3.8, 1.2, color);
 		for (const d of [-1, 1]) {
 			box(d * 23.5, side * pitch, 8, 6, 1.2, 6.5, slate);
 			shaft(d * 23.5, side * (pitch + 0.7), 11, 1.4, 0.8, nickel);
 		}
 	}
-	box(0, -20, 16.1, 42, 13, 7.9, slate);
-	box(0, -13.3, 16.1, 51, 2.5, 4.9, steel);
+	box(0, -20, 16.1, 42, 13, 7.9, alloy);
+	box(0, -13.3, 16.1, 51, 2.5, 4.9, nickel);
 }
 
 // This low fascia is in front of passing cargo. The open cut in its centre
@@ -90,7 +98,7 @@ function bed({ box, post, shaft, bar }, color) {
 function cheek({ box, shaft }, color, phase) {
 	box(0, 16, 16.1, 50, 7, 4.5, iron);
 	box(0, 13.5, 20.6, 54, 2.8, 1.5, nickel);
-	box(0, 22, 16.1, 37, 7, 2, slate);
+	box(0, 22, 16.1, 37, 7, 2, color);
 	box(0, 32.8, 11.5, 34, 2.7, 5.5, color);
 	box(0, 34.4, 11, 11, 0.6, 4.2, ink);
 	box(0, 35, 11.7, 8, 0.6, 2.6, phase ? signal : nickel);

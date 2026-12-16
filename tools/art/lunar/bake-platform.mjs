@@ -75,7 +75,8 @@ try {
 	for (let i = 0; i < 7; ++i)
 		await bake('return', i - 1, 256 + (i % 4) * 48, Math.floor(i / 4) * 48, 48, 48, 24, 32);
 	for (const [i, row] of ['filter', 'assemble', 'store', 'clone', 'echo'].entries()) {
-		await bake(row, 0, i * 40, 0, 40, 44, 20, 34, stock, 0.5);
+		// Only Echo still has a closed housing on the fixed platform.
+		if (row === 'echo') await bake(row, 0, i * 40, 0, 40, 44, 20, 34, stock, 0.5);
 		const frames = [];
 		for (let phase = 0; phase <= 5; ++phase) {
 			const pixels = await bake(row, phase, 80 * phase, 160 + 96 * i, 80, 96, 40, 72);
@@ -93,7 +94,6 @@ try {
 	}
 	// Keep the old mount registration and atlas offsets. Only the six
 	// router frames vary with the actual A, B or simultaneous A+B dispatch.
-	await bake('router', 0, 200, 0, 40, 44, 20, 34, stock, 0.5);
 	// This spare cell next to the printer holds the two folded contacts.
 	const parked = await bake('router', 0, 400, 48, 80, 96, 40, 72, atlas, 1, 'unwired');
 	maintenance('router', 5, parked, 400, 48);
@@ -119,7 +119,7 @@ try {
 	}
 	// Protect the face of the moving indicator on every tier, including
 	// the full scanner sweep before cropping out the stationary bed.
-	cutaways = await cutawaySheets(page, dim, (tool, label) => {
+	cutaways = await cutawaySheets(page, dim, stock, (tool, label) => {
 		for (const [column, row] of [[-48, 0], [48, 0], [0, 28]]) {
 			for (let y = 10; y < 41; y++) {
 				for (let x = 19; x < 46; x++) {

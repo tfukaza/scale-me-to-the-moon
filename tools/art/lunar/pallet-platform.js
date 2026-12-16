@@ -4,6 +4,7 @@ import { Shape } from 'three';
 import { releaseFrame } from './models.js';
 import { finish } from './clockwork.js';
 import { lamp, panel, tau } from './mechanics.js';
+import { rollerSteel } from './pallet-cutaway.js';
 
 const ink = 0x141c24,
 	iron = 0x313a40,
@@ -49,7 +50,7 @@ function foundation(m, frontWell) {
 				33 - 2 * u,
 				33 - 2 * v,
 				0.45,
-				(i + j) % 2 ? slate : 0x465052,
+				(i + j) % 2 ? 0x354742 : 0x33413e,
 			);
 		}
 	}
@@ -67,7 +68,7 @@ function foundation(m, frontWell) {
 			for (const sign of [-1, 1]) {
 				const v = sign * 72.5;
 				wall(u, v, 0.38, 28, 9, 1.1, slate);
-				wall(u, v, 1.48, 27.5, 7, 0.8, k === 0 ? sage : steel);
+				wall(u, v, 1.48, 27.5, 7, 0.8, k === 0 ? sage : 0x627570);
 				for (const du of [-10, 10]) {
 					const x = side ? v : u + du,
 						z = side ? u + du : v;
@@ -133,9 +134,9 @@ function returnBed(m) {
 		rail(0, 7.3, 29, 1.2, steel);
 		rail(0, 8.5, 25, 0.5, ink);
 		for (let i = -2; i <= 2; i++)
-			m.shaft(...point(5 + i * 4.7, pitch, 9), 1.55, 21.5, i % 2 ? steel : slate, swap);
+			m.shaft(...point(5 + i * 4.7, pitch, 9), 1.55, 21.5, rollerSteel(i), swap);
 		for (const side of [-1, 1]) {
-			rail(11.4 * side, 9, 1.7, 1.55, nickel);
+			rail(11.4 * side, 9, 1.7, 1.55, chalk);
 			rail(14 * side, 8.5, 3, 3.5, iron);
 			rail(14 * side, 12, 3, 1, steel);
 		}
@@ -289,7 +290,7 @@ function well(m, x, z, fixed = false) {
 	plate(0.85, fixed ? span + 1.5 : 56, 1.5, ink);
 	plate(2.35, fixed ? span + 0.5 : 52, 0.7, steel);
 	plate(3.05, fixed ? span : 49, 0.6, ink);
-	plate(3.65, fixed ? span - 2 : 45, 0.55, iron);
+	plate(3.65, fixed ? span - 2 : 45, 0.55, fixed ? iron : 0x263737);
 	if (fixed) {
 		for (const s of [-1, 1]) {
 			// The shell rests on this thicker skirt. Cast bearing blocks

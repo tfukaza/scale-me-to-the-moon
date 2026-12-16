@@ -66,7 +66,7 @@ function packSweep(pack, frames) {
 	});
 }
 
-export async function cutawaySheets(page, dim, checkHead) {
+export async function cutawaySheets(page, dim, fixedStock, checkHead) {
 	const loads = silhouettes();
 	const variants = ['filter', 'assemble', 'clone', 'a', 'b', 'both', 'unwired', 'store'];
 	const baseHeight = height * variants.length * 2;
@@ -127,9 +127,13 @@ export async function cutawaySheets(page, dim, checkHead) {
 	for (const { rect } of pack.cells) rect[1] += baseHeight;
 	const atlas = new PNG({ width: appendix.width, height: baseHeight + appendix.height });
 	PNG.bitblt(appendix, atlas, 0, 0, appendix.width, appendix.height, 0, baseHeight);
-	for (const [cell, index] of [0, 1, 2, 5].entries()) {
+	// The fixed platform has a separate palette order, including
+	// Store and Echo. Use the installed machines for both palettes.
+	for (const [cell, index] of [0, 1, 2, 5, 7].entries()) {
 		const icon = await bake(index, 0, false, 'stock');
-		PNG.bitblt(icon, stock, 0, 0, 40, 44, 40 * cell, 0);
+		if (index !== 7) PNG.bitblt(icon, stock, 0, 0, 40, 44, 40 * cell, 0);
+		const fixed = ['filter', 'assemble', 'store', 'clone', 'echo', 'both'].indexOf(variants[index]);
+		PNG.bitblt(icon, fixedStock, 0, 0, 40, 44, 40 * fixed, 0);
 	}
 	for (const axisZ of [false, true]) {
 		for (let i = 0; i < variants.length; i++) {

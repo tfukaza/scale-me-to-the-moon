@@ -305,7 +305,9 @@ export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, bypas
 			const at = screen(handoff.at);
 			// A full tray takes the first reader's own return lift. It has
 			// already left the platform when its reply enters the fiber.
-			work(first, screen(head?.at ?? departure(handoff)), at, input, item, { handoff: !full });
+			// A skipped first reader passes the request straight through at
+			// arrival. The inbound fiber still owns it up to that instant.
+			if (head) work(first, screen(head.at), at, input, item, { handoff: !full });
 			if (full) continue;
 			const end = screen(reply ? departure(reply) : by);
 			const begin = tail ? screen(tail.at) : reply ? at : end;

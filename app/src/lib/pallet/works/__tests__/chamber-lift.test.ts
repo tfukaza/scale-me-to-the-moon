@@ -201,6 +201,18 @@ it('lifts direct reader slips behind the cheeks and keeps them legible with moti
 	expect(at(804.45, true)).toEqual(at(804, true));
 });
 
+it('leaves a skipped reader empty until its first incoming tray reaches the joint', () => {
+	const launch = kitShifts.find((s) => s.key === 'kits/celebrity/2')!;
+	const at = view(launch, 1, [2, 1, 4, 2, 1, 1, 0, 0, 2]);
+	expect(at(802)).toEqual([]);
+	expect(at(803.99)).toEqual([]);
+	const joined = at(804);
+	expect(joined).toHaveLength(1);
+	expect(joined[0][1]).toBe(296);
+	expect(at(802)).toEqual([]);
+	expect(at(804)).toEqual(joined);
+});
+
 it('packs a saved result under Clone before moving it onto the joint, once', () => {
 	const launch = kitShifts.find((s) => s.key === 'kits/celebrity/2')!;
 	const pins = [2, 1, 2, 0, 1, 1, 0, 2, 0];
