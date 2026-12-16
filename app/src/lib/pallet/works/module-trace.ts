@@ -53,11 +53,13 @@ export class ModuleTrace {
 	constructor(card: OrderCard, receipt: Receipt, pins: readonly number[], pace: ReplayPace) {
 		const stride = (this.stride = card.sockets.length);
 		const automatic = new Set<number>();
+		const access = new Set<number>();
 		const mounts = card.pads.map(() => new Map<Input, number[]>());
 		const lower = new Set<number>();
 		for (const [i, { pad, module, legacyPin }] of card.sockets.entries()) {
 			if (!module) continue;
 			if (module.input === 'stamp-cpu') automatic.add(pad);
+			if (module.input === 'access-cpu') access.add(pad);
 			// The installed tool, not its side, determines where to light a
 			// stamp or show a dispatch. A vacant bay is never an empty-tray lane.
 			const tool = module.tools?.[pins[i] ?? legacyPin ?? 0];
@@ -88,11 +90,12 @@ export class ModuleTrace {
 			if (end <= start) return;
 			edges.push({ at: start, draw, on: true }, { at: end, draw, on: false });
 		}
-		function stroke(i: number, start: number, end: number) {
+		function stroke(i: number, start: number, end: number, screen = false) {
 			if (i < 0) return;
 			const step = (end - start) / 5;
+			const time = (t: number) => (screen ? pace.simulatedAt(t) : t);
 			for (let phase = 1; phase <= 5; phase++) {
-				hold(start + (phase - 1) * step, phase === 5 ? end : start + phase * step, (f) => {
+				hold(time(start + (phase - 1) * step), time(phase === 5 ? end : start + phase * step), (f) => {
 					f.hosts[card.sockets[i % stride].pad].working = true;
 					lane(f, i).phase = phase;
 				});
@@ -127,8 +130,22 @@ export class ModuleTrace {
 				});
 			}
 		}
-		traceCargo(receipt, pace, slot, (i, start, end, paint) =>
-			hold(pace.simulatedAt(start), pace.simulatedAt(end), (f) => paint(lane(f, i))),
+		traceCargo(
+			receipt,
+			pace,
+			slot,
+			(i, start, end, paint) => hold(pace.simulatedAt(start), pace.simulatedAt(end), (f) => paint(lane(f, i))),
+			(i, start, end, action) => {
+				if (action === 'stroke') return stroke(i, start, end, true);
+				const at = pace.simulatedAt(start);
+				const until = pace.simulatedAt(end);
+				if (action === 'pass') return signal(i, at, until);
+				// Blocking a request is a valid Filter decision. Only this
+				// chamber lights up, and only while it holds the refusal.
+				hold(at, until, (f) => {
+					lane(f, i).blocked = true;
+				});
+			},
 		);
 		for (const m of receipt.marks) {
 			const { pad, at, until, request, routeTo } = m;
@@ -213,6 +230,13 @@ export class ModuleTrace {
 						f.sockets[i].destinations.push(routeTo);
 					});
 				}
+			} else if (
+				m.from !== undefined &&
+				access.has(m.from) &&
+				(m.op === 'reply' || m.op === 'drop') &&
+				(m.stage === 'Result' || m.stage === 'Refused')
+			) {
+				print(m.from, m);
 			} else if (m.op === 'reply' && m.from !== undefined && m.stage === 'Result') {
 				const source = m.from;
 				const worker = request && this.workers.get(request);

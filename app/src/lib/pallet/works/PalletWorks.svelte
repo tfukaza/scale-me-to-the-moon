@@ -1486,7 +1486,7 @@
 										: '+ '}{pad.name}</span
 						>
 						{#if fixed && receipt.fitted?.[i]?.offline}<small>Offline</small>{/if}
-						{#if !fixed && (!campaign || details)}<small>{pins.map(mounted).join(' · ')}</small>{/if}
+						{#if !fixed && (!campaign || details) && !pins.some((j) => card.sockets[j].accessPolicy)}<small>{pins.map(mounted).join(' · ')}</small>{/if}
 					</button>
 					{#if direct && pins.length}
 						<div

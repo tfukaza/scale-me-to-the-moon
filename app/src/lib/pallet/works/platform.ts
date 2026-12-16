@@ -82,6 +82,7 @@ export function toolAt(bay: Bay, value: number): PlatformModule {
 		case 'package':
 			return value === 3 ? 'empty' : 'router';
 		case 'read-cpu':
+		case 'access-cpu':
 		case 'stamp-cpu':
 			return bay.module.tools?.[value] ?? 'empty';
 		case 'loaded':

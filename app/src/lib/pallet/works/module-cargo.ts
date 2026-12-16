@@ -38,10 +38,11 @@ interface Trip {
 type Reader = 'filter' | 'clone';
 type Slot = (pad: number, type: Reader | 'router' | 'cpu', cpu?: number) => number;
 type Hold = (i: number, start: number, end: number, paint: (bay: MachineCargo) => void) => void;
+type AccessMotion = (i: number, start: number, end: number, action: 'stroke' | 'pass' | 'blocked') => void;
 
 /** Project observed parcels into the same intervals as the motor strokes.
  * All timings below are positions on ReplayPace, never new reservations. */
-export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, hold: Hold) {
+export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, hold: Hold, access: AccessMotion) {
 	const screen = (at: number) => pace.screenAt(at);
 	const crossing = new Map<number, number>();
 	const busy = new Map<number, number>();
@@ -55,11 +56,19 @@ export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, hold:
 	// Keep a single visible item in each well. A reader can be wrapping the
 	// previous response as the next DB reservation begins. Its motor still
 	// follows the exact reservation, while the next tray enters when clear.
-	function work(i: number, at: number, end: number, input: number, output?: number, centered = false) {
+	function work(
+		i: number,
+		at: number,
+		end: number,
+		input: number,
+		output?: number,
+		centered = false,
+		maxTravel = 400,
+	) {
 		const start = Math.max(at, busy.get(i) ?? 0);
 		if (start >= end || i < 0) return;
 		busy.set(i, end);
-		const travel = Math.min(400, (end - start) * (centered || output === undefined ? 0.62 : 0.36));
+		const travel = Math.min(maxTravel, (end - start) * (centered || output === undefined ? 0.62 : 0.36));
 		const mid = centered ? start : start + travel;
 		const done = output === undefined ? end : end - travel;
 		slide(i, start, mid, input, -0.5, 0);
@@ -69,6 +78,7 @@ export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, hold:
 			slide(i, packed, done, output, 0, 0);
 			slide(i, done, end, output, 0, 0.5);
 		}
+		return mid;
 	}
 	function stack(i: number, start: number, end: number, column: number) {
 		if (start >= end) return;
@@ -106,7 +116,43 @@ export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, hold:
 
 	for (const m of receipt.marks) {
 		const { pad, at, until, request } = m;
-		if (m.routeVia && until !== undefined) {
+		if (m.accessPath && until !== undefined) {
+			// One measured CPU reservation, even when the playhead changes
+			// speed halfway through it. A lookup carries the request only:
+			// the answer is still at the cache or has yet to be generated.
+			const { first, next, refused, probe } = m.accessPath;
+			const input = slot(pad, first);
+			if (input < 0) continue;
+			const output = next ? slot(pad, next) : -1;
+			const column = (m.stockKey ?? m.key) % 3;
+			const start = screen(at);
+			const end = screen(until);
+			const chained = output >= 0 && output !== input;
+			const target = chained ? output : input;
+			let enter = start;
+			if (chained) {
+				// A Clone-first decision has to wait for the actual miss.
+				// Keep the packet under the idle head until the probe returns.
+				const seam = probe ? screen(probe.returned) : start + (end - start) * 0.4;
+				const stop = probe ? screen(probe.depart) : seam;
+				work(input, start, stop, column);
+				access(input, start, stop, 'stroke');
+				slide(input, stop, seam, column, 0, 0);
+				enter = pass(input, seam, end, column);
+				access(input, seam, enter, 'pass');
+				access(output, seam, end, 'stroke');
+			} else access(input, start, end, 'stroke');
+			// A direct hit bypasses the next tool. The packet stays inside
+			// its own chamber instead of sliding into a skipped Filter.
+			// Follow the scanner for the whole solo stroke. Unlike a worker
+			// waiting on storage, it has no off-platform wait in this visit.
+			const center = chained
+				? work(target, enter, end, column, refused ? undefined : column, true)
+				: work(target, enter, end, column, undefined, false, end - enter);
+			// Let the scanner reach the stopped packet before the lamp trips.
+			if (refused && center !== undefined)
+				access(target, Math.max(center, start + (end - start) * 0.6), end, 'blocked');
+		} else if (m.routeVia && until !== undefined) {
 			const filter = slot(pad, 'filter');
 			const router = slot(pad, 'router');
 			const column = ((m.routeStamp ?? m.key) % 3) + (m.op === 'write' ? 3 : 0);

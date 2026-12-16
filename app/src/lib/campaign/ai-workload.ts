@@ -1,6 +1,7 @@
 import { Engine } from '../game/engine/engine';
 import { Reservations } from '../game/resources/reservations';
 import { fill, lookup } from '../game/resources/cache';
+import { messageHopMs as hop } from '../game/traffic';
 import { defaultCachePolicy } from '../factory/cache-policy';
 import type { FloorState } from '../factory/floor-state';
 
@@ -10,13 +11,73 @@ interface Source {
 	lane: string;
 	workers: string[];
 }
+export interface StoredAnswer {
+	readonly key: number;
+	readonly version: number;
+	readonly expires: number;
+}
+export interface SearchVisit {
+	readonly depart: number;
+	readonly start: number;
+	readonly finish: number;
+	readonly returned: number;
+}
+export interface SearchTiming {
+	readonly appEnd: number;
+	readonly cache?: SearchVisit;
+	readonly source?: SearchVisit;
+	readonly reply: number;
+	readonly end: number;
+}
+
+/** The quoted lookup costs include both fiber legs. Cache admission is
+ * decided from the request snapshot. Its result returns before a miss
+ * goes to storage, and the final fill travels alongside the client reply. */
+export function searchTiming(
+	at: number,
+	plan: { cache: boolean; index: boolean; checkHits: boolean; probeFirst?: boolean },
+	cached: boolean,
+	denied: boolean,
+): SearchTiming {
+	const visit = (depart: number, span: number): SearchVisit => ({
+		depart,
+		start: depart + hop,
+		finish: depart + span - hop,
+		returned: depart + span,
+	});
+	const ready = at + hop + 40;
+	// A Clone in the lead bay probes Redis between the two halves of
+	// the same 40 ms of local work. A miss can only advance after it returns.
+	const cache = plan.cache && !(denied && plan.checkHits)
+		? visit(ready - (plan.probeFirst ? 20 : 0), 12)
+		: undefined;
+	// A refusal before lookup keeps the API's response deadline. It
+	// occupies the API alone and neither reads nor refreshes Redis.
+	const afterCheck = ready + (plan.cache ? 12 : 0);
+	const source = denied || cached ? undefined : visit(afterCheck, plan.index ? 320 : 900);
+	const reply = source?.returned ?? afterCheck;
+	const appEnd = plan.probeFirst && cache ? afterCheck : (cache?.depart ?? source?.depart ?? reply);
+	return { appEnd, cache, source, reply, end: reply + hop };
+}
+
 // Optional observations carry the actual reservation and lookup result to replay.
 // A reservation may extend past close. Only the finish callback confirms delivery.
 export interface WorkObserver {
 	arrive(id: number, at: number): void;
-	lookup(id: number, revoked: boolean, denied: boolean, cached: boolean, revision: number, current: number, end: number): void;
+	lookup(
+		id: number,
+		revoked: boolean,
+		denied: boolean,
+		cached: boolean,
+		revision: number,
+		current: number,
+		end: number,
+		hit: StoredAnswer | undefined,
+		timing: SearchTiming,
+	): void;
 	reserved(id: number, queue: string, worker: string, start: number, first: number, end: number): void;
-	finish(id: number, end: number): void;
+	finish(id: number, end: number, stored?: StoredAnswer): void;
+	purge?(key: number, at: number, removed?: StoredAnswer): void;
 	lost(worker: string): void;
 }
 export interface Workload {
@@ -36,6 +97,7 @@ export interface Workload {
 	change?: { at: number; revoked: number; edited: number; lag: number };
 	route: readonly string[];
 	checkHits: boolean;
+	probeFirst?: boolean;
 	read: 'deny' | 'member' | 'open';
 	slots: readonly string[];
 	lease: number;
@@ -48,6 +110,7 @@ interface Result {
 	end: number;
 	correct: boolean;
 	detail: string;
+	generated?: { key: number; version: number; current: number };
 }
 type Event = { resume: () => void } | { request: number } | { result: Result } | { token: number };
 const round = (n: number) => Math.round(n * 100) / 100;
@@ -77,7 +140,7 @@ export class AIWorkload {
 	private outputTokens = 0;
 	private decodeMs = 0;
 	private hits = 0;
-	private readonly answers = new Map<number, { expires: number; version: number }>();
+	private readonly answers = new Map<number, StoredAnswer>();
 	private version = 1;
 	private indexed = 1;
 	private readonly counts = new Map<string, number>();
@@ -113,7 +176,11 @@ export class AIWorkload {
 			this.engine.schedule(change.at, {
 				resume: () => {
 					this.version++;
-					if (plan.invalidate) this.answers.delete(change.edited);
+					if (plan.invalidate && plan.cache) {
+						const removed = lookup(this.answers, change.edited, change.at, true);
+						this.answers.delete(change.edited);
+						plan.observe?.purge?.(change.edited, change.at, removed);
+					}
 					if (plan.log && plan.index && plan.route[1]) {
 						const packet = { id: 99, kind: 'edit' as const };
 						this.traffic.leg(packet, plan.route[1], plan.log, change.at, change.at + 4);
@@ -127,8 +194,14 @@ export class AIWorkload {
 			});
 
 		this.readings['Lease ($/hr)'] = plan.lease;
+		// A search samples the source and cache at admission. At equal
+		// times apply the scheduled edit and completed fills before reads.
 		for (let i = 0; i < plan.requests.length; i++)
-			this.engine.schedule(plan.requests[i].at + Math.floor(this.engine.random() * plan.jitter), { request: i });
+			this.engine.schedule(
+				plan.requests[i].at + Math.floor(this.engine.random() * plan.jitter),
+				{ request: i },
+				plan.kind === 'search' ? 'sample' : 'delivery',
+			);
 	}
 	get traffic() {
 		return this.engine.traffic;
@@ -141,8 +214,19 @@ export class AIWorkload {
 		list.sort((a, b) => a - b);
 		this.readings[key] = list[Math.ceil(list.length * 0.95) - 1];
 	}
+	private sourceRevision(key: number) {
+		return key === this.plan.change?.edited ? this.version : 1;
+	}
 	private finish(r: Result) {
-		this.plan.observe?.finish(r.id, r.end);
+		const answer = r.generated;
+		let stored: StoredAnswer | undefined;
+		// A purge fences generations already in flight for this key. Compare
+		// the source at admission, not the revision a lagging index returned.
+		if (answer && (!this.plan.invalidate || answer.current === this.sourceRevision(answer.key))) {
+			stored = { key: answer.key, version: answer.version, expires: r.end + this.plan.ttl };
+			fill(this.answers, answer.key, stored, r.end, defaultCachePolicy.entries);
+		}
+		this.plan.observe?.finish(r.id, r.end, stored);
 		const m = this.readings;
 		if (r.correct) m['Correct outcomes']++;
 		if (r.label === 'Chat') m.Chats++;
@@ -167,30 +251,39 @@ export class AIWorkload {
 		t.leg(packet, app, input, at + 44, at + 48);
 		const r: Result = { id: i, start: at, end: at + 48, first: 0, label: '', detail: '', correct: true };
 		if (kind === 'search') {
-			const revoked = !!change && key === change.revoked && at > change.at;
-			const { cache, index, ttl } = this.plan;
-			const copy = cache ? lookup(this.answers, key, at) : undefined;
+			const revoked = !!change && key === change.revoked && at >= change.at;
+			const { cache, index } = this.plan;
+			const blocked = this.plan.read === 'deny' || (revoked && this.plan.read === 'member');
+			const copy = cache && !(blocked && this.plan.checkHits) ? lookup(this.answers, key, at) : undefined;
 			const cached = !!copy;
-			const check = !cached || this.plan.checkHits;
-			const deny = check && (this.plan.read === 'deny' || (revoked && this.plan.read === 'member'));
+			const deny = blocked && (this.plan.checkHits || !cached);
+			const timing = searchTiming(
+				at,
+				{ cache: !!cache, index: !!index, checkHits: this.plan.checkHits, probeFirst: this.plan.probeFirst },
+				cached,
+				deny,
+			);
 			r.label = label;
+			// The installed workshop records coarse, one-way service budgets.
+			// Keep its original intervals while the pallet observer receives
+			// the individual request, service and return legs within each one.
+			const sourceAt = timing.source ? timing.source.depart + hop : timing.end;
 			if (cache) {
 				t.leg(packet, app, cache, r.end, r.end + 4);
-				t.stay(packet, cache, r.end + 4, r.end + 4, r.end + 12);
-				r.end += 12;
+				t.stay(packet, cache, r.end + 4, r.end + 4, sourceAt);
 			}
-			const current = key === change?.edited ? this.version : 1;
+			r.end = timing.end;
+			const current = this.sourceRevision(key);
 			const version = cached ? copy.version : key === change?.edited && index ? this.indexed : current;
-			if (!deny && !cached) {
+			if (timing.source) {
 				if (index) {
-					t.leg(packet, app, index, r.end, r.end + 4);
-					t.stay(packet, index, r.end + 4, r.end + 4, r.end + 320);
+					t.leg(packet, app, index, sourceAt, sourceAt + 4);
+					t.stay(packet, index, sourceAt + 4, sourceAt + 4, r.end);
 				}
-				r.end += index ? 320 : 900;
 				m.Tokens += 400;
-				if (cache) fill(this.answers, key, { expires: r.end + ttl, version }, at, defaultCachePolicy.entries);
+				if (cache) r.generated = { key, version, current };
 			}
-			this.plan.observe?.lookup(i, revoked, deny, cached, version, current, r.end);
+			this.plan.observe?.lookup(i, revoked, deny, cached, version, current, r.end, copy, timing);
 			if (revoked && !deny) m['Private passages']++;
 			if (!deny && version !== current) m['Stale citations']++;
 			r.correct = revoked ? deny : !deny && version === current;

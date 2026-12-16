@@ -5,6 +5,9 @@ import { piece } from '../../game/resources/order';
 import { deck, fit, socket, wired, type Port } from './fitting';
 import { runChecks } from './staff-ai-agents';
 import { runOrders } from './staff-ai-requests';
+import { accessLayout } from './access-layout';
+import { modulePins } from './modules';
+import { platformsFor } from './platform';
 import type { Line, OrderCard } from './types';
 
 export interface StationSettings {
@@ -21,7 +24,6 @@ export interface StationSettings {
 	durable: boolean;
 	context: boolean;
 	access: 'open' | 'member' | 'deny';
-	checkHits: boolean;
 	ttl: number;
 	invalidate: boolean;
 	index: boolean;
@@ -45,7 +47,6 @@ const defaults: StationSettings = {
 	durable: false,
 	context: false,
 	access: 'open',
-	checkHits: false,
 	ttl: 2000,
 	invalidate: false,
 	index: false,
@@ -193,24 +194,34 @@ const retrieval = deck(
 	['queue', 'Kafka'],
 	['store', 'Elasticsearch'],
 );
-const search = [
-	pin(
-		1,
-		'access',
-		'Draft access',
-		'Policy for a private draft. Deny all also blocks requests for public blueprints.',
-		['Open', 'open'],
-		['Members', 'member'],
-		['Deny all', 'deny'],
-	),
-	pin(
-		1,
-		'checkHits',
-		'Check access',
-		'Redis keys answers by blueprint. A crew holding a prior answer can lose membership.',
-		['Miss only', false],
-		['Every read', true],
-	),
+function accessBay(left: boolean): Port<StationSettings> {
+	const tools = left ? (['clone', 'filter', 'empty'] as const) : (['empty', 'clone', 'filter'] as const);
+	const names = { clone: 'Clone', filter: 'Filter', empty: 'Empty' };
+	const sprites = { clone: 2, filter: 1, empty: 0 };
+	const parts = tools.map((tool) => names[tool]);
+	return {
+		pad: 1,
+		title: left ? 'CPU 1' : 'CPU 2',
+		help: 'Clone looks for a saved answer. Filter checks membership where the request reaches it.',
+		parts: tools.map(() => ({})),
+		options: parts,
+		module: { input: 'access-cpu', tools, parts, sprites: tools.map((tool) => sprites[tool]) },
+	};
+}
+const search: Port<StationSettings>[] = [
+	{
+		accessPolicy: true,
+		...pin(
+			1,
+			'access',
+			'Draft access',
+			'Policy for a private draft. Deny all also blocks requests for public blueprints.',
+			['Open', 'open'],
+			['Members', 'member'],
+			['Deny all', 'deny'],
+		),
+	},
+	accessBay(true),
 	pin(
 		3,
 		'ttl',
@@ -258,6 +269,15 @@ const search = [
 		['End', false],
 		['Bookmark', true],
 	),
+	accessBay(false),
+	{
+		pad: 1,
+		title: 'Application path',
+		help: 'Touching mounts pass the request on. A saved answer can return immediately at Clone.',
+		options: ['Independent', 'Left to front', 'Right to front'],
+		parts: [{}, {}, {}],
+		patch: { from: 1, to: 7, reversible: true },
+	},
 ];
 const gpu = deck(
 	['client', 'Crews'],
@@ -356,8 +376,8 @@ const starts = [
 	[0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0, 1],
 	[1, 0, 1, 2, 1, 0, 0, 0, 1, 0, 0, 1],
 	[1, 1, 1, 2, 1, 1, 0, 0, 1, 1, 0, 1],
-	[0, 0, 0, 0, 0, 0, 0],
-	[0, 0, 2, 0, 1, 0, 0],
+	[1, 0, 0, 0, 0, 0, 0, 0, 0],
+	[1, 0, 2, 0, 1, 0, 0, 0, 0],
 	[0, 0, 0, 0, 0],
 	[0, 0, 1, 0, 0],
 ];
@@ -423,9 +443,11 @@ const cards: Card[] = aiGoals.map((g, i) => {
 export const staffAI: Line<Card> = {
 	cards,
 	run(card, pins, seed) {
-		const settings = fit(defaults, card.sockets, pins);
+		const mounted = modulePins(card.sockets, pins);
+		const settings = fit(defaults, card.sockets, mounted);
+		const access = card.load.kind === 'search' ? accessLayout(platformsFor(card)[0], mounted) : undefined;
 		return card.load.kind === 'platform'
 			? runChecks(card.load, settings, card.goals, seed)
-			: runOrders(card.load, settings, card.goals, seed);
+			: runOrders(card.load, settings, card.goals, seed, access);
 	},
 };

@@ -135,7 +135,7 @@ function disks(m, q, paint, layers = 2, r = 28) {
 }
 
 function redis(m, q) {
-	const { block, post, ring, profile } = m;
+	const { block, post, profile } = m;
 	const draw = 14 * q.stroke + q.shake;
 	const lift = 7 * q.stroke + 2.5 * q.idle + 2 * q.gap;
 	m.skid(rust);
@@ -163,6 +163,11 @@ function redis(m, q) {
 		}
 	}
 	const cover = y + 30.45 + lift;
+	return redisKeys(m, cover, q.stroke);
+}
+
+// The live cache uses these same three casting dies above its open rack.
+export function redisKeys({ post, profile, ring, block }, cover, stroke) {
 	// Shaped plungers double as the marks on the top Redis plate.
 	const star = Array.from({ length: 10 }, (_, i) => {
 		const a = (i * tau) / 10,
@@ -183,8 +188,8 @@ function redis(m, q) {
 		],
 	]) {
 		post(x, z, cover, 7.8, 0.5, rust);
-		post(x, z, cover + 0.5, 4, 2.8 - 2.2 * q.stroke, nickel);
-		profile(key, x, z, cover + 3.3 - 2.2 * q.stroke, 1.4, ivory).rotation.x = -Math.PI / 2;
+		post(x, z, cover + 0.5, 4, 2.8 - 2.2 * stroke, nickel);
+		profile(key, x, z, cover + 3.3 - 2.2 * stroke, 1.4, ivory).rotation.x = -Math.PI / 2;
 	}
 	ring(12, -11, cover, 7.6, 0.7, rust);
 	post(12, -11, cover, 7.5, 1, dark);

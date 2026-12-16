@@ -36,7 +36,11 @@ export class ReplayPace implements ReplayScale {
 	readonly length: number;
 
 	constructor({ duration, marks }: Pick<Receipt, 'duration' | 'marks'>) {
-		const base = Math.min(128, normalRun / duration);
+		// Long, quiet gaps between permission changes can yield part of
+		// their screen time to the first affected request on either route.
+		const restricted = marks.find((m) => m.accessPath?.restricted);
+		const background = normalRun - (restricted ? 4000 : 0);
+		const base = Math.min(128, background / duration);
 		const short = duration * detail <= maxRun;
 		const firstDispatch =
 			duration >= day
@@ -57,6 +61,7 @@ export class ReplayPace implements ReplayScale {
 		const seen = new Set<string>();
 		let firstReply = true;
 		let firstTransfer = true;
+		let firstAccess = true;
 		let firstReuse = true;
 		let edit: number | undefined;
 		let afterEdit = true;
@@ -99,6 +104,18 @@ export class ReplayPace implements ReplayScale {
 			if (probe && refill && refill.at - probe.at <= 100) cover(departure(probe), refill.at + settle, 2);
 		}
 		for (const m of marks) {
+			// A blocked lookup may have no downstream hop. Spend the same
+			// window on the restricted read when it bypasses the Filter.
+			if (m.accessPath && m.until !== undefined) {
+				if (firstAccess) {
+					cover(m.at, m.until, 2);
+					firstAccess = false;
+				}
+				if (m === restricted) {
+					const response = marks.find((r) => r.request === m.request && r.slip);
+					cover(departure(m), Math.min(m.at + 100, response?.at ?? m.until), 2);
+				}
+			}
 			if (m.from !== undefined && m.from !== m.pad) {
 				const route = m.from + '/' + m.pad + '/' + m.op;
 				const start = departure(m);
@@ -162,7 +179,7 @@ export class ReplayPace implements ReplayScale {
 			active[b.priority] += b.change;
 		}
 		interval(duration);
-		let budget = maxRun - normalRun - stretch * (finish - begin);
+		let budget = maxRun - background - stretch * (finish - begin);
 		const rates = [base, base, base, base];
 		for (const priority of [3, 2, 1]) {
 			if (!lengths[priority]) continue;

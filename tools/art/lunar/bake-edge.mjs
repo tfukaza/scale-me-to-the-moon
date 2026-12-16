@@ -14,7 +14,7 @@ const atlas = new YardSheet();
 try {
 	const page = await artStudio(browser);
 	for (const [part, count] of Object.entries({
-		case: 1,
+		case: 2,
 		rail: 26,
 		claw: 26,
 		gate: 6,

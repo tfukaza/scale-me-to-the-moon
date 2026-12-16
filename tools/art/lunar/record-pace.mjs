@@ -29,6 +29,7 @@ const modes = [
 	'queues',
 	'printer',
 	'cache',
+	'access',
 ];
 if (!modes.includes(name)) throw Error('Choose ' + modes.join(', '));
 mkdirSync(output, { recursive: true });
@@ -91,6 +92,14 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 			width: 400,
 			height: floors ? 320 : 225,
 		};
+		if (name === 'access') {
+			crop = {
+				x: Math.round(plate.x + plate.width / 2) - 185,
+				y: Math.max(0, Math.round(plate.y) - 209),
+				width: 370,
+				height: 288,
+			};
+		}
 		if (followPlate) {
 			crop = {
 				x: Math.round(plate.x + plate.width / 2) - 154,
@@ -461,7 +470,15 @@ async function compare() {
 	console.log(path);
 }
 try {
-	if (name === 'cache') {
+	if (name === 'access') {
+		// First a miss behind Filter, then the same restricted hit in each orientation.
+		await film('knowledge-assistant', 2, 5, { clip: 'check', pad: 1 });
+		await film('knowledge-assistant', 2, 6, {
+			clip: 'leak', pad: 1, skip: 14, pins: [1, 0, 2, 1, 1, 1, 1, 2, 1],
+		});
+		await film('knowledge-assistant', 2, 6, { clip: 'stopped', pad: 1, skip: 14 });
+		await stitch(['check', 'leak', 'stopped'], 'access-check');
+	} else if (name === 'cache') {
 		// Follow the same shelf through both bursts. Only the quiet gap
 		// between the first burst and the edit is cut.
 		await film('viral-link', 2, 6, { clip: 'original', pad: 3, skip: 9 });

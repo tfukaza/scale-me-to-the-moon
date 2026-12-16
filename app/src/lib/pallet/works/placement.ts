@@ -7,7 +7,7 @@ type Move = { host: Platform; tile: Tile };
 
 function movable(host: Platform) {
 	const input = host.bays[0].module.input;
-	return input === 'cpu' || input === 'read-cpu' || input === 'stamp-cpu';
+	return input === 'cpu' || input === 'read-cpu' || input === 'stamp-cpu' || input === 'access-cpu';
 }
 
 /** A peer lead puts its receiving bay at the front. Old loops have no
@@ -59,6 +59,12 @@ function encode(pins: number[], host: Platform, tiles: PlatformModule[]) {
 	const inline = front !== 'empty';
 	if (inline && left !== 'empty' && right !== 'empty') return false;
 	if (inline && a.module.input === 'read-cpu' && (front === left || front === right)) return false;
+	// One access rule and one source of saved answers per platform.
+	if (
+		a.module.input === 'access-cpu' &&
+		((left !== 'empty' && (left === right || left === front)) || (right !== 'empty' && right === front))
+	)
+		return false;
 	const head = right === 'empty' ? a : b;
 	for (const bay of host.bays) {
 		const tool = inline && bay !== head ? front : bay === a ? left : right;

@@ -6,6 +6,7 @@ import { deck, fit, socket, type Port } from './fitting';
 import { Trial, type Goal } from './records-core';
 import type { Mark, OrderCard, Receipt, Socket } from './types';
 import { names } from './packages';
+import { restoreAccess } from './access-layout';
 
 type Host = 2 | 3;
 type Module = 'filter' | 'assemble' | 'empty';
@@ -118,6 +119,8 @@ export const sockets = [...inputs, ...workers, ...outputs, ...scales];
  * entire declared suffix. A partially missing wiring plan stays invalid. */
 export function modulePins(sockets: readonly Socket[], pins: readonly number[]): readonly number[] {
 	if (pins.length === sockets.length) return pins;
+	if (pins.length + 2 === sockets.length && sockets.some((s) => s.accessPolicy))
+		return restoreAccess(sockets, pins);
 	// A save must end at a release boundary, never midway through a
 	// wiring plan or between the two floor controls.
 	if (

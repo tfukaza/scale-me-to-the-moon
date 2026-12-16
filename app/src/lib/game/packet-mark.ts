@@ -86,6 +86,14 @@ export interface Mark {
 	routeStamp?: number;
 	/** Local work within one app reservation before dispatch to a key owner. */
 	routeVia?: 'filter' | 'filter-router';
+	/** Local access and lookup tools actually visited by this request, in order. */
+	accessPath?: {
+		readonly first: 'filter' | 'clone';
+		readonly next?: 'filter' | 'clone';
+		readonly refused: boolean;
+		readonly restricted?: boolean;
+		readonly probe?: { readonly depart: number; readonly returned: number };
+	};
 	/** Sources actually queried during a lookup or combined on its outgoing reply. */
 	readVia?: 'filter' | 'clone' | 'both';
 	/** Snapshot at the first reader's output, before the next lookup. */

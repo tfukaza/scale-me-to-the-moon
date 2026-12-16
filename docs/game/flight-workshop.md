@@ -54,7 +54,7 @@ The original replay fit most runs into 8.5 seconds. A 4 ms fiber crossing in a s
 
 Short runs play at a steady pace. Longer runs give the first complete trip on each route and the first short request more time. **»** beside the simulated time means the replay is moving faster between those detailed stretches. Compare latency using the printed milliseconds. A fading trace shows where a fast burst just went. Simultaneous requests stay simultaneous, so pause and use the arrows beside the ticket to step between deliveries. The tray selector inside the magnified view shows more items in the same delivery. Changing playback speed scales the same sequence. **Finish** still jumps straight to the outcome. Calendar boards retain 250 ms per simulated day.
 
-The [pacing test](../../app/src/lib/pallet/works/__tests__/replay-pace.test.ts) exercises a starter and a passing design for each of 116 goals. Of the 210 non-calendar runs, 198 have a full crossing. The shortest first crossing plays for 311 ms. Eleven runs have only instantaneous transfers and the opening starter has no cable. The average non-calendar replay lasts 20.8 seconds, with a ceiling of 24 seconds at 1×. A useful human playtest is whether a new player can point to the first write, the acknowledgement and a subsequent clone without pausing.
+The [pacing test](../../app/src/lib/pallet/works/__tests__/replay-pace.test.ts) exercises a starter and a passing design for each of 116 goals. Of the 210 non-calendar runs, 198 have a full crossing. The shortest first crossing plays for 290 ms. Eleven runs have only instantaneous transfers and the opening starter has no cable. The average non-calendar replay lasts 20.8 seconds, with a ceiling of 24 seconds at 1×. A useful human playtest is whether a new player can point to the first write, the acknowledgement and a subsequent clone without pausing.
 
 ## Which copy left the shelf?
 
@@ -70,7 +70,20 @@ The recording skips one quiet second between the first crowd and the edit. Watch
 
 Where signals cross, cream requests and cyan replies travel on separate strands in the same jacket. The four simulated milliseconds per hop stay fixed. The two exposed pockets show recently handled records. During a burst the claw demonstrates representative pickups while the journal retains the individual results. Expiry can clear a pocket without another visit. An explicit eviction moves a carton only if that copy was visible.
 
-Try the same distinction in [Knowledge assistant](http://localhost:5173/campaign?chapter=knowledge-assistant&goal=2). An old citation can come from Redis or the search index. A leaked draft points to the access check on Node.js. The Staff model reserves a generated answer at admission. The rack shows a completed generation, unless an intervening edit already invalidated it. The regular waves are three seconds apart, so they do not test simultaneous generation of the same answer.
+### Who checks a cached answer?
+
+[Play Access revoked](http://localhost:5173/campaign?chapter=knowledge-assistant&goal=2) or [watch the three moves at 1×](recordings/access-check.mp4). Connect Redis, Kafka and Elasticsearch, evict edited copies and resume the index reader from its bookmark. Keep the eight-second expiry. Change only the positions of the two tools on Node.js.
+
+| Placement | What happens to the private draft | Correct outcomes |
+| --- | --- | --- |
+| Clone ahead of Filter | A hit returns at the first tool. Only a miss reaches Filter. | 10/12 |
+| Side by side | The saved answer has its own path around Filter. | 10/12 |
+| Members Filter ahead of Clone | The contacts stop the request before it reaches Redis. Either rear bay works. | 12/12 |
+| Members Filter alone | Every allowed answer needs generation. The 4,000 tokens exceed the 2,800 budget. | 12/12 |
+
+At 0 seconds the clip follows an allowed lookup. At 5 seconds a private hit slips through Clone. At 11 seconds the reversed tools stop the same request. Reproduce it with `node tools/art/lunar/record-pace.mjs access`.
+
+Follow the three red plates to Redis and the moving lens to Elasticsearch. The cache claw still uses the same shelf anchors as the CDN. An old citation can come from either the saved answer or the index. A generated answer enters Redis only on completion. Two overlapping misses both cost tokens. Evicting an edited key also keeps an older, unfinished generation from putting it back.
 
 ## A copy, a save receipt and a job ID
 

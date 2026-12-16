@@ -16,6 +16,8 @@ export interface Socket {
 	floorScale?: boolean;
 	/** The mask mounted on the direct reader's selector. */
 	readSelection?: boolean;
+	/** Membership rule carried by the access Filter when it is installed. */
+	accessPolicy?: boolean;
 	/** Optional second endpoint. A cable fits position 1, position 0 unplugs. */
 	jack?: number;
 	/** A physical part or payload at each setting. Also mounts directly on the machine. */
@@ -25,7 +27,16 @@ export interface Socket {
 	/** A local lead, indexed by source and destination bay. The default path returns the result. */
 	patch?: { from: number; to: number; reversible?: boolean; peerPin?: 1 | 2 };
 	module?: {
-		input: 'loaded' | 'empty' | 'return' | 'cpu' | 'blueprint' | 'package' | 'stamp-cpu' | 'read-cpu';
+		input:
+			| 'loaded'
+			| 'empty'
+			| 'return'
+			| 'cpu'
+			| 'blueprint'
+			| 'package'
+			| 'stamp-cpu'
+			| 'read-cpu'
+			| 'access-cpu';
 		/** Saved pin order can vary by bay. Always move the actual tool. */
 		tools?: readonly ('empty' | 'filter' | 'router' | 'clone')[];
 		parts: readonly string[];

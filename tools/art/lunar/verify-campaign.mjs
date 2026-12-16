@@ -93,6 +93,69 @@ const finish = async (ok) => {
 	);
 };
 const brief = page.locator('.brief');
+async function checkAccess(pad) {
+	const policy = page.locator('[data-access-policy]');
+	const left = tile(pad, 0);
+	const front = tile(pad, 2);
+	assert.match(await left.getAttribute('aria-label'), /Left · Clone/);
+	assert.equal(await policy.count(), 0);
+	await pick('[data-module-part="Filter"]');
+	assert.match(await front.getAttribute('aria-label'), /Clone → Filter · Hits skip Filter/);
+	assert.match(await tile(pad, 1).getAttribute('aria-label'), /Clone \+ Filter · Hits skip Filter/);
+	await tap(front);
+	assert.match(await policy.getAttribute('aria-label'), /Members → Deny all/);
+	await finish(false);
+	assert.match(await brief.innerText(), /Private draft leaked via Redis/);
+	assert.match(await page.locator('.machine.miss').innerText(), /Node.js/);
+
+	// Same membership policy, different path through the same machines.
+	await move(pad, 2, 0);
+	assert.match(await left.getAttribute('aria-label'), /Left · Filter/);
+	assert.match(await front.getAttribute('aria-label'), /Front · Clone/);
+	await finish(true);
+	// The revoked draft stops at Filter. The public nozzle lookup
+	// crosses the same Filter and continues to Clone.
+	await seek(3254);
+	assert.match(await left.getAttribute('aria-label'), /Blocked/);
+	assert.equal(await front.getAttribute('data-working'), null);
+	await seek(3316);
+	assert.match(await policy.getAttribute('class'), /\bchecking\b/);
+	await seek(3350);
+	assert.doesNotMatch(await policy.getAttribute('class'), /\bchecking\b/);
+	assert.match(await front.getAttribute('aria-label'), /Working/);
+	await move(pad, 2, 1);
+	await finish(false);
+	assert.match(await brief.innerText(), /Private draft leaked via Redis/);
+	await hit('Undo');
+	// Either rear mount can feed the front. Removing Clone bypasses
+	// Redis entirely; correct but repeated generations cost more.
+	await move(pad, 0, 1);
+	assert.match(await tile(pad, 1).getAttribute('aria-label'), /Right · Filter/);
+	await finish(true);
+	await pick('[data-module-part="Empty"]');
+	await tap(front);
+	await finish(false);
+	assert.match(await brief.innerText(), /Tokens · 4000 > 2800/);
+	await hit('Undo');
+	await move(pad, 1, 0);
+	await tap(policy);
+	await finish(false);
+	assert.match(await brief.innerText(), /Wrong refusal/);
+	await tap(policy);
+	await finish(false);
+	assert.match(await brief.innerText(), /Private draft leaked/);
+	await tap(policy);
+	assert.match(await policy.getAttribute('aria-label'), /Members → Deny all/);
+	await pick('[data-module-part="Empty"]');
+	await tap(left);
+	assert.equal(await policy.count(), 0);
+	await hit('Undo');
+	assert.equal(await page.locator('.fitter').count(), 0);
+	await finish(true);
+	await page.reload({ waitUntil: 'networkidle' });
+	await policy.waitFor();
+	assert.match(await front.getAttribute('aria-label'), /Filter → Clone/);
+}
 async function launchTray() {
 	const button = page.getByRole('button', { name: 'Enlarge packet', exact: true });
 	assert.equal(await button.getAttribute('aria-describedby'), 'packet-description');
@@ -199,6 +262,7 @@ try {
 			slots: card.sockets.map((s) => ({
 				pad: s.pad,
 				module: s.module,
+				accessPolicy: s.accessPolicy,
 				patch: s.patch,
 				jack: s.jack,
 				faces: s.faces,
@@ -288,12 +352,14 @@ try {
 			await hit('Reduce packet');
 		}
 		let open = -1;
+		const access = plan.slots.find((s) => s.module?.input === 'access-cpu');
 		const ownerLead = plan.slots.find(
 			(s) => s.patch && plan.slots[s.patch.from].module?.input === 'stamp-cpu',
 		)?.patch;
 		for (const [j, value] of plan.win.entries()) {
 			if (plan.start[j] === value) continue;
 			const { pad, bits, module, patch, jack, faces } = plan.slots[j];
+			if (access && (module || patch || plan.slots[j].accessPolicy)) continue;
 			if (ownerLead && bits) {
 				await stamps(j, plan.start[j] ^ value);
 				continue;
@@ -344,6 +410,10 @@ try {
 					if ((value ^ (plan.start[j] < 1 << bits ? plan.start[j] : 0)) & (1 << k))
 						await pick('[data-bit="' + k + '"]');
 			} else await pick('[data-part="' + value + '"]');
+		}
+		if (access && plan.goal === 2) {
+			if (open !== -1) await hit('Close parts');
+			await checkAccess(access.pad);
 		}
 		if (ownerLead) {
 			const { from, to } = ownerLead;

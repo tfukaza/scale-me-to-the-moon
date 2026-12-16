@@ -43,6 +43,7 @@ const types = new Map([
 	['Blender', printerArt],
 	['S3', 's3'],
 	['Kafka', 'kafka'],
+	['Elasticsearch', 'elasticsearch'],
 	['Render farm', 'ffmpeg'],
 	['H1', 'node-server'],
 	['H2', 'node-server'],
@@ -280,6 +281,8 @@ export function printFloor(
 	const { all, conveyor } = art;
 	const { stations, shift, receipt, span } = play;
 	const faces = shift.card.pads.map(filmFor);
+	// Only the casing varies. Both caches use the same registered moving parts.
+	const casings = shift.card.pads.map((pad) => (pad.name === 'Redis' ? 'redis' : 'edge'));
 	const cargo = shift.card.cargo;
 	const ingredients = coords.map((_, i) =>
 		cargo === 'assemblies'
@@ -451,6 +454,9 @@ export function printFloor(
 				if (s.encoder) encoderFloor(c, all[encoderArt], x, y, s.encoder, screen, play.pace, reduced);
 				else if (skin === printerArt)
 					printerFloor(c, all[printerArt], x, y, inUse?.tier ?? 1, s.worker, reduced);
+				else if (skin === 'elasticsearch' && active)
+					// One lens sweep per observed lookup, including a paused or rewound search.
+					film(skin, x, y, phase * 10, true, failed);
 				else if (skin) film(skin, x, y, t, active, failed);
 				else
 					switch (s.kind) {
@@ -678,6 +684,7 @@ export function printFloor(
 								s.cacheProgress,
 								s.work?.removed,
 								m?.cacheSlot,
+								casings[i],
 							);
 							break;
 						case 'worker':

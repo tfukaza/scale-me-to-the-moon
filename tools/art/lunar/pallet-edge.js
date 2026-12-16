@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { redisKeys } from './storage.js';
 import { vaultTransfer } from './pallet-vault.js';
 import { releaseFrame } from './models.js';
 import { projectPoint } from './infrastructure.js';
@@ -74,7 +75,25 @@ function condenser({ block, profile, post, ring, shaft, box, tube }) {
 		for (const u of [x, x * 0.3]) post(u, -21, 83.5, 3.2, 4, sill);
 	}
 }
-function casework(m) {
+// Three memory plates share the shelf uprights. Keep the forward
+// edge clear of the travelling rail and the beacon on its right foot.
+function memory(m) {
+	const { block, post, shaft } = m;
+	block(0, -1, 67, 80, 76, 3, iron);
+	for (let i = 0; i < 3; i++) {
+		const h = 70 + i * 8;
+		const w = 82 - i * 2;
+		block(0, -1, h, w - 7, w - 9, 2, dark);
+		block(0, -1, h + 2, w, w - 4, 4.5, 0x843a3b);
+		block(0, -1, h + 6.5, w, w - 4, 1.5, i === 2 ? 0xc75549 : 0xb74840);
+		block(0, w / 2 - 2.7, h + 3.4, 32, 1.2, 1.8, nickel);
+		for (const x of [-33, 33]) shaft(x, w / 2 - 2.8, h + 4, 1.2, 1.7, pewter);
+		for (let j = -4; j <= 4; j++) block(w / 2 + 0.3, j * 4, h + 3, 1, 2, 2.8, iron);
+	}
+	for (const x of [-32, 32]) for (const z of [-31, 29]) post(x, z, 94, 1.8, 1.2, nickel);
+	redisKeys(m, 94, 0);
+}
+function casework(m, redis) {
 	const { block, post, box, shaft, ring, tube } = m;
 	block(0, 0, 0, 81, 80, 4, iron);
 	block(0, 0, 4, 80, 79, 3, pewter);
@@ -158,7 +177,8 @@ function casework(m) {
 	block(41, 18, 20, 2, 32, 2, enamel);
 	shaft(39, -22, 14, 10, 2, iron, true);
 	ring(40, -22, 14, 8, 1.5, nickel, 'x');
-	condenser(m);
+	if (redis) memory(m);
+	else condenser(m);
 }
 function pickup(slot, t) {
 	// A normally retracted vacuum cup. Lead the duplicate out past the
@@ -289,7 +309,7 @@ export function bakeEdge(part, index) {
 	const state = pickup(index > 12 ? 1 : 0, (index % 13) / 12);
 	const data = releaseFrame(
 		(m) => {
-			if (part === 'case') casework(m);
+			if (part === 'case') casework(m, index === 1);
 			if (part === 'rail') rail(m, state, index % 13 > 0);
 			if (part === 'claw') claw(m, state, index % 13 > 0);
 			if (part === 'gate') bypass(m, index);

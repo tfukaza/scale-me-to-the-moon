@@ -98,6 +98,7 @@ export function drawEdge(
 	stroke?: number,
 	removed?: EdgeRelease,
 	cacheSlot?: number,
+	casing: 'edge' | 'redis' = 'edge',
 ) {
 	const order = job?.order;
 	let slot = cacheSlot ?? 0;
@@ -123,7 +124,7 @@ export function drawEdge(
 			: 0;
 	// A miss exposes an empty bypass hatch. No retrieval on refused writes.
 	const gate = order && !order.write && !handling ? Math.round(5 * Math.sin(Math.PI * progress)) : 0;
-	stamp(c, art, x, y, model.case[0]);
+	stamp(c, art, x, y, model.case[casing === 'redis' ? 1 : 0]);
 	stamp(c, art, x, y, model.gate[gate]);
 	if (phase >= 0) {
 		const jaw = release

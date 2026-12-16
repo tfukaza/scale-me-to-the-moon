@@ -4,7 +4,7 @@ import type { OrderCard } from './types';
 
 // These describe actual hardware endpoints, not the number of packets made.
 // A two-way Router selects an owner. A second reader contributes to one reply.
-type Inlet = 'tray' | 'matches' | 'master' | 'saved' | 'workshops' | 'tagged' | 'stamps';
+type Inlet = 'tray' | 'matches' | 'master' | 'saved' | 'workshops' | 'tagged' | 'stamps' | 'access';
 type Outlet = 'peer' | 'reply' | 'primary' | 'secondary';
 export interface Fittings {
 	readonly inputs: readonly Inlet[];
@@ -34,6 +34,21 @@ export function fittings(
 			...common,
 			inputs: receives ? ['tray', 'matches', 'master'] : ['tray', 'master'],
 		};
+	if (bay.module.input === 'access-cpu') {
+		// Parallel tools have independent exits. A Clone in front can
+		// also release a saved hit without visiting its downstream Filter.
+		if (tool === 'clone')
+			return { ...common, inputs: ['tray', 'saved'], outputs: mode === 'peer' ? ['peer', 'reply'] : ['reply'] };
+		const policy = card.sockets.findIndex((s) => s.pad === bay.pad && s.accessPolicy);
+		// Four open stops, alternate stops for membership, or closed.
+		const mask = [0b1111, 0b1010, 0][pins[policy]] ?? 0;
+		return {
+			inputs: ['tray', 'access'],
+			outputs: mode === 'peer' ? ['peer'] : ['reply'],
+			loaded: mask,
+			empty: mask,
+		};
+	}
 	if (tool === 'clone') return { ...common, inputs: ['tray', 'saved'] };
 	if (bay.module.input === 'stamp-cpu') {
 		const [write, read] = card.sockets.flatMap((s, i) => (s.pad === bay.pad && s.symbols ? [pins[i]] : []));
@@ -58,7 +73,7 @@ export function fittings(
 export function fittingPose(ports: Fittings, pose: number, loaded: boolean) {
 	if (ports.inputs.includes('saved')) return 16 + pose;
 	if (ports.inputs.includes('matches')) return 23 + pose;
-	if (ports.inputs.includes('stamps') || ports.inputs.includes('workshops'))
+	if (ports.inputs.includes('stamps') || ports.inputs.includes('workshops') || ports.inputs.includes('access'))
 		return loaded ? ports.loaded : ports.empty;
 	return -1;
 }

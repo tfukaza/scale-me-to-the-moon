@@ -3,6 +3,7 @@
 	import type { ModuleFrame } from './module-trace';
 	import type { geometry } from './floor';
 	import StampRack from './StampRack.svelte';
+	import { accessLayout } from './access-layout';
 	import {
 		isDispatch,
 		mounts,
@@ -62,6 +63,7 @@
 		name: string;
 	}
 	const readers = $derived(hosts.some((h) => h.bays[0].module.input === 'read-cpu'));
+	const policy = $derived(card.sockets.findIndex((s) => s.accessPolicy));
 	const rack = $derived.by(() => {
 		const parts = new Map<Tool, Part>();
 		let router = false;
@@ -196,7 +198,8 @@
 				if (!next) continue;
 				const to = target?.tool === 'empty' ? target : spot;
 				const plan = placementPlan(to.host, next);
-				options.set(spot, { pins: next, label: plan.label, route: plan.routes[to.tile] });
+				const label = routeLabel(to.host, next, plan.label);
+				options.set(spot, { pins: next, label, route: plan.routes[to.tile] });
 			}
 		}
 		return options;
@@ -292,6 +295,10 @@
 		if (e.dataTransfer?.getData(token) === 'fit' && accepts(spot)) choose(spot);
 	}
 	function purpose(id: Tool) {
+		if (policy >= 0) {
+			if (id === 'filter') return 'Filter · check access';
+			if (id === 'clone') return 'Clone · saved answers';
+		}
 		if (id === 'echo') return 'Echo · return unchanged';
 		if (id === 'store') return 'Store · save kit';
 		if (id === 'clone') return readers ? 'Clone · crew box' : 'Clone · copy stored kit';
@@ -302,6 +309,14 @@
 		if (id === 'assemble') return 'Assembler · pack parts';
 		return '';
 	}
+	function routeLabel(host: Platform, layout: readonly number[], label: string) {
+		if (host.bays[0].module.input !== 'access-cpu') return label;
+		const { filter, clone, checkHits } = accessLayout(host, layout);
+		if (filter && clone) return label + (checkHits ? ' · Check every read' : ' · Hits skip Filter');
+		if (filter) return label + ' · Bypass Redis';
+		if (clone) return label + ' · No access check';
+		return label;
+	}
 	function describe() {
 		if (notice) return notice;
 		if (leadPreview >= 0) return card.sockets[leadPreview].title + ' → A / B';
@@ -309,7 +324,7 @@
 		if (picked) {
 			if (picked.id === 'empty') return 'Clear a mount';
 			if (decks.some((d) => d.movable) && !(picked.id === 'router' && !stampRouter)) {
-				const tool = readers ? purpose(picked.id) : picked.name;
+				const tool = readers || policy >= 0 ? purpose(picked.id) : picked.name;
 				const openFront = decks.some((d) => d.movable && !d.full && d.spots[2].tool === 'empty');
 				return openFront ? tool + ' · Chain at front' : tool;
 			}
@@ -322,6 +337,7 @@
 				: 'Choose a module';
 		if (target && target.host.bays[0].patch >= 0) {
 			const { label, routes } = placementPlan(target.host, pins);
+			if (policy >= 0 && routes.length) return routeLabel(target.host, pins, label);
 			if (routes.length) return label + (routes[2] ? ' · Move or swap' : ' · Chain at front');
 		}
 		if (target)
@@ -331,6 +347,7 @@
 			);
 		if (hover?.tool === 'empty' && hover.host.bays[0].patch >= 0)
 			return hover.tile === 2 ? 'Front · receives from side' : 'Side · feeds front';
+		if (hover && policy >= 0) return routeLabel(hover.host, pins, placementPlan(hover.host, pins).label);
 		if (hover) return purpose(hover.tool) || hover.name;
 		const chain = decks.find((d) => d.chain);
 		if (chain) return chain.chain;
@@ -356,6 +373,7 @@
 	{#each decks as layout}
 		{@const { host, movable, spots } = layout}
 		{@const { pad, gate, scale } = host}
+		{@const filter = host.bays.find((b) => toolAt(b, pins[b.index]) === 'filter')}
 		{@const stacked = scale >= 0 && !!pins[scale]}
 		{@const p = floor.positions[pad]}
 		{@const state = activity?.hosts[pad]}
@@ -515,8 +533,26 @@
 						}}
 					>
 					</button>
+				{:else if policy >= 0 && host.bays[0].module.input === 'access-cpu' && filter}
+					{@const socket = card.sockets[policy]}
+					{@const value = pins[policy]}
+					{@const next = (value + 1) % socket.options.length}
+					{@const label = 'Filter · ' + socket.options[value] + ' → ' + socket.options[next]}
+					<button
+						class="access"
+						class:checking={activity?.sockets[filter.index]?.phase}
+						data-access-policy={policy}
+						aria-label={label}
+						title={label}
+						style:top={'calc(' + px(mount.label) + ' + 46px)'}
+						onclick={() => {
+							reset();
+							place(policy, next);
+						}}
+					>
+						{socket.options[value]}{#if !disabled}<span aria-hidden="true">›</span>{/if}
+					</button>
 				{:else if host.bays[0].module.input === 'stamp-cpu'}
-					{@const filter = host.bays.find((b) => toolAt(b, pins[b.index]) === 'filter')}
 					<div
 						class="filter"
 						class:above={floor.b.compact}
@@ -606,6 +642,27 @@
 	.host button {
 		transform: translate(-50%, -50%);
 		scroll-margin-block: 92px 120px;
+	}
+	.host .access {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		width: min(104px, 32vw);
+		height: 36px;
+		padding-inline: 8px;
+		border: 1px solid var(--lunar-rim);
+		background: var(--lunar-raised);
+	}
+	.access span {
+		font-size: 18px;
+		color: var(--lunar-mint);
+	}
+	.access.checking {
+		border-color: var(--lunar-mint);
+	}
+	.host[inert] .access {
+		justify-content: center;
+		background: var(--lunar-inset);
 	}
 	.host .tier {
 		left: calc(min(67.5px, 16vw) + 25px);
