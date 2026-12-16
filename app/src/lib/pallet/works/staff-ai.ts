@@ -1,4 +1,6 @@
+import { attachment } from './local-bay';
 import { aiGoals } from '../../campaign/ai-design';
+import { refundModel } from '../../campaign/run-platform';
 import type { Target } from '../../campaign/runtime';
 import type { Piece } from '../../game/resources/order';
 import { piece } from '../../game/resources/order';
@@ -97,7 +99,7 @@ const checks = [
 		1,
 		'cpu',
 		'API capacity',
-		'Each Node.js level costs $8/hr. Polls compete with new submissions.',
+		'Each Node.js level costs $8/hr. Polls, submissions and local fin jobs share this CPU.',
 		['1×', 1],
 		['2×', 2],
 	),
@@ -118,14 +120,14 @@ const checks = [
 		['First byte', 'Before handoff'],
 		['Enqueued', 'Buffered'],
 	),
-	pin(
+	attachment(pin(
 		2,
 		'local',
 		'Fin requests',
-		'Routine fin jobs can use a worker for 600 tokens or run in Node.js for 200 tokens.',
+		`Celery uses 600 tokens. Node.js runs ${refundModel.batches} batches of ${refundModel.tokensPerBatch} tokens, ${refundModel.msPerBatch} ms each at 1×. Other requests can run between batches.`,
 		['Enqueue', false],
 		['Local', true],
-	),
+	), 1, 'celery'),
 	pin(
 		2,
 		'split',

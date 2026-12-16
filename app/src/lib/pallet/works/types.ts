@@ -11,12 +11,17 @@ export interface Pad {
 	settingsFrom?: number;
 }
 export interface Socket {
+	/** The same routing choice controls the local module and the remote path. */
+	local?: { host: number; machine: NonNullable<Mark['localWorkKind']>; value: 0 | 1 };
 	/** Fitted by default only when opening a build from before these sockets existed. */
 	legacyPin?: number;
 	/** Repeat the editable roof and its local connections on the same host. */
 	floorScale?: boolean;
 	/** CPU capacity on each pin, for direct module placement. */
 	coreSizes?: readonly number[];
+	/** Clock rate changes operation durations independently of floor count. */
+	cpuSpeed?: boolean;
+	stackOnly?: boolean;
 	/** A waiting rack is fitted directly at the ground-level intake. */
 	waitingRack?: boolean;
 	/** The mask mounted on the direct reader's selector. */
@@ -166,7 +171,7 @@ export interface Fitted {
 	/** Independent storage processors, including the main lift. */
 	diskLanes?: number;
 	/** Installed request processors, including idle and offline copies. */
-	cores?: { readonly count: number; readonly tool: 'store' | 'clone' | 'both'; readonly rack?: number };
+	cores?: { readonly count: number; readonly stackOnly?: boolean; readonly tool: 'store' | 'clone' | 'both'; readonly rack?: number };
 	policy?: Readonly<DispatchPolicy>;
 	/** Broker lanes in the order this consumer can take work. */
 	sources?: readonly (0 | 1)[];
@@ -175,5 +180,11 @@ export interface Fitted {
 	/** Replay positions of parcels emitted by this machine. */
 	dispatches?: readonly number[];
 	offline?: boolean;
+	/** The replica has a feed but no clients routed to it. */
+	copyOnly?: boolean;
 	tier?: number;
+	/** Independent local processors. A faster single CPU still has one deck. */
+	localCpus?: number;
+	/** An installed worker subscription remains visible between deliveries. */
+	subscribedTo?: number;
 }

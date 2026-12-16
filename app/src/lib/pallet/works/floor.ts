@@ -1,4 +1,5 @@
 import { registration, type Highlight } from './registration';
+import { localArt, localStack, localRise } from './local-machine';
 import { platformLayout, platformsFor } from './platform';
 import { machineColumn } from '../../factory/machine-cycle';
 import { platformFloor, outputOffset, outletHeight, type PlacementPreview } from './platform-floor';
@@ -11,7 +12,8 @@ import { logArt, logFloor } from './log-floor';
 import { modem, modemArt } from './modem';
 import { uplink, uplinkArt } from './uplink';
 import { encoderArt, encoderFloor } from './encoder-floor';
-import { printerArt, printerFloor } from './printer-floor';
+import { taskArt, taskFloor } from './task-machine';
+import { printerArt } from './printer-floor';
 import { assemble, assemblerArt } from './assembler';
 import { modelCase, modelDeck, modelArt, prepareModels } from './model-art';
 import { assets, board, deck, type Board, type YardArt } from '../scene';
@@ -29,7 +31,7 @@ import { paintSorter } from '../../factory/floor-conveyor';
 import { floorAspectRatio } from '../../factory/isometric';
 import { packetContents } from '../../game/packet-mark';
 
-import { vault, vaultArt, drawDrives, waitingDock, waitingPickup } from '../vault';
+import { vault, vaultArt, drawDrives, waitingApron, waitingDock, waitingPickup, waitingRise } from '../vault';
 import { drawEdge, edgeArt } from '../edge';
 import { dispatchCopy } from './replication-floor';
 import { intake, statusArt } from '../status-art';
@@ -42,7 +44,7 @@ import type { Mark, Pad } from './types';
 import parts from './switchbank.json';
 import { alignedSpan } from '../../factory/pixel-density';
 import { deckTileSheet } from '../../factory/deck-sprites';
-import { groundOffset, registerPads, workshopDeck } from './workshop-deck';
+import { buildingTiles, groundOffset, nodeFootprint, taskFootprint, registerPads, workshopDeck } from './workshop-deck';
 
 const dispatch = '/machines/pallet-dispatch.png';
 const bank = '/machines/pallet-switchbank.png';
@@ -78,6 +80,8 @@ export async function worksArt() {
 			bank,
 			deckTileSheet,
 			platformArt,
+			localArt,
+			taskArt,
 			intakeArt,
 			chamberArt,
 			couplingArt,
@@ -123,6 +127,7 @@ export function geometry(
 	platforms: boolean | 'stamps' = false,
 	stacked: readonly number[] = [],
 	processors = false,
+	localFloors = 0,
 ) {
 	const wide = width >= 740;
 	const minW = wide
@@ -186,8 +191,9 @@ export function geometry(
 	const recipeBank = banks && crane && count === 3;
 	// Leave the fixed ticket and bottom transport on screen during edits.
 	const rackHeight = recipeBank ? Math.max(305, Math.min(365, Math.floor((height - 204) / unit))) : 365;
+	const roof = localFloors ? localRise(localFloors) + 124 : 0;
 	const h = alignedSpan(
-		count === 6
+		roof ? roof + foot + 26 : count === 6
 			? compact
 				? 695 + gap + lower + foot
 				: controls
@@ -260,7 +266,7 @@ export function geometry(
 			count === 2
 				? [pt(w * 0.29, 219), pt(w * 0.71, 190)]
 				: count === 3
-					? [pt(w * 0.16, recipeBank ? 228 : 207), pt(w * 0.49, h - 99), pt(w * 0.825, 167)]
+					? [pt(w * 0.16, roof || (recipeBank ? 228 : 207)), pt(w * 0.49, h - 99), pt(w * 0.825, 167)]
 					: count === 4
 						? [pt(w * 0.145, 238), pt(w * 0.45, 286), pt(w * 0.755, 142), pt(w * 0.81, h - 96)]
 						: [
@@ -352,6 +358,8 @@ export function printFloor(
 	const order = coords.map((_, i) => i)
 		.filter((i) => sample === undefined ? layout?.[i] !== null : i === sample)
 		.sort((i, j) => coords[i].y - coords[j].y);
+	const localDecks = coords.map(({ x, y }, i) => play.bays[i] &&
+		localStack(c, all[localArt], all[supportArt], x, y, stations[i]));
 	const storage = coords.map(({ x, y }) => intake(c, all[statusArt], all[receiptArt], x, y, 'pallet'));
 	const lines = new Map<number, ReturnType<typeof fiber>>();
 	const links = new Map<number, ReturnType<ReturnType<typeof fiber>['switchable']>>();
@@ -371,18 +379,28 @@ export function printFloor(
 	const wires = sample !== undefined ? [] : play.wires.filter(([i, j]) => layout?.[i] !== null && layout?.[j] !== null);
 	const planned = candidate && wires.findIndex(([a, b]) => a === candidate[0] && b === candidate[1]);
 	if (planned === -1 && candidate) wires.push(candidate);
-	const runs = loom(b.w, b.h, coords, wires, platforms);
+	// The same site supports an open rack, local tool or fixed application.
+	const decks = new Set(platforms.keys());
+	const tasks = new Set<number>();
+	for (const [i, pad] of shift.card.pads.entries()) {
+		const size = buildingTiles(pad);
+		if (size === 4) decks.add(i);
+		if (size === 2) tasks.add(i);
+	}
+	const runs = loom(b.w, b.h, coords, wires, decks, postgres, tasks);
 	// A machine can stand on the floor before being plugged in. Nothing
 	// runs on an unpowered installation. Its idle housing remains visible.
 	const unplugged = (i: number) => !!receipt.fitted?.[i]?.offline && !layout?.[i] && sample === undefined;
 	if (sample !== undefined) a.clearRect(0, 0, b.w, b.h);
 	if (surface) {
-		workshopDeck(surface, all[deckTileSheet], b, coords, platforms, runs, port);
+		workshopDeck(surface, all[deckTileSheet], b, coords, decks, runs, port, tasks);
 		a.clearRect(0, 0, b.w, b.h);
 	}
 	for (const i of order) {
 		const { x, y } = coords[i];
-		pad(x, y - groundOffset, !platforms.has(i) && unplugged(i), platforms.has(i), !!port && i === 0);
+		pad(x, y - groundOffset, !decks.has(i) && unplugged(i), decks.has(i), !!port && i === 0, tasks.has(i));
+		if (decks.has(i) && !platforms.has(i) && !play.bays[i])
+			a.drawImage(all[platformArt], 0, 1744, 256, 160, x - 128, y - 101, 256, 160);
 		if (stations[i].broker && !usesRim(stations[i].line))
 			a.drawImage(all.foundation, 160, 0, 160, 160, x - 80, y - 126, 160, 160);
 	}
@@ -406,8 +424,8 @@ export function printFloor(
 		}
 		if (play.flights.cuts.has(key)) links.set(key, cable.switchable());
 		else cable.install();
-		if (platforms.has(i)) aprons[i].push(() => cable.frontPlug(c, false));
-		if (platforms.has(j)) aprons[j].push(() => cable.frontPlug(c, true));
+		if (decks.has(i) || tasks.has(i)) aprons[i].push(() => cable.frontPlug(c, false));
+		if (decks.has(j) || tasks.has(j)) aprons[j].push(() => cable.frontPlug(c, true));
 		// Use the same routed strand for the cut marker and its hit area.
 		if (cuts) {
 			const index = wireSlot(shift.card, i, j);
@@ -427,7 +445,7 @@ export function printFloor(
 		// The cache release chamber, encoder drawer and sorter gate
 		// already occupy the front service wall.
 		if (
-			platforms.has(i) ||
+			platforms.has(i) || play.bays[i] ||
 			racks[i] ||
 			// The service hatches replace the generic strip of fitted parts.
 			(postgres[i] && receipt.fitted?.[i]?.diskLanes) ||
@@ -435,7 +453,7 @@ export function printFloor(
 			receipt.fitted?.[i]?.offline ||
 			stations[i].encoder ||
 			stations[i].log ||
-			faces[i] === printerArt ||
+			tasks.has(i) ||
 			sources[i]?.length ||
 			(stations[i].broker && usesRim(stations[i].line))
 		)
@@ -445,7 +463,7 @@ export function printFloor(
 			const { toggles: keys, module, jack } = shift.card.sockets[socket];
 			const pin = play.pins[socket];
 			// A fiber already has a physical jack. It doesn't rent a module bay.
-			if (jack !== undefined) continue;
+			if (jack !== undefined || shift.card.sockets[socket].local) continue;
 			if (module)
 				modules.push({ piece: module.sprites[pin], socket, vacant: module.input === 'cpu' && !pin });
 			else if (keys) {
@@ -520,8 +538,14 @@ export function printFloor(
 	const labels = lossLabels(c);
 	// Register captions and fragments to the same socket, including
 	// distinct left and right outlets on a single Node.js platform.
-	const seats = stations.map(({ kind }) => kind === 'client' ? launchSockets[0][0]
-		: kind === 'store' || kind === 'replica' ? vaultPositions[0].table : undefined);
+	const seats = stations.map(({ kind, cores }, i) => {
+		if (kind === 'client') return launchSockets[0][0];
+		if (kind === 'store' || kind === 'replica') return vaultPositions[0].table;
+		// Keep the counter over the actual rejection chute instead of
+		// covering a busy CPU, including on the upper editable floor.
+		if (cores?.bank.rack !== undefined) return [-88, groundOffset - 54];
+		if (play.bays[i]) return [-60, groundOffset + 7];
+	});
 	function contactX(i: number, output?: number) {
 		return coords[i].x + (seats[i]?.[0] ?? (output === undefined ? 0 : outlets.get(output) ?? 0));
 	}
@@ -537,7 +561,7 @@ export function printFloor(
 			paintPacketBurst(c, contactX(i, hit.output), contactY(i), hit.age, still);
 		}
 	}
-	return (now: number, reduced: boolean, preview?: PlacementPreview, marks?: readonly (Highlight | undefined)[], cutting = -1) => {
+	return (now: number, reduced: boolean, preview?: PlacementPreview, marks?: readonly (Highlight | undefined)[], cutting = -1, seat = -1) => {
 		if (surface) c.clearRect(0, 0, b.w, b.h);
 		c.drawImage(ground, 0, 0);
 		for (const [key, draw] of links) draw(c, play.flights.disconnected(key, now));
@@ -575,7 +599,7 @@ export function printFloor(
 			const platform = platforms.get(i);
 			const modules = s.cores?.frame ?? play.modules;
 			const mark = sample === i ? 'available' : marks?.[i];
-			if (mark) registration(c, x, y - groundOffset, platform ? 126 : 78, mark);
+			if (mark && i !== seat) registration(c, x, y - groundOffset, decks.has(i) ? nodeFootprint.halfWidth + 6 : tasks.has(i) ? taskFootprint.halfWidth + 6 : 78, mark);
 			if (platform && modules) {
 				platform(modules, reduced, preview, screen);
 				for (const draw of aprons[i]) draw();
@@ -587,16 +611,24 @@ export function printFloor(
 			if (!unplugged(i)) {
 				if (s.loss) c.globalAlpha = 0.4;
 				const skin = faces[i];
-				if (s.log) logFloor(c, all['kafka'], all[logArt], x, y, s.log, screen, play.pace, reduced);
+				const bay = play.bays[i];
+				if (bay) {
+					localDecks[i]!(bay.installed ? bay.machine : undefined, reduced,
+						active && !m.localWorkKind ? ratio : -1);
+					if (!s.loss && s.waiting.length) waitingStack(c, x - 51, y + 13, s.waiting);
+					if (i === seat) registration(c, x, y - 16 - localRise(inUse?.localCpus), 46, bay.installed ? 'remove' : 'available');
+				} else if (s.log) logFloor(c, all['kafka'], all[logArt], x, y, s.log, screen, play.pace, reduced);
+				else if (tasks.has(i))
+					taskFloor(c, all[taskArt], all[localArt], x, y, skin === printerArt ? 'blender' : 'ffmpeg',
+						inUse?.tier ?? 1, s.worker, reduced, active ? ratio : -1, s.encoder, screen, play.pace);
 				else if (s.encoder) encoderFloor(c, all[encoderArt], x, y, s.encoder, screen, play.pace, reduced);
-				else if (skin === printerArt)
-					printerFloor(c, all[printerArt], x, y, inUse?.tier ?? 1, s.worker, reduced);
 				else if (skin === 'elasticsearch' && active)
 					// One lens sweep per observed lookup, including a paused or rewound search.
 					film(skin, x, y, phase, true, failed);
 				else if (racks[i]) {
 					film('node-server', x, y, machineColumn(t, active), active, failed);
 					if (!s.loss) racks[i]!(c, all[podArt], x, y, now, reduced);
+					if (!s.loss && s.kind === 'app' && s.waiting.length) waitingStack(c, x - 51, y + 13, s.waiting);
 				}
 				else if (skin) film(skin, x, y, machineColumn(t, active), active, failed);
 				else
@@ -791,6 +823,7 @@ export function printFloor(
 									);
 								break;
 							}
+							if (postgres[i] && s.drives.length) stamp(c, all[vaultArt], x, y, waitingApron);
 							vault(
 								c,
 								all[vaultArt],
@@ -857,7 +890,8 @@ export function printFloor(
 						// Keep the top tray clear of the fork. The warehouse landing
 						// is one tray pitch (32 across, 19 down) from its lift.
 						const warehouse = s.kind === 'store' || s.kind === 'replica';
-						waitingStack(c, x + (warehouse ? waitingDock.x : -51), y + (warehouse ? waitingDock.y : 13), s.waiting);
+						const rise = warehouse ? waitingRise(s.drives, now, reduced) : 0;
+						waitingStack(c, x + (warehouse ? waitingDock.x : -51), y + (warehouse ? waitingDock.y : 13) - rise, s.waiting);
 					}
 					// Rejected receipts and obsolete parts stay in the dock's latches.
 					if (s.reject && !(s.kind === 'client' && (s.reject.contents === 'receipts' || s.reject.stale?.length))) {
@@ -874,7 +908,7 @@ export function printFloor(
 				for (let k = 0; k < inputs.length; k++) {
 					const lane = inputs[k];
 					const lit = !reduced && now < receipt.duration && screen - play.pace.screenAt(s.pickup[lane]) < 420;
-					frame(c, 3 + lane + (lit ? 2 : 0), x + 15 + k * 28, y - 4 - k * 16);
+					frame(c, 3 + lane + (lit ? 2 : 0), x + (tasks.has(i) ? 10 + k * 17 : 15 + k * 28), y - (tasks.has(i) ? 11 + k * 10 : 4 + k * 16));
 				}
 			}
 			for (const p of plugs[i]) {
@@ -886,6 +920,7 @@ export function printFloor(
 				stamp(c, all[bank], p.x + out, Math.round(p.y + out * floorAspectRatio), p.sheet[pose]);
 			}
 			c.globalAlpha = 1;
+			for (const draw of aprons[i]) draw();
 			contacts(i, reduced);
 		}
 		if (sample !== undefined) return;

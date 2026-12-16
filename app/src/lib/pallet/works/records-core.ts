@@ -160,7 +160,10 @@ export class Trial {
 		const slot = this.memory.reserve(this.now);
 		const queued = slot.start > this.now;
 		const from = op === 'lookup' ? 1 : 2;
-		if (queued) this.mark(this.now, 3, 'wait', key, 'Waiting for Redis', from, slot.start);
+		if (queued) {
+			const wait = this.mark(this.now, 3, 'wait', key, 'Waiting for Redis', from, slot.start);
+			wait.waitingFor = op === 'fill' ? 'write' : 'read';
+		}
 		this.at(
 			op === 'lookup' ? slot.start : slot.end,
 			() => {

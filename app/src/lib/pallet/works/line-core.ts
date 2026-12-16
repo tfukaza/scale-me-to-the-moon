@@ -11,6 +11,10 @@ import type { FeedLoad } from '../../factory/feed-service';
 export type ReadTool = 'empty' | 'filter' | 'clone';
 
 export interface StationPlan {
+	inline?: boolean;
+	hostFloors?: number;
+	cpuSpeed?: number;
+	subscribed?: boolean;
 	identity: Keying;
 	boxIndex: PackageIndex;
 	distribute: readonly number[];
@@ -96,6 +100,8 @@ export function configure(card: LineCard, pins: readonly number[]): StationPlan 
 	return configurePins<StationPlan>({ ...installed, ...card.fixed }, card.sockets, pins);
 }
 export interface Work {
+	/** Foreground work always runs on the app, alongside any attached tool. */
+	foreground?: boolean;
 	/** Independent request and actual payload. An empty payload requests a clone from storage. */
 	box?: { wanted: readonly Piece[]; payload: readonly Piece[]; pick?: Piece };
 	kind: string;
@@ -119,6 +125,7 @@ export function workClass(job: Work) {
 	return first ? String(first.part) : job.kind;
 }
 export interface Batch {
+	host?: { machine: 'blender' | 'celery'; intakeMs: number; cpuRent: number; waiting: number };
 	/** A worker pays this processing time for each input on a production job. */
 	msPerPiece?: number;
 	shelf?: readonly Piece[];

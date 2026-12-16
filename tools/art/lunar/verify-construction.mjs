@@ -23,7 +23,8 @@ async function brackets(host, part = false) {
 			}
 			return false;
 		};
-		const footing = [ink(-126, -16), ink(126, -16), ink(0, 58)];
+		// The 4×4 footprint reaches ±96. Brackets stand six pixels outside it.
+		const footing = [ink(-102, -16), ink(102, -16), ink(0, 44)];
 		const tool = [ink(-91, -29), ink(-5, -29), ink(-48, -4)];
 		const targets = document.querySelectorAll('[data-pad], [data-module-pad], [data-reply]');
 		const flat = [...targets].filter((el) => getComputedStyle(el).outlineStyle !== 'none');
@@ -72,6 +73,16 @@ async function dockPreview(browser) {
 
 const browser = await chromium.launch();
 try {
+	const lesson = await browser.newPage({ viewport: { width: 1366, height: 768 }, deviceScaleFactor: 1.25 });
+	await lesson.routeWebSocket('**/*', () => {});
+	await lesson.goto(site + '/tutorial', { waitUntil: 'networkidle' });
+	await lesson.locator('[data-build="0"]').click();
+	await lesson.mouse.click(853, 370);
+	await lesson.locator('[data-foundation="0"] .guides').waitFor();
+	assert.equal(await lesson.locator('[data-pad="0"]').count(), 0);
+	await lesson.mouse.click(450, 435);
+	await lesson.locator('[data-pad="0"]').waitFor();
+	await lesson.close();
 	await dockPreview(browser);
 	for (const deviceScaleFactor of [1.25, 2]) {
 		const page = await browser.newPage({ viewport: { width: 1440, height: 880 }, deviceScaleFactor });
@@ -103,6 +114,13 @@ try {
 			} else if (i === 2) {
 				await ghost.focus();
 				await page.keyboard.press('ArrowUp');
+				const offset = () => ghost.evaluate((e) => [e.offsetLeft, e.offsetTop]);
+				const moved = await offset();
+				await page.setViewportSize({ width: 1280, height: 720 });
+				await page.waitForFunction((left) => document.querySelector('[data-foundation]')?.offsetLeft !== left, moved[0]);
+				await page.setViewportSize({ width: 1440, height: 880 });
+				await page.waitForFunction((left) => document.querySelector('[data-foundation]')?.offsetLeft === left, moved[0]);
+				assert.deepEqual(await offset(), moved, 'Resizing reset the foundation to its home');
 				await page.keyboard.press('Enter');
 			} else await ghost.click();
 			await ghost.waitFor({ state: 'hidden' });
@@ -147,6 +165,10 @@ try {
 		assert.deepEqual(await save(), solved);
 		assert.deepEqual(await position(), origin);
 		await pick('[data-remove]');
+		await page.setViewportSize({ width: 1024, height: 650 });
+		for (const cut of await page.locator('[data-cut]').all()) await cut.click({ trial: true });
+		assert.deepEqual(await save(), solved);
+		await page.setViewportSize({ width: 1440, height: 880 });
 		await pick('[data-cut="1"]');
 		assert.deepEqual((await save()).pins, [1, 0, 1, 1, 1]);
 		await action('Finish');

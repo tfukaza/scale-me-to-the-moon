@@ -5,6 +5,7 @@ import { configure, fit, Tape, type Feed, type LineCard, type ReadTool, type Sta
 import type { Port } from './fitting';
 import { celebrity, growth, runFeed } from './line-feed';
 import { uploads } from './line-upload';
+import { workerLabs } from './local-labs';
 import { modulePins } from './modules';
 import type { Line } from './types';
 
@@ -303,7 +304,11 @@ const surge = launches(
 
 export const juniorLine: Line<LineCard> = {
 	cards: [...render, ...intake, ...ledger, quiet, landing],
-	extra: new Map([[landing, surge]]),
+	extra: new Map([
+		[landing, surge],
+		...workerLabs(render, 'blender'),
+		...workerLabs(intake, 'celery'),
+	]),
 	run(card, pins, seed) {
 		if (card.load.mode !== 'projection') return line.run(card, pins, seed);
 		const plan = configure(card, modulePins(card.sockets, pins));

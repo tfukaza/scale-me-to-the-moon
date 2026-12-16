@@ -12,15 +12,39 @@ const datum = -16;
 const steps = 36;
 const home = anchors.positions[0].record;
 // One orthographic tray pitch in front of the seated carriage.
-const waitingPitch = { x: -32, y: 19 };
+export const waitingApron = anchors.apron.frame;
+const waitingPitch = {
+	x: anchors.apron.center[0] - anchors.positions[0].table[0],
+	y: anchors.apron.center[1] - anchors.positions[0].table[1],
+};
 export const waitingDock = {
-	x: anchors.positions[0].table[0] + waitingPitch.x,
-	y: datum + anchors.positions[0].table[1] + 8 + waitingPitch.y,
+	x: anchors.apron.center[0],
+	y: datum + anchors.apron.center[1] + 8,
 };
 // Disk admission without a new fiber leg picks up the carrier already
 // waiting at PostgreSQL. A PgBouncer-only wait still has its own hop.
 export function waitingPickup(job?: Mark) {
-	return job?.diskLane !== undefined && job.from === undefined;
+	return job?.diskLane !== undefined && job.from === undefined && (!job.queue || job.queue.processor > 0);
+}
+
+/** A departing load is still beneath the other trays as it leaves the
+ * queue. Lower the stack over the same admission stroke as the pickup. */
+export function waitingRise(drives: readonly (Mark | undefined)[], now: number, still: boolean) {
+	if (still) return 0;
+	let height = 0;
+	for (let i = 0; i < drives.length; i++) {
+		const job = drives[i];
+		if (!engaged(job, now) || !waitingPickup(job)) continue;
+		const t = (now - job.at) / (job.until - job.at);
+		if (t >= 0.125) continue;
+		const write = job.op === 'write' || job.op === 'copy';
+		const pitch = write ? 11 : 7;
+		// The front carrier slides out. Side pickups descend under the
+		// apron and clear the stack as soon as their top crosses its lip.
+		const stroke = i ? depth(write ? job.version ?? 1 : undefined) : pitch;
+		height += Math.max(0, pitch - Math.round(t * 8 * stroke));
+	}
+	return height;
 }
 // The side presses work independently. A read goes in empty and comes out
 // with a clone. A write drops its load inside. A miss stays empty throughout.

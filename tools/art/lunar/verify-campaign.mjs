@@ -321,6 +321,7 @@ try {
 			slots: card.sockets.map((s) => ({
 				pad: s.pad,
 				module: s.module,
+				local: s.local,
 				accessPolicy: s.accessPolicy,
 				patch: s.patch,
 				jack: s.jack,
@@ -421,7 +422,7 @@ try {
 		if (ownerLead) assert.equal(await page.locator('button[data-stamp]').count(), 0);
 		for (const [j, value] of plan.win.entries()) {
 			if (plan.start[j] === value) continue;
-			const { pad, bits, module, patch, jack, faces } = plan.slots[j];
+			const { pad, bits, module, patch, jack, faces, local } = plan.slots[j];
 			if (access && (module || patch || plan.slots[j].accessPolicy)) continue;
 			if (ownerLead && bits) {
 				if (!(await page.locator('button[data-stamp]').count())) {
@@ -456,6 +457,14 @@ try {
 					await pick('[data-switch="' + j + '"]');
 				}
 				assert.equal(await page.locator('.fitter').count(), 0, 'fitting opened a menu');
+				continue;
+			}
+			if (local && jack === undefined) {
+				if (open !== -1) await hit('Close parts');
+				open = -1;
+				await pick('[data-pad="' + local.host + '"]');
+				await pick('[data-local-part="' + local.machine + '"]');
+				await pick('[data-local-seat="' + local.host + '"]');
 				continue;
 			}
 			if (module || jack !== undefined || faces) {

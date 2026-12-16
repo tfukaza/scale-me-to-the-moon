@@ -12,7 +12,7 @@ export interface CutHandle {
 	readonly point: Point;
 	readonly label: string;
 }
-export type Floor = ReturnType<typeof geometry>;
+export type Floor = ReturnType<typeof geometry> & { readonly tiles?: readonly number[] };
 const home = { x: 0, y: 0 };
 
 export function inventory(card: OrderCard) {
@@ -81,10 +81,12 @@ function fits(floor: Floor, positions: Point[], pad: number, p: Point) {
 	const start = floor.positions[pad];
 	if (p.x === start.x && p.y === start.y) return true;
 	const { w, h } = floor.b;
+	const width = (i: number) => 24 * (floor.tiles?.[i] ?? 4);
+	const margin = width(pad) + 32;
 	// A registered home can already sit inside the usual camera margin.
 	// Allow steps along that edge and back toward the middle.
 	if (
-		p.x < Math.min(128, start.x) || p.x > Math.max(w - 128, start.x) ||
+		p.x < Math.min(margin, start.x) || p.x > Math.max(w - margin, start.x) ||
 		p.y < Math.min(145, start.y) || p.y > Math.max(h - 58 - 36 / floor.unit, start.y)
 	) return false;
 	for (let i = 0; i < positions.length; i++) {
@@ -92,7 +94,10 @@ function fits(floor: Floor, positions: Point[], pad: number, p: Point) {
 		const anchor = floor.positions[i];
 		for (const other of [positions[i], anchor]) {
 			const dx = Math.abs(p.x - other.x), dy = Math.abs(p.y - other.y);
-			if (dx >= 236 || dy >= 190) continue;
+			// One tile extends 24px to each side. Keep a 44px service
+			// aisle, and room for the two control strips on tiny tasks.
+			const clearance = Math.max(180, width(pad) + width(i) + 44);
+			if (dx >= clearance || dy >= 190) continue;
 			// Only an already tight pair may share a shorter aisle. Keep
 			// their horizontal clearance. Where the two 164px cases and
 			// a 16px gutter don't fit side by side, protect both axes.

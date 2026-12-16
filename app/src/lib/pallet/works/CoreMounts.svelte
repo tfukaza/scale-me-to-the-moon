@@ -44,6 +44,7 @@
 				pad: s.pad,
 				position: floor.positions[s.pad],
 				count: bank.count,
+				stackOnly: bank.stackOnly,
 				rack: card.sockets.findIndex((port) => port.pad === s.pad && port.waitingRack),
 				places: bank.rack ?? 0,
 				name: bank.tool === 'store' ? 'Store' : bank.tool === 'both' ? 'Store + Clone' : 'Clone',
@@ -112,13 +113,13 @@
 />
 {#each banks as b, k}
 	{@const p = b.position}
-	{@const stacked = b.count > 2}
+	{@const stacked = b.count > (b.stackOnly ? 1 : 2)}
 	{@const dest = choices[k]}
-	{@const seat = Math.min(2, b.count)}
+	{@const seat = b.stackOnly ? 2 : Math.min(2, b.count)}
 	{@const host = card.pads[b.pad].name}
 	{@const lift = stacked ? tierRise : 0}
 	{#each mounts as well, n}
-		{@const existing = n < seat}
+		{@const existing = n < (b.stackOnly ? 1 : seat)}
 		{@const key = tile(b.pad, n)}
 		{@const canLift = existing && banks.some((other) => moveCores(card.sockets, pins, b.i, other.i))}
 		{@const arriving = n === seat ? dest : undefined}

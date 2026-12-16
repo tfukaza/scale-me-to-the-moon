@@ -107,7 +107,7 @@ it('shows the new edition at commit and leaves it in place during a read', () =>
 it('shows the actual purge and LRU eviction on the shelf during replay', () => {
 	const edge = new Playback(get('edge-cdn/2'), [1, 1, 0]);
 	edge.seek(120);
-	expect(edge.stations[3].shelf).toEqual([{ key: 0, version: 1 }]);
+	expect(edge.stations[3].shelf).toEqual([{ key: 0, version: 1, expires: 10055 }]);
 	edge.seek(205);
 	expect(edge.stations[3].shelf).toEqual([]);
 	const lru = new Playback(get('blog/2'), [1, 1, 0, 1]);

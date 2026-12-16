@@ -18,9 +18,9 @@ export function coreFloor(
 	inspection: { readonly chosen?: Mark },
 ) {
 	const bays = [{ index: 0 }, { index: 1 }];
-	const { count, tool } = trace.bank;
+	const { count, tool, stackOnly } = trace.bank;
 	const layout: (Well | undefined)[] = [undefined, undefined, undefined];
-	for (let i = 0; i < Math.min(2, count); i++) {
+	for (let i = 0; i < Math.min(stackOnly ? 1 : 2, count); i++) {
 		const cx = x + mounts[i].x,
 			cy = y + mounts[i].y,
 			axisZ = i === 1;
@@ -40,7 +40,8 @@ export function coreFloor(
 			},
 		};
 	}
-	const paint = deckPainter(c, all, { x, y }, trace.pad, count > 2, bays, layout, () => 'unwired');
+	const paint = deckPainter(c, all, { x, y }, trace.pad, count > (stackOnly ? 1 : 2), bays,
+		layout, () => 'unwired', undefined, undefined, stackOnly);
 	const rack = trace.bank.rack;
 	if (rack !== 0 && rack !== 2 && rack !== 6) return paint;
 	const column = rack === 6 ? 4 : rack === 2 ? 1 : 0;

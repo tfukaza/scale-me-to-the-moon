@@ -51,7 +51,8 @@ export class CoreTrace {
 		const hosts = [];
 		hosts[pad] = this.host;
 		this.frame = { sockets: this.sockets, hosts };
-		if (bank.count > 2) for (const socket of this.sockets) socket.lower = emptyBay();
+		const width = bank.stackOnly ? 1 : 2;
+		if (bank.count > width) for (const socket of this.sockets) socket.lower = emptyBay();
 		const pending = new Set<string>();
 		for (const m of marks) {
 			if (m.from === pad && m.pad !== pad && m.op === 'reply')
@@ -59,7 +60,7 @@ export class CoreTrace {
 			if (m.pad !== pad) continue;
 			if (m.op === 'off' || m.op === 'drop') this.incidents.push(m);
 			if (m.workerSlot === undefined || m.until === undefined) continue;
-			const bay = this.sockets[m.workerSlot % 2];
+			const bay = this.sockets[m.workerSlot % width];
 			const wait = m.op === 'wait';
 			const write = wait ? m.waitingFor === 'write' : m.op === 'write';
 			const fromStack = !wait && pending.delete(m.workerSlot + '/' + m.at);
@@ -72,7 +73,7 @@ export class CoreTrace {
 				to: 0.5,
 				fromStack,
 			};
-			this.jobs.push({ bay: m.workerSlot < 2 ? bay : bay.lower!, wait, cargo });
+			this.jobs.push({ bay: m.workerSlot < width ? bay : bay.lower!, wait, cargo });
 		}
 	}
 	seek(now: number) {

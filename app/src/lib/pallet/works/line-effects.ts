@@ -7,6 +7,8 @@ import type { Mark } from './types';
 import { messageHopMs } from '../../game/traffic';
 import { workClass, type Batch, type StationPlan, type Tape, type Work } from './line-core';
 
+export const ms = (duration: number) => Math.round(duration * 100) / 100;
+
 /** Effects run only as a job leaves a real worker slot. The next attempt sees the same commits. */
 export class Effects {
 	private readonly inventory = new Set<number>();
@@ -79,13 +81,14 @@ export class Effects {
 		const { at, key, box } = job;
 		if (!box) return;
 		Object.assign(mark, result);
-		const read = job.operation === 'print';
+		const read = job.operation === 'print' || job.foreground;
 		const address = box.pick
 			? key + ' · reserve ' + box.pick.key
 			: this.batch.signals
 				? key + ' · awaiting receipts'
 				: String(key);
-		mark.request = requestSlip(at, read ? 'Read' : 'Create', 'Package', address, box.payload);
+		mark.request = requestSlip(this.batch.host ? job.at : at, read ? 'Read' : 'Create', 'Package', address,
+			job.foreground ? [] : box.payload);
 		const before = this.prior.get(key);
 		const entry = before ?? this.latest.get(key);
 		if (entry?.order) {
@@ -110,7 +113,7 @@ export class Effects {
 		const state =
 			remaining === undefined
 				? 'still queued at close · waited ' + (this.batch.duration - job.at) + ' ms'
-				: 'still processing at close · ' + remaining + ' ms left';
+				: 'still processing at close · ' + ms(remaining) + ' ms left';
 		const text = job.kind + ' #' + job.key + ' · ' + state;
 		const m = this.tape.record(this.batch.duration, pad, 'work', job.key, text);
 		if (m) {
@@ -121,13 +124,21 @@ export class Effects {
 		}
 	}
 
-	blocked(job: Work, at: number) {
-		const mark = this.tape.record(at, 0, 'drop', job.key, 'Upload #' + job.key + ' never reached the queue');
+	blocked(job: Work, at: number, reason: 'full' | 'offline' | 'interrupted' = 'offline') {
+		const text = this.batch.host
+			? job.kind + ' #' + job.key + (reason === 'full' ? ' · Node.js intake full' : ' · host offline')
+			: 'Upload #' + job.key + ' never reached the queue';
+		const mark = this.tape.record(at, 0, 'drop', job.key, text);
+		if (mark && this.batch.host) {
+			if (reason === 'full') mark.bufferFull = 'intake';
+			else mark.loss = { kind: reason, at, from: 0 };
+			this.productionMiss(job, mark);
+		}
 		if (!mark || !job.box) return;
 		// The public outage kept this request outside the broker. There is
 		// no worker output or late delivery to count.
 		mark.stage = 'Blocked';
-		mark.request = requestSlip(at, 'Create', 'Package', String(job.key), job.box.payload);
+		mark.request = requestSlip(job.at, job.foreground ? 'Read' : 'Create', 'Package', String(job.key), job.foreground ? [] : job.box.payload);
 		mark.order = inspectOrder([], []).order;
 	}
 
@@ -259,19 +270,20 @@ export class Effects {
 			pad,
 			correct && (onTime || !!result) ? 'reply' : 'drop',
 			key,
-			label + ' · ' + (!correct ? 'Wrong parts' : onTime ? 'Finished' : 'Late') + ' in ' + (at - job.at) + ' ms',
+			label + ' · ' + (!correct ? 'Wrong parts' : onTime ? 'Finished' : 'Late') + ' in ' + ms(at - job.at) + ' ms',
 		);
 		if (output && result) {
 			this.trace(job, output, result);
+			if (this.batch.host) output.roundTripMs = at - job.at;
 			const wait = started - job.at;
 			const work = at - started;
-			const timing = wait + ' ms queued + ' + work + ' ms work';
+			const timing = ms(wait) + (this.batch.host ? ' ms before service + ' : ' ms queued + ') + ms(work) + ' ms work';
 			output.text += ' · ' + timing;
 			if (!correct || !onTime) this.productionMiss(job, output);
 			if (correct && !onTime) {
 				// Blame the queue only when a free slot at arrival would have met the deadline.
 				const queued = job.at + work <= (job.expiry ?? Infinity);
-				output.diagnosis = { pad: queued ? 1 : pad, summary: label + ' · ' + timing };
+				output.diagnosis = { pad: queued && pad !== 0 ? 1 : pad, summary: label + ' · ' + timing };
 			}
 			if (this.batch.publish !== undefined) {
 				output.stage = 'Encoded';

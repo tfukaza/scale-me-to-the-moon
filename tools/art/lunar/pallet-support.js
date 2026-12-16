@@ -14,7 +14,7 @@ const ink = 0x17232b,
 // 88 projected pixels from deck to deck, with the upper sill extending
 // 13 model units beneath the upper mounting plane.
 const ceiling = 88 / Math.sqrt(1 - (7 / 12) ** 2) - 13;
-const rail = 72.5;
+const rail = 63;
 
 function column({ box, shaft }, u, v, finish) {
 	box(u, v, 1.9, 13, 13, 2.5, ink);
@@ -39,14 +39,14 @@ function rear(tool) {
 	bar([rail, -rail + 4, ceiling - 7], [32, -rail + 4, 6], 2.3, sage);
 	box(30, -rail, 2.3, 13, 8, 5, iron);
 	box(30, -rail, 7.3, 11, 7, 1.5, steel);
-	box(50, -rail, ceiling - 4, 45, 9, 4, iron);
+	box(46, -rail, ceiling - 4, 34, 9, 4, iron);
 }
 
 function front(tool) {
 	const { bar, box, shaft } = tool;
 	// Keep the near post outboard of a full 24-pixel carton on the
-	// lower inlet. Its foot stops at projected x=84 on either side.
-	const v = -59.5;
+	// lower inlet. Its foot shares the corner shoe of the four-tile sill.
+	const v = -50;
 	const middle = ceiling * 0.5;
 	column(tool, rail, v, sage);
 	// Two short braces share a gusset in the middle of the end frame.
@@ -54,11 +54,11 @@ function front(tool) {
 	bar([rail, v, middle], [rail, -rail, ceiling - 5], 2.1, steel);
 	box(rail, v, middle - 4, 10, 10, 7, pine);
 	shaft(rail + 5, v, middle - 0.5, 1.75, 1.2, nickel, true);
-	box(rail, -66, middle - 9, 7, 10, 3, iron);
+	box(rail, -56.5, middle - 9, 7, 10, 3, iron);
 	// The angled knee carries an upper stringer, keeping the side of the
 	// lower tools in view even when their press heads are raised.
-	bar([rail, v, ceiling - 27], [rail, -48.5, ceiling - 4], 2.8, pine);
-	box(rail, -51.5, ceiling - 5, 9, 6.5, 5, steel);
+	bar([rail, v, ceiling - 27], [rail, -39, ceiling - 4], 2.8, pine);
+	box(rail, -42, ceiling - 5, 9, 6.5, 5, steel);
 }
 
 export function supportFrame(near, reverse) {

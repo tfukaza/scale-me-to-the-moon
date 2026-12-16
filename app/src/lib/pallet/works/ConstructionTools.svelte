@@ -2,6 +2,8 @@
 	import PixelIcon from '../../factory/PixelIcon.svelte';
 	import type { Point } from '../../game/polyline';
 	import type { YardArt } from '../scene';
+	import { buildingTiles } from './workshop-deck';
+	import { waitingApron } from '../vault';
 	import { lots, nearest, type CutHandle, type Floor, type Layout, type Tool } from './construction';
 	import { printFloor } from './floor';
 	import { rigFor } from './modem';
@@ -35,7 +37,11 @@
 		const draw = printFloor(image, floor.b, positions, art, play, undefined, { sample: i });
 		draw(0, true);
 		const { x, y } = point;
-		const w = platforms.has(i) ? 264 : card.pads[i].kind === 'client' ? 360 : 164, h = 236;
+		const w = platforms.has(i) || buildingTiles(card.pads[i]) === 4 ? 224
+			: buildingTiles(card.pads[i]) === 2 ? 120
+			: card.pads[i].kind === 'client' ? 360
+			: play.stations[i].drives.length ? Math.max(164, 2 * (2 - waitingApron[4])) : 164;
+		const h = 236;
 		const icon = document.createElement('canvas');
 		icon.width = w;
 		icon.height = h;
@@ -44,7 +50,24 @@
 	}
 	const samples = $derived(layout.map((site, i) => site ? undefined : sample(i, floor.positions[i])));
 	const sites = $derived(selected < 0 ? [] : lots(base, floor, selected, card.pads[selected].kind === 'client'));
-	let spot = $derived(sites[0]);
+	// A resize reprojects every site. Keep the requested half-tile offset
+	// and fall back to a valid neighbour while the aisle is narrow.
+	let target = $state.raw<{ pad: number; by: Point }>();
+	let pointHere = $state(false);
+	const spot = $derived.by(() => {
+		const home = sites[0];
+		if (!home || target?.pad !== selected) return home;
+		return nearest(sites, home.point.x + 12 * target.by.x, home.point.y + 7 * target.by.y);
+	});
+	function aim(site: (typeof sites)[number]) {
+		if (site !== spot) target = { pad: selected, by: site.by };
+	}
+	$effect(() => {
+		if (selected < 0) {
+			target = undefined;
+			pointHere = false;
+		}
+	});
 	// A launch dock near the edge can need a shorter boom. Sample once
 	// per possible span so moving the pointer never redraws the floor.
 	const cranes = $derived.by(() => {
@@ -70,15 +93,34 @@
 	$effect(() => {
 		const options = sites;
 		if (!options.length) return;
-		function move(e: PointerEvent) {
-			if (e.pointerType === 'touch') return;
+		// The crane is restricted to the edge. Allow one extra tile of
+		// horizontal reach there, but only place the visible snapped site.
+		const reach = card.pads[selected].kind === 'client' ? 115 : 67;
+		function nearby(e: MouseEvent) {
 			const r = field.getBoundingClientRect();
 			const x = (e.clientX - r.left) / unit, y = (e.clientY - r.top) / unit + 16;
 			const next = nearest(options, x, y);
-			if (Math.abs(next.point.x - x) < 56 && Math.abs(next.point.y - y) < 42) spot = next;
+			if (Math.abs(next.point.x - x) < reach && Math.abs(next.point.y - y) < 42) return next;
+		}
+		function move(e: PointerEvent) {
+			if (e.pointerType === 'touch') return;
+			const next = nearby(e);
+			if (next) {
+				pointHere = false;
+				aim(next);
+			}
+		}
+		function place(e: MouseEvent) {
+			if (!(e.target instanceof HTMLCanvasElement) || e.target.parentElement !== field || e.defaultPrevented) return;
+			if (nearby(e) === spot) put(selected, spot.by);
+			else pointHere = true;
 		}
 		field.addEventListener('pointermove', move);
-		return () => field.removeEventListener('pointermove', move);
+		field.addEventListener('click', place);
+		return () => {
+			field.removeEventListener('pointermove', move);
+			field.removeEventListener('click', place);
+		};
 	});
 	const tip = $derived(
 		selected >= 0 ? 'Place ' + card.pads[selected].name :
@@ -95,13 +137,16 @@
 			e.preventDefault();
 			const dx = Number(e.key === 'ArrowRight') - Number(e.key === 'ArrowLeft');
 			const dy = Number(e.key === 'ArrowDown') - Number(e.key === 'ArrowUp');
-			spot = nearest(sites, spot.point.x + dx * 24, spot.point.y + dy * 14);
+			aim(nearest(sites, spot.point.x + dx * 24, spot.point.y + dy * 14));
 		}}
 		onclick={() => put(selected, spot.by)}>
 		<canvas {@attach (canvas) => paint(canvas, selected)}
 			style:width={(samples[selected]?.width ?? 0) * unit + 'px'}
 			style:height={(samples[selected]?.height ?? 0) * unit + 'px'}></canvas>
 
+		{#if pointHere}
+			<span class="guides"><PixelIcon name="ArrowRight" /><PixelIcon name="ArrowLeft" /></span>
+		{/if}
 	</button>
 {/if}
 {#each cuts as cable}
@@ -175,6 +220,10 @@
 	.foot canvas {
 		position: absolute; bottom: calc(50% - 82 * var(--art-unit));
 		opacity: .8; z-index: -1;
+	}
+	.foot .guides {
+		position: absolute; inset-inline: -22px; display: flex; justify-content: space-between;
+		color: var(--lunar-mint); pointer-events: none;
 	}
 	output {
 		position: absolute; bottom: calc(100% + 6px); width: max-content;

@@ -90,6 +90,7 @@ export class ArchiveActivity {
 		if (app && node) {
 			const text = node.name + (inline ? ' built inline · ' : ' handled ') + label;
 			const work = s.mark(app.start, 1, 'work', upload.key, text, undefined, app.end);
+			if (inline) work.localWorkKind = 'ffmpeg';
 			work.deliveryId = upload.id;
 			if (app.input) Object.assign(work, { from: 0 }, app.input);
 		}

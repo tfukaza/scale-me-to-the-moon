@@ -12,7 +12,7 @@ export function trafficMarks(receipt: Receipt): readonly Mark[] {
 	if (!logs.size) return receipt.marks;
 	const marks = new Set(receipt.marks);
 	for (const log of logs) for (const m of log)
-		if (m.from !== undefined || m.cutFrom !== undefined || m.loss) marks.add(m);
+		if (m.from !== undefined || m.cutFrom !== undefined || m.loss || m.bufferFull) marks.add(m);
 	// Journal order is also the stable route order for the installed cables.
 	return [...marks];
 }
@@ -76,7 +76,14 @@ interface LossStep {
 function losses(marks: readonly Mark[], pace: ReplayScale) {
 	const events: PacketImpact[] = [];
 	for (const m of marks) {
-		if (!m.loss) continue;
+		if (!m.loss) {
+			// A full rack ejects at the receiving mouth. Keep the incoming
+			// flight intact and count the refusal once, even without fiber.
+			if (m.bufferFull) events.push({
+				at: m.at, screen: pace.screenAt(m.at), pad: m.pad, reverse: false, age: 0,
+			});
+			continue;
+		}
 		const { at, from, to, kind, departed, due } = m.loss;
 		const inFlight = departed !== undefined && due !== undefined && due > departed;
 		const cable = to !== undefined && (kind === 'link' || inFlight) ? cableKey(from, to) : undefined;

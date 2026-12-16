@@ -1,10 +1,59 @@
 import { expect, it } from 'vitest';
 import { PacketLine, stockRoute } from '../../../game/resources/packet-line';
-import { drawerLoad, drawerReach, waitingPickup } from '../../vault';
+import { drawerLoad, drawerReach, waitingPickup, waitingRise } from '../../vault';
 import { campaign } from '../course';
 import { Playback, StationView } from '../playback';
 
 const shift = (key: string) => campaign.find((s) => s.key === 'kits/' + key)!;
+
+it('keeps the next queued tray above a pickup until the first load clears the rollers', () => {
+	const single = new Playback(shift('catalog/1'), [0, 0]);
+	const pg = single.stations[2];
+	single.seek(44.99);
+	expect(pg.waiting.map((m) => m.key)).toEqual([1, 2]);
+	expect(waitingRise(pg.drives, 44.99, false)).toBe(0);
+	for (const [now, rise] of [[45, 7], [47, 3], [49, 0], [45, 7]]) {
+		single.seek(now);
+		expect(pg.drives[0]?.key).toBe(1);
+		expect(pg.waiting.map((m) => m.key)).toEqual([2]);
+		expect(waitingRise(pg.drives, now, false)).toBe(rise);
+		expect(waitingRise(pg.drives, now, true)).toBe(0);
+	}
+	const two = new Playback(shift('catalog/1'), [1, 0]);
+	two.seek(44.99);
+	expect(two.stations[2].waiting.map((m) => m.key)).toEqual([2]);
+	expect(two.stations[2].drives.map((m) => m?.key)).toEqual([0, 1]);
+	expect([single.passed, two.passed]).toEqual([false, true]);
+});
+
+it('keeps the same revision on the queued carton as it enters the hoist', () => {
+	const shiftA = shift('sharding/1');
+	const run = new Playback(shiftA, shiftA.card.start);
+	const pg = run.stations[2];
+	run.seek(26.5);
+	expect(pg.waiting[0]).toMatchObject({ key: 1, version: 2, until: 42.5, waitingFor: 'write' });
+	run.seek(42.5);
+	expect(pg.drives[0]).toMatchObject({ key: 1, version: 2, at: 42.5 });
+	expect(waitingRise(pg.drives, 42.5, false)).toBe(11);
+});
+
+it('shows independent shard drives, including immediate local index updates and queued reads', () => {
+	const p = new Playback(shift('viral-link/2'), [1, 1, 0, 0, 0]);
+	const pg = p.stations[2];
+	p.seek(32);
+	expect(pg.drives[2]).toMatchObject({ op: 'copy', from: undefined });
+	expect(waitingPickup(pg.drives[2])).toBe(false);
+	expect(pg.waiting[0]).toMatchObject({ key: 2, version: 1, waitingFor: 'write' });
+	p.seek(40);
+	expect(waitingPickup(pg.drives[1])).toBe(true);
+	p.seek(62);
+	expect(pg.drives.map((m) => m?.key)).toEqual([5, 4, 3, 2]);
+	p.seek(861.9);
+	expect(pg.waiting.slice(0, 3).map((m) => m.key)).toEqual([27, 28, 29]);
+	p.seek(862);
+	expect(pg.drives[0]).toMatchObject({ key: 27, stockKey: 61, until: 866 });
+	expect(waitingPickup(pg.drives[0])).toBe(true);
+});
 
 it('carries a replicated edition into the spare drawer while a read holds the old one', () => {
 	const line = new PacketLine(

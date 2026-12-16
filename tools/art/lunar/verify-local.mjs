@@ -1,0 +1,226 @@
+// Run both groups, or pass "replicas" / "workers" to isolate a group.
+// Each board starts in its own browser context. Only the player edits the save.
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { site } from './campaign-site.mjs';
+import { buildMissing, wire } from './construction.mjs';
+
+const group = process.argv[2] ?? 'all';
+assert(['all', 'replicas', 'workers'].includes(group), 'Expected replicas or workers');
+const browser = await chromium.launch();
+const click = (page, name) => page.getByRole('button', { name, exact: true }).click();
+const pad = (page, index) => page.locator(`[data-pad="${index}"]`);
+const increase = (page, index) => page.locator(`[data-increase="${index}"]`).click();
+
+async function play(query, exercise) {
+	const page = await browser.newPage({ viewport: { width: 1360, height: 810 }, deviceScaleFactor: 1.25 });
+	const errors = [];
+	page.on('pageerror', (e) => errors.push(e.message));
+	await page.routeWebSocket('**/*', () => {});
+	page.setDefaultTimeout(6000);
+	try {
+		console.log(query);
+		await page.goto(site + '/campaign?chapter=' + query, { waitUntil: 'networkidle' });
+		await pad(page, 0).waitFor();
+		await exercise(page);
+		assert.deepEqual(errors, []);
+	} finally {
+		await page.close();
+	}
+}
+
+async function finish(page, label, pass, expected) {
+	await click(page, 'Finish');
+	await page.locator('.result').waitFor();
+	await click(page, 'Targets');
+	const rows = await page.locator('dialog[open] .test b').allInnerTexts();
+	const values = rows.map((s) => parseFloat(s.split('→').at(-1)));
+	await click(page, 'Close receipts');
+	console.log('  ' + label, values);
+	assert.deepEqual(values, expected, label);
+	assert.equal(await page.locator('.result.passed').count(), Number(pass), label);
+}
+
+async function entries(page) {
+	await click(page, 'Receipts');
+	const rows = await page.locator('dialog[open] .entry').evaluateAll((elements) =>
+		elements.map(({ dataset: d, textContent }) => ({ at: +d.at, pad: +d.station, op: d.op, text: textContent })),
+	);
+	await click(page, 'Close receipts');
+	return (station, op) => rows.filter((e) => e.pad === station && e.op === op);
+}
+
+async function pauseAndResume(page) {
+	const slider = page.getByRole('slider', { name: 'Replay' });
+	const advance = (ms) => page.waitForFunction((t) =>
+		document.querySelector('input[aria-label="Replay"]').valueAsNumber > t, ms);
+	await click(page, '▶ Run');
+	await advance(10);
+	await click(page, 'Pause');
+	const held = await slider.inputValue();
+	await page.waitForTimeout(150);
+	assert.equal(await slider.inputValue(), held);
+	await click(page, 'Resume');
+	await advance(Number(held));
+}
+
+async function receiptReads(page) {
+	await pad(page, 1).click();
+	await click(page, 'With receipt');
+	await click(page, 'Primary');
+	await click(page, 'Close parts');
+}
+
+async function replicas() {
+	await play('morning-edition&goal=1', async (page) => {
+		await finish(page, 'primary only', false, [4]);
+		await buildMissing(page);
+		await wire(page, 2, 3);
+		await finish(page, 'copy cable only', false, [4]);
+		assert.match(await pad(page, 3).innerText(), /Copy only/i);
+		const copy = await entries(page);
+		assert(copy(3, 'copy').length > 0);
+		assert.equal(copy(3, 'read').length, 0);
+
+		await wire(page, 1, 3);
+		await finish(page, 'public query cable', true, [7]);
+		assert.doesNotMatch(await pad(page, 3).innerText(), /Copy only/i);
+		const served = await entries(page);
+		assert.equal(served(3, 'read').length, 6);
+		await click(page, 'Next goal →');
+		await finish(page, 'stale readback', false, [7, 0]);
+		await receiptReads(page);
+		await finish(page, 'receipt to primary', true, [8, 1]);
+		const readback = await entries(page);
+		assert.equal(readback(3, 'read').length, 6);
+		assert.equal(readback(2, 'read').length, 1);
+		assert(readback(0, 'reply').some((e) => e.text.includes('Rae') && e.text.includes('PostgreSQL clone v2')));
+	});
+
+	await play('morning-edition&goal=2&extra=1', async (page) => {
+		await finish(page, 'two at the gate', false, [2, 5, 0, 5]);
+		await increase(page, 3);
+		await finish(page, 'two floors, stale readback', false, [0, 6, 0, 7]);
+		await receiptReads(page);
+		await finish(page, 'two floors, fresh readback', true, [0, 8, 1, 7]);
+		const floor = page.locator('[data-core-pad="1"][data-core-tile="2"]');
+		assert.match(await floor.getAttribute('aria-label'), /Remove lower floor/);
+		await floor.click();
+		await finish(page, 'one floor, fresh readback', false, [2, 6, 1, 5]);
+		await increase(page, 5);
+		await finish(page, 'one floor at 2× still drops simultaneous arrivals', false, [2, 6, 1, 7]);
+		await click(page, 'Undo');
+		assert.match(await floor.getAttribute('aria-label'), /Copy floor/);
+		assert.equal(await page.locator('[data-core-pad="1"][data-core-tile="1"]').count(), 0);
+		await floor.click();
+		await finish(page, 'physically copied floor', true, [0, 8, 1, 7]);
+		await page.locator('[data-decrease="3"]').click();
+		await page.locator('[data-intake-pad="1"]').click();
+		await finish(page, 'one floor and waiting rack', true, [0, 8, 1, 7]);
+	});
+}
+
+// A vertical line through the JS spindle hits the painted roof before
+// anything else. The roof must clear the canvas edge at every height.
+async function roofHeight(page) {
+	const { top, height } = await pad(page, 0).evaluate((button) => {
+		const canvas = document.querySelector('.field canvas');
+		const bounds = canvas.getBoundingClientRect();
+		const label = button.getBoundingClientRect();
+		const unit = bounds.width / canvas.width;
+		const x = Math.round((label.left + label.width / 2 - bounds.left) / unit) - 8;
+		const pixels = canvas.getContext('2d').getImageData(x, 0, 1, canvas.height).data;
+		let top = 0;
+		while (top < canvas.height && !pixels[4 * top + 3]) top++;
+		return { top, height: Math.round((label.top - bounds.top) / unit) - top };
+	});
+	assert(top > 0 && height > 0, 'Node.js roof missing or clipped');
+	return height;
+}
+
+async function toggleLocal(page, machine, drag) {
+	await pad(page, 0).click();
+	const tool = page.locator(`[data-local-part="${machine}"]`);
+	const seat = page.locator('[data-local-seat="0"]');
+	if (drag) {
+		// The seat only exists after dragstart. Move off the button first.
+		await tool.hover();
+		await page.mouse.down();
+		const source = await tool.boundingBox();
+		await page.mouse.move(source.x + source.width / 2, source.y - 16, { steps: 6 });
+		await seat.waitFor();
+		const { x, y, width, height } = await seat.boundingBox();
+		await page.mouse.move(x + width / 2, y + height / 2, { steps: 8 });
+		await page.mouse.up();
+	} else {
+		await tool.click();
+		await seat.click();
+	}
+	await tool.waitFor({ state: 'hidden' });
+}
+
+async function workers(chapter, machine, service) {
+	const query = chapter + '&goal=2&extra=1';
+	await play(query, async (page) => {
+		await pauseAndResume(page);
+		await finish(page, 'local starter', false, [1, 2, 8]);
+		const single = await roofHeight(page);
+		await toggleLocal(page, machine, false);
+		await toggleLocal(page, machine, true);
+		await finish(page, 'dragged back onto Node.js', false, [1, 2, 8]);
+
+		await increase(page, 4);
+		await increase(page, 4);
+		const fast = machine === 'celery';
+		await finish(page, 'one floor at 3×', fast, [fast ? 4 : 0, 4, 24]);
+		await click(page, 'Undo');
+		await click(page, 'Undo');
+		await finish(page, 'speed undone', false, [1, 2, 8]);
+		await increase(page, 1);
+		await increase(page, 1);
+		await finish(page, 'three floors at 1×', true, [4, 4, 24]);
+		assert.equal((await roofHeight(page)) - single, 2 * 88, 'two additional 88-pixel floors');
+		const local = await entries(page);
+		assert.equal(local(1, 'wait').length, 0);
+		assert.equal(local(2, 'work').length, 0);
+		assert.equal(local(0, 'reply').length, 8);
+		// One lookup finishes while the first local job is still running.
+		assert.equal(local(0, 'reply')[0].at, 70);
+		assert(local(0, 'reply').some(({ at }) => at === 10 + service));
+	});
+
+	await play(query, async (page) => {
+		await toggleLocal(page, machine, true);
+		await buildMissing(page);
+		await increase(page, 2);
+		await increase(page, 2);
+		await finish(page, 'two rented slots, disconnected', false, [4, 0, 20]);
+		assert.match(await pad(page, 2).innerText(), /Unwired/);
+		const idle = await entries(page);
+		assert.equal(idle(1, 'wait').length, 4);
+		assert.equal(idle(2, 'work').length, 0);
+
+		await wire(page, 1, 2);
+		await finish(page, 'two connected slots', true, [4, 4, 20]);
+		const connected = await entries(page);
+		assert.equal(connected(2, 'work').length, 4);
+		assert.equal(connected(2, 'work')[0].at, 18);
+		assert.equal(connected(2, 'reply')[0].at, 18 + service);
+		await page.locator('[data-decrease="2"]').click();
+		await finish(page, 'one connected slot', false, [4, 3, 14]);
+		await click(page, 'Undo');
+		await page.reload({ waitUntil: 'networkidle' });
+		await pad(page, 2).waitFor();
+		await finish(page, 'restored two connected slots', true, [4, 4, 20]);
+	});
+}
+
+try {
+	if (group !== 'workers') await replicas();
+	if (group !== 'replicas') {
+		await workers('render-farm', 'blender', 500);
+		await workers('upload-intake', 'celery', 160);
+	}
+} finally {
+	await browser.close();
+}

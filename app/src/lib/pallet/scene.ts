@@ -107,15 +107,15 @@ export function board(w: number, h: number, single = false): Board {
 
 export type YardArt = Awaited<ReturnType<typeof assets>>;
 
-// The Node.js sill spans 158 model units instead of the pedestal's 101.
-// Move the four tips of the baked contact out by (40, 24) on the 4px
+// Four tiles across. Move the tips of the baked shadow out by (24, 14)
+// in native pixels while preserving the texture on the existing
 // dither grid. Meet halfway along the diagonals without stacking alpha.
-// The opaque plate covers the 112×48 opening between these strips.
+// The four-tile plate covers the 80×28 opening between these strips.
 function platformShadow(a: Pen, sheet: HTMLImageElement, x: number, y: number) {
-	a.drawImage(sheet, 0, 0, 80, 128, x - 136, y - 76, 80, 128);
-	a.drawImage(sheet, 112, 0, 80, 128, x + 56, y - 76, 80, 128);
-	a.drawImage(sheet, 40, 0, 112, 76, x - 56, y - 100, 112, 76);
-	a.drawImage(sheet, 40, 76, 112, 52, x - 56, y + 24, 112, 52);
+	a.drawImage(sheet, 0, 0, 80, 128, x - 120, y - 76, 80, 128);
+	a.drawImage(sheet, 112, 0, 80, 128, x + 40, y - 76, 80, 128);
+	a.drawImage(sheet, 56, 0, 80, 76, x - 40, y - 90, 80, 76);
+	a.drawImage(sheet, 56, 76, 80, 52, x - 40, y + 14, 80, 52);
 }
 
 export function deck(canvas: HTMLCanvasElement, b: Board, { all }: YardArt) {
@@ -163,9 +163,17 @@ export function deck(canvas: HTMLCanvasElement, b: Board, { all }: YardArt) {
 	function frame(ctx: Pen, index: number, x: number, y: number) {
 		ctx.drawImage(all['pallet-frames'], index * 160, 0, 160, 224, x - 80, y - 178, 160, 224);
 	}
-	const pad = (x: number, y: number, empty = false, platform = false, overhang = false) => {
+	const pad = (x: number, y: number, empty = false, platform = false, overhang = false, task = false) => {
 		// This plate has its own wall and feet. Its bottom projects two
 		// pixels below the 3×3 mount datum. The cables are laid afterward.
+		if (task) {
+			// Pull the native contact tips one tile inward. The opaque
+			// workstation covers their intersection, including the rear.
+			const sheet = all[deckShadowSheet];
+			a.drawImage(sheet, 0, 0, 72, 128, x - 72, y - 76, 72, 128);
+			a.drawImage(sheet, 120, 0, 72, 128, x, y - 76, 72, 128);
+			return;
+		}
 		if (platform) return platformShadow(a, all[deckShadowSheet], x, y + 2);
 		// The crane cantilevers beyond the deck. A painted allocation
 		// there would float in space and cross the suspended fiber pair.

@@ -52,6 +52,8 @@ export interface Route {
 	replies: boolean;
 	embedded: boolean;
 	api: number;
+	/** Relative processor speed per floor, separate from the number of app slots. */
+	cpuSpeed?: number;
 	hostSlots?: readonly number[];
 	/** Includes the pallet currently being serialized. */
 	sendSlots?: number;
@@ -171,7 +173,6 @@ export class PacketLine {
 	private readonly copies = new Map<string, RecordItem & { expires: number }>();
 	private readonly engine: Engine<Event>;
 	private readonly adapter = cpu(1);
-	private readonly pending: number[];
 	private writer = 0;
 	private readonly ready: number[];
 	constructor(
@@ -182,10 +183,10 @@ export class PacketLine {
 		this.engine = new Engine<Event>({ open() {}, close() {}, handle: (_, e) => e.fire() }, seed);
 		this.capacity = plan.hostSlots ?? Array(plan.apps).fill(plan.api);
 		this.processors = this.capacity.map(cpu);
-		const stages = plan.localStages;
+		const speed = plan.cpuSpeed ?? 1;
+		const stages = speed === 1 ? plan.localStages : plan.localStages?.map(s => ({ serviceMs: s.serviceMs / speed }));
 		if (stages) this.lines = this.capacity.map(() => new ModuleLine(stages));
 		this.disks = [cpu(plan.disks), cpu(plan.disks)];
-		this.pending = this.capacity.map(() => 0);
 		this.stores = Array.from({ length: Math.max(2, this.capacity.length) }, table);
 		this.pools = [new ConnectionPool(plan.pool, Infinity), new ConnectionPool(plan.pool, Infinity)];
 		this.ready = this.capacity.flatMap((n, i) => (n && i !== load.down ? [i] : []));
@@ -356,17 +357,17 @@ export class PacketLine {
 			pad = this.appPad(i);
 		const slots = this.capacity[i];
 		const line = this.lines?.[i];
-		if (line ? !line.hasRoom(t, p.buffer) : this.pending[i] >= slots + p.buffer) {
+		const visit = line?.hasRoom(t, p.buffer) ? line.reserve(t) : undefined;
+		const slot = line ? visit : serveProcessor(
+			this.processors[i], t, (slots * 1000 * (p.cpuSpeed ?? 1)) / (this.load.appMs ?? 5), Infinity, slots + p.buffer,
+		);
+		if (!slot || slot === 'queue') {
 			this.stats.refused++;
 			const drop = this.mark(pad, 'drop', d.key, 'All slots and waiting sockets are full.', 0);
 			drop.bufferFull = 'intake';
 			this.blocked.set(d, drop);
 			return;
 		}
-		const visit = line?.reserve(t);
-		const slot = visit ?? serveProcessor(this.processors[i], t, (slots * 1000) / (this.load.appMs ?? 5), Infinity);
-		if (slot === 'queue') return;
-		this.pending[i]++;
 		const waited = visit?.waitMs ?? slot.start - t;
 		this.stats.appWait = Math.max(this.stats.appWait, waited);
 		if (waited) this.appWait.set(d, waited);
@@ -393,7 +394,6 @@ export class PacketLine {
 			if (visit) service.localWork = visit.localWork;
 		});
 		this.at(slot.end, () => {
-			this.pending[i]--;
 			if (d.put ? p.echoLoaded : p.echoEmpty) {
 				const row = d.put
 					? { code: this.code(d.key, d.put), key: d.key, version: d.put, contents: d.parcel?.load ?? 0 }
@@ -407,13 +407,13 @@ export class PacketLine {
 		});
 	}
 	private edgeStock(mark: Mark, address: string) {
-		const items: { key: number; version: number }[] = [];
+		const items: { key: number; version: number; expires: number }[] = [];
 		mark.stockKey = mark.key;
 		mark.cacheSlot = -1;
 		for (const item of this.copies.values()) {
 			if (!live(item.expires, this.now)) continue;
 			if (item.code === address) mark.cacheSlot = items.length;
-			items.push({ key: item.key, version: item.version });
+			items.push({ key: item.key, version: item.version, expires: item.expires });
 		}
 		mark.shelf = items;
 	}
@@ -430,7 +430,10 @@ export class PacketLine {
 			const arrival = this.now;
 			const slot = this.port.reserve(arrival);
 			const queued = slot.start > arrival;
-			if (queued) this.mark(this.load.edge!, 'wait', d.key, 'Waiting for cache port.', from, slot.start);
+			if (queued) {
+				const wait = this.mark(this.load.edge!, 'wait', d.key, 'Waiting for cache port.', from, slot.start);
+				wait.waitingFor = operation === 'fill' ? 'write' : 'read';
+			}
 			this.at(operation === 'lookup' ? slot.start : slot.end, () => serve(slot, queued ? undefined : from));
 		});
 	}
@@ -551,12 +554,13 @@ export class PacketLine {
 				label,
 				pool ? undefined : source,
 				Math.min(outage, pool ? grant.start : slot.start),
+				d.put,
 			);
 			waiting.queue = { pool, processor, service };
 			waiting.waitingFor = operation;
 			if (pool && processor && grant.start < outage)
 				this.at(grant.start, () => {
-					this.mark(target, 'wait', d.key, label, source, Math.min(outage, slot.start)).waitingFor = operation;
+					this.mark(target, 'wait', d.key, label, source, Math.min(outage, slot.start), d.put).waitingFor = operation;
 				});
 		}
 		const code = this.address(d);
@@ -592,6 +596,7 @@ export class PacketLine {
 			// The sled exposes the requested row. A write carries its new edition
 			// on the lift until its commit actually changes the row below.
 			if (!p.embedded) mark.diskLane = slot.lane;
+			else mark.localWorkKind = 'sqlite';
 			mark.stockKey = d.key;
 			mark.shelf = stored ? this.exposed(disk, stored) : [];
 		});

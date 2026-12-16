@@ -504,3 +504,20 @@ it('replays all marks independently of story, labels and thresholds', () => {
 	expect(tight.checks.map((c) => c.value)).toEqual(base.checks.map((c) => c.value));
 	expect(tight.marks).toEqual(base.marks);
 });
+
+it('the local tool frees its CPU during the S3 write and a subscription keeps a real wire', () => {
+	const local = replay(cards[0], wins[0]);
+	expect(local.bays[1]?.installed).toBe(true);
+	local.seek(2800);
+	expect(local.stations[1].local?.mark).toMatchObject({ key: 265, localWorkKind: 'ffmpeg' });
+	local.seek(2995);
+	expect(local.stations[1].local).toBeUndefined();
+	const idle = replay(cards[0], Object.assign([...wins[0]], { 7: 1 }));
+	expect(idle.wires).not.toContainEqual([3, 4]);
+	expect(idle.receipt.marks.some(m => m.op === 'work' && m.pad === 4 && m.workerSlot !== undefined)).toBe(false);
+	const async = replay(cards[0], Object.assign([...cards[0].start], { 6: 1, 7: 1 }));
+	expect(async.bays[1]?.installed).toBe(false);
+	expect(async.wires).toContainEqual([3, 4]);
+	expect(async.passed).toBe(true);
+	expect(local.passed).toBe(true);
+});

@@ -25,69 +25,59 @@ const pitch = 24 * Math.SQRT2;
 const elevation = Math.cos(Math.asin(7 / 12));
 const loopHub = -36;
 
-// The 164 unit sill projects to 58 pixels along each fiber axis. Inset
-// only the stringers and shorten the outboard plates. The pitch through
-// all three tools, their cargo and the printer stays exactly 48 by 28.
-function foundation(m, frontWell) {
+// Four native tiles per side, matching four half-tile steps from the
+// center to each fiber jack. Service chambers retain their full pitch.
+function foundation(m, frontWell, bare = false) {
+	const span = pitch * 4;
 	for (const [width, h, tint, depth] of [
-		[158, -13, ink, 3],
-		[163, -11, slate, 1.5],
-		[161, -9.5, pine, 7],
-		[164, -4, steel, 1.5],
-		[164, -2.5, ink, 1.5],
-		[162, -1, nickel, 1],
-		[156, 0, iron, 0.4],
-	])
-		m.plate(width, h, finish(tint), depth);
-	for (let i = -2; i <= 2; i++) {
-		for (let j = -2; j <= 2; j++) {
-			const u = Math.abs(i) === 2 ? 9.25 : 0,
-				v = Math.abs(j) === 2 ? 9.25 : 0;
-			m.block(
-				i * pitch - Math.sign(i) * u,
-				j * pitch - Math.sign(j) * v,
-				0.4,
-				33 - 2 * u,
-				33 - 2 * v,
-				0.45,
-				(i + j) % 2 ? 0x354742 : 0x33413e,
-			);
-		}
-	}
+		[span - 5, -13, ink, 3],
+		[span - 2, -11, slate, 1.5],
+		[span - 3, -9.5, pine, 7],
+		[span, -4, steel, 1.5],
+		[span, -2.5, ink, 1.5],
+		[span - 2, -1, nickel, 1],
+		[span - 6, 0, iron, 0.4],
+	]) m.plate(width, h, finish(tint), depth);
+	// Square corner shoes reach the grid vertices beyond the beveled trim.
+	for (const a of [-1, 1]) for (const b of [-1, 1])
+		m.block(a * (span / 2 - 4), b * (span / 2 - 4), -12, 8, 8, 10, steel);
+	for (let i = 0; i < 4; i++)
+		for (let j = 0; j < 4; j++)
+			m.block((i - 1.5) * pitch, (j - 1.5) * pitch, 0.4, pitch - 1.4, pitch - 1.4,
+				0.45, (i + j) % 2 ? 0x354742 : 0x33413e);
 	for (const side of [false, true]) {
 		const wall = (u, v, y, w, d, h, c) =>
 			side ? m.block(v, u, y, d, w, h, c) : m.block(u, v, y, w, d, h, c);
-		for (let k = -2; k <= 2; k++) {
-			const u = k * 30;
-			wall(u, 80.7, -9.5, 28, 1, 5.5, sage);
-			for (const du of [-11, 11]) wall(u + du, 81.4, -7.5, 1.5, 0.6, 1.5, steel);
-			if (k % 2) {
-				wall(u, 81.5, -9, 18, 1, 4.5, ink);
-				for (let n = -2; n <= 2; n++) wall(u + 3.6 * n, 82.1, -9, 1.4, 1, 4.5, slate);
+		for (let k = 0; k < 4; k++) {
+			const u = (k - 1.5) * pitch;
+			wall(u, 66.8, -9.5, 29, 1, 5.5, sage);
+			for (const du of [-11, 11]) wall(u + du, 67.3, -7.5, 1.5, 0.6, 1.5, steel);
+			if (k === 1 || k === 2) {
+				wall(u, 67.5, -9, 18, 1, 4.5, ink);
+				for (let n = -2; n <= 2; n++) wall(u + 3.6 * n, 67.8, -9, 1.4, 0.6, 4.5, slate);
 			}
 			for (const sign of [-1, 1]) {
-				const v = sign * 72.5;
-				wall(u, v, 0.38, 28, 9, 1.1, slate);
-				wall(u, v, 1.48, 27.5, 7, 0.8, k === 0 ? sage : 0x627570);
+				const v = sign * 63;
+				wall(u, v, 0.86, 28, 8, 1.1, slate);
+				wall(u, v, 1.96, 27.5, 6, 0.8, k % 2 ? sage : 0x627570);
 				for (const du of [-10, 10]) {
-					const x = side ? v : u + du,
-						z = side ? u + du : v;
-					m.post(x, z, 2.28, 1.5, 0.55, iron);
-					m.post(x, z, 2.83, 0.75, 0.3, nickel);
+					const x = side ? v : u + du, z = side ? u + du : v;
+					m.post(x, z, 2.76, 1.5, 0.55, iron);
+					m.post(x, z, 3.31, 0.75, 0.3, nickel);
 				}
 			}
 		}
-		// Four vertical locks for each stringer.
-		for (const u of [-72, -45, 45, 72]) {
-			wall(u, 81.5, -11, 5, 2.8, 10, iron);
-			wall(u, 82.5, -10, 3, 1.6, 10, steel);
-			wall(u, 82.5, -3, 3, 2.4, 1.2, nickel);
+		for (const u of [-62, -34, 34, 62]) {
+			wall(u, 66, -11, 5, 2.8, 10, iron);
+			wall(u, 67.3, -10, 3, 1.6, 10, steel);
+			wall(u, 67.3, -3, 3, 1.8, 1.2, nickel);
 		}
-		// Rear louvres take air from the plenum below the bay.
-		wall(-24, -62, 1, 64, 11, 2, pine);
-		wall(-24, -62, 3, 59, 9, 0.8, ink);
-		for (let i = -6; i <= 6; i++) wall(-24 + i * 4.5, -62, 3.75, 2, 8, 1, steel);
+		if (bare) continue;
+		wall(-24, -60, 3.9, 64, 11, 2, pine);
+		wall(-24, -60, 5.9, 59, 9, 0.8, ink);
+		for (let i = -6; i <= 6; i++) wall(-24 + i * 4.5, -60, 6.7, 2, 8, 1, steel);
 	}
+	if (bare) return;
 	const hub = frontWell ? loopHub : -42;
 	if (frontWell) {
 		// The loop's fixed race and both service conduits share this hub.
@@ -735,6 +725,7 @@ const builders = {
 	lock,
 	inlet,
 	interlock,
+	plinth: (m) => foundation(m, false, true),
 	base: (m) => foundation(m, false),
 	three: (m) => foundation(m, true),
 	return: reply,

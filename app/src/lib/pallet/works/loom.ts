@@ -2,7 +2,7 @@ import { floorAspectRatio, pickRim, project, rimPoint, unproject } from '../../f
 import { pointInside, routeAround, type Footprint } from '../../factory/cable-router';
 import { machineRadius, tileSize } from '../../factory/topology';
 import type { Point } from '../../game/polyline';
-import { deckOrigin, groundOffset } from './workshop-deck';
+import { deckOrigin, groundOffset, nodeFootprint, taskFootprint } from './workshop-deck';
 
 const pitch = tileSize / 2;
 const origin = project({ x: 0, y: 0 });
@@ -48,6 +48,8 @@ export function loom(
 	coords: readonly Point[],
 	pairs: readonly [number, number][],
 	platforms?: { has(i: number): boolean },
+	receivers?: readonly boolean[],
+	tasks?: ReadonlySet<number>,
 ) {
 	// Translate the projection to the workshop's deck vertex. This keeps
 	// every board-space turn integral, even on odd-sized portrait floors.
@@ -59,9 +61,9 @@ export function loom(
 		const { x, y } = project(p);
 		return { x: x + dx, y: y + dy };
 	};
-	// Three-tile pads and five-tile platforms share a ground plane.
+	// Three-tile pads and four-tile platforms share a ground plane.
 	// raisedCable lifts the entire run including its two jacks.
-	const radius = (i: number) => (platforms?.has(i) ? 5 * pitch : machineRadius);
+	const radius = (i: number) => (platforms?.has(i) ? nodeFootprint.tiles * pitch : tasks?.has(i) ? taskFootprint.tiles * pitch : machineRadius);
 	const centres = coords.map(({ x, y }) => local(x, y - groundOffset));
 	const facingSide = (i: number, j: number) => {
 		const a = centres[i], b = centres[j];
@@ -94,16 +96,31 @@ export function loom(
 		// controls below clear. Only use the inner corner when necessary.
 		const front = !platforms?.has(i) && (side === 'bottom' || side === 'right');
 		const slot = peers.indexOf(j);
-		const offset = front && span <= reach
+		// PostgreSQL draws waiting loads up its left apron. Use the
+		// free end of that wall so the jack and its lead stay in front
+		// of the moving tray and clear of the queue behind it.
+		const inlet = receivers?.[i] && side === 'bottom' && span < 2;
+		const offset = inlet
+			? pitch * (1 + slot)
+			: front && span <= reach
 			? pitch * (slot - span)
 			: span
 				? pitch * (Math.round((2 * reach * slot) / span) - reach)
 				: 0;
 		const port = { side, offset };
+		// Rounding the first corner immediately would put the curved
+		// strand back under the queue. Stay straight past the tray lip.
+		let length = inlet ? (4 - slot) * pitch : pitch;
+		let lead = rimPoint(a, radius(i) + length, port);
+		while (length > pitch && (!inside(screen(lead)) ||
+			centres.some((other, k) => k !== i && pointInside(lead, box(other, radius(k)), pitch)))) {
+			length -= pitch;
+			lead = rimPoint(a, radius(i) + length, port);
+		}
 		return {
 			side: port.side,
 			base: rimPoint(a, radius(i), port),
-			lead: rimPoint(a, radius(i) + pitch, port),
+			lead,
 		};
 	};
 	const inside = ({ x, y }: Point) => x >= 16 && x <= width - 16 && y >= 24 && y <= height - 20;
@@ -128,8 +145,8 @@ export function loom(
 	const routes = pairs.map(([i, j]) => {
 		const src = jack(i, j),
 			dest = jack(j, i);
-		// Both leads end one half-tile outside the apron, exactly at the
-		// router's clearance. Keep a crowded run from curling back under
+		// Both leads extend at least one half-tile outside the apron.
+		// Keep a crowded run from curling back under
 		// its own machine when it tries to avoid a neighboring cable.
 		const endpoints = [box(centres[i], radius(i)), box(centres[j], radius(j))];
 		const obstacles: Footprint[] = [];

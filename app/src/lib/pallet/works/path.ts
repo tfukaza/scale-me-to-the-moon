@@ -157,6 +157,9 @@ export function measurePath(
 				marks.push({
 					...m,
 					at: m.at + offset,
+					arrived: m.arrived === undefined ? undefined : m.arrived + offset,
+					cacheWork: m.cacheWork && { start: m.cacheWork.start + offset, end: m.cacheWork.end + offset },
+					shelf: m.shelf?.map((item) => item.expires === undefined ? item : { ...item, expires: item.expires + offset }),
 					adapter: m.adapter && { slot: m.adapter.slot, start: m.adapter.start + offset, end: m.adapter.end + offset },
 					loss: m.loss && {
 						...m.loss,
@@ -179,7 +182,7 @@ export function measurePath(
 	// The run pays for installed capacity, including idle equipment.
 	// Keep each amount next to the computation used for the grade.
 	const lease = [
-		['App', (p.hostSlots?.reduce((total, n) => total + n, 0) ?? p.api * p.apps) * 2],
+		['App', (p.hostSlots?.reduce((total, n) => total + n, 0) ?? p.api * p.apps) * (p.cpuSpeed ?? 1) * 2],
 		['Disk', p.disks * 3 * p.shards],
 		['Cache', p.cache ? 2 : 0],
 		['Adapter', p.transfer ? 48 / p.transfer : 0],
@@ -243,6 +246,7 @@ export function measurePath(
 	const writes = c.load.requests.some((d) => d.put !== undefined);
 	const reads = c.load.requests.some((d) => d.put === undefined);
 	const bank = (count: number) => ({
+		stackOnly: c.sockets.some(s => s.stackOnly) || undefined,
 		count,
 		tool: writes ? (reads ? ('both' as const) : ('store' as const)) : ('clone' as const),
 		rack: c.sockets.some((s) => s.waitingRack) ? p.buffer : undefined,
@@ -266,6 +270,8 @@ export function measurePath(
 		if (i === c.load.secondary)
 			return {
 				offline: !p.copy && p.shards === 1,
+				copyOnly: p.copy && !p.publicCopy && !p.editorCopy &&
+					c.sockets.some((s) => s.parts.some((part) => part.publicCopy !== undefined)),
 				tier: p.disks,
 				diskLanes: p.copy || p.shards > 1 ? p.disks : 0,
 				initialShelf: p.copy || p.shards > 1 ? trial.initialShelves[1] : undefined,
@@ -383,10 +389,13 @@ const feed = wired(
 	}),
 	'source',
 );
-const browse = part(1, 'Public reads', 'Send an empty tray to its owner or the copy.', {
-	Primary: { publicCopy: false },
-	Replica: { publicCopy: true },
-});
+const browse = wired(
+	3,
+	part(1, 'Public reads', 'Send an empty tray to its owner or the copy.', {
+		Primary: { publicCopy: false },
+		Replica: { publicCopy: true },
+	}),
+);
 const editor = part(1, 'Editor reads', 'The person who just saved the edit checks again.', {
 	Primary: { editorCopy: false },
 	Replica: { editorCopy: true },
@@ -458,7 +467,7 @@ const line = part(
 		'6 ms': { transfer: 6 },
 	},
 );
-const buffer = part(1, 'Waiting rack', 'Waiting pallets take space but no CPU slot until admitted.', {
+export const buffer = part(1, 'Waiting rack', 'Waiting pallets take space but no CPU slot until admitted.', {
 	'No rack': { buffer: 0 },
 	'2 places': { buffer: 2 },
 	'6 places': { buffer: 6 },

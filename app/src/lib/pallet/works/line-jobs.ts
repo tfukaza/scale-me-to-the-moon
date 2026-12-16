@@ -4,7 +4,9 @@ import { WorkerSlots } from '../../game/resources/workers';
 import { Continuations, groupKey } from '../../game/resources/workflow';
 import type { Mark } from './types';
 import { workClass, type Batch, type StationPlan, type Tape, type Work } from './line-core';
-import { Effects } from './line-effects';
+import { Effects, ms } from './line-effects';
+import { intakeFor, jobCost } from './host-work';
+import { messageHopMs } from '../../game/traffic';
 
 interface Parcel extends Delivery {
 	work: Work;
@@ -28,6 +30,7 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 	);
 	const schedule = (at: number, run: Event['run']) => engine.schedule(at, { run });
 	const effects = new Effects(batch, plan, tape);
+	const intake = intakeFor(batch, plan, tape, effects, schedule);
 	const next = new Continuations<Parcel>();
 	const held = new Map<number, Parcel>();
 	const rules = {
@@ -46,7 +49,8 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 	const workers = new WorkerSlots<Parcel, Queue>();
 	const capacity = plan.slots + plan.extra;
 	tape.count('lease', (batch.base ?? 0) + capacity * batch.lease);
-	if (plan.reserved) {
+	if (intake) workers.add('2', plan.subscribed ? [general] : [], capacity);
+	else if (plan.reserved) {
 		// Slots check their own lane before helping, and never interrupt a running job.
 		workers.add('2', plan.lend ? [general, quick] : [general], plan.slots - plan.reserved);
 		workers.add('3', plan.borrow ? [quick, general] : [quick], plan.reserved + plan.extra);
@@ -63,7 +67,7 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 	const lane = (source: Queue): 0 | 1 => (source === quick ? 1 : 0);
 	const sources = (node: string) => workers.slots.find((s) => s.node === node)?.sources.map(lane) ?? [];
 	tape.fitted = [
-		{},
+		intake ? { localCpus: plan.hostFloors } : {},
 		{ lanes: plan.reserved ? 2 : 1, policy: general.rules.policy },
 		{
 			tier: workers.slots.filter((s) => s.node === '2').length,
@@ -77,6 +81,10 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 			...(batch.publish !== undefined && { encoder: { slots: plan.extra, archive: false } }),
 		},
 	];
+	if (intake) {
+		tape.fitted.pop();
+		tape.fitted[2].offline = !capacity;
+	}
 	if (batch.signals || batch.publish !== undefined || batch.work.some((w) => w.credit))
 		tape.fitted.push({
 			offline: batch.signals ? !plan.durable : batch.publish !== undefined && !plan.privateA && !plan.privateB,
@@ -86,8 +94,8 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 	// across every handoff and retry, even when a slot helps the other queue.
 	function identify(mark: Mark | undefined, job: Parcel, source: Queue) {
 		if (!mark) return;
-		// This queue hands jobs directly to free slots in the same
-		// engine event. Never send them down a fiber before admission.
+		// A local handoff shares a timestamp. A fiber sets its actual
+		// departure below after reserving the delivery.
 		if (mark.from !== undefined) mark.departed = mark.at;
 		mark.deliveryId = job.id;
 		mark.lane = lane(source);
@@ -108,6 +116,7 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 			batch.duration,
 		);
 		identify(job.queued, job, q);
+		if (intake && job.queued) job.queued.departed = at - messageHopMs;
 		schedule(at, pump);
 	}
 	function release(key: number, at: number, success: boolean) {
@@ -164,30 +173,37 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 		}
 		queue.settle(job);
 	}
+	// A subscribed slot reserves its job during the broker → worker hop.
+	// Start the measured service only after the payload reaches the worker.
+	const transfer = intake ? messageHopMs : 0;
 	function pump(at: number) {
-		workers.finish(at, (job, slot, source) => complete(job, Number(slot.node), source, slot.started, at));
+		workers.finish(at, (job, slot, source) => complete(job, Number(slot.node), source, slot.started + transfer, at));
 		workers.dispatch(
 			at,
 			() => true,
 			(job, slot, source) => {
 				const w = job.work;
 				const pad = Number(slot.node);
-				const service =
-					w.operation === 'produce' && batch.msPerPiece && w.box
-						? batch.msPerPiece * w.box.payload.length
-						: w.work;
+				const service = jobCost(batch, w);
 				if (job.queued) job.queued.until = job.queued.at < at ? at : undefined;
 				const label = w.kind + ' #' + w.key;
 				const turn = source.lastTurn < 0 ? '' : ' · Turn ' + (source.lastTurn + 1);
-				const info = w.credit ? ' · Try ' + job.attempts : ' · Wait ' + (at - job.eligible) + ' ms';
-				const pickup = tape.record(at, pad, 'work', w.key, label + turn + info, 1, at + service);
-				identify(pickup, job, source);
-				if (pickup) pickup.workerSlot = slot.index;
-				if (pickup && at + service > batch.duration) pickup.serviceEnd = at + service;
+				const info = w.credit ? ' · Try ' + job.attempts : ' · Wait ' + ms(at - job.eligible) + ' ms';
+				const done = at + transfer + service;
+				const receive = (arrival: number) => {
+					const pickup = tape.record(arrival, pad, 'work', w.key, label + turn + info, 1, done);
+					if (!pickup) return;
+					identify(pickup, job, source);
+					pickup.departed = at;
+					pickup.workerSlot = slot.index;
+					if (done > batch.duration) pickup.serviceEnd = done;
+				};
+				if (transfer) schedule(at + transfer, receive);
+				else receive(at);
 				if (plan.confirm === 'handoff')
 					identify(tape.record(at, 1, 'reply', w.key, 'ACK before write #' + w.key, pad), job, source);
-				schedule(at + service, pump);
-				return service;
+				schedule(done, pump);
+				return transfer + service;
 			},
 		);
 	}
@@ -223,6 +239,7 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 		}
 		schedule(w.at, (at) => {
 			if (outage && at >= outage.start && at < outage.end) effects.blocked(w, at);
+			else if (intake) intake(w, (arrival) => admit(job, arrival));
 			else admit(job, at);
 		});
 	}
@@ -264,7 +281,7 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 		}
 	}
 	const priority = batch.work.filter((w) => workClass(w) === batch.priority).length;
-	if (batch.msPerPiece && batch.priority && batch.publish === undefined && plan.discipline === 'fifo') {
+	if (!intake && batch.msPerPiece && batch.priority && batch.publish === undefined && plan.discipline === 'fifo') {
 		const previews = tape.marks.filter((m) => m.slip && String(m.order?.actual[0]?.part) === batch.priority);
 		const loans = previews.filter((m) => plan.reserved && m.pad === 2);
 		const box = loans[0] ?? previews[0];

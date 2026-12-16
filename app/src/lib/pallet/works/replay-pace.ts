@@ -86,6 +86,10 @@ function strokeWindows(marks: readonly Mark[]) {
 	};
 	let firstChain: number | undefined, firstReturn: number | undefined;
 	for (const m of marks) {
+		if (m.localWorkKind && m.until !== undefined && !example.has(m.localWorkKind)) {
+			example.add(m.localWorkKind);
+			stroke(m.at, m.until, 1000);
+		}
 		if (m.localWork && m.localWork.length > 1 && !example.has('chain')) {
 			if (firstChain === undefined) firstChain = m.localWork[0].start;
 			else if (m.localWork[0].start > firstChain) {

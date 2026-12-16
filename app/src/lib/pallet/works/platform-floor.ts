@@ -7,7 +7,7 @@ import { cableSamples } from '../fiber';
 import { cargoPosition, visibleSlips, type Bay, type ModuleFrame } from './module-trace';
 import { silhouette } from './module-cargo';
 import { isDispatch, platformMount as mount, mounts, tierRise, toolAt, type Platform } from './platform';
-import { shadedTier } from './tier-shadow';
+import { shadedTier, tierSupport } from './tier-shadow';
 import { deckTiles, type MountRoute } from './placement';
 import { fittings, fittingPose, type Fittings } from './module-fittings';
 import type { OrderCard } from './types';
@@ -402,6 +402,7 @@ export function deckPainter(
 	direction: (frame: ModuleFrame, i: number) => PlatformRoute,
 	pins?: readonly number[],
 	arrange?: (settings: readonly number[]) => Layout,
+	stackOnly = false,
 ) {
 	const img = all[platformArt];
 	const shade = stacked ? shadedTier(img, x, y) : undefined;
@@ -454,11 +455,11 @@ export function deckPainter(
 			);
 			if (offline) c.drawImage(img, 304, 96, 48, 48, x - 24, y - 98, 48, 48);
 			const support = all[supportArt];
-			if (lower) c.drawImage(support, offline ? 256 : 0, 0, 256, 256, x - 128, y - 197, 256, 256);
+			if (lower) tierSupport(c, support, x, y, offline, false);
 			// Capacity banks fill in order. Only the next usable well has a cross.
 			if (lower || !arrange)
 				for (let i = 0; i < sockets.length; i++)
-					if (!sockets[i] && (lower || i === 2 || (i === 1 && !sockets[0])))
+					if (!sockets[i] && (lower || i === 2 || (i === 1 && (stackOnly || !sockets[0]))))
 						paintFitting(c, all[fittingArt], x + mounts[i].x, y + mounts[i].y, false, offline ? 31 : 30);
 			const lead = head && lane(frame, head.bay.index, lower);
 			const receiver = tail && lane(frame, tail.bay.index, lower);
@@ -559,7 +560,7 @@ export function deckPainter(
 					if (cargo && !feeding) drawLoad(c, payloads, item.path[24 + step], cargo, screen, position, reduced);
 				}
 			}
-			if (lower) c.drawImage(support, offline ? 256 : 0, 256, 256, 256, x - 128, y - 197, 256, 256);
+			if (lower) tierSupport(c, support, x, y, offline, true);
 			// The return fiber terminates on the ground floor. One printer per host.
 			if (lower || !stacked || offline) {
 				const reply = offline ? 7 : state.returning && !ghost ? (reduced ? 3 : 1 + state.returnPhase) : 1;

@@ -11,7 +11,7 @@ process.chdir(import.meta.dirname);
 const path = '../../../app/static/machines/pallet-platform.png';
 const stockPath = '../../../app/static/machines/pallet-platform-stock.png';
 const stock = new PNG({ width: 240, height: 44 });
-const atlas = new PNG({ width: 480, height: 1744 });
+const atlas = new PNG({ width: 480, height: 1904 });
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 let cutaways;
 try {
@@ -27,6 +27,10 @@ try {
 		PNG.bitblt(frame, sheet, 0, 0, w, h, x, y);
 		return frame.data;
 	}
+	const plinth = await bake('plinth', 0, 0, 1744, 256, 160, 128, 76);
+	const columns = new Set();
+	for (let i = 0; i < plinth.length; i += 4) if (plinth[i + 3]) columns.add(i / 4 % 256);
+	assert.equal(columns.size, 192, 'Four native tiles must project to 192 pixels');
 	await bake('base', 0, 0, 0, 256, 160, 128, 76);
 	// The added deck shares its mounting plane with both original sockets.
 	// It needs a shorter printer below the front tool, including during service.

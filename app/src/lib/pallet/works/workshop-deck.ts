@@ -1,11 +1,23 @@
 import { stampDeckTile } from '../../factory/deck-sprites';
 import { alignedSpan } from '../../factory/pixel-density';
 import type { Point } from '../../game/polyline';
+import type { Pad } from './types';
 import type { Board } from '../scene';
 
 // Anchors are image registration points. The feet touch the deck 16px
 // above that point, regardless of the height of the machine or its tiers.
 export const groundOffset = 16;
+/** Four native tiles per side. The center is four half-tile steps from each wall. */
+export const nodeFootprint = { tiles: 4, halfWidth: 96, halfHeight: 56 } as const;
+export const taskFootprint = { tiles: 2, halfWidth: 48, halfHeight: 28 } as const;
+
+/** This is art selection only. Work and throughput always come from the
+ * fitted machine, never the name, pose, or length of its fiber. */
+export function buildingTiles(pad: Pad) {
+	if (/^(Node\.js|Celery)( |$)/.test(pad.name)) return nodeFootprint.tiles;
+	if (/^(Blender|FFmpeg)( |$)/.test(pad.name) && !pad.name.includes('+')) return taskFootprint.tiles;
+	return 3;
+}
 export function deckOrigin({ w, h }: Pick<Board, 'w' | 'h'>) {
 	return { cx: Math.round(w / 2), cy: Math.round(h / 2) };
 }
@@ -49,6 +61,7 @@ export function workshopDeck(
 		west: number;
 		drop(ctx: CanvasRenderingContext2D, side: number, skirt: number, limit: number): void;
 	},
+	tasks?: ReadonlySet<number>,
 ) {
 	const { w, h, compact } = board;
 	const unit = Number(surface.dataset.unit);
@@ -88,11 +101,11 @@ export function workshopDeck(
 		const { x, y } = anchors[i];
 		// Keep the launch plinth against the north-west edge, leaving
 		// its two beams and turntable outboard of the last full tile.
-		include(x, y - groundOffset, platforms.has(i) ? 3.25 : port && i === 0 ? 1.5 : 2.5);
-		if (port && y > anchors[0].y && x - (platforms.has(i) ? 120 : 72) < port.west) {
+		include(x, y - groundOffset, platforms.has(i) ? 2.75 : tasks?.has(i) ? 1.75 : port && i === 0 ? 1.5 : 2.5);
+		if (port && y > anchors[0].y && x - (platforms.has(i) ? nodeFootprint.halfWidth : tasks?.has(i) ? taskFootprint.halfWidth : 72) < port.west) {
 			// A nearer bank also needs a floor. End the drop in shadow
 			// before reaching its first tile, even after moving the dock.
-			opening = Math.min(opening, y - groundOffset - (platforms.has(i) ? 70 : 42) - 14);
+			opening = Math.min(opening, y - groundOffset - (platforms.has(i) ? nodeFootprint.halfHeight : tasks?.has(i) ? taskFootprint.halfHeight : 42) - 14);
 		}
 	}
 	port?.drop(ctx, side, skirt, opening);

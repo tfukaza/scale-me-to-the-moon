@@ -6,10 +6,14 @@
 	import type { PlacementPreview } from './platform-floor';
 	import CoreMounts from './CoreMounts.svelte';
 	import ConstructionTools from './ConstructionTools.svelte';
-	import { foundations, inventory, dismantle, sitePlan, wireSlot, type CutHandle, type Layout, type Tool } from './construction';
+	import { foundations, inventory, dismantle, sitePlan, wireSlot, type CutHandle, type Floor, type Layout, type Tool } from './construction';
+	import { buildingTiles, taskFootprint } from './workshop-deck';
 	import type { Highlight } from './registration';
 	import type { Point } from '../../game/polyline';
 	import ModuleDeck from './ModuleDeck.svelte';
+	import LocalTool from './LocalTool.svelte';
+	import type { LocalBay } from './local-bay';
+	import { localRise } from './local-machine';
 	import WorkshopCue from './WorkshopCue.svelte';
 	import type { Lesson, Cue } from './tutorial';
 	import { isDispatch, routePin, platformsFor, platformMount, readFilter, tierRise } from './platform';
@@ -127,7 +131,7 @@
 	}
 	let bench = $state<HTMLElement>();
 	let platform = $state<HTMLDivElement>();
-	let baseFloor = $state.raw(geometry(1024, 800, 1, 3));
+	let baseFloor = $state.raw<Floor>(geometry(1024, 800, 1, 3));
 	let layouts = new Map<string, Layout>();
 	let layout = $state.raw<Layout>([]);
 	let tool = $state<Tool>();
@@ -192,13 +196,13 @@
 	const direct = $derived(!!campaign && !!card.controls && !details);
 	const wiring = $derived(tool === 'fiber');
 	const operable = $derived(play.pinsByPad.map((indices) =>
-		indices.filter((j) => !campaign || card.sockets[j].jack === undefined)));
+		indices.filter((j) => !campaign || (card.sockets[j].jack === undefined && !card.sockets[j].local))));
 	const ports = $derived(
 		operable.map((indices) => {
 			const primary = indices.filter((j) => card.sockets[j].faces);
 			if (primary.length) return primary;
 			const dials = indices.filter((j) => card.sockets[j].dial && !card.sockets[j].module);
-			return dials.length === 1 ? dials : [];
+			return dials.length === 1 || dials.some(j => card.sockets[j].cpuSpeed) ? dials : [];
 		}),
 	);
 
@@ -270,6 +274,29 @@
 	const end = $derived(time >= receipt.duration);
 	const stamp = $derived(receipt.marks[at]);
 	const socket = $derived(card.sockets[slot]);
+	const bay = $derived(campaign ? play.bays[selected] : undefined);
+	let carrying = $state.raw<LocalBay>();
+	const aiming = $derived(!!bay && carrying === bay);
+	$effect(() => {
+		if (carrying !== bay) carrying = undefined;
+	});
+	function selectLocal(b: LocalBay) {
+		// Forwarding builds uses the physical fiber. A module button can
+		// pick up the right tool but cannot place a broker or wire it.
+		if (b.installed && b.cable !== undefined) {
+			if (!layout[b.cable]) chooseTool(b.cable);
+			else {
+				chooseTool('fiber');
+				linkSlot = b.host;
+			}
+			return;
+		}
+		carrying = aiming ? undefined : b;
+	}
+	function commitLocal(b: LocalBay) {
+		carrying = undefined;
+		place(b.slot, b.installed ? 1 - b.value : b.value);
+	}
 	const cue = $derived.by((): Cue | undefined => {
 		if (!lesson || panel || collapsed) return;
 		if (magnify) {
@@ -556,7 +583,7 @@
 		camera();
 		// The dock sits outside the field. Keep the same framing during playback.
 		const room = modules && field.clientWidth > 810 ? innerHeight - (tutorial ? 244 : 168) : undefined;
-		baseFloor = geometry(
+		const roomPlan = geometry(
 			field.clientWidth,
 			innerHeight,
 			devicePixelRatio || 1,
@@ -567,10 +594,12 @@
 			room,
 			stampFloor ? 'stamps' : hosts.length > 0,
 			processors
-				? card.sockets.flatMap((s, i) => (s.coreSizes && s.coreSizes[play.pins[i]] > 2 ? [s.pad] : []))
+				? card.sockets.flatMap((s, i) => (s.coreSizes && s.coreSizes[play.pins[i]] > (s.stackOnly ? 1 : 2) ? [s.pad] : []))
 				: hosts.filter((h) => h.scale >= 0 && play.pins[h.scale]).map((h) => h.pad),
 			processors,
+			play.receipt.fitted?.[0]?.localCpus ? 3 : 0,
 		);
+		baseFloor = { ...roomPlan, tiles: card.pads.map((p, i) => hosts.some((h) => h.pad === i) ? 4 : buildingTiles(p)) };
 		if (!magnify && ((stampFloor && floor.b.compact) || readFloor)) unit = floor.unit;
 	}
 	function saveBuild() {
@@ -765,7 +794,7 @@
 			return;
 		}
 		modulePad = -1;
-		if (building && !operable[i].length && !details && card.sockets.some((s) =>
+		if (building && !play.bays[i] && !operable[i].length && !details && card.sockets.some((s) =>
 			s.jack !== undefined && (s.pad === i || s.jack === i) && layout[s.pad] && layout[s.jack])) {
 			chooseTool('fiber');
 			linkSlot = i;
@@ -894,7 +923,7 @@
 		});
 		cuts = handles;
 		render = (now, still) => {
-			draw(now, still, preview, marks, cutting);
+			draw(now, still, preview, marks, cutting, aiming ? selected : -1);
 			if (view) examine(view, a, p, now, still, saved, sheet, inside, showingResult);
 		};
 	});
@@ -1454,6 +1483,8 @@
 										(delivery?.stage === 'Ledger' && (delivery.contents === 'receipts' ||
 										(delivery.request?.operation === 'Create' && delivery.request.object === 'Receipt' && delivery.slip)))}
 										{delivery.text}
+									{:else if delivery?.roundTripMs !== undefined}
+										{stage ?? 'Delivery'} in {timestamp(delivery.roundTripMs)}
 									{:else if delivery?.request?.recipient}
 										{delivery.request.recipient} · {stage ?? 'Delivery'} · {timestamp(delivery.at)}
 									{:else if delivery}
@@ -1703,21 +1734,29 @@
 					{@const pins = operable[i]}
 					{@const endpoint = canWire(i)}
 					{@const removing = tool === 'remove' && movable.has(i)}
-					{@const fixed = !pins.length}
+					{@const fixed = !pins.length && !play.bays[i]}
 					{@const receiver = outputs?.indexOf(i) ?? -1}
 					{@const connected =
 						receiver >= 0 && (play.pins[leadPreview] === 2 || play.pins[leadPreview] === receiver)}
 					{@const host = hosts.find((h) => h.pad === i)}
 					{@const mountedHost = !!host || !!receipt.fitted?.[i]?.cores}
+					{@const taskPeer = campaign && !floor.b.compact && !details && ports[i].length === 1 &&
+						card.sockets[ports[i][0]].dial && floor.tiles?.[i] === taskFootprint.tiles
+						? floor.positions.find((other, j) =>
+							j !== i && other.x === p.x && floor.tiles?.[j] === taskFootprint.tiles)
+						: undefined}
+					<!-- Leave 72 CSS pixels for the label, dial and gap above the next reel's hit area. -->
+					{@const sideDial = taskPeer && (Math.abs(taskPeer.y - p.y) - 112) * floor.unit < 72}
 					{@const inlineJack =
 						floor.b.compact &&
 						!details &&
 						ports[i].length === 1 &&
 						hosts.some((h) => h.secondary === ports[i][0])}
-					{@const labelY = (p.y + (mountedHost ? platformMount.label : 37)) * floor.unit}
+					{@const labelY = (p.y + (mountedHost ? platformMount.label : taskPeer ? 16 : 37)) * floor.unit}
 					{#if layout[i]}
 					<button
 						class="machine"
+						class:taskPair={!!taskPeer}
 						class:editHost={building && mountedHost && modulePad < 0}
 						class:remove={removing}
 						class:origin={wiring && linkSlot === i}
@@ -1748,7 +1787,7 @@
 						onfocus={() => { hover = i; }}
 						onblur={() => { if (hover === i) hover = -1; }}
 						data-pad={i}
-						style:--tower-rise={host && host.scale >= 0 && play.pins[host.scale] ? tierRise : 0}
+						style:--tower-rise={host && host.scale >= 0 && play.pins[host.scale] ? tierRise : localRise(receipt.fitted?.[i]?.localCpus)}
 						style:left={Math.round(
 							Math.max(
 								(stampFloor || readFloor) && floor.b.compact ? 56 : 0,
@@ -1783,7 +1822,11 @@
 									? '× '
 									: ''}{pad.name}</span
 						>
-						{#if receipt.fitted?.[i]?.offline && (details || (!ports[i].length && !direct))}
+						{#if pad.kind === 'worker' && movable.has(i) && !attached.has(i) && receipt.fitted?.[i]?.tier}
+							<small>Unwired</small>
+						{:else if receipt.fitted?.[i]?.copyOnly}
+							<small>Copy only</small>
+						{:else if receipt.fitted?.[i]?.offline && (details || (!ports[i].length && !direct))}
 							<small>{movable.has(i) && !attached.has(i) ? 'Unwired' : 'Offline'}</small>
 						{/if}
 						{#if !fixed && (!campaign || details) && !pins.some((j) => card.sockets[j].accessPolicy)}<small
@@ -1810,8 +1853,8 @@
 					{:else if campaign && !details && ports[i].length}
 						<div
 							class="mounts"
-							style:left={Math.round(p.x * floor.unit + (inlineJack ? 53 : 0)) + 'px'}
-							style:top={Math.round(labelY) + (inlineJack ? -5 : 26) + 'px'}
+							style:left={Math.round(p.x * floor.unit + (inlineJack ? 53 : sideDial ? -95 : 0)) + 'px'}
+							style:top={Math.round(labelY) + (inlineJack || sideDial ? -5 : 26) + 'px'}
 						>
 							{#each ports[i] as index}
 								{@const port = card.sockets[index]}
@@ -1859,6 +1902,21 @@
 					{/if}
 					{/if}
 				{/each}
+				{#if aiming && bay}
+					{@const mount = floor.positions[selected]}
+					<button
+						class="local-seat" data-local-seat={selected}
+						style:left={mount.x * floor.unit + 'px'}
+						style:top={(mount.y - localRise(receipt.fitted?.[selected]?.localCpus) - (bay.installed ? 30 : 16)) * floor.unit + 'px'}
+						aria-label={card.pads[selected].name + (bay.installed ? ' · Remove module' : ' · Place module')}
+						onclick={() => bay && commitLocal(bay)}
+						ondragover={(e) => e.preventDefault()}
+						ondrop={(e) => {
+							e.preventDefault();
+							if (bay && e.dataTransfer?.getData('application/x-local-tool') === bay.machine) commitLocal(bay);
+						}}
+					></button>
+				{/if}
 				{#if building && !running && !details && !magnify && !panel && selected < 0 && modulePad < 0}
 					<ConstructionTools {floor} base={baseFloor} {play} {art} {layout} {field} {tool}
 						start={linkSlot} choose={chooseTool} {put} {cut} {cuts} bind:cutting platforms={platformPads} tutorial={!!tutorial} />
@@ -1898,12 +1956,15 @@
 			{#if cue}<WorkshopCue {cue} ready={!!art && opened} />{/if}
 			<div class="row">
 				<strong>{card.pads[selected].name}</strong>
+				{#if bay && art}
+					<LocalTool {art} {bay} armed={aiming} select={() => bay && selectLocal(bay)} drag={() => (carrying = bay)} />
+				{/if}
 				{#each operable[selected] as j}
-					<button class:chosen={slot === j} aria-pressed={slot === j} data-slot={j} onclick={() => (slot = j)}
+					<button class:chosen={slot === j && !aiming} aria-pressed={slot === j && !aiming} data-slot={j} onclick={() => { carrying = undefined; slot = j; }}
 						>{card.sockets[j].title}</button
 					>
 				{/each}
-				{#if campaign && socket}<button class:chosen={info} aria-pressed={info} onclick={() => (info = !info)}
+				{#if campaign && (socket || bay)}<button class:chosen={info} aria-pressed={info} onclick={() => (info = !info)}
 						>How it works</button
 					>{/if}
 				<button class="close" aria-label="Close parts" onclick={() => (selected = slot = -1)}>×</button>
@@ -1922,7 +1983,11 @@
 					<p>Parked · Fit a stamp to start sending parcels.</p>
 				{/if}
 			{/if}
-			{#if socket}
+			{#if bay && (aiming || !socket)}
+				{#if aiming}<p>{bay.installed ? 'Pick up the module on the deck.' :
+					bay.cable !== undefined ? 'Place here to disconnect the queue and build locally.' : 'Place on the marked socket.'}</p>{/if}
+				{#if info}<p>{card.sockets[bay.slot].help}</p>{/if}
+			{:else if socket}
 				<div class="rack">
 					{#if !campaign || info}
 						<p>
@@ -2730,6 +2795,10 @@
 		width: 92%;
 		height: calc(135 * var(--art-unit));
 	}
+	/* The compact reel housing needs less headroom above its label. */
+	.machine.taskPair:before {
+		height: calc(112 * var(--art-unit));
+	}
 	.machine small {
 		display: block;
 		color: #e0e4e8;
@@ -2741,6 +2810,17 @@
 		background: #101c27dc;
 		color: #c3d0dc;
 		border-color: transparent;
+	}
+	.field .local-seat:is(:enabled, :hover, :focus-visible) {
+		position: absolute;
+		transform: translate(-50%, -50%);
+		width: calc(94 * var(--art-unit));
+		height: calc(64 * var(--art-unit));
+		background: transparent;
+		border: none;
+		outline: none;
+		cursor: crosshair;
+		z-index: 2;
 	}
 	.machine.active {
 		border-color: var(--lunar-mint);

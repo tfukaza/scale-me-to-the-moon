@@ -1,3 +1,4 @@
+import { attachment } from './local-bay';
 import { videoActs, videoMetrics as m } from '../../campaign/video-acts';
 import { deck, mount, positions, wired } from './fitting';
 import { runArchive, type ArchiveCard, type InstallationParts } from './senior-video-line';
@@ -66,7 +67,7 @@ const sockets = [
 			['A+B', 3],
 		],
 	),
-	wired(
+	attachment(wired(
 		1,
 		pin(
 			3,
@@ -79,7 +80,7 @@ const sockets = [
 			],
 		),
 		'source',
-	),
+	), 1, 'ffmpeg', 0),
 	pin(
 		4,
 		'workers',

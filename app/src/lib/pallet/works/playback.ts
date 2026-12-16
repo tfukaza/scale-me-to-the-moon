@@ -1,4 +1,5 @@
 import { isDispatch } from './platform';
+import { localBays } from './local-bay';
 import { modulePins } from './modules';
 import type { Joint } from '../../game/packet-mark';
 import type { Shift } from './catalog';
@@ -95,6 +96,12 @@ export function connections(
 			j = Math.max(from, to);
 		pairs.set(i * 10 + j, [i, j]);
 	}
+	for (const [pad, equipment] of (receipt.fitted ?? []).entries()) {
+		const source = equipment.subscribedTo;
+		if (source === undefined) continue;
+		const i = Math.min(source, pad), j = Math.max(source, pad);
+		pairs.set(i * 10 + j, [i, j]);
+	}
 	// A connected but idle Router still has a physical fiber.
 	for (const [index, { jack, pad, module }] of shift.card.sockets.entries()) {
 		if (module?.outputs && isDispatch(module.input)) {
@@ -163,6 +170,11 @@ export class StationView {
 	private time = -Infinity;
 	last?: Mark;
 	work?: Stroke;
+	/** A simultaneous API read cannot clear an occupied local machine. */
+	local?: Stroke;
+	localProgress = -1;
+	readonly localCpus: (Stroke | undefined)[] = [];
+	readonly laneProgress: number[] = [];
 	batchPhase?: number;
 	reject?: Mark;
 	loss?: Mark;
@@ -186,6 +198,7 @@ export class StationView {
 		readonly encoder?: EncoderTrace,
 		fitted?: Fitted,
 	) {
+		this.localCpus.length = this.laneProgress.length = fitted?.localCpus ?? 0;
 		this.initialShelf = fitted?.initialShelf ?? [];
 		this.drives.length = fitted?.diskLanes ?? 0;
 		this.drives.fill(undefined);
@@ -294,6 +307,16 @@ export class StationView {
 			this.shelf.length--;
 		}
 	}
+	// Hardware travels smoothly through changes in playback speed while
+	// the underlying CPU is released at its exact simulated completion.
+	private pose(stroke: Stroke | undefined, now: number) {
+		if (!stroke) return -1;
+		const start = stroke.mark.at;
+		const end = stroke.mark.serviceEnd ?? stroke.until;
+		const from = this.pace?.screenAt(start) ?? start;
+		const length = (this.pace?.screenAt(end) ?? end) - from;
+		return length > 0 ? ((this.pace?.screenAt(now) ?? now) - from) / length : -1;
+	}
 	private expire(now: number) {
 		let kept = 0;
 		for (const item of this.shelf)
@@ -322,13 +345,20 @@ export class StationView {
 			this.fillIndex = this.index = this.shelf.length = 0;
 			this.drives.fill(undefined);
 			this.shelf.push(...this.initialShelf);
-			this.work = this.reject = this.last = this.loss = undefined;
+			this.local = this.work = this.reject = this.last = this.loss = undefined;
+			this.localCpus.fill(undefined);
 		}
 		this.time = now;
 		while (this.index < this.strokes.length && this.strokes[this.index].mark.at <= now) {
 			const s = this.strokes[this.index++],
 				m = s.mark;
 			this.last = m;
+			if (this.localCpus.length) {
+				if (m.wipe || m.op === 'off') this.localCpus.fill(undefined);
+				else if (m.cpu !== undefined && m.until !== undefined) this.localCpus[m.cpu] = s;
+			}
+			if (m.wipe || m.op === 'off') this.local = undefined;
+			else if (m.localWorkKind && m.until !== undefined) this.local = s;
 			if (m.wipe) {
 				this.shelf.length = 0;
 				this.work = undefined;
@@ -382,6 +412,13 @@ export class StationView {
 		if (this.loss && (this.loss.until ?? Infinity) <= now) this.loss = undefined;
 		if (this.reject && this.reject.at + this.span <= now) this.reject = undefined;
 		if (this.work && this.work.until <= now) this.work = undefined;
+		if (this.local && this.local.until <= now) this.local = undefined;
+		this.localProgress = this.pose(this.local, now);
+		for (let i = 0; i < this.localCpus.length; i++) {
+			const slot = this.localCpus[i];
+			if (slot && slot.until <= now) this.localCpus[i] = undefined;
+			this.laneProgress[i] = this.pose(this.localCpus[i], now);
+		}
 		while (this.fillIndex < this.fills.length && this.fills[this.fillIndex].until <= now) this.fillIndex++;
 		const fill = this.fills[this.fillIndex];
 		if (fill && fill.tray.start <= now && !this.loss) this.work = fill;
@@ -442,6 +479,7 @@ export class Playback {
 	readonly passed: boolean;
 	readonly stations: StationView[];
 	readonly wires: [number, number][];
+	readonly bays: ReturnType<typeof localBays>;
 	readonly pinsByPad: number[][];
 	readonly problem: number;
 	readonly resultBox: number;
@@ -480,6 +518,7 @@ export class Playback {
 		this.passed = r.checks.every(passes);
 		const traffic = trafficMarks(r);
 		this.wires = connections(r, shift, pins, traffic);
+		this.bays = localBays(shift.card, pins);
 		this.flights = new FlightTrace(traffic, this.pace);
 		this.pinsByPad = shift.card.pads.map((pad, i) =>
 			shift.card.sockets.flatMap((s, j) => (s.pad === (pad.settingsFrom ?? i) ? [j] : [])),

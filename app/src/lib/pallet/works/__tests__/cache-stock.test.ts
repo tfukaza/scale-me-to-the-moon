@@ -12,6 +12,38 @@ const play = (chapter: string, pins: readonly number[]) =>
 	);
 const row = (key: number, version = 1) => ({ key, version });
 
+it('drops an expired clone between visits and keeps the two live pockets in replacement order', () => {
+	const short = play('blog', [1, 1, 2, 1]);
+	const fifo = play('blog', [1, 1, 0, 0]);
+	const lru = play('blog', [1, 1, 0, 1]);
+	const stock = (p: Playback, at: number) => {
+		p.seek(at);
+		return p.stations[3].shelf.map((r) => r.key);
+	};
+	expect(stock(short, 81.99)).toEqual([0]);
+	expect(stock(short, 82)).toEqual([]);
+	expect(stock(short, 94.99)).toEqual([]);
+	expect(stock(short, 81)).toEqual([0]);
+	expect(stock(lru, 170)).toEqual([1, 0]);
+	expect(stock(fifo, 170)).toEqual([0, 1]);
+	expect(stock(lru, 287)).toEqual([0, 2]);
+	expect(stock(fifo, 287)).toEqual([1, 2]);
+	expect([short, fifo, lru].map((p) => p.receipt.checks[1].value)).toEqual([0, 1, 2]);
+	expect(short.receipt.marks[short.problem].diagnosis).toEqual({ pad: 3, summary: 'Kit 1 · expired at 232 ms · origin read' });
+	expect(fifo.receipt.marks[fifo.problem].diagnosis).toEqual({ pad: 3, summary: 'Kit 1 · evicted at 287 ms · origin read' });
+});
+
+it('waits at a busy cache port with a lookup tray before the origin can supply any cargo', () => {
+	const rush = campaign.find((s) => s.key === 'kits/midnight-drop/1')!;
+	const p = new Playback(rush, [1, 2, 2, 1, 0]);
+	const cache = p.stations[3];
+	p.seek(13);
+	expect(cache.waiting).toMatchObject([{ key: 1, waitingFor: 'read', from: 1, until: 14 }]);
+	p.seek(14);
+	expect(cache.waiting).toEqual([]);
+	expect(cache.work?.mark).toMatchObject({ key: 1, op: 'read', cacheSlot: -1 });
+});
+
 it('projects the real blueprint through eviction, a cold return and a warm return in both directions', () => {
 	const p = play('viral-link', [1, 1, 0, 1, 1]);
 	const cache = p.stations[3];

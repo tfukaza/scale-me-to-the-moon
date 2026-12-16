@@ -187,6 +187,37 @@ function pose(n, slot) {
 	return { record, table, extend, pick, up };
 }
 export const vaultTransfer = { from: pose(0, 0).record, to: copy };
+
+// The front hoist and the waiting stack share a rail. At the far end
+// the tray passes straight into the carriage. The side press can also
+// draw it down through the recessed opening below these rollers.
+export const apronCenter = projectPoint(receiving[0], receiving[1] + 46, receiving[2]);
+export function apronFrame(reverse = false) {
+	return releaseFrame(
+		({ block, shaft, post }, first, move, scene) => {
+			const start = first();
+			const x = receiving[0];
+			block(x, 68, 0, 34, 52, 3, iron);
+			block(x, 68, 3, 32, 51, 1, recess);
+			for (const side of [-1, 1]) {
+				block(x + side * 16, 68, 3, 3, 52, 4, cobalt);
+				block(x + side * 16, 68, 7, 2, 52, 1, rim);
+				for (const z of [51, 91]) post(x + side * 16, z, 8, 1.4, 1, nickel);
+			}
+			for (let i = -3; i <= 3; i++) shaft(x + 4 * i, 68, 6.3, 1.6, 48, i % 2 ? pewter : iron);
+			block(x, 94, 2.5, 31, 2, 4, blue);
+			block(x, 94, 6.5, 18, 2, 1.2, nickel);
+			if (reverse)
+				for (let j = start; j < first(); j++) scene.children[j].renderOrder = first() - j;
+		},
+		width + 48,
+		depth,
+		ox + 24,
+		oy,
+		scale,
+	).data;
+}
+
 function carriage(m, { table, extend, pick, up }) {
 	const { block, shaft, post, box } = m;
 	const [x, z, h] = table;

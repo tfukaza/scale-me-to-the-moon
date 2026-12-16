@@ -121,6 +121,7 @@ export function runArchive(card: ArchiveCard, pins: readonly number[], seed: num
 			{ offline: !p.queue, activity },
 			{
 				tier: Math.max(1, p.workers),
+				subscribedTo: p.queue && p.workers ? 3 : undefined,
 				encoder: { slots: p.workers * slotsPerLevel, archive: true },
 				activity,
 			},

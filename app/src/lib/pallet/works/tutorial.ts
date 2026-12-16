@@ -56,8 +56,12 @@ function practice(
 			if (absent >= 0) {
 				const building = typeof tool === 'number' ? tool : absent;
 				const label = pads[building].name;
-				if (tool === building)
-					return cue('Place ' + label + ' on the deck. Move the outline to choose a spot.', '[data-foundation="' + building + '"]');
+				if (tool === building) {
+					const tip = pads[building].kind === 'client'
+						? 'Move along the deck edge. Click the green outline to place the dock.'
+						: 'Place ' + label + ' on the deck. Move the outline to choose a spot.';
+					return cue(tip, '[data-foundation="' + building + '"]');
+				}
 				return cue('Choose ' + label + ' from the construction tray.', '[data-build="' + building + '"]');
 			}
 			let step = guide(bench, source);
@@ -355,7 +359,7 @@ export const lessons: readonly Lesson[] = [
 		(b) => {
 			if (!b.pins[0]) return connect(0, 'Reconnect the replica to receive copies.');
 			if (!b.pins[1])
-				return socket(b, 1, 1, 'Public reads crowd the writer. Try the replica for visitors.', 1);
+				return connect(1, 'Draw fiber from Node.js to the replica for public reads.');
 		},
 	),
 	practice(

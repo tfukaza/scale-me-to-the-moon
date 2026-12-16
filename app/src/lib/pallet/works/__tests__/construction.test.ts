@@ -65,6 +65,19 @@ it('reprojects relative half tiles without changing a single workload measuremen
 	expect(play.receipt).toEqual(receipt);
 });
 
+it('allows a smaller task machine closer to a host without crowding its controls', () => {
+	const floor = {
+		...geometry(1400, 880, 1, 2, false, true),
+		positions: [{ x: 320, y: 300 }, { x: 608, y: 300 }],
+	};
+	const layout = [home, { x: -8, y: 0 }];
+	const task = { ...floor, tiles: [4, 2] };
+	const host = { ...floor, tiles: [4, 4] };
+	expect(sitePlan(task, layout).positions[1].x).toBe(512);
+	expect(sitePlan(host, layout).positions[1].x).toBe(608);
+	expect(sitePlan(task, [home, { x: -10, y: 0 }]).positions[1].x).toBe(608);
+});
+
 it('keeps a keyboard step available at tight desktop homes and restores the chosen site', () => {
 	for (const [floor, pad, dx, dy] of [
 		// S3 between the two FFmpeg rows and the right edge.

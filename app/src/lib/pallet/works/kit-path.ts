@@ -1,7 +1,8 @@
+import { attachment } from './local-bay';
 import { inspectOrder, piece, requestSlip, type Inspection } from '../../game/resources/order';
 import type { Supply } from '../../game/resources/packing-slip';
 import type { PacketLine, Route, Demand } from '../../game/resources/packet-line';
-import { path, measurePath, type PathCard, type PathSettings, type StampTool } from './path';
+import { buffer, path, measurePath, type PathCard, type PathSettings, type StampTool } from './path';
 import { socket, type Port } from './fitting';
 import type { Line } from './types';
 
@@ -137,6 +138,7 @@ function inspect(trial: PacketLine, card: KitCard) {
 	for (const { demand: d, at, via, origin, row, mark, echoed } of trial.received) {
 		mark.request = request(d);
 		const elapsed = at - d.at;
+		mark.roundTripMs = elapsed;
 		const revision = d.put ?? d.expect ?? row?.version ?? 1;
 		const wanted = unpack(manifest(d.key, revision), d.key, revision);
 		// A returned parcel is no proof of a save. A write receipt identifies
@@ -257,7 +259,12 @@ function inspect(trial: PacketLine, card: KitCard) {
 			const stock = probe.stock.flatMap((row) => unpack(row.contents, row.key, row.version, 'cache'));
 			const items = probe.stock.map((row) => row.code).join(' → ');
 			const removed = probe.removed;
-			if (removed) miss = ' · ' + removed.reason + ' at ' + removed.at + ' ms';
+			if (removed) {
+				miss = ' · ' + removed.reason + ' at ' + removed.at + ' ms';
+				if (card.load.edge !== undefined && !mark.diagnosis) {
+					mark.diagnosis = { pad: card.load.edge, summary: 'Kit ' + (d.key + 1) + miss + ' · origin read' };
+				}
+			}
 			mark.input = {
 				label: 'Cache at read',
 				text: probe.at + ' ms · ' + (items ? 'Next out first · ' + items : 'Nothing live') + miss,
@@ -372,7 +379,7 @@ chapter(
 	}),
 );
 const counterLease = { metric: 'budget', max: true, target: 14 } as const;
-chapter('catalog', [
+const [catalog] = chapter('catalog', [
 	{
 		title: 'Twelve different kits',
 		promise: '12 kits · 90 ms each · 14 cr',
@@ -409,16 +416,30 @@ const [overnight] = chapter(
 	],
 	(base) => ({
 		sockets: [
-			{
+			attachment({
 				...base.sockets[0],
 				title: 'Kit storage',
 				help: 'This setting applies to every Node.js host. Each uses its own SQLite file or reaches the same PostgreSQL server over fiber.',
-			},
+			}, 1, 'sqlite'),
 			{ ...base.sockets[1], options: ['Rented', 'Released'] },
 		],
 		start: base.start,
 	}),
 );
+// Same file mount and PostgreSQL lease as the overnight handoff.
+extra.set(catalog, {
+	...catalog,
+	title: 'One file, twelve kits',
+	brief: 'Twelve requests, 15 ms apart. Each has 90 ms. SQLite has one drive here. PostgreSQL has two.',
+	lesson: 'The local file saved two trips but made every lookup wait for the same drive. Two remote drives kept up.',
+	sockets: [
+		{ ...overnight.sockets[0], parts: [{ embedded: false, disks: 2 }, { embedded: true, disks: 1 }] },
+		overnight.sockets[1],
+	],
+	start: [1, 1],
+	promise: '12 kits · 90 ms each',
+	check: [{ metric: 'good', target: 12 }],
+});
 extra.set(overnight, {
 	...overnight,
 	title: 'The second host',
@@ -451,7 +472,7 @@ const samples: Demand[] = [
 	{ at: 0, key: 0, put: 2 },
 	...[5, 37, 69, 133, 165, 229].map((at) => ({ at, key: 0 })),
 ];
-chapter(
+const [, edition] = chapter(
 	'morning-edition',
 	[
 		{
@@ -474,6 +495,34 @@ chapter(
 	],
 	(base) => ({ sockets: [base.sockets[0], base.sockets[1], withReceipt] }),
 );
+// The same CPU and waiting rack used by the launch uplink. Two readers
+// now arrive at the same instant as a save and its later verification.
+extra.set(edition, packPath({
+	...edition,
+	title: 'Two at the gate',
+	promise: '8 kits · 64 ms each · 7 cr',
+	brief: 'Two pallets arrive together, twice. Rae needs her new nozzle. Visitors accept either kit. The replica is provided. Budget 3 for disk, 2 per 1× floor and 1 per waiting place. A 2× CPU doubles the floor price.',
+	lesson: 'A replica can split the reads only after Node.js accepts them. A waiting rack or a second floor admitted the pair. The save receipt still needed the primary.',
+	sockets: [
+		...edition.sockets,
+		{ ...mount(1, 'api', 'Floors', 'One request per floor. Copies share the same host.',
+			['1 floor', 1], ['2 floors', 2]), coreSizes: [1, 2], stackOnly: true, dial: true },
+		buffer,
+		{ ...mount(1, 'cpuSpeed', 'CPU speed', 'Faster processing per request. Disk and fiber time stay the same.',
+			['1× CPU', 1], ['2× CPU', 2]), cpuSpeed: true, dial: true },
+	],
+	start: [1, 1, 1, 0, 0, 0],
+	load: { ...edition.load, requests: [
+		{ at: 0, key: 0, put: 2 }, { at: 0, key: 0 },
+		{ at: 37, key: 0 }, { at: 69, key: 0 },
+		{ at: 101, key: 0, editor: true, expect: 2 }, { at: 101, key: 0 },
+		{ at: 165, key: 0 }, { at: 229, key: 0 },
+	] },
+	check: [
+		{ metric: 'refused', target: 0, max: true }, { metric: 'good', target: 8 },
+		{ metric: 'fresh', target: 1 }, { metric: 'budget', target: 7, max: true },
+	],
+}));
 chapter('edge-cdn', [
 	{
 		title: 'One printed ticket',

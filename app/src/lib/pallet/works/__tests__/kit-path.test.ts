@@ -7,7 +7,10 @@ function measure(key: string, pins: number[]) {
 	const card = kitPath.cards.find((c) => c.id + '/' + c.goal === key)!;
 	return kitPath.run(card, pins, 7143);
 }
-const transfers: Record<string, number[]> = { 'guestbook/1': [0, 0], 'blog/2': [1, 1, 0, 0] };
+const transfers: Record<string, number[]> = {
+	'catalog/1': [0, 0], 'guestbook/1': [0, 0], 'blog/2': [1, 1, 0, 0],
+	'morning-edition/2': [1, 1, 0, 1, 0, 0],
+};
 for (const card of [...kitPath.cards, ...(kitPath.extra?.values() ?? [])]) {
 	const key = card.id + '/' + card.goal;
 	it(card.title + ' verifies the kit that was returned', () => {
@@ -271,7 +274,7 @@ it('shows which address a purge touched and which one the original ticket still 
 	const kept = measure('edge-cdn/2', [1, 0, 0]);
 	expect(fixed.review?.note).toContain('Purge /1 · removed v1');
 	expect(split.review?.note).toContain('Purge /1/v2 · no copy here');
-	expect(split.marks.find((m) => m.purge)?.shelf).toEqual([{ key: 0, version: 1 }]);
+	expect(split.marks.find((m) => m.purge)?.shelf).toEqual([{ key: 0, version: 1, expires: 10055 }]);
 	expect(kept.review?.box.request).toEqual(fixed.review?.box.request);
 	expect(split.review?.box.request).toMatchObject({
 		operation: 'Read',

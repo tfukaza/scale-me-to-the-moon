@@ -23,10 +23,20 @@ async function compareTiers(well) {
 			for (let i = 0; i < pixels.length; i += 4) sum += pixels[i] + pixels[i + 1] + pixels[i + 2];
 			return sum / (width * height * 3);
 		}
+		// The 4×4 plate is ±96 by ±56 about ground, 16 above the anchor.
+		// Follow its 12:7 edge one tile in from the left tip, clear of the
+		// support. An axis-aligned patch at the old tip catches the sky.
+		function sill(rise) {
+			const front = y + rise - 16 + 56;
+			let sum = 0;
+			for (let dx = -72; dx < -54; dx++)
+				sum += brightness(x + dx, front + Math.round(dx * 7 / 12) - 12, 1, 9);
+			return sum / 18;
+		}
 		return [0, 88].map((rise) => [
 			brightness(x - 58, y - 33 + rise, 20, 14),
 			brightness(x + 38, y - 33 + rise, 20, 14),
-			brightness(x - 95, y - 10 + rise, 18, 9),
+			sill(rise),
 		]);
 	});
 	const falloff = lower.map((v, i) => v / roof[i]);

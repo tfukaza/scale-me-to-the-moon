@@ -68,18 +68,28 @@ async function sample(station, dx, dy, width, height) {
 		return Array.from(canvas.getContext('2d').getImageData(x + dx, y + dy, w, h).data);
 	}, [dx, dy, width, height]);
 }
-// A cut has two exposed, warm-white tips. Count distinct bands along the
-// vertical link, ignoring ordinary cyan pulses on the intact cable.
+// The replica strand can pass on either side of the writer's apron.
+// Match the actual 3×3 core and its red collar in fiber.switchable().
+// The apron trim also has warm highlights, and a diagonal cut can
+// put both cores on the same screen row.
 async function tips() {
-	const width = 84;
-	const data = await sample(2, 72, -10, width, 100);
-	let count = 0, last = -3;
+	const width = 400;
+	const data = await sample(2, -240, -64, width, 192);
+	const core = (i) => data[i] === 255 && data[i + 1] === 233 && data[i + 2] === 196;
+	const collar = (i) => data[i] === 255 && data[i + 1] === 105 && data[i + 2] === 94;
+	let count = 0, pixels = 0;
 	for (let i = 0; i < data.length; i += 4) {
-		if (data[i] <= 230 || data[i + 1] <= 200 || data[i + 2] >= 225) continue;
-		const row = Math.floor(i / (4 * width));
-		if (row > last + 2) count++;
-		last = row;
+		if (!core(i)) continue;
+		pixels++;
+		if (core(i - 4) || core(i - 4 * width)) continue;
+		for (let y = -1; y <= 3; y++)
+			for (let x = -1; x <= 3; x++) {
+				const matches = x < 0 || x > 2 || y < 0 || y > 2 ? collar : core;
+				assert(matches(i + 4 * (y * width + x)), 'Incomplete exposed fiber tip');
+			}
+		count++;
 	}
+	assert.equal(pixels, count * 9, 'Stray exposed fiber pixels');
 	return count;
 }
 // The steel housing stays on the floor when only its cable is cut.

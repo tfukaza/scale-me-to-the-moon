@@ -241,7 +241,7 @@ describe('guided workshop', () => {
 
 	it.each([
 		['morning-edition', [0, 1, 0], '[data-fiber]'],
-		['morning-edition', [1, 0, 0], '[data-pad="1"]'],
+		['morning-edition', [1, 0, 0], '[data-fiber]'],
 		['edge-cdn', [0, 1, 0], '[data-fiber]'],
 		['edge-cdn', [1, 1, 1], '[data-pad="2"]'],
 		['receipts', [1, 2, 0, 1, 0], '[data-pad="2"]'],

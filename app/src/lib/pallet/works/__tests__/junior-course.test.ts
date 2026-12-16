@@ -58,14 +58,15 @@ for (const [i, s] of juniorKits.entries()) {
 	});
 }
 
-it('offers three independent rematches without replacing the underlying goal or its settings', () => {
+it('offers four independent rematches without replacing the underlying goal or its settings', () => {
 	const designs: Record<string, number[]> = {
+		'request-path/3': [1, 2, 0, 2],
 		'people/3': [2, 1, 0],
 		'viral-link/1': [2, 0, 0, 0, 0],
 		'celebrity/2': [2, 1, 2, 2, 1, 1],
 	};
 	const rematches = juniorKits.filter((s) => extras.get(s)?.card.sockets === s.card.sockets);
-	expect(rematches).toHaveLength(3);
+	expect(rematches).toHaveLength(4);
 	for (const base of rematches) {
 		const next = extras.get(base)!;
 		const key = base.key.slice(5);
@@ -79,14 +80,20 @@ it('offers three independent rematches without replacing the underlying goal or 
 it('keeps repair and rush benches independent of the original Junior boards and saved layouts', () => {
 	const benches = juniorKits.filter(s => extras.has(s) && extras.get(s)!.card.sockets !== s.card.sockets);
 	expect(benches.map(s => s.key)).toEqual([
+		'kits/render-farm/1', 'kits/render-farm/2', 'kits/upload-intake/1', 'kits/upload-intake/2',
 		'kits/indexes/1', 'kits/indexes/2', 'kits/shared-machine/1', 'kits/shared-machine/2',
 	]);
 	for (const base of benches) {
 		const lab = extras.get(base)!;
 		expect(lab.key).toBe(base.key + '/extra');
 		expect(urlFor(lab)).toContain('&extra=1');
-		expect(lab.card.sockets).toHaveLength(5);
-		expect(lab.card.sockets).toBe(extras.get(benches[0])!.card.sockets);
+		if (lab.card.sockets.some(s => s.local)) {
+			expect(lab.card.sockets).toHaveLength(5);
+			expect(lab.card.sockets[3].jack).toBe(1);
+		} else {
+			expect(lab.card.sockets).toHaveLength(5);
+			expect(lab.card.sockets).toBe(extras.get(benches.find(b => b.card.id === 'indexes')!)!.card.sockets);
+		}
 		expect(lab.measure(lab.card.start).checks.every(passes)).toBe(false);
 		expect(base.measure(juniorWins[base.key.slice(5)]).checks.every(passes)).toBe(true);
 	}

@@ -77,10 +77,11 @@ export function runIndexed(card: IndexedCard, pins: readonly number[], seed: num
 		if (start > t.now) {
 			const wait = t.mark(t.now, 2, 'wait', key, label + (start - t.now) + ' ms in queue', from, start);
 			wait.workerSlot = node;
-			if (op !== 'copy') wait.waitingFor = op;
+			wait.waitingFor = op === 'read' ? 'read' : 'write';
+			if (op !== 'read') wait.version = version;
 		}
 		const action = op === 'write' ? 'store row' : op === 'copy' ? 'update index' : 'read';
-		t.mark(
+		const service = t.mark(
 			start,
 			2,
 			op,
@@ -89,7 +90,11 @@ export function runIndexed(card: IndexedCard, pins: readonly number[], seed: num
 			start > t.now ? undefined : from,
 			start + work,
 			version,
-		).workerSlot = node;
+		);
+		// Each partition owns its processor. An in-place index update
+		// has no incoming hop even if its drive was immediately free.
+		service.workerSlot = service.diskLane = node;
+		service.queue = { pool: 0, processor: start - t.now, service: work };
 		return start + work;
 	}
 
@@ -282,7 +287,10 @@ export function runIndexed(card: IndexedCard, pins: readonly number[], seed: num
 		m.stockKey = 'row' in order ? order.row.id : order.id;
 		if ('row' in order && m.op === 'work' && m.pad === 1) m.version = order.row.revision;
 	}
-	receipt.fitted = card.pads.map((_, i) => ({ offline: i === 3 && !p.shelf }));
+	receipt.fitted = card.pads.map((_, i) => ({
+		offline: i === 3 && !p.shelf,
+		diskLanes: i === 2 ? store.primary.nodes.length : undefined,
+	}));
 	for (const [i, goal] of card.goals.entries()) {
 		const miss = misses.get(goal[0]);
 		if (miss) receipt.checks[i].focus = receipt.marks.indexOf(miss);
