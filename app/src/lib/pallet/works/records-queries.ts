@@ -336,12 +336,13 @@ function pages(t: Trial, w: Wiring, data: FieldData) {
 	}
 	if (data.rename) {
 		const writes = 1 + copies.length;
+		const writeMs = 3;
 		t.count('editWrites', writes);
 		const later = !!kit && w.secondary === 'later';
 		// A background refresh submits its next copy only when the preceding
 		// update finishes. Reads can therefore arrive between two updates.
 		function submit(i: number) {
-			const done = t.lanes.reserve(2, t.now, 3) + 3;
+			const done = t.lanes.reserve(2, t.now, writeMs) + writeMs;
 			t.at(done, () => {
 				if (!i) owners.set(edited, 2);
 				else rows.seed({ ...rows.primary.get(copies[i - 1])!, label: 2 });
@@ -370,6 +371,12 @@ function pages(t: Trial, w: Wiring, data: FieldData) {
 					);
 					Object.assign(receipt, inspectOrder([part], [actual], done, 200));
 					receipt.request = requestSlip(0, 'Update', 'Blueprint', '· tank ' + edited, [part]);
+					// Only the master and copies already written held up this receipt.
+					receipt.diagnosis = {
+						pad: 2,
+						summary: 'Tank ' + edited + ' · ' + (i + 1) + (i ? ' writes × ' : ' write · ') + writeMs + ' ms',
+					};
+					t.sample('ack', receipt);
 				}
 				if (later && i + 1 < writes) submit(i + 1);
 			});
@@ -621,6 +628,16 @@ export function readRequests(t: Trial, w: Wiring, q: Queries) {
 							delay +
 							' ms';
 						t.count('stale', inspected.stale.length);
+						if (result.packageId !== undefined && inspected.stale.length) {
+							const { wanted, actual } = inspected.order.wells[inspected.stale[0]];
+							if (actual && wanted && actual.part === q.fields?.kit?.shared) {
+								delivery.diagnosis = {
+									pad,
+									summary: 'Tank ' + actual.key + ' · Copy v' + actual.revision + ' · need v' + wanted.revision,
+								};
+								t.sample('stale', delivery);
+							}
+						}
 					}
 					if (result.page && controller === 1) {
 						const page = result.page;

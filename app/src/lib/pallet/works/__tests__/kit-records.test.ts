@@ -57,20 +57,42 @@ it('preserves the two actual model parts, with an independent join for a tank', 
 	expect(run('product-catalog', 1, 33, 0, 1).checks[0].value).toBe(3);
 });
 
-it('trades a cheap early confirmation for stale tanks on two unrelated record shapes', () => {
-	for (const [id, goal, prefix, wait] of [
-		['byline', 1, 1, 222],
-		['product-catalog', 3, 33, 303],
+it('traces confirmed writes separately from stale reads on two unrelated record shapes', () => {
+	for (const [id, goal, prefix, wait, writes, readAt] of [
+		['byline', 1, 1, 222, 74, 232],
+		['product-catalog', 3, 33, 303, 101, 240],
 	] as const) {
 		const sync = run(id, goal, prefix, 1, 0);
 		const later = run(id, goal, prefix, 2, 0);
 		const linked = run(id, goal, prefix, 0, 1);
+		const hybrid = run(id, goal, prefix, 2, 1);
 		expect(sync.checks.slice(0, 2).map((c) => c.value)).toEqual([wait, 0]);
+		expect(sync.marks[sync.checks[0].focus!]).toMatchObject({
+			at: wait,
+			request: { operation: 'Update' },
+			diagnosis: { pad: 2, summary: 'Tank 1 · ' + writes + ' writes × 3 ms' },
+		});
 		expect(later.checks[0].value).toBe(3);
 		expect(later.checks[1].value).toBeGreaterThan(0);
-		expect(later.marks.some((m) => m.stale?.length)).toBe(true);
+		expect(later.marks[later.checks[0].focus!]).toMatchObject({
+			at: 3,
+			diagnosis: { pad: 2, summary: 'Tank 1 · 1 write · 3 ms' },
+		});
+		expect(later.marks[later.checks[1].focus!]).toMatchObject({
+			at: readAt,
+			request: { operation: 'Read' },
+			diagnosis: { pad: 2, summary: 'Tank 1 · Copy v1 · need v2' },
+		});
 		expect(linked.checks.slice(0, 2).map((c) => c.value)).toEqual([3, 0]);
 		expect(linked.checks.every(passes)).toBe(true);
+		expect(hybrid.checks).toEqual(linked.checks);
+		expect(hybrid.marks.filter((m) => m.diagnosis)).toHaveLength(1);
+
+		const card = kitRecords.cards.find((c) => c.id === id && c.goal === goal)!;
+		const relaxed = kitRecords.run({ ...card, targets: [['ack', 'Save', 500, true]] }, [prefix, 1, 0], 7143);
+		expect(relaxed.checks.every(passes)).toBe(true);
+		expect(relaxed.marks).toEqual(sync.marks);
+		expect(relaxed.checks[0].focus).toBe(sync.checks[0].focus);
 	}
 });
 

@@ -203,7 +203,7 @@ function inspect(trial: PacketLine, card: KitCard) {
 				summary: families[d.parcel.stamp] + ' · Saved at ' + owner + ' → Read at ' + shelf,
 			};
 		} else if (
-			(via === 'cache' || (via === 'secondary' && !split)) &&
+			(via === 'cache' || (via === 'secondary' && !split) || (edge && via === 'primary')) &&
 			row &&
 			!d.put &&
 			d.expect !== undefined &&
@@ -211,16 +211,17 @@ function inspect(trial: PacketLine, card: KitCard) {
 		) {
 			// The shelf may already have changed by the time this clone arrives.
 			const source = via === 'cache' ? 'Cached' : shelf;
-			const label = d.editor ? 'Rae' : 'Kit ' + (d.key + 1) + address;
+			const label = d.editor ? 'Rae' : via === 'primary' ? trial.address(d) : 'Kit ' + (d.key + 1) + address;
 			mark.diagnosis = {
 				pad: origin,
 				summary: label + ' · ' + source + ' v' + row.version + ' · need v' + d.expect,
 			};
 		}
 		const prior = save && (split || !result.slip.complete) ? 'Saved at ' + save.name + ' → ' : '';
-		const query = card.showQuery && trial.queries.get(d);
+		const query = trial.queries.get(d);
 		if (
-			query && !d.put && !mark.diagnosis && mark.from !== undefined && result.slip.complete && result.slip.late
+			!split && query && !d.put && !mark.diagnosis && mark.from !== undefined &&
+			result.slip.complete && result.slip.late
 		) {
 			// Follow this request's longest queue only when it covers the miss
 			// on its own. Keep smaller waits visible on the same ticket.
@@ -240,6 +241,17 @@ function inspect(trial: PacketLine, card: KitCard) {
 			}
 		}
 		const probe = trial.probes.get(d);
+		// An origin fetch after a miss is different from skipping the shelf.
+		// Diagnose the route taken by this read, regardless of its grading.
+		if (
+			card.load.edge !== undefined && !d.put && !d.editor && !probe &&
+			query && via === 'primary' && !mark.diagnosis
+		) {
+			mark.diagnosis = {
+				pad: card.load.edge,
+				summary: trial.address(d) + ' · Cache bypassed',
+			};
+		}
 		let miss = '';
 		if (probe && !save) {
 			const stock = probe.stock.flatMap((row) => unpack(row.contents, row.key, row.version, 'cache'));
@@ -269,7 +281,7 @@ function inspect(trial: PacketLine, card: KitCard) {
 			Math.round(elapsed * 100) / 100 +
 			' ms' +
 			(result.slip.late ? ' · late' : '') +
-			(query ? ' · ' + query.busy + ' busy at admission · ' + query.serviceMs + ' ms query' : '');
+			(card.showQuery && query ? ' · ' + query.busy + ' busy at admission · ' + query.serviceMs + ' ms query' : '');
 		if (d.put && card.fixed.copy && origin === 2) {
 			const remote = trial.appliedAtReply.get(d);
 			const stock = remote ? unpack(remote.contents, remote.key, remote.version, 'secondary') : [];

@@ -233,6 +233,27 @@ it('swapping modules without moving the lead leaves the original owner handling 
 		expect(r.marks.every((m) => m.routeVia !== 'filter-router')).toBe(true);
 	}
 });
+it('distinguishes a bypassed cache, an origin miss and a replaced edition', () => {
+	const bypass = measure('edge-cdn/1', [0, 0, 0]);
+	const direct = bypass.marks[bypass.checks[1].focus!];
+	expect(direct).toMatchObject({
+		at: 123,
+		slip: { complete: true, late: false },
+		diagnosis: { pad: 3, summary: '/1 · Cache bypassed' },
+	});
+	const cached = measure('edge-cdn/1', [1, 0, 0]);
+	expect(cached.marks.filter((m) => m.slip).every((m) => !m.diagnosis)).toBe(true);
+	const shared = measure('edge-cdn/3', [1, 1, 0]);
+	expect(shared.marks.find((m) => m.slip && !m.slip.complete)).toMatchObject({
+		at: 146,
+		diagnosis: { pad: 2, summary: '/1 · PostgreSQL v2 · need v1' },
+	});
+	const card = kitPath.cards.find((c) => c.id === 'edge-cdn' && c.goal === 1)!;
+	const relaxed = kitPath.run({ ...card, check: [{ metric: 'fetches', max: true, target: 6 }] }, card.start, 7143);
+	expect(relaxed.marks).toEqual(bypass.marks);
+	expect(relaxed.checks[0].focus).toBe(bypass.checks[1].focus);
+});
+
 it('the reader sees the actual CDN clone, including an obsolete part', () => {
 	const stale = measure('edge-cdn/2', [1, 0, 0])
 		.marks.filter((m) => m.order)
@@ -305,7 +326,15 @@ it('isolates stale readback from latency on the same visitor schedule', () => {
 	const route = pathWins['morning-edition/1'];
 	expect(first.card.start[2]).toBe(route[2]);
 	expect(new Playback(first, route).passed).toBe(true);
-	expect(new Playback(first, [1, 0, 1]).passed).toBe(false);
+	for (const pins of [first.card.start, [1, 0, 1]]) {
+		const queued = new Playback(first, pins);
+		expect(queued.passed).toBe(false);
+		expect(queued.receipt.marks[queued.problem]).toMatchObject({
+			at: 85,
+			diagnosis: { pad: 2, summary: 'Kit 1 · Disk wait 27 ms · 16 ms late' },
+			slip: { complete: true, lateByMs: 16 },
+		});
+	}
 	const stale = new Playback(check, route);
 	const current = new Playback(check, pathWins['morning-edition/2']);
 	expect(stale.receipt.checks.map((c) => c.value)).toEqual([7, 0]);
