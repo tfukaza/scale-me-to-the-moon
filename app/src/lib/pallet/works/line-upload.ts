@@ -5,8 +5,9 @@ import { inspectOrder, requestSlip } from '../../game/resources/order';
 import type { Mark } from './types';
 import { messageHopMs } from '../../game/traffic';
 import type { Machine } from '../../factory/topology';
-import { bench, fit, type Goal, type LineCard, type StationPlan, type Tape, type Upload } from './line-core';
+import { bench, fit, Tape, type Goal, type LineCard, type StationPlan, type Upload } from './line-core';
 
+const apiLimit = 8;
 const intake = {
 	id: 'upload-intake',
 	pads: bench(
@@ -41,7 +42,7 @@ const intake = {
 			0,
 			'poll',
 			'Poll interval',
-			'Judges keep checking until completion. Status checks and new uploads share Node.js.',
+			'Uploads and status checks share ' + apiLimit + ' places on Node.js, including the one running.',
 			['100 ms', 100],
 			['250 ms', 250],
 			['500 ms', 500],
@@ -159,37 +160,24 @@ export const uploads: LineCard[] = [
 	},
 ];
 
-/** The sampled GET follows its own reservations, including the last observer's.
- * A refusal at the API never reached SQL. A successful lookup travels back
- * to Node.js before the client sees the stamped receipt. */
-function statusPath(tape: Tape, job: Job, poll: Poll) {
+function visit(tape: Tape, job: Job, pad: number, from: number, depart: number, slot: PollVisit) {
 	const label = job.name + ' · Check ID ' + job.id;
-	function visit(pad: number, from: number, depart: number, slot: PollVisit, refused: boolean) {
-		const waiting = slot.start > slot.arrive;
-		if (waiting) {
-			const wait = tape.record(slot.arrive, pad, 'wait', job.id, label, from, slot.start);
-			if (wait) {
-				wait.waitingFor = 'read';
-				wait.departed = depart;
-			}
+	const waiting = slot.start > slot.arrive;
+	if (waiting) {
+		const wait = tape.record(slot.arrive, pad, 'wait', job.id, label, from, slot.start);
+		if (wait) {
+			wait.waitingFor = 'read';
+			wait.departed = depart;
 		}
-		const read = tape.record(
-			slot.start,
-			pad,
-			refused ? 'drop' : 'read',
-			job.id,
-			refused ? label + ' · refused' : label,
-			waiting ? undefined : from,
-			slot.end,
-		);
-		if (read && !waiting) read.departed = depart;
 	}
-	visit(1, 0, poll.at, poll.api, poll.refusedBy === 'api');
-	if (!poll.db) return;
-	visit(4, 1, poll.api.end, poll.db, poll.refusedBy === 'db');
-	if (poll.refusedBy) return;
-	const returned = tape.record(poll.responded, 1, 'reply', job.id, label + ' · ' + poll.state, 4);
-	if (returned) returned.departed = poll.db.end;
+	const refused = slot.start === slot.end;
+	const reason = slot.apiFull !== undefined ? ' · Node.js full (' + slot.apiFull + ')' : ' · refused';
+	const read = tape.record(
+		slot.start, pad, refused ? 'drop' : 'read', job.id, refused ? label + reason : label,
+		waiting ? undefined : from, slot.end,
+	);
+	if (read && !waiting) read.departed = depart;
+	if (read && slot.apiFull !== undefined) read.bufferFull = 'intake';
 }
 
 function statusReply(mark: Mark, job: Job, poll: Poll, last: boolean) {
@@ -206,10 +194,12 @@ function statusReply(mark: Mark, job: Job, poll: Poll, last: boolean) {
 	mark.contents = 'receipts';
 	if (state === '503' && (poll.refusedBy === 'api' || poll.refusedBy === 'db')) {
 		const api = poll.refusedBy === 'api';
-		const check = poll === job.pollLog[0] ? 'first poll' : 'poll';
+		const check = poll === job.firstPoll ? 'first poll' : 'poll';
+		const full = api && poll.api.apiFull !== undefined;
 		mark.diagnosis = {
 			pad: api ? 1 : 4,
-			summary: job.name + ' · ' + (api ? 'Node.js' : 'PostgreSQL') + ' refused ' + check + ' · 503',
+			summary: job.name + ' · ' + (api ? 'Node.js' : 'PostgreSQL') +
+				(full ? ' full (' + poll.api.apiFull + ') · ' : ' refused ') + check + ' · 503',
 		};
 	}
 	if (recordedAt !== undefined)
@@ -317,6 +307,9 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 		const box = batch.boxes?.[i];
 		return box ? { ...file, size: box.payload.length * chunk } : file;
 	});
+	// Keep every observer's actual intake visit, including those still in
+	// flight on the return at close. The journal samples only one observer.
+	const unsampled = new Map<PollVisit, { job: Job; sent: number }>();
 	const service = uploadService({
 		files,
 		clients: batch.clients,
@@ -328,6 +321,8 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 		delayMs: 600,
 		queryWork: 0.15,
 		maxWait: 100,
+		apiLimit,
+		onPollAdmission: (job, sent, slot) => unsampled.set(slot, { job, sent }),
 		chunk,
 		tick,
 		stagger: 9,
@@ -354,11 +349,24 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 			const before = received.get(job.id) ?? 0;
 			if (job.bytes === before) continue;
 			received.set(job.id, job.bytes);
+			// The refused POST below is itself the last byte arriving at the host.
+			if (job.rejected && job.final === at) continue;
 			tape.record(at, 1, 'write', job.id, job.name + ' · ' + job.bytes + '/' + job.size + ' MiB', 0);
 		}
 	}
 	service.advanceTo(batch.duration);
 	showPeak(tape, batch, service.bodyPeak, chunk);
+	function statusPath(job: Job, poll: Poll) {
+		if (!unsampled.delete(poll.api)) return;
+		visit(tape, job, 1, 0, poll.at, poll.api);
+		if (!poll.db) return;
+		visit(tape, job, 4, 1, poll.api.end, poll.db);
+		if (poll.refusedBy) return;
+		const label = job.name + ' · Check ID ' + job.id + ' · ' + poll.state;
+		const returned = tape.record(poll.responded, 1, 'reply', job.id, label, 4);
+		if (returned) returned.departed = poll.db.end;
+	}
+	const activity = new Tape(batch.duration);
 	let damaged = 0;
 	for (const j of service.jobs) {
 		stagingPath(tape, batch, j, chunk);
@@ -384,7 +392,18 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 				row.contents = 'receipts';
 			}
 		};
-		const refused = j.rejected && mark(j.final, 1, 'drop', 'Upload refused behind status checks', 0);
+		const post = j.submission;
+		if (post && !j.rejected) {
+			const label = j.name + ' · Submit upload';
+			if (post.start > post.arrive) activity.record(post.arrive, 1, 'wait', j.id, label, undefined, post.start);
+			activity.record(post.start, 1, 'work', j.id, label, undefined, post.end);
+		}
+		const refused = j.rejected && mark(j.final, 1, 'drop', 'Upload refused', 0);
+		if (refused && post?.apiFull !== undefined) {
+			refused.bufferFull = 'intake';
+			refused.text += ' · Node.js full (' + post.apiFull + ')';
+			refused.diagnosis = { pad: 1, summary: refused.text };
+		}
 		if (refused && box) {
 			refused.request = requestSlip(j.start, 'Create', 'Package', 'Job ' + j.id, box.payload);
 			Object.assign(refused, inspectOrder(box.wanted, []));
@@ -463,9 +482,9 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 				: undefined;
 		let previous = '';
 		for (const poll of j.pollLog) {
-			if (poll === seen || poll === stale || poll.state === previous) continue;
+			if (poll === seen || poll === stale || (poll.state === previous && poll !== j.firstPoll)) continue;
 			previous = poll.state;
-			statusPath(tape, j, poll);
+			statusPath(j, poll);
 			const reply = mark(
 				poll.reply,
 				0,
@@ -477,11 +496,11 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 				statusReply(reply, j, poll, false);
 				// Only the first lookup validates the issued ID. A later refusal
 				// remains visible in the trace, but does not invalidate that ID.
-				if (!j.aborted && poll === j.pollLog[0] && j.firstPollOk === false) tape.sample('ids', reply);
+				if (!j.aborted && poll === j.firstPoll && j.firstPollOk === false) tape.sample('ids', reply);
 			}
 		}
 		if (seen && j.ready !== undefined) {
-			statusPath(tape, j, seen);
+			statusPath(j, seen);
 			const last = mark(
 				seen.reply,
 				0,
@@ -509,7 +528,7 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 					};
 			}
 		} else if (stale) {
-			statusPath(tape, j, stale);
+			statusPath(j, stale);
 			const stuck = mark(
 				stale.reply,
 				0,
@@ -525,6 +544,9 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 			}
 		}
 	}
+	for (const [slot, { job, sent }] of unsampled) visit(activity, job, 1, 0, sent, slot);
+	for (const m of tape.marks) if (m.pad === 1) activity.marks.push(m);
+	tape.fitted = [{}, { activity: activity.marks.sort((a, b) => a.at - b.at) }];
 	const metrics = service.metrics();
 	tape.count('ids', metrics['Valid acks within 500 ms']);
 	tape.count('ready', metrics['Jobs completed by deadline'] - damaged);

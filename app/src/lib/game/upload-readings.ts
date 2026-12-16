@@ -148,7 +148,9 @@ export function uploadReadings(p: UploadPlan, state: Readings) {
 					j.bytes + '/' + j.size + ' MiB',
 					ms(j.final),
 					ms(j.ack),
-					j.history[0] ?? (j.aborted ? 'Disconnected' : j.rejected ? '503' : '—'),
+					j.firstPoll
+						? ms(j.firstPoll.reply) + ' · ' + j.firstPoll.state
+						: j.aborted ? 'Disconnected' : j.rejected ? '503' : '—',
 					ms(j.ready),
 					j.seen === p.clients ? ms(j.observed) : '—',
 					ms(j.wait),

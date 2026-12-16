@@ -1,8 +1,8 @@
 import { ms, uploadReadings } from './upload-readings';
-import type { Board, Machine } from '../factory/topology';
+import { serviceCapacity, type Board, type Machine } from '../factory/topology';
 import type { Trace } from '../factory/workload';
 import { ConnectionPool } from '../factory/connection-pool';
-import { queuedTasks } from '../factory/machine-service';
+import { busyLanes, queuedTasks, setLanes } from '../factory/machine-service';
 import { Engine } from './engine/engine';
 import type { ServiceState } from './engine/kernel';
 import { steadyService } from './engine/service';
@@ -35,6 +35,12 @@ export interface UploadPlan {
 	memoryLimit?: number;
 	queryWork: number;
 	maxWait: number;
+	/** POST and GET share these places, including the request running on the processor. */
+	apiLimit?: number;
+	/** Each parallel stack runs at the API machine's own speed. */
+	apiStacks?: number;
+	/** All status reads, including judges outside the sampled client history. */
+	onPollAdmission?: (job: Job, sent: number, visit: PollVisit) => void;
 	chunk: number;
 	tick: number;
 	clients: number;
@@ -58,6 +64,10 @@ export interface PollVisit {
 	readonly arrive: number;
 	readonly start: number;
 	readonly end: number;
+	/** Physical stack on a parallel API. Refused requests never acquire one. */
+	readonly lane?: number;
+	/** Only set when all places were occupied, independent of the patience limit. */
+	readonly apiFull?: number;
 }
 /** One physical body operation, observed when the store completes or refuses it. */
 export interface StagingVisit extends PollVisit {
@@ -101,6 +111,7 @@ export interface Job extends UploadFile {
 	aborted?: boolean;
 	abortedAt?: number;
 	final?: number;
+	submission?: PollVisit;
 	ack?: number;
 	startWork?: number;
 	ready?: number;
@@ -110,6 +121,8 @@ export interface Job extends UploadFile {
 	error?: string;
 	unknown?: boolean;
 	rejected?: boolean;
+	/** The original GET can return after a refused retry. Histories stay in reply order. */
+	firstPoll?: Poll;
 	firstPollOk?: boolean;
 	seen: number;
 	polls: number;
@@ -179,7 +192,15 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 	const traffic = engine.traffic;
 	const service = steadyService(engine);
 	service.patience = (_, at) => at + p.maxWait;
-	const rate = serviceRate(p.api, service);
+	const stacks = p.apiStacks ?? 1;
+	if (!Number.isSafeInteger(stacks) || stacks < 1) throw new RangeError('Expected whole, positive API stacks.');
+	const processor = service.machine(p.api.id);
+	const singleRate = serviceRate(p.api, service), rate = singleRate * stacks;
+	if (stacks > 1) service.rate = (node) => node === p.api ? rate : serviceCapacity(node);
+	// Even without a cap, keep the parallel reservations to count exact
+	// queue depth when several cores finish at slightly different times.
+	const apiLimit = p.apiLimit ?? (stacks > 1 ? Infinity : undefined);
+	if (apiLimit !== undefined) setLanes(processor, stacks, 0);
 	const pool = new ConnectionPool(12, p.maxWait);
 	const schedule = (at: number, run: Event['run']) => {
 		if (at < p.duration) engine.schedule(at, { run });
@@ -200,7 +221,12 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 		busy: 0,
 	}));
 	const bucket = (at: number) => seconds[Math.min(seconds.length - 1, Math.floor(at / 1000))];
-	const depth = () => queuedTasks(service.machine(p.api.id), rate, engine.now);
+	const depth = () => {
+		if (!processor.held) return queuedTasks(processor, rate, engine.now);
+		let pending = 0;
+		for (const end of processor.held) if (end > engine.now) pending++;
+		return pending - busyLanes(processor, engine.now);
+	};
 	// POST admission occurs at the final byte. A status read goes through the
 	// same processor, then borrows a connection for its indexed lookup.
 	function request(
@@ -240,8 +266,10 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 			}
 			traffic.count(cable);
 			const grant = api ? undefined : pool.reserve(at);
-			const slot =
-				api || grant ? serveInTurn(trace, node, grant?.start ?? at, service, api ? 1 : p.queryWork) : undefined;
+			const limit = api ? apiLimit : undefined;
+			const slot = api || grant
+				? serveInTurn(trace, node, grant?.start ?? at, service, api ? 1 : p.queryWork, limit)
+				: undefined;
 			if (!slot || 'failure' in slot) {
 				if (grant) pool.commit(grant, grant.start);
 				traffic.stay(trace, node.id, at, at, at, { rejected: true });
@@ -252,17 +280,30 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 				}
 				// Count refusals at admission even when an earlier reply ends the watch in flight.
 				if (read) job.failures++;
-				done(at, false, { arrive: at, start: at, end: at });
+				// Admission has already released reservations ending at this instant.
+				const full = limit !== undefined && (processor.held?.length ?? 0) >= limit;
+				const visit = { arrive: at, start: at, end: at, ...(full && { apiFull: limit }) };
+				if (api && read) p.onPollAdmission?.(job, trace.start, visit);
+				done(at, false, visit);
 				return;
 			}
 			if (grant) pool.commit(grant, slot.end);
 			traffic.stay(trace, node.id, at, slot.start, slot.end);
+			const visit = {
+				arrive: at, start: slot.start, end: slot.end,
+				...(api && stacks > 1 && { lane: slot.lane }),
+			};
 			if (api) {
-				if (!read) job.wait = slot.start - at;
+				if (read) p.onPollAdmission?.(job, trace.start, visit);
+				else {
+					job.submission = visit;
+					job.wait = slot.start - at;
+				}
 				sample.depth = Math.max(sample.depth, depth());
 				for (let t = slot.start; t < Math.min(slot.end, p.duration);) {
 					const next = Math.min(slot.end, (Math.floor(t / 1000) + 1) * 1000);
-					bucket(t).busy += next - t;
+					// Fraction of the installed CPU pool occupied in this second.
+					bucket(t).busy += (next - t) / stacks;
 					t = next;
 				}
 			}
@@ -273,7 +314,7 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 					traffic.leg(trace, from, node.id, end, end + replyMs, true);
 				}
 				traffic.end(trace.id, end + replyMs, false);
-				done(end, true, { arrive: at, start: slot.start, end });
+				done(end, true, visit);
 			});
 		}
 	}
@@ -306,7 +347,10 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 			if (index === 0) {
 				job.latest = response;
 				if (job.pollLog.length < 512) job.pollLog.push(response);
-				if (!job.history.length) job.firstPollOk = status !== '503' && status !== '404';
+				if (response.at === at) {
+					job.firstPoll = response;
+					job.firstPollOk = status !== '503' && status !== '404';
+				}
 				if (job.history.length < 100) job.history.push(ms(time) + ' · ' + status);
 			}
 			if (status === '404') {
@@ -452,13 +496,15 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 	}
 	function submit(job: Job, time: number) {
 		job.final = time;
-		request(job, time, false, p.fiber, p.api, (at, ok) => {
+		request(job, time, false, p.fiber, p.api, (at, ok, visit) => {
 			if (!ok) {
+				job.submission = visit;
 				job.rejected = true;
+				const reason = visit.apiFull !== undefined
+					? 'API intake full (' + visit.apiFull + ').'
+					: 'The API queue exceeded the ' + p.maxWait + ' ms wait limit.';
 				job.error =
-					'503 · The API queue exceeded the ' +
-					p.maxWait +
-					' ms wait limit. ' +
+					'503 · ' + reason + ' ' +
 					bucket(at).gets +
 					' status polls had already arrived this second. The upload never reached a worker.';
 				return;
@@ -501,7 +547,7 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 		}
 		if (p.db) return request(job, sent, false, p.api.id, p.db, commit);
 		const disk = service.machine(p.api.id + '/disk');
-		const slot = serveProcessor(disk, sent, rate / p.queryWork, sent + p.maxWait);
+		const slot = serveProcessor(disk, sent, singleRate / p.queryWork, sent + p.maxWait);
 		if (slot === 'queue') return commit(sent, false, { arrive: sent, start: sent, end: sent });
 		schedule(slot.end, (end) => commit(end, true, { arrive: sent, start: slot.start, end }));
 	}

@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { FeedProjection } from '../../../game/resources/feed-projection';
 import { PackageStore } from '../../../game/resources/package-store';
 import { piece } from '../../../game/resources/order';
+import { FlightTrace, trafficMarks } from '../flight-trace';
 import { juniorLine } from '../junior-line';
 import { passes } from '../playback';
+import { ReplayPace } from '../replay-pace';
 import { lineWins } from './junior-line-fixture';
 
 const get = (key: string) => juniorLine.cards.find((c) => c.id + '/' + c.goal === key)!;
@@ -116,26 +118,66 @@ describe('Junior work orders', () => {
 		expect(values(key, [2, 1, 0, 0])).toEqual([100, 3, 29]);
 		expect(values(key)).toEqual([100, 4, 35]);
 	});
+	it('preserves all upload verdicts across the 576 available installations', () => {
+		let tested = 0;
+		for (const goal of [1, 2, 3]) {
+			const key = 'upload-intake/' + goal;
+			const layouts = get(key).sockets.reduce<number[][]>(
+				(rows, socket) => rows.flatMap((row) => socket.options.map((_, index) => [...row, index])),
+				[[]],
+			);
+			for (const pins of layouts) {
+				const [ticket, report, poll, backoff, chunks, cleanup] = pins;
+				// The pre-limit winning sets, including every equivalent build.
+				const accepted = ticket === 1 && (goal === 1 || (report === 1 && (goal === 2
+					? poll === 2 || (poll === 1 && backoff === 1)
+					: poll < 3 && chunks === 1 && cleanup === 1)));
+				expect(run(key, pins).checks.every(passes), key + ' ' + pins.join(',')).toBe(accepted);
+				tested++;
+			}
+		}
+		expect(tested).toBe(576);
+	});
 	it('traces invalid IDs to the first failed lookup or upload, keeping later refused polls visible', () => {
 		const key = 'upload-intake/2';
 		const fast = run(key, [1, 1, 0, 0, 0, 0]);
-		expect(fast.checks.map((c) => c.value)).toEqual([4, 7, 4]);
+		expect(fast.checks.map((c) => c.value)).toEqual([3, 6, 4]);
 		const miss = fast.marks[fast.checks[0].focus!];
-		expect(miss.diagnosis).toEqual({ pad: 1, summary: 'Zoe · Node.js refused first poll · 503' });
+		expect(miss.diagnosis).toEqual({ pad: 1, summary: 'Luna · Node.js full (8) · first poll · 503' });
 		const firstRead = (id: number) => fast.marks.find((m) => m.key === id && m.request?.operation === 'Read');
 		expect(firstRead(miss.key)).toBe(miss);
-		const retry = fast.marks.find((m) => m.slip && !m.slip.complete)!;
-		expect(retry.at).toBeLessThan(miss.at);
-		expect(retry.diagnosis?.summary).toBe('Bo · Node.js refused poll · 503');
+		const retry = fast.marks.find((m) => m.key === 2 && m.slip && !m.slip.complete)!;
+		expect(retry.diagnosis?.summary).toBe('Bo · Node.js full (8) · poll · 503');
 		expect(firstRead(retry.key)?.input?.text).toContain('Running');
 
 		const slower = run(key, [1, 1, 1, 0, 0, 0]);
 		expect(slower.checks.map((c) => c.value)).toEqual([6, 7, 6]);
-		expect(slower.marks[slower.checks[0].focus!]).toMatchObject({
-			pad: 1,
-			stage: 'Refused',
-			text: 'Mika · Upload refused behind status checks',
+		const upload = slower.marks[slower.checks[0].focus!];
+		expect(upload).toMatchObject({
+			at: 1200, pad: 1, stage: 'Refused', bufferFull: 'intake',
+			text: 'Mika · Upload refused · Node.js full (8)',
 		});
+		// A retry can fail before the first invalid ID without invalidating the original ID.
+		expect(slower.marks.find((m) => m.slip && !m.slip.complete)!.at).toBeLessThan(upload.at);
+		expect(trafficMarks(slower).filter((m) => m.key === 7 && m.from === 0 && m.at === upload.at)).toEqual([upload]);
+	});
+	it('counts each full intake once across all observers, including those outside the journal sample', () => {
+		const key = 'upload-intake/2';
+		const fast = run(key, [1, 1, 0, 0, 0, 0]);
+		const traffic = trafficMarks(fast);
+		const losses = traffic.filter((m) => m.bufferFull).sort((a, b) => a.at - b.at);
+		expect(losses).toHaveLength(400);
+		expect(losses.filter((m) => m.stage === 'Refused')).toHaveLength(2);
+		expect(losses.every((m) => m.pad === 1 && m.from === 0 && m.op === 'drop')).toBe(true);
+		expect(losses[0].at).toBeCloseTo(401.864);
+		expect(fast.marks.find((m) => m.bufferFull)?.at).toBeCloseTo(420);
+		const trace = new FlightTrace(traffic, new ReplayPace(fast));
+		for (const [at, count] of [[401, 0], [402, 1], [430, 4], [495, 11], [401, 0], [430, 4]]) {
+			trace.seek(at);
+			expect(trace.losses.map((l) => l.count)).toEqual(count ? [count] : []);
+		}
+		expect(trafficMarks(run(key, [1, 1, 1, 0, 0, 0])).filter((m) => m.bufferFull)).toHaveLength(26);
+		expect(trafficMarks(run(key)).some((m) => m.bufferFull)).toBe(false);
 	});
 	it('starts the first GET after the ID, and returns the captured SQL receipt through Node.js', () => {
 		const r = run('upload-intake/1');
@@ -180,7 +222,7 @@ describe('Junior work orders', () => {
 		expect(job.find((m) => m.from === 4 && m.at === seen.departed)?.op).toBe('reply');
 		const fast = run('upload-intake/2', [1, 1, 0, 0, 0, 0]);
 		const refused = fast.marks[fast.checks[0].focus!];
-		expect(refused.at).toBeCloseTo(560.36);
+		expect(refused.at).toBeCloseTo(424);
 		expect(fast.marks.filter((m) => m.key === refused.key && m.at === refused.departed && m.from === 0))
 			.toMatchObject([{ pad: 1, op: 'drop' }]);
 		expect(fast.marks.some((m) => m.key === refused.key && m.pad === 4 && m.departed === refused.departed)).toBe(false);
