@@ -1,7 +1,8 @@
 // Test the normal controls in fresh browser contexts. Solutions stay in test files.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
-const base = (process.env.YARD_URL || 'http://127.0.0.1:5197') + '/preview/pallet-works';
+import { site } from './campaign-site.mjs';
+const base = site + '/preview/pallet-works';
 const browser = await chromium.launch();
 async function run(width, height, deviceScaleFactor) {
 	const phone = width < 500;

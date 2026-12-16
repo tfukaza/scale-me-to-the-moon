@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
-const url = (process.env.YARD_URL || 'http://127.0.0.1:5197') + '/preview/pallet-works?mode=kits';
+import { site } from './campaign-site.mjs';
+const url = site + '/preview/pallet-works?mode=kits';
 const browser = await chromium.launch();
 async function course(width, height, deviceScaleFactor) {
 	const phone = width < 500;
