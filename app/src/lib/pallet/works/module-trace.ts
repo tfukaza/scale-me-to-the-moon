@@ -25,7 +25,7 @@ interface FloorBay extends MachineCargo {
 	destinations: number[];
 	stamp?: { loaded: boolean; part: number };
 	/** A reply leaving this bay, independent of the next CPU reservation. */
-	reply?: { copy?: { key: number; version: number } };
+	reply?: { echo: boolean; copy?: { key: number; version: number } };
 }
 export interface Bay extends FloorBay {
 	lower?: FloorBay;
@@ -176,11 +176,8 @@ export class ModuleTrace {
 		traceCargo(
 			receipt,
 			pace,
-			(pad, input, cpu) => {
-				const i = slot(pad, input, cpu);
-				// A bypass echoes its input without using the storage lift.
-				return (input === 'loaded' || input === 'empty') && !pins[i] ? -1 : i;
-			},
+			slot,
+			(i) => !pins[i],
 			(i, start, end, paint) => hold(pace.simulatedAt(start), pace.simulatedAt(end), (f) => paint(lane(f, i))),
 			(i, start, end, action) => {
 				if (action === 'stroke') return stroke(i, start, end, true);
@@ -241,6 +238,7 @@ export class ModuleTrace {
 					const start = departure(m);
 					const returned = read && m.order?.actual[0];
 					const reply = {
+						echo: m.routeFault?.kind === 'echo',
 						copy: returned ? { key: m.key % 3, version: returned.revision } : undefined,
 					};
 					hold(start, at, (f) => {

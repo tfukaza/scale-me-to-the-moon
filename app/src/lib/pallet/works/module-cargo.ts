@@ -49,7 +49,7 @@ type AccessMotion = (i: number, start: number, end: number, action: 'stroke' | '
 
 /** Project observed parcels into the same intervals as the motor strokes.
  * All timings below are positions on ReplayPace, never new reservations. */
-export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, hold: Hold, access: AccessMotion) {
+export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, bypass: (i: number) => boolean, hold: Hold, access: AccessMotion) {
 	const screen = (at: number) => pace.screenAt(at);
 	const crossing = new Map<number, number>();
 	const busy = new Map<number, number>();
@@ -252,7 +252,10 @@ export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, hold:
 			const i = slot(pad, m.op === 'write' ? 'loaded' : 'empty');
 			if (i < 0) continue;
 			const column = cargoColumn(m.key, m.op === 'write', m.version);
-			work(i, screen(at), screen(until), column, column);
+			// No stamp or lookup on Echo. The unchanged tray crosses both
+			// arrow plates without stopping under the arch.
+			if (bypass(i)) slide(i, screen(at), screen(until), column, -0.5, 0.5);
+			else work(i, screen(at), screen(until), column, column);
 		} else if (
 			(m.op === 'reply' || m.op === 'drop') && m.from !== undefined && m.from !== pad &&
 			request?.operation === 'Read' && m.slip && m.order?.actual.length

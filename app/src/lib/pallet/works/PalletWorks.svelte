@@ -1301,10 +1301,11 @@
 										{outcome(check)}
 									</span>
 								{:else}
-									<span
-										>{card.promise ?? goalText(receipt.checks[0])}
+									<span class="promises">
+										<span>{card.promise ?? goalText(receipt.checks[0])}</span>
 										{#if card.controls && receipt.checks[1]}
-											· {goalText(receipt.checks[1])}{/if}
+											<span>{goalText(receipt.checks[1])}</span>
+										{/if}
 									</span>
 								{/if}
 								{#if !recipe && receipt.checks.length > 1 && (result || details)}
@@ -1342,7 +1343,7 @@
 								>
 								<button
 									class="inspect"
-									class:missed={!!fault}
+									class:missed={!!fault || delivery?.routeFault?.kind === 'echo'}
 									onclick={zoomPacket}
 									title={logEntry ? 'Inspect receipt' : 'Inspect pallet'}
 								>
@@ -1350,6 +1351,8 @@
 										{evidence(fault)}
 									{:else if logEntry}
 										{logEntry.text}
+									{:else if delivery?.routeFault?.kind === 'echo'}
+										{evidence(delivery)}
 									{:else if editing && !end && (time === stamp.at || time < (stamp.until ?? stamp.at))}
 										{stamp.text}
 									{:else if worker !== undefined && delivery}
@@ -2200,10 +2203,13 @@
 		padding: 3px 0;
 		font: var(--game-reading);
 	}
+	.promises,
 	.timings {
 		display: flex;
 		flex-wrap: wrap;
 		column-gap: 12px;
+	}
+	.timings {
 		font: var(--game-label);
 	}
 	.timings.reported {

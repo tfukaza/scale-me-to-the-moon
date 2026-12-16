@@ -252,7 +252,7 @@ describe('Node.js pallet paths', () => {
 		expect(at(play, 82).sockets[empty].reply).toBeUndefined();
 	});
 
-	it('lights an echo without cargo and shows the old edition if the update never reached storage', () => {
+	it('returns the input without a copy on Echo and shows the old edition if storage missed the edit', () => {
 		const echo = new Playback(first, [1, 1, 1, 0, 1]);
 		expect(at(echo, 84).sockets[empty].reply).toBeDefined();
 		expect(at(echo, 84).sockets[empty].reply?.copy).toBeUndefined();
@@ -275,12 +275,21 @@ describe('Node.js pallet paths', () => {
 
 	it('shows the echo returning immediately, even though the shipment fails inspection', () => {
 		const play = new Playback(first, [1, 1, 0, 0, 1]);
+		expect(at(play, 3).sockets[loaded].cargo).toBeUndefined();
+		expect(at(play, 6).sockets[loaded].cargo).toMatchObject({ column: 6 });
 		expect(working(at(play, 8))).toEqual([loaded]);
 		expect(working(at(play, 9))).toEqual([gate]);
+		expect(at(play, 9).sockets[loaded].cargo).toBeUndefined();
+		expect(at(play, 9).sockets[loaded].reply?.echo).toBe(true);
 		expect(working(at(play, 13))).toEqual([]);
+		expect(at(play, 13).sockets[loaded].reply).toBeUndefined();
 		expect(play.delivered?.slip?.complete).toBe(false);
 		expect(working(at(play, 80))).toEqual([empty]);
+		expect(at(play, 81).sockets[empty].cargo).toMatchObject({ column: 0 });
 		expect(working(at(play, 84))).toEqual([gate]);
+		expect(at(play, 84).sockets[empty].reply?.echo).toBe(true);
+		const saved = new Playback(first, [1, 1, 1, 1, 1]);
+		expect(at(saved, 49).sockets[loaded].reply?.echo).toBe(false);
 	});
 
 	it('separates a blocked return from a missing store or a pallet that never left the dock', () => {

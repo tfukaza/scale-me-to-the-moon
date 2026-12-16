@@ -1,6 +1,6 @@
 import { cableCurve, cableSheet, drawCable } from '../../factory/ethernet-jack';
 import type { Point } from '../../game/polyline';
-import { cargoArt, tray } from '../cargo';
+import { cargoArt } from '../cargo';
 import { cargoSheet } from '../cargo-colors';
 import { cableSamples } from '../fiber';
 import { cargoPosition, visibleSlips, type Bay, type ModuleFrame } from './module-trace';
@@ -196,9 +196,13 @@ export function platformFloor(
 	if (bays[0].patch < 0) {
 		const tools = bays.map((b) => toolAt(b, pins[b.index]));
 		const beds = tools.map((tool, i) => {
-			if (tool !== 'store' && tool !== 'clone') return;
+			if (tool !== 'store' && tool !== 'clone' && tool !== 'echo') return;
 			const cx = x + mounts[i].x, cy = y + mounts[i].y;
-			const path = Array.from({ length: 33 }, (_, k) => chamberPoint(cx, cy, i === 1, k - 16));
+			// Echo has two arrow plates on its exposed face. Both tools
+			// face the same way. Their load crosses only the short bypass.
+			const path = Array.from({ length: 33 }, (_, k) => tool === 'echo'
+				? chamberPoint(cx - 10, cy + 8, false, Math.round((k - 16) * 0.625))
+				: chamberPoint(cx, cy, i === 1, k - 16));
 			return { tool, cx, cy, path };
 		});
 		const payloads = cargoSheet(all[cargoArt]);
@@ -206,16 +210,18 @@ export function platformFloor(
 		const cores = paths.map((path) => cableSamples(cableCurve(path)));
 		return (frame: ModuleFrame, reduced: boolean, _preview: PlacementPreview | undefined, screen: number) => {
 			const state = frame.hosts[pad];
-			const a = frame.sockets[bays[0].index].phase,
-				b = frame.sockets[bays[1].index].phase;
-			const reply = gate >= 0 ? (pins[gate] ? frame.sockets[gate].phase : -1) : state.returning ? 3 : 0;
+			const left = frame.sockets[bays[0].index], right = frame.sockets[bays[1].index];
+			const a = left.phase, b = right.phase;
+			// An Echo uses the return path without producing a receipt.
+			const echo = left.reply?.echo || right.reply?.echo;
+			const reply = gate >= 0 ? (pins[gate] ? (echo ? 0 : frame.sockets[gate].phase) : -1) : state.returning ? 3 : 0;
 			paintPlatform(
 				c,
 				img,
 				x,
 				y,
-				beds[0] ? 'empty' : tools[0],
-				beds[1] ? 'empty' : tools[1],
+				beds[0] && tools[0] !== 'echo' ? 'empty' : tools[0],
+				beds[1] && tools[1] !== 'echo' ? 'empty' : tools[1],
 				reduced && a ? 2 : a,
 				reduced && b ? 2 : b,
 				reduced && reply > 0 ? 2 : reply,
@@ -228,7 +234,7 @@ export function platformFloor(
 			for (let pass = 0; pass < 2; pass++) {
 				for (let i = 0; i < beds.length; i++) {
 					const bed = beds[i];
-					if (!bed) continue;
+					if (!bed || bed.tool === 'echo') continue;
 					const { phase, motor } = frame.sockets[bays[i].index];
 					paintChamber(
 						c, all[chamberArt], bed.cx, bed.cy, i === 1, bed.tool,
@@ -253,19 +259,16 @@ export function platformFloor(
 				else c.drawImage(img, 256 + i * 20, 96, 20, 20, jack - 10, y - 27, 20, 20);
 			}
 			for (let i = 0; i < paths.length; i++) {
-				const write = bays[i].module.input === 'loaded';
 				const current = frame.sockets[bays[i].index];
 				const leg = current.reply;
-				drawCable(c, all[cableSheet], paths[i], leg ? '#cef8e6' : '#90b5d2');
+				drawCable(c, all[cableSheet], paths[i], leg?.echo ? '#ffb5a5' : leg ? '#cef8e6' : '#90b5d2');
 				// The local lead indicates which socket is driving the printer.
 				// Only the outbound fiber carries a moving message to the dock.
 				if (leg) {
-					c.fillStyle = '#8adfc0';
+					c.fillStyle = leg.echo ? '#ff816e' : '#8adfc0';
 					const core = cores[i];
 					for (let j = 1; j < core.length - 1; j++) c.fillRect(core[j].x, core[j].y, 2, 2);
 				}
-				// The bypass has no chamber. Leave the original at its inlet.
-				if (!beds[i]) tray(c, x + (i ? 85 : -85), y - 10, 0, 1, write && current.phase > 0, write);
 			}
 		};
 	}
