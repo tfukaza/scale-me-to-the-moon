@@ -47,6 +47,18 @@ async function bench(width, height, deviceScaleFactor) {
 		assert(selected.startsWith(at + ' ms') && selected.endsWith(entry), selected);
 		await page.keyboard.press('Escape');
 	}
+	async function cones(at) {
+		await page.getByRole('slider', { name: 'Replay' }).evaluate((bar, t) => {
+			bar.valueAsNumber = t;
+			bar.dispatchEvent(new Event('input', { bubbles: true }));
+		}, at);
+		// Compare atlas cells before the dock and HUD scale to their own art units.
+		const pose = (icon) => icon.style.backgroundPosition;
+		return [
+			await page.locator('.change [aria-label="cone"] i').evaluate(pose),
+			await page.locator('[data-switch="3"] .piece i').evaluate(pose),
+		];
+	}
 	await clearance();
 	await finish(false, 328);
 	await hit('Trace');
@@ -56,6 +68,15 @@ async function bench(width, height, deviceScaleFactor) {
 	await finish(false, 232);
 	await change(2);
 	await finish(true, 176);
+	// The receipt changes at the save acknowledgement. Only the mounted
+	// sample follows the individual crew receiving a different cone.
+	const [before] = await cones(156);
+	const [saved] = await cones(157);
+	assert.notEqual(saved, before);
+	assert.deepEqual(await cones(276), [saved, saved]);
+	assert.deepEqual(await cones(324), [saved, before]);
+	assert.deepEqual(await cones(156), [before, before]);
+	await hit('Finish');
 	// The selected crew is waiting while an earlier crew's rocket is on the dock.
 	await page.getByText('Why it worked', { exact: true }).click();
 	await hit('Longest wait');
@@ -115,6 +136,14 @@ async function bench(width, height, deviceScaleFactor) {
 	assert.match(await times(), /36 → 100 ms/);
 	assert.match(await times(), /264 → 252 ms/);
 	assert.match(await times(), /60 → 48 ms/);
+	// A paused rebuild has its own action. The last completed order
+	// was a spare at 60 ms and belongs to a different transaction.
+	await page.getByRole('slider', { name: 'Replay' }).evaluate((bar) => {
+		bar.valueAsNumber = 173;
+		bar.dispatchEvent(new Event('input', { bubbles: true }));
+	});
+	assert.equal(await page.locator('.ticket.stamp .inspect').innerText(), 'Tank + nozzle → engine');
+	await hit('Finish');
 	await hit('Undo');
 	await finish(false, 60);
 	await change(4);

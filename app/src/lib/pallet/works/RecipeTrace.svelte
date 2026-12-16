@@ -2,7 +2,8 @@
 	import type { ModelTray } from '../../game/packet-mark';
 	import RecipeIcon from './RecipeIcon.svelte';
 
-	let { plan, saved, sample }: { sample: number; plan: NonNullable<ModelTray['recipe']>; saved: boolean } = $props();
+	let { plan, saved }: { plan: NonNullable<ModelTray['recipe']>; saved: boolean } = $props();
+	const sample = $derived(plan.editModel ?? 0);
 </script>
 
 <div class="change">

@@ -386,14 +386,17 @@
 			})
 			.join(' · '),
 	);
-	const recipe = $derived(play.preview?.models?.recipe);
+	const editSteps = $derived(receipt.marks.flatMap((m, i) => (m.models?.edit ? [i] : [])));
+	// A read can start after an early save. Only the edit's own records
+	// identify its original and confirmed parts across rewinds.
+	const recipe = $derived(receipt.marks[editSteps[0]]?.models?.recipe ?? play.preview?.models?.recipe);
 	const sample = $derived(recipe ? recipeModel(play.preview?.models, delivery?.models) : 0);
 	const recipeSheet = $derived(recipe && art ? 'url("' + art.all[modelArt].src + '")' : undefined);
 	const spare = $derived(!!delivery?.models?.engineOnly && !stamp?.models?.edit);
-	const committedAt = $derived(recipe ? receipt.marks.find((m) => m.models?.edit === 'commit')?.at : undefined);
+	const confirmation = $derived(recipe && receipt.marks.find((m) => m.models?.edit === 'commit'));
+	const savedRecipe = $derived(confirmation && time >= confirmation.at ? confirmation.models?.recipe : undefined);
 	const editing = $derived(!!stamp?.models?.edit);
 	const viewingRows = $derived(card.cargo === 'models' && (editing || saved || !delivery));
-	const editSteps = $derived(receipt.marks.flatMap((m, i) => (m.models?.edit ? [i] : [])));
 	const nextStep = $derived(editSteps.find((i) => i > at));
 	const prevStep = $derived(editSteps.findLast((i) => i < at));
 	const pairing = $derived(play.steps.length > 0 && (running || time > 0) && !end);
@@ -1302,7 +1305,7 @@
 							{/if}
 						</div>
 						{#if recipe}
-							<RecipeTrace {sample} plan={recipe} saved={committedAt !== undefined && time >= committedAt} />
+							<RecipeTrace plan={savedRecipe ?? recipe} saved={!!savedRecipe} />
 						{/if}
 						{#if bill}
 							<div class="ticket stamp">
@@ -1326,6 +1329,8 @@
 										{evidence(fault)}
 									{:else if logEntry}
 										{logEntry.text}
+									{:else if editing && !end && (time === stamp.at || time < (stamp.until ?? stamp.at))}
+										{stamp.text}
 									{:else if worker !== undefined && delivery}
 										{@const cpu = card.sockets[worker]}
 										{card.pads[cpu.pad].name}{lowerWorker ? ' · Lower' : ''} · {cpu.title} · {timestamp(

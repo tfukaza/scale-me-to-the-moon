@@ -125,6 +125,24 @@ it('rejects a missing key without applying the valid half of an edit', () => {
 	expect(store.prepare(new Map()).writes).toEqual([]);
 });
 
+it('keeps an in-flight rebuild valid when another batch contains a missing key', () => {
+	const store = new RecipeStore<Kind>(stock, recipes, new Set(['cover', 'book']), new Set(['book', 'pair']));
+	const before = store.read(set.id);
+	const rebuild = store.prepare(new Map([[cover.id, 2]]));
+	expect(rebuild.refresh.map((item) => item.id)).toEqual([a.id, b.id, set.id, twins.id]);
+	expect(() => store.prepare(new Map([[second.id, 5], [99, 2]]))).toThrow('Missing ingredient');
+	expect(store.read(set.id)).toEqual(before);
+	rebuild.commit();
+	const printed = store.read(set.id);
+	expect(printed.keys).toEqual([set.id]);
+	expect(printed.strokes).toEqual([]);
+	for (const [i, book] of printed.product.parts!.entries()) {
+		expect(book.parts).toEqual([{ ...cover, revision: 2 }, i ? second : first]);
+		expect(before.product.parts![i].parts![0]).toEqual(cover);
+	}
+	expect(store.read(second.id).product).toEqual(second);
+});
+
 it('rebuilds each stored book once through a shared cover key before publishing both orders', () => {
 	const store = new RecipeStore<Kind>(stock, recipes, new Set(['cover', 'book']), new Set(['book']));
 	expect(store.read(set.id)).toMatchObject({ keys: [5, 3, 4], strokes: [set] });

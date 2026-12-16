@@ -13,6 +13,8 @@ export interface ModelTray {
 	readonly recipe?: {
 		readonly engines: readonly { tank?: number; nozzle?: number }[];
 		readonly focus?: number;
+		/** The same affected plan resolved in this version of the inventory. */
+		readonly editModel?: number;
 		readonly changes: readonly ('tank' | 'nozzle' | 'cone')[];
 		readonly engineWrites: number;
 		readonly productWrites: number;

@@ -225,17 +225,24 @@ function run(c: Card, pins: readonly number[], seed: number) {
 			};
 		});
 	const masters = engineRows(engines);
+	const affectedPlans = new Set(edit.writes.flatMap(affected));
+	// Follow one affected plan through the edit, even if the component is
+	// stored by key and a different rocket is the next to leave the dock.
+	const example = affectedPlans.values().next().value ?? 0;
 	const recipe = {
 		changes,
 		engines: layout.engine ? masters : engineRows(plans.map((plan) => plan.inputs![1])),
-		affected: new Set(edit.writes.flatMap(affected)).size,
+		affected: affectedPlans.size,
 		engineWrites: edit.writes.filter((id) => engines.includes(id)).length,
 		productWrites: edit.writes.filter((id) => c.orders.includes(id)).length,
 	};
 	function snapshot() {
+		let editModel: number | undefined;
 		const rows = plans.map((row, id) => {
 			const [cone, engine] = row.inputs!;
-			const value = shape(store.read(row.id).product);
+			const product = store.read(row.id).product;
+			if (id === example) editModel = rocketShape(product);
+			const value = shape(product);
 			return {
 				id,
 				left: layout.cone ? cones.indexOf(cone) : value.cone,
@@ -248,7 +255,7 @@ function run(c: Card, pins: readonly number[], seed: number) {
 			right: [],
 			linkedLeft: layout.cone,
 			linkedRight: layout.engine,
-			recipe: { ...recipe, reads: store.read(c.orders[0]).keys.length },
+			recipe: { ...recipe, editModel, reads: store.read(c.orders[0]).keys.length },
 			models: rows.map(() => -1),
 			inspected: [] as number[],
 			description:
@@ -372,7 +379,7 @@ function run(c: Card, pins: readonly number[], seed: number) {
 					reply.models = {
 						...tray,
 						recipe: {
-							...recipe,
+							...tray.recipe,
 							reads: keys.length,
 							engines: engineOnly ? masters : recipe.engines,
 							focus: engineOnly ? engines.indexOf(id) : layout.engine ? tray.rows[i].right : i,
