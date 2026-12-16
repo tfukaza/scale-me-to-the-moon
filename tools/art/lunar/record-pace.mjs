@@ -40,6 +40,7 @@ const modes = [
 	'sender',
 	'readers',
 	'echo',
+	'dispatch',
 ];
 if (!modes.includes(name)) throw Error('Choose ' + modes.join(', '));
 mkdirSync(output, { recursive: true });
@@ -115,6 +116,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 			width: 400,
 			height: floors ? 320 : 225,
 		};
+		if (name === 'dispatch') crop.y -= 11; // Include both route badges.
 		if (name === 'rockets') {
 			crop = {
 				x: Math.round(plate.x + plate.width / 2) - 128,
@@ -565,6 +567,13 @@ try {
 		for (const [i, clip] of ['bare', 'short'].entries())
 			await film('request-path', 2, 6, { pins: [2, 1, i, 2], clip });
 		await stitch(['bare', 'short', 'eight'], 'receiving-rack');
+	} else if (name === 'dispatch') {
+		// One Three CPUs run. Skip the quiet intervals before each outage.
+		const setup = { extra: true, pad: 1, pins: [1, 2, 0, 2, 1, 2] };
+		await film('night', 1, 6, { ...setup, clip: 'wave' });
+		await film('night', 1, 3, { ...setup, clip: 'to-b', skip: 9 });
+		await film('night', 1, 3, { ...setup, clip: 'to-a', skip: 15.5 });
+		await stitch(['wave', 'to-b', 'to-a'], 'nginx-routing');
 	} else if (name === 'echo') {
 		// Same wiring and incoming load. Echo sends it straight back.
 		// Only the final build receives a committed save from storage.

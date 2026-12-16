@@ -18,6 +18,8 @@ For the [parallel and chained readers](../../../docs/game/recordings/reader-cpus
 
 Run `node verify-readers.mjs` to check the inlet during the first 320 ms of preparation at 1×. The stack holds up to eight visible tickets, with the newest on top. The rear lip masks each ticket as the feeder draws it down. A neighbor receiving a tray through the joint must never show a second stack of fresh requests, even if the first reader skips its lookup.
 
+For [NGINX in Three CPUs](../../../docs/game/recordings/nginx-routing.mp4), run `node record-pace.mjs dispatch`. The opening six seconds show the rush and both groups of replies. At six seconds A is down. At nine seconds B is down. Watch the lit contact on the right switch change sides. The green bridge at the front rises when a reply leaves for Crews. Use `node verify-dispatch.mjs` to check the two strokes, contact lights, pause and rewind, then `node verify-modules.mjs` to test removing a switch, disconnecting its leads and recovering during maintenance.
+
 Use `node record-pace.mjs echo` to compare [the same load on Echo and Store](../../../docs/game/recordings/echo-and-save.mp4). Watch the two arrow plates below the bypass arch. Both Echo tools face the same direction. Their inputs pass along the plates, then the active return lead turns coral. The printer stays idle. The successful save returns from PostgreSQL before a sheet rises.
 
 ## Release artwork
