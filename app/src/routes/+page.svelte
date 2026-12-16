@@ -38,6 +38,7 @@
 		return { destroy: () => controller.abort() };
 	}
 
+	let launchLink = $state<HTMLAnchorElement>();
 	let scenarioLink = $state<HTMLAnchorElement>();
 	let deskDialog = $state<HTMLDialogElement>();
 	const scenarioPanelId = $props.id();
@@ -69,6 +70,14 @@
 	});
 </script>
 
+<svelte:window onkeydown={(event) => {
+	if (event.key === 'Enter' && event.target === document.body && !deskOpen && !event.defaultPrevented &&
+		!event.repeat && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+		event.preventDefault();
+		launchLink?.click();
+	}
+}} />
+
 <svelte:head>
 	<title>{title}</title>
 	<meta name="description" content={description} />
@@ -93,7 +102,7 @@
 		<div class="station" style:--pixels={grid.floor} aria-hidden="true"><div class="scene" use:titleFloor></div></div>
 		<div class="actions">
 			<nav class="main-links" aria-label="Main menu">
-				<a class="launch" href="/campaign"><PixelIcon name="Play" size={18} /><span>{resumeCampaign ? 'Continue campaign' : 'Play campaign'}</span></a>
+				<a class="launch" bind:this={launchLink} href="/campaign"><PixelIcon name="Play" size={18} /><span>{resumeCampaign ? 'Continue campaign' : 'Play campaign'}</span></a>
 				{#if workshop}
 					<a href={workshop.href} title={workshop.title}><PixelIcon name="Play" size={18} /><span>{workshop.href.endsWith('?restart=1') ? 'Restart scenario' : 'Continue scenario'}</span></a>
 				{:else if saved}
@@ -102,7 +111,7 @@
 					</a>
 				{/if}
 				<a href="/tutorial"><PixelIcon name="BookOpen" size={18} /><span>Play Tutorial</span></a>
-				<a bind:this={scenarioLink} href="/?desk=contracts" data-sveltekit-noscroll aria-haspopup="dialog"><PixelIcon name="Boxes" size={18} /><span>Scenarios</span></a>
+				<a bind:this={scenarioLink} href="/?desk=contracts" data-sveltekit-noscroll aria-haspopup="dialog"><PixelIcon name="Boxes" size={18} /><span>Standalone scenarios</span></a>
 				{#if sandboxEnabled}
 					<a href="/sandbox"><PixelIcon name="Infinity" size={18} /><span>Sandbox</span></a>
 				{/if}
@@ -112,7 +121,7 @@
 		<small class="release-version">{releaseLabel}</small>
 	</div>
 	<div class="scenario-picker">
-		<GameWindow bind:dialog={deskDialog} open={deskOpen} title="Scenarios"
+		<GameWindow bind:dialog={deskDialog} open={deskOpen} title="Standalone scenarios"
 			icon="Boxes" size="wide" fillHeight closeLabel="Close scenarios" dismiss={closeDesk}
 			onclose={() => scenarioLink?.focus({ preventScroll: true })}
 			toolbar={scenarioTabs}>

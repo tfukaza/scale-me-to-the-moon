@@ -10,12 +10,9 @@ import type { StationView } from './playback';
 // smaller rebound. The empty positions use the ordinary seated jaw.
 const settle = [undefined, spring[0], spring[1], undefined, spring[2]];
 
-/** The writer's dispatch jaw uses the same socket as the receiver.
- * Its lip hides the copy on commit and again as the fiber takes over. */
-export function dispatchCopy(
-	c: CanvasRenderingContext2D,
-	art: HTMLImageElement,
-	mounts: VaultMounts,
+// The press either follows the continuous lift or recoils against a
+// spring stop. Reuse the registered spring frames even during a seek.
+export function dispatchPose(
 	load: StationView['outgoing'],
 	screen: number,
 	pace: ReplayScale,
@@ -34,10 +31,29 @@ export function dispatchCopy(
 			reaction = settle[frame];
 		}
 	}
+	return reaction ?? lift;
+}
+
+export function dispatchFrame(pose: ReturnType<typeof dispatchPose>) {
+	return typeof pose === 'number' ? attachments[1 + Math.round(4 * pose)] : pose.frame;
+}
+
+/** The writer's dispatch jaw uses the same socket as the receiver.
+ * Its lip hides the copy on commit and again as the fiber takes over. */
+export function dispatchCopy(
+	c: CanvasRenderingContext2D,
+	art: HTMLImageElement,
+	mounts: VaultMounts,
+	load: StationView['outgoing'],
+	screen: number,
+	pace: ReplayScale,
+	still: boolean,
+) {
+	const pose = dispatchPose(load, screen, pace, still);
 	// Include the top of the red seal and a few rows below the lip.
 	// Even two adjacent reservations expose the empty socket between them.
-	const drop = reaction ? -reaction.rise : Math.round(34 * (1 - lift));
-	stamp(c, art, mounts.pivot.x, mounts.pivot.y, reaction?.frame ?? attachments[1 + Math.round(4 * lift)]);
+	const drop = typeof pose === 'number' ? Math.round(34 * (1 - pose)) : -pose.rise;
+	stamp(c, art, mounts.pivot.x, mounts.pivot.y, dispatchFrame(pose));
 	if (!load || drop === 34) return;
 	const { x: u, y: v } = mounts.dispatch;
 	aperture(c, u, v, 15);

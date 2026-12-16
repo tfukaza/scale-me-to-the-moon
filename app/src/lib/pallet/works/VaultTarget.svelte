@@ -1,33 +1,45 @@
 <script lang="ts">
 	import { foundationPlate } from '../scene';
-	import { drawerReach, driveFrame, strokeProgress, vaultArt } from '../vault';
+	import { contactSlot, coupling, drawerReach, driveFrame, forkPose, strokeProgress, vaultArt } from '../vault';
 	import { registerVault } from '../vault-mounts';
 	import atlas from '../vault.json';
+	import type { ReplayScale } from '../../game/pace';
+	import { dispatchFrame, dispatchPose } from './replication-floor';
 	import type { StationView } from './playback';
 	import SpriteTarget from './SpriteTarget.svelte';
 	import type { Foundation, WorkshopCamera } from './workshop-camera';
 
-	let { camera, base, left, top, images, station, now, reduced }: {
+	let { camera, base, left, top, images, station, pace, now, reduced }: {
 		camera: WorkshopCamera;
 		base: Foundation;
 		left: number;
 		top: number;
 		images: Record<string, HTMLImageElement>;
 		station: StationView;
+		pace: ReplayScale;
 		now: number;
 		reduced: boolean;
 	} = $props();
 
 	const mounts = $derived(registerVault(camera, base));
 	const art = $derived(images[vaultArt]);
-	function ear(t: number) {
+	const replica = $derived(station.kind === 'replica');
+	// Playback updates the station in place. Sample it at the same
+	// playhead as the floor, including seeks across different strokes.
+	const active = $derived.by(() => {
+		void now;
 		const op = station.work?.mark.op;
-		const writing = op === 'write' || op === 'copy';
-		const job = station.work?.tray;
-		const contact = !!job && job.receipt?.matched === undefined &&
-			(writing || (op === 'read' && station.exposedRow(job.order.key) >= 0));
-		return driveFrame(contact, writing, strokeProgress(job, t, reduced, station.batchPhase), reduced);
-	}
+		if (op === 'write' || op === 'copy' || op === 'read') return station.work;
+	});
+	const copying = $derived(active?.mark.op === 'copy');
+	const writing = $derived(copying || !!active?.tray.order.write);
+	const progress = $derived(strokeProgress(active?.tray, now, reduced, station.batchPhase));
+	const slot = $derived.by(() => {
+		void now;
+		return contactSlot(station.exposedShelf, active?.tray, writing, !replica || copying || active?.mark.op === 'write');
+	});
+	const fork = $derived(forkPose(slot, writing, progress, reduced, true));
+	const outgoing = $derived(dispatchPose(station.outgoing, pace.screenAt(now), pace, reduced));
 	function drawer(lane: number, t: number) {
 		const job = station.drives[lane];
 		if (!job) return atlas.magazine.parked;
@@ -38,12 +50,22 @@
 
 <SpriteTarget {camera} {left} {top} art={images.foundation} frame={foundationPlate} at={mounts.pivot} />
 <SpriteTarget {camera} {left} {top} {art} frame={atlas.postgres} at={mounts.pivot} />
-<SpriteTarget {camera} {left} {top} {art} frame={ear(now)} at={mounts.pivot} />
+<SpriteTarget {camera} {left} {top} {art} frame={fork.lift} at={mounts.pivot} />
+<SpriteTarget {camera} {left} {top} {art} frame={driveFrame(slot >= 0, writing, progress, reduced)} at={mounts.pivot} />
+<!-- The alarm changes the light, leaving the front strut in place. -->
+<SpriteTarget {camera} {left} {top} {art} frame={atlas.attachments[11]} at={mounts.pivot} />
 {#if station.drives.length}
 	<SpriteTarget {camera} {left} {top} {art} frame={atlas.apron.frame} at={mounts.pivot} />
 {/if}
-{#if station.kind === 'replica'}
+{#if replica}
 	<SpriteTarget {camera} {left} {top} {art} frame={atlas.attachments[0]} at={mounts.pivot} />
+{/if}
+{#if replica || copying}
+	<SpriteTarget {camera} {left} {top} {art}
+		frame={coupling(copying, progress, reduced, reduced && copying ? 2 : -1)} at={mounts.pivot} />
+{/if}
+{#if station.hasOutbox}
+	<SpriteTarget {camera} {left} {top} {art} frame={dispatchFrame(outgoing)} at={mounts.pivot} />
 {/if}
 {#each mounts.drawers as at, i}
 	{#if station.drives.length > i + 1}

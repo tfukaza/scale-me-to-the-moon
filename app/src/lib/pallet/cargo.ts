@@ -1,6 +1,6 @@
 // Orthographic foundry sprites. Rebuild with tools/art/lunar/bake-pallet.mjs.
 // Screen coordinates use native art pixels. All cargo mounts are bottom centre.
-import { finishIndex, prepareColors } from './cargo-colors';
+import { cargoFinishes, finishIndex, prepareColors } from './cargo-colors';
 type Pen = CanvasRenderingContext2D;
 
 /** Mask a vertical lift with the two near edges of its projected opening.
@@ -54,11 +54,19 @@ export function cargoColumn(key: number, loaded: boolean, version = 1) {
 	return finishIndex(key) + (loaded ? (version >= 2 ? 6 : 3) : 0);
 }
 
+// Draw and pick the same original or revised carton. On the source
+// sheet only the first swatch of each version carries the silhouette.
+const cartons = Array.from({ length: 2 * cargoFinishes.length }, (_, i) =>
+	[i * 44, 224, 44, 36, -22, -35] as const,
+);
+export function cartonFrame(version = 1, key = 0) {
+	return cartons[cargoColumn(key, true, version) - 3];
+}
+
 export function box(c: Pen, x: number, y: number, key: number, version: number, encoded = false) {
-	// The rack compares full record IDs. Only the artwork repeats every three parts.
-	const index = cargoColumn(key, true, version) - 3;
-	c.drawImage(sheet, index * 44, 224, 44, 36, x - 22, y - 35, 44, 36);
-	if (encoded) c.drawImage(sheet, 176, 332, 44, 36, x - 22, y - 35, 44, 36);
+	const [sx, sy, w, h, dx, dy] = cartonFrame(version, key);
+	c.drawImage(sheet, sx, sy, w, h, x + dx, y + dy, w, h);
+	if (encoded) c.drawImage(sheet, 176, 332, w, h, x + dx, y + dy, w, h);
 }
 
 export function tray(

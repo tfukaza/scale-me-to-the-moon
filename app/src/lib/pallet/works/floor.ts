@@ -20,7 +20,7 @@ import { wanArt, wanFloor } from './wan-floor';
 import { encoderArt, encoderFloor } from './encoder-floor';
 import { bucketArt, bucketFloor } from './bucket';
 import { mysqlArt, mysqlFloor } from './mysql';
-import { celeryFloor, registerCelery, taskArt, taskFloor, taskProgress } from './task-machine';
+import { celeryFloor, celeryProgress, pressPlate, registerCelery, taskArt, taskFloor } from './task-machine';
 import { printerArt } from './printer-floor';
 import { assemble, assemblerArt } from './assembler';
 import { modelCase, modelDeck, modelArt, prepareModels } from './model-art';
@@ -87,6 +87,15 @@ function filmFor(pad: Pad) {
 	if (pad.kind === 'cron') return 'terminal';
 	return types.get(pad.name) ?? types.get(pad.name.split(' ')[0]);
 }
+// A named host, renderer or GPU may also be a worker. Only the exposed
+// dispatch press uses the Celery silhouette, including generic order work.
+export function hasPress(play: Playback, i: number) {
+	const { card } = play.shift;
+	const pad = card.pads[i];
+	return pad.kind === 'worker' && !filmFor(pad) && !play.bays[i] && !play.stations[i].schedule &&
+		!play.stations[i].encoder && !play.receipt.fitted?.[i]?.host && (card.cargo === 'order' || /^Celery\b/.test(pad.name));
+}
+
 export async function worksArt() {
 	const art = await assets('steel');
 	const films = [...new Set(types.values()), 'nodejs-2', 'nodejs-3', 'nodejs-4'];
@@ -448,8 +457,7 @@ export function printFloor(
 		if (size === 4) decks.add(i);
 		if (size === 2) tasks.add(i);
 	}
-	const presses = stations.map(({ kind }, i) => kind === 'worker' && !tasks.has(i) &&
-		(cargo === 'order' || /^Celery\b/.test(shift.card.pads[i].name)) ? registerCelery(camera, foundations[i]) : undefined);
+	const presses = foundations.map((base, i) => hasPress(play, i) ? registerCelery(camera, base) : undefined);
 	const routed = branchWires(coords, wires, switches);
 	const routes = loom(b.w, b.h, routed.coords, routed.pairs, decks, postgres, tasks, camera, switches);
 	const [teal, blue, copper] = fiberColors;
@@ -483,7 +491,7 @@ export function printFloor(
 		const { x, y } = coords[i];
 		pad(feet[i].x, feet[i].y, !decks.has(i) && unplugged(i), decks.has(i), !!port && i === 0, tasks.has(i));
 		if (decks.has(i) && !platforms.has(i) && !play.bays[i])
-			a.drawImage(all[platformArt], 0, 1744, 256, 160, x - 128, y - 101, 256, 160);
+			stamp(a, all[platformArt], x, y, pressPlate);
 		const first = brokers[i]?.rows[0];
 		if (first && !first.raised) stamp(a, all.foundation, first.pivot.x, first.pivot.y, fixedTrack);
 	}
@@ -998,11 +1006,8 @@ export function printFloor(
 							);
 							break;
 						case 'worker':
-							if (presses[i]) {
-								const progress = m && s.worker?.visibleSince !== undefined
-									? taskProgress(m, s.worker.visibleSince, play.pace, screen) : ratio;
-								celeryFloor(c, all[dispatch], presses[i], m, progress, reduced);
-							} else machine('celery', x, y - 16, active, t, failed);
+							if (presses[i]) celeryFloor(c, all[dispatch], presses[i], m, celeryProgress(s, now, play.pace), reduced);
+							else machine('celery', x, y - 16, active, t, failed);
 							break;
 					}
 				c.globalAlpha = 1;

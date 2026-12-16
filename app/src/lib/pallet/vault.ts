@@ -203,6 +203,30 @@ export function driveFrame(contact: boolean, writing: boolean, progress: number,
 	return anchors.drive[reach > 0 && !writing ? reach + 6 : reach];
 }
 
+/** A missed lookup has no contact. A write may bring a new row.
+ * The two front pockets are the only visible destinations. */
+export function contactSlot(records: readonly Item[], job: Tray | undefined, writing: boolean, accepts: boolean) {
+	if (!job || job.receipt?.matched !== undefined) return -1;
+	let slot = 0;
+	while (slot < records.length && records[slot].key !== job.order.key) slot++;
+	if (writing ? !accepts : slot === records.length) return -1;
+	return Math.min(slot, anchors.pockets.length - 1);
+}
+
+/** Return the registered casting for both the renderer and the pointer.
+ * The fork travels only between the two receiver strokes. */
+export function forkPose(slot: number, writing: boolean, progress: number, still: boolean, postgres: boolean) {
+	if (slot < 0) return anchors.positions[0];
+	const travel = postgres ? Math.min(1, Math.max(0, (progress * 8 - 1) / 6)) : progress;
+	const step = still ? 16 : Math.round(steps * (writing ? travel : 1 - travel));
+	return anchors.positions[step + slot * (steps + 1)];
+}
+
+export function coupling(copying: boolean, progress: number, still: boolean, phase = -1, purge = false) {
+	const jaw = copying && !still ? Math.round(4 * Math.sin(Math.PI * progress)) : Math.max(0, phase);
+	return anchors.attachments[jaw + (purge ? 6 : 1)];
+}
+
 // Project the carton, fork and carriage together. A read plays the same motion in reverse.
 // Empty pockets never supply a carton. On a read the original stays in place.
 export function vault(
@@ -234,12 +258,8 @@ export function vault(
 	// yard a follower still refuses direct writes and only applies copies.
 	const writing = copying || !!order?.write;
 	const accepts = !replica || copying || postgres === 'write';
-	let slot = 0;
-	while (slot < records.length && records[slot].key !== order?.key) slot++;
-	const contact =
-		!!job && job.receipt?.matched === undefined && (writing ? accepts : slot < records.length);
-	// Only the front two stock positions are visible.
-	slot = Math.min(slot, anchors.pockets.length - 1);
+	const slot = contactSlot(records, job, writing, accepts);
+	const contact = slot >= 0;
 	// After seating a batch, return the fork empty instead of flying
 	// the carton back out or jumping straight to the receiving end.
 	const returning = !still && batchPhase !== undefined && batchPhase >= 0.65;
@@ -248,11 +268,9 @@ export function vault(
 	// receiver. Move the load through the deck before the hoist travels.
 	const dock = Math.min(progress, 1 - progress);
 	const receive = postgres && !still ? Math.max(0, 1 - 8 * dock) : 0;
-	const travel = postgres ? Math.min(1, Math.max(0, (progress * 8 - 1) / 6)) : progress;
-	const step = contact ? (still ? 16 : Math.round(steps * (writing ? travel : 1 - travel))) : 0;
-	const index = step + (contact ? slot : 0) * (steps + 1);
+	const pose = forkPose(slot, writing, progress, still, !!postgres);
 	stamp(ctx, art, x, y, postgres ? anchors.postgres : anchors.housing);
-	stamp(ctx, art, x, y, anchors.positions[index].lift);
+	stamp(ctx, art, x, y, pose.lift);
 	if (postgres) {
 		// The viewer's left ear drives a write, the right one a read. Each
 		// stroke follows its own lift with no independent animation clock.
@@ -261,8 +279,7 @@ export function vault(
 	if (replica) moduleFrame(ctx, art, x, y, 0);
 	if (phase >= 0 || (postgres && replica)) {
 		// A follower's coupling stays bolted to the housing between copies.
-		const jaw = copying && !still ? Math.round(4 * Math.sin(Math.PI * progress)) : Math.max(0, phase);
-		moduleFrame(ctx, art, x, y, jaw + (purge ? 6 : 1));
+		stamp(ctx, art, x, y, coupling(copying, progress, still, phase, purge));
 	}
 	for (let j = 0; j < Math.min(records.length, anchors.pockets.length); j++) {
 		// In the replay the new shelf entry is already recorded. Show it once,
@@ -277,7 +294,7 @@ export function vault(
 		if (cover) stamp(ctx, art, x, y, cover);
 	}
 	if (job && order && !returning) {
-		const { table, record } = anchors.positions[index];
+		const { table, record } = pose;
 		if (receive) {
 			const carrier = writing ? 'write' : 'read';
 			// A queued request is already visible on the apron. Slide the

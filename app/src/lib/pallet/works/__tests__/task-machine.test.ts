@@ -4,7 +4,7 @@ import { Playback } from '../playback';
 import { WorkerTrace } from '../worker-trace';
 import { EncoderTrace } from '../encoder';
 import type { Mark } from '../types';
-import { celeryFloor, registerCelery, taskFloor } from '../task-machine';
+import { celeryFloor, celeryPose, celeryProgress, registerCelery, taskFloor } from '../task-machine';
 import { placedAt, WorkshopCamera } from '../workshop-camera';
 import mounts from '../celery.json';
 import { machines } from '../local-machine.json';
@@ -157,4 +157,24 @@ it('keeps the Celery housing, carton and mask together after a negative move and
 	expect(frame(6)).toEqual(raised);
 	expect(frame(23, true)).toEqual(frame(12));
 	expect(frame(0)).toHaveLength(1);
+});
+
+it('picks the visible press stroke after overlapping slots hand off the same key', () => {
+	const first: Mark = { at: 10, until: 30, key: 1, pad: 1, op: 'work', workerSlot: 0, text: 'first' };
+	const second = { ...first, at: 20, until: 70, workerSlot: 1, text: 'second' };
+	const pace = { screenAt: (t: number) => t * 10, simulatedAt: (t: number) => t / 10 };
+	const worker = new WorkerTrace(1, [first, second], pace);
+	const camera = new WorkshopCamera({ w: 960, h: 680 });
+	const press = registerCelery(camera, camera.feet({ x: 100, y: 132 }));
+	const pick = (now: number, reduced = false) => {
+		worker.seek(now);
+		return celeryPose(press, worker.active, celeryProgress({ worker }, now, pace), reduced);
+	};
+	expect(pick(25)).toBe(press.poses[18]);
+	expect(pick(30)).toBe(press.poses[0]);
+	expect(worker.ratio).toBeCloseTo(0.2);
+	expect(pick(40)).toBe(press.poses[6]);
+	expect(pick(40, true)).toBe(press.poses[12]);
+	expect(pick(70, true)).toBe(press.poses[0]);
+	expect(pick(25)).toBe(press.poses[18]);
 });

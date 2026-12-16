@@ -75,3 +75,12 @@ In The morning edition, the primary changes to v2 at 45 ms. Select the clock at 
 **RabbitMQ.** The top of the second queue extended beyond the old target. [The live broker check](../../tools/art/lunar/verify-broker.mjs) probes the head and open space at 1360×810 and 1024×680, DPR 1.25 and 2. At 460 ms the upper carton's silhouette had 378 visible pixels and 31 hidden by its own lip. All twelve machine crops matched across the change, including retries after a crash.
 
 **Celery.** [The press](../../app/src/lib/pallet/works/task-machine.ts) registers 24 positions per foundation. Each occupied pose paints one independent carton and restores only the metal in front. Sixteen 160×160 crops matched the previous render through rewind. On Agent platform the same Monday traffic scored 12/15 at $43/hr without Express and 15/15 at $48/hr with one Express slot. The press test held 30 fps and the broker test sampled 30.3 fps, both with a 33.4 ms p95 gap. Pause held the scene still.
+
+### Picking at the edge of a moving part
+
+A whole label position rounds to CSS pixels. Two adjacent silhouettes could round in opposite directions at a pitch of 0.8 CSS pixels. [SpriteTarget](../../app/src/lib/pallet/works/SpriteTarget.svelte) keeps the fractional shift and the native scale in the same transform. Transparent holes still expose the object behind them.
+
+- [PostgreSQL check](../../tools/art/lunar/verify-vault.mjs) found 316 misses on the writer at 1 ms and missed all eight projecting copy teeth. The target now uses the drawer, fork and dispatch poses that paint the machine. Across a 39×45 region, no solid or open sample disagreed at either display density. The tip is clear at 1 ms and selectable at 22.5 ms. Seeking back restores the opening. The same setup failed a stale read and passed with the receipt read at the primary.
+- [Celery check](../../tools/art/lunar/verify-celery.mjs) originally missed 40 samples on the press head. At 278 ms the new target agreed on 2,191 solid points and 3,810 air points. The same tip cleared at 460 ms. At 1× the run sampled 29.7 frames per second with a 33.4 ms p95 interval. The Express slot took the result from 12 to 15 on time. The independent carton and the raised die use the same contacts as the artwork.
+
+Both checks used 1360×810 and 1024×680 at display ratios 1.25 and 2. Comparing 40 storage crops and 16 press crops before and after the picking change found no painted differences. Crane and RabbitMQ checks also passed.

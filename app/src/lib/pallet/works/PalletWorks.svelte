@@ -7,6 +7,7 @@
 	import CoreMounts from './CoreMounts.svelte';
 	import CraneTarget from './CraneTarget.svelte';
 	import BrokerTarget from './BrokerTarget.svelte';
+	import CeleryTarget from './CeleryTarget.svelte';
 	import VaultTarget from './VaultTarget.svelte';
 	import { postgresPads } from '../vault-mounts';
 	import { fiberPitchLimit } from './cable-key';
@@ -40,7 +41,6 @@
 		gradKits,
 		experiments,
 		cronLab,
-		syllabus,
 		urlFor,
 		type Shift,
 	} from '$lib/pallet/works/catalog';
@@ -57,12 +57,14 @@
 		goalText,
 	} from '$lib/pallet/works/playback';
 	import { frames as pieces } from '$lib/pallet/works/parts.json';
-	import { examine, geometry, worksArt, printFloor } from '$lib/pallet/works/floor';
+	import { examine, geometry, hasPress, worksArt, printFloor } from '$lib/pallet/works/floor';
 	import type { Check, Mark, Receipt } from '$lib/pallet/works/types';
 	import { poolEntry, poolReplay } from './pool-replay';
 	import { names } from '$lib/pallet/works/packages';
 	import parts from '$lib/pallet/works/switchbank.json';
 	import WorkshopSky from './WorkshopSky.svelte';
+	import MachineBadge from '$lib/factory/MachineBadge.svelte';
+	import { chapterIndex, chapterMatches } from './chapter-index';
 	import { record, resume } from './progress';
 
 	let { campaign: course, tutorial, lab = false }: { campaign?: readonly Shift[]; tutorial?: readonly Lesson[]; lab?: boolean } =
@@ -619,25 +621,9 @@
 	const groupGoals = $derived(compact && goals.length > 3);
 	const inspecting = $derived(!running && !!stamp?.slip && !end);
 	let brief = $state<HTMLElement>();
-	const menuShifts = $derived(campaign ?? (rank.endsWith(' kits') ? kitShifts : playable));
-	const menu = $derived(
-		campaign
-			? campaign
-					.filter((s) => s.card.goal === 1)
-					.map((s) => ({ id: s.card.id, tier: s.rank, title: s.chapter }))
-			: syllabus,
-	);
-	const groups = $derived(
-		menu.filter(
-			(c) =>
-				c.tier === rank.replace(' kits', '') &&
-				(!search ||
-					[c.title, c.id, ...menuShifts.filter((g) => g.card.id === c.id).map((g) => g.card.title)]
-						.join(' ')
-						.toLowerCase()
-						.includes(search.toLowerCase())),
-		),
-	);
+	const menu = $derived(chapterIndex(campaign ?? (rank.endsWith(' kits') ? kitShifts : playable)));
+	const searching = $derived(!!search.trim());
+	const groups = $derived(chapterMatches(menu, rank.replace(' kits', ''), search));
 	function visit(pad: number, center = false) {
 		const viewport = field.closest('main')!;
 		const target = floor.positions[pad];
@@ -1919,12 +1905,13 @@
 					{@const labelTop = Math.round(labelY)}
 					{@const crane = i === 0 && card.cargo === 'order' && pad.kind === 'client'}
 					{@const broker = play.stations[i]?.broker}
+					{@const press = hasPress(play, i)}
 					{@const warehouse = postgres[i] && (pad.kind === 'store' || pad.kind === 'replica') &&
 						card.cargo !== 'models' && card.cargo !== 'assemblies' && !play.bays[i]}
 					{#if layout[i]}
 					<button
 						class="machine"
-						class:shaped={crane || !!broker || warehouse}
+						class:shaped={crane || !!broker || warehouse || press}
 						class:taskPair={!!taskPeer}
 						class:localHost={!!play.bays[i]}
 						class:editHost={building && mountedHost && !receipt.fitted?.[i]?.cores?.fixed && modulePad < 0}
@@ -1985,7 +1972,10 @@
 								images={art.all} {play} now={time} {reduced} />
 						{:else if warehouse}
 							<VaultTarget camera={floor.camera} base={floor.bases[i]} left={labelLeft} top={labelTop}
-								images={art.all} station={play.stations[i]} now={time} {reduced} />
+								images={art.all} station={play.stations[i]} pace={play.pace} now={time} {reduced} />
+						{:else if press}
+							<CeleryTarget camera={floor.camera} base={floor.bases[i]} left={labelLeft} top={labelTop}
+								images={art.all} {play} now={time} {reduced} />
 						{:else if broker}
 							<BrokerTarget camera={floor.camera} base={floor.bases[i]} left={labelLeft} top={labelTop}
 								images={art.all} {play} now={time} {reduced} />
@@ -2341,6 +2331,8 @@
 	{/if}
 	<GameWindow
 		title={tutorial ? 'Tutorial' : 'Chapters'}
+		size={course && !lab ? 'wide' : 'standard'}
+		fillHeight={!!course && !lab}
 		icon="BookOpen"
 		open={panel === 'chapters'}
 		{dismiss}
@@ -2369,30 +2361,24 @@
 			</div>
 		{:else if panel === 'chapters'}
 			{#if campaign}
-				<p>
-					{cleared} / {campaign.length} goals cleared · {stored ? 'Saved on this device' : 'This tab only'}
-				</p>
-				<div class="row">
+				<div class="chapter-links">
+					<p>{cleared} / {campaign.length} goals cleared · {stored ? 'Saved on this device' : 'This tab only'}</p>
 					<a href="/">Main menu</a>
 					<a href="/tutorial">Tutorial</a>
-					{#if lab}<a href="/campaign">Campaign</a>
-					{:else}<a href="/workshops/eclipse-relay">Eclipse relay · Stress lab</a>{/if}
-					{#if reusable}
-						<button
-							onclick={() => {
-								dismiss();
-								restart(reusable);
-							}}>Try prior build</button
-						>
+					{#if unfinished}
+						<button onclick={() => unfinished && open(unfinished, true)}>First unfinished goal →</button>
 					{/if}
-					{#if shift.bonus}<button onclick={() => open(base)}>Original load</button>{/if}
-					{#if cpuLab}<button onclick={() => cpuLab && open(cpuLab)}>Node.js CPU lab</button>{/if}
-					{#if unfinished}<button onclick={() => unfinished && open(unfinished, true)}
-							>First unfinished goal →</button
-						>{/if}
+				</div>
+				<nav class="chapter-links labs" aria-label="Labs and alternate builds">
 					<a href={'/preview/pallet-works' + urlFor(experiments[0])}>Rocket kit lab</a>
 					<a href={'/preview/pallet-works' + urlFor(cronLab[0])}>Cron lab</a>
-				</div>
+					<a href="/workshops/eclipse-relay">Eclipse relay · Stress lab</a>
+					{#if cpuLab}<button onclick={() => cpuLab && open(cpuLab)}>Node.js CPU lab</button>{/if}
+					{#if reusable}
+						<button onclick={() => { dismiss(); restart(reusable); }}>Try prior build</button>
+					{/if}
+					{#if shift.bonus}<button onclick={() => open(base)}>Original load</button>{/if}
+				</nav>
 			{/if}
 			<div class="row">
 				{#if !campaign}
@@ -2400,31 +2386,53 @@
 					<button onclick={() => open(cronLab[0])}>Cron jobs</button>
 				{/if}
 				{#each campaign ? ['New Grad', 'Junior', 'Senior', 'Staff'] : ['New Grad kits', 'Junior kits', 'New Grad', 'Junior'] as tier}<button
-						class:chosen={rank === tier}
+						class:chosen={!searching && rank === tier}
 						onclick={() => {
 							search = '';
 							rank = tier;
 						}}>{tier}</button
 					>{/each}
-				<input type="search" aria-label="Find a chapter" placeholder="Find a chapter" bind:value={search} />
+				<input
+					type="search"
+					aria-label="Find a chapter"
+					placeholder="Goal or machine · all ranks"
+					bind:value={search}
+					onkeydown={(e) => {
+						if (e.key === 'Enter' && !e.isComposing && searching && groups.length) {
+							e.preventDefault();
+							open(groups[0].shift);
+						}
+					}}
+				/>
 			</div>
-			{#each groups as c}
-				{@const first = menuShifts.find((s) => s.card.id === c.id)!}
+			{#each groups as row}
+				{@const target = row.shift}
 				<div class="chapter">
-					<button onclick={() => open(first)}>{first.level ? first.level + '. ' : ''}{c.title}</button>
-					<nav aria-label={c.title}>
-						{#each menuShifts.filter((s) => s.card.id === c.id) as g}
+					<button class="destination" onclick={() => open(target)}>
+						{#if campaign}<MachineBadge kind="app" art={row.art} />{/if}
+						<span>
+							{#if campaign || searching}
+								{target.card.title}
+								<small>{searching ? target.rank + ' · ' : ''}{target.level ? target.level + '. ' : ''}{target.chapter}</small>
+							{:else}
+								{target.level ? target.level + '. ' : ''}{target.chapter}
+							{/if}
+						</span>
+					</button>
+					<nav aria-label={target.chapter}>
+						{#each row.goals as g}
 							<button
 								data-shift={g.key}
 								title={g.card.title}
 								aria-label={g.card.title}
 								class:chosen={base === g}
+								class:matched={searching && target === g}
 								onclick={() => open(g)}>{completed.includes(g.key) ? '✓' : g.card.goal}</button
 							>
 						{/each}
 					</nav>
 				</div>
-			{:else}<p>No match in {rank}.</p>{/each}
+			{:else}<p>No matching goals or machines.</p>{/each}
 		{/if}
 	</GameWindow>
 	<GameWindow
@@ -3186,8 +3194,42 @@
 		border: 1px solid transparent;
 		text-align: left;
 	}
-	.chapter > button {
+	.chapter-links {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 6px 16px;
+		font: var(--game-label);
+	}
+	.chapter-links p {
+		margin: 0 auto 0 0;
+	}
+	.labs {
+		padding: 6px 0 10px;
+		margin-bottom: 10px;
+		border-bottom: 1px solid var(--lunar-track);
+	}
+	.chapter-links button {
+		padding: 5px 8px;
+	}
+	.chapter-links a:hover,
+	.chapter-links a:focus-visible {
+		color: var(--lunar-amber);
+	}
+	.destination {
+		display: flex;
+		align-items: center;
+		gap: 12px;
 		flex: 1;
+		padding: 4px 8px;
+	}
+	.destination small {
+		display: block;
+		margin-top: 3px;
+	}
+	.chapter button.matched {
+		color: var(--lunar-mint);
+		border-color: currentColor;
 	}
 	.entry {
 		display: block;

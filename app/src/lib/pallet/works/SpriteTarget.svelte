@@ -13,18 +13,20 @@
 	} = $props();
 </script>
 
-<!-- Label placement rounds to CSS pixels. Restore the precise native
-     registration of this layer inside its existing keyboard/drag target. -->
+<!-- The label rounds to CSS pixels. Keep the residual translation in
+     the transform with the scale so fractional pitches cannot snap
+     adjacent clip paths apart during pointer hit testing. -->
 <span aria-hidden="true"
-	style:left={`calc(50% + ${(at.x + frame[4]) * camera.unit - left}px)`}
-	style:top={(at.y + frame[5] - groundOffset) * camera.unit - top + 'px'}
 	style:width={frame[2] + 'px'} style:height={frame[3] + 'px'}
-	style:transform={'scale(' + camera.unit + ')'} style:clip-path={spriteHit(art, frame)}
+	style:transform={`translate(${(at.x + frame[4]) * camera.unit - left}px, ${(at.y + frame[5] - groundOffset) * camera.unit - top}px) scale(${camera.unit})`}
+	style:clip-path={spriteHit(art, frame)}
 ></span>
 
 <style>
 	span {
 		position: absolute;
+		left: 50%;
+		top: 0;
 		transform-origin: top left;
 	}
 </style>
