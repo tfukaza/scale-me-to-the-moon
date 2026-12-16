@@ -85,21 +85,30 @@ export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, hold:
 		end: number,
 		input: number,
 		output?: number,
-		options?: { centered?: boolean; fromStack?: boolean; handoff?: boolean },
+		options?: { centered?: boolean; fromStack?: boolean; handoff?: boolean; pressStart?: number },
 	) {
 		const start = Math.max(at, busy.get(i) ?? 0);
 		if (start >= end || i < 0) return;
 		busy.set(i, end);
 		const exit = output !== undefined && !options?.handoff;
+		const press = options?.pressStart;
 		const travel = Math.min(400, (end - start) * (options?.centered || !exit ? 0.62 : 0.36));
 		const mid = options?.centered ? start : start + travel;
 		const done = exit ? end - travel : end;
 		slide(i, start, mid, input, -0.5, 0, options?.fromStack ? 'stack' : undefined);
-		const packing = options?.handoff ? 0.4 : 0.25;
-		const packed = output !== undefined && input !== output ? done - (done - mid) * packing : done;
+		// A press bottoms out halfway through its motor stroke, including
+		// any incoming transfer. Finish the lift under the die and keep
+		// the sealed carton on the bed as the ram withdraws. Readers have
+		// no die and still wait on storage before raising their copies.
+		const contact = press === undefined ? done : Math.min(done, Math.max(mid, (press + end) / 2));
+		const lift = press === undefined
+			? (done - mid) * (options?.handoff ? 0.4 : 0.25)
+			: Math.min(280, (end - press) * 0.14);
+		const packed = output !== undefined && input !== output ? Math.max(mid, contact - lift) : done;
 		slide(i, mid, packed, input, 0, 0);
 		if (output !== undefined) {
-			slide(i, packed, done, output, 0, 0, 'press');
+			slide(i, packed, contact, output, 0, 0, 'press');
+			slide(i, contact, done, output, 0, 0);
 			slide(i, done, end, output, 0, 0.5);
 		}
 		return mid;
@@ -117,8 +126,8 @@ export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, hold:
 	}
 	// Reserve the last part of a short receiving stroke for the exit. A
 	// queued parcel lands on the stack instead, and enters when service starts.
-	function pass(i: number, start: number, until: number, column: number, waiting = false) {
-		const end = start + Math.min(400, (until - start) * (waiting ? 1 : 0.6));
+	function pass(i: number, start: number, until: number, column: number, waiting = false, press = false) {
+		const end = start + Math.min(400, (until - start) * (waiting ? 1 : press ? 0.32 : 0.6));
 		if (end <= start) return start;
 		// A compressed burst shares one visible crossing. Followers must
 		// not appear on the far stack ahead of the tray that leads them.
@@ -218,7 +227,7 @@ export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, hold:
 			// A queued handoff and its later service share the same input.
 			if (chained) trip.assembled = true;
 			const start = chained
-				? pass(previous, screen(at), screen(until), input, m.stage === 'Queued')
+				? pass(previous, screen(at), screen(until), input, m.stage === 'Queued', true)
 				: screen(at);
 			if (m.stage === 'Queued') {
 				trip.queuedAt = i;
@@ -230,7 +239,11 @@ export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, hold:
 				const done = reply && departure(reply) === until;
 				const parts = request.object === 'Package' || trip.assembled;
 				const output = done ? input + (parts && reply.order?.actual.length ? 3 : 0) : undefined;
-				work(i, start, screen(until), input, output, { centered: chained, fromStack: trip.queuedAt === i });
+				work(i, start, screen(until), input, output, {
+					centered: chained,
+					fromStack: trip.queuedAt === i,
+					pressStart: output !== undefined && output !== input ? screen(at) : undefined,
+				});
 				trip.queuedAt = undefined;
 			}
 		} else if ((m.op === 'read' || m.op === 'write') && until !== undefined) {

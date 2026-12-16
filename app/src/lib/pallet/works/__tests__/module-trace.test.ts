@@ -650,6 +650,27 @@ describe('local handoffs', () => {
 	const third = extras.get(kitShifts.find((s) => s.key === 'kits/night/3')!)!;
 	const linked = [0, 2, 1, 2, 2, 0, 1, 0, 0, 0];
 
+	it('seals a carton under the ram before the return stroke, even after a queued or compressed handoff', () => {
+		for (const mode of [1, 2]) {
+			const play = new Playback(third, [0, mode, ...linked.slice(2), 0, 0]);
+			const seen = new Set<number>();
+			for (const mark of play.receipt.marks) {
+				if (mark.stage !== 'Processing' || mark.pad !== 2 || play.moduleTrace!.worker(mark) !== 3) continue;
+				const start = play.pace.screenAt(mark.at);
+				const end = play.pace.screenAt(mark.until!);
+				const contact = (start + end) / 2;
+				const bed = (time: number) => at(play, play.pace.simulatedAt(time)).sockets[3];
+				const column = mark.key % 3 + 3;
+				expect(bed(contact - 1).cargo).toMatchObject({ column, packing: true, end: contact });
+				expect(bed(contact + 1).cargo).toMatchObject({ column, packing: false, from: 0 });
+				expect(bed(contact + 1).motor).toEqual({ start, end });
+				seen.add(mark.at);
+			}
+			expect(seen.has(40)).toBe(true);
+			if (mode === 2) expect(seen.has(72)).toBe(true);
+		}
+	});
+
 	it('animates simultaneous handoffs on their original floor through the final receipt', () => {
 		const p = new Playback(third, [...linked, 1, 0]);
 		const both = at(p, 40).sockets;
