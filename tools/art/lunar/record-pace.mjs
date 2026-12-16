@@ -51,12 +51,13 @@ const modes = [
 	'readers',
 	'echo',
 	'dispatch',
+	'local',
 ];
 if (!modes.includes(name)) throw Error('Choose ' + modes.join(', '));
 mkdirSync(output, { recursive: true });
 const browser = await chromium.launch();
-const towerHeight = name === 'cores' ? 256 : name === 'queues' ? 304 : name === 'disks' ? 274 : 246;
-const followPlate = ['encoder', 'queues', 'printer', 'cache', 'disks', 'cores'].includes(name);
+const towerHeight = name === 'local' ? 348 : name === 'cores' ? 256 : name === 'queues' ? 304 : name === 'disks' ? 274 : 246;
+const followPlate = ['local', 'encoder', 'queues', 'printer', 'cache', 'disks', 'cores'].includes(name);
 const swap = name === 'swap';
 const adjacent = name === 'adjacent';
 const floors = name === 'floors';
@@ -85,6 +86,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	const port = {deviceScaleFactor:1.25, viewport:{width:1360,height:816}};
 	const camera =
 		clip === 'cuts' ? { ...close, deviceScaleFactor: 1.5 } :
+		name === 'local' ? { deviceScaleFactor: 2, viewport: { width: 1440, height: 880 } } :
 		name === 'sites' ? { deviceScaleFactor: 1.25, viewport: { width: 1440, height: 880 } } :
 		name === 'stale' || name === 'handoffs' || name === 'loss' ? close :
 		name === 'sender' ? { deviceScaleFactor: 1.25, viewport: { width: 1440, height: 900 } } :
@@ -132,7 +134,8 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 		// capacity and the Node.js intake, at the native desktop pitch.
 		crop = { x: 80, y: 256, width: 856, height: 440 };
 	}
-	const abovePlate = name === 'cores' && clip === 'chain' ? 196 : towerHeight;
+	const abovePlate = name === 'local' && clip !== 'stacked' ? 246
+		: name === 'cores' && clip === 'chain' ? 196 : towerHeight;
 	if (pad !== undefined) {
 		const plate = await page.locator(`[data-pad="${pad}"]`).boundingBox();
 		if (!plate) throw Error('Missing machine');
@@ -301,8 +304,9 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 			if (followPlate) {
 				const plate = await page.locator('[data-pad="' + pad + '"]').boundingBox();
 				assert(plate && crop);
-				crop.x = Math.round(plate.x + plate.width / 2) - crop.width / 2;
-				crop.y = Math.round(plate.y) - abovePlate;
+				const viewport = page.viewportSize();
+				crop.x = Math.max(0, Math.min(viewport.width - crop.width, Math.round(plate.x + plate.width / 2) - crop.width / 2));
+				crop.y = Math.max(0, Math.min(viewport.height - crop.height, Math.round(plate.y) - abovePlate));
 			}
 			if (f % fps === 0) console.log(clip, skip + f / fps, await page.locator('output').first().innerText());
 			const data = await page.screenshot({ clip: crop });
@@ -574,6 +578,7 @@ async function stitch(shots, title) {
 	);
 	if ((await once(video, 'exit'))[0] !== 0) throw Error('Module video assembly failed');
 	console.log(path);
+	return path;
 }
 async function compare() {
 	const label = await browser.newPage({ viewport: { width: 1960, height: 62 } });
@@ -632,7 +637,25 @@ async function compare() {
 	console.log(path);
 }
 try {
-	if (name === 'construction') {
+	if (name === 'local') {
+		await film('render-farm', 2, 4, { extra: true, pad: 0, pins: [1, 0, 0, 0, 0], clip: 'overrun' });
+		await film('upload-intake', 2, 6, { extra: true, pad: 0, pins: [1, 2, 0, 0, 0], clip: 'stacked' });
+		await film('guestbook', 1, 4, { pad: 1, pins: [1, 1], clip: 'file' });
+		await film('video-site', 1, 3, { pad: 1, skip: 4, clip: 'inline' });
+		await film('agent-platform', 2, 4, { pad: 1, skip: 2.5, clip: 'refund' });
+		await film('request-path', 3, 5, { extra: true, pad: 0, pins: [1, 1, 1, 2], skip: 4, clip: 'mixed' });
+		await film('render-farm', 2, 3, { extra: true, pad: 2, pins: [0, 0, 2, 1, 0], clip: 'dedicated' });
+		await film('upload-intake', 2, 3, { extra: true, pad: 2, pins: [0, 0, 2, 1, 0], clip: 'agent' });
+		await film('premiere', 1, 4, { pad: 2, pins: [1, 1, 1, 0, 0], clip: 'reel' });
+		const path = await stitch(['overrun', 'stacked', 'file', 'inline', 'refund', 'mixed', 'dedicated', 'agent', 'reel'], 'inside-node');
+		// All four examples at exactly one image pixel per native art pixel.
+		const strip = spawn('ffmpeg', [
+			'-y', '-loglevel', 'error', '-i', path, '-vf',
+			"select='eq(n,39)+eq(n,840)+eq(n,922)+eq(n,1020)',crop=534:488:40:158,scale=267:244:flags=neighbor,tile=4x1",
+			'-frames:v', '1', resolve(import.meta.dirname, '../../../docs/game/art/platform-roles.png'),
+		], { stdio: ['ignore', 'ignore', 'inherit'] });
+		if ((await once(strip, 'exit'))[0] !== 0) throw Error('Platform comparison failed');
+	} else if (name === 'construction') {
 		await film('first-server', 1, 24);
 		await stitch(['first-server'], 'build-and-wire');
 	} else if (name === 'loss') {
