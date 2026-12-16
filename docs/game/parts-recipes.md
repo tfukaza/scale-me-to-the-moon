@@ -57,9 +57,29 @@ The second shift adds an urgent repair deadline and updates the tank as well. Th
 
 ### When an order overlaps a rebuild
 
-The five playable shifts send the rush after the edit. In [controlled replays](../../app/src/lib/pallet/works/__tests__/crafting-race.test.ts) the same crews leave earlier. A request joins the database queue on arrival. The version the crew expects and the parts PostgreSQL supplies are read independently when service starts. A later commit leaves a rocket in transit intact.
+The first five shifts send the rush after the edit. In [controlled replays](../../app/src/lib/pallet/works/__tests__/crafting-race.test.ts) the same crews leave earlier. A request joins the database queue on arrival. The version the crew expects and the parts PostgreSQL supplies are read independently when service starts. A later commit leaves a rocket in transit intact.
 
-For example, using the shared finished engines in **Repairs first**, a crew sent at 220 ms reaches PostgreSQL at 228 ms. The four writes committed together at 224 ms, so the first spare already contains the replacement tank and nozzle. Move the rush up to 160 ms and all eight reads reach the database while the press is still rebuilding. The old plans ship correctly. The write batch waits 196 ms, taking the save from 100 to 296 ms.
+For example, using the shared finished engines in **Repairs first**, a crew sent at 220 ms reaches PostgreSQL at 228 ms. The four writes committed together at 224 ms, so the first spare already contains the replacement tank and nozzle. Move the rush up to 160 ms and all eight reads reach the database while the press is still rebuilding. These crews accept the version current at pickup, so the old plans ship correctly. The write batch waits 196 ms, taking the save from 100 to 296 ms.
+
+### Orders during a rebuild
+
+
+Two optional Junior shifts reuse the shared PostgreSQL lane, the press, the launch dock and the five fittings from Repairs first. The engine schedules arrivals and commits, then snapshots stock at the start of each read. The application compares each component against the crew's specification. The scenario supplies the revisions the crews require, when orders leave, which rows change and the deadlines. The initial test rocket still uses the original plan.
+
+The question for the player is whether the read reached the shared lane before the write. A delayed read can pick up a new part even if the request left before the save finished. A read that started earlier keeps its old revision through assembly and delivery. Changing a deadline must leave all events intact.
+
+[Play New tanks only](http://localhost:5173/campaign?chapter=shared-machine&goal=1&extra=1) or [play The launch window](http://localhost:5173/campaign?chapter=shared-machine&goal=2&extra=1). Both are extra shifts in the Junior chapter **The shared machine**. [Watch the two rushes at 1×](recordings/orders-during-rebuild.mp4). In the first 16 seconds, four clamps close around obsolete cargo. The second run queues the first read behind a save and delivers eight current orders.
+
+| Rush | Layout | First read | Commit | Stale orders | Spares | Last rocket |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Tank only | Copy engines, nozzle key, press on save | 164 ms | 327 ms | 4 | 70 ms | 178 ms |
+| Tank only | Share engines, copy parts, press on order | 146 ms | 146 ms | 0 | 64 ms | 268 ms |
+| Tank and nozzle | Copy engines, both ingredient keys, press on save | 238 ms | 436 ms | 8 | 48 ms | 156 ms |
+| Tank and nozzle | Copy all, press on save | 266 ms | 266 ms | 0 | 76 ms | 184 ms |
+
+First read and commit are measured from the start of the shift. The two deadlines run from the rush order. Equal timestamps mean the commit took effect before the read. A spare or rocket with two old parts counts as one stale delivery. The preflight rocket has a separate order. This exercise models one serialized database lane and one press. Other schedules and consistency rules can change which revision a reader observes.
+
+[Exhaustive tests](../../app/src/lib/pallet/works/__tests__/rush-lab.test.ts) check the 64 builds. Each of the three promises rules out a design that meets both others. In the second shift, copying all parts and pressing on order misses only the 204 ms rocket deadline by 4 ms. Using a nozzle key and pressing on save misses only the spare deadline by 8 ms. Keeping both ingredient keys makes the order fast enough but stale.
 
 ## Original interaction sketch
 

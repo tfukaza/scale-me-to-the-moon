@@ -8,7 +8,9 @@ The game and recorders share [the 30 fps setting](../../../app/src/lib/ui/animat
 
 With the game running, run `node verify-animation.mjs --desktop` from this directory for desktop timing. Omit the flag for desktop and phone checks. Run `node --test capture-rate.test.mjs` for long captures and edits across cuts. Rebuild [Node.js](../../../docs/game/recordings/access-check.mp4) with `node record-pace.mjs access` and [RabbitMQ](../../../docs/game/recordings/broker-lanes.mp4) with `node record-pace.mjs queues`. Earlier study footage retains its original timing.
 
-Run `node verify-crafting.mjs` to check both storage layouts, the edit stepper and all five optional shifts. Capture the [shared nozzle](../../../docs/game/recordings/rocket-crafting.mp4) with `node record-pace.mjs crafting` or the [two spare engines](../../../docs/game/recordings/repairs-first.mp4) with `node record-pace.mjs repairs`. Each clip shows the failed design followed by a full 1× launch after a change to one socket.
+Run `node verify-crafting.mjs` to check both storage layouts, the edit stepper and all seven optional recipe shifts. Capture the [shared nozzle](../../../docs/game/recordings/rocket-crafting.mp4) with `node record-pace.mjs crafting` or the [two spare engines](../../../docs/game/recordings/repairs-first.mp4) with `node record-pace.mjs repairs`. Each clip shows the failed design followed by a full 1× launch after a change to one socket.
+
+Use `node record-pace.mjs rush` to compare [two overlapping edits and orders](../../../docs/game/recordings/orders-during-rebuild.mp4). The first run meets both deadlines but delivers four outdated orders. The second starts at 16 seconds. Rebuild the registered front and rear clamp jaws with `node bake-return.mjs`. Use `--verify` to reverse the source draw order and check the atlas and placement data.
 
 `node verify-packing.mjs` checks when the seal on the carton meets the lowest Assembler die pixels. It samples the running deck at 1× in both orientations, including arrivals from the queue. Recreate the [chained modules](../../../docs/game/recordings/chain.mp4) with `node record-pace.mjs chain`.
 
