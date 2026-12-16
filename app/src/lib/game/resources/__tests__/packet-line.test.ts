@@ -8,9 +8,48 @@ it('reuses the actual freed sender place, including at an exact departure with r
 		{ slot: 0, start: 0, end: 6 }, { slot: 1, start: 6, end: 12 }, undefined, { slot: 0, start: 12, end: 18 },
 	]);
 	expect(line.blocked.get(requests[2])).toMatchObject({ at: 5, pad: 0, bufferFull: 'sender' });
+	expect(line.blocked.get(requests[2])?.loss).toBeUndefined();
 	expect(line.marks.filter((m) => m.pad === 0 && (m.op === 'read' || m.op === 'write')).map((m) => m.until))
 		.toEqual([6, 12, 5, 18]);
 	expect(line.marks.filter((m) => m.from === 0).map((m) => m.at)).toEqual([10, 16, 22]);
+});
+
+it('identifies the last connected endpoint without animating a trip to a missing service', () => {
+	const d = { at: 20, key: 87 };
+	const load = { requests: [d], secondary: 4, hostPads: [6] };
+	const run = (changes: Partial<typeof stockRoute>, down?: number) =>
+		new PacketLine({ ...load, down }, { ...stockRoute, ...changes }, 7143).finish().blocked.get(d)!;
+	for (const stopped of [run({ inlet: false }), run({ api: 0 })]) {
+		expect(stopped.loss).toEqual({ kind: 'unsent', at: 20, from: 0 });
+		expect(stopped.from).toBeUndefined();
+	}
+	expect(run({}, 0).loss).toEqual({ kind: 'offline', at: 20, from: 0, to: 6 });
+	const unwired = run({ db: false });
+	expect(unwired.routeFault).toEqual({ kind: 'unwired', pad: 6 });
+	expect(unwired.loss).toEqual({ kind: 'unsent', at: 29, from: 6 });
+	const unfed = run({ publicCopy: true });
+	expect(unfed.from).toBeUndefined();
+	expect(unfed.loss).toEqual({ kind: 'unsent', at: 29, from: 6, to: 4 });
+	const cold = new PacketLine({ ...load, edge: 5 }, { ...stockRoute, cache: 1, db: false }, 7143).finish();
+	expect(cold.blocked.get(d)?.loss).toEqual({ kind: 'unsent', at: 34, from: 5 });
+});
+
+it('distinguishes a real trip to an offline writer from a refusal, a blocked receipt and a wrong result', () => {
+	const d = { at: 0, key: 41, put: 2, expect: 3 };
+	const load = { requests: [d], secondary: 3 };
+	const run = new PacketLine({ ...load, loss: 12 }, stockRoute, 7143).finish();
+	expect(run.blocked.get(d)).toMatchObject({
+		at: 13, from: 1, pad: 2, loss: { kind: 'offline', at: 13, from: 1, to: 2 },
+	});
+	expect(run.stats.committed).toBe(0);
+	const declined = new PacketLine({ ...load, partition: [1, 30] }, { ...stockRoute, decline: true }, 7143).finish();
+	const blocked = new PacketLine(load, { ...stockRoute, replies: false }, 7143).finish();
+	const wrong = new PacketLine(load, stockRoute, 7143).finish();
+	expect(declined.stats.declined).toBe(1);
+	expect(blocked.stats.committed).toBe(1);
+	expect(blocked.blocked.get(d)?.routeFault?.kind).toBe('reply');
+	expect(wrong.received[0].mark.op).toBe('drop');
+	for (const run of [declined, blocked, wrong]) expect(run.marks.some((m) => m.loss)).toBe(false);
 });
 
 it('captures seeded owner rows before service and preserves distinct keys with the same silhouette', () => {
@@ -92,12 +131,19 @@ it('queues log replay behind a live reader and charges the confirmation hop only
 });
 
 it('leaves a failed writer dark when queued work would have reached the head of its lane', () => {
-	const requests = [{ at: 0, key: 0 }, { at: 1, key: 1, put: 2 }];
-	const line = new PacketLine({ requests, secondary: 3, loss: 24 }, { ...stockRoute, copy: true }, 7143).finish();
-	expect(line.marks.some((m) => m.diskLane !== undefined && m.at >= 24)).toBe(false);
+	const requests = [{ at: 0, key: 0 }, { at: 1, key: 1, put: 2 }, { at: 2, key: 2 }];
+	const line = new PacketLine({ requests, secondary: 3, loss: 24 }, { ...stockRoute, copy: true, pool: 2 }, 7143).finish();
+	const visits = line.marks.filter((m) => m.diskLane !== undefined || m.queue || (m.pad === 2 && m.op === 'wait'));
+	expect(visits.map((m) => [m.pad, m.at, m.until])).toEqual([[2, 13, 24], [2, 18, 24], [1, 23, 24]]);
 	expect(line.stats.committed).toBe(0);
 	expect(line.received).toHaveLength(0);
-	expect(line.blocked.size).toBe(2);
+	expect(line.blocked.size).toBe(3);
+	for (const d of requests) {
+		const stop = line.blocked.get(d)!;
+		expect(stop.at).toBeGreaterThan(24);
+		expect(stop.from).toBeUndefined();
+		expect(stop.loss).toEqual({ kind: 'interrupted', at: 24, from: 1, to: 2 });
+	}
 });
 
 it.each([
@@ -113,7 +159,35 @@ it.each([
 	expect(run.stats).toMatchObject({ committed: 1, timedOut: 1, synced: 0 });
 	expect(run.remote.has(update)).toBe(applied);
 	expect(run.confirmed).toEqual([]);
-	expect(run.blocked.get(update)!.at).toBeGreaterThanOrEqual(start);
+	const stop = run.blocked.get(update)!;
+	expect(stop.from).toBeUndefined();
+	expect(stop.at).toBe(applied ? 76 : 69);
+	expect(stop.loss).toEqual({
+		kind: 'link', at: start, from: applied ? 3 : 2, to: applied ? 2 : 3,
+		departed: applied ? 72 : 65, due: stop.at,
+	});
+});
+
+it('separates unsent replication, interrupted transfers and a lost acknowledgement after a real replica save', () => {
+	const d = { at: 0, key: 17, put: 2 };
+	const run = (partition?: readonly [number, number], loss?: number, sync = true) =>
+		new PacketLine({ requests: [d], secondary: 4, lag: 20, partition, loss },
+			{ ...stockRoute, copy: true, sync }, 7143).finish();
+	const stop = (partition?: readonly [number, number], loss?: number) => run(partition, loss).blocked.get(d)?.loss;
+	expect(stop([40, 50])).toEqual({ kind: 'link', at: 45, from: 2, to: 4 });
+	expect(stop([55, 68])).toEqual({ kind: 'link', at: 65, from: 2, to: 4 });
+	expect(run([55, 65]).received[0].at).toBe(84);
+	expect(stop(undefined, 55)).toEqual({ kind: 'interrupted', at: 55, from: 2, to: 4 });
+	expect(stop([68, 90], 67)).toEqual({ kind: 'interrupted', at: 67, from: 2, to: 4, departed: 65, due: 69 });
+	expect(stop([66, 90], 67)).toEqual({ kind: 'link', at: 66, from: 2, to: 4, departed: 65, due: 69 });
+	const saved = run(undefined, 70);
+	expect(saved.remote.get(d)).toBe(72);
+	expect(saved.blocked.get(d)?.loss).toEqual({ kind: 'offline', at: 72, from: 4, to: 2 });
+	expect(stop(undefined, 75)).toEqual({ kind: 'interrupted', at: 75, from: 4, to: 2, departed: 72, due: 76 });
+	const background = run([66, 68], undefined, false);
+	expect(background.received[0].at).toBe(53);
+	expect(background.blocked.size).toBe(0);
+	expect(background.marks.find((m) => m.loss)?.loss).toEqual(stop([66, 68]));
 });
 
 it('records the destination of simultaneous office-directory reads and writes on the dispatching service', () => {

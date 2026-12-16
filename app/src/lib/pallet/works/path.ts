@@ -158,6 +158,12 @@ export function measurePath(
 					...m,
 					at: m.at + offset,
 					adapter: m.adapter && { slot: m.adapter.slot, start: m.adapter.start + offset, end: m.adapter.end + offset },
+					loss: m.loss && {
+						...m.loss,
+						at: m.loss.at + offset,
+						departed: m.loss.departed === undefined ? undefined : m.loss.departed + offset,
+						due: m.loss.due === undefined ? undefined : m.loss.due + offset,
+					},
 					until: m.until === undefined ? undefined : m.until + offset,
 					localWork: m.localWork?.map(({ start, end }) => ({ start: start + offset, end: end + offset })),
 					request: m.request && { ...m.request, at: m.request.at + offset },

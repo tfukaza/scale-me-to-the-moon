@@ -165,6 +165,16 @@ export interface Mark {
 	arrived?: number;
 	/** The fiber was severed in transit. The planned arrival is never delivered. */
 	cutAt?: number;
+	/** A packet could not leave, reach its receiver or survive a failure.
+	 * Detection can precede the timeout reported by this journal entry. */
+	loss?: {
+		kind: 'unsent' | 'offline' | 'interrupted' | 'link';
+		at: number;
+		from: number;
+		to?: number;
+		departed?: number;
+		due?: number;
+	};
 	from?: number; // fiber from another pad for this handoff
 	/** A cut from this endpoint to pad. Neither endpoint is itself offline. */
 	cutFrom?: number;

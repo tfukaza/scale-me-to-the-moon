@@ -180,6 +180,7 @@ it('cuts private traffic at power loss, or at the deadline on a slow return', ()
 	expect(cuts.map((m) => m.op).sort()).toEqual(['read', 'read', 'read', 'reply', 'reply', 'reply']);
 	for (const m of cuts) {
 		expect(m.cutAt).toBe(10000);
+		expect(m.loss).toEqual({ kind: 'link', at: 10000, from: m.from, to: m.pad, departed: m.departed, due: m.at });
 		expect(m.departed).toBeLessThan(10000);
 		expect(m.at).toBeGreaterThan(10000);
 		expect(activity.some((n) => n.key === m.key && n.at > m.at)).toBe(false);
@@ -202,6 +203,7 @@ it('cuts private traffic at power loss, or at the deadline on a slow return', ()
 	const slow = play(6, [0, 0, 1, 1, 2, 1, 2]).fitted![4].activity!;
 	const late = slow.find((m) => m.cutAt !== undefined)!;
 	expect(late).toMatchObject({ from: 4, pad: 1, op: 'reply', cutAt: 2200 });
+	expect(late.loss).toBeUndefined();
 	expect(late.at).toBeCloseTo(2276.73);
 });
 it('separates a skipped dependency, missing workers, no circuit and a late round trip', () => {

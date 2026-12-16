@@ -224,7 +224,7 @@ function dependencies(card: Cluster, run: InfrastructureRun, s: Slip, hosts: Hos
 		// Keep interrupted calls even if an earlier request in the same
 		// second already illustrated a deadline miss.
 		if (!sample && !hops.some((h) => h.cut)) return;
-		for (const { entrance, at, flight, reply } of hops) {
+		for (const { entrance, at, flight, reply, cut } of hops) {
 			const { sent, due, interrupted } = flight;
 			const source = reply ? destination : entrance;
 			const target = reply ? entrance : destination;
@@ -239,7 +239,11 @@ function dependencies(card: Cluster, run: InfrastructureRun, s: Slip, hosts: Hos
 					: { at: end, pad, from, op, key: id, text };
 				if (first) introduced.add(path);
 				mark.departed = start;
-				if (interrupted !== undefined && interrupted <= end) mark.cutAt = interrupted;
+				if (interrupted !== undefined && interrupted <= end) {
+					mark.cutAt = interrupted;
+					// A caller deadline retires a pulse too, but the wire survived.
+					if (cut) mark.loss = { kind: 'link', at: interrupted, from, to: pad, departed: start, due: end };
+				}
 				activity.push(mark);
 			}
 			if (sent === undefined) leg(source, target, at, due);

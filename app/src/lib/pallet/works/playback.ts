@@ -267,7 +267,7 @@ export class StationView {
 				previousWrite = stroke;
 				previousWrite.bank = bank;
 			}
-			if (kind === 'app' && (m.op === 'wait' || m.op === 'drop'))
+			if (kind === 'app' && !m.loss && (m.op === 'wait' || m.op === 'drop'))
 				this.stays.push({
 					id: this.stays.length,
 					node: 'api',
@@ -342,8 +342,10 @@ export class StationView {
 				this.loss = m;
 				this.work = undefined;
 				this.drives.fill(undefined);
-			} else if (m.op === 'drop') this.reject = m;
-			else if (m.op !== 'wait') {
+			} else if (m.op === 'drop') {
+				// A later timeout report must not eject another physical box.
+				if (!m.loss) this.reject = m;
+			} else if (m.op !== 'wait') {
 				if (this.loss && this.loss.until === undefined) this.loss = undefined;
 				if (m.diskLane !== undefined) this.drives[m.diskLane] = m;
 				if (
@@ -531,6 +533,7 @@ export class Playback {
 			if (
 				m.pad === client &&
 				!m.bufferFull &&
+				!m.loss &&
 				m.order &&
 				(m.slip || m.contents === 'receipts') &&
 				(m.op === 'reply' || m.op === 'drop')

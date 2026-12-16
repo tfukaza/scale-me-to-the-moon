@@ -1,6 +1,9 @@
 import { platformLayout, platformsFor } from './platform';
 import { machineColumn } from '../../factory/machine-cycle';
-import { platformFloor, type PlacementPreview } from './platform-floor';
+import { platformFloor, outputOffset, outletHeight, type PlacementPreview } from './platform-floor';
+import { paintPacketBurst } from './packet-burst';
+import { positions as vaultPositions } from '../vault.json';
+import { sockets as launchSockets } from './uplink.json';
 import { chamberArt, platformArt, couplingArt, supportArt, fittingArt } from './platform-art';
 import { logArt, logFloor } from './log-floor';
 import { modem, modemArt } from './modem';
@@ -344,8 +347,12 @@ export function printFloor(
 	const links = new Map<number, ReturnType<ReturnType<typeof fiber>['switchable']>>();
 	const aprons = coords.map((): (() => void)[] => []);
 	const platforms = new Map<number, ReturnType<typeof platformFloor>>();
-	for (const platform of platformsFor(shift.card))
+	const outlets = new Map<number, number>();
+	for (const platform of platformsFor(shift.card)) {
 		platforms.set(platform.pad, platformFloor(c, all, coords[platform.pad], platform, play.pins, shift.card));
+		if (platform.bays[0].patch < 0)
+			platform.bays.forEach((bay, side) => outlets.set(bay.index, outputOffset(side)));
+	}
 	for (const [i, station] of stations.entries()) {
 		if (station.cores) platforms.set(i, coreFloor(c, all, coords[i], station.cores, play));
 	}
@@ -475,6 +482,18 @@ export function printFloor(
 			height,
 		);
 	}
+	// Draw within the owning machine's depth pass. A foreground station
+	// can hide the sparks just as it hides the receiver or the fiber.
+	function contacts(i: number, x: number, y: number, still: boolean) {
+		for (const hit of play.flights.impacts) {
+			if (hit.cable !== undefined || hit.pad !== i) continue;
+			const outlet = hit.output === undefined ? undefined : outlets.get(hit.output);
+			const seat = stations[i].kind === 'client' ? launchSockets[0][0]
+				: stations[i].kind === 'store' || stations[i].kind === 'replica' ? vaultPositions[0].table : undefined;
+			if (seat) paintPacketBurst(c, x + seat[0], y - 16 + seat[1], hit.age, still);
+			else paintPacketBurst(c, x + (outlet ?? 0), y - outletHeight, hit.age, still);
+		}
+	}
 	return (now: number, reduced: boolean, preview?: PlacementPreview) => {
 		if (surface) c.clearRect(0, 0, b.w, b.h);
 		c.drawImage(ground, 0, 0);
@@ -488,6 +507,11 @@ export function printFloor(
 				c, f.elapsed, f.reverse, f.mixed ? palette.fault : palette[f.hue], f.strength,
 				f.mixed ? palette.reply : undefined,
 			);
+		}
+		for (const hit of play.flights.impacts) {
+			if (hit.cable === undefined) continue;
+			const tip = lines.get(hit.cable)?.impact(hit.reverse, hit.progress);
+			if (tip) paintPacketBurst(c, tip.x, tip.y, hit.age, reduced);
 		}
 		for (const i of order) {
 			const { x, y } = coords[i],
@@ -507,6 +531,7 @@ export function printFloor(
 			if (platform && modules) {
 				platform(modules, reduced, preview, screen);
 				for (const draw of aprons[i]) draw();
+				contacts(i, x, y, reduced);
 				continue;
 			}
 			const inUse = receipt.fitted?.[i];
@@ -813,6 +838,7 @@ export function printFloor(
 				stamp(c, all[bank], p.x + out, Math.round(p.y + out * floorAspectRatio), p.sheet[pose]);
 			}
 			c.globalAlpha = 1;
+			contacts(i, x, y, reduced);
 		}
 	};
 }

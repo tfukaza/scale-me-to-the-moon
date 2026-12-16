@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { PacketLine, stockRoute } from '../../../game/resources/packet-line';
-import { shifts } from '../catalog';
+import { kitShifts, shifts } from '../catalog';
 import { Playback, comparison } from '../playback';
 import { path } from '../path';
 import { pathWins } from './path-wins';
@@ -41,6 +41,40 @@ path.cards.forEach((c, i) =>
 );
 
 const get = (key: string) => shifts.find((s) => s.key === key)!;
+it('keeps the missing host incident in its own wave with the original arrival spacing', () => {
+	const shift = kitShifts.find((s) => s.key === 'kits/app-outages/1')!;
+	const trial = shift.measure([0, 2, 0, 0]);
+	expect(trial.checks.map((c) => c.value)).toEqual([0, 7]);
+	const offline = trial.marks.find((m) => m.op === 'off' && m.pad === 3)!;
+	expect(offline.at).toBe(288);
+	const misses = trial.marks.filter((m) => m.loss);
+	expect(misses.map((m) => m.loss?.at)).toEqual([288, 328, 368, 408, 448]);
+	for (const m of misses) {
+		expect(m.loss?.at).toBe(m.request?.at);
+		expect(m.loss).toEqual({ kind: 'offline', at: m.at, from: 0, to: 3 });
+	}
+	expect(shift.measure([1, 1, 0, 0]).marks.some((m) => m.loss)).toBe(false);
+});
+
+it('shifts the departure, actual cut and expected arrival together when repeating a replica outage', () => {
+	const base = path.cards.find((c) => c.id === 'breaking-news')!;
+	const trial = path.run({
+		...base,
+		fixed: { ...base.fixed, apps: 2 },
+		pads: [...base.pads, { name: 'Spare', kind: 'app' }],
+		load: {
+			requests: [{ at: 0, key: 7, put: 2 }], secondary: 3, double: 4, down: 0,
+			lag: 20, partition: [66, 68],
+		},
+	}, [1, 0, 0, 0], 7143);
+	const losses = trial.marks.filter((m) => m.loss);
+	expect(losses.map((m) => m.at)).toEqual([69, 188]);
+	expect(losses.map((m) => m.loss)).toEqual([
+		{ kind: 'link', at: 66, from: 2, to: 3, departed: 65, due: 69 },
+		{ kind: 'link', at: 185, from: 2, to: 3, departed: 184, due: 188 },
+	]);
+});
+
 it('pays for every cold lookup and fill when twenty customers request twenty distinct items', () => {
 	const catalog = get('midnight-drop/1');
 	for (const pool of [2, 3]) {

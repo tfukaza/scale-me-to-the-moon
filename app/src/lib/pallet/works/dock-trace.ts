@@ -32,7 +32,7 @@ export class DockTrace {
 		for (const m of marks) {
 			const request = m.request;
 			if (request && m.adapter) sent.set(request, m.adapter.end);
-			const returned = m.pad === client && (m.op === 'reply' || m.op === 'drop') && !m.bufferFull;
+			const returned = m.pad === client && (m.op === 'reply' || m.op === 'drop') && !m.bufferFull && !m.loss;
 			const refused = m.from === client && m.bufferFull === 'intake';
 			const accepted = m.from === client && m.op === 'write' && m.stage === 'Ledger';
 			if (!returned && !accepted && !refused) continue;

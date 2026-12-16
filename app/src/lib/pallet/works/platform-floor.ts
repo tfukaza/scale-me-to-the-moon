@@ -233,6 +233,9 @@ function lane(frame: ModuleFrame, index: number, lower: boolean) {
 	const bay = frame.sockets[index];
 	return lower ? bay.lower! : bay;
 }
+export const outputOffset = (i: number) => i ? 24 : -24;
+export const outletHeight = 17;
+
 export function platformFloor(
 	c: Pen,
 	all: Record<string, HTMLImageElement>,
@@ -331,9 +334,9 @@ export function platformFloor(
 			}
 			for (let i = 0; i < bays.length; i++) {
 				const lock = !state.offline && frame.sockets[bays[i].index].interlock;
-				const jack = x + (i ? 24 : -24);
-				if (lock) c.drawImage(img, 256 + i * 24, 116, 24, 24, jack - 12, y - 29, 24, 24);
-				else c.drawImage(img, 256 + i * 20, 96, 20, 20, jack - 10, y - 27, 20, 20);
+				const jack = x + outputOffset(i), center = y - outletHeight;
+				if (lock) c.drawImage(img, 256 + i * 24, 116, 24, 24, jack - 12, center - 12, 24, 24);
+				else c.drawImage(img, 256 + i * 20, 96, 20, 20, jack - 10, center - 10, 20, 20);
 			}
 			for (let i = 0; i < paths.length; i++) {
 				const current = frame.sockets[bays[i].index];

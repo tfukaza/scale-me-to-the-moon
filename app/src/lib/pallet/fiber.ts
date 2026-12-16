@@ -96,6 +96,8 @@ export function fiber(
 	const { mounts: points, pts: curve } = raisedCable(path);
 	const samples = cableSamples(curve);
 	const pair = duplex ? strands(samples) : undefined;
+	const middle = Math.floor(samples.length / 2);
+	const tips = [middle - 11, middle + 11];
 	function plug(end: boolean, ctx = c, frontOnly = false) {
 		const p = points[end ? points.length - 1 : 0];
 		const facing = cableJackFacing(points, end);
@@ -114,6 +116,14 @@ export function fiber(
 			plug(end, ctx, true);
 		},
 		install,
+		/** A broken jacket exposes its sending tip. If power failed in
+		 * transit on intact glass, use the last position of that pulse. */
+		impact(reverse: boolean, progress?: number) {
+			if (progress === undefined) return samples[samples.length >= 32 ? tips[Number(reverse)] : middle];
+			const lane = pair ? (reverse ? pair.back : pair.forward) : samples;
+			const head = Math.min(lane.length - 1, Math.max(0, Math.round(progress * lane.length)));
+			return lane[reverse ? lane.length - 1 - head : head];
+		},
 		/** Only a fiber with a measured fault needs a replaceable jacket.
 		 * Cut its own plane so the deck and crossing fibers stay intact. */
 		switchable() {
@@ -128,11 +138,10 @@ export function fiber(
 				pen.translate(-x, -y);
 				install(pen, broken ? '#dc5e52' : jacket);
 				if (broken && samples.length >= 32) {
-					const middle = Math.floor(samples.length / 2);
 					// Remove a short sleeve along the same curve used by the pulses.
 					for (let i = middle - 5; i <= middle + 5; i++)
 						pen.clearRect(samples[i].x - 5, samples[i].y - 5, 11, 11);
-					for (const i of [middle - 11, middle + 11]) {
+					for (const i of tips) {
 						const tip = samples[i];
 						pen.fillStyle = '#242932';
 						pen.fillRect(tip.x - 3, tip.y - 3, 7, 7);

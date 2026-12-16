@@ -301,10 +301,13 @@ export class PacketLine {
 		);
 		if (!p.inlet || !this.ready.length) {
 			this.stats.unavailable++;
+			input.until = t;
 			const mark = this.mark(0, 'drop', d.key, p.inlet ? 'No healthy app can take this pallet.' : 'No outbound fiber.');
+			mark.loss = { kind: 'unsent', at: t, from: 0 };
 			const down = this.load.down;
 			if (p.inlet && down !== undefined && this.capacity[down]) {
 				const count = this.capacity[down];
+				mark.loss = { kind: 'offline', at: t, from: 0, to: this.appPad(down) };
 				mark.diagnosis = {
 					pad: this.appPad(down),
 					summary: 'Host ' + String.fromCharCode(65 + down) + ' offline · ' + count +
@@ -472,15 +475,16 @@ export class PacketLine {
 		if (!p.db) {
 			const stopped = this.mark(pad, 'drop', d.key, 'No database connection.');
 			stopped.routeFault = { kind: 'unwired', pad };
+			stopped.loss = { kind: 'unsent', at: this.now, from: source };
 			this.blocked.set(d, stopped);
 			return;
 		}
 		const useCopy = !d.put && (d.editor ? (p.editorCopy ?? p.publicCopy) : p.publicCopy);
 		if (useCopy && !p.copy) {
-			this.blocked.set(
-				d,
-				this.mark(this.diskPad(1), 'drop', d.key, 'No replication feed has supplied this shelf.', source),
-			);
+			const to = this.load.secondary;
+			const stopped = this.mark(to ?? source, 'drop', d.key, 'No replication feed has supplied this shelf.');
+			stopped.loss = { kind: 'unsent', at: this.now, from: source, to };
+			this.blocked.set(d, stopped);
 			return;
 		}
 		const disk = useCopy ? 1 : this.writer || this.owner(d.key, d.parcel?.stamp, d.put !== undefined);
@@ -503,7 +507,9 @@ export class PacketLine {
 		const { now: t, plan: p } = this,
 			target = this.diskPad(disk);
 		if (this.failed(disk)) {
-			this.blocked.set(d, this.mark(target, 'drop', d.key, 'Writer unavailable.', source));
+			const stopped = this.mark(target, 'drop', d.key, 'Writer unavailable.', source);
+			stopped.loss = { kind: 'offline', at: t, from: source, to: target };
+			this.blocked.set(d, stopped);
 			return;
 		}
 		if (d.put && p.decline && this.disconnected()) {
@@ -531,6 +537,9 @@ export class PacketLine {
 		this.stats.diskWait = Math.max(this.stats.diskWait, slot.start - grant.start);
 		const service = ms(slot.end - slot.start);
 		const operation = d.put ? 'write' : 'read';
+		// Keep the reserved deadline for the caller, but the writer's queue
+		// and active lane disappear as soon as the machine loses power.
+		const outage = disk === 0 ? (this.load.loss ?? Infinity) : Infinity;
 		if (slot.start > t) {
 			const pool = ms(grant.start - t),
 				processor = ms(slot.start - grant.start);
@@ -541,13 +550,13 @@ export class PacketLine {
 				d.key,
 				label,
 				pool ? undefined : source,
-				pool ? grant.start : slot.start,
+				Math.min(outage, pool ? grant.start : slot.start),
 			);
 			waiting.queue = { pool, processor, service };
 			waiting.waitingFor = operation;
-			if (pool && processor)
+			if (pool && processor && grant.start < outage)
 				this.at(grant.start, () => {
-					this.mark(target, 'wait', d.key, label, source, slot.start).waitingFor = operation;
+					this.mark(target, 'wait', d.key, label, source, Math.min(outage, slot.start)).waitingFor = operation;
 				});
 		}
 		const code = this.address(d);
@@ -577,7 +586,7 @@ export class PacketLine {
 					service +
 					' ms service.',
 				slot.start === grant.start ? source : undefined,
-				slot.end,
+				Math.min(outage, slot.end),
 				d.put ?? stored?.version,
 			);
 			// The sled exposes the requested row. A write carries its new edition
@@ -588,7 +597,10 @@ export class PacketLine {
 		});
 		this.at(slot.end, () => {
 			if (this.failed(disk)) {
-				this.blocked.set(d, this.mark(target, 'drop', d.key, 'The writer failed during service.'));
+				const text = slot.start < outage ? 'The writer failed during service.' : 'The writer failed while waiting.';
+				const stopped = this.mark(target, 'drop', d.key, text);
+				stopped.loss = { kind: 'interrupted', at: outage, from: source, to: target };
+				this.blocked.set(d, stopped);
 				return;
 			}
 			if (d.put)
@@ -682,10 +694,17 @@ export class PacketLine {
 			this.returnTo(d, pad, target, row, disk && !p.embedded ? 'secondary' : 'primary');
 		if (p.copy && !p.embedded && !disk) this.replicate(d, pad, row, t);
 	}
-	/** A full 4 ms hop must survive, including an outage shorter than the hop. */
-	private interrupted(sent: number) {
+	/** Inspect the whole hop, including outages shorter than a hop. Only an
+	 * actual departure has a partial fiber crossing. An ACK cannot be lost
+	 * before the replica has applied the record. */
+	private interrupted(sent: number, from: number, to: number, queuedAt?: number): Mark['loss'] {
 		const gap = this.load.partition;
-		return this.failed(0) || (!!gap && gap[0] <= this.now && gap[1] > sent);
+		const cut = gap && gap[0] <= this.now && gap[1] > sent ? Math.max(gap[0], sent) : Infinity;
+		const power = this.load.loss ?? Infinity;
+		if (power > this.now && cut > this.now) return;
+		const at = Math.max(queuedAt ?? sent, Math.min(cut, power));
+		const kind = cut < power ? 'link' : queuedAt === undefined && power <= sent ? 'offline' : 'interrupted';
+		return at > sent ? { kind, at, from, to, departed: sent, due: this.now } : { kind, at, from, to };
 	}
 	private replicate(d: Demand, pad: number, row: RecordItem, commit: number) {
 		const source = this.diskPad(0), target = this.diskPad(1);
@@ -699,16 +718,19 @@ export class PacketLine {
 		}
 		// A failed send does not retry after recovery. A lost confirmation
 		// leaves the remote commit intact. Neither can print a synchronous receipt.
-		const timeout = (applied: boolean) => {
+		const timeout = (applied: boolean, loss?: Mark['loss']) => {
 			const text = applied ? 'Replica saved · confirmation lost' : 'Local commit only · copy lost';
 			const drop = this.mark(source, 'drop', d.key, text);
+			if (loss) drop.loss = loss;
 			if (this.plan.sync) {
 				this.stats.timedOut++;
 				this.blocked.set(d, drop);
 			}
 		};
 		this.at(ship + hop, () => {
-			if (isolated || this.interrupted(ship)) return timeout(false);
+			if (isolated) return timeout(false, { kind: 'link', at: commit, from: source, to: target });
+			const loss = this.interrupted(ship, source, target, commit);
+			if (loss) return timeout(false, loss);
 			// Replay already has the value and key. It shares a physical
 			// drive with readers without borrowing an app pool connection.
 			const slot = serveProcessor(this.disks[1], this.now, (this.plan.disks * 1000) / valueMs, Infinity);
@@ -736,7 +758,8 @@ export class PacketLine {
 				copied.completesService = true;
 				if (!this.plan.sync) return;
 				this.at(slot.end + hop, () => {
-					if (this.interrupted(slot.end)) return timeout(true);
+					const loss = this.interrupted(slot.end, target, source);
+					if (loss) return timeout(true, loss);
 					this.mark(source, 'reply', d.key, 'Replica confirmed v' + row.version, target).completesService = true;
 					this.returnTo(d, pad, source, row, 'primary');
 				});
