@@ -49,6 +49,10 @@ For now use desktop only. Defer phone review until requested. Start here before 
 - [ ] **Transfer to the tutorial** Check whether a player who learned replica cabling can discover the local module seat, remove a tool, subscribe a worker and distinguish speed from floors. Test the first attempt in small groups of levels. Keep the full floor visible. Separate agent evidence from any later human feedback.
 - [ ] **Deferred small screens** Keep phone testing paused. When it resumes, check the 320×568 playback overlap and the S3 button under the toolbar at 520×745. Keyboard activation worked in the narrow desktop window.
 
+## Long-term rendering work
+
+- [ ] **[World coordinates, projection and depth](workshop-world-space.md)** Give each building, floor, mount, jack and moving load one position in the world. Use the same camera for drawing, placement, selection and pointer input. Start with a stacked Node.js deck beside a task machine. Check that a box passes behind the near lip, the visible socket receives the click and reversing the draw list leaves the image unchanged. Then migrate fiber crossings and the remaining machines.
+
 ## Completed in this pass
 
 - [x] **Momentum** Watch the right-hand jaw at about 8 seconds in the [close-ups](recordings/machine-handoffs.mp4). The shoe and its carton rise past the stop together, rebound once and settle. Short holds and reduced motion skip the recoil. Rebuild with `node tools/art/lunar/bake-vault.mjs` and check the reverse draw order with `--verify`.

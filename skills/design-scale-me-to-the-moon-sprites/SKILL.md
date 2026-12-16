@@ -52,6 +52,8 @@ Every layer shares one pixel size **and origin**, including scenery, stars, moon
 
 ## Fit and registration
 
+- Keep a named attachment point for each socket, hinge and load handoff relative to its parent. Check which surface covers each overlap and which object receives a click through an opening. Record difficult cases in the [workshop world-space plan](../../docs/game/workshop-world-space.md) so they become repeatable depth tests.
+
 - Draw selection, hover, focus, removal and valid placement marks on the same native canvas as the machine. Use the floor's 24 by 14 projection and the mount or foundation origin. Draw the rear corners behind the housing and keep the front corners visible. On a stack, mark the editable roof or the exact observed worker. Use transparent hit targets. Reserve rectangular outlines for screen controls and pop-ups. Inspect a joint, an independent bay, an offline machine and a moved foundation at fractional desktop scale.
 - Use the role of the equipment to choose the foundation. Node.js and Celery are 4×4 platforms (192×112 native pixels). A dedicated Blender or FFmpeg task has a 2×2 base (96×56). Share the working head and native poses between the task and its mounted version. A combined encoder and archive needs room for both racks. Source the deck, jacks, ghost, label clearance, hit targets and corner marks from the same registered size in `workshop-deck.ts`. Confirm the physical wall and jack line up in a moved build as well as at home.
 - Show CPU speed in the working stroke. Extra floors copy the whole installed tool set and accept parallel work on one host. Keep each lower tool visible under graduated shade. Leave the roof clear for edits and frame the maximum stack before starting play.
