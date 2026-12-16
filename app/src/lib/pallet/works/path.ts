@@ -21,6 +21,9 @@ export interface PathCard extends OrderCard {
 	sockets: readonly Part[];
 	fixed: Partial<Route>;
 	load: PathLoad;
+	/** Milliseconds per executed local operation. A disconnected machine
+	 * can still forward to the default owner without running a Router. */
+	moduleMs?: Readonly<Record<'forward' | 'filter' | 'router', number>>;
 	limit: number;
 	/** Follow the final revisit on both sides of the cache comparison. */
 	revisit?: boolean;
@@ -83,7 +86,14 @@ export function measurePath(
 ) {
 	const p = fit<PathSettings>({ ...stockRoute, ...c.fixed }, c.sockets, modulePins(c.sockets, pins));
 	const circuit = stampCircuit(p, c.sockets);
-	if (circuit && circuit.via !== 'filter-router') p.writeToB = p.readToB = 0;
+	if (circuit) {
+		const costs = c.moduleMs;
+		if (!costs) throw new Error('Stamp bays require local service costs');
+		const stages = [{ serviceMs: circuit.via ? costs.filter : costs.forward }];
+		if (circuit.via === 'filter-router') stages.push({ serviceMs: costs.router });
+		else p.writeToB = p.readToB = 0;
+		p.localStages = stages;
+	}
 	const hosts = c.load.hostPads;
 	if (hosts) {
 		p.hostSlots = hosts.map((pad) => {
@@ -120,6 +130,7 @@ export function measurePath(
 		const summarize = (down: number, served: number) =>
 			waves.push(String.fromCharCode(65 + down) + ' off · ' + served + '/' + c.load.requests.length);
 		summarize(c.load.down, count);
+		let waveStart = 0;
 		for (let down = 0; down < (hosts?.length ?? 2); down++) {
 			if (down === c.load.down) continue;
 			const other = new PacketLine({ ...c.load, down }, p, seed).finish();
@@ -128,6 +139,13 @@ export function measurePath(
 			if (result < worst) worstStart = marks.length;
 			worst = Math.min(worst, result);
 			const offset = (marks.at(-1)?.at ?? 0) + 50;
+			// Each replay is a fresh outage. Restore the old host before the
+			// next dispatch, even when it has no work in the new wave.
+			for (let i = waveStart; i < marks.length; i++) {
+				const m = marks[i];
+				if (m.op === 'off' && m.until === undefined) m.until = offset;
+			}
+			waveStart = marks.length;
 			marks.push({
 				at: offset,
 				pad: 0,
@@ -140,6 +158,7 @@ export function measurePath(
 					...m,
 					at: m.at + offset,
 					until: m.until === undefined ? undefined : m.until + offset,
+					localWork: m.localWork?.map(({ start, end }) => ({ start: start + offset, end: end + offset })),
 					request: m.request && { ...m.request, at: m.request.at + offset },
 				});
 		}
@@ -201,10 +220,19 @@ export function measurePath(
 						}
 					: undefined,
 	}));
+	const writes = c.load.requests.some((d) => d.put !== undefined);
+	const reads = c.load.requests.some((d) => d.put === undefined);
+	const bank = (count: number) => ({
+		count,
+		tool: writes ? (reads ? ('both' as const) : ('store' as const)) : ('clone' as const),
+	});
 	const fitted = c.pads.map((pad, i) => {
 		const host = hosts?.indexOf(i) ?? -1;
-		if (host >= 0 && p.hostSlots) return { tier: p.hostSlots[host], offline: !p.hostSlots[host] };
-		if (i === 1 || i === c.load.double) return { tier: p.api, offline: i !== 1 && p.apps === 1 };
+		if (host >= 0 && p.hostSlots) return { tier: p.hostSlots[host], cores: bank(p.hostSlots[host]), offline: !p.hostSlots[host] };
+		if (i === 1 || i === c.load.double) {
+			const adjustable = c.sockets.some((s) => s.pad === i && s.coreSizes);
+			return { tier: p.api, cores: adjustable ? bank(p.api) : undefined, offline: i !== 1 && p.apps === 1 };
+		}
 		if (i === 2)
 			return {
 				tier: p.disks,
@@ -302,6 +330,7 @@ const cores = part(1, 'App slots', 'Each slot can run one request at a time.', {
 	'2 slots': { api: 2 },
 	'4 slots': { api: 4 },
 });
+cores.coreSizes = cores.parts.map((part) => part.api!);
 const disks = part(2, 'Disk lanes', 'Each lane can run one query. An extra lane costs three credits.', {
 	'1 lane': { disks: 1 },
 	'2 lanes': { disks: 2 },

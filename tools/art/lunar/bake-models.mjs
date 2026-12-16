@@ -10,32 +10,37 @@ process.chdir(import.meta.dirname);
 const image = '../../../app/static/machines/pallet-models.png';
 const manifest = '../../../app/src/lib/pallet/works/models.json';
 const atlas = new YardSheet();
+const masks = new Map();
 const rockets = [],
-	cones = [],
 	engines = [],
 	ghosts = [],
 	links = [];
+let cone;
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 try {
 	const page = await artStudio(browser);
-	async function cell(style, index, frame = 5) {
+	async function render(style, index, frame, mask) {
 		const data = await page.evaluate(
 			async (args) => (await import('/pallet-models.js')).modelFrame(...args),
-			[style, index, frame],
+			[style, index, frame, mask],
 		);
 		const src = PNG.sync.read(Buffer.from(data, 'base64'));
-		const rect = atlas.add(raster(src, 6, style + ' ' + index + ' ' + frame));
+		return raster(src, 6, style + ' ' + index + ' ' + frame);
+	}
+	async function cell(style, index, frame = 5) {
+		const rect = atlas.add(await render(style, index, frame, false));
+		if (style === 'rocket' || style === 'cone') masks.set(rect, await render(style, index, frame, true));
 		assert(rect[2] <= 16, 'Too wide for carrier');
 		assert(rect[3] <= (frame === 5 ? 26 : 36), 'Too tall for carrier');
 		return rect;
 	}
-	for (let i = 0; i < 2; i++) cones.push(await cell('cone', i));
+	cone = await cell('cone', 0);
 	for (let i = 0; i < 3; i++) {
 		engines.push(await cell('engine', i));
 		ghosts.push(await cell('ghost', i));
 		links.push(await cell('link', i));
 	}
-	for (let i = 0; i < 6; i++) {
+	for (let i = 0; i < 3; i++) {
 		const row = [];
 		for (let f = 0; f < 6; f++) {
 			const rect = await cell('rocket', i, f);
@@ -51,8 +56,28 @@ try {
 } finally {
 	await browser.close();
 }
-const sheet = atlas.pack(112);
-const json = JSON.stringify({ rockets, cones, engines, ghosts, links }) + '\n';
+// The upper half is neutral art. Only visible cone enamel contributes
+// light to the registered lower mask shared by every paint colour.
+const body = atlas.pack(112);
+const sheet = new PNG({ width: body.width, height: 2 * body.height });
+PNG.bitblt(body, sheet, 0, 0, body.width, body.height, 0, 0);
+for (const { rect, left, top } of atlas.cells) {
+	const mask = masks.get(rect);
+	if (!mask) continue;
+	const [x, y, w, h] = rect;
+	let painted = 0;
+	for (let j = 0; j < h; j++)
+		for (let i = 0; i < w; i++) {
+			if (mask.data[4 * ((top + j) * mask.width + left + i)] < 128) continue;
+			const p = 4 * ((y + j) * body.width + x + i);
+			assert.equal(body.data[p + 3], 255, 'Paint crossed the silhouette');
+			const light = Math.max(body.data[p], body.data[p + 1], body.data[p + 2]);
+			sheet.data.set([light, light, light, 255], p + body.data.length);
+			painted++;
+		}
+	assert(painted > 40 && painted < 90, 'Check cone enamel coverage at ' + rect + ' (' + painted + ')');
+}
+const json = JSON.stringify({ height: body.height, rockets, cone, engines, ghosts, links }) + '\n';
 if (process.argv.includes('--verify')) {
 	const file = PNG.sync.read(readFileSync(image));
 	assert.equal(file.width, sheet.width);

@@ -1,7 +1,6 @@
 import { expect, it } from 'vitest';
 import { PacketLine, stockRoute } from '../../../game/resources/packet-line';
-import { drawerFrame } from '../../vault';
-import { magazine } from '../../vault.json';
+import { drawerLoad, drawerReach, waitingPickup } from '../../vault';
 import { campaign } from '../course';
 import { Playback, StationView } from '../playback';
 
@@ -20,13 +19,26 @@ it('keeps the first row on the lift through an overlapping read and hands off ea
 	expect(keys(28)).toEqual([0, 1]);
 	const orange = pg.drives[1]!;
 	expect(orange).toMatchObject({ at: 28, until: 60, diskLane: 1, op: 'read' });
-	expect(drawerFrame(orange, 28, false)).toEqual(magazine.positions[3][5]);
+	expect(waitingPickup(orange)).toBe(false);
+	expect(drawerReach(orange, 28, false)).toBe(0);
+	expect(drawerReach(orange, 35, false)).toBe(5);
+	expect(drawerLoad(orange, 35)).toBe(0);
 	expect(keys(44)).toEqual([0, 1]);
+	expect(drawerReach(orange, 44, false)).toBe(0);
 	expect(pg.waiting.map((m) => m.key)).toEqual([2]);
 	expect(keys(45)).toEqual([2, 1]);
 	expect(pg.waiting.length).toBe(0);
-	expect(drawerFrame(pg.drives[1], 59, false)).toEqual(magazine.positions[4][5]);
+	expect(waitingPickup(pg.drives[0])).toBe(true);
+	expect(drawerReach(pg.drives[1], 52, false)).toBe(5);
+	expect(drawerLoad(pg.drives[1]!, 52)).toBe(1);
+	expect(drawerReach(pg.drives[1], 59, false)).toBe(1);
+	expect(drawerReach(pg.drives[1], 59.999, false)).toBe(0);
 	expect(keys(60)).toEqual([2, 3]);
+	expect(waitingPickup(pg.drives[1])).toBe(true);
+	expect(drawerReach(pg.drives[1], 60, false)).toBe(0);
+	expect(drawerReach(pg.drives[1], 64, false)).toBe(0);
+	expect(drawerReach(pg.drives[1], 69, false)).toBe(5);
+	expect(drawerLoad(pg.drives[1]!, 69)).toBe(0);
 	expect(keys(run.receipt.duration)).toEqual([undefined, undefined]);
 	expect(keys(28)).toEqual([0, 1]);
 	expect(pg.drives[1]).toBe(orange);
@@ -68,11 +80,15 @@ it('unloads a write, keeps a miss empty and parks at the exact end in reduced mo
 	const write = pg.drives[1]!;
 	expect(write).toMatchObject({ op: 'write', version: 2, stockKey: 2 });
 	const miss = { ...write, op: 'read' as const, version: undefined, shelf: [] };
-	expect(drawerFrame(write, write.at, true)).toEqual(magazine.positions[17][5]);
-	expect(drawerFrame(write, write.until! - 1, true)).toEqual(magazine.positions[15][5]);
-	expect(drawerFrame(miss, miss.at, true)).toEqual(magazine.positions[6][5]);
-	expect(drawerFrame(miss, miss.until! - 1, true)).toEqual(magazine.positions[6][5]);
-	expect(drawerFrame(write, write.until!, true)).toBe(magazine.parked);
+	for (const job of [write, miss]) {
+		expect(drawerReach(job, job.at, true)).toBe(5);
+		expect(drawerReach(job, job.until! - 1, true)).toBe(5);
+	}
+	expect(drawerLoad(write, write.at)).toBe(2);
+	expect(drawerLoad(write, write.until! - 1)).toBe(0);
+	expect(drawerLoad(miss, miss.at)).toBe(0);
+	expect(drawerLoad(miss, miss.until! - 1)).toBe(0);
+	expect(drawerReach(write, write.until!, true)).toBe(0);
 	pg.seek(write.until!);
 	expect(pg.drives[1]).toBeUndefined();
 	expect(pg.shelf).toContainEqual({ key: 2, version: 2 });

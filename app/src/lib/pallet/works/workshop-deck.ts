@@ -3,6 +3,39 @@ import { alignedSpan } from '../../factory/pixel-density';
 import type { Point } from '../../game/polyline';
 import type { Board } from '../scene';
 
+// Anchors are image registration points. The feet touch the deck 16px
+// above that point, regardless of the height of the machine or its tiers.
+export const groundOffset = 16;
+export function deckOrigin({ w, h }: Pick<Board, 'w' | 'h'>) {
+	return { cx: Math.round(w / 2), cy: Math.round(h / 2) };
+}
+
+// The two half-tile axes are (12, 7) and (-12, 7). Equal parity in
+// projected space is what keeps a jack from landing a quarter tile off.
+// Snap the whole footprint once, including its artwork and hit targets.
+export function registerPads(board: Board, targets: readonly Point[], inset: number, bottom: number) {
+	const { cx, cy } = deckOrigin(board);
+	const baseline = cy + groundOffset;
+	return targets.map(({ x, y }) => {
+		const margin = Math.min(inset, x, board.w - x);
+		const left = Math.ceil((margin - cx) / 12);
+		const right = Math.floor((board.w - margin - cx) / 12);
+		const across = (x - cx) / 12;
+		const down = (y - baseline) / 7;
+		const limit = Math.floor((bottom - baseline) / 7);
+		// A bank sharing one row must stay level. On a solitary mount
+		// preserve the column instead, particularly on a narrow screen.
+		const shared = targets.some((p) => p.y === y && p.x !== x);
+		const parity = shared ? Math.abs(Math.min(limit, Math.round(down)) % 2) : 0;
+		const step = shared ? 2 : 1;
+		const lo = Math.ceil((left - parity) / step);
+		const hi = Math.floor((right - parity) / step);
+		const col = parity + step * Math.max(lo, Math.min(hi, Math.round((across - parity) / step)));
+		const row = col % 2 + 2 * Math.min(Math.floor((limit - col % 2) / 2), Math.round((down - col % 2) / 2));
+		return { x: cx + 12 * col, y: baseline + 7 * row };
+	});
+}
+
 // The live floor keeps its original crop and input coordinates. Only the
 // static structure extends into the free space above and below the machines.
 export function workshopDeck(
@@ -38,8 +71,7 @@ export function workshopDeck(
 	const ctx = surface.getContext('2d')!;
 	ctx.imageSmoothingEnabled = false;
 	port?.drop(ctx, side, skirt);
-	const cx = Math.round(w / 2);
-	const cy = Math.round(h / 2);
+	const { cx, cy } = deckOrigin(board);
 	let u0 = Infinity,
 		v0 = Infinity,
 		u1 = -Infinity,
@@ -54,7 +86,7 @@ export function workshopDeck(
 	}
 	for (let i = 0; i < anchors.length; i++) {
 		const { x, y } = anchors[i];
-		include(x, y - 8, platforms.has(i) ? 3.25 : 2.5);
+		include(x, y - groundOffset, platforms.has(i) ? 3.25 : 2.5);
 	}
 	for (const path of runs) for (const p of path) include(p.x, p.y, 1.1);
 

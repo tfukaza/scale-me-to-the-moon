@@ -10,6 +10,7 @@ import { Intake, spillDuration } from '../progress';
 import { DockTrace } from './dock-trace';
 import { LogTrace } from './log-trace';
 import { BrokerTrace } from './broker-trace';
+import { CoreTrace } from './cores';
 import { WorkerTrace } from './worker-trace';
 import { FlightTrace, trafficMarks } from './flight-trace';
 import { QueueLine } from '../../game/resources/broker';
@@ -151,6 +152,7 @@ export class StationView {
 	readonly broker?: BrokerTrace;
 	readonly log?: LogTrace;
 	readonly worker?: WorkerTrace;
+	readonly cores?: CoreTrace;
 	readonly pickup: readonly number[];
 	private readonly stays: TrafficStay[] = [];
 	private readonly strokes: Stroke[] = [];
@@ -188,7 +190,8 @@ export class StationView {
 		if (kind === 'worker' && !encoder) {
 			const trace = new WorkerTrace(indexOnDeck, marks, pace);
 			if (trace.measured) this.worker = trace;
-		}
+		} else if (kind === 'app' && fitted?.cores && pace)
+			this.cores = new CoreTrace(indexOnDeck, fitted.cores, marks, pace);
 		this.pickup = this.worker?.pickup ?? [];
 		for (const receipt of marks) {
 			if (receipt.pad !== indexOnDeck) continue;
@@ -256,6 +259,7 @@ export class StationView {
 	seek(now: number) {
 		this.encoder?.seek(now);
 		this.worker?.seek(now);
+		this.cores?.seek(now);
 		this.broker?.seek(now);
 		this.log?.seek(now);
 		if (now < this.time) {

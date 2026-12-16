@@ -142,6 +142,9 @@ it('only a complete Filter to Router path can split ownership, independently on 
 	expect(card.sockets[5].patch).toEqual({ from: 3, to: 4, reversible: true });
 	const starter = run(...card.start);
 	const delivered = (r: typeof starter) => r.marks.filter((m) => m.slip).map((m) => m.at);
+	const dispatch = (r: typeof starter) => r.marks.find((m) => m.routeTo !== undefined)!;
+	expect(dispatch(starter).localWork).toEqual([{ start: 4, end: 6.5 }]);
+	expect(delivered(starter)[0]).toBe(50.5);
 	const destinations = (r: typeof starter) =>
 		r.marks.flatMap((m) => (m.routeTo === undefined ? [] : [m.routeTo]));
 	const a = Array(12).fill(2);
@@ -156,10 +159,16 @@ it('only a complete Filter to Router path can split ownership, independently on 
 		const r = run(...pins);
 		expect(r.checks[0].value).toBe(2);
 		expect(destinations(r)).toEqual(a);
-		expect(delivered(r)).toEqual(delivered(starter));
+		// Removing the disk leaves the full local chain mounted. Disconnecting
+		// a module or falling back to the default owner takes only one step.
+		const routed = pin === 0;
+		expect(dispatch(r).localWork).toHaveLength(routed ? 2 : 1);
+		expect(delivered(r)).toEqual(delivered(starter).map((t) => t + (routed ? 2.5 : 0)));
 		expect(r.marks.find((m) => m.slip?.late)?.text).toContain(reason);
 	}
 	const split = run(1, 10, 10, 1, 1, 1);
+	expect(dispatch(split).localWork).toEqual([{ start: 4, end: 6.5 }, { start: 6.5, end: 9 }]);
+	expect(delivered(split)[0]).toBe(53);
 	expect(split).toEqual(run(1, 10, 10));
 	expect(split.checks[0].value).toBe(12);
 	expect(destinations(split)).toEqual([2, 3, 2, 3, 2, 3, 2, 3, 2, 3, 2, 3]);
@@ -168,6 +177,25 @@ it('only a complete Filter to Router path can split ownership, independently on 
 	expect(destinations(wrong)).toEqual([2, 3, 2, 3, 2, 3, 2, 3, 3, 2, 3, 2]);
 	expect(wrong.checks[0].value).toBe(8);
 	expect(wrong.marks.find((m) => m.slip && !m.slip.complete)?.text).toMatch(/Owner A.*Owner B/);
+});
+
+it('prices the two actual operations and pipelines a second stamp behind a slower Router', () => {
+	const card = kitPath.cards.find((c) => c.id === 'sharding')!;
+	const requests = card.load.requests.slice(0, 2).map((d) => ({ ...d, at: 0 }));
+	const model = {
+		...card,
+		load: { ...card.load, requests },
+		moduleMs: { forward: 1, filter: 2, router: 7 },
+	};
+	const run = (pins: number[]) => kitPath.run(model, pins, 7143).marks.filter((m) => m.localWork);
+	const chain = run([1, 10, 10, 1, 1, 1]);
+	expect(chain.map((m) => m.localWork)).toEqual([
+		[{ start: 4, end: 6 }, { start: 6, end: 13 }],
+		[{ start: 6, end: 8 }, { start: 13, end: 20 }],
+	]);
+	expect(run([1, 10, 10, 2, 2, 2])).toEqual(chain);
+	expect(run([1, 10, 10, 1, 0, 0])[0].until).toBe(6);
+	expect(run([1, 10, 10, 0, 0, 0])[0].until).toBe(5);
 });
 
 it('serves the same owners at the same time with either Filter position and a matching lead', () => {

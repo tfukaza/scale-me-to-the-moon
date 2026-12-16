@@ -28,15 +28,39 @@ const machine = image('machine'),
 function paint() {
 	const drawImage = vi.fn<(image: CanvasImageSource, ...coords: number[]) => void>();
 	const fillRect = vi.fn<CanvasRenderingContext2D['fillRect']>();
-	const pen: Pick<CanvasRenderingContext2D, 'drawImage' | 'fillRect'> = { drawImage, fillRect };
-	const c = pen as CanvasRenderingContext2D;
+	const pen = {
+		drawImage,
+		fillRect,
+		save: vi.fn(),
+		restore: vi.fn(),
+		beginPath: vi.fn(),
+		rect: vi.fn<CanvasRenderingContext2D['rect']>(),
+		clip: vi.fn(),
+	};
+	const context: Pick<CanvasRenderingContext2D, keyof typeof pen> = pen;
+	const c = context as CanvasRenderingContext2D;
 	return {
 		lift: (m: Mark, waiting = false) =>
-			uplink(c, machine, parts, rack, paper, 160, 150, m, waiting ? undefined : m, 5, 0),
-		dock: (run: Playback, now: number) => {
+			uplink(c, machine, parts, rack, paper, 160, 150, m, waiting ? undefined : m, 0),
+		dock: (run: Playback, now: number, moving = false) => {
 			run.seek(now);
-			uplink(c, machine, parts, rack, paper, 160, 150, run.dispatched, run.liftReply, 5, now);
+			uplink(
+				c,
+				machine,
+				parts,
+				rack,
+				paper,
+				160,
+				150,
+				run.dispatched,
+				run.liftReply,
+				now,
+				undefined,
+				run.dock,
+				moving ? run.pace : undefined,
+			);
 		},
+		pen,
 		inspect: (m: Mark, page = 0) =>
 			openCase(c, machine, parts, rack, paper, 160, 52, m, [], undefined, 5, false, page),
 		sprites: (sheet: HTMLImageElement) =>
@@ -68,6 +92,39 @@ it('clears the outgoing lift, prints a save receipt and raises parts only on rea
 	dock(193, 2);
 	dock(53, 0);
 	dock(0, 2);
+});
+
+it('sinks the launch load through the well and lowers the delivery before the next dispatch', () => {
+	const run = new Playback(campaign[0], builds['first-server/1']);
+	const frame = (now: number) => {
+		const view = paint();
+		view.dock(run, now, true);
+		const { pen } = view;
+		expect(pen.save.mock.calls.length).toBe(pen.restore.mock.calls.length);
+		for (const coords of pen.rect.mock.calls) expect(coords.every(Number.isInteger)).toBe(true);
+		const [x, y] = view.sprites(machine)[0];
+		return {
+			pose: liftFrames.findIndex((f) => f[0] === x && f[1] === y),
+			parts: pen.drawImage.mock.calls.filter(([sheet]) => sheet === parts).map((args) => args[6]),
+		};
+	};
+	const staged = frame(0);
+	expect(staged.parts).toHaveLength(2);
+	expect(frame(1).parts[0]).toBeGreaterThan(staged.parts[0]);
+	expect(frame(3).parts).toEqual([]);
+	expect(frame(58)).toEqual({ pose: 5, parts: [] });
+	expect(frame(75)).toEqual({ pose: 0, parts: [] });
+	expect(frame(127).parts).toEqual([]);
+	expect(frame(128)).toEqual({ pose: 0, parts: [] });
+	const rising = frame(129);
+	expect(rising.parts).toHaveLength(2);
+	expect(rising.pose).toBe(1);
+	expect(frame(133).pose).toBe(5);
+	expect(frame(133).parts[0]).toBeLessThan(rising.parts[0]);
+	expect(frame(139)).toEqual(rising);
+	expect(frame(140)).toEqual({ pose: 0, parts: [] });
+	expect(frame(210).parts).toEqual(frame(133).parts);
+	expect(frame(0)).toEqual(staged);
 });
 
 it('an echo without storage still trips both missing-part stops', () => {

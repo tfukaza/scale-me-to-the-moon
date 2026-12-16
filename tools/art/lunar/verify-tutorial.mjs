@@ -45,8 +45,10 @@ try {
 	await follow.waitFor();
 	assert.match(await follow.getAttribute('aria-label'), /^Connect Launch dock/);
 	await hit('Lessons');
-	const count = await page.locator('[data-lesson]').count();
-	assert.equal(count, 18);
+	const keys = await page.locator('[data-lesson]').evaluateAll((nodes) => nodes.map((e) => e.dataset.lesson));
+	const count = keys.length;
+	assert.equal(count, 19);
+	assert.equal(keys[2], 'kits/app-outages/1');
 	await hit('Close lessons');
 	await hit('Show settings');
 	assert.notEqual(await follow.getAttribute('data-settings'), null);
@@ -58,17 +60,20 @@ try {
 	const firstRun = [];
 	if (short) await page.setViewportSize(phone ? { width: 844, height: 390 } : { width: 1024, height: 500 });
 	for (let index = 1; index <= count; index++) {
+		const key = keys[index - 1];
+		const workers = key === 'kits/app-outages/1';
+		const stack = key === 'kits/night/1/extra';
 		const title = await lesson.innerText();
 		assert(title.startsWith('Tutorial ' + index + '/'), title);
 		console.log(title);
-		if (index === 6) {
+		if (key === 'kits/dispatch/1') {
 			// Two nozzle turns can still be too late. Recover through the cue.
 			await tap(page.locator('[data-turn="1"]'));
 			await tap(page.locator('[data-turn="2"]'));
 			await hit('Finish');
 			assert.equal(await follow.getAttribute('data-turn'), '2');
 		}
-		if (index === 7) {
+		if (key === 'kits/morning-edition/2') {
 			await tap(page.locator('[data-connector="0"]'));
 			await tap(page.locator('[data-pad="2"]'));
 		}
@@ -88,11 +93,28 @@ try {
 				await page.reload({ waitUntil: 'networkidle' });
 				assert.equal(await follow.getAttribute('aria-label'), label);
 			}
-			if (index === 4 && i === 0 && phone) {
+			if (workers) {
+				const controls = [
+					'Node.js A · Fit · Clone',
+					'Finish',
+					'Node.js A · Move · Clone',
+					'Node.js B · Move here · Clone',
+					'▶ Run',
+				];
+				assert.equal(label, controls[i], 'Guide the worker through the real placement controls');
+				if (i === 2) assert.match(await page.locator('body').innerText(), /2 CPUs lost/);
+				if (i === 3) {
+					// Focusing an offscreen destination must not cancel the move and rent a third CPU.
+					await tap(page.locator('.prompt button'));
+					await page.waitForFunction(reachable);
+					assert.equal(await follow.getAttribute('aria-label'), label);
+				}
+			}
+			if (stack && i === 0 && phone) {
 				await page.setViewportSize({ width: 320, height: 568 });
 				await page.locator('.prompt b').waitFor();
 			}
-			if (index === 1 || (index === 4 && i === 0)) {
+			if (index === 1 || (stack && i === 0)) {
 				// The cue brings its button on screen but never performs the edit.
 				if (phone) await tap(page.locator('.prompt button'));
 				else await page.locator('.prompt button').press('Enter');
@@ -101,7 +123,7 @@ try {
 			}
 			if (!phone && index === 1) await page.keyboard.press('Enter');
 			else await tap(follow);
-			if (index === 4 && i === 1 && phone) await page.setViewportSize({ width: 390, height: 844 });
+			if (stack && i === 1 && phone) await page.setViewportSize({ width: 390, height: 844 });
 			if (['▶ Run', 'Replay', 'Resume'].includes(label)) {
 				if (index === 1 && i === 6) {
 					await page.waitForTimeout(900);
@@ -129,6 +151,11 @@ try {
 				assert.match(await page.locator('.contents').innerText(), /Nozzle/);
 			if (index === 1 && label === 'Delivery')
 				assert.match(await page.locator('.contents').innerText(), /Missing Nozzle/);
+		}
+		if (workers) {
+			const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('moon-rocket-tutorial-v1')));
+			assert.deepEqual(saved.builds[key], [1, 1, 0, 0]);
+			assert(saved.completed.includes(key));
 		}
 		assert.equal(await save(), original);
 		if (short && index === 1) await page.setViewportSize(viewport);

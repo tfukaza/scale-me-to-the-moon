@@ -44,10 +44,15 @@ it('keeps overlapping calls with the same key separate and presents only the fir
 		return rack.pending.map((s) => s.request.at);
 	};
 	expect(visible(4)).toEqual([1, 2, 3]);
+	const third = rack.pockets[2];
 	expect(visible(8)).toEqual([1, 3, 4]);
+	expect(rack.pockets[2]).toBe(third);
+	expect(rack.pockets[1]).toMatchObject({ visibleAt: 8, request: { at: 4 } });
 	expect(visible(25)).toEqual([1]);
+	expect(rack.pockets[2]).toBeUndefined();
 	expect(visible(50)).toEqual([]);
 	expect(visible(9)).toEqual([1, 3, 4]);
+	expect(rack.pockets[2]).toBe(third);
 });
 
 it('keeps the Kafka reader connected when the roll expires, without sending a phantom receipt', () => {

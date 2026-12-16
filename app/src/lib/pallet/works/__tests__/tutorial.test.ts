@@ -6,6 +6,7 @@ import { hasCampaign, record, resume } from '../progress';
 import { passes } from '../playback';
 import { platformsFor, routePin } from '../platform';
 import { placeTool, type Tile } from '../placement';
+import { moveCores } from '../cores';
 
 const initial: Bench = {
 	pins: [],
@@ -42,6 +43,31 @@ describe('guided workshop', () => {
 		expect(first.guide({ ...failed, inspected: true, selection: 'Clone' }).target).toContain('data-tile="1"');
 		expect(first.guide({ ...failed, pins: [1, 1, 1, 1, 0] }).target).toBe('[data-reply]');
 		expect(first.measure([1, 1, 1, 1, 1]).checks.every(passes)).toBe(true);
+	});
+	it('uses the live host crosses to survive an outage without renting another worker', () => {
+		const lesson = lessons.find((l) => l.key === 'kits/app-outages/1')!;
+		const guide = (pins: readonly number[], ran = false, core = -1) =>
+			lesson.guide({ ...initial, pins, ran, core }).target;
+		const costs = (pins: readonly number[]) => lesson.measure(pins).checks.map((c) => c.value);
+		const { start, sockets } = lesson.card;
+		expect(guide(start)).toBe('[data-core-pad="1"][data-core-tile="1"]');
+		expect(costs(start)).toEqual([0, 5]);
+		const paired = [2, 0, 0, 0];
+		expect(guide(paired)).toBe('.transport .finish');
+		expect(costs(paired)).toEqual([0, 7]);
+		expect(guide(paired, true)).toBe('[data-core-pad="1"][data-core-tile="1"]');
+		expect(guide(paired, true, 0)).toBe('[data-core-pad="3"][data-core-tile="0"]');
+		for (const host of [1, 2]) {
+			const spread = moveCores(sockets, paired, 0, host)!;
+			expect(guide(spread)).toBe('.transport .play');
+			expect(costs(spread)).toEqual([5, 7]);
+			expect(lesson.measure(spread).checks.every(passes)).toBe(true);
+		}
+		// Recover a misplaced stack, a premature move and excess rental in place.
+		expect(guide([0, 3, 0, 0])).toBe('[data-core-pad="3"][data-core-tile="2"]');
+		expect(guide([0, 1, 0, 0], false, 1)).toBe('[data-core-pad="3"][data-core-tile="0"]');
+		expect(guide([1, 1, 1, 0])).toBe('[data-decrease="2"]');
+		expect(guide([1, 1, 0, 1])).toBe('[data-decrease="3"]');
 	});
 	it('keeps a real campaign and tutorial on the same board entirely independent', () => {
 		const data = new Map<string, string>();

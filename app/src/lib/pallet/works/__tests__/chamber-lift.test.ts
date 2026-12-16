@@ -1,0 +1,89 @@
+import { expect, it, vi } from 'vitest';
+import { cargoArt } from '../../cargo';
+import { extras, kitShifts } from '../catalog';
+import { platformsFor } from '../platform';
+import { chamberArt } from '../platform-art';
+import { platformFloor } from '../platform-floor';
+import { Playback } from '../playback';
+
+const route = kitShifts.find((s) => s.key === 'kits/sharding/1')!;
+const lab = extras.get(kitShifts.find((s) => s.key === 'kits/night/1')!)!;
+
+function view(shift: typeof route, pad: number, pins: number[]) {
+	const play = new Playback(shift, pins);
+	const host = platformsFor(shift.card).find((h) => h.pad === pad)!;
+	const cargo = {} as HTMLImageElement;
+	const tools = {} as HTMLImageElement;
+	const drawImage = vi.fn<(image: CanvasImageSource, ...coords: number[]) => void>();
+	const ctx = { drawImage } as unknown as CanvasRenderingContext2D;
+	const paint = platformFloor(ctx, { [cargoArt]: cargo, [chamberArt]: tools }, { x: 0, y: 0 }, host, pins, shift.card);
+	return (at: number, reduced = false) => {
+		play.seek(at);
+		drawImage.mockClear();
+		paint(play.modules!, reduced, undefined, play.pace.screenAt(at));
+		const boxes: number[][] = [];
+		let near = false;
+		let back = false;
+		for (const [img, ...coords] of drawImage.mock.calls) {
+			if (img === tools) {
+				if (coords[0] >= 7 * 104) near = true;
+				else back = true;
+			}
+			if (img !== cargo) continue;
+			expect(back && !near).toBe(true);
+			expect(coords.every(Number.isInteger)).toBe(true);
+			expect(coords.slice(2, 4)).toEqual(coords.slice(6));
+			boxes.push(coords);
+		}
+		expect(near).toBe(true);
+		return boxes;
+	};
+}
+
+it('raises and lowers the same carton behind the near lip on either axis, leaving the joint open', () => {
+	for (const side of [1, 2]) {
+		const at = view(route, 1, [1, 10, 10, side, side, side]);
+		expect(at(4)).toEqual([]);
+		const entering = at(4.45);
+		const leaving = at(8.84);
+		for (const strips of [entering, leaving]) {
+			expect(strips).toHaveLength(24);
+			const edge = strips[0][5] + strips[0][7];
+			expect(strips[11][5] + strips[11][7]).toBe(edge + 7);
+			expect(strips[23][5] + strips[23][7]).toBe(edge);
+		}
+		expect(at(7.25)).toEqual([[132, 224, 44, 36, (side === 1 ? -24 : 24) - 22, -54, 44, 36]]);
+		expect(at(9)).toEqual([]);
+		expect(at(8.84)).toEqual(leaving);
+		expect(at(4.45)).toEqual(entering);
+		expect(at(4.45, true)).toHaveLength(1);
+	}
+});
+
+it('draws the bottom slip under the waiting stack without dropping it back into the lift on pickup', () => {
+	const at = view(lab, 2, [1, 0, 2, 0, 1, 0]);
+	expect(at(8)).toEqual([]);
+	const waiting = at(39.999);
+	expect(waiting.map(([x]) => x)).toEqual([0, 44, 88]);
+	expect(at(40)).toEqual(waiting);
+	expect(at(42)[0][4]).toBeGreaterThan(waiting[0][4]);
+	expect(at(40)).toEqual(waiting);
+});
+
+it('packs a saved result under Clone before moving it onto the joint, once', () => {
+	const launch = kitShifts.find((s) => s.key === 'kits/celebrity/2')!;
+	const pins = [2, 1, 2, 0, 1, 1, 0, 2, 0];
+	const at = view(launch, 1, pins);
+	const play = new Playback(launch, pins);
+	const stroke = play.moduleTrace!.at(823.99).sockets[1].cargo!;
+	const halfway = play.pace.simulatedAt((stroke.start + stroke.end) / 2);
+	const pressing = at(halfway);
+	expect(pressing[0][1]).toBe(296);
+	expect(pressing.slice(1)).toHaveLength(24);
+	expect(pressing.slice(1).every(([, y]) => y === 224)).toBe(true);
+	const joined = at(824);
+	expect(joined).toHaveLength(1);
+	expect(joined[0][1]).toBe(224);
+	expect(joined[0][4]).toBe(pressing[0][4]);
+	expect(at(halfway)).toEqual(pressing);
+});

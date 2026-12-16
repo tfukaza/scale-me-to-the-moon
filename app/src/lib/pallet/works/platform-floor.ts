@@ -1,14 +1,16 @@
 import { cableCurve, cableSheet, drawCable } from '../../factory/ethernet-jack';
 import type { Point } from '../../game/polyline';
 import { cargoArt, tray } from '../cargo';
+import { cargoSheet } from '../cargo-colors';
 import { cableSamples } from '../fiber';
 import { cargoPosition, type ModuleFrame } from './module-trace';
 import { platformMount as mount, mounts, tierRise, toolAt, type Platform } from './platform';
 import { deckTiles, type MountRoute } from './placement';
-import { fittings, fittingPose } from './module-fittings';
+import { fittings, fittingPose, type Fittings } from './module-fittings';
 import type { OrderCard } from './types';
 import {
 	chamberArt,
+	type chambers,
 	couplingArt,
 	supportArt,
 	fittingArt,
@@ -86,19 +88,23 @@ export function chamberPoint(x: number, y: number, axisZ: boolean, step: number)
 	return { x: x + (axisZ ? -step : step), y: y - 15 + Math.round((7 * step) / 12) };
 }
 
-function load(c: Pen, img: HTMLImageElement, column: number, p: Point, rise = 0) {
+function load(c: Pen, img: CanvasImageSource, column: number, p: Point, rise = 0) {
 	const full = column >= 3;
-	c.drawImage(
-		img,
-		(column % 3) * 44,
-		full ? 224 : 296,
-		44,
-		36,
-		p.x - 22,
-		p.y - (full ? 28 : 24) - rise,
-		44,
-		36,
-	);
+	const sx = (full ? column - 3 : column) * 44,
+		sy = full ? 224 : 296;
+	const x = p.x - 22,
+		y = p.y - (full ? 28 : 24) - rise;
+	if (rise >= 0) return c.drawImage(img, sx, sy, 44, 36, x, y, 44, 36);
+	// Below the contact plane the near edge of the well occludes the load.
+	// Crop to the two 7:12 slopes, in whole pixels even at fractional DPR.
+	// A revised seal rises three rows above the original carton.
+	const radius = full ? 12 : 9;
+	if (rise <= -silhouette(column)) return;
+	for (let i = -radius; i < radius; i++) {
+		const lip = p.y + (full ? 7 : 5) - Math.round((Math.abs(i + 0.5) * 7) / 12);
+		const h = lip - y;
+		c.drawImage(img, sx + 22 + i, sy, 1, h, p.x + i, y, 1, h);
+	}
 }
 
 function paintFitting(c: Pen, img: HTMLImageElement, x: number, y: number, axisZ: boolean, id: number) {
@@ -116,6 +122,9 @@ function paintFitting(c: Pen, img: HTMLImageElement, x: number, y: number, axisZ
 }
 function thickness(column: number) {
 	return column >= 3 ? 11 : 7;
+}
+function silhouette(column: number) {
+	return column >= 6 ? 27 : column >= 3 ? 24 : 16;
 }
 function lane(frame: ModuleFrame, index: number, lower: boolean) {
 	const bay = frame.sockets[index];
@@ -181,7 +190,7 @@ export function platformFloor(
 				// box at the inlet. A read exposes only the edition sent back.
 				const held = write && current.phase > 0 && tools[i] === 'echo';
 				const copy = leg?.copy;
-				tray(c, x + (i ? 92 : -92), y - 6, copy?.key ?? 0, copy?.version ?? 1, held || !!copy, write);
+				tray(c, x + (i ? 85 : -85), y - 10, copy?.key ?? 0, copy?.version ?? 1, held || !!copy, write);
 			}
 		};
 	}
@@ -212,17 +221,50 @@ export function platformFloor(
 		});
 		return sockets;
 	};
-	const installed = arrange(pins);
+	return deckPainter(c, all, { x, y }, pad, stacked, bays, arrange(pins), direction, pins, arrange);
+}
+
+export interface Well {
+	readonly tool: keyof typeof chambers;
+	readonly bay: { index: number };
+	readonly axisZ: boolean;
+	readonly x: number;
+	readonly y: number;
+	readonly path: Point[];
+	readonly ports: Fittings;
+	readonly route: number;
+}
+type Layout = readonly (Well | undefined)[];
+
+// The same registered layers serve an editable chain or a bank of
+// parallel copies. Only the top layout receives placement cues.
+export function deckPainter(
+	c: Pen,
+	all: Record<string, HTMLImageElement>,
+	{ x, y }: Point,
+	pad: number,
+	stacked: boolean,
+	bays: readonly { index: number; patch?: number }[],
+	installed: Layout,
+	direction: (frame: ModuleFrame, i: number) => PlatformRoute,
+	pins?: readonly number[],
+	arrange?: (settings: readonly number[]) => Layout,
+) {
+	const img = all[platformArt];
+	const payloads = cargoSheet(all[cargoArt]);
 	let last: PlacementPreview | undefined;
-	let ghost: ReturnType<typeof arrange> | undefined;
+	let ghost: Layout | undefined;
 	return (frame: ModuleFrame, reduced: boolean, preview: PlacementPreview | undefined, screen: number) => {
 		if (preview !== last) {
 			last = preview;
 			const next = preview?.pins;
-			ghost =
-				next && bays.some((b) => next[b.index] !== pins[b.index] || next[b.patch] !== pins[b.patch])
-					? arrange(next)
-					: undefined;
+			ghost = undefined;
+			if (next && pins && arrange) {
+				const moved = bays.some(
+					(b) => next[b.index] !== pins[b.index] || (b.patch !== undefined && next[b.patch] !== pins[b.patch]),
+				);
+				if (moved) ghost = arrange(next);
+			}
 		}
 		const sockets = ghost ?? installed;
 		const state = frame.hosts[pad];
@@ -254,12 +296,13 @@ export function platformFloor(
 				64,
 				64,
 			);
-			if (offline) c.drawImage(img, 304, 96, 48, 48, x - 24, y - 103, 48, 48);
+			if (offline) c.drawImage(img, 304, 96, 48, 48, x - 24, y - 98, 48, 48);
 			const support = all[supportArt];
 			if (lower) c.drawImage(support, offline ? 256 : 0, 0, 256, 256, x - 128, y - 197, 256, 256);
-			if (lower)
+			// Capacity banks fill in order. Only the next usable well has a cross.
+			if (lower || !arrange)
 				for (let i = 0; i < sockets.length; i++)
-					if (!sockets[i])
+					if (!sockets[i] && (lower || i === 2 || (i === 1 && !sockets[0])))
 						paintFitting(c, all[fittingArt], x + mounts[i].x, y + mounts[i].y, false, offline ? 31 : 30);
 			const lead = head && lane(frame, head.bay.index, lower);
 			const receiver = tail && lane(frame, tail.bay.index, lower);
@@ -271,6 +314,8 @@ export function platformFloor(
 					const phase = ghost ? 0 : current.phase;
 					if (ghost && installed[i]?.tool !== item.tool) c.globalAlpha = alpha * 0.65;
 					const pose = offline ? 6 : reduced && phase ? 2 : phase;
+					const dual = item.tool === 'store' && item.ports.inputs.includes('saved') && !offline;
+					const write = (current.cargo?.column ?? 0) >= 3;
 					paintChamber(
 						c,
 						all[chamberArt],
@@ -278,14 +323,14 @@ export function platformFloor(
 						item.y,
 						item.axisZ,
 						item.tool,
-						pose,
+						dual && !write ? 0 : pose,
 						item.tool === 'router' && !item.ports.outputs.includes('secondary')
 							? 'a'
 							: direction(frame, item.route),
 						pass === 1,
 					);
 					if (pass === 1) {
-						const id = fittingPose(item.ports, pose, current.stamp?.loaded !== false);
+						const id = fittingPose(item.ports, dual && write ? 0 : pose, current.stamp?.loaded !== false);
 						if (id >= 0) paintFitting(c, all[fittingArt], item.x, item.y, item.axisZ, id);
 					}
 					c.globalAlpha = alpha;
@@ -319,14 +364,30 @@ export function platformFloor(
 				for (let i = 0; i < sockets.length; i++) {
 					const item = sockets[i];
 					if (!item) continue;
-					const { cargo, parcels } = lane(frame, item.bay.index, lower);
-					const step = cargo && !reduced ? Math.round(48 * cargoPosition(cargo, screen)) : 0;
-					// Feed from the bottom. As the outgoing tray clears, let the remaining
-					// stack settle by the height of that tray on the same playhead.
-					let rise =
-						cargo && step < 0 ? Math.round((thickness(cargo.column) * Math.max(0, -step - 12)) / 12) : 0;
+					const { cargo, parcels, stackLift } = lane(frame, item.bay.index, lower);
+					const position = cargo && !reduced ? 48 * cargoPosition(cargo, screen) : 0;
+					// Spend the outer eight pixels of each open stroke lifting through
+					// the bed. Stacks and joined tools already meet at the full pitch.
+					const step = Math.round(Math.max(cargo?.fromStack ? -24 : -16, Math.min(16, position)));
+					const feeding = cargo?.fromStack && step < -12;
+					if (feeding) load(c, payloads, cargo.column, item.path[24 + step]);
+					// A tray slides out from beneath the waiting stack before it
+					// settles, so the next tray covers the first at pickup.
+					let rise = 0;
+					if (cargo?.fromStack && step < -4)
+						rise = Math.round(thickness(cargo.column) * Math.min(1, (-step - 4) / 8));
+					if (stackLift && !reduced && parcels.length) {
+						const elapsed = screen - stackLift.start;
+						const duration = Math.min(300, stackLift.end - stackLift.start);
+						if (elapsed < duration && duration > 0) {
+							const t = Math.max(0, elapsed) / duration;
+							let height = silhouette(parcels[parcels.length - 1]);
+							for (let j = 0; j < parcels.length - 1; j++) height += thickness(parcels[j]);
+							rise -= Math.round(height * (1 - t * t));
+						}
+					}
 					for (let j = 0; j < parcels.length; j++) {
-						load(c, all[cargoArt], parcels[j], item.path[0], rise);
+						load(c, payloads, parcels[j], item.path[0], rise);
 						rise += thickness(parcels[j]);
 					}
 					if (i === 2 && head && lead?.transfer) {
@@ -334,9 +395,17 @@ export function platformFloor(
 						const t = reduced ? 1 : cargoPosition(transfer, screen);
 						const steps = transfer.waiting ? 24 : 48;
 						const lift = transfer.waiting ? Math.round(Math.min(1, t * 1.4) * Math.min(rise, 14)) : 0;
-						load(c, all[cargoArt], transfer.column, head.path[24 + Math.round(steps * t)], lift);
+						load(c, payloads, transfer.column, head.path[24 + Math.round(steps * t)], lift);
 					}
-					if (cargo) load(c, all[cargoArt], cargo.column, item.path[24 + step]);
+					if (cargo && !feeding) {
+						const point = item.path[24 + step];
+						let depth = Math.max(0, Math.abs(position) - 16) / 8;
+						const packing = cargo.packing && cargo.column >= 3 && !reduced;
+						if (packing) depth = Math.max(0, (cargo.end - screen) / (cargo.end - cargo.start));
+						const inset = Math.round(depth * silhouette(cargo.column));
+						if (packing && inset) load(c, payloads, cargo.column % 3, point);
+						load(c, payloads, cargo.column, point, -inset);
+					}
 				}
 			}
 			if (lower) c.drawImage(support, offline ? 256 : 0, 256, 256, 256, x - 128, y - 197, 256, 256);

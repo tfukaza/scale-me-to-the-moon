@@ -1,6 +1,15 @@
 import { expect, it } from 'vitest';
+import { segmentCrosses } from '../../../factory/cable-router';
+import type { Point } from '../../../game/polyline';
 import { loom } from '../loom';
 import { geometry } from '../floor';
+
+function halfTiles(w: number, h: number, { x, y }: Point) {
+	const across = (x - Math.round(w / 2)) / 24;
+	const down = (y - Math.round(h / 2)) / 14;
+	return { x: down + across, y: down - across };
+}
+
 for (const [w, h, dpr] of [
 	[320, 658, 2],
 	[360, 740, 2.75],
@@ -20,6 +29,10 @@ for (const [w, h, dpr] of [
 					route.every((p) => p.x >= 8 && p.x <= b.w - 8 && p.y >= 8 && p.y < b.h - 8),
 					JSON.stringify(route),
 				).toBe(true);
+				for (const p of route) {
+					const { x, y } = halfTiles(b.w, b.h, p);
+					expect(Number.isInteger(x) && Number.isInteger(y), JSON.stringify(route)).toBe(true);
+				}
 				for (let i = 1; i < route.length; i++)
 					expect(Math.abs(route[i].y - route[i - 1].y)).toBeCloseTo(
 						(14 / 24) * Math.abs(route[i].x - route[i - 1].x),
@@ -28,3 +41,48 @@ for (const [w, h, dpr] of [
 			}
 		}
 	});
+
+it('gives five fibers distinct half-tile jacks on one wall', () => {
+	const pad = (u: number, v: number) => ({ x: 480 + 12 * (u - v), y: 366 + 7 * (u + v) });
+	const peers = [-16, -8, 0, 8, 16].map((v) => pad(16, v));
+	const routes = loom(960, 700, [pad(-16, 0), ...peers], peers.map((_, i) => [0, i + 1]));
+	expect(routes.map((path) => halfTiles(960, 700, path[0]))).toEqual(
+		[-2, -1, 0, 1, 2].map((y) => ({ x: -13, y })),
+	);
+});
+
+it('leaves each wall normally when two pads touch at a corner', () => {
+	const pads = [{ x: 88, y: 220 }, { x: 232, y: 220 }];
+	const [forward] = loom(320, 408, pads, [[0, 1]]);
+	const [reverse] = loom(320, 408, pads, [[1, 0]]);
+	expect(forward).toEqual([{ x: 124, y: 225 }, { x: 160, y: 246 }, { x: 196, y: 225 }]);
+	expect(reverse).toEqual([...forward].reverse());
+});
+
+it.each([
+	[320, 650, 1],
+	[390, 844, 2.625],
+	[1360, 810, 1.25],
+])('routes through narrow aisles between all three platforms at %i × %i DPR %f', (width, height, dpr) => {
+	const { b, positions } = geometry(width, height, dpr, 5, false, true, false, undefined, false, [], true);
+	const hosts = new Set([1, 3, 4]);
+	const wires: [number, number][] = [[0, 3], [0, 4], [2, 3], [2, 4], [0, 1], [1, 2]];
+	const seats = positions.map((p, i) => {
+		const { x, y } = halfTiles(b.w, b.h, { x: p.x, y: p.y - 16 });
+		const r = hosts.has(i) ? 5 : 3;
+		return { x, y, r, left: x - r, right: x + r, top: y - r, bottom: y + r };
+	});
+	for (const [index, path] of loom(b.w, b.h, positions, wires, hosts).entries()) {
+		const route = path.map((p) => halfTiles(b.w, b.h, p));
+		for (const { x, y } of route) expect(Number.isInteger(x) && Number.isInteger(y)).toBe(true);
+		for (const [end, pad] of wires[index].entries()) {
+			const jack = end ? route.at(-1)! : route[0];
+			const next = end ? route.at(-2)! : route[1];
+			const { x, y, r } = seats[pad];
+			expect(Math.max(Math.abs(jack.x - x), Math.abs(jack.y - y))).toBe(r);
+			expect(Math.max(Math.abs(next.x - x), Math.abs(next.y - y))).toBeGreaterThan(r);
+		}
+		for (let k = 1; k < route.length; k++)
+			expect(seats.some((s) => segmentCrosses(route[k - 1], route[k], s))).toBe(false);
+	}
+});

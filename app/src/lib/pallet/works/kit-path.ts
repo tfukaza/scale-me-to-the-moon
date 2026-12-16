@@ -309,7 +309,7 @@ const extra = new Map<KitCard, KitCard>();
 function chapter(
 	id: string,
 	goals: Brief[],
-	shape?: (base: PathCard) => Pick<PathCard, 'sockets'> & Partial<Pick<PathCard, 'pads' | 'start'>>,
+	shape?: (base: PathCard) => Pick<PathCard, 'sockets'> & Partial<Pick<PathCard, 'pads' | 'start' | 'moduleMs'>>,
 ) {
 	const original = path.cards.filter((c) => c.id === id);
 	const group = goals.map(({ requests: schedule, ...goal }, i): KitCard => {
@@ -489,6 +489,7 @@ chapter(
 		},
 	],
 	(base) => ({
+		moduleMs: { forward: 2.5, filter: 2.5, router: 2.5 },
 		pads: base.pads.map((pad, i) => (i === 2 ? { ...pad, name: 'PostgreSQL A' } : pad)),
 		sockets: [
 			{

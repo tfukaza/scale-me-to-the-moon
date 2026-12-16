@@ -14,6 +14,8 @@ export interface Socket {
 	legacyPin?: number;
 	/** Repeat the editable roof and its local connections on the same host. */
 	floorScale?: boolean;
+	/** CPU capacity on each pin, for direct module placement. */
+	coreSizes?: readonly number[];
 	/** The mask mounted on the direct reader's selector. */
 	readSelection?: boolean;
 	/** Membership rule carried by the access Filter when it is installed. */
@@ -121,6 +123,8 @@ export interface Fitted {
 	lanes?: 1 | 2;
 	/** Independent storage processors, including the main lift. */
 	diskLanes?: number;
+	/** Installed request processors, including idle and offline copies. */
+	cores?: { readonly count: number; readonly tool: 'store' | 'clone' | 'both' };
 	policy?: Readonly<DispatchPolicy>;
 	/** Broker lanes in the order this consumer can take work. */
 	sources?: readonly (0 | 1)[];

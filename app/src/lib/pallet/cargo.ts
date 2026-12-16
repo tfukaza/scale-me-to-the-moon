@@ -1,12 +1,13 @@
 // Orthographic foundry sprites. Rebuild with tools/art/lunar/bake-pallet.mjs.
 // Screen coordinates use native art pixels. All cargo mounts are bottom centre.
+import { prepareColors } from './cargo-colors';
 type Pen = CanvasRenderingContext2D;
 
 export const cargoArt = '/machines/pallet-yard.png';
-let sheet: HTMLImageElement;
+let sheet: CanvasImageSource;
 
 export function prepareCargo(image: HTMLImageElement) {
-	sheet = image;
+	sheet = image.naturalWidth ? prepareColors(image) : image;
 }
 
 // The 28-unit square pitch projects to 19.80 × 11.55 pixels. Project from
@@ -32,9 +33,15 @@ export function dock(c: Pen, x: number, y: number, count: number) {
 	c.drawImage(sheet, count > 8 ? 144 : 0, count > 3 ? 112 : 0, 144, 112, x - 72, y - 153 - 56, 144, 112);
 }
 
+// Slips, original cartons and revised cartons use the same record finish.
+// Family stamps select tools. The record key travels with the physical load.
+export function cargoColumn(key: number, loaded: boolean, version = 1) {
+	return (key % 3) + (loaded ? (version >= 2 ? 6 : 3) : 0);
+}
+
 export function box(c: Pen, x: number, y: number, key: number, version: number) {
 	// The rack compares full record IDs. Only the artwork repeats every three parts.
-	const index = (key % 3) + (version >= 2 ? 3 : 0);
+	const index = cargoColumn(key, true, version) - 3;
 	c.drawImage(sheet, index * 44, 224, 44, 36, x - 22, y - 35, 44, 36);
 }
 
@@ -54,7 +61,7 @@ export function tray(
 
 /** Incoming request slip on a shallow carrier. Its record still lives in storage. */
 export function packet(c: Pen, x: number, y: number, key: number, write: boolean) {
-	const index = key + (write ? 3 : 0);
+	const index = (key % 3) + (write ? 3 : 0);
 	c.drawImage(sheet, index * 44, 296, 44, 36, x - 22, y - 29, 44, 36);
 }
 

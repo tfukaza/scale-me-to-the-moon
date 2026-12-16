@@ -441,14 +441,14 @@ try {
 			assert.match(await bay(to).getAttribute('aria-label'), /Front · Filter/);
 			assert.deepEqual(await connected(), [from]);
 			await finish(false);
-			assert.match(await page.locator('.inspect').innerText(), /Router first · A only · 85 ms · late/);
+			assert.match(await page.locator('.inspect').innerText(), /Router first · A only · 82\.5 ms · late/);
 			assert.match(await page.locator('.machine.miss').innerText(), /Node.js/);
 			assert.match(await bay(from).getAttribute('class'), /\bblocked\b/);
 			await hit('Trace');
 			assert.match(await page.locator('.machine.miss').innerText(), /Node.js/);
 			assert.match(await bay(from).getAttribute('class'), /\bblocked\b/);
-			// The traced delivery carries the nozzle. A new capsule happens
-			// to occupy the Filter at its arrival time.
+			// Dispatch now visits one 2.5 ms stage. The traced nozzle
+			// returns before the next capsule enters the Filter.
 			assert.equal(await page.locator('[data-reading]').getAttribute('data-stamp'), '1-4');
 			// Spread out, then put the Router in front of the right-side Filter.
 			await move(1, 2, 1);

@@ -7,11 +7,12 @@ import { uplink, uplinkArt } from './uplink';
 import { encoderArt, encoderFloor } from './encoder-floor';
 import { printerArt, printerFloor } from './printer-floor';
 import { assemble, assemblerArt } from './assembler';
-import { modelCase, modelDeck, modelArt } from './model-art';
+import { modelCase, modelDeck, modelArt, prepareModels } from './model-art';
 import { assets, board, deck, type Board, type YardArt } from '../scene';
 import { caseArt, openCase } from './case';
 import { press, pressArt } from './press';
 import { processor, processorArt } from './processor';
+import { coreFloor, coreLayout } from './core-floor';
 import { replicate, replicatorArt } from './replicator';
 import { cargoDeck, ingredientRack, partArt, jointArt, returnArt, receive } from './returns';
 import { loom } from './loom';
@@ -21,7 +22,7 @@ import { paintSorter } from '../../factory/floor-conveyor';
 import { floorAspectRatio } from '../../factory/isometric';
 import { packetContents } from '../../game/packet-mark';
 
-import { vault, vaultArt, drawDrives } from '../vault';
+import { vault, vaultArt, drawDrives, waitingDock, waitingPickup } from '../vault';
 import { drawEdge, edgeArt } from '../edge';
 import { intake, statusArt } from '../status-art';
 import { receiptArt } from '../receipt-art';
@@ -33,7 +34,7 @@ import type { Mark, Pad } from './types';
 import parts from './switchbank.json';
 import { alignedSpan } from '../../factory/pixel-density';
 import { deckTileSheet } from '../../factory/deck-sprites';
-import { workshopDeck } from './workshop-deck';
+import { groundOffset, registerPads, workshopDeck } from './workshop-deck';
 
 const dispatch = '/machines/pallet-dispatch.png';
 const bank = '/machines/pallet-switchbank.png';
@@ -94,7 +95,7 @@ export async function worksArt() {
 				? name
 				: '/machines/' + (groundTypes.has(name) ? '' : 'stack/') + 'motion/' + name + '.png';
 			await img.decode();
-			art.all[name] = img;
+			art.all[name] = name === modelArt ? await prepareModels(img) : img;
 		}),
 	);
 	return art;
@@ -111,6 +112,7 @@ export function geometry(
 	moduleRoom?: number,
 	platforms: boolean | 'stamps' = false,
 	stacked: readonly number[] = [],
+	processors = false,
 ) {
 	const wide = width >= 740;
 	const minW = wide
@@ -138,9 +140,9 @@ export function geometry(
 	const w = alignedSpan(Math.floor(width / unit) - 1, unit);
 	// A one-device-pixel sprite can fit twice the art columns on a small
 	// high-density phone. Its labels and touch targets still need CSS space.
-	const compact = width < (banks || platforms ? 740 : 578) || w < 578;
-	if (platforms) {
-		const layout = platformLayout(
+	const compact = width < (banks || platforms || processors ? 740 : 578) || w < 578;
+	if (platforms || processors) {
+		const layout = processors ? coreLayout(w, unit, count, stacked, compact) : platformLayout(
 			w,
 			unit,
 			compact,
@@ -152,7 +154,8 @@ export function geometry(
 		);
 		const b = board(w, alignedSpan(layout.h, unit));
 		b.compact = compact;
-		return { unit, b, positions: layout.positions };
+		const positions = registerPads(b, layout.positions, Math.max(128, Math.ceil(74 / unit)), b.h);
+		return { unit, b, positions };
 	}
 	const rail = banks && (compact || width < 960);
 	// Pins under a machine must clear the roof across the aisle. In
@@ -165,7 +168,8 @@ export function geometry(
 	const gateGap = rail && compact && count === 5 ? pitch(230, 197) : 0;
 	// The second row may carry a double broker. Keep the top of the
 	// raised head clear of the controls above, even at fractional density.
-	const aisle = 197 + Math.ceil((banks ? 140 : 70) / unit);
+	// Allow the two rows to snap inward by one projected pitch in total.
+	const aisle = 197 + 14 + Math.ceil((banks ? 140 : 70) / unit);
 	// The crane roof needs 200 native pixels above its anchor on a phone.
 	const clearance = count === 5 && crane ? 54 : 0;
 	const h = alignedSpan(
@@ -252,11 +256,9 @@ export function geometry(
 	}
 	// The floor buttons are sized for fingertips in CSS pixels. Reserve
 	// their actual footprint even at fractional DPR on narrow screens.
-	if (controls) {
-		const bottom = h - 37 - Math.ceil((banks ? 102 : 70) / unit);
-		for (const p of positions) p.y = Math.min(bottom, p.y);
-	}
-	return { unit, b, positions };
+	const bottom = controls ? h - 37 - Math.ceil((banks ? 102 : 70) / unit) : h;
+	const inset = Math.max(80, Math.ceil((banks ? 74 : 56) / unit));
+	return { unit, b, positions: registerPads(b, positions, inset, bottom) };
 }
 // A lookup brings its address on an empty tray. Only the lift can
 // fill it. Other waits keep their cartons, including queued writes.
@@ -300,6 +302,14 @@ export function printFloor(
 	const postgres = shift.card.pads.map(
 		(pad) => /^PostgreSQL\b/.test(pad.name) || (hasPostgres && pad.kind === 'replica' && pad.name === 'Replica'),
 	);
+	// Only the front lift can change the visible pair. Give a moving
+	// stock window a shutter, leaving ordinary two-row racks open.
+	const magazines = postgres.map((warehouse, pad) => {
+		const lower = receipt.fitted?.[pad]?.initialShelf?.[1];
+		return warehouse && !!lower && receipt.marks.some(
+			(m) => m.pad === pad && m.diskLane === 0 && m.shelf?.[1] && m.shelf[1].key !== lower.key,
+		);
+	});
 	const cargo = shift.card.cargo;
 	const ingredients = coords.map((_, i) =>
 		cargo === 'assemblies'
@@ -315,6 +325,9 @@ export function printFloor(
 	const platforms = new Map<number, ReturnType<typeof platformFloor>>();
 	for (const platform of platformsFor(shift.card))
 		platforms.set(platform.pad, platformFloor(c, all, coords[platform.pad], platform, play.pins, shift.card));
+	for (const [i, station] of stations.entries()) {
+		if (station.cores) platforms.set(i, coreFloor(c, all, coords[i], station.cores));
+	}
 	const port =
 		cargo === 'order' && stations[0].kind === 'client' ? modem(all[modemArt], coords[0]) : undefined;
 	const runs = loom(b.w, b.h, coords, play.wires, platforms);
@@ -324,7 +337,7 @@ export function printFloor(
 	}
 	for (const i of order) {
 		const { x, y } = coords[i];
-		pad(x, y - 16, receipt.fitted?.[i]?.offline);
+		pad(x, y - groundOffset, !platforms.has(i) && receipt.fitted?.[i]?.offline);
 		if (stations[i].broker && !usesRim(stations[i].line))
 			a.drawImage(all.foundation, 160, 0, 160, 160, x - 80, y - 126, 160, 160);
 	}
@@ -463,8 +476,9 @@ export function printFloor(
 						? Math.min(0.999, Math.max(0, (now - m.at) / (s.work.until - m.at)))
 						: 0);
 			const platform = platforms.get(i);
-			if (platform && play.modules) {
-				platform(play.modules, reduced, preview, screen);
+			const modules = s.cores?.frame ?? play.modules;
+			if (platform && modules) {
+				platform(modules, reduced, preview, screen);
 				for (const draw of aprons[i]) draw();
 				continue;
 			}
@@ -490,19 +504,12 @@ export function printFloor(
 									port?.paint(
 										c,
 										screen,
-										reduced || now === 0 || now === receipt.duration,
+										reduced || now === 0,
 										play.dispatched?.request
 											? screen - play.pace.screenAt(play.dispatched.request.at)
 											: Infinity,
 										reply ? screen - play.pace.screenAt(reply.at) : Infinity,
 									);
-								const step =
-									reduced || now === receipt.duration || play.chosen === reply
-										? 5
-										: Math.min(
-												5,
-												Math.max(0, Math.floor((screen - play.pace.screenAt(reply?.at ?? now)) / 65)),
-											);
 								uplink(
 									c,
 									all[uplinkArt],
@@ -513,10 +520,12 @@ export function printFloor(
 									y,
 									play.dispatched,
 									reply,
-									step,
 									now,
 									packetContents(play.preview, true),
 									play.dock,
+									reduced || now === receipt.duration || (reply && play.chosen === reply)
+										? undefined
+										: play.pace,
 								);
 								break;
 							}
@@ -703,6 +712,8 @@ export function printFloor(
 									: m?.op === 'read' || m?.op === 'write' || m?.op === 'copy'
 										? m.op
 										: 'idle',
+								magazines[i],
+								waitingPickup(m),
 							);
 							if (s.drives.length > 1 && postgres[i]) drawDrives(c, all[vaultArt], x, y, s.drives, now, reduced);
 							break;
@@ -743,7 +754,7 @@ export function printFloor(
 						// Keep the top tray clear of the fork. The warehouse landing
 						// is one tray pitch (32 across, 19 down) from its lift.
 						const warehouse = s.kind === 'store' || s.kind === 'replica';
-						waitingStack(c, x - (warehouse ? 67 : 51), y + (warehouse ? 10 : 13), s.waiting);
+						waitingStack(c, x + (warehouse ? waitingDock.x : -51), y + (warehouse ? waitingDock.y : 13), s.waiting);
 					}
 					// A refused receipt trips the dock's empty stop. No parcel was ejected.
 					if (s.reject && !(s.kind === 'client' && s.reject.contents === 'receipts')) {

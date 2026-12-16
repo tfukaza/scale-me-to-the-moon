@@ -11,19 +11,65 @@ type Point = [number, number];
 const datum = -16;
 const steps = 36;
 const home = anchors.positions[0].record;
+// One orthographic tray pitch in front of the seated carriage.
+const waitingPitch = { x: -32, y: 19 };
+export const waitingDock = {
+	x: anchors.positions[0].table[0] + waitingPitch.x,
+	y: datum + anchors.positions[0].table[1] + 8 + waitingPitch.y,
+};
+// Disk admission without a new fiber leg picks up the carrier already
+// waiting at PostgreSQL. A PgBouncer-only wait still has its own hop.
+export function waitingPickup(job?: Mark) {
+	return job?.diskLane !== undefined && job.from === undefined;
+}
 // The side presses work independently. A read goes in empty and comes out
 // with a clone. A write drops its load inside. A miss stays empty throughout.
-export function drawerFrame(job: Mark | undefined, now: number, still: boolean) {
-	const { parked, positions } = anchors.magazine;
-	if (!job || !job.until || now < job.at || now >= job.until) return parked;
-	const write = job.op === 'write';
+export function drawerReach(job: Mark | undefined, now: number, still: boolean) {
+	if (!job || !job.until || now < job.at || now >= job.until) return 0;
 	const t = (now - job.at) / (job.until - job.at);
-	// Hold the open drawer briefly at the stops, including the loaded return.
-	const reach = still ? 5 : Math.round(5 * Math.min(1, Math.abs(t * 2 - 1) / 0.65));
-	const loaded = write ? t < 0.5 : t >= 0.5;
-	const version = loaded ? Math.min(2, job.version ?? 0) : 0;
-	const payload = (job.stockKey ?? job.key) % 3;
-	return positions[(write ? 9 : 0) + payload * 3 + version][reach];
+	// One outward stroke on each side of the transfer. Retract behind the
+	// hatch at admission, exchange and release, even for back-to-back work.
+	const entry = waitingPickup(job) ? Math.max(0, (t - 0.125) / 0.14) : t / 0.18;
+	return still ? 5 : Math.round(5 * Math.min(1, entry, (1 - t) / 0.18, Math.abs(t - 0.5) / 0.18));
+}
+
+export function drawerLoad(job: Mark, now: number) {
+	if (!job.until || now < job.at || now >= job.until) return 0;
+	const received = now - job.at >= (job.until - job.at) / 2;
+	return (job.op === 'write') !== received ? job.version ?? 0 : 0;
+}
+
+function depth(version?: number) {
+	const { tray, box, revised } = anchors.receiver;
+	return version === undefined ? tray : version >= 2 ? revised : box;
+}
+
+// Each column ends on the last exposed pixel of the projected steel lip.
+// A bare waiting box has no carrier. A bare tray has no revision.
+function receiveCargo(
+	ctx: Pen,
+	x: number,
+	y: number,
+	drop: number,
+	key: number,
+	carrier: 'read' | 'write' | undefined,
+	version?: number,
+) {
+	const { edge } = anchors.receiver;
+	const showTray = carrier && drop < depth();
+	const showBox = version !== undefined && drop < depth(version);
+	if (!showTray && !showBox) return;
+	const [u, v] = anchors.positions[0].table;
+	if (drop) {
+		ctx.save();
+		ctx.beginPath();
+		for (let i = 0; i < edge.length; i++)
+			ctx.rect(x + u - 22 + i, y + datum - 36, 1, 37 + edge[i]);
+		ctx.clip();
+	}
+	if (showTray) tray(ctx, x + u, y + datum + v + 8 + drop, key, 1, false, carrier === 'write');
+	if (showBox) box(ctx, x + home[0], y + datum + home[1] + 7 + drop, key, version);
+	if (drop) ctx.restore();
 }
 
 export function drawDrives(
@@ -36,11 +82,44 @@ export function drawDrives(
 	still: boolean,
 ) {
 	// Paint from the bottom up so the next shelf hides the back of the lower one.
-	const offsets = anchors.magazine.offsets;
+	const { offsets, casing, parked, positions, pockets } = anchors.magazine;
 	for (let i = 1; i < drives.length && i <= offsets.length; i++) {
 		const base = y + offsets[i - 1];
-		stamp(ctx, art, x, base, anchors.magazine.casing);
-		stamp(ctx, art, x, base, drawerFrame(drives[i], now, still));
+		const job = drives[i];
+		const reach = drawerReach(job, now, still);
+		const write = job?.op === 'write';
+		stamp(ctx, art, x, base, casing);
+		stamp(ctx, art, x, base, reach ? positions[Number(write)][reach - 1] : parked);
+		if (!job) continue;
+		const key = job.stockKey ?? job.key;
+		const version = drawerLoad(job, now);
+		if (reach && version) {
+			const { center, runs } = pockets[reach - 1];
+			ctx.save();
+			ctx.beginPath();
+			for (let k = 0; k < runs.length; k += 3)
+				ctx.rect(x + runs[k], base + datum + runs[k + 1], runs[k + 2], 1);
+			ctx.clip();
+			box(ctx, x + center[0], base + datum + center[1] + 7, key, version);
+			ctx.restore();
+		}
+		if (!still && job.until && waitingPickup(job)) {
+			const t = (now - job.at) / (job.until - job.at);
+			if (t >= 0 && t < 0.125) {
+				// The side feed is below the apron. Seat the waiting carrier
+				// before it emerges in the side press.
+				const incoming = write ? (job.version ?? 1) : undefined;
+				receiveCargo(
+					ctx,
+					x + waitingPitch.x,
+					y + waitingPitch.y + (write ? 7 : 0),
+					Math.round(t * 8 * depth(incoming)),
+					key,
+					write ? undefined : 'read',
+					incoming,
+				);
+			}
+		}
 	}
 }
 
@@ -80,6 +159,8 @@ export function vault(
 	mount: Mount,
 	copying = false,
 	postgres?: 'idle' | 'read' | 'write' | 'copy',
+	magazine = false,
+	queued = false,
 ) {
 	// A lease transfer or a recovered link may light the station, but
 	// neither supplies a record for the fork to carry.
@@ -98,7 +179,12 @@ export function vault(
 	slot = Math.min(slot, anchors.pockets.length - 1);
 	const progress =
 		job && job.end > job.start ? Math.min(1, Math.max(0, (now - job.start) / (job.end - job.start))) : 0;
-	const step = contact ? (still ? 16 : Math.round(steps * (writing ? progress : 1 - progress))) : 0;
+	// At each end of a PostgreSQL stroke the carriage seats over the
+	// receiver. Move the load through the deck before the hoist travels.
+	const dock = Math.min(progress, 1 - progress);
+	const receive = postgres && !still ? Math.max(0, 1 - 8 * dock) : 0;
+	const travel = postgres ? Math.min(1, Math.max(0, (progress * 8 - 1) / 6)) : progress;
+	const step = contact ? (still ? 16 : Math.round(steps * (writing ? travel : 1 - travel))) : 0;
 	const index = step + (contact ? slot : 0) * (steps + 1);
 	stamp(ctx, art, x, y, postgres ? anchors.postgres : anchors.housing);
 	stamp(ctx, art, x, y, anchors.positions[index].lift);
@@ -121,26 +207,52 @@ export function vault(
 		const [dx, dy] = anchors.pockets[j];
 		box(ctx, x + dx, y + datum + dy + 7, item.key, item.version);
 	}
+	if (magazine && !still) {
+		const cover = anchors.shutter[Math.round(dock * 8 * anchors.shutter.length)];
+		if (cover) stamp(ctx, art, x, y, cover);
+	}
 	if (job && order) {
 		const { table, record } = anchors.positions[index];
-		tray(
-			ctx,
-			x + table[0],
-			y + datum + table[1] + 8,
-			order.key,
-			order.version,
-			!contact && writing,
-			!!order.write,
-		);
-		if (contact)
-			box(
+		if (receive) {
+			const carrier = order.write ? 'write' : 'read';
+			// A queued request is already visible on the apron. Slide the
+			// actual tray past the near post instead of raising a second one.
+			if (queued && progress < 0.5) {
+				moduleFrame(ctx, art, x, y, alarm ? 12 : 11);
+				const u = x + table[0] + Math.round(waitingPitch.x * receive);
+				const v = y + datum + table[1] + 8;
+				if (writing) {
+					receiveCargo(ctx, x, y, Math.ceil(receive * depth()), order.key, carrier);
+					box(ctx, u, v - 7 + Math.round((waitingPitch.y + 7) * receive), order.key, order.version);
+				} else tray(ctx, u, v + Math.round(waitingPitch.y * receive), order.key, order.version, false, false);
+				return;
+			}
+			const loaded = writing ? progress < 0.5 : contact && progress > 0.5;
+			const version = writing ? order.version : (records[slot]?.version ?? 1);
+			const load = loaded ? version : undefined;
+			receiveCargo(ctx, x, y, Math.ceil(receive * depth(load)), order.key, carrier, load);
+			if (writing && contact && progress > 0.5)
+				box(ctx, x + record[0], y + datum + record[1] + 7, order.key, order.version);
+		} else {
+			tray(
 				ctx,
-				x + record[0],
-				y + datum + record[1] + 7,
+				x + table[0],
+				y + datum + table[1] + 8,
 				order.key,
-				writing ? order.version : records[slot].version,
+				order.version,
+				!contact && writing,
+				!!order.write,
 			);
-		mount(job, x + table[0], y + datum + table[1] + 8);
+			if (contact)
+				box(
+					ctx,
+					x + record[0],
+					y + datum + record[1] + 7,
+					order.key,
+					writing ? order.version : records[slot].version,
+				);
+			mount(job, x + table[0], y + datum + table[1] + 8);
+		}
 	}
 	moduleFrame(ctx, art, x, y, alarm ? 12 : 11);
 }

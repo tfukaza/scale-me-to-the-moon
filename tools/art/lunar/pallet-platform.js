@@ -22,24 +22,26 @@ const blue = 0x447eab,
 
 const pitch = 24 * Math.SQRT2;
 const elevation = Math.cos(Math.asin(7 / 12));
+const loopHub = -36;
 
-// The chamfered sill is below the mounting plane. The side panels project
-// along the same 24×14 tile axes as the deck and the external fiber.
+// The 164 unit sill projects to 58 pixels along each fiber axis. Inset
+// only the stringers and shorten the outboard plates. The pitch through
+// all three tools, their cargo and the printer stays exactly 48 by 28.
 function foundation(m, frontWell) {
 	for (const [width, h, tint, depth] of [
-		[175, -13, ink, 3],
-		[180, -11, slate, 1.5],
-		[178, -9.5, pine, 7],
-		[181, -4, steel, 1.5],
-		[181, -2.5, ink, 1.5],
-		[179, -1, nickel, 1],
-		[173, 0, iron, 0.4],
+		[158, -13, ink, 3],
+		[163, -11, slate, 1.5],
+		[161, -9.5, pine, 7],
+		[164, -4, steel, 1.5],
+		[164, -2.5, ink, 1.5],
+		[162, -1, nickel, 1],
+		[156, 0, iron, 0.4],
 	])
 		m.plate(width, h, finish(tint), depth);
 	for (let i = -2; i <= 2; i++) {
 		for (let j = -2; j <= 2; j++) {
-			const u = Math.abs(i) === 2 ? 5 : 0,
-				v = Math.abs(j) === 2 ? 5 : 0;
+			const u = Math.abs(i) === 2 ? 9.25 : 0,
+				v = Math.abs(j) === 2 ? 9.25 : 0;
 			m.block(
 				i * pitch - Math.sign(i) * u,
 				j * pitch - Math.sign(j) * v,
@@ -55,18 +57,18 @@ function foundation(m, frontWell) {
 		const wall = (u, v, y, w, d, h, c) =>
 			side ? m.block(v, u, y, d, w, h, c) : m.block(u, v, y, w, d, h, c);
 		for (let k = -2; k <= 2; k++) {
-			wall(k * pitch, 89.2, -9.5, 31, 1, 5.5, sage);
-			for (const u of [-13, 13]) wall(k * pitch + u, 89.9, -7.5, 1.5, 0.6, 1.5, steel);
+			const u = k * 30;
+			wall(u, 80.7, -9.5, 28, 1, 5.5, sage);
+			for (const du of [-11, 11]) wall(u + du, 81.4, -7.5, 1.5, 0.6, 1.5, steel);
 			if (k % 2) {
-				wall(k * pitch, 90, -9, 20, 1, 4.5, ink);
-				for (let n = -2; n <= 2; n++) wall(k * pitch + 4 * n, 90.6, -9, 1.4, 1, 4.5, slate);
+				wall(u, 81.5, -9, 18, 1, 4.5, ink);
+				for (let n = -2; n <= 2; n++) wall(u + 3.6 * n, 82.1, -9, 1.4, 1, 4.5, slate);
 			}
 			for (const sign of [-1, 1]) {
-				const u = k * pitch,
-					v = sign * 81;
-				wall(u, v, 0.38, 32, 9, 1.1, slate);
-				wall(u, v, 1.48, 31.5, 7, 0.8, k === 0 ? sage : steel);
-				for (const du of [-12, 12]) {
+				const v = sign * 72.5;
+				wall(u, v, 0.38, 28, 9, 1.1, slate);
+				wall(u, v, 1.48, 27.5, 7, 0.8, k === 0 ? sage : steel);
+				for (const du of [-10, 10]) {
 					const x = side ? v : u + du,
 						z = side ? u + du : v;
 					m.post(x, z, 2.28, 1.5, 0.55, iron);
@@ -75,36 +77,37 @@ function foundation(m, frontWell) {
 			}
 		}
 		// Four vertical locks for each stringer.
-		for (const u of [-80, -50, 50, 80]) {
-			wall(u, 90, -11, 5, 2.8, 10, iron);
-			wall(u, 91, -10, 3, 1.6, 10, steel);
-			wall(u, 91, -3, 3, 2.4, 1.2, nickel);
+		for (const u of [-72, -45, 45, 72]) {
+			wall(u, 81.5, -11, 5, 2.8, 10, iron);
+			wall(u, 82.5, -10, 3, 1.6, 10, steel);
+			wall(u, 82.5, -3, 3, 2.4, 1.2, nickel);
 		}
 		// Rear louvres take air from the plenum below the bay.
-		wall(-24, -65, 1, 64, 16, 2, pine);
-		wall(-24, -65, 3, 59, 13, 0.8, ink);
-		for (let i = -6; i <= 6; i++) wall(-24 + i * 4.5, -65, 3.75, 2, 12, 1, steel);
+		wall(-24, -62, 1, 64, 11, 2, pine);
+		wall(-24, -62, 3, 59, 9, 0.8, ink);
+		for (let i = -6; i <= 6; i++) wall(-24 + i * 4.5, -62, 3.75, 2, 8, 1, steel);
 	}
+	const hub = frontWell ? loopHub : -42;
 	if (frontWell) {
 		// The loop's fixed race and both service conduits share this hub.
-		m.hex(-42, -42, 0.85, 23, 3.5, ink).rotation.y = Math.PI / 4;
-		m.hex(-42, -42, 4.35, 22, 5, pine).rotation.y = Math.PI / 4;
-		m.hex(-42, -42, 9.35, 22.3, 1.5, steel).rotation.y = Math.PI / 4;
+		m.hex(hub, hub, 0.85, 23, 3.5, ink).rotation.y = Math.PI / 4;
+		m.hex(hub, hub, 4.35, 22, 5, pine).rotation.y = Math.PI / 4;
+		m.hex(hub, hub, 9.35, 22.3, 1.5, steel).rotation.y = Math.PI / 4;
 	} else fan(m);
 	for (const sign of [-1, 1]) {
 		const port = sign * pitch;
 		m.tube(
 			[
-				[-42, -42, 8],
-				[port < 0 ? -65 : -42, port > 0 ? -65 : -42, 8],
-				[port < 0 ? -65 : 0, port > 0 ? -65 : 0, 6],
-				[port < 0 ? -65 : 29, port > 0 ? -65 : 29, 6],
+				[hub, hub, 8],
+				[port < 0 ? -62 : hub, port > 0 ? -62 : hub, 8],
+				[port < 0 ? -62 : 0, port > 0 ? -62 : 0, 6],
+				[port < 0 ? -62 : 29, port > 0 ? -62 : 29, 6],
 				[port, -port, 4],
 			],
 			2.1,
 			steel,
 		);
-		well(m, port, -port);
+		well(m, port, -port, !frontWell);
 		if (frontWell) continue;
 		// Two-stage steel jack. Its lip meets the centerline of the patch lead.
 		const d = ((22 + 6 * elevation) * Math.SQRT1_2 * 12) / 7;
@@ -116,6 +119,45 @@ function foundation(m, frontWell) {
 	// Two full tiles along +X from the left well and +Z from the right.
 	// The diagonal contacts now meet directly, without patch jacks.
 	if (frontWell) well(m, pitch, pitch);
+	else returnBed(m);
+}
+
+// The fixed pair feeds the common printer on two short, independent
+// roller channels. Each mouth starts under the tool's inboard fitting.
+function returnBed(m) {
+	for (const swap of [false, true]) {
+		const point = (u, v, y) => swap ? [v, u, y] : [u, v, y];
+		const rail = (v, y, d, thickness, c) =>
+			m.block(...point(5, pitch + v, y), swap ? d : 29, swap ? 29 : d, thickness, c);
+		rail(0, 1, 31, 6.3, iron);
+		rail(0, 7.3, 29, 1.2, steel);
+		rail(0, 8.5, 25, 0.5, ink);
+		for (let i = -2; i <= 2; i++)
+			m.shaft(...point(5 + i * 4.7, pitch, 9), 1.55, 21.5, i % 2 ? steel : slate, swap);
+		for (const side of [-1, 1]) {
+			rail(11.4 * side, 9, 1.7, 1.55, nickel);
+			rail(14 * side, 8.5, 3, 3.5, iron);
+			rail(14 * side, 12, 3, 1, steel);
+		}
+	}
+	// One low hoist below the ticket rollers. Its extended cast foot
+	// fills the center of the deck without hiding the two fiber jacks.
+	m.block(pitch, pitch, 1, 33, 33, 6.6, iron);
+	m.block(pitch, pitch, 7.6, 32, 32, 1.5, steel);
+	m.block(pitch, pitch, 9.1, 29, 29, 1, nickel);
+	m.block(pitch, pitch, 10.1, 25, 25, 0.6, ink);
+	for (const side of [-1, 1]) {
+		m.strut([pitch - side * 4 - 3, pitch + side * 4 - 3, 10.65], [pitch + 3, pitch + 3, 10.65], 1.3, chalk);
+		m.shaft(pitch, pitch + side * 9, 11, 1.15, 19, slate, true);
+	}
+	// Guide the printer carriage between the two shoulders. Its near end
+	// disappears under the circular bearing rather than behind the cables.
+	const guide = (u, v, y, w, d, depth, color) =>
+		m.block(u + v, u - v, y, w, d, depth, color).rotation.y = Math.PI / 4;
+	guide(51, 0, 1.2, 24, 26, 5.8, iron);
+	guide(51, 0, 7, 21, 25, 1.5, ink);
+	for (const side of [-1, 1]) guide(51, side * 6.3, 8.5, 2.1, 25, 1.3, nickel);
+	for (const u of [46.5, 49.8, 53.1, 56.4]) guide(u, 0, 8.5, 15.5, 2.7, 1.2, steel);
 }
 
 // Keep the closed two-socket plinth and its existing disconnect.
@@ -147,8 +189,8 @@ function fan(m) {
 // One event-loop head per editable Node.js deck. The six-sided shuttle
 // lifts on paired guides to let the counterweights circle the spindle.
 function spindle(m, phase) {
-	const hub = -42;
-	const lift = [0, 2, 6, 8, 6, 2, 0][phase];
+	const hub = loopHub;
+	const lift = [0, 1.5, 3.5, 5, 3.5, 1.5, 0][phase];
 	const turn = [0, 0.04, 0.2, 0.5, 0.8, 0.96, 0][phase] * Math.PI;
 	const center = 30 + lift;
 	const yaw = Math.PI / 4;
@@ -165,7 +207,8 @@ function spindle(m, phase) {
 	m.ring(hub, hub, 14.5, 15, 0.78, steel);
 	m.post(hub, hub, 14.45, 10, 2.8, pine);
 	m.post(hub, hub, 17.25, 8.8, 1.5, nickel);
-	if (phase !== 6) m.post(hub, hub, 18.75, 5.5, 9 + lift, iron);
+	// Keep the ram inside the bevel of the inclined badge at bottom dead center.
+	if (phase !== 6) m.post(hub, hub, 18.75, 5.2, 9 + lift, iron);
 	for (const sign of [-1, 1]) {
 		const a = yaw + Math.PI / 2 + turn;
 		const x = hub + sign * 15 * Math.sin(a);
@@ -205,11 +248,29 @@ function spindle(m, phase) {
 }
 
 // Unoccupied docks have contacts under a recessed, stamped hatch.
-function well(m, x, z) {
-	m.block(x, z, 0.85, 56, 56, 1.5, ink);
-	m.block(x, z, 2.35, 52, 52, 0.7, steel);
-	m.block(x, z, 3.05, 49, 49, 0.6, ink);
-	m.block(x, z, 3.65, 45, 45, 0.55, iron);
+function well(m, x, z, fixed = false) {
+	// A full-pitch mounting flange belongs to the fixed chassis. Keeping
+	// it here lets both moving heads retain the compact service cell.
+	const span = 2 * pitch;
+	const plate = (h, w, depth, c) => m.block(x, z, h, w, w, depth, c);
+	plate(0.85, fixed ? span + 1.5 : 56, 1.5, ink);
+	plate(2.35, fixed ? span + 0.5 : 52, 0.7, steel);
+	plate(3.05, fixed ? span : 49, 0.6, ink);
+	plate(3.65, fixed ? span - 2 : 45, 0.55, iron);
+	if (fixed) {
+		for (const s of [-1, 1]) {
+			// The shell rests on this thicker skirt. Cast bearing blocks
+			// fill the corners while leaving the spring contacts accessible.
+			m.block(x + s * 30, z, 4.2, 5, 65, 3, slate);
+			m.block(x, z + s * 30, 4.2, 55, 5, 3, slate);
+			m.block(x + s * 30, z, 7.2, 3, 53, 0.8, steel);
+			m.block(x, z + s * 30, 7.2, 53, 3, 0.8, steel);
+			for (const t of [-1, 1]) {
+				m.block(x + 29 * s, z + 29 * t, 7.2, 7, 7, 2.8, steel);
+				m.post(x + 29 * s, z + 29 * t, 10, 1.8, 0.85, ink);
+			}
+		}
+	}
 	for (const k of [-1, 1]) {
 		m.block(x + k * 19, z, 4.2, 4, 31, 0.6, ink);
 		for (let j = -3; j <= 3; j++) m.block(x + k * 19, z + j * 4, 4.8, 3, 2, 0.6, nickel);
@@ -224,24 +285,24 @@ function well(m, x, z) {
 function shoe(m, enamel, phase) {
 	for (const [width, h, c, depth] of [
 		[53, 3.5, ink, 2],
-		[51, 5.5, steel, 1.6],
-		[49, 7.1, iron, 5],
-		[50, 12.1, enamel, 2],
-		[48, 14.1, nickel, 1.2],
-		[45, 15.3, ink, 1],
+		[54, 5.5, steel, 1.6],
+		[52, 7.1, iron, 5],
+		[54, 12.1, enamel, 2],
+		[53, 14.1, nickel, 1.2],
+		[50, 15.3, ink, 1],
 	])
 		m.plate(width, h, finish(c), depth);
 	for (const side of [false, true]) {
 		for (const k of [-1, 1]) {
-			const x = side ? 25 : k * 16,
-				z = side ? k * 16 : 25;
+			const x = side ? 26.5 : k * 16,
+				z = side ? k * 16 : 26.5;
 			m.block(x, z, 7, side ? 2 : 4, side ? 4 : 2, 7, slate);
 			m.shaft(x, z, 10, 1.3, 3, nickel, side);
 		}
 		for (let i = -2; i <= 2; ++i)
-			m.block(side ? 24.5 : i * 4, side ? i * 4 : 24.5, 7.8, side ? 1 : 2.5, side ? 2.5 : 1, 3.5, ink);
+			m.block(side ? 26 : i * 4, side ? i * 4 : 26, 7.8, side ? 1 : 2.5, side ? 2.5 : 1, 3.5, ink);
 	}
-	m.box(23.4, 23.4, 8.4, 8, 3, 5, phase ? lamp(0x84ecc6) : finish(steel)).rotation.y = Math.PI / 4;
+	m.box(24.5, 24.5, 8.4, 8, 3, 5, phase ? lamp(0x84ecc6) : finish(steel)).rotation.y = Math.PI / 4;
 }
 
 function parcel(m, x, z, h, stripe) {
@@ -387,7 +448,7 @@ function assemble(m, phase) {
 	if (phase === 4 || phase === 5) parcel(m, phase === 4 ? 0 : 6, 6, 18, aubergine);
 }
 
-// A write lowers its cartridge on the elevator and pushes it into the rack.
+// A write feeds a cartridge onto the carriage and into the open rack.
 function store(m, phase) {
 	shoe(m, ocean, phase);
 	m.block(0, -11, 16, 40, 16, 39, pine);
@@ -397,7 +458,9 @@ function store(m, phase) {
 	for (let i = 0; i < 6; i++) m.block(-10 + 4 * i, -12, 58, 2, 9, 0.6, ink);
 	for (let i = 0; i < 4; i++) {
 		const h = 22 + i * 7;
-		m.block(0, -2, h, 28, 3, 5.5, i === 1 && phase !== 5 ? ink : steel);
+		// A double-height opening clears the lid and its two straps.
+		if ((i === 1 || i === 2) && phase !== 5) continue;
+		m.block(0, -2, h, 28, 3, 5.5, steel);
 		m.block(0, -0.5, h + 4.5, 28, 1, 1.5, nickel);
 		m.block(11, -0.5, h + 1, 4, 2, 2, ocean);
 	}
@@ -405,7 +468,7 @@ function store(m, phase) {
 		m.post(20, z, 19, 1.2, 29, steel);
 		m.post(20, z, 47, 1.75, 3, nickel);
 	}
-	const lift = [17, 41, 39, 29, 29, 21][phase];
+	const lift = [17, 17, 20, 24.5, 24.5, 20][phase];
 	for (const x of [-15, 15]) {
 		m.post(x, 9, 16, 1.8, 30, nickel);
 		m.post(x, 9, 45, 2.4, 3, slate);
@@ -413,8 +476,13 @@ function store(m, phase) {
 		m.block(x, 13, lift + 2, 5, 1, 2, nickel);
 	}
 	m.block(0, 9, lift, 32, 16, 3, iron);
-	m.block(0, 9, lift + 3, 24, 15, 1, steel);
-	if (phase > 0 && phase < 5) parcel(m, 0, phase === 4 ? 0 : 10, lift + 4, ocean);
+	// The rollers rise with the carriage and meet the open drawer.
+	m.block(0, 9, lift + 3, 25, 17, 1, nickel);
+	m.block(0, 9, lift + 4, 21, 16, 0.4, ink);
+	for (let i = -1; i <= 1; i++)
+		m.shaft(0, 9 + i * 4.7, lift + 4.45, 1.55, 19, i ? steel : slate, true);
+	for (const side of [-1, 1]) m.block(11.4 * side, 9, lift + 4, 1.7, 16, 2, nickel);
+	if (phase > 0 && phase < 5) parcel(m, 0, [0, 18, 13, 9, 1][phase], lift + 6, ocean);
 }
 
 // The left reader scans an empty request. Only the returning edition
@@ -441,10 +509,11 @@ function clone(m, phase, route) {
 		m.drum(x, 7, 48, 4.5, 1, k > 4 ? lamp(0x8afada) : finish(green));
 		m.post(x, 7, 34 - k, 6.5, 2, steel);
 		m.drum(x, 7, 33 - k, 5.6, 1.2, k > 4 ? lamp(0xb1ffe5) : finish(sage));
-		m.block(x, 7, 16.3, 17, 17, 1, steel);
-		m.block(x, 7, 17.3, 15, 15, 1, ink);
+		m.block(x, 10, 16.3, 18.5, 25, 1, steel);
+		m.block(x, 10, 17.3, 16, 24, 1, ink);
 		// Recessed glass between the runners catches the descending lens.
-		for (const rail of [-6, 6]) m.block(x + rail, 7, 18.3, 1.5, 14, 1.1, nickel);
+		for (const rail of [-7, 7]) m.block(x + rail, 10, 18.3, 1.7, 24, 1.1, nickel);
+		for (const z of [15.5, 20.2]) m.shaft(x, z, 18.3, 1.1, 12, steel, true);
 		m.box(x, 7, 18.3, 9, 13, 0.8, k > 4 ? lamp(0x8afada) : finish(sage));
 	}
 }
@@ -455,6 +524,12 @@ function echo(m, phase) {
 	for (const x of [-12, 12]) {
 		m.post(x, 0, 16, 8.5, 5, slate);
 		m.post(x, 0, 21, 7, 2, nickel);
+		m.block(x, 15, 16.3, 17, 15, 1, steel);
+		m.block(x, 15, 17.3, 14, 14, 0.7, ink);
+		for (const k of [-1, 1]) {
+			m.block(x + 7 * k, 15, 18, 1.7, 14, 1.5, nickel);
+			m.strut([x + 4 * k, 15 - Math.sign(x) * 4, 18], [x, 15 + Math.sign(x) * 2, 18], 1.2, chalk);
+		}
 	}
 	for (const x of [-12, 12]) {
 		m.post(x, 0, 23, 6.5, 1.6, sage);

@@ -26,7 +26,7 @@ describe('Node.js pallet paths', () => {
 	const empty = first.card.sockets.findIndex((s) => s.module?.input === 'empty');
 	const gate = first.card.sockets.findIndex((s) => s.module?.input === 'return');
 
-	it('hands each stamp to the Router inside a single reservation and shows the measured owner', () => {
+	it('hands each stamp to the Router at the measured stage boundary and shows the measured owner', () => {
 		const shift = kitShifts.find((s) => s.key === 'kits/sharding/1')!;
 		const play = new Playback(shift, [1, 10, 10, 1, 1, 1]);
 		expect(working(at(play, 4))).toEqual([3]);
@@ -38,7 +38,7 @@ describe('Node.js pallet paths', () => {
 		expect(working(at(play, 6.5))).toEqual([4]);
 		expect(at(play, 6.5).sockets[3].signal).toBe(1);
 		expect(at(play, 6.5).sockets[3].transfer).toEqual({
-			column: 3,
+			column: 6,
 			start: play.pace.screenAt(6.5),
 			end: play.pace.screenAt(8),
 		});
@@ -66,7 +66,7 @@ describe('Node.js pallet paths', () => {
 		expect(at(swapped, 223).sockets[4].destinations).toEqual([2]);
 		expect(at(swapped, 23).sockets[4].destinations).toEqual([3]);
 		const disconnected = new Playback(shift, [1, 10, 10, 1, 1, 0]);
-		expect(working(at(disconnected, 7))).toEqual([3]);
+		expect(working(at(disconnected, 6))).toEqual([3]);
 		expect(at(disconnected, 9).sockets[3].blocked).toBe(true);
 		expect(at(disconnected, 23).sockets[4].destinations).toEqual([]);
 		const oneDisk = new Playback(shift, [0, 10, 10, 1, 1, 1]);
@@ -78,7 +78,7 @@ describe('Node.js pallet paths', () => {
 		const p = new Playback(shift, [1, 10, 10, 1, 1, 1]);
 		for (const mark of p.receipt.marks.filter((m) => m.routeVia === 'filter-router')) {
 			const { at: start, until: end } = mark;
-			const column = (mark.routeStamp! % 3) + (mark.op === 'write' ? 3 : 0);
+			const column = (mark.key % 3) + (mark.op === 'write' ? 6 : 0);
 			let previous = -0.5;
 			for (let n = 0; n < 40; n++) {
 				const time = start + ((end! - start) * n) / 40;
@@ -96,14 +96,16 @@ describe('Node.js pallet paths', () => {
 			expect(at(p, end!).sockets.every((s) => !s.cargo && !s.transfer)).toBe(true);
 		}
 		const wrong = new Playback(shift, [1, 10, 10, 1, 1, 2]);
-		expect(at(wrong, 8).sockets[3].cargo).toMatchObject({ column: 3, to: 0 });
+		expect(at(wrong, 6).sockets[3].cargo).toMatchObject({ column: 6, to: 0.5 });
+		expect(at(wrong, 6.5).sockets[3].cargo).toBeUndefined();
+		expect(at(wrong, 6.5).sockets[3].transfer).toBeUndefined();
 		expect(at(wrong, 8).sockets[3].transfer).toBeUndefined();
 		expect(at(wrong, 8).sockets[4].cargo).toBeUndefined();
 		// A reservation with no recorded destination cannot animate a dispatch.
 		const mark = p.receipt.marks.find((m) => m.routeVia)!;
 		const held = { ...p.receipt, marks: [{ ...mark, routeTo: undefined }] };
 		const trace = new ModuleTrace(shift.card, held, p.pins, p.pace);
-		expect(trace.at(7).sockets[3].cargo).toMatchObject({ column: 3, to: 0 });
+		expect(trace.at(7).sockets[3].cargo).toMatchObject({ column: 6, to: 0 });
 		expect(trace.at(7).sockets[3].transfer).toBeUndefined();
 		expect(trace.at(7).sockets[4].destinations).toEqual([]);
 		expect(trace.at(9).sockets[3].blocked).toBe(true);
@@ -123,7 +125,7 @@ describe('Node.js pallet paths', () => {
 			expect(actual.hosts).toEqual(expected.hosts);
 		}
 		const wrong = new Playback(shift, [1, 10, 10, 2, 2, 1]);
-		expect(working(at(wrong, 23))).toEqual([4]);
+		expect(working(at(wrong, 22))).toEqual([4]);
 		expect(at(wrong, 25).sockets[4].blocked).toBe(true);
 		expect(at(wrong, 25).sockets[3].destinations).toEqual([]);
 		const empty = new Playback(shift, [1, 10, 10, 0, 0, 1]);
@@ -147,8 +149,9 @@ describe('Node.js pallet paths', () => {
 			expect(working(play.modules!)).toEqual([]);
 			play.seek(fault.at, play.problem);
 			expect(play.modules!.sockets[filter].stamp).toEqual({ loaded: true, part: 2 });
-			// The simultaneous live call is a different kit.
-			expect(play.moduleTrace!.at(fault.at).sockets[filter].stamp).toEqual({ loaded: true, part: 3 });
+			// The shorter, broken path returns before the next kit enters.
+			expect(play.moduleTrace!.at(fault.at).sockets[filter].stamp).toBeUndefined();
+			expect(play.moduleTrace!.at(fault.at + 2).sockets[filter].stamp).toEqual({ loaded: true, part: 3 });
 			expect(blocked()).toEqual([output]);
 			const first = play.boxes[0];
 			expect(play.receipt.marks[first].routeFault).toBeUndefined();

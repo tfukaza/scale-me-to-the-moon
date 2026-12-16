@@ -4,6 +4,7 @@
 	import { replaceState } from '$app/navigation';
 	import PixelIcon from '$lib/factory/PixelIcon.svelte';
 	import type { PlacementPreview } from './platform-floor';
+	import CoreMounts from './CoreMounts.svelte';
 	import ModuleDeck from './ModuleDeck.svelte';
 	import WorkshopCue from './WorkshopCue.svelte';
 	import type { Lesson, Cue } from './tutorial';
@@ -50,6 +51,7 @@
 	const campaign = $derived(tutorial ?? course);
 	const lesson = $derived(tutorial?.find((s) => s === shift));
 	let selection = $state<string>();
+	let core = $state(-1);
 	let inspected = $state(false);
 	const boards = $derived(
 		campaign?.flatMap((s) => {
@@ -147,6 +149,7 @@
 	const modules = $derived(!!campaign && card.sockets.some((s) => !!s.module));
 	const hosts = $derived(platformsFor(card));
 	const readFloor = $derived(hosts.find((h) => h.bays[0].module.input === 'read-cpu'));
+	const processors = $derived(card.sockets.some((s) => s.coreSizes));
 	const stampFloor = $derived(hosts.some((h) => h.bays[0].module.input === 'stamp-cpu'));
 	const outputs = $derived.by(() => {
 		const port = card.sockets[leadPreview]?.module;
@@ -249,6 +252,7 @@
 		const tip = lesson.guide({
 			pins: play.pins,
 			selection,
+			core,
 			lead: linkSlot,
 			slot,
 			selected,
@@ -479,7 +483,10 @@
 			!!campaign && !!card.controls,
 			room,
 			stampFloor ? 'stamps' : hosts.length > 0,
-			hosts.filter((h) => h.scale >= 0 && play.pins[h.scale]).map((h) => h.pad),
+			processors
+				? card.sockets.flatMap((s, i) => (s.coreSizes && s.coreSizes[play.pins[i]] > 2 ? [s.pad] : []))
+				: hosts.filter((h) => h.scale >= 0 && play.pins[h.scale]).map((h) => h.pad),
+			processors,
 		);
 		if (!magnify && ((stampFloor && floor.b.compact) || readFloor)) unit = floor.unit;
 	}
@@ -523,7 +530,7 @@
 			});
 	}
 	function install(p: Playback, t = 0) {
-		const heightsChanged = p.shift.card.sockets.some((s, i) => s.floorScale && p.pins[i] !== play.pins[i]);
+		const heightsChanged = p.shift.card.sockets.some((s, i) => (s.floorScale || s.coreSizes) && p.pins[i] !== play.pins[i]);
 		stepped = false;
 		play = p;
 		inspected = false;
@@ -1524,7 +1531,7 @@
 					{@const connected =
 						receiver >= 0 && (play.pins[leadPreview] === 2 || play.pins[leadPreview] === receiver)}
 					{@const host = hosts.find((h) => h.pad === i)}
-					{@const mountedHost = !!host}
+					{@const mountedHost = !!host || !!receipt.fitted?.[i]?.cores}
 					{@const inlineJack =
 						floor.b.compact &&
 						!details &&
@@ -1678,6 +1685,9 @@
 						</div>
 					{/if}
 				{/each}
+				{#if campaign && processors && !running && !details && !magnify && !panel && selected < 0}
+					<CoreMounts {card} {floor} {receipt} {place} {rebuild} pins={play.pins} bind:source={core} bind:preview />
+				{/if}
 			{:else}<span class="loading">{hint || 'Fitting machines…'}</span>{/if}
 		</div>
 		{#if modules}

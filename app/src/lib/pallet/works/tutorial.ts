@@ -14,6 +14,7 @@ export interface Cue {
 export interface Bench {
 	pins: readonly number[];
 	selection?: string;
+	core?: number;
 	lead: number;
 	slot: number;
 	selected: number;
@@ -129,6 +130,34 @@ function firstTrip(mark?: Mark) {
 	if (mark?.op === 'reply') return 'Follow the return strand to the crane. Each reply clears a ticket.';
 	if (mark?.op === 'read') return 'An empty pallet requests the saved kit. Watch the right bay.';
 	return 'The loaded pallet carries the update. The dock keeps its ticket until the reply.';
+}
+function spread(b: Bench, board: Shift) {
+	const workers = b.pins.slice(0, 3);
+	const paired = workers.indexOf(2);
+	const stacked = workers.indexOf(3);
+	const live = workers.filter(Boolean).length;
+	const well = (i: number, tile: number) =>
+		'[data-core-pad="' + board.card.sockets[i].pad + '"][data-core-tile="' + tile + '"]';
+	if (b.core !== undefined && b.core >= 0) {
+		if (b.core === paired && live === 1)
+			return cue('Tap +1 on another host. Moving the worker keeps the same bill.', well(workers.indexOf(0), 0));
+		return cue('Tap the selected worker again to put it down.', well(b.core, 0));
+	}
+	if (b.pins[3]) return cue('One disk lane is enough. Save the credits for workers.', '[data-decrease="3"]');
+	if (stacked >= 0) return cue('Both floors share power. Take the extra floor off.', well(stacked, 2));
+	if (live === 0) return cue('Tap the cross on A to fit a Clone worker.', well(0, 0));
+	if (live === 1) {
+		if (paired < 0)
+			return cue('Tap the cross beside the worker to add a second Clone.', well(workers.indexOf(1), 1));
+		if (!b.ran) return finish('Two workers share one host. Test what happens when it loses power.');
+		return cue('Both workers went offline together. Select one to move it.', well(paired, 1));
+	}
+	if (paired >= 0 || live > 2)
+		return cue(
+			'Seven credits cover two workers and one disk lane. Remove a worker.',
+			'[data-decrease="' + (paired >= 0 ? paired : 2) + '"]',
+		);
+	return run('Still 7 credits. Watch one host take over when the other loses power.');
 }
 function owners(b: Bench) {
 	const [fiber, loaded, empty, left, right, lead] = b.pins;
@@ -255,6 +284,12 @@ export const lessons: readonly Lesson[] = [
 			return b.ran ? reset() : run('Run again. The crosshair compares deadlines and lease costs.');
 		},
 		'Watch the lift and the side drawer. Each can handle one tray at a time.',
+	),
+	practice(
+		'app-outages/1',
+		'Spread workers',
+		spread,
+		'A dark host loses all its workers. Which host can still serve the crew?',
 	),
 	practice(
 		'sharding/1',

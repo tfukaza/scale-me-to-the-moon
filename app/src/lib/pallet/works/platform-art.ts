@@ -12,7 +12,7 @@ export const couplingArt = '/machines/pallet-coupling.png';
 export const supportArt = '/machines/pallet-support.png';
 export const fittingArt = '/machines/pallet-fittings.png';
 export const chamberArt = '/machines/pallet-cutaway.png';
-export const chambers = { filter: 0, assemble: 1, clone: 2, router: 3 } as const;
+export const chambers = { filter: 0, assemble: 1, clone: 2, router: 3, store: 7 } as const;
 export function paintChamber(
 	c: CanvasRenderingContext2D,
 	img: HTMLImageElement,
@@ -28,7 +28,7 @@ export function paintChamber(
 	c.drawImage(
 		img,
 		104 * (phase + (front ? 7 : 0)),
-		112 * (row + (axisZ ? 7 : 0)),
+		112 * (row + (axisZ ? 8 : 0)),
 		104,
 		112,
 		x - 52,

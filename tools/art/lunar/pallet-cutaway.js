@@ -14,7 +14,8 @@ const ink = 0x101922,
 	violet = 0x966c99,
 	jade = 0x3c9669,
 	vermilion = 0xae4942;
-const finishes = [blue, violet, jade, vermilion];
+const cobalt = 0x496582;
+const finishes = [blue, violet, jade, vermilion, cobalt];
 const pitch = 24 * Math.SQRT2;
 const signal = lamp(0x94fae3);
 const ice = lamp(0xb7e7ff);
@@ -43,42 +44,45 @@ export function atAxis(m, axisZ) {
 	};
 }
 
-// One smooth slide is machined into each tool. Its two plane faces stop at
-// the exact shared pitch. 24 clear units across, load contact at h=18.
-// Only the shorter, wider mounting shoe covers the deck's spring contacts.
+// A common cast shoe fills the entire cell. Its base overlaps the adjacent
+// casting by one art pixel. Both roller channels end on the very same plane.
 function bed({ box, post, shaft, bar }, color) {
-	box(0, 0, 3.5, 54, 50, 3, ink);
-	for (const s of [-1, 1]) box(0, s * 26, 3.5, 50, 2, 3, ink);
-	box(0, 0, 6.5, 52, 52, 1.5, steel);
-	box(0, 0, 8, 54, 50, 6, iron);
-	box(0, 0, 14, 53, 49, 1.25, color);
-	box(0, 0, 15.25, 51, 47, 0.9, nickel);
-	box(0, 0, 8.5, 2 * pitch, 30.5, 7, iron);
-	box(0, 0, 15.5, 2 * pitch, 31, 1.4, steel);
-	box(0, 0, 16.9, 2 * pitch, 25, 1.1, ink);
+	const span = pitch * 2;
+	box(0, 0, 3.5, span + 1.5, span + 1.5, 3, ink);
+	box(0, 0, 6.5, span + 0.5, span + 0.5, 2, steel);
+	box(0, 0, 8.5, span, span, 5.3, iron);
+	box(0, 0, 13.8, span, span - 1, 1.7, color);
+	box(0, 0, 15.5, span, span - 3, 0.6, slate);
+
+	// Inboard transfer rollers and two equal hoist pockets. The carriage
+	// meets the load at 18, level with the joint and both nickel rails.
+	box(0, 0, 16.1, span, 26, 0.4, ink);
+	for (let i = -2; i <= 2; i++) shaft(i * 4.7, 0, 16.45, 1.55, 20.8, i % 2 ? steel : slate);
 	for (const side of [-1, 1]) {
-		box(0, side * 10, 18, 2 * pitch, 1, 0.1, steel);
-		// Truncated lips leave the joint open all the way through.
-		for (const v of [-13.8, 13.8]) {
-			box(side * 30, v, 16.9, 7.8, 3.5, 3, slate);
-			box(side * 30, v, 19.9, 7.8, 3.5, 0.8, nickel);
+		box(0, side * 11.4, 16.5, span, 1.7, 1.5, nickel);
+		box(0, side * 14.25, 16.1, span, 4, 3.1, iron);
+		box(0, side * 14.25, 19.2, span, 3.9, 1, steel);
+		const u = side * 22.7;
+		box(u, 0, 16.5, 21, 21, 0.7, steel);
+		box(u, 0, 17.2, 19.2, 19.2, 0.8, ink);
+		for (const v of [-1, 1]) {
+			bar([u - 3.2, v * 5.7, 17.95], [u + 2.5, 0, 17.95], 1.28, ceramic);
+			// Stepped shoulders meet the next tool without exposed deck.
+			box(side * 29.75, v * 23.3, 16.1, 8.3, 14.4, 3.7, iron);
+			box(side * 29.75, v * 23.3, 19.8, 8.3, 14, 1.1, steel);
+			post(side * 30, v * 27, 20.9, 1.65, 0.9, ink);
 		}
-		for (const u of [-21, 21]) {
-			box(u, side * 25, 7, 4, 3, 7.5, slate);
-			shaft(u, side * 26.5, 10, 1.35, 1.5, nickel);
+		box(side * 18, -16.65, 16.1, 15, 6.5, 7.4, color);
+		box(side * 18, -16.65, 23.5, 15, 6, 0.8, nickel);
+		// End plates run continuously along the perimeter of the line.
+		box(0, side * 31, 16.1, span, 3.8, 1.2, steel);
+		for (const d of [-1, 1]) {
+			box(d * 23.5, side * pitch, 8, 6, 1.2, 6.5, slate);
+			shaft(d * 23.5, side * (pitch + 0.7), 11, 1.4, 0.8, nickel);
 		}
-		for (const v of [-20, 20]) post(side * 22, v, 16, 1.4, 1, steel);
-		// Recessed shell along the back of the cargo nest.
-		box(side * 19, -16, 16, 15, 6, 7.5, color);
-		box(side * 19, -16, 23.5, 15, 5.5, 0.8, nickel);
 	}
-	box(0, -20, 16, 42, 13, 8, slate);
-	box(0, -13.3, 16, 52, 2.5, 5, steel);
-	for (const v of [-1, 1]) {
-		// Enamel arrow stamps in the mouth. They point along the slide.
-		for (const u of [-29, 24])
-			bar([u, v * 5.7, 17.9], [u + 5.7, 0, 17.9], 1.28, ceramic);
-	}
+	box(0, -20, 16.1, 42, 13, 7.9, slate);
+	box(0, -13.3, 16.1, 51, 2.5, 4.9, steel);
 }
 
 // This low fascia is in front of passing cargo. The open cut in its centre
@@ -87,16 +91,16 @@ function cheek({ box, shaft }, color, phase) {
 	box(0, 16, 16.1, 50, 7, 4.5, iron);
 	box(0, 13.5, 20.6, 54, 2.8, 1.5, nickel);
 	box(0, 22, 16.1, 37, 7, 2, slate);
-	box(0, 25, 10.2, 34, 1.5, 6.8, color);
-	box(0, 25.9, 11, 11, 0.6, 4.2, ink);
-	box(0, 26.5, 11.7, 8, 0.6, 2.6, phase ? signal : nickel);
+	box(0, 32.8, 11.5, 34, 2.7, 5.5, color);
+	box(0, 34.4, 11, 11, 0.6, 4.2, ink);
+	box(0, 35, 11.7, 8, 0.6, 2.6, phase ? signal : nickel);
 	for (const s of [-1, 1]) {
 		box(s * 21, 16.7, 16.2, 10, 8, 7.8, color);
 		box(s * 21, 16.7, 24, 10, 8, 1, steel);
 		box(s * 21, 15.8, 25, 8, 4.4, 0.9, nickel);
 		shaft(s * 21, 21, 20.2, 2.1, 2.5, iron);
 		shaft(s * 21, 22, 20.2, 1.1, 1.5, nickel);
-		for (let i = 0; i < 3; i++) box(s * (9 + i * 2.7), 26, 11, 1.3, 0.7, 4.8, ink);
+		for (let i = 0; i < 3; i++) box(s * (9 + i * 2.7), 34.65, 11, 1.3, 0.7, 4.8, ink);
 	}
 }
 
@@ -163,7 +167,7 @@ function clone({ box, post, shaft }, phase, split) {
 	split();
 	for (const s of [-1, 1]) {
 		const u = s * 11;
-		const h = (s < 0 ? [44, 40, 33, 37, 42, 44] : [44, 44, 41, 37, 33, 39])[phase];
+		const h = (s < 0 ? [44, 41, 36, 39, 42, 44] : [44, 44, 41, 39, 36, 40])[phase];
 		box(u, -11, 47, 11, 23, 6, jade);
 		post(u, 0, 46, 9, 7.5, jade);
 		post(u, 0, 53.5, 9.55, 1.5, nickel);
@@ -210,7 +214,28 @@ function router({ box, post, bar }, phase, split, route) {
 	}
 }
 
-const actions = [filter, assemble, clone, router];
+// The Store head addresses an incoming row. A double-acting horizontal
+// shuttle lowers a single write shoe, then retracts for the outgoing call.
+function store({ box, shaft, post }, phase, split) {
+	const h = [44, 42, 39, 36, 38, 41][phase];
+	box(0, -21, 24, 43, 10, 10, cobalt);
+	for (const side of [-1, 1]) {
+		post(side * 13, -20, 34, 4, 15, steel);
+		post(side * 13, -20, 37, 5, 9, cobalt);
+	}
+	box(0, -20, 49, 39, 11, 4, iron);
+	split();
+	box(0, -10, 50, 19, 27, 6, cobalt);
+	box(0, -9, 56, 17, 25, 1, nickel);
+	box(0, -10, 57, 13, 19, 1, cobalt);
+	for (let i = 0; i < 3; i++) box(0, -16 + i * 4, 58, 10, 2, 1, i === phase - 2 ? ice : ink);
+	post(0, 0, h + 5, 4.5, 50 - h - 4, steel);
+	box(0, -2, h, 16, 9, 1.6, h < 38 ? ice : nickel);
+	box(0, -2, h + 1.6, 16, 8, 4.1, cobalt);
+	for (const i of [-1, 1]) shaft(i * 5, 2.1, h + 3.8, 1.5, 1.8, steel);
+}
+
+const actions = [filter, assemble, clone, router, store];
 function model(m, row, phase, axisZ, route, split) {
 	const body = atAxis(m, axisZ);
 	const color = finishes[row];
@@ -235,8 +260,8 @@ export function cutawayFrame(row, phase, axisZ, route, layer, reverse = false) {
 				// pass in both orders, with the depth mask always going first.
 				mesh.renderOrder = reverse ? scene.children.length - i : i;
 				if (stock) {
-					mesh.position.multiplyScalar(0.42);
-					mesh.scale.multiplyScalar(0.42);
+					mesh.position.multiplyScalar(0.38);
+					mesh.scale.multiplyScalar(0.38);
 				} else if (layer === 'front' && i < seam) {
 					mesh.renderOrder = -1;
 					mesh.material = mask;

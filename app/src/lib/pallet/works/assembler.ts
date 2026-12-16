@@ -1,6 +1,6 @@
 import { stamp } from '../cargo';
 import { frames, offset, stops } from './assembler.json';
-import { cones, engines, rockets } from './models.json';
+import { cones, engines, rockets } from './model-art';
 
 export const assemblerArt = '/machines/pallet-assembler.png';
 

@@ -1,8 +1,8 @@
-// Rebuild only the pallet-yard experiment, leaving all release assets untouched.
+// Shared cargo templates, registered material masks and punched identification plates.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
-import { artStudio } from './studio.mjs';
+import { artStudio, bayer } from './studio.mjs';
 import { raster } from './raster.mjs';
 import assert from 'node:assert/strict';
 process.chdir(import.meta.dirname);
@@ -10,13 +10,16 @@ const sheet = new PNG({ width: 288, height: 368 });
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 try {
 	const page = await artStudio(browser);
-	async function add(type, index, x, y) {
-		const scale = 6;
+	const scale = 6;
+	async function render(type, index, mask) {
 		const data = await page.evaluate(
 			async (args) => (await import('/pallet.js')).bakeCargo(...args),
-			[type, index, scale],
+			[type, index, scale, mask],
 		);
-		const cell = raster(PNG.sync.read(Buffer.from(data, 'base64')), scale, type + ' ' + index);
+		return PNG.sync.read(Buffer.from(data, 'base64'));
+	}
+	async function add(type, index, x, y) {
+		const cell = raster(await render(type, index), scale, type + ' ' + index);
 		assert.ok(x + cell.width <= sheet.width && y + cell.height <= sheet.height);
 		PNG.bitblt(cell, sheet, 0, 0, cell.width, cell.height, x, y);
 	}
@@ -24,10 +27,45 @@ try {
 	for (let i = 0; i < 4; i++) await add('fitting', i, 44 * i, 332);
 	await add('dock', 8, 0, 112);
 	await add('dock', 9, 144, 112);
-	for (let i = 0; i < 6; i++) {
-		await add('box', i, i * 44, 224);
-		await add('tray', i, i * 44, 260);
-		await add('packet', i, i * 44, 296);
+	// One template per shape. Pack three die-cut silhouettes into the RGB
+	// lanes of a single mask. No other colors are rendered by the studio.
+	async function material(type, index, tag, x, y, channel) {
+		const raw = await render(type, index, tag);
+		let area = 0;
+		for (let v = 0; v < 36; v++)
+			for (let u = 0; u < 44; u++) {
+				let light = 0,
+					count = 0;
+				for (let j = 0; j < scale; j++)
+					for (let i = 0; i < scale; i++) {
+						const value = raw.data[((v * scale + j) * raw.width + u * scale + i) * 4];
+						if (value) {
+							light += value;
+							count++;
+						}
+					}
+				if (count < scale * scale * 0.42) continue;
+				const out = ((y + v) * sheet.width + x + u) * 4;
+				const dither = (bayer[(u % 4) + (v % 4) * 4] - 7.5) * 2;
+				sheet.data[out + channel] = tag === 'band' && type !== 'tray'
+					? Math.min(255, Math.round((light / count + dither) / 24) * 24)
+					: 255;
+				sheet.data[out + 3] = 255;
+				area++;
+			}
+		assert(area > 0, 'Empty ' + type + ' ' + tag + ' ' + index);
+	}
+	for (const [type, y] of [
+		['box', 224],
+		['tray', 260],
+		['packet', 296],
+	]) {
+		for (const index of type === 'tray' ? [0] : [0, 3]) {
+			const x = index * 44;
+			await add(type, index, x, y);
+			await material(type, index, 'band', x + 44, y, 0);
+		}
+		if (type !== 'packet') for (let key = 0; key < 3; key++) await material(type, key, 'seal', 88, y, key);
 	}
 } finally {
 	await browser.close();

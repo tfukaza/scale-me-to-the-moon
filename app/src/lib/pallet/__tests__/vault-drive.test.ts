@@ -1,13 +1,23 @@
 import { expect, it, vi } from 'vitest';
-import { vault } from '../vault';
+import { drawDrives, vault, waitingDock } from '../vault';
+import type { Mark } from '../../game/packet-mark';
 import atlas from '../vault.json';
 import type { Tray } from '../yard';
 
 const stock = [{ key: 1, version: 1 }];
+function drawing() {
+	const drawImage = vi.fn<(image: CanvasImageSource, ...coords: number[]) => void>();
+	const rect = vi.fn<CanvasRenderingContext2D['rect']>();
+	const save = vi.fn(), restore = vi.fn();
+	const pen = { drawImage, rect, save, restore, clip: vi.fn(), beginPath: vi.fn() };
+	const ctx: Pick<CanvasRenderingContext2D, keyof typeof pen> = pen;
+	return { ctx: ctx as CanvasRenderingContext2D, drawImage, rect, save, restore };
+}
+
 function pose(
 	action: 'idle' | 'read' | 'write' | 'copy' | 'miss',
 	now = 50,
-	{ still = false, replica = false, postgres = true } = {},
+	{ still = false, replica = false, postgres = true, magazine = false, queued = false, pen = drawing() } = {},
 ) {
 	const job: Tray = {
 		order: { ...stock[0], at: 0, limit: 100, write: action === 'write' },
@@ -24,10 +34,8 @@ function pose(
 		dispatched: 0,
 		landing: 0,
 	};
-	const drawImage = vi.fn<(image: CanvasImageSource, ...coords: number[]) => void>();
-	const pen: Pick<CanvasRenderingContext2D, 'drawImage'> = { drawImage };
 	vault(
-		pen as CanvasRenderingContext2D,
+		pen.ctx,
 		{} as HTMLImageElement,
 		0,
 		16,
@@ -42,21 +50,79 @@ function pose(
 		() => {},
 		action === 'copy',
 		!postgres ? undefined : action === 'miss' ? 'read' : action,
+		magazine,
+		queued,
 	);
-	return drawImage.mock.calls.map((call) => call.slice(1, 7));
+	expect(pen.restore.mock.calls.length).toBe(pen.save.mock.calls.length);
+	return pen.drawImage.mock.calls.map(([, ...coords]) => coords.slice(0, 6));
 }
 
 it('drives opposite ears from the observed lift, then rewinds to the same frame', () => {
 	for (const action of ['write', 'read'] as const) {
 		const offset = action === 'write' ? 0 : 6;
-		for (const t of [0, 25, 50, 75, 100, 25]) {
+		for (const [t, step] of [[0, 0], [12.5, 0], [25, 6], [50, 18], [75, 30], [87.5, 36], [100, 36], [25, 6]]) {
 			const [, lift, drive] = pose(action, t);
-			const step = Math.round((36 * t) / 100);
 			expect(lift).toEqual(atlas.positions[action === 'write' ? step : 36 - step].lift);
-			expect(drive).toEqual(atlas.drive[t === 0 || t === 100 ? 0 : offset + (t === 50 ? 6 : 3)]);
+			const reach = Math.round(12 * Math.min(t, 100 - t) / 100);
+			expect(drive).toEqual(atlas.drive[reach ? offset + reach : 0]);
 		}
 		expect(pose(action, 3, { still: true })[2]).toEqual(atlas.drive[offset + 6]);
 	}
+});
+
+it('seats a read under the rim with a permanent original and retracts the write tray empty', () => {
+	const pen = drawing();
+	const ascending = pose('read', 6.25, { pen });
+	const descending = pose('read', 93.75);
+	const tray = (write: boolean, drop: number) => [write ? 176 : 44, 260, 44, 36, -57, -27 + drop];
+	const box = [44, 224, 44, 36, -57, -35 + 18];
+	expect(pen.rect.mock.calls).toEqual(atlas.receiver.edge.map((y, x) => [x - 57, -36, 1, y + 37]));
+	expect(ascending.slice(4, -1)).toEqual([tray(false, 15)]);
+	expect(descending.slice(4, -1)).toEqual([tray(false, 18), box]);
+	expect(ascending[3]).toEqual(descending[3]);
+	expect(pose('read', 100).slice(3)).toEqual(pose('read', 0).slice(3));
+	expect(pose('miss', 93.75).slice(3, -1)).toEqual([tray(false, 15)]);
+	expect(pose('write', 6.25).slice(3, -1)).toEqual([tray(true, 18), box]);
+	expect(pose('write', 93.75).slice(3, -1)).toEqual([tray(true, 15), ascending[3]]);
+});
+
+it('starts a waiting pickup at the exact apron position and clears the shutter before lifting', () => {
+	const options = { magazine: true, queued: true };
+	const admitted = pose('read', 0, options);
+	expect(admitted.slice(4, -1)).toEqual([atlas.shutter[0], atlas.attachments[11]]);
+	const [x, y] = admitted.at(-1)!.slice(4);
+	expect([x + 22, y + 34 - 16]).toEqual([waitingDock.x, waitingDock.y]);
+	expect(pose('read', 6.25, options).at(-1)!.slice(4)).toEqual([x + 16, y - 9]);
+	expect(pose('read', 12.5, options)).toEqual(pose('read', 12.5));
+	expect(pose('read', 100, options)).toContainEqual(atlas.shutter[0]);
+	expect(pose('read', 100)).not.toContainEqual(atlas.shutter[0]);
+});
+
+it('seats the waiting tray before the side press comes out, but never repeats a direct or pooled arrival', () => {
+	const { ctx, drawImage } = drawing();
+	const job: Mark = { at: 60, until: 92, pad: 2, diskLane: 1, op: 'read', key: 3, version: 1, text: '' };
+	const side = (at: number, mark = job) => {
+		drawImage.mockClear();
+		drawDrives(ctx, {} as HTMLImageElement, 0, 0, [undefined, mark], at, false);
+		return drawImage.mock.calls.map((call) => call.slice(1, 7));
+	};
+	expect(side(60).at(-1)).toEqual([0, 260, 44, 36, waitingDock.x - 22, waitingDock.y - 34]);
+	expect(side(62).at(-1)).toEqual([0, 260, 44, 36, waitingDock.x - 22, waitingDock.y - 34 + 15]);
+	const revised = { ...job, op: 'write' as const, version: 2 };
+	expect(side(60, revised).at(-1)).toEqual([132, 224, 44, 36, waitingDock.x - 22, waitingDock.y - 35]);
+	expect(side(62, revised).at(-1)).toEqual([132, 224, 44, 36, waitingDock.x - 22, waitingDock.y - 35 + 19]);
+	expect(side(64)).toHaveLength(2);
+	expect(side(60, { ...job, from: 1 })).toHaveLength(2);
+});
+
+it('seats the same registered box in the side drawer under its occluding housing', () => {
+	const { ctx, drawImage, rect, restore } = drawing();
+	const job: Mark = { at: 0, until: 32, pad: 2, diskLane: 1, from: 1, op: 'read', key: 2, version: 2, text: '' };
+	drawDrives(ctx, {} as HTMLImageElement, 0, 16, [undefined, job], 24, false);
+	const { center, runs } = atlas.magazine.pockets[4];
+	expect(rect.mock.calls.flatMap(([x, y, w]) => [x, y, w])).toEqual(runs);
+	expect(drawImage.mock.calls.at(-1)!.slice(1)).toEqual([220, 224, 44, 36, center[0] - 22, center[1] - 28, 44, 36]);
+	expect(restore).toHaveBeenCalledOnce();
 });
 
 it('parks on a miss, accepts applied and promoted writes, and leaves generic vaults intact', () => {

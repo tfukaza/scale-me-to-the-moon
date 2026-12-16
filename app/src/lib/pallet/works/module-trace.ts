@@ -17,10 +17,10 @@ interface FloorBay extends MachineCargo {
 	/** A reply leaving this bay, independent of the next CPU reservation. */
 	reply?: { copy?: { key: number; version: number } };
 }
-interface Bay extends FloorBay {
+export interface Bay extends FloorBay {
 	lower?: FloorBay;
 }
-function emptyBay(): FloorBay {
+export function emptyBay(): FloorBay {
 	return { phase: 0, signal: 0, queued: 0, parcels: [], blocked: false, destinations: [] };
 }
 interface Host {
@@ -243,11 +243,13 @@ export class ModuleTrace {
 				if (worker !== undefined) signal(worker, departure(m));
 				print(source, m);
 			} else if (m.routeVia && until !== undefined) {
-				// Both local operations share the original app reservation. The
-				// outgoing fiber starts at its measured end in either layout.
+				// A new Filter stroke can overlap the preceding Router stroke.
+				// Only measured CPU intervals drive motors on either side.
 				const matcher = slot(pad, 'filter');
 				const router = slot(pad, 'router');
 				if (matcher < 0) continue;
+				const first = m.localWork?.[0];
+				const next = m.localWork?.[1];
 				// The selected address remains legible until its call reaches
 				// storage. This is not extra time on the Filter CPU.
 				if (m.routeStamp !== undefined) {
@@ -256,17 +258,18 @@ export class ModuleTrace {
 						f.sockets[matcher].stamp = stamp;
 					});
 				}
-				if (m.routeVia === 'filter-router' && router >= 0 && routeTo !== undefined) {
-					const handoff = (at + until) / 2;
-					stroke(matcher, at, handoff);
-					signal(matcher, handoff, until);
-					stroke(router, handoff, until);
-					signal(router, until);
-					hold(handoff, until + messageHopMs, (f) => {
+				stroke(matcher, first?.start ?? at, first?.end ?? until);
+				if (first && next && m.routeVia === 'filter-router' && router >= 0 && routeTo !== undefined) {
+					signal(matcher, first.end, next.end);
+					hold(first.end, next.start, (f) => {
+						f.sockets[router].queued++;
+					});
+					stroke(router, next.start, next.end);
+					signal(router, next.end);
+					hold(next.start, next.end + messageHopMs, (f) => {
 						f.sockets[router].destinations.push(routeTo);
 					});
 				} else {
-					stroke(matcher, at, until);
 					hold(until, clear(until), (f) => {
 						f.sockets[matcher].blocked = true;
 					});

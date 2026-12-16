@@ -1,0 +1,89 @@
+// Run against the dev server. Each browser context gets its own campaign save.
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { site } from './campaign-site.mjs';
+
+const browser = await chromium.launch();
+const errors = [];
+
+async function board(phone) {
+	const page = await browser.newPage({
+		viewport: phone ? { width: 390, height: 844 } : { width: 1360, height: 810 },
+		deviceScaleFactor: phone ? 2.625 : 1.25,
+		hasTouch: phone,
+	});
+	await page.routeWebSocket('**/*', () => {});
+	page.on('pageerror', (error) => errors.push(error.message));
+	page.setDefaultTimeout(5000);
+	await page.goto(site + '/campaign?chapter=app-outages&goal=' + (phone ? 2 : 1));
+	const well = (pad, tile) => page.locator(`[data-core-pad="${pad}"][data-core-tile="${tile}"]`);
+	const hit = (name) => page.getByRole('button', { name, exact: true }).click();
+	async function finish(passed, detail) {
+		await hit('Finish');
+		await page.locator('.result').waitFor();
+		assert.equal(await page.locator('.result.passed').count(), +passed);
+		assert.match(await page.locator('body').innerText(), detail);
+	}
+	async function saved(goal, pins, cleared = false) {
+		const progress = await page.evaluate(() => JSON.parse(localStorage.getItem('moon-rocket-campaign-v1')));
+		const key = 'kits/app-outages/' + goal;
+		assert.deepEqual(progress.builds[key], pins);
+		assert.equal(progress.completed.includes(key), cleared);
+	}
+	return { page, well, hit, finish, saved };
+}
+
+try {
+	const { page, well, hit, finish, saved } = await board(false);
+	await well(1, 1).click();
+	await finish(false, /2 CPUs lost/);
+	await well(1, 1).dragTo(well(3, 0));
+	await saved(1, [1, 1, 0, 0]);
+	await finish(true, /5 ≥ 5/);
+	await hit('Next goal →');
+	// A tooltip disappearing between pointerdown and pointerup used to eat
+	// the first click when moving directly from one well to the next.
+	for (const [pad, tile] of [[1, 1], [3, 1], [4, 0], [4, 1]]) await well(pad, tile).click();
+	await saved(2, [2, 2, 2, 0]);
+	await finish(false, /Disk wait/);
+	await hit('Increase Disk lanes');
+	await hit('Increase Disk lanes');
+	await finish(true, /12 ≥ 12/);
+	await well(1, 2).click();
+	await finish(true, /28 ≤ 28/);
+	await well(1, 0).dragTo(well(3, 2));
+	await saved(2, [2, 3, 2, 2], true);
+	await finish(true, /12 ≥ 12/);
+	await well(1, 2).click();
+	await finish(false, /32 > 28/);
+	await hit('Undo');
+	await page.reload();
+	await well(3, 2).waitFor();
+	assert.match(await well(3, 2).getAttribute('aria-label'), /Remove lower floor/);
+	await saved(2, [2, 3, 2, 2], true);
+	await saved(1, [1, 1, 0, 0], true);
+
+	const touch = await board(true);
+	const session = await touch.page.context().newCDPSession(touch.page);
+	const target = touch.well(4, 0);
+	await touch.well(1, 0).tap();
+	const before = await target.boundingBox();
+	// A mouse wheel or Playwright's automatic scrolling misses the real
+	// pointerdown outside the selected machine that can cancel a move.
+	for (let i = 0; i <= 12; i++) {
+		await session.send('Input.dispatchTouchEvent', {
+			type: i ? 'touchMove' : 'touchStart',
+			touchPoints: [{ x: 95, y: 690 - i * 20 }],
+		});
+	}
+	await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+	await touch.page.waitForFunction((y) =>
+		document.querySelector('[data-core-pad="4"]').getBoundingClientRect().top < y - 100, before.y);
+	assert.match(await target.getAttribute('aria-label'), /Move here/);
+	await target.tap();
+	await touch.saved(2, [0, 1, 1, 0]);
+	assert.deepEqual(errors, []);
+	console.log('Worker placement, floor transfer, outage scores, lease, reload and swipe passed.');
+} finally {
+	await browser.close();
+}

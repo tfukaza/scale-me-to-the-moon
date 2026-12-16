@@ -112,9 +112,9 @@ try {
 	// rest. Check every near and far tool layer, including the third well.
 	const tools = cutaways[0][1];
 	for (const [column, row] of [[-48, 0], [48, 0], [0, 28]]) {
-		for (let cell = 0; cell < 14; cell++) {
+		for (let cell = 0; cell < tools.height / 112; cell++) {
 			for (let pose = 0; pose < 14; pose++) {
-				for (let y = 5; y < 36; y++) {
+				for (let y = 10; y < 41; y++) {
 					for (let x = 19; x < 46; x++) {
 						if (!heads.some((p) => p[(y * 64 + x) * 4 + 3])) continue;
 						const u = x + 20 - column;

@@ -1,4 +1,4 @@
-// Launch catalog. All six combinations mate at the same payload flange.
+// Launch catalog. All three engines mate at the same payload flange.
 // Local X runs horizontally across the open case, +Z points at the viewer.
 import * as T from 'three';
 import { releaseFrame } from './models.js';
@@ -28,12 +28,12 @@ function launcher(m, style, index, frame) {
 	if (style === 'link') return link(m, index);
 	const ghost = style === 'ghost';
 	const engine = index % 3;
-	const blue = style === 'cone' ? index === 1 : index >= 3;
 	const shell = [0x54e699, 0xb574ef, 0xfff4dc][engine];
-	const payload = blue ? 0x2397ff : 0xff691b;
+	const payload = 0xf4f4f4;
 	const color = (paint, shade = 0x43586b) => (ghost ? lamp(shade) : finish(paint));
 	function lathe(x, y, radius, h, top, paint, shade) {
 		const mesh = m.part(new T.CylinderGeometry(top, radius, h, 24), x, 0, y + h / 2, color(paint, shade));
+		mesh.userData.cone = paint === payload;
 		mesh.position.applyAxisAngle(up, Math.PI / 4);
 	}
 	function bell(x, radius) {
@@ -95,6 +95,21 @@ function launcher(m, style, index, frame) {
 	}
 }
 
-export function modelFrame(style, index, frame) {
-	return releaseFrame((m) => launcher(m, style, index, frame), 160, 176, 80, 122, 6).data;
+// The material ID pass uses the real depth test. The nickel collar,
+// nose tip, bell skirts and engine shells are never part of the paint.
+export function modelFrame(style, index, frame, mask = false) {
+	return releaseFrame(
+		(m, first, move, scene) => {
+			const start = first();
+			launcher(m, style, index, frame);
+			if (mask)
+				for (const mesh of scene.children.slice(start))
+					mesh.material = lamp(mesh.userData.cone ? 0xffffff : 0x000000);
+		},
+		160,
+		176,
+		80,
+		122,
+		6,
+	).data;
 }

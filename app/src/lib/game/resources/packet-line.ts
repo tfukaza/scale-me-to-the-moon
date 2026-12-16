@@ -5,6 +5,7 @@ import { serveProcessor } from '../stations/processor';
 import { messageHopMs as hop } from '../traffic';
 import { fill, live, lookup } from './cache';
 import { RowStore } from './rows';
+import { ModuleLine, type ModuleStage } from './module-line';
 import type { Mark } from '../packet-mark';
 import type { Supply } from './packing-slip';
 
@@ -37,6 +38,9 @@ export interface PathLoad {
 	edge?: number;
 }
 export interface Route {
+	/** Installed serial CPUs on each host, in execution order. Otherwise
+	 * the configured slots serve independent copies of the same app. */
+	localStages?: readonly ModuleStage[];
 	echoLoaded?: boolean;
 	echoEmpty?: boolean;
 	writeToB?: number;
@@ -154,6 +158,7 @@ export class PacketLine {
 		committed: 0,
 	};
 	private readonly processors: Processor[];
+	private readonly lines?: readonly ModuleLine[];
 	private readonly disks: Processor[];
 	private readonly capacity: readonly number[];
 	private readonly stores: ReturnType<typeof table>[];
@@ -172,6 +177,8 @@ export class PacketLine {
 		this.engine = new Engine<Event>({ open() {}, close() {}, handle: (_, e) => e.fire() }, seed);
 		this.capacity = plan.hostSlots ?? Array(plan.apps).fill(plan.api);
 		this.processors = this.capacity.map(cpu);
+		const stages = plan.localStages;
+		if (stages) this.lines = this.capacity.map(() => new ModuleLine(stages));
 		this.disks = [cpu(plan.disks), cpu(plan.disks)];
 		this.pending = this.capacity.map(() => 0);
 		this.stores = Array.from({ length: Math.max(2, this.capacity.length) }, table);
@@ -285,10 +292,17 @@ export class PacketLine {
 		);
 		if (!p.inlet || !this.ready.length) {
 			this.stats.unavailable++;
-			this.blocked.set(
-				d,
-				this.mark(0, 'drop', d.key, p.inlet ? 'No healthy app can take this pallet.' : 'No outbound fiber.'),
-			);
+			const mark = this.mark(0, 'drop', d.key, p.inlet ? 'No healthy app can take this pallet.' : 'No outbound fiber.');
+			const down = this.load.down;
+			if (p.inlet && down !== undefined && this.capacity[down]) {
+				const count = this.capacity[down];
+				mark.diagnosis = {
+					pad: this.appPad(down),
+					summary: 'Host ' + String.fromCharCode(65 + down) + ' offline · ' + count +
+						(count === 1 ? ' CPU' : ' CPUs') + ' lost · no standby',
+				};
+			}
+			this.blocked.set(d, mark);
 			return;
 		}
 		// A departure at t frees its place for an arrival at t. The adapter
@@ -320,20 +334,25 @@ export class PacketLine {
 		const { plan: p, now: t } = this,
 			pad = this.appPad(i);
 		const slots = this.capacity[i];
-		if (this.pending[i] >= slots + p.buffer) {
+		const line = this.lines?.[i];
+		if (line ? !line.hasRoom(t, p.buffer) : this.pending[i] >= slots + p.buffer) {
 			this.stats.refused++;
 			this.blocked.set(d, this.mark(pad, 'drop', d.key, 'All slots and waiting sockets are full.', 0));
 			return;
 		}
-		const slot = serveProcessor(this.processors[i], t, (slots * 1000) / (this.load.appMs ?? 5), Infinity);
+		const visit = line?.reserve(t);
+		const slot = visit ?? serveProcessor(this.processors[i], t, (slots * 1000) / (this.load.appMs ?? 5), Infinity);
 		if (slot === 'queue') return;
 		this.pending[i]++;
-		this.stats.appWait = Math.max(this.stats.appWait, slot.start - t);
+		const waited = visit?.waitMs ?? slot.start - t;
+		this.stats.appWait = Math.max(this.stats.appWait, waited);
+		if (waited) this.appWait.set(d, waited);
 		if (slot.start > t) {
 			// Keep the reservation for this call, even if later calls reuse its key.
-			this.appWait.set(d, slot.start - t);
 			const wait = this.mark(pad, 'wait', d.key, 'Wait ' + ms(slot.start - t) + ' ms for an app slot.', 0, slot.start);
+			wait.workerSlot = slot.lane;
 			wait.waitingFor = d.put ? 'write' : 'read';
+			wait.version = d.put;
 		}
 		let service: Mark;
 		this.at(slot.start, () => {
@@ -346,6 +365,8 @@ export class PacketLine {
 				slot.end,
 				d.put,
 			);
+			service.workerSlot = slot.lane;
+			if (visit) service.localWork = visit.localWork;
 		});
 		this.at(slot.end, () => {
 			this.pending[i]--;

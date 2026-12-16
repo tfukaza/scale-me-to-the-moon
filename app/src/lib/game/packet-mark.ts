@@ -1,5 +1,6 @@
 import type { PackingSlip } from './resources/packing-slip';
 import type { Inspection, RequestSlip } from './resources/order';
+import type { ModuleInterval } from './resources/module-line';
 
 export interface ModelTray {
 	readonly rows: readonly { id: number; left: number; right: number }[];
@@ -95,7 +96,9 @@ export interface Mark {
 	routeTo?: number;
 	/** Address stamp read at dispatch, even on an empty pallet. */
 	routeStamp?: number;
-	/** Local work within one app reservation before dispatch to a key owner. */
+	/** CPU intervals in execution order. A gap is time waiting for the next stage. */
+	localWork?: readonly ModuleInterval[];
+	/** Active local tools before dispatch to a key owner. */
 	routeVia?: 'filter' | 'filter-router';
 	/** Local access and lookup tools actually visited by this request, in order. */
 	accessPath?: {

@@ -1,7 +1,11 @@
 import { pickRim, project, rimPoint, unproject } from '../../factory/isometric';
 import { routeAround, type Footprint } from '../../factory/cable-router';
-import { machineRadius } from '../../factory/topology';
+import { machineRadius, tileSize } from '../../factory/topology';
 import type { Point } from '../../game/polyline';
+import { deckOrigin, groundOffset } from './workshop-deck';
+
+const pitch = tileSize / 2;
+const origin = project({ x: 0, y: 0 });
 
 function tidy(points: Point[]) {
 	const path: Point[] = [];
@@ -12,7 +16,7 @@ function tidy(points: Point[]) {
 		if (a && b && ((a.x === b.x && b.x === p.x) || (a.y === b.y && b.y === p.y))) path.pop();
 		path.push(p);
 	}
-	return path.map(project);
+	return path;
 }
 function box({ x, y }: Point, r: number): Footprint {
 	return { left: x - r, right: x + r, top: y - r, bottom: y + r };
@@ -27,47 +31,84 @@ export function loom(
 	pairs: readonly [number, number][],
 	platforms?: { has(i: number): boolean },
 ) {
-	const radius = (i: number) => (platforms?.has(i) ? machineRadius * (16 / 9) : machineRadius);
-	const centres = coords.map(({ x, y }, i) => unproject({ x, y: y - (platforms?.has(i) ? 11 : 16) }));
+	// Translate the projection to the workshop's deck vertex. This keeps
+	// every board-space turn integral, even on odd-sized portrait floors.
+	const { cx, cy } = deckOrigin({ w: width, h: height });
+	const dx = cx - origin.x;
+	const dy = cy - origin.y;
+	const local = (x: number, y: number) => unproject({ x: x - dx, y: y - dy });
+	const screen = (p: Point) => {
+		const { x, y } = project(p);
+		return { x: x + dx, y: y + dy };
+	};
+	// Three-tile pads and five-tile platforms share a ground plane.
+	// raisedCable lifts the entire run including its two jacks.
+	const radius = (i: number) => (platforms?.has(i) ? 5 * pitch : machineRadius);
+	const centres = coords.map(({ x, y }) => local(x, y - groundOffset));
+	const facingSide = (i: number, j: number) => {
+		const a = centres[i], b = centres[j];
+		const du = b.x - a.x, dv = b.y - a.y;
+		// Corner-to-corner pads can lack room for opposing leads. Turn
+		// one jack onto the adjoining wall, regardless of link direction.
+		if (
+			i > j &&
+			Math.max(Math.abs(du), Math.abs(dv)) < radius(i) + radius(j) + 2 * pitch &&
+			Math.min(Math.abs(du), Math.abs(dv)) >= Math.max(radius(i), radius(j)) + pitch
+		) {
+			if (Math.abs(du) >= Math.abs(dv)) return dv > 0 ? 'bottom' : 'top';
+			return du > 0 ? 'right' : 'left';
+		}
+		return pickRim(a, radius(i), b).side;
+	};
 	const jack = (i: number, j: number) => {
-		const a = centres[i],
-			b = centres[j];
-		const facing = pickRim(a, radius(i), b);
+		const a = centres[i];
+		const side = facingSide(i, j);
 		const peers = pairs
 			.flatMap(([u, v]) => (i === u ? [v] : i === v ? [u] : []))
-			.filter((k) => pickRim(a, radius(i), centres[k]).side === facing.side);
-		const axis = facing.side === 'right' || facing.side === 'left' ? 'y' : 'x';
+			.filter((k) => facingSide(i, k) === side);
+		const axis = side === 'right' || side === 'left' ? 'y' : 'x';
 		peers.sort((u, v) => centres[u][axis] - centres[v][axis]);
-		const offset = Math.round(24 * (peers.indexOf(j) - (peers.length - 1) / 2));
-		const port = { side: facing.side, offset };
+		// Keep an empty half-tile at each corner. Spread sparse jacks
+		// apart, then pack densely enough for five peers on a short wall.
+		const span = peers.length - 1;
+		const reach = Math.min(span, radius(i) / pitch - 1);
+		const offset = span ? pitch * (Math.round((2 * reach * peers.indexOf(j)) / span) - reach) : 0;
+		const port = { side, offset };
 		return {
 			side: port.side,
 			base: rimPoint(a, radius(i), port),
-			lead: rimPoint(a, radius(i) + 18, port),
+			lead: rimPoint(a, radius(i) + pitch, port),
 		};
 	};
 	const inside = ({ x, y }: Point) => x >= 16 && x <= width - 16 && y >= 24 && y <= height - 20;
-	const bounds = box(unproject({ x: width / 2, y: height / 2 }), width + height);
+	const bounds = box({ x: 0, y: 0 }, width + height);
 	const previous: Point[][] = [];
 	return pairs.map(([i, j]) => {
 		const src = jack(i, j),
 			dest = jack(j, i);
+		// Both leads end one half-tile outside the apron, exactly at the
+		// router's clearance. Keep a crowded run from curling back under
+		// its own machine when it tries to avoid a neighboring cable.
+		const endpoints = [box(centres[i], radius(i)), box(centres[j], radius(j))];
 		const obstacles: Footprint[] = [];
+		const pads: Footprint[] = [];
+		const rims: Footprint[] = [];
 		const labels: Footprint[] = [];
 		for (const [k, center] of centres.entries()) {
 			if (k === i || k === j) continue;
-			obstacles.push(box(center, radius(k)));
+			pads.push(box(center, radius(k)));
+			rims.push(box(center, radius(k) - pitch));
 			// A cable behind the nameplate of an intervening host appears to
 			// terminate on it. Reserve its apron on the first routing attempt.
 			if (platforms?.has(k)) {
 				for (let x = -64; x <= 112; x += 44)
-					labels.push(box(unproject({ x: coords[k].x + x, y: coords[k].y + 79 }), 39));
+					labels.push(box(local(coords[k].x + x, coords[k].y + 79), 39));
 			}
 			// Also keep out from behind the head and its hood.
-			obstacles.push(box(unproject({ x: coords[k].x, y: coords[k].y - 81 }), 37));
+			obstacles.push(box(local(coords[k].x, coords[k].y - 81), 37));
 		}
 		const busy = (p: Point) => {
-			if (!inside(project(p))) return true;
+			if (!inside(screen(p))) return true;
 			for (const path of previous)
 				for (let n = 1; n < path.length; n++) {
 					const a = path[n - 1],
@@ -81,20 +122,26 @@ export function loom(
 				}
 			return false;
 		};
-		const candidates = [obstacles, obstacles.filter((_, k) => !(k % 2)), []];
-		if (labels.length) candidates.unshift(obstacles.concat(labels));
+		const machines = pads.concat(obstacles);
+		const candidates = [machines, pads];
+		if (labels.length) candidates.unshift(machines.concat(labels));
+		// A narrow crop can leave only a half-tile aisle beside the wall.
+		// Let the run share that aisle before crossing another pad.
+		candidates.push(rims, []);
 		for (const places of candidates) {
-			const path = routeAround(src.lead, src.side, dest.lead, dest.side, places, {
+			const path = routeAround(src.lead, src.side, dest.lead, dest.side, endpoints.concat(places), {
 				bounds,
-				originX: centres[0].x,
-				originY: centres[0].y,
-				pitch: 24,
+				originX: 0,
+				originY: 0,
+				pitch,
 				bend: 60,
-				congested: (a, b) => busy(a) || busy(b),
+				congested: places === rims
+					? (a, b) => !inside(screen(a)) || !inside(screen(b))
+					: (a, b) => busy(a) || busy(b),
 			});
 			if (!path) continue;
 			const route = [src.base, ...path, dest.base];
-			const result = tidy(route);
+			const result = tidy(route).map(screen);
 			if (result.every(inside)) {
 				previous.push(route);
 				return result;
@@ -104,14 +151,14 @@ export function loom(
 		// A short series of alternating sleeves stays close to the direct path.
 		const a = src.base,
 			b = dest.base;
-		const count = Math.max(1, Math.ceil(Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) / 36));
+		const count = Math.max(1, Math.ceil(Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) / tileSize));
 		const path = [a];
 		for (let k = 1; k <= count; k++) {
-			const x = a.x + ((b.x - a.x) * k) / count,
-				y = a.y + ((b.y - a.y) * k) / count;
+			const x = a.x + pitch * Math.round(((b.x - a.x) * k) / (pitch * count)),
+				y = a.y + pitch * Math.round(((b.y - a.y) * k) / (pitch * count));
 			const e = path[path.length - 1];
-			path.push(inside(project({ x, y: e.y })) ? { x, y: e.y } : { x: e.x, y }, { x, y });
+			path.push(inside(screen({ x, y: e.y })) ? { x, y: e.y } : { x: e.x, y }, { x, y });
 		}
-		return tidy(path);
+		return tidy(path).map(screen);
 	});
 }

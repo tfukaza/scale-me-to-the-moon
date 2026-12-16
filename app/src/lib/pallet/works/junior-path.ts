@@ -10,8 +10,8 @@ const lease = (target: number) => ({ metric: 'budget' as const, target, max: tru
 const hostPads = [1, 3, 4];
 const hosts = base('app-outages');
 const platformTools = [
-	...hostPads.map((pad) =>
-		pin(
+	...hostPads.map((pad) => {
+		const socket = pin(
 			pad,
 			'api',
 			'Clone workers',
@@ -20,14 +20,16 @@ const platformTools = [
 			['1 CPU', 1],
 			['2 CPUs', 2],
 			['4 CPUs', 4],
-		),
-	),
+		);
+		return { ...socket, coreSizes: socket.parts.map((part) => part.api!) };
+	}),
 	hosts[0].sockets[2],
 ];
 const outages = hosts.map((card, i) =>
 	packPath({
 		...card,
 		title: i ? 'Launch window' : 'Three platforms',
+		showQuery: true,
 		brief: i
 			? 'Now 12 crews arrive 10 ms apart. Clone every kit in 100 ms through each outage. Share PostgreSQL across hosts. Spend 28 credits at most, 2 per CPU and 3 per disk lane.'
 			: 'A, B and C go offline in turn. Serve five kits in 95 ms each in every run. A worker needs 30 ms before PostgreSQL. Spend 7 credits, 2 per CPU and 3 per disk lane.',

@@ -52,3 +52,26 @@ it('reserves the module deck on a laptop without scaling the floor or clipping s
 		expect((b.h - y - 37) * unit).toBeGreaterThanOrEqual(70);
 	}
 });
+
+it('registers every footprint to the same projected half-tile grid as the floor', () => {
+	for (const [width, height, dpr] of [
+		[312, 668, 1.875], [390, 844, 2.625], [770, 740, 1.5], [1280, 810, 1.25], [1536, 960, 2],
+	]) {
+		for (const [count, platforms, processors] of [
+			[2, false], [3, true], [4, 'stamps'], [4, true], [5, false], [5, false, true], [6, true], [6, false],
+		] as const) {
+			const { b, positions } = geometry(width, height, dpr, count, false, true, false, 500, platforms, [1, 3], processors);
+			for (const { x, y } of positions) {
+				const dx = (x - Math.round(b.w / 2)) / 24;
+				const dy = (y - 16 - Math.round(b.h / 2)) / 14;
+				expect(Number.isInteger(dx + dy) && Number.isInteger(dy - dx)).toBe(true);
+			}
+			if (processors) {
+				const hosts = [positions[1], positions[3], positions[4]];
+				const sameRow = hosts.every((p) => p.y === hosts[0].y);
+				const sameColumn = hosts.every((p) => p.x === hosts[0].x);
+				expect(sameRow || sameColumn).toBe(true);
+			}
+		}
+	}
+});

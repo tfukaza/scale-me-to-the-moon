@@ -12,13 +12,14 @@ const width = 104,
 function silhouettes() {
 	const cargo = PNG.sync.read(readFileSync('../../../app/static/machines/pallet-yard.png'));
 	return [
-		[224, 28],
-		[296, 24],
-	].map(([sy, rise]) => {
+		[224, 28, 0],
+		[224, 28, 132],
+		[296, 24, 0],
+	].map(([sy, rise, sx]) => {
 		const offsets = [];
 		for (let y = 0; y < 36; y++)
 			for (let x = 0; x < 44; x++)
-				if (cargo.data[(x + (sy + y) * cargo.width) * 4 + 3]) offsets.push(x - 22 + width * (y - rise));
+				if (cargo.data[(sx + x + (sy + y) * cargo.width) * 4 + 3]) offsets.push(x - 22 + width * (y - rise));
 		assert.ok(offsets.length, 'Missing cargo silhouette at ' + sy);
 		return offsets;
 	});
@@ -44,11 +45,11 @@ function checkChamber(frame, loads, axisZ, front, name) {
 
 export async function cutawaySheets(page, dim) {
 	const loads = silhouettes();
-	const atlas = new PNG({ width: width * 14, height: height * 14 });
+	const variants = ['filter', 'assemble', 'clone', 'a', 'b', 'both', 'unwired', 'store'];
+	const atlas = new PNG({ width: width * 14, height: height * variants.length * 2 });
 	const stock = new PNG({ width: 160, height: 44 });
-	const variants = ['filter', 'assemble', 'clone', 'a', 'b', 'both', 'unwired'];
 	async function bake(index, phase, axisZ, layer) {
-		const args = [Math.min(index, 3), phase, axisZ, variants[index], layer];
+		const args = [variants[index] === 'store' ? 4 : Math.min(index, 3), phase, axisZ, variants[index], layer];
 		const label = 'Cutaway ' + variants[index] + '/' + phase + '/' + layer + (axisZ ? ' Z' : ' X');
 		return stableFrame(
 			page,
@@ -63,7 +64,7 @@ export async function cutawaySheets(page, dim) {
 	}
 	for (const axisZ of [false, true]) {
 		for (let i = 0; i < variants.length; i++) {
-			const y = (i + (axisZ ? 7 : 0)) * height;
+			const y = (i + (axisZ ? variants.length : 0)) * height;
 			for (const [j, layer] of ['back', 'front'].entries()) {
 				const x = j * 7 * width;
 				const poses = [];

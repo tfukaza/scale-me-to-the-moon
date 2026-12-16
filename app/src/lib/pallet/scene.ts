@@ -163,7 +163,7 @@ export function deck(canvas: HTMLCanvasElement, b: Board, { all }: YardArt) {
 					48,
 					28,
 					x + 24 * (i - j) - 24,
-					y + 14 * (i + j - extent) + 17,
+					y + 14 * (i + j - extent),
 					48,
 					28,
 				);

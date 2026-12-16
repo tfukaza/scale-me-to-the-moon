@@ -24,7 +24,7 @@ function center(name, sx, sy, right) {
 	if (name === 'Empty') return { dx: 0, dy: -4, color: pixel(sheet, sx, 1088 + sy - 4) };
 	// The center of the passage is at (52,63) in the 104×112 sprite,
 	// whose origin on the mounting plane is (52,80).
-	const row = rows.indexOf(name) + (right ? 7 : 0);
+	const row = rows.indexOf(name) + (right ? 8 : 0);
 	const y = row * 112 + 63;
 	const color = pixel(chambers, 52 + 7 * 104, y) || pixel(chambers, 52, y);
 	return { dx: 0, dy: -17, color };
@@ -38,16 +38,16 @@ const onGrid = (n, name) => {
 // starts 22 columns left and 28 rows above the common contact point.
 // Probe where opaque layers overlap, deriving colors from the actual art.
 function checkSeam(side, check) {
-	const direction = side > 0 ? 7 : 0;
-	const box = pixel(cargo, 22, 224 + 18);
+	const direction = side > 0 ? 8 : 0;
+	const box = pixel(cargo, 132 + 22, 224 + 20);
 	const bed = pixel(chambers, 52 - side * 24, direction * 112 + 69);
-	const edge = pixel(cargo, 22 - side * 10, 224 + 20);
+	const edge = pixel(cargo, 132 + 22 - side * 10, 224 + 20);
 	// Router A, phase two. Its near arm passes in front of the box.
 	const arm = pixel(chambers, (7 + 2) * 104 + 52 + side * 14, (direction + 3) * 112 + 43);
 	for (const layer of [box, bed, edge, arm]) assert.equal(layer & 255, 255);
 	assert.notEqual(box, bed);
 	assert.notEqual(arm, edge);
-	check(side * 24, -36, box, 'parcel over Filter bed');
+	check(side * 24, -34, box, 'parcel over Filter bed');
 	check(side * 14, -34, arm, 'Router arm over parcel');
 }
 
@@ -209,7 +209,7 @@ async function exercise(browser, phone, dpr) {
 				await target.scrollIntoViewIfNeeded();
 				const top = await page.locator('[data-module-pad="2"][data-tile="0"]').boundingBox();
 				const unit = await page.locator('.field canvas').evaluate((el) => el.getBoundingClientRect().width / el.width);
-				await tap([top.x + top.width / 2, top.y + top.height / 2 + (lower ? 96 * unit : 0)]);
+				await tap([top.x + top.width / 2, top.y + top.height / 2 + (lower ? 88 * unit : 0)]);
 				assert.equal(await tile(1).getAttribute('aria-pressed'), 'false', 'Missed router target');
 			}
 			await resize(small);

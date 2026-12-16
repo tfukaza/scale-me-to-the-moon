@@ -1,3 +1,4 @@
+import { cargoColumn } from '../cargo';
 import type { RequestSlip } from '../../game/resources/order';
 import { departure, type ReplayPace } from './replay-pace';
 import type { Mark, Receipt } from './types';
@@ -11,10 +12,15 @@ interface ParcelPath {
 interface InMachine extends ParcelPath {
 	readonly from: number;
 	readonly to: number;
+	/** A waiting item already sits on the surface when the bed clears. */
+	readonly fromStack?: boolean;
+	/** The bed is loading the answer onto the waiting tray. */
+	readonly packing?: boolean;
 }
 export interface MachineCargo {
 	cargo?: InMachine;
 	transfer?: ParcelPath;
+	stackLift?: { start: number; end: number };
 	parcels: number[];
 }
 
@@ -33,6 +39,7 @@ interface Trip {
 	handoff?: Mark;
 	reply?: Mark;
 	worker?: number;
+	queuedAt?: number;
 	assembled?: boolean;
 }
 type Reader = 'filter' | 'clone';
@@ -46,9 +53,25 @@ export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, hold:
 	const screen = (at: number) => pace.screenAt(at);
 	const crossing = new Map<number, number>();
 	const busy = new Map<number, number>();
-	function slide(i: number, start: number, end: number, column: number, from: number, to: number) {
+	function slide(
+		i: number,
+		start: number,
+		end: number,
+		column: number,
+		from: number,
+		to: number,
+		source?: 'stack' | 'press',
+	) {
 		if (start >= end) return;
-		const cargo = { start, end, column, from, to };
+		const cargo = {
+			start,
+			end,
+			column,
+			from,
+			to,
+			fromStack: source === 'stack',
+			packing: source === 'press',
+		};
 		hold(i, start, end, (bay) => {
 			bay.cargo = cargo;
 		});
@@ -62,27 +85,33 @@ export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, hold:
 		end: number,
 		input: number,
 		output?: number,
-		centered = false,
-		maxTravel = 400,
+		options?: { centered?: boolean; maxTravel?: number; fromStack?: boolean; handoff?: boolean },
 	) {
 		const start = Math.max(at, busy.get(i) ?? 0);
 		if (start >= end || i < 0) return;
 		busy.set(i, end);
-		const travel = Math.min(maxTravel, (end - start) * (centered || output === undefined ? 0.62 : 0.36));
-		const mid = centered ? start : start + travel;
-		const done = output === undefined ? end : end - travel;
-		slide(i, start, mid, input, -0.5, 0);
-		const packed = output !== undefined && input !== output ? mid + (done - mid) * 0.75 : done;
+		const exit = output !== undefined && !options?.handoff;
+		const travel = Math.min(options?.maxTravel ?? 400, (end - start) * (options?.centered || !exit ? 0.62 : 0.36));
+		const mid = options?.centered ? start : start + travel;
+		const done = exit ? end - travel : end;
+		slide(i, start, mid, input, -0.5, 0, options?.fromStack ? 'stack' : undefined);
+		const packing = options?.handoff ? 0.4 : 0.25;
+		const packed = output !== undefined && input !== output ? done - (done - mid) * packing : done;
 		slide(i, mid, packed, input, 0, 0);
 		if (output !== undefined) {
-			slide(i, packed, done, output, 0, 0);
+			slide(i, packed, done, output, 0, 0, 'press');
 			slide(i, done, end, output, 0, 0.5);
 		}
 		return mid;
 	}
-	function stack(i: number, start: number, end: number, column: number) {
+	function stack(i: number, start: number, end: number, column: number, viaJoint: boolean) {
 		if (start >= end) return;
+		// Direct arrivals rise together at the inlet. The first job draws
+		// the whole stack up before it starts service. Handoffs already
+		// slide in over the bed and never need a second arrival.
+		const lift = viaJoint ? undefined : { start, end };
 		hold(i, start, end, (bay) => {
+			if (!bay.parcels.length) bay.stackLift = lift;
 			if (bay.parcels.length < 3) bay.parcels.push(column);
 		});
 	}
@@ -147,21 +176,29 @@ export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, hold:
 			// Follow the scanner for the whole solo stroke. Unlike a worker
 			// waiting on storage, it has no off-platform wait in this visit.
 			const center = chained
-				? work(target, enter, end, column, refused ? undefined : column, true)
-				: work(target, enter, end, column, undefined, false, end - enter);
+				? work(target, enter, end, column, refused ? undefined : column, { centered: true })
+				: work(target, enter, end, column, undefined, { maxTravel: end - enter });
 			// Let the scanner reach the stopped packet before the lamp trips.
 			if (refused && center !== undefined)
 				access(target, Math.max(center, start + (end - start) * 0.6), end, 'blocked');
 		} else if (m.routeVia && until !== undefined) {
 			const filter = slot(pad, 'filter');
 			const router = slot(pad, 'router');
-			const column = ((m.routeStamp ?? m.key) % 3) + (m.op === 'write' ? 3 : 0);
-			if (m.routeVia === 'filter-router' && router >= 0 && filter >= 0 && m.routeTo !== undefined) {
-				const atRouter = screen((at + until) / 2);
-				work(filter, screen(at), atRouter, column);
-				const arrived = pass(filter, atRouter, screen(until), column);
-				work(router, arrived, screen(until), column, column, true);
-			} else work(filter, screen(at), screen(until), column);
+			const column = cargoColumn(m.key, m.op === 'write', m.version);
+			const first = m.localWork?.[0];
+			const next = m.localWork?.[1];
+			if (first && next && m.routeVia === 'filter-router' && router >= 0 && filter >= 0 && m.routeTo !== undefined) {
+				const seam = screen(first.end);
+				const begin = screen(next.start);
+				const end = screen(next.end);
+				work(filter, screen(at), seam, column);
+				const waiting = begin > seam;
+				const arrived = pass(filter, seam, waiting ? begin : end, column, waiting);
+				if (waiting) stack(router, arrived, begin, column, true);
+				work(router, Math.max(arrived, begin), end, column, column, {
+					centered: !waiting, fromStack: waiting,
+				});
+			} else work(filter, screen(at), screen(until), column, m.routeTo !== undefined ? column : undefined);
 		} else if (m.cpu !== undefined && until !== undefined && request) {
 			const i = slot(pad, 'cpu', m.cpu);
 			if (i < 0) continue;
@@ -176,15 +213,18 @@ export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, hold:
 			const start = chained
 				? pass(previous, screen(at), screen(until), input, m.stage === 'Queued')
 				: screen(at);
-			if (m.stage === 'Queued') stack(i, start, screen(until), input);
-			else if (m.stage === 'Processing') {
+			if (m.stage === 'Queued') {
+				trip.queuedAt = i;
+				stack(i, start, screen(until), input, chained);
+			} else if (m.stage === 'Processing') {
 				// Only a completed stage with a real outbound result can
 				// eject parts. A failed chain leaves its input in the well.
 				const reply = trip.reply;
 				const done = reply && departure(reply) === until;
 				const parts = request.object === 'Package' || trip.assembled;
 				const output = done ? input + (parts && reply.order?.actual.length ? 3 : 0) : undefined;
-				work(i, start, screen(until), input, output, chained);
+				work(i, start, screen(until), input, output, { centered: chained, fromStack: trip.queuedAt === i });
+				trip.queuedAt = undefined;
 			}
 		}
 	}
@@ -200,17 +240,19 @@ export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, hold:
 			const input = handoff.key % 3;
 			const item = input + ((source === 'clone' || full) && handoff.order?.actual.length ? 3 : 0);
 			const at = screen(handoff.at);
-			work(first, screen(head?.at ?? departure(handoff)), at, input);
+			// Pack a saved answer at the first reader. A shared joint starts
+			// on that bed and must not eject the load through its local outlet.
+			work(first, screen(head?.at ?? departure(handoff)), at, input, item, { handoff: true });
 			// A full tray goes straight through without a second lookup. The
 			// handoff and the actual return hop then start at the same instant.
 			const end = screen(reply && !full ? departure(reply) : by);
 			const begin = tail ? screen(tail.at) : reply ? at : end;
 			const waiting = begin > at;
 			const arrived = pass(first, at, waiting ? begin : end, item, waiting);
-			if (waiting) stack(last, arrived, begin, item);
+			if (waiting) stack(last, arrived, begin, item, true);
 			if (reply) {
 				const output = input + (reply.order?.actual.length ? 3 : 0);
-				work(last, Math.max(arrived, begin), end, item, output, !waiting);
+				work(last, Math.max(arrived, begin), end, item, output, { centered: !waiting, fromStack: waiting });
 			}
 		} else if (reply?.readVia && reply.from !== undefined) {
 			for (const source of ['filter', 'clone'] as const) {

@@ -8,7 +8,7 @@ const paint = 0x436984,
 	edge = 0xa3bcc1,
 	rail = 0xa1a39b,
 	steel = 0x66534d;
-const tape = [0x1dafa0, 0xb64e52, 0xab7adb];
+const tape = 0x1dafa0;
 const badges = [0x70f9df, 0xff9a92, 0xdaaaff];
 
 function emblem(m, x, z, h, k, r) {
@@ -20,7 +20,7 @@ function emblem(m, x, z, h, k, r) {
 	// from a circle at the native scale of the oblique front wall.
 	const face = new T.CircleGeometry(r, sides, Math.PI / 2);
 	face.applyMatrix4(new T.Matrix4().makeShear(0.47, 0, 0, 0, 0, 0));
-	m.part(face, x, z + 0.51, h - (k === 2 ? 0.65 : 0), lamp(badges[k]));
+	m.part(face, x, z + 0.51, h - (k === 2 ? 0.65 : 0), lamp(badges[k])).userData.seal = true;
 }
 
 function carton(m, key, revised, y = 0) {
@@ -33,11 +33,11 @@ function carton(m, key, revised, y = 0) {
 	for (const sign of [-1, 1]) {
 		for (const side of [-1, 1]) block(sign * 7, side * 7, y + 0.7, 2.5, 2.5, 11.3, 0x465560);
 		block(0, 0, y + (sign < 0 ? 0 : 10.2), 16.5, 16.5, 2, 0xb0b0a7);
-		block(sign * 8.3, 0, y, 0.65, 5, 12.9, tape[key]);
-		block(0, sign * 8.25, y + 2, 4.3, 0.65, 11, tape[key]);
+		block(sign * 8.3, 0, y, 0.65, 5, 12.9, tape).userData.band = true;
+		block(0, sign * 8.25, y + 2, 4.3, 0.65, 11, tape).userData.band = true;
 	}
-	block(0, 0, y + 12.9, 16.6, 5, 0.5, tape[key]);
-	block(0, 0, y + 12.9, 4.3, 16.5, 0.5, tape[key]);
+	block(0, 0, y + 12.9, 16.6, 5, 0.5, tape).userData.band = true;
+	block(0, 0, y + 12.9, 4.3, 16.5, 0.5, tape).userData.band = true;
 	emblem(m, 0, 8.95, y + 6.6, key, 4.7);
 	if (revised) {
 		// A raised two-stripe seal stands high enough to see from the dock.
@@ -47,7 +47,7 @@ function carton(m, key, revised, y = 0) {
 	}
 }
 
-function message(m, key, write) {
+function message(m, write) {
 	// Low-profile courier case. A sealed request carries a slip of paper,
 	// distinct from a full-height record returned by a store.
 	const { block, box, shaft } = m;
@@ -55,10 +55,10 @@ function message(m, key, write) {
 	block(0, 0, 0, 12.3, 12.3, 1.2, 0x473f3c);
 	block(0, 0, 6, 12.3, 12.3, 1.5, 0xb5b7ae);
 	for (const x of [-4.7, 4.7]) {
-		block(x, 0, 7.5, 2, 12.3, 0.35, tape[key]);
-		block(x, 6.15, 0, 2, 0.4, 7.8, tape[key]);
+		block(x, 0, 7.5, 2, 12.3, 0.35, tape).userData.band = true;
+		block(x, 6.15, 0, 2, 0.4, 7.8, tape).userData.band = true;
 	}
-	block(6.1, 0, 0, 0.4, 2.5, 7.5, tape[key]);
+	block(6.1, 0, 0, 0.4, 2.5, 7.5, tape).userData.band = true;
 	box(0, 6.45, 1.1, 7, 0.38, 5.4, lamp(0xffefd1));
 	if (write) {
 		box(-0.4, 6.72, 4.9, 4.8, 0.14, 0.85, lamp(0x5d3930));
@@ -82,7 +82,7 @@ export function skid(m, key, write) {
 		block(s * 11, 0, 5.3, 2.5, 24.6, 0.9, edge);
 		for (const side of [-1, 1]) block(s * 10.6, side * 10.6, 0, 3.6, 3.6, 5.3, nickel);
 	}
-	box(12.2, 0, 1.3, 0.7, 13, 3.1, lamp(write ? 0xe17069 : 0x9addf7));
+	box(12.2, 0, 1.3, 0.7, 13, 3.1, lamp(write ? 0xe17069 : 0x9addf7)).userData.band = true;
 	block(-5.1, 12, 0.7, 12.4, 1.9, 12.4, edge);
 	emblem(m, -5.1, 13.3, 6.9, key, 4.5);
 }
@@ -182,15 +182,24 @@ function platform(m, count) {
 	slots.forEach(([i, j], n) => socket(m, i * 28, j * 28, n < count));
 }
 
-export function bakeCargo(type, index, scale) {
+const muted = lamp(0);
+const enamel = new T.MeshStandardMaterial({ color: 0xcdcdcd, roughness: 0.63, metalness: 0.14 });
+export function bakeCargo(type, index, scale, mask) {
 	const [w, h, x, y] = type === 'dock' ? [144, 112, 72, 56] : [44, 36, 22, type === 'box' ? 28 : 24];
 	return releaseFrame(
-		(m) => {
+		(m, first, move, scene) => {
+			const start = first();
 			if (type === 'dock') platform(m, index);
 			else if (type === 'fitting') fitting(m, index);
 			else if (type === 'box') carton(m, index % 3, index >= 3);
-			else if (type === 'packet') message(m, index % 3, index >= 3);
+			else if (type === 'packet') message(m, index >= 3);
 			else skid(m, index % 3, index >= 3);
+			if (!mask) return;
+			// Keep all occluders and original shadows in the registered material pass.
+			for (const mesh of scene.children.slice(start)) {
+				mesh.material = !mesh.userData[mask] ? muted
+					: mask === 'seal' || type === 'tray' ? lamp(0xffffff) : enamel;
+			}
 		},
 		w,
 		h,

@@ -1,10 +1,40 @@
 import { stamp } from '../cargo';
 import type { ModelTray } from '../../game/packet-mark';
-import { cones, engines, rockets, links } from './models.json';
+import { colorTape } from '../../factory/lunar-crates';
+import { cone, engines, rockets as shapes, links, height } from './models.json';
 import { frames, sockets } from './returns.json';
 import drawer from './case.json';
 
 export const modelArt = '/machines/pallet-models.png';
+// Catalog value zero is orange, one is blue. Index every pose by the
+// same cone × engine product used for recipes, edits and assembled orders.
+const enamel = [0xff7832, 0x4fa8e5];
+const row = ([x, y, ...rest]: number[], tint: number) => [x, y + tint * height, ...rest];
+export const cones = enamel.map((_, i) => row(cone, i));
+export const rockets = enamel.flatMap((_, i) => shapes.map((poses) => poses.map((frame) => row(frame, i))));
+export { engines };
+
+/** Expand a single neutral atlas at load time. Its lower half holds just
+ * the light on the cone enamel. Metal, engines and tags stay untouched. */
+export async function prepareModels(source: HTMLImageElement) {
+	const canvas = document.createElement('canvas');
+	const width = source.naturalWidth;
+	canvas.width = width;
+	canvas.height = height * Math.max(2, enamel.length);
+	const c = canvas.getContext('2d', { willReadFrequently: true })!;
+	c.drawImage(source, 0, 0);
+	const body = c.getImageData(0, 0, width, height);
+	const mask = c.getImageData(0, height, width, height);
+	for (const [i, color] of enamel.entries()) {
+		colorTape(body.data, mask.data, color);
+		c.putImageData(body, 0, i * height);
+	}
+	const image = new Image();
+	image.src = canvas.toDataURL();
+	await image.decode();
+	return image;
+}
+
 const wells = [0, 1, 4, 5, 8, 9];
 
 // Two banks, cones behind engines. The fixed badges stay at the foot of each clamp.

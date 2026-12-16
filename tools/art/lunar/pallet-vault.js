@@ -261,6 +261,7 @@ function module(m, index) {
 }
 export function vault(index, frame) {
 	const state = pose(frame, index);
+	const [x, z, h] = state.table;
 	const data = releaseFrame(
 		(m) => {
 			housing(m);
@@ -275,6 +276,8 @@ export function vault(index, frame) {
 	return {
 		data,
 		table: project(state.table),
+		// Both the hoist and the incoming pallet share this deck opening.
+		mouth: [[-13, 13], [13, 13], [13, -13]].map(([u, v]) => projectPoint(x + u, z + v, h)),
 		record: project(state.record),
 		pockets: pockets.map(project),
 		inlet: project(inlet),
@@ -284,7 +287,33 @@ export function vault(index, frame) {
 export function attachment(index) {
 	return releaseFrame(
 		(m) => {
-			module(m, index);
+			if (index === 13) lintel(m);
+			else module(m, index);
+		},
+		width,
+		depth,
+		ox,
+		oy,
+		scale,
+	).data;
+}
+
+// On deep racks the second pocket is the mouth of the magazine. The
+// paired slats rise inside the pocket, below the upper shelf's steel lip.
+export function shutterFrame(open, reverse = false) {
+	return releaseFrame(
+		({ block }, first, move, scene) => {
+			const from = first();
+			const [x, z, h] = pockets[1];
+			const height = 28 - open * 4;
+			block(x, z + 10.6, h, 33.6, 1.2, height, cobalt);
+			block(x + 16.1, z - 0.4, h, 1.3, 20.6, height, navy);
+			for (let n = 0; n < height; n += 4) {
+				block(x, z + 11.6, h + n, 33.2, 0.7, 1.2, rim);
+				block(x + 17.2, z, h + n, 0.8, 21.4, 1.2, blue);
+			}
+			block(x, z + 11.9, h + height - 1.6, 33, 1.2, 1.8, shoe);
+			for (let i = from; i < first(); i++) scene.children[i].renderOrder = reverse ? first() - i : i;
 		},
 		width,
 		depth,
@@ -364,42 +393,30 @@ export function magazineMounts() {
 	return levels.map((h) => projectPoint(44, railZ, h)[1] - base[1]);
 }
 
-// Down inside the press the steel drawer is the pallet. Leave clearance
-// between the runners, the returning parcel and the front address plate.
-function cartridge({ block, box }, x, z, y, key, version) {
-	const stripe = [0x1dafa0, 0xb64e52, 0xab7adb][key];
-	const label = lamp([0x70f9df, 0xff9a92, 0xdaaaff][key]);
-	block(x, z, y, 16.8, 16.8, 0.9, navy);
-	for (const side of [-1, 1]) {
-		block(x, z + side * 8, y + 0.9, 17.6, 1.6, 2.5, rim);
-		block(x + side * 8, z, y + 0.9, 1.5, 14.2, 2.2, nickel);
-	}
-	for (const offset of [-5, 0, 5]) block(x + offset, z, y + 0.9, 3.4, 13.7, 1, pewter);
-	box(x + 8.9, z, y + 1, 0.6, 6, 2, label);
-	if (!version) return;
-	block(x, z, y + 1.9, 11.4, 11.4, 9, 0x848e93);
-	block(x, z, y + 10.9, 12, 12, 1.5, 0xbac0b9);
-	block(x, z, y + 2.1, 12.4, 3.8, 10.6, stripe);
-	block(x, z, y + 2.3, 3.8, 12.4, 10.7, stripe);
-	box(x + 6.35, z, y + 5.1, 0.6, 4.6, 4.3, label);
-	if (version > 1) {
-		block(x - 3.5, z, y + 12.8, 3.2, 7, 1.3, 0x994637);
-		for (const side of [-1, 1]) box(x - 3.5, z + 1.5 * side, y + 14.1, 3.1, 1.1, 0.5, lamp(0xfff8d6));
-	}
+const mask = new T.MeshBasicMaterial({ colorWrite: false });
+const light = new T.MeshBasicMaterial();
+
+export function magazineFrame(write, step, reverse = false) {
+	return magazine(write, step, reverse, false).data;
+}
+export function magazineOpening(step) {
+	return magazine(false, step, false, true);
 }
 
-// Bake the drawer, open pallet and parcel with the cheeks and lip in the
-// same depth pass. Every frame includes the complete occluding housing.
-export function magazineFrame(key, write, version, step, reverse = false) {
+// The drawer is permanent hardware. A depth-only pass registers the clear
+// space above its rollers for the same runtime box as the main hoist.
+function magazine(write, step, reverse, opening) {
 	return releaseFrame(
 		(m, first, move, scene) => {
 			const start = first();
 			const { block, box, shaft } = m;
 			const z = railZ,
 				y = levels[0],
-				busy = key >= 0;
+				busy = write !== null;
 			const extend = busy ? step / 5 : 0;
-			const x = 49 + 13 * extend;
+			// Travel through the rear service port. Fully home, even the front
+			// address plate is behind the wall, so a transfer is never exposed.
+			const x = 33 + 33 * extend;
 			// The pneumatic socket replaces the access cover on the right wall.
 			block(42, z, y, 6, 35, 25.6, cobalt);
 			block(45, z, y + 2, 1.2, 29, 21.6, recess);
@@ -421,13 +438,28 @@ export function magazineFrame(key, write, version, step, reverse = false) {
 			block(x, z, y + 3.2, 20, 19, 2.7, pewter);
 			block(x + 10, z, y + 2.8, 1.8, 19.5, 4, iron);
 			box(x + 11, z, y + 3.6, 0.8, 14, 2.1, busy ? lamp(write ? 0x94e7b6 : 0x8ad9ff) : casting);
-			if (busy) cartridge(m, x, z, y + 5.9, key, version);
-			for (let i = start; i < first(); i++) scene.children[i].renderOrder = reverse ? first() - i : i;
+			for (const d of [-8, -4, 0, 4, 8]) shaft(x + d, z, y + 6, 1, 18, iron);
+			for (let i = start; i < first(); i++) {
+				scene.children[i].renderOrder = reverse ? first() - i : i;
+				if (opening) scene.children[i].material = mask;
+			}
+			if (opening) {
+				// Clearance ends at the steel roof inside the press. Outside
+				// its lip the register can also expose a raised revision tag.
+				const left = Math.max(45.7, x - 10);
+				const right = x + 10;
+				const under = Math.min(60.5, right);
+				if (left < under)
+					box((left + under) / 2, z, y + 6.7, under - left, 20, 16.2, light).renderOrder = first();
+				if (right > under)
+					box((under + right) / 2, z, y + 6.7, right - under, 20, 23, light).renderOrder = first();
+				return projectPoint(x, z, y + 7);
+			}
 		},
 		width,
 		depth,
 		ox,
 		oy,
 		scale,
-	).data;
+	);
 }
