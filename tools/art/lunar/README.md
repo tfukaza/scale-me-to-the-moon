@@ -2,6 +2,12 @@
 
 Run the game from `app` with `npm run dev` and open [/preview/factory-art](http://localhost:5173/preview/factory-art). The preview uses the same game clock, broker, HTTP service and Canvas floor as the workshops. It has no save or grading path.
 
+## Animation and recordings
+
+The game and recorders share [the 30 fps setting](../../../app/src/lib/ui/animation-rate.json). Use `capture-rate.mjs` when recording a new comparison. `frameStep` advances by the difference between successive rounded timestamps so thirty frames cover exactly one second. `pauseForCapture` positions the camera between browser refreshes before playback begins. Trigger edits by elapsed time with `frameAt`.
+
+With the game running, run `node verify-animation.mjs` from this directory for a live desktop and phone check. Run `node --test capture-rate.test.mjs` for long captures and edits across cuts. Rebuild [Node.js](../../../docs/game/recordings/access-check.mp4) with `node record-pace.mjs access` and [RabbitMQ](../../../docs/game/recordings/broker-lanes.mp4) with `node record-pace.mjs queues`. Earlier study footage retains its original timing.
+
 ## Release artwork
 
 Use the [machine catalog](http://localhost:5173/preview/factory-art/catalog) to inspect the technology, service and factory rows. Switch between idle, work and overload. Compare all four heights and try each pressure with and without effects. Use **Game** in the [interactive study](http://localhost:5173/preview/factory-art?scene=priority) for the real cable routing and motion sheets. Check [Dispatch desk](http://localhost:5173/workshops/new-grad/dispatch) and [Guestbook](http://localhost:5173/workshops/new-grad/guestbook) for spacing, labels and actual workloads.

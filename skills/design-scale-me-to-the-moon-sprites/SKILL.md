@@ -77,6 +77,14 @@ Check two different failures separately.
 
 For Node.js run `node tools/art/lunar/bake-platform.mjs --verify` to sweep the cargo silhouette through the baked poses and `node tools/art/lunar/verify-mounts.mjs` to check physical pixels at the joint in the game. From `app`, run `npx vitest run src/lib/pallet/works/__tests__/chamber-lift.test.ts` to check arrival, depth order, exit and pickup during replay.
 
+## Animate on a common 30 fps timeline
+
+Use `app/src/lib/ui/animation-rate.json` for the game and recorder rate. Sample the existing browser frame with `AnimationFrames`. Every layer of an action reads the same moment, including cargo, the moving jaw, fiber light, inspector and indicator. A missed refresh skips the unseen poses. Do not start a timer per building or advance a sprite by one pose for every screen refresh. Keep pointer input and manual seeking immediate.
+
+For a free-running mechanism, use whole frame holds. A 24-pose lift runs for 800 ms. Its six body poses each span four lift poses. Ordinary six-pose work and idle loops use three and twelve frames per pose respectively. See `factory/machine-cycle.ts` and `factory/floor-motion.ts`. A stroke tied to an actual job follows the measured start and end. Preserve a wait at the correct pickup pose. At reduced motion, keep the signal and suppress the travel.
+
+Check `node tools/art/lunar/verify-animation.mjs` at 1× with the game running. It compares actual floor draws, the packet view and the playhead on desktop and phone, then checks pause and resume. Capture new examples with the shared recorder rate. Check that the video advances one frame per sample across cuts.
+
 ## Give every building three readable states
 
 For every supported configuration, record the idle motion, each work action, the overload signal, the parts that show strain and their effect anchors in the configuration table. Share poses across configurations wherever the mechanisms agree.

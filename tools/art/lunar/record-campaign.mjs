@@ -2,6 +2,7 @@
 // playhead for a deterministic camera cut. No synthetic machine events.
 import { chromium } from 'playwright';
 import { site } from './campaign-site.mjs';
+import { fps } from './capture-rate.mjs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { resolve } from 'node:path';
@@ -9,7 +10,6 @@ import assert from 'node:assert/strict';
 
 const output = resolve(import.meta.dirname, '../../../docs/game/recordings/flight-workshop.mp4');
 const browser = await chromium.launch();
-const fps = 24;
 try {
 	const page = await browser.newPage();
 	await page.goto(site + '/campaign', {

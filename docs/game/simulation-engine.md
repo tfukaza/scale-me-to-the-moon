@@ -78,6 +78,8 @@ A router is optional. A client with a direct serving path can complete a request
 
 ## Traffic record and playback
 
+The game and new recordings share a 30 fps target in `ui/animation-rate.json`. The shell and renderers independently sample the same browser timestamp with `AnimationFrames`. They skip repeated refreshes in the same frame and carry elapsed time across missed refreshes. The existing long-frame limit in `PaceClock` still applies. The campaign floor, packet inspector, moving controls and playhead use one sample. Slower statistics panels can still refresh every 100 ms. A manual seek uses the exact requested timestamp, even between animation frames.
+
 Every dot on the floor is a real request, job or message. Models record movement into the shared `Traffic` class (`game/traffic.ts`); the floor plays that record back and never changes it. Recording never changes an outcome, and neither does the step size: `factory/__tests__/factory-clock.test.ts` checks that every packet movement, finished request and per-second reading is identical in 1, 7, 50 and 1000 ms steps, and that a save taken at any millisecond is carried on identically by a fresh engine.
 
 | Piece | Implementation | Contract |

@@ -1,9 +1,10 @@
 // Start the study app on port 5197. "node record-yard.mjs" renders the
 // close-ups. "--play" also captures the interactive page at normal speed.
 import { chromium } from 'playwright';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { fps, frameAt, frameStep, installCaptureClock, pauseForCapture } from './capture-rate.mjs';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { once } from 'node:events';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
@@ -12,20 +13,38 @@ const dir = resolve(import.meta.dirname, '../../../docs/game/recordings');
 mkdirSync(dir, { recursive: true });
 const url = (process.env.YARD_URL ?? 'http://127.0.0.1:5197') + '/preview/pallet-yard';
 const browser = await chromium.launch();
-const fps = 30;
-const encode = [
-	'-an',
-	'-c:v',
-	'libx264',
-	'-preset',
-	'fast',
-	'-crf',
-	'15',
-	'-pix_fmt',
-	'yuv420p',
-	'-movflags',
-	'+faststart',
-];
+function encoder(path, gameplay = false) {
+	return spawn(
+		'ffmpeg',
+		[
+			'-loglevel',
+			'error',
+			'-y',
+			'-f',
+			'image2pipe',
+			'-framerate',
+			String(fps),
+			'-vcodec',
+			'png',
+			'-i',
+			'pipe:0',
+			...(gameplay ? [] : ['-vf', 'scale=1920:1080:flags=neighbor']),
+			'-an',
+			'-c:v',
+			'libx264',
+			'-preset',
+			'fast',
+			'-crf',
+			gameplay ? '21' : '15',
+			'-pix_fmt',
+			'yuv420p',
+			'-movflags',
+			'+faststart',
+			path,
+		],
+		{ stdio: ['pipe', 'ignore', 'inherit'] },
+	);
+}
 const actions = [
 	['Build on pad A', 'PostgreSQL', 'Read ↘ B'],
 	['Build on pad B', 'PostgreSQL', 'Save ● ↗ A', 'Read ● ↗ A'],
@@ -36,51 +55,68 @@ const actions = [
 	['ACK before write', 'Stamp die Blank', 'Purchase'],
 ];
 async function gameplay() {
-	const tmp = mkdtempSync(resolve(tmpdir(), 'study-play-'));
-	const size = { width: 1120, height: 840 };
-	const page = await browser.newPage({ viewport: size, recordVideo: { dir: tmp, size } });
+	// Browser video records at its own cadence. Step the live page and
+	// sample it directly, including the clicks and the gaps between runs.
+	const page = await browser.newPage({ viewport: { width: 1120, height: 840 } });
+	await page.routeWebSocket('**/*', () => {});
+	await installCaptureClock(page);
 	const errors = [];
 	page.on('pageerror', (e) => errors.push(e.message));
-	const video = page.video();
+	await page.goto(url + '?level=1', { waitUntil: 'networkidle' });
+	await pauseForCapture(page);
+	// Keep the last verified playthrough if any of the level checks fails.
+	const tmp = mkdtempSync(resolve(tmpdir(), 'study-play-'));
+	const path = resolve(tmp, 'playthrough.mp4');
+	const ff = encoder(path, true);
+	const exit = once(ff, 'exit');
+	let frame = 0;
+	async function capture() {
+		await page.clock.runFor(frameStep(frame++));
+		if (!ff.stdin.write(await page.screenshot())) await once(ff.stdin, 'drain');
+	}
+	// Accumulate the fractional frames of short holds across the whole film.
+	let held = 0;
+	async function hold(ms) {
+		const first = frameAt(held);
+		held += ms;
+		for (let i = first; i < frameAt(held); i++) await capture();
+	}
 	const button = (name) => page.getByRole('button', { name, exact: true }).first();
 	async function run(pass) {
 		await page.mouse.move(16, 24);
 		await button('▶ Run').click();
 		await page.mouse.move(16, 24);
-		await button('Replay').waitFor({ timeout: 35000 });
+		const replay = button('Replay');
+		const end = frame + 35 * fps;
+		while (!(await replay.isVisible())) {
+			assert(frame < end, 'Expected Replay within 35 seconds');
+			await capture();
+		}
 		const result = await page.locator('.notice').innerText();
 		assert.equal(result.startsWith('✓'), pass, result);
 		console.log(result);
-		await page.waitForTimeout(1150);
+		await hold(1150);
 	}
 	try {
-		await page.goto(url + '?level=1', { waitUntil: 'networkidle' });
 		for (let i = 0; i < actions.length; i++) {
 			if (i) await page.locator('nav button').nth(i).click();
-			await page.waitForTimeout(550);
+			await hold(550);
 			if (i === 1) await run(false);
 			for (const name of actions[i]) {
 				await button(name).click();
-				await page.waitForTimeout(380);
+				await hold(380);
 			}
 			await run(true);
 		}
 		assert.deepEqual(errors, []);
-		await page.close();
-		execFileSync('ffmpeg', [
-			'-loglevel',
-			'error',
-			'-y',
-			'-i',
-			await video.path(),
-			'-ss',
-			'0.60',
-			...encode,
-			'-crf',
-			'21',
-			resolve(dir, 'playthrough.mp4'),
-		]);
+		ff.stdin.end();
+		assert.equal((await exit)[0], 0);
+		copyFileSync(path, resolve(dir, 'playthrough.mp4'));
 	} finally {
+		if (!ff.stdin.writableEnded) {
+			ff.stdin.end();
+			await exit;
+		}
 		await page.close();
 		rmSync(tmp, { recursive: true, force: true });
 	}
@@ -299,27 +335,7 @@ async function closeups() {
 		dir,
 		receipts ? 'receipts.mp4' : dispatch ? 'dispatch.mp4' : compare ? 'editor.mp4' : 'machines.mp4',
 	);
-	const ff = spawn(
-		'ffmpeg',
-		[
-			'-loglevel',
-			'error',
-			'-y',
-			'-f',
-			'image2pipe',
-			'-framerate',
-			String(fps),
-			'-vcodec',
-			'png',
-			'-i',
-			'pipe:0',
-			'-vf',
-			'scale=1920:1080:flags=neighbor',
-			...encode,
-			name,
-		],
-		{ stdio: ['pipe', 'ignore', 'inherit'] },
-	);
+	const ff = encoder(name);
 	const result = once(ff, 'exit');
 	try {
 		await page.evaluate(async () => {

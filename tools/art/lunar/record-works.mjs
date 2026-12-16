@@ -1,6 +1,7 @@
 // A deterministic review cut. Only the playhead and the caption change here.
 // Start the study Vite server first. Use --proof for one still per scene.
 import { chromium } from 'playwright';
+import { fps } from './capture-rate.mjs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { resolve } from 'node:path';
@@ -8,7 +9,6 @@ import { writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 const browser = await chromium.launch();
 const proof = process.argv.includes('--proof');
-const fps = 30;
 const models = process.argv.includes('--models');
 const kits = process.argv.includes('--kits');
 const returns = process.argv.includes('--returns');

@@ -2,6 +2,7 @@
 // comparison an isolated save, then let the shell drive every frame.
 import { chromium } from 'playwright';
 import { site } from './campaign-site.mjs';
+import { fps, frameAt, frameStep, installCaptureClock, pauseForCapture } from './capture-rate.mjs';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { once } from 'node:events';
@@ -37,7 +38,6 @@ const modes = [
 if (!modes.includes(name)) throw Error('Choose ' + modes.join(', '));
 mkdirSync(output, { recursive: true });
 const browser = await chromium.launch();
-const fps = 25;
 const towerHeight = name === 'cores' ? 256 : name === 'queues' ? 304 : name === 'disks' ? 274 : 246;
 const followPlate = ['encoder', 'queues', 'printer', 'cache', 'disks', 'cores'].includes(name);
 const swap = name === 'swap';
@@ -82,10 +82,10 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 		},
 		{ key, extra, pins },
 	);
-	await page.clock.install({ time: new Date('2026-01-01T10:00:00Z') });
+	await installCaptureClock(page);
 	await page.reload({ waitUntil: 'networkidle' });
 	await page.locator('[data-pad="1"]').waitFor();
-	await page.clock.pauseAt(new Date('2026-01-01T10:01:00Z'));
+	await pauseForCapture(page);
 	// Anchor to the installed platform's nameplate. Keep the native pixel
 	// grid, including the fiber approaches and the entire return jack.
 	let crop;
@@ -171,15 +171,15 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 			if (name === 'router' || swap) await owners(page, f);
 			if (adjacent) await placeRouter(page, f);
 			if (floors) {
-				if (f === 14) {
+				if (f === frameAt(560)) {
 					const scale = page.locator('[data-floor-scale="' + pad + '"]');
 					await scale.click();
 					assert.equal(await scale.getAttribute('aria-pressed'), 'true');
 				}
 				// One edit on the roof should change the complete stack.
-				if (f === 36) await tile(page, pad, 0).click();
-				if (f === 46) await tile(page, pad, 1).hover();
-				if (f === 63) {
+				if (f === frameAt(1440)) await tile(page, pad, 0).click();
+				if (f === frameAt(1840)) await tile(page, pad, 1).hover();
+				if (f === frameAt(2520)) {
 					await tile(page, pad, 1).click();
 					await page.mouse.move(5, 5);
 					assert.match(
@@ -187,24 +187,24 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 						goal === 2 ? /Assembler/ : /Filter/,
 					);
 				}
-				if (f === 80) await page.getByRole('button', { name: '▶ Run', exact: true }).click();
+				if (f === frameAt(3200)) await page.getByRole('button', { name: '▶ Run', exact: true }).click();
 			}
 			if (closeup) {
 				const front = tile(page, pad, 2);
-				if (f === 12) await tile(page, pad, pad === 1 ? 0 : 1).click();
-				if (f === 22) await front.hover();
-				if (f === 38) {
+				if (f === frameAt(480)) await tile(page, pad, pad === 1 ? 0 : 1).click();
+				if (f === frameAt(880)) await front.hover();
+				if (f === frameAt(1520)) {
 					await front.click();
 					await page.mouse.move(5, 5);
 					assert.match(await front.getAttribute('aria-label'), /Filter → (Router|Assembler|Clone)/);
 				}
-				if (f === 50) {
+				if (f === frameAt(2000)) {
 					await page.getByRole('button', { name: '▶ Run', exact: true }).click();
 					// The launch log opens with a publication. Start the close-up on the first read.
 					if (chapter === 'celebrity') await page.clock.runFor(4500);
 				}
 			}
-			await page.clock.runFor(1000 / fps);
+			await page.clock.runFor(frameStep(f));
 			// The result strip can move the entire floor. Keep the camera
 			// registered to the same label through the final handoff.
 			if (followPlate) {
@@ -215,7 +215,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 			}
 			if (f % fps === 0) console.log(clip, skip + f / fps, await page.locator('output').first().innerText());
 			const data = await page.screenshot({ clip: crop });
-			if (!swap && !adjacent && build && f === (name === 'router' ? 15 * fps + 14 : 21 * fps))
+			if (!swap && !adjacent && build && f === (name === 'router' ? frameAt(15560) : 21 * fps))
 				await page.screenshot({
 					path: resolve(import.meta.dirname, '../../../docs/game/art/' + reel + '.png'),
 				});
@@ -236,8 +236,8 @@ async function placeRouter(page, frame) {
 		assert.equal(await page.locator('.result.passed').count(), Number(pass));
 	};
 	// Let the placement preview appear before committing each move.
-	if (frame === 2 * fps + 10) return tile(page, 1, 2).hover();
-	if (frame === 5 * fps + 10) return tile(page, 1, 0).hover();
+	if (frame === frameAt(2400)) return tile(page, 1, 2).hover();
+	if (frame === frameAt(5400)) return tile(page, 1, 0).hover();
 	switch (frame / fps) {
 		case 0:
 			return finish(false);

@@ -1,6 +1,7 @@
 // Run the study app on 5197, then node record-status.mjs. Pass --proof
 // to inspect the split views as PNGs on stdout. --intake records the refusal comparison.
 import { chromium } from 'playwright';
+import { fps } from './capture-rate.mjs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { resolve } from 'node:path';
@@ -8,7 +9,6 @@ import assert from 'node:assert/strict';
 
 const proof = process.argv.includes('--proof');
 const intake = process.argv.includes('--intake');
-const fps = 30;
 const browser = await chromium.launch();
 const page = await browser.newPage();
 try {

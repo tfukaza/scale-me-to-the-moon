@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { site } from './campaign-site.mjs';
+import { fps, frameAt, frameStep, installCaptureClock, pauseForCapture } from './capture-rate.mjs';
 
 const touch = process.argv[2] === 'touch';
 const chain = touch || process.argv[2] === 'chain';
@@ -14,7 +15,6 @@ const path = resolve(
 	'../../../docs/game/recordings/',
 	touch ? 'placement-touch.mp4' : chain ? 'launch-chain.mp4' : 'launch-readers.mp4',
 );
-const fps = 20;
 const browser = await chromium.launch();
 try {
 	const page = await browser.newPage(
@@ -25,11 +25,11 @@ try {
 				: { viewport: { width: 1300, height: 1024 } },
 	);
 	await page.routeWebSocket('**/*', () => {});
-	await page.clock.install({ time: new Date('2026-01-01T10:00:00Z') });
+	await installCaptureClock(page);
 	await page.goto(site + '/campaign?chapter=celebrity&goal=2', { waitUntil: 'networkidle' });
 	await page.locator('[data-route="0-1"]').waitFor();
 	await page.evaluate(() => document.fonts.ready);
-	await page.clock.pauseAt(new Date('2026-01-01T10:01:00Z'));
+	await pauseForCapture(page);
 	const ffmpeg = spawn(
 		'ffmpeg',
 		[
@@ -75,9 +75,9 @@ try {
 			return;
 		}
 		await key.hover();
-		await show(6);
+		await show(frameAt(300));
 		await key.click();
-		await show(12);
+		await show(frameAt(600));
 	}
 	async function review(passed, evidence) {
 		await page.getByRole('button', { name: 'Finish', exact: true }).click();
@@ -104,7 +104,7 @@ try {
 		await change('[data-switch="5"]');
 		await page.getByRole('button', { name: '▶ Run', exact: true }).click();
 		for (let i = 0; i < 9 * fps; i++) {
-			await page.clock.runFor(1000 / fps);
+			await page.clock.runFor(frameStep(i));
 			await show();
 		}
 		await review(true, /96 DB lookups · 448 box rows examined/);
@@ -159,7 +159,7 @@ try {
 		let handoff = false;
 		let delivery = false;
 		for (let i = 0; i < 13 * fps; i++) {
-			await page.clock.runFor(1000 / fps);
+			await page.clock.runFor(frameStep(i));
 			const label = await tray();
 			handoff ||= label === '#9';
 			delivery ||= label.startsWith('#10 box · #9 direct');

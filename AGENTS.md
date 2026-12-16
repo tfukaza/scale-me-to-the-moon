@@ -101,7 +101,7 @@ if (!this.writtenKeysSet.has(key)) {
 ```
 
 ### Performance
-- **No array allocation in hot paths.** Use in-place compaction (`writeIdx` pattern) instead of `.filter()` or `.splice()` in loops. The game runs at 60fps — every frame matters.
+- **No array allocation in hot paths.** Use in-place compaction (`writeIdx` pattern) instead of `.filter()` or `.splice()` in loops. Keep every frame within budget.
   ```typescript
   // BAD: creates new array every frame
   this.packets = this.packets.filter(p => p.id !== arrivedId);
@@ -139,6 +139,7 @@ if (!this.writtenKeysSet.has(key)) {
 - Calendar scenarios use the same millisecond clock with hourly accounting and 24-hour days. At 1×, one simulated day plays in 250 real milliseconds. Report actual simulated durations and quote fictional infrastructure rates per day. Remeasuring starts a fresh portfolio with the edited policy and the same workload.
 - The engine runs in **realistic simulated milliseconds**: a 4 ms hop is 4 ms in the model, in its metrics and on screen.
 - **Pace** (`app/src/lib/game/pace.ts`) decides how slowly those milliseconds play on the floor. Changing the pace or the speed never changes an outcome.
+- **Animation** targets 30 fps across gameplay, previews and new recordings. Sample the existing frame callback with `app/src/lib/ui/animation-frames.ts`. Share the sampled time across layers. Keep input, exact seeks, simulated deadlines and scoring independent of frame rate.
 - Show simulated time to the player as it is. There is no display scale to apply.
 
 ### Testing

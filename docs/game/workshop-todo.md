@@ -11,6 +11,7 @@ Start here before a pass. Check the current main checkout and any active work be
 - [x] **Light and depth** Fit the contact shadow to the wide Node.js sill. Both the editable and fixed decks shade the lower storey using the upper plate outline. RabbitMQ darkens the lower rails while preserving cartons and pickup indicators.
 - [x] **Outages and fiber** In Three platforms compare 5,999 and 6,001 ms. A dimmed processor now hides the rear fiber throughout the outage. Confirm all four stack heights across idle and moving poses. At 390 × 680 and 390 × 844 the PostgreSQL lead clears its nameplate. The 230-route check still passes.
 - [x] **Conditional work** [Access revoked at 1×](flight-workshop.md#who-checks-a-cached-answer) now charges each visited CPU and releases it for the Redis round trip. On desktop and phone the bypass leaks twice (10/12), the swapped pair passes (12/12) and Clone stays idle until 3,331 ms on the following allowed request. Replayed 116 campaign goals and 19 tutorial lessons with separate saves.
+- [x] **Animation timing** Share the 30 fps setting across the game and capture tools. The opener previously redrew its floor and packet view at 60 fps while Dispatch drew at 30. At 1×, the two floors now measure 29.7–30.3 fps over short windows on desktop and phone. Inspector paints, floor paints and slider changes match. The 24-pose lift completes in 800 ms, and RabbitMQ's twelve gate poses take 400 ms. [Node.js](recordings/access-check.mp4) and [RabbitMQ and Celery](recordings/broker-lanes.mp4) were recorded again at 30 fps.
 
 ## Next passes
 
@@ -26,6 +27,8 @@ Start here before a pass. Check the current main checkout and any active work be
 - [ ] **Regression review** Use isolated saves, the same checkout and main. Run the engine boundary and profile tests, Svelte checks, production build, live campaign and tutorial journeys, then visual tests on desktop and phone with a fractional device pixel ratio. Re-record changed paths at 1×.
 
 ## Evidence to reuse
+
+- Run `node tools/art/lunar/verify-animation.mjs` without other heavy rendering work. It checks browser draw timestamps and paused pixels. Keep free-running sprite holds on whole frames and measured strokes on the actual service interval. Verify recording timing with `node --test tools/art/lunar/capture-rate.test.mjs`.
 
 - The local test runners in `tools/art/lunar/` use `YARD_URL` or the existing development server. `verify-cores.mjs` checks direct placements, drag, scroll, budget, save and Undo. `verify-mounts.mjs` samples actual overlap pixels. `record-pace.mjs cores` follows one, two and four CPUs and an adjoining pair.
 - In Three platforms, a second CPU on A still loses the entire host. Move it to B or C and the worst wave improves from 0/5 to 5/5 at the same 7 credits. In On call, an extra worker improves the first wave from 3/10 to 10/10. The next wave shifts the bottleneck to storage.
