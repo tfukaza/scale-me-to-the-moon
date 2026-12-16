@@ -2,7 +2,7 @@ import { insertKey } from '../../construction/identity';
 import { ConfirmationJoin, recordEffect } from '../../game/resources/workflow';
 import { PublishedAssets } from '../../game/resources/published-assets';
 import { PieceBins } from '../../game/resources/piece-bins';
-import { inspectOrder, requestSlip, type Piece } from '../../game/resources/order';
+import { inspectOrder, requestSlip, type Piece, type RequestSlip } from '../../game/resources/order';
 import type { Mark } from './types';
 import { messageHopMs } from '../../game/traffic';
 import { workClass, type Batch, type StationPlan, type Tape, type Work } from './line-core';
@@ -11,6 +11,7 @@ export const ms = (duration: number) => Math.round(duration * 100) / 100;
 
 /** Effects run only as a job leaves a real worker slot. The next attempt sees the same commits. */
 export class Effects {
+	private readonly inputs = new Map<Work, RequestSlip>();
 	private readonly inventory = new Set<number>();
 	private readonly receipts = new Map<string, Set<string>>();
 	private readonly posted = new Map<number, Piece[]>();
@@ -34,6 +35,17 @@ export class Effects {
 		if (plan.fields.length) this.confirmations = new ConfirmationJoin(plan.durable, plan.fields);
 		for (const item of batch.shelf ?? []) this.shelf.put(item.key, item);
 		for (const { key, item } of batch.saved ?? []) this.boxes.put(key, item);
+	}
+
+	/** The intake, broker and worker all refer to the same original.
+	 * Separate jobs may reuse a key, so never join them by key alone. */
+	inputFor(job: Work) {
+		if (!job.product || !job.box) return;
+		const known = this.inputs.get(job);
+		if (known) return known;
+		const slip = requestSlip(job.at, 'Create', 'Package', String(job.key), job.box.payload);
+		this.inputs.set(job, slip);
+		return slip;
 	}
 
 	restart(at: number) {
@@ -87,8 +99,9 @@ export class Effects {
 			: this.batch.signals
 				? key + ' · awaiting receipts'
 				: String(key);
-		mark.request = requestSlip(this.batch.host ? job.at : at, read ? 'Read' : 'Create', 'Package', address,
-			job.foreground ? [] : box.payload);
+		mark.request = this.inputFor(job) ?? requestSlip(
+			at, read ? 'Read' : 'Create', 'Package', address, job.foreground ? [] : box.payload,
+		);
 		const before = this.prior.get(key);
 		const entry = before ?? this.latest.get(key);
 		if (entry?.order) {
@@ -138,7 +151,9 @@ export class Effects {
 		// The public outage kept this request outside the broker. There is
 		// no worker output or late delivery to count.
 		mark.stage = 'Blocked';
-		mark.request = requestSlip(job.at, job.foreground ? 'Read' : 'Create', 'Package', String(job.key), job.foreground ? [] : job.box.payload);
+		mark.request = this.inputFor(job) ?? requestSlip(
+			job.at, job.foreground ? 'Read' : 'Create', 'Package', String(job.key), job.foreground ? [] : job.box.payload,
+		);
 		mark.order = inspectOrder([], []).order;
 	}
 
@@ -257,6 +272,7 @@ export class Effects {
 		at: number,
 		pad: number,
 		schedule: (at: number, run: (time: number) => void) => void,
+		cpu?: number,
 	) {
 		const { key, kind } = job;
 		const label = kind + ' #' + key;
@@ -274,6 +290,10 @@ export class Effects {
 		);
 		if (output && result) {
 			this.trace(job, output, result);
+			if (correct && job.product) {
+				output.product = job.product;
+				if (cpu !== undefined) output.cpu = cpu;
+			}
 			if (this.batch.host) output.roundTripMs = at - job.at;
 			const wait = started - job.at;
 			const work = at - started;

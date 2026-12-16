@@ -16,7 +16,7 @@ Try [Eclipse relay](http://localhost:5173/workshops/eclipse-relay), a desktop st
 
 ### Earlier scenarios
 
-Open **Scenarios** → **New Grad** → **Your first web server** to learn the original newspaper controls. New Grad covers the fundamentals, Junior explores design tradeoffs, and Senior takes you through a full video site. Staff includes capacity planning and three AI system design interviews. Start with Build an AI agent platform, then try Enterprise knowledge assistant and LLM inference platform.
+Open **Standalone scenarios** → **New Grad** → **Your first web server** to learn the original newspaper controls. New Grad covers the fundamentals, Junior explores design tradeoffs, and Senior takes you through a full video site. Staff includes capacity planning and three AI system design interviews. Start with Build an AI agent platform, then try Enterprise knowledge assistant and LLM inference platform.
 
 - **Tutorial** scenarios teach a concept through guided steps. In **Catalog launch**, follow a page request, measure launch traffic, and scale the database.
 - **Campaign** scenarios ask you to apply what you know. In **The viral blog**, try a guided experiment or start independently. Keep an editor’s corrections visible while serving a crowd, then decide which articles to keep in Redis.

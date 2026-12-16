@@ -127,7 +127,45 @@ function solar(m, y) {
 	}
 }
 
-const parts = [nose, fins, nozzle, capsule, tank, solar];
+// One backlit frame on the same lift as the source parts. A pale backing
+// shows through the two rows of sprocket holes in the dark film carrier.
+function film(m, y) {
+	turn(m.block(0, 0, y, 13, 4.5, 2.5, nickel), front);
+	turn(m.box(0, 0, y + 1, 20, 1.7, 17, lamp(alloy)), front);
+	const strip = new T.Shape();
+	strip.moveTo(-10, 1);
+	strip.lineTo(10, 1);
+	strip.lineTo(10, 18);
+	strip.lineTo(-10, 18);
+	strip.closePath();
+	for (const u of [-8, 8]) {
+		for (let v = 2.2; v < 16; v += 3.7) {
+			const slot = new T.Path();
+			slot.moveTo(u - 1, v);
+			slot.lineTo(u - 1, v + 2);
+			slot.lineTo(u + 1, v + 2);
+			slot.lineTo(u + 1, v);
+			slot.closePath();
+			strip.holes.push(slot);
+		}
+	}
+	turn(m.part(new T.ExtrudeGeometry(strip, { depth: 0.35, bevelEnabled: false }), 0, 0.85, y, dark), front);
+	// Printed emulsion on the front face. Launch trail, hull and nose.
+	const print = (points, z, ink) => {
+		const shape = new T.Shape(points.map(([u, v]) => new T.Vector2(u, v)));
+		turn(m.part(new T.ShapeGeometry(shape), 0, z, y, lamp(ink)), front);
+	};
+	print([[-6, 2], [6, 2], [6, 17], [-6, 17]], 1.23, 0x305fa3);
+	print([[-6, 2], [6, 2], [6, 5], [-6, 8]], 1.26, 0x71cee2);
+	print([[-5, 2], [-3, 8], [0, 7]], 1.29, 0xff9a34);
+	print([[-5, 8], [-2, 13], [3, 9], [1, 5]], 1.32, red);
+	print([[-3.7, 9], [0, 14], [3.6, 11], [0, 6.5]], 1.35, porcelain);
+	print([[0, 14], [4.8, 16], [3.6, 11]], 1.38, 0xff6441);
+	print([[0, 11], [1.4, 12.5], [2.6, 11], [1.2, 9.5]], 1.41, dark);
+	print([[-5, 14], [-3, 14], [-3, 16], [-5, 16]], 1.41, porcelain);
+}
+
+const parts = [nose, fins, nozzle, capsule, tank, solar, film];
 
 // Empty sockets carry die-cut outlines recessed into dark circular inserts.
 // The inlays lie on the XY drawing plane before being set into the deck.

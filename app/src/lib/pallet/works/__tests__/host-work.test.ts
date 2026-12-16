@@ -78,6 +78,49 @@ for (const [id, machine, cost] of [
 	});
 });
 
+it('renders the same preview locally or on a worker, including a complete but late film', () => {
+	for (const [pins, done, late] of [
+		[[1, 2, 0, 0, 0], 1260, false],
+		[[0, 0, 1, 1, 0], 2030, true],
+		[[0, 0, 2, 1, 0], 1272, false],
+	] as const) {
+		const play = new Playback(extra('render-farm/2'), pins);
+		const { marks } = play.receipt;
+		const last = marks.find((m) => m.key === 7 && m.request)!;
+		expect(last).toMatchObject({ at: done, product: 'rendered', slip: { complete: true, late } });
+		expect(last.request?.order.actual).toMatchObject([{ part: 0, key: 7 }]);
+		expect(marks.filter((m) => m.product).map((m) => m.key)).toEqual([1, 3, 5, 7]);
+		const pickup = marks.findLast((m) => m.key === 7 && m.op === 'work')!;
+		play.seek(pickup.at, marks.indexOf(pickup));
+		expect(play.pendingOrder).toBe(last);
+		expect(pickup.product).toBeUndefined();
+	}
+	const disconnected = new Playback(extra('render-farm/2'), [0, 0, 2, 0, 0]);
+	expect(disconnected.receipt.marks.some((m) => m.product)).toBe(false);
+	const scans = new Playback(extra('upload-intake/2'), [0, 0, 2, 1, 0]);
+	expect(scans.receipt.marks.some((m) => m.product)).toBe(false);
+});
+
+it('does not revive a previous print when the next local render loses power', () => {
+	const quiet = lab('render-farm', 1);
+	if (quiet.load.mode !== 'jobs') throw Error('jobs');
+	const card = { ...quiet, load: { ...quiet.load, incident: { start: 800, end: 1000 } } };
+	const play = new Playback({
+		...extra('render-farm/1'),
+		measure: (pins) => juniorLine.run(card, pins, 7143),
+	}, [1, 0, 0, 0, 0]);
+	const { marks } = play.receipt;
+	const interrupted = marks.find((m) => m.key === 3 && m.loss)!;
+	expect(interrupted).toMatchObject({ at: 800, op: 'drop' });
+	const pickup = marks.find((m) => m.key === 3 && m.localWorkKind)!;
+	play.seek(pickup.at, marks.indexOf(pickup));
+	expect(play.pendingOrder).toBe(interrupted);
+	for (const time of [510, 670, 800, 1000, 1169, 1170, 1171, 510, 1000]) {
+		play.seek(time);
+		expect(play.stations[0].last?.product).toBe(time === 510 ? 'rendered' : undefined);
+	}
+});
+
 it('the SQLite fitting follows both hosts but their files stay separate', () => {
 	const shift = extra('guestbook/1');
 	const file = new Playback(shift, [1, 1]);

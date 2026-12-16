@@ -2,6 +2,7 @@ import { registration, type Highlight } from './registration';
 import { WorkshopCamera } from './workshop-camera';
 import { localArt, localStack, localRise, localSeat } from './local-machine';
 import { platformLayout, platformsFor } from './platform';
+import { paintPodPanel, podPanel } from './pod-panel';
 import { machineColumn } from '../../factory/machine-cycle';
 import { registerChambers } from './chamber-mounts';
 import type { ChamberTarget } from './chamber-targets';
@@ -69,6 +70,7 @@ const types = new Map([
 	['Kafka', 'kafka'],
 	['Elasticsearch', 'elasticsearch'],
 	['Render farm', 'ffmpeg'],
+	['Kubernetes Job', 'kube-service'],
 	['H1', 'node-server'],
 	['H2', 'node-server'],
 	['Rentals', 'node-cloud'],
@@ -81,9 +83,8 @@ const types = new Map([
 	['Firewall', 'nftables'],
 	['Gateway', 'envoy'],
 ]);
-const groundTypes = new Set(['node-cloud', 'node-server', 'terminal']);
+const groundTypes = new Set(['node-cloud', 'node-server', 'terminal', 'kube-service']);
 function filmFor(pad: Pad) {
-	if (pad.name === 'GPU pool') return 'node-server';
 	if (pad.kind === 'cron') return 'terminal';
 	return types.get(pad.name) ?? types.get(pad.name.split(' ')[0]);
 }
@@ -93,7 +94,7 @@ export function hasPress(play: Playback, i: number) {
 	const { card } = play.shift;
 	const pad = card.pads[i];
 	return pad.kind === 'worker' && !filmFor(pad) && !play.bays[i] && !play.stations[i].schedule &&
-		!play.stations[i].encoder && !play.receipt.fitted?.[i]?.host && (card.cargo === 'order' || /^Celery\b/.test(pad.name));
+		!play.stations[i].encoder && !play.receipt.fitted?.[i]?.host && !play.receipt.fitted?.[i]?.controller && (card.cargo === 'order' || /^Celery\b/.test(pad.name));
 }
 
 export async function worksArt() {
@@ -390,6 +391,7 @@ export function printFloor(
 	}))) : sites;
 	const { positions: coords, bases: foundations } = scene;
 	const brokers = stations.map((s, i) => s.broker && registerBroker(camera, foundations[i], s.broker));
+	const panels = foundations.map((base) => podPanel(camera, base, shift.card.sockets));
 	const faces = shift.card.pads.map(filmFor);
 	const racks = stations.map((station, i) => {
 		const host = receipt.fitted?.[i]?.host;
@@ -421,7 +423,7 @@ export function printFloor(
 	const feet = foundations.map((base) => camera.project(base));
 	const roofs = foundations.map((base, i) => localSeat(camera, base, receipt.fitted?.[i]?.localCpus));
 	const localDecks = foundations.map((base, i) => play.bays[i] &&
-		localStack(c, all[localArt], all[supportArt], camera, base, stations[i], !!receipt.fitted?.[i]?.offline));
+		localStack(c, all[localArt], all[supportArt], camera, base, stations[i], !!receipt.fitted?.[i]?.offline, partSheet));
 	const storage = coords.map(({ x, y }) => intake(c, all[statusArt], all[receiptArt], x, y, 'pallet'));
 	const lines = new Map<number, ReturnType<typeof fiber>>();
 	const links = new Map<number, ReturnType<ReturnType<typeof fiber>['switchable']>>();
@@ -461,8 +463,13 @@ export function printFloor(
 	const routed = branchWires(coords, wires, switches);
 	const routes = loom(b.w, b.h, routed.coords, routed.pairs, decks, postgres, tasks, camera, switches);
 	const [teal, blue, copper] = fiberColors;
-	const jackets = wires.map(([i, j]) =>
-		stations[j].kind === 'queue' ? copper : stations[i].kind === 'store' ? teal : blue);
+	const jackets = wires.map(([i, j]) => {
+		// A scheduling lead can run alongside a worker's return fiber.
+		// Only the data path carries the order or the finished film.
+		const a = receipt.fitted?.[i], b = receipt.fitted?.[j];
+		if ((a?.controller && b?.host) || (b?.controller && a?.host)) return teal;
+		return stations[j].kind === 'queue' ? copper : stations[i].kind === 'store' ? teal : blue;
+	});
 	const sleeves: (string | undefined)[] = [...jackets];
 	const branches: Parameters<typeof cutSites>[0] = [];
 	const cutLines = new Map<number, ReturnType<typeof fiber>>();
@@ -558,7 +565,7 @@ export function printFloor(
 		// already occupy the front service wall.
 		if (
 			platforms.has(i) || play.bays[i] ||
-			racks[i] || faces[i] === 'nginx' || faces[i] === gpuArt || faces[i] === wanArt ||
+			racks[i] || panels[i] || receipt.fitted?.[i]?.controller || faces[i] === 'nginx' || faces[i] === gpuArt || faces[i] === wanArt ||
 			// The service hatches replace the generic strip of fitted parts.
 			(postgres[i] && receipt.fitted?.[i]?.diskLanes) ||
 			stations[i].kind === 'cache' ||
@@ -741,14 +748,19 @@ export function printFloor(
 				if (s.loss && !play.bays[i]) c.globalAlpha = 0.4;
 				const skin = faces[i];
 				const bay = play.bays[i];
-				if (bay) {
+				if (inUse?.controller && (panels[i] || s.kind === 'worker')) {
+					// The controller issues placements. It never consumes the queue's cargo.
+					const issuing = !!s.pods && s.pods.desired > s.pods.ready + s.pods.pending;
+					film('kube-service', x, y - 14, machineColumn(t, issuing), issuing, false);
+				} else if (bay) {
 					localDecks[i]!(bay.installed ? bay.machine : undefined, reduced,
 						active && !m.localWorkKind ? ratio : -1);
 					if (i === seat) registration(c, roofs[i].x, roofs[i].y, roofs[i].radius, bay.installed ? 'remove' : 'available');
 				} else if (s.log) logFloor(c, all['kafka'], all[logArt], x, y, s.log, screen, play.pace, reduced);
 				else if (tasks.has(i))
 					taskFloor(c, all[taskArt], all[localArt], x, y, skin === printerArt ? 'blender' : 'ffmpeg',
-						inUse?.tier ?? 1, s.worker, reduced, active ? ratio : -1, s.encoder, screen, play.pace, m);
+						inUse?.tier ?? 1, s.worker, reduced, active ? ratio : -1, s.encoder, screen, play.pace, m,
+						s.last?.product === 'rendered' ? partSheet : undefined);
 				else if (skin === gpuArt && !inUse?.host)
 					gpuFloor(c, all[gpuArt], x, y, inUse?.tier ?? 0, s.worker, now, screen, reduced);
 				else if (skin === 'nginx')
@@ -1014,7 +1026,7 @@ export function printFloor(
 				// An installed serializer already owns the waiting and spilled
 				// loads. Never draw a second generic stack on the other side.
 				if (s.kind !== 'queue' && s.kind !== 'app' && !s.encoder && !s.schedule && !(s.kind === 'client' && play.dock?.sender)) {
-					if (s.waiting.length && !racks[i]) {
+					if (s.waiting.length && !racks[i] && !inUse?.controller) {
 						// Keep the top tray clear of the fork. The warehouse landing
 						// is one tray pitch (32 across, 19 down) from its lift.
 						const warehouse = vaults[i];
@@ -1028,6 +1040,8 @@ export function printFloor(
 					}
 				}
 			}
+			const seats = panels[i];
+			if (seats) paintPodPanel(c, seats, play.pins, s.pods);
 			if (s.loss) c.globalAlpha = 0.4;
 			// Match the queue's lenses on the consumer's service wall.
 			// The near socket is primary. A second socket accepts overflow.

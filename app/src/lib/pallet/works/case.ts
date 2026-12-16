@@ -4,7 +4,7 @@ import { jobs, paper } from '../receipts.json';
 import { packetContents, type Joint } from '../../game/packet-mark';
 import type { Mark } from './types';
 import drawer from './case.json';
-import { frames, ghosts } from './parts.json';
+import { film, frames, ghosts } from './parts.json';
 import { coupled, tags, bands } from './joints.json';
 
 export const caseArt = '/machines/pallet-case.png';
@@ -39,6 +39,14 @@ export function openCase(
 	const dropped = !saved && !input && mark?.bufferFull && !!mark.request;
 	const order = (input && mark?.input?.order) || ((saved || dropped) && mark?.request?.order) || mark?.order;
 	if (order) {
+		// The order still records every source piece inspected. The worker
+		// hands back one film, even when several pieces went into the shot.
+		if (!saved && !input && mark?.product === 'rendered') {
+			const [dx, dy] = drawer.sockets[0];
+			stamp(c, sheet, center + dx, datum, drawer.primary);
+			stamp(c, parts, center + dx, datum + dy, film[5]);
+			return;
+		}
 		if (!saved && !input && !order.actual.length && mark?.request?.order.actual[0]?.stamp) {
 			// A missing lookup has no returned paper. Show the same empty clip as the dock.
 			const [dx, dy] = drawer.sockets[0];

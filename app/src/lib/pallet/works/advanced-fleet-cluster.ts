@@ -9,7 +9,7 @@ import {
 } from '../../game/infrastructure/plan';
 import { deck, positions } from './fitting';
 import type { Fixture } from './fleet-model';
-import type { Pad, Socket } from './types';
+import type { Mark, Pad, Socket } from './types';
 
 type Reading = 'service' | 'completed' | 'logged' | 'original' | 'updated' | 'trial' | 'crossings' | 'cost';
 interface Adjustment {
@@ -24,11 +24,16 @@ interface Slot extends Socket {
 	parts: Adjustment[];
 }
 export interface Batch {
+	product?: Mark['product'];
 	wanted: readonly number[];
 	contents: readonly number[];
 	ms: number;
 }
 interface Installation {
+	/** Workload id to physical controller. Its job never visits this pad. */
+	templatePads?: Readonly<Record<string, number>>;
+	links?: readonly (readonly [number, number])[];
+	previousPadCount?: number;
 	pads: readonly Pad[];
 	sockets: readonly Slot[];
 	hosts: HostPlan[];
@@ -53,8 +58,9 @@ function choice<T>(
 	help: string,
 	options: readonly (readonly [string, T])[],
 	edit: (value: T) => Adjustment,
+	podControl?: Slot['podControl'],
 ): Slot {
-	return { pad, title, help, options: options.map(([name]) => name), parts: options.map(([, v]) => edit(v)) };
+	return { pad, title, help, podControl, options: options.map(([name]) => name), parts: options.map(([, v]) => edit(v)) };
 }
 function rack(name: string, width: number, index: number, region = 'West') {
 	return host(name, region, { x: 7, y: 1 + index * 3, width, height: 1 });
@@ -64,11 +70,16 @@ const farm: Installation = {
 	pads: deck(
 		['client', 'Crews'],
 		['queue', 'RabbitMQ'],
-		['worker', 'GPU pool'],
+		['worker', 'Render host'],
 		['app', 'Node.js'],
 		['cron', 'Exports'],
 		['store', 'OTel'],
+		['app', 'Kubernetes Job'],
 	),
+	previousPadCount: 6,
+	templatePads: { master: 6 },
+	// The queue link and return fiber remain installed when no Pod can start.
+	links: [[0, 1], [1, 2], [2, 0], [6, 2]],
 	hosts: [{ ...rack('GPU', 3, 0), pool: 'render', taint: 'NoSchedule' }, rack('Apps', 5, 1)],
 	hostPads: [2, 3],
 	workloads: [
@@ -87,17 +98,18 @@ const farm: Installation = {
 	logPad: 5,
 	workerPads: { exports: 4 },
 	services: { West: 3 },
-	batches: { video: batch([0, 3, 2], 1500), exports: batch([1, 4], 1000) },
+	batches: { video: { ...batch([0, 3, 2], 1500), product: 'rendered' }, exports: batch([1, 4], 1000) },
 	sockets: [
 		choice(
 			2,
 			'Hardware',
-			'A master requires a GPU. Three slots share one host. The pool has a NoSchedule taint.',
+			'All three slots share this host and its power. Each FFmpeg Pod requires a GPU. The host has a NoSchedule taint.',
 			[
 				['CPU', false],
 				['GPU', true],
 			],
 			(gpu) => ({ hosts: [{ gpu }] }),
+			'hardware',
 		),
 		choice<HostPlan['purchase']>(
 			2,
@@ -108,23 +120,26 @@ const farm: Installation = {
 				['Owned', 'owned'],
 			],
 			(purchase) => ({ hosts: [{ purchase }] }),
+			'purchase',
 		),
 		choice(
-			2,
+			6,
 			'Tolerate taint',
-			'The master Job selects the render pool. A toleration lets its Pods use the reserved host.',
+			'The Job requests FFmpeg Pods. A toleration lets the scheduler place them on the reserved render host. It cannot supply a missing GPU.',
 			[
 				['No', false],
 				['Yes', true],
 			],
 			(tolerate) => ({ workloads: [{ tolerate }] }),
+			'toleration',
 		),
 		choice(
-			2,
+			6,
 			'Parallel Pods',
 			'Each Pod holds one package until it finishes. The Job stops after six finishes.',
 			positions([1, 2, 3]),
 			(replicas) => ({ workloads: [{ replicas }] }),
+			'parallel',
 		),
 		choice(
 			3,
@@ -160,6 +175,7 @@ const farm: Installation = {
 	],
 };
 const release: Installation = {
+	templatePads: { main: 1, canary: 3 },
 	pads: deck(['client', 'Crews'], ['app', 'Node.js'], ['worker', 'Host'], ['app', 'Trial']),
 	hosts: [rack('Host', 2, 0)],
 	hostPads: [2],
@@ -422,7 +438,7 @@ export const seniorClusters = [
 		farm,
 		[0, 0, 0, 0, 0, 0, 0],
 		'Six launch masters',
-		'Six three-part masters reach RabbitMQ at 1 s. Each needs a GPU for 4.5 s. Spot hosts disappear from 5 to 8 s. Deliver all six by 18 s.',
+		'Six masters reach RabbitMQ at 1 s. Stamp the Job to request FFmpeg Pods. Each needs a GPU for 4.5 s. Spot hosts disappear from 5 to 8 s. Deliver all six by 18 s.',
 		'Compare Pods waiting for a GPU, Pods barred from its pool and work interrupted in flight. A Job stops after its completion count.',
 	),
 	cluster(

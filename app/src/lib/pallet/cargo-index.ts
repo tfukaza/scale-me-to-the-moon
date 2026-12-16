@@ -8,7 +8,7 @@ import { statusArt } from './status-art';
 import { jobs, paper } from './receipts.json';
 import status from './status.json';
 import { partArt, jointArt, returnArt } from './works/returns';
-import { frames as parts, names, ghosts } from './works/parts.json';
+import { film, frames as parts, names, ghosts } from './works/parts.json';
 import { coupled, tags, bands } from './works/joints.json';
 import { cones, engines, modelArt, prepareModels, rockets } from './works/model-art';
 import { links } from './works/models.json';
@@ -95,6 +95,11 @@ export const cargoIndex: readonly CargoFamily[] = [
 		note: 'A film strip marks an encoded output. Forwarding, waiting and copying leave the lid alone.',
 		samples: colors.flatMap((color, key) => [false, true].map(encoded =>
 			painted(color + (encoded ? ' · encoded' : ' · input'), (c, x, y) => box(c, x, y, key, 1, encoded)))),
+	},
+	{
+		name: 'Rendered film', shelf: 'Packages', source: 'parts', change: 'Shape',
+		note: 'One frame rises for each finished render. The original order still holds all the source parts.',
+		samples: [frames('Launch film', film)],
 	},
 	{
 		name: 'Pallet seals', shelf: 'Packages', source: 'yard', change: 'Key mask',

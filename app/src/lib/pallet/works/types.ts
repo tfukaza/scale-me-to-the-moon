@@ -14,6 +14,8 @@ export interface Pad {
 	routesFrom?: number;
 }
 export interface Socket {
+	/** The control is bolted to either the host or the workload template. */
+	podControl?: 'hardware' | 'purchase' | 'toleration' | 'parallel';
 	/** The same routing choice controls the local module and the remote path. */
 	local?: { host: number; machine: NonNullable<Mark['localWorkKind']>; value: 0 | 1 };
 	/** Fitted by default only when opening a build from before these sockets existed. */
@@ -162,7 +164,18 @@ export interface Line<T extends OrderCard = OrderCard> {
 	run: (card: T, pins: readonly number[], seed: number) => Receipt;
 }
 
+/** What the scheduler requested, admitted and left waiting at one instant.
+ * A Pod in startup is already placed, even though it is not ready yet. */
+export interface PodState {
+	at: number;
+	desired: number;
+	ready: number;
+	pending: number;
+	reason: string;
+}
+
 export interface Fitted {
+	controller?: PodState[];
 	schedule?: Schedule;
 	/** Actual cluster placement after each change, in host capacity units. */
 	host?: {

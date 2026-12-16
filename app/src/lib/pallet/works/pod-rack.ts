@@ -1,4 +1,5 @@
 import { aperture, box, stamp, tray } from '../cargo';
+import { groundOffset, halfTile } from './workshop-camera';
 import type { Fitted, Mark } from './types';
 import type { WorkerTrace } from './worker-trace';
 import { agent, base, boot, clamp, empty, fault, head, ram, shuttle, sidecar, support, upgrade, video, web } from './pod-rack.json';
@@ -6,6 +7,57 @@ import { agent, base, boot, clamp, empty, fault, head, ram, shuttle, sidecar, su
 export const podArt = '/machines/pallet-pods.png';
 type Host = NonNullable<Fitted['host']>;
 type Pod = Host['placements'][number]['pods'][number];
+
+interface Rail {
+	x: number;
+	y: number;
+	width: number;
+}
+
+// The slots follow a U around the plate. Omit every seam inside the
+// same reservation, including facing slots on the two different rows.
+function podRim(pod: Pod, slot: number, cols: number, rows: number) {
+	const owns = (i: number) => i >= pod.offset && i < pod.offset + pod.units;
+	const returning = slot >= cols;
+	const opposite = 2 * cols - 1 - slot;
+	const column = returning ? opposite : slot;
+	const step = returning ? -1 : 1;
+	const left = column > 0 && owns(slot - step);
+	const right = column < cols - 1 && owns(slot + step);
+	// On the more widely spaced mounts, extend the rim across the gap
+	// between two blades. Keep the two rows registered at the bend.
+	const depth = halfTile.x;
+	const end = (joined: boolean) => cols > 3 ? depth / 2 : joined ? depth : 8;
+	const u0 = -end(left || (rows > 1 && column > 0));
+	const u1 = end(right || (rows > 1 && column < cols - 1));
+	const height = groundOffset + (pod.ready || pod.failed ? 22 : 19);
+	const rear: Rail[] = [], lit: Rail[] = [], shaded: Rail[] = [];
+	// Rasterize once per placement. Recess the back rail behind the
+	// moving distributor, leaving both ends visible on the shoulder.
+	function edge(x: number, y: number, width: number, slope: number, back: boolean) {
+		for (let i = 0; i <= width; i++) {
+			const dx = x + i;
+			const dy = Math.round((y + slope * i) * halfTile.y / halfTile.x) - height;
+			const runs = back && Math.abs(dx) < 5 ? rear : slope > 0 ? lit : shaded;
+			const prior = runs.at(-1);
+			if (prior && prior.y === dy && prior.x + prior.width === dx) prior.width++;
+			else runs.push({ x: dx, y: dy, width: 1 });
+		}
+	}
+	if (!returning || !owns(opposite)) edge(u0 + depth, u0 - depth, u1 - u0, 1, true);
+	if (!left) edge(u0 - depth, u0 + depth, 2 * depth, -1, true);
+	if (returning || !owns(opposite)) edge(u0 - depth, u0 + depth, u1 - u0, 1, false);
+	if (!right) edge(u1 - depth, u1 + depth, 2 * depth, -1, false);
+	return { rear, lit, shaded };
+}
+
+function rail(c: CanvasRenderingContext2D, x: number, y: number, runs: Rail[], nickel: string) {
+	if (!runs.length) return;
+	c.fillStyle = '#0c1721';
+	for (const run of runs) c.fillRect(x + run.x, y + run.y + 1, run.width, 2);
+	c.fillStyle = nickel;
+	for (const run of runs) c.fillRect(x + run.x, y + run.y, run.width, 1);
+}
 
 function housing(pod: Pod | undefined, unit: number, assembly = false) {
 	if (!pod) return empty;
@@ -102,7 +154,7 @@ export function podRack(host: Host, worker?: WorkerTrace) {
 		const column = row % 2 ? cols - 1 - (slot % cols) : slot % cols;
 		const u = column * (cols <= 3 ? 2 : 1) - (cols <= 3 ? cols - 1 : Math.floor(cols / 2));
 		const v = row * 2 - (rows - 1);
-		return { slot, dx: (u - v) * 12, dy: (u + v) * 7 };
+		return { slot, dx: (u - v) * halfTile.x, dy: (u + v) * halfTile.y };
 	});
 	const backToFront = [...mounts].sort((a, b) => a.dy - b.dy);
 	const poses = host.placements.map(({ at, pods }) => {
@@ -119,7 +171,8 @@ export function podRack(host: Host, worker?: WorkerTrace) {
 				}
 			}
 			const socket = pod?.ready && !pod.failed && slot === pod.offset;
-			return { dx, dy, index, bar, socket, cells: housing(pod, slot, host.assembly), cpu: visits.get(index) };
+			const frame = pod && podRim(pod, slot, cols, rows);
+			return { dx, dy, index, bar, socket, frame, cells: housing(pod, slot, host.assembly), cpu: visits.get(index) };
 		});
 		return { at, blades };
 	});
@@ -135,7 +188,7 @@ export function podRack(host: Host, worker?: WorkerTrace) {
 		let job: Mark | undefined;
 		let phase = 0;
 		for (const blade of poses[i].blades) {
-			const { dx, dy, index, cells, cpu, bar } = blade;
+			const { dx, dy, index, cells, cpu, bar, frame } = blade;
 			let pose = 0;
 			if (cells.length > 1) {
 				const progress = cpu?.phase(now) ?? -1;
@@ -158,7 +211,12 @@ export function podRack(host: Host, worker?: WorkerTrace) {
 					pose = still ? 5 : 1 + Math.round(7 * (1 - Math.abs(2 * travel - 1)));
 				}
 			}
+			if (frame) rail(c, x + dx, mount + dy, frame.rear, '#99ada5');
 			stamp(c, sheet, x + dx, mount + dy, cells[pose]);
+			if (frame) {
+				rail(c, x + dx, mount + dy, frame.lit, '#d5ddd4');
+				rail(c, x + dx, mount + dy, frame.shaded, '#99ada5');
+			}
 			if (bar) stamp(c, sheet, x + dx, mount + dy, bar);
 		}
 		if (waiting) {

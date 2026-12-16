@@ -24,6 +24,7 @@ function workerLab(
 		const cargo = (foreground ? [1] : render ? [0] : [3, 4]).map((n) => piece(n, key));
 		work.push({
 			at, key, foreground, kind: foreground ? 'Lookup' : item, operation: 'produce',
+			product: render && !foreground ? 'rendered' : undefined,
 			work: foreground ? 20 : service, expiry: at + (foreground ? 80 : service * 2 + 60),
 			box: { wanted: cargo, payload: cargo },
 		});

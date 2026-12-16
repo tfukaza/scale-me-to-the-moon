@@ -11,12 +11,12 @@ import { base, boot, clamp, head, support, empty, web, video, agent, sidecar, fa
 
 const chapter = (key: string) => kitShifts.find((s) => s.key === 'kits/' + key)!;
 
-function rack(play: Playback, pad: number) {
+function rack(play: Playback, pad: number, fillRect: CanvasRenderingContext2D['fillRect'] = () => {}) {
 	const station = play.stations[pad];
 	const draw = podRack(play.receipt.fitted![pad].host!, station.worker);
 	const sheet = {} as HTMLImageElement;
 	const drawImage = vi.fn<(image: CanvasImageSource, ...coords: number[]) => void>();
-	const c = { drawImage, save() {}, beginPath() {}, rect() {}, clip() {}, restore() {} } as unknown as CanvasRenderingContext2D;
+	const c = { drawImage, fillRect, save() {}, beginPath() {}, rect() {}, clip() {}, restore() {} } as unknown as CanvasRenderingContext2D;
 	return (at: number, reduced = false) => {
 		play.seek(at);
 		drawImage.mockClear();
@@ -31,6 +31,49 @@ function rack(play: Playback, pad: number) {
 
 const tile = (sprite: number[]) => sprite.slice(0, 2).join('/');
 
+it.each([
+	{ pins: [4, 1], groups: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1] },
+	{ pins: [2, 1], groups: [1, 1, 1, 1, 2, 2, 2, 2, 0, 0] },
+	{ pins: [0, 4], groups: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },
+])('encloses exactly the admitted slots of each Pod in Ten launches ($pins)', ({ pins, groups }) => {
+	const play = new Playback(chapter('shared-machine/2'), pins);
+	// Flood from each blade center through the projected nickel lines.
+	// Outside the rack is group zero, including any unoccupied slots.
+	const width = 128;
+	const pixels = new Int16Array(width * 128);
+	const index = (x: number, y: number) => (y + 112) * width + x + 64;
+	const frame = rack(play, 2, (x, y, w, h) => {
+		if (h === 1) pixels.fill(-1, index(x, y), index(x + w, y));
+	});
+	const centers = [
+		[-12, -21], [0, -14], [12, -7], [24, 0], [36, 7],
+		[12, 21], [0, 14], [-12, 7], [-24, 0], [-36, -7],
+	];
+	for (const at of [0, 1002, 3000, 999]) {
+		pixels.fill(0);
+		frame(at);
+		let next = 0;
+		function region(start: number) {
+			if (pixels[start]) return pixels[start] - 1;
+			const stack = [start];
+			pixels[start] = ++next;
+			while (stack.length) {
+				const i = stack.pop()!;
+				for (const j of [i - 1, i + 1, i - width, i + width]) {
+					if (pixels[j] === 0) {
+						pixels[j] = next;
+						stack.push(j);
+					}
+				}
+			}
+			return next - 1;
+		}
+		region(0);
+		const height = at < 1000 ? 73 : 76;
+		expect(centers.map(([x, y]) => region(index(x, y - height)))).toEqual(groups);
+	}
+});
+
 it('hands off the tracked revision through the assigned socket and two wells, including rewind', () => {
 	const pod = { id: 12, slot: 4, offset: 1, units: 1, ready: true };
 	const host: NonNullable<Fitted['host']> = {
@@ -42,7 +85,7 @@ it('hands off the tracked revision through the assigned socket and two wells, in
 	const caseArt = {} as HTMLImageElement, rackArt = {} as HTMLImageElement;
 	prepareCargo(caseArt);
 	const drawImage = vi.fn<(image: CanvasImageSource, ...coords: number[]) => void>();
-	const c = { drawImage, save() {}, beginPath() {}, rect() {}, clip() {}, restore() {} } as unknown as CanvasRenderingContext2D;
+	const c = { drawImage, fillRect() {}, save() {}, beginPath() {}, rect() {}, clip() {}, restore() {} } as unknown as CanvasRenderingContext2D;
 	function frame(at: number, waiting: Mark[] = []) {
 		worker.seek(at);
 		drawImage.mockClear();

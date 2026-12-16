@@ -10,7 +10,7 @@ import { jobStamp } from '../job-stamp';
 import { juniorLine } from '../junior-line';
 import { juniorRecords } from '../junior-records';
 import { Playback } from '../playback';
-import { frames as pieces } from '../parts.json';
+import { film, frames as pieces } from '../parts.json';
 import { frames } from '../returns.json';
 import type { Mark } from '../types';
 import { uplink } from '../uplink';
@@ -71,6 +71,34 @@ function paint() {
 		ink: fillRect.mock.calls,
 	};
 }
+
+it('shows the original GPU order through reclaim and lifts just one film after the replacement finishes', () => {
+	const shift = campaign.find((s) => s.key === 'kits/overnight-farm/1')!;
+	const play = new Playback(shift, [1, 0, 1, 2, 0, 0, 0]);
+	const { marks } = play.receipt;
+	const first = marks.find((m) => m.key === 1 && m.request)!;
+	expect(first).toMatchObject({ at: 16504, product: 'rendered' });
+	expect(first.request?.at).toBe(1000);
+	const history = marks.filter((m) => m.inFlight === first.request);
+	expect(history.map((m) => m.at)).toEqual([1000, 1004, 5000, 12004]);
+	for (const visit of history) {
+		play.seek(visit.at, marks.indexOf(visit));
+		expect(play.pendingOrder).toBe(first);
+		expect(visit.product).toBeUndefined();
+		expect(play.liftReply).toBeUndefined();
+	}
+	const original = paint();
+	original.lift(first, true);
+	expect(original.sprites(parts)).toEqual([0, 3, 2].map((i) => pieces[i][0].slice(0, 4)));
+	const delivered = paint();
+	delivered.dock(play, first.at);
+	delivered.inspect(first);
+	expect(delivered.sprites(parts)).toEqual([film[5].slice(0, 4), film[5].slice(0, 4)]);
+	const rewind = paint();
+	rewind.dock(play, first.at - 1);
+	expect(rewind.sprites(parts)).toEqual([]);
+	expect(marks.filter((m) => m.product).map((m) => m.key)).toEqual([1, 2, 3]);
+});
 
 it('keeps sending, receiving and printing on different mounts during a mixed burst', () => {
 	const mixed = extras.get(juniorKits.find((s) => s.key === 'kits/request-path/3')!)!;

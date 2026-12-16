@@ -42,6 +42,7 @@ const modes = [
 	'repairs',
 	'rush',
 	'pods',
+	'job-template',
 	'hosts',
 	'writes',
 	'sites',
@@ -94,7 +95,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 		name === 'sender' ? { deviceScaleFactor: 1.25, viewport: { width: 1440, height: 900 } } :
 		name === 'modem' ? port : name === 'jobs' ? phone : name === 'opener' ? opener : floors ? tower : pad ? close : adjacent ? deck : wide;
 	const page = await browser.newPage(
-		['crafting', 'repairs', 'rush', 'pods', 'construction'].includes(name) ? { viewport: { width: 1360, height: 840 }, deviceScaleFactor: 1 } : camera,
+		['crafting', 'repairs', 'rush', 'pods', 'job-template', 'construction'].includes(name) ? { viewport: { width: 1360, height: 840 }, deviceScaleFactor: 1 } : camera,
 	);
 	const tutorial = name === 'construction';
 	const path = tutorial ? site + '/tutorial' : site + '/campaign?chapter=' + chapter + '&goal=' + goal + (extra ? '&extra=1' : '');
@@ -726,6 +727,13 @@ try {
 		await film('byline', 1, 5, { pad: 2, pins: [0, 1, 0], clip: 'recall' });
 		await film('product-catalog', 3, 8, { pad: 2, pins: [33, 1, 0], clip: 'hundred' });
 		await stitch(['recall', 'hundred'], 'postgres-batches');
+	} else if (name === 'job-template') {
+		// Same three requests. Change eligibility, then host lifetime.
+		await film('overnight-farm', 1, 2, { pins: [1, 1, 0, 2, 0, 0, 0], clip: 'barred' });
+		await film('overnight-farm', 1, 7, { pins: [1, 0, 1, 2, 0, 0, 0], skip: 3.5, clip: 'reclaim' });
+		await film('overnight-farm', 1, 5, { pins: [1, 1, 1, 2, 0, 0, 0], skip: 3, clip: 'owned' });
+		await film('overnight-farm', 1, 3, { pins: [1, 1, 1, 2, 0, 0, 0], skip: 9, clip: 'delivery' });
+		await stitch(['barred', 'reclaim', 'owned', 'delivery'], 'job-template');
 	} else if (name === 'pods') {
 		// Hold the workload and host fixed. Compare one, five and ten
 		// independently running motors at the same point in the batch.

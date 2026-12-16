@@ -99,6 +99,7 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 		// departure below after reserving the delivery.
 		if (mark.from !== undefined) mark.departed = mark.at;
 		mark.deliveryId = job.id;
+		if (job.work.product) mark.inFlight = effects.inputFor(job.work);
 		mark.lane = lane(source);
 		if ((mark.op === 'wait' || mark.op === 'work') && job.kind === batch.priority) mark.urgent = true;
 	}

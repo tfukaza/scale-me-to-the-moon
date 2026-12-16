@@ -20,18 +20,23 @@ async function find(query) {
 	await input.press('Enter');
 }
 
-async function equip(options) {
-	await click('GPU pool · Fit parts');
-	for (const [slot, option] of options) {
-		await page.locator('[data-slot="' + slot + '"]').click();
-		await page.locator('[data-part="' + option + '"]').click();
-	}
-	await click('Close parts');
+const control = (key) => page.locator('[data-pod="' + key + '"]');
+
+async function checkDetent(key) {
+	const lever = control(key);
+	assert.equal(await lever.getAttribute('aria-pressed'), 'true');
+	// The top half of the raised contact sits outside the flat socket diamond.
+	const { x, y, width, height } = await lever.boundingBox();
+	await page.mouse.click(x + width * 31 / 48, y + height * 3 / 28);
+	assert.equal(await lever.getAttribute('aria-pressed'), 'false', key + ' upper contact');
+	await lever.click();
 }
 
 async function run() {
+	const before = await control('hardware').boundingBox();
 	await click('Finish');
 	const result = await screen();
+	assert.deepEqual(await control('hardware').boundingBox(), before, 'Finish moved the render host');
 	await click('Receipts');
 	const events = await page.locator('dialog[open]').innerText();
 	const numbers = [...events.matchAll(/video #(\d+) waiting in RabbitMQ/g)].map((m) => +m[1]);
@@ -79,11 +84,28 @@ try {
 	const cpu = await run();
 	assert.match(cpu.result, /Packages ready · 0 < 6/);
 	assert.match(cpu.result, /Requires GPU/);
-	await equip([[0, 1], [2, 1], [3, 2]]);
+	await control('hardware').click();
+	await checkDetent('hardware');
+	await control('parallel-1').dragTo(control('parallel-3'));
+	const barred = await run();
+	assert.match(barred.result, /3 pending/);
+	assert.match(barred.result, /Untolerated NoSchedule/);
+	await control('toleration').focus();
+	await page.keyboard.press('Enter');
+	await checkDetent('toleration');
 	const spot = await run();
 	assert.match(spot.result, /Packages ready · 3 < 6/);
 	assert.match(spot.events, /video #[1-6] interrupted/);
-	await equip([[1, 1], [3, 1]]);
+	await control('purchase').click();
+	await checkDetent('purchase');
+	await control('parallel-2').click();
+	await click('Undo');
+	assert.equal(await control('parallel-3').getAttribute('aria-pressed'), 'true');
+	await control('parallel-2').click();
+	assert.equal(await control('parallel-1').getAttribute('aria-label'), 'Request 1 Pod');
+	await click('Remove stamp 2 · Request 1 Pod');
+	assert.equal(await control('parallel-2').getAttribute('aria-pressed'), 'false');
+	await click('Request 2 Pods');
 	const owned = await run();
 	assert.match(owned.result, /Packages ready · 6 ≥ 6/);
 	assert.doesNotMatch(owned.events, /interrupted/);

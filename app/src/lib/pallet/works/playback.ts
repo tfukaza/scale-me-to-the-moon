@@ -12,7 +12,7 @@ import type { Shift } from './catalog';
 import { ReplayPace } from './replay-pace';
 import { EncoderTrace } from './encoder';
 import { ModuleTrace, type ModuleFrame } from './module-trace';
-import type { Receipt, Mark, Check, Machine, Fitted } from './types';
+import type { Receipt, Mark, Check, Machine, Fitted, PodState } from './types';
 import { Intake, spillDuration, type IntakeStay } from '../progress';
 import { DockTrace } from './dock-trace';
 import { SenderTrace } from './sender-trace';
@@ -162,6 +162,9 @@ export class StationView {
 	readonly worker?: WorkerTrace;
 	readonly bucket?: BucketTrace;
 	readonly schedule?: ScheduleTrace;
+	private readonly controller?: readonly PodState[];
+	private position = -1;
+	pods?: PodState;
 	readonly mysql?: MySQLTrace;
 	readonly cores?: CoreTrace;
 	readonly pickup: readonly number[];
@@ -218,6 +221,7 @@ export class StationView {
 			for (let i = 0; i < Math.max(1, this.localCpus.length); i++) this.feeds.push(new LocalFlow(pace));
 		}
 		if (fitted?.bucketSources && pace) this.bucket = new BucketTrace(indexOnDeck, marks, pace, fitted.bucketSources);
+		this.controller = fitted?.controller;
 		if (fitted && pace) this.schedule = ScheduleTrace.from(fitted, marks, pace);
 		if (kind === 'store' && pace && marks.some(m => m.pad === indexOnDeck && m.stock))
 			this.mysql = new MySQLTrace(indexOnDeck, marks, pace);
@@ -361,6 +365,12 @@ export class StationView {
 		this.encoder?.seek(now);
 		this.bucket?.seek(now);
 		this.schedule?.seek(now);
+		if (this.controller) {
+			const states = this.controller;
+			while (this.position >= 0 && states[this.position].at > now) this.position--;
+			while (this.position + 1 < states.length && states[this.position + 1].at <= now) this.position++;
+			this.pods = states[this.position];
+		}
 		this.mysql?.seek(now);
 		this.worker?.seek(now);
 		this.cores?.seek(now);
@@ -528,6 +538,7 @@ export class Playback {
 	readonly boxes: number[] = [];
 	private readonly clientReplies: number[] = [];
 	private readonly dispatches: Mark[] = [];
+	private readonly byRequest = new Map<NonNullable<Mark['request']>, Mark>();
 	/** Most recent input on the lift. The order slip never exposes its future response. */
 	dispatched?: Mark;
 	box?: Mark;
@@ -647,6 +658,9 @@ export class Playback {
 				this.dispatches.length = n;
 			} else this.dispatches.sort((a, b) => a.request!.at - b.request!.at);
 			this.preview = this.dispatches[0];
+			// An interrupted intake can have a refusal but no packing slip.
+			if (r.marks.some((m) => m.inFlight))
+				for (const m of r.marks) if (m.request) this.byRequest.set(m.request, m);
 		} else this.preview = r.marks.find((m) => m.models && m.slip);
 		this.pages = r.marks.some((m) => m.slip !== undefined);
 		this.inspect =
@@ -688,8 +702,11 @@ export class Playback {
 			// or an intermediate stop can still be open in the cutaway above it.
 			const sent = this.dispatched?.request?.at ?? -Infinity;
 			this.liftReply = this.delivered && this.delivered.at >= sent ? this.delivered : undefined;
-			this.pendingOrder =
-				!this.chosen?.order && now < this.receipt.duration && sent > (this.box?.at ?? -Infinity)
+			// A selected worker can be processing an older request, even
+			// after another customer has received a complete reply.
+			this.pendingOrder = now < this.receipt.duration && this.chosen?.inFlight
+				? this.byRequest.get(this.chosen.inFlight)
+				: !this.chosen?.order && now < this.receipt.duration && sent > (this.box?.at ?? -Infinity)
 					? this.dispatched
 					: undefined;
 		}

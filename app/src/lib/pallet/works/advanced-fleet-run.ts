@@ -1,3 +1,4 @@
+import { excluded } from '../../game/infrastructure/capacity';
 import { InfrastructureRun } from '../../game/infrastructure/runtime';
 import type { Infrastructure, Requests } from '../../game/infrastructure/plan';
 import { connects, type Transit } from '../../game/infrastructure/regions';
@@ -64,7 +65,14 @@ function backlog(
 	}
 	if (pool && hostPad !== undefined && pending.length) {
 		const reason = pool.reason(spec);
-		if (reason) return { pad: hostPad, summary: 'Pod blocked · ' + reason };
+		if (reason) {
+			// A missing GPU belongs to the host. Once that requirement is
+			// met, an untolerated taint is edited on the requesting template.
+			const template = hosts.templatePad(spec.id);
+			const permission = template !== undefined && excluded(pool.taint, spec.tolerate) &&
+				!pool.exclusion({ ...spec, tolerate: true });
+			return { pad: permission ? template : hostPad, summary: 'Pod blocked · ' + reason };
+		}
 	}
 	const pad = workerPad ?? hostPad;
 	if (pad === undefined) return;
@@ -101,6 +109,8 @@ function jobs(card: Cluster, run: InfrastructureRun, slip: Slip, hosts: HostedPo
 			arrived ? 'Result' : 'Held',
 		);
 		if (mark.slip?.complete) {
+			const product = card.batches![parcel.service].product;
+			if (product) mark.product = product;
 			completed++;
 			slip.review = { box: mark };
 		} else {
@@ -122,9 +132,11 @@ function jobs(card: Cluster, run: InfrastructureRun, slip: Slip, hosts: HostedPo
 			const batch = card.batches![service];
 			const incoming = batch.contents.map((part) => piece(part, key));
 			const step = slip.mark(at, queue, 'wait', key, label + ' waiting in RabbitMQ.', 0, slip.duration);
+			const request = requestSlip(at, 'Create', 'Package', label, incoming);
+			step.inFlight = request;
 			parcels.set(id, {
 				service,
-				request: requestSlip(at, 'Create', 'Package', label, incoming),
+				request,
 				wanted: batch.wanted.map((part) => piece(part, key)),
 				step,
 			});
@@ -136,12 +148,13 @@ function jobs(card: Cluster, run: InfrastructureRun, slip: Slip, hosts: HostedPo
 			// The scheduler reserves a Pod at dispatch. Its motor starts
 			// after the actual four-millisecond transfer to the host.
 			if (worker !== machine)
-				slip.mark(at, worker!, 'work', key, label + ' dispatched to ' + node + '.', queue);
+				slip.mark(at, worker!, 'work', key, label + ' dispatched to ' + node + '.', queue).inFlight = parcel.request;
 			parcel.step = slip.mark(
 				start!, machine!, 'work', key, node + ' received ' + label + '.',
 				worker === machine ? queue : worker, slip.duration,
 			);
 			parcel.step.departed = at;
+			parcel.step.inFlight = parcel.request;
 			parcel.due = due;
 			if (pod !== undefined) parcel.step.workerSlot = hosts.slot(pod);
 		} else if (event === 'retry') {
@@ -154,6 +167,7 @@ function jobs(card: Cluster, run: InfrastructureRun, slip: Slip, hosts: HostedPo
 				worker,
 				slip.duration,
 			);
+			parcel.step.inFlight = parcel.request;
 			if (machine !== undefined && !interruptions.has(service)) {
 				parcel.step.diagnosis = { pad: machine, summary: label + ' interrupted · ' + at / 1000 + ' s' };
 				interruptions.set(service, parcel.step);
@@ -440,6 +454,7 @@ export function runCluster(card: Cluster, pins: readonly number[], seed: number)
 	const run = new InfrastructureRun(plan, demand, seed);
 	const s = new Slip(demand.duration * 1000);
 	const hosts = new HostedPods(run, card.pads.length, card.hostPads);
+	for (const [id, pad] of Object.entries(card.templatePads ?? {})) hosts.template(id, pad);
 	const timers = run.controller.groups.flatMap(group => {
 		const pad = card.workerPads?.[group.spec.service];
 		if (pad === undefined || card.pads[pad].kind !== 'cron') return [];
@@ -464,6 +479,7 @@ export function runCluster(card: Cluster, pins: readonly number[], seed: number)
 				entries.push({ at, value: group.due, waiting: group.pending.length });
 		}
 		const frame = run.snapshot();
+		hosts.recordControllers(frame, at);
 		for (const node of frame.nodes) {
 			const pad = hosts.pads.get(node.id)!;
 			hosts.record(node, at);
@@ -480,11 +496,11 @@ export function runCluster(card: Cluster, pins: readonly number[], seed: number)
 			s.mark(
 				at,
 				pad,
-				node.phase === 'ready' ? 'work' : 'off',
+				node.phase === 'ready' || node.phase === 'starting' ? 'work' : 'off',
 				second,
 				node.id +
 					' ' +
-					(reclaimed ? 'Spot reclaimed' : node.phase) +
+					(reclaimed ? 'Spot reclaimed' : node.phase === 'starting' ? 'booting · ' + node.seconds + ' s until ready' : node.phase) +
 					' · ' +
 					node.used +
 					'/' +
@@ -511,12 +527,13 @@ export function runCluster(card: Cluster, pins: readonly number[], seed: number)
 			}
 		for (const g of frame.groups) {
 			const id = 'pending/' + g.id;
-			if (g.pending && prior.get(id) !== g.reason) {
+			const signature = g.pending + '/' + g.reason;
+			if (g.pending && prior.get(id) !== signature) {
 				const blocked = hosts.conflict((w) => w.id === g.id);
-				const mark = s.mark(at, blocked?.pad ?? card.queue ?? 1, 'work', second, g.id + ' · ' + g.pending + ' waiting · ' + g.reason);
+				const mark = s.mark(at, blocked?.pad ?? card.templatePads?.[g.id] ?? card.queue ?? 1, 'work', second, g.id + ' · ' + g.pending + ' waiting · ' + g.reason);
 				if (blocked) mark.diagnosis = blocked;
 			}
-			prior.set(id, g.reason);
+			prior.set(id, signature);
 		}
 		run.advanceTo(at + 1000);
 		if (card.fiber) {
@@ -534,6 +551,11 @@ export function runCluster(card: Cluster, pins: readonly number[], seed: number)
 		}
 	}
 	const f = run.snapshot();
+	// Keep the sampled reply at its destination. A known slot conflict
+	// takes precedence over the logging control and the run-wide totals.
+	const unlogged = s.focus.get('logged');
+	if (unlogged && card.logPad !== undefined && f.logged < f.served)
+		unlogged.diagnosis ??= { pad: card.logPad, summary: 'Run · ' + f.logged + '/' + f.served + ' replies logged' };
 	const completed = close?.() ?? f.completed;
 	const trial = (f.versions[2] ?? 0) - f.updated;
 	if (card.fiber)

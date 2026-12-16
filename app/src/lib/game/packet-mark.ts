@@ -80,6 +80,8 @@ export interface Mark {
 	/** Physical source queue, independent of the parcel's service class. */
 	lane?: 0 | 1;
 	request?: RequestSlip;
+	/** The original dispatch during a worker visit or retry, before a verdict exists. */
+	inFlight?: RequestSlip;
 	/** A ledger observation, work in progress or a save receipt is distinct from a shipment. */
 	stage?:
 		| 'Incoming'
@@ -122,7 +124,7 @@ export interface Mark {
 	/** Physical record identity when key tracks an individual request or delivery. */
 	stockKey?: number;
 	/** The observed contents after a transform, independent of storage and revision. */
-	product?: 'encoded';
+	product?: 'encoded' | 'rendered';
 	/** A conditional row change takes effect only at the end of the visit.
 	 * A rejected ticket leaves the current hold intact. */
 	stock?: {

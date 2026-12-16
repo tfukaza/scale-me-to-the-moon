@@ -23,6 +23,8 @@
 	import type { LocalBay } from './local-bay';
 	import { localRise, localSeat } from './local-machine';
 	import WorkshopCue from './WorkshopCue.svelte';
+	import PodTargets from './PodTargets.svelte';
+	import { podPanel } from './pod-panel';
 	import type { Lesson, Cue } from './tutorial';
 	import { isDispatch, routePin, platformsFor, platformMount, readFilter, tierRise } from './platform';
 	import { modelArt, recipeModel } from './model-art';
@@ -159,6 +161,12 @@
 	let tool = $state<Tool>();
 	let modulePad = $state(-1);
 	const floor = $derived(sitePlan(baseFloor, layout));
+	const panels = $derived(floor.bases.map((base) => podPanel(floor.camera, base, card.sockets)));
+	const hasPodPanels = $derived(panels.some(Boolean));
+	function podState(pad: number) {
+		void time;
+		return play.stations[pad].pods;
+	}
 	let art = $state.raw<Awaited<ReturnType<typeof worksArt>>>();
 	let render = $state.raw<ReturnType<typeof printFloor>>();
 	let cuts = $state.raw<readonly CutHandle[]>([]);
@@ -434,8 +442,9 @@
 	);
 	// A bill, queue or outage has a journal entry of its own. The previous
 	// package may belong to another customer, or even another forecast.
+	const jobVisit = $derived(stepped && stamp?.inFlight && time < receipt.duration ? stamp : undefined);
 	const logEntry = $derived.by(() => {
-		if (!campaign || running) return;
+		if (!campaign || running || jobVisit) return;
 		const entry = fault ?? (stepped ? stamp : undefined);
 		if (recipe && entry?.op === 'wait') return entry;
 		return card.cargo === 'order' && !entry?.order ? entry : undefined;
@@ -474,7 +483,8 @@
 	const request = $derived(showingOrder ? (pending ?? delivery ?? play.preview)?.request : undefined);
 	// A full buffer rejected the incoming pallet before a reply could exist.
 	const dropped = $derived(delivery?.bufferFull ? delivery.request : undefined);
-	const stage = $derived(dropped ? 'Dropped' : delivery?.stage);
+	const film = $derived(delivery?.product === 'rendered' ? 'Film #' + delivery.key : undefined);
+	const stage = $derived(dropped ? 'Dropped' : film ?? delivery?.stage);
 	const order = $derived(input?.order ?? request?.order ?? dropped?.order ?? (delivery ?? play.preview)?.order);
 	const pageCount = $derived(Math.max(1, Math.ceil((order?.wells.length ?? 0) / 6)));
 	const orderPage = $derived(Math.min(pageCount - 1, sheet));
@@ -485,6 +495,7 @@
 			!!delivery.order.actual.length,
 	);
 	const items = $derived(
+		film && !showingOrder && !input ? 'Rendered film #' + delivery?.key :
 		order?.wells
 			.slice(orderPage * 6, orderPage * 6 + 6)
 			.flatMap((w) => {
@@ -551,7 +562,7 @@
 					: saved && delivery?.stored
 						? delivery.stored.text
 						: request
-							? request.operation + ' · ' + request.object + ' ' + request.address
+							? jobVisit?.text ?? request.operation + ' · ' + request.object + ' ' + request.address
 							: saved && delivery?.order
 								? 'Requested parts'
 								: lookupStamps && !input
@@ -1340,7 +1351,7 @@
 {/snippet}
 
 <main style:--recipe-sheet={recipeSheet} use:pixelDensity class:above class:expanse={!!card.site} class:flight={!!campaign} class:stocked={stock}>
-	<div class="ticket-space" class:reserve={recipe && compact && !details}>
+	<div class="ticket-space" class:reserve={(recipe || hasPodPanels) && compact && !details}>
 	<div class="console" class:collapsed class:compact>
 		{#if card.site}
 			<header>
@@ -1593,8 +1604,8 @@
 								>
 									{#if fault}
 										{evidence(fault)}
-									{:else if logEntry}
-										{logEntry.text}
+									{:else if logEntry || jobVisit}
+										{(logEntry ?? jobVisit)?.text}
 									{:else if delivery && (deliveryMiss || delivery.routeFault?.kind === 'echo')}
 										{evidence(delivery)}
 									{:else if editing && !end && (time === stamp.at || time < (stamp.until ?? stamp.at))}
@@ -1877,6 +1888,8 @@
 					{@const p = floor.positions[i]}
 					{@const pad = card.pads[i]}
 					{@const pins = operable[i]}
+					{@const pods = podState(i)}
+					{@const panelSeats = panels[i]}
 					{@const endpoint = canWire(i)}
 					{@const removing = tool === 'remove' && movable.has(i)}
 					{@const fixed = !pins.length && !play.bays[i]}
@@ -1939,7 +1952,7 @@
 									? ' · Inspect'
 									: ' · Fit parts')}
 						aria-describedby={staleRoute?.pad === i && !tool && !details ? 'receipt-route-hint' : undefined}
-						title={leads?.[i] || undefined}
+						title={leads?.[i] || pods?.reason || undefined}
 						aria-pressed={selected === i || modulePad === i || linkSlot === i}
 						onmouseenter={() => { hover = i; }}
 						onmouseleave={() => { if (hover === i) hover = -1; }}
@@ -1987,9 +2000,26 @@
 									: ''
 								: faultPad === i
 									? '× '
-									: ''}{pad.name}</span
+									: ''}{pad.name}{#if pods?.pending}<span class="pending"> · {pods.pending} pending</span>{/if}</span
 						>
-						{#if staleRoute?.pad === i && !tool && !details}
+						{#if panelSeats}
+							<small class="hardware">
+								{#if pods?.pending && !running}
+									<span class="pending">{pods.reason}</span>
+								{:else}
+									{#each pins as j}
+										{@const port = card.sockets[j]}
+										{#if port.podControl === 'toleration'}
+											<span>{play.pins[j] ? 'Tolerated' : 'No toleration'}</span>
+										{:else if port.podControl === 'parallel'}
+											<span>{play.pins[j] + 1} Pod{play.pins[j] ? 's' : ''}</span>
+										{:else}
+											<span>{port.options[play.pins[j]]}</span>
+										{/if}
+									{/each}
+								{/if}
+							</small>
+						{:else if staleRoute?.pad === i && !tool && !details}
 							<small class="receipt-route" id="receipt-route-hint"><PixelIcon name="Receipt" size={14} />{staleRoute.title}</small>
 						{:else if card.site && wiring && endpoint && linkSlot >= 0}
 							{@const lead = fiberSlot(linkSlot, i)}
@@ -2015,10 +2045,13 @@
 						{:else if receipt.fitted?.[i]?.offline && (details || (!ports[i].length && !direct))}
 							<small>{movable.has(i) && !attached.has(i) ? 'Unwired' : 'Offline'}</small>
 						{/if}
-						{#if !fixed && (!campaign || details) && !pins.some((j) => card.sockets[j].accessPolicy)}<small
+						{#if !panelSeats && !fixed && (!campaign || details) && !pins.some((j) => card.sockets[j].accessPolicy)}<small
 								>{pins.map(mounted).join(' · ')}</small
 							>{/if}
 					</button>
+					{#if panelSeats && !tool}
+						<PodTargets seats={panelSeats} pins={play.pins} sockets={card.sockets} {place} />
+					{/if}
 					{#if direct && pins.length && tool !== 'remove'}
 						<div
 							class="mounts"
@@ -2302,6 +2335,7 @@
 						>
 						{delivery.text}
 					{:else if stamp}<strong>{stationName(stamp)} · {timestamp(stamp.at)}</strong> {entryText(stamp)}
+					{:else if hasPodPanels}Flip the switches on the host and Job. Drag across the Job stamps to request Pods.
 					{:else}Tap a + machine, then tap or drag a part to fit it.{#if card.sockets.some((s) => s.jack !== undefined)}
 							{' '}Drag between machines to connect or cut fiber.{/if}{/if}
 				</p>
@@ -3050,6 +3084,23 @@
 		font-size: 12px;
 		line-height: 1.25;
 		text-wrap: balance;
+	}
+	.machine .pending {
+		color: #ffbd91;
+		white-space: nowrap;
+	}
+	.flight .machine:has(.pending) {
+		max-width: none;
+		width: auto !important;
+	}
+	.machine:has(.pending) > span {
+		white-space: nowrap;
+	}
+	.machine small.hardware {
+		color: var(--lunar-cyan);
+	}
+	.hardware span + span:before {
+		content: ' · ';
 	}
 	.machine small.receipt-route {
 		display: flex;

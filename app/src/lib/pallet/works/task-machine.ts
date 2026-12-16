@@ -7,6 +7,7 @@ import type { ReplayScale } from '../../game/pace';
 import type { Mark } from './types';
 import tools from './local-machine.json';
 import bench from './task-machine.json';
+import { film } from './parts.json';
 import mounts from './celery.json';
 
 export const taskArt = '/machines/pallet-task.png';
@@ -116,6 +117,7 @@ export function taskFloor(
 	screen?: number,
 	pace?: ReplayScale,
 	activityMark?: Mark,
+	print?: HTMLImageElement,
 ) {
 	const slots = encoder?.fitting.slots ?? capacity;
 	const poses = tools.machines[machine];
@@ -128,6 +130,9 @@ export function taskFloor(
 	if (phase >= 0 && reduced) phase = 0.5;
 	stamp(c, sheet, x, y, bench.body[0]);
 	if (slots && load && phase >= 0) shuttle(c, x, y, load, phase);
+	// The output well keeps the five-pixel foot below its rim so the
+	// film clears the hood. Any pickup owns the bed immediately.
+	else if (slots && print && !load) stamp(c, print, x + 24, y - 22, film[0], 5);
 	const contact = Math.round(4 * ease((0.15 - Math.abs(phase - 0.5)) / 0.08));
 	stamp(c, sheet, x, y, bench.collar[contact]);
 	stamp(c, sheet, x, y, bench.rim[0]);

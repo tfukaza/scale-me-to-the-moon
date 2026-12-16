@@ -503,19 +503,13 @@ export const lessons: readonly Lesson[] = [
 		'Worker eligibility',
 		(b) =>
 			!b.pins[0]
-				? socket(b, 2, 0, 'Masters need GPUs. Choose hardware in the GPU pool.', 1)
+				? cue('Each film needs a GPU. Flip the left switch on the render host.', '[data-pod="hardware"]')
 				: !b.pins[2]
-					? socket(b, 2, 2, 'The GPU pool bars ordinary Pods. Allow this job to tolerate its taint.', 1)
+					? cue('The host is reserved. Add a toleration to the Job so its Pods can use it.', '[data-pod="toleration"]')
 					: b.pins[3] !== 2
-						? socket(b, 2, 3, 'Each Pod takes 4.5 seconds. Try more Parallel Pods.', 2)
+						? cue('One Pod takes 4.5 seconds per film. Stamp the third socket to request three Pods.', '[data-pod="parallel-3"]')
 						: !b.pins[1]
-							? socket(
-									b,
-									2,
-									1,
-									'Spot disappears at 5 seconds. Test uninterrupted capacity under Purchase.',
-									1,
-								)
+							? cue('All three Pods share one host. Switch from Spot to Owned before the 5 s cut.', '[data-pod="purchase"]')
 							: finish('Check six completed exports against the lease.'),
 		'Watch the first batch at 5 seconds. Can the workers finish their jobs?',
 		(b) =>

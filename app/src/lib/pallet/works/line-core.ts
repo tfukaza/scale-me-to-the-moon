@@ -100,6 +100,8 @@ export function configure(card: LineCard, pins: readonly number[]): StationPlan 
 	return configurePins<StationPlan>({ ...installed, ...card.fixed }, card.sockets, pins);
 }
 export interface Work {
+	/** A successful transformation produces one item from the complete input. */
+	product?: Mark['product'];
 	/** Foreground work always runs on the app, alongside any attached tool. */
 	foreground?: boolean;
 	/** Independent request and actual payload. An empty payload requests a clone from storage. */

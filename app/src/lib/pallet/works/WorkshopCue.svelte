@@ -197,7 +197,7 @@
 	}
 	/* The floor draws its own orthographic marks. Keep the dashed focus
 	   treatment on toolbar buttons and menus. */
-	:global(main.flight button[data-cue]:not([data-pad], [data-foundation], [data-cut], [data-module-pad], [data-reply], [data-core-pad], [data-intake-pad])) {
+	:global(main.flight button[data-cue]:not([data-pad], [data-pod], [data-foundation], [data-cut], [data-module-pad], [data-reply], [data-core-pad], [data-intake-pad])) {
 		outline: var(--cue-outline, 2px dashed var(--lunar-mint));
 		outline-offset: 1px;
 	}

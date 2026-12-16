@@ -613,6 +613,7 @@ export function clusterRun(card: ClusterCard, pins: readonly number[], seed: num
 	const tier = (n: number) => (n >= 4 ? 4 : n >= 2 ? 2 : 1);
 	const assigned = new Map<number, number>();
 	const hosts = new HostedPods(run, card.pads.length, plan.hosts.map((_, i) => i + 2));
+	hosts.template(plan.workloads[0].id, 1);
 	if (d.jobs)
 		run.onJob = (event, id, _time, _service, _host, pod) => {
 			if (event === 'assigned' && pod !== undefined) assigned.set(id, hosts.slot(pod));
@@ -648,6 +649,7 @@ export function clusterRun(card: ClusterCard, pins: readonly number[], seed: num
 		const now = run.snapshot();
 		// The controller places whole Pods on its second boundary. Record
 		// those decisions before jobs start, even on a partly empty host.
+		hosts.recordControllers(now, second * 1000);
 		for (const node of now.nodes) hosts.record(node, second * 1000);
 		placement(s, now, plan, second * 1000, inactive, previous);
 		if (now.waiting !== previous?.waiting && (now.waiting || previous?.waiting))

@@ -1,5 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import { campaign } from '../course';
+import { extras } from '../catalog';
+import { localStack } from '../local-machine';
+import { film } from '../parts.json';
 import { Playback } from '../playback';
 import { WorkerTrace } from '../worker-trace';
 import { EncoderTrace } from '../encoder';
@@ -34,6 +37,56 @@ function sample(id: string, pins: number[], pad: number, machine: 'blender' | 'f
 		return drawImage.mock.calls.map((call) => call.slice(1, 5));
 	};
 }
+
+it('exposes a completed print on the idle outlet only until another slot takes the bed', () => {
+	const shift = [...extras.values()].find(s => s.key === 'kits/render-farm/2/extra')!;
+	const { drawImage, pen } = canvas();
+	const sheet = {} as HTMLImageElement, parts = {} as HTMLImageElement;
+	const print = (slots: number) => {
+		const play = new Playback(shift, [0, 0, slots, 1, 0]);
+		const s = play.stations[2];
+		return (at: number) => {
+			play.seek(at);
+			drawImage.mockClear();
+			taskFloor(pen, sheet, sheet, 0, 0, 'blender', slots, s.worker, true, -1, undefined,
+				play.pace.screenAt(at), play.pace, s.worker?.active, s.last?.product === 'rendered' ? parts : undefined);
+			return drawImage.mock.calls.find(([source]) => source === parts)?.slice(1);
+		};
+	};
+	const one = print(1);
+	expect(one(517)).toBeUndefined();
+	const frame = one(518);
+	const [u, v, w, h, dx, dy] = film[0];
+	expect(frame).toEqual([u, v, w, h - 5, 24 + dx, -38 + dy + 5, w, h - 5]);
+	expect(one(522)).toBeUndefined();
+	expect(one(2030)).toEqual(frame); // complete, even though late
+	expect(one(517)).toBeUndefined();
+	const two = print(2);
+	expect(two(518)).toBeUndefined(); // the second worker already owns the bed
+	expect(two(1272)).toEqual(frame);
+});
+
+it('clears the local output at the next pickup and on rewind without filling a lookup', () => {
+	const shift = [...extras.values()].find(s => s.key === 'kits/render-farm/1/extra')!;
+	const play = new Playback(shift, [1, 0, 0, 0, 0]);
+	const { drawImage, pen } = canvas();
+	const sheet = {} as HTMLImageElement, parts = {} as HTMLImageElement;
+	const camera = new WorkshopCamera({ w: 960, h: 680 });
+	const draw = localStack(pen, sheet, sheet, camera, camera.feet({ x: 100, y: 132 }), play.stations[0], false, parts);
+	const print = (at: number) => {
+		play.seek(at);
+		drawImage.mockClear();
+		draw('blender', true, -1);
+		return drawImage.mock.calls.find(([source]) => source === parts)?.slice(1);
+	};
+	const [u, v, w, h, dx, dy] = film[0];
+	expect(print(509)).toBeUndefined();
+	expect(print(510)).toEqual([u, v, w, h, 160 + dx, 109 + dy, w, h]);
+	expect(print(560)).toBeUndefined();
+	expect(print(580)).toBeUndefined();
+	expect(print(510)).toBeDefined();
+	expect(print(509)).toBeUndefined();
+});
 
 it('holds three finals while a preview cassette enters and exits the fourth gate', () => {
 	const draw = sample('render-farm', [2, 1, 1, 2], 3, 'blender');

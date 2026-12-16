@@ -1,7 +1,8 @@
-import { atOffset, type WorkshopCamera, type WorldPoint } from './workshop-camera';
+import { atOffset, groundOffset, type WorkshopCamera, type WorldPoint } from './workshop-camera';
 import { aperture, stamp, tray } from '../cargo';
 import type { LocalFlow } from './local-flow';
 import frames from './local-machine.json';
+import { film } from './parts.json';
 import { shadedTier, tierSupport } from './tier-shadow';
 import type { StationView } from './playback';
 import { tierRise as pitch } from './platform';
@@ -19,13 +20,16 @@ export const localArt = '/machines/pallet-local.png';
 // The gallery mouths are on the two half-tile axes of the local deck.
 // Only the outer and inner quarter of a stroke pass below a sill. The
 // middle half travels on the exposed rollers at their 7:12 pitch.
+const sill = 60;
+const rollerY = (offset: number) => -58 + Math.round(offset * 7 / 12);
+
 function carrier(
 	c: CanvasRenderingContext2D, x: number, y: number, side: -1 | 1, distance: number,
 	key: number, version: number, loaded: boolean,
 ) {
 	const along = Math.max(0, Math.min(1, (distance - 0.25) * 2));
-	const offset = 24 + Math.round(36 * along * along * (3 - 2 * along));
-	const u = x + side * offset, v = y - 58 + Math.round(offset * 7 / 12);
+	const offset = 24 + Math.round((sill - 24) * along * along * (3 - 2 * along));
+	const u = x + side * offset, v = y + rollerY(offset);
 	const depth = Math.max(0, Math.abs(distance - 0.5) * 4 - 1);
 	if (depth) aperture(c, u, v, 18);
 	tray(c, u, v + 8 + Math.round(40 * depth * depth), key, version, loaded, loaded);
@@ -60,12 +64,14 @@ export function paintLocal(
 	support?: HTMLImageElement,
 	flow?: LocalFlow,
 	reduced = false,
+	print?: HTMLImageElement,
 ) {
 	const deck = (machine ? 2 : 0) + Number(offline);
 	const host = hostProgress >= 0 ? hostProgress : progress;
 	const phase = offline ? 6 : host < 0 ? 0 : 1 + Math.min(4, Math.floor(5 * host));
 	stamp(c, img, x, y, frames.deck[deck]);
 	if (flow && !offline) gallery(c, img, x, y, flow, reduced);
+	if (print && !offline) stamp(c, print, x + sill, y + rollerY(sill) + groundOffset, film[0]);
 	stamp(c, img, x, y, frames.spindle[phase]);
 	if (support) tierSupport(c, support, x, y, offline, false);
 	if (machine) {
@@ -92,6 +98,7 @@ export function localStack(
 	target: CanvasRenderingContext2D, img: HTMLImageElement, support: HTMLImageElement,
 	camera: WorkshopCamera, feet: WorldPoint, station: StationView,
 	disconnected = false,
+	parts?: HTMLImageElement,
 ) {
 	const { x, y } = camera.anchor(feet);
 	const lanes = station.localCpus;
@@ -110,8 +117,9 @@ export function localStack(
 			const pos = lower ? y : tiers[i].y;
 			const tool = lanes[i]?.mark.localWorkKind;
 			const phase = lanes[i] && reduced ? 0.5 : station.laneProgress[i];
+			const print = !lanes[i] && station.last?.product === 'rendered' && station.last.cpu === i;
 			paintLocal(lower ? lower.begin() : target, img, x, pos, machine, tool ? phase : -1, stopped, phase,
-				lower ? support : undefined, station.feeds[i], reduced);
+				lower ? support : undefined, station.feeds[i], reduced, print ? parts : undefined);
 			if (lower) lower.paint(target, tiers[i].y - y);
 		}
 	};

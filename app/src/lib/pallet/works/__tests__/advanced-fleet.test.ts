@@ -18,7 +18,8 @@ it('fits each chapter with a stable kit and a design that needs changing', () =>
 	expect(cards).toHaveLength(14);
 	expect(wins).toHaveLength(cards.length);
 	for (const [i, card] of cards.entries()) {
-		expect(card.pads.length).toBeLessThanOrEqual(6);
+		// The seventh foundation separates the Job template from a physical host.
+		expect(card.pads.length).toBeLessThanOrEqual(card.kind === 'infrastructure' && card.templatePads ? 7 : 6);
 		if (card.goal > 1) expect(card.sockets).toBe(cards[i - 1].sockets);
 	}
 });
@@ -113,6 +114,15 @@ it('separates recurrent worker availability from logging and from arrivals', () 
 	expect(values(1, [1, 1, 1, 2, 1, 2, 2])).toEqual(values(1));
 	expect(values(1, [1, 1, 1, 2, 1, 1, 0])).toEqual([100, 10, 0, 7.7]);
 });
+it('keeps the unlogged reply at the customer but points to the logging control with full run totals', () => {
+	const off = play(1, [1, 1, 1, 2, 0, 1, 0]);
+	expect(off.marks[off.checks[2].focus!]).toMatchObject({
+		pad: 0,
+		op: 'reply',
+		diagnosis: { pad: 5, summary: 'Run · 0/3400 replies logged' },
+	});
+	expect(play(1).checks[2].focus).toBeUndefined();
+});
 it('distinguishes a missing GPU, a barred Pod and a slow worker on the same pool', () => {
 	const blocked = play(0, cards[0].start);
 	const barred = play(0, [1, 0, 0, 2, 0, 0, 0]);
@@ -120,7 +130,7 @@ it('distinguishes a missing GPU, a barred Pod and a slow worker on the same pool
 	const fault = (r: typeof single) => r.marks[r.checks[0].focus!];
 	expect([blocked, barred, single].map((r) => r.checks[0].value)).toEqual([0, 0, 3]);
 	expect(fault(blocked).diagnosis).toEqual({ pad: 2, summary: 'Pod blocked · Requires GPU' });
-	expect(fault(barred).diagnosis).toEqual({ pad: 2, summary: 'Pod blocked · Untolerated NoSchedule' });
+	expect(fault(barred).diagnosis).toEqual({ pad: 6, summary: 'Pod blocked · Untolerated NoSchedule' });
 	expect(fault(single).diagnosis).toEqual({ pad: 2, summary: '1 Pod · 3 done · #' + fault(single).key + ' queued' });
 	expect(single.marks.some((m) => m.at === 5000)).toBe(false);
 	expect(values(0, [1, 1, 1, 1, 0, 0, 0])).toEqual([6, 6.8]);

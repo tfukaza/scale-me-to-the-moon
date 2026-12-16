@@ -34,6 +34,7 @@ export function intakeFor(
 	tape.count('lease', cores * speed * host.cpuRent);
 	return (job: Work, send: (arrival: number) => void) => {
 		const { at, key } = job;
+		const input = effects.inputFor(job);
 		const local = plan.inline && !job.foreground;
 		const process = job.foreground || local;
 		const parse = job.foreground ? 0 : host.intakeMs / speed;
@@ -46,8 +47,9 @@ export function intakeFor(
 		};
 		const cut = outage && at < outage.start ? outage.start : Infinity;
 		if (start > at) {
-			const wait = tape.record(at, 0, 'wait', key, job.kind + ' · CPU busy', undefined, Math.min(cut, start));
+			const wait = tape.record(at, 0, 'wait', key, job.kind + ' #' + key + ' · CPU busy', undefined, Math.min(cut, start));
 			if (wait) {
+				if (input) wait.inFlight = input;
 				wait.hostVisit = visit;
 				wait.stage = 'Queued';
 				wait.waitingFor = job.foreground ? 'read' : 'write';
@@ -56,6 +58,7 @@ export function intakeFor(
 		if (parse && start < cut) {
 			const entry = tape.record(start, 0, 'work', key, 'Accept #' + key, undefined, Math.min(cut, start + parse));
 			if (entry) {
+				if (input) entry.inFlight = input;
 				entry.cpu = lane;
 				entry.hostVisit = visit;
 			}
@@ -64,6 +67,7 @@ export function intakeFor(
 		if (process && begin < cut) {
 			const work = tape.record(begin, 0, 'work', key, job.kind + ' #' + key + ' · Node.js', undefined, Math.min(end, cut));
 			if (work) {
+				if (input) work.inFlight = input;
 				work.cpu = lane;
 				work.hostVisit = visit;
 				if (local) work.localWorkKind = host.machine;
@@ -73,7 +77,7 @@ export function intakeFor(
 		if (end > cut) {
 			schedule(cut, () => effects.blocked(job, cut, 'interrupted'));
 		} else if (end > batch.duration) effects.unfinished(job, 0, end - batch.duration);
-		else if (process) schedule(end, (done) => effects.output(job, begin, done, 0, schedule));
+		else if (process) schedule(end, (done) => effects.output(job, begin, done, 0, schedule, lane));
 		else if (end + messageHopMs > batch.duration) effects.unfinished(job, 0);
 		else schedule(end + messageHopMs, send);
 	};

@@ -3,7 +3,7 @@ import { aperture, packet, stamp } from '../cargo';
 import type { DockTrace } from './dock-trace';
 import type { SenderTrace } from './sender-trace';
 import { frames, sockets, holds, cassettes, landing, prints } from './uplink.json';
-import { frames as pieces } from './parts.json';
+import { film, frames as pieces } from './parts.json';
 import { frames as stops } from './returns.json';
 import { receiptRack } from './returns';
 import { packetContents, type Mark } from '../../game/packet-mark';
@@ -189,7 +189,9 @@ export function uplink(
 		drop = Math.round(28 * (request.at === 0 ? screen / clear : retraction(screen, sent, clear, 240)));
 	}
 	if (drop === 28) return;
-	for (let i = 0; i < nests.length && i < order.wells.length; i++) {
+	const rendered = delivery?.product === 'rendered';
+	const count = rendered ? Math.min(1, order.wells.length) : order.wells.length;
+	for (let i = 0; i < nests.length && i < count; i++) {
 		const well = order.wells[i];
 		const [dx, dy] = nests[i];
 		// The jaws bolt onto the carriage. An obsolete part rises between
@@ -197,7 +199,8 @@ export function uplink(
 		const stale = well.actual && delivery?.stale?.includes(i);
 		if (stale) stamp(c, returns, x + dx, y + dy, stops[6][step]);
 		if (drop) aperture(c, x + dx, y - groundOffset + dy, 14);
-		if (well.actual) stamp(c, parts, x + dx, y + dy + drop, pieces[well.actual.part][step]);
+		if (rendered) stamp(c, parts, x + dx, y + dy + drop, film[step]);
+		else if (well.actual) stamp(c, parts, x + dx, y + dy + drop, pieces[well.actual.part][step]);
 		else if (well.wanted) stamp(c, returns, x + dx, y + dy + drop, stops[4][step]);
 		if (drop) c.restore();
 		if (stale) stamp(c, returns, x + dx, y + dy, stops[7][step]);

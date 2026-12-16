@@ -29,6 +29,7 @@ export function occupants(node: Node) {
 export class HostedPods {
 	readonly pads = new Map<string, number>();
 	private readonly slots = new Map<number, number>();
+	private readonly controllers = new Map<string, { pad: number; reason?: () => string }>();
 	readonly fitted: Fitted[];
 
 	constructor(
@@ -46,6 +47,44 @@ export class HostedPods {
 			const pad = this.pads.get(node);
 			if (pad !== undefined) this.fitted[pad].host!.busy!.push([start, end, this.slot(pod)]);
 		};
+	}
+
+	template(id: string, pad: number) {
+		// Bind the selected pool once. The complete journal includes unrelated
+		// hosts, while the short label on the Job has room for one reason.
+		const controller = this.run.controller;
+		const group = controller.groups.find((g) => g.spec.id === id);
+		const pool = group?.spec.selector && controller.nodes.filter((n) =>
+			n.spec.pool === group.spec.selector && n.spec.region === group.spec.region);
+		const node = pool && pool.length === 1 ? pool[0] : undefined;
+		const reason = group && node ? () => {
+			// A boot reservation consumes capacity before the Pod can start.
+			if (node.phase === 'starting') return 'Host booting';
+			if (node.phase === 'offline') return 'Host offline';
+			return node.reason(group.spec, group.disk?.zone);
+		} : undefined;
+		this.controllers.set(id, { pad, reason });
+		this.fitted[pad].controller = [];
+	}
+
+	templatePad(id: string) {
+		return this.controllers.get(id)?.pad;
+	}
+
+	/** Capture state changes at controller ticks and exact worker releases.
+	 * The renderer can seek these records without replaying a controller. */
+	recordControllers(frame: InfrastructureFrame, at: number) {
+		for (const { id, desired, ready, pending, reason: fullReason } of frame.groups) {
+			const template = this.controllers.get(id);
+			if (!template) continue;
+			const reason = (pending && template.reason?.()) || fullReason;
+			const states = this.fitted[template.pad].controller!;
+			const last = states.at(-1);
+			if (last && last.ready === ready && last.desired === desired &&
+				last.pending === pending && last.reason === reason) continue;
+			if (last?.at === at) states.pop();
+			states.push({ at, desired, ready, pending, reason });
+		}
 	}
 
 	slot(id: number) {
@@ -75,7 +114,9 @@ export class HostedPods {
 
 	/** Job completions can fall between two controller reconciliations. */
 	released(node: string, at: number) {
-		const host = this.run.snapshot().nodes.find((n) => n.id === node);
+		const frame = this.run.snapshot();
+		this.recordControllers(frame, at);
+		const host = frame.nodes.find((n) => n.id === node);
 		if (host) this.record(host, at);
 	}
 
