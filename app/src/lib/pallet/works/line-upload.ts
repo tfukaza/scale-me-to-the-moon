@@ -356,14 +356,14 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 	}
 	service.advanceTo(batch.duration);
 	showPeak(tape, batch, service.bodyPeak, chunk);
-	function statusPath(job: Job, poll: Poll) {
+	function statusPath(job: Job, poll: Poll, target = tape) {
 		if (!unsampled.delete(poll.api)) return;
-		visit(tape, job, 1, 0, poll.at, poll.api);
+		visit(target, job, 1, 0, poll.at, poll.api);
 		if (!poll.db) return;
-		visit(tape, job, 4, 1, poll.api.end, poll.db);
+		visit(target, job, 4, 1, poll.api.end, poll.db);
 		if (poll.refusedBy) return;
 		const label = job.name + ' · Check ID ' + job.id + ' · ' + poll.state;
-		const returned = tape.record(poll.responded, 1, 'reply', job.id, label, 4);
+		const returned = target.record(poll.responded, 1, 'reply', job.id, label, 4);
 		if (returned) returned.departed = poll.db.end;
 	}
 	const activity = new Tape(batch.duration);
@@ -480,16 +480,23 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 			j.latest.state !== 'Completed'
 				? j.latest
 				: undefined;
+		// Keep one example of each change per job, including recovery after
+		// a refusal. Repeated cycles still run on the floor at their real times.
+		const examples = new Set<string>();
 		let previous = '';
 		for (const poll of j.pollLog) {
 			if (poll === seen || poll === stale || (poll.state === previous && poll !== j.firstPoll)) continue;
+			const change = previous + '/' + poll.state + '/' + (poll.refusedBy ?? '');
+			const target = poll === j.firstPoll || !examples.has(change) ? tape : activity;
+			examples.add(change);
 			previous = poll.state;
-			statusPath(j, poll);
-			const reply = mark(
+			statusPath(j, poll, target);
+			const reply = target.record(
 				poll.reply,
 				0,
 				poll.state === '404' || poll.state === '503' ? 'drop' : 'reply',
-				poll.state,
+				j.id,
+				j.name + ' · ' + poll.state,
 				1,
 			);
 			if (box && reply) {
@@ -545,8 +552,12 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 		}
 	}
 	for (const [slot, { job, sent }] of unsampled) visit(activity, job, 1, 0, sent, slot);
-	for (const m of tape.marks) if (m.pad === 1) activity.marks.push(m);
-	tape.fitted = [{}, { activity: activity.marks.sort((a, b) => a.at - b.at) }];
+	// Keep object identity for marks shared with the journal. A sampled
+	// request still travels and hits its receiving station only once.
+	const stations: { activity?: Mark[] }[] = [{ activity: [] }, { activity: [] }, {}, {}, { activity: [] }];
+	for (const log of [activity.marks, tape.marks]) for (const m of log) stations[m.pad].activity?.push(m);
+	for (const station of stations) station.activity?.sort((a, b) => a.at - b.at);
+	tape.fitted = stations;
 	const metrics = service.metrics();
 	tape.count('ids', metrics['Valid acks within 500 ms']);
 	tape.count('ready', metrics['Jobs completed by deadline'] - damaged);

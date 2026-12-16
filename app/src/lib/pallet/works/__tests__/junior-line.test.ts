@@ -132,7 +132,9 @@ describe('Junior work orders', () => {
 				const accepted = ticket === 1 && (goal === 1 || (report === 1 && (goal === 2
 					? poll === 2 || (poll === 1 && backoff === 1)
 					: poll < 3 && chunks === 1 && cleanup === 1)));
-				expect(run(key, pins).checks.every(passes), key + ' ' + pins.join(',')).toBe(accepted);
+				const receipt = run(key, pins);
+				expect(receipt.checks.every(passes), key + ' ' + pins.join(',')).toBe(accepted);
+				expect(receipt.marks.length).toBeLessThan(500);
 				tested++;
 			}
 		}
@@ -178,6 +180,17 @@ describe('Junior work orders', () => {
 		}
 		expect(trafficMarks(run(key, [1, 1, 1, 0, 0, 0])).filter((m) => m.bufferFull)).toHaveLength(26);
 		expect(trafficMarks(run(key)).some((m) => m.bufferFull)).toBe(false);
+	});
+	it('keeps one example of a repeated rejection and recovery without losing the underlying visits', () => {
+		const key = 'upload-intake/2';
+		const failed = run(key, get(key).start);
+		const replies = failed.marks.filter((m) => m.pad === 0 && m.key === 1 && m.stage === 'Ledger' && m.from === 1);
+		expect(replies.slice(1).map((m) => m.text)).toEqual(['Ada · Queued', 'Ada · 503', 'Ada · Queued']);
+		for (const m of replies) expect(failed.fitted?.[0].activity).toContain(m);
+		const physical = trafficMarks(failed);
+		expect(physical.filter((m) => m.bufferFull)).toHaveLength(1457);
+		expect(physical.filter((m) => m.pad === 0 && m.op === 'drop')).toHaveLength(77);
+		expect(physical.filter((m) => m.from !== undefined)).toHaveLength(2673);
 	});
 	it('starts the first GET after the ID, and returns the captured SQL receipt through Node.js', () => {
 		const r = run('upload-intake/1');
