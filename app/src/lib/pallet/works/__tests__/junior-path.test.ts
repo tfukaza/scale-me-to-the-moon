@@ -24,6 +24,19 @@ for (const card of juniorPath.cards) {
 	});
 }
 
+it('reports a missing database link on a fitted Clone and lets local storage run without it', () => {
+	const card = path('on-call/1');
+	const disconnected = { ...card.fixed, db: false };
+	const play = (embedded: boolean) =>
+		juniorPath.run({ ...card, fixed: { ...disconnected, embedded } }, pathWins['on-call/1'], 7143);
+	const remote = play(false);
+	const failures = remote.marks.filter((m) => m.op === 'drop');
+	expect(failures).toHaveLength(card.load.requests.length);
+	expect(failures.every((m) => m.pad === 1 && m.text === 'No database connection.')).toBe(true);
+	expect(remote.marks.some((m) => m.pad === 2)).toBe(false);
+	expect(play(true).marks.some((m) => m.op === 'drop')).toBe(false);
+});
+
 it('locates the same late clone at the queue that actually held its request', () => {
 	for (const [key, pad, place, at] of [
 		['on-call/1', 1, 'App', 58],

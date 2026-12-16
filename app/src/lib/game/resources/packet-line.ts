@@ -429,7 +429,7 @@ export class PacketLine {
 			return;
 		}
 		if (!p.db) {
-			this.blocked.set(d, this.mark(pad, 'drop', d.key, 'The app has no store.'));
+			this.blocked.set(d, this.mark(pad, 'drop', d.key, 'No database connection.'));
 			return;
 		}
 		const useCopy = !d.put && (d.editor ? (p.editorCopy ?? p.publicCopy) : p.publicCopy);
