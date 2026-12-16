@@ -7,7 +7,7 @@
 	import ModuleDeck from './ModuleDeck.svelte';
 	import WorkshopCue from './WorkshopCue.svelte';
 	import type { Lesson, Cue } from './tutorial';
-	import { isDispatch, routePin, platformsFor, platformMount, readFilter } from './platform';
+	import { isDispatch, routePin, platformsFor, platformMount, readFilter, tierRise } from './platform';
 	import FloorControls from './FloorControls.svelte';
 	import GameWindow from '$lib/ui/GameWindow.svelte';
 	import { mountShellLoop } from '$lib/ui/GameShell.svelte';
@@ -1523,7 +1523,8 @@
 					{@const receiver = outputs?.indexOf(i) ?? -1}
 					{@const connected =
 						receiver >= 0 && (play.pins[leadPreview] === 2 || play.pins[leadPreview] === receiver)}
-					{@const mountedHost = hosts.some((h) => h.pad === i)}
+					{@const host = hosts.find((h) => h.pad === i)}
+					{@const mountedHost = !!host}
 					{@const inlineJack =
 						floor.b.compact &&
 						!details &&
@@ -1554,6 +1555,7 @@
 									: ' · Fit parts')}
 						aria-pressed={selected === i}
 						data-pad={i}
+						style:--tower-rise={host && host.scale >= 0 && play.pins[host.scale] ? tierRise : 0}
 						style:left={Math.round(
 							Math.max(
 								(stampFloor || readFloor) && floor.b.compact ? 56 : 0,
@@ -2466,9 +2468,10 @@
 		pointer-events: none;
 	}
 	.machine.mountedHost.destination:before {
-		width: calc(190 * var(--art-unit));
-		left: calc(50% - 95 * var(--art-unit));
-		height: calc(153 * var(--art-unit));
+		/* Connect to the whole host, including the upper mounting plate. */
+		width: calc(252 * var(--art-unit));
+		left: calc(50% - 126 * var(--art-unit));
+		height: calc((166 + var(--tower-rise)) * var(--art-unit));
 		pointer-events: auto;
 	}
 	.field {

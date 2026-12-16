@@ -213,9 +213,14 @@ export function platformLayout(
 	// parts rack. Leave enough room for a second floor before it is rented.
 	if (!stamps && w >= 1010) {
 		const z = 302;
+		// Each tier switch extends 114.5 CSS pixels right of the host.
+		// Leave room for its focus ring, including beside the next deck.
+		const apronRight = Math.ceil(118 / unit);
+		const b = Math.min(w * 0.858, w - apronRight);
+		const a = Math.min(w * 0.607, b - Math.max(260, 128 + apronRight));
 		return {
 			h: z + apron,
-			positions: [pt(w * 0.1, 175), pt(w * 0.335, 255), pt(w * 0.607, 213), pt(w * 0.858, z)],
+			positions: [pt(w * 0.1, 175), pt(w * 0.335, 255), pt(a, 213), pt(b, z)],
 		};
 	}
 	const z = 123 + 115 + apron + firstRise + secondRise;

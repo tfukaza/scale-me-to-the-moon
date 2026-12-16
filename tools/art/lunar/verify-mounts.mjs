@@ -191,6 +191,27 @@ async function exercise(browser, phone, dpr) {
 		await seek(7.25);
 		await inspect(page, 1, ['Empty', 'Filter', 'Router'], true, 1);
 		if (dpr === (phone ? 2.625 : 1.5)) {
+			// The router targets a whole host. Both storeys must toggle the
+			// same lead, even where two towers just fit side by side.
+			await resize(phone ? large : { width: 740, height: 800 });
+			await page.goto(site + '/campaign?chapter=night&goal=1&extra=1', { waitUntil: 'networkidle' });
+			for (const id of [2, 3]) {
+				const tier = page.locator(`[data-floor-scale="${id}"]`);
+				await tier.click();
+				await page.clock.runFor(120);
+				const r = await tier.boundingBox();
+				assert(r.x >= 0 && r.x + r.width <= page.viewportSize().width, 'Tier switch clipped');
+			}
+			for (const lower of [false, true]) {
+				await tile(1).click();
+				const target = page.locator('[data-pad="2"]');
+				assert.match(await target.getAttribute('aria-label'), lower ? /Connect/ : /Unplug/);
+				await target.scrollIntoViewIfNeeded();
+				const top = await page.locator('[data-module-pad="2"][data-tile="0"]').boundingBox();
+				const unit = await page.locator('.field canvas').evaluate((el) => el.getBoundingClientRect().width / el.width);
+				await tap([top.x + top.width / 2, top.y + top.height / 2 + (lower ? 96 * unit : 0)]);
+				assert.equal(await tile(1).getAttribute('aria-pressed'), 'false', 'Missed router target');
+			}
 			await resize(small);
 			for (const [path, host, names, from] of [
 				['night&goal=3&extra=1', 2, ['Filter', 'Assembler', 'Empty'], 1],
