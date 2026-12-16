@@ -65,3 +65,21 @@ See the [archive objectives](../../app/src/lib/pallet/works/senior-video.ts), [r
 2. In the [cluster profiles](../../app/src/lib/pallet/works/advanced-fleet-cluster.ts), show both the stale DNS destination and which entrance is still alive. A generic failed read alone also describes saturation and a broken downstream call.
 3. Teach the [calendar controls](../../app/src/lib/pallet/works/advanced-fleet-calendar.ts) with one incoming host, one clock and one expiring lease. The learner needs to distinguish available machines from paid coverage before the long forecasts.
 4. Carry the physical Filter and Clone lesson into [agent routing](../../app/src/lib/pallet/works/staff-ai-agents.ts). Show a numbered status slip and a staffed outlet on the platform, keeping the deeper settings available for inspection.
+
+## Follow-up on bypasses and outages
+
+On seed 7143, enumerated every socket combination in the browser model for all four agent goals (18,432 per goal), both knowledge goals (3,888 each) and all three regional goals (1,728 each). Counts include equivalent layouts and settings on unused components. Separately played selected cases through the controls. No grading changes were warranted.
+
+- Only four Access revoked combinations passed. Each checked membership before cloning and evicted edited answers with Kafka replay from the bookmark. The two bay orders and two working lifetimes explain the four solutions. In play, Open leaked a draft and scored 10/12. Deny all scored 2/12.
+- All three passing crash-recovery plans used SQL checkpoints, deferred acknowledgement and retries. A shared pool with three slots and sequential checks also won. Confirming at pickup lost two jobs. On the polling goal, returning an ID on the first byte caused 36 unknown reads, including a 404 at 22 ms.
+- All 57 passing Fetch the edition plans made the required call with at least two edition Pods and a 40 ms private link. Most importantly, two quite different failures both served 81.48%. The revised Trace distinguishes them on desktop and phone.
+
+| Fetch the edition, starting with two Pods at each entrance | First observed failure | Result |
+| --- | ---: | --- |
+| Direct reply | 2,019.36 ms | Editions highlights the skipped call. |
+| Call enabled, no edition Pods | 2,015.36 ms | Editions shows zero Pods. |
+| Two edition Pods, no link | 2,015.36 ms | WAN shows the disconnected route. No crossings. |
+| Same Pods, 120 ms one way | 2,276.73 ms | The first read took 277 ms. Even two bare legs exceed the 200 ms deadline. 1,338 crossings. |
+| Same Pods, 40 ms one way | Pass | 97.68% on time, 1,343 crossings, 8.49 cr. |
+
+Trace only attributes delay to the link when its minimum round trip alone exceeds the deadline. A fast circuit with an overloaded worker retains the generic failure pending finer-grained service evidence.

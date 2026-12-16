@@ -1,5 +1,6 @@
 import { InfrastructureRun } from '../../game/infrastructure/runtime';
-import type { Infrastructure } from '../../game/infrastructure/plan';
+import type { Infrastructure, Requests } from '../../game/infrastructure/plan';
+import { connects } from '../../game/infrastructure/regions';
 import { piece, requestSlip, type Piece, type RequestSlip } from '../../game/resources/order';
 import { Slip } from './fleet-model';
 import { pack } from './fleet-orders';
@@ -154,6 +155,37 @@ function jobs(card: Cluster, run: InfrastructureRun, slip: Slip, hostPads: Map<s
 	};
 }
 
+/** Only attribute an absent dependency or a provably impossible round trip.
+ * A late reply alone cannot distinguish line delay from a busy processor. */
+function dependencyFault(
+	fiber: NonNullable<Cluster['fiber']>,
+	plan: Infrastructure,
+	wave: Requests,
+	home: string,
+	elapsed: number,
+): Mark['diagnosis'] {
+	const via = wave.via;
+	if (!via) return;
+	const entries = plan.workloads.filter((w) => w.region === home && w.service === wave.service);
+	if (!entries.length) return;
+	if (entries.every((w) => !w.calls))
+		return { pad: fiber.destination, summary: home + ' · ' + via + ' skipped' };
+	if (entries.some((w) => w.calls !== via)) return;
+	const slash = via.indexOf('/');
+	const target = slash < 0 ? home : via.slice(0, slash);
+	const service = via.slice(slash + 1);
+	if (!plan.workloads.some((w) => w.region === target && w.service === service))
+		return { pad: fiber.destination, summary: via + ' · 0 Pods' };
+	if (target === home) return;
+	const link = plan.links.find((l) => connects(l, home, target));
+	if (!link) return { pad: fiber.wan, summary: home + ' → ' + target + ' · no WAN' };
+	if (elapsed > wave.deadline && 2 * link.latencyMs > wave.deadline)
+		return {
+			pad: fiber.wan,
+			summary: link.latencyMs + ' ms each way · ' + Math.round(elapsed) + ' ms total',
+		};
+}
+
 /** Sample one reply per second, route and observed outcome. Gates use all responses. */
 function reads(card: Cluster, run: InfrastructureRun, s: Slip) {
 	const seen = new Set<string>();
@@ -165,6 +197,10 @@ function reads(card: Cluster, run: InfrastructureRun, s: Slip) {
 		seen.add(stamp);
 		const service = home ? card.services[home] : undefined;
 		const lost = version === undefined;
+		// The shared response observer does not disambiguate overlapping
+		// waves. Only name a dependency when the request identifies one.
+		const waves = run.demand.requests?.filter((w) => key >= w.at && key < w.until);
+		const wave = waves?.length === 1 ? waves[0] : undefined;
 		// During a trial either release is valid. Exposure is graded for the entire wave.
 		const required = want ?? 1;
 		const allowed = want === undefined && !!trial;
@@ -196,10 +232,12 @@ function reads(card: Cluster, run: InfrastructureRun, s: Slip) {
 			wanted,
 			lost ? [] : kit(version),
 			lost ? 'Blocked' : 'Result',
-			200,
+			wave?.deadline ?? 200,
 		);
 		if (home && service !== undefined && card.fiber)
 			s.mark(at, service, 'read', key, 'DNS sent the crew to ' + home + '.', card.fiber.dns);
+		if (lost && home && wave && card.fiber)
+			m.diagnosis = dependencyFault(card.fiber, run.plan, wave, home, end - at);
 		if (lost && !s.focus.has('service')) s.focus.set('service', m);
 		if (card.logPad !== undefined && !lost) {
 			if (logged) s.mark(end, card.logPad, 'write', key, 'Reply logged on the serving host.', service);

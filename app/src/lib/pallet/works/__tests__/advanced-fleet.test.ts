@@ -143,6 +143,32 @@ it('checks WAN delivery, not just traffic', () => {
 	expect(slow[0]).toBeCloseTo(81.48);
 	expect(values(6)[0]).toBeCloseTo(97.68);
 });
+it('separates a skipped dependency, missing workers, no circuit and a late round trip', () => {
+	const fault = (pods: number, call: number, link: number) => {
+		const r = play(6, [0, 0, 1, 1, pods, call, link]);
+		expect(passes(r.checks[0])).toBe(false);
+		return r.marks[r.checks[0].focus!];
+	};
+	const direct = fault(0, 0, 0);
+	expect(direct).toMatchObject({
+		pad: 0,
+		op: 'drop',
+		diagnosis: { pad: 5, summary: 'West · East/edition skipped' },
+	});
+	expect(direct.at).toBeCloseTo(2019.36);
+	const vacant = fault(0, 1, 0);
+	const unplugged = fault(2, 1, 0);
+	expect(vacant.at).toBeCloseTo(2015.36);
+	expect(unplugged.at).toEqual(vacant.at);
+	expect(vacant.diagnosis).toEqual({ pad: 5, summary: 'East/edition · 0 Pods' });
+	expect(unplugged.diagnosis).toEqual({ pad: 4, summary: 'West → East · no WAN' });
+	const slow = fault(2, 1, 2);
+	expect(slow.at).toBeCloseTo(2276.73);
+	expect(slow.diagnosis).toEqual({ pad: 4, summary: '120 ms each way · 277 ms total' });
+	// A 40 ms link and an overloaded single Pod give no such proof.
+	expect(fault(1, 1, 1).diagnosis).toBeUndefined();
+	expect(play(6).checks.every(passes)).toBe(true);
+});
 it('checks each sports forecast and keeps separate records for intake and publish', () => {
 	const fixed = play(7, [1, 5, 2, 3, 4, 0, 2, 1]);
 	expect(fixed.checks[0].value).toBe(100);
