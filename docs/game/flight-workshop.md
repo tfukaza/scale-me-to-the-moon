@@ -319,7 +319,20 @@ At 200 ms the original launch reaches the ledger. The case keeps it in view whil
 
 A second identical reader contributes no new source or throughput. The two readers must differ to form a chain. Machine motion follows the measured query, including a separate Filter probe when Redis is enabled. Merging adds no CPU charge. At 1× the first reply lasts 320 ms on screen. Later replies can take only 24 ms, so pause or use the tray to inspect them.
 
-In **A workshop doubles**, a previously unused 32-crew selection can carry into the shift. Packing that group as well takes 48 updates against a limit of 40. Fetching it at pickup brings the indexed build to 85.71%. An eight-second Redis copy can miss #11. Purging on each launch clears the shift at 95.24%. The original load and the extra keep separate builds.
+### Parallel reads with Redis
+
+Keep Clone and Filter on opposite corners and enable Redis. In Landing day, Clone sends the saved read while Filter checks Redis. All eight Clone reads get to PostgreSQL before the first miss. Follow Crew 1 on the 1× replay.
+
+| Visit | Filter's Redis round trip | Clone in SQL | Filter in SQL | Delivered |
+| --- | --- | --- | --- | --- |
+| Cold at 800 ms | 804–814 | 810–820 | 890–900 | 908 ms |
+| Warm at 1,700 ms | 1,704–1,714 | 1,710–1,720 | No query | 1,728 ms |
+
+The warm reply carries nine saved receipts and one Redis copy. Previously the saved read waited for Redis and the cached tray appeared as the reply left. That added 10 ms to the warm visit. Now the two readers finish independently and the later result releases the reply. Each first SQL stroke gets 589 ms of the 24-second replay. The first Filter read used to get only 18 ms.
+
+Redis checks age on arrival. A copy is usable as soon as it arrives and expires at its exact deadline. Purging on publication also cancels an older outstanding fill for the same workshop. [Sensor history tests](../../app/src/lib/factory/__tests__/feed-cache-timing.test.ts) cover these races on the same clock.
+
+In **A workshop doubles**, a previously unused 32-crew selection can carry into the shift. Packing that group as well takes 48 updates against a limit of 40. Crews 1–3 still lack #12 when they ask, leaving 39/42 current. In the parallel build with purge, Crew 6 waits 52 ms for the saved read and 162 ms for the direct query. Only the 162 ms wait explains the 8 ms miss because those waits overlap. Fetching it at pickup brings the indexed build to 85.71%. An eight-second Redis copy can miss #11. Purging on each launch clears the shift at 95.24%. The original load and the extra keep separate builds.
 
 ### Which reader goes first?
 
