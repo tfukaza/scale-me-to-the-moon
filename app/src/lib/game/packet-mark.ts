@@ -113,7 +113,7 @@ export interface Mark {
 	shelf?: readonly { key: number; version: number; expires?: number }[];
 	queue?: { pool: number; processor: number; service: number };
 	/** The storage operation requested at admission, before the row is looked up. */
-	waitingFor?: 'read' | 'write';
+	waitingFor?: 'read' | 'write' | 'replication';
 	/** Actual processor reservation at the disk, independent of connection count. */
 	diskLane?: number;
 	/** A keyed operation can wait for the same cache port as an earlier fill. */

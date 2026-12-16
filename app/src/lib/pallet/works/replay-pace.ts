@@ -9,6 +9,7 @@ const detail = 80; // A 4 ms fiber crossing gets 320 ms at 1×.
 const accessBudget = 4000; // Upper limit borrowed from quiet gaps per access example.
 const inspection = 240; // Slow the first short dispatch enough to follow both tools.
 const readerDetail = 640; // A half-ms preparation gets 320 ms on the floor.
+const cacheStroke = 640; // Show the carrier, claw and return within the actual reservation.
 const settle = 8; // Up to 640 ms of screen time after a handoff.
 
 export function arrival(m: Mark) {
@@ -53,6 +54,28 @@ function readerWindows(marks: readonly Mark[]) {
 	return windows;
 }
 
+// Show the first hit and miss either side of an edit. Short runs have
+// room for the other visits too. A long burst shares a few close looks.
+function cacheWindows(marks: readonly Mark[]) {
+	const visits: { start: number; end: number; target: number }[] = [];
+	const shown = new Set<string>();
+	let edited = false;
+	let count = 0;
+	for (const m of marks) {
+		if (m.purge) edited = true;
+		if (!m.cacheWork || m.purge || (m.op !== 'read' && m.op !== 'copy')) continue;
+		const { start, end } = m.cacheWork;
+		if (end <= start || (end - start) * detail >= cacheStroke) continue;
+		count++;
+		const kind = (edited ? 'after' : 'before') + (m.op === 'copy' ? 'fill' : m.version ? 'hit' : 'miss');
+		if (!shown.has(kind) || count <= 24)
+			visits.push({ start, end, target: shown.has(kind) ? 360 : cacheStroke });
+		shown.add(kind);
+	}
+	if (count <= 8) for (const v of visits) v.target = cacheStroke;
+	return count > 24 ? visits.filter((v) => v.target === cacheStroke) : visits;
+}
+
 /** Build one reversible mapping of simulated time to screen time. Adjacent
  * arrivals share the same interval, so eight simultaneous copies still
  * appear together. Never inspect a goal, scenario, verdict or grade. */
@@ -83,7 +106,12 @@ export class ReplayPace implements ReplayScale {
 					m.until - m.at <= 100,
 			);
 		const contrast = allowed ? Math.min(accessBudget, (allowed.until! - departure(allowed)) * detail) : 0;
-		const background = normalRun - (restricted ? accessBudget : 0) - contrast;
+		const cache = duration < day ? cacheWindows(marks) : [];
+		// Pay for the close look out of quiet time. Do not collapse the
+		// four-ms fiber hops that explain where the load came from.
+		const quiet = normalRun - (restricted ? accessBudget : 0) - contrast;
+		const extra = cache.reduce((sum, w) => sum + Math.max(0, w.target - (w.end - w.start) * detail), 0);
+		const background = Math.max(3000, quiet - extra);
 		const base = Math.min(128, background / duration);
 		const short = duration * detail <= maxRun;
 		const firstDispatch =
@@ -91,7 +119,16 @@ export class ReplayPace implements ReplayScale {
 				? undefined
 				: marks.find((m) => m.routeVia && m.until !== undefined && m.until > m.at && m.until - m.at <= 5);
 		const readers = duration < day ? readerWindows(marks) : [];
-		if (duration >= day || (short && !firstDispatch && !readers.length)) {
+		// The replica travels just as far as the primary even when replay
+		// takes only 3 ms. Each end of its stroke needs a visible eighth.
+		const copies = [];
+		if (duration < day) for (const mark of marks) {
+			if (mark.op !== 'copy' || mark.diskLane === undefined || mark.until === undefined) continue;
+			if (mark.until <= mark.at || (mark.until - mark.at) * detail >= 1200) continue;
+			copies.push({ start: mark.at, end: mark.until });
+			if (copies.length === 3) break;
+		}
+		if (duration >= day || (short && !firstDispatch && !readers.length && !cache.length && !copies.length)) {
 			const connected = marks.some((m) => m.from !== undefined && m.from !== m.pad);
 			const rate = duration >= day ? 250 / day : connected ? Math.max(base, detail) : base;
 			this.rates = [rate];
@@ -122,6 +159,22 @@ export class ReplayPace implements ReplayScale {
 		// attempts get the same time. Concurrent trips stay synchronized.
 		if (firstDispatch?.until !== undefined) cover(firstDispatch.at, firstDispatch.until, 3);
 		const targets = [base, detail, detail, inspection];
+		for (const { start, end } of copies) {
+			cover(start, end, targets.length);
+			targets.push(1200 / (end - start));
+		}
+		if (cache.length) {
+			const first = marks.find((m) => m.from !== undefined && m.from !== m.pad &&
+				arrival(m) - departure(m) >= messageHopMs);
+			if (first) {
+				cover(departure(first), arrival(first), targets.length);
+				targets.push(detail);
+			}
+		}
+		for (const { start, end, target } of cache) {
+			cover(start, end, targets.length);
+			targets.push(Math.max(detail, target / (end - start)));
+		}
 		for (const { start, end } of readers) {
 			cover(start, end, targets.length);
 			targets.push(Math.min(readerDetail, (messageHopMs * detail) / (end - start)));

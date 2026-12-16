@@ -26,6 +26,7 @@ import { packetContents } from '../../game/packet-mark';
 
 import { vault, vaultArt, drawDrives, waitingDock, waitingPickup } from '../vault';
 import { drawEdge, edgeArt } from '../edge';
+import { dispatchCopy } from './replication-floor';
 import { intake, statusArt } from '../status-art';
 import { receiptArt } from '../receipt-art';
 import { fiber } from '../fiber';
@@ -741,6 +742,7 @@ export function printFloor(
 								waitingPickup(m),
 								s.batchPhase,
 							);
+							if (s.hasOutbox) dispatchCopy(c, all[vaultArt], x, y, s.outgoing, screen, play.pace, reduced);
 							if (s.drives.length > 1 && postgres[i]) drawDrives(c, all[vaultArt], x, y, s.drives, now, reduced);
 							break;
 						case 'cache':
@@ -750,7 +752,7 @@ export function printFloor(
 								x,
 								y,
 								s.shelf,
-								m?.purge || m?.stage === 'Refused' ? undefined : s.work?.tray,
+								m?.purge || m?.stage === 'Refused' ? undefined : s.cachePose?.tray,
 								now,
 								reduced,
 								m?.op === 'copy' || m?.purge ? Math.min(4, phase) : 0,
@@ -760,7 +762,7 @@ export function printFloor(
 								m?.op === 'copy' && !m.purge && m.cacheSlot !== -1,
 								s.cacheProgress,
 								s.work?.removed,
-								m?.cacheSlot,
+								s.cachePose?.mark.cacheSlot,
 								casings[i],
 							);
 							break;

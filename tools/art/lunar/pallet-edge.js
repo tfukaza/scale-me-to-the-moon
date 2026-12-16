@@ -122,10 +122,16 @@ function casework(m, redis) {
 	}
 	// The receiving shoe and its separate waiting lip sit inside the sill.
 	const [x, z, h] = table;
-	block(x, z, h - 6, 31, 27, 5, sill);
-	block(x, z, h - 1, 30, 26, 1, dark);
-	for (let j = -3; j <= 3; j++) shaft(x + 4 * j, z, h - 1, 1.7, 24, j % 2 ? pewter : nickel);
-	for (const sign of [-1, 1]) block(x + 14 * sign, z, h, 2, 27, 3, lip);
+	// A recessed socket under the picker. Keep the rollers on the two
+	// rails so the carrier can pass between them without crossing steel.
+	block(x, z, h - 6, 31, 29, 4.2, sill);
+	block(x, z, h - 1.75, 28, 28, 0.7, 0x101721);
+	for (const sign of [-1, 1]) {
+		block(x + 14.5 * sign, z, h - 1.6, 2.5, 29, 2.5, lip);
+		block(x, z + 14 * sign, h - 1.6, 26, 1.8, 2.6, pewter);
+		shaft(x + 14.5 * sign, z, h + 1, 1.4, 22, nickel);
+		for (const d of [-12, 12]) block(x + 14.5 * sign, z + d, h, 3, 2, 3, iron);
+	}
 	block(x, z + 14, h - 6, 31, 2, 6, enamel);
 	block(x, z + 15, h - 5, 24, 1, 3, recessed);
 	for (let j = -2; j <= 2; j++) block(x + 4 * j, z + 16, h - 5, 2, 1, 3, nickel);

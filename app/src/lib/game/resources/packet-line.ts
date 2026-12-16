@@ -695,7 +695,7 @@ export class PacketLine {
 		if (until > commit && !isolated) {
 			const wait = this.mark(source, 'wait', d.key, 'Queued for replication', undefined, until, row.version);
 			wait.stockKey = d.key;
-			wait.waitingFor = 'write';
+			wait.waitingFor = 'replication';
 		}
 		// A failed send does not retry after recovery. A lost confirmation
 		// leaves the remote commit intact. Neither can print a synchronous receipt.

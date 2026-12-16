@@ -1,5 +1,5 @@
 import type { Mount } from './tracking';
-import { box, tray, stamp } from './cargo';
+import { aperture, box, tray, stamp } from './cargo';
 import type { Item, Tray } from './yard';
 import model from './edge.json';
 
@@ -73,10 +73,7 @@ function discard(
 	}
 	// The aperture covers the lower part of the carton as it sinks.
 	const depth = Math.round(28 * closing);
-	c.save();
-	c.beginPath();
-	c.rect(x + u - 16, bottom - 32, 32, 32);
-	c.clip();
+	aperture(c, x + u, bottom - 7, 15);
 	box(c, x + u, bottom + depth, key, version);
 	c.restore();
 }
@@ -116,7 +113,11 @@ export function drawEdge(
 	const release =
 		purge && !still && progress < 1 && removed && model.slots[removed.slot] ? removed : undefined;
 	const closing = release ? clamp((progress - inJaws) / (1 - inJaws)) : 0;
-	const step = Math.round(12 * (copying ? 1 - progress : progress));
+	// Hold the claw over the socket while the steel carrier crosses its
+	// near lip. A fill brings a full pallet in. A hit sends a full one out.
+	const lift = clamp(Math.min(progress, 1 - progress) * 4);
+	const travel = clamp((progress - 0.25) * 2);
+	const step = Math.round(12 * (copying ? 1 - travel : travel));
 	const pick = release
 		? release.slot * 13 + Math.round(12 * clamp(progress / onShoe))
 		: handling
@@ -137,7 +138,8 @@ export function drawEdge(
 	stamp(c, art, x, y, model.rail[pick]);
 	if (!handling || !step || step === 12) stamp(c, art, x, y, model.claw[pick]);
 	for (let i = 0; i < Math.min(records.length, model.slots.length); i++) {
-		if (copying && i === slot && step >= 2) continue;
+		if (copying && i === slot && (step < 2 ||
+			(records[i].key === order?.key && records[i].version === order.version))) continue;
 		const item = records[i];
 		let [u, v] = model.slots[i];
 		// The snapshot has already compacted. Let the claw clear the shelf
@@ -151,13 +153,19 @@ export function drawEdge(
 		}
 		box(c, x + u, y + datum + v + 7, item.key, item.version);
 	}
-	if (order) {
-		const [u, v] = model.table;
-		tray(c, x + u, y + datum + v + 8, order.key, order.version, !!order.write, !!order.write);
-	}
-
 	if (handling && step > 0 && step < 12) stamp(c, art, x, y, model.claw[pick]);
-	if (handling && step >= 2) {
+	if (order && lift > 0) {
+		const [u, v] = model.table;
+		const loaded = !!order.write || (handling && step === 12);
+		const version = hit && !copying ? records[slot].version : order.version;
+		const drop = Math.round((loaded ? 36 : 24) * (1 - lift));
+		if (drop) aperture(c, x + u, y + datum + v, 20);
+		tray(c, x + u, y + datum + v + 8 + drop, order.key, version, loaded, !!order.write);
+		if (drop) c.restore();
+	}
+	// The landing point is exactly the loaded tray's bottom. Only one
+	// layer owns the carton where the two trajectories meet.
+	if (handling && step < 12 && (copying || step >= 2)) {
 		const [u, v] = model.records[pick];
 		const saved = copying ? job.order : records[slot];
 		box(c, x + u, y + datum + v + 7, saved.key, saved.version);

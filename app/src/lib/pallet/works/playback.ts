@@ -148,6 +148,7 @@ interface Stroke {
 	tray: Tray;
 	item: Item;
 	removed?: EdgeRelease;
+	dispatchAt?: number;
 	bank?: { start: number; period: number };
 }
 export class StationView {
@@ -160,6 +161,8 @@ export class StationView {
 	readonly pickup: readonly number[];
 	private readonly stays: TrafficStay[] = [];
 	private readonly strokes: Stroke[] = [];
+	private readonly fills: Stroke[] = [];
+	private fillIndex = 0;
 	private index = 0;
 	private time = -Infinity;
 	last?: Mark;
@@ -170,8 +173,13 @@ export class StationView {
 	private readonly initialShelf: readonly Item[];
 	readonly shelf: Item[] = [];
 	readonly waiting: Mark[] = [];
+	hasOutbox = false;
+	outgoing?: Stroke;
 	/** The front hoist is lane zero. Subsequent drives have independent drawers. */
 	readonly drives: (Mark | undefined)[] = [];
+	/** A repeating cam may coast between rapid identical hits. Work and
+	 * the shelf still refer to the exact reservation under the playhead. */
+	cachePose?: Stroke;
 	cacheProgress = 0;
 	constructor(
 		readonly kind: Machine,
@@ -199,20 +207,53 @@ export class StationView {
 			this.cores = new CoreTrace(indexOnDeck, fitted.cores, marks, pace);
 		this.pickup = this.worker?.pickup ?? [];
 		let previousWrite: Stroke | undefined;
+		let dispatched = 0;
 		for (const receipt of marks) {
 			if (receipt.pad !== indexOnDeck || receipt.cutFrom !== undefined || receipt.cutAt !== undefined) continue;
 			const m = receipt;
 			// A measured service always occupies its real interval. Brief
 			// acknowledgement strokes should finish before the next handoff.
 			const dwell = kind === 'cache' && m.purge ? 720 : 400;
-			const until =
+			// A cache fill is journalled at commit. The loader travels during
+			// the preceding reservation, never a second time after publication.
+			const fill = kind === 'cache' && m.op === 'copy' && !m.purge ? m.cacheWork : undefined;
+			const until = fill?.end ??
 				m.until ?? (pace && m.op !== 'wait' ? pace.simulatedAt(pace.screenAt(m.at) + dwell) : m.at + span);
-			this.strokes.push({
+			const stroke: Stroke = {
 				mark: m,
 				until,
 				tray: crate(m, until - m.at),
 				item: { key: m.stockKey ?? shape(m), version: m.version ?? 1 },
-			});
+			};
+			const prior = this.strokes.at(-1);
+			this.strokes.push(stroke);
+			if (fill) {
+				stroke.tray.start = fill.start;
+				stroke.tray.end = fill.end;
+				this.fills.push(stroke);
+			}
+			if (pace && m.cacheWork && m.op === 'read') {
+				// One representative stroke per burst of identical hits.
+				// Never bridge a mutation, different slot, expiry or idle gap.
+				const start = pace.screenAt(m.at), end = pace.screenAt(until);
+				if (end - start < 300 && m.version !== undefined) {
+					const same = prior?.bank && prior.mark.op === 'read' && prior.item.key === stroke.item.key &&
+						prior.mark.cacheSlot === m.cacheSlot && prior.mark.version === m.version &&
+						start - pace.screenAt(prior.until) < 300 &&
+						!prior.mark.shelf?.some((row) => row.key === stroke.item.key && (row.expires ?? Infinity) <= m.at);
+					const bank = (same && prior?.bank) || { start, period: 0 };
+					const span = end - bank.start;
+					bank.period = span / Math.max(1, Math.round(span / 640));
+					stroke.bank = bank;
+				}
+			}
+			// One visible dispatch jaw. Further committed rows wait inside
+			// the writer until the previous copy has left on the fiber.
+			if (m.waitingFor === 'replication') {
+				this.hasOutbox = true;
+				stroke.dispatchAt = Math.max(m.at, dispatched);
+				dispatched = until;
+			}
 			if (pace && m.batch && m.batch.total > 1) {
 				// One lift handles a run of consecutive row writes. Divide the
 				// measured run into whole trips close to 800 ms on screen. A
@@ -223,7 +264,7 @@ export class StationView {
 				const bank = (same && previousWrite?.bank) || { start: pace.screenAt(m.at), period: 0 };
 				const span = pace.screenAt(until) - bank.start;
 				bank.period = span / Math.max(1, Math.round(span / 800));
-				previousWrite = this.strokes[this.strokes.length - 1];
+				previousWrite = stroke;
 				previousWrite.bank = bank;
 			}
 			if (kind === 'app' && (m.op === 'wait' || m.op === 'drop'))
@@ -282,7 +323,7 @@ export class StationView {
 		this.broker?.seek(now);
 		this.log?.seek(now);
 		if (now < this.time) {
-			this.index = this.shelf.length = 0;
+			this.fillIndex = this.index = this.shelf.length = 0;
 			this.drives.fill(undefined);
 			this.shelf.push(...this.initialShelf);
 			this.work = this.reject = this.last = this.loss = undefined;
@@ -343,7 +384,15 @@ export class StationView {
 		if (this.loss && (this.loss.until ?? Infinity) <= now) this.loss = undefined;
 		if (this.reject && this.reject.at + this.span <= now) this.reject = undefined;
 		if (this.work && this.work.until <= now) this.work = undefined;
-		const bank = this.work?.bank;
+		while (this.fillIndex < this.fills.length && this.fills[this.fillIndex].until <= now) this.fillIndex++;
+		const fill = this.fills[this.fillIndex];
+		if (fill && fill.tray.start <= now && !this.loss) this.work = fill;
+		if (this.kind === 'cache') {
+			const prev = this.strokes[this.index - 1];
+			this.cachePose = this.work ??
+				(prev?.bank && prev.bank === this.strokes[this.index]?.bank ? prev : undefined);
+		}
+		const bank = (this.work ?? this.cachePose)?.bank;
 		this.batchPhase = bank?.period && this.pace
 			? ((this.pace.screenAt(now) - bank.start) / bank.period) % 1
 			: undefined;
@@ -354,20 +403,25 @@ export class StationView {
 		if (this.kind === 'cache') {
 			this.expire(now);
 			this.cacheProgress = 0;
-			if (this.work) {
+			if (this.cachePose) {
 				// A cam on a momentary action moves evenly across replay pace
 				// boundaries. Measured work still follows the service interval.
-				const { mark, until } = this.work;
+				const { mark, until } = this.cachePose;
 				const scale = mark.until === undefined ? this.pace : undefined;
-				const start = scale ? scale.screenAt(mark.at) : mark.at;
+				const at = this.cachePose.tray.start;
+				const start = scale ? scale.screenAt(at) : at;
 				const end = scale ? scale.screenAt(until) : until;
-				this.cacheProgress = end > start ? ((scale ? scale.screenAt(now) : now) - start) / (end - start) : 0;
+				this.cacheProgress = this.batchPhase ??
+					(end > start ? ((scale ? scale.screenAt(now) : now) - start) / (end - start) : 0);
 			}
 		}
 		this.waiting.length = 0;
+		this.outgoing = undefined;
 		for (let i = 0; i < this.index; i++) {
 			const s = this.strokes[i];
-			if (s.mark.op === 'wait' && s.until > now) this.waiting.push(s.mark);
+			if (s.mark.op !== 'wait' || s.until <= now) continue;
+			if (s.dispatchAt === undefined) this.waiting.push(s.mark);
+			else if (s.dispatchAt <= now) this.outgoing = s;
 		}
 		if (this.kind === 'app') this.intake.read(this.stays, now);
 	}
