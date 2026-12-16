@@ -298,8 +298,14 @@ export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, bypas
 			// A queued peer has no reservation and no moving tray.
 			for (const source of ['filter', 'clone'] as const) {
 				const query = source === 'filter' ? filter : clone;
-				if (query?.from === undefined || query.until === undefined || query.stage !== 'Processing') continue;
-				work(slot(query.from, source), screen(query.at), screen(query.until), query.key % 3);
+				if (query?.from === undefined || query.until === undefined || query.until !== receipt.duration) continue;
+				const i = slot(query.from, source);
+				const end = screen(query.until);
+				const column = query.key % 3;
+				work(i, screen(query.at), end, column);
+				// No completion was observed. Keep the empty tray on the bed
+				// in the closing frame without inventing a service deadline.
+				if (i >= 0 && query.stage === 'Processing') slide(i, end, Infinity, column, 0, 0);
 			}
 		} else if (reply.readVia && reply.from !== undefined) {
 			for (const source of ['filter', 'clone'] as const) {

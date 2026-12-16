@@ -471,7 +471,10 @@ export function printFloor(
 		const t = reduced ? 0 : screen;
 		for (const f of play.flights.visible) {
 			const palette = play.flights.duplex.has(f.cable) ? duplexLight : light;
-			lines.get(f.cable)?.pulse(c, f.elapsed, f.reverse, palette[f.hue], f.strength);
+			lines.get(f.cable)?.pulse(
+				c, f.elapsed, f.reverse, f.mixed ? palette.fault : palette[f.hue], f.strength,
+				f.mixed ? palette.reply : undefined,
+			);
 		}
 		for (const i of order) {
 			const { x, y } = coords[i],

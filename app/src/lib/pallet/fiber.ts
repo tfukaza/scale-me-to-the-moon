@@ -119,6 +119,7 @@ export function fiber(
 			reply = false,
 			color = reply ? '#7ecbff' : '#6bffd5',
 			trailFraction = 0,
+			replyTail?: string,
 		) {
 			if (elapsed < 0 || elapsed > messageHopMs + 6) return;
 			const front = Math.min(samples.length - 1, Math.round((elapsed / messageHopMs) * samples.length));
@@ -136,6 +137,7 @@ export function fiber(
 				}
 				for (let i = Math.min(front, 16); i >= 0; i--) {
 					const p = lane[reply ? lane.length - 1 - front + i : front - i];
+					if (replyTail) ctx.fillStyle = i < 6 ? color : replyTail;
 					ctx.globalAlpha = alpha * (1 - i / 17);
 					ctx.fillRect(p.x, p.y, 2, 2);
 				}
@@ -146,7 +148,7 @@ export function fiber(
 			// socket on the same optical core, without extending the flight or moving its tip.
 			if (elapsed >= messageHopMs && trailFraction > 0 && alpha > 0) {
 				const tail = Math.round(front * Math.min(1, trailFraction));
-				ctx.fillStyle = color;
+				ctx.fillStyle = replyTail ?? color;
 				for (let i = 25; i <= tail; i += 2) {
 					const p = samples[reply ? i : front - i];
 					ctx.globalAlpha = alpha * (0.07 + 0.32 * (1 - i / tail));
@@ -155,7 +157,9 @@ export function fiber(
 			}
 			for (let i = Math.min(front, 24); i >= 0; i--) {
 				const p = samples[reply ? samples.length - 1 - front + i : front - i];
-				ctx.fillStyle = color;
+				// Keep the fault at the head and the simultaneous reply
+				// visible behind it without delaying either arrival.
+				ctx.fillStyle = replyTail && i >= 10 ? replyTail : color;
 				ctx.globalAlpha = (1 - i / 25) * alpha;
 				ctx.fillRect(p.x - 2, p.y - 2, 5, 5);
 				if (i < 7) {

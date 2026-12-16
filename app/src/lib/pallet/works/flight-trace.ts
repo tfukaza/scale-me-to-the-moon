@@ -35,6 +35,8 @@ export interface Flight {
 	readonly emitted: Hue;
 	readonly refusedAt?: number;
 	hue: Hue;
+	/** A refusal and a normal reply are traveling the same strand together. */
+	mixed: boolean;
 	readonly landed: number;
 	readonly hold: number;
 	readonly trail: number;
@@ -75,6 +77,7 @@ export class FlightTrace {
 				emitted: hue,
 				refusedAt: m.op === 'drop' && hue !== 'fault' ? m.at : undefined,
 				hue,
+				mixed: false,
 				landed,
 				hold: start === end ? 320 : 210,
 				trail: Math.max(0, 1 - crossing / 180),
@@ -115,11 +118,20 @@ export class FlightTrace {
 				prior.start === f.start &&
 				prior.end === f.end &&
 				prior.cable === f.cable &&
-				prior.reverse === f.reverse &&
-				prior.emitted === f.emitted &&
-				prior.refusedAt === f.refusedAt
-			)
-				continue;
+				prior.reverse === f.reverse
+			) {
+				if (prior.emitted === f.emitted && prior.refusedAt === f.refusedAt) continue;
+				// Only known return signals can combine. An intake rejection
+				// is still an ordinary incoming pulse until actual contact.
+				if (
+					(prior.emitted === 'reply' && f.emitted === 'fault') ||
+					(prior.emitted === 'fault' && f.emitted === 'reply')
+				) {
+					prior.mixed = true;
+					continue;
+				}
+			}
+			f.mixed = false;
 			this.visible.push(f);
 		}
 		let size = 0;

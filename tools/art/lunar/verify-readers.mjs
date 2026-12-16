@@ -132,6 +132,17 @@ async function check(browser, label, pins, head, expected, goal = 2) {
 			assert.equal(await page.locator('.inspect.missed').count(), 0, 'stale result survived rewind');
 		}
 	}
+	if (goal === 2 && !pins[5]) {
+		// Crew 5 has the SQL lane. The other lookup remains queued.
+		// Compare the full static crop on either side of the cutoff.
+		await seek(5999.99);
+		const beforeClose = await sample();
+		assert(beforeClose.wells[0].area > 100, 'the active lookup never reached Clone');
+		await seek(6000);
+		const closed = await sample();
+		assert.deepEqual(closed.wells, beforeClose.wells, 'closing released an unfinished scan');
+		console.log(label, 'Clone occupied at close', closed.wells[0].area);
+	}
 	await seek(799);
 	await page.clock.runFor(100);
 	assert.deepEqual(await sample(), idle, 'rewind left work on the deck');
@@ -141,7 +152,9 @@ async function check(browser, label, pins, head, expected, goal = 2) {
 	assert((await page.locator('body').innerText()).includes('· ' + expected + '% '), 'unexpected timely deliveries');
 	assert.deepEqual(errors, []);
 	await page.close();
-	if (goal === 1) return;
+	// The Redis return fiber crosses the right-hand inlet during a
+	// queued scan. Use the uncached layouts to measure the bare lift.
+	if (goal === 1 || !pins[5]) return;
 
 	const prep = frames.filter(f => f.at >= 804 && f.at < 808);
 	const drained = frames.filter(f => f.at >= 808 && f.at < 810);
@@ -183,6 +196,7 @@ try {
 	await check(browser, 'One split request', [0, 1, 0, 0, 1, 0, 0, 0, 0], 0, 100, 1);
 	await check(browser, 'Stale Redis', [0, 0, 0, 1, 1, 0, 0, 0, 0], 1, 33.33, 1);
 	await check(browser, 'Empty selection', [0, 0, 4, 0, 1, 0, 0, 0, 0], 1, 0, 1);
+	await check(browser, 'Scan at cutoff', [4, 1, 2, 2, 1, 0, 0, 0, 0], 0, 0);
 	await check(browser, 'Parallel', [2, 1, 2, 0, 1, 1, 0, 0, 0], 0, 100);
 	await check(browser, 'Filter → Clone', [2, 1, 2, 0, 1, 1, 0, 0, 2], 1, 100);
 	await check(browser, 'Clone → Filter', [2, 1, 2, 0, 1, 1, 0, 2, 0], -1, 66.67);

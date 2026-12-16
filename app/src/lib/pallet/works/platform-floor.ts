@@ -131,10 +131,25 @@ function feedSlips(
 	c: Pen,
 	payloads: CanvasImageSource,
 	point: Point,
-	{ count, columns, arrived, feed }: NonNullable<Bay['inlet']>,
+	{ count, columns, arrived, feed, lifts }: NonNullable<Bay['inlet']>,
 	screen: number,
 	reduced: boolean,
 ) {
+	// Staggered visitors rise behind the previous slip instead of
+	// restarting a shared stack when a fresh ticket reaches the lip.
+	if (lifts) {
+		let base = 0;
+		for (let n = columns.length - 1; n >= 0; n--) {
+			const i = (count - 1 - n) % visibleSlips;
+			const { start, end } = lifts[i];
+			const ramp = Math.min(100, (end - start) / 3);
+			const lift = reduced || !ramp ? 1 : Math.max(0, Math.min(1, (screen - start) / ramp, (end - screen) / ramp));
+			const height = silhouette(columns[i]);
+			load(c, payloads, columns[i], point, Math.round((height + base) * lift) - height);
+			base += 3 * lift;
+		}
+		return;
+	}
 	const progress = feed && !reduced && feed.end > feed.start
 		? Math.max(0, Math.min(1, (screen - feed.start) / (feed.end - feed.start)))
 		: 0;
@@ -174,8 +189,9 @@ function routeSlips(c: Pen, img: CanvasImageSource, path: Point[], bay: Bay, scr
 
 function equalizer(
 	c: Pen, img: CanvasImageSource, x: number, y: number,
-	relay: ModuleFrame['hosts'][number]['relay'], screen: number, reduced: boolean,
+	host: ModuleFrame['hosts'][number], screen: number, reduced: boolean,
 ) {
+	const { relay, blueprintRefused, packageRefused } = host;
 	let pose = 0;
 	if (relay?.blocked) pose = 11;
 	else if (relay && relay.end > relay.start) {
@@ -183,6 +199,17 @@ function equalizer(
 		pose = Math.round(10 * Math.sin(Math.PI * t));
 	}
 	c.drawImage(img, (pose % 4) * 104, 1504 + Math.floor(pose / 4) * 80, 104, 80, x - 52, y - 52, 104, 80);
+	if (!blueprintRefused && !packageRefused) return;
+	// Each piston travels one native pixel per stroke pose. Take a half
+	// shutter from the tripped cell, keeping both lift rods unobstructed.
+	const top = y - 29 - (pose === 11 ? 0 : pose);
+	for (let side = 0; side < 2; side++) {
+		if (!(side ? packageRefused : blueprintRefused)) continue;
+		const dx = side ? 0 : -12;
+		c.drawImage(img, 364 + dx, 1687, 12, 6, x + dx, top, 12, 6);
+		c.fillStyle = '#ff816e';
+		c.fillRect(x + dx + 2, top + 1, 8, 2);
+	}
 }
 
 function paintFitting(c: Pen, img: HTMLImageElement, x: number, y: number, axisZ: boolean, id: number) {
@@ -301,7 +328,7 @@ export function platformFloor(
 				}
 			}
 			if (dispatch) {
-				equalizer(c, img, x, y + mounts[2].y, state.relay, screen, reduced);
+				equalizer(c, img, x, y + mounts[2].y, state, screen, reduced);
 				return;
 			}
 			for (let i = 0; i < bays.length; i++) {

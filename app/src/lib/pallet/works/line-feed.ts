@@ -800,7 +800,9 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 					mark.request = request;
 					mark.readVia = readVia;
 					mark.arrived = arrival;
-					mark.stage = 'Processing';
+					// An unfinished scan has no observed completion yet. One
+					// that ends exactly at close already released the reader.
+					if (stay.end !== undefined && stay.end > batch.duration) mark.stage = 'Processing';
 				}
 			}
 			if (stay.end !== undefined && stay.end > batch.duration) status.push(name + (reading ? ' reading' : ' queued'));

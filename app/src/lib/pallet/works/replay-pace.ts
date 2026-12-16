@@ -27,29 +27,29 @@ interface Boundary {
 	change: number;
 }
 
-// Two readers can prepare the same request together. Give that request
-// one close look, but leave overlapping arrivals at the normal stack rate.
-// Bound the cost for long streams of widely spaced requests.
-function singleArrivals(marks: readonly Mark[]) {
+// Both readers can prepare the same visit. Overlapping arrivals share
+// one close look, including tickets queued behind the first one. A full
+// wave already has 320 ms at the normal detail rate.
+function readerWindows(marks: readonly Mark[]) {
 	const windows: { start: number; end: number }[] = [];
-	let end = -Infinity;
-	let single = false;
+	let start = 0, end = 0;
+	function close() {
+		if (end > start && end - start < messageHopMs) windows.push({ start, end });
+	}
 	for (const m of marks) {
 		if (!m.readerWork) continue;
 		let finish = m.at;
 		for (const work of m.readerWork)
 			if (work.phase === 'prep' && work.arrive === m.at) finish = Math.max(finish, work.end);
 		if (finish <= m.at) continue;
-		if (m.at < end) {
-			if (single) windows.pop();
-			single = false;
-		} else {
-			if (windows.length === 3) break;
-			single = finish - m.at <= 1;
-			if (single) windows.push({ start: m.at, end: finish });
+		if (m.at >= end) {
+			close();
+			if (windows.length === 3) return windows;
+			start = m.at;
 		}
 		end = Math.max(end, finish);
 	}
+	close();
 	return windows;
 }
 
@@ -90,8 +90,8 @@ export class ReplayPace implements ReplayScale {
 			duration >= day
 				? undefined
 				: marks.find((m) => m.routeVia && m.until !== undefined && m.until > m.at && m.until - m.at <= 5);
-		const singles = duration < day ? singleArrivals(marks) : [];
-		if (duration >= day || (short && !firstDispatch && !singles.length)) {
+		const readers = duration < day ? readerWindows(marks) : [];
+		if (duration >= day || (short && !firstDispatch && !readers.length)) {
 			const connected = marks.some((m) => m.from !== undefined && m.from !== m.pad);
 			const rate = duration >= day ? 250 / day : connected ? Math.max(base, detail) : base;
 			this.rates = [rate];
@@ -121,7 +121,11 @@ export class ReplayPace implements ReplayScale {
 		// port and leaving the second one. Both successful and blocked
 		// attempts get the same time. Concurrent trips stay synchronized.
 		if (firstDispatch?.until !== undefined) cover(firstDispatch.at, firstDispatch.until, 3);
-		for (const { start, end } of singles) cover(start, end, 4);
+		const targets = [base, detail, detail, inspection];
+		for (const { start, end } of readers) {
+			cover(start, end, targets.length);
+			targets.push(Math.min(readerDetail, (messageHopMs * detail) / (end - start)));
+		}
 		// A half-ms pack can otherwise fit between two frames just before
 		// a handoff. Follow the first return from storage right up to the
 		// seam without expanding the intervening storage queue.
@@ -234,7 +238,6 @@ export class ReplayPace implements ReplayScale {
 			}
 		}
 		boundaries.sort((a, b) => a.at - b.at);
-		const targets = [base, detail, detail, inspection, readerDetail];
 		const active = targets.map(() => 0);
 		const lengths = targets.map(() => 0);
 		const priorities: number[] = [];

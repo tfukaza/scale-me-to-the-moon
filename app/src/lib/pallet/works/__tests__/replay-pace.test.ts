@@ -89,9 +89,10 @@ it('groups a staggered queue and limits close looks on a long stream of individu
 		duration: 6000,
 		marks: [read(100), read(100.25, 100.5), read(200), read(300), read(400), read(500)],
 	});
-	expect(pace.screenAt(101) - pace.screenAt(100)).toBeCloseTo(80);
-	for (const at of [200, 300, 400]) expect(pace.screenAt(at + 0.5) - pace.screenAt(at)).toBeCloseTo(320);
-	expect(pace.screenAt(500.5) - pace.screenAt(500)).toBeLessThanOrEqual(40);
+	expect(pace.screenAt(101) - pace.screenAt(100)).toBeCloseTo(320);
+	expect(pace.simulatedAt(pace.screenAt(100) + 80)).toBeCloseTo(100.25);
+	for (const at of [200, 300]) expect(pace.screenAt(at + 0.5) - pace.screenAt(at)).toBeCloseTo(320);
+	for (const at of [400, 500]) expect(pace.screenAt(at + 0.5) - pace.screenAt(at)).toBeLessThanOrEqual(40);
 	expect(pace.length).toBeLessThanOrEqual(24000.00001);
 });
 

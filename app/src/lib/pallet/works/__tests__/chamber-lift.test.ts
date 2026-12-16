@@ -5,6 +5,7 @@ import { platformsFor } from '../platform';
 import { chamberArt, motorPose } from '../platform-art';
 import motion from '../chamber-motion.json';
 import { platformFloor } from '../platform-floor';
+import type { Mark } from '../types';
 import { Playback } from '../playback';
 
 const route = kitShifts.find((s) => s.key === 'kits/sharding/1')!;
@@ -166,4 +167,31 @@ it('packs a saved result under Clone before moving it onto the joint, once', () 
 	expect(joined[0][1]).toBe(224);
 	expect(joined[0][4]).toBe(pressing[0][4]);
 	expect(at(halfway)).toEqual(pressing);
+});
+
+
+it('raises overlapping arrivals independently, even at a pickup or closing boundary', () => {
+	const launch = kitShifts.find((s) => s.key === 'kits/celebrity/1')!;
+	const pins = [0, 0, 0, 0, 1, 0, 0, 0, 0];
+	const ticket = (key: number, at: number, start = at): Mark => ({
+		at, key, op: 'read', pad: 1, from: 0, text: 'read',
+		readerWork: [{ source: 'filter', phase: 'prep', arrive: at, start, end: start + 0.5 }],
+	});
+	const marks = [ticket(0, 100), ticket(1, 100.25, 100.5), ticket(2, 101), ticket(0, 101.5)];
+	const measure = () => ({ ...launch.measure(pins), marks, duration: 101.75, stops: [] });
+	const at = view({ ...launch, measure }, 1, pins);
+	expect(at(100)).toEqual([]);
+	const first = at(100.25);
+	expect(first).toHaveLength(1);
+	expect(first[0][0]).toBe(0);
+	expect(at(100.35).length).toBeGreaterThan(1);
+	const next = at(100.5);
+	expect(next).toHaveLength(1);
+	expect(next[0][0]).toBe(44);
+	expect(at(100.4999)).toEqual(next);
+	expect(at(101)).toEqual([]);
+	expect(at(101.25)[0][0]).toBe(88);
+	expect(at(101.5)).toEqual([]);
+	expect(at(101.75)).toEqual(first);
+	expect(at(100.5)).toEqual(next);
 });

@@ -13,7 +13,14 @@ interface FloorBay extends MachineCargo {
 	readerStage?: 'prep' | 'pack';
 	/** Direct request slips, including the one being drawn into the reader.
 	 * The newest slip stays on top as the feeder takes from the bottom. */
-	inlet?: { count: number; columns: number[]; arrived: number; feed?: { start: number; end: number } };
+	inlet?: {
+		count: number;
+		columns: number[];
+		arrived: number;
+		feed?: { start: number; end: number };
+		/** Overlapping arrivals can lift at different times on the same bed. */
+		lifts?: { start: number; end: number }[];
+	};
 	/** Screen bounds of one motor stroke, across all its indicator phases. */
 	motor?: { readonly start: number; readonly end: number };
 	/** Recent handoff on the output jack, independent of the CPU's next job. */
@@ -43,6 +50,9 @@ interface Host {
 	returnPhase: number;
 	/** Optical switch returning the observed reply. No worker or receipt printer. */
 	relay?: { start: number; end: number; blocked: boolean };
+	/** Fault contacts stay legible at the delivered receipt after the lift returns home. */
+	blueprintRefused?: boolean;
+	packageRefused?: boolean;
 }
 export interface ModuleFrame {
 	readonly sockets: readonly Readonly<Bay>[];
@@ -126,6 +136,7 @@ export class ModuleTrace {
 		const slot = (pad: number, input: Input, index = 0) => mounts[pad].get(input)?.[index] ?? -1;
 		const edges: { at: number; draw: Draw; on: boolean }[] = [];
 		const readers: Strokes = new Map();
+		const intakes = new Map<number, { at: number; end: number; staggered: boolean }>();
 		const operations: Strokes = new Map();
 		function hold(start: number, end: number, draw: Draw) {
 			if (end <= start) return;
@@ -201,37 +212,50 @@ export class ModuleTrace {
 				const relay = { start: pace.screenAt(start), end: pace.screenAt(at), blocked: m.stage === 'Blocked' };
 				hold(start, at, (f) => {
 					const host = f.hosts[via];
-					// A rejected request must not conceal another crew's
-					// successful return through the same relay.
+					// The shared beam still lifts for other crews.
 					if (!host.relay || host.relay.blocked) host.relay = relay;
 				});
+				// Only a known refusal trips a contact. A later inspection of
+				// the contents at the dock cannot retroactively block the return.
+				if (relay.blocked)
+					hold(start, clear(at), (f) => {
+						if (request.object === 'Blueprint') f.hosts[via].blueprintRefused = true;
+						if (request.object === 'Package') f.hosts[via].packageRefused = true;
+					});
 			}
 			if (m.readerWork) {
 				for (const { source, phase, arrive, start, end } of m.readerWork) {
 					const i = slot(pad, source);
 					if (i < 0) continue;
-					hold(arrive, Math.min(start, receipt.duration), (f) => lane(f, i).queued++);
+					hold(arrive, start, (f) => lane(f, i).queued++);
 					// Only the receiving end gets a new slip. Downstream work
 					// already has its tray riding across the shared joint,
 					// even if an empty selector hands it off immediately.
 					const intake = phase === 'prep' && !fromPeer.has(i);
 					if (intake) {
 						const arrived = pace.screenAt(arrive);
-						hold(arrive, Math.min(end, receipt.duration), (f) => {
+						const prev = intakes.get(i);
+						const group = prev && prev.end > arrive ? prev : { at: arrive, end, staggered: false };
+						group.staggered ||= group.at !== arrive;
+						group.end = Math.max(group.end, end);
+						intakes.set(i, group);
+						const lift = { start: arrived, end: pace.screenAt(end) };
+						hold(arrive, end, (f) => {
 							const bay = lane(f, i);
 							const inlet = (bay.inlet ??= { count: 0, columns: [], arrived });
-							inlet.columns[inlet.count++ % visibleSlips] = m.key % 3;
+							const j = inlet.count++ % visibleSlips;
+							inlet.columns[j] = m.key % 3;
+							if (group.staggered) (inlet.lifts ??= [])[j] = lift;
 						});
 					}
-					if (start >= receipt.duration) continue;
-					const finish = Math.min(end, receipt.duration);
+					if (start > receipt.duration) continue;
 					const feed = intake ? { start: pace.screenAt(start), end: pace.screenAt(end) } : undefined;
-					hold(start, finish, (f) => {
+					hold(start, end, (f) => {
 						const bay = lane(f, i);
 						bay.readerStage = phase;
 						if (bay.inlet && feed) bay.inlet.feed = feed;
 					});
-					reserve(readers, pad, start, finish);
+					reserve(readers, pad, start, end);
 				}
 			}
 			const fault = m.routeFault;
@@ -276,7 +300,18 @@ export class ModuleTrace {
 					const i = slot(host, source);
 					if (i < 0) continue;
 					if (reply) signal(i, departure(m), at);
-					else if (until !== undefined) reserve(operations, i, at, until);
+					else if (until !== undefined) {
+						reserve(operations, i, at, until);
+						if (m.stage === 'Processing' && until === receipt.duration) {
+							// Hold the last pose on the closing frame, never extend SQL time.
+							const motor = { start: pace.screenAt(at), end: pace.screenAt(until) };
+							hold(until, Infinity, (f) => {
+								const bay = lane(f, i);
+								bay.phase = 5;
+								bay.motor = motor;
+							});
+						}
+					}
 				}
 				if (reply) print(host, m);
 			} else if (m.cpu !== undefined && until !== undefined) {

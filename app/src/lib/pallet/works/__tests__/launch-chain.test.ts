@@ -262,6 +262,27 @@ it('distinguishes a running scan from its queued peer when the parallel visit ne
 	expect(run.modules!.sockets[6].cargo).toBeUndefined();
 	expect(run.modules!.sockets[6].phase).toBe(0);
 	expect(run.stations[4].waiting.filter((m) => m.request === scan.request)).toEqual([visit[1]]);
+	const beforeClose = run.modules!.sockets[1];
+	run.seek(duration);
+	expect(run.modules!.sockets[1]).toMatchObject({ phase: 5, motor: beforeClose.motor, signal: 0 });
+	expect(run.modules!.sockets[1].cargo).toMatchObject({ column: 1, from: 0, to: 0 });
+	expect(run.modules!.sockets[6].cargo).toBeUndefined();
+	expect(run.modules!.hosts[1].returning).toBe(false);
+
+	// If the same scan frees its lane at close it must leave the
+	// reader, even when there is still no time for a reply.
+	const finished = new Playback({
+		...landing,
+		measure: () => ({
+			...run.receipt,
+			marks: marks.map((m) => m === visit[2] ? { ...m, stage: undefined } : m),
+		}),
+	}, run.pins);
+	finished.seek(duration - 0.01);
+	expect(finished.modules!.sockets[1].cargo).toMatchObject({ column: 1, to: 0 });
+	finished.seek(duration);
+	expect(finished.modules!.sockets[1].cargo).toBeUndefined();
+	expect(finished.modules!.sockets[1].phase).toBe(0);
 	run.seek(5689);
 	expect(run.stations[4].waiting.filter((m) => m.request === scan.request)).toEqual(visit.slice(0, 2));
 });
