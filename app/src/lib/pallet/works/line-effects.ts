@@ -319,7 +319,7 @@ export class Effects {
 
 	/** The incoming stamp, the row that blocked a duplicate, and the actual
 	 * balance can all refer to different orders when a key is too broad. */
-	receipt(job: Work, mark: Mark, id?: string, prior?: readonly Piece[]) {
+	receipt(job: Work, mark: Mark, prior?: readonly Piece[]) {
 		if (!job.box || !job.credit) return;
 		const { key, at, box, credit } = job;
 		const contents = this.posted.get(key) ?? [];
@@ -335,10 +335,9 @@ export class Effects {
 		if (prior) {
 			mark.input = {
 				label: 'Existing row',
-				text: 'Key ' + id + ' · previously committed order ' + prior[0]?.key,
+				text: 'Previously credited order #' + prior[0]?.key,
 				order: inspectOrder(prior, prior).order,
 			};
-			mark.text += ' · existing order ' + prior[0]?.key;
 			if (prior[0]?.key === key)
 				this.tape.review = { box: mark, onlyHere: true, note: 'Same order redelivered · one committed credit' };
 		}
@@ -358,8 +357,8 @@ export class Effects {
 		const id = insertKey(this.plan.receipt, job.key, c.buyer, c.buyer, ++this.serial);
 		const prior = this.original.get(id);
 		const reused = recordEffect(this.receipts, 'balance', id, true) === 'reused';
+		const previous = this.balances.get(job.key) ?? 0;
 		if (!reused) {
-			const previous = this.balances.get(job.key) ?? 0;
 			this.balances.set(job.key, previous + c.amount);
 			if (job.box) {
 				const deposits = this.posted.get(job.key) ?? [];
@@ -372,16 +371,27 @@ export class Effects {
 				this.tape.count('invalid');
 		}
 		const amount = this.balances.get(job.key) ?? 0;
+		const lost = attempt === 1 && c.fault === 'after' && this.plan.confirm === 'commit';
+		const other = prior?.[0]?.key;
+		// Reusing another order's receipt suppresses a valid credit. Show
+		// that collision separately from a safe replay of the same order.
+		const detail = reused
+			? other !== undefined && other !== job.key
+				? 'Buyer ' + c.buyer + ' matched #' + other + ' · ' + amount
+				: 'Already credited · ' + amount
+			: previous
+				? 'Duplicate credit · ' + previous + ' → ' + amount
+				: 'Saved ' + amount;
 		const entry = this.tape.record(
 			at,
 			4,
 			reused ? 'read' : 'write',
 			job.key,
-			'#' + job.key + ' · ' + (reused ? 'Matched ' : 'Saved ') + id + ' · ' + amount + ' points',
+			'#' + job.key + ' · ' + detail + ' points' + (lost ? ' · ACK lost' : ''),
 			pad,
 		);
-		const complete = entry && this.receipt(job, entry, id, prior);
-		if (attempt === 1 && c.fault === 'after' && this.plan.confirm === 'commit') return 'Saved but ACK lost';
+		const complete = entry && this.receipt(job, entry, prior);
+		if (lost) return 'Saved but ACK lost';
 		if (c.valid && amount === c.amount && complete !== false) this.tape.count('settled');
 		return undefined;
 	}

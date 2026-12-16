@@ -1373,7 +1373,8 @@
 										{card.pads[cpu.pad].name}{lowerWorker ? ' · Lower' : ''} · {cpu.title} · {timestamp(
 											delivery.at,
 										)}
-									{:else if delivery?.handoff || (delivery?.stage === 'Ledger' && delivery.contents === 'receipts')}
+									{:else if delivery?.handoff || (delivery?.stage === 'Ledger' && (delivery.contents === 'receipts' ||
+										(delivery.request?.operation === 'Create' && delivery.request.object === 'Receipt' && delivery.slip)))}
 										{delivery.text}
 									{:else if delivery?.request?.recipient}
 										{delivery.request.recipient} · {stage ?? 'Delivery'} · {timestamp(delivery.at)}

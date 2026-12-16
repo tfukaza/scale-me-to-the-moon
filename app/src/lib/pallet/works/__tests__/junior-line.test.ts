@@ -264,9 +264,15 @@ describe('Junior work orders', () => {
 		expect(values(key, [1, 2, 2, 1, 0])[2]).toBe(1);
 		const duplicate = run(key, [1, 0, 1, 1, 0]).marks.filter((m) => m.key === 2 && m.stage === 'Ledger');
 		expect(duplicate.map((m) => m.order?.actual.length)).toEqual([1, 2]);
+		expect(duplicate.map((m) => m.text)).toEqual([
+			'#2 · Saved 10 points · ACK lost',
+			'#2 · Duplicate credit · 10 → 20 points',
+		]);
 		const conflict = run(key, [1, 1, 1, 1, 0]).marks.find((m) => m.input && !m.slip?.complete)!;
 		expect(conflict.input?.order.actual[0].key).not.toBe(conflict.key);
+		expect(conflict.text).toBe('#1 · Buyer 1 matched #2 · 0 points');
 		const once = run(key).review!.box;
+		expect(once.text).toBe('#2 · Already credited · 10 points');
 		expect(once.order?.actual).toEqual(once.input?.order.actual);
 		expect(once.order?.actual).toHaveLength(1);
 		expect(run('receipts/2', [1, 2, 1, 3, 3]).marks.some((m) => m.stage === 'Held' && m.slip?.late)).toBe(
