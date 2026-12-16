@@ -1,12 +1,12 @@
 import { frames as parts } from './parts.json';
 import { stamp } from '../cargo';
-import { frames, offset, stops, engine, rocket } from './assembler.json';
+import { frames, offset, poses, engine, rocket, stored, idle } from './assembler.json';
 import { cones, engines, rockets } from './model-art';
 
 export const assemblerArt = '/machines/pallet-assembler.png';
 
-/** Reuse the two infeed carriages and the registered ram. The model is the
- * Cartesian product of the left cone and the right engine. */
+/** The ram and its payload follow the same projected stops. A negative
+ * height sends cargo through the socket, clipping only at the bed. */
 export function assemble(
 	c: CanvasRenderingContext2D,
 	sheet: HTMLImageElement,
@@ -14,29 +14,31 @@ export function assemble(
 	x: number,
 	y: number,
 	model: number,
-	phase: number,
+	progress: number,
 	materials?: HTMLImageElement,
 	stage?: 'engine' | 'rocket' | 'stored',
+	hold = false,
 ) {
-	const sequence = stage === 'engine' ? engine : stage === 'rocket' ? rocket : undefined;
-	const pose = phase < 0 ? 0 : (sequence?.[phase] ?? phase + 1);
 	const top = y - 16;
+	if (progress < 0) {
+		stamp(c, sheet, x, top, frames[idle]);
+		return;
+	}
+	const sequence = stage === 'engine' ? engine : stage === 'rocket' ? rocket : stored;
+	const index = Math.min(sequence.length - 1, Math.floor(progress * sequence.length));
+	const { pose, gap, upper, lower, frame, joined, sink, release } = sequence[index];
+	const { right } = poses[pose];
 	const bed = top + offset;
+	const motor = model % engines.length;
 	stamp(c, sheet, x, top, frames[pose]);
-	const [gap, rise, , frame] = stops[pose];
-	if (phase < 0) return;
-	if (stage === 'engine') {
-		// At the center the bell hides the tank's lift plate. Keep both
-		// inputs visible until the ram closes on the finished engine.
-		if (phase < 3) {
-			if (!materials) return;
-			stamp(c, materials, x - gap, bed - rise, parts[4][1]);
-			stamp(c, materials, x + gap, bed, parts[2][1]);
-		} else stamp(c, models, x, bed, engines[model % 3]);
-	} else if (gap) {
-		stamp(c, models, x - gap, bed - rise, cones[Math.floor(model / 3)]);
-		stamp(c, models, stage === 'rocket' ? x : x + gap, bed, engines[model % 3]);
+	if (joined) {
+		stamp(c, models, x, bed, stage === 'engine' ? engines[motor] : rockets[model][frame], hold ? sink : release);
+	} else if (stage === 'engine') {
+		if (!materials) return;
+		stamp(c, materials, x - gap, bed - Math.max(0, upper), parts[4][1], Math.max(0, -upper));
+		stamp(c, materials, x + right, bed, parts[2][1], lower);
 	} else {
-		stamp(c, models, x, bed, rockets[model][frame]);
+		stamp(c, models, x - gap, bed - Math.max(0, upper), cones[Math.floor(model / engines.length)], Math.max(0, -upper));
+		stamp(c, models, x + right, bed, engines[motor], lower);
 	}
 }

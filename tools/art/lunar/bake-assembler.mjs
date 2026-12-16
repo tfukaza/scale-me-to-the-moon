@@ -1,3 +1,4 @@
+import { assemblyPaths } from './pallet-assembler.js';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
@@ -10,54 +11,30 @@ process.chdir(import.meta.dirname);
 const image = '../../../app/static/machines/pallet-assembler.png';
 const dir = '../../../app/src/lib/pallet/works/';
 const manifest = dir + 'assembler.json';
-const { rockets, engines, outlineRadius } = JSON.parse(readFileSync(dir + 'models.json', 'utf8'));
+const { rockets, cone, engines, outlineRadius } = JSON.parse(readFileSync(dir + 'models.json', 'utf8'));
 const atlas = new YardSheet();
 const frames = [];
 let offset;
-// Load on separate carriers, raise the cone, then close on the guide.
-const stops = [
-	[17, 0, 49],
-	[11, 13, 40],
-];
-// The translucent ink outside the metal never moves the ram.
-const contactHeight = (rect) => -rect[5] - outlineRadius;
-for (const phase of [1, 2, 3, 5]) {
-	const height = contactHeight(rockets[0][phase]);
-	for (const model of rockets) assert.equal(contactHeight(model[phase]), height, 'Unequal cone travel');
-	stops.push([0, 0, height, phase]);
-}
-// Release the seated model so its silhouette stays readable at rest.
-stops.push([0, 0, 42, 5]);
-const poses = stops.map((_, i) => [i === 6 ? 5 : Math.min(4, i), false]);
-function centered(signal, stop) {
-	poses.push([signal, true]);
-	return stops.push(stop) - 1;
-}
-// The two-stroke bench first seats the shorter engine. Leave both the
-// engine and its anvil in place while the cone feeder takes the next load.
-const flange = contactHeight(engines[0]);
-for (const engine of engines) assert.equal(contactHeight(engine), flange, 'Unequal engine flange');
-const approach = centered(3, [0, 0, flange + 10]);
-const contact = centered(4, [0, 0, flange]);
-const transfer = centered(1, [22, 11, 40]);
-// The raised tank valve fits one pixel into the socket in the upper jaw.
+// The floor samples the path at the current fraction of the
+// measured service progress. All positions here are projected art pixels.
 const { frames: parts } = JSON.parse(readFileSync(dir + 'parts.json', 'utf8'));
-const rise = 16;
-const align = stops.push([0, rise, rise + contactHeight(parts[4][1]) - 1]) - 1;
-poses.push([3, false]);
-const engine = [0, 1, align, contact, approach, transfer];
-const rocket = [transfer, centered(1, [12, 19, 39])];
-for (const i of [2, 4, 5, 6]) rocket.push(centered(poses[i][0], stops[i]));
-assert.equal(engine.at(-1), rocket[0], 'Anvil moved between stages');
+const tip = (rect) => -rect[5] - outlineRadius;
+const flange = tip(engines[0]);
+const heights = rockets[0].map(tip);
+for (const engine of engines) assert.equal(tip(engine), flange, 'Unequal engine flange');
+for (const model of rockets) assert.deepEqual(model.map(tip), heights, 'Unequal cone travel');
+const tank = tip(parts[4][1]);
+const bell = tip(parts[2][1]);
+const { poses, idle, engine, rocket, stored } = assemblyPaths({ flange, heights, tank, bell, nose: tip(cone) });
+assert.equal(engine.at(-1).pose, rocket[0].pose, 'Anvil moved between stages');
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 try {
 	const page = await artStudio(browser);
-	offset = await page.evaluate(async () => (await import('/pallet-assembler.js')).offset);
-	for (let step = 0; step < stops.length; step++) {
-		const [pose, feeder] = poses[step];
+	offset = await page.evaluate(async () => (await import('/pallet-press.js')).offset);
+	for (let step = 0; step < poses.length; step++) {
 		const data = await page.evaluate(
-			async (args) => (await import('/pallet-assembler.js')).assemblerFrame(...args),
-			[pose, stops[step], feeder],
+			async (args) => (await import('/pallet-press.js')).pressFrame(args),
+			poses[step],
 		);
 		const art = PNG.sync.read(Buffer.from(data, 'base64'));
 		const rect = atlas.add(raster(art, 6, 'Assembler ' + step));
@@ -67,8 +44,8 @@ try {
 } finally {
 	await browser.close();
 }
-const sheet = atlas.pack(3 * frames[0][2]);
-const json = JSON.stringify({ frames, stops, offset, engine, rocket }) + '\n';
+const sheet = atlas.pack(8 * frames[0][2]);
+const json = JSON.stringify({ frames, poses, idle, offset, engine, rocket, stored }) + '\n';
 if (process.argv.includes('--verify')) {
 	const file = PNG.sync.read(readFileSync(image));
 	assert.equal(file.width, sheet.width);

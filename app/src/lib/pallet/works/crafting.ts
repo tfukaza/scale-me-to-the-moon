@@ -331,6 +331,7 @@ function run(c: Card, pins: readonly number[], seed: number) {
 			if (!strokes.length) trial.mark(ready, 1, 'reply', key, 'Collect saved engine', 2, ready);
 			for (const [j, stroke] of strokes.entries()) {
 				const step = press(ready, key, stroke.kind === 'engine', model, j === 0, j > 0);
+				if (j + 1 < strokes.length) step.holdAssembly = true;
 				if (engineOnly && i === crews.length - 1) trial.sample(metric, step);
 				ready = step.until!;
 			}

@@ -56,6 +56,7 @@ it('makes lookups contend on one database and charges both strokes on the same C
 	expect(slow.marks[slow.checks[1].focus!]).toMatchObject({ pad: 2, op: 'wait', at: 228, until: 468 });
 	const strokes = solve(rush, flat).marks.filter((m) => m.assembly);
 	for (const [i, stroke] of strokes.entries()) {
+		expect(!!stroke.holdAssembly).toBe(i % 2 === 0);
 		expect(stroke.assembly).toBe(i % 2 ? 'rocket' : 'engine');
 		expect(stroke.until! - stroke.at).toBe(12);
 		if (i) expect(stroke.at).toBeGreaterThanOrEqual(strokes[i - 1].until!);
@@ -122,18 +123,19 @@ it('keeps the engine registered on the anvil between strokes and clears idle jaw
 			phase,
 			parts,
 			stage,
+			true,
 		);
 		return drawImage.mock.calls.filter(([s]) => s !== press);
 	}
 	expect(draw(-1)).toEqual([]);
-	expect(draw(0, 'engine').map((c) => c.slice(1, 5))).toEqual([
+	expect(draw(0.2, 'engine').map((c) => c.slice(1, 5))).toEqual([
 		frames[4][1].slice(0, 4),
 		frames[2][1].slice(0, 4),
 	]);
-	const ready = draw(5, 'engine')[0];
+	const ready = draw(1, 'engine')[0];
 	expect(ready.slice(1, 5)).toEqual(engines[1].slice(0, 4));
 	expect(draw(0, 'rocket')[1]).toEqual(ready);
-	expect(draw(5, 'rocket')[0].slice(1, 5)).toEqual(rockets[4][5].slice(0, 4));
+	expect(draw(0.75, 'rocket')[0].slice(1, 5)).toEqual(rockets[4][5].slice(0, 4));
 });
 
 it('trades launch time for a smaller write and switches to stored engines for urgent repairs', () => {

@@ -66,9 +66,11 @@ export function packet(c: Pen, x: number, y: number, key: number, write: boolean
 }
 
 // Atlas rectangles retain their native offset from the shared foundation.
-export function stamp(c: Pen, art: HTMLImageElement, x: number, y: number, frame: readonly number[]) {
+export function stamp(c: Pen, art: HTMLImageElement, x: number, y: number, frame: readonly number[], sink = 0) {
 	const [sx, sy, w, h, u, v] = frame;
-	c.drawImage(art, sx, sy, w, h, x + u, y - 16 + v, w, h);
+	// A lift lowers the load behind a stationary lip. Keep the original pixel pitch.
+	const visible = h - sink;
+	if (visible > 0) c.drawImage(art, sx, sy, w, visible, x + u, y - 16 + v + sink, w, visible);
 }
 
 export function fitting(c: Pen, x: number, y: number, small: boolean, editor: boolean) {

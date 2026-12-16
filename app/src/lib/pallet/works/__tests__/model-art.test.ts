@@ -3,7 +3,7 @@ import type { ModelTray } from '../../../game/packet-mark';
 import { assemble } from '../assembler';
 import { cones, engines, modelCase, modelDeck, recipeModel, rockets } from '../model-art';
 import { cone, height, outlineRadius, rockets as shapes } from '../models.json';
-import { engine, rocket, stops } from '../assembler.json';
+import { engine, rocket, poses, stored } from '../assembler.json';
 import { sockets } from '../returns.json';
 
 it('uses the same painted nose from the infeed through each assembled pose', () => {
@@ -25,8 +25,8 @@ it('uses the same painted nose from the infeed through each assembled pose', () 
 		for (const [engine, poses] of shapes.entries()) {
 			const id = 3 * tint + engine;
 			expect(rockets[id]).toEqual(poses.map(painted));
-			expect(fitted(id, 0)).toEqual([loose.slice(0, 4), engines[engine].slice(0, 4)]);
-			expect(fitted(id, 5)).toEqual([rockets[id][5].slice(0, 4)]);
+			expect(fitted(id, 0.2)).toEqual([loose.slice(0, 4), engines[engine].slice(0, 4)]);
+			expect(fitted(id, 0.75)).toEqual([rockets[id][5].slice(0, 4)]);
 		}
 	}
 });
@@ -115,11 +115,12 @@ it('shows the selected rocket in the controls, retaining its nose for a spare or
 });
 
 it('touches opaque metal at every seated flange and nose, excluding the translucent edge', () => {
-	for (const part of engines) expect(stops[engine[3]][2]).toBe(-part[5] - outlineRadius);
-	for (const poses of rockets) {
-		for (const slot of rocket.slice(2, 5)) {
-			const [, , height, pose] = stops[slot];
-			expect(height).toBe(-poses[pose][5] - outlineRadius);
+	const lift = engine.find((step) => step.joined && !step.sink)!;
+	for (const part of engines) expect(poses[lift.pose].ram).toBe(-part[5] - outlineRadius);
+	for (const path of [stored, rocket]) {
+		for (const [frame, sprite] of shapes[0].entries()) {
+			const seat = path.find((step) => step.joined && step.frame === frame)!;
+			expect(poses[seat.pose].ram).toBe(-sprite[5] - outlineRadius);
 		}
 	}
 });

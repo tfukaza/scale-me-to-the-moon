@@ -83,6 +83,8 @@ export interface Mark {
 	models?: ModelTray;
 	component?: number;
 	assembly?: 'engine' | 'rocket' | 'stored';
+	/** The following stroke uses this product on the same anvil. */
+	holdAssembly?: boolean;
 	/** Slots with a physical item that failed the revision check. */
 	stale?: readonly number[];
 	/** Contents of this customer's saved box before serving this exact request. */

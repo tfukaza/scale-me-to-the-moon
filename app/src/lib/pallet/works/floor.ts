@@ -595,9 +595,10 @@ export function printFloor(
 									x,
 									y,
 									m?.component ?? 0,
-									m?.component !== undefined ? phase : -1,
+									m?.component !== undefined ? (reduced ? 0.4 : ratio) : -1,
 									partSheet,
 									m?.assembly,
+									m?.holdAssembly,
 								);
 							} else if (cargo === 'parts')
 								replicate(c, all[replicatorArt], partSheet, x, y, m, phase);
@@ -610,7 +611,7 @@ export function printFloor(
 									x,
 									y,
 									m?.pair ?? m?.comparison ?? s.last?.pair,
-									m?.comparison ? 0 : play.chosen?.pair ? 5 : m?.pair ? phase : s.last?.pair ? 5 : -1,
+									m?.comparison ? 0 : play.chosen?.pair ? 1 : m?.pair ? (reduced ? 0.5 : ratio) : s.last?.pair ? 1 : -1,
 								);
 							else if (cargo === 'order')
 								processor(

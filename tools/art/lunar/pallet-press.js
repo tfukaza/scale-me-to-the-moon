@@ -16,19 +16,6 @@ const roof = 12 + nodePitch,
 const tilt = Math.asin(14 / 24),
 	pixel = 1 / Math.cos(tilt);
 export const offset = Math.round(inset * Math.sin(tilt) - bed / pixel);
-// Horizontal half gap, tank lift, vertical ram clearance (projected pixels).
-export const stops = [
-	[17, 0, 49],
-	[11, 16, 49],
-	[0, 0, 46],
-	[0, 0, 40],
-	[0, 0, 33],
-	[0, 0, 32],
-	[10, 18, 44],
-	[11, 12, 39],
-	[15, 5, 44],
-	[17, 0, 49],
-];
 const axis = new T.Vector3(0, 1, 0);
 function front(mesh) {
 	mesh.position.applyAxisAngle(axis, Math.PI / 4);
@@ -36,9 +23,33 @@ function front(mesh) {
 	return mesh;
 }
 
-function tooling(m, index, [gap, lift, stroke], accessory) {
+// The left piston stays outside the moving anvil. Only the light shoe
+// crosses above the bed. Positive left/right offsets are measured from
+// the central die in the same projected pixels as the cargo.
+function carriages({ post, ring, box }, { left, right, rise }) {
+	const home = -18;
+	const x = -left;
+	const y = bed + rise * pixel;
+	for (const lane of [home, 0, -home]) {
+		post(lane, inset, bed - 3, 9, 3, iron);
+		post(lane, inset, bed, 8, 0.7, dark);
+		ring(lane, inset, bed, 8.2, 0.8, pewter);
+	}
+	if (rise) {
+		post(home, inset, bed, 2.6, y - bed, nickel);
+		box((x + home) / 2, inset, y - 1.8, x - home + 5, 4, 1.8, iron);
+	}
+	post(x, inset, y + 0.75, 6, 0.7, iron);
+	ring(x, inset, y + 1, 6, 0.85, nickel);
+	post(right, inset, bed + 0.75, 8.3, 0.8, iron);
+	post(right, inset, bed + 1.55, 7.6, 0.3, dark);
+	ring(right, inset, bed + 1.5, 8, 0.95, edge);
+}
+
+function tooling(m, pose) {
+	const { signal: index, ram, latch } = pose;
 	nodeRack(m, 1);
-	const pin = bed + stroke * pixel;
+	const pin = bed + ram * pixel;
 	const crown = bed + 69;
 	const signal = index >= 6 ? lamp(0xff493c) : index === 5 ? lamp(0x7eff97) : index ? lamp(0xffc060) : pewter;
 	const box = (...args) => front(m.box(...args));
@@ -64,20 +75,13 @@ function tooling(m, index, [gap, lift, stroke], accessory) {
 		box(u, -3, crown - 4, 8, 2, 6, dark);
 		box(u, -1.9, crown - 3, 6, 1, 4, signal);
 		box(0, inset + sign * 6, bed - 4, 56, 3, 3, pewter);
-		if (!gap && sign < 0) continue;
-		const dx = sign * gap,
-			rise = sign < 0 ? lift * pixel : 0;
-		post(dx, inset, bed - 3, gap ? 10 : 13, 3, iron);
-		if (rise) post(dx, inset, bed, 4, rise, nickel);
-		post(dx, inset, bed + rise, 9, 1, dark);
-		ring(dx, inset, bed + rise, gap ? 9 : 11, 1, gap ? nickel : edge);
 	}
-	accessory?.({ bed, inset, pixel, box, post, ring });
+	carriages({ post, ring, box }, pose);
 
 	// A failed fit trips a sprung stop between the two ways. Leave it
 	// latched after the carriers separate so both keys remain inspectable.
-	if (index >= 6) {
-		const height = [7, 23, 20, 18][index - 6];
+	if (latch) {
+		const height = latch;
 		post(0, inset, bed - 2, 4, height + 2, dark);
 		post(0, inset, bed + height - 1, 5, 2, nickel);
 		box(0, inset + 4, bed + 1, 4, 1, height - 2, signal);
@@ -113,6 +117,6 @@ function tooling(m, index, [gap, lift, stroke], accessory) {
 	}
 }
 
-export function pressFrame(index, stop = stops[index], accessory) {
-	return releaseFrame((m) => tooling(m, index, stop, accessory), 160, 176, 80, 122, 6).data;
+export function pressFrame(pose) {
+	return releaseFrame((m) => tooling(m, pose), 160, 176, 80, 122, 6).data;
 }

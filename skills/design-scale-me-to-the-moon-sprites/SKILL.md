@@ -83,6 +83,8 @@ Use `app/src/lib/ui/animation-rate.json` for the game and recorder rate. Sample 
 
 For a free-running mechanism, use whole frame holds. A 24-pose lift runs for 800 ms. Its six body poses each span four lift poses. Ordinary six-pose work and idle loops use three and twelve frames per pose respectively. See `factory/machine-cycle.ts` and `factory/floor-motion.ts`. A stroke tied to an actual job follows the measured start and end. Preserve a wait at the correct pickup pose. At reduced motion, keep the signal and suppress the travel.
 
+Count visible changes in a cropped working chamber as well as browser paints. A six-pose stroke stretched over a second can hold each picture for five frames. Sample projected travel from measured service progress and move the tooling and cargo together. At a socket, crop the lowered portion against the lip. For a press that feeds another stroke, preserve the seated intermediate through the handoff. Run `node tools/art/lunar/verify-assembly.mjs` to catch frozen poses, including after resume.
+
 Check `node tools/art/lunar/verify-animation.mjs` at 1× with the game running. It compares actual floor draws, the packet view and the playhead on desktop and phone, then checks pause and resume. Capture new examples with the shared recorder rate. Check that the video advances one frame per sample across cuts.
 
 ## Give every building three readable states
