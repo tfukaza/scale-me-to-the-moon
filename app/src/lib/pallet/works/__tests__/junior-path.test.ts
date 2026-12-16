@@ -24,6 +24,41 @@ for (const card of juniorPath.cards) {
 	});
 }
 
+it('locates the same late clone at the queue that actually held its request', () => {
+	for (const [key, pad, place, at] of [
+		['on-call/1', 1, 'App', 58],
+		['on-call/2', 2, 'Disk', 69],
+	] as const) {
+		const card = path(key);
+		const r = juniorPath.run(card, card.start, 7143);
+		const late = r.marks.find((m) => m.slip?.late)!;
+		expect(late).toMatchObject({ key: 3, at: 143, request: { at: 54 }, slip: { complete: true, lateByMs: 7 } });
+		expect(r.marks.find((m) => m.key === late.key && m.op === 'wait')).toMatchObject({ pad, at, until: at + 36 });
+		expect(late.diagnosis).toEqual({ pad, summary: 'Kit 4 · ' + place + ' wait 36 ms · 7 ms late' });
+		expect(r.checks[0].value).toBe(3);
+		const clear = juniorPath.run(card, pathWins[key], 7143);
+		expect(clear.checks[0].value).toBe(10);
+		expect(clear.marks.some((m) => m.diagnosis)).toBe(false);
+		// Service alone now exceeds the deadline, even with an empty queue.
+		const slow = juniorPath.run({ ...card, limit: 50 }, card.start, 7143);
+		expect(slow.marks.filter((m) => m.slip?.late)).toHaveLength(10);
+		expect(slow.marks.some((m) => m.diagnosis)).toBe(false);
+	}
+});
+
+it('keeps a pool wait at the app and avoids assigning mixed waits to one machine', () => {
+	const base = path('on-call/2');
+	const card = { ...base, fixed: { ...base.fixed, pool: 1 } };
+	const pooled = juniorPath.run(card, card.start, 7143);
+	expect(pooled.marks.find((m) => m.slip?.late)?.diagnosis).toEqual({
+		pad: 1, summary: 'Kit 4 · Pool wait 36 ms · 7 ms late',
+	});
+	const requests = card.load.requests.slice(0, 3).map((d) => ({ ...d, at: 0 }));
+	const mixed = juniorPath.run({ ...card, load: { ...card.load, requests } }, [0, 0], 7143);
+	expect(mixed.marks.some((m) => m.slip?.late)).toBe(true);
+	expect(mixed.marks.some((m) => m.diagnosis)).toBe(false);
+});
+
 it('judges both the contents and the reply deadline before crediting replication', () => {
 	for (const key of ['breaking-news/1', 'breaking-news/2']) {
 		const original = path(key);

@@ -25,6 +25,9 @@ it('keeps overlapping reads and writes of one key distinct through pool and disk
 	const contents = (pad: number) => queued.filter((m) => m.pad === pad).map((m) => m.waitingFor);
 	expect(contents(1)).toEqual(['read', 'write']);
 	expect(contents(2)).toEqual(['write', 'read', 'write']);
+	expect(requests.map((d) => run.queries.get(d)?.appWait)).toEqual([0, 0, 0, 0]);
+	expect(requests.map((d) => run.queries.get(d)?.poolWait)).toEqual([0, 0, 32, 64]);
+	expect(requests.map((d) => run.queries.get(d)?.diskWait)).toEqual([0, 32, 32, 32]);
 	expect(run.received.map((r) => r.row?.version)).toEqual([1, 2, 2, 3]);
 });
 

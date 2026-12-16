@@ -125,7 +125,11 @@ export class PacketLine {
 	readonly received: Reading[] = [];
 	readonly blocked = new Map<Demand, Mark>();
 	/** One lookup per demand. Busy is sampled at admission, before any disk wait. */
-	readonly queries = new Map<Demand, { busy: number; serviceMs: number }>();
+	readonly queries = new Map<
+		Demand,
+		{ busy: number; serviceMs: number; appWait: number; poolWait: number; diskWait: number }
+	>();
+	private readonly appWait = new Map<Demand, number>();
 	readonly probes = new Map<Demand, Probe>();
 	private readonly removals = new Map<string, Removal>();
 	readonly confirmed: Demand[] = [];
@@ -325,8 +329,11 @@ export class PacketLine {
 		if (slot === 'queue') return;
 		this.pending[i]++;
 		this.stats.appWait = Math.max(this.stats.appWait, slot.start - t);
-		if (slot.start > t)
+		if (slot.start > t) {
+			// Keep the reservation for this call, even if later calls reuse its key.
+			this.appWait.set(d, slot.start - t);
 			this.mark(pad, 'wait', d.key, 'Wait ' + ms(slot.start - t) + ' ms for an app slot.', 0, slot.start);
+		}
 		let service: Mark;
 		this.at(slot.start, () => {
 			service = this.mark(
@@ -480,7 +487,13 @@ export class PacketLine {
 		const code = this.address(d);
 		this.at(slot.start, () => {
 			const stored = this.stores[disk].primary.get(code);
-			this.queries.set(d, { busy, serviceMs: service });
+			this.queries.set(d, {
+				busy,
+				serviceMs: service,
+				appWait: this.appWait.get(d) ?? 0,
+				poolWait: grant.start - t,
+				diskWait: slot.start - grant.start,
+			});
 			const mark = this.mark(
 				target,
 				operation,
@@ -638,7 +651,9 @@ export class PacketLine {
 				source,
 			);
 			if (!this.plan.replies) {
-				this.blocked.set(d, this.mark(pad, 'drop', d.key, 'Return fiber blocked.'));
+				const stopped = this.mark(pad, 'drop', d.key, 'Reply blocked at the app.');
+				stopped.routeFault = { kind: 'reply', pad };
+				this.blocked.set(d, stopped);
 				return;
 			}
 			this.at(this.now + hop, () => {
@@ -672,7 +687,7 @@ export class PacketLine {
 					origin:
 						via === 'cache'
 							? this.load.edge!
-							: this.plan.embedded
+							: echoed || this.plan.embedded
 								? pad
 								: this.diskPad(via === 'secondary' ? 1 : 0),
 					mark,

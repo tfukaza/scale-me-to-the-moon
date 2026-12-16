@@ -284,6 +284,34 @@ describe('Node.js pallet paths', () => {
 		const unplugged = new Playback(first, first.card.start);
 		for (const m of unplugged.receipt.marks) expect(working(at(unplugged, m.at))).toEqual([]);
 	});
+
+	it('points the failed receipt back to the Echo or reply gate that actually handled it', () => {
+		for (const [pins, output, text, time] of [
+			[[1, 1, 0, 1, 1], loaded, 'Echo · no save receipt', 13],
+			[[1, 1, 1, 0, 1], empty, 'Echo · returned empty', 88],
+			[[1, 1, 1, 1, 0], gate, 'Reply blocked at Node.js', 49],
+			[[1, 0, 0, 0, 0], gate, 'Reply blocked at Node.js', 9],
+		] as const) {
+			const run = new Playback(first, pins);
+			const failure = run.receipt.marks[run.problem];
+			expect(evidence(failure)).toBe(text);
+			expect(failure.at).toBe(time);
+			expect(failure.pad).toBe(output === gate ? 1 : 0);
+			expect(failure.diagnosis?.pad).toBe(1);
+			expect(failure.routeFault?.output).toBe(output);
+			const lit = () => run.modules!.sockets.flatMap((s, i) => (s.blocked ? [i] : []));
+			run.seek(run.receipt.duration);
+			expect(lit()).toEqual([output]);
+			run.seek(time, run.problem);
+			expect(lit()).toEqual([output]);
+			run.seek(0);
+			expect(lit()).toEqual([]);
+		}
+		for (const pins of [[0, 1, 0, 0, 0], [1, 0, 1, 1, 0], [1, 1, 1, 1, 1]]) {
+			const run = new Playback(first, pins);
+			expect(run.receipt.marks.some((m) => m.routeFault || m.diagnosis)).toBe(false);
+		}
+	});
 });
 
 describe('Reply sources', () => {

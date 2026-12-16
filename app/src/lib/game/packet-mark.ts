@@ -110,7 +110,7 @@ export interface Mark {
 	/** Origin of a failed delivery. The receipt itself still arrives at the dock. */
 	routeFault?: {
 		pad: number;
-		kind: 'reversed' | 'missing' | 'duplicate' | 'unwired' | 'owner' | 'skipped';
+		kind: 'reversed' | 'missing' | 'duplicate' | 'unwired' | 'owner' | 'skipped' | 'echo' | 'reply';
 		output?: number;
 		source?: 'filter' | 'clone';
 	};

@@ -24,6 +24,7 @@ const outgoing = pin(
 	['Clone', false],
 );
 const families = ['Nose cone', 'Fins', 'Nozzle', 'Capsule'];
+const waitLabel = (n: number) => (n < 0.01 ? '<0.01' : Math.round(n * 100) / 100) + ' ms';
 function sorter(field: 'writeToB' | 'readToB', title: string): Port<Route> {
 	const short = ['Cone', ...families.slice(1)];
 	const choices = Array.from({ length: 16 }, (_, i): [string, number] => {
@@ -112,6 +113,13 @@ function inspect(trial: PacketLine, card: KitCard) {
 	}
 	for (const [d, mark] of trial.blocked) {
 		mark.request = request(d);
+		if (mark.routeFault?.kind === 'reply') {
+			const output = card.sockets.findIndex((s) => s.pad === mark.pad && s.module?.input === 'return');
+			if (output >= 0) {
+				mark.routeFault.output = output;
+				mark.diagnosis = { pad: mark.pad, summary: 'Reply blocked at Node.js' };
+			}
+		}
 		const revision = d.put ?? d.expect ?? 1;
 		if (trial.declined.has(d)) {
 			mark.stage = 'Refused';
@@ -164,7 +172,14 @@ function inspect(trial: PacketLine, card: KitCard) {
 				order: save.order,
 			};
 		// The Filter may already be stamping another tray when this read returns.
-		if (
+		if (echoed) {
+			const input = d.put ? 'loaded' : 'empty';
+			const output = card.sockets.findIndex((s) => s.pad === origin && s.module?.input === input);
+			if (output >= 0) {
+				mark.routeFault = { kind: 'echo', pad: origin, output };
+				mark.diagnosis = { pad: origin, summary: d.put ? 'Echo · no save receipt' : 'Echo · returned empty' };
+			}
+		} else if (
 			split &&
 			save &&
 			d.parcel &&
@@ -196,6 +211,22 @@ function inspect(trial: PacketLine, card: KitCard) {
 		}
 		const prior = save && (split || !result.slip.complete) ? 'Saved at ' + save.name + ' → ' : '';
 		const query = card.showQuery && trial.queries.get(d);
+		if (
+			query && !d.put && !mark.diagnosis && mark.from !== undefined && result.slip.complete && result.slip.late
+		) {
+			// Only point at a single observed queue that covers the miss. A slow
+			// service can exceed the deadline without any waiting at all.
+			const { appWait, poolWait, diskWait } = query;
+			const wait = Math.max(appWait, poolWait, diskWait);
+			const late = elapsed - card.limit;
+			if (wait >= late && Number(appWait > 0) + Number(poolWait > 0) + Number(diskWait > 0) === 1) {
+				const place = appWait ? 'App' : poolWait ? 'Pool' : 'Disk';
+				mark.diagnosis = {
+					pad: diskWait ? origin : mark.from,
+					summary: `Kit ${d.key + 1} · ${place} wait ${waitLabel(wait)} · ${waitLabel(late)} late`,
+				};
+			}
+		}
 		const probe = trial.probes.get(d);
 		let miss = '';
 		if (probe && !save) {
@@ -320,6 +351,7 @@ const counterLease = { metric: 'budget', max: true, target: 14 } as const;
 chapter('catalog', [
 	{
 		title: 'Twelve different kits',
+		promise: '12 kits · 90 ms each · 14 cr',
 		check: [{ metric: 'good', target: 12 }, counterLease],
 		showQuery: true,
 		brief:
@@ -329,6 +361,7 @@ chapter('catalog', [
 	},
 	{
 		title: 'Twenty empty trays',
+		promise: '20 at once · 350 ms each · 14 cr',
 		limit: 350,
 		start: [1, 0],
 		check: [{ metric: 'good', target: 20 }, counterLease],
