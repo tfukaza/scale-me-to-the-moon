@@ -217,20 +217,31 @@ function dependencies(card: Cluster, run: InfrastructureRun, s: Slip, hosts: Hos
 		hops.push({ entrance, at, flight, reply, cut });
 		pending.set(id, hops);
 	};
-	function observe(id: number, sample: boolean) {
+	function observe(id: number, sample: boolean, end: number) {
 		const hops = pending.get(id);
 		if (!hops) return;
 		pending.delete(id);
 		// Keep interrupted calls even if an earlier request in the same
 		// second already illustrated a deadline miss.
 		if (!sample && !hops.some((h) => h.cut)) return;
+		const firstCall = hops[0], last = hops[hops.length - 1];
+		if (sample) {
+			// The caller can serve other work during the downstream round trip.
+			// Stop waiting when the answer reaches it, before the public reply.
+			const until = last.reply ? Math.min(end, last.flight.due) : end;
+			const wait = s.mark(
+				firstCall.at, firstCall.entrance, 'wait', id, 'Sky #' + id + ' · waiting for edition', undefined, until,
+			);
+			wait.deliveryId = id;
+			wait.waitingFor = 'read';
+		}
 		for (const { entrance, at, flight, reply, cut } of hops) {
 			const { sent, due, interrupted } = flight;
 			const source = reply ? destination : entrance;
 			const target = reply ? entrance : destination;
 			function leg(from: number, pad: number, start: number, end: number) {
 				const op = reply ? 'reply' : 'read';
-				const text = (sent === undefined ? 'Local' : 'WAN') + (reply ? ' · Return' : ' · Call');
+				const text = (sent === undefined ? 'Local' : 'WAN') + (reply ? ' · Return #' : ' · Call #') + id;
 				const path = from * 10 + pad;
 				// Give just the first complete trip a journal stop and the
 				// shared pace's close look. Repeated flights stay on the floor.
@@ -238,6 +249,7 @@ function dependencies(card: Cluster, run: InfrastructureRun, s: Slip, hosts: Hos
 				const mark: Mark = first ? s.mark(end, pad, op, id, text, from)
 					: { at: end, pad, from, op, key: id, text };
 				if (first) introduced.add(path);
+				mark.deliveryId = id;
 				mark.departed = start;
 				if (interrupted !== undefined && interrupted <= end) {
 					mark.cutAt = interrupted;
@@ -252,6 +264,7 @@ function dependencies(card: Cluster, run: InfrastructureRun, s: Slip, hosts: Hos
 				if (interrupted === undefined || interrupted > sent) leg(wan, target, sent, due);
 			}
 		}
+		return last;
 	}
 	function finish(journal: readonly Mark[]) {
 		// Disable only installed paths. Losing the public entrance does not
@@ -298,10 +311,10 @@ function reads(card: Cluster, run: InfrastructureRun, s: Slip, hosts: HostedPods
 	const seen = new Set<string>();
 	const calls = dependencies(card, run, s, hosts);
 	const trial = run.plan.workloads.find((w) => w.service === 'web' && w.version === 2);
-	run.onResponse = (at, end, version, home, logged, want, id) => {
+	run.onResponse = (at, end, version, home, logged, want, id, cachedAddress, blockedPath) => {
 		const key = Math.floor(at / 1000);
-		const stamp = key + '/' + home + '/' + version + '/' + logged + '/' + want;
-		if (id !== undefined) calls?.observe(id, !seen.has(stamp));
+		const stamp = key + '/' + home + '/' + version + '/' + logged + '/' + want + '/' + cachedAddress;
+		const hop = id === undefined ? undefined : calls?.observe(id, !seen.has(stamp), end);
 		if (seen.has(stamp)) return;
 		seen.add(stamp);
 		const service = home ? card.services[home] : undefined;
@@ -315,14 +328,26 @@ function reads(card: Cluster, run: InfrastructureRun, s: Slip, hosts: HostedPods
 		const allowed = want === undefined && !!trial;
 		const kit = (revision: number) => [piece(0, 'Sky', revision), piece(2, 'Sky', revision)];
 		const wanted = kit(allowed && version === 2 ? 2 : required);
+		const ticket = card.fiber ? id : undefined;
+		const label = ticket === undefined ? 'Sky' : 'Sky #' + ticket;
+		const closed = !home && cachedAddress && card.fiber
+			? 'Cached ' + cachedAddress + (run.network.down('region', cachedAddress, at) ? ' · region down' : ' · public fiber down')
+			: undefined;
+		let missed = 'Blueprint read failed.';
+		if (hop?.flight.interrupted !== undefined) {
+			const section = (hop.flight.sent === undefined ? 'Local' : 'WAN') + (hop.reply ? ' return' : ' call');
+			missed = section + (hop.cut ? ' interrupted' : ' · ' + Math.round(end - at) + ' ms deadline');
+		} else if (card.fiber && blockedPath) {
+			missed = blockedPath === 'private' ? 'Private path unavailable' : 'Public path unavailable';
+		}
 		const address = home ? home + ' · ' : '';
 		const text =
 			address +
 			(lost
 				? home
-					? 'Blueprint read failed.'
-					: 'No working entrance for this address.'
-				: 'Sky via v' +
+					? (ticket === undefined ? '' : '#' + ticket + ' · ') + missed
+					: closed ?? 'No working entrance for this address.'
+				: label + ' via v' +
 					version +
 					' in ' +
 					Number((end - at).toFixed(1)) +
@@ -336,20 +361,39 @@ function reads(card: Cluster, run: InfrastructureRun, s: Slip, hosts: HostedPods
 				? card.trialPad
 				: service;
 		const m = pack(
-			s.mark(end, 0, lost ? 'drop' : 'reply', key, text, lost ? undefined : source),
-			requestSlip(at, 'Read', 'Blueprint', 'Sky'),
+			s.mark(end, 0, lost ? 'drop' : 'reply', ticket ?? key, text, lost ? undefined : source),
+			requestSlip(at, 'Read', 'Blueprint', label),
 			wanted,
 			lost ? [] : kit(version),
 			lost ? 'Blocked' : 'Result',
 			wave?.deadline ?? 200,
 		);
-		if (home && service !== undefined && card.fiber)
-			s.mark(at, service, 'read', key, 'DNS sent the crew to ' + home + '.', card.fiber.dns);
+		if (ticket !== undefined) m.deliveryId = ticket;
+		if (card.fiber && closed) {
+			m.diagnosis = { pad: card.fiber.dns, summary: closed };
+			s.mark(at, card.fiber.dns, 'read', key, closed);
+		}
+		if (home && service !== undefined && card.fiber && ticket !== undefined) {
+			// Lookup is instantaneous. The public call starts here, not a hop
+			// before the customer arrived. Use its own traffic record.
+			const entrance = 'fiber-' + home;
+			const leg = run.traffic.legs.findLast((l) => l.id === ticket && !l.reply && l.from === entrance);
+			if (leg) {
+				const path = (cachedAddress ? 'cached ' : 'DNS → ') + home;
+				const arrival = s.mark(leg.t1, service, 'read', ticket, label + ' · ' + path, card.fiber.dns);
+				arrival.deliveryId = ticket;
+				arrival.departed = leg.t0;
+				if (leg.lost) arrival.cutAt = leg.t1;
+			}
+		}
 		if (lost && home && wave && card.fiber)
 			m.diagnosis = dependencyFault(card.fiber, run.plan, wave, home, end - at);
 		if (home && wave && !m.diagnosis && (lost || (want !== undefined && want !== version)))
 			m.diagnosis = hosts.conflict((w) => w.region === home && w.service === wave.service);
-		if (lost && !s.focus.has('service')) s.focus.set('service', m);
+		// A cached address is repairable. Prefer its actual rejection over a
+		// simultaneous in-flight loss with no identified point of failure.
+		if (lost && (!s.focus.has('service') || (closed && !s.focus.get('service')?.diagnosis)))
+			s.focus.set('service', m);
 		if (card.logPad !== undefined && !lost) {
 			if (logged) s.mark(end, card.logPad, 'write', key, 'Reply logged on the serving host.', service);
 			else if (!s.focus.has('logged')) {

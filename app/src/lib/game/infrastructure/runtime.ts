@@ -17,6 +17,7 @@ export type InfrastructureEvent =
 const round = (n: number) => Math.round(n * 100) / 100;
 /** Mounted by a scenario on its own Engine. The parent owns the clock and traffic meters. */
 export type InfrastructurePort = Pick<Engine<InfrastructureEvent>, 'traffic' | 'now' | 'allocateId' | 'schedule'>;
+type BlockedPath = 'public' | 'private';
 export class InfrastructureRuntime {
 	readonly network: RegionalNetwork;
 	readonly controller: ClusterController;
@@ -33,6 +34,8 @@ export class InfrastructureRuntime {
 		logged?: boolean,
 		want?: number,
 		id?: number,
+		cachedAddress?: string,
+		blockedPath?: BlockedPath,
 	) => void;
 	/** Each actual private call and its return share the public request ID. */
 	onDependency?: (id: number, callerRegion: string, at: number, flight: Transit, reply: boolean, deadline: number) => void;
@@ -172,15 +175,16 @@ export class InfrastructureRuntime {
 			this.engine.schedule(end, { kind: 'finish', id: p.id, job, attempt: job.attempts });
 		}
 	}
-	private fail(v: Visit, at: number) {
+	private fail(v: Visit, at: number, blockedPath?: BlockedPath) {
 		this.traffic.end(v.id, at, true);
-		if (!v.record) this.onResponse?.(v.origin, at, undefined, v.home, false, v.want, v.id);
+		if (!v.record)
+			this.onResponse?.(v.origin, at, undefined, v.home, false, v.want, v.id, v.cachedAddress, blockedPath);
 	}
 	private send(v: Visit, at: number, caller: Instance | undefined, callee: Instance, reply: boolean) {
 		const home = caller?.group.spec.region ?? v.home;
 		const target = callee.group.spec.region;
 		const slot = stepTime(this.network, reply ? target : home, reply ? home : target, at, caller, callee);
-		if (!slot) return this.fail(v, at);
+		if (!slot) return this.fail(v, at, caller ? 'private' : 'public');
 		// A future interruption or timeout must not turn the sender red before
 		// dispatch. Traffic.end clips the attempted crossing on the actual tick.
 		const flight = (slot.interrupted ?? slot.due) > v.deadline ? { ...slot, interrupted: v.deadline } : slot;
@@ -232,7 +236,7 @@ export class InfrastructureRuntime {
 			this.entry = record?.service ?? wave!.service;
 			const home = record?.region ?? this.network.ingress(at, this.healthy, this.entry);
 			if (!home) {
-				if (!record) this.onResponse?.(at, at, undefined, undefined, false, wave?.version);
+				if (!record) this.onResponse?.(at, at, undefined, undefined, false, wave?.version, undefined, this.network.cachedAddress);
 				return;
 			}
 			const v: Visit = {
@@ -241,6 +245,7 @@ export class InfrastructureRuntime {
 				origin: at,
 				deadline: at + (wave?.deadline ?? 900),
 				home,
+				cachedAddress: record ? undefined : this.network.cachedAddress,
 				want: wave?.version,
 				via: wave?.via,
 				record: record?.action,
@@ -260,7 +265,7 @@ export class InfrastructureRuntime {
 			else if (v.record === 'write') this.writes++;
 			else {
 				this.served++;
-				this.onResponse?.(v.origin, at, v.version, v.home, v.logged, v.want, v.id);
+				this.onResponse?.(v.origin, at, v.version, v.home, v.logged, v.want, v.id, v.cachedAddress);
 				if (v.logged) this.logged++;
 				if (v.want === 2 && v.version === v.want) this.updated++;
 				if (v.want === 1 && v.version === v.want) this.original++;

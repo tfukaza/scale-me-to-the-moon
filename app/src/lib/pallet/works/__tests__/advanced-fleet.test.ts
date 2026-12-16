@@ -145,6 +145,48 @@ it('checks WAN delivery, not just traffic', () => {
 	expect(slow[0]).toBeCloseTo(81.48);
 	expect(values(6)[0]).toBeCloseTo(97.68);
 });
+it('keeps one customer across the real public hop, the private wait and the return', () => {
+	const r = play(6);
+	const first = r.marks.find((m) => m.from === 3 && m.pad === 1)!;
+	expect(first).toMatchObject({ departed: 2000, at: 2004 });
+	expect(first.deliveryId).toBeDefined();
+	const customer = r.marks.filter((m) => m.deliveryId === first.deliveryId);
+	const wait = customer.find((m) => m.op === 'wait')!;
+	const delivered = customer.find((m) => m.pad === 0)!;
+	const privateHops = r.fitted![4].activity!.filter((m) => m.deliveryId === first.deliveryId);
+	expect(privateHops).toHaveLength(4);
+	expect(wait).toMatchObject({
+		pad: first.pad, waitingFor: 'read', at: privateHops[0].departed, until: privateHops.at(-1)!.at,
+	});
+	expect(delivered.request?.at).toBe(first.departed);
+	expect(delivered.at).toBeCloseTo(wait.until! + 4);
+	expect(customer.every((m) => m.text.includes('#' + first.deliveryId))).toBe(true);
+	const trace = new FlightTrace(trafficMarks(r), new ReplayPace(r));
+	trace.seek(1999);
+	expect(trace.visible.some((f) => f.mark === first)).toBe(false);
+	trace.seek(2001);
+	expect(trace.visible.some((f) => f.mark === first)).toBe(true);
+});
+
+it('distinguishes a closed cached address, an unavailable private link and a working but late WAN', () => {
+	const cached = play(6, [3, 0, 1, 1, 2, 1, 1]);
+	const stale = cached.marks.find((m) => m.pad === 0 && m.diagnosis?.pad === 3)!;
+	expect(stale.text).toBe('Cached West · public fiber down');
+	expect(cached.marks[cached.checks[0].focus!]).toBe(stale);
+	expect(stale.at).toBe(stale.request?.at);
+	expect(stale.from).toBeUndefined();
+	expect(cached.marks.some((m) => m.text.includes('cached East'))).toBe(true);
+	const fresh = play(6);
+	expect(fresh.marks.some((m) => m.diagnosis?.pad === 3)).toBe(false);
+	const closed = fresh.marks.find((m) => m.op === 'drop' && m.request!.at === 8000)!;
+	expect(closed.text).toContain('Private path unavailable');
+	const late = play(6, [0, 0, 1, 1, 2, 1, 2]);
+	const first = late.marks.find((m) => m.op === 'drop')!;
+	expect(first.text).toContain('WAN return · 200 ms deadline');
+	const wait = late.marks.find((m) => m.op === 'wait' && m.deliveryId === first.deliveryId)!;
+	expect(wait.until).toBe(first.at);
+	expect(first.loss).toBeUndefined();
+});
 it('shows the measured private call and return in lane order without narrating every crossing', () => {
 	const r = play(6);
 	const activity = r.fitted![4].activity!;

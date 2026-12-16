@@ -48,6 +48,7 @@ export interface Visit extends Packet {
 	origin: number;
 	deadline: number;
 	home: string;
+	cachedAddress?: string;
 	want?: number;
 	via?: string;
 	record?: 'write' | 'read';

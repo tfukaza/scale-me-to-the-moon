@@ -174,6 +174,18 @@ it('resolves each public Service independently while addresses are cached', () =
 	expect(net.ingress(90, (id) => id === 'B', 'web')).toBe('A');
 });
 
+it('identifies a reused address even when the entrance has closed, until the exact expiry', () => {
+	const net = new RegionalNetwork({ ...regions(), ttl: 3 }, [{ kind: 'fiber', target: 'A', at: 1, until: 4 }]);
+	for (let i = 0; i < 60; i++) expect(net.ingress(0)).toBe('A');
+	expect(net.cachedAddress).toBeUndefined();
+	expect(net.ingress(999)).toBe('A');
+	expect(net.cachedAddress).toBe('A');
+	expect(net.ingress(1000)).toBeUndefined();
+	expect(net.cachedAddress).toBe('A');
+	expect(net.ingress(3000)).toBe('B');
+	expect(net.cachedAddress).toBeUndefined();
+});
+
 it('reserves independent queue space for each region and reports the local backlog', () => {
 	const run = new InfrastructureRun(regions(), {
 		duration: 3,

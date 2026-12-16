@@ -19,6 +19,9 @@ export class RegionalNetwork {
 	private cursor = 0;
 	private healthy?: (id: string) => boolean;
 	private now = 0;
+	private resolved = false;
+	/** Address reused by the last client, including a hit on a closed entrance. */
+	cachedAddress?: string;
 	transfers = 0;
 	cost = 0;
 	constructor(
@@ -35,6 +38,7 @@ export class RegionalNetwork {
 		return !this.down('fiber', region, at) && !this.down('region', region, at);
 	}
 	private readonly resolve = () => {
+		this.resolved = true;
 		let total = 0;
 		for (const region of this.plan.regions)
 			if (this.publicUp(region.id, this.now) && region.weight && (!this.healthy || this.healthy(region.id))) {
@@ -55,7 +59,9 @@ export class RegionalNetwork {
 		if (!cache) this.dns.set(service, (cache = new DnsCache(60)));
 		this.healthy = healthy;
 		this.now = at;
+		this.resolved = false;
 		const r = cache.lookup(at, this.plan.ttl * 1000, this.resolve);
+		this.cachedAddress = this.resolved ? undefined : r;
 		return r && this.publicUp(r, at) ? r : undefined;
 	}
 	available(l: Wan, at: number) {
