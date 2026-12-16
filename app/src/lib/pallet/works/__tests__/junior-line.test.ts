@@ -281,7 +281,10 @@ describe('Junior work orders', () => {
 		expect(peak.diagnosis?.summary).toBe('Node.js RAM · 12 + 12 + 10 = 34 MiB');
 		expect(peak.slip).toBeUndefined();
 		expect(peak.order?.actual.map((p) => p.key)).toEqual([1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3]);
-		expect(whole.marks.find((m) => m.stage === 'Stored')?.input).toBeUndefined();
+		expect(whole.marks.find((m) => m.stage === 'Stored')).toBeUndefined();
+		expect(whole.marks.find((m) => m.stage === 'Discarded')).toMatchObject({
+			at: 750, pad: 1, key: 4, text: 'Retake · 6 MiB discarded from RAM',
+		});
 
 		const streamed = run(key);
 		const flush = streamed.marks[streamed.checks[3].focus!];
@@ -311,12 +314,24 @@ describe('Junior work orders', () => {
 		expect(retake.map((m) => [m.pad, m.op, m.departed, m.at, m.until])).toEqual([
 			[4, 'wait', 750, 754, 761.5],
 			[4, 'write', undefined, 761.5, 764],
+			[4, 'write', undefined, 764, undefined],
 			[1, 'reply', 764, 768, undefined],
 			[4, 'write', 768, 772, 774.5],
-			[4, 'drop', undefined, 774.5, undefined],
+			[4, 'write', undefined, 774.5, undefined],
 			[1, 'reply', 774.5, 778.5, undefined],
 		]);
-		expect(clean.review?.box.at).toBe(774.5);
+		expect(clean.review?.box).toMatchObject({
+			at: 774.5, stage: 'Deleted', key: 4, purge: true, completesService: true,
+		});
+		const staged = retake.find(m => m.stage === 'Stored')!;
+		expect(staged.at).toBe(764);
+		expect(staged.order?.actual).toEqual(clean.review?.box.input?.order.actual);
+		expect(staged.slip?.complete).toBe(true);
+		expect(staged.request).toBe(clean.review?.box.request);
+		expect(retake.find(m => m.withdrawal)).toMatchObject({ at: 772, until: 774.5, stockKey: 4 });
+		expect(retake.some(m => m.op === 'drop')).toBe(false);
+		const pace = new ReplayPace(clean);
+		expect(pace.screenAt(774.5) - pace.screenAt(772)).toBeGreaterThanOrEqual(600);
 		expect(clean.review?.box.text).toBe('Retake · 6 MiB deleted');
 		expect(clean.marks.filter((m) => m.slip && m.key !== 4)).toEqual(keep.marks.filter((m) => m.slip && m.key !== 4));
 		const early = run(key, [0, 1, 2, 0, 1, 1]);

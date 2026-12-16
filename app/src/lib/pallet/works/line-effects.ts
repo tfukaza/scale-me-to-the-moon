@@ -17,6 +17,7 @@ export class Effects {
 	private readonly posted = new Map<number, Piece[]>();
 	private readonly original = new Map<string, readonly Piece[]>();
 	private readonly balances = new Map<number, number>();
+	private readonly shardMisses = new Map<Work, number>();
 	private readonly files = new PublishedAssets(false);
 	private readonly confirmations?: ConfirmationJoin;
 	private readonly shelf = new PieceBins<Piece['key']>();
@@ -372,7 +373,7 @@ export class Effects {
 				text: 'Previously credited order #' + prior[0]?.key,
 				order: inspectOrder(prior, prior).order,
 			};
-			if (prior[0]?.key === key)
+			if (prior[0]?.key === key && !this.tape.review)
 				this.tape.review = { box: mark, onlyHere: true, note: 'Same order redelivered · one committed credit' };
 		}
 		return inspection.slip.complete;
@@ -386,7 +387,10 @@ export class Effects {
 			const match = job.box.payload.length === 1 && item?.part === this.plan.receiptPart && item?.key === job.key;
 			if (this.plan.receiptPart !== undefined && !match) return 'Stamp rejected';
 		} else if (this.plan.validate && !c.valid) return 'Malformed order';
-		if (at < (c.offlineUntil ?? 0)) return 'Shard unavailable';
+		if (at < (c.offlineUntil ?? 0)) {
+			this.shardMisses.set(job, at);
+			return 'Shard unavailable';
+		}
 		if (attempt === 1 && c.fault === 'before') return 'Crashed before insert';
 		const id = insertKey(this.plan.receipt, job.key, c.buyer, c.buyer, ++this.serial);
 		const prior = this.original.get(id);
@@ -424,9 +428,21 @@ export class Effects {
 			'#' + job.key + ' · ' + detail + ' points' + (lost ? ' · ACK lost' : ''),
 			pad,
 		);
+		// Orders with the same carton color still occupy distinct ledger rows.
+		if (entry && job.box) entry.stockKey = typeof other === 'number' ? other : job.key;
 		const complete = entry && this.receipt(job, entry, prior);
 		if (lost) return 'Saved but ACK lost';
-		if (c.valid && amount === c.amount && complete !== false) this.tape.count('settled');
+		if (c.valid && amount === c.amount && complete !== false) {
+			this.tape.count('settled');
+			// A recovered write takes precedence over an unrelated repeat ACK.
+			const missedAt = this.shardMisses.get(job);
+			if (entry && complete && !reused && missedAt !== undefined)
+				this.tape.review = {
+					box: entry,
+					onlyHere: true,
+					note: 'Shard unavailable at ' + ms(missedAt) + ' ms · saved on try ' + attempt,
+				};
+		}
 		return undefined;
 	}
 }

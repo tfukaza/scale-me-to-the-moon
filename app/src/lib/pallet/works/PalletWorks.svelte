@@ -506,6 +506,7 @@
 	const dropped = $derived(delivery?.bufferFull ? delivery.request : undefined);
 	const film = $derived(delivery?.product === 'rendered' ? 'Film #' + delivery.key : undefined);
 	const stage = $derived(dropped ? 'Dropped' : film ?? delivery?.stage);
+	const inspectedStage = $derived(input?.at === undefined ? stage : input.label);
 	const order = $derived(input?.order ?? request?.order ?? dropped?.order ?? (delivery ?? play.preview)?.order);
 	const pageCount = $derived(Math.max(1, Math.ceil((order?.wells.length ?? 0) / 6)));
 	const orderPage = $derived(Math.min(pageCount - 1, sheet));
@@ -1512,8 +1513,8 @@
 														? card.cargo === 'order'
 															? 'Order · '
 															: 'Saved · '
-														: stage
-															? stage + ' · '
+														: inspectedStage
+															? inspectedStage + ' · '
 															: showingResult
 																? play.passed
 																	? 'Check at '
@@ -1522,7 +1523,7 @@
 																		: 'Trace at '
 																: end && shift.level
 																	? 'Last · '
-																	: 'Box · ') + timestamp(request?.at ?? receipt.marks[displayed].at)}
+																	: 'Box · ') + timestamp(input?.at ?? request?.at ?? receipt.marks[displayed].at)}
 								{magnify ? '−' : '+'}</button
 							>
 							<button
@@ -1749,7 +1750,7 @@
 										}}>Tray {orderPage + 1} / {pageCount} →</button
 									>
 								{/if}
-								{#if showingResult}<button onclick={() => jump(play.resultBox)}>Trace box</button>{/if}
+								{#if showingResult}<button onclick={() => jump(play.resultStep(input))}>Trace box</button>{/if}
 							</div>
 							<small class="contents"
 								>{items ||

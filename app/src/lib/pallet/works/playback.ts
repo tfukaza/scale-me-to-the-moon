@@ -131,7 +131,9 @@ function crate(m: Mark, span: number): Tray {
 			at: m.at,
 			key: m.stockKey ?? shape(m),
 			version: m.version ?? 1,
-			write: m.op === 'write',
+			// A delete writes to SQL, but the fork starts with an empty
+			// tray. Both the floor and its hit target use this direction.
+			write: m.op === 'write' && !m.withdrawal,
 			limit: 0,
 		},
 		stage: 'service',
@@ -450,6 +452,7 @@ export class StationView {
 						for (const item of m.shelf) this.shelf.push(item);
 					} else if (
 						!m.purge &&
+						!m.withdrawal &&
 						!m.batch &&
 						!m.wipe &&
 						(m.op === 'copy' || m.op === 'write' || (m.op === 'read' && (this.kind !== 'cache' || m.version)))
@@ -565,6 +568,15 @@ export class Playback {
 	currentPair?: Mark;
 	chosen?: Mark;
 	edit?: Mark;
+	/** A comparison can show a real earlier observation. Trace that exact
+	 * tray even if another row committed in the same millisecond. */
+	resultStep(input?: Mark['input']) {
+		if (input?.at !== undefined) {
+			const index = this.receipt.marks.findIndex((m) => m.at === input.at && m.order === input.order);
+			if (index >= 0) return index;
+		}
+		return this.resultBox;
+	}
 	constructor(
 		readonly shift: Shift,
 		saved: readonly number[],

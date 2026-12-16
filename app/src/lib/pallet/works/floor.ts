@@ -997,6 +997,7 @@ export function printFloor(
 								m?.op === 'copy',
 								!postgres[i]
 									? undefined
+									: m?.withdrawal ? 'delete'
 									: m?.op === 'read' || m?.op === 'write' || m?.op === 'copy'
 										? m.op
 										: 'idle',

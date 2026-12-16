@@ -133,6 +133,7 @@ export const uploads: LineCard[] = [
 		...intake,
 		goal: 3,
 		title: 'An interrupted video',
+		promise: '3 previews · 8 MiB RAM · No leftovers',
 		start: [1, 1, 2, 0, 0, 0],
 		brief:
 			'One of four uploads drops after 6 MiB. Keep 3 working IDs in 500 ms, previews by 6 s, Done within 600 ms, RAM ≤8 MiB and no partial data or job.',
@@ -155,7 +156,7 @@ export const uploads: LineCard[] = [
 			seen(3),
 			['memory', 'Peak RAM', 8, true, 'MiB'],
 			['orphan', 'Orphans', 0, true, 'MiB'],
-			['partial', 'Partial jobs', 0, true],
+			['partial', 'Incomplete uploads accepted', 0, true],
 		],
 	},
 ];
@@ -258,14 +259,19 @@ function stagingPath(tape: Tape, batch: Upload, job: Job, chunk: number) {
 			const wait = tape.record(arrive, 4, 'wait', job.id, label + ' · waiting', 1, start);
 			if (wait) {
 				wait.departed = sent;
-				wait.waitingFor = 'write';
+				wait.stockKey = job.id;
+				wait.waitingFor = operation === 'delete' ? 'read' : 'write';
 			}
 		}
 		const mark = tape.record(
 			start, 4, refused ? 'drop' : 'write', job.id, label + (refused ? ' refused' : ''),
 			waiting ? undefined : 1, end,
 		);
-		if (mark && !waiting) mark.departed = sent;
+		if (mark) {
+			mark.stockKey = job.id;
+			if (!waiting) mark.departed = sent;
+			if (!refused && operation === 'delete') mark.withdrawal = true;
+		}
 		if (refused) {
 			if (mark) tape.sample(operation === 'delete' ? 'orphan' : 'ids', mark);
 			continue;
@@ -274,31 +280,99 @@ function stagingPath(tape: Tape, batch: Upload, job: Job, chunk: number) {
 		if (reply) reply.departed = end;
 	}
 	if (job.abortedAt === undefined) return;
-	const at = Math.max(job.abortedAt, job.staging.at(-1)?.end ?? 0);
-	const cancelled = tape.record(
-		at, 4, 'drop', job.id, job.name + ' disconnected · ' + job.staged + ' MiB left on disk',
-	);
 	const box = batch.boxes?.[job.id - 1];
-	if (!box || !cancelled) return;
-	cancelled.request = requestSlip(job.start, 'Create', 'Package', 'Job ' + job.id, box.payload.slice(0, job.bytes / chunk));
-	Object.assign(cancelled, inspectOrder([], box.payload.slice(0, job.staged / chunk)));
-	cancelled.stage = 'Stored';
-	if (job.staged) tape.sample('orphan', cancelled);
-	if (job.stagedAtDisconnect && !job.staged) {
-		const parts = box.payload.slice(0, job.stagedAtDisconnect / chunk);
-		cancelled.text = job.name + ' · ' + job.stagedAtDisconnect + ' MiB deleted';
-		cancelled.input = {
-			label: 'Before cleanup',
-			text: job.name + ' · ' + job.stagedAtDisconnect + ' MiB staged before deletion',
-			order: inspectOrder(parts, parts).order,
+	const saved = job.staging.findLast((v) => v.operation === 'stage' && !v.refused);
+	const removed = job.staging.findLast((v) => v.operation === 'delete' && !v.refused);
+	const bytes = saved?.stored ?? 0;
+	const request = box &&
+		requestSlip(job.start, 'Create', 'Package', 'Job ' + job.id, box.payload.slice(0, job.bytes / chunk));
+	const parts = box?.payload.slice(0, bytes / chunk) ?? [];
+
+	// A disconnect, the last flush, and the delete are distinct events.
+	// The two SQL observations add no work, return trip or packet loss.
+	let outcome: Mark | undefined;
+	if (saved && bytes) {
+		const stored = tape.record(
+			Math.max(job.abortedAt, saved.end), 4, 'write', job.id,
+			removed ? job.name + ' · ' + bytes + ' MiB staged' :
+				job.name + ' disconnected · ' + bytes + ' MiB left on disk',
+		);
+		if (!stored) return;
+		stored.completesService = true;
+		stored.stockKey = job.id;
+		if (request) {
+			stored.stage = 'Stored';
+			stored.request = request;
+			Object.assign(stored, inspectOrder(removed ? parts : [], parts));
+			stored.deliverySummary = stored.text;
+		}
+		if (!removed) {
+			tape.sample('orphan', stored);
+			return;
+		}
+		outcome = tape.record(removed.end, 4, 'write', job.id, job.name + ' · ' + removed.size + ' MiB deleted');
+		if (!outcome) return;
+		outcome.purge = true;
+		outcome.stockKey = job.id;
+		outcome.stage = 'Deleted';
+		outcome.input = {
+			label: 'Stored',
+			at: stored.at,
+			text: job.name + ' · ' + bytes + ' MiB staged before deletion',
+			order: stored.order ?? inspectOrder(parts, parts).order,
 		};
+	} else {
+		// Whole-file buffering discards the body without a SQL visit.
+		if (job.staging.length) return;
+		outcome = tape.record(job.abortedAt, 1, 'work', job.id, job.name + ' · ' + job.bytes + ' MiB discarded from RAM');
+		if (!outcome) return;
+		outcome.stage = 'Discarded';
 	}
-	if (!job.staged)
-		tape.review = {
-			box: cancelled,
-			onlyHere: true,
-			note: 'Disconnect · ' + job.bytes + ' MiB received · nothing left on disk',
-		};
+	outcome.completesService = true;
+	if (!request) return;
+	outcome.request = request;
+	outcome.deliverySummary = outcome.text;
+	Object.assign(outcome, inspectOrder([], []));
+	tape.review = {
+		box: outcome,
+		onlyHere: true,
+		note: 'Disconnect · ' + job.bytes + ' MiB received · nothing left on disk',
+	};
+}
+
+/** Show the active file and keep the other pocket on an interrupted
+ * upload, even when later polls inspect unrelated IDs. This is a view
+ * of SQL activity. The upload service owns the data and the grade.
+ * Positive addresses identify staged data, negative ones its status
+ * row. A lookup before the first status write must return empty. */
+function uploadShelf(activity: readonly Mark[]) {
+	type Row = NonNullable<Mark['shelf']>[number];
+	const receipts = new Set<number>();
+	const held = new Map<number, Row>();
+	const visible: Row[] = [];
+	let compare = false;
+	for (const m of activity) {
+		if (m.op !== 'write' && m.op !== 'read') continue;
+		const key = (m.stockKey ??= -m.key);
+		if (key < 0 && m.op === 'write') receipts.add(key);
+		const row = { key, version: m.version ?? 1 };
+		if (m.purge) held.delete(key);
+		else if (key > 0 && m.completesService) {
+			compare = true;
+			held.set(key, row);
+			// Keep the last unrelated file in the working pocket.
+			if (visible[0]?.key === key) visible.shift();
+			if (visible.length > 1) visible.length = 1;
+		} else if (!m.withdrawal && (m.op === 'write' || receipts.has(key))) {
+			if (compare) visible[0] = row;
+			else if (!visible.some((item) => item.key === key)) {
+				if (visible.length === 2) visible.shift();
+				visible.push(row);
+			}
+		}
+		const partial = held.size ? held.get(key) ?? held.values().next().value : undefined;
+		m.shelf = partial ? [...visible, partial] : visible.slice();
+	}
 }
 
 export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: Tape) {
@@ -562,6 +636,7 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 	const stations: { activity?: Mark[] }[] = [{ activity: [] }, { activity: [] }, {}, {}, { activity: [] }];
 	for (const log of [activity.marks, tape.marks]) for (const m of log) stations[m.pad].activity?.push(m);
 	for (const station of stations) station.activity?.sort((a, b) => a.at - b.at);
+	uploadShelf(stations[4].activity!);
 	tape.fitted = stations;
 	const metrics = service.metrics();
 	tape.count('ids', metrics['Valid acks within 500 ms']);

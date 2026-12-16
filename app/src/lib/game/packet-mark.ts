@@ -91,6 +91,8 @@ export interface Mark {
 		| 'Handoff'
 		| 'Held'
 		| 'Stored'
+		| 'Deleted'
+		| 'Discarded'
 		| 'Save receipt'
 		| 'Processing'
 		| 'Refused'
@@ -104,7 +106,7 @@ export interface Mark {
 	/** Evidence to inspect at the responsible station. The delivery keeps its real endpoint. */
 	diagnosis?: { readonly pad: number; readonly summary: string };
 	/** A sampled input to this delivery, kept distinct from the customer's verdict. */
-	input?: { label: string; text: string; order: Inspection; empty?: string };
+	input?: { label: string; text: string; order: Inspection; empty?: string; at?: number };
 	band?: number;
 	comparison?: Joint;
 	models?: ModelTray;
@@ -122,6 +124,9 @@ export interface Mark {
 	/** A returned page can be incomplete or late even though it reached the dock. */
 	slip?: PackingSlip;
 	wipe?: boolean;
+	/** Take the original off the shelf during this reservation. Purge
+	 * records the committed removal, which can be later than pickup. */
+	withdrawal?: boolean;
 	purge?: boolean;
 	/** Physical record identity when key tracks an individual request or delivery. */
 	stockKey?: number;

@@ -84,8 +84,27 @@ function strokeWindows(marks: readonly Mark[]) {
 	const stroke = (start: number, end: number, target = 320) => {
 		if (end > start) windows.push({ start, end, target: Math.min(target, readerDetail * (end - start)) });
 	};
+	const storageStroke = (m: Mark) => {
+		if (m.until === undefined) return;
+		if (m.from !== undefined) stroke(departure(m), arrival(m));
+		stroke(m.at, m.until, 850);
+		const ack = marks.find((r) => r.op === 'reply' && r.from === m.pad && r.key === m.key && r.departed === m.until);
+		if (ack) stroke(m.until, arrival(ack));
+	};
 	let firstChain: number | undefined, firstReturn: number | undefined;
 	for (const m of marks) {
+		// A commit and a withdrawal can be only a round trip apart.
+		// Show the actual inward and outward strokes of the same fork.
+		if (m.completesService && m.stage === 'Stored' && m.stockKey !== undefined && !example.has('commit')) {
+			example.add('commit');
+			const write = marks.find((r) => r.pad === m.pad && r.stockKey === m.stockKey &&
+				r.op === 'write' && r.until === m.at && !r.withdrawal);
+			if (write && m.at - write.at < messageHopMs) storageStroke(write);
+		}
+		if (m.withdrawal && m.until !== undefined && !example.has('withdrawal')) {
+			example.add('withdrawal');
+			storageStroke(m);
+		}
 		// Keep the short lookups legible when they follow a much longer
 		// job. The wait, intake and work all refer to the same reservation.
 		const visit = m.hostVisit;

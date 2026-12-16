@@ -244,7 +244,7 @@ export function vault(
 	alarm: boolean,
 	mount: Mount,
 	copying = false,
-	postgres?: 'idle' | 'read' | 'write' | 'copy',
+	postgres?: 'idle' | 'read' | 'write' | 'copy' | 'delete',
 	magazine = false,
 	queued = false,
 	batchPhase?: number,
@@ -256,7 +256,8 @@ export function vault(
 	// The campaign supplies only admitted operations. A measured write
 	// on the former follower is real after promotion. In the original
 	// yard a follower still refuses direct writes and only applies copies.
-	const writing = copying || !!order?.write;
+	const withdrawing = postgres === 'delete';
+	const writing = !withdrawing && (copying || !!order?.write);
 	const accepts = !replica || copying || postgres === 'write';
 	const slot = contactSlot(records, job, writing, accepts);
 	const contact = slot >= 0;
@@ -284,7 +285,12 @@ export function vault(
 	for (let j = 0; j < Math.min(records.length, anchors.pockets.length); j++) {
 		// In the replay the new shelf entry is already recorded. Show it once,
 		// supported by the moving fork, until it seats at the shelf.
-		if (!returning && contact && writing && j === slot && records[j].version === order?.version) continue;
+		if (!returning && contact && j === slot) {
+			if (writing && records[j].version === order?.version) continue;
+			// An empty carriage arrives first. Take the original when the
+			// fork begins to leave its pocket. Reads leave a copy behind.
+			if (withdrawing && !(receive && progress < 0.5)) continue;
+		}
 		const item = records[j];
 		const seat = shelfSeats[j];
 		box(ctx, x + seat.x, y + seat.y, item.key, item.version);
