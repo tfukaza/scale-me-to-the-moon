@@ -1,5 +1,5 @@
 import { wired } from './fitting';
-import { uploadService, type Job, type Poll, type UploadFile } from '../../game/upload-service';
+import { uploadService, type Job, type Poll, type PollVisit, type UploadFile } from '../../game/upload-service';
 import { jobStamp, type JobState } from './job-stamp';
 import { inspectOrder, requestSlip } from '../../game/resources/order';
 import type { Mark } from './types';
@@ -159,9 +159,43 @@ export const uploads: LineCard[] = [
 	},
 ];
 
+/** The sampled GET follows its own reservations, including the last observer's.
+ * A refusal at the API never reached SQL. A successful lookup travels back
+ * to Node.js before the client sees the stamped receipt. */
+function statusPath(tape: Tape, job: Job, poll: Poll) {
+	const label = job.name + ' · Check ID ' + job.id;
+	function visit(pad: number, from: number, depart: number, slot: PollVisit, refused: boolean) {
+		const waiting = slot.start > slot.arrive;
+		if (waiting) {
+			const wait = tape.record(slot.arrive, pad, 'wait', job.id, label, from, slot.start);
+			if (wait) {
+				wait.waitingFor = 'read';
+				wait.departed = depart;
+			}
+		}
+		const read = tape.record(
+			slot.start,
+			pad,
+			refused ? 'drop' : 'read',
+			job.id,
+			refused ? label + ' · refused' : label,
+			waiting ? undefined : from,
+			slot.end,
+		);
+		if (read && !waiting) read.departed = depart;
+	}
+	visit(1, 0, poll.at, poll.api, poll.refusedBy === 'api');
+	if (!poll.db) return;
+	visit(4, 1, poll.api.end, poll.db, poll.refusedBy === 'db');
+	if (poll.refusedBy) return;
+	const returned = tape.record(poll.responded, 1, 'reply', job.id, label + ' · ' + poll.state, 4);
+	if (returned) returned.departed = poll.db.end;
+}
+
 function statusReply(mark: Mark, job: Job, poll: Poll, last: boolean) {
 	// Each copy comes from the value captured by that particular lookup.
 	const { state, recordedAt } = poll;
+	mark.departed = poll.responded;
 	const items = state === '404' || state === '503' ? [] : [jobStamp(job.id, state)];
 	const expected = last ? [jobStamp(job.id, 'Completed')] : items.length ? items : [jobStamp(job.id, 'Queued')];
 	Object.assign(
@@ -357,6 +391,7 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 			ack.contents = 'receipts';
 			ack.stage = 'Ledger';
 			Object.assign(ack, inspectOrder([ticket], accepted ? [ticket] : [], elapsed, 500));
+			if (!accepted || ack.slip?.late) ack.diagnosis = { pad: 1, summary: ack.text };
 			if (j.aborted) tape.sample('partial', ack);
 			else if (!accepted || ack.slip?.late) tape.sample('ids', ack);
 		}
@@ -367,6 +402,8 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 				Object.assign(missing, inspectOrder([jobStamp(j.id)], []));
 				missing.stage = 'Held';
 				missing.contents = 'receipts';
+				if (j.ready !== undefined && !plan.update)
+					missing.diagnosis = { pad: 3, summary: j.name + ' · Ready locally → SQL still Queued' };
 				tape.sample('ids', missing);
 			}
 		}
@@ -395,11 +432,22 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 				};
 		}
 		save(j.done, 'Completed', 3);
+		const seen = batch.clients && j.seen === batch.clients && j.ready !== undefined ? j.lastSeen : undefined;
+		const stale =
+			box &&
+			batch.clients &&
+			!seen &&
+			j.ready !== undefined &&
+			j.latest &&
+			j.latest.reply >= j.ready &&
+			j.latest.state !== 'Completed'
+				? j.latest
+				: undefined;
 		let previous = '';
 		for (const poll of j.pollLog) {
-			if (poll.state === previous) continue;
+			if (poll === seen || poll === stale || poll.state === previous) continue;
 			previous = poll.state;
-			mark(poll.at, 1, 'read', 'Check ID ' + j.id, 0);
+			statusPath(tape, j, poll);
 			const reply = mark(
 				poll.reply,
 				0,
@@ -414,16 +462,17 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 				if (!j.aborted && poll === j.pollLog[0] && j.firstPollOk === false) tape.sample('ids', reply);
 			}
 		}
-		if (j.seen === batch.clients && batch.clients && j.ready !== undefined && j.observed !== undefined) {
+		if (seen && j.ready !== undefined) {
+			statusPath(tape, j, seen);
 			const last = mark(
-				j.observed,
+				seen.reply,
 				0,
 				'reply',
-				'Last judge saw Done after ' + Math.ceil(j.observed - j.ready) + ' ms',
+				'Last judge saw Done after ' + Math.ceil(seen.reply - j.ready) + ' ms',
 				1,
 			);
-			if (box && last && j.lastSeen) {
-				statusReply(last, j, j.lastSeen, true);
+			if (box && last) {
+				statusReply(last, j, seen, true);
 				if (last.slip?.late) tape.sample('seen', last);
 				if (!tape.review?.note)
 					tape.review = {
@@ -437,22 +486,22 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 							' ms · SQL ' +
 							Math.round(j.done!) +
 							' ms · seen ' +
-							Math.round(j.observed) +
+							Math.round(seen.reply) +
 							' ms',
 					};
 			}
-		} else if (
-			box &&
-			batch.clients &&
-			j.ready !== undefined &&
-			j.latest &&
-			j.latest.reply >= j.ready &&
-			j.latest.state !== 'Completed'
-		) {
-			const stuck = mark(j.latest.reply, 0, 'reply', 'Worker finished · last check still ' + j.latest.state, 1);
+		} else if (stale) {
+			statusPath(tape, j, stale);
+			const stuck = mark(
+				stale.reply,
+				0,
+				stale.refusedBy ? 'drop' : 'reply',
+				'Worker finished · last check still ' + stale.state,
+				1,
+			);
 			if (stuck) {
-				statusReply(stuck, j, j.latest, true);
-				if (!plan.update && j.done === undefined && j.latest.state === 'Queued')
+				statusReply(stuck, j, stale, true);
+				if (!plan.update && j.done === undefined && stale.state === 'Queued')
 					stuck.diagnosis = { pad: 3, summary: j.name + ' · Ready locally → SQL still Queued' };
 				tape.sample('seen', stuck);
 			}

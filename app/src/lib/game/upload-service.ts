@@ -53,9 +53,19 @@ export interface UploadPlan {
 	workers: { id: string; slots: number; writes: boolean }[];
 }
 type State = 'Queued' | 'Running' | 'Completed';
+/** The reservation that served a status read, or a zero-length refusal at admission. */
+export interface PollVisit {
+	readonly arrive: number;
+	readonly start: number;
+	readonly end: number;
+}
 export interface Poll {
 	at: number;
+	/** Node.js starts the HTTP response after the lookup has returned. */
+	responded: number;
 	reply: number;
+	api: PollVisit;
+	db?: PollVisit;
 	recordedAt?: number;
 	refusedBy?: string;
 	state: State | '404' | '503';
@@ -187,7 +197,7 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 		read: boolean,
 		from: string,
 		node: Machine,
-		done: (end: number, ok: boolean) => void,
+		done: (end: number, ok: boolean, visit: PollVisit) => void,
 	) {
 		const trace: Trace = {
 			id: !read && node === p.api && job.transfer !== undefined ? job.transfer : ++sequence,
@@ -230,7 +240,7 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 				}
 				// Count refusals at admission even when an earlier reply ends the watch in flight.
 				if (read) job.failures++;
-				done(at, false);
+				done(at, false, { arrive: at, start: at, end: at });
 				return;
 			}
 			if (grant) pool.commit(grant, slot.end);
@@ -251,7 +261,7 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 					traffic.leg(trace, from, node.id, end, end + replyMs, true);
 				}
 				traffic.end(trace.id, end + replyMs, false);
-				done(end, true);
+				done(end, true, { arrive: at, start: slot.start, end });
 			});
 		}
 	}
@@ -277,11 +287,11 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 		let stopped = false,
 			pending = 0,
 			nextAt = at;
-		function answer(sent: number, time: number, status: Poll['state'], recordedAt?: number, refusedBy?: string) {
+		function answer(response: Poll) {
 			pending--;
 			if (stopped) return;
+			const { reply: time, state: status } = response;
 			if (index === 0) {
-				const response = { at: sent, reply: time, state: status, recordedAt, refusedBy };
 				job.latest = response;
 				if (job.pollLog.length < 512) job.pollLog.push(response);
 				if (!job.history.length) job.firstPollOk = status !== '503' && status !== '404';
@@ -294,7 +304,8 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 			if (status === 'Completed') {
 				job.seen++;
 				job.observed = Math.max(job.observed ?? 0, time);
-				job.lastSeen = { at: sent, reply: time, state: status, recordedAt };
+				// Keep the same observation if this is also the sampled client's poll.
+				job.lastSeen = response;
 				stopped = true;
 			}
 			if (!p.clients) stopped = true;
@@ -312,12 +323,15 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 			if (pending >= 4) return;
 			pending++;
 			job.polls++;
-			request(job, time, true, p.fiber, p.api, (end, ok) => {
+			request(job, time, true, p.fiber, p.api, (end, ok, api) => {
+				let db: PollVisit | undefined;
 				if (!ok) {
-					if (!hop) return answer(time, end, '503', undefined, p.api.id);
+					if (!hop)
+						return answer({ at: time, responded: end, reply: end, state: '503', refusedBy: p.api.id, api });
 					return respond(end, '503', undefined, p.api.id);
 				}
-				const read = (t: number, success: boolean) => {
+				const read = (t: number, success: boolean, visit?: PollVisit) => {
+					db = visit;
 					// Capture the committed value at lookup, even if a later write wins during the reply.
 					const row = success ? rows.lookup(job.id).found[0] : undefined;
 					const status = row?.state ?? (success ? '404' : '503');
@@ -330,7 +344,9 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 					traffic.countReply(p.fiber + '>' + p.api.id);
 					traffic.leg(reply, p.fiber, p.api.id, t, t + replyMs, true);
 					traffic.end(reply.id, t + replyMs, false);
-					schedule(t + replyMs, (arrival) => answer(time, arrival, status, recordedAt, refusedBy));
+					schedule(t + replyMs, (arrival) =>
+						answer({ at: time, responded: t, reply: arrival, state: status, recordedAt, refusedBy, api, db }),
+					);
 				}
 				if (p.db) request(job, end, true, p.api.id, p.db, read);
 				else read(end, true);

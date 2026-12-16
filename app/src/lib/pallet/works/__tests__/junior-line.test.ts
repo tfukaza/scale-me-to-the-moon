@@ -137,6 +137,54 @@ describe('Junior work orders', () => {
 			text: 'Mika · Upload refused behind status checks',
 		});
 	});
+	it('starts the first GET after the ID, and returns the captured SQL receipt through Node.js', () => {
+		const r = run('upload-intake/1');
+		const job = r.marks.filter((m) => m.key === 1);
+		const id = job.find((m) => m.pad === 0 && m.stage === 'Ledger')!;
+		const api = job.find((m) => m.pad === 1 && m.op === 'read')!;
+		const sql = job.find((m) => m.pad === 4 && m.op === 'read')!;
+		const returned = job.find((m) => m.pad === 1 && m.from === 4)!;
+		const client = job.find((m) => m.request?.operation === 'Read')!;
+		expect(id.at).toBeCloseTo(279.86);
+		expect(api.departed).toBe(id.at);
+		expect(sql.departed).toBe(api.until);
+		expect(returned.departed).toBe(sql.until);
+		expect(client.departed).toBe(returned.at);
+		for (const m of [api, sql, returned, client]) expect(m.at - m.departed!).toBeCloseTo(4);
+		expect(client.at).toBeCloseTo(309.73);
+		expect(client.order?.actual[0].stamp).toBe('Running');
+		const early = run('upload-intake/1', [0, 1, 0, 0, 0, 0]);
+		expect(early.marks[early.checks[0].focus!]).toMatchObject({ at: 4, pad: 0, diagnosis: { pad: 1 } });
+		const missing = run('upload-intake/1', [2, 0, 0, 0, 0, 0]);
+		expect(missing.marks[missing.checks[0].focus!].diagnosis?.pad).toBe(3);
+	});
+	it('shows a single completion per GET and includes a different final observer’s measured wait', () => {
+		const one = run('upload-intake/3');
+		for (const key of [1, 2, 3]) {
+			const done = one.marks.filter(
+				(m) => m.key === key && m.pad === 0 && m.order?.actual[0]?.stamp === 'Completed',
+			);
+			expect(done).toHaveLength(1);
+			expect(done[0].stage).toBe('Result');
+		}
+		const four = run('upload-intake/2');
+		const job = four.marks.filter((m) => m.key === 1);
+		const seen = job.find((m) => m.stage === 'Result')!;
+		expect(seen.at).toBeCloseTo(1866.55);
+		const wait = job.find((m) => m.departed === seen.request!.at && m.from === 0)!;
+		expect(wait).toMatchObject({ pad: 1, op: 'wait', waitingFor: 'read' });
+		expect(wait.until! - wait.at).toBeCloseTo(29.82);
+		const read = job.find((m) => m.pad === 1 && m.at === wait.until)!;
+		expect(read.from).toBeUndefined();
+		expect(job.find((m) => m.pad === 4 && m.departed === read.until)?.op).toBe('read');
+		expect(job.find((m) => m.from === 4 && m.at === seen.departed)?.op).toBe('reply');
+		const fast = run('upload-intake/2', [1, 1, 0, 0, 0, 0]);
+		const refused = fast.marks[fast.checks[0].focus!];
+		expect(refused.at).toBeCloseTo(560.36);
+		expect(fast.marks.filter((m) => m.key === refused.key && m.at === refused.departed && m.from === 0))
+			.toMatchObject([{ pad: 1, op: 'drop' }]);
+		expect(fast.marks.some((m) => m.key === refused.key && m.pad === 4 && m.departed === refused.departed)).toBe(false);
+	});
 	it('distinguishes finished packages from readable progress and observed receipts', () => {
 		const key = 'upload-intake/2';
 		const disconnected = [1, 0, 2, 0, 0, 0];
