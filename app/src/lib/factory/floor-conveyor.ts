@@ -1,4 +1,4 @@
-import { crate, rim, track, strokes } from './lunar-atlas.json';
+import { corner, crate, rim, track, strokes } from './lunar-atlas.json';
 import { crates, gates, sorterPose, usesRim, type CrateMount, type MotionRate, type Stamp } from './lunar-transit';
 import { crateSheets, type CrateFinish, type CrateKind } from './lunar-crates';
 import type { QueueLine } from '../game/resources/broker';
@@ -22,6 +22,50 @@ export function paintSorter(ctx: Context, sheet: HTMLImageElement, line: Pick<Qu
 // opens its individual roller pairs at the broker's recorded pickup slots.
 export async function conveyorPainter(conveyor: HTMLImageElement, treatment: string, finish?: CrateFinish) {
 	const packets = await crateSheets('strip', finish);
+	let lower: ReturnType<typeof paintRail> | undefined;
+	return {
+		...paintRail(conveyor, treatment, packets),
+		get lower() {
+			if (lower) return lower;
+			// Only a stacked broker needs the second strip. Keep the crate
+			// sheet, pickup lights and queue counts at full brightness.
+			const sheet = document.createElement('canvas');
+			sheet.width = conveyor.naturalWidth;
+			sheet.height = conveyor.naturalHeight;
+			const ctx = sheet.getContext('2d')!;
+			ctx.drawImage(conveyor, 0, 0);
+			const frame = ctx.getImageData(0, 0, sheet.width, sheet.height);
+			shadeLowerRail(frame.data, frame.width);
+			ctx.putImageData(frame, 0, 0);
+			return (lower = paintRail(sheet, treatment, packets));
+		},
+	};
+}
+
+// Distance below the upper lip follows the two projected runs through
+// their corner. Each roller cell uses the slope of its own side.
+export function shadeLowerRail(pixels: Uint8ClampedArray, width: number) {
+	const gateY = rim.height * 2;
+	const size = rim.gate.size;
+	const slope = 14 / 24;
+	for (let i = 0; i < pixels.length; i += 4) {
+		if (!pixels[i + 3]) continue;
+		// Keep the mint pickup signals on the withdrawing gates.
+		if (pixels[i + 1] - pixels[i] > 40) continue;
+		const x = (i / 4) % width;
+		const y = Math.floor(i / 4 / width);
+		const depth = y < gateY
+			? (y % rim.height) + 0.5 - rim.originY - rim.trackY - corner[1] + Math.abs((x % 160) + 0.5 - 80) * slope
+			: ((y - gateY) % size) + 0.5 - rim.gate.originY +
+				((x % size) + 0.5 - size / 2) * (y < gateY + size ? -slope : slope);
+		const light = 0.72 + 0.21 * Math.min(1, Math.max(0, (depth + 8) / 23));
+		pixels[i] *= light;
+		pixels[i + 1] *= light;
+		pixels[i + 2] *= light;
+	}
+}
+
+function paintRail(conveyor: CanvasImageSource, treatment: string, packets: Awaited<ReturnType<typeof crateSheets>>) {
 	const dither = treatment === 'Dither';
 	const column = dither ? 2 : Number(treatment === 'Flat');
 	function railing(ctx: Context, x: number, y: number, front: boolean) {

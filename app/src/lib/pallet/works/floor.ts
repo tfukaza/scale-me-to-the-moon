@@ -337,7 +337,7 @@ export function printFloor(
 	}
 	for (const i of order) {
 		const { x, y } = coords[i];
-		pad(x, y - groundOffset, !platforms.has(i) && receipt.fitted?.[i]?.offline);
+		pad(x, y - groundOffset, !platforms.has(i) && receipt.fitted?.[i]?.offline, platforms.has(i));
 		if (stations[i].broker && !usesRim(stations[i].line))
 			a.drawImage(all.foundation, 160, 0, 160, 160, x - 80, y - 126, 160, 160);
 	}
@@ -636,10 +636,11 @@ export function printFloor(
 							// back to front so a pickup sinks behind its own lip.
 							for (let row = 0; row < broker.lines.length; row++) {
 								const line = broker.lines[row];
+								const rail = row + 1 < broker.lines.length ? conveyor.lower : conveyor;
 								const base = y - 16 - 32 * row;
 								const raised = usesRim(line);
 								if (raised) {
-									conveyor.railing(c, x, base, false);
+									rail.railing(c, x, base, false);
 									if (!row && line.sharedHead) frame(c, 1, x, base);
 								}
 								if (row === broker.lines.length - 1) {
@@ -650,7 +651,7 @@ export function printFloor(
 										else machine('rabbitmq', x, mount + 16, active || line.depth > 0, t, failed);
 									}
 								}
-								conveyor.unload(c, line, x, base, now, still, play.pace);
+								rail.unload(c, line, x, base, now, still, play.pace);
 								if (line.sharedHead) {
 									// A direct pickup opens the lane without inventing a waiting box.
 									const lit = !still && screen - play.pace.screenAt(line.lastDispatch) < 420;

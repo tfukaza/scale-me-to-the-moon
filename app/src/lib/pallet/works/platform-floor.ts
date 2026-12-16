@@ -5,6 +5,7 @@ import { cargoSheet } from '../cargo-colors';
 import { cableSamples } from '../fiber';
 import { cargoPosition, type ModuleFrame } from './module-trace';
 import { platformMount as mount, mounts, tierRise, toolAt, type Platform } from './platform';
+import { shadedTier } from './tier-shadow';
 import { deckTiles, type MountRoute } from './placement';
 import { fittings, fittingPose, type Fittings } from './module-fittings';
 import type { OrderCard } from './types';
@@ -239,7 +240,7 @@ type Layout = readonly (Well | undefined)[];
 // The same registered layers serve an editable chain or a bank of
 // parallel copies. Only the top layout receives placement cues.
 export function deckPainter(
-	c: Pen,
+	target: Pen,
 	all: Record<string, HTMLImageElement>,
 	{ x, y }: Point,
 	pad: number,
@@ -251,6 +252,7 @@ export function deckPainter(
 	arrange?: (settings: readonly number[]) => Layout,
 ) {
 	const img = all[platformArt];
+	const shade = stacked ? shadedTier(img, x, y) : undefined;
 	const payloads = cargoSheet(all[cargoArt]);
 	let last: PlacementPreview | undefined;
 	let ghost: Layout | undefined;
@@ -269,11 +271,12 @@ export function deckPainter(
 		const sockets = ghost ?? installed;
 		const state = frame.hosts[pad];
 		const offline = state.offline && !ghost;
-		const alpha = c.globalAlpha;
 		const head = sockets[0] ?? sockets[1];
 		const tail = sockets[2];
 		for (let level = stacked ? 1 : 0; level >= 0; level--) {
 			const lower = level === 1;
+			const c = lower && shade ? shade.begin() : target;
+			const alpha = c.globalAlpha;
 			// The floor base and fiber anchors remain fixed. Translate only the
 			// duplicate machinery, always by a whole number of native pixels.
 			if (stacked && !lower) {
@@ -424,6 +427,7 @@ export function deckPainter(
 					48,
 				);
 			} else c.drawImage(img, 304, 1088, 48, 48, x - 24, y + 8, 48, 48);
+			if (lower) shade?.paint(target);
 		}
 		const marks = preview?.marks.get(pad);
 		const routes = preview?.routes?.get(pad);
@@ -442,10 +446,10 @@ export function deckPainter(
 						: '#79e6b2';
 			const cx = x + mounts[i].x,
 				cy = y + mounts[i].y - 4;
-			corners(c, cx, cy, color, mark === 'available' ? 9 : 16);
+			corners(target, cx, cy, color, mark === 'available' ? 9 : 16);
 			const route = routes?.[i];
-			if (mark && route && !item && !ghost) routeMark(c, cx, cy, i, route, color);
+			if (mark && route && !item && !ghost) routeMark(target, cx, cy, i, route, color);
 		}
-		if (stacked) c.restore();
+		if (stacked) target.restore();
 	};
 }

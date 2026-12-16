@@ -102,6 +102,17 @@ export function board(w: number, h: number, single = false): Board {
 
 export type YardArt = Awaited<ReturnType<typeof assets>>;
 
+// The Node.js sill spans 158 model units instead of the pedestal's 101.
+// Move the four tips of the baked contact out by (40, 24) on the 4px
+// dither grid. Meet halfway along the diagonals without stacking alpha.
+// The opaque plate covers the 112×48 opening between these strips.
+function platformShadow(a: Pen, sheet: HTMLImageElement, x: number, y: number) {
+	a.drawImage(sheet, 0, 0, 80, 128, x - 136, y - 76, 80, 128);
+	a.drawImage(sheet, 112, 0, 80, 128, x + 56, y - 76, 80, 128);
+	a.drawImage(sheet, 40, 0, 112, 76, x - 56, y - 100, 112, 76);
+	a.drawImage(sheet, 40, 76, 112, 52, x - 56, y + 24, 112, 52);
+}
+
 export function deck(canvas: HTMLCanvasElement, b: Board, { all }: YardArt) {
 	const { w, h, compact } = b;
 	const c = canvas.getContext('2d')!;
@@ -147,7 +158,10 @@ export function deck(canvas: HTMLCanvasElement, b: Board, { all }: YardArt) {
 	function frame(ctx: Pen, index: number, x: number, y: number) {
 		ctx.drawImage(all['pallet-frames'], index * 160, 0, 160, 224, x - 80, y - 178, 160, 224);
 	}
-	const pad = (x: number, y: number, empty = false) => {
+	const pad = (x: number, y: number, empty = false, platform = false) => {
+		// This plate has its own wall and feet. Its bottom projects two
+		// pixels below the 3×3 mount datum. The cables are laid afterward.
+		if (platform) return platformShadow(a, all[deckShadowSheet], x, y + 2);
 		// Locate the feet with the workshop's worn paint, leaving the fiber clear.
 		const extent = compact ? 4 : 5;
 		a.globalAlpha = empty ? 0.93 : 0.58;
@@ -306,7 +320,8 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 			const rise = 32;
 			for (const row of sides) {
 				const y = m - 16 - row * rise;
-				conveyor.railing(c, g, y, false);
+				const rail = row ? conveyor : conveyor.lower;
+				rail.railing(c, g, y, false);
 				if (!row) frame(c, 1, g, y);
 				if (row === 1) {
 					const mount = y + rim.bodyY;
@@ -315,7 +330,7 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 				}
 				// Compress the release stroke to clear the next 75 ms handoff.
 				const deck = yard.decks[row];
-				conveyor.unload(c, deck, g, y, now, still, 24, tracking.queue);
+				rail.unload(c, deck, g, y, now, still, 24, tracking.queue);
 				// Immediate solo dispatches never enter a waiting slot, but still open the inlet.
 				const taken = yard.routed;
 				const lit = taken && Number(!!taken.order.urgent) === row && now - taken.dispatched < 36;

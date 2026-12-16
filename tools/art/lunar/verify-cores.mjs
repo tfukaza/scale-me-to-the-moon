@@ -6,6 +6,34 @@ import { site } from './campaign-site.mjs';
 const browser = await chromium.launch();
 const errors = [];
 
+// Compare the same bare steel and chamber beds one floor apart. Use
+// native pixels so a fractional density cannot hide a shifted layer.
+async function compareTiers(well) {
+	const [roof, lower] = await well(3, 0).evaluate((seat) => {
+		const canvas = document.querySelector('.field canvas');
+		const r = canvas.getBoundingClientRect();
+		const w = seat.getBoundingClientRect();
+		const unit = r.width / canvas.width;
+		const x = Math.round((w.left + w.width / 2 - r.left) / unit) + 48;
+		const y = Math.round((w.top + w.height / 2 - r.top) / unit) + 47;
+		const ctx = canvas.getContext('2d');
+		function brightness(x, y, width, height) {
+			const pixels = ctx.getImageData(x, y, width, height).data;
+			let sum = 0;
+			for (let i = 0; i < pixels.length; i += 4) sum += pixels[i] + pixels[i + 1] + pixels[i + 2];
+			return sum / (width * height * 3);
+		}
+		return [0, 88].map((rise) => [
+			brightness(x - 58, y - 33 + rise, 20, 14),
+			brightness(x + 38, y - 33 + rise, 20, 14),
+			brightness(x - 95, y - 10 + rise, 18, 9),
+		]);
+	});
+	const falloff = lower.map((v, i) => v / roof[i]);
+	for (const f of falloff.slice(0, 2)) assert(f > 0.65 && f < 0.9, 'Lower chamber contrast ' + f);
+	assert(falloff[2] > Math.max(falloff[0], falloff[1]) && falloff[2] < 1, 'Exposed sill');
+}
+
 async function board(phone) {
 	const page = await browser.newPage({
 		viewport: phone ? { width: 390, height: 844 } : { width: 1360, height: 810 },
@@ -61,6 +89,7 @@ try {
 	await well(3, 2).waitFor();
 	assert.match(await well(3, 2).getAttribute('aria-label'), /Remove lower floor/);
 	await saved(2, [2, 3, 2, 2], true);
+	await compareTiers(well);
 	await saved(1, [1, 1, 0, 0], true);
 
 	const touch = await board(true);
@@ -82,6 +111,11 @@ try {
 	assert.match(await target.getAttribute('aria-label'), /Move here/);
 	await target.tap();
 	await touch.saved(2, [0, 1, 1, 0]);
+	await touch.well(3, 1).tap();
+	await touch.well(3, 2).tap();
+	await touch.page.reload();
+	await touch.well(3, 2).waitFor();
+	await compareTiers(touch.well);
 	assert.deepEqual(errors, []);
 	console.log('Worker placement, floor transfer, outage scores, lease, reload and swipe passed.');
 } finally {
