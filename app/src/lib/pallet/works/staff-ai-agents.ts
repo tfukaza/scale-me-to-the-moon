@@ -61,6 +61,8 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 		return { start: at, kind, interrupt };
 	});
 	const held = new Map<number, Mark>();
+	// Backoff changes the queue, without issuing another customer receipt.
+	const retries: Mark[] = [];
 	const stamps = load.orders.map(() => new Map<number, Piece>());
 	const finished = new Map<number, number>();
 	const name = (key: number, step: number) =>
@@ -118,7 +120,7 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 			}
 			if (status === 'completed') dock.sample(lag, m, delay);
 		},
-		enqueue(key, step, at) {
+		enqueue(key, step, at, queue) {
 			const id = ticket(key, step);
 			held.set(
 				id,
@@ -127,12 +129,35 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 					key: id,
 					pad: 2,
 					from: 1,
+					deliveryId: id,
+					lane: queue === main.id ? 0 : 1,
 					op: 'wait',
 					until: duration,
 					urgent: requests[key - 1].kind === 'dispute',
 					text: 'Queued · ' + name(key, step),
 				}),
 			);
+		},
+		requeue(key, step, at, queue, eligible) {
+			const id = ticket(key, step);
+			const mark: Mark = {
+				at,
+				key: id,
+				deliveryId: id,
+				pad: 2,
+				op: 'wait',
+				lane: queue === main.id ? 0 : 1,
+				retryAt: eligible,
+				until: duration,
+				urgent: requests[key - 1].kind === 'dispute',
+				text: 'Retry · ' + name(key, step),
+			};
+			held.set(id, mark);
+			retries.push(mark);
+		},
+		ready(key, step, at) {
+			const mark = held.get(ticket(key, step));
+			if (mark) mark.retryAt = at;
 		},
 		dispatch(key, step, at, length, throttled) {
 			const id = ticket(key, step),
@@ -148,6 +173,9 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 				key: id,
 				pad: 3,
 				from: 2,
+				deliveryId: id,
+				lane: wait?.lane,
+				urgent: wait?.urgent,
 				departed: at,
 				op: 'work',
 				until: Math.min(duration, at + length),
@@ -301,11 +329,23 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 		});
 		dock.sample('Status reads', tally, reads);
 	}
-	return dock.report(
+	const receipt = dock.report(
 		goals,
 		m,
-		[{}, { tier: s.cpu }, {}, { tier: s.slots + s.spare }, {}, { offline: !s.context }],
+		[
+			{},
+			{ tier: s.cpu },
+			{ lanes: s.split ? 2 : 1, policy: fifo, activity: retries.length ? retries : undefined },
+			{ tier: s.slots + s.spare },
+			{},
+			{ offline: !s.context },
+		],
 		load.orders.some((o) => o.interrupt) ? 'Crash' : load.clients ? lag : review,
 		m['Correct outcomes'] + ' saved · ' + m.Tokens + ' tokens · ' + m['Status reads'] + ' status reads',
 	);
+	if (retries.length) {
+		for (const m of receipt.marks) if (m.pad === 2 || m.from === 2) retries.push(m);
+		retries.sort((a, b) => a.at - b.at);
+	}
+	return receipt;
 }

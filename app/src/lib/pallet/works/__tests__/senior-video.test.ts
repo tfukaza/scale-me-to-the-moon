@@ -3,7 +3,7 @@ import { videoActs, videoMetrics as m } from '../../../campaign/video-acts';
 import type { Trace } from '../../../factory/workload';
 import { Slip } from '../fleet-model';
 import { packetContents } from '../../../game/packet-mark';
-import { evidence, passes } from '../playback';
+import { evidence, passes, Playback } from '../playback';
 import { seniorVideo as archive } from '../senior-video';
 import { ArchiveOrders, lostAfterReceipt } from '../senior-video-orders';
 import { seniorVideoWins as wins } from './senior-video-wins';
@@ -13,6 +13,19 @@ const testBuild = (i: number, changes: Record<number, number> = {}) =>
 	run(cards[i], Object.assign([...wins[i]], changes), 7143);
 const values = (i: number, changes: Record<number, number> = {}) =>
 	testBuild(i, changes).checks.map((c) => c.value);
+function replay(card: (typeof cards)[number], pins: readonly number[]) {
+	return new Playback(
+		{
+			card,
+			rank: 'Senior',
+			chapter: card.title,
+			key: card.id,
+			total: cards.length,
+			measure: (p) => run(card, p, 7143),
+		},
+		pins,
+	);
+}
 
 function firstMiss(r: ReturnType<typeof testBuild>) {
 	return r.marks[r.checks.find((check) => !passes(check))!.focus!];
@@ -150,6 +163,68 @@ it('separates the closing backlog into untouched, active and storing builds with
 	expect(job.some((m) => m.pad === 4 && m.op === 'write')).toBe(false);
 });
 
+it('replays all queue admissions and pickups without extra customer stops or a longer clock', () => {
+	const idle = replay(cards[1], Object.assign([...wins[1]], { 7: 0 }));
+	const line = idle.stations[3].line;
+	const { receipt } = idle;
+	const log = receipt.fitted![3].activity!;
+	expect(log).toBe(receipt.fitted![4].activity);
+	const arrivals = log.filter((m) => m.pad === 3 && m.op === 'wait');
+	expect(arrivals).toHaveLength(72);
+	expect(new Set(arrivals.map((m) => m.deliveryId)).size).toBe(72);
+	expect(log.filter((m) => m.from === 3)).toHaveLength(0);
+	expect(receipt.marks.filter((m) => m.stage === 'Queued').length).toBeLessThan(12);
+	expect(idle.pace.length).toBeCloseTo(24000);
+	for (const [at, count] of [[0, 0], [5000, 17], [18000, 52], [24000, 72], [3200, 7], [24000, 72]]) {
+		idle.seek(at);
+		expect(line.depth).toBe(count);
+		expect(idle.stations[4].encoder?.lights).toBe(0);
+	}
+
+	const ready = replay(cards[1], wins[1]);
+	// This worker was missing from the sparse customer trace.
+	ready.seek(1147);
+	const encoder = ready.stations[4].encoder!;
+	expect(encoder.active?.key).toBe(540);
+	expect(encoder.saving?.key).toBe(265);
+	expect(encoder.lights).toBe(2);
+	expect(ready.receipt.marks).not.toContain(encoder.active);
+	ready.seek(5000);
+	expect(encoder.lights).toBe(15);
+	ready.seek(ready.receipt.duration);
+	expect(ready.stations[3].line.depth).toBe(0);
+	expect(encoder.lights).toBe(3);
+	expect(ready.passed).toBe(true);
+});
+
+it('keeps separate deliveries for identical models on one FIFO, including at the deadline', () => {
+	const c = cards[5];
+	const classes = c.load.classes.map((t) => (t.op === 'upload' ? { ...t, hot: 1 } : t));
+	const sameModel = { ...c, load: { ...c.load, classes } };
+	const p = replay(sameModel, Object.assign([...wins[5]], { 7: 1 }));
+	const log = p.receipt.fitted![3].activity!;
+	const arrivals = log.filter((m) => m.pad === 3 && m.op === 'wait');
+	const work = log.filter((m) => m.from === 3 && m.op === 'work');
+	expect(arrivals).toHaveLength(171);
+	expect(arrivals.every((m) => m.key === 0 && m.deliveryId !== undefined)).toBe(true);
+	expect(new Set(arrivals.map((m) => m.deliveryId)).size).toBe(arrivals.length);
+	expect(work).toHaveLength(84);
+	expect(work.map((m) => m.deliveryId)).toEqual(arrivals.slice(0, 84).map((m) => m.deliveryId));
+	expect(work.every((m, i) => m.at === arrivals[i].until)).toBe(true);
+	expect(p.receipt.marks.length).toBeLessThan(400);
+	expect(log.length).toBeLessThan(4 * arrivals.length + 30);
+	for (const [at, count] of [[30000, 87], [5000, 16], [9000, 28], [30000, 87]]) {
+		p.seek(at);
+		const line = p.stations[3].line;
+		const picked = work.filter((m) => m.at <= at).length;
+		expect(line.depth).toBe(count);
+		expect(line.places.slice(0, 8).map((m) => m.id)).toEqual(
+			arrivals.slice(picked, picked + 8).map((m) => m.deliveryId),
+		);
+		expect(p.stations[4].encoder?.lights).toBe(3);
+	}
+});
+
 it('makes the two caches serve independent orders on the same load', () => {
 	const r = testBuild(2);
 	expect(r.checks.map((c) => c.value)).toEqual([97, 64, 53, 0, 3, 64.44]);
@@ -186,6 +261,21 @@ it('retains a second working design across site loss and grades the final backlo
 	expect(testBuild(5).review?.note).toContain(
 		'0 unfinished · 7 failed before receipt · 0 lost after receipt',
 	);
+});
+
+it('traces worker contention to the sample’s own measured broker wait, separately from ready p95', () => {
+	const r = testBuild(5, { 7: 1 });
+	const job = firstMiss(r);
+	expect(r.checks.find((c) => c.name === 'Ready p95')?.value).toBe(15.6);
+	expect(job.diagnosis).toEqual({ pad: 4, summary: '#777 · 15.47 s waiting for FFmpeg' });
+	const events = r.fitted![3].activity!.filter((m) => m.deliveryId === job.deliveryId);
+	const accepted = events.find((m) => m.pad === 3)!;
+	const pickup = events.find((m) => m.from === 3)!;
+	expect(pickup.at - accepted.at).toBeCloseTo(15466.75);
+	expect(job.text).toContain('16369 ms');
+	expect(job.text).toContain('15467 ms in RabbitMQ');
+	const clear = testBuild(5);
+	expect(clear.marks[clear.checks.find((c) => c.name === 'Ready p95')!.focus!].diagnosis).toBeUndefined();
 });
 
 it('keeps a lost acknowledged build visible even when the queue is empty', () => {

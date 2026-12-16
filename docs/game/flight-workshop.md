@@ -84,6 +84,23 @@ Try tracing where the work finishes, where the result is saved and when a client
 - In [the Senior video queue](http://localhost:5173/campaign?chapter=video-site&goal=2), model 265 gets its hourglass at 426 ms. Model 138 is read at 470 ms. Storing 265 leaves the last client reply alone. Two unfinished jobs can fit the target.
 - In [the interrupted reviews](http://localhost:5173/campaign?chapter=agent-platform&goal=4), trace the first loss at 656 ms. Confirming at pickup leaves RabbitMQ with nothing to redeliver. Allowing three attempts with confirmation after work restores 15/15 outcomes, but keeping progress in RAM repeats five checks. The first repeat is at 1,156 ms. Saving the checks in PostgreSQL removes the repeats.
 
+## What can a free worker pick up?
+
+[Watch the 24-second RabbitMQ comparison at 1×](recordings/broker-lanes.mp4). Watch the upper shelf in the first two runs. They use the same machines and cost the same $29/hr.
+
+| Time | What to follow |
+| --- | --- |
+| 0–6 s | In [The lighting edit](http://localhost:5173/campaign?chapter=render-farm&goal=1), reserve a preview slot and let Blender B help with finals. Four red previews stack up above a teal final. The slot borrowed a long job and cannot interrupt it. Only 75% of previews make the deadline. |
+| 6–12 s | Turn off borrowing. The round lens flashes when a preview goes straight to B. All previews arrive on time. With a single shared queue, 83.3% arrive on time. |
+| 12–19 s | In [Shuttle pickup](http://localhost:5173/campaign?chapter=dispatch&goal=1), two nozzles and a tank set the pickup order when both classes are waiting. The chosen boxes drop through separate gates on one shelf. |
+| 19–24 s | Replay the same opening at Celery B. Follow the solid teal band, then the split red one. The first two nozzles skip the shelf because workers are already free. The press straps finished work in blue. |
+
+A diamond marks the lower queue and a circle marks the upper one. On Blender, the near socket shows which queue gets first choice. A second lens means the worker can help the other queue. Each flashes on a pickup. The lights show recent handoffs, so two can be lit together.
+
+Try disconnecting the express worker in [the review service](http://localhost:5173/campaign?chapter=agent-platform&goal=3). Three urgent jobs remain on the upper shelf even after the lower shelf clears. The service finishes 12 of 15 jobs. Restoring the specialist clears all 15.
+
+Purple straps mean a delivery cannot run yet. In [the crash exercise](http://localhost:5173/campaign?chapter=agent-platform&goal=4), confirm after work and allow three attempts. The tank check returns to its original place at 656 ms and becomes eligible at 1,156 ms. Without saved checks the later tool call has to wait from 1,906 to 3,206 ms for its inputs to be rebuilt. With checkpoints its retry waits only 500 ms.
+
 ## Follow a build from RabbitMQ to S3
 
 [Watch the 1× close-up](recordings/encode-and-store.mp4). The first seven seconds show a read and a build. The two closing shots compare four and six FFmpeg slots under the same surge.
@@ -97,7 +114,7 @@ Try tracing where the work finishes, where the result is saved and when a client
 
 In [goal 2](http://localhost:5173/campaign?chapter=video-site&goal=2), set Node.js A to 1× and use Queue. With no workers, 72 jobs remain queued. With four slots, two builds are still running but the design passes at $51.64/hr. Six slots leave the same two late arrivals in progress and put the bill over budget.
 
-In [goal 6](http://localhost:5173/campaign?chapter=video-site&goal=6), four slots leave nine builds outstanding. Four are queued, four are encoding and one is being written. Trace model 982 and open **Receipt**. The crew already has the ticket. The write would finish less than a millisecond after close. Six slots clear the surge. The floor shows sampled jobs and a single open carriage. Use the front lights for overlapping sampled encodes and Trace for the full closing count.
+In [goal 6](http://localhost:5173/campaign?chapter=video-site&goal=6), four slots leave nine builds outstanding. Four are queued, four are encoding and one is being written. Trace model 982 and open **Receipt**. The crew already has the ticket. The write would finish less than a millisecond after close. Six slots clear the surge. The broker and encoder now replay every accepted build. Eight waiting boxes fit on each shelf. The number beside them counts additional jobs. The carriage exposes one active build at a time and the front lights show all busy slots. Trace still selects examples so individual jobs are easy to find.
 
 Compare [Premiere](http://localhost:5173/campaign?chapter=premiere&goal=2), where the upper shelf holds a local copy. Disconnect one private route. Both encoders can still finish at 4,000 ms, but only the connected copy reaches S3 at 4,004 ms. In [the render farm](http://localhost:5173/campaign?chapter=render-farm&goal=1), the late preview is intact. It waited 4,000 ms and took 500 ms to render. Reserving one slot protects previews at the same $29/hr.
 

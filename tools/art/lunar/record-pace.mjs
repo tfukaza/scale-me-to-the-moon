@@ -26,11 +26,13 @@ const modes = [
 	'opener',
 	'jobs',
 	'encoder',
+	'queues',
 ];
 if (!modes.includes(name)) throw Error('Choose ' + modes.join(', '));
 mkdirSync(output, { recursive: true });
 const browser = await chromium.launch();
 const fps = 25;
+const towerHeight = name === 'queues' ? 304 : 246;
 const swap = name === 'swap';
 const adjacent = name === 'adjacent';
 const floors = name === 'floors';
@@ -86,12 +88,12 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 			width: 400,
 			height: floors ? 320 : 225,
 		};
-		if (name === 'encoder') {
+		if (name === 'encoder' || name === 'queues') {
 			crop = {
 				x: Math.round(plate.x + plate.width / 2) - 154,
-				y: Math.round(plate.y) - 246,
+				y: Math.round(plate.y) - towerHeight,
 				width: 308,
-				height: 316,
+				height: towerHeight + 70,
 			};
 		}
 	}
@@ -185,11 +187,11 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 			await page.clock.runFor(1000 / fps);
 			// The result strip can move the entire floor. Keep the camera
 			// registered to the same label through the final handoff.
-			if (name === 'encoder') {
+			if (name === 'encoder' || name === 'queues') {
 				const plate = await page.locator('[data-pad="' + pad + '"]').boundingBox();
 				assert(plate && crop);
 				crop.x = Math.round(plate.x + plate.width / 2) - crop.width / 2;
-				crop.y = Math.round(plate.y) - 246;
+				crop.y = Math.round(plate.y) - towerHeight;
 			}
 			if (f % fps === 0) console.log(clip, skip + f / fps, await page.locator('output').first().innerText());
 			const data = await page.screenshot({ clip: crop });
@@ -456,7 +458,16 @@ async function compare() {
 	console.log(path);
 }
 try {
-	if (name === 'encoder') {
+	if (name === 'queues') {
+		// A dedicated lane with and without borrowing, then weighted dispatch
+		// from a single line. The crop stays registered to RabbitMQ.
+		await film('render-farm', 1, 6, { pad: 1, clip: 'borrow', pins: [1, 0, 1, 0] });
+		await film('render-farm', 1, 6, { pad: 1, clip: 'reserve' });
+		await film('dispatch', 1, 7, { pad: 1, clip: 'weighted' });
+		// Repeat the opening on the worker so direct pickups are visible.
+		await film('dispatch', 1, 5, { pad: 3, clip: 'pickup' });
+		await stitch(['borrow', 'reserve', 'weighted', 'pickup'], 'broker-lanes');
+	} else if (name === 'encoder') {
 		// Watch a read, pickup, encode and storage commit. Compare the
 		// last two seconds and final positions under the same surge.
 		await film('video-site', 2, 7, { clip: 'master', pad: 4, skip: 1 });

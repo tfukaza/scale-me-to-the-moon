@@ -23,14 +23,37 @@ const materials = new Map([
 	[0xffce91, 0xc6cacc],
 ]);
 const variants = new Map();
-export function dispatchFrame(name, step) {
+const tape = [new Map(), new Map()];
+export function dispatchFrame(name, step, reverse = false) {
 	return releaseFrame(
 		(m, count, move, scene) => {
 			const first = count();
-			if (name === 'celery') celery(m, step);
+			const express = name === 'express';
+			if (name === 'celery' || express) celery(m, step);
 			else clockwork(m, name, step);
 			for (const mesh of scene.children.slice(first)) {
 				const source = mesh.material;
+				// Repaint the actual incoming straps. The ram, elevator and
+				// gravity chute retain their original depth and clipping planes.
+				if (mesh.userData.tape && step <= 12) {
+					const colors = tape[Number(express)];
+					if (!colors.has(source)) {
+						const stripe = source.clone();
+						stripe.color.setHex(express ? 0xc33341 : 0x208d83);
+						colors.set(source, stripe);
+					}
+					mesh.material = colors.get(source);
+					// Split the urgent lid strap around a bare strip of nickel.
+					if (express && mesh.geometry.parameters.depth > 1) {
+						const offset = mesh.geometry.parameters.depth * mesh.scale.z * 0.3;
+						mesh.scale.z *= 0.4;
+						const other = mesh.clone();
+						mesh.position.z -= offset;
+						other.position.z += offset;
+						scene.add(other);
+					}
+					continue;
+				}
 				const paint = materials.get(source.color.getHex());
 				if (!paint) continue;
 				if (!variants.has(source)) {
@@ -40,6 +63,10 @@ export function dispatchFrame(name, step) {
 				}
 				mesh.material = variants.get(source);
 			}
+			// Verify the straps against the entire unchanged machine in
+			// both orders, including the recessed wall and closing die.
+			for (const part of scene.children.slice(first))
+				if (part.userData.tape) part.renderOrder = reverse ? -1 : 1;
 		},
 		160,
 		160,

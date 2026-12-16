@@ -26,6 +26,12 @@ export interface Joint {
 	readonly details: string;
 }
 export interface Mark {
+	/** The broker can hold two different deliveries of the same business key. */
+	deliveryId?: number;
+	/** Earliest instant this failed delivery may leave the broker again. */
+	retryAt?: number;
+	/** Physical source queue, independent of the parcel's service class. */
+	lane?: 0 | 1;
 	request?: RequestSlip;
 	/** A ledger observation, work in progress or a save receipt is distinct from a shipment. */
 	stage?:

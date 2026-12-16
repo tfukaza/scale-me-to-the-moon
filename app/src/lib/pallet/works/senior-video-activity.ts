@@ -1,5 +1,8 @@
+import { transcodeMs } from '../../factory/media-jobs';
 import type { Trace } from '../../factory/workload';
+import type { RequestSlip } from '../../game/resources/order';
 import type { TrafficStay, TrafficView } from '../../game/traffic';
+import type { Slip } from './fleet-model';
 
 interface Interval {
 	start: number;
@@ -12,9 +15,26 @@ export interface Activity {
 	object?: Interval;
 }
 
-// Traffic recycles stays. Keep just the observed intervals for the selected examples.
+// Traffic recycles stays. Keep only the measured start and end of each operation.
 function interval(stay?: TrafficStay): Interval | undefined {
 	if (stay && !stay.rejected && !stay.lost) return { start: stay.start, end: stay.end };
+}
+
+/** Both inline and background builds occupy S3 before their write commits. */
+export function recordWrite(s: Slip, t: Trace, object: Interval, request?: RequestSlip, inline = false) {
+	const label = 'Model ' + t.key;
+	if (object.start <= s.duration) {
+		const write = s.mark(object.start, 4, 'wait', t.key, label + ' · S3 writing', undefined, object.end);
+		write.deliveryId = t.id;
+		write.request = request;
+		write.order = request?.order;
+		write.stage = 'Held';
+		write.waitingFor = 'write';
+	}
+	if (object.end <= s.duration) {
+		const commit = s.mark(object.end, 4, 'write', t.key, label + ' · S3 stored', inline ? 1 : undefined);
+		commit.deliveryId = t.id;
+	}
 }
 
 export class ArchiveActivity {
@@ -39,6 +59,41 @@ export class ArchiveActivity {
 
 	get(t: Trace): Activity {
 		return this.seen.get(t) ?? {};
+	}
+
+	// The broker and encoder see every accepted build. Keep the upload's id
+	// through pickup even if another submission asks for the very same model.
+	recordJob(s: Slip, upload: Trace, store?: Trace, request?: RequestSlip) {
+		const { broker } = this.get(upload);
+		const { encoder, object } = this.get(store ?? upload);
+		const pickup = encoder?.start ?? (store && store.start - transcodeMs(store.sizeMB ?? 0));
+		const label = 'Model ' + upload.key;
+		const accepted = broker?.end ?? Math.min(upload.start + upload.ms, pickup ?? s.duration);
+		const hold = s.mark(
+			accepted,
+			3,
+			'wait',
+			upload.key,
+			label + ' · RabbitMQ accepted',
+			1,
+			pickup ?? s.duration,
+		);
+		hold.deliveryId = upload.id;
+		if (pickup === undefined) return;
+		const work = s.mark(
+			pickup,
+			4,
+			'work',
+			upload.key,
+			'FFmpeg started ' + label + ' ' + Math.round(pickup - upload.start) + ' ms after submission.',
+			3,
+			encoder?.end ?? store?.start,
+		);
+		work.deliveryId = upload.id;
+		work.request = request;
+		work.order = request?.order;
+		work.stage = 'Processing';
+		if (object) recordWrite(s, upload, object, request);
 	}
 
 	// The worker allocates a new trace id on pickup, before the store trace

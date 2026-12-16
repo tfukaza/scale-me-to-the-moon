@@ -5,9 +5,10 @@ import type { Shift } from './catalog';
 import { ReplayPace } from './replay-pace';
 import { EncoderTrace } from './encoder';
 import { ModuleTrace, type ModuleFrame } from './module-trace';
-import type { Receipt, Mark, Check, Machine } from './types';
+import type { Receipt, Mark, Check, Machine, Fitted } from './types';
 import { Intake, spillDuration } from '../progress';
-import { QueueLine, type Delivery } from '../../game/resources/broker';
+import { BrokerTrace } from './broker-trace';
+import { QueueLine } from '../../game/resources/broker';
 import type { TrafficStay } from '../../game/traffic';
 import type { Tray, Item } from '../yard';
 
@@ -120,11 +121,12 @@ interface Stroke {
 }
 export class StationView {
 	readonly intake = new Intake();
-	readonly line = new QueueLine();
+	readonly line: QueueLine;
+	readonly broker?: BrokerTrace;
+	/** Last worker pickup from each physical source, including direct handoffs. */
+	readonly pickup = [-Infinity, -Infinity];
 	private readonly stays: TrafficStay[] = [];
 	private readonly strokes: Stroke[] = [];
-	private readonly jobs: Delivery[] = [];
-	private readonly waits = new Map<number, Delivery[]>();
 	private index = 0;
 	private time = -Infinity;
 	last?: Mark;
@@ -140,14 +142,13 @@ export class StationView {
 		marks: readonly Mark[],
 		pace?: ReplayPace,
 		readonly encoder?: EncoderTrace,
+		fitted?: Fitted,
 	) {
+		if (kind === 'queue') this.broker = new BrokerTrace(indexOnDeck, marks, fitted);
+		this.line = this.broker?.lines[0] ?? new QueueLine();
 		for (const receipt of marks) {
-			if (receipt.pad !== indexOnDeck && !(kind === 'queue' && receipt.from === indexOnDeck)) continue;
-			// The box leaves the broker at pickup. It reaches the worker one fiber hop later.
-			const m =
-				receipt.from === indexOnDeck && receipt.departed !== undefined
-					? { ...receipt, at: receipt.departed }
-					: receipt;
+			if (receipt.pad !== indexOnDeck) continue;
+			const m = receipt;
 			// A measured service always occupies its real interval. Brief
 			// acknowledgement strokes should finish before the next handoff.
 			const until =
@@ -173,37 +174,6 @@ export class StationView {
 					lost: false,
 				});
 		}
-		if (kind === 'queue') {
-			// A worker may pick up a parcel the instant it arrives. Trace
-			// samples can be collected in completion order, so admit it first.
-			const admission = (m: Mark) => Number(m.pad === indexOnDeck && m.op === 'wait');
-			this.strokes.sort((a, b) => a.mark.at - b.mark.at || admission(b.mark) - admission(a.mark));
-		}
-	}
-	private queue(m: Mark) {
-		const incoming = m.pad === this.indexOnDeck;
-		if (incoming && m.op === 'wait') {
-			const delivery: Delivery = {
-				id: this.index,
-				key: m.key,
-				kind: m.urgent ? 'urgent' : 'waiting',
-				eligible: m.at,
-				attempts: 0,
-				state: 'waiting',
-			};
-			this.jobs.push(delivery);
-			let q = this.waits.get(m.key);
-			if (!q) this.waits.set(m.key, (q = []));
-			q.push(delivery);
-			this.line.recordAdmission(m.at);
-		} else if (!incoming) {
-			const job = this.waits.get(m.key)?.shift();
-			if (job) {
-				this.line.recordDispatch(job.id, m.at);
-				job.state = 'working';
-			}
-		}
-		this.line.sample(m.at, Infinity, this.jobs);
 	}
 	private stock(s: Stroke) {
 		// Two exposed positions show the most recently handled record shapes.
@@ -219,21 +189,18 @@ export class StationView {
 	}
 	seek(now: number) {
 		this.encoder?.seek(now);
+		this.broker?.seek(now);
 		if (now < this.time) {
-			this.index = this.shelf.length = this.jobs.length = 0;
-			this.waits.clear();
+			this.index = this.shelf.length = 0;
+			this.pickup.fill(-Infinity);
 			this.work = this.reject = this.last = this.loss = undefined;
-			this.line.lastAdmission = this.line.lastDispatch = -Infinity;
-			this.line.departureCount = this.line.admissions = 0;
-			this.line.sample(0, Infinity, this.jobs);
 		}
 		this.time = now;
 		while (this.index < this.strokes.length && this.strokes[this.index].mark.at <= now) {
 			const s = this.strokes[this.index++],
 				m = s.mark;
-			if (this.kind === 'queue') this.queue(m);
-			if (m.pad !== this.indexOnDeck) continue;
 			this.last = m;
+			if (m.op === 'work' && m.lane !== undefined) this.pickup[m.lane] = m.at;
 			if (m.wipe) {
 				this.shelf.length = 0;
 				this.work = undefined;
@@ -335,9 +302,11 @@ export class Playback {
 			shift.card.sockets.flatMap((s, j) => (s.pad === (pad.settingsFrom ?? i) ? [j] : [])),
 		);
 		this.stations = shift.card.pads.map(({ kind }, i) => {
-			const fitting = r.fitted?.[i]?.encoder;
-			const encoder = fitting && new EncoderTrace(fitting, i, r.marks, r.duration);
-			return new StationView(kind, i, this.span, r.marks, this.pace, encoder);
+			const fitted = r.fitted?.[i];
+			const fitting = fitted?.encoder;
+			const activity = fitted?.activity ?? r.marks;
+			const encoder = fitting && new EncoderTrace(fitting, i, activity, r.duration);
+			return new StationView(kind, i, this.span, activity, this.pace, encoder, fitted);
 		});
 		const gap = r.marks.findIndex((m) => m.slip && !m.slip.complete);
 		const late = r.marks.findIndex((m) => m.slip?.late);

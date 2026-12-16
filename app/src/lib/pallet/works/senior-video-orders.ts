@@ -1,13 +1,12 @@
 import { videoMetrics as m } from '../../campaign/video-acts';
-import { transcodeMs } from '../../factory/media-jobs';
 import { serviceFocus, type Trace } from '../../factory/workload';
 import { piece, requestSlip } from '../../game/resources/order';
 import type { Supply } from '../../game/resources/packing-slip';
 import type { TrafficView } from '../../game/traffic';
-import type { Slip } from './fleet-model';
+import { Slip } from './fleet-model';
 import { jobStamp } from './job-stamp';
 import { pack } from './fleet-orders';
-import { ArchiveActivity, type Activity } from './senior-video-activity';
+import { ArchiveActivity, recordWrite, type Activity } from './senior-video-activity';
 import type { ArchiveCard } from './senior-video-line';
 import type { Mark } from './types';
 
@@ -37,7 +36,7 @@ function describeVisit(step: Visit) {
 	if (step.rejected) return visitName(step) + ' (refused)';
 	return visitName(step) + (step.wait ? ' (' + Math.round(step.wait) + ' ms waiting)' : '');
 }
-function shipment(s: Slip, t: Trace, card: ArchiveCard, visitTimes: Activity, paired?: Trace) {
+function shipment(s: Slip, t: Trace, card: ArchiveCard, visitTimes: Activity, upload?: Trace) {
 	const at = origin(t),
 		key = t.key,
 		finish = Math.min(s.duration, end(t));
@@ -92,18 +91,23 @@ function shipment(s: Slip, t: Trace, card: ArchiveCard, visitTimes: Activity, pa
 						: 'Built inline and stored.';
 	const duration = elapsed(t) + ' ms';
 	const text = label + ' · ' + message + ' ' + duration + (path ? ' · ' + path : '');
-	const { app: cpu, broker, encoder, object } = visitTimes;
+	const { app: cpu, object } = visitTimes;
+	const record = (...args: Parameters<Slip['mark']>) => {
+		const mark = s.mark(...args);
+		if (upload) mark.deliveryId = upload.id;
+		return mark;
+	};
 	if (!stored) {
-		s.mark(at, 0, read ? 'read' : 'write', key, request.operation + ' ' + request.object + ' · ' + label);
+		record(at, 0, read ? 'read' : 'write', key, request.operation + ' ' + request.object + ' · ' + label);
 		// Cache misses can have multiple return legs. The final two timed
 		// handoffs identify the real origin reply and the route home.
 		const app = t.steps.find((x) => x.kind === 'app');
 		if (app?.rejected) {
-			s.mark(finish, 1, 'drop', key, app.name + ' refused ' + label, 0);
+			record(finish, 1, 'drop', key, app.name + ' refused ' + label, 0);
 		} else if (app) {
 			const hop = t.replies?.find((reply) => reply.from === app.name);
 			const inline = t.op === 'upload' && kind === 'object';
-			s.mark(
+			record(
 				cpu?.start ?? (hop ? Math.min(finish, hop.at) : finish),
 				1,
 				'work',
@@ -114,29 +118,12 @@ function shipment(s: Slip, t: Trace, card: ArchiveCard, visitTimes: Activity, pa
 			);
 		}
 	}
-	if (early && t.ok) {
-		const pickup = encoder?.start ?? (paired && paired.start - transcodeMs(paired.sizeMB ?? 0));
-		s.mark(
-			broker?.end ?? Math.min(finish, pickup ?? finish),
-			3,
-			'wait',
-			key,
-			label + ' · RabbitMQ accepted',
-			1,
-			pickup ?? s.duration,
-		);
-	} else if (station === 4 && object && object.end <= s.duration) {
-		s.mark(
-			object.end,
-			4,
-			read ? 'read' : 'write',
-			key,
-			label + (read ? ' · S3 read' : ' · S3 stored'),
-			stored ? undefined : 1,
-		);
-	} else if (station > 1 && !stored) {
+	if (station === 4 && object && !stored) {
+		if (read) record(object.end, 4, 'read', key, label + ' · S3 read', 1);
+		else recordWrite(s, t, object, request, true);
+	} else if (station > 1 && !stored && !(early && t.ok)) {
 		const hop = t.replies?.findLast((reply) => reply.from === t.steps.at(-1)?.name);
-		s.mark(
+		record(
 			hop ? Math.min(finish, hop.at) : finish,
 			station,
 			t.ok ? (read ? 'read' : 'write') : 'drop',
@@ -145,32 +132,7 @@ function shipment(s: Slip, t: Trace, card: ArchiveCard, visitTimes: Activity, pa
 			1,
 		);
 	}
-	if (stored || (early && !paired && encoder)) {
-		const start = encoder?.start ?? t.start - transcodeMs(t.sizeMB ?? 0);
-		const work = s.mark(
-			start,
-			4,
-			'work',
-			key,
-			'FFmpeg started ' + label + ' ' + Math.round(start - at) + ' ms after submission.',
-			3,
-			encoder?.end ?? t.start,
-		);
-		work.request = request;
-		work.order = request.order;
-		work.stage = 'Processing';
-		if (!stored && object && object.end <= s.duration) {
-			s.mark(object.end, 4, 'write', key, label + ' · S3 stored');
-		}
-	}
-	if (!read && object && object.start <= s.duration) {
-		const write = s.mark(object.start, 4, 'wait', key, label + ' · S3 writing', undefined, object.end);
-		write.request = request;
-		write.order = request.order;
-		write.stage = 'Held';
-		write.waitingFor = 'write';
-	}
-	const reply = s.mark(
+	const reply = record(
 		finish,
 		stored ? 4 : 0,
 		!t.ok ? 'drop' : stored && !object ? 'write' : 'reply',
@@ -291,10 +253,8 @@ export class ArchiveOrders {
 					' ms.';
 				outcomes.set(t, s.mark(Math.min(s.duration, end(t)), 5, t.ok ? 'write' : 'drop', t.id, note));
 			} else {
-				const paired = t.op === 'upload' ? this.stores.get(t.start) : undefined;
-				const activity = this.activity.get(t);
-				if (paired) activity.encoder = this.activity.get(paired).encoder;
-				outcomes.set(t, shipment(s, t, card, activity, paired));
+				const upload = t.op === 'upload' ? t : t.op === 'store' ? this.receipts.get(origin(t)) : undefined;
+				outcomes.set(t, shipment(s, t, card, this.activity.get(t), upload));
 			}
 		}
 		for (const cut of card.load.drill ?? []) {
@@ -302,8 +262,31 @@ export class ArchiveOrders {
 			s.mark(cut.until * 1000, 0, 'work', 0, cut.site + ' back online.');
 		}
 		const box = (t?: Trace) => t && outcomes.get(t);
+		// One job produces at most four machine events. Only examples enter
+		// the customer's replay, keeping the timeline and the stops unchanged.
+		const background = new Slip(s.duration);
+		for (const [at, upload] of this.receipts) {
+			const sample = box(upload);
+			this.activity.recordJob(sample ? s : background, upload, this.stores.get(at), sample?.request);
+		}
 		for (const [t, mark] of outcomes) {
-			if (t.op === 'store') attachReceipt(mark, box(this.receipts.get(origin(t))));
+			if (t.op !== 'store') continue;
+			const upload = this.receipts.get(origin(t));
+			if (!upload) continue;
+			attachReceipt(mark, box(upload));
+			// Attribute the example to slot contention only when the measured
+			// wait in RabbitMQ outweighs the rest of this delivery combined.
+			const { broker } = this.activity.get(upload);
+			const { encoder } = this.activity.get(t);
+			if (!t.ok || !broker || !encoder) continue;
+			const wait = encoder.start - broker.end;
+			if (wait > (end(t) - upload.start) / 2) {
+				mark.diagnosis = {
+					pad: 4,
+					summary: '#' + t.key + ' · ' + Math.round(wait / 10) / 100 + ' s waiting for FFmpeg',
+				};
+				mark.text += ' · ' + Math.round(wait) + ' ms in RabbitMQ';
+			}
 		}
 		const focus = (metric: string, t?: Trace) => {
 			const chosen = box(t);
@@ -342,6 +325,7 @@ export class ArchiveOrders {
 				'Model ' + pending.key + ' · ' + where + ' at close · ' + counts,
 			);
 			mark.completesService = true;
+			mark.deliveryId = pending.id;
 			mark.diagnosis = { pad, summary: counts };
 			pack(mark, t.request!, t.request!.order.actual, [], 'Held');
 			attachReceipt(mark, t);
@@ -388,5 +372,6 @@ export class ArchiveOrders {
 				'/hr S3 transfers.';
 			s.review = { box: example, note };
 		}
+		return background.receipt([], {}).marks;
 	}
 }

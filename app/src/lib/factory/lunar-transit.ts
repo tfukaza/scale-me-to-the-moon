@@ -77,7 +77,7 @@ export function intakeLight(ctx: Surface, run: ReturnType<typeof fiberRun>, line
 }
 
 export function usesRim(line: QueueLine) {
-	return line.policy.discipline !== 'fifo' || line.policy.ordering === 'keyed';
+	return line.sharedHead || line.policy.discipline !== 'fifo' || line.policy.ordering === 'keyed';
 }
 
 // The worker may take several jobs in the same round. Index each gate by

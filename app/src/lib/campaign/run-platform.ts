@@ -21,7 +21,9 @@ interface Api {
 export interface PlatformObserver {
 	ack(id: number, at: number): void;
 	poll(id: number, client: number, at: number, end: number, status: string): void;
-	enqueue(id: number, step: number, at: number): void;
+	enqueue(id: number, step: number, at: number, queue: string): void;
+	requeue?(id: number, step: number, at: number, queue: string, eligible: number): void;
+	ready?(id: number, step: number, at: number): void;
 	dispatch(id: number, step: number, at: number, duration: number, throttled: boolean): void;
 	crash(id: number, time: number, step: number, saved: number, retry: boolean): void;
 	repeat(id: number, step: number, at: number): void;
@@ -191,7 +193,7 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 		if (r.ack === undefined) ack(r, at);
 	}
 	function enqueue(r: Run, step: number, at: number) {
-		p.observe?.enqueue(r.id, step, at);
+		p.observe?.enqueue(r.id, step, at, r.queue);
 		queues
 			.get(r.queue)!
 			.admit({
@@ -229,6 +231,7 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 				// A tool retry waits for reconstruction of every input to the join.
 				if (r.steps.size === r.retry.step - 1) {
 					r.retry.eligible = time;
+					p.observe?.ready?.(r.id, r.retry.step, time);
 					r.retry = undefined;
 				} else if (!r.api.parallel) enqueue(r, step + 1, time);
 			} else if (step === 4) enqueue(r, 5, time);
@@ -285,6 +288,7 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 							outcome,
 						]);
 						if (outcome === 'retry') {
+							p.observe?.requeue?.(r.id, step, time, r.queue, job.eligible);
 							r.state = 'queued';
 							schedule(time + 500, (retry) => {
 								r.join.restart();
@@ -309,6 +313,7 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 							j.state = 'waiting';
 							j.attempts--;
 							j.eligible = time;
+							p.observe?.requeue?.(j.run.id, j.step, time, j.run.queue, time);
 							return;
 						}
 						if (j.step <= 3 || j.run.kind !== 'review') active--;

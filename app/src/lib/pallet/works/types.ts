@@ -1,4 +1,5 @@
 import type { Mark } from '../../game/packet-mark';
+import type { DispatchPolicy } from '../../game/work-queue';
 export type { Mark };
 /** Each station owns physical sockets. A pin's value is its position, independent of translated labels. */
 export type Machine = 'client' | 'app' | 'queue' | 'worker' | 'store' | 'cache' | 'replica' | 'cron';
@@ -96,6 +97,12 @@ export interface Line<T extends OrderCard = OrderCard> {
 }
 
 export interface Fitted {
+	/** A complete machine history when the journal keeps only selected examples. */
+	activity?: readonly Mark[];
+	lanes?: 1 | 2;
+	policy?: Readonly<DispatchPolicy>;
+	/** Broker lanes in the order this consumer can take work. */
+	sources?: readonly (0 | 1)[];
 	/** A local output socket or a colocated archive. An archive can run without an encoder. */
 	encoder?: { readonly slots: number; readonly archive: boolean };
 	/** Replay positions of parcels emitted by this machine. */

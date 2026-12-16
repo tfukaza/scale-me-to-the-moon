@@ -58,15 +58,21 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 		workers.add('3', [general], Math.floor(capacity / 2));
 	}
 
+	// A dedicated queue is a physical source, independent of pickup priority.
+	// Every slot on a worker checks the same sources in this exact order.
+	const lane = (source: Queue): 0 | 1 => (source === quick ? 1 : 0);
+	const sources = (node: string) => workers.slots.find((s) => s.node === node)?.sources.map(lane) ?? [];
 	tape.fitted = [
 		{},
-		{},
+		{ lanes: plan.reserved ? 2 : 1, policy: general.rules.policy },
 		{
 			tier: workers.slots.filter((s) => s.node === '2').length,
+			sources: sources('2'),
 			...(batch.publish !== undefined && { encoder: { slots: plan.slots, archive: false } }),
 		},
 		{
 			tier: workers.slots.filter((s) => s.node === '3').length,
+			sources: sources('3'),
 			offline: !workers.slots.some((s) => s.node === '3'),
 			...(batch.publish !== undefined && { encoder: { slots: plan.extra, archive: false } }),
 		},
@@ -75,6 +81,15 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 		tape.fitted.push({
 			offline: batch.signals ? !plan.durable : batch.publish !== undefined && !plan.privateA && !plan.privateB,
 		});
+
+	// A preview and a final can share a business key. Track the broker's delivery
+	// across every handoff and retry, even when a slot helps the other queue.
+	function identify(mark: Mark | undefined, job: Parcel, source: Queue) {
+		if (!mark) return;
+		mark.deliveryId = job.id;
+		mark.lane = lane(source);
+		if ((mark.op === 'wait' || mark.op === 'work') && job.kind === batch.priority) mark.urgent = true;
+	}
 
 	function admit(job: Parcel, at: number) {
 		const q = plan.reserved && job.kind === batch.priority ? quick : general;
@@ -89,7 +104,7 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 			0,
 			batch.duration,
 		);
-		if (job.queued && job.kind === batch.priority) job.queued.urgent = true;
+		identify(job.queued, job, q);
 		schedule(at, pump);
 	}
 	function release(key: number, at: number, success: boolean) {
@@ -131,13 +146,16 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 						pad,
 						retry ? due : undefined,
 					);
+					identify(job.queued, job, queue);
+					if (job.queued && retry) job.queued.retryAt = job.eligible;
 					if (job.queued && w.box) effects.receipt(w, job.queued);
 					if (retry) schedule(due, pump);
 					else if (result === 'dead' && !w.credit?.valid) tape.count('quarantine');
 					else tape.count('lost');
 					return;
 				}
-				if (plan.confirm === 'commit') tape.record(at, 1, 'reply', w.key, 'ACK #' + w.key, pad);
+				if (plan.confirm === 'commit')
+					identify(tape.record(at, 1, 'reply', w.key, 'ACK #' + w.key, pad), job, queue);
 				break;
 			}
 		}
@@ -159,8 +177,10 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 				const label = w.kind + ' #' + w.key;
 				const turn = source.lastTurn < 0 ? '' : ' · Turn ' + (source.lastTurn + 1);
 				const info = w.credit ? ' · Try ' + job.attempts : ' · Wait ' + (at - job.eligible) + ' ms';
-				tape.record(at, pad, 'work', w.key, label + turn + info, 1, at + service);
-				if (plan.confirm === 'handoff') tape.record(at, 1, 'reply', w.key, 'ACK before write #' + w.key, pad);
+				const pickup = tape.record(at, pad, 'work', w.key, label + turn + info, 1, at + service);
+				identify(pickup, job, source);
+				if (plan.confirm === 'handoff')
+					identify(tape.record(at, 1, 'reply', w.key, 'ACK before write #' + w.key, pad), job, source);
 				schedule(at + service, pump);
 				return service;
 			},
@@ -212,7 +232,8 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 	engine.advanceTo(batch.duration + 1);
 	for (const job of held.values()) effects.pending(job.work);
 	for (const queue of [general, quick]) {
-		for (const { work, eligible, state } of queue.jobs) {
+		for (const job of queue.jobs) {
+			const { work, eligible, state } = job;
 			if (state === 'waiting' && work.operation === 'produce') effects.unfinished(work, 1);
 			if (!work.box || !work.credit) continue;
 			const why = eligible > batch.duration ? 'next attempt at ' + eligible + ' ms' : 'still in progress';
@@ -224,6 +245,7 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 				'#' + work.key + ' · unresolved at close · ' + why,
 			);
 			if (open) {
+				identify(open, job, queue);
 				effects.receipt(work, open);
 				open.stage = 'Held';
 				if (open.slip) open.slip = { ...open.slip, late: true };

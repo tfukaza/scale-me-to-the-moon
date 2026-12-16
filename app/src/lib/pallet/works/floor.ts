@@ -12,6 +12,8 @@ import { processor, processorArt } from './processor';
 import { replicate, replicatorArt } from './replicator';
 import { cargoDeck, ingredientRack, partArt, jointArt, returnArt, receive } from './returns';
 import { loom } from './loom';
+import { rim } from '../../factory/lunar-atlas.json';
+import { usesRim } from '../../factory/lunar-transit';
 import { paintSorter } from '../../factory/floor-conveyor';
 import { floorAspectRatio } from '../../factory/isometric';
 import { packetContents } from '../../game/packet-mark';
@@ -147,14 +149,17 @@ export function geometry(
 	const foot = controls ? Math.max(110, 37 + Math.ceil((banks ? 102 : 70) / unit)) : 110;
 	const partsGap = rail && compact && count === 5 ? pitch(234, 162) : 0;
 	const gateGap = rail && compact && count === 5 ? pitch(230, 197) : 0;
+	// The second row may carry a double broker. Keep the top of the
+	// raised head clear of the controls above, even at fractional density.
+	const aisle = 197 + Math.ceil((banks ? 140 : 70) / unit);
 	// The crane roof needs 200 native pixels above its anchor on a phone.
 	const clearance = count === 5 && crane ? 54 : 0;
 	const h = alignedSpan(
 		count === 6
 			? compact
 				? 695 + gap + lower + foot
-				: banks
-					? Math.max(510, 163 + 172 + Math.ceil(140 / unit) + foot)
+				: controls
+					? Math.max(510, 163 + aisle + foot)
 					: 510
 			: compact
 				? count > 4
@@ -290,7 +295,7 @@ export function printFloor(
 	for (const i of order) {
 		const { x, y } = coords[i];
 		pad(x, y - 16, receipt.fitted?.[i]?.offline);
-		if (stations[i].kind === 'queue')
+		if (stations[i].broker && !usesRim(stations[i].line))
 			a.drawImage(all.foundation, 160, 0, 160, 160, x - 80, y - 126, 160, 160);
 	}
 	for (const [k, [i, j]] of play.wires.entries()) {
@@ -307,9 +312,18 @@ export function printFloor(
 	}
 	const dockBays = coords.map(({ x, y }) => [dockSlot(x, y, 0), dockSlot(x, y, 1)]);
 	const moduleBank = shift.card.sockets.some((s) => s.module);
+	const split = stations.some((s) => s.broker?.lines.length === 2);
+	const sources = stations.map((_, i) => (split ? receipt.fitted?.[i]?.sources : undefined));
 	const plugs = play.pinsByPad.map((sockets, i) => {
-		// The encoder's active slot row and archive drawer occupy its own fascia.
-		if (platforms.has(i) || receipt.fitted?.[i]?.offline || stations[i].encoder) return [];
+		// Keep the encoder drawer and the sorter's gate row clear.
+		if (
+			platforms.has(i) ||
+			receipt.fitted?.[i]?.offline ||
+			stations[i].encoder ||
+			sources[i]?.length ||
+			(stations[i].broker && usesRim(stations[i].line))
+		)
+			return [];
 		const modules: { piece: number; socket?: number; vacant?: boolean }[] = [];
 		for (const socket of sockets) {
 			const { toggles: keys, module, jack } = shift.card.sockets[socket];
@@ -567,14 +581,36 @@ export function printFloor(
 							storage[i](s.intake, now, reduced);
 							break;
 						}
-						case 'queue':
-							if (cargo === 'order') {
-								if (!paintSorter(c, all[dispatch], s.line, x, y - 16, now, reduced, play.pace))
-									action(11, x, y - 16);
-							} else if (!paintSorter(c, all.sorter, s.line, x, y - 16, now, reduced, play.pace))
-								machine('rabbitmq', x, y, active || s.line.depth > 0, t, failed);
-							conveyor.unload(c, s.line, x, y - 16, now, reduced, play.pace);
+						case 'queue': {
+							const broker = s.broker!;
+							const still = reduced || now >= receipt.duration;
+							// One head above the uppermost bed. Each bed is drawn
+							// back to front so a pickup sinks behind its own lip.
+							for (let row = 0; row < broker.lines.length; row++) {
+								const line = broker.lines[row];
+								const base = y - 16 - 32 * row;
+								const raised = usesRim(line);
+								if (raised) {
+									conveyor.railing(c, x, base, false);
+									if (!row && line.sharedHead) frame(c, 1, x, base);
+								}
+								if (row === broker.lines.length - 1) {
+									const mount = base + (raised ? rim.bodyY : 0);
+									const head = cargo === 'order' ? all[dispatch] : all.sorter;
+									if (!paintSorter(c, head, broker, x, mount, now, still, play.pace)) {
+										if (cargo === 'order') action(11, x, mount);
+										else machine('rabbitmq', x, mount + 16, active || line.depth > 0, t, failed);
+									}
+								}
+								conveyor.unload(c, line, x, base, now, still, play.pace);
+								if (line.sharedHead) {
+									// A direct pickup opens the lane without inventing a waiting box.
+									const lit = !still && screen - play.pace.screenAt(line.lastDispatch) < 420;
+									frame(c, 3 + row + (lit ? 2 : 0), x - 51, base - 4);
+								}
+							}
 							break;
+						}
 						case 'store':
 						case 'replica':
 							if (ingredients[i].length || (cargo === 'models' && i === 3)) {
@@ -643,9 +679,13 @@ export function printFloor(
 							);
 							break;
 						case 'worker':
-							if (cargo === 'order')
-								action(36 + (active ? (reduced ? 12 : Math.floor(24 * ratio)) : 0), x, y - 32);
-							else machine('celery', x, y - 16, active, t, failed);
+							if (cargo === 'order') {
+								const step = active ? (reduced ? 12 : Math.floor(24 * ratio)) : 0;
+								// Direct handoffs still carry the selected class up
+								// the elevator. Both emerge strapped blue after the die.
+								const index = m?.urgent && step >= 1 && step <= 12 ? 59 + step : 36 + step;
+								action(index, x, y - 32);
+							} else machine('celery', x, y - 16, active, t, failed);
 							break;
 					}
 				c.globalAlpha = 1;
@@ -664,6 +704,16 @@ export function printFloor(
 				}
 			}
 			if (s.loss) c.globalAlpha = 0.4;
+			// Match the queue's lenses on the consumer's service wall.
+			// The near socket is primary. A second socket accepts overflow.
+			const inputs = sources[i];
+			if (inputs && !inUse?.offline) {
+				for (let k = 0; k < inputs.length; k++) {
+					const lane = inputs[k];
+					const lit = !reduced && now < receipt.duration && screen - play.pace.screenAt(s.pickup[lane]) < 420;
+					frame(c, 3 + lane + (lit ? 2 : 0), x + 26 + k * 18, y - 10 - k * 10);
+				}
+			}
 			for (const p of plugs[i]) {
 				// A vacant CPU leaves its gap in the rail, even if its neighbour works.
 				if (p.vacant) continue;

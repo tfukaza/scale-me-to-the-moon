@@ -106,8 +106,9 @@ export function runArchive(card: ArchiveCard, pins: readonly number[], seed: num
 	model.advanceTo(duration);
 	const metrics = orders.metrics(model.metrics());
 	const slip = new Slip(duration);
-	orders.describe(slip, card, metrics);
-	return slip.receipt(
+	const background = orders.describe(slip, card, metrics);
+	const activity = p.queue ? background : undefined;
+	const receipt = slip.receipt(
 		load.targets.map(({ metric, threshold, maximum }) => {
 			const [name, unit] = labels[metric] ?? [metric];
 			return [metric, name, threshold, maximum, unit];
@@ -117,9 +118,16 @@ export function runArchive(card: ArchiveCard, pins: readonly number[], seed: num
 			{},
 			{ tier: p.app },
 			{ tier: p.writer },
-			{ offline: !p.queue },
-			{ tier: Math.max(1, p.workers), encoder: { slots: p.workers * slotsPerLevel, archive: true } },
+			{ offline: !p.queue, activity },
+			{ tier: Math.max(1, p.workers), encoder: { slots: p.workers * slotsPerLevel, archive: true }, activity },
 			{ offline: !p.log && !p.report },
 		],
 	);
+	if (activity) {
+		for (const mark of receipt.marks) {
+			if (mark.pad === 3 || mark.pad === 4) activity.push(mark);
+		}
+		activity.sort((a, b) => a.at - b.at);
+	}
+	return receipt;
 }

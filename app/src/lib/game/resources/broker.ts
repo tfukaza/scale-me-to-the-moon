@@ -144,6 +144,8 @@ function queueSample() {
 export class QueueLine {
 	/** Installed approach to this queue. Admission itself takes no simulated transit time. */
 	intake?: { readonly from: string; readonly cable: string };
+	/** Multiple queues share one sorter head, with a gate for each slot. */
+	sharedHead = false;
 	policy: Readonly<DispatchPolicy> = fifo;
 	lastAdmission = -Infinity;
 	lastDispatch = -Infinity;

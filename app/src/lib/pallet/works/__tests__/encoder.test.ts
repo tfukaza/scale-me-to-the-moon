@@ -58,7 +58,9 @@ it('runs one legible sweep between measured pickup and release, then closes the 
 	}
 	const pending = view(run, write.at);
 	expect(trace.saving).toBe(write);
-	expect(trace.active).toBeUndefined();
+	// The second upload is still in FFmpeg when the first reaches the drawer.
+	expect(trace.active).toMatchObject({ deliveryId: 56, key: 540 });
+	expect(trace.lights).toBe(2);
 	expect(trace.stored).toBeUndefined();
 	expect(pending).toContainEqual(crop(frames.drawer[7]));
 	expect(view(run, write.until!)).toContainEqual(crop(frames.out[1]));

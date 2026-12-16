@@ -8,7 +8,7 @@ type Context = CanvasRenderingContext2D;
 export const sorterSheet = '/machines/sorter.png';
 
 /** An accepted batch and a simultaneous pickup drive opposite ears of the same chassis. */
-export function paintSorter(ctx: Context, sheet: HTMLImageElement, line: QueueLine, x: number, y: number, now: number, still: boolean, motionRate: MotionRate = 1) {
+export function paintSorter(ctx: Context, sheet: HTMLImageElement, line: Pick<QueueLine, 'lastAdmission' | 'lastDispatch'>, x: number, y: number, now: number, still: boolean, motionRate: MotionRate = 1) {
 	const { lastAdmission, lastDispatch } = line;
 	const phase = sorterPose(now, lastAdmission, lastDispatch, still, motionRate);
 	if (!phase) return false;
