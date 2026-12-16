@@ -61,6 +61,7 @@ export class ReplayPace implements ReplayScale {
 		const seen = new Set<string>();
 		let firstReply = true;
 		let firstTransfer = true;
+		let firstBypass = true;
 		let firstAccess = true;
 		let firstReuse = true;
 		let edit: number | undefined;
@@ -126,10 +127,14 @@ export class ReplayPace implements ReplayScale {
 				if (fresh) seen.add(route);
 				cover(start, end + settle, fresh ? 2 : 1);
 			}
-			// A split lookup can span a whole queue of callers. Give its
-			// first transfer and follow-up service the same close look as a
-			// short query, within the shared replay budget.
-			if (firstTransfer && m.handoff) {
+			// Give each observed path a close look. A full tray takes the
+			// local exit, so follow it from packing until the receipt settles.
+			if (firstBypass && m.handoff?.full) {
+				const lookup = m.request && marks.find((q) => q.request === m.request && q.op === 'read' && q.readVia);
+				cover(Math.max(m.at - 100, lookup?.at ?? departure(m)), m.handoff.by + settle, 2);
+				firstBypass = false;
+			} else if (firstTransfer && m.handoff && !m.handoff.full) {
+				// A split lookup can wait behind a whole queue of callers.
 				cover(m.at, Math.min(m.at + 100, m.handoff.by), 2);
 				firstTransfer = false;
 			}

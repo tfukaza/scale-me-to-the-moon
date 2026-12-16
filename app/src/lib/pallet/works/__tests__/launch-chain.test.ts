@@ -54,6 +54,8 @@ it('lets a full tray bypass a source without inspecting the expected IDs', () =>
 	expect(full).toHaveLength(16);
 	expect(full[0].order?.actual).toHaveLength(10);
 	expect(full[0].order?.actual.map((p) => p.key)).not.toContain(11);
+	expect(full[0].text).toBe('Crew 1 · Clone → Reply · full tray');
+	expect(r.marks[run.problem].readVia).toBe('clone');
 	expect(r.marks.filter((m) => m.slip && !m.slip.complete)).toHaveLength(16);
 	expect(evidence(r.marks[run.problem])).toBe('Crew 1 · Missing #11 · Full tray skipped Filter');
 	expect(r.marks[run.problem].text.match(/full tray skipped/gi)).toHaveLength(1);
@@ -96,7 +98,12 @@ it('marks a skipped Clone only when its saved box held the missing launch', () =
 	const card = { ...board, load: { ...board.load, load } };
 	const { marks } = juniorLine.run(card, directFirst, 7143);
 	const deliveries = marks.filter((m) => m.slip);
-	expect(marks.filter((m) => m.handoff?.full)).toHaveLength(6);
+	const full = marks.filter((m) => m.handoff?.full);
+	expect(full).toHaveLength(6);
+	for (const tray of full) {
+		expect(tray.text).toContain('Filter → Reply');
+		expect(deliveries.find((m) => m.request === tray.request)?.readVia).toBe('filter');
+	}
 	expect(deliveries.filter((m) => m.slip?.complete)).toHaveLength(2);
 	for (const m of deliveries) {
 		if (m.slip?.complete) expect(m.routeFault).toBeUndefined();

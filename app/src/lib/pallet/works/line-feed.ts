@@ -265,12 +265,12 @@ function handoff(page: FeedPage | PendingTransfer, tape: Tape, entry?: Mark) {
 	const fromBox = chain.first === 'list';
 	const source = fromBox ? 'clone' : 'filter';
 	const target = fromBox ? 'filter' : 'clone';
-	const route = fromBox ? 'Clone → Filter' : 'Filter → Clone';
-	const note = route + ' · ' + (chain.full ? 'full · skip' : chain.ids.length + ' on tray');
-	// The output bay alone drives Reply. A full tray passes through its
-	// neighbour without issuing a second lookup.
+	const route = (fromBox ? 'Clone' : 'Filter') + ' → ' + (chain.full ? 'Reply' : fromBox ? 'Filter' : 'Clone');
+	const note = route + ' · ' + (chain.full ? 'full tray' : chain.ids.length + ' on tray');
+	// The full tray is still inspectable, but the first reader sends it
+	// straight to Reply. Its neighbour never receives this order.
 	if (entry) {
-		entry.readVia = target;
+		entry.readVia = chain.full ? source : target;
 		entry.text += ' · ' + route;
 		if (chain.full && entry.slip?.complete) entry.text += ' · full tray';
 	}

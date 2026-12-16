@@ -342,16 +342,35 @@ describe('Reply sources', () => {
 		expect(clone(829).parcels).toEqual([0]);
 	});
 
-	it('lets a full saved stack pass through the next reader without a phantom lookup', () => {
-		const p = new Playback(shift, [2, 1, 2, 0, 1, 1, 0, 2, 0]);
-		const first = p.receipt.marks.find((m) => m.handoff?.full)!;
-		const transfer = at(p, first.at).sockets[1].transfer!;
-		expect(transfer.column).toBe(3);
-		expect(transfer.waiting).toBeUndefined();
-		const time = p.pace.simulatedAt(transfer.end + 0.01);
-		expect(at(p, time).sockets[6]).toMatchObject({ phase: 0, cargo: { column: 3 } });
-		expect(at(p, time).hosts[1].returning).toBe(true);
-		expect(at(p, first.handoff!.by).sockets[6].cargo).toBeUndefined();
+	it('ejects a full tray at Clone before the return flight and leaves the skipped Filter idle', () => {
+		for (const [pins, clone, filter] of [
+			[[2, 1, 2, 0, 1, 1, 0, 2, 0], 1, 6],
+			[[2, 2, 2, 0, 1, 1, 2, 0, 2], 6, 1],
+		] as const) {
+			const p = new Playback(shift, pins);
+			const first = p.receipt.marks.find((m) => m.handoff?.full)!;
+			const by = first.handoff!.by;
+			expect([first.at, by]).toEqual([4424, 4428]);
+			const exit = at(p, first.at - 1).sockets[clone].cargo!;
+			expect(exit).toMatchObject({ from: 0, to: 0.5, column: 3 });
+			expect(exit.end).toBeCloseTo(p.pace.screenAt(first.at));
+			expect(exit.end - exit.start).toBeGreaterThanOrEqual(350);
+			expect(p.pace.screenAt(by) - exit.end).toBeGreaterThanOrEqual(300);
+			// The first returned tray remains on the dock until Crew 2
+			// starts its own reply. Leave time to see the missing receipt.
+			expect(p.pace.screenAt(4434) - p.pace.screenAt(by)).toBeGreaterThanOrEqual(400);
+			expect(p.pace.length).toBeLessThanOrEqual(24000.01);
+			for (let t = first.at; t < by; t += 0.5) {
+				const frame = at(p, t);
+				expect(frame.sockets[clone].transfer).toBeUndefined();
+				expect(frame.sockets[filter]).toMatchObject({ phase: 0, parcels: [] });
+				expect(frame.sockets[filter].cargo).toBeUndefined();
+				expect(signals(frame)).toEqual([clone]);
+				expect(frame.hosts[1].returning).toBe(true);
+			}
+			expect(signals(at(p, by))).toEqual([]);
+			expect(at(p, first.at - 1).sockets[clone].cargo).toEqual(exit);
+		}
 	});
 
 	it('stacks an unfinished lookup until closing without ever emitting that parcel', () => {

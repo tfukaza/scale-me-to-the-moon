@@ -243,12 +243,11 @@ export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, hold:
 			const input = handoff.key % 3;
 			const item = input + ((source === 'clone' || full) && handoff.order?.actual.length ? 3 : 0);
 			const at = screen(handoff.at);
-			// Pack a saved answer at the first reader. A shared joint starts
-			// on that bed and must not eject the load through its local outlet.
-			work(first, screen(head?.at ?? departure(handoff)), at, input, item, { handoff: true });
-			// A full tray goes straight through without a second lookup. The
-			// handoff and the actual return hop then start at the same instant.
-			const end = screen(reply && !full ? departure(reply) : by);
+			// A full tray takes the first reader's own return lift. It has
+			// already left the platform when its reply enters the fiber.
+			work(first, screen(head?.at ?? departure(handoff)), at, input, item, { handoff: !full });
+			if (full) continue;
+			const end = screen(reply ? departure(reply) : by);
 			const begin = tail ? screen(tail.at) : reply ? at : end;
 			const waiting = begin > at;
 			const arrived = pass(first, at, waiting ? begin : end, item, waiting);

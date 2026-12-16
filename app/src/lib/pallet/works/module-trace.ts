@@ -170,7 +170,7 @@ export class ModuleTrace {
 				hold(at, until, (f) => {
 					f.hosts[pad].offline = true;
 				});
-			} else if (m.handoff) {
+			} else if (m.handoff && !m.handoff.full) {
 				const i = slot(pad, m.handoff.source);
 				if (i >= 0) signal(i, at, m.handoff.by);
 			} else if (m.readVia && m.from !== undefined) {
