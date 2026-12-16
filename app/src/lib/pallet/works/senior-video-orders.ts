@@ -297,13 +297,18 @@ export class ArchiveOrders {
 		for (const metric of [m.segmentP95, m.segmentP99]) focus(metric, lag('segment'));
 		focus(m.uploadP95, lag('upload'));
 		focus(m.uploadsFailed, this.failed.get('upload') ?? this.failed.get('store'));
+		focus(m.uploadsStored, this.failed.get('store') ?? this.failed.get('upload') ?? lag('upload'));
 		focus(lostAfterReceipt, this.failed.get('store'));
 		focus(m.failed, this.failed.get('view') ?? this.failed.values().next().value);
+		// Some writes can fail during a cut while the log has many accepted
+		// stamps. Follow an accepted one when no batch ever consumed it.
+		const stamp = this.first.get('view');
 		const count =
 			this.worst.get('count') ??
 			this.failed.get('count') ??
+			(stamp && source(stamp) === 'stream' && !r[m.viewsCounted] ? stamp : undefined) ??
 			this.failed.get('view') ??
-			this.first.get('view');
+			stamp;
 		focus(m.countDelay, count);
 		// An acknowledged stamp without a consumed batch is not a slow
 		// response. Let the player follow the unfinished work to the log.
@@ -330,6 +335,7 @@ export class ArchiveOrders {
 			pack(mark, t.request!, t.request!.order.actual, [], 'Held');
 			attachReceipt(mark, t);
 			s.focus.set(m.uploadsProcessing, mark);
+			s.focus.set(m.uploadsStored, mark);
 			if (!stored) s.focus.set(m.readyP95, mark);
 		}
 		const bill = s.mark(

@@ -89,9 +89,38 @@ for (const [i, card] of cards.entries()) {
 }
 
 it('allows vertical or horizontal growth and charges for unnecessary equipment', () => {
-	expect(values(0)).toEqual([105, 63, 0, 0, 43.64]);
+	expect(values(0)).toEqual([105, 63, 0, 0, 43.64, 8]);
 	expect(testBuild(0, { 1: 0, 2: 1 }).checks.every(passes)).toBe(true);
-	expect(values(0, { 1: 2 })).toEqual([65, 25, 0, 0, 51.64]);
+	expect(values(0, { 1: 2 })).toEqual([65, 25, 0, 0, 51.64, 8]);
+});
+
+it('needs stored builds even with fast acknowledgements and allows the last build to be in flight', () => {
+	for (const seed of [7143, 4919]) {
+		const queued = Object.assign([...cards[0].start], { 6: 1 });
+		const empty = run(cards[0], queued, seed);
+		expect(empty.checks.map((c) => c.value)).toEqual([58, 34, 0, 0, 35.64, 0]);
+		expect(empty.checks.filter((c) => !passes(c)).map((c) => c.name)).toEqual(['Builds ready']);
+		expect(firstMiss(empty).diagnosis).toEqual({ pad: 3, summary: '8 queued · 0 FFmpeg · 0 S3' });
+		for (const pins of [Object.assign([...queued], { 7: 1 }), Object.assign([...cards[0].start], { 2: 1 })]) {
+			const staffed = run(cards[0], pins, seed);
+			expect(staffed.checks.at(-1)?.value).toBe(7);
+			expect(staffed.checks.every(passes)).toBe(true);
+			expect(run(cards[1], pins, seed).checks.every(passes)).toBe(false);
+		}
+	}
+});
+
+it('keeps the previous worker and counter promises during a power cut', () => {
+	for (const seed of [7143, 4919]) {
+		const unplug = (slot: number) => run(cards[4], Object.assign([...wins[4]], { [slot]: 0 }), seed);
+		const workers = unplug(7);
+		expect(workers.checks.filter((c) => !passes(c)).map((c) => c.name)).toEqual(['Unfinished']);
+		expect(workers.review?.note).toContain('0 builds ready');
+		expect(firstMiss(workers).diagnosis?.pad).toBe(3);
+		const counter = unplug(9);
+		expect(counter.checks.filter((c) => !passes(c)).map((c) => c.name)).toEqual(['Count delay']);
+		expect(evidence(firstMiss(counter))).toBe('Stamp logged · No batch counted');
+	}
 });
 
 it('runs three physical parts through RabbitMQ, FFmpeg and S3 after the early receipt', () => {

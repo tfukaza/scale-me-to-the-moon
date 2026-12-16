@@ -27,14 +27,46 @@ export function installed(card: Cluster, pins: readonly number[]): Infrastructur
 }
 
 interface Parcel {
+	service: string;
 	request: RequestSlip;
 	wanted: Piece[];
 	step: Mark;
 }
 
+/** A service can have several worker pools. Only name a pool when the
+ * placement rules select a single one, and ask the scheduler why it refused. */
+function backlog(
+	run: InfrastructureRun,
+	hostPads: Map<string, number>,
+	workerPad: number | undefined,
+	parcel: Parcel,
+): Mark['diagnosis'] {
+	const groups = run.controller.groups.filter((g) => g.spec.service === parcel.service);
+	if (groups.length !== 1) return;
+	const { spec, pending, completed } = groups[0];
+	const hosts = run.controller.nodes.filter(
+		({ spec: h }) => h.region === spec.region && (!spec.selector || h.pool === spec.selector),
+	);
+	const pool = hosts.length === 1 ? hosts[0] : undefined;
+	const hostPad = pool && hostPads.get(pool.spec.id);
+	if (pool && hostPad !== undefined && pending.length) {
+		const reason = pool.reason(spec);
+		if (reason) return { pad: hostPad, summary: 'Pod blocked · ' + reason };
+	}
+	const pad = workerPad ?? hostPad;
+	if (pad === undefined) return;
+	const state = parcel.step.op === 'work' ? 'working' : 'queued';
+	const capacity =
+		spec.controller === 'CronJob'
+			? spec.every + ' s CronJob'
+			: spec.replicas + (spec.replicas === 1 ? ' Pod' : ' Pods');
+	return { pad, summary: capacity + ' · ' + completed + ' done · #' + parcel.step.key + ' ' + state };
+}
+
 /** Measure one customer job across redeliveries. Only a settled output can earn credit. */
 function jobs(card: Cluster, run: InfrastructureRun, slip: Slip, hostPads: Map<string, number>) {
 	const parcels = new Map<number, Parcel>();
+	const interruptions = new Map<string, Mark>();
 	let completed = 0;
 	const queue = card.queue!;
 	function finish(id: number, parcel: Parcel, at: number, from?: number) {
@@ -60,7 +92,11 @@ function jobs(card: Cluster, run: InfrastructureRun, slip: Slip, hostPads: Map<s
 		} else {
 			mark.op = 'drop';
 			if (arrived) mark.text = parcel.request.address + ' finished with the wrong parts.';
-			if (!slip.focus.has('completed')) slip.focus.set('completed', mark);
+			else mark.diagnosis = backlog(run, hostPads, card.workerPads?.[parcel.service], parcel);
+			// A requeued job can finish ahead of another that never started.
+			// Trace the actual interrupted job without relabelling the one still owed.
+			const retry = !arrived && interruptions.get(parcel.service);
+			if (!slip.focus.has('completed')) slip.focus.set('completed', retry || mark);
 		}
 	}
 	run.onJob = (event, id, at, service, node) => {
@@ -72,6 +108,7 @@ function jobs(card: Cluster, run: InfrastructureRun, slip: Slip, hostPads: Map<s
 			const incoming = batch.contents.map((part) => piece(part, id));
 			const step = slip.mark(at, queue, 'wait', id, label + ' waiting in RabbitMQ.', 0, slip.duration);
 			parcels.set(id, {
+				service,
 				request: requestSlip(at, 'Create', 'Package', label, incoming),
 				wanted: batch.wanted.map((part) => piece(part, id)),
 				step,
@@ -102,6 +139,10 @@ function jobs(card: Cluster, run: InfrastructureRun, slip: Slip, hostPads: Map<s
 				worker,
 				slip.duration,
 			);
+			if (machine !== undefined && !interruptions.has(service)) {
+				parcel.step.diagnosis = { pad: machine, summary: label + ' interrupted · ' + at / 1000 + ' s' };
+				interruptions.set(service, parcel.step);
+			}
 		} else {
 			finish(id, parcel, at, worker);
 			parcels.delete(id);
@@ -214,6 +255,10 @@ export function runCluster(card: Cluster, pins: readonly number[], seed: number)
 			if (prior.get(node.id) === signature) continue;
 			prior.set(node.id, signature);
 			const stalled = node.pods.some((p) => p.phase === 'failed') ? ' Readiness failed.' : '';
+			const reclaimed =
+				node.phase === 'offline' &&
+				run.network.down('spot', node.region, at) &&
+				plan.hosts.some((h) => h.id === node.id && h.purchase === 'spot');
 			s.mark(
 				at,
 				pad,
@@ -221,7 +266,7 @@ export function runCluster(card: Cluster, pins: readonly number[], seed: number)
 				second,
 				node.id +
 					' ' +
-					node.phase +
+					(reclaimed ? 'Spot reclaimed' : node.phase) +
 					' · ' +
 					node.used +
 					'/' +
@@ -233,7 +278,9 @@ export function runCluster(card: Cluster, pins: readonly number[], seed: number)
 			);
 		}
 		for (const fault of demand.faults ?? [])
-			if (fault.at === second) {
+			// A Spot loss is already recorded on the affected host. The
+			// region's web service can be healthy throughout the interruption.
+			if (fault.at === second && fault.kind !== 'spot') {
 				const pad =
 					hosts.get(fault.target) ?? card.services[fault.target] ?? card.fiber?.wan ?? card.hostPads[0];
 				s.mark(

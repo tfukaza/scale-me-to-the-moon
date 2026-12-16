@@ -120,11 +120,14 @@ const levels: Pick<ArchiveCard, 'title' | 'brief' | 'lesson' | 'start' | 'load' 
 	{
 		title: 'The launch archive',
 		brief:
-			'Crews read 24 blueprints and 36 two-MB packages per second. Builders submit eight one-part packages in 20 s. Share Node.js between reads and builds. S3 bills for each copy it ships.',
+			'Crews read 24 blueprints and 36 two-MB packages per second. Store at least 7 of 8 builds in S3 by 20 s. One may still be in flight. A receipt alone cannot supply a package.',
 		lesson:
 			'A long build occupied the same worker that read blueprints. Extra CPU or another host can shorten that wait. The lease leaves less money for S3 transfers.',
 		start: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-		load: videoActs[0],
+		load: {
+			...videoActs[0],
+			targets: [...videoActs[0].targets, { metric: m.uploadsStored, threshold: 7 }],
+		},
 		raw: [3],
 		review: 'page',
 	},
@@ -164,11 +167,18 @@ const levels: Pick<ArchiveCard, 'title' | 'brief' | 'lesson' | 'start' | 'load' 
 	{
 		title: 'Two power cuts',
 		brief:
-			'Site A goes dark at 6–12 s and B at 16–22 s. Node.js, PostgreSQL and Redis lose power together within a site. The CDN, S3 and background services span both sites.',
+			'Site A loses Node.js, PostgreSQL and Redis at 6–12 s. B follows at 16–22 s. Background services span both sites, so keep counting stamps within 10 s and leave at most 5 builds unfinished.',
 		lesson:
 			'A spare app needs a working path to a blueprint. During an outage the surviving database can handle more work with a larger replica or help from local copies.',
 		start: [1, 1, 0, 0, 0, 1, 1, 2, 1, 1],
-		load: videoActs[4],
+		load: {
+			...videoActs[4],
+			targets: [
+				...videoActs[4].targets,
+				{ metric: m.uploadsProcessing, threshold: 5, maximum: true },
+				{ metric: m.countDelay, threshold: 10, maximum: true },
+			],
+		},
 		raw: [0, 4, 2],
 		review: 'replica',
 	},

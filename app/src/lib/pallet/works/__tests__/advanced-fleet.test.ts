@@ -98,6 +98,38 @@ it('separates recurrent worker availability from logging and from arrivals', () 
 	expect(values(1, [1, 1, 1, 2, 1, 2, 2])).toEqual(values(1));
 	expect(values(1, [1, 1, 1, 2, 1, 1, 0])).toEqual([100, 10, 0, 7.7]);
 });
+it('distinguishes a missing GPU, a barred Pod and a slow worker on the same pool', () => {
+	const blocked = play(0, cards[0].start);
+	const barred = play(0, [1, 0, 0, 2, 0, 0, 0]);
+	const single = play(0, [1, 1, 1, 0, 0, 0, 0]);
+	const fault = (r: typeof single) => r.marks[r.checks[0].focus!];
+	expect([blocked, barred, single].map((r) => r.checks[0].value)).toEqual([0, 0, 3]);
+	expect(fault(blocked).diagnosis).toEqual({ pad: 2, summary: 'Pod blocked · Requires GPU' });
+	expect(fault(barred).diagnosis).toEqual({ pad: 2, summary: 'Pod blocked · Untolerated NoSchedule' });
+	expect(fault(single).diagnosis).toEqual({ pad: 2, summary: '1 Pod · 3 done · #' + fault(single).key + ' queued' });
+	expect(single.marks.some((m) => m.at === 5000)).toBe(false);
+	expect(values(0, [1, 1, 1, 1, 0, 0, 0])).toEqual([6, 6.8]);
+});
+it('traces the reclaimed attempt without conflating it with the later unserved job', () => {
+	const r = play(0, [1, 0, 1, 2, 0, 0, 0]);
+	const retry = r.marks[r.checks[0].focus!];
+	expect(retry).toMatchObject({ at: 5000, pad: 1, from: 2, op: 'wait', diagnosis: { pad: 2 } });
+	expect(retry.diagnosis?.summary).toContain('#' + retry.key + ' interrupted · 5 s');
+	expect(r.marks.some((m) => m.key === retry.key && m.slip?.complete)).toBe(true);
+	expect(r.marks.filter((m) => m.at === 5000 && m.pad === 3)).toHaveLength(0);
+	expect(r.marks.filter((m) => m.at === 5000 && m.op === 'off').map((m) => m.pad)).toEqual([2]);
+	const owed = r.marks.filter((m) => m.op === 'drop');
+	expect(owed).toHaveLength(3);
+	expect(owed.every((m) => m.key !== retry.key && m.at === r.duration)).toBe(true);
+});
+it('uses the idle CronJob schedule for the export queue rather than a GPU interruption', () => {
+	const r = play(1, [1, 1, 1, 2, 1, 0, 2]);
+	const waiting = r.marks[r.checks[1].focus!];
+	expect(waiting.diagnosis).toEqual({
+		pad: 4,
+		summary: '10 s CronJob · 2 done · #' + waiting.key + ' queued',
+	});
+});
 it('checks the serving edition even if every request was timely', () => {
 	const stale = play(2, [0, 1, 1, 0, 0, 0]);
 	expect(stale.checks.map((c) => c.value)).toEqual([100, 420, 0, 1.36]);

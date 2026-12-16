@@ -87,6 +87,7 @@ const labels: Record<string, [string, string?]> = {
 	[m.uploadP95]: ['Build reply p95', 'ms'],
 	[m.readyP95]: ['Ready p95', 's'],
 	[m.uploadsFailed]: ['Lost builds'],
+	[m.uploadsStored]: ['Builds ready'],
 	[m.uploadsProcessing]: ['Unfinished'],
 	[m.countDelay]: ['Count delay', 's'],
 	[m.failed]: ['Failures', '%'],
