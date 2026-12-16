@@ -233,7 +233,14 @@ try {
 		await page.setViewportSize({ width: 1024, height: 650 });
 		for (const cut of await page.locator('[data-cut]').all()) await cut.click({ trial: true });
 		assert.deepEqual(await save(), solved);
+		// At 2× DPR the two runs swap placement priority. A focused cutter
+		// must still refer to Node.js → PostgreSQL after the resize.
+		const cutter = page.locator('[data-cut="1"]');
+		await cutter.focus();
+		const narrow = await cutter.evaluate(e => e.offsetLeft);
 		await page.setViewportSize({ width: 1440, height: 880 });
+		await page.waitForFunction(left => document.querySelector('[data-cut="1"]')?.offsetLeft !== left, narrow);
+		assert.equal(await page.evaluate(() => document.activeElement?.dataset.cut), '1');
 		await pick('[data-cut="1"]');
 		assert.deepEqual((await save()).pins, [1, 0, 1, 1, 1]);
 		await action('Finish');

@@ -21,7 +21,9 @@ try {
 		[58, 0.59, -6, -1],
 		[103, 0.65, -7, 0],
 	]) {
-		const rig = { reach: 0, clearance: 0, frames: [], paths: [] };
+		// Rig artwork, pulses and drop sockets are local to the same bearing.
+		// Only the camera-dependent fit checks use the launch pad origin.
+		const rig = { bearing: [u / 2, v / 2], reach: 0, clearance: 0, frames: [], paths: [] };
 		for (let pose = 0; pose <= 16; pose += 2) {
 			const { data, paths, mount } = await page.evaluate(
 				async (args) => (await import('/pallet-modem.js')).modem(...args),
@@ -41,13 +43,15 @@ try {
 			cell[5] += 122 - 156;
 			rig.reach = Math.max(rig.reach, -cell[4]);
 			rig.clearance = Math.max(rig.clearance, 16 - cell[5]);
+			cell[4] -= mount[0];
+			cell[5] -= mount[1];
+			for (const path of paths) for (let i = 0; i < path.length; i++) path[i] -= mount[i % 2];
 			rig.frames.push(cell);
 			rig.paths.push(paths);
 			if (!pose) {
-				rig.mount = mount;
 				rig.drop = atlas.add(tail);
-				rig.drop[4] += 80 - 200;
-				rig.drop[5] += 122 + cut - 156;
+				rig.drop[4] += 80 - 200 - mount[0];
+				rig.drop[5] += 122 + cut - 156 - mount[1];
 				assert.equal(rig.drop[3], 16);
 			}
 			for (const path of paths) assert(Math.abs(path.at(-2) - rig.paths[0][paths.indexOf(path)].at(-2)) <= 1);

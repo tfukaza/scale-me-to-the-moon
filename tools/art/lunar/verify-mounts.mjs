@@ -60,6 +60,35 @@ function checkSeam(side, check) {
 	check(side * (24 - reach), -34, arm, 'Router arm over parcel');
 }
 
+// Two overlapping chambers at rest. The Filter shows through the
+// Router opening, but under its lip the same layer must lose the pick.
+async function checkPicker(page, anchor) {
+	const probes = [
+		[-26, -33, 0], [-44, -11, 2], [-88, -33, 0], [44, -11, 2],
+	];
+	const hop = await page.evaluate(({ probes, anchor }) => {
+		const canvas = document.querySelector('.field canvas');
+		const field = canvas.getBoundingClientRect();
+		const scale = field.width / canvas.width;
+		const ctx = canvas.getContext('2d');
+		return probes.map(([dx, dy]) => {
+			const x = anchor.x + dx, y = anchor.y + dy;
+			const client = [field.left + scale * (x + 0.5), field.top + scale * (y + 0.5)];
+			const el = document.elementFromPoint(...client)?.closest('[data-tile]');
+			return { client, tile: el?.dataset.tile, rgba: Array.from(ctx.getImageData(x, y, 1, 1).data) };
+		});
+	}, { probes, anchor });
+	for (const [i, [dx, dy, tile]] of probes.entries()) {
+		const side = pixel(chambers, dx + 100, dy + 105);
+		const front = pixel(chambers, dx + 52, 3 * 112 + dy + 77);
+		if (i === 0) assert.equal(front, 0, 'Window closed over the Filter');
+		if (i === 1) assert(side && front && side !== front, 'Need a real overlap');
+		assert.equal(Buffer.from(hop[i].rgba).readUInt32BE(), tile ? front : side, 'Visible chamber at ' + [dx, dy]);
+		assert.equal(hop[i].tile, String(tile), 'Picked chamber at ' + [dx, dy]);
+	}
+	return hop;
+}
+
 // Compare a patch of actual screenshot pixels to each native canvas
 // cell. A correctly sized DOM box alone does not prove nearest sampling.
 async function inspect(page, pad, names, moving = false, seam = 0) {
@@ -177,7 +206,28 @@ async function exercise(browser, phone, dpr) {
 		await tap(slots[1]);
 		await move(await inspect(page, 1, ['Filter', 'Router', 'Empty']), 1, 2);
 		const chain = ['Filter', 'Empty', 'Router'];
-		await inspect(page, 1, chain);
+		const installed = await inspect(page, 1, chain);
+		if (!phone) {
+			// Changing the camera must keep the same module selected.
+			await select(installed, 0);
+			await resize(large);
+			assert.equal(await tile(0).getAttribute('aria-pressed'), 'true', 'lost selection on resize');
+			await resize(small);
+			await tap(installed[0]);
+			assert.equal(await tile(0).getAttribute('aria-pressed'), 'false');
+			const origin = await tile(0).evaluate(el => {
+				const canvas = document.querySelector('.field canvas');
+				const r = canvas.getBoundingClientRect(), h = el.closest('.host').getBoundingClientRect();
+				return { x: Math.round((h.x - r.x) * canvas.width / r.width), y: Math.round((h.y - r.y) * canvas.height / r.height) };
+			});
+			const targets = await checkPicker(page, origin);
+			for (const [i, n] of [[0, 0], [1, 2]]) {
+				await tap(targets[i].client);
+				assert.equal(await tile(n).getAttribute('aria-pressed'), 'true');
+				await tap(installed[n]);
+			}
+			await page.mouse.move(1, 1);
+		}
 		await seek(7.25);
 		await inspect(page, 1, chain, true, -1);
 		await seek(0);

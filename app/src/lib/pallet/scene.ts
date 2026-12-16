@@ -28,6 +28,8 @@ const sides: Side[] = [0, 1];
 export function bay(b: Board, i: number): Point {
 	return dockSlot(b.dock, b.mid, i);
 }
+// The exposed plinth and its pointer surface share a contact at the feet.
+export const foundationPlate = [0, 0, 160, 160, -80, -110] as const;
 const images = ['client', 'stack/nodejs', 'stack/rabbitmq', 'stack/celery'];
 export async function assets(crateFinish?: CrateFinish) {
 	const all: Record<string, HTMLImageElement> = {};
@@ -200,7 +202,8 @@ export function deck(canvas: HTMLCanvasElement, b: Board, { all }: YardArt) {
 		a.globalAlpha = 1;
 
 		stampShadow(a, all[deckShadowSheet], x, y);
-		a.drawImage(all.foundation, 0, 0, 160, 160, x - 80, y - 110, 160, 160);
+		const [sx, sy, w, h, dx, dy] = foundationPlate;
+		a.drawImage(all.foundation, sx, sy, w, h, x + dx, y + dy, w, h);
 		stampShadow(a, all[deckShadowSheet], x, y, true);
 	};
 	function machine(name: string, x: number, y: number, work: boolean, screenMs: number, hot = false) {

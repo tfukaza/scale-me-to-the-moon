@@ -1,16 +1,9 @@
 import type { OrderCard, Socket } from './types';
 import type { PlatformModule } from './platform-art';
 
-export const tierRise = 88;
-export const platformMount = { spacing: 48, body: -48, output: -3, reply: 25, label: 60 };
-
-// Mount centers share the 12:7 axes of the projected deck. The white
-// crosses lie four native pixels above each tool origin.
-export const mounts = [
-	{ x: -platformMount.spacing, y: -25 },
-	{ x: platformMount.spacing, y: -25 },
-	{ x: 0, y: 3 },
-] as const;
+import { mounts, tierRise } from './chamber-mounts';
+export { mounts, tierRise };
+export const platformMount = { spacing: mounts[1].x, body: -48, output: -3, reply: 25, label: 60 };
 
 export interface Bay {
 	index: number;

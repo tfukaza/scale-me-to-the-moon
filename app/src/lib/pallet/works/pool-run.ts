@@ -214,16 +214,22 @@ function report(card: PoolCard, fitted: Fitted[], jobs: Job[], leases: number, e
 		const timely = saved && !result.slip.late;
 		if (timely) rooms[origin].waves[wave].onTime++;
 		else {
-			if (saved && upload?.queue && picked !== undefined) {
+			if (saved && upload?.queue && upload.from !== undefined && picked !== undefined) {
 				// If an immediately available upload lane would still miss,
 				// point to the pickup delay at the original queue instead.
 				const blocked = upload.at - job.eligible + card.writeMs <= card.deadlineMs;
 				const cause = blocked ? result.pad : queued.pad;
 				const delay = blocked ? upload.queue.processor : picked - job.eligible;
+				const late = (elapsed - card.deadlineMs) + ' ms late';
+				// A borrowed worker writes to its own store. Keep the actual
+				// route and the wait that cost the deadline on one receipt.
+				const wait = ' (' + delay + ' ms wait)';
+				result.text = label + ' · ' + card.pads[queued.pad].name + (blocked ? '' : wait) +
+					' → ' + card.pads[upload.from].name + ' → ' + card.pads[result.pad].name +
+					(blocked ? wait : '') + ' · ' + elapsed + ' ms · ' + late;
 				result.diagnosis = {
 					pad: cause,
-					summary: label + ' · ' + card.pads[cause].name + ' wait ' + delay + ' ms · ' +
-						(elapsed - card.deadlineMs) + ' ms late',
+					summary: label + ' · ' + card.pads[cause].name + ' wait ' + delay + ' ms · ' + late,
 				};
 			} else result.diagnosis ??= { pad, summary: result.text };
 			if (!failed.has(wave)) failed.set(wave, result);

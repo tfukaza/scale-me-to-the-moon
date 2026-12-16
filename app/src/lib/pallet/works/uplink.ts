@@ -8,6 +8,7 @@ import { frames as stops } from './returns.json';
 import { receiptRack } from './returns';
 import { packetContents, type Mark } from '../../game/packet-mark';
 import type { ReplayScale } from '../../game/pace';
+import { groundOffset } from './workshop-camera';
 
 export const uplinkArt = '/machines/pallet-uplink.png';
 
@@ -33,7 +34,7 @@ function adapter(
 		if (!parcel) continue;
 		const [u, v] = bays[i];
 		const px = x + u;
-		const py = y - 16 + v;
+		const py = y - groundOffset + v;
 		// Rise once on admission. A queued load stays up until its own
 		// send starts. The entire carrier clears before the fiber lights.
 		const t = moving ? retraction(screen, parcel.arrival, parcel.end, Math.min(180, parcel.end - parcel.start)) : 0;
@@ -83,11 +84,26 @@ function receiveCopy(
 		const [u, v] = landing.bays[i];
 		const stale = mark.stale?.includes(i);
 		if (stale) stamp(c, returns, x + u, y + v, stops[6][0]);
-		if (drop) aperture(c, x + u, y - 16 + v, 14);
+		if (drop) aperture(c, x + u, y - groundOffset + v, 14);
 		stamp(c, parts, x + u, y + v + drop, pieces[items[i].part][0]);
 		if (drop) c.restore();
 		if (stale) stamp(c, returns, x + u, y + v, stops[7][0]);
 	}
+}
+
+function nextStroke(dock?: DockTrace, pace?: ReplayScale) {
+	const next = dock?.sender?.printer?.next ?? dock?.next ?? Infinity;
+	return pace && next !== Infinity ? pace.screenAt(next) : Infinity;
+}
+
+// The physical and clickable plates retract together for a rapid second call.
+export function uplinkPose(delivery: Mark | undefined, dock: DockTrace | undefined, screen: number, pace?: ReplayScale) {
+	if (dock?.sender?.printer) delivery = dock.sender.printer.current;
+	if (!delivery) return 0;
+	const bad = delivery.op === 'drop' || (delivery.slip && (!delivery.slip.complete || delivery.slip.late));
+	const travel = pace ? Math.min(screen - pace.screenAt(delivery.at), nextStroke(dock, pace) - screen) : Infinity;
+	const step = Math.min(5, Math.max(0, Math.floor(travel / 65)));
+	return step && bad ? step + 5 : step;
 }
 
 // A dispatch only knows the input. Lift the actual delivery on reply and
@@ -108,16 +124,9 @@ export function uplink(
 	pace?: ReplayScale,
 ) {
 	const sender = dock?.sender;
-	if (sender?.printer) delivery = sender.printer.current;
-	const bad = delivery?.op === 'drop' || (delivery?.slip && (!delivery.slip.complete || delivery.slip.late));
-	// A short gap allows a partial stroke. Lower the carriage before the next call.
 	const screen = pace?.screenAt(now) ?? 0;
-	const start = pace && delivery ? pace.screenAt(delivery.at) : -Infinity;
-	const next = sender?.printer?.next ?? dock?.next ?? Infinity;
-	const end = pace && next !== Infinity ? pace.screenAt(next) : Infinity;
-	const travel = Math.min(screen - start, end - screen);
-	const step = delivery ? Math.min(5, Math.max(0, Math.floor(travel / 65))) : 0;
-	const pose = step && bad ? step + 5 : step;
+	const pose = uplinkPose(delivery, dock, screen, pace);
+	const step = pose > 5 ? pose - 5 : pose;
 	stamp(c, machine, x, y, frames[sender ? 0 : pose]);
 	if (sender) {
 		if (pose) stamp(c, machine, x, y, prints[pose - 1]);
@@ -133,8 +142,8 @@ export function uplink(
 				? Math.round(18 * retraction(screen, pace.screenAt(visibleAt), pace.screenAt(until), 170))
 				: 0;
 			if (drop === 18) continue;
-			if (drop) aperture(c, x + u, y - 16 + v, 12);
-			packet(c, x + u, y - 16 + v + 5 + drop, band, !sender && request.operation !== 'Read');
+			if (drop) aperture(c, x + u, y - groundOffset + v, 12);
+			packet(c, x + u, y - groundOffset + v + 5 + drop, band, !sender && request.operation !== 'Read');
 			if (drop) c.restore();
 		}
 	if (sender) {
@@ -169,8 +178,10 @@ export function uplink(
 	// through their sockets and clear before the next handoff. During a
 	// rapid burst the ticket pockets alone track overlapping requests.
 	let drop = 0;
-	if (delivery) drop = Math.round(28 * retraction(screen, start, end, 240));
-	else if (now > 0) {
+	const end = nextStroke(dock, pace);
+	if (delivery) {
+		if (pace) drop = Math.round(28 * retraction(screen, pace.screenAt(delivery.at), end, 240));
+	} else if (now > 0) {
 		if (!pace || !request) return;
 		const sent = pace.screenAt(request.at);
 		const clear = Math.min(end, sent + (request.at === 0 ? 240 : 320));
@@ -185,7 +196,7 @@ export function uplink(
 		// them, behind the near lip. A missing part still gets an empty stop.
 		const stale = well.actual && delivery?.stale?.includes(i);
 		if (stale) stamp(c, returns, x + dx, y + dy, stops[6][step]);
-		if (drop) aperture(c, x + dx, y - 16 + dy, 14);
+		if (drop) aperture(c, x + dx, y - groundOffset + dy, 14);
 		if (well.actual) stamp(c, parts, x + dx, y + dy + drop, pieces[well.actual.part][step]);
 		else if (well.wanted) stamp(c, returns, x + dx, y + dy + drop, stops[4][step]);
 		if (drop) c.restore();

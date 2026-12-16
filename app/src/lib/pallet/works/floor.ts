@@ -3,6 +3,8 @@ import { WorkshopCamera } from './workshop-camera';
 import { localArt, localStack, localRise, localSeat } from './local-machine';
 import { platformLayout, platformsFor } from './platform';
 import { machineColumn } from '../../factory/machine-cycle';
+import { registerChambers } from './chamber-mounts';
+import type { ChamberTarget } from './chamber-targets';
 import { platformFloor, outputOffset, outletHeight, type PlacementPreview } from './platform-floor';
 import { wirePairs, wireSlot, type Layout, type CutHandle } from './construction';
 import { lossLabels, paintPacketBurst } from './packet-burst';
@@ -360,7 +362,8 @@ export function printFloor(
 	art: YardArt,
 	play: Playback,
 	surface?: HTMLCanvasElement,
-	{ layout, sample, candidate, cuts, switches = [], ghosts, removing }: {
+	{ layout, sample, candidate, cuts, switches = [], ghosts, removing, moduleTargets }: {
+		moduleTargets?: ReadonlyMap<number, readonly ChamberTarget[]>;
 		switches?: readonly FiberSwitch[];
 		ghosts?: readonly FiberSwitch[];
 		removing?: boolean;
@@ -421,15 +424,18 @@ export function printFloor(
 	const platforms = new Map<number, ReturnType<typeof platformFloor>>();
 	const outlets = new Map<number, number>();
 	for (const platform of platformsFor(shift.card)) {
-		platforms.set(platform.pad, platformFloor(c, all, coords[platform.pad], platform, play.pins, shift.card));
+		platforms.set(platform.pad, platformFloor(
+			c, all, coords[platform.pad], platform, play.pins, shift.card,
+			registerChambers(camera, foundations[platform.pad]), moduleTargets?.get(platform.pad),
+		));
 		if (platform.bays[0].patch < 0)
 			platform.bays.forEach((bay, side) => outlets.set(bay.index, outputOffset(side)));
 	}
 	for (const [i, station] of stations.entries()) {
-		if (station.cores) platforms.set(i, coreFloor(c, all, coords[i], station.cores, play));
+		if (station.cores) platforms.set(i, coreFloor(c, all, coords[i], station.cores, play, registerChambers(camera, foundations[i])));
 	}
 	const port =
-		order.includes(0) && cargo === 'order' && stations[0].kind === 'client' ? modem(all[modemArt], coords[0]) : undefined;
+		order.includes(0) && cargo === 'order' && stations[0].kind === 'client' ? modem(all[modemArt], camera, foundations[0]) : undefined;
 	const wires = sample !== undefined ? [] : play.wires.filter(([i, j]) => layout?.[i] !== null && layout?.[j] !== null);
 	const planned = candidate ? wireSlot(shift.card, candidate[0], candidate[1], receipt.fitted) : -1;
 	if (planned >= 0 && !play.pins[planned]) {

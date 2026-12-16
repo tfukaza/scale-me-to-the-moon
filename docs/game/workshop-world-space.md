@@ -1,6 +1,6 @@
 # World coordinates and depth in the workshop
 
-The desktop workshop now uses one [camera](../../app/src/lib/pallet/works/workshop-camera.ts) to register foundations, project the physical floor and convert pointer positions. The first migration covers stacked local Node.js tools beside a 2×2 task machine. The remaining migration concerns overlapping tools, the outboard crane and moving drawers.
+The desktop workshop uses one [camera](../../app/src/lib/pallet/works/workshop-camera.ts) to register foundations, project the physical floor and convert pointer positions. Stacked Node.js tools, adjoining chambers, their moving loads and the outboard crane now use positions relative to their parent. The remaining work covers moving storage and worker hardware.
 
 ## A missed roof in Preview rush
 
@@ -15,7 +15,24 @@ The floor now projects the socket once per layout from the host's position and f
 | `node tools/art/lunar/verify-depth.mjs` | Place the worker closer than the normal aisle for an overlap test. On a 960 × 680 board, sample pixel (568, 330) against each isolated housing. Moving Blender half a tile along one axis puts it in front. The other axis puts Node.js in front. Reverse the inputs and compare every pixel at six seeks, including rewind. |
 | `node tools/art/lunar/verify-mounts.mjs --desktop` | Sample the joined chamber at 7.25 ms. Check the bed, box, edge and arm on desktop at DPR 1.25, 1.5 and 2.625. |
 
-The [renderer](../../app/src/lib/pallet/works/floor.ts) and the transparent machine targets consume the same back-to-front foundation order. This covers square footprints resting on the deck. It cannot resolve an extended crane, a load passing under a lip, or a drawer that changes depth halfway through its stroke. Those cases need separate surfaces. The [fiber router](../../app/src/lib/pallet/works/loom.ts) now uses the camera at both ends. The [crossing renderer](../../app/src/lib/pallet/works/fiber-depth.ts) assigns each jacket, pulse, cut and loss burst to its own strand. A future outage no longer changes the intact crossing.
+The [renderer](../../app/src/lib/pallet/works/floor.ts) and the transparent machine targets consume the same back-to-front foundation order. Moving surfaces need finer ordering within a footprint. The [fiber router](../../app/src/lib/pallet/works/loom.ts) uses the camera at both ends. The [crossing renderer](../../app/src/lib/pallet/works/fiber-depth.ts) assigns each jacket, pulse, cut and loss burst to its own strand. A future outage no longer changes the intact crossing.
+
+## Picking through an opening
+
+In [Two owners](http://localhost:5173/campaign?chapter=sharding&goal=1), put a Filter on the left and a Router at the front. The Filter is visible through the Router. Broad targets made those parts select each other. The [three seats](../../app/src/lib/pallet/works/chamber-mounts.ts) now share the same projection for the painted cross, installed housing and roller. The [targets](../../app/src/lib/pallet/works/chamber-targets.ts) follow each rear plate, fitting, joint and front lip. A [cached outline](../../app/src/lib/pallet/works/sprite-hit.ts) excludes shadows and transparent openings.
+
+| Native offset from the editable roof pivot | Previous pick | Painted surface and current pick |
+| --- | --- | --- |
+| (−26, −33) | Router | Filter through the window |
+| (−44, −11) | Filter | Router lip in front |
+| (−88, −33) | Nothing | Filter edge |
+| (44, −11) | Empty socket | Router edge |
+
+The [desktop mount check](../../tools/art/lunar/verify-mounts.mjs) compares all four pixels against the source atlas and clicks through the first two. It also resizes with the Filter selected. The [path test](../../app/src/lib/pallet/works/__tests__/chamber-mounts.test.ts) compares 73 positions on each axis. The last 25 side positions coincide with the first 25 front positions. At 7.25 ms a single box crosses the joint under the front arm. The [depth check](../../tools/art/lunar/verify-depth.mjs) reverses the order of the foundations and rewinds through both approaches.
+
+The crane's long arm used to miss clicks beyond the dock while empty air accepted them. The [crane check](../../tools/art/lunar/verify-crane.mjs) tests the solid truss and its openings, raised lift, short reach and rewind at DPR 1.25 and 2. On Eight together the intake dropped four, two and then zero requests as capacity increased. At 1× the final sample ran at 30 fps with a 33.4 ms p95 frame gap.
+
+Resizing also changed the shortest cable and reassigned a focused cutting tool to a different socket. Placement still gives short leads first choice of space. Controls keep their socket order. [The construction check](../../tools/art/lunar/verify-construction.mjs) verifies focus before cutting. An immediate cut after resize failed three times at DPR 2 before the fix and passed three times afterward.
 
 ## One position for each physical feature
 
@@ -45,5 +62,6 @@ Cache static overlap relationships when the layout changes. Reuse working storag
 - [x] Register the Node.js foundation, stacked local seat and adjacent task. Test projection, picking, negative offsets, scaling, resize and the placement preview.
 - [x] Reverse equal-depth and overlapping machine submissions and compare pixels across rewind. Confirm the expected foreground housing on both sides of a seam.
 - [x] [Test two crossing fibers](../../tools/art/lunar/verify-fiber-depth.mjs). Reversing submission and varying the future outage left zero changed pixels in intact crossings and the expected cut endpoints. The rear pulse changed 108 pixels and its loss burst changed 58. Neither touched the foreground jacket.
-- [ ] Move the joined module and its moving box to registered parent anchors. Step across the lip and rewind. Test an opaque surface and a transparent opening for both visibility and pointer selection. Compare reversed submissions and confirm exactly one box.
-- [ ] Apply the same rules to the crane, PostgreSQL, RabbitMQ and Celery. Retire their duplicated offsets as each case passes. Compare a failed and a passing build with the same seed before and after migration. Verify identical measurements and smooth 1× playback.
+- [x] Register the joined module and its moving box. Check the lip, open window and reversed depth through rewind on both approaches. Confirm exactly one box.
+- [x] Register the outboard crane and its moving lift. Test the arm, transparent openings, both reaches and rewind at two desktop pixel ratios.
+- [ ] Apply the same rules to PostgreSQL, RabbitMQ and Celery. Retire their duplicated offsets as each case passes. Compare a failed and a passing build with the same seed before and after migration. Verify identical measurements and smooth 1× playback.

@@ -39,3 +39,11 @@ The full 72-building layout had 168 logical connections and 336 individual jacks
 ## Playtest provenance
 
 A first-time agent played from the chapter menu before the extra subscription had a price. Connecting every spare input was too easy. Charging for the subscription keeps pooling useful while making the decision consequential. The later [desktop replay](../../tools/art/lunar/verify-eclipse-relay.mjs) uses a known solution and checks failures, a win, undo, placement and restoration. An independent human playtest is still open. In particular, watch whether someone can distinguish an upload wait from a broker wait and find the savings without seeing the reference wiring.
+
+### Following a borrowed worker
+
+A second first-time agent entered from the landing page on a fresh 1440×900 desktop. The starter delivered 84 and 81 clips. Working from the two bursts, the agent reached 95 on each cut for $320/hr. The two late clips came from different queues. Clicking the missed clip moved the view, leaving the agent to piece the route together from several receipts.
+
+Clicking a missed count or the compact incident now opens the corresponding receipt and brings the responsible building into view. The agent's wiring sent clip #60 from RabbitMQ E and clip #168 from RabbitMQ F through FFmpeg E4. Both waited 60 ms at S3 E and arrived at 284 ms, 12 ms late. Adding one upload lane at E delivered all 96 clips twice for $324/hr. That change survived a reload.
+
+The [receipt tests](../../app/src/lib/pallet/works/__tests__/pool-receipts.test.ts) verify both routes and a separate broker delay. The desktop replay uses different subscriptions and identifies E6 for both uploads. The worker comes from the recorded handoff. An open question is whether players can spot the first missed deadline before the floor goes quiet.

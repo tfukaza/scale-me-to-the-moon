@@ -1,12 +1,13 @@
 <script lang="ts">
 	import type { Check, OrderCard } from './types';
 	import type { ModuleFrame } from './module-trace';
-	import type { geometry } from './floor';
+	import type { sitePlan } from './construction';
+	import type { ChamberTarget } from './chamber-targets';
+	import { registerChambers, toolCenter } from './chamber-mounts';
 	import StampRack from './StampRack.svelte';
 	import { accessLayout } from './access-layout';
 	import {
 		isDispatch,
-		mounts,
 		stampClearance,
 		platformMount as mount,
 		tierRise,
@@ -23,6 +24,7 @@
 	let {
 		card,
 		hosts,
+		moduleTargets,
 		floor,
 		pins,
 		place,
@@ -40,7 +42,8 @@
 	}: {
 		card: OrderCard;
 		hosts: Platform[];
-		floor: ReturnType<typeof geometry>;
+		floor: ReturnType<typeof sitePlan>;
+		moduleTargets: ReadonlyMap<number, readonly ChamberTarget[]>;
 		pins: readonly number[];
 		place: (index: number, value: number) => void;
 		rebuild: (pins: readonly number[]) => void;
@@ -414,8 +417,10 @@
 		{@const p = floor.positions[pad]}
 		{@const state = activity?.hosts[pad]}
 		{#if p}
+			{@const seats = registerChambers(floor.camera, floor.bases[pad])}
 			<div
 				class="host"
+				style:--pitch={unit}
 				class:refused={state?.refused}
 				data-offline={state?.offline || undefined}
 				inert={disabled || (leadPreview >= 0 && movable)}
@@ -458,6 +463,9 @@
 					{@const fits = movable ? !!plan : accepts(spot)}
 					{@const dispatch = isDispatch(b?.module.input)}
 					{@const vacant = tool === 'empty'}
+					{@const hit = !vacant && movable ? moduleTargets.get(pad)?.[tile] : undefined}
+					{@const seat = seats[tile]}
+					{@const origin = vacant ? seat.cross : seat.position}
 					{@const status = state?.offline
 						? 'Offline'
 						: current?.blocked
@@ -480,8 +488,10 @@
 						(layout.chain && !vacant ? ' · ' + layout.chain : '')}
 					<button
 						class="bay"
-						style:left={(tile === 2 ? 0 : tile ? bayX : -bayX) + 'px'}
-						style:top={movable ? px(mounts[tile].y - (vacant ? 4 : 18)) : body + 'px'}
+						{@attach hit?.attach}
+						class:shaped={!!hit}
+						style:left={movable ? px(origin.x - p.x) : (tile ? bayX : -bayX) + 'px'}
+						style:top={movable ? px(origin.y - p.y - (vacant ? 0 : toolCenter)) : body + 'px'}
 						class:movable
 						class:tiny={movable && tile === 2 && unit < 0.5}
 						class:available={fits}
@@ -755,6 +765,17 @@
 		width: max(44px, calc(78 * var(--art-unit)));
 		height: max(44px, calc(78 * var(--art-unit)));
 		clip-path: polygon(50% 0, 100% 28%, 100% 72%, 50% 100%, 0 72%, 0 28%);
+	}
+	/* Keep the three tools in one stacking context. The same rear and
+	   front pieces that painted the floor pick through each opening. */
+	.host { isolation: isolate; }
+	.host .bay.movable.shaped {
+		transform: none;
+		clip-path: none;
+		pointer-events: none;
+		width: calc(78 * var(--art-unit));
+		height: calc(78 * var(--art-unit));
+		margin: calc(-39 * var(--art-unit));
 	}
 	.bay.movable.vacant {
 		height: max(42px, calc(48 * var(--art-unit)));

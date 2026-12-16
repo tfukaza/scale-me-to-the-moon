@@ -1,8 +1,9 @@
 import { registration } from './registration';
 import type { Point } from '../../game/polyline';
 import { packet } from '../cargo';
-import { chamberPoint, deckPainter, type Well } from './platform-floor';
-import { mounts, platformMount, tierRise } from './platform';
+import { deckPainter, type Well } from './platform-floor';
+import { seatsAt } from './chamber-mounts';
+import { platformMount, tierRise } from './platform';
 import { intakeSpillMs, type CoreTrace } from './cores';
 import type { Mark } from './types';
 
@@ -16,14 +17,14 @@ export function coreFloor(
 	{ x, y }: Point,
 	trace: CoreTrace,
 	inspection: { readonly chosen?: Mark },
+	seats = seatsAt({ x, y }),
 ) {
 	const bays = [{ index: 0 }, { index: 1 }];
 	const { count, tool, stackOnly } = trace.bank;
 	const layout: (Well | undefined)[] = [undefined, undefined, undefined];
 	for (let i = 0; i < Math.min(stackOnly ? 1 : 2, count); i++) {
-		const cx = x + mounts[i].x,
-			cy = y + mounts[i].y,
-			axisZ = i === 1;
+		const { x: cx, y: cy } = seats[i].position;
+		const axisZ = i === 1;
 		layout[i] = {
 			tool: tool === 'clone' ? 'clone' : 'store',
 			bay: bays[i],
@@ -31,7 +32,7 @@ export function coreFloor(
 			x: cx,
 			y: cy,
 			route: i,
-			path: Array.from({ length: 73 }, (_, j) => chamberPoint(cx, cy, axisZ, j - 24)),
+			path: seats[i].path(axisZ),
 			ports: {
 				loaded: 0,
 				empty: 0,
@@ -41,7 +42,7 @@ export function coreFloor(
 		};
 	}
 	const paint = deckPainter(c, all, { x, y }, trace.pad, count > (stackOnly ? 1 : 2), bays,
-		layout, () => 'unwired', undefined, undefined, stackOnly || trace.bank.fixed);
+		layout, () => 'unwired', undefined, undefined, stackOnly || trace.bank.fixed, seats);
 	const rack = trace.bank.rack;
 	if (rack !== 0 && rack !== 2 && rack !== 6) return paint;
 	const column = rack === 6 ? 4 : rack === 2 ? 1 : 0;

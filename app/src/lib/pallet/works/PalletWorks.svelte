@@ -5,6 +5,7 @@
 	import PixelIcon from '$lib/factory/PixelIcon.svelte';
 	import type { PlacementPreview } from './platform-floor';
 	import CoreMounts from './CoreMounts.svelte';
+	import CraneTarget from './CraneTarget.svelte';
 	import { fiberPitchLimit } from './cable-key';
 	import { switchSites, toggleSwitch, type FiberSwitch } from './fiber-switches';
 	import ConstructionTools from './ConstructionTools.svelte';
@@ -12,6 +13,7 @@
 	import { buildingTiles, taskFootprint } from './workshop-deck';
 	import type { Highlight } from './registration';
 	import type { Point } from '../../game/polyline';
+	import { ChamberTarget } from './chamber-targets';
 	import ModuleDeck from './ModuleDeck.svelte';
 	import LocalTool from './LocalTool.svelte';
 	import type { LocalBay } from './local-bay';
@@ -122,13 +124,25 @@
 		if (running) seek(clock.playhead);
 		panel = 'targets';
 	}
+	let receiptFocus = $state<number>();
+	function inspectMiss(index: number) {
+		const mark = receipt.marks[index];
+		visit(mark.diagnosis?.pad ?? mark.pad);
+		receiptFocus = index;
+		receipts();
+	}
 	function receipts() {
 		if (running) seek(clock.playhead);
 		panel = 'receipts';
 		if (campaign)
-			void tick().then(() => document.querySelector('.entry.chosen')?.scrollIntoView({ block: 'center' }));
+			void tick().then(() => {
+				const item = document.querySelector<HTMLElement>('.entry.chosen');
+				if (receiptFocus !== undefined) item?.focus({ preventScroll: true });
+				item?.scrollIntoView({ block: 'center' });
+			});
 	}
 	function dismiss() {
+		receiptFocus = undefined;
 		panel = undefined;
 	}
 	let bench = $state<HTMLElement>();
@@ -177,6 +191,8 @@
 	const attached = $derived(new Set(play.wires.flat()));
 	const stock = $derived(modules && !magnify && !details && !running && (!building || modulePad >= 0));
 	const installedHosts = $derived(hosts.filter((h) => layout[h.pad]));
+	const moduleTargets = $derived(new Map(installedHosts.filter(h => h.bays[0].patch >= 0)
+		.map(h => [h.pad, [0, 1, 2].map(tile => new ChamberTarget(tile))])));
 	const platformPads = $derived(new Set(hosts.map((h) => h.pad)));
 	const readFloor = $derived(hosts.find((h) => h.bays[0].module.input === 'read-cpu'));
 	const processors = $derived(play.stations.some(s => s.cores));
@@ -978,6 +994,7 @@
 		const draw = printFloor(canvas, floor.b, floor, a, p, deckSurface, {
 			layout: building ? layout : undefined,
 			candidate,
+			moduleTargets,
 			switches: fittings.installed,
 			ghosts,
 			removing: tool === 'remove',
@@ -1809,10 +1826,16 @@
 				{play.passed ? '✓ On air' : '× Try again'}
 			</strong>
 			{#each receipt.checks as c}
-				{#if !c.bill}<span class:missed={!passes(c)}>{c.name} {c.value}/{c.target}</span>{/if}
+				{#if !c.bill}
+					{#if !passes(c) && c.focus !== undefined && receipt.marks[c.focus]}
+						{@const index = c.focus}
+						<button class="missed" title={receipt.marks[index].text} onclick={() => inspectMiss(index)}
+							>{c.name} {c.value}/{c.target}</button>
+					{:else}<span class:missed={!passes(c)}>{c.name} {c.value}/{c.target}</span>{/if}
+				{/if}
 			{/each}
 			{#if !play.passed && incident && !bill}
-				<button onclick={() => visit(faultPad ?? incident.pad)}>{evidence(incident)}</button>
+				<button title={incident.text} onclick={() => inspectMiss(play.problem)}>{evidence(incident)}</button>
 			{:else if bill}<span>{bill.text}</span>
 			{:else}<button onclick={targets}>Review</button>{/if}
 		</div>
@@ -1857,9 +1880,16 @@
 						ports[i].length === 1 &&
 						hosts.some((h) => h.secondary === ports[i][0])}
 					{@const labelY = (p.y + (mountedHost ? platformMount.label : taskPeer ? 16 : 37)) * floor.unit}
+					{@const labelLeft = Math.round(Math.max(
+						(stampFloor || readFloor) && floor.b.compact ? 56 : 0,
+						p.x * floor.unit - (inlineJack ? 21 : 0),
+					))}
+					{@const labelTop = Math.round(labelY)}
+					{@const crane = i === 0 && card.cargo === 'order' && pad.kind === 'client'}
 					{#if layout[i]}
 					<button
 						class="machine"
+						class:crane
 						class:taskPair={!!taskPeer}
 						class:localHost={!!play.bays[i]}
 						class:editHost={building && mountedHost && !receipt.fitted?.[i]?.cores?.fixed && modulePad < 0}
@@ -1894,13 +1924,8 @@
 						onblur={() => { if (hover === i) hover = -1; }}
 						data-pad={i}
 						style:--tower-rise={host && host.scale >= 0 && play.pins[host.scale] ? tierRise : localRise(receipt.fitted?.[i]?.localCpus)}
-						style:left={Math.round(
-							Math.max(
-								(stampFloor || readFloor) && floor.b.compact ? 56 : 0,
-								p.x * floor.unit - (inlineJack ? 21 : 0),
-							),
-						) + 'px'}
-						style:top={Math.round(labelY) + 'px'}
+						style:left={labelLeft + 'px'}
+						style:top={labelTop + 'px'}
 						style:width={(inlineJack
 							? 106
 							: Math.min(
@@ -1919,6 +1944,10 @@
 						ondragleave={() => (hover = -1)}
 						ondrop={(e) => drop(e, i)}
 					>
+						{#if crane}
+							<CraneTarget camera={floor.camera} base={floor.bases[i]} left={labelLeft} top={labelTop}
+								images={art.all} {play} now={time} {reduced} />
+						{/if}
 						<span
 							>{receiver >= 0
 								? connected
@@ -2057,6 +2086,7 @@
 						cue={cue?.target}
 						{card}
 						hosts={installedHosts}
+						{moduleTargets}
 						{floor}
 						bind:selection
 						bind:leadPreview
@@ -2386,7 +2416,7 @@
 					data-stage={m.stage}
 					data-commit={m.completesService}
 					class:missed={missed(m)}
-					class:chosen={i === selectedMark}
+					class:chosen={i === (receiptFocus ?? selectedMark)}
 					onclick={() => jump(i)}
 				>
 					<small>{timestamp(m.at)} · {stationName(m)}</small>{m.text}
@@ -2934,6 +2964,14 @@
 		left: 4%;
 		width: 92%;
 		height: calc(135 * var(--art-unit));
+	}
+	/* Keep the label box as the exact origin of its projected child layers. */
+	.machine.crane {
+		border: 0;
+		padding: 5px 3px;
+	}
+	.machine.crane:before {
+		content: none;
 	}
 	/* Follow the host up to its roof, leaving the empty corners outside. */
 	.machine.localHost:before {
@@ -3512,6 +3550,7 @@
 		font: var(--game-label);
 	}
 	.expanse .site-result button { text-align: left; }
+	.expanse .site-result button.missed { flex-shrink: 0; }
 	.expanse .missed { color: var(--lunar-coral); }
 	.expanse .fitter { position: fixed; bottom: 66px; inset-inline: 0; z-index: 4; background: var(--lunar-panel); }
 </style>

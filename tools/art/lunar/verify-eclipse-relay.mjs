@@ -40,7 +40,23 @@ try {
 		assert(text.includes('Second cut ' + second + '/96'));
 		assert.equal(text.includes('✓ On air'), first === 96 && second === 96 && rent <= 324);
 	};
+	const trail = async (selector, path) => {
+		const button = page.locator('.site-result ' + selector);
+		const route = await button.getAttribute('title');
+		assert.match(route, path);
+		await button.click();
+		const chosen = page.locator('.entry.chosen');
+		await chosen.waitFor({ state: 'visible' });
+		assert((await chosen.innerText()).includes(route));
+		assert(await chosen.evaluate(el => {
+			const b = el.getBoundingClientRect();
+			return b.top >= 0 && b.bottom <= innerHeight;
+		}), 'Focused clip should be visible');
+		await page.keyboard.press('Escape');
+		await chosen.waitFor({ state: 'hidden' });
+	};
 	await result(60, 84, 81, 273);
+	await trail('button:not(.missed)', /Clip #14 .*RabbitMQ A .*→ FFmpeg .*→ S3 .*56 ms late/);
 	await wire(0, 16);
 	await click('Finish');
 	assert.match(await page.locator('.site-result').innerText(), /S3 B wait/);
@@ -55,11 +71,14 @@ try {
 	await rooms.nth(2).click();
 	await add(52, 45);
 	for (const i of [39, 40, 42, 43]) await wire(i, 45);
-	await click('Increase Upload lanes E');
 	await click('Increase Upload lanes F');
-	await result(63, 94, 94, 318);
 	await rooms.nth(3).click();
 	await add(69, 63);
+	await result(64, 95, 95, 320);
+	// Different source feeds can miss at the same borrowed worker's store.
+	await trail('button.missed:first-of-type', /Clip #60 .*RabbitMQ E → FFmpeg E6 → S3 E .*60 ms wait.*12 ms late/);
+	await trail('button.missed:nth-of-type(2)', /Clip #168 .*RabbitMQ F → FFmpeg E6 → S3 E .*60 ms wait.*12 ms late/);
+	await click('Increase Upload lanes E');
 	await result(64, 96, 96, 324);
 	await click('Increase Upload lanes H');
 	await result(64, 96, 96, 328);

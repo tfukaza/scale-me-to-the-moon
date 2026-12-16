@@ -4,7 +4,8 @@ import { DockTrace } from '../dock-trace';
 import { campaign } from '../course';
 import { Playback } from '../playback';
 import { builds } from './course-fixture';
-import { rigFor } from '../modem';
+import { rigFor, turntable } from '../modem';
+import { groundOffset, WorkshopCamera } from '../workshop-camera';
 import rigs from '../modem.json';
 import { geometry } from '../floor';
 import type { Mark } from '../types';
@@ -75,17 +76,31 @@ it('keeps the Kafka reader connected when the roll expires, without sending a ph
 });
 
 it('mounts each turntable beyond the launch plinth and clears the bearing with both fibers', () => {
-	for (const { mount: [x, y], drop, paths } of rigs) {
+	for (const { bearing: [u, v], drop, paths } of rigs) {
 		// The three-tile plinth ends at -1.5 tiles. Leave a full tile
 		// beyond it for the turntable and another to clear the sheaves.
-		const u = x / 48 + y / 28;
-		const v = y / 28 - x / 48;
 		expect(Number.isInteger(2 * u) && Number.isInteger(2 * v)).toBe(true);
 		expect(u).toBeLessThanOrEqual(-2.5);
-		expect(drop[4] + drop[2]).toBeLessThanOrEqual(x - 24);
+		expect(drop[4] + drop[2]).toBeLessThanOrEqual(-24);
 		for (const pose of paths) for (const path of pose) {
 			expect(path.at(-2)!).toBeGreaterThanOrEqual(drop[4]);
 			expect(path.at(-2)!).toBeLessThan(drop[4] + drop[2]);
+		}
+	}
+});
+
+it('keeps the turntable, sheave and hanging pair registered when a dock moves or retracts', () => {
+	const camera = new WorkshopCamera({ w: 1200, h: 660 }, 0.8);
+	for (const [index, x] of [86, 94, 125, 189].entries()) {
+		const parent = { x, y: 270 };
+		const { rig, bearing } = turntable(camera, camera.feet(parent));
+		expect(rig).toBe(rigs[index]);
+		const [u, v] = rig.bearing;
+		expect(bearing).toEqual({ x: parent.x + 24 * (u - v), y: parent.y + 14 * (u + v) });
+		for (const [, , , h, dx, dy] of rig.frames) {
+			expect(bearing.x + dx).toBeGreaterThan(0);
+			expect(bearing.y + dy - groundOffset).toBeGreaterThan(0);
+			expect(dy + h).toEqual(rig.drop[5]);
 		}
 	}
 });

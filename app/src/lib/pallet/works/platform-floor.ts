@@ -1,3 +1,6 @@
+import { chamberPoint, seatsAt, type ChamberSeats } from './chamber-mounts';
+import type { ChamberTarget } from './chamber-targets';
+export { chamberPoint } from './chamber-mounts';
 import { registration } from './registration';
 import { cableCurve, cableSheet, drawCable } from '../../factory/ethernet-jack';
 import type { Point } from '../../game/polyline';
@@ -7,7 +10,7 @@ import { cargoSheet } from '../cargo-colors';
 import { cableSamples } from '../fiber';
 import { cargoPosition, visibleSlips, type Bay, type ModuleFrame } from './module-trace';
 import { inletRise, silhouette, slip } from './module-cargo';
-import { isDispatch, platformMount as mount, mounts, tierRise, toolAt, type Platform } from './platform';
+import { isDispatch, platformMount as mount, tierRise, toolAt, type Platform } from './platform';
 import { shadedTier, tierSupport } from './tier-shadow';
 import { deckTiles, type MountRoute } from './placement';
 import { fittings, fittingPose, type Fittings } from './module-fittings';
@@ -76,12 +79,6 @@ export function replyPath(x: number, y: number, side: number) {
 		{ x: x + mount.spacing * side, y: y + mount.output },
 		{ x: x + 12 * side, y: y + 18 },
 	];
-}
-
-// One tile is 48 × 28 native pixels. Both chambers terminate on the same
-// pixel at the seam. The vertical register is the contact plane at h=18.
-export function chamberPoint(x: number, y: number, axisZ: boolean, step: number) {
-	return { x: x + (axisZ ? -step : step), y: y - 15 + Math.round((7 * step) / 12) };
 }
 
 function load(c: Pen, img: CanvasImageSource, column: number, p: Point, rise = 0) {
@@ -207,11 +204,13 @@ function equalizer(
 	}
 }
 
-function paintFitting(c: Pen, img: HTMLImageElement, x: number, y: number, axisZ: boolean, id: number) {
+function paintFitting(c: Pen, img: HTMLImageElement, x: number, y: number, axisZ: boolean, id: number, hit?: ChamberTarget) {
+	const sx = (id % 16) * 72, sy = ((axisZ ? 2 : 0) + Math.floor(id / 16)) * 56;
+	hit?.fitting.at(img, sx, sy, 72, 56, -36, -32);
 	c.drawImage(
 		img,
-		(id % 16) * 72,
-		((axisZ ? 2 : 0) + Math.floor(id / 16)) * 56,
+		sx,
+		sy,
 		72,
 		56,
 		x - 36,
@@ -237,6 +236,8 @@ export function platformFloor(
 	host: Platform,
 	pins: readonly number[],
 	card: OrderCard,
+	seats = seatsAt({ x, y }),
+	targets?: readonly ChamberTarget[],
 ) {
 	const { pad, bays, gate, secondary } = host;
 	const img = all[platformArt];
@@ -255,12 +256,12 @@ export function platformFloor(
 		const tools = bays.map((b) => toolAt(b, pins[b.index]));
 		const beds = tools.map((tool, i) => {
 			if (tool === 'empty') return;
-			const cx = x + mounts[i].x, cy = y + mounts[i].y;
+			const { x: cx, y: cy } = seats[i].position;
 			// Echo has two arrow plates on its exposed face. Both tools
 			// face the same way. Their load crosses only the short bypass.
 			const path = Array.from({ length: 33 }, (_, k) => tool === 'echo'
 				? chamberPoint(cx - 10, cy + 8, false, Math.round((k - 16) * 0.625))
-				: chamberPoint(cx, cy, i === 1, k - 16));
+				: seats[i].point(i === 1, k - 16));
 			return { tool, cx, cy, path };
 		});
 		const payloads = cargoSheet(all[cargoArt]);
@@ -327,11 +328,11 @@ export function platformFloor(
 				const socket = frame.sockets[bays[i].index];
 				const failed = state.refused || (socket.blocked && !socket.interlock);
 				const mark = marks?.[i] ?? (failed ? 'remove' : undefined);
-				if (mark) registration(c, x + mounts[i].x, y + mounts[i].y - 4, 43, mark);
+				if (mark) registration(c, seats[i].cross.x, seats[i].cross.y, 43, mark);
 			}
 			if (marks?.[2] && gate >= 0) registration(c, x, y + mount.reply, 22, marks[2]);
 			if (dispatch) {
-				equalizer(c, img, x, y + mounts[2].y, state, screen, reduced);
+				equalizer(c, img, x, seats[2].position.y, state, screen, reduced);
 				return;
 			}
 			for (let i = 0; i < bays.length; i++) {
@@ -369,9 +370,8 @@ export function platformFloor(
 			if (tool === 'empty' || tool === 'store' || tool === 'echo') return;
 			const axisZ =
 				tile === 1 || (tile === 2 && !!tiles[1] && toolAt(tiles[1], settings[tiles[1].index]) !== 'empty');
-			const cx = x + mounts[tile].x,
-				cy = y + mounts[tile].y;
-			const path = Array.from({ length: 73 }, (_, k) => chamberPoint(cx, cy, axisZ, k - 24));
+			const { x: cx, y: cy } = seats[tile].position;
+			const path = seats[tile].path(axisZ);
 			const ports = fittings(
 				card,
 				host,
@@ -384,7 +384,7 @@ export function platformFloor(
 		});
 		return sockets;
 	};
-	return deckPainter(c, all, { x, y }, pad, stacked, bays, arrange(pins), direction, pins, arrange);
+	return deckPainter(c, all, { x, y }, pad, stacked, bays, arrange(pins), direction, pins, arrange, false, seats, targets);
 }
 
 export interface Well {
@@ -413,6 +413,8 @@ export function deckPainter(
 	pins?: readonly number[],
 	arrange?: (settings: readonly number[]) => Layout,
 	sealSpare = false,
+	seats: ChamberSeats = seatsAt({ x, y }),
+	targets?: readonly ChamberTarget[],
 ) {
 	const img = all[platformArt];
 	const shade = stacked ? shadedTier(img, x, y) : undefined;
@@ -477,7 +479,14 @@ export function deckPainter(
 			if (lower || !arrange)
 				for (let i = 0; i < sockets.length; i++)
 					if (!sockets[i] && !(guides && i === 2) && (lower || i === 2 || (i === 1 && (sealSpare || !sockets[0]))))
-						paintFitting(c, all[fittingArt], x + mounts[i].x, y + mounts[i].y, false, offline ? 31 : 30);
+						paintFitting(c, all[fittingArt], seats[i].position.x, seats[i].position.y, false, offline ? 31 : 30);
+			// A ghost must not capture the pointer that produced it. The
+			// duplicated lower machinery is never an editing surface.
+			const hits = lower || ghost ? undefined : targets;
+			if (hits && !(head && tail)) {
+				hits[2].joint[0].clear();
+				hits[2].joint[1].clear();
+			}
 			const lead = head && lane(frame, head.bay.index, lower);
 			const receiver = tail && lane(frame, tail.bay.index, lower);
 			for (let pass = 0; pass < 2; pass++) {
@@ -504,10 +513,12 @@ export function deckPainter(
 						pass === 1,
 						screen,
 						ghost || offline || reduced ? undefined : current.motor,
+						hits?.[i],
 					);
 					if (pass === 1) {
 						const id = fittingPose(item.ports, dual && write ? 0 : pose, current.stamp?.loaded !== false);
-						if (id >= 0) paintFitting(c, all[fittingArt], item.x, item.y, item.axisZ, id);
+						if (id >= 0) paintFitting(c, all[fittingArt], item.x, item.y, item.axisZ, id, hits?.[i]);
+						else hits?.[i].fitting.clear();
 					}
 					c.globalAlpha = alpha;
 				}
@@ -522,10 +533,12 @@ export function deckPainter(
 								: lead.transfer
 									? 1
 									: 0;
+					const sy = 48 * ((head.axisZ ? 2 : 0) + pass);
+					hits?.[2].joint[pass].at(all[couplingArt], 64 * state, sy, 64, 48, seam.x - tail.x - 32, seam.y - tail.y - 24);
 					c.drawImage(
 						all[couplingArt],
 						64 * state,
-						48 * ((head.axisZ ? 2 : 0) + pass),
+						sy,
 						64,
 						48,
 						seam.x - 32,
@@ -611,7 +624,7 @@ export function deckPainter(
 		}
 		const marks = preview?.marks.get(pad);
 		const routes = preview?.routes?.get(pad);
-		for (let i = 0; i < mounts.length; i++) {
+		for (let i = 0; i < seats.length; i++) {
 			const item = sockets[i];
 			const mark = marks?.[i];
 			// A failed tool can still be a legal swap destination.
@@ -624,8 +637,7 @@ export function deckPainter(
 					: mark === 'hover'
 						? '#a4e3ff'
 						: '#79e6b2';
-			const cx = x + mounts[i].x,
-				cy = y + mounts[i].y - 4;
+			const { x: cx, y: cy } = seats[i].cross;
 			registration(target, cx, cy, 43, mark ?? 'remove');
 			const route = routes?.[i];
 			if (mark && route && (!item || ghost))

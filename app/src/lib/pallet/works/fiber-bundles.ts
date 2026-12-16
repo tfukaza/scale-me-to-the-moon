@@ -213,5 +213,8 @@ export function cutSites(branches: Branch[], positions: readonly Point[], switch
 			}
 			placed.push(point);
 			return { index, label, point };
-		});
+		})
+		// Resizing can change which run is shortest. Keep each focused cut
+		// button on the same socket when the handle positions are redrawn.
+		.sort((a, b) => a.index - b.index || a.label.localeCompare(b.label));
 }

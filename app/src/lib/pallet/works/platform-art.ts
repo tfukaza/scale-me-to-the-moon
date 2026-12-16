@@ -1,4 +1,5 @@
 import motion from './chamber-motion.json';
+import type { ChamberTarget } from './chamber-targets';
 import type { Bay } from './module-trace';
 
 // Native 7:12 projection. tools/art/lunar/bake-platform.mjs registers the
@@ -45,7 +46,9 @@ export function paintChamber(
 	front: boolean,
 	screen: number,
 	motor?: Bay['motor'],
+	target?: ChamberTarget,
 ) {
+	const surface = front ? target?.front : target?.rear;
 	const key = tool === 'router' ? route : tool;
 	// A fibre pulse can outlast the switch stroke. Park the selected
 	// arm without retracting the other receiver on a two-output switch.
@@ -53,16 +56,28 @@ export function paintChamber(
 	if (key !== 'unwired' && phase < 6 && (selected || (motor && phase > 0))) {
 		const cells = motion[key][front ? 'front' : 'back'][Number(axisZ)];
 		const sweep = motor ? motorPose(key, motor.start, motor.end, screen) : phase ? motorPose(key, 0, 2, 1) : 0;
+		if (surface) {
+			for (let i = 0; i < 2; i++) {
+				const cell = cells[i ? 1 + sweep : 0];
+				if (cell) surface[i].at(img, cell[0], cell[1], cell[2], cell[3], cell[4], cell[5]);
+				else surface[i].clear();
+			}
+		}
 		layer(c, img, x, y, cells[0]);
 		if (cells.length > 1) layer(c, img, x, y, cells[1 + sweep]);
 		return;
 	}
 	const row = chambers[tool] + (tool !== 'router' ? 0 : route === 'unwired' ? 3
 		: route === 'solo' ? 0 : route === 'soloB' ? 1 : routes[route]);
+	const sx = 104 * (phase + (front ? 7 : 0)), sy = 112 * (row + (axisZ ? 8 : 0));
+	if (surface) {
+		surface[0].at(img, sx, sy, 104, 112, -52, -80);
+		surface[1].clear();
+	}
 	c.drawImage(
 		img,
-		104 * (phase + (front ? 7 : 0)),
-		112 * (row + (axisZ ? 8 : 0)),
+		sx,
+		sy,
 		104,
 		112,
 		x - 52,
