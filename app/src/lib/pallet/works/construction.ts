@@ -81,12 +81,23 @@ function fits(floor: Floor, positions: Point[], pad: number, p: Point) {
 	const start = floor.positions[pad];
 	if (p.x === start.x && p.y === start.y) return true;
 	const { w, h } = floor.b;
-	if (p.x < 128 || p.x > w - 128 || p.y < 145 || p.y > h - 58 - 36 / floor.unit) return false;
+	// A registered home can already sit inside the usual camera margin.
+	// Allow steps along that edge and back toward the middle.
+	if (
+		p.x < Math.min(128, start.x) || p.x > Math.max(w - 128, start.x) ||
+		p.y < Math.min(145, start.y) || p.y > Math.max(h - 58 - 36 / floor.unit, start.y)
+	) return false;
 	for (let i = 0; i < positions.length; i++) {
 		if (i === pad) continue;
-		for (const other of [positions[i], floor.positions[i]]) {
+		const anchor = floor.positions[i];
+		for (const other of [positions[i], anchor]) {
 			const dx = Math.abs(p.x - other.x), dy = Math.abs(p.y - other.y);
-			if (dx < 236 && dy < 190) return false;
+			if (dx >= 236 || dy >= 190) continue;
+			// Only an already tight pair may share a shorter aisle. Keep
+			// their horizontal clearance. Where the two 164px cases and
+			// a 16px gutter don't fit side by side, protect both axes.
+			const across = Math.abs(start.x - anchor.x), down = Math.abs(start.y - anchor.y);
+			if (down >= 190 || dx < across || (across < 180 && dy < down)) return false;
 		}
 	}
 	return true;

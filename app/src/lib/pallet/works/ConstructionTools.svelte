@@ -4,6 +4,7 @@
 	import type { YardArt } from '../scene';
 	import { lots, nearest, type CutHandle, type Floor, type Layout, type Tool } from './construction';
 	import { printFloor } from './floor';
+	import { rigFor } from './modem';
 	import type { Playback } from './playback';
 
 	let { floor, base, play, art, layout, field, tool, start, choose, put, cut, cuts, cutting = $bindable(-1), platforms, tutorial }: {
@@ -27,23 +28,37 @@
 	const card = $derived(play.shift.card);
 	const unit = $derived(floor.unit);
 	const selected = $derived(typeof tool === 'number' ? tool : -1);
-	const samples = $derived.by(() => layout.map((site, i) => {
-		if (site) return;
-		// Use the actual idle artwork, including the right crane span,
-		// for the placement silhouette and its matching inventory icon.
+	function sample(i: number, point: Point) {
+		const positions = floor.positions.slice();
+		positions[i] = point;
 		const image = document.createElement('canvas');
-		const draw = printFloor(image, floor.b, floor.positions, art, play, undefined, { sample: i });
+		const draw = printFloor(image, floor.b, positions, art, play, undefined, { sample: i });
 		draw(0, true);
-		const { x, y } = floor.positions[i];
+		const { x, y } = point;
 		const w = platforms.has(i) ? 264 : card.pads[i].kind === 'client' ? 360 : 164, h = 236;
 		const icon = document.createElement('canvas');
 		icon.width = w;
 		icon.height = h;
 		icon.getContext('2d')!.drawImage(image, w / 2 - x, h - 66 - y);
 		return icon;
-	}));
+	}
+	const samples = $derived(layout.map((site, i) => site ? undefined : sample(i, floor.positions[i])));
+	const sites = $derived(selected < 0 ? [] : lots(base, floor, selected, card.pads[selected].kind === 'client'));
+	let spot = $derived(sites[0]);
+	// A launch dock near the edge can need a shorter boom. Sample once
+	// per possible span so moving the pointer never redraws the floor.
+	const cranes = $derived.by(() => {
+		if (selected !== 0 || card.cargo !== 'order' || card.pads[0].kind !== 'client' || !samples[0]) return;
+		const variants = new Map([[rigFor(floor.positions[0]), samples[0]]]);
+		for (const { point } of sites) {
+			const rig = rigFor(point);
+			if (!variants.has(rig)) variants.set(rig, sample(0, point));
+		}
+		return variants;
+	});
+	const preview = $derived(cranes && spot ? cranes.get(rigFor(spot.point)) : samples[selected]);
 	function paint(canvas: HTMLCanvasElement, i: number, mini = false) {
-		const sheet = samples[i];
+		const sheet = mini ? samples[i] : preview;
 		if (!sheet) return;
 		const scale = mini ? Math.min(42 / sheet.width, 38 / sheet.height) : 1;
 		canvas.width = Math.round(sheet.width * scale);
@@ -52,8 +67,6 @@
 		c.imageSmoothingEnabled = false;
 		c.drawImage(sheet, 0, 0, canvas.width, canvas.height);
 	}
-	const sites = $derived(selected < 0 ? [] : lots(base, floor, selected, card.pads[selected].kind === 'client'));
-	let spot = $derived(sites[0]);
 	$effect(() => {
 		const options = sites;
 		if (!options.length) return;

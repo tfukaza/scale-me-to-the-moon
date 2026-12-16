@@ -34,8 +34,45 @@ async function brackets(host, part = false) {
 	if (part) assert.deepEqual(report.tool, [true, true, true]);
 }
 
+// The outboard modem retracts by one truss at this desktop width.
+// Measure the red tip from the pad center in native pixels on both canvases.
+async function dockPreview(browser) {
+	const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' });
+	await page.routeWebSocket('**/*', () => {});
+	await page.goto(site + '/campaign?chapter=first-server&goal=1', { waitUntil: 'networkidle' });
+	await page.locator('[data-build="0"]').click();
+	const ghost = page.locator('[data-foundation="0"]');
+	const reach = () => page.evaluate(() => {
+		const preview = document.querySelector('[data-foundation="0"] canvas');
+		const c = preview ?? document.querySelector('.field canvas');
+		const r = c.getBoundingClientRect();
+		const plate = document.querySelector('[data-pad="0"]')?.getBoundingClientRect();
+		const center = preview ? c.width / 2 : Math.round((plate.x + plate.width / 2 - r.x) * c.width / r.width);
+		const { data } = c.getContext('2d').getImageData(0, 0, center, c.height);
+		for (let x = 0; x < center; x++) {
+			for (let i = x * 4; i < data.length; i += center * 4) {
+				if (data[i + 3] > 128 && data[i] > 92 && data[i] > 1.6 * Math.max(data[i + 1], data[i + 2]))
+					return center - x;
+			}
+		}
+	});
+	await ghost.waitFor();
+	const extended = await reach();
+	await ghost.press('ArrowLeft');
+	const short = await reach();
+	assert(extended - short > 40, 'Preview must retract near the edge');
+	await ghost.press('ArrowRight');
+	assert.equal(await reach(), extended);
+	await ghost.press('ArrowLeft');
+	await ghost.press('Enter');
+	await page.locator('[data-pad="0"]').waitFor();
+	assert.equal(await reach(), short, 'Crane moved during placement');
+	await page.close();
+}
+
 const browser = await chromium.launch();
 try {
+	await dockPreview(browser);
 	for (const deviceScaleFactor of [1.25, 2]) {
 		const page = await browser.newPage({ viewport: { width: 1440, height: 880 }, deviceScaleFactor });
 		page.setDefaultTimeout(4000);

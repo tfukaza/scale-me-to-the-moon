@@ -59,9 +59,43 @@ it('reprojects relative half tiles without changing a single workload measuremen
 			expect(point.y).toBe(base.positions[1].y + 7 * by.y);
 			expect(point.x).toBeGreaterThanOrEqual(128);
 			expect(point.x).toBeLessThanOrEqual(base.b.w - 128);
+			for (const i of [0, 2]) expect(Math.abs(point.x - base.positions[i].x)).toBeGreaterThanOrEqual(236);
 		}
 	}
 	expect(play.receipt).toEqual(receipt);
+});
+
+it('keeps a keyboard step available at tight desktop homes and restores the chosen site', () => {
+	for (const [floor, pad, dx, dy] of [
+		// S3 between the two FFmpeg rows and the right edge.
+		[geometry(938, 720, 1, 5, false, true), 4, 0, 14],
+		// Elasticsearch starts above the usual roof allowance.
+		[geometry(1091, 810, 1.25, 6, false, true, false, 642, true), 5, 0, 14],
+		// Kafka shares a row with the Redis controls.
+		[geometry(790, 600, 1, 6, false, true, false, undefined, true), 4, 0, -14],
+		// The two owners are stacked closer than the usual aisle.
+		[geometry(1360, 1024, 1.25, 4, false, true, false, 856, 'stamps'), 3, -24, 0],
+	] as const) {
+		const start = floor.positions[pad];
+		const sites = lots(floor, floor, pad, false);
+		const target = { x: start.x + dx, y: start.y + dy };
+		const chosen = nearest(sites, target.x, target.y);
+		expect(chosen.point).toEqual(target);
+		const saved = floor.positions.map((_, i) => i === pad ? chosen.by : home);
+		expect(sitePlan(floor, saved).positions).toEqual(floor.positions.with(pad, target));
+		for (const { point } of sites) {
+			expect(point.y).toBeGreaterThanOrEqual(Math.min(145, start.y));
+			expect(point.x).toBeLessThanOrEqual(Math.max(floor.b.w - 128, start.x));
+			for (const [i, neighbor] of floor.positions.entries()) {
+				if (i === pad) continue;
+				const across = Math.abs(point.x - neighbor.x);
+				const down = Math.abs(point.y - neighbor.y);
+				if (across >= 236 || down >= 190) continue;
+				expect(across).toBeGreaterThanOrEqual(Math.abs(start.x - neighbor.x));
+				if (across < 180) expect(down).toBeGreaterThanOrEqual(Math.abs(start.y - neighbor.y));
+			}
+		}
+	}
 });
 
 it('keeps unpowered installations separate from live wires and validates old save input', () => {
