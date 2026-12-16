@@ -6,7 +6,9 @@ Run the game from `app` with `npm run dev` and open [/preview/factory-art](http:
 
 The game and recorders share [the 30 fps setting](../../../app/src/lib/ui/animation-rate.json). Use `capture-rate.mjs` when recording a new comparison. `frameStep` advances by the difference between successive rounded timestamps so thirty frames cover exactly one second. `pauseForCapture` positions the camera between browser refreshes before playback begins. Trigger edits by elapsed time with `frameAt`.
 
-With the game running, run `node verify-animation.mjs` from this directory for a live desktop and phone check. Run `node --test capture-rate.test.mjs` for long captures and edits across cuts. Rebuild [Node.js](../../../docs/game/recordings/access-check.mp4) with `node record-pace.mjs access` and [RabbitMQ](../../../docs/game/recordings/broker-lanes.mp4) with `node record-pace.mjs queues`. Earlier study footage retains its original timing.
+With the game running, run `node verify-animation.mjs --desktop` from this directory for desktop timing. Omit the flag for desktop and phone checks. Run `node --test capture-rate.test.mjs` for long captures and edits across cuts. Rebuild [Node.js](../../../docs/game/recordings/access-check.mp4) with `node record-pace.mjs access` and [RabbitMQ](../../../docs/game/recordings/broker-lanes.mp4) with `node record-pace.mjs queues`. Earlier study footage retains its original timing.
+
+Run `node verify-crafting.mjs` to check both storage layouts, the edit stepper and all five optional shifts. Capture the [shared nozzle](../../../docs/game/recordings/rocket-crafting.mp4) with `node record-pace.mjs crafting` or the [two spare engines](../../../docs/game/recordings/repairs-first.mp4) with `node record-pace.mjs repairs`. Each clip shows the failed design followed by a full 1× launch after a change to one socket.
 
 ## Release artwork
 

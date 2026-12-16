@@ -34,6 +34,7 @@ const modes = [
 	'cache',
 	'access',
 	'crafting',
+	'repairs',
 	'modem',
 ];
 if (!modes.includes(name)) throw Error('Choose ' + modes.join(', '));
@@ -68,7 +69,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	const camera =
 		name === 'modem' ? port : name === 'jobs' ? phone : name === 'opener' ? opener : floors ? tower : pad ? close : adjacent ? deck : wide;
 	const page = await browser.newPage(
-		name === 'crafting' ? { viewport: { width: 1360, height: 840 }, deviceScaleFactor: 1 } : camera,
+		name === 'crafting' || name === 'repairs' ? { viewport: { width: 1360, height: 840 }, deviceScaleFactor: 1 } : camera,
 	);
 	const path = site + '/campaign?chapter=' + chapter + '&goal=' + goal + (extra ? '&extra=1' : '');
 	const key = chapter + '/' + goal;
@@ -150,7 +151,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	);
 	const done = once(encoder, 'exit');
 	try {
-		if (!build && !closeup && !floors && name !== 'modem' && name !== 'crafting')
+		if (!build && !closeup && !floors && name !== 'modem' && name !== 'crafting' && name !== 'repairs')
 			await page.getByRole('button', { name: '▶ Run', exact: true }).evaluate((b) => b.click());
 		if (skip) await page.clock.runFor(skip * 1000);
 		// Start both runs at 1×. Then use Replay to follow just the first job.
@@ -171,6 +172,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 			}
 			if(name === 'modem' && f === fps) await page.getByRole('button',{name:'▶ Run',exact:true}).click();
 			if (name === 'crafting') await craft(page, f);
+			if (name === 'repairs') await repair(page, f);
 			if (name === 'platform') await demonstrate(page, f);
 			if (name === 'router' || swap) await owners(page, f);
 			if (adjacent) await placeRouter(page, f);
@@ -230,6 +232,21 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	}
 	if ((await done)[0] !== 0) throw Error(chapter);
 	await page.close();
+}
+// Compare both clocks, then tap the actual engine output to move
+// assembly ahead of the rush. Follow the full new workload at 1×.
+async function repair(page, frame) {
+	const hit = (name) => page.getByRole('button', { name, exact: true }).first().evaluate((b) => b.click());
+	switch (frame / fps) {
+		case 1: return hit('Finish');
+		case 4:
+			assert.match(await page.locator('#recipe-times').innerText(), /60 ms/);
+			return page.locator('[data-switch="4"]').evaluate((b) => b.click());
+		case 5: return hit('▶ Run');
+		case 30:
+			assert.match(await page.locator('#recipe-times').innerText(), /60 → 48 ms/);
+			assert.equal(await page.locator('.result.passed').count(), 1);
+	}
 }
 // Start with copies, trace the write fan-out, then leave a key inside
 // each engine. The launch plays at the game's normal speed.
@@ -506,7 +523,10 @@ async function compare() {
 	console.log(path);
 }
 try {
-	if (name === 'crafting') {
+	if (name === 'repairs') {
+		await film('indexes', 2, 32, { extra: true, pins: [0, 0, 1, 0, 0], clip: 'spares' });
+		await stitch(['spares'], 'repairs-first');
+	} else if (name === 'crafting') {
 		await film('product-catalog', 2, 42, { extra: true, pins: [0, 0, 0, 0], clip: 'nozzle' });
 		await stitch(['nozzle'], 'rocket-crafting');
 	} else if (name === 'modem') {

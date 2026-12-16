@@ -32,7 +32,26 @@ A correction rewrites each changed row once, including parents with embedded cop
 
 The first deadline rewards one read per crew. The second rewards updating the nozzle once. The third rewards sharing the intermediate part. The updated tank and nozzle both affect one of the same engine rows, which therefore needs just one rewrite. All 16 layouts per shift deliver the right revisions. Only the observed deadlines distinguish them. [The scenario script](scripts/kits-product-catalog.md) lists the fictional service costs.
 
-The press makes a physical rocket on every read, even when one row contains the entire blueprint. These labs isolate data layout. Preassembling finished products on the write path is a separate experiment. The current workloads serialize the edit before the rush. [The resource tests](../../app/src/lib/game/resources/__tests__/recipe-store.test.ts) also exercise duplicate books with a shared cover, missing keys, invalid recipes and stale commits.
+These first three shifts isolate data layout. The press assembles a physical rocket on every read, even when one row contains the entire blueprint. The current workloads serialize the edit before the rush. [The resource tests](../../app/src/lib/game/resources/__tests__/recipe-store.test.ts) also exercise duplicate books with a shared cover, missing keys, invalid recipes and stale commits.
+
+## The repair shop
+
+[Play Two spares](http://localhost:5173/campaign?chapter=indexes&goal=1&extra=1) after Junior’s **A changed nozzle**, then use **Next lab** for **Repairs first**. [Watch the 1× desktop run](recordings/repairs-first.mp4). Each engine now has two customers. Repair crews order the engine itself while launch crews want a whole rocket. Watch two spare engines rise into their own wells. The other six wells hold the rockets.
+
+Tap the engine at the end of the Node.js recipe to choose **On order** or **On save**. On order puts the press on the read path. On save stores the finished engine, a small example of a materialized view. Saving a key still preserves the recipe. A change to the value behind the key also requires refreshing any finished product built from that value.
+
+| Shift and layout | Press | Save | Both spares | Last rocket |
+| --- | --- | ---: | ---: | ---: |
+| Two spares · copies | On order | 71 ms | 60 ms | 208 ms |
+| Two spares · nozzle key | On order | **15 ms** | 92 ms | **296 ms** |
+| Two spares · engine key | On order | **29 ms** | 60 ms | **264 ms** |
+| Repairs first · engine key | On order | 36 ms | 60 ms | 264 ms |
+| Repairs first · nozzle key | On save | 158 ms | 48 ms | 156 ms |
+| Repairs first · engine key | On save | **100 ms** | **48 ms** | **252 ms** |
+
+Both highlighted designs clear the first shift. One saves 14 ms sooner. The other gets the last rocket out 32 ms sooner because each repair crew skips a lookup in front of the same line. Switch between them and compare both clocks on the floor.
+
+The second shift adds an urgent repair deadline and updates the tank as well. The shared engine design now spends 40 ms fetching two plans, 24 ms pressing two engines and 36 ms saving four rows. Engine-only orders need no press time and each rocket needs just one stroke. Putting finished engines in all six plans speeds up launches but fails the save deadline. All 32 layouts per shift were replayed against the same orders. The same press and database process both products. See [the workload and assumptions](scripts/kits-indexes.md).
 
 ## Original interaction sketch
 
