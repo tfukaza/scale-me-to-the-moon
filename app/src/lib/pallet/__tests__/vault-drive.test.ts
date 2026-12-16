@@ -86,6 +86,36 @@ it('seats a read under the rim with a permanent original and retracts the write 
 	expect(pose('write', 93.75).slice(3, -1)).toEqual([tray(true, 15), ascending[3]]);
 });
 
+it('runs the same raised carton behind the lintel on the way in and out', () => {
+	const [u, v] = atlas.positions[12].record;
+	const { x: left, edge } = atlas.lintel;
+	for (const action of ['write', 'read', 'copy'] as const) {
+		const pen = drawing();
+		pose(action, action === 'read' ? 62.5 : 37.5, { pen });
+		expect(pen.rect.mock.calls).toHaveLength(44);
+		for (const [i, [x, y, width, height]] of pen.rect.mock.calls.entries()) {
+			expect(x).toBe(u - 22 + i);
+			expect(y).toBe(edge[x - left]);
+			expect(width).toBe(1);
+			expect(y + height).toBe(v + 8);
+		}
+	}
+});
+
+it('keeps the replica jaw and the same write carrier through copies, without fitting a primary', () => {
+	const settings = { replica: true };
+	const open = atlas.attachments[1];
+	const closed = atlas.attachments[5];
+	expect(pose('idle', 0, settings)).toContainEqual(open);
+	expect(pose('copy', 0, settings)).toContainEqual(open);
+	const applied = pose('copy', 50, settings);
+	expect(applied).toContainEqual(closed);
+	expect(applied.some(([x, y]) => x === 176 && y === 260)).toBe(true);
+	expect(pose('copy', 100, settings)).toContainEqual(open);
+	expect(pose('read', 50, settings)).toContainEqual(open);
+	expect(pose('idle', 0)).not.toContainEqual(open);
+});
+
 it('starts a waiting pickup at the exact apron position and clears the shutter before lifting', () => {
 	const options = { magazine: true, queued: true };
 	const admitted = pose('read', 0, options);

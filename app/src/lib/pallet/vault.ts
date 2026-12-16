@@ -150,6 +150,26 @@ export function bufferSlot(pad: Machine, x: number, y: number): Point {
 function moduleFrame(ctx: Pen, art: HTMLImageElement, x: number, y: number, index: number) {
 	stamp(ctx, art, x, y, anchors.attachments[index]);
 }
+
+// As the high fork clears its shelf the top of a revised carton passes
+// behind the crossmember. The front winch also crosses this opening, so
+// keep those baked pixels intact instead of repainting the lintel over it.
+function forkCargo(ctx: Pen, x: number, y: number, record: readonly number[], key: number, version: number) {
+	const [u, v] = record;
+	const raised = v < anchors.pockets[0][1];
+	if (raised) {
+		const { x: left, edge } = anchors.lintel;
+		ctx.save();
+		ctx.beginPath();
+		for (let dx = u - 22; dx < u + 22; dx++) {
+			const top = edge[Math.max(0, Math.min(edge.length - 1, dx - left))];
+			ctx.rect(x + dx, y + datum + top, 1, 1 + v + 7 - top);
+		}
+		ctx.clip();
+	}
+	box(ctx, x + u, y + datum + v + 7, key, version);
+	if (raised) ctx.restore();
+}
 // Project the carton, fork and carriage together. A read plays the same motion in reverse.
 // Empty pockets never supply a carton. On a read the original stays in place.
 export function vault(
@@ -210,8 +230,9 @@ export function vault(
 		stamp(ctx, art, x, y, anchors.drive[reach > 0 && !writing ? reach + 6 : reach]);
 	}
 	if (replica) moduleFrame(ctx, art, x, y, 0);
-	if (phase >= 0) {
-		const jaw = copying && !still ? Math.round(4 * Math.sin(Math.PI * progress)) : phase;
+	if (phase >= 0 || (postgres && replica)) {
+		// A follower's coupling stays bolted to the housing between copies.
+		const jaw = copying && !still ? Math.round(4 * Math.sin(Math.PI * progress)) : Math.max(0, phase);
 		moduleFrame(ctx, art, x, y, jaw + (purge ? 6 : 1));
 	}
 	for (let j = 0; j < Math.min(records.length, anchors.pockets.length); j++) {
@@ -256,13 +277,14 @@ export function vault(
 				order.key,
 				order.version,
 				!contact && writing,
-				!!order.write,
+				writing,
 			);
 			if (contact)
-				box(
+				forkCargo(
 					ctx,
-					x + record[0],
-					y + datum + record[1] + 7,
+					x,
+					y,
+					record,
 					order.key,
 					writing ? order.version : records[slot].version,
 				);

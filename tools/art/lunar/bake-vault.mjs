@@ -85,9 +85,33 @@ try {
 		)));
 	const attachment = async (i) =>
 		bitmap(await page.evaluate(async (i) => (await import('/pallet-vault.js')).attachment(i), i), 'module ' + i);
+	info.spring = [];
+	for (const rise of [2, 1, -1]) {
+		const frame = await stableFrame(
+			page,
+			async (args) => (await import('/pallet-vault.js')).attachment(...args),
+			[5, rise],
+			'Dispatch shoe ' + rise,
+		);
+		info.spring.push({ rise, frame: atlas.add(frame) });
+	}
 	// The upper lip shields the carton, but never overpaint the winch or
 	// hydraulic line. Retain only pixels visible in every full depth pass.
 	const lintel = await attachment(13);
+	// The highest tape can project above the steel lintel. Clip it to the
+	// lower silhouette even where the front winch obscures the lintel itself.
+	const edge = [];
+	let left;
+	for (let x = 0; x < lintel.width; x++)
+		for (let y = lintel.height - 1; y >= 0; y--)
+			if (lintel.data[4 * (y * lintel.width + x) + 3]) {
+				left ??= x;
+				assert.equal(x, left + edge.length, 'Discontinuous upper aperture');
+				edge.push(y - 122 + 1);
+				break;
+			}
+	assert.ok(edge.length);
+	info.lintel = { x: left - 80, edge };
 	info.attachments = [];
 	for (let i = 0; i <= 12; i++) {
 		const frame = await attachment(i);
@@ -98,11 +122,28 @@ try {
 				if (poses.every((f) => f.data.readUInt32BE(j) === pixel) && drives.every((f) => f.data.readUInt32BE(j) === pixel))
 					frame.data.writeUInt32BE(pixel, j);
 			}
+			checkSeal(frame);
 		}
 		info.attachments.push(atlas.add(frame));
 	}
 } finally {
 	await browser.close();
+}
+// The taller revision must have a recognizable silhouette in either
+// pocket, independent of the selected runtime tint. Use alpha only.
+function checkSeal(face) {
+	for (const [u, v] of info.pockets) {
+		let visible = 0;
+		for (let y = 0; y < 36; y++)
+			for (let x = 0; x < 44; x++) {
+				const head = 4 * ((224 + y) * cargo.width + x) + 3;
+				if (cargo.data[head] || !cargo.data[head + 132 * 4]) continue;
+				const dx = u + x - 22, dy = v + y - 28;
+				if (dy < info.lintel.edge[dx - info.lintel.x]) continue;
+				if (!face.data[4 * ((dy + 122) * face.width + dx + 80) + 3]) visible++;
+			}
+		assert.ok(visible >= 8, 'Stock opening hides revision seal at ' + [u, v]);
+	}
 }
 // Measure the rim and travel once. Every pose uses the shared cargo sheet
 // at runtime, with the cut made on exactly these native pixel boundaries.

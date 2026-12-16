@@ -2,7 +2,7 @@
 // are all dimensioned in the same space as the request pallet.
 import * as T from 'three';
 import { releaseFrame } from './models.js';
-import { projectPoint } from './infrastructure.js';
+import { pedestal, projectPoint, rise } from './infrastructure.js';
 import { postgresHead, postgresTrunk } from './guestbook.js';
 import { dark, iron, pewter, nickel, lamp, ease, panel } from './mechanics.js';
 // Blue phosphate housings, blackened steel and rubbed aluminium guides.
@@ -15,11 +15,14 @@ const blue = 0x476985,
 	highlight = 0xd5d1bc,
 	recess = 0x13181d;
 const pockets = [
-	[17, 31, 58],
+	// The high seal needs clearance below the crossmember at the game camera.
+	[17, 31, 52],
 	[17, 31, 25],
 ];
 const inlet = [-39, 45, 8],
 	copy = [42, -24, 13];
+const receiving = [-18, 31, 8];
+const throat = 13;
 const project = ([x, z, h]) => projectPoint(x, z, h);
 const width = 160,
 	depth = 176,
@@ -61,10 +64,10 @@ function roof({ block, profile, post }) {
 	}
 }
 function lintel({ block, shaft }) {
-	block(0, 40, 86, 81, 5, 9, casting);
-	block(0, 43, 87, 80, 1, 6, shoe);
-	block(0, 43, 85, 71, 1, 2, recess);
-	for (const x of [-36, -16, 16, 36]) shaft(x, 44, 90, 1.1, 1.1, iron);
+	block(0, 40, 88, 81, 5, 7, casting);
+	block(0, 43, 89, 80, 1, 5, shoe);
+	block(0, 43, 88, 71, 1, 1, recess);
+	for (const x of [-36, -16, 16, 36]) shaft(x, 44, 91, 1.1, 1.1, iron);
 }
 // The narrow face carries the pressure gauge, oil return and service covers.
 // The return pipes terminate at the sill, independent of the moving hoist.
@@ -162,6 +165,14 @@ function housing(m, cover = roof) {
 	for (let j = -2; j <= 2; j++) shaft(x + j * 4, z, 6, 2, 18, j % 2 ? nickel : iron);
 	block(x, z + 10, 1, 21, 2, 5, iron);
 	block(x, z + 11, 5, 20, 1, 1, casting);
+	// The open pallet elevator seats over a blackened receiver. Keep the
+	// sill fixed on the deck when the carriage climbs to either pocket.
+	const [u, v, h] = receiving;
+	block(u, v, h - 1, 28, 28, 0.5, recess);
+	for (const sign of [-1, 1]) {
+		block(u + sign * (throat + 1), v, 3, 2, 28, 4.5, casting);
+		block(u, v + sign * (throat + 1), 4, 26, 2, 3.5, iron);
+	}
 }
 function pose(n, slot) {
 	const t = n / 36,
@@ -171,7 +182,7 @@ function pose(n, slot) {
 	const reach = ease((t - 0.31) / 0.26);
 	const extend = reach - ease((t - 0.62) / 0.1);
 	const pick = 2.8 * (ease((t - 0.23) / 0.08) - ease((t - 0.57) / 0.05));
-	const table = [-18, 31, deck];
+	const table = [receiving[0], receiving[1], deck];
 	const record = [-18 + 35 * reach, 31, reach === 1 ? h + pick : deck + 7 + pick];
 	return { record, table, extend, pick, up };
 }
@@ -184,8 +195,12 @@ function carriage(m, { table, extend, pick, up }) {
 		block(x + j * 12, 26, h - 5, 4, 23, 5, pewter);
 		block(x + j * 12, 26, h, 4, 23, 1, casting);
 	}
-	block(x, z, h - 6, 30, 25, 4, navy);
-	block(x, z, h - 2, 31, 26, 2, pewter);
+	// A ring instead of a solid table. The pallet passes up through the
+	// center before the fork closes underneath its load.
+	for (const s of [-1, 1]) {
+		block(x + s * (throat + 1), z, h - 6, 2, 26, 5, navy);
+		block(x + s * (throat + 1), z, h - 1, 2, 26, 1, pewter);
+	}
 	block(x, z + 13, h - 6, 31, 3, 6, casting);
 	shaft(x, z + 15, h - 3, 2.5, 23, shoe, true);
 	for (const s of [-1, 1]) {
@@ -196,8 +211,9 @@ function carriage(m, { table, extend, pick, up }) {
 	for (const j of [-1, 1]) shaft(x + j * 7, z + 15, h - 3, 2.7, 1.6, up > 0.1 ? 0x9a4e42 : iron, true);
 	block(x, 20, h, 25, 3, 7, iron);
 	for (const j of [-1, 1]) {
-		block(x + 17.5 * extend, z + j * 7, h + 3 + pick, 19 + 35 * extend, 3.2, 2.5, shoe);
-		block(x + 35 * extend, z + j * 7, h + 5 + pick, 17, 3.2, 1.2, nickel);
+		const rail = z + j * (7 + (1 - ease(up * 4)) * 6);
+		block(x + 17.5 * extend, rail, h + 3 + pick, 19 + 35 * extend, 3.2, 2.5, shoe);
+		block(x + 35 * extend, rail, h + 5 + pick, 17, 3.2, 1.2, nickel);
 	}
 	// A single cable winds onto the drum behind the exposed bearing.
 	post(-32, 42, h - 2, 1.15, 95 - h, nickel);
@@ -229,7 +245,7 @@ function face(m, hot) {
 	for (const h of [43, 51]) box(-37, 45, h, 6, 1, 4, lamp(hot ? 0xff4a2c : 0x92c3b5));
 	shaft(35, 44, 86, 2, 1, nickel);
 }
-function module(m, index) {
+function module(m, index, travel = 0) {
 	const { block, box, shaft } = m;
 	if (index === 0) {
 		// A follower has paired horizontal actuators instead of the single gauge.
@@ -251,10 +267,14 @@ function module(m, index) {
 	block(x, z, 1, 20, 27, 8, cobalt);
 	block(x, z, 9, 22, 26, 2, nickel);
 	block(x, z, 11, 20, 25, 2, dark);
+	// Only the sprung shoe follows the load. The steel surround and
+	// the row of lamps stay fixed when the slide hits its stop.
+	const seat = h + travel * pedestal / rise;
 	for (const j of [-1, 1]) {
 		const p = z + j * (11 - phase * 1.8);
-		block(x, p, h, 22, 4, 5, purge ? 0x9b5143 : 0x438580);
-		block(x, p, h + 5, 22, 4, 1, nickel);
+		if (travel > 0) block(x, p, h - 0.1, 19, 3, seat - h + 0.2, iron);
+		block(x, p, seat, 22, 4, 5, purge ? 0x9b5143 : 0x438580);
+		block(x, p, seat + 5, 22, 4, 1, nickel);
 	}
 	for (let j = 0; j < 5; j++)
 		box(x + 10, z - 8 + j * 4, 3, 1, 2.4, 4, j <= phase ? lamp(purge ? 0xff935e : 0x6af3cb) : iron);
@@ -277,18 +297,21 @@ export function vault(index, frame) {
 		data,
 		table: project(state.table),
 		// Both the hoist and the incoming pallet share this deck opening.
-		mouth: [[-13, 13], [13, 13], [13, -13]].map(([u, v]) => projectPoint(x + u, z + v, h)),
+		mouth: [[-throat, throat], [throat, throat], [throat, -throat]].map(([u, v]) => projectPoint(x + u, z + v, h)),
 		record: project(state.record),
 		pockets: pockets.map(project),
 		inlet: project(inlet),
 		copy: project(copy),
 	};
 }
-export function attachment(index) {
+export function attachment(index, travel = 0, reverse = false) {
 	return releaseFrame(
-		(m) => {
+		(m, first, move, scene) => {
+			const start = first();
 			if (index === 13) lintel(m);
-			else module(m, index);
+			else module(m, index, travel);
+			if (travel)
+				for (let i = start; i < first(); i++) scene.children[i].renderOrder = reverse ? first() - i : i;
 		},
 		width,
 		depth,
