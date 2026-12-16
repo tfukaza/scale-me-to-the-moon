@@ -70,7 +70,11 @@ it('reuses the installed filter, read sources and cache across a change in audie
 	const results = (pins: number[]) => shift.measure(pins).checks.map((c) => c.value);
 	expect(results([2, 1, 2, 0])).toEqual([85.71, 16, 330, 0]);
 	expect(results([2, 1, 2, 1])).toEqual([28.57, 16, 330, 0]);
-	expect(results([3, 1, 3, 0])).toEqual([95.24, 48, 650, 0]);
+	// The last three deliveries are still pending when the wave reaches
+	// the app at 4404. A copy committed at 4410 cannot change its order.
+	const early = shift.measure([3, 1, 3, 0]);
+	expect(early.checks.map((c) => c.value)).toEqual([92.86, 48, 650, 0]);
+	expect(early.marks.filter((m) => m.slip && !m.slip.complete).map((m) => m.key)).toEqual([0, 1, 2]);
 	expect(results([2, 1, 2, 2])).toEqual([95.24, 16, 330, 0]);
 	const valid: number[][] = [];
 	for (let send = 0; send < 5; send++)

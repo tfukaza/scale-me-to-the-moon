@@ -272,10 +272,11 @@ export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, hold:
 						? query && reply.input?.order.actual.length
 						: reply.order?.actual.some((piece) => piece.via !== 'secondary');
 				const input = reply.key % 3;
-				// A cache hit has no DB reservation. Display its measured return
-				// only, leaving the two readers' shared query unduplicated.
-				const start = query?.at ?? departure(reply);
-				const end = query?.until ?? reply.at;
+				// A cached tray passes through Filter during the probe, even
+				// when Clone's SQL queue delays the eventual merged reply.
+				const probe = source === 'filter' ? reply.readProbe : undefined;
+				const start = query?.at ?? probe?.depart ?? departure(reply);
+				const end = query?.until ?? probe?.returned ?? reply.at;
 				work(i, screen(start), screen(end), input, input + (packed ? 3 : 0));
 			}
 		}

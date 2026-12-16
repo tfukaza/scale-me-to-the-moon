@@ -180,6 +180,28 @@ it('keeps every opening handoff visible and never swaps a sampled parcel in mid-
 	expect(seen).toBeGreaterThan(8);
 });
 
+it('gives each cold reader and the first warm tray visible time without stretching the whole queue', () => {
+	const { pace } = new Playback(landing, [2, 1, 2, 2, 1, 1, 0, 0, 0]);
+	const time = (a: number, b: number) => pace.screenAt(b) - pace.screenAt(a);
+	for (const at of [810, 890, 1704, 1710]) expect(time(at, at + 10)).toBeGreaterThan(500);
+	expect(time(820, 890)).toBeLessThan(time(810, 820));
+	expect(pace.length).toBeLessThanOrEqual(24000.00001);
+});
+
+it('counts only the last parallel branch toward the delay and never invents a hit query', () => {
+	const { marks } = growth.measure([2, 1, 2, 2, 1, 1, 0, 0, 0]);
+	const late = marks.find((m) => m.slip?.late)!;
+	expect(late.diagnosis).toEqual({ pad: 4, summary: 'Crew 6 · DB wait 162 ms · 8 ms late' });
+	const queries = marks.filter((m) => m.request === late.request && m.pad === 4);
+	expect(queries.map((m) => [m.readVia, m.text])).toEqual([
+		['clone', 'Crew 6 · DB read 10 ms · Wait 52 ms'],
+		['filter', 'Crew 6 · DB read 20 ms · Wait 162 ms'],
+	]);
+	const warm = marks.find((m) => m.slip && m.request?.at === 1700)!;
+	expect(warm).toMatchObject({ at: 1728, readProbe: { depart: 1704, returned: 1714 } });
+	expect(marks.filter((m) => m.request === warm.request && m.pad === 4).map((m) => m.readVia)).toEqual(['clone']);
+});
+
 it('retains a meaningful choice between the two orders as the workload grows', () => {
 	const purge = (pins: number[]) => pins.map((pin, i) => (i === 3 ? 2 : pin));
 	expect(growth.measure(purge(directFirst)).checks[0].value).toBe(90.48);

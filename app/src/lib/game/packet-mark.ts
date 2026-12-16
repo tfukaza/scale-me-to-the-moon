@@ -127,6 +127,8 @@ export interface Mark {
 	};
 	/** Sources actually queried during a lookup or combined on its outgoing reply. */
 	readVia?: 'filter' | 'clone' | 'both';
+	/** Actual Redis round trip for this request, including hits without a SQL leg. */
+	readProbe?: { readonly depart: number; readonly returned: number };
 	/** Snapshot at the first reader's output, before the next lookup. */
 	handoff?: { source: 'filter' | 'clone'; by: number; full: boolean };
 	/** Origin of a failed delivery. The receipt itself still arrives at the dock. */

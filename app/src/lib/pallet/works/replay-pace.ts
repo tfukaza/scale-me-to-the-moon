@@ -81,6 +81,7 @@ export class ReplayPace implements ReplayScale {
 		let firstBypass = true;
 		let firstAccess = true;
 		let firstReuse = true;
+		let firstSplit = true;
 		let edit: number | undefined;
 		let afterEdit = true;
 		function cover(start: number, end: number, priority: number) {
@@ -167,6 +168,16 @@ export class ReplayPace implements ReplayScale {
 				// second job already has visible work between its handoffs.
 				if (m.at - m.request.at <= 100) cover(Math.max(0, m.request.at), m.at + settle, 2);
 				firstReply = false;
+			}
+			// On a cold split the direct query can follow a whole wave
+			// of saved reads. Show the first service on each side without
+			// stretching all the intervening queue time.
+			if (firstSplit && m.readProbe && m.readVia === 'both' && m.request) {
+				for (const q of marks) {
+					if (q.request !== m.request || q.op !== 'read' || !q.readVia || q.until === undefined) continue;
+					cover(q.at, Math.min(q.until, q.at + 40), 2);
+				}
+				firstSplit = false;
 			}
 			// A warm lookup can take exactly the same return path as a fill.
 			// Let one reuse play all the way back to the dock, and one more

@@ -463,11 +463,17 @@ describe('Reply sources', () => {
 		] as const) {
 			const play = new Playback(shift, pins);
 			expect(working(at(play, 808))).toEqual([filter]);
-			expect(working(at(play, 810))).toEqual([]);
-			expect(working(at(play, 820))).toEqual([1, 6]);
+			// All eight saved reads enter SQL before Filter's misses.
+			expect(working(at(play, 810))).toEqual([clone]);
+			expect(working(at(play, 889))).toEqual([clone]);
+			expect(working(at(play, 890))).toEqual([filter]);
+			expect(working(at(play, 969))).toEqual([filter]);
+			expect(working(at(play, 970))).toEqual([]);
 			expect(working(at(play, 1709))).toEqual([filter]);
+			expect(at(play, 1709).sockets[filter].cargo).toBeDefined();
 			expect(working(at(play, 1720))).toEqual([clone]);
-			expect(signals(at(play, 1734))).toEqual([1, 6]);
+			expect(signals(at(play, 1724))).toEqual([1, 6]);
+			expect(at(play, 1725).sockets[filter].cargo).toBeUndefined();
 			expect(working(at(play, 1720))).toEqual([clone]);
 		}
 	});

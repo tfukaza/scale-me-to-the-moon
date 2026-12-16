@@ -58,7 +58,7 @@ These are measured runs of the same six-second inputs for each design on a given
 | A single order, fetch all six on demand | 100% | 0 | — | 0 |
 | Launch window, keep fetching all six | 37.50% | 0 | — | 0 |
 | Launch window, prepack five, fetch the nose cone | 100% | 32 | 330 ms | 0 |
-| A bigger fleet, carry that design forward | 95.24% | 48 | 650 ms | 0 |
+| A bigger fleet, carry that design forward | 92.86% | 48 | 650 ms | 0 |
 | A bigger fleet, fetch tank and nose cone, keep copies for eight seconds | 28.57% | 16 | 330 ms | 0 |
 | A bigger fleet, purge those copies on change | 95.24% | 16 | 330 ms | 0 |
 

@@ -426,6 +426,7 @@ function unpack(page: FeedPage, batch: Feed, plan: StationPlan, tape: Tape) {
 			if (stock) packageRead(page, entry, stock, plan.list);
 			else {
 				launchRead(page, entry, plan);
+				if (page.probe) entry.readProbe = page.probe;
 				if (batch.readers)
 					entry.readVia = readVia(
 						page.sources.some((s) => s.pulled !== undefined),
@@ -480,6 +481,7 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 	// Attribute one batched lookup by packet ID, never by crew or timestamp.
 	const queries = new Map<number, { mark: Mark; wait: number }>();
 	const origins = new Map<number, Pick<Mark, 'readVia' | 'request'>>();
+	const overlapped = new Set<number>();
 	// A reader can start another visit before its first result is back.
 	// Carry the exact request through both DB legs, even across windows.
 	function rememberChain(chain: NonNullable<FeedPage['chain']>, request: Mark['request']) {
@@ -514,13 +516,19 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 			list: plan.list,
 			above: plan.readAbove,
 			first: batch.firstReader === 'filter' ? 'direct' : batch.firstReader === 'clone' ? 'list' : undefined,
+			independent: batch.readers?.filter?.connected && batch.readers.clone?.connected,
 		},
 		seed,
 		(page) => {
 			replies.add(page.packet.id);
 			const request = unpack(page, batch, plan, tape);
 			if (page.chain) rememberChain(page.chain, request);
-			else if (batch.readers) {
+			else if (page.parallel) {
+				for (const { id, source } of page.parallel.queries) {
+					origins.set(id, { readVia: source === 'list' ? 'clone' : 'filter', request });
+					if (id !== page.parallel.last) overlapped.add(id);
+				}
+			} else if (batch.readers) {
 				const direct = page.sources.some((s) => s.pulled !== undefined && !page.hits.has(s.author));
 				origins.set(page.packet.id, { readVia: readVia(direct, plan.list), request });
 			}
@@ -730,8 +738,8 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 	// A slow second lookup must not erase a real first handoff. These
 	// transfers have no customer reply and remain absent from grading.
 	for (const pending of model.pendingTransfers()) rememberChain(pending.chain, handoff(pending, tape));
-	// Parallel readers share one batched query. Chained readers can wait
-	// twice, but only queries on this exact visit contribute to its delay.
+	// Serial waits add. When the readers overlapped, only the branch
+	// that determined the reply time can explain a late delivery.
 	const waits = new Map<NonNullable<Mark['request']>, number>();
 	for (const [id, { mark, wait }] of queries) {
 		const origin = origins.get(id);
@@ -740,7 +748,7 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 		const request = origin.request;
 		if (!request?.recipient) continue;
 		mark.text = request.recipient + ' · ' + mark.text;
-		if (wait) waits.set(request, (waits.get(request) ?? 0) + wait);
+		if (wait && !overlapped.has(id)) waits.set(request, (waits.get(request) ?? 0) + wait);
 	}
 	for (const reply of tape.marks) {
 		const { request, slip } = reply;

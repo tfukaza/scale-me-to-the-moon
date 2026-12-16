@@ -230,7 +230,9 @@ async function checkLaunchReaders() {
 	// The first build packed every workshop size, including a group of 32
 	// that had no launches until now. Fetching it adds a second direct lookup.
 	await finish(false);
-	assert.match(await brief.innerText(), /48 > 40/);
+	assert.match(await brief.innerText(), /92\.86% < 95%/);
+	assert.match(await brief.innerText(), /Missing #12/);
+	assert.match(await page.locator('.result').textContent(), /48 box updates .*Copy not ready at read/);
 	await pick('[data-route="0-2"]');
 	await pick('[data-route="2-2"]');
 	await finish(false);

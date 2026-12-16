@@ -7,6 +7,8 @@ export interface FeedReads {
 	above: number;
 	/** A wired first reader fills the tray before any remaining source is requested. */
 	first?: FeedSource;
+	/** Separate readers can start a saved read alongside direct cache probes. */
+	independent?: boolean;
 }
 export interface SourceRead {
 	readonly author: number;
