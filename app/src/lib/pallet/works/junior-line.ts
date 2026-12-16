@@ -209,6 +209,7 @@ const launchSockets = [
 	reader('leftReader'),
 	{
 		...pull.socket,
+		readSelection: true,
 		title: 'Read workshops',
 		help: 'Pick workshop sizes. At pickup, read those workshops directly. Each workshop costs one 10 ms lookup.',
 	},

@@ -53,9 +53,16 @@ export function loom(
 		const src = jack(i, j),
 			dest = jack(j, i);
 		const obstacles: Footprint[] = [];
+		const labels: Footprint[] = [];
 		for (const [k, center] of centres.entries()) {
 			if (k === i || k === j) continue;
 			obstacles.push(box(center, radius(k)));
+			// A cable behind the nameplate of an intervening host appears to
+			// terminate on it. Reserve its apron on the first routing attempt.
+			if (platforms?.has(k)) {
+				for (let x = -64; x <= 112; x += 44)
+					labels.push(box(unproject({ x: coords[k].x + x, y: coords[k].y + 79 }), 39));
+			}
 			// Also keep out from behind the head and its hood.
 			obstacles.push(box(unproject({ x: coords[k].x, y: coords[k].y - 81 }), 37));
 		}
@@ -74,7 +81,9 @@ export function loom(
 				}
 			return false;
 		};
-		for (const places of [obstacles, obstacles.filter((_, k) => !(k % 2)), []]) {
+		const candidates = [obstacles, obstacles.filter((_, k) => !(k % 2)), []];
+		if (labels.length) candidates.unshift(obstacles.concat(labels));
+		for (const places of candidates) {
 			const path = routeAround(src.lead, src.side, dest.lead, dest.side, places, {
 				bounds,
 				originX: centres[0].x,

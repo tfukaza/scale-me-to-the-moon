@@ -6,6 +6,7 @@ import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
 import { artStudio, enamel, nearest } from './studio.mjs';
 import { raster } from './raster.mjs';
+import { cutawaySheets } from './bake-cutaway.mjs';
 
 process.chdir(import.meta.dirname);
 const path = '../../../app/static/machines/pallet-platform.png';
@@ -13,6 +14,7 @@ const stockPath = '../../../app/static/machines/pallet-platform-stock.png';
 const stock = new PNG({ width: 240, height: 44 });
 const atlas = new PNG({ width: 480, height: 1408 });
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
+let cutaways;
 try {
 	const page = await artStudio(browser);
 	async function bake(row, phase, x, y, w, h, ox, oy, sheet = atlas, size = 1, route = 'both') {
@@ -46,13 +48,6 @@ try {
 		printer.push(pixels);
 	}
 	dim(304, 1088, 48, 48, 400, 1136);
-	// The middle of the two contacts lies at y=+1.5. Render the half
-	// pixel in the supersampled camera so each endpoint lands on the grid.
-	for (let side = 0; side < 2; side++) {
-		const x = 256 + side * 64;
-		await bake('slide', side, x, 1184, 64, 48, 32, 23.5);
-		dim(x, 1184, 64, 48, x, 1232);
-	}
 	await bake('lock', 0, 304, 96, 48, 48, 24, 24);
 	dim(0, 0, 256, 160, 0, 640);
 	for (let i = 0; i < 2; ++i) await bake('inlet', i, 256 + i * 20, 96, 20, 20, 10, 10);
@@ -94,12 +89,14 @@ try {
 			branches.push(pixels);
 		}
 	}
+	cutaways = await cutawaySheets(page, dim);
 } finally {
 	await browser.close();
 }
 for (const [file, sheet] of [
 	[path, atlas],
 	[stockPath, stock],
+	...cutaways,
 ]) {
 	if (process.argv.includes('--verify')) {
 		const actual = PNG.sync.read(readFileSync(file));
@@ -114,19 +111,19 @@ for (const [file, sheet] of [
 
 // Opaque maintenance masks keep the floor from showing through stacked
 // sprites. Only the resting layers need the dim lighting treatment.
-function dim(sx, sy, w, h, dx, dy) {
+function dim(sx, sy, w, h, dx, dy, sheet = atlas) {
 	const shadow = new Map();
 	for (let y = 0; y < h; y++)
 		for (let x = 0; x < w; x++) {
-			const a = 4 * (sx + x + (sy + y) * atlas.width);
-			if (!atlas.data[a + 3]) continue;
-			const id = atlas.data.readUInt32BE(a);
+			const a = 4 * (sx + x + (sy + y) * sheet.width);
+			if (!sheet.data[a + 3]) continue;
+			const id = sheet.data.readUInt32BE(a);
 			if (!shadow.has(id)) {
-				const [r, g, b] = atlas.data.subarray(a, a + 3);
+				const [r, g, b] = sheet.data.subarray(a, a + 3);
 				const l = (r + g + b) / 12;
 				shadow.set(id, nearest([r * 0.22 + l + 7, g * 0.22 + l + 11, b * 0.22 + l + 18], enamel, 0));
 			}
-			atlas.data.set(shadow.get(id), 4 * (dx + x + (dy + y) * atlas.width));
+			sheet.data.set(shadow.get(id), 4 * (dx + x + (dy + y) * sheet.width));
 		}
 }
 

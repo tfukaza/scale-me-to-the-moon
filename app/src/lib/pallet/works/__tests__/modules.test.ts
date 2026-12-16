@@ -17,16 +17,25 @@ describe('CPU modules', () => {
 	it('keeps the two fixed counters and the optional programmable platform independent', () => {
 		expect(urlFor(lab)).toBe('?chapter=night&goal=1&extra=1&mode=kits');
 		expect(main.card.sockets).toHaveLength(5);
-		expect(lab.card.sockets).toHaveLength(10);
-		expect(lab.card.sockets.slice(6).map((s) => s.patch)).toEqual([
+		expect(lab.card.sockets).toHaveLength(12);
+		expect(lab.card.sockets.slice(6, 10).map((s) => s.patch)).toEqual([
 			{ from: 2, to: 3 },
 			{ from: 3, to: 2 },
 			{ from: 4, to: 5 },
 			{ from: 5, to: 4 },
 		]);
+		expect(lab.card.sockets.slice(10)).toMatchObject([
+			{ floorScale: true, pad: 2, legacyPin: 0 },
+			{ floorScale: true, pad: 3, legacyPin: 0 },
+		]);
 		expect(modulePins(platform.sockets, vertical)).toEqual(platform.start);
 		expect(lab.measure(platform.start)).toEqual(lab.measure(vertical));
+		const wired = [...vertical, 2, 1, 0, 2];
+		expect(modulePins(platform.sockets, wired)).toEqual([...wired, 0, 0]);
+		expect(lab.measure(wired)).toEqual(lab.measure([...wired, 0, 0]));
 		expect(() => lab.measure([...vertical, 1])).toThrow(RangeError);
+		expect(() => lab.measure([...wired, 1])).toThrow(RangeError);
+		expect(() => lab.measure([...wired, 0, 2])).toThrow(RangeError);
 		expect(sample(vertical).passed).toBe(false);
 		expect(sample(horizontal).passed).toBe(true);
 		for (const seed of [4919, 7143]) {
@@ -221,6 +230,79 @@ describe('CPU modules', () => {
 		const observed = (r: typeof good) =>
 			r.marks.filter((m) => m.slip).map((m) => [m.at, m.request, m.input, m.order?.actual]);
 		expect(observed(forged)).toEqual(observed(good));
+	});
+});
+
+describe('CPU floors', () => {
+	const scaleA = [1, 0, 2, 0, 1, 0, 0, 0, 0, 0, 1, 0];
+	const scaleB = [0, 1, 1, 0, 2, 0, 0, 0, 0, 0, 0, 1];
+	const chain = [0, 2, 1, 2, 2, 0, 1, 0, 0, 0, 1, 0];
+
+	it('keeps parallel capacity and the shared outage distinct at the same CPU lease', () => {
+		expect(totals(scaleA.slice(0, 10))).toEqual([4, 1, 2]);
+		expect(totals(scaleA)).toEqual([6, 1, 3]);
+		expect(totals(horizontal)).toEqual([6, 2, 3]);
+		const doubled = lab.measure(scaleA);
+		expect(doubled.marks.filter((m) => m.slip)).toHaveLength(platform.visits.length);
+		expect(doubled.marks.filter((m) => m.key === 6).map((m) => m.stage)).toEqual(['Incoming', 'Blocked']);
+		expect(doubled.marks.find((m) => m.key === 7 && m.stage === 'Processing')?.cpu).toBe(0);
+		// The late search happens on the surviving host. Now either
+		// distributing the Assemblers or stacking them on B can work.
+		expect(totals(scaleB)).toEqual([6, 1, 3]);
+		const late = runModules(lateSearch, scaleB, 7143);
+		expect(late.checks.map((c) => c.value)).toEqual([6, 2, 3]);
+		expect(late.checks.every(passes)).toBe(true);
+		expect(runModules(lateSearch, scaleB.slice(0, 10), 7143).checks[0].value).toBe(4);
+	});
+
+	it('copies both stages, keeping each handoff local even with a free worker on the other floor', () => {
+		for (const [pins, roof, lower] of [
+			[chain, [0, 1], [2, 3]],
+			[[0, 2, 2, 1, 2, 0, 0, 1, 0, 0, 1, 0], [1, 0], [3, 2]],
+		] as const) {
+			const run = runModules(matchAndAssemble, pins, 7143);
+			expect(run.checks.map((c) => c.value)).toEqual([5, 2, 5]);
+			expect(run.checks.every(passes)).toBe(false);
+			const stages = (key: number) =>
+				run.marks.filter((m) => m.key === key && m.stage === 'Processing').map((m) => m.cpu);
+			expect(stages(0)).toEqual(roof);
+			expect(stages(1)).toEqual(lower);
+			expect(run.marks.filter((m) => m.slip)).toHaveLength(matchAndAssemble.visits.length);
+			const relaxed = runModules(
+				{ ...matchAndAssemble, goals: [['lease', 'CPUs', 5, true]] },
+				pins,
+				7143,
+			);
+			expect(relaxed.marks).toEqual(run.marks);
+			expect(relaxed.checks.every(passes)).toBe(true);
+		}
+		const busy = {
+			...matchAndAssemble,
+			visits: [matchAndAssemble.visits[0], { ...matchAndAssemble.visits[2], at: 10 }],
+		};
+		const run = runModules(busy, chain, 7143);
+		expect(run.marks.find((m) => m.stage === 'Queued')).toMatchObject({ cpu: 1, key: 0, at: 40, until: 50 });
+		expect(run.marks.every((m) => (m.cpu ?? 0) < 2)).toBe(true);
+	});
+
+	it('loses both running and waiting work on both floors and reopens the roof first', () => {
+		const [search, , order] = matchAndAssemble.visits;
+		const job = { ...order, at: 10 };
+		const interrupted: ModuleCard = {
+			...matchAndAssemble,
+			visits: [search, search, job, job, { ...job, at: 60 }],
+			outages: [{ pad: 2, start: 45, end: 55 }],
+		};
+		const run = runModules(interrupted, [0, 0, ...chain.slice(2)], 4919);
+		expect(run.marks.filter((m) => m.slip).map((m) => m.at)).toEqual([53, 53, 53, 53, 108]);
+		expect(run.marks.filter((m) => m.stage === 'Queued').map((m) => m.cpu)).toEqual([1, 3]);
+		expect(run.marks.filter((m) => m.stage === 'Processing').map((m) => [m.cpu, m.at, m.until])).toEqual([
+			[0, 8, 40],
+			[2, 8, 40],
+			[1, 18, 45],
+			[3, 18, 45],
+			[1, 68, 100],
+		]);
 	});
 });
 
@@ -470,5 +552,23 @@ describe('local module wiring', () => {
 		const missing = runModules({ ...desk, masters: [group, office] }, split, 4919);
 		expect(missing.checks.every(passes)).toBe(false);
 		expect(missing.marks.find((m) => m.slip)?.order?.actual).toEqual([group]);
+		const simultaneous: ModuleCard = {
+			...desk,
+			visits: [...desk.visits, ...desk.visits],
+			limit: 80,
+			goals: [
+				['normal', 'Contacts', 2],
+				['lease', 'CPUs', 5, true],
+			],
+		};
+		expect(runModules(simultaneous, split, 7143).checks.map((c) => c.value)).toEqual([1, 3]);
+		const scales = [...split, 1, 0];
+		const doubled = runModules(simultaneous, scales, 7143);
+		expect(doubled).toEqual(runModules(simultaneous, scales, 7143));
+		expect(doubled.checks.every(passes)).toBe(true);
+		expect(doubled.marks.filter((m) => m.slip).map((m) => [m.at, m.order?.actual])).toEqual([
+			[80, [group, phone]],
+			[80, [group, phone]],
+		]);
 	});
 });

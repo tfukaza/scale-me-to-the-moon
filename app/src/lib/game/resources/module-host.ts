@@ -13,8 +13,9 @@ export class ModuleHost<T> {
 	constructor(
 		private readonly sockets: readonly (T | undefined)[],
 		private readonly outages: readonly Window[],
+		private readonly floors: 1 | 2 = 1,
 	) {
-		this.size = sockets.reduce((n, op) => n + Number(op !== undefined), 0);
+		this.size = floors * sockets.reduce((n, op) => n + Number(op !== undefined), 0);
 	}
 	down(at: number) {
 		return this.outages.some(({ start, end }) => start <= at && at < end);
@@ -25,9 +26,13 @@ export class ModuleHost<T> {
 		if (!this.size || this.down(arrival)) return 'offline' as const;
 		let cpu = -1,
 			free = Infinity;
-		for (let index = 0; index < this.sockets.length; index++) {
+		// The roof occupies the first row of lanes, including its empty
+		// sockets. An idle roof takes external calls before a lower copy.
+		const width = this.sockets.length;
+		for (let index = 0; index < width * this.floors; index++) {
+			if (index === width && free <= arrival) break;
 			if (target !== undefined && index !== target) continue;
-			if (this.sockets[index] !== needed) continue;
+			if (this.sockets[index % width] !== needed) continue;
 			const available = this.lanes.free(index);
 			if (available < free) {
 				cpu = index;

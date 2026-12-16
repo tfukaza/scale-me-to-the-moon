@@ -24,6 +24,7 @@ it('shows the actual intermediate tray, including the wait before the next reade
 	expect(result.order?.actual.slice(0, 2).map((p) => p.key)).toEqual([10, 9]);
 	expect(result.readVia).toBe('clone');
 	const db = run.receipt.marks.filter((m) => m.pad === 4 && m.op === 'read' && m.key === 0 && m.at < 908);
+	expect(db.every((m) => m.request === first.request)).toBe(true);
 	expect(db.map((m) => [m.at, m.until, m.readVia])).toEqual([
 		[810, 820, 'filter'],
 		[890, 900, 'clone'],
@@ -137,7 +138,18 @@ it('keeps measured first-stage work when a scan holds the second lookup past clo
 	const returned = new Set(marks.filter((m) => m.slip).map((m) => m.request));
 	const partial = marks.filter((m) => m.handoff && !returned.has(m.request));
 	expect(partial.length).toBeGreaterThan(0);
+	const lookups = new Set(marks.filter((m) => m.pad === 4 && m.readVia === 'filter').map((m) => m.request));
+	expect(partial.every((m) => m.request && lookups.has(m.request))).toBe(true);
 	expect(partial.every((m) => m.at <= run.receipt.duration && m.handoff?.source === 'filter')).toBe(true);
 	expect(run.boxes.length).toBe(returned.size);
 	expect(run.passed).toBe(false);
+});
+
+it('keeps one identity per crew visit through a shared query and separates later visits', () => {
+	const { marks } = landing.measure([...indexed, 0, 0]);
+	const db = marks.filter((m) => m.pad === 4 && m.readVia === 'both');
+	expect(db).toHaveLength(48);
+	const deliveries = new Set(marks.filter((m) => m.slip).map((m) => m.request));
+	expect(new Set(db.map((m) => m.request)).size).toBe(deliveries.size);
+	expect(db.every((m) => m.request && deliveries.has(m.request))).toBe(true);
 });

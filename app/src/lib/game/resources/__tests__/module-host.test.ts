@@ -1,6 +1,22 @@
 import { expect, it } from 'vitest';
 import { ModuleHost } from '../module-host';
 
+it('fills a second floor only when needed and pins a handoff to its own copy', () => {
+	const host = new ModuleHost(['decode', 'index', undefined], [], 2);
+	expect(host.size).toBe(4);
+	expect(host.reserve('decode', 0, 20)).toMatchObject({ cpu: 0, start: 0 });
+	expect(host.reserve('decode', 0, 10)).toMatchObject({ cpu: 3, start: 0 });
+	expect(host.reserve('decode', 2, 5)).toMatchObject({ cpu: 3, start: 10 });
+	expect(host.reserve('index', 5, 25, 4)).toMatchObject({ cpu: 4, start: 5 });
+	// The upper index is still idle. A local transfer waits on its own floor.
+	expect(host.reserve('index', 10, 5, 4)).toMatchObject({ cpu: 4, start: 30 });
+	expect(host.reserve('index', 10, 5)).toMatchObject({ cpu: 1, start: 10 });
+	expect(host.reserve('index', 15, 5, 5)).toBe('unsupported');
+	// Even though the lower decoder has been idle longer, the roof is free.
+	expect(host.reserve('decode', 20, 5)).toMatchObject({ cpu: 0, start: 20 });
+	expect(new ModuleHost([undefined], [], 2).size).toBe(0);
+});
+
 it('keeps a local handoff on its wired socket even with an idle equivalent lane', () => {
 	const host = new ModuleHost(['decode', 'decode', undefined, 'index'], []);
 	expect(host.reserve('decode', 0, 12, 1)).toMatchObject({ cpu: 1, start: 0 });

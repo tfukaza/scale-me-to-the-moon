@@ -109,7 +109,7 @@ it('uses the existing local CPU queues and keeps ordinary package orders indepen
 
 it('moves across hosts without reassigning NGINX or leaving an orphaned lead', () => {
 	const split = placeTool(platform.start, b, 1, move(a, 1))!;
-	expect(split).toEqual([1, 0, 2, 0, 1, 2, 0, 0, 0, 0]);
+	expect(split).toEqual([1, 0, 2, 0, 1, 2, 0, 0, 0, 0, 0, 0]);
 	const results = (pins: readonly number[]) => runModules(platform, pins, 7143).checks.map((c) => c.value);
 	expect(results(platform.start)).toEqual([6, 1, 3]);
 	expect(results([1, 2, ...split.slice(2)])).toEqual([6, 2, 3]);

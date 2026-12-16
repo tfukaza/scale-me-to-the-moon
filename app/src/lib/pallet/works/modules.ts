@@ -14,7 +14,10 @@ type Subject = 'Blueprint' | 'Package';
 const bays = { 2: ['a1', 'a2'], 3: ['b1', 'b2'] } as const;
 type Bay = (typeof bays)[Host][number];
 type Output = 'reply' | 'open' | number;
-type Wiring = Record<Subject, Route> & Record<Bay, Module> & Partial<Record<`${Bay}Out`, Output>>;
+type Wiring = Record<Subject, Route> &
+	Record<Bay, Module> &
+	Record<'aFloors' | 'bFloors', 1 | 2> &
+	Partial<Record<`${Bay}Out`, Output>>;
 interface Reference {
 	part: number;
 	key: Piece['key'];
@@ -97,12 +100,30 @@ const outputs = engines.flatMap((pad, host) =>
 		};
 	}),
 );
-export const sockets = [...inputs, ...workers, ...outputs];
+const scales = engines.map((pad): Port<Wiring> => ({
+	...pin(
+		pad,
+		pad === 2 ? 'aFloors' : 'bFloors',
+		'Floors',
+		'Each floor rents a CPU per fitted module. Both floors stop during host maintenance.',
+		['1 floor', 1],
+		['2 floors', 2],
+	),
+	floorScale: true,
+	legacyPin: 0,
+}));
+export const sockets = [...inputs, ...workers, ...outputs, ...scales];
 
 /** Older builds had fixed hardware that is now removable. Restore only the
  * entire declared suffix. A partially missing wiring plan stays invalid. */
 export function modulePins(sockets: readonly Socket[], pins: readonly number[]): readonly number[] {
-	if (pins.length === sockets.length || sockets.findIndex((s) => s.legacyPin !== undefined) !== pins.length)
+	if (pins.length === sockets.length) return pins;
+	// A save must end at a release boundary, never midway through a
+	// wiring plan or between the two floor controls.
+	if (
+		sockets.findIndex((s) => s.legacyPin !== undefined) !== pins.length &&
+		sockets.findIndex((s) => s.floorScale) !== pins.length
+	)
 		return pins;
 	const restored = [...pins];
 	for (let i = pins.length; i < sockets.length; i++) {
@@ -220,11 +241,15 @@ function execute(card: ModuleCard, order: Visit, link?: Handoff) {
 /** NGINX dispatches only once. The selected host follows the physical
  * outputs and shares the same CPU lanes for local and external arrivals. */
 function install(t: Trial, card: ModuleCard, wiring: Wiring, pad: Host) {
+	const width = bays[pad].length;
 	const host = new ModuleHost(
 		bays[pad].map((bay) => (wiring[bay] === 'empty' ? undefined : wiring[bay])),
 		card.outages.filter((e) => e.pad === pad),
+		pad === 2 ? wiring.aFloors : wiring.bFloors,
 	);
 	const name = hostName(pad);
+	const cpuName = (cpu: number) =>
+		name + (cpu >= width ? ' · Lower' : '') + ' · CPU ' + ((cpu % width) + 1);
 	function serve(i: number, request: RequestSlip, reply: Reply) {
 		const order = card.visits[i];
 		function send(detail: string, tray?: OutputTray, waited?: number) {
@@ -252,12 +277,12 @@ function install(t: Trial, card: ModuleCard, wiring: Wiring, pad: Host) {
 			if (slot === 'offline') return reply(arrival + 2 * hop, name + ' went offline in transit');
 			if (slot === 'unsupported') {
 				const detail = link
-					? name + ' · CPU ' + (link.target + 1) + ' needs an Assembler'
+					? cpuName(link.target) + ' needs an Assembler'
 					: name + ' has no ' + role;
 				return refuse(detail, input, from);
 			}
 			const { cpu, start, finish, interrupted } = slot;
-			const worker = name + ' · CPU ' + (cpu + 1) + ' · ' + role;
+			const worker = cpuName(cpu) + ' · ' + role;
 			if (start > arrival) {
 				const wait = t.mark(
 					arrival,
@@ -287,7 +312,8 @@ function install(t: Trial, card: ModuleCard, wiring: Wiring, pad: Host) {
 			}
 			t.at(finish, () => {
 				if (interrupted) return send(worker + ' · interrupted');
-				const out = wiring[`${bays[pad][cpu]}Out`] ?? 'reply';
+				const bay = cpu % width;
+				const out = wiring[`${bays[pad][bay]}Out`] ?? 'reply';
 				const waited = (link?.waited ?? 0) + start - arrival;
 				const result = execute(card, order, link);
 				if (out === 'reply') return send(worker, result, waited);
@@ -295,9 +321,9 @@ function install(t: Trial, card: ModuleCard, wiring: Wiring, pad: Host) {
 				if (out === 'open') return refuse(worker + ' · Output disconnected', output);
 				if (link) return refuse(worker + ' · Loop to CPU ' + (out + 1), output);
 				if (!result.blueprints) return refuse(worker + ' · No module takes assembled parts', output);
-				// Only the Filter emits blueprint IDs. Pass its actual result
-				// at completion, so earlier arrivals keep their FIFO position.
-				process({ target: out, matches: output, blueprints: result.blueprints, waited });
+				// The peer is on this same floor. Pass the Filter's actual
+				// matches at completion, preserving earlier calls' FIFO order.
+				process({ target: cpu - bay + out, matches: output, blueprints: result.blueprints, waited });
 			});
 		}
 		process();
@@ -308,7 +334,7 @@ function install(t: Trial, card: ModuleCard, wiring: Wiring, pad: Host) {
 export function runModules(card: ModuleCard, pins: readonly number[], seed: number): Receipt {
 	const t = new Trial(seed);
 	const wiring = fit<Wiring>(
-		{ Blueprint: 'a', Package: 'a', a1: 'empty', a2: 'empty', b1: 'empty', b2: 'empty' },
+		{ Blueprint: 'a', Package: 'a', a1: 'empty', a2: 'empty', b1: 'empty', b2: 'empty', aFloors: 1, bFloors: 1 },
 		card.sockets,
 		modulePins(card.sockets, pins),
 	);

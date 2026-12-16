@@ -135,17 +135,22 @@ it('restores fixed-return platforms and saves their new leads without losing pro
 		}),
 	);
 	const pins = resume(saves, boards).builds.get(lab.key)!;
-	expect(pins).toEqual([...old, 0, 0, 0, 0]);
+	expect(pins).toEqual([...old, 0, 0, 0, 0, 0, 0]);
 	expect(lab.measure(pins)).toEqual(lab.measure(old));
 	const rewired = [...old, 1, 0, 0, 2];
 	record(saves, lab, rewired, [], boards);
 	const saved = resume(saves, boards);
 	expect(saved.completed).toEqual([a.key, lab.key]);
-	expect(saved.builds.get(lab.key)).toEqual(rewired);
+	expect(saved.builds.get(lab.key)).toEqual([...rewired, 0, 0]);
+	const scaled = [...rewired, 1, 0];
+	record(saves, lab, scaled, [], boards);
+	expect(resume(saves, boards).builds.get(lab.key)).toEqual(scaled);
 	for (const malformed of [
 		[9, ...old.slice(1)],
 		[...old, 2],
 		[...old, 0, 0, 0, -1],
+		[...rewired, 1],
+		[...rewired, 0, 2],
 	]) {
 		record(saves, lab, malformed, [], boards);
 		expect(resume(saves, boards).builds.has(lab.key)).toBe(false);

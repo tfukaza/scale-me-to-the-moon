@@ -1,20 +1,25 @@
 import type { RequestSlip } from '../../game/resources/order';
 import { messageHopMs } from '../../game/traffic';
+import { traceCargo, type MachineCargo } from './module-cargo';
 import { departure, type ReplayPace } from './replay-pace';
 import type { Mark, OrderCard, Receipt, Socket } from './types';
+export { cargoPosition } from './module-cargo';
 
 type Input = NonNullable<Socket['module']>['input'] | 'filter' | 'router' | 'clone';
-interface Bay {
+interface FloorBay extends MachineCargo {
 	phase: number;
 	/** Recent handoff on the output jack, independent of the CPU's next job. */
 	signal: number;
-	/** A parcel already handed to the next bay. Times are positions on ReplayPace. */
-	transfer?: { column: number; start: number; end: number };
 	queued: number;
-	parcels: number[];
 	blocked: boolean;
 	destinations: number[];
 	stamp?: { loaded: boolean; part: number };
+}
+interface Bay extends FloorBay {
+	lower?: FloorBay;
+}
+function emptyBay(): FloorBay {
+	return { phase: 0, signal: 0, queued: 0, parcels: [], blocked: false, destinations: [] };
 }
 interface Host {
 	working?: boolean;
@@ -41,10 +46,13 @@ export class ModuleTrace {
 	private readonly stages = new Map<Mark, number>();
 	private readonly workers = new Map<RequestSlip, number>();
 	private readonly rejected = new Map<RequestSlip, number>();
+	private readonly stride: number;
 
 	constructor(card: OrderCard, receipt: Receipt, pins: readonly number[], pace: ReplayPace) {
+		const stride = (this.stride = card.sockets.length);
 		const automatic = new Set<number>();
 		const mounts = card.pads.map(() => new Map<Input, number[]>());
+		const lower = new Set<number>();
 		for (const [i, { pad, module, legacyPin }] of card.sockets.entries()) {
 			if (!module) continue;
 			if (module.input === 'stamp-cpu') automatic.add(pad);
@@ -62,6 +70,16 @@ export class ModuleTrace {
 			slots.push(i);
 			mounts[pad].set(input, slots);
 		}
+		// Each copy shares the physical mounts. Give its lanes independent
+		// trace addresses so simultaneous work never overwrites the roof.
+		for (const [i, s] of card.sockets.entries()) {
+			if (!s.floorScale || !pins[i]) continue;
+			const row = mounts[s.pad].get('cpu');
+			if (!row) continue;
+			for (const bay of row) lower.add(bay);
+			row.push(...row.map((bay) => bay + stride));
+		}
+		const lane = (f: Frame, i: number) => i < stride ? f.sockets[i] : f.sockets[i - stride].lower!;
 		const slot = (pad: number, input: Input, index = 0) => mounts[pad].get(input)?.[index] ?? -1;
 		const edges: { at: number; draw: Draw; on: boolean }[] = [];
 		function hold(start: number, end: number, draw: Draw) {
@@ -73,8 +91,8 @@ export class ModuleTrace {
 			const step = (end - start) / 5;
 			for (let phase = 1; phase <= 5; phase++) {
 				hold(start + (phase - 1) * step, phase === 5 ? end : start + phase * step, (f) => {
-					f.hosts[card.sockets[i].pad].working = true;
-					f.sockets[i].phase = phase;
+					f.hosts[card.sockets[i % stride].pad].working = true;
+					lane(f, i).phase = phase;
 				});
 			}
 		}
@@ -94,26 +112,22 @@ export class ModuleTrace {
 		const clear = (at: number) => pace.simulatedAt(pace.screenAt(at) + 480);
 		// Light the actual output lead after a local handoff. Its glow decays
 		// in replay time, never delaying service on the receiving CPU.
-		const occupied = new Float64Array(card.sockets.length);
-		function signal(i: number, at: number, finish?: number, column?: number) {
+		function signal(i: number, at: number, finish?: number) {
 			const start = pace.screenAt(at);
 			// A local stamp must cross completely before the Router emits its
 			// outbound call. Independent lab CPUs keep their usual 400 ms glow.
 			const end = finish === undefined ? start + 400 : Math.min(start + 400, pace.screenAt(finish));
-			// On compressed repeat waves, finish the visible crossing before
-			// sampling the next box. Every actual handoff still lights the lead.
-			const transfer = column === undefined || start < occupied[i] ? undefined : { column, start, end };
-			if (transfer) occupied[i] = end;
 			const step = (end - start) / 5;
 			for (let n = 0; n < 5; n++) {
 				const until = pace.simulatedAt(start + step * (n + 1));
 				hold(n ? pace.simulatedAt(start + step * n) : at, Math.min(until, finish ?? Infinity), (f) => {
-					f.sockets[i].signal = n + 1;
-					if (transfer) f.sockets[i].transfer = transfer;
+					lane(f, i).signal = n + 1;
 				});
 			}
-			return Math.min(pace.simulatedAt(end), finish ?? Infinity);
 		}
+		traceCargo(receipt, pace, slot, (i, start, end, paint) =>
+			hold(pace.simulatedAt(start), pace.simulatedAt(end), (f) => paint(lane(f, i))),
+		);
 		for (const m of receipt.marks) {
 			const { pad, at, until, request, routeTo } = m;
 			if (m.op === 'off' && until !== undefined) {
@@ -122,7 +136,7 @@ export class ModuleTrace {
 				});
 			} else if (m.handoff) {
 				const i = slot(pad, m.handoff.source);
-				if (i >= 0) signal(i, at, m.handoff.by, m.key % 3);
+				if (i >= 0) signal(i, at, m.handoff.by);
 			} else if (m.readVia && m.from !== undefined) {
 				// One query can serve both sources. During a Redis hit only
 				// Clone still needs the DB. Signal both again at the final merge.
@@ -140,21 +154,16 @@ export class ModuleTrace {
 				const i = slot(pad, 'cpu', m.cpu);
 				if (i < 0) continue;
 				this.stages.set(m, i);
-				let parked = at;
 				if (request) {
 					const previous = this.workers.get(request);
-					if (previous !== undefined && previous !== i) parked = signal(previous, at, until, m.key % 3);
+					if (previous !== undefined && previous !== i) signal(previous, at, until);
 					this.workers.set(request, i);
 				}
 				if (m.stage === 'Queued') {
 					// Count immediately, but the same box cannot sit in the stack
 					// and on the local lead at the same time.
 					hold(at, until, (f) => {
-						f.sockets[i].queued++;
-					});
-					hold(parked, until, (f) => {
-						const bay = f.sockets[i];
-						if (bay.parcels.length < 3) bay.parcels.push(m.key % 3);
+						lane(f, i).queued++;
 					});
 				}
 				if (m.stage === 'Processing') stroke(i, at, until);
@@ -164,7 +173,7 @@ export class ModuleTrace {
 					const source = this.workers.get(request);
 					if (source !== undefined)
 						hold(at, clear(at + 2 * messageHopMs), (f) => {
-							f.sockets[source].blocked = true;
+							lane(f, source).blocked = true;
 						});
 					hold(at, clear(at + 2 * messageHopMs), (f) => {
 						f.hosts[pad].refused = true;
@@ -190,7 +199,7 @@ export class ModuleTrace {
 				const worker = request && this.workers.get(request);
 				if (worker !== undefined) signal(worker, departure(m));
 				print(source, m);
-			} else if (m.routeVia && routeTo !== undefined && until !== undefined) {
+			} else if (m.routeVia && until !== undefined) {
 				// Both local operations share the original app reservation. The
 				// outgoing fiber starts at its measured end in either layout.
 				const matcher = slot(pad, 'filter');
@@ -204,10 +213,10 @@ export class ModuleTrace {
 						f.sockets[matcher].stamp = stamp;
 					});
 				}
-				if (m.routeVia === 'filter-router' && router >= 0) {
+				if (m.routeVia === 'filter-router' && router >= 0 && routeTo !== undefined) {
 					const handoff = (at + until) / 2;
 					stroke(matcher, at, handoff);
-					signal(matcher, handoff, until, ((m.routeStamp ?? m.key) % 3) + (m.op === 'write' ? 3 : 0));
+					signal(matcher, handoff, until);
 					stroke(router, handoff, until);
 					signal(router, until);
 					hold(handoff, until + messageHopMs, (f) => {
@@ -236,14 +245,11 @@ export class ModuleTrace {
 		const active = new Set<Draw>();
 		const snapshot = (at: number) => {
 			const frame: Frame = {
-				sockets: card.sockets.map(() => ({
-					phase: 0,
-					signal: 0,
-					queued: 0,
-					parcels: [],
-					blocked: false,
-					destinations: [],
-				})),
+				sockets: card.sockets.map((_, i) => {
+					const bay: Bay = emptyBay();
+					if (lower.has(i)) bay.lower = emptyBay();
+					return bay;
+				}),
 				hosts: mounts.map((pad) => ({
 					working: pad.size ? false : undefined,
 					offline: false,
@@ -306,9 +312,19 @@ export class ModuleTrace {
 
 	/** Concurrent calls can share an address, arrival time and finish time.
 	 * Follow the request object carried through reservation and delivery. */
-	worker(mark?: Mark) {
+	private address(mark?: Mark) {
 		if (mark?.cpu !== undefined) return this.stages.get(mark);
 		if (mark?.request && (mark.slip || mark.stage === 'Result')) return this.workers.get(mark.request);
+	}
+
+	worker(mark?: Mark) {
+		const i = this.address(mark);
+		return i !== undefined ? i % this.stride : undefined;
+	}
+
+	isLower(mark?: Mark) {
+		const i = this.address(mark);
+		return i !== undefined && i >= this.stride;
 	}
 
 	rejectedAt(mark: Mark) {

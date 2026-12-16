@@ -1,6 +1,6 @@
 import { platformLayout, platformsFor } from './platform';
 import { platformFloor, type PlacementPreview } from './platform-floor';
-import { platformArt } from './platform-art';
+import { chamberArt, platformArt, couplingArt, supportArt, fittingArt } from './platform-art';
 import { uplink, uplinkArt } from './uplink';
 import { assemble, assemblerArt } from './assembler';
 import { modelCase, modelDeck, modelArt } from './model-art';
@@ -59,6 +59,10 @@ export async function worksArt() {
 		[
 			bank,
 			platformArt,
+			chamberArt,
+			couplingArt,
+			supportArt,
+			fittingArt,
 			dispatch,
 			uplinkArt,
 			processorArt,
@@ -93,6 +97,7 @@ export function geometry(
 	banks = false,
 	moduleRoom?: number,
 	platforms: boolean | 'stamps' = false,
+	stacked: readonly number[] = [],
 ) {
 	const wide = width >= 740;
 	const minW = wide
@@ -122,7 +127,7 @@ export function geometry(
 	// high-density phone. Its labels and touch targets still need CSS space.
 	const compact = width < (banks || platforms ? 740 : 578) || w < 578;
 	if (platforms) {
-		const layout = platformLayout(w, unit, compact, count, moduleRoom, platforms === 'stamps');
+		const layout = platformLayout(w, unit, compact, count, moduleRoom, platforms === 'stamps', stacked);
 		const b = board(w, alignedSpan(layout.h, unit));
 		b.compact = compact;
 		return { unit, b, positions: layout.positions };
@@ -254,7 +259,7 @@ export function printFloor(
 	const aprons = coords.map((): (() => void)[] => []);
 	const platforms = new Map<number, ReturnType<typeof platformFloor>>();
 	for (const platform of platformsFor(shift.card))
-		platforms.set(platform.pad, platformFloor(c, all, coords[platform.pad], platform, play.pins));
+		platforms.set(platform.pad, platformFloor(c, all, coords[platform.pad], platform, play.pins, shift.card));
 	for (const i of order) {
 		const { x, y } = coords[i];
 		pad(x, y - 16, receipt.fitted?.[i]?.offline);

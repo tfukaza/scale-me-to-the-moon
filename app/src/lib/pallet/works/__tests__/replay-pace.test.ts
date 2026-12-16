@@ -31,6 +31,22 @@ it('keeps the entire opening request legible at one steady rate', () => {
 	expect(pace.compressed(150)).toBe(false);
 });
 
+it('follows the first short reservation through both chambers on the existing playback clock', () => {
+	const run = playback('sharding/1');
+	const { pace, receipt } = run;
+	expect(pace.screenAt(9) - pace.screenAt(4)).toBeCloseTo(1200);
+	expect(pace.screenAt(8) - pace.screenAt(6.5)).toBeCloseTo(360);
+	expect(pace.screenAt(13) - pace.screenAt(9)).toBeCloseTo(320);
+	expect(pace.compressed(9)).toBe(false);
+	expect(pace.simulatedAt(pace.screenAt(7.25))).toBeCloseTo(7.25);
+	const blocked = new ReplayPace({
+		duration: receipt.duration,
+		marks: receipt.marks.map((m) => (m.routeVia ? { ...m, routeVia: 'filter' } : m)),
+	});
+	expect(blocked.screenAt(9)).toBe(pace.screenAt(9));
+	expect(pace.length).toBeLessThanOrEqual(24000.00001);
+});
+
 it('shows the opening wave as one overlapping batch, independent of fan-out or copy labels', () => {
 	const marks = [hop(0), hop(204), hop(804), hop(808, 2)];
 	const one = new ReplayPace({ duration: 6000, marks });

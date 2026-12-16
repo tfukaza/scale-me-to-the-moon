@@ -295,6 +295,7 @@ function handoff(page: FeedPage | PendingTransfer, tape: Tape, entry?: Mark) {
 	transfer.order = inspectOrder(pieces, pieces).order;
 	transfer.handoff = { source, by: entry?.at ?? tape.duration, full: chain.full };
 	transfer.request = entry?.request ?? crewRequest(page);
+	return transfer.request;
 }
 
 function readVia(filter: boolean, clone: boolean): Mark['readVia'] {
@@ -433,7 +434,7 @@ function unpack(page: FeedPage, batch: Feed, plan: StationPlan, tape: Tape) {
 				if (fault) entry.routeFault = fault;
 				handoff(page, tape, entry);
 			}
-			return;
+			return entry.request;
 		}
 		if (stock) {
 			entry.stale = page.sources.flatMap((s) =>
@@ -474,7 +475,13 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 	// The reply and DB service can land in different traffic windows.
 	// Attribute one batched lookup by packet ID, never by crew or timestamp.
 	const queries = new Map<number, Mark>();
-	const origins = new Map<number, Mark['readVia']>();
+	const origins = new Map<number, Pick<Mark, 'readVia' | 'request'>>();
+	// A reader can start another visit before its first result is back.
+	// Carry the exact request through both DB legs, even across windows.
+	function rememberChain(chain: NonNullable<FeedPage['chain']>, request: Mark['request']) {
+		for (const query of chain.queries)
+			origins.set(query.id, { readVia: query.source === 'list' ? 'clone' : 'filter', request });
+	}
 	const probes = new Map<number, Mark>();
 	const model = new FeedService(
 		{ nodes: [], links: [], authorPrimary: false, replicaShare: 0 },
@@ -507,14 +514,12 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 		seed,
 		(page) => {
 			replies.add(page.packet.id);
-			if (page.chain) {
-				for (const query of page.chain.queries)
-					origins.set(query.id, query.source === 'list' ? 'clone' : 'filter');
-			} else if (batch.readers) {
+			const request = unpack(page, batch, plan, tape);
+			if (page.chain) rememberChain(page.chain, request);
+			else if (batch.readers) {
 				const direct = page.sources.some((s) => s.pulled !== undefined && !page.hits.has(s.author));
-				origins.set(page.packet.id, readVia(direct, plan.list));
+				origins.set(page.packet.id, { readVia: readVia(direct, plan.list), request });
 			}
-			unpack(page, batch, plan, tape);
 		},
 	);
 	const traffic = model.floor().traffic;
@@ -719,12 +724,11 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 	}
 	// A slow second lookup must not erase a real first handoff. These
 	// transfers have no customer reply and remain absent from grading.
-	for (const pending of model.pendingTransfers()) {
-		for (const query of pending.chain.queries)
-			origins.set(query.id, query.source === 'list' ? 'clone' : 'filter');
-		handoff(pending, tape);
+	for (const pending of model.pendingTransfers()) rememberChain(pending.chain, handoff(pending, tape));
+	for (const [id, query] of queries) {
+		const origin = origins.get(id);
+		if (origin) Object.assign(query, origin);
 	}
-	for (const [id, query] of queries) query.readVia = origins.get(id);
 	for (const [id, reader] of requests) {
 		if (!replies.has(id))
 			tape.record(

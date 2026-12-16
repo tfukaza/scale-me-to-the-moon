@@ -1,10 +1,21 @@
 import { cableSheet, drawCable } from '../../factory/ethernet-jack';
 import type { Point } from '../../game/polyline';
 import { cargoArt, tray } from '../cargo';
-import type { ModuleFrame } from './module-trace';
-import { platformMount as mount, mounts, toolAt, type Platform } from './platform';
+import { cargoPosition, type ModuleFrame } from './module-trace';
+import { platformMount as mount, mounts, tierRise, toolAt, type Platform } from './platform';
 import { deckTiles } from './placement';
-import { paintPlatform, platformArt, paintTool, type PlatformRoute } from './platform-art';
+import { fittings, fittingPose } from './module-fittings';
+import type { OrderCard } from './types';
+import {
+	chamberArt,
+	couplingArt,
+	supportArt,
+	fittingArt,
+	paintChamber,
+	paintPlatform,
+	platformArt,
+	type PlatformRoute,
+} from './platform-art';
 
 type Pen = CanvasRenderingContext2D;
 export type MountMark = 'selected' | 'hover' | 'available' | undefined;
@@ -36,35 +47,54 @@ export function replyPath(x: number, y: number, side: number) {
 	];
 }
 
-// Registered with the exposed shoe on each tool. One lattice step is 12:7.
-export function slidePoint(x: number, y: number, side: number, progress: number) {
-	return { x: x + side * Math.round(48 - 36 * progress), y: y + Math.round(-9 + 21 * progress) };
+// One tile is 48 × 28 native pixels. Both chambers terminate on the same
+// pixel at the seam. The vertical register is the contact plane at h=18.
+export function chamberPoint(x: number, y: number, axisZ: boolean, step: number) {
+	return { x: x + (axisZ ? -step : step), y: y - 15 + Math.round((7 * step) / 12) };
 }
 
-function directionMark(c: Pen, x: number, y: number, side: number, lit: boolean, blocked: boolean) {
-	c.fillStyle = blocked ? '#ff9783' : lit ? '#fcfff1' : '#8ce4c5';
-	if (blocked) {
-		for (let i = -4; i <= 4; i++) {
-			c.fillRect(x + i - 1, y + i, 3, 1);
-			c.fillRect(x - i - 1, y + i, 3, 1);
-		}
-		return;
-	}
-	// Project a broad arrow along the working surface of the steel slide.
-	for (let n = -5; n <= 4; n++) {
-		const ry = Math.round((n * 7) / 12);
-		c.fillRect(x - side * n - 1, y + ry - 1, 2, 2);
-	}
-	c.fillRect(x - side * 3 - 1, y - 2, 2, 6);
-	c.fillRect(x + (side > 0 ? -4 : -3), y + 2, 8, 2);
+function load(c: Pen, img: HTMLImageElement, column: number, p: Point, rise = 0) {
+	const full = column >= 3;
+	c.drawImage(
+		img,
+		(column % 3) * 44,
+		full ? 224 : 296,
+		44,
+		36,
+		p.x - 22,
+		p.y - (full ? 28 : 24) - rise,
+		44,
+		36,
+	);
 }
 
+function paintFitting(c: Pen, img: HTMLImageElement, x: number, y: number, axisZ: boolean, id: number) {
+	c.drawImage(
+		img,
+		(id % 16) * 72,
+		((axisZ ? 2 : 0) + Math.floor(id / 16)) * 56,
+		72,
+		56,
+		x - 36,
+		y - 32,
+		72,
+		56,
+	);
+}
+function thickness(column: number) {
+	return column >= 3 ? 11 : 7;
+}
+function lane(frame: ModuleFrame, index: number, lower: boolean) {
+	const bay = frame.sockets[index];
+	return lower ? bay.lower! : bay;
+}
 export function platformFloor(
 	c: Pen,
 	all: Record<string, HTMLImageElement>,
 	{ x, y }: Point,
 	host: Platform,
 	pins: readonly number[],
+	card: OrderCard,
 ) {
 	const { pad, bays, gate, secondary } = host;
 	const img = all[platformArt];
@@ -110,28 +140,29 @@ export function platformFloor(
 
 	// Project the same saved CPU positions used for input. A preview has
 	// no traffic of its own and never modifies the measured frame.
+	const stacked = host.scale >= 0 && !!pins[host.scale];
 	const arrange = (settings: readonly number[]) => {
 		const tiles = deckTiles(host, settings);
 		const sockets = tiles.map((bay, tile) => {
 			if (!bay) return;
 			const tool = toolAt(bay, settings[bay.index]);
-			if (tool === 'empty') return;
-			const side = tile === 2 ? 0 : tile ? 1 : -1;
-			return {
-				tool,
+			if (tool === 'empty' || tool === 'store' || tool === 'echo') return;
+			const axisZ =
+				tile === 1 || (tile === 2 && !!tiles[1] && toolAt(tiles[1], settings[tiles[1].index]) !== 'empty');
+			const cx = x + mounts[tile].x,
+				cy = y + mounts[tile].y;
+			const path = Array.from({ length: 73 }, (_, k) => chamberPoint(cx, cy, axisZ, k - 24));
+			const ports = fittings(
+				card,
+				host,
 				bay,
-				side,
-				x: x + mounts[tile].x,
-				y: y + mounts[tile].y,
-				route: bay === bays[0] ? 0 : 1,
-			};
+				tool,
+				settings,
+				tile === 2 && tiles.some((b, i) => i !== 2 && b && toolAt(b, settings[b.index]) !== 'empty'),
+			);
+			return { tool, bay, axisZ, x: cx, y: cy, path, ports, route: bay === bays[0] ? 0 : 1 } as const;
 		});
-		const head = sockets[0] ?? sockets[1];
-		const tail = sockets[2];
-		const side = head?.side ?? 0;
-		const path =
-			head && tail ? Array.from({ length: 37 }, (_, i) => slidePoint(x, y, side, i / 36)) : undefined;
-		return { sockets, head, tail, path };
+		return sockets;
 	};
 	const installed = arrange(pins);
 	let last: PlacementPreview | undefined;
@@ -145,74 +176,122 @@ export function platformFloor(
 					? arrange(next)
 					: undefined;
 		}
-		const { sockets, head, tail, path } = ghost ?? installed;
+		const sockets = ghost ?? installed;
 		const state = frame.hosts[pad];
 		const offline = state.offline && !ghost;
-		c.drawImage(img, 0, offline ? 1248 : 1088, 256, 160, x - 128, y - 101, 256, 160);
-		if (offline) c.drawImage(img, 304, 96, 48, 48, x - 24, y - 103, 48, 48);
 		const alpha = c.globalAlpha;
-		for (let i = 0; i < sockets.length; i++) {
-			const item = sockets[i];
-			if (!item) continue;
-			const current = frame.sockets[item.bay.index];
-			const phase = ghost ? 0 : current.phase;
-			if (ghost && installed.sockets[i]?.tool !== item.tool) c.globalAlpha = alpha * 0.65;
-			paintTool(
-				c,
-				img,
-				item.x,
-				item.y,
-				item.tool,
-				reduced && phase ? 2 : phase,
-				offline,
-				direction(frame, item.route),
-			);
-			c.globalAlpha = alpha;
-			if (ghost || offline) continue;
-			const waiting = current.parcels;
-			const stackX = item.side ? x + item.side * 88 : x - (head?.side ?? -1) * 48;
-			const stackY = item.side ? y - 8 : y + 23;
-			for (let j = 0; j < waiting.length; j++)
-				c.drawImage(
-					all[cargoArt],
-					waiting[j] * 44 + 12,
-					308,
-					20,
-					17,
-					stackX - 10,
-					stackY - 17 - 10 * j,
-					20,
-					17,
-				);
-		}
-		if (path && head && tail) {
-			const from = frame.sockets[head.bay.index];
-			const to = frame.sockets[tail.bay.index];
-			const blocked = !ghost && (from.blocked || to.blocked);
-			const moving = !ghost && !offline && from.transfer;
-			c.drawImage(
-				img,
-				head.side < 0 ? 256 : 320,
-				offline ? 1232 : 1184,
-				64,
-				48,
-				x + head.side * 30 - 32,
-				y - 22,
-				64,
-				48,
-			);
-			if (offline) c.globalAlpha = alpha * 0.4;
-			directionMark(c, x + head.side * 30, y + 2, head.side, !!moving || !!ghost, blocked);
-			c.globalAlpha = alpha;
-			if (moving) {
-				const t = reduced
-					? 1
-					: Math.max(0, Math.min(1, (screen - moving.start) / (moving.end - moving.start)));
-				const p = path[Math.round((path.length - 1) * t * t * (3 - 2 * t))];
-				if (moving.column >= 3)
-					c.drawImage(all[cargoArt], (moving.column - 3) * 44 + 10, 235, 24, 24, p.x - 12, p.y - 18, 24, 24);
-				else c.drawImage(all[cargoArt], moving.column * 44 + 12, 308, 20, 17, p.x - 10, p.y - 13, 20, 17);
+		const head = sockets[0] ?? sockets[1];
+		const tail = sockets[2];
+		for (let level = stacked ? 1 : 0; level >= 0; level--) {
+			const lower = level === 1;
+			// The floor base and fiber anchors remain fixed. Translate only the
+			// duplicate machinery, always by a whole number of native pixels.
+			if (stacked && !lower) {
+				c.save();
+				c.translate(0, -tierRise);
 			}
+			c.drawImage(img, 0, offline ? 1248 : 1088, 256, 160, x - 128, y - 101, 256, 160);
+			if (offline) c.drawImage(img, 304, 96, 48, 48, x - 24, y - 103, 48, 48);
+			const support = all[supportArt];
+			if (lower) c.drawImage(support, offline ? 256 : 0, 0, 256, 256, x - 128, y - 197, 256, 256);
+			if (lower)
+				for (let i = 0; i < sockets.length; i++)
+					if (!sockets[i])
+						paintFitting(c, all[fittingArt], x + mounts[i].x, y + mounts[i].y, false, offline ? 31 : 30);
+			const lead = head && lane(frame, head.bay.index, lower);
+			const receiver = tail && lane(frame, tail.bay.index, lower);
+			for (let pass = 0; pass < 2; pass++) {
+				for (let i = 0; i < sockets.length; i++) {
+					const item = sockets[i];
+					if (!item) continue;
+					const current = lane(frame, item.bay.index, lower);
+					const phase = ghost ? 0 : current.phase;
+					if (ghost && installed[i]?.tool !== item.tool) c.globalAlpha = alpha * 0.65;
+					const pose = offline ? 6 : reduced && phase ? 2 : phase;
+					paintChamber(
+						c,
+						all[chamberArt],
+						item.x,
+						item.y,
+						item.axisZ,
+						item.tool,
+						pose,
+						item.tool === 'router' && !item.ports.outputs.includes('secondary')
+							? 'a'
+							: direction(frame, item.route),
+						pass === 1,
+					);
+					if (pass === 1) {
+						const id = fittingPose(item.ports, pose, current.stamp?.loaded !== false);
+						if (id >= 0) paintFitting(c, all[fittingArt], item.x, item.y, item.axisZ, id);
+					}
+					c.globalAlpha = alpha;
+				}
+				if (head && tail && lead && receiver) {
+					const seam = head.path[48];
+					const state = offline
+						? 3
+						: ghost
+							? 0
+							: lead.blocked || receiver.blocked
+								? 2
+								: lead.transfer
+									? 1
+									: 0;
+					c.drawImage(
+						all[couplingArt],
+						64 * state,
+						48 * ((head.axisZ ? 2 : 0) + pass),
+						64,
+						48,
+						seam.x - 32,
+						seam.y - 24,
+						64,
+						48,
+					);
+				}
+				if (pass || ghost || offline) continue;
+				// One contact plane through both beds. A waiting parcel comes to rest
+				// on the far inlet and re-enters there when its service starts.
+				for (let i = 0; i < sockets.length; i++) {
+					const item = sockets[i];
+					if (!item) continue;
+					const { cargo, parcels } = lane(frame, item.bay.index, lower);
+					const step = cargo && !reduced ? Math.round(48 * cargoPosition(cargo, screen)) : 0;
+					// Feed from the bottom. As the outgoing tray clears, let the remaining
+					// stack settle by the height of that tray on the same playhead.
+					let rise =
+						cargo && step < 0 ? Math.round((thickness(cargo.column) * Math.max(0, -step - 12)) / 12) : 0;
+					for (let j = 0; j < parcels.length; j++) {
+						load(c, all[cargoArt], parcels[j], item.path[0], rise);
+						rise += thickness(parcels[j]);
+					}
+					if (i === 2 && head && lead?.transfer) {
+						const transfer = lead.transfer;
+						const t = reduced ? 1 : cargoPosition(transfer, screen);
+						const steps = transfer.waiting ? 24 : 48;
+						const lift = transfer.waiting ? Math.round(Math.min(1, t * 1.4) * Math.min(rise, 14)) : 0;
+						load(c, all[cargoArt], transfer.column, head.path[24 + Math.round(steps * t)], lift);
+					}
+					if (cargo) load(c, all[cargoArt], cargo.column, item.path[24 + step]);
+				}
+			}
+			if (lower) c.drawImage(support, offline ? 256 : 0, 256, 256, 256, x - 128, y - 197, 256, 256);
+			// The return fiber terminates on the ground floor. One printer per host.
+			if (lower || !stacked || offline) {
+				const reply = offline ? 7 : state.returning && !ghost ? (reduced ? 3 : 1 + state.returnPhase) : 1;
+				c.drawImage(
+					img,
+					256 + (reply % 4) * 48,
+					1088 + Math.floor(reply / 4) * 48,
+					48,
+					48,
+					x - 24,
+					y + 8,
+					48,
+					48,
+				);
+			} else c.drawImage(img, 304, 1088, 48, 48, x - 24, y + 8, 48, 48);
 		}
 		const marks = preview?.marks.get(pad);
 		for (let i = 0; i < mounts.length; i++) {
@@ -229,17 +308,6 @@ export function platformFloor(
 						: '#79e6b2';
 			corners(c, x + mounts[i].x, y + mounts[i].y - 4, color, mark === 'available' ? 9 : 16);
 		}
-		const reply = offline ? 7 : state.returning && !ghost ? (reduced ? 3 : 1 + state.returnPhase) : 1;
-		c.drawImage(
-			img,
-			256 + (reply % 4) * 48,
-			1088 + Math.floor(reply / 4) * 48,
-			48,
-			48,
-			x - 24,
-			y + 8,
-			48,
-			48,
-		);
+		if (stacked) c.restore();
 	};
 }

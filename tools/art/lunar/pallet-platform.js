@@ -509,35 +509,6 @@ function router(m, phase, route) {
 	m.drum(14, 14, 31, 5, 1.5, phase > 0 && phase <= 2 ? lamp(0xadfaff) : finish(steel));
 }
 
-// Sliding contact between two adjacent tool shoes. The contact line runs
-// 36 native pixels across and 21 down, along +X or +Z on the deck. Both
-// halves are fixed and share a dark recess for the direction indicator.
-function slide(m, right) {
-	const rail = (u, v, y, length, width, h, color) =>
-		right ? m.block(v, u, y, width, length, h, color) : m.block(u, v, y, length, width, h, color);
-	const cap = (u, v, y, r, h, c) => (right ? m.post(v, u, y, r, h, c) : m.post(u, v, y, r, h, c));
-	const span = 36 * Math.SQRT2;
-	// Recessed bed, exposed sill and a pair of unbroken steel guide rails.
-	rail(0, 0, -4.5, span, 13, 2.8, ink);
-	rail(0, 0, -4.5, span - 5, 17, 2.8, iron);
-	rail(0, 0, -2.1, span - 2, 15, 2, slate);
-	rail(0, 0, -0.1, span - 3, 12, 0.3, ink);
-	for (const side of [-1, 1]) {
-		rail(0, side * 7, -1.1, span - 6, 2, 2, steel);
-		rail(0, side * 6.7, 0.9, span - 7, 1, 0.5, nickel);
-		// Each shoe ends in a raised, clamped ferrule. The two small
-		// contact strips face inwards, leaving the channel unbroken.
-		const edge = side * span * 0.5;
-		rail(edge - side, 0, -2.8, 8, 10, 3.8, iron);
-		rail(edge - side, 0, 1, 6, 9, 0.8, steel);
-		rail(edge - side, 0, 1.8, 4, 8, 0.6, pine);
-		rail(edge - side * 4, 0, -2, 2, 15, 4.4, nickel);
-		rail(edge - side * 7, 0, 0.2, 5, 10, 1.2, sage);
-		rail(edge - side * 10, 0, 0.2, 2, 10, 1.5, steel);
-		for (const face of [-1, 1]) cap(edge - side, face * 3, 2.4, 1, 0.55, nickel);
-	}
-}
-
 // Each bay has one inward-facing lead socket. The two views share geometry,
 // but the light and shadow differ on the X and Z faces.
 function inlet(m, side) {
@@ -566,7 +537,6 @@ const builders = {
 	router,
 	lock,
 	inlet,
-	slide,
 	base: (m) => foundation(m, false),
 	three: (m) => foundation(m, true),
 	return: reply,

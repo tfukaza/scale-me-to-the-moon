@@ -6,7 +6,39 @@ const routes = { a: 0, b: 1, both: 2 };
 export type PlatformRoute = keyof typeof routes | 'unwired';
 export type PlatformModule = keyof typeof rows | 'empty';
 
-export function paintTool(
+// Each tool has two native views and two depth passes. Insert the measured
+// load between the back wall and the near cheek of the housing.
+export const couplingArt = '/machines/pallet-coupling.png';
+export const supportArt = '/machines/pallet-support.png';
+export const fittingArt = '/machines/pallet-fittings.png';
+export const chamberArt = '/machines/pallet-cutaway.png';
+export const chambers = { filter: 0, assemble: 1, clone: 2, router: 3 } as const;
+export function paintChamber(
+	c: CanvasRenderingContext2D,
+	img: HTMLImageElement,
+	x: number,
+	y: number,
+	axisZ: boolean,
+	tool: keyof typeof chambers,
+	phase: number,
+	route: PlatformRoute,
+	front: boolean,
+) {
+	const row = chambers[tool] + (tool !== 'router' ? 0 : route === 'unwired' ? 3 : routes[route]);
+	c.drawImage(
+		img,
+		104 * (phase + (front ? 7 : 0)),
+		112 * (row + (axisZ ? 7 : 0)),
+		104,
+		112,
+		x - 52,
+		y - 80,
+		104,
+		112,
+	);
+}
+
+function paintTool(
 	c: CanvasRenderingContext2D,
 	img: HTMLImageElement,
 	x: number,

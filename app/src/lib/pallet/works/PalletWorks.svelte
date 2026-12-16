@@ -331,6 +331,9 @@
 	const worker = $derived(
 		!running && (stepped || showingResult) ? play.moduleTrace?.worker(stepped ? stamp : delivery) : undefined,
 	);
+	const lowerWorker = $derived(
+		worker !== undefined && !!play.moduleTrace?.isLower(stepped ? stamp : delivery),
+	);
 	const action = $derived(running ? 'Pause' : end ? 'Replay' : time ? 'Resume' : '▶ Run');
 	const reset = $derived(shift.level ? 'Starter' : 'Reset');
 	const chapter = $derived(
@@ -389,6 +392,7 @@
 			!!campaign && !!card.controls,
 			room,
 			stampFloor ? 'stamps' : hosts.length > 0,
+			hosts.filter((h) => h.scale >= 0 && play.pins[h.scale]).map((h) => h.pad),
 		);
 		if (!magnify && ((stampFloor && floor.b.compact) || readFloor)) unit = floor.unit;
 	}
@@ -430,8 +434,10 @@
 			});
 	}
 	function install(p: Playback, t = 0) {
+		const heightsChanged = p.shift.card.sockets.some((s, i) => s.floorScale && p.pins[i] !== play.pins[i]);
 		stepped = false;
 		play = p;
+		if (heightsChanged) resize();
 		inside = false;
 		carry = '';
 		sheet = 0;
@@ -604,6 +610,11 @@
 		if (end) seek(0, -1);
 		if (card.cargo === 'order') saved = false;
 		if (card.cargo && (!campaign || (readFloor && !time && floor.b.compact))) showPacket();
+		if (stampFloor && !time && floor.b.compact) {
+			const module = platform?.querySelector('[data-tile="2"]');
+			if (module && module.getBoundingClientRect().top > innerHeight - 86)
+				module.scrollIntoView({ block: 'center' });
+		}
 		selected = slot = -1;
 		running = true;
 	}
@@ -1036,7 +1047,9 @@
 									{evidence(fault)}
 								{:else if worker !== undefined && delivery}
 									{@const cpu = card.sockets[worker]}
-									{card.pads[cpu.pad].name} · {cpu.title} · {timestamp(delivery.at)}
+									{card.pads[cpu.pad].name}{lowerWorker ? ' · Lower' : ''} · {cpu.title} · {timestamp(
+										delivery.at,
+									)}
 								{:else if delivery?.handoff || (delivery?.stage === 'Ledger' && delivery.op === 'write' && delivery.contents === 'receipts')}
 									{delivery.text}
 								{:else if delivery}
@@ -1426,6 +1439,7 @@
 						{rebuild}
 						activity={moduleFrame}
 						{worker}
+						{lowerWorker}
 						{cpuLease}
 						disabled={details || !!armed || !!panel}
 					/>

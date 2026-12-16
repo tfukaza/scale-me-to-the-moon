@@ -11,6 +11,10 @@ export interface Pad {
 export interface Socket {
 	/** Fitted by default only when opening a build from before these sockets existed. */
 	legacyPin?: number;
+	/** Repeat the editable roof and its local connections on the same host. */
+	floorScale?: boolean;
+	/** The mask mounted on the direct reader's selector. */
+	readSelection?: boolean;
 	/** Optional second endpoint. A cable fits position 1, position 0 unplugs. */
 	jack?: number;
 	/** A physical part or payload at each setting. Also mounts directly on the machine. */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { extras, kitShifts } from '../catalog';
 import { platform } from '../kit-platform';
-import { ModuleTrace, type ModuleFrame } from '../module-trace';
+import { cargoPosition, ModuleTrace, type ModuleFrame } from '../module-trace';
 import { runModules } from '../modules';
 import { Playback } from '../playback';
 import { ReplayPace } from '../replay-pace';
@@ -40,7 +40,7 @@ describe('Node.js pallet paths', () => {
 		expect(at(play, 6.5).sockets[3].transfer).toEqual({
 			column: 3,
 			start: play.pace.screenAt(6.5),
-			end: play.pace.screenAt(9),
+			end: play.pace.screenAt(8),
 		});
 		expect(at(play, 9).sockets[3].transfer).toBeUndefined();
 		const reverse = new Playback(shift, [1, 10, 10, 2, 2, 2]);
@@ -54,7 +54,9 @@ describe('Node.js pallet paths', () => {
 			1, 2, 3, 4, 5, 0,
 		]);
 		expect(working(at(play, 9))).toEqual([]);
-		expect(at(play, 8.9).sockets[3].signal).toBe(5);
+		const start = play.pace.screenAt(6.5);
+		const pulse = Math.min(play.pace.screenAt(9) - start, 400);
+		expect(at(play, play.pace.simulatedAt(start + 0.9 * pulse)).sockets[3].signal).toBe(5);
 		expect(at(play, 9).sockets[3].signal).toBe(0);
 		expect(at(play, 9).sockets[4]).toMatchObject({ signal: 1, destinations: [2] });
 		expect(at(play, 13).sockets[4].destinations).toEqual([]);
@@ -69,6 +71,42 @@ describe('Node.js pallet paths', () => {
 		expect(at(disconnected, 23).sockets[4].destinations).toEqual([]);
 		const oneDisk = new Playback(shift, [0, 10, 10, 1, 1, 1]);
 		expect(at(oneDisk, 23).sockets[4].destinations).toEqual([2]);
+	});
+
+	it('moves one loaded box or empty tray through both centers before the database call', () => {
+		const shift = kitShifts.find((s) => s.key === 'kits/sharding/1')!;
+		const p = new Playback(shift, [1, 10, 10, 1, 1, 1]);
+		for (const mark of p.receipt.marks.filter((m) => m.routeVia === 'filter-router')) {
+			const { at: start, until: end } = mark;
+			const column = (mark.routeStamp! % 3) + (mark.op === 'write' ? 3 : 0);
+			let previous = -0.5;
+			for (let n = 0; n < 40; n++) {
+				const time = start + ((end! - start) * n) / 40;
+				const [, , , filter, router] = at(p, time).sockets;
+				const seen = [filter.cargo, filter.transfer, router.cargo].filter((c) => c !== undefined);
+				expect(seen).toHaveLength(1);
+				const item = seen[0];
+				expect(item.column).toBe(column);
+				const position = cargoPosition(item, p.pace.screenAt(time)) + (router.cargo ? 1 : 0);
+				expect(position).toBeGreaterThanOrEqual(previous);
+				expect(position - previous).toBeLessThan(0.2);
+				previous = position;
+			}
+			expect(previous).toBeGreaterThan(1.4);
+			expect(at(p, end!).sockets.every((s) => !s.cargo && !s.transfer)).toBe(true);
+		}
+		const wrong = new Playback(shift, [1, 10, 10, 1, 1, 2]);
+		expect(at(wrong, 8).sockets[3].cargo).toMatchObject({ column: 3, to: 0 });
+		expect(at(wrong, 8).sockets[3].transfer).toBeUndefined();
+		expect(at(wrong, 8).sockets[4].cargo).toBeUndefined();
+		// A reservation with no recorded destination cannot animate a dispatch.
+		const mark = p.receipt.marks.find((m) => m.routeVia)!;
+		const held = { ...p.receipt, marks: [{ ...mark, routeTo: undefined }] };
+		const trace = new ModuleTrace(shift.card, held, p.pins, p.pace);
+		expect(trace.at(7).sockets[3].cargo).toMatchObject({ column: 3, to: 0 });
+		expect(trace.at(7).sockets[3].transfer).toBeUndefined();
+		expect(trace.at(7).sockets[4].destinations).toEqual([]);
+		expect(trace.at(9).sockets[3].blocked).toBe(true);
 	});
 
 	it('moves each live stamp, pulse and destination with the fitted tools when the lead is reversed', () => {
@@ -137,6 +175,7 @@ describe('Node.js pallet paths', () => {
 		const play = new Playback(first, [1, 1, 1, 1, 1]);
 		expect(working(at(play, 0))).toEqual([]);
 		expect(working(at(play, 4))).toEqual([loaded]);
+		expect(at(play, 4).sockets.every((s) => !s.cargo && !s.transfer)).toBe(true);
 		expect(working(at(play, 9))).toEqual([]);
 		expect(working(at(play, 45))).toEqual([]); // Commit precedes the return hop.
 		expect(working(at(play, 49))).toEqual([gate]);
@@ -173,10 +212,59 @@ describe('Reply sources', () => {
 	const shift = kitShifts.find((s) => s.key === 'kits/celebrity/2')!;
 	const signals = (frame: ModuleFrame) => frame.sockets.flatMap((s, i) => (s.signal ? [i] : []));
 
+	it('keeps a partial tray on the receiving stack until that crew gets the database', () => {
+		const p = new Playback(shift, [2, 1, 2, 0, 1, 1, 0, 0, 2]);
+		const filter = (time: number) => at(p, time).sockets[6];
+		const clone = (time: number) => at(p, time).sockets[1];
+		expect(filter(810).cargo).toMatchObject({ from: -0.5, column: 0 });
+		expect(filter(823).cargo).toMatchObject({ from: 0, to: 0, column: 0 });
+		// The next crew can start while this one's tray is in flight.
+		expect(filter(824).cargo?.column).toBe(1);
+		expect(filter(824).transfer).toMatchObject({ column: 0, waiting: true });
+		expect(clone(828).parcels).toEqual([]);
+		expect(clone(829).parcels).toEqual([0]);
+		expect(clone(889).parcels).toEqual([0, 1, 2]);
+		expect(clone(889).cargo).toBeUndefined();
+		expect(clone(890).cargo).toMatchObject({ from: -0.5, column: 0 });
+		expect(clone(890).parcels).toEqual([1, 2, 0]);
+		expect(clone(903).cargo).toMatchObject({ to: 0.5, column: 3 });
+		expect(clone(904).cargo?.column).toBe(1);
+		expect(at(p, 904).hosts[1].returning).toBe(true);
+		expect(clone(829).parcels).toEqual([0]);
+	});
+
+	it('lets a full saved stack pass through the next reader without a phantom lookup', () => {
+		const p = new Playback(shift, [2, 1, 2, 0, 1, 1, 0, 2, 0]);
+		const first = p.receipt.marks.find((m) => m.handoff?.full)!;
+		const transfer = at(p, first.at).sockets[1].transfer!;
+		expect(transfer.column).toBe(3);
+		expect(transfer.waiting).toBeUndefined();
+		const time = p.pace.simulatedAt(transfer.end + 0.01);
+		expect(at(p, time).sockets[6]).toMatchObject({ phase: 0, cargo: { column: 3 } });
+		expect(at(p, time).hosts[1].returning).toBe(true);
+		expect(at(p, first.handoff!.by).sockets[6].cargo).toBeUndefined();
+	});
+
+	it('stacks an unfinished lookup until closing without ever emitting that parcel', () => {
+		const p = new Playback(shift, [4, 1, 2, 0, 1, 0, 0, 0, 2]);
+		const replies = new Set(p.receipt.marks.filter((m) => m.slip).map((m) => m.request));
+		const pending = p.receipt.marks.filter((m) => m.handoff && !replies.has(m.request));
+		expect(pending.length).toBeGreaterThan(0);
+		const justBefore = at(p, p.receipt.duration - 0.01);
+		expect(justBefore.sockets[1].parcels.length).toBeGreaterThan(0);
+		expect(justBefore.sockets[1].cargo).toBeUndefined();
+		expect(justBefore.hosts[1].returning).toBe(false);
+	});
+
 	it('tracks a combined query and pulses its two leads only for the measured return trip', () => {
 		const play = new Playback(shift, [2, 1, 2, 0, 1, 1]);
 		expect(working(at(play, 809))).toEqual([]);
 		expect(working(at(play, 810))).toEqual([1, 6]);
+		for (const i of [1, 6]) {
+			expect(at(play, 810).sockets[i].cargo).toMatchObject({ column: 0, from: -0.5 });
+			expect(at(play, 829).sockets[i].cargo).toMatchObject({ column: 3, to: 0.5 });
+			expect(at(play, 829).sockets[i].transfer).toBeUndefined();
+		}
 		expect(signals(at(play, 833))).toEqual([]);
 		expect(signals(at(play, 834))).toEqual([1, 6]);
 		expect(at(play, 834).hosts[1].returning).toBe(true);
@@ -184,6 +272,28 @@ describe('Reply sources', () => {
 		// The next request has its own DB reservation during the reply.
 		expect(working(at(play, 838))).toEqual([1, 6]);
 		expect(working(at(play, 970))).toEqual([]);
+	});
+
+	it('shows the saved rows read by Clone even when the merge removes every duplicate', () => {
+		const pins = [2, 1, 0, 0, 1, 1, 0, 0, 0];
+		const p = new Playback(shift, pins);
+		const first = p.receipt.marks.find((m) => m.slip)!;
+		const query = p.receipt.marks.find((m) => m.request === first.request && m.op === 'read')!;
+		expect(query.readVia).toBe('both');
+		expect(first.input?.order.actual).toHaveLength(9);
+		expect(first.order?.actual).toHaveLength(10);
+		expect(first.order?.actual.every((piece) => piece.via === 'primary')).toBe(true);
+		const output = at(p, query.until! - 1).sockets;
+		expect(output[1].cargo).toMatchObject({ column: 3, to: 0.5 });
+		expect(output[6].cargo).toMatchObject({ column: 3, to: 0.5 });
+
+		// Inspection still exposes the saved rows when the source is unplugged.
+		pins[7] = 1;
+		const skipped = new Playback(shift, pins);
+		const direct = skipped.receipt.marks.find((m) => m.slip)!;
+		expect(direct.input?.order.actual).toHaveLength(9);
+		expect(direct.readVia).toBe('filter');
+		expect(at(skipped, query.at + 1).sockets[1].cargo).toBeUndefined();
 	});
 
 	it('shows Filter on a Redis probe and only Clone in PostgreSQL on a cache hit', () => {
@@ -229,12 +339,35 @@ describe('Reply sources', () => {
 });
 
 describe('CPU sockets', () => {
+	it('separates the lower copy’s queued parcels, service, and receipt from the roof', () => {
+		const p = new Playback(lab, [1, 0, 2, 0, 1, 0, 0, 0, 0, 0, 1, 0]);
+		const rush = at(p, 8);
+		expect(rush.sockets[2]).toMatchObject({ phase: 1, cargo: { column: 2 }, queued: 1, parcels: [1] });
+		expect(rush.sockets[2].lower).toMatchObject({ phase: 1, cargo: { column: 0 }, queued: 1, parcels: [2] });
+		expect(rush.sockets[3].lower?.phase).toBe(0);
+		expect(rush.sockets[4].lower).toBeUndefined();
+		const next = at(p, 40).sockets[2];
+		expect(next).toMatchObject({ queued: 0, parcels: [], cargo: { column: 1 } });
+		expect(next.lower).toMatchObject({ queued: 0, parcels: [], cargo: { column: 2 } });
+		for (const key of [2, 3, 4, 5]) {
+			const job = p.receipt.marks.filter((m) => m.key === key && m.stage !== 'Incoming');
+			expect(job.every((m) => p.moduleTrace!.worker(m) === 2)).toBe(true);
+			expect(job.every((m) => p.moduleTrace!.isLower(m) === (key % 2 === 1))).toBe(true);
+		}
+		expect(at(p, 328).hosts[2].offline).toBe(true);
+		expect(at(p, 328).sockets[2].lower?.phase).toBe(0);
+		expect(at(p, 628).sockets[2].phase).toBe(1);
+		expect(at(p, 628).sockets[2].lower?.cargo).toBeUndefined();
+		expect(at(p, 8)).toEqual(rush);
+	});
+
 	it('shows independent queues alongside parallel work and a return alongside the next job', () => {
 		const play = new Playback(lab, vertical);
 		const rush = at(play, 8);
 		expect(working(rush)).toEqual([2, 3, 4]);
 		expect(rush.sockets.slice(2, 6).map((s) => s.queued)).toEqual([1, 1, 1, 0]);
 		expect(rush.sockets.slice(2, 6).map((s) => s.parcels)).toEqual([[1], [2], [1], []]);
+		expect(rush.sockets.slice(2, 6).map((s) => s.cargo?.column)).toEqual([2, 0, 0, undefined]);
 		expect(play.stations[2].intake.waiting.map((s) => Number(s.key) - 1)).toEqual(
 			rush.sockets.slice(2, 4).flatMap((s) => s.parcels),
 		);
@@ -243,6 +376,7 @@ describe('CPU sockets', () => {
 		const next = at(play, 40);
 		expect(working(next)).toEqual([2, 3, 4]);
 		expect(next.sockets.every((s) => !s.queued)).toBe(true);
+		expect(next.sockets.slice(2, 6).map((s) => s.cargo?.column)).toEqual([1, 2, 1, undefined]);
 		expect(next.hosts[2].returning).toBe(true);
 		expect(at(play, 44).hosts[2].returning).toBe(false);
 		expect(working(at(play, 72))).toEqual([]);
@@ -261,6 +395,30 @@ describe('CPU sockets', () => {
 		expect(a.request).not.toBe(b.request);
 		expect(a.at).toBe(b.at);
 		expect([trace.worker(a), trace.worker(b)]).toEqual([2, 3]);
+		expect(trace.at(39).sockets.slice(2, 4).map((s) => s.cargo?.column)).toEqual([3, 4]);
+	});
+
+	it('never fills a box from a missing master or prints for interrupted work', () => {
+		const visit = platform.visits[2];
+		const bare = { ...platform, visits: [visit], masters: [] };
+		const result = runModules(bare, vertical, 7143);
+		const empty = new ModuleTrace(bare, result, vertical, new ReplayPace(result));
+		expect(empty.at(39).sockets[2].cargo).toMatchObject({ column: 0, to: 0.5 });
+		expect(empty.at(40).hosts[2].returning).toBe(true);
+		expect(result.marks.find((m) => m.slip)?.slip?.complete).toBe(false);
+
+		const outage = {
+			...platform,
+			visits: [visit, visit, visit],
+			outages: [{ pad: 2, start: 39, end: 49 }] as const,
+		};
+		const drop = runModules(outage, vertical, 7143);
+		const blocked = new ModuleTrace(outage, drop, vertical, new ReplayPace(drop));
+		expect(blocked.at(38).sockets[2]).toMatchObject({ cargo: { column: 0, to: 0 }, parcels: [2] });
+		expect(blocked.at(39).hosts[2]).toMatchObject({ offline: true, returning: false });
+		expect(blocked.at(39).sockets[2].cargo).toBeUndefined();
+		expect(blocked.at(39).sockets[2].parcels).toEqual([]);
+		expect(blocked.at(41).hosts[2].returning).toBe(false);
 	});
 
 	it('keeps the empty first socket, follows each surviving host and restores the rush on rewind', () => {
@@ -303,6 +461,26 @@ describe('local handoffs', () => {
 	const third = extras.get(kitShifts.find((s) => s.key === 'kits/night/3')!)!;
 	const linked = [0, 2, 1, 2, 2, 0, 1, 0, 0, 0];
 
+	it('animates simultaneous handoffs on their original floor through the final receipt', () => {
+		const p = new Playback(third, [...linked, 1, 0]);
+		const both = at(p, 40).sockets;
+		expect(both[2].transfer?.column).toBe(0);
+		expect(both[2].lower?.transfer?.column).toBe(1);
+		expect(both[3].cargo).toBeUndefined();
+		expect(both[3].lower?.cargo).toBeUndefined();
+		const packed = at(p, 71).sockets[3];
+		expect(packed.cargo?.column).toBe(3);
+		expect(packed.lower?.cargo?.column).toBe(4);
+		const result = p.receipt.marks.find((m) => m.key === 1 && m.slip)!;
+		expect(p.moduleTrace!.worker(result)).toBe(3);
+		expect(p.moduleTrace!.isLower(result)).toBe(true);
+		expect(result.text).toContain('Lower · CPU 2');
+		const lone = at(p, 660).sockets;
+		expect(lone[2].transfer?.column).toBe(0);
+		expect(lone[2].lower?.transfer).toBeUndefined();
+		expect(lone[3].lower?.phase).toBe(0);
+	});
+
 	it('shows one handoff on entry to the queue and attributes both stages to the correct machines', () => {
 		const p = new Playback(third, linked);
 		const job = p.receipt.marks.filter((m) => m.key === 0 && m.request);
@@ -311,12 +489,14 @@ describe('local handoffs', () => {
 		const handoff = at(p, 40);
 		expect(handoff.sockets[2].signal).toBe(1);
 		expect(handoff.sockets[3].queued).toBe(1);
-		expect(handoff.sockets[2].transfer?.column).toBe(0);
+		expect(handoff.sockets[2].transfer).toMatchObject({ column: 0, waiting: true });
 		expect(handoff.sockets[3].parcels).toEqual([]);
 		const done = p.pace.simulatedAt(handoff.sockets[2].transfer!.end);
 		expect(at(p, done).sockets[2].transfer).toBeUndefined();
 		expect(at(p, done).sockets[3].parcels).toEqual([0]);
 		expect(at(p, 72).sockets[2].transfer?.column).toBe(1);
+		expect(at(p, 72).sockets[3].cargo).toMatchObject({ column: 0, from: -0.5 });
+		expect(at(p, 103).sockets[3].cargo).toMatchObject({ column: 3, to: 0.5 });
 		expect(handoff.hosts[2].returning).toBe(true); // a direct package finishes concurrently
 		expect(at(p, 72).sockets[3].queued).toBe(1);
 		expect(at(p, 40)).toEqual(handoff);
@@ -326,6 +506,14 @@ describe('local handoffs', () => {
 		expect(parallel.sockets[2].signal).toBe(1);
 		expect(parallel.sockets[3].queued).toBe(0);
 		expect(working(parallel)).toEqual([2, 3, 4]);
+		expect(parallel.sockets[3].cargo).toBeUndefined();
+		expect(parallel.sockets[2].cargo?.column).toBe(1);
+		const transfer = parallel.sockets[2].transfer!;
+		expect(transfer.waiting).toBeUndefined();
+		expect(cargoPosition(transfer, (transfer.start + transfer.end) / 2)).toBe(0.5);
+		const arrived = dedicated.pace.simulatedAt(transfer.end);
+		expect(at(dedicated, arrived).sockets[3].cargo).toMatchObject({ column: 0, from: 0, to: 0 });
+		expect(at(dedicated, 71).sockets[3].cargo).toMatchObject({ column: 3, to: 0.5 });
 		expect(at(dedicated, 660).sockets[2].signal).toBe(1);
 		expect(at(dedicated, 692).sockets[3].signal).toBe(1);
 	});
@@ -354,6 +542,8 @@ describe('local handoffs', () => {
 		expect(failure.sockets[3].phase).toBe(0);
 		expect(failure.sockets[2].signal).toBe(0);
 		expect(failure.sockets[2].transfer).toBeUndefined();
+		expect(at(p, 39).sockets[2].cargo).toMatchObject({ column: 0, to: 0 });
+		expect(at(p, 39).sockets[3].cargo).toBeUndefined();
 		expect(at(p, 8).sockets[2].blocked).toBe(false);
 	});
 });

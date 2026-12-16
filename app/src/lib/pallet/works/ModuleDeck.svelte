@@ -8,11 +8,13 @@
 		mounts,
 		stampClearance,
 		platformMount as mount,
+		tierRise,
 		toolAt,
 		type Bay,
 		type Platform,
 	} from './platform';
 	import { deckTiles, placeTool, type Tile } from './placement';
+	import { chambers } from './platform-art';
 	import type { PlacementPreview, MountMark } from './platform-floor';
 	import { passes } from './playback';
 	import { ghosts } from './parts.json';
@@ -26,6 +28,7 @@
 		rebuild,
 		activity,
 		worker,
+		lowerWorker,
 		cpuLease,
 		disabled,
 		leadPreview = $bindable(-1),
@@ -39,6 +42,7 @@
 		rebuild: (pins: readonly number[]) => void;
 		activity?: ModuleFrame;
 		worker?: number;
+		lowerWorker?: boolean;
 		cpuLease?: Check;
 		disabled: boolean;
 		leadPreview: number;
@@ -92,6 +96,8 @@
 			return { host, movable, spots, chain, full: spots.filter((s) => s.tool !== 'empty').length === 2 };
 		}),
 	);
+	const chamberStock = $derived(decks.some((d) => d.movable));
+	const stampRouter = $derived(hosts.some((h) => h.bays[0].module.input === 'stamp-cpu'));
 	const unit = $derived(floor.unit);
 	const px = (n: number) => n * unit + 'px';
 	const body = $derived(Math.min(mount.body * unit, -38));
@@ -300,7 +306,8 @@
 <section class="deck" bind:this={deck} aria-label="Node.js modules">
 	{#each decks as layout}
 		{@const { host, movable, spots } = layout}
-		{@const { pad, gate } = host}
+		{@const { pad, gate, scale } = host}
+		{@const stacked = scale >= 0 && !!pins[scale]}
 		{@const p = floor.positions[pad]}
 		{@const state = activity?.hosts[pad]}
 		{#if p}
@@ -310,8 +317,36 @@
 				data-offline={state?.offline || undefined}
 				inert={disabled || (leadPreview >= 0 && movable)}
 				style:left={px(p.x)}
-				style:top={px(p.y)}
+				style:top={px(p.y - (stacked ? tierRise : 0))}
+				data-floors={scale >= 0 ? (stacked ? 2 : 1) : undefined}
 			>
+				{#if scale >= 0}
+					{@const text =
+						card.pads[pad].name + ' · ' + (stacked ? 'Remove lower floor' : 'Copy this floor below')}
+					<button
+						class="tier"
+						data-floor-scale={pad}
+						aria-label={text}
+						title={text}
+						aria-pressed={stacked}
+						style:top={'calc(' + px(mount.label + (stacked ? tierRise : 0)) + ' + 13px)'}
+						onclick={() => {
+							reset();
+							place(scale, stacked ? 0 : 1);
+						}}
+					>
+						<span class="steps"
+							><i
+								class:chosen={stacked &&
+									!lowerWorker &&
+									spots.some((s) => worker !== undefined && s.bay?.index === worker)}
+							></i>{#if stacked}<i
+									class:chosen={lowerWorker &&
+										spots.some((s) => worker !== undefined && s.bay?.index === worker)}
+								></i>{/if}</span
+						><strong>{stacked ? '−' : '+'}</strong>
+					</button>
+				{/if}
 				{#each spots as spot}
 					{@const { bay: b, tile, tool } = spot}
 					{@const i = b?.index}
@@ -326,7 +361,9 @@
 							: current?.phase
 								? 'Working'
 								: i !== undefined && worker === i
-									? 'Selected receipt'
+									? lowerWorker
+										? 'Selected receipt · Lower'
+										: 'Selected receipt'
 									: ''}
 					{@const label =
 						tileTitle(spot) +
@@ -353,6 +390,11 @@
 							undefined}
 						data-working={(!vacant && current?.phase) || undefined}
 						data-queued={current?.queued || undefined}
+						data-selected-floor={i !== undefined && worker === i
+							? lowerWorker
+								? 'lower'
+								: 'top'
+							: undefined}
 						data-selected={(i !== undefined && worker === i) || undefined}
 						aria-label={label}
 						aria-pressed={target === spot}
@@ -470,6 +512,8 @@
 					ondragend={reset}
 				>
 					{#if part.id === 'empty'}<strong>−</strong>
+					{:else if chamberStock && part.id !== 'store' && part.id !== 'echo' && (part.id !== 'router' || stampRouter)}
+						<i class="chip cutaway" style:background-position-x={px(-40 * chambers[part.id])}></i>
 					{:else}<i class="chip" style:background-position-x={px(-40 * images[part.id])}></i>{/if}
 					<kbd aria-hidden="true">{i + 1}</kbd>
 					<span>{part.name}</span>
@@ -506,6 +550,34 @@
 		transform: translate(-50%, -50%);
 		scroll-margin-block: 92px 120px;
 	}
+	.host .tier {
+		left: calc(min(67.5px, 16vw) + 25px);
+		display: flex;
+		justify-content: center;
+		align-items: center;
+		gap: 4px;
+		width: 44px;
+		height: 36px;
+		border: 1px solid var(--lunar-edge);
+		background: var(--lunar-raised);
+	}
+	.steps {
+		display: grid;
+		gap: 2px;
+	}
+	.steps i {
+		width: 14px;
+		height: 6px;
+		background: #93aab6;
+		border-bottom: 2px solid #4a6b7a;
+	}
+	.tier[aria-pressed='true'] .steps i {
+		background: var(--lunar-mint);
+	}
+	.tier:hover,
+	.tier:focus-visible {
+		border-color: var(--lunar-mint);
+	}
 	.bay {
 		width: max(44px, calc(74 * var(--art-unit)));
 		height: max(40px, calc(46 * var(--art-unit)));
@@ -540,7 +612,14 @@
 	.refused .bay {
 		outline: 2px solid var(--lunar-coral);
 	}
-	.bay[data-selected]::after {
+	.host[data-offline] .tier .steps i {
+		background: var(--lunar-edge);
+		border-color: var(--lunar-inset);
+	}
+	.steps i.chosen {
+		outline: 2px solid var(--lunar-light);
+	}
+	.bay[data-selected-floor='top']::after {
 		content: '';
 		position: absolute;
 		width: 10px;
@@ -668,6 +747,10 @@
 		background-image: url(/machines/pallet-platform-stock.png);
 		background-size: calc(240 * var(--art-unit)) auto;
 	}
+	.chip.cutaway {
+		background-image: url(/machines/pallet-cutaway-stock.png);
+		background-size: calc(160 * var(--art-unit)) auto;
+	}
 	button.available:not(.movable) {
 		outline: 2px dashed var(--lunar-mint);
 		background-color: #79e6b21a;
@@ -676,7 +759,7 @@
 	button:not(.movable):focus-visible {
 		outline: 2px solid var(--lunar-cyan);
 	}
-	button:not(.movable)[aria-pressed='true'] {
+	button:not(.movable):not(.tier)[aria-pressed='true'] {
 		outline: 2px solid var(--lunar-light);
 		background-color: #82daf121;
 	}

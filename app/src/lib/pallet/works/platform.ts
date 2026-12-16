@@ -1,6 +1,7 @@
 import type { OrderCard, Socket } from './types';
 import type { PlatformModule } from './platform-art';
 
+export const tierRise = 96;
 export const platformMount = { spacing: 48, body: -48, output: -3, reply: 25, label: 65 };
 
 // Mount centers share the 12:7 axes of the projected deck. The white
@@ -26,6 +27,7 @@ export interface Platform {
 	gate: number;
 	/** Optional uplink to the secondary store. */
 	secondary: number;
+	scale: number;
 }
 
 /** Two logical CPUs can occupy three physical positions on the floor.
@@ -55,7 +57,8 @@ export function platformsFor(card: OrderCard): Platform[] {
 		if (row.length !== 2) continue;
 		const gate = card.sockets.findIndex((s) => s.pad === pad && s.module?.input === 'return');
 		const secondary = card.sockets.findIndex((s) => s.jack === pad && s.pad === row[1].module.outputs?.[1]);
-		platforms.push({ pad, bays: [row[0], row[1]], gate, secondary });
+		const scale = card.sockets.findIndex((s) => s.pad === pad && s.floorScale);
+		platforms.push({ pad, bays: [row[0], row[1]], gate, secondary, scale });
 	}
 	return platforms;
 }
@@ -129,7 +132,10 @@ export function platformLayout(
 	count: number,
 	room?: number,
 	stamps = false,
+	stacked: readonly number[] = [],
 ) {
+	const firstRise = stacked.includes(2) ? tierRise : 0;
+	const secondRise = stacked.includes(3) ? tierRise : 0;
 	const pt = (x: number, y: number) => ({ x: Math.round(x), y: Math.round(y) });
 	const apron = platformMount.label + Math.ceil((count === 3 ? 74 : 56) / unit);
 	if (count === 6) {
@@ -186,8 +192,8 @@ export function platformLayout(
 				positions: [inlet, hub, pt(margin, stores), pt(w - margin, stores)],
 			};
 		}
-		const first = hub.y + 122 + apron;
-		const last = first + 116 + apron;
+		const first = hub.y + 122 + apron + firstRise;
+		const last = first + 116 + apron + secondRise;
 		return {
 			h: last + apron,
 			positions: [inlet, hub, pt(w / 2, first), pt(w / 2, last)],
@@ -197,14 +203,23 @@ export function platformLayout(
 		const h = Math.max(180 + apron, Math.min(368, Math.floor((room ?? 1000) / unit)));
 		return { h, positions: [pt(w * 0.15, h * 0.54), pt(w * 0.5, h - apron), pt(w * 0.85, h * 0.45)] };
 	}
-	const z = 123 + 115 + apron;
+	// A wide lab can keep both complete towers and their controls above the
+	// parts rack. Leave enough room for a second floor before it is rented.
+	if (!stamps && w >= 1010) {
+		const z = 302;
+		return {
+			h: z + apron,
+			positions: [pt(w * 0.1, 175), pt(w * 0.335, 255), pt(w * 0.607, 213), pt(w * 0.858, z)],
+		};
+	}
+	const z = 123 + 115 + apron + firstRise + secondRise;
 	const x = Math.min(w * 0.77, w - Math.max(142, Math.ceil(135 / unit)));
 	return {
 		h: z + apron,
 		positions: [
 			pt(w * 0.135, z * 0.6),
 			pt(w * 0.425, z * (stamps ? 0.55 : 0.72)),
-			pt(x, stamps ? 156 : 123),
+			pt(x, stamps ? 156 : 123 + firstRise),
 			pt(x, z),
 		],
 	};

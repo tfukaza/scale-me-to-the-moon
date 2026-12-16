@@ -6,6 +6,7 @@ const day = 86_400_000;
 const normalRun = 11_000;
 const maxRun = 24_000;
 const detail = 80; // A 4 ms fiber crossing gets 320 ms at 1×.
+const inspection = 240; // Slow the first short dispatch enough to follow both tools.
 const settle = 8; // Up to 640 ms of screen time after a handoff.
 
 export function departure(m: Mark) {
@@ -32,7 +33,12 @@ export class ReplayPace implements ReplayScale {
 
 	constructor({ duration, marks }: Pick<Receipt, 'duration' | 'marks'>) {
 		const base = Math.min(128, normalRun / duration);
-		if (duration >= day || duration * detail <= maxRun) {
+		const short = duration * detail <= maxRun;
+		const firstDispatch =
+			duration >= day
+				? undefined
+				: marks.find((m) => m.routeVia && m.until !== undefined && m.until > m.at && m.until - m.at <= 5);
+		if (duration >= day || (short && !firstDispatch)) {
 			const connected = marks.some((m) => m.from !== undefined && m.from !== m.pad);
 			const rate = duration >= day ? 250 / day : connected ? Math.max(base, detail) : base;
 			this.rates = [rate];
@@ -52,6 +58,11 @@ export class ReplayPace implements ReplayScale {
 			boundaries.push({ at: start, priority, change: 1 });
 			boundaries.push({ at: Math.min(end, duration), priority, change: -1 });
 		}
+		// Show the stamp entering the first machine, crossing the shared
+		// port and leaving the second one. Both successful and blocked
+		// attempts get the same time. Concurrent trips stay synchronized.
+		if (firstDispatch?.until !== undefined) cover(firstDispatch.at, firstDispatch.until, 3);
+		if (short) cover(0, duration, 1);
 		for (const m of marks) {
 			if (m.from !== undefined && m.from !== m.pad) {
 				const route = m.from + '/' + m.pad + '/' + m.op;
@@ -77,13 +88,13 @@ export class ReplayPace implements ReplayScale {
 			}
 		}
 		boundaries.sort((a, b) => a.at - b.at);
-		const active = [0, 0, 0];
-		const lengths = [0, 0, 0];
+		const active = [0, 0, 0, 0];
+		const lengths = [0, 0, 0, 0];
 		const priorities: number[] = [];
 		let prev = 0;
 		const interval = (end: number) => {
 			if (end <= prev) return;
-			const priority = active[2] ? 2 : active[1] ? 1 : 0;
+			const priority = active[3] ? 3 : active[2] ? 2 : active[1] ? 1 : 0;
 			lengths[priority] += end - prev;
 			if (priorities.at(-1) !== priority) {
 				if (prev) this.times.push(prev);
@@ -97,15 +108,18 @@ export class ReplayPace implements ReplayScale {
 		}
 		interval(duration);
 		let budget = maxRun - normalRun;
-		const rates = [base, base, base];
-		for (const priority of [2, 1]) {
+		const rates = [base, base, base, base];
+		for (const priority of [3, 2, 1]) {
 			if (!lengths[priority]) continue;
-			const extra = Math.min(detail - base, Math.max(0, budget) / lengths[priority]);
+			const extra = Math.min(
+				Math.max(0, (priority === 3 ? inspection : detail) - base),
+				Math.max(0, budget) / lengths[priority],
+			);
 			rates[priority] += extra;
 			budget -= extra * lengths[priority];
 		}
 		this.rates = priorities.map((p) => rates[p]);
-		this.detailRate = Math.max(...rates);
+		this.detailRate = Math.max(rates[1], rates[2]);
 		for (let i = 1; i < this.times.length; i++)
 			this.screens.push(this.screens[i - 1] + (this.times[i] - this.times[i - 1]) * this.rates[i - 1]);
 		this.length = this.screenAt(duration);

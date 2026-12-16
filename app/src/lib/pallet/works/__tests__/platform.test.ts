@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
 import { geometry } from '../floor';
 import { loom } from '../loom';
-import { replyPath, slidePoint } from '../platform-floor';
-import { platformMount, platformsFor, routePin, toolAt, leadMode, readFilter } from '../platform';
+import { replyPath, chamberPoint } from '../platform-floor';
+import { mounts, platformMount, platformsFor, routePin, toolAt, leadMode, readFilter } from '../platform';
 import { placeTool } from '../placement';
 import { matchAndAssemble } from '../kit-platform';
 import { gradKits, juniorKits } from '../catalog';
@@ -35,15 +35,14 @@ it('keeps side-to-front handoffs aligned to the projected mounting grid', () => 
 		const lead = replyPath(0, 0, side);
 		expect(lead[0]).toEqual({ x: side * platformMount.spacing, y: platformMount.output });
 		expect(lead[1]).toEqual({ x: side * 12, y: 18 });
-		const a = slidePoint(0, 0, side, 0);
-		const b = slidePoint(0, 0, side, 1);
-		expect(a.x).toBe(side * platformMount.spacing);
-		expect(b.x).toBe(side * 12);
-		expect(12 * Math.abs(a.y - b.y)).toBe(7 * Math.abs(a.x - b.x));
-		for (let i = 0; i <= 36; i++) {
-			const p = slidePoint(0, 0, side, i / 36);
-			expect(p.x).toEqual(side * (48 - i));
-			expect(Math.abs(p.y - (a.y + (7 * i) / 12))).toBeLessThanOrEqual(0.50001);
+		const { x, y } = mounts[side === 1 ? 1 : 0];
+		const axisZ = side === 1;
+		const front = mounts[2];
+		for (let i = -24; i <= 48; i++) {
+			const p = chamberPoint(x, y, axisZ, i);
+			expect(p.x).toBe(x - side * i);
+			expect(Math.abs(p.y - (y - 15 + (7 * i) / 12))).toBeLessThanOrEqual(0.50001);
+			if (i >= 24) expect(p).toEqual(chamberPoint(front.x, front.y, axisZ, i - 48));
 		}
 	}
 });
@@ -81,7 +80,7 @@ it('disconnects individual dispatch fibers without removing the mounted Router',
 	expect([0, 1, 2, 3, 4].map((pin) => routePin(pin, 1))).toEqual([2, 4, 0, 3, 1]);
 });
 
-it('uses typed tools in both directions when swapping positions on the same slide', () => {
+it('uses typed tools in both directions when swapping positions on adjoining mounts', () => {
 	const mounted = gradKits.find((s) => s.card.sockets.some((p) => p.patch?.reversible))!;
 	const [deck] = platformsFor(mounted.card);
 	const [left, right] = deck.bays;
