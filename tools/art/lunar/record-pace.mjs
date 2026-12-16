@@ -20,6 +20,8 @@ const modes = [
 	'chain',
 	'adjacent',
 	'mounts',
+	'through',
+	'floors',
 ];
 if (!modes.includes(name)) throw Error('Choose ' + modes.join(', '));
 mkdirSync(output, { recursive: true });
@@ -28,6 +30,8 @@ const browser = await chromium.launch();
 const fps = 25;
 const swap = name === 'swap';
 const adjacent = name === 'adjacent';
+const floors = name === 'floors';
+const closeup = name === 'mounts' || name === 'through';
 const build = name === 'platform' || name === 'router' || swap || adjacent;
 const reel = adjacent ? name : swap ? 'reverse-lead' : name === 'router' ? 'filter-router' : 'node-platform';
 const tile = (page, pad, position) => page.locator(`[data-module-pad="${pad}"][data-tile="${position}"]`);
@@ -42,7 +46,8 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	};
 	const close = { deviceScaleFactor: 4, viewport: { width: 1060, height: 976 } };
 	const deck = { deviceScaleFactor: 1.5, viewport: { width: 1200, height: 880 } };
-	const page = await browser.newPage(pad ? close : adjacent ? deck : wide);
+	const tower = { deviceScaleFactor: 4, viewport: { width: 1360, height: 747 } };
+	const page = await browser.newPage(floors ? tower : pad ? close : adjacent ? deck : wide);
 	const path = site + '/campaign?chapter=' + chapter + '&goal=' + goal + (extra ? '&extra=1' : '');
 	const key = chapter + '/' + goal;
 	await page.routeWebSocket('**/*', () => {});
@@ -70,9 +75,9 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 		if (!plate) throw Error('Missing Node.js platform');
 		crop = {
 			x: Math.round(plate.x + plate.width / 2) - 200,
-			y: Math.round(plate.y) - 225,
+			y: Math.round(plate.y) - (floors ? 277 : 225),
 			width: 400,
-			height: 225,
+			height: floors ? 320 : 225,
 		};
 	}
 	const encoder = spawn(
@@ -106,23 +111,46 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	);
 	const done = once(encoder, 'exit');
 	try {
-		if (!build && name !== 'mounts')
+		if (!build && !closeup && !floors)
 			await page.getByRole('button', { name: '▶ Run', exact: true }).evaluate((b) => b.click());
 		if (skip) await page.clock.runFor(skip * 1000);
 		for (let f = 0; f < sec * fps; f++) {
 			if (name === 'platform') await demonstrate(page, f);
 			if (name === 'router' || swap) await owners(page, f);
 			if (adjacent) await placeRouter(page, f);
-			if (name === 'mounts') {
+			if (floors) {
+				if (f === 14) {
+					const scale = page.locator('[data-floor-scale="' + pad + '"]');
+					await scale.click();
+					assert.equal(await scale.getAttribute('aria-pressed'), 'true');
+				}
+				// One edit on the roof should change the complete stack.
+				if (f === 36) await tile(page, pad, 0).click();
+				if (f === 46) await tile(page, pad, 1).hover();
+				if (f === 63) {
+					await tile(page, pad, 1).click();
+					await page.mouse.move(5, 5);
+					assert.match(
+						await tile(page, pad, 1).getAttribute('aria-label'),
+						goal === 2 ? /Assembler/ : /Filter/,
+					);
+				}
+				if (f === 80) await page.getByRole('button', { name: '▶ Run', exact: true }).click();
+			}
+			if (closeup) {
 				const front = tile(page, pad, 2);
 				if (f === 12) await tile(page, pad, pad === 1 ? 0 : 1).click();
 				if (f === 22) await front.hover();
 				if (f === 38) {
 					await front.click();
 					await page.mouse.move(5, 5);
-					assert.match(await front.getAttribute('aria-label'), /Filter → (Router|Assembler)/);
+					assert.match(await front.getAttribute('aria-label'), /Filter → (Router|Assembler|Clone)/);
 				}
-				if (f === 50) await page.getByRole('button', { name: '▶ Run', exact: true }).click();
+				if (f === 50) {
+					await page.getByRole('button', { name: '▶ Run', exact: true }).click();
+					// The launch log opens with a publication. Start the close-up on the first read.
+					if (chapter === 'celebrity') await page.clock.runFor(4500);
+				}
 			}
 			await page.clock.runFor(1000 / fps);
 			if (f % fps === 0) console.log(clip, skip + f / fps, await page.locator('output').first().innerText());
@@ -278,8 +306,17 @@ async function mounts() {
 	// Keep both side modules in sight as one slides into the adjacent well.
 	// These are the actual full-difficulty decks. Only the camera is cropped.
 	await film('sharding', 1, 7, { pins: [1, 10, 10, 2, 2, 0], pad: 1 });
-	await film('night', 3, 7, { extra: true, pins: [0, 1, 1, 2, 2, 0, 0, 0, 0, 0], pad: 2 });
-	await stitch(['sharding', 'night'], 'mounts');
+	await film('night', 3, name === 'through' ? 9 : 7, {
+		extra: true,
+		pins: [0, 1, 1, 2, 2, 0, 0, 0, 0, 0],
+		pad: 2,
+	});
+	const shots = ['sharding', 'night'];
+	if (name === 'through') {
+		await film('celebrity', 2, 13, { pins: [2, 1, 2, 0, 1, 1, 0, 0, 0], pad: 1 });
+		shots.push('celebrity');
+	}
+	await stitch(shots, name);
 }
 async function chain() {
 	// Mount the Router in front of the right-side Filter. In the CPU
@@ -384,7 +421,21 @@ try {
 	if (name === 'compare') await compare();
 	else if (adjacent) await film('sharding', 1, 17, { pins: [1, 10, 10, 1, 1, 0] });
 	else if (name === 'chain') await chain();
-	else if (name === 'mounts') await mounts();
+	else if (floors) {
+		await film('night', 2, 10, {
+			extra: true,
+			pins: [0, 1, 1, 0, 2, 0, 0, 0, 0, 0],
+			pad: 3,
+			clip: 'assembler',
+		});
+		await film('night', 3, 10, {
+			extra: true,
+			pins: [0, 2, 1, 2, 2, 0, 1, 0, 0, 0],
+			pad: 2,
+			clip: 'assembly',
+		});
+		await stitch(['assembler', 'assembly'], name);
+	} else if (closeup) await mounts();
 	else if (name === 'modules') await modules();
 	else if (swap) await film('sharding', 1, 18, { pins: [1, 10, 10, 1, 1, 1] });
 	else if (name === 'router') await film('sharding', 1, 28, { pins: [0, 0, 0, 1, 0, 0] });

@@ -131,3 +131,11 @@ Use the study worktree. These tools use the Playwright installation in this dire
 - `node bake-joints.mjs --verify` checks the six coupling poses, connector badges and batch plates against the native atlas and registration offsets.
 - `node record-works.mjs --kits` renders [ten five-second shots](../../../docs/game/recordings/kits.mp4) including prepacked stock, stale copies, the two-key press and the spare nozzle. The recording pauses briefly on an incompatible pair.
 - `node record-works.mjs --models` records [the four blueprint comparisons](../../../docs/game/recordings/blueprints.mp4). Add `--proof` to either command for stills.
+
+
+### Node.js chambers and floors
+
+- Run `node bake-platform.mjs` to regenerate the bases, chambers, couplings, fittings, supports and stock icons. Run with `--verify` to compare shipped pixels, reverse opaque draw order before reduction, and sweep both parcel outlines through each pose.
+- `pallet-cutaway.js` splits each tool into registered rear and foreground sprites. The contact plane lies 15 pixels above the mounting origin. One pitch projects to (±48, 28). The joint sits halfway between adjacent centers. The support raises the entire editable deck 96 native pixels. Keep the base and fiber jacks fixed.
+- `pallet-fittings.js` bakes independent attachments on the near ledge. Change the fittings with the selected inputs or route. Avoid pre-rendering the product of all settings. The two decks share one configuration while their recorded jobs remain independent.
+- With the study server running, `node verify-mounts.mjs` checks physical screen pixels at the shared seam and after resizing. `node verify-floors.mjs` checks actual edits, routing, billing and receipts. `node record-pace.mjs through` and `node record-pace.mjs floors` capture close-ups of the live 1× run.

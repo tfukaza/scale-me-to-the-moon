@@ -52,12 +52,16 @@ The [pacing test](../../app/src/lib/pallet/works/__tests__/replay-pace.test.ts) 
 
 ## Building on Node.js
 
-[Compare three layouts in 17 seconds](recordings/adjacent.mp4) · [Watch two handoffs up close at 1×](recordings/mounts.mp4)
- In **Two owners**, the CPU labs and the Junior launch log, each Node.js platform has three mounts and room for two modules. Placement sets the local path.
+[Watch parcels pass through three pairs of modules at 1×](recordings/through.mp4) · [Edit a stack from its roof](recordings/floors.mp4)
+
+In **Two owners**, the CPU labs and the Junior launch log, each Node.js platform has three mounts and room for two modules. Placement sets the local path.
 
 - Modules on **opposite corners** work independently. Modules sharing an edge pass results from **side → front**. Either side works. A lone front module can run by itself.
 - Drag a module to a lit mount or tap the module and destination. Drop onto another module to swap. A rack part replaces the occupant. **−** clears a mount. **Esc** cancels. **Undo** restores the entire move, even across hosts.
-- Watch parcels slide down the platform and wait beside a busy tool. Moving a CPU leaves the external fiber routes alone.
+- Watch one parcel enter the Filter, pass under its scanning head and cross the joint. A busy receiver stacks up to three visible trays at its inlet. The queue can be deeper. Moving a module leaves the external fiber routes alone.
+- The Filter's raised stops follow the selected stamp families for the current read or write. The Router raises one arm for the chosen owner. A linked Assembler gains a feeder for matches and still accepts direct packages. Clone has a separate side pickup for the saved record. A full tray can pass it with the pickup idle.
+
+The [fittings](../../app/src/lib/pallet/works/module-fittings.ts) distinguish a source feeding a tray, a local transfer, a choice of two owners and a single combined reply. Two contacts do not automatically make two copies. A future broadcast would need one measured child per destination and an explicit merge or completion rule. The prototype supports one local peer per module.
 
 Earlier saves keep their measurements. A hand-wired chain puts its receiver in front. Open outputs and loops survive a reload until you edit that platform. Older **Two owners** saves with just a disk and two stamp rows restore Filter → Router. The opening Store and Clone still have fixed inputs and a shared gate.
 
@@ -78,7 +82,7 @@ Earlier saves keep their measurements. A hand-wired chain puts its receiver in f
 
 The first late reply with both side mounts occupied arrives at 117 ms, 85 ms after the request. **Trace** keeps the late nozzle stamp in view while the machine handles the next capsule. Six balanced partitions pass with Filter on either side. The grader checks each returned kit and its deadline.
 
-In the working pair, a large box carries a write and a slim packet carries a read. Both tools share the first Node.js reservation from 4 to 9 ms. Filter hands off at 6.5 ms. The slide takes 200 ms on screen at 1× and adds no network time. The fiber delivers the call at 13 ms. The ticket printer stays idle during the write, then feeds the receipt from 49 to 53 ms.
+In the working pair, a large box carries a write and a slim packet carries a read. Both tools share the first Node.js reservation from 4 to 9 ms. For the first reservation, 5 simulated ms play in 1.2 seconds at 1×. The parcel starts crossing at 6.5 ms, reaches the Router center at 8 ms and exits at 9 ms. That crossing takes 360 ms on screen. It adds no network time. The fiber delivers the call at 13 ms. The ticket printer stays idle during the write, then feeds the receipt from 49 to 53 ms.
 
 ### Route by request type
 
@@ -96,6 +100,21 @@ Moving the Assembler alone leaves it idle. Adding B to the route first also give
 
 Use **Next lab** to try *The late search*. B goes offline during a search. The Filter can move to A. The Assemblers can both work on B or split across hosts.
 
+### Edit a stack from its roof
+
+Open [The late search](http://127.0.0.1:5197/campaign?chapter=night&goal=2&extra=1). Send searches to A with one Filter. Send direct packages to B with one Assembler. Use **+** beside B to add a second floor. Move the top Assembler to the other side and watch its lower copy move with it. The vent covers below mark locked mounts. **−** removes the copy. Both floors have independent CPU queues. A local transfer stays on its own floor. The building has one failure schedule and one external connection per route.
+
+| Same hardware on a host | Rush | Maintenance | CPUs rented |
+| --- | ---: | ---: | ---: |
+| Three CPUs, one Assembler on A, one Filter on B | 4/6 | 1/2 | 2 |
+| Three CPUs, add a floor to A | 6/6 | 1/2 | 3 |
+| Three CPUs, move the second Assembler to B and route to both hosts | 6/6 | 2/2 | 3 |
+| The late search, one Filter on A, stacked Assemblers on B | 6/6 | 2/2 | 3 |
+
+In **The late search**, two packages return at 48 ms on different floors of B. Step between their receipts. **Lower** identifies the second worker. When B is under maintenance the incoming order is a search, which A can handle alone. In **Match and assemble**, adding a floor to the whole Filter → Assembler chain costs two extra CPUs. The extra capacity fixes a late search but misses the three-CPU budget. The second shot in the stack recording shows that expensive layout.
+
+The [browser test](../../tools/art/lunar/verify-floors.mjs) exercises top edits, outage, lease, undo and reload. A separate enumeration of 108,300 lab layouts covered 830,300 requests. Every request completed exactly once, including failed replies. All 16,960 local transfers remained on the sending floor. Nine winning layouts in **The late search** used vertical scaling. Neither of the other two labs had a stacked win.
+
 ### Connect two modules
 
 [Play Match and assemble](http://127.0.0.1:5197/campaign?chapter=night&goal=3&extra=1). The first search asks for the parts of every rocket that uses cone X. Models 1 and 3 match. Both need their own cone. Inspect the tray for two cones, a nozzle and a tank.
@@ -108,7 +127,7 @@ Move A’s Assembler from the right side to the front. It now takes the Filter�
 | Feed A’s Filter into its Assembler | 4/5 | 2/2 | The parts are correct. Direct packages also occupy the Assembler, so the second search takes 144 ms. |
 | Send direct packages only to B | 5/5 | 2/2 | At 40 ms A starts assembling the first search while filtering the second. Both crews get their parts by 112 ms. |
 
-Each module reserves its own CPU for 32 ms. If the Assembler is busy, the order queues immediately. Its parcel joins the stack when the slide finishes. At 620 ms, B is offline. A receives the search at 628 ms, hands the matches directly to the other CPU at 660 ms and finishes assembly at 692 ms. The crew receives the parts at 700 ms.
+Each module reserves its own CPU for 32 ms. If the Assembler is busy, the order queues immediately. Its parcel joins the stack when it reaches the inlet. At 620 ms, B is offline. A receives the search at 628 ms, hands the matches directly to the other CPU at 660 ms and finishes assembly at 692 ms. The crew receives the parts at 700 ms.
 
 The [module trace](../../app/src/lib/pallet/works/module-trace.ts) follows the original dispatch, CPU reservations and outages. A white corner marks the module that handled the selected receipt, even after it starts another job. The [browser checks](../../tools/art/lunar/verify-modules.mjs) distinguish three replies at 48 ms by their serving CPUs.
 
@@ -145,11 +164,11 @@ Follow the first Filter → Clone request. The crew sends it at 800 ms. Filter h
 
 Swapping the readers cuts 16 lookups. In the final wave the crew box already holds ten receipts, so Filter never fetches #11. **A full tray can still be stale.** In the growth shift, with the 16-crew group packed and Redis purged on launch, Clone first reaches 95.24% while Filter first reaches 90.48%. Neither order is a universal answer.
 
-At 1× the first eight handoffs are 800 ms apart on screen. Each slide takes 400 ms. On compressed repeats the floor finishes one slide before sampling the next parcel. The arrows still show each handoff, even if the second lookup misses closing time. Reduced motion shows the parcel at the receiving module.
+At 1× the first eight handoffs are 800 ms apart on screen. Each transfer to the stack takes 400 ms. On compressed repeats the floor finishes one transfer before sampling the next parcel. Unfinished lookups can leave trays waiting at closing. Reduced motion shows the parcel at the receiving module.
 
 ### Earlier builds
 
-These studies show the previous controls. The current platform connects modules by position.
+[Compare three layouts](recordings/adjacent.mp4) and [watch the earlier slide mechanism](recordings/mounts.mp4). These studies predate the open chambers. The older recordings below show manual connections.
 
 - **Two owners** · [Filter and Router](recordings/filter-router.mp4) · [Phone replay](recordings/reverse-lead.mp4) · [Stamp routing image](art/filter-router.png)
 - **Match and assemble** · [Wiring two CPUs](recordings/node-platform.mp4) · [CPU image](art/node-platform.png) · [Two handoffs at 1×](recordings/chain.mp4)
@@ -203,8 +222,10 @@ node tools/art/lunar/verify-campaign.mjs
 node tools/art/lunar/verify-campaign.mjs --phone
 node tools/art/lunar/verify-modules.mjs
 node tools/art/lunar/verify-modules.mjs --phone
-node tools/art/lunar/record-pace.mjs adjacent
-node tools/art/lunar/record-pace.mjs mounts
+node tools/art/lunar/verify-mounts.mjs
+node tools/art/lunar/verify-floors.mjs
+node tools/art/lunar/record-pace.mjs through
+node tools/art/lunar/record-pace.mjs floors
 node tools/art/lunar/bake-platform.mjs --verify
 node tools/art/lunar/record-campaign.mjs
 ```

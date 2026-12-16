@@ -1,6 +1,6 @@
 ---
 name: design-scale-me-to-the-moon-sprites
-description: Design, model, animate, bake, optimize and review Scale Me to the Moon world sprites. Use for modular machines, vertical and horizontal expansion, add-ons, configuration-specific idle, work and overload animations, shared smoke and fire effects, platforms, cables, packet crates, pixel grid alignment and sprite palette masks. Covers the Lunar Industrial Three.js to dithered 2D workflow.
+description: Design, model, animate, bake, optimize and review Scale Me to the Moon world sprites. Use for modular machines, vertical and horizontal expansion, add-ons, configuration-specific idle, work and overload animations, shared smoke and fire effects, platforms, cables, packet crates, pixel grid alignment, layered sprites, occlusion, z-fighting and sprite palette masks. Covers the Lunar Industrial Three.js to dithered 2D workflow.
 ---
 
 # Scale Me to the Moon sprite direction
@@ -36,12 +36,28 @@ Every layer shares one pixel size **and origin**, including scenery, stars, moon
 - Grow vertically with repeated floors under a moving head, horizontally with bays between end caps or linked units on the allowed grid, or by attaching a sidecar like SQLite. Use the footprint the game actually reserves. Keep the base datum, sockets and existing mounts registered. Project the full offset from that datum once for each moving part. Never enlarge existing pixels to represent capacity.
 - Map every legal combination to a composition and a motion sequence. Share geometry and poses when two settings look and behave alike. A change in routing, eligibility, concurrency or processing order may need a different mechanism even when the footprint stays the same. Avoid a silent fallback to a default animation that tells the wrong story.
 
+- Draw the actual input and output paths for each configuration. A source pickup, a choice between destinations, a broadcast and a merge have different motions. Clone can accept a tray and read saved stock while emitting only one result. Use independently registered fittings for changing selectors, feed jaws and contacts. Animate each from its own recorded event.
+- For vertical scaling, repeat the complete configuration and local connections. The player edits the top floor. Cap unused lower sockets, give each floor its own measured activity and dim the whole stack on a host outage. Test that the roof and braces clear a second simultaneous load on the floor below.
+
 ## Fit and registration
 
-- Use the shared 3×3 raised foundation for every building including the modem. Fill about 2×2 with the machine. Reserve the remaining rim for lifts, queue rails, sockets and optional modules. Avoid a second apron and decorative orange dots. Model cable jackets, connectors and glass cores. Route a narrow traveling highlight through the projected core to a real socket.
+- Size the foundation to the mechanism and its reserved floor space. The original 3×3 foundation with a 2×2 machine is one option. Use a rectangular or stepped footprint when it makes the flow clearer. Leave clearance for lifts, queue rails, sockets and optional modules. Avoid a second apron and decorative orange dots. Model cable jackets, connectors and glass cores. Route a narrow traveling highlight through the projected core to a real socket.
 - Reuse the orthographic camera, lighting, materials and helpers in `tools/art/lunar/`. Helpers generally take (x, z, elevation) with Y up. One tile spans about 34 model units and projects to a 24×14 art-pixel step. The current 160×160 cells use origin (80, 110). Read `rise`, projected mount offsets and paths from the generated manifest. Change anchors at their 3D source in `infrastructure.js`.
 - Check `stackTiers` in `app/src/lib/factory/stack-art.ts` and the level mapping in `machine-sprites.ts`. Support every real tier, currently 1 through 4 on Node.js and PostgreSQL. Round once per tier or bay. Accumulating rounded increments introduces drift.
 - Share a moving head across static tiers where occlusion permits, as in Node.js. Use distinct bakes when geometry or shadows cross layers, as with the elephant's variable-length trunk. Clip-on modules such as SQLite get their own registered layer. Check the highest point, widest pose, shadow and neighbors at every tier.
+
+## Split a sprite where an object passes through it
+
+Trace the nearest visible surface at the inlet, work position, shared seam and outlet. If the load must cover the bed while passing behind a jaw or rim, bake separate registered sprites. Give the pieces the same camera, origin, crop, lighting and pose. Keep hidden geometry as a depth mask where it should occlude another layer. Split a moving arm again, or bake a pose-specific mask, if it crosses the load's plane during the stroke.
+
+For adjacent Node.js tools, paint both rear shells and beds, then the actual parcels in depth order, then the near lips and moving heads. The outlet and the next inlet own one shared position. Draw the crossing parcel once. Keep the path inside each tool so its sockets meet by placement. Use fiber between buildings. See `tools/art/lunar/pallet-cutaway.js` and `app/src/lib/pallet/works/platform-floor.ts`.
+
+Check two different failures separately.
+
+- **Wrong overlap in the game.** Pause where the parcel touches the housing. Check that a parcel pixel covers the bed and a lip or jaw hides the correct part of the parcel. Repeat with a backlog, both axes and a moving neighbor. Scrub backward over the join to catch missing or doubled loads.
+- **Z-fighting in the source.** Inspect the raw render before dithering. Where coincident faces compete for depth, remove duplicate surfaces, inset a fitting or give the parts physical clearance. Recheck adjacent poses and change the draw order of opaque meshes to expose unresolved ties. Keep anchors fixed and avoid arbitrary screen-space nudges.
+
+For the Node.js example run `node tools/art/lunar/bake-platform.mjs --verify` and `node tools/art/lunar/verify-mounts.mjs`. The bake checks the cargo silhouette throughout the stroke. The running floor reveals alignment and ordering across the two modules.
 
 ## Give every building three readable states
 
