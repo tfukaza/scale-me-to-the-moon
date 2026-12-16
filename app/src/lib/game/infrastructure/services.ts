@@ -85,9 +85,6 @@ export function stepTime(
 ) {
 	const crosses =
 		previous && next && (previous.node.spec.purchase === 'owned') !== (next.node.spec.purchase === 'owned');
-	if (crosses) {
-		network.cost += 0.001;
-		at += 8;
-	}
-	return network.cross(source, target, at);
+	if (crosses) network.cost += 0.001;
+	return network.reserve(source, target, at, crosses ? 8 : 0, !previous || !next);
 }

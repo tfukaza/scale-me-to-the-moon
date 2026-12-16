@@ -2,7 +2,7 @@ import { Engine } from '../engine/engine';
 import { BrokerQueue } from '../resources/broker';
 import { fifo } from '../work-queue';
 import { jobMs, type MediaJob } from '../../factory/media-jobs';
-import { RegionalNetwork } from './regions';
+import { RegionalNetwork, type Transit } from './regions';
 import { ClusterController, type Instance } from './controller';
 import { admit, ServiceDirectory, stepTime, type Visit } from './services';
 import { unitsOf } from './capacity';
@@ -12,7 +12,7 @@ export type InfrastructureEvent =
 	| { kind: 'request'; wave: Requests }
 	| { kind: 'record'; record: NonNullable<Demand['records']>[number] }
 	| { kind: 'finish'; id: number; job: MediaJob; attempt: number }
-	| { kind: 'arrive' | 'processed' | 'reply'; visit: Visit };
+	| { kind: 'arrive' | 'processed' | 'reply' | 'interrupted'; visit: Visit };
 
 const round = (n: number) => Math.round(n * 100) / 100;
 /** Mounted by a scenario on its own Engine. The parent owns the clock and traffic meters. */
@@ -32,7 +32,10 @@ export class InfrastructureRuntime {
 		home?: string,
 		logged?: boolean,
 		want?: number,
+		id?: number,
 	) => void;
+	/** Each actual private call and its return share the public request ID. */
+	onDependency?: (id: number, callerRegion: string, at: number, flight: Transit, reply: boolean, deadline: number) => void;
 	/** Observe the original queue ID across delivery attempts. Observers own only their payloads. */
 	onJob?: (
 		event: 'queued' | 'assigned' | 'retry' | 'done',
@@ -171,7 +174,26 @@ export class InfrastructureRuntime {
 	}
 	private fail(v: Visit, at: number) {
 		this.traffic.end(v.id, at, true);
-		if (!v.record) this.onResponse?.(v.origin, at, undefined, v.home, false, v.want);
+		if (!v.record) this.onResponse?.(v.origin, at, undefined, v.home, false, v.want, v.id);
+	}
+	private send(v: Visit, at: number, caller: Instance | undefined, callee: Instance, reply: boolean) {
+		const home = caller?.group.spec.region ?? v.home;
+		const target = callee.group.spec.region;
+		const slot = stepTime(this.network, reply ? target : home, reply ? home : target, at, caller, callee);
+		if (!slot) return this.fail(v, at);
+		// A future interruption or timeout must not turn the sender red before
+		// dispatch. Traffic.end clips the attempted crossing on the actual tick.
+		const flight = (slot.interrupted ?? slot.due) > v.deadline ? { ...slot, interrupted: v.deadline } : slot;
+		const from = caller?.node.spec.id ?? 'fiber-' + v.home;
+		const to = callee.node.spec.id;
+		if (reply) this.traffic.countReply(from + '>' + to);
+		else this.traffic.count(from + '>' + to);
+		this.traffic.leg(v, from, to, at, flight.due, reply);
+		if (caller && !v.record) this.onDependency?.(v.id, home, at, flight, reply, v.deadline);
+		this.engine.schedule(flight.interrupted ?? flight.due, {
+			kind: flight.interrupted !== undefined ? 'interrupted' : reply ? 'reply' : 'arrive',
+			visit: v,
+		});
 	}
 	private route(v: Visit, service: string, at: number, region: string) {
 		const previous = v.path.at(-1)?.pod;
@@ -180,12 +202,8 @@ export class InfrastructureRuntime {
 		const pod = this.services.select(target, service.slice(slash + 1));
 		if (service === v.via) v.via = undefined;
 		if (!pod || v.path.length >= 6 || v.path.some((s) => s.pod === pod)) return this.fail(v, at);
-		const due = stepTime(this.network, region, target, at, previous, pod);
-		if (!due || due > v.deadline) return this.fail(v, at);
-		this.traffic.count((previous?.node.spec.id ?? 'fiber-' + v.home) + '>' + pod.node.spec.id);
-		this.traffic.leg(v, previous?.node.spec.id ?? 'fiber-' + v.home, pod.node.spec.id, at, due);
 		v.path.push({ pod, epoch: pod.epoch });
-		this.engine.schedule(due, { kind: 'arrive', visit: v });
+		this.send(v, at, previous, pod, false);
 	}
 	private entry = '';
 	private readonly healthy = (region: string) => this.services.ready(region, this.entry);
@@ -233,7 +251,7 @@ export class InfrastructureRuntime {
 			return;
 		}
 		const v = e.visit;
-		if (at > v.deadline) return this.fail(v, at);
+		if (e.kind === 'interrupted' || at > v.deadline) return this.fail(v, at);
 		const last = v.path.at(-1);
 		if (!last) {
 			if (v.via || !this.network.publicUp(v.home, at)) return this.fail(v, at);
@@ -242,7 +260,7 @@ export class InfrastructureRuntime {
 			else if (v.record === 'write') this.writes++;
 			else {
 				this.served++;
-				this.onResponse?.(v.origin, at, v.version, v.home, v.logged, v.want);
+				this.onResponse?.(v.origin, at, v.version, v.home, v.logged, v.want, v.id);
 				if (v.logged) this.logged++;
 				if (v.want === 2 && v.version === v.want) this.updated++;
 				if (v.want === 1 && v.version === v.want) this.original++;
@@ -285,11 +303,7 @@ export class InfrastructureRuntime {
 		}
 		v.path.pop();
 		const caller = v.path.at(-1)?.pod;
-		const due = stepTime(this.network, w.region, caller?.group.spec.region ?? v.home, at, p, caller);
-		if (!due) return this.fail(v, at);
-		this.traffic.countReply((caller?.node.spec.id ?? 'fiber-' + v.home) + '>' + p.node.spec.id);
-		this.traffic.leg(v, caller?.node.spec.id ?? 'fiber-' + v.home, p.node.spec.id, at, due, true);
-		this.engine.schedule(due, { kind: 'reply', visit: v });
+		this.send(v, at, caller, p, true);
 	}
 	private agent(p: Instance) {
 		for (const g of this.controller.groups)

@@ -4,6 +4,14 @@ import type { Fault, Infrastructure, Wan } from './plan';
 export const connects = (l: Wan, a: string, b: string) => (l.a === a && l.b === b) || (l.a === b && l.b === a);
 export const regionOf = (machine: { region?: string }) => machine.region ?? 'local';
 
+/** A reservation is still in flight until its arrival or the first cut. */
+export interface Transit {
+	readonly due: number;
+	/** End of serialization on a private circuit, before propagation. */
+	readonly sent?: number;
+	readonly interrupted?: number;
+}
+
 /** A fiber outage only affects public access. Private crossings share a finite circuit per direction. */
 export class RegionalNetwork {
 	private readonly dns = new Map<string, DnsCache>();
@@ -59,19 +67,38 @@ export class RegionalNetwork {
 		);
 	}
 	cross(a: string, b: string, at: number) {
+		const flight = this.reserve(a, b, at);
+		return flight?.interrupted === undefined ? flight?.due : undefined;
+	}
+	reserve(a: string, b: string, at: number, delay = 0, fiber = false): Transit | undefined {
 		if (this.down('region', a, at) || this.down('region', b, at)) return;
-		if (a === b) return at + 4;
+		const ready = at + delay;
+		if (a === b) {
+			if (fiber && !this.publicUp(a, at)) return;
+			const due = ready + 4;
+			let interrupted: number | undefined;
+			for (const f of this.faults) {
+				if (f.kind !== 'region' && !(fiber && f.kind === 'fiber')) continue;
+				if (f.target !== '*' && f.target !== a) continue;
+				const cut = f.at * 1000;
+				if (cut > at && cut <= (interrupted ?? due) && f.until > f.at) interrupted = cut;
+			}
+			return { due, interrupted };
+		}
 		const link = this.plan.links.find((l) => connects(l, a, b));
 		if (!link || !this.available(link, at)) return;
 		const lane = a + '>' + b;
-		const end = Math.max(at, this.lanes.get(lane) ?? 0) + 1000 / link.perSecond;
-		if (end - at > 1000) return;
+		const end = Math.max(ready, this.lanes.get(lane) ?? 0) + 1000 / link.perSecond;
+		if (end - ready > 1000) return;
 		this.lanes.set(lane, end);
 		this.transfers++;
 		this.cost += link.price;
 		const due = end + link.latencyMs;
-		if (this.faults.some((f) => f.at * 1000 > at && f.at * 1000 <= due && !this.available(link, f.at * 1000)))
-			return;
-		return due;
+		let interrupted: number | undefined;
+		for (const f of this.faults) {
+			const cut = f.at * 1000;
+			if (cut > at && cut <= (interrupted ?? due) && !this.available(link, cut)) interrupted = cut;
+		}
+		return { due, interrupted, sent: end };
 	}
 }

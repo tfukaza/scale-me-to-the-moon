@@ -7,6 +7,8 @@ import { planned } from '../advanced-fleet-calendar';
 import { installed } from '../advanced-fleet-run';
 import { interruptedBurst } from '../advanced-fleet-cluster';
 import { passes } from '../playback';
+import { FlightTrace, trafficMarks } from '../flight-trace';
+import { ReplayPace } from '../replay-pace';
 import { advancedFleetWins as wins, interruptedBurstWin } from './advanced-fleet-wins';
 
 const cards = advancedFleet.cards;
@@ -143,6 +145,65 @@ it('checks WAN delivery, not just traffic', () => {
 	expect(slow[0]).toBeCloseTo(81.48);
 	expect(values(6)[0]).toBeCloseTo(97.68);
 });
+it('shows the measured private call and return in lane order without narrating every crossing', () => {
+	const r = play(6);
+	const activity = r.fitted![4].activity!;
+	expect(activity).toBe(r.fitted![5].activity);
+	expect(activity.length).toBeLessThan(200);
+	expect(activity.every((m, i) => i === 0 || m.at >= activity[i - 1].at)).toBe(true);
+	const remote = activity.filter((m) => m.key === activity[0].key);
+	expect(remote.map((m) => [m.from, m.pad, m.op])).toEqual([
+		[1, 4, 'read'], [4, 5, 'read'], [5, 4, 'reply'], [4, 1, 'reply'],
+	]);
+	expect(remote[0].departed).toBeCloseTo(2000 + 4 + 1000 / 88);
+	expect(remote[0].at).toBe(remote[1].departed);
+	expect(remote[2].at).toBe(remote[3].departed);
+	expect(remote[2].departed).toBeGreaterThan(remote[1].at);
+	expect(remote.map((m) => Math.round(m.at - m.departed!))).toEqual([5, 40, 5, 40]);
+	const local = activity.filter((m) => m.key === activity[1].key);
+	expect(local.map((m) => [m.from, m.pad, m.at - m.departed!])).toEqual([[2, 5, 4], [5, 2, 4]]);
+	const traffic = trafficMarks(r);
+	expect(traffic.filter((m) => m.from !== undefined && (m.pad === 4 || m.from === 4)).every(
+		(m) => activity.includes(m),
+	)).toBe(true);
+	expect(traffic.filter((m) => m === remote[0])).toHaveLength(1);
+	expect(r.marks.filter((m) => m.from !== undefined && (m.pad === 4 || m.from === 4))).toHaveLength(4);
+	for (const pins of [[0, 0, 1, 1, 2, 0, 1], [0, 0, 1, 1, 2, 1, 0]]) {
+		const idle = play(6, pins).fitted![4].activity!;
+		expect(idle.some((m) => m.pad === 4 || m.cutFrom === 4 || m.from === 4)).toBe(false);
+	}
+});
+it('cuts private traffic at power loss, or at the deadline on a slow return', () => {
+	const r = play(6);
+	const activity = r.fitted![4].activity!;
+	const cuts = activity.filter((m) => m.cutAt !== undefined);
+	expect(cuts.map((m) => m.op).sort()).toEqual(['read', 'read', 'read', 'reply', 'reply', 'reply']);
+	for (const m of cuts) {
+		expect(m.cutAt).toBe(10000);
+		expect(m.departed).toBeLessThan(10000);
+		expect(m.at).toBeGreaterThan(10000);
+		expect(activity.some((n) => n.key === m.key && n.at > m.at)).toBe(false);
+	}
+	const trace = new FlightTrace(trafficMarks(r), new ReplayPace(r));
+	for (const [at, publicLoss, privateLoss] of [
+		[4999, false, false], [5000, true, false], [8000, false, true],
+		[9000, false, false], [10000, true, true], [15000, false, false],
+	] as const) {
+		expect(trace.disconnected(13, at)).toBe(publicLoss);
+		expect(trace.disconnected(1, at)).toBe(publicLoss);
+		expect(trace.disconnected(14, at)).toBe(privateLoss);
+		expect(trace.disconnected(45, at)).toBe(privateLoss);
+		expect(trace.disconnected(25, at)).toBe(false);
+	}
+	for (const at of [9999, 10000, 10001, 9999]) {
+		trace.seek(at);
+		expect(trace.visible.filter((f) => cuts.includes(f.mark))).toHaveLength(at < 10000 ? 6 : 0);
+	}
+	const slow = play(6, [0, 0, 1, 1, 2, 1, 2]).fitted![4].activity!;
+	const late = slow.find((m) => m.cutAt !== undefined)!;
+	expect(late).toMatchObject({ from: 4, pad: 1, op: 'reply', cutAt: 2200 });
+	expect(late.at).toBeCloseTo(2276.73);
+});
 it('separates a skipped dependency, missing workers, no circuit and a late round trip', () => {
 	const fault = (pods: number, call: number, link: number) => {
 		const r = play(6, [0, 0, 1, 1, pods, call, link]);
@@ -163,8 +224,8 @@ it('separates a skipped dependency, missing workers, no circuit and a late round
 	expect(vacant.diagnosis).toEqual({ pad: 5, summary: 'East/edition · 0 Pods' });
 	expect(unplugged.diagnosis).toEqual({ pad: 4, summary: 'West → East · no WAN' });
 	const slow = fault(2, 1, 2);
-	expect(slow.at).toBeCloseTo(2276.73);
-	expect(slow.diagnosis).toEqual({ pad: 4, summary: '120 ms each way · 277 ms total' });
+	expect(slow.at).toBe(2200);
+	expect(slow.diagnosis).toEqual({ pad: 4, summary: '120 ms each way · 200 ms limit' });
 	// A 40 ms link and an overloaded single Pod give no such proof.
 	expect(fault(1, 1, 1).diagnosis).toBeUndefined();
 	expect(play(6).checks.every(passes)).toBe(true);

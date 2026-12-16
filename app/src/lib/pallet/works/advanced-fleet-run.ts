@@ -1,6 +1,6 @@
 import { InfrastructureRun } from '../../game/infrastructure/runtime';
 import type { Infrastructure, Requests } from '../../game/infrastructure/plan';
-import { connects } from '../../game/infrastructure/regions';
+import { connects, type Transit } from '../../game/infrastructure/regions';
 import { piece, requestSlip, type Piece, type RequestSlip } from '../../game/resources/order';
 import { Slip } from './fleet-model';
 import { pack } from './fleet-orders';
@@ -190,20 +190,114 @@ function dependencyFault(
 	if (target === home) return;
 	const link = plan.links.find((l) => connects(l, home, target));
 	if (!link) return { pad: fiber.wan, summary: home + ' → ' + target + ' · no WAN' };
-	if (elapsed > wave.deadline && 2 * link.latencyMs > wave.deadline)
+	if (elapsed >= wave.deadline && 2 * link.latencyMs > wave.deadline)
 		return {
 			pad: fiber.wan,
-			summary: link.latencyMs + ' ms each way · ' + Math.round(elapsed) + ' ms total',
+			summary: link.latencyMs + ' ms each way · ' + wave.deadline + ' ms limit',
 		};
+}
+
+/** Match each sampled response to its own private call. Show the attempt on
+ * both sides of the WAN at its measured serialization boundary. An East-local
+ * read goes straight to its neighbor and never crosses the private circuit. */
+function dependencies(card: Cluster, run: InfrastructureRun, s: Slip, hosts: HostedPods) {
+	const fiber = card.fiber;
+	if (!fiber) return;
+	const { dns, wan, destination } = fiber;
+	const activity: Mark[] = [];
+	hosts.fitted[wan].activity = hosts.fitted[destination].activity = activity;
+	type Hop = { entrance: number; at: number; flight: Transit; reply: boolean; cut: boolean };
+	const pending = new Map<number, Hop[]>();
+	const introduced = new Set<number>();
+	run.onDependency = (id, region, at, flight, reply, deadline) => {
+		const entrance = card.services[region];
+		if (entrance === undefined) return;
+		const hops = pending.get(id) ?? [];
+		const cut = flight.interrupted !== undefined && flight.interrupted < deadline;
+		hops.push({ entrance, at, flight, reply, cut });
+		pending.set(id, hops);
+	};
+	function observe(id: number, sample: boolean) {
+		const hops = pending.get(id);
+		if (!hops) return;
+		pending.delete(id);
+		// Keep interrupted calls even if an earlier request in the same
+		// second already illustrated a deadline miss.
+		if (!sample && !hops.some((h) => h.cut)) return;
+		for (const { entrance, at, flight, reply } of hops) {
+			const { sent, due, interrupted } = flight;
+			const source = reply ? destination : entrance;
+			const target = reply ? entrance : destination;
+			function leg(from: number, pad: number, start: number, end: number) {
+				const op = reply ? 'reply' : 'read';
+				const text = (sent === undefined ? 'Local' : 'WAN') + (reply ? ' · Return' : ' · Call');
+				const path = from * 10 + pad;
+				// Give just the first complete trip a journal stop and the
+				// shared pace's close look. Repeated flights stay on the floor.
+				const first = !introduced.has(path) && interrupted === undefined;
+				const mark: Mark = first ? s.mark(end, pad, op, id, text, from)
+					: { at: end, pad, from, op, key: id, text };
+				if (first) introduced.add(path);
+				mark.departed = start;
+				if (interrupted !== undefined && interrupted <= end) mark.cutAt = interrupted;
+				activity.push(mark);
+			}
+			if (sent === undefined) leg(source, target, at, due);
+			else {
+				leg(source, wan, at, sent);
+				if (interrupted === undefined || interrupted > sent) leg(wan, target, sent, due);
+			}
+		}
+	}
+	function finish(journal: readonly Mark[]) {
+		// Disable only installed paths. Losing the public entrance does not
+		// sever a private dependency or make a host disappear.
+		const cables = new Set<number>();
+		const cable = (a: number, b: number) => Math.min(a, b) * 10 + Math.max(a, b);
+		for (const log of [journal, activity])
+			for (const m of log) if (m.from !== undefined) cables.add(cable(m.from, m.pad));
+		for (const fault of run.demand.faults ?? []) {
+			const { kind, target } = fault;
+			function cut(cutFrom: number, pad: number) {
+				if (!cables.has(cable(cutFrom, pad))) return;
+				activity.push({
+					pad, cutFrom, at: fault.at * 1000, until: fault.until * 1000,
+					key: 0, op: 'work', text: kind + ' · ' + target,
+				});
+			}
+			for (const [region, entrance] of Object.entries(card.services)) {
+				if ((kind === 'fiber' || kind === 'region') && (target === '*' || region === target)) {
+					cut(dns, entrance);
+					cut(entrance, 0);
+					if (kind === 'region') cut(entrance, destination);
+				}
+				if (!cables.has(cable(entrance, wan))) continue;
+				for (const { a, b } of run.plan.links) {
+					if (a !== region && b !== region) continue;
+					if (
+						(kind === 'link' && (target === '*' || target === a + '>' + b || target === b + '>' + a)) ||
+						(kind === 'region' && (target === '*' || target === a || target === b))
+					) {
+						cut(entrance, wan);
+						cut(wan, destination);
+					}
+				}
+			}
+		}
+		activity.sort((a, b) => a.at - b.at);
+	}
+	return { observe, finish };
 }
 
 /** Sample one reply per second, route and observed outcome. Gates use all responses. */
 function reads(card: Cluster, run: InfrastructureRun, s: Slip, hosts: HostedPods) {
 	const seen = new Set<string>();
+	const calls = dependencies(card, run, s, hosts);
 	const trial = run.plan.workloads.find((w) => w.service === 'web' && w.version === 2);
-	run.onResponse = (at, end, version, home, logged, want) => {
+	run.onResponse = (at, end, version, home, logged, want, id) => {
 		const key = Math.floor(at / 1000);
 		const stamp = key + '/' + home + '/' + version + '/' + logged + '/' + want;
+		if (id !== undefined) calls?.observe(id, !seen.has(stamp));
 		if (seen.has(stamp)) return;
 		seen.add(stamp);
 		const service = home ? card.services[home] : undefined;
@@ -268,6 +362,7 @@ function reads(card: Cluster, run: InfrastructureRun, s: Slip, hosts: HostedPods
 		if (want === undefined && (!s.focus.has('trial') || version === 2)) s.focus.set('trial', m);
 		if (!lost && m.slip?.complete && (!s.review || want === 2)) s.review = { box: m };
 	};
+	return calls;
 }
 
 /** Point to an editable lease when there is only one. Multiple hosts or
@@ -295,7 +390,7 @@ export function runCluster(card: Cluster, pins: readonly number[], seed: number)
 	const s = new Slip(demand.duration * 1000);
 	const hosts = new HostedPods(run, card.pads.length, card.hostPads);
 	const close = card.batches ? jobs(card, run, s, hosts) : undefined;
-	reads(card, run, s, hosts);
+	const calls = reads(card, run, s, hosts);
 	if (card.fiber)
 		s.mark(0, card.fiber.dns, 'work', 0, 'Address lifetime ' + plan.ttl + ' s · ' + plan.routing + '.', 0);
 	const prior = new Map<string, string>();
@@ -368,15 +463,6 @@ export function runCluster(card: Cluster, pins: readonly number[], seed: number)
 					'work',
 					second,
 					total - crossings + ' private crossings this second.',
-					1,
-				);
-				s.mark(
-					at + 1000,
-					card.fiber.destination,
-					'work',
-					second,
-					'Circuit traffic · ' + total + ' crossings so far.',
-					card.fiber.wan,
 				);
 			}
 			crossings = total;
@@ -420,5 +506,7 @@ export function runCluster(card: Cluster, pins: readonly number[], seed: number)
 	if (pad === undefined) bill.stage = 'Ledger';
 	s.focus.set('cost', bill);
 	if (s.review) s.review.note = note;
-	return s.receipt(card.targets, { ...f, trial, completed }, hosts.finish());
+	const receipt = s.receipt(card.targets, { ...f, trial, completed }, hosts.finish());
+	calls?.finish(receipt.marks);
+	return receipt;
 }

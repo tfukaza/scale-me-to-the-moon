@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { RegionalNetwork } from '../regions';
-import { host, workload, type Infrastructure } from '../plan';
+import { host, workload, type Fault, type Infrastructure } from '../plan';
 import { InfrastructureRun } from '../runtime';
 import { Connections } from '../../../factory/connections';
 import type { Board } from '../../../factory/topology';
@@ -34,6 +34,96 @@ it('keeps fiber, WAN, region and zone failures independent without a cluster', (
 	expect(net.cross('A', 'B', 8100)).toBe(8140);
 	expect(net.ingress(11100)).toBe('B');
 	expect(net.cross('B', 'A', 11100)).toBeUndefined();
+});
+
+function delivery(faults: Fault[], rented = false, deadline = 200) {
+	const plan = regions();
+	for (const region of plan.regions) region.control = { x: 3, y: 3 };
+	const rack = { x: 7, y: 2, width: 2, height: 1 };
+	plan.hosts = [host('shop', 'A', rack), host('depot', 'B', rack, rented ? 'on-demand' : 'owned')];
+	plan.workloads = [
+		{ ...workload('orders', 'A', 'nodejs'), calls: 'B/stock' },
+		{ ...workload('inventory', 'B', 'nodejs'), service: 'stock' },
+	];
+	const run = new InfrastructureRun(plan, {
+		duration: 4,
+		requests: [{ at: 2, until: 3, rate: 1, deadline, service: 'web', via: 'B/stock' }],
+		faults,
+	});
+	const responses: [number, number | undefined][] = [];
+	run.onResponse = (_, end, version) => responses.push([end, version]);
+	return { run, responses };
+}
+
+it.each([
+	{ cut: 2030, reply: false, kind: 'link', target: 'B>A', rented: false },
+	{ cut: 2080, reply: true, kind: 'region', target: 'A', rented: false },
+	{ cut: 2020, reply: false, kind: 'link', target: '*', rented: true },
+] as const)('records a $kind failure only at $cut ms, including the attempted leg', ({ cut, reply, kind, target, rented }) => {
+	// The extra eight milliseconds to a rented host must not look ahead into the outage.
+	const { run, responses } = delivery([
+		{ kind: 'link', target: 'A>B', at: (cut + 6) / 1000, until: 3 },
+		{ kind, target, at: cut / 1000, until: (cut + 5) / 1000 },
+	], rented);
+	run.advanceTo(cut - 1);
+	const leg = run.traffic.legs.at(-1)!;
+	expect(leg).toMatchObject({ cable: 'shop>depot', reply, lost: false });
+	expect(leg.t0).toBeLessThan(cut);
+	expect(leg.t1).toBeGreaterThan(cut);
+	expect(responses).toEqual([]);
+	run.advanceTo(3000);
+	expect(responses).toHaveLength(1);
+	expect(responses[0][0]).toBeCloseTo(cut);
+	expect(responses[0][1]).toBeUndefined();
+	expect(leg).toMatchObject({ lost: true, t1: responses[0][0] });
+	expect(run.traffic.legs.at(-1)).toBe(leg);
+	expect(run.snapshot()).toMatchObject({ served: 0, crossings: reply ? 2 : 1 });
+	expect(run.traffic.stays).toHaveLength(reply ? 2 : 1);
+});
+
+it('handles an interruption at the exact end of transit, but accepts a crossing at recovery', () => {
+	const net = new RegionalNetwork(regions(), [{ kind: 'link', target: 'A>B', at: 5, until: 6 }]);
+	expect(net.reserve('A', 'B', 4960)).toEqual({ sent: 4970, due: 5000, interrupted: 5000 });
+	expect(net.reserve('A', 'B', 5000)).toBeUndefined();
+	expect(net.cross('A', 'B', 6000)).toBe(6040);
+	expect(net.transfers).toBe(2);
+});
+
+it.each([
+	{ deadline: 30, reply: false, cable: 'shop>depot' },
+	{ deadline: 90, reply: true, cable: 'shop>depot' },
+	{ deadline: 109, reply: true, cable: 'fiber-A>shop' },
+])('times out on the actual $cable flight after $deadline ms', ({ deadline, reply, cable }) => {
+	const { run, responses } = delivery([], false, deadline);
+	run.advanceTo(2000 + deadline - 1);
+	expect(responses).toEqual([]);
+	const leg = run.traffic.legs.at(-1)!;
+	expect(leg).toMatchObject({ cable, reply, lost: false });
+	expect(leg.t1).toBeGreaterThan(2000 + deadline);
+	run.advanceTo(3000);
+	expect(responses).toEqual([[2000 + deadline, undefined]]);
+	expect(leg).toMatchObject({ lost: true, t1: 2000 + deadline });
+});
+
+it('honors a local loss in flight even if power returns before the scheduled arrival', () => {
+	const { run, responses } = delivery([{ kind: 'region', target: 'A', at: 2.002, until: 2.003 }]);
+	run.advanceTo(3000);
+	expect(responses).toHaveLength(1);
+	expect(responses[0][0]).toBeCloseTo(2002);
+	expect(run.traffic.legs).toHaveLength(1);
+	expect(run.traffic.legs[0]).toMatchObject({ cable: 'fiber-A>shop', reply: false, lost: true });
+	expect(run.traffic.stays).toHaveLength(0);
+});
+
+it('finishes the private round trip despite a remote public fiber cut', () => {
+	const { run, responses } = delivery([{ kind: 'fiber', target: 'B', at: 2.03, until: 3 }]);
+	run.advanceTo(3000);
+	expect(run.snapshot()).toMatchObject({ served: 1, crossings: 2, transfer: 1 });
+	expect(responses).toHaveLength(1);
+	expect(responses[0][0]).toBeCloseTo(2000 + 2 * (4 + 1000 / 88 + 40));
+	expect(run.traffic.legs.map((leg) => [leg.cable, leg.reply])).toEqual([
+		['fiber-A>shop', false], ['shop>depot', false], ['shop>depot', true], ['fiber-A>shop', true],
+	]);
 });
 it('enforces the same edge rule on ordinary factory equipment and preserves local transit', () => {
 	const p = regions(),
