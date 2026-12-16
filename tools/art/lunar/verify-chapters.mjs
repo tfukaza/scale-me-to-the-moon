@@ -70,11 +70,11 @@ try {
 	await find('worker');
 	assert.match(await screen(), /Shuttle pickup[\s\S]*2 s each/);
 	await find('Ten launches');
-	await click('Increase Pods');
+	await page.locator('[data-gauge="copies-2"]').click();
 	await click('Finish');
 	assert.match(await screen(), /10\/10 slots · 1\/2 Pods ready · 1 pending/);
-	for (let i = 0; i < 4; i++) await click('Decrease Units per Pod');
-	for (let i = 0; i < 3; i++) await click('Increase Pods');
+	await page.locator('[data-gauge="units-1"]').click();
+	await page.locator('[data-gauge="copies-10"]').click();
 	await click('Finish');
 	assert.match(await screen(), /Packages finished · 10 ≥ 10/);
 	assert.doesNotMatch(await screen(), /pending/);

@@ -36,6 +36,8 @@ export class InfrastructureRuntime {
 		id?: number,
 		cachedAddress?: string,
 		blockedPath?: BlockedPath,
+		entryWorkload?: string,
+		refusedBy?: string,
 	) => void;
 	/** Each actual private call and its return share the public request ID. */
 	onDependency?: (id: number, callerRegion: string, at: number, flight: Transit, reply: boolean, deadline: number) => void;
@@ -175,10 +177,10 @@ export class InfrastructureRuntime {
 			this.engine.schedule(end, { kind: 'finish', id: p.id, job, attempt: job.attempts });
 		}
 	}
-	private fail(v: Visit, at: number, blockedPath?: BlockedPath) {
+	private fail(v: Visit, at: number, blockedPath?: BlockedPath, refusedBy?: string) {
 		this.traffic.end(v.id, at, true);
 		if (!v.record)
-			this.onResponse?.(v.origin, at, undefined, v.home, false, v.want, v.id, v.cachedAddress, blockedPath);
+			this.onResponse?.(v.origin, at, undefined, v.home, false, v.want, v.id, v.cachedAddress, blockedPath, v.entryWorkload, refusedBy);
 	}
 	private send(v: Visit, at: number, caller: Instance | undefined, callee: Instance, reply: boolean) {
 		const home = caller?.group.spec.region ?? v.home;
@@ -206,6 +208,7 @@ export class InfrastructureRuntime {
 		const pod = this.services.select(target, service.slice(slash + 1));
 		if (service === v.via) v.via = undefined;
 		if (!pod || v.path.length >= 6 || v.path.some((s) => s.pod === pod)) return this.fail(v, at);
+		if (!previous) v.entryWorkload = pod.group.spec.id;
 		v.path.push({ pod, epoch: pod.epoch });
 		this.send(v, at, previous, pod, false);
 	}
@@ -265,7 +268,7 @@ export class InfrastructureRuntime {
 			else if (v.record === 'write') this.writes++;
 			else {
 				this.served++;
-				this.onResponse?.(v.origin, at, v.version, v.home, v.logged, v.want, v.id, v.cachedAddress);
+				this.onResponse?.(v.origin, at, v.version, v.home, v.logged, v.want, v.id, v.cachedAddress, undefined, v.entryWorkload);
 				if (v.logged) this.logged++;
 				if (v.want === 2 && v.version === v.want) this.updated++;
 				if (v.want === 1 && v.version === v.want) this.original++;
@@ -281,7 +284,7 @@ export class InfrastructureRuntime {
 			const slot = admit(p, at, v.deadline);
 			if (!slot) {
 				this.traffic.stay(v, p.node.spec.id, at, at, at, { rejected: true });
-				return this.fail(v, at);
+				return this.fail(v, at, undefined, w.id);
 			}
 			this.traffic.stay(v, p.node.spec.id, at, slot.start, slot.end);
 			this.onService?.(p.id, p.node.spec.id, slot.start, slot.end);
@@ -315,6 +318,12 @@ export class InfrastructureRuntime {
 			if (g.spec.image === 'otel')
 				for (const a of g.pods.values()) if (a.node === p.node && a.phase === 'ready') return true;
 		return false;
+	}
+	/** Job observers only need depth, including between controller ticks. */
+	get waiting() {
+		let depth = 0;
+		for (const queue of this.queues.values()) depth += queue.depth;
+		return depth;
 	}
 	snapshot() {
 		const c = this.controller,
@@ -392,7 +401,7 @@ export class InfrastructureRuntime {
 		}));
 		return {
 			now: this.now,
-			waiting: districts.reduce((sum, d) => sum + (d.waiting ?? 0), 0),
+			waiting: this.waiting,
 			prices: { ...l.prices },
 			groups,
 			nodes,

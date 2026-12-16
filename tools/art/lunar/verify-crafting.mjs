@@ -91,10 +91,14 @@ async function bench(width, height, deviceScaleFactor) {
 	const press = 'Crew 6 · Press busy · 40 ms';
 	await page.locator('.entry').filter({ hasText: press }).click();
 	await waiting(328, press);
+	// The review follows each crew's trip from dispatch at 220 ms.
+	// The playhead remains on its actual arrival in the journal.
 	await hit('Previous box');
-	await text('Delivery · 324 ms');
+	await text('Delivery in 104 ms');
+	assert.equal(await page.locator('output').first().innerText(), '324 ms');
 	await hit('Next box');
-	await text('Delivery · 348 ms');
+	await text('Delivery in 128 ms');
+	assert.equal(await page.locator('output').first().innerText(), '348 ms');
 	await hit('Finish');
 	await hit('Next lab →');
 	await finish(false, 71);

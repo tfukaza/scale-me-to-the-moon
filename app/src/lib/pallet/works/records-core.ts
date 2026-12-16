@@ -196,8 +196,10 @@ export class Trial {
 	count(field: string, n = 1) {
 		this.metrics.set(field, (this.metrics.get(field) ?? 0) + n);
 	}
-	max(field: string, n: number) {
-		this.metrics.set(field, Math.max(this.metrics.get(field) ?? 0, n));
+	max(field: string, n: number, observed?: Mark) {
+		const prior = this.metrics.get(field);
+		this.metrics.set(field, Math.max(prior ?? 0, n));
+		if (observed && (prior === undefined || n > prior)) this.samples.set(field, observed);
 	}
 	finish(goals: readonly Goal[], minimum: number): Receipt {
 		// Events can enqueue more events. Always include the final instant.

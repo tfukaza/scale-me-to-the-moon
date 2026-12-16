@@ -1,8 +1,8 @@
-import { aperture, box, stamp, tray } from '../cargo';
+import { aperture, box, boxSeat, stamp, tray } from '../cargo';
 import { groundOffset, halfTile } from './workshop-camera';
 import type { Fitted, Mark } from './types';
 import type { WorkerTrace } from './worker-trace';
-import { agent, base, boot, clamp, empty, fault, head, ram, shuttle, sidecar, support, upgrade, video, web } from './pod-rack.json';
+import { agent, base, boot, bootSupport, clamp, empty, fault, head, ram, shuttle, sidecar, support, upgrade, video, web } from './pod-rack.json';
 
 export const podArt = '/machines/pallet-pods.png';
 type Host = NonNullable<Fitted['host']>;
@@ -30,7 +30,7 @@ function podRim(pod: Pod, slot: number, cols: number, rows: number) {
 	const end = (joined: boolean) => cols > 3 ? depth / 2 : joined ? depth : 8;
 	const u0 = -end(left || (rows > 1 && column > 0));
 	const u1 = end(right || (rows > 1 && column < cols - 1));
-	const height = groundOffset + (pod.ready || pod.failed ? 22 : 19);
+	const height = groundOffset + (pod.ready || pod.failed || pod.draining ? 22 : 19);
 	const rear: Rail[] = [], lit: Rail[] = [], shaded: Rail[] = [];
 	// Rasterize once per placement. Recess the back rail behind the
 	// moving distributor, leaving both ends visible on the shoulder.
@@ -48,7 +48,11 @@ function podRim(pod: Pod, slot: number, cols: number, rows: number) {
 	if (!left) edge(u0 - depth, u0 + depth, 2 * depth, -1, true);
 	if (returning || !owns(opposite)) edge(u0 - depth, u0 + depth, u1 - u0, 1, false);
 	if (!right) edge(u1 - depth, u1 + depth, 2 * depth, -1, false);
-	return { rear, lit, shaded };
+	// Keep the metal rim registered to its own generation until the Pod
+	// leaves the rack. A drain keeps its original housing and closes intake.
+	const light = pod.failed ? '#ff9182' : pod.draining ? '#e1ba7e' : pod.ready && pod.version === 2 ? '#88f2d5' : '#d5ddd4';
+	const dark = pod.failed ? '#cc504c' : pod.draining ? '#a58053' : pod.ready && pod.version === 2 ? '#43b699' : '#99ada5';
+	return { rear, lit, shaded, light, dark };
 }
 
 function rail(c: CanvasRenderingContext2D, x: number, y: number, runs: Rail[], nickel: string) {
@@ -62,8 +66,9 @@ function rail(c: CanvasRenderingContext2D, x: number, y: number, runs: Rail[], n
 function housing(pod: Pod | undefined, unit: number, assembly = false) {
 	if (!pod) return empty;
 	if (pod.failed) return fault;
-	if (!pod.ready) return boot;
-	if (pod.sidecar && unit === pod.offset + pod.units - 1) return sidecar;
+	const logger = pod.sidecar && unit === pod.offset + pod.units - 1;
+	if (!pod.ready && !pod.draining) return unit === pod.offset || logger ? boot : bootSupport;
+	if (logger) return sidecar;
 	if (unit !== pod.offset) return support;
 	switch (pod.image) {
 		case 'nodejs': return pod.version === 2 ? upgrade : web;
@@ -134,12 +139,45 @@ function feed(
 	if (sink) c.restore();
 }
 
+// Parallel processors have independent wells in the rack. Feed the
+// original carton through its own blade, moving with that blade’s stroke.
+// The head, not its additional cooling slots, owns the load.
+function well(
+	c: CanvasRenderingContext2D, x: number, y: number, top: number, progress: number, job: Mark,
+) {
+	const lift = ease(Math.min(progress, 1 - progress) / 0.075);
+	if (!lift) return;
+	const lip = y - groundOffset - 22;
+	const contact = y - groundOffset + top + 4;
+	if (lift < 1) aperture(c, x, lip, 12);
+	parcel(c, x, Math.round(lip + 18 + (contact - lip - 18) * lift) + boxSeat, job);
+	if (lift < 1) c.restore();
+}
+
+function rackColumns(count: number) {
+	return count > 5 ? Math.ceil(count / 2) : count;
+}
+
+// Project every blade once for the art and for the on-deck placement targets.
+export function rackMounts(count: number) {
+	const cols = rackColumns(count);
+	const rows = Math.ceil(count / cols);
+	return Array.from({ length: count }, (_, slot) => {
+		const row = Math.floor(slot / cols);
+		// Continue around the end so a Pod straddling both rows stays together.
+		const column = row % 2 ? cols - 1 - (slot % cols) : slot % cols;
+		const u = column * (cols <= 3 ? 2 : 1) - (cols <= 3 ? cols - 1 : Math.floor(cols / 2));
+		const v = row * 2 - (rows - 1);
+		return { slot, dx: (u - v) * halfTile.x, dy: (u + v) * halfTile.y };
+	});
+}
+
 // The housing bolts to the existing server's four twist locks. One round
 // distributor per Pod, followed by its extra cooling blades. A long job
 // cycles all its blades together and releases them on the measured finish.
 export function podRack(host: Host, worker?: WorkerTrace) {
 	const count = host.capacity;
-	const cols = count > 5 ? Math.ceil(count / 2) : count;
+	const cols = rackColumns(count);
 	const rows = Math.ceil(count / cols);
 	const wide = count >= 3;
 	const visits = new Map<number, Visits>();
@@ -148,14 +186,7 @@ export function podRack(host: Host, worker?: WorkerTrace) {
 		if (!visits.has(slot)) visits.set(slot, new Visits());
 		visits.get(slot)!.times.push(interval);
 	}
-	const mounts = Array.from({ length: count }, (_, slot) => {
-		const row = Math.floor(slot / cols);
-		// Continue around the end so a Pod straddling both rows stays together.
-		const column = row % 2 ? cols - 1 - (slot % cols) : slot % cols;
-		const u = column * (cols <= 3 ? 2 : 1) - (cols <= 3 ? cols - 1 : Math.floor(cols / 2));
-		const v = row * 2 - (rows - 1);
-		return { slot, dx: (u - v) * halfTile.x, dy: (u + v) * halfTile.y };
-	});
+	const mounts = rackMounts(count);
 	const backToFront = [...mounts].sort((a, b) => a.dy - b.dy);
 	const poses = host.placements.map(({ at, pods }) => {
 		const blades = backToFront.map(({ slot, dx, dy }) => {
@@ -172,7 +203,8 @@ export function podRack(host: Host, worker?: WorkerTrace) {
 			}
 			const socket = pod?.ready && !pod.failed && slot === pod.offset;
 			const frame = pod && podRim(pod, slot, cols, rows);
-			return { dx, dy, index, bar, socket, frame, cells: housing(pod, slot, host.assembly), cpu: visits.get(index) };
+			const processor = socket && pod.image === 'ffmpeg';
+			return { dx, dy, index, bar, socket, processor, frame, cells: housing(pod, slot, host.assembly), cpu: visits.get(index) };
 		});
 		return { at, blades };
 	});
@@ -192,10 +224,9 @@ export function podRack(host: Host, worker?: WorkerTrace) {
 			let pose = 0;
 			if (cells.length > 1) {
 				const progress = cpu?.phase(now) ?? -1;
-				if (blade.socket) {
+				if (blade.socket && !blade.processor) {
 					const active = worker?.slots[index];
-					// One transfer head per rack. All other occupied blades
-					// still cycle independently for their full reservation.
+					// General service racks have one traveling transfer head.
 					if (active && worker && (!job || active.at < job.at ||
 						(active.at === job.at && index < (job.workerSlot ?? Infinity)))) {
 						destination = blade;
@@ -211,11 +242,13 @@ export function podRack(host: Host, worker?: WorkerTrace) {
 					pose = still ? 5 : 1 + Math.round(7 * (1 - Math.abs(2 * travel - 1)));
 				}
 			}
-			if (frame) rail(c, x + dx, mount + dy, frame.rear, '#99ada5');
+			if (frame) rail(c, x + dx, mount + dy, frame.rear, frame.dark);
 			stamp(c, sheet, x + dx, mount + dy, cells[pose]);
+			if (blade.processor && worker?.slots[index])
+				well(c, x + dx, mount + dy, cells[pose][5], still ? 0.5 : worker.progress[index], worker.slots[index]!);
 			if (frame) {
-				rail(c, x + dx, mount + dy, frame.lit, '#d5ddd4');
-				rail(c, x + dx, mount + dy, frame.shaded, '#99ada5');
+				rail(c, x + dx, mount + dy, frame.lit, frame.light);
+				rail(c, x + dx, mount + dy, frame.shaded, frame.dark);
 			}
 			if (bar) stamp(c, sheet, x + dx, mount + dy, bar);
 		}

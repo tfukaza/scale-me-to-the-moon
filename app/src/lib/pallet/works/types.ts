@@ -6,6 +6,8 @@ export type { Mark };
 /** Each station owns physical sockets. A pin's value is its position, independent of translated labels. */
 export type Machine = 'client' | 'app' | 'queue' | 'worker' | 'store' | 'cache' | 'replica' | 'cron';
 export interface Pad {
+	/** A scheduling template and its row of Pod stamps share a platform. */
+	templateDeck?: boolean;
 	kind: Machine;
 	name: string;
 	/** Another instance of the same application can edit its shared configuration. */
@@ -16,6 +18,10 @@ export interface Pad {
 export interface Socket {
 	/** The control is bolted to either the host or the workload template. */
 	podControl?: 'hardware' | 'purchase' | 'toleration' | 'parallel';
+	/** Physical detents. The caption may be localized independently of these values. */
+	podGauge?: { axis: 'copies' | 'units'; stops: readonly number[] };
+	/** Physical power feeds, in pin order. Captions can be localized. */
+	powerZones?: readonly string[];
 	/** The same routing choice controls the local module and the remote path. */
 	local?: { host: number; machine: NonNullable<Mark['localWorkKind']>; value: 0 | 1 };
 	/** Fitted by default only when opening a build from before these sockets existed. */
@@ -172,6 +178,8 @@ export interface PodState {
 	ready: number;
 	pending: number;
 	reason: string;
+	rollout?: string;
+	failed?: number;
 }
 
 export interface Fitted {
@@ -180,10 +188,12 @@ export interface Fitted {
 	/** Actual cluster placement after each change, in host capacity units. */
 	host?: {
 		capacity: number;
+		power?: { id: string; zone: string };
 		assembly?: boolean;
 		busy?: [start: number, end: number, slot: number][];
 		placements: {
 			at: number;
+			used?: number;
 			pods: readonly {
 				id: number;
 				slot: number;
@@ -194,6 +204,7 @@ export interface Fitted {
 				sidecar?: boolean;
 				version?: number;
 				failed?: boolean;
+				draining?: boolean;
 			}[];
 		}[];
 	};

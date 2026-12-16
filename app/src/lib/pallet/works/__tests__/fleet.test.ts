@@ -59,8 +59,11 @@ it('shows every file leaving the queue for a real slot, with a different tradeof
 	expect(values(batch)).toEqual([10, 6.2]);
 	const waiting = batch.marks.filter((m) => m.op === 'wait' && m.pad === 0);
 	expect(waiting).toHaveLength(10);
-	for (const entry of waiting)
-		expect(batch.marks.some((m) => m.from === 0 && m.key === entry.key && m.at === entry.until)).toBe(true);
+	for (const entry of waiting) {
+		const work = batch.marks.find((m) => m.from === 0 && m.key === entry.key);
+		expect(entry.until).toBe(1000);
+		expect(work).toMatchObject({ departed: entry.until, at: 1004 });
+	}
 });
 
 it('separates shared power loss from a surviving disk without an eligible host', () => {

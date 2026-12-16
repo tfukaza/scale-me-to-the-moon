@@ -327,14 +327,16 @@ function dependencies(card: Cluster, run: InfrastructureRun, s: Slip, hosts: Hos
 function reads(card: Cluster, run: InfrastructureRun, s: Slip, hosts: HostedPods) {
 	const seen = new Set<string>();
 	const calls = dependencies(card, run, s, hosts);
-	const trial = run.plan.workloads.find((w) => w.service === 'web' && w.version === 2);
-	run.onResponse = (at, end, version, home, logged, want, id, cachedAddress, blockedPath) => {
+	run.onResponse = (at, end, version, home, logged, want, id, cachedAddress, blockedPath, entryWorkload, refusedBy) => {
 		const key = Math.floor(at / 1000);
-		const stamp = key + '/' + home + '/' + version + '/' + logged + '/' + want + '/' + cachedAddress;
+		// Two Deployments can serve the same edition even after rollout. Keep
+		// their samples separate and follow the actual dispatch, not the timer.
+		const service = home ? card.services[home] : undefined;
+		const source = entryWorkload === undefined ? service : hosts.templatePad(entryWorkload) ?? service;
+		const stamp = key + '/' + home + '/' + version + '/' + logged + '/' + want + '/' + cachedAddress + '/' + source + '/' + refusedBy;
 		const hop = id === undefined ? undefined : calls?.observe(id, !seen.has(stamp), end);
 		if (seen.has(stamp)) return;
 		seen.add(stamp);
-		const service = home ? card.services[home] : undefined;
 		const lost = version === undefined;
 		// The shared response observer does not disambiguate overlapping
 		// waves. Only name a dependency when the request identifies one.
@@ -342,7 +344,7 @@ function reads(card: Cluster, run: InfrastructureRun, s: Slip, hosts: HostedPods
 		const wave = waves?.length === 1 ? waves[0] : undefined;
 		// During a trial either release is valid. Exposure is graded for the entire wave.
 		const required = want ?? 1;
-		const allowed = want === undefined && !!trial;
+		const allowed = want === undefined && card.trialPad !== undefined;
 		const kit = (revision: number) => [piece(0, 'Sky', revision), piece(2, 'Sky', revision)];
 		const wanted = kit(allowed && version === 2 ? 2 : required);
 		const ticket = card.fiber ? id : undefined;
@@ -370,13 +372,6 @@ function reads(card: Cluster, run: InfrastructureRun, s: Slip, hosts: HostedPods
 					Number((end - at).toFixed(1)) +
 					' ms.' +
 					(card.logPad !== undefined ? (logged ? ' Logged.' : ' No log.') : ''));
-		const source =
-			version === 2 &&
-			trial &&
-			card.trialPad !== undefined &&
-			at < (run.plan.workloads[0].rollAt || Infinity) * 1000
-				? card.trialPad
-				: service;
 		const m = pack(
 			s.mark(end, 0, lost ? 'drop' : 'reply', ticket ?? key, text, lost ? undefined : source),
 			requestSlip(at, 'Read', 'Blueprint', label),
@@ -406,7 +401,16 @@ function reads(card: Cluster, run: InfrastructureRun, s: Slip, hosts: HostedPods
 		if (lost && home && wave && card.fiber)
 			m.diagnosis = dependencyFault(card.fiber, run.plan, wave, home, end - at);
 		if (home && wave && !m.diagnosis && (lost || (want !== undefined && want !== version)))
-			m.diagnosis = hosts.conflict((w) => w.region === home && w.service === wave.service);
+			m.diagnosis = hosts.conflict((w) => refusedBy !== undefined ? w.id === refusedBy :
+				w.region === home && w.service === wave.service);
+		if (lost && refusedBy !== undefined && !m.diagnosis) {
+			const pad = hosts.templatePad(refusedBy);
+			if (pad !== undefined) {
+				const count = hosts.fitted[pad].controller?.at(-1)?.ready;
+				const load = count ? count + (count === 1 ? ' Pod' : ' Pods') + ' busy' : 'No capacity';
+				m.diagnosis = { pad, summary: load + (wave ? ' · cannot meet ' + wave.deadline + ' ms' : '') };
+			}
+		}
 		// A cached address is repairable. Prefer its actual rejection over a
 		// simultaneous in-flight loss with no identified point of failure.
 		if (lost && (!s.focus.has('service') || (closed && !s.focus.get('service')?.diagnosis)))

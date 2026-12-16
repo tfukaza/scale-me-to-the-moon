@@ -95,11 +95,12 @@ function unit({ block, post, box }, type, step) {
 	// The old cluster used blue fans for web Pods, violet vents for
 	// renderers, and a sunken amber lid until the readiness check.
 	const blue = type === 'upgrade' ? 0x387583 : paint;
-	const starting = type === 'boot';
+	const starting = type === 'boot' || type === 'bootSupport';
+	const cooling = type === 'support' || type === 'bootSupport';
 	const busy = step > 0;
 	const ink = type === 'video' ? 0x744d7e : type === 'fault' ? 0x893a3a :
 		type === 'sidecar' || type === 'agent' ? 0x765735 :
-		type === 'head' || starting ? green : blue;
+		type === 'head' || type === 'boot' ? green : blue;
 	const y = starting ? 20 : 24;
 	block(0, 0, 18.9, 15.5, 27, y - 18.9, ink);
 	block(0, 0, y, 15.6, 27, 1.4, nickel);
@@ -142,7 +143,7 @@ function unit({ block, post, box }, type, step) {
 	} else if (type === 'fault') {
 		block(0, 0, y + 2.4, 13, 14, 2, ink);
 		block(0, 0, y + 4.4, 11, 4, 1, lamp(0xff9a90));
-	} else if (type !== 'support') {
+	} else if (!cooling) {
 		post(0, 0, y + 2.4, 6.6, 2, dark);
 		post(0, 0, y + 4.4, 4.8, 2 + rise, pewter);
 		post(0, 0, y + 6.4 + rise, 6.6, 2.4, green);

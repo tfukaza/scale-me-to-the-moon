@@ -423,6 +423,7 @@ function run(c: Card, pins: readonly number[], seed: number) {
 						crew + ' · ' + lookup + ' · ' + count + ' · ' + elapsed + ' ms',
 						1,
 					);
+					reply.roundTripMs = elapsed;
 					const result = dock.receive(i, requested, product, model);
 					const rejectedSpares = spares?.rejections();
 					const withdrawal = engineOnly ? preflight : undefined;

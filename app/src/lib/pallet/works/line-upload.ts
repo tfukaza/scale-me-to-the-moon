@@ -520,6 +520,8 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 			);
 			if (box && last) {
 				statusReply(last, j, seen, true);
+				// The promise runs from local readiness to discovery, across polls.
+				last.deliverySummary = last.text;
 				if (last.slip?.late) tape.sample('seen', last);
 				if (!tape.review?.note)
 					tape.review = {

@@ -2,12 +2,12 @@ import { expect, it, vi } from 'vitest';
 import { campaign } from '../course';
 import { kitShifts } from '../catalog';
 import { Playback } from '../playback';
-import { podRack } from '../pod-rack';
-import { prepareCargo } from '../../cargo';
+import { podRack, rackMounts } from '../pod-rack';
+import { cartonFrame, prepareCargo } from '../../cargo';
 import type { Fitted, Mark } from '../types';
 import { WorkerTrace } from '../worker-trace';
 import { shuttle } from '../pod-rack.json';
-import { base, boot, clamp, head, support, empty, web, video, agent, sidecar, fault, upgrade } from '../pod-rack.json';
+import { base, boot, bootSupport, clamp, head, support, empty, web, video, agent, sidecar, fault, upgrade } from '../pod-rack.json';
 
 const chapter = (key: string) => kitShifts.find((s) => s.key === 'kits/' + key)!;
 
@@ -121,7 +121,9 @@ it.each([
 	expect(play.receipt.checks[0].value).toBe(completed);
 	const queued = play.receipt.marks.filter((m) => m.stage === 'Queued');
 	expect(queued.map((m) => m.key)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-	expect(frame(999).filter((s) => s === tile(boot[0]))).toHaveLength(pods + blades);
+	const starting = frame(999);
+	expect(starting.filter((s) => s === tile(boot[0]))).toHaveLength(pods);
+	expect(starting.filter((s) => s === tile(bootSupport[0]))).toHaveLength(blades);
 	const ready = frame(1003.99);
 	expect(worker.busy).toBe(0);
 	expect(ready.filter((s) => s === tile(head[0]))).toHaveLength(pods);
@@ -145,6 +147,46 @@ it.each([
 	}
 	expect(frame(3000)).toEqual(busy);
 	expect(frame(1003)).toEqual(ready);
+});
+
+it.each([
+	{ pins: [4, 0], count: 1 },
+	{ pins: [2, 2], count: 2 },
+	{ pins: [1, 3], count: 5 },
+	{ pins: [0, 4], count: 10 },
+])('mounts one keyed carton per active processor with $count Pods, including rewind', ({ pins, count }) => {
+	const play = new Playback(chapter('shared-machine/2'), pins);
+	const host = play.receipt.fitted![2].host!;
+	const worker = play.stations[2].worker!;
+	const draw = podRack(host, worker);
+	const sheet = {} as HTMLImageElement;
+	const cargo = {} as HTMLImageElement;
+	prepareCargo(cargo);
+	const drawImage = vi.fn<(image: CanvasImageSource, ...coords: number[]) => void>();
+	const c = { drawImage, fillRect() {}, save() {}, beginPath() {}, rect() {}, clip() {}, restore() {} } as unknown as CanvasRenderingContext2D;
+	const mounts = rackMounts(host.capacity);
+	function cases(time: number) {
+		play.seek(time);
+		drawImage.mockClear();
+		draw(c, sheet, 0, 0, time, false);
+		return drawImage.mock.calls.filter(([art]) => art === cargo);
+	}
+	expect(cases(1003)).toHaveLength(0);
+	for (const time of [2984, 6166.91, 2984]) {
+		const loads = cases(time);
+		expect(loads).toHaveLength(count);
+		for (const pod of host.placements.at(-1)!.pods) {
+			const job = worker.slots[pod.slot]!;
+			const [u, v, w, h, left] = cartonFrame(1, job.key);
+			expect(loads.some(([, sx, sy, width, height, x]) =>
+				sx === u && sy === v && width === w && height === h &&
+				x === mounts[pod.offset].dx + left)).toBe(true);
+		}
+	}
+	if (count === 10) {
+		expect(cases(10850)).toHaveLength(10);
+		expect(cases(11004)).toHaveLength(0);
+	}
 });
 
 it('keeps a surviving Pod ready while the evacuated Pod starts on H2', () => {

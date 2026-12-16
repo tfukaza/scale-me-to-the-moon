@@ -176,6 +176,8 @@ const farm: Installation = {
 };
 const release: Installation = {
 	templatePads: { main: 1, canary: 3 },
+	// Both controllers schedule on this host, including while no slot is available.
+	links: [[1, 2], [3, 2]],
 	pads: deck(['client', 'Crews'], ['app', 'Node.js'], ['worker', 'Host'], ['app', 'Trial']),
 	hosts: [rack('Host', 2, 0)],
 	hostPads: [2],

@@ -135,6 +135,7 @@ const cards: RecordCard[] = [
 		goal: 1,
 		cargo: 'order',
 		title: 'The depot opens',
+		promise: 'Save 20 cones by 200 ms',
 		brief:
 			'Save 20 cones in 200 ms. Each blueprint takes 7 ms. Embedding a tank adds 3 ms. Filing it in the tank index adds 9 ms.',
 		lesson: 'A second index costs a write per model. Watch what happens when crews start searching by tank.',
@@ -225,6 +226,7 @@ const cards: RecordCard[] = [
 		goal: 1,
 		cargo: 'order',
 		title: 'Launch tickets',
+		promise: '3 codes in 60 ms · List by closing',
 		brief:
 			'Issue three codes. Each must open a capsule within 60 ms. Its fins mark a family listing due by closing. Compare the receipt and the next box.',
 		lesson:
@@ -244,6 +246,7 @@ const cards: RecordCard[] = [
 		goal: 2,
 		cargo: 'order',
 		title: 'Check before printing',
+		promise: '3 codes · List at receipt · 100 ms each',
 		brief:
 			'The printer now checks the capsule and family list together at confirmation. Return both pieces within 100 ms per code.',
 		lesson:

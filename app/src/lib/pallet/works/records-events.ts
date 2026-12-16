@@ -117,7 +117,6 @@ export function insertRows(t: Trial, w: Wiring, input: Inserts) {
 					const entry = list?.[0];
 					const listed = entry?.id === id;
 					const elapsed = t.now - at;
-					t.max('ack', elapsed);
 					if (kit) {
 						const wanted = [piece(kit.part, id)];
 						const actual = row ? [piece(row.part, row.id)] : [];
@@ -145,8 +144,23 @@ export function insertRows(t: Trial, w: Wiring, input: Inserts) {
 							receipt.input = storedRow(id, actual, kit.tank.part, row.group, row.embedded);
 							receipt.text += ' · ' + tag;
 						}
+						t.max('ack', elapsed, receipt);
+						// A receiver can observe a late or incomplete list. The
+						// responsible control is the receipt gate or storage.
+						if (family !== undefined && !storage.secondary) {
+							receipt.diagnosis = { pad: 2, summary: receipt.text };
+							t.sample('indexed', receipt);
+							t.sample('listed', receipt);
+						} else if (kit.atSave && !listed) {
+							receipt.diagnosis = { pad: 1, summary: receipt.text };
+							t.sample('listed', receipt);
+						} else if (order.slip.late) {
+							const waited = family !== undefined && listed && w.secondary === 'together';
+							receipt.diagnosis = { pad: waited ? 1 : 2, summary: receipt.text };
+						}
 						return;
 					}
+					t.max('ack', elapsed);
 					t.count('direct', Number(direct));
 					t.count('listed', Number(listed));
 					t.mark(

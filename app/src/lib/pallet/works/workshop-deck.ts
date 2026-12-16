@@ -13,6 +13,7 @@ export const taskFootprint = { tiles: 2, halfWidth: 48, halfHeight: 28 } as cons
 /** This is art selection only. Work and throughput always come from the
  * fitted machine, never the name, pose, or length of its fiber. */
 export function buildingTiles(pad: Pad) {
+	if (pad.templateDeck) return nodeFootprint.tiles;
 	if (/^(Node\.js|Celery)( |$)/.test(pad.name)) return nodeFootprint.tiles;
 	if (/^(Blender|FFmpeg)( |$)/.test(pad.name) && !pad.name.includes('+')) return taskFootprint.tiles;
 	return 3;

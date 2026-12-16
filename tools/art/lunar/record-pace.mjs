@@ -43,6 +43,7 @@ const modes = [
 	'rush',
 	'pods',
 	'job-template',
+	'pod-fit',
 	'hosts',
 	'writes',
 	'sites',
@@ -95,7 +96,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 		name === 'sender' ? { deviceScaleFactor: 1.25, viewport: { width: 1440, height: 900 } } :
 		name === 'modem' ? port : name === 'jobs' ? phone : name === 'opener' ? opener : floors ? tower : pad ? close : adjacent ? deck : wide;
 	const page = await browser.newPage(
-		['crafting', 'repairs', 'rush', 'pods', 'job-template', 'construction'].includes(name) ? { viewport: { width: 1360, height: 840 }, deviceScaleFactor: 1 } : camera,
+		['crafting', 'repairs', 'rush', 'pods', 'job-template', 'pod-fit', 'construction'].includes(name) ? { viewport: { width: 1360, height: 840 }, deviceScaleFactor: 1 } : camera,
 	);
 	const tutorial = name === 'construction';
 	const path = tutorial ? site + '/tutorial' : site + '/campaign?chapter=' + chapter + '&goal=' + goal + (extra ? '&extra=1' : '');
@@ -229,7 +230,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	);
 	const done = once(encoder, 'exit');
 	try {
-		if (!tutorial && !build && !closeup && !floors && name !== 'modem' && name !== 'sender' && name !== 'crafting' && name !== 'repairs')
+		if (!tutorial && !build && !closeup && !floors && name !== 'modem' && name !== 'sender' && name !== 'crafting' && name !== 'repairs' && name !== 'pod-fit')
 			await page.getByRole('button', { name: '▶ Run', exact: true }).evaluate((b) => b.click());
 		if (skip) await page.clock.runFor(skip * 1000);
 		// Start both runs at 1×. Then use Replay to follow just the first job.
@@ -264,6 +265,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 				await page.getByRole('button', { name: '▶ Run', exact: true }).click();
 			if (name === 'crafting') await craft(page, f);
 			if (name === 'repairs') await repair(page, f);
+			if (name === 'pod-fit') await sizeWorkers(page, f);
 			if (name === 'platform') await demonstrate(page, f);
 			if (name === 'router' || swap) await owners(page, f);
 			if (adjacent) await placeRouter(page, f);
@@ -324,6 +326,39 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	}
 	if ((await done)[0] !== 0) throw Error(chapter);
 	await page.close();
+}
+// Same rack, same orders. First overbook the host, then redistribute
+// its slots by dragging the real machine contacts. Keep the 1× clock.
+async function sizeWorkers(page, frame) {
+	const aim = async (key) => {
+		const b = await page.locator('[data-gauge="' + key + '"]').boundingBox();
+		await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+	};
+	const hit = name => page.getByRole('button', { name, exact: true }).evaluate(b => b.click());
+	const release = async () => {
+		await page.mouse.up();
+		await page.mouse.move(5, 5);
+	};
+	switch (frame) {
+		case frameAt(500): await aim('copies-2'); return page.mouse.down();
+		case frameAt(800): return aim('copies-4');
+		case frameAt(1600): return release();
+		case frameAt(2200): return hit('▶ Run');
+		case frameAt(11100): return hit('Finish');
+		case frameAt(13000):
+			assert.match(await page.locator('main').innerText(), /4 < 10/);
+			await aim('units-4');
+			return page.mouse.down();
+		case frameAt(13300): return aim('units-2');
+		case frameAt(13700): return aim('units-1');
+		case frameAt(14400): return release();
+		case frameAt(14900): await aim('copies-4'); return page.mouse.down();
+		case frameAt(15200): return aim('copies-5');
+		case frameAt(15600): return aim('copies-10');
+		case frameAt(16300): return release();
+		case frameAt(17000): return hit('▶ Run');
+		case frameAt(31500): assert.match(await page.locator('main').innerText(), /10 ≥ 10/);
+	}
 }
 // Compare both clocks, then tap the actual engine output to move
 // assembly ahead of the rush. Follow the full new workload at 1×.
@@ -734,6 +769,9 @@ try {
 		await film('overnight-farm', 1, 5, { pins: [1, 1, 1, 2, 0, 0, 0], skip: 3, clip: 'owned' });
 		await film('overnight-farm', 1, 3, { pins: [1, 1, 1, 2, 0, 0, 0], skip: 9, clip: 'delivery' });
 		await stitch(['barred', 'reclaim', 'owned', 'delivery'], 'job-template');
+	} else if (name === 'pod-fit') {
+		await film('shared-machine', 2, 32, { pins: [2, 1], clip: 'fit' });
+		await stitch(['fit'], 'pod-fit');
 	} else if (name === 'pods') {
 		// Hold the workload and host fixed. Compare one, five and ten
 		// independently running motors at the same point in the batch.

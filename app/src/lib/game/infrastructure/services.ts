@@ -49,6 +49,8 @@ export interface Visit extends Packet {
 	deadline: number;
 	home: string;
 	cachedAddress?: string;
+	/** Selected at dispatch. The return stack is empty on delivery. */
+	entryWorkload?: string;
 	want?: number;
 	via?: string;
 	record?: 'write' | 'read';

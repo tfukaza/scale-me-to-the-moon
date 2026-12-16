@@ -29,6 +29,8 @@ import { assets, board, deck, type Board, type YardArt } from '../scene';
 import { caseArt, openCase } from './case';
 import { press, pressArt } from './press';
 import { processor, processorArt } from './processor';
+import { powerTap, paintPowerTap } from './power-tap';
+import { paintStamps, podGauge, type PodPreview } from './pod-gauge';
 import { podArt, podRack } from './pod-rack';
 import { scheduleFloor } from './schedule-floor';
 import { coreFloor, coreLayout, intakeArt } from './core-floor';
@@ -391,6 +393,8 @@ export function printFloor(
 	}))) : sites;
 	const { positions: coords, bases: foundations } = scene;
 	const brokers = stations.map((s, i) => s.broker && registerBroker(camera, foundations[i], s.broker));
+	const taps = foundations.map(base => powerTap(camera, base, receipt.fitted?.[base.pad]?.host, shift.card.sockets));
+	const gauges = foundations.map((base) => podGauge(camera, base, shift.card.sockets));
 	const panels = foundations.map((base) => podPanel(camera, base, shift.card.sockets));
 	const faces = shift.card.pads.map(filmFor);
 	const racks = stations.map((station, i) => {
@@ -667,7 +671,7 @@ export function printFloor(
 			paintPacketBurst(c, contactX(i, hit.output), contactY(i), hit.age, still);
 		}
 	}
-	return (now: number, reduced: boolean, preview?: PlacementPreview, marks?: readonly (Highlight | undefined)[], cutting = -1, seat = -1, recordKey?: number) => {
+	return (now: number, reduced: boolean, preview?: PlacementPreview, marks?: readonly (Highlight | undefined)[], cutting = -1, seat = -1, recordKey?: number, projection?: PodPreview) => {
 		if (surface) c.clearRect(0, 0, b.w, b.h);
 		c.drawImage(ground, 0, 0);
 		failedLinks.clear();
@@ -748,6 +752,7 @@ export function printFloor(
 				continue;
 			}
 			const inUse = receipt.fitted?.[i];
+			const gauge = gauges[i];
 			const phase = active ? (reduced ? 2 : Math.floor(ratio * 6)) : 0;
 			if (!unplugged(i)) {
 				if (s.loss && !play.bays[i]) c.globalAlpha = 0.4;
@@ -756,7 +761,7 @@ export function printFloor(
 				if (inUse?.controller && (panels[i] || s.kind === 'worker')) {
 					// The controller issues placements. It never consumes the queue's cargo.
 					const issuing = !!s.pods && s.pods.desired > s.pods.ready + s.pods.pending;
-					film('kube-service', x, y - 14, machineColumn(t, issuing), issuing, false);
+					film('kube-service', gauge?.motor.x ?? x, (gauge?.motor.y ?? y) - 14, machineColumn(t, issuing), issuing, false);
 				} else if (bay) {
 					localDecks[i]!(bay.installed ? bay.machine : undefined, reduced,
 						active && !m.localWorkKind ? ratio : -1);
@@ -782,7 +787,9 @@ export function printFloor(
 					film(skin, x, y, phase, true, failed);
 				else if (racks[i]) {
 					film('node-server', x, y, machineColumn(t, active), active, failed);
-					if (!s.loss) racks[i]!(c, all[podArt], x, y, now, reduced, s.waiting);
+					if (gauge && projection) projection.host(c, all[podArt], x, y, projection.at, true);
+					else if (!s.loss) racks[i]!(c, all[podArt], x, y, now, reduced, s.waiting);
+					if (taps[i]) paintPowerTap(c, taps[i]!, !!s.loss);
 				}
 				else if (skin) film(skin, x, y, machineColumn(t, active), active, failed);
 				else
@@ -1045,6 +1052,8 @@ export function printFloor(
 					}
 				}
 			}
+			if (gauge?.axis === 'copies')
+				paintStamps(c, gauge, projection?.pins ?? play.pins, projection?.controller ?? s.pods ?? inUse?.controller?.[0]);
 			const seats = panels[i];
 			if (seats) paintPodPanel(c, seats, play.pins, s.pods);
 			if (s.loss) c.globalAlpha = 0.4;

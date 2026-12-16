@@ -164,6 +164,9 @@ export class StationView {
 	readonly schedule?: ScheduleTrace;
 	private readonly controller?: readonly PodState[];
 	private position = -1;
+	private readonly rack?: Fitted['host'];
+	private placement = -1;
+	reserved?: number;
 	pods?: PodState;
 	readonly mysql?: MySQLTrace;
 	readonly cores?: CoreTrace;
@@ -222,6 +225,8 @@ export class StationView {
 		}
 		if (fitted?.bucketSources && pace) this.bucket = new BucketTrace(indexOnDeck, marks, pace, fitted.bucketSources);
 		this.controller = fitted?.controller;
+		this.rack = fitted?.host;
+		this.reserved = this.rack?.placements[0]?.at === 0 ? this.rack.placements[0].used : undefined;
 		if (fitted && pace) this.schedule = ScheduleTrace.from(fitted, marks, pace);
 		if (kind === 'store' && pace && marks.some(m => m.pad === indexOnDeck && m.stock))
 			this.mysql = new MySQLTrace(indexOnDeck, marks, pace);
@@ -365,6 +370,15 @@ export class StationView {
 		this.encoder?.seek(now);
 		this.bucket?.seek(now);
 		this.schedule?.seek(now);
+		if (this.rack) {
+			// The preflight view hides traffic, but the fitted rack already
+			// carries the reservations shown on the zero-time deck.
+			const at = Math.max(0, now);
+			const history = this.rack.placements;
+			while (this.placement >= 0 && history[this.placement].at > at) this.placement--;
+			while (this.placement + 1 < history.length && history[this.placement + 1].at <= at) this.placement++;
+			this.reserved = history[this.placement]?.used;
+		}
 		if (this.controller) {
 			const states = this.controller;
 			while (this.position >= 0 && states[this.position].at > now) this.position--;

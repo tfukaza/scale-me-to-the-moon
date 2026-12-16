@@ -160,6 +160,20 @@ it('pays for each embedded tank once, independently of filing the tank index', (
 	}
 });
 
+it('locates the slowest save, missing index and early acknowledgement at the responsible machines', () => {
+	const depot = run('blog-data', 1, 1, 0, 1);
+	const last = depot.marks[depot.checks[1].focus!];
+	expect(last).toMatchObject({ at: 320, key: 19, diagnosis: { pad: 2 } });
+	const late = run('short-links', 1, 1, 0);
+	expect(late.marks[late.checks[2].focus!]).toMatchObject({ at: 80, diagnosis: { pad: 1 } });
+	const early = run('short-links', 2, 1, 1);
+	expect(early.marks[early.checks[1].focus!]).toMatchObject({ at: 35, diagnosis: { pad: 1 } });
+	const absent = run('short-links', 1, 0, 1);
+	expect(absent.marks[absent.checks[1].focus!].diagnosis?.pad).toBe(2);
+	const valid = run('short-links', 1, 1, 1);
+	expect(valid.marks.some(m => m.diagnosis)).toBe(false);
+});
+
 it('checks the actual ticket at confirmation, even if the list catches up later', () => {
 	const early = run('short-links', 2, 1, 1);
 	expect(early.checks.map((c) => c.value)).toEqual([3, 0, 35]);

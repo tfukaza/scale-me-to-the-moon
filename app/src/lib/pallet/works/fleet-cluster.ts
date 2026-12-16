@@ -26,20 +26,24 @@ export interface ClusterCard extends Fixture<Placement, Reading> {
 }
 
 const pin = mount<Placement>();
+const sizes = [1, 2, 4, 5, 10] as const;
 const size = pin(
 	2,
 	'units',
 	'Units per Pod',
 	'Each unit reserves one slot on the host. A worker with four units finishes one file in half the time.',
-	positions([1, 2, 4, 5, 10]),
+	positions(sizes),
 );
 const copies = pin(
 	1,
 	'replicas',
 	'Pods',
 	'Each Pod runs one FFmpeg worker in a container. It takes one file at a time. All its slots must fit on one host.',
-	positions([1, 2, 4, 5, 10]),
+	positions(sizes),
 );
+size.dial = copies.dial = false;
+size.podGauge = { axis: 'units', stops: sizes };
+copies.podGauge = { axis: 'copies', stops: sizes };
 const web = pin(
 	1,
 	'replicas',
@@ -68,6 +72,7 @@ const power = pin(
 		['B', 'B'],
 	],
 );
+power.powerZones = power.parts.map((part) => part.zone!);
 const volume = pin(
 	1,
 	'volume',
@@ -161,7 +166,7 @@ const hosts = deck(['client', 'Tickets'], ['app', 'Node.js'], ['worker', 'H1'], 
 export const clusterCards: ClusterCard[] = [
 	...pair(
 		'shared-machine',
-		deck(['queue', 'RabbitMQ'], ['worker', 'FFmpeg'], ['app', 'H1']),
+		[{ kind: 'queue', name: 'RabbitMQ' }, { kind: 'worker', name: 'FFmpeg', templateDeck: true }, { kind: 'app', name: 'H1' }],
 		[size, copies],
 		[
 			[
@@ -377,6 +382,21 @@ class MountedPackages {
 	}
 }
 
+/** Attribute a missing writer to the mount only when a ready host
+ * qualifies for this pending Pod with every other restriction in place. */
+function blockedMount(run: InfrastructureRun, service: string): Mark['diagnosis'] {
+	const group = run.controller.groups.find((g) => g.spec.service === service);
+	if (!group?.pending.length || group.ready || !group.disk || group.disk.attached !== undefined) return;
+	const zone = group.disk.zone;
+	for (const node of run.controller.nodes) {
+		const host = node.spec;
+		if (host.region !== group.spec.region || node.phase !== 'ready' ||
+			node.reason(group.spec) || !node.reason(group.spec, zone)) continue;
+		const index = run.plan.hosts.findIndex((h) => h.id === host.id);
+		if (index >= 0) return { pad: 2 + index, summary: host.id + ' in zone ' + host.zone + ' · volume in ' + zone };
+	}
+}
+
 function traceRows(s: Slip, run: InfrastructureRun, second: number, packages?: MountedPackages) {
 	for (const row of run.demand.records ?? []) {
 		if (row.at !== second) continue;
@@ -420,6 +440,7 @@ function traceRows(s: Slip, run: InfrastructureRun, second: number, packages?: M
 						' unavailable. ' +
 						(leg ? 'No matching value returned.' : 'No ready writer.'),
 				);
+		if (!leg) result.diagnosis = blockedMount(run, row.service);
 		packages?.trace(s, result, at, row.key, row.action === 'write', leg?.id);
 	}
 }
@@ -463,6 +484,19 @@ class AssemblyOrders {
 			shipped ? 'Result' : 'Held',
 			this.plan.due - request.at,
 		);
+		const work = this.active.get(mark.key);
+		if (work && shipped && mark.slip?.late) {
+			// A late reply arrives at the controller. Locate the delay on
+			// the worker if service alone exhausted the package budget.
+			const service = mark.at - work.at;
+			if (service > this.plan.due - request.at) {
+				const count = this.plan.contents.length;
+				mark.diagnosis = {
+					pad: work.pad,
+					summary: '1 Pod · ' + count + (count === 1 ? ' part' : ' parts') + ' in ' + service + ' ms',
+				};
+			}
+		}
 		this.pending.delete(mark.key);
 		this.active.delete(mark.key);
 		if (mark.slip?.complete) {
@@ -498,12 +532,33 @@ class AssemblyOrders {
 	}
 }
 
+/** Name the supply only when every rack really lost that feed. A busy
+ * service can miss its first deadline well before any outage occurs. */
+function lookupMiss(run: InfrastructureRun, at: number, refusedBy?: string, powerPad?: number): Mark['diagnosis'] {
+	const { groups, nodes } = run.controller;
+	if (groups.length !== 1) return;
+	const group = groups[0];
+	const ready = group.ready;
+	if (refusedBy === group.spec.id) {
+		const wave = run.demand.requests?.find((r) => at >= r.at * 1000 && at < r.until * 1000);
+		const load = ready + (ready === 1 ? ' Pod busy' : ' Pods busy');
+		return { pad: 1, summary: load + (wave ? ' · cannot meet ' + wave.deadline + ' ms' : '') };
+	}
+	if (ready) return;
+	const feed = nodes[0]?.spec;
+	if (powerPad !== undefined && feed && nodes.length > 1 &&
+		run.network.down('zone', feed.region + '/' + feed.zone, at) &&
+		nodes.every((n) => n.phase === 'offline' && n.spec.region === feed.region && n.spec.zone === feed.zone))
+		return { pad: powerPad, summary: 'Zone ' + feed.zone + ' off · ' + nodes.length + ' hosts · 0 ready Pods' };
+	return { pad: 1, summary: '0/' + group.desired + ' Pods ready · ' + group.pending.length + ' pending' };
+}
+
 /** Keep one actual success and one miss per second. Every visit still counts. */
-function traceRequests(s: Slip, run: InfrastructureRun, plan: Extract<Shipment, { kind: 'lookup' }>) {
+function traceRequests(s: Slip, run: InfrastructureRun, plan: Extract<Shipment, { kind: 'lookup' }>, powerPad?: number) {
 	const wanted = plan.parts.map((part) => piece(part, plan.model, plan.revision));
 	const samples = new Set<number>();
 	let correct = 0;
-	run.onResponse = (at, end, version) => {
+	run.onResponse = (at, end, version, _home, _logged, _want, _id, _cached, _blocked, _entry, refusedBy) => {
 		const ok = version === plan.revision;
 		if (ok) correct++;
 		const id = 2 * Math.floor(at / 1000) + Number(ok);
@@ -519,7 +574,12 @@ function traceRequests(s: Slip, run: InfrastructureRun, plan: Extract<Shipment, 
 		const m = s.mark(end, 0, version ? 'reply' : 'drop', id, text, version ? 1 : undefined);
 		const actual = version ? plan.parts.map((part) => piece(part, plan.model, version)) : [];
 		pack(m, requestSlip(at, 'Read', 'Blueprint', plan.model), wanted, actual, version ? 'Result' : 'Blocked');
-		if (!ok && !s.focus.has('service')) s.focus.set('service', m);
+		if (!ok) {
+			m.diagnosis = version === undefined ? lookupMiss(run, at, refusedBy, powerPad) :
+				{ pad: 1, summary: plan.model + ' v' + version + ' · expected v' + plan.revision };
+			const prior = s.focus.get('service');
+			if (!prior || (!prior.diagnosis && m.diagnosis)) s.focus.set('service', m);
+		}
 		if (ok && !s.review) s.review = { box: m };
 	};
 	return () => correct;
@@ -554,15 +614,18 @@ function traceJobs(
 				waiting.set(stay.id, queue);
 				orders?.enqueue(queue);
 			}
+			// Dequeue closes the broker stay before the fiber crossing. A
+			// parcel with no assignment stays on the rack through closing.
+			if (inWindow(stay.end)) {
+				const queue = waiting.get(stay.id);
+				if (queue) queue.until = stay.end;
+			}
 			continue;
 		}
 		const pad = 2 + run.plan.hosts.findIndex((h) => h.id === stay.node);
 		if (inWindow(stay.start)) {
 			const queued = waiting.get(stay.id);
-			if (queued) {
-				queued.until = stay.start;
-				waiting.delete(stay.id);
-			}
+			waiting.delete(stay.id);
 			const work = s.mark(
 				stay.start,
 				pad,
@@ -572,6 +635,7 @@ function traceJobs(
 				0,
 				Math.min(stay.end, s.duration),
 			);
+			work.departed = queued?.until;
 			work.workerSlot = assigned.get(stay.id);
 			orders?.start(work);
 			if (stay.end > s.duration) work.serviceEnd = stay.end;
@@ -586,6 +650,8 @@ function traceJobs(
 				subject + key + ' ready at ' + stay.end + ' ms.',
 				pad,
 			);
+			// This is a local completion signal. Nothing leaves the Pod while it is still working.
+			mark.departed = stay.end;
 			orders?.finish(mark);
 		}
 	}
@@ -609,14 +675,20 @@ export function clusterRun(card: ClusterCard, pins: readonly number[], seed: num
 	const waiting = new Map<number, Mark>();
 	const orders = shipment?.kind === 'assembly' ? new AssemblyOrders(s, shipment) : undefined;
 	const packages = shipment?.kind === 'row' ? new MountedPackages(run, shipment) : undefined;
-	const replies = shipment?.kind === 'lookup' ? traceRequests(s, run, shipment) : undefined;
+	const replies = shipment?.kind === 'lookup'
+		? traceRequests(s, run, shipment, card.sockets.find((s) => s.powerZones)?.pad)
+		: undefined;
 	const tier = (n: number) => (n >= 4 ? 4 : n >= 2 ? 2 : 1);
 	const assigned = new Map<number, number>();
+	const queueDepth = new Map<number, number>();
 	const hosts = new HostedPods(run, card.pads.length, plan.hosts.map((_, i) => i + 2));
 	hosts.template(plan.workloads[0].id, 1);
 	if (d.jobs)
-		run.onJob = (event, id, _time, _service, _host, pod) => {
+		run.onJob = (event, id, at, _service, _host, pod) => {
 			if (event === 'assigned' && pod !== undefined) assigned.set(id, hosts.slot(pod));
+			// Keep the final depth after simultaneous admissions and pickups.
+			// The last pickup can fall between the final tick and closing.
+			if (event !== 'done') queueDepth.set(at, run.waiting);
 		};
 	// Replicas occupy the racks. Changing their count leaves the service machine unchanged.
 	for (let i = 2; i < hosts.fitted.length; i++) {
@@ -652,19 +724,6 @@ export function clusterRun(card: ClusterCard, pins: readonly number[], seed: num
 		hosts.recordControllers(now, second * 1000);
 		for (const node of now.nodes) hosts.record(node, second * 1000);
 		placement(s, now, plan, second * 1000, inactive, previous);
-		if (now.waiting !== previous?.waiting && (now.waiting || previous?.waiting))
-			s.mark(
-				now.now,
-				0,
-				'work',
-				now.waiting,
-				now.waiting +
-					(orders
-						? ' packages waiting in RabbitMQ.'
-						: now.waiting === 1
-							? ' file waiting in RabbitMQ.'
-							: ' files waiting in RabbitMQ.'),
-			);
 		run.advanceTo((second + 1) * 1000);
 		const end = run.snapshot();
 		if (end.total > now.total || end.served > served) {
@@ -687,6 +746,13 @@ export function clusterRun(card: ClusterCard, pins: readonly number[], seed: num
 					s.mark(end.now, i + 2, 'read', second, n.id + ' received ' + n.ingress + ' requests this second.', 1);
 				}
 		previous = now;
+	}
+	let priorDepth = 0;
+	for (const [at, depth] of queueDepth) {
+		if (depth === priorDepth) continue;
+		const noun = orders ? 'package' : 'file';
+		s.mark(at, 0, 'work', depth, depth + ' ' + noun + (depth === 1 ? '' : 's') + ' waiting in RabbitMQ.');
+		priorDepth = depth;
 	}
 	const final = run.snapshot();
 	orders?.close(final);

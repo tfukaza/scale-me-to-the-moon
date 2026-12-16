@@ -29,7 +29,7 @@ export function occupants(node: Node) {
 export class HostedPods {
 	readonly pads = new Map<string, number>();
 	private readonly slots = new Map<number, number>();
-	private readonly controllers = new Map<string, { pad: number; reason?: () => string }>();
+	private readonly controllers = new Map<string, { pad: number; reason?: () => string; initialVersion?: number }>();
 	readonly fitted: Fitted[];
 
 	constructor(
@@ -41,7 +41,9 @@ export class HostedPods {
 		for (const [i, h] of run.plan.hosts.entries()) {
 			const pad = hostPads[i];
 			this.pads.set(h.id, pad);
-			this.fitted[pad].host = { capacity: h.width * h.height, placements: [], busy: [] };
+			this.fitted[pad].host = {
+				capacity: h.width * h.height, power: { id: h.id, zone: h.zone }, placements: [], busy: [],
+			};
 		}
 		run.onService = (pod, node, start, end) => {
 			const pad = this.pads.get(node);
@@ -63,7 +65,10 @@ export class HostedPods {
 			if (node.phase === 'offline') return 'Host offline';
 			return node.reason(group.spec, group.disk?.zone);
 		} : undefined;
-		this.controllers.set(id, { pad, reason });
+		const spec = group?.spec;
+		const versioned = spec?.controller === 'Deployment' &&
+			(spec.rollAt || this.run.demand.requests?.some((w) => w.service === spec.service && w.version !== undefined));
+		this.controllers.set(id, { pad, reason, initialVersion: versioned ? spec.version : undefined });
 		this.fitted[pad].controller = [];
 	}
 
@@ -74,16 +79,36 @@ export class HostedPods {
 	/** Capture state changes at controller ticks and exact worker releases.
 	 * The renderer can seek these records without replaying a controller. */
 	recordControllers(frame: InfrastructureFrame, at: number) {
-		for (const { id, desired, ready, pending, reason: fullReason } of frame.groups) {
+		for (const { id, desired, ready, pending, version, reason: fullReason } of frame.groups) {
 			const template = this.controllers.get(id);
 			if (!template) continue;
 			const reason = (pending && template.reason?.()) || fullReason;
 			const states = this.fitted[template.pad].controller!;
 			const last = states.at(-1);
+			let rollout: string | undefined, failed: number | undefined;
+			if (template.initialVersion !== undefined) {
+				// Read the serving mix, not just the Deployment target. Two ready
+				// Pods can hide both a stuck release and a successful handover.
+				let original = 0, starting = 0, retiring = 0;
+				failed = 0;
+				for (const node of frame.nodes) for (const pod of node.pods) {
+					if (pod.group !== id) continue;
+					if (pod.phase === 'ready') original += Number(pod.version !== version);
+					else if (pod.phase === 'failed') failed++;
+					else if (pod.phase === 'starting') starting = pod.version;
+					else retiring = pod.version;
+				}
+				rollout = original ? original + '×v' + template.initialVersion : '';
+				if (ready > original) rollout += (rollout ? ' · ' : '') + (ready - original) + '×v' + version;
+				const detail = failed ? 'v' + version + ' failed' : starting ? 'v' + starting + ' boot'
+					: retiring ? 'v' + retiring + ' drain' : '';
+				if (detail) rollout += (rollout ? ' · ' : '') + detail;
+				else if (pending) rollout += (rollout ? ' → ' : '') + 'v' + version;
+			}
 			if (last && last.ready === ready && last.desired === desired &&
-				last.pending === pending && last.reason === reason) continue;
+				last.pending === pending && last.reason === reason && last.rollout === rollout && last.failed === failed) continue;
 			if (last?.at === at) states.pop();
-			states.push({ at, desired, ready, pending, reason });
+			states.push({ at, desired, ready, pending, reason, rollout, failed });
 		}
 	}
 
@@ -101,15 +126,15 @@ export class HostedPods {
 			prior && prior.length === node.pods.length && node.pods.every((p, i) =>
 				p.id === prior[i].id && p.offset === prior[i].offset && p.units === prior[i].units &&
 				p.version === prior[i].version && (p.phase === 'ready') === prior[i].ready &&
-				(p.phase === 'failed') === prior[i].failed)
+				(p.phase === 'failed') === prior[i].failed && (p.phase === 'draining') === prior[i].draining)
 		) return;
 		const pods = node.pods.map(({ id, offset, units, phase, image, sidecar, version }) => ({
 			id, slot: this.slot(id), offset, units, image, sidecar, version,
-			ready: phase === 'ready', failed: phase === 'failed',
+			ready: phase === 'ready', failed: phase === 'failed', draining: phase === 'draining',
 		}));
 		// Several Jobs may release their units in the very same instant.
 		if (placements.at(-1)?.at === at) placements.pop();
-		placements.push({ at, pods });
+		placements.push({ at, used: node.used, pods });
 	}
 
 	/** Job completions can fall between two controller reconciliations. */

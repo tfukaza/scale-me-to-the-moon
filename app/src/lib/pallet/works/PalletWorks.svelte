@@ -2,6 +2,7 @@
 	import { onMount, tick } from 'svelte';
 	import { page } from '$app/state';
 	import { replaceState } from '$app/navigation';
+	import { deliveryTime } from './delivery-time';
 	import PixelIcon from '$lib/factory/PixelIcon.svelte';
 	import type { PlacementPreview } from './platform-floor';
 	import CoreMounts from './CoreMounts.svelte';
@@ -23,7 +24,11 @@
 	import type { LocalBay } from './local-bay';
 	import { localRise, localSeat } from './local-machine';
 	import WorkshopCue from './WorkshopCue.svelte';
+	import PowerTapTarget from './PowerTapTarget.svelte';
+	import { powerTap } from './power-tap';
 	import PodTargets from './PodTargets.svelte';
+	import PodGaugeTargets from './PodGaugeTargets.svelte';
+	import { podGauge, tryFit, type Detent, type PodPreview } from './pod-gauge';
 	import { podPanel } from './pod-panel';
 	import type { Lesson, Cue } from './tutorial';
 	import { isDispatch, routePin, platformsFor, platformMount, readFilter, tierRise } from './platform';
@@ -163,7 +168,23 @@
 	const floor = $derived(sitePlan(baseFloor, layout));
 	const panels = $derived(floor.bases.map((base) => podPanel(floor.camera, base, card.sockets)));
 	const hasPodPanels = $derived(panels.some(Boolean));
+	const taps = $derived(floor.bases.map(base =>
+		powerTap(floor.camera, base, receipt.fitted?.[base.pad]?.host, card.sockets)));
+	const gauges = $derived(floor.bases.map((base) => podGauge(floor.camera, base, card.sockets)));
+	const sizing = $derived(gauges.some(Boolean));
+	let projection = $state.raw<PodPreview>();
+	function gaugePreview(choice?: Detent) {
+		projection = choice && !running ? tryFit(play, choice, end ? 0 : time) : undefined;
+	}
+	function reservedSlots(pad: number) {
+		void time;
+		return projection?.used ?? play.stations[pad].reserved;
+	}
 	function podState(pad: number) {
+		if (gauges[pad]?.axis === 'copies') {
+			if (projection) return projection.controller;
+			if (!time) return play.receipt.fitted?.[pad]?.controller?.[0];
+		}
 		void time;
 		return play.stations[pad].pods;
 	}
@@ -723,6 +744,7 @@
 			});
 	}
 	function install(p: Playback, t = 0, sites = layout) {
+		projection = undefined;
 		// The original comparison bench has no construction tray. Keep
 		// every machine accessible there even with all fibers unplugged.
 		layout = campaign ? foundations(p.shift.card, p.pins, sites) : p.shift.card.pads.map(() => ({ x: 0, y: 0 }));
@@ -1013,7 +1035,7 @@
 		});
 		cuts = handles;
 		render = (now, still) => {
-			draw(now, still, preview, marks, cutting, aiming ? selected : -1, recordKey);
+			draw(now, still, preview, marks, cutting, aiming ? selected : -1, recordKey, projection);
 			if (view) examine(view, a, p, now, still, saved, sheet, inside, showingResult);
 		};
 	});
@@ -1351,7 +1373,7 @@
 {/snippet}
 
 <main style:--recipe-sheet={recipeSheet} use:pixelDensity class:above class:expanse={!!card.site} class:flight={!!campaign} class:stocked={stock}>
-	<div class="ticket-space" class:reserve={(recipe || hasPodPanels) && compact && !details}>
+	<div class="ticket-space" class:reserve={(recipe || hasPodPanels || sizing) && compact && !details}>
 	<div class="console" class:collapsed class:compact>
 		{#if card.site}
 			<header>
@@ -1612,21 +1634,17 @@
 										{receipt.revision && stamp.assembly ? 'Rebuild · ' : ''}{stamp.text}
 									{:else if delivery?.models?.recipe?.unchanged}
 										{evidence(delivery)}
+									{:else if delivery?.deliverySummary}
+										{delivery.deliverySummary}
 									{:else if worker !== undefined && delivery}
 										{@const cpu = card.sockets[worker]}
-										{card.pads[cpu.pad].name}{lowerWorker ? ' · Lower' : ''} · {cpu.title} · {timestamp(
-											delivery.at,
-										)}
+										{card.pads[cpu.pad].name}{lowerWorker ? ' · Lower' : ''} · {cpu.title} {deliveryTime(delivery, card.pads[delivery.pad].kind)}
 									{:else if delivery?.handoff || (delivery?.stage === 'Stored' && delivery.op === 'drop' && delivery.input) ||
 										(delivery?.stage === 'Ledger' && (delivery.contents === 'receipts' ||
 										(delivery.request?.operation === 'Create' && delivery.request.object === 'Receipt' && delivery.slip)))}
 										{delivery.text}
-									{:else if delivery?.roundTripMs !== undefined}
-										{stage ?? 'Delivery'} in {timestamp(delivery.roundTripMs)}
-									{:else if delivery?.request?.recipient}
-										{delivery.request.recipient} · {stage ?? 'Delivery'} · {timestamp(delivery.at)}
 									{:else if delivery}
-										{stage ?? 'Delivery'} · {timestamp(delivery.at)}
+										{delivery.request?.recipient ? delivery.request.recipient + ' · ' : ''}{stage ?? 'Delivery'} {deliveryTime(delivery, card.pads[delivery.pad].kind)}
 									{:else}
 										{request ? request.operation + ' · ' + request.object + ' ' + request.address : 'Order'}
 									{/if}
@@ -1890,6 +1908,10 @@
 					{@const pins = operable[i]}
 					{@const pods = podState(i)}
 					{@const panelSeats = panels[i]}
+					{@const tap = taps[i]}
+					{@const gauge = gauges[i]}
+					{@const rack = gauge && receipt.fitted?.[i]?.host}
+					{@const used = rack && reservedSlots(i)}
 					{@const endpoint = canWire(i)}
 					{@const removing = tool === 'remove' && movable.has(i)}
 					{@const fixed = !pins.length && !play.bays[i]}
@@ -1924,6 +1946,7 @@
 					{#if layout[i]}
 					<button
 						class="machine"
+						class:gauged={!!gauge}
 						class:shaped={crane || !!broker || warehouse || press}
 						class:taskPair={!!taskPeer}
 						class:localHost={!!play.bays[i]}
@@ -2000,9 +2023,16 @@
 									: ''
 								: faultPad === i
 									? '× '
-									: ''}{pad.name}{#if pods?.pending}<span class="pending"> · {pods.pending} pending</span>{/if}</span
+									: ''}{pad.name}{#if pods?.pending}<span class="pending">{' · '}{pods.pending} pending</span>{:else if rack && used !== undefined}{' · '}{used}/{rack.capacity}{/if}</span
 						>
-						{#if panelSeats}
+						{#if gauge}
+							{@const amount = gauge.stops[(projection?.pins ?? play.pins)[gauge.index]]}
+							<small class="hardware">
+								{projection ? '→ ' : !time ? '↑ Drag · ' : ''}{amount} {gauge.axis === 'units' ? (amount === 1 ? 'slot' : 'slots') + '/Pod' : amount === 1 ? 'Pod' : 'Pods'}
+							</small>
+						{:else if pods?.rollout}
+							<small class="hardware" class:pending={!!pods.failed}>{pods.rollout}</small>
+						{:else if panelSeats}
 							<small class="hardware">
 								{#if pods?.pending && !running}
 									<span class="pending">{pods.reason}</span>
@@ -2045,11 +2075,16 @@
 						{:else if receipt.fitted?.[i]?.offline && (details || (!ports[i].length && !direct))}
 							<small>{movable.has(i) && !attached.has(i) ? 'Unwired' : 'Offline'}</small>
 						{/if}
-						{#if !panelSeats && !fixed && (!campaign || details) && !pins.some((j) => card.sockets[j].accessPolicy)}<small
+						{#if !panelSeats && !gauge && !fixed && (!campaign || details) && !pins.some((j) => card.sockets[j].accessPolicy)}<small
 								>{pins.map(mounted).join(' · ')}</small
 							>{/if}
 					</button>
-					{#if panelSeats && !tool}
+					{#if tap && !tool}
+						<PowerTapTarget {tap} {place} />
+					{/if}
+					{#if gauge && !tool}
+						<PodGaugeTargets {gauge} pin={play.pins[gauge.index]} {place} preview={gaugePreview} />
+					{:else if panelSeats && !tool}
 						<PodTargets seats={panelSeats} pins={play.pins} sockets={card.sockets} {place} />
 					{/if}
 					{#if direct && pins.length && tool !== 'remove'}
@@ -2335,6 +2370,7 @@
 						>
 						{delivery.text}
 					{:else if stamp}<strong>{stationName(stamp)} · {timestamp(stamp.at)}</strong> {entryText(stamp)}
+					{:else if sizing}Drag across the stamps to request Pods. Drag across H1 to set slots per Pod.
 					{:else if hasPodPanels}Flip the switches on the host and Job. Drag across the Job stamps to request Pods.
 					{:else}Tap a + machine, then tap or drag a part to fit it.{#if card.sockets.some((s) => s.jack !== undefined)}
 							{' '}Drag between machines to connect or cut fiber.{/if}{/if}
@@ -3089,14 +3125,16 @@
 		color: #ffbd91;
 		white-space: nowrap;
 	}
+	.flight .machine.gauged,
 	.flight .machine:has(.pending) {
 		max-width: none;
 		width: auto !important;
 	}
+	.machine.gauged,
 	.machine:has(.pending) > span {
 		white-space: nowrap;
 	}
-	.machine small.hardware {
+	.machine small.hardware:not(.pending) {
 		color: var(--lunar-cyan);
 	}
 	.hardware span + span:before {

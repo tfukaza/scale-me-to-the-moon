@@ -15,12 +15,12 @@ const loads: Record<string, ClusterOrder[]> = {
 	'shared-machine': [
 		[
 			'One urgent launch',
-			'At 1 s RabbitMQ gets one job to assemble five launch parts. Each Pod runs one worker. H1 has ten slots. One unit takes one slot and processes a part in 2 s. Finish by 6.1 s.',
+			'At 1 s one five-part package arrives. Finish by 6.1 s. One Pod handles the whole package. Drag across Assembler to request Pods or H1 to size them. One slot takes 10 s. Four take 5 s.',
 			{ ...assemblies, due: 6100 },
 		],
 		[
 			'Ten launches',
-			'Ten crews send five parts each at 1 s. Each worker assembles one package at a time. Fit the Pods into H1’s ten slots and finish all ten packages by 12 s.',
+			'Ten packages arrive at 1 s. Each Pod works on one at a time. Drag across Assembler to request Pods and across H1 to share ten slots. Finish all ten by 12 s.',
 			{ ...assemblies, due: 12000 },
 		],
 	],

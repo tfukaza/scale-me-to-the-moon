@@ -320,6 +320,7 @@ try {
 			goal: card.goal,
 			slots: card.sockets.map((s) => ({
 				pad: s.pad,
+				podGauge: s.podGauge,
 				module: s.module,
 				local: s.local,
 				accessPolicy: s.accessPolicy,
@@ -353,6 +354,12 @@ try {
 		console.log(i + 1, plan.key);
 		assert.equal(await page.locator('h1').innerText(), plan.title);
 		await tally(i);
+		if (plan.key === 'kits/blog-data/1')
+			assert.match(await page.locator('.ticket .target').innerText(), /20 cones by 200 ms/);
+		if (plan.key === 'kits/short-links/1')
+			assert.match(await page.locator('.ticket .target').innerText(), /60 ms · List by closing/);
+		if (plan.key === 'kits/short-links/2')
+			assert.match(await page.locator('.ticket .target').innerText(), /List at receipt · 100 ms each/);
 		// Let the direct-read build continue into the busier launch workload.
 		if (plan.key === 'kits/celebrity/2') {
 			await checkDirect();
@@ -422,7 +429,12 @@ try {
 		if (ownerLead) assert.equal(await page.locator('button[data-stamp]').count(), 0);
 		for (const [j, value] of plan.win.entries()) {
 			if (plan.start[j] === value) continue;
-			const { pad, bits, module, patch, jack, faces, local } = plan.slots[j];
+			const { pad, bits, module, patch, jack, faces, local, podGauge } = plan.slots[j];
+			if (podGauge) {
+				await pick('[data-gauge="' + podGauge.axis + '-' + podGauge.stops[value] + '"]');
+				open = -1;
+				continue;
+			}
 			if (access && (module || patch || plan.slots[j].accessPolicy)) continue;
 			if (ownerLead && bits) {
 				if (!(await page.locator('button[data-stamp]').count())) {
@@ -571,6 +583,10 @@ try {
 			await hit('Undo');
 		}
 		await finish(true);
+		if (plan.key === 'kits/night/3')
+			assert.match(await page.locator('.ticket .inspect').innerText(), /Delivery in 136 ms/);
+		if (plan.key === 'kits/upload-intake/2')
+			assert.match(await page.locator('.ticket .inspect').innerText(), /Last judge saw Done after 337 ms/);
 		if (plan.key === 'kits/celebrity/1') {
 			await checkDirect();
 			assert.match(await launchTray(), /#5 direct · #4 direct/);
