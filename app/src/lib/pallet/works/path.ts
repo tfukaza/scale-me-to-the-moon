@@ -150,6 +150,16 @@ export function measurePath(
 				return good(v) && !!applied && applied.version === v.version && applied.contents === v.row?.contents;
 			}).length
 		: s.synced;
+	// The run pays for installed capacity, including idle equipment.
+	// Keep each amount next to the computation used for the grade.
+	const lease = [
+		['App', (p.hostSlots?.reduce((total, n) => total + n, 0) ?? p.api * p.apps) * 2],
+		['Disk', p.disks * 3 * p.shards],
+		['Cache', p.cache ? 2 : 0],
+		['Adapter', p.transfer ? 48 / p.transfer : 0],
+		['Rack', p.buffer < 64 ? p.buffer : 0],
+		['Send buffer', p.sendSlots ?? 0],
+	] as const;
 	const values: Record<keyof typeof measures, number> = {
 		good: count,
 		worst,
@@ -168,19 +178,28 @@ export function measurePath(
 		pool: s.peak,
 		stale: received.filter((v) => v.demand.expect !== undefined && v.version !== v.demand.expect).length,
 		rent: +p.db,
-		budget:
-			(p.hostSlots?.reduce((total, n) => total + n, 0) ?? p.api * p.apps) * 2 +
-			p.disks * 3 * p.shards +
-			(p.cache ? 2 : 0) +
-			(p.transfer ? 48 / p.transfer : 0) +
-			(p.buffer < 64 ? p.buffer : 0) +
-			(p.sendSlots ?? 0),
+		budget: lease.reduce((sum, [, cost]) => sum + cost, 0),
 	};
 	const checks: Check[] = c.check.map(({ metric, target, max }) => ({
 		name: measures[metric],
 		value: values[metric],
 		target,
 		max,
+		bill:
+			metric === 'budget'
+				? {
+						text:
+							lease
+								.filter(([, cost]) => cost > 0)
+								.map(([part, cost]) => part + ' ' + cost)
+								.join(' · ') + ' cr',
+					}
+				: metric === 'rent' && p.db
+					? {
+							text: p.embedded ? 'Remote store rented · SQLite handled the work' : 'Remote store rented',
+							pad: 2,
+						}
+					: undefined,
 	}));
 	const fitted = c.pads.map((pad, i) => {
 		const host = hosts?.indexOf(i) ?? -1;
@@ -294,6 +313,7 @@ const pool = part(
 );
 // A bypass is a physical position on the pool lever, before the finite limits.
 for (const socket of [cores, disks, pool]) socket.dial = true;
+pool.dialLabel = true;
 const feed = wired(
 	2,
 	part(3, 'Copy feed', 'Connect the replica to the writer. Updates travel after each commit.', {

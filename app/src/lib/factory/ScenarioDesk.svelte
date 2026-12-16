@@ -45,7 +45,7 @@
 			list.unshift({
 				id: 'first-server', name: 'Your first web server', difficulty: tier, type: 'Tutorial',
 				description: 'Wire up a local news site so readers can check the eclipse time and the editor can verify a correction.',
-				stack: [], href: '/tutorial', count: 1, passed: won && !started ? 1 : 0, started, replay: won && started,
+				stack: [], href: '/tutorial/news', count: 1, passed: won && !started ? 1 : 0, started, replay: won && started,
 			});
 		}
 		return list;

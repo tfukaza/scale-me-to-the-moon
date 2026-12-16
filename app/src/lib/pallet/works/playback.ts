@@ -397,9 +397,10 @@ export class Playback {
 		const late = r.marks.findIndex((m) => m.slip?.late);
 		// A refused request or a scheduled outage can be entirely expected.
 		// Trace the actual broken delivery, never blame a fault for an over-budget lease.
-		this.problem =
-			r.checks.find((c) => !passes(c))?.focus ??
-			(gap >= 0 ? gap : shift.level ? late : r.marks.findIndex(missed));
+		const failed = r.checks.find((c) => !passes(c));
+		this.problem = failed?.bill
+			? -1
+			: (failed?.focus ?? (gap >= 0 ? gap : shift.level ? late : r.marks.findIndex(missed)));
 		const review = this.passed && r.review ? r.marks.indexOf(r.review.box) : -1;
 		this.resultBox =
 			!this.passed && shift.card.cargo === 'order' && r.marks[this.problem]?.order ? this.problem : review;

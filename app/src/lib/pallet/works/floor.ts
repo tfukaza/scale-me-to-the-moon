@@ -140,7 +140,16 @@ export function geometry(
 	// high-density phone. Its labels and touch targets still need CSS space.
 	const compact = width < (banks || platforms ? 740 : 578) || w < 578;
 	if (platforms) {
-		const layout = platformLayout(w, unit, compact, count, moduleRoom, platforms === 'stamps', stacked);
+		const layout = platformLayout(
+			w,
+			unit,
+			compact,
+			count,
+			moduleRoom,
+			platforms === 'stamps',
+			stacked,
+			banks,
+		);
 		const b = board(w, alignedSpan(layout.h, unit));
 		b.compact = compact;
 		return { unit, b, positions: layout.positions };

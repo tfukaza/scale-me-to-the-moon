@@ -163,3 +163,12 @@ it('keeps the platform, three-key reach switches and fibers in frame on a six-ma
 		}
 	}
 });
+
+it('leaves both bottom jacks above the dock when a portrait reader pauses for a receipt', () => {
+	const { b, positions, unit } = geometry(390, 844, 2.625, 6, false, true, false, undefined, true);
+	expect(b.compact).toBe(true);
+	for (const pad of [3, 4]) {
+		const bottom = (positions[pad].y + 37) * unit + 26 + 38;
+		expect(bottom + 130).toBeLessThan(844 - 133);
+	}
+});

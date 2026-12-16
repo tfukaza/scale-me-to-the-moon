@@ -8,11 +8,13 @@ A real-time strategy game where you build, scale, and defend backend infrastruct
 
 ## Play Scale Me to the Moon
 
+Choose **Play Tutorial** to practice on the [rocket workshop floor](http://localhost:5173/tutorial). Follow the highlighted control, try a run and trace an empty reply back to its source. Pick any of 18 lessons. Practice saves separately from the campaign.
+
 Choose **Play campaign** for the [v0.3 rocket workshop](docs/game/flight-workshop.md). Fit modules on Node.js, connect machines with fiber and follow real orders through 56 chapters and 116 goals. The campaign remembers your builds on this device.
 
 ### Earlier scenarios
 
-Choose **Play Tutorial** to build your first web server, or open **Scenarios** to choose a difficulty. New Grad covers the fundamentals, Junior explores design tradeoffs, and Senior takes you through a full video site. Staff includes capacity planning and three AI system design interviews. Start with Build an AI agent platform, then try Enterprise knowledge assistant and LLM inference platform.
+Open **Scenarios** → **New Grad** → **Your first web server** to learn the original newspaper controls. New Grad covers the fundamentals, Junior explores design tradeoffs, and Senior takes you through a full video site. Staff includes capacity planning and three AI system design interviews. Start with Build an AI agent platform, then try Enterprise knowledge assistant and LLM inference platform.
 
 - **Tutorial** scenarios teach a concept through guided steps. In **Catalog launch**, follow a page request, measure launch traffic, and scale the database.
 - **Campaign** scenarios ask you to apply what you know. In **The viral blog**, try a guided experiment or start independently. Keep an editor’s corrections visible while serving a crowd, then decide which articles to keep in Redis.
@@ -46,15 +48,15 @@ Open http://localhost:5173
 
 ## Play with a browser agent
 
-Play Tutorial exposes native WebMCP play tools on the active tab. The title screen exposes discovery and navigation tools. Agent actions update the visible game and use its normal saves.
+The [newspaper tutorial](http://localhost:5173/tutorial/news) exposes native WebMCP play tools on the active tab. The title screen exposes discovery and navigation tools. Agent actions update the visible game and use its normal saves.
 
 1. In Chrome 158 or newer, enable `chrome://flags/#enable-webmcp-testing` and relaunch Chrome.
 2. Open the local game in a WebMCP-capable browser agent. To try the tools yourself, open **DevTools → Application → WebMCP**.
-3. Call `moon_get_state` for the current objective. From the main menu, use `moon_open_mode` with `tutorial` to play or `factory` to open the Scenarios desk. [Chrome DevTools WebMCP guide](https://developer.chrome.com/docs/devtools/application/webmcp)
+3. Call `moon_get_state` for the current objective. From the main menu, use `moon_open_mode` with `tutorial` to open the newspaper lesson or `factory` to open the Scenarios desk. [Chrome DevTools WebMCP guide](https://developer.chrome.com/docs/devtools/application/webmcp)
 
 `moon_inspect` reads topology, traces, scorecards, and mode-specific details. `moon_build` applies up to 12 ordered edits. `moon_configure` changes settings, `moon_play` runs actions such as factory measurements (`measure`) and incident drills, and `moon_advance` pauses and advances 1–60 simulated seconds. A rejected build edit reports its zero-based index and the edits already applied.
 
-On a fresh Tutorial board, this `moon_build` input places the app server at the suggested spot and wires it to the fiber handoff.
+On a fresh newspaper board, this `moon_build` input places the app server at the suggested spot and wires it to the fiber handoff.
 
 ```json
 {

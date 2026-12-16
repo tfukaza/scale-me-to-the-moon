@@ -5,6 +5,8 @@
 	import PixelIcon from '$lib/factory/PixelIcon.svelte';
 	import type { PlacementPreview } from './platform-floor';
 	import ModuleDeck from './ModuleDeck.svelte';
+	import WorkshopCue from './WorkshopCue.svelte';
+	import type { Lesson, Cue } from './tutorial';
 	import { isDispatch, routePin, platformsFor, platformMount, readFilter } from './platform';
 	import FloorControls from './FloorControls.svelte';
 	import GameWindow from '$lib/ui/GameWindow.svelte';
@@ -43,7 +45,12 @@
 	import WorkshopSky from './WorkshopSky.svelte';
 	import { record, resume } from './progress';
 
-	let { campaign }: { campaign?: readonly Shift[] } = $props();
+	let { campaign: course, tutorial }: { campaign?: readonly Shift[]; tutorial?: readonly Lesson[] } =
+		$props();
+	const campaign = $derived(tutorial ?? course);
+	const lesson = $derived(tutorial?.find((s) => s === shift));
+	let selection = $state<string>();
+	let inspected = $state(false);
 	const boards = $derived(
 		campaign?.flatMap((s) => {
 			const extra = extras.get(s);
@@ -84,6 +91,7 @@
 		if (!magnify && logEntry) return receipts();
 		showGoals = collapsed = false;
 		magnify = !magnify;
+		if (lesson && !magnify && benchmark === receipt) inspected = true;
 		resize();
 		showPacket();
 	}
@@ -199,7 +207,13 @@
 	const cleared = $derived(campaign?.filter((s) => completed.includes(s.key)).length ?? 0);
 	const unfinished = $derived(campaign?.find((s) => !completed.includes(s.key)));
 	const nextLabel = $derived(
-		next && next.rank !== shift.rank && campaign ? next.rank : next?.card.id === card.id ? 'goal' : 'chapter',
+		tutorial
+			? 'lesson'
+			: next && next.rank !== shift.rank && campaign
+				? next.rank
+				: next?.card.id === card.id
+					? 'goal'
+					: 'chapter',
 	);
 	const nextExtra = $derived.by(() => {
 		if (!shift.bonus || next?.card.id !== card.id) return;
@@ -209,6 +223,50 @@
 	const end = $derived(time >= receipt.duration);
 	const stamp = $derived(receipt.marks[at]);
 	const socket = $derived(card.sockets[slot]);
+	const cue = $derived.by((): Cue | undefined => {
+		if (!lesson || panel || collapsed) return;
+		if (magnify) {
+			if (delivery?.input && !inspected && !running) {
+				if (!inside)
+					return {
+						text: 'Check ' + delivery.input.label + ' for the stored contents.',
+						target: '[data-input]',
+					};
+				return { text: 'Now compare the parts that actually came back.', target: '[data-delivery]' };
+			}
+			return { text: 'Tap the pallet to return to the floor.', target: '.enlarge' };
+		}
+		if (details)
+			return {
+				text: 'Step through individual receipts below. Close settings to return to the machines.',
+				target: '[data-settings]',
+			};
+		if (running) return { text: lesson.watch(stamp) };
+		if (end && play.passed) return { text: card.lesson };
+		if (at >= 0 && !end && (benchmark !== receipt || play.passed))
+			return { text: 'Resume to watch the rest, or finish to see every check.', target: '.transport .play' };
+		const tip = lesson.guide({
+			pins: play.pins,
+			selection,
+			lead: linkSlot,
+			slot,
+			selected,
+			ran: benchmark === receipt,
+			attempted: !!benchmark,
+			traced: stepped || !end,
+			inspected,
+		});
+		if (selected >= 0 && !tip.fitting) {
+			return { text: 'Close the parts tray to see the next move.', target: '.fitter .close' };
+		}
+		if (armed && !tip.target?.startsWith('[data-pad=')) {
+			return {
+				text: 'Tap the same plug again to cancel this connection.',
+				target: '[data-connector="' + linkSlot + '"]',
+			};
+		}
+		return tip;
+	});
 	const control = $derived(campaign ? card.controls?.[slot] : undefined);
 	function mounted(j: number) {
 		const port = card.controls?.[j];
@@ -231,6 +289,7 @@
 	// More than one held order can be reported at the exact closing time.
 	// An explicit step at that time must take precedence over the summary.
 	let stepped = $state(false);
+	const bill = $derived(end && !stepped && !play.passed ? check.bill : undefined);
 	const showTrace = $derived(details || (!running && (time > 0 || stepped || end || benchmark === receipt)));
 	const compact = $derived(!!campaign && !magnify && !!card.cargo);
 	const showingResult = $derived(end && !stepped && play.resultBox >= 0);
@@ -346,6 +405,7 @@
 	const later = $derived(replies.find((i) => i > selectedMark));
 	const result = $derived(end || (benchmark === receipt && !!fault && at === play.problem));
 	const faultPad = $derived.by(() => {
+		if (bill) return bill.pad;
 		if (!fault) return;
 		if (fault.diagnosis) return fault.diagnosis.pad;
 		if (fleetBill(fault)) return;
@@ -402,7 +462,7 @@
 		if (!field) return;
 		camera();
 		// The dock sits outside the field. Keep the same framing during playback.
-		const room = modules && field.clientWidth > 810 ? innerHeight - 168 : undefined;
+		const room = modules && field.clientWidth > 810 ? innerHeight - (tutorial ? 244 : 168) : undefined;
 		floor = geometry(
 			field.clientWidth,
 			innerHeight,
@@ -421,7 +481,7 @@
 		if (!campaign) return;
 		memory.set(shift.key, play.pins);
 		try {
-			completed = record(localStorage, shift, play.pins, completed, boards);
+			completed = record(localStorage, shift, play.pins, completed, boards, !!tutorial);
 			stored = true;
 		} catch {
 			stored = false;
@@ -460,6 +520,7 @@
 		const heightsChanged = p.shift.card.sockets.some((s, i) => s.floorScale && p.pins[i] !== play.pins[i]);
 		stepped = false;
 		play = p;
+		inspected = false;
 		if (heightsChanged) resize();
 		inside = false;
 		carry = '';
@@ -524,7 +585,11 @@
 						: 'New equipment for this experiment.';
 		resize();
 		replaceState(
-			campaign ? '/campaign' + urlFor(s).replace('&mode=kits', '') : '/preview/pallet-works' + urlFor(s),
+			tutorial
+				? '/tutorial?lesson=' + encodeURIComponent(s.key)
+				: campaign
+					? '/campaign' + urlFor(s).replace('&mode=kits', '')
+					: '/preview/pallet-works' + urlFor(s),
 			page.state,
 		);
 		if (campaign) field.closest('main')?.scrollTo(0, 0);
@@ -591,7 +656,7 @@
 		if (history.length > 32) history.shift();
 		undoCount = history.length;
 		previous = benchmark;
-		install(fresh, end ? 0 : time);
+		install(fresh, end || (lesson && benchmark === receipt) ? 0 : time);
 	}
 	function undo() {
 		const last = history.pop();
@@ -737,7 +802,7 @@
 		let recent: Shift | undefined;
 		if (campaign) {
 			try {
-				const data = resume(localStorage, boards);
+				const data = resume(localStorage, boards, !!tutorial);
 				completed = data.completed;
 				memory = data.builds;
 				if (!id) recent = boards.find((s) => s.key === data.last);
@@ -749,7 +814,10 @@
 			course.find((s) => s.card.id === id && s.card.goal === goal) ??
 			course.find((s) => s.card.id === id) ??
 			course[0];
-		const initial = recent ?? (query.get('extra') === '1' ? (extras.get(first) ?? first) : first);
+		const initial =
+			(tutorial && tutorial.find((s) => s.key === query.get('lesson'))) ??
+			recent ??
+			(query.get('extra') === '1' ? (extras.get(first) ?? first) : first);
 		install(new Playback(initial, memory.get(initial.key) ?? initial.card.start));
 		rank = initial.rank;
 		opened = true;
@@ -819,7 +887,11 @@
 	});
 </script>
 
-<svelte:head><title>{card.title} · {campaign ? 'Scale Me to the Moon' : 'Pallet Works'}</title></svelte:head>
+<svelte:head
+	><title
+		>{tutorial ? 'Tutorial · ' : ''}{card.title} · {campaign ? 'Scale Me to the Moon' : 'Pallet Works'}</title
+	></svelte:head
+>
 <svelte:window
 	onkeydown={(e) => {
 		if (e.key === 'Escape' && !panel) {
@@ -841,7 +913,7 @@
 		</div>
 	{/if}
 	{#if play.passed}
-		<p>{card.lesson}</p>
+		{#if !tutorial}<p>{card.lesson}</p>{/if}
 		{#if play.inspect >= 0}<button onclick={() => jump(play.inspect)}>Inspect return</button>{/if}
 		{#if shift.bonus && play.problem >= 0 && !card.cargo}
 			<button onclick={() => jump(play.problem)}>Trace late reply</button>
@@ -870,13 +942,19 @@
 			<button onclick={() => nextExtra && open(nextExtra, true)}>Extra shift · {nextExtra.card.title}</button>
 		{/if}
 		{#if play.passed && campaign && !unfinished}
-			<strong>Campaign complete · {cleared} / {campaign.length} goals</strong>
+			<strong
+				>{tutorial ? 'Tutorial' : 'Campaign'} complete · {cleared} / {campaign.length}
+				{tutorial ? 'lessons' : 'goals'}</strong
+			>
+			{#if tutorial}<a href="/campaign">Play campaign</a>{/if}
 			<a href="/">Main menu</a>
 		{:else if play.passed && next && (!campaign || magnify)}<button onclick={() => open(next, true)}
 				>Next {nextLabel} →</button
 			>
 		{:else if play.passed && !next && unfinished}
-			<button onclick={() => unfinished && open(unfinished, true)}>First unfinished goal →</button>
+			<button onclick={() => unfinished && open(unfinished, true)}
+				>First unfinished {tutorial ? 'lesson' : 'goal'} →</button
+			>
 		{:else if !play.passed && play.problem >= 0 && (!campaign || magnify)}<button
 				onclick={() => jump(play.problem)}
 				>{incident?.models?.edit
@@ -913,8 +991,8 @@
 {#snippet chapterPicker()}
 	<button
 		class="pick"
-		aria-label="Chapters"
-		title="Chapters and main menu"
+		aria-label={tutorial ? 'Lessons' : 'Chapters'}
+		title={tutorial ? 'Lessons and main menu' : 'Chapters and main menu'}
 		onclick={() => {
 			if (running) seek(clock.playhead);
 			rank = campaign
@@ -945,12 +1023,13 @@
 		<button disabled={!undoCount} aria-label="Undo" title="Undo" onclick={undo}>
 			{#if campaign}<PixelIcon name="Undo" size={18} />{:else}Undo{/if}
 		</button>
-		<button onclick={() => restart()} title={reset} aria-label={reset}>
+		<button data-reset onclick={() => restart()} title={reset} aria-label={reset}>
 			{#if campaign}<PixelIcon name="RotateCcw" size={18} />{:else}{reset}{/if}
 		</button>
 		{#if !campaign && reusable}<button onclick={() => restart(reusable)}>Try prior build</button>{/if}
 		{#if campaign}
 			<button
+				data-settings
 				aria-label="Show settings"
 				aria-pressed={details}
 				class:chosen={details}
@@ -1005,7 +1084,15 @@
 		<header>
 			{#if !campaign}{@render chapterPicker()}{/if}
 			<div class="title" title={chapter}>
-				{#if !campaign || details}<small>{chapter}</small>{/if}
+				{#if tutorial && lesson}
+					<button
+						class="lesson-list"
+						onclick={() => {
+							if (running) seek(clock.playhead);
+							panel = 'chapters';
+						}}>Tutorial {tutorial.indexOf(lesson) + 1}/{tutorial.length} · {lesson.topic} ▾</button
+					>
+				{:else if !campaign || details}<small>{chapter}</small>{/if}
 				<h1>{card.title}</h1>
 			</div>
 			{#if groupGoals}
@@ -1017,7 +1104,7 @@
 					onclick={() => (showGoals = !showGoals)}>{card.goal} / {goals.length}</button
 				>
 			{/if}
-			{#if !campaign || (goals.length > 1 && (!groupGoals || showGoals))}<nav
+			{#if !tutorial && (!campaign || (goals.length > 1 && (!groupGoals || showGoals)))}<nav
 					class:expanded={groupGoals}
 					aria-label="Goals"
 				>
@@ -1167,7 +1254,13 @@
 								>
 							{/if}
 						</div>
-						{#if showTrace}<div class="ticket stamp">
+						{#if bill}
+							<div class="ticket stamp">
+								<button class="inspect missed" onclick={targets}
+									>{bill.text}<PixelIcon name="Crosshair" size={16} /></button
+								>
+							</div>
+						{:else if showTrace}<div class="ticket stamp">
 								<button
 									aria-label="Previous box"
 									disabled={earlier === undefined}
@@ -1203,7 +1296,9 @@
 									>›</button
 								>
 								{#if end && !play.passed && play.problem >= 0 && (!stepped || at !== play.problem)}
-									<button onclick={() => jump(play.problem)} title="Trace the incident">Trace</button>
+									<button data-trace onclick={() => jump(play.problem)} title="Trace the incident"
+										>Trace</button
+									>
 								{/if}
 								{#if at >= 0}
 									<button onclick={receipts} aria-label="Receipts" title="Receipts"
@@ -1213,12 +1308,12 @@
 							</div>
 						{/if}
 						{#if end}{@render verdict()}{/if}
-						{#if armed}
+						{#if armed && !lesson}
 							<small
 								>{play.pins[linkSlot] ? 'Disconnect' : 'Connect'}
 								{card.pads[armed.pad].name} → {card.pads[armed.jack!].name}</small
 							>
-						{:else if carry && !time && !running}<small>{carry}</small>
+						{:else if carry && !tutorial && !time && !running}<small>{carry}</small>
 						{:else if details && !running}<small>{card.brief}</small>{/if}
 					{:else}
 						{#if end}<p>
@@ -1259,6 +1354,7 @@
 										}}>Order</button
 									>{/if}
 								{#if delivery?.input}<button
+										data-input
 										class:chosen={!!input}
 										aria-pressed={!!input}
 										onclick={() => {
@@ -1269,11 +1365,13 @@
 										}}>{delivery.input.label}</button
 									>{/if}
 								<button
+									data-delivery
 									class:chosen={!showingOrder && !input}
 									disabled={!play.boxes.length}
 									aria-pressed={!showingOrder && !input}
 									onclick={() => {
 										if (running) seek(clock.playhead);
+										if (lesson && inside) inspected = true;
 										if (!delivery) jump(pending ? receipt.marks.indexOf(pending) : play.boxes[0]);
 										inside = false;
 										sheet = 0;
@@ -1397,6 +1495,7 @@
 			{#if shift.bonus && !campaign}<button onclick={() => open(base)}>Original load</button>{/if}
 			{#if !campaign || magnify}<button onclick={targets}>Targets</button>{/if}
 		</div>
+		{#if cue && selected < 0}<WorkshopCue {cue} ready={!!art && opened} />{/if}
 	</div>
 	{#if campaign}
 		<div class="transport">{@render transport()}</div>
@@ -1486,7 +1585,9 @@
 										: '+ '}{pad.name}</span
 						>
 						{#if fixed && receipt.fitted?.[i]?.offline}<small>Offline</small>{/if}
-						{#if !fixed && (!campaign || details) && !pins.some((j) => card.sockets[j].accessPolicy)}<small>{pins.map(mounted).join(' · ')}</small>{/if}
+						{#if !fixed && (!campaign || details) && !pins.some((j) => card.sockets[j].accessPolicy)}<small
+								>{pins.map(mounted).join(' · ')}</small
+							>{/if}
 					</button>
 					{#if direct && pins.length}
 						<div
@@ -1537,13 +1638,15 @@
 									>
 									<button
 										class="reading"
+										aria-label={port.title + ' · ' + port.options[value]}
 										title={port.title}
 										onclick={() => {
 											if (running) seek(clock.playhead);
 											selected = i;
 											slot = index;
 											info = true;
-										}}>{port.options[value]}</button
+										}}
+										>{#if port.dialLabel}<span>{port.title}</span>{/if}{port.options[value]}</button
 									>
 									<button
 										class="nudge"
@@ -1576,6 +1679,7 @@
 						{card}
 						{hosts}
 						{floor}
+						bind:selection
 						bind:leadPreview
 						bind:preview
 						pins={play.pins}
@@ -1593,6 +1697,7 @@
 	</div>
 	{#if selected >= 0}
 		<section class="fitter" bind:this={bench}>
+			{#if cue}<WorkshopCue {cue} ready={!!art && opened} />{/if}
 			<div class="row">
 				<strong>{card.pads[selected].name}</strong>
 				{#each play.pinsByPad[selected] as j}
@@ -1768,19 +1873,33 @@
 		</footer>
 	{/if}
 	<GameWindow
-		title="Chapters"
+		title={tutorial ? 'Tutorial' : 'Chapters'}
 		icon="BookOpen"
 		open={panel === 'chapters'}
 		{dismiss}
-		closeLabel="Close chapters"
+		closeLabel={tutorial ? 'Close lessons' : 'Close chapters'}
 	>
-		{#if panel === 'chapters'}
+		{#if panel === 'chapters' && tutorial}
+			<div class="row"><a href="/">Main menu</a><a href="/campaign">Play campaign</a></div>
+			<p>{cleared} / {tutorial.length} lessons · {stored ? 'Practice saved separately' : 'This tab only'}</p>
+			<nav class="lessons" aria-label="Choose lesson">
+				{#each tutorial as item, i}
+					<button
+						data-lesson={item.key}
+						class:chosen={lesson === item}
+						aria-current={lesson === item ? 'step' : undefined}
+						onclick={() => open(item)}>{i + 1}. {item.topic}{completed.includes(item.key) ? ' ✓' : ''}</button
+					>
+				{/each}
+			</nav>
+		{:else if panel === 'chapters'}
 			{#if campaign}
 				<p>
 					{cleared} / {campaign.length} goals cleared · {stored ? 'Saved on this device' : 'This tab only'}
 				</p>
 				<div class="row">
 					<a href="/">Main menu</a>
+					<a href="/tutorial">Tutorial</a>
 					{#if reusable}
 						<button
 							onclick={() => {
@@ -1843,7 +1962,9 @@
 			<h3>Shipment targets</h3>
 			{#each receipt.checks as c, i}
 				<p class="test" class:missed={end && !passes(c)}>
-					{goalText(c)}
+					<span
+						>{goalText(c)}{#if end && c.bill}<small class="bill">{c.bill.text}</small>{/if}</span
+					>
 					{#if end}<b
 							>{previous ? measure(previous.checks[i]) + ' → ' : ''}{measure(c)}
 							{passes(c) ? '✓' : '×'}</b
@@ -1926,11 +2047,20 @@
 		background: #14202a;
 	}
 	.mounts button.reading {
+		flex-direction: column;
+		justify-content: center;
 		font-size: 12px;
-		max-width: 72px;
+		max-width: 85px;
 		padding: 2px;
 		line-height: 1.15;
 		overflow-wrap: anywhere;
+	}
+	.bill {
+		display: block;
+	}
+	.mounts button.reading span {
+		white-space: nowrap;
+		font-size: 11px;
 	}
 	.mounts button.nudge {
 		min-width: 30px;
@@ -2625,6 +2755,23 @@
 		width: min(calc(100% - 16px), 366px);
 		margin-inline: clamp(8px, 1vw, 16px) 0;
 		padding: 7px 10px;
+	}
+	.lessons {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr));
+		gap: 4px;
+	}
+	.lessons button {
+		min-height: 40px;
+		text-align: left;
+	}
+	.flight button.lesson-list {
+		color: var(--lunar-mint);
+		font: var(--game-label);
+		background: transparent;
+		padding: 3px 0;
+		text-align: left;
+		border: none;
 	}
 	.compact header {
 		flex-wrap: wrap;

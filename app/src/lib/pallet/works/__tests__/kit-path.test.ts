@@ -337,3 +337,19 @@ it('looks up the complete versioned address even when both cartons use the same 
 	expect(hit.shelf?.[hit.cacheSlot!].version).toBe(1);
 	expect(hit.shelf?.some((row) => row.version === 2)).toBe(true);
 });
+
+it('explains a paid idle lease and a fast but overbuilt disk without blaming the last tray', () => {
+	const test = (id: string, pins: number[]) =>
+		new Playback(
+			kitShifts.find((s) => s.key === 'kits/' + id)!,
+			pins,
+		);
+	const rented = test('guestbook/1', [1, 0]);
+	expect(rented.problem).toBe(-1);
+	expect(rented.receipt.checks.map(passes)).toEqual([true, false]);
+	expect(rented.receipt.checks[1].bill).toMatchObject({ pad: 2, text: expect.stringContaining('SQLite') });
+	const tooMany = test('catalog/1', [2, 0]);
+	expect(tooMany.receipt.checks.map(passes)).toEqual([true, false]);
+	expect(tooMany.receipt.checks[1].bill?.text).toBe('App 8 · Disk 12 cr');
+	expect(tooMany.problem).toBe(-1);
+});

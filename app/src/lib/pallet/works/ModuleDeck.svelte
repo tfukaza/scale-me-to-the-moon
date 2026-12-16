@@ -34,6 +34,7 @@
 		disabled,
 		leadPreview = $bindable(-1),
 		preview = $bindable(),
+		selection = $bindable(),
 	}: {
 		card: OrderCard;
 		hosts: Platform[];
@@ -48,6 +49,7 @@
 		disabled: boolean;
 		leadPreview: number;
 		preview?: PlacementPreview;
+		selection?: string;
 	} = $props();
 
 	type Tool = ReturnType<typeof toolAt>;
@@ -142,6 +144,9 @@
 	let hover = $state.raw<Spot>();
 	let notice = $state('');
 	const token = 'application/x-moon-module';
+	$effect(() => {
+		selection = picked?.name ?? (target ? target.host.pad + '/' + target.tile : undefined);
+	});
 	const tileTitle = (spot: Spot) =>
 		card.pads[spot.host.pad].name +
 		' · ' +
@@ -521,6 +526,7 @@
 				{#if gate >= 0}
 					<button
 						class="reply"
+						class:blocked={activity?.sockets[gate]?.blocked}
 						style:top={px(mount.reply)}
 						data-module-slot={gate}
 						data-working={activity?.sockets[gate]?.phase || undefined}
@@ -707,6 +713,23 @@
 	.bay.movable.vacant {
 		height: max(42px, calc(48 * var(--art-unit)));
 		clip-path: polygon(50% 0, 100% 43%, 100% 57%, 50% 100%, 0 57%, 0 43%);
+	}
+	/* The hit polygon clips ordinary focus outlines. Keep the rim inside
+	   the same polygon so the guided mount and keyboard focus stay visible. */
+	.bay.movable:is(:global([data-cue]), :focus-visible)::before {
+		content: '';
+		position: absolute;
+		inset: 0;
+		background: var(--lunar-mint);
+		clip-path: polygon(evenodd, 50% 0, 100% 28%, 100% 72%, 50% 100%, 0 72%, 0 28%, 50% 0,
+			50% 6%, 5% 31%, 5% 69%, 50% 94%, 95% 69%, 95% 31%, 50% 6%);
+	}
+	.bay.movable.vacant:is(:global([data-cue]), :focus-visible)::before {
+		clip-path: polygon(evenodd, 50% 0, 100% 43%, 100% 57%, 50% 100%, 0 57%, 0 43%, 50% 0,
+			50% 8%, 5% 47%, 5% 53%, 50% 92%, 95% 53%, 95% 47%, 50% 8%);
+	}
+	.bay.movable:focus-visible::before {
+		background: var(--lunar-light);
 	}
 	.bay.movable.tiny {
 		width: calc(82 * var(--art-unit));

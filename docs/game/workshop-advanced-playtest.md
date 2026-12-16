@@ -59,7 +59,7 @@ See the [archive objectives](../../app/src/lib/pallet/works/senior-video.ts), [r
 
 ## Next teaching pass
 
-**Phone follow-up.** On Access revoked at 390 × 844, finish a successful run, seek to 3,220 ms, resume at 1× for about 720 real ms and pause. The extra receipt row pushed the Kafka connector down to y=689–727 in a scroll area ending at y=711. The Redis dial also lost its lower half until scrolling. Keep those mounts in view when playback controls change height.
+**Phone retest.** On Access revoked at 390 × 844, finish a successful run, seek to 3,220 ms, resume at 1× for about 720 real ms and pause. The extra receipt row pushed the Kafka connector down to y=689–727 in a scroll area ending at y=711. The Redis dial also lost its lower half until scrolling. The compact six-machine floor now reserves extra height only for stamp banks. After repeating those steps, both controls ended at y=688 and remained usable without scrolling.
 
 1. Place one blocked Pod on its intended host before introducing Spot interruptions. Reuse that shape for unavailable GPU slots and deployment headroom. A stop at the actual retry is easier to diagnose than a count at close.
 2. In the [cluster profiles](../../app/src/lib/pallet/works/advanced-fleet-cluster.ts), show both the stale DNS destination and which entrance is still alive. A generic failed read alone also describes saturation and a broken downstream call.

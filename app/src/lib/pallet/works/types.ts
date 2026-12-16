@@ -24,6 +24,8 @@ export interface Socket {
 	faces?: readonly number[];
 	/** Increasing equipment settings can be changed on the foundation. */
 	dial?: boolean;
+	/** The setting alone does not identify this control. */
+	dialLabel?: boolean;
 	/** A local lead, indexed by source and destination bay. The default path returns the result. */
 	patch?: { from: number; to: number; reversible?: boolean; peerPin?: 1 | 2 };
 	module?: {
@@ -84,6 +86,8 @@ export interface OrderCard {
 export interface Check {
 	/** Optional physical counter that also belongs on the machine. */
 	resource?: 'cpu';
+	/** A fixed charge belongs to the build, independent of any one request. */
+	bill?: { text: string; pad?: number };
 	/** Index of the sampled event that explains this measurement. */
 	focus?: number;
 	name: string;

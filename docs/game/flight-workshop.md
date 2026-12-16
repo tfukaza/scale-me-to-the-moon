@@ -2,6 +2,21 @@
 
 Choose **Play campaign** on the title screen or [open the floor](http://localhost:5173/campaign). The opening order is a nozzle replacement. One loaded pallet arrives at 0 ms. Empty ones follow at 75 and 140 ms. The crew needs a receipt and two copies of the revised kit. Each has its own 80 ms deadline.
 
+## Guided practice
+
+Choose **Play Tutorial** on the title screen or **Chapters → Tutorial** from the campaign. [Open the workshop tutorial](http://localhost:5173/tutorial) and tap the green hint to bring its control into view. Use **Lessons** to jump to any topic. On a short phone screen, an arrow shows when the control needs scrolling.
+
+The first exercise lets a write succeed while two reads come back empty. After **Trace**, open the pallet and compare **Last save** with **Delivery**. Fit Clone in the empty bay and run again. The campaign uses these same machines, deadlines and grading. Practice stores its own layouts and clears under `moon-rocket-tutorial-v1`.
+
+| Lessons | What to try |
+| --- | --- |
+| 1–5 | Wire the crane to Node.js, save and clone, locate a queue, route stamped parts, stack copies and connect an assembler. Compare a taller host with a second host during maintenance. |
+| 6–10 | Change RabbitMQ pickup order, split replica reads, reuse a cached copy, choose an index or a join and move assembly between writes and reads. |
+| 11–15 | Poll a job by its ID, recognize a retry, resume a log, schedule parcels and match work to an eligible host. |
+| 16–18 | Put readers side by side, reverse the order of access checks and reuse, then budget for a rental that takes time to boot. |
+
+[New Grad and Junior playtest](workshop-early-playtest.md) · [Senior and Staff playtest](workshop-advanced-playtest.md). These comparisons use known builds. The [tutorial check](../../tools/art/lunar/verify-tutorial.mjs) follows highlighted actions without loading a solution. Both checks run on desktop and phone. Most comparisons use **Finish**. Motion observations cover selected runs at 1×.
+
 ## Playing the floor
 
 - Tap a cable socket and its highlighted destination, or drag between machines. The length of the drawn fiber has no effect on latency.
@@ -19,7 +34,7 @@ Choose **Play campaign** on the title screen or [open the floor](http://localhos
 | Senior | 6 | 15 | Can the encoders finish every acknowledged package before closing while the site keeps serving reads? |
 | Staff | 6 | 13 | Which checkpoints survive a crash, and when can the crew observe that recovery? |
 
-Complete the 116 required goals in any order. **Chapters** can return to the first unfinished one. Optional shifts and practice labs do not increase this count. **Scenarios** and **Play Tutorial** on the title screen still open the earlier game with separate saves.
+Complete the 116 required goals in any order. **Chapters** can return to the first unfinished one. Optional shifts and practice labs do not increase this count. For the previous newspaper lesson, open **Scenarios → New Grad → Your first web server** or [go directly to it](http://localhost:5173/tutorial/news).
 
 ## How much text belongs on the floor?
 
@@ -102,6 +117,10 @@ The lift holds the incoming kit before dispatch. Its three side pockets keep the
 | 20 s, if changed | Both receipts still arrive. Search finds the revision on the second check. | One write and the correct cone. |
 
 In [A changed nozzle](http://localhost:5173/campaign?chapter=indexes&goal=1), expiring the first receipt is safe because the index already stored its revision. Jumping to the tail misses the later edit. Both exercises have two receipts. A longer stream would need a moving window on the reel.
+
+## The PostgreSQL lift
+
+[Watch the vault at 1×](recordings/postgres-vault.mp4). The elephant’s trunk drives the winch. Its left ear opens as the rack takes a write or applies a replicated copy. Its right ear opens for a successful read. A missing record leaves the lift parked.
 
 ## A copy, a save receipt and a job ID
 
@@ -353,6 +372,8 @@ The player can reveal settings together, inspired by [Factorio's Alt mode](https
 With the app development server at `http://localhost:5173`, run these from the repository root. Set `YARD_URL` for another port. The browser runner reads test fixtures from Vite and uses the visible controls to fit parts. It starts with fresh storage and verifies both failure and success at each stop, rank transitions, resume and the ending.
 
 ```sh
+node tools/art/lunar/verify-tutorial.mjs
+node tools/art/lunar/verify-tutorial.mjs --phone
 node tools/art/lunar/verify-campaign.mjs
 node tools/art/lunar/verify-campaign.mjs --phone
 node tools/art/lunar/verify-modules.mjs

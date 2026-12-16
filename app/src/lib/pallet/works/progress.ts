@@ -2,15 +2,16 @@ import { modulePins } from './modules';
 import type { Shift } from './catalog';
 
 const key = 'moon-rocket-campaign-v1';
+const training = 'moon-rocket-tutorial-v1';
 interface Progress {
 	last: string;
 	completed: string[];
 	builds: Map<string, readonly number[]>;
 }
 
-function read(storage: Pick<Storage, 'getItem'>) {
+function read(storage: Pick<Storage, 'getItem'>, tutorial = false) {
 	try {
-		const data = JSON.parse(storage.getItem(key) ?? 'null');
+		const data = JSON.parse(storage.getItem(tutorial ? training : key) ?? 'null');
 		if (
 			typeof data?.last === 'string' &&
 			Array.isArray(data.completed) &&
@@ -26,8 +27,12 @@ function read(storage: Pick<Storage, 'getItem'>) {
 
 export const hasCampaign = (storage: Pick<Storage, 'getItem'>) => !!read(storage)?.last;
 
-export function resume(storage: Pick<Storage, 'getItem'>, boards: readonly Shift[]): Progress {
-	const data = read(storage);
+export function resume(
+	storage: Pick<Storage, 'getItem'>,
+	boards: readonly Shift[],
+	tutorial = false,
+): Progress {
+	const data = read(storage, tutorial);
 	const builds = new Map<string, readonly number[]>();
 	const completed: string[] = [];
 	const cleared = new Set(data?.completed);
@@ -52,17 +57,18 @@ export function resume(storage: Pick<Storage, 'getItem'>, boards: readonly Shift
 // Keep only fitted parts and cleared keys. Playback, traffic and undo history
 // are reconstructed or discarded. Merge wins from other open tabs on each save.
 export function record(
-	storage: Storage,
+	storage: Pick<Storage, 'getItem' | 'setItem'>,
 	board: Shift,
 	pins: readonly number[],
 	completed: readonly string[],
 	boards: readonly Shift[],
+	tutorial = false,
 ) {
-	const progress = resume(storage, boards);
+	const progress = resume(storage, boards, tutorial);
 	progress.builds.set(board.key, pins);
 	const wins = [...new Set([...progress.completed, ...completed])];
 	storage.setItem(
-		key,
+		tutorial ? training : key,
 		JSON.stringify({
 			last: board.key,
 			completed: wins,

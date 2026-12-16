@@ -126,3 +126,21 @@ it('captures the stale value at lookup even if the owner gets a later edit', () 
 	schedule[3] = 1;
 	expect(play('growing-pains/1', schedule).checks.every(passes)).toBe(true);
 });
+
+it('reports the host charge when all service targets pass but the rental runs too long', () => {
+	const expensive = play('opening-night/1', [3, 0, 4, 2, 1, 1]);
+	expect(expensive.checks.map(passes)).toEqual([true, false]);
+	expect(expensive.checks[1]).toMatchObject({ value: 5.5, bill: { text: '5 cr running · 0.5 cr upfront' } });
+	const timed = play('opening-night/1');
+	expect(timed.checks[1]).toMatchObject({ value: 3.58, bill: { text: '3.08 cr running · 0.5 cr upfront' } });
+});
+
+it('traces the closing bill when six delivered lots exceed the rental budget', () => {
+	const expensive = play('room-to-grow/1', [2, 3, 1, 4]);
+	expect(expensive.checks.map(passes)).toEqual([true, true, false]);
+	const charge = expensive.marks[expensive.checks[2].focus!];
+	expect(charge).toMatchObject({ stage: 'Ledger', pad: 3, at: expensive.duration });
+	expect(charge.text).toContain('152 idle');
+	expect(charge.order).toBeUndefined();
+	expect(boxes(expensive)[3].order?.actual).toHaveLength(6);
+});

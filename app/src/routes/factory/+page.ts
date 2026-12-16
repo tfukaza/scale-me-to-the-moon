@@ -9,7 +9,7 @@ import type { PageLoad } from './$types';
 
 export const ssr = false;
 export const load: PageLoad = ({ url }) => {
-	if (url.searchParams.get('guide') === 'first') redirect(307, '/tutorial');
+	if (url.searchParams.get('guide') === 'first') redirect(307, '/tutorial/news');
 	if (url.searchParams.get('desk') === 'contracts') redirect(307, '/?desk=contracts#new-grad');
 	let contract = url.searchParams.get('contract');
 	if (!contract && browser) {

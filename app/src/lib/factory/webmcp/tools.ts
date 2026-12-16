@@ -195,7 +195,7 @@ export function page<T>(items: readonly T[], offset: number, limit: number, newe
 }
 
 const routes = {
-	home: '/', tutorial: '/tutorial', factory: '/factory?desk=contracts',
+	home: '/', tutorial: '/tutorial/news', factory: '/factory?desk=contracts',
 	sandbox: '/sandbox', everything: '/everything',
 } as const;
 export type Mode = keyof typeof routes;

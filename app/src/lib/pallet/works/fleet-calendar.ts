@@ -311,7 +311,6 @@ class LotLedger {
 						amount(idle) +
 						' idle at list price · one part per full lot',
 				};
-				this.slip.focus.set('cost', mark);
 			}
 		}
 	}
@@ -481,6 +480,22 @@ export function calendarRun(card: CalendarCard, pins: readonly number[], seed: n
 			0,
 			'Plus ' + amount(r.remaining) + ' cr due after the season on the signed contract.',
 		);
-	lots?.report(r.cost, r.unused, r.idle);
+	if (lots) {
+		lots.report(r.cost, r.unused, r.idle);
+		const bill = s.mark(
+			run.time,
+			3,
+			'write',
+			0,
+			amount(r.cost) +
+				' cr total · ' +
+				amount(r.unused) +
+				' unused coverage · ' +
+				amount(r.idle) +
+				' idle at list price',
+		);
+		bill.stage = 'Ledger';
+		s.focus.set('cost', bill);
+	}
 	return s.receipt(card.targets, { ...trial.metrics(), delivered: fleet.flow?.report().delivered ?? 0 });
 }

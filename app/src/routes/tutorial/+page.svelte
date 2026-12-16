@@ -1,5 +1,6 @@
 <script lang="ts">
-	import FactoryGame from '$lib/factory/FactoryGame.svelte';
+	import PalletWorks from '$lib/pallet/works/PalletWorks.svelte';
+	import { lessons } from '$lib/pallet/works/tutorial';
 </script>
 
-<FactoryGame tutorial />
+<PalletWorks tutorial={lessons} />

@@ -635,7 +635,7 @@ export function clusterRun(card: ClusterCard, pins: readonly number[], seed: num
 	}
 	orders?.close();
 	const final = run.snapshot();
-	return s.receipt(
+	const receipt = s.receipt(
 		card.targets,
 		{
 			first: (orders ? orders.first : final.first) || s.duration,
@@ -646,4 +646,16 @@ export function clusterRun(card: ClusterCard, pins: readonly number[], seed: num
 		},
 		fitted,
 	);
+	// Running charges include boot and all reserved slots, even during a lull.
+	const cost = card.targets.findIndex(([metric]) => metric === 'cost');
+	if (cost >= 0)
+		receipt.checks[cost].bill = {
+			text:
+				final.rent +
+				' cr running · ' +
+				final.purchase +
+				' cr upfront' +
+				(final.storage ? ' · ' + final.storage + ' cr storage' : ''),
+		};
+	return receipt;
 }

@@ -134,6 +134,7 @@ export function platformLayout(
 	room?: number,
 	stamps = false,
 	stacked: readonly number[] = [],
+	banks = true,
 ) {
 	const firstRise = stacked.includes(2) ? tierRise : 0;
 	const secondRise = stacked.includes(3) ? tierRise : 0;
@@ -148,8 +149,12 @@ export function platformLayout(
 			const hub = pt(narrow ? w / 2 : w - inset, narrow ? 324 : 116);
 			const inlet = pt(narrow ? w / 2 : 79, 133);
 			const margin = Math.max(w * 0.235, Math.ceil(78 / unit));
-			const mid = hub.y + platformMount.label + Math.ceil(96 / unit) + 102;
-			const last = mid + 37 + Math.ceil(96 / unit) + 104;
+			// A single cable button or access switch leaves a shorter apron
+			// than the two crew banks. Keep the last row clear of the dock
+			// even while the paused receipt is open on a portrait phone.
+			const apronHeight = Math.ceil((banks ? 96 : 76) / unit);
+			const mid = hub.y + platformMount.label + apronHeight + 102;
+			const last = mid + 37 + apronHeight + 104;
 			return {
 				h: last + 37 + Math.ceil(78 / unit),
 				positions: [inlet, hub, pt(margin, mid), pt(margin, last), pt(w - margin, last), pt(w - margin, mid)],
