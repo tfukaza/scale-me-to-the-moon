@@ -12,7 +12,29 @@
 
 This bounds the art at six existing parts and five finished shapes. Each output fits one well. The deepest path takes four presses. Give each pair of input kinds one result, reject cycles and keep the existing CRUD requests for packages, blueprints and receipts.
 
-## What the player does
+## The parts catalog labs
+
+[Start Six rockets](http://localhost:5173/campaign?chapter=product-catalog&goal=1&extra=1) on the development server or clear **New parts** in New Grad chapter 5, **The expanding catalog**, and select **Extra shift**. Use **Next lab** to carry your design forward. The three labs use their own saves. [Watch the nozzle correction at 1×](recordings/rocket-crafting.mp4).
+
+All six crews use one PostgreSQL database. **Copy** embeds a value in the parent plan. **Key** stores its identity. The press can resolve a key inside a copy, so an engine can carry a real tank and a tag pointing at a shared nozzle. Open **Rocket plan** and **Inside engine** to see which fields contain tags. The pips on a tag identify its row. A key between tables can be a foreign key. An embedded document can also carry an identifier that the application resolves.
+
+A correction rewrites each changed row once, including parents with embedded copies. A tag stops that propagation. The floor shows the parts being replaced, then the rows saved and rows read per rocket. **Trace** on a missed save steps through those writes. On a missed launch it goes to the last crew joining the PostgreSQL queue.
+
+| Shift and layout | Rows written | Rows per rocket | Save | Last rocket |
+| --- | ---: | ---: | ---: | ---: |
+| Six rockets · engine and nozzle keys | 3 | 3 | 29 ms | 328 ms |
+| Six rockets · all copies | 3 | 1 | 29 ms | 176 ms |
+| One shared nozzle · all copies | 9 | 1 | 71 ms | 176 ms |
+| One shared nozzle · nozzle key inside a copied engine | 1 | 2 | 15 ms | 232 ms |
+| Two parts at once · keep the nozzle key | 6 | 2 | 50 ms | 232 ms |
+| Two parts at once · tank and nozzle keys | 2 | 3 | 22 ms | 328 ms |
+| Two parts at once · shared engine key | 4 | 2 | 36 ms | 232 ms |
+
+The first deadline rewards one read per crew. The second rewards updating the nozzle once. The third rewards sharing the intermediate part. The updated tank and nozzle both affect one of the same engine rows, which therefore needs just one rewrite. All 16 layouts per shift deliver the right revisions. Only the observed deadlines distinguish them. [The scenario script](scripts/kits-product-catalog.md) lists the fictional service costs.
+
+The press makes a physical rocket on every read, even when one row contains the entire blueprint. These labs isolate data layout. Preassembling finished products on the write path is a separate experiment. The current workloads serialize the edit before the rush. [The resource tests](../../app/src/lib/game/resources/__tests__/recipe-store.test.ts) also exercise duplicate books with a shared cover, missing keys, invalid recipes and stale commits.
+
+## Original interaction sketch
 
 1. Tap the ghost of the requested Rocket. It opens into two sockets showing Engine and Nose cone. Tap Engine to see Tank and Nozzle. Back closes one level. Show just the current pair in the existing packet inspector.
 2. Put Clone behind an Assembler on Node.js. The saved Engine slides into one socket. Connect the other input to a cone lookup over fiber. A matching pair of shapes previews the Rocket. Connector and stripe gauges on the press determine which rows actually meet.
@@ -26,8 +48,8 @@ This bounds the art at six existing parts and five finished shapes. Each output 
 
 For a second data domain, try the same two-input receipt on [The interrupted pair](../../app/src/lib/pallet/works/kit-line.ts). A stock slip and payment slip with the same order ID form shipping clearance. A restart can lose one slip. Keep the existing durable gate and its duplicate handling. Reuse the inspection gesture with paper stamps, without adding rocket parts or making every pair of events a join.
 
-## Migration and checks
+## Further experiments and checks
 
 - **Scenario** supplies recipes, available masters and independent expected orders. Keep existing saves, part IDs and goals. Start with an optional shift.
 - **Application** attaches a recipe ID and the two actual input references to a result receipt. Preserve the stable row key and child revisions through saves and clones. [Leaf IDs](../../app/src/lib/game/resources/order.ts) stay 0–5. Color and delivery attempts carry no identity. A stale child fails freshness even if the finished shape looks right.
-- **Engine** retains the clock, service reservations, queues and stores. Replay the existing join at seed 7143 before adding new work. Compare both designs above. In The orange order, verify four distinct rows after the edit even when two Rockets look identical. Check phone and desktop at 1×. Keep ordered feeds, per-slot replacement and equality joins distinct.
+- **Engine** retains the clock, service reservations, queues and stores. Replay the existing join at seed 7143 before adding new work. Compare both designs above. In The orange order, verify four distinct rows after the edit even when two Rockets look identical. Check desktop at 1×. Keep ordered feeds, per-slot replacement and equality joins distinct.

@@ -33,6 +33,7 @@ const modes = [
 	'printer',
 	'cache',
 	'access',
+	'crafting',
 	'modem',
 ];
 if (!modes.includes(name)) throw Error('Choose ' + modes.join(', '));
@@ -66,7 +67,9 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	const port = {deviceScaleFactor:1.25, viewport:{width:1360,height:816}};
 	const camera =
 		name === 'modem' ? port : name === 'jobs' ? phone : name === 'opener' ? opener : floors ? tower : pad ? close : adjacent ? deck : wide;
-	const page = await browser.newPage(camera);
+	const page = await browser.newPage(
+		name === 'crafting' ? { viewport: { width: 1360, height: 840 }, deviceScaleFactor: 1 } : camera,
+	);
 	const path = site + '/campaign?chapter=' + chapter + '&goal=' + goal + (extra ? '&extra=1' : '');
 	const key = chapter + '/' + goal;
 	await page.routeWebSocket('**/*', () => {});
@@ -147,7 +150,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	);
 	const done = once(encoder, 'exit');
 	try {
-		if (!build && !closeup && !floors && name !== 'modem')
+		if (!build && !closeup && !floors && name !== 'modem' && name !== 'crafting')
 			await page.getByRole('button', { name: '▶ Run', exact: true }).evaluate((b) => b.click());
 		if (skip) await page.clock.runFor(skip * 1000);
 		// Start both runs at 1×. Then use Replay to follow just the first job.
@@ -167,6 +170,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 				}
 			}
 			if(name === 'modem' && f === fps) await page.getByRole('button',{name:'▶ Run',exact:true}).click();
+			if (name === 'crafting') await craft(page, f);
 			if (name === 'platform') await demonstrate(page, f);
 			if (name === 'router' || swap) await owners(page, f);
 			if (adjacent) await placeRouter(page, f);
@@ -226,6 +230,30 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	}
 	if ((await done)[0] !== 0) throw Error(chapter);
 	await page.close();
+}
+// Start with copies, trace the write fan-out, then leave a key inside
+// each engine. The launch plays at the game's normal speed.
+async function craft(page, frame) {
+	const tap = (target) => target.evaluate((button) => button.click());
+	const hit = (name) => tap(page.getByRole('button', { name, exact: true }));
+	switch (frame / fps) {
+		case 1: return hit('Finish');
+		case 3:
+			assert.equal(await page.locator('.result.passed').count(), 0);
+			return hit('Trace');
+		case 4: return hit('Next step');
+		case 5: return hit('Next step');
+		case 6:
+			await hit('Back to floor');
+			return hit('Starter');
+		case 7: return tap(page.locator('[data-switch="1"]'));
+		case 8: return hit('▶ Run');
+		case 32.5: return page.locator('.result.passed').waitFor({ timeout: 1500 });
+		case 33: return hit('Enlarge packet');
+		case 35: return hit('Rocket plan');
+		case 37: return hit('Inside engine');
+		case 40: return hit('Delivery');
+	}
 }
 // Keep the stamp rules and both disks fixed. First try parallel modules,
 // then the right order and the wrong order on the very same front tile.
@@ -478,7 +506,10 @@ async function compare() {
 	console.log(path);
 }
 try {
-	if (name === 'modem') {
+	if (name === 'crafting') {
+		await film('product-catalog', 2, 42, { extra: true, pins: [0, 0, 0, 0], clip: 'nozzle' });
+		await stitch(['nozzle'], 'rocket-crafting');
+	} else if (name === 'modem') {
 		await film('first-server',1,13);
 		await film('catalog',1,6);
 		await stitch(['first-server','catalog'],'modem-dock');

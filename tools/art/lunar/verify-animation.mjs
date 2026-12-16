@@ -135,7 +135,7 @@ async function check(page, touch) {
 
 const browser = await chromium.launch();
 try {
-	for (const phone of [false, true]) {
+	for (const phone of process.argv.includes('--desktop') ? [false] : [false, true]) {
 		const page = await browser.newPage({
 			viewport: phone ? { width: 390, height: 844 } : { width: 1360, height: 810 },
 			deviceScaleFactor: phone ? 2.625 : 1.25,
