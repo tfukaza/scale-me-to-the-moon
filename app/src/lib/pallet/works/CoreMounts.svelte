@@ -37,6 +37,7 @@
 				position: floor.positions[s.pad],
 				count: bank.count,
 				rack: card.sockets.findIndex((port) => port.pad === s.pad && port.waitingRack),
+				places: bank.rack ?? 0,
 				name: bank.tool === 'store' ? 'Store' : bank.tool === 'both' ? 'Store + Clone' : 'Clone',
 				size: bank.count - (s.coreSizes[pins[i] - 1] ?? 0),
 				max: s.coreSizes.length - 1,
@@ -162,24 +163,22 @@
 		{@const socket = card.sockets[b.rack]}
 		{@const current = pins[b.rack]}
 		{@const next = (current + 1) % socket.options.length}
-		{@const key = b.i + '/intake'}
 		{@const label = socket.title + ' · ' + socket.options[current] + ' → ' + socket.options[next]}
-		<!-- This shared latch stays at the foot of the stack. -->
+		<!-- The latch and its pressure keys share one ground-floor control. -->
 		<button
 			type="button"
 			class="intake"
+			class:fitted={b.places > 0}
 			data-intake-pad={b.pad}
 			aria-label={label}
 			disabled={source >= 0}
 			style:left={(p.x - 93) * floor.unit + 'px'}
 			style:top={(p.y - 10) * floor.unit + 'px'}
-			onpointerenter={() => (hover = key)}
-			onpointerleave={() => (hover = '')}
-			onfocus={() => (hover = key)}
-			onblur={() => (hover = '')}
+			style:--places={b.places}
 			onclick={() => place(b.rack, next)}
 		>
-			{#if hover === key}<span>{label}</span>{/if}
+			{#if !b.places}<i aria-hidden="true">+</i>{/if}
+			<span>{next ? socket.title + ' → ' + socket.options[next] : 'Remove rack'}</span>
 		</button>
 	{/if}
 {/each}
@@ -203,9 +202,37 @@
 		width: max(26px, calc(24 * var(--art-unit)));
 		height: max(22px, calc(18 * var(--art-unit)));
 	}
+	/* The fitted keys advance 12 across and 7 down in pallet-intake-rack.js.
+	   Leave the area above the rail free for the CPU and floor controls. */
+	.intake.fitted::before {
+		content: '';
+		position: absolute;
+		left: 50%;
+		top: calc(50% - 8 * var(--art-unit));
+		width: calc((12 * var(--places) + 8) * var(--art-unit));
+		height: calc((7 * var(--places) + 26) * var(--art-unit));
+		--depth: calc(21 * var(--art-unit));
+		clip-path: polygon(0 0, 100% calc(100% - var(--depth)), 100% 100%, 0 var(--depth));
+	}
+	.intake i {
+		position: absolute;
+		right: 68%;
+		top: 82%;
+		line-height: 14px;
+		width: 15px;
+		font-size: 12px;
+		font-style: normal;
+		background: #152837;
+		border: 1px solid #708d9a;
+	}
 	.intake span {
-		top: 125%;
-		transform: translateX(-50%);
+		display: none;
+		top: calc(100% + 20px);
+		transform: translateX(-84%);
+	}
+	.intake:hover span,
+	.intake:focus-visible span {
+		display: block;
 	}
 	button[draggable='true'] {
 		cursor: grab;

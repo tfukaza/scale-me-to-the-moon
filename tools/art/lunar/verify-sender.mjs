@@ -74,6 +74,44 @@ try {
 		await page.mouse.click(point.x + point.width / 2, point.y + point.height / 2);
 	}
 	assert.match(await rail.getAttribute('aria-label'), /No rack →/);
+	// The added wells are part of the same control as the latch. Test real
+	// points on the rising keys, without widening the CPU or tier targets.
+	const pressKey = async (i, height = 0) => {
+		const point = await rail.boundingBox();
+		const pitch = await page.locator('.field canvas').evaluate((c) => c.getBoundingClientRect().width / c.width);
+		const x = point.x + point.width / 2 + (9 + 12 * i) * pitch;
+		const y = point.y + point.height / 2 + (6 + 7 * i - height) * pitch;
+		await page.mouse.click(x, y);
+	};
+	await rail.locator('i').click();
+	assert.match(await rail.getAttribute('aria-label'), /2 places →/);
+	await tap('▶ Run');
+	await advance(2800);
+	await tap('Pause');
+	const during = await time();
+	assert(during >= 34 && during < 36);
+	const full = await floor();
+	await pressKey(1, 4);
+	assert.match(await rail.getAttribute('aria-label'), /6 places →/);
+	assert.equal(await time(), during);
+	assert((await floor()) !== full, 'The extra wells did not appear');
+	await tap('Undo');
+	assert.equal(await time(), during);
+	assert((await floor()) === full, 'Undo changed the paused intake');
+	await rail.focus();
+	await page.keyboard.press('Space');
+	assert.match(await rail.getAttribute('aria-label'), /6 places →/);
+	assert(await rail.locator('span').isVisible());
+	await page.keyboard.press('Enter');
+	assert.match(await rail.getAttribute('aria-label'), /No rack →/);
+	await tap('Finish');
+	assert.match(await text(), /Intake drops · 4/);
+	await rail.locator('i').click();
+	await pressKey(1);
+	await tap('Finish');
+	assert.equal(await page.locator('.result.passed').count(), 1);
+	await pressKey(5);
+	assert.match(await rail.getAttribute('aria-label'), /No rack →/);
 	await tap('Increase App slots');
 	await tap('Launch dock · Fit parts');
 	await tap('12 ms');
