@@ -1,10 +1,11 @@
 import { expect, it, vi } from 'vitest';
-import { inspectOrder, piece } from '../../../game/resources/order';
+import { inspectOrder, piece, requestSlip } from '../../../game/resources/order';
 import { pixelDigits } from '../../../factory/traffic-playback';
-import { paper as stamps } from '../../receipts.json';
+import { jobs, paper as stamps } from '../../receipts.json';
 import { openCase } from '../case';
 import drawer from '../case.json';
 import { campaign } from '../course';
+import { jobStamp } from '../job-stamp';
 import { juniorLine } from '../junior-line';
 import { Playback } from '../playback';
 import { frames } from '../returns.json';
@@ -20,7 +21,10 @@ function delivery(pins = lineWins['celebrity/2']) {
 }
 
 const image = (src: string) => ({ src }) as HTMLImageElement;
-const machine = image('machine'), rack = image('rack'), parts = image('parts'), paper = image('paper');
+const machine = image('machine'),
+	rack = image('rack'),
+	parts = image('parts'),
+	paper = image('paper');
 function paint() {
 	const drawImage = vi.fn<(image: CanvasImageSource, ...coords: number[]) => void>();
 	const fillRect = vi.fn<CanvasRenderingContext2D['fillRect']>();
@@ -28,15 +32,15 @@ function paint() {
 	const c = pen as CanvasRenderingContext2D;
 	return {
 		lift: (m: Mark, waiting = false) =>
-			uplink(c, machine, parts, rack, 160, 150, m, waiting ? undefined : m, 5, 0),
+			uplink(c, machine, parts, rack, paper, 160, 150, m, waiting ? undefined : m, 5, 0),
 		dock: (run: Playback, now: number) => {
 			run.seek(now);
-			uplink(c, machine, parts, rack, 160, 150, run.dispatched, run.liftReply, 5, now);
+			uplink(c, machine, parts, rack, paper, 160, 150, run.dispatched, run.liftReply, 5, now);
 		},
-		inspect: (m: Mark, page = 0) => openCase(c, machine, parts, rack, paper, 160, 52, m, [], undefined, 5, false, page),
-		sprites: (sheet: HTMLImageElement) => drawImage.mock.calls
-			.filter(([sprite]) => sprite === sheet)
-			.map((args) => args.slice(1, 5)),
+		inspect: (m: Mark, page = 0) =>
+			openCase(c, machine, parts, rack, paper, 160, 52, m, [], undefined, 5, false, page),
+		sprites: (sheet: HTMLImageElement) =>
+			drawImage.mock.calls.filter(([sprite]) => sprite === sheet).map((args) => args.slice(1, 5)),
 		ink: fillRect.mock.calls,
 	};
 }
@@ -117,6 +121,48 @@ it('prints actual IDs on both trays and flags a missing or displaced receipt', (
 	expect(wrong.sprites(paper)).toHaveLength(3);
 	expect(wrong.sprites(machine)).toContainEqual(drawer.reject.slice(0, 4));
 	expect(wrong.sprites(machine)).toContainEqual(drawer.empty.slice(0, 4));
+});
+
+it('prints the same job face at the client and inside the cutaway, including a failed job', () => {
+	for (const state of ['ID', 'Queued', 'Running', 'Completed', 'Failed'] as const) {
+		const partsDue = [jobStamp(17, state)];
+		const mark: Mark = {
+			at: 5,
+			key: 17,
+			pad: 0,
+			op: 'reply',
+			text: '',
+			contents: 'receipts',
+			...inspectOrder(partsDue, partsDue),
+		};
+		const view = paint();
+		view.lift(mark);
+		view.inspect(mark);
+		const frame = jobs[state].slice(0, 4);
+		expect(view.sprites(paper)).toEqual([frame, frame]);
+		expect(view.sprites(parts)).toHaveLength(0);
+		expect(view.sprites(rack)).toHaveLength(0);
+	}
+});
+
+it('sends only an ID on a lookup and raises an empty clip for an unknown record', () => {
+	const mark: Mark = {
+		at: 5,
+		key: 17,
+		pad: 0,
+		op: 'drop',
+		text: '',
+		contents: 'receipts',
+		request: requestSlip(0, 'Read', 'Receipt', 'Job 17', [jobStamp(17)]),
+		order: inspectOrder([], []).order,
+	};
+	const view = paint();
+	view.lift(mark, true);
+	view.lift(mark);
+	view.inspect(mark);
+	expect(view.sprites(paper)).toEqual([jobs.ID, jobs.Empty, jobs.Empty].map((face) => face.slice(0, 4)));
+	expect(view.sprites(parts)).toHaveLength(0);
+	expect(view.sprites(rack)).toHaveLength(0);
 });
 
 it('still ships a solar array when the actual order asks for part five', () => {

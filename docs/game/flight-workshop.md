@@ -74,7 +74,15 @@ Disconnect the DB link. The request still drives the left head, but no copy appe
 - With Enqueued, steady 500 ms checks and the Celery → PostgreSQL link disconnected, all eight previews finish locally and zero results reach all judges in time. Trace job 5. Compare its ID, Queued row saved at 449 ms and final Queued reply at 9,537 ms. Reconnect the link for 8/8. At 100 ms, four IDs qualify. Trace points to Zoe's refused first poll. Bo's earlier refusal was a retry.
 - On the Staff board, issue IDs after enqueue. At 100 ms the crews send 198 GETs against a limit of 150. At 250 ms they send 129, with a maximum visibility delay of 266 ms. The closing receipt counts every issued GET across all three observers. Only a sample of replies appears on the floor. Goal 4 also returns Failed on the interrupted jobs.
 
-The numbered paper still relies on the short state label to distinguish Queued, Running, Completed and Failed. The next visual check should test distinct markings in the same paper silhouette. The Junior upload memory peak and Staff lost-job crash are also worth tracing back to their first contributing events.
+[Watch job 1 on a phone](recordings/job-slips.mp4). Both runs start at 1×. The pauses use Replay to follow one of twelve jobs. With **First byte**, the lookup at 22 ms finds no row. The red clip is empty. With **Enqueued**, the crew gets its numbered ticket at 66 ms and reads Running at 106 ms. At 1,472 ms the three finished checks are in PostgreSQL. The crew learns that six milliseconds later, when it receives a check mark.
+
+The dock shows what has reached the crew. The magnifier can also open an internal event. Look for a number sign on an ID, an hourglass while queued, a triangle while running, a tick on completion and a cross on a failed job. A failed job still has a record. A missing one has no paper. On a phone, orders that fit three wells use one row throughout the run.
+
+Try tracing where the work finishes, where the result is saved and when a client sees it.
+
+- In [An interrupted video](http://localhost:5173/campaign?chapter=upload-intake&goal=3), trace **Whole** at 1,250 ms. Node.js holds 12 + 12 + 10 MiB simultaneously. Page through the 17 pieces. **Chunks** brings the peak down to 8 MiB but leaves three pieces in PostgreSQL when Retake disconnects at 750 ms. **Delete** clears the 6 MiB. Compare **Before cleanup** with **Stored**.
+- In [the Senior video queue](http://localhost:5173/campaign?chapter=video-site&goal=2), model 265 gets its hourglass at 426 ms. Model 138 is read at 470 ms. Storing 265 at 1,299 ms leaves the last client reply alone. Two unfinished jobs can fit the target. The remaining visual gap is showing completed work at the FFmpeg and S3 machine itself.
+- In [the interrupted reviews](http://localhost:5173/campaign?chapter=agent-platform&goal=4), trace the first loss at 656 ms. Confirming at pickup leaves RabbitMQ with nothing to redeliver. Allowing three attempts with confirmation after work restores 15/15 outcomes, but keeping progress in RAM repeats five checks. The first repeat is at 1,156 ms. Saving the checks in PostgreSQL removes the repeats.
 
 ## Building on Node.js
 

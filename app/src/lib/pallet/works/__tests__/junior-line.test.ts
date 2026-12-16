@@ -7,7 +7,7 @@ import { passes } from '../playback';
 import { lineWins } from './junior-line-fixture';
 
 const get = (key: string) => juniorLine.cards.find((c) => c.id + '/' + c.goal === key)!;
-const run = (key: string, pins = lineWins[key]) => juniorLine.run(get(key), pins, 7143);
+const run = (key: string, pins: readonly number[] = lineWins[key]) => juniorLine.run(get(key), pins, 7143);
 const values = (key: string, pins?: number[]) => run(key, pins).checks.map((check) => check.value);
 
 describe('Junior work orders', () => {
@@ -60,7 +60,10 @@ describe('Junior work orders', () => {
 			box: i ? job.box : { ...job.box!, payload: job.box!.payload.slice(1) },
 		}));
 		const result = juniorLine.run({ ...card, load: { ...card.load, work } }, lineWins[key], 7143);
-		expect(result.marks.find((m) => m.slip && m.key === 1)).toMatchObject({ at: 5500, slip: { complete: false } });
+		expect(result.marks.find((m) => m.slip && m.key === 1)).toMatchObject({
+			at: 5500,
+			slip: { complete: false },
+		});
 		expect(result.checks[1].value).toBe(3);
 		expect(values(key, [2, 1, 0, 0])).toEqual([100, 3, 29]);
 		expect(values(key)).toEqual([100, 4, 35]);
@@ -118,12 +121,42 @@ describe('Junior work orders', () => {
 			expect(mark.order?.actual).toEqual([{ ...piece(5, mark.key, 4), stamp: 'Completed' }]);
 		}
 	});
-	it('reads actual staged chunks, cleans up a disconnect and rejects corrupt output', () => {
+	it('captures the concurrent RAM peak before the final chunk flush, without issuing a reply', () => {
 		const key = 'upload-intake/3';
-		const partial = run(key, [1, 1, 2, 0, 1, 0]).marks.find((m) => m.stage === 'Stored')!;
-		expect(partial.request?.order.actual).toHaveLength(3);
-		expect(partial.order?.actual).toHaveLength(3);
-		expect(run(key).review?.box.order?.actual).toHaveLength(0);
+		const whole = run(key, get(key).start);
+		expect(whole.checks.map((c) => c.value)).toEqual([3, 3, 3, 34, 0, 0]);
+		const peak = whole.marks[whole.checks[3].focus!];
+		expect(peak).toMatchObject({ at: 1250, pad: 1, op: 'write', stage: 'Held' });
+		expect(peak.diagnosis?.summary).toBe('Node.js RAM · 12 + 12 + 10 = 34 MiB');
+		expect(peak.slip).toBeUndefined();
+		expect(peak.order?.actual.map((p) => p.key)).toEqual([1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3]);
+		expect(whole.marks.find((m) => m.stage === 'Stored')?.input).toBeUndefined();
+
+		const streamed = run(key);
+		const flush = streamed.marks[streamed.checks[3].focus!];
+		expect(flush.at).toBe(250);
+		// The first two files have already flushed their cones. Only their fins remain.
+		expect(flush.order?.actual).toEqual([piece(1, 1), piece(1, 2), piece(0, 3), piece(0, 4)]);
+	});
+	it('shows only the orphaned chunks and the stored data before and after cleanup', () => {
+		const key = 'upload-intake/3';
+		const keep = run(key, [1, 1, 2, 0, 1, 0]);
+		const clean = run(key);
+		expect(keep.checks.map((c) => c.value)).toEqual([3, 3, 3, 8, 6, 0]);
+		expect(clean.checks.map((c) => c.value)).toEqual([3, 3, 3, 8, 0, 0]);
+		const partial = keep.marks[keep.checks[4].focus!];
+		expect(partial).toMatchObject({ at: 750, pad: 4, stage: 'Stored', key: 4 });
+		expect(partial.request?.order.actual).toEqual([piece(0, 4), piece(1, 4), piece(2, 4)]);
+		expect(partial.order?.actual).toEqual(partial.request?.order.actual);
+		expect(clean.review?.box.input?.order.actual).toEqual(partial.order?.actual);
+		expect(clean.review?.box.order?.actual).toEqual([]);
+		expect(clean.marks.map((m) => m.at)).toEqual(keep.marks.map((m) => m.at));
+		const early = run(key, [0, 1, 2, 0, 1, 1]);
+		expect(early.checks[5].value).toBe(1);
+		expect(early.marks[early.checks[5].focus!]).toMatchObject({ key: 4, stage: 'Ledger' });
+	});
+	it('rejects corrupt upload output', () => {
+		const key = 'upload-intake/3';
 		const card = get(key);
 		if (card.load.mode !== 'ingest') throw Error();
 		const boxes = card.load.boxes!.map((box, i) => (i ? box : { ...box, payload: box.payload.slice(1) }));
@@ -140,7 +173,9 @@ describe('Junior work orders', () => {
 		const once = run(key).review!.box;
 		expect(once.order?.actual).toEqual(once.input?.order.actual);
 		expect(once.order?.actual).toHaveLength(1);
-		expect(run('receipts/2', [1, 2, 1, 3, 3]).marks.some((m) => m.stage === 'Held' && m.slip?.late)).toBe(true);
+		expect(run('receipts/2', [1, 2, 1, 3, 3]).marks.some((m) => m.stage === 'Held' && m.slip?.late)).toBe(
+			true,
+		);
 	});
 	it('uses the same saved and direct readers in either order, including on the growth shift', () => {
 		const first = get('celebrity/1'),

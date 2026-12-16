@@ -188,6 +188,12 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 		},
 		crash(key, at, step, saved, retry) {
 			const current = [...stamps[key - 1].values()];
+			const check = name(key, step);
+			const outcome = retry
+				? 'retry in 500 ms'
+				: s.ack === 'handoff'
+					? 'confirmed at pickup'
+					: 'attempts exhausted';
 			const m = dock.mark({
 				at,
 				key,
@@ -197,15 +203,15 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 				request: dock.request(key),
 				order: snapshot(s.durable ? current : []),
 				input: { label: 'Before crash', text: 'Completed checks', order: snapshot(current) },
-				text:
-					name(key, step) +
-					' interrupted · ' +
-					saved +
-					' saved · ' +
-					(retry ? 'retry in 500 ms' : 'lost at broker'),
+				text: check + ' interrupted · ' + saved + ' saved · ' + outcome,
 			});
 			dock.sample('Crash', m, saved);
-			if (!retry) dock.sample('Lost runs', m);
+			if (!retry) {
+				// Keep the deadline slip, but rewind to the moment redelivery became impossible.
+				m.diagnosis = { pad: 2, summary: check + ' lost · ' + outcome };
+				dock.sample('Lost runs', m);
+				dock.sample('Correct outcomes', m);
+			}
 		},
 		repeat(key, step, at) {
 			stamps[key - 1].delete(step);
@@ -230,21 +236,16 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 				kind === 'review' ? [...stamps[key - 1].values()] : [piece(kind === 'dispute' ? 3 : 1, request.at)];
 			const elapsed = at - request.at;
 			const cost = paid.get(key) ?? (kind === 'refund' && s.local ? 200 : 600);
-			dock.mark({
-				key,
-				at,
-				pad: 4,
-				from: kind === 'refund' && s.local ? 1 : 3,
-				op: 'write',
-				text: 'Receipt #' + key + ' · completed',
-			});
+			// The completed result changes the saved job. The POST acknowledgement
+			// and subsequent GETs are the only replies the client receives.
 			const m = dock.ship(
 				key,
 				at,
-				4,
+				kind === 'refund' && s.local ? 1 : 3,
 				wanted,
 				actual,
 				request.address + ' · saved in ' + elapsed + ' ms · ' + cost + ' tokens',
+				{ storeAt: 4 },
 			);
 			dock.sample(kind === 'review' ? review : support, m, elapsed);
 			dock.sample('Tokens', m, cost);

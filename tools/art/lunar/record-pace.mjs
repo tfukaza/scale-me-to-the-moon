@@ -24,6 +24,7 @@ const modes = [
 	'through',
 	'floors',
 	'opener',
+	'jobs',
 ];
 if (!modes.includes(name)) throw Error('Choose ' + modes.join(', '));
 mkdirSync(output, { recursive: true });
@@ -49,7 +50,9 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	const deck = { deviceScaleFactor: 1.5, viewport: { width: 1200, height: 880 } };
 	const tower = { deviceScaleFactor: 4, viewport: { width: 1360, height: 747 } };
 	const opener = { deviceScaleFactor: 2, viewport: { width: 960, height: 540 } };
-	const camera = name === 'opener' ? opener : floors ? tower : pad ? close : adjacent ? deck : wide;
+	const phone = { deviceScaleFactor: 2, viewport: { width: 390, height: 844 }, hasTouch: true };
+	const camera =
+		name === 'jobs' ? phone : name === 'opener' ? opener : floors ? tower : pad ? close : adjacent ? deck : wide;
 	const page = await browser.newPage(camera);
 	const path = site + '/campaign?chapter=' + chapter + '&goal=' + goal + (extra ? '&extra=1' : '');
 	const key = chapter + '/' + goal;
@@ -117,7 +120,22 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 		if (!build && !closeup && !floors)
 			await page.getByRole('button', { name: '▶ Run', exact: true }).evaluate((b) => b.click());
 		if (skip) await page.clock.runFor(skip * 1000);
+		// Start both runs at 1×. Then use Replay to follow just the first job.
+		const stops = clip === 'early' ? [22] : [66, 106, 1472, 1478];
+		const start = clip === 'early' ? fps : 3 * fps;
 		for (let f = 0; f < sec * fps; f++) {
+			if (name === 'jobs' && f >= start && (f - start) % (2 * fps) === 0) {
+				const elapsed = f - start;
+				const stop = stops[elapsed / (2 * fps)];
+				if (stop !== undefined) {
+					await page.getByRole('slider', { name: 'Replay', exact: true }).evaluate((el, ms) => {
+						el.valueAsNumber = ms;
+						el.dispatchEvent(new Event('input', { bubbles: true }));
+					}, stop);
+					if (!elapsed) await page.getByRole('button', { name: 'Enlarge packet' }).click();
+					console.log(clip, stop, await page.locator('.cutaway canvas').getAttribute('aria-label'));
+				}
+			}
 			if (name === 'platform') await demonstrate(page, f);
 			if (name === 'router' || swap) await owners(page, f);
 			if (adjacent) await placeRouter(page, f);
@@ -421,7 +439,11 @@ async function compare() {
 	console.log(path);
 }
 try {
-	if (name === 'opener') {
+	if (name === 'jobs') {
+		await film('agent-platform', 2, 3, { clip: 'early', pins: [1, 0, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1] });
+		await film('agent-platform', 2, 11, { clip: 'registered' });
+		await stitch(['early', 'registered'], 'job-slips');
+	} else if (name === 'opener') {
 		// All three journeys, at the same rate a player sees on Run.
 		await film('first-server', 1, 20);
 		await stitch(['first-server'], 'save-and-clone');

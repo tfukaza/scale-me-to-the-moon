@@ -187,7 +187,39 @@ function statusReply(mark: Mark, job: Job, poll: Poll, last: boolean) {
 	mark.stage = last ? 'Result' : 'Ledger';
 }
 
-const machine = (id: string, kind: Machine['kind']): Machine => ({ id, label: id, kind, level: 1, x: 0, y: 0 });
+const machine = (id: string, kind: Machine['kind']): Machine => ({
+	id,
+	label: id,
+	kind,
+	level: 1,
+	x: 0,
+	y: 0,
+});
+
+function showPeak(
+	tape: Tape,
+	batch: Upload,
+	peak: ReturnType<typeof uploadService>['bodyPeak'],
+	chunk: number,
+) {
+	const boxes = batch.boxes;
+	if (!boxes || !peak.size) return;
+	// Annotate a real intake event. The buffer observation is neither a new upload nor a delivery.
+	const mark = tape.marks.findLast((m) => m.at === peak.at && m.pad === 1 && m.op === 'write');
+	if (!mark) return;
+	const held = peak.buffers.filter((b) => b.size);
+	const parts = held.flatMap(({ id, offset, size }) =>
+		boxes[id - 1].payload.slice(offset / chunk, (offset + size) / chunk),
+	);
+	const sizes = held.map((b) => b.size).join(' + ');
+	const files = held.map((b) => batch.files[b.id - 1].name + ' ' + b.size).join(' + ');
+	mark.stage = 'Held';
+	mark.order = inspectOrder(parts, parts).order;
+	mark.text = 'Node.js RAM · ' + files + ' = ' + peak.size + ' MiB';
+	mark.diagnosis = { pad: mark.pad, summary: 'Node.js RAM · ' + sizes + ' = ' + peak.size + ' MiB' };
+	tape.sample('memory', mark);
+}
+
 export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: Tape) {
 	const api = machine('api', 'app'),
 		db = machine('db', 'primary');
@@ -255,6 +287,15 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 					);
 					Object.assign(cancelled, inspectOrder([], box.payload.slice(0, job.staged / chunk)));
 					cancelled.stage = 'Stored';
+					if (job.staged) tape.sample('orphan', cancelled);
+					if (job.stagedAtDisconnect && !job.staged) {
+						const parts = box.payload.slice(0, job.stagedAtDisconnect / chunk);
+						cancelled.input = {
+							label: 'Before cleanup',
+							text: job.name + ' · ' + job.stagedAtDisconnect + ' MiB staged at disconnect',
+							order: inspectOrder(parts, parts).order,
+						};
+					}
 					if (!job.staged)
 						tape.review = {
 							box: cancelled,
@@ -266,6 +307,7 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 		}
 	}
 	service.advanceTo(batch.duration);
+	showPeak(tape, batch, service.bodyPeak, chunk);
 	let damaged = 0;
 	for (const j of service.jobs) {
 		const box = batch.boxes?.[j.id - 1];
@@ -315,7 +357,8 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 			ack.contents = 'receipts';
 			ack.stage = 'Ledger';
 			Object.assign(ack, inspectOrder([ticket], accepted ? [ticket] : [], elapsed, 500));
-			if (!j.aborted && (!accepted || ack.slip?.late)) tape.sample('ids', ack);
+			if (j.aborted) tape.sample('partial', ack);
+			else if (!accepted || ack.slip?.late) tape.sample('ids', ack);
 		}
 		if (!ack && box && !j.aborted && !j.rejected) {
 			const missing = mark(batch.duration, 0, 'drop', 'No ID · still waiting for completion in PostgreSQL');

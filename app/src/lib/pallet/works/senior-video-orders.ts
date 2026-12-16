@@ -4,6 +4,7 @@ import { serviceFocus, type Trace } from '../../factory/workload';
 import { piece, requestSlip } from '../../game/resources/order';
 import type { Supply } from '../../game/resources/packing-slip';
 import type { Slip } from './fleet-model';
+import { jobStamp } from './job-stamp';
 import { pack } from './fleet-orders';
 import type { ArchiveCard } from './senior-video-line';
 import type { Mark } from './types';
@@ -59,7 +60,7 @@ function shipment(s: Slip, t: Trace, card: ArchiveCard) {
 	const wanted = read
 		? [piece(t.op === 'page' ? 0 : 3, key, t.op === 'page' ? t.expected : 1)]
 		: early
-			? [piece(5, key)]
+			? [jobStamp(key, 'Queued')]
 			: input;
 	const got = !t.ok
 		? []

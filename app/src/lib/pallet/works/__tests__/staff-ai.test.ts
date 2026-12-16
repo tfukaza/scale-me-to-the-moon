@@ -86,6 +86,44 @@ it('counts early IDs, repeated work, saves and actual status reads separately', 
 	expect(marks.filter((m) => m.stage === 'Held').map((m) => m.order?.actual.length)).toEqual([2, 3]);
 });
 
+it('rewinds a lost job to the failed delivery while preserving its deadline verdict', () => {
+	for (const [pin, reason] of [
+		[6, 'confirmed at pickup'],
+		[7, 'attempts exhausted'],
+	] as const) {
+		const r = trial(3, { [pin]: 0, 10: 0 });
+		const lost = r.checks.find((c) => c.name === 'Lost runs')!;
+		expect(lost.value).toBe(2);
+		expect(r.checks[0]).toMatchObject({ name: 'Correct outcomes', value: 13, focus: lost.focus });
+		const crash = r.marks[lost.focus!];
+		expect(crash).toMatchObject({
+			at: 656,
+			pad: 3,
+			stage: 'Held',
+			key: 1,
+			op: 'drop',
+			diagnosis: { pad: 2, summary: 'Tank check #1 lost · ' + reason },
+		});
+		expect(crash.slip).toBeUndefined();
+		expect(crash.input?.order.actual).toHaveLength(2);
+		expect(crash.order?.actual).toHaveLength(0);
+		const close = r.marks.find((m) => m.request === crash.request && m.slip);
+		expect(close).toMatchObject({
+			at: r.duration,
+			pad: 4,
+			stage: 'Held',
+			op: 'wait',
+			slip: { complete: false },
+		});
+		expect(close?.from).toBeUndefined();
+	}
+	const retry = trial(3, { 10: 0 });
+	expect(retry.checks[0].focus).toBeUndefined();
+	const repeated = retry.checks.find((c) => c.name === 'Repeated checks')!;
+	expect(retry.marks[repeated.focus!]).toMatchObject({ at: 1156, key: 1, pad: 3 });
+	expect(trial(3).marks.filter((m) => m.stage === 'Held' && m.diagnosis)).toHaveLength(0);
+});
+
 it('keeps an issued ID on paper, the submitted parts on the order and the observed state on each reply', () => {
 	const r = trial(1);
 	const ack = r.marks.find((m) => m.text === 'ID #1 issued after 66 ms')!;

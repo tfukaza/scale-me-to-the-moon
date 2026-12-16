@@ -76,6 +76,8 @@ export interface Job extends UploadFile {
 	bytes: number;
 	buffer: number;
 	staged: number;
+	/** Staged data just before disconnect cleanup, including the last received chunk. */
+	stagedAtDisconnect?: number;
 	aborted?: boolean;
 	final?: number;
 	ack?: number;
@@ -101,6 +103,11 @@ type Event = { run: (at: number) => void };
 /** A finite upload batch. HTTP requests share one processor, background work runs independently. */
 export function uploadService(p: UploadPlan): PlayableModel & {
 	readonly jobs: readonly Job[];
+	readonly bodyPeak: {
+		readonly at: number;
+		readonly size: number;
+		readonly buffers: readonly { readonly id: number; readonly offset: number; readonly size: number }[];
+	};
 	readonly line: QueueLine;
 	readonly traffic: import('./traffic').TrafficView;
 	readonly now: number;
@@ -155,10 +162,10 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 	const schedule = (at: number, run: Event['run']) => {
 		if (at < p.duration) engine.schedule(at, { run });
 	};
+	// Reuse one snapshot of the simultaneous high-water mark, never a sum of individual peaks.
+	const bodyPeak = { at: 0, size: 0, buffers: jobs.map(({ id }) => ({ id, offset: 0, size: 0 })) };
 	let sequence = 0,
-		peak = 0,
 		writes = 0,
-		peakAt = 0,
 		refused = 0,
 		waiting = 0,
 		busy = 0;
@@ -444,9 +451,14 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 				}
 				held += job.buffer;
 			}
-			if (held > peak) {
-				peak = held;
-				peakAt = time;
+			if (held > bodyPeak.size) {
+				bodyPeak.size = held;
+				bodyPeak.at = time;
+				for (const buffer of bodyPeak.buffers) {
+					const job = jobs[buffer.id - 1];
+					buffer.offset = job.bytes - job.buffer;
+					buffer.size = job.buffer;
+				}
 			}
 			for (const job of jobs) {
 				if (!job.buffer) continue;
@@ -459,6 +471,7 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 					if (job.transfer !== undefined) traffic.end(job.transfer, time, true);
 					job.aborted = true;
 					job.buffer = 0;
+					job.stagedAtDisconnect = job.staged;
 					if (p.discard) job.staged = 0;
 				} else if (job.bytes === job.size) submit(job, time);
 			}
@@ -474,10 +487,10 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 			return engine.now;
 		},
 		get peak() {
-			return peak;
+			return bodyPeak.size;
 		},
 		get peakAt() {
-			return peakAt;
+			return bodyPeak.at;
 		},
 		get writes() {
 			return writes;
@@ -491,6 +504,7 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 	});
 	return {
 		jobs,
+		bodyPeak,
 		line,
 		traffic,
 		depth,

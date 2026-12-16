@@ -89,6 +89,7 @@ it('runs three physical parts through RabbitMQ, FFmpeg and S3 after the early re
 	const first = r.marks.find((x) => x.stage === 'Queued')!;
 	expect(first.request?.order.actual.map((p) => p.part)).toEqual([0, 4, 2]);
 	expect(first.order?.actual).toHaveLength(1);
+	expect(first.order?.actual[0].stamp).toBe('Queued');
 	expect(packetContents(first, true)).toBeUndefined();
 	expect(packetContents(first, false)).toBe('receipts');
 	const ready = r.marks.find((x) => x.stage === 'Stored' && x.request?.at === first.request!.at)!;

@@ -1,3 +1,4 @@
+import { jobs } from '../receipts.json';
 import { stamp } from '../cargo';
 import { frames, sockets } from './uplink.json';
 import { frames as pieces } from './parts.json';
@@ -14,6 +15,7 @@ export function uplink(
 	machine: HTMLImageElement,
 	parts: HTMLImageElement,
 	returns: HTMLImageElement,
+	paper: HTMLImageElement,
 	x: number,
 	y: number,
 	preview: Mark | undefined,
@@ -22,7 +24,7 @@ export function uplink(
 	now: number,
 	idleContents?: Mark['contents'],
 ) {
-	const bad = delivery?.slip && (!delivery.slip.complete || delivery.slip.late);
+	const bad = delivery?.op === 'drop' || (delivery?.slip && (!delivery.slip.complete || delivery.slip.late));
 	const step = delivery ? phase : 0;
 	stamp(c, machine, x, y, frames[step && bad ? step + 5 : step]);
 	// A save prints proof of the committed parts. Only a clone brings them back.
@@ -36,7 +38,13 @@ export function uplink(
 		// The diagonal from the far corner to the near corner follows the lift.
 		// An incoming read can raise an empty rack, never a future reply.
 		const top = y + Math.round((nests[0][1] + nests[nests.length - 1][1]) / 2);
-		receiptRack(c, returns, x, top, delivery, step, order);
+		// A job check uses the centre socket. Only a returned record can
+		// raise a stamped card. A refused lookup raises the empty stop.
+		const state = order?.actual[0]?.stamp;
+		if (state) stamp(c, paper, x, top, jobs[state]);
+		else if (order?.wanted[0]?.stamp || delivery?.request?.order.actual[0]?.stamp)
+			stamp(c, paper, x, top, jobs.Empty);
+		else if (!request?.order.actual[0]?.stamp) receiptRack(c, returns, x, top, delivery, step, order);
 		return;
 	}
 	if (!order) return;

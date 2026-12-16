@@ -2,6 +2,7 @@ import { writeFileSync, readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
 import { artStudio } from './studio.mjs';
+import { stableFrame } from './bake-cutaway.mjs';
 import { raster } from './raster.mjs';
 import assert from 'node:assert/strict';
 import { YardSheet } from './yard-sheet.mjs';
@@ -23,6 +24,22 @@ try {
 			);
 			row.push(atlas.add(raster(PNG.sync.read(Buffer.from(data, 'base64')), 6, part + ' ' + i)));
 		}
+	}
+	// Every face has the same base and clears the adjacent drawer slots.
+	const visible = [];
+	frames.jobs = {};
+	for (const label of ['ID', 'Queued', 'Running', 'Completed', 'Failed', 'Empty']) {
+		const cell = await stableFrame(
+			page,
+			(args) => import('/pallet-job-slip.js').then((module) => module.jobFrame(...args)),
+			[label],
+			'Job receipt ' + label,
+		);
+		assert.ok(!visible.some((data) => cell.data.equals(data)), 'Indistinct job receipt ' + label);
+		visible.push(cell.data);
+		const rect = atlas.add(cell);
+		assert.ok(rect[2] <= 32 && rect[3] <= 40, 'Job receipt clipped in drawer');
+		frames.jobs[label] = rect;
 	}
 } finally {
 	await browser.close();

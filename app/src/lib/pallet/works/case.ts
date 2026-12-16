@@ -1,6 +1,6 @@
 import { stamp } from '../cargo';
 import { pixelDigits } from '../../factory/traffic-playback';
-import { paper } from '../receipts.json';
+import { jobs, paper } from '../receipts.json';
 import { packetContents, type Joint } from '../../game/packet-mark';
 import type { Mark } from './types';
 import drawer from './case.json';
@@ -36,6 +36,13 @@ export function openCase(
 	stamp(c, sheet, center, datum, drawer.case);
 	const order = (input && mark?.input?.order) || (saved && mark?.request?.order) || mark?.order;
 	if (order) {
+		if (!saved && !input && !order.actual.length && mark?.request?.order.actual[0]?.stamp) {
+			// A missing lookup has no returned paper. Show the same empty clip as the dock.
+			const [dx, dy] = drawer.sockets[0];
+			stamp(c, sheet, center + dx, datum, drawer.empty);
+			stamp(c, receipts, center + dx, datum + dy, jobs.Empty);
+			return;
+		}
 		for (let i = 0; i < drawer.sockets.length; i++) {
 			const well = order.wells[i + orderPage * drawer.sockets.length];
 			if (!well) break;
@@ -46,7 +53,13 @@ export function openCase(
 				const light = !item ? drawer.empty : saved || well.fits ? drawer[item.via] : drawer.reject;
 				stamp(c, sheet, center + dx, datum, light);
 				if (!item) continue;
-				stamp(c, receipts, center + dx, datum + dy, receiptsBySource[item.via]);
+				stamp(
+					c,
+					receipts,
+					center + dx,
+					datum + dy,
+					item.stamp ? jobs[item.stamp] : receiptsBySource[item.via],
+				);
 				// The paper carries a record ID, never the stock number of a part.
 				const id = String(item.key);
 				if (printedNumber.test(id)) {

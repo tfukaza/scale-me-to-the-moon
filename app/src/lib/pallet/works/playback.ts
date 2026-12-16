@@ -290,11 +290,14 @@ export class Playback {
 	readonly problem: number;
 	readonly resultBox: number;
 	readonly pages: boolean;
+	/** Reserve the same space while stepping between orders, inputs and results. */
+	readonly drawerRows: 1 | 2;
 	readonly inspect: number;
 	readonly preview?: Mark;
 	readonly comparisons: Joint[] = [];
 	readonly steps: number[] = [];
 	readonly boxes: number[] = [];
+	private readonly clientReplies: number[] = [];
 	private readonly dispatches: Mark[] = [];
 	/** Most recent input on the lift. The order slip never exposes its future response. */
 	dispatched?: Mark;
@@ -343,17 +346,42 @@ export class Playback {
 				if (m.pair || (m.comparison && !m.comparison.matches)) this.steps.push(index);
 			}
 		}
-		for (const [i, m] of r.marks.entries()) if (m.slip) this.boxes.push(i);
+		// A packing verdict can belong to storage or a worker. Conversely, an
+		// ID and its status lookups reach the client without a grading slip.
+		const client = shift.card.pads.findIndex((p) => p.kind === 'client');
+		this.drawerRows = shift.card.cargo === 'order' ? 1 : 2;
+		for (const [i, m] of r.marks.entries()) {
+			if (m.slip) this.boxes.push(i);
+			if (
+				(m.order?.wells.length ?? 0) > 3 ||
+				(m.request?.order.wells.length ?? 0) > 3 ||
+				(m.input?.order.wells.length ?? 0) > 3
+			)
+				this.drawerRows = 2;
+			if (
+				m.pad === client &&
+				m.order &&
+				(m.slip || m.contents === 'receipts') &&
+				(m.op === 'reply' || m.op === 'drop')
+			)
+				this.clientReplies.push(i);
+		}
 		if (shift.card.cargo === 'order') {
-			// A write can end at the ledger without a crew delivery. Only the
-			// original submission is a stop. Downstream copies keep the same ticket.
+			// A one-way submission can end at a ledger. Keep its input but
+			// never send a downstream save or a worker's result back out.
 			for (const i of r.stops ?? this.boxes) {
 				const m = r.marks[i];
-				if (
-					m.request &&
-					(m.slip || (m.stage === 'Ledger' && m.op === 'write' && m.request.operation === 'Create'))
-				)
-					this.dispatches.push(m);
+				if (!m.request) continue;
+				const offer =
+					m.stage === 'Ledger' &&
+					m.op === 'write' &&
+					m.request.operation === 'Create' &&
+					m.order === m.request.order;
+				// Some append-only updates carry the original input on the
+				// index commit. A worker-only board also has no return leg.
+				const update = m.op === 'write' && m.request.operation === 'Update';
+				const original = m.slip && (m.from === client || !this.clientReplies.length || update);
+				if (m.pad === client || original || offer) this.dispatches.push(m);
 			}
 			// A platform accepts simultaneous calls. Show the first dispatched
 			// request in each wave even if another CPU returns sooner. The
@@ -373,17 +401,8 @@ export class Playback {
 					if (!n || this.dispatches[n - 1].request!.at !== m.request!.at) this.dispatches[n++] = m;
 				}
 				this.dispatches.length = n;
-				this.preview = this.dispatches[0];
 			} else this.dispatches.sort((a, b) => a.request!.at - b.request!.at);
-			// A fast rejection can arrive before the first submitted order returns.
-			for (const i of this.boxes) {
-				const m = r.marks[i];
-				if (
-					m.order &&
-					(!this.preview || (m.request?.at ?? m.at) < (this.preview.request?.at ?? this.preview.at))
-				)
-					this.preview = m;
-			}
+			this.preview = this.dispatches[0];
 		} else this.preview = r.marks.find((m) => m.models && m.slip);
 		this.pages = r.marks.some((m) => m.slip !== undefined);
 		this.inspect =
@@ -419,10 +438,8 @@ export class Playback {
 				: found === undefined
 					? undefined
 					: this.receipt.marks[found];
-			if (this.receipt.stops || (this.box && !this.box.slip)) {
-				const last = this.boxes.findLast((i) => i <= cursor);
-				this.delivered = last === undefined ? undefined : this.receipt.marks[last];
-			} else this.delivered = this.box;
+			const last = this.clientReplies.findLast((i) => i <= cursor);
+			this.delivered = last === undefined ? undefined : this.receipt.marks[last];
 			// The dock follows the latest physical handoff. A selected ledger entry
 			// or an intermediate stop can still be open in the cutaway above it.
 			const sent = this.dispatched?.request?.at ?? -Infinity;

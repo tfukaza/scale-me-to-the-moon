@@ -66,15 +66,13 @@
 	let carry = $state('');
 	let unit = $state(1);
 	let split = $state(false);
-	const width = $derived(alignedSpan(split ? 160 : 316, unit)),
-		height = $derived(alignedSpan(split ? 208 : 104, unit));
 	function camera() {
 		if (!field) return;
 		const dpr = devicePixelRatio || 1;
 		split = magnify && field.clientWidth < 740;
 		const span = split ? 160 : 316;
 		const max = magnify
-			? Math.min(3.6, (innerHeight * 0.61) / (split ? 208 : 104))
+			? Math.min(3.6, (innerHeight * 0.61) / (split ? 104 * play.drawerRows : 104))
 			: field.clientWidth < 740
 				? 1.4
 				: (field.clientWidth * 0.44) / 320;
@@ -117,6 +115,8 @@
 	let art = $state.raw<Awaited<ReturnType<typeof worksArt>>>();
 	let render = $state.raw<ReturnType<typeof printFloor>>();
 	let play = $state.raw(new Playback(playable[0], playable[0].card.start));
+	const width = $derived(alignedSpan(split ? 160 : 316, unit)),
+		height = $derived(alignedSpan(split ? 104 * play.drawerRows : 104, unit));
 	let shift = $derived(play.shift),
 		card = $derived(shift.card),
 		receipt = $derived(play.receipt);

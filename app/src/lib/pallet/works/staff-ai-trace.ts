@@ -2,8 +2,8 @@ import type { Target } from '../../campaign/runtime';
 import { inspectOrder, type Piece, type RequestSlip } from '../../game/resources/order';
 import type { Fitted, Mark, Receipt } from './types';
 
-/** Only signed deliveries get a packing verdict. Work in progress and client checks
- * still have rewindable contents but do not replace a completed box at the dock. */
+/** A signed result closes the order at the crew or in storage. Work in
+ * progress and status checks have contents but no packing verdict. */
 export class Dock {
 	private readonly marks: Mark[] = [];
 	private readonly samples = new Map<string, { mark: Mark; value: number }>();
@@ -42,18 +42,22 @@ export class Dock {
 		want: readonly Piece[],
 		actual: readonly Piece[],
 		text: string,
-		stage: Mark['stage'] = 'Result',
+		endpoint: 'Result' | 'Refused' | 'Held' | { storeAt: number } = 'Result',
 	) {
 		const request = this.request(key);
 		const result = inspectOrder(want, actual);
+		// An unfinished order at close has a verdict but makes no trip to the client.
+		const held = endpoint === 'Held';
+		const store = typeof endpoint === 'object';
 		const mark = this.mark({
 			at,
-			pad: 0,
-			from,
+			pad: held ? from : store ? endpoint.storeAt : 0,
+			from: held ? undefined : from,
 			key,
 			request,
-			stage,
-			op: result.slip.complete ? 'reply' : 'drop',
+			stage: store ? 'Stored' : endpoint,
+			op: held ? 'wait' : store ? 'write' : result.slip.complete ? 'reply' : 'drop',
+			until: held ? at : undefined,
 			...result,
 			text,
 		});

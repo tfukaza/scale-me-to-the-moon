@@ -441,7 +441,7 @@ export function printFloor(
 							if (cargo === 'order') {
 								const reply = play.liftReply;
 								const step =
-									reduced || now === receipt.duration || play.chosen?.slip
+									reduced || now === receipt.duration || play.chosen === reply
 										? 5
 										: Math.min(
 												5,
@@ -452,6 +452,7 @@ export function printFloor(
 									all[uplinkArt],
 									partSheet,
 									all[returnArt],
+									all[receiptArt],
 									x,
 									y,
 									play.dispatched,
@@ -651,7 +652,8 @@ export function printFloor(
 						const warehouse = s.kind === 'store' || s.kind === 'replica';
 						waitingStack(c, x - (warehouse ? 67 : 51), y + (warehouse ? 10 : 13), s.waiting);
 					}
-					if (s.reject) {
+					// A refused receipt trips the dock's empty stop. No parcel was ejected.
+					if (s.reject && !(s.kind === 'client' && s.reject.contents === 'receipts')) {
 						const f = reduced ? 0.55 : (now - s.reject.at) / span;
 						box(c, x - 54 - Math.round(17 * f), y + 11 + Math.round(43 * f * f), s.reject.key % 3, 2);
 					}
@@ -729,11 +731,11 @@ export function examine(
 			input && !pending,
 		);
 	};
-	if (canvas.height >= 208) {
-		// Same cutaway in two rows. The center latch is the seam, between wells three and four.
-		const seam = Math.floor(canvas.height / 2),
+	if (canvas.width < 316) {
+		// The center latch is the seam. Keep only the first row on short orders.
+		const seam = Math.floor(canvas.height / play.drawerRows),
 			left = Math.floor((canvas.width - 160) / 2);
-		for (let row = 0; row < 2; row++) {
+		for (let row = 0; row < play.drawerRows; row++) {
 			c.save();
 			c.beginPath();
 			c.rect(left, seam * row, 160, seam);
