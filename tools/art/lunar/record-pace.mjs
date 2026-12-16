@@ -2,6 +2,7 @@
 // comparison an isolated save, then let the shell drive every frame.
 import { chromium } from 'playwright';
 import { site } from './campaign-site.mjs';
+import { buildMissing, openRack, trace, wire } from './construction.mjs';
 import { fps, frameAt, frameStep, installCaptureClock, pauseForCapture } from './capture-rate.mjs';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
@@ -33,6 +34,8 @@ const modes = [
 	'printer',
 	'cache',
 	'handoffs',
+	'loss',
+	'construction',
 	'access',
 	'crafting',
 	'rockets',
@@ -70,7 +73,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 				? { width: 1160, height: 826 }
 				: { width: 980, height: 936 },
 	};
-	const close = ['hosts', 'writes', 'rockets', 'stale', 'handoffs'].includes(name)
+	const close = ['hosts', 'writes', 'rockets', 'stale', 'handoffs', 'loss'].includes(name)
 		? { deviceScaleFactor: 3, viewport: { width: 1440, height: 900 } }
 		: name === 'cores'
 			? { deviceScaleFactor: 2, viewport: { width: 930, height: 812 } }
@@ -82,17 +85,18 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	const port = {deviceScaleFactor:1.25, viewport:{width:1360,height:816}};
 	const camera =
 		name === 'sites' ? { deviceScaleFactor: 1.25, viewport: { width: 1440, height: 880 } } :
-		name === 'stale' || name === 'handoffs' ? close :
+		name === 'stale' || name === 'handoffs' || name === 'loss' ? close :
 		name === 'sender' ? { deviceScaleFactor: 1.25, viewport: { width: 1440, height: 900 } } :
 		name === 'modem' ? port : name === 'jobs' ? phone : name === 'opener' ? opener : floors ? tower : pad ? close : adjacent ? deck : wide;
 	const page = await browser.newPage(
-		['crafting', 'repairs', 'rush', 'pods'].includes(name) ? { viewport: { width: 1360, height: 840 }, deviceScaleFactor: 1 } : camera,
+		['crafting', 'repairs', 'rush', 'pods', 'construction'].includes(name) ? { viewport: { width: 1360, height: 840 }, deviceScaleFactor: 1 } : camera,
 	);
-	const path = site + '/campaign?chapter=' + chapter + '&goal=' + goal + (extra ? '&extra=1' : '');
+	const tutorial = name === 'construction';
+	const path = tutorial ? site + '/tutorial' : site + '/campaign?chapter=' + chapter + '&goal=' + goal + (extra ? '&extra=1' : '');
 	const key = chapter + '/' + goal;
 	await page.routeWebSocket('**/*', () => {});
 	await page.goto(path, { waitUntil: 'networkidle' });
-	await page.evaluate(
+	if (!tutorial) await page.evaluate(
 		async ({ key, extra, pins }) => {
 			const { builds } = await import('/src/lib/pallet/works/__tests__/course-fixture.ts');
 			const id = 'kits/' + key + (extra ? '/extra' : '');
@@ -105,7 +109,12 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	);
 	await installCaptureClock(page);
 	await page.reload({ waitUntil: 'networkidle' });
-	await page.locator('[data-pad="1"]').waitFor();
+	await page.locator(tutorial ? '[data-build="0"]' : '[data-pad="1"]').waitFor();
+	const tap = (control) => control.evaluate((b) => b.click());
+	if (closeup || floors || build) {
+		await buildMissing(page, tap);
+		await openRack(page, pad ?? 1, tap);
+	}
 	await pauseForCapture(page);
 	// Anchor to the installed platform's nameplate. Keep the native pixel
 	// grid, including the fiber approaches and the entire return jack.
@@ -131,6 +140,14 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 			height: floors ? 320 : 225,
 		};
 		if (name === 'dispatch') crop.y -= 11; // Include both route badges.
+		if (name === 'loss') {
+			crop = {
+				x: Math.round(plate.x + plate.width / 2) - 146,
+				y: Math.round(plate.y) - 192,
+				width: 292,
+				height: 232,
+			};
+		}
 		if (name === 'handoffs') {
 			crop = {
 				x: Math.round(plate.x + plate.width / 2) - 180,
@@ -203,13 +220,25 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	);
 	const done = once(encoder, 'exit');
 	try {
-		if (!build && !closeup && !floors && name !== 'modem' && name !== 'sender' && name !== 'crafting' && name !== 'repairs')
+		if (!tutorial && !build && !closeup && !floors && name !== 'modem' && name !== 'sender' && name !== 'crafting' && name !== 'repairs')
 			await page.getByRole('button', { name: '▶ Run', exact: true }).evaluate((b) => b.click());
 		if (skip) await page.clock.runFor(skip * 1000);
 		// Start both runs at 1×. Then use Replay to follow just the first job.
 		const stops = clip === 'early' ? [22] : [66, 106, 1472, 1478];
 		const start = clip === 'early' ? fps : 3 * fps;
 		for (let f = 0; f < sec * fps; f++) {
+			if (tutorial) {
+				// Follow the actual tutorial targets. The first run saves the
+				// part. The second fits Clone to meet the two read orders.
+				if ((f > 0 && f <= frameAt(12800) && f % frameAt(800) === 0) ||
+					(f >= fps * 16 && f <= fps * 19 && f % fps === 0)) {
+					await tap(page.locator('button[data-cue]'));
+				}
+				if (f === fps * 15 || f === fps * 22) {
+					await tap(page.locator('.finish'));
+					assert.equal(await page.locator('.result.passed').count(), Number(f === fps * 22));
+				}
+			}
 			if (name === 'jobs' && f >= start && (f - start) % (2 * fps) === 0) {
 				const elapsed = f - start;
 				const stop = stops[elapsed / (2 * fps)];
@@ -310,7 +339,7 @@ async function craft(page, frame) {
 		case 1: return hit('Finish');
 		case 3:
 			assert.equal(await page.locator('.result.passed').count(), 0);
-			return hit('Trace');
+			return trace(page, tap);
 		case 4: return hit('Next step');
 		case 5: return hit('Next step');
 		case 6:
@@ -409,7 +438,7 @@ async function owners(page, frame) {
 			case 4:
 				return hit('Finish');
 			case 6:
-				return hit('Trace');
+				return trace(page, tap);
 			case 8:
 				return tap(tile(page, 1, 2));
 			case 9:
@@ -434,9 +463,9 @@ async function owners(page, frame) {
 		case 2:
 			return fit('module-slot', 4);
 		case 3:
-			return fit('connector', 0);
+			return wire(page, 1, 3, tap);
 		case 4:
-			return fit('pad', 1);
+			return openRack(page, 1, tap);
 		case 5:
 			return tap(tile(page, 1, 1));
 		case 6:
@@ -576,7 +605,16 @@ async function compare() {
 	console.log(path);
 }
 try {
-	if (name === 'rockets') {
+	if (name === 'construction') {
+		await film('first-server', 1, 24);
+		await stitch(['first-server'], 'build-and-wire');
+	} else if (name === 'loss') {
+		await film('first-server', 1, 1.5, { pad: 1, pins: [1, 0, 1, 1, 1], clip: 'unsent' });
+		await film('breaking-news', 3, 1.5, { pad: 2, pins: [1, 0, 0, 0], skip: 13.5, clip: 'offline' });
+		await film('first-server', 1, 1.5, { pad: 1, clip: 'sent' });
+		await film('first-server', 1, 3.5, { pad: 2, skip: 0.7, clip: 'saved' });
+		await stitch(['unsent', 'offline', 'sent', 'saved'], 'packet-loss');
+	} else if (name === 'rockets') {
 		// The first order and the post-edit batch run on the same press.
 		const setup = { extra: true, pins: [0, 1, 0, 0], pad: 1 };
 		await film('product-catalog', 2, 3, { ...setup, clip: 'first', skip: 1.7 });

@@ -4,9 +4,9 @@ Choose **Play campaign** on the title screen or [open the floor](http://localhos
 
 ## Guided practice
 
-Choose **Play Tutorial** on the title screen or **Chapters → Tutorial** from the campaign. [Open the workshop tutorial](http://localhost:5173/tutorial) and tap the green hint to bring its control into view. Use **Lessons** to jump to any topic. On a short phone screen, an arrow shows when the control needs scrolling.
+Choose **Play Tutorial** on the title screen or **Chapters → Tutorial** from the campaign. [Open the workshop tutorial](http://localhost:5173/tutorial) and follow the hint next to each control. Select the hint itself to bring the control into view. Use **Lessons** to jump to any topic. On a short phone screen, an arrow shows when the control needs scrolling.
 
-The first exercise lets a write succeed while two reads come back empty. After **Trace**, open the pallet and compare **Last save** with **Delivery**. Fit Clone in the empty bay and run again. The campaign uses these same machines, deadlines and grading. Practice stores its own layouts and clears under `moon-rocket-tutorial-v1`.
+[Watch the opening lesson](recordings/build-and-wire.mp4). At 6 seconds the illuminated corners mark compatible fiber ends. At 11 seconds the highlight moves from the Node.js foundation to a single bay. Store saves the kit but the two empty pallets return empty. Select Node.js again and fit Clone on the right. The second run delivers all three orders. The campaign uses these same machines, deadlines and grading. Practice stores its own layouts and clears under `moon-rocket-tutorial-v1`.
 
 | Lessons | What to try |
 | --- | --- |
@@ -15,14 +15,16 @@ The first exercise lets a write succeed while two reads come back empty. After *
 | 12–16 | Poll a job by its ID, recognize a retry, resume a log, schedule parcels and match work to an eligible host. |
 | 17–19 | Put readers side by side, reverse the order of access checks and reuse, then budget for a rental that takes time to boot. |
 
-[New Grad and Junior playtest](workshop-early-playtest.md) · [Senior and Staff playtest](workshop-advanced-playtest.md). These comparisons use known builds. The [tutorial check](../../tools/art/lunar/verify-tutorial.mjs) follows highlighted actions without loading a solution. Both checks run on desktop and phone. Most comparisons use **Finish**. Motion observations cover selected runs at 1×.
+[New Grad and Junior playtest](workshop-early-playtest.md) · [Senior and Staff playtest](workshop-advanced-playtest.md). These comparisons use known builds. The [tutorial check](../../tools/art/lunar/verify-tutorial.mjs) follows highlighted actions without loading a solution. This construction pass covers desktop. Most comparisons use **Finish**. Motion observations cover selected runs at 1×.
 
 ## Playing the floor
 
-- Tap a cable socket and its highlighted destination, or drag between machines. The length of the drawn fiber has no effect on latency.
-- On the opening Node.js platform, fit Store beside the loaded pallet and Clone beside the empty one. Drag a part onto the machine or tap the part and the bay in either order. With focus on the machine, a number key picks the matching part. Tap the shared front gate to block or restore replies. A machine can store a part even when the reply never reaches the crew.
+- Choose a building in the bottom tray. Move its outline to an open spot in its construction area and click to place it. With the outline focused, use the arrow keys and Enter. Escape cancels. A later puzzle can start with routine equipment already installed.
+- Choose **Fiber** and click two installed machines in either order. The second click commits the preview. You can also drag between machines. Each hop in the opener takes 4 ms regardless of cable length.
+- Choose **Remove** and click a marked building or the small diamond on a cable. Removing a building also takes out its leads and local equipment. **Undo** restores them together.
+- Select Node.js to open its module tray. On the opening platform, fit Store beside the loaded pallet and Clone beside the empty one. Drag a part onto the machine or tap the part and the bay in either order. With focus on the machine, a number key picks the matching part. Tap the shared front gate to block or restore replies. A machine can store a part even when the reply never reaches the crew.
 - Adjust a lane with **−** and **+**. At [Dispatch](http://localhost:5173/campaign?chapter=dispatch), each part under RabbitMQ is one turn in the repeating pickup order. Tap it to exchange the tank and nozzle. The split red band marks urgent jobs. Routine jobs have a solid teal band.
-- Use **Run** to follow the work or **Finish** to see the outcome. Use the magnifier to compare the order, the delivery and, when available, the stored input. Tap the pallet or press Escape to return. A cross marks the observed miss. Trace the shipment to find its cause.
+- Use **Run** to follow the work or **Finish** to see the outcome. Use the magnifier to compare the order, the delivery and, when available, the stored input. Tap the pallet or press Escape to return. The floor marks the missed delivery. For more detail after a miss, open **Show settings → Trace**.
 - Tap a machine for its other sockets. **How it works** explains the selected control. **Alt** or the layers button shows fitted settings.
 - Tap the crosshair to see every target. At the end, each square beside the goal represents one check. Pause or finish to step through boxes and read receipts. Open **Review run** or **Why it worked** in the goal card to compare the last two builds.
 - Continue from the same board after a reload. **Starter** only resets the current layout and **Undo** restores it. On the same equipment, the next goal inherits the last placement unless you already tried that goal. The browser stores progress under `moon-rocket-campaign-v1`. When storage is blocked, play continues in the current tab.
@@ -171,7 +173,9 @@ Try [Twenty empty trays](http://localhost:5173/campaign?chapter=catalog&goal=2) 
 | 88–124 ms | PostgreSQL serves the lookup until 120 ms. The reply takes 4 ms to reach Node.js. |
 | 124–128 ms | The right head moves and a single sealed copy sits on the blue tray. The two parts reach the dock at 128 ms. The second copy arrives at 193 ms. |
 
-Disconnect the DB link. The request still drives the left head, but no copy appears and the score falls from 3/3 to 0/3. Alternatively replace Store with Echo and keep the link. The reads now bring back the old edition. Compare the parts inside the magnifier. The printer, optical heads and tray all follow the recorded trip on rewind.
+[Compare the packet handoffs](recordings/packet-loss.mp4). Cut the PostgreSQL cable. At 9 ms the loaded request reaches the Store outlet and breaks apart. No write reaches the database, so the score falls from 3/3 to 0/3. The second shot shows the intake of an offline PostgreSQL host in Breaking news. In the last two shots, the repaired first build sends the same request to a live warehouse. It arrives at 13 ms and commits at 45 ms. The receipt reaches the dock at 53 ms.
+
+Alternatively replace Store with Echo and keep the link. The reads now bring back the old edition. Compare the parts inside the magnifier. The printer, optical heads and tray all follow the recorded trip on rewind.
 
 [Four judges](http://localhost:5173/campaign?chapter=upload-intake&goal=2) and [the agent platform](http://localhost:5173/campaign?chapter=agent-platform&goal=2) use the same numbered paper. The request carries an ID. The lookup supplies the state. A stale reply stays in the same slot so the player can compare it with the expected state.
 

@@ -2,6 +2,31 @@
 
 For now use desktop only. Defer phone review until requested. Start here before a pass. Check the current main checkout and any active work before assigning files. Keep evidence in the relevant tests or study notes. Check off a task after playing both an incomplete build and a working build.
 
+## Desktop construction and readability
+
+[Watch the first lesson](recordings/build-and-wire.mp4) and [compare the lost and delivered packets](recordings/packet-loss.mp4). Both recordings use the desktop game at 1× and 30 fps. [Steps to reproduce](flight-workshop.md#playing-the-floor) include the 0/3, 1/3 and 3/3 builds.
+
+- [x] **Lost packets** An unsent Store call bursts at 9 ms on the left jack. A dead receiver flashes at its intake. A cut stops a pulse on the fiber. Rewind restores the ten poses and the reduced motion view uses a single pose. Checked missing acknowledgements, simultaneous failures and ordinary refusals separately.
+- [x] **Construction** Start the first lesson on an empty deck. Pick a building and position it within its construction area by pointer or arrow keys. Confirm on the floor. Restore saved positions and undo demolition. Positions snap to the half tile. Keep routine equipment installed on later boards. 32 goals across 13 chapters have movable equipment.
+- [x] **Fiber** Choose two installed machines in either order and preview the actual route. Cut a lead or remove a building. Checked 194 combinations over the 39 goals with cable choices in 16 chapters. A connected idle strand remains removable even when its host loses power or a different upstream lead. In Access revoked, cutting the idle Kafka lead lowered the bill from $32 to $25 per hour. Removing Receipts in Count the launches now ends the ClickHouse rental too, restoring $64.13 per hour.
+- [x] **Platform editing** On a construction board, select Node.js to open its tray. Choose the part and its bay. One chevron marks a joined path, two mark independent lanes. The same choice on a second tier changes the full stack.
+- [x] **Projected selection** Mark the machine base, then the specific bay, in the floor's 24 by 14 projection. Keep the hit regions transparent. The desktop check samples three native corners on an off-center platform and verifies that selecting the bay clears the larger bracket. Inspected removal, hover, focus, vertical copies and a receipt selecting just one worker.
+- [x] **Tutorial guidance** Each cue moves to its current target. Checked a shut return gate after closing the tray, building in reverse order, cable removal and recovery. The opener teaches Remove without requiring demolition. Trace is optional under Show settings.
+- [x] **Crane and contrast** The outreach clears the modem staging deck across all four spans. Compared nickel rollers and colored module housings against the slate deck on both tiers. Kept the Filter tray at the inlet until the part arrives.
+- [x] **Pacing** The opening 228 ms take 18.24 seconds at 1×. In Access revoked, both tools and both return hops of the second example each get 320 ms of screen time. The first short pack in Landing day gets 240 ms. Timing checks measured 30.0–30.3 fps including resume. The simulation and deadlines stay unchanged.
+- [x] **Desktop verification** All 116 campaign goals, 19 guided lessons, seven crafting shifts and 3,392 unit tests passed. Checked the guided path at 1366×768 and 1024×500. Verified keyboard placement, reverse wiring, removal, loss and repair, undo, reload and the original comparison bench at DPR 1.25 and 2. Checked module alignment at DPR 1.25, 1.5 and 2.625. Svelte diagnostics and the production build passed.
+
+## Next desktop passes
+
+- [ ] **Teaching sequence** Try hiding the stamp rules on Two owners until a player picks the Filter or fits a Router. Keep both rules reachable when the tray closes. Compare the isolated Filter, a mismatched read rule and a working chain. Avoid revealing the winning mask.
+- [ ] **Placement freedom** Compare today's safe placement zones with a wider set of free half tiles on later boards. Check foundations near the crane, vertical stacks, cable bends and restored layouts after resizing. Do not strand unbuilt machines.
+- [ ] **Deferred small screens** Keep phone testing paused. A 320×568 check during the toolbar work exposed an overlap with playback. Revisit only when phone work resumes.
+
+## Future experiment requested by the player
+
+- [ ] **Local modules or a separate worker** Try miniature FFmpeg, Blender and worker modules on Node.js. A local job must reserve real host CPU and share the host failure domain. A separate Celery worker can consume queued work and keep the API responsive. Compare rent, waiting requests and job completions at low volume, then in a rush. Include an alternative safe design. Reuse the same job operation and the shared clock in both placements.
+- [ ] **Local SQL** Include an embedded SQLite module and a dedicated PostgreSQL building. Reuse the existing local file behavior. Check a cheap single host against a second host reading a different local copy. Test a failure and a win on two unrelated workloads before adding any shared operation.
+
 ## Completed in this pass
 
 - [x] **Momentum** Watch the right-hand jaw at about 8 seconds in the [close-ups](recordings/machine-handoffs.mp4). The shoe and its carton rise past the stop together, rebound once and settle. Short holds and reduced motion skip the recoil. Rebuild with `node tools/art/lunar/bake-vault.mjs` and check the reverse draw order with `--verify`.
