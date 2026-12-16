@@ -76,9 +76,11 @@ it('offers three independent rematches without replacing the underlying goal or 
 	}
 });
 
-it('keeps both repair benches independent of the Junior reader and its saved layout', () => {
+it('keeps repair and rush benches independent of the original Junior boards and saved layouts', () => {
 	const benches = juniorKits.filter(s => extras.has(s) && extras.get(s)!.card.sockets !== s.card.sockets);
-	expect(benches.map(s => s.key)).toEqual(['kits/indexes/1', 'kits/indexes/2']);
+	expect(benches.map(s => s.key)).toEqual([
+		'kits/indexes/1', 'kits/indexes/2', 'kits/shared-machine/1', 'kits/shared-machine/2',
+	]);
 	for (const base of benches) {
 		const lab = extras.get(base)!;
 		expect(lab.key).toBe(base.key + '/extra');

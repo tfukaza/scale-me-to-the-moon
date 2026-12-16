@@ -357,10 +357,11 @@
 	const delivery = $derived(displayed === undefined ? undefined : receipt.marks[displayed]);
 	// Scrubbing can select a missed delivery without tracing a run-wide
 	// failure. Show only that receipt, once it actually reaches the dock.
-	const readerMiss = $derived(
+	const deliveryMiss = $derived(
 		!end && delivery?.op === 'reply' && delivery.at <= time &&
-		delivery.contents === 'receipts' && delivery.request?.operation === 'Read' &&
-		!!delivery.input && missed(delivery),
+		(!!delivery.models?.recipe ||
+			(delivery.contents === 'receipts' && delivery.request?.operation === 'Read' && !!delivery.input)) &&
+		missed(delivery),
 	);
 	const showingOrder = $derived(!delivery || saved);
 	const input = $derived(inside ? delivery?.input : undefined);
@@ -983,6 +984,9 @@
 				{#if receipt.review?.note && (!receipt.review.onlyHere || receipt.review.box === delivery)}
 					<p>{receipt.review.note}</p>
 				{/if}
+				{#if receipt.revision && incident?.models?.recipe && missed(incident)}
+					<p>PostgreSQL began reading at {receipt.revision.read} ms. The new parts were saved at {receipt.revision.committed} ms. Assembly kept the parts it read.</p>
+				{/if}
 				{#if !play.passed && incident && evidence(incident) !== incident.text}<p>{incident.text}</p>{/if}
 				{#if !recipe || !compact}
 					<p>{goalText(check)} · {prior ? measure(prior) + ' → ' : ''}{measure(check)}</p>
@@ -1286,7 +1290,7 @@
 								{#if recipe}
 									<span id="recipe-times" class="timings" class:reported={result}>
 										{#each receipt.checks as c, i}
-											{#if c.unit === 'ms' || (result && !passes(c))}
+											{#if receipt.revision || c.unit === 'ms' || (result && !passes(c))}
 												{#if result}
 													{@const before = previous?.checks[i]}
 													<span class:good={passes(c)} class:missed={!passes(c)} title={goalText(c)}>
@@ -1334,7 +1338,7 @@
 							{/if}
 						</div>
 						{#if recipe}
-							<RecipeTrace plan={savedRecipe ?? recipe} saved={!!savedRecipe} />
+							<RecipeTrace plan={savedRecipe ?? recipe} saved={!!savedRecipe} revision={receipt.revision} {time} />
 						{/if}
 						{#if bill}
 							<div class="ticket stamp">
@@ -1350,7 +1354,7 @@
 								>
 								<button
 									class="inspect"
-									class:missed={!!fault || readerMiss || delivery?.routeFault?.kind === 'echo'}
+									class:missed={!!fault || deliveryMiss || delivery?.routeFault?.kind === 'echo'}
 									onclick={zoomPacket}
 									title={logEntry ? 'Inspect receipt' : 'Inspect pallet'}
 								>
@@ -1358,10 +1362,12 @@
 										{evidence(fault)}
 									{:else if logEntry}
 										{logEntry.text}
-									{:else if delivery && (readerMiss || delivery.routeFault?.kind === 'echo')}
+									{:else if delivery && (deliveryMiss || delivery.routeFault?.kind === 'echo')}
 										{evidence(delivery)}
 									{:else if editing && !end && (time === stamp.at || time < (stamp.until ?? stamp.at))}
-										{stamp.text}
+										{receipt.revision && stamp.assembly ? 'Rebuild · ' : ''}{stamp.text}
+									{:else if delivery?.models?.recipe?.unchanged}
+										{evidence(delivery)}
 									{:else if worker !== undefined && delivery}
 										{@const cpu = card.sockets[worker]}
 										{card.pads[cpu.pad].name}{lowerWorker ? ' · Lower' : ''} · {cpu.title} · {timestamp(
@@ -1558,6 +1564,7 @@
 									? recipe
 										? (inside || spare ? 'Tank above nozzle.' : 'Cone above engine.') + ' A tag fetches a row by key.'
 										: 'Blue lights show rows read. A tag links to the parts table.'
+									: delivery?.models?.recipe && missed(delivery) ? evidence(delivery)
 									: spare ? 'The repair shop ordered engines without cones.' : recipe ? 'Each lit well is a delivered rocket.' : 'Each lit well is a matching model. Compare the first and last deliveries.'}</small
 							>
 						{:else if card.cargo === 'parts'}

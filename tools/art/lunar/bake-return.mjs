@@ -2,7 +2,7 @@ import { writeFileSync, readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
 import { artStudio } from './studio.mjs';
-import { raster } from './raster.mjs';
+import { stableFrame } from './bake-cutaway.mjs';
 import assert from 'node:assert/strict';
 import { YardSheet } from './yard-sheet.mjs';
 process.chdir(import.meta.dirname);
@@ -15,14 +15,17 @@ const atlas = new YardSheet();
 try {
 	const page = await artStudio(browser);
 	sockets = await page.evaluate(async () => (await import('/pallet-return.js')).sockets);
-	for (let i = 0; i < 6; i++) {
+	for (let i = 0; i < 8; i++) {
 		const row = [];
 		for (let j = 0; j < (i === 0 ? 1 : 6); j++) {
-			const data = await page.evaluate(
+			const frame = await stableFrame(
+				page,
 				async (args) => (await import('/pallet-return.js')).returns(...args),
 				[i, j],
+				'bay ' + i + ' ' + j,
+				i >= 6,
 			);
-			row.push(atlas.add(raster(PNG.sync.read(Buffer.from(data, 'base64')), 6, 'bay ' + i + ' ' + j)));
+			row.push(atlas.add(frame));
 		}
 		frames.push(row);
 	}

@@ -15,6 +15,8 @@ export interface ModelTray {
 		readonly focus?: number;
 		/** Delivered wells that failed inspection, retained as the next crew arrives. */
 		readonly rejected?: readonly number[];
+		readonly rejectedSpares?: readonly number[];
+		readonly unchanged?: boolean;
 		/** The same affected plan resolved in this version of the inventory. */
 		readonly editModel?: number;
 		readonly changes: readonly ('tank' | 'nozzle' | 'cone')[];

@@ -1,18 +1,45 @@
 <script lang="ts">
 	import type { ModelTray } from '../../game/packet-mark';
+	import type { Receipt } from './types';
 	import RecipeIcon from './RecipeIcon.svelte';
 
-	let { plan, saved }: { plan: NonNullable<ModelTray['recipe']>; saved: boolean } = $props();
+	let { plan, saved, revision, time }: {
+		plan: NonNullable<ModelTray['recipe']>;
+		saved: boolean;
+		revision?: Receipt['revision'];
+		time: number;
+	} = $props();
 	const sample = $derived(plan.editModel ?? 0);
 </script>
 
 <div class="change">
-	{saved ? 'Saved' : 'Replace'}
+	{#if revision}
+		{time >= revision.committed ? 'Saved' : time >= revision.write ? 'Saving'
+			: revision.queued !== undefined && time >= revision.queued ? 'Save queued' : 'Replace'}
+	{:else}
+		{saved ? 'Saved' : 'Replace'}
+	{/if}
 	{#each plan.changes as kind, i}
 		{#if i}+{/if}
 		<span title={kind} role="img" aria-label={kind}><RecipeIcon {sample} {kind} /></span>
 	{/each}
-	{#if saved}
+	{#if revision}
+		<small>
+			{#if time >= revision.read && time >= revision.committed}
+				{#if revision.read < revision.committed}
+					First read {revision.read} → Save {revision.committed} ms
+				{:else}
+					Save {revision.committed} → First read {revision.read} ms
+				{/if}
+			{:else if time >= revision.read}
+				First read {revision.read} ms
+			{:else if time >= revision.sent}
+				Orders sent · {revision.sent} ms
+			{:else}
+				Orders +{revision.delay} ms
+			{/if}
+		</small>
+	{:else if saved}
 		{#if plan.engineWrites}
 			+ <span role="img" aria-label={plan.engineWrites + ' engine rows'}
 				>{plan.engineWrites}<RecipeIcon {sample} kind="engine" /></span

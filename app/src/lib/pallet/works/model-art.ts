@@ -175,11 +175,18 @@ export function modelDeck(
 	const berths = tray.engineOnly || tray.spares?.length ? repairWells : wells;
 	for (const { slot, index, spare } of berths) {
 		const [dx, dy] = sockets[slot];
-		if (spare === !!tray.engineOnly) {
-			const item = delivery(tray, index, pose);
-			if (item) stamp(c, models, x + dx, top + dy, item);
-		} else if (spare && tray.spares && tray.spares[index] >= 0) {
-			stamp(c, models, x + dx, top + dy, engines[tray.spares[index]]);
+		const current = spare === !!tray.engineOnly;
+		const bad = current ? tray.recipe?.rejected : spare ? tray.recipe?.rejectedSpares : undefined;
+		const rejected = bad?.includes(index);
+		const step = current && tray.inspected.includes(index) ? pose : 5;
+		const item = current ? delivery(tray, index, pose)
+			: spare && tray.spares && tray.spares[index] >= 0 ? engines[tray.spares[index]] : undefined;
+		if (!item) {
+			if (rejected) stamp(c, sheet, x + dx, top + dy, frames[4][step]);
+			continue;
 		}
+		if (rejected) stamp(c, sheet, x + dx, top + dy, frames[6][step]);
+		stamp(c, models, x + dx, top + dy, item);
+		if (rejected) stamp(c, sheet, x + dx, top + dy, frames[7][step]);
 	}
 }

@@ -11,6 +11,10 @@ export class RecipeDock {
 		this.models = Array(wells).fill(-1);
 	}
 
+	rejections() {
+		return this.rejected.size ? [...this.rejected] : undefined;
+	}
+
 	receive<K extends string>(well: number, wanted: Assembly<K>, item: Assembly<K> | undefined, model: number) {
 		const bays: PackingSlip['bays'][number][] = [];
 		const extras: number[] = [];
@@ -50,7 +54,7 @@ export class RecipeDock {
 			slip,
 			issue,
 			models: [...this.models],
-			rejected: this.rejected.size ? [...this.rejected] : undefined,
+			rejected: this.rejections(),
 		};
 	}
 }

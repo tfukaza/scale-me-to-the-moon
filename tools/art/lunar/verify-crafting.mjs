@@ -150,12 +150,57 @@ async function bench(width, height, deviceScaleFactor) {
 	await finish(true, 48);
 	await page.reload({ waitUntil: 'networkidle' });
 	assert.equal(await page.locator('[data-switch="4"]').getAttribute('aria-pressed'), 'true');
+
+	// Rush customers specify a revision before the save is acknowledged.
+	// Look at the launch dock without opening the inspector or revealing a solution.
+	await page.goto(site + '/campaign?chapter=shared-machine&goal=1&extra=1', { waitUntil: 'networkidle' });
+	const seek = async (at) => {
+		await page.getByRole('slider', { name: 'Replay' }).evaluate((bar, t) => {
+			bar.valueAsNumber = t;
+			bar.dispatchEvent(new Event('input', { bubbles: true }));
+		}, at);
+		return page.locator('.change').innerText();
+	};
+	await text('Orders +6 ms');
+	await finish(false, 178);
+	assert.match(await times(), /4 > 0/);
+	await text('First read 164 → Save 327 ms');
+	await hit('Trace');
+	await text('Repair 1 · tank v1 · need v2');
+	assert.match(await seek(204), /Save queued/);
+	await text('Repair 2 · Unchanged');
+	assert.doesNotMatch(await seek(183), /Save queued/);
+	assert.match(await seek(184), /Save queued/);
+	await change(4);
+	await finish(false, 321);
+	await change(1);
+	await finish(false, 85);
+	await change(2);
+	await finish(true, 268);
+	await text('Save 146 → First read 146 ms');
+	await hit('Next lab →');
+	await finish(false, 264);
+	await change(2);
+	await finish(false, 208);
+	await change(4);
+	await finish(true, 184);
+	await text('Save 266 → First read 266 ms');
+	await change(1);
+	await finish(false, 92);
+	await change(0);
+	await finish(false, 156);
+	assert.match(await times(), /8 > 0/);
+	await hit('Undo');
+	await hit('Undo');
+	await finish(true, 184);
+	await page.reload({ waitUntil: 'networkidle' });
+	await finish(true, 184);
 	await page.close();
 	console.log(
 		width,
 		height,
 		deviceScaleFactor,
-		'Five shifts, alternate wins, waits, edits, nested records and restored build passed.',
+		'Seven shifts, alternate wins, waits, edits, stale orders and restored builds passed.',
 	);
 }
 try {

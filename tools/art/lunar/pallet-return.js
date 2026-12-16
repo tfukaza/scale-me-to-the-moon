@@ -82,13 +82,29 @@ function clock({ shaft, block, box }, frame) {
 	box(0, 4.7, y - 1, 2.8, 1, 7, lamp(0xffe499));
 	box(3, 4.7, y - 1, 6, 1, 2.8, lamp(0xffe499));
 }
-export function returns(i, frame) {
+// Two jaws close around a delivered part with a stale revision. The far
+// stop sits behind the rising part and the closer stop covers its foot.
+function jaw({ block, box }, frame, side) {
+	const edge = side * (9.25 - 0.45 * frame);
+	const top = 4 + 0.6 * frame;
+	block(0, edge, 1.8, 16, 4, top - 1.8, iron);
+	block(0, edge, top, 15, 3.5, 1.5, 0xa53332);
+	box(0, edge, top + 1.5, 15, 3, 1.1, lamp(0xff5349));
+	for (const x of [-6, 6]) box(x, edge, top + 2.6, 2, 3, 0.65, nickel);
+}
+
+export function returns(i, frame, reverse = false) {
 	return releaseFrame(
-		(m) => {
+		(m, count, _move, scene) => {
+			const start = count();
 			if (i === 0) base(m);
 			else if (i === 4) vacancy(m, frame);
 			else if (i === 5) clock(m, frame);
+			else if (i >= 6) jaw(m, frame, i === 6 ? -1 : 1);
 			else container(m, i - 1, frame);
+			if (i >= 6) {
+				for (let n = start; n < count(); n++) scene.children[n].renderOrder = reverse ? count() - n : n;
+			}
 		},
 		160,
 		176,

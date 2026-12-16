@@ -107,6 +107,15 @@ export interface Check {
 	unit?: string;
 }
 export interface Receipt {
+	/** First database snapshot of an order wave competing with a batch commit. */
+	revision?: {
+		readonly sent: number;
+		readonly delay: number;
+		readonly read: number;
+		readonly write: number;
+		readonly queued?: number;
+		readonly committed: number;
+	};
 	/** Optional packet stops for the cutaway, including internal handoffs. */
 	stops?: readonly number[];
 	fitted?: readonly Fitted[];

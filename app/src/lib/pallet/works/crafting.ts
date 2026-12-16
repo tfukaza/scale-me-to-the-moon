@@ -17,6 +17,8 @@ interface Card extends OrderCard {
 	orders: readonly number[];
 	spares?: readonly number[];
 	changes: readonly [number, number][];
+	/** Revisions printed on the rush orders, independent of stock at pickup. */
+	required?: readonly [number, number][];
 	goals: readonly Goal[];
 }
 const recipes = { engine: ['tank', 'nozzle'], rocket: ['cone', 'engine'] } as const;
@@ -154,6 +156,43 @@ const express: Card = {
 };
 export const repairsLab: Line<Card> = { cards: [repairs, express], run };
 
+// Publishing the correction and serving the rush share a database lane.
+// Only the orders after warmup carry the new spec. A spare counts too.
+const deliveryLimits = (spares: number, last: number): Goal[] => [
+	['errors', 'Stale orders', 0, true],
+	['spares', 'Spares', spares, true, 'ms'],
+	['last', 'Last rocket', last, true, 'ms'],
+];
+const tankChange: Card = {
+	...repairs,
+	id: 'shared-machine',
+	title: 'New tanks only',
+	changes: [[3, 2]],
+	required: [[3, 2]],
+	launchAt: 134,
+	start: [0, 1, 0, 0, 1],
+	goals: deliveryLimits(74, 280),
+	brief:
+		'One engine needs a new tank. Crews order two spares and six rockets just 6 ms after the edit starts. Every order needs the new plan. A red clamp marks an old part.',
+	lesson:
+		'The write reached PostgreSQL first. The rush waited for the new tank, then the press built each engine on demand. Preparing the engine before saving let the orders overtake the write.',
+};
+const lateRush: Card = {
+	...tankChange,
+	goal: 2,
+	title: 'The launch window',
+	changes: overhaul.changes,
+	required: [[3, 2], [5, 2]],
+	launchAt: 230,
+	start: [0, 0, 1, 0, 0],
+	goals: deliveryLimits(84, 204),
+	brief:
+		'Now both engines need the new nozzle, and one needs the new tank. Two spares and six rockets leave the order desk 102 ms into the edit. Every part must be current. Finish the rush in 204 ms.',
+	lesson:
+		'The press finished both engines before the rush. The first read queued behind the rewrites. It saw the new parts when PostgreSQL began reading, even though the order left before the save finished.',
+};
+export const rushLab: Line<Card> = { cards: [tankChange, lateRush], run };
+
 function engineShape(product: Assembly<Kind>) {
 	const [tank, nozzle] = product.parts!;
 	return tank.revision + nozzle.revision - 2;
@@ -184,10 +223,15 @@ function run(c: Card, pins: readonly number[], seed: number) {
 	for (const key of Object.keys(layout) as Field[]) if (layout[key]) linked.add(key);
 	const store = new RecipeStore<Kind>(c.stock, recipes, linked, prepare ? new Set(['engine']) : undefined);
 	const expected = new Map(c.stock.map((item) => [item.id, item]));
-	const order = (id: number): Assembly<Kind> => {
+	const required = new Map(c.required);
+	const needsChange = (item: Assembly<Kind>): boolean =>
+		required.has(item.id) || !!item.parts?.some(needsChange);
+	const order = (id: number, probe: boolean): Assembly<Kind> => {
 		const item = expected.get(id)!;
 		const pair = item.inputs;
-		return pair ? { ...item, parts: [order(pair[0]), order(pair[1])] } : item;
+		const revision = probe ? undefined : required.get(id);
+		if (pair) return { ...item, parts: [order(pair[0], probe), order(pair[1], probe)] };
+		return revision === undefined ? item : { ...item, revision };
 	};
 	const trial = new Trial(seed);
 	const change = new Map(c.changes);
@@ -299,7 +343,11 @@ function run(c: Card, pins: readonly number[], seed: number) {
 	}
 	// Keep one immutable view per committed inventory for in-flight replies.
 	let inventory = snapshot();
-	function launch(sent: number, crews: readonly number[], spares?: readonly number[], probe = false) {
+	let firstRead: number | undefined;
+	let queued: number | undefined;
+	let writeStart: number | undefined;
+	let committed: number | undefined;
+	function launch(sent: number, crews: readonly number[], spares?: RecipeDock, probe = false) {
 		const engineOnly = expected.get(crews[0])!.kind === 'engine';
 		const metric = engineOnly ? 'spares' : 'last';
 		const dock = new RecipeDock(c.orders.length);
@@ -314,8 +362,9 @@ function run(c: Card, pins: readonly number[], seed: number) {
 			trial.mark(sent + hop, 1, 'read', key, probe ? crew + ' · ' + orderLabel : orderLabel, 0, arrived);
 			const work = workById.get(id)!;
 			trial.service(2, arrived, work, (begin, done) => {
+				if (!probe) firstRead ??= begin;
 				const tray = inventory;
-				const requested = order(id);
+				const requested = order(id, probe);
 				const { product, keys, strokes } = store.read(id);
 				const lookup = keys.map((k) => expected.get(k)!.kind).join(' + ');
 				if (begin > arrived) {
@@ -372,11 +421,14 @@ function run(c: Card, pins: readonly number[], seed: number) {
 						1,
 					);
 					const result = dock.receive(i, requested, product, model);
+					const rejectedSpares = spares?.rejections();
+					const unchanged = !!c.required && !probe && !needsChange(requested);
 					reply.diagnosis = {
 						pad: 2,
 						summary: result.issue
 							? crew + ' · ' + result.issue
-							: keys.length + (engineOnly ? ' rows per spare · ' : ' rows per rocket · ') + work + ' ms',
+							: unchanged ? crew + ' · Unchanged'
+								: keys.length + (engineOnly ? ' rows per spare · ' : ' rows per rocket · ') + work + ' ms',
 					};
 					reply.slip = result.slip;
 					reply.models = {
@@ -384,12 +436,14 @@ function run(c: Card, pins: readonly number[], seed: number) {
 						recipe: {
 							...tray.recipe,
 							...(result.rejected && { rejected: result.rejected }),
+							...(rejectedSpares && { rejectedSpares }),
+							...(unchanged && { unchanged }),
 							reads: keys.length,
 							engines: engineOnly ? masters : recipe.engines,
 							focus: engineOnly ? engines.indexOf(id) : layout.engine ? tray.rows[i].right : i,
 						},
 						engineOnly,
-						spares: spares?.slice(0, c.spares?.length),
+						spares: spares?.models.slice(0, c.spares?.length),
 						models: result.models,
 						inspected: [i],
 					};
@@ -402,7 +456,7 @@ function run(c: Card, pins: readonly number[], seed: number) {
 				}
 			});
 		}
-		return dock.models;
+		return dock;
 	}
 
 	trial.at(0, () => launch(0, [c.orders[0]], undefined, true));
@@ -422,6 +476,8 @@ function run(c: Card, pins: readonly number[], seed: number) {
 		function saveBatch(ready: number) {
 			const arrival = ready + hop;
 			trial.service(2, arrival, edit.writes.length * writeMs, (begin, done) => {
+				writeStart = begin;
+				if (arrival < begin) queued = arrival;
 				wait(arrival, begin, 'write');
 				const save = done + hop - c.editAt;
 				for (const [i, id] of edit.writes.entries()) {
@@ -454,6 +510,7 @@ function run(c: Card, pins: readonly number[], seed: number) {
 					done,
 					() => {
 						edit.commit();
+						committed = trial.now;
 						for (const [id, revision] of change) expected.set(id, { ...expected.get(id)!, revision });
 						inventory = snapshot();
 						const confirmation = trial.mark(
@@ -511,5 +568,11 @@ function run(c: Card, pins: readonly number[], seed: number) {
 		const spares = c.spares?.length ? launch(trial.now, c.spares) : undefined;
 		launch(trial.now, c.orders, spares);
 	});
-	return trial.finish(c.goals, 0);
+	const receipt = trial.finish(c.goals, 0);
+	if (c.required && firstRead !== undefined && writeStart !== undefined && committed !== undefined) {
+		receipt.revision = {
+			sent: c.launchAt, delay: c.launchAt - c.editAt, read: firstRead, write: writeStart, queued, committed,
+		};
+	}
+	return receipt;
 }
