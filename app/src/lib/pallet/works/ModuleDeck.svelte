@@ -433,8 +433,10 @@
 							? 'Blocked'
 							: current?.reply?.copy
 								? 'Returning copy'
+								: current?.readerStage
+									? current.readerStage === 'prep' ? 'Preparing lookup' : 'Packing result'
 								: current?.phase
-									? 'Working'
+									? state?.readerPhase !== undefined ? 'Reading' : 'Working'
 									: i !== undefined && worker === i
 										? lowerWorker
 											? 'Selected receipt · Lower'
@@ -465,6 +467,7 @@
 							(b.unplug === 1 ? pins[b.patch] !== b.unplug : pins[b.patch] === b.link)) ||
 							undefined}
 						data-working={(!vacant && current?.phase) || undefined}
+						data-reader-cpu={current?.readerStage}
 						data-returning={current?.reply ? (current.reply.copy ? 'copy' : 'reply') : undefined}
 						data-queued={current?.queued || undefined}
 						data-selected-floor={i !== undefined && worker === i

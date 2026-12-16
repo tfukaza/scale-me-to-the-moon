@@ -132,6 +132,9 @@ export interface Mark {
 	};
 	/** Sources actually queried during a lookup or combined on its outgoing reply. */
 	readVia?: 'filter' | 'clone' | 'both';
+	/** CPU reservations for this exact visit, including the two halves of
+	 * a shared batch. A read can remain in storage between reservations. */
+	readerWork?: readonly ReaderSpan[];
 	/** Actual Redis round trip for this request, including hits without a SQL leg. */
 	readProbe?: { readonly depart: number; readonly returned: number };
 	/** Snapshot at the first reader's output, before the next lookup. */
@@ -161,6 +164,14 @@ export interface Mark {
 	workerSlot?: number;
 	/** Records the outcome of an earlier timed operation without starting another one. */
 	completesService?: boolean;
+}
+
+export interface ReaderSpan {
+	readonly source: 'filter' | 'clone';
+	readonly phase: 'prep' | 'pack';
+	readonly arrive: number;
+	readonly start: number;
+	readonly end: number;
 }
 
 /** Uploading parts can return a paper receipt. A slip on the return leg

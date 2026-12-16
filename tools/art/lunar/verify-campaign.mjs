@@ -186,6 +186,35 @@ const checkHybrid = async (filter, clone) => {
 	assert.match(await launchTray(), /#12 box · #11 direct/);
 	assert.match(await page.locator('.result').textContent(), /32 box updates · 96 DB lookups/);
 };
+// CPU work can shift a queue by a fraction of a millisecond. Compare the
+// traced crew, measured DB wait and deadline against that visit's receipt.
+async function checkReaderDelay(crew) {
+	const summary = await brief.locator('.inspect').innerText();
+	const delay = summary.match(/^Crew (\d+) · DB wait ([\d.]+) ms · ([\d.]+) ms late$/);
+	assert(delay, summary);
+	const [, recipient, wait, late] = delay.map(Number);
+	assert.equal(recipient, crew);
+	assert(late > 0 && wait >= late, summary);
+	await hit('Trace');
+	assert.equal(await brief.locator('.inspect').innerText(), summary);
+	assert.match(await page.locator('.machine.miss').innerText(), /PostgreSQL/);
+	const [time, end] = await page
+		.getByRole('slider', { name: 'Replay', exact: true })
+		.evaluate((slider) => [slider.valueAsNumber, Number(slider.max)]);
+	assert(time > 0 && time < end, 'trace should rewind to the late delivery');
+	await hit('Receipts');
+	const entries = page.locator('dialog[open] .entry');
+	const chosen = await page.locator('dialog[open] .entry.chosen').innerText();
+	assert.equal(Number.parseFloat(chosen), time);
+	assert(chosen.includes(`Crew ${crew} · ${200 + late} ms total · ${late} ms late · 10/10 present`), chosen);
+	const read = await entries.filter({ hasText: `Crew ${crew} · DB read` }).last().innerText();
+	assert(read.endsWith(`Wait ${wait} ms`), read);
+	for (const stamp of await entries.locator('small').allInnerTexts()) {
+		const match = stamp.match(/^(\d+(?:\.\d+)?) ms\b/i);
+		assert(match && Number(match[1]) <= time, `unexpected receipt at ${time} ms: ${stamp}`);
+	}
+	await hit('Close receipts');
+}
 async function checkLaunchReaders() {
 	await checkHybrid(6, 1);
 	// Move Filter to the front. Clone fills the tray before Filter
@@ -201,8 +230,17 @@ async function checkLaunchReaders() {
 	// Swapping changes the order. One direct item arrives before the
 	// saved copies fill the remaining spaces in that same tray.
 	await move(1, 2, 0);
-	await seek(824);
-	assert.match(await brief.innerText(), /Filter → Clone/);
+	await finish(true);
+	await hit('Receipts');
+	const entries = page.locator('dialog[open] .entry');
+	const handoff = 'Crew 1 · Filter → Clone · 1 on tray';
+	const transfer = await entries.filter({ hasText: handoff }).first().innerText();
+	const delivery = await entries.filter({ hasText: /Crew 1 · .*10\/10 present.*Filter → Clone/ }).first().innerText();
+	const at = Number.parseFloat(transfer);
+	assert(at > 0 && at < Number.parseFloat(delivery), transfer);
+	await hit('Close receipts');
+	await seek(at);
+	assert.equal(await brief.locator('.inspect').innerText(), handoff);
 	assert.equal(await launchTray(), '#9');
 	await checkHybrid(1, 6);
 	await move(1, 2, 1);
@@ -236,7 +274,7 @@ async function checkLaunchReaders() {
 	await pick('[data-route="0-2"]');
 	await pick('[data-route="2-2"]');
 	await finish(false);
-	assert.match(await brief.innerText(), /28 ms late/);
+	await checkReaderDelay(7);
 	await pick('[data-switch="3"]'); // eight-second cache
 	await finish(false);
 	assert.match(await brief.innerText(), /Missing #11/);
@@ -320,25 +358,10 @@ try {
 				order && order.y >= -1 && order.y + order.height <= page.viewportSize().height,
 				'hidden verdict',
 			);
-			assert.match(await brief.innerText(), /88 ms late/);
 			// Check that the verdict was in view before opening the packet
 			// inspector, which can scroll the board back to the order.
 			assert.match(await launchTray(), /#10 direct/);
-			await hit('Trace');
-			assert.match(await brief.innerText(), /88 ms late/);
-			await page.locator('.machine.miss').waitFor();
-			const [time, end] = await page
-				.getByRole('slider', { name: 'Replay', exact: true })
-				.evaluate((slider) => [slider.valueAsNumber, Number(slider.max)]);
-			assert(time > 0 && time < end, 'trace should rewind to the late delivery');
-			await hit('Receipts');
-			const entries = page.locator('dialog[open] .entry small');
-			await entries.first().waitFor();
-			for (const stamp of await entries.allInnerTexts()) {
-				const match = stamp.match(/^(\d+(?:\.\d+)?) ms\b/i);
-				assert(match && Number(match[1]) <= time, `unexpected receipt at ${time} ms: ${stamp}`);
-			}
-			await hit('Close receipts');
+			await checkReaderDelay(3);
 			await finish(false);
 		}
 		if (plan.key === 'kits/video-site/1') {

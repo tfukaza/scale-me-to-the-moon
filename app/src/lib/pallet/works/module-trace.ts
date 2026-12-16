@@ -8,6 +8,8 @@ export { cargoPosition } from './module-cargo';
 type Input = NonNullable<Socket['module']>['input'] | 'filter' | 'router' | 'clone';
 interface FloorBay extends MachineCargo {
 	phase: number;
+	/** The CPU is free while its chamber waits for a remote read. */
+	readerStage?: 'prep' | 'pack';
 	/** Screen bounds of one motor stroke, across all its indicator phases. */
 	motor?: { readonly start: number; readonly end: number };
 	/** Recent handoff on the output jack, independent of the CPU's next job. */
@@ -29,6 +31,8 @@ export function emptyBay(): FloorBay {
 }
 interface Host {
 	working?: boolean;
+	/** For asynchronous readers, only actual CPU work engages the spindle. */
+	readerPhase?: number;
 	offline: boolean;
 	refused: boolean;
 	returning: boolean;
@@ -43,6 +47,29 @@ interface Frame {
 	hosts: Host[];
 }
 type Draw = (frame: Frame) => void;
+type Strokes = Map<number, { start: number; end: number }[]>;
+
+function reserve(strokes: Strokes, i: number, start: number, end: number) {
+	const spans = strokes.get(i) ?? [];
+	spans.push({ start, end });
+	strokes.set(i, spans);
+}
+
+// A second read of the same pocket can arrive before the first clears.
+// Sweep once through overlapping observations. Independent SQL visits
+// that meet at a boundary still get their own reset and stroke.
+function sweep(strokes: Strokes, continuous: boolean, draw: (i: number, start: number, end: number) => void) {
+	for (const [index, runs] of strokes) {
+		runs.sort((a, b) => a.start - b.start);
+		for (let i = 0; i < runs.length; i++) {
+			const start = runs[i].start;
+			let end = runs[i].end;
+			while (i + 1 < runs.length && (continuous ? runs[i + 1].start <= end : runs[i + 1].start < end))
+				end = Math.max(end, runs[++i].end);
+			draw(index, start, end);
+		}
+	}
+}
 
 /** Compile the measured intervals once. CPU work, waits and maintenance can
  * overlap on the same machine, so a single "last event" is insufficient. */
@@ -90,6 +117,8 @@ export class ModuleTrace {
 		const lane = (f: Frame, i: number) => i < stride ? f.sockets[i] : f.sockets[i - stride].lower!;
 		const slot = (pad: number, input: Input, index = 0) => mounts[pad].get(input)?.[index] ?? -1;
 		const edges: { at: number; draw: Draw; on: boolean }[] = [];
+		const readers: Strokes = new Map();
+		const operations: Strokes = new Map();
 		function hold(start: number, end: number, draw: Draw) {
 			if (end <= start) return;
 			edges.push({ at: start, draw, on: true }, { at: end, draw, on: false });
@@ -101,7 +130,8 @@ export class ModuleTrace {
 			const motor = screen ? { start, end } : { start: pace.screenAt(start), end: pace.screenAt(end) };
 			for (let phase = 1; phase <= 5; phase++) {
 				hold(time(start + (phase - 1) * step), time(phase === 5 ? end : start + phase * step), (f) => {
-					f.hosts[card.sockets[i % stride].pad].working = true;
+					const host = f.hosts[card.sockets[i % stride].pad];
+					if (host.readerPhase === undefined) host.working = true;
 					const bay = lane(f, i);
 					bay.phase = phase;
 					bay.motor = motor;
@@ -160,6 +190,19 @@ export class ModuleTrace {
 		);
 		for (const m of receipt.marks) {
 			const { pad, at, until, request, routeTo } = m;
+			if (m.readerWork) {
+				for (const { source, phase, arrive, start, end } of m.readerWork) {
+					const i = slot(pad, source);
+					if (i < 0) continue;
+					hold(arrive, Math.min(start, receipt.duration), (f) => lane(f, i).queued++);
+					if (start >= receipt.duration) continue;
+					const finish = Math.min(end, receipt.duration);
+					hold(start, finish, (f) => {
+						lane(f, i).readerStage = phase;
+					});
+					reserve(readers, pad, start, finish);
+				}
+			}
 			const fault = m.routeFault;
 			if (m.op === 'drop' && fault?.kind === 'unwired' && fault.output !== undefined) {
 				const output = fault.output;
@@ -201,7 +244,7 @@ export class ModuleTrace {
 					const i = slot(host, source);
 					if (i < 0) continue;
 					if (reply) signal(i, departure(m), at);
-					else if (until !== undefined) stroke(i, at, until);
+					else if (until !== undefined) reserve(operations, i, at, until);
 				}
 				if (reply) print(host, m);
 			} else if (m.cpu !== undefined && until !== undefined) {
@@ -306,6 +349,17 @@ export class ModuleTrace {
 					});
 			}
 		}
+		// One spindle per host. Consecutive reservations keep it moving
+		// through a burst. Never stretch the motion across a storage wait.
+		sweep(operations, false, stroke);
+		sweep(readers, true, (pad, start, end) => {
+			for (let step = 0; step < 5; step++) {
+				hold(start + ((end - start) * step) / 5, start + ((end - start) * (step + 1)) / 5, (f) => {
+					f.hosts[pad].working = true;
+					f.hosts[pad].readerPhase = step + 1;
+				});
+			}
+		});
 		const active = new Set<Draw>();
 		const snapshot = (at: number) => {
 			const frame: Frame = {
@@ -314,8 +368,9 @@ export class ModuleTrace {
 					if (lower.has(i)) bay.lower = emptyBay();
 					return bay;
 				}),
-				hosts: mounts.map((pad) => ({
+				hosts: mounts.map((pad, i) => ({
 					working: pad.size ? false : undefined,
+					readerPhase: readers.has(i) ? 0 : undefined,
 					offline: false,
 					refused: false,
 					returning: false,

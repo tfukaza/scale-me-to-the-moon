@@ -93,6 +93,13 @@ export class ReplayPace implements ReplayScale {
 		// port and leaving the second one. Both successful and blocked
 		// attempts get the same time. Concurrent trips stay synchronized.
 		if (firstDispatch?.until !== undefined) cover(firstDispatch.at, firstDispatch.until, 3);
+		// A half-ms pack can otherwise fit between two frames just before
+		// a handoff. Follow the first return from storage right up to the
+		// seam without expanding the intervening storage queue.
+		const visit = marks.find((m) => m.readerWork)?.readerWork;
+		if (visit)
+			for (const work of visit)
+				if (work.phase === 'pack') cover(Math.max(0, work.start - messageHopMs), work.end, 2);
 		if (allowed) cover(departure(allowed), allowed.until!, 2);
 		if (short) cover(0, duration, 1);
 		// Let the first asynchronous write reach the shutter before showing
@@ -261,6 +268,11 @@ export class ReplayPace implements ReplayScale {
 
 	simulatedAt(screenMs: number) {
 		const i = this.index(screenMs, this.screens);
-		return this.times[i] + (screenMs - this.screens[i]) / this.rates[i];
+		const time = this.times[i] + (screenMs - this.screens[i]) / this.rates[i];
+		// Inverting a compressed segment can move an exact service boundary
+		// a few floating-point units past its handoff. Preserve sub-ms motion
+		// between boundaries and never quantize the simulation itself.
+		const boundary = Math.round(time * 2) / 2;
+		return Math.abs(time - boundary) < 1e-9 ? boundary : time;
 	}
 }

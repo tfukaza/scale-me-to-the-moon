@@ -5,8 +5,8 @@ import { evidence, goalText, measure, outcome, Playback } from '../playback';
 import type { Mark } from '../types';
 
 it.each([
-	['celebrity/1', 'Crew 1 · Missing #3 · 98 ms late'],
-	['celebrity/2', 'Crew 3 · DB wait 182 ms · 88 ms late'],
+	['celebrity/1', 'Crew 1 · Missing #3 · 98.5 ms late'],
+	['celebrity/2', 'Crew 3 · DB wait 180.5 ms · 88.5 ms late'],
 	['reading-list/2', 'Crew 4 · 58 ms late'],
 ])('keeps the measured problem for %s when stepping back to its delivery', (key, expected) => {
 	const board = campaign.find((b) => b.key === 'kits/' + key)!;

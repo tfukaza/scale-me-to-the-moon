@@ -313,6 +313,9 @@ export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, hold:
 				// A cached tray passes through Filter during the probe, even
 				// when Clone's SQL queue delays the eventual merged reply.
 				const probe = source === 'filter' ? reply.readProbe : undefined;
+				// A cold miss sends the empty slip on to SQL. Keep it
+				// visible during the probe without producing a copy early.
+				if (probe && query) work(i, screen(probe.depart), screen(probe.returned), input, input);
 				const start = query?.at ?? probe?.depart ?? departure(reply);
 				const end = query?.until ?? probe?.returned ?? reply.at;
 				work(i, screen(start), screen(end), input, input + (packed ? 3 : 0));

@@ -335,7 +335,8 @@ export function deckPainter(
 			c.drawImage(img, 0, offline ? 1248 : 1088, 256, 160, x - 128, y - 101, 256, 160);
 			// The event loop follows this deck's measured motor strokes.
 			// Neither a queued load nor a parked probe engages the head.
-			const stroke = lane(frame, bays[0].index, lower).phase || lane(frame, bays[1].index, lower).phase;
+			const stroke = state.readerPhase ??
+				(lane(frame, bays[0].index, lower).phase || lane(frame, bays[1].index, lower).phase);
 			const spindle = offline ? 6 : ghost ? 0 : reduced && stroke ? 3 : stroke;
 			c.drawImage(
 				img,

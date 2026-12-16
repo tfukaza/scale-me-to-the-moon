@@ -15,21 +15,21 @@ it('shows the actual intermediate tray, including the wait before the next reade
 	const run = new Playback(landing, directFirst);
 	const stops = run.receipt.stops!.map((i) => run.receipt.marks[i]);
 	const first = stops.find((m) => m.handoff)!;
-	expect(first.at).toBe(824);
+	expect(first.at).toBe(824.5);
 	expect(first.order?.actual.map((p) => [p.key, p.via])).toEqual([[9, 'primary']]);
 	expect(first.request?.order.actual).toEqual([]);
 	const result = stops.find((m) => m.slip)!;
 	expect(result.request).toBe(first.request);
-	expect(result.at).toBe(908);
+	expect(result.at).toBe(908.5);
 	expect(result.order?.actual.slice(0, 2).map((p) => p.key)).toEqual([10, 9]);
 	expect(result.readVia).toBe('clone');
-	const db = run.receipt.marks.filter((m) => m.pad === 4 && m.op === 'read' && m.key === 0 && m.at < 908);
+	const db = run.receipt.marks.filter((m) => m.pad === 4 && m.op === 'read' && m.key === 0 && m.at < result.at);
 	expect(db.every((m) => m.request === first.request)).toBe(true);
 	expect(db.map((m) => [m.at, m.until, m.readVia])).toEqual([
 		[810, 820, 'filter'],
 		[890, 900, 'clone'],
 	]);
-	run.seek(824);
+	run.seek(first.at);
 	expect(run.box).toBe(first);
 	expect(run.liftReply).toBeUndefined();
 	expect(run.modules?.sockets[6].transfer?.column).toBe(0);
@@ -37,9 +37,9 @@ it('shows the actual intermediate tray, including the wait before the next reade
 	run.seek(905);
 	expect(run.modules?.sockets[1].signal).toBeGreaterThan(0);
 	expect(run.modules?.sockets[6].signal).toBe(0);
-	run.seek(908);
+	run.seek(result.at);
 	expect(run.liftReply).toBe(result);
-	run.seek(824);
+	run.seek(first.at);
 	expect(run.box).toBe(first);
 	expect(run.liftReply).toBeUndefined();
 	expect(run.passed).toBe(true);
@@ -77,7 +77,7 @@ it('lights only the skipped reader at Finish and Trace, including a mirrored bui
 	] as const) {
 		const play = new Playback(landing, pins);
 		const failure = play.receipt.marks[play.problem];
-		expect(failure.at).toBe(4428);
+		expect(failure.at).toBe(4428.5);
 		expect(failure.routeFault).toEqual({ kind: 'skipped', pad: 1, source: 'filter' });
 		const lit = () => play.modules!.sockets.flatMap((s, i) => (s.blocked ? [i] : []));
 		play.seek(play.receipt.duration);
@@ -191,14 +191,14 @@ it('gives each cold reader and the first warm tray visible time without stretchi
 it('counts only the last parallel branch toward the delay and never invents a hit query', () => {
 	const { marks } = growth.measure([2, 1, 2, 2, 1, 1, 0, 0, 0]);
 	const late = marks.find((m) => m.slip?.late)!;
-	expect(late.diagnosis).toEqual({ pad: 4, summary: 'Crew 6 · DB wait 162 ms · 8 ms late' });
+	expect(late.diagnosis).toEqual({ pad: 4, summary: 'Crew 6 · DB wait 159 ms · 8.5 ms late' });
 	const queries = marks.filter((m) => m.request === late.request && m.pad === 4);
 	expect(queries.map((m) => [m.readVia, m.text])).toEqual([
-		['clone', 'Crew 6 · DB read 10 ms · Wait 52 ms'],
-		['filter', 'Crew 6 · DB read 20 ms · Wait 162 ms'],
+		['clone', 'Crew 6 · DB read 10 ms · Wait 49 ms'],
+		['filter', 'Crew 6 · DB read 20 ms · Wait 159 ms'],
 	]);
 	const warm = marks.find((m) => m.slip && m.request?.at === 1700)!;
-	expect(warm).toMatchObject({ at: 1728, readProbe: { depart: 1704, returned: 1714 } });
+	expect(warm).toMatchObject({ at: 1728.5, readProbe: { depart: 1704.5, returned: 1714.5 } });
 	expect(marks.filter((m) => m.request === warm.request && m.pad === 4).map((m) => m.readVia)).toEqual(['clone']);
 });
 
@@ -244,12 +244,12 @@ it('distinguishes a running scan from its queued peer when the parallel visit ne
 	expect(scan.diagnosis).toEqual({ pad: 4, summary: 'Crew 5 · Clone reading · Filter queued' });
 	const visit = sql.filter((m) => m.request === scan.request);
 	expect(visit.map((m) => [m.op, m.readVia, m.at, m.until])).toEqual([
-		['wait', 'clone', 1708, 5690],
-		['wait', 'filter', 1718, 6000],
+		['wait', 'clone', 1710.5, 5690],
+		['wait', 'filter', 1720.5, 6000],
 		['read', 'clone', 5690, 6000],
 	]);
 	expect(run.flights.legs.filter((f) => f.mark.request === scan.request).map((f) => [f.start, f.end])).toEqual([
-		[1704, 1708], [1714, 1718],
+		[1706.5, 1710.5], [1716.5, 1720.5],
 	]);
 	const first = pending.find((m) => m.key === 0 && m.request?.at === 1700)!;
 	expect(sql.find((m) => m.request === first.request && m.op === 'read')).toMatchObject({

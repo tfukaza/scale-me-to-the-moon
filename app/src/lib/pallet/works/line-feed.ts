@@ -3,6 +3,7 @@ import type { Mark } from './types';
 import { packPage } from '../../game/resources/packing-slip';
 import { inspectOrder, inspectPage, piece, requestSlip, type Piece } from '../../game/resources/order';
 import { FeedService, type FeedPage, type PendingTransfer } from '../../factory/feed-service';
+import type { ReaderSpan } from '../../game/packet-mark';
 import { editions } from '../../construction/profiles';
 import { bench, fit, type Feed, type Goal, type LineCard, type StationPlan, type Tape } from './line-core';
 
@@ -489,6 +490,9 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 			origins.set(id, { readVia: source === 'list' ? 'clone' : 'filter', request });
 	}
 	const probes = new Map<number, Mark>();
+	// An input may have two readers or return on a later traffic window.
+	// Keep the original visit ID even when a branch uses a new SQL packet.
+	const cpu = new Map<number, ReaderSpan[]>();
 	const model = new FeedService(
 		{ nodes: [], links: [], authorPrimary: false, replicaShare: 0 },
 		{
@@ -531,9 +535,14 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 				origins.set(page.packet.id, { readVia: readVia(direct, plan.list), request });
 			}
 		},
+		({ packet, source, phase, arrive, start, end }) => {
+			const spans = cpu.get(packet.id) ?? [];
+			spans.push({ source: source === 'list' ? 'clone' : 'filter', phase, arrive, start, end });
+			cpu.set(packet.id, spans);
+		},
 	);
 	const traffic = model.floor().traffic;
-	const requests = new Map<number, number>();
+	const requests = new Map<number, Mark>();
 	const deliveries = new Map<number, number>();
 	// Follow both ends of each sampled delivery, including the quiet readers.
 	// An author ID can cover hundreds of copies, each with its own queue lifetime.
@@ -623,8 +632,7 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 				}
 			}
 			if (leg.from === 'readers' && leg.kind === 'read') {
-				requests.set(leg.id, Number(leg.key));
-				tape.record(
+				const entry = tape.record(
 					leg.t1,
 					1,
 					'read',
@@ -636,6 +644,7 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 							: 'Reader ' + (Number(leg.key) + 1) + ' requests newest IDs',
 					0,
 				);
+				if (entry) requests.set(leg.id, entry);
 			}
 			if (leg.to === 'cache' && !cacheWaves.has(stock ? leg.t0 * stock.length + Number(leg.key) : leg.t0)) {
 				cacheWaves.add(stock ? leg.t0 * stock.length + Number(leg.key) : leg.t0);
@@ -729,7 +738,12 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 					1,
 					stay.end,
 				);
-				if (batch.readers && query) queries.set(stay.id, { mark: query, wait });
+				if (batch.readers && query) {
+					// The fiber ends on admission even if SQL waits several
+					// rounds for a lane. Service starts at the later mark.
+					query.arrived = stay.arrive;
+					queries.set(stay.id, { mark: query, wait });
+				}
 			}
 		}
 	}
@@ -818,7 +832,10 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 		reply.text += ' · PostgreSQL wait ' + wait + ' ms';
 	}
 	const missed = tape.marks.some((m) => m.slip && (m.slip.late || !m.slip.complete));
-	for (const [id, reader] of requests) {
+	for (const [id, entry] of requests) {
+		const spans = cpu.get(id);
+		if (spans) entry.readerWork = spans;
+		const reader = entry.key;
 		if (replies.has(id)) continue;
 		const pending = open.get(id);
 		const text = (stock || batch.orders ? 'Crew ' : 'Reader ') + (reader + 1) + ' · ' +

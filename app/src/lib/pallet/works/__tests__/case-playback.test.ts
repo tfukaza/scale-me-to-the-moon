@@ -220,6 +220,8 @@ it('previews each publication, then follows the empty request and actual reply w
 	expect(run.pendingOrder?.request?.operation).toBe('Read');
 	expect(run.pendingOrder?.request?.order.actual).toEqual([]);
 	run.seek(838);
+	expect(run.liftReply).toBeUndefined();
+	run.seek(838.5);
 	expect(run.liftReply?.order?.actual.slice(0, 2).map((p) => p.key)).toEqual([10, 9]);
 	run.seek(1980);
 	expect(run.pendingOrder?.request?.order.actual[0].key).toBe(11);

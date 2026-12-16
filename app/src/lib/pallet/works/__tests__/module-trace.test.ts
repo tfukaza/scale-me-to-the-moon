@@ -344,6 +344,42 @@ describe('Reply sources', () => {
 	const shift = kitShifts.find((s) => s.key === 'kits/celebrity/2')!;
 	const signals = (frame: ModuleFrame) => frame.sockets.flatMap((s, i) => (s.signal ? [i] : []));
 
+	it('separates CPU preparation and packing from the much longer lookup on both readers', () => {
+		const play = new Playback(shift, [2, 1, 2, 0, 1, 1]);
+		const inputs = play.receipt.marks.filter((m) => m.readerWork && m.at === 804);
+		expect(inputs).toHaveLength(8);
+		for (const i of [1, 6]) {
+			expect(at(play, 804).sockets[i]).toMatchObject({ readerStage: 'prep', queued: 7 });
+			expect(at(play, 807.5).sockets[i]).toMatchObject({ readerStage: 'prep', queued: 0 });
+			expect(at(play, 810).sockets[i].readerStage).toBeUndefined();
+			expect(at(play, 834).sockets[i].readerStage).toBe('pack');
+		}
+		expect(at(play, 807.9).hosts[1].working).toBe(true);
+		expect(at(play, 808).hosts[1].working).toBe(false);
+		expect(at(play, 816).hosts[1]).toMatchObject({ working: false, readerPhase: 0 });
+		expect(working(at(play, 816))).toEqual([1, 6]);
+		expect(at(play, 834.5).hosts[1]).toMatchObject({ working: false, returning: true });
+		expect(at(play, 804).sockets[1].queued).toBe(7);
+		const outgoing = play.flights.legs.filter((f) => f.mark.from === 1 && f.mark.pad === 4 && f.mark.readVia);
+		expect(outgoing.slice(0, 2).map((f) => [f.start, f.end])).toEqual([[804.5, 808.5], [805, 809]]);
+	});
+
+	it('ends the first reader reservation on the seam and skips both phases of a bypassed reader', () => {
+		const filterFirst = new Playback(shift, [2, 1, 2, 0, 1, 1, 0, 0, 2]);
+		const first = filterFirst.receipt.marks.find((m) => m.readerWork)!;
+		expect(first.readerWork!.map(({ source, phase, start, end }) => [source, phase, start, end])).toEqual([
+			['filter', 'prep', 804, 804.5], ['filter', 'pack', 824, 824.5],
+			['clone', 'prep', 824.5, 825], ['clone', 'pack', 904, 904.5],
+		]);
+		expect(at(filterFirst, 824.5).sockets[1].readerStage).toBe('prep');
+		expect(at(filterFirst, 824.5).sockets[6].readerStage).toBeUndefined();
+		expect(filterFirst.pace.simulatedAt(filterFirst.pace.screenAt(1790))).toBe(1790);
+		const cloneFirst = new Playback(shift, [2, 1, 2, 0, 1, 1, 0, 2, 0]);
+		const full = cloneFirst.receipt.marks.find((m) => m.handoff?.full)!;
+		const input = cloneFirst.receipt.marks.find((m) => m.key === full.key && m.readerWork && m.at === full.request!.at + 4)!;
+		expect(input.readerWork!.map((v) => v.source)).toEqual(['clone', 'clone']);
+	});
+
 	it('keeps a partial tray on the receiving stack until that crew gets the database', () => {
 		const p = new Playback(shift, [2, 1, 2, 0, 1, 1, 0, 0, 2]);
 		const filter = (time: number) => at(p, time).sockets[6];
@@ -351,18 +387,18 @@ describe('Reply sources', () => {
 		expect(filter(810).cargo).toMatchObject({ from: -0.5, column: 0 });
 		expect(filter(823).cargo).toMatchObject({ from: 0, to: 0, column: 0 });
 		// The next crew can start while this one's tray is in flight.
-		expect(filter(824).cargo?.column).toBe(1);
-		expect(filter(824).transfer).toMatchObject({ column: 0, waiting: true });
+		expect(filter(824.5).cargo?.column).toBe(1);
+		expect(filter(824.5).transfer).toMatchObject({ column: 0, waiting: true });
 		expect(clone(828).parcels).toEqual([]);
-		expect(clone(829).parcels).toEqual([0]);
+		expect(clone(829.5).parcels).toEqual([0]);
 		expect(clone(889).parcels).toEqual([0, 1, 2]);
 		expect(clone(889).cargo).toBeUndefined();
 		expect(clone(890).cargo).toMatchObject({ from: -0.5, column: 0 });
 		expect(clone(890).parcels).toEqual([1, 2, 0]);
 		expect(clone(903).cargo).toMatchObject({ to: 0.5, column: 3 });
-		expect(clone(904).cargo?.column).toBe(1);
-		expect(at(p, 904).hosts[1].returning).toBe(true);
-		expect(clone(829).parcels).toEqual([0]);
+		expect(clone(904.5).cargo?.column).toBe(1);
+		expect(at(p, 904.5).hosts[1].returning).toBe(true);
+		expect(clone(829.5).parcels).toEqual([0]);
 	});
 
 	it('holds a burst behind the moving tray until it reaches the next reader', () => {
@@ -397,7 +433,7 @@ describe('Reply sources', () => {
 			const p = new Playback(shift, pins);
 			const first = p.receipt.marks.find((m) => m.handoff?.full)!;
 			const by = first.handoff!.by;
-			expect([first.at, by]).toEqual([4424, 4428]);
+			expect([first.at, by]).toEqual([4424.5, 4428.5]);
 			const exit = at(p, first.at - 1).sockets[clone].cargo!;
 			expect(exit).toMatchObject({ from: 0, to: 0.5, column: 3 });
 			expect(exit.end).toBeCloseTo(p.pace.screenAt(first.at));
@@ -405,7 +441,7 @@ describe('Reply sources', () => {
 			expect(p.pace.screenAt(by) - exit.end).toBeGreaterThanOrEqual(300);
 			// The first returned tray remains on the dock until Crew 2
 			// starts its own reply. Leave time to see the missing receipt.
-			expect(p.pace.screenAt(4434) - p.pace.screenAt(by)).toBeGreaterThanOrEqual(400);
+			expect(p.pace.screenAt(4434.5) - p.pace.screenAt(by)).toBeGreaterThanOrEqual(400);
 			expect(p.pace.length).toBeLessThanOrEqual(24000.01);
 			for (let t = first.at; t < by; t += 0.5) {
 				const frame = at(p, t);
@@ -441,11 +477,11 @@ describe('Reply sources', () => {
 			expect(at(play, 829).sockets[i].transfer).toBeUndefined();
 		}
 		expect(signals(at(play, 833))).toEqual([]);
-		expect(signals(at(play, 834))).toEqual([1, 6]);
-		expect(at(play, 834).hosts[1].returning).toBe(true);
-		expect(signals(at(play, 838))).toEqual([]);
+		expect(signals(at(play, 834.5))).toEqual([1, 6]);
+		expect(at(play, 834.5).hosts[1].returning).toBe(true);
+		expect(signals(at(play, 838.5))).toEqual([]);
 		// The next request has its own DB reservation during the reply.
-		expect(working(at(play, 838))).toEqual([1, 6]);
+		expect(working(at(play, 838.5))).toEqual([1, 6]);
 		expect(working(at(play, 970))).toEqual([]);
 		// In a compressed wave the two independent beds still move together.
 		const wave = at(play, 1745).sockets;
@@ -485,9 +521,11 @@ describe('Reply sources', () => {
 			[[2, 2, 2, 2, 1, 1, 2, 0, 0], 1, 6],
 		] as const) {
 			const play = new Playback(shift, pins);
-			expect(working(at(play, 808))).toEqual([filter]);
+			expect(working(at(play, 808.5))).toEqual([filter]);
 			// All eight saved reads enter SQL before Filter's misses.
-			expect(working(at(play, 810))).toEqual([clone]);
+			expect(working(at(play, 810))).toEqual([1, 6]);
+			expect(at(play, 810).sockets[filter].cargo?.column).toBe(0);
+			expect(working(at(play, 814))).toEqual([clone]);
 			expect(working(at(play, 889))).toEqual([clone]);
 			expect(working(at(play, 890))).toEqual([filter]);
 			expect(working(at(play, 969))).toEqual([filter]);
@@ -495,7 +533,7 @@ describe('Reply sources', () => {
 			expect(working(at(play, 1709))).toEqual([filter]);
 			expect(at(play, 1709).sockets[filter].cargo).toBeDefined();
 			expect(working(at(play, 1720))).toEqual([clone]);
-			expect(signals(at(play, 1724))).toEqual([1, 6]);
+			expect(signals(at(play, 1724.5))).toEqual([1, 6]);
 			expect(at(play, 1725).sockets[filter].cargo).toBeUndefined();
 			expect(working(at(play, 1720))).toEqual([clone]);
 		}
@@ -511,7 +549,7 @@ describe('Reply sources', () => {
 			expect(first.routeFault).toMatchObject({ kind: 'unwired', pad: 1, source, output: loose });
 			expect(first.order?.actual).toHaveLength(count);
 			expect(working(at(play, 810))).toEqual([live]);
-			expect(signals(at(play, 824))).toEqual([live]);
+			expect(signals(at(play, 824.5))).toEqual([live]);
 			play.seek(first.at, play.problem);
 			expect(play.modules!.sockets[loose].blocked).toBe(true);
 			expect(play.modules!.sockets[live].blocked).toBe(false);

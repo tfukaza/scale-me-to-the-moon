@@ -138,7 +138,7 @@ function reader(side: 'leftReader' | 'rightReader'): Port<StationPlan> {
 		1,
 		side,
 		side === 'leftReader' ? 'CPU 1' : 'CPU 2',
-		'Filter reads selected workshops. Clone reads the crew box. Reply merges by launch ID, newest first.',
+		'Filter reads workshops. Clone reads the crew box. Each CPU takes 0.5 ms to start and 0.5 ms to pack. It can start another order while storage works.',
 		...tools.map((tool): [string, ReadTool] => [names[tool], tool]),
 	);
 	return {
@@ -272,7 +272,11 @@ function launches(card: LineCard, title: string, brief: string, lesson: string, 
 			{ kind: 'module' },
 		],
 		goals: card.goals.map((goal) => (goal[0] === 'writes' ? ['writes', 'Box updates', goal[2], true] : goal)),
-		load: { ...card.load, orders: true, load: { ...card.load.load, order: 'revision' } },
+		load: {
+			...card.load,
+			orders: true,
+			load: { ...card.load.load, order: 'revision', readerCost: { prep: 0.5, pack: 0.5 } },
+		},
 	};
 }
 const quiet = launches(
