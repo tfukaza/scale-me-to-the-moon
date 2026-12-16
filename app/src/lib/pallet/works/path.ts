@@ -208,6 +208,7 @@ export function measurePath(
 		if (i === 2)
 			return {
 				tier: p.disks,
+				diskLanes: p.db && !p.embedded ? p.disks : 0,
 				offline: !p.db,
 				initialShelf: p.db && !p.embedded ? trial.initialShelves[0] : undefined,
 			};
@@ -216,6 +217,7 @@ export function measurePath(
 			return {
 				offline: !p.copy && p.shards === 1,
 				tier: p.disks,
+				diskLanes: p.copy || p.shards > 1 ? p.disks : 0,
 				initialShelf: p.copy || p.shards > 1 ? trial.initialShelves[1] : undefined,
 			};
 		return {};

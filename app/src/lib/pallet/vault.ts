@@ -2,6 +2,7 @@ import type { Mount } from './tracking';
 import { edgeLanding, edgeChamber, edgePocket, edgeBuffer } from './edge';
 import { box, tray, stamp } from './cargo';
 import type { Item, Tray, Machine } from './yard';
+import type { Mark } from '../game/packet-mark';
 import anchors from './vault.json';
 
 export const vaultArt = '/machines/pallet-vault.png';
@@ -10,6 +11,39 @@ type Point = [number, number];
 const datum = -16;
 const steps = 36;
 const home = anchors.positions[0].record;
+// The side presses work independently. A read goes in empty and comes out
+// with a clone. A write drops its load inside. A miss stays empty throughout.
+export function drawerFrame(job: Mark | undefined, now: number, still: boolean) {
+	const { parked, positions } = anchors.magazine;
+	if (!job || !job.until || now < job.at || now >= job.until) return parked;
+	const write = job.op === 'write';
+	const t = (now - job.at) / (job.until - job.at);
+	// Hold the open drawer briefly at the stops, including the loaded return.
+	const reach = still ? 5 : Math.round(5 * Math.min(1, Math.abs(t * 2 - 1) / 0.65));
+	const loaded = write ? t < 0.5 : t >= 0.5;
+	const version = loaded ? Math.min(2, job.version ?? 0) : 0;
+	const payload = (job.stockKey ?? job.key) % 3;
+	return positions[(write ? 9 : 0) + payload * 3 + version][reach];
+}
+
+export function drawDrives(
+	ctx: Pen,
+	art: HTMLImageElement,
+	x: number,
+	y: number,
+	drives: readonly (Mark | undefined)[],
+	now: number,
+	still: boolean,
+) {
+	// Paint from the bottom up so the next shelf hides the back of the lower one.
+	const offsets = anchors.magazine.offsets;
+	for (let i = 1; i < drives.length && i <= offsets.length; i++) {
+		const base = y + offsets[i - 1];
+		stamp(ctx, art, x, base, anchors.magazine.casing);
+		stamp(ctx, art, x, base, drawerFrame(drives[i], now, still));
+	}
+}
+
 export function landing(pad: Machine, x: number, y: number): Point {
 	if (pad === 'edge') return edgeLanding(x, y);
 	return pad === 'empty' ? [x - 29, y + 14] : [x + home[0], y + datum + home[1] + 7];

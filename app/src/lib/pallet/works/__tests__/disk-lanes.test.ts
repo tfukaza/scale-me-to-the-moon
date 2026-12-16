@@ -1,0 +1,79 @@
+import { expect, it } from 'vitest';
+import { PacketLine, stockRoute } from '../../../game/resources/packet-line';
+import { drawerFrame } from '../../vault';
+import { magazine } from '../../vault.json';
+import { campaign } from '../course';
+import { Playback, StationView } from '../playback';
+
+const shift = (key: string) => campaign.find((s) => s.key === 'kits/' + key)!;
+
+it('keeps the first row on the lift through an overlapping read and hands off each lane independently', () => {
+	const run = new Playback(shift('catalog/1'), [1, 0]);
+	const pg = run.stations[2];
+	const keys = (ms: number) => {
+		run.seek(ms);
+		expect(pg.work?.mark).toBe(pg.drives[0]);
+		return pg.drives.map((m) => m?.stockKey);
+	};
+	expect(keys(0)).toEqual([undefined, undefined]);
+	expect(keys(13)).toEqual([0, undefined]);
+	expect(keys(28)).toEqual([0, 1]);
+	const orange = pg.drives[1]!;
+	expect(orange).toMatchObject({ at: 28, until: 60, diskLane: 1, op: 'read' });
+	expect(drawerFrame(orange, 28, false)).toEqual(magazine.positions[3][5]);
+	expect(keys(44)).toEqual([0, 1]);
+	expect(pg.waiting.map((m) => m.key)).toEqual([2]);
+	expect(keys(45)).toEqual([2, 1]);
+	expect(pg.waiting.length).toBe(0);
+	expect(drawerFrame(pg.drives[1], 59, false)).toEqual(magazine.positions[4][5]);
+	expect(keys(60)).toEqual([2, 3]);
+	expect(keys(run.receipt.duration)).toEqual([undefined, undefined]);
+	expect(keys(28)).toEqual([0, 1]);
+	expect(pg.drives[1]).toBe(orange);
+	expect(run.passed).toBe(true);
+});
+
+it('shows installed lanes separately from the work that acquired them', () => {
+	for (const [id, pins, lanes, peak, pass] of [
+		['catalog/1', [0, 0], 1, 1, false],
+		['catalog/1', [2, 0], 4, 3, false],
+		['catalog/2', [1, 1], 2, 1, false],
+		['catalog/2', [1, 2], 2, 2, true],
+		['on-call/2', [0, 1], 2, 2, true],
+		['midnight-drop/1', [1, 2, 2, 0, 0], 4, 4, true],
+	] as const) {
+		const p = new Playback(shift(id), pins);
+		const pg = p.stations[2];
+		expect(pg.drives).toHaveLength(lanes);
+		let busiest = 0;
+		for (const m of p.receipt.marks) {
+			if (m.diskLane === undefined) continue;
+			p.seek(m.at);
+			expect(pg.drives[m.diskLane]).toBe(m);
+			busiest = Math.max(busiest, pg.drives.filter(Boolean).length);
+		}
+		expect(busiest, id).toBe(peak);
+		expect(p.passed, id).toBe(pass);
+	}
+});
+
+it('unloads a write, keeps a miss empty and parks at the exact end in reduced motion', () => {
+	const requests = [
+		{ at: 0, key: 0 },
+		{ at: 0, key: 2, put: 2 },
+	];
+	const run = new PacketLine({ requests }, { ...stockRoute, api: 2, disks: 2 }, 7143).finish();
+	const pg = new StationView('store', 2, 32, run.marks);
+	pg.seek(25);
+	const write = pg.drives[1]!;
+	expect(write).toMatchObject({ op: 'write', version: 2, stockKey: 2 });
+	const miss = { ...write, op: 'read' as const, version: undefined, shelf: [] };
+	expect(drawerFrame(write, write.at, true)).toEqual(magazine.positions[17][5]);
+	expect(drawerFrame(write, write.until! - 1, true)).toEqual(magazine.positions[15][5]);
+	expect(drawerFrame(miss, miss.at, true)).toEqual(magazine.positions[6][5]);
+	expect(drawerFrame(miss, miss.until! - 1, true)).toEqual(magazine.positions[6][5]);
+	expect(drawerFrame(write, write.until!, true)).toBe(magazine.parked);
+	pg.seek(write.until!);
+	expect(pg.drives[1]).toBeUndefined();
+	expect(pg.shelf).toContainEqual({ key: 2, version: 2 });
+});

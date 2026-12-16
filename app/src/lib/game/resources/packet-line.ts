@@ -332,7 +332,8 @@ export class PacketLine {
 		if (slot.start > t) {
 			// Keep the reservation for this call, even if later calls reuse its key.
 			this.appWait.set(d, slot.start - t);
-			this.mark(pad, 'wait', d.key, 'Wait ' + ms(slot.start - t) + ' ms for an app slot.', 0, slot.start);
+			const wait = this.mark(pad, 'wait', d.key, 'Wait ' + ms(slot.start - t) + ' ms for an app slot.', 0, slot.start);
+			wait.waitingFor = d.put ? 'write' : 'read';
 		}
 		let service: Mark;
 		this.at(slot.start, () => {
@@ -511,6 +512,7 @@ export class PacketLine {
 			);
 			// The sled exposes the requested row. A write carries its new edition
 			// on the lift until its commit actually changes the row below.
+			if (!p.embedded) mark.diskLane = slot.lane;
 			mark.stockKey = d.key;
 			mark.shelf = stored ? this.exposed(disk, stored) : [];
 		});

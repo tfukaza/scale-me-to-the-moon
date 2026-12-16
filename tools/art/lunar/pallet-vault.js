@@ -353,3 +353,81 @@ export function vaultDrive(phase, read, reverse = false) {
 		scale,
 	).data;
 }
+
+// A second spindle occupies the lower service hatch. The four-lane
+// configuration fills all three hatches. One 26-unit casting pitch fits
+// between the foot and lintel. Project each from the same machine origin.
+const railZ = -6;
+const levels = [4, 30, 56];
+export function magazineMounts() {
+	const base = projectPoint(44, railZ, levels[0]);
+	return levels.map((h) => projectPoint(44, railZ, h)[1] - base[1]);
+}
+
+// Down inside the press the steel drawer is the pallet. Leave clearance
+// between the runners, the returning parcel and the front address plate.
+function cartridge({ block, box }, x, z, y, key, version) {
+	const stripe = [0x1dafa0, 0xb64e52, 0xab7adb][key];
+	const label = lamp([0x70f9df, 0xff9a92, 0xdaaaff][key]);
+	block(x, z, y, 16.8, 16.8, 0.9, navy);
+	for (const side of [-1, 1]) {
+		block(x, z + side * 8, y + 0.9, 17.6, 1.6, 2.5, rim);
+		block(x + side * 8, z, y + 0.9, 1.5, 14.2, 2.2, nickel);
+	}
+	for (const offset of [-5, 0, 5]) block(x + offset, z, y + 0.9, 3.4, 13.7, 1, pewter);
+	box(x + 8.9, z, y + 1, 0.6, 6, 2, label);
+	if (!version) return;
+	block(x, z, y + 1.9, 11.4, 11.4, 9, 0x848e93);
+	block(x, z, y + 10.9, 12, 12, 1.5, 0xbac0b9);
+	block(x, z, y + 2.1, 12.4, 3.8, 10.6, stripe);
+	block(x, z, y + 2.3, 3.8, 12.4, 10.7, stripe);
+	box(x + 6.35, z, y + 5.1, 0.6, 4.6, 4.3, label);
+	if (version > 1) {
+		block(x - 3.5, z, y + 12.8, 3.2, 7, 1.3, 0x994637);
+		for (const side of [-1, 1]) box(x - 3.5, z + 1.5 * side, y + 14.1, 3.1, 1.1, 0.5, lamp(0xfff8d6));
+	}
+}
+
+// Bake the drawer, open pallet and parcel with the cheeks and lip in the
+// same depth pass. Every frame includes the complete occluding housing.
+export function magazineFrame(key, write, version, step, reverse = false) {
+	return releaseFrame(
+		(m, first, move, scene) => {
+			const start = first();
+			const { block, box, shaft } = m;
+			const z = railZ,
+				y = levels[0],
+				busy = key >= 0;
+			const extend = busy ? step / 5 : 0;
+			const x = 49 + 13 * extend;
+			// The pneumatic socket replaces the access cover on the right wall.
+			block(42, z, y, 6, 35, 25.6, cobalt);
+			block(45, z, y + 2, 1.2, 29, 21.6, recess);
+			block(54, z, y, 23.2, 34, 3, iron);
+			block(51.5, z, y + 23, 16, 34, 2.2, blue);
+			block(59.9, z, y + 23, 1.2, 34, 2, rim);
+			// Rolled cover, inspection slots and the far end of the return spring.
+			for (const offset of [-8, -4, 0, 4, 8])
+				block(51.5, z + offset, y + 25.2, 8, 1.8, 0.35, navy);
+			block(52, z + 17, y + 6, 12, 1.3, 14, cobalt);
+			for (const height of [8, 18]) shaft(52, z + 17.8, y + height, 1.2, 0.8, shoe);
+			block(52, z + 17.8, y + 11, 10, 1, 3.8, casting);
+			for (const d of [-1, 1]) {
+				block(52, z + d * 15, y + 3, 17, 3.9, 20, navy);
+				block(61, z + d * 15, y + 3, 2.4, 3.9, 20, blue);
+				block(54, z + d * 11, y + 3, 22, 2.4, 2.2, shoe);
+				for (const h of [5, 20]) shaft(62, z + d * 15, y + h, 1.25, 1.2, nickel, true);
+			}
+			block(x, z, y + 3.2, 20, 19, 2.7, pewter);
+			block(x + 10, z, y + 2.8, 1.8, 19.5, 4, iron);
+			box(x + 11, z, y + 3.6, 0.8, 14, 2.1, busy ? lamp(write ? 0x94e7b6 : 0x8ad9ff) : casting);
+			if (busy) cartridge(m, x, z, y + 5.9, key, version);
+			for (let i = start; i < first(); i++) scene.children[i].renderOrder = reverse ? first() - i : i;
+		},
+		width,
+		depth,
+		ox,
+		oy,
+		scale,
+	).data;
+}

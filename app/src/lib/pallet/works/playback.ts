@@ -163,6 +163,8 @@ export class StationView {
 	private readonly initialShelf: readonly Item[];
 	readonly shelf: Item[] = [];
 	readonly waiting: Mark[] = [];
+	/** The front hoist is lane zero. Subsequent drives have independent drawers. */
+	readonly drives: (Mark | undefined)[] = [];
 	cacheProgress = 0;
 	constructor(
 		readonly kind: Machine,
@@ -174,6 +176,8 @@ export class StationView {
 		fitted?: Fitted,
 	) {
 		this.initialShelf = fitted?.initialShelf ?? [];
+		this.drives.length = fitted?.diskLanes ?? 0;
+		this.drives.fill(undefined);
 		this.shelf.push(...this.initialShelf);
 		if (kind === 'queue') {
 			if (marks.some((m) => m.pad === indexOnDeck && m.log?.action === 'append'))
@@ -207,7 +211,7 @@ export class StationView {
 					// The intake and module deck share all three parcel shapes.
 					// Only the ejection animation has a two-column sprite sheet.
 					key: 1 + (m.op === 'drop' ? shape(m) % 2 : shape(m)),
-					kind: 'edit',
+					kind: m.waitingFor === 'read' ? 'read' : 'edit',
 					arrive: m.at,
 					start: until,
 					end: until,
@@ -256,6 +260,7 @@ export class StationView {
 		this.log?.seek(now);
 		if (now < this.time) {
 			this.index = this.shelf.length = 0;
+			this.drives.fill(undefined);
 			this.shelf.push(...this.initialShelf);
 			this.work = this.reject = this.last = this.loss = undefined;
 		}
@@ -267,14 +272,18 @@ export class StationView {
 			if (m.wipe) {
 				this.shelf.length = 0;
 				this.work = undefined;
+				this.drives.fill(undefined);
 			}
 			if (m.op === 'off') {
 				this.loss = m;
 				this.work = undefined;
+				this.drives.fill(undefined);
 			} else if (m.op === 'drop') this.reject = m;
 			else if (m.op !== 'wait') {
 				if (this.loss && this.loss.until === undefined) this.loss = undefined;
+				if (m.diskLane !== undefined) this.drives[m.diskLane] = m;
 				if (
+					(m.diskLane === undefined || m.diskLane === 0) &&
 					!m.completesService &&
 					(!this.work ||
 						this.work.until <= m.at ||
@@ -289,6 +298,11 @@ export class StationView {
 					if (m.purge) {
 						this.expire(m.at);
 						this.evict(s);
+					}
+					if (m.diskLane) {
+						// A separate drawer has its own stock window. Do not move
+						// the row already on the front fork out from under it.
+						continue;
 					}
 					if (m.shelf) {
 						this.shelf.length = 0;
@@ -305,6 +319,10 @@ export class StationView {
 		if (this.loss && (this.loss.until ?? Infinity) <= now) this.loss = undefined;
 		if (this.reject && this.reject.at + this.span <= now) this.reject = undefined;
 		if (this.work && this.work.until <= now) this.work = undefined;
+		for (let i = 0; i < this.drives.length; i++) {
+			const job = this.drives[i];
+			if (job && (job.until ?? job.at) <= now) this.drives[i] = undefined;
+		}
 		if (this.kind === 'cache') {
 			this.expire(now);
 			this.cacheProgress = 0;

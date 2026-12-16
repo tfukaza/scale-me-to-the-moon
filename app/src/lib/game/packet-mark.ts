@@ -87,6 +87,8 @@ export interface Mark {
 	queue?: { pool: number; processor: number; service: number };
 	/** The storage operation requested at admission, before the row is looked up. */
 	waitingFor?: 'read' | 'write';
+	/** Actual processor reservation at the disk, independent of connection count. */
+	diskLane?: number;
 	/** Physical CPU socket reserved on this pad, zero-based even across empty bays. */
 	cpu?: number;
 	/** Destination chosen at dispatch, before the next machine admits the call. */

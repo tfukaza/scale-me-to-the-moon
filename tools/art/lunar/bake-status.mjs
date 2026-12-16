@@ -17,7 +17,7 @@ try {
 		const { mounts, ejector } = await import('/pallet-intake.js');
 		return { slots: mounts(), ejector: ejector() };
 	});
-	for (const [part, count] of Object.entries({ bed: 1, lip: 1, gate: 6, drop: 18 })) {
+	for (const [part, count] of Object.entries({ bed: 1, lip: 1, gate: 6, drop: 18, pallet: 3 })) {
 		const row = [];
 		for (let i = 0; i < count; i++) {
 			const data = await page.evaluate(

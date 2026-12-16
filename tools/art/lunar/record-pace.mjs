@@ -27,6 +27,7 @@ const modes = [
 	'jobs',
 	'encoder',
 	'queues',
+	'disks',
 	'printer',
 	'cache',
 	'access',
@@ -36,8 +37,8 @@ if (!modes.includes(name)) throw Error('Choose ' + modes.join(', '));
 mkdirSync(output, { recursive: true });
 const browser = await chromium.launch();
 const fps = 25;
-const towerHeight = name === 'queues' ? 304 : 246;
-const followPlate = ['encoder', 'queues', 'printer', 'cache'].includes(name);
+const towerHeight = name === 'queues' ? 304 : name === 'disks' ? 274 : 246;
+const followPlate = ['encoder', 'queues', 'printer', 'cache', 'disks'].includes(name);
 const swap = name === 'swap';
 const adjacent = name === 'adjacent';
 const floors = name === 'floors';
@@ -54,7 +55,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 				? { width: 1160, height: 826 }
 				: { width: 980, height: 936 },
 	};
-	const close = { deviceScaleFactor: 4, viewport: { width: 1060, height: 976 } };
+	const close = { deviceScaleFactor: name === 'disks' ? 2 : 4, viewport: { width: 1060, height: 976 } };
 	const deck = { deviceScaleFactor: 1.5, viewport: { width: 1200, height: 880 } };
 	const tower = { deviceScaleFactor: 4, viewport: { width: 1360, height: 747 } };
 	const opener = { deviceScaleFactor: 2, viewport: { width: 960, height: 540 } };
@@ -497,6 +498,11 @@ try {
 		await film('render-farm', 1, 5, { pad: 3, clip: 'dedicated' });
 		await film('render-farm', 1, 6, { pad: 3, clip: 'loaded', pins: [2, 1, 1, 2] });
 		await stitch(['dedicated', 'loaded'], 'optical-printer');
+	} else if (name === 'disks') {
+		// Same deliveries and 32 ms reads. Only the fitted disk lanes change.
+		for (const [setting, clip] of ['single', 'double', 'four'].entries())
+			await film('catalog', 1, 6, { pad: 2, clip, pins: [setting, 0] });
+		await stitch(['single', 'double', 'four'], 'postgres-lanes');
 	} else if (name === 'queues') {
 		// A dedicated lane with and without borrowing, then weighted dispatch
 		// from a single line. The crop stays registered to RabbitMQ.

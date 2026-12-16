@@ -119,6 +119,8 @@ export interface Fitted {
 	/** A complete machine history when the journal keeps only selected examples. */
 	activity?: readonly Mark[];
 	lanes?: 1 | 2;
+	/** Independent storage processors, including the main lift. */
+	diskLanes?: number;
 	policy?: Readonly<DispatchPolicy>;
 	/** Broker lanes in the order this consumer can take work. */
 	sources?: readonly (0 | 1)[];

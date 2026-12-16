@@ -71,7 +71,7 @@ function message(m, key, write) {
 	}
 }
 
-function skid(m, key, write) {
+export function skid(m, key, write) {
 	const { block, box, shaft } = m;
 	block(0, 0, 0, 23.8, 23.8, 1.8, iron);
 	for (let i = -2; i <= 2; ++i) shaft(i * 4, 0, 2.3, 1.3, 20.2, pewter);

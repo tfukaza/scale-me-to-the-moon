@@ -16,6 +16,30 @@ const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
 const info = { positions: [] };
 try {
 	const page = await artStudio(browser);
+	const drawer = async (key, write, version, step) =>
+		stableFrame(
+			page,
+			async (args) => (await import('/pallet-vault.js')).magazineFrame(...args),
+			[key, write, version, step],
+			'Vault drawer ' + [key, write, version, step].join('/'),
+		);
+	const offsets = await page.evaluate(async () => (await import('/pallet-vault.js')).magazineMounts());
+	const positions = [];
+	for (const write of [false, true])
+		for (let key = 0; key < 3; key++)
+			for (let version = 0; version < 3; version++) {
+				const row = [];
+				for (let step = 0; step < 6; step++) row.push(await drawer(key, write, version, step));
+				positions.push(row);
+			}
+	const parked = await drawer(-1, false, 0, 0);
+	const casing = housing([parked, ...positions.flat()]);
+	info.magazine = {
+		offsets,
+		casing,
+		parked: atlas.add(parked),
+		positions: positions.map((row) => row.map((frame) => atlas.add(frame))),
+	};
 	function bitmap(data, name) {
 		return raster(PNG.sync.read(Buffer.from(data, 'base64')), 6, 'vault ' + name);
 	}

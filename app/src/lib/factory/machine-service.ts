@@ -5,7 +5,7 @@ import { endOfService, type Incident } from './incidents';
  * entry is when that core is next free, one task runs per core, and `free` tracks the earliest of them.
  */
 export interface Processor { free: number; lanes?: number[] }
-export type ServiceSlot = { start: number; end: number; waiting: number };
+export type ServiceSlot = { start: number; end: number; waiting: number; lane?: number };
 
 /**
  * Reserves `processor` for one task arriving at `at`, in arrival order, on a machine that serves `rate` tasks
@@ -26,7 +26,7 @@ export function reserveService(processor: Processor, at: number, rate: number, w
 		lanes[lane] = end;
 		processor.free = lanes[earliestLane(lanes)];
 	} else processor.free = end;
-	return { start, end, waiting: Math.ceil((start - at) * (lanes?.length ?? 1) / duration) };
+	return { start, end, waiting: Math.ceil((start - at) * (lanes?.length ?? 1) / duration), lane: lanes ? lane : 0 };
 }
 
 function earliestLane(lanes: readonly number[]) {

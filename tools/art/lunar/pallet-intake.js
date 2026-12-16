@@ -2,6 +2,7 @@
 // The left ejector uses a separate exit so a refusal can't cover a waiting file.
 import * as T from 'three';
 import { paper } from './pallet-receipts.js';
+import { skid } from './pallet.js';
 import { projectPoint } from './infrastructure.js';
 import { releaseFrame } from './models.js';
 import { dark, iron, nickel, pewter, lamp } from './mechanics.js';
@@ -79,6 +80,18 @@ function gate(m, stroke) {
 export function intakeFrame(part, step) {
 	return releaseFrame(
 		(m, head, move, scene) => {
+			if (part === 'pallet') {
+				// The 18-unit pitch leaves a 16-unit well between dividers.
+				// Runners raise the open deck above the fixed retaining lip.
+				for (const x of [-5, 5]) m.block(x, 0, 2, 3, 12, 4, iron);
+				const start = head();
+				skid(m, step, false);
+				for (const mesh of scene.children.slice(start)) {
+					mesh.scale.multiplyScalar(0.64);
+					mesh.position.multiplyScalar(0.64);
+					mesh.position.y += 6;
+				}
+			}
 			if (part === 'drop') {
 				// The spring tips the punched ticket around its own centre as it falls.
 				const start = head(),

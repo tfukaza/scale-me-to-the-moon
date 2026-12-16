@@ -122,6 +122,16 @@ In [A changed nozzle](http://localhost:5173/campaign?chapter=indexes&goal=1), ex
 
 [Watch the vault at 1×](recordings/postgres-vault.mp4). The elephant’s trunk drives the winch. Its left ear opens as the rack takes a write or applies a replicated copy. Its right ear opens for a successful read. A missing record leaves the lift parked.
 
+[Compare one, two and four lanes at 1×](recordings/postgres-lanes.mp4) on [Twelve different kits](http://localhost:5173/campaign?chapter=catalog). Each shot follows the first six seconds of the same workload. The front lift handles the first lane. A second lane opens a drawer in the service wall. Four lanes fill all three hatches. A pale blue lip marks a read. Its tray returns with a copy when the record exists.
+
+| Lanes | Watch during the first 60 ms | On time | Lease |
+| --- | --- | ---: | ---: |
+| 1 | The orange order waits outside until the turquoise copy leaves the rack. | 3/12 | 11 cr |
+| 2 | The side drawer takes orange at 28 ms. Turquoise finishes at 45 ms and the front takes violet. Orange stays in the drawer until 60 ms. | 12/12 | 14 cr |
+| 4 | Arrivals are 15 ms apart, so at most three of these 32 ms reads overlap. The idle capacity still costs rent. | 12/12 | 20 cr |
+
+Try [Twenty empty trays](http://localhost:5173/campaign?chapter=catalog&goal=2) with two lanes and one open connection. Only one drive can work at a time. Raise the connection limit and watch where the waiting trays collect. Node.js shows up to three waiting requests. A loaded write brings a carton, and a read carries its stamp on an empty pallet.
+
 ## A copy, a save receipt and a job ID
 
 [Follow the three trips at 1×](recordings/save-and-clone.mp4) on [The new nozzle](http://localhost:5173/campaign?chapter=first-server). The blue tray belongs to Clone. The lit lead on the platform tells you which tool is replying. The moving pulse on the long fiber carries that reply.
@@ -381,6 +391,9 @@ node tools/art/lunar/verify-modules.mjs --phone
 node tools/art/lunar/verify-mounts.mjs
 node tools/art/lunar/verify-floors.mjs
 node tools/art/lunar/record-pace.mjs opener
+node tools/art/lunar/record-pace.mjs disks
+node tools/art/lunar/bake-vault.mjs --verify
+node tools/art/lunar/bake-status.mjs --verify
 node tools/art/lunar/record-pace.mjs cache
 node tools/art/lunar/record-pace.mjs through
 node tools/art/lunar/record-pace.mjs floors

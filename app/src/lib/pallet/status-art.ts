@@ -58,6 +58,7 @@ export function intake(
 	paper: HTMLImageElement,
 	x: number,
 	y: number,
+	readLoad: 'claim' | 'pallet' = 'claim',
 ) {
 	const rack = parts.intake;
 	return (view: Intake, now: number, still: boolean) => {
@@ -66,8 +67,9 @@ export function intake(
 			const [dx, dy] = rack.slots[k],
 				order = view.waiting[k],
 				key = Number(order.key) - 1;
-			if (order.kind === 'read') claim(c, paper, x + dx, y - 16 + dy, key);
-			else box(c, x + dx, y - 16 + dy, key, 1);
+			if (order.kind !== 'read') box(c, x + dx, y - 16 + dy, key, 1);
+			else if (readLoad === 'pallet') stamp(c, sheet, x + dx, y + dy, rack.pallet[key]);
+			else claim(c, paper, x + dx, y - 16 + dy, key);
 		}
 		stamp(c, sheet, x, y, rack.lip[0]);
 		const newest = view.refused.at(-1);

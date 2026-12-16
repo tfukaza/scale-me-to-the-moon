@@ -7,10 +7,11 @@ describe('reserveService cores', () => {
 		setLanes(cpu, 4, 0);
 		// 120 tasks/s across four cores: each task takes 4 × 1000 / 120 ms on its core.
 		const slots = [0, 1, 2, 3].map(() => reserveService(cpu, 0, 120, Infinity));
+		expect(slots.map((slot) => slot !== 'queue' && slot.lane)).toEqual([0, 1, 2, 3]);
 		for (const slot of slots) expect(slot).toMatchObject({ start: 0, end: 4000 / 120 });
 		expect(busyLanes(cpu, 1)).toBe(4);
 		// The fifth waits for the first core to free.
-		expect(reserveService(cpu, 0, 120, Infinity)).toMatchObject({ start: 4000 / 120 });
+		expect(reserveService(cpu, 0, 120, Infinity)).toMatchObject({ start: 4000 / 120, lane: 0 });
 	});
 
 	it('keeps full-load throughput equal to the machine rate', () => {

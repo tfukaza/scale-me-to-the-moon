@@ -21,7 +21,7 @@ import { paintSorter } from '../../factory/floor-conveyor';
 import { floorAspectRatio } from '../../factory/isometric';
 import { packetContents } from '../../game/packet-mark';
 
-import { vault, vaultArt } from '../vault';
+import { vault, vaultArt, drawDrives } from '../vault';
 import { drawEdge, edgeArt } from '../edge';
 import { intake, statusArt } from '../status-art';
 import { receiptArt } from '../receipt-art';
@@ -309,7 +309,7 @@ export function printFloor(
 	const partSheet = all[partArt],
 		jointSheet = all[jointArt];
 	const order = coords.map((_, i) => i).sort((i, j) => coords[i].y - coords[j].y);
-	const storage = coords.map(({ x, y }) => intake(c, all[statusArt], all[receiptArt], x, y));
+	const storage = coords.map(({ x, y }) => intake(c, all[statusArt], all[receiptArt], x, y, 'pallet'));
 	const lines = new Map<number, ReturnType<typeof fiber>>();
 	const aprons = coords.map((): (() => void)[] => []);
 	const platforms = new Map<number, ReturnType<typeof platformFloor>>();
@@ -351,6 +351,8 @@ export function printFloor(
 		// already occupy the front service wall.
 		if (
 			platforms.has(i) ||
+			// The service hatches replace the generic strip of fitted parts.
+			(postgres[i] && receipt.fitted?.[i]?.diskLanes) ||
 			stations[i].kind === 'cache' ||
 			receipt.fitted?.[i]?.offline ||
 			stations[i].encoder ||
@@ -687,7 +689,7 @@ export function printFloor(
 								x,
 								y,
 								s.kind === 'replica',
-								s.shelf,
+								s.drives[0]?.shelf ?? s.shelf,
 								s.work?.tray,
 								now,
 								reduced,
@@ -702,6 +704,7 @@ export function printFloor(
 										? m.op
 										: 'idle',
 							);
+							if (s.drives.length > 1 && postgres[i]) drawDrives(c, all[vaultArt], x, y, s.drives, now, reduced);
 							break;
 						case 'cache':
 							drawEdge(
