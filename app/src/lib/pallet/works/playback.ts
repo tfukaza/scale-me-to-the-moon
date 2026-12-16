@@ -146,6 +146,7 @@ interface Stroke {
 	tray: Tray;
 	item: Item;
 	removed?: EdgeRelease;
+	bank?: { start: number; period: number };
 }
 export class StationView {
 	readonly intake = new Intake();
@@ -161,6 +162,7 @@ export class StationView {
 	private time = -Infinity;
 	last?: Mark;
 	work?: Stroke;
+	batchPhase?: number;
 	reject?: Mark;
 	loss?: Mark;
 	private readonly initialShelf: readonly Item[];
@@ -194,6 +196,7 @@ export class StationView {
 		} else if (kind === 'app' && fitted?.cores && pace)
 			this.cores = new CoreTrace(indexOnDeck, fitted.cores, marks, pace);
 		this.pickup = this.worker?.pickup ?? [];
+		let previousWrite: Stroke | undefined;
 		for (const receipt of marks) {
 			if (receipt.pad !== indexOnDeck) continue;
 			const m = receipt;
@@ -208,6 +211,19 @@ export class StationView {
 				tray: crate(m, until - m.at),
 				item: { key: m.stockKey ?? shape(m), version: m.version ?? 1 },
 			});
+			if (pace && m.batch && m.batch.total > 1) {
+				// One lift handles a run of consecutive row writes. Divide the
+				// measured run into whole trips close to 800 ms on screen. A
+				// queue gap or an intervening read returns the empty lift home.
+				const same = previousWrite && previousWrite.until === m.at &&
+					previousWrite.mark.batch!.index + 1 === m.batch.index &&
+					previousWrite.mark.diskLane === m.diskLane && previousWrite.mark.stockKey === m.stockKey;
+				const bank = (same && previousWrite?.bank) || { start: pace.screenAt(m.at), period: 0 };
+				const span = pace.screenAt(until) - bank.start;
+				bank.period = span / Math.max(1, Math.round(span / 800));
+				previousWrite = this.strokes[this.strokes.length - 1];
+				previousWrite.bank = bank;
+			}
 			if (kind === 'app' && (m.op === 'wait' || m.op === 'drop'))
 				this.stays.push({
 					id: this.stays.length,
@@ -314,6 +330,7 @@ export class StationView {
 						for (const item of m.shelf) this.shelf.push(item);
 					} else if (
 						!m.purge &&
+						!m.batch &&
 						!m.wipe &&
 						(m.op === 'copy' || m.op === 'write' || (m.op === 'read' && (this.kind !== 'cache' || m.version)))
 					)
@@ -324,6 +341,10 @@ export class StationView {
 		if (this.loss && (this.loss.until ?? Infinity) <= now) this.loss = undefined;
 		if (this.reject && this.reject.at + this.span <= now) this.reject = undefined;
 		if (this.work && this.work.until <= now) this.work = undefined;
+		const bank = this.work?.bank;
+		this.batchPhase = bank?.period && this.pace
+			? ((this.pace.screenAt(now) - bank.start) / bank.period) % 1
+			: undefined;
 		for (let i = 0; i < this.drives.length; i++) {
 			const job = this.drives[i];
 			if (job && (job.until ?? job.at) <= now) this.drives[i] = undefined;

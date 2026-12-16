@@ -170,6 +170,7 @@ export function vault(
 	postgres?: 'idle' | 'read' | 'write' | 'copy',
 	magazine = false,
 	queued = false,
+	batchPhase?: number,
 ) {
 	// A lease transfer or a recovered link may light the station, but
 	// neither supplies a record for the fork to carry.
@@ -186,8 +187,13 @@ export function vault(
 		!!job && job.receipt?.matched === undefined && (writing ? accepts : slot < records.length);
 	// Only the front two stock positions are visible.
 	slot = Math.min(slot, anchors.pockets.length - 1);
-	const progress =
-		job && job.end > job.start ? Math.min(1, Math.max(0, (now - job.start) / (job.end - job.start))) : 0;
+	// After seating a batch, return the fork empty instead of flying
+	// the carton back out or jumping straight to the receiving end.
+	const cycle = still ? undefined : batchPhase;
+	const returning = cycle !== undefined && cycle >= 0.65;
+	const progress = cycle !== undefined
+		? (returning ? (1 - cycle) / 0.35 : cycle / 0.65)
+		: job && job.end > job.start ? Math.min(1, Math.max(0, (now - job.start) / (job.end - job.start))) : 0;
 	// At each end of a PostgreSQL stroke the carriage seats over the
 	// receiver. Move the load through the deck before the hoist travels.
 	const dock = Math.min(progress, 1 - progress);
@@ -211,7 +217,7 @@ export function vault(
 	for (let j = 0; j < Math.min(records.length, anchors.pockets.length); j++) {
 		// In the replay the new shelf entry is already recorded. Show it once,
 		// supported by the moving fork, until it seats at the shelf.
-		if (contact && writing && j === slot && records[j].version === order?.version) continue;
+		if (!returning && contact && writing && j === slot && records[j].version === order?.version) continue;
 		const item = records[j];
 		const [dx, dy] = anchors.pockets[j];
 		box(ctx, x + dx, y + datum + dy + 7, item.key, item.version);
@@ -220,7 +226,7 @@ export function vault(
 		const cover = anchors.shutter[Math.round(dock * 8 * anchors.shutter.length)];
 		if (cover) stamp(ctx, art, x, y, cover);
 	}
-	if (job && order) {
+	if (job && order && !returning) {
 		const { table, record } = anchors.positions[index];
 		if (receive) {
 			const carrier = order.write ? 'write' : 'read';

@@ -735,6 +735,7 @@ export function printFloor(
 										: 'idle',
 								magazines[i],
 								waitingPickup(m),
+								s.batchPhase,
 							);
 							if (s.drives.length > 1 && postgres[i]) drawDrives(c, all[vaultArt], x, y, s.drives, now, reduced);
 							break;
