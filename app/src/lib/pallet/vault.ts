@@ -45,23 +45,35 @@ export function vault(
 	alarm: boolean,
 	mount: Mount,
 	copying = false,
+	postgres?: 'idle' | 'read' | 'write' | 'copy',
 ) {
+	// A lease transfer or a recovered link may light the station, but
+	// neither supplies a record for the fork to carry.
+	if (postgres === 'idle') job = undefined;
 	const order = job?.order;
-	// A follower accepts applied copies but refuses direct writes. Do not
-	// infer the operation from the presence of a connected copy module.
+	// The campaign supplies only admitted operations. A measured write
+	// on the former follower is real after promotion. In the original
+	// yard a follower still refuses direct writes and only applies copies.
 	const writing = copying || !!order?.write;
+	const accepts = !replica || copying || postgres === 'write';
 	let slot = 0;
 	while (slot < records.length && records[slot].key !== order?.key) slot++;
 	const contact =
-		!!job && job.receipt?.matched === undefined && (writing ? copying || !replica : slot < records.length);
+		!!job && job.receipt?.matched === undefined && (writing ? accepts : slot < records.length);
 	// Only the front two stock positions are visible.
 	slot = Math.min(slot, anchors.pockets.length - 1);
 	const progress =
 		job && job.end > job.start ? Math.min(1, Math.max(0, (now - job.start) / (job.end - job.start))) : 0;
 	const step = contact ? (still ? 16 : Math.round(steps * (writing ? progress : 1 - progress))) : 0;
 	const index = step + (contact ? slot : 0) * (steps + 1);
-	stamp(ctx, art, x, y, anchors.housing);
+	stamp(ctx, art, x, y, postgres ? anchors.postgres : anchors.housing);
 	stamp(ctx, art, x, y, anchors.positions[index].lift);
+	if (postgres) {
+		// The viewer's left ear drives a write, the right one a read. Each
+		// stroke follows its own lift with no independent animation clock.
+		const reach = contact ? (still ? 6 : Math.round(12 * Math.min(progress, 1 - progress))) : 0;
+		stamp(ctx, art, x, y, anchors.drive[reach > 0 && !writing ? reach + 6 : reach]);
+	}
 	if (replica) moduleFrame(ctx, art, x, y, 0);
 	if (phase >= 0) {
 		const jaw = copying && !still ? Math.round(4 * Math.sin(Math.PI * progress)) : phase;

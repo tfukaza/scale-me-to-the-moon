@@ -3,6 +3,7 @@
 import * as T from 'three';
 import { releaseFrame } from './models.js';
 import { projectPoint } from './infrastructure.js';
+import { postgresHead, postgresTrunk } from './guestbook.js';
 import { dark, iron, pewter, nickel, lamp, ease, panel } from './mechanics.js';
 // Blue phosphate housings, blackened steel and rubbed aluminium guides.
 const blue = 0x476985,
@@ -42,7 +43,7 @@ function cover(w, h, bevel) {
 	shape.closePath();
 	return shape;
 }
-function roof({ block, profile, shaft, post }) {
+function roof({ block, profile, post }) {
 	profile(cover(40, 15, 9), 0, -39, 88, 79, blue);
 	for (const z of [-35, 30]) {
 		profile(cover(41, 16, 9), 0, z, 88, 5, casting);
@@ -58,6 +59,8 @@ function roof({ block, profile, shaft, post }) {
 		}
 		for (const z of [-24, 22]) post(x * 1.8, z, 104.7, 1.2, 1, shoe);
 	}
+}
+function lintel({ block, shaft }) {
 	block(0, 40, 86, 81, 5, 9, casting);
 	block(0, 43, 87, 80, 1, 6, shoe);
 	block(0, 43, 85, 71, 1, 2, recess);
@@ -124,7 +127,7 @@ function service({ profile, block, shaft, tube, post, strut, ring, box }) {
 	shaft(39, -24, 14, 10, 2, iron, true);
 	ring(40, -24, 14, 8, 1.5, nickel, 'x');
 }
-function housing(m) {
+function housing(m, cover = roof) {
 	const { block, post, box, shaft } = m;
 	block(0, 0, 0, 81, 80, 4, iron);
 	block(0, 0, 4, 80, 78, 3, casting);
@@ -151,7 +154,8 @@ function housing(m) {
 		block(x, 31, h + 25.5, 25, 4, 2, iron);
 	}
 	service(m);
-	roof(m);
+	cover(m);
+	lintel(m);
 	const [x, z] = inlet;
 	block(x, z, 0, 20, 20, 5, iron);
 	for (const j of [-1, 1]) block(x + j * 10, z, 4, 2, 20, 5, pewter);
@@ -281,6 +285,66 @@ export function attachment(index) {
 	return releaseFrame(
 		(m) => {
 			module(m, index);
+		},
+		width,
+		depth,
+		ox,
+		oy,
+		scale,
+	).data;
+}
+
+// Set the reduction gear into the roof in place of the fan bank. The
+// machined casting has the same clearance as the ventilated housing.
+function bearing({ block, post, ring }) {
+	block(0, 0, 88, 79, 78, 1.6, navy);
+	block(0, 0, 89.6, 77, 76, 1.5, blue);
+	for (const z of [-36, 35]) {
+		block(0, z, 90.5, 74, 4, 1.8, casting);
+		for (const x of [-30, -15, 15, 30]) post(x, z, 92.3, 1.1, 0.8, highlight);
+	}
+	for (const x of [-31, 32]) {
+		for (let j = -4; j <= 4; j++) {
+			block(x, j * 6, 91.1, 8, 2.5, 0.5, recess);
+			block(x, j * 6 - 1.4, 91.6, 8, 1, 0.8, rim);
+		}
+	}
+	post(5, 5, 91.1, 21.5, 1.5, navy);
+	ring(5, 5, 92.5, 21, 0.7, nickel);
+}
+
+// A flexible hydraulic trunk drives the winch above the fork. Render both
+// together so the travelling ear can pass behind the front bearing.
+export function vaultDrive(phase, read, reverse = false) {
+	return releaseFrame(
+		(m, first, move, scene) => {
+			housing(m, bearing);
+			carriage(m, pose(0, 0));
+			const start = first();
+			postgresHead(m, 0, phase, read);
+			for (let i = start; i < first(); i++) {
+				const mesh = scene.children[i];
+				mesh.scale.multiplyScalar(0.88);
+				mesh.position.multiplyScalar(0.88);
+				mesh.position.x += 5;
+				mesh.position.y += 89;
+				mesh.position.z += 5;
+			}
+			const bend = ease(phase / 6);
+			postgresTrunk(
+				m,
+				new T.CatmullRomCurve3([
+					new T.Vector3(5, 106.6, 24.4),
+					new T.Vector3(6, 103, 32),
+					new T.Vector3(5, 99 + 4 * bend, 41 + 3 * bend),
+					new T.Vector3(-9, 96 + 5 * bend, 45 + 3 * bend),
+					new T.Vector3(-20, 101, 43),
+					new T.Vector3(-23, 98, 43),
+				]),
+			);
+			m.post(-23, 43, 94, 5.3, 4, iron);
+			m.drum(-23, 43, 98, 5.1, 1.4, phase ? lamp(read ? 0xa1e5ef : 0x8dd3b4) : nickel);
+			for (let i = start; i < first(); i++) scene.children[i].renderOrder = reverse ? first() - i : i;
 		},
 		width,
 		depth,

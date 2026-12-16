@@ -5,9 +5,11 @@ import { artStudio } from './studio.mjs';
 import { raster } from './raster.mjs';
 import assert from 'node:assert/strict';
 import { YardSheet } from './yard-sheet.mjs';
+import { stableFrame } from './bake-cutaway.mjs';
 process.chdir(import.meta.dirname);
 const atlas = new YardSheet();
 const poses = [];
+const drives = [];
 const path = '../../../app/static/machines/pallet-vault.png';
 const manifest = '../../../app/src/lib/pallet/vault.json';
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
@@ -31,20 +33,47 @@ try {
 		const data = await page.evaluate(async (i) => (await import('/pallet-vault.js')).attachment(i), i);
 		info.attachments.push(atlas.add(bitmap(data, 'module ' + i)));
 	}
+	// The return half of each stroke uses the same frames in reverse.
+	for (let i = 0; i <= 12; i++) {
+		const frame = await stableFrame(
+			page,
+			async (args) => (await import('/pallet-vault.js')).vaultDrive(...args),
+			[i > 6 ? i - 6 : i, i > 6],
+			'PostgreSQL drive ' + i,
+		);
+		assert.ok(!drives.some((pose) => pose.data.equals(frame.data)), 'Duplicate drive frame ' + i);
+		drives.push(frame);
+	}
 } finally {
 	await browser.close();
 }
 // A carriage moves in front of the housing. Bake both together to preserve
 // occlusion, then keep every invariant pixel only once. The raster is binary
 // alpha, so overlaying a pose reconstructs its original pixels exactly.
-const base = new PNG({ width: 160, height: 176 });
-for (let i = 0; i < base.data.length; i += 4) {
-	const sample = poses[0].data.readUInt32BE(i);
-	if (!sample || !poses.every((pose) => pose.data.readUInt32BE(i) === sample)) continue;
-	base.data.writeUInt32BE(sample, i);
-	for (const pose of poses) pose.data.writeUInt32BE(0, i);
+function housing(frames) {
+	const base = new PNG({ width: 160, height: 176 });
+	for (let i = 0; i < base.data.length; i += 4) {
+		const sample = frames[0].data.readUInt32BE(i);
+		if (!sample || !frames.every((pose) => pose.data.readUInt32BE(i) === sample)) continue;
+		base.data.writeUInt32BE(sample, i);
+		for (const pose of frames) pose.data.writeUInt32BE(0, i);
+	}
+	return atlas.add(base);
 }
-info.housing = atlas.add(base);
+info.housing = housing(poses);
+// Every pixel swept by the fork must remain independent of the drive.
+// Check that each full render matches the parked lift before separating it.
+for (let i = 0; i < poses[0].data.length; i += 4) {
+	if (!poses.some((pose) => pose.data[i + 3])) continue;
+	for (const drive of drives) {
+		assert.equal(drive.data.readUInt32BE(i), poses[0].data.readUInt32BE(i), 'Drive intersects lift at ' + i);
+		drive.data.writeUInt32BE(0, i);
+	}
+}
+info.postgres = housing(drives);
+info.drive = drives.map((frame) => atlas.add(frame));
+for (const frame of [info.postgres, ...info.drive])
+	assert.ok(frame[5] >= info.housing[5], 'PostgreSQL exceeds compact roof clearance');
 for (const [index, pose] of poses.entries()) info.positions[index].lift = atlas.add(pose);
 const sheet = atlas.pack(640);
 if (process.argv.includes('--verify')) {

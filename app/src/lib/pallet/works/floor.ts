@@ -287,6 +287,10 @@ export function printFloor(
 	const faces = shift.card.pads.map(filmFor);
 	// Only the casing varies. Both caches use the same registered moving parts.
 	const casings = shift.card.pads.map((pad) => (pad.name === 'Redis' ? 'redis' : 'edge'));
+	const hasPostgres = shift.card.pads.some((pad) => pad.name === 'PostgreSQL');
+	const postgres = shift.card.pads.map(
+		(pad) => /^PostgreSQL\b/.test(pad.name) || (hasPostgres && pad.kind === 'replica' && pad.name === 'Replica'),
+	);
 	const cargo = shift.card.cargo;
 	const ingredients = coords.map((_, i) =>
 		cargo === 'assemblies'
@@ -683,6 +687,11 @@ export function printFloor(
 								failed,
 								noop,
 								m?.op === 'copy',
+								!postgres[i]
+									? undefined
+									: m?.op === 'read' || m?.op === 'write' || m?.op === 'copy'
+										? m.op
+										: 'idle',
 							);
 							break;
 						case 'cache':

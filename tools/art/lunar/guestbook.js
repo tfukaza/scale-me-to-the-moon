@@ -279,61 +279,12 @@ export function sqlite(m, phase, read, { idle = 0, shake = 0 } = {}) {
 	if (phase) box(1, z, 22.8, 9, 0.9, 0.4, lamp(read ? ice : mint));
 }
 
-// A stack of indexed platters supports the elephant's cast head. Its
-// articulated suction hose reaches for the record in the travelling drawer.
-export function postgres(m, phase, tier, read, { idle = 0, shake = 0 } = {}) {
-	const { post, block, ring, shaft, skid, casting, profile, part, box, strut, drum, tube, wheel, smallScrew } = m;
-	const blue = 0x508ac1,
-		deep = 0x305782,
-		sky = 0x8dc6eb,
-		ink = 0x213f63;
-	const t = phase / 12;
-	const motion = read ? 1 - t : t;
-	const h = 21 + tier * 11.5;
-	skid(deep);
-	post(0, 0, 12, 29, h - 12, ink);
-	// Broad, uninterrupted platter edges. A small registration tab travels
-	// across the front face as a record is indexed.
-	for (let i = 0; i < tier; i++) {
-		const y = 13 + i * 11.5;
-		post(0, 0, y, 30, 10, blue);
-		ring(0, 0, y + 0.5, 30, 0.5, deep);
-		ring(0, 0, y + 9.5, 29.9, 0.39, sky);
-		const a = 1.35 - 0.62 * ease(motion);
-		const x = Math.sin(a),
-			z = Math.cos(a);
-		block(x * 30, z * 30, y + 4, 7, 0.45, 1.55, deep).rotation.y = a;
-		if (phase) box(x * 30.35, z * 30.35, y + 4, 5, 0.42, 1.55, lamp(read ? ice : mint)).rotation.y = a;
-	}
-	post(0, 0, h - 9, 31, 8, deep);
-	post(0, 0, h - 1, 31, 2, blue);
-	post(0, 0, h + 1, 29, 1.6, ink);
-	// A narrow return line runs from the drawer along the edge of the drum.
-	tube(
-		[
-			[13, 30, 18],
-			[17, 29, 18],
-			[22, 25, 18],
-			[25, 22, 20],
-			[26, 21, h - 4],
-			[24, 20, h - 3],
-		],
-		0.83,
-		pewter,
-	);
-	shaft(25.5, 21, h - 4, 1.5, 2, ink, true);
-	// A curved access plate follows the motor housing under the ear.
-	for (const [r, angle, c] of [
-		[31.08, 0.65, ink],
-		[31.34, 0.59, pewter],
-	]) {
-		part(new T.CylinderGeometry(r, r, 6.8, 24, 1, true, 1.46 - angle / 2, angle), 0, 0, h - 4.7, finish(c));
-	}
-	for (let i = -3; i <= 3; i++) {
-		const a = 1.46 + i * 0.061;
-		block(31.48 * Math.sin(a), 31.48 * Math.cos(a), h - 6.8, 0.92, 0.32, 4.3, iron).rotation.y = a;
-	}
-	for (const z of [-4.4, 11]) shaft(31.45 * Math.sqrt(1 - (z / 31.45) ** 2), z, h - 4.7, 0.61, 0.65, nickel, true);
+const enamel = { blue: 0x508ac1, deep: 0x305782, sky: 0x8dc6eb, ink: 0x213f63 };
+
+// The platter stack and the warehouse use the same hydraulic head and trunk.
+export function postgresHead(m, h, phase, read, idle = 0, shake = 0) {
+	const { blue, deep, sky, ink } = enamel;
+	const { post, block, shaft, casting, profile, strut, tube, wheel, smallScrew } = m;
 	// Write on the viewer's left, read on the right. The slide follows
 	// the image plane so the far ear clears the head, even on a small sprite.
 	// Leave it extended while the trunk actually touches the ledger.
@@ -473,6 +424,73 @@ export function postgres(m, phase, tier, read, { idle = 0, shake = 0 } = {}) {
 		for (let i = 1; i < tusk.length; i++)
 			strut(tusk[i - 1], tusk[i], 2.22 - 0.66 * (i - 1), ivory, 20, 2.22 - 0.66 * i);
 	}
+}
+
+export function postgresTrunk({ part }, curve) {
+	const { blue, deep } = enamel;
+	part(new T.TubeGeometry(curve, 72, 4, 24, false), 0, 0, 0, finish(deep));
+	const up = new T.Vector3(0, 1, 0);
+	for (let i = 0; i <= 6; i++) {
+		const at = i / 6,
+			p = curve.getPointAt(at);
+		const band = part(new T.CylinderGeometry(4.32, 4.32, 0.78, 32), p.x, p.z, p.y, finish(blue));
+		band.quaternion.setFromUnitVectors(up, curve.getTangentAt(at));
+	}
+}
+
+// A stack of indexed platters supports the elephant's cast head. Its
+// articulated suction hose reaches for the record in the travelling drawer.
+export function postgres(m, phase, tier, read, { idle = 0, shake = 0 } = {}) {
+	const { post, block, ring, shaft, skid, drum, box, tube, part } = m;
+	const { blue, deep, sky, ink } = enamel;
+	const t = phase / 12;
+	const motion = read ? 1 - t : t;
+	const h = 21 + tier * 11.5;
+	skid(deep);
+	post(0, 0, 12, 29, h - 12, ink);
+	// Broad, uninterrupted platter edges. A small registration tab travels
+	// across the front face as a record is indexed.
+	for (let i = 0; i < tier; i++) {
+		const y = 13 + i * 11.5;
+		post(0, 0, y, 30, 10, blue);
+		ring(0, 0, y + 0.5, 30, 0.5, deep);
+		ring(0, 0, y + 9.5, 29.9, 0.39, sky);
+		const a = 1.35 - 0.62 * ease(motion);
+		const x = Math.sin(a),
+			z = Math.cos(a);
+		block(x * 30, z * 30, y + 4, 7, 0.45, 1.55, deep).rotation.y = a;
+		if (phase) box(x * 30.35, z * 30.35, y + 4, 5, 0.42, 1.55, lamp(read ? ice : mint)).rotation.y = a;
+	}
+	post(0, 0, h - 9, 31, 8, deep);
+	post(0, 0, h - 1, 31, 2, blue);
+	post(0, 0, h + 1, 29, 1.6, ink);
+	// A narrow return line runs from the drawer along the edge of the drum.
+	tube(
+		[
+			[13, 30, 18],
+			[17, 29, 18],
+			[22, 25, 18],
+			[25, 22, 20],
+			[26, 21, h - 4],
+			[24, 20, h - 3],
+		],
+		0.83,
+		pewter,
+	);
+	shaft(25.5, 21, h - 4, 1.5, 2, ink, true);
+	// A curved access plate follows the motor housing under the ear.
+	for (const [r, angle, c] of [
+		[31.08, 0.65, ink],
+		[31.34, 0.59, pewter],
+	]) {
+		part(new T.CylinderGeometry(r, r, 6.8, 24, 1, true, 1.46 - angle / 2, angle), 0, 0, h - 4.7, finish(c));
+	}
+	for (let i = -3; i <= 3; i++) {
+		const a = 1.46 + i * 0.061;
+		block(31.48 * Math.sin(a), 31.48 * Math.cos(a), h - 6.8, 0.92, 0.32, 4.3, iron).rotation.y = a;
+	}
+	for (const z of [-4.4, 11]) shaft(31.45 * Math.sqrt(1 - (z / 31.45) ** 2), z, h - 4.7, 0.61, 0.65, nickel, true);
+	postgresHead(m, h, phase, read, idle, shake);
 	// The record moves with the tray; reverse the same stroke to retrieve it.
 	const extended = ease(motion / 0.28) - ease((motion - 0.6) / 0.35);
 	const lower = ease((motion - 0.16) / 0.27) - ease((motion - 0.67) / 0.3);
@@ -506,14 +524,7 @@ export function postgres(m, phase, tier, read, { idle = 0, shake = 0 } = {}) {
 		new T.Vector3(px, py + 6, pz),
 		new T.Vector3(px, py, pz),
 	]);
-	part(new T.TubeGeometry(curve, 72, 4, 24, false), 0, 0, 0, finish(deep));
-	const up = new T.Vector3(0, 1, 0);
-	for (let i = 0; i <= 6; i++) {
-		const at = i / 6,
-			p = curve.getPointAt(at);
-		const band = part(new T.CylinderGeometry(4.32, 4.32, 0.78, 32), p.x, p.z, p.y, finish(blue));
-		band.quaternion.setFromUnitVectors(up, curve.getTangentAt(at));
-	}
+	postgresTrunk(m, curve);
 	post(px, pz, py, 4.7, 2, dark);
 	drum(px, pz, py + 1, 4.8, 1, phase ? lamp(read ? ice : mint) : nickel);
 }
