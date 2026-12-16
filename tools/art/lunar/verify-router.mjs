@@ -95,10 +95,13 @@ async function play(browser, pins, direction) {
 	await click('▶ Run');
 	const frames = [];
 	let paused = false;
-	for (let i = 0; i < fps * 3; i++) {
+	// A second serial traversal now gets a full stroke at 1×. Sample
+	// through its measured end, allowing up to four seconds on screen.
+	for (let i = 0; i < fps * 4; i++) {
 		await page.clock.runFor(frameStep(i));
 		const frame = await router.evaluate(sample, direction);
 		frames.push(frame);
+		if (frame.at >= 25) break;
 		if (!paused && frame.at >= 7.5) {
 			await click('Pause');
 			const stopped = await router.evaluate(sample, direction);

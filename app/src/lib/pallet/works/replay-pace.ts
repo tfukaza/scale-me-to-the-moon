@@ -76,6 +76,52 @@ function cacheWindows(marks: readonly Mark[]) {
 	return count > 24 ? visits.filter((v) => v.target === cacheStroke) : visits;
 }
 
+// A second pass shows where pipelining starts. Keep the close look on
+// the actual stages, never on a queue or a lookup between the two tools.
+function strokeWindows(marks: readonly Mark[]) {
+	const windows: { start: number; end: number; target: number }[] = [];
+	const example = new Set<string>();
+	const stroke = (start: number, end: number, target = 320) => {
+		if (end > start) windows.push({ start, end, target: Math.min(target, readerDetail * (end - start)) });
+	};
+	let firstChain: number | undefined, firstReturn: number | undefined;
+	for (const m of marks) {
+		if (m.localWork && m.localWork.length > 1 && !example.has('chain')) {
+			if (firstChain === undefined) firstChain = m.localWork[0].start;
+			else if (m.localWork[0].start > firstChain) {
+				example.add('chain');
+				if (m.from !== undefined) stroke(departure(m), arrival(m));
+				for (const work of m.localWork) stroke(work.start, work.end);
+			}
+		}
+		if (m.op === 'reply' && m.request && m.from !== undefined && m.from !== m.pad && !example.has('return')) {
+			const at = arrival(m);
+			if (at <= departure(m)) continue;
+			if (firstReturn === undefined) firstReturn = at;
+			else if (at > firstReturn) {
+				example.add('return');
+				const begin = departure(m);
+				const upstream = marks.find((r) => r.op === 'reply' && r.pad === m.from && r.key === m.key &&
+					r.from !== undefined && r.from !== r.pad && arrival(r) === begin);
+				if (upstream) stroke(departure(upstream), begin);
+				stroke(begin, at);
+			}
+		}
+		if (!example.has('reader') && m.readerWork?.some((w) => w.phase === 'pack')) {
+			example.add('reader');
+			// Preparation on a second reader already shares the crossing.
+			for (const work of m.readerWork)
+				if (work.phase === 'pack') stroke(work.start, work.end, 240);
+		}
+		if ((m.op === 'read' || m.op === 'write') && !m.cacheWork && m.until !== undefined &&
+			m.until > m.at && m.until - m.at < messageHopMs && !example.has(m.op)) {
+			example.add(m.op);
+			stroke(m.at, m.until);
+		}
+	}
+	return windows;
+}
+
 /** Build one reversible mapping of simulated time to screen time. Adjacent
  * arrivals share the same interval, so eight simultaneous copies still
  * appear together. Never inspect a goal, scenario, verdict or grade. */
@@ -107,13 +153,17 @@ export class ReplayPace implements ReplayScale {
 			);
 		const contrast = allowed ? Math.min(accessBudget, (allowed.until! - departure(allowed)) * detail) : 0;
 		const cache = duration < day ? cacheWindows(marks) : [];
+		const short = duration * detail <= maxRun;
+		const strokes = duration < day && !short ? strokeWindows(marks) : [];
 		// Pay for the close look out of quiet time. Do not collapse the
 		// four-ms fiber hops that explain where the load came from.
 		const quiet = normalRun - (restricted ? accessBudget : 0) - contrast;
 		const extra = cache.reduce((sum, w) => sum + Math.max(0, w.target - (w.end - w.start) * detail), 0);
-		const background = Math.max(3000, quiet - extra);
+		const reserve = strokes.reduce((sum, w) => sum + w.target, 0);
+		// Keep a floor under the ordinary timeline, even when the same
+		// burst includes cache strokes, authorization and a second pass.
+		const background = Math.max(1800, Math.max(3000, quiet - extra) - reserve);
 		const base = Math.min(128, background / duration);
-		const short = duration * detail <= maxRun;
 		const firstDispatch =
 			duration >= day
 				? undefined
@@ -159,6 +209,10 @@ export class ReplayPace implements ReplayScale {
 		// attempts get the same time. Concurrent trips stay synchronized.
 		if (firstDispatch?.until !== undefined) cover(firstDispatch.at, firstDispatch.until, 3);
 		const targets = [base, detail, detail, inspection];
+		for (const { start, end, target } of strokes) {
+			cover(start, end, targets.length);
+			targets.push(target / (end - start));
+		}
 		for (const { start, end } of copies) {
 			cover(start, end, targets.length);
 			targets.push(1200 / (end - start));
@@ -299,6 +353,8 @@ export class ReplayPace implements ReplayScale {
 			if (end <= prev) return;
 			let priority = active.length - 1;
 			while (priority && !active[priority]) priority--;
+			// A repeat can overlap another route's first full-speed crossing.
+			if (active[2] && targets[priority] < detail) priority = 2;
 			lengths[priority] += end - prev;
 			// Only the write itself receives the extra dwell, even when the
 			// intervals before and after it have the same priority.

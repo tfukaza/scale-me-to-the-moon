@@ -37,6 +37,8 @@ it('follows the first short reservation through both chambers on the existing pl
 	expect(pace.screenAt(9) - pace.screenAt(4)).toBeCloseTo(1200);
 	expect(pace.screenAt(8) - pace.screenAt(6.5)).toBeCloseTo(360);
 	expect(pace.screenAt(13) - pace.screenAt(9)).toBeCloseTo(320);
+	expect(pace.screenAt(22.5) - pace.screenAt(20)).toBeCloseTo(320);
+	expect(pace.screenAt(25) - pace.screenAt(22.5)).toBeCloseTo(320);
 	expect(pace.compressed(9)).toBe(false);
 	expect(pace.simulatedAt(pace.screenAt(7.25))).toBeCloseTo(7.25);
 	const blocked = new ReplayPace({
@@ -45,6 +47,31 @@ it('follows the first short reservation through both chambers on the existing pl
 	});
 	expect(blocked.screenAt(9)).toBe(pace.screenAt(9));
 	expect(pace.length).toBeLessThanOrEqual(24000.00001);
+});
+
+it('keeps the second serial request and its two return hops visible without stretching the whole stream', () => {
+	const { pace, receipt } = playback('knowledge-assistant/2');
+	const chain = receipt.marks.filter((m) => m.localWork?.length === 2);
+	const reply = receipt.marks.find((m) => m.op === 'reply' && m.request === chain[1].request)!;
+	const { localWork } = chain[1];
+	const span = (a: number, b: number) => pace.screenAt(b) - pace.screenAt(a);
+	expect(span(departure(chain[1]), arrival(chain[1]))).toBeCloseTo(320);
+	for (const { start, end } of localWork!) expect(span(start, end)).toBeCloseTo(320);
+	expect([departure(reply), arrival(reply)]).toEqual([581, 585]);
+	expect(span(577, 581)).toBeCloseTo(320);
+	expect(span(581, 585)).toBeCloseTo(320);
+	expect(span(chain[2].at, chain[2].until!)).toBeLessThan(320);
+	expect(pace.length).toBeLessThanOrEqual(24000.00001);
+});
+
+it('shows a short I/O reservation and reader pack within their recorded bounds', () => {
+	const upload = playback('upload-intake/3').pace;
+	expect(upload.screenAt(6.5) - upload.screenAt(4)).toBeCloseTo(320);
+	const { pace, receipt } = playback('celebrity/1');
+	const pack = receipt.marks.find((m) => m.readerWork)?.readerWork?.find((w) => w.phase === 'pack')!;
+	expect(pack.end - pack.start).toBe(0.5);
+	expect(pace.screenAt(pack.end) - pace.screenAt(pack.start)).toBeCloseTo(240);
+	expect(pace.simulatedAt(pace.screenAt(pack.end))).toBe(pack.end);
 });
 
 it('shows the opening wave as one overlapping batch, independent of fan-out or copy labels', () => {
