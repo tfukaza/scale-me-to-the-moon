@@ -55,6 +55,12 @@ Both highlighted designs clear the first shift. One saves 14 ms sooner. The othe
 
 The second shift adds an urgent repair deadline and updates the tank as well. The shared engine design now spends 40 ms fetching two plans, 24 ms pressing two engines and 36 ms saving four rows. Engine-only orders need no press time and each rocket needs just one stroke. Putting finished engines in all six plans speeds up launches but fails the save deadline. All 32 layouts per shift were replayed against the same orders. The same press and database process both products. See [the workload and assumptions](scripts/kits-indexes.md).
 
+### When an order overlaps a rebuild
+
+The five playable shifts send the rush after the edit. In [controlled replays](../../app/src/lib/pallet/works/__tests__/crafting-race.test.ts) the same crews leave earlier. A request joins the database queue on arrival. The version the crew expects and the parts PostgreSQL supplies are read independently when service starts. A later commit leaves a rocket in transit intact.
+
+For example, using the shared finished engines in **Repairs first**, a crew sent at 220 ms reaches PostgreSQL at 228 ms. The four writes committed together at 224 ms, so the first spare already contains the replacement tank and nozzle. Move the rush up to 160 ms and all eight reads reach the database while the press is still rebuilding. The old plans ship correctly. The write batch waits 196 ms, taking the save from 100 to 296 ms.
+
 ## Original interaction sketch
 
 1. Tap the ghost of the requested Rocket. It opens into two sockets showing Engine and Nose cone. Tap Engine to see Tank and Nozzle. Back closes one level. Show just the current pair in the existing packet inspector.
