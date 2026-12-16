@@ -190,7 +190,8 @@ function clone({ box, post, shaft }, phase, split, route, sweep) {
 // route can close both contacts. The blade clears the opening on the way back.
 function router({ box, post, bar }, phase, split, route, sweep) {
 	const hot = sweep ?? [0, 0.2, 0.68, 1, 0.88, 0.34][phase];
-	const selected = (s) => route === 'both' || (s < 0 ? route === 'a' || route === 'solo' : route === 'b');
+	const selected = (s) => route === 'both' ||
+		(s < 0 ? route === 'a' || route === 'solo' : route === 'b' || route === 'soloB');
 	box(0, -20, 24, 41, 12, 10, vermilion);
 	post(0, -19, 34, 7, 8, iron);
 	post(0, -19, 42, 7.5, 2, steel);
@@ -199,7 +200,7 @@ function router({ box, post, bar }, phase, split, route, sweep) {
 		// Switching one order must not retract the other installed
 		// receiver. Only an absent secondary outlet folds into the base.
 		const enabled = selected(s);
-		const fitted = enabled || (sweep !== undefined && route !== 'solo');
+		const fitted = enabled || (sweep !== undefined && route !== 'solo' && route !== 'soloB');
 		const lift = enabled ? hot : 0;
 		const top = fitted ? 55 + 4 * lift : 42;
 		const u = s * 16;

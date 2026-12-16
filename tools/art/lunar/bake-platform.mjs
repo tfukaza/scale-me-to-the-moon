@@ -11,7 +11,7 @@ process.chdir(import.meta.dirname);
 const path = '../../../app/static/machines/pallet-platform.png';
 const stockPath = '../../../app/static/machines/pallet-platform-stock.png';
 const stock = new PNG({ width: 240, height: 44 });
-const atlas = new PNG({ width: 480, height: 1504 });
+const atlas = new PNG({ width: 480, height: 1744 });
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 let cutaways;
 try {
@@ -22,7 +22,7 @@ try {
 			async (args) => (await import('/pallet-platform.js')).platformFrame(...args),
 			[row, phase, w, h, ox, oy, size, route],
 			'Node.js platform ' + row + '/' + phase + '/' + route,
-			row === 'clone' || row === 'spindle' || row === 'interlock',
+			row === 'clone' || row === 'spindle' || row === 'interlock' || row === 'equalizer',
 		);
 		PNG.bitblt(frame, sheet, 0, 0, w, h, x, y);
 		return frame.data;
@@ -37,6 +37,15 @@ try {
 			assert.ok(deck[4 * (x + dx + (y - 4) * 256)] > 125, 'Misaligned platform socket at ' + x);
 	}
 	dim(0, 1088, 256, 160, 0, 1248);
+	// NGINX shares the two side plates. The third seat carries a return
+	// valve, with a fixed identity plate at the back of the chassis.
+	await bake('spindle', 0, 416, 1504, 64, 64, 32, 84, atlas, 1, 'nginx');
+	const returns = [];
+	for (let i = 0; i < 12; i++) {
+		const pixels = await bake('equalizer', i, (i % 4) * 104, 1504 + Math.floor(i / 4) * 80, 104, 80, 52, 52);
+		assert.ok(!returns.some((p) => pixels.equals(p)), 'Missing equalizer pose ' + i);
+		returns.push(pixels);
+	}
 	// The six registration poses share the same model-space origin as
 	// the deck. The maintenance cartridge has its indicator removed.
 	const heads = [];

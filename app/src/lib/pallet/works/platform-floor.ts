@@ -4,7 +4,7 @@ import { cargoArt } from '../cargo';
 import { cargoSheet } from '../cargo-colors';
 import { cableSamples } from '../fiber';
 import { cargoPosition, visibleSlips, type Bay, type ModuleFrame } from './module-trace';
-import { platformMount as mount, mounts, tierRise, toolAt, type Platform } from './platform';
+import { isDispatch, platformMount as mount, mounts, tierRise, toolAt, type Platform } from './platform';
 import { shadedTier } from './tier-shadow';
 import { deckTiles, type MountRoute } from './placement';
 import { fittings, fittingPose, type Fittings } from './module-fittings';
@@ -158,6 +158,33 @@ function feedSlips(
 	}
 }
 
+// Optical routing can send a whole wave in one hop. The two inputs
+// are independent. A and B indicate destinations, never cloned copies.
+function routeSlips(c: Pen, img: CanvasImageSource, path: Point[], bay: Bay, screen: number, reduced: boolean) {
+	const { motor, parcels } = bay;
+	if (!motor || !parcels.length || motor.end <= motor.start) return;
+	const t = reduced ? 0.5 : Math.min(1, Math.max(0, (screen - motor.start) / (motor.end - motor.start)));
+	const u = Math.round(48 * t) - 24;
+	const p = path[16 + Math.max(-16, Math.min(16, u))];
+	const pitch = 4;
+	const height = silhouette(parcels[0]) + (parcels.length - 1) * pitch;
+	const sink = Math.round((Math.max(0, Math.abs(u) - 16) * height) / 8);
+	for (let i = 0; i < parcels.length; i++) load(c, img, parcels[i], p, i * pitch - sink);
+}
+
+function equalizer(
+	c: Pen, img: CanvasImageSource, x: number, y: number,
+	relay: ModuleFrame['hosts'][number]['relay'], screen: number, reduced: boolean,
+) {
+	let pose = 0;
+	if (relay?.blocked) pose = 11;
+	else if (relay && relay.end > relay.start) {
+		const t = reduced ? 0.5 : Math.min(1, Math.max(0, (screen - relay.start) / (relay.end - relay.start)));
+		pose = Math.round(10 * Math.sin(Math.PI * t));
+	}
+	c.drawImage(img, (pose % 4) * 104, 1504 + Math.floor(pose / 4) * 80, 104, 80, x - 52, y - 52, 104, 80);
+}
+
 function paintFitting(c: Pen, img: HTMLImageElement, x: number, y: number, axisZ: boolean, id: number) {
 	c.drawImage(
 		img,
@@ -202,9 +229,10 @@ export function platformFloor(
 		return mode === 0 ? 'a' : mode === 1 ? 'b' : mode === 2 ? 'both' : 'unwired';
 	};
 	if (bays[0].patch < 0) {
+		const dispatch = isDispatch(bays[0].module.input);
 		const tools = bays.map((b) => toolAt(b, pins[b.index]));
 		const beds = tools.map((tool, i) => {
-			if (tool !== 'store' && tool !== 'clone' && tool !== 'echo') return;
+			if (tool !== 'store' && tool !== 'clone' && tool !== 'echo' && tool !== 'router') return;
 			const cx = x + mounts[i].x, cy = y + mounts[i].y;
 			// Echo has two arrow plates on its exposed face. Both tools
 			// face the same way. Their load crosses only the short bypass.
@@ -223,7 +251,10 @@ export function platformFloor(
 			// An Echo uses the return path without producing a receipt.
 			const echo = left.reply?.echo || right.reply?.echo;
 			const reply = gate >= 0 ? (pins[gate] ? (echo ? 0 : frame.sockets[gate].phase) : -1) : state.returning ? 3 : 0;
-			paintPlatform(
+			if (dispatch) {
+				c.drawImage(img, 0, 1088, 256, 160, x - 128, y - 101, 256, 160);
+				c.drawImage(img, 416, 1504, 64, 64, x - 32, y - 109, 64, 64);
+			} else paintPlatform(
 				c,
 				img,
 				x,
@@ -243,22 +274,35 @@ export function platformFloor(
 				for (let i = 0; i < beds.length; i++) {
 					const bed = beds[i];
 					if (!bed || bed.tool === 'echo') continue;
-					const { phase, motor } = frame.sockets[bays[i].index];
+					const index = bays[i].index;
+					const { phase, motor } = frame.sockets[index];
+					const route = !dispatch ? 'unwired' : pins[index] === 0 ? 'solo'
+						: pins[index] === 1 ? 'soloB' : direction(frame, i);
 					paintChamber(
 						c, all[chamberArt], bed.cx, bed.cy, i === 1, bed.tool,
 						state.offline ? 6 : reduced && phase ? 2 : phase,
-						'unwired', pass === 1, screen, reduced ? undefined : motor,
+						route, pass === 1, screen, reduced ? undefined : motor,
 					);
 				}
 				if (pass || state.offline) continue;
 				for (let i = 0; i < beds.length; i++) {
 					const bed = beds[i];
-					const cargo = frame.sockets[bays[i].index].cargo;
-					if (!bed || !cargo) continue;
+					if (!bed) continue;
+					const bay = frame.sockets[bays[i].index];
+					if (dispatch) {
+						routeSlips(c, payloads, bed.path, bay, screen, reduced);
+						continue;
+					}
+					const cargo = bay.cargo;
+					if (!cargo) continue;
 					const position = reduced ? 0 : 48 * cargoPosition(cargo, screen);
 					const point = bed.path[16 + Math.round(Math.min(16, Math.max(-16, position)))];
 					drawLoad(c, payloads, point, cargo, screen, position, reduced);
 				}
+			}
+			if (dispatch) {
+				equalizer(c, img, x, y + mounts[2].y, state.relay, screen, reduced);
+				return;
 			}
 			for (let i = 0; i < bays.length; i++) {
 				const lock = !state.offline && frame.sockets[bays[i].index].interlock;

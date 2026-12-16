@@ -41,6 +41,8 @@ interface Host {
 	refused: boolean;
 	returning: boolean;
 	returnPhase: number;
+	/** Optical switch returning the observed reply. No worker or receipt printer. */
+	relay?: { start: number; end: number; blocked: boolean };
 }
 export interface ModuleFrame {
 	readonly sockets: readonly Readonly<Bay>[];
@@ -193,6 +195,17 @@ export class ModuleTrace {
 		);
 		for (const m of receipt.marks) {
 			const { pad, at, until, request, routeTo } = m;
+			if (m.from !== undefined && request && m.slip && mounts[m.from].has('blueprint')) {
+				const via = m.from;
+				const start = departure(m);
+				const relay = { start: pace.screenAt(start), end: pace.screenAt(at), blocked: m.stage === 'Blocked' };
+				hold(start, at, (f) => {
+					const host = f.hosts[via];
+					// A rejected request must not conceal another crew's
+					// successful return through the same relay.
+					if (!host.relay || host.relay.blocked) host.relay = relay;
+				});
+			}
 			if (m.readerWork) {
 				for (const { source, phase, arrive, start, end } of m.readerWork) {
 					const i = slot(pad, source);
@@ -307,7 +320,11 @@ export class ModuleTrace {
 				} else {
 					stroke(i, at, at + messageHopMs);
 					hold(at, at + messageHopMs, (f) => {
-						f.sockets[i].destinations.push(routeTo);
+						const bay = f.sockets[i];
+						bay.destinations.push(routeTo);
+						// A burst travels as one stack of request slips. No
+						// local work is added to the existing outgoing hop.
+						if (bay.parcels.length < 4) bay.parcels.push(m.key % 3);
 					});
 				}
 			} else if (

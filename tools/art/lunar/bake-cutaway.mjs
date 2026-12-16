@@ -100,8 +100,9 @@ export async function cutawaySheets(page, dim, checkHead) {
 		['b', 18],
 		['both', 18],
 		['solo', 18],
+		['soloB', 18],
 	]) {
-		const index = variants.indexOf(tool === 'solo' ? 'a' : tool);
+		const index = variants.indexOf(tool === 'solo' ? 'a' : tool === 'soloB' ? 'b' : tool);
 		const cells = motion[tool] = { back: [], front: [] };
 		for (const layer of ['back', 'front']) {
 			for (const axisZ of [false, true]) {

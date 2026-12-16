@@ -61,7 +61,7 @@ it('scans both tiers and returns home before the next CPU job, including after r
 	const end = play.pace.screenAt(40);
 	for (const [tool, travel] of [
 		['filter', 27], ['assemble', 15], ['store', 10],
-		['solo', 17], ['a', 17], ['b', 17], ['both', 17],
+		['solo', 17], ['soloB', 17], ['a', 17], ['b', 17], ['both', 17],
 	] as const) {
 		for (const pass of [motion[tool].back, motion[tool].front]) {
 			expect(pass.map((cells) => cells.length)).toEqual([travel + 2, travel + 2]);
@@ -78,6 +78,18 @@ it('scans both tiers and returns home before the next CPU job, including after r
 		expect(bay.lower?.motor).toEqual(bay.motor);
 	}
 	expect(play.moduleTrace!.at(328).sockets[2].motor).toBeUndefined();
+});
+
+it('routes the two bursts behind the lips, then one slip per surviving path', () => {
+	const at = view(lab, 1, [1, 2, 0, 2, 1, 2]);
+	expect(at(4)).toEqual([]);
+	const wave = at(6);
+	expect(wave.map(([x]) => x)).toEqual([0, 44, 88, 0, 44, 88]);
+	expect(at(8)).toEqual([]);
+	expect(at(326).map(([x]) => x)).toEqual([0]);
+	expect(at(626).map(([x]) => x)).toEqual([44]);
+	expect(at(6)).toEqual(wave);
+	expect(at(4, true)).toEqual(wave);
 });
 
 it('reads then stamps once on Clone before returning both heads to rest', () => {

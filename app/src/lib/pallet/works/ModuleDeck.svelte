@@ -119,8 +119,7 @@
 	// Rasterize stock at the board pitch. A zoomed floor needs fewer art
 	// pixels to fill the same 44px button. No per-frame work is needed.
 	function stockIcon(canvas: HTMLCanvasElement, id: Tool) {
-		const cutaway =
-			chamberStock && id !== 'store' && id !== 'echo' && id !== 'empty' && (id !== 'router' || stampRouter);
+		const cutaway = chamberStock && id !== 'store' && id !== 'echo' && id !== 'empty';
 		const cell = cutaway ? chambers[id] : images[id];
 		canvas.width = Math.min(40, Math.round(40 / unit));
 		canvas.height = Math.min(44, Math.round(44 / unit));

@@ -188,7 +188,7 @@ function fan(m) {
 
 // One event-loop head per editable Node.js deck. The six-sided shuttle
 // lifts on paired guides to let the counterweights circle the spindle.
-function spindle(m, phase) {
+function spindle(m, phase, badge) {
 	const hub = loopHub;
 	const lift = [0, 1.5, 3.5, 5, 3.5, 1.5, 0][phase];
 	const turn = [0, 0.04, 0.2, 0.5, 0.8, 0.96, 0][phase] * Math.PI;
@@ -234,7 +234,9 @@ function spindle(m, phase) {
 		plate.rotation.set(Math.PI / 2 - rake, yaw, 0, 'YXZ');
 	}
 	const offset = 3.95 * Math.SQRT1_2 * Math.cos(rake);
-	for (const points of [
+	for (const points of badge === 'nginx' ? [
+		[[-6, -6], [-6, 6], [-3, 6], [3, -1.7], [3, 6], [6, 6], [6, -6], [3, -6], [-3, 1.7], [-3, -6]],
+	] : [
 		[[-4, 5], [-1.6, 5], [-1.6, -3.6], [-3, -5], [-6.5, -5], [-8, -3.5], [-8, -1], [-5.8, -1], [-5.8, -3], [-4, -3]],
 		[[1, 4], [2, 5], [7.5, 5], [7.5, 3], [3.3, 3], [3.3, 1], [6.7, 1], [8, 0], [8, -4], [7, -5], [1, -5], [1, -3], [5.7, -3], [5.7, -1], [2.2, -1], [1, 0]],
 	]) {
@@ -244,6 +246,37 @@ function spindle(m, phase) {
 		shape.closePath();
 		const letter = m.profile(shape, hub + offset, hub + offset, center + 3.95 * Math.sin(rake), 1.2, chalk);
 		letter.rotation.set(-rake, yaw, 0, 'YXZ');
+	}
+}
+
+// A short-stroke equalizer joins the two optical return channels at
+// the nose of the NGINX chassis. It has no CPU bed or receipt printer.
+function equalizer(m, phase) {
+	const blocked = phase === 11;
+	const lift = blocked ? 0 : phase * 1.25;
+	const beam = (u, v, y, w, d, h, color) =>
+		m.block((u + v) * Math.SQRT1_2, (v - u) * Math.SQRT1_2, y, w, d, h, color).rotation.y = Math.PI / 4;
+	for (const [r, y, d, c] of [[29, 3.6, 3, ink], [28, 6.6, 1.8, nickel], [26, 8.4, 5, pine], [25, 13.4, 1, steel]])
+		m.hex(0, 0, y, r, d, c).rotation.y = Math.PI / 4;
+	beam(0, 0, 14.4, 40, 16, 1.2, iron);
+	beam(0, 0, 15.6, 23, 8, 1, ink);
+	for (const s of [-1, 1]) {
+		const x = s * 12, z = -x;
+		m.post(x, z, 15.6, 6.4, 2.2, nickel);
+		m.post(x, z, 17.8, 5.6, 5, sage);
+		m.post(x, z, 22.8, 6, 1.5, steel);
+		m.post(x, z, 24.3, 3.2, 2.7 + lift, nickel);
+		m.post(x, z, 27 + lift, 5, 3, pine);
+		m.drum(x, z, 30 + lift, 3.7, 0.8, lift ? lamp(0x91f0dc) : finish(slate));
+		beam(0, s * 11, 14.4, 29, 3, 1.5, iron);
+		beam(0, s * 11, 15.9, 27, 2, 0.9, nickel);
+	}
+	beam(0, 0, 26 + lift, 27, 5, 3.4, steel);
+	beam(0, 0, 29.4 + lift, 21, 4, 1, blocked ? carmine : sage);
+	beam(0, 0, 17.2 + lift, 13, 4, 8.8, blocked ? carmine : pine);
+	if (blocked) beam(0, 0, 31, 24, 6, 2.7, carmine);
+	else if (lift) {
+		for (const s of [-1, 1]) m.strut([0,0,16.7], [s * 3.5, -s * 3.5, 16.7 + lift], 1.4, nickel);
 	}
 }
 
@@ -696,6 +729,7 @@ function lock(m) {
 
 const builders = {
 	spindle,
+	equalizer,
 	router,
 	lock,
 	inlet,
@@ -717,7 +751,7 @@ export function platformFrame(row, phase, width, height, ox, oy, size, route, re
 			builders[row](m, phase, route);
 			// Bake smaller, separately lit stock models at their native density.
 			for (let n = start; n < scene.children.length; ++n) {
-				if (row === 'clone' || row === 'spindle' || row === 'interlock')
+				if (row === 'clone' || row === 'spindle' || row === 'interlock' || row === 'equalizer')
 					scene.children[n].renderOrder = reverse ? scene.children.length - n : n;
 				if (size === 1) continue;
 				scene.children[n].position.multiplyScalar(size);

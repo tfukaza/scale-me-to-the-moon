@@ -41,7 +41,7 @@ export function paintChamber(
 	axisZ: boolean,
 	tool: keyof typeof chambers,
 	phase: number,
-	route: PlatformRoute | 'solo',
+	route: PlatformRoute | 'solo' | 'soloB',
 	front: boolean,
 	screen: number,
 	motor?: Bay['motor'],
@@ -49,7 +49,7 @@ export function paintChamber(
 	const key = tool === 'router' ? route : tool;
 	// A fibre pulse can outlast the switch stroke. Park the selected
 	// arm without retracting the other receiver on a two-output switch.
-	const selected = key === 'a' || key === 'b';
+	const selected = key === 'a' || key === 'b' || key === 'soloB';
 	if (key !== 'unwired' && phase < 6 && (selected || (motor && phase > 0))) {
 		const cells = motion[key][front ? 'front' : 'back'][Number(axisZ)];
 		const sweep = motor ? motorPose(key, motor.start, motor.end, screen) : phase ? motorPose(key, 0, 2, 1) : 0;
@@ -57,7 +57,8 @@ export function paintChamber(
 		if (cells.length > 1) layer(c, img, x, y, cells[1 + sweep]);
 		return;
 	}
-	const row = chambers[tool] + (tool !== 'router' ? 0 : route === 'unwired' ? 3 : route === 'solo' ? 0 : routes[route]);
+	const row = chambers[tool] + (tool !== 'router' ? 0 : route === 'unwired' ? 3
+		: route === 'solo' ? 0 : route === 'soloB' ? 1 : routes[route]);
 	c.drawImage(
 		img,
 		104 * (phase + (front ? 7 : 0)),

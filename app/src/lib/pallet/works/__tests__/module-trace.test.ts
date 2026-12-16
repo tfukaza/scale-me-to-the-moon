@@ -697,9 +697,18 @@ describe('CPU sockets', () => {
 		const dispatch = at(play, 4);
 		expect(dispatch.sockets[0].destinations).toEqual([3, 3]);
 		expect(dispatch.sockets[1].destinations).toEqual([2, 3, 2, 3]);
+		expect(dispatch.sockets[0].parcels).toEqual([0, 1]);
+		expect(dispatch.sockets[1].parcels).toEqual([2, 0, 1, 2]);
 		const rush = at(play, 8);
+		expect(rush.sockets[0].parcels).toEqual([]);
+		expect(rush.sockets[1].parcels).toEqual([]);
 		expect(working(rush)).toEqual([3, 4, 5]);
 		expect(rush.sockets[2].queued).toBe(0);
+		expect(at(play, 43.99).hosts[1].relay).toBeUndefined();
+		expect(at(play, 44).hosts[1].relay).toEqual({
+			start: play.pace.screenAt(44), end: play.pace.screenAt(48), blocked: false,
+		});
+		expect(at(play, 48).hosts[1].relay).toBeUndefined();
 		expect(at(play, 300).hosts[2].offline).toBe(true);
 		expect(at(play, 324).sockets[1].destinations).toEqual([3]);
 		expect(working(at(play, 328))).toEqual([5]);
@@ -715,9 +724,12 @@ describe('CPU sockets', () => {
 	it('distinguishes no live destination from refusal by a live host without an Assembler', () => {
 		const blocked = new Playback(lab, vertical);
 		expect(at(blocked, 324).sockets[1]).toMatchObject({ blocked: true, destinations: [] });
+		expect(at(blocked, 326).hosts[1].relay?.blocked).toBe(true);
 		expect(at(blocked, 328).hosts.every((h) => !h.refused)).toBe(true);
 		const refused = new Playback(lab, [1, 2, 2, 2, 1, 0]);
 		expect(at(refused, 324).sockets[1]).toMatchObject({ blocked: false, destinations: [3] });
+		expect(at(refused, 326).hosts[1].relay).toBeUndefined();
+		expect(at(refused, 332).hosts[1].relay?.blocked).toBe(true);
 		const failure = at(refused, 328);
 		expect(failure.hosts[3]).toMatchObject({ offline: false, refused: true, returning: false });
 		expect(working(failure)).toEqual([]);
