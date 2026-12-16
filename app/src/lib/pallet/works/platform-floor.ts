@@ -138,6 +138,14 @@ function feedSlips(
 	const progress = feed && !reduced && feed.end > feed.start
 		? Math.max(0, Math.min(1, (screen - feed.start) / (feed.end - feed.start)))
 		: 0;
+	// A lone slip has no stack behind it. Lift it fully through the lip
+	// before drawing it back in, within this same CPU reservation.
+	if (count === 1 && feed?.start === arrived) {
+		const column = columns[0];
+		const lift = reduced ? 1 : Math.min(1, progress * 3, (1 - progress) * 3);
+		load(c, payloads, column, point, Math.round((lift - 1) * silhouette(column)));
+		return;
+	}
 	const depth = Math.min(visibleSlips, count - progress);
 	const pitch = 3;
 	// Lift the stack as a unit through the lip, then draw the last two

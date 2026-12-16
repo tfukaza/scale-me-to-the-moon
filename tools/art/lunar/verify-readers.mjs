@@ -1,4 +1,4 @@
-// Check the painted CPU inlets on Landing day, separately from the JS spindle
+// Check the painted CPU inlets on both launch goals, separately from the JS spindle
 // and the longer PostgreSQL strokes. Each run uses its own disposable save.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
@@ -40,7 +40,7 @@ function camera(head) {
 	});
 }
 
-async function check(browser, label, pins, head, expected) {
+async function check(browser, label, pins, head, expected, goal = 2) {
 	const page = await browser.newPage({
 		viewport: { width: 1360, height: 840 },
 		deviceScaleFactor: 1.25,
@@ -50,11 +50,11 @@ async function check(browser, label, pins, head, expected) {
 	page.on('pageerror', err => errors.push(err.message));
 	await page.routeWebSocket('**/*', () => {});
 	await installCaptureClock(page);
-	await page.addInitScript(pins => {
-		const last = 'kits/celebrity/2';
+	await page.addInitScript(({ goal, pins }) => {
+		const last = 'kits/celebrity/' + goal;
 		localStorage.setItem('moon-rocket-campaign-v1', JSON.stringify({ last, builds: { [last]: pins }, completed: [] }));
-	}, pins);
-	await page.goto(site + '/campaign?chapter=celebrity&goal=2', { waitUntil: 'networkidle' });
+	}, { goal, pins });
+	await page.goto(site + '/campaign?chapter=celebrity&goal=' + goal, { waitUntil: 'networkidle' });
 	const button = name => page.getByRole('button', { name, exact: true });
 	const click = name => button(name).evaluate(b => b.click());
 	assert.equal(await button('Speed').innerText(), '1×');
@@ -68,6 +68,19 @@ async function check(browser, label, pins, head, expected) {
 	const view = await page.evaluateHandle(camera, head);
 	const sample = () => view.evaluate(read => read());
 	const idle = await sample();
+	const stamp = page.locator('.ticket.stamp .inspect');
+	if (goal === 1 && pins[2] === 4) {
+		await seek(807.99);
+		assert.equal(await page.locator('.inspect.missed').count(), 0);
+		await seek(808);
+		assert.match(await stamp.innerText(), /Missing #3/);
+		await click('Finish');
+		assert.match(await stamp.innerText(), /Missing #3/);
+		assert.equal(await page.locator('.result.passed').count(), 0);
+		assert.deepEqual(errors, []);
+		await page.close();
+		return;
+	}
 	await click('Resume');
 	const frames = [];
 	let paused = false;
@@ -75,10 +88,10 @@ async function check(browser, label, pins, head, expected) {
 		await page.clock.runFor(frameStep(i));
 		const frame = await sample();
 		if (frame.at !== frames.at(-1)?.at) frames.push(frame);
-		if (!paused && frame.at >= 805) {
+		if (!paused && frame.at >= (goal === 1 ? 804.2 : 805)) {
 			await click('Pause');
 			const stopped = await sample();
-			assert(stopped.at < 808, 'missed the CPU burst');
+			assert(stopped.at < (goal === 1 ? 804.5 : 808), 'missed the CPU burst');
 			await page.clock.runFor(500);
 			assert.deepEqual(await sample(), stopped, 'the inlets moved while paused');
 			await click('Resume');
@@ -88,14 +101,47 @@ async function check(browser, label, pins, head, expected) {
 	}
 	assert(paused && frames.at(-1).at >= 820, 'playback failed to resume');
 	await click('Pause');
+	if (goal === 1) {
+		const lone = frames.filter(f => f.at >= 804 && f.at < 804.5);
+		const occupied = head ? [1] : [0, 1];
+		for (const side of occupied) {
+			const areas = lone.map(f => f.inlets[side].area);
+			console.log(label, side ? 'right' : 'left', 'slip pixels at 1×', areas.join(' '));
+			assert(areas.filter(area => area > 40).length >= 5, 'a single request vanished below the lip');
+			assert(areas[0] < 100 && areas.at(-1) < 100 && Math.max(...areas) > 150, 'missing lift or release');
+		}
+		for (const start of [804, 2604, 4404]) {
+			await seek(start + 0.25);
+			const held = await sample();
+			await seek(start + 0.5);
+			const released = await sample();
+			for (const side of occupied) {
+				assert(held.inlets[side].area > 150, 'missed a later visit');
+				assert.equal(released.inlets[side].area, 0, 'the ticket remained after CPU release');
+			}
+			if (head) assert.equal(held.inlets[0].area, 0, 'a vacant inlet took work');
+		}
+		if (pins[3] === 1) {
+			await seek(2618.99);
+			assert.equal(await page.locator('.inspect.missed').count(), 0, 'a stale reply was revealed early');
+			await seek(2619);
+			assert.match(await stamp.innerText(), /Missing #4/);
+			assert.equal(await page.locator('.inspect.missed').count(), 1);
+			await seek(848.5);
+			assert.match(await stamp.innerText(), /Delivery/);
+			assert.equal(await page.locator('.inspect.missed').count(), 0, 'stale result survived rewind');
+		}
+	}
 	await seek(799);
 	await page.clock.runFor(100);
 	assert.deepEqual(await sample(), idle, 'rewind left work on the deck');
 	await click('Finish');
+	if (goal === 1 && pins[3] === 1) assert.match(await stamp.innerText(), /Missing #4/);
 	assert.equal(await page.locator('.result.passed').count(), Number(expected === 100));
 	assert((await page.locator('body').innerText()).includes('· ' + expected + '% '), 'unexpected timely deliveries');
 	assert.deepEqual(errors, []);
 	await page.close();
+	if (goal === 1) return;
 
 	const prep = frames.filter(f => f.at >= 804 && f.at < 808);
 	const drained = frames.filter(f => f.at >= 808 && f.at < 810);
@@ -133,6 +179,10 @@ async function check(browser, label, pins, head, expected) {
 
 const browser = await chromium.launch();
 try {
+	await check(browser, 'One reader', [0, 0, 0, 0, 1, 0, 0, 0, 0], 1, 100, 1);
+	await check(browser, 'One split request', [0, 1, 0, 0, 1, 0, 0, 0, 0], 0, 100, 1);
+	await check(browser, 'Stale Redis', [0, 0, 0, 1, 1, 0, 0, 0, 0], 1, 33.33, 1);
+	await check(browser, 'Empty selection', [0, 0, 4, 0, 1, 0, 0, 0, 0], 1, 0, 1);
 	await check(browser, 'Parallel', [2, 1, 2, 0, 1, 1, 0, 0, 0], 0, 100);
 	await check(browser, 'Filter → Clone', [2, 1, 2, 0, 1, 1, 0, 0, 2], 1, 100);
 	await check(browser, 'Clone → Filter', [2, 1, 2, 0, 1, 1, 0, 2, 0], -1, 66.67);

@@ -355,6 +355,13 @@
 		return replies.findLast((i) => i <= at);
 	});
 	const delivery = $derived(displayed === undefined ? undefined : receipt.marks[displayed]);
+	// Scrubbing can select a missed delivery without tracing a run-wide
+	// failure. Show only that receipt, once it actually reaches the dock.
+	const readerMiss = $derived(
+		!end && delivery?.op === 'reply' && delivery.at <= time &&
+		delivery.contents === 'receipts' && delivery.request?.operation === 'Read' &&
+		!!delivery.input && missed(delivery),
+	);
 	const showingOrder = $derived(!delivery || saved);
 	const input = $derived(inside ? delivery?.input : undefined);
 	const request = $derived(showingOrder ? (pending ?? delivery ?? play.preview)?.request : undefined);
@@ -1343,7 +1350,7 @@
 								>
 								<button
 									class="inspect"
-									class:missed={!!fault || delivery?.routeFault?.kind === 'echo'}
+									class:missed={!!fault || readerMiss || delivery?.routeFault?.kind === 'echo'}
 									onclick={zoomPacket}
 									title={logEntry ? 'Inspect receipt' : 'Inspect pallet'}
 								>
@@ -1351,7 +1358,7 @@
 										{evidence(fault)}
 									{:else if logEntry}
 										{logEntry.text}
-									{:else if delivery?.routeFault?.kind === 'echo'}
+									{:else if delivery && (readerMiss || delivery.routeFault?.kind === 'echo')}
 										{evidence(delivery)}
 									{:else if editing && !end && (time === stamp.at || time < (stamp.until ?? stamp.at))}
 										{stamp.text}

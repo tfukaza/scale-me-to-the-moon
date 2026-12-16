@@ -66,6 +66,35 @@ it('shows the opening wave as one overlapping batch, independent of fan-out or c
 	expect(sorterPose(one.simulatedAt(one.screenAt(204) + 155), 204, 0, false, one)).toBe(5);
 });
 
+it('lets one slip clear the inlet at each sparse visit without stretching a simultaneous wave', () => {
+	const first = playback('celebrity/1');
+	for (const at of [804, 2604, 4404]) {
+		const start = first.pace.screenAt(at);
+		expect(first.pace.screenAt(at + 0.5) - start).toBeCloseTo(320);
+		expect(first.pace.simulatedAt(start + 160)).toBeCloseTo(at + 0.25);
+		expect(first.moduleTrace!.at(at + 0.25).sockets[6].inlet?.count).toBe(1);
+		expect(first.moduleTrace!.at(at + 0.5).sockets[6].inlet).toBeUndefined();
+	}
+	expect(first.receipt.marks.filter(m => m.slip).map(m => m.at)).toEqual([838.5, 2638.5, 4438.5]);
+	const wave = playback('celebrity/2').pace;
+	expect(wave.screenAt(808) - wave.screenAt(804)).toBeCloseTo(320);
+});
+
+it('groups a staggered queue and limits close looks on a long stream of individual requests', () => {
+	const read = (at: number, start = at): Mark => ({
+		...hop(at),
+		readerWork: [{ phase: 'prep', source: 'filter', arrive: at, start, end: start + 0.5 }],
+	});
+	const pace = new ReplayPace({
+		duration: 6000,
+		marks: [read(100), read(100.25, 100.5), read(200), read(300), read(400), read(500)],
+	});
+	expect(pace.screenAt(101) - pace.screenAt(100)).toBeCloseTo(80);
+	for (const at of [200, 300, 400]) expect(pace.screenAt(at + 0.5) - pace.screenAt(at)).toBeCloseTo(320);
+	expect(pace.screenAt(500.5) - pace.screenAt(500)).toBeLessThanOrEqual(40);
+	expect(pace.length).toBeLessThanOrEqual(24000.00001);
+});
+
 it('resumes inside a route and crosses rate changes without losing any part of the frame', () => {
 	const { pace } = playback('celebrity/2');
 	const clock = new PaceClock();
