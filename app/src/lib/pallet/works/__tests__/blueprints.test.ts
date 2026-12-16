@@ -109,7 +109,7 @@ it('isolates the cost of propagation, scan and extra join', () => {
 		],
 		[
 			[0, 0, 1],
-			[51, 68],
+			[51, 74],
 		],
 		[
 			[1, 0, 0],
@@ -127,6 +127,15 @@ it('isolates the cost of propagation, scan and extra join', () => {
 				.slice(1),
 		).toEqual(ms);
 	}
+});
+it('queues assembly behind a faster lookup without slowing the reference-and-index plan', () => {
+	const embedded = blueprints.run(orange, [0, 0, 1], 7143);
+	const busy = embedded.marks.filter((m) => m.pad === 1 && m.op === 'work' && m.component !== undefined);
+	expect(busy.map((m) => m.until! - m.at)).toEqual([12, 12, 12, 12, 12]);
+	expect(busy.slice(2).every((m, i) => m.at === busy[i + 1].until)).toBe(true);
+	const waits = (r: typeof embedded) => r.marks.filter((m) => m.pad === 1 && m.op === 'wait');
+	expect(waits(embedded).map((m) => m.until! - m.at)).toEqual([2, 4, 6]);
+	expect(waits(blueprints.run(orange, [1, 0, 1], 7143))).toEqual([]);
 });
 
 it('points at the actual bottleneck and stages the two copies and index changes in order', () => {

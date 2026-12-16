@@ -3,7 +3,7 @@ import { fill, lookup } from '../../game/resources/cache';
 import { messageHopMs } from '../../game/traffic';
 import { LockReservations } from '../../game/resources/locks';
 import { RowStore } from '../../game/resources/rows';
-import { storedRow, tagAt, Trial, type Tags, type Wiring } from './records-core';
+import { storedRow, tagAt, Trial, valueMs, type Tags, type Wiring } from './records-core';
 
 export interface Inserts {
 	op: 'insert';
@@ -61,19 +61,27 @@ export function insertRows(t: Trial, w: Wiring, input: Inserts) {
 				};
 			}
 			t.mark(at, 1, 'work', id, 'New row ' + id + ' · ' + tag, 0);
+			const embedded = kit?.tank && w.copy ? 1 : 0;
 			let secondary = false;
 			storage.write(
-				{ id, group, part: kit?.part ?? 0, embedded: kit?.tank && w.copy ? 1 : 0 },
+				{ id, group, part: kit?.part ?? 0, embedded },
 				w.secondary === 'later',
 				(_, units, finish) => {
-					const cost = input.unit * units;
+					// Only the primary row carries the component. An index stores its tag.
+					const clone = !secondary && embedded ? valueMs : 0;
+					const cost = input.unit * units + clone;
 					const start = t.lanes.reserve(2, t.now, cost);
 					t.mark(
 						start,
 						2,
 						secondary ? 'copy' : 'write',
 						id,
-						(secondary ? 'Group entry ' : 'Primary key ') + id + ' · ' + cost + ' ms',
+						(secondary ? 'Group entry ' : 'Primary key ') +
+							id +
+							(clone ? ' + embedded tank' : '') +
+							' · ' +
+							cost +
+							' ms',
 						1,
 						start + cost,
 					);
@@ -212,78 +220,114 @@ export function conditional(t: Trial, w: Wiring, input: Changes) {
 	const rack = () =>
 		Array.from(copies, ([key, row]) => ({ key: key % 3, version: edition(row.value) })).slice(-2);
 	for (const { at, key, expected } of input.reads ?? []) {
-		t.at(
-			at,
-			() => {
-				const hit = w.cache ? lookup(copies, key, at) : undefined;
-				const value = hit?.value ?? (ledger.get(key) ?? input.initial).value;
-				const pad = hit ? 3 : 2;
+		function ship(value: number, hit: boolean, done: number) {
+			const pad = hit ? 3 : 2;
+			const inspected =
+				kit &&
+				inspectOrder(
+					[piece(kit.part, key, expected)],
+					[piece(kit.part, key, value, hit ? 'cache' : 'primary')],
+					done + messageHopMs - at,
+					200,
+				);
+			const current = inspected?.slip.complete ?? value === expected;
+			t.count('fresh', Number(current));
+			const shipment = t.mark(
+				done + messageHopMs,
+				0,
+				current ? 'reply' : 'drop',
+				key,
+				'Key ' + key + ' · returned ' + value + (current ? '' : ' · expected ' + expected),
+				pad,
+			);
+			if (inspected && kit) {
+				Object.assign(shipment, inspected);
+				shipment.request = requestSlip(at, 'Read', 'Receipt', 'Lot ' + key);
+				if (!hit && (t.metrics.get('fetches') ?? 0) > 1) t.sample('fetches', shipment);
+				const saved = (ledger.get(key) ?? input.initial).value;
+				const price = piece(kit.part, key, saved);
+				shipment.input = {
+					label: 'Bid book',
+					text: 'Lot ' + key + ' · ' + saved + ' at ' + t.now + ' ms',
+					order: inspectOrder([price], [price]).order,
+				};
+				shipment.text =
+					'Lot ' +
+					key +
+					' · ' +
+					(hit ? 'Redis' : 'PostgreSQL') +
+					' returned ' +
+					value +
+					(current ? '' : ' · expected ' + expected);
+			}
+		}
+		function fetchPrice() {
+			// Snapshot reads of distinct lots can overlap. Repeated demand for
+			// the same row contends even when it comes from concurrent misses.
+			const arrival = t.now;
+			t.service(key, arrival, valueMs, (begin, done) => {
+				const seen = ledger.get(key) ?? input.initial;
+				const value = seen.value;
+				t.count('fetches');
 				const read = t.mark(
-					at,
-					pad,
+					begin,
+					2,
 					'read',
 					key,
-					'Key ' + key + ' · ' + (hit ? 'cache hit' : 'storage read') + ' · ' + value,
-					1,
-					undefined,
+					'Key ' + key + ' · storage read · ' + value,
+					w.cache ? 3 : 1,
+					done,
 					edition(value),
 				);
-				if (hit) read.shelf = rack();
-				if (!hit) {
-					t.count('fetches');
-					if (w.cache) {
-						fill(copies, key, { value, expires: at + 6000 }, at, 16);
-						t.mark(
-							at,
+				read.arrived = arrival;
+				if (!w.cache) return ship(value, false, done);
+				t.at(done, () =>
+					t.cacheVisit(key, 'fill', (_, from) => {
+						// Eviction removes a stored copy, not an outstanding read.
+						// A fill publishes the snapshot fetched, even if a bid raced it.
+						fill(copies, key, { value, expires: t.now + 6000 }, t.now, 16);
+						const copy = t.mark(
+							t.now,
 							3,
 							'copy',
 							key,
 							'Cached key ' + key + ' · ' + value,
-							2,
+							from,
 							undefined,
 							edition(value),
-						).shelf = rack();
-					}
-				}
-				const inspected =
-					kit &&
-					inspectOrder(
-						[piece(kit.part, key, expected)],
-						[piece(kit.part, key, value, hit ? 'cache' : 'primary')],
-					);
-				const current = inspected?.slip.complete ?? value === expected;
-				t.count('fresh', Number(current));
-				const shipment = t.mark(
-					at + messageHopMs,
-					0,
-					current ? 'reply' : 'drop',
-					key,
-					'Key ' + key + ' · returned ' + value + (current ? '' : ' · expected ' + expected),
-					pad,
+						);
+						copy.shelf = rack();
+						ship(value, false, t.now);
+						return copy;
+					}),
 				);
-				if (inspected && kit) {
-					Object.assign(shipment, inspected);
-					shipment.request = requestSlip(at, 'Read', 'Receipt', 'Lot ' + key);
-					if (!hit && (t.metrics.get('fetches') ?? 0) > 1) t.sample('fetches', shipment);
-					const saved = (ledger.get(key) ?? input.initial).value;
-					const price = piece(kit.part, key, saved);
-					shipment.input = {
-						label: 'Bid book',
-						text: 'Lot ' + key + ' · ' + saved + ' at ' + at + ' ms',
-						order: inspectOrder([price], [price]).order,
-					};
-					shipment.text =
-						'Lot ' +
-						key +
-						' · ' +
-						(hit ? 'Redis' : 'PostgreSQL') +
-						' returned ' +
-						value +
-						(current ? '' : ' · expected ' + expected);
-				}
-			},
-			'sample',
-		);
+			});
+		}
+		if (!w.cache) t.at(at, fetchPrice);
+		else
+			t.at(
+				at,
+				() => {
+					t.cacheVisit(key, 'lookup', (end, from) => {
+						const hit = lookup(copies, key, t.now);
+						const read = t.mark(
+							t.now,
+							3,
+							'read',
+							key,
+							'Key ' + key + (hit ? ' · cache hit · ' + hit.value : ' · cache miss'),
+							from,
+							end,
+							hit ? edition(hit.value) : undefined,
+						);
+						read.shelf = rack();
+						if (hit) ship(hit.value, true, end);
+						else t.at(end, fetchPrice);
+						return read;
+					});
+				},
+				'sample',
+			);
 	}
 	let end = 0;
 	for (const [i, request] of input.changes.entries()) {
@@ -399,11 +443,14 @@ export function conditional(t: Trial, w: Wiring, input: Changes) {
 							saved.expires,
 						1,
 					);
-					if (verdict === 'accepted' && w.invalidate && copies.delete(key)) {
-						const purge = t.mark(finish, 3, 'work', key, 'Commit evicted key ' + key, 2);
-						purge.purge = true;
-						purge.shelf = rack();
-					}
+					if (verdict === 'accepted' && w.invalidate && copies.has(key))
+						t.cacheVisit(key, 'purge', (_, from) => {
+							copies.delete(key);
+							const purge = t.mark(t.now, 3, 'work', key, 'Commit evicted key ' + key, from);
+							purge.purge = true;
+							purge.shelf = rack();
+							return purge;
+						});
 					reply(verdict);
 				});
 			},

@@ -129,7 +129,8 @@ async function run(width, height, deviceScaleFactor) {
 	await page.close();
 }
 try {
-	await Promise.all([run(1280, 900, 1), run(390, 844, 1.5)]);
+	if (process.argv.includes('--desktop')) await run(1280, 900, 1);
+	else await Promise.all([run(1280, 900, 1), run(390, 844, 1.5)]);
 } finally {
 	await browser.close();
 }

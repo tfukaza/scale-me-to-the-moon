@@ -3,7 +3,7 @@ import type { Processor } from '../../factory/machine-service';
 import { Engine } from '../engine/engine';
 import { serveProcessor } from '../stations/processor';
 import { messageHopMs as hop } from '../traffic';
-import { fill, live, lookup } from './cache';
+import { CacheService, fill, live, lookup } from './cache';
 import { RowStore } from './rows';
 import { ModuleLine, type ModuleStage } from './module-line';
 import type { Mark } from '../packet-mark';
@@ -164,6 +164,7 @@ export class PacketLine {
 	private readonly capacity: readonly number[];
 	private readonly stores: ReturnType<typeof table>[];
 	private readonly pools: ConnectionPool[];
+	private readonly port = new CacheService();
 	private readonly copies = new Map<string, RecordItem & { expires: number }>();
 	private readonly engine: Engine<Event>;
 	private readonly adapter = cpu(1);
@@ -391,7 +392,8 @@ export class PacketLine {
 				this.returnTo(d, pad, pad, row, 'primary', true);
 				return;
 			}
-			if (!d.put && !d.editor && p.cache) this.at(this.now + hop, () => this.probe(d, pad));
+			if (!d.put && !d.editor && p.cache)
+				this.cacheVisit(d, pad, 'lookup', (slot, from) => this.probe(d, pad, slot, from));
 			else this.route(d, pad, pad, service);
 		});
 	}
@@ -406,7 +408,24 @@ export class PacketLine {
 		}
 		mark.shelf = items;
 	}
-	private probe(d: Demand, pad: number) {
+	/** Travel ends at admission. Reads observe the entry at service start.
+	 * Writes change the shelf only on completion. No port is held while
+	 * an origin answers a miss, so another miss can race the fill. */
+	private cacheVisit(
+		d: Demand,
+		from: number,
+		operation: 'lookup' | 'fill' | 'purge',
+		serve: (slot: { start: number; end: number }, source?: number) => void,
+	) {
+		this.at(this.now + hop, () => {
+			const arrival = this.now;
+			const slot = this.port.reserve(arrival);
+			const queued = slot.start > arrival;
+			if (queued) this.mark(this.load.edge!, 'wait', d.key, 'Waiting for cache port.', from, slot.start);
+			this.at(operation === 'lookup' ? slot.start : slot.end, () => serve(slot, queued ? undefined : from));
+		});
+	}
+	private probe(d: Demand, pad: number, slot: { start: number; end: number }, source?: number) {
 		const address = this.address(d);
 		const stock: RecordItem[] = [];
 		for (const row of this.copies.values()) {
@@ -423,15 +442,18 @@ export class PacketLine {
 				'read',
 				d.key,
 				'Hit ' + address + ' · return v' + saved.version,
-				pad,
-				this.now + hop,
+				source,
+				slot.end,
 				saved.version,
 			);
+			hit.cacheWork = slot;
 			this.edgeStock(hit, address);
-			this.returnTo(d, pad, edge, saved, 'cache');
+			this.at(slot.end, () => this.returnTo(d, pad, edge, saved, 'cache'));
 		} else {
-			this.edgeStock(this.mark(edge, 'read', d.key, 'Miss ' + address + ' · fetch from owner', pad), address);
-			this.route(d, pad, edge);
+			const miss = this.mark(edge, 'read', d.key, 'Miss ' + address + ' · fetch from owner', source, slot.end);
+			miss.cacheWork = slot;
+			this.edgeStock(miss, address);
+			this.at(slot.end, () => this.route(d, pad, edge));
 		}
 	}
 	private route(d: Demand, pad: number, source: number, service?: Mark) {
@@ -565,35 +587,41 @@ export class PacketLine {
 				const row = this.stores[disk].primary.get(code);
 				const version = row?.version ?? 0;
 				const via = disk && !p.embedded ? 'secondary' : 'primary';
-				if (source !== pad)
-					this.at(this.now + hop, () => {
-						if (row) {
-							// Observe the actual removals made by fill. A TTL can expire between
-							// a miss and the reply that displaces a still-live entry.
-							const previous = Array.from(this.copies.values());
-							fill(this.copies, code, { ...row, expires: this.now + p.ttl }, this.now, p.cache);
-							this.removals.delete(code);
-							for (const old of previous) {
-								if (this.copies.has(old.code)) continue;
-								this.removals.set(
-									old.code,
-									live(old.expires, this.now)
-										? { reason: 'evicted', at: this.now }
-										: { reason: 'expired', at: old.expires },
-								);
-							}
+				if (source !== pad && row)
+					this.cacheVisit(d, target, 'fill', (slot, from) => {
+						// Observe the actual removals made by fill. A TTL can expire between
+						// a miss and the reply that displaces a still-live entry.
+						const previous = Array.from(this.copies.values());
+						fill(this.copies, code, { ...row, expires: this.now + p.ttl }, this.now, p.cache);
+						this.removals.delete(code);
+						for (const old of previous) {
+							if (this.copies.has(old.code)) continue;
+							this.removals.set(
+								old.code,
+								live(old.expires, this.now)
+									? { reason: 'evicted', at: this.now }
+									: { reason: 'expired', at: old.expires },
+							);
 						}
 						const fillMark = this.mark(
 							source,
 							'copy',
 							d.key,
-							version ? 'File v' + version + ' at ' + code : 'No matching edition at ' + code,
-							target,
+							'File v' + version + ' at ' + code,
+							from,
 							undefined,
 							version,
 						);
+						fillMark.cacheWork = slot;
+						fillMark.arrived = slot.start;
 						this.edgeStock(fillMark, code);
 						this.returnTo(d, pad, source, row, via);
+					});
+				else if (source !== pad)
+					this.at(this.now + hop, () => {
+						const empty = this.mark(source, 'reply', d.key, 'No matching edition at ' + code, target);
+						this.edgeStock(empty, code);
+						this.returnTo(d, pad, source, undefined, via);
 					});
 				else this.returnTo(d, pad, target, row, via);
 			}
@@ -616,7 +644,7 @@ export class PacketLine {
 		commit.completesService = true;
 		commit.stockKey = d.key;
 		if (p.purge && p.cache)
-			this.at(t + hop, () => {
+			this.cacheVisit(d, target, 'purge', (slot, from) => {
 				const old = this.copies.get(row.code);
 				this.copies.delete(row.code);
 				if (old)
@@ -632,8 +660,10 @@ export class PacketLine {
 					'work',
 					d.key,
 					'Purge ' + row.code + ' · ' + outcome,
-					target,
+					from,
 				);
+				purge.cacheWork = slot;
+				purge.arrived = slot.start;
 				purge.purge = true;
 				this.edgeStock(purge, row.code);
 			});

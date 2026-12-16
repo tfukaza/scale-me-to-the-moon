@@ -114,7 +114,9 @@ it('plays the release over the same 720 screen ms when a slow inspection gives w
 		campaign.find((s) => s.key === 'kits/' + key)!,
 		builds[key],
 	);
-	const start = run.pace.screenAt(1444);
+	const purge = run.receipt.marks.find((m) => m.purge)!;
+	expect(purge.at).toBe(1445);
+	const start = run.pace.screenAt(purge.at);
 	const cache = run.stations[3];
 	for (const offset of [0, 180, 360, 540, 721, 360, 0]) {
 		run.seek(run.pace.simulatedAt(start + offset));

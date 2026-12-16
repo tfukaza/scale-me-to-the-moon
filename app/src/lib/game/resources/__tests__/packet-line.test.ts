@@ -111,7 +111,7 @@ it('uses a saved address for both the edge and origin, independently of an expec
 		const changed = run(requests.map((d) => (d.ticket === 1 ? { ...d, expect: 2 } : d)));
 		for (const r of [expected, changed]) {
 			expect(r.received.map((v) => v.row?.contents)).toEqual([220, 110, 220, 110, undefined]);
-			expect(r.received.map((v) => v.at)).toEqual([53, 146, 231, 271, 391]);
+			expect(r.received.map((v) => v.at)).toEqual([53, 148, 233, 272, 392]);
 			expect(r.stats.hits).toBe(1);
 			expect(r.stats.fetches).toBe(3);
 		}
@@ -164,7 +164,7 @@ it('observes why an address left without changing a later lookup or an earlier s
 		new PacketLine({ requests, edge: 3 }, { ...stockRoute, cache: 1, ttl }, 7143).finish();
 	const full = trace(1000);
 	const short = trace(90);
-	const expired = trace(60);
+	const expired = trace(58);
 	for (const trial of [full, short, expired]) {
 		expect(trial.received.map((r) => r.row?.key)).toEqual([73, 48, 73]);
 		expect(trial.stats.fetches).toBe(3);
@@ -175,7 +175,29 @@ it('observes why an address left without changing a later lookup or an earlier s
 	expect(expired.probes.get(requests[1])?.stock).toEqual([]);
 	expect(expired.probes.get(requests[2])?.stock).toEqual([]);
 	expect(full.probes.get(requests[1])?.stock.map((r) => r.key)).toEqual([73]);
-	expect(full.probes.get(requests[2])?.removed).toEqual({ reason: 'evicted', at: 153 });
-	expect(short.probes.get(requests[2])?.removed).toEqual({ reason: 'expired', at: 143 });
+	expect(full.probes.get(requests[2])?.removed).toEqual({ reason: 'evicted', at: 155 });
+	expect(short.probes.get(requests[2])?.removed).toEqual({ reason: 'expired', at: 145 });
 	expect(expired.probes.get(requests[2])?.removed).toEqual({ reason: 'expired', at: 113 });
+});
+
+it('serializes competing lookups and commits fills before starting their TTL', () => {
+	const requests = [0, 0, 100, 100].map((at, i) => ({ at, key: i % 2 }));
+	const run = new PacketLine({ requests, edge: 3 }, { ...stockRoute, api: 2, disks: 2, cache: 2 }, 7143).finish();
+	const visits = run.marks.filter((m) => m.cacheWork).map((m) => m.cacheWork!);
+	expect(visits.map((v) => v.end - v.start)).toEqual([1, 1, 1, 1, 1, 1]);
+	expect(visits[0]).toEqual({ start: 13, end: 14 });
+	expect(visits[1]).toEqual({ start: 14, end: 15 });
+	expect(run.received.map((r) => r.at)).toEqual([63, 64, 122, 123]);
+	expect(run.received.map((r) => r.via)).toEqual(['primary', 'primary', 'cache', 'cache']);
+});
+
+it('charges the purge on the cache port without holding the independent save acknowledgement', () => {
+	const requests = [{ at: 0, key: 0 }, { at: 90, key: 0, put: 2 }, { at: 180, key: 0 }];
+	const run = (purge: boolean) =>
+		new PacketLine({ requests, edge: 3 }, { ...stockRoute, cache: 1, purge }, 7143).finish();
+	const kept = run(false);
+	const fresh = run(true);
+	expect(fresh.marks.find((m) => m.purge)).toMatchObject({ at: 140, cacheWork: { start: 139, end: 140 } });
+	expect(fresh.received[1].at).toBe(kept.received[1].at);
+	expect([kept.received[2].version, fresh.received[2].version]).toEqual([1, 2]);
 });

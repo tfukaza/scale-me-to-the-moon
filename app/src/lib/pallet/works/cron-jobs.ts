@@ -29,7 +29,7 @@ function terminal(pad: number, lane: 'a' | 'b'): Port<Timers>[] {
 			pad,
 			lane === 'a' ? 'firstA' : 'firstB',
 			'First dispatch',
-			'PostgreSQL takes the snapshot 8 ms after dispatch. Redis gets it after 16 ms of travel plus CPU time and any queue wait. Crews see Redis 4 ms after asking.',
+			'Each hop takes 4 ms. Per stamp, PostgreSQL reads in 3 ms and Redis writes or reads in 1 ms. Each machine handles one batch at a time.',
 			['+0 ms', 0],
 			['+150 ms', 150],
 			['+300 ms', 300],

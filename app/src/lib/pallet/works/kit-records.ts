@@ -136,7 +136,7 @@ const cards: RecordCard[] = [
 		cargo: 'order',
 		title: 'The depot opens',
 		brief:
-			'Save 20 cones in 200 ms. Each blueprint takes 7 ms. Filing it under one of three tank tags adds 9 ms. Check Stored row after a save.',
+			'Save 20 cones in 200 ms. Each blueprint takes 7 ms. Embedding a tank adds 3 ms. Filing it in the tank index adds 9 ms.',
 		lesson: 'A second index costs a write per model. Watch what happens when crews start searching by tank.',
 		pads: depot,
 		sockets: archive,

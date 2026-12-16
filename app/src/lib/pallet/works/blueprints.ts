@@ -153,8 +153,19 @@ function run(c: Card, pins: readonly number[], seed: number) {
 		};
 		if (result.joinedRows)
 			trial.mark(begin + hop, 3, 'read', crew, 'Join ' + result.joinedRows + ' part rows', 2, done).models = tray;
-		const until = done + hop + 12;
-		const app = trial.mark(done + hop, 1, 'work', crew, 'Assemble ' + actual.length + ' models', 2, until);
+		const arrived = done + hop;
+		const assembly = trial.lanes.reserve(1, arrived, 12);
+		if (assembly > arrived) trial.mark(arrived, 1, 'wait', crew, 'Waiting for assembly', 2, assembly);
+		const until = assembly + 12;
+		const app = trial.mark(
+			assembly,
+			1,
+			'work',
+			crew,
+			'Assemble ' + actual.length + ' models',
+			assembly > arrived ? undefined : 2,
+			until,
+		);
 		app.component = models[result.rows[crew % result.rows.length]?.id] ?? 0;
 		app.models = tray;
 		const delivered = until + hop,

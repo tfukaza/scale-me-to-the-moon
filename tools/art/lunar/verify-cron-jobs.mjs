@@ -45,7 +45,7 @@ async function play(width, height, deviceScaleFactor) {
 	await note(/need v2 since 100 ms/);
 	await grade(false, /0\/4 current/);
 	await fit('A', 'First dispatch', '+300 ms');
-	await grade(false, /reached Redis at 616 ms/);
+	await grade(false, /reached Redis at 628 ms/);
 	await fit('A', 'First dispatch', '+150 ms');
 	await hit('Run packet');
 	await p.waitForTimeout(250);
@@ -73,9 +73,9 @@ async function play(width, height, deviceScaleFactor) {
 	await grade(true, /1000 ms CPU/);
 	await fit('B', 'Nozzle B');
 	await fit('A', 'Nozzle B');
-	await grade(true, /1160 ms CPU · longest wait 70 ms/);
+	await grade(true, /1160 ms CPU · longest wait 73 ms/);
 	await fit('B', 'First dispatch', '+450 ms');
-	await grade(false, /6\/8 current.*reached Redis at 606 ms/);
+	await grade(false, /6\/8 current.*reached Redis at 610 ms/);
 	await p.reload({ waitUntil: 'networkidle' });
 	await grade(false, /4\/8 current/);
 	await hit('Cron A · Fit parts');
@@ -91,7 +91,7 @@ async function play(width, height, deviceScaleFactor) {
 }
 try {
 	await play(1280, 900, 1.25);
-	await play(390, 844, 2.625);
+	if (!process.argv.includes('--desktop')) await play(390, 844, 2.625);
 } finally {
 	await browser.close();
 }

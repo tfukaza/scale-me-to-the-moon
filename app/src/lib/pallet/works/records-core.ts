@@ -1,4 +1,5 @@
 import { Engine } from '../../game/engine/engine';
+import { CacheService } from '../../game/resources/cache';
 import { Reservations } from '../../game/resources/reservations';
 import type { Mark, Receipt } from './types';
 import { fit, socket as mount, type Port as Pin } from './fitting';
@@ -44,6 +45,8 @@ export interface Wiring {
 
 export type Port = Pin<Wiring>;
 export const socket = mount<Wiring>();
+/** A point operation on one shared value, including an embedded copy. */
+export const valueMs = 3;
 
 /** A template repeats the foreign keys in its declared order. */
 export type Tags = readonly [number, ...number[]];
@@ -117,6 +120,7 @@ export type Goal = readonly [metric: string, name: string, target: number, maxim
 /** One short measurement. The simulation owns time and reservations. Receipt marks are a read-only sample. */
 export class Trial {
 	readonly lanes = new Reservations<number>();
+	private readonly memory = new CacheService();
 	readonly marks: Mark[] = [];
 	readonly metrics = new Map<string, number>();
 	readonly engine: Engine<{ perform: () => void }>;
@@ -150,6 +154,23 @@ export class Trial {
 			const begin = this.lanes.reserve(pad, this.now, work);
 			this.at(begin, () => serve(begin, begin + work), 'sample');
 		});
+	}
+	/** Arrive on the records board's one Redis port. A miss releases the
+	 * port while storage serves it. A mutation is visible only at commit. */
+	cacheVisit(key: number, op: 'lookup' | 'fill' | 'purge', serve: (end: number, source?: number) => Mark) {
+		const slot = this.memory.reserve(this.now);
+		const queued = slot.start > this.now;
+		const from = op === 'lookup' ? 1 : 2;
+		if (queued) this.mark(this.now, 3, 'wait', key, 'Waiting for Redis', from, slot.start);
+		this.at(
+			op === 'lookup' ? slot.start : slot.end,
+			() => {
+				const mark = serve(slot.end, queued ? undefined : from);
+				mark.cacheWork = slot;
+				if (op !== 'lookup') mark.arrived = slot.start;
+			},
+			op === 'lookup' ? 'sample' : 'delivery',
+		);
 	}
 	mark(
 		at: number,

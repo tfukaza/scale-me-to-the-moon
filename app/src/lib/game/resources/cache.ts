@@ -1,4 +1,6 @@
-/** TTL starts when the fill reaches this cache. Map order is the eviction order. */
+import { Reservations } from './reservations';
+
+/** TTL starts when the fill commits. Map order is the eviction order. */
 export interface Cached { expires: number; available?: number }
 interface Meter { expired: number; evicted: number }
 
@@ -26,5 +28,18 @@ export function fill<K, V extends Cached>(items: Map<K,V>, key: K, value: V, at:
 	while (items.size > capacity && items.size) {
 		items.delete(items.keys().next().value!);
 		if (meter) meter.evicted++;
+	}
+}
+
+/** A cache port handles one key per simulated millisecond. Reads, fills and
+ * explicit invalidations serialize on the same port. TTL expiry is passive.
+ * Reserve on arrival and publish mutations only at the end of the slot. */
+export class CacheService {
+	private readonly port = new Reservations<0>();
+
+	reserve(at: number, keys = 1) {
+		if (!Number.isSafeInteger(keys) || keys < 1) throw new RangeError('A cache visit needs at least one key.');
+		const start = this.port.reserve(0, at, keys);
+		return { start, end: start + keys };
 	}
 }

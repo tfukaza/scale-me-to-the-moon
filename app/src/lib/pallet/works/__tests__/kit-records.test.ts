@@ -96,6 +96,70 @@ it('traces confirmed writes separately from stale reads on two unrelated record 
 	}
 });
 
+it('runs every master and dependent write on one drive, yielding to reads only on a deferred refresh', () => {
+	for (const [id, goal, prefix, total] of [
+		['byline', 1, 1, 74],
+		['product-catalog', 3, 33, 101],
+	] as const) {
+		for (const mode of [0, 1, 2]) {
+			const receipt = run(id, goal, prefix, mode, mode === 0 ? 1 : 0);
+			const activity = receipt.fitted![2].activity!;
+			const batch = activity.filter((m) => m.batch);
+			const writes = mode ? total : 1;
+			expect(batch).toHaveLength(writes);
+			expect(receipt.marks.filter((m) => m.completesService)).toHaveLength(Math.min(writes, 3));
+			expect(activity.filter((m) => !m.batch)).toEqual(receipt.marks);
+			const drive = activity.filter((m) => m.pad === 2 && (m.batch || m.op === 'read'));
+			let free = 0;
+			for (const m of drive) {
+				expect(m.at).toBeGreaterThanOrEqual(free);
+				free = m.until!;
+			}
+			for (const [index, m] of batch.entries()) {
+				expect(m).toMatchObject({
+					pad: 2,
+					op: 'write',
+					diskLane: 0,
+					stockKey: 1,
+					version: 2,
+					until: m.at + 3,
+					batch: { index, total: writes },
+				});
+				expect(m.from ?? m.shelf).toBeUndefined();
+			}
+			const finished = batch.at(-1)!.until!;
+			expect(receipt.marks.filter((m) => m.completesService).at(-1)!.at).toBe(finished);
+			const firstRead = drive.find((m) => m.op === 'read')!;
+			if (mode === 2) {
+				expect(firstRead.at).toBeLessThan(finished);
+				expect(finished).toBeGreaterThan(3 * writes);
+			} else {
+				expect(firstRead.at).toBeGreaterThanOrEqual(finished);
+				expect(finished).toBe(3 * writes);
+			}
+		}
+	}
+});
+
+it('pays for each embedded tank once, independently of filing the tank index', () => {
+	for (const [index, embed, save] of [
+		[0, 0, 140],
+		[0, 1, 200],
+		[1, 0, 320],
+		[1, 1, 380],
+	]) {
+		const r = run('blog-data', 1, index, embed, 0);
+		expect(r.checks.map((c) => c.value)).toEqual([20, save]);
+		expect(r.checks.every(passes)).toBe(!index);
+		const inserts = r.marks.filter((m) => m.op === 'write');
+		const filings = r.marks.filter((m) => m.op === 'copy' && m.until);
+		expect(inserts).toHaveLength(20);
+		expect(inserts.every((m) => m.until! - m.at === (embed ? 10 : 7))).toBe(true);
+		expect(filings).toHaveLength(20 * index);
+		expect(filings.every((m) => m.until! - m.at === 9)).toBe(true);
+	}
+});
+
 it('checks the actual ticket at confirmation, even if the list catches up later', () => {
 	const early = run('short-links', 2, 1, 1);
 	expect(early.checks.map((c) => c.value)).toEqual([3, 0, 35]);

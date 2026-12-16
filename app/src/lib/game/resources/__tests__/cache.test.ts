@@ -1,5 +1,13 @@
 import { expect, it } from 'vitest';
-import { fill, lookup } from '../cache';
+import { CacheService, fill, lookup } from '../cache';
+
+it('queues point operations behind a multi-key fill on the same cache port', () => {
+	const cache = new CacheService();
+	expect(cache.reserve(4.5, 3)).toEqual({ start: 4.5, end: 7.5 });
+	for (const invalid of [0, 0.5, -1, Infinity]) expect(() => cache.reserve(5, invalid)).toThrow(RangeError);
+	expect(cache.reserve(5)).toEqual({ start: 7.5, end: 8.5 });
+	expect(cache.reserve(11)).toEqual({ start: 11, end: 12 });
+});
 
 it.each([false,true])('enforces availability, expiry and eviction across payload types (FIFO %s)', fifo => {
 	for (const value of [[1,2], '/trailer', {version:1}]) {

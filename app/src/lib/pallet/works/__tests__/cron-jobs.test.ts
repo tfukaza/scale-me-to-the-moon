@@ -38,21 +38,21 @@ it('separates dispatch, the point-in-time read, publication and customer pickup 
 	const dispatch = r.fitted![2].dispatches!;
 	expect(dispatch.map((i) => r.marks[i].at)).toEqual([0, 1000, 2000, 3000]);
 	expect(r.fitted![4].dispatches).toEqual([]);
-	expect(r.stops!.slice(0, 3).map((i) => r.marks[i].at)).toEqual([0, 316, 558]);
+	expect(r.stops!.slice(0, 3).map((i) => r.marks[i].at)).toEqual([0, 328, 561]);
 	const first = r.marks[play.boxes[0]];
 	expect(first.order?.actual.map((p) => p.revision)).toEqual([1, 1, 1]);
 	expect(first.order?.wanted.map((p) => p.revision)).toEqual([2, 2, 2]);
-	expect(first.text).toContain('from 8 ms, cached at 316 ms');
+	expect(first.text).toContain('from 8 ms, cached at 328 ms');
 	play.seek(1001);
 	expect(play.delivered).toBe(first);
 	expect(play.box).toBe(r.marks[dispatch[1]]);
-	play.seek(320);
+	play.seek(330);
 	expect(play.delivered).toBeUndefined();
 	expect(play.box?.stage).toBe('Stored');
 	play.seek(0, dispatch[0]);
 	expect(play.box?.request?.order.actual.map((p) => p.key)).toEqual(['X', 'B', 'T']);
 	expect(play.box?.slip).toBeUndefined();
-	expect(flight.measure([7, 2, 1, 0, 0, 1]).review?.note).toContain('reached Redis at 616 ms');
+	expect(flight.measure([7, 2, 1, 0, 0, 1]).review?.note).toContain('reached Redis at 628 ms');
 	expect(measure(1, batch)).toEqual([4, 1200]);
 	expect(measure(1, [0, 2, 0, 0, 3, 1])).toEqual([0, 0]);
 });
@@ -68,7 +68,7 @@ it('changes the offered work without changing the customer contracts', () => {
 	expect(measure(2, fast)).toEqual([12, 2000]);
 	expect(measure(2, [2, 1, 0, 5, 2, 0])).toEqual([12, 2880]);
 	const saturated = split.measure([7, 1, 0, 7, 0, 0]);
-	expect(saturated.duration).toBe(4817);
+	expect(saturated.duration).toBe(4829);
 	expect(saturated.marks.filter((m) => m.op === 'copy')).toHaveLength(16);
 	expect(saturated.checks.map((c) => c.value)).toEqual([0, 4800]);
 	expect(saturated.review?.note).toContain('longest wait 850 ms');
@@ -82,8 +82,8 @@ it('identifies repeat polls and accepts a queue when all eight inspectors see th
 	expect(measure(3, cheap)).toEqual([8, 1000]);
 	expect(measure(3, grouped)).toEqual([8, 1160]);
 	const r = inspection.measure(grouped);
-	expect(r.review?.note).toContain('longest wait 70 ms');
-	expect(r.marks.find((m) => m.at === 526 && m.op === 'copy')?.order?.actual[0]).toMatchObject({
+	expect(r.review?.note).toContain('longest wait 73 ms');
+	expect(r.marks.find((m) => m.at === 533 && m.op === 'copy')?.order?.actual[0]).toMatchObject({
 		key: 'T',
 		revision: 2,
 	});
@@ -119,4 +119,16 @@ it('keeps story, menu names and CPU thresholds out of execution', () => {
 	expect(tight.review).toEqual(r.review);
 	expect(tight.duration).toBe(r.duration);
 	expect(tight.checks.map((c) => c.value)).toEqual(r.checks.map((c) => c.value));
+});
+
+it('meters database snapshots, cache publication and pickup per requested stamp', () => {
+	const r = flight.measure(batch);
+	const read = r.marks.find((m) => m.pad === 5 && m.op === 'read')!;
+	const publish = r.marks.find((m) => m.op === 'copy')!;
+	const pickup = r.marks.find((m) => m.pad === 1 && m.op === 'read')!;
+	expect([read.at, read.until]).toEqual([158, 167]);
+	expect(publish.cacheWork).toEqual({ start: 475, end: 478 });
+	expect(publish.at).toBe(478);
+	expect(pickup.cacheWork).toEqual({ start: 554, end: 557 });
+	expect(r.marks.find((m) => m.slip)?.at).toBe(561);
 });

@@ -245,7 +245,7 @@ it('distinguishes a bypassed cache, an origin miss and a replaced edition', () =
 	expect(cached.marks.filter((m) => m.slip).every((m) => !m.diagnosis)).toBe(true);
 	const shared = measure('edge-cdn/3', [1, 1, 0]);
 	expect(shared.marks.find((m) => m.slip && !m.slip.complete)).toMatchObject({
-		at: 146,
+		at: 148,
 		diagnosis: { pad: 2, summary: '/1 · PostgreSQL v2 · need v1' },
 	});
 	const card = kitPath.cards.find((c) => c.id === 'edge-cdn' && c.goal === 1)!;
@@ -282,9 +282,9 @@ it('shows which address a purge touched and which one the original ticket still 
 	expect(split.review?.box.input?.text).toContain('/1/v2');
 	expect(split.review?.box.diagnosis).toEqual({ pad: 3, summary: 'Kit 1 · /1/v1 · Cached v1 · need v2' });
 	expect(fixed.review?.box.diagnosis).toBeUndefined();
-	expect(split.review?.box.at).toBe(246);
-	expect(fixed.review?.box.at).toBe(286);
-	expect(kept.review?.box.at).toBe(246);
+	expect(split.review?.box.at).toBe(247);
+	expect(fixed.review?.box.at).toBe(288);
+	expect(kept.review?.box.at).toBe(247);
 	expect([kept, split, fixed].map((r) => r.checks[0].value)).toEqual([3, 3, 5]);
 });
 
@@ -376,12 +376,12 @@ it('reverses the eviction tradeoff by changing only the final visitor', () => {
 				expect(visit.request?.at).toBe(300);
 				expect(visit.input?.text).toContain(policy ? '/1 → /3' : '/2 → /3');
 				expect(visit.input?.order.actual.map((p) => p.key)).toEqual(policy ? [1, 1, 3, 3] : [2, 2, 3, 3]);
-				if (run.checks.every(passes)) expect(visit.at).toBe(328);
-				else expect(visit.text).toContain('evicted at 285 ms');
+				if (run.checks.every(passes)) expect(visit.at).toBe(329);
+				else expect(visit.text).toContain('evicted at 287 ms');
 			}
 			const ttl = base.measure([1, 1, 1, policy], seed);
 			expect(ttl.review?.box.input?.order.actual.map((p) => p.key)).toEqual([3, 3]);
-			expect(ttl.review?.box.text).toContain('expired at 180 ms');
+			expect(ttl.review?.box.text).toContain('expired at 182 ms');
 		}
 });
 

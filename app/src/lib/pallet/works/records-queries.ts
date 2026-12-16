@@ -10,7 +10,7 @@ import { packPage } from '../../game/resources/packing-slip';
 import { RowStore, type Order } from '../../game/resources/rows';
 import { lookup } from '../../game/resources/lookup';
 import { Relationships, writeBatch } from '../../game/resources/storage-access';
-import { storedRow, tagAt, Trial, type Tags, type Wiring } from './records-core';
+import { storedRow, tagAt, Trial, valueMs, type Tags, type Wiring } from './records-core';
 import type { Mark } from './types';
 
 export interface RangeData {
@@ -297,7 +297,7 @@ function both(t: Trial, w: Wiring, data: NonNullable<Queries['search']>): Read {
 }
 
 /** The copied label and the shared owner row use the same single-row write lane. */
-function pages(t: Trial, w: Wiring, data: FieldData) {
+function pages(t: Trial, w: Wiring, data: FieldData, writesInFlight: Mark[]) {
 	type Item = { id: number; owner: number; label: number; fields: string };
 	const kit = data.kit;
 	const order: Order<Item>[] = kit ? [{ field: 'id', descending: true }] : [{ field: 'id' }];
@@ -336,13 +336,28 @@ function pages(t: Trial, w: Wiring, data: FieldData) {
 	}
 	if (data.rename) {
 		const writes = 1 + copies.length;
-		const writeMs = 3;
+		const writeMs = valueMs;
 		t.count('editWrites', writes);
 		const later = !!kit && w.secondary === 'later';
 		// A background refresh submits its next copy only when the preceding
 		// update finishes. Reads can therefore arrive between two updates.
 		function submit(i: number) {
-			const done = t.lanes.reserve(2, t.now, writeMs) + writeMs;
+			const begin = t.lanes.reserve(2, t.now, writeMs);
+			const done = begin + writeMs;
+			// The drive follows every reservation. Keep the receipt and its
+			// inspection stops sampled at commit, never at service start.
+			writesInFlight.push({
+				at: begin,
+				until: done,
+				pad: 2,
+				diskLane: 0,
+				op: 'write',
+				key: i,
+				stockKey: edited,
+				version: 2,
+				text: i ? 'Updating row ' + copies[i - 1] : 'Updating master ' + edited,
+				batch: { index: i, total: writes },
+			});
 			t.at(done, () => {
 				if (!i) owners.set(edited, 2);
 				else rows.seed({ ...rows.primary.get(copies[i - 1])!, label: 2 });
@@ -354,7 +369,7 @@ function pages(t: Trial, w: Wiring, data: FieldData) {
 						: i
 							? 'Updated copy ' + i
 							: 'Changed shared name';
-					t.mark(done, 2, 'write', i, text, 1, undefined, 2);
+					t.mark(done, 2, 'write', i, text, 1, undefined, 2).completesService = true;
 				}
 				if (!later || !i) t.max('ack', done);
 				if (kit && (later ? !i : i === writes - 1)) {
@@ -493,7 +508,8 @@ function pages(t: Trial, w: Wiring, data: FieldData) {
 
 /** Immutable query plans can be reused across a burst. Every request pays for its own work. */
 export function readRequests(t: Trial, w: Wiring, q: Queries) {
-	const items = q.fields && pages(t, w, q.fields);
+	const writesInFlight: Mark[] = [];
+	const items = q.fields && pages(t, w, q.fields, writesInFlight);
 	const recent = q.history && latest(t, w, q.history);
 	const links = q.graph && walk(w, q.graph);
 	const matches = q.search && both(t, w, q.search);
@@ -677,4 +693,5 @@ export function readRequests(t: Trial, w: Wiring, q: Queries) {
 			);
 		});
 	}
+	return writesInFlight;
 }

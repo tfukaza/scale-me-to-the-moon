@@ -105,6 +105,46 @@ describe('Junior receipt operations', () => {
 		expect(counts('auction-night/2', 3, 1, 0, 1, 1).slice(0, 2)).toEqual([1, 1]);
 	});
 
+	it('makes two cold spectators compete for the same lot, then serves warm visits without storage', () => {
+		const auction = board('auction-night/2');
+		if (auction.work.op !== 'guard') throw Error('Expected bids');
+		const reads = [50, 50, 60, 60].map((at) => ({ at, key: 0, expected: 60 }));
+		const r = juniorRecords.run({ ...auction, work: { ...auction.work, reads } }, [3, 1, 1, 1, 1], 7143);
+		const visits = r.marks.filter((m) => m.cacheWork);
+		expect(visits.map((m) => [m.op, m.cacheWork!.start, m.cacheWork!.end])).toEqual([
+			['read', 50, 51],
+			['read', 51, 52],
+			['copy', 54, 55],
+			['copy', 57, 58],
+			['read', 60, 61],
+			['read', 61, 62],
+			['work', 136, 137],
+		]);
+		expect(r.marks.filter((m) => m.request?.operation === 'Read').map((m) => m.at)).toEqual([59, 62, 65, 66]);
+		expect(r.checks.slice(-2).map((c) => c.value)).toEqual([4, 2]);
+	});
+
+	it('exposes a stale fill that arrives after an eviction without a second price check', () => {
+		const auction = board('auction-night/2');
+		if (auction.work.op !== 'guard') throw Error('Expected bids');
+		const reads = [
+			{ at: 129, key: 0, expected: 60 },
+			{ at: 129, key: 0, expected: 60 },
+			{ at: 140, key: 0, expected: 80 },
+		];
+		const work = { ...auction.work, reads };
+		const r = juniorRecords.run({ ...auction, work }, [3, 1, 1, 1, 1], 7143);
+		expect(r.checks.slice(-2).map((c) => c.value)).toEqual([2, 2]);
+		expect(r.marks.filter((m) => m.op === 'copy' || m.purge).map((m) => [m.op, m.at])).toEqual([
+			['copy', 134],
+			['work', 137],
+			['copy', 138],
+		]);
+		const last = r.marks.find((m) => m.request?.at === 140)!;
+		expect(last.order?.actual[0]).toMatchObject({ revision: 60, via: 'cache' });
+		expect(last.input?.order.actual[0]).toMatchObject({ revision: 80, via: 'primary' });
+	});
+
 	it('keeps distinct launch IDs when a secondary access path groups a crew and reads the previous month', () => {
 		expect(counts('history-store/2', 1, 0, 0)).toEqual([1]);
 		expect(counts('history-store/2')).toEqual([5]);

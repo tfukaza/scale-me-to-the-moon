@@ -14,6 +14,8 @@ async function course(width, height, deviceScaleFactor) {
 		hasTouch: phone,
 		reducedMotion: 'reduce',
 	});
+	// Keep Vite hot replacement from resetting the isolated playthrough.
+	await page.routeWebSocket('**/*', () => {});
 	page.on('pageerror', (e) => errors.push(e.stack));
 	page.on('console', (m) => {
 		if (m.type() === 'error') errors.push(m.text());
@@ -169,7 +171,7 @@ async function course(width, height, deviceScaleFactor) {
 				await press('Finish');
 			}
 			if (plan.key === 'edge-cdn/2') {
-				assert.match(await order.innerText(), /Cache clone v1 · need v2 · 21 ms/);
+				assert.match(await order.innerText(), /Cache clone v1 · need v2 · 22 ms/);
 				await press('Order');
 				assert.match(await order.innerText(), /Read · Package \/1 · fixed/);
 				assert.equal(await page.locator('.contents').innerText(), 'Empty pallet');
@@ -214,7 +216,7 @@ async function course(width, height, deviceScaleFactor) {
 				await press('Delivery');
 			}
 			if (plan.key === 'blog/2') {
-				assert.match(await order.innerText(), /evicted at 285 ms · 68 ms/);
+				assert.match(await order.innerText(), /evicted at 287 ms · 70 ms/);
 				await press('Cache at read');
 				assert.match(await order.innerText(), /320 ms · Next out first · \/2 → \/3/);
 				await press('Delivery');
@@ -401,7 +403,7 @@ async function course(width, height, deviceScaleFactor) {
 			}
 			if (plan.key === 'edge-cdn/2') {
 				assert.match(await order.innerText(), /Purge \/1 · removed v1/);
-				assert.match(await order.innerText(), /PostgreSQL clone v2 · 61 ms/);
+				assert.match(await order.innerText(), /PostgreSQL clone v2 · 63 ms/);
 				await setPart(2, 2, 1);
 				await press('Finish');
 				assert.equal(await page.locator('.result.passed').count(), 0);
@@ -478,17 +480,17 @@ async function course(width, height, deviceScaleFactor) {
 				assert.equal(await page.locator('.contents').innerText(), 'Empty tray');
 			}
 			if (plan.key === 'blog/2') {
-				assert.match(await order.innerText(), /Kit 1 .*Cache clone v1 · 28 ms/);
+				assert.match(await order.innerText(), /Kit 1 .*Cache clone v1 · 29 ms/);
 				await press('Cache at read');
 				assert.match(await order.innerText(), /320 ms · Next out first · \/1 → \/3/);
 				await press('Extra shift · The other regular');
 				assert.match(await order.innerText(), /carried over/);
 				await press('Finish');
-				assert.match(await order.innerText(), /Kit 2 .*evicted at 285 ms/);
+				assert.match(await order.innerText(), /Kit 2 .*evicted at 287 ms/);
 				await setPart(3, 3, 0);
 				await press('Finish');
 				await page.locator('.result.passed').waitFor();
-				assert.match(await order.innerText(), /Kit 2 .*Cache clone v1 · 28 ms/);
+				assert.match(await order.innerText(), /Kit 2 .*Cache clone v1 · 29 ms/);
 				await press('Original load');
 				await press('Finish');
 				await page.locator('.result.passed').waitFor();
@@ -615,11 +617,13 @@ async function course(width, height, deviceScaleFactor) {
 }
 try {
 	const first = await course(1280, 910, 1.25);
-	const second = await course(390, 844, 2.625);
-	assert.deepEqual(first, second);
+	if (!process.argv.includes('--desktop')) {
+		const second = await course(390, 844, 2.625);
+		assert.deepEqual(first, second);
+	}
 	if (process.env.KIT_PROOF) await writeFile(process.env.KIT_PROOF, JSON.stringify(first, null, 2) + '\n');
 	console.log(
-		'Verified 36 starts and solutions at both sizes. Completed marks, comparison and course order agree.',
+		'Verified 36 starts and solutions. Completed marks, comparison and course order agree.',
 	);
 } finally {
 	await browser.close();

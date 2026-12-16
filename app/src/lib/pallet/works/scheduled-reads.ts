@@ -1,11 +1,11 @@
-import { fill, lookup } from '../../game/resources/cache';
+import { CacheService, fill, lookup } from '../../game/resources/cache';
 import { scheduleParcels } from '../../game/resources/cron';
 import { inspectOrder, piece, requestSlip, type Piece, type RequestSlip } from '../../game/resources/order';
 import { keyOf } from '../../game/resources/package-store';
 import { RowStore } from '../../game/resources/rows';
 import { messageHopMs as hop } from '../../game/traffic';
 import { fit, type Port } from './fitting';
-import { Trial, type Goal } from './records-core';
+import { Trial, valueMs, type Goal } from './records-core';
 import type { Mark, OrderCard, Receipt } from './types';
 import { names } from './packages';
 
@@ -57,6 +57,7 @@ interface Parcel {
 export function runRefresh(card: RefreshCard, pins: readonly number[], seed: number): Receipt {
 	const t = new Trial(seed);
 	const plan = fit<Timers>({ a: [], firstA: 0, everyA: 0, b: [], firstB: 0, everyB: 0 }, card.sockets, pins);
+	const port = new CacheService();
 	const master = RowStore.keyed<RecordRow>('id');
 	const shelf = new Map<string, Copy>();
 	const put = (p: Piece, at: number) =>
@@ -112,7 +113,11 @@ export function runRefresh(card: RefreshCard, pins: readonly number[], seed: num
 				t.mark(t.now + hop, worker, 'read', id, parcel.label + ' · Forward stamps to PostgreSQL', pad),
 				'Incoming',
 			);
-			t.at(t.now + 2 * hop, () => snapshot(parcel));
+			const arrival = t.now + 2 * hop;
+			t.service(store, arrival, valueMs * parts.length, (start, end) => {
+				if (start > arrival) t.mark(arrival, store, 'wait', id, 'Waiting for a snapshot', worker, start);
+				snapshot(parcel, start, end, start === arrival ? worker : undefined);
+			});
 		});
 	}
 	function trace({ request }: Parcel, mark: Mark, stage: Mark['stage'], order = request.order) {
@@ -121,8 +126,7 @@ export function runRefresh(card: RefreshCard, pins: readonly number[], seed: num
 		mark.order = order;
 		return mark;
 	}
-	function snapshot(parcel: Parcel) {
-		const readAt = t.now;
+	function snapshot(parcel: Parcel, readAt: number, end: number, from?: number) {
 		const rows: Piece[] = [];
 		for (const stamp of parcel.request.order.actual) {
 			const row = master.primary.get(key(stamp));
@@ -134,11 +138,12 @@ export function runRefresh(card: RefreshCard, pins: readonly number[], seed: num
 			'read',
 			parcel.id,
 			parcel.label + ' · Snapshot · ' + describeAll(rows),
-			worker,
+			from,
+			end,
 		);
 		const order = inspectOrder(rows, rows).order;
 		trace(parcel, read, 'Result', order);
-		t.at(readAt + hop, () => pack(parcel, readAt, order));
+		t.at(end + hop, () => pack(parcel, readAt, order));
 	}
 	function pack(parcel: Parcel, readAt: number, order: RequestSlip['order']) {
 		const { id, request, label } = parcel;
@@ -166,9 +171,20 @@ export function runRefresh(card: RefreshCard, pins: readonly number[], seed: num
 		);
 		t.count('cpu', cost);
 		t.max('wait', wait);
-		t.at(start + cost + hop, () => publish(parcel, readAt, order.actual));
+		t.at(start + cost + hop, () => {
+			const slot = port.reserve(t.now, request.order.actual.length);
+			const queued = slot.start > t.now;
+			if (queued) t.mark(t.now, cache, 'wait', id, 'Waiting for Redis', worker, slot.start);
+			t.at(slot.end, () => publish(parcel, readAt, order.actual, slot, queued));
+		});
 	}
-	function publish(parcel: Parcel, readAt: number, rows: readonly Piece[]) {
+	function publish(
+		parcel: Parcel,
+		readAt: number,
+		rows: readonly Piece[],
+		slot: { start: number; end: number },
+		queued: boolean,
+	) {
 		const copies = rows.map((p) => ({ ...p, via: 'cache' as const }));
 		let unchanged = 0;
 		for (const item of copies) {
@@ -184,7 +200,9 @@ export function runRefresh(card: RefreshCard, pins: readonly number[], seed: num
 			' ms · ' +
 			describeAll(rows) +
 			(unchanged ? ' · ' + unchanged + ' unchanged' : '');
-		const mark = t.mark(t.now, cache, 'copy', parcel.id, detail, worker, undefined, rows[0]?.revision);
+		const mark = t.mark(t.now, cache, 'copy', parcel.id, detail, queued ? undefined : worker, undefined, rows[0]?.revision);
+		mark.cacheWork = slot;
+		mark.arrived = slot.start;
 		trace(parcel, mark, 'Stored', inspectOrder(copies, copies).order);
 		stops.add(mark);
 		if (unchanged === copies.length) t.sample('cpu', mark);
@@ -197,36 +215,42 @@ export function runRefresh(card: RefreshCard, pins: readonly number[], seed: num
 	for (const { at, want } of card.pickups) {
 		const request = requestSlip(at, 'Read', card.object, address(want));
 		t.at(at + hop, () => {
-			const actual: Piece[] = [];
-			let gap: string | undefined;
-			for (const p of want) {
-				const copy = lookup(shelf, key(p), t.now);
-				if (copy) actual.push(copy.item);
-				if (!gap && copy?.item.revision !== p.revision) {
-					const source = master.primary.get(key(p));
-					const got = copy
-						? describe(copy.item) + ' from ' + copy.readAt + ' ms, cached at ' + copy.filledAt + ' ms'
-						: name(p) + ' missing';
-					gap =
-						got +
-						' · need v' +
-						p.revision +
-						(source?.revision === p.revision ? ' since ' + source.at + ' ms' : '');
-					miss ??= { at: t.now, expected: p };
+			const slot = port.reserve(t.now, want.length);
+			const queued = slot.start > t.now;
+			if (queued) t.mark(t.now, cache, 'wait', at, 'Waiting for Redis', dock, slot.start);
+			t.at(slot.start, () => {
+				const actual: Piece[] = [];
+				let gap: string | undefined;
+				for (const p of want) {
+					const copy = lookup(shelf, key(p), t.now);
+					if (copy) actual.push(copy.item);
+					if (!gap && copy?.item.revision !== p.revision) {
+						const source = master.primary.get(key(p));
+						const got = copy
+							? describe(copy.item) + ' from ' + copy.readAt + ' ms, cached at ' + copy.filledAt + ' ms'
+							: name(p) + ' missing';
+						gap =
+							got +
+							' · need v' +
+							p.revision +
+							(source?.revision === p.revision ? ' since ' + source.at + ' ms' : '');
+						miss ??= { at: t.now, expected: p };
+					}
 				}
-			}
-			const result = inspectOrder(want, actual);
-			const m = t.mark(t.now, cache, 'read', at, 'Pickup · ' + request.address, dock);
-			m.request = request;
-			m.stage = 'Incoming';
-			m.order = request.order;
-			const ok = result.slip.complete;
-			const detail = 'Redis at ' + t.now + ' ms · ' + (gap ?? describeAll(actual));
-			const box = t.mark(t.now + hop, dock, ok ? 'reply' : 'drop', at, detail, cache);
-			Object.assign(box, result, { request });
-			t.count('fresh', Number(ok));
-			if (!ok) t.sample('fresh', box);
-			last = box;
+				const result = inspectOrder(want, actual);
+				const m = t.mark(t.now, cache, 'read', at, 'Pickup · ' + request.address, queued ? undefined : dock, slot.end);
+				m.cacheWork = slot;
+				m.request = request;
+				m.stage = 'Incoming';
+				m.order = request.order;
+				const ok = result.slip.complete;
+				const detail = 'Redis at ' + t.now + ' ms · ' + (gap ?? describeAll(actual));
+				const box = t.mark(slot.end + hop, dock, ok ? 'reply' : 'drop', at, detail, cache);
+				Object.assign(box, result, { request });
+				t.count('fresh', Number(ok));
+				if (!ok) t.sample('fresh', box);
+				last = box;
+			}, 'sample');
 		});
 	}
 	const receipt = t.finish(card.goals, card.stop);

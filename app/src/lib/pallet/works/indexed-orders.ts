@@ -1,6 +1,7 @@
 import { fill, live, lookup } from '../../game/resources/cache';
 import { inspectOrder, inspectPage, piece, requestSlip } from '../../game/resources/order';
 import { RowStore } from '../../game/resources/rows';
+import { Reservations } from '../../game/resources/reservations';
 import { messageHopMs as hop } from '../../game/traffic';
 import { fit, type Port } from './fitting';
 import { reviewIndexed } from './indexed-evidence';
@@ -40,6 +41,9 @@ export function runIndexed(card: IndexedCard, pins: readonly number[], seed: num
 		pins,
 	);
 	const t = new Trial(seed);
+	// Trial.lanes is keyed by disk shard, not by pad. Node's merge
+	// processor must not share a queue with PostgreSQL shard 1.
+	const processors = new Reservations<number>();
 	const store = RowStore.keyed<Blueprint>(
 		'id',
 		p.index === 'none' ? undefined : { group: p.index, order: latest, buckets: p.buckets },
@@ -150,20 +154,23 @@ export function runIndexed(card: IndexedCard, pins: readonly number[], seed: num
 						const stored = store.primary.get(order.row.id);
 						t.mark(t.now + hop, 1, 'reply', key, 'Committed blueprint ' + order.row.id, 2).version =
 							stored?.revision;
-						if (p.purge && p.shelf)
-							t.at(t.now + hop, () => {
-								if (!copies.delete(order.row.id)) return;
-								const evict = t.mark(
-									t.now,
-									3,
-									'work',
-									key,
-									'Evicted the previous copy of ' + order.row.id,
-									2,
-								);
-								evict.purge = true;
-								evict.shelf = rack();
-							});
+						if (p.purge && p.shelf && order.operation === 'Update')
+							t.at(t.now + hop, () =>
+								t.cacheVisit(key, 'purge', (_, from) => {
+									const removed = copies.delete(order.row.id);
+									const evict = t.mark(
+										t.now,
+										3,
+										'work',
+										key,
+										(removed ? 'Evicted the previous copy of ' : 'No copy of ') + order.row.id,
+										from,
+									);
+									evict.purge = removed;
+									evict.shelf = rack();
+									return evict;
+								}),
+							);
 						t.at(t.now + 2 * hop, () =>
 							ship(
 								stored ? [stored] : [],
@@ -215,48 +222,55 @@ export function runIndexed(card: IndexedCard, pins: readonly number[], seed: num
 				: 'ID ' + query.id + ' · PostgreSQL';
 			// A multi-bucket read pays for all the disk lanes and a merge on Node.js.
 			const merge = page ? plan.nodes.length * 2 : 0;
-			if (cached && !page)
-				t.at(end + hop, () => {
-					const row = plan.found[0];
-					if (row) fill(copies, query.id, { row, expires: t.now + 8000 }, t.now, 32);
-					const back = t.mark(
-						t.now,
-						3,
-						row ? 'copy' : 'reply',
-						key,
-						(row ? 'Fill ' : 'No row ') + query.id,
-						2,
-					);
-					back.version = version;
-					back.shelf = rack();
+			const respond = () => {
+				const back = t.now + hop;
+				const start = merge ? processors.reserve(1, back, merge) : back;
+				if (start > back) t.mark(back, 1, 'wait', key, 'Waiting to combine buckets', 2, start);
+				t.mark(
+					start,
+					1,
+					'reply',
+					key,
+					description + (merge ? ' · combine in ' + merge + ' ms' : ''),
+					start > back ? undefined : cached ? 3 : 2,
+					start + merge,
+					version,
+				);
+				t.at(start + merge + hop, () => ship(plan.found, 2, description, indexed));
+			};
+			if (!cached || page) return t.at(end, respond);
+			t.at(end + hop, () => {
+				const row = plan.found[0];
+				if (!row) {
+					t.mark(t.now, 3, 'reply', key, 'No row ' + query.id, 2).shelf = rack();
+					return respond();
+				}
+				t.cacheVisit(key, 'fill', (_, from) => {
+					fill(copies, query.id, { row, expires: t.now + 8000 }, t.now, 32);
+					const copied = t.mark(t.now, 3, 'copy', key, 'Fill ' + query.id, from, undefined, version);
+					copied.shelf = rack();
+					respond();
+					return copied;
 				});
-			const back = end + (cached ? 2 : 1) * hop;
-			t.mark(
-				back,
-				1,
-				'reply',
-				key,
-				description + (merge ? ' · combine in ' + merge + ' ms' : ''),
-				cached ? 3 : 2,
-				back + merge,
-				version,
-			);
-			t.at(back + merge + hop, () => ship(plan.found, 2, description, indexed));
+			});
 		}
 		if (cached)
-			t.at(at + 2 * hop, () => {
-				const copy = lookup(copies, order.id, t.now);
-				const hit = t.mark(t.now, 3, 'read', key, copy ? 'Redis hit' : 'Miss · fetch by ID', 1);
-				hit.shelf = rack();
-				if (copy) {
-					hits++;
-					hit.version = copy.row.revision;
-					t.mark(t.now + hop, 1, 'reply', key, 'Redis v' + copy.row.revision, 3).version = copy.row.revision;
-					t.at(t.now + 2 * hop, () =>
-						ship([copy.row], 3, 'ID ' + order.id + ' · Redis v' + copy.row.revision),
-					);
-				} else t.at(t.now + hop, () => read(order));
-			});
+			t.at(at + 2 * hop, () =>
+				t.cacheVisit(key, 'lookup', (end, from) => {
+					const copy = lookup(copies, order.id, t.now);
+					const hit = t.mark(t.now, 3, 'read', key, copy ? 'Redis hit' : 'Miss · fetch by ID', from, end);
+					hit.shelf = rack();
+					if (copy) {
+						hits++;
+						hit.version = copy.row.revision;
+						t.mark(end + hop, 1, 'reply', key, 'Redis v' + copy.row.revision, 3).version = copy.row.revision;
+						t.at(end + 2 * hop, () =>
+							ship([copy.row], 3, 'ID ' + order.id + ' · Redis v' + copy.row.revision),
+						);
+					} else t.at(end + hop, () => read(order));
+					return hit;
+				}),
+			);
 		else t.at(at + 2 * hop, () => read(order));
 	}
 	const receipt = t.finish(card.goals, 1);

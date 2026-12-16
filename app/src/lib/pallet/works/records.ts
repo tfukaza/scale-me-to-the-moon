@@ -1,4 +1,4 @@
-import type { Line, OrderCard, Receipt } from './types';
+import type { Line, Mark, OrderCard, Receipt } from './types';
 import { Trial, wiring, type Goal, type Port, type Wiring } from './records-core';
 import { readRequests, type Queries } from './records-queries';
 import { conditional, insertRows, replay, type Changes, type Inserts, type Updates } from './records-events';
@@ -20,9 +20,10 @@ export const records: Line<RecordCard> = {
 		const w = wiring(card.sockets, pins, card.fixed);
 		const t = new Trial(seed);
 		const work = card.work;
+		let writes: Mark[] | undefined;
 		switch (work.op) {
 			case 'read':
-				readRequests(t, w, work);
+				writes = readRequests(t, w, work);
 				break;
 			case 'insert':
 				insertRows(t, w, work);
@@ -119,6 +120,11 @@ export const records: Line<RecordCard> = {
 					(i === 3 && w.archive === 'shared') ||
 					(i === 4 && w.graph === 'shared'),
 			}));
+		}
+		if (writes?.length) {
+			const activity = [...receipt.marks, ...writes].sort((a, b) => a.at - b.at);
+			receipt.fitted ??= card.pads.map(() => ({}));
+			receipt.fitted[2].activity = activity;
 		}
 		if (work.op === 'guard') {
 			receipt.fitted = card.pads.map((p) => ({ offline: p.kind === 'cache' && !w.cache }));
