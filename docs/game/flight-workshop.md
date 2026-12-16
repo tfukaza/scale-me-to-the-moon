@@ -106,7 +106,7 @@ Pause on **Fin draft** at 3,215 ms. Each trip between the crew and Node.js takes
 | Clone, 2 s expiry | The copy expired. When the miss comes back at 3,251 ms, Filter starts checking membership. | Refusal at 3,275 ms, after 60 ms |
 | Members Filter, 8 s expiry | Filter stops the request at 3,239 ms. Neither Clone nor Redis runs. | Refusal at 3,243 ms, after 28 ms |
 
-Shortening the expiry hides this particular leak but spends 4,000 tokens. Try the next public request with Filter first. The nozzle clears Filter at 3,331 ms and crosses the joint into Clone. In separate bays a miss returns through the inlet and a hit still skips Filter.
+Shortening the expiry hides this particular leak but spends 4,000 tokens. Try the next public request with Filter first. The nozzle clears Filter at 3,331 ms and crosses the joint into Clone. At 1×, each tool now has 1.6 seconds on screen for its 20 ms of work. Compare that handoff with the preceding refusal, when Clone stays idle. In separate bays a miss returns through the inlet and a hit still skips Filter.
 
 Follow the three red plates to Redis and the moving lens to Elasticsearch. The cache claw still uses the same shelf anchors as the CDN. An old citation can come from either the saved answer or the index. A generated answer enters Redis only on completion. Two overlapping misses both cost tokens. Evicting an edited key also keeps an older, unfinished generation from putting it back.
 

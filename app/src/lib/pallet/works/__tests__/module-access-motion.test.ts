@@ -74,6 +74,28 @@ it('stops a refused request at the Filter and lets a cached hit skip the same Fi
 	expect(unsafe.moduleTrace!.at(departure(leak)).hosts[host.pad].returning).toBe(true);
 });
 
+it('shows one allowed handoff after the refusal without shortening the opening or the refusal', () => {
+	for (const pins of [direct, mirrored]) {
+		const { pace, receipt, moduleTrace } = new Playback(shift, pins);
+		const span = (start: number, end: number) => pace.screenAt(end) - pace.screenAt(start);
+		expect(span(104, 144)).toBeCloseTo(3200);
+		expect(span(3215, 3243)).toBeCloseTo(2240);
+		const allowed = receipt.marks.find((m) => m.at === 3311 && m.accessPath?.next)!;
+		expect(allowed.accessPath).toMatchObject({ first: 'filter', next: 'clone', refused: false });
+		const [scan, lookup] = allowed.localWork!;
+		expect(span(departure(allowed), scan.start)).toBeCloseTo(320);
+		expect(span(scan.start, scan.end)).toBeCloseTo(1600);
+		expect(span(lookup.start, lookup.end)).toBeCloseTo(1600);
+		const slot = pins[8] === 1 ? 1 : 7;
+		const crossing = pace.simulatedAt(pace.screenAt(scan.end) + 200);
+		expect(moduleTrace!.at(crossing).sockets[slot].transfer).toBeDefined();
+		expect(pace.compressed(3425)).toBe(true);
+		expect(pace.length).toBeLessThanOrEqual(24000.00001);
+	}
+	// A saved hit skipping the Filter was never refused.
+	expect(new Playback(shift, missOnly).pace.compressed(3311)).toBe(true);
+});
+
 it('keeps independent lookups in their own chambers and a bare platform idle', () => {
 	const split = new Playback(shift, [1, 1, 2, 1, 1, 1, 1, 1, 0]);
 	const visited = new Set<string>();

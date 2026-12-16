@@ -6,6 +6,7 @@ const day = 86_400_000;
 const normalRun = 11_000;
 const maxRun = 24_000;
 const detail = 80; // A 4 ms fiber crossing gets 320 ms at 1×.
+const accessBudget = 4000; // Upper limit borrowed from quiet gaps per access example.
 const inspection = 240; // Slow the first short dispatch enough to follow both tools.
 const settle = 8; // Up to 640 ms of screen time after a handoff.
 
@@ -36,10 +37,26 @@ export class ReplayPace implements ReplayScale {
 	readonly length: number;
 
 	constructor({ duration, marks }: Pick<Receipt, 'duration' | 'marks'>) {
-		// Long, quiet gaps between permission changes can yield part of
-		// their screen time to the first affected request on either route.
+		// Compare an actual refusal with the next tray that crosses the
+		// same platform. A cache bypass or an independent reader has no
+		// handoff to show. Borrow from quiet gaps, keeping both scans legible.
 		const restricted = marks.find((m) => m.accessPath?.restricted);
-		const background = normalRun - (restricted ? 4000 : 0);
+		const refused = marks.find((m) => m.accessPath?.refused && m.until !== undefined);
+		const allowed =
+			refused &&
+			marks.find(
+				(m) =>
+					m.pad === refused.pad &&
+					m.at >= refused.until! &&
+					m.accessPath?.next &&
+					!m.accessPath.refused &&
+					!m.accessPath.restricted &&
+					m.until !== undefined &&
+					m.until > m.at &&
+					m.until - m.at <= 100,
+			);
+		const contrast = allowed ? Math.min(accessBudget, (allowed.until! - departure(allowed)) * detail) : 0;
+		const background = normalRun - (restricted ? accessBudget : 0) - contrast;
 		const base = Math.min(128, background / duration);
 		const short = duration * detail <= maxRun;
 		const firstDispatch =
@@ -75,6 +92,7 @@ export class ReplayPace implements ReplayScale {
 		// port and leaving the second one. Both successful and blocked
 		// attempts get the same time. Concurrent trips stay synchronized.
 		if (firstDispatch?.until !== undefined) cover(firstDispatch.at, firstDispatch.until, 3);
+		if (allowed) cover(departure(allowed), allowed.until!, 2);
 		if (short) cover(0, duration, 1);
 		// Let the first asynchronous write reach the shutter before showing
 		// a saved master. Reserve a little of the replay budget across the

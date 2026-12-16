@@ -556,7 +556,9 @@ try {
 		await film('knowledge-assistant', 2, 6, {
 			clip: 'leak', pad: 1, skip: 14, pins: [1, 0, 2, 1, 1, 1, 1, 2, 1],
 		});
-		await film('knowledge-assistant', 2, 6, { clip: 'stopped', pad: 1, skip: 14 });
+		// Stay for the next allowed tray so the idle Clone and the active
+		// handoff can be compared on the same corrected platform.
+		await film('knowledge-assistant', 2, 7, { clip: 'stopped', pad: 1, skip: 15 });
 		await stitch(['check', 'leak', 'stopped'], 'access-check');
 	} else if (name === 'cache') {
 		// Follow the same shelf through both bursts. Only the quiet gap
