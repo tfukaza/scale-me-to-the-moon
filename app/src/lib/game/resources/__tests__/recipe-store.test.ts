@@ -124,3 +124,36 @@ it('rejects a missing key without applying the valid half of an edit', () => {
 	expect(store.read(0).product).toEqual(cover);
 	expect(store.prepare(new Map()).writes).toEqual([]);
 });
+
+it('rebuilds each stored book once through a shared cover key before publishing both orders', () => {
+	const store = new RecipeStore<Kind>(stock, recipes, new Set(['cover', 'book']), new Set(['book']));
+	expect(store.read(set.id)).toMatchObject({ keys: [5, 3, 4], strokes: [set] });
+	const edit = store.prepare(
+		new Map([
+			[cover.id, 2],
+			[first.id, 4],
+		]),
+	);
+	expect(edit.reads).toEqual([3, 0, 4]);
+	expect(edit.refresh.map((r) => r.id)).toEqual([3, 4]);
+	expect(edit.writes).toEqual([0, 1, 3, 4]);
+	const before = store.read(twins.id);
+	expect(before.product.parts![0].parts![0].revision).toBe(1);
+	edit.commit();
+	expect(store.read(twins.id)).toMatchObject({ keys: [6, 3], strokes: [twins] });
+	for (const book of store.read(twins.id).product.parts!) {
+		expect(book.parts?.map((v) => v.revision)).toEqual([2, 4]);
+	}
+	expect(before.product.parts![0].parts![0].revision).toBe(1);
+	expect(store.prepare(new Map([[cover.id, 2]]))).toMatchObject({ reads: [], writes: [], refresh: [] });
+});
+
+it('propagates a finished value through copies and reuses it in a materialized parent', () => {
+	const store = new RecipeStore<Kind>(stock, recipes, new Set(['cover']), new Set(['book', 'pair']));
+	const edit = store.prepare(new Map([[first.id, 5]]));
+	expect(edit.refresh.map((r) => r.id)).toEqual([3, 5, 6]);
+	expect(edit.writes).toEqual([1, 3, 5, 6]);
+	edit.commit();
+	expect(store.read(5)).toMatchObject({ keys: [5], strokes: [] });
+	expect(store.read(5).product.parts![0].parts![1].revision).toBe(5);
+});
