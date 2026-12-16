@@ -3076,6 +3076,10 @@
 		justify-content: start;
 		line-height: 1.35;
 	}
+	.compact .target:has(+ .advance) > .good {
+		font: var(--game-label);
+		text-wrap: balance;
+	}
 	.flight .machine.quiet:not(:hover, :focus-visible, .here, .miss, .active, .outage) {
 		color: transparent;
 		background: transparent;

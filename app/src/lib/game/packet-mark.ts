@@ -153,6 +153,8 @@ export interface Mark {
 		kind: 'reversed' | 'missing' | 'duplicate' | 'unwired' | 'owner' | 'skipped' | 'echo' | 'reply';
 		output?: number;
 		source?: 'filter' | 'clone';
+		/** Store actually visited by this tray, even when its kit was missing. */
+		destination?: number;
 	};
 	urgent?: boolean;
 	at: number; // ms in the shared engine, sorted by time

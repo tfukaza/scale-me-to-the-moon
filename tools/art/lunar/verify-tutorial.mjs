@@ -92,6 +92,7 @@ try {
 
 	let steps = 0;
 	let paused = false;
+	const resumedRows = new Set();
 	if (short) await page.setViewportSize(phone ? { width: 844, height: 390 } : { width: 1024, height: 500 });
 	for (let index = 1; index <= count; index++) {
 		const key = keys[index - 1];
@@ -113,6 +114,17 @@ try {
 			await follow.waitFor();
 			const label = await follow.evaluate((e) => e.ariaLabel || e.innerText);
 			assert(await follow.isEnabled(), label);
+			const stamp = await follow.getAttribute('data-stamp');
+			if (stamp && !resumedRows.has(stamp[0])) {
+				resumedRows.add(stamp[0]);
+				if (stamp[0] === '1') await tap(page.locator('[data-close-stock]'));
+				else await hit('Finish');
+				assert.equal(await page.locator('button[data-stamp]').count(), 0);
+				assert.equal(await follow.getAttribute('data-pad'), '1');
+				await page.waitForFunction(reachable);
+				await tap(follow);
+				assert.equal(await follow.getAttribute('data-stamp'), stamp);
+			}
 			if (index === 1) {
 				assert(await follow.evaluate((e, s) => e.matches(s), guided[i]), label + ' instead of ' + guided[i]);
 				steps++;
@@ -190,6 +202,7 @@ try {
 		if (index < count) await hit('Next lesson →');
 	}
 	assert.equal(steps, guided.length);
+	assert.deepEqual([...resumedRows], ['1', '2']);
 	assert(paused);
 	await page.getByText(/Tutorial complete/).waitFor();
 	await tap(page.getByRole('link', { name: 'Play campaign' }));

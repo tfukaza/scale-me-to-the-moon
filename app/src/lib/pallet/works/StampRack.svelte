@@ -8,7 +8,9 @@
 		pins,
 		place,
 		unit,
-		enabled,
+		disabled,
+		armed,
+		outputs,
 		stamp,
 	}: {
 		sockets: readonly Socket[];
@@ -16,44 +18,76 @@
 		pins: readonly number[];
 		place: (index: number, value: number) => void;
 		unit: number;
-		enabled: boolean;
+		disabled: boolean;
+		armed: boolean;
+		outputs?: readonly [number, number];
 		stamp?: ModuleFrame['sockets'][number]['stamp'];
 	} = $props();
 	const rows = $derived(
 		sockets.flatMap((s, index) =>
-			s.pad === pad && s.symbols ? [{ index, title: s.title, keys: s.symbols }] : [],
+			s.pad === pad && s.symbols ? [{ index, keys: s.symbols }] : [],
 		),
 	);
 	const px = (n: number) => n * unit + 'px';
+	// A pin edit releases the selected module. Keep the other switches
+	// reachable until this tray closes, even before fitting a Router.
+	let edited = $state(false);
+	$effect(() => {
+		if (disabled) edited = false;
+	});
+	const active = $derived(stamp && rows[stamp.loaded ? 0 : 1]);
+	const index = $derived(active?.keys.findIndex((key) => key.part === stamp?.part) ?? -1);
+	const owner = $derived(stamp?.destination === undefined ? undefined : outputs?.indexOf(stamp.destination));
 </script>
 
-<div class="stamps" role="group" aria-label="Filter stamps sent to B">
-	{#each rows as row, r}
-		{@const reading = stamp?.loaded === (r === 0)}
-		<div class="rail">
-			<div class="tray" class:reading title={row.title}>
-				<i class:loaded={r === 0}></i>
+{#snippet part(n: number)}
+	{@const [x, y, w, h] = frames[n][5]}
+	<i style:width={px(w)} style:height={px(h)} style:background-position={px(-x) + ' ' + px(-y)}></i>
+{/snippet}
+
+{#if !disabled && (armed || edited)}
+	<div class="stamps" role="group" aria-label="Filter · Choose an owner for each stamp">
+		{#each rows as row, r}
+			{@const operation = r === 0 ? 'Write' : 'Read'}
+			<div class="rail" role="group" aria-label={operation}>
+				<div class="tray" class:reading={active === row} title={operation}>
+					<i class:loaded={r === 0}></i>
+				</div>
+				{#each row.keys as key, k}
+					{@const bit = 1 << k}
+					{@const marked = !!(pins[row.index] & bit)}
+					{@const name = operation + ' · ' + key.name + ' · Owner ' + (marked ? 'B' : 'A')}
+					<button
+						data-reading={(active === row && index === k) || undefined}
+						data-stamp={row.index + '-' + bit}
+						aria-label={name}
+						title={name + ' · Switch to ' + (marked ? 'A' : 'B')}
+						aria-pressed={marked}
+						onclick={() => {
+							edited = true;
+							place(row.index, pins[row.index] ^ bit);
+						}}
+					>
+						{@render part(key.part)}
+						<b class:marked>{marked ? 'B' : 'A'}</b>
+					</button>
+				{/each}
 			</div>
-			{#each row.keys as key, k}
-				{@const bit = 1 << k}
-				{@const [x, y, w, h] = frames[key.part][5]}
-				{@const name = row.title + ' · ' + key.name}
-				<button
-					data-reading={(reading && stamp?.part === key.part) || undefined}
-					data-stamp={row.index + '-' + bit}
-					aria-label={name}
-					title={name}
-					disabled={!enabled}
-					aria-pressed={!!(pins[row.index] & bit)}
-					onclick={() => place(row.index, pins[row.index] ^ bit)}
-				>
-					<i style:width={px(w)} style:height={px(h)} style:background-position={px(-x) + ' ' + px(-y)}></i>
-				</button>
-			{/each}
-			<b aria-hidden="true">→ B</b>
-		</div>
-	{/each}
-</div>
+		{/each}
+	</div>
+{:else if stamp && active && index >= 0}
+	{@const label = owner === 0 ? 'A' : owner === 1 ? 'B' : undefined}
+	<div
+		class="stamps rail live"
+		data-reading
+		data-stamp={active.index + '-' + (1 << index)}
+		data-owner={label}
+	>
+		<div class="tray"><i class:loaded={stamp.loaded}></i></div>
+		{@render part(stamp.part)}
+		<b class:marked={owner === 1}>{label ? '→ ' + label : '…'}</b>
+	</div>
+{/if}
 
 <style>
 	.stamps {
@@ -75,12 +109,15 @@
 	.rail + .rail {
 		margin-top: 3px;
 	}
-	button,
-	.tray {
-		width: max(39px, calc(36 * var(--art-unit)));
+	.tray,
+	button {
 		height: max(36px, calc(32 * var(--art-unit)));
 	}
+	.tray {
+		width: max(39px, calc(36 * var(--art-unit)));
+	}
 	button {
+		width: max(47px, calc(24 * var(--art-unit) + 21px));
 		cursor: pointer;
 		touch-action: manipulation;
 		padding: 0;
@@ -90,10 +127,6 @@
 	button[aria-pressed='true'] {
 		background: #285249;
 		border-color: var(--lunar-mint);
-		border-bottom: 3px solid var(--lunar-mint);
-	}
-	button[aria-pressed='false']:not([data-reading]) i {
-		opacity: 0.56;
 	}
 	button[data-reading] {
 		outline: 2px solid var(--lunar-light);
@@ -106,14 +139,20 @@
 	button:focus-visible {
 		outline: 2px solid var(--lunar-cyan);
 	}
-	button:disabled {
-		opacity: 0.4;
-		cursor: default;
-	}
 	b {
-		color: var(--lunar-mint);
-		padding-inline: 4px;
+		color: var(--lunar-light);
 		font: var(--game-label);
+	}
+	b.marked {
+		color: var(--lunar-mint);
+	}
+	.live {
+		width: max(112px, calc(60 * var(--art-unit) + 50px));
+		pointer-events: none;
+	}
+	.live b {
+		width: 36px;
+		text-align: center;
 	}
 	i {
 		display: block;

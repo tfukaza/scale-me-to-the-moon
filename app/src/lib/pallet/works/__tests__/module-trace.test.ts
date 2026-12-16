@@ -31,10 +31,10 @@ describe('Node.js pallet paths', () => {
 		const play = new Playback(shift, [1, 10, 10, 1, 1, 1]);
 		expect(working(at(play, 4))).toEqual([3]);
 		expect(at(play, 4).sockets[3].stamp).toEqual({ loaded: true, part: 0 });
-		expect(at(play, 12).sockets[3].stamp).toEqual({ loaded: true, part: 0 });
+		expect(at(play, 12).sockets[3].stamp).toEqual({ loaded: true, part: 0, destination: 2 });
 		expect(at(play, 13).sockets[3].stamp).toBeUndefined();
-		expect(at(play, 23).sockets[3].stamp).toEqual({ loaded: true, part: 1 });
-		expect(at(play, 223).sockets[3].stamp).toEqual({ loaded: false, part: 1 });
+		expect(at(play, 23).sockets[3].stamp).toEqual({ loaded: true, part: 1, destination: 3 });
+		expect(at(play, 223).sockets[3].stamp).toEqual({ loaded: false, part: 1, destination: 3 });
 		expect(working(at(play, 6.5))).toEqual([4]);
 		expect(at(play, 6.5).sockets[3].signal).toBe(1);
 		expect(at(play, 6.5).sockets[3].transfer).toEqual({
@@ -69,8 +69,10 @@ describe('Node.js pallet paths', () => {
 		expect(working(at(disconnected, 6))).toEqual([3]);
 		expect(at(disconnected, 9).sockets[3].blocked).toBe(true);
 		expect(at(disconnected, 23).sockets[4].destinations).toEqual([]);
+		expect(at(disconnected, 23).sockets[3].stamp?.destination).toBe(2);
 		const oneDisk = new Playback(shift, [0, 10, 10, 1, 1, 1]);
 		expect(at(oneDisk, 23).sockets[4].destinations).toEqual([2]);
+		expect(at(oneDisk, 23).sockets[3].stamp?.destination).toBe(2);
 	});
 
 	it('moves one loaded box or empty tray through both centers before the database call', () => {
@@ -140,15 +142,15 @@ describe('Node.js pallet paths', () => {
 		]) {
 			const play = new Playback(shift, [1, 10, 10, tool, tool, lead]);
 			const fault = play.receipt.marks[play.problem];
-			expect(fault.routeFault).toEqual({ kind: 'reversed', pad: 1, output });
+			expect(fault.routeFault).toEqual({ kind: 'reversed', pad: 1, output, destination: 2 });
 			const blocked = () => play.modules!.sockets.flatMap((s, i) => (s.blocked ? [i] : []));
 			play.seek(play.receipt.duration);
 			expect(blocked()).toEqual([output]);
 			const filter = output === 3 ? 4 : 3;
-			expect(play.modules!.sockets[filter].stamp).toEqual({ loaded: true, part: 2 });
+			expect(play.modules!.sockets[filter].stamp).toEqual({ loaded: true, part: 2, destination: 2 });
 			expect(working(play.modules!)).toEqual([]);
 			play.seek(fault.at, play.problem);
-			expect(play.modules!.sockets[filter].stamp).toEqual({ loaded: true, part: 2 });
+			expect(play.modules!.sockets[filter].stamp).toEqual({ loaded: true, part: 2, destination: 2 });
 			// The shorter, broken path returns before the next kit enters.
 			expect(play.moduleTrace!.at(fault.at).sockets[filter].stamp).toBeUndefined();
 			expect(play.moduleTrace!.at(fault.at + 2).sockets[filter].stamp).toEqual({ loaded: true, part: 3 });
@@ -175,14 +177,15 @@ describe('Node.js pallet paths', () => {
 			const play = new Playback(shift, [1, put, read, layout, layout, layout]);
 			expect(play.receipt.checks[0].value).toBe(8);
 			const miss = play.receipt.marks[play.problem];
-			expect(miss.routeFault).toEqual({ kind: 'owner', pad: 1 });
+			const destination = queried === 'Owner B' ? 3 : 2;
+			expect(miss.routeFault).toEqual({ kind: 'owner', pad: 1, destination });
 			expect(miss.routeStamp).toBe(0);
 			expect(evidence(miss)).toBe('Nose cone · Saved at ' + saved + ' → Read at ' + queried);
 			expect(miss.text).toContain('Saved at ' + saved + ' v2 → ' + queried + ' · no matching kit');
 			expect(miss.input?.text).toContain('Save receipt · ' + saved + ' v2');
 			for (const time of [play.receipt.duration, miss.at]) {
 				play.seek(time, play.problem);
-				expect(play.modules!.sockets[filter].stamp).toEqual({ loaded: false, part: 0 });
+				expect(play.modules!.sockets[filter].stamp).toEqual({ loaded: false, part: 0, destination });
 				expect(play.modules!.sockets.some((s) => s.blocked)).toBe(false);
 			}
 			// Without a selected receipt the Filter is already handling a capsule.

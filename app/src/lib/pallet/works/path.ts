@@ -109,9 +109,9 @@ export function measurePath(
 			for (const m of line.marks) if (m.routeTo !== undefined) m.routeVia = circuit.via;
 		}
 		if (circuit?.fault) {
-			for (const { mark, at, demand } of line.received) {
+			for (const { mark, at, demand, origin } of line.received) {
 				if (!mark.slip?.late) continue;
-				mark.routeFault = circuit.fault;
+				mark.routeFault = { ...circuit.fault, destination: origin };
 				mark.routeStamp = demand.parcel?.stamp;
 				mark.text = circuit.reason + ' · A only · ' + (at - demand.at) + ' ms · late';
 			}

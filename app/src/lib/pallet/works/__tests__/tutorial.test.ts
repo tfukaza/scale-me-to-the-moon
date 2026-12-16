@@ -123,6 +123,13 @@ describe('guided workshop', () => {
 		expect(broker.measure([1, 1, 0]).checks.every(passes)).toBe(true);
 	});
 
+	it.each([0, 10])('reopens the tray for the next stamp when the write mask is %i', (write) => {
+		const owners = lessons.find((l) => l.card.id === 'sharding')!;
+		const b = { ...initial, pins: [1, write, 0, 1, 1, 1], ran: !!write };
+		expect(owners.guide({ ...b, stock: false }).target).toBe('[data-pad="1"]');
+		expect(owners.guide({ ...b, stock: true }).target).toBe('[data-stamp="' + (write ? 2 : 1) + '-2"]');
+	});
+
 	it.each([1, 2])('recovers every stamp pair with the Filter in rear bay %i', (orientation) => {
 		const owners = lessons.find((l) => l.card.id === 'sharding')!;
 		const wins = new Set<number>();

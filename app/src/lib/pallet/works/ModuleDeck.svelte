@@ -597,7 +597,7 @@
 					>
 						{socket.options[value]}{#if !disabled}<span aria-hidden="true">›</span>{/if}
 					</button>
-				{:else if host.bays[0].module.input === 'stamp-cpu'}
+				{:else if filter?.module.input === 'stamp-cpu'}
 					<div
 						class="filter"
 						class:above={floor.b.compact}
@@ -610,8 +610,10 @@
 							{pins}
 							{unit}
 							{place}
-							enabled={!!filter}
-							stamp={filter && activity?.sockets[filter.index]?.stamp}
+							{disabled}
+							armed={target?.bay === filter || spots.some((s) => s.tool === 'router')}
+							outputs={filter.module.outputs}
+							stamp={activity?.sockets[filter.index]?.stamp}
 						/>
 					</div>
 				{/if}

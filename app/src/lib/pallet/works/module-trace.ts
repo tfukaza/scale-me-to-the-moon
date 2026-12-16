@@ -30,7 +30,7 @@ interface FloorBay extends MachineCargo {
 	/** The dispatch port is closed. An Echo or return fault leaves it open. */
 	interlock?: boolean;
 	destinations: number[];
-	stamp?: { loaded: boolean; part: number };
+	stamp?: { loaded: boolean; part: number; destination?: number };
 	/** A reply leaving this bay, independent of the next CPU reservation. */
 	reply?: { echo: boolean; copy?: { key: number; version: number } };
 }
@@ -62,7 +62,7 @@ interface Frame {
 	sockets: Bay[];
 	hosts: Host[];
 }
-type Draw = (frame: Frame) => void;
+type Draw = (frame: Frame, at: number) => void;
 type Strokes = Map<number, { start: number; end: number }[]>;
 
 function reserve(strokes: Strokes, i: number, start: number, end: number) {
@@ -386,8 +386,12 @@ export class ModuleTrace {
 				// storage. This is not extra time on the Filter CPU.
 				if (m.routeStamp !== undefined) {
 					const stamp = { loaded: m.op === 'write', part: m.routeStamp };
-					hold(at, until + messageHopMs, (f) => {
-						f.sockets[matcher].stamp = stamp;
+					const sent = { ...stamp, destination: routeTo };
+					// The next tray can be in the Filter while the previous
+					// dispatch is still lit. Keep each stamp with its own call.
+					const dispatch = next?.start ?? until;
+					hold(at, until + messageHopMs, (f, now) => {
+						f.sockets[matcher].stamp = now < dispatch ? stamp : sent;
 					});
 				}
 				stroke(matcher, first?.start ?? at, first?.end ?? until);
@@ -448,7 +452,7 @@ export class ModuleTrace {
 					returnPhase: 0,
 				})),
 			};
-			for (const draw of active) draw(frame);
+			for (const draw of active) draw(frame, at);
 			this.frames.push({ at, frame });
 		};
 		snapshot(-Infinity);
@@ -474,6 +478,7 @@ export class ModuleTrace {
 					: {
 							loaded: mark.request?.operation !== 'Read',
 							part: mark.routeStamp,
+							destination: fault.destination,
 						};
 			const inspect = (at: number) => {
 				const frame = this.at(at);

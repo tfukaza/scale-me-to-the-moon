@@ -74,7 +74,10 @@ function practice(
 				return cue('Finish the fiber at ' + pads[end].name + '.', pad(end));
 			}
 			if (tool === 'fiber') return cue('Put the fiber tool away.', '[data-fiber]');
-			if (bench.stock === false && (step.target?.startsWith('[data-module-') || step.target === '[data-reply]'))
+			if (
+				bench.stock === false &&
+				(step.target?.startsWith('[data-module-') || step.target?.startsWith('[data-stamp=') || step.target === '[data-reply]')
+			)
 				return cue('Click ' + pads[1].name + ' to open its module tray.', pad(1));
 			return step;
 		},
@@ -191,11 +194,11 @@ function owners(b: Bench) {
 		return reset();
 	}
 	if (!loaded)
-		return cue('Top row sets writes to B. Pick alternating stamps to split the load.', '[data-stamp="1-2"]');
+		return cue('The loaded row controls writes. Tap a part to switch its owner.', '[data-stamp="1-2"]');
 	const remaining = loaded & (loaded - 1);
 	if (!remaining)
 		return cue(
-			'Add a second stamp to B. Try every other part.',
+			'Send another part to B to share the writes.',
 			'[data-stamp="1-' + (loaded < 4 ? loaded * 4 : loaded / 4) + '"]',
 		);
 	// Every two-stamp split can clear this workload. Only rebalance an
@@ -213,11 +216,11 @@ function owners(b: Bench) {
 	if (loaded !== empty) {
 		const changed = (loaded ^ empty) & -(loaded ^ empty);
 		return cue(
-			'Bottom row sets reads to B. Match the write stamps or try a lookup on the wrong disk.',
+			'The empty row controls reads. Which owner saved this part?',
 			'[data-stamp="2-' + changed + '"]',
 		);
 	}
-	return finish('Test both disks. A gets every stamp left unmarked.');
+	return finish('Test both disks. Can each read find its kit in time?');
 }
 function hosts(b: Bench) {
 	const [blueprint, route, a1, a2, b1, b2, , , , , floorA, floorB] = b.pins;

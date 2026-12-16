@@ -27,7 +27,7 @@ const hit = (name) => tap(page.getByRole('button', { name, exact: true }));
 const stamps = async (slot, changed) => {
 	await openRack(page, 1, tap);
 	for (let bit = 1; bit <= changed; bit *= 2)
-		if (changed & bit) await pick('[data-stamp="' + slot + '-' + bit + '"]');
+		if (changed & bit) await pick('button[data-stamp="' + slot + '-' + bit + '"]');
 };
 const bay = (slot) => page.locator(`[data-module-slot="${slot}"]`);
 const tile = (pad, position) => page.locator(`[data-module-pad="${pad}"][data-tile="${position}"]`);
@@ -57,14 +57,17 @@ const checkStampFlow = async (filter, router) => {
 	assert.equal(await bay(router).getAttribute('data-tile'), '2');
 	assert.match(await bay(filter).getAttribute('aria-label'), /(Left|Right) · Filter/);
 	assert.match(await bay(router).getAttribute('aria-label'), /Front · Router/);
-	for (const [time, stamp, slot] of [
-		[4, '1-1', filter],
-		[7, '1-1', router],
-		[13, null, null],
-		[23, '1-2', router],
-		[223, '2-2', router],
+	await tap(page.locator('[data-close-stock]'));
+	for (const [time, stamp, slot, owner] of [
+		[4, '1-1', filter, null],
+		[7, '1-1', router, 'A'],
+		[13, null, null, null],
+		[23, '1-2', router, 'B'],
+		[223, '2-2', router, 'B'],
 	]) {
 		await seek(time);
+		assert.equal(await page.locator('button[data-stamp]').count(), 0, 'closed tray leaked switches');
+		if (stamp) assert.equal(await page.locator('[data-reading]').getAttribute('data-owner'), owner);
 		assert.deepEqual(
 			await page.locator('[data-reading]').evaluateAll((keys) => keys.map((k) => k.dataset.stamp)),
 			stamp ? [stamp] : [],
@@ -415,11 +418,18 @@ try {
 		const ownerLead = plan.slots.find(
 			(s) => s.patch && plan.slots[s.patch.from].module?.input === 'stamp-cpu',
 		)?.patch;
+		if (ownerLead) assert.equal(await page.locator('button[data-stamp]').count(), 0);
 		for (const [j, value] of plan.win.entries()) {
 			if (plan.start[j] === value) continue;
 			const { pad, bits, module, patch, jack, faces } = plan.slots[j];
 			if (access && (module || patch || plan.slots[j].accessPolicy)) continue;
 			if (ownerLead && bits) {
+				if (!(await page.locator('button[data-stamp]').count())) {
+					await openRack(page, pad, tap);
+					assert.equal(await page.locator('button[data-stamp]').count(), 0);
+					await tap(bay(ownerLead.from));
+					assert.equal(await page.locator('button[data-stamp]').count(), 8);
+				}
 				await stamps(j, plan.start[j] ^ value);
 				continue;
 			}

@@ -196,7 +196,7 @@ function inspect(trial: PacketLine, card: KitCard) {
 			mark.from !== undefined
 		) {
 			const owner = shelfName(save.origin, card.load, split);
-			mark.routeFault = { kind: 'owner', pad: mark.from };
+			mark.routeFault = { kind: 'owner', pad: mark.from, destination: origin };
 			mark.routeStamp = d.parcel.stamp;
 			mark.diagnosis = {
 				pad: mark.from,
