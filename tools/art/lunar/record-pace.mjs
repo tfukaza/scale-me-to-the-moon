@@ -37,6 +37,7 @@ const modes = [
 	'rockets',
 	'repairs',
 	'rush',
+	'pods',
 	'modem',
 	'sender',
 	'readers',
@@ -78,7 +79,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 		name === 'sender' ? { deviceScaleFactor: 1.25, viewport: { width: 1440, height: 900 } } :
 		name === 'modem' ? port : name === 'jobs' ? phone : name === 'opener' ? opener : floors ? tower : pad ? close : adjacent ? deck : wide;
 	const page = await browser.newPage(
-		['crafting', 'repairs', 'rush'].includes(name) ? { viewport: { width: 1360, height: 840 }, deviceScaleFactor: 1 } : camera,
+		['crafting', 'repairs', 'rush', 'pods'].includes(name) ? { viewport: { width: 1360, height: 840 }, deviceScaleFactor: 1 } : camera,
 	);
 	const path = site + '/campaign?chapter=' + chapter + '&goal=' + goal + (extra ? '&extra=1' : '');
 	const key = chapter + '/' + goal;
@@ -553,6 +554,13 @@ try {
 		await film('product-catalog', 2, 3, { ...setup, clip: 'first', skip: 1.7 });
 		await film('product-catalog', 2, 10.5, { ...setup, clip: 'batch', skip: 11.5 });
 		await stitch(['first', 'batch'], 'rocket-press');
+	} else if (name === 'pods') {
+		// Hold the workload and host fixed. Compare one, five and ten
+		// independently running motors at the same point in the batch.
+		await film('shared-machine', 2, 5, { pins: [2, 0], clip: 'wide' });
+		await film('shared-machine', 2, 5, { pins: [1, 3], clip: 'pairs' });
+		await film('shared-machine', 2, 5, { pins: [0, 4], clip: 'singles' });
+		await stitch(['wide', 'pairs', 'singles'], 'host-pods');
 	} else if (name === 'rush') {
 		// Keep the actual edit, read, commit and delivery in each clip.
 		await film('shared-machine', 1, 16, { extra: true, pins: [0, 1, 0, 0, 1], skip: 5.5, clip: 'stale' });

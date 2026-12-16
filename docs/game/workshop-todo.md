@@ -4,6 +4,8 @@ For now use desktop only. Defer phone review until requested. Start here before 
 
 ## Completed in this pass
 
+- [x] **Desktop playtest across ranks** [Compare 24 goals](workshop-playtest-hosts.md) and [watch three Pod layouts](recordings/host-pods.mp4). The same ten-unit host now shows startup, occupancy and actual concurrent jobs. The first missed package identifies its queue or processor. Follow a lost ACK through the duplicate credit, a stale read to its shelf and a slow edit to its database. A second pass through the fiber routes reduced repeated crossings in Overnight farm and LLM serving.
+
 - [x] **Simulation and teaching** Charge Filter and Router separately on the shared line and compare with two 32 ms stages on the CPU lab. A parallel copy adds capacity. A chain adds work. Check two unrelated loads and both orientations. Use the shared clock and measured boundaries for replay. Keep fiber propagation independent of distance.
 - [x] **Cargo and art** Finish the shared material pass on cartons, pallets, request cases, rocket cones and PostgreSQL handoffs. Verify contact points, masking, seals, colors and registered near faces at 1×, including stacked machines on a phone.
 - [x] **Platforms** Recheck direct add, move, full-floor copy, Undo, save and touch scroll on the compact decks. Compare Two owners, Match and assemble, Three platforms and On call.
@@ -57,6 +59,9 @@ For now use desktop only. Defer phone review until requested. Start here before 
 - [x] **Mixed returns** In Three CPUs move A’s second Assembler to the front. A refusal arrives beside two successes. Check 46 ms for a two-color pulse on the last lead and 48 ms for the rejected package clamp during Trace. The bridge still moves for successes. Verified the symmetric case with two Filters and the healthy 6/6 layout at desktop.
 
 ## Next passes
+
+- [ ] **Senior placement** In The export queue show which sidecar prevents another Pod fitting. Use the existing host snapshots and host pad mapping for mixed deployments. Check partial readiness, independent placement and the DaemonSet alternative. Junior host plates currently show readiness on request workloads and individual strokes for assembly jobs.
+- [ ] **Large writes** Follow the 74 and 101 writes in The recall and One tank, 100 kits. Keep PostgreSQL visibly busy between sampled writes. Check if a player can spot the first stale read without opening the trace.
 
 - [ ] **Workshop teaching** Enter The shared machine from Chapters, then find the rush labs without a direct link. Compare both races at 1×. Can a player predict what “On save” changes without opening the explanation? Check that an unchanged second repair order is clearly distinct from a newly built one. The small tank icons inside the engine still share a silhouette across revisions. Explore carrying each revision on its physical tag without duplicating colored sprites.
 - [ ] **Press and spare handoff** Check the preflight rocket at the instant the two spare berths open. Follow the refresh press, a queued save, the first incoming spare and the last repair clamp across a replay and a rebuild. Look for cargo disappearing before unloading or hiding a rejected front socket. Keep the two-order comparison available in the inspector.
