@@ -1,6 +1,7 @@
 import { attach, install, makeInstallation, type Tool } from '../../campaign/equipment';
 import { videoMetrics as m, type VideoAct } from '../../campaign/video-acts';
 import { videoPlan } from '../../campaign/video-plan';
+import { slotsPerLevel } from '../../factory/media-jobs';
 import { fit } from './fitting';
 import { Slip, type Fixture } from './fleet-model';
 import { ArchiveOrders } from './senior-video-orders';
@@ -101,6 +102,7 @@ export function runArchive(card: ArchiveCard, pins: readonly number[], seed: num
 	};
 	const orders = new ArchiveOrders();
 	const { model, duration } = videoPlan(load, board, seed, orders.observe);
+	orders.follow(model.floor?.()?.traffic, board.nodes.find((n) => n.tool === 'encode')?.id);
 	model.advanceTo(duration);
 	const metrics = orders.metrics(model.metrics());
 	const slip = new Slip(duration);
@@ -116,7 +118,7 @@ export function runArchive(card: ArchiveCard, pins: readonly number[], seed: num
 			{ tier: p.app },
 			{ tier: p.writer },
 			{ offline: !p.queue },
-			{ tier: Math.max(1, p.workers) },
+			{ tier: Math.max(1, p.workers), encoder: { slots: p.workers * slotsPerLevel, archive: true } },
 			{ offline: !p.log && !p.report },
 		],
 	);

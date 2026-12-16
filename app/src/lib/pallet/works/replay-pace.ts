@@ -63,6 +63,24 @@ export class ReplayPace implements ReplayScale {
 		// attempts get the same time. Concurrent trips stay synchronized.
 		if (firstDispatch?.until !== undefined) cover(firstDispatch.at, firstDispatch.until, 3);
 		if (short) cover(0, duration, 1);
+		// Let the first asynchronous write reach the shutter before showing
+		// a saved master. Reserve a little of the replay budget across the
+		// whole observed write without slowing every later copy.
+		const write =
+			!short && duration < day
+				? marks.find(
+						(m) =>
+							m.op === 'wait' &&
+							m.waitingFor === 'write' &&
+							m.stage === 'Held' &&
+							m.until !== undefined &&
+							m.until > m.at,
+					)
+				: undefined;
+		const begin = write?.at ?? 0,
+			finish = Math.min(duration, write?.until ?? 0);
+		const stretch = finish > begin ? Math.min(800 / (finish - begin), detail - base) : 0;
+		if (stretch > 0) cover(begin, finish, 0);
 		for (const m of marks) {
 			if (m.from !== undefined && m.from !== m.pad) {
 				const route = m.from + '/' + m.pad + '/' + m.op;
@@ -96,7 +114,9 @@ export class ReplayPace implements ReplayScale {
 			if (end <= prev) return;
 			const priority = active[3] ? 3 : active[2] ? 2 : active[1] ? 1 : 0;
 			lengths[priority] += end - prev;
-			if (priorities.at(-1) !== priority) {
+			// Only the write itself receives the extra dwell, even when the
+			// intervals before and after it have the same priority.
+			if (priorities.at(-1) !== priority || prev === begin || prev === finish) {
 				if (prev) this.times.push(prev);
 				priorities.push(priority);
 			}
@@ -107,7 +127,7 @@ export class ReplayPace implements ReplayScale {
 			active[b.priority] += b.change;
 		}
 		interval(duration);
-		let budget = maxRun - normalRun;
+		let budget = maxRun - normalRun - stretch * (finish - begin);
 		const rates = [base, base, base, base];
 		for (const priority of [3, 2, 1]) {
 			if (!lengths[priority]) continue;
@@ -118,7 +138,9 @@ export class ReplayPace implements ReplayScale {
 			rates[priority] += extra;
 			budget -= extra * lengths[priority];
 		}
-		this.rates = priorities.map((p) => rates[p]);
+		this.rates = priorities.map(
+			(p, i) => rates[p] + (this.times[i] >= begin && this.times[i] < finish ? stretch : 0),
+		);
 		this.detailRate = Math.max(rates[1], rates[2]);
 		for (let i = 1; i < this.times.length; i++)
 			this.screens.push(this.screens[i - 1] + (this.times[i] - this.times[i - 1]) * this.rates[i - 1]);

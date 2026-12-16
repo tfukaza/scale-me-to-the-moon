@@ -98,13 +98,26 @@ export class Effects {
 		}
 	}
 
-	unfinished(job: Work, pad: number, remaining: number) {
+	private productionMiss(job: Work, mark: Mark) {
+		if (workClass(job) === this.batch.priority) {
+			this.tape.sample('priority', mark);
+			this.tape.sample('quickRate', mark);
+		} else this.tape.sample('other', mark);
+	}
+
+	unfinished(job: Work, pad: number, remaining?: number) {
 		if (!job.box) return;
-		const text = job.kind + ' #' + job.key + ' · still processing at close · ' + remaining + ' ms left';
-		const m = this.tape.record(this.batch.duration, pad, 'drop', job.key, text);
+		const state =
+			remaining === undefined
+				? 'still queued at close · waited ' + (this.batch.duration - job.at) + ' ms'
+				: 'still processing at close · ' + remaining + ' ms left';
+		const text = job.kind + ' #' + job.key + ' · ' + state;
+		const m = this.tape.record(this.batch.duration, pad, 'work', job.key, text);
 		if (m) {
-			m.stage = 'Processing';
+			m.completesService = true;
+			m.stage = remaining === undefined ? 'Queued' : 'Processing';
 			this.trace(job, m, inspectOrder(job.box.wanted, []));
+			this.productionMiss(job, m);
 		}
 	}
 
@@ -227,7 +240,13 @@ export class Effects {
 		else if (onTime) this.tape.count('correct');
 	}
 
-	output(job: Work, at: number, pad: number, schedule: (at: number, run: (time: number) => void) => void) {
+	output(
+		job: Work,
+		started: number,
+		at: number,
+		pad: number,
+		schedule: (at: number, run: (time: number) => void) => void,
+	) {
 		const { key, kind } = job;
 		const label = kind + ' #' + key;
 		const box = job.box;
@@ -238,16 +257,26 @@ export class Effects {
 		const output = this.tape.record(
 			at,
 			pad,
-			correct && onTime ? 'reply' : 'drop',
+			correct && (onTime || !!result) ? 'reply' : 'drop',
 			key,
 			label + ' · ' + (!correct ? 'Wrong parts' : onTime ? 'Finished' : 'Late') + ' in ' + (at - job.at) + ' ms',
 		);
 		if (output && result) {
 			this.trace(job, output, result);
+			const wait = started - job.at;
+			const work = at - started;
+			const timing = wait + ' ms queued + ' + work + ' ms work';
+			output.text += ' · ' + timing;
+			if (!correct || !onTime) this.productionMiss(job, output);
+			if (correct && !onTime) {
+				// Blame the queue only when a free slot at arrival would have met the deadline.
+				const queued = job.at + work <= (job.expiry ?? Infinity);
+				output.diagnosis = { pad: queued ? 1 : pad, summary: label + ' · ' + timing };
+			}
 			if (this.batch.publish !== undefined) {
 				output.stage = 'Encoded';
 				output.text += ' · ' + (pad === 2 ? 'Encoder A' : 'Encoder B');
-			}
+			} else if (this.plan.discipline === 'fifo') output.stage = 'Result';
 		}
 		if (!this.batch.publish) return;
 		const cable = pad === 2 ? this.plan.privateA : this.plan.privateB;

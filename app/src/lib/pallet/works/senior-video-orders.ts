@@ -3,9 +3,11 @@ import { transcodeMs } from '../../factory/media-jobs';
 import { serviceFocus, type Trace } from '../../factory/workload';
 import { piece, requestSlip } from '../../game/resources/order';
 import type { Supply } from '../../game/resources/packing-slip';
+import type { TrafficView } from '../../game/traffic';
 import type { Slip } from './fleet-model';
 import { jobStamp } from './job-stamp';
 import { pack } from './fleet-orders';
+import { ArchiveActivity, type Activity } from './senior-video-activity';
 import type { ArchiveCard } from './senior-video-line';
 import type { Mark } from './types';
 
@@ -35,7 +37,7 @@ function describeVisit(step: Visit) {
 	if (step.rejected) return visitName(step) + ' (refused)';
 	return visitName(step) + (step.wait ? ' (' + Math.round(step.wait) + ' ms waiting)' : '');
 }
-function shipment(s: Slip, t: Trace, card: ArchiveCard) {
+function shipment(s: Slip, t: Trace, card: ArchiveCard, visitTimes: Activity, paired?: Trace) {
 	const at = origin(t),
 		key = t.key,
 		finish = Math.min(s.duration, end(t));
@@ -90,35 +92,49 @@ function shipment(s: Slip, t: Trace, card: ArchiveCard) {
 						: 'Built inline and stored.';
 	const duration = elapsed(t) + ' ms';
 	const text = label + ' · ' + message + ' ' + duration + (path ? ' · ' + path : '');
-	if (stored) {
-		const start = t.start - transcodeMs(t.sizeMB ?? 0);
-		s.mark(
-			start,
-			4,
-			'work',
-			key,
-			'FFmpeg started ' + label + ' ' + Math.round(start - at) + ' ms after submission.',
-			3,
-			t.start,
-		);
-	} else {
+	const { app: cpu, broker, encoder, object } = visitTimes;
+	if (!stored) {
 		s.mark(at, 0, read ? 'read' : 'write', key, request.operation + ' ' + request.object + ' · ' + label);
 		// Cache misses can have multiple return legs. The final two timed
 		// handoffs identify the real origin reply and the route home.
 		const app = t.steps.find((x) => x.kind === 'app');
-		if (app) {
+		if (app?.rejected) {
+			s.mark(finish, 1, 'drop', key, app.name + ' refused ' + label, 0);
+		} else if (app) {
 			const hop = t.replies?.find((reply) => reply.from === app.name);
+			const inline = t.op === 'upload' && kind === 'object';
 			s.mark(
-				hop ? Math.min(finish, hop.at) : finish,
+				cpu?.start ?? (hop ? Math.min(finish, hop.at) : finish),
 				1,
 				'work',
 				key,
-				app.name + ' handled ' + label + '.',
+				app.name + (inline ? ' built inline · ' : ' handled ') + label,
 				0,
+				cpu?.end,
 			);
 		}
 	}
-	if (station > 1 && !stored) {
+	if (early && t.ok) {
+		const pickup = encoder?.start ?? (paired && paired.start - transcodeMs(paired.sizeMB ?? 0));
+		s.mark(
+			broker?.end ?? Math.min(finish, pickup ?? finish),
+			3,
+			'wait',
+			key,
+			label + ' · RabbitMQ accepted',
+			1,
+			pickup ?? s.duration,
+		);
+	} else if (station === 4 && object && object.end <= s.duration) {
+		s.mark(
+			object.end,
+			4,
+			read ? 'read' : 'write',
+			key,
+			label + (read ? ' · S3 read' : ' · S3 stored'),
+			stored ? undefined : 1,
+		);
+	} else if (station > 1 && !stored) {
 		const hop = t.replies?.findLast((reply) => reply.from === t.steps.at(-1)?.name);
 		s.mark(
 			hop ? Math.min(finish, hop.at) : finish,
@@ -129,14 +145,40 @@ function shipment(s: Slip, t: Trace, card: ArchiveCard) {
 			1,
 		);
 	}
+	if (stored || (early && !paired && encoder)) {
+		const start = encoder?.start ?? t.start - transcodeMs(t.sizeMB ?? 0);
+		const work = s.mark(
+			start,
+			4,
+			'work',
+			key,
+			'FFmpeg started ' + label + ' ' + Math.round(start - at) + ' ms after submission.',
+			3,
+			encoder?.end ?? t.start,
+		);
+		work.request = request;
+		work.order = request.order;
+		work.stage = 'Processing';
+		if (!stored && object && object.end <= s.duration) {
+			s.mark(object.end, 4, 'write', key, label + ' · S3 stored');
+		}
+	}
+	if (!read && object && object.start <= s.duration) {
+		const write = s.mark(object.start, 4, 'wait', key, label + ' · S3 writing', undefined, object.end);
+		write.request = request;
+		write.order = request.order;
+		write.stage = 'Held';
+		write.waitingFor = 'write';
+	}
 	const reply = s.mark(
 		finish,
 		stored ? 4 : 0,
-		!t.ok ? 'drop' : stored ? 'write' : 'reply',
+		!t.ok ? 'drop' : stored && !object ? 'write' : 'reply',
 		key,
 		text,
 		stored || !station ? undefined : 1,
 	);
+	if (stored && object) reply.completesService = true;
 	if (stamp || early) reply.contents = 'receipts';
 	// The customer still receives the reply at the dock. Point the player
 	// to its own service history, not the last machine to finish another job.
@@ -160,14 +202,30 @@ function shipment(s: Slip, t: Trace, card: ArchiveCard) {
 	);
 }
 
+function attachReceipt(mark: Mark, receipt?: Mark) {
+	if (!receipt?.request || !receipt.order || receipt.at > mark.at) return;
+	mark.request = receipt.request;
+	mark.input = {
+		label: 'Receipt',
+		text: receipt.request.address + ' · Receipt after ' + Math.round(receipt.at - receipt.request.at) + ' ms',
+		order: receipt.order,
+	};
+}
+
 // Sample bounded examples for the player. The full factory scorecard is produced
 // independently from every completed trace. At most one build enters per ms on
 // this board, so its original submission time survives the worker's new trace ID.
 export class ArchiveOrders {
+	private activity = new ArchiveActivity();
+	follow(traffic?: TrafficView, encoder?: string) {
+		this.activity = new ArchiveActivity(traffic, encoder);
+	}
 	private readonly first = new Map<string, Trace>();
 	private readonly worst = new Map<string, Trace>();
 	private readonly failed = new Map<string, Trace>();
 	private readonly outstanding = new Map<number, Trace>();
+	private readonly receipts = new Map<number, Trace>();
+	private readonly stores = new Map<number, Trace>();
 	private readonly samples = new Map<string, Trace>();
 	// The original scorecard combines failed submissions and failed background
 	// stores. Split the latter out before sampling so every receipt is counted.
@@ -178,24 +236,49 @@ export class ArchiveOrders {
 	readonly observe = (t: Trace) => {
 		const op = t.op;
 		if (!op) return;
-		if (op === 'store' && t.origin !== undefined) this.outstanding.delete(t.origin);
+		if (op === 'store' && t.origin !== undefined) {
+			this.outstanding.delete(t.origin);
+			this.stores.set(t.origin, t);
+		}
+		if (op === 'upload' || op === 'store') this.activity.observe(t);
 		if (!t.ok) {
 			if (op === 'store') this.lost++;
 			if (!this.failed.has(op)) this.failed.set(op, t);
 			return;
 		}
-		if (op === 'upload' && source(t) === 'broker') this.outstanding.set(t.start, t);
+		if (op === 'upload' && source(t) === 'broker') {
+			this.outstanding.set(t.start, t);
+			this.receipts.set(t.start, t);
+		}
 		if (!this.first.has(op)) this.first.set(op, t);
 		const worst = this.worst.get(op);
-		if (!worst || elapsed(t) > elapsed(worst)) this.worst.set(op, t);
+		const slow = !worst || elapsed(t) > elapsed(worst);
+		if (slow) this.worst.set(op, t);
 		const slot = op + '/' + source(t) + '/' + Math.floor(t.start / 4000);
+		if (op === 'segment' && (slow || !this.samples.has(slot))) this.activity.observe(t);
 		if (!this.samples.has(slot)) this.samples.set(slot, t);
 	};
 	describe(s: Slip, card: ArchiveCard, r: Readonly<Record<string, number>>) {
-		const pending = this.outstanding.values().next().value;
+		const { jobs, queued, encoding, storing } = this.activity.close(this.outstanding.values());
+		const pending = jobs[0];
 		const stored = this.first.get('store');
 		const traces = new Set([...this.samples.values(), ...this.worst.values(), ...this.failed.values()]);
-		if (pending) traces.add(pending);
+		// Show active workers plus a short queue. Keep both sides of
+		// every sampled job, even when storage falls in another time bucket.
+		let waiting = 0;
+		for (const t of jobs) {
+			if (!this.activity.get(t).encoder && waiting++ >= 4) continue;
+			traces.add(t);
+		}
+		for (const t of traces) {
+			const paired =
+				t.op === 'store'
+					? this.receipts.get(origin(t))
+					: t.op === 'upload'
+						? this.stores.get(t.start)
+						: undefined;
+			if (paired) traces.add(paired);
+		}
 		const outcomes = new Map<Trace, Mark>();
 		for (const t of traces) {
 			if (t.op === 'count') {
@@ -207,13 +290,21 @@ export class ArchiveOrders {
 					elapsed(t) +
 					' ms.';
 				outcomes.set(t, s.mark(Math.min(s.duration, end(t)), 5, t.ok ? 'write' : 'drop', t.id, note));
-			} else outcomes.set(t, shipment(s, t, card));
+			} else {
+				const paired = t.op === 'upload' ? this.stores.get(t.start) : undefined;
+				const activity = this.activity.get(t);
+				if (paired) activity.encoder = this.activity.get(paired).encoder;
+				outcomes.set(t, shipment(s, t, card, activity, paired));
+			}
 		}
 		for (const cut of card.load.drill ?? []) {
 			s.mark(cut.from * 1000, 0, 'work', 0, cut.site + ' lost power. Requests already inside may fail.');
 			s.mark(cut.until * 1000, 0, 'work', 0, cut.site + ' back online.');
 		}
 		const box = (t?: Trace) => t && outcomes.get(t);
+		for (const [t, mark] of outcomes) {
+			if (t.op === 'store') attachReceipt(mark, box(this.receipts.get(origin(t))));
+		}
 		const focus = (metric: string, t?: Trace) => {
 			const chosen = box(t);
 			if (chosen) s.focus.set(metric, chosen);
@@ -239,18 +330,21 @@ export class ArchiveOrders {
 		focus(m.readyP95, lag('store') ?? lag('upload'));
 		if (pending) {
 			const t = box(pending)!;
+			const { encoder } = this.activity.get(pending);
+			const where = !encoder ? 'RabbitMQ' : encoder.end > s.duration ? 'FFmpeg' : 'S3';
+			const counts = [queued + ' queued', encoding + ' FFmpeg', storing + ' S3'].join(' · ');
+			const pad = encoder ? 4 : 3;
 			const mark = s.mark(
 				s.duration,
-				3,
-				'wait',
+				pad,
+				'work',
 				pending.key,
-				'Model ' +
-					pending.key +
-					' has a receipt but no finished package at close. ' +
-					r[m.uploadsProcessing] +
-					' unfinished.',
+				'Model ' + pending.key + ' · ' + where + ' at close · ' + counts,
 			);
+			mark.completesService = true;
+			mark.diagnosis = { pad, summary: counts };
 			pack(mark, t.request!, t.request!.order.actual, [], 'Held');
+			attachReceipt(mark, t);
 			s.focus.set(m.uploadsProcessing, mark);
 			if (!stored) s.focus.set(m.readyP95, mark);
 		}

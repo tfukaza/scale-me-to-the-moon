@@ -61,10 +61,14 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 	tape.fitted = [
 		{},
 		{},
-		{ tier: workers.slots.filter((s) => s.node === '2').length },
+		{
+			tier: workers.slots.filter((s) => s.node === '2').length,
+			...(batch.publish !== undefined && { encoder: { slots: plan.slots, archive: false } }),
+		},
 		{
 			tier: workers.slots.filter((s) => s.node === '3').length,
 			offline: !workers.slots.some((s) => s.node === '3'),
+			...(batch.publish !== undefined && { encoder: { slots: plan.extra, archive: false } }),
 		},
 	];
 	if (batch.signals || batch.publish !== undefined || batch.work.some((w) => w.credit))
@@ -97,7 +101,7 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 		else admit(job, job.eligible);
 	}
 
-	function complete(job: Parcel, pad: number, queue: Queue, at: number) {
+	function complete(job: Parcel, pad: number, queue: Queue, started: number, at: number) {
 		const w = job.work;
 		switch (w.operation) {
 			case 'reserve':
@@ -109,7 +113,7 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 				effects.send(w, at, pad);
 				break;
 			case 'produce':
-				effects.output(w, at, pad, schedule);
+				effects.output(w, started, at, pad, schedule);
 				break;
 			case 'credit': {
 				const failure = effects.credit(w, at, pad, job.attempts);
@@ -140,7 +144,7 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 		queue.settle(job);
 	}
 	function pump(at: number) {
-		workers.finish(at, (job, slot, source) => complete(job, Number(slot.node), source, at));
+		workers.finish(at, (job, slot, source) => complete(job, Number(slot.node), source, slot.started, at));
 		workers.dispatch(
 			at,
 			() => true,
@@ -208,7 +212,8 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 	engine.advanceTo(batch.duration + 1);
 	for (const job of held.values()) effects.pending(job.work);
 	for (const queue of [general, quick]) {
-		for (const { work, eligible } of queue.jobs) {
+		for (const { work, eligible, state } of queue.jobs) {
+			if (state === 'waiting' && work.operation === 'produce') effects.unfinished(work, 1);
 			if (!work.box || !work.credit) continue;
 			const why = eligible > batch.duration ? 'next attempt at ' + eligible + ' ms' : 'still in progress';
 			const open = tape.record(

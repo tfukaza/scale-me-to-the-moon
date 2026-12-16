@@ -210,14 +210,33 @@ describe('Jobs with stamped contents', () => {
 	});
 });
 
+it('fits the exact FFmpeg slots and holds an unfinished encode through close', () => {
+	const local = run(6, [1, 1, 0, 0, 0]);
+	expect(local.fitted?.slice(2, 4).map((f) => f.encoder)).toEqual([
+		{ slots: 2, archive: false },
+		{ slots: 0, archive: false },
+	]);
+	const single = run(7, [1, 0, 0, 1, 0]);
+	const job = single.marks.filter((m) => m.key === 3);
+	expect(job).toMatchObject([
+		{ at: 0, until: 4000, pad: 1, op: 'wait' },
+		{ at: 4000, until: 6000, pad: 2, op: 'work' },
+		{ at: 6000, pad: 2, op: 'work', stage: 'Processing', completesService: true },
+	]);
+	expect(job[2].text).toContain('2000 ms left');
+	expect(single.marks[single.checks[0].focus!]).toBe(job[2]);
+});
+
 it('distinguishes an interrupted upload, a local encode and the stored object on each host', () => {
 	const partial = run(7, [1, 0, 1, 1, 0]);
+	expect(partial.fitted?.slice(2, 4).map((f) => f.encoder?.slots)).toEqual([1, 1]);
 	const blocked = partial.marks.find((m) => m.key === 2 && m.stage === 'Blocked')!;
 	expect(blocked.at).toBe(3000);
 	expect(blocked.request?.order.actual).toHaveLength(4);
 	expect(blocked.order?.actual).toEqual([]);
 	expect(blocked.slip).toBeUndefined();
 	const local = partial.marks.find((m) => m.key === 3 && m.stage === 'Encoded')!;
+	expect(local).toMatchObject({ at: 4000, op: 'reply', pad: 3 });
 	const missed = partial.marks.find((m) => m.key === 3 && m.stage === 'Blocked')!;
 	expect(missed.request).toEqual(local.request);
 	expect(missed.input?.order).toEqual(local.order);

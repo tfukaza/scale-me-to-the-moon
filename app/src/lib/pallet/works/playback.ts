@@ -3,6 +3,7 @@ import { modulePins } from './modules';
 import type { Joint } from '../../game/packet-mark';
 import type { Shift } from './catalog';
 import { ReplayPace } from './replay-pace';
+import { EncoderTrace } from './encoder';
 import { ModuleTrace, type ModuleFrame } from './module-trace';
 import type { Receipt, Mark, Check, Machine } from './types';
 import { Intake, spillDuration } from '../progress';
@@ -138,6 +139,7 @@ export class StationView {
 		readonly span: number,
 		marks: readonly Mark[],
 		pace?: ReplayPace,
+		readonly encoder?: EncoderTrace,
 	) {
 		for (const receipt of marks) {
 			if (receipt.pad !== indexOnDeck && !(kind === 'queue' && receipt.from === indexOnDeck)) continue;
@@ -171,7 +173,12 @@ export class StationView {
 					lost: false,
 				});
 		}
-		if (kind === 'queue') this.strokes.sort((a, b) => a.mark.at - b.mark.at);
+		if (kind === 'queue') {
+			// A worker may pick up a parcel the instant it arrives. Trace
+			// samples can be collected in completion order, so admit it first.
+			const admission = (m: Mark) => Number(m.pad === indexOnDeck && m.op === 'wait');
+			this.strokes.sort((a, b) => a.mark.at - b.mark.at || admission(b.mark) - admission(a.mark));
+		}
 	}
 	private queue(m: Mark) {
 		const incoming = m.pad === this.indexOnDeck;
@@ -211,6 +218,7 @@ export class StationView {
 		}
 	}
 	seek(now: number) {
+		this.encoder?.seek(now);
 		if (now < this.time) {
 			this.index = this.shelf.length = this.jobs.length = 0;
 			this.waits.clear();
@@ -326,9 +334,11 @@ export class Playback {
 		this.pinsByPad = shift.card.pads.map((pad, i) =>
 			shift.card.sockets.flatMap((s, j) => (s.pad === (pad.settingsFrom ?? i) ? [j] : [])),
 		);
-		this.stations = shift.card.pads.map(
-			({ kind }, i) => new StationView(kind, i, this.span, r.marks, this.pace),
-		);
+		this.stations = shift.card.pads.map(({ kind }, i) => {
+			const fitting = r.fitted?.[i]?.encoder;
+			const encoder = fitting && new EncoderTrace(fitting, i, r.marks, r.duration);
+			return new StationView(kind, i, this.span, r.marks, this.pace, encoder);
+		});
 		const gap = r.marks.findIndex((m) => m.slip && !m.slip.complete);
 		const late = r.marks.findIndex((m) => m.slip?.late);
 		// A refused request or a scheduled outage can be entirely expected.

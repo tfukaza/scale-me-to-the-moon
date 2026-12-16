@@ -84,6 +84,8 @@ it('allows vertical or horizontal growth and charges for unnecessary equipment',
 it('runs three physical parts through RabbitMQ, FFmpeg and S3 after the early receipt', () => {
 	const unstaffed = testBuild(1, { 7: 0 });
 	expect(unstaffed.checks.map((c) => c.value)).toEqual([85, 49, 51, NaN, 0, 72, 35.64]);
+	expect(firstMiss(unstaffed).diagnosis).toEqual({ pad: 3, summary: '72 queued · 0 FFmpeg · 0 S3' });
+	expect(unstaffed.marks.some((m) => m.pad === 4 && m.from === 3)).toBe(false);
 	const r = testBuild(1);
 	expect(r.checks.map((c) => c.value)).toEqual([85, 151, 51, 1, 0, 2, 51.64]);
 	const first = r.marks.find((x) => x.stage === 'Queued')!;
@@ -93,11 +95,59 @@ it('runs three physical parts through RabbitMQ, FFmpeg and S3 after the early re
 	expect(packetContents(first, true)).toBeUndefined();
 	expect(packetContents(first, false)).toBe('receipts');
 	const ready = r.marks.find((x) => x.stage === 'Stored' && x.request?.at === first.request!.at)!;
-	expect(ready.request).toEqual(first.request);
+	expect(ready.request).toBe(first.request);
+	expect(ready.input?.order).toEqual(first.order);
 	expect(ready.order?.actual).toEqual(first.request?.order.actual);
 	expect(ready.at - first.at).toBeGreaterThan(700);
+	const job = r.marks.filter((m) => m.key === first.key);
+	const enqueue = job.find((m) => m.pad === 3 && m.op === 'wait')!;
+	const encode = job.find((m) => m.pad === 4 && m.from === 3)!;
+	const upload = job.find((m) => m.waitingFor === 'write')!;
+	const stored = job.find((m) => m.pad === 4 && m.op === 'write')!;
+	expect(enqueue.until).toBe(encode.at);
+	expect(encode.at).toBeLessThan(first.at);
+	expect(encode.until! - encode.at).toBeCloseTo(720);
+	expect(upload.at).toBeGreaterThan(encode.until!);
+	expect(upload.until).toBe(stored.at);
+	expect(stored.at - upload.at).toBeCloseTo(150);
+	expect(stored.at).toBeLessThan(ready.at);
 	const short = run({ ...cards[1], raw: [0] }, wins[1], 7143);
 	expect(short.checks[3].value).toBeLessThan(r.checks[3].value);
+});
+
+it('keeps inline builds on Node.js, with no fake work after refusal or FFmpeg on S3 reads', () => {
+	const r = run(cards[1], cards[1].start, 7143);
+	expect(r.fitted?.[4].encoder?.slots).toBe(0);
+	expect(r.marks.some((m) => m.pad === 4 && m.op === 'read')).toBe(true);
+	expect(r.marks.some((m) => m.pad === 4 && m.from === 3)).toBe(false);
+	const cpu = r.marks.find((m) => m.text.includes('built inline'))!;
+	expect(cpu.until! - cpu.at).toBeCloseTo(340.909);
+	const commit = r.marks.find((m) => m.key === cpu.key && m.pad === 4 && m.op === 'write')!;
+	expect(commit.from).toBe(1);
+	expect(commit.at).toBeCloseTo(cpu.until! + 154);
+	const refused = r.marks.find((m) => m.text.includes('No build receipt.'))!;
+	expect(r.marks.filter((m) => m.key === refused.key && m.pad > 0).map((m) => m.op)).toEqual(['drop']);
+});
+
+it('separates the closing backlog into untouched, active and storing builds without a phantom write', () => {
+	const r = run(cards[5], cards[5].start, 7143);
+	const held = firstMiss(r);
+	expect(held).toMatchObject({
+		at: r.duration,
+		key: 982,
+		diagnosis: { pad: 4, summary: '4 queued · 4 FFmpeg · 1 S3' },
+	});
+	expect(held.input?.order.actual[0].stamp).toBe('Queued');
+	const active = r.marks.filter((m) => m.pad === 4 && m.op === 'work' && m.until! > r.duration);
+	expect(active.map((m) => m.key)).toEqual([247, 320, 432, 537]);
+	const job = r.marks.filter((m) => m.key === held.key);
+	const work = job.find((m) => m.from === 3)!;
+	expect(work.at).toBeCloseTo(29126.386);
+	expect(work.until).toBeCloseTo(29846.386);
+	const write = job.find((m) => m.waitingFor === 'write')!;
+	expect(write.at).toBeCloseTo(29850.432);
+	expect(write.until).toBeCloseTo(30000.432);
+	expect(job.some((m) => m.pad === 4 && m.op === 'write')).toBe(false);
 });
 
 it('makes the two caches serve independent orders on the same load', () => {

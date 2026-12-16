@@ -96,6 +96,8 @@ export interface Line<T extends OrderCard = OrderCard> {
 }
 
 export interface Fitted {
+	/** A local output socket or a colocated archive. An archive can run without an encoder. */
+	encoder?: { readonly slots: number; readonly archive: boolean };
 	/** Replay positions of parcels emitted by this machine. */
 	dispatches?: readonly number[];
 	offline?: boolean;

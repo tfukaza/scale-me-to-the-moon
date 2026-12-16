@@ -28,7 +28,7 @@ function contour(points) {
 
 // Stand a casting on a plane facing the reader. All the bearing seats,
 // windows and sliding mechanisms in a head use the same local coordinates.
-function bench(m, angle = 0.54) {
+export function bench(m, angle = 0.54) {
 	const s = Math.sin(angle),
 		c = Math.cos(angle);
 	const point = (u, v, y) => [u * c + v * s, v * c - u * s, y];
@@ -193,7 +193,7 @@ function redis(m, q) {
 }
 
 // Slotted film flanges, spindle, and the visible wound material behind them.
-function reel(f, x, z, y, r, holes, turn, paint, stock) {
+export function reel(f, x, z, y, r, holes, turn, paint, stock) {
 	f.axle(x, z - 3, y, r * 0.93, 6, stock);
 	f.axle(x, z - 6, y, r, 1.3, iron);
 	const flank = circle(r);

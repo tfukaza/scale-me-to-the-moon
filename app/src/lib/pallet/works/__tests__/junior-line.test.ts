@@ -50,6 +50,53 @@ describe('Junior work orders', () => {
 			}
 		});
 	}
+	it('traces a complete late preview to the queue and separates waiting from slot time', () => {
+		const key = 'render-farm/1';
+		const shared = run(key, [0, 0, 0, 0]);
+		expect(shared.checks.map((c) => c.value)).toEqual([83.3, 4, 29]);
+		const miss = shared.marks[shared.checks[0].focus!];
+		expect(shared.marks.filter((m) => m.key === 5).map((m) => [m.op, m.at, m.until])).toEqual([
+			['wait', 2000, 6000],
+			['work', 6000, 6500],
+			['reply', 6500, undefined],
+		]);
+		expect(miss.stage).toBe('Result');
+		expect(miss.slip).toMatchObject({ complete: true, late: true });
+		expect(miss.order?.actual).toEqual([piece(0, 5)]);
+		expect(miss.diagnosis).toEqual({ pad: 1, summary: 'Preview #5 · 4000 ms queued + 500 ms work' });
+		expect(shared.fitted?.some((f) => f.encoder)).toBe(false);
+		const reserved = run(key, [1, 0, 0, 0]);
+		expect(reserved.checks.map((c) => c.value)).toEqual([100, 4, 29]);
+		const early = reserved.marks.find((m) => m.key === 5 && m.slip)!;
+		expect(early.at).toBe(2500);
+		expect(early.diagnosis).toBeUndefined();
+		expect(early.slip).toMatchObject({ complete: true, late: false });
+		const finals = run('render-farm/3', [2, 1, 0, 0]);
+		expect(finals.marks[finals.checks[1].focus!].diagnosis?.summary).toBe(
+			'Final #4 · 18000 ms queued + 6000 ms work',
+		);
+	});
+	it('reports queued and active jobs at close without inventing a drop or client return', () => {
+		const card = get('render-farm/1');
+		if (card.load.mode !== 'jobs') throw Error();
+		const load = { ...card.load, duration: 2500, work: card.load.work.filter((w) => w.at <= 2500) };
+		const result = juniorLine.run({ ...card, load }, card.start, 7143);
+		const open = result.marks.filter((m) => m.completesService);
+		expect(open.filter((m) => m.stage === 'Processing').map((m) => m.key)).toEqual([1, 2, 3]);
+		expect(open.filter((m) => m.stage === 'Queued').map((m) => m.key)).toEqual([4, 5]);
+		expect(open.every((m) => m.at === 2500 && m.from === undefined && m.order?.actual.length === 0)).toBe(true);
+		expect(result.marks.some((m) => m.op === 'drop' || m.op === 'reply')).toBe(false);
+		expect(result.marks[result.checks[0].focus!]).toMatchObject({ pad: 1, key: 5, stage: 'Queued' });
+	});
+	it('points to the worker when the render alone exceeds its deadline', () => {
+		const card = get('render-farm/1');
+		if (card.load.mode !== 'jobs') throw Error();
+		const work = card.load.work.map((w) => (w.key === 5 ? { ...w, expiry: w.at + 400 } : w));
+		const result = juniorLine.run({ ...card, load: { ...card.load, work } }, [1, 0, 0, 0], 7143);
+		const slow = result.marks.find((m) => m.slip && m.key === 5)!;
+		expect(slow).toMatchObject({ at: 2500, op: 'reply', pad: 3, slip: { complete: true, late: true } });
+		expect(slow.diagnosis).toEqual({ pad: 3, summary: 'Preview #5 · 0 ms queued + 500 ms work' });
+	});
 	it('uses the physical contents for worker time while still owing a whole final', () => {
 		const key = 'render-farm/3';
 		const card = get(key);
@@ -62,6 +109,7 @@ describe('Junior work orders', () => {
 		const result = juniorLine.run({ ...card, load: { ...card.load, work } }, lineWins[key], 7143);
 		expect(result.marks.find((m) => m.slip && m.key === 1)).toMatchObject({
 			at: 5500,
+			op: 'drop',
 			slip: { complete: false },
 		});
 		expect(result.checks[1].value).toBe(3);

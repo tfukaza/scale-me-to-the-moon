@@ -281,7 +281,7 @@
 			.slice(orderPage * 6, orderPage * 6 + 6)
 			.flatMap((w) => {
 				const p = showingOrder ? w.wanted : w.actual;
-				if (packetContents(pending ?? delivery ?? play.preview, showingOrder) === 'receipts') {
+				if (p?.stamp || packetContents(pending ?? delivery ?? play.preview, showingOrder) === 'receipts') {
 					if (!p) return w.wanted ? ['Empty'] : [];
 					if (p.stamp) {
 						const need = !showingOrder && !w.fits && w.wanted?.stamp;

@@ -81,8 +81,25 @@ The dock shows what has reached the crew. The magnifier can also open an interna
 Try tracing where the work finishes, where the result is saved and when a client sees it.
 
 - In [An interrupted video](http://localhost:5173/campaign?chapter=upload-intake&goal=3), trace **Whole** at 1,250 ms. Node.js holds 12 + 12 + 10 MiB simultaneously. Page through the 17 pieces. **Chunks** brings the peak down to 8 MiB but leaves three pieces in PostgreSQL when Retake disconnects at 750 ms. **Delete** clears the 6 MiB. Compare **Before cleanup** with **Stored**.
-- In [the Senior video queue](http://localhost:5173/campaign?chapter=video-site&goal=2), model 265 gets its hourglass at 426 ms. Model 138 is read at 470 ms. Storing 265 at 1,299 ms leaves the last client reply alone. Two unfinished jobs can fit the target. The remaining visual gap is showing completed work at the FFmpeg and S3 machine itself.
+- In [the Senior video queue](http://localhost:5173/campaign?chapter=video-site&goal=2), model 265 gets its hourglass at 426 ms. Model 138 is read at 470 ms. Storing 265 leaves the last client reply alone. Two unfinished jobs can fit the target.
 - In [the interrupted reviews](http://localhost:5173/campaign?chapter=agent-platform&goal=4), trace the first loss at 656 ms. Confirming at pickup leaves RabbitMQ with nothing to redeliver. Allowing three attempts with confirmation after work restores 15/15 outcomes, but keeping progress in RAM repeats five checks. The first repeat is at 1,156 ms. Saving the checks in PostgreSQL removes the repeats.
+
+## Follow a build from RabbitMQ to S3
+
+[Watch the 1× close-up](recordings/encode-and-store.mp4). The first seven seconds show a read and a build. The two closing shots compare four and six FFmpeg slots under the same surge.
+
+| What moves | What happened |
+| --- | --- |
+| The side drawer opens with a blue stripe | S3 served a copy. The reels stay still during an isolated read. |
+| A tan package passes under the head | FFmpeg took model 265 from RabbitMQ at 422 ms. The reels run until 1,142 ms. |
+| The lower drawer takes in the strapped load | S3 starts the write at 1,147 ms. The encoder can already take another job. |
+| The pale master rises | S3 committed at 1,297 ms. The worker received confirmation at 1,299 ms. |
+
+In [goal 2](http://localhost:5173/campaign?chapter=video-site&goal=2), set Node.js A to 1× and use Queue. With no workers, 72 jobs remain queued. With four slots, two builds are still running but the design passes at $51.64/hr. Six slots leave the same two late arrivals in progress and put the bill over budget.
+
+In [goal 6](http://localhost:5173/campaign?chapter=video-site&goal=6), four slots leave nine builds outstanding. Four are queued, four are encoding and one is being written. Trace model 982 and open **Receipt**. The crew already has the ticket. The write would finish less than a millisecond after close. Six slots clear the surge. The floor shows sampled jobs and a single open carriage. Use the front lights for overlapping sampled encodes and Trace for the full closing count.
+
+Compare [Premiere](http://localhost:5173/campaign?chapter=premiere&goal=2), where the upper shelf holds a local copy. Disconnect one private route. Both encoders can still finish at 4,000 ms, but only the connected copy reaches S3 at 4,004 ms. In [the render farm](http://localhost:5173/campaign?chapter=render-farm&goal=1), the late preview is intact. It waited 4,000 ms and took 500 ms to render. Reserving one slot protects previews at the same $29/hr.
 
 ## Building on Node.js
 

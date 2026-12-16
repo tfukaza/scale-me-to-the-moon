@@ -25,6 +25,7 @@ const modes = [
 	'floors',
 	'opener',
 	'jobs',
+	'encoder',
 ];
 if (!modes.includes(name)) throw Error('Choose ' + modes.join(', '));
 mkdirSync(output, { recursive: true });
@@ -78,13 +79,21 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	let crop;
 	if (pad) {
 		const plate = await page.locator(`[data-pad="${pad}"]`).boundingBox();
-		if (!plate) throw Error('Missing Node.js platform');
+		if (!plate) throw Error('Missing machine');
 		crop = {
 			x: Math.round(plate.x + plate.width / 2) - 200,
 			y: Math.round(plate.y) - (floors ? 277 : 225),
 			width: 400,
 			height: floors ? 320 : 225,
 		};
+		if (name === 'encoder') {
+			crop = {
+				x: Math.round(plate.x + plate.width / 2) - 154,
+				y: Math.round(plate.y) - 246,
+				width: 308,
+				height: 316,
+			};
+		}
 	}
 	const encoder = spawn(
 		'ffmpeg',
@@ -174,6 +183,14 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 				}
 			}
 			await page.clock.runFor(1000 / fps);
+			// The result strip can move the entire floor. Keep the camera
+			// registered to the same label through the final handoff.
+			if (name === 'encoder') {
+				const plate = await page.locator('[data-pad="' + pad + '"]').boundingBox();
+				assert(plate && crop);
+				crop.x = Math.round(plate.x + plate.width / 2) - crop.width / 2;
+				crop.y = Math.round(plate.y) - 246;
+			}
 			if (f % fps === 0) console.log(clip, skip + f / fps, await page.locator('output').first().innerText());
 			const data = await page.screenshot({ clip: crop });
 			if (!swap && !adjacent && build && f === (name === 'router' ? 15 * fps + 14 : 21 * fps))
@@ -439,7 +456,16 @@ async function compare() {
 	console.log(path);
 }
 try {
-	if (name === 'jobs') {
+	if (name === 'encoder') {
+		// Watch a read, pickup, encode and storage commit. Compare the
+		// last two seconds and final positions under the same surge.
+		await film('video-site', 2, 7, { clip: 'master', pad: 4, skip: 1 });
+		await film('video-site', 6, 3, {
+			clip: 'four', pad: 4, skip: 22, pins: [1, 1, 2, 0, 1, 3, 1, 2, 1, 1],
+		});
+		await film('video-site', 6, 3, { clip: 'six', pad: 4, skip: 22 });
+		await stitch(['master', 'four', 'six'], 'encode-and-store');
+	} else if (name === 'jobs') {
 		await film('agent-platform', 2, 3, { clip: 'early', pins: [1, 0, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1] });
 		await film('agent-platform', 2, 11, { clip: 'registered' });
 		await stitch(['early', 'registered'], 'job-slips');

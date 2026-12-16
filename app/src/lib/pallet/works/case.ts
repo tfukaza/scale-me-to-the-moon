@@ -48,7 +48,7 @@ export function openCase(
 			if (!well) break;
 			const [dx, dy] = drawer.sockets[i];
 			const item = saved ? well.wanted : well.actual;
-			if (packetContents(mark, saved) === 'receipts') {
+			if (item?.stamp || packetContents(mark, saved) === 'receipts') {
 				if (!item && !well.wanted) continue;
 				const light = !item ? drawer.empty : saved || well.fits ? drawer[item.via] : drawer.reject;
 				stamp(c, sheet, center + dx, datum, light);

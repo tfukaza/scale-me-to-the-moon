@@ -2,6 +2,7 @@ import { platformLayout, platformsFor } from './platform';
 import { platformFloor, type PlacementPreview } from './platform-floor';
 import { chamberArt, platformArt, couplingArt, supportArt, fittingArt } from './platform-art';
 import { uplink, uplinkArt } from './uplink';
+import { encoderArt, encoderFloor } from './encoder-floor';
 import { assemble, assemblerArt } from './assembler';
 import { modelCase, modelDeck, modelArt } from './model-art';
 import { assets, board, deck, type Board, type YardArt } from '../scene';
@@ -69,6 +70,7 @@ export async function worksArt() {
 			fittingArt,
 			dispatch,
 			uplinkArt,
+			encoderArt,
 			processorArt,
 			returnArt,
 			partArt,
@@ -306,7 +308,8 @@ export function printFloor(
 	const dockBays = coords.map(({ x, y }) => [dockSlot(x, y, 0), dockSlot(x, y, 1)]);
 	const moduleBank = shift.card.sockets.some((s) => s.module);
 	const plugs = play.pinsByPad.map((sockets, i) => {
-		if (platforms.has(i) || receipt.fitted?.[i]?.offline) return [];
+		// The encoder's active slot row and archive drawer occupy its own fascia.
+		if (platforms.has(i) || receipt.fitted?.[i]?.offline || stations[i].encoder) return [];
 		const modules: { piece: number; socket?: number; vacant?: boolean }[] = [];
 		for (const socket of sockets) {
 			const { toggles: keys, module, jack } = shift.card.sockets[socket];
@@ -434,7 +437,8 @@ export function printFloor(
 			if (!inUse?.offline) {
 				if (s.loss) c.globalAlpha = 0.4;
 				const skin = faces[i];
-				if (skin) film(skin, x, y, t, active, failed);
+				if (s.encoder) encoderFloor(c, all[encoderArt], x, y, s.encoder, screen, play.pace, reduced);
+				else if (skin) film(skin, x, y, t, active, failed);
 				else
 					switch (s.kind) {
 						case 'client': {
@@ -645,7 +649,7 @@ export function printFloor(
 							break;
 					}
 				c.globalAlpha = 1;
-				if (s.kind !== 'queue' && s.kind !== 'app') {
+				if (s.kind !== 'queue' && s.kind !== 'app' && !s.encoder) {
 					if (s.waiting.length) {
 						// Keep the top tray clear of the fork. The warehouse landing
 						// is one tray pitch (32 across, 19 down) from its lift.
