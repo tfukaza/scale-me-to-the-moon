@@ -79,7 +79,7 @@ On seed 7143, enumerated every socket combination in the browser model for all f
 | Direct reply | 2,019.36 ms | Editions highlights the skipped call. |
 | Call enabled, no edition Pods | 2,015.36 ms | Editions shows zero Pods. |
 | Two edition Pods, no link | 2,015.36 ms | WAN shows the disconnected route. No crossings. |
-| Same Pods, 120 ms one way | 2,276.73 ms | The first read took 277 ms. Even two bare legs exceed the 200 ms deadline. 1,338 crossings. |
+| Same Pods, 120 ms one way | 2,200 ms | The first read times out after 200 ms. The earlier trace showed the projected arrival at 2,276.73 ms. Even two bare legs exceed the deadline. 1,338 crossings. |
 | Same Pods, 40 ms one way | Pass | 97.68% on time, 1,343 crossings, 8.49 cr. |
 
 Trace only attributes delay to the link when its minimum round trip alone exceeds the deadline. A fast circuit with an overloaded worker retains the generic failure pending finer-grained service evidence.

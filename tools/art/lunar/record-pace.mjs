@@ -40,6 +40,8 @@ const modes = [
 	'pods',
 	'hosts',
 	'writes',
+	'sites',
+	'stale',
 	'modem',
 	'sender',
 	'readers',
@@ -67,7 +69,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 				? { width: 1160, height: 826 }
 				: { width: 980, height: 936 },
 	};
-	const close = ['hosts', 'writes', 'rockets'].includes(name)
+	const close = ['hosts', 'writes', 'rockets', 'stale'].includes(name)
 		? { deviceScaleFactor: 3, viewport: { width: 1440, height: 900 } }
 		: name === 'cores'
 			? { deviceScaleFactor: 2, viewport: { width: 930, height: 812 } }
@@ -78,6 +80,8 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	const phone = { deviceScaleFactor: 2, viewport: { width: 390, height: 844 }, hasTouch: true };
 	const port = {deviceScaleFactor:1.25, viewport:{width:1360,height:816}};
 	const camera =
+		name === 'sites' ? { deviceScaleFactor: 1.25, viewport: { width: 1440, height: 880 } } :
+		name === 'stale' ? close :
 		name === 'sender' ? { deviceScaleFactor: 1.25, viewport: { width: 1440, height: 900 } } :
 		name === 'modem' ? port : name === 'jobs' ? phone : name === 'opener' ? opener : floors ? tower : pad ? close : adjacent ? deck : wide;
 	const page = await browser.newPage(
@@ -105,6 +109,11 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	// Anchor to the installed platform's nameplate. Keep the native pixel
 	// grid, including the fiber approaches and the entire return jack.
 	let crop;
+	if (name === 'sites') crop = { x: 544, y: 232, width: 680, height: 400 };
+	if (name === 'stale') {
+		const dock = await page.locator('[data-pad="0"]').boundingBox();
+		crop = { x: Math.round(dock.x + dock.width / 2) - 124, y: Math.round(dock.y) - 258, width: 248, height: 288 };
+	}
 	if (name === 'sender') {
 		// Keep both sides of the fiber visible, including the sender
 		// capacity and the Node.js intake, at the native desktop pitch.
@@ -564,6 +573,18 @@ try {
 		await film('product-catalog', 2, 3, { ...setup, clip: 'first', skip: 1.7 });
 		await film('product-catalog', 2, 10.5, { ...setup, clip: 'batch', skip: 11.5 });
 		await stitch(['first', 'batch'], 'rocket-press');
+	} else if (name === 'sites') {
+		// Compare the same first write on both settings. Keep the printer
+		// and both shelves in frame through the acknowledgment and cut.
+		await film('breaking-news', 1, 3, { pins: [0, 0, 0, 0], skip: 3, clip: 'local' });
+		await film('breaking-news', 1, 3, { pins: [1, 0, 0, 0], skip: 3, clip: 'held' });
+		await film('breaking-news', 1, 3, { pins: [1, 0, 0, 0], skip: 9.5, clip: 'round-trip' });
+		await film('breaking-news', 2, 9, { pins: [1, 1, 0, 0], skip: 5, clip: 'severed' });
+		await stitch(['local', 'held', 'round-trip', 'severed'], 'replica-ack');
+	} else if (name === 'stale') {
+		await film('product-catalog', 3, 4, { pins: [33, 2, 0], skip: 5, clip: 'old' });
+		await film('product-catalog', 3, 4, { pins: [33, 0, 1], skip: 5, clip: 'current' });
+		await stitch(['old', 'current'], 'tank-delivery');
 	} else if (name === 'hosts') {
 		// Same five slots. In the second take the export Pod releases its
 		// unit at 3,004 ms. Follow with a failed and a ready replacement.

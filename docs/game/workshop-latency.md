@@ -32,6 +32,31 @@ Replayed the [eight Junior goals](workshop-playtest-hosts.md#how-much-work-fits-
 | An export rush | A late lease, warm capacity and four workers give 0, 6 and 8 completions respectively. A package running from 19,004 to 24,504 ms is still on the motor at closing time, 24,000 ms. |
 | Extra host outage | Pinning the web service to H2 raised timely service from 98.71% to 100% and kept all eight exports. |
 
+## When is it safe to print the receipt?
+
+[Watch Breaking news at 1×](recordings/replica-ack.mp4). Follow the first write twice. In both runs PostgreSQL commits at 45 ms. The box waiting at the writer is a copy to send. It leaves at 125 ms, crosses the fiber by 129 ms and occupies a replica drive until 132 ms.
+
+| Confirmation | First receipt | What the customer knows |
+| --- | ---: | --- |
+| Local | 53 ms | The writer saved the change. Neither receipt guarantees a second copy, scoring 0/2. |
+| Both sites | 144 ms | The replica returned its acknowledgement to the writer at 136 ms. Both receipts arrive after replay, scoring 2/2. |
+
+Replay already has the key and value. It needs 3 ms of drive time and no application connection. In a contention test a reader holds one lane from 53 to 85 ms. A copy arriving at 69 ms commits at 88 ms on a single drive or 72 ms with a spare lane. The synchronous receipt moves from 100 to 84 ms. The reader delivers the revision it picked up at 53 ms in either case.
+
+In **Two shelves**, the backlog lasts 180 ms. Replay starts at 229 ms, just as the last visitor leaves, and commits at 232 ms. That visitor reaches storage at 242 ms. In **Rae checks her work**, Rae gets her answer at 154 ms on either route. Sending her receipt to the writer changes the result from 7/8 to 8/8 correct.
+
+Watch the two exposed fiber ends from 75 to 250 ms in the partition trial. Accepting the isolated edit commits locally at 150 ms and times out. Declining it leaves only the 45 and 330 ms commits. Losing the writer at 260 ms in the next trial looks different. Taking over at 265 ms overlaps its lease. Waiting until 320 ms is safe. A desktop comparison with `4a99467` kept all 64 outcomes across the five goals, including the same 2, 1, 8, 4 and 1 passing settings respectively.
+
+### Following a call across regions
+
+In **Fetch the edition**, two edition Pods with no private link deliver 3,300 of 4,050 requests on time. A 120 ms one-way link gets exactly the same score but bills 1,338 crossings. The first request runs out of time at 2,200 ms. At 40 ms the count rises to 3,956 with 1,343 crossings. The private call and return follow sampled service records. A public cut at 5–8 s, a private cut at 8–9 s and a West outage at 10–15 s affect different paths. Six calls previously marked failed before the outage now stop at 10 s when the power actually goes out.
+
+### Inspecting a stale delivery
+
+[Watch One tank, 100 kits](recordings/tank-delivery.mp4). The receiving clamp closes around the obsolete tank. A shared reference keeps the next delivery current. The courier no longer throws a second box off the dock for the same failure. A separate controlled **Auction Night** run read the old price at 129 ms, purged it at 137 ms and refilled it at 138 ms. The next lookup at 140 ms returned 60 instead of 80. The clamp belongs at delivery because only then can the customer compare the order.
+
+Verification on desktop covered 3,354 tests, Svelte diagnostics, a production build, all 116 campaign goals and 19 lessons. The New Grad and Junior runs tried both failure and success across 36 and 52 goals. The build still warns about large chunks. First-time recognition of the clamp and queued copy needs a blind playtest.
+
 ## Which actions consume time?
 
 These are simulation parameters for the puzzles. They do not predict hardware performance. The shared clock measures service and waiting separately. A longer line drawn across the floor costs exactly the same as a shorter line between the same machines.
@@ -66,6 +91,9 @@ node tools/art/lunar/verify-junior-kits.mjs --desktop
 node tools/art/lunar/verify-cron-jobs.mjs --desktop
 node tools/art/lunar/verify-crafting.mjs
 node tools/art/lunar/verify-animation.mjs --desktop
+node tools/art/lunar/verify-replication.mjs --shots
+node tools/art/lunar/record-pace.mjs sites
+node tools/art/lunar/record-pace.mjs stale
 node tools/art/lunar/bake-pod-rack.mjs --verify
 node tools/art/lunar/record-pace.mjs hosts
 node tools/art/lunar/record-pace.mjs writes
