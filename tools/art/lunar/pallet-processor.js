@@ -154,7 +154,7 @@ function casing(m, vent, alarm) {
 	for (const x of [0, 22]) m.block(x, 7, 26, 2.2, 22, 5, steel);
 }
 
-function processor(m, pose, read) {
+function processor(m, pose, cargo) {
 	const active = pose >= 0,
 		alarm = pose === -2;
 	const travel = active ? ease(pose / 6) - ease((pose - 18) / 6) : 0;
@@ -202,7 +202,18 @@ function processor(m, pose, read) {
 	m.block(11, 8, pinY - 5, 13, 10, 1.3, nickel);
 	const deck = 13 + 22 * travel;
 	m.block(11, 8, deck - 3, 18, 16, 3, steel);
-	if (active && read) {
+	if (active && cargo === 'receipt') {
+		// The die meets a platen. A paper counterfoil feeds out of its
+		// front slot, clear of the die, then descends behind the near lip.
+		m.block(11, 7, deck, 14, 11, 9, iron);
+		m.block(11, 7, deck + 9, 15, 12, 1, steel);
+		m.block(11, 14, deck, 17, 3, 3, black);
+		const paper = 9 + 7 * ease((pose - 4) / 4);
+		m.box(11, 14, deck + 3, 14, 0.9, paper - 3, lamp(0xf3ead5));
+		for (const line of [3, 6])
+			m.box(11, 14.55, deck + paper - line, 10, 0.2, 1.45, lamp(iron));
+		if (pose >= 12) m.box(13, 14.55, deck + paper - 10, 5, 0.2, 2.8, lamp(0x176346));
+	} else if (active && cargo === 'read') {
 		// A read arrives with an open tray. The scanner meets its raised side
 		// guides. Only the customer dock shows the contents of a later reply.
 		m.block(11, 8, deck, 16, 13, 2.5, steel);
@@ -222,12 +233,12 @@ function processor(m, pose, read) {
 		}
 	}
 }
-export function bakeProcessor(pose, tier, read) {
+export function bakeProcessor(pose, tier, cargo) {
 	return releaseFrame(
 		(m, first, move, scene) => {
 			const start = first();
 			if (tier) support(m, tier);
-			else processor(m, pose, read);
+			else processor(m, pose, cargo);
 			for (let i = start; i < scene.children.length; i++) {
 				const mesh = scene.children[i];
 				mesh.position.applyAxisAngle(new T.Vector3(0, 1, 0), Math.PI / 4);

@@ -589,15 +589,7 @@ export function printFloor(
 									m?.component !== undefined ? phase : current !== undefined ? 5 : -1,
 								);
 							} else if (cargo === 'parts')
-								replicate(
-									c,
-									all[replicatorArt],
-									partSheet,
-									x,
-									y,
-									m?.component ?? s.last?.component ?? 0,
-									m?.component === undefined ? -1 : phase,
-								);
+								replicate(c, all[replicatorArt], partSheet, x, y, m, phase);
 							else if (cargo === 'assemblies')
 								press(
 									c,
@@ -620,7 +612,7 @@ export function printFloor(
 									active ? ratio : undefined,
 									failed,
 									reduced,
-									m?.op === 'read',
+									m,
 								);
 							else if (inUse?.tier && inUse.tier > 1)
 								film('nodejs-' + Math.min(4, inUse.tier), x, y, machineColumn(t, active), active, failed);

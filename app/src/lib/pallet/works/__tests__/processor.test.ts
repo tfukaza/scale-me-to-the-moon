@@ -1,6 +1,28 @@
 import { expect, it, vi } from 'vitest';
+import { campaign } from '../course';
+import { Playback } from '../playback';
 import { processor } from '../processor';
-import { racks, work } from '../processor.json';
+import { racks, work, read, receipt } from '../processor.json';
+
+it('raises paper for the write acknowledgement and sealed cargo for a readback, including on rewind', () => {
+	const run = new Playback(campaign.find((c) => c.key === 'kits/edge-cdn/2')!, [1, 0, 0]);
+	const drawImage = vi.fn<(image: CanvasImageSource, ...rect: number[]) => void>();
+	const target = { drawImage, globalAlpha: 1 } as unknown as CanvasRenderingContext2D;
+	const paint = (at: number, reduced = false) => {
+		run.seek(at);
+		const { mark, until } = run.stations[1].work!;
+		const ratio = (at - mark.at) / (until - mark.at);
+		drawImage.mockClear();
+		processor(target, {} as HTMLImageElement, 90, 150, 1, 0, ratio, false, reduced, mark);
+		return drawImage.mock.calls.map((args) => args.slice(1, 5));
+	};
+	expect(paint(6.5)[2]).toEqual(read[12]!.slice(0, 4));
+	expect(paint(59.5)).toHaveLength(2);
+	expect(paint(161.5)).toHaveLength(2);
+	expect(paint(206.5)[2]).toEqual(receipt[12]!.slice(0, 4));
+	expect(paint(204.1, true)[2]).toEqual(receipt[12]!.slice(0, 4));
+	expect(paint(59.5)).toHaveLength(2);
+});
 
 it('shades the stalled casing without exposing rear cables or moving the crank and tray', () => {
 	const atlas = {} as HTMLImageElement;
@@ -33,7 +55,7 @@ it('shades the stalled casing without exposing rear cables or moving the crank a
 						globalAlpha: alpha,
 					} as unknown as CanvasRenderingContext2D;
 					faded.mockImplementation(() => expect(target.globalAlpha).toBe(1));
-					processor(target, atlas, 150, 180, tier, 0, progress, true, false, true);
+					processor(target, atlas, 150, 180, tier, 0, progress, true, false, { op: 'read' });
 					expect(target.globalAlpha).toBe(alpha);
 				}
 				expect(faded).toHaveBeenCalledOnce();

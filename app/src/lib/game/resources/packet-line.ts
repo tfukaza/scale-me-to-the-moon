@@ -662,7 +662,7 @@ export class PacketLine {
 	) {
 		const version = row?.version ?? 0;
 		this.at(this.now + (pad === source ? 0 : hop), () => {
-			this.mark(
+			const reply = this.mark(
 				pad,
 				'reply',
 				d.key,
@@ -673,6 +673,14 @@ export class PacketLine {
 						: 'Record missing.',
 				source,
 			);
+			// The store confirms the committed revision to this processor.
+			// A blocked client link can still prevent the receipt reaching its
+			// caller. An echo has the same payload but never committed it.
+			if (d.put && row && !echoed) {
+				reply.stage = 'Save receipt';
+				reply.version = version;
+				reply.text = 'Save receipt · edition ' + version + '.';
+			}
 			if (!this.plan.replies) {
 				const stopped = this.mark(pad, 'drop', d.key, 'Reply blocked at the app.');
 				stopped.routeFault = { kind: 'reply', pad };

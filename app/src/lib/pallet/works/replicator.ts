@@ -1,23 +1,26 @@
 import { stamp } from '../cargo';
 import { frames as chassis, mounts } from './replicator.json';
-import { frames, ghosts } from './parts.json';
+import { frames } from './parts.json';
+import type { Mark } from './types';
 
 export const replicatorArt = '/machines/pallet-replicator.png';
 
-/** Complete single-tier Node.js rack. The physical master stays clamped at
- * the left. Idle (-1) exposes the empty die, then 0–5 lift the new part. */
+/** Both clamps stay empty until a clone arrives. Hold its master on the
+ * left while poses 0–5 lift the new part on the right. */
 export function replicate(
 	c: CanvasRenderingContext2D,
 	sheet: HTMLImageElement,
 	parts: HTMLImageElement,
 	x: number,
 	y: number,
-	part: number,
+	active: Mark | undefined,
 	phase: number,
 ) {
 	const top = y - 16;
 	const [span, dy] = mounts;
-	stamp(c, sheet, x, top, chassis[phase + 1]);
+	const part = active?.component;
+	stamp(c, sheet, x, top, chassis[part === undefined ? 0 : phase + 1]);
+	if (part === undefined) return;
 	stamp(c, parts, x - span, top + dy, frames[part][5]);
-	stamp(c, parts, x + span, top + dy, phase < 0 ? ghosts[part] : frames[part][phase]);
+	stamp(c, parts, x + span, top + dy, frames[part][phase]);
 }

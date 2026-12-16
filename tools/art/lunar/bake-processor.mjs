@@ -13,10 +13,10 @@ const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
 let frames;
 try {
 	const page = await artStudio(browser);
-	async function render(pose, tier = 0, read = false) {
+	async function render(pose, tier = 0, cargo = 'box') {
 		const data = await page.evaluate(
 			async (args) => (await import('/pallet-processor.js')).bakeProcessor(...args),
-			[pose, tier, read],
+			[pose, tier, cargo],
 		);
 		return raster(PNG.sync.read(Buffer.from(data, 'base64')), 6, 'Processor ' + pose + ' rack ' + tier);
 	}
@@ -26,23 +26,27 @@ try {
 		breathe = await bake(-3);
 	const work = [],
 		racks = [];
-	// The alternate tray shares the complete housing and crank. Pack only the
-	// small patch that differs behind the near lip, including cast shadows.
-	const read = [];
-	for (let i = 0; i < 24; i++) {
-		const base = await render(i),
-			open = await render(i, 0, true);
-		work.push(atlas.add(base));
+	// All loads share the same housing and crank. Pack only the small patch
+	// that differs behind the near lip, including cast shadows.
+	function patch(base, open) {
 		let visible = false;
 		for (let at = 0; at < open.data.length; at += 4) {
 			assert.equal(base.data[at + 3], open.data[at + 3]);
 			if (open.data.readUInt32LE(at) === base.data.readUInt32LE(at)) open.data.writeUInt32LE(0, at);
 			else visible = true;
 		}
-		read.push(visible ? atlas.add(open) : null);
+		return visible ? atlas.add(open) : null;
 	}
+	const read = [], receipt = [];
+	for (let i = 0; i < 24; i++) {
+		const base = await render(i);
+		work.push(atlas.add(base));
+		read.push(patch(base, await render(i, 0, 'read')));
+		receipt.push(patch(base, await render(i, 0, 'receipt')));
+	}
+	assert(receipt[12] && !receipt[0] && !receipt[23], 'Receipt must rise from and return to the well');
 	for (let i = 1; i <= 4; i++) racks.push(await bake(0, i));
-	frames = { idle, breathe, jam, work, read, racks, pitch: 12 };
+	frames = { idle, breathe, jam, work, read, receipt, racks, pitch: 12 };
 } finally {
 	await browser.close();
 }

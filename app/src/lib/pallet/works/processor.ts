@@ -1,6 +1,7 @@
 import { stamp } from '../cargo';
 import { elapsedFrames } from '../../ui/animation-frames';
-import { racks, work, read, idle, breathe, jam, pitch } from './processor.json';
+import type { Mark } from './types';
+import { racks, work, read, receipt, idle, breathe, jam, pitch } from './processor.json';
 
 export const processorArt = '/machines/pallet-processor.png';
 
@@ -33,7 +34,7 @@ export function processor(
 	progress: number | undefined,
 	failed: boolean,
 	reduced: boolean,
-	lookup: boolean,
+	mark: Pick<Mark, 'op' | 'stage'> | undefined,
 ) {
 	const stack = Math.min(racks.length, Math.max(1, tier)) - 1;
 	const c = failed && target.globalAlpha < 1 ? outageLayer() : target;
@@ -48,8 +49,8 @@ export function processor(
 	} else {
 		const phase = reduced ? 12 : Math.min(work.length - 1, Math.floor(progress * work.length));
 		stamp(c, atlas, u, top, work[phase]);
-		const tray = read[phase];
-		if (lookup && tray) stamp(c, atlas, u, top, tray);
+		const patch = mark?.stage === 'Save receipt' ? receipt[phase] : mark?.op === 'read' ? read[phase] : null;
+		if (patch) stamp(c, atlas, u, top, patch);
 	}
 	if (c === target) return;
 	const light = target.globalAlpha;

@@ -125,7 +125,7 @@ function first(b: Bench) {
 	return run('Watch one save receipt and two copies return to the dock.');
 }
 function firstTrip(mark?: Mark) {
-	if (mark?.stage === 'Save receipt') return 'Rae has a receipt. The next pallet asks for a copy.';
+	if (mark?.stage === 'Save receipt' && mark.slip) return 'Rae has a receipt. The next pallet asks for a copy.';
 	if (mark?.op === 'drop') return 'The crew is missing a reply or a part. Trace it after the run.';
 	if (mark?.op === 'reply') return 'Follow the return strand to the crane. Each reply clears a ticket.';
 	if (mark?.op === 'read') return 'An empty pallet requests the saved kit. Watch the right bay.';

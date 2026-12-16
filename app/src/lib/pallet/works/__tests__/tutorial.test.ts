@@ -36,6 +36,10 @@ describe('guided workshop', () => {
 		const pins = [1, 1, 1, 0, 1];
 		const result = first.measure(pins);
 		expect(result.checks[0].value).toBe(1);
+		const receipts = result.marks.filter((m) => m.stage === 'Save receipt');
+		expect(receipts.map((m) => m.at)).toEqual([49, 53]);
+		expect(first.watch(receipts[0])).toContain('return strand');
+		expect(first.watch(receipts[1])).toContain('Rae has a receipt');
 		const failed = { ...initial, pins, ran: true };
 		expect(first.guide(failed).target).toBe('[data-trace]');
 		expect(first.guide({ ...failed, traced: true }).target).toBe('.ticket .inspect');

@@ -29,6 +29,27 @@ it('keeps overlapping reads and writes of one key distinct through pool and disk
 	expect(requests.map((d) => run.queries.get(d)?.poolWait)).toEqual([0, 0, 32, 64]);
 	expect(requests.map((d) => run.queries.get(d)?.diskWait)).toEqual([0, 32, 32, 32]);
 	expect(run.received.map((r) => r.row?.version)).toEqual([1, 2, 2, 3]);
+	const replies = run.marks.filter((m) => m.pad === 1 && m.op === 'reply');
+	expect(replies.map((m) => m.stage)).toEqual([undefined, 'Save receipt', undefined, 'Save receipt']);
+	expect(replies.filter((m) => m.stage).map((m) => m.version)).toEqual([2, 3]);
+});
+
+it('prints a receipt at the app only after the required store confirmations', () => {
+	const requests = [{ at: 0, key: 7, put: 2 }];
+	const load = { requests, secondary: 3, lag: 20 };
+	const sync = { ...stockRoute, copy: true, sync: true };
+	const receipts = (line: PacketLine) => {
+		const run = line.finish();
+		const printed = run.marks.filter((m) => m.stage === 'Save receipt');
+		for (const mark of printed) expect(mark).toMatchObject({ pad: 1, op: 'reply', version: 2 });
+		return [printed.map((m) => m.at), run.received.map((r) => r.at)];
+	};
+	expect(receipts(new PacketLine(load, stockRoute, 7143))).toEqual([[49], [53]]);
+	expect(receipts(new PacketLine(load, { ...stockRoute, embedded: true }, 7143))).toEqual([[41], [45]]);
+	expect(receipts(new PacketLine(load, sync, 7143))).toEqual([[73], [77]]);
+	expect(receipts(new PacketLine({ ...load, partition: [0, 500] }, sync, 7143))).toEqual([[], []]);
+	expect(receipts(new PacketLine(load, { ...stockRoute, echoLoaded: true }, 7143))).toEqual([[], [13]]);
+	expect(receipts(new PacketLine(load, { ...stockRoute, replies: false }, 7143))).toEqual([[49], []]);
 });
 
 it('records the destination of simultaneous office-directory reads and writes on the dispatching service', () => {
