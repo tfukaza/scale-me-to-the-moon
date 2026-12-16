@@ -574,6 +574,9 @@
 	const confirmation = $derived(recipe && receipt.marks.find((m) => m.models?.edit === 'commit'));
 	const savedRecipe = $derived(confirmation && time >= confirmation.at ? confirmation.models?.recipe : undefined);
 	const editing = $derived(!!stamp?.models?.edit);
+	// While a recipe is in progress, the last delivered rocket can still
+	// be the warmup. Keep the current step until the next measured event.
+	const recipeStep = $derived(recipe && !end && stamp?.at <= time && stamp !== delivery && stamp.op !== 'reply');
 	const viewingRows = $derived(card.cargo === 'models' && (editing || saved || !delivery));
 	const nextStep = $derived(editSteps.find((i) => i > at));
 	const prevStep = $derived(editSteps.findLast((i) => i < at));
@@ -585,7 +588,7 @@
 	const description = $derived(
 		joint
 			? stamp?.text
-			: editing
+			: editing || (recipeStep && !saved)
 				? stamp?.text
 				: viewingRows
 					? (inside || spare) && recipe
@@ -1641,8 +1644,8 @@
 										{(logEntry ?? jobVisit)?.text}
 									{:else if delivery && (deliveryMiss || delivery.routeFault?.kind === 'echo')}
 										{evidence(delivery)}
-									{:else if editing && !end && (time === stamp.at || time < (stamp.until ?? stamp.at))}
-										{receipt.revision && stamp.assembly ? 'Rebuild · ' : ''}{stamp.text}
+									{:else if (editing && !end) || recipeStep}
+										{editing && receipt.revision && stamp.assembly ? 'Rebuild · ' : ''}{stamp.text}
 									{:else if delivery?.models?.recipe?.unchanged}
 										{evidence(delivery)}
 									{:else if delivery?.deliverySummary}
