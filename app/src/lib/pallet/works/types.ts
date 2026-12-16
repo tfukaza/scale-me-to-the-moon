@@ -32,6 +32,8 @@ export interface Socket {
 	accessPolicy?: boolean;
 	/** Optional second endpoint. A cable fits position 1, position 0 unplugs. A dial can then select higher levels. */
 	jack?: number;
+	/** Extra hourly rent for this subscription, independent of cable length. */
+	subscriptionRent?: number;
 	/** Hardware the player can place independently of this cable. */
 	construction?: 'both' | 'source' | 'target';
 	/** A physical part or payload at each setting. Also mounts directly on the machine. */
@@ -86,7 +88,15 @@ export type FloorControl =
 			masks: readonly number[];
 			keys: readonly { bit: number; name: string; part?: number; size?: number; count?: number }[];
 	  };
+/** Large sites keep the same registered homes across viewport changes. */
+export interface SiteMap {
+	readonly width: number;
+	readonly height: number;
+	readonly anchors: readonly { x: number; y: number }[];
+	readonly sections: readonly { name: string; pads: readonly number[] }[];
+}
 export interface OrderCard {
+	site?: SiteMap;
 	cargo?: 'parts' | 'assemblies' | 'models' | 'order';
 	id: string; // chapter id
 	goal: number; // 1-based
@@ -119,6 +129,9 @@ export interface Check {
 	unit?: string;
 }
 export interface Receipt {
+	/** Measured by source, even when a second pool finishes the work. */
+	connected?: number;
+	rooms?: readonly { pad: number; missing: number; waves: readonly { sent: number; onTime: number }[] }[];
 	/** First database snapshot of an order wave competing with a batch commit. */
 	revision?: {
 		readonly sent: number;
@@ -196,6 +209,8 @@ export interface Fitted {
 	/** Replay positions of parcels emitted by this machine. */
 	dispatches?: readonly number[];
 	offline?: boolean;
+	/** A partially connected consumer cannot perform its full job. */
+	missingPort?: 'input' | 'output';
 	/** The replica has a feed but no clients routed to it. */
 	copyOnly?: boolean;
 	tier?: number;

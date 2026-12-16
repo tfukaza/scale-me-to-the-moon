@@ -3,6 +3,7 @@ import type { Infrastructure, Requests } from '../../game/infrastructure/plan';
 import { connects, type Transit } from '../../game/infrastructure/regions';
 import { piece, requestSlip, type Piece, type RequestSlip } from '../../game/resources/order';
 import { Slip } from './fleet-model';
+import { cableKey } from './cable-key';
 import { pack } from './fleet-orders';
 import type { Cluster } from './advanced-fleet-cluster';
 import { HostedPods, occupants } from './hosted-pods';
@@ -242,7 +243,7 @@ function dependencies(card: Cluster, run: InfrastructureRun, s: Slip, hosts: Hos
 			function leg(from: number, pad: number, start: number, end: number) {
 				const op = reply ? 'reply' : 'read';
 				const text = (sent === undefined ? 'Local' : 'WAN') + (reply ? ' · Return #' : ' · Call #') + id;
-				const path = from * 10 + pad;
+				const path = 2 * cableKey(from, pad) + Number(from > pad);
 				// Give just the first complete trip a journal stop and the
 				// shared pace's close look. Repeated flights stay on the floor.
 				const first = !introduced.has(path) && interrupted === undefined;
@@ -270,13 +271,12 @@ function dependencies(card: Cluster, run: InfrastructureRun, s: Slip, hosts: Hos
 		// Disable only installed paths. Losing the public entrance does not
 		// sever a private dependency or make a host disappear.
 		const cables = new Set<number>();
-		const cable = (a: number, b: number) => Math.min(a, b) * 10 + Math.max(a, b);
 		for (const log of [journal, activity])
-			for (const m of log) if (m.from !== undefined) cables.add(cable(m.from, m.pad));
+			for (const m of log) if (m.from !== undefined) cables.add(cableKey(m.from, m.pad));
 		for (const fault of run.demand.faults ?? []) {
 			const { kind, target } = fault;
 			function cut(cutFrom: number, pad: number) {
-				if (!cables.has(cable(cutFrom, pad))) return;
+				if (!cables.has(cableKey(cutFrom, pad))) return;
 				activity.push({
 					pad, cutFrom, at: fault.at * 1000, until: fault.until * 1000,
 					key: 0, op: 'work', text: kind + ' · ' + target,
@@ -288,7 +288,7 @@ function dependencies(card: Cluster, run: InfrastructureRun, s: Slip, hosts: Hos
 					cut(entrance, 0);
 					if (kind === 'region') cut(entrance, destination);
 				}
-				if (!cables.has(cable(entrance, wan))) continue;
+				if (!cables.has(cableKey(entrance, wan))) continue;
 				for (const { a, b } of run.plan.links) {
 					if (a !== region && b !== region) continue;
 					if (

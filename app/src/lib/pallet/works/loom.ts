@@ -40,6 +40,39 @@ function distance(route: Point[]) {
 		n ? d + Math.abs(p.x - route[n - 1].x) + Math.abs(p.y - route[n - 1].y) : 0, 0);
 }
 
+// A* visits the same junction from several headings. Index the occupied
+// half-tile edges once instead of scanning every sleeve on every step.
+// A shared vertex can be a clean crossing. A shared edge hides a pulse.
+function aisles(bounds: Footprint, aprons: Footprint[]) {
+	const apron = 1, horizontal = 2, vertical = 4, junction = 8;
+	const width = 2 * Math.ceil(bounds.right / pitch) + 1;
+	const zero = (width * width - 1) / 2;
+	const cells = new Uint8Array(width * width);
+	const index = (p: Point) => zero + Math.round(p.y / pitch) * width + Math.round(p.x / pitch);
+	for (const area of aprons) {
+		for (let y = Math.floor(area.top / pitch); y * pitch < area.bottom + pitch; y++)
+			for (let x = Math.floor(area.left / pitch); x * pitch < area.right + pitch; x++)
+				cells[zero + y * width + x] = apron;
+	}
+	function reserve(path: Point[]) {
+		for (let k = 1; k < path.length; k++) {
+			const a = index(path[k - 1]), b = index(path[k]);
+			const stride = path[k - 1].x === path[k].x ? width : 1;
+			for (let n = Math.min(a, b); n < Math.max(a, b); n += stride)
+				cells[n] |= junction | (stride === 1 ? horizontal : vertical);
+			cells[Math.max(a, b)] |= junction;
+		}
+	}
+	function cost(a: Point, b: Point) {
+		const u = index(a), v = index(b);
+		const taken = cells[Math.min(u, v)] & (a.x === b.x ? vertical : horizontal);
+		// A crossing costs less than going behind a label. Prefer a
+		// detour around a machine to sharing an edge with another line.
+		return (taken ? 20 : cells[u] & junction ? 3 : 0) + (cells[u] & apron ? 8 : 0);
+	}
+	return { reserve, cost };
+}
+
 /** Each link owns two distinct jacks. The campaign router operates in deck
  * coordinates, so project its candidates to keep them inside a portrait crop. */
 export function loom(
@@ -52,6 +85,7 @@ export function loom(
 	tasks?: ReadonlySet<number>,
 	camera = new WorkshopCamera({ w: width, h: height }),
 ) {
+	if (!pairs.length) return [];
 	// The router measures a tile in topology units. Its bends and the
 	// machines share the same projection even with an odd-sized field.
 	const local = (x: number, y: number) => {
@@ -63,6 +97,11 @@ export function loom(
 	// raisedCable lifts the entire run including its two jacks.
 	const radius = (i: number) => (platforms?.has(i) ? nodeFootprint.tiles * pitch : tasks?.has(i) ? taskFootprint.tiles * pitch : machineRadius);
 	const centres = coords.map(({ x, y }) => local(x, y - groundOffset));
+	const neighbors = coords.map((): number[] => []);
+	for (const [i, j] of pairs) {
+		neighbors[i].push(j);
+		neighbors[j].push(i);
+	}
 	const facingSide = (i: number, j: number) => {
 		const a = centres[i], b = centres[j];
 		const du = b.x - a.x, dv = b.y - a.y;
@@ -81,11 +120,9 @@ export function loom(
 	const jack = (i: number, j: number) => {
 		const a = centres[i];
 		const side = facingSide(i, j);
-		const peers = pairs
-			.flatMap(([u, v]) => (i === u ? [v] : i === v ? [u] : []))
-			.filter((k) => facingSide(i, k) === side);
+		const peers = neighbors[i].filter((k) => facingSide(i, k) === side);
 		const axis = side === 'right' || side === 'left' ? 'y' : 'x';
-		peers.sort((u, v) => centres[u][axis] - centres[v][axis]);
+		peers.sort((u, v) => centres[u][axis] - centres[v][axis] || u - v);
 		// Keep an empty half-tile at each corner. Spread sparse jacks
 		// apart, then pack densely enough for five peers on a short wall.
 		const span = peers.length - 1;
@@ -122,6 +159,9 @@ export function loom(
 		};
 	};
 	const inside = ({ x, y }: Point) => x >= 16 && x <= width - 16 && y >= 24 && y <= height - 20;
+	// Only small boards can afford exhaustive rerouting. On a busy
+	// floor keep the label strips soft and reserve edges on the first pass.
+	const refine = coords.length <= 12;
 	// The nameplate and switch row start 37px below an ordinary pad.
 	// Cover their projected rectangle with overlapping deck diamonds.
 	// Include both endpoints, where a returning loop can hide the pulse.
@@ -131,6 +171,14 @@ export function loom(
 	const bottom = Math.min(126, Math.max(104, 37 + width / 6));
 	const aprons = coords.flatMap(({ x, y }, i) => {
 		if (platforms?.has(i)) return [];
+		if (!refine) {
+			// Wide floors have a compact label. Standalone tasks leave
+			// the lane underneath free for a route to the next bank.
+			const tags = [-36, 0, 36].map((dx) => box(local(x + dx, y + 54), pitch / 2));
+			if (!tasks?.has(i)) for (const dx of [-48, 0, 48])
+				tags.push(box(local(x + dx, y + 74), pitch), box(local(x + dx, y + 94), pitch));
+			return tags;
+		}
 		return [-reach, 0, reach].flatMap((offset) => [
 			box(local(x + offset, y + 54), pitch),
 			box(local(x + offset, y + 86), pitch),
@@ -138,9 +186,9 @@ export function loom(
 		]);
 	});
 	const bounds = box({ x: 0, y: 0 }, width + height);
-	const previous: Point[][] = [];
+	const lanes = aisles(bounds, aprons);
 	const protectedAreas: Footprint[][] = [];
-	const routes = pairs.map(([i, j]) => {
+	function routePair(i: number, j: number, index: number) {
 		const src = jack(i, j),
 			dest = jack(j, i);
 		// Both leads extend at least one half-tile outside the apron.
@@ -162,35 +210,22 @@ export function loom(
 					labels.push(box(local(coords[k].x + x, coords[k].y + 79), 39));
 			}
 			// Also keep out from behind the head and its hood.
-			obstacles.push(box(local(coords[k].x, coords[k].y - 81), 37));
+			obstacles.push(box(local(coords[k].x, coords[k].y - 81), refine || tasks?.has(k) ? 37 : 60));
 		}
 		// Favor the aisle between the two machines so paired runs don't
 		// cross and recross. Long vertical spans need room to turn.
 		const left = Math.min(coords[i].x, coords[j].x),
 			right = Math.max(coords[i].x, coords[j].x);
 		const slack = Math.max(0, Math.abs(coords[i].y - coords[j].y) * floorAspectRatio - (right - left));
-		const busy = (p: Point, softAprons: boolean) => {
-			const q = screen(p);
-			if (!inside(q) || q.x < left - slack || q.x > right + slack) return true;
-			if (softAprons) for (const apron of aprons) if (pointInside(p, apron, pitch)) return true;
-			for (const path of previous)
-				for (let n = 1; n < path.length; n++) {
-					const a = path[n - 1],
-						b = path[n];
-					if (
-						a.x === b.x
-							? Math.abs(p.x - a.x) < 12 && p.y >= Math.min(a.y, b.y) && p.y <= Math.max(a.y, b.y)
-							: Math.abs(p.y - a.y) < 12 && p.x >= Math.min(a.x, b.x) && p.x <= Math.max(a.x, b.x)
-					)
-						return true;
-				}
-			return false;
+		const cost = (a: Point, b: Point) => {
+			const q = screen(a);
+			return lanes.cost(a, b) + (!inside(q) ? 25 : q.x < left - slack || q.x > right + slack ? 3 : 0);
 		};
 		const machines = pads.concat(obstacles);
-		protectedAreas.push(endpoints.concat(machines, labels));
+		if (refine) protectedAreas[index] = endpoints.concat(machines, labels);
 		const candidates = [machines, pads];
 		if (labels.length) candidates.unshift(machines.concat(labels));
-		if (aprons.length) {
+		if (refine && aprons.length) {
 			candidates.unshift(machines.concat(aprons));
 			if (labels.length) candidates.unshift(machines.concat(labels, aprons));
 		}
@@ -199,22 +234,22 @@ export function loom(
 		candidates.push(rims, []);
 		for (const places of candidates) {
 			// Once the aisle fills, prefer a shared bend to a hidden run.
-			const softAprons = aprons.length > 0 && !places.includes(aprons[0]);
 			const path = routeAround(src.lead, src.side, dest.lead, dest.side, endpoints.concat(places), {
 				bounds,
 				originX: 0,
 				originY: 0,
 				pitch,
-				bend: 60,
+				// Prefer fewer elbows when following many strands at once.
+				bend: refine ? 60 : 10 * pitch,
 				congested: places === rims
 					? (a, b) => !inside(screen(a)) || !inside(screen(b))
-					: (a, b) => busy(a, softAprons) || busy(b, softAprons),
+					: cost,
 			});
 			if (!path) continue;
 			const route = [src.base, ...path, dest.base];
 			const result = tidy(route);
 			if (result.every((p) => inside(screen(p)))) {
-				previous.push(route);
+				lanes.reserve(result);
 				return result;
 			}
 		}
@@ -231,11 +266,18 @@ export function loom(
 			path.push(inside(screen({ x, y: e.y })) ? { x, y: e.y } : { x: e.x, y }, { x, y });
 		}
 		return tidy(path);
-	});
+	}
+	// Receipt order can change when a worker picks a different queue.
+	// Reserve the same physical strands regardless of who spoke first.
+	const order = pairs.map((_, n) => n).sort((a, b) => pairs[a][0] - pairs[b][0] || pairs[a][1] - pairs[b][1]);
+	const routes: Point[][] = [];
+	for (const k of order) routes[k] = routePair(pairs[k][0], pairs[k][1], k);
 	// Once all sockets are pinned, untangle repeated crossings without
 	// disturbing a neighboring link. Only accept a short, clear alternative.
+	if (!refine) return routes.map((path) => path.map(screen));
 	const spans = routes.map(sleeves);
-	for (const [k, [i, j]] of pairs.entries()) {
+	for (const k of order) {
+		const [i, j] = pairs[k];
 		const before = spans.map((other, n) => n === k ? 0 : crossings(spans[k], other));
 		if (!before.some((count) => count > 1)) continue;
 		const src = jack(i, j), dest = jack(j, i);

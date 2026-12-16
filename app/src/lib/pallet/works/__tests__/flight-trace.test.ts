@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import { messageHopMs } from '../../../game/traffic';
 import { FlightTrace, trafficMarks } from '../flight-trace';
-import { extras } from '../catalog';
+import { cableKey } from '../cable-key';
+import { extras, type Shift } from '../catalog';
 import { campaign } from '../course';
 import { Playback } from '../playback';
 import type { Mark, Receipt } from '../types';
@@ -24,6 +25,53 @@ function run(key: string) {
 		builds[key],
 	);
 }
+
+function largeFloor(marks: Mark[]) {
+	const shift: Shift = {
+		key: 'crossings', rank: 'Lab', chapter: 'Crossings', total: 1,
+		card: {
+			id: 'crossings', goal: 1, title: 'Crossings', brief: '', lesson: '',
+			pads: Array.from({ length: 64 }, (_, i) => ({ kind: 'app', name: String(i) })),
+			links: [[63, 0]],
+			sockets: [{ pad: 13, jack: 5, title: 'Fiber', options: ['Off', 'On'], help: '' }],
+			start: [1],
+		},
+		measure: () => ({ duration: 100, checks: [], marks }),
+	};
+	return new Playback(shift, shift.card.start);
+}
+
+it('keeps all 2,016 fibers and their simultaneous pulses distinct on a 64-pad floor', () => {
+	const traffic: Mark[] = [];
+	for (let pad = 1; pad < 64; pad++)
+		for (let from = 0; from < pad; from++) traffic.push({ ...packet, from, pad });
+	const play = largeFloor(traffic);
+	expect(play.wires).toHaveLength(2016);
+	const keys = new Set(play.wires.map(([a, b]) => cableKey(b, a)));
+	expect(keys.size).toBe(2016);
+	play.seek(7);
+	expect(play.flights.visible).toHaveLength(2016);
+	expect(new Set(play.flights.visible.map((f) => f.cable))).toEqual(keys);
+});
+
+it('keeps idle links, crossing calls and a cut on independent fibers through rewind', () => {
+	// Each pair of distinct cables used to share a key (63 and 12).
+	const play = largeFloor([
+		{ at: 8, until: 20, cutFrom: 12, pad: 0, key: 0, op: 'work', text: 'Cut' },
+		{ ...packet, from: 0, pad: 12, loss: { kind: 'link', at: 8, from: 0, to: 12, departed: 2, due: 12 } },
+		{ ...packet, from: 2, pad: 1, op: 'reply' },
+	]);
+	expect(play.wires).toEqual([[0, 12], [1, 2], [0, 63], [5, 13]]);
+	expect(play.flights.duplex.size).toBe(0);
+	for (const at of [7, 8, 20, 8, 7]) {
+		play.seek(at);
+		expect(play.flights.disconnected(cableKey(0, 12), at)).toBe(at === 8);
+		expect(play.flights.disconnected(cableKey(1, 2), at)).toBe(false);
+		expect(play.flights.impacts.map((hit) => hit.cable)).toEqual(at === 8 ? [cableKey(0, 12)] : []);
+		const visible = play.flights.visible.map((f) => f.cable);
+		expect(visible).toEqual(at === 7 ? [12, cableKey(0, 12)] : at === 8 ? [12] : []);
+	}
+});
 
 it('uses the recorded flight instead of assuming the last four milliseconds of a queue wait', () => {
 	const trace = new FlightTrace([packet], pace);

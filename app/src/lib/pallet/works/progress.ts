@@ -4,6 +4,10 @@ import type { Shift } from './catalog';
 
 const key = 'moon-rocket-campaign-v1';
 const training = 'moon-rocket-tutorial-v1';
+type SaveSlot = boolean | 'lab';
+function saveKey(slot: SaveSlot) {
+	return slot === 'lab' ? 'moon-rocket-lab-v1' : slot ? training : key;
+}
 interface Progress {
 	layouts: Map<string, Layout>;
 	last: string;
@@ -11,9 +15,9 @@ interface Progress {
 	builds: Map<string, readonly number[]>;
 }
 
-function read(storage: Pick<Storage, 'getItem'>, tutorial = false) {
+function read(storage: Pick<Storage, 'getItem'>, slot: SaveSlot = false) {
 	try {
-		const data = JSON.parse(storage.getItem(tutorial ? training : key) ?? 'null');
+		const data = JSON.parse(storage.getItem(saveKey(slot)) ?? 'null');
 		if (
 			typeof data?.last === 'string' &&
 			Array.isArray(data.completed) &&
@@ -32,9 +36,9 @@ export const hasCampaign = (storage: Pick<Storage, 'getItem'>) => !!read(storage
 export function resume(
 	storage: Pick<Storage, 'getItem'>,
 	boards: readonly Shift[],
-	tutorial = false,
+	slot: SaveSlot = false,
 ): Progress {
-	const data = read(storage, tutorial);
+	const data = read(storage, slot);
 	const layouts = new Map<string, Layout>();
 	const builds = new Map<string, readonly number[]>();
 	const completed: string[] = [];
@@ -71,15 +75,15 @@ export function record(
 	pins: readonly number[],
 	completed: readonly string[],
 	boards: readonly Shift[],
-	tutorial = false,
+	slot: SaveSlot = false,
 	layout?: Layout,
 ) {
-	const progress = resume(storage, boards, tutorial);
+	const progress = resume(storage, boards, slot);
 	progress.builds.set(board.key, pins);
 	if (layout) progress.layouts.set(board.key, layout);
 	const wins = [...new Set([...progress.completed, ...completed])];
 	storage.setItem(
-		tutorial ? training : key,
+		saveKey(slot),
 		JSON.stringify({
 			last: board.key,
 			completed: wins,

@@ -28,6 +28,7 @@ import { coreFloor, coreLayout, intakeArt } from './core-floor';
 import { replicate, replicatorArt } from './replicator';
 import { cargoDeck, ingredientRack, partArt, jointArt, returnArt, receive } from './returns';
 import { loom } from './loom';
+import { cableKey } from './cable-key';
 import { rim } from '../../factory/lunar-atlas.json';
 import { usesRim } from '../../factory/lunar-transit';
 import { paintSorter } from '../../factory/floor-conveyor';
@@ -43,7 +44,7 @@ import { fiber } from '../fiber';
 import { dock, dockSlot, tray, box, stamp } from '../cargo';
 import type { Point } from '../../game/polyline';
 import type { Playback } from './playback';
-import type { Mark, Pad } from './types';
+import type { Mark, Pad, SiteMap } from './types';
 import parts from './switchbank.json';
 import { alignedSpan } from '../../factory/pixel-density';
 import { deckTileSheet } from '../../factory/deck-sprites';
@@ -132,7 +133,16 @@ export function geometry(
 	stacked: readonly number[] = [],
 	processors = false,
 	localFloors = 0,
+	site?: SiteMap,
 ) {
+	if (site) {
+		// Preserve native pixels at the widest pitch that fits one section.
+		// Keep a scrollable world when the screen cannot hold a whole row.
+		const pixels = Math.max(1, Math.min(Math.round(dpr), Math.floor(width * dpr / site.width)));
+		const unit = pixels / dpr;
+		const b = board(alignedSpan(site.width, unit), alignedSpan(site.height, unit));
+		return { unit, b, positions: registerPads(b, site.anchors, 84, b.h) };
+	}
 	const wide = width >= 740;
 	const minW = wide
 		? count === 7 ? 820 : count > 3
@@ -434,7 +444,7 @@ export function printFloor(
 			a.drawImage(all.foundation, 160, 0, 160, 160, x - 80, y - 126, 160, 160);
 	}
 	for (const [k, [i, j]] of wires.entries()) {
-		const key = i * 10 + j;
+		const key = cableKey(i, j);
 		const cable = fiber(
 			a,
 			all,

@@ -95,8 +95,9 @@ export interface RouteOptions {
 	pitch: number;
 	/** Cost added per corner, in board units of extra cable it is worth. */
 	bend?: number;
-	/** Reports a run that would sit on top of a parallel cable. Such runs cost extra instead of failing. */
-	congested?: (a: Point, b: Point) => boolean;
+	/** Extra cost per unit of shared corridor. True uses the default penalty.
+	 * A floor can price a crossing lower than running along an occupied strand. */
+	congested?: (a: Point, b: Point) => boolean | number;
 }
 
 /**
@@ -177,7 +178,8 @@ function search(
 			b.y = ys[ny];
 			const length = Math.abs(b.x - a.x) + Math.abs(b.y - a.y);
 			let total = cost + length + (turn === heading ? 0 : bend);
-			if (options.congested?.(a, b)) total += 8 * length;
+			const congestion = options.congested?.(a, b);
+			if (congestion) total += (congestion === true ? 8 : congestion) * length;
 			// The last corner into the socket counts like any other.
 			if (next === goal && turn !== arrival) total += bend;
 			const key = next * 4 + turn;

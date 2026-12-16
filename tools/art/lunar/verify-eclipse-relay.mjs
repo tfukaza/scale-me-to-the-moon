@@ -1,0 +1,93 @@
+// Play through a dense build by pointer. Each run uses a private save.
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { site } from './campaign-site.mjs';
+import { sample } from './sample-cadence.mjs';
+
+const browser = await chromium.launch();
+try {
+	const page = await browser.newPage({ viewport: { width: 1360, height: 810 }, deviceScaleFactor: 1.25 });
+	await page.routeWebSocket('**/*', () => {});
+	page.setDefaultTimeout(6000);
+	const errors = [];
+	page.on('pageerror', e => errors.push(e.message));
+	await page.goto(site + '/workshops/eclipse-relay', { waitUntil: 'networkidle' });
+	const click = (name) => page.getByRole('button', { name, exact: true }).click();
+	const rooms = page.locator('.rooms button');
+	const pad = (i) => page.locator('[data-pad="' + i + '"]');
+	const wire = async (a, b) => {
+		await pad(a).click();
+		await pad(b).click();
+	};
+	const add = async (i, broker) => {
+		await page.locator('[data-build="' + i + '"]').click();
+		if (i === 25) {
+			assert(await page.locator('[data-foundation="25"]').evaluate(b => b === document.activeElement));
+			await page.keyboard.press('ArrowRight');
+			await page.keyboard.press('Enter');
+		} else await page.locator('[data-foundation="' + i + '"]').click();
+		await wire(i, broker);
+		assert.match(await pad(i).innerText(), /No output/);
+		await wire(i, broker + 1);
+	};
+	const result = async (n, first, second, rent) => {
+		await click('Finish');
+		const text = await page.locator('.console').innerText();
+		console.log(text.replaceAll('\n', ' '));
+		assert(text.includes(n + ' online'));
+		assert(text.includes('$' + rent + ' '));
+		assert(text.includes('First cut ' + first + '/96'));
+		assert(text.includes('Second cut ' + second + '/96'));
+		assert.equal(text.includes('✓ On air'), first === 96 && second === 96 && rent <= 324);
+	};
+	await result(60, 84, 81, 273);
+	await wire(0, 16);
+	await click('Finish');
+	assert.match(await page.locator('.site-result').innerText(), /S3 B wait/);
+	await click('Increase Upload lanes B');
+	await wire(4, 9);
+	await wire(7, 9);
+	await rooms.nth(1).click();
+	await add(25, 18);
+	await add(26, 18);
+	await click('Increase Upload lanes C');
+	for (const [a, b] of [[31, 18], [33, 18], [22, 27], [25, 27]]) await wire(a, b);
+	await rooms.nth(2).click();
+	await add(52, 45);
+	for (const i of [39, 40, 42, 43]) await wire(i, 45);
+	await click('Increase Upload lanes E');
+	await click('Increase Upload lanes F');
+	await result(63, 94, 94, 318);
+	await rooms.nth(3).click();
+	await add(69, 63);
+	await result(64, 96, 96, 324);
+	await click('Increase Upload lanes H');
+	await result(64, 96, 96, 328);
+	await click('Undo');
+	await result(64, 96, 96, 324);
+	await click('Remove building or cable');
+	await pad(69).click();
+	await result(63, 94, 94, 318);
+	await click('Undo');
+	await result(64, 96, 96, 324);
+	await page.reload({ waitUntil: 'networkidle' });
+	await result(64, 96, 96, 324);
+	assert.equal(await page.locator('[data-pad]').count(), 64);
+	assert.equal(await page.evaluate(() => localStorage.getItem('moon-rocket-campaign-v1')), null);
+	await click('Replay');
+	const floor = ['.field canvas'];
+	await sample(page, floor, 2350);
+	await click('Pause');
+	const time = () => page.getByRole('slider', { name: 'Replay' }).inputValue();
+	const at = await time();
+	await sample(page, floor, 420, true);
+	assert.equal(await time(), at);
+	await click('Resume');
+	await sample(page, floor, 1550);
+	assert(Number(await time()) > Number(at));
+	await page.setViewportSize({ width: 1024, height: 670 });
+	await result(64, 96, 96, 324);
+	assert.deepEqual(errors, []);
+} finally {
+	await browser.close();
+}

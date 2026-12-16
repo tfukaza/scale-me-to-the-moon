@@ -114,6 +114,9 @@ export function workshopDeck(
 	// Truncate a wide diamond in whole groups of tiles. Two staggered
 	// corners keep the wall on the tile axes at a constrained camera edge.
 	function corner(x: number, y: number, depth: number) {
+		// A long floor can lose whole rows to a two-step corner. When
+		// cropping deeply, follow the screen edge one tile at a time.
+		if (depth > 8) return x + y >= depth;
 		return x >= depth || y >= depth || (x >= Math.ceil(depth / 2) && y >= Math.floor(depth / 2));
 	}
 	function contains(u: number, v: number) {

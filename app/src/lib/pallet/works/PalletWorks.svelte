@@ -57,7 +57,7 @@
 	import WorkshopSky from './WorkshopSky.svelte';
 	import { record, resume } from './progress';
 
-	let { campaign: course, tutorial }: { campaign?: readonly Shift[]; tutorial?: readonly Lesson[] } =
+	let { campaign: course, tutorial, lab = false }: { campaign?: readonly Shift[]; tutorial?: readonly Lesson[]; lab?: boolean } =
 		$props();
 	const campaign = $derived(tutorial ?? course);
 	const lesson = $derived(tutorial?.find((s) => s === shift));
@@ -544,6 +544,7 @@
 			if (cue?.target === '[data-pad="' + i + '"]') return 'available';
 			if (hover === i && (tool === undefined || canWire(i))) return 'hover';
 			if (faultPad === i) return 'remove';
+			if (card.site && linkSlot >= 0 && canWire(i) && play.pins[fiberSlot(linkSlot, i)]) return 'remove';
 			if (canWire(i) || outputs?.includes(i) || (source >= 0 && fiberSlot(source, i) >= 0)) return 'available';
 		});
 	});
@@ -590,13 +591,33 @@
 						.includes(search.toLowerCase())),
 		),
 	);
+	function visit(pad: number, center = false) {
+		const viewport = field.closest('main')!;
+		const target = floor.positions[pad];
+		const bounds = field.getBoundingClientRect();
+		const frame = viewport.getBoundingClientRect();
+		const header = brief?.parentElement?.offsetHeight ?? 0;
+		viewport.scrollBy({
+			left: bounds.left - frame.left + (center ? floor.b.w / 2 : target.x) * floor.unit - viewport.clientWidth / 2,
+			top: bounds.top - frame.top + (target.y - 16) * floor.unit - (viewport.clientHeight + header) / 2,
+		});
+	}
+	const sources = $derived(new Map(receipt.rooms?.map((room) => [room.pad, room])));
+	const leads = $derived(card.site ? play.pinsByPad.map((ports) => {
+		const labels: string[] = [];
+		for (const pin of ports) {
+			const { jack } = card.sockets[pin];
+			if (jack !== undefined && play.pins[pin]) labels.push(card.pads[jack].name);
+		}
+		return labels.join(' · ');
+	}) : undefined);
 	function resize() {
 		if (!field) return;
 		camera();
 		// The dock sits outside the field. Keep the same framing during playback.
 		const room = modules && field.clientWidth > 810 ? innerHeight - (tutorial ? 244 : 168) : undefined;
 		const roomPlan = geometry(
-			field.clientWidth,
+			card.site ? field.closest('main')!.clientWidth : field.clientWidth,
 			innerHeight,
 			devicePixelRatio || 1,
 			card.pads.length,
@@ -610,6 +631,7 @@
 				: hosts.filter((h) => h.scale >= 0 && play.pins[h.scale]).map((h) => h.pad),
 			processors,
 			play.receipt.fitted?.[0]?.localCpus ? 3 : 0,
+			card.site,
 		);
 		baseFloor = { ...roomPlan, tiles: card.pads.map((p, i) => hosts.some((h) => h.pad === i) ? 4 : buildingTiles(p)) };
 		if (!magnify && ((stampFloor && floor.b.compact) || readFloor)) unit = floor.unit;
@@ -619,7 +641,7 @@
 		memory.set(shift.key, play.pins);
 		if (building) layouts.set(shift.key, layout);
 		try {
-			completed = record(localStorage, shift, play.pins, completed, boards, !!tutorial, building ? layout : undefined);
+			completed = record(localStorage, shift, play.pins, completed, boards, lab ? 'lab' : !!tutorial, building ? layout : undefined);
 			stored = true;
 		} catch {
 			stored = false;
@@ -649,7 +671,7 @@
 		// Fitting a machine can scroll the header away. On wide floors the
 		// receipt sits beside that header, above the order. Reveal both on
 		// Finish, keeping manual scrubbing in place.
-		if (campaign && !magnify)
+		if (campaign && !magnify && !card.site)
 			void tick().then(() => {
 				const hud = brief?.parentElement;
 				if (hud && hud.getBoundingClientRect().top < 0) hud.scrollIntoView({ block: 'start' });
@@ -806,7 +828,7 @@
 			return;
 		}
 		modulePad = -1;
-		if (building && (!play.bays[i] || receipt.fitted?.[i]?.offline) && !operable[i].length && !details && card.sockets.some((s) =>
+		if (building && (!play.bays[i] || receipt.fitted?.[i]?.offline) && (!operable[i].length || card.site) && !details && card.sockets.some((s) =>
 			s.jack !== undefined && (s.pad === i || s.jack === i) && layout[s.pad] && layout[s.jack])) {
 			chooseTool('fiber');
 			linkSlot = i;
@@ -975,7 +997,7 @@
 		let recent: Shift | undefined;
 		if (campaign) {
 			try {
-				const data = resume(localStorage, boards, !!tutorial);
+				const data = resume(localStorage, boards, lab ? 'lab' : !!tutorial);
 				completed = data.completed;
 				memory = data.builds;
 				layouts = data.layouts;
@@ -1122,7 +1144,7 @@
 		{/if}
 		{#if play.passed && campaign && !unfinished}
 			<strong
-				>{tutorial ? 'Tutorial' : 'Campaign'} complete · {cleared} / {campaign.length}
+				>{tutorial ? 'Tutorial' : lab ? 'Lab' : 'Campaign'} complete · {cleared} / {campaign.length}
 				{tutorial ? 'lessons' : 'goals'}</strong
 			>
 			{#if tutorial}<a href="/campaign">Play campaign</a>{/if}
@@ -1258,9 +1280,21 @@
 	</div>
 {/snippet}
 
-<main style:--recipe-sheet={recipeSheet} use:pixelDensity class:above class:flight={!!campaign} class:stocked={stock}>
+<main style:--recipe-sheet={recipeSheet} use:pixelDensity class:above class:expanse={!!card.site} class:flight={!!campaign} class:stocked={stock}>
 	<div class="ticket-space" class:reserve={recipe && compact && !details}>
 	<div class="console" class:collapsed class:compact>
+		{#if card.site}
+			<header>
+				<h1>{card.title}</h1>
+				<button class="mission" aria-label="Targets" onclick={targets}>
+					<PixelIcon name="Crosshair" size={16} />Brief
+				</button>
+				<span>{card.promise}</span>
+				<button class="logbook" aria-label="Receipts" title="Sample clips" onclick={receipts} disabled={!time}>
+					<PixelIcon name="Receipt" size={16} />
+				</button>
+			</header>
+		{:else}
 		<header>
 			{#if !campaign}{@render chapterPicker()}{/if}
 			<div class="title" title={chapter}>
@@ -1307,6 +1341,7 @@
 				>
 			{/if}
 		</header>
+		{/if}
 		<div
 			class="brief"
 			class:watch={!!card.cargo && running}
@@ -1315,7 +1350,19 @@
 			class:magnify
 			bind:this={brief}
 		>
-			{#if card.cargo}
+			{#if card.site}
+				<nav aria-label="Jump to room" class="rooms">
+					{#each card.site.sections as section}
+						{@const missing = end && section.pads.some((i) => sources.get(i)?.missing)}
+						<button onclick={() => visit(section.pads[0], true)} class:missed={missing}
+							title={'Go to ' + section.name}>{end ? missing ? '× ' : '✓ ' : ''}{section.name}</button>
+					{/each}
+				</nav>
+				{@const rent = receipt.checks.find((c) => c.bill)}
+				{#if rent}<button class="rent" onclick={targets} class:missed={!passes(rent)}>
+					{receipt.connected} online · ${rent.value} / ${rent.target}/hr
+				</button>{/if}
+			{:else if card.cargo}
 				{#if !campaign || magnify}<div class="cutaway">
 						<button
 							class="enlarge"
@@ -1726,12 +1773,26 @@
 			{#if !campaign || magnify}<button onclick={targets}>Targets</button>{/if}
 		</div>
 		{#if cue && selected < 0}<WorkshopCue {cue} ready={!!art && opened} />{/if}
+	{#if card.site && end}
+		<div class="site-result">
+			<strong class:good={play.passed} class:missed={!play.passed}>
+				{play.passed ? '✓ On air' : '× Try again'}
+			</strong>
+			{#each receipt.checks as c}
+				{#if !c.bill}<span class:missed={!passes(c)}>{c.name} {c.value}/{c.target}</span>{/if}
+			{/each}
+			{#if !play.passed && incident && !bill}
+				<button onclick={() => visit(faultPad ?? incident.pad)}>{evidence(incident)}</button>
+			{:else if bill}<span>{bill.text}</span>
+			{:else}<button onclick={targets}>Review</button>{/if}
+		</div>
+	{/if}
 	</div>
 	</div>
 	{#if campaign}
 		<div class="transport">{@render transport()}</div>
 	{/if}
-	<div class="stage" style:--art-unit={floor.unit + 'px'}>
+	<div class="stage" style:width={card.site ? floor.b.w * floor.unit + 'px' : undefined} style:--art-unit={floor.unit + 'px'}>
 		{#if campaign}<WorkshopSky unit={floor.unit} {field} bind:surface={deckSurface} />{/if}
 		<div class="field" bind:this={field} style:height={floor.b.h * floor.unit + 'px'}>
 			<canvas
@@ -1788,13 +1849,14 @@
 						class:fixed
 						class:quiet={!building && fixed && !details && !receipt.fitted?.[i]?.offline}
 						aria-label={pad.name +
-							(removing ? ' · Remove' : wiring ? ' · Fiber' : building && mountedHost ? ' · Modules' : receiver >= 0
+							(removing ? ' · Remove' : wiring || (card.site && !details) ? ' · Fiber' : building && mountedHost ? ' · Modules' : receiver >= 0
 								? connected
 									? ' · Unplug'
 									: ' · Connect'
 								: fixed
 									? ' · Inspect'
 									: ' · Fit parts')}
+						title={leads?.[i] || undefined}
 						aria-pressed={selected === i || modulePad === i || linkSlot === i}
 						onmouseenter={() => { hover = i; }}
 						onmouseleave={() => { if (hover === i) hover = -1; }}
@@ -1836,7 +1898,23 @@
 									? '× '
 									: ''}{pad.name}</span
 						>
-						{#if pad.kind === 'worker' && movable.has(i) && !attached.has(i) && receipt.fitted?.[i]?.tier}
+						{#if card.site && endpoint && linkSlot >= 0}
+							{@const lead = fiberSlot(linkSlot, i)}
+							{@const price = card.sockets[lead].subscriptionRent}
+							<small class="loads" class:missed={!!play.pins[lead]}>
+								{play.pins[lead] ? 'Cut fiber' : price ? 'Connect · $' + price + '/hr' : 'Connect'}
+							</small>
+						{:else if receipt.fitted?.[i]?.missingPort}
+							<small class="loads missed">No {receipt.fitted[i].missingPort}</small>
+						{:else if sources.has(i)}
+							<small class="loads">
+								{#each sources.get(i)!.waves as wave, n}
+									<span class:missed={end && wave.sent > wave.onTime}>
+										{#if n} · {/if}{end ? wave.onTime + '/' : ''}{wave.sent}
+									</span>
+								{/each}
+							</small>
+						{:else if pad.kind === 'worker' && movable.has(i) && !attached.has(i) && receipt.fitted?.[i]?.tier}
 							<small>Unwired</small>
 						{:else if receipt.fitted?.[i]?.copyOnly}
 							<small>Copy only</small>
@@ -2107,7 +2185,7 @@
 	<section class="controls" class:empty={campaign && !hint && (!end || compact) && !details}>
 		{#if !campaign}{@render transport()}{/if}
 		{#if hint}<p role="alert">{hint}</p>{/if}
-		{#if end && !compact}
+		{#if end && !compact && !card.site}
 			{@render verdict()}
 		{/if}
 		{#if !campaign || details}
@@ -2175,6 +2253,14 @@
 					>
 				{/each}
 			</nav>
+		{:else if panel === 'chapters' && lab}
+			<p>{stored ? 'Saved on this device' : 'This tab only'} · Campaign progress is separate.</p>
+			<div class="row">
+				<a href="/">Main menu</a>
+				<a href="/campaign">Campaign</a>
+				<button onclick={targets}>How to play</button>
+				<button onclick={receipts}>Receipts</button>
+			</div>
 		{:else if panel === 'chapters'}
 			{#if campaign}
 				<p>
@@ -2183,6 +2269,8 @@
 				<div class="row">
 					<a href="/">Main menu</a>
 					<a href="/tutorial">Tutorial</a>
+					{#if lab}<a href="/campaign">Campaign</a>
+					{:else}<a href="/workshops/eclipse-relay">Eclipse relay · Stress lab</a>{/if}
 					{#if reusable}
 						<button
 							onclick={() => {
@@ -2242,6 +2330,7 @@
 	>
 		{#if panel === 'targets' || (!campaign && panel === 'receipts')}
 			{#if campaign}<p>{card.brief}</p>{/if}
+			{#if card.site && end && play.passed}<p>{card.lesson}</p>{/if}
 			<h3>Shipment targets</h3>
 			{#each receipt.checks as c, i}
 				<p class="test" class:missed={end && !passes(c)}>
@@ -3341,4 +3430,57 @@
 			padding-inline: 0;
 		}
 	}
+	.flight.expanse {
+		overflow: auto;
+		padding-top: 0;
+		scroll-padding-top: 100px;
+	}
+	.expanse .console {
+		position: sticky;
+		top: 0;
+		left: 0;
+		z-index: 3;
+		width: min(100%, 1248px);
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 6px 12px;
+		flex-wrap: wrap;
+		padding: 6px 10px;
+	}
+	.expanse header, .expanse .brief, .site-result, .rooms, .mission {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		border: 0;
+		padding: 0;
+	}
+	.expanse h1 { font: var(--game-reading); color: var(--lunar-light); }
+	.expanse .console button { font: var(--game-label); padding: 6px; }
+	.expanse .rent { background: transparent; border: 0; }
+	.expanse .mission { color: var(--lunar-mint); background: #294342; }
+	.expanse header > span { font: var(--game-label); }
+	.expanse .logbook { display: flex; align-items: center; }
+	.expanse .machine:before { height: calc(153 * var(--art-unit)); }
+	.expanse .machine > span, .expanse .machine .loads {
+		background: #152733e8;
+		padding: 2px 4px;
+		width: max-content;
+		margin-inline: auto;
+	}
+	.expanse .machine .loads { margin-top: 3px; }
+	.expanse .machine .loads.missed,
+	.expanse .machine span.missed { color: #ff9e89; }
+	.expanse .mounts button { min-height: 28px; }
+	.expanse .brief { margin: 0; }
+	.expanse .machine { font: var(--game-label); }
+	.expanse .machine .loads { display: block; color: var(--lunar-light); }
+	.expanse .site-result {
+		flex: 1 0 100%;
+		gap: 16px;
+		font: var(--game-label);
+	}
+	.expanse .site-result button { text-align: left; }
+	.expanse .missed { color: var(--lunar-coral); }
+	.expanse .fitter { position: fixed; bottom: 66px; inset-inline: 0; z-index: 4; background: var(--lunar-panel); }
 </style>

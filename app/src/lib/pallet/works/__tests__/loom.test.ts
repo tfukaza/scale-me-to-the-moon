@@ -6,6 +6,8 @@ import { cableSamples } from '../../fiber';
 import { waitingDock } from '../../vault';
 import { loom } from '../loom';
 import { geometry } from '../floor';
+import { relayLab } from '../eclipse-relay';
+import { Playback } from '../playback';
 import { buildingTiles, groundOffset } from '../workshop-deck';
 
 function halfTiles(w: number, h: number, { x, y }: Point) {
@@ -13,6 +15,48 @@ function halfTiles(w: number, h: number, { x, y }: Point) {
 	const down = (y - Math.round(h / 2)) / 14;
 	return { x: down + across, y: down - across };
 }
+
+it('keeps 168 fibers distinct and registered on the full broadcast floor when pickup order changes', () => {
+	const shift = relayLab[0];
+	const { pads, site, sockets } = shift.card;
+	// Wire every possible local and borrowed pickup, including idle inputs.
+	const { wires } = new Playback(shift, sockets.map(() => 1));
+	const { b, positions } = geometry(1360, 810, 1.25, pads.length, false, true, false, undefined, false, [], false, 0, site);
+	const tasks = new Set<number>();
+	const seats = positions.map((p, i) => {
+		const { x, y } = halfTiles(b.w, b.h, { x: p.x, y: p.y - groundOffset });
+		const r = buildingTiles(pads[i]);
+		if (r === 2) tasks.add(i);
+		return { x, y, r, left: x - r, right: x + r, top: y - r, bottom: y + r };
+	});
+	expect(wires).toHaveLength(168);
+	const paths = loom(b.w, b.h, positions, wires, undefined, undefined, tasks);
+	expect(loom(b.w, b.h, positions, [...wires].reverse(), undefined, undefined, tasks).reverse()).toEqual(paths);
+	const jacks = new Set<string>(), steps = new Set<string>();
+	let count = 0;
+	for (const [index, path] of paths.entries()) {
+		const route = path.map((p) => halfTiles(b.w, b.h, p));
+		for (const [end, pad] of wires[index].entries()) {
+			const p = end ? route.at(-1)! : route[0];
+			const { x, y, r } = seats[pad];
+			expect(Math.max(Math.abs(p.x - x), Math.abs(p.y - y))).toBe(r);
+			jacks.add([p.x, p.y].join());
+		}
+		for (let k = 1; k < route.length; k++) {
+			const a = route[k - 1], z = route[k];
+			expect(seats.some((s) => segmentCrosses(a, z, s))).toBe(false);
+			// A perpendicular crossing shares a vertex, never an edge.
+			const horizontal = a.y === z.y;
+			const start = horizontal ? a.x : a.y, end = horizontal ? z.x : z.y;
+			for (let u = Math.min(start, end); u < Math.max(start, end); u++) {
+				steps.add([horizontal, horizontal ? a.y : a.x, u].join());
+				count++;
+			}
+		}
+	}
+	expect(jacks.size).toBe(2 * wires.length);
+	expect(steps.size).toBe(count);
+});
 
 it('registers the fiber on the wall of a host, a worker platform and each task base', () => {
 	const { b, positions } = geometry(1440, 880, 1.25, 3, false, true);

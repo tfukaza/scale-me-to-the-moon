@@ -50,7 +50,10 @@
 		icon.getContext('2d')!.drawImage(image, w / 2 - x, h - 66 - y);
 		return icon;
 	}
-	const samples = $derived(layout.map((site, i) => site ? undefined : sample(i, floor.positions[i])));
+	// On a large deck pick a vacant foundation in place. Only that one
+	// needs a ghost. Rendering every empty lot would bake dozens of decks.
+	const samples = $derived(layout.map((site, i) =>
+		site || (card.site && selected !== i) ? undefined : sample(i, floor.positions[i])));
 	const sites = $derived(selected < 0 ? [] : lots(base, floor, selected, card.pads[selected].kind === 'client'));
 	// A resize reprojects every site. Keep the requested half-tile offset
 	// and fall back to a valid neighbour while the aisle is narrow.
@@ -134,7 +137,8 @@
 </script>
 
 {#if selected >= 0 && spot}
-	<button class="foot" data-foundation={selected} aria-label={'Place ' + card.pads[selected].name}
+	<button class="foot" data-foundation={selected}
+		{@attach (button) => { button.focus({ preventScroll: true }); }} aria-label={'Place ' + card.pads[selected].name}
 		style:left={spot.point.x * unit + 'px'} style:top={(spot.point.y - groundOffset) * unit + 'px'}
 		onkeydown={(e) => {
 			if (!e.key.startsWith('Arrow')) return;
@@ -160,10 +164,20 @@
 		onfocus={() => (cutting = cable.index)} onblur={() => (cutting = -1)}
 		onclick={() => cut(cable.index)}></button>
 {/each}
+{#if card.site && tool === undefined}
+	{#each layout as site, i}
+		{#if !site}
+			{@const p = floor.positions[i]}
+			<button class="lot" data-build={i} aria-label={'Build ' + card.pads[i].name}
+				style:left={p.x * unit + 'px'} style:top={(p.y - groundOffset) * unit + 'px'}
+				onclick={() => choose(i)}>+ {card.pads[i].name}</button>
+		{/if}
+	{/each}
+{/if}
 <nav aria-label="Construction">
 	{#if tip && !tutorial}<output>{tip}</output>{/if}
 	{#each layout as site, i}
-		{#if !site}
+		{#if !site && !card.site}
 			{@const name = card.pads[i].name}
 			<button data-build={i} aria-label={'Build ' + name} title={'Build ' + name}
 				aria-pressed={tool === i} onclick={() => choose(i)}>
@@ -208,6 +222,14 @@
 		color: var(--lunar-mint);
 	}
 	[data-remove]:is(:hover,[aria-pressed='true']) { color: var(--lunar-coral); }
+	.lot {
+		white-space: nowrap;
+		position: absolute;
+		transform: translate(-50%, -50%);
+		border: 1px dashed #7fa7af;
+		background: #132b39da;
+		color: #b7dee7;
+	}
 	.foot, .cut { position: absolute; transform: translate(-50%, -50%); z-index: 2; }
 	.foot {
 		width: calc(134 * var(--art-unit));

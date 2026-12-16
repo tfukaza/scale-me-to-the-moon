@@ -1,5 +1,6 @@
 import { messageHopMs } from '../../game/traffic';
 import type { ReplayScale } from '../../game/pace';
+import { cableKey } from './cable-key';
 import { arrival, departure } from './replay-pace';
 import { burstMs, lossHoldMs } from './packet-burst';
 import type { Mark, Receipt } from './types';
@@ -62,8 +63,6 @@ export interface PacketImpact {
 	readonly progress?: number;
 	age: number;
 }
-
-const cableKey = (a: number, b: number) => Math.min(a, b) * 10 + Math.max(a, b);
 
 /** One change at one physical contact. Sharing a spark does not make two
  * failed operations the same packet. The label stays longer than the spark. */
@@ -195,7 +194,8 @@ export class FlightTrace {
 		for (const f of this.legs) {
 			if (f.start === f.end) continue;
 			const lane = 2 * f.cable + Number(f.reverse);
-			if ((ends.get(lane ^ 1) ?? 0) > f.start) this.duplex.add(f.cable);
+			const opposite = 2 * f.cable + Number(!f.reverse);
+			if ((ends.get(opposite) ?? 0) > f.start) this.duplex.add(f.cable);
 			ends.set(lane, Math.max(f.stopped ?? f.end, ends.get(lane) ?? 0));
 		}
 	}

@@ -1,5 +1,6 @@
 import { isDispatch } from './platform';
 import { wirePairs } from './construction';
+import { cableKey } from './cable-key';
 import { BucketTrace } from './bucket-trace';
 import { MySQLTrace } from './mysql-trace';
 import { LocalFlow } from './local-flow';
@@ -78,6 +79,10 @@ export function connections(
 	traffic = trafficMarks(receipt),
 ) {
 	const pairs = new Map<number, [number, number]>();
+	function connect(a: number, b: number) {
+		const key = cableKey(a, b);
+		if (!pairs.has(key)) pairs.set(key, a < b ? [a, b] : [b, a]);
+	}
 	for (const m of traffic) {
 		const { pad } = m;
 		const from = m.cutFrom ?? m.from;
@@ -88,38 +93,31 @@ export function connections(
 			receipt.fitted?.[pad]?.offline
 		)
 			continue;
-		const i = Math.min(from, pad),
-			j = Math.max(from, pad);
-		pairs.set(i * 10 + j, [i, j]);
+		connect(from, pad);
 	}
 	// A stopped reader still has physical links. Only its observed
 	// deliveries can light them.
 	for (const [from, to] of shift.card.links ?? []) {
 		if (receipt.fitted?.[from]?.offline || receipt.fitted?.[to]?.offline) continue;
-		const i = Math.min(from, to),
-			j = Math.max(from, to);
-		pairs.set(i * 10 + j, [i, j]);
+		connect(from, to);
 	}
 	for (const [pad, equipment] of (receipt.fitted ?? []).entries()) {
 		const source = equipment.subscribedTo;
 		if (source === undefined) continue;
-		const i = Math.min(source, pad), j = Math.max(source, pad);
-		pairs.set(i * 10 + j, [i, j]);
+		connect(source, pad);
 	}
 	// A connected but idle Router still has a physical fiber.
 	for (const [index, { jack, pad, module }] of shift.card.sockets.entries()) {
 		if (module?.outputs && isDispatch(module.input)) {
 			for (const [host, target] of module.outputs.entries()) {
 				if (pins[index] !== 2 && pins[index] !== host) continue;
-				const i = Math.min(pad, target),
-					j = Math.max(pad, target);
-				pairs.set(i * 10 + j, [i, j]);
+				connect(pad, target);
 			}
 		}
 		// Switching off a host or unplugging a different input cannot
 		// remove this cable. Only measured traffic animates the strand.
 		if (jack === undefined || !pins[index]) continue;
-		for (const pair of wirePairs(shift.card, index, receipt.fitted)) pairs.set(pair[0] * 10 + pair[1], pair);
+		for (const [a, b] of wirePairs(shift.card, index, receipt.fitted)) connect(a, b);
 	}
 	return [...pairs.values()];
 }
