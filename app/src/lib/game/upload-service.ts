@@ -6,7 +6,7 @@ import { queuedTasks } from '../factory/machine-service';
 import { Engine } from './engine/engine';
 import type { ServiceState } from './engine/kernel';
 import { steadyService } from './engine/service';
-import { serveInTurn, serviceRate } from './stations/processor';
+import { serveInTurn, serveProcessor, serviceRate } from './stations/processor';
 import { BrokerQueue, QueueLine, type Delivery } from './resources/broker';
 import { WorkerSlots } from './resources/workers';
 import { StateRows, type StateRecord, type StorageMode } from './resources/state-rows';
@@ -59,6 +59,14 @@ export interface PollVisit {
 	readonly start: number;
 	readonly end: number;
 }
+/** One physical body operation, observed when the store completes or refuses it. */
+export interface StagingVisit extends PollVisit {
+	readonly sent: number;
+	readonly operation: 'stage' | 'delete';
+	readonly size: number;
+	readonly stored: number;
+	readonly refused: boolean;
+}
 export interface Poll {
 	at: number;
 	/** Node.js starts the HTTP response after the lookup has returned. */
@@ -86,9 +94,12 @@ export interface Job extends UploadFile {
 	bytes: number;
 	buffer: number;
 	staged: number;
+	/** At most one visit per received chunk and one disconnect cleanup. */
+	readonly staging: StagingVisit[];
 	/** Staged data just before disconnect cleanup, including the last received chunk. */
 	stagedAtDisconnect?: number;
 	aborted?: boolean;
+	abortedAt?: number;
 	final?: number;
 	ack?: number;
 	startWork?: number;
@@ -142,6 +153,7 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 		bytes: 0,
 		buffer: 0,
 		staged: 0,
+		staging: [],
 		seen: 0,
 		polls: 0,
 		history: [],
@@ -405,6 +417,39 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 		);
 		queue.readLine(at, line);
 	}
+	// The POST and the final disk flush can overlap. Both must have
+	// succeeded before a durable Queued row can expose the job to workers.
+	const bodies = jobs.map(() => ({ pending: 0, admitted: false, failed: false }));
+	function publish(job: Job, time: number) {
+		const body = bodies[job.id - 1];
+		if (body.pending || body.failed || !body.admitted) return;
+		update(job, 'Queued', p.api.id, time, (end) => {
+			const arrival = p.broker ? end + hop : end;
+			if (p.broker) {
+				traffic.count(p.api.id + '>' + p.broker);
+				traffic.leg({ id: ++sequence, kind: 'job', key: job.id }, p.api.id, p.broker, hop ? end : time, arrival);
+				traffic.end(sequence, arrival, false);
+			}
+			const admit = (now: number) => {
+				queue.admit({
+					id: job.id,
+					kind: 'upload',
+					key: job.id,
+					eligible: now,
+					attempts: 0,
+					state: 'waiting',
+					job,
+				});
+				job.enqueued = now;
+				line.recordAdmission(now);
+				waiting++;
+				if (!p.inline && !p.early) acknowledge(job, now);
+				dispatch(now);
+			};
+			if (arrival > end) schedule(arrival, admit);
+			else admit(end);
+		});
+	}
 	function submit(job: Job, time: number) {
 		job.final = time;
 		request(job, time, false, p.fiber, p.api, (at, ok) => {
@@ -418,33 +463,47 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 					' status polls had already arrived this second. The upload never reached a worker.';
 				return;
 			}
-			update(job, 'Queued', p.api.id, at, (end) => {
-				const arrival = p.broker ? end + hop : end;
-				if (p.broker) {
-					traffic.count(p.api.id + '>' + p.broker);
-					traffic.leg({ id: ++sequence, kind: 'job', key: job.id }, p.api.id, p.broker, hop ? end : at, arrival);
-					traffic.end(sequence, arrival, false);
-				}
-				const admit = (now: number) => {
-					queue.admit({
-						id: job.id,
-						kind: 'upload',
-						key: job.id,
-						eligible: now,
-						attempts: 0,
-						state: 'waiting',
-						job,
-					});
-					job.enqueued = now;
-					line.recordAdmission(now);
-					waiting++;
-					if (!p.inline && !p.early) acknowledge(job, now);
-					dispatch(now);
-				};
-				if (arrival > end) schedule(arrival, admit);
-				else admit(end);
-			});
+			bodies[job.id - 1].admitted = true;
+			publish(job, at);
 		});
+	}
+
+	// One statement per flush, sharing the status store's actual processor
+	// and connections. Transfer of the body itself is charged by the chunk
+	// schedule. Profiles without SQL have a local staging disk.
+	function store(job: Job, sent: number, size: number, operation: StagingVisit['operation']) {
+		const body = bodies[job.id - 1];
+		const cleanup = operation === 'delete';
+		if (!cleanup) body.pending += size;
+		function commit(end: number, ok: boolean, slot: PollVisit) {
+			if (ok) {
+				if (cleanup) job.staged = 0;
+				else {
+					writes++;
+					job.staged += size;
+				}
+			} else {
+				body.failed = true;
+				job.error = cleanup ? 'Partial data could not be removed.' : 'The upload could not be staged.';
+			}
+			job.staging.push({ ...slot, sent, operation, size, stored: job.staged, refused: !ok });
+			if (cleanup) return;
+			const finish = (at: number) => {
+				body.pending -= size;
+				job.buffer -= size;
+				if (!job.aborted) return publish(job, at);
+				if (body.pending) return;
+				job.stagedAtDisconnect = job.staged;
+				if (p.discard && job.staged) store(job, at, job.staged, 'delete');
+			};
+			if (hop && p.db && ok) schedule(end + hop, finish);
+			else finish(end);
+		}
+		if (p.db) return request(job, sent, false, p.api.id, p.db, commit);
+		const disk = service.machine(p.api.id + '/disk');
+		const slot = serveProcessor(disk, sent, rate / p.queryWork, sent + p.maxWait);
+		if (slot === 'queue') return commit(sent, false, { arrive: sent, start: sent, end: sent });
+		schedule(slot.end, (end) => commit(end, true, { arrive: sent, start: slot.start, end }));
 	}
 	// All chunks arriving together occupy memory before any flush.
 	const rounds = new Set<number>();
@@ -461,7 +520,7 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 						traffic.leg({ id: job.transfer, kind: 'edit', key: job.id }, p.fiber, p.api.id, time, final);
 					}
 					if (!job.bytes && p.early) acknowledge(job, time);
-					const bytes = Math.min(p.chunk, job.size - job.bytes);
+					const bytes = Math.min(p.chunk, (job.cancelAt ?? job.size) - job.bytes);
 					job.buffer += bytes;
 					job.bytes += bytes;
 				}
@@ -477,19 +536,23 @@ export function uploadService(p: UploadPlan): PlayableModel & {
 				}
 			}
 			for (const job of jobs) {
-				if (!job.buffer) continue;
-				if (p.stream || job.bytes === job.size) {
-					writes++;
-					job.staged += job.buffer;
-					job.buffer = 0;
-				}
-				if (job.cancelAt && job.bytes >= job.cancelAt) {
+				// In-flight bytes still count against RAM. A later chunk never
+				// sends those same bytes again, even on a saturated disk.
+				const bytes = job.buffer - bodies[job.id - 1].pending;
+				if (!bytes || job.aborted || job.final !== undefined) continue;
+				const cancel = job.cancelAt !== undefined && job.bytes >= job.cancelAt;
+				if (cancel) {
 					if (job.transfer !== undefined) traffic.end(job.transfer, time, true);
 					job.aborted = true;
-					job.buffer = 0;
-					job.stagedAtDisconnect = job.staged;
-					if (p.discard) job.staged = 0;
-				} else if (job.bytes === job.size) submit(job, time);
+					job.abortedAt = time;
+					if (!p.stream) {
+						job.buffer = 0;
+						job.stagedAtDisconnect = 0;
+						continue;
+					}
+				}
+				if (p.stream || job.bytes === job.size) store(job, time, bytes, 'stage');
+				if (!cancel && job.bytes === job.size) submit(job, time);
 			}
 		});
 	const { metrics, evidence } = uploadReadings(p, {

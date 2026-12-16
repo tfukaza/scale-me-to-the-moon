@@ -59,7 +59,7 @@ const intake = {
 			1,
 			'stream',
 			'Write bytes',
-			'Release RAM after each 2 MiB part or hold the whole upload until its last byte.',
+			'Flush each 2 MiB part or the whole upload. Each flush uses PostgreSQL and holds RAM until it returns.',
 			['Whole', false],
 			['Chunks', true],
 		),
@@ -67,7 +67,7 @@ const intake = {
 			4,
 			'discard',
 			'Partial data',
-			'Keep or delete staged pieces after a disconnect. Here a retry starts at byte zero.',
+			'Delete uses one PostgreSQL operation after the final flush. A retry starts at byte zero.',
 			['Keep', false],
 			['Delete', true],
 		),
@@ -254,6 +254,60 @@ function showPeak(
 	tape.sample('memory', mark);
 }
 
+/** The incoming byte and the durable write are different events. Trace
+ * the store's actual queue and reply, then inspect only committed bytes. */
+function stagingPath(tape: Tape, batch: Upload, job: Job, chunk: number) {
+	for (const visit of job.staging) {
+		const { sent, arrive, start, end, size, stored, refused, operation } = visit;
+		const label = job.name + ' · ' + (operation === 'delete' ? 'Delete ' : 'Stage ') + size + ' MiB';
+		const waiting = arrive < start;
+		if (waiting) {
+			const wait = tape.record(arrive, 4, 'wait', job.id, label + ' · waiting', 1, start);
+			if (wait) {
+				wait.departed = sent;
+				wait.waitingFor = 'write';
+			}
+		}
+		const mark = tape.record(
+			start, 4, refused ? 'drop' : 'write', job.id, label + (refused ? ' refused' : ''),
+			waiting ? undefined : 1, end,
+		);
+		if (mark && !waiting) mark.departed = sent;
+		if (refused) {
+			if (mark) tape.sample(operation === 'delete' ? 'orphan' : 'ids', mark);
+			continue;
+		}
+		const reply = tape.record(end + messageHopMs, 1, 'reply', job.id, job.name + ' · ' + stored + ' MiB staged', 4);
+		if (reply) reply.departed = end;
+	}
+	if (job.abortedAt === undefined) return;
+	const at = Math.max(job.abortedAt, job.staging.at(-1)?.end ?? 0);
+	const cancelled = tape.record(
+		at, 4, 'drop', job.id, job.name + ' disconnected · ' + job.staged + ' MiB left on disk',
+	);
+	const box = batch.boxes?.[job.id - 1];
+	if (!box || !cancelled) return;
+	cancelled.request = requestSlip(job.start, 'Create', 'Package', 'Job ' + job.id, box.payload.slice(0, job.bytes / chunk));
+	Object.assign(cancelled, inspectOrder([], box.payload.slice(0, job.staged / chunk)));
+	cancelled.stage = 'Stored';
+	if (job.staged) tape.sample('orphan', cancelled);
+	if (job.stagedAtDisconnect && !job.staged) {
+		const parts = box.payload.slice(0, job.stagedAtDisconnect / chunk);
+		cancelled.text = job.name + ' · ' + job.stagedAtDisconnect + ' MiB deleted';
+		cancelled.input = {
+			label: 'Before cleanup',
+			text: job.name + ' · ' + job.stagedAtDisconnect + ' MiB staged before deletion',
+			order: inspectOrder(parts, parts).order,
+		};
+	}
+	if (!job.staged)
+		tape.review = {
+			box: cancelled,
+			onlyHere: true,
+			note: 'Disconnect · ' + job.bytes + ' MiB received · nothing left on disk',
+		};
+}
+
 export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: Tape) {
 	const api = machine('api', 'app'),
 		db = machine('db', 'primary');
@@ -301,49 +355,13 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 			if (job.bytes === before) continue;
 			received.set(job.id, job.bytes);
 			tape.record(at, 1, 'write', job.id, job.name + ' · ' + job.bytes + '/' + job.size + ' MiB', 0);
-			if (job.aborted) {
-				const cancelled = tape.record(
-					at,
-					4,
-					'drop',
-					job.id,
-					job.name + ' disconnected · ' + job.staged + ' MiB left on disk',
-					1,
-				);
-				const box = batch.boxes?.[job.id - 1];
-				if (box && cancelled) {
-					cancelled.request = requestSlip(
-						job.start,
-						'Create',
-						'Package',
-						'Job ' + job.id,
-						box.payload.slice(0, job.bytes / chunk),
-					);
-					Object.assign(cancelled, inspectOrder([], box.payload.slice(0, job.staged / chunk)));
-					cancelled.stage = 'Stored';
-					if (job.staged) tape.sample('orphan', cancelled);
-					if (job.stagedAtDisconnect && !job.staged) {
-						const parts = box.payload.slice(0, job.stagedAtDisconnect / chunk);
-						cancelled.input = {
-							label: 'Before cleanup',
-							text: job.name + ' · ' + job.stagedAtDisconnect + ' MiB staged at disconnect',
-							order: inspectOrder(parts, parts).order,
-						};
-					}
-					if (!job.staged)
-						tape.review = {
-							box: cancelled,
-							onlyHere: true,
-							note: 'Disconnect · ' + job.bytes + ' MiB received · nothing left on disk',
-						};
-				}
-			} else if (job.staged) tape.record(at, 4, 'write', job.id, job.name + ' · ' + job.staged + ' MiB staged', 1);
 		}
 	}
 	service.advanceTo(batch.duration);
 	showPeak(tape, batch, service.bodyPeak, chunk);
 	let damaged = 0;
 	for (const j of service.jobs) {
+		stagingPath(tape, batch, j, chunk);
 		const box = batch.boxes?.[j.id - 1];
 		const mark = (
 			at: number | undefined,

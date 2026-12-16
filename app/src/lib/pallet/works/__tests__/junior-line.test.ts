@@ -143,7 +143,7 @@ describe('Junior work orders', () => {
 		const id = job.find((m) => m.pad === 0 && m.stage === 'Ledger')!;
 		const api = job.find((m) => m.pad === 1 && m.op === 'read')!;
 		const sql = job.find((m) => m.pad === 4 && m.op === 'read')!;
-		const returned = job.find((m) => m.pad === 1 && m.from === 4)!;
+		const returned = job.find((m) => m.pad === 1 && m.from === 4 && m.at >= sql.at)!;
 		const client = job.find((m) => m.request?.operation === 'Read')!;
 		expect(id.at).toBeCloseTo(279.86);
 		expect(api.departed).toBe(id.at);
@@ -241,12 +241,29 @@ describe('Junior work orders', () => {
 		expect(keep.checks.map((c) => c.value)).toEqual([3, 3, 3, 8, 6, 0]);
 		expect(clean.checks.map((c) => c.value)).toEqual([3, 3, 3, 8, 0, 0]);
 		const partial = keep.marks[keep.checks[4].focus!];
-		expect(partial).toMatchObject({ at: 750, pad: 4, stage: 'Stored', key: 4 });
+		expect(partial).toMatchObject({ at: 764, pad: 4, stage: 'Stored', key: 4 });
 		expect(partial.request?.order.actual).toEqual([piece(0, 4), piece(1, 4), piece(2, 4)]);
 		expect(partial.order?.actual).toEqual(partial.request?.order.actual);
 		expect(clean.review?.box.input?.order.actual).toEqual(partial.order?.actual);
 		expect(clean.review?.box.order?.actual).toEqual([]);
-		expect(clean.marks.map((m) => m.at)).toEqual(keep.marks.map((m) => m.at));
+		const writes = clean.marks.filter((m) => m.pad === 4 && m.op === 'write' && m.until !== undefined);
+		expect(writes).toHaveLength(26);
+		expect(keep.marks.filter((m) => m.pad === 4 && m.op === 'write' && m.until !== undefined)).toHaveLength(25);
+		expect(writes.filter((m) => m.at >= 754 && m.at < 764).map((m) => [m.at, m.until])).toEqual([
+			[754, 756.5], [756.5, 759], [759, 761.5], [761.5, 764],
+		]);
+		const retake = clean.marks.filter((m) => m.key === 4 && m.at >= 754 && m.at < 800);
+		expect(retake.map((m) => [m.pad, m.op, m.departed, m.at, m.until])).toEqual([
+			[4, 'wait', 750, 754, 761.5],
+			[4, 'write', undefined, 761.5, 764],
+			[1, 'reply', 764, 768, undefined],
+			[4, 'write', 768, 772, 774.5],
+			[4, 'drop', undefined, 774.5, undefined],
+			[1, 'reply', 774.5, 778.5, undefined],
+		]);
+		expect(clean.review?.box.at).toBe(774.5);
+		expect(clean.review?.box.text).toBe('Retake · 6 MiB deleted');
+		expect(clean.marks.filter((m) => m.slip && m.key !== 4)).toEqual(keep.marks.filter((m) => m.slip && m.key !== 4));
 		const early = run(key, [0, 1, 2, 0, 1, 1]);
 		expect(early.checks[5].value).toBe(1);
 		expect(early.marks[early.checks[5].focus!]).toMatchObject({ key: 4, stage: 'Ledger' });

@@ -860,7 +860,7 @@
 			"API capacity (RPS)": 88,
 			"Peak API queue": 7
 		},
-		"digest": "c8af2dbb81021a42"
+		"digest": "53f4eccd493b1339"
 	},
 	"upload-status | - | solved | 4919": {
 		"passed": true,
@@ -881,7 +881,7 @@
 			"API capacity (RPS)": 88,
 			"Peak API queue": 7
 		},
-		"digest": "c8af2dbb81021a42"
+		"digest": "53f4eccd493b1339"
 	},
 	"async-receipt | - | starter | 7143": {
 		"passed": false,
@@ -912,7 +912,7 @@
 			"API capacity (RPS)": 88,
 			"Peak API queue": 2
 		},
-		"digest": "7f36da2828f809f4"
+		"digest": "08c9bf2e191dd063"
 	},
 	"async-receipt | - | solved | 4919": {
 		"passed": true,
@@ -933,7 +933,7 @@
 			"API capacity (RPS)": 88,
 			"Peak API queue": 2
 		},
-		"digest": "7f36da2828f809f4"
+		"digest": "08c9bf2e191dd063"
 	},
 	"worker-ack | - | starter | 7143": {
 		"passed": false,
