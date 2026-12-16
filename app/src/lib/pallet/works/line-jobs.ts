@@ -87,6 +87,7 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 	}
 	if (batch.signals || batch.publish !== undefined || batch.work.some((w) => w.credit))
 		tape.fitted.push({
+			...(batch.publish !== undefined && { bucketSources: [2, 3] }),
 			offline: batch.signals ? !plan.durable : batch.publish !== undefined && !plan.privateA && !plan.privateB,
 		});
 

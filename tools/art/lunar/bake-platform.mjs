@@ -22,12 +22,15 @@ try {
 			async (args) => (await import('/pallet-platform.js')).platformFrame(...args),
 			[row, phase, w, h, ox, oy, size, route],
 			'Node.js platform ' + row + '/' + phase + '/' + route,
-			row === 'clone' || row === 'spindle' || row === 'interlock' || row === 'equalizer',
+			row === 'paired' || row === 'clone' || row === 'spindle' || row === 'interlock' || row === 'equalizer',
 		);
 		PNG.bitblt(frame, sheet, 0, 0, w, h, x, y);
 		return frame.data;
 	}
 	const plinth = await bake('plinth', 0, 0, 1744, 256, 160, 128, 76);
+	// The ground floor of a parallel bank has two short return guides
+	// instead of a third socket. Same tile origin and spindle as 'three'.
+	await bake('paired', 0, 256, 1744, 224, 160, 112, 76);
 	const columns = new Set();
 	for (let i = 0; i < plinth.length; i += 4) if (plinth[i + 3]) columns.add(i / 4 % 256);
 	assert.equal(columns.size, 192, 'Four native tiles must project to 192 pixels');

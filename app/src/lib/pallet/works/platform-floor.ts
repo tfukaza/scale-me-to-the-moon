@@ -5,7 +5,7 @@ import { cargoArt } from '../cargo';
 import { cargoSheet } from '../cargo-colors';
 import { cableSamples } from '../fiber';
 import { cargoPosition, visibleSlips, type Bay, type ModuleFrame } from './module-trace';
-import { silhouette } from './module-cargo';
+import { inletRise, silhouette, slip } from './module-cargo';
 import { isDispatch, platformMount as mount, mounts, tierRise, toolAt, type Platform } from './platform';
 import { shadedTier, tierSupport } from './tier-shadow';
 import { deckTiles, type MountRoute } from './placement';
@@ -105,7 +105,7 @@ function drawLoad(
 	position: number,
 	reduced: boolean,
 ) {
-	let depth = Math.max(0, Math.abs(position) - 16) / 8;
+	let depth = Math.max(0, (cargo.fromStack ? position : Math.abs(position)) - 16) / 8;
 	const packing = cargo.packing && cargo.column >= 3 && !reduced;
 	if (packing) depth = Math.max(0, (cargo.end - screen) / (cargo.end - cargo.start));
 	const inset = Math.round(depth * silhouette(cargo.column));
@@ -402,10 +402,13 @@ export function deckPainter(
 	direction: (frame: ModuleFrame, i: number) => PlatformRoute,
 	pins?: readonly number[],
 	arrange?: (settings: readonly number[]) => Layout,
-	stackOnly = false,
+	sealSpare = false,
 ) {
 	const img = all[platformArt];
 	const shade = stacked ? shadedTier(img, x, y) : undefined;
+	const returnPaths = [-1, 1].map(side => Array.from({ length: 13 }, (_, i) => ({
+		x: x + side * (12 + i), y: y - 6 - Math.round((12 + i) * 7 / 12),
+	})));
 	const payloads = cargoSheet(all[cargoArt]);
 	let last: PlacementPreview | undefined;
 	let ghost: Layout | undefined;
@@ -436,7 +439,11 @@ export function deckPainter(
 				c.save();
 				c.translate(0, -tierRise);
 			}
-			c.drawImage(img, 0, offline ? 1248 : 1088, 256, 160, x - 128, y - 101, 256, 160);
+			// A parallel CPU bank returns data to a common ground-floor
+			// printer. An editable chain keeps its third socket instead.
+			const guides = !offline && (lower || !stacked) && state.returns;
+			if (guides) c.drawImage(img, 256, 1744, 224, 160, x - 112, y - 101, 224, 160);
+			else c.drawImage(img, 0, offline ? 1248 : 1088, 256, 160, x - 128, y - 101, 256, 160);
 			// The event loop follows this deck's measured motor strokes.
 			// Neither a queued load nor a parked probe engages the head.
 			const stroke = state.readerPhase ??
@@ -459,7 +466,7 @@ export function deckPainter(
 			// Capacity banks fill in order. Only the next usable well has a cross.
 			if (lower || !arrange)
 				for (let i = 0; i < sockets.length; i++)
-					if (!sockets[i] && (lower || i === 2 || (i === 1 && (stackOnly || !sockets[0]))))
+					if (!sockets[i] && !(guides && i === 2) && (lower || i === 2 || (i === 1 && (sealSpare || !sockets[0]))))
 						paintFitting(c, all[fittingArt], x + mounts[i].x, y + mounts[i].y, false, offline ? 31 : 30);
 			const lead = head && lane(frame, head.bay.index, lower);
 			const receiver = tail && lane(frame, tail.bay.index, lower);
@@ -523,33 +530,20 @@ export function deckPainter(
 				for (let i = 0; i < sockets.length; i++) {
 					const item = sockets[i];
 					if (!item) continue;
-					const { cargo, parcels, stackLift, inlet } = lane(frame, item.bay.index, lower);
+					const bay = lane(frame, item.bay.index, lower);
+					const { cargo, parcels, inlet } = bay;
 					if (inlet) feedSlips(c, payloads, item.path[0], inlet, screen, reduced);
 					const position = cargo && !reduced ? 48 * cargoPosition(cargo, screen) : 0;
 					// Spend the outer eight pixels of each open stroke lifting through
 					// the bed. Stacks and joined tools already meet at the full pitch.
 					const step = Math.round(Math.max(cargo?.fromStack ? -24 : -16, Math.min(16, position)));
-					const feeding = cargo?.fromStack && step < -12;
-					if (feeding) load(c, payloads, cargo.column, item.path[24 + step]);
-					// A tray slides out from beneath the waiting stack before it
-					// settles, so the next tray covers the first at pickup.
+					// The stack settles only after the oldest tray has slid
+					// clear of its berth. Pickup itself never changes height.
 					let rise = 0;
 					if (cargo?.fromStack && step < -4)
 						rise = Math.round(thickness(cargo.column) * Math.min(1, (-step - 4) / 8));
-					if (stackLift && !reduced && parcels.length) {
-						const elapsed = screen - stackLift.start;
-						const duration = Math.min(300, stackLift.end - stackLift.start);
-						if (elapsed < duration && duration > 0) {
-							const t = Math.max(0, elapsed) / duration;
-							let height = silhouette(parcels[parcels.length - 1]);
-							for (let j = 0; j < parcels.length - 1; j++) height += thickness(parcels[j]);
-							rise -= Math.round(height * (1 - t * t));
-						}
-					}
-					for (let j = 0; j < parcels.length; j++) {
-						load(c, payloads, parcels[j], item.path[0], rise);
-						rise += thickness(parcels[j]);
-					}
+					const base = rise;
+					for (let j = 0; j < parcels.length; j++) rise += thickness(parcels[j]);
 					if (i === 2 && head && lead?.transfer) {
 						const transfer = lead.transfer;
 						const t = reduced ? 1 : cargoPosition(transfer, screen);
@@ -557,13 +551,39 @@ export function deckPainter(
 						const lift = transfer.waiting ? Math.round(Math.min(1, t * 1.4) * Math.min(rise, 14)) : 0;
 						load(c, payloads, transfer.column, head.path[24 + Math.round(steps * t)], lift);
 					}
-					if (cargo && !feeding) drawLoad(c, payloads, item.path[24 + step], cargo, screen, position, reduced);
+					// Receipts nest. The oldest slips out below the stack. A
+					// full carton stays in front of the next one rising behind it.
+					const nested = parcels.length > 0 && (!cargo?.fromStack || slip(cargo.column)) && parcels.every(slip);
+					const under = nested && cargo?.fromStack && step < -12;
+					if (under) drawLoad(c, payloads, item.path[24 + step], cargo, screen, position, reduced);
+					if (nested) rise = base;
+					for (let n = 0; n < parcels.length; n++) {
+						const j = nested ? n : parcels.length - 1 - n;
+						if (!nested) rise -= thickness(parcels[j]);
+						load(c, payloads, parcels[j], item.path[0], reduced ? rise : inletRise(bay, j, rise, screen));
+						if (nested) rise += thickness(parcels[j]);
+					}
+					if (cargo && !under) drawLoad(c, payloads, item.path[24 + step], cargo, screen, position, reduced);
+				}
+			}
+			if (guides) {
+				for (let i = 0; i < guides.length; i++) {
+					const copy = guides[i];
+					if (!copy) continue;
+					const p = reduced ? 0.5 : (screen - copy.start) / (copy.end - copy.start);
+					const along = Math.min(1, Math.max(0, 2.5 * (p - 0.3)));
+					const d = 24 - Math.round(12 * along * along * (3 - 2 * along));
+					const sink = Math.max(0, 0.3 - Math.min(p, 1 - p)) / 0.3;
+					const location = returnPaths[i][d - 12];
+					load(c, payloads, copy.column, location, -Math.round(sink * silhouette(copy.column)));
 				}
 			}
 			if (lower) tierSupport(c, support, x, y, offline, true);
 			// The return fiber terminates on the ground floor. One printer per host.
 			if (lower || !stacked || offline) {
-				const reply = offline ? 7 : state.returning && !ghost ? (reduced ? 3 : 1 + state.returnPhase) : 1;
+				// A paired deck already has the outgoing copy or receipt
+				// in its guides. Keep the bearing closed to avoid printing twice.
+				const reply = offline ? 7 : !guides && state.returning && !ghost ? (reduced ? 3 : 1 + state.returnPhase) : 1;
 				c.drawImage(
 					img,
 					256 + (reply % 4) * 48,
@@ -575,7 +595,7 @@ export function deckPainter(
 					48,
 					48,
 				);
-			} else c.drawImage(img, 304, 1088, 48, 48, x - 24, y + 8, 48, 48);
+			} else if (!state.returns) c.drawImage(img, 304, 1088, 48, 48, x - 24, y + 8, 48, 48);
 			if (lower) shade?.paint(target);
 		}
 		const marks = preview?.marks.get(pad);

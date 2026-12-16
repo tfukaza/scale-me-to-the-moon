@@ -15,6 +15,13 @@ Use RabbitMQ as the visual benchmark. Inspect its idle, intake and dispatch pose
 - Choose a distinct, slightly muted enamel color related to the technology. Use cooler iron, pewter, nickel, ceramic, paper and timber for functional contrast. Reserve brighter colors for activity, tape and small status cues. Avoid uniform yellow, decorative brass rings, oversized controls, comical overhangs and glowing mechanical eyes.
 - Model original 3D geometry and materials in the offline Three.js workshop. Spend detail on the source, including moving internals. Texture maps can be procedural or generated when useful. Preserve forms, lighting and relief through reduction. Keep Three.js out of the game's runtime.
 
+### Make the packet path part of every building
+
+- At 1× a player must be able to point to the arrival, the part doing work and the departure or retained result, with the inspector closed. Design the housing around that path before adding the shell. Recess the intake, guides and return in the casting. A lift needs a well, a supported load and a front lip shared with the machine. Avoid an extra elevator, belt or waiting pile attached to an otherwise finished sprite.
+- Make the machine stop where the data stops. A waiting parcel can hold the lift at the sill, raise a stop against the rollers or lock the capstan. Keep the same seal, support and queue position until actual release. A missed admission breaks apart outside that contact. It cannot dislodge the parked parcel. Never confuse a busy processor with a full queue, an outage or a rejected request.
+- Give simultaneous operations separate, registered positions where the simulation distinguishes them. When a chamber samples a larger batch, show the other occupied slots in the hardware and keep a stable representative through its stroke. Avoid replacing a moving parcel with the most recent arrival. Let the same service span drive both halves of a single load, including an initial acceptance step.
+- Choose the exit that matches the result. A lookup can come back empty, an accepted save returns a receipt, an object store keeps a committed box and a log reader takes a copy while the original stays put. Give a local result and a forwarded request visibly different routes when their observed destinations differ. No decorative departures. Inspect a continuous arrival, a wait followed by release, a rejected neighbor and a rewind across pickup on the actual desktop floor. Compare [the chamber examples](../../docs/game/machine-handoffs.md).
+
 ## Contrast, fine detail and depth
 
 - **Set a simple silhouette beside a dense working area.** RabbitMQ pairs a broad enamel head and two upright ears with the exposed press, crank and rear air tank. Let the eye find the technology first, then the mechanism doing the work. Concentrate the tightest shapes, strongest light against shadow and most movement around that mechanism. Leave enough uninterrupted paint to separate it from the rest of the machine.
@@ -122,7 +129,7 @@ Use the simulation's pressure signal. Healthy high throughput can stay in the wo
 
 ## Animate the transfer
 
-Trace a payload from arrival to departure. Identify its support in each pose, including handoffs. A pulse goes into the base, a lift brings the box through a visible opening, a tool engages it, the result leaves by a chute or a returning lift and the mechanism resets. Keep the object supported or in deliberate free fall. Clip it behind the actual lip, maintain contact with the pallet and expose enough travel to see a partial entry and exit. Avoid popping, teleporting, weightless turns and gears spinning without a load.
+Trace a payload from arrival to its actual destination. Identify its support in each pose, including handoffs. Follow the fiber through the foot of the machine into its own working mechanism. A capstan, gripper, roller bed or recessed lift should fit the machine's job. Keep the object supported or in deliberate free fall. Clip it behind the actual lip, maintain contact with the pallet and expose enough travel to see a partial entry and exit. Avoid popping, teleporting, weightless turns and gears spinning without a load.
 
 Exaggerate the main action with anticipation, a readable extended pose and recovery. Keep joints connected, rods sliding in sleeves and sliders clear of nearby parts. Preserve continuous idle endpoints. Use a second cue besides color, such as PostgreSQL extending the viewer's left ear to write and right ear to read.
 

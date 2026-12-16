@@ -52,7 +52,7 @@ export function runOrders(
 	const duration = 12000;
 	const dock = new Dock(duration);
 	const fitted: Fitted[] = search
-		? [{}, {}, {}, { offline: !cache }, { offline: !s.log }, { offline: !s.index }]
+		? [{}, {}, {}, { offline: !cache }, { offline: !s.log, retainedLog: true }, { offline: !s.index }]
 		: [{}, {}, {}, { tier: s.slots }, {}, { tier: s.spare, offline: !s.spare }];
 	const lease =
 		equipment.app.price +
@@ -372,6 +372,7 @@ export function runOrders(
 		});
 		if (s.log && s.index) {
 			const until = change.at + change.lag;
+			const edit = { entry: 1, slot: 0, retained: 1 };
 			dock.mark({
 				at: change.at + 4,
 				pad: 4,
@@ -379,6 +380,8 @@ export function runOrders(
 				key,
 				op: 'wait',
 				until,
+				version: 2,
+				log: { action: 'append', ...edit },
 				text: 'Edit waits in Kafka during disconnect',
 			});
 			dock.mark({
@@ -387,6 +390,8 @@ export function runOrders(
 				from: s.resume ? 4 : undefined,
 				key,
 				op: s.resume ? 'write' : 'drop',
+				departed: s.resume ? until : undefined,
+				log: { action: s.resume ? 'pickup' : 'skip', ...edit },
 				version: s.resume ? 2 : 1,
 				text: s.resume ? 'Index applies nozzle v2' : 'Reader skipped edit · index still v1',
 			});

@@ -97,16 +97,17 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 		local(key, batch, ready, at, until) {
 			const request = dock.request(key);
 			const label = request.address + ' · batch ' + batch + '/' + refundModel.batches;
+			const hostVisit = { arrived: ready, start: at, end: until, lane: 0, action: 'process' } as const;
 			if (ready < at) {
 				const wait = Math.min(duration, at) - ready;
 				dock.mark({
-					key, at: ready, until: ready + wait, pad: 1, op: 'wait', stage: 'Queued', request,
+					key, at: ready, until: ready + wait, pad: 1, op: 'wait', stage: 'Queued', request, hostVisit,
 					text: label + ' · Node.js queue ' + wait + ' ms',
 				});
 			}
 			if (at >= duration) return;
 			const work = dock.mark({
-				key, at, until, pad: 1, cpu: 0, op: 'work', stage: 'Processing', localWorkKind: 'celery',
+				key, at, until, pad: 1, cpu: 0, op: 'work', stage: 'Processing', localWorkKind: 'celery', hostVisit,
 				request, order: request.order,
 				text: label + ' · CPU ' + (until - at) + ' ms · ' + refundModel.tokensPerBatch + ' tokens',
 			});

@@ -1,6 +1,10 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { campaign } from '../course';
 import { juniorRecords } from '../junior-records';
+import { logFloor } from '../log-floor';
 import { LogTrace } from '../log-trace';
+import { Playback } from '../playback';
+import { staffAIWins } from './staff-ai-wins';
 
 function trace(goal: number, ...pins: number[]) {
 	const card = juniorRecords.cards.find((c) => c.id === 'indexes' && c.goal === goal)!;
@@ -36,6 +40,42 @@ it('reports skipped work without deleting the retained receipt', () => {
 	log.seek(8000);
 	expect(log.events.map((e) => e.action)).toEqual(['expire', 'skip']);
 	expect(log.entries[0].log?.entry).toBe(2);
+	expect(log.skipped).toBe(2);
+	log.seek(7999);
+	expect(log.skipped).toBe(0);
+});
+
+it.each([true, false])('holds a disconnected reader and preserves the edited sheet after reconnect (bookmark %s)', (resume) => {
+	const shift = campaign.find((s) => s.key === 'kits/knowledge-assistant/2')!;
+	const pins = [...staffAIWins[5]];
+	pins[6] = Number(resume);
+	const p = new Playback(shift, pins);
+	const log = p.stations[4].log!;
+	const drawImage = vi.fn<(source: CanvasImageSource, ...coords: number[]) => void>();
+	const c = { drawImage } as unknown as CanvasRenderingContext2D;
+	const reel = {} as HTMLImageElement, file = {} as HTMLImageElement;
+	function frames(now: number, reduced = false) {
+		p.seek(now);
+		drawImage.mockClear();
+		logFloor(c, reel, file, 0, 0, log, p.pace.screenAt(now), p.pace, reduced);
+		return drawImage.mock.calls.filter(([img]) => img === file).map(([, x, y]) => x / 96 + (y / 64) * 6);
+	}
+	expect(frames(2003)).toEqual([22, 0, 1]);
+	expect(frames(2004)).toContain(23);
+	const entry = log.waiting;
+	expect(entry).toMatchObject({ at: 2004, key: 2, until: 2400, version: 2 });
+	expect(frames(2004, true)).toEqual([28, 0, 6, 1]);
+	expect(frames(2399)).toEqual([28, 0, 6, 1]);
+	expect(log.waiting).toBe(entry);
+	expect(frames(2400)).toEqual(resume ? [26, 0, 6, 1, 18] : [29, 0, 6, 1, 20]);
+	expect(log.waiting).toBeUndefined();
+	expect(log.events[0].at).toBe(2400);
+	expect(log.events[0].mark.at).toBe(resume ? 2404 : 2400);
+	expect(frames(p.receipt.duration)).toEqual(resume ? [22, 0, 6, 1] : [29, 0, 6, 1, 20]);
+	expect(log.entries).toEqual([entry]);
+	expect(frames(2399)).toEqual([28, 0, 6, 1]);
+	expect(frames(2003)).toEqual([22, 0, 1]);
+	expect(p.passed).toBe(resume);
 });
 
 it('shows both distinct stamps on the roll as soon as the reader takes its copies', () => {

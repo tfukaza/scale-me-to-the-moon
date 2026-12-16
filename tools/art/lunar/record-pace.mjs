@@ -52,6 +52,8 @@ const modes = [
 	'echo',
 	'dispatch',
 	'local',
+	'chambers',
+	'banks',
 ];
 if (!modes.includes(name)) throw Error('Choose ' + modes.join(', '));
 mkdirSync(output, { recursive: true });
@@ -86,7 +88,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	const port = {deviceScaleFactor:1.25, viewport:{width:1360,height:816}};
 	const camera =
 		clip === 'cuts' ? { ...close, deviceScaleFactor: 1.5 } :
-		name === 'local' ? { deviceScaleFactor: 2, viewport: { width: 1440, height: 880 } } :
+		['local', 'chambers', 'banks'].includes(name) ? { deviceScaleFactor: 2, viewport: { width: 1440, height: 880 } } :
 		name === 'sites' ? { deviceScaleFactor: 1.25, viewport: { width: 1440, height: 880 } } :
 		name === 'stale' || name === 'handoffs' || name === 'loss' ? close :
 		name === 'sender' ? { deviceScaleFactor: 1.25, viewport: { width: 1440, height: 900 } } :
@@ -146,12 +148,12 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 			height: floors ? 320 : 225,
 		};
 		if (name === 'dispatch') crop.y -= 11; // Include both route badges.
-		if (name === 'loss') {
+		if (name === 'loss' || name === 'chambers' || name === 'banks') {
 			crop = {
 				x: Math.round(plate.x + plate.width / 2) - 146,
-				y: Math.round(plate.y) - (clip === 'wave' ? 206 : 192),
+				y: Math.round(plate.y) - (name === 'banks' ? 276 : clip === 'wave' ? 206 : 192),
 				width: 292,
-				height: 232,
+				height: name === 'banks' ? 298 : name === 'chambers' ? 214 : 232,
 			};
 		}
 		if (name === 'handoffs') {
@@ -637,7 +639,24 @@ async function compare() {
 	console.log(path);
 }
 try {
-	if (name === 'local') {
+	if (name === 'banks') {
+		await film('catalog', 2, 6, { pad: 1, pins: [1, 2], clip: 'twenty' });
+		await film('morning-edition', 2, 3, { pad: 1, skip: 3, clip: 'readback' });
+		await stitch(['twenty', 'readback'], 'waiting-chambers');
+	} else if (name === 'chambers') {
+		// Let the lookup clear the stop. Follow the full service on each
+		// task bed and cut to the receiving drum before either upload lands.
+		await film('render-farm', 2, 3, { extra: true, pad: 0, pins: [1, 0, 0, 0, 0], clip: 'jam' });
+		await film('render-farm', 2, 8, { extra: true, pad: 2, pins: [0, 0, 2, 1, 0], skip: 1, clip: 'worker' });
+		await film('premiere', 2, 8, { pad: 2, clip: 'encoding' });
+		await film('premiere', 2, 2, { pad: 4, clip: 'bucket', skip: 8 });
+		await stitch(['jam', 'worker', 'encoding', 'bucket'], 'integrated-handoffs');
+		for (const [rule, clip] of ['overwrite', 'atomic'].entries())
+			await film('seats', 1, 4, { pad: 2, pins: [rule, 7], skip: 2.75, clip });
+		for (const [resume, clip] of ['skipped', 'resumed'].entries())
+			await film('knowledge-assistant', 2, 3, { pad: 4, pins: [1, 1, 2, 1, 1, 1, resume, 1, 1], skip: 8.75, clip });
+		await stitch(['overwrite', 'atomic', 'skipped', 'resumed'], 'holds-and-edits');
+	} else if (name === 'local') {
 		await film('render-farm', 2, 4, { extra: true, pad: 0, pins: [1, 0, 0, 0, 0], clip: 'overrun' });
 		await film('upload-intake', 2, 6, { extra: true, pad: 0, pins: [1, 2, 0, 0, 0], clip: 'stacked' });
 		await film('guestbook', 1, 4, { pad: 1, pins: [1, 1], clip: 'file' });

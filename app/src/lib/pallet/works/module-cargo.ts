@@ -3,10 +3,12 @@ import type { RequestSlip } from '../../game/resources/order';
 import { departure, type ReplayPace } from './replay-pace';
 import type { Mark, Receipt } from './types';
 
-interface ParcelPath {
-	readonly column: number;
+interface Lift {
 	readonly start: number;
 	readonly end: number;
+}
+interface ParcelPath extends Lift {
+	readonly column: number;
 	readonly waiting?: boolean;
 }
 interface InMachine extends ParcelPath {
@@ -20,13 +22,40 @@ interface InMachine extends ParcelPath {
 export interface MachineCargo {
 	cargo?: InMachine;
 	transfer?: ParcelPath;
-	stackLift?: { start: number; end: number };
+	/** One arrival per visible parcel. A handoff has already cleared the lift. */
+	stackLifts: (Lift | undefined)[];
 	parcels: number[];
 }
 
 /** Full height needed to clear the lift, including a raised revision seal. */
 export function silhouette(column: number) {
 	return column >= 6 ? 27 : column >= 3 ? 24 : 16;
+}
+
+export function slip(column: number) {
+	return column < 3;
+}
+
+export function queueParcel(bay: MachineCargo, column: number, lift?: Lift) {
+	// Four nested request slips fit below the same roof as three full
+	// cartons. A joined tool leaves the top position clear for its
+	// incoming transfer rather than lifting another slip from below.
+	const count = bay.parcels.length;
+	if (count >= 4 || (count === 3 && (!lift || !slip(column) || !bay.parcels.every(slip)))) return;
+	bay.parcels.push(column);
+	bay.stackLifts.push(lift);
+}
+
+/** Rise through the inlet behind any older parcels. The next service
+ * starts on the surface, even if the actual wait was very short. */
+export function inletRise(bay: MachineCargo, index: number, base: number, screen: number) {
+	const lift = bay.stackLifts[index];
+	if (!lift) return base;
+	const duration = Math.min(300, lift.end - lift.start);
+	if (duration <= 0 || screen >= lift.start + duration) return base;
+	const t = Math.max(0, screen - lift.start) / duration;
+	const h = silhouette(bay.parcels[index]);
+	return Math.round((base + h) * t * t * (3 - 2 * t)) - h;
 }
 
 /** Tile lengths along the mechanism, relative to the sending tool's center.
@@ -36,7 +65,17 @@ export function cargoPosition(path: ParcelPath | InMachine, screen: number) {
 	const to = 'to' in path ? path.to : 1;
 	const t = Math.max(0, Math.min(1, (screen - path.start) / (path.end - path.start)));
 	const eased = t * t * (3 - 2 * t);
-	if (!('from' in path) || path.fromStack || from === to) return from + (to - from) * eased;
+	if (!('from' in path) || from === to) return from + (to - from) * eased;
+	if (path.fromStack) {
+		if (to === 0) return from + (to - from) * eased;
+		// A queued request starts at the far socket, already raised. Match
+		// speed over the rollers and down the front shaft on a single stroke.
+		// The 40 steps from -24 to +16 share the 18 px / 16 step pitch below.
+		const height = silhouette(path.column);
+		const bed = (40 * 18) / 16;
+		const distance = (bed + height) * eased;
+		return (distance < bed ? -24 + (40 * distance) / bed : 16 + (8 * (distance - bed)) / height) / 48;
+	}
 	// Open ends have 16 steps of rollers (18 projected pixels), then
 	// eight steps that lower the entire load behind a fixed lip. Budget
 	// the stroke by the distance traveled so the lift never drops a
@@ -136,14 +175,10 @@ export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, bypas
 	}
 	function stack(i: number, start: number, end: number, column: number, viaJoint: boolean) {
 		if (start >= end) return;
-		// Direct arrivals rise together at the inlet. The first job draws
-		// the whole stack up before it starts service. Handoffs already
-		// slide in over the bed and never need a second arrival.
+		// A new parcel must keep its own arrival clock when an older
+		// parcel leaves. A direct handoff has already crossed the joint.
 		const lift = viaJoint ? undefined : { start, end };
-		hold(i, start, end, (bay) => {
-			if (!bay.parcels.length) bay.stackLift = lift;
-			if (bay.parcels.length < 3) bay.parcels.push(column);
-		});
+		hold(i, start, end, (bay) => queueParcel(bay, column, lift));
 	}
 	// Reserve the last part of a short receiving stroke for the exit. A
 	// queued parcel lands on the stack instead, and enters when service starts.

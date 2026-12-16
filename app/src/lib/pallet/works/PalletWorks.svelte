@@ -173,7 +173,7 @@
 	const installedHosts = $derived(hosts.filter((h) => layout[h.pad]));
 	const platformPads = $derived(new Set(hosts.map((h) => h.pad)));
 	const readFloor = $derived(hosts.find((h) => h.bays[0].module.input === 'read-cpu'));
-	const processors = $derived(card.sockets.some((s) => s.coreSizes));
+	const processors = $derived(play.stations.some(s => s.cores));
 	const stampFloor = $derived(hosts.some((h) => h.bays[0].module.input === 'stamp-cpu'));
 	const outputs = $derived.by(() => {
 		const port = card.sockets[leadPreview]?.module;
@@ -606,7 +606,7 @@
 			room,
 			stampFloor ? 'stamps' : hosts.length > 0,
 			processors
-				? card.sockets.flatMap((s, i) => (s.coreSizes && s.coreSizes[play.pins[i]] > (s.stackOnly ? 1 : 2) ? [s.pad] : []))
+				? play.stations.flatMap(({ cores }, i) => cores && cores.bank.count > (cores.bank.stackOnly ? 1 : 2) ? [i] : [])
 				: hosts.filter((h) => h.scale >= 0 && play.pins[h.scale]).map((h) => h.pad),
 			processors,
 			play.receipt.fitted?.[0]?.localCpus ? 3 : 0,
@@ -1771,7 +1771,7 @@
 						class="machine"
 						class:taskPair={!!taskPeer}
 						class:localHost={!!play.bays[i]}
-						class:editHost={building && mountedHost && modulePad < 0}
+						class:editHost={building && mountedHost && !receipt.fitted?.[i]?.cores?.fixed && modulePad < 0}
 						class:remove={removing}
 						class:origin={wiring && linkSlot === i}
 						disabled={tool !== undefined && !endpoint && !removing && linkSlot !== i}

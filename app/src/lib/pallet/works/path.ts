@@ -245,7 +245,8 @@ export function measurePath(
 	}
 	const writes = c.load.requests.some((d) => d.put !== undefined);
 	const reads = c.load.requests.some((d) => d.put === undefined);
-	const bank = (count: number) => ({
+	const bank = (count: number, fixed?: boolean) => ({
+		fixed,
 		stackOnly: c.sockets.some(s => s.stackOnly) || undefined,
 		count,
 		tool: writes ? (reads ? ('both' as const) : ('store' as const)) : ('clone' as const),
@@ -257,7 +258,15 @@ export function measurePath(
 		if (host >= 0 && p.hostSlots) return { tier: p.hostSlots[host], cores: bank(p.hostSlots[host]), offline: !p.hostSlots[host] };
 		if (i === 1 || i === c.load.double) {
 			const adjustable = c.sockets.some((s) => s.pad === i && s.coreSizes);
-			return { tier: p.api, cores: adjustable ? bank(p.api) : undefined, offline: i !== 1 && p.apps === 1 };
+			// A fixed processor occupies the same chamber as an adjustable
+			// one. A local mount or player-built circuit owns its own deck.
+			const fixed = !adjustable && pad.kind === 'app' && c.cargo === 'order'
+				&& (p.api === 1 || p.api === 2 || p.api === 4) && !c.sockets.some(s => s.local || s.module);
+			return {
+				tier: p.api,
+				cores: adjustable || fixed ? bank(p.api, fixed) : undefined,
+				offline: i !== 1 && p.apps === 1,
+			};
 		}
 		if (i === 2)
 			return {

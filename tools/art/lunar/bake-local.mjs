@@ -13,7 +13,7 @@ const path = '../../../app/static/machines/pallet-local.png';
 const manifest = '../../../app/src/lib/pallet/works/local-machine.json';
 const platform = PNG.sync.read(readFileSync('../../../app/static/machines/pallet-platform.png'));
 const atlas = new YardSheet();
-const frames = { deck: [], spindle: [], icons: {}, machines: {} };
+const frames = { deck: [], brake: [], spindle: [], icons: {}, machines: {} };
 
 // Same opaque maintenance paint as the modular platform.
 function dim(cell) {
@@ -49,6 +49,11 @@ try {
 			assert.deepEqual([cell[2], cell[4], cell[3] + cell[5]], [192, -96, 56], '4×4 local deck');
 			frames.deck.push(cell);
 		}
+	}
+	for (let phase = 0; phase <= 4; phase++) {
+		const cell = atlas.add(await bake('brake', phase));
+		cell[4] -= 24;
+		frames.brake.push(cell);
 	}
 	for (let phase = 0; phase < 7; phase++) {
 		const cell = new PNG({ width: 160, height: 176 });

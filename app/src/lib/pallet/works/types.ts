@@ -171,16 +171,26 @@ export interface Fitted {
 	initialShelf?: readonly { key: number; version: number }[];
 	/** A complete machine history when the journal keeps only selected examples. */
 	activity?: readonly Mark[];
+	/** The reader copies retained entries, including when it has no current subscription. */
+	retainedLog?: boolean;
 	lanes?: 1 | 2;
 	/** Independent storage processors, including the main lift. */
 	diskLanes?: number;
 	/** Installed request processors, including idle and offline copies. */
-	cores?: { readonly count: number; readonly stackOnly?: boolean; readonly tool: 'store' | 'clone' | 'both'; readonly rack?: number };
+	cores?: {
+		readonly count: number;
+		readonly stackOnly?: boolean;
+		readonly fixed?: boolean;
+		readonly tool: 'store' | 'clone' | 'both';
+		readonly rack?: number;
+	};
 	policy?: Readonly<DispatchPolicy>;
 	/** Broker lanes in the order this consumer can take work. */
 	sources?: readonly (0 | 1)[];
 	/** Independent subscriptions on one deck, in physical workerSlot order. */
 	slotSources?: readonly (0 | 1)[];
+	/** Dedicated object store. The two encoder feeds own matching windows. */
+	bucketSources?: readonly number[];
 	/** A local output socket or a colocated archive. An archive can run without an encoder. */
 	encoder?: { readonly slots: number; readonly archive: boolean };
 	/** Replay positions of parcels emitted by this machine. */

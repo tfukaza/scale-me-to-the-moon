@@ -38,7 +38,13 @@ export interface Bay extends FloorBay {
 	lower?: FloorBay;
 }
 export function emptyBay(): FloorBay {
-	return { phase: 0, signal: 0, queued: 0, parcels: [], blocked: false, destinations: [] };
+	return { phase: 0, signal: 0, queued: 0, parcels: [], stackLifts: [], blocked: false, destinations: [] };
+}
+export interface ReturnStroke {
+	readonly start: number;
+	readonly end: number;
+	readonly column: number;
+	readonly side?: 0 | 1;
 }
 interface Host {
 	working?: boolean;
@@ -48,6 +54,8 @@ interface Host {
 	refused: boolean;
 	returning: boolean;
 	returnPhase: number;
+	/** Two optical windows on the ground floor show the outgoing copies. */
+	returns?: readonly (ReturnStroke | undefined)[];
 	/** Optical switch returning the observed reply. No worker or receipt printer. */
 	relay?: { start: number; end: number; blocked: boolean };
 	/** Fault contacts stay legible at the delivered receipt after the lift returns home. */

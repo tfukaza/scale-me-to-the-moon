@@ -57,6 +57,40 @@ function receipt(f, slot, phase) {
 	}
 }
 
+// A spring stop on the right-hand capstan. The reader can be offline
+// while an edit is already on the roll. The catch stays closed over the
+// tape until the reader restarts. Skipping the edit trips a red vane.
+function catchPlate(f, step) {
+	const skipped = step === 7;
+	const rise = skipped ? 17 : [0, 3, 7, 12, 17, 19, 16][step];
+	const lift = 51 + rise;
+	const reach = Math.min(8, rise * 0.6);
+	f.box(32, 8, 46, 11, 5, 12, iron);
+	f.box(32, 10.8, 47, 10, 1, 9.5, navy);
+	for (const x of [29, 35]) {
+		f.axle(x, 11.6, 48.8, 0.9, 0.9, nickel);
+		f.post(x, 8.5, 58, 1.25, lift - 50, nickel);
+	}
+	f.box(30, 11.6, 51, 11, 1.7, 3, pewter);
+	f.box(30 - reach, 12, 50, 5, 2.6, 5, step ? red : nickel);
+	f.box(32 - reach / 2, 12.6, 51.4, 4 + reach, 1.8, 1.8, iron);
+	// Keep the vane seated in the reader between jobs. Only the exposed
+	// face is painted, so it can clear the housing without appearing whole.
+	f.box(32, 9, lift + 1, 16, 4.2, 10, dark);
+	if (!rise) {
+		f.box(32, 11.3, lift + 2, 14.5, 1.5, 8, navy);
+		f.box(32, 12.3, lift + 7, 10, 0.9, 1.2, pewter);
+		return;
+	}
+	f.box(32, 11.3, lift + 2, 14.5, 1.5, 8, skipped ? lamp(red) : lamp(0xe5bd6c));
+	if (skipped) {
+		for (const sign of [-1, 1])
+			f.rod([28, 12.5, lift + 6 + 3 * sign], [36, 12.5, lift + 6 - 3 * sign], 1.2, dark);
+	} else {
+		for (const x of [29.5, 34.5]) f.box(x, 12.3, lift + 3, 2.5, 0.9, 6, dark);
+	}
+}
+
 export function logFrame(index, reverse) {
 	return releaseFrame(
 		(m, first, move, scene) => {
@@ -65,14 +99,15 @@ export function logFrame(index, reverse) {
 			if (index === 0) rack(f);
 			else if (index === 1) lip(f);
 			else if (index < 18) receipt(f, Math.floor((index - 2) / 8), (index - 2) % 8);
-			else f.box(seats[index % 2], 39.8, 13.3, 12, 1, 2.8, lamp(index < 20 ? mint : red));
+			else if (index < 22) f.box(seats[index % 2], 39.8, 13.3, 12, 1, 2.8, lamp(index < 20 ? mint : red));
+			else catchPlate(f, index - 22);
 			for (let i = start; i < scene.children.length; i++)
 				scene.children[i].renderOrder = reverse ? scene.children.length - i : i;
 		},
 		96,
 		64,
 		48,
-		32,
+		index < 22 ? 32 : 60,
 		6,
 	).data;
 }

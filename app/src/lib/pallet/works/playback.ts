@@ -1,5 +1,8 @@
 import { isDispatch } from './platform';
 import { wirePairs } from './construction';
+import { BucketTrace } from './bucket-trace';
+import { MySQLTrace } from './mysql-trace';
+import { LocalFlow } from './local-flow';
 import { localBays } from './local-bay';
 import { modulePins } from './modules';
 import type { Joint } from '../../game/packet-mark';
@@ -159,6 +162,8 @@ export class StationView {
 	readonly broker?: BrokerTrace;
 	readonly log?: LogTrace;
 	readonly worker?: WorkerTrace;
+	readonly bucket?: BucketTrace;
+	readonly mysql?: MySQLTrace;
 	readonly cores?: CoreTrace;
 	readonly pickup: readonly number[];
 	private readonly stays: TrafficStay[] = [];
@@ -174,6 +179,7 @@ export class StationView {
 	localProgress = -1;
 	readonly localCpus: (Stroke | undefined)[] = [];
 	readonly laneProgress: number[] = [];
+	readonly feeds: LocalFlow[] = [];
 	batchPhase?: number;
 	reject?: Mark;
 	loss?: Mark;
@@ -196,14 +202,21 @@ export class StationView {
 		private readonly pace?: ReplayPace,
 		readonly encoder?: EncoderTrace,
 		fitted?: Fitted,
+		localBay = false,
 	) {
 		this.localCpus.length = this.laneProgress.length = fitted?.localCpus ?? 0;
+		if (localBay && pace) {
+			for (let i = 0; i < Math.max(1, this.localCpus.length); i++) this.feeds.push(new LocalFlow(pace));
+		}
+		if (fitted?.bucketSources && pace) this.bucket = new BucketTrace(indexOnDeck, marks, pace, fitted.bucketSources);
+		if (kind === 'store' && pace && marks.some(m => m.pad === indexOnDeck && m.stock))
+			this.mysql = new MySQLTrace(indexOnDeck, marks, pace);
 		this.initialShelf = fitted?.initialShelf ?? [];
 		this.drives.length = fitted?.diskLanes ?? 0;
 		this.drives.fill(undefined);
 		this.shelf.push(...this.initialShelf);
 		if (kind === 'queue') {
-			if (marks.some((m) => m.pad === indexOnDeck && m.log?.action === 'append'))
+			if (fitted?.retainedLog || marks.some((m) => m.pad === indexOnDeck && m.log?.action === 'append'))
 				this.log = new LogTrace(marks);
 			else this.broker = new BrokerTrace(indexOnDeck, marks, fitted);
 		}
@@ -336,6 +349,8 @@ export class StationView {
 	}
 	seek(now: number) {
 		this.encoder?.seek(now);
+		this.bucket?.seek(now);
+		this.mysql?.seek(now);
 		this.worker?.seek(now);
 		this.cores?.seek(now);
 		this.broker?.seek(now);
@@ -458,6 +473,12 @@ export class StationView {
 			else if (s.dispatchAt <= now) this.outgoing = s;
 		}
 		if (this.kind === 'app') this.intake.read(this.stays, now);
+		for (let i = 0; i < this.feeds.length; i++) {
+			const stroke = this.localCpus.length ? this.localCpus[i] : this.local ?? this.work;
+			const first = this.waiting[0];
+			const holding = !this.loss && i === (first?.hostVisit?.lane ?? 0);
+			this.feeds[i].seek(this.loss ? undefined : stroke, holding ? first : undefined, now);
+		}
 	}
 	get rejectionTime() {
 		return this.reject ? this.reject.at + spillDuration : 0;
@@ -527,7 +548,7 @@ export class Playback {
 			const fitting = fitted?.encoder;
 			const activity = fitted?.activity ?? r.marks;
 			const encoder = fitting && new EncoderTrace(fitting, i, activity, r.duration);
-			return new StationView(kind, i, this.span, activity, this.pace, encoder, fitted);
+			return new StationView(kind, i, this.span, activity, this.pace, encoder, fitted, !!this.bays[i]);
 		});
 		const gap = r.marks.findIndex((m) => m.slip && !m.slip.complete);
 		const late = r.marks.findIndex((m) => m.slip?.late);

@@ -118,6 +118,17 @@ export interface Mark {
 	purge?: boolean;
 	/** Physical record identity when key tracks an individual request or delivery. */
 	stockKey?: number;
+	/** A conditional row change takes effect only at the end of the visit.
+	 * A rejected ticket leaves the current hold intact. */
+	stock?: {
+		readonly row: string;
+		readonly buyer: string;
+		readonly ticket: string;
+		readonly action: 'hold' | 'pickup';
+		readonly accepted: boolean;
+		readonly expiry: number;
+		readonly sold: boolean;
+	};
 	/** Exact address selected in the exposed cache snapshot. A miss selects -1. */
 	cacheSlot?: number;
 	/** Actual exposed stock after a cache mutation or when a storage slot opens. */
@@ -133,6 +144,14 @@ export interface Mark {
 	batch?: { readonly index: number; readonly total: number };
 	/** Physical CPU socket reserved on this pad, zero-based even across empty bays. */
 	cpu?: number;
+	/** A single admitted load, including the wait, intake and any tool work on its CPU. */
+	hostVisit?: {
+		readonly arrived: number;
+		readonly start: number;
+		readonly end: number;
+		readonly lane: number;
+		readonly action: 'read' | 'process' | 'forward';
+	};
 	/** Host attachment occupied by this exact service interval. */
 	localWorkKind?: 'sqlite' | 'ffmpeg' | 'celery' | 'blender';
 	/** Destination chosen at dispatch, before the next machine admits the call. */

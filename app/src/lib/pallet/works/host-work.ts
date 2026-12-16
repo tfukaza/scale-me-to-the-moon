@@ -2,6 +2,7 @@ import type { Processor } from '../../factory/machine-service';
 import { serveProcessor } from '../../game/stations/processor';
 import { messageHopMs } from '../../game/traffic';
 import type { Batch, StationPlan, Tape, Work } from './line-core';
+import type { Mark } from './types';
 import type { Effects } from './line-effects';
 
 /** The cost of a job travels with its contents, regardless of who picks it up. */
@@ -39,24 +40,32 @@ export function intakeFor(
 		const cost = parse + (process ? jobCost(batch, job) / speed : 0);
 		const slot = serveProcessor(cpu, at, 1000 * cores, Infinity, cores + host.waiting, cost);
 		if (slot === 'queue') return effects.blocked(job, at, 'full');
-		const { start, end, lane } = slot;
+		const { start, end, lane = 0 } = slot;
+		const visit: NonNullable<Mark['hostVisit']> = {
+			arrived: at, start, end, lane, action: job.foreground ? 'read' : local ? 'process' : 'forward',
+		};
 		const cut = outage && at < outage.start ? outage.start : Infinity;
 		if (start > at) {
 			const wait = tape.record(at, 0, 'wait', key, job.kind + ' · CPU busy', undefined, Math.min(cut, start));
 			if (wait) {
+				wait.hostVisit = visit;
 				wait.stage = 'Queued';
 				wait.waitingFor = job.foreground ? 'read' : 'write';
 			}
 		}
 		if (parse && start < cut) {
 			const entry = tape.record(start, 0, 'work', key, 'Accept #' + key, undefined, Math.min(cut, start + parse));
-			if (entry) entry.cpu = lane;
+			if (entry) {
+				entry.cpu = lane;
+				entry.hostVisit = visit;
+			}
 		}
 		const begin = start + parse;
 		if (process && begin < cut) {
 			const work = tape.record(begin, 0, 'work', key, job.kind + ' #' + key + ' · Node.js', undefined, Math.min(end, cut));
 			if (work) {
 				work.cpu = lane;
+				work.hostVisit = visit;
 				if (local) work.localWorkKind = host.machine;
 				if (end > batch.duration || end > cut) work.serviceEnd = end;
 			}

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { extras, kitShifts } from '../catalog';
 import { platform } from '../kit-platform';
+import { inletRise } from '../module-cargo';
 import { cargoPosition, ModuleTrace, type ModuleFrame } from '../module-trace';
 import { runModules } from '../modules';
 import { evidence, Playback } from '../playback';
@@ -801,6 +802,10 @@ describe('local handoffs', () => {
 		const done = p.pace.simulatedAt(handoff.sockets[2].transfer!.end);
 		expect(at(p, done).sockets[2].transfer).toBeUndefined();
 		expect(at(p, done).sockets[3].parcels).toEqual([0]);
+		// The receiving stack starts on the same bed as the handoff.
+		// It never disappears into a second inlet lift.
+		const receiver = at(p, done).sockets[3];
+		expect(inletRise(receiver, 0, 0, p.pace.screenAt(done))).toBe(0);
 		expect(at(p, 72).sockets[2].transfer?.column).toBe(1);
 		expect(at(p, 72).sockets[3].cargo).toMatchObject({ column: 0, from: -0.5 });
 		expect(at(p, 103).sockets[3].cargo).toMatchObject({ column: 3, to: 0.5 });

@@ -217,6 +217,10 @@ export function claim(
 				key,
 				text: title + ' · ' + (r.read?.hold || 'available'),
 				until: r.commitAt,
+				stock: {
+					row: code, buyer, ticket: hold, action: op, accepted,
+					expiry: Number(r.after?.expiry ?? 0), sold: !!r.after?.sold,
+				},
 			},
 			{ at: r.commitAt, pad: 2, op: accepted ? 'write' : 'read', key, text: detail },
 			{ at: r.commitAt + hop, pad: 1, op: 'reply', from: 2, key, text: result },

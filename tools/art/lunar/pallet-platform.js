@@ -27,7 +27,7 @@ const loopHub = -36;
 
 // Four native tiles per side, matching four half-tile steps from the
 // center to each fiber jack. Service chambers retain their full pitch.
-function foundation(m, frontWell, bare = false) {
+function foundation(m, frontWell, bare = false, printer = false) {
 	const span = pitch * 4;
 	for (const [width, h, tint, depth] of [
 		[span - 5, -13, ink, 3],
@@ -109,7 +109,7 @@ function foundation(m, frontWell, bare = false) {
 	}
 	// Two full tiles along +X from the left well and +Z from the right.
 	// The diagonal contacts now meet directly, without patch jacks.
-	if (frontWell) well(m, pitch, pitch);
+	if (frontWell && !printer) well(m, pitch, pitch);
 	else returnBed(m);
 }
 
@@ -128,7 +128,7 @@ function returnBed(m) {
 		for (const side of [-1, 1]) {
 			rail(11.4 * side, 9, 1.7, 1.55, chalk);
 			rail(14 * side, 8.5, 3, 3.5, iron);
-			rail(14 * side, 12, 3, 1, steel);
+			rail(14 * side, 12, 3.24, 1, steel);
 		}
 	}
 	// One low hoist below the ticket rollers. Its extended cast foot
@@ -301,7 +301,7 @@ function well(m, x, z, fixed = false) {
 		m.block(x, z + k * 23, 3.65, 17, 2.5, 1, green);
 	}
 	for (const width of [5, 20])
-		m.block(x, z, 4.25, width, width === 5 ? 28 : 7, 0.8, nickel).rotation.y = Math.PI / 4;
+		m.block(x, z, 4.25, width, width === 5 ? 28 : 7, width === 5 ? 0.8 : 0.92, nickel).rotation.y = Math.PI / 4;
 }
 
 // Shared insert, guide rails, active lamp. The plate drops over the contacts.
@@ -728,6 +728,7 @@ const builders = {
 	plinth: (m) => foundation(m, false, true),
 	base: (m) => foundation(m, false),
 	three: (m) => foundation(m, true),
+	paired: (m) => foundation(m, true, false, true),
 	return: reply,
 	printer,
 	assemble,
@@ -743,7 +744,7 @@ export function platformFrame(row, phase, width, height, ox, oy, size, route, re
 			builders[row](m, phase, route);
 			// Bake smaller, separately lit stock models at their native density.
 			for (let n = start; n < scene.children.length; ++n) {
-				if (row === 'clone' || row === 'spindle' || row === 'interlock' || row === 'equalizer')
+				if (row === 'paired' || row === 'clone' || row === 'spindle' || row === 'interlock' || row === 'equalizer')
 					scene.children[n].renderOrder = reverse ? scene.children.length - n : n;
 				if (size === 1) continue;
 				scene.children[n].position.multiplyScalar(size);

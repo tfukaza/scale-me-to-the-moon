@@ -159,6 +159,44 @@ async function toggleLocal(page, machine, drag) {
 	await tool.waitFor({ state: 'hidden' });
 }
 
+// Follow the purple read ticket through a jam. A rejected job can throw
+// sparks near the inlet, but cannot erase or displace the waiting seal.
+async function checkBrake(page) {
+	const sample = await pad(page, 0).evaluate(async (button) => {
+		const canvas = document.querySelector('.field canvas');
+		const ctx = canvas.getContext('2d');
+		const slider = document.querySelector('input[aria-label="Replay"]');
+		const bounds = canvas.getBoundingClientRect();
+		const plate = button.getBoundingClientRect();
+		const unit = bounds.width / canvas.width;
+		const x = Math.round((plate.left + plate.width / 2 - bounds.left) / unit);
+		const y = Math.round((plate.top - bounds.top) / unit);
+		const frames = {};
+		for (const ms of [0, 120, 250, 300, 500, 509, 510, 512, 515, 527, 530, 195]) {
+			slider.valueAsNumber = ms;
+			slider.dispatchEvent(new Event('input', { bubbles: true }));
+			await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+			const pixels = ctx.getImageData(x - 90, y - 96, 180, 75).data;
+			const ink = [];
+			for (let i = 0; i < pixels.length; i += 4) {
+				const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+				if (r > 113 && b - g > 24 && b > r && r > g) ink.push(i / 4);
+			}
+			frames[ms] = ink;
+		}
+		return frames;
+	});
+	assert.equal(sample[0].length, 0);
+	assert(sample[120].length >= 10 && sample[120].every(i => i % 180 < 40));
+	for (const t of [195, 250, 300, 500, 509, 510])
+		assert.deepEqual(sample[t], sample[120], 'Ticket moved before pickup at ' + t);
+	const left = ms => Math.min(...sample[ms].map(i => i % 180));
+	assert(left(510) < left(512) && left(512) < left(515) && left(515) < 90);
+	assert(sample[527].length > 4 * sample[120].length && left(527) > 90, 'Filled return at the opposite opening');
+	assert.equal(sample[530].length, 0);
+	console.log('  Held the same ' + sample[120].length + ' ticket pixels through loss, release and rewind');
+}
+
 async function workers(chapter, machine, service) {
 	const query = chapter + '&goal=2&extra=1';
 	await play(query, async (page) => {
@@ -284,6 +322,7 @@ try {
 	if (group === 'all' || group === 'sites') await sites();
 	if (group === 'all' || group === 'replicas') await replicas();
 	if (group === 'all' || group === 'workers') {
+		await play('render-farm&goal=2&extra=1', checkBrake);
 		await workers('render-farm', 'blender', 500);
 		await workers('upload-intake', 'celery', 160);
 	}

@@ -13,6 +13,8 @@ import { logArt, logFloor } from './log-floor';
 import { modem, modemArt } from './modem';
 import { uplink, uplinkArt } from './uplink';
 import { encoderArt, encoderFloor } from './encoder-floor';
+import { bucketArt, bucketFloor } from './bucket';
+import { mysqlArt, mysqlFloor } from './mysql';
 import { taskArt, taskFloor } from './task-machine';
 import { printerArt } from './printer-floor';
 import { assemble, assemblerArt } from './assembler';
@@ -55,7 +57,7 @@ const types = new Map([
 	['MySQL', 'mysql'],
 	['FFmpeg', 'ffmpeg'],
 	['Blender', printerArt],
-	['S3', 's3'],
+	['S3', bucketArt],
 	['Kafka', 'kafka'],
 	['Elasticsearch', 'elasticsearch'],
 	['Render farm', 'ffmpeg'],
@@ -92,6 +94,7 @@ export async function worksArt() {
 			uplinkArt,
 			modemArt,
 			logArt,
+			mysqlArt,
 			encoderArt,
 			processorArt,
 			podArt,
@@ -451,8 +454,8 @@ export function printFloor(
 		}
 		if (play.flights.cuts.has(key)) links.set(key, cable.switchable());
 		else cable.install();
-		if (decks.has(i) || tasks.has(i)) aprons[i].push(() => cable.frontPlug(c, false));
-		if (decks.has(j) || tasks.has(j)) aprons[j].push(() => cable.frontPlug(c, true));
+		if (decks.has(i) || tasks.has(i) || stations[i].bucket) aprons[i].push(() => cable.frontPlug(c, false));
+		if (decks.has(j) || tasks.has(j) || stations[j].bucket) aprons[j].push(() => cable.frontPlug(c, true));
 		// Use the same routed strand for the cut marker and its hit area.
 		if (cuts) {
 			const point = cable.impact(false, 0.5);
@@ -478,7 +481,9 @@ export function printFloor(
 			stations[i].kind === 'cache' ||
 			receipt.fitted?.[i]?.offline ||
 			stations[i].encoder ||
+			stations[i].bucket ||
 			stations[i].log ||
+			stations[i].mysql ||
 			tasks.has(i) ||
 			receipt.fitted?.[i]?.slotSources ||
 			sources[i]?.length ||
@@ -571,7 +576,7 @@ export function printFloor(
 		// Keep the counter over the actual rejection chute instead of
 		// covering a busy CPU, including on the upper editable floor.
 		if (cores?.bank.rack !== undefined) return [-88, groundOffset - 54];
-		if (play.bays[i]) return [-60, groundOffset + 7];
+		if (play.bays[i]) return [-92, groundOffset - 21];
 	});
 	function contactX(i: number, output?: number) {
 		return coords[i].x + (seats[i]?.[0] ?? (output === undefined ? 0 : outlets.get(output) ?? 0));
@@ -642,12 +647,13 @@ export function printFloor(
 				if (bay) {
 					localDecks[i]!(bay.installed ? bay.machine : undefined, reduced,
 						active && !m.localWorkKind ? ratio : -1);
-					if (!s.loss && s.waiting.length) waitingStack(c, x - 51, y + 13, s.waiting);
 					if (i === seat) registration(c, roofs[i].x, roofs[i].y, roofs[i].radius, bay.installed ? 'remove' : 'available');
 				} else if (s.log) logFloor(c, all['kafka'], all[logArt], x, y, s.log, screen, play.pace, reduced);
 				else if (tasks.has(i))
 					taskFloor(c, all[taskArt], all[localArt], x, y, skin === printerArt ? 'blender' : 'ffmpeg',
-						inUse?.tier ?? 1, s.worker, reduced, active ? ratio : -1, s.encoder, screen, play.pace);
+						inUse?.tier ?? 1, s.worker, reduced, active ? ratio : -1, s.encoder, screen, play.pace, m);
+				else if (s.mysql) mysqlFloor(c, all[mysqlArt], x, y, s.mysql, reduced);
+				else if (s.bucket) bucketFloor(c, all[bucketArt], x, y, s.bucket, reduced);
 				else if (s.encoder) encoderFloor(c, all[encoderArt], x, y, s.encoder, screen, play.pace, reduced);
 				else if (skin === 'elasticsearch' && active)
 					// One lens sweep per observed lookup, including a paused or rewound search.

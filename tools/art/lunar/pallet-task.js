@@ -3,8 +3,62 @@
 import { releaseFrame } from './models.js';
 import { finish } from './clockwork.js';
 import { iron, nickel, pewter, lamp } from './mechanics.js';
+import { atAxis, rollerSteel } from './pallet-cutaway.js';
 
-const graphite = 0x16212a, steel = 0x485764, green = 0x416456;
+const graphite = 0x16212a, steel = 0x485764;
+const half = 12 * Math.SQRT2, bed = 27.1;
+const pitch = Math.sqrt(1 - (14 / 24) ** 2);
+
+// The two wells sit on opposite half-tile centres. Turn the load at the
+// front stop, under the optical head. The left rollers follow +X, the
+// right ones -Z. Both rise through the same casing as the job cassettes.
+function chamber(m) {
+	m.block(-12, -12, 24.6, 39, 39, 34.6, graphite);
+	for (const reverse of [false, true]) {
+		const { box, shaft } = atAxis(m, reverse);
+		box(-half, half, 24.6, 23.5, 23.5, 0.56, pewter);
+		box(-half, half, 25.16, 21, 21, 0.35, graphite);
+		for (let k = -1; k <= 1; k++) shaft(k * 4.75, half, bed - 1.45, 1.45, 19, rollerSteel(k));
+		box(0, half - 10.3, 24.6, 12.2, 1.55, 4, nickel);
+		for (const s of [-1, 1]) {
+			box(-half + s * 9, half, 25.6, 1.4, 19, 1.5, steel);
+			shaft(-half + s * 6.7, half, 26.1, 0.98, 15.5, pewter);
+		}
+		box(-half, half, 25.6, 10.8, 14, 1, iron);
+		box(-half, half, 26.6, 5, 11, 0.6, nickel);
+	}
+	m.post(half, half, 24.6, 12, 1.4, graphite);
+	m.post(half, half, 26, 10, 0.3, nickel);
+	m.post(half, half, 26.3, 8, 0.1, iron);
+	for (const k of [-1, 0, 1]) m.shaft(half + 4 * k, half, 26.1, 1, 11, rollerSteel(k));
+}
+
+// Cover the nose of the open chamber last. The side columns, upper
+// header and low retaining rail hide the actual edges of the carton.
+function rim(m) {
+	for (const reverse of [false, true]) {
+		const { box, shaft } = atAxis(m, reverse);
+		box(-30, 30, 24.6, 5.2, 5.2, 34.6, steel);
+		box(-30, 32.8, 27, 2.2, 0.8, 29, pewter);
+		box(-30, 30, 25, 6.6, 6.6, 5, nickel);
+		box(-30, 30, 53, 6.6, 6.6, 6, iron);
+		box(0.5, 30.5, 24.6, 53, 4, 2.7, iron);
+		box(0.5, 30.5, 27.3, 53, 3, 0.8, nickel);
+		box(-16, 32.55, 24.6, 17, 0.8, 2, pewter);
+		for (const u of [6, 21]) shaft(u, 32.8, 25.8, 1.1, 0.9, pewter);
+	}
+	// Machine head bolts onto this plate at 51 projected pixels.
+	m.plate(66, 59.2, finish(graphite), 1.6);
+	m.plate(66.6, 60.8, finish(pewter), 1.2);
+	m.plate(64, 62, finish(iron), 51 / pitch - 62);
+}
+
+function collar(m, step) {
+	const height = 53 - step * 1.35;
+	m.post(half, half, height, 8.5, 60 - height, pewter);
+	m.post(half, half, height - 3, 11.5, 3, iron);
+	m.drum(half, half, height - 4.6, 10.5, 1.6, step === 4 ? lamp(0xacf2df) : finish(nickel));
+}
 function body(m) {
 	const width = 48 * Math.SQRT2;
 	m.block(0, 0, 0, width, width, 2.4, graphite);
@@ -20,6 +74,7 @@ function body(m) {
 	// The side rails accept either the queue pickup lenses or film output.
 	m.block(32.6, 0, 5, 0.8, 47, 14, graphite);
 	for (let p = -21; p <= 21; p += 4.2) m.block(33.2, p, 6, 0.96, 2, 12, pewter);
+	chamber(m);
 }
 
 // Slide each working strip up behind the stationary silver sill. A preview
@@ -57,6 +112,10 @@ export function taskFrame(kind, step, reverse) {
 	return releaseFrame((m, count, move, scene) => {
 		const start = count();
 		if (kind === 'body') body(m);
+		else if (kind === 'rim') rim(m);
+		else if (kind === 'lamp')
+			atAxis(m, !!step).box(-16, 32.55, 24.6, 17, 0.8, 2, lamp(step ? 0x79efc9 : 0x93dafa));
+		else if (kind === 'collar') collar(m, step);
 		else if (kind === 'film') film(m, step);
 		else cassette(m, kind, step);
 		for (let i = start; i < count(); i++) scene.children[i].renderOrder = reverse ? count() - i : i;

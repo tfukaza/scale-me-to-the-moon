@@ -41,7 +41,7 @@ export function coreFloor(
 		};
 	}
 	const paint = deckPainter(c, all, { x, y }, trace.pad, count > (stackOnly ? 1 : 2), bays,
-		layout, () => 'unwired', undefined, undefined, stackOnly);
+		layout, () => 'unwired', undefined, undefined, stackOnly || trace.bank.fixed);
 	const rack = trace.bank.rack;
 	if (rack !== 0 && rack !== 2 && rack !== 6) return paint;
 	const column = rack === 6 ? 4 : rack === 2 ? 1 : 0;

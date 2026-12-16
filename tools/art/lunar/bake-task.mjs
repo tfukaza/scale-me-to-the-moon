@@ -15,7 +15,9 @@ const frames = {};
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 try {
 	const page = await artStudio(browser);
-	for (const [kind, count] of Object.entries({ body: 1, film: 2, empty: 1, ready: 1, quick: 13, final: 13 })) {
+	for (const [kind, count] of Object.entries({
+		body: 1, rim: 1, collar: 5, lamp: 2, film: 2, empty: 1, ready: 1, quick: 13, final: 13,
+	})) {
 		const cells = frames[kind] = [];
 		for (let k = 0; k < count; k++) {
 			const image = await stableFrame(page, (args) => import('/pallet-task.js').then((m) => m.taskFrame(...args)),

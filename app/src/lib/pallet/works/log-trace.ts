@@ -15,6 +15,10 @@ export interface LogEvent {
 export class LogTrace {
 	readonly entries: Mark[] = [];
 	readonly events: LogEvent[] = [];
+	/** A disconnected reader can leave a retained sheet behind. Its stop
+	 * and skipped indicator only clear on pickup or actual removal. */
+	waiting?: Mark;
+	skipped = 0;
 	private readonly history: LogEvent[] = [];
 	private next = 0;
 	private time = -Infinity;
@@ -42,17 +46,30 @@ export class LogTrace {
 	}
 
 	seek(now: number) {
-		if (now < this.time) this.next = this.entries.length = this.events.length = 0;
+		if (now < this.time) this.next = this.entries.length = this.events.length = this.skipped = 0;
 		this.time = now;
 		while (this.next < this.history.length && this.history[this.next].at <= now) {
 			const event = this.history[this.next++];
 			if (this.events[0]?.at !== event.at) this.events.length = 0;
 			this.events.push(event);
+			if (event.entry === 1 || event.entry === 2) {
+				const bit = 1 << (event.entry - 1);
+				if (event.action === 'skip') this.skipped |= bit;
+				else this.skipped &= ~bit;
+			}
 			if (event.action === 'append') this.entries.push(event.mark);
 			else if (event.action === 'expire') {
 				const slot = event.mark.log!.slot;
 				this.entries.copyWithin(slot, slot + 1);
 				this.entries.length--;
+			}
+		}
+		this.waiting = undefined;
+		for (let i = 0; i < Math.min(2, this.entries.length); i++) {
+			const mark = this.entries[i];
+			if (mark.op === 'wait' && mark.until !== undefined && mark.until > now) {
+				this.waiting = mark;
+				break;
 			}
 		}
 	}

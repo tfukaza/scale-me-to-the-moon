@@ -1,16 +1,28 @@
 import { expect, it, vi } from 'vitest';
 import { campaign } from '../course';
 import { Playback } from '../playback';
+import { WorkerTrace } from '../worker-trace';
+import { EncoderTrace } from '../encoder';
+import type { Mark } from '../types';
 import { taskFloor } from '../task-machine';
 import { machines } from '../local-machine.json';
 import bench from '../task-machine.json';
 
 const crop = (f: number[]) => f.slice(0, 4);
+function canvas() {
+	const drawImage = vi.fn<(source: CanvasImageSource, ...coords: number[]) => void>();
+	const clip = vi.fn();
+	const restore = vi.fn();
+	const pen = {
+		drawImage, clip, restore, save: vi.fn(), rect: vi.fn(), beginPath: vi.fn(),
+	} as unknown as CanvasRenderingContext2D;
+	return { drawImage, clip, restore, pen };
+}
+
 function sample(id: string, pins: number[], pad: number, machine: 'blender' | 'ffmpeg') {
 	const play = new Playback(campaign.find((s) => s.key === 'kits/' + id + '/1')!, pins);
 	const station = play.stations[pad];
-	const drawImage = vi.fn<(source: CanvasImageSource, ...coords: number[]) => void>();
-	const pen = { drawImage } as unknown as CanvasRenderingContext2D;
+	const { drawImage, pen } = canvas();
 	const sheet = {} as HTMLImageElement;
 	return (at: number, reduced = false) => {
 		play.seek(at);
@@ -35,8 +47,65 @@ it('holds three finals while a preview cassette enters and exits the fourth gate
 it('opens the film bin only after a local encode and uses the host tool at its native pitch', () => {
 	const draw = sample('premiere', [1, 1, 1, 0, 0], 3, 'ffmpeg');
 	const early = draw(500);
-	expect(early[1]).toEqual(crop(machines.ffmpeg[1]));
+	expect(early).toContainEqual(crop(machines.ffmpeg[1]));
 	expect(early.at(-1)).toEqual(crop(bench.film[0]));
 	expect(draw(1750).at(-1)).toEqual(crop(bench.film[1]));
 	expect(draw(500)).toEqual(early);
+});
+
+it.each(['ffmpeg', 'blender'] as const)('moves the same shared box through %s and admits an overlapping slot from its own inlet', (machine) => {
+	const jobs: Mark[] = [
+		{ key: 1, pad: 1, from: 0, workerSlot: 0, at: 0, until: 100, op: 'work', text: 'first' },
+		{ key: 2, pad: 1, from: 0, workerSlot: 1, at: 50, until: 200, op: 'work', text: 'second' },
+	];
+	const pace = { screenAt: (t: number) => t * 10, simulatedAt: (t: number) => t / 10 };
+	const worker = machine === 'blender' ? new WorkerTrace(1, jobs, pace) : undefined;
+	const encoder = machine === 'ffmpeg' ? new EncoderTrace({ slots: 2, archive: false }, 1, jobs, 250) : undefined;
+	const { drawImage, pen, clip, restore } = canvas();
+	const sheet = {} as HTMLImageElement;
+	const frame = (at: number, reduced = false) => {
+		encoder?.seek(at);
+		worker?.seek(at);
+		drawImage.mockClear();
+		taskFloor(pen, sheet, sheet, 0, 0, machine, 2, worker, reduced, -1, encoder, pace.screenAt(at), pace);
+		const calls = drawImage.mock.calls;
+		const load = calls.findIndex(([, , sy, w]) => sy === 224 && w === 44);
+		if (load === -1) return;
+		expect(load).toBe(1);
+		expect(calls[load + 2].slice(1, 5)).toEqual(crop(bench.rim[0]));
+		const [, tape, , , , x, y] = calls[load];
+		return [tape, x + 22, y + 28];
+	};
+	expect(frame(0)).toBeUndefined();
+	expect(frame(8)).toEqual([44, -24, -23]);
+	expect(frame(17)).toEqual([44, -24, -38]);
+	expect(frame(50)).toEqual([44, 0, -24]);
+	expect(frame(83)).toEqual([44, 24, -38]);
+	expect(frame(92)).toEqual([44, 24, -23]);
+	expect(clip).toHaveBeenCalledTimes(2);
+	expect(restore).toHaveBeenCalledTimes(2);
+	expect(frame(100)).toBeUndefined();
+	expect(encoder?.visibleSince ?? worker?.visibleSince).toBe(100);
+	if (worker) expect(worker.progress[1]).toBeCloseTo(1 / 3);
+	expect(frame(117)).toEqual([88, -24, -38]);
+	expect(frame(117, true)).toEqual([88, 0, -24]);
+	expect(frame(200)).toBeUndefined();
+	expect(frame(83)).toEqual([44, 24, -38]);
+	expect(frame(117)).toEqual([88, -24, -38]);
+});
+
+it('uses the observed stock identity without restarting the tool for delivery or a receipt', () => {
+	const { drawImage, pen } = canvas();
+	const sheet = {} as HTMLImageElement;
+	const work: Mark = { key: 1, stockKey: 2, pad: 2, op: 'work', at: 0, text: 'sampled service' };
+	const sample = (mark: Mark, slots = 1) => {
+		drawImage.mockClear();
+		taskFloor(pen, sheet, sheet, 0, 0, 'blender', slots, undefined, false, 0.5,
+			undefined, undefined, undefined, mark);
+		return drawImage.mock.calls.find(([, , sy]) => sy === 224)?.[1];
+	};
+	expect(sample(work)).toBe(88);
+	expect(sample(work, 0)).toBeUndefined();
+	expect(sample({ ...work, op: 'reply' })).toBeUndefined();
+	expect(sample({ ...work, completesService: true })).toBeUndefined();
 });

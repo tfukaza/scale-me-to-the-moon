@@ -86,6 +86,11 @@ function strokeWindows(marks: readonly Mark[]) {
 	};
 	let firstChain: number | undefined, firstReturn: number | undefined;
 	for (const m of marks) {
+		// Keep the short lookups legible when they follow a much longer
+		// job. The wait, intake and work all refer to the same reservation.
+		const visit = m.hostVisit;
+		if (visit && m.at === visit.start && visit.end - visit.start <= 40)
+			stroke(visit.start, visit.end, 600);
 		if (m.localWorkKind && m.until !== undefined && !example.has(m.localWorkKind)) {
 			example.add(m.localWorkKind);
 			stroke(m.at, m.until, 1000);

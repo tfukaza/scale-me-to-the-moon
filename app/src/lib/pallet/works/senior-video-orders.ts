@@ -116,6 +116,7 @@ function shipment(s: Slip, t: Trace, card: ArchiveCard, visitTimes: Activity, ho
 				0,
 				cpu?.end,
 			);
+			if (read) handled.waitingFor = 'read';
 			if (cpu?.input) Object.assign(handled, cpu.input);
 		}
 	}

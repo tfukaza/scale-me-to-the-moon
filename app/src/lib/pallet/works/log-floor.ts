@@ -1,6 +1,7 @@
 import type { LogTrace } from './log-trace';
 import { machineColumn } from '../../factory/machine-cycle';
 import type { ReplayPace } from './replay-pace';
+import { elapsedFrames } from '../../ui/animation-frames';
 
 export const logArt = '/machines/pallet-log.png';
 
@@ -27,7 +28,7 @@ export function logFloor(
 	const active = elapsed >= 0 && elapsed < 600 && screen < pace.length;
 	let motor = false;
 	let green = 0;
-	let red = 0;
+	let red = log.skipped;
 	if (active) {
 		for (const event of log.events) {
 			if (event.entry < 1 || event.entry > 2) continue;
@@ -37,8 +38,30 @@ export function logFloor(
 			if (event.action === 'pickup') green |= bit;
 		}
 	}
-	const pose = reduced ? (motor ? 3 : 0) : machineColumn(motor ? elapsed : screen, motor);
+	// Feed the edit once, then stop the capstan until the reader returns.
+	// A resumed reader pulls a copy. Skipping leaves the sheet in the file.
+	const hold = log.waiting;
+	const heldFor = hold ? Math.max(0, screen - pace.screenAt(hold.at)) : 0;
+	let pose = reduced ? (motor ? 3 : 0) : machineColumn(motor ? elapsed : screen, motor);
+	let stop = 0;
+	if (hold) {
+		// End on the same closed shoe at which the subsequent pickup starts.
+		motor = true;
+		pose = reduced ? 3 : machineColumn(Math.min(300, heldFor), true);
+		stop = reduced ? 6 : Math.min(6, 1 + elapsedFrames(heldFor));
+	} else if (log.skipped) stop = 7;
+	else if (green && !reduced) {
+		for (let i = 0; i < Math.min(2, log.entries.length); i++) {
+			const entry = log.entries[i];
+			if (entry.op === 'wait' && entry.until === log.events[0].at) {
+				motor = elapsed < 300;
+				pose = motor ? machineColumn(300 + elapsed, true) : machineColumn(screen, false);
+				stop = Math.max(0, 4 - elapsedFrames(elapsed));
+			}
+		}
+	}
 	c.drawImage(reel, pose * 136, motor ? 132 : 0, 136, 132, x - 68, y - 132, 136, 132);
+	frame(c, file, x, y - 28, 22 + stop);
 	frame(c, file, x, y, 0);
 	for (let i = 0; i < Math.min(2, log.entries.length); i++) {
 		const mark = log.entries[i];

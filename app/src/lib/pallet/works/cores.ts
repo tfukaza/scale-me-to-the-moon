@@ -1,5 +1,6 @@
 import { cargoColumn } from '../cargo';
-import { emptyBay, type Bay, type ModuleFrame } from './module-trace';
+import { queueParcel } from './module-cargo';
+import { emptyBay, type Bay, type ModuleFrame, type ReturnStroke } from './module-trace';
 import { departure, type ReplayPace } from './replay-pace';
 import type { Fitted, Mark, Socket } from './types';
 
@@ -31,14 +32,17 @@ export function moveCores(sockets: readonly Socket[], pins: readonly number[], f
  * that module's inlet. The host can print a return while all its CPUs work. */
 export class CoreTrace {
 	readonly sockets: Bay[] = [emptyBay(), emptyBay()];
-	readonly host = { working: false, returning: false, returnPhase: 0, offline: false, refused: false };
+	readonly host = {
+		working: false, returning: false, returnPhase: 0, offline: false, refused: false,
+		returns: new Array<ReturnStroke | undefined>(2),
+	};
 	readonly frame: ModuleFrame;
 	/** One rack is shared by all CPUs, including the lower floor. */
 	waiting = 0;
 	readonly spills: Mark[] = [];
 	private readonly jobs: Pass[] = [];
 	private readonly incidents: Mark[] = [];
-	private readonly replies: { start: number; end: number }[] = [];
+	private readonly replies: ReturnStroke[] = [];
 	private first = 0;
 	private last = -1;
 
@@ -54,9 +58,20 @@ export class CoreTrace {
 		const width = bank.stackOnly ? 1 : 2;
 		if (bank.count > width) for (const socket of this.sockets) socket.lower = emptyBay();
 		const pending = new Set<string>();
+		const free = [0, 0];
 		for (const m of marks) {
-			if (m.from === pad && m.pad !== pad && m.op === 'reply')
-				this.replies.push({ start: pace.screenAt(departure(m)), end: pace.screenAt(m.at) });
+			if (m.from === pad && m.pad !== pad && (m.op === 'reply' || (m.op === 'drop' && m.version !== undefined))) {
+				// A read returns the actual copy, even a stale one. A save
+				// sends a receipt. Nothing allocates another CPU for either.
+				const read = m.request ? m.request.operation === 'Read' : bank.tool === 'clone';
+				const start = pace.screenAt(departure(m)), end = pace.screenAt(m.at);
+				const column = cargoColumn(m.key, read && !!m.version, m.version);
+				// Two sight glasses sample simultaneous returns. Additional
+				// replies still light the printer without jumping into view.
+				const side = start >= free[0] ? 0 : start >= free[1] ? 1 : undefined;
+				if (side !== undefined) free[side] = end;
+				this.replies.push({ start, end, column, side });
+			}
 			if (m.pad !== pad) continue;
 			if (m.op === 'off' || m.op === 'drop') this.incidents.push(m);
 			if (m.workerSlot === undefined || m.until === undefined) continue;
@@ -88,6 +103,7 @@ export class CoreTrace {
 		this.waiting = this.spills.length = 0;
 		host.offline = host.refused = host.returning = host.working = false;
 		host.returnPhase = 0;
+		host.returns.fill(undefined);
 		for (const m of this.incidents) {
 			if (m.at > now) break;
 			if (m.op === 'off' && (m.until ?? Infinity) > now) host.offline = true;
@@ -106,8 +122,8 @@ export class CoreTrace {
 			if (cargo.end <= screen) continue;
 			if (wait) {
 				this.waiting++;
-				if (!bay.queued) bay.stackLift = cargo;
-				if (bay.queued++ < 3) bay.parcels.push(cargo.column);
+				bay.queued++;
+				queueParcel(bay, cargo.column, cargo);
 			} else {
 				bay.cargo = cargo;
 				bay.motor = cargo;
@@ -119,6 +135,7 @@ export class CoreTrace {
 			if (reply.start > screen) break;
 			if (reply.end <= screen) continue;
 			host.returning = true;
+			if (reply.side !== undefined) host.returns[reply.side] = reply;
 			host.returnPhase = 1 + Math.min(4, Math.floor((5 * (screen - reply.start)) / (reply.end - reply.start)));
 		}
 	}
@@ -130,5 +147,5 @@ function clear(bay: ReturnType<typeof emptyBay>) {
 	bay.phase = bay.queued = bay.parcels.length = 0;
 	bay.cargo = undefined;
 	bay.motor = undefined;
-	bay.stackLift = undefined;
+	bay.stackLifts.length = 0;
 }

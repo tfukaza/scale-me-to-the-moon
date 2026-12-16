@@ -1,5 +1,6 @@
 // A single local worker on the compact Node.js service deck. Machines
 // use their full-size jigs, resized in the foundry before illumination.
+import { atAxis, rollerSteel } from './pallet-cutaway.js';
 import { releaseFrame } from './models.js';
 import { storage } from './storage.js';
 import { celery } from './dispatch.js';
@@ -9,6 +10,52 @@ import { iron, nickel, pewter, dark, lamp } from './mechanics.js';
 
 const ink = 0x15212a, green = 0x2d5649, enamel = 0x487860, alloy = 0xb7c5be;
 const socket = 12 * Math.SQRT2;
+
+// Two mirror-image transfer galleries replace the deck's side louvres.
+// Each well, roller and guide shoe is inside the four-tile sill. One
+// channel climbs to the spindle, the other carries the finished packet out.
+const rail = -24 * Math.SQRT2;
+function galleries(m) {
+	for (const mirror of [true, false]) {
+		const { box, shaft, post, bar } = atAxis(m, mirror);
+		box(22, rail, 12.55, 82, 34, 1.2, ink);
+		box(23, rail, 13.75, 79, 31, 1.15, 0x26343b);
+		for (let n = 0; n < 5; n++)
+			shaft(14 + n * 5.6, rail, 15.95, 1.95, 22, rollerSteel(n));
+		for (const u of [0, 36 * Math.SQRT2]) {
+			box(u, rail, 14.91, 22, 23, 1.8, pewter);
+			box(u, rail, 16.71, 20, 21, 0.6, ink);
+			for (const d of [-1, 1]) shaft(u + d * 8.2, rail, 17.6, 1.2, 19, iron);
+			const direction = mirror ? -1 : 1;
+			for (const d of [-1, 1])
+				bar([u - direction * 3, rail + d * 5, 17.9], [u + direction * 2, rail, 17.9], 1.2, alloy);
+		}
+		for (const sign of [-1, 1]) {
+			const side = rail + sign * 13.4;
+			box(23, side, 15, 78, 4.4, 4, iron);
+			box(23, side, 19, 78, 3.4, 1.4, alloy);
+			for (const u of [-8, 12, 39, 59]) {
+				box(u, side, 19.3, 5.2, 4.3, 2, enamel);
+				post(u, side, 21.3, 1.15, 0.9, nickel);
+			}
+		}
+	}
+}
+
+// Drop a mechanical stop into the inlet travel. Its pale crossbar and
+// amber end caps remain lifted while a real request waits for a CPU.
+function brake(m, step) {
+	const { box, post } = atAxis(m, true);
+	for (const d of [-13.6, 13.6]) {
+		post(36, rail + d, 20.5, 2.4, 2 + step * 2, iron);
+		post(36, rail + d, 22.5 + step * 2, 2, 2, step ? lamp(0xffb55a) : pewter);
+	}
+	if (step) {
+		box(36, rail, 18.1 + step * 2, 3, 25.7, 3.5, ink);
+		for (let i = -2; i <= 2; i++) box(36, rail + i * 4.9, 21.6 + step * 2, 3.2, 4.4, 1.4,
+			i % 2 ? iron : lamp(0xffce87));
+	}
+}
 
 function chassis(m, vacant) {
 	// The launch grid advances 24 across and 14 down per side. Keep all
@@ -48,12 +95,8 @@ function chassis(m, vacant) {
 			wall(corner, 66, 2.1, 4, 2, 8.3, iron);
 			wall(corner, 67, 3.1, 2, 1, 6.8, pewter);
 		}
-		// Side louvres occupy the room behind the well on both flanks.
-		wall(13, -33, 12.5, 68, 31, 2, green);
-		wall(14, -33, 14.5, 55, 22, 1, ink);
-		for (let n = -5; n <= 5; n++) wall(14 + 5 * n, -33, 15.5, 2.6, 20, 1, pewter);
-		for (const n of [-16, 43]) wall(n, -33, 14.5, 3, 28, 2.5, alloy);
 	}
+	galleries(m);
 	// The standard JS head sits eight pixels left of center. Its coupler
 	// and the raised sill are part of the chassis, even without a module.
 	const hub = [-36 - 4 * Math.SQRT2, -36 + 4 * Math.SQRT2];
@@ -168,12 +211,13 @@ function media(m, id, phase) {
 }
 
 export function localFrame(id, phase, icon, reverse) {
-	const deck = id === 'deck' || id === 'empty';
+	const deck = id === 'deck' || id === 'empty' || id === 'brake';
 	return releaseFrame((m, count, move, scene) => {
 		const start = count();
 		const scale = deck ? 1 : (icon ? 0.43 : 1) *
 			(id === 'celery' ? 0.72 : id === 'sqlite' ? 1.02 : 0.87);
-		if (deck) chassis(m, id === 'empty');
+		if (id === 'brake') brake(m, phase);
+		else if (deck) chassis(m, id === 'empty');
 		else if (id === 'sqlite') ledger(m, phase);
 		else if (id === 'celery') press(m, phase);
 		else media(m, id, phase);

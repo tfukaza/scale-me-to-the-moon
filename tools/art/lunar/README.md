@@ -4,6 +4,10 @@ Run the game from `app` with `npm run dev` and open [/preview/factory-art](http:
 
 ## Animation and recordings
 
+Run `node record-pace.mjs chambers` to capture [the brake, task beds and S3](../../../docs/game/recordings/integrated-handoffs.mp4) and [the two claim rules and reader positions](../../../docs/game/recordings/holds-and-edits.mp4). Run `node record-pace.mjs banks` to follow [twenty trays and a readback](../../../docs/game/recordings/waiting-chambers.mp4). These are native desktop crops with the shared capture clock. See the [viewing notes](../../../docs/game/machine-handoffs.md) for the cut times and the stationary objects to check.
+
+Rebuild individual castings with `node bake-local.mjs`, `node bake-task.mjs`, `node bake-bucket.mjs`, `node bake-log.mjs`, `node bake-mysql.mjs` or `node bake-platform.mjs`. Append `--verify` to compare the registered frames to the checked-in art. Run `node verify-local.mjs workers` for the parked ticket, losses, release, rewind and two capacity experiments. The paused ticket comparison reads native canvas pixels at fractional desktop density.
+
 The game and recorders share [the 30 fps setting](../../../app/src/lib/ui/animation-rate.json). Use `capture-rate.mjs` when recording a new comparison. `frameStep` advances by the difference between successive rounded timestamps so thirty frames cover exactly one second. `pauseForCapture` positions the camera between browser refreshes before playback begins. Trigger edits by elapsed time with `frameAt`.
 
 With the game running, run `node verify-animation.mjs --desktop` from this directory for desktop timing. Omit the flag for desktop and phone checks. Run `node --test capture-rate.test.mjs` for long captures and edits across cuts. Rebuild [Node.js](../../../docs/game/recordings/access-check.mp4) with `node record-pace.mjs access` and [RabbitMQ](../../../docs/game/recordings/broker-lanes.mp4) with `node record-pace.mjs queues`. Earlier study footage retains its original timing.

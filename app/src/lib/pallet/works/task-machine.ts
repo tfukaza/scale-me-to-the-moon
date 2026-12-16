@@ -1,7 +1,8 @@
-import { stamp } from '../cargo';
+import { aperture, box, stamp } from '../cargo';
 import type { WorkerTrace } from './worker-trace';
 import type { EncoderTrace } from './encoder';
-import type { ReplayPace } from './replay-pace';
+import type { ReplayScale } from '../../game/pace';
+import type { Mark } from './types';
 import tools from './local-machine.json';
 import bench from './task-machine.json';
 
@@ -11,6 +12,26 @@ export const taskArt = '/machines/pallet-task.png';
 // follows the projected left wall at exactly the deck's native resolution.
 const gateX = [-15, -5, 5, 15];
 const gateY = [-9, -3, 3, 9];
+
+function ease(t: number) {
+	const p = Math.max(0, Math.min(1, t));
+	return p * p * (3 - 2 * p);
+}
+
+/** Follow the two perpendicular roller beds. The cargo's bottom centre
+ * is seven pixels below its contact point. At each end the same box
+ * passes behind the near edges of the well, then behind the casing. */
+function shuttle(c: CanvasRenderingContext2D, x: number, y: number, job: Mark, phase: number) {
+	const leg = Math.min(phase, 1 - phase);
+	const step = Math.round(24 * ease((0.42 - leg) / 0.25));
+	const sink = Math.round(27 * ease(1 - leg / 0.17));
+	if (sink === 27) return;
+	const u = x + (phase < 0.5 ? -step : step);
+	const v = y - 16 - 22 + 14 - Math.round(14 * step / 24);
+	if (sink) aperture(c, u, v, 14);
+	box(c, u, v + 7 + sink, job.stockKey ?? job.key, job.version ?? 1);
+	if (sink) c.restore();
+}
 
 /** The host's removable tool, now bolted onto its own two-tile chassis.
  * The right side stays open for the queue lenses or the local film bin. */
@@ -27,27 +48,32 @@ export function taskFloor(
 	activity = -1,
 	encoder?: EncoderTrace,
 	screen?: number,
-	pace?: ReplayPace,
+	pace?: ReplayScale,
+	activityMark?: Mark,
 ) {
 	const slots = encoder?.fitting.slots ?? capacity;
 	const poses = tools.machines[machine];
-	let phase = worker ? worker.busy ? worker.ratio : -1 : activity;
-	if (encoder) {
-		phase = -1;
-		const job = encoder.active;
-		if (job && pace && screen !== undefined) {
-			const start = pace.screenAt(job.at);
-			const end = pace.screenAt(job.serviceEnd ?? job.until!);
-			phase = end <= start ? 1 : Math.max(0, Math.min(1, (screen - start) / (end - start)));
-		}
+	const observed = activityMark?.op === 'work' && !activityMark.completesService ? activityMark : undefined;
+	const load = encoder ? encoder.active : worker ? worker.active : observed;
+	const visibleSince = encoder?.visibleSince ?? worker?.visibleSince;
+	let phase = load && slots ? worker?.ratio ?? activity : -1;
+	if (load && visibleSince !== undefined && pace && screen !== undefined) {
+		const start = pace.screenAt(visibleSince);
+		const end = pace.screenAt(load.serviceEnd ?? load.until!);
+		phase = end <= start ? 1 : Math.max(0, Math.min(1, (screen - start) / (end - start)));
 	}
 	if (phase >= 0 && reduced) phase = 0.5;
 	stamp(c, sheet, x, y, bench.body[0]);
-	stamp(c, local, x, y - 20, poses[slots ? 1 : 0]);
+	if (slots && load && phase >= 0) shuttle(c, x, y, load, phase);
+	const contact = Math.round(4 * ease((0.15 - Math.abs(phase - 0.5)) / 0.08));
+	stamp(c, sheet, x, y, bench.collar[contact]);
+	stamp(c, sheet, x, y, bench.rim[0]);
+	if (slots && load && phase >= 0 && !contact) stamp(c, sheet, x, y, bench.lamp[Number(phase > 0.5)]);
+	stamp(c, local, x, y - 51, poses[slots ? 1 : 0]);
 	if (slots) {
 		const steps = poses.length - 3;
 		const frame = phase < 0 ? 0 : Math.min(steps, 1 + Math.floor(steps * phase));
-		stamp(c, local, x, y - 20, poses[2 + frame]);
+		stamp(c, local, x, y - 51, poses[2 + frame]);
 	}
 	for (let i = 0; i < gateX.length; i++) {
 		const job = worker?.slots[i];

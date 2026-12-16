@@ -11,6 +11,7 @@ function timed(job: Mark): job is Service {
  * in view while every overlapping pickup still lights its own intake. */
 export class WorkerTrace {
 	private readonly services: Service[] = [];
+	private readonly overlaps = new Map<Service, number>();
 	private readonly running: Service[];
 	private next = 0;
 	private time = -Infinity;
@@ -26,6 +27,7 @@ export class WorkerTrace {
 		private readonly pace?: ReplayScale,
 	) {
 		let count = 0;
+		let release = -Infinity;
 		for (const m of marks) {
 			if (m.pad !== pad || m.op !== 'work' || m.completesService) continue;
 			// A journal cut off mid-service ends before the motor does. Park
@@ -35,6 +37,10 @@ export class WorkerTrace {
 					? { ...m, until: m.serviceEnd }
 					: m;
 			if (!timed(job)) continue;
+			// The first unfinished service owns the single cutaway. Other
+			// jobs already have their own cassette and real service progress.
+			if (job.at < release && job.until > release) this.overlaps.set(job, release);
+			release = Math.max(release, job.until);
 			this.services.push(job);
 			if (job.workerSlot !== undefined) count = Math.max(count, job.workerSlot + 1);
 		}
@@ -50,6 +56,11 @@ export class WorkerTrace {
 
 	get active(): Service | undefined {
 		return this.busy ? this.running[0] : undefined;
+	}
+
+	get visibleSince() {
+		const job = this.active;
+		return job && (this.overlaps.get(job) ?? job.at);
 	}
 
 	seek(now: number) {
