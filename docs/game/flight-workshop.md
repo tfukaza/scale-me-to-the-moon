@@ -98,6 +98,16 @@ Where signals cross, cream requests and cyan replies travel on separate strands 
 
 At 0 seconds the clip follows an allowed lookup. At 5 seconds a private hit slips through Clone. At 11 seconds the reversed tools stop the same request. Reproduce it with `node tools/art/lunar/record-pace.mjs access`.
 
+Pause on **Fin draft** at 3,215 ms. Each trip between the crew and Node.js takes 4 ms. Each tool that handles the request takes 20 ms. A round trip to Redis takes 12 ms and frees the CPU while the request is away.
+
+| First tool | Follow the tray | Crew receives |
+| --- | --- | --- |
+| Clone, 8 s expiry | Clone finishes at 3,239 ms. Redis returns a copy at 3,251 ms. Filter stays idle. | Private draft at 3,255 ms, 40 ms after dispatch |
+| Clone, 2 s expiry | The copy expired. When the miss comes back at 3,251 ms, Filter starts checking membership. | Refusal at 3,275 ms, after 60 ms |
+| Members Filter, 8 s expiry | Filter stops the request at 3,239 ms. Neither Clone nor Redis runs. | Refusal at 3,243 ms, after 28 ms |
+
+Shortening the expiry hides this particular leak but spends 4,000 tokens. Try the next public request with Filter first. The nozzle clears Filter at 3,331 ms and crosses the joint into Clone. In separate bays a miss returns through the inlet and a hit still skips Filter.
+
 Follow the three red plates to Redis and the moving lens to Elasticsearch. The cache claw still uses the same shelf anchors as the CDN. An old citation can come from either the saved answer or the index. A generated answer enters Redis only on completion. Two overlapping misses both cost tokens. Evicting an edited key also keeps an older, unfinished generation from putting it back.
 
 ## The crane and its staging rack
