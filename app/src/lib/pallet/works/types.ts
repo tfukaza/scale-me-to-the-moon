@@ -27,6 +27,8 @@ export interface Socket {
 	stackOnly?: boolean;
 	/** A waiting rack is fitted directly at the ground-level intake. */
 	waitingRack?: boolean;
+	/** Routes reads accompanied by a previous save receipt. */
+	receiptRoute?: boolean;
 	/** The mask mounted on the direct reader's selector. */
 	readSelection?: boolean;
 	/** Membership rule carried by the access Filter when it is installed. */
@@ -123,6 +125,8 @@ export interface Check {
 	bill?: { text: string; pad?: number };
 	/** Index of the sampled event that explains this measurement. */
 	focus?: number;
+	/** Inclusive deadline for this result, in simulated milliseconds from the start. */
+	dueAt?: number;
 	name: string;
 	value: number;
 	target: number;

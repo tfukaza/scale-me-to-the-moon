@@ -1,6 +1,6 @@
 # World coordinates and depth in the workshop
 
-The desktop workshop uses one [camera](../../app/src/lib/pallet/works/workshop-camera.ts) to register foundations, project the physical floor and convert pointer positions. Stacked Node.js tools, adjoining chambers, their moving loads and the outboard crane now use positions relative to their parent. The remaining work covers moving storage and worker hardware.
+The desktop workshop uses one [camera](../../app/src/lib/pallet/works/workshop-camera.ts) to register foundations, project the physical floor and convert pointer positions. Stacked Node.js tools, adjoining chambers, their moving loads and the outboard crane now use positions relative to their parent. The same projection now places PostgreSQL drawers, RabbitMQ racks and the Celery press.
 
 ## A missed roof in Preview rush
 
@@ -64,4 +64,14 @@ Cache static overlap relationships when the layout changes. Reuse working storag
 - [x] [Test two crossing fibers](../../tools/art/lunar/verify-fiber-depth.mjs). Reversing submission and varying the future outage left zero changed pixels in intact crossings and the expected cut endpoints. The rear pulse changed 108 pixels and its loss burst changed 58. Neither touched the foreground jacket.
 - [x] Register the joined module and its moving box. Check the lip, open window and reversed depth through rewind on both approaches. Confirm exactly one box.
 - [x] Register the outboard crane and its moving lift. Test the arm, transparent openings, both reaches and rewind at two desktop pixel ratios.
-- [ ] Apply the same rules to PostgreSQL, RabbitMQ and Celery. Retire their duplicated offsets as each case passes. Compare a failed and a passing build with the same seed before and after migration. Verify identical measurements and smooth 1× playback.
+- [x] Register PostgreSQL, RabbitMQ and Celery. Compare drawer masks, row occlusion, press contacts and measured outcomes during playback and rewind.
+
+## Storage, queues and workers
+
+**PostgreSQL.** The [mounts](../../app/src/lib/pallet/vault-mounts.ts) locate the receiver, apron, outgoing copy, two front rows and three side drawers relative to the same foundation. Each drawer carries five positions and its own mask. Moving by (−2, −4) projected half steps translated every clipped row and the carton by (−24, −28) native pixels. [The drawing test](../../app/src/lib/pallet/__tests__/vault-mounts.test.ts) follows the third drawer through release and rewind. The former rectangular target missed all 910 solid pixels sampled across the upper ear. The same probe after registration missed zero. [The desktop check](../../tools/art/lunar/verify-local.mjs) tests both the metal and open sky at two viewport sizes.
+
+In The morning edition, the primary changes to v2 at 45 ms. Select the clock at the failed delivery to see the primary at v2 and the replica at v1 at 154 ms. The replica still reads v1 at 231 ms, then shows v2 at 232 ms. The plates follow the selected row and disappear during motion. The finish hides the plates because both shelves have caught up. Changing the receipt route kept Rae's 53 ms trip but raised the result from 7/8 to 8/8. Breaking news independently committed at 45 ms, replied locally at 53 ms, applied at 132 ms and confirmed both sites at 144 ms.
+
+**RabbitMQ.** The top of the second queue extended beyond the old target. [The live broker check](../../tools/art/lunar/verify-broker.mjs) probes the head and open space at 1360×810 and 1024×680, DPR 1.25 and 2. At 460 ms the upper carton's silhouette had 378 visible pixels and 31 hidden by its own lip. All twelve machine crops matched across the change, including retries after a crash.
+
+**Celery.** [The press](../../app/src/lib/pallet/works/task-machine.ts) registers 24 positions per foundation. Each occupied pose paints one independent carton and restores only the metal in front. Sixteen 160×160 crops matched the previous render through rewind. On Agent platform the same Monday traffic scored 12/15 at $43/hr without Express and 15/15 at $48/hr with one Express slot. The press test held 30 fps and the broker test sampled 30.3 fps, both with a 33.4 ms p95 gap. Pause held the scene still.

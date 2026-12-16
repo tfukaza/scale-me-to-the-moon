@@ -251,10 +251,11 @@ function report(card: PoolCard, fitted: Fitted[], jobs: Job[], leases: number, e
 	const featured = new Set(first.values());
 	for (const group of samples) for (const job of group.values()) featured.add(job);
 	const marks = Array.from(featured).flatMap((job) => job.history).sort(sort);
-	const checks: Check[] = card.waves.map(({ name }, wave) => {
+	const checks: Check[] = card.waves.map(({ name, at }, wave) => {
 		const focus = failed.get(wave);
 		return {
 			name,
+			dueAt: at + card.deadlineMs,
 			value: rooms.reduce((n, room) => n + room.waves[wave].onTime, 0),
 			target: rooms.reduce((n, room) => n + room.waves[wave].sent, 0),
 			...(focus && { focus: marks.indexOf(focus) }),

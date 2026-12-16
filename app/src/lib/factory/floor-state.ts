@@ -18,6 +18,8 @@ export interface FloorState {
 	readLine?(id: string): QueueLine | undefined;
 	recentRefusal?(id: string): boolean;
 	condition(id: string): string;
+	/** Optional customer-facing label for work currently in service at each machine. */
+	workLabels?: ReadonlyMap<string, string>;
 	/** Recent hits and misses at a cache machine, when the simulation tracks them. */
 	cache?(id: string): CacheReading | undefined;
 	connections?(id: string): ConnectionReading | undefined;

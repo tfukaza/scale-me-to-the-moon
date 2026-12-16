@@ -126,7 +126,7 @@ const durable: StoryPage[] = [
 
 export const fulfillmentScripts: Record<string, GuidedScript> = {
 	'task-chain': tutorial(chain, [
-		measure('Measure checkout','Select Measure. Look for a shipment that beats its reservation.', c => 'Premature shipments' in c.metrics),
+		measure('Measure checkout','Select Measure. Follow Lina’s order #1 on both Celery workers. Which job finishes first?', c => 'Premature shipments' in c.metrics),
 		setting('workflow','One at a time','Set [[Workflow]] to [[One at a time]] on Node.js. See what the second worker gives up.', [
 			page('Make every job wait?', 'Parallel works for independent parcels. Here jobs can overtake each other. [[One at a time]] waits for each job to end, leaving the second worker idle. Will waiting alone keep the sold-out bag off the van?'),
 		], 'Celery chain'),
@@ -144,7 +144,7 @@ export const fulfillmentScripts: Record<string, GuidedScript> = {
 		final('Select Measure. Check the print times and addresses.'),
 	], 'Lina’s label showed the trail station. Using the order ID put her update and print request in the same line. The other worker could handle another order at the same time, so all three correct labels made pickup.'),
 	'order-recovery': tutorial(recovery, [
-		measure('Measure the dispatcher','Select Measure. After Healthy practice, choose Try the restart and measure again. Watch orders 2 and 3.', c => 'Orders shipped by 11 s' in c.metrics),
+		measure('Measure the dispatcher','Select Measure. After Healthy practice, select Return to graded goal and measure again. Watch orders 2 and 3 at the restart.', c => 'Orders shipped by 11 s' in c.metrics),
 		{ id:'add-db',title:'Add PostgreSQL',detail:'Build [[PostgreSQL]] to store confirmations outside Node.js.',intro:durable,done:c=>c.board.nodes.some(n=>n.tool==='db'),cue:{kind:'build',tool:'db', near: 'app' } },
 		{ id:'connect-db',title:'Connect Node.js to PostgreSQL',detail:'Connect Node.js to PostgreSQL so it can write the checklist.',done:c=>linked(c.board),cue:{ kind: 'connect', from: app, to: 'db' } },
 		setting('tracking','PostgreSQL','Set [[Order progress]] to [[PostgreSQL]] in Node.js. A cable alone leaves the checklist in memory.',[]),

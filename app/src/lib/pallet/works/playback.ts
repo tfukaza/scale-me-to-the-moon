@@ -189,6 +189,16 @@ export class StationView {
 	outgoing?: Stroke;
 	/** The front hoist is lane zero. Subsequent drives have independent drawers. */
 	readonly drives: (Mark | undefined)[] = [];
+	/** A side lane may commit during the front reader's stroke. A tag
+	 * identifies the record actually on display, including that snapshot. */
+	get exposedShelf() {
+		return this.drives[0]?.shelf ?? this.shelf;
+	}
+	exposedRow(key: number) {
+		const rows = this.exposedShelf;
+		for (let i = 0; i < rows.length; i++) if (rows[i].key === key) return i;
+		return -1;
+	}
 	/** A repeating cam may coast between rapid identical hits. Work and
 	 * the shelf still refer to the exact reservation under the playhead. */
 	cachePose?: Stroke;

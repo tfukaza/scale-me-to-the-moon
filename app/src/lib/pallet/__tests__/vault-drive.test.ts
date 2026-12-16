@@ -1,3 +1,4 @@
+import { vaultMounts } from '../vault-mounts';
 import { expect, it, vi } from 'vitest';
 import { drawDrives, vault, waitingDock } from '../vault';
 import type { Mark } from '../../game/packet-mark';
@@ -133,7 +134,7 @@ it('seats the waiting tray before the side press comes out, but never repeats a 
 	const job: Mark = { at: 60, until: 92, pad: 2, diskLane: 1, op: 'read', key: 3, version: 1, text: '' };
 	const side = (at: number, mark = job) => {
 		drawImage.mockClear();
-		drawDrives(ctx, {} as HTMLImageElement, 0, 0, [undefined, mark], at, false);
+		drawDrives(ctx, {} as HTMLImageElement, vaultMounts({ x: 0, y: 0 }), [undefined, mark], at, false);
 		return drawImage.mock.calls.map((call) => call.slice(1, 7));
 	};
 	expect(side(60).at(-1)).toEqual([0, 260, 44, 36, waitingDock.x - 22, waitingDock.y - 34]);
@@ -148,7 +149,7 @@ it('seats the waiting tray before the side press comes out, but never repeats a 
 it('seats the same registered box in the side drawer under its occluding housing', () => {
 	const { ctx, drawImage, rect, restore } = drawing();
 	const job: Mark = { at: 0, until: 32, pad: 2, diskLane: 1, from: 1, op: 'read', key: 2, version: 2, text: '' };
-	drawDrives(ctx, {} as HTMLImageElement, 0, 16, [undefined, job], 24, false);
+	drawDrives(ctx, {} as HTMLImageElement, vaultMounts({ x: 0, y: 16 }), [undefined, job], 24, false);
 	const { center, runs } = atlas.magazine.pockets[4];
 	expect(rect.mock.calls.flatMap(([x, y, w]) => [x, y, w])).toEqual(runs);
 	expect(drawImage.mock.calls.at(-1)!.slice(1)).toEqual([220, 224, 44, 36, center[0] - 22, center[1] - 28, 44, 36]);
@@ -163,7 +164,7 @@ it('keeps each occupied drive lit through closed-door pickup and exchange, inclu
 	const art = {} as HTMLImageElement;
 	const windows = (at: number, still = false) => {
 		drawImage.mockClear();
-		drawDrives(ctx, art, 0, 16, [undefined, read, write, undefined], at, still);
+		drawDrives(ctx, art, vaultMounts({ x: 0, y: 16 }), [undefined, read, write, undefined], at, still);
 		return drawImage.mock.calls
 			.filter(([image]) => image === art)
 			.filter((_, i) => i % 2)

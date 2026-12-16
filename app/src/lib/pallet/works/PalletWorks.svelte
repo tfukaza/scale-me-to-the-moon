@@ -6,6 +6,9 @@
 	import type { PlacementPreview } from './platform-floor';
 	import CoreMounts from './CoreMounts.svelte';
 	import CraneTarget from './CraneTarget.svelte';
+	import BrokerTarget from './BrokerTarget.svelte';
+	import VaultTarget from './VaultTarget.svelte';
+	import { postgresPads } from '../vault-mounts';
 	import { fiberPitchLimit } from './cable-key';
 	import { switchSites, toggleSwitch, type FiberSwitch } from './fiber-switches';
 	import ConstructionTools from './ConstructionTools.svelte';
@@ -55,7 +58,8 @@
 	} from '$lib/pallet/works/playback';
 	import { frames as pieces } from '$lib/pallet/works/parts.json';
 	import { examine, geometry, worksArt, printFloor } from '$lib/pallet/works/floor';
-	import type { Mark, Receipt } from '$lib/pallet/works/types';
+	import type { Check, Mark, Receipt } from '$lib/pallet/works/types';
+	import { poolEntry, poolReplay } from './pool-replay';
 	import { names } from '$lib/pallet/works/packages';
 	import parts from '$lib/pallet/works/switchbank.json';
 	import WorkshopSky from './WorkshopSky.svelte';
@@ -446,14 +450,23 @@
 		return replies.findLast((i) => i <= at);
 	});
 	const delivery = $derived(displayed === undefined ? undefined : receipt.marks[displayed]);
-	// Scrubbing can select a missed delivery without tracing a run-wide
-	// failure. Show only that receipt, once it actually reaches the dock.
-	const deliveryMiss = $derived(
-		!end && delivery?.op === 'reply' && delivery.at <= time &&
-		(!!delivery.models?.recipe ||
-			(delivery.contents === 'receipts' && delivery.request?.operation === 'Read' && !!delivery.input)) &&
-		missed(delivery),
-	);
+	// The grade refers to an earlier reply. The shelves at the finish may
+	// have caught up already. Rewind before showing their live revisions.
+	const receiptRoute = $derived(card.sockets.find(s => s.receiptRoute));
+	const postgres = $derived(postgresPads(card.pads));
+	const replicated = $derived(play.stations.some(s => s.hasOutbox));
+	const recordKey = $derived(!running && replicated && time > 0 && !showingResult
+		? (pending ?? delivery)?.key : undefined);
+	const readback = $derived(fault ?? (!running && !end ? delivery : undefined));
+	const staleRoute = $derived(receiptRoute && readback?.request?.operation === 'Read' &&
+		readback.input && !readback.slip?.complete && readback.diagnosis ? receiptRoute : undefined);
+	// A wrong version is a failed delivery, even when the trip was fast.
+	const deliveryMiss = $derived(!end && delivery && delivery.at <= time && (
+		!!staleRoute || (delivery.op === 'reply' &&
+			(!!delivery.models?.recipe ||
+				(delivery.contents === 'receipts' && delivery.request?.operation === 'Read' && !!delivery.input)) &&
+			missed(delivery))
+	));
 	const showingOrder = $derived(!delivery || saved);
 	const input = $derived(inside ? delivery?.input : undefined);
 	const request = $derived(showingOrder ? (pending ?? delivery ?? play.preview)?.request : undefined);
@@ -636,7 +649,8 @@
 			top: bounds.top - frame.top + (target.y - 16) * floor.unit - (viewport.clientHeight + header) / 2,
 		});
 	}
-	const sources = $derived(new Map(receipt.rooms?.map((room) => [room.pad, room])));
+	const site = $derived(card.site && poolReplay(card.site, receipt));
+	const entryText = (mark: Mark) => site ? poolEntry(mark, time) : mark.text;
 	const leads = $derived(card.site ? play.pinsByPad.map((ports) => {
 		const labels: string[] = [];
 		for (const pin of ports) {
@@ -1002,7 +1016,7 @@
 		});
 		cuts = handles;
 		render = (now, still) => {
-			draw(now, still, preview, marks, cutting, aiming ? selected : -1);
+			draw(now, still, preview, marks, cutting, aiming ? selected : -1, recordKey);
 			if (view) examine(view, a, p, now, still, saved, sheet, inside, showingResult);
 		};
 	});
@@ -1327,6 +1341,18 @@
 	</div>
 {/snippet}
 
+{#snippet cutCount(c: Check)}
+	{#if !end && time < (c.dueAt ?? receipt.duration)}
+		<span>{c.name} due {timestamp(c.dueAt ?? receipt.duration)}</span>
+	{:else if !passes(c) && c.focus !== undefined && c.focus <= at && receipt.marks[c.focus]}
+		{@const index = c.focus}
+		<button class="missed" title={receipt.marks[index].text} onclick={() => inspectMiss(index)}
+			>{c.name} {c.value}/{c.target}</button>
+	{:else}
+		<span class:good={passes(c)} class:missed={!passes(c)}>{c.name} {c.value}/{c.target}</span>
+	{/if}
+{/snippet}
+
 <main style:--recipe-sheet={recipeSheet} use:pixelDensity class:above class:expanse={!!card.site} class:flight={!!campaign} class:stocked={stock}>
 	<div class="ticket-space" class:reserve={recipe && compact && !details}>
 	<div class="console" class:collapsed class:compact>
@@ -1336,7 +1362,14 @@
 				<button class="mission" aria-label="Targets" onclick={targets}>
 					<PixelIcon name="Crosshair" size={16} />Brief
 				</button>
-				<span>{card.promise}</span>
+				<div class="cut-slot" aria-live="polite">
+					<span>{card.promise}</span>
+					{#if site && time >= site.first && !end}
+						<div class="live-cuts">
+							{#each site.cuts as c}{@render cutCount(c)}{/each}
+						</div>
+					{/if}
+				</div>
 				<button class="logbook" aria-label="Receipts" title="Sample clips" onclick={receipts} disabled={!time}>
 					<PixelIcon name="Receipt" size={16} />
 				</button>
@@ -1397,12 +1430,14 @@
 			class:magnify
 			bind:this={brief}
 		>
-			{#if card.site}
+			{#if site}
 				<nav aria-label="Jump to room" class="rooms">
-					{#each card.site.sections as section}
-						{@const missing = end && section.pads.some((i) => sources.get(i)?.missing)}
+					{#each site.sections as section}
+						{@const missing = time >= section.missedAt}
 						<button onclick={() => visit(section.pads[0], true)} class:missed={missing}
-							title={'Go to ' + section.name}>{end ? missing ? '× ' : '✓ ' : ''}{section.name}</button>
+							title={'Go to ' + section.name}>
+							<span>{missing ? '×' : time >= site.last ? '✓' : ''}</span>{section.name}
+						</button>
 					{/each}
 				</nav>
 				{@const rent = receipt.checks.find((c) => c.bill)}
@@ -1603,6 +1638,11 @@
 								<button aria-label="Next box" disabled={later === undefined} onclick={() => jump(later!)}
 									>›</button
 								>
+								{#if staleRoute && showingResult}
+									<button class="shelf-time" aria-label={'Compare shelves at ' + timestamp(incident.at)}
+										title={'Compare shelves at ' + timestamp(incident.at)} onclick={() => jump(play.problem)}
+										><PixelIcon name="Clock3" size={18} />{timestamp(incident.at)}</button>
+								{/if}
 								{#if details && (end || returnToMiss) && !play.passed && play.problem >= 0 && (!stepped || at !== play.problem)}
 									<button data-trace onclick={() => {
 										jump(play.problem);
@@ -1820,20 +1860,12 @@
 			{#if !campaign || magnify}<button onclick={targets}>Targets</button>{/if}
 		</div>
 		{#if cue && selected < 0}<WorkshopCue {cue} ready={!!art && opened} />{/if}
-	{#if card.site && end}
+	{#if site && end}
 		<div class="site-result">
 			<strong class:good={play.passed} class:missed={!play.passed}>
 				{play.passed ? '✓ On air' : '× Try again'}
 			</strong>
-			{#each receipt.checks as c}
-				{#if !c.bill}
-					{#if !passes(c) && c.focus !== undefined && receipt.marks[c.focus]}
-						{@const index = c.focus}
-						<button class="missed" title={receipt.marks[index].text} onclick={() => inspectMiss(index)}
-							>{c.name} {c.value}/{c.target}</button>
-					{:else}<span class:missed={!passes(c)}>{c.name} {c.value}/{c.target}</span>{/if}
-				{/if}
-			{/each}
+			{#each site.cuts as c}{@render cutCount(c)}{/each}
 			{#if !play.passed && incident && !bill}
 				<button title={incident.text} onclick={() => inspectMiss(play.problem)}>{evidence(incident)}</button>
 			{:else if bill}<span>{bill.text}</span>
@@ -1886,10 +1918,13 @@
 					))}
 					{@const labelTop = Math.round(labelY)}
 					{@const crane = i === 0 && card.cargo === 'order' && pad.kind === 'client'}
+					{@const broker = play.stations[i]?.broker}
+					{@const warehouse = postgres[i] && (pad.kind === 'store' || pad.kind === 'replica') &&
+						card.cargo !== 'models' && card.cargo !== 'assemblies' && !play.bays[i]}
 					{#if layout[i]}
 					<button
 						class="machine"
-						class:crane
+						class:shaped={crane || !!broker || warehouse}
 						class:taskPair={!!taskPeer}
 						class:localHost={!!play.bays[i]}
 						class:editHost={building && mountedHost && !receipt.fitted?.[i]?.cores?.fixed && modulePad < 0}
@@ -1916,6 +1951,7 @@
 								: fixed
 									? ' · Inspect'
 									: ' · Fit parts')}
+						aria-describedby={staleRoute?.pad === i && !tool && !details ? 'receipt-route-hint' : undefined}
 						title={leads?.[i] || undefined}
 						aria-pressed={selected === i || modulePad === i || linkSlot === i}
 						onmouseenter={() => { hover = i; }}
@@ -1947,6 +1983,12 @@
 						{#if crane}
 							<CraneTarget camera={floor.camera} base={floor.bases[i]} left={labelLeft} top={labelTop}
 								images={art.all} {play} now={time} {reduced} />
+						{:else if warehouse}
+							<VaultTarget camera={floor.camera} base={floor.bases[i]} left={labelLeft} top={labelTop}
+								images={art.all} station={play.stations[i]} now={time} {reduced} />
+						{:else if broker}
+							<BrokerTarget camera={floor.camera} base={floor.bases[i]} left={labelLeft} top={labelTop}
+								images={art.all} {play} now={time} {reduced} />
 						{/if}
 						<span
 							>{receiver >= 0
@@ -1957,7 +1999,9 @@
 									? '× '
 									: ''}{pad.name}</span
 						>
-						{#if card.site && wiring && endpoint && linkSlot >= 0}
+						{#if staleRoute?.pad === i && !tool && !details}
+							<small class="receipt-route" id="receipt-route-hint"><PixelIcon name="Receipt" size={14} />{staleRoute.title}</small>
+						{:else if card.site && wiring && endpoint && linkSlot >= 0}
 							{@const lead = fiberSlot(linkSlot, i)}
 							{@const price = card.sockets[lead].subscriptionRent}
 							<small class="loads" class:missed={!!play.pins[lead]}>
@@ -1965,11 +2009,12 @@
 							</small>
 						{:else if receipt.fitted?.[i]?.missingPort}
 							<small class="loads missed">No {receipt.fitted[i].missingPort}</small>
-						{:else if sources.has(i)}
+						{:else if site && site.sources.has(i)}
 							<small class="loads">
-								{#each sources.get(i)!.waves as wave, n}
-									<span class:missed={end && wave.sent > wave.onTime}>
-										{#if n} · {/if}{end ? wave.onTime + '/' : ''}{wave.sent}
+								{#each site.sources.get(i)!.waves as wave, n}
+									{@const due = time >= site.deadlines[n]}
+									<span class:missed={due && wave.sent > wave.onTime}>
+										{#if n} · {/if}{due ? wave.onTime + '/' : ''}{wave.sent}
 									</span>
 								{/each}
 							</small>
@@ -2232,8 +2277,9 @@
 					<p>Offline. Connect fiber from {card.pads[link.pad].name} to bring this machine online.</p>
 					<button onclick={() => link && focus(link.pad)}>Open {card.pads[link.pad].name}</button>
 				{:else}
+					{@const latest = play.stations[selected].last}
 					<p>
-						{play.stations[selected].last?.text ??
+						{latest ? entryText(latest) :
 							'Fixed equipment. Follow the first delivery on the floor.'}
 					</p>
 					{@const first = receipt.marks.findIndex((m) => m.pad === selected)}
@@ -2265,7 +2311,7 @@
 							>{card.pads[delivery.pad].name} · {timestamp(delivery.at)}</strong
 						>
 						{delivery.text}
-					{:else if stamp}<strong>{stationName(stamp)} · {timestamp(stamp.at)}</strong> {stamp.text}
+					{:else if stamp}<strong>{stationName(stamp)} · {timestamp(stamp.at)}</strong> {entryText(stamp)}
 					{:else}Tap a + machine, then tap or drag a part to fit it.{#if card.sockets.some((s) => s.jack !== undefined)}
 							{' '}Drag between machines to connect or cut fiber.{/if}{/if}
 				</p>
@@ -2394,11 +2440,12 @@
 			{#if card.site && end && play.passed}<p>{card.lesson}</p>{/if}
 			<h3>Shipment targets</h3>
 			{#each receipt.checks as c, i}
-				<p class="test" class:missed={end && !passes(c)}>
+				{@const visible = end || (c.dueAt !== undefined && time >= c.dueAt)}
+				<p class="test" class:missed={visible && !passes(c)}>
 					<span
 						>{goalText(c)}{#if end && c.bill}<small class="bill">{c.bill.text}</small>{/if}</span
 					>
-					{#if end}<b
+					{#if visible}<b
 							>{previous ? measure(previous.checks[i]) + ' → ' : ''}{measure(c)}
 							{passes(c) ? '✓' : '×'}</b
 						>{/if}
@@ -2419,7 +2466,7 @@
 					class:chosen={i === (receiptFocus ?? selectedMark)}
 					onclick={() => jump(i)}
 				>
-					<small>{timestamp(m.at)} · {stationName(m)}</small>{m.text}
+					<small>{timestamp(m.at)} · {stationName(m)}</small>{entryText(m)}
 				</button>
 			{/each}
 		{/if}
@@ -2595,6 +2642,9 @@
 		border: 0;
 	}
 	@media (min-width: 900px) {
+		.flight .compact .ticket.stamp:has(.shelf-time) {
+			width: 456px;
+		}
 		.flight .compact .ticket.stamp {
 			position: absolute;
 			left: calc(100% + 8px);
@@ -2966,11 +3016,11 @@
 		height: calc(135 * var(--art-unit));
 	}
 	/* Keep the label box as the exact origin of its projected child layers. */
-	.machine.crane {
+	.machine.shaped {
 		border: 0;
 		padding: 5px 3px;
 	}
-	.machine.crane:before {
+	.machine.shaped:before {
 		content: none;
 	}
 	/* Follow the host up to its roof, leaving the empty corners outside. */
@@ -2992,6 +3042,13 @@
 		font-size: 12px;
 		line-height: 1.25;
 		text-wrap: balance;
+	}
+	.machine small.receipt-route {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		gap: 3px;
+		color: #d0e6e7;
 	}
 	.machine.fixed {
 		background: #101c27dc;
@@ -3528,7 +3585,16 @@
 	.expanse .console button { font: var(--game-label); padding: 6px; }
 	.expanse .rent { background: transparent; border: 0; }
 	.expanse .mission { color: var(--lunar-mint); background: #294342; }
-	.expanse header > span { font: var(--game-label); }
+	/* Keep the deck still as deadlines and late uploads replace the brief. */
+	.cut-slot { display: grid; align-items: center; font: var(--game-label); }
+	.cut-slot > * { grid-area: 1 / 1; }
+	.cut-slot > span { padding-block: 8px; }
+	.cut-slot > span:has(+ .live-cuts) { visibility: hidden; }
+	.live-cuts { display: flex; align-items: center; gap: 6px; }
+	.live-cuts > span { padding-inline: 8px; }
+	.rooms button span { display: inline-block; width: 14px; text-align: left; }
+	.rooms button span:empty { display: none; }
+	.expanse .rooms button:has(span:empty) { padding-inline: 13px; }
 	.expanse .logbook { display: flex; align-items: center; }
 	.expanse .machine:before { height: calc(153 * var(--art-unit)); }
 	.expanse .machine > span, .expanse .machine .loads {

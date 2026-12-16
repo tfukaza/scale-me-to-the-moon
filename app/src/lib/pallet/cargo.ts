@@ -15,6 +15,9 @@ export function aperture(c: Pen, x: number, y: number, radius: number) {
 	c.clip();
 }
 
+// Native contact plane to the sprite's bottom centre on a machine bed.
+export const boxSeat = 7;
+export const traySeat = 8;
 export const cargoArt = '/machines/pallet-yard.png';
 let sheet: CanvasImageSource;
 

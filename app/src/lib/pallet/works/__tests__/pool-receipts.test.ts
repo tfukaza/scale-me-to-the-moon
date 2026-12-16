@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { eclipseRelay as card, relayLab } from '../eclipse-relay';
+import { poolEntry, poolReplay } from '../pool-replay';
 
 const [shift] = relayLab;
 
@@ -9,6 +10,10 @@ it('places the wait at pickup when a write with no contention would already be l
 	expect(clip.diagnosis?.pad).toBe(card.pools[0].queue);
 	expect(clip.text).toContain('Clip #14 · RabbitMQ A (208 ms wait) → FFmpeg A');
 	expect(clip.text).toContain('→ S3 A · 328 ms · 56 ms late');
+	const queue = starter.marks.find(m => m.deliveryId === clip.deliveryId && m.stage === 'Queued')!;
+	expect(poolEntry(queue, 207)).toBe('#14 · Queued');
+	expect(poolEntry(queue, 208)).toContain('waited 208 ms');
+	expect(poolEntry(queue, 0)).toBe('#14 · Queued');
 });
 
 it('shows both the local and borrowed clip delayed by the same upload lane', () => {
@@ -26,11 +31,17 @@ it('shows both the local and borrowed clip delayed by the same upload lane', () 
 
 	const slow = shift.measure(pins);
 	expect(slow.checks.map((check) => check.value)).toEqual([95, 95, 320]);
+	const replay = poolReplay(card.site!, slow);
+	expect(replay.deadlines).toEqual([272, 872]);
+	expect(replay.sections.map(s => s.missedAt)).toEqual([Infinity, Infinity, 272, Infinity]);
 	const first = slow.marks[slow.checks[0].focus!];
 	const second = slow.marks[slow.checks[1].focus!];
 	expect(first.text).toBe('Clip #60 · RabbitMQ E → FFmpeg E4 → S3 E (60 ms wait) · 284 ms · 12 ms late');
 	expect(second.text).toBe('Clip #168 · RabbitMQ F → FFmpeg E4 → S3 E (60 ms wait) · 284 ms · 12 ms late');
 	for (const clip of [first, second]) {
+		const upload = slow.marks.find(m => m.deliveryId === clip.deliveryId && m.stage === 'Held')!;
+		expect(poolEntry(upload, upload.at + 59)).toBe('#' + clip.deliveryId + ' · Held');
+		expect(poolEntry(upload, upload.at + 60)).toContain('60 ms waiting');
 		expect(clip.diagnosis?.pad).toBe(e.store);
 		expect(slow.fitted?.[e.store].activity).toContainEqual(expect.objectContaining({
 			deliveryId: clip.deliveryId, from: e.workers[3].pad, queue: expect.objectContaining({ processor: 60 }),
@@ -39,4 +50,5 @@ it('shows both the local and borrowed clip delayed by the same upload lane', () 
 	const fixed = shift.measure(pins.with(e.lanePin, 1));
 	expect(fixed.checks.map((check) => check.value)).toEqual([96, 96, 324]);
 	expect(fixed.marks.some((mark) => mark.diagnosis)).toBe(false);
+	expect(poolReplay(card.site!, fixed).sections.every(s => s.missedAt === Infinity)).toBe(true);
 });

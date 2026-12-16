@@ -1,3 +1,4 @@
+import { vaultMounts } from '../../vault-mounts';
 import { expect, it, vi } from 'vitest';
 import { fps } from '../../../ui/animation-rate.json';
 import { campaign } from '../course';
@@ -59,7 +60,7 @@ it('feeds the dispatch jaw one committed copy at a time, separately from incomin
 		p.seek(at);
 		expect(writer.waiting).toHaveLength(0);
 		drawImage.mockClear();
-		dispatchCopy(ctx, body, 0, 0, writer.outgoing, p.pace.screenAt(at), p.pace, still);
+		dispatchCopy(ctx, body, vaultMounts({ x: 0, y: 0 }), writer.outgoing, p.pace.screenAt(at), p.pace, still);
 		expect(drawImage.mock.calls[0][0]).toBe(body);
 		return drawImage.mock.calls[1]?.[6];
 	}

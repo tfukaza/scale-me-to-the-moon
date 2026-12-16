@@ -8,12 +8,17 @@ type Context = CanvasRenderingContext2D;
 export const sorterSheet = '/machines/sorter.png';
 
 /** An accepted batch and a simultaneous pickup drive opposite ears of the same chassis. */
-export function paintSorter(ctx: Context, sheet: HTMLImageElement, line: Pick<QueueLine, 'lastAdmission' | 'lastDispatch'>, x: number, y: number, now: number, still: boolean, motionRate: MotionRate = 1) {
+export function sorterCell(line: Pick<QueueLine, 'lastAdmission' | 'lastDispatch'>, now: number, still: boolean, motionRate: MotionRate = 1) {
 	const { lastAdmission, lastDispatch } = line;
 	const phase = sorterPose(now, lastAdmission, lastDispatch, still, motionRate);
-	if (!phase) return false;
+	if (!phase) return -1;
 	const action = lastAdmission === lastDispatch ? 2 : lastAdmission > lastDispatch ? 0 : 1;
-	const cell = action * strokes + phase - 1;
+	return action * strokes + phase - 1;
+}
+
+export function paintSorter(ctx: Context, sheet: HTMLImageElement, line: Pick<QueueLine, 'lastAdmission' | 'lastDispatch'>, x: number, y: number, now: number, still: boolean, motionRate: MotionRate = 1) {
+	const cell = sorterCell(line, now, still, motionRate);
+	if (cell < 0) return false;
 	ctx.drawImage(sheet, (cell % 6) * 160, Math.floor(cell / 6) * 160, 160, 160, x - 80, y - 110, 160, 160);
 	return true;
 }

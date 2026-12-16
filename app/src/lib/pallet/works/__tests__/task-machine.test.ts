@@ -4,7 +4,8 @@ import { Playback } from '../playback';
 import { WorkerTrace } from '../worker-trace';
 import { EncoderTrace } from '../encoder';
 import type { Mark } from '../types';
-import { celeryFloor, taskFloor } from '../task-machine';
+import { celeryFloor, registerCelery, taskFloor } from '../task-machine';
+import { placedAt, WorkshopCamera } from '../workshop-camera';
 import mounts from '../celery.json';
 import { machines } from '../local-machine.json';
 import bench from '../task-machine.json';
@@ -114,11 +115,13 @@ it('uses the observed stock identity without restarting the tool for delivery or
 it('keeps the same carton under the Celery jaw and behind the outlet on both delivery classes', () => {
 	const { pen, drawImage } = canvas();
 	const sheet = {} as HTMLImageElement;
+	const camera = new WorkshopCamera({ w: 960, h: 680 });
+	const press = registerCelery(camera, camera.feet({ x: 100, y: 132 }));
 	const job: Mark = { key: 1, stockKey: 2, version: 2, at: 0, pad: 2, op: 'work', text: 'stamp' };
 	for (const urgent of [false, true]) {
 		for (let step = 1; step < 24; step++) {
 			drawImage.mockClear();
-			celeryFloor(pen, sheet, 100, 100, { ...job, urgent }, step / 24, false);
+			celeryFloor(pen, sheet, press, { ...job, urgent }, step / 24, false);
 			const [back, load, front] = drawImage.mock.calls;
 			expect(back[0]).toBe(sheet);
 			expect(load.slice(1, 5)).toEqual([220, 224, 44, 36]);
@@ -128,6 +131,30 @@ it('keeps the same carton under the Celery jaw and behind the outlet on both del
 		}
 	}
 	drawImage.mockClear();
-	celeryFloor(pen, sheet, 100, 100, undefined, 0, true);
+	celeryFloor(pen, sheet, press, undefined, 0, true);
 	expect(drawImage).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the Celery housing, carton and mask together after a negative move and rewind', () => {
+	const { pen, drawImage } = canvas();
+	const sheet = {} as HTMLImageElement;
+	const job: Mark = { key: 3, at: 0, pad: 2, op: 'work', text: 'stamp' };
+	const camera = new WorkshopCamera({ w: 981, h: 511 }, 1 / 1.25);
+	const base = camera.feet({ x: 480, y: 266 });
+	const press = registerCelery(camera, placedAt(base, { x: -3, y: -1 }));
+	expect(press.pivot).toEqual({ x: 444, y: 227 });
+	expect(press.poses).toHaveLength(24);
+	const frame = (step: number, reduced = false) => {
+		drawImage.mockClear();
+		celeryFloor(pen, sheet, press, job, step / 24, reduced);
+		return drawImage.mock.calls.map(call => call.slice(1));
+	};
+	const raised = frame(6);
+	expect(raised[0].slice(4)).toEqual([364, 117, 160, 160]);
+	expect(raised[1].slice(4)).toEqual([380, 172, 44, 36]);
+	expect(raised[2].slice(4)).toEqual(raised[1].slice(4));
+	expect(frame(23)[1].slice(4)).toEqual([436, 222, 44, 36]);
+	expect(frame(6)).toEqual(raised);
+	expect(frame(23, true)).toEqual(frame(12));
+	expect(frame(0)).toHaveLength(1);
 });

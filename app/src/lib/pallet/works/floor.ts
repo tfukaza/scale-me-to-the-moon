@@ -8,7 +8,7 @@ import type { ChamberTarget } from './chamber-targets';
 import { platformFloor, outputOffset, outletHeight, type PlacementPreview } from './platform-floor';
 import { wirePairs, wireSlot, type Layout, type CutHandle } from './construction';
 import { lossLabels, paintPacketBurst } from './packet-burst';
-import { positions as vaultPositions } from '../vault.json';
+import { postgresPads, registerVault } from '../vault-mounts';
 import { sockets as launchSockets } from './uplink.json';
 import { chamberArt, platformArt, couplingArt, supportArt, fittingArt } from './platform-art';
 import { logArt, logFloor } from './log-floor';
@@ -20,7 +20,7 @@ import { wanArt, wanFloor } from './wan-floor';
 import { encoderArt, encoderFloor } from './encoder-floor';
 import { bucketArt, bucketFloor } from './bucket';
 import { mysqlArt, mysqlFloor } from './mysql';
-import { celeryFloor, taskArt, taskFloor, taskProgress } from './task-machine';
+import { celeryFloor, registerCelery, taskArt, taskFloor, taskProgress } from './task-machine';
 import { printerArt } from './printer-floor';
 import { assemble, assemblerArt } from './assembler';
 import { modelCase, modelDeck, modelArt, prepareModels } from './model-art';
@@ -38,15 +38,13 @@ import { crossingDepth } from './fiber-depth';
 import { loom } from './loom';
 import { branchWires, switchBody, switchShadow, switchSheet, type FiberSwitch } from './fiber-switches';
 import { cableKey } from './cable-key';
-import { rim } from '../../factory/lunar-atlas.json';
-import { usesRim } from '../../factory/lunar-transit';
-import { paintSorter } from '../../factory/floor-conveyor';
+import { brokerHead, dispatchArt as dispatch, fixedTrack, registerBroker, support } from './broker-floor';
 import { floorAspectRatio } from '../../factory/isometric';
 import { packetContents } from '../../game/packet-mark';
 
-import { vault, vaultArt, drawDrives, waitingApron, waitingDock, waitingPickup, waitingRise } from '../vault';
+import { vault, vaultArt, drawDrives, waitingApron, waitingPickup, waitingRise } from '../vault';
 import { drawEdge, edgeArt } from '../edge';
-import { dispatchCopy } from './replication-floor';
+import { dispatchCopy, editionPlate } from './replication-floor';
 import { intake, statusArt } from '../status-art';
 import { receiptArt } from '../receipt-art';
 import { messageHopMs } from '../../game/traffic';
@@ -60,7 +58,6 @@ import { alignedSpan } from '../../factory/pixel-density';
 import { deckTileSheet } from '../../factory/deck-sprites';
 import { buildingTiles, groundOffset, nodeFootprint, taskFootprint, registerPads, workshopDeck } from './workshop-deck';
 
-const dispatch = '/machines/pallet-dispatch.png';
 const bank = '/machines/pallet-switchbank.png';
 // The drawer travels out along +X. Keep its back inside the eight-pixel guide.
 const drawerTravel = [0, 2, 4, 5, 4, 2];
@@ -383,6 +380,7 @@ export function printFloor(
 		...camera.feet(point), pad, tiles: buildingTiles(shift.card.pads[pad]),
 	}))) : sites;
 	const { positions: coords, bases: foundations } = scene;
+	const brokers = stations.map((s, i) => s.broker && registerBroker(camera, foundations[i], s.broker));
 	const faces = shift.card.pads.map(filmFor);
 	const racks = stations.map((station, i) => {
 		const host = receipt.fitted?.[i]?.host;
@@ -391,10 +389,9 @@ export function printFloor(
 	});
 	// Only the casing varies. Both caches use the same registered moving parts.
 	const casings = shift.card.pads.map((pad) => (pad.name === 'Redis' ? 'redis' : 'edge'));
-	const hasPostgres = shift.card.pads.some((pad) => pad.name === 'PostgreSQL');
-	const postgres = shift.card.pads.map(
-		(pad) => /^PostgreSQL\b/.test(pad.name) || (hasPostgres && pad.kind === 'replica' && pad.name === 'Replica'),
-	);
+	const postgres = postgresPads(shift.card.pads);
+	const vaults = stations.map(({ kind }, i) => kind === 'store' || kind === 'replica'
+		? registerVault(camera, foundations[i]) : undefined);
 	// Only the front lift can change the visible pair. Give a moving
 	// stock window a shutter, leaving ordinary two-row racks open.
 	const magazines = postgres.map((warehouse, pad) => {
@@ -451,6 +448,8 @@ export function printFloor(
 		if (size === 4) decks.add(i);
 		if (size === 2) tasks.add(i);
 	}
+	const presses = stations.map(({ kind }, i) => kind === 'worker' && !tasks.has(i) &&
+		(cargo === 'order' || /^Celery\b/.test(shift.card.pads[i].name)) ? registerCelery(camera, foundations[i]) : undefined);
 	const routed = branchWires(coords, wires, switches);
 	const routes = loom(b.w, b.h, routed.coords, routed.pairs, decks, postgres, tasks, camera, switches);
 	const [teal, blue, copper] = fiberColors;
@@ -485,8 +484,8 @@ export function printFloor(
 		pad(feet[i].x, feet[i].y, !decks.has(i) && unplugged(i), decks.has(i), !!port && i === 0, tasks.has(i));
 		if (decks.has(i) && !platforms.has(i) && !play.bays[i])
 			a.drawImage(all[platformArt], 0, 1744, 256, 160, x - 128, y - 101, 256, 160);
-		if (stations[i].broker && !usesRim(stations[i].line))
-			a.drawImage(all.foundation, 160, 0, 160, 160, x - 80, y - 126, 160, 160);
+		const first = brokers[i]?.rows[0];
+		if (first && !first.raised) stamp(a, all.foundation, first.pivot.x, first.pivot.y, fixedTrack);
 	}
 	for (const [n, s] of switches.entries()) {
 		switchShadow(a, s);
@@ -564,7 +563,7 @@ export function printFloor(
 			tasks.has(i) ||
 			receipt.fitted?.[i]?.slotSources ||
 			sources[i]?.length ||
-			(stations[i].broker && usesRim(stations[i].line))
+			brokers[i]?.rows[0].raised
 		)
 			return [];
 		const modules: { piece: number; socket?: number; vacant?: boolean }[] = [];
@@ -584,10 +583,10 @@ export function printFloor(
 		// its bevels. Project the ledge once, with extra bays resting on it.
 		// RabbitMQ already has a roller bed there. Its two-bay strip sits
 		// on the lower service door, between the two corner struts.
-		const broker = stations[i].kind === 'queue';
+		const broker = brokers[i];
 		const count = Math.min(broker ? 2 : 5, modules.length);
-		const railX = coords[i].x + (broker ? 24 : 36);
-		const railY = coords[i].y + (broker ? 2 : 21);
+		const railX = broker?.door.x ?? (coords[i].x + 36);
+		const railY = broker?.door.y ?? (coords[i].y + 21);
 		// A center jack occupies the same sill. Slide a two-bay bank to
 		// the far end, so even an extended drawer clears the fiber.
 		const corner =
@@ -612,22 +611,6 @@ export function printFloor(
 			})
 			.sort((a, b) => b.row - a.row);
 	});
-	// Both strips share the queue painter's foundation anchor. RabbitMQ's
-	// return stroke ends on frame 11 at rest. Workers traverse one complete
-	// 24-frame cam cycle per measured service, including the die handoff.
-	function action(index: number, x: number, y: number) {
-		c.drawImage(
-			all[dispatch],
-			(index % 6) * 160,
-			Math.floor(index / 6) * 160,
-			160,
-			160,
-			x - 80,
-			y - 110,
-			160,
-			160,
-		);
-	}
 	function film(name: string, x: number, y: number, pose: number, work: boolean, alarm: boolean) {
 		const img = all[name],
 			width = img.width / 6,
@@ -649,18 +632,17 @@ export function printFloor(
 	// distinct left and right outlets on a single Node.js platform.
 	const seats = stations.map(({ kind, cores }, i) => {
 		if (kind === 'client') return launchSockets[0][0];
-		if (kind === 'store' || kind === 'replica') return vaultPositions[0].table;
 		// Keep the counter over the actual rejection chute instead of
 		// covering a busy CPU, including on the upper editable floor.
 		if (cores?.bank.rack !== undefined) return [-88, groundOffset - 54];
 		if (play.bays[i]) return [-92, groundOffset - 21];
 	});
 	function contactX(i: number, output?: number) {
-		return coords[i].x + (seats[i]?.[0] ?? (output === undefined ? 0 : outlets.get(output) ?? 0));
+		return vaults[i]?.receiver.x ?? coords[i].x + (seats[i]?.[0] ?? (output === undefined ? 0 : outlets.get(output) ?? 0));
 	}
 	function contactY(i: number) {
 		const seat = seats[i];
-		return coords[i].y + (seat ? seat[1] - groundOffset : -outletHeight);
+		return vaults[i]?.receiver.y ?? coords[i].y + (seat ? seat[1] - groundOffset : -outletHeight);
 	}
 	// Draw within the owning machine's depth pass. A foreground station
 	// can hide the sparks just as it hides the receiver or the fiber.
@@ -670,7 +652,7 @@ export function printFloor(
 			paintPacketBurst(c, contactX(i, hit.output), contactY(i), hit.age, still);
 		}
 	}
-	return (now: number, reduced: boolean, preview?: PlacementPreview, marks?: readonly (Highlight | undefined)[], cutting = -1, seat = -1) => {
+	return (now: number, reduced: boolean, preview?: PlacementPreview, marks?: readonly (Highlight | undefined)[], cutting = -1, seat = -1, recordKey?: number) => {
 		if (surface) c.clearRect(0, 0, b.w, b.h);
 		c.drawImage(ground, 0, 0);
 		failedLinks.clear();
@@ -908,32 +890,26 @@ export function printFloor(
 							break;
 						}
 						case 'queue': {
-							const broker = s.broker!;
+							const { rows, head } = brokers[i]!;
 							const still = reduced || now >= receipt.duration;
-							// One head above the uppermost bed. Each bed is drawn
-							// back to front so a pickup sinks behind its own lip.
-							for (let row = 0; row < broker.lines.length; row++) {
-								const line = broker.lines[row];
-								const rail = row + 1 < broker.lines.length ? conveyor.lower : conveyor;
-								const base = y - 16 - 32 * row;
-								const raised = usesRim(line);
+							// Close each near lip over its load before painting the next tier.
+							for (let row = 0; row < rows.length; row++) {
+								const { line, rail, raised, lamp, pivot, lens, lit } = rows[row];
+								const top = row === rows.length - 1;
+								const bed = top ? conveyor : conveyor.lower;
 								if (raised) {
-									rail.railing(c, x, base, false);
-									if (!row && line.sharedHead) frame(c, 1, x, base);
+									bed.railing(c, rail.x, rail.y, false);
+									if (!row && line.sharedHead) stamp(c, all['pallet-frames'], pivot.x, pivot.y, support);
 								}
-								if (row === broker.lines.length - 1) {
-									const mount = base + (raised ? rim.bodyY : 0);
-									const head = cargo === 'order' ? all[dispatch] : all.sorter;
-									if (!paintSorter(c, head, broker, x, mount, now, still, play.pace)) {
-										if (cargo === 'order') action(11, x, mount);
-										else machine('rabbitmq', x, mount + 16, active || line.depth > 0, t, failed);
-									}
+								if (top) {
+									const body = brokerHead(play, i, now, reduced);
+									stamp(c, all[body.sheet], head.x, head.y, body.frame);
 								}
-								rail.unload(c, line, x, base, now, still, play.pace);
+								bed.unload(c, line, rail.x, rail.y, now, still, play.pace);
 								if (line.sharedHead) {
 									// A direct pickup opens the lane without inventing a waiting box.
-									const lit = !still && screen - play.pace.screenAt(line.lastDispatch) < 420;
-									frame(c, 3 + row + (lit ? 2 : 0), x - 51, base - 4);
+									const open = !still && screen - play.pace.screenAt(line.lastDispatch) < 420;
+									stamp(c, all['pallet-frames'], lamp.x, lamp.y, open ? lit : lens);
 								}
 							}
 							break;
@@ -978,7 +954,7 @@ export function printFloor(
 								x,
 								y,
 								s.kind === 'replica',
-								s.drives[0]?.shelf ?? s.shelf,
+								s.exposedShelf,
 								s.work?.tray,
 								now,
 								reduced,
@@ -996,8 +972,9 @@ export function printFloor(
 								waitingPickup(m),
 								s.batchPhase,
 							);
-							if (s.hasOutbox) dispatchCopy(c, all[vaultArt], x, y, s.outgoing, screen, play.pace, reduced);
-							if (s.drives.length > 1 && postgres[i]) drawDrives(c, all[vaultArt], x, y, s.drives, now, reduced);
+							if (s.hasOutbox) dispatchCopy(c, all[vaultArt], vaults[i]!, s.outgoing, screen, play.pace, reduced);
+							if (s.drives.length > 1 && postgres[i]) drawDrives(c, all[vaultArt], vaults[i]!, s.drives, now, reduced);
+							if (recordKey !== undefined && !failed && postgres[i]) editionPlate(c, vaults[i]!, s, recordKey);
 							break;
 						case 'cache':
 							drawEdge(
@@ -1021,10 +998,10 @@ export function printFloor(
 							);
 							break;
 						case 'worker':
-							if (cargo === 'order' || /^Celery\b/.test(shift.card.pads[i].name)) {
+							if (presses[i]) {
 								const progress = m && s.worker?.visibleSince !== undefined
 									? taskProgress(m, s.worker.visibleSince, play.pace, screen) : ratio;
-								celeryFloor(c, all[dispatch], x, y - 32, m, progress, reduced);
+								celeryFloor(c, all[dispatch], presses[i], m, progress, reduced);
 							} else machine('celery', x, y - 16, active, t, failed);
 							break;
 					}
@@ -1035,9 +1012,9 @@ export function printFloor(
 					if (s.waiting.length && !racks[i]) {
 						// Keep the top tray clear of the fork. The warehouse landing
 						// is one tray pitch (32 across, 19 down) from its lift.
-						const warehouse = s.kind === 'store' || s.kind === 'replica';
+						const warehouse = vaults[i];
 						const rise = warehouse ? waitingRise(s.drives, now, reduced) : 0;
-						waitingStack(c, x + (warehouse ? waitingDock.x : -51), y + (warehouse ? waitingDock.y : 13) - rise, s.waiting);
+						waitingStack(c, warehouse?.apron.x ?? x - 51, (warehouse?.apron.y ?? y + 13) - rise, s.waiting);
 					}
 					// Rejected receipts and obsolete parts stay in the dock's latches.
 					if (s.reject && !(s.kind === 'client' && (s.reject.contents === 'receipts' || s.reject.stale?.length))) {

@@ -409,7 +409,7 @@
 			queue: (n: Machine) => f?.queue(n) ?? 0,
 			readLine: f?.readLine,
 			recentRefusal: f?.recentRefusal,
-			condition: (key: string) => f?.condition(key) ?? '',
+			condition: (key: string) => f?.workLabels?.get(key) ?? f?.condition(key) ?? '',
 			cache: (key: string) => f?.cache?.(key),
 			connections: (key: string) => f?.connections?.(key),
 			slots: (key: string) => f?.slots?.(key),
@@ -955,7 +955,7 @@
 {#snippet uploadMeter()}
 	<UploadReadout tables={liveUpload} {id} live />
 {/snippet}
-<div class="game-session" use:pixelDensity>
+<div class="game-session" class:order-run={orders && measuring} use:pixelDensity>
 	<GameShell
 		bind:this={shell}
 		title={mission.title}
@@ -974,6 +974,7 @@
 		{measure}
 		{live}
 		clock={pace}
+		measureContext={orders && variant ? (graded ? variant.graded + ' · Graded goal' : workloadChoice + ' · Practice') : undefined}
 		measurementDetail={uploads ? uploadMeter : orders ? orderMeter : undefined}
 		measureClock={() => practice?.time}
 		measureDisabled={!ready}
@@ -1599,6 +1600,14 @@
 {/if}
 
 <style>
+	/* Keep both Celery job numbers in view beside the live order table. */
+	@media (min-width: 960px) and (max-width: 1400px) {
+		.order-run :global(.game-window[data-position='corner'][data-tone='live']) {
+			--window-width: clamp(300px, 50vw - 220px, 460px);
+			--window-gutter: 12px;
+		}
+		.order-run :global(.game-window[data-tone='live'] h2) { font-size: 16px; }
+	}
 	.migration {display:flex;flex-wrap:wrap;gap:6px;}
 	.clock-track {position:relative;width:100%}
 	.clock-track i {position:absolute;top:0;bottom:0;border-left:3px solid var(--lunar-amber)}

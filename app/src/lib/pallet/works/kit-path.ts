@@ -466,6 +466,7 @@ const withReceipt = pin(
 	['Primary', false],
 	['Follow public', undefined],
 );
+withReceipt.receiptRoute = true;
 // Leave one service slot free on either shelf for the check. The last
 // visitor reaches the replica after the delayed copy has caught up.
 const samples: Demand[] = [

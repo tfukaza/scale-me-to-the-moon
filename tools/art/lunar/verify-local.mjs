@@ -71,6 +71,102 @@ async function receiptReads(page) {
 	await click(page, 'Close parts');
 }
 
+// Read the two pressed metal plates from the real floor. Resolve each
+// from the label on its own machine so camera and DPR changes are covered.
+async function shelves(page, primary, replica) {
+	const actual = await page.evaluate(() => {
+		const canvas = document.querySelector('.field canvas');
+		const field = canvas.getBoundingClientRect();
+		const unit = field.width / canvas.width;
+		const c = canvas.getContext('2d');
+		return [2, 3].map(index => {
+			const r = document.querySelector('[data-pad="' + index + '"]').getBoundingClientRect();
+			// The front record sits at (-10,-31) from the pivot. Allow one
+			// CSS pixel of rounding at the edge of the machine's nameplate.
+			const x = Math.round((r.left + r.width / 2 - field.left) / unit) + 5;
+			const y = Math.round((r.top - field.top) / unit) - 37 - 48;
+			const { data } = c.getImageData(x - 3, y - 3, 28, 22);
+			const color = (u, v) => {
+				const i = 4 * (v * 28 + u);
+				return (data[i] << 16) | (data[i + 1] << 8) | data[i + 2];
+			};
+			for (let j = 0; j <= 6; j++) for (let i = 0; i <= 6; i++) {
+				if (color(i, j) !== 0x0d181f || color(i + 1, j + 1) !== 0xa4b9bb ||
+					color(i + 20, j + 14) !== 0xa4b9bb) continue;
+				let digit = '';
+				for (let k = 0; k < 15; k++) {
+					const col = i + 12 + 2 * (k % 3), row = j + 3 + 2 * Math.floor(k / 3);
+					const ink = color(col, row);
+					if (ink !== color(col + 1, row + 1)) throw Error('Split revision digit');
+					digit += ink === 0xfbf1d5 ? '1' : '0';
+				}
+				return ['', '010110010010111', '111001111100111'].indexOf(digit);
+			}
+			return 0;
+		});
+	});
+	assert.deepEqual(actual, [primary, replica], 'Shelf editions at ' + await page.getByRole('slider', { name: 'Replay' }).inputValue());
+}
+
+// The upper ear used to be outside the generic button rectangle.
+// Test the opaque metal and open sky against the actual desktop cursor.
+async function warehouseRoof(page) {
+	const hits = await pad(page, 2).evaluate(button => {
+		const canvas = document.querySelector('.field canvas');
+		const field = canvas.getBoundingClientRect(), unit = field.width / canvas.width;
+		const plate = button.querySelector('[aria-hidden]').getBoundingClientRect();
+		const x = Math.round((plate.left - field.left) / unit) + 80;
+		const y = Math.round((plate.top - field.top) / unit) + 126;
+		const { data } = canvas.getContext('2d').getImageData(x - 46, y - 124, 90, 22);
+		let copper = 0, gap = 0, wrong = 0;
+		for (let j = 1; j < 21; j += 2) for (let i = 1; i < 89; i += 2) {
+			const alpha = (u, v) => data[4 * (90 * v + u) + 3];
+			const a = alpha(i, j);
+			if ((a !== 255 && a !== 0) || alpha(i + 1, j) !== a || alpha(i - 1, j) !== a ||
+				alpha(i, j - 1) !== a || alpha(i, j + 1) !== a) continue;
+			const hit = document.elementFromPoint(field.left + unit * (x - 46 + i + 0.5),
+				field.top + unit * (y - 124 + j + 0.5));
+			if (a) copper++; else gap++;
+			if (button.contains(hit) !== !!a) wrong++;
+		}
+		return { copper, gap, wrong };
+	});
+	assert(hits.copper > 75 && hits.gap > 75, JSON.stringify(hits));
+	assert.equal(hits.wrong, 0, JSON.stringify(hits));
+}
+
+async function compareShelves(page) {
+	const slider = page.getByRole('slider', { name: 'Replay' });
+	const jump = page.getByRole('button', { name: 'Compare shelves at 154 ms' });
+	await shelves(page, 0, 0); // summary refers to a past miss
+	await jump.press('Enter');
+	assert.equal(await slider.inputValue(), '154');
+	await shelves(page, 2, 1);
+	await warehouseRoof(page);
+	assert.equal(await pad(page, 1).getAttribute('aria-describedby'), 'receipt-route-hint');
+	await page.setViewportSize({ width: 1024, height: 680 });
+	await page.waitForTimeout(180);
+	await shelves(page, 2, 1);
+	await warehouseRoof(page);
+	await page.setViewportSize({ width: 1360, height: 810 });
+	await page.waitForTimeout(180);
+	for (const ms of [44, 45, 229, 231, 232, 154]) {
+		await slider.evaluate((el, t) => {
+			el.valueAsNumber = t;
+			el.dispatchEvent(new Event('input', { bubbles: true }));
+		}, ms);
+		await shelves(page, ms < 45 ? 1 : 2, ms < 232 ? 1 : 2);
+	}
+	await warehouseRoof(page);
+	await click(page, 'Resume');
+	await page.waitForTimeout(125);
+	await shelves(page, 0, 0);
+	await click(page, 'Pause');
+	await shelves(page, 2, 1);
+	await click(page, 'Finish');
+	await jump.waitFor();
+}
+
 async function replicas() {
 	await play('morning-edition&goal=1', async (page) => {
 		await finish(page, 'primary only', false, [4]);
@@ -89,6 +185,7 @@ async function replicas() {
 		assert.equal(served(3, 'read').length, 6);
 		await click(page, 'Next goal →');
 		await finish(page, 'stale readback', false, [7, 0]);
+		await compareShelves(page);
 		await receiptReads(page);
 		await finish(page, 'receipt to primary', true, [8, 1]);
 		const readback = await entries(page);

@@ -1,14 +1,17 @@
 import type { Mount } from './tracking';
 import { edgeLanding, edgeChamber, edgePocket, edgeBuffer } from './edge';
-import { box, tray, stamp } from './cargo';
+import { box, tray, stamp, boxSeat, traySeat } from './cargo';
 import type { Item, Tray, Machine } from './yard';
 import type { Mark } from '../game/packet-mark';
 import anchors from './vault.json';
+import { copyPort, shelfSeats, type VaultMounts } from './vault-mounts';
+import { groundOffset } from './works/workshop-camera';
+export { waitingDock } from './vault-mounts';
 
 export const vaultArt = '/machines/pallet-vault.png';
 type Pen = CanvasRenderingContext2D;
 type Point = [number, number];
-const datum = -16;
+const datum = -groundOffset;
 const steps = 36;
 const home = anchors.positions[0].record;
 // One orthographic tray pitch in front of the seated carriage.
@@ -16,10 +19,6 @@ export const waitingApron = anchors.apron.frame;
 const waitingPitch = {
 	x: anchors.apron.center[0] - anchors.positions[0].table[0],
 	y: anchors.apron.center[1] - anchors.positions[0].table[1],
-};
-export const waitingDock = {
-	x: anchors.apron.center[0],
-	y: datum + anchors.apron.center[1] + 8,
 };
 // Disk admission without a new fiber leg picks up the carrier already
 // waiting at PostgreSQL. A PgBouncer-only wait still has its own hop.
@@ -95,24 +94,23 @@ function receiveCargo(
 			ctx.rect(x + u - 22 + i, y + datum - 36, 1, 37 + edge[i]);
 		ctx.clip();
 	}
-	if (showTray) tray(ctx, x + u, y + datum + v + 8 + drop, key, 1, false, carrier === 'write');
-	if (showBox) box(ctx, x + home[0], y + datum + home[1] + 7 + drop, key, version);
+	if (showTray) tray(ctx, x + u, y + datum + v + traySeat + drop, key, 1, false, carrier === 'write');
+	if (showBox) box(ctx, x + home[0], y + datum + home[1] + boxSeat + drop, key, version);
 	if (drop) ctx.restore();
 }
 
 export function drawDrives(
 	ctx: Pen,
 	art: HTMLImageElement,
-	x: number,
-	y: number,
+	mounts: VaultMounts,
 	drives: readonly (Mark | undefined)[],
 	now: number,
 	still: boolean,
 ) {
 	// Paint from the bottom up so the next shelf hides the back of the lower one.
-	const { offsets, casing, parked, positions, pockets } = anchors.magazine;
-	for (let i = 1; i < drives.length && i <= offsets.length; i++) {
-		const base = y + offsets[i - 1];
+	const { casing, parked, positions } = anchors.magazine;
+	for (let i = 1; i < drives.length && i <= mounts.drawers.length; i++) {
+		const { x, y: base, slots } = mounts.drawers[i - 1];
 		const job = drives[i];
 		stamp(ctx, art, x, base, casing);
 		if (!engaged(job, now)) {
@@ -127,13 +125,13 @@ export function drawDrives(
 		const key = job.stockKey ?? job.key;
 		const version = drawerLoad(job, now);
 		if (reach && version) {
-			const { center, runs } = pockets[reach - 1];
+			const { x: u, y: v, runs } = slots[reach - 1];
 			ctx.save();
 			ctx.beginPath();
 			for (let k = 0; k < runs.length; k += 3)
 				ctx.rect(x + runs[k], base + datum + runs[k + 1], runs[k + 2], 1);
 			ctx.clip();
-			box(ctx, x + center[0], base + datum + center[1] + 7, key, version);
+			box(ctx, u, v, key, version);
 			ctx.restore();
 		}
 		if (!still && waitingPickup(job)) {
@@ -144,8 +142,8 @@ export function drawDrives(
 				const incoming = write ? (job.version ?? 1) : undefined;
 				receiveCargo(
 					ctx,
-					x + waitingPitch.x,
-					y + waitingPitch.y + (write ? 7 : 0),
+					mounts.pivot.x + waitingPitch.x,
+					mounts.pivot.y + waitingPitch.y + (write ? boxSeat : 0),
 					Math.round(t * 8 * depth(incoming)),
 					key,
 					write ? undefined : 'read',
@@ -158,15 +156,15 @@ export function drawDrives(
 
 export function landing(pad: Machine, x: number, y: number): Point {
 	if (pad === 'edge') return edgeLanding(x, y);
-	return pad === 'empty' ? [x - 29, y + 14] : [x + home[0], y + datum + home[1] + 7];
+	return pad === 'empty' ? [x - 29, y + 14] : [x + home[0], y + datum + home[1] + boxSeat];
 }
 export function chamberSlot(pad: Machine, x: number, y: number): Point {
-	return pad === 'edge' ? edgeChamber(x, y) : [x + anchors.copy[0], y + datum + anchors.copy[1] + 7];
+	return pad === 'edge' ? edgeChamber(x, y) : [x + copyPort.x, y + copyPort.y + boxSeat];
 }
 export function pocket(pad: Machine, x: number, y: number, index: number): Point {
 	if (pad === 'edge') return edgePocket(x, y, index);
-	const [dx, dy] = anchors.pockets[index];
-	return [x + dx, y + datum + dy + 7];
+	const seat = shelfSeats[index];
+	return [x + seat.x, y + seat.y];
 }
 export function bufferSlot(pad: Machine, x: number, y: number): Point {
 	return pad === 'edge' ? edgeBuffer(x, y) : [x + anchors.inlet[0], y + datum + anchors.inlet[1] + 5];
@@ -187,13 +185,24 @@ function forkCargo(ctx: Pen, x: number, y: number, record: readonly number[], ke
 		ctx.beginPath();
 		for (let dx = u - 22; dx < u + 22; dx++) {
 			const top = edge[Math.max(0, Math.min(edge.length - 1, dx - left))];
-			ctx.rect(x + dx, y + datum + top, 1, 1 + v + 7 - top);
+			ctx.rect(x + dx, y + datum + top, 1, 1 + v + boxSeat - top);
 		}
 		ctx.clip();
 	}
-	box(ctx, x + u, y + datum + v + 7, key, version);
+	box(ctx, x + u, y + datum + v + boxSeat, key, version);
 	if (raised) ctx.restore();
 }
+export function strokeProgress(job: Tray | undefined, now: number, still: boolean, batchPhase?: number) {
+	if (!still && batchPhase !== undefined)
+		return batchPhase >= 0.65 ? (1 - batchPhase) / 0.35 : batchPhase / 0.65;
+	return job && job.end > job.start ? Math.min(1, Math.max(0, (now - job.start) / (job.end - job.start))) : 0;
+}
+
+export function driveFrame(contact: boolean, writing: boolean, progress: number, still: boolean) {
+	const reach = contact ? (still ? 6 : Math.round(12 * Math.min(progress, 1 - progress))) : 0;
+	return anchors.drive[reach > 0 && !writing ? reach + 6 : reach];
+}
+
 // Project the carton, fork and carriage together. A read plays the same motion in reverse.
 // Empty pockets never supply a carton. On a read the original stays in place.
 export function vault(
@@ -233,11 +242,8 @@ export function vault(
 	slot = Math.min(slot, anchors.pockets.length - 1);
 	// After seating a batch, return the fork empty instead of flying
 	// the carton back out or jumping straight to the receiving end.
-	const cycle = still ? undefined : batchPhase;
-	const returning = cycle !== undefined && cycle >= 0.65;
-	const progress = cycle !== undefined
-		? (returning ? (1 - cycle) / 0.35 : cycle / 0.65)
-		: job && job.end > job.start ? Math.min(1, Math.max(0, (now - job.start) / (job.end - job.start))) : 0;
+	const returning = !still && batchPhase !== undefined && batchPhase >= 0.65;
+	const progress = strokeProgress(job, now, still, batchPhase);
 	// At each end of a PostgreSQL stroke the carriage seats over the
 	// receiver. Move the load through the deck before the hoist travels.
 	const dock = Math.min(progress, 1 - progress);
@@ -250,8 +256,7 @@ export function vault(
 	if (postgres) {
 		// The viewer's left ear drives a write, the right one a read. Each
 		// stroke follows its own lift with no independent animation clock.
-		const reach = contact ? (still ? 6 : Math.round(12 * Math.min(progress, 1 - progress))) : 0;
-		stamp(ctx, art, x, y, anchors.drive[reach > 0 && !writing ? reach + 6 : reach]);
+		stamp(ctx, art, x, y, driveFrame(contact, writing, progress, still));
 	}
 	if (replica) moduleFrame(ctx, art, x, y, 0);
 	if (phase >= 0 || (postgres && replica)) {
@@ -264,8 +269,8 @@ export function vault(
 		// supported by the moving fork, until it seats at the shelf.
 		if (!returning && contact && writing && j === slot && records[j].version === order?.version) continue;
 		const item = records[j];
-		const [dx, dy] = anchors.pockets[j];
-		box(ctx, x + dx, y + datum + dy + 7, item.key, item.version);
+		const seat = shelfSeats[j];
+		box(ctx, x + seat.x, y + seat.y, item.key, item.version);
 	}
 	if (magazine && !still) {
 		const cover = anchors.shutter[Math.round(dock * 8 * anchors.shutter.length)];
@@ -280,10 +285,10 @@ export function vault(
 			if (queued && progress < 0.5) {
 				moduleFrame(ctx, art, x, y, alarm ? 12 : 11);
 				const u = x + table[0] + Math.round(waitingPitch.x * receive);
-				const v = y + datum + table[1] + 8;
+				const v = y + datum + table[1] + traySeat;
 				if (writing) {
 					receiveCargo(ctx, x, y, Math.ceil(receive * depth()), order.key, carrier);
-					box(ctx, u, v - 7 + Math.round((waitingPitch.y + 7) * receive), order.key, order.version);
+					box(ctx, u, v - boxSeat + Math.round((waitingPitch.y + boxSeat) * receive), order.key, order.version);
 				} else tray(ctx, u, v + Math.round(waitingPitch.y * receive), order.key, order.version, false, false);
 				return;
 			}
@@ -292,12 +297,12 @@ export function vault(
 			const load = loaded ? version : undefined;
 			receiveCargo(ctx, x, y, Math.ceil(receive * depth(load)), order.key, carrier, load);
 			if (writing && contact && progress > 0.5)
-				box(ctx, x + record[0], y + datum + record[1] + 7, order.key, order.version);
+				box(ctx, x + record[0], y + datum + record[1] + boxSeat, order.key, order.version);
 		} else {
 			tray(
 				ctx,
 				x + table[0],
-				y + datum + table[1] + 8,
+				y + datum + table[1] + traySeat,
 				order.key,
 				order.version,
 				!contact && writing,
@@ -312,7 +317,7 @@ export function vault(
 					order.key,
 					writing ? order.version : records[slot].version,
 				);
-			mount(job, x + table[0], y + datum + table[1] + 8);
+			mount(job, x + table[0], y + datum + table[1] + traySeat);
 		}
 	}
 	moduleFrame(ctx, art, x, y, alarm ? 12 : 11);

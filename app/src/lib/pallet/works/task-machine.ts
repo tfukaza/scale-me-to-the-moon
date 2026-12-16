@@ -1,4 +1,5 @@
-import { aperture, box, stamp } from '../cargo';
+import { aperture, box, boxSeat, stamp } from '../cargo';
+import { atOffset, type WorkshopCamera, type WorldPoint } from './workshop-camera';
 import type { WorkerTrace } from './worker-trace';
 import type { EncoderTrace } from './encoder';
 import type { ReplayScale } from '../../game/pace';
@@ -29,19 +30,31 @@ export function taskProgress(
 	return end <= start ? 1 : Math.max(0, Math.min(1, (screen - start) / (end - start)));
 }
 
+// The dispatch atlas projects each contact relative to the press bearing.
+// Register all poses once per foundation. Pose zero is the empty machine.
+export function registerCelery(camera: WorkshopCamera, base: WorldPoint) {
+	const pivot = camera.anchor(atOffset(base, 0, 0, 32));
+	const poses = mounts.map(([dx, dy, left, top], step) => {
+		const index = 36 + step;
+		const seat = step ? { x: pivot.x + dx, y: pivot.y + dy + boxSeat, left, top } : undefined;
+		return { sx: (index % 6) * 160, sy: Math.floor(index / 6) * 160, seat };
+	});
+	return { pivot, poses };
+}
+
 /** The same carton arrives at the press, goes under the die and drops
  * through the outlet. Only metal in front of that carton is restored. */
 export function celeryFloor(
-	c: CanvasRenderingContext2D, sheet: HTMLImageElement, x: number, y: number,
+	c: CanvasRenderingContext2D, sheet: HTMLImageElement, press: ReturnType<typeof registerCelery>,
 	job: Mark | undefined, ratio: number, reduced: boolean,
 ) {
-	const step = job ? (reduced ? 12 : Math.min(23, Math.floor(24 * ratio))) : 0;
-	const index = 36 + step;
-	c.drawImage(sheet, (index % 6) * 160, Math.floor(index / 6) * 160, 160, 160, x - 80, y - 110, 160, 160);
-	if (!step || !job) return;
-	const [dx, dy, left, top] = mounts[step];
-	box(c, x + dx, y + dy + 7, job.stockKey ?? job.key, job.version ?? 1);
-	c.drawImage(sheet, left, top, 44, 36, x + dx - 22, y + dy - 28, 44, 36);
+	const { pivot, poses } = press;
+	const step = job ? Math.min(poses.length - 1, Math.floor(poses.length * (reduced ? 0.5 : ratio))) : 0;
+	const { sx, sy, seat } = poses[step];
+	c.drawImage(sheet, sx, sy, 160, 160, pivot.x - 80, pivot.y - 110, 160, 160);
+	if (!seat || !job) return;
+	box(c, seat.x, seat.y, job.stockKey ?? job.key, job.version ?? 1);
+	c.drawImage(sheet, seat.left, seat.top, 44, 36, seat.x - 22, seat.y - 35, 44, 36);
 }
 
 /** Follow the two perpendicular roller beds. The cargo's bottom centre

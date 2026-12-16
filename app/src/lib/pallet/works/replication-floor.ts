@@ -1,5 +1,7 @@
-import { aperture, box, stamp } from '../cargo';
-import { attachments, copy, spring } from '../vault.json';
+import { pixelDigits } from '../../factory/traffic-playback';
+import { aperture, box, boxSeat, stamp } from '../cargo';
+import { attachments, spring } from '../vault.json';
+import type { VaultMounts } from '../vault-mounts';
 import type { ReplayScale } from '../../game/pace';
 import { fps } from '../../ui/animation-rate.json';
 import type { StationView } from './playback';
@@ -13,8 +15,7 @@ const settle = [undefined, spring[0], spring[1], undefined, spring[2]];
 export function dispatchCopy(
 	c: CanvasRenderingContext2D,
 	art: HTMLImageElement,
-	x: number,
-	y: number,
+	mounts: VaultMounts,
 	load: StationView['outgoing'],
 	screen: number,
 	pace: ReplayScale,
@@ -36,10 +37,38 @@ export function dispatchCopy(
 	// Include the top of the red seal and a few rows below the lip.
 	// Even two adjacent reservations expose the empty socket between them.
 	const drop = reaction ? -reaction.rise : Math.round(34 * (1 - lift));
-	stamp(c, art, x, y, reaction?.frame ?? attachments[1 + Math.round(4 * lift)]);
+	stamp(c, art, mounts.pivot.x, mounts.pivot.y, reaction?.frame ?? attachments[1 + Math.round(4 * lift)]);
 	if (!load || drop === 34) return;
-	const u = x + copy[0], v = y - 16 + copy[1];
+	const { x: u, y: v } = mounts.dispatch;
 	aperture(c, u, v, 15);
-	box(c, u, v + 7 + drop, load.item.key, load.item.version);
+	box(c, u, v + boxSeat + drop, load.item.key, load.item.version);
 	c.restore();
+}
+
+// A small inspection plate next to the physical record. Paint it only
+// while paused, within this building's depth pass. Versions are neutral
+// even when they differ. A public read may accept either one.
+export function editionPlate(c: CanvasRenderingContext2D, mounts: VaultMounts, station: StationView, key: number) {
+	const index = station.exposedRow(key);
+	const seat = mounts.shelves[index];
+	if (!seat) return;
+	const version = station.exposedShelf[index].version;
+	if (!Number.isSafeInteger(version) || version < 0) return;
+	const value = String(version);
+	const x = seat.x + 15, y = seat.y - 17;
+	const w = 14 + value.length * 8;
+	const ink = c.fillStyle;
+	c.fillStyle = '#0d181f';
+	c.fillRect(x - 5, y + 6, 6, 4);
+	c.fillRect(x, y, w, 16);
+	c.fillStyle = '#a4b9bb';
+	c.fillRect(x - 4, y + 7, 5, 2);
+	c.fillRect(x + 1, y + 1, w - 2, 1);
+	c.fillRect(x + 1, y + 14, w - 2, 1);
+	c.fillStyle = '#fbf1d5';
+	c.fillRect(x + 3, y + 5, 2, 6);
+	c.fillRect(x + 7, y + 5, 2, 6);
+	c.fillRect(x + 5, y + 11, 2, 2);
+	pixelDigits(c, value, x + 12, y + 3, 2);
+	c.fillStyle = ink;
 }

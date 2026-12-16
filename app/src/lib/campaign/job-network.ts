@@ -512,17 +512,25 @@ export class JobNetwork implements PlayableModel {
 			},
 		];
 	}
+	private progress(j: Work) {
+		if (j.terminal) return j.terminal === 'Out of stock' ? 'Sold out' : j.terminal;
+		if (j.done !== undefined) return j.effect === 'reserve' ? 'Done' : j.done / 1000 + ' s';
+		if (j.worker) return 'Running';
+		if (j.queue) return 'Queued';
+		// A held continuation is outside the broker until its prerequisite succeeds.
+		return Number.isFinite(j.eligible) ? 'Waiting' : 'Blocked';
+	}
 	private orderEvidence() {
 		const join = this.batch.coordination === 'join', labels = this.batch.coordination === 'group';
+		const prerequisites = new Map<number, string>();
+		for (const job of this.jobs) if (job.effect === 'reserve') prerequisites.set(job.order, this.progress(job));
 		const rows = this.jobs.filter(j => j.effect === 'ship' || join).map(j => {
-			const result = j.terminal ?? (j.done !== undefined ? j.done / 1000 + ' s' : j.worker ? 'Running' :
-				j.queue ? 'Queued' : 'Blocked');
+			const result = this.progress(j);
 			const id = String(j.order + 1);
 			if (join) return [id, ...(['Payment','Stock'] as const).map(field =>
 				this.join.has(j.order, field) ? 'Yes' : this.confirmed.get(j.order)?.has(field) ?
 					(this.join.persistent && this.store ? 'Saving' : 'Missing') : 'Waiting'), result];
-			const state = this.reserved.has(j.order) ? 'Done' :
-				this.jobs.some(r => r.order === j.order && r.terminal === 'Out of stock') ? 'Sold out' : 'Waiting';
+			const state = prerequisites.get(j.order) ?? 'Waiting';
 			return labels ? [id, String(j.key + 1), state, result] : [id, state, result];
 		});
 		return [{ title: 'Order progress', columns: join ? ['Order','Payment','Stock','Shipment'] :
@@ -533,13 +541,25 @@ export class JobNetwork implements PlayableModel {
 	floor() {
 		const depth = new Map<string, number>(),
 			active = new Map<string, string>();
+		const workLabels = this.batch.coordination ? new Map<string, string>() : undefined;
 		for (const j of this.jobs)
 			if (j.queue && !j.terminal && j.done === undefined) {
-				if (j.worker) active.set(j.worker, j.kind);
-				else depth.set(j.queue, (depth.get(j.queue) ?? 0) + 1);
+				if (!j.worker) {
+					depth.set(j.queue, (depth.get(j.queue) ?? 0) + 1);
+					continue;
+				}
+				active.set(j.worker, j.kind);
+				if (workLabels) {
+					// A broker can group by job or share one key across many orders.
+					// Follow the original customer order even when the routing key changes.
+					const label = j.kind + ' #' + (j.order + 1);
+					const other = workLabels.get(j.worker);
+					workLabels.set(j.worker, other ? other + ' · ' + label : label);
+				}
 			}
 		return {
 			board: this.board,
+			workLabels,
 			flow: this.traffic.flow,
 			replyFlow: this.traffic.replyFlow,
 			traffic: this.traffic,

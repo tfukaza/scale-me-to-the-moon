@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { deck } from '../fitting';
 import { Playback } from '../playback';
 import { runPool, type PoolCard } from '../pool-run';
+import { poolReplay } from '../pool-replay';
 import type { Socket } from '../types';
 
 const port = (pad: number, jack?: number): Socket => ({ pad, jack, title: 'Port', help: '', options: ['0', '1'] });
@@ -39,6 +40,23 @@ it('takes local work before lending and credits the original queue at the inclus
 	expect(r.fitted?.[2].activity?.[1]).toMatchObject({ from: 3, key: 4, departed: 14, at: 18, until: 28 });
 	expect(r.fitted?.[1].activity?.at(-1)).toMatchObject({ op: 'write', key: 4, at: 35 });
 	expect(measure(shared, { duration: 34 }).checks[0].value).toBe(2);
+});
+
+it('reveals each original batch at its own deadline and keeps missed sources independent', () => {
+	const site = {
+		width: 960, height: 680, anchors: [],
+		sections: [{ name: 'North', pads: [0] }, { name: 'South', pads: [3] }],
+	};
+	const waves = [{ at: 11, name: 'Day', counts: [1, 3] }, { at: 71, name: 'Night', counts: [3, 1] }];
+	const receipt = measure(tiles.start, { waves, duration: 140 });
+	const replay = poolReplay(site, receipt);
+	expect(replay.deadlines).toEqual([46, 106]);
+	expect(replay.cuts.map(c => c.value)).toEqual([3, 3]);
+	expect(replay.sections.map(s => s.missedAt)).toEqual([106, 46]);
+	// An earlier close ends observation. A result cannot appear after the bell.
+	const short = poolReplay(site, measure(tiles.start, { waves, duration: 105 }));
+	expect(short.last).toBe(105);
+	expect(short.cuts.map(c => c.value)).toEqual([3, 2]);
 });
 
 it('holds the slot through pickup, allows simultaneous output and replays both transfers on rewind', () => {

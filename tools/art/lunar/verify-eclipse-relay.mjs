@@ -40,8 +40,8 @@ try {
 		assert(text.includes('Second cut ' + second + '/96'));
 		assert.equal(text.includes('✓ On air'), first === 96 && second === 96 && rent <= 324);
 	};
-	const trail = async (selector, path) => {
-		const button = page.locator('.site-result ' + selector);
+	const trail = async (selector, path, scope = '.site-result') => {
+		const button = page.locator(scope + ' ' + selector);
 		const route = await button.getAttribute('title');
 		assert.match(route, path);
 		await button.click();
@@ -55,6 +55,47 @@ try {
 		await page.keyboard.press('Escape');
 		await chosen.waitFor({ state: 'hidden' });
 	};
+	const replay = page.getByRole('slider', { name: 'Replay' });
+	const time = () => replay.inputValue();
+	const seek = async (t) => {
+		await replay.evaluate((el, n) => {
+			el.valueAsNumber = n;
+			el.dispatchEvent(new Event('input', { bubbles: true }));
+		}, t);
+		assert.equal(Number(await time()), t);
+	};
+	const live = page.locator('.live-cuts');
+	const load = (i) => pad(i).locator('.loads').innerText().then(text => text.replaceAll(/\s/g, ''));
+	await seek(1);
+	await click('Receipts');
+	assert.equal(await page.locator('.entry').filter({ hasText: /waited/ }).count(), 0);
+	await page.keyboard.press('Escape');
+	await seek(271);
+	assert.equal(await live.count(), 0);
+	assert.equal(await load(0), '14·10');
+	await click('Resume');
+	await live.waitFor({ state: 'visible' });
+	await click('Pause');
+	assert(Number(await time()) >= 272);
+	assert.match(await live.innerText(), /First cut 84\/96/);
+	await seek(272);
+	assert.equal(await load(0), '13/14·10');
+	assert.match(await live.innerText(), /Second cut due 872 ms/);
+	assert.equal(await live.locator('button').count(), 0, 'Clip #14 is still processing');
+	await click('Targets');
+	assert.equal(await page.locator('.test b').count(), 1);
+	await page.keyboard.press('Escape');
+	await seek(328);
+	await trail('button', /Clip #14 .*56 ms late/, '.live-cuts');
+	await seek(871);
+	assert.equal(await load(0), '13/14·10');
+	await seek(872);
+	assert.equal(await load(0), '13/14·10/10');
+	assert.match(await live.innerText(), /Second cut 81\/96/);
+	assert.equal(await page.locator('.site-result').count(), 0);
+	await seek(271);
+	assert.equal(await live.count(), 0);
+	assert.equal(await page.locator('.rooms .missed').count(), 0);
 	await result(60, 84, 81, 273);
 	await trail('button:not(.missed)', /Clip #14 .*RabbitMQ A .*→ FFmpeg .*→ S3 .*56 ms late/);
 	await wire(0, 16);
@@ -74,6 +115,11 @@ try {
 	await click('Increase Upload lanes F');
 	await rooms.nth(3).click();
 	await add(69, 63);
+	await seek(272);
+	assert.equal(await page.locator('.rooms .missed').count(), 1);
+	assert.equal(await live.locator('button').count(), 0, 'No late upload receipt at the cut');
+	await seek(284);
+	await trail('button', /Clip #60 .*S3 E .*60 ms wait.*12 ms late/, '.live-cuts');
 	await result(64, 95, 95, 320);
 	// Different source feeds can miss at the same borrowed worker's store.
 	await trail('button.missed:first-of-type', /Clip #60 .*RabbitMQ E → FFmpeg E6 → S3 E .*60 ms wait.*12 ms late/);
@@ -96,7 +142,6 @@ try {
 	// Service switches group existing lines only. They must survive a
 	// reload without changing the bill, deadline, simulation or verdict.
 	const bay = n => page.locator('[data-switch-owner="0"][data-bay="' + n + '"]');
-	const time = () => page.getByRole('slider', { name: 'Replay' }).inputValue();
 	const original = await time();
 	for (const n of [0, 2]) {
 		await click('Switch');
@@ -125,6 +170,15 @@ try {
 	await sample(page, floor, 1550);
 	assert(Number(await time()) > Number(at));
 	await page.setViewportSize({ width: 1024, height: 670 });
+	await seek(271);
+	const top = () => page.locator('.field').evaluate(el => el.getBoundingClientRect().top);
+	const y = await top();
+	await seek(272);
+	assert.match(await live.innerText(), /First cut 96\/96/);
+	assert.equal(await top(), y);
+	await seek(872);
+	assert.equal(await live.locator('.good').count(), 2);
+	assert.equal(await top(), y);
 	await result(64, 96, 96, 324);
 	assert.deepEqual(errors, []);
 } finally {
