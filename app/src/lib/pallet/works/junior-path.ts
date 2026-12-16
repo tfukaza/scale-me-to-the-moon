@@ -119,6 +119,33 @@ const ports = uplink.map((card, i) =>
 	}),
 );
 
+// A second wave reaches the same serializer as the first. No reservation
+// or state reset separates an old copy, a save and a read of the new kit.
+const keys = [0, 1, 2, 3];
+const mixed = packPath({
+	...ports[2],
+	title: 'Before and after',
+	promise: '12 trips · 150 ms each · 23 credits',
+	brief:
+		'Four crews each request a copy, then send a replacement in the same burst. At 48 ms all four request the new kit. Return eight copies and four save receipts within 150 ms each. Keep the 23-credit grant.',
+	lesson:
+		'The old copies came back while the dock was still sending replacements. A rack absorbed the burst, but only more workers could clear the next four requests in time.',
+	start: [1, 1, 1, 2],
+	load: {
+		...ports[2].load,
+		requests: [
+			...keys.flatMap((key) => [{ at: 0, key, expect: 1 }, { at: 0, key, put: 2 }]),
+			...keys.map((key) => ({ at: 48, key, expect: 2 })),
+		],
+	},
+	check: [
+		{ metric: 'overflow', target: 0, max: true },
+		{ metric: 'refused', target: 0, max: true },
+		{ metric: 'good', target: 12 },
+		lease(23),
+	],
+});
+
 const midnight = base('midnight-drop');
 const rushTools = [uplink[0].sockets[1], ...midnight[0].sockets];
 const rush = midnight.map((card, i) =>
@@ -155,5 +182,6 @@ const diagnosis = base('on-call').map((card, i) =>
 
 export const juniorPath: Line<KitCard> = {
 	cards: [...outages, sync, cut, handoff, ...ports, ...rush, ...diagnosis],
+	extra: new Map([[ports[2], mixed]]),
 	run: kitPath.run,
 };

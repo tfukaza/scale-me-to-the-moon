@@ -5,6 +5,7 @@ import { jobs, paper as stamps } from '../../receipts.json';
 import { openCase } from '../case';
 import drawer from '../case.json';
 import { campaign } from '../course';
+import { extras, juniorKits } from '../catalog';
 import { jobStamp } from '../job-stamp';
 import { juniorLine } from '../junior-line';
 import { juniorRecords } from '../junior-records';
@@ -13,7 +14,7 @@ import { frames as pieces } from '../parts.json';
 import { frames } from '../returns.json';
 import type { Mark } from '../types';
 import { uplink } from '../uplink';
-import { frames as liftFrames, sockets } from '../uplink.json';
+import { frames as liftFrames, sockets, landing, prints, cassettes } from '../uplink.json';
 import { builds } from './course-fixture';
 import { lineWins } from './junior-line-fixture';
 
@@ -70,6 +71,28 @@ function paint() {
 		ink: fillRect.mock.calls,
 	};
 }
+
+it('keeps sending, receiving and printing on different mounts during a mixed burst', () => {
+	const mixed = extras.get(juniorKits.find((s) => s.key === 'kits/request-path/3')!)!;
+	const play = new Playback(mixed, [1, 2, 0, 2]);
+	const frame = (at: number, run = play) => {
+		const view = paint();
+		view.dock(run, at, true);
+		expect(view.pen.save.mock.calls.length).toBe(view.pen.restore.mock.calls.length);
+		return view;
+	};
+	const plate = cassettes[2].plate;
+	const mounts = [liftFrames[0], plate, landing.plate].map((f) => f.slice(0, 4));
+	expect(frame(58).sprites(parts)).toHaveLength(0);
+	expect(frame(65).sprites(machine)).toEqual(mounts);
+	const printed = frame(76);
+	expect(printed.sprites(machine)).toEqual([mounts[0], prints[4].slice(0, 4), ...mounts.slice(1)]);
+	expect(printed.sprites(parts)).toEqual([pieces[0][0].slice(0, 4), pieces[1][0].slice(0, 4)]);
+	expect(frame(160).sprites(parts)).toEqual([pieces[0][0].slice(0, 4), pieces[2][0].slice(0, 4)]);
+	const stale = frame(142, new Playback(mixed, [1, 1, 1, 1]));
+	expect(stale.sprites(parts)).toEqual([pieces[2][0].slice(0, 4), pieces[4][0].slice(0, 4)]);
+	expect(stale.sprites(rack)).toEqual([frames[6][0].slice(0, 4), frames[7][0].slice(0, 4)]);
+});
 
 it('clears the outgoing lift, prints a save receipt and raises parts only on readback', () => {
 	const run = new Playback(campaign[0], builds['first-server/1']);

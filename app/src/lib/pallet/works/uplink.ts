@@ -2,7 +2,7 @@ import { jobs } from '../receipts.json';
 import { aperture, packet, stamp } from '../cargo';
 import type { DockTrace } from './dock-trace';
 import type { SenderTrace } from './sender-trace';
-import { frames, sockets, holds, cassettes } from './uplink.json';
+import { frames, sockets, holds, cassettes, landing, prints } from './uplink.json';
 import { frames as pieces } from './parts.json';
 import { frames as stops } from './returns.json';
 import { receiptRack } from './returns';
@@ -59,6 +59,37 @@ function overflow(c: CanvasRenderingContext2D, x: number, y: number, sender: Sen
 	c.globalAlpha = 1;
 }
 
+function receiveCopy(
+	c: CanvasRenderingContext2D,
+	machine: HTMLImageElement,
+	parts: HTMLImageElement,
+	returns: HTMLImageElement,
+	x: number,
+	y: number,
+	lane: NonNullable<SenderTrace['landing']>,
+	screen: number,
+	pace?: ReplayScale,
+) {
+	stamp(c, machine, x, y, landing.plate);
+	const mark = lane.current;
+	if (!mark?.order) return;
+	const end = pace && lane.next !== Infinity ? pace.screenAt(lane.next) : Infinity;
+	const drop = pace ? Math.round(28 * retraction(screen, pace.screenAt(mark.at), end, 240)) : 0;
+	if (drop === 28) return;
+	// The drawer holds the two parts that actually came back. A stale
+	// replacement can have an extra inspection well for the absent part.
+	const items = mark.order.actual;
+	for (let i = 0; i < landing.bays.length && i < items.length; i++) {
+		const [u, v] = landing.bays[i];
+		const stale = mark.stale?.includes(i);
+		if (stale) stamp(c, returns, x + u, y + v, stops[6][0]);
+		if (drop) aperture(c, x + u, y - 16 + v, 14);
+		stamp(c, parts, x + u, y + v + drop, pieces[items[i].part][0]);
+		if (drop) c.restore();
+		if (stale) stamp(c, returns, x + u, y + v, stops[7][0]);
+	}
+}
+
 // A dispatch only knows the input. Lift the actual delivery on reply and
 // expose the paper docket. A missing item trips its own mechanical stop.
 export function uplink(
@@ -76,16 +107,22 @@ export function uplink(
 	dock?: DockTrace,
 	pace?: ReplayScale,
 ) {
+	const sender = dock?.sender;
+	if (sender?.printer) delivery = sender.printer.current;
 	const bad = delivery?.op === 'drop' || (delivery?.slip && (!delivery.slip.complete || delivery.slip.late));
 	// A short gap allows a partial stroke. Lower the carriage before the next call.
 	const screen = pace?.screenAt(now) ?? 0;
 	const start = pace && delivery ? pace.screenAt(delivery.at) : -Infinity;
-	const end = pace && dock && dock.next !== Infinity ? pace.screenAt(dock.next) : Infinity;
+	const next = sender?.printer?.next ?? dock?.next ?? Infinity;
+	const end = pace && next !== Infinity ? pace.screenAt(next) : Infinity;
 	const travel = Math.min(screen - start, end - screen);
 	const step = delivery ? Math.min(5, Math.max(0, Math.floor(travel / 65))) : 0;
-	stamp(c, machine, x, y, frames[step && bad ? step + 5 : step]);
-	const sender = dock?.sender;
-	if (sender) adapter(c, machine, x, y + sockets[step][0][1] - sockets[0][0][1], sender, !!pace);
+	const pose = step && bad ? step + 5 : step;
+	stamp(c, machine, x, y, frames[sender ? 0 : pose]);
+	if (sender) {
+		if (pose) stamp(c, machine, x, y, prints[pose - 1]);
+		adapter(c, machine, x, y, sender, !!pace);
+	}
 	if (dock)
 		for (let i = 0; i < dock.pockets.length; i++) {
 			const ticket = dock.pockets[i];
@@ -101,6 +138,7 @@ export function uplink(
 			if (drop) c.restore();
 		}
 	if (sender) {
+		if (sender.landing) receiveCopy(c, machine, parts, returns, x, y, sender.landing, screen, pace);
 		overflow(c, x, y, sender, !!pace);
 		return;
 	}

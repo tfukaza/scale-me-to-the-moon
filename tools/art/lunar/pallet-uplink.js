@@ -46,9 +46,11 @@ function printer({ block, shaft, box }, step, fault) {
 	block(13, 40, 12, 28, 3, 3, cast);
 	box(13, 41.7, 12, 16, 1, 2, step === 0 ? dark : lamp(fault ? 0xf15d54 : 0x9bdfbf));
 }
-function stand(m, lift, fault) {
+function stand(m, lift, fault, fixed) {
 	const { block, post, shaft } = m;
-	printer(m, lift, fault);
+	printer(m, fixed ? 1.75 * lift : lift, fault);
+	// A serializer bolts to the rails. Save receipts use the printer only.
+	if (fixed) lift = 0;
 	// Three shallow pigeonholes hold the matching request counterfoils
 	// until the customer receives a reply. Their feet key into the plinth.
 	for (const [x, z, h] of holds) {
@@ -95,9 +97,9 @@ function stand(m, lift, fault) {
 		Math.round((x + z) * pitch * slope - (h + 4) * up),
 	]);
 }
-export function uplink(step, fault) {
+export function uplink(step, fault, fixed = false) {
 	const lift = [0, 0.12, 0.36, 0.66, 0.91, 1][step];
-	const { data, vent: nests } = releaseFrame((m) => stand(m, lift, fault), 160, 176, 80, 122, 6);
+	const { data, vent: nests } = releaseFrame((m) => stand(m, lift, fault, fixed), 160, 176, 80, 122, 6);
 	return { data, nests, holds: holds.map((p) => projectPoint(...p)) };
 }
 
@@ -127,5 +129,29 @@ export function cassette(count) {
 		}
 		return positions.sort(([x, z], [a, b]) => x + z - a - b).map((p) => projectPoint(...p));
 	}, 160, 176, 80, 122, 6);
+	return { data, bays };
+}
+
+// A shallow two-part receiving drawer bolts onto the unused front-left
+// corner. Its right cheek stops before the paper chute. The socket and
+// cargo use the same projected centre, independent of the raised cassette.
+export function landing() {
+	const { data, vent: bays } = releaseFrame(({ block, shaft, post }) => {
+		block(-16, 48, 1, 53, 22, 4, cast);
+		block(-16, 58, 4, 56, 25, 3, iron);
+		block(-16, 58, 7, 56, 25, 2, pewter);
+		for (const z of [46, 70]) block(-16, z, 8, 56, 2, 3, enamel);
+		const wells = [-30, -2];
+		for (const x of wells) {
+			block(x, 58, 9, 24, 20, 1, dark);
+			for (const u of [-8, -4, 0, 4, 8]) shaft(x + u, 58, 10, 1.2, 17, pewter);
+			for (const z of [47, 69]) block(x, z, 10, 16, 2, 2, rim);
+		}
+		for (const x of [-43, -16, 11]) {
+			block(x, 58, 9, 2, 24, 3, cast);
+			for (const z of [47, 69]) post(x, z, 12, 1.25, 1, nickel);
+		}
+		return wells.map((x) => projectPoint(x, 58, 11));
+	}, 184, 176, 92, 122, 6);
 	return { data, bays };
 }
