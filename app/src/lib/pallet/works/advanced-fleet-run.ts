@@ -5,6 +5,7 @@ import { piece, requestSlip, type Piece, type RequestSlip } from '../../game/res
 import { Slip } from './fleet-model';
 import { pack } from './fleet-orders';
 import type { Cluster } from './advanced-fleet-cluster';
+import { HostedPods, occupants } from './hosted-pods';
 import type { Mark } from './types';
 
 /** Apply independent equipment edits before mounting the real cluster. */
@@ -32,24 +33,33 @@ interface Parcel {
 	request: RequestSlip;
 	wanted: Piece[];
 	step: Mark;
+	due?: number;
 }
 
 /** A service can have several worker pools. Only name a pool when the
  * placement rules select a single one, and ask the scheduler why it refused. */
 function backlog(
 	run: InfrastructureRun,
-	hostPads: Map<string, number>,
+	hosts: HostedPods,
 	workerPad: number | undefined,
 	parcel: Parcel,
 ): Mark['diagnosis'] {
+	if (parcel.step.op === 'work' && parcel.due !== undefined && parcel.due > run.now) {
+		parcel.step.serviceEnd = parcel.due;
+		return { pad: parcel.step.pad, summary: '#' + parcel.step.key + ' due at ' + parcel.due + ' ms · closed at ' + run.now + ' ms' };
+	}
 	const groups = run.controller.groups.filter((g) => g.spec.service === parcel.service);
 	if (groups.length !== 1) return;
 	const { spec, pending, completed } = groups[0];
-	const hosts = run.controller.nodes.filter(
+	const pools = run.controller.nodes.filter(
 		({ spec: h }) => h.region === spec.region && (!spec.selector || h.pool === spec.selector),
 	);
-	const pool = hosts.length === 1 ? hosts[0] : undefined;
-	const hostPad = pool && hostPads.get(pool.spec.id);
+	const pool = pools.length === 1 ? pools[0] : undefined;
+	const hostPad = pool && hosts.pads.get(pool.spec.id);
+	if (parcel.step.op === 'wait') {
+		const blocked = hosts.conflict((w) => w === spec);
+		if (blocked) return blocked;
+	}
 	if (pool && hostPad !== undefined && pending.length) {
 		const reason = pool.reason(spec);
 		if (reason) return { pad: hostPad, summary: 'Pod blocked · ' + reason };
@@ -65,7 +75,7 @@ function backlog(
 }
 
 /** Measure one customer job across redeliveries. Only a settled output can earn credit. */
-function jobs(card: Cluster, run: InfrastructureRun, slip: Slip, hostPads: Map<string, number>) {
+function jobs(card: Cluster, run: InfrastructureRun, slip: Slip, hosts: HostedPods) {
 	const parcels = new Map<number, Parcel>();
 	const interruptions = new Map<string, Mark>();
 	let completed = 0;
@@ -93,15 +103,15 @@ function jobs(card: Cluster, run: InfrastructureRun, slip: Slip, hostPads: Map<s
 		} else {
 			mark.op = 'drop';
 			if (arrived) mark.text = parcel.request.address + ' finished with the wrong parts.';
-			else mark.diagnosis = backlog(run, hostPads, card.workerPads?.[parcel.service], parcel);
+			else mark.diagnosis = backlog(run, hosts, card.workerPads?.[parcel.service], parcel);
 			// A requeued job can finish ahead of another that never started.
 			// Trace the actual interrupted job without relabelling the one still owed.
 			const retry = !arrived && interruptions.get(parcel.service);
 			if (!slip.focus.has('completed')) slip.focus.set('completed', retry || mark);
 		}
 	}
-	run.onJob = (event, id, at, service, node) => {
-		const machine = hostPads.get(node ?? '');
+	run.onJob = (event, id, at, service, node, pod, start, due) => {
+		const machine = hosts.pads.get(node ?? '');
 		const worker = card.workerPads?.[service] ?? machine;
 		const label = service + ' #' + id;
 		if (event === 'queued') {
@@ -119,17 +129,17 @@ function jobs(card: Cluster, run: InfrastructureRun, slip: Slip, hostPads: Map<s
 		const parcel = parcels.get(id)!;
 		parcel.step.until = at;
 		if (event === 'assigned') {
-			parcel.step = slip.mark(
-				at,
-				worker!,
-				'work',
-				id,
-				label + ' dispatched to ' + node + '.',
-				queue,
-				slip.duration,
-			);
+			// The scheduler reserves a Pod at dispatch. Its motor starts
+			// after the actual four-millisecond transfer to the host.
 			if (worker !== machine)
-				slip.mark(at + 4, machine!, 'work', id, node + ' received ' + label + '.', worker);
+				slip.mark(at, worker!, 'work', id, label + ' dispatched to ' + node + '.', queue);
+			parcel.step = slip.mark(
+				start!, machine!, 'work', id, node + ' received ' + label + '.',
+				worker === machine ? queue : worker, slip.duration,
+			);
+			parcel.step.departed = at;
+			parcel.due = due;
+			if (pod !== undefined) parcel.step.workerSlot = hosts.slot(pod);
 		} else if (event === 'retry') {
 			parcel.step = slip.mark(
 				at,
@@ -145,6 +155,7 @@ function jobs(card: Cluster, run: InfrastructureRun, slip: Slip, hostPads: Map<s
 				interruptions.set(service, parcel.step);
 			}
 		} else {
+			if (node) hosts.released(node, at);
 			finish(id, parcel, at, worker);
 			parcels.delete(id);
 		}
@@ -187,7 +198,7 @@ function dependencyFault(
 }
 
 /** Sample one reply per second, route and observed outcome. Gates use all responses. */
-function reads(card: Cluster, run: InfrastructureRun, s: Slip) {
+function reads(card: Cluster, run: InfrastructureRun, s: Slip, hosts: HostedPods) {
 	const seen = new Set<string>();
 	const trial = run.plan.workloads.find((w) => w.service === 'web' && w.version === 2);
 	run.onResponse = (at, end, version, home, logged, want) => {
@@ -238,14 +249,21 @@ function reads(card: Cluster, run: InfrastructureRun, s: Slip) {
 			s.mark(at, service, 'read', key, 'DNS sent the crew to ' + home + '.', card.fiber.dns);
 		if (lost && home && wave && card.fiber)
 			m.diagnosis = dependencyFault(card.fiber, run.plan, wave, home, end - at);
+		if (home && wave && !m.diagnosis && (lost || (want !== undefined && want !== version)))
+			m.diagnosis = hosts.conflict((w) => w.region === home && w.service === wave.service);
 		if (lost && !s.focus.has('service')) s.focus.set('service', m);
 		if (card.logPad !== undefined && !lost) {
 			if (logged) s.mark(end, card.logPad, 'write', key, 'Reply logged on the serving host.', service);
-			else if (!s.focus.has('logged')) s.focus.set('logged', m);
+			else if (!s.focus.has('logged')) {
+				m.diagnosis ??= hosts.conflict((w) => w.region === home && w.image === 'otel');
+				s.focus.set('logged', m);
+			}
 		}
 		if (want !== undefined && want !== version) {
 			const field = want === 1 ? 'original' : 'updated';
-			if (!s.focus.has(field)) s.focus.set(field, m);
+			if (home && wave && !lost) m.diagnosis ??= hosts.readiness(home, wave.service);
+			const prior = s.focus.get(field);
+			if (!prior || (!prior.diagnosis && m.diagnosis)) s.focus.set(field, m);
 		}
 		if (want === undefined && (!s.focus.has('trial') || version === 2)) s.focus.set('trial', m);
 		if (!lost && m.slip?.complete && (!s.review || want === 2)) s.review = { box: m };
@@ -275,9 +293,9 @@ export function runCluster(card: Cluster, pins: readonly number[], seed: number)
 	};
 	const run = new InfrastructureRun(plan, demand, seed);
 	const s = new Slip(demand.duration * 1000);
-	const hosts = new Map(plan.hosts.map((h, i) => [h.id, card.hostPads[i]]));
+	const hosts = new HostedPods(run, card.pads.length, card.hostPads);
 	const close = card.batches ? jobs(card, run, s, hosts) : undefined;
-	reads(card, run, s);
+	reads(card, run, s, hosts);
 	if (card.fiber)
 		s.mark(0, card.fiber.dns, 'work', 0, 'Address lifetime ' + plan.ttl + ' s · ' + plan.routing + '.', 0);
 	const prior = new Map<string, string>();
@@ -287,9 +305,11 @@ export function runCluster(card: Cluster, pins: readonly number[], seed: number)
 		run.advanceTo(at + 1);
 		const frame = run.snapshot();
 		for (const node of frame.nodes) {
-			const pad = hosts.get(node.id)!;
+			const pad = hosts.pads.get(node.id)!;
+			hosts.record(node, at);
 			const ready = node.pods.filter((p) => p.phase === 'ready').length;
-			const signature = [node.phase, node.used, ready, node.pods.some((p) => p.phase === 'failed')].join('/');
+			const content = occupants(node);
+			const signature = [node.phase, node.used, ready, node.pods.some((p) => p.phase === 'failed'), content].join('/');
 			if (prior.get(node.id) === signature) continue;
 			prior.set(node.id, signature);
 			const stalled = node.pods.some((p) => p.phase === 'failed') ? ' Readiness failed.' : '';
@@ -309,7 +329,7 @@ export function runCluster(card: Cluster, pins: readonly number[], seed: number)
 					node.used +
 					'/' +
 					node.size +
-					' slots · ' +
+					' slots · ' + (content ? content + ' · ' : '') +
 					ready +
 					' Pods ready.' +
 					stalled,
@@ -320,7 +340,7 @@ export function runCluster(card: Cluster, pins: readonly number[], seed: number)
 			// region's web service can be healthy throughout the interruption.
 			if (fault.at === second && fault.kind !== 'spot') {
 				const pad =
-					hosts.get(fault.target) ?? card.services[fault.target] ?? card.fiber?.wan ?? card.hostPads[0];
+					hosts.pads.get(fault.target) ?? card.services[fault.target] ?? card.fiber?.wan ?? card.hostPads[0];
 				s.mark(
 					at,
 					pad,
@@ -331,8 +351,11 @@ export function runCluster(card: Cluster, pins: readonly number[], seed: number)
 			}
 		for (const g of frame.groups) {
 			const id = 'pending/' + g.id;
-			if (g.pending && prior.get(id) !== g.reason)
-				s.mark(at, card.queue ?? 1, 'work', second, g.id + ' · ' + g.pending + ' waiting · ' + g.reason);
+			if (g.pending && prior.get(id) !== g.reason) {
+				const blocked = hosts.conflict((w) => w.id === g.id);
+				const mark = s.mark(at, blocked?.pad ?? card.queue ?? 1, 'work', second, g.id + ' · ' + g.pending + ' waiting · ' + g.reason);
+				if (blocked) mark.diagnosis = blocked;
+			}
 			prior.set(id, g.reason);
 		}
 		run.advanceTo(at + 1000);
@@ -397,5 +420,5 @@ export function runCluster(card: Cluster, pins: readonly number[], seed: number)
 	if (pad === undefined) bill.stage = 'Ledger';
 	s.focus.set('cost', bill);
 	if (s.review) s.review.note = note;
-	return s.receipt(card.targets, { ...f, trial, completed });
+	return s.receipt(card.targets, { ...f, trial, completed }, hosts.finish());
 }

@@ -14,7 +14,8 @@ const frames = {};
 const atlas = new YardSheet();
 try {
 	const page = await artStudio(browser);
-	for (const [type, count] of [['base', 2], ['empty', 1], ['boot', 1], ['head', 9], ['support', 9]]) {
+	for (const [type, count] of [['base', 2], ['empty', 1], ['boot', 1], ['head', 9], ['support', 9],
+		['web', 9], ['upgrade', 9], ['video', 9], ['sidecar', 2], ['agent', 1], ['fault', 1], ['clamp', 3]]) {
 		const poses = frames[type] = [];
 		for (let i = 0; i < count; i++) {
 			const img = await stableFrame(page,

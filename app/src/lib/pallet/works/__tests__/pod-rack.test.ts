@@ -1,8 +1,9 @@
 import { expect, it, vi } from 'vitest';
+import { campaign } from '../course';
 import { kitShifts } from '../catalog';
 import { Playback } from '../playback';
 import { podRack } from '../pod-rack';
-import { base, boot, head, support, empty } from '../pod-rack.json';
+import { base, boot, clamp, head, support, empty, web, video, agent, sidecar, fault, upgrade } from '../pod-rack.json';
 
 const chapter = (key: string) => kitShifts.find((s) => s.key === 'kits/' + key)!;
 
@@ -69,15 +70,50 @@ it('keeps a surviving Pod ready while the evacuated Pod starts on H2', () => {
 	for (const [mode, survivors] of [[0, 0], [1, 1]]) {
 		const frame = rack(new Playback(level, [1, mode, 0]), 3);
 		const before = frame(5999);
-		expect(frame(6000).filter((s) => s === tile(head[0]))).toHaveLength(survivors);
+		expect(frame(6000).filter((s) => web.map(tile).includes(s))).toHaveLength(survivors);
 		expect(frame(6999).filter((s) => s === tile(boot[0]))).toHaveLength(2 - survivors);
-		expect(frame(7000)).toEqual([tile(base[0]), tile(head[0]), tile(head[0])]);
+		expect(frame(7000).filter((s) => web.map(tile).includes(s))).toHaveLength(2);
 		expect(frame(5999)).toEqual(before);
 	}
 });
 
-it('fits the third socket on a wide H2 plate even before its lease starts', () => {
+it('fits the third socket on a wide H2 plate throughout startup', () => {
 	const frame = rack(new Playback(chapter('opening-night/1'), [3, 0, 4, 1, 1, 1]), 3);
 	expect(frame(7999)).toEqual([tile(base[1]), ...Array(3).fill(tile(boot[0]))]);
-	expect(frame(8000)).toEqual([tile(base[1]), ...Array(3).fill(tile(head[0]))]);
+	expect(frame(8000)).toEqual([tile(base[1]), ...Array(3).fill(tile(web[0]))]);
+});
+
+const cluster = (key: string, pins: number[]) =>
+	new Playback(campaign.find((s) => s.key === 'kits/' + key)!, pins);
+const uses = (poses: number[][]) => (s: string) => poses.map(tile).includes(s);
+
+it('changes the actual web and renderer sockets when the five-slot host sheds an export', () => {
+	const run = cluster('overnight-farm/2', [1, 1, 1, 1, 1, 1, 2]);
+	const frame = rack(run, 3);
+	const during = frame(3003);
+	expect(during.filter(uses(web))).toHaveLength(3);
+	expect(during.filter(uses(video.slice(1)))).toHaveLength(1);
+	expect(during).toContain(tile(agent[0]));
+	expect(during.filter(uses(clamp))).toHaveLength(0);
+	expect(frame(3004)).toContain(tile(empty[0]));
+	expect(frame(3004).filter(uses(video))).toHaveLength(0);
+	expect(frame(5000)).toContain(tile(boot[0]));
+	expect(frame(6003)).toContain(tile(video[0]));
+	expect(frame(6004)).not.toContain(tile(video[0]));
+	expect(frame(3003)).toEqual(during);
+	const attached = rack(cluster('overnight-farm/2', [1, 1, 1, 1, 1, 1, 1]), 3);
+	expect(attached(2100).filter(uses(sidecar))).toHaveLength(2);
+	expect(attached(2100).filter(uses(web))).toHaveLength(2);
+	expect(attached(2100).filter(uses(clamp))).toHaveLength(2);
+	const roomy = rack(cluster('overnight-farm/2', [1, 1, 1, 2, 2, 1, 1]), 3);
+	for (const at of [500, 2100, 3004, 2100]) expect(roomy(at).filter(uses(clamp))).toHaveLength(3);
+});
+
+it('uses the same three sockets for a failed probe and a healthy rolling replacement', () => {
+	for (const [version, sprite] of [[1, fault], [0, upgrade]] as const) {
+		const frame = rack(cluster('release-day/1', [1, 1, 1, version, 0, 0]), 2);
+		expect(frame(5999)).toContain(tile(boot[0]));
+		expect(frame(6000).filter(uses(sprite))).toHaveLength(1);
+		expect(frame(5999)).toContain(tile(boot[0]));
+	}
 });

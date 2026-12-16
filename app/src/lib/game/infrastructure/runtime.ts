@@ -41,9 +41,13 @@ export class InfrastructureRuntime {
 		service: string,
 		host?: string,
 		pod?: number,
+		start?: number,
+		due?: number,
 	) => void;
 	/** A row stores the ID of its committed write. The application owns the payload for that ID. */
 	onRecord?: (packet: number, committed: number) => void;
+	/** CPU reservations exclude waiting and both fiber legs. */
+	onService?: (pod: number, host: string, start: number, end: number) => void;
 	private updated = 0;
 	private original = 0;
 	private logged = 0;
@@ -156,11 +160,12 @@ export class InfrastructureRuntime {
 			p.job = job;
 			const packet = { id: job.id, kind: 'job' as const, key: job.key };
 			this.traffic.dequeue(job.id, at);
-			this.onJob?.('assigned', job.id, at, job.kind, p.node.spec.id, p.id);
+			const start = at + 4;
+			const end = start + Math.ceil(jobMs(job) / Math.sqrt(w.units));
+			this.onJob?.('assigned', job.id, at, job.kind, p.node.spec.id, p.id, start, end);
 			this.traffic.count('queue-' + w.region + '>' + p.node.spec.id);
-			this.traffic.leg(packet, 'queue-' + w.region, p.node.spec.id, at, at + 4);
-			const end = at + 4 + Math.ceil(jobMs(job) / Math.sqrt(w.units));
-			this.traffic.stay(packet, p.node.spec.id, at + 4, at + 4, end);
+			this.traffic.leg(packet, 'queue-' + w.region, p.node.spec.id, at, start);
+			this.traffic.stay(packet, p.node.spec.id, start, start, end);
 			this.engine.schedule(end, { kind: 'finish', id: p.id, job, attempt: job.attempts });
 		}
 	}
@@ -195,9 +200,10 @@ export class InfrastructureRuntime {
 			p.group.completed++;
 			this.traffic.end(e.job.id, at, false);
 			this.completed++;
-			this.onJob?.('done', e.job.id, at, e.job.kind, p.node.spec.id);
 			if (!this.first) this.first = at;
 			if (p.group.batch) this.controller.remove(p, at);
+			// Observers see the released slot before any other job is assigned.
+			this.onJob?.('done', e.job.id, at, e.job.kind, p.node.spec.id, p.id);
 			this.dispatch(at);
 			return;
 		}
@@ -255,6 +261,7 @@ export class InfrastructureRuntime {
 				return this.fail(v, at);
 			}
 			this.traffic.stay(v, p.node.spec.id, at, slot.start, slot.end);
+			this.onService?.(p.id, p.node.spec.id, slot.start, slot.end);
 			this.engine.schedule(slot.end, { kind: 'processed', visit: v });
 			return;
 		}

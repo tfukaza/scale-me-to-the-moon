@@ -23,6 +23,25 @@ function chassis({ block, box, post }, wide) {
 	}
 }
 
+// One retaining bar across the two front feet ties the logging spool
+// to its application. Bake from the nearer mount, including on the bend.
+function clamp({ block }, pose) {
+	const bend = pose === 2;
+	const pitch = (pose ? 24 : 12) * Math.SQRT2;
+	const lip = bend ? 8.5 : 14;
+	const bar = (offset, depth, y, width, length, h, color) => {
+		const u = offset - pitch / 2;
+		const v = lip + depth;
+		if (bend) block(v, u, y, length, width, h, color);
+		else block(u, v, y, width, length, h, color);
+	};
+	bar(0, 0, 18, pitch + 11, 4, 5, dark);
+	bar(0, 0.8, 22.9, pitch + 11.5, 3.8, 1.8, nickel);
+	for (const s of [-1, 1]) bar(s * pitch / 2, 2.3, 18.2, 5, 2.8, 6.9, pewter);
+	bar(0, 2, 19.2, 6, 3, 6.8, paint);
+	bar(0, 3.6, 21, 4, 1.1, 2.8, nickel);
+}
+
 function unit({ block, post, box }, type, step) {
 	block(0, 0, 16, 16.6, 29, 1.6, iron);
 	block(0, 0, 17.6, 14, 26, 1.3, dark);
@@ -31,20 +50,57 @@ function unit({ block, post, box }, type, step) {
 		for (const x of [-4, 0, 4]) block(x, 0, 19, 1.6, 11, 0.6, iron);
 		return;
 	}
-	const head = type !== 'support';
-	const busy = step > 0;
+	// The old cluster used blue fans for web Pods, violet vents for
+	// renderers, and a sunken amber lid until the readiness check.
+	const blue = type === 'upgrade' ? 0x387583 : paint;
 	const starting = type === 'boot';
+	const busy = step > 0;
+	const ink = type === 'video' ? 0x744d7e : type === 'fault' ? 0x893a3a :
+		type === 'sidecar' || type === 'agent' ? 0x765735 :
+		type === 'head' || starting ? green : blue;
 	const y = starting ? 20 : 24;
-	block(0, 0, 18.9, 15.5, 27, y - 18.9, head ? green : paint);
+	block(0, 0, 18.9, 15.5, 27, y - 18.9, ink);
 	block(0, 0, y, 15.6, 27, 1.4, nickel);
 	block(0, 0, y + 1.4, 14, 25, 1, iron);
 	for (const z of [-10, 10]) {
-		block(0, z, y + 2.4, 12, 3.2, 2.2, head ? green : paint);
+		block(0, z, y + 2.4, 12, 3.2, 2.2, ink);
 		box(0, z, y + 4.6, 9, 2.2, 0.7, starting ? lamp(0xe4af6a) : busy ? lamp(signal) : nickel);
 	}
 	// One distributor per Pod. Additional units share its stroke.
 	const rise = step ? 1 + (step - 1) * 0.9 : 0;
-	if (head) {
+	if (type === 'web' || type === 'upgrade') {
+		post(0, 0, y + 2.4, 7.1, 2.8, ink);
+		post(0, 0, y + 5.2, 6.2, 1.1, dark);
+		// A three-bladed impeller rotates with each served request.
+		for (let i = 0; i < 3; i++) {
+			const theta = (i + step / 8) * 2 * Math.PI / 3;
+			post(Math.cos(theta) * 3.6, Math.sin(theta) * 3.6, y + 6.3, 2.4, 1.9,
+				busy ? lamp(0x88c9ea) : pewter);
+		}
+		post(0, 0, y + 6.3, 1.8, 2.5, nickel);
+		if (type === 'upgrade') for (const z of [-10, 10])
+			block(0, z, y + 5.3, 4, 3, 2.5, 0x4cb9b0);
+	} else if (type === 'video') {
+		block(0, 0, y + 2.4, 13, 16, 4, ink);
+		for (const z of [-5, 0, 5]) {
+			const lift = Math.max(0, 1 - Math.abs(step - 4 - z / 2) / 3);
+			block(0, z, y + 6.4, 11, 3, 1 + 5 * lift, dark);
+			block(0, z, y + 7.38 + 5 * lift, 10.4, 2.7, 1.6, busy ? lamp(0xe7a4e6) : 0xb48eb8);
+		}
+	} else if (type === 'sidecar' || type === 'agent') {
+		// Log collectors carry a paper spool. The independent agent has
+		// a tall second reel. Sidecars have a shallow saddle on the Pod.
+		const h = type === 'agent' ? 8 : 3;
+		block(0, 0, y + 2.4, 12, 16, h, ink);
+		block(0, 0, y + 2.4 + h, 7, 13, 1, 0xd1b689);
+		for (const z of (type === 'agent' ? [-4, 4] : [0])) {
+			post(0, z, y + 3.4 + h, 3.85, 3, nickel);
+			post(0, z, y + 6.4 + h, 2.25, 1.2, busy ? lamp(0xffdc98) : dark);
+		}
+	} else if (type === 'fault') {
+		block(0, 0, y + 2.4, 13, 14, 2, ink);
+		block(0, 0, y + 4.4, 11, 4, 1, lamp(0xff9a90));
+	} else if (type !== 'support') {
 		post(0, 0, y + 2.4, 6.6, 2, dark);
 		post(0, 0, y + 4.4, 4.8, 2 + rise, pewter);
 		post(0, 0, y + 6.4 + rise, 6.6, 2.4, green);
@@ -62,6 +118,7 @@ export function rack(type, pose, reverse) {
 	return releaseFrame((m, count, _move, scene) => {
 		const start = count();
 		if (type === 'base') chassis(m, pose);
+		else if (type === 'clamp') clamp(m, pose);
 		else unit(m, type, pose);
 		for (let i = start; i < count(); i++) scene.children[i].renderOrder = reverse ? count() - i : i;
 	}, 160, 176, 80, 122, 6).data;

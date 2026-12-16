@@ -1,3 +1,4 @@
+import type { Image } from '../../game/infrastructure/plan';
 import type { Mark } from '../../game/packet-mark';
 import type { DispatchPolicy } from '../../game/work-queue';
 export type { Mark };
@@ -136,9 +137,21 @@ export interface Fitted {
 	/** Actual cluster placement after each change, in host capacity units. */
 	host?: {
 		capacity: number;
+		assembly?: boolean;
+		busy?: [start: number, end: number, slot: number][];
 		placements: {
 			at: number;
-			pods: readonly { id: number; slot: number; offset: number; units: number; ready: boolean }[];
+			pods: readonly {
+				id: number;
+				slot: number;
+				offset: number;
+				units: number;
+				ready: boolean;
+				image?: Image;
+				sidecar?: boolean;
+				version?: number;
+				failed?: boolean;
+			}[];
 		}[];
 	};
 	/** Includes the active send, excludes calls already on the wire. */

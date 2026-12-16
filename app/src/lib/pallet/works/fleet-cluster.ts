@@ -1,7 +1,8 @@
 import { clusterById, type Targets } from '../../campaign/infrastructure';
 import type { Demand, HostPlan, Infrastructure, WorkloadPlan } from '../../game/infrastructure/plan';
 import { InfrastructureRun, type InfrastructureFrame } from '../../game/infrastructure/runtime';
-import type { Fitted, Mark } from './types';
+import { HostedPods } from './hosted-pods';
+import type { Mark } from './types';
 import { piece, requestSlip, type Piece, type RequestSlip } from '../../game/resources/order';
 import { pack } from './fleet-orders';
 import { deck, fit, mount, positions } from './fitting';
@@ -594,25 +595,20 @@ export function clusterRun(card: ClusterCard, pins: readonly number[], seed: num
 	const replies = shipment?.kind === 'lookup' ? traceRequests(s, run, shipment) : undefined;
 	const tier = (n: number) => (n >= 4 ? 4 : n >= 2 ? 2 : 1);
 	const assigned = new Map<number, number>();
-	// A stable, dense motor index survives reordering and replacement.
-	// Raw Pod IDs share an allocator with potentially thousands of reads.
-	const motors = new Map<number, number>();
-	function slotFor(id: number) {
-		if (!motors.has(id)) motors.set(id, motors.size);
-		return motors.get(id)!;
-	}
+	const hosts = new HostedPods(run, card.pads.length, plan.hosts.map((_, i) => i + 2));
 	if (d.jobs)
 		run.onJob = (event, id, _time, _service, _host, pod) => {
-			if (event === 'assigned' && pod !== undefined) assigned.set(id, slotFor(pod));
+			if (event === 'assigned' && pod !== undefined) assigned.set(id, hosts.slot(pod));
 		};
-	const fitted: Fitted[] = card.pads.map((_, i) => {
-		if (i === 1) return { tier: tier(plan.workloads[0].replicas) };
-		if (i < 2) return {};
-		const host = plan.hosts[i - 2];
-		if (!host) return { offline: true };
-		const capacity = host.width * host.height;
-		return { tier: tier(capacity), host: { capacity, placements: [] } };
-	});
+	hosts.fitted[1].tier = tier(plan.workloads[0].replicas);
+	for (let i = 2; i < hosts.fitted.length; i++) {
+		const fitting = hosts.fitted[i];
+		if (!fitting.host) fitting.offline = true;
+		else {
+			fitting.tier = tier(fitting.host.capacity);
+			if (orders) fitting.host.assembly = true;
+		}
+	}
 	for (const wave of d.requests ?? [])
 		s.mark(
 			wave.at * 1000,
@@ -634,18 +630,7 @@ export function clusterRun(card: ClusterCard, pins: readonly number[], seed: num
 		const now = run.snapshot();
 		// The controller places whole Pods on its second boundary. Record
 		// those decisions before jobs start, even on a partly empty host.
-		for (const [i, node] of now.nodes.entries()) {
-			const host = fitted[i + 2]?.host;
-			if (!host) continue;
-			const prior = host.placements.at(-1)?.pods;
-			if (prior && prior.length === node.pods.length && node.pods.every((p, j) =>
-				p.id === prior[j].id && p.offset === prior[j].offset && p.units === prior[j].units &&
-				(p.phase === 'ready') === prior[j].ready)) continue;
-			host.placements.push({
-				at: second * 1000,
-				pods: node.pods.map(({ id, offset, units, phase }) => ({ id, slot: slotFor(id), offset, units, ready: phase === 'ready' })),
-			});
-		}
+		for (const node of now.nodes) hosts.record(node, second * 1000);
 		placement(s, now, plan, previous);
 		if (now.waiting !== previous?.waiting && (now.waiting || previous?.waiting))
 			s.mark(
@@ -694,7 +679,7 @@ export function clusterRun(card: ClusterCard, pins: readonly number[], seed: num
 			service: replies && final.total ? (100 * replies()) / final.total : final.service,
 			cost: final.cost,
 		},
-		fitted,
+		hosts.finish(),
 	);
 	// Running charges include boot and all reserved slots, even during a lull.
 	const cost = card.targets.findIndex(([metric]) => metric === 'cost');

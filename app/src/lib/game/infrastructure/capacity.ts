@@ -87,7 +87,8 @@ export class NodeCapacity {
 		if (!this.used) this.emptySince = at;
 		this.peers.set(w.id, (this.peers.get(w.id) ?? 0) + delta);
 	}
-	reason(w: WorkloadPlan, zone?: string) {
+	/** Placement restrictions independent of the number of free units. */
+	exclusion(w: WorkloadPlan, zone?: string) {
 		const h = this.spec;
 		if (w.standalone ? h.id !== w.standalone || h.joined : !h.joined) return 'Not connected';
 		if (w.requiredHost && h.id !== w.requiredHost) return 'Requires host ' + w.requiredHost;
@@ -96,6 +97,11 @@ export class NodeCapacity {
 		if (w.gpu && !h.gpu) return 'Requires GPU';
 		if (w.selector && h.pool !== w.selector) return 'Requires pool ' + w.selector;
 		if (excluded(this.taint, w.tolerate)) return 'Untolerated ' + this.taint;
+		return '';
+	}
+	reason(w: WorkloadPlan, zone?: string) {
+		const restriction = this.exclusion(w, zone);
+		if (restriction) return restriction;
 		const units = unitsOf(w);
 		if (units > this.size - this.used - this.planned)
 			return units === 1 ? 'Needs 1 free unit' : 'Needs ' + units + ' units together';
