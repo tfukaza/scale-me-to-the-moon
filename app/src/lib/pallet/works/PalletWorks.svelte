@@ -320,9 +320,10 @@
 	// A bill, queue or outage has a journal entry of its own. The previous
 	// package may belong to another customer, or even another forecast.
 	const logEntry = $derived.by(() => {
-		if (!campaign || running || card.cargo !== 'order') return;
+		if (!campaign || running) return;
 		const entry = fault ?? (stepped ? stamp : undefined);
-		return entry?.order ? undefined : entry;
+		if (recipe && entry?.op === 'wait') return entry;
+		return card.cargo === 'order' && !entry?.order ? entry : undefined;
 	});
 	const selectedMark = $derived(showingResult ? play.resultBox : logEntry && !stepped ? play.problem : at);
 	const fleetBill = (m: Mark) => m.stage === 'Ledger' && m.op === 'work' && !m.order;

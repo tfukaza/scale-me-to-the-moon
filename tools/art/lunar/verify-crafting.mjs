@@ -39,6 +39,14 @@ async function bench(width, height, deviceScaleFactor) {
 		assert.equal(await page.locator('.result.passed').count(), Number(pass));
 		await clearance();
 	}
+	async function waiting(at, entry) {
+		assert.equal(await page.locator('output').first().innerText(), at + ' ms');
+		assert.equal(await page.locator('.ticket.stamp .inspect').innerText(), entry);
+		await hit('Inspect receipt');
+		const selected = await page.locator('.entry.chosen').innerText();
+		assert(selected.startsWith(at + ' ms') && selected.endsWith(entry), selected);
+		await page.keyboard.press('Escape');
+	}
 	await clearance();
 	await finish(false, 328);
 	await hit('Trace');
@@ -48,6 +56,20 @@ async function bench(width, height, deviceScaleFactor) {
 	await finish(false, 232);
 	await change(2);
 	await finish(true, 176);
+	// The selected crew is waiting while an earlier crew's rocket is on the dock.
+	await page.getByText('Why it worked', { exact: true }).click();
+	await hit('Longest wait');
+	await waiting(228, 'Crew 6 · PostgreSQL busy · 80 ms');
+	await hit('Finish');
+	await hit('Receipts');
+	const press = 'Crew 6 · Press busy · 40 ms';
+	await page.locator('.entry').filter({ hasText: press }).click();
+	await waiting(328, press);
+	await hit('Previous box');
+	await text('Delivery · 324 ms');
+	await hit('Next box');
+	await text('Delivery · 348 ms');
+	await hit('Finish');
 	await hit('Next lab →');
 	await finish(false, 71);
 	await hit('Trace');
