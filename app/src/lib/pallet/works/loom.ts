@@ -21,6 +21,24 @@ function tidy(points: Point[]) {
 function box({ x, y }: Point, r: number): Footprint {
 	return { left: x - r, right: x + r, top: y - r, bottom: y + r };
 }
+function sleeves(path: Point[]) {
+	return path.slice(1).map((p, i) => ({
+		left: Math.min(p.x, path[i].x), right: Math.max(p.x, path[i].x),
+		top: Math.min(p.y, path[i].y), bottom: Math.max(p.y, path[i].y),
+	}));
+}
+function crossings(a: Footprint[], b: Footprint[]) {
+	let count = 0;
+	for (const s of a) for (const t of b)
+		if (s.left <= t.right && s.right >= t.left && s.top <= t.bottom && s.bottom >= t.top)
+			count += 1 + Math.max(0, Math.min(s.right, t.right) - Math.max(s.left, t.left),
+				Math.min(s.bottom, t.bottom) - Math.max(s.top, t.top)) / pitch;
+	return count;
+}
+function distance(route: Point[]) {
+	return route.reduce((d, p, n) =>
+		n ? d + Math.abs(p.x - route[n - 1].x) + Math.abs(p.y - route[n - 1].y) : 0, 0);
+}
 
 /** Each link owns two distinct jacks. The campaign router operates in deck
  * coordinates, so project its candidates to keep them inside a portrait crop. */
@@ -106,7 +124,8 @@ export function loom(
 	});
 	const bounds = box({ x: 0, y: 0 }, width + height);
 	const previous: Point[][] = [];
-	return pairs.map(([i, j]) => {
+	const protectedAreas: Footprint[][] = [];
+	const routes = pairs.map(([i, j]) => {
 		const src = jack(i, j),
 			dest = jack(j, i);
 		// Both leads end one half-tile outside the apron, exactly at the
@@ -153,6 +172,7 @@ export function loom(
 			return false;
 		};
 		const machines = pads.concat(obstacles);
+		protectedAreas.push(endpoints.concat(machines, labels));
 		const candidates = [machines, pads];
 		if (labels.length) candidates.unshift(machines.concat(labels));
 		if (aprons.length) {
@@ -177,8 +197,8 @@ export function loom(
 			});
 			if (!path) continue;
 			const route = [src.base, ...path, dest.base];
-			const result = tidy(route).map(screen);
-			if (result.every(inside)) {
+			const result = tidy(route);
+			if (result.every((p) => inside(screen(p)))) {
 				previous.push(route);
 				return result;
 			}
@@ -195,6 +215,41 @@ export function loom(
 			const e = path[path.length - 1];
 			path.push(inside(screen({ x, y: e.y })) ? { x, y: e.y } : { x: e.x, y }, { x, y });
 		}
-		return tidy(path).map(screen);
+		return tidy(path);
 	});
+	// Once all sockets are pinned, untangle repeated crossings without
+	// disturbing a neighboring link. Only accept a short, clear alternative.
+	const spans = routes.map(sleeves);
+	for (const [k, [i, j]] of pairs.entries()) {
+		const before = spans.map((other, n) => n === k ? 0 : crossings(spans[k], other));
+		if (!before.some((count) => count > 1)) continue;
+		const src = jack(i, j), dest = jack(j, i);
+		const walls = protectedAreas[k];
+		// Keep the full control bank near stacked platforms. Elsewhere
+		// the rail directly below each nameplate is enough.
+		if (coords.some((_, n) => platforms?.has(n))) walls.push(...aprons);
+		else for (const p of coords) for (const dx of [-36, 0, 36])
+			for (const dy of [54, 86]) walls.push(box(local(p.x + dx, p.y + dy), pitch));
+		const neighbors = spans.flatMap((run, n) => n === k ? [] : run);
+		// A diagonal pair may have to cross once. Keep the other runs
+		// expensive even if treating them as walls left no direct path.
+		for (const obstacles of [walls.concat(neighbors), walls]) {
+			const path = routeAround(src.lead, src.side, dest.lead, dest.side, obstacles, {
+				bounds, originX: 0, originY: 0, pitch, bend: 60,
+				congested: (a, b) => !inside(screen(a)) || !inside(screen(b)) ||
+					(obstacles === walls && neighbors.some((s) => pointInside(a, s, 1) || pointInside(b, s, 1))),
+			});
+			if (!path) continue;
+			const candidate = tidy([src.base, ...path, dest.base]);
+			if (candidate.length > routes[k].length || distance(candidate) > distance(routes[k]) + tileSize) continue;
+			if (!candidate.every((p) => inside(screen(p)))) continue;
+			const next = sleeves(candidate);
+			const after = spans.map((other, n) => n === k ? 0 : crossings(next, other));
+			if (after.some((c, n) => c > before[n]) || !after.some((c, n) => c < before[n])) continue;
+			routes[k] = candidate;
+			spans[k] = next;
+			break;
+		}
+	}
+	return routes.map((path) => path.map(screen));
 }

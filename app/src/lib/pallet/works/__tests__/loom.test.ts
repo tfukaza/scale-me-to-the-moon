@@ -61,6 +61,29 @@ it('leaves each wall normally when two pads touch at a corner', () => {
 	expect(reverse).toEqual([...forward].reverse());
 });
 
+it('separates a GPU upload from its reply and only crosses once on a diagonal return', () => {
+	// 1440 × 900 desktop, 1250 CSS pixels between the workshop margins.
+	const { b, positions } = geometry(1250, 900, 1.25, 6, false, true);
+	const points = (path: Point[]) => {
+		const vertices = new Set<string>();
+		for (let i = 1; i < path.length; i++) {
+			const a = path[i - 1], z = path[i];
+			const steps = Math.abs(z.x - a.x) / 12;
+			for (let j = 0; j <= steps; j++)
+				vertices.add([a.x + (z.x - a.x) * j / steps, a.y + (z.y - a.y) * j / steps].join());
+		}
+		return vertices;
+	};
+	const shared = (a: Point[], z: Point[]) => {
+		const first = points(a);
+		return [...points(z)].filter((p) => first.has(p));
+	};
+	const farm = loom(b.w, b.h, positions, [[0, 1], [1, 2], [0, 2]]);
+	expect(shared(farm[1], farm[2])).toHaveLength(0);
+	const serving = loom(b.w, b.h, positions, [[0, 1], [1, 2], [2, 3], [0, 3]]);
+	expect(shared(serving[1], serving[3])).toHaveLength(1);
+});
+
 it.each([
 	[390, 844, 2.625],
 	[390, 680, 2.625],
