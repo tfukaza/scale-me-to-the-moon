@@ -1,5 +1,9 @@
+import { pixelDigits } from '../../factory/traffic-playback';
 import { animationFrameMs, elapsedFrames } from '../../ui/animation-frames';
 
+// A quiet interval closes a group. Both durations use the same replay
+// mapping as the work, so Pause freezes the count and the fragments.
+export const lossHoldMs = 1200;
 export const burstMs = 10 * animationFrameMs;
 
 // The same graphite sleeve and red core as the severed fiber. The
@@ -57,4 +61,64 @@ export function paintPacketBurst(c: CanvasRenderingContext2D, x: number, y: numb
 	}
 	c.fillStyle = ink;
 	c.globalAlpha = alpha;
+}
+
+// Match the count chips' 3 × 5 type. The word stays the same for a single
+// packet and a whole wave, so the number can change without moving its tip.
+const lost = ['100100100100111', '111101101101111', '111100111001111', '111010010010010'];
+
+type LabelPen = Pick<CanvasRenderingContext2D, 'fillRect' | 'fillStyle' | 'globalAlpha'> & {
+	readonly canvas: { readonly width: number };
+};
+
+/** One short callout per contact. Reuse the occupied rows on later frames
+ * and leave both sparks visible if adjacent outlets fail together. */
+export function lossLabels(c: LabelPen) {
+	const rows: { x: number; y: number; width: number }[] = [];
+	let used = 0;
+	return {
+		reset() { used = 0; },
+		draw(x: number, y: number, count: number, age: number, still: boolean) {
+			if (age < 0 || age >= lossHoldMs) return;
+			const digits = String(count);
+			const width = 40 + 8 * digits.length;
+			const left = Math.max(0, Math.min(c.canvas.width - width, Math.round(x) - width / 2));
+			let top = Math.max(0, Math.round(y) - 43);
+			let below = false;
+			for (let i = 0; i < used; i++) {
+				const other = rows[i];
+				if (left < other.x + other.width + 2 && left + width + 2 > other.x && Math.abs(top - other.y) < 22) {
+					if (other.y < 22) below = true;
+					top = other.y + (below ? 22 : -22);
+					i = -1;
+				}
+			}
+			const row = rows[used] ??= { x: 0, y: 0, width: 0 };
+			used++;
+			row.x = left;
+			row.y = top;
+			row.width = width;
+			const ink = c.fillStyle;
+			const alpha = c.globalAlpha;
+			if (!still) c.globalAlpha *= Math.min(1, (lossHoldMs - age) / 200);
+			const tip = left + width / 2;
+			c.fillStyle = '#101e27';
+			c.fillRect(left + 1, top, width - 2, 16);
+			c.fillRect(left, top + 1, width, 14);
+			c.fillRect(tip - 4, top + 16, 8, 2);
+			c.fillRect(tip - 2, top + 18, 4, 2);
+			c.fillStyle = '#fff5d7';
+			const printed = pixelDigits(c, digits, left + 4, top + 3, 2);
+			c.fillStyle = '#ff9783';
+			c.fillRect(tip - 2, top + 16, 4, 2);
+			for (let j = 0; j < lost.length; j++) {
+				const start = left + 8 + printed + j * 8;
+				for (let k = 0; k < 15; k++) {
+					if (lost[j][k] === '1') c.fillRect(start + (k % 3) * 2, top + 3 + Math.floor(k / 3) * 2, 2, 2);
+				}
+			}
+			c.fillStyle = ink;
+			c.globalAlpha = alpha;
+		},
+	};
 }

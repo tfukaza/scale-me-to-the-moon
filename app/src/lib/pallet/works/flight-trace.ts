@@ -1,7 +1,7 @@
 import { messageHopMs } from '../../game/traffic';
 import type { ReplayScale } from '../../game/pace';
 import { arrival, departure } from './replay-pace';
-import { burstMs } from './packet-burst';
+import { burstMs, lossHoldMs } from './packet-burst';
 import type { Mark, Receipt } from './types';
 
 /** The journal selects examples. A machine may record additional transfers
@@ -65,9 +65,15 @@ export interface PacketImpact {
 
 const cableKey = (a: number, b: number) => Math.min(a, b) * 10 + Math.max(a, b);
 
-/** Many requests can die at the same contact. Merge the visual strike
- * there only, keeping every original outcome and both directions. */
-function strikes(marks: readonly Mark[], pace: ReplayScale) {
+/** One change at one physical contact. Sharing a spark does not make two
+ * failed operations the same packet. The label stays longer than the spark. */
+interface LossStep {
+	readonly impact: PacketImpact;
+	count: number;
+	until: number;
+}
+
+function losses(marks: readonly Mark[], pace: ReplayScale) {
 	const events: PacketImpact[] = [];
 	for (const m of marks) {
 		if (!m.loss) continue;
@@ -82,14 +88,36 @@ function strikes(marks: readonly Mark[], pace: ReplayScale) {
 			age: 0,
 		});
 	}
+	// A timeout can journal a lost packet long after the cable failed.
+	// Store the count as of each loss, never the final size of a wave.
 	events.sort((a, b) => a.at - b.at);
+	const latest = new Map<string, LossStep>();
 	const busy = new Map<string, number>();
-	return events.filter((e) => {
-		const site = e.cable === undefined ? 'pad/' + e.pad + '/' + e.output : 'wire/' + e.cable + '/' + e.reverse;
-		if ((busy.get(site) ?? -Infinity) > e.screen) return false;
-		busy.set(site, e.screen + burstMs);
-		return true;
-	});
+	const bursts: PacketImpact[] = [];
+	const counts: LossStep[] = [];
+	for (const impact of events) {
+		const { at, screen, pad, output, cable, reverse, progress } = impact;
+		// A split has two sparking tips on one broken fiber. Both
+		// directions add to the same total at the center of the cut.
+		const site = cable === undefined ? 'pad/' + pad + '/' + output
+			: 'wire/' + cable + '/' + (progress === undefined ? 'cut' : reverse + '/' + progress);
+		const tip = cable !== undefined && progress === undefined ? site + '/' + reverse : site;
+		if ((busy.get(tip) ?? -Infinity) <= screen) {
+			bursts.push(impact);
+			busy.set(tip, screen + burstMs);
+		}
+		const prior = latest.get(site);
+		if (prior && prior.impact.at === at) {
+			prior.count++;
+			continue;
+		}
+		const count = prior && screen < prior.impact.screen + lossHoldMs ? prior.count + 1 : 1;
+		if (prior) prior.until = at;
+		const step = { impact, count, until: Infinity };
+		latest.set(site, step);
+		counts.push(step);
+	}
+	return { bursts, counts };
 }
 
 /** Fiber length never enters playback time. Seek by departure, including
@@ -99,8 +127,11 @@ export class FlightTrace {
 	readonly legs: Flight[] = [];
 	readonly visible: Flight[] = [];
 	readonly impacts: PacketImpact[] = [];
+	readonly losses: Readonly<LossStep>[] = [];
 	private readonly strikes: PacketImpact[];
+	private readonly lossSteps: LossStep[];
 	private nextStrike = 0;
+	private nextLoss = 0;
 	readonly cuts = new Map<number, Mark[]>();
 	/** Light two strands only where traffic actually crosses in flight. */
 	readonly duplex = new Set<number>();
@@ -111,7 +142,9 @@ export class FlightTrace {
 		marks: readonly Mark[],
 		private readonly pace: ReplayScale,
 	) {
-		this.strikes = strikes(marks, pace);
+		const { bursts, counts } = losses(marks, pace);
+		this.strikes = bursts;
+		this.lossSteps = counts;
 		for (const m of marks) {
 			if (m.cutFrom !== undefined) {
 				const key = cableKey(m.cutFrom, m.pad);
@@ -169,11 +202,19 @@ export class FlightTrace {
 	seek(now: number) {
 		if (now < this.time) {
 			this.next = 0;
+			this.nextLoss = 0;
 			this.nextStrike = 0;
 			this.visible.length = 0;
 		}
 		this.time = now;
 		const screen = this.pace.screenAt(now);
+		while (this.nextLoss < this.lossSteps.length && this.lossSteps[this.nextLoss].impact.screen + lossHoldMs <= screen)
+			this.nextLoss++;
+		this.losses.length = 0;
+		for (let i = this.nextLoss; i < this.lossSteps.length && this.lossSteps[i].impact.at <= now; i++) {
+			const step = this.lossSteps[i];
+			if (now < step.until) this.losses.push(step);
+		}
 		while (this.nextStrike < this.strikes.length && this.strikes[this.nextStrike].screen + burstMs <= screen)
 			this.nextStrike++;
 		this.impacts.length = 0;

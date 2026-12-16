@@ -16,7 +16,14 @@ function sample() {
 	// Native art pixels, centered on the two rollers. Include the floor
 	// just below the jack, clear of the reply printer.
 	const patch = (dx) => Array.from(new Uint32Array(pen.getImageData(x + dx - 22, y - 38, 44, 42).data.buffer));
+	// Count native coral letter strokes above the outlet independently
+	// of the fragments. A red latch or bracket cannot satisfy this.
+	const strip = pen.getImageData(x - 52, y - 68, 56, 30).data;
+	let ink = 0;
+	for (let i = 0; i < strip.length; i += 4)
+		if (strip[i] === 255 && strip[i + 1] === 151 && strip[i + 2] === 131) ink++;
 	return {
+		label: ink > 100,
 		at: document.querySelector('input[aria-label="Replay"]').valueAsNumber,
 		writer: patch(-24),
 		reader: patch(24),
@@ -78,6 +85,8 @@ try {
 	assert.match(await drop.innerText(), /No database connection/);
 	await tap('Close receipts');
 	assert.equal(failure, 9);
+	for (const f of failed) assert.equal(f.label, f.at >= failure, 'Loss count at ' + f.at);
+	assert.equal((await seek(24)).label, false, 'Label remained after 1.2 s of quiet');
 
 	const idle = failed[0];
 	assert.notDeepEqual(latch.writer, idle.writer, 'Missing static fault signal');
@@ -108,20 +117,35 @@ try {
 	assert.deepEqual((await seek(0)).writer, idle.writer, 'Rewind left cargo behind');
 	assert.deepEqual(await seek(mid.at), replay, 'Replaying the same instant changed the burst');
 
-	await page.emulateMedia({ reducedMotion: 'reduce' });
-	await page.clock.runFor(150);
+	// Playwright's paused clock cannot flush the browser's native media
+	// change event. Wait until the game's motion listener has seen it.
+	async function motion(reducedMotion) {
+		const signal = await page.evaluateHandle(() => {
+			const media = matchMedia('(prefers-reduced-motion: reduce)');
+			const changed = new Promise((resolve) => {
+				media.addEventListener('change', () => resolve(media.matches), { once: true });
+			});
+			return { changed };
+		});
+		await page.emulateMedia({ reducedMotion });
+		await page.clock.runFor(150);
+		assert.equal(await signal.evaluate((s) => s.changed), reducedMotion === 'reduce');
+		await signal.dispose();
+	}
+	await motion('reduce');
 	const still = await seek(moving[1].at);
+	assert(still.label, 'Reduced motion hid the loss count');
 	assert.notDeepEqual(still.writer, idle.writer, 'Reduced motion hid the stopped jack');
 	assert.notDeepEqual(still.writer, latch.writer, 'Reduced motion lost the broken contact');
 	assert.deepEqual((await seek(mid.at)).writer, still.writer, 'Reduced motion still scattered cargo');
-	await page.emulateMedia({ reducedMotion: 'no-preference' });
-	await page.clock.runFor(150);
+	await motion('no-preference');
 
 	await wire(page, 1, 2, select);
 	const saved = await play();
 	assert.match(await page.locator('body').innerText(), /3 ≥ 3/);
 	assert.equal(saved.length, failed.length);
 	for (const [i, f] of saved.entries()) {
+		assert.equal(f.label, false, 'Count on connected Store');
 		assert(Math.abs(f.at - failed[i].at) < 0.001, 'The replay samples have different times');
 		if (f.at < failure) assert.deepEqual(f.writer, failed[i].writer, 'Premature fault at ' + f.at);
 		else assert.deepEqual(f.writer, idle.writer, 'Saved request signalled loss at ' + f.at);

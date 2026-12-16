@@ -3,7 +3,7 @@ import { platformLayout, platformsFor } from './platform';
 import { machineColumn } from '../../factory/machine-cycle';
 import { platformFloor, outputOffset, outletHeight, type PlacementPreview } from './platform-floor';
 import { wireSlot, type Layout, type CutHandle } from './construction';
-import { paintPacketBurst } from './packet-burst';
+import { lossLabels, paintPacketBurst } from './packet-burst';
 import { positions as vaultPositions } from '../vault.json';
 import { sockets as launchSockets } from './uplink.json';
 import { chamberArt, platformArt, couplingArt, supportArt, fittingArt } from './platform-art';
@@ -517,16 +517,24 @@ export function printFloor(
 			height,
 		);
 	}
+	const labels = lossLabels(c);
+	// Register captions and fragments to the same socket, including
+	// distinct left and right outlets on a single Node.js platform.
+	const seats = stations.map(({ kind }) => kind === 'client' ? launchSockets[0][0]
+		: kind === 'store' || kind === 'replica' ? vaultPositions[0].table : undefined);
+	function contactX(i: number, output?: number) {
+		return coords[i].x + (seats[i]?.[0] ?? (output === undefined ? 0 : outlets.get(output) ?? 0));
+	}
+	function contactY(i: number) {
+		const seat = seats[i];
+		return coords[i].y + (seat ? seat[1] - groundOffset : -outletHeight);
+	}
 	// Draw within the owning machine's depth pass. A foreground station
 	// can hide the sparks just as it hides the receiver or the fiber.
-	function contacts(i: number, x: number, y: number, still: boolean) {
+	function contacts(i: number, still: boolean) {
 		for (const hit of play.flights.impacts) {
 			if (hit.cable !== undefined || hit.pad !== i) continue;
-			const outlet = hit.output === undefined ? undefined : outlets.get(hit.output);
-			const seat = stations[i].kind === 'client' ? launchSockets[0][0]
-				: stations[i].kind === 'store' || stations[i].kind === 'replica' ? vaultPositions[0].table : undefined;
-			if (seat) paintPacketBurst(c, x + seat[0], y - 16 + seat[1], hit.age, still);
-			else paintPacketBurst(c, x + (outlet ?? 0), y - outletHeight, hit.age, still);
+			paintPacketBurst(c, contactX(i, hit.output), contactY(i), hit.age, still);
 		}
 	}
 	return (now: number, reduced: boolean, preview?: PlacementPreview, marks?: readonly (Highlight | undefined)[], cutting = -1) => {
@@ -571,7 +579,7 @@ export function printFloor(
 			if (platform && modules) {
 				platform(modules, reduced, preview, screen);
 				for (const draw of aprons[i]) draw();
-				contacts(i, x, y, reduced);
+				contacts(i, reduced);
 				continue;
 			}
 			const inUse = receipt.fitted?.[i];
@@ -878,7 +886,19 @@ export function printFloor(
 				stamp(c, all[bank], p.x + out, Math.round(p.y + out * floorAspectRatio), p.sheet[pose]);
 			}
 			c.globalAlpha = 1;
-			contacts(i, x, y, reduced);
+			contacts(i, reduced);
+		}
+		if (sample !== undefined) return;
+		labels.reset();
+		for (const { impact, count } of play.flights.losses) {
+			const { pad, output, screen: start, cable, reverse, progress } = impact;
+			if (cable !== undefined) {
+				const line = lines.get(cable);
+				const tip = progress === undefined ? line?.midpoint : line?.impact(reverse, progress);
+				if (tip) labels.draw(tip.x, tip.y, count, screen - start, reduced);
+			} else if (layout?.[pad] !== null) {
+				labels.draw(contactX(pad, output), contactY(pad), count, screen - start, reduced);
+			}
 		}
 	};
 }

@@ -187,3 +187,31 @@ it('separates overlapping directions but never splits a strand merely because th
 		expect(new Set(active.map((f) => f.reverse))).toEqual(new Set([true, false]));
 	}
 });
+
+it('holds one running loss count per outlet and starts fresh after a quiet interval', () => {
+	const lost = (at: number, output: number): Mark => ({
+		at, key: 1, pad: 1, op: 'drop', text: '',
+		loss: { kind: 'unsent', from: 1, at },
+		routeFault: { pad: 1, output, kind: 'unwired' },
+	});
+	const wave = Array.from({ length: 20 }, () => lost(5, 2));
+	const refusal: Mark = { at: 5, key: 1, pad: 1, op: 'drop', text: '', stage: 'Refused' };
+	const activity = [lost(21, 2), ...wave, lost(5, 3), lost(6, 2), refusal];
+	const trace = new FlightTrace(trafficMarks({
+		duration: 50, checks: [], marks: [wave[0]], fitted: [{ activity }, { activity }],
+	}), pace);
+	function counts(at: number) {
+		trace.seek(at);
+		return trace.losses.map(({ impact, count }) => [impact.output, count]).sort();
+	}
+	expect(counts(4.99)).toEqual([]);
+	expect(counts(5)).toEqual([[2, 20], [3, 1]]);
+	expect(trace.impacts).toHaveLength(2);
+	expect(counts(6)).toEqual([[2, 21], [3, 1]]);
+	expect(counts(15)).toEqual([[2, 21], [3, 1]]);
+	expect(trace.impacts).toEqual([]);
+	expect(counts(20)).toEqual([[2, 21]]);
+	expect(counts(21)).toEqual([[2, 1]]);
+	expect(counts(36)).toEqual([]);
+	expect(counts(5)).toEqual([[2, 20], [3, 1]]);
+});

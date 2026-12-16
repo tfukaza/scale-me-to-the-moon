@@ -110,6 +110,7 @@ export function fiber(
 		plug(true, ctx);
 	}
 	return {
+		midpoint: samples[middle],
 		// Wide platforms cover the rear jacks, but a jack on the apron
 		// belongs in front of the base, like the plug on a rackmount.
 		frontPlug(ctx: Pen, end: boolean) {

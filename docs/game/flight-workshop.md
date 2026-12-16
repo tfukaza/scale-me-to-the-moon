@@ -173,7 +173,13 @@ Try [Twenty empty trays](http://localhost:5173/campaign?chapter=catalog&goal=2) 
 | 88–124 ms | PostgreSQL serves the lookup until 120 ms. The reply takes 4 ms to reach Node.js. |
 | 124–128 ms | The right head moves and a single sealed copy sits on the blue tray. The two parts reach the dock at 128 ms. The second copy arrives at 193 ms. |
 
-[Compare the packet handoffs](recordings/packet-loss.mp4). Cut the PostgreSQL cable. At 9 ms the loaded request reaches the Store outlet and breaks apart. No write reaches the database, so the score falls from 3/3 to 0/3. The second shot shows the intake of an offline PostgreSQL host in Breaking news. In the last two shots, the repaired first build sends the same request to a live warehouse. It arrives at 13 ms and commits at 45 ms. The receipt reaches the dock at 53 ms.
+[Compare the packet handoffs](recordings/packet-loss.mp4). Cut the PostgreSQL cable. At 9 ms the loaded request reaches the Store outlet and breaks apart. No write reaches the database, so the score falls from 3/3 to 0/3. The second shot shows the intake of an offline PostgreSQL host in Breaking news.
+
+At 3 seconds, watch the counter over Node.js A in [Launch window](http://localhost:5173/campaign?chapter=app-outages&goal=2). Twelve requests arrive 10 simulated ms apart. Pause at 40 ms to see five losses or at 110 ms to see all twelve. A new loss at the same contact keeps the count visible for another 1.2 seconds at 1×. Each outlet has its own count.
+
+At 6 seconds the view switches to [Fetch the edition](http://localhost:5173/campaign?chapter=second-region&goal=3). At 10,000 simulated ms, one cut catches seven packets. The other catches 18 calls and one reply. Both broken ends flash, with one total for the fiber. A refusal, an old copy or a late delivery alone never adds to the count.
+
+In the last two shots, the repaired first build sends the same request to a live warehouse. It arrives at 13 ms and commits at 45 ms. The receipt reaches the dock at 53 ms.
 
 Alternatively replace Store with Echo and keep the link. The reads now bring back the old edition. Compare the parts inside the magnifier. The printer, optical heads and tray all follow the recorded trip on rewind.
 

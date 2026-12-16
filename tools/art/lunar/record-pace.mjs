@@ -84,6 +84,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	const phone = { deviceScaleFactor: 2, viewport: { width: 390, height: 844 }, hasTouch: true };
 	const port = {deviceScaleFactor:1.25, viewport:{width:1360,height:816}};
 	const camera =
+		clip === 'cuts' ? { ...close, deviceScaleFactor: 1.5 } :
 		name === 'sites' ? { deviceScaleFactor: 1.25, viewport: { width: 1440, height: 880 } } :
 		name === 'stale' || name === 'handoffs' || name === 'loss' ? close :
 		name === 'sender' ? { deviceScaleFactor: 1.25, viewport: { width: 1440, height: 900 } } :
@@ -119,6 +120,8 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	// Anchor to the installed platform's nameplate. Keep the native pixel
 	// grid, including the fiber approaches and the entire return jack.
 	let crop;
+	// Pull back far enough to see both broken fibers in the same frame.
+	if (clip === 'cuts') crop = { x: 806, y: 192, width: 584, height: 464 };
 	if (name === 'sites') crop = { x: 544, y: 232, width: 680, height: 400 };
 	if (name === 'stale') {
 		const dock = await page.locator('[data-pad="0"]').boundingBox();
@@ -143,7 +146,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 		if (name === 'loss') {
 			crop = {
 				x: Math.round(plate.x + plate.width / 2) - 146,
-				y: Math.round(plate.y) - 192,
+				y: Math.round(plate.y) - (clip === 'wave' ? 206 : 192),
 				width: 292,
 				height: 232,
 			};
@@ -611,9 +614,11 @@ try {
 	} else if (name === 'loss') {
 		await film('first-server', 1, 1.5, { pad: 1, pins: [1, 0, 1, 1, 1], clip: 'unsent' });
 		await film('breaking-news', 3, 1.5, { pad: 2, pins: [1, 0, 0, 0], skip: 13.5, clip: 'offline' });
+		await film('app-outages', 2, 3, { pad: 1, pins: [1, 0, 0, 0], clip: 'wave' });
+		await film('second-region', 3, 3, { pins: [0, 1, 1, 1, 2, 1, 2], skip: 16, clip: 'cuts' });
 		await film('first-server', 1, 1.5, { pad: 1, clip: 'sent' });
 		await film('first-server', 1, 3.5, { pad: 2, skip: 0.7, clip: 'saved' });
-		await stitch(['unsent', 'offline', 'sent', 'saved'], 'packet-loss');
+		await stitch(['unsent', 'offline', 'wave', 'cuts', 'sent', 'saved'], 'packet-loss');
 	} else if (name === 'rockets') {
 		// The first order and the post-edit batch run on the same press.
 		const setup = { extra: true, pins: [0, 1, 0, 0], pad: 1 };

@@ -78,3 +78,42 @@ it('keeps both directions of a broken crossing, coalesces a wave and survives re
 		expect(trace.impacts.map((hit) => hit.reverse)).toEqual(at === 73 ? [true, false] : []);
 	}
 });
+
+it('counts each arrival at the offline host only as its request reaches the floor', () => {
+	const lone = run('app-outages/2', [1, 0, 0, 0]);
+	const repaired = run('app-outages/2', [2, 2, 2, 2]);
+	expect(lone.passed).toBe(false);
+	expect(repaired.passed).toBe(true);
+	// The first outage receives twelve arrivals 10 ms apart. Pausing,
+	// skipping ahead and rewinding must all yield the same running total.
+	for (const [at, count] of [[0, 0], [1, 1], [39.99, 4], [40, 5], [40, 5], [110, 12], [40, 5], [0, 0], [110, 12]]) {
+		lone.seek(at);
+		repaired.seek(at);
+		expect(lone.flights.losses.map((s) => [s.impact.pad, s.count])).toEqual(count ? [[1, count]] : []);
+		expect(repaired.flights.losses).toEqual([]);
+	}
+});
+
+it('totals both directions once per severed fiber without suppressing either flash', () => {
+	const slow = run('second-region/3', [0, 1, 1, 1, 2, 1, 2]);
+	const fast = run('second-region/3', [0, 1, 1, 1, 2, 1, 1]);
+	expect(slow.passed).toBe(false);
+	expect(fast.passed).toBe(true);
+	// The same activity log is shared by the endpoints. At 120 ms
+	// the cut catches 18 calls and one return on WAN–Editions, plus
+	// one call and six returns on West–WAN. Neither end counts twice.
+	for (const at of [0, 9999.99, 10000, 10000, 9999, 10000]) {
+		for (const play of [slow, fast]) {
+			play.seek(at);
+			const counts = play.flights.losses.map((s) => [s.impact.cable, s.count]).sort();
+			const flashes = play.flights.impacts.map((s) => [s.cable, s.reverse]).sort();
+			if (at < 10000) {
+				expect(counts).toEqual([]);
+				expect(flashes).toEqual([]);
+			} else {
+				expect(counts).toEqual([[14, 7], [45, play === slow ? 19 : 7]]);
+				expect(flashes).toEqual([[14, false], [14, true], [45, false], [45, true]]);
+			}
+		}
+	}
+});
