@@ -143,6 +143,22 @@ it('keeps an in-flight rebuild valid when another batch contains a missing key',
 	expect(store.read(second.id).product).toEqual(second);
 });
 
+it('discards stale finished products and rebuilds a retried edit against the winning cover', () => {
+	const store = new RecipeStore<Kind>(stock, recipes, new Set(['cover', 'book']), new Set(['book', 'pair']));
+	const revisions = new Map([[first.id, 4]]);
+	const pending = store.prepare(revisions);
+	store.prepare(new Map([[cover.id, 2]])).commit();
+	const winner = store.read(twins.id);
+	expect(() => pending.commit()).toThrow('Stale edit');
+	expect(store.read(twins.id)).toEqual(winner);
+	expect(store.read(first.id).product).toEqual(first);
+	store.prepare(revisions).commit();
+	for (const book of store.read(twins.id).product.parts!) {
+		expect(book.parts).toEqual([{ ...cover, revision: 2 }, { ...first, revision: 4 }]);
+	}
+	expect(winner.product.parts![0].parts).toEqual([{ ...cover, revision: 2 }, first]);
+});
+
 it('rebuilds each stored book once through a shared cover key before publishing both orders', () => {
 	const store = new RecipeStore<Kind>(stock, recipes, new Set(['cover', 'book']), new Set(['book']));
 	expect(store.read(set.id)).toMatchObject({ keys: [5, 3, 4], strokes: [set] });

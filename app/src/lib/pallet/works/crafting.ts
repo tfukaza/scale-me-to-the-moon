@@ -267,6 +267,7 @@ function run(c: Card, pins: readonly number[], seed: number) {
 	function press(
 		ready: number,
 		key: number,
+		actor: string,
 		engine: boolean,
 		model: number,
 		pickup: boolean,
@@ -279,7 +280,7 @@ function run(c: Card, pins: readonly number[], seed: number) {
 				1,
 				'wait',
 				key,
-				'Crew ' + key + ' · Press busy · ' + (start - ready) + ' ms',
+				actor + ' · Press busy · ' + (start - ready) + ' ms',
 				pickup ? 2 : undefined,
 				start,
 			).waitingFor = 'read';
@@ -308,9 +309,12 @@ function run(c: Card, pins: readonly number[], seed: number) {
 		const arrived = sent + 2 * hop;
 		for (const [i, id] of crews.entries()) {
 			const key = probe ? 0 : engineOnly ? c.orders.length + i + 1 : i + 1;
-			const crew = (engineOnly ? 'Repair ' : 'Crew ') + (i + 1);
+			// The warmup and refresh share key 0, and spare keys follow all
+			// the rocket keys. Keep the caller's identity through each wait.
+			const crew = probe ? 'Warmup' : (engineOnly ? 'Repair ' : 'Crew ') + (i + 1);
 			const last = !probe && i === crews.length - 1;
-			trial.mark(sent + hop, 1, 'read', key, (engineOnly ? 'Spare ' : 'Rocket ') + (i + 1), 0, arrived);
+			const orderLabel = (engineOnly ? 'Spare ' : 'Rocket ') + (i + 1);
+			trial.mark(sent + hop, 1, 'read', key, probe ? crew + ' · ' + orderLabel : orderLabel, 0, arrived);
 			const work = workById.get(id)!;
 			trial.service(2, arrived, work, (begin, done) => {
 				const tray = inventory;
@@ -349,7 +353,7 @@ function run(c: Card, pins: readonly number[], seed: number) {
 						let ready = trial.now;
 						if (!strokes.length) trial.mark(ready, 1, 'reply', key, 'Collect saved engine', 2, ready);
 						for (const [j, stroke] of strokes.entries()) {
-							const step = press(ready, key, stroke.kind === 'engine', model, j === 0, j > 0);
+							const step = press(ready, key, crew, stroke.kind === 'engine', model, j === 0, j > 0);
 							if (j + 1 < strokes.length) step.holdAssembly = true;
 							if (engineOnly && last) trial.sample(metric, step);
 							ready = step.until!;
@@ -405,9 +409,10 @@ function run(c: Card, pins: readonly number[], seed: number) {
 		function wait(arrival: number, begin: number, operation: 'read' | 'write') {
 			if (begin === arrival) return;
 			const delay = begin - arrival;
-			const mark = trial.mark(arrival, 2, 'wait', 0, 'PostgreSQL busy · ' + delay + ' ms', 1, begin);
+			const actor = operation === 'read' ? 'Refresh' : 'Save';
+			const mark = trial.mark(arrival, 2, 'wait', 0, actor + ' · PostgreSQL busy · ' + delay + ' ms', 1, begin);
 			mark.waitingFor = operation;
-			mark.diagnosis = { pad: 2, summary: 'Save waited ' + delay + ' ms' };
+			mark.diagnosis = { pad: 2, summary: actor + ' waited ' + delay + ' ms' };
 			trial.sample('save', mark);
 		}
 
@@ -489,7 +494,7 @@ function run(c: Card, pins: readonly number[], seed: number) {
 				() => {
 					let ready = trial.now;
 					for (const [i, part] of edit.refresh.entries()) {
-						const stroke = press(ready, 0, true, engineShape(part), i === 0);
+						const stroke = press(ready, 0, 'Refresh', true, engineShape(part), i === 0);
 						stroke.models = { ...before, inspected: affected(part.id), edit: 'refresh' };
 						ready = stroke.until!;
 					}
