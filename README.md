@@ -12,6 +12,8 @@ Choose **Play Tutorial** to practice on the [rocket workshop floor](http://local
 
 Choose **Play campaign** for the [v0.3 rocket workshop](docs/game/flight-workshop.md). Fit modules on Node.js, connect machines with fiber and follow real orders through 56 chapters and 116 goals. The campaign remembers your builds on this device.
 
+Try [Eclipse relay](http://localhost:5173/workshops/eclipse-relay), a desktop stress lab with two live cuts and a separate save. [How the 64-building challenge works](docs/game/eclipse-relay.md) · [Cargo register](http://localhost:5173/preview/cargo) · [Fiber bundles](http://localhost:5173/preview/fibers)
+
 ### Earlier scenarios
 
 Open **Scenarios** → **New Grad** → **Your first web server** to learn the original newspaper controls. New Grad covers the fundamentals, Junior explores design tradeoffs, and Senior takes you through a full video site. Staff includes capacity planning and three AI system design interviews. Start with Build an AI agent platform, then try Enterprise knowledge assistant and LLM inference platform.

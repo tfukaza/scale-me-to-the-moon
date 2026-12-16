@@ -70,3 +70,31 @@ The [floor painter](../../app/src/lib/pallet/works/floor.ts) chooses specialized
 | Machines to retain | The modular Node.js beds, RabbitMQ lanes, PostgreSQL carriage, Redis and CDN copy arms already have dedicated cargo paths. Kafka uses a retained log in both indexing exercises and Access revoked. S3 now has a dedicated [drum](../../app/src/lib/pallet/works/bucket.ts), and standalone Blender and FFmpeg have [task beds](../../app/src/lib/pallet/works/task-machine.ts). Keep these separate from the combined FFmpeg and S3 window on Video Site. |
 
 For each migration, sample a single load, a blocked neighbor and a return at 30 fps. Check both sides of the exact handoff, then pause, rewind and repeat. The rear bed belongs behind the load and the near jaw belongs in front. A stopped parcel stays at its own contact until the measured release. Keep fibers outside the housing independent of travel time. Compare the same seeded failure and win before and after replacing the art.
+
+## Follow the same item
+
+[Cargo register](http://localhost:5173/preview/cargo) · [Wooden pallets in motion](recordings/wooden-pallets.mp4) · [Native painters](../../app/src/lib/pallet/cargo-index.ts)
+
+![Wooden pallet, cardboard carton and finished media at three times native size](art/workshop-cargo.png)
+
+A weathered wooden pallet carries an order. On a read it arrives empty. A hit adds a copy and leaves the original in the warehouse. A write arrives loaded and departs empty. The outer runner identifies the operation. Tape and seal identify the record finish. The three finishes repeat, so a color match alone cannot prove two keys are equal. The raised tab marks a later revision.
+
+A sealed record uses a cardboard carton. A produced clip keeps the same carton and gains a contact print on its lid. Waiting, forwarding and copying never stamp a new film strip. Loose parts stay visible when their identities matter to the puzzle. A row key represents a reference. A claim check lets the caller follow an outstanding job.
+
+The register draws 100 examples in 20 families from nine game sheets. Check the 213 poses with [the desktop register test](../../tools/art/lunar/verify-cargo.mjs). It checks containment on every frame and the strong and faint edges on 167 cargo and fitting poses. Ghost slots, an empty record clip and stationary machine fittings have no loose item to outline. The dark edge fades over two native pixels. It is baked into the item and moves behind jaws and rims. Only opaque paint counts toward a machine's clearance. The assembler shoe was raised two model units at full compression to keep the new carton readable.
+
+## Desktop follow-up to the machine review
+
+| Position | Consequence visible on the floor |
+| --- | --- |
+| [The public parts desk](recordings/public-gate.mp4) | NGINX passes or refuses a slip. A bypass leaves the gate still. The desk improved from 2 to 3 to 4 correct deliveries as the policy and bypass were changed. Two counters stayed at 4/8 with the second destination unplugged, then delivered 8/8. |
+| [LLM serving](recordings/gpu-sockets.mp4) | A request owns its actual socket until generation ends. The first token on the second socket appeared at 437 ms, with the socket held through 605 ms. A replacement arrived at 609 ms. Adding a slot moved first-token p95 from 2,087 to 754 ms against 800 ms. |
+| Fetch the edition | WAN contacts distinguish transmitting, receiving and a cut. A 120 ms link delivered 81.48% on time. A 40 ms link delivered 97.68%. At 10,000 ms a cut opens the contacts. A late reply on an intact link leaves them closed. |
+| Access revoked | PostgreSQL starts with row 2 v1. Its external edit crosses to Kafka at 2,002 ms. The reader can resume toward Elasticsearch at 2,402 ms. End yielded 10/12, Bookmark 12/12. The stream connection enables both legs. The original log entry remains in its pocket. |
+| Day four and Depot | Four missing hosts blocked the pending request. The daily charge rose from 16 to 48 credits. Four extra hosts requested seven hours early moved delivery from 94.7% to 100%. Depot kept its ticket until day 15. A six-hour boot occupies only 62.5 ms of playback. The retained indicators carry that evidence across frames. |
+| Overnight farm | A five-second schedule, five app slots and DaemonSet brought exports from 8/10 to 10/10. The terminal prints on issue. The OTel telescope follows logged replies. It no longer resembles PostgreSQL. A separate cron trial ran source A four times with B idle. |
+| Ten launches | One ten-unit pod completed 3/10 and ten one-unit pods completed 10/10. The rack shows a representative physical job and each busy slot. Anonymous occupancy does not acquire a made-up key. |
+| Four judges | The fourth and fifth losses expelled the original intake pallet or carton. A compact wooden skid shares its geometry with the larger pallet. The runners are part of the collator. |
+| Video Site and Premiere | The combined archive kept the finish of upload 265 through the drawer. The S3-only drum seats the item throughout the measured write. Premiere accepted two outputs through one cable from a two-slot encoder. |
+
+These were agent and scripted desktop checks. The dark seal mount blended into space in an early review and was changed to a wood backing. A tall waiting stack can still obscure part of the operation strip. Check whether new players confuse the revision tab with a warning. Human feedback has not been collected on this pass.

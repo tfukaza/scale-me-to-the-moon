@@ -1,6 +1,6 @@
 # World coordinates and depth in the workshop
 
-The desktop workshop now uses one [camera](../../app/src/lib/pallet/works/workshop-camera.ts) to register foundations, project the physical floor and convert pointer positions. The first migration covers stacked local Node.js tools beside a 2×2 task machine. The remaining work concerns overlapping parts and fiber crossings.
+The desktop workshop now uses one [camera](../../app/src/lib/pallet/works/workshop-camera.ts) to register foundations, project the physical floor and convert pointer positions. The first migration covers stacked local Node.js tools beside a 2×2 task machine. The remaining migration concerns overlapping tools, the outboard crane and moving drawers.
 
 ## A missed roof in Preview rush
 
@@ -15,7 +15,7 @@ The floor now projects the socket once per layout from the host's position and f
 | `node tools/art/lunar/verify-depth.mjs` | Place the worker closer than the normal aisle for an overlap test. On a 960 × 680 board, sample pixel (568, 330) against each isolated housing. Moving Blender half a tile along one axis puts it in front. The other axis puts Node.js in front. Reverse the inputs and compare every pixel at six seeks, including rewind. |
 | `node tools/art/lunar/verify-mounts.mjs --desktop` | Sample the joined chamber at 7.25 ms. Check the bed, box, edge and arm on desktop at DPR 1.25, 1.5 and 2.625. |
 
-The [renderer](../../app/src/lib/pallet/works/floor.ts) and the transparent machine targets consume the same back-to-front foundation order. This covers square footprints resting on the deck. It cannot resolve an extended crane, a load passing under a lip, or a drawer that changes depth halfway through its stroke. Those cases need separate surfaces. The [fiber router](../../app/src/lib/pallet/works/loom.ts) now uses the camera at both ends. Static jackets, interruptible segments and pulses still have separate paint passes.
+The [renderer](../../app/src/lib/pallet/works/floor.ts) and the transparent machine targets consume the same back-to-front foundation order. This covers square footprints resting on the deck. It cannot resolve an extended crane, a load passing under a lip, or a drawer that changes depth halfway through its stroke. Those cases need separate surfaces. The [fiber router](../../app/src/lib/pallet/works/loom.ts) now uses the camera at both ends. The [crossing renderer](../../app/src/lib/pallet/works/fiber-depth.ts) assigns each jacket, pulse, cut and loss burst to its own strand. A future outage no longer changes the intact crossing.
 
 ## One position for each physical feature
 
@@ -44,6 +44,6 @@ Cache static overlap relationships when the layout changes. Reuse working storag
 
 - [x] Register the Node.js foundation, stacked local seat and adjacent task. Test projection, picking, negative offsets, scaling, resize and the placement preview.
 - [x] Reverse equal-depth and overlapping machine submissions and compare pixels across rewind. Confirm the expected foreground housing on both sides of a seam.
-- [ ] Make a repeatable crossing with two fibers. Toggle only a future outage on one strand. Compare the intact crossing pixel for pixel, then inspect the pulse, cut ends and impact. Keep crossing order local to the segments.
+- [x] [Test two crossing fibers](../../tools/art/lunar/verify-fiber-depth.mjs). Reversing submission and varying the future outage left zero changed pixels in intact crossings and the expected cut endpoints. The rear pulse changed 108 pixels and its loss burst changed 58. Neither touched the foreground jacket.
 - [ ] Move the joined module and its moving box to registered parent anchors. Step across the lip and rewind. Test an opaque surface and a transparent opening for both visibility and pointer selection. Compare reversed submissions and confirm exactly one box.
 - [ ] Apply the same rules to the crane, PostgreSQL, RabbitMQ and Celery. Retire their duplicated offsets as each case passes. Compare a failed and a passing build with the same seed before and after migration. Verify identical measurements and smooth 1× playback.

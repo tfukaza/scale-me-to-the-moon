@@ -1,0 +1,41 @@
+# Eclipse relay
+
+[Play the stress lab](http://localhost:5173/workshops/eclipse-relay) · [Watch the first cut at 1×](recordings/eclipse-relay.mp4) · [Mission brief](scripts/eclipse-relay.md)
+
+Open **Play campaign → Chapters → Eclipse relay** on desktop. The lab keeps its own save. Four rooms each show two of the eight camera feeds. Switch rooms while paused to inspect the same moment across the broadcast.
+
+## What to try
+
+Finish the starter. Check the late clip's source, then add an FFmpeg machine at a vacant site. Connect its input to RabbitMQ and its output to S3. A second subscription lets that worker borrow from the other feed. Each result still goes to its own room's storage. If a borrowed worker clears the queue and the cut still misses, watch the uploading drum. A blocked upload has a different remedy from an idle encoder.
+
+Each cut needs 96 distinct clips stored within 272 simulated milliseconds. The second burst arrives at 600 ms with a different distribution. The lease cap is $324 per hour. A plugged worker costs $6, another upload lane costs $4, and a second subscription costs $1 even when unused. The eight feeds and eight stores are supplied.
+
+## Why 64 buildings
+
+An encoder reserves its slot for a 4 ms pickup and 100 ms of work. Sending the result takes 4 ms. An uncontended write takes 12 ms. The first two clips from the same encoder can finish at 120 and 224 ms. The third would finish at 328 ms. That gives a lower bound of 48 workers and 16 fixed buildings. Grading uses unique on-time writes and rent. Removing any one of the 48 active encoders from the reference solution leaves at most 94 on-time results in each burst.
+
+| Observed build | Working buildings | Cut 1 | Cut 2 | Hourly lease |
+| --- | ---: | ---: | ---: | ---: |
+| Starter | 60 | 84 | 81 | $273 |
+| One short | 63 | 94 | 94 | $318 |
+| One upload lane short | 64 | 95 | 95 | $320 |
+| Passing at the limit | 64 | 96 | 96 | $324 |
+| Alternate passing layout | 64 | 96 | 96 | $316 |
+| One unnecessary lane | 64 | 96 | 96 | $328 |
+| Every worker and subscription | 72 | 96 | 96 | $424 |
+
+On desktop at 1360×810 and 1.25 device pixel ratio the first room drew 71 frames over 141 refreshes before pause and 47 over 94 after resume. The 95th percentile frame interval was 33.4 ms in both windows. The playhead remained stationary for the 420 ms pause. These are short observations on one machine.
+
+The [capacity test](../../app/src/lib/pallet/works/__tests__/eclipse-relay.test.ts) reads the complete station activity, including all 192 writes and the 384 transfers. The short inspection history contains selected jobs. The [shared pool runner](../../app/src/lib/pallet/works/pool-run.ts) also runs an [unrelated batch of tiles](../../app/src/lib/pallet/works/__tests__/pool-run.test.ts).
+
+## Tracing a dense room
+
+On this board, pick **Switch**, select a busy endpoint and choose a 1×1 spot in its service aisle. Each switch has one trunk and up to five branches. Two can collect the seven cables at RabbitMQ A into two leads. Remove a switch to restore direct routing. Undo and reload keep the underlying subscriptions. Switches change the drawing and have no effect on time, cost or capacity. Scissors on a branch cut only that branch.
+
+[Review fibers](http://localhost:5173/preview/fibers) shows all 1,092 ordered color arrangements for one through six strands in three colors. The same material code draws straight sections and bends in both directions. There are 4,368 combinations with the four preview geometries. A shared corridor accepts six strands per pitch. Additional fibers find a different route. Length never changes the simulated hop.
+
+The full 72-building layout had 168 logical connections and 336 individual jacks. Of 5,212 half-tile steps, 1,576 shared a route. The routing review exercised 140 switch layouts, including 40 switches and 208 physical leads. A separate pointer check reached all 89 branch targets in the edited starter at four pixel densities. Cutting A1 left 88. Removing a switch kept 89. The [crossing check](../../tools/art/lunar/verify-fiber-depth.mjs) compares future failures, severed ends and loss bursts in both drawing orders.
+
+## Playtest provenance
+
+A first-time agent played from the chapter menu before the extra subscription had a price. Connecting every spare input was too easy. Charging for the subscription keeps pooling useful while making the decision consequential. The later [desktop replay](../../tools/art/lunar/verify-eclipse-relay.mjs) uses a known solution and checks failures, a win, undo, placement and restoration. An independent human playtest is still open. In particular, watch whether someone can distinguish an upload wait from a broker wait and find the savings without seeing the reference wiring.
