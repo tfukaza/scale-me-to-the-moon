@@ -7,7 +7,7 @@ import { machineColumn } from '../../factory/machine-cycle';
 import { registerChambers } from './chamber-mounts';
 import type { ChamberTarget } from './chamber-targets';
 import { platformFloor, outputOffset, outletHeight, type PlacementPreview } from './platform-floor';
-import { wirePairs, wireSlot, type Layout, type CutHandle } from './construction';
+import { sharedFiber, wirePairs, wireSlot, type Layout, type CutHandle } from './construction';
 import { lossLabels, paintPacketBurst } from './packet-burst';
 import { postgresPads, registerVault } from '../vault-mounts';
 import { sockets as launchSockets } from './uplink.json';
@@ -476,7 +476,7 @@ export function printFloor(
 	});
 	const sleeves: (string | undefined)[] = [...jackets];
 	const branches: Parameters<typeof cutSites>[0] = [];
-	const cutLines = new Map<number, number>();
+	const cutLines = new Map<number, number[]>();
 	for (const [k, [i, j]] of wires.entries()) {
 		const key = cableKey(i, j);
 		const trunk = routed.trunk.get(key);
@@ -545,9 +545,12 @@ export function printFloor(
 		else if (decks.has(j) || tasks.has(j) || stations[j].bucket) aprons[j].push(() => cable.frontPlug(c, true));
 		// Use the same routed strand for the cut marker and its hit area.
 		if (cuts && cable.branch.length && index >= 0 && play.pins[index]) {
-			const label = shift.card.pads[i].name + ' → ' + shift.card.pads[j].name;
+			const label = sharedFiber(shift.card, index, receipt.fitted)?.label ??
+				shift.card.pads[i].name + ' → ' + shift.card.pads[j].name;
 			branches.push({ index, label, samples: cable.branch });
-			cutLines.set(index, key);
+			const group = cutLines.get(index);
+			if (group) group.push(key);
+			else cutLines.set(index, [key]);
 		}
 		lines.set(key, cable);
 	}
@@ -682,9 +685,9 @@ export function printFloor(
 			if (behind) c.restore();
 		}
 		const highlighted = cutting >= 0 ? cutLines.get(cutting) : undefined;
-		if (highlighted !== undefined) {
-			const behind = depth.clip(c, highlighted, severed);
-			lines.get(highlighted)?.install(c, '#ff907f');
+		if (highlighted) for (const key of highlighted) {
+			const behind = depth.clip(c, key, severed);
+			lines.get(key)?.install(c, '#ff907f');
 			if (behind) c.restore();
 		}
 		if (cuts) for (const { index, point } of cuts) {

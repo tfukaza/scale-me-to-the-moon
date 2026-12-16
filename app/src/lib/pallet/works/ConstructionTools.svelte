@@ -11,7 +11,7 @@
 	import { rigFor } from './modem';
 	import type { Playback } from './playback';
 
-	let { ghosts, switches, fitSwitch, floor, base, play, art, layout, field, tool, start, choose, put, cut, cuts, cutting = $bindable(-1), platforms, tutorial }: {
+	let { ghosts, switches, fitSwitch, floor, base, play, art, layout, field, tool, start, fiberHint, choose, put, cut, cuts, cutting = $bindable(-1), platforms, tutorial }: {
 		ghosts?: readonly FiberSwitch[];
 		switches: readonly FiberSwitch[];
 		fitSwitch: (s: FiberSwitch) => void;
@@ -23,6 +23,7 @@
 		field: HTMLElement;
 		tool: Tool;
 		start: number;
+		fiberHint?: string;
 		choose: (tool: Tool) => void;
 		put: (pad: number, by: Point) => void;
 		cut: (index: number) => void;
@@ -186,7 +187,7 @@
 		tool === 'remove' ? targetCable ? 'Cut ' + targetCable.label : 'Choose a building or cable to remove' :
 		tool === 'switch' ? start < 0 ? 'Choose a machine with several fibers' :
 			'Place a 1×1 switch · ' + (ghosts?.[0]?.peers.length ?? 0) + ' fibers · No extra delay or rent' :
-		tool === 'fiber' ? start < 0 ? 'Pick the first machine' : card.pads[start].name + ' → Pick the other end' : ''
+		fiberHint ?? (tool === 'fiber' ? start < 0 ? 'Pick the first machine' : card.pads[start].name + ' → Pick the other end' : '')
 	);
 </script>
 

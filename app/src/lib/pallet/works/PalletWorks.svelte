@@ -14,7 +14,7 @@
 	import { fiberPitchLimit } from './cable-key';
 	import { switchSites, toggleSwitch, type FiberSwitch } from './fiber-switches';
 	import ConstructionTools from './ConstructionTools.svelte';
-	import { foundations, inventory, dismantle, sitePlan, wireSlot, type CutHandle, type Floor, type Layout, type Tool } from './construction';
+	import { foundations, inventory, dismantle, sitePlan, hasJack, sharedFiber, wireSlot, type CutHandle, type Floor, type Layout, type Tool } from './construction';
 	import { buildingTiles, taskFootprint } from './workshop-deck';
 	import type { Highlight } from './registration';
 	import type { Point } from '../../game/polyline';
@@ -292,6 +292,16 @@
 		const start = wiring ? linkSlot : source;
 		if (start < 0 || hover < 0 || fiberSlot(start, hover) < 0 || !layout[start] || !layout[hover]) return;
 		return [Math.min(start, hover), Math.max(start, hover)];
+	});
+	const fiberGroup = $derived.by(() => {
+		const index = cutting >= 0 ? cutting : candidate ? fiberSlot(...candidate) : -1;
+		if (index < 0) return;
+		const group = sharedFiber(card, index, receipt.fitted);
+		if (group) return {
+			members: group.members,
+			hint: (play.pins[index] ? 'Cut ' : 'Connect ') + group.label,
+			removing: !!play.pins[index],
+		};
 	});
 	let search = $state(''),
 		rank = $state('New Grad');
@@ -611,14 +621,14 @@
 		if (tool === 'switch') return switchable.has(i);
 		if (!wiring) return false;
 		if (linkSlot >= 0) return fiberSlot(linkSlot, i) >= 0;
-		return card.sockets.some((s) => s.jack !== undefined && (s.pad === i || s.jack === i)
-			&& layout[s.pad] && layout[s.jack]);
+		return hasJack(card, receipt.fitted, i, layout);
 	}
 	// Pointer and keyboard targets are transparent hit areas. Project all
 	// feedback onto the registered machine feet in the floor depth pass.
 	const marks = $derived.by(() => {
 		if (running || panel || magnify) return;
 		return card.pads.map((_, i): Highlight | undefined => {
+			if (fiberGroup?.members.has(i)) return fiberGroup.removing ? 'remove' : 'selected';
 			if (tool === 'remove' && movable.has(i)) return 'remove';
 			// Aiming a part moves the bracket from the deck to its bay.
 			if (modulePad === i && preview?.marks.has(i)) return;
@@ -900,8 +910,8 @@
 			return;
 		}
 		modulePad = -1;
-		if (building && (!play.bays[i] || receipt.fitted?.[i]?.offline) && (!operable[i].length || card.site) && !details && card.sockets.some((s) =>
-			s.jack !== undefined && (s.pad === i || s.jack === i) && layout[s.pad] && layout[s.jack])) {
+		if (building && (!play.bays[i] || receipt.fitted?.[i]?.offline) && (!operable[i].length || card.site) && !details &&
+			hasJack(card, receipt.fitted, i, layout)) {
 			chooseTool('fiber');
 			linkSlot = i;
 			return;
@@ -1958,7 +1968,7 @@
 						class:mountedHost
 						class:miss={faultPad === i}
 						class:destination={endpoint || removing || receiver >= 0}
-						class:here={endpoint || removing || linkSlot === i || modulePad === i ||
+						class:here={endpoint || removing || fiberGroup?.members.has(i) || linkSlot === i || modulePad === i ||
 							receiver >= 0 ||
 							selected === i ||
 							hover === i ||
@@ -1993,8 +2003,7 @@
 									floor.b.compact ? field.clientWidth * 0.43 : field.clientWidth * 0.205,
 								)) + 'px'}
 						onclick={() => focus(i)}
-						draggable={!running && tool !== 'switch' &&
-							card.sockets.some((s) => s.jack !== undefined && (s.pad === i || s.jack === i))}
+						draggable={!running && tool !== 'switch' && hasJack(card, receipt.fitted, i)}
 						ondragstart={(event) => grab(event, i)}
 						ondragend={() => (source = -1)}
 						ondragover={(e) => {
@@ -2176,7 +2185,7 @@
 				{/if}
 				{#if building && !running && !details && !magnify && !panel && selected < 0 && modulePad < 0}
 					<ConstructionTools {ghosts} switches={fittings.installed} {fitSwitch} {floor} base={baseFloor} {play} {art} {layout} {field} {tool}
-						start={linkSlot} choose={chooseTool} {put} {cut} {cuts} bind:cutting platforms={platformPads} tutorial={!!tutorial} />
+						start={linkSlot} fiberHint={fiberGroup?.hint} choose={chooseTool} {put} {cut} {cuts} bind:cutting platforms={platformPads} tutorial={!!tutorial} />
 				{/if}
 				{#if campaign && processors && !running && !details && !magnify && !panel && selected < 0}
 					<CoreMounts cue={cue?.target} receiptWorker={!running && stepped ? stamp : undefined} {card} {floor} {receipt} {place} {rebuild} pins={play.pins} bind:source={core} bind:preview />

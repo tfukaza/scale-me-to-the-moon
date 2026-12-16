@@ -80,6 +80,13 @@ function ownsJack(card: OrderCard, fitted: Receipt['fitted'], pad: number, jack:
 	return pad === jack || (card.pads[pad]?.routesFrom === jack && !!fitted?.[pad] && !fitted[pad].offline);
 }
 
+/** A live copy may start a drag just as it may finish one. */
+export function hasJack(card: OrderCard, fitted: Receipt['fitted'], pad: number, layout?: Layout) {
+	return card.sockets.some((s) => s.jack !== undefined &&
+		(s.pad === pad || ownsJack(card, fitted, pad, s.jack)) &&
+		(!layout || (layout[pad] && layout[s.pad] && layout[s.jack])));
+}
+
 export function wireSlot(card: OrderCard, a: number, b: number, fitted?: Receipt['fitted']) {
 	return card.sockets.findIndex((s) => s.jack !== undefined && (
 		(s.pad === a && ownsJack(card, fitted, b, s.jack)) ||
@@ -96,6 +103,19 @@ export function wirePairs(card: OrderCard, index: number, fitted: Receipt['fitte
 		if (ownsJack(card, fitted, i, socket.jack)) pairs.push([Math.min(i, socket.pad), Math.max(i, socket.pad)]);
 	}
 	return pairs;
+}
+
+/** Each handle describes the entire operation, even when the cable
+ * order reverses on the second host or the two cables cross. */
+export function sharedFiber(card: OrderCard, index: number, fitted: Receipt['fitted']) {
+	const socket = card.sockets[index];
+	const pairs = wirePairs(card, index, fitted);
+	if (pairs.length < 2) return;
+	const hosts = pairs.map(([i, j]) => i === socket.pad ? j : i);
+	return {
+		members: new Set([...hosts, socket.pad]),
+		label: hosts.map((i) => card.pads[i].name).join(' + ') + ' → ' + card.pads[socket.pad].name,
+	};
 }
 
 // Keep the other machines' home plates available even before they are

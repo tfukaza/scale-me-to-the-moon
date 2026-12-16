@@ -183,7 +183,7 @@ export function measurePath(
 	// Keep each amount next to the computation used for the grade.
 	const lease = [
 		['App', (p.hostSlots?.reduce((total, n) => total + n, 0) ?? p.api * p.apps) * (p.cpuSpeed ?? 1) * 2],
-		['Disk', p.disks * 3 * p.shards],
+		['Disk', p.db ? p.disks * 3 * p.shards : 0],
 		['Cache', p.cache ? 2 : 0],
 		['Adapter', p.transfer ? 48 / p.transfer : 0],
 		['Rack', p.buffer < 64 ? p.buffer : 0],
