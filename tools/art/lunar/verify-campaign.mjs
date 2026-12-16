@@ -267,12 +267,19 @@ async function checkLaunchReaders() {
 	assert.match(await bay(6).getAttribute('aria-label'), /Clone/);
 	// The first build packed every workshop size, including a group of 32
 	// that had no launches until now. Fetching it adds a second direct lookup.
+	const newSize = page.locator('[data-route][aria-label*="New size"]');
+	assert.deepEqual(await newSize.evaluateAll((keys) => keys.map((k) => k.dataset.route).sort()), ['0-2', '2-2']);
+	assert.match(await brief.innerText(), /32 crews · Pack on write/);
+	assert.equal(await newSize.and(page.locator('[aria-pressed="true"]')).getAttribute('data-route'), '0-2');
 	await finish(false);
+	assert.equal(await newSize.count(), 0);
 	assert.match(await brief.innerText(), /92\.86% < 95%/);
 	assert.match(await brief.innerText(), /Missing #12/);
 	assert.match(await page.locator('.result').textContent(), /48 box updates .*Copy not ready at read/);
 	await pick('[data-route="0-2"]');
 	await pick('[data-route="2-2"]');
+	assert.match(await brief.innerText(), /32 crews · Add on read/);
+	assert.equal(await newSize.and(page.locator('[aria-pressed="true"]')).getAttribute('data-route'), '2-2');
 	await finish(false);
 	await checkReaderDelay(7);
 	await pick('[data-switch="3"]'); // eight-second cache

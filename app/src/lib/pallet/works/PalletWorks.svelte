@@ -198,6 +198,24 @@
 	let opened = $state(false);
 	const base = $derived(shift.bonus ? shifts.find((s) => extras.get(s) === shift)! : shift);
 	const extra = $derived(extras.get(base));
+	// A previously absent workshop size can already have a rule in each
+	// saved filter. Point out the newly exposed switches before dispatch.
+	const newRoute = $derived.by(() => {
+		if (!shift.bonus || !direct || running || time || !card.controls) return;
+		let size: number | undefined;
+		const enabled: string[] = [];
+		for (const [i, rail] of card.controls.entries()) {
+			const previous = base.card.controls?.[i];
+			if (rail.kind !== 'filter' || previous?.kind !== 'filter') continue;
+			const key = rail.keys.find((k) => k.size && !previous.keys.some((p) => p.size === k.size));
+			if (!key?.size || (size && size !== key.size)) continue;
+			size = key.size;
+			if (!(rail.masks[play.pins[i]] & key.bit)) continue;
+			if (card.sockets[i].readSelection && readFilter(readFloor, play.pins) !== 'ready') continue;
+			enabled.push(rail.label);
+		}
+		if (size) return { size, label: enabled.join(' + ') || 'No route' };
+	});
 	const previousShift = $derived(shift.bonus ? base : shifts[shifts.indexOf(base) - 1]);
 	const reusable = $derived.by(() => {
 		if (previousShift?.card.id !== card.id || previousShift.card.sockets.length !== card.sockets.length)
@@ -1374,6 +1392,7 @@
 								>{play.pins[linkSlot] ? 'Disconnect' : 'Connect'}
 								{card.pads[armed.pad].name} → {card.pads[armed.jack!].name}</small
 							>
+						{:else if newRoute}<small>{newRoute.size} crews · {newRoute.label}</small>
 						{:else if carry && !tutorial && !time && !running}<small>{carry}</small>
 						{:else if details && !running}<small>{card.brief}</small>{/if}
 					{:else}
@@ -1676,6 +1695,7 @@
 						>
 							<FloorControls
 								{sample}
+								newSize={newRoute?.size}
 								reader={readFloor?.pad === i ? readFilter(readFloor, play.pins) : undefined}
 								{card}
 								slots={pins}

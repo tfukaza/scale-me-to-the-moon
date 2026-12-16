@@ -8,6 +8,7 @@
 		card,
 		slots,
 		reader,
+		newSize,
 		sample,
 		pins,
 		place,
@@ -17,6 +18,7 @@
 		slots: readonly number[];
 		sample: number;
 		reader?: ReturnType<typeof readFilter>;
+		newSize?: number;
 		pins: readonly number[];
 		place: (index: number, value: number) => void;
 		compact: boolean;
@@ -62,9 +64,11 @@
 				>{/if}
 			{#each rail.keys as key}
 				{@const on = !!(mask & key.bit)}
-				{@const name = socket.title + ' · ' + key.name}
+				{@const added = newSize !== undefined && key.size === newSize}
+				{@const name = socket.title + ' · ' + key.name + (added ? ' · New size' : '')}
 				<button
 					class:lit={on}
+					class:added
 					title={name}
 					aria-label={name}
 					aria-pressed={on}
@@ -199,6 +203,24 @@
 	button.lit::after {
 		width: calc(100% - 8px);
 		background: var(--lunar-mint);
+	}
+	/* Pair the new controls without covering the selected route's lower bar. */
+	button.added::before,
+	button.added span::after {
+		content: '';
+		position: absolute;
+		top: -1px;
+		width: 7px;
+		height: 7px;
+		border-top: 2px solid var(--lunar-sand);
+	}
+	button.added::before {
+		left: -1px;
+		border-left: 2px solid var(--lunar-sand);
+	}
+	button.added span::after {
+		right: -1px;
+		border-right: 2px solid var(--lunar-sand);
 	}
 	[data-reader='ready'] button.lit {
 		border-color: #7295b3;
