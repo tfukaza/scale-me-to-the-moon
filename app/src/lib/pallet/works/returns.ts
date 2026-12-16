@@ -48,7 +48,8 @@ export function receiptRack(
 
 export const partArt = '/machines/pallet-parts.png';
 export const jointArt = '/machines/pallet-joints.png';
-const six = [0, 1, 4, 5, 8, 9];
+// Three rear and three front sockets leave the long diagonals clear.
+export const cargoSockets = [0, 1, 2, 7, 8, 9] as const;
 const rack = [
 	[-26, 3],
 	[0, -10],
@@ -93,8 +94,8 @@ export function cargoDeck(
 			}
 		return;
 	}
-	for (let i = 0; i < six.length; i++) {
-		const [dx, dy] = sockets[six[i]];
+	for (let i = 0; i < cargoSockets.length; i++) {
+		const [dx, dy] = sockets[cargoSockets[i]];
 		if (m?.order) {
 			const well = m.order.wells[i];
 			if (!well) break;

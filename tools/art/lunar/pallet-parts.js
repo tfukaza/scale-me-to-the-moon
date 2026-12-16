@@ -2,14 +2,14 @@
 // deck's local origin. Each step raises the socket by one projected art pixel.
 import * as T from 'three';
 import { releaseFrame } from './models.js';
-import { finish } from './clockwork.js';
-import { dark, iron, pewter, nickel, ivory, lamp } from './mechanics.js';
+import { dark, iron, pewter, nickel, lamp } from './mechanics.js';
 
 export const names = ['Nose cone', 'Fins', 'Nozzle', 'Capsule', 'Fuel tank', 'Solar array'];
-const red = 0xc34943,
-	blue = 0x487fa5,
-	alloy = 0x879296,
-	tankPaint = 0x53998b;
+const red = 0xd94638,
+	blue = 0x5ea8e8,
+	alloy = 0xced6cb,
+	porcelain = 0xfff6d9,
+	teal = 0x37a99a;
 const tilt = Math.asin(14 / 24);
 const front = Math.PI / 4;
 const along = (angle, x, y, z) => new T.Vector3(x, y, z).applyAxisAngle(new T.Vector3(0, 1, 0), angle);
@@ -20,107 +20,110 @@ function turn(object, angle, pitch = 0) {
 	return object;
 }
 
-function taper({ part }, y, h, r, top, c) {
-	return part(new T.CylinderGeometry(top, r, h, 32), 0, 0, y + h / 2, finish(c));
+// Small, smoothly turned enamel shells. The short arcs are glass panes
+// and their sills, wrapped around the same axis as the pressure hull.
+function shell(m, y, profile, color, start = -Math.PI, sweep = Math.PI * 2) {
+	const points = profile.map(([r, h]) => new T.Vector2(r, h));
+	const body = new T.LatheGeometry(points, 48, front + start, sweep);
+	return m.part(body, 0, 0, y, color);
 }
 
 function nose(m, y) {
-	m.post(0, 0, y, 8.2, 2.1, red);
-	m.post(0, 0, y + 2.1, 8.1, 2.1, ivory);
-	taper(m, y + 4.2, 12.3, 8.1, 0.8, red);
-	m.post(0, 0, y + 16.5, 0.8, 1, nickel);
+	// A continuous ogive over a ceramic separation band and a steel shoe.
+	m.post(0, 0, y, 7.7, 1.4, iron);
+	shell(m, y, [[7.7, 1.4], [8.35, 2], [8.35, 4.6]], lamp(porcelain));
+	shell(m, y, [
+		[8.35, 4.6], [7.9, 6.6], [6.6, 9.1], [4.9, 11.8], [3.1, 14.1], [0.9, 17.1],
+	], red);
+	shell(m, y, [[0.9, 17.1], [0.45, 18], [0, 18]], porcelain);
 }
 
-// A matched pair of swept plates on a split titanium mounting rail.
+// The two fins cant away from their common titanium spar. Keep the slot
+// between them open, even when the pair is reduced to inventory size.
 function fins(m, y) {
-	turn(m.block(0, 0, y, 16, 6, 2.2, pewter), front);
-	for (const sign of [-1, 1]) {
-		const wing = new T.Shape();
-		wing.moveTo(sign, 0);
-		wing.lineTo(sign * 9.6, 0);
-		wing.lineTo(sign * 9.6, 4.3);
-		wing.lineTo(sign * 3, 14.6);
-		wing.lineTo(sign, 14.6);
-		wing.closePath();
-		const shape = new T.ExtrudeGeometry(wing, {
-			depth: 3.7,
-			bevelSize: 0.4,
-			bevelThickness: 0.4,
-			bevelSegments: 2,
-		});
-		turn(m.part(shape, 0, -1.85, y + 2, finish(blue)), front);
-		turn(m.box(sign * 5.4, 2.2, y + 4, 8.1, 0.6, 1.65, lamp(0x96e6ff)), front);
-		turn(m.block(sign * 2.1, 0, y + 16.7, 2.7, 4.1, 1, ivory), front);
+	turn(m.block(0, 0, y, 15, 5, 2.3, nickel), front);
+	for (const s of [-1, 1]) {
+		const plate = (points, color, z, thickness) => {
+			const path = new T.Shape(points.map(([x, h]) => new T.Vector2(s * x, h)));
+			const metal = new T.ExtrudeGeometry(path, { depth: thickness, bevelEnabled: false });
+			turn(m.part(metal, 0, z, y, color), front);
+		};
+		plate([[1.25, 2], [10.2, 2], [10.2, 6], [3.35, 17.7], [1.25, 17.7]], blue, -1.8, 3.6);
+		plate([[1.25, 5.3], [10.2, 5.3], [9.12, 7.8], [1.25, 7.8]], lamp(porcelain), 1.8, 0.35);
+		plate([[7.7, 7.9], [9, 7.9], [3.35, 17.7], [2.05, 17.7]], lamp(0x9dc8e1), 1.8, 0.3);
+		turn(m.block(s * 5.5, 0, y + 1.7, 9.2, 4.4, 1.5, iron), front);
 	}
 }
 
 function nozzle(m, y) {
-	// Open bell facing up, with a dark inner throat and a rolled lip.
-	m.post(0, 0, y, 6.1, 2, alloy);
-	m.post(0, 0, y + 2, 4, 3.6, dark);
-	m.ring(0, 0, y + 3.8, 4.6, 1, nickel);
-	taper(m, y + 5.6, 7.7, 4.3, 8.5, alloy);
-	m.ring(0, 0, y + 9, 6.1, 0.7, 0x5e6974);
-	m.post(0, 0, y + 13.3, 8.5, 1.3, alloy);
-	m.post(0, 0, y + 14.6, 7.2, 0.3, 0x3e5259);
-	m.post(0, 0, y + 14.9, 5.7, 0.2, 0x1d1623);
-	m.ring(0, 0, y + 14.9, 8, 0.95, 0xd6d6c6);
+	// A hollow bell, viewed from above on its own and inverted on the
+	// mating press. The rolled exit lip seats at 18.85 - 15.75 = 3.1.
+	m.post(0, 0, y, 6.1, 1.8, alloy);
+	m.post(0, 0, y + 1.8, 3.6, 4.2, iron);
+	m.ring(0, 0, y + 3, 4, 1, 0xbd5038);
+	shell(m, y, [
+		[3.6, 5.2], [4, 7.6], [4.9, 9.6], [6.1, 11.5], [8.55, 13.9], [8.55, 14.75],
+	], alloy);
+	for (const [r, h] of [[4, 6.6], [5.1, 9.4], [6.15, 11.4]]) m.ring(0, 0, y + h, r, 0.56, nickel);
+	shell(m, y, [[7.8, 14.8], [5.5, 12.3], [3.6, 8.7], [3, 6], [0, 6]], 0x101b28);
+	m.ring(0, 0, y + 14.75, 7.88, 1, lamp(0xecf2ef));
 }
 
 function capsule(m, y) {
-	m.post(0, 0, y, 8.4, 1.4, 0x314866);
-	taper(m, y + 1.4, 10.5, 8.3, 5.7, 0xfff8df);
-	taper(m, y + 11.9, 1.9, 5.7, 4.2, 0xd5dfdf);
-	m.post(0, 0, y + 13.8, 4.1, 1.8, iron);
-	m.post(0, 0, y + 15.6, 3.1, 0.6, nickel);
-	const pitch = -0.34;
-	for (const [distance, radius, color] of [
-		[7, 4.3, dark],
-		[7.6, 3.1, 0x258ecc],
-	]) {
-		const pane = m.part(
-			new T.CylinderGeometry(radius, radius, 1, 28),
-			0,
-			distance,
-			y + 7.8 + (distance - 7) * 0.35,
-			color,
-		);
-		turn(pane, front, Math.PI / 2 + pitch);
-	}
-	turn(m.box(-0.9, 7.8, y + 8.8, 2.2, 0.65, 1.6, lamp(0xb5efff)), front, pitch);
+	// Re-entry shield, broad ivory hull, wraparound smoked glass and a
+	// red docking hatch. The port hood catches the light along one side.
+	m.post(0, 0, y, 7.6, 1.7, dark);
+	shell(m, y, [
+		[7.6, 1.7], [8.8, 2.4], [8.7, 4.1], [6, 12.7], [5.2, 14.3], [4, 15], [0, 15],
+	], porcelain);
+	m.ring(0, 0, y + 2.3, 8.27, 0.66, 0x334f6d);
+	shell(m, y, [[8.48, 5.6], [6.48, 12.25]], dark, -1.13, 2.26);
+	shell(m, y, [[8.3, 6.7], [6.96, 11.1]], lamp(0x245583), -0.93, 1.86);
+	shell(m, y, [[7.55, 9.44], [7.1, 11.1]], lamp(0x92ccde), -0.87, 0.84);
+	m.post(0, 0, y + 15, 4.2, 1.45, red);
+	m.post(0, 0, y + 16.45, 3, 0.75, iron);
+	m.post(0, 0, y + 17.2, 2, 0.4, nickel);
 }
 
 function tank(m, y) {
-	// Horizontal pressure vessel on two feet. The bands wrap the full shell.
-	const angle = 0.24;
-	for (const x of [-5, 5]) turn(m.block(x, 0, y, 2.5, 8, 4.5, dark), angle);
-	const cylinder = (x, r, length, c) => {
-		const body = m.post(x, 0, y + 7.5 - length / 2, r, length, c);
-		turn(body, angle).rotation.z = Math.PI / 2;
+	// A horizontal pressure bottle with domed endcaps on saddles. Its
+	// handwheel clears the raised coupling die at every mating position.
+	const yaw = front - 0.065;
+	const lathe = (profile, color) => {
+		const part = shell(m, y + 6.35, profile, color);
+		turn(part, yaw).rotation.z = -Math.PI / 2;
 	};
-	cylinder(0, 6.6, 13.8, tankPaint);
-	for (const sign of [-1, 1]) {
-		cylinder(sign * 4.8, 6.9, 1.4, 0x343d43);
-		cylinder(sign * 7.1, 5.6, 1.2, tankPaint);
-		cylinder(sign * 7.9, 2.3, 0.7, nickel);
+	lathe([[5.5, -5], [5.5, 5]], teal);
+	for (const s of [-1, 1]) {
+		const cap = [[5.5, 5], [5.3, 6.5], [4.5, 8], [3, 9.1], [1.5, 9.6], [0, 9.8]];
+		lathe(s > 0 ? cap : cap.map(([r, x]) => [r, -x]).reverse(), porcelain);
+		lathe([[5.7, s * 4.8 - 0.6], [5.7, s * 4.8 + 0.6]], iron);
+		turn(m.block(s * 4, 0, y, 2.3, 7, 3.4, pewter), yaw);
 	}
-	m.post(0, 0, y + 14, 1.8, 1.4, iron);
-	m.post(0, 0, y + 15.4, 2.3, 1, 0xaac2be);
+	m.post(0, 0, y + 11.1, 2.35, 2.1, alloy);
+	m.post(0, 0, y + 13.2, 1.25, 1.9, iron);
+	m.post(0, 0, y + 15.1, 3.25, 1.4, 0xe44333);
+	m.post(0, 0, y + 16.5, 1.3, 0.2, iron);
 }
 
 function solar(m, y) {
-	m.post(0, 0, y, 3.3, 2.6, pewter);
-	m.post(0, 0, y + 2.6, 1.35, 9, nickel);
-	turn(m.block(0, 0, y + 9.6, 14, 1.5, 1.4, tankPaint), front);
-	const pitch = -0.41;
-	for (const x of [-5.15, 5.15]) {
-		const panel = (dx, dy, z, width, height, depth, color) => {
-			const offset = new T.Vector3(dx, dy, z).applyAxisAngle(new T.Vector3(1, 0, 0), pitch);
-			turn(m.box(x + dx, offset.z, y + 10 + offset.y - height / 2, width, depth, height, color), front, pitch);
+	// Tilt both arrays toward the sun. Each wing has two strings of
+	// three cells separated by a continuous ceramic bus and a nickel rim.
+	m.post(0, 0, y, 3.6, 2, pewter);
+	m.post(0, 0, y + 2, 1.35, 9, alloy);
+	turn(m.block(0, -1.7, y + 8.5, 14, 1.7, 2.6, nickel), front);
+	turn(m.block(0, -0.2, y + 6.8, 3.1, 3.4, 6, porcelain), front);
+	const pitch = -0.24;
+	for (const x of [-5.5, 5.5]) {
+		const tile = (dx, dy, z, width, height, depth, color) => {
+			const p = new T.Vector3(dx, dy, z).applyAxisAngle(new T.Vector3(1, 0, 0), pitch);
+			turn(m.box(x + dx, p.z, y + 10 + p.y - height / 2, width, depth, height, color), front, pitch);
 		};
-		panel(0, 0, 0, 7.8, 13.8, 1.6, dark);
-		for (const dx of [-1.8, 1.8])
-			for (const dy of [-4.2, 0, 4.2]) panel(dx, dy, 0.9, 3.1, 3.45, 0.4, lamp(dx < 0 ? 0x8668ac : 0xa090c0));
+		tile(0, 0, 0, 8.65, 15.4, 1.1, alloy);
+		tile(0, 0, 0.65, 7.65, 14, 0.2, dark);
+		for (const dx of [-2, 2])
+			for (const dy of [-4.45, 0, 4.45])
+				tile(dx, dy, 0.85, 2.95, 3.3, 0.2, lamp(dy > 0 ? 0x66b6ea : 0x3987c4));
 	}
 }
 
@@ -222,7 +225,7 @@ function clearance(scene, first, floor, limit) {
 	}
 }
 
-export function partFrame(index, frame) {
+export function partFrame(index, frame, loadOnly = false) {
 	return releaseFrame(
 		(m, count, _, scene) => {
 			const first = count();
@@ -231,8 +234,12 @@ export function partFrame(index, frame) {
 				return clearance(scene, first, 0, 4);
 			}
 			const height = 3 + frame / Math.cos(tilt);
-			m.post(0, 0, 1, 5.3, height - 1, iron);
-			m.post(0, 0, height - 1.1, 7, 1.1, pewter);
+			if (!loadOnly) {
+				// Seat the shaft inside the plate. Its cap must not coincide
+				// with the exposed face between the pressure tank's saddles.
+				m.post(0, 0, 1, 5.3, height - 1.9, iron);
+				m.post(0, 0, height - 1.1, 7, 1.1, pewter);
+			}
 			parts[index](m, height);
 			clearance(scene, first, height, 18);
 		},

@@ -10,7 +10,7 @@ process.chdir(import.meta.dirname);
 const image = '../../../app/static/machines/pallet-assembler.png';
 const dir = '../../../app/src/lib/pallet/works/';
 const manifest = dir + 'assembler.json';
-const { rockets, engines } = JSON.parse(readFileSync(dir + 'models.json', 'utf8'));
+const { rockets, engines, outlineRadius } = JSON.parse(readFileSync(dir + 'models.json', 'utf8'));
 const atlas = new YardSheet();
 const frames = [];
 let offset;
@@ -19,9 +19,11 @@ const stops = [
 	[17, 0, 49],
 	[11, 13, 40],
 ];
+// The translucent ink outside the metal never moves the ram.
+const contactHeight = (rect) => -rect[5] - outlineRadius;
 for (const phase of [1, 2, 3, 5]) {
-	const height = -rockets[0][phase][5];
-	for (const model of rockets) assert.equal(-model[phase][5], height, 'Unequal cone travel');
+	const height = contactHeight(rockets[0][phase]);
+	for (const model of rockets) assert.equal(contactHeight(model[phase]), height, 'Unequal cone travel');
 	stops.push([0, 0, height, phase]);
 }
 // Release the seated model so its silhouette stays readable at rest.
@@ -33,12 +35,17 @@ function centered(signal, stop) {
 }
 // The two-stroke bench first seats the shorter engine. Leave both the
 // engine and its anvil in place while the cone feeder takes the next load.
-const flange = -engines[0][5];
-for (const engine of engines) assert.equal(-engine[5], flange, 'Unequal engine flange');
+const flange = contactHeight(engines[0]);
+for (const engine of engines) assert.equal(contactHeight(engine), flange, 'Unequal engine flange');
 const approach = centered(3, [0, 0, flange + 10]);
 const contact = centered(4, [0, 0, flange]);
 const transfer = centered(1, [22, 11, 40]);
-const engine = [0, 1, approach, contact, approach, transfer];
+// The raised tank valve fits one pixel into the socket in the upper jaw.
+const { frames: parts } = JSON.parse(readFileSync(dir + 'parts.json', 'utf8'));
+const rise = 16;
+const align = stops.push([0, rise, rise + contactHeight(parts[4][1]) - 1]) - 1;
+poses.push([3, false]);
+const engine = [0, 1, align, contact, approach, transfer];
 const rocket = [transfer, centered(1, [12, 19, 39])];
 for (const i of [2, 4, 5, 6]) rocket.push(centered(poses[i][0], stops[i]));
 assert.equal(engine.at(-1), rocket[0], 'Anvil moved between stages');

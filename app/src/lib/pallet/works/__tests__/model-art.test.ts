@@ -1,8 +1,9 @@
 import { expect, it, vi } from 'vitest';
 import type { ModelTray } from '../../../game/packet-mark';
 import { assemble } from '../assembler';
-import { cones, engines, modelCase, modelDeck, rockets } from '../model-art';
-import { cone, height, rockets as shapes } from '../models.json';
+import { cones, engines, modelCase, modelDeck, recipeModel, rockets } from '../model-art';
+import { cone, height, outlineRadius, rockets as shapes } from '../models.json';
+import { engine, rocket, stops } from '../assembler.json';
 import { sockets } from '../returns.json';
 
 it('uses the same painted nose from the infeed through each assembled pose', () => {
@@ -69,6 +70,7 @@ it('raises only the newly delivered spare or finished rocket and leaves earlier 
 				const incoming = items[1];
 				expect(incoming.slice(0, 3)).toEqual(current.slice(0, 3));
 				expect(incoming[3]).toBeGreaterThan(visible);
+				if (!pose) expect(incoming[3] - 2 * outlineRadius).toBe(6);
 				expect(incoming[4]).toBe(current[4]);
 				expect(incoming[5] + incoming[7]).toBe(current[5] + current[7]);
 				expect(incoming.slice(6)).toEqual(incoming.slice(2, 4));
@@ -84,12 +86,40 @@ it('raises only the newly delivered spare or finished rocket and leaves earlier 
 			expect(loaded).toHaveLength(6);
 		} else {
 			expect(loaded).toHaveLength(8);
-			expect([loaded[2], loaded[5]]).toEqual(parked);
-			for (const [i, slot] of [2, 7].entries()) {
+			expect([loaded[4], loaded[6]]).toEqual(parked);
+			for (const [i, slot] of [5, 8].entries()) {
 				const [dx, dy] = sockets[slot];
 				const [, , , , u, v] = engines[spares[i]];
 				expect(parked[i].slice(4, 6)).toEqual([dx + u, dy - 137 - 16 + v]);
 			}
+		}
+	}
+});
+
+it('shows the selected rocket in the controls, retaining its nose for a spare order', () => {
+	const preview: ModelTray = {
+		rows: [],
+		left: [],
+		right: [],
+		linkedLeft: false,
+		linkedRight: false,
+		models: [3, -1],
+		inspected: [0],
+		description: '',
+	};
+	expect(recipeModel(preview)).toBe(3);
+	expect(recipeModel(preview, { ...preview, inspected: [1] })).toBe(3);
+	const received = { ...preview, models: [0, 2], inspected: [1] };
+	expect(recipeModel(preview, received)).toBe(2);
+	expect(recipeModel(preview, { ...received, engineOnly: true })).toBe(5);
+});
+
+it('touches opaque metal at every seated flange and nose, excluding the translucent edge', () => {
+	for (const part of engines) expect(stops[engine[3]][2]).toBe(-part[5] - outlineRadius);
+	for (const poses of rockets) {
+		for (const slot of rocket.slice(2, 5)) {
+			const [, , height, pose] = stops[slot];
+			expect(height).toBe(-poses[pose][5] - outlineRadius);
 		}
 	}
 });

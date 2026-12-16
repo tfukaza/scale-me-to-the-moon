@@ -9,6 +9,7 @@
 	import WorkshopCue from './WorkshopCue.svelte';
 	import type { Lesson, Cue } from './tutorial';
 	import { isDispatch, routePin, platformsFor, platformMount, readFilter, tierRise } from './platform';
+	import { modelArt, recipeModel } from './model-art';
 	import RecipeTrace from './RecipeTrace.svelte';
 	import FloorControls from './FloorControls.svelte';
 	import GameWindow from '$lib/ui/GameWindow.svelte';
@@ -385,6 +386,8 @@
 			.join(' · '),
 	);
 	const recipe = $derived(play.preview?.models?.recipe);
+	const sample = $derived(recipe ? recipeModel(play.preview?.models, delivery?.models) : 0);
+	const recipeSheet = $derived(recipe && art ? 'url("' + art.all[modelArt].src + '")' : undefined);
 	const spare = $derived(!!delivery?.models?.engineOnly && !stamp?.models?.edit);
 	const committedAt = $derived(recipe ? receipt.marks.find((m) => m.models?.edit === 'commit')?.at : undefined);
 	const editing = $derived(!!stamp?.models?.edit);
@@ -1101,7 +1104,7 @@
 	</div>
 {/snippet}
 
-<main use:pixelDensity class:above class:flight={!!campaign} class:stocked={modules && !magnify}>
+<main style:--recipe-sheet={recipeSheet} use:pixelDensity class:above class:flight={!!campaign} class:stocked={modules && !magnify}>
 	<div class="ticket-space" class:reserve={recipe && compact && !details}>
 	<div class="console" class:collapsed class:compact>
 		<header>
@@ -1298,7 +1301,7 @@
 							{/if}
 						</div>
 						{#if recipe}
-							<RecipeTrace plan={recipe} saved={committedAt !== undefined && time >= committedAt} />
+							<RecipeTrace {sample} plan={recipe} saved={committedAt !== undefined && time >= committedAt} />
 						{/if}
 						{#if bill}
 							<div class="ticket stamp">
@@ -1663,6 +1666,7 @@
 							style:top={Math.round(labelY) + 26 + 'px'}
 						>
 							<FloorControls
+								{sample}
 								reader={readFloor?.pad === i ? readFilter(readFloor, play.pins) : undefined}
 								{card}
 								slots={pins}

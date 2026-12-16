@@ -26,9 +26,9 @@ export function assemble(
 	const [gap, rise, , frame] = stops[pose];
 	if (phase < 0) return;
 	if (stage === 'engine') {
-		// Load both pieces before closing the jaws. The engine stays on the
-		// anvil between strokes, ready for the incoming cone.
-		if (phase < 2) {
+		// At the center the bell hides the tank's lift plate. Keep both
+		// inputs visible until the ram closes on the finished engine.
+		if (phase < 3) {
 			if (!materials) return;
 			stamp(c, materials, x - gap, bed - rise, parts[4][1]);
 			stamp(c, materials, x + gap, bed, parts[2][1]);

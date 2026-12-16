@@ -2,30 +2,30 @@
 	import type { ModelTray } from '../../game/packet-mark';
 	import RecipeIcon from './RecipeIcon.svelte';
 
-	let { plan, saved }: { plan: NonNullable<ModelTray['recipe']>; saved: boolean } = $props();
+	let { plan, saved, sample }: { sample: number; plan: NonNullable<ModelTray['recipe']>; saved: boolean } = $props();
 </script>
 
 <div class="change">
 	{saved ? 'Saved' : 'Replace'}
 	{#each plan.changes as kind, i}
 		{#if i}+{/if}
-		<span title={kind} role="img" aria-label={kind}><RecipeIcon {kind} /></span>
+		<span title={kind} role="img" aria-label={kind}><RecipeIcon {sample} {kind} /></span>
 	{/each}
 	{#if saved}
 		{#if plan.engineWrites}
 			+ <span role="img" aria-label={plan.engineWrites + ' engine rows'}
-				>{plan.engineWrites}<RecipeIcon kind="engine" /></span
+				>{plan.engineWrites}<RecipeIcon {sample} kind="engine" /></span
 			>
 		{/if}
 		{#if plan.productWrites}
 			+ <span role="img" aria-label={plan.productWrites + ' rocket rows'}
-				>{plan.productWrites}<RecipeIcon kind="rocket" /></span
+				>{plan.productWrites}<RecipeIcon {sample} kind="rocket" /></span
 			>
 		{/if}
 		<small>{plan.reads} {plan.reads === 1 ? 'row' : 'rows'} / rocket</small>
 	{:else}
 		→ <span role="img" aria-label={plan.affected + ' rockets'}
-			>{plan.affected}<RecipeIcon kind="rocket" /></span
+			>{plan.affected}<RecipeIcon {sample} kind="rocket" /></span
 		>
 	{/if}
 </div>

@@ -4,6 +4,7 @@ import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
 import { artStudio } from './studio.mjs';
 import { raster } from './raster.mjs';
+import { outlineCargo } from './cargo-outline.mjs';
 import { YardSheet } from './yard-sheet.mjs';
 
 process.chdir(import.meta.dirname);
@@ -22,7 +23,8 @@ try {
 			[index, step],
 		);
 		const src = PNG.sync.read(Buffer.from(data, 'base64'));
-		return atlas.add(raster(src, 6, 'joint ' + index + ' ' + step));
+		const image = raster(src, 6, 'joint ' + index + ' ' + step);
+		return atlas.add(step < 0 ? image : outlineCargo(image));
 	}
 	for (let i = 0; i < 2; i++) {
 		const row = [];

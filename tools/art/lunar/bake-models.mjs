@@ -4,6 +4,7 @@ import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
 import { artStudio } from './studio.mjs';
 import { raster } from './raster.mjs';
+import { outlineCargo, outlineRadius } from './cargo-outline.mjs';
 import { YardSheet } from './yard-sheet.mjs';
 
 process.chdir(import.meta.dirname);
@@ -28,10 +29,12 @@ try {
 		return raster(src, 6, style + ' ' + index + ' ' + frame);
 	}
 	async function cell(style, index, frame = 5) {
-		const rect = atlas.add(await render(style, index, frame, false));
+		const image = await render(style, index, frame, false);
+		const pad = style === 'link' || style === 'ghost' ? 0 : outlineRadius;
+		const rect = atlas.add(pad ? outlineCargo(image) : image);
 		if (style === 'rocket' || style === 'cone') masks.set(rect, await render(style, index, frame, true));
-		assert(rect[2] <= 16, 'Too wide for carrier');
-		assert(rect[3] <= (frame === 5 ? 26 : 36), 'Too tall for carrier');
+		assert(rect[2] - 2 * pad <= 16, 'Too wide for carrier');
+		assert(rect[3] - 2 * pad <= (frame === 5 ? 26 : 36), 'Too tall for carrier');
 		return rect;
 	}
 	cone = await cell('cone', 0);
@@ -77,7 +80,7 @@ for (const { rect, left, top } of atlas.cells) {
 		}
 	assert(painted > 40 && painted < 90, 'Check cone enamel coverage at ' + rect + ' (' + painted + ')');
 }
-const json = JSON.stringify({ height: body.height, rockets, cone, engines, ghosts, links }) + '\n';
+const json = JSON.stringify({ height: body.height, outlineRadius, rockets, cone, engines, ghosts, links }) + '\n';
 if (process.argv.includes('--verify')) {
 	const file = PNG.sync.read(readFileSync(image));
 	assert.equal(file.width, sheet.width);

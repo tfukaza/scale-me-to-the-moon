@@ -1,23 +1,25 @@
 <script lang="ts">
-	import { engines, rockets, links } from './models.json';
+	import { links, outlineRadius } from './models.json';
+	import { cones, engines, rockets } from './model-art';
 	import { frames } from './parts.json';
 
-	const pieces = {
+	let { kind, sample }: { kind: 'tank' | 'nozzle' | 'cone' | 'engine' | 'rocket' | 'key'; sample: number } = $props();
+	const pieces = $derived({
 		tank: frames[4][5],
 		nozzle: frames[2][5],
-		cone: frames[0][5],
-		engine: engines[0],
-		rocket: rockets[0][5],
+		cone: cones[Math.floor(sample / engines.length)],
+		engine: engines[sample % engines.length],
+		rocket: rockets[sample][5],
 		key: links[0],
-	};
-	let { kind }: { kind: keyof typeof pieces } = $props();
-	const model = $derived(kind === 'engine' || kind === 'rocket' || kind === 'key');
+	});
+	const model = $derived(kind !== 'tank' && kind !== 'nozzle');
 	const rect = $derived(pieces[kind]);
 </script>
 
 <i
 	aria-hidden="true"
 	class:model
+	style:margin-block={kind === 'key' ? undefined : 'calc(-' + outlineRadius + ' * var(--art-unit))'}
 	style:width={'calc(' + rect[2] + ' * var(--art-unit))'}
 	style:height={'calc(' + rect[3] + ' * var(--art-unit))'}
 	style:background-position={'calc(-' +
@@ -35,7 +37,7 @@
 		background-size: calc(128 * var(--art-unit)) auto;
 	}
 	.model {
-		background-image: url(/machines/pallet-models.png);
+		background-image: var(--recipe-sheet);
 		background-size: calc(112 * var(--art-unit)) auto;
 	}
 </style>

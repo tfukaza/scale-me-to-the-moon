@@ -19,6 +19,13 @@ async function bench(width, height, deviceScaleFactor) {
 		const field = await page.locator('.field').boundingBox();
 		const controls = page.locator('.mounts');
 		assert.equal(await controls.count(), 2);
+		// A raw atlas crop gives a chalk-white nose even when the
+		// delivered model is painted. Check the mounted recipe at each stop.
+		const painted = await controls.locator('.product[aria-label="rocket"] i, .piece i.model').evaluateAll((icons) => {
+			const sheets = icons.map((icon) => getComputedStyle(icon).backgroundImage);
+			return sheets.length >= 3 && sheets[0].includes('data:image/png;') && new Set(sheets).size === 1;
+		});
+		assert(painted, 'engine, cone and rocket must share the painted sheet');
 		for (const mount of await controls.all()) {
 			const r = await mount.boundingBox();
 			assert(r.x >= field.x && r.x + r.width <= field.x + field.width, 'socket outside floor');

@@ -8,12 +8,14 @@
 		card,
 		slots,
 		reader,
+		sample,
 		pins,
 		place,
 		compact,
 	}: {
 		card: OrderCard;
 		slots: readonly number[];
+		sample: number;
 		reader?: ReturnType<typeof readFilter>;
 		pins: readonly number[];
 		place: (index: number, value: number) => void;
@@ -107,13 +109,13 @@
 						onclick={() => place(i, next)}
 					>
 						{#if control.output}
-							<div class="piece"><RecipeIcon kind={control.output} /></div>
+							<div class="piece"><RecipeIcon {sample} kind={control.output} /></div>
 						{:else if control.ingredient}
-							<div class="piece"><RecipeIcon kind={control.ingredient.part} /></div>
+							<div class="piece"><RecipeIcon {sample} kind={control.ingredient.part} /></div>
 						{/if}
 						<small>{control.label}</small>
 						<span class:tag={control.ingredient && value}>
-							{#if control.ingredient && value}<RecipeIcon kind="key" />{/if}
+							{#if control.ingredient && value}<RecipeIcon {sample} kind="key" />{/if}
 							{control.settings?.[value] ?? socket.options[value]}
 						</span>
 					</button>
@@ -123,7 +125,7 @@
 				{@const output = recipe.into}
 				<b aria-hidden="true">→</b>
 				<div class="product" role="img" aria-label={output} title={output}>
-					<RecipeIcon kind={output} />
+					<RecipeIcon {sample} kind={output} />
 				</div>
 			{/if}
 		</div>

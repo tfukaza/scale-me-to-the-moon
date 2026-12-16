@@ -4,6 +4,7 @@ import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
 import { artStudio } from './studio.mjs';
 import { raster } from './raster.mjs';
+import { outlineCargo } from './cargo-outline.mjs';
 import { YardSheet } from './yard-sheet.mjs';
 
 process.chdir(import.meta.dirname);
@@ -18,13 +19,18 @@ try {
 	const page = await artStudio(browser);
 	names = await page.evaluate(async () => (await import('/pallet-parts.js')).names);
 	assert.equal(names.length, 6);
-	async function cell(index, step) {
+	async function render(index, step, loadOnly = false) {
 		const data = await page.evaluate(
 			async (args) => (await import('/pallet-parts.js')).partFrame(...args),
-			[index, step],
+			[index, step, loadOnly],
 		);
 		const src = PNG.sync.read(Buffer.from(data, 'base64'));
-		return atlas.add(raster(src, 6, names[index] + ' ' + step));
+		return raster(src, 6, names[index] + ' ' + step);
+	}
+	async function cell(index, step) {
+		const image = await render(index, step);
+		if (step >= 0) outlineCargo(image, await render(index, step, true));
+		return atlas.add(image);
 	}
 	for (let i = 0; i < names.length; i++) {
 		const row = [];

@@ -28,75 +28,105 @@ function launcher(m, style, index, frame) {
 	if (style === 'link') return link(m, index);
 	const ghost = style === 'ghost';
 	const engine = index % 3;
-	const shell = [0x54e699, 0xb574ef, 0xfff4dc][engine];
+	const ivory = 0xfff8df;
+	const accent = [0x37a99a, 0xb5a0db, 0xd94638][engine];
 	const payload = 0xf4f4f4;
+	const face = Math.PI / 4;
+	const hull = 4.1;
 	const color = (paint, shade = 0x43586b) => (ghost ? lamp(shade) : finish(paint));
-	function lathe(x, y, radius, h, top, paint, shade) {
-		const mesh = m.part(new T.CylinderGeometry(top, radius, h, 24), x, 0, y + h / 2, color(paint, shade));
-		mesh.userData.cone = paint === payload;
-		mesh.position.applyAxisAngle(up, Math.PI / 4);
+
+	// Turn the entire stack about its centerline. Short sectors give the
+	// sunward side of the curved enamel a clean specular strip at deck scale.
+	function tube(x, base, r, h, top, material, start = -Math.PI, sweep = 2 * Math.PI) {
+		const geo = new T.CylinderGeometry(top, r, h, 32, 1, sweep < 2 * Math.PI, start, sweep);
+		const mesh = m.part(geo, x, 0, base + h / 2, material);
+		mesh.position.applyAxisAngle(up, face);
+		mesh.rotation.y = face;
+		return mesh;
 	}
-	function bell(x, radius) {
-		lathe(x, 1, radius, 1.3, radius, nickel, 0x71858a);
-		lathe(x, 2.3, radius, 3, radius * 0.63, iron, 0x213140);
-		lathe(x, 5.3, radius * 0.63, 1.7, radius * 0.63, dark, 0x192734);
+	function band(x, y, radius, h, paint, shade = 0x71858a) {
+		tube(x, y, radius, h, radius, ghost ? lamp(shade) : lamp(paint));
+	}
+	function bell(x, radius, base = 1.3) {
+		// The flared skirt and bright rolled edge stay visible below the
+		// turbines, even when the fairing covers the top of the engine.
+		tube(x, base + 0.9, radius, 3.9, radius * 0.46, color(iron, 0x213140));
+		tube(x, base + 0.9, radius + 0.08, 3.9, radius * 0.46 + 0.08, color(nickel), -1.1, 0.87);
+		band(x, base, radius, 1.35, 0xdce6dc);
+		band(x, base + 4.7, radius * 0.61, 1.6, dark, 0x192734);
 	}
 	if (style !== 'cone') {
-		lathe(0, 6.5, 4.6, 1.3, 4.6, dark, 0x213140);
-		lathe(0, 7.8, 4.6, 8.5, 4.6, shell);
-		lathe(0, 16.3, 4.6, 1.3, 4.6, nickel, 0x71858a);
+		band(0, 6.5, hull, 1.4, dark, 0x213140);
+		tube(0, 7.9, hull, 9.7, hull, color(ivory));
+		band(0, 8, hull + 0.05, 2.2, accent);
+		band(0, 16.4, hull + 0.05, 1.2, 0xe5eddc);
+		if (!ghost) tube(0, 10.2, hull + 0.03, 6.2, hull + 0.03, lamp(ivory), -1.13, 1.2);
+		// Dark inspection port in a turned socket with a recessed glass face.
+		function port(dx, height, z, size, material) {
+			const disc = m.part(new T.CylinderGeometry(size, size, 0.65, 24), dx, z, height, material);
+			disc.position.applyAxisAngle(up, face);
+			disc.rotation.set(Math.PI / 2 - tilt, face, 0, 'YXZ');
+		}
+		if (!ghost) {
+			port(0, 13.55, hull, 2.4, lamp(0x16232e));
+			port(0, 14.1, hull + 0.76, 1.48, lamp(0x21639b));
+			port(-0.56, 14.95, hull + 1.18, 0.84, lamp(0xbcedf8));
+		}
 		if (engine === 0) {
-			// Single large bell with two swept landing fins.
-			bell(0, 3.5);
-			if (!ghost) m.drum(0, 0, 9.5, 4.67, 1.4, lamp(0x45d788));
+			bell(0, 3.05);
 			for (const side of [-1, 1]) {
 				const shape = new T.Shape();
-				shape.moveTo(side * 3, 6.5);
-				shape.lineTo(side * 7.3, 2.5);
-				shape.lineTo(side * 7.3, 7.5);
-				shape.lineTo(side * 3, 15.5);
+				shape.moveTo(side * 3.1, 7.2);
+				shape.lineTo(side * 7.8, 1.05);
+				shape.lineTo(side * 7.8, 7.8);
+				shape.lineTo(side * 3.1, 15.7);
 				shape.closePath();
 				const geo = new T.ExtrudeGeometry(shape, {
-					depth: 2.2,
-					bevelThickness: 0.25,
-					bevelSize: 0.25,
-					bevelSegments: 2,
+					depth: 2.5, bevelThickness: 0.45, bevelSize: 0.36, bevelSegments: 1,
 				});
-				const fin = m.part(geo, 0, -1.1, 0, ghost ? color(shell) : lamp(0x4fd994));
-				fin.position.applyAxisAngle(up, Math.PI / 4);
-				fin.rotation.y = Math.PI / 4;
+				const fin = m.part(geo, 0, -1.25, 0, color(accent));
+				if (!ghost) fin.material = [lamp(side < 0 ? accent : 0x248c8d), color(0x9bfff2)];
+				fin.position.applyAxisAngle(up, face);
+				fin.rotation.y = face;
 			}
 		} else if (engine === 1) {
-			// A wide double skirt protects the two separate bells.
 			for (const side of [-1, 1]) {
-				bell(side * 3.5, 3);
-				lathe(side * 3.5, 6, 3.3, 6, 3.3, shell);
-				lathe(side * 3.5, 12, 3.3, 2, 1.4, shell);
-				lathe(side * 3.5, 6, 3.4, 1.2, 3.4, dark, 0x213140);
-				if (!ghost) lathe(side * 3.5, 7.2, 3.34, 1.4, 3.34, 0xf2bcff);
+				const x = side * 4.95;
+				bell(x, 2.75);
+				band(x, 6.3, 2.8, 1.3, dark, 0x213140);
+				tube(x, 7.6, 2.5, 5.35, 2.5, ghost ? color(accent) : lamp(0x895d90));
+				tube(x, 12.95, 2.5, 5.45, 0.3, color(0xd8b8f5));
+				if (!ghost) tube(x, 7.6, 2.56, 5.35, 2.56, lamp(accent), -1.2, 1.3);
+				band(x, 7.9, 2.54, 1.15, 0xd4c3e9);
 			}
 		} else {
 			bell(0, 2.7);
 			for (const side of [-1, 1]) {
-				const x = side * 5.8;
-				bell(x, 1.9);
-				lathe(x, 5.6, 2.15, 11.2, 2.15, shell);
-				lathe(x, 16.8, 2.15, 4, 0.4, 0xbb4d3f, 0x71858a);
-				lathe(x, 6, 2.15, 1.5, 2.15, iron, 0x192734);
+				const x = side * 5.9;
+				bell(x, 2);
+				tube(x, 6.5, 2.1, 10.1, 2.1, color(ivory));
+				if (!ghost) tube(x, 8, 2.14, 8.6, 2.14, lamp(ivory), -1.2, 1.08);
+				tube(x, 16.6, 2.1, 4.1, 0.24, ghost ? color(accent) : lamp(accent));
+				if (!ghost) tube(x, 7.8, 2.18, 8.8, 2.18, lamp(iron), -side * 1.03 - 0.38, 0.76);
+				band(x, 6.4, 2.16, 1.6, 0x485868, 0x213140);
 			}
 		}
 	}
 	if (style !== 'engine') {
 		const y = style === 'cone' ? 1 : flange + travel[frame] / Math.cos(tilt);
-		lathe(0, y, 5, 1.8, 5, 0xf6f1df, 0x71858a);
-		lathe(0, y + 1.8, 5, 2.3, 4.85, payload);
-		lathe(0, y + 4.1, 4.85, 6.5, 0.8, payload);
-		lathe(0, y + 10.6, 0.8, 0.9, 0.55, 0xffefc3, 0x71858a);
+		band(0, y, hull + 0.08, 2.75, 0xd9ded3);
+		const profile = [[2.75, 4.15], [4, 4.05], [7.2, 3.2], [10.8, 1.67], [13.55, 0.16]];
+		for (let i = 1; i < profile.length; i++) {
+			const [base, r] = profile[i - 1], [end, top] = profile[i];
+			tube(0, y + base, r, end - base, top, color(payload)).userData.cone = true;
+			if (!ghost && i < 4)
+				tube(0, y + base, r + 0.04, end - base, top + 0.04, lamp(0xffedd7), -0.86, 0.31);
+		}
 	}
 }
 
 // The material ID pass uses the real depth test. The nickel collar,
-// nose tip, bell skirts and engine shells are never part of the paint.
+// specular stripe, bell skirts and engine shells are never part of the paint.
 export function modelFrame(style, index, frame, mask = false) {
 	return releaseFrame(
 		(m, first, move, scene) => {

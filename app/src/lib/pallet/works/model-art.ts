@@ -1,19 +1,30 @@
 import { stamp } from '../cargo';
 import type { ModelTray } from '../../game/packet-mark';
 import { colorTape } from '../../factory/lunar-crates';
-import { cone, engines, rockets as shapes, links, height } from './models.json';
+import { cone, engines, rockets as shapes, links, height, outlineRadius } from './models.json';
 import { frames, sockets } from './returns.json';
+import { cargoSockets } from './returns';
 import { frames as parts } from './parts.json';
 import drawer from './case.json';
 
 export const modelArt = '/machines/pallet-models.png';
 // Catalog value zero is orange, one is blue. Index every pose by the
 // same cone × engine product used for recipes, edits and assembled orders.
-const enamel = [0xff7832, 0x4fa8e5];
+const enamel = [0xf5753d, 0x52acf4];
 const row = ([x, y, ...rest]: number[], tint: number) => [x, y + tint * height, ...rest];
 export const cones = enamel.map((_, i) => row(cone, i));
 export const rockets = enamel.flatMap((_, i) => shapes.map((poses) => poses.map((frame) => row(frame, i))));
 export { engines };
+
+/** Follow the inspected model through the controls and the receipt. An
+ * engine-only order supplies the motor while the preview keeps its nose. */
+export function recipeModel(preview?: ModelTray, delivery?: ModelTray) {
+	const sample = Math.max(0, preview?.models[0] ?? 0);
+	if (!delivery) return sample;
+	const index = delivery.models[delivery.inspected[0] ?? 0];
+	if (index === undefined || index < 0) return sample;
+	return delivery.engineOnly ? Math.floor(sample / engines.length) * engines.length + index : index;
+}
 
 /** Expand a single neutral atlas at load time. Its lower half holds just
  * the light on the cone enamel. Metal, engines and tags stay untouched. */
@@ -37,17 +48,19 @@ export async function prepareModels(source: HTMLImageElement) {
 }
 
 // The physical sockets are already sorted from the rear of the gantry
-// to its near lip. Interleave the repair crew's two berths at that depth.
-const wells = [0, 1, 4, 5, 8, 9]
+// to its near lip. Reserve the two shallow pairs for shorter spares in front.
+// Two full rockets need the long diagonal to clear the rear exhaust.
+const wells = cargoSockets.map((slot, index) => ({ slot, index, spare: false }));
+const repairWells = [0, 1, 2, 4, 7, 9]
 	.map((slot, index) => ({ slot, index, spare: false }))
-	.concat([2, 7].map((slot, index) => ({ slot, index, spare: true })))
+	.concat([5, 8].map((slot, index) => ({ slot, index, spare: true })))
 	.sort((a, b) => a.slot - b.slot);
 
 // A finished item rises through the receiver. Crop its lower edge at the
 // socket, keeping every pixel at its original pitch and the foot fixed.
 function liftFrames([u, v, width, height, x, y]: number[]) {
 	return [1, 0.8, 0.55, 0.3, 0.1, 0].map((fraction) => {
-		const drop = Math.round((height - 6) * fraction);
+		const drop = Math.round((height - 2 * outlineRadius - 6) * fraction);
 		return [u, v, width, height - drop, x, y + drop];
 	});
 }
@@ -155,7 +168,8 @@ export function modelDeck(
 		}
 		return;
 	}
-	for (const { slot, index, spare } of wells) {
+	const berths = tray.engineOnly || tray.spares?.length ? repairWells : wells;
+	for (const { slot, index, spare } of berths) {
 		const [dx, dy] = sockets[slot];
 		if (spare === !!tray.engineOnly) {
 			const item = delivery(tray, index, pose);

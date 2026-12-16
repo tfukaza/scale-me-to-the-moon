@@ -173,6 +173,7 @@ export function geometry(
 	const aisle = 197 + 14 + Math.ceil((banks ? 140 : 70) / unit);
 	// The crane roof needs 200 native pixels above its anchor on a phone.
 	const clearance = count === 5 && crane ? 54 : 0;
+	// Tall rocket tips need three more half steps below the receipt.
 	const recipeBank = banks && crane && count === 3;
 	// Leave the fixed ticket and bottom transport on screen during edits.
 	const rackHeight = recipeBank ? Math.max(305, Math.min(365, Math.floor((height - 204) / unit))) : 365;
@@ -250,7 +251,7 @@ export function geometry(
 			count === 2
 				? [pt(w * 0.29, 219), pt(w * 0.71, 190)]
 				: count === 3
-					? [pt(w * 0.16, 207), pt(w * 0.49, h - 99), pt(w * 0.825, 167)]
+					? [pt(w * 0.16, recipeBank ? 228 : 207), pt(w * 0.49, h - 99), pt(w * 0.825, 167)]
 					: count === 4
 						? [pt(w * 0.145, 238), pt(w * 0.45, 286), pt(w * 0.755, 142), pt(w * 0.81, h - 96)]
 						: [
