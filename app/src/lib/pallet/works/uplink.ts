@@ -1,5 +1,5 @@
 import { jobs } from '../receipts.json';
-import { packet, stamp } from '../cargo';
+import { aperture, packet, stamp } from '../cargo';
 import type { DockTrace } from './dock-trace';
 import type { SenderTrace } from './sender-trace';
 import { frames, sockets, holds, cassettes } from './uplink.json';
@@ -10,18 +10,6 @@ import { packetContents, type Mark } from '../../game/packet-mark';
 import type { ReplayScale } from '../../game/pace';
 
 export const uplinkArt = '/machines/pallet-uplink.png';
-
-/** The near edges of each square well hide its lower half. Follow the
- * 24:14 projection in whole art pixels, including on fractional DPRs. */
-function aperture(c: CanvasRenderingContext2D, x: number, y: number, radius: number) {
-	c.save();
-	c.beginPath();
-	for (let u = -radius; u < radius; u++) {
-		const lip = Math.round(((radius - Math.abs(u + 0.5)) * 14) / 24);
-		c.rect(x + u, y - 32, 1, 32 + lip);
-	}
-	c.clip();
-}
 
 /** Even a compressed visit has a readable middle third. */
 function retraction(screen: number, start: number, end: number, stroke: number) {
@@ -123,9 +111,8 @@ export function uplink(
 	const nests = sockets[step];
 	const load = delivery ?? preview;
 	const receipts = (load ? packetContents(load, !delivery) : idleContents) === 'receipts';
-	const leaving = request?.at === 0 && !receipts && pace && screen < 240;
-	const order = delivery ? delivery.order : request && (now <= request.at || leaving) ? request.order : undefined;
 	if (receipts) {
+		const order = delivery ? delivery.order : request && now <= request.at ? request.order : undefined;
 		// The diagonal from the far corner to the near corner follows the lift.
 		// An incoming read can raise an empty rack, never a future reply.
 		const top = y + Math.round((nests[0][1] + nests[nests.length - 1][1]) / 2);
@@ -138,14 +125,20 @@ export function uplink(
 		else if (!request?.order.actual[0]?.stamp) receiptRack(c, returns, x, top, delivery, step, order);
 		return;
 	}
+	const order = delivery ? delivery.order : request?.order;
 	if (!order) return;
-	// Retract the staged input through its own socket on launch. A return
-	// can only begin rising after its packet has landed at the client.
-	const drop = delivery
-		? Math.round(28 * retraction(screen, start, end, 240))
-		: leaving
-			? Math.round((28 * screen) / 240)
-			: 0;
+	// Only the opening load starts above the deck. Later launches rise
+	// through their sockets and clear before the next handoff. During a
+	// rapid burst the ticket pockets alone track overlapping requests.
+	let drop = 0;
+	if (delivery) drop = Math.round(28 * retraction(screen, start, end, 240));
+	else if (now > 0) {
+		if (!pace || !request) return;
+		const sent = pace.screenAt(request.at);
+		const clear = Math.min(end, sent + (request.at === 0 ? 240 : 320));
+		if (screen < sent || screen >= clear || (request.at > 0 && clear - sent < 180)) return;
+		drop = Math.round(28 * (request.at === 0 ? screen / clear : retraction(screen, sent, clear, 240)));
+	}
 	if (drop === 28) return;
 	for (let i = 0; i < nests.length && i < order.wells.length; i++) {
 		const well = order.wells[i];

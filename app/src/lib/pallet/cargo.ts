@@ -3,6 +3,18 @@
 import { prepareColors } from './cargo-colors';
 type Pen = CanvasRenderingContext2D;
 
+/** Mask a vertical lift with the two near edges of its projected opening.
+ * Use the centre of the bed. Restore the pen after drawing all moving layers. */
+export function aperture(c: Pen, x: number, y: number, radius: number) {
+	c.save();
+	c.beginPath();
+	for (let u = -radius; u < radius; u++) {
+		const lip = Math.round(((radius - Math.abs(u + 0.5)) * 14) / 24);
+		c.rect(x + u, y - 32, 1, 32 + lip);
+	}
+	c.clip();
+}
+
 export const cargoArt = '/machines/pallet-yard.png';
 let sheet: CanvasImageSource;
 

@@ -129,6 +129,26 @@ it('sinks the launch load through the well and lowers the delivery before the ne
 	expect(frame(0)).toEqual(staged);
 });
 
+it('raises and retracts the second launch instead of flashing a full kit at its dispatch instant', () => {
+	const shift = campaign.find((s) => s.key === 'kits/breaking-news/1')!;
+	const run = new Playback(shift, [0, 0, 0, 0]);
+	const heights = (at: number, moving = true) => {
+		const view = paint();
+		view.dock(run, at, moving);
+		return view.pen.drawImage.mock.calls.filter(([sheet]) => sheet === parts).map((args) => args[6]);
+	};
+	expect(heights(64.9)).toEqual([]);
+	expect(heights(65)).toEqual([]);
+	const rising = heights(65.75);
+	const seated = heights(67);
+	expect(seated).toHaveLength(2);
+	expect(rising[0]).toBeGreaterThan(seated[0]);
+	expect(heights(68.25)).toEqual(rising);
+	expect(heights(69)).toEqual([]);
+	expect(heights(65.75)).toEqual(rising);
+	expect(heights(67, false)).toEqual([]);
+});
+
 it('an echo without storage still trips both missing-part stops', () => {
 	const run = new Playback(campaign[0], [1, 1, 0, 1, 1]);
 	const dock = paint();

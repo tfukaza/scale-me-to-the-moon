@@ -4,6 +4,7 @@ import { cargoArt } from '../cargo';
 import { cargoSheet } from '../cargo-colors';
 import { cableSamples } from '../fiber';
 import { cargoPosition, visibleSlips, type Bay, type ModuleFrame } from './module-trace';
+import { silhouette } from './module-cargo';
 import { isDispatch, platformMount as mount, mounts, tierRise, toolAt, type Platform } from './platform';
 import { shadedTier } from './tier-shadow';
 import { deckTiles, type MountRoute } from './placement';
@@ -227,9 +228,6 @@ function paintFitting(c: Pen, img: HTMLImageElement, x: number, y: number, axisZ
 }
 function thickness(column: number) {
 	return column >= 3 ? 11 : 7;
-}
-function silhouette(column: number) {
-	return column >= 6 ? 27 : column >= 3 ? 24 : 16;
 }
 function lane(frame: ModuleFrame, index: number, lower: boolean) {
 	const bay = frame.sockets[index];

@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { cargoArt } from '../../cargo';
+import { fps } from '../../../ui/animation-rate.json';
 import { extras, kitShifts } from '../catalog';
 import { platformsFor } from '../platform';
 import { chamberArt, motorPose } from '../platform-art';
@@ -23,7 +24,8 @@ function view(shift: typeof route, pad: number, pins: number[]) {
 	const tools = {} as HTMLImageElement;
 	const drawImage = vi.fn<(image: CanvasImageSource, ...coords: number[]) => void>();
 	const ctx = { drawImage } as unknown as CanvasRenderingContext2D;
-	const paint = platformFloor(ctx, { [cargoArt]: cargo, [chamberArt]: tools }, { x: 0, y: 0 }, host, pins, shift.card);
+	// Omit the printer leads from the mock canvas, keep the complete measured build.
+	const paint = platformFloor(ctx, { [cargoArt]: cargo, [chamberArt]: tools }, { x: 0, y: 0 }, { ...host, gate: -1 }, pins, shift.card);
 	return (at: number, reduced = false) => {
 		play.seek(at);
 		drawImage.mockClear();
@@ -120,6 +122,57 @@ it('raises and lowers the same carton behind the near lip on either axis, leavin
 		expect(at(8.84)).toEqual(leaving);
 		expect(at(4.45)).toEqual(entering);
 		expect(at(4.45, true)).toHaveLength(1);
+	}
+});
+
+it('carries the first routed save over the rollers and lowers it through a fixed outlet at 1×', () => {
+	for (const side of [1, 2]) {
+		const pins = [1, 10, 10, side, side, side];
+		const at = view(route, 1, pins);
+		const { pace } = new Playback(route, pins);
+		// Use actual frame boundaries, including the partial final frame.
+		let x = 0;
+		let y = at(8)[0][5];
+		const heights = new Set<number>();
+		const first = Math.ceil((pace.screenAt(8) * fps) / 1000);
+		for (let f = first; (f * 1000) / fps < pace.screenAt(9); f++) {
+			const image = at(pace.simulatedAt((f * 1000) / fps));
+			const [, , , , left, top] = image[0];
+			const clipped = image.length > 1;
+			const step = (left + (clipped ? 12 : 22)) * (side === 1 ? 1 : -1);
+			expect(step - x).toBeGreaterThanOrEqual(0);
+			expect(step - x).toBeLessThanOrEqual(7);
+			expect(top - y).toBeGreaterThanOrEqual(0);
+			expect(top - y).toBeLessThanOrEqual(7);
+			if (clipped) {
+				expect(step).toBe(16);
+				heights.add(top);
+			}
+			x = step;
+			y = top;
+		}
+		expect(heights.size).toBeGreaterThanOrEqual(4);
+		expect(at(9)).toEqual([]);
+	}
+});
+
+it('raises both a Store arrival and a Clone return over successive 1× frames in the opener', () => {
+	const opener = kitShifts.find((s) => s.key === 'kits/first-server/1')!;
+	const pins = [1, 1, 1, 1, 1];
+	const at = view(opener, 1, pins);
+	const { pace } = new Playback(opener, pins);
+	for (const start of [4, 124]) {
+		const first = Math.ceil((pace.screenAt(start) * fps) / 1000);
+		const frame = (i: number) => at(pace.simulatedAt(((first + i) * 1000) / fps));
+		const low = frame(0);
+		const high = frame(1);
+		expect(low).toHaveLength(24);
+		expect(high).toHaveLength(24);
+		expect(low[0][4]).toBe(high[0][4]);
+		const rise = low[0][5] - high[0][5];
+		expect(rise).toBeGreaterThan(0);
+		expect(rise).toBeLessThanOrEqual(10);
+		expect(frame(0)).toEqual(low);
 	}
 });
 

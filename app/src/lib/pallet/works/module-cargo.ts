@@ -24,13 +24,28 @@ export interface MachineCargo {
 	parcels: number[];
 }
 
+/** Full height needed to clear the lift, including a raised revision seal. */
+export function silhouette(column: number) {
+	return column >= 6 ? 27 : column >= 3 ? 24 : 16;
+}
+
 /** Tile lengths along the mechanism, relative to the sending tool's center.
  * A handoff goes from 0 to 1. A local path runs inside [-0.5, 0.5]. */
 export function cargoPosition(path: ParcelPath | InMachine, screen: number) {
 	const from = 'from' in path ? path.from : 0;
 	const to = 'to' in path ? path.to : 1;
 	const t = Math.max(0, Math.min(1, (screen - path.start) / (path.end - path.start)));
-	return from + (to - from) * t * t * (3 - 2 * t);
+	const eased = t * t * (3 - 2 * t);
+	if (!('from' in path) || path.fromStack || from === to) return from + (to - from) * eased;
+	// Open ends have 16 steps of rollers (18 projected pixels), then
+	// eight steps that lower the entire load behind a fixed lip. Budget
+	// the stroke by the distance traveled so the lift never drops a
+	// 27-pixel carton in the same time as eight pixels on the rollers.
+	const height = silhouette(path.column);
+	const distance = (from + (to - from) * t) * 2 * (18 + height);
+	const above = Math.min(18, Math.abs(distance));
+	const below = Math.abs(distance) - above;
+	return Math.sign(distance) * ((16 * above) / 18 + (8 * below) / height) / 48;
 }
 
 interface Trip {
@@ -85,14 +100,20 @@ export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, bypas
 		end: number,
 		input: number,
 		output?: number,
-		options?: { centered?: boolean; fromStack?: boolean; handoff?: boolean; pressStart?: number },
+		options?: { centered?: boolean; fromStack?: boolean; handoff?: boolean; pressStart?: number; returning?: boolean },
 	) {
 		const start = Math.max(at, busy.get(i) ?? 0);
 		if (start >= end || i < 0) return;
 		busy.set(i, end);
 		const exit = output !== undefined && !options?.handoff;
 		const press = options?.pressStart;
-		const travel = Math.min(400, (end - start) * (options?.centered || !exit ? 0.62 : 0.36));
+		// A receiver on the joint has already reached the center. A direct
+		// arrival still needs a short stop under its motor. Preserve room
+		// for packing, pressing or collecting a waiting stack.
+		let fraction = options?.centered || !exit ? 0.62 : 0.36;
+		if (exit && input === output && !options?.fromStack) fraction = options?.centered ? 1 : 0.4;
+		if (options?.returning) fraction = 0.5;
+		const travel = Math.min(400, (end - start) * fraction);
 		const mid = options?.centered ? start : start + travel;
 		const done = exit ? end - travel : end;
 		slide(i, start, mid, input, -0.5, 0, options?.fromStack ? 'stack' : undefined);
@@ -265,7 +286,9 @@ export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, bypas
 			// A stale copy is still cargo. Use its own seal even when the
 			// customer's inspection ultimately rejects the delivery.
 			const column = cargoColumn(m.key, true, m.order.actual[0].revision);
-			work(i, screen(departure(m)), screen(at), column, column);
+			// The motor already ran for the request. The returned copy
+			// crosses the idle bed continuously on the way to the printer.
+			work(i, screen(departure(m)), screen(at), column, column, { returning: true });
 		}
 	}
 
