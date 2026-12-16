@@ -1,180 +1,216 @@
+import { cableCurve } from '../../factory/ethernet-jack';
 import { raisedCable } from '../../factory/floor-cable';
 import type { FiberRun } from '../fiber';
-import { fiberShade } from '../fiber-material';
 import type { Point } from '../../game/polyline';
+import { fiberPitchLimit } from './cable-key';
 import { groundOffset, halfTile } from './workshop-camera';
 
 export { fiberColors } from '../fiber-material';
 
-interface Sleeve {
-	readonly start: Point;
-	readonly end: Point;
-	readonly colors: string[];
-	readonly members: number[];
+// The lit jacket, its rubber edge and the dark seam project to seven
+// vertical pixels. Only the two pixels of cast shadow may overlap.
+export const fiberPitch = halfTile.y;
+interface Rail {
+	readonly id: number;
+	readonly left: number;
+	readonly right: number;
+	readonly side: number;
+	readonly order: number;
+	readonly terminal: boolean;
+	offset: number;
+	shared: boolean;
 }
 
-/** A shared run is a stretch of the same deck axis. A crossing, even
- * exactly on a grid point, has no shared edge. Normalize left to right
- * so the colors and suspension stay put when a fiber runs backwards. */
-function fiberBundles(runs: readonly Point[][], jackets: readonly (string | undefined)[], ids?: readonly number[]) {
-	const rows = new Map<number, Map<number, number[]>>();
-	const order = runs.map((_, k) => k);
-	if (ids) order.sort((a, b) => ids[a] - ids[b]);
-	for (const k of order) {
-		const path = runs[k];
-		if (!jackets[k]) continue; // A cut, fault or a preview needs its own plane.
+interface Bank {
+	readonly level: number;
+	readonly rails: Rail[];
+	readonly above: { bank: Bank; separation: number }[];
+	lift: number;
+}
+
+// Color collinear intervals, giving each fiber a fixed lane all the way
+// between elbows. A through line keeps its place when a neighbor joins or
+// leaves. Only reuse a lane if the previous interval has ended.
+function pack(row: Rail[], level: number, banks: Bank[]) {
+	row.sort((a, b) => a.left - b.left || b.right - a.right || a.id - b.id);
+	for (let i = 0; i < row.length;) {
+		let end = row[i].right;
+		const slots: Rail[][] = [];
+		const begin = i;
+		while (i < row.length && row[i].left < end) {
+			const rail = row[i++];
+			const slot = slots.find(s => s.at(-1)!.right <= rail.left);
+			if (slot) slot.push(rail);
+			else slots.push([rail]);
+			end = Math.max(end, rail.right);
+		}
+
+		// Branches approaching from opposite sides peel off the nearer
+		// edge. Identical leads use stable socket IDs, never color or flow.
+		slots.sort(([a], [b]) => a.side - b.side ||
+			a.side * ((b.right - b.left) - (a.right - a.left)) || a.order - b.order);
+		// A unique wall jack is already on the centerline. Favor the
+		// middle slot to avoid a sharp jog immediately beside the wall.
+		const wall = slots.findIndex(s => s.some(r => r.terminal));
+		if (wall >= 0 && slots.length > 1) {
+			const middle = Math.floor(slots.length / 2);
+			const [fixed] = slots.splice(wall, 1);
+			slots.splice(middle, 0, fixed);
+		}
+		const bank: Bank = { level, rails: row.slice(begin, i), above: [], lift: 0 };
+		banks.push(bank);
+		for (const [k, slot] of slots.entries()) {
+			for (const rail of slot) {
+				rail.shared = slots.length > 1;
+				rail.offset = Math.round((k - (slots.length - 1) / 2) * fiberPitch);
+			}
+		}
+	}
+}
+
+// Adjacent half-tile corridors have only two jacket pitches between
+// centerlines. If two wide banks meet, spread them apart as intact racks.
+// Weight each side equally so neither bank is pushed under a nearby pad.
+function separate(banks: Bank[]) {
+	banks.sort((a, b) => a.level - b.level);
+	for (let k = 0; k < banks.length; k++) {
+		const lower = banks[k];
+		for (let j = k - 1; j >= 0; j--) {
+			const upper = banks[j];
+			if (lower.level - upper.level > fiberPitchLimit * fiberPitch) break;
+			let separation = -Infinity;
+			for (const a of upper.rails) for (const b of lower.rails) {
+				if (b.left >= a.right || a.left >= b.right) continue;
+				separation = Math.max(separation, upper.level + a.offset + fiberPitch - lower.level - b.offset);
+			}
+			if (separation > -fiberPitch) lower.above.push({ bank: upper, separation });
+		}
+	}
+	const room = (fiberPitchLimit / 2 - 1) * fiberPitch;
+	for (let n = 0; n < fiberPitchLimit; n++) {
+		let moved = false;
+		for (const lower of banks) for (const { bank: upper, separation } of lower.above) {
+			const excess = upper.lift - lower.lift + separation;
+			if (excess <= 0) continue;
+			const up = Math.min(room + upper.lift, Math.max(Math.ceil(excess / 2), excess + lower.lift - room));
+			upper.lift -= up;
+			lower.lift = Math.min(room, lower.lift + excess - up);
+			moved = true;
+		}
+		if (!moved) break;
+	}
+	for (const bank of banks) if (bank.lift)
+		for (const rail of bank.rails) {
+			rail.shared = true;
+			rail.offset += bank.lift;
+		}
+}
+
+function supportedRun(path: Point[], rails: Rail[], plugs: Map<string, number>): FiberRun {
+	const mounts = raisedCable(path).mounts;
+	const points: Point[] = [];
+	// Move each elbow to the intersection of its two parallel offsets.
+	// The deck axes project to slopes of ±7/12.
+	const corners = mounts.map((p, i) => {
+		const a = rails[i - 1]?.offset ?? 0;
+		const b = rails[i]?.offset ?? 0;
+		if (!i || i === mounts.length - 1) {
+			// A shared socket bank in the fiber register has one jack per
+			// lane. Installed buildings already have distinct fixed jacks.
+			return plugs.get(p.x + ',' + p.y) === 1 ? { ...p } : { x: p.x, y: p.y + a + b };
+		}
+		const before = mounts[i - 1];
+		const sign = Math.sign((p.x - before.x) * (p.y - before.y));
+		const dx = Math.round(sign * (b - a) * halfTile.x / (2 * halfTile.y));
+		return { x: p.x + dx, y: p.y + Math.round((a + b) / 2) };
+	});
+	// Leave a native elbow's width on a short return. A neighboring turn
+	// that moved in the same direction already provided the clearance.
+	for (let i = 1; i < corners.length; i++) {
+		const sign = Math.sign(mounts[i].x - mounts[i - 1].x);
+		const span = sign * (corners[i].x - corners[i - 1].x);
+		if (span >= 6) continue;
+		const excess = 6 - span;
+		const start = !rails[i - 2] ? 0 : !rails[i] ? excess : Math.floor(excess / 2);
+		corners[i - 1].x -= sign * start;
+		corners[i].x += sign * (excess - start);
+	}
+	// A supported run may occupy a noncentral lane beside a wall. Take
+	// a short S bend from that jack instead of moving the connector.
+	function lead(i: number, next: number) {
+		const a = corners[i], b = corners[next];
+		const shift = rails[Math.min(i, next)].offset - (a.y - mounts[i].y);
+		const span = Math.abs(b.x - a.x);
+		if (!shift || span < halfTile.x) return;
+		const sign = Math.sign(b.x - a.x);
+		const rise = Math.sign((mounts[next].y - mounts[i].y) * sign);
+		const step = Math.round(-shift * rise * halfTile.x / (2 * halfTile.y));
+		const reach = halfTile.x - Math.min(0, step * sign);
+		const n = Math.min(reach, Math.floor((span - step * sign) / 2));
+		if (n <= 0 || n + step * sign <= 0) return;
+		const from = { x: a.x + sign * n, y: a.y + Math.round(sign * n * rise * halfTile.y / halfTile.x) };
+		const to = { x: from.x + step, y: from.y + Math.round(shift / 2) };
+		if (!i) points.push(from, to);
+		else points.push(to, from);
+	}
+	const last = corners.length - 1;
+	points.push(corners[0]);
+	lead(0, 1);
+	for (let i = 1; i < last; i++) points.push(corners[i]);
+	lead(last, last - 1);
+	points.push(corners[last]);
+	return { mounts: points, pts: cableCurve(points, true) };
+}
+
+/** Plan once per wiring edit. Crossings use different axes. Reserve
+ * the lane through recoloring, preview and a timed break. Only
+ * unassigned routes without a jacket sit outside the rack. */
+export function planFibers(runs: Point[][], jackets: readonly (string | undefined)[], ids?: readonly number[]) {
+	const rows = new Map<number, Rail[]>();
+	const plugs = new Map<string, number>();
+	for (const [k, path] of runs.entries()) {
+		if (!jackets[k] || path.length < 2) continue;
+		const mounts = raisedCable(path).mounts;
+		for (const p of [mounts[0], mounts.at(-1)!]) {
+			const key = p.x + ',' + p.y;
+			plugs.set(key, (plugs.get(key) ?? 0) + 1);
+		}
+	}
+	const segments = runs.map((path, k) => {
+		const rails: Rail[] = [];
+		if (!jackets[k] || path.length < 2) return rails;
+		const first = path[0], last = path.at(-1)!;
+		const sign = Math.sign(last.x - first.x || last.y - first.y);
+		const mounts = raisedCable(path).mounts;
+		const unique = (p: Point) => plugs.get(p.x + ',' + p.y) === 1;
 		for (let i = 1; i < path.length; i++) {
 			const a = path[i - 1], b = path[i];
 			const left = a.x < b.x ? a : b, right = left === a ? b : a;
 			const rise = right.y > left.y ? halfTile.y : -halfTile.y;
-			if ((right.x - left.x) % halfTile.x || (right.x - left.x) * rise !== (right.y - left.y) * halfTile.x) continue;
-			const id = (left.y * halfTile.x - left.x * rise) * 2 + Number(rise > 0);
-			let row = rows.get(id);
-			if (!row) rows.set(id, row = new Map());
-			for (let x = left.x; x < right.x; x += halfTile.x) {
-				const members = row.get(x);
-				if (!members) row.set(x, [k]);
-				else if (members.at(-1) !== k) members.push(k);
-			}
+			const intercept = (p: Point) => p.y * halfTile.x - p.x * rise;
+			const branch = (p?: Point) => p ? Math.sign(intercept(p) - intercept(a)) : 0;
+			const side = branch(path[i - 2]) + branch(path[i + 1]);
+			const id = ids?.[k] ?? k;
+			const order = id * Math.sign(b.x - a.x) * sign;
+			const terminal = (i === 1 && unique(mounts[0])) || (i === path.length - 1 && unique(mounts[i]));
+			const rail = { id, order, terminal, left: left.x, right: right.x, side, offset: 0, shared: false };
+			rails.push(rail);
+			if (left.x === right.x || intercept(a) !== intercept(b)) continue;
+			const row = intercept(left) * 2 + Number(rise > 0);
+			const list = rows.get(row);
+			if (list) list.push(rail);
+			else rows.set(row, [rail]);
 		}
-	}
-	const sleeves: Sleeve[] = [];
-	for (const [id, row] of rows) {
-		const rise = id % 2 ? halfTile.y : -halfTile.y;
-		const at = (x: number) => ({ x, y: (Math.floor(id / 2) + rise * x) / halfTile.x });
-		let last: Sleeve | undefined;
-		for (const x of [...row.keys()].sort((a, b) => a - b)) {
-			const members = row.get(x)!;
-			if (members.length < 2) continue;
-			if (last?.end.x === x && last.members.length === members.length &&
-				members.every((k, i) => last!.members[i] === k)) {
-				last.end.x += halfTile.x;
-				last.end.y += rise;
-			} else {
-				const colors = members.map(k => jackets[k]!);
-				last = { start: at(x), end: at(x + halfTile.x), members, colors };
-				sleeves.push(last);
-			}
-		}
-	}
-	return sleeves;
-}
-
-// One centerline for the entire loom. A short neck at each end keeps
-// individual elbows and jacks on the original cable sheet. Long stretches
-// use its exact suspension curve, including the dip between supports.
-function stripe({ start, end, members, colors }: Sleeve, joinLeft: boolean, joinRight: boolean) {
-	const count = members.length;
-	const pitch = count <= 3 ? 4 : count === 4 ? 3 : 2;
-	const width = end.x - start.x;
-	const rise = (end.y - start.y) / width;
-	const left = joinLeft ? start : { x: start.x + 3, y: start.y + 3 * rise };
-	const right = joinRight ? end : { x: end.x - 3, y: end.y - 3 * rise };
-	const curve = raisedCable([left, right]).pts;
-	const neck = Math.min(4, (right.x - left.x) / 2);
-	const columns: number[] = [];
-	const lanes = members.map((): Point[] => []);
-	const toCollar = (x: number) => Math.min(joinLeft ? width : x - left.x, joinRight ? width : right.x - x);
-	let i = 1;
-	for (let x = left.x; x <= right.x; x++) {
-		while (curve[i].x < x) i++;
-		const a = curve[i - 1], b = curve[i];
-		// Ease a continuing bundle around an elbow without narrowing it
-		// back to a single strand. Both sides share the same tangent.
-		const bevel = (n: number) => Math.max(0, 6 - n) ** 2 / 12;
-		const bend = (joinLeft ? bevel(x - left.x) : 0) - (joinRight ? bevel(right.x - x) : 0);
-		const y = Math.round(a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x) + rise * bend);
-		columns.push(y);
-		const flare = Math.min(1, toCollar(x) / neck);
-		if (x === right.x || (x - left.x) % 3 === 0)
-			for (let k = 0; k < count; k++)
-				lanes[k].push({ x, y: y + Math.round((k - (count - 1) / 2) * pitch * flare) });
-	}
-	// Compact the enamel and shadow to two pixels on a full loom so
-	// even adjacent crowded half-tile aisles keep separate silhouettes.
-	const faces = colors.map(color => fiberShade(color, 0.82));
-	const sides = colors.map(color => fiberShade(color, pitch === 2 ? 0.4 : 0.56));
-	function paint(c: CanvasRenderingContext2D) {
-		const top = -(count - 1) * pitch / 2;
-		for (let j = 0; j < columns.length; j++) {
-			const x = left.x + j, y = columns[j];
-			const distance = toCollar(x);
-			const flare = Math.min(1, distance / neck);
-			const first = Math.round(flare * top), last = Math.round(-flare * top);
-			c.fillStyle = '#121b25';
-			c.fillRect(x, y + first - 2, 1, last - first + pitch + 2);
-			if (distance < 2) {
-				c.fillStyle = distance ? '#53626a' : '#a2afaf';
-				c.fillRect(x, y + first - 1, 1, last - first + pitch);
-				continue;
-			}
-			for (let k = 0; k < count; k++) {
-				const row = y + Math.round(flare * (top + pitch * k));
-				c.fillStyle = faces[k];
-				c.fillRect(x, row, 1, 1);
-				c.fillStyle = sides[k];
-				c.fillRect(x, row + 1, 1, Math.max(1, pitch - 2));
-			}
-		}
-	}
-	return { start, end, left, right, lanes, members, paint };
-}
-
-type Stripe = ReturnType<typeof stripe>;
-
-// Retain each unshared stretch as native hardware. Only the light follows
-// that fiber's lane in the common sleeve. A reversed hop sees the same lane.
-function thread(path: Point[], k: number, sleeves: Stripe[]): FiberRun {
-	const leads: Point[][] = [];
-	const pts: Point[] = [];
-	let lead = [path[0]];
-	function finish() {
-		if (lead.every(p => p.x === lead[0].x && p.y === lead[0].y)) return;
-		const part = raisedCable(lead);
-		leads.push(part.mounts);
-		pts.push(...part.pts);
-	}
-	for (let i = 1; i < path.length; i++) {
-		const a = path[i - 1], b = path[i];
-		const sign = Math.sign(b.x - a.x);
-		const contains = (p: Point) => (p.x - a.x) * (p.x - b.x) <= 0 &&
-			(p.x - a.x) * (b.y - a.y) === (p.y - a.y) * (b.x - a.x);
-		const parts = sleeves.filter(s => contains(s.start) && contains(s.end));
-		parts.sort((s, t) => sign * (s.start.x - t.start.x));
-		for (const part of parts) {
-			lead.push(sign > 0 ? part.left : part.right);
-			finish();
-			const lane = part.lanes[part.members.indexOf(k)];
-			pts.push(...(sign > 0 ? lane : lane.slice().reverse()));
-			lead = [sign > 0 ? part.right : part.left];
-		}
-		lead.push(b);
-	}
-	finish();
-	return { mounts: raisedCable(path).mounts, leads, pts };
-}
-
-/** Computed only on a wiring edit. A missing jacket reserves an independent
- * fault or construction plane. Equal-colored fibers still own distinct slots. */
-export function planFibers(runs: Point[][], jackets: readonly (string | undefined)[], ids?: readonly number[]) {
-	const common = fiberBundles(runs, jackets, ids);
-	const key = (p: Point, s: Sleeve) => [p.x, p.y, ...s.members].join();
-	const starts = new Set(common.map(s => key(s.start, s)));
-	const ends = new Set(common.map(s => key(s.end, s)));
-	const sleeves = common.map(s => stripe(s, ends.has(key(s.start, s)), starts.has(key(s.end, s))));
-	const parts = runs.map((): Stripe[] => []);
-	for (const sleeve of sleeves)
-		for (const k of sleeve.members) parts[k].push(sleeve);
-	const paths = runs.map((path, k) => parts[k].length ? thread(path, k, parts[k]) : path);
-	return {
-		paths,
-		paint(c: CanvasRenderingContext2D, _images: Record<string, HTMLImageElement>, owner?: number) {
-			for (const sleeve of sleeves) {
-				const first = sleeve.members[0];
-				if (owner === undefined || owner === (ids?.[first] ?? first)) sleeve.paint(c);
-			}
-		},
-	};
+		return rails;
+	});
+	const rising: Bank[] = [], falling: Bank[] = [];
+	for (const [key, row] of rows)
+		pack(row, Math.floor(key / 2) / halfTile.x, key % 2 ? falling : rising);
+	separate(rising);
+	separate(falling);
+	const paths = runs.map((path, k) => segments[k].some(r => r.shared)
+		? supportedRun(path, segments[k], plugs) : path);
+	return { paths };
 }
 
 interface Branch {

@@ -17,9 +17,11 @@
 	const radix = fiberColors.length;
 	const total = counts.reduce((n, k) => n + radix ** k, 0);
 	let sheets = $state.raw<Record<string, HTMLImageElement>>();
+	let register: HTMLElement;
 	let failed = $state(false);
 	let magnification = $state<number>();
 	let available = $state(0);
+	let sampleWidth = $state(0);
 	let count = $state<number>(fiberPitchLimit);
 	let digits = $state(counts.map((_, i) => i % radix));
 	const limit = $derived(radix ** count);
@@ -31,8 +33,10 @@
 	// Start at 2× when the four specimens fit together. An explicit zoom
 	// choice persists through count changes and window resizes.
 	const fits = $derived(available >= 4 * columns * unit + 6 &&
-		(innerHeight.current ?? 0) >= 162 + Math.min(124, 112 * unit) + 4 * rows * unit);
+		(innerHeight.current ?? 0) >= 162 + 168 * unit + 4 * rows * unit);
 	const zoom = $derived(magnification ?? (fits ? 2 : 1));
+	// Leave eight art pixels at each end for the plugs and grid alignment.
+	const reach = $derived(sampleWidth >= (4 * halfTile.x + 16) * unit * zoom ? 2 : 1);
 
 	// One-based numbering. Changing the bundle size keeps the jacket choices
 	// on every strand, including those temporarily outside the selection.
@@ -54,6 +58,33 @@
 		})).then(() => sheets = all).catch(() => failed = true);
 	});
 
+	// Centering a whole-pixel span can still leave its origin between
+	// device pixels. Register each canvas like the workshop floor so a
+	// browser rounding its two edges cannot shorten a jacket by a pixel.
+	$effect(() => {
+		if (!sheets) return;
+		const samples = register.querySelectorAll('canvas');
+		const crop = register.querySelector<HTMLElement>('.crop')!;
+		const step = alignedSpan(1, ratio);
+		const snap = (n: number) => Math.round(n / step) * step - n;
+		function align() {
+			sampleWidth = crop.clientWidth;
+			for (const canvas of samples) {
+				const box = canvas.parentElement!.getBoundingClientRect();
+				canvas.style.left = snap(box.left + scrollX + (box.width - canvas.offsetWidth) / 2) + 'px';
+				canvas.style.top = snap(box.top + scrollY + (box.height - canvas.offsetHeight) / 2) + 'px';
+			}
+		}
+		const observer = new ResizeObserver(align);
+		observer.observe(register);
+		for (const sample of samples) observer.observe(sample);
+		window.addEventListener('resize', align);
+		return () => {
+			observer.disconnect();
+			window.removeEventListener('resize', align);
+		};
+	});
+
 	function paint(canvas: HTMLCanvasElement, shape: Shape, size: number, width: number, height: number) {
 		const images = sheets;
 		if (!images) return;
@@ -66,9 +97,9 @@
 		});
 		const jackets = digits.slice(0, size).map(i => fiberColors[i]);
 		const runs = jackets.map((_, i) => {
-			if (shape === 'Sample') return [point(-3, 3), point(3, -3)];
-			if (shape === 'Rising') return [point(-8, 8), point(8, -8)];
-			if (shape === 'Falling') return [point(-8, -8), point(8, 8)];
+			if (shape === 'Sample') return [point(-reach, reach), point(reach, -reach)];
+			if (shape === 'Rising') return [point(-7, 7), point(7, -7)];
+			if (shape === 'Falling') return [point(-7, -7), point(7, 7)];
 			if (shape === 'Corner') return [point(-8, 4), point(0, -4), point(8, 4)];
 			// One continuous run. Additional pairs enter opposite sides of
 			// the same diagonal and peel off again at the far end.
@@ -77,12 +108,11 @@
 			const side = i % 2 ? -3 : 3;
 			return [
 				point(-step + side, step + side), point(-step, step),
-				point(step, -step), point(step - side, -step - side),
+				point(step, -step), point(step + side, -step + side),
 			];
 		});
 		const plan = planFibers(runs, jackets);
 		for (const [i, path] of plan.paths.entries()) fiber(c, images, jackets[i], path).install();
-		plan.paint(c, images);
 	}
 </script>
 
@@ -90,14 +120,14 @@
 
 {#snippet sample(shape: Shape, size: number)}
 	{@const width = shape === 'Sample' ? alignedSpan(100, unit) : columns}
-	{@const height = shape === 'Sample' ? alignedSpan(66, unit) : rows}
+	{@const height = shape === 'Sample' ? alignedSpan(84, unit) : rows}
 	<canvas {width} {height} aria-hidden="true"
 		style:width={'calc(' + width + ' * var(--pitch))'}
 		style:height={'calc(' + height + ' * var(--pitch))'}
 		{@attach el => paint(el, shape, size, width, height)}></canvas>
 {/snippet}
 
-<main use:pixelDensity style:--pitch={'calc(var(--art-unit) * ' + zoom + ')'}>
+<main bind:this={register} use:pixelDensity style:--pitch={'calc(var(--art-unit) * ' + zoom + ')'}>
 	<header>
 		<div>
 			<a href="/preview/cargo">Cargo register</a> / Workshop
@@ -192,12 +222,12 @@
 	.crop {
 		display: grid;
 		place-content: center;
-		height: clamp(64px, calc(56 * var(--pitch)), 124px);
+		height: calc(84 * var(--pitch));
 		overflow: hidden;
 		background: var(--lunar-inset);
 		margin-bottom: 8px;
 	}
-	canvas { display: block; image-rendering: pixelated; }
+	canvas { display: block; position: relative; image-rendering: pixelated; }
 	.bench { display: grid; grid-template-columns: 234px 1fr; gap: 12px; margin-top: 14px; }
 	aside { position: sticky; top: 12px; padding: 18px 14px; align-self: start; background: var(--panel); }
 	.stepper { gap: 4px; color: var(--muted); margin-bottom: 28px; }

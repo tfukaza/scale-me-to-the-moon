@@ -1,15 +1,10 @@
-import { cablePieces, drawCable } from '../factory/ethernet-jack';
+import { cablePieces, jacketSheet } from '../factory/ethernet-jack';
 import type { Point } from '../game/polyline';
 
 export const fiberColors = ['#5ce3bb', '#9bcaeb', '#bda89e'] as const;
 
 function channels(color: string) {
 	return [1, 3, 5].map(i => Number.parseInt(color.slice(i, i + 2), 16));
-}
-
-export function fiberShade(color: string, light: number) {
-	const [r, g, b] = channels(color).map(v => Math.round(v * light));
-	return `rgb(${r},${g},${b})`;
 }
 
 // Reuse the same registered mask, rubber, clamps and bends as the single
@@ -43,8 +38,10 @@ function sleeveSheet(sheet: HTMLImageElement, color: string) {
 	return plane;
 }
 
-export function drawFiber(c: CanvasRenderingContext2D, sheet: HTMLImageElement, points: Point[], jacket: string) {
-	if (!fiberColors.some(color => color === jacket)) return drawCable(c, sheet, points, jacket);
-	const plane = sleeveSheet(sheet, jacket);
-	cablePieces(points, (sx, sy, w, h, x, y) => c.drawImage(plane, sx, sy, w, h, x, y, w, h));
+export function drawFiber(c: CanvasRenderingContext2D, sheet: HTMLImageElement, points: Point[], jacket: string, supported = false) {
+	// Scissors and construction previews recolor the installed pieces.
+	// Do not reintroduce a hanging span while selecting a supported lead.
+	const plane = fiberColors.some(color => color === jacket)
+		? sleeveSheet(sheet, jacket) : jacketSheet(sheet, jacket);
+	cablePieces(points, (sx, sy, w, h, x, y) => c.drawImage(plane, sx, sy, w, h, x, y, w, h), supported);
 }

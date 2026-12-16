@@ -88,7 +88,7 @@ function turn(a: Point, b: Point, c: Point) {
 // Short offcuts have a flat tangent. Longer runs hang in balanced spans
 // from one to four tiles, with the extra tile always on the screen left.
 // Reversing a connection therefore leaves its hardware in the same place.
-function isometricRun(a: Point, b: Point, start: number, end: number, stamp?: Stamp, trace?: Point[]) {
+function isometricRun(a: Point, b: Point, start: number, end: number, stamp?: Stamp, trace?: Point[], supported = false) {
 	const sign = Math.sign(b.x - a.x);
 	const down = (b.y - a.y) * sign > 0;
 	const fall = down ? slope : -slope;
@@ -96,6 +96,20 @@ function isometricRun(a: Point, b: Point, start: number, end: number, stamp?: St
 	const x0 = Math.round(a.x) + sign * start;
 	const x1 = Math.round(b.x) - sign * end;
 	const length = Math.abs(x1 - x0);
+	// A bank of supported conduits uses the full-size straight jacket.
+	// Independently sagging cables of different lengths would braid together.
+	if (supported) {
+		if (!stamp) return;
+		const tile = pieces[key];
+		const left = Math.min(x0, x1), right = Math.max(x0, x1);
+		for (let x = left; x < right; x += tile.w) {
+			const w = Math.min(tile.w, right - x);
+			const cx = x + Math.floor(w / 2);
+			const cy = a.y + (b.y - a.y) * (cx - a.x) / (b.x - a.x);
+			stamp(tile.x + tile.ox - (cx - x), tile.y, w, tile.h, x, Math.round(cy) - tile.oy, sign);
+		}
+		return;
+	}
 	const spare = length % 24;
 	const units = Math.floor(length / 24);
 	const spans = Math.ceil(units / 4);
@@ -176,7 +190,7 @@ function fitsJog(a: Point, b: Point, c: Point, d: Point, start: number, next?: P
 
 // Ascending, descending and all four elbows are separate bakes. The
 // same layout supplies both the sprite rectangles and the pulse path.
-function layout(points: readonly Point[], stamp?: Stamp, trace?: Point[]) {
+function layout(points: readonly Point[], stamp?: Stamp, trace?: Point[], supported = false) {
 	if (!points.length) return;
 	trace?.push(points[0]);
 	let start = 0;
@@ -185,7 +199,7 @@ function layout(points: readonly Point[], stamp?: Stamp, trace?: Point[]) {
 		if (a.x === b.x && a.y === b.y) continue;
 		const flat = a.x === b.x || a.y === b.y;
 		if (!flat && points[i + 2] && fitsJog(a, b, c, points[i + 2], start, points[i + 3])) {
-			isometricRun(a, b, start, 12, stamp, trace);
+			isometricRun(a, b, start, 12, stamp, trace, supported);
 			jog(a, b, c, stamp, trace);
 			start = 12;
 			i++;
@@ -194,7 +208,7 @@ function layout(points: readonly Point[], stamp?: Stamp, trace?: Point[]) {
 		const end = c ? turn(a, b, c) : 0;
 		if (flat) {
 			if (stamp) diagramRun(a, b, start, end, stamp);
-		} else isometricRun(a, b, start, end, stamp, trace);
+		} else isometricRun(a, b, start, end, stamp, trace, supported);
 		if (end) {
 			// Identify the two axes of the elbow. Its 3D centreline is a
 			// quarter-circle between the tangents, projected once below.
@@ -217,14 +231,14 @@ function layout(points: readonly Point[], stamp?: Stamp, trace?: Point[]) {
 	}
 }
 
-export function cableCurve(points: readonly Point[]): Point[] {
+export function cableCurve(points: readonly Point[], supported = false): Point[] {
 	const trace: Point[] = [];
-	layout(points, undefined, trace);
+	layout(points, undefined, trace, supported);
 	return trace;
 }
 
-export function cablePieces(points: readonly Point[], emit: (sx: number, sy: number, w: number, h: number, x: number, y: number) => void): void {
-	layout(points, (sx, sy, w, h, x, y) => emit(sx, sy, w, h, x, y));
+export function cablePieces(points: readonly Point[], emit: (sx: number, sy: number, w: number, h: number, x: number, y: number) => void, supported = false): void {
+	layout(points, (sx, sy, w, h, x, y) => emit(sx, sy, w, h, x, y), undefined, supported);
 }
 
 export function drawCable(ctx: CanvasRenderingContext2D, sheet: HTMLImageElement, points: readonly Point[], jacket: string): void {

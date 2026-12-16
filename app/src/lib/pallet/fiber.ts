@@ -86,12 +86,11 @@ function strands(samples: readonly Point[]) {
 	return { forward, back };
 }
 
-/** Individual leads keep the native plugs and elbows. A loom can supply
- * a separate optical path through the common sleeves it paints once. */
+/** A rigidly supported route has the same plugs, elbows and enamel as
+ * a hanging cable. Its pulse follows the installed lane, including jogs. */
 export interface FiberRun {
 	readonly mounts: Point[];
 	readonly pts: Point[];
-	readonly leads: Point[][];
 }
 type Path = readonly Point[] | FiberRun;
 function resolved(path: Path) {
@@ -125,9 +124,7 @@ export function fiber(
 		ctx.drawImage(images[jackSprite(facing, false)], p.x - jackOrigin.x, p.y - jackOrigin.y);
 	}
 	function install(ctx = c, color = jacket) {
-		if ('leads' in path && color === jacket) {
-			for (const part of path.leads) drawFiber(ctx, images[cableSheet], part, color);
-		} else drawFiber(ctx, images[cableSheet], points, color);
+		drawFiber(ctx, images[cableSheet], points, color, 'pts' in path);
 		plug(false, ctx);
 		plug(true, ctx);
 	}

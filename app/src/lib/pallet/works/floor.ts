@@ -472,13 +472,11 @@ export function printFloor(
 	});
 	const sleeves: (string | undefined)[] = [...jackets];
 	const branches: Parameters<typeof cutSites>[0] = [];
-	const cutLines = new Map<number, ReturnType<typeof fiber>>();
+	const cutLines = new Map<number, number>();
 	for (const [k, [i, j]] of wires.entries()) {
 		const key = cableKey(i, j);
 		const trunk = routed.trunk.get(key);
 		if (trunk !== undefined) sleeves[trunk] ??= jackets[k];
-		if (play.flights.cuts.has(key) || (planned >= 0 && wireSlot(shift.card, i, j, receipt.fitted) === planned))
-			sleeves[k] = undefined;
 	}
 	const ids = wires.map(([i, j]) => cableKey(i, j));
 	for (const { owner, bay } of switches) ids.push(-1 - 4 * owner - bay);
@@ -506,7 +504,7 @@ export function printFloor(
 		switchShadow(a, s);
 		const cable = fiber(a, all, sleeves[wires.length + n] ?? '#b2c4ba', runs[wires.length + n]);
 		const id = ids[wires.length + n];
-		fixed.set(id, ctx => { cable.install(ctx); loomPlan.paint(ctx, all, id); });
+		fixed.set(id, ctx => cable.install(ctx));
 		aprons[s.owner].push(() => cable.frontPlug(c, false));
 		switchPlugs[n].push(() => cable.frontPlug(c, true));
 	}
@@ -525,15 +523,17 @@ export function printFloor(
 		if (planned >= 0 && index === planned) {
 			// Preview the same projected bends and jacks that will be installed.
 			// A red jacket marks a proposed removal, never a measured fault.
-			a.save();
-			a.globalAlpha = 0.78;
-			cable.install(a, play.pins[planned] ? '#ff907f' : '#8fffc5');
-			a.restore();
+			fixed.set(key, ctx => {
+				ctx.save();
+				ctx.globalAlpha = 0.78;
+				cable.install(ctx, play.pins[planned] ? '#ff907f' : '#8fffc5');
+				ctx.restore();
+			});
 			continue;
 		}
 		if (play.flights.cuts.has(key)) {
 			links.set(key, cable.switchable());
-		} else fixed.set(key, ctx => { cable.install(ctx); loomPlan.paint(ctx, all, key); });
+		} else fixed.set(key, ctx => cable.install(ctx));
 		const [from, to] = routed.pairs[k];
 		if (from >= coords.length) switchPlugs[from - coords.length].push(() => cable.frontPlug(c, false));
 		else if (decks.has(i) || tasks.has(i) || stations[i].bucket) aprons[i].push(() => cable.frontPlug(c, false));
@@ -543,11 +543,11 @@ export function printFloor(
 		if (cuts && cable.branch.length && index >= 0 && play.pins[index]) {
 			const label = shift.card.pads[i].name + ' → ' + shift.card.pads[j].name;
 			branches.push({ index, label, samples: cable.branch });
-			cutLines.set(index, cable);
+			cutLines.set(index, key);
 		}
 		lines.set(key, cable);
 	}
-	const depth = crossingDepth(routes, ids, fixed, links, b.w, b.h);
+	const depth = crossingDepth(runs, ids, fixed, links, b.w, b.h);
 	for (const [key, install] of fixed) {
 		const behind = depth.clip(a, key);
 		install(a);
@@ -677,7 +677,12 @@ export function printFloor(
 			draw(c, severed(key));
 			if (behind) c.restore();
 		}
-		if (cutting >= 0) cutLines.get(cutting)?.install(c, '#ff907f');
+		const highlighted = cutting >= 0 ? cutLines.get(cutting) : undefined;
+		if (highlighted !== undefined) {
+			const behind = depth.clip(c, highlighted, severed);
+			lines.get(highlighted)?.install(c, '#ff907f');
+			if (behind) c.restore();
+		}
 		if (cuts) for (const { index, point } of cuts) {
 			registration(c, point.x, point.y, 22, index === cutting ? 'selected' : 'remove');
 		}

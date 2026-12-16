@@ -47,3 +47,15 @@ A second first-time agent entered from the landing page on a fresh 1440×900 des
 Clicking a missed count or the compact incident now opens the corresponding receipt and brings the responsible building into view. The agent's wiring sent clip #60 from RabbitMQ E and clip #168 from RabbitMQ F through FFmpeg E4. Both waited 60 ms at S3 E and arrived at 284 ms, 12 ms late. Adding one upload lane at E delivered all 96 clips twice for $324/hr. That change survived a reload.
 
 The [receipt tests](../../app/src/lib/pallet/works/__tests__/pool-receipts.test.ts) verify both routes and a separate broker delay. The desktop replay uses different subscriptions and identifies E6 for both uploads. The worker comes from the recorded handoff. The compact header used to hold both results until 1,200 ms. Now the first cut appears at 272 ms and the second at 872 ms. On the starter, the room marks and first count show the missed promise at 272 ms. Clip #14 becomes inspectable when it actually arrives at 328 ms. Rewinding before each event hides its evidence. The room layout stayed fixed at six desktop widths from 980 to 1360 pixels.
+
+## Full-width bundles
+
+[Compare the old and new fibers](art/fiber-racks.png). Each supported run uses the same painted jacket and bends as a single fiber. The spacing between centers is seven art pixels vertically in projection. Adjacent shadows can overlap. A through cable holds its place when a branch peels away. The original jacks, individual colors and scissors stay associated with their own connections. A longer or more crowded route still costs the same simulated time.
+
+The [register check](../../tools/art/lunar/verify-fiber-register.mjs) passed 3,276 combinations across rising runs, falling runs and bends. It checked 18,045 individual jackets, recolored the hardware for placement and removal and broke the middle of a six-way run. In Eclipse relay, cutting RabbitMQ A → FFmpeg A1 reduced 89 available branches to 88. Undo restored 89.
+
+A desktop art reviewer found a gap in a tight turn near RabbitMQ A. Two nearby crossings could each erase the other's foreground, exposing 2,072 floor pixels across 24 gaps on the 168-lead layout. A crossing now uses each installed lane's own position. The nearest overpass wins where the masks overlap. The [depth check](../../tools/art/lunar/verify-fiber-depth.mjs) found no missing opaque pixels on that board and no rear pulses visible through the foreground of a six-by-six crossing.
+
+The review also sampled 70,153 signal positions on those 168 leads. Every point landed on a jacket and adjacent samples stayed within one pixel per axis. At fractional desktop scale, a centered preview could lose a pixel in its middle column. Aligning each canvas origin and shortening the sample run when necessary kept all plugs in view across 150 canvas checks at 1×, 2× and 3×.
+
+In the desktop replay, the starter still stored 84 and 81 clips. One missing upload lane left both cuts at 95. Connecting the 64-building design at $324 per hour delivered both sets of 96. The floor stayed close to 30 fps through pause and resume.

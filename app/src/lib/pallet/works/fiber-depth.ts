@@ -1,36 +1,46 @@
-import { socketRise } from '../../factory/floor-cable';
+import { raisedCable } from '../../factory/floor-cable';
 import type { Point } from '../../game/polyline';
-import { halfTile } from './workshop-camera';
+import type { FiberRun } from '../fiber';
 
 interface Crossing extends Point { rear: number; front: number }
 
-/** Equal-height looms use a fixed overpass convention on the deck. At a
- * crossing the down-right run clears the up-right run. The same pair of
- * cables can trade places after a bend. A shared run isn't an overpass. */
-export function crossingOrder(routes: Point[][], ids: readonly number[]) {
-	const rising = new Map<string, number[]>();
+type Route = readonly Point[] | FiberRun;
+interface Span {
+	id: number;
+	left: number;
+	right: number;
+	slope: number;
+	intercept: number;
+}
+
+/** Find overpasses at the actual mounts. Opposite edges of two six-way
+ * runs can cross 30 art pixels away from the old centerline intersection.
+ * Down-right clears up-right, independent of installation or flow order. */
+export function crossingOrder(routes: readonly Route[], ids: readonly number[]) {
+	const spans: Span[] = [];
+	for (const [k, path] of routes.entries()) {
+		const { mounts } = 'mounts' in path ? path : raisedCable(path);
+		for (let i = 1; i < mounts.length; i++) {
+			const a = mounts[i - 1], b = mounts[i];
+			if (a.x === b.x || a.y === b.y) continue;
+			const left = a.x < b.x ? a : b, right = left === a ? b : a;
+			const slope = (right.y - left.y) / (right.x - left.x);
+			spans.push({ id: ids[k], left: left.x, right: right.x, slope, intercept: left.y - slope * left.x });
+		}
+	}
 	const result: Crossing[] = [];
-	for (const down of [false, true]) {
-		for (const [k, path] of routes.entries()) {
-			for (let i = 1; i < path.length; i++) {
-				const a = path[i - 1], b = path[i];
-				const step = Math.sign(b.x - a.x) * halfTile.x;
-				const rise = (down ? 1 : -1) * Math.sign(step) * halfTile.y;
-				if (!step || (b.y - a.y) * step !== (b.x - a.x) * rise) continue;
-				const length = (b.x - a.x) / step;
-				for (let n = 1; n < length; n++) {
-					const x = a.x + step * n, y = a.y + rise * n;
-					const key = x + ',' + y;
-					const peers = rising.get(key);
-					if (!down) {
-						if (peers) peers.push(ids[k]);
-						else rising.set(key, [ids[k]]);
-					} else if (peers) {
-						for (const rear of peers) if (rear !== ids[k])
-							result.push({ x, y: y - socketRise, rear, front: ids[k] });
-					}
-				}
-			}
+	spans.sort((a, b) => a.left - b.left);
+	for (const [i, a] of spans.entries()) {
+		for (let j = i + 1; j < spans.length && spans[j].left < a.right; j++) {
+			const b = spans[j];
+			if (a.id === b.id || a.slope * b.slope > 0) continue;
+			const x = (b.intercept - a.intercept) / (a.slope - b.slope);
+			// A tap at an endpoint is a jack or an elbow, never an overpass.
+			if (x <= b.left + 0.001 || x >= Math.min(a.right, b.right) - 0.001) continue;
+			result.push({
+				x: Math.round(x), y: Math.round(a.slope * x + a.intercept),
+				front: a.slope > 0 ? a.id : b.id, rear: a.slope > 0 ? b.id : a.id,
+			});
 		}
 	}
 	return result;
@@ -43,13 +53,34 @@ type Paint = (ctx: Pen, broken: boolean) => void;
 // once at installation. A cut through the front jacket uncovers the one
 // behind it. No readback, new canvases or path building during animation.
 export function crossingDepth(
-	routes: Point[][], ids: readonly number[], fixed: ReadonlyMap<number, Paint>,
+	routes: readonly Route[], ids: readonly number[], fixed: ReadonlyMap<number, Paint>,
 	changeable: ReadonlyMap<number, Paint>, width: number, height: number,
 ) {
 	const masks = new Map<number, { id: number; intact: Path2D; broken?: Path2D }[]>();
 	let pen: Pen | undefined;
 	const size = 36;
-	function aperture(x: number, y: number, draw: Paint, broken: boolean) {
+	const crossings = crossingOrder(routes, ids);
+	const over = new Map<number, Crossing[]>();
+	for (const crossing of crossings) {
+		const group = over.get(crossing.front);
+		if (group) group.push(crossing);
+		else over.set(crossing.front, [crossing]);
+	}
+
+	function aperture({ x, y, front, rear }: Crossing, draw: Paint, broken: boolean) {
+		// Around a tight return, a strand that passes underneath can be
+		// on top a few pixels farther along. Protect the nearest overpass
+		// at each pixel so overlapping masks never erase both jackets.
+		const nearby = over.get(rear)?.filter(p => Math.abs(x - p.x) < size && Math.abs(y - p.y) < size);
+		function protectedPixel(px: number, py: number) {
+			if (!nearby?.length) return false;
+			const here = (x - px) ** 2 + (y - py) ** 2;
+			for (const p of nearby) {
+				const there = (p.x - px) ** 2 + (p.y - py) ** 2;
+				if (there < here || (there === here && rear < front)) return true;
+			}
+			return false;
+		}
 		if (!pen) {
 			const plane = document.createElement('canvas');
 			plane.width = plane.height = size;
@@ -68,7 +99,8 @@ export function crossingDepth(
 		for (let j = 0; j < size; j++) {
 			let from = -1;
 			for (let i = 0; i <= size; i++) {
-				const solid = i < size && pixels[(size * j + i) * 4 + 3] > 0;
+				const solid = i < size && pixels[(size * j + i) * 4 + 3] > 0 &&
+					!protectedPixel(left + i, top + j);
 				if (solid && from < 0) from = i;
 				if (!solid && from >= 0) {
 					path.rect(left + from, top + j, i - from, 1);
@@ -78,14 +110,15 @@ export function crossingDepth(
 		}
 		return path;
 	}
-	for (const { rear, front, x, y } of crossingOrder(routes, ids)) {
+	for (const crossing of crossings) {
+		const { rear, front } = crossing;
 		const dynamic = changeable.get(front);
 		const paint = dynamic ?? fixed.get(front);
 		if (!paint) continue;
 		let covers = masks.get(rear);
 		if (!covers) masks.set(rear, covers = []);
-		covers.push({ id: front, intact: aperture(x, y, paint, false),
-			broken: dynamic ? aperture(x, y, dynamic, true) : undefined });
+		covers.push({ id: front, intact: aperture(crossing, paint, false),
+			broken: dynamic ? aperture(crossing, dynamic, true) : undefined });
 	}
 	// The static layer always runs below a switchable foreground jacket.
 	// Keep the whole rear length there so the severed gap reveals it.
