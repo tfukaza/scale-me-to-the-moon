@@ -137,8 +137,12 @@ export function modelCase(
 			stamp(c, models, at, top, tray.linkedRight ? links[row.right] : engines[row.right]);
 		} else {
 			const item = delivery(tray, row.id, phase);
-			if (!item) continue;
-			stamp(c, sheet, at, base, drawer.good);
+			const rejected = tray.recipe?.rejected?.includes(row.id);
+			if (!item) {
+				if (rejected) stamp(c, sheet, at, base, drawer.empty);
+				continue;
+			}
+			stamp(c, sheet, at, base, rejected ? drawer.reject : drawer.good);
 			stamp(c, models, at, top, item);
 		}
 	}
@@ -174,6 +178,8 @@ export function modelDeck(
 		if (spare === !!tray.engineOnly) {
 			const item = delivery(tray, index, pose);
 			if (item) stamp(c, models, x + dx, top + dy, item);
-		} else if (spare && tray.spares) stamp(c, models, x + dx, top + dy, engines[tray.spares[index]]);
+		} else if (spare && tray.spares && tray.spares[index] >= 0) {
+			stamp(c, models, x + dx, top + dy, engines[tray.spares[index]]);
+		}
 	}
 }

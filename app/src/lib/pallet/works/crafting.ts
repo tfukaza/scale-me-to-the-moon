@@ -1,5 +1,5 @@
 import { RecipeStore, type Assembly, type Ingredient } from '../../game/resources/recipe-store';
-import { packPage } from '../../game/resources/packing-slip';
+import { RecipeDock } from './recipe-dock';
 import { messageHopMs as hop } from '../../game/traffic';
 import type { ModelTray } from '../../game/packet-mark';
 import { fit, deck, socket, type Port } from './fitting';
@@ -154,10 +154,6 @@ const express: Card = {
 };
 export const repairsLab: Line<Card> = { cards: [repairs, express], run };
 
-// The customer requests the exact tree of keys and revisions, even for identical silhouettes.
-function manifest(part: Assembly<Kind>): number[] {
-	return [part.id, part.revision, ...(part.parts?.flatMap(manifest) ?? [])];
-}
 function engineShape(product: Assembly<Kind>) {
 	const [tank, nozzle] = product.parts!;
 	return tank.revision + nozzle.revision - 2;
@@ -188,9 +184,10 @@ function run(c: Card, pins: readonly number[], seed: number) {
 	for (const key of Object.keys(layout) as Field[]) if (layout[key]) linked.add(key);
 	const store = new RecipeStore<Kind>(c.stock, recipes, linked, prepare ? new Set(['engine']) : undefined);
 	const expected = new Map(c.stock.map((item) => [item.id, item]));
-	const order = (id: number): number[] => {
+	const order = (id: number): Assembly<Kind> => {
 		const item = expected.get(id)!;
-		return [id, item.revision, ...(item.inputs?.flatMap(order) ?? [])];
+		const pair = item.inputs;
+		return pair ? { ...item, parts: [order(pair[0]), order(pair[1])] } : item;
 	};
 	const trial = new Trial(seed);
 	const change = new Map(c.changes);
@@ -305,7 +302,7 @@ function run(c: Card, pins: readonly number[], seed: number) {
 	function launch(sent: number, crews: readonly number[], spares?: readonly number[], probe = false) {
 		const engineOnly = expected.get(crews[0])!.kind === 'engine';
 		const metric = engineOnly ? 'spares' : 'last';
-		const models = c.orders.map(() => -1);
+		const dock = new RecipeDock(c.orders.length);
 		const arrived = sent + 2 * hop;
 		for (const [i, id] of crews.entries()) {
 			const key = probe ? 0 : engineOnly ? c.orders.length + i + 1 : i + 1;
@@ -374,32 +371,38 @@ function run(c: Card, pins: readonly number[], seed: number) {
 						crew + ' · ' + lookup + ' · ' + count + ' · ' + elapsed + ' ms',
 						1,
 					);
+					const result = dock.receive(i, requested, product, model);
 					reply.diagnosis = {
 						pad: 2,
-						summary: keys.length + (engineOnly ? ' rows per spare · ' : ' rows per rocket · ') + work + ' ms',
+						summary: result.issue
+							? crew + ' · ' + result.issue
+							: keys.length + (engineOnly ? ' rows per spare · ' : ' rows per rocket · ') + work + ' ms',
 					};
-					reply.slip = packPage(requested, manifest(product), () => 'primary', elapsed, Infinity);
-					models[i] = model;
+					reply.slip = result.slip;
 					reply.models = {
 						...tray,
 						recipe: {
 							...tray.recipe,
+							...(result.rejected && { rejected: result.rejected }),
 							reads: keys.length,
 							engines: engineOnly ? masters : recipe.engines,
 							focus: engineOnly ? engines.indexOf(id) : layout.engine ? tray.rows[i].right : i,
 						},
 						engineOnly,
 						spares: spares?.slice(0, c.spares?.length),
-						models: [...models],
+						models: result.models,
 						inspected: [i],
 					};
-					if (!reply.slip.complete) trial.count('errors');
+					if (!reply.slip.complete) {
+						trial.count('errors');
+						trial.sample('errors', reply);
+					}
 					if (!probe) trial.max(metric, elapsed);
 					if (last) trial.sample(metric, reply);
 				}
 			});
 		}
-		return models;
+		return dock.models;
 	}
 
 	trial.at(0, () => launch(0, [c.orders[0]], undefined, true));
