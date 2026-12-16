@@ -193,10 +193,18 @@
 		void time;
 		return play.modules;
 	});
+	function outage(i: number) {
+		// Playback mutates station observations in place on every seek.
+		void time;
+		return moduleFrame?.hosts[i]?.offline || !!play.stations[i].loss;
+	}
 	const direct = $derived(!!campaign && !!card.controls && !details);
 	const wiring = $derived(tool === 'fiber');
 	const operable = $derived(play.pinsByPad.map((indices) =>
-		indices.filter((j) => !campaign || (card.sockets[j].jack === undefined && !card.sockets[j].local))));
+		indices.filter((j) => {
+			const s = card.sockets[j];
+			return !campaign || (!s.local && (s.jack === undefined || (s.dial && play.pins[j] > 0)));
+		})));
 	const ports = $derived(
 		operable.map((indices) => {
 			const primary = indices.filter((j) => card.sockets[j].faces);
@@ -211,9 +219,10 @@
 		hover = $state(-1),
 		hint = $state(''),
 		reduced = $state(false);
+	const fiberSlot = (a: number, b: number) => wireSlot(card, a, b, receipt.fitted);
 	const candidate = $derived.by((): [number, number] | undefined => {
 		const start = wiring ? linkSlot : source;
-		if (start < 0 || hover < 0 || wireSlot(card, start, hover) < 0 || !layout[start] || !layout[hover]) return;
+		if (start < 0 || hover < 0 || fiberSlot(start, hover) < 0 || !layout[start] || !layout[hover]) return;
 		return [Math.min(start, hover), Math.max(start, hover)];
 	});
 	let search = $state(''),
@@ -274,7 +283,9 @@
 	const end = $derived(time >= receipt.duration);
 	const stamp = $derived(receipt.marks[at]);
 	const socket = $derived(card.sockets[slot]);
-	const bay = $derived(campaign ? play.bays[selected] : undefined);
+	const bay = $derived(campaign && !receipt.fitted?.[selected]?.offline ? play.bays[selected] : undefined);
+	const linkedTool = $derived(bay && play.bays.some((other, i) =>
+		i !== selected && other?.slot === bay?.slot && layout[i] && !receipt.fitted?.[i]?.offline));
 	let carrying = $state.raw<LocalBay>();
 	const aiming = $derived(!!bay && carrying === bay);
 	$effect(() => {
@@ -324,6 +335,7 @@
 		const tip = lesson.guide({
 			pins: play.pins,
 			selection,
+			aiming,
 			core,
 			lead: linkSlot,
 			tool, layout, stock,
@@ -516,7 +528,7 @@
 	});
 	function canWire(i: number) {
 		if (!wiring) return false;
-		if (linkSlot >= 0) return wireSlot(card, linkSlot, i) >= 0;
+		if (linkSlot >= 0) return fiberSlot(linkSlot, i) >= 0;
 		return card.sockets.some((s) => s.jack !== undefined && (s.pad === i || s.jack === i)
 			&& layout[s.pad] && layout[s.jack]);
 	}
@@ -532,7 +544,7 @@
 			if (cue?.target === '[data-pad="' + i + '"]') return 'available';
 			if (hover === i && (tool === undefined || canWire(i))) return 'hover';
 			if (faultPad === i) return 'remove';
-			if (canWire(i) || outputs?.includes(i) || (source >= 0 && wireSlot(card, source, i) >= 0)) return 'available';
+			if (canWire(i) || outputs?.includes(i) || (source >= 0 && fiberSlot(source, i) >= 0)) return 'available';
 		});
 	});
 	const worker = $derived(
@@ -762,7 +774,7 @@
 		place(index, 0);
 	}
 	function connect(a: number, b: number) {
-		const index = wireSlot(card, a, b);
+		const index = fiberSlot(a, b);
 		if (index < 0 || !layout[a] || !layout[b]) {
 			hint = 'No matching sockets';
 			return;
@@ -794,7 +806,7 @@
 			return;
 		}
 		modulePad = -1;
-		if (building && !play.bays[i] && !operable[i].length && !details && card.sockets.some((s) =>
+		if (building && (!play.bays[i] || receipt.fitted?.[i]?.offline) && !operable[i].length && !details && card.sockets.some((s) =>
 			s.jack !== undefined && (s.pad === i || s.jack === i) && layout[s.pad] && layout[s.jack])) {
 			chooseTool('fiber');
 			linkSlot = i;
@@ -1768,9 +1780,9 @@
 							receiver >= 0 ||
 							selected === i ||
 							hover === i ||
-							(source >= 0 && wireSlot(card, source, i) >= 0)}
+							(source >= 0 && fiberSlot(source, i) >= 0)}
 						class:active={moduleFrame?.hosts[i]?.working ?? (stamp?.pad === i && time > 0)}
-						class:outage={moduleFrame?.hosts[i]?.offline}
+						class:outage={outage(i)}
 						class:fixed
 						class:quiet={!building && fixed && !details && !receipt.fitted?.[i]?.offline}
 						aria-label={pad.name +
@@ -1864,7 +1876,7 @@
 										class="nudge"
 										data-decrease={index}
 										aria-label={'Decrease ' + port.title}
-										disabled={!value}
+										disabled={!value || (port.jack !== undefined && value === 1)}
 										onclick={() => place(index, value - 1)}>−</button
 									>
 									<button
@@ -1957,7 +1969,7 @@
 			<div class="row">
 				<strong>{card.pads[selected].name}</strong>
 				{#if bay && art}
-					<LocalTool {art} {bay} armed={aiming} select={() => bay && selectLocal(bay)} drag={() => (carrying = bay)} />
+					<LocalTool {art} {bay} shared={!!linkedTool} armed={aiming} select={() => bay && selectLocal(bay)} drag={() => (carrying = bay)} />
 				{/if}
 				{#each operable[selected] as j}
 					<button class:chosen={slot === j && !aiming} aria-pressed={slot === j && !aiming} data-slot={j} onclick={() => { carrying = undefined; slot = j; }}
@@ -1985,13 +1997,15 @@
 			{/if}
 			{#if bay && (aiming || !socket)}
 				{#if aiming}<p>{bay.installed ? 'Pick up the module on the deck.' :
-					bay.cable !== undefined ? 'Place here to disconnect the queue and build locally.' : 'Place on the marked socket.'}</p>{/if}
+					bay.cable !== undefined ? linkedTool ? 'Fit on both hosts and disconnect RabbitMQ.' :
+						'Place here to disconnect the queue and build locally.' : 'Place on the marked socket.'}</p>{/if}
 				{#if info}<p>{card.sockets[bay.slot].help}</p>{/if}
 			{:else if socket}
 				<div class="rack">
 					{#if !campaign || info}
 						<p>
-							{socket.help}{#if socket.jack !== undefined}
+							{socket.help}{#if socket.jack !== undefined && socket.dial}
+								{' '}Cut the fiber to disconnect.{:else if socket.jack !== undefined}
 								{' '}Drag between here and {card.pads[socket.jack].name} to toggle fiber, or tap a part.{/if}
 						</p>
 					{/if}
@@ -2051,6 +2065,7 @@
 							{/each}
 						{:else}
 							{#each socket.options as label, i}
+								{#if !campaign || socket.jack === undefined || i > 0}
 								<button
 									data-part={i}
 									draggable="true"
@@ -2065,6 +2080,7 @@
 									{#if socket.faces}<i class="piece" style={choiceStyle(socket.faces[i], true)}></i>
 									{:else if !campaign}<i style={choiceStyle(i)}></i>{/if}{label}
 								</button>
+								{/if}
 							{/each}{/if}
 					</div>
 				</div>

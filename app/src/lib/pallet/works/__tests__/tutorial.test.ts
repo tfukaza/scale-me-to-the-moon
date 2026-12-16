@@ -7,6 +7,7 @@ import { passes } from '../playback';
 import { platformsFor, routePin } from '../platform';
 import { placeTool, type Tile } from '../placement';
 import { moveCores } from '../cores';
+import { foundations } from '../construction';
 
 const initial: Bench = {
 	pins: [],
@@ -56,6 +57,47 @@ describe('guided workshop', () => {
 			expect(first.guide({ ...closed, stock: true }).target).toBe('[data-reply]');
 		}
 		expect(first.guide({ ...initial, pins: [1, 1, 1, 1, 1] }).target).toBe('.transport .play');
+	});
+	it('distinguishes replica updates and serving cables before the first run', () => {
+		const lesson = lessons.find((l) => l.key === 'kits/morning-edition/2')!;
+		for (const [pins, from] of [[[0, 1, 1], 2], [[1, 0, 1], 1]] as const) {
+			const bench = { ...initial, pins };
+			expect(lesson.guide(bench).target).toBe('[data-fiber]');
+			expect(lesson.guide({ ...bench, tool: 'fiber', lead: from }).target).toBe('[data-pad="3"]');
+			expect(lesson.guide({ ...bench, tool: 'fiber', lead: 3 }).target).toBe('[data-pad="' + from + '"]');
+		}
+	});
+	it('guides local contention through the actual seat and respects parallel builds', () => {
+		const lesson = lessons.find((l) => l.key === 'kits/render-farm/2/extra')!;
+		const { card } = lesson;
+		const guide = (pins: readonly number[], state: Partial<Bench> = {}) =>
+			lesson.guide({ ...initial, pins, layout: foundations(card, pins), ...state });
+		const scores = (pins: number[]) => lesson.measure(pins).checks.map((c) => c.value);
+		const after = { ran: true, attempted: true };
+		const single = card.start;
+		const fast = [1, 0, 0, 0, 2];
+		const parallel = [1, 2, 0, 0, 0];
+		const wired = [0, 0, 2, 1, 0];
+		expect(guide(single).target).toBe('.transport .play');
+		expect(guide(single, after).target).toBe('[data-increase="4"]');
+		expect(guide(fast).target).toBe('.transport .finish');
+		expect(guide(fast, after).target).toBe('[data-pad="0"]');
+		expect(guide(fast, { selected: 0 })).toMatchObject({ fitting: true, target: '[data-local-part="blender"]' });
+		expect(guide(fast, { selected: 0, aiming: true })).toMatchObject({ fitting: true, target: '[data-local-seat="0"]' });
+		expect(guide([0, 0, 0, 0, 2]).target).toBe('[data-build="2"]');
+		expect(guide([0, 0, 1, 0, 0]).target).toBe('[data-fiber]');
+		expect(guide([0, 0, 1, 1, 0], after).target).toBe('[data-increase="2"]');
+		// Rent and wiring alone still leave the CPU doing every preview.
+		const both = [1, 0, 2, 1, 0];
+		expect(scores(both)).toEqual([1, 2, 20]);
+		expect(guide(both, after).target).toBe('[data-pad="0"]');
+		expect(guide([1, 1, 0, 0, 2]).target).toBe('[data-decrease="4"]');
+		expect(guide([1, 1, 0, 0, 0]).target).toBe('[data-increase="1"]');
+		expect(guide(parallel).target).toBe('.transport .play');
+		expect(guide(wired).target).toBe('.transport .play');
+		expect(scores(fast)).toEqual([0, 4, 24]);
+		expect(scores(parallel)).toEqual([4, 4, 24]);
+		expect(scores(wired)).toEqual([4, 4, 20]);
 	});
 	it('offers removal as an optional correction before the first cable', () => {
 		const [first] = lessons;

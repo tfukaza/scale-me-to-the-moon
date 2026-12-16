@@ -16,6 +16,7 @@ export interface Cue {
 export interface Bench {
 	pins: readonly number[];
 	selection?: string;
+	aiming?: boolean;
 	core?: number;
 	lead: number;
 	tool?: Tool;
@@ -53,7 +54,11 @@ function practice(
 			if (tool === 'remove')
 				return cue('Tap a building or the mark on a cable. Tap Remove again to cancel.', '[data-remove]');
 			const absent = layout?.indexOf(null) ?? -1;
-			if (absent >= 0) {
+			// A mounted tool already runs these jobs. Let the player try
+			// that arrangement before suggesting a separate worker.
+			const local = pads[absent]?.kind === 'worker' &&
+				sockets.some((s, i) => s.local && s.local.value === bench.pins[i]);
+			if (absent >= 0 && (!local || typeof tool === 'number')) {
 				const building = typeof tool === 'number' ? tool : absent;
 				const label = pads[building].name;
 				if (tool === building) {
@@ -150,6 +155,38 @@ function firstTrip(mark?: Mark) {
 	if (mark?.op === 'reply') return 'Follow the return strand to the crane. Each reply clears a ticket.';
 	if (mark?.op === 'read') return 'An empty pallet requests the saved kit. Watch the right bay.';
 	return 'The loaded pallet carries the update. The dock keeps its ticket until the reply.';
+}
+function previews(b: Bench) {
+	const [mounted, floors, workers, subscribed, speed] = b.pins;
+	const slower = cue('Bring CPU speed back to 1× to free up rent.', '[data-decrease="4"]');
+	if (mounted) {
+		if (b.selected === 0) return {
+			fitting: true,
+			...(b.aiming
+				? cue('Lift Blender off the highlighted seat. Previews will go to RabbitMQ.', '[data-local-seat="0"]')
+				: cue('Select Blender − to move preview work off this CPU.', '[data-local-part="blender"]')),
+		};
+		// Respect a player exploring the equally valid parallel build.
+		if (floors && !workers) {
+			if (speed) return slower;
+			if (floors === 1) return cue('One more floor can start a third request alongside the others.', '[data-increase="1"]');
+			return run('Three floors share the host. Watch lookups start while Blender is busy.');
+		}
+		if (workers || subscribed)
+			return cue('The mounted Blender still takes every preview. Open Node.js to send jobs to the queue.', pad(0));
+		if (!speed && !b.attempted) return run('Blender needs 500 ms. Can the same CPU serve a lookup in 80 ms?');
+		if (speed < 2) return cue('Try a 3× CPU. Each job gets faster on the same floor.', '[data-increase="4"]');
+		if (!b.ran) return finish('Still one floor. Check how long the first lookup waits.');
+		return cue('Add floors for parallel work, or open Node.js to move Blender to a worker.', pad(0));
+	}
+	if (speed) return slower;
+	if (floors) return cue('Use one floor for lookups. Spend the rest on workers.', '[data-decrease="1"]');
+	if (!workers) return cue('Rent a Blender slot to take one queued preview at a time.', '[data-increase="2"]');
+	if (!subscribed) return connect(3, 'Subscribe Blender to RabbitMQ with Fiber.');
+	if (workers === 1) return b.ran
+		? cue('The last preview missed its deadline. Add a second worker slot.', '[data-increase="2"]')
+		: run('Lookups have a free CPU. Can one worker finish every preview in time?');
+	return run('Watch the two slots take previews while Node.js serves lookups.');
 }
 function spread(b: Bench, board: Shift) {
 	const workers = b.pins.slice(0, 3);
@@ -349,18 +386,16 @@ export const lessons: readonly Lesson[] = [
 	practice(
 		'morning-edition/2',
 		'Read replicas',
-		(b) =>
-			!b.ran && b.pins[2]
+		(b) => {
+			if (!b.pins[0]) return connect(0, 'Reconnect the replica to receive copies.');
+			if (!b.pins[1]) return connect(1, 'Draw fiber from Node.js to the replica for public reads.');
+			return !b.ran && b.pins[2]
 				? finish('The replica is still copying. Check which version Rae gets after her save.')
 				: b.pins[2]
 					? socket(b, 1, 2, 'On Node.js, route reads With receipt to a shelf that already has the write.', 0)
-					: run('Compare Rae’s copy with a visitor’s using the arrows by the pallet.'),
-		'Visitors accept either edition. Rae needs the new nozzle immediately.',
-		(b) => {
-			if (!b.pins[0]) return connect(0, 'Reconnect the replica to receive copies.');
-			if (!b.pins[1])
-				return connect(1, 'Draw fiber from Node.js to the replica for public reads.');
+					: run('Compare Rae’s copy with a visitor’s using the arrows by the pallet.');
 		},
+		'Visitors accept either edition. Rae needs the new nozzle immediately.',
 	),
 	practice(
 		'edge-cdn/2',
@@ -600,5 +635,13 @@ export const lessons: readonly Lesson[] = [
 			b.pins[1] < 2
 				? socket(b, 2, 1, 'The rental limit caps the warm and peak hosts together.', 2)
 				: undefined,
+	),
+	practice(
+		'render-farm/2/extra',
+		'Local or dedicated',
+		previews,
+		(mark) => mark?.bufferFull
+			? 'The waiting place is full. The next request is lost at the Node.js inlet.'
+			: 'Watch where Blender runs. A lookup needs a free floor on Node.js.',
 	),
 ];

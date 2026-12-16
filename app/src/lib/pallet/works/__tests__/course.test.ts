@@ -60,7 +60,12 @@ it('holds the first request until play and puts an empty tray on the lift for th
 it('connects each visible module and queue turn to a valid setting', () => {
 	for (const s of [...campaign, ...extras.values()]) {
 		for (const socket of s.card.sockets) {
-			if (socket.jack !== undefined) expect(socket.options).toHaveLength(2);
+			if (socket.jack !== undefined) {
+				if (socket.dial) {
+					expect(socket.construction).toBe('source');
+					expect(socket.options.length).toBeGreaterThan(2);
+				} else expect(socket.options).toHaveLength(2);
+			}
 			if (socket.faces) expect(socket.faces).toHaveLength(socket.options.length);
 			if (socket.module) expect(socket.module.sprites).toHaveLength(socket.options.length);
 		}

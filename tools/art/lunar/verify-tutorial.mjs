@@ -80,8 +80,9 @@ try {
 	await hit('Lessons');
 	const keys = await page.locator('[data-lesson]').evaluateAll((nodes) => nodes.map((e) => e.dataset.lesson));
 	const count = keys.length;
-	assert.equal(count, 19);
+	assert.equal(count, 20);
 	assert.equal(keys[2], 'kits/app-outages/1');
+	assert.equal(keys.at(-1), 'kits/render-farm/2/extra');
 	await hit('Close lessons');
 	await hit('Show settings');
 	assert.notEqual(await follow.getAttribute('data-settings'), null);
@@ -98,6 +99,7 @@ try {
 		const key = keys[index - 1];
 		const workers = key === 'kits/app-outages/1';
 		const stack = key === 'kits/night/1/extra';
+		const local = key === 'kits/render-farm/2/extra';
 		const title = await lesson.innerText();
 		assert(title.startsWith('Tutorial ' + index + '/'), title);
 		console.log(title);
@@ -107,6 +109,17 @@ try {
 			await tap(page.locator('[data-turn="2"]'));
 			await hit('Finish');
 			assert.equal(await follow.getAttribute('data-turn'), '2');
+		}
+		if (key === 'kits/morning-edition/2') {
+			// A cable cut before the first run needs its own cue even when
+			// the replica is still receiving copies from the writer.
+			await hit('Remove building or cable');
+			await hit('Cut Node.js → Replica');
+			assert.notEqual(await follow.getAttribute('data-fiber'), null);
+			await tap(follow);
+			assert.equal(await follow.getAttribute('data-pad'), '1');
+			await tap(page.locator('[data-pad="3"]'));
+			assert.equal(await follow.getAttribute('data-pad'), '1');
 		}
 		for (let i = 0; i <= 30; i++) {
 			if (await page.locator('.result.passed').count()) break;
@@ -157,6 +170,23 @@ try {
 					assert.equal(await follow.getAttribute('aria-label'), label);
 				}
 			}
+			if (local) {
+				const controls = [
+					'▶ Run', 'Increase CPU speed', 'Increase CPU speed', 'Finish',
+					'Node.js · Fit parts', 'Remove Blender', 'Node.js · Remove module',
+					'Build Blender', 'Place Blender', 'Decrease CPU speed', 'Decrease CPU speed',
+					'Increase Workers', 'Fiber', 'Blender · Fiber', 'RabbitMQ · Fiber',
+					'▶ Run', 'Increase Workers', '▶ Run',
+				];
+				assert.equal(label, controls[i], 'Follow the real host tool and worker subscription');
+				const targets = page.getByRole('button', { name: 'Targets', exact: true });
+				if (i === 4) assert.match(await targets.innerText(), /Lookups in 80 ms · 0 < 4/);
+				if (i === 16) assert.match(await targets.innerText(), /Jobs on time · 3 < 4/);
+				if (i === 6 && !phone) {
+					await page.locator('.prompt button').press('Enter');
+					assert(await follow.evaluate((el) => el === document.activeElement));
+				}
+			}
 			if (stack && i === 0 && phone) {
 				await page.setViewportSize({ width: 320, height: 568 });
 			}
@@ -174,7 +204,7 @@ try {
 				assert((await follow.boundingBox()).x > before.x);
 				await page.waitForFunction(anchored);
 			}
-			if (!phone && index === 1) await page.keyboard.press('Enter');
+			if (!phone && (index === 1 || (local && i === 6))) await page.keyboard.press('Enter');
 			else await tap(follow);
 			if (stack && i === 1 && phone) await page.setViewportSize({ width: 390, height: 844 });
 			if (['▶ Run', 'Replay', 'Resume'].includes(label)) {

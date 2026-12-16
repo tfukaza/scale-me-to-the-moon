@@ -20,7 +20,7 @@ const pad: Partial<Record<NonNullable<Trace['steps'][number]['kind']>, number>> 
 	client: 0,
 	edge: 0,
 	app: 1,
-	balance: 1,
+	balance: 0,
 	primary: 2,
 	replica: 2,
 	cache: 2,
@@ -36,12 +36,12 @@ function describeVisit(step: Visit) {
 	if (step.rejected) return visitName(step) + ' (refused)';
 	return visitName(step) + (step.wait ? ' (' + Math.round(step.wait) + ' ms waiting)' : '');
 }
-function shipment(s: Slip, t: Trace, card: ArchiveCard, visitTimes: Activity, upload?: Trace) {
+function shipment(s: Slip, t: Trace, card: ArchiveCard, visitTimes: Activity, host: number, upload?: Trace) {
 	const at = origin(t),
 		key = t.key,
 		finish = Math.min(s.duration, end(t));
 	const kind = source(t);
-	const station = kind ? (pad[kind] ?? 1) : 1;
+	const station = kind === 'app' ? host : kind ? (pad[kind] ?? 0) : 0;
 	const via: Supply =
 		kind === 'edge' || kind === 'cache' ? 'cache' : kind === 'replica' ? 'secondary' : 'primary';
 	const label = 'Model ' + key;
@@ -104,12 +104,12 @@ function shipment(s: Slip, t: Trace, card: ArchiveCard, visitTimes: Activity, up
 		// handoffs identify the real origin reply and the route home.
 		const app = t.steps.find((x) => x.kind === 'app');
 		if (app?.rejected) {
-			record(finish, 1, 'drop', key, app.name + ' refused ' + label, 0);
+			record(finish, host, 'drop', key, app.name + ' refused ' + label, 0);
 		} else if (app && !accepted) {
 			const hop = t.replies?.find((reply) => reply.from === app.name);
 			const handled = record(
 				cpu?.start ?? (hop ? Math.min(finish, hop.at) : finish),
-				1,
+				host,
 				'work',
 				key,
 				app.name + ' handled ' + label,
@@ -120,9 +120,9 @@ function shipment(s: Slip, t: Trace, card: ArchiveCard, visitTimes: Activity, up
 		}
 	}
 	if (read && station === 4 && object) {
-		const fetch = record(object.end, 4, 'read', key, label + ' · S3 read', 1);
+		const fetch = record(object.end, 4, 'read', key, label + ' · S3 read', host);
 		if (object.input) Object.assign(fetch, object.input);
-	} else if (station > 1 && !stored && !accepted) {
+	} else if (station > 1 && station !== host && !stored && !accepted) {
 		const hop = t.replies?.findLast((reply) => reply.from === t.steps.at(-1)?.name);
 		record(
 			hop ? Math.min(finish, hop.at) : finish,
@@ -130,7 +130,7 @@ function shipment(s: Slip, t: Trace, card: ArchiveCard, visitTimes: Activity, up
 			t.ok ? (read ? 'read' : 'write') : 'drop',
 			key,
 			text,
-			1,
+			host,
 		);
 	}
 	const reply = record(
@@ -139,14 +139,14 @@ function shipment(s: Slip, t: Trace, card: ArchiveCard, visitTimes: Activity, up
 		!t.ok ? 'drop' : stored && !object ? 'write' : 'reply',
 		key,
 		text,
-		stored || !station || t.op === 'upload' ? undefined : 1,
+		stored || !station || t.op === 'upload' ? undefined : host,
 	);
 	if (stored && object) reply.completesService = true;
 	if (stamp || early) reply.contents = 'receipts';
 	// The customer still receives the reply at the dock. Point the player
 	// to its own service history, not the last machine to finish another job.
 	const visit = serviceFocus(t);
-	const where = visit?.kind && pad[visit.kind];
+	const where = visit?.kind === 'app' ? host : visit?.kind && pad[visit.kind];
 	if (visit && where !== undefined && !t.ok) {
 		reply.diagnosis = { pad: where, summary: message };
 	} else if (visit && where !== undefined && read) {
@@ -180,8 +180,8 @@ function attachReceipt(mark: Mark, receipt?: Mark) {
 // this board, so its original submission time survives the worker's new trace ID.
 export class ArchiveOrders {
 	private activity = new ArchiveActivity();
-	follow(traffic?: TrafficView, encoder?: string) {
-		this.activity = new ArchiveActivity(traffic, encoder);
+	follow(traffic?: TrafficView, encoder?: string, spare?: string) {
+		this.activity = new ArchiveActivity(traffic, encoder, spare);
 	}
 	private readonly first = new Map<string, Trace>();
 	private readonly worst = new Map<string, Trace>();
@@ -218,7 +218,8 @@ export class ArchiveOrders {
 		const slow = !worst || elapsed(t) > elapsed(worst);
 		if (slow) this.worst.set(op, t);
 		const slot = op + '/' + source(t) + '/' + Math.floor(t.start / 4000);
-		if (op === 'segment' && (slow || !this.samples.has(slot))) this.activity.observe(t);
+		if ((op === 'segment' || op === 'page' || op === 'view') && (slow || !this.samples.has(slot)))
+			this.activity.observe(t);
 		if (!this.samples.has(slot)) this.samples.set(slot, t);
 	};
 	describe(s: Slip, card: ArchiveCard, r: Readonly<Record<string, number>>) {
@@ -255,12 +256,15 @@ export class ArchiveOrders {
 				outcomes.set(t, s.mark(Math.min(s.duration, end(t)), 5, t.ok ? 'write' : 'drop', t.id, note));
 			} else {
 				const upload = t.op === 'upload' ? t : t.op === 'store' ? this.receipts.get(origin(t)) : undefined;
-				outcomes.set(t, shipment(s, t, card, this.activity.get(t), upload));
+				outcomes.set(t, shipment(s, t, card, this.activity.get(t), this.activity.appPad(t), upload));
 			}
 		}
 		for (const cut of card.load.drill ?? []) {
-			s.mark(cut.from * 1000, 0, 'work', 0, cut.site + ' lost power. Requests already inside may fail.');
-			s.mark(cut.until * 1000, 0, 'work', 0, cut.site + ' back online.');
+			const host = cut.site === 'Site A' ? 1 : this.activity.hasSpare ? 6 : undefined;
+			const start = cut.from * 1000, end = cut.until * 1000;
+			if (host !== undefined) s.mark(start, host, 'off', 0, cut.site + ' lost power. Requests already inside may fail.', undefined, end);
+			else s.mark(start, 0, 'work', 0, cut.site + ' lost power.');
+			s.mark(end, host ?? 0, 'work', 0, cut.site + ' back online.').completesService = true;
 		}
 		const box = (t?: Trace) => t && outcomes.get(t);
 		// One job produces at most seven machine events. Only examples enter

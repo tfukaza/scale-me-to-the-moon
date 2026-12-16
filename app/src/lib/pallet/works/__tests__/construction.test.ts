@@ -139,6 +139,30 @@ it('keeps a connected fiber removable when an unrelated input goes offline', () 
 	}
 });
 
+it('shares application routes on connected hosts while keeping each CPU and power lead independent', () => {
+	const shift = campaign.find((s) => s.key === 'kits/video-site/5')!;
+	const { card } = shift;
+	const pins = builds['video-site/5'];
+	const installed = new Playback(shift, pins);
+	const { fitted } = installed.receipt;
+	const detached = new Playback(shift, dismantle(card, pins, 6));
+	expect(installed.pinsByPad[1]).toEqual([1]);
+	expect(installed.pinsByPad[6]).toEqual([2]);
+	expect(installed.bays[6]).toMatchObject({ slot: 6, host: 6, installed: false });
+	expect(wireSlot(card, 6, 0, detached.receipt.fitted)).toBe(2);
+	expect(detached.pins).toEqual(pins.with(2, 0));
+	for (const peer of [3, 5]) {
+		const slot = wireSlot(card, 1, peer, fitted);
+		expect(slot).toBeGreaterThan(0);
+		expect(wireSlot(card, 6, peer, fitted)).toBe(slot);
+		expect(wireSlot(card, peer, 6, fitted)).toBe(slot);
+		expect(wireSlot(card, 6, peer, detached.receipt.fitted)).toBe(-1);
+		expect(installed.wires).toContainEqual([peer, 6]);
+		expect(detached.wires).toContainEqual([1, peer]);
+		expect(detached.wires).not.toContainEqual([peer, 6]);
+	}
+});
+
 it('ends local leases on demolition, including those carried in from an earlier shift', () => {
 	for (const goal of [4, 5, 6]) {
 		const video = campaign.find((s) => s.key === 'kits/video-site/' + goal)!;

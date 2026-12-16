@@ -1,4 +1,4 @@
-import { validLayout, type Layout } from './construction';
+import { foundations, validLayout, type Layout } from './construction';
 import { modulePins } from './modules';
 import type { Shift } from './catalog';
 
@@ -55,6 +55,9 @@ export function resume(
 			builds.set(board.key, pins);
 			const layout = data?.layouts?.[board.key];
 			if (validLayout(layout, board.card.pads.length)) layouts.set(board.key, layout);
+			else if (board.card.previousPadCount && validLayout(layout, board.card.previousPadCount)) {
+				layouts.set(board.key, foundations(board.card, pins, layout));
+			}
 		}
 	}
 	return { last, completed, builds, layouts };

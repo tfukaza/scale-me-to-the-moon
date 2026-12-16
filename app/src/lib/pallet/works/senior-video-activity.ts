@@ -35,11 +35,11 @@ function interval(traffic: TrafficView, stay?: TrafficStay): Interval | undefine
 }
 
 /** Both inline and background builds occupy S3 before their write commits. */
-function recordWrite(s: Slip, t: Trace, object: Interval, request?: RequestSlip, inline = false) {
+function recordWrite(s: Slip, t: Trace, object: Interval, request?: RequestSlip, inlineHost?: number) {
 	const label = 'Model ' + t.key;
 	if (object.start <= s.duration) {
 		const write = s.mark(object.start, 4, 'wait', t.key, label + ' · S3 writing', undefined, object.end);
-		if (!inline) Object.assign(write, object.input);
+		if (inlineHost === undefined) Object.assign(write, object.input);
 		write.deliveryId = t.id;
 		write.request = request;
 		write.order = request?.order;
@@ -48,7 +48,7 @@ function recordWrite(s: Slip, t: Trace, object: Interval, request?: RequestSlip,
 	}
 	if (object.end <= s.duration) {
 		const commit = s.mark(object.end, 4, 'write', t.key, label + ' · S3 stored');
-		if (inline && object.input) Object.assign(commit, { from: 1 }, object.input);
+		if (inlineHost !== undefined && object.input) Object.assign(commit, { from: inlineHost }, object.input);
 		commit.deliveryId = t.id;
 	}
 }
@@ -59,7 +59,16 @@ export class ArchiveActivity {
 	constructor(
 		private readonly traffic?: TrafficView,
 		private readonly encoder?: string,
+		private readonly spare?: string,
 	) {}
+
+	// Match the installed node, including failover. The two apps can run
+	// identical code while drawing different crews and losing power separately.
+	appPad(t: Trace) {
+		return this.spare && t.steps.some((step) => step.kind === 'app' && step.node === this.spare) ? 6 : 1;
+	}
+
+	get hasSpare() { return this.spare !== undefined; }
 
 	observe(t: Trace) {
 		if (!this.traffic) return;
@@ -86,10 +95,11 @@ export class ArchiveActivity {
 		const { encoder, object } = this.get(store ?? upload);
 		const label = 'Model ' + upload.key;
 		const node = upload.steps.find((step) => step.kind === 'app');
+		const host = this.appPad(upload);
 		const inline = upload.steps.at(-1)?.kind === 'object';
 		if (app && node) {
 			const text = node.name + (inline ? ' built inline · ' : ' handled ') + label;
-			const work = s.mark(app.start, 1, 'work', upload.key, text, undefined, app.end);
+			const work = s.mark(app.start, host, 'work', upload.key, text, undefined, app.end);
 			if (inline) work.localWorkKind = 'ffmpeg';
 			work.deliveryId = upload.id;
 			if (app.input) Object.assign(work, { from: 0 }, app.input);
@@ -102,13 +112,13 @@ export class ArchiveActivity {
 			Object.assign(reply, hop, { from, deliveryId: upload.id });
 			if (!receipt) reply.completesService = true;
 		};
-		if (app?.reply) acknowledge(app.reply, 1, 0, sample);
+		if (app?.reply) acknowledge(app.reply, host, 0, sample);
 		if (inline) {
-			if (object?.reply) acknowledge(object.reply, 4, 1);
-			if (object) recordWrite(s, upload, object, request, true);
+			if (object?.reply) acknowledge(object.reply, 4, host);
+			if (object) recordWrite(s, upload, object, request, host);
 			return;
 		}
-		if (broker?.reply) acknowledge(broker.reply, 3, 1);
+		if (broker?.reply) acknowledge(broker.reply, 3, host);
 		const pickup = encoder?.start ?? (store && store.start - transcodeMs(store.sizeMB ?? 0));
 		const accepted = broker?.end ?? Math.min(upload.start + upload.ms, pickup ?? s.duration);
 		const hold = s.mark(
@@ -121,7 +131,7 @@ export class ArchiveActivity {
 			pickup ?? s.duration,
 		);
 		hold.deliveryId = upload.id;
-		if (broker?.input) Object.assign(hold, { from: 1 }, broker.input);
+		if (broker?.input) Object.assign(hold, { from: host }, broker.input);
 		if (pickup === undefined) return;
 		const work = s.mark(
 			pickup,

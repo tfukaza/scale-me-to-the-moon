@@ -3,7 +3,7 @@ import { localArt, localStack, localRise } from './local-machine';
 import { platformLayout, platformsFor } from './platform';
 import { machineColumn } from '../../factory/machine-cycle';
 import { platformFloor, outputOffset, outletHeight, type PlacementPreview } from './platform-floor';
-import { wireSlot, type Layout, type CutHandle } from './construction';
+import { wirePairs, wireSlot, type Layout, type CutHandle } from './construction';
 import { lossLabels, paintPacketBurst } from './packet-burst';
 import { positions as vaultPositions } from '../vault.json';
 import { sockets as launchSockets } from './uplink.json';
@@ -131,7 +131,7 @@ export function geometry(
 ) {
 	const wide = width >= 740;
 	const minW = wide
-		? count > 3
+		? count === 7 ? 820 : count > 3
 			? 686
 			: 586
 		: platforms === 'stamps' || (platforms && count === 6)
@@ -193,7 +193,9 @@ export function geometry(
 	const rackHeight = recipeBank ? Math.max(305, Math.min(365, Math.floor((height - 204) / unit))) : 365;
 	const roof = localFloors ? localRise(localFloors) + 124 : 0;
 	const h = alignedSpan(
-		roof ? roof + foot + 26 : count === 6
+		roof ? roof + foot + 26 : count === 7
+			? compact ? 1060 + foot : Math.max(520, 163 + aisle + foot)
+			: count === 6
 			? compact
 				? 695 + gap + lower + foot
 				: controls
@@ -227,7 +229,19 @@ export function geometry(
 	const left = Math.max(83, w * 0.19, banks ? Math.ceil((paired ? 84 : 74) / unit) : 0),
 		right = w - left;
 	let positions: Point[];
-	if (count === 6) {
+	if (count === 7) {
+		// Two independent application decks share the client apron.
+		positions = b.compact
+			? [
+					pt(left, 210), pt(right, 153), pt(left, 470), pt(left, h - foot),
+					pt(right, h - foot), pt(left, 715), pt(right, 447),
+				]
+			: [
+					pt(w * 0.125, 246), pt(w * 0.38, 152), pt(w * 0.615, 146),
+					pt(w * 0.62, h - foot), pt(w * 0.855, h - foot),
+					pt(w * 0.855, 150), pt(w * 0.38, h - foot),
+				];
+	} else if (count === 6) {
 		positions = b.compact
 			? [
 					pt(left, crane ? 211 : 155),
@@ -359,7 +373,7 @@ export function printFloor(
 		.filter((i) => sample === undefined ? layout?.[i] !== null : i === sample)
 		.sort((i, j) => coords[i].y - coords[j].y);
 	const localDecks = coords.map(({ x, y }, i) => play.bays[i] &&
-		localStack(c, all[localArt], all[supportArt], x, y, stations[i]));
+		localStack(c, all[localArt], all[supportArt], x, y, stations[i], !!receipt.fitted?.[i]?.offline));
 	const storage = coords.map(({ x, y }) => intake(c, all[statusArt], all[receiptArt], x, y, 'pallet'));
 	const lines = new Map<number, ReturnType<typeof fiber>>();
 	const links = new Map<number, ReturnType<ReturnType<typeof fiber>['switchable']>>();
@@ -377,8 +391,12 @@ export function printFloor(
 	const port =
 		order.includes(0) && cargo === 'order' && stations[0].kind === 'client' ? modem(all[modemArt], coords[0]) : undefined;
 	const wires = sample !== undefined ? [] : play.wires.filter(([i, j]) => layout?.[i] !== null && layout?.[j] !== null);
-	const planned = candidate && wires.findIndex(([a, b]) => a === candidate[0] && b === candidate[1]);
-	if (planned === -1 && candidate) wires.push(candidate);
+	const planned = candidate ? wireSlot(shift.card, candidate[0], candidate[1], receipt.fitted) : -1;
+	if (planned >= 0 && !play.pins[planned]) {
+		for (const pair of wirePairs(shift.card, planned, receipt.fitted)) {
+			if (!wires.some(([i, j]) => i === pair[0] && j === pair[1])) wires.push(pair);
+		}
+	}
 	// The same site supports an open rack, local tool or fixed application.
 	const decks = new Set(platforms.keys());
 	const tasks = new Set<number>();
@@ -413,12 +431,13 @@ export function printFloor(
 			runs[k],
 			play.flights.duplex.has(key),
 		);
-		if (candidate && candidate[0] === i && candidate[1] === j) {
+		const index = wireSlot(shift.card, i, j, receipt.fitted);
+		if (planned >= 0 && index === planned) {
 			// Preview the same projected bends and jacks that will be installed.
 			// A red jacket marks a proposed removal, never a measured fault.
 			a.save();
 			a.globalAlpha = 0.78;
-			cable.install(a, planned === -1 ? '#8fffc5' : '#ff907f');
+			cable.install(a, play.pins[planned] ? '#ff907f' : '#8fffc5');
 			a.restore();
 			continue;
 		}
@@ -428,7 +447,6 @@ export function printFloor(
 		if (decks.has(j) || tasks.has(j)) aprons[j].push(() => cable.frontPlug(c, true));
 		// Use the same routed strand for the cut marker and its hit area.
 		if (cuts) {
-			const index = wireSlot(shift.card, i, j);
 			const point = cable.impact(false, 0.5);
 			if (point && index >= 0 && play.pins[index]) {
 				const label = shift.card.pads[i].name + ' → ' + shift.card.pads[j].name;
@@ -454,6 +472,7 @@ export function printFloor(
 			stations[i].encoder ||
 			stations[i].log ||
 			tasks.has(i) ||
+			receipt.fitted?.[i]?.slotSources ||
 			sources[i]?.length ||
 			(stations[i].broker && usesRim(stations[i].line))
 		)
@@ -609,7 +628,7 @@ export function printFloor(
 			const inUse = receipt.fitted?.[i];
 			const phase = active ? (reduced ? 2 : Math.floor(ratio * 6)) : 0;
 			if (!unplugged(i)) {
-				if (s.loss) c.globalAlpha = 0.4;
+				if (s.loss && !play.bays[i]) c.globalAlpha = 0.4;
 				const skin = faces[i];
 				const bay = play.bays[i];
 				if (bay) {
@@ -903,6 +922,15 @@ export function printFloor(
 			if (s.loss) c.globalAlpha = 0.4;
 			// Match the queue's lenses on the consumer's service wall.
 			// The near socket is primary. A second socket accepts overflow.
+			// Dedicated slots keep their own source even while a different lane is busy.
+			const slots = inUse?.slotSources;
+			if (slots && !inUse?.offline) {
+				for (let k = 0; k < slots.length; k++) {
+					const lane = slots[k];
+					const lit = !!s.worker?.slots[k];
+					frame(c, 3 + lane + (lit ? 2 : 0), x + (lane ? -36 : 12 + 24 * k), y + (lane ? 0 : 14 - 14 * k));
+				}
+			}
 			const inputs = sources[i];
 			if (inputs && !inUse?.offline) {
 				for (let k = 0; k < inputs.length; k++) {

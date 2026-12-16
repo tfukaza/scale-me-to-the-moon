@@ -9,6 +9,8 @@ export interface Pad {
 	name: string;
 	/** Another instance of the same application can edit its shared configuration. */
 	settingsFrom?: number;
+	/** Shared application tools and outgoing routes. Each host keeps its own CPU and client cable. */
+	routesFrom?: number;
 }
 export interface Socket {
 	/** The same routing choice controls the local module and the remote path. */
@@ -28,7 +30,7 @@ export interface Socket {
 	readSelection?: boolean;
 	/** Membership rule carried by the access Filter when it is installed. */
 	accessPolicy?: boolean;
-	/** Optional second endpoint. A cable fits position 1, position 0 unplugs. */
+	/** Optional second endpoint. A cable fits position 1, position 0 unplugs. A dial can then select higher levels. */
 	jack?: number;
 	/** Hardware the player can place independently of this cable. */
 	construction?: 'both' | 'source' | 'target';
@@ -93,7 +95,9 @@ export interface OrderCard {
 	/** Short promise for the folded order ticket. Full constraints stay in the brief. */
 	promise?: string;
 	lesson: string;
-	pads: readonly Pad[]; // 2–6 machines, indexed from 0
+	pads: readonly Pad[]; // indexed from 0
+	/** Layouts with this many foundations predate the appended pads. */
+	previousPadCount?: number;
 	/** Installed fibers remain visible even when this run sends no packets. */
 	links?: readonly (readonly [number, number])[];
 	sockets: readonly Socket[];
@@ -175,6 +179,8 @@ export interface Fitted {
 	policy?: Readonly<DispatchPolicy>;
 	/** Broker lanes in the order this consumer can take work. */
 	sources?: readonly (0 | 1)[];
+	/** Independent subscriptions on one deck, in physical workerSlot order. */
+	slotSources?: readonly (0 | 1)[];
 	/** A local output socket or a colocated archive. An archive can run without an encoder. */
 	encoder?: { readonly slots: number; readonly archive: boolean };
 	/** Replay positions of parcels emitted by this machine. */

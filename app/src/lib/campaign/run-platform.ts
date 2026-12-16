@@ -30,7 +30,7 @@ export interface PlatformObserver {
 	enqueue(id: number, step: number, at: number, queue: string): void;
 	requeue?(id: number, step: number, at: number, queue: string, eligible: number): void;
 	ready?(id: number, step: number, at: number): void;
-	dispatch(id: number, step: number, at: number, duration: number, throttled: boolean): void;
+	dispatch(id: number, step: number, at: number, duration: number, throttled: boolean, worker: string, slot: number): void;
 	crash(id: number, time: number, step: number, saved: number, retry: boolean): void;
 	repeat(id: number, step: number, at: number): void;
 	commit(id: number, step: number, at: number): void;
@@ -286,7 +286,7 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 				const duration = job.throttled
 					? 150
 					: (check ? 400 : step === 4 ? 500 : model ? 350 : 100) / (job.interrupted ? 2 : 1);
-				p.observe?.dispatch(r.id, step, at, duration, job.throttled);
+				p.observe?.dispatch(r.id, step, at, duration, job.throttled, slot.node, slot.index);
 				if (job.throttled) throttles++;
 				else {
 					if (model) active++;

@@ -50,6 +50,10 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 			stores: [db.id],
 			cache: undefined,
 		});
+	// One press represents both pools. Preserve the actual slot within
+	// each pool, even when the other line has no work or no subscriber.
+	const slotSources = workers.flatMap(({ slots, sources }) =>
+		Array<0 | 1>(slots).fill(sources[0] === main.id ? 0 : 1));
 	const duration = 18000,
 		dock = new Dock(duration);
 	const requests = load.orders.map(({ at, parts, interrupt }, i) => {
@@ -197,21 +201,24 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 			const mark = held.get(ticket(key, step));
 			if (mark) mark.retryAt = at;
 		},
-		dispatch(key, step, at, length, throttled) {
+		dispatch(key, step, at, length, throttled, workerId, slot) {
 			const id = ticket(key, step),
 				wait = held.get(id);
 			if (wait) {
 				wait.until = at;
 				held.delete(id);
 			}
-			const text =
-				name(key, step) + (throttled ? ' · provider full, retry in 150 ms' : ' · ' + length + ' ms');
+			const workerSlot = (workerId === worker.id ? 0 : worker.level) + slot;
+			const intake = (slotSources[workerSlot] === 0 ? 'Main ' : 'Express ') + (slot + 1);
+			const text = name(key, step) + ' · ' + intake +
+				(throttled ? ' · provider full, retry in 150 ms' : ' · ' + length + ' ms');
 			const m = dock.mark({
 				at: at + 4,
 				key: id,
 				pad: 3,
 				from: 2,
 				deliveryId: id,
+				workerSlot,
 				lane: wait?.lane,
 				urgent: wait?.urgent,
 				departed: at,
@@ -381,8 +388,8 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 		[
 			{},
 			{ tier: s.cpu },
-			{ lanes: s.split ? 2 : 1, policy: fifo, activity: retries.length ? retries : undefined },
-			{ tier: s.slots + s.spare },
+			{ lanes: s.split || s.spare ? 2 : 1, policy: fifo, activity: retries.length ? retries : undefined },
+			{ tier: slotSources.length, slotSources },
 			{},
 			{ offline: !s.context },
 		],

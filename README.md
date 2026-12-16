@@ -8,7 +8,7 @@ A real-time strategy game where you build, scale, and defend backend infrastruct
 
 ## Play Scale Me to the Moon
 
-Choose **Play Tutorial** to practice on the [rocket workshop floor](http://localhost:5173/tutorial). Follow the highlighted control, try a run and trace an empty reply back to its source. Pick any of 19 lessons. Practice saves separately from the campaign.
+Choose **Play Tutorial** to practice on the [rocket workshop floor](http://localhost:5173/tutorial). Follow the highlighted control, try a run and trace an empty reply back to its source. Pick any of 20 lessons, including [Local or dedicated](http://localhost:5173/tutorial?lesson=kits/render-farm/2/extra). Practice saves separately from the campaign.
 
 Choose **Play campaign** for the [v0.3 rocket workshop](docs/game/flight-workshop.md). Fit modules on Node.js, connect machines with fiber and follow real orders through 56 chapters and 116 goals. The campaign remembers your builds on this device.
 

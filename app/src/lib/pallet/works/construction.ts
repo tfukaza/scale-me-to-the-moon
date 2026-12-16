@@ -1,5 +1,5 @@
 import type { Point } from '../../game/polyline';
-import type { OrderCard } from './types';
+import type { OrderCard, Receipt } from './types';
 import type { geometry } from './floor';
 
 /** Relative half-tile coordinates keep saves independent of camera size.
@@ -67,8 +67,28 @@ export function dismantle(card: OrderCard, pins: readonly number[], pad: number)
 	});
 }
 
-export function wireSlot(card: OrderCard, a: number, b: number) {
-	return card.sockets.findIndex((s) => (s.pad === a && s.jack === b) || (s.pad === b && s.jack === a));
+// A live copy of an application shares its downstream cabling. The
+// independent power / ingress jack is always addressed on its own deck.
+function ownsJack(card: OrderCard, fitted: Receipt['fitted'], pad: number, jack: number) {
+	return pad === jack || (card.pads[pad]?.routesFrom === jack && !!fitted?.[pad] && !fitted[pad].offline);
+}
+
+export function wireSlot(card: OrderCard, a: number, b: number, fitted?: Receipt['fitted']) {
+	return card.sockets.findIndex((s) => s.jack !== undefined && (
+		(s.pad === a && ownsJack(card, fitted, b, s.jack)) ||
+		(s.pad === b && ownsJack(card, fitted, a, s.jack))
+	));
+}
+
+// Use exactly the same endpoints for installed strands and the preview.
+export function wirePairs(card: OrderCard, index: number, fitted: Receipt['fitted']) {
+	const pairs: [number, number][] = [];
+	const socket = card.sockets[index];
+	if (socket?.jack === undefined) return pairs;
+	for (let i = 0; i < card.pads.length; i++) {
+		if (ownsJack(card, fitted, i, socket.jack)) pairs.push([Math.min(i, socket.pad), Math.max(i, socket.pad)]);
+	}
+	return pairs;
 }
 
 function move(base: Point, by: Point): Point {

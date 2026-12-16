@@ -250,10 +250,22 @@ it('carries exactly one set of input and return hops for each accepted job throu
 			[3, 1],
 			[1, 0],
 		]) {
-			const path = hops.filter((m) => m.from === from && m.pad === pad);
+			const path = hops.filter((m) =>
+				(m.from === from || (from === 1 && m.from === 6)) && (m.pad === pad || (pad === 1 && m.pad === 6)),
+			);
 			expect(path).toHaveLength(count);
 			expect(new Set(path.map((m) => m.deliveryId)).size).toBe(count);
 			expect(path.every((m) => m.departed! < m.arrived!)).toBe(true);
+		}
+		for (const ingress of hops) {
+			if (ingress.from !== 0) continue;
+			const host = ingress.pad;
+			const legs = hops.filter((m) => m.deliveryId === ingress.deliveryId);
+			expect(legs).toEqual(expect.arrayContaining([
+				expect.objectContaining({ from: host, pad: 3 }),
+				expect.objectContaining({ from: 3, pad: host }),
+				expect.objectContaining({ from: host, pad: 0 }),
+			]));
 		}
 		const pickups = hops.filter((m) => m.from === 3 && m.pad === 4);
 		expect(pickups.every((m) => m.departed === m.at)).toBe(true);

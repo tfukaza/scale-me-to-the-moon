@@ -1,4 +1,4 @@
-// Run both groups, or pass "replicas" / "workers" to isolate a group.
+// Run all groups, or pass "replicas", "workers" or "sites" for a single group.
 // Each board starts in its own browser context. Only the player edits the save.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
@@ -6,7 +6,7 @@ import { site } from './campaign-site.mjs';
 import { buildMissing, wire } from './construction.mjs';
 
 const group = process.argv[2] ?? 'all';
-assert(['all', 'replicas', 'workers'].includes(group), 'Expected replicas or workers');
+assert(['all', 'replicas', 'workers', 'sites'].includes(group), 'Expected replicas, workers or sites');
 const browser = await chromium.launch();
 const click = (page, name) => page.getByRole('button', { name, exact: true }).click();
 const pad = (page, index) => page.locator(`[data-pad="${index}"]`);
@@ -34,7 +34,7 @@ async function finish(page, label, pass, expected) {
 	await page.locator('.result').waitFor();
 	await click(page, 'Targets');
 	const rows = await page.locator('dialog[open] .test b').allInnerTexts();
-	const values = rows.map((s) => parseFloat(s.split('→').at(-1)));
+	const values = rows.map((s) => parseFloat(s.split('→').at(-1).replace('$', '').replaceAll(',', '')));
 	await click(page, 'Close receipts');
 	console.log('  ' + label, values);
 	assert.deepEqual(values, expected, label);
@@ -215,9 +215,75 @@ async function workers(chapter, machine, service) {
 	});
 }
 
+async function sites() {
+	const place = async (page) => {
+		await page.locator('[data-build="6"]').click();
+		await page.locator('[data-foundation="6"]').click();
+		assert.match(await pad(page, 6).innerText(), /Unwired/);
+		assert.equal(await page.locator('[data-increase="2"]').count(), 0);
+		await pad(page, 6).click();
+		await pad(page, 0).click();
+		assert(await page.locator('[data-decrease="2"]').isDisabled());
+	};
+
+	await play('video-site&goal=1', async (page) => {
+		await finish(page, 'one CPU late', false, [240, 203, 0, 0, 35.5, 7]);
+		await increase(page, 1);
+		await finish(page, 'one host at 2×', true, [105, 63, 0, 0, 43.64, 8]);
+		await click(page, 'Undo');
+		await place(page);
+		const pair = [134, 62, 0, 0, 47.57, 7];
+		await finish(page, 'two hosts at 1×', true, pair);
+		await increase(page, 2);
+		await finish(page, 'faster B over budget', false, [77, 40, 0, 0, 55.57, 7]);
+		await page.locator('[data-decrease="2"]').click();
+		await page.locator('[data-remove]').click();
+		await page.locator('[data-cut="2"]').click();
+		assert.match(await pad(page, 6).innerText(), /Unwired/);
+		await click(page, 'Undo');
+		await page.locator('[data-remove]').click();
+		await pad(page, 6).click();
+		await page.locator('[data-build="6"]').waitFor();
+		await click(page, 'Undo');
+		await page.reload({ waitUntil: 'networkidle' });
+		await pad(page, 6).waitFor();
+		await pauseAndResume(page);
+		await finish(page, 'restored both hosts', true, pair);
+	});
+
+	await play('video-site&goal=5', async (page) => {
+		await place(page);
+		await increase(page, 2);
+		await pad(page, 2).click();
+		for (const [slot, part] of [[4, 1], [5, 3]]) {
+			await page.locator('[data-slot="' + slot + '"]').click();
+			await page.locator('[data-part="' + part + '"]').click();
+		}
+		await click(page, 'Close parts');
+		const protectedSites = [3, 79, 43, 106.81, 3, 1];
+		await finish(page, 'replica with both sites', true, protectedSites);
+		for (const [time, down] of [[5999], [6000, 1], [12000], [16000, 6], [22000], [6910, 1], [0]]) {
+			await page.getByRole('slider', { name: 'Replay' }).evaluate((el, ms) => {
+				el.valueAsNumber = ms;
+				el.dispatchEvent(new Event('input', { bubbles: true }));
+			}, time);
+			await page.waitForFunction((ms) => document.querySelector('input[aria-label="Replay"]').valueAsNumber === ms, time);
+			const outages = await page.locator('[data-pad].outage').evaluateAll((nodes) => nodes.map((el) => +el.dataset.pad));
+			assert.deepEqual(outages, down === undefined ? [] : [down], 'power at ' + time);
+		}
+		await pad(page, 6).click();
+		await click(page, 'Fit FFmpeg · Both hosts');
+		await page.locator('[data-local-seat="6"]').click();
+		await finish(page, 'shared inline build', false, [26, 2003, 468, 104.77, 0, 1]);
+		await wire(page, 6, 3);
+		await finish(page, 'reconnected RabbitMQ from B', true, protectedSites);
+	});
+}
+
 try {
-	if (group !== 'workers') await replicas();
-	if (group !== 'replicas') {
+	if (group === 'all' || group === 'sites') await sites();
+	if (group === 'all' || group === 'replicas') await replicas();
+	if (group === 'all' || group === 'workers') {
 		await workers('render-farm', 'blender', 500);
 		await workers('upload-intake', 'celery', 160);
 	}

@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { extras, gradKits, juniorKits } from '../catalog';
+import { campaign } from '../course';
 import { hasCampaign, record, resume } from '../progress';
 
 function store() {
@@ -20,6 +21,21 @@ function store() {
 	};
 }
 const [a, b] = gradKits;
+
+it('keeps old foundation offsets and places only a leased host on the new pad', () => {
+	const video = campaign.find((s) => s.key === 'kits/video-site/5')!;
+	const saves = store();
+	const fixed = { x: 0, y: 0 };
+	const layout = [fixed, fixed, fixed, { x: -1, y: -1 }, fixed, { x: 2, y: 0 }];
+	for (const speed of [0, 1, 2, 3]) {
+		const pins = video.card.start.with(2, speed);
+		record(saves, video, pins, [video.key], [video], false, layout);
+		const restored = resume(saves, [video]);
+		expect(restored.completed).toContain(video.key);
+		expect(restored.builds.get(video.key)).toEqual(pins);
+		expect(restored.layouts.get(video.key)).toEqual([...layout, speed ? fixed : null]);
+	}
+});
 
 it('migrates a saved Clone switch and direct filter together, preserving later custom wiring', () => {
 	const landing = juniorKits.find((s) => s.key === 'kits/celebrity/2')!;

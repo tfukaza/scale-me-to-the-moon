@@ -15,12 +15,12 @@ export function attachment<T extends Socket>(
 // A second host runs the same code but owns a different file and CPU.
 // The socket stays on its original pad so existing saves keep their meaning.
 export function localBays(card: OrderCard, pins: readonly number[]) {
-	return card.pads.map(({ settingsFrom }, pad): LocalBay | undefined => {
-		const slot = card.sockets.findIndex((s) => s.local?.host === (settingsFrom ?? pad));
+	return card.pads.map(({ settingsFrom, routesFrom }, pad): LocalBay | undefined => {
+		const slot = card.sockets.findIndex((s) => s.local?.host === (routesFrom ?? settingsFrom ?? pad));
 		const socket = card.sockets[slot];
 		if (!socket?.local) return;
 		return {
-			...socket.local, slot, installed: pins[slot] === socket.local.value,
+			...socket.local, host: routesFrom === undefined ? socket.local.host : pad, slot, installed: pins[slot] === socket.local.value,
 			cable: socket.jack === undefined ? undefined : socket.pad,
 		};
 	});

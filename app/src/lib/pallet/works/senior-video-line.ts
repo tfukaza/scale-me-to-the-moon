@@ -40,7 +40,7 @@ export interface ArchiveCard extends Omit<Fixture<InstallationParts, string>, 't
 
 // Translate fitted parts into installed machines. Each app gets the same routes.
 // The existing stations own processing, delivery, charges, cache hits and failover.
-function assemble(p: InstallationParts) {
+export function assemble(p: InstallationParts) {
 	const board = makeInstallation();
 	const fiber = install(board, 'fiber', 0, 210, 'clients');
 	const add = (tool: Tool, level = 1, b = false) => {
@@ -103,7 +103,11 @@ export function runArchive(card: ArchiveCard, pins: readonly number[], seed: num
 	};
 	const orders = new ArchiveOrders();
 	const { model, duration } = videoPlan(load, board, seed, orders.observe);
-	orders.follow(model.floor?.()?.traffic, board.nodes.find((n) => n.tool === 'encode')?.id);
+	orders.follow(
+		model.floor?.()?.traffic,
+		board.nodes.find((n) => n.tool === 'encode')?.id,
+		board.nodes.find((n) => n.tool === 'app' && n.settings.site === 'Site B')?.id,
+	);
 	model.advanceTo(duration);
 	const metrics = orders.metrics(model.metrics());
 	const slip = new Slip(duration);
@@ -126,14 +130,15 @@ export function runArchive(card: ArchiveCard, pins: readonly number[], seed: num
 				activity,
 			},
 			{ offline: !p.log && !p.report },
+			{ tier: p.spare, offline: !p.spare, activity },
 		],
 	);
 	for (const mark of receipt.marks) {
 		if (
-			mark.pad === 1 ||
+			mark.pad === 1 || mark.pad === 6 ||
 			mark.pad === 3 ||
 			mark.pad === 4 ||
-			(mark.pad === 0 && mark.deliveryId !== undefined && mark.from === 1)
+			(mark.pad === 0 && mark.deliveryId !== undefined && (mark.from === 1 || mark.from === 6))
 		) {
 			activity.push(mark);
 		}

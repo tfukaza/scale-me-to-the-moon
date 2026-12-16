@@ -3,17 +3,19 @@
 	import { localIcon, localArt } from './local-machine';
 	import type { LocalBay } from './local-bay';
 
-	let { art, bay, armed, select, drag }: {
+	let { art, bay, armed, select, drag, shared = false }: {
 		art: YardArt;
 		bay: LocalBay;
 		armed: boolean;
+		shared?: boolean;
 		select: () => void;
 		drag: () => void;
 	} = $props();
 	const labels = { ffmpeg: 'FFmpeg', sqlite: 'SQLite', celery: 'Celery', blender: 'Blender' };
 	const name = $derived(labels[bay.machine]);
 	const fiber = $derived(bay.cable !== undefined && bay.installed);
-	const action = $derived(fiber ? 'Route via RabbitMQ' : (bay.installed ? 'Remove ' : 'Fit ') + name);
+	const action = $derived((fiber ? 'Route via RabbitMQ' : (bay.installed ? 'Remove ' : 'Fit ') + name) +
+		(shared ? ' · Both hosts' : ''));
 	function icon(canvas: HTMLCanvasElement) {
 		const c = canvas.getContext('2d')!;
 		c.clearRect(0, 0, 48, 40);
@@ -35,7 +37,7 @@
 	}}
 >
 	<canvas width="48" height="40" {@attach icon}></canvas>
-	<span>{name}</span>
+	<span>{name}{shared ? ' ×2' : ''}</span>
 	<b aria-hidden="true">{fiber ? '↗' : bay.installed ? '−' : '+'}</b>
 </button>
 <style>

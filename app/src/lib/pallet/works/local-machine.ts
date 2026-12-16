@@ -50,11 +50,12 @@ export function localIcon(c: CanvasRenderingContext2D, img: HTMLImageElement, ma
 // own reservations, including accept work while a neighbor is still busy.
 export function localStack(
 	target: CanvasRenderingContext2D, img: HTMLImageElement, support: HTMLImageElement, x: number, y: number, station: StationView,
+	disconnected = false,
 ) {
 	const lanes = station.localCpus;
 	const shade = lanes.length > 1 ? shadedTier(img, x, y, pitch, frames.deck[0]) : undefined;
 	return (machine: LocalMachine | undefined, reduced: boolean, host: number) => {
-		const stopped = !!station.loss;
+		const stopped = disconnected || !!station.loss;
 		if (!lanes.length) {
 			const working = station.local && station.local.mark.localWorkKind === machine;
 			paintLocal(target, img, x, y, machine, working ? reduced ? 0.5 : station.localProgress : -1,

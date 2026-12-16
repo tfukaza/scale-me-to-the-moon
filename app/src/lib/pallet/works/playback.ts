@@ -1,4 +1,5 @@
 import { isDispatch } from './platform';
+import { wirePairs } from './construction';
 import { localBays } from './local-bay';
 import { modulePins } from './modules';
 import type { Joint } from '../../game/packet-mark';
@@ -115,9 +116,7 @@ export function connections(
 		// Switching off a host or unplugging a different input cannot
 		// remove this cable. Only measured traffic animates the strand.
 		if (jack === undefined || !pins[index]) continue;
-		const i = Math.min(pad, jack),
-			j = Math.max(pad, jack);
-		pairs.set(i * 10 + j, [i, j]);
+		for (const pair of wirePairs(shift.card, index, receipt.fitted)) pairs.set(pair[0] * 10 + pair[1], pair);
 	}
 	return [...pairs.values()];
 }

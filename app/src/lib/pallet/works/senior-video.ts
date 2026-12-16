@@ -9,12 +9,14 @@ import type { Line } from './types';
 // follow the player's installation through all six loads.
 const pads = deck(
 	['client', 'Crews'],
-	['app', 'Node.js'],
+	['app', 'Node.js A'],
 	['store', 'PostgreSQL'],
 	['queue', 'RabbitMQ'],
 	['worker', 'FFmpeg + S3'],
 	['store', 'Receipts'],
+	['app', 'Node.js B'],
 );
+pads[6].routesFrom = 1; // Same build policy, independent speed and power.
 const pin = mount<InstallationParts>();
 const sockets = [
 	pin(
@@ -34,13 +36,13 @@ const sockets = [
 		'Node.js in A handles both reads and builds. Each level rents more processing power for $8/hr.',
 		positions([1, 2, 3], '× A'),
 	),
-	pin(
-		1,
+	wired(0, pin(
+		6,
 		'spare',
 		'Site B',
-		'A second host in B handles traffic alongside A. It rents for $8/hr per level. With two apps and no CDN, NGINX in A adds $4/hr.',
+		'Fiber to Crews starts the $8/hr rental. Each CPU level adds $8/hr. A second host shares the routes and tools. Without CDN, NGINX in A adds $4/hr.',
 		[['No B', 0], ...positions([1, 2, 3], '× B')],
-	),
+	), 'source'),
 	pin(
 		2,
 		'writer',
@@ -211,6 +213,7 @@ export const seniorVideo: Line<ArchiveCard> = {
 		goal: i + 1,
 		id: 'video-site',
 		pads,
+		previousPadCount: 6,
 		sockets,
 		cargo: 'order',
 	})),

@@ -160,9 +160,11 @@ it('shows unsampled builds and both acknowledgements without letting the ACK con
 	const held = slow.flights.legs.find(
 		(f) => f.cable === 34 && f.mark.key === 944 && f.start > 879 && f.start < 880,
 	)!;
-	const ack = slow.flights.legs.find(
-		(f) => f.mark.deliveryId === held.mark.deliveryId && f.reverse && f.cable === 13,
-	)!;
+	// This build arrived through B. Its acknowledgement runs forward on
+	// the 3–6 strand, while A's would run in reverse on 1–3.
+	const pair = slow.flights.legs.filter((f) => f.mark.deliveryId === held.mark.deliveryId && f.cable === 36);
+	expect(pair.map((f) => [f.mark.from, f.mark.pad])).toEqual([[6, 3], [3, 6]]);
+	const ack = pair[1];
 	expect(ack.end).toBeLessThan(held.start);
 	slow.seek(ack.end);
 	expect(slow.stations[3].line.depth).toBeGreaterThan(0);

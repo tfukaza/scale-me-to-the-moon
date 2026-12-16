@@ -474,7 +474,13 @@ try {
 					await openRack(page, pad, tap);
 					await install(j, module.parts[value]);
 				} else if (jack !== undefined) {
-					await wire(page, pad, jack, tap);
+					if (!value || !plan.start[j]) await wire(page, pad, jack, tap);
+					const initial = Math.max(1, plan.start[j]);
+					if (value > 0) {
+						for (let k = 0; k < Math.abs(initial - value); k++) {
+							await pick('[data-' + (initial < value ? 'increase' : 'decrease') + '="' + j + '"]');
+						}
+					}
 				} else await pick('[data-turn="' + j + '"]');
 				continue;
 			}
