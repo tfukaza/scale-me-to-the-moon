@@ -28,6 +28,15 @@ export interface Joint {
 export interface Mark {
 	/** The broker can hold two different deliveries of the same business key. */
 	deliveryId?: number;
+	/** A reader advances on a retained log without removing the receipt.
+	 * Entry identifies the append. Slot is its zero-based place on the roll,
+	 * just before removal for expiry. Retained counts rows after the event. */
+	log?: {
+		readonly action: 'append' | 'expire' | 'skip' | 'pickup';
+		readonly entry: number;
+		readonly slot: number;
+		readonly retained: number;
+	};
 	/** Earliest instant this failed delivery may leave the broker again. */
 	retryAt?: number;
 	/** Physical source queue, independent of the parcel's service class. */

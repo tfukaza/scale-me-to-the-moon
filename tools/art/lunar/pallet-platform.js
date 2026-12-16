@@ -1,5 +1,6 @@
 // Field-replaceable Node.js modules. The bays and the turret on the service
 // spine share a flush mounting plane. No stretching or re-projection at runtime.
+import { Shape } from 'three';
 import { releaseFrame } from './models.js';
 import { finish } from './clockwork.js';
 import { lamp, panel, tau } from './mechanics.js';
@@ -84,24 +85,12 @@ function foundation(m, frontWell) {
 		wall(-24, -65, 3, 59, 13, 0.8, ink);
 		for (let i = -6; i <= 6; i++) wall(-24 + i * 4.5, -65, 3.75, 2, 12, 1, steel);
 	}
-	// Power hub at the rear. The six-sided cover picks up the Node.js form.
-	for (const [h, r, depth, c] of [
-		[1, 19, 4, ink],
-		[5, 18, 2.5, steel],
-		[7.5, 17, 10, pine],
-		[17.5, 18, 2, nickel],
-		[19.5, 17, 3, sage],
-		[22.5, 13, 1, pine],
-		[23.5, 11, 1, ink],
-	])
-		m.hex(-42, -42, h, r, depth, c).rotation.y = Math.PI / 4;
-	for (const side of [-1, 1]) {
-		const d = side * 15;
-		m.post(-42 + d, -42 - d, 1, 4, 10, pine);
-		m.post(-42 + d, -42 - d, 11, 3.9, 1.2, steel);
-		m.post(-42 + d, -42 - d, 12.2, 2.5, 1.2, nickel);
-	}
-	for (const n of [-1, 0, 1]) m.block(-31.2, -31.2, 12 + n * 2.7, 12, 1, 1.2, steel).rotation.y = Math.PI / 4;
+	if (frontWell) {
+		// The loop's fixed race and both service conduits share this hub.
+		m.hex(-42, -42, 0.85, 23, 3.5, ink).rotation.y = Math.PI / 4;
+		m.hex(-42, -42, 4.35, 22, 5, pine).rotation.y = Math.PI / 4;
+		m.hex(-42, -42, 9.35, 22.3, 1.5, steel).rotation.y = Math.PI / 4;
+	} else fan(m);
 	for (const sign of [-1, 1]) {
 		const port = sign * pitch;
 		m.tube(
@@ -127,10 +116,91 @@ function foundation(m, frontWell) {
 	// Two full tiles along +X from the left well and +Z from the right.
 	// The diagonal contacts now meet directly, without patch jacks.
 	if (frontWell) well(m, pitch, pitch);
+}
+
+// Keep the closed two-socket plinth and its existing disconnect.
+function fan(m) {
+	for (const [h, r, depth, c] of [
+		[1, 19, 4, ink],
+		[5, 18, 2.5, steel],
+		[7.5, 17, 10, pine],
+		[17.5, 18, 2, nickel],
+		[19.5, 17, 3, sage],
+		[22.5, 13, 1, pine],
+		[23.5, 11, 1, ink],
+	])
+		m.hex(-42, -42, h, r, depth, c).rotation.y = Math.PI / 4;
+	for (const side of [-1, 1]) {
+		const d = side * 15;
+		m.post(-42 + d, -42 - d, 1, 4, 10, pine);
+		m.post(-42 + d, -42 - d, 11, 3.9, 1.2, steel);
+		m.post(-42 + d, -42 - d, 12.2, 2.5, 1.2, nickel);
+	}
+	for (const n of [-1, 0, 1]) m.block(-31.2, -31.2, 12 + n * 2.7, 12, 1, 1.2, steel).rotation.y = Math.PI / 4;
 	m.post(-42, -42, 24.5, 4.5, 1, nickel);
 	for (let i = 0; i < 8; i++) {
 		const a = (tau * i) / 8;
 		m.block(-42 + 7 * Math.sin(a), -42 + 7 * Math.cos(a), 24.5, 3.5, 5, 1, steel).rotation.y = a + 0.4;
+	}
+}
+
+// One event-loop head per editable Node.js deck. The six-sided shuttle
+// lifts on paired guides to let the counterweights circle the spindle.
+function spindle(m, phase) {
+	const hub = -42;
+	const lift = [0, 2, 6, 8, 6, 2, 0][phase];
+	const turn = [0, 0.04, 0.2, 0.5, 0.8, 0.96, 0][phase] * Math.PI;
+	const center = 30 + lift;
+	const yaw = Math.PI / 4;
+	const rake = Math.PI / 9;
+	const leaf = 0x5db66f;
+	const enamel = 0x247346;
+	const rim = 0x9bdaa4;
+	for (const [h, r, height, c] of [
+		[10.85, 22, 2, enamel],
+		[12.85, 21.6, 1, leaf],
+		[13.85, 19.8, 0.6, ink],
+	])
+		m.hex(hub, hub, h, r, height, c).rotation.y = yaw;
+	m.ring(hub, hub, 14.5, 15, 0.78, steel);
+	m.post(hub, hub, 14.45, 10, 2.8, pine);
+	m.post(hub, hub, 17.25, 8.8, 1.5, nickel);
+	if (phase !== 6) m.post(hub, hub, 18.75, 5.5, 9 + lift, iron);
+	for (const sign of [-1, 1]) {
+		const a = yaw + Math.PI / 2 + turn;
+		const x = hub + sign * 15 * Math.sin(a);
+		const z = hub + sign * 15 * Math.cos(a);
+		m.hex(x, z, 14.7, 4.6, 2.8, steel).rotation.y = a;
+		m.hex(x, z, 17.5, 4.35, 1.2, phase && phase !== 6 ? rim : sage).rotation.y = a;
+		m.post(x, z, 18.7, 1.85, 0.7, ink);
+		const offset = sign * 6;
+		m.post(hub + offset, hub - offset, 15, 2.4, 4.3, pine);
+		m.post(hub + offset, hub - offset, 19.3, 2.2, 1.2, steel);
+		if (phase !== 6) m.post(hub + offset, hub - offset, 20.5, 1.45, 8 + lift, nickel);
+	}
+	if (phase === 6) return;
+	// The tool face leans back in its yoke. Both raised letters are
+	// continuous castings in that same plane, including their bevel.
+	for (const [r, d, c] of [
+		[15, 6, pine],
+		[14.2, 6.8, leaf],
+		[13.4, 7.4, rim],
+		[12, 8, enamel],
+	]) {
+		const plate = m.hex(hub, hub, center - d / 2, r, d, c);
+		plate.rotation.set(Math.PI / 2 - rake, yaw, 0, 'YXZ');
+	}
+	const offset = 3.95 * Math.SQRT1_2 * Math.cos(rake);
+	for (const points of [
+		[[-4, 5], [-1.6, 5], [-1.6, -3.6], [-3, -5], [-6.5, -5], [-8, -3.5], [-8, -1], [-5.8, -1], [-5.8, -3], [-4, -3]],
+		[[1, 4], [2, 5], [7.5, 5], [7.5, 3], [3.3, 3], [3.3, 1], [6.7, 1], [8, 0], [8, -4], [7, -5], [1, -5], [1, -3], [5.7, -3], [5.7, -1], [2.2, -1], [1, 0]],
+	]) {
+		const shape = new Shape();
+		shape.moveTo(...points[0]);
+		for (let i = 1; i < points.length; i++) shape.lineTo(...points[i]);
+		shape.closePath();
+		const letter = m.profile(shape, hub + offset, hub + offset, center + 3.95 * Math.sin(rake), 1.2, chalk);
+		letter.rotation.set(-rake, yaw, 0, 'YXZ');
 	}
 }
 
@@ -538,6 +608,7 @@ function lock(m) {
 }
 
 const builders = {
+	spindle,
 	router,
 	lock,
 	inlet,
@@ -558,7 +629,8 @@ export function platformFrame(row, phase, width, height, ox, oy, size, route, re
 			builders[row](m, phase, route);
 			// Bake smaller, separately lit stock models at their native density.
 			for (let n = start; n < scene.children.length; ++n) {
-				if (row === 'clone') scene.children[n].renderOrder = reverse ? scene.children.length - n : n;
+				if (row === 'clone' || row === 'spindle')
+					scene.children[n].renderOrder = reverse ? scene.children.length - n : n;
 				if (size === 1) continue;
 				scene.children[n].position.multiplyScalar(size);
 				scene.children[n].scale.multiplyScalar(size);

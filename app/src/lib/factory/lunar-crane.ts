@@ -13,7 +13,7 @@ export function cranePose(elapsed: number, still: boolean) {
 
 // Samples run from the winding drum around the sheave, then vertically
 // through the repeating cable. Only a glint is added to the baked glass.
-function opticalSignal(
+export function opticalSignal(
 	ctx: Surface,
 	path: readonly number[],
 	x: number,

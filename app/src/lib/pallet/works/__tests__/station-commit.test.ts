@@ -7,9 +7,16 @@ import { builds } from './course-fixture';
 it('puts the new edition on the shelf once, without sending it back through the lift on commit', () => {
 	const run = new Playback(campaign[0], builds['first-server/1']);
 	const store = run.stations[2];
-	for (const at of [13, 44]) {
+	for (const at of [0, 12.999]) {
+		run.seek(at);
+		expect(store.shelf).toEqual([{ key: 0, version: 1 }]);
+		expect(store.work).toBeUndefined();
+		expect(store.last).toBeUndefined();
+	}
+	for (const at of [13, 27, 44.999]) {
 		run.seek(at);
 		expect(store.work?.mark).toMatchObject({ op: 'write', at: 13, until: 45, version: 2 });
+		expect(store.work?.tray).toMatchObject({ start: 13, end: 45, order: { write: true, version: 2 } });
 		expect(store.shelf).toEqual([{ key: 0, version: 1 }]);
 	}
 	for (const at of [45, 49]) {
@@ -19,14 +26,40 @@ it('puts the new edition on the shelf once, without sending it back through the 
 		expect(store.work).toBeUndefined();
 	}
 	expect(run.stations[1].work?.mark).toMatchObject({ at: 49, op: 'reply' });
-	run.seek(88);
-	expect(store.work?.mark).toMatchObject({ op: 'read', until: 120, version: 2 });
+	for (const at of [88, 104, 119.999]) {
+		run.seek(at);
+		expect(store.work?.mark).toMatchObject({ op: 'read', until: 120, version: 2 });
+		expect(store.shelf).toEqual([{ key: 0, version: 2 }]);
+	}
+	run.seek(120);
+	expect(store.work).toBeUndefined();
 	run.seek(44);
 	expect(store.shelf).toEqual([{ key: 0, version: 1 }]);
 	expect(store.work?.mark.at).toBe(13);
 	run.seek(49);
 	expect(store.work).toBeUndefined();
 	expect(store.shelf).toEqual([{ key: 0, version: 2 }]);
+	run.seek(0);
+	expect(store.shelf).toEqual([{ key: 0, version: 1 }]);
+	expect(store.work).toBeUndefined();
+});
+
+it('keeps each replica edition visible until application and traces stale readback to its source', () => {
+	const key = 'morning-edition/2';
+	const board = campaign.find((s) => s.key === 'kits/' + key)!;
+	const late = new Playback(board, board.card.start);
+	const stale = late.receipt.marks[late.problem];
+	expect(stale.at).toBe(154);
+	expect(stale.diagnosis).toEqual({ pad: 3, summary: 'Rae · Replica v1 · need v2' });
+	expect(stale.input?.text).toContain('PostgreSQL v2');
+	const fixed = new Playback(board, builds[key]);
+	expect(fixed.passed).toBe(true);
+	expect(fixed.receipt.marks.some((m) => m.diagnosis)).toBe(false);
+	for (const at of [0, 44, 45, 154, 228.999, 229, 250, 0, 154]) {
+		fixed.seek(at);
+		expect(fixed.stations[2].shelf).toEqual([{ key: 0, version: at < 45 ? 1 : 2 }]);
+		expect(fixed.stations[3].shelf).toEqual([{ key: 0, version: at < 229 ? 1 : 2 }]);
+	}
 });
 
 it('keeps standalone writes and reads visible even when an earlier commit changes the exposed rows', () => {

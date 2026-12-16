@@ -1,0 +1,88 @@
+import { expect, it } from 'vitest';
+import { juniorRecords } from '../junior-records';
+import { LogTrace } from '../log-trace';
+
+function trace(goal: number, ...pins: number[]) {
+	const card = juniorRecords.cards.find((c) => c.id === 'indexes' && c.goal === goal)!;
+	return new LogTrace(juniorRecords.run(card, pins, 7143).marks);
+}
+
+it('retains the original sheet after pickup and preserves its identity as older entries expire', () => {
+	const log = trace(1, 1, 0, 0);
+	log.seek(0);
+	expect(log.events.map((e) => e.action)).toEqual(['append', 'pickup']);
+	expect(log.entries.map((m) => m.version)).toEqual([1]);
+	log.seek(4000);
+	const edited = log.entries[1];
+	expect(log.entries.map((m) => m.version)).toEqual([1, 2]);
+	log.seek(8000);
+	expect(log.events.map((e) => [e.action, e.entry, e.at, e.slot])).toEqual([
+		['expire', 1, 8000, 0],
+		['pickup', 2, 8000, 0],
+	]);
+	expect(log.entries).toHaveLength(1);
+	expect(log.entries[0]).toBe(edited);
+	log.seek(12000);
+	expect(log.entries[0]).toBe(edited);
+	log.seek(-Infinity);
+	expect(log.entries).toEqual([]);
+	expect(log.events).toEqual([]);
+	log.seek(8000);
+	expect(log.entries[0]).toBe(edited);
+});
+
+it('reports skipped work without deleting the retained receipt', () => {
+	const log = trace(1, 0, 0, 0);
+	log.seek(8000);
+	expect(log.events.map((e) => e.action)).toEqual(['expire', 'skip']);
+	expect(log.entries[0].log?.entry).toBe(2);
+});
+
+it('shows both distinct stamps on the roll as soon as the reader takes its copies', () => {
+	const log = trace(2, 1, 1, 1);
+	log.seek(12999);
+	expect(log.events.map((e) => e.action)).toEqual(['append']);
+	expect(log.entries.map((m) => m.key)).toEqual([2, 2]);
+	log.seek(13000);
+	expect(log.entries.map((m) => m.log?.entry)).toEqual([1, 2]);
+	expect(log.events.map((e) => [e.action, e.at, e.mark.at, e.entry, e.slot])).toEqual([
+		['pickup', 13000, 13004, 1, 0],
+		['pickup', 13000, 13004, 2, 1],
+	]);
+	log.seek(15000);
+	expect(log.entries.map((m) => m.log?.entry)).toEqual([1, 2]);
+});
+
+it('rewinds a batched expiry to the two original positions', () => {
+	const log = trace(2, 1, 0, 0);
+	for (const end of [13000, 15000]) {
+		log.seek(12999);
+		expect(log.entries).toHaveLength(2);
+		log.seek(end);
+		expect(log.entries).toEqual([]);
+		expect(log.events.map((e) => [e.action, e.entry, e.slot, e.retained])).toEqual([
+			['expire', 1, 0, 1],
+			['expire', 2, 1, 0],
+		]);
+	}
+});
+
+it('removes only the sheet displaced by a full partition', () => {
+	const card = juniorRecords.cards[1];
+	if (card.work.op !== 'replay') throw Error('Expected a log');
+	const events = Array.from({ length: 98 }, (_, i) => ({
+		at: 2000 + i,
+		id: i === 0 ? 5 : 2,
+		version: 1,
+		part: 0,
+	}));
+	const r = juniorRecords.run({ ...card, work: { ...card.work, events } }, [1, 1, 1], 7143);
+	const log = new LogTrace(r.marks);
+	log.seek(2097);
+	expect(log.events.map((e) => [e.action, e.entry])).toEqual([
+		['expire', 2],
+		['append', 98],
+	]);
+	expect(log.entries.map((m) => m.deliveryId).slice(0, 3)).toEqual([1, 3, 4]);
+	expect(log.entries.length).toBe(log.events.at(-1)?.retained);
+});

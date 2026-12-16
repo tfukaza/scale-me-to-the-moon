@@ -1,6 +1,8 @@
 import { platformLayout, platformsFor } from './platform';
 import { platformFloor, type PlacementPreview } from './platform-floor';
 import { chamberArt, platformArt, couplingArt, supportArt, fittingArt } from './platform-art';
+import { logArt, logFloor } from './log-floor';
+import { modem, modemArt } from './modem';
 import { uplink, uplinkArt } from './uplink';
 import { encoderArt, encoderFloor } from './encoder-floor';
 import { printerArt, printerFloor } from './printer-floor';
@@ -73,6 +75,8 @@ export async function worksArt() {
 			fittingArt,
 			dispatch,
 			uplinkArt,
+			modemArt,
+			logArt,
 			encoderArt,
 			processorArt,
 			returnArt,
@@ -298,9 +302,11 @@ export function printFloor(
 	const platforms = new Map<number, ReturnType<typeof platformFloor>>();
 	for (const platform of platformsFor(shift.card))
 		platforms.set(platform.pad, platformFloor(c, all, coords[platform.pad], platform, play.pins, shift.card));
+	const port =
+		cargo === 'order' && stations[0].kind === 'client' ? modem(all[modemArt], coords[0]) : undefined;
 	const runs = loom(b.w, b.h, coords, play.wires, platforms);
 	if (surface) {
-		workshopDeck(surface, all[deckTileSheet], b, coords, platforms, runs);
+		workshopDeck(surface, all[deckTileSheet], b, coords, platforms, runs, port);
 		a.clearRect(0, 0, b.w, b.h);
 	}
 	for (const i of order) {
@@ -335,6 +341,7 @@ export function printFloor(
 			stations[i].kind === 'cache' ||
 			receipt.fitted?.[i]?.offline ||
 			stations[i].encoder ||
+			stations[i].log ||
 			faces[i] === printerArt ||
 			sources[i]?.length ||
 			(stations[i].broker && usesRim(stations[i].line))
@@ -451,7 +458,8 @@ export function printFloor(
 			if (!inUse?.offline) {
 				if (s.loss) c.globalAlpha = 0.4;
 				const skin = faces[i];
-				if (s.encoder) encoderFloor(c, all[encoderArt], x, y, s.encoder, screen, play.pace, reduced);
+				if (s.log) logFloor(c, all['kafka'], all[logArt], x, y, s.log, screen, play.pace, reduced);
+				else if (s.encoder) encoderFloor(c, all[encoderArt], x, y, s.encoder, screen, play.pace, reduced);
 				else if (skin === printerArt)
 					printerFloor(c, all[printerArt], x, y, inUse?.tier ?? 1, s.worker, reduced);
 				else if (skin === 'elasticsearch' && active)
@@ -463,6 +471,16 @@ export function printFloor(
 						case 'client': {
 							if (cargo === 'order') {
 								const reply = play.liftReply;
+								if (i === 0)
+									port?.paint(
+										c,
+										screen,
+										reduced || now === 0 || now === receipt.duration,
+										play.dispatched?.request
+											? screen - play.pace.screenAt(play.dispatched.request.at)
+											: Infinity,
+										reply ? screen - play.pace.screenAt(reply.at) : Infinity,
+									);
 								const step =
 									reduced || now === receipt.duration || play.chosen === reply
 										? 5
@@ -483,6 +501,7 @@ export function printFloor(
 									step,
 									now,
 									packetContents(play.preview, true),
+									play.dock,
 								);
 								break;
 							}

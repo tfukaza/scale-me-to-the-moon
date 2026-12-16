@@ -12,6 +12,10 @@ export function workshopDeck(
 	anchors: readonly Point[],
 	platforms: { has(i: number): boolean },
 	runs: readonly Point[][],
+	port?: {
+		west: number;
+		drop(ctx: CanvasRenderingContext2D, side: number, skirt: number): void;
+	},
 ) {
 	const { w, h, compact } = board;
 	const unit = Number(surface.dataset.unit);
@@ -33,6 +37,7 @@ export function workshopDeck(
 	surface.style.maxHeight = '';
 	const ctx = surface.getContext('2d')!;
 	ctx.imageSmoothingEnabled = false;
+	port?.drop(ctx, side, skirt);
 	const cx = Math.round(w / 2);
 	const cy = Math.round(h / 2);
 	let u0 = Infinity,
@@ -64,6 +69,9 @@ export function workshopDeck(
 		return x >= depth || y >= depth || (x >= Math.ceil(depth / 2) && y >= Math.floor(depth / 2));
 	}
 	function contains(u: number, v: number) {
+		// Leave a stepped opening for the suspended modem strands. Cut only
+		// the exposed corner, never a tile under the next row of machines.
+		if (port && cx + 24 * (u - v) - 24 < port.west && cy + 14 * (u + v) < anchors[0].y + 98) return false;
 		const left = u - u0,
 			right = u1 - u - 1,
 			back = v - v0,

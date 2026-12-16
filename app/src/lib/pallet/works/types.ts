@@ -74,6 +74,8 @@ export interface OrderCard {
 	promise?: string;
 	lesson: string;
 	pads: readonly Pad[]; // 2–6 machines, indexed from 0
+	/** Installed fibers remain visible even when this run sends no packets. */
+	links?: readonly (readonly [number, number])[];
 	sockets: readonly Socket[];
 	/** Optional on-machine controls in socket order. */
 	controls?: readonly FloorControl[];
@@ -108,6 +110,8 @@ export interface Line<T extends OrderCard = OrderCard> {
 }
 
 export interface Fitted {
+	/** Visible rows before the first packet, restored on rewind. */
+	initialShelf?: readonly { key: number; version: number }[];
 	/** A complete machine history when the journal keeps only selected examples. */
 	activity?: readonly Mark[];
 	lanes?: 1 | 2;

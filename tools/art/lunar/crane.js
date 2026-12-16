@@ -178,15 +178,15 @@ function derrick(m, pose) {
 	for (const x of [-22.1, -1.9]) smallScrew(x, 23.15, 72);
 }
 
-function lattice(m, pose) {
+function lattice(m, pose, span) {
 	const { strut, shaft, smallScrew } = m;
 	const at = jib(pose);
-	const end = at(boomLength, 0, 0);
+	const end = at(span, 0, 0);
 	// Two tapered Warren trusses, tied together by transverse bars.
-	const bays = 9;
+	const bays = Math.max(3, Math.round(span / 24));
 	const joint = (n, s, upper) => {
 		const t = n / bays;
-		return at(boomLength * t, s * (10.5 - 5.5 * t), upper ? 14 - 7 * t : -10 + 4 * t);
+		return at(span * t, s * (10.5 - 5.5 * t), upper ? 14 - 7 * t : -10 + 4 * t);
 	};
 	for (const s of [-1, 1]) {
 		for (const above of [false, true]) {
@@ -207,8 +207,8 @@ function lattice(m, pose) {
 		}
 		// Suspension stays on either side of the mast sheaves.
 		const from = [3, 6 * s, 138],
-			to = at(boomLength - 16, 5 * s, 11);
-		strut(at(boomLength - 16, 5 * s, 6), to, 2.1, wine);
+			to = at(span - 16, 5 * s, 11);
+		strut(at(span - 16, 5 * s, 6), to, 2.1, wine);
 		shaft(...to, 2.55, 3.4, red);
 		shaft(...to, 1.05, 3.95, nickel);
 		strut(from, to, 0.89, pewter);
@@ -231,7 +231,7 @@ function lattice(m, pose) {
 	}
 	// Twin staggered sheaves give both fibre jackets a clear vertical fall.
 	for (const s of [-1, 1]) {
-		const p = at(boomLength + s * 6, s * 8, 0);
+		const p = at(span + s * 6, s * 8, 0);
 		strut(end, p, 4, iron);
 		for (const side of [-1, 1]) shaft(p[0], p[1] + side * 3.5, p[2], 10.6, 1.2, wine);
 		shaft(...p, sheave - 2.75, 6.5, iron);
@@ -240,18 +240,18 @@ function lattice(m, pose) {
 		m.wheel(p[0], p[1] + 5.3, p[2], 6.4, 12, iron, pose * 0.1);
 		shaft(p[0], p[1] + 7.3, p[2], 2.3, 1.5, trim);
 		// A narrow keeper across the axle prevents the fibre riding off.
-		strut([p[0], p[1] + 7, p[2]], at(boomLength - 19, s * 8 + 7, 0), 1.8, s > 0 ? enamel : wine);
+		strut([p[0], p[1] + 7, p[2]], at(span - 19, s * 8 + 7, 0), 1.8, s > 0 ? enamel : wine);
 	}
 }
 
-export function crane(m, pose, stage=()=>{}) {
+export function crane(m, pose, stage = () => {}, span = boomLength) {
  stage(0);
 	pedestal(m);
 	stage(1); cabin(m);
 	stage(2); derrick(m, pose);
-	stage(3); lattice(m, pose);stage(4);
+	stage(3); lattice(m, pose, span);stage(4);
 	for (const s of [-1, 1]) {
-		const curve = opticalRun(pose, s);
+		const curve = opticalRun(pose, s, span);
 		const conduit = (path, r, c) => m.part(new T.TubeGeometry(path, 380, r, 16, false), 0, 0, 0, c);
 		conduit(curve, 3.35, finish(0x202e38));
 		conduit(strand(curve, 1.18), 2.58, finish(0x627880));
@@ -262,7 +262,7 @@ export function crane(m, pose, stage=()=>{}) {
 		// Ferrules and a ribbed strain relief move with each payout.
 		const length = curve.getLength();
 		for (let i = 0; i <= 6; i++) {
-			const t = (boomLength + s * 6 + 34 + i * 2.25) / length;
+			const t = (span + s * 6 + 34 + i * 2.25) / length;
 			const p = curve.getPointAt(t),
 				q = curve.getPointAt(t + 2.2 / length);
 			m.strut(

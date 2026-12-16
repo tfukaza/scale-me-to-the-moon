@@ -1,6 +1,7 @@
 import { jobs } from '../receipts.json';
-import { stamp } from '../cargo';
-import { frames, sockets } from './uplink.json';
+import { packet, stamp } from '../cargo';
+import type { DockTrace } from './dock-trace';
+import { frames, sockets, holds } from './uplink.json';
 import { frames as pieces } from './parts.json';
 import { frames as stops } from './returns.json';
 import { receiptRack } from './returns';
@@ -23,10 +24,17 @@ export function uplink(
 	phase: number,
 	now: number,
 	idleContents?: Mark['contents'],
+	dock?: DockTrace,
 ) {
 	const bad = delivery?.op === 'drop' || (delivery?.slip && (!delivery.slip.complete || delivery.slip.late));
 	const step = delivery ? phase : 0;
 	stamp(c, machine, x, y, frames[step && bad ? step + 5 : step]);
+	if (dock)
+		for (let i = 0; i < dock.pending.length; i++) {
+			const { request, band } = dock.pending[i];
+			const [u, v] = holds[i];
+			packet(c, x + u, y - 16 + v + 5, band, request.operation !== 'Read');
+		}
 	// A save prints proof of the committed parts. Only a clone brings them back.
 	if (delivery?.stage === 'Save receipt') return;
 	// Keep the dispatch inspectable in transit, but clear its physical lift.

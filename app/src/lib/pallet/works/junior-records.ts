@@ -12,6 +12,7 @@ const logPads = pads(
 	['worker', 'Indexer'],
 	['store', 'Search'],
 );
+const logLinks = [[1, 2], [2, 3]] as const;
 const logTools = [
 	{
 		...recovery[0],
@@ -34,11 +35,13 @@ const indexCards: RecordCard[] = [
 		goal: 1,
 		cargo: 'order',
 		title: 'A changed nozzle',
+		promise: 'Nozzle v2 · ≤1 retained',
 		brief:
 			'Nozzle 1 changes at 4 s. Search loses its reader from 1 to 8 s. Keep at most one receipt on reconnect and return v2 by 12 s.',
 		lesson:
 			'The first receipt can expire because its revision was already stored. The retained edit still needs a reader that starts before it.',
 		pads: logPads,
+		links: logLinks,
 		sockets: logTools,
 		start: [0, 0, 0],
 		work: {
@@ -61,11 +64,13 @@ const indexCards: RecordCard[] = [
 		goal: 2,
 		cargo: 'order',
 		title: 'The same cone twice',
+		promise: 'Cone v1 · 1 index write',
 		brief:
 			'Two presses send cone 2 v1 at 2 and 4 s. The reader is down from 1 to 13 s. Return that cone by 15 s with one index write. The roll has room for both.',
 		lesson:
 			'The offset locates retained work. It cannot recover expired entries or tell that two different receipts describe the same cone.',
 		pads: logPads,
+		links: logLinks,
 		sockets: logTools,
 		start: [1, 0, 0],
 		work: {

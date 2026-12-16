@@ -2,7 +2,6 @@ import { inspectOrder, piece, requestSlip } from '../../game/resources/order';
 import { fill, lookup } from '../../game/resources/cache';
 import { messageHopMs } from '../../game/traffic';
 import { LockReservations } from '../../game/resources/locks';
-import { Log } from '../../game/resources/log';
 import { RowStore } from '../../game/resources/rows';
 import { storedRow, tagAt, Trial, type Tags, type Wiring } from './records-core';
 
@@ -161,113 +160,7 @@ export function insertRows(t: Trial, w: Wiring, input: Inserts) {
 	}
 }
 
-export interface Updates {
-	op: 'replay';
-	down: number;
-	up: number;
-	events: readonly { at: number; id: number; version: number; part?: number }[];
-	kit?: { at: number; id: number; version: number; part: number; deadline: number };
-}
-
-export function replay(t: Trial, w: Wiring, data: Updates) {
-	const log = new Log<Updates['events'][number]>(w.retention);
-	const kit = data.kit;
-	const index = new RowStore<{ id: number; version: number; part: number }>({
-		id: 'id',
-		group: 'id',
-		order: [],
-		buckets: 1,
-	});
-	const consume = (skip: boolean) => {
-		log.consume('history', Infinity, (event) => {
-			const { id, version } = event;
-			if (skip) {
-				t.count('skipped');
-				t.mark(t.now, 2, 'drop', id, 'Resume at tail · skipped v' + version, 1, undefined, version);
-				return true;
-			}
-			const start = t.lanes.reserve(3, t.now, 20);
-			t.mark(
-				t.now,
-				2,
-				'read',
-				id,
-				'Read event from ' + event.at + ' ms · v' + version,
-				1,
-				undefined,
-				version,
-			);
-			t.at(start + 20, () => {
-				if (w.dedup && index.primary.get(id)?.version === version) {
-					t.mark(t.now, 3, 'read', id, 'Already indexed v' + version, 2, undefined, version);
-					return;
-				}
-				index.seed({ id, version, part: event.part ?? 0 });
-				t.count('writes');
-				t.metrics.set('version', index.primary.get(id)!.version);
-				const saved = t.mark(t.now, 3, 'write', id, 'Search now returns v' + version, 2, undefined, version);
-				if (kit) {
-					const dispatched = piece(event.part ?? 0, id, version);
-					const row = index.primary.get(id)!;
-					saved.stage = 'Stored';
-					saved.request = requestSlip(event.at, 'Update', 'Blueprint', String(id), [dispatched]);
-					Object.assign(saved, inspectOrder([dispatched], [piece(row.part, row.id, row.version)]));
-				}
-			});
-			return true;
-		});
-	};
-	t.at(data.down, () => t.mark(t.now, 2, 'off', 0, 'Reader offline', undefined, data.up));
-	for (const event of data.events)
-		t.at(event.at, () => {
-			log.append(event, event.id);
-			t.mark(t.now, 1, 'write', event.id, 'Appended v' + event.version, 0, undefined, event.version);
-			if (event.at < data.down || event.at >= data.up) consume(false);
-		});
-	t.at(data.up, () => {
-		log.expire(t.now, (r) => {
-			t.count('expired');
-			t.mark(t.now, 1, 'drop', r.id, 'Expired entry from ' + r.at + ' ms');
-		});
-		const retained = log.snapshot().retained;
-		t.count('retained', retained);
-		t.mark(t.now, 2, 'work', 0, 'Reconnected · ' + retained + ' retained');
-		consume(!w.resume);
-	});
-	if (kit) {
-		t.at(kit.at, () => {
-			const start = t.lanes.reserve(3, t.now, 20);
-			const request = requestSlip(kit.at, 'Read', 'Blueprint', String(kit.id));
-			t.mark(start, 3, 'read', kit.id, 'Look up blueprint ' + kit.id, 0, start + 20);
-			t.at(
-				start,
-				() => {
-					const row = index.primary.get(kit.id);
-					const wanted = piece(kit.part, kit.id, kit.version);
-					const actual = row ? [piece(row.part, row.id, row.version)] : [];
-					const check = inspectOrder([wanted], actual, start + 20 - kit.at, kit.deadline - kit.at);
-					t.count('delivered', Number(check.slip.complete && !check.slip.late));
-					const reply = t.mark(
-						start + 20,
-						0,
-						'reply',
-						kit.id,
-						'Blueprint ' +
-							kit.id +
-							(row ? ' · v' + row.version : ' · missing') +
-							' · ' +
-							(t.metrics.get('writes') ?? 0) +
-							' index writes',
-						3,
-					);
-					Object.assign(reply, check);
-					reply.request = request;
-				},
-				'sample',
-			);
-		});
-	}
-}
+export { replay, type Updates } from './records-replay';
 
 type Verdict = 'accepted' | 'outbid' | 'closed' | 'busy' | 'invalid';
 interface Entry {

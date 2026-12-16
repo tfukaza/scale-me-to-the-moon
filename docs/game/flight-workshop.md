@@ -85,6 +85,24 @@ At 0 seconds the clip follows an allowed lookup. At 5 seconds a private hit slip
 
 Follow the three red plates to Redis and the moving lens to Elasticsearch. The cache claw still uses the same shelf anchors as the CDN. An old citation can come from either the saved answer or the index. A generated answer enters Redis only on completion. Two overlapping misses both cost tokens. Evicting an edited key also keeps an older, unfinished generation from putting it back.
 
+## The crane and its staging rack
+
+[Watch the modem at 1×](recordings/modem-dock.mp4). The crane carries two strands over the west edge. Follow the green glint toward the drum as a call starts and the blue one out when a reply lands. The length of the boom and the sweep of its head never change the simulated arrival time. The four native booms share the original crane model and camera.
+
+The lift holds the incoming kit before dispatch. Its three side pockets keep the oldest outstanding request slips visible until the matching replies arrive. They can clear out of order. In the first scene the save clears at 53 ms and the printer issues a receipt. The read that starts at 75 ms gets a copy at 128 ms. In the second scene, starting at 13 seconds, several crews call at once. The pockets show a sample of the recorded calls. They impose no limit on concurrency. Rebuild the clip with `node tools/art/lunar/record-pace.mjs modem`.
+
+### Which receipts survive a disconnect?
+
+[The same cone twice](http://localhost:5173/campaign?chapter=indexes&goal=2) gives Kafka two distinct receipts for the same cone revision. The two paper slots on the reel show those original entries. Replaying either one lifts the slip and puts it back. Changing retention or the saved offset changes what the reader can fetch. The cables stay in place when the reader has nothing to fetch.
+
+| Run with a saved offset | Observe at reconnect | Customer result |
+| --- | --- | --- |
+| 8 s retention | Both papers disappear. Neither reaches the reader. | The cone is missing. |
+| 20 s, every event | The reader takes two copies and the second waits behind the first. | The cone returns, but two writes exceed the limit of one. |
+| 20 s, if changed | Both receipts still arrive. Search finds the revision on the second check. | One write and the correct cone. |
+
+In [A changed nozzle](http://localhost:5173/campaign?chapter=indexes&goal=1), expiring the first receipt is safe because the index already stored its revision. Jumping to the tail misses the later edit. Both exercises have two receipts. A longer stream would need a moving window on the reel.
+
 ## A copy, a save receipt and a job ID
 
 [Follow the three trips at 1×](recordings/save-and-clone.mp4) on [The new nozzle](http://localhost:5173/campaign?chapter=first-server). The blue tray belongs to Clone. The lit lead on the platform tells you which tool is replying. The moving pulse on the long fiber carries that reply.

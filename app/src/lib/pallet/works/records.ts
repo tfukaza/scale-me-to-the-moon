@@ -82,17 +82,19 @@ export const records: Line<RecordCard> = {
 			if (box && notes.length) receipt.review = { box, note: notes.join(' · ') };
 		}
 		if (work.op === 'replay' && work.kit) {
+			receipt.stops = receipt.marks.flatMap((m, i) => (m.log?.action === 'append' || m.slip ? [i] : []));
 			const box = receipt.marks.find((m) => m.request?.operation === 'Read');
+			const retained = count('retained') + ' retained';
+			const duplicates = count('unchanged');
 			if (box)
 				receipt.review = {
 					box,
-					note:
-						count('expired') +
-						' expired · ' +
-						count('retained') +
-						' retained · ' +
-						count('skipped') +
-						' skipped on reconnect',
+					note: duplicates
+						? retained +
+							' · ' +
+							duplicates +
+							(duplicates === 1 ? ' duplicate ignored' : ' duplicates ignored')
+						: count('expired') + ' expired · ' + retained + ' · ' + count('skipped') + ' skipped',
 				};
 		}
 		if (work.op === 'read' && work.bundle) {

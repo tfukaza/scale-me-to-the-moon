@@ -30,6 +30,7 @@ const modes = [
 	'printer',
 	'cache',
 	'access',
+	'modem',
 ];
 if (!modes.includes(name)) throw Error('Choose ' + modes.join(', '));
 mkdirSync(output, { recursive: true });
@@ -58,8 +59,9 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	const tower = { deviceScaleFactor: 4, viewport: { width: 1360, height: 747 } };
 	const opener = { deviceScaleFactor: 2, viewport: { width: 960, height: 540 } };
 	const phone = { deviceScaleFactor: 2, viewport: { width: 390, height: 844 }, hasTouch: true };
+	const port = {deviceScaleFactor:1.25, viewport:{width:1360,height:816}};
 	const camera =
-		name === 'jobs' ? phone : name === 'opener' ? opener : floors ? tower : pad ? close : adjacent ? deck : wide;
+		name === 'modem' ? port : name === 'jobs' ? phone : name === 'opener' ? opener : floors ? tower : pad ? close : adjacent ? deck : wide;
 	const page = await browser.newPage(camera);
 	const path = site + '/campaign?chapter=' + chapter + '&goal=' + goal + (extra ? '&extra=1' : '');
 	const key = chapter + '/' + goal;
@@ -140,7 +142,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	);
 	const done = once(encoder, 'exit');
 	try {
-		if (!build && !closeup && !floors)
+		if (!build && !closeup && !floors && name !== 'modem')
 			await page.getByRole('button', { name: '▶ Run', exact: true }).evaluate((b) => b.click());
 		if (skip) await page.clock.runFor(skip * 1000);
 		// Start both runs at 1×. Then use Replay to follow just the first job.
@@ -159,6 +161,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 					console.log(clip, stop, await page.locator('.cutaway canvas').getAttribute('aria-label'));
 				}
 			}
+			if(name === 'modem' && f === fps) await page.getByRole('button',{name:'▶ Run',exact:true}).click();
 			if (name === 'platform') await demonstrate(page, f);
 			if (name === 'router' || swap) await owners(page, f);
 			if (adjacent) await placeRouter(page, f);
@@ -470,7 +473,11 @@ async function compare() {
 	console.log(path);
 }
 try {
-	if (name === 'access') {
+	if (name === 'modem') {
+		await film('first-server',1,13);
+		await film('catalog',1,6);
+		await stitch(['first-server','catalog'],'modem-dock');
+	} else if (name === 'access') {
 		// First a miss behind Filter, then the same restricted hit in each orientation.
 		await film('knowledge-assistant', 2, 5, { clip: 'check', pad: 1 });
 		await film('knowledge-assistant', 2, 6, {

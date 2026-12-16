@@ -239,6 +239,21 @@ export function platformFloor(
 				c.translate(0, -tierRise);
 			}
 			c.drawImage(img, 0, offline ? 1248 : 1088, 256, 160, x - 128, y - 101, 256, 160);
+			// The event loop follows this deck's measured motor strokes.
+			// Neither a queued load nor a parked probe engages the head.
+			const stroke = lane(frame, bays[0].index, lower).phase || lane(frame, bays[1].index, lower).phase;
+			const spindle = offline ? 6 : ghost ? 0 : reduced && stroke ? 3 : stroke;
+			c.drawImage(
+				img,
+				256 + (spindle % 3) * 64,
+				1184 + Math.floor(spindle / 3) * 64,
+				64,
+				64,
+				x - 32,
+				y - 109,
+				64,
+				64,
+			);
 			if (offline) c.drawImage(img, 304, 96, 48, 48, x - 24, y - 103, 48, 48);
 			const support = all[supportArt];
 			if (lower) c.drawImage(support, offline ? 256 : 0, 0, 256, 256, x - 128, y - 197, 256, 256);

@@ -121,6 +121,7 @@ type Reading = {
  * grants reserve time. Only the event at the end of service may mutate storage. */
 export class PacketLine {
 	readonly marks: Mark[] = [];
+	readonly initialShelves: readonly (readonly { key: number; version: number }[])[];
 	readonly received: Reading[] = [];
 	readonly blocked = new Map<Demand, Mark>();
 	/** One lookup per demand. Busy is sampled at admission, before any disk wait. */
@@ -191,6 +192,9 @@ export class PacketLine {
 				if (plan.copy) this.stores[1].seed(row);
 			}
 		}
+		// Capture exposed rows after routing the seed data, before any
+		// request has a chance to replace them. No synthetic write or trip.
+		this.initialShelves = this.stores.map((_, disk) => this.exposed(disk));
 		for (const d of load.requests) this.at(d.at, () => this.send(d));
 		if (load.down !== undefined && this.capacity[load.down])
 			this.mark(this.appPad(load.down), 'off', 0, 'App offline for this wave.');
@@ -241,6 +245,20 @@ export class PacketLine {
 	}
 	private diskPad(i: number) {
 		return this.plan.embedded ? this.appPad(i) : i === 1 ? this.load.secondary! : 2;
+	}
+	/** The two front pockets face the lift. Keep the admission snapshot
+	 * in its existing pocket where possible, even for matching silhouettes. */
+	private exposed(disk: number, focus?: RecordItem) {
+		const rows: { key: number; version: number }[] = [];
+		for (const row of this.stores[disk].primary.values()) {
+			if (rows[0]?.key === row.key) continue;
+			const item = row.key === focus?.key ? focus : row;
+			rows.push({ key: item.key, version: item.version });
+			if (rows.length === 2) break;
+		}
+		if (focus && !rows.some((row) => row.key === focus.key))
+			rows[1] = { key: focus.key, version: focus.version };
+		return rows;
 	}
 	private send(d: Demand) {
 		const { plan: p, now: t } = this;
@@ -480,7 +498,8 @@ export class PacketLine {
 			);
 			// The sled exposes the requested row. A write carries its new edition
 			// on the lift until its commit actually changes the row below.
-			mark.shelf = stored ? [{ key: d.key % 3, version: stored.version }] : [];
+			mark.stockKey = d.key;
+			mark.shelf = stored ? this.exposed(disk, stored) : [];
 		});
 		this.at(slot.end, () => {
 			if (this.failed(disk)) {
@@ -533,7 +552,7 @@ export class PacketLine {
 			target = this.diskPad(disk);
 		this.stores[disk].seed(row);
 		this.stats.committed++;
-		this.mark(
+		const commit = this.mark(
 			target,
 			'write',
 			d.key,
@@ -541,7 +560,9 @@ export class PacketLine {
 			undefined,
 			undefined,
 			row.version,
-		).completesService = true;
+		);
+		commit.completesService = true;
+		commit.stockKey = d.key;
 		if (p.purge && p.cache)
 			this.at(t + hop, () => {
 				const old = this.copies.get(row.code);
@@ -590,7 +611,7 @@ export class PacketLine {
 					target,
 					undefined,
 					row.version,
-				);
+				).stockKey = d.key;
 				if (p.sync) this.returnTo(d, pad, target, row, 'primary');
 			});
 		}

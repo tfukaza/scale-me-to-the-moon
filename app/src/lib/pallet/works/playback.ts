@@ -7,6 +7,8 @@ import { EncoderTrace } from './encoder';
 import { ModuleTrace, type ModuleFrame } from './module-trace';
 import type { Receipt, Mark, Check, Machine, Fitted } from './types';
 import { Intake, spillDuration } from '../progress';
+import { DockTrace } from './dock-trace';
+import { LogTrace } from './log-trace';
 import { BrokerTrace } from './broker-trace';
 import { WorkerTrace } from './worker-trace';
 import { FlightTrace, trafficMarks } from './flight-trace';
@@ -81,6 +83,14 @@ export function connections(
 			j = Math.max(from, pad);
 		pairs.set(i * 10 + j, [i, j]);
 	}
+	// A stopped reader still has physical links. Only its observed
+	// deliveries can light them.
+	for (const [from, to] of shift.card.links ?? []) {
+		if (receipt.fitted?.[from]?.offline || receipt.fitted?.[to]?.offline) continue;
+		const i = Math.min(from, to),
+			j = Math.max(from, to);
+		pairs.set(i * 10 + j, [i, j]);
+	}
 	// A connected but idle Router still has a physical fiber.
 	for (const [index, { jack, pad, module }] of shift.card.sockets.entries()) {
 		if (module?.outputs && isDispatch(module.input)) {
@@ -139,6 +149,7 @@ export class StationView {
 	readonly intake = new Intake();
 	readonly line: QueueLine;
 	readonly broker?: BrokerTrace;
+	readonly log?: LogTrace;
 	readonly worker?: WorkerTrace;
 	readonly pickup: readonly number[];
 	private readonly stays: TrafficStay[] = [];
@@ -149,6 +160,7 @@ export class StationView {
 	work?: Stroke;
 	reject?: Mark;
 	loss?: Mark;
+	private readonly initialShelf: readonly Item[];
 	readonly shelf: Item[] = [];
 	readonly waiting: Mark[] = [];
 	cacheProgress = 0;
@@ -161,7 +173,13 @@ export class StationView {
 		readonly encoder?: EncoderTrace,
 		fitted?: Fitted,
 	) {
-		if (kind === 'queue') this.broker = new BrokerTrace(indexOnDeck, marks, fitted);
+		this.initialShelf = fitted?.initialShelf ?? [];
+		this.shelf.push(...this.initialShelf);
+		if (kind === 'queue') {
+			if (marks.some((m) => m.pad === indexOnDeck && m.log?.action === 'append'))
+				this.log = new LogTrace(marks);
+			else this.broker = new BrokerTrace(indexOnDeck, marks, fitted);
+		}
 		this.line = this.broker?.lines[0] ?? new QueueLine();
 		if (kind === 'worker' && !encoder) {
 			const trace = new WorkerTrace(indexOnDeck, marks, pace);
@@ -235,8 +253,10 @@ export class StationView {
 		this.encoder?.seek(now);
 		this.worker?.seek(now);
 		this.broker?.seek(now);
+		this.log?.seek(now);
 		if (now < this.time) {
 			this.index = this.shelf.length = 0;
+			this.shelf.push(...this.initialShelf);
 			this.work = this.reject = this.last = this.loss = undefined;
 		}
 		this.time = now;
@@ -318,6 +338,7 @@ export class Playback {
 	readonly span: number;
 	readonly pace: ReplayPace;
 	readonly flights: FlightTrace;
+	readonly dock?: DockTrace;
 	readonly moduleTrace?: ModuleTrace;
 	modules?: ModuleFrame;
 	readonly passed: boolean;
@@ -392,6 +413,7 @@ export class Playback {
 		// A packing verdict can belong to storage or a worker. Conversely, an
 		// ID and its status lookups reach the client without a grading slip.
 		const client = shift.card.pads.findIndex((p) => p.kind === 'client');
+		if (client >= 0 && shift.card.cargo === 'order') this.dock = new DockTrace(r.marks, client);
 		this.drawerRows = shift.card.cargo === 'order' ? 1 : 2;
 		for (const [i, m] of r.marks.entries()) {
 			if (m.slip) this.boxes.push(i);
@@ -506,6 +528,7 @@ export class Playback {
 		const selected =
 			this.chosen ?? (now >= this.receipt.duration ? this.receipt.marks[this.resultBox] : undefined);
 		this.modules = this.moduleTrace?.at(previewing ? -Infinity : now, selected);
+		this.dock?.seek(previewing ? -Infinity : now);
 		this.flights.seek(previewing ? -Infinity : now);
 		for (const station of this.stations) station.seek(previewing ? -Infinity : now);
 	}

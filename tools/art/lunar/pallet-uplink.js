@@ -1,9 +1,11 @@
 // The order receiver is a hydraulic test stand. Its six nests travel on the
 // carriage. Register each nest directly against the workshop camera, including
 // the vertical translation, to avoid a second rounding at the foundation.
+import { projectPoint } from './infrastructure.js';
 import { releaseFrame } from './models.js';
 import { dark, iron, pewter, nickel, lamp } from './mechanics.js';
 
+const holds = [-21, 0, 21].map((z) => [52, z, 17]);
 const pitch = Math.SQRT1_2;
 const slope = 14 / 24;
 const up = Math.sqrt(1 - slope * slope);
@@ -19,59 +21,59 @@ wells.sort(([x, z], [a, b]) => x + z - a - b);
 const enamel = 0x774044,
 	rim = 0xadbbb5,
 	cast = 0x514544;
-function printer({ block, shaft, post, box }, step, fault) {
-	// Cast plinth, filleted feet, switch housing and removable service covers.
-	block(0, 0, 0, 84, 72, 6, iron);
-	block(0, 0, 6, 82, 70, 3, pewter);
-	block(0, 0, 9, 78, 66, 26, dark);
-	block(0, 0, 35, 82, 70, 3, pewter);
-	block(0, 0, 38, 80, 68, 2, iron);
+// Recess the printer and its proof slot between the two lift guides.
+// The rear cross member meets the crane outrigger behind the staging deck.
+function printer({ block, shaft, box }, step, fault) {
+	block(0, 0, 0, 84, 72, 4, iron);
+	block(0, 0, 4, 82, 70, 11, cast);
+	block(0, 0, 15, 84, 70, 2, pewter);
 	for (const s of [-1, 1]) {
-		for (const t of [-1, 1]) {
-			block(s * 37, t * 31, 1, 10, 10, 36, cast);
-			block(s * 37, t * 31, 12, 11, 11, 19, enamel);
-			post(s * 37, t * 31, 40, 3, 2, pewter);
-		}
-		block(39 * s, 0, 11, 3, 49, 21, cast);
-		for (let v = -3; v <= 3; v++) {
-			block(41 * s, v * 6, 15, 1, 3.5, 13, dark);
-			block(41.5 * s, v * 6, 15, 1.2, 1.1, 13, pewter);
-		}
+		block(39 * s, 0, 5, 5, 66, 9, enamel);
+		for (let k = -4; k <= 4; k++) block(42 * s, k * 5, 7, 1, 2, 6, dark);
+		for (const z of [-29, 29]) block(s * 38, z, 1, 9, 10, 16, cast);
 	}
-	// The card passes behind the printer lip. A bad return trips the stop
-	// above the slot. No success lamp or paper is left on the idle pose.
-	block(-17, 34, 11, 25, 4, 21, enamel);
-	shaft(-17, 37, 22, 8, 3, nickel);
-	shaft(-17, 39, 22, 6.5, 1, dark);
-	const needle = box(-17, 40, 21, 2, 1, 6, lamp(0xc9d4c9));
-	needle.rotation.z = 1 - step * 2;
-	block(12, 34, 11, 31, 4, 21, pewter);
-	block(12, 36, 21, 25, 2, 8, dark);
-	shaft(12, 37, 27, 2, 24, iron, true);
+	block(-18, 36, 4, 28, 5, 11, enamel);
+	shaft(-17, 39, 9, 5, 3, nickel);
+	shaft(-17, 41, 9, 3.8, 1, dark);
+	box(-17, 42, 8, 1, 1, 4, lamp(rim)).rotation.z = 1 - step * 2;
+	block(13, 36, 4, 29, 5, 11, pewter);
+	block(13, 39, 7, 23, 1, 5, dark);
 	if (step > 0) {
-		const h = 2 + step * 15;
-		block(12, 37.5, 25 - h, 18, 1, h, 0xe2dfd1);
-		for (let j = 4; j < h; j += 3) box(11, 38.1, 25 - j, j === 4 ? 12 : 9, 0.4, 1.4, iron);
+		const h = 1 + step * 9;
+		block(13, 40, 10 - h, 17, 1, h, 0xe2dfd1);
+		for (let j = 3; j < h; j += 3) box(13, 40.65, 10 - j, 10, 0.45, 1.3, iron);
 	}
-	block(12, 38, 28, 26, 3, 3, cast);
-	block(12, 39.8, 28, 16, 1.2, 2.6, step === 0 ? dark : lamp(fault ? 0xf15d54 : 0x9bdfbf));
+	block(13, 40, 12, 28, 3, 3, cast);
+	box(13, 41.7, 12, 16, 1, 2, step === 0 ? dark : lamp(fault ? 0xf15d54 : 0x9bdfbf));
 }
 function stand(m, lift, fault) {
 	const { block, post, shaft } = m;
 	printer(m, lift, fault);
-	const h = 54 + 22 * lift;
+	// Three shallow pigeonholes hold the matching request counterfoils
+	// until the customer receives a reply. Their feet key into the plinth.
+	for (const [x, z, h] of holds) {
+		block(x - 4, z, 3, 17, 15, 9, cast);
+		block(x, z, 12, 20, 20, 3, pewter);
+		block(x, z, 15, 18, 18, 2, dark);
+		for (const side of [-1, 1]) block(x, z + side * 9, h, 19, 2, 2, nickel);
+	}
+	// The tall lip behind the first two nests silhouettes the raised
+	// parts against blue steel instead of the red crane counterweight.
+	block(0, -25, 30 + 18 * lift, 63, 3, 14, iron);
+	block(0, -25, 44 + 18 * lift, 63, 3, 1.2, nickel);
+	const h = 30 + 18 * lift;
 	for (const s of [-1, 1]) {
 		// The piston runs inside the fixed guide, anchored to the moving tray.
 		for (const t of [-1, 1]) {
-			post(s * 29, t * 22, 39, 6, 9, cast);
-			post(s * 29, t * 22, 48, 5, 2, nickel);
-			post(s * 29, t * 22, 49, 3.5, h - 48, pewter);
+			post(s * 29, t * 22, 16, 6, 8, cast);
+			post(s * 29, t * 22, 24, 5, 2, nickel);
+			post(s * 29, t * 22, 25, 3.5, h - 24, pewter);
 			post(s * 29, t * 22, h - 4, 5, 4, iron);
 		}
 		// Rails bolt into the rear corners. Moving collars overlap the rails.
-		post(s * 35, -29, 40, 4, 43, iron);
-		post(s * 35, -29, 82, 5, 3, rim);
-		post(s * 35, -29, 85, 4, 3, enamel);
+		post(s * 35, -29, 17, 4, 38, iron);
+		post(s * 35, -29, 55, 5, 3, rim);
+		post(s * 35, -29, 58, 4, 3, enamel);
 		post(s * 35, -29, h - 5, 6, 8, pewter);
 	}
 	block(0, 0, h - 6, 72, 48, 5, iron);
@@ -96,5 +98,5 @@ function stand(m, lift, fault) {
 export function uplink(step, fault) {
 	const lift = [0, 0.12, 0.36, 0.66, 0.91, 1][step];
 	const { data, vent: nests } = releaseFrame((m) => stand(m, lift, fault), 160, 176, 80, 122, 6);
-	return { data, nests };
+	return { data, nests, holds: holds.map((p) => projectPoint(...p)) };
 }

@@ -186,9 +186,19 @@ export function measurePath(
 		const host = hosts?.indexOf(i) ?? -1;
 		if (host >= 0 && p.hostSlots) return { tier: p.hostSlots[host], offline: !p.hostSlots[host] };
 		if (i === 1 || i === c.load.double) return { tier: p.api, offline: i !== 1 && p.apps === 1 };
-		if (i === 2) return { tier: p.disks, offline: !p.db };
+		if (i === 2)
+			return {
+				tier: p.disks,
+				offline: !p.db,
+				initialShelf: p.db && !p.embedded ? trial.initialShelves[0] : undefined,
+			};
 		if (i === c.load.edge) return { offline: !p.cache };
-		if (i === c.load.secondary) return { offline: !p.copy && p.shards === 1, tier: p.disks };
+		if (i === c.load.secondary)
+			return {
+				offline: !p.copy && p.shards === 1,
+				tier: p.disks,
+				initialShelf: p.copy || p.shards > 1 ? trial.initialShelves[1] : undefined,
+			};
 		return {};
 	});
 	const review: Receipt['review'] = (() => {

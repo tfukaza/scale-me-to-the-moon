@@ -22,7 +22,7 @@ try {
 			async (args) => (await import('/pallet-platform.js')).platformFrame(...args),
 			[row, phase, w, h, ox, oy, size, route],
 			'Node.js platform ' + row + '/' + phase + '/' + route,
-			row === 'clone',
+			row === 'clone' || row === 'spindle',
 		);
 		PNG.bitblt(frame, sheet, 0, 0, w, h, x, y);
 		return frame.data;
@@ -37,6 +37,17 @@ try {
 			assert.ok(deck[4 * (x + dx + (y - 4) * 256)] > 125, 'Misaligned platform socket at ' + x);
 	}
 	dim(0, 1088, 256, 160, 0, 1248);
+	// The six registration poses share the same model-space origin as
+	// the deck. The maintenance cartridge has its indicator removed.
+	const heads = [];
+	for (let phase = 0; phase <= 6; phase++) {
+		const x = 256 + (phase % 3) * 64;
+		const y = 1184 + Math.floor(phase / 3) * 64;
+		const pixels = await bake('spindle', phase, x, y, 64, 64, 32, 84);
+		assert.ok(!heads.some((h) => pixels.equals(h)), 'Duplicate spindle pose ' + phase);
+		heads.push(pixels);
+		if (phase === 6) dim(x, y, 64, 64, x, y);
+	}
 	const printer = [];
 	for (let i = 0; i < 7; i++) {
 		const x = 256 + (i % 4) * 48;
@@ -97,6 +108,25 @@ try {
 		}
 	}
 	cutaways = await cutawaySheets(page, dim);
+	// Protect the face of the moving indicator at maximum lift and at
+	// rest. Check every near and far tool layer, including the third well.
+	const tools = cutaways[0][1];
+	for (const [column, row] of [[-48, 0], [48, 0], [0, 28]]) {
+		for (let cell = 0; cell < 14; cell++) {
+			for (let pose = 0; pose < 14; pose++) {
+				for (let y = 5; y < 36; y++) {
+					for (let x = 19; x < 46; x++) {
+						if (!heads.some((p) => p[(y * 64 + x) * 4 + 3])) continue;
+						const u = x + 20 - column;
+						const v = y - 4 - row;
+						if (u < 0 || u >= 104 || v < 0) continue;
+						const i = tools.width * (cell * 112 + v) + pose * 104 + u;
+						assert.ok(!tools.data[4 * i + 3], 'Tool covers JS head at ' + [cell, pose, column, row]);
+					}
+				}
+			}
+		}
+	}
 } finally {
 	await browser.close();
 }

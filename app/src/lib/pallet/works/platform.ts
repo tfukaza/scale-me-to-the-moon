@@ -185,7 +185,7 @@ export function platformLayout(
 		// rails above the Filter so that neither return path runs behind them.
 		const overhead = stamps ? Math.ceil(91 / unit) + stampClearance(unit) - 110 : 0;
 		const hub = narrow ? pt(w / 2, 340 + overhead) : pt(w - hubMargin, stamps ? 114 + overhead : 147);
-		const inlet = pt(narrow ? w / 2 : 80, narrow ? 129 : hub.y + (stamps ? 15 : -8));
+		const inlet = pt(narrow ? w / 2 : 80, narrow ? 129 : Math.max(122, hub.y + (stamps ? 15 : -8)));
 		if (stamps) {
 			const stores = hub.y + 205 + Math.ceil(28 / unit);
 			return {
@@ -202,7 +202,7 @@ export function platformLayout(
 	}
 	if (count === 3) {
 		const h = Math.max(180 + apron, Math.min(368, Math.floor((room ?? 1000) / unit)));
-		return { h, positions: [pt(w * 0.15, h * 0.54), pt(w * 0.5, h - apron), pt(w * 0.85, h * 0.45)] };
+		return { h, positions: [pt(w * 0.2, h * 0.54), pt(w * 0.5, h - apron), pt(w * 0.85, h * 0.45)] };
 	}
 	// A wide lab can keep both complete towers and their controls above the
 	// parts rack. Leave enough room for a second floor before it is rented.

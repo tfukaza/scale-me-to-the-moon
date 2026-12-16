@@ -32,10 +32,10 @@ export const toDeck = (p, pose) => p.applyAxisAngle(new T.Vector3(0, 1, 0), bear
 // Both jackets follow their own tangent around a grooved pulley. Below
 // the bend the suspended length bows under its own weight and settles
 // onto fixed vertical runs before the first repeating course.
-export function opticalRun(pose, side) {
+export function opticalRun(pose, side, span = boomLength) {
 	const at = jib(pose);
 	const z = side * 8,
-		u = boomLength + side * 6;
+		u = span + side * 6;
 	const centre = at(u, z, 0);
 	const points = [];
 	for (let i = 0; i <= 20; i++) {
@@ -49,7 +49,7 @@ export function opticalRun(pose, side) {
 	}
 	const x0 = centre[0] - sheave;
 	// Keep the bottom of the hanging run fixed in deck space as the turntable swings.
-	const end = point([-236 - side * 7, z, 0]).applyAxisAngle(new T.Vector3(0, 1, 0), bearing(0) - bearing(pose));
+	const end = point([axle[0] - span - side * 7, z, 0]).applyAxisAngle(new T.Vector3(0, 1, 0), bearing(0) - bearing(pose));
 	const x1 = end.x;
 	for (let i = 1; i <= 28; i++) {
 		const t = i / 28;

@@ -1,6 +1,18 @@
 import { expect, it } from 'vitest';
 import { PacketLine, stockRoute, type Demand } from '../packet-line';
 
+it('captures seeded owner rows before service and preserves distinct keys with the same silhouette', () => {
+	const initial = [0, 6, 2, 3].map((key) => ({ key, contents: key + 1 }));
+	const requests = [{ at: 0, key: 6, put: 2 }, { at: 90, key: 2 }];
+	const run = new PacketLine({ requests, initial, secondary: 3 }, { ...stockRoute, shards: 2 }, 7143).finish();
+	const row = (key: number) => ({ key, version: 1 });
+	expect(run.initialShelves).toEqual([[row(0), row(6)], [row(3)]]);
+	const services = run.marks.filter((m) => m.pad === 2 && m.until !== undefined);
+	expect(services.map((m) => m.stockKey)).toEqual([6, 2]);
+	expect(services.map((m) => m.shelf)).toEqual([[row(0), row(6)], [row(0), row(2)]]);
+	expect(run.received.map((r) => r.version)).toEqual([2, 1]);
+});
+
 it('keeps overlapping reads and writes of one key distinct through pool and disk waits', () => {
 	const requests = [
 		{ at: 0, key: 7 },
