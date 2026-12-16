@@ -1,6 +1,7 @@
 import { wired } from './fitting';
 import { uploadService, type Job, type Poll, type UploadFile } from '../../game/upload-service';
-import { inspectOrder, piece, requestSlip } from '../../game/resources/order';
+import { jobStamp, type JobState } from './job-stamp';
+import { inspectOrder, requestSlip } from '../../game/resources/order';
 import type { Mark } from './types';
 import { messageHopMs } from '../../game/traffic';
 import type { Machine } from '../../factory/topology';
@@ -158,26 +159,32 @@ export const uploads: LineCard[] = [
 	},
 ];
 
-const statusPart = { Queued: 0, Running: 4, Completed: 3 } as const;
-const done = (job: Job) => piece(statusPart.Completed, job.id);
-
 function statusReply(mark: Mark, job: Job, poll: Poll, last: boolean) {
 	// Each copy comes from the value captured by that particular lookup.
 	const { state, recordedAt } = poll;
-	const items = state === '404' || state === '503' ? [] : [piece(statusPart[state], job.id)];
-	const expected = last ? [done(job)] : items.length ? items : [piece(statusPart.Queued, job.id)];
+	const items = state === '404' || state === '503' ? [] : [jobStamp(job.id, state)];
+	const expected = last ? [jobStamp(job.id, 'Completed')] : items.length ? items : [jobStamp(job.id, 'Queued')];
 	Object.assign(
 		mark,
 		inspectOrder(expected, items, last && job.ready !== undefined ? mark.at - job.ready : 0, 600),
 	);
-	mark.request = requestSlip(poll.at, 'Read', 'Receipt', 'Job ' + job.id);
+	mark.request = requestSlip(poll.at, 'Read', 'Receipt', 'Job ' + job.id, [jobStamp(job.id)]);
+	mark.contents = 'receipts';
+	if (state === '503' && (poll.refusedBy === 'api' || poll.refusedBy === 'db')) {
+		const api = poll.refusedBy === 'api';
+		const check = poll === job.pollLog[0] ? 'first poll' : 'poll';
+		mark.diagnosis = {
+			pad: api ? 1 : 4,
+			summary: job.name + ' · ' + (api ? 'Node.js' : 'PostgreSQL') + ' refused ' + check + ' · 503',
+		};
+	}
 	if (recordedAt !== undefined)
 		mark.input = {
 			label: 'SQL at lookup',
 			text: 'Job ' + job.id + ' · ' + state + ' saved at ' + Math.round(recordedAt) + ' ms',
 			order: inspectOrder(items, items).order,
 		};
-	if (last) mark.stage = 'Result';
+	mark.stage = last ? 'Result' : 'Ledger';
 }
 
 const machine = (id: string, kind: Machine['kind']): Machine => ({ id, label: id, kind, level: 1, x: 0, y: 0 });
@@ -272,14 +279,15 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 		) => {
 			if (at !== undefined) return tape.record(at, pad, op, j.id, j.name + ' · ' + text, from, until);
 		};
-		const save = (at: number | undefined, state: keyof typeof statusPart, from: number) => {
+		const save = (at: number | undefined, state: JobState, from: number) => {
 			const row = mark(at, 4, 'write', state, from);
 			if (box && row) {
 				row.request = requestSlip(row.at, state === 'Queued' ? 'Create' : 'Update', 'Receipt', 'Job ' + j.id, [
-					piece(statusPart[state], j.id),
+					jobStamp(j.id, state),
 				]);
 				row.order = row.request.order;
 				row.stage = 'Ledger';
+				row.contents = 'receipts';
 			}
 		};
 		const refused = j.rejected && mark(j.final, 1, 'drop', 'Upload refused behind status checks', 0);
@@ -287,6 +295,7 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 			refused.request = requestSlip(j.start, 'Create', 'Package', 'Job ' + j.id, box.payload);
 			Object.assign(refused, inspectOrder(box.wanted, []));
 			refused.stage = 'Refused';
+			tape.sample('ids', refused);
 		}
 		save(j.queued, 'Queued', 1);
 		mark(j.enqueued, 2, 'wait', 'Waiting for Celery', 1, j.startWork);
@@ -302,15 +311,20 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 				box.payload.slice(0, Math.min(box.payload.length, 1 + Math.floor((ack.at - j.start) / tick))),
 			);
 			ack.text += accepted ? ' · ' + Math.round(elapsed) + ' ms after upload' : ' · no queued job yet';
-			const ticket = piece(statusPart.Queued, j.id);
+			const ticket = jobStamp(j.id);
+			ack.contents = 'receipts';
+			ack.stage = 'Ledger';
 			Object.assign(ack, inspectOrder([ticket], accepted ? [ticket] : [], elapsed, 500));
+			if (!j.aborted && (!accepted || ack.slip?.late)) tape.sample('ids', ack);
 		}
 		if (!ack && box && !j.aborted && !j.rejected) {
 			const missing = mark(batch.duration, 0, 'drop', 'No ID · still waiting for completion in PostgreSQL');
 			if (missing) {
 				missing.request = requestSlip(j.start, 'Create', 'Package', 'Job ' + j.id, box.payload);
-				Object.assign(missing, inspectOrder([piece(statusPart.Queued, j.id)], []));
+				Object.assign(missing, inspectOrder([jobStamp(j.id)], []));
 				missing.stage = 'Held';
+				missing.contents = 'receipts';
+				tape.sample('ids', missing);
 			}
 		}
 		mark(j.startWork, 3, 'work', 'Making preview', 2, j.ready);
@@ -350,7 +364,12 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 				poll.state,
 				1,
 			);
-			if (box && reply) statusReply(reply, j, poll, false);
+			if (box && reply) {
+				statusReply(reply, j, poll, false);
+				// Only the first lookup validates the issued ID. A later refusal
+				// remains visible in the trace, but does not invalidate that ID.
+				if (!j.aborted && poll === j.pollLog[0] && j.firstPollOk === false) tape.sample('ids', reply);
+			}
 		}
 		if (j.seen === batch.clients && batch.clients && j.ready !== undefined && j.observed !== undefined) {
 			const last = mark(
@@ -362,6 +381,7 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 			);
 			if (box && last && j.lastSeen) {
 				statusReply(last, j, j.lastSeen, true);
+				if (last.slip?.late) tape.sample('seen', last);
 				if (!tape.review?.note)
 					tape.review = {
 						box: last,
@@ -387,7 +407,12 @@ export function runUpload(batch: Upload, plan: StationPlan, seed: number, tape: 
 			j.latest.state !== 'Completed'
 		) {
 			const stuck = mark(j.latest.reply, 0, 'reply', 'Worker finished · last check still ' + j.latest.state, 1);
-			if (stuck) statusReply(stuck, j, j.latest, true);
+			if (stuck) {
+				statusReply(stuck, j, j.latest, true);
+				if (!plan.update && j.done === undefined && j.latest.state === 'Queued')
+					stuck.diagnosis = { pad: 3, summary: j.name + ' · Ready locally → SQL still Queued' };
+				tape.sample('seen', stuck);
+			}
 		}
 	}
 	const metrics = service.metrics();

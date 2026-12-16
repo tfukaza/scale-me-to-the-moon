@@ -4,9 +4,16 @@ import type { Target } from '../../campaign/runtime';
 import { fifo } from '../../game/work-queue';
 import { inspectOrder, piece, requestSlip, type Piece } from '../../game/resources/order';
 import type { Batch, StationSettings } from './staff-ai';
+import { jobStamp, type JobState } from './job-stamp';
 import { Dock } from './staff-ai-trace';
 import type { Mark } from './types';
 
+const jobStates = new Map<string, JobState>([
+	['queued', 'Queued'],
+	['running', 'Running'],
+	['completed', 'Completed'],
+	['failed', 'Failed'],
+]);
 const names = ['', 'Cone check', 'Nozzle check', 'Tank check', 'Tool call', 'Publish'];
 const parts = [0, 2, 4];
 const task = (payload: readonly Piece[]): 'review' | 'dispute' | 'refund' =>
@@ -70,10 +77,12 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 				from: 1,
 				op: 'reply',
 				stage: 'Ledger',
+				contents: 'receipts',
 				request,
-				order: snapshot([piece(5, key)]),
+				order: snapshot([jobStamp(key)]),
 				text: 'ID #' + key + ' issued after ' + (at - request.at) + ' ms',
 			});
+			mark.diagnosis = { pad: 1, summary: mark.text };
 			dock.sample('POST max (ms)', mark, at - request.at);
 		},
 		poll(key, client, at, end, status) {
@@ -81,9 +90,11 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 				delay = done === undefined ? 0 : end - done;
 			// Keep every final observation and the first observer's intermediate reads.
 			if (client !== 0 && status !== 'completed') return;
-			const request = requestSlip(at, 'Read', 'Receipt', 'Job ' + key);
-			const contents =
-				status === 'unknown' ? [] : [piece(status === 'completed' ? 3 : status === 'running' ? 4 : 0, key)];
+			// A crew already holds this ID when it polls, even if the record
+			// doesn't exist yet. Only the response can reveal the job state.
+			const request = requestSlip(at, 'Read', 'Receipt', 'Job ' + key, [jobStamp(key)]);
+			const state = jobStates.get(status);
+			const contents = state ? [jobStamp(key, state)] : [];
 			const m = dock.mark({
 				key,
 				at: end,
@@ -93,6 +104,7 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 				request,
 				order: snapshot(contents),
 				stage: 'Ledger',
+				contents: 'receipts',
 				text:
 					'GET #' +
 					key +
@@ -100,9 +112,11 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 					(status === 'unknown' ? '404 before ID was stored' : status) +
 					(status === 'completed' ? ' · seen ' + delay + ' ms after save' : ''),
 			});
-			if (status === 'unknown') dock.sample('Unknown IDs', m);
+			if (status === 'unknown') {
+				m.diagnosis = { pad: 1, summary: m.text };
+				dock.sample('Unknown IDs', m);
+			}
 			if (status === 'completed') dock.sample(lag, m, delay);
-			dock.sample('Status reads', m, end);
 		},
 		enqueue(key, step, at) {
 			const id = ticket(key, step);
@@ -273,6 +287,19 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 		dock.ship(key, duration, 4, request.order.actual, [], request.address + ' · ' + reason, 'Held');
 	});
 	const m = run.metrics();
+	// The engine counts every GET on issue. Sampled replies omit other
+	// observers' intermediate reads and any request still in flight.
+	if (load.clients) {
+		const reads = m['Status reads'];
+		const tally = dock.mark({
+			at: duration,
+			key: 0,
+			pad: 0,
+			op: 'work',
+			text: reads + ' GETs · ' + load.clients + ' observers per job · ' + s.poll + ' ms after each reply',
+		});
+		dock.sample('Status reads', tally, reads);
+	}
 	return dock.report(
 		goals,
 		m,

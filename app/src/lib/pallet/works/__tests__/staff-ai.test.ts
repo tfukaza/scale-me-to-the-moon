@@ -4,6 +4,7 @@ import { findChapter } from '../../../campaign/chapters';
 import { measure } from '../../../campaign/runtime';
 import { starterInstallation } from '../../../campaign/workshop-design';
 import { installedMission } from '../../../campaign/workshop-run';
+import { packetContents } from '../../../game/packet-mark';
 import { passes } from '../playback';
 import { staffAI } from '../staff-ai';
 import { staffAIWins } from './staff-ai-wins';
@@ -83,6 +84,47 @@ it('counts early IDs, repeated work, saves and actual status reads separately', 
 	const marks = trial(3).marks;
 	expect(marks.some((m) => m.request?.operation === 'Read' && m.request.object === 'Receipt')).toBe(true);
 	expect(marks.filter((m) => m.stage === 'Held').map((m) => m.order?.actual.length)).toEqual([2, 3]);
+});
+
+it('keeps an issued ID on paper, the submitted parts on the order and the observed state on each reply', () => {
+	const r = trial(1);
+	const ack = r.marks.find((m) => m.text === 'ID #1 issued after 66 ms')!;
+	expect(packetContents(ack, false)).toBe('receipts');
+	expect(packetContents(ack, true)).toBeUndefined();
+	expect(ack.request?.order.actual.map((p) => p.part)).toEqual([0, 2, 4]);
+	const running = r.marks.find((m) => m.text === 'GET #1 · running')!;
+	expect(running.at).toBe(106);
+	expect(running.request?.order.actual).toEqual(ack.order?.actual);
+	expect(packetContents(running, true)).toBe('receipts');
+	expect(packetContents(running, false)).toBe('receipts');
+	const done = r.marks[r.checks.find((c) => c.name === 'Visibility max (ms)')!.focus!];
+	expect(done.text).toBe('GET #1 · completed · seen 266 ms after save');
+	expect(done.order?.actual[0].key).toBe(1);
+	expect(done.contents).toBe('receipts');
+	expect(r.marks.find((m) => m.at === 466 && m.stage === 'Ledger')?.contents).toBeUndefined();
+	const early = trial(1, { 3: 1 });
+	const missing = early.marks[early.checks.find((c) => c.name === 'Unknown IDs')!.focus!];
+	expect(missing).toMatchObject({ at: 22, op: 'drop', contents: 'receipts', diagnosis: { pad: 1 } });
+	expect(missing.request?.order.actual).toEqual(ack.order?.actual);
+	expect(missing.order?.actual).toEqual([]);
+	const lost = run(cards[3], cards[3].start, 7143);
+	const failed = lost.marks.filter((m) => m.text.endsWith(' · failed') && m.request?.operation === 'Read');
+	expect(failed.map((m) => m.order?.actual[0].stamp)).toEqual(['Failed', 'Failed']);
+});
+
+it('traces polling volume at close using every issued GET, independently of the sampled replies', () => {
+	for (const [interval, ms, count] of [[0, 100, 198], [1, 250, 129]]) {
+		const r = trial(1, { 0: interval });
+		const reads = r.checks.find((c) => c.name === 'Status reads')!;
+		expect(reads.value).toBe(count);
+		expect(passes(reads)).toBe(ms === 250);
+		expect(r.marks.filter((m) => m.request?.operation === 'Read').length).toBeLessThan(count);
+		const tally = r.marks[reads.focus!];
+		expect(tally.at).toBe(r.duration);
+		expect(tally.text).toBe(count + ' GETs · 3 observers per job · ' + ms + ' ms after each reply');
+		expect(tally.order).toBeUndefined();
+		expect(r.stops).not.toContain(reads.focus);
+	}
 });
 
 it('separates stale citations, missing authorisation on a hit and slow scans', () => {

@@ -6,6 +6,8 @@ export interface Piece {
 	readonly key: string | number;
 	readonly revision: number;
 	readonly via: Supply;
+	/** Printed legend for paper records. Matching still uses the typed part, key and revision. */
+	readonly stamp?: string;
 }
 export function piece(part: number, key: Piece['key'], revision = 1, via: Supply = 'primary'): Piece {
 	if (!Number.isInteger(part) || part < 0 || part >= 6) throw new RangeError('Unknown part');

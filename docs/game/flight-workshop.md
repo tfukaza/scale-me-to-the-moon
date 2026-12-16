@@ -56,6 +56,26 @@ Short runs play at a steady pace. Longer runs give the first complete trip on ea
 
 The [pacing test](../../app/src/lib/pallet/works/__tests__/replay-pace.test.ts) exercises a starter and a passing design for each of 116 goals. Among the 208 non-calendar recordings with a complete fiber hop, 116 previously gave the first hop less than one 60 Hz frame. All 208 now give it at least 250 ms. The tradeoff is more viewing time. The average non-calendar replay rose from 8.5 to 20.9 seconds, with a ceiling of 24 seconds at 1×. These are playback measurements. A useful human playtest is whether a new player can point to the first write, the acknowledgement and a subsequent clone without pausing.
 
+## A copy, a save receipt and a job ID
+
+[Follow the three trips at 1×](recordings/save-and-clone.mp4) on [The new nozzle](http://localhost:5173/campaign?chapter=first-server). The blue tray belongs to Clone. The lit lead on the platform tells you which tool is replying. The moving pulse on the long fiber carries that reply.
+
+| Simulated time | What to watch |
+| --- | --- |
+| 0–53 ms | The launch dock releases the loaded kit. Store lowers it. PostgreSQL commits at 45 ms. A paper receipt reaches the dock at 53 ms. |
+| 79–84 ms | Clone lowers the left head to scan the empty request. Both wells and the blue tray stay empty. |
+| 88–124 ms | PostgreSQL serves the lookup until 120 ms. The reply takes 4 ms to reach Node.js. |
+| 124–128 ms | The right head moves and a single sealed copy sits on the blue tray. The two parts reach the dock at 128 ms. The second copy arrives at 193 ms. |
+
+Disconnect the DB link. The request still drives the left head, but no copy appears and the score falls from 3/3 to 0/3. Alternatively replace Store with Echo and keep the link. The reads now bring back the old edition. Compare the parts inside the magnifier. The printer, optical heads and tray all follow the recorded trip on rewind.
+
+[Four judges](http://localhost:5173/campaign?chapter=upload-intake&goal=2) and [the agent platform](http://localhost:5173/campaign?chapter=agent-platform&goal=2) use the same numbered paper. The request carries an ID. The lookup supplies the state. A stale reply stays in the same slot so the player can compare it with the expected state.
+
+- With Enqueued, steady 500 ms checks and the Celery → PostgreSQL link disconnected, all eight previews finish locally and zero results reach all judges in time. Trace job 5. Compare its ID, Queued row saved at 449 ms and final Queued reply at 9,537 ms. Reconnect the link for 8/8. At 100 ms, four IDs qualify. Trace points to Zoe's refused first poll. Bo's earlier refusal was a retry.
+- On the Staff board, issue IDs after enqueue. At 100 ms the crews send 198 GETs against a limit of 150. At 250 ms they send 129, with a maximum visibility delay of 266 ms. The closing receipt counts every issued GET across all three observers. Only a sample of replies appears on the floor. Goal 4 also returns Failed on the interrupted jobs.
+
+The numbered paper still relies on the short state label to distinguish Queued, Running, Completed and Failed. The next visual check should test distinct markings in the same paper silhouette. The Junior upload memory peak and Staff lost-job crash are also worth tracing back to their first contributing events.
+
 ## Building on Node.js
 
 [Watch parcels pass through three pairs of modules at 1×](recordings/through.mp4) · [Edit a stack from its roof](recordings/floors.mp4)
@@ -240,6 +260,7 @@ node tools/art/lunar/verify-modules.mjs
 node tools/art/lunar/verify-modules.mjs --phone
 node tools/art/lunar/verify-mounts.mjs
 node tools/art/lunar/verify-floors.mjs
+node tools/art/lunar/record-pace.mjs opener
 node tools/art/lunar/record-pace.mjs through
 node tools/art/lunar/record-pace.mjs floors
 node tools/art/lunar/record-fanout.mjs touch

@@ -40,9 +40,12 @@ describe('Junior work orders', () => {
 					const examples = receipt.marks.filter((m) => m.slip);
 					expect(examples.length).toBeGreaterThan(0);
 					expect(examples.every((m) => m.order && m.request && m.request.at <= m.at)).toBe(true);
-					expect(examples.every((m) => m.request?.operation !== 'Read' || !m.request.order.actual.length)).toBe(
-						true,
-					);
+					for (const { request, key, contents } of examples) {
+						if (request?.operation !== 'Read') continue;
+						if (request.object === 'Receipt' && contents === 'receipts' && request.order.actual.length) {
+							expect(request.order.actual).toEqual([{ ...piece(5, key), stamp: 'ID' }]);
+						} else expect(request.order.actual).toEqual([]);
+					}
 				}
 			}
 		});
@@ -62,22 +65,57 @@ describe('Junior work orders', () => {
 		expect(values(key, [2, 1, 0, 0])).toEqual([100, 3, 29]);
 		expect(values(key)).toEqual([100, 4, 35]);
 	});
+	it('traces invalid IDs to the first failed lookup or upload, keeping later refused polls visible', () => {
+		const key = 'upload-intake/2';
+		const fast = run(key, [1, 1, 0, 0, 0, 0]);
+		expect(fast.checks.map((c) => c.value)).toEqual([4, 7, 4]);
+		const miss = fast.marks[fast.checks[0].focus!];
+		expect(miss.diagnosis).toEqual({ pad: 1, summary: 'Zoe · Node.js refused first poll · 503' });
+		const firstRead = (id: number) => fast.marks.find((m) => m.key === id && m.request?.operation === 'Read');
+		expect(firstRead(miss.key)).toBe(miss);
+		const retry = fast.marks.find((m) => m.slip && !m.slip.complete)!;
+		expect(retry.at).toBeLessThan(miss.at);
+		expect(retry.diagnosis?.summary).toBe('Bo · Node.js refused poll · 503');
+		expect(firstRead(retry.key)?.input?.text).toContain('Running');
+
+		const slower = run(key, [1, 1, 1, 0, 0, 0]);
+		expect(slower.checks.map((c) => c.value)).toEqual([6, 7, 6]);
+		expect(slower.marks[slower.checks[0].focus!]).toMatchObject({
+			pad: 1,
+			stage: 'Refused',
+			text: 'Mika · Upload refused behind status checks',
+		});
+	});
 	it('distinguishes finished packages from readable progress and observed receipts', () => {
 		const key = 'upload-intake/2';
 		const disconnected = [1, 0, 2, 0, 0, 0];
 		expect(values(key, disconnected)).toEqual([8, 8, 0]);
-		const stale = run(key, disconnected).marks.find((m) => m.stage === 'Result')!;
+		const local = run(key, disconnected);
+		const stale = local.marks[local.checks[2].focus!];
+		expect(stale.diagnosis).toEqual({ pad: 3, summary: 'Kai · Ready locally → SQL still Queued' });
+		expect(stale.stage).toBe('Result');
+		expect(stale.input?.text).toContain('Queued saved at');
 		expect(stale.request).toMatchObject({ object: 'Receipt', operation: 'Read' });
-		expect(stale.input?.order.actual).toEqual([piece(0, stale.key)]);
+		expect(stale.order?.wells).toHaveLength(1);
+		expect(stale.stale).toEqual([0]);
+		expect(stale.contents).toBe('receipts');
+		expect(stale.request?.order.actual).toEqual([{ ...piece(5, stale.key), stamp: 'ID' }]);
+		expect(stale.input?.order.actual).toEqual([{ ...piece(5, stale.key, 2), stamp: 'Queued' }]);
 		expect(stale.order?.actual).toEqual(stale.input?.order.actual);
-		expect(stale.order?.wanted).toEqual([piece(3, stale.key)]);
+		expect(stale.order?.wanted).toEqual([{ ...piece(5, stale.key, 4), stamp: 'Completed' }]);
 		expect(values(key)).toEqual([8, 8, 8]);
-		expect(values(key, [1, 1, 3, 0, 0, 0])).toEqual([8, 8, 3]);
+		const slow = run(key, [1, 1, 3, 0, 0, 0]);
+		expect(slow.checks.map((c) => c.value)).toEqual([8, 8, 3]);
+		const late = slow.marks[slow.checks[2].focus!];
+		expect(late.diagnosis).toBeUndefined();
+		expect(late.input?.text).toContain('Completed');
+		expect(late.slip).toMatchObject({ complete: true, late: true });
+		expect(run(key).checks.every((c) => c.focus === undefined)).toBe(true);
 		const completed = run(key).marks.filter((m) => m.stage === 'Result');
 		expect(completed).toHaveLength(8);
 		for (const mark of completed) {
 			expect(mark.input?.text).toContain('Completed');
-			expect(mark.order?.actual).toEqual([piece(3, mark.key)]);
+			expect(mark.order?.actual).toEqual([{ ...piece(5, mark.key, 4), stamp: 'Completed' }]);
 		}
 	});
 	it('reads actual staged chunks, cleans up a disconnect and rejects corrupt output', () => {

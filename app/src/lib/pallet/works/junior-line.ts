@@ -37,20 +37,11 @@ const render: LineCard[] = renderFarm.map((card) => {
 	};
 });
 
-const uploadSockets = [
-	uploads[0].sockets[0],
-	{
-		...uploads[0].sockets[1],
-		help: 'Write Running (tank) and Done (capsule) to the job receipt. Without this cable readers still see Queued (cone).',
-	},
-	...uploads[0].sockets.slice(2),
-];
 const intake: LineCard[] = uploads.map((card) => {
 	if (card.load.mode !== 'ingest') throw Error('Expected uploads');
 	return {
 		...card,
 		cargo: 'order',
-		sockets: uploadSockets,
 		brief: 'Each part uploads 2 MiB. Poll the job receipt by ID. ' + card.brief,
 		load: {
 			...card.load,

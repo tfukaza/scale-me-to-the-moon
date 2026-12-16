@@ -283,6 +283,10 @@
 				const p = showingOrder ? w.wanted : w.actual;
 				if (packetContents(pending ?? delivery ?? play.preview, showingOrder) === 'receipts') {
 					if (!p) return w.wanted ? ['Empty'] : [];
+					if (p.stamp) {
+						const need = !showingOrder && !w.fits && w.wanted?.stamp;
+						return ['#' + p.key + ' · ' + p.stamp + (need ? ' (need ' + need + ')' : '')];
+					}
 					const via = p.via === 'secondary' ? 'box' : p.via === 'cache' ? 'Redis' : 'direct';
 					return [
 						'#' +
@@ -1184,7 +1188,7 @@
 										{card.pads[cpu.pad].name}{lowerWorker ? ' · Lower' : ''} · {cpu.title} · {timestamp(
 											delivery.at,
 										)}
-									{:else if delivery?.handoff || (delivery?.stage === 'Ledger' && delivery.op === 'write' && delivery.contents === 'receipts')}
+									{:else if delivery?.handoff || (delivery?.stage === 'Ledger' && delivery.contents === 'receipts')}
 										{delivery.text}
 									{:else if delivery}
 										{delivery.stage ?? 'Delivery'} · {timestamp(delivery.at)}

@@ -190,12 +190,18 @@ export interface LineCard extends OrderCard {
 /** Collect only observations. Targets are never passed to the operation scheduling work. */
 export class Tape {
 	readonly marks: Mark[] = [];
+	private readonly samples = new Map<Metric, Mark>();
 	review?: Receipt['review'];
 	fitted?: Fitted[];
 	readonly values: Partial<Record<Metric, number>> = {};
 	constructor(readonly duration: number) {}
 	count(field: Metric, amount = 1) {
 		this.values[field] = (this.values[field] ?? 0) + amount;
+	}
+	/** Jobs can be recorded out of time order. Resolve each sample after sorting. */
+	sample(metric: Metric, mark: Mark) {
+		const previous = this.samples.get(metric);
+		if (!previous || mark.at < previous.at) this.samples.set(metric, mark);
 	}
 	record(at: number, pad: number, op: Mark['op'], key: number, text: string, from?: number, until?: number) {
 		if (at > this.duration) return;
@@ -220,6 +226,7 @@ export class Tape {
 			checks: goals.map(([metric, name, target, max, unit]) => ({
 				name,
 				value: this.values[metric] ?? 0,
+				...(this.samples.has(metric) && { focus: this.marks.indexOf(this.samples.get(metric)!) }),
 				target,
 				max,
 				unit,
