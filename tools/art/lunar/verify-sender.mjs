@@ -60,6 +60,20 @@ try {
 	await tap('Goal 3');
 	await tap('Goal 2');
 	await tap('Increase Send buffer');
+	// Step the actual ground latch, keeping CPU count, port speed and
+	// sender capacity fixed. The rack alone absorbs the final four arrivals.
+	const rail = page.locator('[data-intake-pad="1"]');
+	for (const [places, lost] of [['No rack', 4], ['2 places', 2], ['6 places', 0]]) {
+		assert((await rail.getAttribute('aria-label')).includes(places + ' →'));
+		await tap('Finish');
+		assert((await text()).includes('Intake drops · ' + lost));
+		assert.equal(await page.locator('.result.passed').count(), Number(!lost));
+		await advance(100);
+		const point = await rail.boundingBox();
+		assert(point);
+		await page.mouse.click(point.x + point.width / 2, point.y + point.height / 2);
+	}
+	assert.match(await rail.getAttribute('aria-label'), /No rack →/);
 	await tap('Increase App slots');
 	await tap('Launch dock · Fit parts');
 	await tap('12 ms');

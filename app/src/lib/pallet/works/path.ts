@@ -234,6 +234,7 @@ export function measurePath(
 	const bank = (count: number) => ({
 		count,
 		tool: writes ? (reads ? ('both' as const) : ('store' as const)) : ('clone' as const),
+		rack: c.sockets.some((s) => s.waitingRack) ? p.buffer : undefined,
 	});
 	const fitted = c.pads.map((pad, i) => {
 		if (i === 0 && p.transfer && p.sendSlots) return { sendSlots: p.sendSlots };
@@ -440,6 +441,7 @@ const buffer = part(1, 'Waiting rack', 'Waiting pallets take space but no CPU sl
 	'2 places': { buffer: 2 },
 	'6 places': { buffer: 6 },
 });
+buffer.waitingRack = true;
 const rd = (at: number, key = 0, expect = 1, editor = false): Demand => ({ at, key, expect, editor });
 const wr = (at: number, key = 0, put = 2): Demand => ({ at, key, put });
 const wave = (n: number, gap: number, keys = n, start = 0) =>

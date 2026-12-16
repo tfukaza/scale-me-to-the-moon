@@ -13,7 +13,7 @@ import { assets, board, deck, type Board, type YardArt } from '../scene';
 import { caseArt, openCase } from './case';
 import { press, pressArt } from './press';
 import { processor, processorArt } from './processor';
-import { coreFloor, coreLayout } from './core-floor';
+import { coreFloor, coreLayout, intakeArt } from './core-floor';
 import { replicate, replicatorArt } from './replicator';
 import { cargoDeck, ingredientRack, partArt, jointArt, returnArt, receive } from './returns';
 import { loom } from './loom';
@@ -71,6 +71,7 @@ export async function worksArt() {
 			bank,
 			deckTileSheet,
 			platformArt,
+			intakeArt,
 			chamberArt,
 			couplingArt,
 			supportArt,
@@ -337,7 +338,7 @@ export function printFloor(
 	for (const platform of platformsFor(shift.card))
 		platforms.set(platform.pad, platformFloor(c, all, coords[platform.pad], platform, play.pins, shift.card));
 	for (const [i, station] of stations.entries()) {
-		if (station.cores) platforms.set(i, coreFloor(c, all, coords[i], station.cores));
+		if (station.cores) platforms.set(i, coreFloor(c, all, coords[i], station.cores, play));
 	}
 	const port =
 		cargo === 'order' && stations[0].kind === 'client' ? modem(all[modemArt], coords[0]) : undefined;

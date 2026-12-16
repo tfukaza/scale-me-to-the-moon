@@ -83,4 +83,37 @@ it('puts two reads in parallel chambers when the player adds capacity', () => {
 	expect(single.stations[1].cores!.sockets[0].parcels).toEqual([1]);
 	expect(pair.stations[1].cores!.sockets.map((b) => b.cargo?.column)).toEqual([0, 1]);
 	expect([single, pair].map((p) => p.receipt.checks[0].value)).toEqual([3, 10]);
+	expect(single.stations[1].cores!.bank.rack).toBeUndefined();
+});
+
+it('shows actual rack occupancy, independent of working CPUs and sender drops', () => {
+	for (const [pin, capacity] of [0, 2, 6].entries()) {
+		const play = run('request-path/2', [2, 1, pin, 2]);
+		const bank = play.stations[1].cores!;
+		expect(bank.bank.rack).toBe(capacity);
+		const refused = play.receipt.marks.filter((m) => m.bufferFull === 'intake');
+		expect(refused).toHaveLength([4, 2, 0][pin]);
+		expect(play.passed).toBe(pin === 2);
+		for (const at of [0, 10, 16, 22, 28, 34, 35, 36, 52, 94, 35, 0]) {
+			play.seek(at);
+			const waiting = play.stations[1].waiting;
+			expect(bank.waiting).toBe(waiting.length);
+			expect(bank.waiting).toBeLessThanOrEqual(capacity);
+			expect(bank.host.refused).toBe(false);
+			if (at === 35) expect(bank.waiting).toBe(Math.min(capacity, 3));
+			if (at === 36) expect(bank.waiting).toBe(Math.max(0, Math.min(capacity, 3) - 1));
+			if (!at || at === 94) expect(bank.spills).toEqual([]);
+		}
+		for (const m of refused) {
+			play.seek(m.at, play.receipt.marks.indexOf(m));
+			expect(bank.spills).toContain(m);
+			expect(bank.spillAge(m)).toBe(0);
+			expect(bank.waiting).toBe(capacity);
+			expect(bank.sockets.every((b) => b.cargo)).toBe(true);
+		}
+	}
+	const sender = run('request-path/2', [2, 1, 1, 0]);
+	sender.seek(3);
+	expect(sender.dock!.sender!.spills).toHaveLength(6);
+	expect(sender.stations[1].cores!.spills).toEqual([]);
 });

@@ -16,6 +16,8 @@ export interface Socket {
 	floorScale?: boolean;
 	/** CPU capacity on each pin, for direct module placement. */
 	coreSizes?: readonly number[];
+	/** A waiting rack is fitted directly at the ground-level intake. */
+	waitingRack?: boolean;
 	/** The mask mounted on the direct reader's selector. */
 	readSelection?: boolean;
 	/** Membership rule carried by the access Filter when it is installed. */
@@ -132,7 +134,7 @@ export interface Fitted {
 	/** Independent storage processors, including the main lift. */
 	diskLanes?: number;
 	/** Installed request processors, including idle and offline copies. */
-	cores?: { readonly count: number; readonly tool: 'store' | 'clone' | 'both' };
+	cores?: { readonly count: number; readonly tool: 'store' | 'clone' | 'both'; readonly rack?: number };
 	policy?: Readonly<DispatchPolicy>;
 	/** Broker lanes in the order this consumer can take work. */
 	sources?: readonly (0 | 1)[];

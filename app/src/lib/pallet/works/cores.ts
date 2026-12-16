@@ -4,6 +4,7 @@ import { departure, type ReplayPace } from './replay-pace';
 import type { Fitted, Mark, Socket } from './types';
 
 type Bank = NonNullable<Fitted['cores']>;
+export const intakeSpillMs = 850;
 interface Pass {
 	readonly bay: ReturnType<typeof emptyBay>;
 	readonly cargo: NonNullable<Bay['cargo']>;
@@ -32,6 +33,9 @@ export class CoreTrace {
 	readonly sockets: Bay[] = [emptyBay(), emptyBay()];
 	readonly host = { working: false, returning: false, returnPhase: 0, offline: false, refused: false };
 	readonly frame: ModuleFrame;
+	/** One rack is shared by all CPUs, including the lower floor. */
+	waiting = 0;
+	readonly spills: Mark[] = [];
 	private readonly jobs: Pass[] = [];
 	private readonly incidents: Mark[] = [];
 	private readonly replies: { start: number; end: number }[] = [];
@@ -80,12 +84,18 @@ export class CoreTrace {
 			if (b.lower) clear(b.lower);
 		}
 		const host = this.host;
+		this.waiting = this.spills.length = 0;
 		host.offline = host.refused = host.returning = host.working = false;
 		host.returnPhase = 0;
 		for (const m of this.incidents) {
 			if (m.at > now) break;
 			if (m.op === 'off' && (m.until ?? Infinity) > now) host.offline = true;
-			if (m.op === 'drop' && screen - this.pace.screenAt(m.at) < 480) host.refused = true;
+			if (m.op !== 'drop') continue;
+			const age = screen - this.pace.screenAt(m.at);
+			if (m.bufferFull === 'intake' && this.bank.rack !== undefined) {
+				// The rack trips its own relief latch. CPU work continues.
+				if (age < intakeSpillMs && this.spills.length < 6) this.spills.push(m);
+			} else if (age < 480) host.refused = true;
 		}
 		if (host.offline) return;
 		while (this.first < this.jobs.length && this.jobs[this.first].cargo.end <= screen) this.first++;
@@ -94,6 +104,7 @@ export class CoreTrace {
 			if (cargo.start > screen) break;
 			if (cargo.end <= screen) continue;
 			if (wait) {
+				this.waiting++;
 				if (!bay.queued) bay.stackLift = cargo;
 				if (bay.queued++ < 3) bay.parcels.push(cargo.column);
 			} else {
@@ -109,6 +120,9 @@ export class CoreTrace {
 			host.returning = true;
 			host.returnPhase = 1 + Math.min(4, Math.floor((5 * (screen - reply.start)) / (reply.end - reply.start)));
 		}
+	}
+	spillAge(mark: Mark) {
+		return this.last - this.pace.screenAt(mark.at);
 	}
 }
 function clear(bay: ReturnType<typeof emptyBay>) {

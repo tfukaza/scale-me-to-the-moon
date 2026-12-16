@@ -1,7 +1,11 @@
 import type { Point } from '../../game/polyline';
+import { packet } from '../cargo';
 import { chamberPoint, deckPainter, type Well } from './platform-floor';
 import { mounts, platformMount, tierRise } from './platform';
-import type { CoreTrace } from './cores';
+import { intakeSpillMs, type CoreTrace } from './cores';
+import type { Mark } from './types';
+
+export const intakeArt = '/machines/pallet-intake-rack.png';
 
 // Horizontal capacity buys two independent chambers. Vertical capacity
 // repeats the entire pair, including the input plates, on the same host.
@@ -10,6 +14,7 @@ export function coreFloor(
 	all: Record<string, HTMLImageElement>,
 	{ x, y }: Point,
 	trace: CoreTrace,
+	inspection: { readonly chosen?: Mark },
 ) {
 	const bays = [{ index: 0 }, { index: 1 }];
 	const { count, tool } = trace.bank;
@@ -34,7 +39,31 @@ export function coreFloor(
 			},
 		};
 	}
-	return deckPainter(c, all, { x, y }, trace.pad, count > 2, bays, layout, () => 'unwired');
+	const paint = deckPainter(c, all, { x, y }, trace.pad, count > 2, bays, layout, () => 'unwired');
+	const rack = trace.bank.rack;
+	if (rack !== 0 && rack !== 2 && rack !== 6) return paint;
+	const column = rack === 6 ? 4 : rack === 2 ? 1 : 0;
+	const withRack: typeof paint = (frame, reduced, preview, screen) => {
+		// Rejected packets fall outside the left input, behind the lip of
+		// the platform. They never enter a chamber or occupy a rack key.
+		const alpha = c.globalAlpha;
+		for (let i = 0; i < trace.spills.length; i++) {
+			const mark = trace.spills[i];
+			const age = trace.spillAge(mark);
+			const still = reduced || inspection.chosen === mark;
+			const t = still ? 1 : Math.min(1, age / 320);
+			const dx = 88 + Math.round((31 + (mark.key % 2) * 11) * t);
+			const dy = -54 + Math.round((44 - (mark.key % 2) * 7) * t * t);
+			c.globalAlpha = still ? alpha : alpha * Math.min(1, (intakeSpillMs - age) / 190);
+			packet(c, x - dx, y + dy, mark.key, mark.request ? mark.request.operation !== 'Read' : tool === 'store');
+		}
+		c.globalAlpha = alpha;
+		paint(frame, reduced, preview, screen);
+		// The single intake clips onto the ground-level front stringer.
+		const sx = (column + Math.min(rack, trace.waiting)) * 112;
+		c.drawImage(all[intakeArt], sx, trace.spills.length ? 80 : 0, 112, 80, x - 118, y - 25, 112, 80);
+	};
+	return withRack;
 }
 
 // The equipment always owns its full physical mounting plate, including

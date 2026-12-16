@@ -36,6 +36,7 @@
 				pad: s.pad,
 				position: floor.positions[s.pad],
 				count: bank.count,
+				rack: card.sockets.findIndex((port) => port.pad === s.pad && port.waitingRack),
 				name: bank.tool === 'store' ? 'Store' : bank.tool === 'both' ? 'Store + Clone' : 'Clone',
 				size: bank.count - (s.coreSizes[pins[i] - 1] ?? 0),
 				max: s.coreSizes.length - 1,
@@ -157,6 +158,30 @@
 			</button>
 		{/if}
 	{/each}
+	{#if b.rack >= 0 && p}
+		{@const socket = card.sockets[b.rack]}
+		{@const current = pins[b.rack]}
+		{@const next = (current + 1) % socket.options.length}
+		{@const key = b.i + '/intake'}
+		{@const label = socket.title + ' · ' + socket.options[current] + ' → ' + socket.options[next]}
+		<!-- This shared latch stays at the foot of the stack. -->
+		<button
+			type="button"
+			class="intake"
+			data-intake-pad={b.pad}
+			aria-label={label}
+			disabled={source >= 0}
+			style:left={(p.x - 93) * floor.unit + 'px'}
+			style:top={(p.y - 10) * floor.unit + 'px'}
+			onpointerenter={() => (hover = key)}
+			onpointerleave={() => (hover = '')}
+			onfocus={() => (hover = key)}
+			onblur={() => (hover = '')}
+			onclick={() => place(b.rack, next)}
+		>
+			{#if hover === key}<span>{label}</span>{/if}
+		</button>
+	{/if}
 {/each}
 
 <style>
@@ -173,6 +198,14 @@
 	}
 	button.occupied {
 		height: max(40px, calc(56 * var(--art-unit)));
+	}
+	button.intake {
+		width: max(26px, calc(24 * var(--art-unit)));
+		height: max(22px, calc(18 * var(--art-unit)));
+	}
+	.intake span {
+		top: 125%;
+		transform: translateX(-50%);
 	}
 	button[draggable='true'] {
 		cursor: grab;
