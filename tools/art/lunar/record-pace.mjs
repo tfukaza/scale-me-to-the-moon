@@ -39,6 +39,7 @@ const modes = [
 	'modem',
 	'sender',
 	'readers',
+	'echo',
 ];
 if (!modes.includes(name)) throw Error('Choose ' + modes.join(', '));
 mkdirSync(output, { recursive: true });
@@ -564,6 +565,14 @@ try {
 		for (const [i, clip] of ['bare', 'short'].entries())
 			await film('request-path', 2, 6, { pins: [2, 1, i, 2], clip });
 		await stitch(['bare', 'short', 'eight'], 'receiving-rack');
+	} else if (name === 'echo') {
+		// Same wiring and incoming load. Echo sends it straight back.
+		// Only the final build receives a committed save from storage.
+		const bypass = { pad: 1, pins: [1, 1, 0, 0, 1] };
+		await film('first-server', 1, 2, { ...bypass, clip: 'loaded' });
+		await film('first-server', 1, 2, { ...bypass, clip: 'empty', skip: 5.7 });
+		await film('first-server', 1, 5, { pad: 1, clip: 'stored', pins: [1, 1, 1, 1, 1] });
+		await stitch(['loaded', 'empty', 'stored'], 'echo-and-save');
 	} else if (name === 'readers') {
 		// Cut straight to the first visit. Same crew, records, index
 		// and two reader CPUs. The front mount makes a serial handoff.

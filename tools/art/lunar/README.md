@@ -16,6 +16,10 @@ Run `node verify-crafting.mjs` to check both storage layouts, the edit stepper a
 
 For the [parallel and chained readers](../../../docs/game/recordings/reader-cpus.mp4), use `node record-pace.mjs readers`. The central spindle follows actual CPU reservations. The two chambers can continue reading from storage while the spindle rests. Overlapping Redis probes share a sweep. Consecutive SQL reads reset between rows.
 
+Run `node verify-readers.mjs` to check the inlet during the first 320 ms of preparation at 1×. The stack holds up to eight visible tickets, with the newest on top. The rear lip masks each ticket as the feeder draws it down. A neighbor receiving a tray through the joint must never show a second stack of fresh requests, even if the first reader skips its lookup.
+
+Use `node record-pace.mjs echo` to compare [the same load on Echo and Store](../../../docs/game/recordings/echo-and-save.mp4). Watch the two arrow plates below the bypass arch. Both Echo tools face the same direction. Their inputs pass along the plates, then the active return lead turns coral. The printer stays idle. The successful save returns from PostgreSQL before a sheet rises.
+
 ## Release artwork
 
 Use the [machine catalog](http://localhost:5173/preview/factory-art/catalog) to inspect the technology, service and factory rows. Switch between idle, work and overload. Compare all four heights and try each pressure with and without effects. Use **Game** in the [interactive study](http://localhost:5173/preview/factory-art?scene=priority) for the real cable routing and motion sheets. Check [Dispatch desk](http://localhost:5173/workshops/new-grad/dispatch) and [Guestbook](http://localhost:5173/workshops/new-grad/guestbook) for spacing, labels and actual workloads.

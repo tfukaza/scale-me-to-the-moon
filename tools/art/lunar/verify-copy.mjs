@@ -1,4 +1,4 @@
-// Observe the first Clone and Store reservations in the desktop campaign.
+// Observe the Echo, Clone and Store reservations in the desktop campaign.
 // Read the working shafts themselves, below the caps and above the pallets.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
@@ -89,32 +89,89 @@ function sampleDeck() {
 	const host = document.querySelector('[data-module-pad="1"]').closest('.host').getBoundingClientRect();
 	const x = Math.round(((host.left - floor.left) * canvas.width) / floor.width);
 	const y = Math.round(((host.top - floor.top) * canvas.height) / floor.height);
-	function red(cx, cy, size) {
-		const d = canvas.getContext('2d').getImageData(cx - size / 2, cy - size / 2, size, size).data;
-		let count = 0;
-		for (let i = 0; i < d.length; i += 4)
-			if (d[i] >= 150 && d[i] > d[i + 1] * 1.24 && d[i] > d[i + 2] * 1.2) count++;
-		return count;
+	const pen = canvas.getContext('2d');
+	function colors(dx, dy, width, height) {
+		const d = pen.getImageData(x + dx, y + dy, width, height).data;
+		let coral = 0, mint = 0, paper = 0;
+		for (let i = 0; i < d.length; i += 4) {
+			const r = d[i], g = d[i + 1], b = d[i + 2];
+			if (r >= 150 && r > g * 1.24 && r > b * 1.2) coral++;
+			if (g > 180 && g > r * 1.15 && g > b * 0.98) mint++;
+			if (r >= 110 && g >= 100 && b < g && b < r) paper++;
+		}
+		return { coral, mint, paper };
 	}
-	return [-1, 1].map((side) => ({
-		stop: red(x + side * 24, y - 17, 24) > 20,
-		seal: red(x + side * 48, y - 57, 44) > 10,
-	}));
+	return {
+		at: document.querySelector('input[aria-label="Replay"]').valueAsNumber,
+		inlets: [-1, 1].map((side) => ({
+			stop: colors(side * 24 - 12, -29, 24, 24).coral > 20,
+			seal: colors(side * 48 - 22, -79, 44, 44).coral > 10,
+		})),
+		plates: [-48, 48].map((dx) => Array.from(pen.getImageData(x + dx - 25, y - 39, 19, 10).data).join()),
+		leads: [-47, 13].map((dx) => colors(dx, -3, 34, 23)),
+		printer: { paper: colors(-6, 1, 12, 18).paper, lamp: colors(1, 18, 6, 5).mint },
+	};
+}
+
+// Advance controls without waiting for an animation frame on the paused clock.
+function tap(page, name) {
+	return page.getByRole('button', { name, exact: typeof name === 'string' }).evaluate((b) => b.click());
+}
+
+// The Echo carries its input across the arrow plates and returns it unprocessed.
+// A save acknowledgment takes the same lead but actually raises a paper receipt.
+async function checkReply(page, seek, start, side, echo) {
+	const idle = await seek(0);
+	await seek(start - 5);
+	await tap(page, 'Resume');
+	const frames = [];
+	for (let i = 0; i < 2 * fps; i++) {
+		await page.clock.runFor(frameStep(i));
+		const frame = await page.evaluate(sampleDeck);
+		frames.push(frame);
+		if (frame.at >= start + 4) break;
+	}
+	await tap(page, 'Pause');
+	const mid = await seek(start + 2);
+	await page.clock.runFor(400);
+	assert.deepEqual(await page.evaluate(sampleDeck), mid, 'Reply changed while paused');
+	const active = frames.filter((f) => f.at >= start && f.at < start + 4);
+	assert(active.length >= 6, 'Too few visible return frames');
+	if (echo) {
+		const carrying = frames.filter((f) => f.at < start && f.plates[side] !== idle.plates[side]);
+		const poses = new Set(carrying.map((f) => f.plates[side])).size;
+		assert(poses >= 7, 'Echo held or skipped its input');
+		// The seal emerges after the first edge of the tray clears the slot.
+		const exposed = carrying.filter((f) => f.at >= start - 4 && f.at <= start - 1);
+		assert(exposed.length >= 5 && exposed.every((f) => f.inlets[side].seal === (side === 0)), 'Wrong input on Echo');
+		console.log('Echo', poses, 'positions in', carrying.length, 'visible input frames');
+	}
+	for (const { leads, printer, at } of [...active, mid]) {
+		const on = echo ? 'coral' : 'mint', off = echo ? 'mint' : 'coral';
+		assert(leads[side][on] > 30 && leads[side][off] === 0, 'Unexpected lead signal at ' + at);
+		assert.equal(leads[1 - side].mint + leads[1 - side].coral, 0, 'Wrong lead at ' + at);
+		if (echo) assert.deepEqual(printer, idle.printer, 'Echo issued a receipt at ' + at);
+		else assert(printer.paper > idle.printer.paper + 10 && printer.lamp > 0, 'Missing receipt at ' + at);
+	}
+	assert.deepEqual((await seek(start + 4)).printer, idle.printer, 'Printer did not return home');
+	console.log(echo ? 'Echo' : 'Store', start, 'ms,', active.length, 'live return frames and paused receipt passed');
 }
 
 async function checkInlets(browser) {
 	const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1.25 });
 	page.setDefaultTimeout(5000);
 	await page.routeWebSocket('**/*', () => {});
+	await installCaptureClock(page);
 	await page.goto(site + '/campaign?chapter=first-server&goal=1', { waitUntil: 'networkidle' });
 	const hit = (name) => page.getByRole('button', { name, exact: typeof name === 'string' }).click();
-	const inspect = async (at) => {
+	const seek = async (at) => {
 		await page.locator('input[aria-label="Replay"]').evaluate((bar, value) => {
 			bar.valueAsNumber = value;
 			bar.dispatchEvent(new Event('input', { bubbles: true }));
 		}, at);
 		return page.evaluate(sampleDeck);
 	};
+	const inspect = async (at) => (await seek(at)).inlets;
 	await hit('Connect Launch dock and Node.js');
 	await page.locator('[data-pad="1"]').click();
 	await hit('Store');
@@ -139,6 +196,15 @@ async function checkInlets(browser) {
 		assert.deepEqual(await inspect(126), [quiet, connected ? revision : quiet]);
 		assert.deepEqual(await inspect(9), [connected ? quiet : blocked, quiet]);
 	}
+	assert.equal(await page.getByRole('button', { name: 'Speed', exact: true }).innerText(), '1×');
+	await pauseForCapture(page);
+	await checkReply(page, seek, 49, 0, false);
+	await tap(page, 'Echo');
+	await tap(page, /Loaded pallet.*Left/);
+	await tap(page, 'Echo');
+	await tap(page, /Empty pallet.*Right/);
+	await checkReply(page, seek, 9, 0, true);
+	await checkReply(page, seek, 84, 1, true);
 	await page.close();
 	console.log('Store, Clone, both dispatch stops, recovery and rewind passed');
 }
