@@ -139,6 +139,8 @@ it('acknowledges a repeated edit without issuing writes or rebuilding a finished
 	const run = repairsLab.run({ ...repairsLab.cards[1], changes: [[5, 1]] }, prepared, 7143);
 	expect(writes(run)).toEqual([]);
 	expect(run.marks.some((m) => m.models?.edit === 'refresh')).toBe(false);
-	expect(run.checks.map((c) => c.value)).toEqual([8, 252, 0, 48]);
+	const check = run.marks.find((m) => m.text.startsWith('Check stored revision'))!;
+	expect(check).toMatchObject({ op: 'read', pad: 2, until: check.at + 16 });
+	expect(run.checks.map((c) => c.value)).toEqual([24, 252, 0, 48]);
 	checkOrders(deliveries(run), [oldRockets[0], ...original, ...oldRockets]);
 });

@@ -246,7 +246,9 @@ export class ConstructionRun {
 		const correct = expected.length === ids.length && expected.every((id, i) => id === ids[i]);
 		this.totals.lookups += lookups;
 		const work = 10 * lookups;
-		const end = this.database.reserve(0, at + 8, work) + work + 8;
+		// An empty plan still makes the round trip but never joins the disk queue.
+		const start = lookups ? this.database.reserve(0, at + 8, work) : at + 8;
+		const end = start + work + 8;
 		this.engine.schedule(end, {
 			latency: end - at,
 			correct,

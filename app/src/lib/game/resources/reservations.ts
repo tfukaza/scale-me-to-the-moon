@@ -4,7 +4,10 @@ export class Reservations<K> {
 	free(key: K) { return this.ends.get(key) ?? 0; }
 	reserve(key: K, arrival: number, work: number) {
 		const start = Math.max(arrival, this.free(key));
-		this.ends.set(key, start + work);
+		const end = start + work;
+		if (!Number.isFinite(end) || end <= start)
+			throw new RangeError('A service reservation needs positive, finite work.');
+		this.ends.set(key, end);
 		return start;
 	}
 }

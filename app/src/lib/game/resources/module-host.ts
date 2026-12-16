@@ -44,9 +44,11 @@ export class ModuleHost<T> {
 		// Jobs ending exactly at failure lose their completion too.
 		let cutoff = Infinity;
 		for (const { start } of this.outages) if (start > arrival) cutoff = Math.min(cutoff, start);
-		const requested = Math.max(arrival, free) + duration;
+		const start = Math.max(arrival, free);
+		const requested = start + duration;
 		const finish = Math.min(requested, cutoff);
-		const start = this.lanes.reserve(cpu, arrival, finish - Math.max(arrival, free));
+		// A queued request cancelled before service owns no CPU interval.
+		if (start < cutoff) this.lanes.reserve(cpu, arrival, finish - start);
 		return { cpu, start, finish, interrupted: cutoff <= requested };
 	}
 }

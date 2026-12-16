@@ -21,6 +21,8 @@ export function reserveService(processor: Processor, at: number, rate: number, w
 	if (start > waitUntil) return 'queue';
 	// `rate` is the whole machine's; each core runs one task at its share of it.
 	const duration = (lanes?.length ?? 1) * 1000 * work / rate;
+	if (!Number.isFinite(start + duration) || start + duration <= start)
+		throw new RangeError('A processor needs positive, finite service time.');
 	const end = endOfService(start, duration, incident ?? null, node);
 	if (lanes) {
 		lanes[lane] = end;

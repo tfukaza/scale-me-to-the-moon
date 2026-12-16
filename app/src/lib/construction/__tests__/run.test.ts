@@ -44,6 +44,12 @@ it('measures paired workloads including competing designs', () => {
 		}
 	});
 });
+it('returns an empty query after the round trip without reserving the database', () => {
+	const result = play(editions[0], { ...push, query: [null, null, null, null] });
+	expect(result.lookups).toBe(0);
+	expect(result.longest).toBe(16);
+	expect(result.pass).toBe(false);
+});
 it('handles early acknowledgement, wrong key, repeated delivery, invalid rows and alternative unique keys', () => {
 	for (const op of ['once', 'pair', 'append', 'group'] as const) {
 		const result = play(credits, { ...safe, consume: ['valid', op, 'ack', null] });

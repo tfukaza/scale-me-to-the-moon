@@ -461,16 +461,37 @@ function run(c: Card, pins: readonly number[], seed: number) {
 
 	trial.at(0, () => launch(0, [c.orders[0]], undefined, true));
 	trial.at(c.editAt, () => {
+		if (!change.size) return;
 		const before = inventory;
 		let firstStep: Mark | undefined;
 		function wait(arrival: number, begin: number, operation: 'read' | 'write') {
 			if (begin === arrival) return;
 			const delay = begin - arrival;
-			const actor = operation === 'read' ? 'Refresh' : 'Save';
+			const actor = operation === 'write' ? 'Save' : edit.writes.length ? 'Refresh' : 'Check';
 			const mark = trial.mark(arrival, 2, 'wait', 0, actor + ' · PostgreSQL busy · ' + delay + ' ms', 1, begin);
 			mark.waitingFor = operation;
 			mark.diagnosis = { pad: 2, summary: actor + ' waited ' + delay + ' ms' };
 			trial.sample('save', mark);
+		}
+
+		// An idempotent retry still needs a version check on the same disk as the orders.
+		if (!edit.writes.length) {
+			const arrival = trial.now + hop;
+			const work = change.size * readMs;
+			return trial.service(2, arrival, work, (begin, done) => {
+				wait(arrival, begin, 'read');
+				const check = trial.mark(
+					begin, 2, 'read', 0, 'Check stored revision · ' + work + ' ms',
+					begin === arrival ? 1 : undefined, done,
+				);
+				check.models = before;
+				check.diagnosis = { pad: 2, summary: work + ' ms check + ' + 2 * hop + ' ms travel' };
+				trial.sample('save', check);
+				const save = done + hop - c.editAt;
+				const reply = trial.mark(done + hop, 1, 'work', 0, 'Already current · ' + save + ' ms', 2);
+				reply.models = before;
+				trial.count('save', save);
+			});
 		}
 
 		function saveBatch(ready: number) {
@@ -528,7 +549,7 @@ function run(c: Card, pins: readonly number[], seed: number) {
 						confirmation.models = { ...inventory, edit: 'commit' };
 						trial.count('save', save);
 					},
-					done === begin ? 'sample' : 'delivery',
+					'delivery',
 				);
 			});
 		}

@@ -51,3 +51,11 @@ describe('reserveService cores', () => {
 		expect(cpu.free).toBe(0);
 	});
 });
+
+it('never grants free work or changes the next grant when a profile sets an invalid cost', () => {
+	const cpu = { free: 15 };
+	for (const work of [0, -1, Infinity, NaN])
+		expect(() => reserveService(cpu, 10, 1000, Infinity, null, '', work)).toThrow(RangeError);
+	expect(reserveService(cpu, 10, 0, Infinity)).toBe('queue');
+	expect(reserveService(cpu, 10, 2000, Infinity)).toMatchObject({ start: 15, end: 15.5 });
+});
