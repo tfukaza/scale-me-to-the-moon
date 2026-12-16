@@ -21,6 +21,7 @@ For now use desktop only. Defer phone review until requested. Start here before 
 - [x] **PostgreSQL** The side drawer used to go dark during a 28–60 ms read. Its recessed window now shows a blue bar throughout the reservation. Two mint bars mark writes. Checked replay, resize and real 1× playback in Catalog and Midnight Drop.
 - [x] **Search visits** A request sent at 379 ms sees the 380 ms fill at its 427 ms Redis visit. A request at 1,959 ms misses after the 1,960 ms expiry. Filter checks at CPU start and the source supplies its revision at lookup. The Staff reference scores stayed the same while eight event fingerprints changed. Filter first protected all 12 requests. Clone first leaked twice.
 - [x] **Overtime** With 70% FFmpeg, four warm workers, eight peak, seven hours lead and four days of coverage, a 16-place queue raised publication from 98.33% to 99.31%. The debrief now explains the paused worker and intake tradeoff without assuming a particular split.
+- [x] **Rocket silhouettes** [Compare the redesigned parts](art/rocket-comparison.png) and [watch the press](recordings/rocket-press.mp4). The first stroke holds both inputs through alignment. The second seats a painted nose on the same engine. Keep the two-pixel edge off lifts and out of the contact heights. Checked reverse draw order across 72 loose renders and 37 model and coupling views. A single order improved from 33.33% to 100% with all six reads on demand. Repairs first improved the spare time from 60 to 48 ms.
 
 ## Next passes
 
@@ -34,7 +35,7 @@ For now use desktop only. Defer phone review until requested. Start here before 
 
 ## Evidence to reuse
 
-- The latest desktop run passed 3,216 tests, 116 campaign goals and 19 lessons. Both lab journeys passed with fresh saves at 1360 × 810 and 1550 × 950. Run `node tools/art/lunar/verify-crafting.mjs` to try the two valid layouts, switch the engine press to On save, undo, retry and reload. The [repair recording](recordings/repairs-first.mp4) shows the two spares settle into sockets 2 and 7 before the six rockets arrive.
+- The latest desktop run passed 3,219 tests, 116 campaign goals and 19 lessons. Both lab journeys passed with fresh saves at 1360 × 810 and 1550 × 950. Run `node tools/art/lunar/verify-crafting.mjs` to try the two valid layouts, switch the engine press to On save, undo, retry and reload. The [repair recording](recordings/repairs-first.mp4) shows the two spares settle into sockets 5 and 8 before the six rockets arrive. Recreate the 30 fps detail view with `node tools/art/lunar/record-pace.mjs rockets`.
 
 - Run `node tools/art/lunar/verify-animation.mjs` without other heavy rendering work. It checks browser draw timestamps and paused pixels. Keep free-running sprite holds on whole frames and measured strokes on the actual service interval. Verify recording timing with `node --test tools/art/lunar/capture-rate.test.mjs`.
 

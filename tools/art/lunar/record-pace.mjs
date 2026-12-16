@@ -34,6 +34,7 @@ const modes = [
 	'cache',
 	'access',
 	'crafting',
+	'rockets',
 	'repairs',
 	'modem',
 ];
@@ -58,9 +59,11 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 				? { width: 1160, height: 826 }
 				: { width: 980, height: 936 },
 	};
-	const close = name === 'cores'
-		? { deviceScaleFactor: 2, viewport: { width: 930, height: 812 } }
-		: { deviceScaleFactor: name === 'disks' ? 2 : 4, viewport: { width: 1060, height: 976 } };
+	const close = name === 'rockets'
+		? { deviceScaleFactor: 3, viewport: { width: 1440, height: 900 } }
+		: name === 'cores'
+			? { deviceScaleFactor: 2, viewport: { width: 930, height: 812 } }
+			: { deviceScaleFactor: name === 'disks' ? 2 : 4, viewport: { width: 1060, height: 976 } };
 	const deck = { deviceScaleFactor: 1.5, viewport: { width: 1200, height: 880 } };
 	const tower = { deviceScaleFactor: 4, viewport: { width: 1360, height: 747 } };
 	const opener = { deviceScaleFactor: 2, viewport: { width: 960, height: 540 } };
@@ -103,6 +106,14 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 			width: 400,
 			height: floors ? 320 : 225,
 		};
+		if (name === 'rockets') {
+			crop = {
+				x: Math.round(plate.x + plate.width / 2) - 128,
+				y: Math.round(plate.y) - 312,
+				width: 256,
+				height: 312,
+			};
+		}
 		if (name === 'access') {
 			crop = {
 				x: Math.round(plate.x + plate.width / 2) - 185,
@@ -523,7 +534,13 @@ async function compare() {
 	console.log(path);
 }
 try {
-	if (name === 'repairs') {
+	if (name === 'rockets') {
+		// The first order and the post-edit batch run on the same press.
+		const setup = { extra: true, pins: [0, 1, 0, 0], pad: 1 };
+		await film('product-catalog', 2, 3, { ...setup, clip: 'first', skip: 1.7 });
+		await film('product-catalog', 2, 10.5, { ...setup, clip: 'batch', skip: 11.5 });
+		await stitch(['first', 'batch'], 'rocket-press');
+	} else if (name === 'repairs') {
 		await film('indexes', 2, 32, { extra: true, pins: [0, 0, 1, 0, 0], clip: 'spares' });
 		await stitch(['spares'], 'repairs-first');
 	} else if (name === 'crafting') {
