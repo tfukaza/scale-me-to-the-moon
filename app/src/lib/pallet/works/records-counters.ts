@@ -75,6 +75,7 @@ export const bidding = [
 			['Direct', false],
 			['Via Redis', true],
 		),
+		'target',
 	),
 	socket(
 		3,

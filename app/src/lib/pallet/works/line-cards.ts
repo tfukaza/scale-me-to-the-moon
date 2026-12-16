@@ -214,6 +214,7 @@ const film = {
 				['Local', false],
 				['S3', true],
 			),
+			'target',
 		),
 		wired(
 			4,
@@ -225,6 +226,7 @@ const film = {
 				['Local', false],
 				['S3', true],
 			),
+			'target',
 		),
 	],
 };

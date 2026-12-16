@@ -1,9 +1,11 @@
+import { validLayout, type Layout } from './construction';
 import { modulePins } from './modules';
 import type { Shift } from './catalog';
 
 const key = 'moon-rocket-campaign-v1';
 const training = 'moon-rocket-tutorial-v1';
 interface Progress {
+	layouts: Map<string, Layout>;
 	last: string;
 	completed: string[];
 	builds: Map<string, readonly number[]>;
@@ -18,7 +20,7 @@ function read(storage: Pick<Storage, 'getItem'>, tutorial = false) {
 			data.builds &&
 			typeof data.builds === 'object'
 		) {
-			return data as { last: string; completed: unknown[]; builds: Record<string, unknown> };
+			return data as { last: string; completed: unknown[]; builds: Record<string, unknown>; layouts?: Record<string, unknown> };
 		}
 	} catch {
 		// An unreadable browser save should never block the first board.
@@ -33,6 +35,7 @@ export function resume(
 	tutorial = false,
 ): Progress {
 	const data = read(storage, tutorial);
+	const layouts = new Map<string, Layout>();
 	const builds = new Map<string, readonly number[]>();
 	const completed: string[] = [];
 	const cleared = new Set(data?.completed);
@@ -48,10 +51,13 @@ export function resume(
 		if (
 			pins.length === sockets.length &&
 			pins.every((pin, i) => Number.isInteger(pin) && pin >= 0 && pin < sockets[i].options.length)
-		)
+		) {
 			builds.set(board.key, pins);
+			const layout = data?.layouts?.[board.key];
+			if (validLayout(layout, board.card.pads.length)) layouts.set(board.key, layout);
+		}
 	}
-	return { last, completed, builds };
+	return { last, completed, builds, layouts };
 }
 
 // Keep only fitted parts and cleared keys. Playback, traffic and undo history
@@ -63,9 +69,11 @@ export function record(
 	completed: readonly string[],
 	boards: readonly Shift[],
 	tutorial = false,
+	layout?: Layout,
 ) {
 	const progress = resume(storage, boards, tutorial);
 	progress.builds.set(board.key, pins);
+	if (layout) progress.layouts.set(board.key, layout);
 	const wins = [...new Set([...progress.completed, ...completed])];
 	storage.setItem(
 		tutorial ? training : key,
@@ -73,6 +81,7 @@ export function record(
 			last: board.key,
 			completed: wins,
 			builds: Object.fromEntries(progress.builds),
+			layouts: Object.fromEntries(progress.layouts),
 		}),
 	);
 	return wins;

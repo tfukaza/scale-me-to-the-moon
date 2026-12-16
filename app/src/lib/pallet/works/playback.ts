@@ -105,13 +105,9 @@ export function connections(
 				pairs.set(i * 10 + j, [i, j]);
 			}
 		}
-		if (
-			jack === undefined ||
-			!pins[index] ||
-			receipt.fitted?.[pad]?.offline ||
-			receipt.fitted?.[jack]?.offline
-		)
-			continue;
+		// Switching off a host or unplugging a different input cannot
+		// remove this cable. Only measured traffic animates the strand.
+		if (jack === undefined || !pins[index]) continue;
 		const i = Math.min(pad, jack),
 			j = Math.max(pad, jack);
 		pairs.set(i * 10 + j, [i, j]);

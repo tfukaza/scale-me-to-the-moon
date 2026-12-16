@@ -39,6 +39,7 @@ const sockets = [
 			['Bypass', false],
 			['Connect', true],
 		),
+		'source',
 	),
 	pin(
 		3,

@@ -166,6 +166,7 @@ const night = {
 				['Unplugged', false],
 				['Connected', true],
 			),
+			'source',
 		),
 		part(
 			2,

@@ -381,6 +381,7 @@ const feed = wired(
 		Unwired: { copy: false },
 		Replicate: { copy: true },
 	}),
+	'source',
 );
 const browse = part(1, 'Public reads', 'Send an empty tray to its owner or the copy.', {
 	Primary: { publicCopy: false },
@@ -401,6 +402,7 @@ const split = wired(
 			'Split by key': { shards: 2 },
 		},
 	),
+	'source',
 );
 const shelf = (pad = 3) =>
 	wired(
@@ -409,6 +411,7 @@ const shelf = (pad = 3) =>
 			Bypass: { cache: 0 },
 			'2 places': { cache: 2 },
 		}),
+		'source',
 	);
 const purge = (pad = 3) =>
 	part(pad, 'On write', 'Send a signal to evict an entry when its owner commits.', {
@@ -517,10 +520,12 @@ batch(
 				Loose: { inlet: false },
 				Fiber: { inlet: true },
 			}),
+			'both',
 		),
 		wired(
 			2,
 			part(1, 'Store', 'Connect Node.js to the database.', { Loose: { db: false }, Fiber: { db: true } }),
+			'both',
 		),
 		part(1, 'Return', 'Allow the reply to leave the app.', {
 			Blocked: { replies: false },

@@ -1,0 +1,134 @@
+import type { Point } from '../../game/polyline';
+import type { OrderCard } from './types';
+import type { geometry } from './floor';
+
+/** Relative half-tile coordinates keep saves independent of camera size.
+ * A null slot is an unbuilt machine. Fixed infrastructure uses its home. */
+export type Site = Point | null;
+export type Layout = readonly Site[];
+export type Tool = number | 'fiber' | 'remove' | undefined;
+export interface CutHandle {
+	readonly index: number;
+	readonly point: Point;
+	readonly label: string;
+}
+export type Floor = ReturnType<typeof geometry>;
+const home = { x: 0, y: 0 };
+
+export function inventory(card: OrderCard) {
+	const pads = new Set<number>();
+	for (const { pad, jack, construction } of card.sockets) {
+		if (!construction || jack === undefined) continue;
+		if (construction !== 'target') pads.add(pad);
+		if (construction !== 'source') pads.add(jack);
+	}
+	return pads;
+}
+
+export function foundations(card: OrderCard, pins: readonly number[], saved?: Layout): Layout {
+	const movable = inventory(card);
+	// Keep paid equipment in legacy saves visible even if the player
+	// disconnected its last fiber. Empty sockets need no foundation.
+	const fitted = new Set<number>();
+	card.sockets.forEach(({ pad, jack }, i) => {
+		if (jack !== undefined && pins[i]) {
+			fitted.add(pad);
+			fitted.add(jack);
+		} else if (jack === undefined && pins[i] !== emptyPin(card, i)) {
+			fitted.add(pad);
+		}
+	});
+	return card.pads.map((_, i) => {
+		if (!movable.has(i)) return home;
+		const prior = saved?.[i];
+		if (prior) return prior;
+		return fitted.has(i) ? home : null;
+	});
+}
+
+export function validLayout(data: unknown, size: number): data is Layout {
+	const valid = (v: number) => Number.isInteger(v) && Math.abs(v) <= 32;
+	return Array.isArray(data) && data.length === size &&
+		data.every((p) => p === null || (p && valid(p.x) && valid(p.y) && (p.x + p.y) % 2 === 0));
+}
+
+// Modules ship with the deck's original configuration (including
+// its return gate). Local add-ons start at their unleased position,
+// even on later goals that start with the equipment already rented.
+function emptyPin(card: OrderCard, i: number) {
+	return card.sockets[i].module ? card.start[i] : 0;
+}
+
+export function dismantle(card: OrderCard, pins: readonly number[], pad: number) {
+	return pins.map((v, i) => {
+		const s = card.sockets[i];
+		if (s.jack !== undefined && (s.pad === pad || s.jack === pad)) return 0;
+		return s.pad === pad ? emptyPin(card, i) : v;
+	});
+}
+
+export function wireSlot(card: OrderCard, a: number, b: number) {
+	return card.sockets.findIndex((s) => (s.pad === a && s.jack === b) || (s.pad === b && s.jack === a));
+}
+
+function move(base: Point, by: Point): Point {
+	return { x: base.x + 12 * by.x, y: base.y + 7 * by.y };
+}
+
+// Keep the other machines' home plates available even before they are
+// fitted. A legal first move can never leave the last building stranded.
+function fits(floor: Floor, positions: Point[], pad: number, p: Point) {
+	const start = floor.positions[pad];
+	if (p.x === start.x && p.y === start.y) return true;
+	const { w, h } = floor.b;
+	if (p.x < 128 || p.x > w - 128 || p.y < 145 || p.y > h - 58 - 36 / floor.unit) return false;
+	for (let i = 0; i < positions.length; i++) {
+		if (i === pad) continue;
+		for (const other of [positions[i], floor.positions[i]]) {
+			const dx = Math.abs(p.x - other.x), dy = Math.abs(p.y - other.y);
+			if (dx < 236 && dy < 190) return false;
+		}
+	}
+	return true;
+}
+
+export function sitePlan(floor: Floor, layout: Layout) {
+	const positions = floor.positions.slice();
+	for (const [i, by] of layout.entries()) {
+		if (!by) continue;
+		const p = move(floor.positions[i], by);
+		if (fits(floor, positions, i, p)) positions[i] = p;
+	}
+	return { ...floor, positions };
+}
+
+export function lots(floor: Floor, placed: Floor, pad: number, edge: boolean) {
+	const origin = floor.positions[pad];
+	const sites = [{ point: origin, by: home }];
+	if (floor.b.compact) return sites;
+	// The dock must keep its suspended fiber over open space. Other
+	// buildings can use either axis inside their construction zone.
+	const reach = edge ? 2 : Math.min(16, Math.floor(floor.b.w / 70));
+	for (let x = -reach; x <= reach; x++) {
+		for (let y = -12; y <= 12; y++) {
+			if ((!x && !y) || (x + y) % 2) continue;
+			const by = { x, y };
+			const point = move(origin, by);
+			if (fits(floor, placed.positions, pad, point)) sites.push({ point, by });
+		}
+	}
+	return sites;
+}
+
+export function nearest(sites: ReturnType<typeof lots>, x: number, y: number) {
+	let best = sites[0];
+	let distance = Infinity;
+	for (const site of sites) {
+		const score = ((site.point.x - x) / 12) ** 2 + ((site.point.y - y) / 7) ** 2;
+		if (score < distance) {
+			distance = score;
+			best = site;
+		}
+	}
+	return best;
+}

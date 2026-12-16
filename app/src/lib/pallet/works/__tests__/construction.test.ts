@@ -1,0 +1,110 @@
+import { expect, it } from 'vitest';
+import { campaign } from '../course';
+import { dismantle, foundations, inventory, lots, nearest, sitePlan, validLayout, wireSlot } from '../construction';
+import { geometry } from '../floor';
+import { Playback } from '../playback';
+import { resume, record } from '../progress';
+import { builds } from './course-fixture';
+
+const first = campaign.find((s) => s.key === 'kits/first-server/1')!;
+const card = first.card;
+const wired = builds['first-server/1'];
+const home = { x: 0, y: 0 };
+
+it('keeps the landing bare until placed and ports the pins from an earlier save', () => {
+	expect(foundations(card, card.start)).toEqual([null, null, null]);
+	expect(foundations(card, [1, 0, 1, 1, 1])).toEqual([home, home, null]);
+	expect(foundations(card, wired)).toEqual([home, home, home]);
+	expect(wireSlot(card, 2, 1)).toBe(wireSlot(card, 1, 2));
+	expect(wireSlot(card, 0, 2)).toBe(-1);
+	expect(dismantle(card, wired, 2)).toEqual([1, 0, 1, 1, 1]);
+	expect(dismantle(card, wired, 1)).toEqual(card.start);
+	expect(dismantle(card, wired, 0)).toEqual([0, 1, 1, 1, 1]);
+	expect(new Playback(first, dismantle(card, wired, 2)).passed).toBe(false);
+	expect(new Playback(first, wired).passed).toBe(true);
+});
+
+it('offers only hardware declared at a physical socket, including shared destinations', () => {
+	const boards = campaign.filter((s) => inventory(s.card).size);
+	expect(boards.length).toBeGreaterThan(15);
+	for (const shift of boards) {
+		const pins = builds[shift.card.id + '/' + shift.card.goal];
+		const sites = foundations(shift.card, pins);
+		for (const i of inventory(shift.card)) {
+			const next = dismantle(shift.card, pins, i);
+			for (const [n, socket] of shift.card.sockets.entries()) {
+				if (socket.jack === undefined || (i !== socket.pad && i !== socket.jack)) continue;
+				if (pins[n]) expect(sites[i]).toBeTruthy();
+				expect(next[n]).toBe(0);
+			}
+			expect(foundations(shift.card, next, sites.with(i, null))[i]).toBeNull();
+		}
+	}
+});
+
+it('reprojects relative half tiles without changing a single workload measurement', () => {
+	const layout = [home, { x: 3, y: -5 }, home];
+	const play = new Playback(first, wired);
+	const receipt = structuredClone(play.receipt);
+	for (const dpr of [1, 1.25, 1.5, 2, 2.625]) {
+		const base = geometry(1210, 880, dpr, 3, false, true, false, 620, true);
+		const placed = sitePlan(base, layout);
+		const p = placed.positions[1];
+		const sites = lots(base, base, 1, false);
+		expect(sites.length).toBeGreaterThan(8);
+		expect(nearest(sites, p.x + 1, p.y + 1).by).toEqual(layout[1]);
+		for (const { by, point } of sites) {
+			expect(Number.isInteger((by.x + by.y) / 2)).toBe(true);
+			expect(point.x).toBe(base.positions[1].x + 12 * by.x);
+			expect(point.y).toBe(base.positions[1].y + 7 * by.y);
+			expect(point.x).toBeGreaterThanOrEqual(128);
+			expect(point.x).toBeLessThanOrEqual(base.b.w - 128);
+		}
+	}
+	expect(play.receipt).toEqual(receipt);
+});
+
+it('keeps unpowered installations separate from live wires and validates old save input', () => {
+	const data = new Map<string, string>();
+	const storage = {
+		getItem: (key: string) => data.get(key) ?? null,
+		setItem: (key: string, value: string) => data.set(key, value),
+	};
+	const sites = [null, { x: -2, y: 0 }, home];
+	record(storage, first, card.start, [], [first], true, sites);
+	expect(resume(storage, [first], true).layouts.get(first.key)).toEqual(sites);
+	expect(resume(storage, [first]).layouts.size).toBe(0);
+	expect(validLayout([null, { x: 1, y: 0 }, home], 3)).toBe(false);
+	expect(validLayout([null, { x: 400, y: 0 }, home], 3)).toBe(false);
+	expect(validLayout([null], 3)).toBe(false);
+});
+
+it('keeps a connected fiber removable when an unrelated input goes offline', () => {
+	for (const [key, pins, a, b] of [
+		['kits/knowledge-assistant/2', [1, 0, 2, 0, 0, 1, 0, 0, 0], 4, 5],
+		['kits/premiere/1', [0, 0, 0, 0, 1], 3, 4],
+	] as const) {
+		const shift = campaign.find((s) => s.key === key)!;
+		const idle = new Playback(shift, pins);
+		expect(idle.wires).toContainEqual([a, b]);
+		const cut = pins.with(wireSlot(shift.card, a, b), 0);
+		expect(new Playback(shift, cut).wires).not.toContainEqual([a, b]);
+	}
+});
+
+it('ends local leases on demolition, including those carried in from an earlier shift', () => {
+	for (const goal of [4, 5, 6]) {
+		const video = campaign.find((s) => s.key === 'kits/video-site/' + goal)!;
+		const { card } = video;
+		const connected = card.start.with(8, 1).with(9, 1);
+		const detached = connected.with(8, 0);
+		expect(foundations(card, detached)[5]).toEqual(home);
+		const removed = dismantle(card, connected, 5);
+		expect(removed).toEqual(card.start.with(8, 0).with(9, 0));
+		expect(foundations(card, removed)[5]).toBeNull();
+		if (goal === 4) {
+			expect(new Playback(video, connected).passed).toBe(true);
+			expect(new Playback(video, removed).receipt.checks).toEqual(new Playback(video, card.start).receipt.checks);
+		}
+	}
+});

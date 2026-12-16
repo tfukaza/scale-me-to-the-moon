@@ -25,6 +25,8 @@ export interface Socket {
 	accessPolicy?: boolean;
 	/** Optional second endpoint. A cable fits position 1, position 0 unplugs. */
 	jack?: number;
+	/** Hardware the player can place independently of this cable. */
+	construction?: 'both' | 'source' | 'target';
 	/** A physical part or payload at each setting. Also mounts directly on the machine. */
 	faces?: readonly number[];
 	/** Increasing equipment settings can be changed on the foundation. */

@@ -185,6 +185,7 @@ const checks = [
 			['Off', false],
 			['Connect', true],
 		),
+		'source',
 	),
 ];
 const retrieval = deck(
@@ -250,6 +251,7 @@ const search: Port<StationSettings>[] = [
 			['Scan', false],
 			['Index', true],
 		),
+		'source',
 	),
 	wired(
 		5,
@@ -261,6 +263,7 @@ const search: Port<StationSettings>[] = [
 			['Off', false],
 			['Connect', true],
 		),
+		'source',
 	),
 	pin(
 		5,

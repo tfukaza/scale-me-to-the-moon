@@ -78,6 +78,7 @@ const sockets = [
 				['Queue', true],
 			],
 		),
+		'source',
 	),
 	pin(
 		4,
@@ -104,6 +105,7 @@ const sockets = [
 				['Kafka', true],
 			],
 		),
+		'source',
 	),
 	pin(
 		5,

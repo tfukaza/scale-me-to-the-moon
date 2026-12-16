@@ -37,9 +37,14 @@ it('holds the first request until play and puts an empty tray on the lift for th
 	const starter = new Playback(first, first.card.start);
 	starter.seek(0);
 	expect(starter.stations[0].reject).toBeUndefined();
+	expect(starter.flights.impacts).toHaveLength(0);
 	starter.seek(0, 0);
-	expect(starter.stations[0].reject?.op).toBe('drop');
+	// The unplugged dock loses this call at its own jack. No remote
+	// machine received it, so it cannot also issue a rejection.
+	expect(starter.flights.impacts).toMatchObject([{ at: 0, pad: 0, age: 0 }]);
+	expect(starter.stations[0].reject).toBeUndefined();
 	starter.seek(0);
+	expect(starter.flights.impacts).toHaveLength(0);
 	expect(starter.stations[0].reject).toBeUndefined();
 
 	const run = new Playback(first, builds['first-server/1']);

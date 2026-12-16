@@ -61,6 +61,6 @@ export function socket<T>() {
 	) => part(pad, key, title, help, choices);
 }
 
-export function wired<T extends Socket>(jack: number, part: T): T {
-	return { ...part, jack };
+export function wired<T extends Socket>(jack: number, part: T, construction?: Socket['construction']): T {
+	return { ...part, jack, construction };
 }
