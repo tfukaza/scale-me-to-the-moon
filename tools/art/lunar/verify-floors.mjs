@@ -1,8 +1,8 @@
 // Run The late search through the visible controls. Both devices start with an empty save.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { site } from './campaign-site.mjs';
 
-const site = process.env.YARD_URL || 'http://127.0.0.1:5197';
 const browser = await chromium.launch();
 const A = 2,
 	B = 3;

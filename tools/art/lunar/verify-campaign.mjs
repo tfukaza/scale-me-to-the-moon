@@ -1,10 +1,10 @@
-// On the Vite study server, play every board from the actual title screen.
+// On the game server, play every board from the actual title screen.
 // Only this runner loads fixtures. All edits, navigation and grading use the UI.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { site } from './campaign-site.mjs';
 
 const browser = await chromium.launch();
-const site = process.env.YARD_URL || 'http://127.0.0.1:5197';
 const phone = process.argv.includes('--phone');
 const page = await browser.newPage({
 	viewport: phone ? { width: 390, height: 844 } : { width: 1360, height: 810 },
@@ -132,7 +132,8 @@ async function checkLaunchReaders() {
 	await finish(false);
 	assert.match(await brief.innerText(), /66\.67%/);
 	assert.match(await page.locator('.result').textContent(), /32 box updates · 80 DB lookups/);
-	assert.match(await brief.innerText(), /Missing #11/);
+	assert.match(await brief.innerText(), /Missing #11 · Full tray skipped Filter/);
+	assert.match(await page.locator('.machine.miss').innerText(), /Node.js/);
 	// Swapping changes the order. One direct item arrives before the
 	// saved copies fill the remaining spaces in that same tray.
 	await move(1, 2, 0);
@@ -173,6 +174,7 @@ async function checkLaunchReaders() {
 	await pick('[data-switch="3"]'); // eight-second cache
 	await finish(false);
 	assert.match(await brief.innerText(), /Missing #11/);
+	assert.doesNotMatch(await brief.innerText(), /Full tray skipped/);
 	await pick('[data-switch="3"]'); // purge on launch
 	await finish(true);
 	assert.match(await brief.innerText(), /95\.24%/);
@@ -260,6 +262,19 @@ try {
 			}
 			await hit('Close receipts');
 			await finish(false);
+		}
+		if (plan.key === 'kits/video-site/1') {
+			assert.match(await brief.innerText(), /274 ms · Node.js A queue 217 ms/);
+			assert.match(await page.locator('.machine.miss').innerText(), /Node.js/);
+		}
+		if (plan.key === 'kits/video-site/4') {
+			assert.match(await brief.innerText(), /row lock on model 0/);
+			assert.match(await page.locator('.machine.miss').innerText(), /PostgreSQL/);
+			await hit('Trace');
+			await hit('Enlarge packet');
+			assert.match(await brief.innerText(), /16 ms .*Node.js A \(3 ms waiting\) → PostgreSQL \(refused\)/);
+			assert.doesNotMatch(await brief.innerText(), /Solar array|1987 ms/);
+			await hit('Reduce packet');
 		}
 		let open = -1;
 		const ownerLead = plan.slots.find(

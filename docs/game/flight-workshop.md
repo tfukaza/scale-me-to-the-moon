@@ -1,12 +1,12 @@
 # The v0.3 campaign
 
-Choose **Play campaign** on the title screen or [open the floor](http://127.0.0.1:5197/campaign). The opening order is a nozzle replacement. One loaded pallet arrives at 0 ms. Empty ones follow at 75 and 140 ms. The crew needs a receipt and two copies of the revised kit. Each has its own 80 ms deadline.
+Choose **Play campaign** on the title screen or [open the floor](http://localhost:5173/campaign). The opening order is a nozzle replacement. One loaded pallet arrives at 0 ms. Empty ones follow at 75 and 140 ms. The crew needs a receipt and two copies of the revised kit. Each has its own 80 ms deadline.
 
 ## Playing the floor
 
 - Tap a cable socket and its highlighted destination, or drag between machines. The length of the drawn fiber has no effect on latency.
 - On the opening Node.js platform, fit Store beside the loaded pallet and Clone beside the empty one. Drag a part onto the machine or tap the part and the bay in either order. With focus on the machine, a number key picks the matching part. Tap the shared front gate to block or restore replies. A machine can store a part even when the reply never reaches the crew.
-- Adjust a lane with **−** and **+**. At [Dispatch](http://127.0.0.1:5197/campaign?chapter=dispatch), each part under RabbitMQ is one turn in the repeating pickup order. Tap it to exchange the tank and nozzle. The split red band marks urgent jobs. Routine jobs have a solid teal band.
+- Adjust a lane with **−** and **+**. At [Dispatch](http://localhost:5173/campaign?chapter=dispatch), each part under RabbitMQ is one turn in the repeating pickup order. Tap it to exchange the tank and nozzle. The split red band marks urgent jobs. Routine jobs have a solid teal band.
 - Use **Run** to follow the work or **Finish** to see the outcome. Use the magnifier to compare the order, the delivery and, when available, the stored input. Tap the pallet or press Escape to return. A cross marks the observed miss. Trace the shipment to find its cause.
 - Tap a machine for its other sockets. **How it works** explains the selected control. **Alt** or the layers button shows fitted settings.
 - Tap the crosshair to see every target. At the end, each square beside the goal represents one check. Pause or finish to step through boxes and read receipts. Open **Review run** or **Why it worked** in the goal card to compare the last two builds.
@@ -27,7 +27,7 @@ Complete the 116 required goals in any order. **Chapters** can return to the fir
 
 The campaign uses the v0.2 orbital backdrop and deck tiles. The upper left card shows one promise. Tap **−** to fold it until the result arrives. In chapters with four or more goals, tap the goal count to switch. The bottom controls leave the floor clear for editing. Hover, focus or select a part to see what it does. The menu at the lower left opens Chapters, progress, previous builds and the way back to the title screen.
 
-On [Landing day](http://127.0.0.1:5197/campaign?chapter=celebrity&goal=2), finish the starter. Three checks pass and the delivery deadline fails. **Trace** rewinds from 6,000 ms to 1,088 ms. The highlighted crew and “Crew 3 · 88 ms late” stay visible. Open the receipt to see that all ten launches arrived and the request took 288 ms in total. A missing launch calls for a different repair.
+On [Landing day](http://localhost:5173/campaign?chapter=celebrity&goal=2), finish the starter. Three checks pass and the delivery deadline fails. **Trace** rewinds from 6,000 ms to 1,088 ms. The highlighted crew and “Crew 3 · 88 ms late” stay visible. Open the receipt to see that all ten launches arrived and the request took 288 ms in total. A missing launch calls for a different repair.
 
 | Board and state | Original study | Previous pass | Compact controls |
 | --- | ---: | ---: | ---: |
@@ -73,7 +73,7 @@ Earlier saves keep their measurements. A hand-wired chain puts its receiver in f
 
 ### Route by a part stamp
 
-[Play Two owners](http://127.0.0.1:5197/campaign?chapter=sharding). Eight saves arrive in a burst. Four empty pallets then ask for the latest kits. Every request has 72 ms.
+[Play Two owners](http://localhost:5173/campaign?chapter=sharding). Eight saves arrive in a burst. Four empty pallets then ask for the latest kits. Every request has 72 ms.
 
 1. Connect PostgreSQL B to Node.js. Select fins and capsule on both stamp rows. Place Router across from Filter on the other side and run. **Filter isolated** means the decision never reaches the Router. A takes every request.
 2. Move Router to the front. Watch the Filter read a stamp, the packet slide to Router and the selected arm rise. Follow the fiber to the owner.
@@ -92,7 +92,7 @@ In the working pair, a large box carries a write and a slim packet carries a rea
 
 ### Route by request type
 
-In [Three CPUs](http://127.0.0.1:5197/campaign?chapter=night&goal=1&extra=1), rent up to three CPUs across two Node.js hosts. The cone and box mark the NGINX Routers for blueprint searches and direct packages. Tap a Router and a host to toggle its fiber. Connecting both hosts alternates calls across live destinations. A lit letter shows the recipient. A reinstalled Router starts disconnected.
+In [Three CPUs](http://localhost:5173/campaign?chapter=night&goal=1&extra=1), rent up to three CPUs across two Node.js hosts. The cone and box mark the NGINX Routers for blueprint searches and direct packages. Tap a Router and a host to toggle its fiber. Connecting both hosts alternates calls across live destinations. A lit letter shows the recipient. A reinstalled Router starts disconnected.
 
 Try the [CPU transfer](../../app/src/lib/pallet/works/__tests__/placement.test.ts). Six calls arrive at 0 ms, then one during each outage at 320 and 620 ms. The deadline is 80 ms. Four fiber hops take 16 ms in total. Each CPU job takes 32 ms. Keep searches routed to the Filter on B.
 
@@ -108,7 +108,7 @@ Use **Next lab** to try *The late search*. B goes offline during a search. The F
 
 ### Edit a stack from its roof
 
-Open [The late search](http://127.0.0.1:5197/campaign?chapter=night&goal=2&extra=1). Send searches to A with one Filter. Send direct packages to B with one Assembler. Use **+** beside B to add a second floor. Move the top Assembler to the other side and watch its lower copy move with it. The vent covers below mark locked mounts. **−** removes the copy. Both floors have independent CPU queues. A local transfer stays on its own floor. The building has one failure schedule and one external connection per route.
+Open [The late search](http://localhost:5173/campaign?chapter=night&goal=2&extra=1). Send searches to A with one Filter. Send direct packages to B with one Assembler. Use **+** beside B to add a second floor. Move the top Assembler to the other side and watch its lower copy move with it. The vent covers below mark locked mounts. **−** removes the copy. Both floors have independent CPU queues. A local transfer stays on its own floor. The building has one failure schedule and one external connection per route.
 
 | Same hardware on a host | Rush | Maintenance | CPUs rented |
 | --- | ---: | ---: | ---: |
@@ -123,7 +123,7 @@ The [browser test](../../tools/art/lunar/verify-floors.mjs) exercises top edits,
 
 ### Connect two modules
 
-[Play Match and assemble](http://127.0.0.1:5197/campaign?chapter=night&goal=3&extra=1). The first search asks for the parts of every rocket that uses cone X. Models 1 and 3 match. Both need their own cone. Inspect the tray for two cones, a nozzle and a tank.
+[Play Match and assemble](http://localhost:5173/campaign?chapter=night&goal=3&extra=1). The first search asks for the parts of every rocket that uses cone X. Models 1 and 3 match. Both need their own cone. Inspect the tray for two cones, a nozzle and a tank.
 
 Move A’s Assembler from the right side to the front. It now takes the Filter’s matches. A direct order can still reach that same Assembler and delay a search. Try removing A from the Package Router.
 
@@ -139,7 +139,7 @@ The [module trace](../../app/src/lib/pallet/works/module-trace.ts) follows the o
 
 ### Two sources on a Node.js platform
 
-[Build the Junior launch log](http://127.0.0.1:5197/campaign?chapter=celebrity). On the first shift, one crew can afford to fetch both workshops directly. Fit Filter and choose both workshop sizes on the blue strip. Store by launch ID to preserve earlier launches. With no copies to pack and no Clone, the three visits use six database lookups. Carry that build into **Landing day** and only 25% of visits get current receipts in time.
+[Build the Junior launch log](http://localhost:5173/campaign?chapter=celebrity). On the first shift, one crew can afford to fetch both workshops directly. Fit Filter and choose both workshop sizes on the blue strip. Store by launch ID to preserve earlier launches. With no copies to pack and no Clone, the three visits use six database lookups. Carry that build into **Landing day** and only 25% of visits get current receipts in time.
 
 Try packing the small workshops at RabbitMQ, fetching the large workshop with Filter and reading saved boxes with Clone. Put Filter and Clone on opposite sides. A gray strip preserves the selected sizes if you remove Filter.
 
@@ -158,7 +158,7 @@ In **A workshop doubles**, a previously unused 32-crew selection can carry into 
 
 ### Which reader goes first?
 
-In [Landing day](http://127.0.0.1:5197/campaign?chapter=celebrity&goal=2), move Clone to the front. Filter starts filling a ten-receipt tray. If the tray is full, Clone passes it through without fetching. Otherwise it reads its own source, merges by launch ID and keeps the newest ten. Swap the modules to let Clone fill first.
+In [Landing day](http://localhost:5173/campaign?chapter=celebrity&goal=2), move Clone to the front. Filter starts filling a ten-receipt tray. If the tray is full, Clone passes it through without fetching. Otherwise it reads its own source, merges by launch ID and keeps the newest ten. Swap the modules to let Clone fill first.
 
 | Same indexed build, different positions | First delivery | Database lookups | Current within 200 ms |
 | --- | ---: | ---: | ---: |
@@ -190,7 +190,7 @@ At 1× the first eight handoffs are 800 ms apart on screen. Each transfer to the
 
 ## Moving work between writes and reads
 
-[One test flight](http://127.0.0.1:5197/campaign?chapter=reading-list) and [Landing day](http://127.0.0.1:5197/campaign?chapter=celebrity&goal=2) share the same choice of when to fetch data. RabbitMQ packs selected items on write. Node.js can clone the saved box and add selected items directly on read. A lit strip means the route is connected. The two routes are independent. Leave a part out of both and inspect the gap. Connect it twice and check the extra work.
+[One test flight](http://localhost:5173/campaign?chapter=reading-list) and [Landing day](http://localhost:5173/campaign?chapter=celebrity&goal=2) share the same choice of when to fetch data. RabbitMQ packs selected items on write. Node.js can clone the saved box and add selected items directly on read. A lit strip means the route is connected. The two routes are independent. Leave a part out of both and inspect the gap. Connect it twice and check the extra work.
 
 In New Grad, tap a part or use the + or − on the row to change the whole set. In Junior, each switch groups workshops by reach. The **8×16** switch represents eight workshops of 16 crews each. A single launch at one of those workshops has 16 destinations. The rematch moves one workshop to a 32-crew group. Old cutoff settings still load. You can also try deliberately packing only the largest workshop.
 
@@ -202,6 +202,13 @@ The [earlier 19-second recording](recordings/landing-day.mp4) uses the previous 
 | Crew and newest launch | 448 | 330 ms | 100% |
 
 The index saves read work but adds 10 ms per insert in this model. The lift carries ten receipts. Enlarge the case to read their launch numbers across two trays. On a failed run the case shows the first miss, while the floor stays at closing time. **Trace** moves the floor back to that delivery.
+
+## Trace a failure on the floor
+
+- At [Twelve different kits](http://localhost:5173/campaign?chapter=catalog), one PostgreSQL lane returns 3 of 12 kits on time. Two lanes return all 12. The trays waiting at the lift are empty because a read has yet to fetch its kit. A write arrives loaded.
+- On [Landing day](http://localhost:5173/campaign?chapter=celebrity&goal=2), Clone can fill the tray before Filter checks the workshops. If that skips a needed launch, Trace lights the skipped reader. A full, correct tray passes.
+- In [The launch archive](http://localhost:5173/campaign?chapter=video-site), blueprint p95 is 240 ms. The example delivery takes 274 ms, including 217 ms queued at Node.js A. Doubling the primary leaves p95 at 240 ms. Doubling the app instead brings it to 105 ms.
+- In [Count the launches](http://localhost:5173/campaign?chapter=video-site&goal=4), PostgreSQL refuses the hot row at 16 ms. Node.js spent 3 ms waiting. The predicted wait for the lock never elapsed. Kafka alone logs the stamp but leaves the batch uncounted. With ClickHouse consuming the log the delay is 1 s. Inspect the paper stamp on the Order tab.
 
 ## What the player sees and what is measured
 
@@ -221,7 +228,7 @@ The player can reveal settings together, inspired by [Factorio's Alt mode](https
 
 ## Repeat the playthrough
 
-With the app development server at `http://127.0.0.1:5197`, run these from the repository root. Set `YARD_URL` for another port. The browser runner reads test fixtures from Vite and uses the visible controls to fit parts. It starts with fresh storage and verifies both failure and success at each stop, rank transitions, resume and the ending.
+With the app development server at `http://localhost:5173`, run these from the repository root. Set `YARD_URL` for another port. The browser runner reads test fixtures from Vite and uses the visible controls to fit parts. It starts with fresh storage and verifies both failure and success at each stop, rank transitions, resume and the ending.
 
 ```sh
 node tools/art/lunar/verify-campaign.mjs
@@ -236,4 +243,4 @@ node tools/art/lunar/bake-platform.mjs --verify
 node tools/art/lunar/record-campaign.mjs
 ```
 
-The adjacency recording holds both stamp rows fixed, moves the Router to the front, swaps the modules, then uses **Undo** and **Run** at 1×. The workshop recording samples the live renderer at chosen simulation times. The pacing comparison uses the actual Run control with 40 ms browser steps on both sides. To reproduce it, run `node tools/art/lunar/record-pace.mjs before` against a server at the baseline revision `ffca084`. Point the runner at the revised build and use `after`, then `compare`. All three commands use the same recording directory in the study checkout.
+The adjacency recording holds both stamp rows fixed, moves the Router to the front, swaps the modules, then uses **Undo** and **Run** at 1×. The workshop recording samples the live renderer at chosen simulation times. The pacing comparison uses the actual Run control with 40 ms browser steps on both sides. To reproduce it, run `node tools/art/lunar/record-pace.mjs before` against a server at the baseline revision `ffca084`. Point the runner at the revised build and use `after`, then `compare`. All three commands use the same recording directory in the game checkout.

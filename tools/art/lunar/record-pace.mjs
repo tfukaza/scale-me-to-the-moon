@@ -1,6 +1,7 @@
 // Capture the actual 1× button in Chromium at fixed intervals. Give each
 // comparison an isolated save, then let the shell drive every frame.
 import { chromium } from 'playwright';
+import { site } from './campaign-site.mjs';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { once } from 'node:events';
@@ -25,7 +26,6 @@ const modes = [
 ];
 if (!modes.includes(name)) throw Error('Choose ' + modes.join(', '));
 mkdirSync(output, { recursive: true });
-const site = process.env.YARD_URL || 'http://127.0.0.1:5197';
 const browser = await chromium.launch();
 const fps = 25;
 const swap = name === 'swap';

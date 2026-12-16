@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PNG } from 'pngjs';
 import { chromium } from 'playwright';
+import { site } from './campaign-site.mjs';
 
-const site = process.env.YARD_URL || 'http://127.0.0.1:5197';
 const art = (file) =>
 	PNG.sync.read(readFileSync(new URL('../../../app/static/machines/' + file, import.meta.url)));
 const sheet = art('pallet-platform.png');

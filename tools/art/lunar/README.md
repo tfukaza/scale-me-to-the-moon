@@ -121,7 +121,7 @@ The four static Node.js racks share the same animated roof. Project the full hei
 
 ## Pallet Works study
 
-Use the study worktree. These tools use the Playwright installation in this directory. The replay and recorder expect the study development server on port 5197. Set `YARD_URL` to change its origin.
+Run the game from `app/` on `main` with `npm run dev`. Campaign checks and recordings use [the game server](http://localhost:5173) by default. For the older preview scripts below, run `export YARD_URL=http://localhost:5173` before testing to point them at the same checkout. Change the port if Vite prints a different one. These tools use the Playwright installation in this directory.
 
 - `node bake-switchbank.mjs --verify` renders the six socket mechanisms through all six positions and compares native pixels and registration points. Omit the flag to regenerate the PNG and JSON.
 - `node verify-works.mjs` plays every starter and passing fixture through the chapter desk, opens a receipt, jumps to it, fits parts and checks the grade. It also draws sampled frames at two densities, resizes the phone and checks touch controls. Set `WORKS_PROOF=/tmp/works-results.json` to save the paired check values for the [results table](../../../docs/game/works-results.md).
@@ -138,4 +138,4 @@ Use the study worktree. These tools use the Playwright installation in this dire
 - Run `node bake-platform.mjs` to regenerate the bases, chambers, couplings, fittings, supports and stock icons. Run with `--verify` to compare shipped pixels, reverse opaque draw order before reduction, and sweep both parcel outlines through each pose.
 - `pallet-cutaway.js` splits each tool into registered rear and foreground sprites. The contact plane lies 15 pixels above the mounting origin. One pitch projects to (±48, 28). The joint sits halfway between adjacent centers. The support raises the entire editable deck 96 native pixels. Keep the base and fiber jacks fixed.
 - `pallet-fittings.js` bakes independent attachments on the near ledge. Change the fittings with the selected inputs or route. Avoid pre-rendering the product of all settings. The two decks share one configuration while their recorded jobs remain independent.
-- With the study server running, `node verify-mounts.mjs` checks physical screen pixels at the shared seam and after resizing. `node verify-floors.mjs` checks actual edits, routing, billing and receipts. `node record-pace.mjs through` and `node record-pace.mjs floors` capture close-ups of the live 1× run.
+- With the game server running, `node verify-mounts.mjs` checks physical screen pixels at the shared seam and after resizing. `node verify-floors.mjs` checks actual edits, routing, billing and receipts. `node record-pace.mjs through` and `node record-pace.mjs floors` capture close-ups of the live 1× run.

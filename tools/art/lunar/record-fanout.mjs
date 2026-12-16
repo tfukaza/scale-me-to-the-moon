@@ -5,8 +5,8 @@ import { once } from 'node:events';
 import { spawn } from 'node:child_process';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright';
+import { site } from './campaign-site.mjs';
 
-const site = process.env.YARD_URL || 'http://127.0.0.1:5197';
 const chain = process.argv[2] === 'chain';
 const path = resolve(
 	import.meta.dirname,

@@ -1,6 +1,6 @@
 # Pallet Works
 
-[Play the v0.3 campaign](http://127.0.0.1:5197/campaign) · [Campaign and controls](flight-workshop.md)
+[Play the v0.3 campaign](http://localhost:5173/campaign) · [Campaign and controls](flight-workshop.md)
 
 The following practice boards preserve the earlier comparisons.
 

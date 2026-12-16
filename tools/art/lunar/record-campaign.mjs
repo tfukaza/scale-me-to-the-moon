@@ -1,6 +1,7 @@
 // Render actual campaign replays on the shared art grid. Seek the existing
 // playhead for a deterministic camera cut. No synthetic machine events.
 import { chromium } from 'playwright';
+import { site } from './campaign-site.mjs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { resolve } from 'node:path';
@@ -11,7 +12,7 @@ const browser = await chromium.launch();
 const fps = 24;
 try {
 	const page = await browser.newPage();
-	await page.goto((process.env.YARD_URL ?? 'http://127.0.0.1:5197') + '/campaign', {
+	await page.goto(site + '/campaign', {
 		waitUntil: 'networkidle',
 	});
 	const cuts = await page.evaluate(async () => {

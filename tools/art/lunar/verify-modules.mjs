@@ -1,8 +1,8 @@
 // Exercise the visible module bench in a fresh browser. No campaign fixtures or save imports.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { site } from './campaign-site.mjs';
 
-const site = process.env.YARD_URL || 'http://127.0.0.1:5197';
 const phone = process.argv.includes('--phone');
 const browser = await chromium.launch();
 const page = await browser.newPage({
