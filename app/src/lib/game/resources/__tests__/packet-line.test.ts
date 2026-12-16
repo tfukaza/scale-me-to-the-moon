@@ -58,10 +58,62 @@ it('prints a receipt at the app only after the required store confirmations', ()
 	};
 	expect(receipts(new PacketLine(load, stockRoute, 7143))).toEqual([[49], [53]]);
 	expect(receipts(new PacketLine(load, { ...stockRoute, embedded: true }, 7143))).toEqual([[41], [45]]);
-	expect(receipts(new PacketLine(load, sync, 7143))).toEqual([[73], [77]]);
+	expect(receipts(new PacketLine(load, sync, 7143))).toEqual([[80], [84]]);
 	expect(receipts(new PacketLine({ ...load, partition: [0, 500] }, sync, 7143))).toEqual([[], []]);
 	expect(receipts(new PacketLine(load, { ...stockRoute, echoLoaded: true }, 7143))).toEqual([[], [13]]);
 	expect(receipts(new PacketLine(load, { ...stockRoute, replies: false }, 7143))).toEqual([[49], []]);
+});
+
+it('queues log replay behind a live reader and charges the confirmation hop only after application', () => {
+	const update = { at: 0, key: 5, put: 2 };
+	const reader = { at: 40, key: 5 };
+	const follow = { at: 74, key: 5 };
+	const load = { requests: [update, reader, follow], secondary: 3, lag: 20 };
+	const plan = { ...stockRoute, copy: true, publicCopy: true };
+	for (const sync of [false, true]) {
+		const run = new PacketLine(load, { ...plan, sync }, 7143).finish();
+		const reply = (d: Demand) => run.received.find((r) => r.demand === d)!;
+		expect(reply(reader)).toMatchObject({ version: 1, at: 93 });
+		expect(reply(follow)).toMatchObject({ version: 2, at: 128 });
+		expect(run.marks.find((m) => m.pad === 3 && m.op === 'wait')).toMatchObject({
+			at: 69, until: 85, from: 2, waitingFor: 'write', version: 2,
+		});
+		expect(run.remote.get(update)).toBe(88);
+		expect(reply(update).at).toBe(sync ? 100 : 53);
+		expect(run.stats.synced).toBe(Number(sync));
+		expect(run.marks.filter((m) => m.pad === 2 && m.from === 3).map((m) => m.at)).toEqual(sync ? [92] : []);
+	}
+	const spare = new PacketLine(load, { ...plan, sync: true, disks: 2 }, 7143).finish();
+	expect(spare.remote.get(update)).toBe(72);
+	expect(spare.marks.find((m) => m.op === 'copy')).toMatchObject({ at: 69, until: 72, diskLane: 1 });
+	// The first lane has already picked its clone. Only the later lookup sees the new value.
+	expect(spare.received.find((r) => r.demand === reader)).toMatchObject({ at: 93, version: 1 });
+	expect(spare.received.find((r) => r.demand === follow)).toMatchObject({ at: 127, version: 2 });
+});
+
+it('leaves a failed writer dark when queued work would have reached the head of its lane', () => {
+	const requests = [{ at: 0, key: 0 }, { at: 1, key: 1, put: 2 }];
+	const line = new PacketLine({ requests, secondary: 3, loss: 24 }, { ...stockRoute, copy: true }, 7143).finish();
+	expect(line.marks.some((m) => m.diskLane !== undefined && m.at >= 24)).toBe(false);
+	expect(line.stats.committed).toBe(0);
+	expect(line.received).toHaveLength(0);
+	expect(line.blocked.size).toBe(2);
+});
+
+it.each([
+	[66, 68, false], // request crossing 65–69
+	[73, 74, true], // confirmation crossing 72–76
+	[76, 77, true],
+])('loses an in-flight hop during a short cut at %i ms, preserving completed commits', (start, end, applied) => {
+	const update = { at: 0, key: 4, put: 2 };
+	const run = new PacketLine(
+		{ requests: [update], secondary: 3, lag: 20, partition: [start, end] },
+		{ ...stockRoute, copy: true, sync: true }, 7143,
+	).finish();
+	expect(run.stats).toMatchObject({ committed: 1, timedOut: 1, synced: 0 });
+	expect(run.remote.has(update)).toBe(applied);
+	expect(run.confirmed).toEqual([]);
+	expect(run.blocked.get(update)!.at).toBeGreaterThanOrEqual(start);
 });
 
 it('records the destination of simultaneous office-directory reads and writes on the dispatching service', () => {

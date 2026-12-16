@@ -6,6 +6,21 @@ import { Playback, StationView } from '../playback';
 
 const shift = (key: string) => campaign.find((s) => s.key === 'kits/' + key)!;
 
+it('carries a replicated edition into the spare drawer while a read holds the old one', () => {
+	const line = new PacketLine(
+		{ requests: [{ at: 0, key: 0, put: 2 }, { at: 40, key: 0 }], lag: 20, secondary: 3 },
+		{ ...stockRoute, disks: 2, copy: true, publicCopy: true }, 7143,
+	).finish();
+	const view = new StationView('replica', 3, 12, line.marks, undefined, undefined, { diskLanes: 2 });
+	for (const at of [69, 70, 71, 72, 70]) {
+		view.seek(at);
+		expect(view.drives[0]).toMatchObject({ op: 'read', version: 1 });
+		expect(view.shelf[0].version).toBe(at < 72 ? 1 : 2);
+		if (at < 72) expect(drawerLoad(view.drives[1]!, at)).toBe(at < 70.5 ? 2 : 0);
+		else expect(view.drives[1]).toBeUndefined();
+	}
+});
+
 it('keeps the first row on the lift through an overlapping read and hands off each lane independently', () => {
 	const run = new Playback(shift('catalog/1'), [1, 0]);
 	const pg = run.stations[2];

@@ -163,7 +163,11 @@ export interface Mark {
 	departed?: number; // recorded pickup time at the source when the transfer has its own leg
 	/** Fiber arrival, when the observation at this station is recorded after a wait or service. */
 	arrived?: number;
+	/** The fiber was severed in transit. The planned arrival is never delivered. */
+	cutAt?: number;
 	from?: number; // fiber from another pad for this handoff
+	/** A cut from this endpoint to pad. Neither endpoint is itself offline. */
+	cutFrom?: number;
 	version?: number;
 	until?: number; // end of sustained work, optional
 	/** Actual due time if the journal interval stops at the closing bell. */

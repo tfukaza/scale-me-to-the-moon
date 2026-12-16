@@ -40,7 +40,7 @@ export function drawerReach(job: Mark | undefined, now: number, still: boolean) 
 export function drawerLoad(job: Mark, now: number) {
 	if (!engaged(job, now)) return 0;
 	const received = now - job.at >= (job.until - job.at) / 2;
-	return (job.op === 'write') !== received ? job.version ?? 0 : 0;
+	return (job.op === 'write' || job.op === 'copy') !== received ? job.version ?? 0 : 0;
 }
 
 function depth(version?: number) {
@@ -98,7 +98,7 @@ export function drawDrives(
 		// The carriage retracts during the exchange, but this disk is busy
 		// until its reservation ends. Keep its fixed window lit throughout.
 		const reach = drawerReach(job, now, still);
-		const write = job.op === 'write';
+		const write = job.op === 'write' || job.op === 'copy';
 		stamp(ctx, art, x, base, positions[Number(write)][reach]);
 		const key = job.stockKey ?? job.key;
 		const version = drawerLoad(job, now);
@@ -229,7 +229,7 @@ export function vault(
 	if (job && order && !returning) {
 		const { table, record } = anchors.positions[index];
 		if (receive) {
-			const carrier = order.write ? 'write' : 'read';
+			const carrier = writing ? 'write' : 'read';
 			// A queued request is already visible on the apron. Slide the
 			// actual tray past the near post instead of raising a second one.
 			if (queued && progress < 0.5) {

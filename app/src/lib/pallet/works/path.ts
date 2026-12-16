@@ -224,6 +224,11 @@ export function measurePath(
 	// A busy app can reject an earlier pallet than the sender does.
 	// Trace the event that actually contributed to the selected count.
 	for (const [i, { metric }] of c.check.entries()) {
+		if (metric === 'unsafe' && trial.unsafePromotion) {
+			const promotion = trial.unsafePromotion;
+			promotion.diagnosis = { pad: promotion.pad, summary: 'Promoted at ' + promotion.at + ' ms · old lease still active' };
+			checks[i].focus = marks.indexOf(promotion);
+		}
 		if ((metric !== 'overflow' && metric !== 'refused') || !checks[i].value) continue;
 		const buffer = metric === 'overflow' ? 'sender' : 'intake';
 		const first = marks.findIndex((m) => m.bufferFull === buffer);
@@ -274,7 +279,15 @@ export function measurePath(
 		if (sync) {
 			const local = received.filter((r) => r.demand.put && r.origin === 2);
 			const unprotected = local.find((r) => !trial.appliedAtReply.has(r.demand) || !good(r));
-			if (unprotected) sync.focus = marks.indexOf(unprotected.mark);
+			if (unprotected) {
+				sync.focus = marks.indexOf(unprotected.mark);
+				const applied = trial.remote.get(unprotected.demand);
+				if (applied !== undefined && applied > unprotected.at)
+					unprotected.mark.diagnosis = {
+						pad: unprotected.origin,
+						summary: 'Receipt ' + unprotected.at + ' ms · replica ' + applied + ' ms',
+					};
+			}
 			const box = unprotected ?? local[0];
 			if (box)
 				return { box: box.mark, note: synced + '/' + local.length + ' confirmed in time with both copies' };

@@ -1,3 +1,6 @@
+/** Replay of one resolved value, including a copy with a known key. */
+export const valueMs = 3;
+
 export class Relationships {
 	private readonly neighbors = new Map<string, Set<string>>();
 	private readonly edges: [string, string][] = [];

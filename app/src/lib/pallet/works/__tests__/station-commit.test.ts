@@ -55,10 +55,11 @@ it('keeps each replica edition visible until application and traces stale readba
 	const fixed = new Playback(board, builds[key]);
 	expect(fixed.passed).toBe(true);
 	expect(fixed.receipt.marks.some((m) => m.diagnosis)).toBe(false);
-	for (const at of [0, 44, 45, 154, 228.999, 229, 250, 0, 154]) {
+	for (const at of [0, 44, 45, 154, 228.999, 229, 231.999, 232, 250, 0, 154]) {
 		fixed.seek(at);
 		expect(fixed.stations[2].shelf).toEqual([{ key: 0, version: at < 45 ? 1 : 2 }]);
-		expect(fixed.stations[3].shelf).toEqual([{ key: 0, version: at < 229 ? 1 : 2 }]);
+		expect(fixed.stations[3].shelf).toEqual([{ key: 0, version: at < 232 ? 1 : 2 }]);
+		if (at >= 229 && at < 232) expect(fixed.stations[3].work?.mark.op).toBe('copy');
 	}
 });
 

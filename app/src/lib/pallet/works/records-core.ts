@@ -45,8 +45,7 @@ export interface Wiring {
 
 export type Port = Pin<Wiring>;
 export const socket = mount<Wiring>();
-/** A point operation on one shared value, including an embedded copy. */
-export const valueMs = 3;
+export { valueMs } from '../../game/resources/storage-access';
 
 /** A template repeats the foreign keys in its declared order. */
 export type Tags = readonly [number, ...number[]];

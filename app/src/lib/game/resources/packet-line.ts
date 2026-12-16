@@ -5,6 +5,7 @@ import { serveProcessor } from '../stations/processor';
 import { messageHopMs as hop } from '../traffic';
 import { CacheService, fill, live, lookup } from './cache';
 import { RowStore } from './rows';
+import { valueMs } from './storage-access';
 import { ModuleLine, type ModuleStage } from './module-line';
 import type { Mark } from '../packet-mark';
 import type { Supply } from './packing-slip';
@@ -27,6 +28,7 @@ export interface PathLoad {
 	initial?: readonly { key: number; contents: number; stamp?: number }[];
 	appMs?: number;
 	diskMs?: number;
+	/** Outbound replication backlog before the log record can enter the fiber. */
 	lag?: number;
 	partition?: readonly [number, number];
 	loss?: number;
@@ -138,7 +140,8 @@ export class PacketLine {
 	readonly probes = new Map<Demand, Probe>();
 	private readonly removals = new Map<string, Removal>();
 	readonly confirmed: Demand[] = [];
-	readonly remote = new Set<Demand>();
+	readonly remote = new Map<Demand, number>();
+	unsafePromotion?: Mark;
 	readonly appliedAtReply = new Map<Demand, RecordItem>();
 	readonly declined = new Set<Demand>();
 	readonly stats = {
@@ -212,10 +215,13 @@ export class PacketLine {
 		if (load.down !== undefined && this.capacity[load.down])
 			this.mark(this.appPad(load.down), 'off', 0, 'App offline for this wave.');
 		if (load.partition) {
-			this.at(load.partition[0], () =>
-				this.mark(load.secondary!, 'off', 0, 'Replication link lost.', 2, load.partition![1]),
-			);
-			this.at(load.partition[1], () => this.mark(load.secondary!, 'work', 0, 'Replication link restored.'));
+			const [start, end] = load.partition;
+			this.at(start, () => {
+				this.mark(load.secondary!, 'off', 0, 'Replication link lost.', undefined, end).cutFrom = 2;
+			});
+			this.at(end, () => {
+				this.mark(load.secondary!, 'work', 0, 'Replication link restored.').completesService = true;
+			});
 		}
 		if (load.loss !== undefined) this.at(load.loss, () => this.failover());
 	}
@@ -545,8 +551,13 @@ export class PacketLine {
 				});
 		}
 		const code = this.address(d);
+		let snapshot: RecordItem | undefined;
 		this.at(slot.start, () => {
+			if (this.failed(disk)) return;
 			const stored = this.stores[disk].primary.get(code);
+			// The clone on the lift is the row this reader found when its
+			// lane started. Another lane may finish a write before pickup.
+			snapshot = stored;
 			this.queries.set(d, {
 				busy,
 				serviceMs: service,
@@ -584,7 +595,7 @@ export class PacketLine {
 				this.write(d, pad, disk, { code, version: d.put, key: d.key, contents: d.parcel?.load ?? 0 });
 			else {
 				this.stats.fetches++;
-				const row = this.stores[disk].primary.get(code);
+				const row = snapshot;
 				const version = row?.version ?? 0;
 				const via = disk && !p.embedded ? 'secondary' : 'primary';
 				if (source !== pad && row)
@@ -669,34 +680,68 @@ export class PacketLine {
 			});
 		if (p.embedded || !p.copy || disk || !p.sync)
 			this.returnTo(d, pad, target, row, disk && !p.embedded ? 'secondary' : 'primary');
-		if (p.copy && !p.embedded && !disk) {
-			const lost = this.disconnected();
-			this.at(t + hop + (this.load.lag ?? 80), () => {
-				if (lost || this.disconnected() || this.failed(0)) {
-					if (p.sync) this.stats.timedOut++;
-					const drop = this.mark(
-						target,
-						'drop',
-						d.key,
-						p.sync ? 'Local commit survived. Remote confirmation timed out.' : 'The copy never arrived.',
-					);
-					if (p.sync) this.blocked.set(d, drop);
-					return;
-				}
-				this.stores[1].seed(row);
-				this.remote.add(d);
-				this.mark(
-					this.diskPad(1),
-					'copy',
-					d.key,
-					'Applied edition ' + row.version + ' on the replica.',
-					target,
-					undefined,
-					row.version,
-				).stockKey = d.key;
-				if (p.sync) this.returnTo(d, pad, target, row, 'primary');
-			});
+		if (p.copy && !p.embedded && !disk) this.replicate(d, pad, row, t);
+	}
+	/** A full 4 ms hop must survive, including an outage shorter than the hop. */
+	private interrupted(sent: number) {
+		const gap = this.load.partition;
+		return this.failed(0) || (!!gap && gap[0] <= this.now && gap[1] > sent);
+	}
+	private replicate(d: Demand, pad: number, row: RecordItem, commit: number) {
+		const source = this.diskPad(0), target = this.diskPad(1);
+		const ship = commit + (this.load.lag ?? 80);
+		const isolated = this.disconnected();
+		const until = Math.min(ship, this.load.loss ?? Infinity);
+		if (until > commit && !isolated) {
+			const wait = this.mark(source, 'wait', d.key, 'Queued for replication', undefined, until, row.version);
+			wait.stockKey = d.key;
+			wait.waitingFor = 'write';
 		}
+		// A failed send does not retry after recovery. A lost confirmation
+		// leaves the remote commit intact. Neither can print a synchronous receipt.
+		const timeout = (applied: boolean) => {
+			const text = applied ? 'Replica saved · confirmation lost' : 'Local commit only · copy lost';
+			const drop = this.mark(source, 'drop', d.key, text);
+			if (this.plan.sync) {
+				this.stats.timedOut++;
+				this.blocked.set(d, drop);
+			}
+		};
+		this.at(ship + hop, () => {
+			if (isolated || this.interrupted(ship)) return timeout(false);
+			// Replay already has the value and key. It shares a physical
+			// drive with readers without borrowing an app pool connection.
+			const slot = serveProcessor(this.disks[1], this.now, (this.plan.disks * 1000) / valueMs, Infinity);
+			if (slot === 'queue') return timeout(false);
+			const queued = slot.start > this.now;
+			if (queued) {
+				const wait = this.mark(target, 'wait', d.key, 'Replica drive busy', source, slot.start, row.version);
+				wait.waitingFor = 'write';
+				wait.stockKey = d.key;
+				this.stats.diskWait = Math.max(this.stats.diskWait, slot.start - this.now);
+			}
+			this.at(slot.start, () => {
+				const apply = this.mark(target, 'copy', d.key, 'Apply v' + row.version + ' · ' + valueMs + ' ms',
+					queued ? undefined : source, slot.end, row.version);
+				apply.diskLane = slot.lane;
+				apply.stockKey = d.key;
+				apply.shelf = this.exposed(1, this.stores[1].primary.get(row.code));
+			});
+			this.at(slot.end, () => {
+				this.stores[1].seed(row);
+				this.remote.set(d, this.now);
+				const copied = this.mark(target, 'copy', d.key, 'Applied edition ' + row.version + ' on the replica.',
+					undefined, undefined, row.version);
+				copied.stockKey = d.key;
+				copied.completesService = true;
+				if (!this.plan.sync) return;
+				this.at(slot.end + hop, () => {
+					if (this.interrupted(slot.end)) return timeout(true);
+					this.mark(source, 'reply', d.key, 'Replica confirmed v' + row.version, target).completesService = true;
+					this.returnTo(d, pad, source, row, 'primary');
+				});
+			});
+		});
 	}
 	private returnTo(
 		d: Demand,
@@ -777,10 +822,9 @@ export class PacketLine {
 		this.mark(2, 'off', 0, 'Lost contact with the writer.');
 		for (const d of this.confirmed) if (!this.remote.has(d)) this.stats.lost++;
 		if (!this.plan.promote) return;
-		if (!this.plan.fence) this.stats.unsafe++;
 		this.at(this.now + (this.plan.fence ? 60 : 5), () => {
 			this.writer = 1;
-			this.mark(
+			const promotion = this.mark(
 				this.diskPad(1),
 				'work',
 				0,
@@ -788,6 +832,10 @@ export class PacketLine {
 					? 'Old lease expired. Replica took the write lease.'
 					: 'Promoted while the old write lease is valid.',
 			);
+			if (!this.plan.fence) {
+				this.stats.unsafe++;
+				this.unsafePromotion = promotion;
+			}
 		});
 	}
 	finish() {

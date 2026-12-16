@@ -113,6 +113,22 @@ it('follows the measured bottleneck when scaling launch workers and disk lanes s
 	expect(clear.marks.some((m) => m.diagnosis)).toBe(false);
 });
 
+it('traces an early receipt to the writer and an overlapping lease to the promotion', () => {
+	const local = run('breaking-news/1', [0, 0, 0, 0]);
+	expect(local.marks[local.checks[0].focus!]).toMatchObject({
+		at: 53,
+		diagnosis: { pad: 2, summary: 'Receipt 53 ms · replica 132 ms' },
+	});
+	const both = run('breaking-news/1', [1, 0, 0, 0]);
+	expect(both.marks.filter((m) => m.pad === 0 && m.slip).map((m) => m.at)).toEqual([144, 209]);
+	expect(both.checks.every(passes)).toBe(true);
+	const early = run('breaking-news/3', [1, 1, 0, 1]);
+	expect(early.marks[early.checks[3].focus!]).toMatchObject({
+		at: 265,
+		diagnosis: { pad: 3, summary: 'Promoted at 265 ms · old lease still active' },
+	});
+});
+
 it('judges both the contents and the reply deadline before crediting replication', () => {
 	for (const key of ['breaking-news/1', 'breaking-news/2']) {
 		const original = path(key);
