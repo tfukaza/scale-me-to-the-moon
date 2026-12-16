@@ -62,6 +62,30 @@ export class FeedProjection {
 	deliver(reader: number, post: number) {
 		this.prepared.put(reader, this.slots.get(post) ?? post, post);
 	}
+	private sourceFor(reader: number, author: number): FeedSource | undefined {
+		const followers = this.audiences[author];
+		if (this.members ? !this.members[author].includes(reader) : reader >= followers) return;
+		const pull = this.plan
+			? this.plan.fetch.includes(author)
+			: followers > (this.reads?.above ?? this.prepareThrough);
+		return pull ? 'direct' : 'list';
+	}
+	/** Route the request before any data is fetched. A selected list still
+	 * needs a read when empty. An unmatched direct selector does no work. */
+	selected(reader: number, captureOrder = false) {
+		// Publication replaces a history array. Holding the issued references
+		// pins the order even if the CPU queue crosses the next publication.
+		const issued = captureOrder && this.order ? new Map<number, number[]>() : undefined;
+		let list = this.reads?.list ?? false, direct = false;
+		for (let author = 0; author < this.audiences.length; author++) {
+			const source = this.sourceFor(reader, author);
+			if (!source) continue;
+			issued?.set(author, this.issued.get(author) ?? []);
+			if (source === 'direct') direct = true;
+			if (!this.reads && source === 'list') list = true;
+		}
+		return { list, direct, issued };
+	}
 	read(
 		reader: number,
 		lookup?: (author: number, ids: number[]) => readonly number[],
@@ -69,6 +93,7 @@ export class FeedProjection {
 		trace?: SourceRead[],
 		source?: FeedSource,
 		tray?: readonly number[],
+		issued: ReadonlyMap<number, number[]> = this.issued,
 	) {
 		const ordering = this.order ?? this.plan?.key ?? 'revision';
 		const expected: number[] = [],
@@ -76,14 +101,11 @@ export class FeedProjection {
 		let lookups = 0,
 			usesList = source === 'direct' ? false : this.reads?.list ?? false;
 		for (let author = 0; author < this.audiences.length; author++) {
-			const followers = this.audiences[author];
-			if (this.members ? !this.members[author].includes(reader) : reader >= followers) continue;
-			const pull = this.plan
-				? this.plan.fetch.includes(author)
-				: followers > (this.reads?.above ?? this.prepareThrough);
-			const ids = this.order ? (this.issued.get(author) ?? []) : this.source.clone(author, this.pageSize);
+			const route = this.sourceFor(reader, author);
+			if (!route) continue;
+			const ids = this.order ? (issued.get(author) ?? []) : this.source.clone(author, this.pageSize);
 			expected.push(...ids);
-			if (pull && source !== 'list') {
+			if (route === 'direct' && source !== 'list') {
 				lookups++;
 				const available = this.order ? this.source.clone(author, this.pageSize) : ids;
 				const pulled = lookup ? lookup(author, available) : available;

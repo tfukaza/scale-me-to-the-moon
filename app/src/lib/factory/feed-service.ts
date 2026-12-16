@@ -6,6 +6,7 @@ import { WorkerSlots } from '../game/resources/workers';
 import { defaultCachePolicy } from './cache-policy';
 import { FeedProjection, type BoxRead, type FeedReads, type FeedSource, type SourceRead } from '../game/resources/feed-projection';
 import { WorkLanes } from '../game/resources/lanes';
+import { ModuleHost } from '../game/resources/module-host';
 import { fifo } from '../game/work-queue';
 import { messageHopMs as hop, type Packet } from '../game/traffic';
 import type { Board } from './topology';
@@ -33,8 +34,21 @@ interface ReadTrace {
 interface Query { readonly id: number; readonly source: FeedSource }
 const cacheMs = 2;
 const probeMs = hop * 2 + cacheMs;
+const readerSources: readonly FeedSource[] = ['list', 'direct'];
+export interface ReaderWork {
+	/** The original visit, including when a branch has its own SQL packet. */
+	readonly packet: Packet;
+	readonly sent: number;
+	readonly source: FeedSource;
+	readonly phase: 'prep' | 'pack';
+	readonly arrive: number;
+	readonly start: number;
+	readonly end: number;
+}
 export interface FeedLoad {
 	program?: PackagePlan;
+	/** Optional CPU milliseconds per participating reader. Excludes storage and transport. */
+	readerCost?: { readonly prep: number; readonly pack: number };
 	/** What a visitor asks for, separate from the player's primary key. */
 	order?: Keying;
 	audiences: number[];
@@ -86,6 +100,7 @@ export class FeedService {
 	private readonly engine: Engine<Event>;
 	private readonly data: FeedProjection;
 	private readonly queries: WorkLanes;
+	private readonly readers?: ModuleHost<FeedSource>;
 	private readonly eventsDue: RunEvent[] = [];
 	// Retained only for observed, unfinished visits. A downstream queue
 	// can still own the tray when this finite workload closes.
@@ -119,8 +134,15 @@ export class FeedService {
 		private readonly reads: FeedReads | undefined,
 		seed: number,
 		private readonly onPage?: (page: FeedPage) => void,
+		private readonly onWork?: (work: ReaderWork) => void,
 	) {
 		const { first, spacing, visitsAfter } = load;
+		if (load.readerCost) {
+			const { prep, pack } = load.readerCost;
+			if (!Number.isFinite(prep) || prep < 0 || !Number.isFinite(pack) || pack < 0)
+				throw new RangeError('Reader costs must be finite, non-negative milliseconds');
+			if (prep || pack) this.readers = new ModuleHost(readerSources, []);
+		}
 		this.data = new FeedProjection(load.audiences, threshold, reads, load.pageSize, load.members, load.program, load.order);
 		for (let author = 0; author < load.audiences.length; author++) {
 			const followers = this.data.publish(author, author + 1);
@@ -206,6 +228,9 @@ export class FeedService {
 		const packet: Packet = { id: ++this.sequence, kind: 'read', key: reader };
 		const trace: ReadTrace | undefined = this.onPage ? { sources: [], hits: new Set() } : undefined;
 		const first = this.reads?.first;
+		const split = !first && cache && this.reads?.independent && this.reads.list;
+		const selected = this.readers || split ? this.data.selected(reader, !!this.readers) : undefined;
+		const parallel = split && selected?.direct;
 		const queries: Query[] = [];
 		this.offered++;
 		traffic.count(input + '>' + app);
@@ -215,17 +240,45 @@ export class FeedService {
 		let expected: number[] | undefined;
 		let box: BoxRead | undefined;
 		let chain: FeedPage['chain'];
-		const run = (start: number, source?: FeedSource) => {
+		let partial: readonly number[] | undefined;
+		let joined: ((time: number) => void) | undefined;
+		let returned = 0, last = packet.id, latest = at;
+		// Storage announces a future completion when its last service unit
+		// starts. Reserve only when the result actually reaches the reader.
+		// Earlier arrivals must still be able to acquire the CPU meanwhile.
+		const reserve = (arrive: number, phase: ReaderWork['phase'], only: FeedSource | undefined,
+			done: (at: number) => void) => {
+			const duration = this.load.readerCost?.[phase];
+			const host = this.readers;
+			if (!duration || !host || !selected || (only && !selected[only])) return done(arrive);
+			const acquire = () => {
+				let ready = arrive;
+				for (const source of readerSources) {
+					if (!selected[source] || (only && source !== only)) continue;
+					const slot = host.reserve(source, arrive, duration);
+					if (typeof slot === 'string') throw Error('Missing reader CPU');
+					ready = Math.max(ready, slot.finish);
+					this.onWork?.({ packet, sent: at, source, phase, arrive, start: slot.start, end: slot.finish });
+				}
+				if (ready === arrive) done(ready);
+				else this.engine.schedule(ready, { resume: () => done(ready) });
+			};
+			if (arrive > this.engine.now) this.engine.schedule(arrive, { resume: acquire });
+			else acquire();
+		};
+		const run = (arrive: number, source?: FeedSource) =>
+			reserve(arrive, 'prep', source, (start) => dispatch(start, source));
+		const dispatch = (start: number, source?: FeedSource) => {
 			// A cache delivery wins a tie with a probe. In particular a second
 			// reader may reach Redis between two database service ticks.
-			const probe = cache && source !== 'list';
-			const arrive = probe ? start + hop : start;
+			const probe = cache && source !== 'list' && (!this.readers || selected?.direct);
+			const arrive = probe || parallel ? start + hop : start;
 			if (arrive <= this.engine.now) resolve(start, source);
-			else this.engine.schedule(arrive, { resume: () => resolve(start, source) }, probe ? 'sample' : 'delivery');
+			else this.engine.schedule(arrive, { resume: () => resolve(start, source) }, probe || parallel ? 'sample' : 'delivery');
 		};
 		const resolve = (start: number, source?: FeedSource) => {
-			const second = chain !== undefined;
-			const task = second ? { ...packet, id: ++this.sequence } : packet;
+			const second = chain !== undefined || partial !== undefined;
+			let task = chain ? { ...packet, id: ++this.sequence } : packet;
 			const fills = new Map<number, number[]>();
 			let hits = 0;
 			const sources: SourceRead[] | undefined = second && trace ? [] : trace?.sources;
@@ -242,7 +295,8 @@ export class FeedService {
 				this.misses++;
 				fills.set(author, ids);
 				return ids;
-			} : undefined, count => this.duplicates += count, sources, source, chain?.ids);
+			} : undefined, count => this.duplicates += count, sources, source, chain?.ids ?? partial, selected?.issued);
+			if (parallel && source === 'direct') task = { ...packet, id: ++this.sequence };
 			const wanted = expected ??= page.expected;
 			if (!second || source === 'list') box = page.box;
 			if (second && trace && sources) {
@@ -258,7 +312,7 @@ export class FeedService {
 			const { result, lookups, scanned } = page;
 			const full = result.length >= this.load.pageSize;
 			const follow = first && !second && !full;
-			if (!follow) this.missing += wanted.filter(id => !result.includes(id)).length;
+			if (!follow && (!parallel || second)) this.missing += wanted.filter(id => !result.includes(id)).length;
 			const reads = lookups - hits;
 			const extraPages = scanned ? Math.max(0, Math.ceil(scanned / this.load.pageSize) - 1) : 0;
 			const work = reads + extraPages;
@@ -278,7 +332,7 @@ export class FeedService {
 					}
 					if (first === 'direct' && box) box = { ids: box.ids, examined: 0 };
 				}
-				if (second) traffic.end(task.id, time, false);
+				if (second && !parallel) traffic.end(task.id, time, false);
 				const current = result.length === wanted.length && wanted.every((v, i) => result[i] === v);
 				traffic.countReply(input + '>' + app);
 				traffic.leg(packet, input, app, time, time + hop, true);
@@ -290,34 +344,36 @@ export class FeedService {
 			// An empty selector has no network leg. The peer receives the
 			// untouched tray on arrival, even within the same service tick.
 			if (follow && !lookups) return finish(start);
-			if (!first && this.reads?.independent && this.reads.list && (hits || fills.size)) {
-				// The list goes straight to SQL while the other reader checks
-				// Redis. Misses rejoin the same lane, behind work already there.
-				const listWork = 1 + extraPages;
-				const direct = { ...packet, id: ++this.sequence };
-				queries.push({ id: task.id, source: 'list' });
-				if (fills.size) queries.push({ id: direct.id, source: 'direct' });
-				// Retain both origins from dispatch, before either query completes.
-				// A cache hit has no second SQL packet or reservation.
-				if (trace) this.splits.set(packet.id, { packet, sent: at, queries });
-				let count = 0, last = task.id, latest = start;
-				const join = (id: number, time: number) => {
-					if (time > latest) {
-						last = id;
-						latest = time;
+			if (parallel) {
+				// Merge both snapshots regardless of how full either tray is.
+				// The second snapshot owns the merged page, but either branch
+				// can be last to finish packing.
+				if (second) joined = finish;
+				else {
+					partial = result;
+					if (trace) this.splits.set(packet.id, { packet, sent: at, queries });
+				}
+			}
+			this.query(task, start, hits, fills, work, time => {
+				if (parallel && fills.size) traffic.end(task.id, time, false);
+				reserve(time, 'pack', source, end => {
+					if (!parallel) return finish(end);
+					if (end > latest) {
+						last = task.id;
+						latest = end;
 					}
-					if (++count !== 2) return;
+					if (++returned !== 2 || !joined) return;
 					if (trace) trace.parallel = { queries, last };
-					finish(latest);
-				};
-				this.query(task, start, 0, undefined, listWork, time => join(task.id, time));
-				this.query(direct, start, hits, fills, work - listWork, time => {
-					if (fills.size) traffic.end(direct.id, time, false);
-					join(direct.id, time);
+					joined(latest);
 				});
-			} else this.query(task, start, hits, fills, work, finish);
+			});
 		};
-		run(at + hop, first);
+		// A Redis probe needn't wait for the list reader's CPU, or vice
+		// versa. Without Redis the two readers prepare one SQL batch.
+		if (parallel) {
+			run(at + hop, 'list');
+			run(at + hop, 'direct');
+		} else run(at + hop, first);
 	}
 
 	/** One measured DB round trip, shared by batched, parallel and serial reads. */
