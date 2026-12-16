@@ -1,4 +1,5 @@
 import type { LogTrace } from './log-trace';
+import { machineColumn } from '../../factory/machine-cycle';
 import type { ReplayPace } from './replay-pace';
 
 export const logArt = '/machines/pallet-log.png';
@@ -36,7 +37,7 @@ export function logFloor(
 			if (event.action === 'pickup') green |= bit;
 		}
 	}
-	const pose = reduced ? (motor ? 3 : 0) : motor ? Math.floor(elapsed / 100) : Math.floor(screen / 448) % 6;
+	const pose = reduced ? (motor ? 3 : 0) : machineColumn(motor ? elapsed : screen, motor);
 	c.drawImage(reel, pose * 136, motor ? 132 : 0, 136, 132, x - 68, y - 132, 136, 132);
 	frame(c, file, x, y, 0);
 	for (let i = 0; i < Math.min(2, log.entries.length); i++) {

@@ -2,6 +2,8 @@
 	import type { StackArt } from '../technologies';
 	import { machineSprite } from './machine-sprites';
 	import { foundationSheet } from './floor-exhaust';
+	import { idleHold, workHold, liftFrames } from './machine-cycle';
+	import { animationFrameMs } from '../ui/animation-frames';
 
 	let { art, active = false, running = false, overloaded = false }: {
 		art?: StackArt; active?: boolean; running?: boolean; overloaded?: boolean;
@@ -14,6 +16,7 @@
 		<span class="rail" style:background-image={'url(' + foundationSheet + ')'}></span>
 	{/if}
 	<span class="stack-machine" class:active class:running class:overloaded
+		style:animation-duration={(overloaded ? workHold * 6 : active ? liftFrames : idleHold * 6) * animationFrameMs + 'ms'}
 		style:background-image={'url(' + sprite.motionUrl + ')'}></span>
 </span>
 
@@ -41,10 +44,10 @@
 		background-size: 600% 300%;
 		background-repeat: no-repeat;
 		image-rendering: pixelated;
-		animation: cycle 2.34s steps(6, end) infinite paused;
+		animation: cycle steps(6, end) infinite paused;
 	}
-	.active { background-position-y: 50%; animation-duration: .81s; }
-	.overloaded { background-position-y: 100%; animation-duration: .51s; }
+	.active { background-position-y: 50%; }
+	.overloaded { background-position-y: 100%; }
 	.running { animation-play-state: running; }
 	@keyframes cycle { to { background-position-x: 120%; } }
 	@media (prefers-reduced-motion: reduce) { .stack-machine { animation: none; } }

@@ -1,4 +1,6 @@
 import { podPlatform } from './pod-platform';
+import { elapsedFrames } from '../ui/animation-frames';
+import { liftFrames, workFrames, machineColumn } from './machine-cycle';
 import { interpolatePolyline } from '../game/polyline';
 import { LinkMotion, paintLead } from './link-motion';
 import { YardLeads } from './yard-leads';
@@ -498,12 +500,12 @@ export class YardMotion {
 		const failed = pod.phase === 'failed';
 		if (!f || still) return failed ? 12 : pod.busy ? 9 : 0;
 		const lift = pod.image === 'nodejs' && !failed;
-		const period = lift ? 960 : 510;
-		if (f.stroke !== undefined && (this.now < f.stroke || this.now - f.stroke >= period)) f.stroke = undefined;
+		const period = lift ? liftFrames : workFrames;
+		if (f.stroke !== undefined && (this.now < f.stroke || elapsedFrames(this.now - f.stroke) >= period)) f.stroke = undefined;
 		if ((pod.busy || failed) && f.stroke === undefined) f.stroke = this.now;
-		if (f.stroke === undefined) return Math.floor((this.now + pod.id * 67) / 390) % 6;
+		if (f.stroke === undefined) return machineColumn(this.now + pod.id * 67, false);
 		const t = this.now - f.stroke;
-		return lift ? 18 + Math.floor(t / 40) : (failed ? 12 : 6) + Math.floor(t / 85);
+		return lift ? 18 + elapsedFrames(t) : (failed ? 12 : 6) + machineColumn(t, true);
 	}
 	position(id: number) {
 		return this.fixtures.get(this.ids.get(id) ?? '')?.p;

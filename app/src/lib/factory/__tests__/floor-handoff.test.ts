@@ -13,11 +13,11 @@ describe('cargo handoff', () => {
 	it('runs the complete stroke for a service that started and finished between draws', () => {
 		const hatch = new Handoff();
 		for (let i = 0; i < 24; i++) {
-			hatch.update(i * 40, false, i === 0 ? shortRead : undefined);
+			hatch.update((i * 1000) / 30, false, i === 0 ? shortRead : undefined);
 			expect(hatch.frame).toBe(i);
 			expect(hatch.style).toBe('reply');
 		}
-		hatch.update(960, false, undefined);
+		hatch.update(800, false, undefined);
 		expect(hatch.frame).toBe(0);
 	});
 

@@ -2,6 +2,8 @@ import type { Pose } from './floor-motion';
 import type { DotStyle, TrafficPlayback } from './traffic-playback';
 import { mountRise } from './floor-exhaust';
 import { crateStamp } from './lunar-crates';
+import { elapsedFrames } from '../ui/animation-frames';
+import { liftFrames } from './machine-cycle';
 
 export const handoffSheet = '/machines/handoff.png';
 const strips = new WeakMap<HTMLImageElement, Map<DotStyle, HTMLCanvasElement>>();
@@ -19,7 +21,6 @@ export function handoffStamp(image: HTMLImageElement, style: DotStyle) {
 	return strip;
 }
 
-const stepMs = 40;
 type Occupancy = ReturnType<TrafficPlayback['occupancy']>;
 
 /** One travelling pallet per machine. The catch at frame 9 holds a waiting
@@ -29,7 +30,7 @@ export class Handoff {
 	y = 0;
 	frame = 0;
 	style: DotStyle = 'request';
-	private started = -Infinity;
+	private firstFrame = -Infinity;
 	private waiting = false;
 	private last = -Infinity;
 
@@ -46,7 +47,7 @@ export class Handoff {
 						? 'background'
 						: 'request';
 		if (clock < this.last || still) {
-			this.started = -Infinity;
+			this.firstFrame = -Infinity;
 			this.waiting = false;
 		}
 		this.last = clock;
@@ -55,15 +56,16 @@ export class Handoff {
 			this.style = style;
 			return;
 		}
-		let frame = Math.floor((clock - this.started) / stepMs);
+		const tick = elapsedFrames(clock);
+		let frame = tick - this.firstFrame;
 		if (this.waiting && frame >= 9) {
 			frame = waiting ? 9 : processing ? 10 : 18;
 			this.waiting = waiting;
-			this.started = clock - frame * stepMs;
+			this.firstFrame = tick - frame;
 		}
-		if (frame >= 24) {
+		if (frame >= liftFrames) {
 			frame = 0;
-			this.started = processing || waiting ? clock : -Infinity;
+			this.firstFrame = processing || waiting ? tick : -Infinity;
 			this.style = style;
 			this.waiting = waiting;
 		} else if (this.waiting && processing) {

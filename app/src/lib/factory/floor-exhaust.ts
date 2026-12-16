@@ -1,5 +1,7 @@
 import vents from './machine-vents.json';
 import type { FloorNode } from './floor-renderer';
+import { elapsedFrames } from '../ui/animation-frames';
+import { workHold } from './machine-cycle';
 
 export const exhaustSheet = '/machines/overload.png';
 export const foundationSheet = '/machines/foundation.png';
@@ -21,8 +23,6 @@ export function ventPath(n: FloorNode) {
 	return sockets[n.sprite.model];
 }
 
-const frameMs = 110;
-const lifetime = frameMs * 8;
 const steam = { row: 0, period: 1370 };
 const smoke = { row: 1, period: 395 };
 const plume = { row: 2, period: 250 };
@@ -64,11 +64,13 @@ export class Exhaust {
 		for (let i = 0; i < 4; i++) {
 			const p = this.stamps[i];
 			if (p.cell < 0) continue;
-			const age = time - p.born;
-			p.cell = age >= lifetime ? -1 : (p.cell & ~7) + (still ? 3 : Math.floor(age / frameMs));
+			const pose = Math.floor(elapsedFrames(time - p.born) / workHold);
+			p.cell = pose >= 8 ? -1 : (p.cell & ~7) + (still ? 3 : pose);
 		}
 		flame.cell =
-			pressure === 'critical' && (still || time % 1210 < 880) ? 24 + (still ? 0 : Math.floor(time / 85) % 8) : -1;
+			pressure === 'critical' && (still || time % 1210 < 880)
+				? 24 + (still ? 0 : Math.floor(elapsedFrames(time) / workHold) % 8)
+				: -1;
 		flame.x = vx;
 		flame.y = vy;
 	}

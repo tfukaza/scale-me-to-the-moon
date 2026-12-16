@@ -8,7 +8,7 @@
 	import { describeTray, handoffAt, pickupSnapshot, pickupAt, reviewPickup } from '$lib/pallet/inspection';
 	import type { DeliveryPolicy } from '$lib/pallet/receipts';
 	import { grippedTurn } from '$lib/pallet/wheel';
-	import { bay, board, assets, scene } from '$lib/pallet/scene';
+	import { bay, board, assets, scene, yardPace, progressPace } from '$lib/pallet/scene';
 	import { levels } from '$lib/pallet/levels';
 	import {
 		type ProgressRun,
@@ -371,7 +371,7 @@
 		const loop = mountShellLoop(
 			{
 				active: () => running,
-				pace: () => (slowStop !== undefined ? webTiming.pace : progress ? 0.26 : 0.085),
+				pace: () => (slowStop !== undefined ? webTiming.pace : progress ? progressPace : yardPace),
 				speed: () => speed,
 				traffic: () => undefined,
 				busy: () => true,

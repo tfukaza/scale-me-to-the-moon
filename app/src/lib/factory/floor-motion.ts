@@ -3,6 +3,8 @@ import type { Handoff } from './floor-handoff';
 import { podHeight, podSpriteY, podInset, podSpriteX } from './pod-art';
 import { Exhaust, mountRise } from './floor-exhaust';
 import type { FloorNode } from './floor-renderer';
+import { elapsedFrames } from '../ui/animation-frames';
+import { liftFrames, workFrames, machineColumn } from './machine-cycle';
 
 interface PodPose {
 	manual: boolean;
@@ -278,17 +280,17 @@ export class FloorMotion {
 			const active = pose.node.active || warning;
 			// Finish a started stroke even if its triggering packet has already left.
 			// Pressure swaps the row in place, preserving contact with a carried load.
-			const interval = pose.node.sprite.lift && !(warning && warningClock !== clock) ? 160 : 85;
-			const period = interval * 6;
-			if (pose.strokeStart !== undefined && (clock < pose.strokeStart || clock - pose.strokeStart >= period))
+			const lift = pose.node.sprite.lift && !(warning && warningClock !== clock);
+			const period = lift ? liftFrames : workFrames;
+			if (pose.strokeStart !== undefined && (clock < pose.strokeStart || elapsedFrames(clock - pose.strokeStart) >= period))
 				pose.strokeStart = undefined;
 			if (active && pose.strokeStart === undefined) pose.strokeStart = clock;
 			const busy = active || (!still && pose.strokeStart !== undefined);
 			const state = warning ? 2 : busy ? 1 : 0;
 			const elapsed = Math.max(0, (warning ? warningClock : clock) - (pose.strokeStart ?? 0));
-			const phase = busy ? Math.floor(elapsed / interval) : Math.floor(t / 390);
-			pose.strokeFrame = still ? 12 : Math.floor((elapsed * 4) / interval) % 24;
-			pose.frame = state * 6 + (still ? (state === 1 ? 3 : 0) : Math.max(0, phase) % 6);
+			pose.strokeFrame = still ? 12 : elapsedFrames(elapsed) % liftFrames;
+			const phase = busy && lift ? Math.floor(pose.strokeFrame / 4) : machineColumn(busy ? elapsed : t, busy);
+			pose.frame = state * 6 + (still ? (state === 1 ? 3 : 0) : phase);
 			pose.dx = warning && !still ? shudder[Math.floor(t / 50) % shudder.length] : 0;
 			if (pose.node.pressure === 'strained') pose.dx = Math.sign(pose.dx);
 			if (pose.node.pressure === 'critical') pose.dx *= 2;

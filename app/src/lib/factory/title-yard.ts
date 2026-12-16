@@ -1,4 +1,6 @@
 import { podPlatform } from './pod-platform';
+import { elapsedFrames } from '../ui/animation-frames';
+import { liftFrames, machineColumn } from './machine-cycle';
 import { curbSockets, slab } from './yard-slab';
 import { curbRise } from './yard-paint';
 import { liftSheet } from './floor-sprite';
@@ -132,11 +134,11 @@ export function titleYard(
 				else {
 					const working = pod.phase === 'ready' && t >= 0;
 					if (working && !still && pod.workload === 'web') {
-						const head = Math.floor(elapsed / 40) % 24;
+						const head = elapsedFrames(elapsed) % liftFrames;
 						ctx.drawImage(pods.lifts, 0, 8 * 132, 136, 132, left, top, 136, 132);
 						ctx.drawImage(pods.lifts, (head % 6) * 136, Math.floor(head / 6) * 132, 136, 132, left, top, 136, 132);
 					} else {
-						const pose = still ? 0 : Math.floor(elapsed / (working ? 85 : 390)) % 6;
+						const pose = still ? 0 : machineColumn(elapsed, working);
 						ctx.drawImage(run, pose * 136, working ? 132 : 0, 136, 132, left, top, 136, 132);
 					}
 				}

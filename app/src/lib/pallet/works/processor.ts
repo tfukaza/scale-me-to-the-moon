@@ -1,4 +1,5 @@
 import { stamp } from '../cargo';
+import { elapsedFrames } from '../../ui/animation-frames';
 import { racks, work, read, idle, breathe, jam, pitch } from './processor.json';
 
 export const processorArt = '/machines/pallet-processor.png';
@@ -28,7 +29,7 @@ export function processor(
 	x: number,
 	y: number,
 	tier: number,
-	time: number,
+	screenMs: number,
 	progress: number | undefined,
 	failed: boolean,
 	reduced: boolean,
@@ -41,7 +42,8 @@ export function processor(
 	stamp(c, atlas, u, v, racks[stack]);
 	const top = v - stack * pitch;
 	if (progress === undefined) {
-		const rest = failed ? jam : !reduced && time % 960 > 886 ? breathe : idle;
+		// Brief pressure release near the end of the idle cycle.
+		const rest = failed ? jam : !reduced && elapsedFrames(screenMs) % 230 >= 212 ? breathe : idle;
 		stamp(c, atlas, u, top, rest);
 	} else {
 		const phase = reduced ? 12 : Math.min(work.length - 1, Math.floor(progress * work.length));

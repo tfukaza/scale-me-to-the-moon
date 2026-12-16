@@ -1,4 +1,5 @@
 import { platformLayout, platformsFor } from './platform';
+import { machineColumn } from '../../factory/machine-cycle';
 import { platformFloor, type PlacementPreview } from './platform-floor';
 import { chamberArt, platformArt, couplingArt, supportArt, fittingArt } from './platform-art';
 import { logArt, logFloor } from './log-floor';
@@ -436,11 +437,10 @@ export function printFloor(
 			160,
 		);
 	}
-	function film(name: string, x: number, y: number, t: number, work: boolean, alarm: boolean) {
+	function film(name: string, x: number, y: number, pose: number, work: boolean, alarm: boolean) {
 		const img = all[name],
 			width = img.width / 6,
 			height = img.height / 3;
-		const pose = Math.floor(t / (work ? 10 : 56)) % 6;
 		c.drawImage(
 			img,
 			pose * width,
@@ -457,7 +457,7 @@ export function printFloor(
 		if (surface) c.clearRect(0, 0, b.w, b.h);
 		c.drawImage(ground, 0, 0);
 		const screen = play.pace.screenAt(now);
-		const t = reduced ? 0 : screen / 8;
+		const t = reduced ? 0 : screen;
 		for (const f of play.flights.visible) {
 			const palette = play.flights.duplex.has(f.cable) ? duplexLight : light;
 			lines.get(f.cable)?.pulse(c, f.elapsed, f.reverse, palette[f.hue], f.strength);
@@ -493,8 +493,8 @@ export function printFloor(
 					printerFloor(c, all[printerArt], x, y, inUse?.tier ?? 1, s.worker, reduced);
 				else if (skin === 'elasticsearch' && active)
 					// One lens sweep per observed lookup, including a paused or rewound search.
-					film(skin, x, y, phase * 10, true, failed);
-				else if (skin) film(skin, x, y, t, active, failed);
+					film(skin, x, y, phase, true, failed);
+				else if (skin) film(skin, x, y, machineColumn(t, active), active, failed);
 				else
 					switch (s.kind) {
 						case 'client': {
@@ -623,7 +623,7 @@ export function printFloor(
 									m?.op === 'read',
 								);
 							else if (inUse?.tier && inUse.tier > 1)
-								film('nodejs-' + Math.min(4, inUse.tier), x, y, t, active, failed);
+								film('nodejs-' + Math.min(4, inUse.tier), x, y, machineColumn(t, active), active, failed);
 							else if (active) spindle(x, y, m.op === 'read', reduced ? 7 : Math.floor(24 * ratio));
 							else machine('nodejs', x, y - 16, false, t, failed);
 							storage[i](s.intake, now, reduced);

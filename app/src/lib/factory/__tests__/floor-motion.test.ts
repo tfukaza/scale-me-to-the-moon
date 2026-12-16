@@ -10,16 +10,28 @@ describe('equipment transitions', () => {
 		const pose = () => motion.poses.get(server.id)!;
 		motion.update([{ ...server, active: true }], 0, 0, false);
 		expect(pose()).toMatchObject({ frame: 6, strokeFrame: 0 });
-		motion.update([{ ...server, pressure: 'critical' }], 320, 320, false);
+		motion.update([{ ...server, pressure: 'critical' }], 270, 270, false);
 		expect(pose()).toMatchObject({ frame: 14, strokeFrame: 8 });
-		motion.update([server], 400, 400, false);
+		motion.update([server], 334, 334, false);
 		expect(pose()).toMatchObject({ frame: 8, strokeFrame: 10 });
-		motion.update([server], 760, 400, false);
+		motion.update([server], 760, 334, false);
 		expect(pose().strokeFrame).toBe(10);
-		motion.update([server], 930, 930, false);
+		motion.update([server], 790, 790, false);
 		expect(pose().strokeFrame).toBe(23);
-		motion.update([server], 960, 960, false);
+		motion.update([server], 800, 800, false);
 		expect(pose().frame).toBeLessThan(6);
+	});
+
+	it('shows each lift pose once per 30 fps cycle without dropping a pose at a fractional boundary', () => {
+		const motion = new FloorMotion();
+		const nodes = [{ ...server, active: true }];
+		let t = 0;
+		for (let i = 0; i < 240; i++, t += 1000 / 30) {
+			motion.update(nodes, t, t, false);
+			const pose = motion.poses.get(server.id)!;
+			expect(pose.strokeFrame).toBe(i % 24);
+			expect(pose.frame).toBe(6 + Math.floor((i % 24) / 4));
+		}
 	});
 
 	it('assembles only new machines, including while the simulation clock is paused', () => {

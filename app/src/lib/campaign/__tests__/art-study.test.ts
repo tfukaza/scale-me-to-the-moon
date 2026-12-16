@@ -152,10 +152,10 @@ describe('factory art study', () => {
 			selected.map((b) => ({ ...b, y: b.y + rim.gate.lift[4] })),
 		);
 		expect(lifted.boxes.filter((b) => b.kind === 'waiting')).toEqual(others);
-		const falling = pose(1360);
+		const falling = pose(1300);
 		for (const b of selected) expect(falling.boxes.find((other) => other.x === b.x)?.y).toBeGreaterThan(b.y);
-		expect(pose(1420).boxes).toEqual(others);
-		expect(pose(1480).open).toEqual([]);
+		expect(pose(1350).boxes).toEqual(others);
+		expect(pose(1400).open).toEqual([]);
 		const rest = pose(1980);
 		expect(rest.boxes).toHaveLength(6);
 		expect(rest.boxes.find((b) => b.kind === 'urgent')?.x).toBe(track[3][0]);
@@ -243,7 +243,9 @@ describe('factory art study', () => {
 		const line = study.jobs!.readLine('host')!;
 		expect(line.lastAdmission).toBe(5000);
 		expect(line.lastDispatch).toBe(5000);
-		expect(sorterPose(5150, line.lastAdmission, line.lastDispatch, false)).toBe(4);
+		for (let i = 0; i < strokes; i++)
+			expect(sorterPose(5000 + (i * 1000) / 30, line.lastAdmission, line.lastDispatch, false)).toBe(i + 1);
+		expect(sorterPose(5400, line.lastAdmission, line.lastDispatch, false)).toBe(0);
 		expect(sorterPose(5150, line.lastAdmission, line.lastDispatch, true)).toBe(0);
 		expect(sorterPose(5750, line.lastAdmission, line.lastDispatch, false)).toBe(0);
 		study.advance(6100);

@@ -121,10 +121,10 @@ it('plays the full lift and ordinary work cycles on a host even for a short burs
 		const frame = new InfrastructureRun(plan, { duration: 10 }).snapshot();
 		const pod = frame.nodes[0].pods[0];
 		const lift = image === 'nodejs';
-		for (let i = 0; i < (lift ? 24 : 6); i++) {
-			const t = i * (lift ? 40 : 85);
+		for (let i = 0; i < (lift ? 24 : 18); i++) {
+			const t = (i * 1000) / 30;
 			motion.update(plan, plan.regions[0], frame, false, t, t);
-			expect(motion.pose({ ...pod, busy: i === 0 }, false)).toBe((lift ? 18 : 6) + i);
+			expect(motion.pose({ ...pod, busy: i === 0 }, false)).toBe(lift ? 18 + i : 6 + Math.floor(i / 3));
 		}
 		expect(motion.pose({ ...pod, busy: true }, true)).toBe(9);
 	}

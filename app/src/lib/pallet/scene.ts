@@ -1,4 +1,5 @@
 import { statusArt } from './status-art';
+import { machineColumn } from '../factory/machine-cycle';
 import { receiptArt, catchSlip, printSlips } from './receipt-art';
 import { drawWheel, wheelArt } from './wheel';
 import { Tracking } from './tracking';
@@ -15,6 +16,10 @@ import { timings, type Yard, type Side } from './yard';
 import { fiber, wiring } from './fiber';
 import { ethernetArt } from '../factory/ethernet-jack';
 import { messageHopMs } from '../game/traffic';
+
+/** Simulated ms per real ms in the two free-running yard previews. */
+export const yardPace = 0.085;
+export const progressPace = 0.26;
 type Point = [number, number];
 type Pen = CanvasRenderingContext2D;
 const round = Math.round;
@@ -188,9 +193,9 @@ export function deck(canvas: HTMLCanvasElement, b: Board, { all }: YardArt) {
 		a.drawImage(all.foundation, 0, 0, 160, 160, x - 80, y - 110, 160, 160);
 		stampShadow(a, all[deckShadowSheet], x, y, true);
 	};
-	function machine(name: string, x: number, y: number, work: boolean, now: number, hot = false) {
+	function machine(name: string, x: number, y: number, work: boolean, screenMs: number, hot = false) {
 		if (!name) return;
-		const frame = Math.floor(now / (work ? 10 : 56)) % 6;
+		const frame = machineColumn(screenMs, work);
 		c.drawImage(all[name], frame * 136, (hot ? 2 : work ? 1 : 0) * 132, 136, 132, x - 68, y - 116, 136, 132);
 	}
 	function spindle(g: number, m: number, read: boolean, pose: number) {
@@ -246,7 +251,7 @@ export function scene(canvas: HTMLCanvasElement, b: Board, art: Awaited<ReturnTy
 		tracking.begin(selected);
 		const pinned = yard.trays[selected];
 		const now = yard.engine.now,
-			time = still ? 0 : now;
+			time = still ? 0 : now / yardPace;
 		c.drawImage(ground, 0, 0);
 		// All the optical cores are behind the housings.
 		for (const item of yard.transfers)

@@ -63,7 +63,7 @@ it('shows the opening wave as one overlapping batch, independent of fan-out or c
 	expect(departure({ ...hop(17), departed: 16 })).toBe(16);
 	expect(departure(hop(17))).toBe(13);
 	// Handoff motion on the broker follows the very same clock.
-	expect(sorterPose(one.simulatedAt(one.screenAt(204) + 155), 204, 0, false, one)).toBe(4);
+	expect(sorterPose(one.simulatedAt(one.screenAt(204) + 155), 204, 0, false, one)).toBe(5);
 });
 
 it('resumes inside a route and crosses rate changes without losing any part of the frame', () => {

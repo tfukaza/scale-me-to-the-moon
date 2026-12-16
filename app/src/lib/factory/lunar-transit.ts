@@ -3,6 +3,7 @@ import type { ReplayScale } from '../game/pace';
 import type { QueueLine } from '../game/resources/broker';
 import type { DotStyle, PlaybackRoute } from './traffic-playback';
 import type { CrateKind } from './lunar-crates';
+import { animationFrameMs, elapsedFrames } from '../ui/animation-frames';
 
 export type MotionRate = number | ReplayScale;
 function ageOf(now: number, start: number, rate: MotionRate) {
@@ -21,7 +22,6 @@ export type Stamp<Context = Surface, Key = string> = (
 export const pitchMs = 72;
 export const signalMs = 180;
 const emergeMs = 70;
-const gateFrameMs = 40;
 const releaseFrame = 5;
 const clearFrame = 10;
 const railOrder = [0, 7, 1, 6, 2, 5, 3, 4];
@@ -92,7 +92,7 @@ export function gates<Context>(
 	still: boolean,
 	motionRate: MotionRate = 1,
 ) {
-	const phase = Math.floor(ageOf(now, line.lastDispatch, motionRate) / gateFrameMs);
+	const phase = elapsedFrames(ageOf(now, line.lastDispatch, motionRate));
 	let mask = 0;
 	if (!still && phase > 0 && phase < strokes) {
 		for (let i = 0; i < line.departureCount; i++) mask |= 1 << line.departures[i].from;
@@ -120,7 +120,7 @@ export function crates<Context>(
 ) {
 	const raised = usesRim(line);
 	if (raised) y += rim.trackY;
-	const frame = ageOf(now, line.lastDispatch, motionRate) / gateFrameMs;
+	const frame = elapsedFrames(ageOf(now, line.lastDispatch, motionRate));
 	const picking = raised && !still && line.departureCount > 0 && frame >= 0 && frame < strokes;
 	for (const slot of railOrder) {
 		// Paint in the old slots' depth order until the gates have closed.
@@ -159,7 +159,7 @@ export function crates<Context>(
 		const origin = fresh ? inlet : track[track.length - 1 - job.from];
 		const age = ageOf(now, job.movedAt, motionRate);
 		// Wait for the supports to re-engage before sliding into vacated bays.
-		const hold = raised && line.departureCount && job.movedAt === line.lastDispatch ? strokes * gateFrameMs : 0;
+		const hold = raised && line.departureCount && job.movedAt === line.lastDispatch ? strokes * animationFrameMs : 0;
 		const elapsed = age - (fresh ? (hold || signalMs) + pitchMs * job.order : hold || 65);
 		if (!still && fresh && elapsed < 0) continue;
 		const distance = target[0] - origin[0];
@@ -191,6 +191,6 @@ export function crates<Context>(
 export function sorterPose(now: number, admitted: number, dispatched: number, still: boolean, motionRate: MotionRate = 1) {
 	const at = Math.max(admitted, dispatched);
 	const age = ageOf(now, at, motionRate);
-	if (still || age < 0 || age >= strokes * 50) return 0;
-	return 1 + Math.floor(age / 50);
+	const frame = elapsedFrames(age);
+	return still || age < 0 || frame >= strokes ? 0 : 1 + frame;
 }

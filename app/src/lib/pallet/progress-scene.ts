@@ -3,7 +3,7 @@ import { unproject, project, floorAspectRatio } from '../factory/isometric';
 import { messageHopMs } from '../game/traffic';
 import { dock, dockSlot, tray } from './cargo';
 import { cableRun, port, fiber } from './fiber';
-import { deck, type YardArt, type Board } from './scene';
+import { deck, progressPace, type YardArt, type Board } from './scene';
 import { vault, vaultArt } from './vault';
 import { receiptArt } from './receipt-art';
 import { statusArt, drawStatus, claim, fileSlips, intake } from './status-art';
@@ -107,7 +107,7 @@ export function progressScene(canvas: HTMLCanvasElement, b: Board, art: YardArt,
 								: '#81efbe',
 				);
 		}
-		const time = still ? 0 : now;
+		const time = still ? 0 : now / progressPace;
 		const registered = all[statusArt];
 		const first = one.latest,
 			second = two.latest;
