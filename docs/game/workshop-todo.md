@@ -4,6 +4,10 @@ For now use desktop only. Defer phone review until requested. Start here before 
 
 ## Completed in this pass
 
+- [x] **Kubernetes placement** [Compare the winning layouts](workshop-latency.md) and [watch the rack at 1×](recordings/kubernetes-placement.mp4). Attached spools share a steel clamp with the Node.js Pod. An independent logger has a second reel. Verify the last export slot opens at 3,004 ms and v3 stays red after a failed readiness probe. Fitting a machine then choosing Finish now reveals the whole header and receipt.
+- [x] **Large writes** [Watch both batches](recordings/postgres-batches.mp4). PostgreSQL stays busy through all 74 and 101 row reservations. The lift yields to an intervening read on a deferred refresh and returns to the same pose on rewind. The inspector still samples only a few commits.
+- [x] **Latency audit** [Compare measured costs](workshop-latency.md#which-actions-consume-time). Meter cache work, scheduled reads, copied values, assembly and merge contention, upload staging, cleanup and repeated edits. The earlier Full catalog exercise now rewards bypassing the cold cache. All 116 campaign goals, 19 lessons and seven crafting shifts passed on desktop.
+
 - [x] **Desktop playtest across ranks** [Compare 24 goals](workshop-playtest-hosts.md) and [watch three Pod layouts](recordings/host-pods.mp4). The same ten-unit host now shows startup, occupancy and actual concurrent jobs. The first missed package identifies its queue or processor. Follow a lost ACK through the duplicate credit, a stale read to its shelf and a slow edit to its database. A second pass through the fiber routes reduced repeated crossings in Overnight farm and LLM serving.
 
 - [x] **Simulation and teaching** Charge Filter and Router separately on the shared line and compare with two 32 ms stages on the CPU lab. A parallel copy adds capacity. A chain adds work. Check two unrelated loads and both orientations. Use the shared clock and measured boundaries for replay. Keep fiber propagation independent of distance.
@@ -60,8 +64,9 @@ For now use desktop only. Defer phone review until requested. Start here before 
 
 ## Next passes
 
-- [ ] **Senior placement** In The export queue show which sidecar prevents another Pod fitting. Use the existing host snapshots and host pad mapping for mixed deployments. Check partial readiness, independent placement and the DaemonSet alternative. Junior host plates currently show readiness on request workloads and individual strokes for assembly jobs.
-- [ ] **Large writes** Follow the 74 and 101 writes in The recall and One tank, 100 kits. Keep PostgreSQL visibly busy between sampled writes. Check if a player can spot the first stale read without opening the trace.
+- [ ] **Reading the rack** Let a fresh player inspect The export queue at 1× before opening the receipt. Can they predict why a single open slot cannot take another two-unit Pod? Check the same pairing on the return row of the seven-slot deck.
+- [ ] **Freshness on the floor** In One tank, 100 kits, compare deferred copies to a shared key. Check whether the first stale read is recognizable before opening Trace. Then try the Auction Night race where an in-flight read refills an old price one millisecond after the purge.
+- [ ] **Latency coverage** Follow an out-of-region dependency and replica apply through contention. Separate wire delay, local service, background work and customer-visible completion. Recheck offers interrupted during that work. Retain real examples of failure and success before adjusting any targets.
 
 - [ ] **Workshop teaching** Enter The shared machine from Chapters, then find the rush labs without a direct link. Compare both races at 1×. Can a player predict what “On save” changes without opening the explanation? Check that an unchanged second repair order is clearly distinct from a newly built one. The small tank icons inside the engine still share a silhouette across revisions. Explore carrying each revision on its physical tag without duplicating colored sprites.
 - [ ] **Press and spare handoff** Check the preflight rocket at the instant the two spare berths open. Follow the refresh press, a queued save, the first incoming spare and the last repair clamp across a replay and a rebuild. Look for cargo disappearing before unloading or hiding a rejected front socket. Keep the two-order comparison available in the inspector.

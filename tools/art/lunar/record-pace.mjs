@@ -38,6 +38,8 @@ const modes = [
 	'repairs',
 	'rush',
 	'pods',
+	'hosts',
+	'writes',
 	'modem',
 	'sender',
 	'readers',
@@ -65,7 +67,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 				? { width: 1160, height: 826 }
 				: { width: 980, height: 936 },
 	};
-	const close = name === 'rockets'
+	const close = ['hosts', 'writes', 'rockets'].includes(name)
 		? { deviceScaleFactor: 3, viewport: { width: 1440, height: 900 } }
 		: name === 'cores'
 			? { deviceScaleFactor: 2, viewport: { width: 930, height: 812 } }
@@ -125,6 +127,14 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 				y: Math.round(plate.y) - 312,
 				width: 256,
 				height: 312,
+			};
+		}
+		if (name === 'hosts' || name === 'writes') {
+			crop = {
+				x: Math.round(plate.x + plate.width / 2) - 132,
+				y: Math.round(plate.y) - (name === 'writes' ? 300 : 224),
+				width: 264,
+				height: name === 'writes' ? 330 : 254,
 			};
 		}
 		if (name === 'access') {
@@ -554,6 +564,18 @@ try {
 		await film('product-catalog', 2, 3, { ...setup, clip: 'first', skip: 1.7 });
 		await film('product-catalog', 2, 10.5, { ...setup, clip: 'batch', skip: 11.5 });
 		await stitch(['first', 'batch'], 'rocket-press');
+	} else if (name === 'hosts') {
+		// Same five slots. In the second take the export Pod releases its
+		// unit at 3,004 ms. Follow with a failed and a ready replacement.
+		await film('overnight-farm', 2, 4, { pad: 3, pins: [1, 1, 1, 1, 1, 1, 1], clip: 'attached' });
+		await film('overnight-farm', 2, 6, { pad: 3, pins: [1, 1, 1, 1, 1, 1, 2], clip: 'shared' });
+		await film('release-day', 1, 3, { pad: 2, pins: [1, 1, 1, 1, 0, 0], skip: 6.5, clip: 'failed' });
+		await film('release-day', 1, 3, { pad: 2, pins: [1, 1, 1, 0, 0, 0], skip: 6.5, clip: 'healthy' });
+		await stitch(['attached', 'shared', 'failed', 'healthy'], 'kubernetes-placement');
+	} else if (name === 'writes') {
+		await film('byline', 1, 5, { pad: 2, pins: [0, 1, 0], clip: 'recall' });
+		await film('product-catalog', 3, 8, { pad: 2, pins: [33, 1, 0], clip: 'hundred' });
+		await stitch(['recall', 'hundred'], 'postgres-batches');
 	} else if (name === 'pods') {
 		// Hold the workload and host fixed. Compare one, five and ten
 		// independently running motors at the same point in the batch.
