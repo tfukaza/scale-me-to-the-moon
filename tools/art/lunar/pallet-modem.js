@@ -8,25 +8,36 @@ import { projectPoint } from './infrastructure.js';
 import { iron, pewter, nickel } from './mechanics.js';
 
 const up = new T.Vector3(0, 1, 0);
-const foot = new T.Vector3(-50, 2, -39);
+const halfTile = 12 * Math.SQRT2;
 
-function quay({ block, shaft, strut }) {
-	// Two beams carry the capstan out beyond the printer. The anchor ends
-	// are behind the first row of nests, on the same fibre plinth.
-	for (const z of [-53, -26]) {
-		block(-33, z, -5, 80, 7, 10, iron);
-		block(-33, z, 3, 80, 8, 2, pewter);
-		strut([-66, z, -2], [-27, z + 18, -12], 2.5, iron);
+function quay({ block, post, strut }, { x, z }, ratio) {
+	// The printer fills the three-tile plinth. Two braced I-beams
+	// cantilever the turntable past the north-west face of that plinth.
+	const rim = Math.ceil(32 * ratio) + 2;
+	const end = x - rim + 6;
+	const root = -34;
+	for (const side of [-1, 1]) {
+		const rail = z + side * (rim - 8);
+		const mid = (end + root) / 2;
+		block(mid, rail, -9, root - end, 9, 2, iron);
+		block(mid, rail, -7, root - end, 5, 8, 0x56373a);
+		block(mid, rail, 1, root - end, 9, 2, pewter);
+		strut([x + 4, rail, -8], [-50, rail, -17], 2.4, iron);
+		block(-50, rail, -18, 7, 10, 10, iron);
+		post(-48, rail, 3, 2, 1.4, nickel);
 	}
-	block(-49, -39, 3, 49, 46, 4, 0x703638);
-	block(-49, -39, 7, 48, 45, 2, pewter);
-	for (const x of [-69, -29]) shaft(x, -15.6, 5, 1.3, 1.2, nickel);
+	block(x, z, 3, 2 * rim, 2 * rim, 4, 0x703638);
+	block(x, z, 7, 2 * rim - 1, 2 * rim - 1, 2, pewter);
+	for (const dx of [-1, 1]) for (const dz of [-1, 1])
+		post(x + dx * (rim - 3), z + dz * (rim - 3), 9, 1.5, 1.3, nickel);
 }
 
-export function modem(span, ratio, pose) {
+export function modem(span, ratio, u, v, pose) {
+	// The foot starts twelve model units below the bottom of its bearing.
+	const foot = new T.Vector3(u * halfTile, 9 - 12 * ratio, v * halfTile);
 	const data = releaseFrame(
 		(m, count, _move, scene) => {
-			quay(m);
+			quay(m, foot, ratio);
 			const start = count();
 			crane(m, pose, undefined, span);
 			for (let i = start; i < count(); i++) {
@@ -52,5 +63,5 @@ export function modem(span, ratio, pose) {
 		}
 		return path;
 	});
-	return { data, paths };
+	return { data, paths, mount: projectPoint(foot.x, foot.z, 0) };
 }

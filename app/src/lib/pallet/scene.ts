@@ -163,12 +163,13 @@ export function deck(canvas: HTMLCanvasElement, b: Board, { all }: YardArt) {
 	function frame(ctx: Pen, index: number, x: number, y: number) {
 		ctx.drawImage(all['pallet-frames'], index * 160, 0, 160, 224, x - 80, y - 178, 160, 224);
 	}
-	const pad = (x: number, y: number, empty = false, platform = false) => {
+	const pad = (x: number, y: number, empty = false, platform = false, overhang = false) => {
 		// This plate has its own wall and feet. Its bottom projects two
 		// pixels below the 3×3 mount datum. The cables are laid afterward.
 		if (platform) return platformShadow(a, all[deckShadowSheet], x, y + 2);
-		// Locate the feet with the workshop's worn paint, leaving the fiber clear.
-		const extent = compact ? 4 : 5;
+		// The crane cantilevers beyond the deck. A painted allocation
+		// there would float in space and cross the suspended fiber pair.
+		const extent = overhang ? 0 : compact ? 4 : 5;
 		a.globalAlpha = empty ? 0.93 : 0.58;
 		for (let i = 0; i < extent; i++)
 			for (let j = 0; j < extent; j++) {

@@ -5,6 +5,7 @@ import { campaign } from '../course';
 import { Playback } from '../playback';
 import { builds } from './course-fixture';
 import { rigFor } from '../modem';
+import rigs from '../modem.json';
 import { geometry } from '../floor';
 import type { Mark } from '../types';
 
@@ -71,6 +72,22 @@ it('keeps the Kafka reader connected when the roll expires, without sending a ph
 	expect(run.stations[1].log?.entries).toHaveLength(0);
 	run.seek(4010);
 	expect(run.stations[1].log?.entries).toHaveLength(2);
+});
+
+it('mounts each turntable beyond the launch plinth and clears the bearing with both fibers', () => {
+	for (const { mount: [x, y], drop, paths } of rigs) {
+		// The three-tile plinth ends at -1.5 tiles. Leave a full tile
+		// beyond it for the turntable and another to clear the sheaves.
+		const u = x / 48 + y / 28;
+		const v = y / 28 - x / 48;
+		expect(Number.isInteger(2 * u) && Number.isInteger(2 * v)).toBe(true);
+		expect(u).toBeLessThanOrEqual(-2.5);
+		expect(drop[4] + drop[2]).toBeLessThanOrEqual(x - 24);
+		for (const pose of paths) for (const path of pose) {
+			expect(path.at(-2)!).toBeGreaterThanOrEqual(drop[4]);
+			expect(path.at(-2)!).toBeLessThan(drop[4] + drop[2]);
+		}
+	}
 });
 
 it('keeps all crane poses and both hanging fibers within the camera at native size', () => {

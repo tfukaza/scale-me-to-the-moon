@@ -13,18 +13,21 @@ const models = [];
 const atlas = new YardSheet();
 try {
 	const page = await artStudio(browser);
-	for (const [span, ratio] of [
-		[80, 0.55],
-		[93, 0.63],
-		[139, 0.65],
-		[214, 0.67],
+	// Span and native model size, then the two half-tile coordinates
+	// of the turntable bearing. Even the short arm has its own perch.
+	for (const [span, ratio, u, v] of [
+		[50, 0.45, -5, -2],
+		[46, 0.5, -5, -1],
+		[58, 0.59, -6, -1],
+		[103, 0.65, -7, 0],
 	]) {
 		const rig = { reach: 0, clearance: 0, frames: [], paths: [] };
 		for (let pose = 0; pose <= 16; pose += 2) {
-			const { data, paths } = await page.evaluate(
+			const { data, paths, mount } = await page.evaluate(
 				async (args) => (await import('/pallet-modem.js')).modem(...args),
-				[span, ratio, pose],
+				[span, ratio, u, v, pose],
 			);
+			assert.deepEqual(mount, [12 * (u - v), 7 * (u + v)]);
 			const raw = PNG.sync.read(Buffer.from(data, 'base64'));
 			// Leave room for the two hanging fibres to cross the lower crop.
 			raw.data.fill(0, raw.width * 4 * 6 * 200);
@@ -41,6 +44,7 @@ try {
 			rig.frames.push(cell);
 			rig.paths.push(paths);
 			if (!pose) {
+				rig.mount = mount;
 				rig.drop = atlas.add(tail);
 				rig.drop[4] += 80 - 200;
 				rig.drop[5] += 122 + cut - 156;

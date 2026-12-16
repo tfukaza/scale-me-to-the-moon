@@ -47,7 +47,7 @@ export function workshopDeck(
 	runs: readonly Point[][],
 	port?: {
 		west: number;
-		drop(ctx: CanvasRenderingContext2D, side: number, skirt: number): void;
+		drop(ctx: CanvasRenderingContext2D, side: number, skirt: number, limit: number): void;
 	},
 ) {
 	const { w, h, compact } = board;
@@ -70,7 +70,6 @@ export function workshopDeck(
 	surface.style.maxHeight = '';
 	const ctx = surface.getContext('2d')!;
 	ctx.imageSmoothingEnabled = false;
-	port?.drop(ctx, side, skirt);
 	const { cx, cy } = deckOrigin(board);
 	let u0 = Infinity,
 		v0 = Infinity,
@@ -84,10 +83,19 @@ export function workshopDeck(
 		v0 = Math.min(v0, Math.floor(v - reach));
 		v1 = Math.max(v1, Math.ceil(v + reach));
 	}
+	let opening = Infinity;
 	for (let i = 0; i < anchors.length; i++) {
 		const { x, y } = anchors[i];
-		include(x, y - groundOffset, platforms.has(i) ? 3.25 : 2.5);
+		// Keep the launch plinth against the north-west edge, leaving
+		// its two beams and turntable outboard of the last full tile.
+		include(x, y - groundOffset, platforms.has(i) ? 3.25 : port && i === 0 ? 1.5 : 2.5);
+		if (port && y > anchors[0].y && x - (platforms.has(i) ? 120 : 72) < port.west) {
+			// A nearer bank also needs a floor. End the drop in shadow
+			// before reaching its first tile, even after moving the dock.
+			opening = Math.min(opening, y - groundOffset - (platforms.has(i) ? 70 : 42) - 14);
+		}
 	}
+	port?.drop(ctx, side, skirt, opening);
 	for (const path of runs) for (const p of path) include(p.x, p.y, 1.1);
 
 	// Stamp back to front. Only the exposed edges get a plated wall.
@@ -103,7 +111,7 @@ export function workshopDeck(
 	function contains(u: number, v: number) {
 		// Leave a stepped opening for the suspended modem strands. Cut only
 		// the exposed corner, never a tile under the next row of machines.
-		if (port && cx + 24 * (u - v) - 24 < port.west && cy + 14 * (u + v) < anchors[0].y + 98) return false;
+		if (port && cx + 24 * (u - v) - 24 < port.west && cy + 14 * (u + v) < opening) return false;
 		const left = u - u0,
 			right = u1 - u - 1,
 			back = v - v0,
