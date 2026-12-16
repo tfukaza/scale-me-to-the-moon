@@ -1,3 +1,6 @@
+import motion from './chamber-motion.json';
+import type { Bay } from './module-trace';
+
 // Native 7:12 projection. tools/art/lunar/bake-platform.mjs registers the
 // upper deck, two independently driven tools, and the shared reply socket.
 export const platformArt = '/machines/pallet-platform.png';
@@ -13,6 +16,20 @@ export const supportArt = '/machines/pallet-support.png';
 export const fittingArt = '/machines/pallet-fittings.png';
 export const chamberArt = '/machines/pallet-cutaway.png';
 export const chambers = { filter: 0, assemble: 1, clone: 2, router: 3, store: 7 } as const;
+
+// A motor stroke includes the return to the home stop. A consecutive job
+// can therefore start without jumping across the housing. Cell zero is
+// the common housing and the remaining cells are native tool poses.
+export function motorPose(tool: keyof typeof motion, start: number, end: number, screen: number) {
+	const t = end > start ? Math.max(0, Math.min(1, (screen - start) / (end - start))) : 0;
+	return Math.round((motion[tool].front[0].length - 2) * (1 - Math.abs(2 * t - 1)));
+}
+
+function layer(c: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, cell: number[]) {
+	const [sx, sy, w, h, dx, dy] = cell;
+	c.drawImage(img, sx, sy, w, h, x + dx, y + dy, w, h);
+}
+
 export function paintChamber(
 	c: CanvasRenderingContext2D,
 	img: HTMLImageElement,
@@ -23,7 +40,16 @@ export function paintChamber(
 	phase: number,
 	route: PlatformRoute,
 	front: boolean,
+	screen: number,
+	motor?: Bay['motor'],
 ) {
+	if (motor && (tool === 'filter' || tool === 'assemble')) {
+		const cells = motion[tool][front ? 'front' : 'back'][Number(axisZ)];
+		const sweep = motorPose(tool, motor.start, motor.end, screen);
+		layer(c, img, x, y, cells[0]);
+		if (cells.length > 1) layer(c, img, x, y, cells[1 + sweep]);
+		return;
+	}
 	const row = chambers[tool] + (tool !== 'router' ? 0 : route === 'unwired' ? 3 : routes[route]);
 	c.drawImage(
 		img,

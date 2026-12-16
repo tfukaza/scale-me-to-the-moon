@@ -2,12 +2,18 @@ import { expect, it, vi } from 'vitest';
 import { cargoArt } from '../../cargo';
 import { extras, kitShifts } from '../catalog';
 import { platformsFor } from '../platform';
-import { chamberArt } from '../platform-art';
+import { chamberArt, motorPose } from '../platform-art';
+import motion from '../chamber-motion.json';
 import { platformFloor } from '../platform-floor';
 import { Playback } from '../playback';
 
 const route = kitShifts.find((s) => s.key === 'kits/sharding/1')!;
 const lab = extras.get(kitShifts.find((s) => s.key === 'kits/night/1')!)!;
+const front = new Map<string, boolean>();
+for (const pass of ['back', 'front'] as const) {
+	for (const tool of Object.values(motion))
+		for (const [x, y] of tool[pass].flat()) front.set(x + '/' + y, pass === 'front');
+}
 
 function view(shift: typeof route, pad: number, pins: number[]) {
 	const play = new Playback(shift, pins);
@@ -26,8 +32,16 @@ function view(shift: typeof route, pad: number, pins: number[]) {
 		let back = false;
 		for (const [img, ...coords] of drawImage.mock.calls) {
 			if (img === tools) {
-				if (coords[0] >= 7 * 104) near = true;
-				else back = true;
+				const [x, y] = coords;
+				// Moving parts pack by size. Fixed chambers still use the
+				// original seven columns per depth pass.
+				if (front.get(x + '/' + y) ?? x >= 7 * 104) near = true;
+				else {
+					expect(near).toBe(false);
+					back = true;
+				}
+				expect(coords.every(Number.isInteger)).toBe(true);
+				expect(coords.slice(2, 4)).toEqual(coords.slice(6));
 			}
 			if (img !== cargo) continue;
 			expect(back && !near).toBe(true);
@@ -39,6 +53,29 @@ function view(shift: typeof route, pad: number, pins: number[]) {
 		return boxes;
 	};
 }
+
+it('scans both tiers and returns home before the next CPU job, including after rewind', () => {
+	const shift = extras.get(kitShifts.find((s) => s.key === 'kits/night/3')!)!;
+	const play = new Playback(shift, [0, 2, 1, 2, 2, 0, 1, 0, 0, 0, 1, 0]);
+	const start = play.pace.screenAt(8);
+	const end = play.pace.screenAt(40);
+	for (const [tool, travel] of [['filter', 27], ['assemble', 15]] as const) {
+		for (const pass of [motion[tool].back, motion[tool].front]) {
+			expect(pass.map((cells) => cells.length)).toEqual([travel + 2, travel + 2]);
+		}
+		for (let i = 0; i <= 2 * travel; i++) {
+			const screen = start + ((end - start) * i) / (2 * travel);
+			const pose = motorPose(tool, start, end, screen);
+			expect(pose).toBe(Math.min(i, 2 * travel - i));
+		}
+	}
+	for (const at of [8, 24, 39.999, 8]) {
+		const bay = play.moduleTrace!.at(at).sockets[2];
+		expect(bay.motor).toEqual({ start, end });
+		expect(bay.lower?.motor).toEqual(bay.motor);
+	}
+	expect(play.moduleTrace!.at(328).sockets[2].motor).toBeUndefined();
+});
 
 it('raises and lowers the same carton behind the near lip on either axis, leaving the joint open', () => {
 	for (const side of [1, 2]) {

@@ -234,7 +234,7 @@ async function exercise(browser, phone, dpr) {
 
 const browser = await chromium.launch();
 try {
-	for (const phone of [false, true])
+	for (const phone of process.argv.includes('--desktop') ? [false] : [false, true])
 		for (const dpr of [1.25, 1.5, 2.625]) await exercise(browser, phone, dpr);
 } finally {
 	await browser.close();

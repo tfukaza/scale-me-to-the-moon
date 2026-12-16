@@ -331,6 +331,8 @@ export function deckPainter(
 							? 'a'
 							: direction(frame, item.route),
 						pass === 1,
+						screen,
+						ghost || offline || reduced ? undefined : current.motor,
 					);
 					if (pass === 1) {
 						const id = fittingPose(item.ports, dual && write ? 0 : pose, current.stamp?.loaded !== false);

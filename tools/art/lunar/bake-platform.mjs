@@ -107,33 +107,28 @@ try {
 			branches.push(pixels);
 		}
 	}
-	cutaways = await cutawaySheets(page, dim);
-	// Protect the face of the moving indicator at maximum lift and at
-	// rest. Check every near and far tool layer, including the third well.
-	const tools = cutaways[0][1];
-	for (const [column, row] of [[-48, 0], [48, 0], [0, 28]]) {
-		for (let cell = 0; cell < tools.height / 112; cell++) {
-			for (let pose = 0; pose < 14; pose++) {
-				for (let y = 10; y < 41; y++) {
-					for (let x = 19; x < 46; x++) {
-						if (!heads.some((p) => p[(y * 64 + x) * 4 + 3])) continue;
-						const u = x + 20 - column;
-						const v = y - 4 - row;
-						if (u < 0 || u >= 104 || v < 0) continue;
-						const i = tools.width * (cell * 112 + v) + pose * 104 + u;
-						assert.ok(!tools.data[4 * i + 3], 'Tool covers JS head at ' + [cell, pose, column, row]);
-					}
+	// Protect the face of the moving indicator on every tier, including
+	// the full scanner sweep before cropping out the stationary bed.
+	cutaways = await cutawaySheets(page, dim, (tool, label) => {
+		for (const [column, row] of [[-48, 0], [48, 0], [0, 28]]) {
+			for (let y = 10; y < 41; y++) {
+				for (let x = 19; x < 46; x++) {
+					if (!heads.some((p) => p[(y * 64 + x) * 4 + 3])) continue;
+					const u = x + 20 - column;
+					const v = y - 4 - row;
+					if (u < 0 || u >= tool.width || v < 0) continue;
+					assert.ok(!tool.data[4 * (tool.width * v + u) + 3], 'Tool covers JS head at ' + label);
 				}
 			}
 		}
-	}
+	});
 } finally {
 	await browser.close();
 }
 for (const [file, sheet] of [
 	[path, atlas],
 	[stockPath, stock],
-	...cutaways,
+	...cutaways.sheets,
 ]) {
 	if (process.argv.includes('--verify')) {
 		const actual = PNG.sync.read(readFileSync(file));
@@ -145,6 +140,11 @@ for (const [file, sheet] of [
 		if (!existsSync(file) || !bytes.equals(readFileSync(file))) writeFileSync(file, bytes);
 	}
 }
+
+const motionFile = '../../../app/src/lib/pallet/works/chamber-motion.json';
+const json = JSON.stringify(cutaways.motion) + '\n';
+if (process.argv.includes('--verify')) assert.equal(readFileSync(motionFile, 'utf8'), json);
+else if (!existsSync(motionFile) || readFileSync(motionFile, 'utf8') !== json) writeFileSync(motionFile, json);
 
 // Opaque maintenance masks keep the floor from showing through stacked
 // sprites. Only the resting layers need the dim lighting treatment.

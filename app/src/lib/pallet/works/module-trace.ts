@@ -8,6 +8,8 @@ export { cargoPosition } from './module-cargo';
 type Input = NonNullable<Socket['module']>['input'] | 'filter' | 'router' | 'clone';
 interface FloorBay extends MachineCargo {
 	phase: number;
+	/** Screen bounds of one motor stroke, across all its indicator phases. */
+	motor?: { readonly start: number; readonly end: number };
 	/** Recent handoff on the output jack, independent of the CPU's next job. */
 	signal: number;
 	queued: number;
@@ -94,10 +96,13 @@ export class ModuleTrace {
 			if (i < 0) return;
 			const step = (end - start) / 5;
 			const time = (t: number) => (screen ? pace.simulatedAt(t) : t);
+			const motor = screen ? { start, end } : { start: pace.screenAt(start), end: pace.screenAt(end) };
 			for (let phase = 1; phase <= 5; phase++) {
 				hold(time(start + (phase - 1) * step), time(phase === 5 ? end : start + phase * step), (f) => {
 					f.hosts[card.sockets[i % stride].pad].working = true;
-					lane(f, i).phase = phase;
+					const bay = lane(f, i);
+					bay.phase = phase;
+					bay.motor = motor;
 				});
 			}
 		}

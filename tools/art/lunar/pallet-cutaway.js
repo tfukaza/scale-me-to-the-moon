@@ -105,8 +105,8 @@ function cheek({ box, shaft }, color, phase) {
 }
 
 // Travelling optical comb. The carriage rides an exposed shaft along +u.
-function filter({ box, post, shaft }, phase, split) {
-	const u = [-18, -14, -6, 2, 13, 19][phase];
+function filter({ box, post, shaft }, phase, split, route, sweep) {
+	const u = sweep === undefined ? [-18, -14, -6, 2, 13, 19][phase] : -18 + 37 * sweep;
 	box(0, -21.5, 24, 52, 10, 10, blue);
 	for (const s of [-1, 1]) {
 		box(23.5 * s, -21, 34, 6, 12, 8, steel);
@@ -125,13 +125,15 @@ function filter({ box, post, shaft }, phase, split) {
 	box(u, -2.5, 35.5, 5, 19, 1.5, phase ? ice : blue);
 	box(u, 7, 39, 10, 4, 10, blue);
 	shaft(u, 9.1, 44, 2.6, 1, ink);
-	box(u, 9.7, 42.8, 2.7, 0.5, 2.5, phase ? ice : nickel);
+	// The lens seats on the socket face at v=9.6. Penetrating the rim
+	// exposes a depth tie on the edge during the optical sweep.
+	box(u, 9.775, 42.8, 2.7, 0.35, 2.5, phase ? ice : nickel);
 }
 
 // Hydraulic press with a stepped cast column. The dies close on the parcel
 // without driving their working face through the load or its carrier.
-function assemble({ box, post, shaft }, phase, split) {
-	const h = [47, 43, 38, 34, 36, 44][phase];
+function assemble({ box, post, shaft }, phase, split, route, sweep) {
+	const h = sweep === undefined ? [47, 43, 38, 34, 36, 44][phase] : 47 - 13 * sweep;
 	box(0, -20.5, 24, 23, 13, 28, violet);
 	box(0, -20, 51, 26, 15, 4, steel);
 	for (const s of [-1, 1]) {
@@ -236,15 +238,15 @@ function store({ box, shaft, post }, phase, split) {
 }
 
 const actions = [filter, assemble, clone, router, store];
-function model(m, row, phase, axisZ, route, split) {
+function model(m, row, phase, axisZ, route, split, sweep) {
 	const body = atAxis(m, axisZ);
 	const color = finishes[row];
 	bed(body, color);
-	actions[row](body, phase, split, route);
+	actions[row](body, phase, split, route, sweep);
 	cheek(body, color, phase);
 }
 
-export function cutawayFrame(row, phase, axisZ, route, layer, reverse = false) {
+export function cutawayFrame(row, phase, axisZ, route, layer, reverse = false, sweep) {
 	const stock = layer === 'stock';
 	return releaseFrame(
 		(m, first, move, scene) => {
@@ -253,7 +255,7 @@ export function cutawayFrame(row, phase, axisZ, route, layer, reverse = false) {
 			// Each tool calls split after its rear supports and before its
 			// working head. In the near pass those supports still mask any
 			// head surfaces that would be hidden in the solid model.
-			model(m, row, phase, axisZ, route, () => (seam = first()));
+			model(m, row, phase, axisZ, route, () => (seam = first()), sweep);
 			for (let i = start; i < scene.children.length; i++) {
 				const mesh = scene.children[i];
 				// Keep depth testing enabled. The bake checks each visible

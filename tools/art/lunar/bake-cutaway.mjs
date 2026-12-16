@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PNG } from 'pngjs';
 import { raster } from './raster.mjs';
+import { YardSheet } from './yard-sheet.mjs';
 
 // Use the actual cargo outlines and their bottom-centre registration. Sweep
 // the two loads under every tool pose, including a press closing early.
@@ -43,21 +44,74 @@ function checkChamber(frame, loads, axisZ, front, name) {
 	}
 }
 
-export async function cutawaySheets(page, dim) {
+// The scanner travels about 26 native pixels. One shared static layer
+// plus the pixels that differ from it preserves the exact depth-tested
+// view without duplicating the whole bed at every scanner or press position.
+function packSweep(pack, frames) {
+	const common = new PNG({ width, height });
+	for (let i = 0; i < common.data.length; i += 4) {
+		const color = frames[0].data.readUInt32BE(i);
+		if (!(color & 255) || !frames.every((f) => f.data.readUInt32BE(i) === color)) continue;
+		common.data.writeUInt32BE(color, i);
+		for (const f of frames) f.data.writeUInt32BE(0, i);
+	}
+	// A fixed support can have no moving pixels on the rear pass.
+	const moving = frames.some((frame) => frame.data.some((b, i) => i % 4 === 3 && b));
+	return (moving ? [common, ...frames] : [common]).map((image) => {
+		const rect = pack.add(image);
+		// YardSheet uses a (80,122) camera. Module cells use (52,80).
+		rect[4] += 80 - 52;
+		rect[5] += 122 - 80;
+		return rect;
+	});
+}
+
+export async function cutawaySheets(page, dim, checkHead) {
 	const loads = silhouettes();
 	const variants = ['filter', 'assemble', 'clone', 'a', 'b', 'both', 'unwired', 'store'];
-	const atlas = new PNG({ width: width * 14, height: height * variants.length * 2 });
+	const baseHeight = height * variants.length * 2;
 	const stock = new PNG({ width: 160, height: 44 });
-	async function bake(index, phase, axisZ, layer) {
-		const args = [variants[index] === 'store' ? 4 : Math.min(index, 3), phase, axisZ, variants[index], layer];
+	async function bake(index, phase, axisZ, layer, sweep) {
+		const args = [variants[index] === 'store' ? 4 : Math.min(index, 3), phase, axisZ, variants[index], layer, sweep];
 		const label = 'Cutaway ' + variants[index] + '/' + phase + '/' + layer + (axisZ ? ' Z' : ' X');
-		return stableFrame(
+		const frame = await stableFrame(
 			page,
-			(args) => import('/pallet-cutaway.js').then((m) => m.cutawayFrame(...args)),
+			async ([row, phase, axisZ, route, layer, sweep, reverse]) => {
+				const { cutawayFrame } = await import('/pallet-cutaway.js');
+				return cutawayFrame(row, phase, axisZ, route, layer, reverse, sweep);
+			},
 			args,
-			label,
+			sweep === undefined ? label : label + '/sweep=' + sweep,
 		);
+		if (layer !== 'stock') {
+			checkChamber(frame, loads, axisZ, layer === 'front', label);
+			checkHead(frame, label);
+		}
+		return frame;
 	}
+	const pack = new YardSheet();
+	const motion = {};
+	for (const [tool, count] of [['filter', 28], ['assemble', 16]]) {
+		const index = variants.indexOf(tool);
+		const cells = motion[tool] = { back: [], front: [] };
+		for (const layer of ['back', 'front']) {
+			for (const axisZ of [false, true]) {
+				const sweep = [];
+				for (let n = 0; n < count; n++) {
+					const t = n / (count - 1);
+					const frame = await bake(index, t >= 0.9 ? 3 : 1, axisZ, layer, t);
+					if (layer === 'front')
+						assert(!sweep.some((p) => p.data.equals(frame.data)), 'Duplicate ' + tool + ' position ' + n);
+					sweep.push(frame);
+				}
+				cells[layer].push(packSweep(pack, sweep));
+			}
+		}
+	}
+	const appendix = pack.pack(width * 14);
+	for (const { rect } of pack.cells) rect[1] += baseHeight;
+	const atlas = new PNG({ width: appendix.width, height: baseHeight + appendix.height });
+	PNG.bitblt(appendix, atlas, 0, 0, appendix.width, appendix.height, 0, baseHeight);
 	for (const [cell, index] of [0, 1, 2, 5].entries()) {
 		const icon = await bake(index, 0, false, 'stock');
 		PNG.bitblt(icon, stock, 0, 0, 40, 44, 40 * cell, 0);
@@ -70,7 +124,6 @@ export async function cutawaySheets(page, dim) {
 				const poses = [];
 				for (let phase = 0; phase < 6; phase++) {
 					const frame = await bake(i, phase, axisZ, layer);
-					checkChamber(frame, loads, axisZ, j === 1, variants[i] + '/' + phase);
 					if (j && variants[i] !== 'unwired') {
 						assert.ok(
 							!poses.some((f) => frame.data.equals(f)),
@@ -84,13 +137,14 @@ export async function cutawaySheets(page, dim) {
 			}
 		}
 	}
-	return [
+	const sheets = [
 		['../../../app/static/machines/pallet-cutaway.png', atlas],
 		['../../../app/static/machines/pallet-cutaway-stock.png', stock],
 		['../../../app/static/machines/pallet-fittings.png', await fittingSheet(page, dim)],
 		['../../../app/static/machines/pallet-coupling.png', await couplingSheet(page, dim)],
 		['../../../app/static/machines/pallet-support.png', await supportSheet(page, dim)],
 	];
+	return { sheets, motion };
 }
 
 async function supportSheet(page, dim) {
