@@ -1,5 +1,6 @@
 import { registration, type Highlight } from './registration';
-import { localArt, localStack, localRise } from './local-machine';
+import { WorkshopCamera } from './workshop-camera';
+import { localArt, localStack, localRise, localSeat } from './local-machine';
 import { platformLayout, platformsFor } from './platform';
 import { machineColumn } from '../../factory/machine-cycle';
 import { platformFloor, outputOffset, outletHeight, type PlacementPreview } from './platform-floor';
@@ -327,7 +328,7 @@ const noop = () => {};
 export function printFloor(
 	canvas: HTMLCanvasElement,
 	b: Board,
-	coords: Point[],
+	sites: Point[] | ReturnType<WorkshopCamera['register']>,
 	art: YardArt,
 	play: Playback,
 	surface?: HTMLCanvasElement,
@@ -341,6 +342,13 @@ export function printFloor(
 	const { c, a, pad, ground, frame, machine, spindle } = deck(canvas, b, art);
 	const { all, conveyor } = art;
 	const { stations, shift, receipt, span } = play;
+	// Recordings and the stock sampler can supply a list of sprite anchors.
+	// The live floor passes its registered world, shared with pointer input.
+	const camera = Array.isArray(sites) ? new WorkshopCamera(b) : sites.camera;
+	const scene = Array.isArray(sites) ? camera.register(sites.map((point, pad) => ({
+		...camera.feet(point), pad, tiles: buildingTiles(shift.card.pads[pad]),
+	}))) : sites;
+	const { positions: coords, bases: foundations } = scene;
 	const faces = shift.card.pads.map(filmFor);
 	const racks = stations.map((station, i) => {
 		const host = receipt.fitted?.[i]?.host;
@@ -369,11 +377,11 @@ export function printFloor(
 	);
 	const partSheet = all[partArt],
 		jointSheet = all[jointArt];
-	const order = coords.map((_, i) => i)
-		.filter((i) => sample === undefined ? layout?.[i] !== null : i === sample)
-		.sort((i, j) => coords[i].y - coords[j].y);
-	const localDecks = coords.map(({ x, y }, i) => play.bays[i] &&
-		localStack(c, all[localArt], all[supportArt], x, y, stations[i], !!receipt.fitted?.[i]?.offline));
+	const order = scene.order.filter((pad) => sample === undefined ? layout?.[pad] !== null : pad === sample);
+	const feet = foundations.map((base) => camera.project(base));
+	const roofs = foundations.map((base, i) => localSeat(camera, base, receipt.fitted?.[i]?.localCpus));
+	const localDecks = foundations.map((base, i) => play.bays[i] &&
+		localStack(c, all[localArt], all[supportArt], camera, base, stations[i], !!receipt.fitted?.[i]?.offline));
 	const storage = coords.map(({ x, y }) => intake(c, all[statusArt], all[receiptArt], x, y, 'pallet'));
 	const lines = new Map<number, ReturnType<typeof fiber>>();
 	const links = new Map<number, ReturnType<ReturnType<typeof fiber>['switchable']>>();
@@ -405,7 +413,7 @@ export function printFloor(
 		if (size === 4) decks.add(i);
 		if (size === 2) tasks.add(i);
 	}
-	const runs = loom(b.w, b.h, coords, wires, decks, postgres, tasks);
+	const runs = loom(b.w, b.h, coords, wires, decks, postgres, tasks, camera);
 	// A machine can stand on the floor before being plugged in. Nothing
 	// runs on an unpowered installation. Its idle housing remains visible.
 	const unplugged = (i: number) => !!receipt.fitted?.[i]?.offline && !layout?.[i] && sample === undefined;
@@ -416,7 +424,7 @@ export function printFloor(
 	}
 	for (const i of order) {
 		const { x, y } = coords[i];
-		pad(x, y - groundOffset, !decks.has(i) && unplugged(i), decks.has(i), !!port && i === 0, tasks.has(i));
+		pad(feet[i].x, feet[i].y, !decks.has(i) && unplugged(i), decks.has(i), !!port && i === 0, tasks.has(i));
 		if (decks.has(i) && !platforms.has(i) && !play.bays[i])
 			a.drawImage(all[platformArt], 0, 1744, 256, 160, x - 128, y - 101, 256, 160);
 		if (stations[i].broker && !usesRim(stations[i].line))
@@ -618,7 +626,7 @@ export function printFloor(
 			const platform = platforms.get(i);
 			const modules = s.cores?.frame ?? play.modules;
 			const mark = sample === i ? 'available' : marks?.[i];
-			if (mark && i !== seat) registration(c, x, y - groundOffset, decks.has(i) ? nodeFootprint.halfWidth + 6 : tasks.has(i) ? taskFootprint.halfWidth + 6 : 78, mark);
+			if (mark && i !== seat) registration(c, feet[i].x, feet[i].y, decks.has(i) ? nodeFootprint.halfWidth + 6 : tasks.has(i) ? taskFootprint.halfWidth + 6 : 78, mark);
 			if (platform && modules) {
 				platform(modules, reduced, preview, screen);
 				for (const draw of aprons[i]) draw();
@@ -635,7 +643,7 @@ export function printFloor(
 					localDecks[i]!(bay.installed ? bay.machine : undefined, reduced,
 						active && !m.localWorkKind ? ratio : -1);
 					if (!s.loss && s.waiting.length) waitingStack(c, x - 51, y + 13, s.waiting);
-					if (i === seat) registration(c, x, y - 16 - localRise(inUse?.localCpus), 46, bay.installed ? 'remove' : 'available');
+					if (i === seat) registration(c, roofs[i].x, roofs[i].y, roofs[i].radius, bay.installed ? 'remove' : 'available');
 				} else if (s.log) logFloor(c, all['kafka'], all[logArt], x, y, s.log, screen, play.pace, reduced);
 				else if (tasks.has(i))
 					taskFloor(c, all[taskArt], all[localArt], x, y, skin === printerArt ? 'blender' : 'ffmpeg',

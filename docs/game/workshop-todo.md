@@ -51,7 +51,9 @@ For now use desktop only. Defer phone review until requested. Start here before 
 
 ## Long-term rendering work
 
-- [ ] **[World coordinates, projection and depth](workshop-world-space.md)** Give each building, floor, mount, jack and moving load one position in the world. Use the same camera for drawing, placement, selection and pointer input. Start with a stacked Node.js deck beside a task machine. Check that a box passes behind the near lip, the visible socket receives the click and reversing the draw list leaves the image unchanged. Then migrate fiber crossings and the remaining machines.
+- [x] **[World coordinates and stacked seats](workshop-world-space.md)** A three-floor Node.js roof missed clicks and its removal target sat 14 native pixels above the art. Foundations, placement, jacks, upper sockets, selection and pointer input now share a camera. Tested the roof, moved worker, Undo, reload and resize. Reversed registration order at three seams and compared every pixel through rewind.
+- [ ] **Fiber crossings** Reproduce the same intact crossing with and without a future outage on a strand. Make the front jacket, pulse, cut ends and loss burst agree. Follow [the remaining rendering checks](workshop-world-space.md#migration-and-acceptance-checks) for moving loads, transparent openings, joined tools, crane and drawers. Preserve frame rate and simulated outcomes.
+- [x] **Desktop regression after the camera change** All 3,463 tests in 293 files passed, including boundaries and simulation profiles. Svelte checks and production build passed. Cleared 116 goals with restoration, 20 tutorial lessons and seven crafting shifts. Replayed task records, read replicas, shared and dedicated workers, two sites and stacked hosts. Desktop playback at 1× measured 29.7–30.3 fps with a 33.4 ms p95 interval.
 
 ## Completed in this pass
 

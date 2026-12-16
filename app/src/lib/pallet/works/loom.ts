@@ -1,11 +1,11 @@
-import { floorAspectRatio, pickRim, project, rimPoint, unproject } from '../../factory/isometric';
+import { floorAspectRatio, pickRim, rimPoint } from '../../factory/isometric';
 import { pointInside, routeAround, type Footprint } from '../../factory/cable-router';
 import { machineRadius, tileSize } from '../../factory/topology';
 import type { Point } from '../../game/polyline';
-import { deckOrigin, groundOffset, nodeFootprint, taskFootprint } from './workshop-deck';
+import { WorkshopCamera } from './workshop-camera';
+import { groundOffset, nodeFootprint, taskFootprint } from './workshop-deck';
 
 const pitch = tileSize / 2;
-const origin = project({ x: 0, y: 0 });
 
 function tidy(points: Point[]) {
 	const path: Point[] = [];
@@ -50,17 +50,15 @@ export function loom(
 	platforms?: { has(i: number): boolean },
 	receivers?: readonly boolean[],
 	tasks?: ReadonlySet<number>,
+	camera = new WorkshopCamera({ w: width, h: height }),
 ) {
-	// Translate the projection to the workshop's deck vertex. This keeps
-	// every board-space turn integral, even on odd-sized portrait floors.
-	const { cx, cy } = deckOrigin({ w: width, h: height });
-	const dx = cx - origin.x;
-	const dy = cy - origin.y;
-	const local = (x: number, y: number) => unproject({ x: x - dx, y: y - dy });
-	const screen = (p: Point) => {
-		const { x, y } = project(p);
-		return { x: x + dx, y: y + dy };
+	// The router measures a tile in topology units. Its bends and the
+	// machines share the same projection even with an odd-sized field.
+	const local = (x: number, y: number) => {
+		const p = camera.onPlane({ x, y }, 0);
+		return { x: p.u * tileSize, y: p.v * tileSize };
 	};
+	const screen = (p: Point) => camera.project({ u: p.x / tileSize, v: p.y / tileSize, z: 0 });
 	// Three-tile pads and four-tile platforms share a ground plane.
 	// raisedCable lifts the entire run including its two jacks.
 	const radius = (i: number) => (platforms?.has(i) ? nodeFootprint.tiles * pitch : tasks?.has(i) ? taskFootprint.tiles * pitch : machineRadius);

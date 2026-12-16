@@ -13,7 +13,7 @@
 	import ModuleDeck from './ModuleDeck.svelte';
 	import LocalTool from './LocalTool.svelte';
 	import type { LocalBay } from './local-bay';
-	import { localRise } from './local-machine';
+	import { localRise, localSeat } from './local-machine';
 	import WorkshopCue from './WorkshopCue.svelte';
 	import type { Lesson, Cue } from './tutorial';
 	import { isDispatch, routePin, platformsFor, platformMount, readFilter, tierRise } from './platform';
@@ -928,7 +928,7 @@
 			p = play,
 			view = caseView;
 		const handles: CutHandle[] = [];
-		const draw = printFloor(canvas, floor.b, floor.positions, a, p, deckSurface, {
+		const draw = printFloor(canvas, floor.b, floor, a, p, deckSurface, {
 			layout: building ? layout : undefined,
 			candidate,
 			cuts: tool === 'remove' ? handles : undefined,
@@ -1741,7 +1741,8 @@
 				aria-label="Pallet factory"
 			></canvas>
 			{#if art && opened}
-				{#each floor.positions as p, i}
+				{#each floor.order as i (i)}
+					{@const p = floor.positions[i]}
 					{@const pad = card.pads[i]}
 					{@const pins = operable[i]}
 					{@const endpoint = canWire(i)}
@@ -1769,6 +1770,7 @@
 					<button
 						class="machine"
 						class:taskPair={!!taskPeer}
+						class:localHost={!!play.bays[i]}
 						class:editHost={building && mountedHost && modulePad < 0}
 						class:remove={removing}
 						class:origin={wiring && linkSlot === i}
@@ -1915,11 +1917,13 @@
 					{/if}
 				{/each}
 				{#if aiming && bay}
-					{@const mount = floor.positions[selected]}
+					{@const mount = localSeat(floor.camera, floor.bases[selected], receipt.fitted?.[selected]?.localCpus)}
 					<button
 						class="local-seat" data-local-seat={selected}
-						style:left={mount.x * floor.unit + 'px'}
-						style:top={(mount.y - localRise(receipt.fitted?.[selected]?.localCpus) - (bay.installed ? 30 : 16)) * floor.unit + 'px'}
+						style:left={mount.left + 'px'}
+						style:top={mount.top + 'px'}
+						style:width={(mount.radius + 1) * 2 * floor.unit + 'px'}
+						style:height={(mount.rise + 1) * 2 * floor.unit + 'px'}
 						aria-label={card.pads[selected].name + (bay.installed ? ' · Remove module' : ' · Place module')}
 						onclick={() => bay && commitLocal(bay)}
 						ondragover={(e) => e.preventDefault()}
@@ -2811,6 +2815,15 @@
 		width: 92%;
 		height: calc(135 * var(--art-unit));
 	}
+	/* Follow the host up to its roof, leaving the empty corners outside. */
+	.machine.localHost:before {
+		--tip: calc(56 * var(--art-unit));
+		left: calc(50% - 96 * var(--art-unit));
+		width: calc(192 * var(--art-unit));
+		height: calc((126 + var(--tower-rise)) * var(--art-unit));
+		clip-path: polygon(50% 0, 100% var(--tip), 100% calc(100% - var(--tip)), 50% 100%,
+			0 calc(100% - var(--tip)), 0 var(--tip));
+	}
 	/* The compact reel housing needs less headroom above its label. */
 	.machine.taskPair:before {
 		height: calc(112 * var(--art-unit));
@@ -2830,8 +2843,8 @@
 	.field .local-seat:is(:enabled, :hover, :focus-visible) {
 		position: absolute;
 		transform: translate(-50%, -50%);
-		width: calc(94 * var(--art-unit));
-		height: calc(64 * var(--art-unit));
+		padding: 0;
+		clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
 		background: transparent;
 		border: none;
 		outline: none;

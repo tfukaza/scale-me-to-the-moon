@@ -1,14 +1,21 @@
 # World coordinates and depth in the workshop
 
-Proposed long-term work for the v0.3 desktop floor. The first milestone is a stack of Node.js floors beside a 2×2 task machine. A player should be able to follow a box under a roof, click the exposed socket and move the building without the box, highlight or cable drifting out of place.
+The desktop workshop now uses one [camera](../../app/src/lib/pallet/works/workshop-camera.ts) to register foundations, project the physical floor and convert pointer positions. The first migration covers stacked local Node.js tools beside a 2×2 task machine. The remaining work concerns overlapping parts and fiber crossings.
 
-## Where errors can enter today
+## A missed roof in Preview rush
 
-- [The floor](../../app/src/lib/pallet/works/floor.ts) sorts whole stations by the projected height of their centers. Equal values inherit input order. A crane, drawer or overhanging roof can extend beyond the area that its center represents.
-- The floor bakes ordinary fiber into the background and draws interruptible fiber separately. Pulses have another pass. Two physically identical crossings can therefore depend on which cable can fail.
-- [Construction](../../app/src/lib/pallet/works/ConstructionTools.svelte) converts the pointer to a pad position. [The workshop UI](../../app/src/lib/pallet/works/PalletWorks.svelte) separately positions the roof target. The sprite, bracket and input region can disagree when a registration offset changes.
+An agent opened [Preview rush](http://localhost:5173/campaign?chapter=render-farm&goal=2&extra=1), raised Node.js to three floors and placed Blender. Before the fix, clicking the upper deck hit the background. Selecting Blender from the building label placed the removal target 14 native pixels above the orange bracket. The exposed front edge missed and two empty corners accepted clicks.
 
-These are findings from the source. Capture the following cases in the live game before changing the renderer.
+The floor now projects the socket once per layout from the host's position and floor count. Its diamond covers the same four corners during placement and removal. The host can be opened from its roof. A click on a lower copy cannot change the tool. A desktop agent repeated this at 1360 × 810 and 1024 × 650. At DPR 1.25 the measured difference between the bracket and the target center fell to at most 0.02 native pixels.
+
+| Reproduction | What it checks |
+| --- | --- |
+| [Camera tests](../../app/src/lib/pallet/works/__tests__/workshop-camera.test.ts) | A saved offset of (−1, 1) on a 960 × 560 board puts the feet at (468, 287), the sprite pivot at (468, 303) and the third seat at (468, 111). Pick each plane after changing the scale and field bounds. |
+| `node tools/art/lunar/verify-construction.mjs --desktop` | Click the exposed roof, test the painted diamond and both lower copies at DPR 1.25 and 2. Move the worker by (−4, −2) half steps, resize before committing, then compare the same 12 × 12 rotor pixels in preview and on the floor. |
+| `node tools/art/lunar/verify-depth.mjs` | Place the worker closer than the normal aisle for an overlap test. On a 960 × 680 board, sample pixel (568, 330) against each isolated housing. Moving Blender half a tile along one axis puts it in front. The other axis puts Node.js in front. Reverse the inputs and compare every pixel at six seeks, including rewind. |
+| `node tools/art/lunar/verify-mounts.mjs --desktop` | Sample the joined chamber at 7.25 ms. Check the bed, box, edge and arm on desktop at DPR 1.25, 1.5 and 2.625. |
+
+The [renderer](../../app/src/lib/pallet/works/floor.ts) and the transparent machine targets consume the same back-to-front foundation order. This covers square footprints resting on the deck. It cannot resolve an extended crane, a load passing under a lip, or a drawer that changes depth halfway through its stroke. Those cases need separate surfaces. The [fiber router](../../app/src/lib/pallet/works/loom.ts) now uses the camera at both ends. Static jackets, interruptible segments and pulses still have separate paint passes.
 
 ## One position for each physical feature
 
@@ -35,7 +42,8 @@ Cache static overlap relationships when the layout changes. Reuse working storag
 
 ## Migration and acceptance checks
 
-- [ ] Add repeatable scenes for equal-height neighbors, a three-floor host, a joined pair and two crossing fibers. Record the expected front object at specific overlap pixels and the expected pointer target. Include a transparent opening.
-- [ ] Migrate the Node.js foundation, stacked mounts and adjacent task first. Test projection and inverse on each floor, including fractional desktop display scales, zoom, resize and moved foundations. Verify that a ghost lands exactly where the installed object appears.
-- [ ] Reverse the submission order with stable identities. Compare pixels and pointer targets. Toggle a future outage on an intact cable and repeat. Pause, step across a transfer and rewind to the same frame. Check for missing or duplicated cargo.
+- [x] Register the Node.js foundation, stacked local seat and adjacent task. Test projection, picking, negative offsets, scaling, resize and the placement preview.
+- [x] Reverse equal-depth and overlapping machine submissions and compare pixels across rewind. Confirm the expected foreground housing on both sides of a seam.
+- [ ] Make a repeatable crossing with two fibers. Toggle only a future outage on one strand. Compare the intact crossing pixel for pixel, then inspect the pulse, cut ends and impact. Keep crossing order local to the segments.
+- [ ] Move the joined module and its moving box to registered parent anchors. Step across the lip and rewind. Test an opaque surface and a transparent opening for both visibility and pointer selection. Compare reversed submissions and confirm exactly one box.
 - [ ] Apply the same rules to the crane, PostgreSQL, RabbitMQ and Celery. Retire their duplicated offsets as each case passes. Compare a failed and a passing build with the same seed before and after migration. Verify identical measurements and smooth 1× playback.

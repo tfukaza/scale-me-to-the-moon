@@ -71,6 +71,71 @@ async function dockPreview(browser) {
 	await page.close();
 }
 
+// Preview rush has a three-floor host and a separately placed Blender.
+async function stackedRoof(page, action, save) {
+	await page.setViewportSize({ width: 1360, height: 810 });
+	await page.goto(site + '/campaign?chapter=render-farm&goal=2&extra=1', { waitUntil: 'networkidle' });
+	await action('Increase Floors');
+	await action('Increase Floors');
+	await action('Build Blender');
+	const ghost = page.locator('[data-foundation="2"]');
+	const unit = () => page.locator('.field > canvas').first().evaluate((c) => c.getBoundingClientRect().width / c.width);
+	const start = await ghost.boundingBox(), step = await unit();
+	await page.mouse.move(start.x + start.width / 2 - 48 * step, start.y + start.height / 2 - 14 * step);
+	await page.setViewportSize({ width: 1024, height: 650 });
+	// The field recenters one frame before the camera finishes its resize.
+	await page.waitForFunction(() => document.querySelector('.field canvas').getBoundingClientRect().right <= innerWidth);
+	const box = await ghost.boundingBox(), x = box.x + box.width / 2, y = box.y + box.height / 2;
+	// Compare the actual rotor at the pointer, independent of the worker label.
+	const rotor = () => page.evaluate(({ x, y }) => {
+		const c = document.querySelector('[data-foundation] canvas') ?? document.querySelector('.field canvas');
+		const r = c.getBoundingClientRect(), scale = c.width / r.width;
+		const cx = Math.round((x - r.x) * scale), cy = Math.round((y - r.y) * scale);
+		return [...c.getContext('2d').getImageData(cx - 6, cy - 27, 12, 12).data];
+	}, { x, y });
+	const preview = await rotor();
+	await page.mouse.click(x, y);
+	await page.locator('[data-pad="2"]').waitFor();
+	assert.deepEqual((await save()).pads[2], { x: -4, y: -2 });
+	assert.deepEqual(await rotor(), preview, 'Worker moved between preview and placement');
+	await wire(page, 2, 1);
+	await action('Increase Workers');
+	const host = page.locator('[data-pad="0"]'), seat = page.locator('[data-local-seat="0"]');
+	for (const remove of [true, false]) {
+		const base = await host.boundingBox(), u = await unit();
+		// Open the tray through the exposed roof, two 88px tiers above the base.
+		await page.mouse.click(base.x + base.width / 2, base.y - (37 + 2 * 88 + 16) * u);
+		await action(remove ? 'Remove Blender' : 'Fit Blender');
+		const check = await seat.evaluate((button, remove) => {
+			const canvas = document.querySelector('.field canvas'), r = canvas.getBoundingClientRect();
+			const scale = canvas.width / r.width, b = button.getBoundingClientRect();
+			const x = b.x + b.width / 2, y = b.y + b.height / 2;
+			const hits = (dx, dy) => document.elementFromPoint(x + dx / scale, y + dy / scale) === button;
+			const inside = [[0, 0]], outside = [[0, 88], [0, 176]];
+			for (const s of [-1, 1]) {
+				inside.push([44 * s, 0], [0, 25 * s]);
+				outside.push([50 * s, 0], [0, 31 * s], [40 * s, 22], [40 * s, -22]);
+			}
+			// Each painted vertex straddles its axis with two pixels of ink.
+			const color = remove ? [255, 151, 131] : [121, 230, 178];
+			const pixel = canvas.getContext('2d');
+			const vertex = (dx, dy) => {
+				const cx = Math.round((x - r.x) * scale), cy = Math.round((y - r.y) * scale);
+				const data = pixel.getImageData(cx + dx - 1, cy + dy - 1, 2, 2).data;
+				return data.every((v, i) => i % 4 === 3 || v === color[i % 4]);
+			};
+			const ink = vertex(46, 0) && vertex(-46, 0) && vertex(0, 27) && vertex(0, -27);
+			return { x, y, ink, misses: inside.filter((p) => !hits(...p)), leaks: outside.filter((p) => hits(...p)) };
+		}, remove);
+		assert(check.ink, 'Roof target must line up with all four painted corners');
+		assert.deepEqual(check.misses, [], 'Missed top socket');
+		assert.deepEqual(check.leaks, [], 'Empty corner or lower floor accepted an edit');
+		await page.mouse.click(check.x, check.y);
+		await seat.waitFor({ state: 'hidden' });
+		assert.equal((await save()).pins[0], remove ? 0 : 1);
+	}
+}
+
 const browser = await chromium.launch();
 try {
 	const lesson = await browser.newPage({ viewport: { width: 1366, height: 768 }, deviceScaleFactor: 1.25 });
@@ -200,6 +265,7 @@ try {
 		await pick('[data-remove]');
 		await pick('[data-cut="4"]');
 		assert.equal((await save()).pins[4], 0);
+		await stackedRoof(page, action, save);
 		// The original study has no construction tray.
 		await page.goto(site + '/preview/pallet-works?chapter=first-server&goal=1&mode=kits', { waitUntil: 'networkidle' });
 		await page.locator('[data-pad="2"]').waitFor();

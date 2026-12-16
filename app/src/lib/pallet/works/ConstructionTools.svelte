@@ -2,6 +2,7 @@
 	import PixelIcon from '../../factory/PixelIcon.svelte';
 	import type { Point } from '../../game/polyline';
 	import type { YardArt } from '../scene';
+	import { groundOffset, halfTile, placedAt, type WorkshopCamera } from './workshop-camera';
 	import { buildingTiles } from './workshop-deck';
 	import { waitingApron } from '../vault';
 	import { lots, nearest, type CutHandle, type Floor, type Layout, type Tool } from './construction';
@@ -10,7 +11,7 @@
 	import type { Playback } from './playback';
 
 	let { floor, base, play, art, layout, field, tool, start, choose, put, cut, cuts, cutting = $bindable(-1), platforms, tutorial }: {
-		floor: Floor;
+		floor: Floor & { camera: WorkshopCamera };
 		base: Floor;
 		play: Playback;
 		art: YardArt;
@@ -29,6 +30,7 @@
 
 	const card = $derived(play.shift.card);
 	const unit = $derived(floor.unit);
+	const camera = $derived(floor.camera);
 	const selected = $derived(typeof tool === 'number' ? tool : -1);
 	function sample(i: number, point: Point) {
 		const positions = floor.positions.slice();
@@ -57,7 +59,8 @@
 	const spot = $derived.by(() => {
 		const home = sites[0];
 		if (!home || target?.pad !== selected) return home;
-		return nearest(sites, home.point.x + 12 * target.by.x, home.point.y + 7 * target.by.y);
+		const p = camera.anchor(placedAt(camera.feet(home.point), target.by));
+		return nearest(sites, p.x, p.y);
 	});
 	function aim(site: (typeof sites)[number]) {
 		if (site !== spot) target = { pad: selected, by: site.by };
@@ -98,7 +101,8 @@
 		const reach = card.pads[selected].kind === 'client' ? 115 : 67;
 		function nearby(e: MouseEvent) {
 			const r = field.getBoundingClientRect();
-			const x = (e.clientX - r.left) / unit, y = (e.clientY - r.top) / unit + 16;
+			const point = camera.project(camera.pick(e, r, 0));
+			const x = point.x, y = point.y + groundOffset;
 			const next = nearest(options, x, y);
 			if (Math.abs(next.point.x - x) < reach && Math.abs(next.point.y - y) < 42) return next;
 		}
@@ -131,13 +135,13 @@
 
 {#if selected >= 0 && spot}
 	<button class="foot" data-foundation={selected} aria-label={'Place ' + card.pads[selected].name}
-		style:left={spot.point.x * unit + 'px'} style:top={(spot.point.y - 16) * unit + 'px'}
+		style:left={spot.point.x * unit + 'px'} style:top={(spot.point.y - groundOffset) * unit + 'px'}
 		onkeydown={(e) => {
 			if (!e.key.startsWith('Arrow')) return;
 			e.preventDefault();
 			const dx = Number(e.key === 'ArrowRight') - Number(e.key === 'ArrowLeft');
 			const dy = Number(e.key === 'ArrowDown') - Number(e.key === 'ArrowUp');
-			aim(nearest(sites, spot.point.x + dx * 24, spot.point.y + dy * 14));
+			aim(nearest(sites, spot.point.x + dx * 2 * halfTile.x, spot.point.y + dy * 2 * halfTile.y));
 		}}
 		onclick={() => put(selected, spot.by)}>
 		<canvas {@attach (canvas) => paint(canvas, selected)}

@@ -1,3 +1,4 @@
+import { atOffset, type WorkshopCamera, type WorldPoint } from './workshop-camera';
 import { stamp } from '../cargo';
 import frames from './local-machine.json';
 import { shadedTier, tierSupport } from './tier-shadow';
@@ -5,6 +6,11 @@ import type { StationView } from './playback';
 import { tierRise as pitch } from './platform';
 
 export function localRise(cores = 1) { return (cores - 1) * pitch; }
+
+/** The top plate is the only editable surface, occupied or empty. */
+export function localSeat(camera: WorkshopCamera, feet: WorldPoint, floors?: number) {
+	return camera.plate(atOffset(feet, 0, 0, localRise(floors)), 46);
+}
 
 export type LocalMachine = keyof typeof frames.machines;
 export const localArt = '/machines/pallet-local.png';
@@ -49,10 +55,13 @@ export function localIcon(c: CanvasRenderingContext2D, img: HTMLImageElement, ma
 // Every purchased CPU carries the same tool. Each lane follows only its
 // own reservations, including accept work while a neighbor is still busy.
 export function localStack(
-	target: CanvasRenderingContext2D, img: HTMLImageElement, support: HTMLImageElement, x: number, y: number, station: StationView,
+	target: CanvasRenderingContext2D, img: HTMLImageElement, support: HTMLImageElement,
+	camera: WorkshopCamera, feet: WorldPoint, station: StationView,
 	disconnected = false,
 ) {
+	const { x, y } = camera.anchor(feet);
 	const lanes = station.localCpus;
+	const tiers = Array.from({ length: lanes.length }, (_, i) => camera.anchor(atOffset(feet, 0, 0, i * pitch)));
 	const shade = lanes.length > 1 ? shadedTier(img, x, y, pitch, frames.deck[0]) : undefined;
 	return (machine: LocalMachine | undefined, reduced: boolean, host: number) => {
 		const stopped = disconnected || !!station.loss;
@@ -64,12 +73,12 @@ export function localStack(
 		}
 		for (let i = 0; i < lanes.length; i++) {
 			const lower = i + 1 < lanes.length && shade;
-			const pos = lower ? y : y - pitch * i;
+			const pos = lower ? y : tiers[i].y;
 			const tool = lanes[i]?.mark.localWorkKind;
 			const phase = lanes[i] && reduced ? 0.5 : station.laneProgress[i];
 			paintLocal(lower ? lower.begin() : target, img, x, pos, machine, tool ? phase : -1, stopped, phase,
 				lower ? support : undefined);
-			if (lower) lower.paint(target, -pitch * i);
+			if (lower) lower.paint(target, tiers[i].y - y);
 		}
 	};
 }

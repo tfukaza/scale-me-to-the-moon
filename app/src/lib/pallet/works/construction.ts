@@ -1,5 +1,6 @@
 import type { Point } from '../../game/polyline';
 import type { OrderCard, Receipt } from './types';
+import { halfTile, placedAt, WorkshopCamera } from './workshop-camera';
 import type { geometry } from './floor';
 
 /** Relative half-tile coordinates keep saves independent of camera size.
@@ -91,10 +92,6 @@ export function wirePairs(card: OrderCard, index: number, fitted: Receipt['fitte
 	return pairs;
 }
 
-function move(base: Point, by: Point): Point {
-	return { x: base.x + 12 * by.x, y: base.y + 7 * by.y };
-}
-
 // Keep the other machines' home plates available even before they are
 // fitted. A legal first move can never leave the last building stranded.
 function fits(floor: Floor, positions: Point[], pad: number, p: Point) {
@@ -129,17 +126,24 @@ function fits(floor: Floor, positions: Point[], pad: number, p: Point) {
 }
 
 export function sitePlan(floor: Floor, layout: Layout) {
+	const camera = new WorkshopCamera(floor.b, floor.unit);
 	const positions = floor.positions.slice();
-	for (const [i, by] of layout.entries()) {
-		if (!by) continue;
-		const p = move(floor.positions[i], by);
-		if (fits(floor, positions, i, p)) positions[i] = p;
-	}
-	return { ...floor, positions };
+	const bases = floor.positions.map((anchor, pad) => {
+		const home = camera.feet(anchor);
+		const offset = layout[pad];
+		const moved = offset ? placedAt(home, offset) : home;
+		const p = camera.anchor(moved);
+		const valid = fits(floor, positions, pad, p);
+		if (valid) positions[pad] = p;
+		return { ...(valid ? moved : home), pad, tiles: floor.tiles?.[pad] ?? 3 };
+	});
+	return { ...floor, ...camera.register(bases) };
 }
 
 export function lots(floor: Floor, placed: Floor, pad: number, edge: boolean) {
 	const origin = floor.positions[pad];
+	const camera = new WorkshopCamera(floor.b, floor.unit);
+	const feet = camera.feet(origin);
 	const sites = [{ point: origin, by: home }];
 	if (floor.b.compact) return sites;
 	// The dock must keep its suspended fiber over open space. Other
@@ -149,7 +153,7 @@ export function lots(floor: Floor, placed: Floor, pad: number, edge: boolean) {
 		for (let y = -12; y <= 12; y++) {
 			if ((!x && !y) || (x + y) % 2) continue;
 			const by = { x, y };
-			const point = move(origin, by);
+			const point = camera.anchor(placedAt(feet, by));
 			if (fits(floor, placed.positions, pad, point)) sites.push({ point, by });
 		}
 	}
@@ -160,7 +164,7 @@ export function nearest(sites: ReturnType<typeof lots>, x: number, y: number) {
 	let best = sites[0];
 	let distance = Infinity;
 	for (const site of sites) {
-		const score = ((site.point.x - x) / 12) ** 2 + ((site.point.y - y) / 7) ** 2;
+		const score = ((site.point.x - x) / halfTile.x) ** 2 + ((site.point.y - y) / halfTile.y) ** 2;
 		if (score < distance) {
 			distance = score;
 			best = site;

@@ -4,9 +4,8 @@ import type { Point } from '../../game/polyline';
 import type { Pad } from './types';
 import type { Board } from '../scene';
 
-// Anchors are image registration points. The feet touch the deck 16px
-// above that point, regardless of the height of the machine or its tiers.
-export const groundOffset = 16;
+import { deckOrigin, groundOffset, halfTile, WorkshopCamera } from './workshop-camera';
+export { deckOrigin, groundOffset };
 /** Four native tiles per side. The center is four half-tile steps from each wall. */
 export const nodeFootprint = { tiles: 4, halfWidth: 96, halfHeight: 56 } as const;
 export const taskFootprint = { tiles: 2, halfWidth: 48, halfHeight: 28 } as const;
@@ -18,10 +17,6 @@ export function buildingTiles(pad: Pad) {
 	if (/^(Blender|FFmpeg)( |$)/.test(pad.name) && !pad.name.includes('+')) return taskFootprint.tiles;
 	return 3;
 }
-export function deckOrigin({ w, h }: Pick<Board, 'w' | 'h'>) {
-	return { cx: Math.round(w / 2), cy: Math.round(h / 2) };
-}
-
 // The two half-tile axes are (12, 7) and (-12, 7). Equal parity in
 // projected space is what keeps a jack from landing a quarter tile off.
 // Snap the whole footprint once, including its artwork and hit targets.
@@ -30,11 +25,11 @@ export function registerPads(board: Board, targets: readonly Point[], inset: num
 	const baseline = cy + groundOffset;
 	return targets.map(({ x, y }) => {
 		const margin = Math.min(inset, x, board.w - x);
-		const left = Math.ceil((margin - cx) / 12);
-		const right = Math.floor((board.w - margin - cx) / 12);
-		const across = (x - cx) / 12;
-		const down = (y - baseline) / 7;
-		const limit = Math.floor((bottom - baseline) / 7);
+		const left = Math.ceil((margin - cx) / halfTile.x);
+		const right = Math.floor((board.w - margin - cx) / halfTile.x);
+		const across = (x - cx) / halfTile.x;
+		const down = (y - baseline) / halfTile.y;
+		const limit = Math.floor((bottom - baseline) / halfTile.y);
 		// A bank sharing one row must stay level. On a solitary mount
 		// preserve the column instead, particularly on a narrow screen.
 		const shared = targets.some((p) => p.y === y && p.x !== x);
@@ -44,7 +39,7 @@ export function registerPads(board: Board, targets: readonly Point[], inset: num
 		const hi = Math.floor((right - parity) / step);
 		const col = parity + step * Math.max(lo, Math.min(hi, Math.round((across - parity) / step)));
 		const row = col % 2 + 2 * Math.min(Math.floor((limit - col % 2) / 2), Math.round((down - col % 2) / 2));
-		return { x: cx + 12 * col, y: baseline + 7 * row };
+		return { x: cx + halfTile.x * col, y: baseline + halfTile.y * row };
 	});
 }
 
@@ -64,6 +59,7 @@ export function workshopDeck(
 	tasks?: ReadonlySet<number>,
 ) {
 	const { w, h, compact } = board;
+	const camera = new WorkshopCamera(board);
 	const unit = Number(surface.dataset.unit);
 	// The stage is centred in a scroll area. Leave enough space for the
 	// goal card and controls, then round down to the shared grid so the
@@ -89,8 +85,7 @@ export function workshopDeck(
 		u1 = -Infinity,
 		v1 = -Infinity;
 	function include(x: number, y: number, reach: number) {
-		const u = (x - cx) / 48 + (y - cy) / 28;
-		const v = (cx - x) / 48 + (y - cy) / 28;
+		const { u, v } = camera.onPlane({ x, y }, 0);
 		u0 = Math.min(u0, Math.floor(u - reach));
 		u1 = Math.max(u1, Math.ceil(u + reach));
 		v0 = Math.min(v0, Math.floor(v - reach));
