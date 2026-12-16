@@ -57,7 +57,7 @@
 			"Recovery (ms)": 0,
 			"Lease ($/hr)": 35
 		},
-		"digest": "8e928b7475b1d2f0"
+		"digest": "903e1429a9dc97a6"
 	},
 	"platform-teams | - | solved | 4919": {
 		"passed": true,
@@ -77,7 +77,7 @@
 			"Recovery (ms)": 0,
 			"Lease ($/hr)": 35
 		},
-		"digest": "8e928b7475b1d2f0"
+		"digest": "903e1429a9dc97a6"
 	},
 	"platform-status | - | starter | 7143": {
 		"passed": false,
@@ -89,7 +89,7 @@
 			"POST max (ms)": 1472,
 			"Unknown IDs": 0,
 			"Runs seen": 12,
-			"Visibility max (ms)": 50,
+			"Visibility max (ms)": 116,
 			"Status reads": 36,
 			"Provider retries": 0,
 			"Lost runs": 0,
@@ -97,7 +97,7 @@
 			"Recovery (ms)": 0,
 			"Lease ($/hr)": 35
 		},
-		"digest": "8e537525aaaccf12"
+		"digest": "590ed6832ea1a852"
 	},
 	"platform-status | - | starter | 4919": {
 		"passed": false,
@@ -109,7 +109,7 @@
 			"POST max (ms)": 1472,
 			"Unknown IDs": 0,
 			"Runs seen": 12,
-			"Visibility max (ms)": 50,
+			"Visibility max (ms)": 116,
 			"Status reads": 36,
 			"Provider retries": 0,
 			"Lost runs": 0,
@@ -117,7 +117,7 @@
 			"Recovery (ms)": 0,
 			"Lease ($/hr)": 35
 		},
-		"digest": "8e537525aaaccf12"
+		"digest": "590ed6832ea1a852"
 	},
 	"platform-status | - | solved | 7143": {
 		"passed": true,
@@ -129,15 +129,15 @@
 			"POST max (ms)": 110,
 			"Unknown IDs": 0,
 			"Runs seen": 12,
-			"Visibility max (ms)": 266,
-			"Status reads": 129,
+			"Visibility max (ms)": 188,
+			"Status reads": 117,
 			"Provider retries": 0,
 			"Lost runs": 0,
 			"Repeated checks": 0,
 			"Recovery (ms)": 0,
 			"Lease ($/hr)": 35
 		},
-		"digest": "9a4dfdaf6d89f48e"
+		"digest": "f3ce7d14dc9ee056"
 	},
 	"platform-status | - | solved | 4919": {
 		"passed": true,
@@ -149,15 +149,15 @@
 			"POST max (ms)": 110,
 			"Unknown IDs": 0,
 			"Runs seen": 12,
-			"Visibility max (ms)": 266,
-			"Status reads": 129,
+			"Visibility max (ms)": 188,
+			"Status reads": 117,
 			"Provider retries": 0,
 			"Lost runs": 0,
 			"Repeated checks": 0,
 			"Recovery (ms)": 0,
 			"Lease ($/hr)": 35
 		},
-		"digest": "9a4dfdaf6d89f48e"
+		"digest": "f3ce7d14dc9ee056"
 	},
 	"platform-surge | - | starter | 7143": {
 		"passed": false,
@@ -169,15 +169,15 @@
 			"POST max (ms)": 182,
 			"Unknown IDs": 0,
 			"Runs seen": 15,
-			"Visibility max (ms)": 358,
-			"Status reads": 435,
+			"Visibility max (ms)": 296,
+			"Status reads": 378,
 			"Provider retries": 0,
 			"Lost runs": 0,
 			"Repeated checks": 0,
 			"Recovery (ms)": 0,
 			"Lease ($/hr)": 35
 		},
-		"digest": "ccff45908db7e1dd"
+		"digest": "de334b2f0dbab00f"
 	},
 	"platform-surge | - | starter | 4919": {
 		"passed": false,
@@ -189,15 +189,15 @@
 			"POST max (ms)": 182,
 			"Unknown IDs": 0,
 			"Runs seen": 15,
-			"Visibility max (ms)": 358,
-			"Status reads": 435,
+			"Visibility max (ms)": 296,
+			"Status reads": 378,
 			"Provider retries": 0,
 			"Lost runs": 0,
 			"Repeated checks": 0,
 			"Recovery (ms)": 0,
 			"Lease ($/hr)": 35
 		},
-		"digest": "ccff45908db7e1dd"
+		"digest": "de334b2f0dbab00f"
 	},
 	"platform-surge | - | solved | 7143": {
 		"passed": true,
@@ -209,15 +209,15 @@
 			"POST max (ms)": 112,
 			"Unknown IDs": 0,
 			"Runs seen": 15,
-			"Visibility max (ms)": 248,
-			"Status reads": 414,
+			"Visibility max (ms)": 254,
+			"Status reads": 396,
 			"Provider retries": 0,
 			"Lost runs": 0,
 			"Repeated checks": 0,
 			"Recovery (ms)": 0,
 			"Lease ($/hr)": 48
 		},
-		"digest": "b837f343675b3cad"
+		"digest": "3c7d9a20c4163251"
 	},
 	"platform-surge | - | solved | 4919": {
 		"passed": true,
@@ -229,15 +229,15 @@
 			"POST max (ms)": 112,
 			"Unknown IDs": 0,
 			"Runs seen": 15,
-			"Visibility max (ms)": 248,
-			"Status reads": 414,
+			"Visibility max (ms)": 254,
+			"Status reads": 396,
 			"Provider retries": 0,
 			"Lost runs": 0,
 			"Repeated checks": 0,
 			"Recovery (ms)": 0,
 			"Lease ($/hr)": 48
 		},
-		"digest": "b837f343675b3cad"
+		"digest": "3c7d9a20c4163251"
 	},
 	"platform-recovery | - | starter | 7143": {
 		"passed": false,
@@ -249,15 +249,15 @@
 			"POST max (ms)": 112,
 			"Unknown IDs": 0,
 			"Runs seen": 13,
-			"Visibility max (ms)": 248,
-			"Status reads": 384,
+			"Visibility max (ms)": 254,
+			"Status reads": 354,
 			"Provider retries": 0,
 			"Lost runs": 2,
 			"Repeated checks": 0,
 			"Recovery (ms)": 0,
 			"Lease ($/hr)": 48
 		},
-		"digest": "dc888732c9d14e1b"
+		"digest": "62d22455c0cac38c"
 	},
 	"platform-recovery | - | starter | 4919": {
 		"passed": false,
@@ -269,15 +269,15 @@
 			"POST max (ms)": 112,
 			"Unknown IDs": 0,
 			"Runs seen": 13,
-			"Visibility max (ms)": 248,
-			"Status reads": 384,
+			"Visibility max (ms)": 254,
+			"Status reads": 354,
 			"Provider retries": 0,
 			"Lost runs": 2,
 			"Repeated checks": 0,
 			"Recovery (ms)": 0,
 			"Lease ($/hr)": 48
 		},
-		"digest": "dc888732c9d14e1b"
+		"digest": "62d22455c0cac38c"
 	},
 	"platform-recovery | - | solved | 7143": {
 		"passed": true,
@@ -289,15 +289,15 @@
 			"POST max (ms)": 112,
 			"Unknown IDs": 0,
 			"Runs seen": 15,
-			"Visibility max (ms)": 250,
-			"Status reads": 438,
+			"Visibility max (ms)": 248,
+			"Status reads": 414,
 			"Provider retries": 0,
 			"Lost runs": 0,
 			"Repeated checks": 0,
 			"Recovery (ms)": 500,
 			"Lease ($/hr)": 48
 		},
-		"digest": "cfcd0b2135d90cac"
+		"digest": "95cc9053eff7323b"
 	},
 	"platform-recovery | - | solved | 4919": {
 		"passed": true,
@@ -309,15 +309,15 @@
 			"POST max (ms)": 112,
 			"Unknown IDs": 0,
 			"Runs seen": 15,
-			"Visibility max (ms)": 250,
-			"Status reads": 438,
+			"Visibility max (ms)": 248,
+			"Status reads": 414,
 			"Provider retries": 0,
 			"Lost runs": 0,
 			"Repeated checks": 0,
 			"Recovery (ms)": 500,
 			"Lease ($/hr)": 48
 		},
-		"digest": "cfcd0b2135d90cac"
+		"digest": "95cc9053eff7323b"
 	},
 	"knowledge-assistant-launch | - | starter | 7143": {
 		"passed": false,

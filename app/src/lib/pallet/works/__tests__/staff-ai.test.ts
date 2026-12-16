@@ -1,10 +1,12 @@
 import { expect, it } from 'vitest';
 import { aiGoals, reference } from '../../../campaign/ai-design';
 import { findChapter } from '../../../campaign/chapters';
+import { platformPlan } from '../../../campaign/platform-design';
 import { measure } from '../../../campaign/runtime';
 import { starterInstallation } from '../../../campaign/workshop-design';
 import { installedMission } from '../../../campaign/workshop-run';
 import { packetContents } from '../../../game/packet-mark';
+import { piece } from '../../../game/resources/order';
 import { passes } from '../playback';
 import { staffAI } from '../staff-ai';
 import { staffAIWins } from './staff-ai-wins';
@@ -53,12 +55,28 @@ it('keeps the Staff measurements, signed parcels and stable menus across all eig
 	}
 });
 
+it('shows token spend on the executing host and keeps latency tied to the saved result', () => {
+	const focus = (edits: Record<number, number>, metric: string) => {
+		const r = trial(0, edits);
+		return r.marks[r.checks.find((check) => check.name === metric)!.focus!];
+	};
+	expect(focus({ 4: 0 }, 'Tokens')).toMatchObject({
+		pad: 3, op: 'work', diagnosis: { pad: 3, summary: 'Celery · refund jobs · 3600 tokens' },
+	});
+	expect(focus({ 11: 0 }, 'Tokens')).toMatchObject({
+		pad: 3, op: 'work', diagnosis: { pad: 3, summary: 'Celery · review jobs · 3600 tokens' },
+	});
+	expect(focus({ 2: 0 }, 'Review max (ms)')).toMatchObject({
+		pad: 4, stage: 'Stored', diagnosis: { pad: 1, summary: 'review #1 · Checks in order · saved in 1872 ms' },
+	});
+	expect(focus({}, 'Review max (ms)')).toMatchObject({ pad: 4, diagnosis: { pad: 3 } });
+});
+
 it('links worker contention and local routing to the submitted parts', () => {
 	expect(numbers(0, { 2: 0 })).toMatchObject({ 'Support max (ms)': 422, 'Review max (ms)': 1872 });
 	expect(numbers(0)).toMatchObject({ 'Support max (ms)': 790, 'Review max (ms)': 1472 });
 	expect(numbers(0, { 11: 0 })).toMatchObject({ Tokens: 6600 });
 	expect(numbers(0, { 4: 0 })).toMatchObject({ Tokens: 7200 });
-	expect(numbers(2, { 1: 0 })).toMatchObject({ 'POST max (ms)': 182 });
 	expect(numbers(2, { 8: 2 })).toMatchObject({ 'Provider retries': 15, 'Support max (ms)': 1168 });
 	expect(numbers(2, { 5: 0 })).toMatchObject({ 'Support max (ms)': 1548 });
 	expect(numbers(2, { 9: 0 })).toMatchObject({ 'Correct outcomes': 12 });
@@ -76,11 +94,75 @@ it('links worker contention and local routing to the submitted parts', () => {
 	expect(mismatch.marks[mismatch.checks[0].focus!].slip?.complete).toBe(false);
 });
 
+it('shares one CPU across two local jobs and a competing submission, yielding only between batches', () => {
+	const card = cards[0];
+	if (card.load.kind !== 'platform') throw Error('Expected check jobs');
+	const orders = [0, 0, 64].map((at, i) => ({ at, parts: [piece(i === 2 ? 3 : 1, at)] }));
+	const board = { ...card, load: { ...card.load, orders } };
+	const play = (edits: Record<number, number>) =>
+		run(board, Object.assign([...staffAIWins[0]], edits), 7143);
+	const local = play({});
+	const cpu = local.marks.filter((m) => m.pad === 1 && m.op === 'work');
+	expect(cpu.map((m) => [m.key, m.at, m.until])).toEqual([
+		[1, 36, 56], [2, 56, 76], // Both submissions reach the API at 36.
+		[1, 76, 156], [2, 156, 236],
+		[3, 236, 256], // A dispute arrived during the first batch, ahead of both second batches.
+		[1, 256, 336], [2, 336, 416],
+	]);
+	expect(cpu[4].arrived).toBe(100);
+	const batches = cpu.filter((m) => m.localWorkKind === 'celery');
+	expect(batches).toHaveLength(4);
+	expect(batches.every((m) => m.from === undefined)).toBe(true);
+	expect(local.marks.find((m) => m.key === 1 && m.at === 156)).toMatchObject({
+		op: 'wait', pad: 1, until: 256,
+	});
+	// The API is already running job 2 when job 1 crosses to SQL and commits.
+	expect(local.marks.find((m) => m.key === 1 && m.slip)).toMatchObject({
+		stage: 'Stored', from: 1, departed: 336, arrived: 340, at: 342,
+	});
+	expect(local.checks.map((c) => c.value)).toEqual([3, 1000, 558, 0, 35]);
+	const faster = play({ 1: 1 });
+	expect(faster.marks.filter((m) => m.localWorkKind).map((m) => m.until! - m.at)).toEqual([40, 40, 40, 40]);
+	expect(faster.checks.map((c) => c.value)).toEqual([3, 1000, 488, 0, 43]);
+	const external = play({ 4: 0 });
+	expect(external.marks.some((m) => m.localWorkKind)).toBe(false);
+	expect(external.marks.find((m) => m.key === 3 && m.pad === 1)?.at).toBe(100);
+	expect(external.checks.map((c) => c.value)).toEqual([3, 1800, 708, 0, 35]);
+});
+
+it('charges tokens on actual CPU starts and never fabricates a loopback cable', () => {
+	const goal = aiGoals[0];
+	const board = starterInstallation(findChapter(goal.chapter)!, goal.id);
+	reference(board, goal);
+	const { model } = platformPlan(board, goal.id, 7143);
+	// Two review checks are already running. Refund 4 waits from 232 to 306.
+	for (const [time, paid] of [[125, 400], [127, 500], [225, 500], [233, 600], [305, 600], [307, 700], [387, 800]]) {
+		model.advanceTo(time);
+		expect(model.metrics().Tokens).toBe(paid);
+	}
+	const traffic = model.floor!().traffic!;
+	expect(traffic.legs.some((l) => l.from === l.to)).toBe(false);
+	const api = board.nodes.find((n) => n.tool === 'app')!;
+	expect(traffic.stays.find((s) => s.node === api.id && s.key === 4 && s.arrive === 232))
+		.toMatchObject({ start: 306, end: 386 });
+});
+
+it('still admits sequential checks on separate queues, but a slower API misses deadlines', () => {
+	for (const i of [2, 3]) {
+		const serial = trial(i, { 2: 0 });
+		expect(serial.checks.every(passes)).toBe(true);
+		expect(serial.checks.find((c) => c.name === 'Review max (ms)')?.value).toBe(i === 2 ? 1890 : 2664);
+	}
+	expect(numbers(2, { 1: 0 })).toMatchObject({
+		'Support max (ms)': 886, 'POST max (ms)': 182, 'Visibility max (ms)': 504, 'Lease ($/hr)': 40,
+	});
+});
+
 it('counts early IDs, repeated work, saves and actual status reads separately', () => {
 	const visibility = 'Visibility max (ms)';
 	expect(numbers(1, { 3: 1 })).toMatchObject({ 'Unknown IDs': 36, 'Runs seen': 12 });
-	expect(numbers(1, { 0: 0 })).toMatchObject({ 'Status reads': 198, [visibility]: 84 });
-	expect(numbers(1, { 0: 3 })).toMatchObject({ 'Status reads': 81, [visibility]: 948 });
+	expect(numbers(1, { 0: 0 })).toMatchObject({ 'Status reads': 156, [visibility]: 128 });
+	expect(numbers(1, { 0: 3 })).toMatchObject({ 'Status reads': 81, [visibility]: 862 });
 	expect(numbers(3, { 6: 0 })).toMatchObject({ 'Lost runs': 2 });
 	expect(numbers(3, { 7: 0 })).toMatchObject({ 'Lost runs': 2 });
 	expect(numbers(3, { 10: 0 })).toMatchObject({ 'Correct outcomes': 15, 'Repeated checks': 5, Tokens: 7800 });
@@ -140,8 +222,8 @@ it('keeps an issued ID on paper, the submitted parts on the order and the observ
 	expect(packetContents(running, true)).toBe('receipts');
 	expect(packetContents(running, false)).toBe('receipts');
 	const done = r.marks[r.checks.find((c) => c.name === 'Visibility max (ms)')!.focus!];
-	expect(done.text).toBe('GET #1 · completed · seen 266 ms after save');
-	expect(done.order?.actual[0].key).toBe(1);
+	expect(done.text).toBe('GET #3 · completed · seen 188 ms after save');
+	expect(done.order?.actual[0].key).toBe(3);
 	expect(done.contents).toBe('receipts');
 	expect(r.marks.find((m) => m.at === 466 && m.stage === 'Ledger')?.contents).toBeUndefined();
 	const early = trial(1, { 3: 1 });
@@ -155,7 +237,7 @@ it('keeps an issued ID on paper, the submitted parts on the order and the observ
 });
 
 it('traces polling volume at close using every issued GET, independently of the sampled replies', () => {
-	for (const [interval, ms, count] of [[0, 100, 198], [1, 250, 129]]) {
+	for (const [interval, ms, count] of [[0, 100, 156], [1, 250, 117]]) {
 		const r = trial(1, { 0: interval });
 		const reads = r.checks.find((c) => c.name === 'Status reads')!;
 		expect(reads.value).toBe(count);

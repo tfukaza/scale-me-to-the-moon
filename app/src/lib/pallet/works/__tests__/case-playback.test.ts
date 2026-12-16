@@ -69,7 +69,7 @@ it('shows unsigned IDs and polls, independently of signed job completions', () =
 		[66, 'ID'],
 		[106, 'Running'],
 		[162, 'Queued'],
-		[490, 'Completed'],
+		[682, 'Completed'],
 	] as const;
 	for (const [at, state] of replies) {
 		run.seek(at);
@@ -81,7 +81,7 @@ it('shows unsigned IDs and polls, independently of signed job completions', () =
 	run.seek(marks[first].at, first);
 	expect(run.box?.stage).toBe('Stored');
 	expect(run.box?.slip?.complete).toBe(true);
-	expect(run.liftReply?.at).toBe(254);
+	expect(run.liftReply?.at).toBe(414);
 	run.seek(0);
 	expect(run.preview?.stage).toBe('Incoming');
 	expect(run.dispatched?.request?.order.actual.map((p) => p.part)).toEqual([0, 2, 4]);

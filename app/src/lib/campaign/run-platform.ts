@@ -9,6 +9,10 @@ import { ConfirmationJoin } from '../game/resources/workflow';
 import { WorkerSlots } from '../game/resources/workers';
 import type { PlayableModel } from '../game/model-run';
 
+// The small model yields the host between token batches. The remote
+// specialist instead holds a worker slot and uses the provider quota.
+export const refundModel = { batches: 2, tokensPerBatch: 100, msPerBatch: 80 } as const;
+
 interface Api {
 	node: Machine;
 	db?: Machine;
@@ -19,6 +23,8 @@ interface Api {
 }
 // Replay receives primitive snapshots only. It never holds live jobs or mutable run state.
 export interface PlatformObserver {
+	register?(id: number, sent: number, arrived: number, start: number, end: number): void;
+	local?(id: number, batch: number, ready: number, start: number, end: number): void;
 	ack(id: number, at: number): void;
 	poll(id: number, client: number, at: number, end: number, status: string): void;
 	enqueue(id: number, step: number, at: number, queue: string): void;
@@ -28,7 +34,7 @@ export interface PlatformObserver {
 	crash(id: number, time: number, step: number, saved: number, retry: boolean): void;
 	repeat(id: number, step: number, at: number): void;
 	commit(id: number, step: number, at: number): void;
-	done(id: number, at: number): void;
+	done(id: number, at: number, sent?: number, arrived?: number): void;
 }
 interface Platform {
 	observe?: PlatformObserver;
@@ -123,6 +129,12 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 		traffic.count(from + '>' + to);
 		traffic.leg(packet, from, to, start, end);
 	}
+	function reserve(t: Trace, node: Machine, at: number, ms: number) {
+		const slot = serveInTurn(t, node, at, service, (ms * serviceRate(node, service)) / (1000 * node.level));
+		if ('failure' in slot) return;
+		traffic.stay(t, node.id, at, slot.start, slot.end);
+		return slot;
+	}
 	function process(
 		r: Run,
 		from: string,
@@ -130,16 +142,16 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 		start: number,
 		ms: number,
 		read: boolean,
-		done: Event['run'],
+		done: (end: number, arrived: number) => void,
 	) {
 		const t = trace(r, start, read),
 			at = start + 4;
 		leg(t, from, node.id, start, at);
 		schedule(at, (time) => {
-			const slot = serveInTurn(t, node, time, service, (ms * serviceRate(node, service)) / (1000 * node.level));
-			if ('failure' in slot) return;
-			traffic.stay(t, node.id, time, slot.start, slot.end);
-			schedule(slot.end, done);
+			const slot = reserve(t, node, time, ms);
+			if (!slot) return;
+			if (node === r.api.node && !read) p.observe?.register?.(r.id, start, time, slot.start, slot.end);
+			schedule(slot.end, (end) => done(end, time));
 		});
 	}
 	function request(r: Run, a: Api, at: number, read: boolean, done: Event['run']) {
@@ -185,12 +197,28 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 			]);
 		for (let i = 0; i < p.clients; i++) schedule(at, (t) => poll(r, t, i));
 	}
-	function complete(r: Run, at: number) {
+	function complete(r: Run, at: number, sent?: number, arrived?: number) {
 		r.done = at;
-		p.observe?.done(r.id, at);
+		p.observe?.done(r.id, at, sent, arrived);
 		r.state = 'completed';
 		if (!r.saved.size) r.saved.add(5);
 		if (r.ack === undefined) ack(r, at);
+	}
+	function localBatch(r: Run, ready: number, batch: number) {
+		const api = r.api.node;
+		// This is work on the submitting CPU. There is no cable to itself.
+		const slot = reserve(trace(r, ready), api, ready, refundModel.msPerBatch);
+		if (!slot) return;
+		p.observe?.local?.(r.id, batch, ready, slot.start, slot.end);
+		schedule(slot.start, (start) => {
+			r.state = 'running';
+			r.wait = Math.max(r.wait, start - ready);
+			tokens += refundModel.tokensPerBatch;
+		});
+		schedule(slot.end, (end) => {
+			if (batch < refundModel.batches) localBatch(r, end, batch + 1);
+			else process(r, api.id, r.api.db!, end, 2, false, (at, arrived) => complete(r, at, end, arrived));
+		});
 	}
 	function enqueue(r: Run, step: number, at: number) {
 		p.observe?.enqueue(r.id, step, at, r.queue);
@@ -364,10 +392,8 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 						dispatch(time);
 					});
 				} else if (r.kind === 'refund') {
-					tokens += 200;
-					r.state = 'running';
 					if (a.mode === 'Buffered') ack(r, end);
-					schedule(end + 160, (time) => process(r, a.node.id, a.db!, time, 2, false, (t) => complete(r, t)));
+					localBatch(r, end, 1);
 				} else {
 					r.state = 'failed';
 					r.cause = 'No matching queue';

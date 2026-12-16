@@ -1,4 +1,4 @@
-import { runPlatform, type PlatformObserver } from '../../campaign/run-platform';
+import { refundModel, runPlatform, type PlatformObserver } from '../../campaign/run-platform';
 import { install, makeInstallation, lease } from '../../campaign/equipment';
 import type { Target } from '../../campaign/runtime';
 import { fifo } from '../../game/work-queue';
@@ -57,7 +57,6 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 			kind = task(parts);
 		const request = requestSlip(at, 'Create', 'Package', kind + ' #' + key, parts);
 		dock.offer(key, request, 'Submit ' + request.address);
-		dock.mark({ key, at: at + 36, pad: 1, from: 0, op: 'write', text: 'Register ' + request.address });
 		return { start: at, kind, interrupt };
 	});
 	const held = new Map<number, Mark>();
@@ -69,7 +68,46 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 		step === 5 ? dock.request(key).address : names[step] + ' #' + key;
 	const ticket = (key: number, step: number) => key * 10 + step;
 	const paid = new Map<number, number>();
+	// Token costs accrue on each paid start, including interrupted checks.
+	// Show the largest contributor by request kind at the work that spent it.
+	const spend = { refund: 0, dispute: 0, review: 0 };
+	function charge(key: number, work: Mark, tokens: number) {
+		const kind = requests[key - 1].kind;
+		paid.set(key, (paid.get(key) ?? 0) + tokens);
+		spend[kind] += tokens;
+		const host = work.pad === 1 ? 'Node.js' : 'Celery';
+		work.diagnosis = {
+			pad: work.pad,
+			summary: host + ' · ' + kind + ' jobs · ' + spend[kind] + ' tokens',
+		};
+		dock.sample('Tokens', work, spend[kind]);
+	}
 	const trace: PlatformObserver = {
+		register(key, departed, arrived, at, until) {
+			if (at >= duration) return;
+			dock.mark({
+				key, at, until, departed, arrived, pad: 1, from: 0, op: 'work',
+				text: 'Register ' + dock.request(key).address,
+			});
+		},
+		local(key, batch, ready, at, until) {
+			const request = dock.request(key);
+			const label = request.address + ' · batch ' + batch + '/' + refundModel.batches;
+			if (ready < at) {
+				const wait = Math.min(duration, at) - ready;
+				dock.mark({
+					key, at: ready, until: ready + wait, pad: 1, op: 'wait', stage: 'Queued', request,
+					text: label + ' · Node.js queue ' + wait + ' ms',
+				});
+			}
+			if (at >= duration) return;
+			const work = dock.mark({
+				key, at, until, pad: 1, cpu: 0, op: 'work', stage: 'Processing', localWorkKind: 'celery',
+				request, order: request.order,
+				text: label + ' · CPU ' + (until - at) + ' ms · ' + refundModel.tokensPerBatch + ' tokens',
+			});
+			charge(key, work, refundModel.tokensPerBatch);
+		},
 		ack(key, at) {
 			const request = dock.request(key);
 			const mark = dock.mark({
@@ -185,7 +223,7 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 			if (throttled) dock.sample('Provider retries', m);
 			else if (step <= 3) {
 				const cost = s.context ? 200 : 400;
-				paid.set(key, (paid.get(key) ?? 0) + cost);
+				charge(key, m, cost);
 				if (s.context)
 					dock.mark({
 						at: at + 8,
@@ -195,7 +233,7 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 						op: 'read',
 						text: 'Shared review context · ' + cost + ' tokens',
 					});
-			}
+			} else if (requests[key - 1].kind !== 'review') charge(key, m, 600);
 		},
 		commit(key, step, at) {
 			if (step > 3) return;
@@ -256,7 +294,7 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 			});
 			dock.sample('Repeated checks', mark);
 		},
-		done(key, at) {
+		done(key, at, departed, arrived) {
 			finished.set(key, at);
 			const request = dock.request(key),
 				kind = requests[key - 1].kind;
@@ -264,20 +302,27 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 			const actual =
 				kind === 'review' ? [...stamps[key - 1].values()] : [piece(kind === 'dispute' ? 3 : 1, request.at)];
 			const elapsed = at - request.at;
-			const cost = paid.get(key) ?? (kind === 'refund' && s.local ? 200 : 600);
+			const cost = paid.get(key) ?? 0;
+			const local = kind === 'refund' && s.local;
 			// The completed result changes the saved job. The POST acknowledgement
 			// and subsequent GETs are the only replies the client receives.
 			const m = dock.ship(
 				key,
 				at,
-				kind === 'refund' && s.local ? 1 : 3,
+				local ? 1 : 3,
 				wanted,
 				actual,
 				request.address + ' · saved in ' + elapsed + ' ms · ' + cost + ' tokens',
 				{ storeAt: 4 },
 			);
+			if (departed !== undefined) Object.assign(m, { departed, arrived });
+			const serial = kind === 'review' && !s.parallel;
+			const path = serial ? 'Checks in order' : local ? 'Node.js' : 'Celery';
+			m.diagnosis = {
+				pad: serial || local ? 1 : 3,
+				summary: request.address + ' · ' + path + ' · saved in ' + elapsed + ' ms',
+			};
 			dock.sample(kind === 'review' ? review : support, m, elapsed);
-			dock.sample('Tokens', m, cost);
 		},
 	};
 	const run = runPlatform(
