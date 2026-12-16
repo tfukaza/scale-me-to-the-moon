@@ -24,8 +24,6 @@ export interface ServiceState extends Processor {
 	refusals?: { second: number; count: number };
 	/** Requests a machine with an admission limit has let in this second. */
 	admitted?: { second: number; count: number };
-	/** When each request the machine holds will finish, on a machine that refuses arrivals past a number held. */
-	held?: number[];
 }
 /** A machine of a publishing floor: its processor, its counters and, for a cache, its copies. */
 export interface MachineState extends ServiceState {

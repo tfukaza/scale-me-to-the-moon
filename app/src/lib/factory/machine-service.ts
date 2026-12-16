@@ -4,7 +4,12 @@ import { endOfService, type Incident } from './incidents';
  * A machine's CPU. `free` is when it can next start work. A processor with `lanes` has that many cores: each
  * entry is when that core is next free, one task runs per core, and `free` tracks the earliest of them.
  */
-export interface Processor { free: number; lanes?: number[] }
+export interface Processor {
+	free: number;
+	lanes?: number[];
+	/** A bounded host retains one place until its last CPU step ends. */
+	held?: number[];
+}
 export type ServiceSlot = { start: number; end: number; waiting: number; lane?: number };
 
 /**
@@ -13,8 +18,18 @@ export type ServiceSlot = { start: number; end: number; waiting: number; lane?: 
  * ordinary requests' worth of processing this one takes, such as a large upload transcoded on the spot.
  */
 export function reserveService(processor: Processor, at: number, rate: number, waitUntil: number,
-	incident?: Incident | null, node = '', work = 1): ServiceSlot | 'queue' {
+	incident?: Incident | null, node = '', work = 1, limit?: number): ServiceSlot | 'queue' {
 	if (rate <= 0) return 'queue';
+	// A time limit alone cannot bound a burst of short tasks. Count actual
+	// admitted jobs, including those still waiting. A completion exactly at
+	// arrival releases its place before the next admission, even on a tie.
+	if (limit !== undefined) {
+		const held = processor.held ??= [];
+		let kept = 0;
+		for (let i = 0; i < held.length; i++) if (held[i] > at) held[kept++] = held[i];
+		held.length = kept;
+		if (kept >= limit) return 'queue';
+	}
 	const lanes = processor.lanes?.length ? processor.lanes : undefined;
 	const lane = lanes ? earliestLane(lanes) : -1;
 	const start = Math.max(at, lanes ? lanes[lane] : processor.free);
@@ -24,6 +39,7 @@ export function reserveService(processor: Processor, at: number, rate: number, w
 	if (!Number.isFinite(start + duration) || start + duration <= start)
 		throw new RangeError('A processor needs positive, finite service time.');
 	const end = endOfService(start, duration, incident ?? null, node);
+	if (limit !== undefined) processor.held!.push(end);
 	if (lanes) {
 		lanes[lane] = end;
 		processor.free = lanes[earliestLane(lanes)];

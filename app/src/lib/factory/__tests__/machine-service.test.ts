@@ -59,3 +59,17 @@ it('never grants free work or changes the next grant when a profile sets an inva
 	expect(reserveService(cpu, 10, 0, Infinity)).toBe('queue');
 	expect(reserveService(cpu, 10, 2000, Infinity)).toMatchObject({ start: 15, end: 15.5 });
 });
+
+it('shares a hard intake ceiling across cores and releases exact ties before admission', () => {
+	const host: Processor = { free: 0, lanes: [0, 0] };
+	const submit = (at: number, cost: number, patience = Infinity) =>
+		reserveService(host, at, 2000 / cost, patience, undefined, '', 1, 3);
+	expect(submit(0, 200)).toMatchObject({ lane: 0, end: 200 });
+	expect(submit(0, 10)).toMatchObject({ lane: 1, end: 10 });
+	expect(submit(1, 30, 5)).toBe('queue');
+	expect(submit(1, 30)).toMatchObject({ lane: 1, start: 10, end: 40 });
+	expect(submit(9, 1)).toBe('queue');
+	expect(host.lanes).toEqual([200, 40]);
+	expect(submit(10, 20)).toMatchObject({ lane: 1, start: 40, end: 60 });
+	expect(host.held).toEqual([200, 40, 60]);
+});

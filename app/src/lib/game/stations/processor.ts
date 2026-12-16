@@ -8,9 +8,9 @@ import type { Admission, Rejection } from '../engine/station';
 export const serviceRate = (node: Machine, c: Service) => c.rate?.(node) ?? serviceCapacity(node);
 
 /** Reserves the machine's one processor for a request, in arrival order. `work` scales its service time. */
-export function serveInTurn(trace: Trace, node: Machine, at: number, c: Service, work = 1): Admission {
+export function serveInTurn(trace: Trace, node: Machine, at: number, c: Service, work = 1, limit?: number): Admission {
 	const slot = reserveService(c.machine(node.id), at, serviceRate(node, c), c.patience(trace, at),
-		c.faults.incident, node.id, work);
+		c.faults.incident, node.id, work, limit);
 	return typeof slot === 'string' ? queueFull(node, at, c) : slot;
 }
 
@@ -19,14 +19,7 @@ export function serveInTurn(trace: Trace, node: Machine, at: number, c: Service,
  * limit the machine turns the request away.
  */
 export function serveWithinLimit(trace: Trace, node: Machine, at: number, c: Service, limit: number): Admission {
-	const state = c.machine(node.id), held = state.held ??= [];
-	let kept = 0;
-	for (let i = 0; i < held.length; i++) if (held[i] > at) held[kept++] = held[i];
-	held.length = kept;
-	if (kept >= limit) return queueFull(node, at, c);
-	const granted = serveInTurn(trace, node, at, c);
-	if (!('failure' in granted)) held.push(granted.end);
-	return granted;
+	return serveInTurn(trace, node, at, c, 1, limit);
 }
 
 /** The request would wait past its patience: the machine turns it away and counts the rejection. */
@@ -38,6 +31,6 @@ export function queueFull(node: Machine, at: number, c: Service): Rejection {
 }
 
 /** The same CPU admission primitive for service endpoints without a factory Trace. */
-export function serveProcessor(state: Processor, at: number, rate: number, waitUntil: number) {
-	return reserveService(state, at, rate, waitUntil);
+export function serveProcessor(state: Processor, at: number, rate: number, waitUntil: number, limit?: number, work = 1) {
+	return reserveService(state, at, rate, waitUntil, undefined, undefined, work, limit);
 }
