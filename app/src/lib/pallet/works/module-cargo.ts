@@ -119,7 +119,11 @@ export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, hold:
 	// queued parcel lands on the stack instead, and enters when service starts.
 	function pass(i: number, start: number, until: number, column: number, waiting = false) {
 		const end = start + Math.min(400, (until - start) * (waiting ? 1 : 0.6));
-		if (end <= start || start < (crossing.get(i) ?? 0)) return start;
+		if (end <= start) return start;
+		// A compressed burst shares one visible crossing. Followers must
+		// not appear on the far stack ahead of the tray that leads them.
+		const clear = crossing.get(i) ?? 0;
+		if (start < clear) return Math.min(clear, until);
 		crossing.set(i, end);
 		const transfer: ParcelPath = waiting ? { start, end, column, waiting } : { start, end, column };
 		hold(i, start, end, (bay) => {

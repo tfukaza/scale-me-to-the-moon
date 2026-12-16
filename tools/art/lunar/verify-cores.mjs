@@ -61,7 +61,7 @@ async function board(phone) {
 	return { page, well, hit, finish, saved };
 }
 
-try {
+async function desktopPlay() {
 	const { page, well, hit, finish, saved } = await board(false);
 	await well(1, 1).click();
 	await finish(false, /2 CPUs lost/);
@@ -91,7 +91,9 @@ try {
 	await saved(2, [2, 3, 2, 2], true);
 	await compareTiers(well);
 	await saved(1, [1, 1, 0, 0], true);
+}
 
+async function touchPlay() {
 	const touch = await board(true);
 	const session = await touch.page.context().newCDPSession(touch.page);
 	const target = touch.well(4, 0);
@@ -116,8 +118,13 @@ try {
 	await touch.page.reload();
 	await touch.well(3, 2).waitFor();
 	await compareTiers(touch.well);
+}
+try {
+	await desktopPlay();
+	const desktopOnly = process.argv.includes('--desktop');
+	if (!desktopOnly) await touchPlay();
 	assert.deepEqual(errors, []);
-	console.log('Worker placement, floor transfer, outage scores, lease, reload and swipe passed.');
+	console.log('Worker placement, floor transfer, outage scores and reload passed.', desktopOnly ? 'Desktop' : 'Desktop and touch');
 } finally {
 	await browser.close();
 }

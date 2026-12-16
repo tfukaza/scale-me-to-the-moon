@@ -342,6 +342,30 @@ describe('Reply sources', () => {
 		expect(clone(829).parcels).toEqual([0]);
 	});
 
+	it('holds a burst behind the moving tray until it reaches the next reader', () => {
+		for (const [pins, filter, clone] of [
+			[[2, 1, 2, 0, 1, 1, 0, 0, 2], 6, 1],
+			[[2, 2, 2, 0, 1, 1, 2, 2, 0], 1, 6],
+		] as const) {
+			const play = new Playback(shift, pins);
+			// In the second wave six more handoffs fit inside the first crossing.
+			const flight = at(play, 1725).sockets[filter].transfer!;
+			expect(flight).toMatchObject({ column: 0, waiting: true });
+			expect(flight.end).toBeCloseTo(play.pace.screenAt(1790));
+			for (const t of [1735, 1745, 1789]) {
+				const bays = at(play, t).sockets;
+				expect(bays[filter].transfer).toBe(flight);
+				expect(bays[clone].parcels).toEqual([]);
+				expect(bays[clone].cargo).toBeUndefined();
+			}
+			const arrived = at(play, 1790).sockets;
+			expect(arrived[filter].transfer).toBeUndefined();
+			expect(arrived[clone].cargo).toMatchObject({ fromStack: true, column: 0 });
+			expect(arrived[clone].parcels).toEqual([1, 2, 0]);
+			expect(at(play, 1745).sockets[clone].parcels).toEqual([]);
+		}
+	});
+
 	it('ejects a full tray at Clone before the return flight and leaves the skipped Filter idle', () => {
 		for (const [pins, clone, filter] of [
 			[[2, 1, 2, 0, 1, 1, 0, 2, 0], 1, 6],
@@ -400,6 +424,14 @@ describe('Reply sources', () => {
 		// The next request has its own DB reservation during the reply.
 		expect(working(at(play, 838))).toEqual([1, 6]);
 		expect(working(at(play, 970))).toEqual([]);
+		// In a compressed wave the two independent beds still move together.
+		const wave = at(play, 1745).sockets;
+		expect(wave[1].cargo).toBeDefined();
+		expect(wave[6].cargo).toEqual(wave[1].cargo);
+		for (const i of [1, 6]) {
+			expect(wave[i].transfer).toBeUndefined();
+			expect(wave[i].parcels).toEqual([]);
+		}
 	});
 
 	it('shows the saved rows read by Clone even when the merge removes every duplicate', () => {
