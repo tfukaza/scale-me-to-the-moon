@@ -100,7 +100,8 @@ try {
 	}
 	async function showChain() {
 		const hit = (name) => page.getByRole('button', { name, exact: true }).click();
-		const tray = () => page.locator('.brief canvas').first().getAttribute('aria-label');
+		// The dock describes the current tray even when the full inspector is closed.
+		const tray = () => page.locator('#packet-description').textContent();
 		const toFront = async (from) => {
 			await change(tile(from));
 			await change(tile(2));

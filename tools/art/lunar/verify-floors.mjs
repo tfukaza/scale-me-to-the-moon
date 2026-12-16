@@ -128,6 +128,7 @@ async function check(phone) {
 
 	// Three independent jobs finish at the same instant, including one
 	// on the copied right-hand CPU. Its receipt should name the lower floor.
+	await hit('Show settings');
 	for (const [worker, slot, floor] of [
 		['A · CPU 1', 2, 'top'],
 		['B · CPU 2', 5, 'top'],
@@ -138,6 +139,7 @@ async function check(phone) {
 		assert((await preview()).includes(worker), worker);
 		assert.equal(await bay(slot).getAttribute('data-selected-floor'), floor);
 	}
+	await hit('Show settings');
 	await checkOutage(328, A, [5]);
 	await checkOutage(640, B, [2]);
 	await finish(true);

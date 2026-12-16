@@ -39,6 +39,7 @@
 	import type { Receipt } from '$lib/pallet/works/types';
 	import { names } from '$lib/pallet/works/packages';
 	import parts from '$lib/pallet/works/switchbank.json';
+	import WorkshopSky from './WorkshopSky.svelte';
 	import { record, resume } from './progress';
 
 	let { campaign }: { campaign?: readonly Shift[] } = $props();
@@ -55,6 +56,9 @@
 	let canvas: HTMLCanvasElement;
 	let caseView = $state<HTMLCanvasElement>();
 	let magnify = $state(false);
+	let collapsed = $state(false);
+	let showGoals = $state(false);
+	let deckSurface = $state<HTMLCanvasElement>();
 	let saved = $state(false);
 	let sheet = $state(0);
 	let inside = $state(false);
@@ -78,6 +82,7 @@
 		unit = pixels / dpr;
 	}
 	function zoomPacket() {
+		showGoals = collapsed = false;
 		magnify = !magnify;
 		resize();
 		showPacket();
@@ -105,8 +110,6 @@
 		panel = undefined;
 	}
 	let bench = $state<HTMLElement>();
-	// The playback bar wraps on narrow phones and when a prior build is available.
-	let transportHeight = $state(0);
 	let platform = $state<HTMLDivElement>();
 	let floor = $state(geometry(1024, 800, 1, 3));
 	let art = $state.raw<Awaited<ReturnType<typeof worksArt>>>();
@@ -223,6 +226,8 @@
 	// More than one held order can be reported at the exact closing time.
 	// An explicit step at that time must take precedence over the summary.
 	let stepped = $state(false);
+	const showTrace = $derived(details || (!running && (time > 0 || stepped || end || benchmark === receipt)));
+	const compact = $derived(!!campaign && !magnify && !!card.cargo);
 	const showingResult = $derived(end && !stepped && play.resultBox >= 0);
 	const selectedMark = $derived(showingResult ? play.resultBox : at);
 	const pickedOrder = $derived(!running && stamp?.order && stamp.at === time);
@@ -349,6 +354,7 @@
 				return shift.bonus && modules && lab?.card.sockets === card.sockets ? lab : g;
 			}),
 	);
+	const groupGoals = $derived(compact && goals.length > 3);
 	const inspecting = $derived(!running && !!stamp?.slip && !end);
 	let brief = $state<HTMLElement>();
 	const menuShifts = $derived(campaign ?? (rank.endsWith(' kits') ? kitShifts : playable));
@@ -373,15 +379,8 @@
 	function resize() {
 		if (!field) return;
 		camera();
-		// Leave the module rack within reach. Trim empty deck before shrinking the sprites.
-		const room =
-			modules && !magnify && field.clientWidth >= 816
-				? innerHeight -
-					Math.max(124, height * unit) -
-					(transportHeight || 46) -
-					(platform?.querySelector<HTMLElement>('[data-stock]')?.offsetHeight || 85) -
-					16
-				: undefined;
+		// The dock sits outside the field. Keep the same framing during playback.
+		const room = modules && field.clientWidth > 810 ? innerHeight - 168 : undefined;
 		floor = geometry(
 			field.clientWidth,
 			innerHeight,
@@ -424,6 +423,7 @@
 		}
 	}
 	function finish() {
+		showGoals = collapsed = false;
 		seek(receipt.duration);
 		// The playbar stays on screen while editing the last machine on a phone.
 		// Only reveal the verdict if it scrolled away. Keep manual scrubbing in place.
@@ -459,6 +459,7 @@
 		info = false;
 		linkSlot = -1;
 		magnify = false;
+		showGoals = collapsed = false;
 		memory.set(shift.key, play.pins);
 		selected = slot = -1;
 		benchmark = previous = undefined;
@@ -503,7 +504,8 @@
 			campaign ? '/campaign' + urlFor(s).replace('&mode=kits', '') : '/preview/pallet-works' + urlFor(s),
 			page.state,
 		);
-		if (s.level || cronLab.includes(s)) window.scrollTo(0, 0);
+		if (campaign) field.closest('main')?.scrollTo(0, 0);
+		else if (s.level || cronLab.includes(s)) window.scrollTo(0, 0);
 	}
 	function restart(pins: readonly number[] = card.start) {
 		history.push(play);
@@ -670,7 +672,7 @@
 		const a = art,
 			p = play,
 			view = caseView;
-		const draw = printFloor(canvas, floor.b, floor.positions, a, p);
+		const draw = printFloor(canvas, floor.b, floor.positions, a, p, deckSurface);
 		render = (now, still) => {
 			draw(now, still, preview);
 			if (view) examine(view, a, p, now, still, saved, sheet, inside, showingResult);
@@ -692,9 +694,17 @@
 	$effect(() => {
 		if (bench && selected >= 0 && !running) {
 			void slot;
-			void transportHeight;
 			bench.scrollIntoView({ block: above ? 'start' : 'nearest' });
 		}
+	});
+	// Seeking can reflow the goal between animation frames, even while paused.
+	let snapDeck: (() => void) | undefined;
+	$effect(() => {
+		void showTrace;
+		void compact;
+		void collapsed;
+		void end;
+		snapDeck?.();
 	});
 	onMount(() => {
 		const query = new URLSearchParams(location.search);
@@ -726,6 +736,7 @@
 		motion.addEventListener('change', change);
 		const obs = new ResizeObserver(resize);
 		obs.observe(field);
+		const viewport = field.closest('main')!;
 		let dx = 0,
 			dy = 0;
 		function align() {
@@ -733,14 +744,18 @@
 			const step = alignedSpan(1, devicePixelRatio || 1);
 			const snap = (n: number) => Math.round(n / step) * step - n;
 			dx = snap(r.left + scrollX - dx);
-			dy = snap(r.top + scrollY - dy);
+			dy = snap(r.top + scrollY + viewport.scrollTop - dy);
 			const stage = field.parentElement!;
 			stage.style.left = dx + 'px';
 			stage.style.top = dy + 'px';
 		}
+		snapDeck = align;
 		const reg = new ResizeObserver(align);
 		reg.observe(canvas);
 		reg.observe(field.parentElement!);
+		reg.observe(viewport);
+		reg.observe(brief!.parentElement!);
+		window.addEventListener('resize', align);
 		window.addEventListener('resize', resize);
 		resize();
 		worksArt()
@@ -771,7 +786,9 @@
 		);
 		return () => {
 			loop.stop();
+			snapDeck = undefined;
 			reg.disconnect();
+			window.removeEventListener('resize', align);
 			obs.disconnect();
 			window.removeEventListener('resize', resize);
 			motion.removeEventListener('change', change);
@@ -782,7 +799,11 @@
 <svelte:head><title>{card.title} · {campaign ? 'Scale Me to the Moon' : 'Pallet Works'}</title></svelte:head>
 <svelte:window
 	onkeydown={(e) => {
-		if (e.key === 'Escape' && !panel) selected = slot = linkSlot = -1;
+		if (e.key === 'Escape' && !panel) {
+			if (showGoals) showGoals = false;
+			else if (magnify) zoomPacket();
+			else selected = slot = linkSlot = -1;
+		}
 		if (campaign && !panel && !e.repeat && e.key === 'Alt') {
 			e.preventDefault();
 			details = !details;
@@ -804,24 +825,97 @@
 		{/if}
 	{/if}
 {/snippet}
+{#snippet verdict()}
+	<div class="result" class:passed={play.passed} aria-live="polite">
+		{#if campaign}
+			<details>
+				<summary>{play.passed ? 'Why it worked' : 'Review run'}</summary>
+				{#if receipt.review?.note && (!receipt.review.onlyHere || receipt.review.box === delivery)}
+					<p>{receipt.review.note}</p>
+				{/if}
+				{#if !play.passed && incident && evidence(incident) !== incident.text}<p>{incident.text}</p>{/if}
+				<p>{goalText(check)} · {prior ? measure(prior) + ' → ' : ''}{measure(check)}</p>
+				{@render review()}
+			</details>
+		{:else}
+			<p>
+				<strong>{play.passed ? 'Shipment cleared' : 'Try another arrangement'}</strong>
+				{goalText(check)} · {prior ? measure(prior) + ' → ' : ''}{measure(check)}
+			</p>
+		{/if}
+		{#if play.passed && nextExtra && (!campaign || magnify)}
+			<button onclick={() => nextExtra && open(nextExtra, true)}>Extra shift · {nextExtra.card.title}</button>
+		{/if}
+		{#if play.passed && campaign && !unfinished}
+			<strong>Campaign complete · {cleared} / {campaign.length} goals</strong>
+			<a href="/">Main menu</a>
+		{:else if play.passed && next && (!campaign || magnify)}<button onclick={() => open(next, true)}
+				>Next {nextLabel} →</button
+			>
+		{:else if play.passed && !next && unfinished}
+			<button onclick={() => unfinished && open(unfinished, true)}>First unfinished goal →</button>
+		{:else if !play.passed && play.problem >= 0 && (!campaign || magnify)}<button
+				onclick={() => jump(play.problem)}
+				>{incident?.models?.edit
+					? 'Trace edit'
+					: incident?.models
+						? 'Trace reply'
+						: incident?.assemblies || incident?.pair || incident?.comparison
+							? 'Trace joint'
+							: incident?.stage === 'Held'
+								? 'Trace hold'
+								: incident?.slip
+									? !incident.slip.complete
+										? 'Trace gap'
+										: incident.slip.late
+											? 'Trace late reply'
+											: 'Trace lookup'
+									: 'Trace incident'}</button
+			>{/if}
+	</div>
+	{#if !campaign}{@render review()}{/if}
+	{#if play.passed}
+		{#if extra && !shift.bonus}
+			<button
+				onclick={() => {
+					if (extra) {
+						open(extra, !!extra.level);
+						brief?.scrollIntoView({ block: 'start' });
+					}
+				}}>Extra shift · {extra.card.title}</button
+			>
+		{/if}
+	{/if}
+{/snippet}
+{#snippet chapterPicker()}
+	<button
+		class="pick"
+		aria-label="Chapters"
+		title="Chapters and main menu"
+		onclick={() => {
+			if (running) seek(clock.playhead);
+			rank = campaign
+				? shift.rank
+				: shift.level
+					? shift.rank + ' kits'
+					: shift.rank === 'Lab'
+						? 'Junior'
+						: shift.rank;
+			search = '';
+			panel = 'chapters';
+		}}
+		>{#if campaign}<PixelIcon name="Menu" size={18} />{:else}▦ Chapters{/if}</button
+	>
+{/snippet}
 {#snippet transport()}
 	<div class="row">
+		{#if campaign}{@render chapterPicker()}{/if}
 		<button class="play" disabled={!art} onclick={toggle} aria-label={action} title={action}>
 			{#if campaign}<PixelIcon
 					name={running ? 'Pause' : end ? 'Replay' : 'Play'}
 					size={18}
 				/>{:else}{action}{/if}
 		</button>
-		<button
-			disabled={!art}
-			title="Finish"
-			aria-label="Finish"
-			onclick={() => {
-				selected = slot = linkSlot = -1;
-				finish();
-			}}
-			>{#if campaign}<PixelIcon name="StepForward" size={18} />{:else}Finish{/if}</button
-		>
 		<button aria-label="Speed" title="Playback speed" onclick={() => (speed = speed === 4 ? 0.25 : speed * 2)}
 			>{speed}×</button
 		>
@@ -831,13 +925,7 @@
 		<button onclick={() => restart()} title={reset} aria-label={reset}>
 			{#if campaign}<PixelIcon name="RotateCcw" size={18} />{:else}{reset}{/if}
 		</button>
-		{#if reusable}<button
-				title="Try prior build"
-				aria-label="Try prior build"
-				onclick={() => restart(reusable)}
-			>
-				{#if campaign}<PixelIcon name="Workflow" size={18} />{:else}Try prior build{/if}
-			</button>{/if}
+		{#if !campaign && reusable}<button onclick={() => restart(reusable)}>Try prior build</button>{/if}
 		{#if campaign}
 			<button
 				aria-label="Show settings"
@@ -847,66 +935,86 @@
 				onclick={() => (details = !details)}><PixelIcon name="Layers3" size={18} /></button
 			>
 		{/if}
-		<output title="Simulated time. The double arrow marks faster playback between detailed passes.">
-			{#if running && play.pace.compressed(time)}<span class="catchup" aria-hidden="true">»</span>{/if}
-			{timestamp(time)}
-		</output>
 	</div>
-	<input
-		aria-label="Replay"
-		type="range"
-		min="0"
-		max={receipt.duration}
-		step="any"
-		value={time}
-		oninput={(e) => seek(e.currentTarget.valueAsNumber)}
-	/>
+	<div class="row measure">
+		{#if campaign && card.cargo}
+			<span hidden id="packet-description">{items || description || 'Requested parts'}</span>
+			<button
+				class:chosen={magnify}
+				title={magnify ? 'Back to floor' : 'Inspect pallet'}
+				aria-label={magnify ? 'Back to floor' : 'Enlarge packet'}
+				aria-describedby="packet-description"
+				onclick={zoomPacket}><PixelIcon name="Search" size={18} /></button
+			>
+		{/if}
+		<div class="scrub">
+			<output title="Simulated time. The double arrow marks faster playback between detailed passes.">
+				{#if running && play.pace.compressed(time)}<span class="catchup" aria-hidden="true">»</span>{/if}
+				{timestamp(time)}
+			</output>
+			<input
+				aria-label="Replay"
+				type="range"
+				min="0"
+				max={receipt.duration}
+				step="any"
+				value={time}
+				oninput={(e) => seek(e.currentTarget.valueAsNumber)}
+			/>
+		</div>
+		<button
+			class="finish"
+			disabled={!art}
+			title="Finish"
+			aria-label="Finish"
+			onclick={() => {
+				selected = slot = linkSlot = -1;
+				finish();
+			}}
+			>{#if campaign}<PixelIcon name="StepForward" size={18} />{/if}<span>Finish</span></button
+		>
+	</div>
 {/snippet}
 
-<main use:pixelDensity class:above class:flight={!!campaign}>
-	<div
-		class="console"
-		class:shortDeck={stampFloor &&
-			!magnify &&
-			goals.length === 1 &&
-			!details &&
-			width * unit + 80 <= floor.b.w * floor.unit}
-		class:compact={!!campaign && !magnify && !!card.cargo}
-	>
+<main use:pixelDensity class:above class:flight={!!campaign} class:stocked={modules && !magnify}>
+	<div class="console" class:collapsed class:compact>
 		<header>
-			<button
-				class="pick"
-				aria-label="Chapters"
-				title="Chapters"
-				onclick={() => {
-					if (running) seek(clock.playhead);
-					rank = campaign
-						? shift.rank
-						: shift.level
-							? shift.rank + ' kits'
-							: shift.rank === 'Lab'
-								? 'Junior'
-								: shift.rank;
-					search = '';
-					panel = 'chapters';
-				}}
-				>{#if campaign}<PixelIcon name="BookOpen" size={18} />{:else}▦ Chapters{/if}</button
-			>
+			{#if !campaign}{@render chapterPicker()}{/if}
 			<div class="title" title={chapter}>
 				{#if !campaign || details}<small>{chapter}</small>{/if}
 				<h1>{card.title}</h1>
 			</div>
-			<nav aria-label="Goals">
-				{#each goals as s}
-					<button
-						class:chosen={s === shift}
-						title={s.card.title}
-						aria-label={'Goal ' + s.card.goal}
-						aria-pressed={s === shift}
-						onclick={() => open(s)}>{completed.includes(s.key) ? '✓' : s.card.goal}</button
-					>
-				{/each}
-			</nav>
+			{#if groupGoals}
+				<button
+					class="goal-count"
+					aria-expanded={showGoals}
+					aria-label="Choose goal"
+					title="Choose goal"
+					onclick={() => (showGoals = !showGoals)}>{card.goal} / {goals.length}</button
+				>
+			{/if}
+			{#if !campaign || (goals.length > 1 && (!groupGoals || showGoals))}<nav
+					class:expanded={groupGoals}
+					aria-label="Goals"
+				>
+					{#each goals as s}
+						<button
+							class:chosen={s === shift}
+							title={s.card.title}
+							aria-label={'Goal ' + s.card.goal}
+							aria-pressed={s === shift}
+							onclick={() => open(s)}>{completed.includes(s.key) ? '✓' : s.card.goal}</button
+						>
+					{/each}
+				</nav>{/if}
+			{#if campaign && !magnify}
+				<button
+					class="fold"
+					aria-expanded={!collapsed}
+					aria-label={collapsed ? 'Show goal' : 'Hide goal'}
+					onclick={() => (collapsed = !collapsed)}>{collapsed ? '+' : '−'}</button
+				>
+			{/if}
 		</header>
 		<div
 			class="brief"
@@ -917,23 +1025,22 @@
 			bind:this={brief}
 		>
 			{#if card.cargo}
-				<div class="cutaway">
-					<button
-						class="enlarge"
-						aria-label={magnify ? 'Reduce packet' : 'Enlarge packet'}
-						aria-pressed={magnify}
-						onclick={zoomPacket}
-					>
-						<canvas
-							bind:this={caseView}
-							{width}
-							{height}
-							style:width={width * unit + 'px'}
-							style:height={height * unit + 'px'}
-							aria-label={items || description || 'Requested parts'}
-						></canvas>
-					</button>
-					{#if !campaign || magnify}
+				{#if !campaign || magnify}<div class="cutaway">
+						<button
+							class="enlarge"
+							aria-label={magnify ? 'Reduce packet' : 'Enlarge packet'}
+							aria-pressed={magnify}
+							onclick={zoomPacket}
+						>
+							<canvas
+								bind:this={caseView}
+								{width}
+								{height}
+								style:width={width * unit + 'px'}
+								style:height={height * unit + 'px'}
+								aria-label={items || description || 'Requested parts'}
+							></canvas>
+						</button>
 						<div class="stepper">
 							{#if !campaign}
 								<button
@@ -999,8 +1106,8 @@
 									>{/if}
 							{/if}
 						</div>
-					{/if}
-				</div>
+					</div>
+				{/if}
 				<div class="order">
 					{#if campaign && !magnify}
 						<div class="ticket">
@@ -1018,7 +1125,7 @@
 											· {goalText(receipt.checks[1])}{/if}
 									</span>
 								{/if}
-								{#if receipt.checks.length > 1}
+								{#if receipt.checks.length > 1 && (result || details)}
 									<span class="checks" aria-hidden="true">
 										{#each receipt.checks as c}
 											<span class:met={result && passes(c)} class:short={result && !passes(c)}></span>
@@ -1036,41 +1143,43 @@
 								>
 							{/if}
 						</div>
-						<div class="ticket stamp">
-							<button
-								aria-label="Previous box"
-								disabled={earlier === undefined}
-								onclick={() => jump(earlier!)}>‹</button
-							>
-							<button class="inspect" class:missed={!!fault} onclick={zoomPacket} title="Inspect pallet">
-								{#if fault}
-									{evidence(fault)}
-								{:else if worker !== undefined && delivery}
-									{@const cpu = card.sockets[worker]}
-									{card.pads[cpu.pad].name}{lowerWorker ? ' · Lower' : ''} · {cpu.title} · {timestamp(
-										delivery.at,
-									)}
-								{:else if delivery?.handoff || (delivery?.stage === 'Ledger' && delivery.op === 'write' && delivery.contents === 'receipts')}
-									{delivery.text}
-								{:else if delivery}
-									{delivery.stage ?? 'Delivery'} · {timestamp(delivery.at)}
-								{:else}
-									{request ? request.operation + ' · ' + request.object + ' ' + request.address : 'Order'}
-								{/if}
-								<PixelIcon name="Search" size={16} />
-							</button>
-							<button aria-label="Next box" disabled={later === undefined} onclick={() => jump(later!)}
-								>›</button
-							>
-							{#if end && !play.passed && play.problem >= 0 && (!stepped || at !== play.problem)}
-								<button onclick={() => jump(play.problem)} title="Trace the incident">Trace</button>
-							{/if}
-							{#if at >= 0}
-								<button onclick={receipts} aria-label="Receipts" title="Receipts"
-									><PixelIcon name="Receipt" size={18} /></button
+						{#if showTrace}<div class="ticket stamp">
+								<button
+									aria-label="Previous box"
+									disabled={earlier === undefined}
+									onclick={() => jump(earlier!)}>‹</button
 								>
-							{/if}
-						</div>
+								<button class="inspect" class:missed={!!fault} onclick={zoomPacket} title="Inspect pallet">
+									{#if fault}
+										{evidence(fault)}
+									{:else if worker !== undefined && delivery}
+										{@const cpu = card.sockets[worker]}
+										{card.pads[cpu.pad].name}{lowerWorker ? ' · Lower' : ''} · {cpu.title} · {timestamp(
+											delivery.at,
+										)}
+									{:else if delivery?.handoff || (delivery?.stage === 'Ledger' && delivery.op === 'write' && delivery.contents === 'receipts')}
+										{delivery.text}
+									{:else if delivery}
+										{delivery.stage ?? 'Delivery'} · {timestamp(delivery.at)}
+									{:else}
+										{request ? request.operation + ' · ' + request.object + ' ' + request.address : 'Order'}
+									{/if}
+									<PixelIcon name="Search" size={16} />
+								</button>
+								<button aria-label="Next box" disabled={later === undefined} onclick={() => jump(later!)}
+									>›</button
+								>
+								{#if end && !play.passed && play.problem >= 0 && (!stepped || at !== play.problem)}
+									<button onclick={() => jump(play.problem)} title="Trace the incident">Trace</button>
+								{/if}
+								{#if at >= 0}
+									<button onclick={receipts} aria-label="Receipts" title="Receipts"
+										><PixelIcon name="Receipt" size={18} /></button
+									>
+								{/if}
+							</div>
+						{/if}
+						{#if end}{@render verdict()}{/if}
 						{#if armed}
 							<small
 								>{play.pins[linkSlot] ? 'Disconnect' : 'Connect'}
@@ -1257,9 +1366,10 @@
 		</div>
 	</div>
 	{#if campaign}
-		<div class="transport" bind:offsetHeight={transportHeight}>{@render transport()}</div>
+		<div class="transport">{@render transport()}</div>
 	{/if}
 	<div class="stage" style:--art-unit={floor.unit + 'px'}>
+		{#if campaign}<WorkshopSky unit={floor.unit} {field} bind:surface={deckSurface} />{/if}
 		<div class="field" bind:this={field} style:height={floor.b.h * floor.unit + 'px'}>
 			<canvas
 				bind:this={canvas}
@@ -1295,6 +1405,7 @@
 						class:active={moduleFrame?.hosts[i]?.working ?? (stamp?.pad === i && time > 0)}
 						class:outage={moduleFrame?.hosts[i]?.offline}
 						class:fixed
+						class:quiet={fixed && !details && !receipt.fitted?.[i]?.offline}
 						aria-label={pad.name +
 							(receiver >= 0
 								? connected
@@ -1426,7 +1537,7 @@
 			{:else}<span class="loading">{hint || 'Fitting machines…'}</span>{/if}
 		</div>
 		{#if modules}
-			<div class="platform" bind:this={platform} style:scroll-margin-top={transportHeight + 'px'}>
+			<div class="platform" bind:this={platform}>
 				{#if art && opened}
 					<ModuleDeck
 						{card}
@@ -1441,14 +1552,14 @@
 						{worker}
 						{lowerWorker}
 						{cpuLease}
-						disabled={details || !!armed || !!panel}
+						disabled={magnify || details || !!armed || !!panel}
 					/>
 				{/if}
 			</div>
 		{/if}
 	</div>
 	{#if selected >= 0}
-		<section class="fitter" bind:this={bench} style:scroll-margin-top={transportHeight + 'px'}>
+		<section class="fitter" bind:this={bench}>
 			<div class="row">
 				<strong>{card.pads[selected].name}</strong>
 				{#each play.pinsByPad[selected] as j}
@@ -1572,72 +1683,11 @@
 			{/if}
 		</section>
 	{/if}
-	<section class="controls">
+	<section class="controls" class:empty={campaign && !hint && (!end || compact) && !details}>
 		{#if !campaign}{@render transport()}{/if}
 		{#if hint}<p role="alert">{hint}</p>{/if}
-		{#if end}
-			<div class="result" class:passed={play.passed} aria-live="polite">
-				{#if campaign}
-					<details>
-						<summary>{play.passed ? 'Why it worked' : 'Review run'}</summary>
-						{#if receipt.review?.note && (!receipt.review.onlyHere || receipt.review.box === delivery)}
-							<p>{receipt.review.note}</p>
-						{/if}
-						{#if !play.passed && incident && evidence(incident) !== incident.text}<p>{incident.text}</p>{/if}
-						<p>{goalText(check)} · {prior ? measure(prior) + ' → ' : ''}{measure(check)}</p>
-						{@render review()}
-					</details>
-				{:else}
-					<p>
-						<strong>{play.passed ? 'Shipment cleared' : 'Try another arrangement'}</strong>
-						{goalText(check)} · {prior ? measure(prior) + ' → ' : ''}{measure(check)}
-					</p>
-				{/if}
-				{#if play.passed && nextExtra && (!campaign || magnify)}
-					<button onclick={() => nextExtra && open(nextExtra, true)}
-						>Extra shift · {nextExtra.card.title}</button
-					>
-				{/if}
-				{#if play.passed && campaign && !unfinished}
-					<strong>Campaign complete · {cleared} / {campaign.length} goals</strong>
-					<a href="/">Main menu</a>
-				{:else if play.passed && next && (!campaign || magnify)}<button onclick={() => open(next, true)}
-						>Next {nextLabel} →</button
-					>
-				{:else if play.passed && !next && unfinished}
-					<button onclick={() => unfinished && open(unfinished, true)}>First unfinished goal →</button>
-				{:else if !play.passed && play.problem >= 0 && (!campaign || magnify)}<button
-						onclick={() => jump(play.problem)}
-						>{incident?.models?.edit
-							? 'Trace edit'
-							: incident?.models
-								? 'Trace reply'
-								: incident?.assemblies || incident?.pair || incident?.comparison
-									? 'Trace joint'
-									: incident?.stage === 'Held'
-										? 'Trace hold'
-										: incident?.slip
-											? !incident.slip.complete
-												? 'Trace gap'
-												: incident.slip.late
-													? 'Trace late reply'
-													: 'Trace lookup'
-											: 'Trace incident'}</button
-					>{/if}
-			</div>
-			{#if !campaign}{@render review()}{/if}
-			{#if play.passed}
-				{#if extra && !shift.bonus}
-					<button
-						onclick={() => {
-							if (extra) {
-								open(extra, !!extra.level);
-								brief?.scrollIntoView({ block: 'start' });
-							}
-						}}>Extra shift · {extra.card.title}</button
-					>
-				{/if}
-			{/if}
+		{#if end && !compact}
+			{@render verdict()}
 		{/if}
 		{#if !campaign || details}
 			<div class="row slip">
@@ -1664,16 +1714,10 @@
 			</div>
 		{/if}
 	</section>
-	<footer>
-		{#if campaign}
-			<a href="/">Main menu</a>
-			{#if shift.bonus}<button onclick={() => open(base)}>Original load</button>{/if}
-			{#if magnify && !details && at >= 0}<button onclick={receipts}>Receipts</button>{/if}
-			<span title={stored ? 'Saved on this device' : 'This tab only'}
-				>{cleared} / {campaign.length} goals{#if !stored}
-					· This tab only{/if}</span
-			>
-		{:else}
+	{#if campaign}
+		{#if magnify && !details && at >= 0}<button onclick={receipts}>Receipts</button>{/if}
+	{:else}
+		<footer>
 			<a href="/preview/pallet-yard">Pallet Yard</a><span
 				>Practice · This page keeps your edits until reload</span
 			>
@@ -1688,8 +1732,8 @@
 				<button onclick={() => open(experiments[0])}>Rocket kits</button>
 				<a href={'/preview/backend-construction?chapter=' + card.id + '&compare'}>Original bench</a>{/if}
 			<a href="/campaign">Campaign</a>
-		{/if}
-	</footer>
+		</footer>
+	{/if}
 	<GameWindow
 		title="Chapters"
 		icon="BookOpen"
@@ -1704,6 +1748,15 @@
 				</p>
 				<div class="row">
 					<a href="/">Main menu</a>
+					{#if reusable}
+						<button
+							onclick={() => {
+								dismiss();
+								restart(reusable);
+							}}>Try prior build</button
+						>
+					{/if}
+					{#if shift.bonus}<button onclick={() => open(base)}>Original load</button>{/if}
 					{#if cpuLab}<button onclick={() => cpuLab && open(cpuLab)}>Node.js CPU lab</button>{/if}
 					{#if unfinished}<button onclick={() => unfinished && open(unfinished, true)}
 							>First unfinished goal →</button
@@ -1798,6 +1851,7 @@
 		--lunar-sand: #d7d6c9;
 	}
 	.flight .machine {
+		max-width: 145px;
 		color: #d3dee2;
 		border-color: #577380;
 		background: #15222df2;
@@ -1852,20 +1906,6 @@
 	.good {
 		color: var(--lunar-mint);
 	}
-	.transport {
-		position: sticky;
-		top: 0;
-		z-index: 3;
-		padding: 5px 0;
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		background: #0c151f;
-	}
-	.transport input {
-		flex: 1;
-		min-width: 65px;
-	}
 	.catchup {
 		color: var(--lunar-mint);
 	}
@@ -1918,24 +1958,16 @@
 		padding: 0;
 		border: 0;
 	}
-	.flight .pick,
-	.flight .transport button {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		min-height: 36px;
-		min-width: 36px;
-		padding: 4px 7px;
-	}
-	.flight .transport .play {
-		min-width: 48px;
-	}
-	.flight .transport .row {
-		gap: 4px;
-	}
-	.flight .transport output {
-		min-width: 76px;
-		white-space: nowrap;
+	@media (min-width: 900px) {
+		.flight .compact .ticket.stamp {
+			position: absolute;
+			left: calc(100% + 8px);
+			top: -1px;
+			width: 360px;
+			padding: 6px;
+			border: 1px solid var(--lunar-rim);
+			background: #1b2b36f2;
+		}
 	}
 	.flight .ticket.stamp {
 		flex-wrap: nowrap;
@@ -1960,6 +1992,17 @@
 	.flight .ticket.stamp .inspect.missed {
 		color: var(--lunar-coral);
 	}
+	.compact .result {
+		padding: 0;
+		margin: 0;
+		border: 0;
+		background: none;
+		gap: 4px;
+	}
+	.compact .result summary {
+		padding: 4px 0;
+		color: var(--lunar-muted);
+	}
 	.flight .result {
 		flex-wrap: wrap;
 		font: var(--game-reading);
@@ -1974,40 +2017,6 @@
 	}
 	.result details p {
 		margin-block: 6px;
-	}
-	@media (min-width: 741px) {
-		.console.compact {
-			display: grid;
-			grid-template-columns: auto minmax(0, 1fr);
-			align-items: center;
-			align-content: center;
-			gap: 4px 18px;
-		}
-		.compact header {
-			grid-column: 2;
-			align-self: end;
-		}
-		.compact .brief {
-			display: contents;
-		}
-		.compact .cutaway {
-			grid-column: 1;
-			grid-row: 1 / 3;
-		}
-		.compact .order {
-			gap: 2px;
-			align-self: start;
-		}
-	}
-	@media (min-width: 741px) and (max-width: 960px) {
-		/* Give a full chapter of goal buttons the width of both columns. */
-		.compact header {
-			grid-column: 1 / -1;
-			grid-row: 1;
-		}
-		.compact .cutaway {
-			grid-row: 2;
-		}
 	}
 	.ticket .advance {
 		background: #264b3d;
@@ -2032,10 +2041,6 @@
 		min-height: 40px;
 	}
 	@media (max-width: 740px) {
-		.transport {
-			display: block;
-			padding: 2px 0;
-		}
 		.flight .brief .order {
 			gap: 1px;
 		}
@@ -2044,12 +2049,6 @@
 		}
 		.flight .title small {
 			font-size: 10px;
-		}
-		.flight .transport .row {
-			gap: 2px;
-		}
-		.flight .transport output {
-			min-width: 0;
 		}
 		.flight .ticket.stamp {
 			gap: 2px;
@@ -2070,49 +2069,8 @@
 		.flight h1 {
 			overflow-wrap: anywhere;
 		}
-		.flight .transport button {
-			padding: 4px 6px;
-		}
-		.transport input {
-			height: 14px;
-			margin: 0;
-		}
 		.flight .mounts button {
 			min-height: 38px;
-		}
-	}
-	/* On a short phone, flank the tray with chapter controls and keep
-	   the target beside the title so both warehouses are within reach. */
-	@media (max-width: 740px) and (max-height: 795px) {
-		.flight .compact.shortDeck {
-			display: grid;
-			grid-template-columns: 36px minmax(0, 1fr) minmax(0, 1.5fr) 36px;
-			align-items: center;
-		}
-		.flight .shortDeck.compact :is(header, .brief, .order) {
-			display: contents;
-		}
-		.shortDeck .pick {
-			grid-area: 1/1;
-		}
-		.shortDeck.compact .cutaway {
-			grid-area: 1/2/2/4;
-		}
-		.flight .shortDeck header nav {
-			grid-area: 1/4;
-			max-width: none;
-			justify-content: end;
-		}
-		.shortDeck .title {
-			grid-area: 2/1/3/3;
-		}
-		.shortDeck .ticket {
-			grid-area: 2/3/3/-1;
-			justify-content: end;
-		}
-		.shortDeck .ticket.stamp {
-			grid-area: 3/1/4/-1;
-			justify-content: start;
 		}
 	}
 	.brief.watch {
@@ -2594,6 +2552,239 @@
 		}
 		footer span {
 			order: 3;
+		}
+	}
+	.flight {
+		isolation: isolate;
+		position: relative;
+		box-sizing: border-box;
+		display: flex;
+		flex-direction: column;
+		max-width: none;
+		--dock: 62px;
+		height: calc(100dvh - var(--dock));
+		padding: 12px 0 0;
+		overflow-x: hidden;
+		overflow-y: auto;
+		overflow-anchor: none;
+	}
+	.flight .stage {
+		/* Leave room for the points of the deck on shallow screens. */
+		width: min(94vw, 1360px, max(920px, (100dvh - 168px) * 1.7));
+		margin: auto;
+		flex: none;
+	}
+	.flight:not(.stocked) .platform :global([data-stock]) {
+		display: none;
+	}
+	.flight .console {
+		flex: none;
+		box-sizing: border-box;
+		position: relative;
+		z-index: 2;
+		margin-inline: auto;
+		width: min(100%, 1220px);
+		padding: 10px;
+		background: #1b2b36f2;
+		border: 1px solid var(--lunar-rim);
+	}
+	.flight .console.compact {
+		width: min(calc(100% - 16px), 366px);
+		margin-inline: clamp(8px, 1vw, 16px) 0;
+		padding: 7px 10px;
+	}
+	.compact header {
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+	.compact h1 {
+		font-size: 18px;
+		line-height: 1.25;
+		color: var(--lunar-light);
+	}
+	.compact nav {
+		flex-wrap: wrap;
+		max-width: 50%;
+	}
+	.flight .compact header nav.expanded {
+		order: 1;
+		max-width: 100%;
+		flex-basis: 100%;
+	}
+	.compact nav button,
+	.goal-count,
+	.fold {
+		font-size: 13px;
+		padding: 3px;
+		min-width: 30px;
+		min-height: 30px;
+		border-width: 1px;
+	}
+	.goal-count {
+		padding-inline: 8px;
+	}
+	.fold {
+		background: var(--lunar-inset);
+	}
+	.flight .compact .brief {
+		padding: 0;
+		background: transparent;
+	}
+	.flight .compact.collapsed .brief,
+	.controls.empty {
+		display: none;
+	}
+	.compact .order {
+		width: 100%;
+		min-width: 0;
+		gap: 3px;
+	}
+	.compact .ticket .target {
+		min-height: 31px;
+		flex: 1 1 130px;
+		justify-content: start;
+		line-height: 1.35;
+	}
+	.flight .machine.quiet:not(:hover, :focus-visible, .here, .miss, .active, .outage) {
+		color: transparent;
+		background: transparent;
+		border-color: transparent;
+	}
+	.flight .controls,
+	.flight .fitter {
+		box-sizing: border-box;
+		width: min(96vw, 1080px);
+		margin: 6px auto;
+		position: relative;
+		flex: none;
+	}
+	.flight .controls .slip {
+		background: var(--lunar-panel);
+		padding: 6px;
+	}
+	.flight .transport {
+		position: fixed;
+		inset: auto 6px 6px;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		pointer-events: none;
+		z-index: 5;
+	}
+	.flight .transport .row {
+		pointer-events: auto;
+		box-sizing: border-box;
+		height: 52px;
+		flex-wrap: nowrap;
+		gap: 4px;
+		padding-inline: 5px;
+		border: 1px solid var(--lunar-rim);
+		border-top: 2px solid var(--lunar-stone);
+		border-bottom: 3px solid var(--lunar-inset);
+		background: var(--lunar-panel) url('/hud-finish.png') left top / 8px 64px repeat-x;
+	}
+	.flight .transport button {
+		min-width: 36px;
+		padding: 4px 6px;
+		background: var(--lunar-raised);
+	}
+	.flight .transport .play {
+		background: #285340;
+	}
+	.flight .transport .finish {
+		background: var(--lunar-cyan);
+		border-color: var(--lunar-light);
+		color: var(--lunar-inset);
+	}
+	.flight .transport .finish:enabled:is(:hover, :focus-visible) {
+		background: var(--lunar-light);
+		border-color: var(--lunar-amber);
+	}
+	.scrub {
+		flex: 1;
+	}
+	.measure .scrub {
+		display: flex;
+		align-items: center;
+		flex-direction: column;
+		gap: 2px;
+		min-width: 0;
+	}
+	.flight .transport output {
+		min-width: 0;
+		margin: auto;
+		font: var(--game-label);
+		white-space: nowrap;
+	}
+	.flight .scrub input {
+		margin: 0;
+		width: 96px;
+		height: 17px;
+	}
+	@media (max-width: 940px) {
+		.flight .transport .row {
+			gap: 2px;
+			padding-inline: 3px;
+		}
+		.flight .transport button {
+			min-width: 33px;
+			padding: 4px;
+		}
+		.flight .transport .finish span {
+			display: none;
+		}
+		.flight .scrub input {
+			width: 76px;
+		}
+	}
+	@media (max-width: 810px) {
+		.flight {
+			padding-top: 8px;
+		}
+		.flight.stocked {
+			--dock: 112px;
+		}
+		.flight .stage {
+			width: 100%;
+		}
+		.flight .transport .row {
+			height: 48px;
+		}
+		.flight .transport .finish span {
+			display: inline;
+		}
+	}
+	@media (max-width: 500px) {
+		.flight .transport {
+			inset-inline: 4px;
+		}
+		.flight .transport .row {
+			padding-inline: 2px;
+		}
+		.flight .transport button {
+			min-width: 32px;
+			padding: 3px;
+		}
+		.flight .transport .finish span {
+			display: none;
+		}
+		.flight .scrub input {
+			width: clamp(60px, calc(100vw - 316px), 96px);
+		}
+		.flight .transport output {
+			font-size: 11px;
+		}
+	}
+	@media (max-width: 365px) {
+		.flight .transport .row {
+			gap: 1px;
+		}
+		.flight .transport button {
+			min-width: 28px;
+			padding: 1px;
+		}
+		.flight .scrub input {
+			width: 56px;
 		}
 	}
 	@media (max-width: 340px) {

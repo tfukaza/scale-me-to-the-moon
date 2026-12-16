@@ -25,6 +25,11 @@ const bay = (slot) => page.locator(`[data-module-slot="${slot}"]`);
 const tile = (pad, position) => page.locator(`[data-module-pad="${pad}"][data-tile="${position}"]`);
 const machine = (pad) => page.locator(`[data-pad="${pad}"]`);
 const preview = () => page.locator('.inspect').innerText();
+async function checkOrder() {
+	await hit('Show settings');
+	assert.match(await preview(), /Nose cone X/);
+	await hit('Show settings');
+}
 const blueprint = 0;
 const parcel = 1;
 const hostA = 2;
@@ -127,6 +132,7 @@ try {
 
 	// The filter on B and both assemblers on A all return at the same instant.
 	await hit('Starter');
+	await hit('Show settings');
 	for (const [slot, worker] of [
 		[4, 'B · CPU 1'],
 		[2, 'A · CPU 1'],
@@ -137,6 +143,7 @@ try {
 		assert.deepEqual(await slots('[data-selected]'), [slot], 'worker for this 48 ms receipt');
 		assert((await preview()).includes(worker), worker);
 	}
+	await hit('Show settings');
 
 	// B is available but only has a Filter. A fourth CPU solves the
 	// deliveries, but exceeds the lease. Move the redundant one off A.
@@ -199,7 +206,7 @@ try {
 	const front = tile(hostA, 2);
 	const lead = () => left.getAttribute('data-lead');
 	assert.equal(await page.locator('[data-module-pad="2"][data-tile]').count(), 3);
-	assert.match(await preview(), /Nose cone X/);
+	await checkOrder();
 	await finish(false);
 	assert.match(await preview(), /Filter · 2 blueprints/);
 	assert.match(await page.locator('.machine.miss').innerText(), /Node.js A/);
@@ -226,7 +233,7 @@ try {
 	assert.match(await front.getAttribute('aria-label'), /Assembler/);
 	assert.equal(await front.getAttribute('data-module-slot'), '3');
 	assert.equal(await lead(), '1');
-	assert.match(await preview(), /Nose cone X/);
+	await checkOrder();
 	await seek(41, [2, 3]); // B has finished its only direct order.
 	assert.equal(await bay(3).getAttribute('data-queued'), '1');
 	await finish(false);

@@ -75,8 +75,14 @@ const checkStampFlow = async (filter, router) => {
 		);
 	}
 };
-const tally = async (i) =>
-	assert.match(await page.locator('footer').innerText(), new RegExp('^' + i + ' / 116 goals', 'm'));
+const tally = async (i) => {
+	await hit('Chapters');
+	assert.match(
+		await page.locator('dialog[open]').innerText(),
+		new RegExp('^' + i + ' / 116 goals cleared', 'm'),
+	);
+	await hit('Close chapters');
+};
 const finish = async (ok) => {
 	await hit('Finish');
 	await page.locator('.result').waitFor();
@@ -87,7 +93,18 @@ const finish = async (ok) => {
 	);
 };
 const brief = page.locator('.brief');
-const launchTray = () => brief.locator('canvas').first().getAttribute('aria-label');
+async function launchTray() {
+	const button = page.getByRole('button', { name: 'Enlarge packet', exact: true });
+	assert.equal(await button.getAttribute('aria-describedby'), 'packet-description');
+	const summary = await page.locator('#packet-description').textContent();
+	await hit('Enlarge packet');
+	const packet = brief.locator('canvas').first();
+	await packet.waitFor();
+	const label = await packet.getAttribute('aria-label');
+	assert.equal(label, summary, 'dock and enlarged packet should describe the same tray');
+	await hit('Reduce packet');
+	return label;
+}
 const checkDirect = async () => {
 	assert.deepEqual(await connected(), [6]);
 	assert.match(await bay(1).getAttribute('aria-label'), /Empty/);
@@ -159,6 +176,7 @@ async function checkLaunchReaders() {
 	await pick('[data-switch="3"]'); // purge on launch
 	await finish(true);
 	assert.match(await brief.innerText(), /95\.24%/);
+	await hit('Chapters');
 	await hit('Original load');
 	assert.match(await page.locator('[data-switch="3"]').getAttribute('aria-label'), /Off →/);
 }
@@ -189,7 +207,13 @@ try {
 		}));
 	});
 	assert.equal(plans.length, 116);
-	await pick('.pick');
+	assert.equal(await page.getByRole('button', { name: 'Goal 1', exact: true }).count(), 0);
+	assert.equal(await page.getByRole('button', { name: 'Next box', exact: true }).count(), 0);
+	assert.equal(await brief.locator('canvas').count(), 0);
+	await hit('Hide goal');
+	assert.equal(await page.getByRole('button', { name: 'Targets', exact: true }).count(), 0);
+	await hit('Show goal');
+	await hit('Chapters');
 	for (const rank of ['Staff', 'Senior', 'Junior', 'New Grad']) {
 		await hit(rank);
 		assert.equal(await page.locator('[data-shift]').count(), plans.filter((p) => p.rank === rank).length);
@@ -207,17 +231,19 @@ try {
 		if (plan.key === 'kits/celebrity/2') await checkDirect();
 		else await hit('Starter');
 		if (phone && plan.key === 'kits/celebrity/2')
-			await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+			await page.locator('main.flight').evaluate((floor) => floor.scrollTo(0, floor.scrollHeight));
 		await finish(false);
 		if (plan.key === 'kits/celebrity/2') {
 			assert.match(await brief.innerText(), /25%/);
-			assert.match(await launchTray(), /#10 direct/);
 			const order = await brief.locator('.order').boundingBox();
 			assert(
 				order && order.y >= -1 && order.y + order.height <= page.viewportSize().height,
 				'hidden verdict',
 			);
 			assert.match(await brief.innerText(), /88 ms late/);
+			// Check that the verdict was in view before opening the packet
+			// inspector, which can scroll the board back to the order.
+			assert.match(await launchTray(), /#10 direct/);
 			await hit('Trace');
 			assert.match(await brief.innerText(), /88 ms late/);
 			await page.locator('.machine.miss').waitFor();
@@ -349,7 +375,8 @@ try {
 				'Next ' + (plan.rank !== next.rank ? next.rank : next.goal === 1 ? 'chapter' : 'goal') + ' →',
 			);
 			if (next.rank !== plan.rank) {
-				await pick('footer a[href="/"]');
+				await hit('Chapters');
+				await tap(page.getByRole('dialog').getByRole('link', { name: 'Main menu', exact: true }));
 				await page.getByRole('link', { name: 'Continue campaign' }).click();
 				await page.locator('[data-pad="0"]').waitFor();
 			}

@@ -63,11 +63,12 @@ async function inspect(page, pad, names, moving = false, seam = 0) {
 		const r = canvas.getBoundingClientRect(),
 			h = host.getBoundingClientRect();
 		const d = devicePixelRatio;
+		const scroll = scrollY + canvas.closest('main').scrollTop;
 		return {
 			d,
 			x: r.left * d,
-			y: (r.top + scrollY) * d,
-			scroll: scrollY * d,
+			y: (r.top + scroll) * d,
+			scroll: scroll * d,
 			width: r.width * d,
 			height: r.height * d,
 			w: canvas.width,
@@ -76,7 +77,7 @@ async function inspect(page, pad, names, moving = false, seam = 0) {
 			cy: ((h.top - r.top) * canvas.height) / r.height,
 		};
 	}, pad);
-	// The document origin is fixed. Chromium rounds a scroll offset to
+	// The workshop scrolls independently above the docks. Chromium rounds a scroll offset to
 	// physical pixels when compositing the visible screenshot.
 	const x0 = onGrid(layout.x, 'floor x');
 	const y0 = onGrid(layout.y, 'floor y') - Math.round(layout.scroll);

@@ -26,6 +26,8 @@ import type { Playback } from './playback';
 import type { Pad } from './types';
 import parts from './switchbank.json';
 import { alignedSpan } from '../../factory/pixel-density';
+import { deckTileSheet } from '../../factory/deck-sprites';
+import { workshopDeck } from './workshop-deck';
 
 const dispatch = '/machines/pallet-dispatch.png';
 const bank = '/machines/pallet-switchbank.png';
@@ -58,6 +60,7 @@ export async function worksArt() {
 	await Promise.all(
 		[
 			bank,
+			deckTileSheet,
 			platformArt,
 			chamberArt,
 			couplingArt,
@@ -240,6 +243,7 @@ export function printFloor(
 	coords: Point[],
 	art: YardArt,
 	play: Playback,
+	surface?: HTMLCanvasElement,
 ) {
 	const { c, a, pad, ground, frame, machine, spindle } = deck(canvas, b, art);
 	const { all, conveyor } = art;
@@ -260,13 +264,17 @@ export function printFloor(
 	const platforms = new Map<number, ReturnType<typeof platformFloor>>();
 	for (const platform of platformsFor(shift.card))
 		platforms.set(platform.pad, platformFloor(c, all, coords[platform.pad], platform, play.pins, shift.card));
+	const runs = loom(b.w, b.h, coords, play.wires, platforms);
+	if (surface) {
+		workshopDeck(surface, all[deckTileSheet], b, coords, platforms, runs);
+		a.clearRect(0, 0, b.w, b.h);
+	}
 	for (const i of order) {
 		const { x, y } = coords[i];
 		pad(x, y - 16, receipt.fitted?.[i]?.offline);
 		if (stations[i].kind === 'queue')
 			a.drawImage(all.foundation, 160, 0, 160, 160, x - 80, y - 126, 160, 160);
 	}
-	const runs = loom(b.w, b.h, coords, play.wires, platforms);
 	for (const [k, [i, j]] of play.wires.entries()) {
 		const cable = fiber(
 			a,
@@ -362,6 +370,7 @@ export function printFloor(
 		);
 	}
 	return (now: number, reduced: boolean, preview?: PlacementPreview) => {
+		if (surface) c.clearRect(0, 0, b.w, b.h);
 		c.drawImage(ground, 0, 0);
 		const screen = play.pace.screenAt(now);
 		const t = reduced ? 0 : screen / 8;

@@ -112,8 +112,30 @@
 		router: 5,
 		empty: -1,
 	};
+	// Rasterize stock at the board pitch. A zoomed floor needs fewer art
+	// pixels to fill the same 44px button. No per-frame work is needed.
+	function stockIcon(canvas: HTMLCanvasElement, id: Tool) {
+		const cutaway =
+			chamberStock && id !== 'store' && id !== 'echo' && id !== 'empty' && (id !== 'router' || stampRouter);
+		const cell = cutaway ? chambers[id] : images[id];
+		canvas.width = Math.min(40, Math.round(40 / unit));
+		canvas.height = Math.min(44, Math.round(44 / unit));
+		canvas.style.width = px(canvas.width);
+		canvas.style.height = px(canvas.height);
+		const sheet = new Image();
+		sheet.onload = () => {
+			const c = canvas.getContext('2d')!;
+			c.imageSmoothingEnabled = false;
+			c.drawImage(sheet, 40 * cell, 0, 40, 44, 0, 0, canvas.width, canvas.height);
+		};
+		sheet.src = cutaway ? '/machines/pallet-cutaway-stock.png' : '/machines/pallet-platform-stock.png';
+		return () => {
+			sheet.onload = null;
+		};
+	}
 	let deck = $state<HTMLElement>();
 	let picked = $state.raw<Part>();
+	let tip = $state.raw<Part>();
 	let target = $state.raw<Spot>();
 	let hover = $state.raw<Spot>();
 	let notice = $state('');
@@ -150,7 +172,7 @@
 		return !!(picked && spot.bay && position(spot.bay, picked) >= 0);
 	}
 	function reset() {
-		picked = target = hover = undefined;
+		tip = picked = target = hover = undefined;
 		leadPreview = -1;
 		notice = '';
 	}
@@ -239,7 +261,7 @@
 			e.dataTransfer.setData(token, 'fit');
 			e.dataTransfer.effectAllowed = 'copyMove';
 			const id = 'id' in p ? p.id : p.tool;
-			const icon = deck?.querySelector<HTMLElement>('[data-tool="' + id + '"] i');
+			const icon = deck?.querySelector<HTMLElement>('[data-tool="' + id + '"] canvas');
 			if (icon) e.dataTransfer.setDragImage(icon, icon.offsetWidth / 2, icon.offsetHeight / 2);
 		}
 	}
@@ -248,10 +270,18 @@
 		if (e.dataTransfer?.getData(token) === 'fit' && accepts(spot)) choose(spot);
 	}
 	function purpose(id: Tool) {
-		if (!readers) return '';
-		return id === 'clone' ? 'Clone · crew box' : id === 'filter' ? 'Filter · workshops' : '';
+		if (id === 'echo') return 'Echo · return unchanged';
+		if (id === 'store') return 'Store · save kit';
+		if (id === 'clone') return readers ? 'Clone · crew box' : 'Clone · copy stored kit';
+		if (id === 'filter') {
+			if (readers) return 'Filter · workshops';
+			return stampRouter ? 'Filter · mark for B' : 'Filter · find blueprints';
+		}
+		if (id === 'assemble') return 'Assembler · pack parts';
+		return '';
 	}
 	function describe() {
+		if (tip) return purpose(tip.id) || (tip.id === 'empty' ? 'Clear a mount' : tip.name);
 		if (notice) return notice;
 		if (leadPreview >= 0) return card.sockets[leadPreview].title + ' → A / B';
 		if (hover && nextLayout) {
@@ -268,7 +298,7 @@
 		if (picked) {
 			if (picked.id === 'empty') return 'Clear a mount';
 			if (decks.some((d) => d.movable) && picked.id !== 'router' && !readers)
-				return 'Front chains · sides split';
+				return picked.name + ' · Front chains · sides split';
 			return purpose(picked.id) || 'Fit ' + picked.name;
 		}
 		if (target?.tool === 'empty')
@@ -484,14 +514,16 @@
 		{/if}
 	{/each}
 
-	<div class="kit" class:readers data-stock inert={disabled}>
+	<div class="kit" data-stock inert={disabled}>
 		<div class="caption">
-			<strong
-				>Node.js{#if cpuLease}{' · '}<span class:excess={!passes(cpuLease)}
-						>CPU {cpuLease.value}/{cpuLease.target}</span
-					>{/if}</strong
+			{#if cpuLease}
+				<strong class:excess={!passes(cpuLease)}>CPU {cpuLease.value}/{cpuLease.target}</strong>
+			{/if}
+			<span
+				role="status"
+				class:visible={!disabled && (tip || picked || hover || target || notice || leadPreview >= 0)}
+				>{describe()}</span
 			>
-			<span role="status">{describe()}</span>
 		</div>
 		<div class="tools">
 			{#each rack as part, i}
@@ -505,18 +537,19 @@
 							? !!project(target, part)
 							: target.bay && position(target.bay, part) >= 0)}
 					title={(purpose(part.id) || part.name) + ' · ' + (i + 1)}
+					aria-label={part.name}
 					aria-keyshortcuts={String(i + 1)}
 					aria-pressed={picked?.id === part.id}
+					onmouseenter={() => (tip = part)}
+					onmouseleave={() => (tip = undefined)}
+					onfocus={() => (tip = part)}
+					onblur={() => (tip = undefined)}
 					onclick={() => select(part)}
 					ondragstart={(e) => lift(e, part)}
 					ondragend={reset}
 				>
 					{#if part.id === 'empty'}<strong>−</strong>
-					{:else if chamberStock && part.id !== 'store' && part.id !== 'echo' && (part.id !== 'router' || stampRouter)}
-						<i class="chip cutaway" style:background-position-x={px(-40 * chambers[part.id])}></i>
-					{:else}<i class="chip" style:background-position-x={px(-40 * images[part.id])}></i>{/if}
-					<kbd aria-hidden="true">{i + 1}</kbd>
-					<span>{part.name}</span>
+					{:else}<canvas aria-hidden="true" {@attach (canvas) => stockIcon(canvas, part.id)}></canvas>{/if}
 				</button>
 			{/each}
 		</div>
@@ -661,15 +694,6 @@
 		color: var(--lunar-night);
 		background: var(--lunar-mint);
 	}
-	kbd {
-		position: absolute;
-		top: 1px;
-		right: 2px;
-		font: var(--game-label);
-		font-size: 11px;
-		color: var(--lunar-cyan);
-	}
-
 	i {
 		display: block;
 		image-rendering: pixelated;
@@ -688,25 +712,28 @@
 	}
 	.kit,
 	.tools,
-	.part,
-	.caption {
+	.part {
 		display: flex;
 		align-items: center;
 	}
 	.kit {
-		position: sticky;
-		bottom: 0;
-		background: var(--lunar-inset);
-		border-block: 2px solid var(--lunar-edge);
-		justify-content: center;
-		gap: 10px;
-		padding: 5px 6px;
+		position: fixed;
+		inset-inline: 0;
+		bottom: 6px;
+		z-index: 3;
+		box-sizing: border-box;
+		margin-inline: auto;
+		width: max-content;
+		height: 52px;
+		gap: 6px;
+		padding-inline: 4px;
+		border: 1px solid var(--lunar-rim);
+		border-top: 2px solid var(--lunar-stone);
+		border-bottom: 3px solid var(--lunar-inset);
+		background: var(--lunar-panel) url('/hud-finish.png') left top / 8px 64px repeat-x;
 	}
 	.caption {
-		flex-direction: column;
-		align-items: flex-start;
-		gap: 5px;
-		width: 196px;
+		display: contents;
 	}
 	.caption strong {
 		font-weight: 400;
@@ -716,21 +743,29 @@
 	.caption .excess {
 		color: var(--lunar-coral);
 	}
-	.caption span[role] {
+	.caption span {
+		position: absolute;
+		left: 50%;
+		transform: translateX(-50%);
+		bottom: calc(100% + 6px);
+		width: max-content;
+		max-width: calc(100vw - 32px);
+		pointer-events: none;
+		padding: 2px 6px;
+		border: 1px solid var(--lunar-rim);
+		background: var(--lunar-panel);
 		color: var(--lunar-mint);
-		font-size: 11px;
-		min-height: 15px;
+	}
+	.caption span:not(.visible) {
+		clip-path: inset(50%);
 	}
 	.tools {
-		gap: 5px;
+		gap: 4px;
 	}
 	.part {
-		width: 105px;
-		gap: 4px;
-		flex-direction: column;
-		justify-content: flex-end;
-		min-height: max(60px, calc(44 * var(--art-unit) + 23px));
-		padding-bottom: 4px;
+		width: 48px;
+		height: 44px;
+		justify-content: center;
 		background: var(--lunar-raised);
 		border: 1px solid var(--lunar-edge);
 		border-top-color: var(--lunar-rim);
@@ -739,17 +774,10 @@
 	.part strong {
 		font-size: 22px;
 		font-weight: 400;
-		margin-bottom: 6px;
 	}
-	.chip {
-		width: calc(40 * var(--art-unit));
-		height: calc(44 * var(--art-unit));
-		background-image: url(/machines/pallet-platform-stock.png);
-		background-size: calc(240 * var(--art-unit)) auto;
-	}
-	.chip.cutaway {
-		background-image: url(/machines/pallet-cutaway-stock.png);
-		background-size: calc(160 * var(--art-unit)) auto;
+	.part canvas {
+		flex: none;
+		image-rendering: pixelated;
 	}
 	button.available:not(.movable) {
 		outline: 2px dashed var(--lunar-mint);
@@ -763,55 +791,14 @@
 		outline: 2px solid var(--lunar-light);
 		background-color: #82daf121;
 	}
-	@media (min-width: 751px) {
-		.readers .part {
-			width: 116px;
-			min-height: max(44px, calc(44 * var(--art-unit) + 4px));
-			padding: 0;
-			flex-direction: row;
-			justify-content: center;
-		}
-		.readers .part strong {
-			margin: 0;
-		}
-	}
-	@media (max-width: 750px) {
+	@media (max-width: 810px) {
 		.kit {
-			flex-direction: column;
-			gap: 4px;
-			padding: 5px 3px;
-		}
-		.caption,
-		.tools {
-			width: 100%;
-			max-width: 460px;
-			justify-content: space-between;
-		}
-		.caption {
-			flex-direction: row;
-			align-items: center;
-		}
-		.tools {
-			gap: 3px;
+			bottom: 60px;
+			height: 48px;
+			border-block-width: 1px 2px;
 		}
 		.part {
-			flex: 1;
-			width: auto;
-			font-size: 11px;
-			gap: 1px;
-		}
-		.caption strong,
-		.caption span[role] {
-			font-size: 10px;
-		}
-		kbd {
-			display: none;
-		}
-	}
-	@media (max-width: 740px) and (max-height: 795px) {
-		.kit {
-			gap: 2px;
-			padding-block: 2px;
+			width: 44px;
 		}
 	}
 </style>

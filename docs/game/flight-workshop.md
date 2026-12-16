@@ -7,9 +7,9 @@ Choose **Play campaign** on the title screen or [open the floor](http://127.0.0.
 - Tap a cable socket and its highlighted destination, or drag between machines. The length of the drawn fiber has no effect on latency.
 - On the opening Node.js platform, fit Store beside the loaded pallet and Clone beside the empty one. Drag a part onto the machine or tap the part and the bay in either order. With focus on the machine, a number key picks the matching part. Tap the shared front gate to block or restore replies. A machine can store a part even when the reply never reaches the crew.
 - Adjust a lane with **−** and **+**. At [Dispatch](http://127.0.0.1:5197/campaign?chapter=dispatch), each part under RabbitMQ is one turn in the repeating pickup order. Tap it to exchange the tank and nozzle. The split red band marks urgent jobs. Routine jobs have a solid teal band.
-- Use **Run** to follow the work or **Finish** to see the outcome. Tap the pallet to compare the order, the delivery and, when available, the stored input. A cross marks the observed miss. Trace the shipment to find its cause.
+- Use **Run** to follow the work or **Finish** to see the outcome. Use the magnifier to compare the order, the delivery and, when available, the stored input. Tap the pallet or press Escape to return. A cross marks the observed miss. Trace the shipment to find its cause.
 - Tap a machine for its other sockets. **How it works** explains the selected control. **Alt** or the layers button shows fitted settings.
-- Tap the crosshair to see every target. Each square beside the goal represents one check. The receipt button shows events through the current replay position. Open **Review run** or **Why it worked** below the floor for a breakdown and comparisons with the previous build.
+- Tap the crosshair to see every target. At the end, each square beside the goal represents one check. Pause or finish to step through boxes and read receipts. Open **Review run** or **Why it worked** in the goal card to compare the last two builds.
 - Continue from the same board after a reload. **Starter** only resets the current layout and **Undo** restores it. On the same equipment, the next goal inherits the last placement unless you already tried that goal. The browser stores progress under `moon-rocket-campaign-v1`. When storage is blocked, play continues in the current tab.
 
 | Rank | Chapters | Goals | A decision to observe |
@@ -23,15 +23,21 @@ Complete the 116 required goals in any order. **Chapters** can return to the fir
 
 ## How much text belongs on the floor?
 
-The first view keeps the order, the goal and the tools together. In [Landing day on a phone](art/landing-day-trace.png), three checks passed and the delivery deadline failed. Tap **Trace**. The clock rewinds from 6,000 ms to 1,088 ms. The crew stays marked and the ticket still reads “Crew 3 · 88 ms late.” Open the receipt to see that all ten launches arrived and the request took 288 ms in total. A missing launch calls for a different fix.
+[Desktop at 1×](art/workshop-desktop.png) · [Phone at 1×](art/workshop-phone.png) · [Landing day after Finish](art/workshop-miss.png)
 
-| Board and state | Earlier screen | Revised screen |
-| --- | ---: | ---: |
-| The new nozzle, before Run | 50 | 27 |
-| Landing day, starter failure | 73 | 41 |
-| The final countdown, starter failure | 62 | 30 |
+The campaign uses the v0.2 orbital backdrop and deck tiles. The upper left card shows one promise. Tap **−** to fold it until the result arrives. In chapters with four or more goals, tap the goal count to switch. The bottom controls leave the floor clear for editing. Hover, focus or select a part to see what it does. The menu at the lower left opens Chapters, progress, previous builds and the way back to the title screen.
 
-Counts compare the campaign with `587eb65` in a fresh browser. They include the whole page, even below the fold, and count space-separated words containing letters. Hidden explanations and numbers alone are excluded. On a 390 × 844 phone the factory in Landing day starts 104 pixels higher. The remaining playtest question is whether a new player can find the copy budget, identify a late box and choose a repair without prompting.
+On [Landing day](http://127.0.0.1:5197/campaign?chapter=celebrity&goal=2), finish the starter. Three checks pass and the delivery deadline fails. **Trace** rewinds from 6,000 ms to 1,088 ms. The highlighted crew and “Crew 3 · 88 ms late” stay visible. Open the receipt to see that all ten launches arrived and the request took 288 ms in total. A missing launch calls for a different repair.
+
+| Board and state | Original study | Previous pass | Compact controls |
+| --- | ---: | ---: | ---: |
+| The new nozzle, before Run | 50 | 27 | 16 |
+| Landing day, starter failure | 73 | 41 | 35 |
+| The final countdown, starter failure | 62 | 30 | 28 |
+
+The first two counts are from the earlier study against `587eb65`. The last column counts visible words with letters on a fresh 1366 × 768 campaign screen. It includes offscreen controls reachable by scrolling and excludes hidden hints, icon descriptions and numbers alone. Most remaining words in the harder levels identify a setting or explain a failed promise. Test with a new player whether the magnifier is discoverable and whether they can identify the cause of a late reply from the floor.
+
+[The workshop test](../../tools/art/lunar/verify-workshop.mjs) checks a broken and repaired opener, folding the goal, escaping the packet view and resizing mid-build. On short phones the floor scrolls above the dock. A 390 × 844 phone at 2.625 device pixels per CSS pixel fits the six-machine launch board before the result opens. The result takes extra room. Scroll the board to reach the bottom machine or fold the card.
 
 ## Reading the floor at 1×
 

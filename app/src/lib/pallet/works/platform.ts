@@ -147,10 +147,10 @@ export function platformLayout(
 			const hub = pt(narrow ? w / 2 : w - inset, narrow ? 324 : 124);
 			const inlet = pt(narrow ? w / 2 : 79, 141);
 			const margin = Math.max(w * 0.235, Math.ceil(78 / unit));
-			const mid = hub.y + platformMount.label + Math.ceil(96 / unit) + 125;
-			const last = mid + 37 + Math.ceil(96 / unit) + 130;
+			const mid = hub.y + platformMount.label + Math.ceil(96 / unit) + 106;
+			const last = mid + 37 + Math.ceil(96 / unit) + 110;
 			return {
-				h: last + 37 + Math.ceil(86 / unit),
+				h: last + 37 + Math.ceil(78 / unit),
 				positions: [inlet, hub, pt(margin, mid), pt(margin, last), pt(w - margin, last), pt(w - margin, mid)],
 			};
 		}
