@@ -41,6 +41,7 @@ export interface Layout {
 export interface Item {
 	key: number;
 	version: number;
+	expires?: number;
 }
 export interface Order extends Item {
 	at: number;

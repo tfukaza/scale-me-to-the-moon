@@ -179,6 +179,12 @@ function inspect(trial: PacketLine, card: KitCard) {
 				pad: mark.from,
 				summary: families[d.parcel.stamp] + ' · Saved at ' + owner + ' → Read at ' + shelf,
 			};
+		} else if (via === 'cache' && row && !d.put && d.expect !== undefined && row.version !== d.expect) {
+			// The shelf may already have changed by the time this clone arrives.
+			mark.diagnosis = {
+				pad: origin,
+				summary: 'Kit ' + (d.key + 1) + address + ' · Cached v' + row.version + ' · need v' + d.expect,
+			};
 		}
 		const prior = save && (split || !result.slip.complete) ? 'Saved at ' + save.name + ' → ' : '';
 		const query = card.showQuery && trial.queries.get(d);

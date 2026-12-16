@@ -28,13 +28,14 @@ const modes = [
 	'encoder',
 	'queues',
 	'printer',
+	'cache',
 ];
 if (!modes.includes(name)) throw Error('Choose ' + modes.join(', '));
 mkdirSync(output, { recursive: true });
 const browser = await chromium.launch();
 const fps = 25;
 const towerHeight = name === 'queues' ? 304 : 246;
-const followPlate = ['encoder', 'queues', 'printer'].includes(name);
+const followPlate = ['encoder', 'queues', 'printer', 'cache'].includes(name);
 const swap = name === 'swap';
 const adjacent = name === 'adjacent';
 const floors = name === 'floors';
@@ -460,7 +461,13 @@ async function compare() {
 	console.log(path);
 }
 try {
-	if (name === 'printer') {
+	if (name === 'cache') {
+		// Follow the same shelf through both bursts. Only the quiet gap
+		// between the first burst and the edit is cut.
+		await film('viral-link', 2, 6, { clip: 'original', pad: 3, skip: 9 });
+		await film('viral-link', 2, 8, { clip: 'replacement', pad: 3, skip: 16 });
+		await stitch(['original', 'replacement'], 'redis-revision');
+	} else if (name === 'printer') {
 		// One reserved socket, then three long renders overlapping
 		// with the preview in the fourth socket of an over-budget build.
 		await film('render-farm', 1, 5, { pad: 3, clip: 'dedicated' });

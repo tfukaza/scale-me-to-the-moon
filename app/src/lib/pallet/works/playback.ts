@@ -13,6 +13,8 @@ import { FlightTrace, trafficMarks } from './flight-trace';
 import { QueueLine } from '../../game/resources/broker';
 import type { TrafficStay } from '../../game/traffic';
 import type { Tray, Item } from '../yard';
+import type { EdgeRelease } from '../edge';
+import { live } from '../../game/resources/cache';
 
 export const missed = (m: Mark) =>
 	m.op === 'drop' || m.op === 'off' || (!!m.slip && (!m.slip.complete || m.slip.late));
@@ -59,7 +61,7 @@ export const timestamp = (n: number) =>
 	n >= 3600000
 		? Math.floor(n / day) + ' d ' + Math.floor((n % day) / 3600000) + ' h elapsed'
 		: amount(n) + ' ms';
-const shape = (m: Mark) => Math.abs(Math.floor(m.key)) % 3;
+const shape = (m: Mark) => Math.abs(Math.floor(m.stockKey ?? m.key)) % 3;
 export function connections(
 	receipt: Receipt,
 	shift: Shift,
@@ -108,7 +110,13 @@ function crate(m: Mark, span: number): Tray {
 		id: m.key,
 		side: 0,
 		landing: 0,
-		order: { at: m.at, key: shape(m), version: m.version ?? 1, write: m.op === 'write', limit: 0 },
+		order: {
+			at: m.at,
+			key: m.stockKey ?? shape(m),
+			version: m.version ?? 1,
+			write: m.op === 'write',
+			limit: 0,
+		},
 		stage: 'service',
 		start: m.at,
 		end: Math.max(m.at + 1, m.until ?? m.at + span),
@@ -125,6 +133,7 @@ interface Stroke {
 	until: number;
 	tray: Tray;
 	item: Item;
+	removed?: EdgeRelease;
 }
 export class StationView {
 	readonly intake = new Intake();
@@ -142,12 +151,13 @@ export class StationView {
 	loss?: Mark;
 	readonly shelf: Item[] = [];
 	readonly waiting: Mark[] = [];
+	cacheProgress = 0;
 	constructor(
 		readonly kind: Machine,
 		readonly indexOnDeck: number,
 		readonly span: number,
 		marks: readonly Mark[],
-		pace?: ReplayPace,
+		private readonly pace?: ReplayPace,
 		readonly encoder?: EncoderTrace,
 		fitted?: Fitted,
 	) {
@@ -163,13 +173,14 @@ export class StationView {
 			const m = receipt;
 			// A measured service always occupies its real interval. Brief
 			// acknowledgement strokes should finish before the next handoff.
+			const dwell = kind === 'cache' && m.purge ? 720 : 400;
 			const until =
-				m.until ?? (pace && m.op !== 'wait' ? pace.simulatedAt(pace.screenAt(m.at) + 400) : m.at + span);
+				m.until ?? (pace && m.op !== 'wait' ? pace.simulatedAt(pace.screenAt(m.at) + dwell) : m.at + span);
 			this.strokes.push({
 				mark: m,
 				until,
 				tray: crate(m, until - m.at),
-				item: { key: shape(m), version: m.version ?? 1 },
+				item: { key: m.stockKey ?? shape(m), version: m.version ?? 1 },
 			});
 			if (kind === 'app' && (m.op === 'wait' || m.op === 'drop'))
 				this.stays.push({
@@ -186,6 +197,27 @@ export class StationView {
 					lost: false,
 				});
 		}
+	}
+	// An eviction can have the wire opcode of a write or a copy. Never
+	// stock that command. Only a previously visible, removed record
+	// belongs in the release jaw, including when the rack shifts left.
+	private evict(s: Stroke) {
+		const slot = this.shelf.findIndex((row) => row.key === s.item.key);
+		s.removed = undefined;
+		if (slot < 0) return;
+		const item = this.shelf[slot];
+		if (s.mark.shelf?.some((row) => row.key === item.key && row.version === item.version)) return;
+		s.removed = { slot, item };
+		if (!s.mark.shelf) {
+			this.shelf.copyWithin(slot, slot + 1);
+			this.shelf.length--;
+		}
+	}
+	private expire(now: number) {
+		let kept = 0;
+		for (const item of this.shelf)
+			if (item.expires === undefined || live(item.expires, now)) this.shelf[kept++] = item;
+		this.shelf.length = kept;
 	}
 	private stock(s: Stroke) {
 		// Two exposed positions show the most recently handled record shapes.
@@ -234,10 +266,15 @@ export class StationView {
 				)
 					this.work = s;
 				if (this.kind === 'store' || this.kind === 'replica' || this.kind === 'cache') {
+					if (m.purge) {
+						this.expire(m.at);
+						this.evict(s);
+					}
 					if (m.shelf) {
 						this.shelf.length = 0;
 						for (const item of m.shelf) this.shelf.push(item);
 					} else if (
+						!m.purge &&
 						!m.wipe &&
 						(m.op === 'copy' || m.op === 'write' || (m.op === 'read' && (this.kind !== 'cache' || m.version)))
 					)
@@ -248,6 +285,19 @@ export class StationView {
 		if (this.loss && (this.loss.until ?? Infinity) <= now) this.loss = undefined;
 		if (this.reject && this.reject.at + this.span <= now) this.reject = undefined;
 		if (this.work && this.work.until <= now) this.work = undefined;
+		if (this.kind === 'cache') {
+			this.expire(now);
+			this.cacheProgress = 0;
+			if (this.work) {
+				// A cam on a momentary action moves evenly across replay pace
+				// boundaries. Measured work still follows the service interval.
+				const { mark, until } = this.work;
+				const scale = mark.until === undefined ? this.pace : undefined;
+				const start = scale ? scale.screenAt(mark.at) : mark.at;
+				const end = scale ? scale.screenAt(until) : until;
+				this.cacheProgress = end > start ? ((scale ? scale.screenAt(now) : now) - start) / (end - start) : 0;
+			}
+		}
 		this.waiting.length = 0;
 		for (let i = 0; i < this.index; i++) {
 			const s = this.strokes[i];

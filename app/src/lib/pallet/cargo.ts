@@ -33,12 +33,21 @@ export function dock(c: Pen, x: number, y: number, count: number) {
 }
 
 export function box(c: Pen, x: number, y: number, key: number, version: number) {
-	const index = key + (version >= 2 ? 3 : 0);
+	// The rack compares full record IDs. Only the artwork repeats every three parts.
+	const index = (key % 3) + (version >= 2 ? 3 : 0);
 	c.drawImage(sheet, index * 44, 224, 44, 36, x - 22, y - 35, 44, 36);
 }
 
-export function tray(c: Pen, x: number, y: number, key: number, version: number, loaded: boolean, write: boolean) {
-	const index = key + (write ? 3 : 0);
+export function tray(
+	c: Pen,
+	x: number,
+	y: number,
+	key: number,
+	version: number,
+	loaded: boolean,
+	write: boolean,
+) {
+	const index = (key % 3) + (write ? 3 : 0);
 	c.drawImage(sheet, index * 44, 260, 44, 36, x - 22, y - 34, 44, 36);
 	if (loaded) box(c, x, y - 7, key, version);
 }

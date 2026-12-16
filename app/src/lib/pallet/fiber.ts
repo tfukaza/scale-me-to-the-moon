@@ -25,7 +25,11 @@ export function wiring(b: Board, loadingBay = true) {
 		end = port(g, m, 'bottom');
 	const inlet = [start, { x: end.x, y: start.y }, end].map(project);
 	const lines = [
-		cableRun(port(g, m, 'top'), loadingBay ? unproject({ x: p - 59, y: top - 1 }) : port(p, top, 'bottom'), 'y'),
+		cableRun(
+			port(g, m, 'top'),
+			loadingBay ? unproject({ x: p - 59, y: top - 1 }) : port(p, top, 'bottom'),
+			'y',
+		),
 		cableRun(port(g, m, 'right'), port(p, bottom, 'left'), 'x'),
 	];
 	// Leave room for the copy/purge cable even on a portrait deck.
@@ -60,10 +64,38 @@ export function cableSamples(curve: readonly Point[]) {
 	return samples;
 }
 
+// The jacket is five pixels wide. Resolve two opposing two-pixel beams
+// inside it. Follow the local normal through elbows and hanging spans.
+// These are top-left pixels. Reflect about each sample's pixel centre.
+function strands(samples: readonly Point[]) {
+	const forward: Point[] = [],
+		back: Point[] = [];
+	for (let i = 0; i < samples.length; i++) {
+		const a = samples[Math.max(0, i - 4)],
+			b = samples[Math.min(samples.length - 1, i + 4)];
+		const dx = b.x - a.x,
+			dy = b.y - a.y;
+		const scale = 1.35 / (Math.hypot(dx, dy) || 1);
+		const u = Math.round(dy * scale - 0.5),
+			v = Math.round(-dx * scale - 0.5);
+		const { x, y } = samples[i];
+		forward.push({ x: x + u, y: y + v });
+		back.push({ x: x - 1 - u, y: y - 1 - v });
+	}
+	return { forward, back };
+}
+
 /** The geometry only determines where to draw the optical core. */
-export function fiber(c: Pen, images: Record<string, HTMLImageElement>, jacket: string, path: readonly Point[]) {
+export function fiber(
+	c: Pen,
+	images: Record<string, HTMLImageElement>,
+	jacket: string,
+	path: readonly Point[],
+	duplex = false,
+) {
 	const { mounts: points, pts: curve } = raisedCable(path);
 	const samples = cableSamples(curve);
+	const pair = duplex ? strands(samples) : undefined;
 	function plug(end: boolean, ctx = c, frontOnly = false) {
 		const p = points[end ? points.length - 1 : 0];
 		const facing = cableJackFacing(points, end);
@@ -81,10 +113,35 @@ export function fiber(c: Pen, images: Record<string, HTMLImageElement>, jacket: 
 			plug(false);
 			plug(true);
 		},
-		pulse(ctx: Pen, elapsed: number, reply = false, color = reply ? '#7ecbff' : '#6bffd5', trailFraction = 0) {
+		pulse(
+			ctx: Pen,
+			elapsed: number,
+			reply = false,
+			color = reply ? '#7ecbff' : '#6bffd5',
+			trailFraction = 0,
+		) {
 			if (elapsed < 0 || elapsed > messageHopMs + 6) return;
 			const front = Math.min(samples.length - 1, Math.round((elapsed / messageHopMs) * samples.length));
 			const alpha = elapsed > messageHopMs ? 1 - (elapsed - messageHopMs) / 6 : 1;
+			if (pair) {
+				const lane = reply ? pair.back : pair.forward;
+				// In a burst, repeated white tips or full-width afterglows
+				// wash out the opposing signal. Keep the colour to the tip.
+				const tail = elapsed >= messageHopMs ? Math.round(front * Math.min(1, trailFraction)) : 0;
+				ctx.fillStyle = color;
+				for (let i = tail; i > 16; i -= 2) {
+					const p = lane[reply ? lane.length - 1 - front + i : front - i];
+					ctx.globalAlpha = alpha * (0.04 + 0.15 * (1 - i / tail));
+					ctx.fillRect(p.x, p.y, 2, 2);
+				}
+				for (let i = Math.min(front, 16); i >= 0; i--) {
+					const p = lane[reply ? lane.length - 1 - front + i : front - i];
+					ctx.globalAlpha = alpha * (1 - i / 17);
+					ctx.fillRect(p.x, p.y, 2, 2);
+				}
+				ctx.globalAlpha = 1;
+				return;
+			}
 			// A compressed hop may fit between frames. Leave a dim trace back from the receiving
 			// socket on the same optical core, without extending the flight or moving its tip.
 			if (elapsed >= messageHopMs && trailFraction > 0 && alpha > 0) {

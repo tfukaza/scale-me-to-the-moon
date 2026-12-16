@@ -127,7 +127,10 @@ it('round-trips every board and preserves its verdict, even on rewind and fast-f
 						const time = arrival(pickup);
 						expect(departure(pickup), board.key).toBe(time);
 						run.seek(Math.max(0, time - 0.01));
-						expect(run.flights.visible.some((f) => f.mark === pickup), board.key).toBe(false);
+						expect(
+							run.flights.visible.some((f) => f.mark === pickup),
+							board.key,
+						).toBe(false);
 						run.seek(time, marks.indexOf(pickup));
 						const glow = run.flights.visible.find((f) => f.mark === pickup);
 						expect(glow?.strength, board.key).toBe(1);
@@ -152,3 +155,11 @@ it('round-trips every board and preserves its verdict, even on rewind and fast-f
 	expect(pickups).toBeGreaterThan(0);
 	expect(crossings + pickups).toBeGreaterThanOrEqual(200);
 }, 30000);
+
+it('lets a player follow the first reuse on each side of an edit and the refill between them', () => {
+	const { pace } = playback('viral-link/2');
+	for (const start of [850, 854, 858, 862, 1804, 1808, 1816, 1820, 1850, 1854, 1858, 1862]) {
+		expect(pace.screenAt(start + 4) - pace.screenAt(start)).toBeGreaterThanOrEqual(250);
+	}
+	expect(pace.length).toBeLessThanOrEqual(24000.00001);
+});

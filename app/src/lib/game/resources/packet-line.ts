@@ -334,11 +334,16 @@ export class PacketLine {
 			else this.route(d, pad, pad, service);
 		});
 	}
-	private edgeStock() {
+	private edgeStock(mark: Mark, address: string) {
 		const items: { key: number; version: number }[] = [];
-		for (const item of this.copies.values())
-			if (this.now < item.expires) items.push({ key: item.key % 3, version: item.version });
-		return items;
+		mark.stockKey = mark.key;
+		mark.cacheSlot = -1;
+		for (const item of this.copies.values()) {
+			if (!live(item.expires, this.now)) continue;
+			if (item.code === address) mark.cacheSlot = items.length;
+			items.push({ key: item.key, version: item.version });
+		}
+		mark.shelf = items;
 	}
 	private probe(d: Demand, pad: number) {
 		const address = this.address(d);
@@ -352,7 +357,7 @@ export class PacketLine {
 		const edge = this.load.edge!;
 		if (saved) {
 			this.stats.hits++;
-			this.mark(
+			const hit = this.mark(
 				edge,
 				'read',
 				d.key,
@@ -360,10 +365,11 @@ export class PacketLine {
 				pad,
 				this.now + hop,
 				saved.version,
-			).shelf = this.edgeStock();
+			);
+			this.edgeStock(hit, address);
 			this.returnTo(d, pad, edge, saved, 'cache');
 		} else {
-			this.mark(edge, 'read', d.key, 'Miss ' + address + ' · fetch from owner', pad).shelf = this.edgeStock();
+			this.edgeStock(this.mark(edge, 'read', d.key, 'Miss ' + address + ' · fetch from owner', pad), address);
 			this.route(d, pad, edge);
 		}
 	}
@@ -506,7 +512,7 @@ export class PacketLine {
 								);
 							}
 						}
-						this.mark(
+						const fillMark = this.mark(
 							source,
 							'copy',
 							d.key,
@@ -514,7 +520,8 @@ export class PacketLine {
 							target,
 							undefined,
 							version,
-						).shelf = this.edgeStock();
+						);
+						this.edgeStock(fillMark, code);
 						this.returnTo(d, pad, source, row, via);
 					});
 				else this.returnTo(d, pad, target, row, via);
@@ -555,7 +562,7 @@ export class PacketLine {
 					target,
 				);
 				purge.purge = true;
-				purge.shelf = this.edgeStock();
+				this.edgeStock(purge, row.code);
 			});
 		if (p.embedded || !p.copy || disk || !p.sync)
 			this.returnTo(d, pad, target, row, disk && !p.embedded ? 'secondary' : 'primary');

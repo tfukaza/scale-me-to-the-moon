@@ -57,6 +57,9 @@ export class ReplayPace implements ReplayScale {
 		const seen = new Set<string>();
 		let firstReply = true;
 		let firstTransfer = true;
+		let firstReuse = true;
+		let edit: number | undefined;
+		let afterEdit = true;
 		function cover(start: number, end: number, priority: number) {
 			if (start >= duration || start >= end) return;
 			boundaries.push({ at: start, priority, change: 1 });
@@ -85,6 +88,16 @@ export class ReplayPace implements ReplayScale {
 			finish = Math.min(duration, write?.until ?? 0);
 		const stretch = finish > begin ? Math.min(800 / (finish - begin), detail - base) : 0;
 		if (stretch > 0) cover(begin, finish, 0);
+		// The first invalidation sends the next caller back to storage.
+		// Protect the observed miss and refill even on a familiar route.
+		const purge = marks.find((m) => m.purge);
+		if (purge) {
+			const same = (m: Mark) =>
+				m.pad === purge.pad && (m.stockKey ?? m.key) === (purge.stockKey ?? purge.key);
+			const probe = marks.find((m) => m.at > purge.at && m.op === 'read' && same(m));
+			const refill = probe && marks.find((m) => m.at >= probe.at && m.op === 'copy' && !m.purge && same(m));
+			if (probe && refill && refill.at - probe.at <= 100) cover(departure(probe), refill.at + settle, 2);
+		}
 		for (const m of marks) {
 			if (m.from !== undefined && m.from !== m.pad) {
 				const route = m.from + '/' + m.pad + '/' + m.op;
@@ -108,6 +121,23 @@ export class ReplayPace implements ReplayScale {
 				// second job already has visible work between its handoffs.
 				if (m.at - m.request.at <= 100) cover(Math.max(0, m.request.at), m.at + settle, 2);
 				firstReply = false;
+			}
+			// A warm lookup can take exactly the same return path as a fill.
+			// Let one reuse play all the way back to the dock, and one more
+			// after an edit. A stale hit gets the same time as a fresh hit.
+			if (m.request?.operation === 'Update' && m.slip && edit === undefined) edit = m.at;
+			if (
+				m.request?.operation === 'Read' &&
+				m.slip &&
+				m.at - m.request.at <= 100 &&
+				m.order?.actual.some((piece) => piece.via === 'cache')
+			) {
+				const later = edit !== undefined && m.request.at >= edit;
+				if (firstReuse || (later && afterEdit)) {
+					cover(m.request.at, m.at + settle, 2);
+					firstReuse = false;
+					if (later) afterEdit = false;
+				}
 			}
 		}
 		boundaries.sort((a, b) => a.at - b.at);

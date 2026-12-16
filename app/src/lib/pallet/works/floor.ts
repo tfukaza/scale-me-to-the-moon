@@ -250,10 +250,10 @@ export function waitingStack(c: CanvasRenderingContext2D, x: number, y: number, 
 	for (let j = 0; j < Math.min(3, waiting.length); j++) {
 		const mark = waiting[j];
 		if (mark.waitingFor === 'read') {
-			tray(c, x, y, mark.key % 3, 1, false, false);
+			tray(c, x, y, mark.stockKey ?? mark.key, 1, false, false);
 			y -= 7;
 		} else {
-			box(c, x, y, mark.key % 3, 1);
+			box(c, x, y, mark.stockKey ?? mark.key, mark.version ?? 1);
 			y -= 11;
 		}
 	}
@@ -266,6 +266,7 @@ const light = {
 	job: '#82e5c4',
 	request: '#d2d9ce',
 };
+const duplexLight = { ...light, request: '#fff5dc', reply: '#64f6ff' };
 const noop = () => {};
 export function printFloor(
 	canvas: HTMLCanvasElement,
@@ -306,25 +307,29 @@ export function printFloor(
 			a.drawImage(all.foundation, 160, 0, 160, 160, x - 80, y - 126, 160, 160);
 	}
 	for (const [k, [i, j]] of play.wires.entries()) {
+		const key = i * 10 + j;
 		const cable = fiber(
 			a,
 			all,
 			stations[j].kind === 'queue' ? '#bda89e' : stations[i].kind === 'store' ? '#5ce3bb' : '#9bcaeb',
 			runs[k],
+			play.flights.duplex.has(key),
 		);
 		cable.install();
 		if (platforms.has(i)) aprons[i].push(() => cable.frontPlug(c, false));
 		if (platforms.has(j)) aprons[j].push(() => cable.frontPlug(c, true));
-		lines.set(i * 10 + j, cable);
+		lines.set(key, cable);
 	}
 	const dockBays = coords.map(({ x, y }) => [dockSlot(x, y, 0), dockSlot(x, y, 1)]);
 	const moduleBank = shift.card.sockets.some((s) => s.module);
 	const split = stations.some((s) => s.broker?.lines.length === 2);
 	const sources = stations.map((_, i) => (split ? receipt.fitted?.[i]?.sources : undefined));
 	const plugs = play.pinsByPad.map((sockets, i) => {
-		// Keep the encoder drawer and the sorter's gate row clear.
+		// The cache release chamber, encoder drawer and sorter gate
+		// already occupy the front service wall.
 		if (
 			platforms.has(i) ||
+			stations[i].kind === 'cache' ||
 			receipt.fitted?.[i]?.offline ||
 			stations[i].encoder ||
 			faces[i] === printerArt ||
@@ -416,7 +421,8 @@ export function printFloor(
 		const screen = play.pace.screenAt(now);
 		const t = reduced ? 0 : screen / 8;
 		for (const f of play.flights.visible) {
-			lines.get(f.cable)?.pulse(c, f.elapsed, f.reverse, light[f.hue], f.strength);
+			const palette = play.flights.duplex.has(f.cable) ? duplexLight : light;
+			lines.get(f.cable)?.pulse(c, f.elapsed, f.reverse, palette[f.hue], f.strength);
 		}
 		for (const i of order) {
 			const { x, y } = coords[i],
@@ -426,7 +432,11 @@ export function printFloor(
 				failed = !!s.reject || !!s.loss;
 			const ratio =
 				s.worker?.ratio ??
-				(s.work && m ? Math.min(0.999, Math.max(0, (now - m.at) / (s.work.until - m.at))) : 0);
+				(s.kind === 'cache'
+					? s.cacheProgress
+					: s.work && m
+						? Math.min(0.999, Math.max(0, (now - m.at) / (s.work.until - m.at)))
+						: 0);
 			const platform = platforms.get(i);
 			if (platform && play.modules) {
 				platform(play.modules, reduced, preview, screen);
@@ -657,14 +667,17 @@ export function printFloor(
 								x,
 								y,
 								s.shelf,
-								m?.purge ? undefined : s.work?.tray,
+								m?.purge || m?.stage === 'Refused' ? undefined : s.work?.tray,
 								now,
 								reduced,
-								m?.op === 'copy' || m?.purge ? Math.min(4, phase) : -1,
+								m?.op === 'copy' || m?.purge ? Math.min(4, phase) : 0,
 								!!m?.purge,
 								failed,
 								noop,
-								m?.op === 'copy',
+								m?.op === 'copy' && !m.purge && m.cacheSlot !== -1,
+								s.cacheProgress,
+								s.work?.removed,
+								m?.cacheSlot,
 							);
 							break;
 						case 'worker':

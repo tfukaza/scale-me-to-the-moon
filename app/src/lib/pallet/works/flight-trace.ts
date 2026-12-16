@@ -36,6 +36,8 @@ export interface Flight {
 export class FlightTrace {
 	readonly legs: Flight[] = [];
 	readonly visible: Flight[] = [];
+	/** Light two strands only where traffic actually crosses in flight. */
+	readonly duplex = new Set<number>();
 	private time = -Infinity;
 	private next = 0;
 
@@ -78,6 +80,15 @@ export class FlightTrace {
 			(a, b) =>
 				a.start - b.start || a.end - b.end || a.cable - b.cable || Number(a.reverse) - Number(b.reverse),
 		);
+		// Keep the optical paths fixed from plug to plug, including on rewind.
+		// Touching intervals and fading receiving lights aren't concurrent flights.
+		const ends = new Map<number, number>();
+		for (const f of this.legs) {
+			if (f.start === f.end) continue;
+			const lane = 2 * f.cable + Number(f.reverse);
+			if ((ends.get(lane ^ 1) ?? 0) > f.start) this.duplex.add(f.cable);
+			ends.set(lane, Math.max(f.end, ends.get(lane) ?? 0));
+		}
 	}
 
 	seek(now: number) {

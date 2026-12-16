@@ -58,9 +58,15 @@ it('separates overflow before the fiber from rack drops and prices two alternate
 	expect(measure([1, 1, 1, 2])).toEqual([0, 0, 8, 21]);
 });
 it('retaining an old clone saves a lookup but sends ten wrong packages', () => {
-	const measure = (purge: number) => run('midnight-drop/2', [0, 0, 0, 1, purge]).checks.map((c) => c.value);
-	expect(measure(0)).toEqual([11, 1, 10, 7]);
-	expect(measure(1)).toEqual([21, 2, 0, 7]);
+	const kept = run('midnight-drop/2', [0, 0, 0, 1, 0]);
+	const purged = run('midnight-drop/2', [0, 0, 0, 1, 1]);
+	expect(kept.checks.map((c) => c.value)).toEqual([11, 1, 10, 7]);
+	expect(purged.checks.map((c) => c.value)).toEqual([21, 2, 0, 7]);
+	const stale = kept.marks.filter((m) => m.diagnosis);
+	expect(stale).toHaveLength(10);
+	expect(stale[0].diagnosis).toEqual({ pad: 3, summary: 'Kit 1 · /1 · Cached v1 · need v2' });
+	expect(stale[0].input?.text).toContain('Save receipt · PostgreSQL v2');
+	expect(purged.marks.some((m) => m.diagnosis)).toBe(false);
 });
 
 const [maker, hot] = juniorIndex.cards;
@@ -79,13 +85,20 @@ for (const card of [maker, hot, cone]) {
 		}
 		expect(juniorIndex.run(alt, pins, 7143)).toEqual(r);
 		expect(juniorIndex.run({ ...alt, goals: [] }, pins, 7143).marks).toEqual(r.marks);
-		const page = r.review!.box;
+		const query = card.orders.find((order) => 'by' in order)!;
+		const key = card.orders.indexOf(query);
+		const pageFrom = (result: typeof r) =>
+			result.marks.find((m) => m.key === key && m.op === 'reply' && m.pad === 0)!;
+		const page = pageFrom(r);
 		expect(page.request?.order.actual).toEqual([]);
 		expect(page.order?.actual).toHaveLength(10);
+		expect(page.order?.actual.map((part) => part.key)).toEqual(
+			query.expected.map((row) => row.id + '/' + row.cone),
+		);
 		const reversed = alt.orders.map((o) => ('by' in o ? { ...o, expected: [...o.expected].reverse() } : o));
 		const wrong = juniorIndex.run({ ...alt, orders: reversed }, pins, 7143);
-		expect(wrong.review!.box.order!.actual).toEqual(page.order!.actual);
-		expect(wrong.review!.box.slip!.complete).toBe(false);
+		expect(pageFrom(wrong).order!.actual).toEqual(page.order!.actual);
+		expect(pageFrom(wrong).slip!.complete).toBe(false);
 		expect(wrong.checks.every(passes)).toBe(false);
 	});
 }

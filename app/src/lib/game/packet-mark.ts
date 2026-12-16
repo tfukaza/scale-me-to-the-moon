@@ -69,8 +69,12 @@ export interface Mark {
 	slip?: PackingSlip;
 	wipe?: boolean;
 	purge?: boolean;
+	/** Physical record identity when key tracks an individual request or delivery. */
+	stockKey?: number;
+	/** Exact address selected in the exposed cache snapshot. A miss selects -1. */
+	cacheSlot?: number;
 	/** Actual exposed stock after a cache mutation or when a storage slot opens. */
-	shelf?: readonly { key: number; version: number }[];
+	shelf?: readonly { key: number; version: number; expires?: number }[];
 	queue?: { pool: number; processor: number; service: number };
 	/** The storage operation requested at admission, before the row is looked up. */
 	waitingFor?: 'read' | 'write';

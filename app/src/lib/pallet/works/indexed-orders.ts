@@ -1,8 +1,9 @@
-import { fill, lookup } from '../../game/resources/cache';
+import { fill, live, lookup } from '../../game/resources/cache';
 import { inspectOrder, inspectPage, piece, requestSlip } from '../../game/resources/order';
 import { RowStore } from '../../game/resources/rows';
 import { messageHopMs as hop } from '../../game/traffic';
 import { fit, type Port } from './fitting';
+import { reviewIndexed } from './indexed-evidence';
 import { Trial, type Goal } from './records-core';
 import type { Mark, OrderCard } from './types';
 
@@ -45,22 +46,46 @@ export function runIndexed(card: IndexedCard, pins: readonly number[], seed: num
 	);
 	for (const row of card.initial) store.seed(row);
 	const copies = new Map<number, { row: Blueprint; expires: number }>();
+	// Redis exposes the last two live rows in the cache's own LRU order.
+	const rack = () => {
+		const rows = [];
+		for (const [key, { row, expires }] of copies)
+			if (live(expires, t.now)) rows.push({ key, version: row.revision, expires });
+		return rows.slice(-2);
+	};
 	const misses = new Map<string, Mark>();
 	let review: Mark | undefined,
 		hits = 0,
 		entries = 0;
 	t.count('lease', 48 + (p.unit === 1 ? 8 : 0) + (p.shelf ? 5 : 0));
 
-	function reserve(node: number, units: number, key: number, op: 'write' | 'read' | 'copy') {
+	function reserve(
+		node: number,
+		units: number,
+		key: number,
+		op: 'write' | 'read' | 'copy',
+		from: 1 | 3 | undefined,
+		version?: number,
+	) {
 		const work = units * p.unit;
 		const start = t.lanes.reserve(node, t.now, work);
 		const label = 'Shard ' + (node + 1) + ' · ';
 		if (start > t.now) {
-			const wait = t.mark(t.now, 2, 'wait', key, label + (start - t.now) + ' ms in queue', 1, start);
+			const wait = t.mark(t.now, 2, 'wait', key, label + (start - t.now) + ' ms in queue', from, start);
+			wait.workerSlot = node;
 			if (op !== 'copy') wait.waitingFor = op;
 		}
 		const action = op === 'write' ? 'store row' : op === 'copy' ? 'update index' : 'read';
-		t.mark(start, 2, op, key, label + action + ' · ' + work + ' ms', 1, start + work);
+		t.mark(
+			start,
+			2,
+			op,
+			key,
+			label + action + ' · ' + work + ' ms',
+			start > t.now ? undefined : from,
+			start + work,
+			version,
+		).workerSlot = node;
 		return start + work;
 	}
 
@@ -94,6 +119,7 @@ export function runIndexed(card: IndexedCard, pins: readonly number[], seed: num
 				1,
 			);
 			Object.assign(m, result, { request });
+			if (!('by' in order)) m.version = rows[0]?.revision;
 			if (ok) t.count(metric);
 			else if (!misses.has(metric)) misses.set(metric, m);
 			if ('by' in order) review = m;
@@ -108,17 +134,35 @@ export function runIndexed(card: IndexedCard, pins: readonly number[], seed: num
 					false,
 					(node, units, commit) => {
 						if (secondary) entries++;
-						const finish = reserve(node, units, key, secondary ? 'copy' : 'write');
+						// Updating a secondary index is local to PostgreSQL.
+						const finish = reserve(
+							node,
+							units,
+							key,
+							secondary ? 'copy' : 'write',
+							secondary ? undefined : 1,
+							order.row.revision,
+						);
 						secondary = true;
 						t.at(finish, commit);
 					},
 					() => {
 						const stored = store.primary.get(order.row.id);
-						t.mark(t.now + hop, 1, 'reply', key, 'Committed blueprint ' + order.row.id, 2);
+						t.mark(t.now + hop, 1, 'reply', key, 'Committed blueprint ' + order.row.id, 2).version =
+							stored?.revision;
 						if (p.purge && p.shelf)
 							t.at(t.now + hop, () => {
-								if (copies.delete(order.row.id))
-									t.mark(t.now, 3, 'work', key, 'Evicted the previous copy of ' + order.row.id, 2);
+								if (!copies.delete(order.row.id)) return;
+								const evict = t.mark(
+									t.now,
+									3,
+									'work',
+									key,
+									'Evicted the previous copy of ' + order.row.id,
+									2,
+								);
+								evict.purge = true;
+								evict.shelf = rack();
 							});
 						t.at(t.now + 2 * hop, () =>
 							ship(
@@ -153,9 +197,10 @@ export function runIndexed(card: IndexedCard, pins: readonly number[], seed: num
 					? { field: query.by, value: query.value, order: latest, limit: query.take }
 					: { field: 'id', value: query.id, order: [], limit: 1 },
 			);
+			const version = page ? undefined : plan.found[0]?.revision;
 			let end = t.now;
 			for (const [i, node] of plan.nodes.entries())
-				end = Math.max(end, reserve(node, plan.work[i], key, 'read'));
+				end = Math.max(end, reserve(node, plan.work[i], key, 'read', cached ? 3 : 1, version));
 			const description = page
 				? (indexed
 						? stamp(query.by, query.value) +
@@ -172,8 +217,18 @@ export function runIndexed(card: IndexedCard, pins: readonly number[], seed: num
 			const merge = page ? plan.nodes.length * 2 : 0;
 			if (cached && !page)
 				t.at(end + hop, () => {
-					if (plan.found[0]) fill(copies, query.id, { row: plan.found[0], expires: t.now + 8000 }, t.now, 32);
-					t.mark(t.now, 3, 'copy', key, 'Fill ' + query.id, 2);
+					const row = plan.found[0];
+					if (row) fill(copies, query.id, { row, expires: t.now + 8000 }, t.now, 32);
+					const back = t.mark(
+						t.now,
+						3,
+						row ? 'copy' : 'reply',
+						key,
+						(row ? 'Fill ' : 'No row ') + query.id,
+						2,
+					);
+					back.version = version;
+					back.shelf = rack();
 				});
 			const back = end + (cached ? 2 : 1) * hop;
 			t.mark(
@@ -184,15 +239,19 @@ export function runIndexed(card: IndexedCard, pins: readonly number[], seed: num
 				description + (merge ? ' · combine in ' + merge + ' ms' : ''),
 				cached ? 3 : 2,
 				back + merge,
+				version,
 			);
 			t.at(back + merge + hop, () => ship(plan.found, 2, description, indexed));
 		}
 		if (cached)
 			t.at(at + 2 * hop, () => {
 				const copy = lookup(copies, order.id, t.now);
-				t.mark(t.now, 3, 'read', key, copy ? 'Redis hit' : 'Miss · fetch by ID', 1);
+				const hit = t.mark(t.now, 3, 'read', key, copy ? 'Redis hit' : 'Miss · fetch by ID', 1);
+				hit.shelf = rack();
 				if (copy) {
 					hits++;
+					hit.version = copy.row.revision;
+					t.mark(t.now + hop, 1, 'reply', key, 'Redis v' + copy.row.revision, 3).version = copy.row.revision;
 					t.at(t.now + 2 * hop, () =>
 						ship([copy.row], 3, 'ID ' + order.id + ' · Redis v' + copy.row.revision),
 					);
@@ -201,11 +260,20 @@ export function runIndexed(card: IndexedCard, pins: readonly number[], seed: num
 		else t.at(at + 2 * hop, () => read(order));
 	}
 	const receipt = t.finish(card.goals, 1);
+	// The request serial links each handoff. The same blueprint can travel
+	// on many independent calls without occupying another shelf position.
+	for (const m of receipt.marks) {
+		const order = card.orders[m.key];
+		if ('by' in order) continue;
+		m.stockKey = 'row' in order ? order.row.id : order.id;
+		if ('row' in order && m.op === 'work' && m.pad === 1) m.version = order.row.revision;
+	}
 	receipt.fitted = card.pads.map((_, i) => ({ offline: i === 3 && !p.shelf }));
 	for (const [i, goal] of card.goals.entries()) {
 		const miss = misses.get(goal[0]);
 		if (miss) receipt.checks[i].focus = receipt.marks.indexOf(miss);
 	}
 	if (review) receipt.review = { box: review, note: entries + ' index writes · ' + hits + ' cache hits' };
+	reviewIndexed(receipt, card.orders);
 	return receipt;
 }

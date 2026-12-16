@@ -836,7 +836,7 @@
 {#snippet review()}
 	{#if compared.wait >= 0 && (play.passed || check.resource !== 'cpu') && (compared.delta || play.problem < 0 || (incident?.slip?.late && receipt.marks[compared.wait].queue))}
 		<div class="row wait">
-			<button onclick={() => jump(compared.wait)}>Trace wait</button>{compared.delta ||
+			<button onclick={() => jump(compared.wait)}>Longest wait</button>{compared.delta ||
 				receipt.marks[compared.wait].text}
 		</div>
 	{/if}

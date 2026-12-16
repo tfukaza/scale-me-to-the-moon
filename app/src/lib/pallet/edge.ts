@@ -6,6 +6,10 @@ import model from './edge.json';
 export const edgeArt = '/machines/pallet-edge.png';
 type Point = [number, number];
 const datum = -16;
+export interface EdgeRelease {
+	readonly slot: number;
+	readonly item: Item;
+}
 
 // Each mounting location comes from its own projection in the foundry.
 // Landing and chamber return the loaded carton's bottom, not the tray lip.
@@ -41,6 +45,42 @@ export function swing(
 	stamp(c, art, x, y, model.shoe[step]);
 	return [x + dx, y + datum + dy + 7];
 }
+
+// An invalidation takes the original, with no customer pallet. The shoe
+// collects it under the same claw and swings it into the disposal jaws.
+const onShoe = 0.36;
+const inJaws = 0.78;
+const clamp = (v: number) => Math.max(0, Math.min(1, v));
+
+function discard(
+	c: Pen,
+	art: HTMLImageElement,
+	x: number,
+	y: number,
+	removed: EdgeRelease,
+	pick: number,
+	progress: number,
+	closing: number,
+) {
+	const { key, version } = removed.item;
+	const step = Math.round(20 * clamp((progress - onShoe) / (inJaws - onShoe)));
+	const [u, v] = progress < onShoe ? model.records[pick] : model.path[step];
+	const bottom = y + datum + v + 7;
+	if (step < 20) {
+		stamp(c, art, x, y, model.shoe[step]);
+		box(c, x + u, bottom, key, version);
+		return;
+	}
+	// The aperture covers the lower part of the carton as it sinks.
+	const depth = Math.round(28 * closing);
+	c.save();
+	c.beginPath();
+	c.rect(x + u - 16, bottom - 32, 32, 32);
+	c.clip();
+	box(c, x + u, bottom + depth, key, version);
+	c.restore();
+}
+
 export function drawEdge(
 	c: Pen,
 	art: HTMLImageElement,
@@ -55,37 +95,59 @@ export function drawEdge(
 	alarm: boolean,
 	mount: Mount,
 	copying = false,
+	stroke?: number,
+	removed?: EdgeRelease,
+	cacheSlot?: number,
 ) {
 	const order = job?.order;
-	let slot = 0;
-	while (slot < records.length && records[slot].key !== order?.key) slot++;
+	let slot = cacheSlot ?? 0;
+	if (cacheSlot === undefined)
+		while (slot < records.length && records[slot].key !== order?.key) slot++;
+	if (slot < 0) slot = records.length;
 	const hit = !!order && !order.write && slot < records.length;
 	// Local reads lower a duplicate. A fill runs the pickup from the tray to
 	// the shelf, leaving the newly stored carton there as the shoe retracts.
 	const handling = !!order && (copying || hit);
 	slot = Math.min(slot, model.slots.length - 1);
-	const progress =
-		job && job.end > job.start
-			? still
-				? 0.5
-				: Math.min(1, Math.max(0, (now - job.start) / (job.end - job.start)))
-			: 0;
+	const progress = still
+		? 0.5
+		: clamp(stroke ?? (job && job.end > job.start ? (now - job.start) / (job.end - job.start) : 0));
+	const release =
+		purge && !still && progress < 1 && removed && model.slots[removed.slot] ? removed : undefined;
+	const closing = release ? clamp((progress - inJaws) / (1 - inJaws)) : 0;
 	const step = Math.round(12 * (copying ? 1 - progress : progress));
-	const pick = handling ? slot * 13 + step : 0;
+	const pick = release
+		? release.slot * 13 + Math.round(12 * clamp(progress / onShoe))
+		: handling
+			? slot * 13 + step
+			: 0;
 	// A miss exposes an empty bypass hatch. No retrieval on refused writes.
 	const gate = order && !order.write && !handling ? Math.round(5 * Math.sin(Math.PI * progress)) : 0;
 	stamp(c, art, x, y, model.case[0]);
 	stamp(c, art, x, y, model.gate[gate]);
 	if (phase >= 0) {
-		const jaw = copying && !still ? Math.round(4 * Math.sin(Math.PI * progress)) : phase;
+		const jaw = release
+			? Math.round(4 * closing)
+			: copying && !still
+				? Math.round(4 * Math.sin(Math.PI * progress))
+				: phase;
 		stamp(c, art, x, y, model.copy[jaw + (purge ? 5 : 0)]);
 	}
 	stamp(c, art, x, y, model.rail[pick]);
 	if (!handling || !step || step === 12) stamp(c, art, x, y, model.claw[pick]);
 	for (let i = 0; i < Math.min(records.length, model.slots.length); i++) {
 		if (copying && i === slot && step >= 2) continue;
-		const item = records[i],
-			[u, v] = model.slots[i];
+		const item = records[i];
+		let [u, v] = model.slots[i];
+		// The snapshot has already compacted. Let the claw clear the shelf
+		// before moving a surviving carton forward to its new pocket.
+		if (release && i >= release.slot && progress < 0.6) {
+			const prior = model.slots[i + 1];
+			if (!prior) continue;
+			const slide = clamp((progress - onShoe) / (0.6 - onShoe));
+			u = Math.round(prior[0] + (u - prior[0]) * slide);
+			v = Math.round(prior[1] + (v - prior[1]) * slide);
+		}
 		box(c, x + u, y + datum + v + 7, item.key, item.version);
 	}
 	if (order) {
@@ -99,6 +161,7 @@ export function drawEdge(
 		const saved = copying ? job.order : records[slot];
 		box(c, x + u, y + datum + v + 7, saved.key, saved.version);
 	}
+	if (release) discard(c, art, x, y, release, pick, progress, closing);
 	if (job) mount(job, x + model.table[0], y + datum + model.table[1] + 8);
 	stamp(c, art, x, y, model.alarm[Number(alarm)]);
 }

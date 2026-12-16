@@ -231,6 +231,8 @@ it('shows which address a purge touched and which one the original ticket still 
 		order: { actual: [] },
 	});
 	expect(split.review?.box.input?.text).toContain('/1/v2');
+	expect(split.review?.box.diagnosis).toEqual({ pad: 3, summary: 'Kit 1 · /1/v1 · Cached v1 · need v2' });
+	expect(fixed.review?.box.diagnosis).toBeUndefined();
 	expect(split.review?.box.at).toBe(246);
 	expect(fixed.review?.box.at).toBe(286);
 	expect(kept.review?.box.at).toBe(246);
@@ -324,4 +326,14 @@ it('reverses the eviction tradeoff by changing only the final visitor', () => {
 			expect(ttl.review?.box.input?.order.actual.map((p) => p.key)).toEqual([3, 3]);
 			expect(ttl.review?.box.text).toContain('expired at 180 ms');
 		}
+});
+
+it('looks up the complete versioned address even when both cartons use the same part', () => {
+	const r = measure('edge-cdn/3', [1, 1, 1]);
+	const miss = r.marks.find((m) => m.at === 183 && m.pad === 3 && m.op === 'read')!;
+	expect(miss.cacheSlot).toBe(-1);
+	expect(miss.shelf?.[0].version).toBe(1);
+	const hit = r.marks.find((m) => m.at === 263 && m.pad === 3 && m.op === 'read')!;
+	expect(hit.shelf?.[hit.cacheSlot!].version).toBe(1);
+	expect(hit.shelf?.some((row) => row.version === 2)).toBe(true);
 });

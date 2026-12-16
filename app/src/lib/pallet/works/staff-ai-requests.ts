@@ -1,15 +1,40 @@
 import { AIWorkload, type WorkObserver } from '../../campaign/ai-workload';
 import { equipment } from '../../campaign/equipment';
 import type { Target } from '../../campaign/runtime';
+import { live } from '../../game/resources/cache';
 import { inspectOrder, piece, requestSlip, type Piece } from '../../game/resources/order';
 import type { Orders, StationSettings } from './staff-ai';
 import { Dock } from './staff-ai-trace';
-import type { Fitted } from './types';
+import type { Fitted, Mark } from './types';
 
 const docs = ['Cone specs', 'Fin draft', 'Nozzle limit', 'Capsule guide'];
 const firstToken = 'First token p95 (ms)';
 const packs = (stamp: Piece, amount: number) => Array.from({ length: amount }, () => ({ ...stamp }));
 const units = (part: number) => (part === 4 ? 20 : 24);
+
+/** Show the two most recently handled answers, never request serials. The
+ * observer reports hit/miss at admission and publishes a fill at completion.
+ * In particular, reading an answer does not renew its expiry. */
+function answerShelf(marks: readonly Mark[], ttl: number) {
+	const visible = new Map<number, { version: number; expires: number }>();
+	for (const m of marks) {
+		if (m.pad !== 3 || m.stockKey === undefined) continue;
+		const key = m.stockKey;
+		const previous = visible.get(key);
+		visible.delete(key);
+		if (m.op === 'copy' && m.version !== undefined)
+			visible.set(key, { version: m.version, expires: m.at + ttl });
+		else if (previous && (m.version !== undefined || m.stage === 'Refused')) visible.set(key, previous);
+		const rows = [];
+		for (const [id, row] of visible)
+			if (live(row.expires, m.at) && (m.op !== 'read' || id !== key)) rows.push({ key: id, ...row });
+		// A hit is decided at admission. Its selected answer can be on
+		// the pickup arm after expiry without renewing the stored copy.
+		if (m.op === 'read' && m.version !== undefined)
+			rows.push({ key, version: m.version, expires: Math.max(previous?.expires ?? 0, m.until ?? m.at) });
+		m.shelf = rows.slice(-2);
+	}
+}
 
 export function runOrders(load: Orders, s: StationSettings, goals: readonly Target[], seed: number) {
 	const { change, orders } = load;
@@ -61,24 +86,39 @@ export function runOrders(load: Orders, s: StationSettings, goals: readonly Targ
 				: '#' + key + ' · ' + (stamp.part === 4 ? amount + ' tanks' : '1 cone');
 			const slip = requestSlip(at, 'Read', search ? 'Blueprint' : 'Package', label, [stamp]);
 			dock.offer(key, slip, label + ' requested');
-			dock.mark({ at: at + 4, from: 0, pad: 1, key, op: 'work', until: at + 44, text: 'Node.js · ' + label });
+			const work = dock.mark({
+				at: at + 4,
+				from: 0,
+				pad: 1,
+				key,
+				op: 'work',
+				until: at + 44,
+				text: 'Node.js · ' + label,
+			});
+			if (search) work.stockKey = requests[i].key;
 		},
 		lookup(i, revoked, denied, cached, revision, current, end) {
 			reads.set(i, { revoked, denied, cached, revision, current });
 			const key = i + 1,
-				at = dock.request(key).at;
+				at = dock.request(key).at,
+				stockKey = requests[i].key;
 			dock.mark({
 				key,
+				stockKey,
 				at: at + 52,
+				until: at + 60,
 				from: 1,
 				pad: 3,
-				op: 'read',
+				op: denied ? 'work' : 'read',
+				stage: denied ? 'Refused' : undefined,
+				version: cached && !denied ? revision : undefined,
 				text: denied ? 'Access refused' : cached ? 'Saved answer v' + revision : 'No saved answer',
 			});
 			if (!denied && !cached) {
 				const m = dock.mark({
 					key,
-					at: at + 60,
+					stockKey,
+					at: at + (s.index ? 64 : 60),
 					from: 1,
 					pad: s.index ? 5 : 2,
 					op: 'read',
@@ -178,10 +218,23 @@ export function runOrders(load: Orders, s: StationSettings, goals: readonly Targ
 					order: inspectOrder(wanted, wanted).order,
 					empty: 'No access',
 				};
-				if (!denied && !cached)
+				m.stockKey = requests[i].key;
+				if (!denied) m.version = revision;
+				if (denied !== revoked) m.diagnosis = { pad: 1, summary: request.address + ' · ' + outcome };
+				else if (!denied && revision !== current)
+					m.diagnosis = { pad: cached ? 3 : s.index ? 5 : 2, summary: request.address + ' · ' + outcome };
+				// An edit can invalidate a reserved answer during generation.
+				const removed =
+					s.invalidate &&
+					change &&
+					change.edited === m.stockKey &&
+					request.at < change.at &&
+					end >= change.at;
+				if (!denied && !cached && !removed)
 					dock.mark({
 						at: end,
 						key,
+						stockKey: m.stockKey,
 						pad: 3,
 						from: 1,
 						op: 'copy',
@@ -223,6 +276,7 @@ export function runOrders(load: Orders, s: StationSettings, goals: readonly Targ
 			at: change.at,
 			pad: 2,
 			key,
+			stockKey: key,
 			op: 'write',
 			version: 2,
 			text: 'Nozzle now v2 · draft access revoked',
@@ -230,9 +284,11 @@ export function runOrders(load: Orders, s: StationSettings, goals: readonly Targ
 		if (s.invalidate)
 			dock.mark({
 				at: change.at,
+				departed: change.at,
 				pad: 3,
 				from: 1,
 				key,
+				stockKey: key,
 				op: 'write',
 				purge: true,
 				text: 'Discard old nozzle answer',
@@ -305,7 +361,7 @@ export function runOrders(load: Orders, s: StationSettings, goals: readonly Targ
 		dock.sample(stamp.part === 4 ? 'Summaries' : 'Chats', m);
 	});
 	const metrics = run.metrics();
-	return dock.report(
+	const report = dock.report(
 		goals,
 		metrics,
 		fitted,
@@ -324,4 +380,6 @@ export function runOrders(load: Orders, s: StationSettings, goals: readonly Targ
 					metrics[firstToken] +
 					' ms',
 	);
+	if (search) answerShelf(report.marks, s.ttl);
+	return report;
 }

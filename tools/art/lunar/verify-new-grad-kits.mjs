@@ -130,7 +130,7 @@ async function course(width, height, deviceScaleFactor) {
 			if (plan.key === 'catalog/2') {
 				assert.match(await order.innerText(), /Kit 19 .*381 ms · late/);
 				assert.match(await page.locator('.wait').innerText(), /Pallet 20 .*Disk wait 300 ms/);
-				await press('Trace wait');
+				await press('Longest wait');
 				assert.match(await page.locator('.slip').innerText(), /33 ms.*Pallet 20/);
 				await press('Finish');
 			}

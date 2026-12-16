@@ -1,0 +1,147 @@
+import { expect, it } from 'vitest';
+import { campaign } from '../course';
+import { juniorIndex } from '../junior-index';
+import { Playback } from '../playback';
+import { staffAI } from '../staff-ai';
+import { staffAIWins } from './staff-ai-wins';
+
+const play = (chapter: string, pins: readonly number[]) =>
+	new Playback(
+		campaign.find((s) => s.key === 'kits/' + chapter + '/2')!,
+		pins,
+	);
+const row = (key: number, version = 1) => ({ key, version });
+
+it('projects the real blueprint through eviction, a cold return and a warm return in both directions', () => {
+	const p = play('viral-link', [1, 1, 0, 1, 1]);
+	const cache = p.stations[3];
+	expect(p.receipt.checks.map((c) => c.value)).toEqual([25, 162, 1, 53]);
+	for (const [at, version] of [
+		[808, 0],
+		[820, 1],
+		[1443, 1],
+		[1444, 0],
+		[1808, 0],
+		[1819, 0],
+		[1820, 2],
+		[1858, 2],
+		[1444, 0],
+		[858, 1],
+		[1858, 2],
+	]) {
+		p.seek(at);
+		expect(cache.shelf).toMatchObject(version ? [row(61, version)] : []);
+	}
+	expect(cache.work?.tray.order).toMatchObject(row(61, 2));
+	const route = (key: number) =>
+		p.flights.legs.filter((f) => f.mark.key === key).map((f) => [f.start, f.end, f.mark.from, f.mark.pad]);
+	expect(route(107)).toEqual([
+		[1800, 1804, 0, 1],
+		[1804, 1808, 1, 3],
+		[1808, 1812, 3, 2],
+		[1816, 1820, 2, 3],
+		[1820, 1824, 3, 1],
+		[1824, 1828, 1, 0],
+	]);
+	expect(route(108)).toEqual([
+		[1850, 1854, 0, 1],
+		[1854, 1858, 1, 3],
+		[1858, 1862, 3, 1],
+		[1862, 1866, 1, 0],
+	]);
+});
+
+it('shows a stale hit if the edit is kept, and one inbound trip per queued read when bypassed', () => {
+	const stale = play('viral-link', [1, 1, 0, 1, 0]);
+	expect(stale.receipt.checks[1].value).toBe(81);
+	stale.seek(1808);
+	expect(stale.stations[3].shelf).toMatchObject([row(61)]);
+	expect(stale.stations[3].work?.mark).toMatchObject({ op: 'read', stockKey: 61, version: 1 });
+	const direct = play('viral-link', [1, 1, 0, 0, 0]);
+	expect(direct.receipt.checks[1].value).toBe(124);
+	direct.seek(860);
+	const pg = direct.stations[2];
+	expect(pg.waiting.map((m) => m.key)).toEqual([27, 28]);
+	direct.seek(862);
+	expect(pg.work?.mark).toMatchObject({ key: 27, op: 'read', from: undefined, until: 866 });
+	expect(pg.waiting.some((m) => m.key === 27)).toBe(false);
+	expect(direct.flights.legs.filter((f) => f.mark.key === 27 && f.mark.pad === 2)).toHaveLength(1);
+});
+
+it('distinguishes two IDs with the same sprite, TTL expiry and an absent row', () => {
+	const card = juniorIndex.cards[0];
+	const orders = [1, 4, 1, 99, 1].map((id, i) => ({
+		at: [0, 50, 100, 150, 8020][i],
+		id,
+		expected: card.initial[id],
+	}));
+	const r = juniorIndex.run({ ...card, initial: card.initial.slice(0, 5), orders }, [0, 0, 0, 1, 0], 7143);
+	const cache = r.marks.filter((m) => m.pad === 3);
+	expect(cache.find((m) => m.at === 108)?.shelf).toMatchObject([row(4), row(1)]);
+	expect(cache.some((m) => m.stockKey === 99 && m.op === 'copy')).toBe(false);
+	expect(cache.find((m) => m.at === 8028)).toMatchObject({ shelf: [row(4)], version: undefined });
+});
+
+it('removes only the edited Staff answer and separates a refusal, a fresh generation and a later hit', () => {
+	const p = play('knowledge-assistant', staffAIWins[5]);
+	const cache = p.stations[3];
+	expect(p.receipt.checks.map((c) => c.value)).toEqual([12, 380, 2000, 0, 0, 38]);
+	p.seek(1999);
+	expect(cache.shelf).toMatchObject([row(2), row(3)]);
+	p.seek(2000);
+	expect(cache.shelf).toMatchObject([row(1), row(3)]);
+	p.seek(3267);
+	expect(cache.work?.mark).toMatchObject({ stage: 'Refused', stockKey: 1, version: undefined });
+	p.seek(3359);
+	expect(cache.work?.mark).toMatchObject({ op: 'read', stockKey: 2, version: undefined, until: 3367 });
+	p.seek(3367);
+	expect(cache.work).toBeUndefined();
+	p.seek(3686);
+	expect(cache.shelf.some((v) => v.key === 2)).toBe(false);
+	p.seek(3687);
+	expect(cache.shelf).toMatchObject([row(3), row(2, 2)]);
+	p.seek(6374);
+	expect(cache.work?.tray.order).toMatchObject(row(2, 2));
+	const kept = play('knowledge-assistant', [1, 1, 2, 0, 1, 1, 1]);
+	kept.seek(3359);
+	expect(kept.stations[3].work?.tray.order).toMatchObject(row(2));
+	expect(kept.receipt.checks.find((c) => c.name === 'Stale citations')?.value).toBe(2);
+	expect(kept.receipt.marks[kept.problem].diagnosis?.pad).toBe(3);
+	const staleIndex = play('knowledge-assistant', [1, 1, 2, 1, 1, 1, 0]);
+	expect(staleIndex.receipt.marks[staleIndex.problem].diagnosis?.pad).toBe(5);
+	const leaked = play('knowledge-assistant', [1, 0, 2, 1, 1, 1, 1]);
+	expect(leaked.receipt.marks[leaked.problem].diagnosis?.pad).toBe(1);
+});
+
+it('expires a short-lived Staff answer without another visit and preserves a hit admitted just before expiry', () => {
+	const p = play('knowledge-assistant', [1, 1, 0, 0, 1, 1, 1]);
+	const cache = p.stations[3];
+	p.seek(2699);
+	expect(cache.shelf).toMatchObject([row(2), row(3)]);
+	p.seek(2700);
+	expect(cache.shelf).toMatchObject([row(3)]);
+	p.seek(2782);
+	expect(cache.shelf).toEqual([]);
+	p.seek(3180);
+	expect(cache.work?.mark).toMatchObject({ op: 'read', version: undefined, stockKey: 0 });
+	const card = staffAI.cards[4];
+	if (card.load.kind !== 'search') throw Error('Expected a search');
+	const first = card.load.orders[0];
+	for (const lead of [0, 1]) {
+		// Seed 7143 admits the two orders at the stated time and 5 ms later.
+		const load = { ...card.load, orders: [first, { ...first, at: 2475 - lead }] };
+		const r = staffAI.run({ ...card, load }, [0, 0, 0, 0, 1, 0, 0], 7143);
+		const lookup = r.marks.find((m) => m.pad === 3 && m.key === 2 && m.op === 'read')!;
+		expect(lookup.version).toBe(lead ? 1 : undefined);
+		expect(lookup.shelf).toHaveLength(lead);
+	}
+});
+
+it('does not refill Redis when an edit purges a previously reserved generation before completion', () => {
+	const card = staffAI.cards[5];
+	if (card.load.kind !== 'search' || !card.load.change) throw Error('Expected an edited search');
+	const load = { ...card.load, change: { ...card.load.change, at: 500 } };
+	const r = staffAI.run({ ...card, load }, staffAIWins[5], 7143);
+	const copies = r.marks.filter((m) => m.pad === 3 && m.op === 'copy' && m.stockKey === 2);
+	expect(copies.map((m) => m.version)).toEqual([2]);
+});

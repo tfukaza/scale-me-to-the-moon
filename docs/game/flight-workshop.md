@@ -48,13 +48,29 @@ The original replay fit most runs into 8.5 seconds. A 4 ms fiber crossing in a s
 | Winning build | Simulated duration | Previous first full hop on screen | Revised first full hop | Revised run at 1× |
 | --- | ---: | ---: | ---: | ---: |
 | The new nozzle | 228 ms | 149 ms | 320 ms | 18.24 s |
-| Edge CDN, goal 2 | 356 ms | 96 ms | 320 ms | 21.26 s |
+| Edge CDN, goal 2 | 356 ms | 96 ms | 320 ms | 22.44 s |
 | Landing day | 6 s | 5.7 ms | 320 ms | 24 s |
 | Video site, goal 6 | 30 s | 1.1 ms | 320 ms | 24 s |
 
 Short runs play at a steady pace. Longer runs give the first complete trip on each route and the first short request more time. **»** beside the simulated time means the replay is moving faster between those detailed stretches. Compare latency using the printed milliseconds. A fading trace shows where a fast burst just went. Simultaneous requests stay simultaneous, so pause and use the arrows beside the ticket to step between deliveries. The tray selector inside the magnified view shows more items in the same delivery. Changing playback speed scales the same sequence. **Finish** still jumps straight to the outcome. Calendar boards retain 250 ms per simulated day.
 
-The [pacing test](../../app/src/lib/pallet/works/__tests__/replay-pace.test.ts) exercises a starter and a passing design for each of 116 goals. Among the 208 non-calendar recordings with a complete fiber hop, 116 previously gave the first hop less than one 60 Hz frame. All 208 now give it at least 250 ms. The tradeoff is more viewing time. The average non-calendar replay rose from 8.5 to 20.9 seconds, with a ceiling of 24 seconds at 1×. These are playback measurements. A useful human playtest is whether a new player can point to the first write, the acknowledgement and a subsequent clone without pausing.
+The [pacing test](../../app/src/lib/pallet/works/__tests__/replay-pace.test.ts) exercises a starter and a passing design for each of 116 goals. Of the 210 non-calendar runs, 198 have a full crossing. The shortest first crossing plays for 311 ms. Eleven runs have only instantaneous transfers and the opening starter has no cable. The average non-calendar replay lasts 20.8 seconds, with a ceiling of 24 seconds at 1×. A useful human playtest is whether a new player can point to the first write, the acknowledgement and a subsequent clone without pausing.
+
+## Which copy left the shelf?
+
+[Watch Redis at 1×](recordings/redis-revision.mp4) or play [One busy blueprint](http://localhost:5173/campaign?chapter=viral-link&goal=2). Leave the four index buckets in place. Both crowds ask for blueprint 61. The maker changes its cone between the crowds.
+
+| ID shelf | Current reads within 200 ms | What to trace |
+| --- | ---: | --- |
+| Bypass | 124/162 | The request sent at 911 ms spends 183 ms waiting on shard 1. It arrives 3 ms late. All those reads still have the same owner. |
+| Connect and Keep | 81/162 | The first reply to the second crowd arrives in 16 ms, carrying the old cone. Redis still holds v1. |
+| Connect and Evict | 162/162 | At 1,444 ms the claw takes the old carton off the rack and swings it into the side jaws. The next lookup goes to PostgreSQL. A fresh carton arrives at Redis at 1,820 ms. |
+
+The recording skips one quiet second between the first crowd and the edit. Watch the single stripe become a double stripe on the replacement. The cold read takes 28 ms. **Inspect return** shows the next crew reusing v2 in 16 ms. **Longest wait** can lead to a different request anywhere in that run.
+
+Where signals cross, cream requests and cyan replies travel on separate strands in the same jacket. The four simulated milliseconds per hop stay fixed. The two exposed pockets show recently handled records. During a burst the claw demonstrates representative pickups while the journal retains the individual results. Expiry can clear a pocket without another visit. An explicit eviction moves a carton only if that copy was visible.
+
+Try the same distinction in [Knowledge assistant](http://localhost:5173/campaign?chapter=knowledge-assistant&goal=2). An old citation can come from Redis or the search index. A leaked draft points to the access check on Node.js. The Staff model reserves a generated answer at admission. The rack shows a completed generation, unless an intervening edit already invalidated it. The regular waves are three seconds apart, so they do not test simultaneous generation of the same answer.
 
 ## A copy, a save receipt and a job ID
 
@@ -313,6 +329,7 @@ node tools/art/lunar/verify-modules.mjs --phone
 node tools/art/lunar/verify-mounts.mjs
 node tools/art/lunar/verify-floors.mjs
 node tools/art/lunar/record-pace.mjs opener
+node tools/art/lunar/record-pace.mjs cache
 node tools/art/lunar/record-pace.mjs through
 node tools/art/lunar/record-pace.mjs floors
 node tools/art/lunar/record-fanout.mjs touch

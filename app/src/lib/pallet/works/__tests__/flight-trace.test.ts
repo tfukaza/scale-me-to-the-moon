@@ -108,3 +108,20 @@ it('shows unsampled builds and both acknowledgements without letting the ACK con
 	slow.seek(held.start);
 	expect(slow.flights.visible).toContain(held);
 });
+
+it('separates overlapping directions but never splits a strand merely because the plug is still glowing', () => {
+	const back: Mark = { ...packet, from: 1, pad: 0, op: 'reply' };
+	const test = (departed: number, arrived: number) =>
+		new FlightTrace([packet, { ...back, departed, arrived }], pace);
+	expect([...test(12, 16).duplex]).toEqual([]);
+	expect([...test(4, 4).duplex]).toEqual([]);
+	expect([...test(4, 8).duplex]).toEqual([1]);
+	expect([...test(11, 15).duplex]).toEqual([1]);
+	const burst = run('viral-link/2');
+	for (const t of [860, 1860, 860]) {
+		burst.seek(t);
+		expect(burst.flights.duplex.has(13)).toBe(true);
+		const active = burst.flights.visible.filter((f) => f.cable === 13 && f.end > t);
+		expect(new Set(active.map((f) => f.reverse))).toEqual(new Set([true, false]));
+	}
+});
