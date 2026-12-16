@@ -249,15 +249,31 @@ function setup(card: ClusterCard, pins: readonly number[]) {
 	return plan;
 }
 
+/** Hosts can share a zone even when just one of them lost power. */
+function outage(run: InfrastructureRun, h: HostPlan, at: number) {
+	if (run.network.down('region', h.region, at)) return 'Region ' + h.region + ' lost power. ' + h.id + ' offline.';
+	if (run.network.down('zone', h.region + '/' + h.zone, at)) return 'Zone ' + h.zone + ' lost power. ' + h.id + ' offline.';
+	if (run.network.down('host', h.id, at)) return h.id + ' lost power in zone ' + h.zone + '.';
+	return h.id + ' offline.';
+}
+
+/** A Pod with a slot can still be starting. Only unplaced requests are pending. */
+function podStatus(run: InfrastructureRun, pending: number) {
+	let starting = 0;
+	for (const pod of run.controller.pods.values()) if (pod.phase === 'starting') starting++;
+	return (starting ? ' · ' + starting + ' starting' : '') + (pending ? ' · ' + pending + ' pending' : '');
+}
+
 /** Read placement just after each controller tick. Only transitions create marks. */
 function placement(
 	s: Slip,
 	frame: InfrastructureFrame,
-	plan: Infrastructure,
+	run: InfrastructureRun,
 	at: number,
 	inactive: (Mark | undefined)[],
 	prior?: InfrastructureFrame,
 ) {
+	const { plan } = run;
 	for (const [i, n] of frame.nodes.entries()) {
 		const h = plan.hosts[i],
 			old = prior?.nodes[i],
@@ -275,8 +291,7 @@ function placement(
 		const last = inactive[i];
 		if (last) last.until = at;
 		inactive[i] = undefined;
-		if (n.phase === 'offline')
-			inactive[i] = s.mark(at, pad, 'off', i, label + ' lost power. Its Pods left service.');
+		if (n.phase === 'offline') inactive[i] = s.mark(at, pad, 'off', i, outage(run, h, at));
 		else if (n.phase === 'starting')
 			inactive[i] = s.mark(
 				at,
@@ -318,13 +333,15 @@ function placement(
 			frame.ready +
 				' of ' +
 				frame.desired +
-				' requested Pods ready.' +
-				(frame.pending ? ' ' + frame.pending + ' pending. ' + reason : ''),
+				' requested Pods ready' +
+				podStatus(run, frame.pending) +
+				(frame.pending ? '. ' + reason : '.'),
 		);
 	}
 	if (frame.crashes !== (prior?.crashes ?? 0))
 		s.mark(at, 1, 'off', 0, 'Process crashed. The Pod restarts with its own disk.');
-	if (frame.replacements !== (prior?.replacements ?? 0)) {
+	const removed = frame.replacements - (prior?.replacements ?? 0);
+	if (removed) {
 		const w = plan.workloads[0];
 		const local = w.image === 'postgresql' && !w.volume;
 		const removal = s.mark(
@@ -332,7 +349,9 @@ function placement(
 			1,
 			frame.ready ? 'work' : 'off',
 			1,
-			local ? 'Pod removed. Its local disk left with it.' : 'Pod removed. Replacement needs free space.',
+			local
+				? 'Pod removed. Its local disk left with it.'
+				: removed + (removed === 1 ? ' Pod removed' : ' Pods removed') + podStatus(run, frame.pending) + '.',
 		);
 		if (local) removal.wipe = true;
 	}
@@ -550,7 +569,7 @@ function lookupMiss(run: InfrastructureRun, at: number, refusedBy?: string, powe
 		run.network.down('zone', feed.region + '/' + feed.zone, at) &&
 		nodes.every((n) => n.phase === 'offline' && n.spec.region === feed.region && n.spec.zone === feed.zone))
 		return { pad: powerPad, summary: 'Zone ' + feed.zone + ' off · ' + nodes.length + ' hosts · 0 ready Pods' };
-	return { pad: 1, summary: '0/' + group.desired + ' Pods ready · ' + group.pending.length + ' pending' };
+	return { pad: 1, summary: '0/' + group.desired + ' Pods ready' + podStatus(run, group.pending.length) };
 }
 
 /** Keep one actual success and one miss per second. Every visit still counts. */
@@ -723,7 +742,7 @@ export function clusterRun(card: ClusterCard, pins: readonly number[], seed: num
 		// those decisions before jobs start, even on a partly empty host.
 		hosts.recordControllers(now, second * 1000);
 		for (const node of now.nodes) hosts.record(node, second * 1000);
-		placement(s, now, plan, second * 1000, inactive, previous);
+		placement(s, now, run, second * 1000, inactive, previous);
 		run.advanceTo((second + 1) * 1000);
 		const end = run.snapshot();
 		if (end.total > now.total || end.served > served) {
@@ -743,7 +762,8 @@ export function clusterRun(card: ClusterCard, pins: readonly number[], seed: num
 		if (d.requests)
 			for (const [i, n] of end.nodes.entries())
 				if (n.ingress) {
-					s.mark(end.now, i + 2, 'read', second, n.id + ' received ' + n.ingress + ' requests this second.', 1);
+					s.mark(end.now, i + 2, 'read', second,
+						n.id + ' · ' + second + '–' + (second + 1) + ' s · ' + n.ingress + ' requests received', 1);
 				}
 		previous = now;
 	}

@@ -9,7 +9,10 @@ import type { Mark, Receipt } from './types';
  * from the same run. A sampled mark can be referenced by both endpoints. */
 export function trafficMarks(receipt: Receipt): readonly Mark[] {
 	const logs = new Set<readonly Mark[]>();
-	for (const fitting of receipt.fitted ?? []) if (fitting.activity) logs.add(fitting.activity);
+	for (const fitting of receipt.fitted ?? []) {
+		if (fitting.activity) logs.add(fitting.activity);
+		if (fitting.admissions?.events.length) logs.add(fitting.admissions.events);
+	}
 	if (!logs.size) return receipt.marks;
 	const marks = new Set(receipt.marks);
 	for (const log of logs) for (const m of log)
@@ -86,7 +89,7 @@ function losses(marks: readonly Mark[], pace: ReplayScale) {
 		const { at, from, to, kind, departed, due } = m.loss;
 		const inFlight = departed !== undefined && due !== undefined && due > departed;
 		const cable = to !== undefined && (kind === 'link' || inFlight) ? cableKey(from, to) : undefined;
-		const pad = kind === 'unsent' ? from : kind === 'offline' && to !== undefined ? to : m.pad;
+		const pad = kind === 'unsent' || kind === 'refused' ? from : kind === 'offline' && to !== undefined ? to : m.pad;
 		events.push({
 			at, screen: pace.screenAt(at), pad, cable, reverse: to !== undefined && from > to,
 			progress: kind !== 'link' && inFlight ? (at - departed) / (due - departed) : undefined,

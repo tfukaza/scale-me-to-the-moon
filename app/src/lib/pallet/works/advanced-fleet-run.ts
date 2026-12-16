@@ -8,6 +8,7 @@ import { cableKey } from './cable-key';
 import { pack, PackageNumbers } from './fleet-orders';
 import type { Cluster } from './advanced-fleet-cluster';
 import { HostedPods, occupants } from './hosted-pods';
+import { RegionalIntake } from './regional-intake';
 import type { ScheduleEntry } from './schedule-trace';
 import type { Mark } from './types';
 
@@ -327,6 +328,7 @@ function dependencies(card: Cluster, run: InfrastructureRun, s: Slip, hosts: Hos
 function reads(card: Cluster, run: InfrastructureRun, s: Slip, hosts: HostedPods) {
 	const seen = new Set<string>();
 	const calls = dependencies(card, run, s, hosts);
+	const intake = new RegionalIntake(card, run, hosts.fitted);
 	run.onResponse = (at, end, version, home, logged, want, id, cachedAddress, blockedPath, entryWorkload, refusedBy) => {
 		const key = Math.floor(at / 1000);
 		// Two Deployments can serve the same edition even after rollout. Keep
@@ -335,7 +337,10 @@ function reads(card: Cluster, run: InfrastructureRun, s: Slip, hosts: HostedPods
 		const source = entryWorkload === undefined ? service : hosts.templatePad(entryWorkload) ?? service;
 		const stamp = key + '/' + home + '/' + version + '/' + logged + '/' + want + '/' + cachedAddress + '/' + source + '/' + refusedBy;
 		const hop = id === undefined ? undefined : calls?.observe(id, !seen.has(stamp), end);
-		if (seen.has(stamp)) return;
+		if (seen.has(stamp)) {
+			if (id !== undefined && refusedBy !== undefined) intake.refusal(id, end);
+			return;
+		}
 		seen.add(stamp);
 		const lost = version === undefined;
 		// The shared response observer does not disambiguate overlapping
@@ -398,7 +403,8 @@ function reads(card: Cluster, run: InfrastructureRun, s: Slip, hosts: HostedPods
 				if (leg.lost) arrival.cutAt = leg.t1;
 			}
 		}
-		if (lost && home && wave && card.fiber)
+		if (id !== undefined && refusedBy !== undefined) intake.refusal(id, end, m);
+		if (lost && home && wave && card.fiber && !m.diagnosis)
 			m.diagnosis = dependencyFault(card.fiber, run.plan, wave, home, end - at);
 		if (home && wave && !m.diagnosis && (lost || (want !== undefined && want !== version)))
 			m.diagnosis = hosts.conflict((w) => refusedBy !== undefined ? w.id === refusedBy :
@@ -431,7 +437,7 @@ function reads(card: Cluster, run: InfrastructureRun, s: Slip, hosts: HostedPods
 		if (want === undefined && (!s.focus.has('trial') || version === 2)) s.focus.set('trial', m);
 		if (!lost && m.slip?.complete && (!s.review || want === 2)) s.review = { box: m };
 	};
-	return calls;
+	return { calls, intake };
 }
 
 /** Point to an editable lease when there is only one. Multiple hosts or
@@ -467,7 +473,7 @@ export function runCluster(card: Cluster, pins: readonly number[], seed: number)
 		return group.spec.controller === 'CronJob' ? [{ group, entries }] : [];
 	});
 	const close = card.batches ? jobs(card, run, s, hosts) : undefined;
-	const calls = reads(card, run, s, hosts);
+	const { calls, intake } = reads(card, run, s, hosts);
 	if (card.fiber)
 		s.mark(0, card.fiber.dns, 'work', 0, 'Address lifetime ' + plan.ttl + ' s · ' + plan.routing + '.', 0);
 	const prior = new Map<string, string>();
@@ -555,6 +561,8 @@ export function runCluster(card: Cluster, pins: readonly number[], seed: number)
 		}
 	}
 	const f = run.snapshot();
+	const overload = intake.majority(f.total - f.served);
+	if (overload) s.focus.set('service', overload.first);
 	// Keep the sampled reply at its destination. A known slot conflict
 	// takes precedence over the logging control and the run-wide totals.
 	const unlogged = s.focus.get('logged');
@@ -578,6 +586,7 @@ export function runCluster(card: Cluster, pins: readonly number[], seed: number)
 		card.batches ? completed + ' ready · ' + f.retries + ' retries.' : '',
 		card.trialPad !== undefined ? trial + ' trial v2 · ' + f.updated + ' later v2.' : '',
 		f.cost + ' cr.',
+		overload?.note ?? '',
 	]
 		.filter(Boolean)
 		.join(' ');

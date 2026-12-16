@@ -598,7 +598,11 @@ export class Playback {
 		this.stations = shift.card.pads.map(({ kind }, i) => {
 			const fitted = r.fitted?.[i];
 			const fitting = fitted?.encoder;
-			const activity = fitted?.activity ?? r.marks;
+			const log = fitted?.activity ?? r.marks;
+			// A sampled transfer and the CPU queue are distinct. Keep the
+			// shared cable journal intact when a station has additional waits.
+			const events = fitted?.admissions?.events;
+			const activity = events?.length ? [...log, ...events].sort((a, b) => a.at - b.at) : log;
 			const encoder = fitting && new EncoderTrace(fitting, i, activity, r.duration);
 			return new StationView(kind, i, this.span, activity, this.pace, encoder, fitted, !!this.bays[i]);
 		});

@@ -31,7 +31,7 @@ import { press, pressArt } from './press';
 import { processor, processorArt } from './processor';
 import { powerTap, paintPowerTap } from './power-tap';
 import { paintStamps, podGauge, type PodPreview } from './pod-gauge';
-import { podArt, podRack } from './pod-rack';
+import { podArt, podRack, rackIntake } from './pod-rack';
 import { scheduleFloor } from './schedule-floor';
 import { coreFloor, coreLayout, intakeArt } from './core-floor';
 import { replicate, replicatorArt } from './replicator';
@@ -654,6 +654,7 @@ export function printFloor(
 	// distinct left and right outlets on a single Node.js platform.
 	const seats = stations.map(({ kind, cores }, i) => {
 		if (kind === 'client') return launchSockets[0][0];
+		if (racks[i]) return [rackIntake.edge, groundOffset + rackIntake.y];
 		// Keep the counter over the actual rejection chute instead of
 		// covering a busy CPU, including on the upper editable floor.
 		if (cores?.bank.rack !== undefined) return [-88, groundOffset - 54];
@@ -1101,7 +1102,8 @@ export function printFloor(
 				const tip = progress === undefined ? line?.midpoint : line?.impact(reverse, progress);
 				if (tip) labels.draw(tip.x, tip.y, count, screen - start, reduced);
 			} else if (layout?.[pad] !== null) {
-				labels.draw(contactX(pad, output), contactY(pad), count, screen - start, reduced);
+				const above = racks[pad] ? rackIntake.labelRise : 0;
+				labels.draw(contactX(pad, output), contactY(pad) - above, count, screen - start, reduced);
 			}
 		}
 	};

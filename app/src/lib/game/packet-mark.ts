@@ -216,7 +216,7 @@ export interface Mark {
 	/** A packet could not leave, reach its receiver or survive a failure.
 	 * Detection can precede the timeout reported by this journal entry. */
 	loss?: {
-		kind: 'unsent' | 'offline' | 'interrupted' | 'link';
+		kind: 'unsent' | 'offline' | 'interrupted' | 'link' | 'refused';
 		at: number;
 		from: number;
 		to?: number;

@@ -1,4 +1,5 @@
 import { Engine } from '../engine/engine';
+import type { TrafficStay } from '../traffic';
 import { BrokerQueue } from '../resources/broker';
 import { fifo } from '../work-queue';
 import { jobMs, type MediaJob } from '../../factory/media-jobs';
@@ -56,6 +57,9 @@ export class InfrastructureRuntime {
 	onRecord?: (packet: number, committed: number) => void;
 	/** CPU reservations exclude waiting and both fiber legs. */
 	onService?: (pod: number, host: string, start: number, end: number) => void;
+	/** A public request or one of its downstream visits reached a Pod.
+	 * Read the stay immediately. Traffic recycles it after the retention window. */
+	onAdmission?: (stay: Readonly<TrafficStay>, region: string, entry: boolean) => void;
 	private updated = 0;
 	private original = 0;
 	private logged = 0;
@@ -282,11 +286,13 @@ export class InfrastructureRuntime {
 		if (!this.controller.pods.has(p.id) || p.epoch !== last.epoch) return this.fail(v, at);
 		if (e.kind === 'arrive') {
 			const slot = admit(p, at, v.deadline);
+			const stay = this.traffic.stay(
+				v, p.node.spec.id, at, slot?.start ?? at, slot?.end ?? at, slot ? undefined : { rejected: true },
+			);
+			if (!v.record) this.onAdmission?.(stay, w.region, v.path.length === 1);
 			if (!slot) {
-				this.traffic.stay(v, p.node.spec.id, at, at, at, { rejected: true });
 				return this.fail(v, at, undefined, w.id);
 			}
-			this.traffic.stay(v, p.node.spec.id, at, slot.start, slot.end);
 			this.onService?.(p.id, p.node.spec.id, slot.start, slot.end);
 			this.engine.schedule(slot.end, { kind: 'processed', visit: v });
 			return;

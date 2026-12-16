@@ -101,7 +101,15 @@ function parcel(c: CanvasRenderingContext2D, x: number, y: number, job: Mark) {
 
 // Centers of the two recessed beds on the host flange, relative to its
 // twist locks. Lift clear of the blades before traversing the two deck axes.
-const port = 24, bed = 28 - 12;
+const port = 24, bed = 28 - 12, rackRise = 38;
+// The first tray rests on the receiving shoe. A refused one leaves at
+// its outer edge. Register the spark there and clear the stack above it.
+export const rackIntake = {
+	x: -port,
+	y: -rackRise - groundOffset + bed + 7,
+	edge: -port - halfTile.x,
+	labelRise: 4 * halfTile.y,
+};
 function ease(t: number) {
 	const u = Math.min(1, Math.max(0, t));
 	return u * u * (3 - 2 * u);
@@ -214,7 +222,7 @@ export function podRack(host: Host, worker?: WorkerTrace) {
 		while (i && poses[i].at > now) i--;
 		while (i + 1 < poses.length && poses[i + 1].at <= now) i++;
 		// stamp() already includes the common sixteen-pixel deck rise.
-		const mount = y - 38;
+		const mount = y - rackRise;
 		stamp(c, sheet, x, mount, base[Number(wide)]);
 		let destination: (typeof poses)[number]['blades'][number] | undefined;
 		let job: Mark | undefined;
@@ -253,12 +261,12 @@ export function podRack(host: Host, worker?: WorkerTrace) {
 			if (bar) stamp(c, sheet, x + dx, mount + dy, bar);
 		}
 		if (waiting) {
-			let stop = mount - 16 + bed + 7, shown = 0;
+			let stop = y + rackIntake.y, shown = 0;
 			for (const mark of waiting) {
 				// A host boot also emits a wait, but has no incoming parcel.
 				if (!mark.waitingFor && !mark.queue && mark.stage !== 'Queued' && mark.workerSlot === undefined &&
 					mark.deliveryId === undefined && mark.stockKey === undefined && !mark.request) continue;
-				parcel(c, x - port, stop, mark);
+				parcel(c, x + rackIntake.x, stop, mark);
 				stop -= mark.waitingFor === 'read' ? 7 : 11;
 				if (++shown === 3) break;
 			}

@@ -183,6 +183,9 @@ export interface PodState {
 }
 
 export interface Fitted {
+	/** Visits to the service, before journal sampling. A wait is an
+	 * admission that started later, never a refusal or a late reply. */
+	admissions?: { reached: number; waited: number; refused: number; events: Mark[] };
 	controller?: PodState[];
 	schedule?: Schedule;
 	/** Actual cluster placement after each change, in host capacity units. */
