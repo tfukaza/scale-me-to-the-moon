@@ -107,7 +107,16 @@ try {
 				}
 				await hit('Finish');
 			}
-			if (index === 1 && label === 'Trace') assert.match(await page.locator('.inspect').innerText(), /Echo/);
+			if (index === 1 && label === 'Trace') {
+				assert.match(await page.locator('.inspect').innerText(), /Echo/);
+				if (firstRun.indexOf('Trace') === firstRun.length - 1) {
+					await hit('Previous box');
+					assert.match(await page.locator('.inspect').innerText(), /Save receipt/);
+					await hit('Enlarge packet');
+					await hit('Back to floor');
+					assert.equal(await follow.innerText(), 'Trace');
+				}
+			}
 			if (index === 1 && label === 'Last save')
 				assert.match(await page.locator('.contents').innerText(), /Nozzle/);
 			if (index === 1 && label === 'Delivery')

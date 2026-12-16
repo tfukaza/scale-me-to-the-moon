@@ -2,6 +2,8 @@
 // customer outcomes decide whether the practice build clears a lesson.
 import { campaign } from './course';
 import { cronLab, extras, type Shift } from './catalog';
+import { deckTiles } from './placement';
+import { platformsFor, toolAt } from './platform';
 import type { Mark } from './types';
 
 export interface Cue {
@@ -28,7 +30,7 @@ export interface Lesson extends Shift {
 function practice(
 	key: string,
 	topic: string,
-	guide: Lesson['guide'],
+	guide: (bench: Bench, board: Shift) => Cue,
 	watch: string | Lesson['watch'],
 	recover?: (bench: Bench) => Cue | undefined,
 ): Lesson {
@@ -42,7 +44,7 @@ function practice(
 		bonus: false,
 		topic,
 		guide(bench) {
-			const step = guide(bench);
+			const step = guide(bench, source);
 			// The same layout always gives the same result. After an unsuccessful
 			// experiment, offer an edit before suggesting another run.
 			if (bench.ran && (step.target === '.transport .play' || step.target === '.transport .finish'))
@@ -148,11 +150,24 @@ function owners(b: Bench) {
 	}
 	if (!loaded)
 		return cue('Top row sets writes to B. Pick alternating stamps to split the load.', '[data-stamp="1-2"]');
-	if (!(loaded & (loaded - 1)))
+	const remaining = loaded & (loaded - 1);
+	if (!remaining)
 		return cue(
 			'Add a second stamp to B. Try every other part.',
 			'[data-stamp="1-' + (loaded < 4 ? loaded * 4 : loaded / 4) + '"]',
 		);
+	// Every two-stamp split can clear this workload. Only rebalance an
+	// overloaded owner after a run, keeping an alternating pair it already has.
+	if ((b.ran || b.attempted) && remaining & (remaining - 1)) {
+		const coneNozzle = 0b0101;
+		const finsCapsule = 0b1010;
+		const keep = (loaded & coneNozzle) === coneNozzle ? coneNozzle : finsCapsule;
+		const extra = loaded & ~keep;
+		return cue(
+			'B gets more than half the writes. Return this stamp to A.',
+			'[data-stamp="1-' + (extra & -extra) + '"]',
+		);
+	}
 	if (loaded !== empty) {
 		const changed = (loaded ^ empty) & -(loaded ^ empty);
 		return cue(
@@ -160,15 +175,22 @@ function owners(b: Bench) {
 			'[data-stamp="2-' + changed + '"]',
 		);
 	}
-	return b.ran
-		? cue(
-				'Both rows agree. Try alternating the stamps so neither owner queues a burst.',
-				'[data-stamp="1-2"]',
-			)
-		: finish('Test both disks. A gets every stamp left unmarked.');
+	return finish('Test both disks. A gets every stamp left unmarked.');
 }
 function hosts(b: Bench) {
-	const [, route, a1, a2, b1, b2, , , , , floorA, floorB] = b.pins;
+	const [blueprint, route, a1, a2, b1, b2, , , , , floorA, floorB] = b.pins;
+	if (blueprint === 3)
+		return tool(
+			b,
+			'Router',
+			0,
+			'Replace the missing blueprint Router.',
+			'Fit it on the blueprint inlet on the left.',
+		);
+	if (blueprint === 4)
+		return b.selection === '1/0'
+			? cue('Connect to the host with the Filter.', pad(a1 === 1 || a2 === 1 ? 2 : 3))
+			: cue('Select the left Router. A new Router has no fiber yet.', bay(1, 0));
 	if (floorA || floorB) {
 		if (!b.ran) return finish('You edit the roof. Both floors share one outage. Check the CPU bill.');
 		return cue(
@@ -197,13 +219,21 @@ function hosts(b: Bench) {
 	}
 	return b.ran ? reset() : finish('Keep one Assembler on each host. Test both outages.');
 }
-function chain(b: Bench) {
-	const [, route, filter, assembler, , , , out] = b.pins;
-	if (filter !== 1 || assembler !== 2) return reset();
-	if (!b.pins[6] && !out)
-		return b.selection === '2/1'
-			? cue('Tap the front bay. Its inlet meets the Filter outlet.', bay(2, 2))
-			: cue('Side by side, Filter returns IDs alone. Select the Assembler on A.', bay(2, 1));
+function chain(b: Bench, board: Shift) {
+	const route = b.pins[1];
+	const host = platformsFor(board.card).find((h) => h.pad === 2)!;
+	const tools = deckTiles(host, b.pins).map((slot) => slot && toolAt(slot, b.pins[slot.index]));
+	const filter = tools.indexOf('filter');
+	const assembler = tools.indexOf('assemble');
+	if (filter < 0 || assembler < 0) return reset();
+	if (assembler !== 2) {
+		if (b.selection === '2/' + assembler)
+			return cue('Tap the front bay. Its inlet meets the Filter outlet.', bay(2, 2));
+		if (b.selection === '2/2') return cue('Tap the Assembler to put it after Filter.', bay(2, assembler));
+		return filter === 2
+			? cue('Assembler runs first. Select the front Filter to swap them.', bay(2, 2))
+			: cue('Side by side, Filter returns IDs alone. Select the Assembler on A.', bay(2, assembler));
+	}
 	if (route === 2)
 		return b.ran
 			? swivel(b, 2, 'Tap A to unplug it. Direct orders can use B while A builds search results.')
@@ -224,7 +254,7 @@ export const lessons: readonly Lesson[] = [
 				return cue('Four lanes cost too much. Reduce the lease and try again.', '[data-decrease="0"]');
 			return b.ran ? reset() : run('Run again. The crosshair compares deadlines and lease costs.');
 		},
-		'Watch the waiting trays. A second lane changes when work starts.',
+		'Watch the lift and the side drawer. Each can handle one tray at a time.',
 	),
 	practice(
 		'sharding/1',
@@ -439,33 +469,63 @@ export const lessons: readonly Lesson[] = [
 	practice(
 		'knowledge-assistant/2',
 		'Access before reuse',
-		(b) => {
-			const [rule, left, , evict, , stream, resume, right, lead] = b.pins;
+		(b, board) => {
+			const [rule, , ttl, evict, index, stream, resume] = b.pins;
+			if (!index) return connect(b, 4, 1, 'Reconnect the search index to Node.js.', 'Node.js');
 			if (!stream)
 				return connect(b, 5, 5, 'Connect the Kafka edit log to the search reader.', 'Elasticsearch');
 			if (!resume) return socket(b, 5, 6, 'Elasticsearch missed an edit. Resume from its bookmark.', 1);
 			if (!evict) return socket(b, 3, 3, 'Redis also holds a copy. Drop it when the source changes.', 1);
-			if (!left && !right)
+			// The same logical CPU can occupy a side or the front. Follow the
+			// actual machines so a mirrored installation keeps its other fittings.
+			const host = platformsFor(board.card)[0];
+			const tools = deckTiles(host, b.pins).map((slot) => slot && toolAt(slot, b.pins[slot.index]));
+			const filter = tools.indexOf('filter');
+			const clone = tools.indexOf('clone');
+			if (clone < 0) {
+				const front = filter === 0 || filter === 1;
+				return tool(
+					b,
+					'Clone',
+					front ? 2 : 0,
+					'Choose Clone to reuse saved answers.',
+					front ? 'Put Clone in front so Filter checks each reader first.' : 'Fit Clone in the left bay.',
+				);
+			}
+			if (filter < 0)
 				return tool(
 					b,
 					'Filter',
-					2,
+					clone === 2 ? 0 : 2,
 					'Choose Filter to check membership on the draft.',
-					'Try it in front of Clone. Does every cache hit reach the check?',
+					clone === 2
+						? 'Fit Filter on the left to check requests before Clone.'
+						: 'Try it in front of Clone. Does every cache hit reach the check?',
 				);
-			if (!left && right === 2) {
-				if (!lead)
-					return b.selection === '1/1'
-						? cue('Put Filter in the front bay to test a chain.', bay(1, 2))
-						: cue('Move Filter from the right to the front.', bay(1, 1));
-				if (!b.ran) return finish('Check whether the draft stays private when Clone runs first.');
-				return b.selection === '1/2'
-					? cue('Swap it with Clone so membership is checked first.', bay(1, 0))
-					: cue('A cache hit skipped the check. Select the front Filter.', bay(1, 2));
-			}
-			if (left === 1 && right === 1 && lead === 1 && rule !== 1)
+			if (rule !== 1)
 				return cue('Set Filter to Members. Public requests must still pass.', '[data-access-policy]');
-			return b.ran ? reset() : run('Watch a refusal stop at Filter, then a public read continue to Clone.');
+			if (!ttl)
+				return cue('The next question arrives after 3 s. Keep the answer longer.', '[data-increase="2"]');
+			if (clone !== 2) {
+				if (!b.ran)
+					return finish(
+						filter === 2
+							? 'Check whether the draft stays private when Clone runs first.'
+							: 'Side bays work independently. Does Filter check a saved answer?',
+					);
+				if (b.selection === '1/' + clone)
+					return cue('Put Clone in the front bay so Filter checks first.', bay(1, 2));
+				if (b.selection === '1/2') return cue('Tap Clone to send it to the front bay.', bay(1, clone));
+				if (b.selection)
+					return cue(
+						'Clear the current selection first.',
+						b.selection.includes('/') ? bay(1, filter) : '[data-module-part="' + b.selection + '"]',
+					);
+				return filter === 2
+					? cue('A cache hit skipped the check. Select the front Filter.', bay(1, 2))
+					: cue('Select Clone to put it after Filter.', bay(1, clone));
+			}
+			return run('Watch a refusal stop at Filter, then a public read continue to Clone.');
 		},
 		'The membership check must happen before reusing a saved answer.',
 	),

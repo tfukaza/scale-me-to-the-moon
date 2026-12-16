@@ -91,7 +91,6 @@
 		if (!magnify && logEntry) return receipts();
 		showGoals = collapsed = false;
 		magnify = !magnify;
-		if (lesson && !magnify && benchmark === receipt) inspected = true;
 		resize();
 		showPacket();
 	}
@@ -226,6 +225,8 @@
 	const cue = $derived.by((): Cue | undefined => {
 		if (!lesson || panel || collapsed) return;
 		if (magnify) {
+			if (returnToMiss && delivery !== incident)
+				return { text: 'This is another pallet. Return to the floor to trace the miss.', target: '.enlarge' };
 			if (delivery?.input && !inspected && !running) {
 				if (!inside)
 					return {
@@ -253,7 +254,7 @@
 			selected,
 			ran: benchmark === receipt,
 			attempted: !!benchmark,
-			traced: stepped || !end,
+			traced: stepped && at === play.problem,
 			inspected,
 		});
 		if (selected >= 0 && !tip.fitting) {
@@ -294,6 +295,11 @@
 	const compact = $derived(!!campaign && !magnify && !!card.cargo);
 	const showingResult = $derived(end && !stepped && play.resultBox >= 0);
 	const incident = $derived(receipt.marks[play.problem]);
+	// Browsing a successful receipt or scrubbing away from a failed read
+	// must leave a route back to the exact delivery the lesson is comparing.
+	const returnToMiss = $derived(
+		!!lesson && benchmark === receipt && !running && !play.passed && !!incident?.input && !inspected,
+	);
 	// A traced delivery keeps its own evidence, even when several replies share a timestamp.
 	const fault = $derived(
 		campaign && !running
@@ -1295,7 +1301,7 @@
 								<button aria-label="Next box" disabled={later === undefined} onclick={() => jump(later!)}
 									>›</button
 								>
-								{#if end && !play.passed && play.problem >= 0 && (!stepped || at !== play.problem)}
+								{#if (end || returnToMiss) && !play.passed && play.problem >= 0 && (!stepped || at !== play.problem)}
 									<button data-trace onclick={() => jump(play.problem)} title="Trace the incident"
 										>Trace</button
 									>
@@ -1371,7 +1377,7 @@
 									aria-pressed={!showingOrder && !input}
 									onclick={() => {
 										if (running) seek(clock.playhead);
-										if (lesson && inside) inspected = true;
+										if (lesson && inside && (!returnToMiss || delivery === incident)) inspected = true;
 										if (!delivery) jump(pending ? receipt.marks.indexOf(pending) : play.boxes[0]);
 										inside = false;
 										sheet = 0;

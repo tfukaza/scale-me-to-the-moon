@@ -4,6 +4,8 @@ import { extras, cronLab } from '../catalog';
 import { lessons, type Bench } from '../tutorial';
 import { hasCampaign, record, resume } from '../progress';
 import { passes } from '../playback';
+import { platformsFor, routePin } from '../platform';
+import { placeTool, type Tile } from '../placement';
 
 const initial: Bench = {
 	pins: [],
@@ -72,6 +74,115 @@ describe('guided workshop', () => {
 			expect(broker.guide({ ...initial, ran: true, pins }).target).toBe('[data-turn="2"]');
 		}
 		expect(broker.measure([1, 1, 0]).checks.every(passes)).toBe(true);
+	});
+
+	it.each([1, 2])('recovers every stamp pair with the Filter in rear bay %i', (orientation) => {
+		const owners = lessons.find((l) => l.card.id === 'sharding')!;
+		const wins = new Set<number>();
+		for (let write = 0; write < 16; write++) {
+			for (let read = 0; read < 16; read++) {
+				const pins = [1, write, read, orientation, orientation, orientation];
+				const clear = () => owners.measure(pins).checks.every(passes);
+				// Follow the actual highlighted switches after a failed attempt.
+				// Two write edits and four matching read edits suffice.
+				let ran = true;
+				if (!clear()) {
+					for (let i = 0; i < 6; i++) {
+						const { target } = owners.guide({ ...initial, pins, attempted: true, ran });
+						const stamp = target?.match(/^\[data-stamp="([12])-([1248])"\]$/);
+						if (!stamp) break;
+						pins[Number(stamp[1])] ^= Number(stamp[2]);
+						ran = false;
+					}
+					expect(owners.guide({ ...initial, pins, attempted: true, ran }).target).toBe('.transport .finish');
+					expect(clear(), 'Starting stamps ' + write + '/' + read).toBe(true);
+				}
+				wins.add(pins[1]);
+			}
+		}
+		expect(wins).toEqual(new Set([3, 5, 6, 9, 10, 12]));
+	});
+
+	it('repairs the missing blueprint route without moving the workers or package route', () => {
+		const lesson = lessons.find((l) => l.key === 'kits/night/1/extra')!;
+		const pins = [3, 2, 2, 0, 1, 2, 0, 0, 0, 0, 0, 0];
+		const guide = (selection?: string) => lesson.guide({ ...initial, pins, selection }).target;
+		expect(lesson.measure(pins).checks.every(passes)).toBe(false);
+		expect(guide()).toBe('[data-module-part="Router"]');
+		expect(guide('Router')).toBe('[data-module-pad="1"][data-tile="0"]');
+		pins[0] = 4; // A replacement Router has no attached fibers.
+		expect(guide()).toBe('[data-module-pad="1"][data-tile="0"]');
+		expect(guide('1/0')).toBe('[data-pad="3"]');
+		pins[0] = routePin(pins[0], 1);
+		expect(guide()).toBe('.transport .finish');
+		expect(lesson.measure(pins).checks.every(passes)).toBe(true);
+	});
+
+	it.each([0, 1] as const)('repairs a front Filter with the Assembler in tile %i', (tile) => {
+		const lesson = lessons.find((l) => l.key === 'kits/night/3/extra')!;
+		const host = platformsFor(lesson.card).find((h) => h.pad === 2)!;
+		const start = lesson.card.start;
+		const parallel = tile === 1 ? start : placeTool(start, host, 0, { host, tile: 1 })!;
+		const reversed = placeTool(parallel, host, 2, { host, tile: tile === 1 ? 0 : 1 })!;
+		const failed = { ...initial, pins: reversed, ran: true };
+		expect(lesson.measure(reversed).checks.every(passes)).toBe(false);
+		expect(lesson.guide(failed).target).toBe('[data-module-pad="2"][data-tile="2"]');
+		expect(lesson.guide({ ...failed, selection: '2/2' }).target).toBe(
+			'[data-module-pad="2"][data-tile="' + tile + '"]',
+		);
+		const fixed = placeTool(reversed, host, tile, { host, tile: 2 })!;
+		expect(lesson.guide({ ...initial, pins: fixed }).target).toBe('.transport .finish');
+		fixed[1] = routePin(fixed[1], 0);
+		expect(lesson.guide({ ...initial, pins: fixed }).target).toBe('.transport .play');
+		expect(lesson.measure(fixed).checks.every(passes)).toBe(true);
+	});
+
+	it('guides missing, swapped and parallel access tools without clearing the data path', () => {
+		const lesson = lessons.find((l) => l.card.id === 'knowledge-assistant')!;
+		const host = platformsFor(lesson.card)[0];
+		const bare = [1, 2, 2, 1, 1, 1, 1, 0, 0];
+		const tiles = [undefined, 0, 1, 2] as const;
+		for (const clone of tiles) {
+			for (const filter of tiles) {
+				if (clone !== undefined && clone === filter) continue;
+				let pins = [...bare];
+				if (clone !== undefined) pins = placeTool(pins, host, clone, 'clone')!;
+				if (filter !== undefined) pins = placeTool(pins, host, filter, 'filter')!;
+				let selection: string | undefined;
+				let ran = false;
+				let cleared = false;
+				for (let i = 0; i < 10 && !cleared; i++) {
+					const { target } = lesson.guide({ ...initial, pins, selection, ran });
+					if (target === '.transport .finish' || target === '.transport .play') {
+						ran = true;
+						cleared = lesson.measure(pins).checks.every(passes);
+						continue;
+					}
+					const part = target?.match(/data-module-part="(Clone|Filter)"/);
+					if (part) {
+						selection = part[1];
+						continue;
+					}
+					const tile = target?.match(/data-tile="([012])"/);
+					if (!tile) throw new Error('Unexpected access cue ' + target);
+					if (!selection) {
+						selection = '1/' + tile[1];
+						continue;
+					}
+					const source =
+						selection === 'Clone'
+							? 'clone'
+							: selection === 'Filter'
+								? 'filter'
+								: { host, tile: Number(selection[2]) as Tile };
+					pins = placeTool(pins, host, Number(tile[1]) as Tile, source)!;
+					selection = undefined;
+					ran = false;
+				}
+				expect(cleared, 'Clone ' + clone + ' and Filter ' + filter).toBe(true);
+				expect(pins.slice(2, 7)).toEqual(bare.slice(2, 7));
+			}
+		}
 	});
 
 	it.each([
