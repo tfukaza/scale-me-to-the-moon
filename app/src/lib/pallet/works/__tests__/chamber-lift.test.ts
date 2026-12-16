@@ -120,6 +120,21 @@ it('draws the bottom slip under the waiting stack without dropping it back into 
 	expect(at(40)).toEqual(waiting);
 });
 
+it('lifts direct reader slips behind the cheeks and keeps them legible with motion reduced', () => {
+	const launch = kitShifts.find((s) => s.key === 'kits/celebrity/2')!;
+	const at = view(launch, 1, [2, 1, 2, 0, 1, 1, 0, 0, 0]);
+	expect(at(804)).toEqual([]);
+	const raised = at(805.25);
+	expect(raised.length).toBeGreaterThan(1);
+	expect(raised.every(([, y]) => y === 296)).toBe(true);
+	expect(raised.some(([, , , , x]) => x === -72 - 22)).toBe(true);
+	expect(raised.some(([, , , , x]) => x === 72 - 22)).toBe(true);
+	expect(at(808)).toEqual([]);
+	expect(at(805.25)).toEqual(raised);
+	expect(at(804, true).length).toBeGreaterThan(1);
+	expect(at(804.45, true)).toEqual(at(804, true));
+});
+
 it('packs a saved result under Clone before moving it onto the joint, once', () => {
 	const launch = kitShifts.find((s) => s.key === 'kits/celebrity/2')!;
 	const pins = [2, 1, 2, 0, 1, 1, 0, 2, 0];

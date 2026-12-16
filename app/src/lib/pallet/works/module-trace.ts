@@ -6,10 +6,14 @@ import type { Mark, OrderCard, Receipt, Socket } from './types';
 export { cargoPosition } from './module-cargo';
 
 type Input = NonNullable<Socket['module']>['input'] | 'filter' | 'router' | 'clone';
+export const visibleSlips = 8;
 interface FloorBay extends MachineCargo {
 	phase: number;
 	/** The CPU is free while its chamber waits for a remote read. */
 	readerStage?: 'prep' | 'pack';
+	/** Direct request slips, including the one being drawn into the reader.
+	 * The newest slip stays on top as the feeder takes from the bottom. */
+	inlet?: { count: number; columns: number[]; arrived: number; feed?: { start: number; end: number } };
 	/** Screen bounds of one motor stroke, across all its indicator phases. */
 	motor?: { readonly start: number; readonly end: number };
 	/** Recent handoff on the output jack, independent of the CPU's next job. */
@@ -87,6 +91,7 @@ export class ModuleTrace {
 		const access = new Set<number>();
 		const mounts = card.pads.map(() => new Map<Input, number[]>());
 		const lower = new Set<number>();
+		const fromPeer = new Set<number>();
 		for (const [i, { pad, module, legacyPin }] of card.sockets.entries()) {
 			if (!module) continue;
 			if (module.input === 'stamp-cpu') automatic.add(pad);
@@ -100,6 +105,7 @@ export class ModuleTrace {
 			const duplicate =
 				pins[reply] === 2 && peer !== undefined && tool === card.sockets[peer].module?.tools?.[pins[peer]];
 			const connected = reply < 0 || (pins[reply] !== 1 && !duplicate);
+			if (pins[reply] === 2 && peer !== undefined && tool && tool !== 'empty') fromPeer.add(peer);
 			const input = connected && tool && tool !== 'empty' ? tool : module.input;
 			const slots = mounts[pad].get(input) ?? [];
 			slots.push(i);
@@ -195,10 +201,25 @@ export class ModuleTrace {
 					const i = slot(pad, source);
 					if (i < 0) continue;
 					hold(arrive, Math.min(start, receipt.duration), (f) => lane(f, i).queued++);
+					// Only the receiving end gets a new slip. Downstream work
+					// already has its tray riding across the shared joint,
+					// even if an empty selector hands it off immediately.
+					const intake = phase === 'prep' && !fromPeer.has(i);
+					if (intake) {
+						const arrived = pace.screenAt(arrive);
+						hold(arrive, Math.min(end, receipt.duration), (f) => {
+							const bay = lane(f, i);
+							const inlet = (bay.inlet ??= { count: 0, columns: [], arrived });
+							inlet.columns[inlet.count++ % visibleSlips] = m.key % 3;
+						});
+					}
 					if (start >= receipt.duration) continue;
 					const finish = Math.min(end, receipt.duration);
+					const feed = intake ? { start: pace.screenAt(start), end: pace.screenAt(end) } : undefined;
 					hold(start, finish, (f) => {
-						lane(f, i).readerStage = phase;
+						const bay = lane(f, i);
+						bay.readerStage = phase;
+						if (bay.inlet && feed) bay.inlet.feed = feed;
 					});
 					reserve(readers, pad, start, finish);
 				}

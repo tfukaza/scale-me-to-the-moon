@@ -364,6 +364,41 @@ describe('Reply sources', () => {
 		expect(outgoing.slice(0, 2).map((f) => [f.start, f.end])).toEqual([[804.5, 808.5], [805, 809]]);
 	});
 
+	it('keeps the newest ticket on top as both readers draw from below, including a warm revisit', () => {
+		const play = new Playback(shift, [2, 1, 2, 2, 1, 1, 0, 0, 0]);
+		for (const start of [804, 1704, 804]) {
+			const keys = play.receipt.marks.filter((m) => m.at === start && m.readerWork).map((m) => m.key % 3);
+			expect(keys).toHaveLength(8);
+			for (const i of [1, 6]) {
+				const bay = (t: number) => at(play, t).sockets[i];
+				expect(bay(start - 0.001).inlet).toBeUndefined();
+				for (let k = 0; k < keys.length; k++) {
+					const t = start + k / 2;
+					expect(bay(t).inlet).toEqual({
+						count: keys.length - k,
+						columns: keys.slice(k),
+						arrived: play.pace.screenAt(start),
+						feed: { start: play.pace.screenAt(t), end: play.pace.screenAt(t + 0.5) },
+					});
+				}
+				expect(bay(start + 4).inlet).toBeUndefined();
+				expect(bay(start + 10).inlet).toBeUndefined();
+			}
+		}
+	});
+
+	it('uses the shared joint even when a selector hands off at the exact arrival instant', () => {
+		const play = new Playback(shift, [2, 1, 4, 2, 1, 1, 0, 0, 2]);
+		const arrival = at(play, 804);
+		expect(arrival.sockets[6].transfer).toMatchObject({ column: 0, waiting: true });
+		expect(arrival.sockets[1]).toMatchObject({ readerStage: 'prep', queued: 7, parcels: [] });
+		for (const t of [804, 805, 807.5, 809, 804]) {
+			const { sockets } = at(play, t);
+			expect(sockets[1].inlet).toBeUndefined();
+			expect(sockets[6].inlet).toBeUndefined();
+		}
+	});
+
 	it('ends the first reader reservation on the seam and skips both phases of a bypassed reader', () => {
 		const filterFirst = new Playback(shift, [2, 1, 2, 0, 1, 1, 0, 0, 2]);
 		const first = filterFirst.receipt.marks.find((m) => m.readerWork)!;

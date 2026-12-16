@@ -3,7 +3,7 @@ import type { Point } from '../../game/polyline';
 import { cargoArt, tray } from '../cargo';
 import { cargoSheet } from '../cargo-colors';
 import { cableSamples } from '../fiber';
-import { cargoPosition, type ModuleFrame } from './module-trace';
+import { cargoPosition, visibleSlips, type Bay, type ModuleFrame } from './module-trace';
 import { platformMount as mount, mounts, tierRise, toolAt, type Platform } from './platform';
 import { shadedTier } from './tier-shadow';
 import { deckTiles, type MountRoute } from './placement';
@@ -123,6 +123,31 @@ function drawLoad(
 	const inset = Math.round(depth * silhouette(cargo.column));
 	if (packing && inset) load(c, payloads, cargo.column % 3, point);
 	load(c, payloads, cargo.column, point, -inset);
+}
+
+// Nested request carriers expose three pixels of rim each. Feed them
+// bottom first into the rear socket. Only the top ticket is exposed.
+function feedSlips(
+	c: Pen,
+	payloads: CanvasImageSource,
+	point: Point,
+	{ count, columns, arrived, feed }: NonNullable<Bay['inlet']>,
+	screen: number,
+	reduced: boolean,
+) {
+	const progress = feed && !reduced && feed.end > feed.start
+		? Math.max(0, Math.min(1, (screen - feed.start) / (feed.end - feed.start)))
+		: 0;
+	const depth = Math.min(visibleSlips, count - progress);
+	const pitch = 3;
+	// Lift the stack as a unit through the lip, then draw the last two
+	// carriers below it together. No extra time after CPU release.
+	const raised = reduced ? 1 : Math.max(0, Math.min(1, (screen - arrived) / 100));
+	const height = Math.round((depth * pitch + Math.min(9, depth * 5)) * raised);
+	for (let n = columns.length - 1; n >= 0; n--) {
+		const column = columns[(count - 1 - n) % visibleSlips];
+		load(c, payloads, column, point, height - n * pitch - silhouette(column));
+	}
 }
 
 function paintFitting(c: Pen, img: HTMLImageElement, x: number, y: number, axisZ: boolean, id: number) {
@@ -419,7 +444,8 @@ export function deckPainter(
 				for (let i = 0; i < sockets.length; i++) {
 					const item = sockets[i];
 					if (!item) continue;
-					const { cargo, parcels, stackLift } = lane(frame, item.bay.index, lower);
+					const { cargo, parcels, stackLift, inlet } = lane(frame, item.bay.index, lower);
+					if (inlet) feedSlips(c, payloads, item.path[0], inlet, screen, reduced);
 					const position = cargo && !reduced ? 48 * cargoPosition(cargo, screen) : 0;
 					// Spend the outer eight pixels of each open stroke lifting through
 					// the bed. Stacks and joined tools already meet at the full pitch.
