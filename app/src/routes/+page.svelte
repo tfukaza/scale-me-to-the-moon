@@ -172,14 +172,18 @@
 		h1::before, h1::after {
 			content: '';
 			position: absolute;
-			opacity: 0;
+			animation: scene-cycle 9s steps(calc(9 * var(--animation-fps))) infinite;
 		}
 		h1::before {
 			inset: 0;
 			mask: var(--lettering) center / 100% 100% no-repeat;
+			/* Sweep from 12% to 33% of the cycle, fading at either edge. */
+			--sweep: clamp(0, (var(--scene-phase) - .12) / .21, 1);
+			--light: clamp(0, min((var(--scene-phase) - .12) / .03, (.33 - var(--scene-phase)) / .04), 1);
+			opacity: calc(.94 * var(--light));
 			background: linear-gradient(110deg, transparent 42%, #fff7db66 47%, white 49% 50%,
 				transparent 50% 51%, #ecfaffbf 51% 52%, transparent 56%) 100% 0 / 240% 100%;
-			animation: shine 9s linear infinite;
+			background-position-x: calc(100% * (1 - var(--sweep)));
 		}
 		h1::after {
 			--ray: calc(15 * var(--unit));
@@ -191,17 +195,11 @@
 			clip-path: polygon(47% 0, 53% 0, 53% 33%, 67% 33%, 67% 47%, 100% 47%,
 				100% 53%, 67% 53%, 67% 67%, 53% 67%, 53% 100%, 47% 100%, 47% 67%,
 				33% 67%, 33% 53%, 0 53%, 0 47%, 33% 47%, 33% 33%, 47% 33%);
-			animation: sparkle 9s ease-out infinite;
+			/* The star brightens from 28% to 30%, then fades by 34%. */
+			--rise: clamp(0, (.30 - var(--scene-phase)) / .02, 1);
+			--fall: clamp(0, (.34 - var(--scene-phase)) / .04, 1);
+			opacity: calc(var(--fall) * var(--fall) - var(--rise) * var(--rise));
 		}
-	}
-	@keyframes shine {
-		0%, 12% { opacity: 0; background-position-x: 100%; }
-		15%, 29% { opacity: .94; }
-		33%, 100% { opacity: 0; background-position-x: 0%; }
-	}
-	@keyframes sparkle {
-		0%, 28%, 34%, 100% { opacity: 0; }
-		30% { opacity: 1; }
 	}
 	.station {
 		transform: translate(var(--center), round(up, 100cqh - 100%, var(--unit)));

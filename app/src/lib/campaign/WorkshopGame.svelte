@@ -1659,7 +1659,7 @@
 	.cache-reading { display: grid; gap: 6px; margin-bottom: 4px; }
 	.cache-split { display: flex; height: 12px; border: 1px solid var(--lunar-edge); background: var(--lunar-inset); }
 	.cache-split i { display: block; height: 100%; }
-	.cache-split .hit { background: var(--lunar-mint); transition: width 240ms ease-out; }
+	.cache-split .hit { background: var(--lunar-mint); transition: width var(--meter-transition); }
 	.cache-split .miss { flex: 1; background: var(--lunar-coral); }
 	.cache-legend { display: flex; gap: 12px; align-items: baseline; font: 12px/1.3 var(--mono); }
 	.cache-legend b { font-weight: 400; }
@@ -1675,7 +1675,7 @@
 	.database-work dt { color: var(--lunar-muted); }
 	.database-work dd { margin: 0; font-family: 'Space Mono', monospace; }
 	.database-work dd.warn { color: var(--lunar-coral); }
-	.connection-bar i { display: block; height: 100%; transition: width 240ms ease-out; }
+	.connection-bar i { display: block; height: 100%; transition: width var(--meter-transition); }
 	.connection-bar .busy { background: var(--lunar-amber); }
 	.connection-bar .idle { background: var(--lunar-cyan); opacity: 0.45; }
 	.cache-legend b.busy { color: var(--lunar-amber); }

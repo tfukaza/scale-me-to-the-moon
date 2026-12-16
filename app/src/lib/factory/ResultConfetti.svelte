@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { AnimationFrames } from '$lib/ui/animation-frames';
+
 	let { small = false }: { small?: boolean } = $props();
 	let canvas: HTMLCanvasElement;
 
@@ -30,16 +32,25 @@
 			color: colors[Math.floor(Math.random() * colors.length)],
 		}));
 		const start = performance.now();
+		const frames = new AnimationFrames();
 		let frame = 0;
 		function draw(now: number) {
 			if (!ctx) return;
+			if (motion.matches || now - start >= duration) {
+				ctx.clearRect(0, 0, canvas.width, canvas.height);
+				return;
+			}
+			const at = frames.sample(now);
+			if (at === undefined || at < start) {
+				frame = requestAnimationFrame(draw);
+				return;
+			}
 			const width = Math.max(1, Math.ceil(canvas.clientWidth / 3));
 			const height = Math.max(1, Math.ceil(canvas.clientHeight / 3));
 			if (canvas.width !== width) canvas.width = width;
 			if (canvas.height !== height) canvas.height = height;
 			ctx.clearRect(0, 0, width, height);
-			const elapsed = now - start;
-			if (motion.matches || elapsed >= duration) return;
+			const elapsed = at - start;
 			for (const p of pieces) {
 				const t = (elapsed - p.delay) / p.life;
 				if (t < 0 || t >= 1) continue;

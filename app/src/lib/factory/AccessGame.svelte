@@ -334,7 +334,7 @@
 	.stalls { display:grid; gap:5px; margin-bottom:12px; }
 	.prices { display:flex; flex-wrap:wrap; gap:5px; }
 	.prices b { padding:4px; font:11px var(--mono); border:1px solid var(--lunar-rim); }
-	.prices .changed { animation: price-change .45s steps(3,end); }
+	.prices .changed { animation: price-change calc(15 * var(--frame-duration)) steps(3); }
 	@keyframes price-change { from { background:var(--orange,#a27249); color:var(--base,#151515); } }
 	@media (prefers-reduced-motion:reduce) { .prices .changed { animation:none; } }
 	h2 { margin: 0 0 8px; font: 600 15px var(--body); }

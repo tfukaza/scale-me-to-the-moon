@@ -2,11 +2,15 @@
 	import { page } from '$app/state';
 	import { onNavigate } from '$app/navigation';
 	import { holdBoardDuringNavigation } from '$lib/ui/board-transition';
+	import { animationFps } from '$lib/ui/animation-frames';
 	import { mountMixer, setMusicTrack } from '$lib/audio/mixer';
 	import { playCue } from '$lib/audio/cues';
 	import '$lib/ui/lunar.css';
 	let { children } = $props();
 	onNavigate(holdBoardDuringNavigation);
+	$effect(() => {
+		document.documentElement.style.setProperty('--animation-fps', String(animationFps));
+	});
 	const gamePage = $derived(!/^\/(guide|preview)(\/|$)/.test(page.url.pathname));
 	const scenarioPage = $derived(/^\/(access|clickstream|database|everything|factory|incidents|link-exchange|queues|sandbox|scaling|scenarios|tutorial|video|workshops)(\/|$)/.test(page.url.pathname));
 	$effect(() => setMusicTrack(scenarioPage ? 'scenario' : 'title'));

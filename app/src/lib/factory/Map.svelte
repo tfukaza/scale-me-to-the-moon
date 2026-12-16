@@ -1531,7 +1531,11 @@
 	.request-tiles i { width: 8px; height: 5px; border: 1px solid #f2c585; background: #9e6b37;
 		opacity: 0; transform: translateY(-5px); }
 	.request-tiles i.filled { opacity: 1; transform: none; }
-	.queue-feedback.animated .request-tiles i { transition: opacity 180ms ease-out, transform 180ms ease-out; }
+	.queue-feedback.animated .request-tiles i {
+		transition-property: opacity, transform;
+		transition-duration: calc(5 * var(--frame-duration));
+		transition-timing-function: steps(5);
+	}
 	/*
 	 * Hit ratio over the last few seconds, painted on the cache's top face. The face centre sits at
 	 * (48px, 39px) in the machine box for every Redis size, because taller tiers grow below the lid.
@@ -1565,7 +1569,7 @@
 		outline: 1.5px solid #20282b;
 	}
 	.cache-meter.idle .cache-bar { background: #4a4441; }
-	.cache-bar i { display: block; height: 100%; background: var(--hit); transition: width 240ms ease-out; }
+	.cache-bar i { display: block; height: 100%; background: var(--hit); transition: width var(--meter-transition); }
 	.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 	.join-hint {
 		position: absolute;

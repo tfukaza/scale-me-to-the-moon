@@ -50,7 +50,7 @@
 	.marker.offscale { outline:1px dashed var(--lunar-text); outline-offset:2px; }
 	.missed { color:var(--orange,#ddaf72); }
 	button { justify-self:start; color:inherit; background:var(--lunar-track); border:1px solid var(--lunar-rim); padding:4px 6px; }
-	.ring { animation:bell .4s steps(4,end); }
+	.ring { animation:bell calc(12 * var(--frame-duration)) steps(4); }
 	@keyframes bell { from { color:var(--orange,#ddaf72); transform:translateY(-2px); } }
 	@media(prefers-reduced-motion:reduce) { .ring { animation:none; } }
 </style>

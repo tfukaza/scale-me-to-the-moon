@@ -8,9 +8,10 @@
 
 <div class="orbit" class:title class:paused aria-hidden="true">
 	{#each [3.1, 4.3, 3.7, 5.1, 4.7] as period, i}
+		{@const seconds = period * (title ? 1 : 1.5)}
 		<i class="glint" style:background-image={`url('/glints-${i}.png')`}
-			style:animation-duration={period * (title ? 1 : 1.5) + 's'}
-			style:animation-delay={-i * 1.37 + 's'}></i>
+			style:--seconds={seconds}
+			style:--offset={i * 1.37 / seconds}></i>
 	{/each}
 	<div class="moon" class:small={smallMoon}></div>
 	<div class="probe voyager"></div>
@@ -28,20 +29,22 @@
 		pointer-events: none;
 		container-type: size;
 		image-rendering: pixelated;
-		--pass: 50s;
-		--rotation: 360s;
+		--pass: 50;
+		--rotation: 360;
 		--shine: .68;
 	}
-	.title { --pass: 18s; --rotation: 180s; --shine: 1; }
+	.title { --pass: 18; --rotation: 180; --shine: 1; }
 	.glint {
 		position: absolute;
 		inset: 0;
 		background-size: calc(960 * var(--unit)) calc(640 * var(--unit));
-		animation: glimmer ease-in-out infinite;
-	}
-	@keyframes glimmer {
-		0%, 48%, 100% { opacity: 0; }
-		70% { opacity: var(--shine); }
+		/* Two glints per cycle give the longer half-frame periods a whole
+		   frame count. Offset their light without staggering frame times. */
+		animation: scene-cycle calc(2s * var(--seconds)) steps(calc(2 * var(--seconds) * var(--animation-fps))) infinite;
+		--phase: mod(2 * var(--scene-phase) + var(--offset), 1);
+		/* Ease from dark at 48% to full at 70% and back to dark. */
+		--light: clamp(0, min((var(--phase) - .48) / .22, (1 - var(--phase)) / .30), 1);
+		opacity: calc(var(--shine) * (.5 - .5 * cos(180deg * var(--light))));
 	}
 	.moon {
 		--diameter: calc(189 * var(--unit));
@@ -62,8 +65,11 @@
 		height: calc(var(--diameter) + var(--unit));
 		clip-path: inset(0 var(--unit) var(--unit) 0);
 		background: url('/lunar-cycle.png') 0 0 / calc(16 * var(--diameter)) calc(16 * var(--diameter)) repeat;
-		animation: longitude calc(var(--rotation) / 16) steps(16) infinite,
-			row var(--rotation) steps(16) infinite;
+		/* Choose both atlas coordinates from one held frame. */
+		animation: scene-cycle calc(1s * var(--rotation)) steps(calc(var(--rotation) * var(--animation-fps))) infinite;
+		--cell: round(down, 256 * var(--scene-phase), 1);
+		background-position-x: calc(-1 * var(--diameter) * mod(var(--cell), 16));
+		background-position-y: calc(-1 * var(--diameter) * round(down, var(--cell) / 16, 1));
 	}
 	.moon.small { --diameter: calc(99 * var(--unit)); }
 	.moon.small::before { background-image: url('/lunar-small.png'); }
@@ -71,11 +77,13 @@
 		--x: calc(50cqw - var(--diameter) / 2);
 		--y: calc(18cqh - var(--diameter) / 2);
 	}
-	@keyframes longitude { to { background-position-x: calc(-16 * var(--diameter)); } }
-	@keyframes row { to { background-position-y: calc(-16 * var(--diameter)); } }
+	@keyframes flyby { to { --flight: 1; } }
 	.probe {
 		--span: calc(140 * var(--unit));
-		--path: var(--flight);
+		/* Each probe flies for 22% of the loop. Keep the four launches
+		   one pass apart on a common frame boundary. */
+		--progress: min(1, mod(var(--flight) + (.16 - var(--slot)) / 4, 1) / .22);
+		--path: var(--progress);
 		--altitude: 5cqh;
 		--drift: 12cqh;
 		position: absolute;
@@ -87,34 +95,36 @@
 		);
 		will-change: transform;
 		background: 0 0 / calc(16 * var(--span)) 100% no-repeat;
-		animation: flyby calc(4 * var(--pass)) calc((var(--slot) - .16) * var(--pass)) linear infinite,
-			mechanism var(--cycle) steps(16) infinite;
+		/* The bearing repeats independently of the pass across the sky. */
+		background-position-x: calc(-1 * var(--span) * round(down, 16 * var(--scene-phase), 1));
+		animation: flyby calc(4s * var(--pass)) steps(calc(4 * var(--pass) * var(--animation-fps))) infinite,
+			scene-cycle calc(1s * var(--cycle)) steps(calc(var(--cycle) * var(--animation-fps))) infinite;
 		opacity: .76;
 	}
 	.title .probe { opacity: 1; }
 	.voyager {
 		background-image: url('/probe-voyager.png');
 		--slot: 0;
-		--cycle: 3.6s;
+		--cycle: 3.6;
 	}
 	.survey {
 		background-image: url('/probe-survey.png');
 		--slot: 1;
-		--cycle: 3s;
-		--path: calc(1 - var(--flight));
+		--cycle: 3;
+		--path: calc(1 - var(--progress));
 		--altitude: 53cqh;
 	}
 	.relay {
 		background-image: url('/probe-relay.png');
 		--slot: 2;
-		--cycle: 3.2s;
+		--cycle: 3.2;
 		--altitude: 29cqh;
 		--drift: -10cqh;
 	}
 	.shuttle {
 		background-image: url('/orbital-shuttle.png');
 		--slot: 3;
-		--cycle: 2s;
+		--cycle: 2;
 		--altitude: 48cqh;
 		--drift: 20cqh;
 	}
@@ -122,12 +132,6 @@
 	.title .relay { --altitude: 10cqh; --drift: -8cqh; }
 	.title .survey { --altitude: 63cqh; --drift: 7cqh; }
 	.title .shuttle { --altitude: 58cqh; --drift: 17cqh; }
-	/* Cycle the baked bearing angles independently of the pass across the sky. */
-	@keyframes mechanism { to { background-position-x: calc(-16 * var(--span)); } }
-	@keyframes flyby {
-		0% { --flight: 0; }
-		22%, 100% { --flight: 1; }
-	}
 	.paused > *, .paused .moon::before { animation-play-state: paused; }
 	@media (prefers-reduced-motion: reduce) {
 		.probe { display: none; animation: none; }

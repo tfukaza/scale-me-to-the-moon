@@ -14,11 +14,24 @@
 	font-display: swap;
 }
 
+/* One stepped phase per effect keeps all its paint channels on the
+   same frame. CSS steps() on individual keyframes restarts at every stop. */
+@property --scene-phase {
+	syntax: '<number>';
+	inherits: false;
+	initial-value: 0;
+}
+@keyframes scene-cycle {
+	to { --scene-phase: 1; }
+}
+
 :root {
 	--lunar-reading: var(--lunar-pixel);
 	--game-reading: 15px/1.55 var(--lunar-pixel);
 	--game-label: 13px/1.35 var(--lunar-pixel);
 	--game-title: 400 clamp(19px, 3vw, 25px)/1.1 var(--lunar-pixel);
+	--frame-duration: calc(1s / var(--animation-fps));
+	--meter-transition: calc(7 * var(--frame-duration)) steps(7);
 	--mono: var(--lunar-pixel);
 	--display: var(--lunar-pixel);
 	--body: var(--lunar-pixel);
@@ -91,9 +104,11 @@ dialog.frame-backdrop::backdrop {
 /* Goal-to-goal navigation holds the old board until the new one is ready, then crossfades. */
 ::view-transition-old(root),
 ::view-transition-new(root) {
-	animation-duration: 160ms;
+	animation-duration: calc(5 * var(--frame-duration));
+	animation-timing-function: steps(5);
 }
 @media (prefers-reduced-motion: reduce) {
+	:root { --meter-transition: 0s; }
 	::view-transition-old(root),
 	::view-transition-new(root) {
 		animation: none;

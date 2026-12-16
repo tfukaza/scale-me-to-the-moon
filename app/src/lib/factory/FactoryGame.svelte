@@ -2310,7 +2310,7 @@
 	.customer-profile:disabled { opacity: 1; cursor: default; }
 	.reply-cues { display: grid; gap: 4px; }
 	.reply-cues button { min-height: 28px; font-size: 10px; }
-	.reply-cues.moving button { animation: reply-arrived 420ms ease-out; }
+	.reply-cues.moving button { animation: reply-arrived calc(13 * var(--frame-duration)) steps(13); }
 	@keyframes reply-arrived { from { border-color: #f4bd9f; } }
 	@media (prefers-reduced-motion: reduce) { .reply-cues.moving button { animation: none; } }
 	.customer-example { margin-bottom: 8px; scroll-margin: 8px; }

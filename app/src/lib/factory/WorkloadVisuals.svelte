@@ -43,9 +43,9 @@
 	strong, small { overflow-wrap:anywhere; }
 	.portrait { display:inline-grid; place-items:center; width:1.45em; height:1.45em; margin-right:5px; border:1px solid currentColor; background:var(--lunar-track,#303846); font:11px var(--mono); }
 	.tiles { display:flex; flex-wrap:wrap; gap:2px; color:var(--ink,#ddd); font:10px var(--mono); }
-	.tiles span { padding:1px 3px; min-width:8px; min-height:9px; background:var(--lunar-inset,#16191f); border:1px solid currentColor; animation:arrive .2s steps(3,end); }
+	.tiles span { padding:1px 3px; min-width:8px; min-height:9px; background:var(--lunar-inset,#16191f); border:1px solid currentColor; animation:arrive calc(6 * var(--frame-duration)) steps(3); }
 	.link { height:7px; position:relative; overflow:hidden; background:var(--lunar-inset,#16191f); }
-	.link i { position:absolute; width:7px; inset:1px 0 1px auto; background:var(--lunar-accent,#9cb1c6); animation:cross .2s steps(5,end); }
+	.link i { position:absolute; width:7px; inset:1px 0 1px auto; background:var(--lunar-accent,#9cb1c6); animation:cross calc(6 * var(--frame-duration)) steps(6); }
 	.paused .tiles span { animation:none; }
 	.paused .link i { animation-play-state:paused; }
 	button { justify-self:start; font:11px var(--mono); }
