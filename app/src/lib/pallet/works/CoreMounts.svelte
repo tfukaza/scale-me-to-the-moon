@@ -3,13 +3,15 @@
 	import type { geometry } from './floor';
 	import { mounts, tierRise } from './platform';
 	import type { PlacementPreview, MountMark } from './platform-floor';
-	import type { OrderCard, Receipt } from './types';
+	import type { Mark, OrderCard, Receipt } from './types';
 
 	let {
 		card,
 		floor,
 		pins,
 		receipt,
+		receiptWorker,
+		cue,
 		place,
 		rebuild,
 		source = $bindable(-1),
@@ -19,12 +21,18 @@
 		floor: ReturnType<typeof geometry>;
 		pins: readonly number[];
 		receipt: Receipt;
+		receiptWorker?: Mark;
+		cue?: string;
 		place: (i: number, n: number) => void;
 		rebuild: (next: readonly number[]) => void;
 		source?: number;
 		preview?: PlacementPreview;
 	} = $props();
 	let hover = $state('');
+	let focus = $state('');
+	let lifted = $state(-1);
+	const tile = (pad: number, n: number) => '[data-core-pad="' + pad + '"][data-core-tile="' + n + '"]';
+	const intake = (pad: number) => '[data-intake-pad="' + pad + '"]';
 	const token = 'application/x-moon-cpu';
 	const banks = $derived.by(() => {
 		const result = [];
@@ -47,8 +55,12 @@
 	});
 	const choices = $derived(banks.map(({ i }) => moveCores(card.sockets, pins, source, i)));
 	function cancel() {
-		source = -1;
+		source = lifted = -1;
 		hover = '';
+	}
+	function takeCore(i: number, n: number) {
+		source = i;
+		lifted = n;
 	}
 	$effect(() => {
 		void pins;
@@ -59,14 +71,25 @@
 		for (const [k, b] of banks.entries()) {
 			const tiles: MountMark[] = [];
 			const offer = choices[k];
+			const seat = Math.min(2, b.count);
+			const worker = source < 0 && receiptWorker?.pad === b.pad && receiptWorker.until !== undefined
+				? receiptWorker.workerSlot
+				: undefined;
 			for (let n = 0; n < 3; n++) {
-				if (b.i === source && n < Math.min(2, b.count)) tiles[n] = 'selected';
-				else if (offer && n === Math.min(2, b.count)) tiles[n] = 'available';
-				if (hover === b.i + '/' + n) tiles[n] = 'hover';
+				const key = tile(b.pad, n);
+				const moving = b.i === source && n < seat && (b.size > 1 || lifted === n);
+				if (moving || cue === key || (worker === n && n < seat)) tiles[n] = 'selected';
+				else if (hover === key || focus === key) tiles[n] = 'hover';
+				else if (offer && n === seat) tiles[n] = 'available';
 			}
-			marks.set(b.pad, tiles);
+			if (b.rack >= 0 && source < 0) {
+				const key = intake(b.pad);
+				if (cue === key) tiles[3] = 'selected';
+				else if (hover === key || focus === key) tiles[3] = 'hover';
+			}
+			if (tiles.some(Boolean)) marks.set(b.pad, tiles);
 		}
-		preview = hover || source >= 0 ? { marks } : undefined;
+		preview = marks.size ? { marks } : undefined;
 		return () => {
 			preview = undefined;
 		};
@@ -96,7 +119,7 @@
 	{@const lift = stacked ? tierRise : 0}
 	{#each mounts as well, n}
 		{@const existing = n < seat}
-		{@const key = b.i + '/' + n}
+		{@const key = tile(b.pad, n)}
 		{@const canLift = existing && banks.some((other) => moveCores(card.sockets, pins, b.i, other.i))}
 		{@const arriving = n === seat ? dest : undefined}
 		{@const take = existing && canLift && source < 0}
@@ -128,19 +151,23 @@
 					(source < 0 && existing && !take && pins[b.i] === 0)}
 				style:left={(p.x + well.x) * floor.unit + 'px'}
 				style:top={(p.y + well.y - lift - (existing ? 22 : 4)) * floor.unit + 'px'}
-				onpointerenter={() => (hover = key)}
+				onpointermove={() => (hover = key)}
 				onpointerleave={() => (hover = '')}
-				onfocus={() => (hover = key)}
-				onblur={() => (hover = '')}
+				onfocus={(e) => (focus = e.currentTarget.matches(':focus-visible') ? key : '')}
+				onblur={() => (focus = '')}
 				draggable={canLift}
 				ondragstart={(e) => {
-					source = b.i;
+					takeCore(b.i, n);
 					e.dataTransfer?.setData(token, String(source));
 				}}
 				ondragend={cancel}
 				ondragover={(e) => {
-					if (arriving) e.preventDefault();
+					if (arriving) {
+						hover = key;
+						e.preventDefault();
+					}
 				}}
+				ondragleave={() => (hover = '')}
 				ondrop={(e) => {
 					e.preventDefault();
 					if (arriving && e.dataTransfer?.getData(token) === String(source)) deposit(arriving);
@@ -148,14 +175,14 @@
 				onclick={() => {
 					if (arriving) deposit(arriving);
 					else if (source >= 0) cancel();
-					else if (take) source = b.i;
+					else if (take) takeCore(b.i, n);
 					else place(b.i, pins[b.i] + (existing || stacked ? -1 : 1));
 				}}
 			>
 				{#if arriving}<span>+{card.sockets[b.i].coreSizes![arriving[b.i]] - b.count}</span>
-				{:else if b.i === source && existing && !n}<span>−{b.size}</span>
+				{:else if b.i === source && existing && lifted === n}<span>−{b.size}</span>
 				{:else if n === 2 && source < 0}<span class="tier"><i class:stacked></i>{stacked ? '−' : '+'}</span>
-				{:else if hover === key && source < 0}<span>{action} {b.name}</span>{/if}
+				{:else if (hover === key || focus === key) && source < 0}<span>{action} {b.name}</span>{/if}
 			</button>
 		{/if}
 	{/each}
@@ -175,6 +202,10 @@
 			style:left={(p.x - 93) * floor.unit + 'px'}
 			style:top={(p.y - 10) * floor.unit + 'px'}
 			style:--places={b.places}
+			onpointermove={() => (hover = intake(b.pad))}
+			onpointerleave={() => (hover = '')}
+			onfocus={(e) => (focus = e.currentTarget.matches(':focus-visible') ? intake(b.pad) : '')}
+			onblur={() => (focus = '')}
 			onclick={() => place(b.rack, next)}
 		>
 			{#if !b.places}<i aria-hidden="true">+</i>{/if}
@@ -193,6 +224,7 @@
 		border: 0;
 		padding: 0;
 		color: var(--lunar-light);
+		outline: none;
 		cursor: pointer;
 	}
 	button.occupied {

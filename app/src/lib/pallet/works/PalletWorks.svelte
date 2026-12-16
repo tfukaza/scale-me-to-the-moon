@@ -5,6 +5,10 @@
 	import PixelIcon from '$lib/factory/PixelIcon.svelte';
 	import type { PlacementPreview } from './platform-floor';
 	import CoreMounts from './CoreMounts.svelte';
+	import ConstructionTools from './ConstructionTools.svelte';
+	import { foundations, inventory, dismantle, sitePlan, wireSlot, type CutHandle, type Layout, type Tool } from './construction';
+	import type { Highlight } from './registration';
+	import type { Point } from '../../game/polyline';
 	import ModuleDeck from './ModuleDeck.svelte';
 	import WorkshopCue from './WorkshopCue.svelte';
 	import type { Lesson, Cue } from './tutorial';
@@ -123,9 +127,16 @@
 	}
 	let bench = $state<HTMLElement>();
 	let platform = $state<HTMLDivElement>();
-	let floor = $state(geometry(1024, 800, 1, 3));
+	let baseFloor = $state.raw(geometry(1024, 800, 1, 3));
+	let layouts = new Map<string, Layout>();
+	let layout = $state.raw<Layout>([]);
+	let tool = $state<Tool>();
+	let modulePad = $state(-1);
+	const floor = $derived(sitePlan(baseFloor, layout));
 	let art = $state.raw<Awaited<ReturnType<typeof worksArt>>>();
 	let render = $state.raw<ReturnType<typeof printFloor>>();
+	let cuts = $state.raw<readonly CutHandle[]>([]);
+	let cutting = $state(-1);
 	let play = $state.raw(new Playback(playable[0], playable[0].card.start));
 	const width = $derived(alignedSpan(split ? 160 : 316, unit)),
 		height = $derived(alignedSpan(split ? 104 * play.drawerRows : 104, unit));
@@ -151,6 +162,12 @@
 	let info = $state(false);
 	const modules = $derived(!!campaign && card.sockets.some((s) => !!s.module));
 	const hosts = $derived(platformsFor(card));
+	const building = $derived(!!campaign && card.sockets.some((s) => s.jack !== undefined));
+	const movable = $derived(inventory(card));
+	const attached = $derived(new Set(play.wires.flat()));
+	const stock = $derived(modules && !magnify && !details && !running && (!building || modulePad >= 0));
+	const installedHosts = $derived(hosts.filter((h) => layout[h.pad]));
+	const platformPads = $derived(new Set(hosts.map((h) => h.pad)));
 	const readFloor = $derived(hosts.find((h) => h.bays[0].module.input === 'read-cpu'));
 	const processors = $derived(card.sockets.some((s) => s.coreSizes));
 	const stampFloor = $derived(hosts.some((h) => h.bays[0].module.input === 'stamp-cpu'));
@@ -173,10 +190,12 @@
 		return play.modules;
 	});
 	const direct = $derived(!!campaign && !!card.controls && !details);
-	const armed = $derived(card.sockets[linkSlot]);
+	const wiring = $derived(tool === 'fiber');
+	const operable = $derived(play.pinsByPad.map((indices) =>
+		indices.filter((j) => !campaign || card.sockets[j].jack === undefined)));
 	const ports = $derived(
-		play.pinsByPad.map((indices) => {
-			const primary = indices.filter((j) => card.sockets[j].jack !== undefined || card.sockets[j].faces);
+		operable.map((indices) => {
+			const primary = indices.filter((j) => card.sockets[j].faces);
 			if (primary.length) return primary;
 			const dials = indices.filter((j) => card.sockets[j].dial && !card.sockets[j].module);
 			return dials.length === 1 ? dials : [];
@@ -188,9 +207,14 @@
 		hover = $state(-1),
 		hint = $state(''),
 		reduced = $state(false);
+	const candidate = $derived.by((): [number, number] | undefined => {
+		const start = wiring ? linkSlot : source;
+		if (start < 0 || hover < 0 || wireSlot(card, start, hover) < 0 || !layout[start] || !layout[hover]) return;
+		return [Math.min(start, hover), Math.max(start, hover)];
+	});
 	let search = $state(''),
 		rank = $state('New Grad');
-	let history: Playback[] = [];
+	let history: { play: Playback; layout: Layout }[] = [];
 	let undoCount = $state(0);
 	let previous = $state.raw<Receipt>();
 	let benchmark = $state.raw<Receipt>();
@@ -275,6 +299,7 @@
 			selection,
 			core,
 			lead: linkSlot,
+			tool, layout, stock,
 			slot,
 			selected,
 			ran: benchmark === receipt,
@@ -285,12 +310,8 @@
 		if (selected >= 0 && !tip.fitting) {
 			return { text: 'Close the parts tray to see the next move.', target: '.fitter .close' };
 		}
-		if (armed && !tip.target?.startsWith('[data-pad=')) {
-			return {
-				text: 'Tap the same plug again to cancel this connection.',
-				target: '[data-connector="' + linkSlot + '"]',
-			};
-		}
+		if (building && modulePad >= 0 && (tip.target?.startsWith('[data-build=') || tip.target === '[data-fiber]'))
+			return { text: 'Close the module tray to use the construction tools.', target: '[data-close-stock]' };
 		return tip;
 	});
 	const control = $derived(campaign ? card.controls?.[slot] : undefined);
@@ -468,6 +489,27 @@
 			play.moduleTrace?.rejectedAt(fault) ?? (serving === undefined ? fault.pad : card.sockets[serving].pad)
 		);
 	});
+	function canWire(i: number) {
+		if (!wiring) return false;
+		if (linkSlot >= 0) return wireSlot(card, linkSlot, i) >= 0;
+		return card.sockets.some((s) => s.jack !== undefined && (s.pad === i || s.jack === i)
+			&& layout[s.pad] && layout[s.jack]);
+	}
+	// Pointer and keyboard targets are transparent hit areas. Project all
+	// feedback onto the registered machine feet in the floor depth pass.
+	const marks = $derived.by(() => {
+		if (running || panel || magnify) return;
+		return card.pads.map((_, i): Highlight | undefined => {
+			if (tool === 'remove' && movable.has(i)) return 'remove';
+			// Aiming a part moves the bracket from the deck to its bay.
+			if (modulePad === i && preview?.marks.has(i)) return;
+			if (linkSlot === i || selected === i || modulePad === i || source === i) return 'selected';
+			if (cue?.target === '[data-pad="' + i + '"]') return 'available';
+			if (hover === i && (tool === undefined || canWire(i))) return 'hover';
+			if (faultPad === i) return 'remove';
+			if (canWire(i) || outputs?.includes(i) || (source >= 0 && wireSlot(card, source, i) >= 0)) return 'available';
+		});
+	});
 	const worker = $derived(
 		!running && (stepped || showingResult) ? play.moduleTrace?.worker(stepped ? stamp : delivery) : undefined,
 	);
@@ -516,7 +558,7 @@
 		camera();
 		// The dock sits outside the field. Keep the same framing during playback.
 		const room = modules && field.clientWidth > 810 ? innerHeight - (tutorial ? 244 : 168) : undefined;
-		floor = geometry(
+		baseFloor = geometry(
 			field.clientWidth,
 			innerHeight,
 			devicePixelRatio || 1,
@@ -536,8 +578,9 @@
 	function saveBuild() {
 		if (!campaign) return;
 		memory.set(shift.key, play.pins);
+		if (building) layouts.set(shift.key, layout);
 		try {
-			completed = record(localStorage, shift, play.pins, completed, boards, !!tutorial);
+			completed = record(localStorage, shift, play.pins, completed, boards, !!tutorial, building ? layout : undefined);
 			stored = true;
 		} catch {
 			stored = false;
@@ -573,7 +616,10 @@
 				if (hud && hud.getBoundingClientRect().top < 0) hud.scrollIntoView({ block: 'start' });
 			});
 	}
-	function install(p: Playback, t = 0) {
+	function install(p: Playback, t = 0, sites = layout) {
+		// The original comparison bench has no construction tray. Keep
+		// every machine accessible there even with all fibers unplugged.
+		layout = campaign ? foundations(p.shift.card, p.pins, sites) : p.shift.card.pads.map(() => ({ x: 0, y: 0 }));
 		const heightsChanged = p.shift.card.sockets.some((s, i) => (s.floorScale || s.coreSizes) && p.pins[i] !== play.pins[i]);
 		stepped = false;
 		play = p;
@@ -598,7 +644,7 @@
 	function open(s: Shift, advancing = false) {
 		dismiss();
 		info = false;
-		linkSlot = -1;
+		clearTool();
 		magnify = false;
 		showGoals = collapsed = false;
 		memory.set(shift.key, play.pins);
@@ -627,7 +673,8 @@
 			: undefined;
 		const remembered = memory.get(s.key);
 		const useCurrent = !s.level && s.bonus && base === shift && s.card.sockets.length === play.pins.length;
-		install(new Playback(s, remembered ?? carried ?? (useCurrent ? play.pins : s.card.start)));
+		install(new Playback(s, remembered ?? carried ?? (useCurrent ? play.pins : s.card.start)), 0,
+			layouts.get(s.key) ?? (carried && compatible(shift) ? layout : []));
 		if (continuing)
 			carry = campaign
 				? remembered
@@ -653,11 +700,12 @@
 		else if (s.level || cronLab.includes(s)) window.scrollTo(0, 0);
 	}
 	function restart(pins: readonly number[] = card.start) {
-		history.push(play);
+		history.push({ play, layout });
 		if (history.length > 32) history.shift();
 		undoCount = history.length;
 		previous = benchmark;
-		install(new Playback(shift, pins));
+		clearTool();
+		install(new Playback(shift, pins), 0, []);
 		selected = slot = -1;
 	}
 	function place(index: number, value: number) {
@@ -667,29 +715,62 @@
 		fit(value);
 		selected = slot = linkSlot = -1;
 	}
-	function connect(index: number) {
-		if (running) seek(clock.playhead);
-		selected = slot = -1;
+	function clearTool() {
+		tool = undefined;
+		modulePad = selected = slot = linkSlot = hover = source = cutting = -1;
 		hint = '';
-		linkSlot = linkSlot === index ? -1 : index;
+	}
+	function chooseTool(next: Tool) {
+		const cancel = next === tool;
+		clearTool();
+		if (!cancel) tool = next;
+	}
+	function put(i: number, by: Point) {
+		if (layout[i] || tool !== i) return;
+		clearTool();
+		rebuild(play.pins, layout.with(i, by));
+	}
+	function cut(index: number) {
+		clearTool();
+		place(index, 0);
+	}
+	function connect(a: number, b: number) {
+		const index = wireSlot(card, a, b);
+		if (index < 0 || !layout[a] || !layout[b]) {
+			hint = 'No matching sockets';
+			return;
+		}
+		clearTool();
+		place(index, play.pins[index] ? 0 : 1);
 	}
 	function focus(i: number) {
-		if (toggleRoute(i)) return;
-		if (armed) {
-			if (armed.jack === i) {
-				place(linkSlot, play.pins[linkSlot] ? 0 : 1);
-				return;
-			}
-			linkSlot = -1;
+		if (tool === undefined && toggleRoute(i)) return;
+		if (wiring) {
+			if (linkSlot === i) linkSlot = -1;
+			else if (linkSlot < 0) linkSlot = i;
+			else connect(linkSlot, i);
+			return;
 		}
+		if (tool === 'remove') {
+			if (movable.has(i)) {
+				clearTool();
+				rebuild(dismantle(card, play.pins, i), layout.with(i, null));
+			}
+			return;
+		}
+		if (tool !== undefined) return;
 		if (running) seek(clock.playhead);
 		hint = '';
-		if (platform && !details && play.pinsByPad[i].some((j) => card.sockets[j].module)) {
+		if (platform && !details && platformPads.has(i)) {
 			selected = slot = -1;
-			platform.querySelector('[data-module-pad="' + i + '"]')?.scrollIntoView({ block: 'nearest' });
-			platform
-				.querySelector<HTMLButtonElement>('[data-module-pad="' + i + '"]')
-				?.focus({ preventScroll: true });
+			modulePad = modulePad === i ? -1 : i;
+			return;
+		}
+		modulePad = -1;
+		if (building && !operable[i].length && !details && card.sockets.some((s) =>
+			s.jack !== undefined && (s.pad === i || s.jack === i) && layout[s.pad] && layout[s.jack])) {
+			chooseTool('fiber');
+			linkSlot = i;
 			return;
 		}
 		if (selected === i) {
@@ -697,7 +778,7 @@
 			return;
 		}
 		selected = i;
-		slot = play.pinsByPad[i][0] ?? -1;
+		slot = operable[i][0] ?? -1;
 	}
 	function fit(i: number) {
 		if (slot < 0 || i === play.pins[slot] || i < 0 || i >= socket.options.length) return;
@@ -706,21 +787,22 @@
 		rebuild(pins);
 	}
 	// A move between bays is one edit, including when the CPUs trade places.
-	function rebuild(pins: readonly number[]) {
+	function rebuild(pins: readonly number[], sites = layout) {
 		if (running) seek(clock.playhead);
 		const fresh = new Playback(shift, pins);
-		history.push(play);
+		history.push({ play, layout });
 		if (history.length > 32) history.shift();
 		undoCount = history.length;
 		previous = benchmark;
-		install(fresh, end || (lesson && benchmark === receipt) ? 0 : time);
+		install(fresh, end || sites !== layout || (lesson && benchmark === receipt) ? 0 : time, sites);
 	}
 	function undo() {
 		const last = history.pop();
 		if (!last) return;
 		undoCount = history.length;
 		previous = benchmark;
-		install(last, end ? 0 : time);
+		clearTool();
+		install(last.play, end ? 0 : time, last.layout);
 	}
 	function jump(i: number) {
 		dismiss();
@@ -747,7 +829,7 @@
 		}
 	}
 	function toggle() {
-		linkSlot = -1;
+		clearTool();
 		sheet = 0;
 		inside = false;
 		if (running) {
@@ -765,9 +847,6 @@
 		selected = slot = -1;
 		running = true;
 	}
-	function wireSlot(a: number, b: number) {
-		return card.sockets.findIndex((s) => (s.pad === a && s.jack === b) || (s.pad === b && s.jack === a));
-	}
 	function grab(event: DragEvent, i: number) {
 		event.dataTransfer?.setData('application/x-factory-lead', String(i));
 		source = i;
@@ -778,16 +857,8 @@
 		if (event.dataTransfer?.getData('application/x-moon-module') && toggleRoute(i)) return;
 		const cable = event.dataTransfer?.getData('application/x-factory-lead');
 		if (cable) {
-			const j = wireSlot(Number(cable), i);
 			source = -1;
-			if (j === -1) {
-				hint = 'These machines have no matching sockets.';
-				return;
-			}
-			slot = j;
-			selected = card.sockets[j].pad;
-			fit(play.pins[j] ? 0 : 1);
-			selected = slot = -1;
+			connect(Number(cable), i);
 			return;
 		}
 		const raw = event.dataTransfer?.getData('application/x-factory-part');
@@ -817,9 +888,15 @@
 		const a = art,
 			p = play,
 			view = caseView;
-		const draw = printFloor(canvas, floor.b, floor.positions, a, p, deckSurface);
+		const handles: CutHandle[] = [];
+		const draw = printFloor(canvas, floor.b, floor.positions, a, p, deckSurface, {
+			layout: building ? layout : undefined,
+			candidate,
+			cuts: tool === 'remove' ? handles : undefined,
+		});
+		cuts = handles;
 		render = (now, still) => {
-			draw(now, still, preview);
+			draw(now, still, preview, marks, cutting);
 			if (view) examine(view, a, p, now, still, saved, sheet, inside, showingResult);
 		};
 	});
@@ -862,6 +939,7 @@
 				const data = resume(localStorage, boards, !!tutorial);
 				completed = data.completed;
 				memory = data.builds;
+				layouts = data.layouts;
 				if (!id) recent = boards.find((s) => s.key === data.last);
 			} catch {
 				// A private window can still play the entire course.
@@ -875,7 +953,7 @@
 			(tutorial && tutorial.find((s) => s.key === query.get('lesson'))) ??
 			recent ??
 			(query.get('extra') === '1' ? (extras.get(first) ?? first) : first);
-		install(new Playback(initial, memory.get(initial.key) ?? initial.card.start));
+		install(new Playback(initial, memory.get(initial.key) ?? initial.card.start), 0, layouts.get(initial.key) ?? []);
 		rank = initial.rank;
 		opened = true;
 		const motion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -954,7 +1032,7 @@
 		if (e.key === 'Escape' && !panel) {
 			if (showGoals) showGoals = false;
 			else if (magnify) zoomPacket();
-			else selected = slot = linkSlot = -1;
+			else clearTool();
 		}
 		if (campaign && !panel && !e.repeat && e.key === 'Alt') {
 			e.preventDefault();
@@ -1133,7 +1211,7 @@
 			title="Finish"
 			aria-label="Finish"
 			onclick={() => {
-				selected = slot = linkSlot = -1;
+				clearTool();
 				finish();
 			}}
 			>{#if campaign}<PixelIcon name="StepForward" size={18} />{/if}<span>Finish</span></button
@@ -1141,7 +1219,7 @@
 	</div>
 {/snippet}
 
-<main style:--recipe-sheet={recipeSheet} use:pixelDensity class:above class:flight={!!campaign} class:stocked={modules && !magnify}>
+<main style:--recipe-sheet={recipeSheet} use:pixelDensity class:above class:flight={!!campaign} class:stocked={stock}>
 	<div class="ticket-space" class:reserve={recipe && compact && !details}>
 	<div class="console" class:collapsed class:compact>
 		<header>
@@ -1390,7 +1468,7 @@
 								<button aria-label="Next box" disabled={later === undefined} onclick={() => jump(later!)}
 									>›</button
 								>
-								{#if (end || returnToMiss) && !play.passed && play.problem >= 0 && (!stepped || at !== play.problem)}
+								{#if details && (end || returnToMiss) && !play.passed && play.problem >= 0 && (!stepped || at !== play.problem)}
 									<button data-trace onclick={() => {
 										jump(play.problem);
 										if (incident?.models?.edit && !magnify) zoomPacket();
@@ -1406,11 +1484,7 @@
 							</div>
 						{/if}
 						{#if end}{@render verdict()}{/if}
-						{#if armed && !lesson}
-							<small
-								>{play.pins[linkSlot] ? 'Disconnect' : 'Connect'}
-								{card.pads[armed.pad].name} → {card.pads[armed.jack!].name}</small
-							>
+						{#if hint && !lesson}<small>{hint}</small>
 						{:else if newRoute}<small>{newRoute.size} crews · {newRoute.label}</small>
 						{:else if carry && !tutorial && !time && !running}<small>{carry}</small>
 						{:else if details && !running}<small>{card.brief}</small>{/if}
@@ -1628,7 +1702,9 @@
 			{#if art && opened}
 				{#each floor.positions as p, i}
 					{@const pad = card.pads[i]}
-					{@const pins = play.pinsByPad[i]}
+					{@const pins = operable[i]}
+					{@const endpoint = canWire(i)}
+					{@const removing = tool === 'remove' && movable.has(i)}
 					{@const fixed = !pins.length}
 					{@const receiver = outputs?.indexOf(i) ?? -1}
 					{@const connected =
@@ -1641,29 +1717,38 @@
 						ports[i].length === 1 &&
 						hosts.some((h) => h.secondary === ports[i][0])}
 					{@const labelY = (p.y + (mountedHost ? platformMount.label : 37)) * floor.unit}
+					{#if layout[i]}
 					<button
 						class="machine"
+						class:editHost={building && mountedHost && modulePad < 0}
+						class:remove={removing}
+						class:origin={wiring && linkSlot === i}
+						disabled={tool !== undefined && !endpoint && !removing && linkSlot !== i}
 						class:mountedHost
 						class:miss={faultPad === i}
-						class:destination={armed?.jack === i || receiver >= 0}
-						class:here={armed?.jack === i ||
+						class:destination={endpoint || removing || receiver >= 0}
+						class:here={endpoint || removing || linkSlot === i || modulePad === i ||
 							receiver >= 0 ||
 							selected === i ||
 							hover === i ||
-							(source >= 0 && wireSlot(source, i) >= 0)}
+							(source >= 0 && wireSlot(card, source, i) >= 0)}
 						class:active={moduleFrame?.hosts[i]?.working ?? (stamp?.pad === i && time > 0)}
 						class:outage={moduleFrame?.hosts[i]?.offline}
 						class:fixed
-						class:quiet={fixed && !details && !receipt.fitted?.[i]?.offline}
+						class:quiet={!building && fixed && !details && !receipt.fitted?.[i]?.offline}
 						aria-label={pad.name +
-							(receiver >= 0
+							(removing ? ' · Remove' : wiring ? ' · Fiber' : building && mountedHost ? ' · Modules' : receiver >= 0
 								? connected
 									? ' · Unplug'
 									: ' · Connect'
 								: fixed
 									? ' · Inspect'
 									: ' · Fit parts')}
-						aria-pressed={selected === i}
+						aria-pressed={selected === i || modulePad === i || linkSlot === i}
+						onmouseenter={() => { hover = i; }}
+						onmouseleave={() => { if (hover === i) hover = -1; }}
+						onfocus={() => { hover = i; }}
+						onblur={() => { if (hover === i) hover = -1; }}
 						data-pad={i}
 						style:--tower-rise={host && host.scale >= 0 && play.pins[host.scale] ? tierRise : 0}
 						style:left={Math.round(
@@ -1694,15 +1779,15 @@
 						<span
 							>{receiver >= 0
 								? connected
-									? '− '
-									: '+ '
+									? '✓ '
+									: ''
 								: faultPad === i
 									? '× '
-									: fixed || mountedHost || inlineJack
-										? ''
-										: '+ '}{pad.name}</span
+									: ''}{pad.name}</span
 						>
-						{#if fixed && receipt.fitted?.[i]?.offline}<small>Offline</small>{/if}
+						{#if receipt.fitted?.[i]?.offline && (details || (!ports[i].length && !direct))}
+							<small>{movable.has(i) && !attached.has(i) ? 'Unwired' : 'Offline'}</small>
+						{/if}
 						{#if !fixed && (!campaign || details) && !pins.some((j) => card.sockets[j].accessPolicy)}<small
 								>{pins.map(mounted).join(' · ')}</small
 							>{/if}
@@ -1733,22 +1818,7 @@
 							{#each ports[i] as index}
 								{@const port = card.sockets[index]}
 								{@const value = play.pins[index]}
-								{#if port.jack !== undefined}
-									{@const label =
-										(value ? 'Disconnect ' : 'Connect ') + pad.name + ' and ' + card.pads[port.jack].name}
-									<button
-										aria-label={label}
-										title={label}
-										class:wired={value > 0}
-										class:chosen={linkSlot === index}
-										aria-pressed={linkSlot === index}
-										data-connector={index}
-										onclick={() => connect(index)}
-									>
-										<PixelIcon name="Cable" size={18} />
-										{value ? '−' : '+'}
-									</button>
-								{:else if port.dial}
+								{#if port.dial}
 									<button
 										class="nudge"
 										data-decrease={index}
@@ -1789,18 +1859,24 @@
 							{/each}
 						</div>
 					{/if}
+					{/if}
 				{/each}
+				{#if building && !running && !details && !magnify && !panel && selected < 0 && modulePad < 0}
+					<ConstructionTools {floor} base={baseFloor} {play} {art} {layout} {field} {tool}
+						start={linkSlot} choose={chooseTool} {put} {cut} {cuts} bind:cutting platforms={platformPads} tutorial={!!tutorial} />
+				{/if}
 				{#if campaign && processors && !running && !details && !magnify && !panel && selected < 0}
-					<CoreMounts {card} {floor} {receipt} {place} {rebuild} pins={play.pins} bind:source={core} bind:preview />
+					<CoreMounts cue={cue?.target} receiptWorker={!running && stepped ? stamp : undefined} {card} {floor} {receipt} {place} {rebuild} pins={play.pins} bind:source={core} bind:preview />
 				{/if}
 			{:else}<span class="loading">{hint || 'Fitting machines…'}</span>{/if}
 		</div>
-		{#if modules}
+		{#if modules && hosts.some((h) => layout[h.pad])}
 			<div class="platform" bind:this={platform}>
 				{#if art && opened}
 					<ModuleDeck
+						cue={cue?.target}
 						{card}
-						{hosts}
+						hosts={installedHosts}
 						{floor}
 						bind:selection
 						bind:leadPreview
@@ -1812,7 +1888,8 @@
 						{worker}
 						{lowerWorker}
 						{cpuLease}
-						disabled={magnify || details || !!armed || !!panel}
+						close={building ? clearTool : undefined}
+						disabled={magnify || details || tool !== undefined || !!panel || (building && modulePad < 0)}
 					/>
 				{/if}
 			</div>
@@ -1823,7 +1900,7 @@
 			{#if cue}<WorkshopCue {cue} ready={!!art && opened} />{/if}
 			<div class="row">
 				<strong>{card.pads[selected].name}</strong>
-				{#each play.pinsByPad[selected] as j}
+				{#each operable[selected] as j}
 					<button class:chosen={slot === j} aria-pressed={slot === j} data-slot={j} onclick={() => (slot = j)}
 						>{card.sockets[j].title}</button
 					>
@@ -1936,7 +2013,7 @@
 				{:else}
 					<p>
 						{play.stations[selected].last?.text ??
-							'Fixed equipment. Follow its first receipt or fit parts on a machine marked +.'}
+							'Fixed equipment. Follow the first delivery on the floor.'}
 					</p>
 					{@const first = receipt.marks.findIndex((m) => m.pad === selected)}
 					{#if first !== -1}<button onclick={() => jump(first)}>First receipt</button>{/if}
@@ -2135,11 +2212,17 @@
 	.flight .machine {
 		max-width: 145px;
 		color: #d3dee2;
-		border-color: #577380;
-		background: #15222df2;
+		border-color: transparent;
+		background: transparent;
+	}
+	/* The plate on the floor carries selection. Keep labels legible
+	   without a second rectangular focus marker under each machine. */
+	.flight .machine:is(.here, .fixed, .active, .miss, .destination, .origin, :hover, :focus-visible) {
+		border-color: transparent;
+		background: transparent;
 	}
 	.flight .machine.here {
-		background: #30434b;
+		color: var(--lunar-light);
 	}
 	.flight .machine.outage {
 		color: var(--lunar-muted);
@@ -2147,15 +2230,16 @@
 		border-style: dashed;
 	}
 	.flight .machine.miss {
-		border-color: var(--lunar-coral);
 		color: var(--lunar-coral);
 	}
 	.flight .machine.destination {
 		color: var(--lunar-mint);
-		border-color: currentColor;
 	}
-	.flight .machine.destination:before {
-		outline-color: var(--lunar-mint);
+	.flight .machine.remove {
+		color: var(--lunar-coral);
+	}
+	.flight .machine.origin {
+		color: var(--lunar-light);
 	}
 	.mounts {
 		position: absolute;
@@ -2193,7 +2277,6 @@
 	.mounts button.nudge {
 		min-width: 30px;
 	}
-	.mounts .wired,
 	.good {
 		color: var(--lunar-mint);
 	}
@@ -2616,6 +2699,7 @@
 	.machine.mountedHost:before {
 		pointer-events: none;
 	}
+	.machine.mountedHost.editHost:before,
 	.machine.mountedHost.destination:before {
 		/* Connect to the whole host, including the upper mounting plate. */
 		width: calc(252 * var(--art-unit));
@@ -2667,9 +2751,8 @@
 		background: #4c3c26;
 		border-color: var(--lunar-amber);
 	}
-	.machine.here:before {
-		outline: 2px dashed var(--lunar-amber);
-		outline-offset: 1px;
+	.machine:focus-visible {
+		outline: none;
 	}
 	.loading {
 		position: absolute;

@@ -28,10 +28,12 @@
 		place,
 		rebuild,
 		activity,
+		cue,
 		worker,
 		lowerWorker,
 		cpuLease,
 		disabled,
+		close,
 		leadPreview = $bindable(-1),
 		preview = $bindable(),
 		selection = $bindable(),
@@ -43,10 +45,12 @@
 		place: (index: number, value: number) => void;
 		rebuild: (pins: readonly number[]) => void;
 		activity?: ModuleFrame;
+		cue?: string;
 		worker?: number;
 		lowerWorker?: boolean;
 		cpuLease?: Check;
 		disabled: boolean;
+		close?: () => void;
 		leadPreview: number;
 		preview?: PlacementPreview;
 		selection?: string;
@@ -60,6 +64,7 @@
 	interface Spot {
 		host: Platform;
 		tile: Tile;
+		selector: string;
 		bay?: Bay;
 		tool: Tool;
 		name: string;
@@ -92,7 +97,8 @@
 				const tool = bay ? toolAt(bay, pins[bay.index]) : 'empty';
 				const part = bay?.module.parts[pins[bay.index]] ?? 'Empty';
 				const name = tool === 'router' && isDispatch(bay?.module.input) ? 'Router · ' + part : part;
-				return { host, bay, tool, tile: i as Tile, name };
+				const selector = '[data-module-pad="' + host.pad + '"][data-tile="' + i + '"]';
+				return { host, bay, tool, tile: i as Tile, name, selector };
 			});
 			const side = spots.find((s) => s.tile !== 2 && s.tool !== 'empty');
 			const front = movable && spots[2].tool !== 'empty' ? spots[2] : undefined;
@@ -140,7 +146,16 @@
 	let picked = $state.raw<Part>();
 	let tip = $state.raw<Part>();
 	let target = $state.raw<Spot>();
-	let hover = $state.raw<Spot>();
+	let pointer = $state<string>();
+	let focus = $state<string>();
+	const hover = $derived.by(() => {
+		const selector = pointer ?? focus;
+		if (!selector || disabled) return;
+		for (const { spots } of decks) {
+			const spot = spots.find((s) => s.selector === selector);
+			if (spot) return spot;
+		}
+	});
 	let notice = $state('');
 	const token = 'application/x-moon-module';
 	$effect(() => {
@@ -178,7 +193,7 @@
 		return !!(picked && spot.bay && position(spot.bay, picked) >= 0);
 	}
 	function reset() {
-		tip = picked = target = hover = undefined;
+		tip = picked = target = pointer = undefined;
 		leadPreview = -1;
 		notice = '';
 	}
@@ -210,26 +225,43 @@
 	});
 	const proposed = $derived(hover && choices.get(hover));
 	$effect(() => {
-		if (disabled || (!target && !picked && !hover)) {
+		// A receipt identifies a socket, not necessarily its original tile.
+		// Editing takes precedence over a receipt from the previous run.
+		const selected = !lowerWorker && !target && !picked ? worker : undefined;
+		if (selected === undefined && (disabled || (!target && !picked && !pointer && !focus && !cue))) {
 			preview = undefined;
 			return;
 		}
 		const marks = new Map<number, MountMark[]>();
 		const routes = new Map<number, (MountRoute | undefined)[]>();
+		// An empty seat can be picked first. Its preview still belongs on
+		// the receiving seat, even when hovering over the donor machine.
+		const receiving = target?.tool === 'empty' ? target : hover;
 		for (const { host, spots, movable } of decks) {
+			const editing = !disabled && !(leadPreview >= 0 && movable);
+			const tiles = spots.map((spot): MountMark => {
+				if (editing) {
+					if (spot === target || cue === spot.selector) return 'selected';
+					if (spot === hover || focus === spot.selector) return 'hover';
+					if (!proposed && (movable ? choices.has(spot) : accepts(spot))) return 'available';
+				}
+				if (selected !== undefined && spot.bay?.index === selected) return 'selected';
+			});
+			if (editing && host.gate >= 0) {
+				if (cue === '[data-reply]') tiles[2] = 'selected';
+				else if (pointer === 'reply' || focus === 'reply') tiles[2] = 'hover';
+			}
+			if (tiles.some(Boolean)) marks.set(host.pad, tiles);
 			if (!movable) continue;
-			marks.set(
-				host.pad,
-				spots.map((spot) =>
-					spot === target ? 'selected' : spot === hover ? 'hover' : choices.has(spot) ? 'available' : undefined,
-				),
-			);
 			routes.set(
 				host.pad,
-				spots.map((spot) => (spot.tool === 'empty' ? choices.get(spot)?.route : undefined)),
+				spots.map((spot) => {
+					if (proposed) return spot === receiving ? proposed.route : undefined;
+					return spot.tool === 'empty' ? choices.get(spot)?.route : undefined;
+				}),
 			);
 		}
-		preview = { marks, routes, pins: proposed?.pins };
+		preview = marks.size ? { marks, routes, pins: proposed?.pins } : undefined;
 	});
 	function install(spot: Spot, p: Part) {
 		if (spot.host.bays[0].patch >= 0) {
@@ -492,17 +524,17 @@
 						ondragover={(e) => {
 							if (fits) {
 								e.preventDefault();
-								hover = spot;
+								pointer = spot.selector;
 							}
 						}}
 						ondragleave={() => {
-							if (hover === spot) hover = undefined;
+							if (pointer === spot.selector) pointer = undefined;
 						}}
 						ondrop={(e) => drop(e, spot)}
-						onmouseenter={() => (hover = spot)}
-						onmouseleave={() => (hover = undefined)}
-						onfocus={() => (hover = spot)}
-						onblur={() => (hover = undefined)}
+						onpointermove={() => (pointer = spot.selector)}
+						onpointerleave={() => (pointer = undefined)}
+						onfocus={(e) => (focus = e.currentTarget.matches(':focus-visible') ? spot.selector : undefined)}
+						onblur={() => (focus = undefined)}
 						onclick={() => choose(spot)}
 					>
 						{#if dispatch && b?.module.outputs && i !== undefined}
@@ -536,6 +568,10 @@
 						data-reply={pad}
 						aria-label={card.pads[pad].name + ' · Reply · ' + card.sockets[gate].options[pins[gate]]}
 						title="Toggle reply"
+						onpointermove={() => (pointer = 'reply')}
+						onpointerleave={() => (pointer = undefined)}
+						onfocus={(e) => (focus = e.currentTarget.matches(':focus-visible') ? 'reply' : undefined)}
+						onblur={() => (focus = undefined)}
 						onclick={() => {
 							reset();
 							place(gate, 1 - pins[gate]);
@@ -595,6 +631,10 @@
 			>
 		</div>
 		<div class="tools">
+			{#if close}
+				<button class="part" data-close-stock aria-label="Back to construction" title="Back to construction"
+					onclick={close}>‹</button>
+			{/if}
 			{#each rack as part, i}
 				<button
 					class="part"
@@ -644,6 +684,7 @@
 	button > * {
 		pointer-events: none;
 	}
+	.host[inert], .host[inert] * { pointer-events: none; }
 	.host,
 	.host button {
 		position: absolute;
@@ -717,22 +758,10 @@
 		height: max(42px, calc(48 * var(--art-unit)));
 		clip-path: polygon(50% 0, 100% 43%, 100% 57%, 50% 100%, 0 57%, 0 43%);
 	}
-	/* The hit polygon clips ordinary focus outlines. Keep the rim inside
-	   the same polygon so the guided mount and keyboard focus stay visible. */
-	.bay.movable:is(:global([data-cue]), :focus-visible)::before {
-		content: '';
-		position: absolute;
-		inset: 0;
-		background: var(--lunar-mint);
-		clip-path: polygon(evenodd, 50% 0, 100% 28%, 100% 72%, 50% 100%, 0 72%, 0 28%, 50% 0,
-			50% 6%, 5% 31%, 5% 69%, 50% 94%, 95% 69%, 95% 31%, 50% 6%);
-	}
-	.bay.movable.vacant:is(:global([data-cue]), :focus-visible)::before {
-		clip-path: polygon(evenodd, 50% 0, 100% 43%, 100% 57%, 50% 100%, 0 57%, 0 43%, 50% 0,
-			50% 8%, 5% 47%, 5% 53%, 50% 92%, 95% 53%, 95% 47%, 50% 8%);
-	}
-	.bay.movable:focus-visible::before {
-		background: var(--lunar-light);
+	/* The hit regions stay transparent. The canvas marks the actual plate. */
+	.host .bay,
+	.host .reply {
+		outline: none;
 	}
 	.bay.movable.tiny {
 		width: calc(82 * var(--art-unit));
@@ -748,26 +777,12 @@
 		height: clamp(32px, calc(34 * var(--art-unit)), 48px);
 		cursor: pointer;
 	}
-	.blocked,
-	.refused .bay {
-		outline: 2px solid var(--lunar-coral);
-	}
 	.host[data-offline] .tier .steps i {
 		background: var(--lunar-edge);
 		border-color: var(--lunar-inset);
 	}
 	.steps i.chosen {
 		outline: 2px solid var(--lunar-light);
-	}
-	.bay[data-selected-floor='top']::after {
-		content: '';
-		position: absolute;
-		width: 10px;
-		height: 10px;
-		left: 0;
-		bottom: 0;
-		border-left: 3px solid var(--lunar-light);
-		border-bottom: 3px solid var(--lunar-light);
 	}
 	.filter {
 		position: absolute;
@@ -886,15 +901,14 @@
 		flex: none;
 		image-rendering: pixelated;
 	}
-	button.available:not(.movable) {
+	.part.available {
 		outline: 2px dashed var(--lunar-mint);
 		background-color: #79e6b21a;
 	}
-	button:not(.movable):hover,
-	button:not(.movable):focus-visible {
+	button:is(.part, .tier, .access):is(:hover, :focus-visible) {
 		outline: 2px solid var(--lunar-cyan);
 	}
-	button:not(.movable):not(.tier)[aria-pressed='true'] {
+	.part[aria-pressed='true'] {
 		outline: 2px solid var(--lunar-light);
 		background-color: #82daf121;
 	}

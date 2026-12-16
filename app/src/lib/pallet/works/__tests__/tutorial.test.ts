@@ -31,7 +31,7 @@ describe('guided workshop', () => {
 			expect(lesson.guide({ ...initial, pins: lesson.card.start }).target, lesson.topic).toBeTruthy();
 		}
 	});
-	it('takes the player from a real empty Echo through the receipt back to the reader', () => {
+	it('guides an empty Echo back to the reader directly on the floor', () => {
 		const [first] = lessons;
 		const pins = [1, 1, 1, 0, 1];
 		const result = first.measure(pins);
@@ -41,12 +41,30 @@ describe('guided workshop', () => {
 		expect(first.watch(receipts[0])).toContain('return strand');
 		expect(first.watch(receipts[1])).toContain('Rae has a receipt');
 		const failed = { ...initial, pins, ran: true };
-		expect(first.guide(failed).target).toBe('[data-trace]');
-		expect(first.guide({ ...failed, traced: true }).target).toBe('.ticket .inspect');
+		expect(first.guide(failed).target).toContain('Clone');
+		expect(first.guide({ ...failed, stock: false }).target).toBe('[data-pad="1"]');
 		expect(first.guide({ ...failed, inspected: true }).target).toContain('Clone');
 		expect(first.guide({ ...failed, inspected: true, selection: 'Clone' }).target).toContain('data-tile="1"');
 		expect(first.guide({ ...failed, pins: [1, 1, 1, 1, 0] }).target).toBe('[data-reply]');
 		expect(first.measure([1, 1, 1, 1, 1]).checks.every(passes)).toBe(true);
+	});
+	it('reopens the module tray before pointing to a closed reply gate', () => {
+		const [first] = lessons;
+		const pins = [1, 1, 1, 1, 0];
+		for (const ran of [false, true]) {
+			const closed = { ...initial, pins, ran };
+			expect(first.guide({ ...closed, stock: false }).target).toBe('[data-pad="1"]');
+			expect(first.guide({ ...closed, stock: true }).target).toBe('[data-reply]');
+		}
+		expect(first.guide({ ...initial, pins: [1, 1, 1, 1, 1] }).target).toBe('.transport .play');
+	});
+	it('offers removal as an optional correction before the first cable', () => {
+		const [first] = lessons;
+		const board = { ...initial, pins: first.card.start };
+		expect(first.guide(board).target).toBe('[data-fiber]');
+		expect(first.guide(board).text).toContain('Remove');
+		expect(first.guide({ ...board, tool: 'remove' }).target).toBe('[data-remove]');
+		expect(first.guide({ ...board, tool: 'fiber' }).target).toBe('[data-pad="0"]');
 	});
 	it('uses the live host crosses to survive an outage without renting another worker', () => {
 		const lesson = lessons.find((l) => l.key === 'kits/app-outages/1')!;
@@ -216,9 +234,9 @@ describe('guided workshop', () => {
 	});
 
 	it.each([
-		['morning-edition', [0, 1, 0], '[data-connector="0"]'],
+		['morning-edition', [0, 1, 0], '[data-fiber]'],
 		['morning-edition', [1, 0, 0], '[data-pad="1"]'],
-		['edge-cdn', [0, 1, 0], '[data-connector="0"]'],
+		['edge-cdn', [0, 1, 0], '[data-fiber]'],
 		['edge-cdn', [1, 1, 1], '[data-pad="2"]'],
 		['receipts', [1, 2, 0, 1, 0], '[data-pad="2"]'],
 		['receipts', [1, 2, 2, 1, 0], '[data-pad="2"]'],

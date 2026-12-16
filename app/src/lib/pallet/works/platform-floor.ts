@@ -1,3 +1,4 @@
+import { registration } from './registration';
 import { cableCurve, cableSheet, drawCable } from '../../factory/ethernet-jack';
 import type { Point } from '../../game/polyline';
 import { cargoArt } from '../cargo';
@@ -30,32 +31,18 @@ export interface PlacementPreview {
 	readonly pins?: readonly number[];
 }
 
-// Highlight the perimeter of the actual mounting plate. Four short
-// registration marks leave the center and the moving payload clear.
-function corners(c: Pen, x: number, y: number, color: string, length: number) {
-	c.fillStyle = color;
-	for (let n = 0; n < length; n++) {
-		const d = Math.round((n * 7) / 12);
-		for (let sign = -1; sign <= 1; sign += 2) {
-			c.fillRect(x + sign * (41 - n) - 1, y + d - 1, 3, 2);
-			c.fillRect(x + sign * (41 - n) - 1, y - d - 1, 3, 2);
-			c.fillRect(x + sign * n, y - 24 + d - 1, 2, 2);
-			c.fillRect(x + sign * n, y + 24 - d - 1, 2, 2);
-		}
-	}
-}
-
 // Stencil the empty lip of the plate. Twin strokes follow the two
 // independent lanes. A single arrow crosses the joint toward the front.
-function routeMark(c: Pen, x: number, y: number, tile: number, route: MountRoute, color: string) {
+function routeMark(c: Pen, x: number, y: number, tile: number, route: MountRoute, color: string, seam?: Point) {
 	const split = route === 'independent';
 	const right = split ? tile === 1 : route === 'from-right' || route === 'to-front-right';
 	const sign = right ? -1 : 1;
-	// Leave the cross clear and tuck the tip inside the vacant well.
-	const reach = tile === 2 ? -17 : 21;
-	const length = split || tile === 2 ? 12 : 10;
-	const tipX = x + sign * reach;
-	const tipY = y + Math.round((7 * reach) / 12);
+	// Keep vacant crosses clear. Once a pair is previewed, center one
+	// arrow on the same joint the payload will actually cross.
+	const reach = seam ? 6 : tile === 2 ? -17 : 21;
+	const length = seam || split || tile === 2 ? 12 : 10;
+	const tipX = (seam?.x ?? x) + sign * reach;
+	const tipY = (seam?.y ?? y) + Math.round((7 * reach) / 12);
 	for (let rim = 1; rim >= 0; rim--) {
 		c.fillStyle = rim ? '#10202b' : color;
 		const size = 3 + 2 * rim;
@@ -272,7 +259,7 @@ export function platformFloor(
 		const payloads = cargoSheet(all[cargoArt]);
 		const paths = gate >= 0 ? [-1, 1].map((side) => replyPath(x, y, side)) : [];
 		const cores = paths.map((path) => cableSamples(cableCurve(path)));
-		return (frame: ModuleFrame, reduced: boolean, _preview: PlacementPreview | undefined, screen: number) => {
+		return (frame: ModuleFrame, reduced: boolean, preview: PlacementPreview | undefined, screen: number) => {
 			const state = frame.hosts[pad];
 			const left = frame.sockets[bays[0].index], right = frame.sockets[bays[1].index];
 			const a = left.phase, b = right.phase;
@@ -328,6 +315,14 @@ export function platformFloor(
 					drawLoad(c, payloads, point, cargo, screen, position, reduced);
 				}
 			}
+			const marks = preview?.marks.get(pad);
+			for (let i = 0; i < bays.length; i++) {
+				const socket = frame.sockets[bays[i].index];
+				const failed = state.refused || (socket.blocked && !socket.interlock);
+				const mark = marks?.[i] ?? (failed ? 'remove' : undefined);
+				if (mark) registration(c, x + mounts[i].x, y + mounts[i].y - 4, 43, mark);
+			}
+			if (marks?.[2] && gate >= 0) registration(c, x, y + mount.reply, 22, marks[2]);
 			if (dispatch) {
 				equalizer(c, img, x, y + mounts[2].y, state, screen, reduced);
 				return;
@@ -599,9 +594,10 @@ export function deckPainter(
 						: '#79e6b2';
 			const cx = x + mounts[i].x,
 				cy = y + mounts[i].y - 4;
-			corners(target, cx, cy, color, mark === 'available' ? 9 : 16);
+			registration(target, cx, cy, 43, mark ?? 'remove');
 			const route = routes?.[i];
-			if (mark && route && !item && !ghost) routeMark(target, cx, cy, i, route, color);
+			if (mark && route && (!item || ghost))
+				routeMark(target, cx, cy, i, route, color, ghost && head && tail ? head.path[48] : undefined);
 		}
 		if (stacked) target.restore();
 	};

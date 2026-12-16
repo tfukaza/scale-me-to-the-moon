@@ -1,3 +1,4 @@
+import { registration } from './registration';
 import type { Point } from '../../game/polyline';
 import { packet } from '../cargo';
 import { chamberPoint, deckPainter, type Well } from './platform-floor';
@@ -62,6 +63,8 @@ export function coreFloor(
 		// The single intake clips onto the ground-level front stringer.
 		const sx = (column + Math.min(rack, trace.waiting)) * 112;
 		c.drawImage(all[intakeArt], sx, trace.spills.length ? 80 : 0, 112, 80, x - 118, y - 25, 112, 80);
+		const clasp = preview?.marks.get(trace.pad)?.[3];
+		if (clasp) registration(c, x - 93, y - 10, 16, clasp);
 	};
 	return withRack;
 }

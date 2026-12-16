@@ -4,18 +4,23 @@ import { campaign } from './course';
 import { cronLab, extras, type Shift } from './catalog';
 import { deckTiles } from './placement';
 import { platformsFor, toolAt } from './platform';
+import type { Layout, Tool } from './construction';
 import type { Mark } from './types';
 
 export interface Cue {
 	text: string;
 	target?: string;
 	fitting?: boolean;
+	wire?: number;
 }
 export interface Bench {
 	pins: readonly number[];
 	selection?: string;
 	core?: number;
 	lead: number;
+	tool?: Tool;
+	layout?: Layout;
+	stock?: boolean;
 	slot: number;
 	selected: number;
 	ran: boolean;
@@ -45,11 +50,34 @@ function practice(
 		bonus: false,
 		topic,
 		guide(bench) {
-			const step = guide(bench, source);
-			// The same layout always gives the same result. After an unsuccessful
-			// experiment, offer an edit before suggesting another run.
+			const { layout, tool, lead } = bench;
+			const { pads, sockets } = source.card;
+			if (tool === 'remove')
+				return cue('Tap a building or the mark on a cable. Tap Remove again to cancel.', '[data-remove]');
+			const absent = layout?.indexOf(null) ?? -1;
+			if (absent >= 0) {
+				const building = typeof tool === 'number' ? tool : absent;
+				const label = pads[building].name;
+				if (tool === building)
+					return cue('Place ' + label + ' on the deck. Move the outline to choose a spot.', '[data-foundation="' + building + '"]');
+				return cue('Choose ' + label + ' from the construction tray.', '[data-build="' + building + '"]');
+			}
+			let step = guide(bench, source);
+			// A recovery can itself require a building or a new fiber.
 			if (bench.ran && (step.target === '.transport .play' || step.target === '.transport .finish'))
-				return recover?.(bench) ?? reset();
+				step = recover?.(bench) ?? reset();
+			if (step.wire !== undefined) {
+				const { pad: a, jack: b } = sockets[step.wire];
+				if (b === undefined) return reset();
+				if (tool !== 'fiber') return cue(step.text, '[data-fiber]');
+				if (lead < 0) return cue('Start the fiber at ' + pads[a].name + '.', pad(a));
+				if (lead !== a && lead !== b) return cue('Release this end to start again.', pad(lead));
+				const end = lead === a ? b : a;
+				return cue('Finish the fiber at ' + pads[end].name + '.', pad(end));
+			}
+			if (tool === 'fiber') return cue('Put the fiber tool away.', '[data-fiber]');
+			if (bench.stock === false && (step.target?.startsWith('[data-module-') || step.target === '[data-reply]'))
+				return cue('Click ' + pads[1].name + ' to open its module tray.', pad(1));
 			return step;
 		},
 		watch: typeof watch === 'string' ? () => watch : watch,
@@ -62,10 +90,7 @@ const finish = (text: string) => cue(text, '.transport .finish');
 const reset = () => cue('Try a different layout, or restore the starting build here.', '[data-reset]');
 const pad = (i: number) => '[data-pad="' + i + '"]';
 const bay = (i: number, tile: number) => '[data-module-pad="' + i + '"][data-tile="' + tile + '"]';
-const connect = (b: Bench, index: number, dest: number, text: string, name: string) =>
-	b.lead === index
-		? cue('Tap ' + name + ' to complete the fiber link.', pad(dest))
-		: cue(text, '[data-connector="' + index + '"]');
+const connect = (wire: number, text: string): Cue => ({ text, wire });
 function tool(b: Bench, name: string, tile: number, pick: string, fit: string) {
 	if (b.selection?.includes('/') && b.selection !== '1/' + tile) {
 		const [host, position] = b.selection.split('/').map(Number);
@@ -90,16 +115,8 @@ const swivel = (b: Bench, host: number, text: string) =>
 
 function first(b: Bench) {
 	const [dock, db, store, clone, gate] = b.pins;
-	if (!dock)
-		return connect(b, 0, 1, 'Rae needs a new nozzle saved. Tap the fiber plug below the crane.', 'Node.js');
-	if (!db)
-		return connect(
-			b,
-			1,
-			2,
-			'Connect Node.js to the shelf. Each fiber hop takes 4 ms at any length.',
-			'PostgreSQL',
-		);
+	if (!dock) return connect(0, 'Pick Fiber to link the dock to Node.js. Remove clears a building or cable.');
+	if (!db) return connect(1, 'Use Fiber again for PostgreSQL. Each hop takes 4 ms at any length.');
 	if (!gate) return cue('A write can commit with no reply. Reopen the front return gate.', '[data-reply]');
 	if (!store)
 		return tool(
@@ -111,9 +128,6 @@ function first(b: Bench) {
 		);
 	if (!clone) {
 		if (!b.ran) return run('Test Store at 1×. Can Echo fill the two empty pallets?');
-		if (!b.traced && !b.inspected)
-			return cue('The save worked. Trace the first empty reply.', '[data-trace]');
-		if (!b.inspected) return cue('Open the pallet. Compare Last save with Delivery.', '.ticket .inspect');
 		return tool(
 			b,
 			'Clone',
@@ -126,7 +140,7 @@ function first(b: Bench) {
 }
 function firstTrip(mark?: Mark) {
 	if (mark?.stage === 'Save receipt' && mark.slip) return 'Rae has a receipt. The next pallet asks for a copy.';
-	if (mark?.op === 'drop') return 'The crew is missing a reply or a part. Trace it after the run.';
+	if (mark?.op === 'drop') return 'The empty pallet came back without its part. Watch the right bay.';
 	if (mark?.op === 'reply') return 'Follow the return strand to the crane. Each reply clears a ticket.';
 	if (mark?.op === 'read') return 'An empty pallet requests the saved kit. Watch the right bay.';
 	return 'The loaded pallet carries the update. The dock keeps its ticket until the reply.';
@@ -161,7 +175,7 @@ function spread(b: Bench, board: Shift) {
 }
 function owners(b: Bench) {
 	const [fiber, loaded, empty, left, right, lead] = b.pins;
-	if (!fiber) return connect(b, 0, 1, 'B can own some kits. Connect its fiber to Node.js.', 'Node.js');
+	if (!fiber) return connect(0, 'B can own some kits. Connect its fiber to Node.js.');
 	if (!((lead === 1 && left === 1 && right === 1) || (lead === 2 && right === 2 && left === 2))) {
 		if (left === 1 && right === 0)
 			return tool(
@@ -337,7 +351,7 @@ export const lessons: readonly Lesson[] = [
 					: run('Compare Rae’s copy with a visitor’s using the arrows by the pallet.'),
 		'Visitors accept either edition. Rae needs the new nozzle immediately.',
 		(b) => {
-			if (!b.pins[0]) return connect(b, 0, 2, 'Reconnect the replica to receive copies.', 'PostgreSQL');
+			if (!b.pins[0]) return connect(0, 'Reconnect the replica to receive copies.');
 			if (!b.pins[1])
 				return socket(b, 1, 1, 'Public reads crowd the writer. Try the replica for visitors.', 1);
 		},
@@ -351,7 +365,7 @@ export const lessons: readonly Lesson[] = [
 				: socket(b, 3, 1, 'CDN keeps the old clone. Open On write to decide when to discard it.', 1),
 		'Two scans share one address. Which copy survives the edit?',
 		(b) => {
-			if (!b.pins[0]) return connect(b, 0, 1, 'The scans bypassed the CDN. Reconnect its shelf.', 'Node.js');
+			if (!b.pins[0]) return connect(0, 'The scans bypassed the CDN. Reconnect its shelf.');
 			if (b.pins[2]) return socket(b, 2, 2, 'Both crews scan the same printed URL. Keep it across edits.', 0);
 		},
 	),
@@ -389,7 +403,7 @@ export const lessons: readonly Lesson[] = [
 		'Job IDs and polling',
 		(b) =>
 			!b.pins[1]
-				? connect(b, 1, 4, 'Reconnect the worker so polls can find its progress.', 'PostgreSQL')
+				? connect(1, 'Reconnect the worker so polls can find its progress.')
 				: b.pins[0] !== 1
 					? socket(
 							b,
@@ -506,9 +520,9 @@ export const lessons: readonly Lesson[] = [
 		'Access before reuse',
 		(b, board) => {
 			const [rule, , ttl, evict, index, stream, resume] = b.pins;
-			if (!index) return connect(b, 4, 1, 'Reconnect the search index to Node.js.', 'Node.js');
+			if (!index) return connect(4, 'Reconnect the search index to Node.js.');
 			if (!stream)
-				return connect(b, 5, 5, 'Connect the Kafka edit log to the search reader.', 'Elasticsearch');
+				return connect(5, 'Connect the Kafka edit log to the search reader.');
 			if (!resume) return socket(b, 5, 6, 'Elasticsearch missed an edit. Resume from its bookmark.', 1);
 			if (!evict) return socket(b, 3, 3, 'Redis also holds a copy. Drop it when the source changes.', 1);
 			// The same logical CPU can occupy a side or the front. Follow the

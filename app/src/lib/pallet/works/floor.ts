@@ -1,6 +1,8 @@
+import { registration, type Highlight } from './registration';
 import { platformLayout, platformsFor } from './platform';
 import { machineColumn } from '../../factory/machine-cycle';
 import { platformFloor, outputOffset, outletHeight, type PlacementPreview } from './platform-floor';
+import { wireSlot, type Layout, type CutHandle } from './construction';
 import { paintPacketBurst } from './packet-burst';
 import { positions as vaultPositions } from '../vault.json';
 import { sockets as launchSockets } from './uplink.json';
@@ -132,7 +134,7 @@ export function geometry(
 			: platforms
 				? 302
 				: 345;
-	const target = wide ? Math.min(2, width / 745) : platforms ? Math.min(1, Math.max(0.78, width / 455)) : 1;
+	const target = wide ? Math.min(1.22, width / 1120) : platforms ? Math.min(1, Math.max(0.78, width / 455)) : 1;
 	const pixels = Math.max(
 		1,
 		Math.min(
@@ -309,6 +311,12 @@ export function printFloor(
 	art: YardArt,
 	play: Playback,
 	surface?: HTMLCanvasElement,
+	{ layout, sample, candidate, cuts }: {
+		layout?: Layout;
+		sample?: number;
+		candidate?: [number, number];
+		cuts?: CutHandle[];
+	} = {},
 ) {
 	const { c, a, pad, ground, frame, machine, spindle } = deck(canvas, b, art);
 	const { all, conveyor } = art;
@@ -341,7 +349,9 @@ export function printFloor(
 	);
 	const partSheet = all[partArt],
 		jointSheet = all[jointArt];
-	const order = coords.map((_, i) => i).sort((i, j) => coords[i].y - coords[j].y);
+	const order = coords.map((_, i) => i)
+		.filter((i) => sample === undefined ? layout?.[i] !== null : i === sample)
+		.sort((i, j) => coords[i].y - coords[j].y);
 	const storage = coords.map(({ x, y }) => intake(c, all[statusArt], all[receiptArt], x, y, 'pallet'));
 	const lines = new Map<number, ReturnType<typeof fiber>>();
 	const links = new Map<number, ReturnType<ReturnType<typeof fiber>['switchable']>>();
@@ -357,19 +367,26 @@ export function printFloor(
 		if (station.cores) platforms.set(i, coreFloor(c, all, coords[i], station.cores, play));
 	}
 	const port =
-		cargo === 'order' && stations[0].kind === 'client' ? modem(all[modemArt], coords[0]) : undefined;
-	const runs = loom(b.w, b.h, coords, play.wires, platforms);
+		order.includes(0) && cargo === 'order' && stations[0].kind === 'client' ? modem(all[modemArt], coords[0]) : undefined;
+	const wires = sample !== undefined ? [] : play.wires.filter(([i, j]) => layout?.[i] !== null && layout?.[j] !== null);
+	const planned = candidate && wires.findIndex(([a, b]) => a === candidate[0] && b === candidate[1]);
+	if (planned === -1 && candidate) wires.push(candidate);
+	const runs = loom(b.w, b.h, coords, wires, platforms);
+	// A machine can stand on the floor before being plugged in. Nothing
+	// runs on an unpowered installation. Its idle housing remains visible.
+	const unplugged = (i: number) => !!receipt.fitted?.[i]?.offline && !layout?.[i] && sample === undefined;
+	if (sample !== undefined) a.clearRect(0, 0, b.w, b.h);
 	if (surface) {
 		workshopDeck(surface, all[deckTileSheet], b, coords, platforms, runs, port);
 		a.clearRect(0, 0, b.w, b.h);
 	}
 	for (const i of order) {
 		const { x, y } = coords[i];
-		pad(x, y - groundOffset, !platforms.has(i) && receipt.fitted?.[i]?.offline, platforms.has(i));
+		pad(x, y - groundOffset, !platforms.has(i) && unplugged(i), platforms.has(i), !!port && i === 0);
 		if (stations[i].broker && !usesRim(stations[i].line))
 			a.drawImage(all.foundation, 160, 0, 160, 160, x - 80, y - 126, 160, 160);
 	}
-	for (const [k, [i, j]] of play.wires.entries()) {
+	for (const [k, [i, j]] of wires.entries()) {
 		const key = i * 10 + j;
 		const cable = fiber(
 			a,
@@ -378,10 +395,28 @@ export function printFloor(
 			runs[k],
 			play.flights.duplex.has(key),
 		);
+		if (candidate && candidate[0] === i && candidate[1] === j) {
+			// Preview the same projected bends and jacks that will be installed.
+			// A red jacket marks a proposed removal, never a measured fault.
+			a.save();
+			a.globalAlpha = 0.78;
+			cable.install(a, planned === -1 ? '#8fffc5' : '#ff907f');
+			a.restore();
+			continue;
+		}
 		if (play.flights.cuts.has(key)) links.set(key, cable.switchable());
 		else cable.install();
 		if (platforms.has(i)) aprons[i].push(() => cable.frontPlug(c, false));
 		if (platforms.has(j)) aprons[j].push(() => cable.frontPlug(c, true));
+		// Use the same routed strand for the cut marker and its hit area.
+		if (cuts) {
+			const index = wireSlot(shift.card, i, j);
+			const point = cable.impact(false, 0.5);
+			if (point && index >= 0 && play.pins[index]) {
+				const label = shift.card.pads[i].name + ' → ' + shift.card.pads[j].name;
+				cuts.push({ index, point, label });
+			}
+		}
 		lines.set(key, cable);
 	}
 	const dockBays = coords.map(({ x, y }) => [dockSlot(x, y, 0), dockSlot(x, y, 1)]);
@@ -410,7 +445,7 @@ export function printFloor(
 			const { toggles: keys, module, jack } = shift.card.sockets[socket];
 			const pin = play.pins[socket];
 			// A fiber already has a physical jack. It doesn't rent a module bay.
-			if (moduleBank && jack !== undefined) continue;
+			if (jack !== undefined) continue;
 			if (module)
 				modules.push({ piece: module.sprites[pin], socket, vacant: module.input === 'cpu' && !pin });
 			else if (keys) {
@@ -431,7 +466,7 @@ export function printFloor(
 		const corner =
 			moduleBank &&
 			count === 2 &&
-			play.wires.some(([from, to], k) => {
+			wires.some(([from, to], k) => {
 				const tip = i === from ? runs[k][0] : i === to ? runs[k].at(-1) : undefined;
 				return tip && Math.round(tip.x) === railX && Math.round(tip.y) === railY - 16;
 			});
@@ -494,10 +529,13 @@ export function printFloor(
 			else paintPacketBurst(c, x + (outlet ?? 0), y - outletHeight, hit.age, still);
 		}
 	}
-	return (now: number, reduced: boolean, preview?: PlacementPreview) => {
+	return (now: number, reduced: boolean, preview?: PlacementPreview, marks?: readonly (Highlight | undefined)[], cutting = -1) => {
 		if (surface) c.clearRect(0, 0, b.w, b.h);
 		c.drawImage(ground, 0, 0);
 		for (const [key, draw] of links) draw(c, play.flights.disconnected(key, now));
+		if (cuts) for (const { index, point } of cuts) {
+			registration(c, point.x, point.y, 22, index === cutting ? 'selected' : 'remove');
+		}
 		const screen = play.pace.screenAt(now);
 		const t = reduced ? 0 : screen;
 		for (const f of play.flights.visible) {
@@ -528,6 +566,8 @@ export function printFloor(
 						: 0);
 			const platform = platforms.get(i);
 			const modules = s.cores?.frame ?? play.modules;
+			const mark = sample === i ? 'available' : marks?.[i];
+			if (mark) registration(c, x, y - groundOffset, platform ? 126 : 78, mark);
 			if (platform && modules) {
 				platform(modules, reduced, preview, screen);
 				for (const draw of aprons[i]) draw();
@@ -536,7 +576,7 @@ export function printFloor(
 			}
 			const inUse = receipt.fitted?.[i];
 			const phase = active ? (reduced ? 2 : Math.floor(ratio * 6)) : 0;
-			if (!inUse?.offline) {
+			if (!unplugged(i)) {
 				if (s.loss) c.globalAlpha = 0.4;
 				const skin = faces[i];
 				if (s.log) logFloor(c, all['kafka'], all[logArt], x, y, s.log, screen, play.pace, reduced);
