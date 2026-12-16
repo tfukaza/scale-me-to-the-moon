@@ -207,7 +207,7 @@ export const seniorCalendars = [
 		3,
 		'Overtime',
 		'Four capsule lots/h jump to 16 on day 12. The three-day peak could last six. Workers pause the first hour on days 12–14. Publish to S3 within 1 h. Both forecasts must fit the budget.',
-		'At a 65% worker share each host handles 1.35 lots/h. Compare hours when intake succeeds and packages expire. The schedule ends on day 15 even during overtime.',
+		'RabbitMQ holds accepted lots while FFmpeg pauses. More workers can clear the queue faster, but leave less capacity for new arrivals. Scheduled rentals end on day 15 even during overtime.',
 		0,
 	),
 	schedule(
