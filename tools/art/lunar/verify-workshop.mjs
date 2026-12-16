@@ -2,13 +2,16 @@
 // connector reachable on small phones and after resizing a live puzzle.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { site } from './campaign-site.mjs';
+import { buildMissing, openRack, wire } from './construction.mjs';
 
-const site = process.env.YARD_URL || 'http://127.0.0.1:5197';
+const desktop = process.argv.includes('--desktop');
+const start = desktop ? { width: 1200, height: 800 } : { width: 320, height: 568 };
 const browser = await chromium.launch();
 const page = await browser.newPage({
-	viewport: { width: 320, height: 568 },
+	viewport: start,
 	hasTouch: true,
-	deviceScaleFactor: 2.625,
+	deviceScaleFactor: desktop ? 1.25 : 2.625,
 });
 await page.routeWebSocket('**/*', () => {});
 page.setDefaultTimeout(5000);
@@ -25,17 +28,19 @@ async function floor() {
 	const problems = await flight.evaluate(async (main) => {
 		main.scrollTop = main.scrollHeight;
 		await new Promise(requestAnimationFrame);
-		const panels = main.querySelectorAll('[data-stock], .transport .row');
+		const panels = main.querySelectorAll('[data-stock], nav[aria-label="Construction"], .transport .row');
 		const bottom = main.getBoundingClientRect().bottom;
 		const blocked = [];
 		for (const panel of panels) {
+			if (!panel.getClientRects().length) continue;
 			const rect = panel.getBoundingClientRect();
 			if (rect.left < 0 || rect.right > innerWidth || rect.bottom > innerHeight || rect.top < bottom)
 				blocked.push('dock outside its reserved space');
 		}
 		for (const target of main.querySelectorAll(
-			'[data-connector], [data-module-slot], [data-module-part], .transport button',
+			'[data-build], [data-fiber], [data-remove], [data-module-slot], [data-module-part], [data-close-stock], .transport button',
 		)) {
+			if (target.closest('[inert]') || !target.getClientRects().length) continue;
 			const r = target.getBoundingClientRect();
 			if (!target.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)))
 				blocked.push(target.ariaLabel);
@@ -81,14 +86,17 @@ try {
 	await floor();
 
 	// Begin by touch. Preserve the first cable and Store through desktop resize.
-	await resize(390, 844);
-	await page.locator('[data-connector="0"]').tap();
-	await page.locator('[data-pad="1"]').tap();
+	if (desktop) await resize(1440, 900);
+	else await resize(390, 844);
+	const tap = (button) => button.tap();
+	await buildMissing(page, tap);
+	await wire(page, 0, 1, tap);
+	await openRack(page, 1, tap);
 	await hit('Store');
 	await page.locator('[data-module-slot="2"]').tap();
 	await resize(1366, 768);
-	await page.locator('[data-connector="1"]').click();
-	await page.locator('[data-pad="2"]').click();
+	await wire(page, 1, 2);
+	await openRack(page);
 	await button('Clone').click();
 	await page.locator('[data-module-slot="3"]').click();
 	await verdict(true);
@@ -96,7 +104,7 @@ try {
 	assert.equal(await page.locator('h1').innerText(), 'Twelve different kits');
 	// Six goals, a previous build and the widest speed label used to
 	// push Finish off the right edge of a small phone.
-	await page.setViewportSize({ width: 320, height: 568 });
+	await page.setViewportSize(start);
 	await page.goto(site + '/campaign?chapter=video-site&goal=5', { waitUntil: 'networkidle' });
 	await hit('Choose goal');
 	await hit('Goal 6');
@@ -109,7 +117,7 @@ try {
 	await hit('Finish');
 	await page.locator('.result').waitFor();
 	assert.deepEqual(errors, []);
-	console.log('Workshop HUD passed at 320×568, 390×844 and 1366×768');
+	console.log('Workshop HUD passed at', desktop ? '1200×800, 1440×900 and 1366×768' : '320×568, 390×844 and 1366×768');
 } finally {
 	await browser.close();
 }

@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { PNG } from 'pngjs';
 import { chromium } from 'playwright';
 import { site } from './campaign-site.mjs';
+import { buildMissing, openRack } from './construction.mjs';
 
 const art = (file) =>
 	PNG.sync.read(readFileSync(new URL('../../../app/static/machines/' + file, import.meta.url)));
@@ -158,6 +159,8 @@ async function exercise(browser, phone, dpr) {
 	await page.routeWebSocket('**/*', () => {});
 	await page.clock.install({ time: new Date('2026-01-01T10:00:00Z') });
 	await page.goto(site + '/campaign?chapter=sharding&goal=1', { waitUntil: 'networkidle' });
+	await buildMissing(page);
+	await openRack(page);
 	await tile(0).waitFor();
 	await page.clock.pauseAt(new Date('2026-01-01T10:01:00Z'));
 	try {
@@ -181,15 +184,24 @@ async function exercise(browser, phone, dpr) {
 			for (let step = 0; step < 60 && !(await tile(i).getAttribute('data-working')); step++)
 				await page.clock.runFor(40);
 			assert(await tile(i).getAttribute('data-working'), 'expected working tile ' + i);
+			// Construction tools close on Run. Pause and reopen this exact
+			// platform without restarting its in-flight job.
+			await button('Pause').click();
+			const replay = page.getByRole('slider', { name: 'Replay' });
+			const stopped = await replay.inputValue();
+			await openRack(page);
 			const points = await inspect(page, 1, chain, true);
 			await select(points, i);
 			await tap(points[i]);
+			assert.equal(await replay.inputValue(), stopped);
+			await button('Resume').click();
 			await page.clock.runFor(40);
 		}
 		await resize(large);
 		await inspect(page, 1, chain, true);
 		await button('Pause').click();
 		await seek(0);
+		await openRack(page);
 		await move(await inspect(page, 1, chain), 2, 1);
 		await move(await inspect(page, 1, ['Filter', 'Router', 'Empty']), 0, 1);
 		await move(await inspect(page, 1, ['Router', 'Filter', 'Empty']), 0, 2);

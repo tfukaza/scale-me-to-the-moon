@@ -15,8 +15,6 @@ const initial: Bench = {
 	lead: -1,
 	ran: false,
 	attempted: false,
-	traced: false,
-	inspected: false,
 };
 
 describe('guided workshop', () => {
@@ -43,8 +41,9 @@ describe('guided workshop', () => {
 		const failed = { ...initial, pins, ran: true };
 		expect(first.guide(failed).target).toContain('Clone');
 		expect(first.guide({ ...failed, stock: false }).target).toBe('[data-pad="1"]');
-		expect(first.guide({ ...failed, inspected: true }).target).toContain('Clone');
-		expect(first.guide({ ...failed, inspected: true, selection: 'Clone' }).target).toContain('data-tile="1"');
+		const loss = first.measure([1, 0, 1, 1, 1]).marks.find((m) => m.loss);
+		expect(first.watch(loss)).toContain('fiber');
+		expect(first.guide({ ...failed, selection: 'Clone' }).target).toContain('data-tile="1"');
 		expect(first.guide({ ...failed, pins: [1, 1, 1, 1, 0] }).target).toBe('[data-reply]');
 		expect(first.measure([1, 1, 1, 1, 1]).checks.every(passes)).toBe(true);
 	});

@@ -1,0 +1,154 @@
+// Use real desktop pointer hits for placement, cabling and demolition.
+// The save is read only to distinguish a tool preview from a committed edit.
+import { chromium } from 'playwright';
+import assert from 'node:assert/strict';
+import { site } from './campaign-site.mjs';
+import { wire } from './construction.mjs';
+
+// Read marker pixels from the floor itself. A square DOM overlay would
+// have no matching ink here, even if centered on the correct machine.
+async function brackets(host, part = false) {
+	const report = await host.evaluate((label) => {
+		const canvas = document.querySelector('.field canvas');
+		const r = canvas.getBoundingClientRect();
+		const scale = canvas.width / r.width;
+		const plate = label.getBoundingClientRect();
+		const x = Math.round((plate.left + plate.width / 2 - r.left) * scale);
+		const y = Math.round((plate.top - r.top) * scale) - 60;
+		const ctx = canvas.getContext('2d');
+		const ink = (dx, dy) => {
+			const pixels = ctx.getImageData(x + dx - 3, y + dy - 3, 7, 7).data;
+			for (let i = 0; i < pixels.length; i += 4) {
+				if (pixels[i] === 255 && pixels[i + 1] === 245 && pixels[i + 2] === 215) return true;
+			}
+			return false;
+		};
+		const footing = [ink(-126, -16), ink(126, -16), ink(0, 58)];
+		const tool = [ink(-91, -29), ink(-5, -29), ink(-48, -4)];
+		const targets = document.querySelectorAll('[data-pad], [data-module-pad], [data-reply]');
+		const flat = [...targets].filter((el) => getComputedStyle(el).outlineStyle !== 'none');
+		return { footing, tool, flat: flat.length };
+	});
+	assert.equal(report.flat, 0);
+	assert.deepEqual(report.footing, Array(3).fill(!part));
+	if (part) assert.deepEqual(report.tool, [true, true, true]);
+}
+
+const browser = await chromium.launch();
+try {
+	for (const deviceScaleFactor of [1.25, 2]) {
+		const page = await browser.newPage({ viewport: { width: 1440, height: 880 }, deviceScaleFactor });
+		page.setDefaultTimeout(4000);
+		const errors = [];
+		page.on('pageerror', (e) => errors.push(e.message));
+		await page.routeWebSocket('**/*', () => {});
+		await page.goto(site + '/campaign?chapter=first-server&goal=1', { waitUntil: 'networkidle' });
+		const pick = (s) => page.locator(s).click();
+		const action = (name) => page.getByRole('button', { name, exact: true }).click();
+		const save = () => page.evaluate(() => {
+			const { layouts, last, builds } = JSON.parse(localStorage.getItem('moon-rocket-campaign-v1'));
+			return { pads: layouts[last], pins: builds[last] };
+		});
+		const start = await save();
+		assert.deepEqual(start.pads, [null, null, null]);
+		await pick('[data-build="0"]');
+		assert.deepEqual(await save(), start);
+		await page.keyboard.press('Escape');
+		assert.equal(await page.locator('[data-foundation]').count(), 0);
+		for (const i of [2, 0, 1]) {
+			await pick('[data-build="' + i + '"]');
+			const ghost = page.locator('[data-foundation="' + i + '"]');
+			if (i === 1) {
+				const box = await ghost.boundingBox();
+				const x = box.x + box.width / 2 + 38, y = box.y + box.height / 2 - 30;
+				await page.mouse.move(x, y);
+				await page.mouse.click(x, y);
+			} else if (i === 2) {
+				await ghost.focus();
+				await page.keyboard.press('ArrowUp');
+				await page.keyboard.press('Enter');
+			} else await ghost.click();
+			await ghost.waitFor({ state: 'hidden' });
+		}
+		const placed = await save();
+		assert.notDeepEqual(placed.pads[1], { x: 0, y: 0 });
+		assert.deepEqual(placed.pads[2], { x: 0, y: -2 });
+		assert.deepEqual(placed.pins, start.pins);
+		assert.equal(await page.locator('[data-connector]').count(), 0);
+		await pick('[data-fiber]');
+		await pick('[data-pad="2"]');
+		assert(await page.locator('[data-pad="0"]').isDisabled());
+		await page.locator('[data-pad="1"]').hover();
+		assert.deepEqual(await save(), placed);
+		await pick('[data-pad="1"]');
+		await wire(page, 1, 0);
+		const host = page.locator('[data-pad="1"]');
+		const position = () => host.evaluate((e) => [e.offsetLeft, e.offsetTop]);
+		const origin = await position();
+		const plate = await host.boundingBox();
+		// The deck itself opens its module tray without touching a label.
+		await page.mouse.click(plate.x + plate.width / 2, plate.y - 65);
+		await page.mouse.move(12, 12);
+		await brackets(host);
+		for (const [tile, label] of ['Store', 'Clone'].entries()) {
+			await action(label);
+			const bay = page.locator('[data-module-pad="1"][data-tile="' + tile + '"]');
+			if (tile === 0) {
+				await bay.hover();
+				// Click the actual bay first, then inspect its selected state.
+				await bay.click();
+				await bay.click();
+				await brackets(host, true);
+				await bay.click();
+			} else await bay.click();
+		}
+		const solved = await save();
+		assert.deepEqual(solved.pins, [1, 1, 1, 1, 1]);
+		await action('Finish');
+		await page.locator('.result.passed').waitFor();
+		await page.reload({ waitUntil: 'networkidle' });
+		assert.deepEqual(await save(), solved);
+		assert.deepEqual(await position(), origin);
+		await pick('[data-remove]');
+		await pick('[data-cut="1"]');
+		assert.deepEqual((await save()).pins, [1, 0, 1, 1, 1]);
+		await action('Finish');
+		assert.match(await page.locator('body').innerText(), /0 < 3/);
+		await action('Undo');
+		assert.deepEqual(await save(), solved);
+		await pick('[data-remove]');
+		await pick('[data-pad="1"]');
+		assert.equal((await save()).pads[1], null);
+		assert.deepEqual((await save()).pins, start.pins);
+		await action('Undo');
+		assert.deepEqual(await save(), solved);
+		await pick('[data-remove]');
+		await pick('[data-pad="2"]');
+		await pick('[data-build="2"]');
+		await pick('[data-foundation="2"]');
+		assert.deepEqual((await save()).pins, [1, 0, 1, 1, 1]);
+		await wire(page, 2, 1);
+		await action('Finish');
+		await page.locator('.result.passed').waitFor();
+		// A power switch never removes a physical strand. Leave the
+		// second FFmpeg host off and unplug the dormant strand after reload.
+		await page.goto(site + '/campaign?chapter=premiere&goal=1', { waitUntil: 'networkidle' });
+		await pick('[data-build="4"]');
+		await pick('[data-foundation="4"]');
+		await wire(page, 4, 3);
+		assert.equal((await save()).pins[4], 1);
+		await page.reload({ waitUntil: 'networkidle' });
+		await pick('[data-remove]');
+		await pick('[data-cut="4"]');
+		assert.equal((await save()).pins[4], 0);
+		// The original study has no construction tray.
+		await page.goto(site + '/preview/pallet-works?chapter=first-server&goal=1&mode=kits', { waitUntil: 'networkidle' });
+		await page.locator('[data-pad="2"]').waitFor();
+		assert.equal(await page.locator('[data-pad]').count(), 3);
+		assert.deepEqual(errors, []);
+		console.log('Desktop DPR', deviceScaleFactor, 'placed off-center, wired in reverse, rebuilt and recovered 0/3 → 3/3');
+		await page.close();
+	}
+} finally {
+	await browser.close();
+}

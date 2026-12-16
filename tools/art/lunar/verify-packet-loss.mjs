@@ -1,6 +1,7 @@
 // Compare the moving Store outlet with the same stopped interlock after
 // Finish. A red latch alone must not count as a burst of lost cargo.
 import assert from 'node:assert/strict';
+import { buildMissing, wire, openRack } from './construction.mjs';
 import { chromium } from 'playwright';
 import { fps, frameStep, installCaptureClock, pauseForCapture } from './capture-rate.mjs';
 import { site } from './campaign-site.mjs';
@@ -39,7 +40,7 @@ try {
 	await pauseForCapture(page);
 
 	const tap = (name) => page.getByRole('button', { name, exact: typeof name === 'string' }).evaluate((b) => b.click());
-	const pad = (i) => page.locator('[data-pad="' + i + '"]').evaluate((b) => b.click());
+	const select = (el) => el.evaluate((button) => button.click());
 	const snapshot = () => page.evaluate(sample);
 	const seek = async (at) => {
 		await page.getByRole('slider', { name: 'Replay' }).evaluate((bar, value) => {
@@ -61,8 +62,9 @@ try {
 		return frames;
 	}
 
-	await tap('Connect Launch dock and Node.js');
-	await pad(1);
+	await buildMissing(page, select);
+	await wire(page, 0, 1, select);
+	await openRack(page, 1, select);
 	await tap('Store');
 	await tap(/Loaded pallet.*Left/);
 	await tap('Clone');
@@ -115,8 +117,7 @@ try {
 	await page.emulateMedia({ reducedMotion: 'no-preference' });
 	await page.clock.runFor(150);
 
-	await tap('Connect Node.js and PostgreSQL');
-	await pad(2);
+	await wire(page, 1, 2, select);
 	const saved = await play();
 	assert.match(await page.locator('body').innerText(), /3 ≥ 3/);
 	assert.equal(saved.length, failed.length);

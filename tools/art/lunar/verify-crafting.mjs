@@ -13,6 +13,11 @@ async function bench(width, height, deviceScaleFactor) {
 	await page.routeWebSocket('**/*', () => {});
 	await page.goto(site + '/campaign?chapter=product-catalog&goal=1&extra=1', { waitUntil: 'networkidle' });
 	const hit = (name) => page.getByRole('button', { name, exact: true }).first().click();
+	async function trace() {
+		await hit('Show settings');
+		await hit('Trace');
+		await hit('Show settings');
+	}
 	const change = (slot) => page.locator('[data-switch="' + slot + '"]').click();
 	const text = (phrase) => page.getByText(phrase, { exact: false }).first().waitFor();
 	async function clearance() {
@@ -61,7 +66,7 @@ async function bench(width, height, deviceScaleFactor) {
 	}
 	await clearance();
 	await finish(false, 328);
-	await hit('Trace');
+	await trace();
 	assert.equal(await page.locator('output').first().innerText(), '228 ms');
 	await text('Crew 6 waited 240 ms');
 	await change(1);
@@ -93,7 +98,7 @@ async function bench(width, height, deviceScaleFactor) {
 	await hit('Finish');
 	await hit('Next lab →');
 	await finish(false, 71);
-	await hit('Trace');
+	await trace();
 	await text('1/9 · Update nozzle');
 	await hit('Next step');
 	await text('2/9 · Rewrite engine');
@@ -165,7 +170,7 @@ async function bench(width, height, deviceScaleFactor) {
 	await finish(false, 178);
 	assert.match(await times(), /4 > 0/);
 	await text('First read 164 → Save 327 ms');
-	await hit('Trace');
+	await trace();
 	await text('Repair 1 · tank v1 · need v2');
 	assert.match(await seek(204), /Save queued/);
 	await text('Repair 2 · Unchanged');

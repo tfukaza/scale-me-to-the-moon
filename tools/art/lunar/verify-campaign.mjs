@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { site } from './campaign-site.mjs';
+import { buildMissing, openRack, trace, wire } from './construction.mjs';
 
 const browser = await chromium.launch();
 const phone = process.argv.includes('--phone');
@@ -24,12 +25,14 @@ const tap = (l) => (phone ? l.tap() : l.click());
 const pick = (s) => tap(page.locator(s));
 const hit = (name) => tap(page.getByRole('button', { name, exact: true }));
 const stamps = async (slot, changed) => {
+	await openRack(page, 1, tap);
 	for (let bit = 1; bit <= changed; bit *= 2)
 		if (changed & bit) await pick('[data-stamp="' + slot + '-' + bit + '"]');
 };
 const bay = (slot) => page.locator(`[data-module-slot="${slot}"]`);
 const tile = (pad, position) => page.locator(`[data-module-pad="${pad}"][data-tile="${position}"]`);
 const move = async (pad, from, to) => {
+	await openRack(page, pad, tap);
 	if (phone) {
 		await tap(tile(pad, from));
 		await tap(tile(pad, to));
@@ -94,6 +97,7 @@ const finish = async (ok) => {
 };
 const brief = page.locator('.brief');
 async function checkAccess(pad) {
+	await openRack(page, pad, tap);
 	const policy = page.locator('[data-access-policy]');
 	const left = tile(pad, 0);
 	const front = tile(pad, 2);
@@ -133,6 +137,7 @@ async function checkAccess(pad) {
 	await move(pad, 0, 1);
 	assert.match(await tile(pad, 1).getAttribute('aria-label'), /Right · Filter/);
 	await finish(true);
+	await openRack(page, pad, tap);
 	await pick('[data-module-part="Empty"]');
 	await tap(front);
 	await finish(false);
@@ -142,9 +147,11 @@ async function checkAccess(pad) {
 	await tap(policy);
 	await finish(false);
 	assert.match(await brief.innerText(), /Wrong refusal/);
+	await openRack(page, pad, tap);
 	await tap(policy);
 	await finish(false);
 	assert.match(await brief.innerText(), /Private draft leaked/);
+	await openRack(page, pad, tap);
 	await tap(policy);
 	assert.match(await policy.getAttribute('aria-label'), /Members → Deny all/);
 	await pick('[data-module-part="Empty"]');
@@ -154,6 +161,7 @@ async function checkAccess(pad) {
 	assert.equal(await page.locator('.fitter').count(), 0);
 	await finish(true);
 	await page.reload({ waitUntil: 'networkidle' });
+	await openRack(page, pad, tap);
 	await policy.waitFor();
 	assert.match(await front.getAttribute('aria-label'), /Filter → Clone/);
 }
@@ -195,7 +203,7 @@ async function checkReaderDelay(crew) {
 	const [, recipient, wait, late] = delay.map(Number);
 	assert.equal(recipient, crew);
 	assert(late > 0 && wait >= late, summary);
-	await hit('Trace');
+	await trace(page, tap);
 	assert.equal(await brief.locator('.inspect').innerText(), summary);
 	assert.match(await page.locator('.machine.miss').innerText(), /PostgreSQL/);
 	const [time, end] = await page
@@ -296,7 +304,7 @@ async function checkLaunchReaders() {
 try {
 	await page.goto(site, { waitUntil: 'networkidle' });
 	await page.getByRole('link', { name: 'Play campaign' }).click();
-	await page.locator('[data-pad="1"]').waitFor();
+	await page.locator('[data-build="0"]').waitFor();
 	const plans = await page.evaluate(async () => {
 		const dir = '/src/lib/pallet/works/';
 		const { campaign } = await import(dir + 'course.ts');
@@ -395,12 +403,13 @@ try {
 		if (plan.key === 'kits/video-site/4') {
 			assert.match(await brief.innerText(), /row lock on model 0/);
 			assert.match(await page.locator('.machine.miss').innerText(), /PostgreSQL/);
-			await hit('Trace');
+			await trace(page, tap);
 			await hit('Enlarge packet');
 			assert.match(await brief.innerText(), /16 ms .*Node.js A \(3 ms waiting\) → PostgreSQL \(refused\)/);
 			assert.doesNotMatch(await brief.innerText(), /Solar array|1987 ms/);
 			await hit('Reduce packet');
 		}
+		await buildMissing(page, tap);
 		let open = -1;
 		const access = plan.slots.find((s) => s.module?.input === 'access-cpu');
 		const ownerLead = plan.slots.find(
@@ -443,10 +452,10 @@ try {
 				if (open !== -1) await hit('Close parts');
 				open = -1;
 				if (module) {
+					await openRack(page, pad, tap);
 					await install(j, module.parts[value]);
 				} else if (jack !== undefined) {
-					await pick('[data-connector="' + j + '"]');
-					await pick('[data-pad="' + jack + '"]');
+					await wire(page, pad, jack, tap);
 				} else await pick('[data-turn="' + j + '"]');
 				continue;
 			}
@@ -474,7 +483,7 @@ try {
 			await finish(false);
 			assert.match(await page.locator('.inspect').innerText(), /Owner A.*Owner B/);
 			assert.match(await page.locator('.machine.miss').innerText(), /Node.js/);
-			await hit('Trace');
+			await trace(page, tap);
 			assert.equal(await page.locator('[data-reading]').getAttribute('data-stamp'), '2-1');
 			const traced = await page.getByRole('slider', { name: 'Replay', exact: true }).inputValue();
 			assert.equal(Number(traced), 253);
@@ -494,7 +503,7 @@ try {
 			assert.match(await page.locator('.inspect').innerText(), /Router first · A only · 82\.5 ms · late/);
 			assert.match(await page.locator('.machine.miss').innerText(), /Node.js/);
 			assert.match(await bay(from).getAttribute('class'), /\bblocked\b/);
-			await hit('Trace');
+			await trace(page, tap);
 			assert.match(await page.locator('.machine.miss').innerText(), /Node.js/);
 			assert.match(await bay(from).getAttribute('class'), /\bblocked\b/);
 			// Dispatch now visits one 2.5 ms stage. The traced nozzle
@@ -508,6 +517,7 @@ try {
 			await finish(true);
 			await page.reload({ waitUntil: 'networkidle' });
 			await tally(i + 1);
+			await openRack(page, 1, tap);
 			await checkStampFlow(to, from);
 			assert.equal(await page.locator('.fitter').count(), 0);
 		}
@@ -524,9 +534,9 @@ try {
 			await hit('Close parts');
 			await finish(false);
 			assert.match(await brief.innerText(), /Mean 9062.33 cr/);
-			for (const trace of [false, true]) {
-				if (trace) await hit('Trace');
-				if (trace) await hit('Inspect receipt');
+			for (const traced of [false, true]) {
+				if (traced) await trace(page, tap);
+				if (traced) await hit('Inspect receipt');
 				else await pick('.ticket .inspect');
 				const bill = page.locator('dialog[open] .entry.chosen');
 				assert.match(await bill.innerText(), /Billing[\s\S]+Mean 9062.33 cr · Expected 8634 · Slow 7862 · Rapid 10691/);

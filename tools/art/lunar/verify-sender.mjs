@@ -19,7 +19,12 @@ try {
 	await installCaptureClock(page);
 	await page.goto(site + '/campaign?chapter=request-path&goal=1', { waitUntil: 'networkidle' });
 	await pauseForCapture(page);
-	const tap = (name) => page.getByRole('button', { name, exact: true }).evaluate((b) => b.click());
+	const tap = (name) => page.getByRole('button', { name, exact: true }).click();
+	async function trace() {
+		await tap('Show settings');
+		await tap('Trace');
+		await tap('Show settings');
+	}
 	const text = () => page.locator('body').innerText();
 	const time = () => page.getByRole('slider', { name: 'Replay' }).evaluate((bar) => bar.valueAsNumber);
 	const floor = () => page.locator('.field canvas').evaluate((c) => c.toDataURL());
@@ -28,7 +33,7 @@ try {
 	await tap('Increase Send buffer');
 	await tap('Finish');
 	assert.match(await text(), /Send buffer drops · 2 > 0/);
-	await tap('Trace');
+	await trace();
 	assert.equal(await time(), 84);
 	await tap('Enlarge packet');
 	assert.match(await text(), /Dropped · 84 ms/);
@@ -51,7 +56,7 @@ try {
 	assert((await floor()) !== pixels, 'Dispatch did not resume');
 	await tap('Finish');
 	assert.match(await text(), /Send buffer drops · 4 > 0/);
-	await tap('Trace');
+	await trace();
 	await tap('Enlarge packet');
 	assert.match(await text(), /Dropped · 0 ms/);
 	assert.match(await text(), /Nose cone 5 v2/);

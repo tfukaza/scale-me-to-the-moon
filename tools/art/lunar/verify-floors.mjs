@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { site } from './campaign-site.mjs';
+import { buildMissing, openRack } from './construction.mjs';
 
 const browser = await chromium.launch();
 const A = 2,
@@ -172,6 +173,8 @@ async function check(phone) {
 	await finish(true);
 
 	await page.goto(site + '/campaign?chapter=sharding&goal=1', { waitUntil: 'networkidle' });
+	await buildMissing(page, tap);
+	await openRack(page, 1, tap);
 	await bay(3).waitFor();
 	assert.equal(await page.locator('[data-floor-scale]').count(), 0);
 	assert.deepEqual(errors, []);
@@ -183,7 +186,7 @@ async function check(phone) {
 
 try {
 	await check(false);
-	await check(true);
+	if (!process.argv.includes('--desktop')) await check(true);
 } finally {
 	await browser.close();
 }

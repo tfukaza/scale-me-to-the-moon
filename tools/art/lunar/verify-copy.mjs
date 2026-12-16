@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { fps, frameStep, installCaptureClock, pauseForCapture } from './capture-rate.mjs';
 import { site } from './campaign-site.mjs';
+import { buildMissing, openRack, wire } from './construction.mjs';
 
 function origin(tile) {
 	const canvas = document.querySelector('.field canvas');
@@ -172,8 +173,9 @@ async function checkInlets(browser) {
 		return page.evaluate(sampleDeck);
 	};
 	const inspect = async (at) => (await seek(at)).inlets;
-	await hit('Connect Launch dock and Node.js');
-	await page.locator('[data-pad="1"]').click();
+	await buildMissing(page);
+	await wire(page, 0, 1);
+	await openRack(page);
 	await hit('Store');
 	await hit(/Loaded pallet.*Left/);
 	await hit('Clone');
@@ -182,10 +184,7 @@ async function checkInlets(browser) {
 	const blocked = { stop: true, seal: false };
 	const revision = { stop: false, seal: true };
 	for (const connected of [false, true]) {
-		if (connected) {
-			await hit('Connect Node.js and PostgreSQL');
-			await page.locator('[data-pad="2"]').click();
-		}
+		if (connected) await wire(page, 1, 2);
 		await hit('Finish');
 		assert.equal(await page.locator('.result.passed').count(), Number(connected));
 		assert.deepEqual(await inspect(6), [revision, quiet]);
@@ -199,6 +198,7 @@ async function checkInlets(browser) {
 	assert.equal(await page.getByRole('button', { name: 'Speed', exact: true }).innerText(), '1×');
 	await pauseForCapture(page);
 	await checkReply(page, seek, 49, 0, false);
+	await openRack(page);
 	await tap(page, 'Echo');
 	await tap(page, /Loaded pallet.*Left/);
 	await tap(page, 'Echo');

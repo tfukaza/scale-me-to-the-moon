@@ -53,7 +53,7 @@ try {
 	});
 	await page.goto(site + '/campaign?chapter=night&goal=1&extra=1', { waitUntil: 'networkidle' });
 	const button = (name) => page.getByRole('button', { name, exact: true });
-	const click = (name) => button(name).evaluate((b) => b.click());
+	const click = (name) => button(name).click();
 	const sample = () => page.locator('[data-module-pad="1"]').first().evaluate(inspect);
 	assert.equal(await button('Speed').innerText(), '1×');
 	await pauseForCapture(page);
@@ -105,7 +105,7 @@ try {
 	// serve its own calls, but it cannot use CPU 1's assembled product.
 	await click('Starter');
 	for (const tile of [1, 2])
-		await page.locator('[data-module-pad="2"][data-tile="' + tile + '"]').evaluate((b) => b.click());
+		await page.locator('[data-module-pad="2"][data-tile="' + tile + '"]').click();
 	assert.equal((await seek(43.9)).right, 0, 'refusal beat the worker reply');
 	await click('Resume');
 	const burst = [];
@@ -122,7 +122,9 @@ try {
 	assert(mixed.lead.coral > 20 && mixed.lead.cyan > 20, 'one coincident reply concealed the other');
 	await click('Finish');
 	assert.equal(await page.locator('.result.passed').count(), 0);
+	await click('Show settings');
 	await click('Trace');
+	await click('Show settings');
 	const receipt = await sample();
 	assert(receipt.at === 48 && receipt.right > 10 && !receipt.left, 'contact lost at receipt');
 	assert.equal((await seek(60)).right, 0, 'contact stayed tripped');

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { site } from './campaign-site.mjs';
+import { buildMissing, openRack, wire } from './construction.mjs';
 
 const campaign = ['.field canvas', '.brief canvas'];
 const workshop = ['.layer canvas'];
@@ -88,9 +89,11 @@ async function check(page, touch) {
 	console.log(touch ? 'Phone 390×844 DPR 2.625' : 'Desktop 1360×810 DPR 1.25');
 	console.log(' Campaign · Store and Clone · 1×');
 	await page.goto(site + '/campaign?chapter=first-server&goal=1', { waitUntil: 'networkidle' });
+	await buildMissing(page, press);
+	await wire(page, 0, 1, press);
+	await wire(page, 1, 2, press);
+	await openRack(page, 1, press);
 	for (const [i, part] of ['Store', 'Clone'].entries()) {
-		await pick(`[data-connector="${i}"]`);
-		await pick(`[data-pad="${i + 1}"]`);
 		await action(part);
 		await pick(`[data-module-slot="${i + 2}"]`);
 	}

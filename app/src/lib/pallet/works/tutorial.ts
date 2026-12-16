@@ -25,8 +25,6 @@ export interface Bench {
 	selected: number;
 	ran: boolean;
 	attempted: boolean;
-	traced: boolean;
-	inspected: boolean;
 }
 export interface Lesson extends Shift {
 	topic: string;
@@ -140,6 +138,7 @@ function first(b: Bench) {
 }
 function firstTrip(mark?: Mark) {
 	if (mark?.stage === 'Save receipt' && mark.slip) return 'Rae has a receipt. The next pallet asks for a copy.';
+	if (mark?.loss) return 'The packet was lost. Check the fiber at the flash.';
 	if (mark?.op === 'drop') return 'The empty pallet came back without its part. Watch the right bay.';
 	if (mark?.op === 'reply') return 'Follow the return strand to the crane. Each reply clears a ticket.';
 	if (mark?.op === 'read') return 'An empty pallet requests the saved kit. Watch the right bay.';

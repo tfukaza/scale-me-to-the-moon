@@ -274,7 +274,7 @@
 		if (!lesson || panel || collapsed) return;
 		if (magnify) {
 			if (returnToMiss && delivery !== incident)
-				return { text: 'This is another pallet. Return to the floor to trace the miss.', target: '.enlarge' };
+				return { text: 'This is a different pallet. Return to the floor to check the marked bay.', target: '.enlarge' };
 			if (delivery?.input && !inspected && !running) {
 				if (!inside)
 					return {
@@ -304,8 +304,6 @@
 			selected,
 			ran: benchmark === receipt,
 			attempted: !!benchmark,
-			traced: stepped && at === play.problem,
-			inspected,
 		});
 		if (selected >= 0 && !tip.fitting) {
 			return { text: 'Close the parts tray to see the next move.', target: '.fitter .close' };

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { site } from './campaign-site.mjs';
+import { buildMissing, openRack, trace, wire } from './construction.mjs';
 
 const phone = process.argv.includes('--phone');
 const browser = await chromium.launch();
@@ -80,12 +81,10 @@ try {
 	await page.goto(site, { waitUntil: 'networkidle' });
 	await tap(page.getByRole('link', { name: 'Play campaign' }));
 	await finish(false);
-	for (const [socket, pad] of [
-		[0, 1],
-		[1, 2],
-	]) {
-		await pair(page.locator(`[data-connector="${socket}"]`), machine(pad));
-	}
+	await buildMissing(page, tap);
+	await wire(page, 0, 1, tap);
+	await wire(page, 2, 1, tap);
+	await openRack(page, 1, tap);
 	await install('Store', 2);
 	await install('Clone', 3);
 	await seek(6, [2]);
@@ -162,7 +161,7 @@ try {
 	await finish(false);
 	assert.match(await page.locator('.machine.miss').innerText(), /Node.js B/);
 	assert.match(await preview(), /B has no Assembler/);
-	await hit('Trace');
+	await trace(page, tap);
 	await page.locator('.host.refused [data-module-slot="4"]').waitFor();
 	await install('Assembler', 5);
 	await finish(false);
