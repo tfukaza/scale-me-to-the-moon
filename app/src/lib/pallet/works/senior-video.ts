@@ -72,7 +72,7 @@ const sockets = [
 			3,
 			'queue',
 			'Intake',
-			'Inline builds occupy Node.js until S3 stores the result. RabbitMQ can issue an early receipt and hold packages for workers.',
+			'Inline builds share the Node.js CPU with reads. The client waits for S3. With RabbitMQ, FFmpeg can finish after the receipt.',
 			[
 				['Inline', false],
 				['Queue', true],

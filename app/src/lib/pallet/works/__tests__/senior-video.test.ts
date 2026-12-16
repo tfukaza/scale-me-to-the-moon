@@ -179,6 +179,25 @@ it('keeps inline builds on Node.js, with no fake work after refusal or FFmpeg on
 	expect(log.some((m) => m.deliveryId === refused.deliveryId && m.op === 'reply')).toBe(false);
 });
 
+it('releases the inline CPU for a read while the build client still waits for S3', () => {
+	const p = replay(cards[0], cards[0].start);
+	const { marks } = p.receipt;
+	const build = marks.find((m) => m.pad === 1 && m.op === 'work' && m.deliveryId !== undefined)!;
+	const job = marks.filter((m) => m.deliveryId === build.deliveryId);
+	const saving = job.find((m) => m.waitingFor === 'write')!;
+	const stored = job.find((m) => m.pad === 4 && m.op === 'write')!;
+	const receipt = job.find((m) => m.pad === 0 && m.op === 'reply')!;
+	const read = marks.find((m) => m.pad === 1 && m.op === 'work' && m.at > saving.at)!;
+	expect(build.until).toBe(stored.departed);
+	expect(build.until!).toBeLessThan(saving.at);
+	expect(read.deliveryId).toBeUndefined();
+	expect(saving.until).toBe(stored.at);
+	expect(receipt.at).toBeGreaterThan(stored.at);
+	p.seek(read.at);
+	expect(p.stations[1].work?.mark).toBe(read);
+	expect(p.stations[4].encoder?.saving).toBe(saving);
+});
+
 it('distinguishes fiber arrival, broker admission, immediate pickup and the actual acknowledgement', () => {
 	const r = testBuild(1);
 	const log = r.fitted![1].activity!;
