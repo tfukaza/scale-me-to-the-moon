@@ -1,0 +1,33 @@
+# A small recipe tree for Node.js
+
+**Pilot the Engine and Rocket first.** An Assembler turns two inputs into one reusable part. A player can ship that part, save copies or feed it to another Assembler. The interesting decisions are which records to pair and when to do the work. A board can supply finished engines so a player studying indexes can start halfway up the tree.
+
+| Input A | Input B | Output |
+| --- | --- | --- |
+| Fuel tank | Nozzle | Engine |
+| Engine | Nose cone | Rocket |
+| Capsule | Solar array | Satellite |
+| Rocket | Fins | Guided rocket |
+| Guided rocket | Satellite | Launch kit |
+
+This bounds the art at six existing parts and five finished shapes. Each output fits one well. The deepest path takes four presses. Give each pair of input kinds one result, reject cycles and keep the existing CRUD requests for packages, blueprints and receipts.
+
+## What the player does
+
+1. Tap the ghost of the requested Rocket. It opens into two sockets showing Engine and Nose cone. Tap Engine to see Tank and Nozzle. Back closes one level. Show just the current pair in the existing packet inspector.
+2. Put Clone behind an Assembler on Node.js. The saved Engine slides into one socket. Connect the other input to a cone lookup over fiber. A matching pair of shapes previews the Rocket. Connector and stripe gauges on the press determine which rows actually meet.
+3. Run. Each admitted pair occupies the press. A bad pair stays split on its tray and counts as a shipped error. An absent input leaves a ghost. Tap a finished part to unfold its receipt and trace each actual input to its key, revision and source. Inspection costs no simulated time.
+
+## Two different puzzles
+
+**The spare nozzle · join cardinality.** Use the [existing two tanks and three nozzles](../../app/src/lib/pallet/works/join.ts). Connector alone admits the spare too. The customer gets two engines and one unwanted pair in 248 ms. Add the stripe gauge and only two pairs reach the press, finishing in 208 ms. Preserve every match and its 40 ms reservation. A recipe that silently discarded incompatible rows would solve the puzzle for the player.
+
+**Launch window · fan-out.** In an optional shift, move the same press to the write path before saving, or fit it after Clone on the read path. A cone edit touches 256 boxes. An engine can be prepared from less widely shared parts. Try saving finished Rockets, assembling on demand, then saving Engines and adding fresh cones on read. Check real queue debt, writes and timely, current deliveries. In the [original six-part trial](rocket-kits.md), fetching everything achieved 37.50% within 200 ms. Prepacking five parts and fetching the cone achieved 100% with 32 updates. Measure the new workload separately once the press costs time.
+
+For a second data domain, try the same two-input receipt on [The interrupted pair](../../app/src/lib/pallet/works/kit-line.ts). A stock slip and payment slip with the same order ID form shipping clearance. A restart can lose one slip. Keep the existing durable gate and its duplicate handling. Reuse the inspection gesture with paper stamps, without adding rocket parts or making every pair of events a join.
+
+## Migration and checks
+
+- **Scenario** supplies recipes, available masters and independent expected orders. Keep existing saves, part IDs and goals. Start with an optional shift.
+- **Application** attaches a recipe ID and the two actual input references to a result receipt. Preserve the stable row key and child revisions through saves and clones. [Leaf IDs](../../app/src/lib/game/resources/order.ts) stay 0–5. Color and delivery attempts carry no identity. A stale child fails freshness even if the finished shape looks right.
+- **Engine** retains the clock, service reservations, queues and stores. Replay the existing join at seed 7143 before adding new work. Compare both designs above. In The orange order, verify four distinct rows after the edit even when two Rockets look identical. Check phone and desktop at 1×. Keep ordered feeds, per-slot replacement and equality joins distinct.

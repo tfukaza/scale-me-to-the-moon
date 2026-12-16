@@ -28,6 +28,7 @@ const modes = [
 	'encoder',
 	'queues',
 	'disks',
+	'cores',
 	'printer',
 	'cache',
 	'access',
@@ -37,8 +38,8 @@ if (!modes.includes(name)) throw Error('Choose ' + modes.join(', '));
 mkdirSync(output, { recursive: true });
 const browser = await chromium.launch();
 const fps = 25;
-const towerHeight = name === 'queues' ? 304 : name === 'disks' ? 274 : 246;
-const followPlate = ['encoder', 'queues', 'printer', 'cache', 'disks'].includes(name);
+const towerHeight = name === 'cores' ? 256 : name === 'queues' ? 304 : name === 'disks' ? 274 : 246;
+const followPlate = ['encoder', 'queues', 'printer', 'cache', 'disks', 'cores'].includes(name);
 const swap = name === 'swap';
 const adjacent = name === 'adjacent';
 const floors = name === 'floors';
@@ -55,7 +56,9 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 				? { width: 1160, height: 826 }
 				: { width: 980, height: 936 },
 	};
-	const close = { deviceScaleFactor: name === 'disks' ? 2 : 4, viewport: { width: 1060, height: 976 } };
+	const close = name === 'cores'
+		? { deviceScaleFactor: 2, viewport: { width: 930, height: 812 } }
+		: { deviceScaleFactor: name === 'disks' ? 2 : 4, viewport: { width: 1060, height: 976 } };
 	const deck = { deviceScaleFactor: 1.5, viewport: { width: 1200, height: 880 } };
 	const tower = { deviceScaleFactor: 4, viewport: { width: 1360, height: 747 } };
 	const opener = { deviceScaleFactor: 2, viewport: { width: 960, height: 540 } };
@@ -86,6 +89,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	// Anchor to the installed platform's nameplate. Keep the native pixel
 	// grid, including the fiber approaches and the entire return jack.
 	let crop;
+	const abovePlate = name === 'cores' && clip === 'chain' ? 196 : towerHeight;
 	if (pad) {
 		const plate = await page.locator(`[data-pad="${pad}"]`).boundingBox();
 		if (!plate) throw Error('Missing machine');
@@ -106,9 +110,9 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 		if (followPlate) {
 			crop = {
 				x: Math.round(plate.x + plate.width / 2) - 154,
-				y: Math.round(plate.y) - towerHeight,
+				y: Math.round(plate.y) - abovePlate,
 				width: 308,
-				height: towerHeight + 70,
+				height: towerHeight + (name === 'cores' ? 90 : 70),
 			};
 		}
 	}
@@ -207,7 +211,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 				const plate = await page.locator('[data-pad="' + pad + '"]').boundingBox();
 				assert(plate && crop);
 				crop.x = Math.round(plate.x + plate.width / 2) - crop.width / 2;
-				crop.y = Math.round(plate.y) - towerHeight;
+				crop.y = Math.round(plate.y) - abovePlate;
 			}
 			if (f % fps === 0) console.log(clip, skip + f / fps, await page.locator('output').first().innerText());
 			const data = await page.screenshot({ clip: crop });
@@ -498,6 +502,14 @@ try {
 		await film('render-farm', 1, 5, { pad: 3, clip: 'dedicated' });
 		await film('render-farm', 1, 6, { pad: 3, clip: 'loaded', pins: [2, 1, 1, 2] });
 		await stitch(['dedicated', 'loaded'], 'optical-printer');
+	} else if (name === 'cores') {
+		// Same read burst, first queued and then split across the deck.
+		// The writes at the end use a second copy of the complete floor.
+		await film('on-call', 1, 5, { pad: 1, clip: 'alone', pins: [0, 0] });
+		await film('on-call', 1, 5, { pad: 1, clip: 'pair', pins: [1, 0] });
+		await film('request-path', 2, 6, { pad: 1, clip: 'stack', pins: [2, 2, 2, 2] });
+		await film('sharding', 1, 4, { pad: 1, clip: 'chain', pins: [1, 10, 10, 1, 1, 1] });
+		await stitch(['alone', 'pair', 'stack', 'chain'], 'node-platform-cpus');
 	} else if (name === 'disks') {
 		// Same deliveries and 32 ms reads. Only the fitted disk lanes change.
 		for (const [setting, clip] of ['single', 'double', 'four'].entries())

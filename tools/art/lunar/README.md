@@ -148,6 +148,10 @@ Run the game from `app/` on `main` with `npm run dev`. Campaign checks and recor
 ### Node.js chambers and floors
 
 - Run `node bake-platform.mjs` to regenerate the bases, chambers, couplings, fittings, supports and stock icons. Run with `--verify` to compare shipped pixels, reverse opaque draw order before reduction, and sweep both parcel outlines through each pose.
-- `pallet-cutaway.js` splits each tool into registered rear and foreground sprites. The contact plane lies 15 pixels above the mounting origin. One pitch projects to (±48, 28). The joint sits halfway between adjacent centers. The support raises the entire editable deck 96 native pixels. Keep the base and fiber jacks fixed.
+- `pallet-cutaway.js` splits each tool into registered rear and foreground sprites. The contact plane lies 15 pixels above the mounting origin. One pitch projects to (±48, 28). The joint sits halfway between adjacent centers. The platform has a five-tile footprint. Measure jacks from its ground center at y − 16, using the half-tile steps (±12, 7). The mounting plane sits nine pixels higher. `pallet-support.js` raises the entire editable deck 88 native pixels. Keep the base and fiber jacks fixed.
 - `pallet-fittings.js` bakes independent attachments on the near ledge. Change the fittings with the selected inputs or route. Avoid pre-rendering the product of all settings. The two decks share one configuration while their recorded jobs remain independent.
 - With the game server running, `node verify-mounts.mjs` checks physical screen pixels at the shared seam and after resizing. `node verify-floors.mjs` checks actual edits, routing, billing and receipts. `node record-pace.mjs through` and `node record-pace.mjs floors` capture close-ups of the live 1× run.
+
+### Lighting checks
+
+On the workshop floor, use the full contact footprint under the base. A stacked machine shades only the layer below it. The lower rim should catch more light than the recess under the roof. Check both `node verify-cores.mjs` and `node verify-floors.mjs`. Compare the [worker and chain recording](../../../docs/game/recordings/node-platform-cpus.mp4) and the [broker rails](../../../docs/game/recordings/broker-lanes.mp4). Recreate them with `node record-pace.mjs cores` and `node record-pace.mjs queues`.

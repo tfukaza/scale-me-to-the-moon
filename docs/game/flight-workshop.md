@@ -10,10 +10,10 @@ The first exercise lets a write succeed while two reads come back empty. After *
 
 | Lessons | What to try |
 | --- | --- |
-| 1–5 | Wire the crane to Node.js, save and clone, locate a queue, route stamped parts, stack copies and connect an assembler. Compare a taller host with a second host during maintenance. |
-| 6–10 | Change RabbitMQ pickup order, split replica reads, reuse a cached copy, choose an index or a join and move assembly between writes and reads. |
-| 11–15 | Poll a job by its ID, recognize a retry, resume a log, schedule parcels and match work to an eligible host. |
-| 16–18 | Put readers side by side, reverse the order of access checks and reuse, then budget for a rental that takes time to boot. |
+| 1–6 | Wire the crane to Node.js, save and clone, locate a queue, spread workers, route stamped parts, stack copies and connect an assembler. Compare a taller host with a second host during maintenance. |
+| 7–11 | Change RabbitMQ pickup order, split replica reads, reuse a cached copy, choose an index or a join and move assembly between writes and reads. |
+| 12–16 | Poll a job by its ID, recognize a retry, resume a log, schedule parcels and match work to an eligible host. |
+| 17–19 | Put readers side by side, reverse the order of access checks and reuse, then budget for a rental that takes time to boot. |
 
 [New Grad and Junior playtest](workshop-early-playtest.md) · [Senior and Staff playtest](workshop-advanced-playtest.md). These comparisons use known builds. The [tutorial check](../../tools/art/lunar/verify-tutorial.mjs) follows highlighted actions without loading a solution. Both checks run on desktop and phone. Most comparisons use **Finish**. Motion observations cover selected runs at 1×.
 
@@ -206,6 +206,12 @@ Compare [Premiere](http://localhost:5173/campaign?chapter=premiere&goal=2), wher
 
 ## Building on Node.js
 
+[Watch one worker, two workers, a stacked copy and a chain at 1×](recordings/node-platform-cpus.mp4). The first three shots show independent workers. At 16 seconds, follow one box through Filter and Router. Both stations work on the same request.
+
+In [Spread workers](http://localhost:5173/tutorial?lesson=kits%2Fapp-outages%2F1), tap the vacant cross on A to add a Clone. Run the outage. A loses both CPUs together. Tap the second Clone, scroll if needed, then tap the cross on B or C. You can also drag it across. Run again to get all five deliveries through the worst wave for the same seven credits. **Undo** restores both hosts.
+
+A full pair can grow another storey where the lease allows four CPUs. Use the front lift to copy the floor. Moving that top floor transfers both workers. Each copy has its own work and shares its host's outage.
+
 [Watch parcels pass through three pairs of modules at 1×](recordings/through.mp4) · [Edit a stack from its roof](recordings/floors.mp4)
 
 In **Two owners**, the CPU labs and the Junior launch log, each Node.js platform has three mounts and room for two modules. Placement sets the local path. [Watch the same two readers run in parallel and in both orders on a phone](recordings/placement-touch.mp4).
@@ -218,7 +224,7 @@ In **Two owners**, the CPU labs and the Junior launch log, each Node.js platform
 
 The [fittings](../../app/src/lib/pallet/works/module-fittings.ts) distinguish a source feeding a tray, a local transfer, a choice of two owners and a single combined reply. Two contacts do not automatically make two copies. A future broadcast would need one measured child per destination and an explicit merge or completion rule. The prototype supports one local peer per module.
 
-Earlier saves keep their measurements. A hand-wired chain puts its receiver in front. Open outputs and loops survive a reload until you edit that platform. Older **Two owners** saves with just a disk and two stamp rows restore Filter → Router. The opening Store and Clone still have fixed inputs and a shared gate.
+Earlier saves retain their layouts. Replaying a saved build charges each stage it visits. A hand-wired chain puts its receiver in front. Open outputs and loops survive a reload until you edit that platform. Older **Two owners** saves with just a disk and two stamp rows restore Filter → Router. The opening Store and Clone still have fixed inputs and a shared gate.
 
 ### Route by a part stamp
 
@@ -235,9 +241,9 @@ Earlier saves keep their measurements. A hand-wired chain puts its receiver in f
 | Opposite partitions on saves and lookups | 8/12 |
 | Same two families to B on both rows, Filter → Router | 12/12 |
 
-The first late reply with both side mounts occupied arrives at 117 ms, 85 ms after the request. **Trace** keeps the late nozzle stamp in view while the machine handles the next capsule. With opposite partitions, **Trace** pins the empty nose cone stamp on the failed read at 253 ms. Move the slider to the same instant to see the capsule being processed then. Six balanced partitions pass with Filter on either side. The grader checks each returned kit and its deadline.
+The first late reply with both side mounts occupied arrives at 114.5 ms, 82.5 ms after the request. **Trace** shows the late nozzle. The next capsule reaches Filter at 116 ms. With opposite partitions, **Trace** pins the empty nose cone stamp on the failed read at 253 ms. Move the slider to the same instant to see the capsule being processed then. Six balanced partitions pass with Filter on either side. The grader checks each returned kit and its deadline.
 
-In the working pair, a large box carries a write and a slim packet carries a read. Both tools share the first Node.js reservation from 4 to 9 ms. For the first reservation, 5 simulated ms play in 1.2 seconds at 1×. The parcel starts crossing at 6.5 ms, reaches the Router center at 8 ms and exits at 9 ms. That crossing takes 360 ms on screen. It adds no network time. The fiber delivers the call at 13 ms. The ticket printer stays idle during the write, then feeds the receipt from 49 to 53 ms.
+In the working pair, a large box carries a write and a slim packet carries a read. Filter works from 4 to 6.5 ms. Router works from 6.5 to 9 ms. A second request can enter Filter while Router finishes the first one. The extra 2.5 ms spent routing saves more time later by spreading work across disks. The first 5 simulated ms of processing play in 1.2 seconds at 1×. The parcel starts crossing at 6.5 ms, reaches the Router center at 8 ms and exits at 9 ms. That crossing takes 360 ms on screen. It adds no network time. The fiber delivers the call at 13 ms. The ticket printer stays idle during the write, then feeds the receipt from 49 to 53 ms.
 
 ### Route by request type
 
