@@ -3,6 +3,26 @@ import { WorkLanes } from '../lanes';
 import { messageHopMs, Traffic } from '../../traffic';
 
 describe('WorkLanes', () => {
+	it('reports first service once, even when a scan is interrupted by a quick lookup', () => {
+		const lanes = new WorkLanes(['disk']);
+		const events: string[] = [];
+		function add(name: string, units: number, quick = false) {
+			lanes.enqueue(0, units, quick, () => events.push(name + ' done'), undefined, () => events.push(name));
+		}
+		add('scan', 3);
+		add('next', 1);
+		lanes.step(0);
+		expect(events).toEqual([]);
+		lanes.step(1);
+		add('lookup', 1, true);
+		lanes.step(2);
+		expect(events).toEqual(['scan', 'lookup', 'lookup done']);
+		lanes.step(1);
+		expect(events.at(-1)).toBe('scan done');
+		lanes.step(1);
+		expect(events).toEqual(['scan', 'lookup', 'lookup done', 'scan done', 'next', 'next done']);
+	});
+
 	it('spends a budget of units per lane each round and finishes work in the round that completes it', () => {
 		const lanes = new WorkLanes(['p0', 'p1']);
 		const done: string[] = [];

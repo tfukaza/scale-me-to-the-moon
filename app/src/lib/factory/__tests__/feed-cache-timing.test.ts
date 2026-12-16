@@ -14,7 +14,7 @@ interface Probe {
 	invalidate?: boolean;
 }
 
-function monitor(plan: Probe, step = 500) {
+function monitor(plan: Probe, step = 500, stop = 500) {
 	const { first, independent, burst = 1, refreshAfter, ttl = 1000, replacement, invalidate = false } = plan;
 	const pages: FeedPage[] = [];
 	const service = new FeedService(
@@ -47,15 +47,35 @@ function monitor(plan: Probe, step = 500) {
 		7143,
 		(page) => pages.push(page),
 	);
-	for (let at = step; at < 500; at += step) service.advanceTo(at);
-	service.advanceTo(500);
+	for (let at = step; at < stop; at += step) service.advanceTo(at);
+	service.advanceTo(stop);
 	const { stays, legs } = service.floor().traffic;
 	const visits = (kind: 'read' | 'edit') =>
 		stays.filter((s) => s.node === 'cache' && s.kind === kind).map((s) => s.arrive);
 	const sql = stays.filter((s) => s.node === 'history' && s.kind === 'read').sort((a, b) => a.start - b.start);
 	const replies = legs.filter((l) => l.from === 'monitor' && l.kind === 'read' && l.reply);
-	return { pages, stays, sql, replies, probes: visits('read'), fills: visits('edit'), metrics: service.metrics() };
+	const pending = [...service.pendingParallel()];
+	return { pages, stays, sql, replies, pending, probes: visits('read'), fills: visits('edit'), metrics: service.metrics() };
 }
+
+it('keeps the original identities for queued and returning branches only until the monitor receives its page', () => {
+	const plan = { independent: true, burst: 2 };
+	const partial = monitor(plan, 1, 125);
+	expect(partial).toEqual(monitor(plan, 125, 125));
+	expect(partial.pages).toEqual([]);
+	expect(partial.pending).toHaveLength(2);
+	for (const [i, visit] of partial.pending.entries()) {
+		expect(visit.packet.key).toBe(i);
+		expect(visit.queries.map((q) => q.source)).toEqual(['list', 'direct']);
+		const [local, remote] = visit.queries.map((q) => partial.sql.find((s) => s.id === q.id)!);
+		expect(local.start).toBe(110 + i * 10);
+		expect(remote).toMatchObject({ arrive: 118, start: Infinity, end: Infinity });
+	}
+	expect(monitor(plan, 1, 149).pending.map((p) => p.packet.key)).toEqual([1]);
+	expect(monitor(plan).pending).toEqual([]);
+	const hot = monitor({ independent: true, refreshAfter: 50 }, 1, 165);
+	expect(hot.pending[0].queries.map((q) => q.source)).toEqual(['list']);
+});
 
 it('reads the local log during a remote probe and replies once when both results are back', () => {
 	const plan = { independent: true, refreshAfter: 50 };

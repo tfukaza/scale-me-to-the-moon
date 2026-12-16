@@ -484,9 +484,9 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 	const overlapped = new Set<number>();
 	// A reader can start another visit before its first result is back.
 	// Carry the exact request through both DB legs, even across windows.
-	function rememberChain(chain: NonNullable<FeedPage['chain']>, request: Mark['request']) {
-		for (const query of chain.queries)
-			origins.set(query.id, { readVia: query.source === 'list' ? 'clone' : 'filter', request });
+	function rememberQueries(queries: NonNullable<FeedPage['chain']>['queries'], request: Mark['request']) {
+		for (const { id, source } of queries)
+			origins.set(id, { readVia: source === 'list' ? 'clone' : 'filter', request });
 	}
 	const probes = new Map<number, Mark>();
 	const model = new FeedService(
@@ -522,12 +522,10 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 		(page) => {
 			replies.add(page.packet.id);
 			const request = unpack(page, batch, plan, tape);
-			if (page.chain) rememberChain(page.chain, request);
+			if (page.chain) rememberQueries(page.chain.queries, request);
 			else if (page.parallel) {
-				for (const { id, source } of page.parallel.queries) {
-					origins.set(id, { readVia: source === 'list' ? 'clone' : 'filter', request });
-					if (id !== page.parallel.last) overlapped.add(id);
-				}
+				rememberQueries(page.parallel.queries, request);
+				for (const { id } of page.parallel.queries) if (id !== page.parallel.last) overlapped.add(id);
 			} else if (batch.readers) {
 				const direct = page.sources.some((s) => s.pulled !== undefined && !page.hits.has(s.author));
 				origins.set(page.packet.id, { readVia: readVia(direct, plan.list), request });
@@ -737,7 +735,63 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 	}
 	// A slow second lookup must not erase a real first handoff. These
 	// transfers have no customer reply and remain absent from grading.
-	for (const pending of model.pendingTransfers()) rememberChain(pending.chain, handoff(pending, tape));
+	for (const pending of model.pendingTransfers()) rememberQueries(pending.chain.queries, handoff(pending, tape));
+	// Both branches retain the same customer even if just one clears the
+	// SQL lane. Only actual service may run a motor. A waiting tray uses
+	// the inbound fiber once, and never produces a delivery or a verdict.
+	const open = new Map<number, { request: ReturnType<typeof crewRequest>; status: string[] }>();
+	const remaining = new Map<number, (typeof traffic.stays)[number]>();
+	for (const stay of traffic.stays) {
+		if (stay.node === 'db' && stay.kind === 'read' && stay.end >= batch.duration && stay.arrive < batch.duration)
+			remaining.set(stay.id, stay);
+	}
+	for (const visit of model.pendingParallel()) {
+		const request = crewRequest(visit);
+		rememberQueries(visit.queries, request);
+		const status: string[] = [];
+		open.set(visit.packet.id, { request, status });
+		for (const { id, source } of visit.queries) {
+			// One side can already be outside the rolling traffic window.
+			const served = queries.get(id);
+			const stay = served
+				? { arrive: served.mark.at - served.wait, start: served.mark.at, end: served.mark.until }
+				: remaining.get(id);
+			if (!stay) continue;
+			const { arrive: arrival, start } = stay;
+			const key = Number(visit.packet.key);
+			const readVia = source === 'list' ? 'clone' : 'filter';
+			const name = source === 'list' ? 'Clone' : 'Filter';
+			const reading = start < batch.duration;
+			if (arrival < start) {
+				const wait = tape.record(
+					arrival, 4, 'wait', key, request.recipient + ' · ' + name + ' queued',
+					reading ? undefined : 1, start,
+				);
+				if (wait) {
+					wait.request = request;
+					wait.readVia = readVia;
+					wait.stage = 'Queued';
+					wait.waitingFor = 'read';
+				}
+			}
+			if (served) {
+				served.mark.arrived = arrival;
+				continue;
+			}
+			if (reading) {
+				const mark = tape.record(
+					start, 4, 'read', key, request.recipient + ' · ' + name + ' reading', 1, batch.duration,
+				);
+				if (mark) {
+					mark.request = request;
+					mark.readVia = readVia;
+					mark.arrived = arrival;
+					mark.stage = 'Processing';
+				}
+			}
+			if (stay.end !== undefined && stay.end > batch.duration) status.push(name + (reading ? ' reading' : ' queued'));
+		}
+	}
 	// Serial waits add. When the readers overlapped, only the branch
 	// that determined the reply time can explain a late delivery.
 	const waits = new Map<NonNullable<Mark['request']>, number>();
@@ -763,15 +817,20 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 		};
 		reply.text += ' · PostgreSQL wait ' + wait + ' ms';
 	}
+	const missed = tape.marks.some((m) => m.slip && (m.slip.late || !m.slip.complete));
 	for (const [id, reader] of requests) {
-		if (!replies.has(id))
-			tape.record(
-				batch.duration,
-				1,
-				'wait',
-				reader,
-				(stock || batch.orders ? 'Crew ' : 'Reader ') + (reader + 1) + ' · still waiting at close',
-			);
+		if (replies.has(id)) continue;
+		const pending = open.get(id);
+		const text = (stock || batch.orders ? 'Crew ' : 'Reader ') + (reader + 1) + ' · ' +
+			(pending?.status.join(' · ') || 'still waiting at close');
+		const held = tape.record(batch.duration, 1, 'wait', reader, text);
+		if (pending && held) {
+			held.request = pending.request;
+			held.stage = 'Held';
+			held.waitingFor = 'read';
+			if (pending.status.length) held.diagnosis = { pad: 4, summary: text };
+			if (!missed) tape.sample('onTime', held);
+		}
 	}
 	const result = model.metrics();
 	if (batch.orders) {

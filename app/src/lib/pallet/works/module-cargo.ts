@@ -136,7 +136,7 @@ export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, hold:
 	// previous delivery, and a cached read may have no database interval.
 	const trips = new Map<RequestSlip, Trip>();
 	for (const m of receipt.marks) {
-		if (!m.request || (!m.readVia && !m.handoff && m.stage !== 'Result')) continue;
+		if (!m.request || m.op === 'wait' || (!m.readVia && !m.handoff && m.stage !== 'Result')) continue;
 		const trip: Trip = trips.get(m.request) ?? {};
 		trips.set(m.request, trip);
 		if (m.op === 'reply') trip.reply = m;
@@ -260,7 +260,15 @@ export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, hold:
 				const output = input + (reply.order?.actual.length ? 3 : 0);
 				work(last, Math.max(arrived, begin), end, item, output, { centered: !waiting, fromStack: waiting });
 			}
-		} else if (reply?.readVia && reply.from !== undefined) {
+		} else if (!reply) {
+			// Closing can interrupt a long read. Hold its input in the well.
+			// A queued peer has no reservation and no moving tray.
+			for (const source of ['filter', 'clone'] as const) {
+				const query = source === 'filter' ? filter : clone;
+				if (query?.from === undefined || query.until === undefined || query.stage !== 'Processing') continue;
+				work(slot(query.from, source), screen(query.at), screen(query.until), query.key % 3);
+			}
+		} else if (reply.readVia && reply.from !== undefined) {
 			for (const source of ['filter', 'clone'] as const) {
 				if (reply.readVia !== 'both' && reply.readVia !== source) continue;
 				const i = slot(reply.from, source);

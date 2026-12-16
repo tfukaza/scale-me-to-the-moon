@@ -1,16 +1,20 @@
 import { messageHopMs, type Packet, type Traffic } from '../traffic';
 
-interface Job { remaining: number; finish: () => void }
+interface Job { remaining: number; finish: () => void; start?: () => void }
 /** One line of work measured in units. The head of the line is served first and may take several rounds. */
 class WorkLine {
 	private jobs: Job[] = [];
 	private head = 0;
 	get length() { return this.jobs.length - this.head; }
-	add(remaining: number, finish: () => void) { this.jobs.push({ remaining, finish }); }
+	add(remaining: number, finish: () => void, start?: () => void) { this.jobs.push({ remaining, finish, start }); }
 	serve(budget: number) {
 		while (this.length && budget > 0) {
 			const job = this.jobs[this.head];
 			const work = Math.min(job.remaining, budget);
+			if (job.start && work > 0) {
+				job.start();
+				job.start = undefined;
+			}
 			job.remaining -= work;
 			budget -= work;
 			if (!job.remaining) { this.head++; job.finish(); }
@@ -41,12 +45,13 @@ export class WorkLanes {
 	}
 	/** How many pieces of work wait in lane `lane`, counting the one being served. */
 	depth(lane: number) { return this.lanes[lane].regular.length + this.lanes[lane].quick.length; }
-	/** Adds `work` units to a lane and calls `finish` in the round that completes them. A `packet` is drawn crossing to the lane and waiting there. */
-	enqueue(lane: number, work: number, quick: boolean, finish: () => void, packet?: Packet) {
+	/** The optional start observer sees the first unit served, even if
+	 * this job has not finished when the workload closes. */
+	enqueue(lane: number, work: number, quick: boolean, finish: () => void, packet?: Packet, start?: () => void) {
 		const line = quick ? this.lanes[lane].quick : this.lanes[lane].regular;
 		const traffic = this.traffic;
 		if (!traffic || !packet) {
-			line.add(work, finish);
+			line.add(work, finish, start);
 			return;
 		}
 		const node = this.nodes[lane], cable = this.hub + '>' + node, at = this.now();
@@ -59,7 +64,7 @@ export class WorkLanes {
 			traffic.countReply(cable);
 			traffic.leg(packet, this.hub, node, done, done + messageHopMs, true);
 			finish();
-		});
+		}, start);
 	}
 	/** One round: every lane spends `budget` units, on its quick line first. */
 	step(budget: number) {

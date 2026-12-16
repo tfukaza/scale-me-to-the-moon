@@ -65,6 +65,9 @@ export interface FeedPage {
 export type PendingTransfer = Pick<FeedPage, 'packet' | 'sent' | 'sources' | 'hits'> & {
 	readonly chain: NonNullable<FeedPage['chain']>;
 };
+type PendingParallel = Pick<FeedPage, 'packet' | 'sent'> & {
+	readonly queries: readonly Query[];
+};
 interface Routes {
 	input: string;
 	app: string;
@@ -87,6 +90,7 @@ export class FeedService {
 	// Retained only for observed, unfinished visits. A downstream queue
 	// can still own the tray when this finite workload closes.
 	private readonly transfers = new Map<number, PendingTransfer>();
+	private readonly splits = new Map<number, PendingParallel>();
 	private readonly examples: string[][] = [];
 	// At most one entry per writer in this replay. All readers share these IDs.
 	private readonly copies = new Map<number, {ids: number[]; available: number; expires: number}>();
@@ -148,6 +152,7 @@ export class FeedService {
 					if (!read.current) this.outdated++;
 					else if (delay <= load.deadline) this.timely++;
 					if (read.page?.chain) this.transfers.delete(read.packet.id);
+					if (read.page?.parallel) this.splits.delete(read.packet.id);
 					if (read.page) this.onPage?.(read.page);
 				},
 			},
@@ -292,6 +297,9 @@ export class FeedService {
 				const direct = { ...packet, id: ++this.sequence };
 				queries.push({ id: task.id, source: 'list' });
 				if (fills.size) queries.push({ id: direct.id, source: 'direct' });
+				// Retain both origins from dispatch, before either query completes.
+				// A cache hit has no second SQL packet or reservation.
+				if (trace) this.splits.set(packet.id, { packet, sent: at, queries });
 				let count = 0, last = task.id, latest = start;
 				const join = (id: number, time: number) => {
 					if (time > latest) {
@@ -333,7 +341,7 @@ export class FeedService {
 			if (cache && fills?.size)
 				this.engine.schedule(end + hop, { resume: () => this.refill(cache, fills, at + hop) });
 			finish(end + hop);
-		});
+		}, undefined, () => traffic.settle(stay, this.engine.now, Infinity));
 		if (start + hop > this.engine.now) this.engine.schedule(start + hop, { resume: enqueue });
 		else enqueue();
 	}
@@ -398,6 +406,9 @@ export class FeedService {
 		for (const transfer of this.transfers.values()) {
 			if (transfer.chain.at <= this.engine.now) yield transfer;
 		}
+	}
+	pendingParallel() {
+		return this.splits.values();
 	}
 	advanceTo(ms: number) {
 		this.engine.advanceTo(ms);

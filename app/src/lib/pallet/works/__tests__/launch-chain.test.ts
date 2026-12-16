@@ -230,3 +230,52 @@ it('keeps one identity per crew visit through a shared query and separates later
 	expect(new Set(db.map((m) => m.request)).size).toBe(deliveries.size);
 	expect(db.every((m) => m.request && deliveries.has(m.request))).toBe(true);
 });
+
+it('distinguishes a running scan from its queued peer when the parallel visit never returns', () => {
+	const run = new Playback(landing, [4, 1, 2, 2, 1, 0, 0, 0, 0]);
+	const { marks, checks, duration } = run.receipt;
+	expect(checks.map((c) => c.value)).toEqual([0, 288, 2570, 0]);
+	expect(run.boxes).toHaveLength(8);
+	const sql = marks.filter((m) => m.pad === 4 && (m.op === 'read' || m.op === 'wait'));
+	expect(sql.every((m) => !!m.readVia && !!m.request)).toBe(true);
+	const pending = marks.filter((m) => m.at === duration && m.stage === 'Held');
+	expect(pending).toHaveLength(40);
+	const scan = pending.find((m) => m.key === 4 && m.request?.at === 1700)!;
+	expect(scan.diagnosis).toEqual({ pad: 4, summary: 'Crew 5 · Clone reading · Filter queued' });
+	const visit = sql.filter((m) => m.request === scan.request);
+	expect(visit.map((m) => [m.op, m.readVia, m.at, m.until])).toEqual([
+		['wait', 'clone', 1708, 5690],
+		['wait', 'filter', 1718, 6000],
+		['read', 'clone', 5690, 6000],
+	]);
+	expect(run.flights.legs.filter((f) => f.mark.request === scan.request).map((f) => [f.start, f.end])).toEqual([
+		[1704, 1708], [1714, 1718],
+	]);
+	const first = pending.find((m) => m.key === 0 && m.request?.at === 1700)!;
+	expect(sql.find((m) => m.request === first.request && m.op === 'read')).toMatchObject({
+		at: 4090, until: 4490, readVia: 'clone',
+	});
+	expect(pending.every((m) => !m.slip && !m.order)).toBe(true);
+	run.seek(5999);
+	expect(run.modules!.sockets[1].phase).toBeGreaterThan(0);
+	expect(run.modules!.sockets[1].cargo).toMatchObject({ column: 1, to: 0 });
+	expect(run.modules!.sockets[6].cargo).toBeUndefined();
+	expect(run.modules!.sockets[6].phase).toBe(0);
+	expect(run.stations[4].waiting.filter((m) => m.request === scan.request)).toEqual([visit[1]]);
+	run.seek(5689);
+	expect(run.stations[4].waiting.filter((m) => m.request === scan.request)).toEqual(visit.slice(0, 2));
+});
+
+it('can explain an overload before the first delivery without making a shipping slip', () => {
+	if (board.load.mode !== 'projection') throw Error();
+	const earlyClose = { ...board, load: { ...board.load, duration: 1000 } };
+	const run = juniorLine.run(earlyClose, [4, 1, 2, 2, 1, 0, 0, 0, 0], 7143);
+	expect(run.marks.some((m) => m.slip)).toBe(false);
+	expect(run.checks[0].value).toBe(0);
+	expect(run.marks[run.checks[0].focus!]).toMatchObject({
+		at: 1000,
+		stage: 'Held',
+		request: { at: 800, recipient: 'Crew 1' },
+		diagnosis: { pad: 4, summary: 'Crew 1 · Clone reading · Filter queued' },
+	});
+});

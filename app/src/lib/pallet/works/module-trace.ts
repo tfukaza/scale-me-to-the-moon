@@ -178,7 +178,7 @@ export class ModuleTrace {
 			} else if (m.handoff && !m.handoff.full) {
 				const i = slot(pad, m.handoff.source);
 				if (i >= 0) signal(i, at, m.handoff.by);
-			} else if (m.readVia && m.from !== undefined) {
+			} else if (m.readVia && m.op !== 'wait' && m.from !== undefined) {
 				// One query can serve both sources. During a Redis hit only
 				// Clone still needs the DB. Signal both again at the final merge.
 				const host = m.from;
