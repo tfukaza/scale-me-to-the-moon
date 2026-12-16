@@ -1,5 +1,5 @@
-import { pickRim, project, rimPoint, unproject } from '../../factory/isometric';
-import { routeAround, type Footprint } from '../../factory/cable-router';
+import { floorAspectRatio, pickRim, project, rimPoint, unproject } from '../../factory/isometric';
+import { pointInside, routeAround, type Footprint } from '../../factory/cable-router';
 import { machineRadius, tileSize } from '../../factory/topology';
 import type { Point } from '../../game/polyline';
 import { deckOrigin, groundOffset } from './workshop-deck';
@@ -72,7 +72,15 @@ export function loom(
 		// apart, then pack densely enough for five peers on a short wall.
 		const span = peers.length - 1;
 		const reach = Math.min(span, radius(i) / pitch - 1);
-		const offset = span ? pitch * (Math.round((2 * reach * peers.indexOf(j)) / span) - reach) : 0;
+		// On a short front wall, the middle and outer slots leave the
+		// controls below clear. Only use the inner corner when necessary.
+		const front = !platforms?.has(i) && (side === 'bottom' || side === 'right');
+		const slot = peers.indexOf(j);
+		const offset = front && span <= reach
+			? pitch * (slot - span)
+			: span
+				? pitch * (Math.round((2 * reach * slot) / span) - reach)
+				: 0;
 		const port = { side, offset };
 		return {
 			side: port.side,
@@ -81,6 +89,21 @@ export function loom(
 		};
 	};
 	const inside = ({ x, y }: Point) => x >= 16 && x <= width - 16 && y >= 24 && y <= height - 20;
+	// The nameplate and switch row start 37px below an ordinary pad.
+	// Cover their projected rectangle with overlapping deck diamonds.
+	// Include both endpoints, where a returning loop can hide the pulse.
+	// Keep the outer columns a half-step inside the nominal quarter-width
+	// aisle. The lower button row needs extra clearance on dense screens.
+	const reach = Math.min(54, Math.max(36, width / 8 - 12));
+	const bottom = Math.min(126, Math.max(104, 37 + width / 6));
+	const aprons = coords.flatMap(({ x, y }, i) => {
+		if (platforms?.has(i)) return [];
+		return [-reach, 0, reach].flatMap((offset) => [
+			box(local(x + offset, y + 54), pitch),
+			box(local(x + offset, y + 86), pitch),
+			box(local(x + offset, y + bottom), pitch),
+		]);
+	});
 	const bounds = box({ x: 0, y: 0 }, width + height);
 	const previous: Point[][] = [];
 	return pairs.map(([i, j]) => {
@@ -107,8 +130,15 @@ export function loom(
 			// Also keep out from behind the head and its hood.
 			obstacles.push(box(local(coords[k].x, coords[k].y - 81), 37));
 		}
-		const busy = (p: Point) => {
-			if (!inside(screen(p))) return true;
+		// Favor the aisle between the two machines so paired runs don't
+		// cross and recross. Long vertical spans need room to turn.
+		const left = Math.min(coords[i].x, coords[j].x),
+			right = Math.max(coords[i].x, coords[j].x);
+		const slack = Math.max(0, Math.abs(coords[i].y - coords[j].y) * floorAspectRatio - (right - left));
+		const busy = (p: Point, softAprons: boolean) => {
+			const q = screen(p);
+			if (!inside(q) || q.x < left - slack || q.x > right + slack) return true;
+			if (softAprons) for (const apron of aprons) if (pointInside(p, apron, pitch)) return true;
 			for (const path of previous)
 				for (let n = 1; n < path.length; n++) {
 					const a = path[n - 1],
@@ -125,10 +155,16 @@ export function loom(
 		const machines = pads.concat(obstacles);
 		const candidates = [machines, pads];
 		if (labels.length) candidates.unshift(machines.concat(labels));
+		if (aprons.length) {
+			candidates.unshift(machines.concat(aprons));
+			if (labels.length) candidates.unshift(machines.concat(labels, aprons));
+		}
 		// A narrow crop can leave only a half-tile aisle beside the wall.
 		// Let the run share that aisle before crossing another pad.
 		candidates.push(rims, []);
 		for (const places of candidates) {
+			// Once the aisle fills, prefer a shared bend to a hidden run.
+			const softAprons = aprons.length > 0 && !places.includes(aprons[0]);
 			const path = routeAround(src.lead, src.side, dest.lead, dest.side, endpoints.concat(places), {
 				bounds,
 				originX: 0,
@@ -137,7 +173,7 @@ export function loom(
 				bend: 60,
 				congested: places === rims
 					? (a, b) => !inside(screen(a)) || !inside(screen(b))
-					: (a, b) => busy(a) || busy(b),
+					: (a, b) => busy(a, softAprons) || busy(b, softAprons),
 			});
 			if (!path) continue;
 			const route = [src.base, ...path, dest.base];

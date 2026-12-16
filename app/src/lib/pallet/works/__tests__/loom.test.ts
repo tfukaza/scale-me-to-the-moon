@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest';
 import { segmentCrosses } from '../../../factory/cable-router';
+import { raisedCable } from '../../../factory/floor-cable';
 import type { Point } from '../../../game/polyline';
+import { cableSamples } from '../../fiber';
 import { loom } from '../loom';
 import { geometry } from '../floor';
 
@@ -57,6 +59,35 @@ it('leaves each wall normally when two pads touch at a corner', () => {
 	const [reverse] = loom(320, 408, pads, [[1, 0]]);
 	expect(forward).toEqual([{ x: 124, y: 225 }, { x: 160, y: 246 }, { x: 196, y: 225 }]);
 	expect(reverse).toEqual([...forward].reverse());
+});
+
+it.each([
+	[390, 844, 2.625],
+	[390, 680, 2.625],
+	[390, 844, 3],
+	[390, 680, 3],
+	[360, 740, 2.75],
+	[1360, 810, 1.25],
+])('keeps fibers clear of the database controls at %i × %i DPR %f', (width, height, dpr) => {
+	const { b, positions, unit } = geometry(width, height, dpr, 5, false, true, false, undefined, false, [], true);
+	const db = positions[2];
+	const left = Math.round(db.x * unit) - Math.max(111, 145 * unit) / 2;
+	const right = 2 * Math.round(db.x * unit) - left;
+	const top = Math.round((db.y + 37) * unit);
+	const hosts = new Set([1, 3, 4]);
+	// Sample the raised, sagging optical core for one host, either
+	// standby, then all six links on the crowded three-host layout.
+	for (const peers of [[], [3], [4], [3, 4]]) {
+		const pairs: [number, number][] = [];
+		for (const i of peers) pairs.push([0, i], [2, i]);
+		pairs.push([0, 1], [1, 2]);
+		for (const path of loom(b.w, b.h, positions, pairs, hosts)) {
+			const covered = cableSamples(raisedCable(path).pts).some(({ x, y }) =>
+				x * unit >= left && x * unit <= right && y * unit >= top && y * unit <= top + 64,
+			);
+			expect(covered, JSON.stringify(path)).toBe(false);
+		}
+	}
 });
 
 it.each([

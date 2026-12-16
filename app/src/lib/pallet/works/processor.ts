@@ -3,10 +3,27 @@ import { racks, work, read, idle, breathe, jam, pitch } from './processor.json';
 
 export const processorArt = '/machines/pallet-processor.png';
 
+// Outages dim the assembled machine without revealing the steel cap or
+// cables behind the housing. One reusable native buffer fits
+// the widest rack (82 px) and the highest crank (123 px above the anchor).
+let layer: CanvasRenderingContext2D | undefined;
+function outageLayer() {
+	if (!layer) {
+		const canvas = document.createElement('canvas');
+		canvas.width = 84;
+		canvas.height = 128;
+		layer = canvas.getContext('2d')!;
+		layer.imageSmoothingEnabled = false;
+		layer.fillStyle = '#101d2a';
+	}
+	layer.clearRect(0, 0, layer.canvas.width, layer.canvas.height);
+	return layer;
+}
+
 /** The crank follows one actual service stroke. A rejected input trips the
  * relief flap only when the current stroke is clear. All heights share a head. */
 export function processor(
-	c: CanvasRenderingContext2D,
+	target: CanvasRenderingContext2D,
 	atlas: HTMLImageElement,
 	x: number,
 	y: number,
@@ -18,15 +35,28 @@ export function processor(
 	lookup: boolean,
 ) {
 	const stack = Math.min(racks.length, Math.max(1, tier)) - 1;
-	stamp(c, atlas, x, y, racks[stack]);
-	const top = y - stack * pitch;
+	const c = failed && target.globalAlpha < 1 ? outageLayer() : target;
+	const u = c === target ? x : c.canvas.width / 2;
+	const v = c === target ? y : c.canvas.height;
+	stamp(c, atlas, u, v, racks[stack]);
+	const top = v - stack * pitch;
 	if (progress === undefined) {
 		const rest = failed ? jam : !reduced && time % 960 > 886 ? breathe : idle;
-		stamp(c, atlas, x, top, rest);
-		return;
+		stamp(c, atlas, u, top, rest);
+	} else {
+		const phase = reduced ? 12 : Math.min(work.length - 1, Math.floor(progress * work.length));
+		stamp(c, atlas, u, top, work[phase]);
+		const tray = read[phase];
+		if (lookup && tray) stamp(c, atlas, u, top, tray);
 	}
-	const phase = reduced ? 12 : Math.min(work.length - 1, Math.floor(progress * work.length));
-	stamp(c, atlas, x, top, work[phase]);
-	const tray = read[phase];
-	if (lookup && tray) stamp(c, atlas, x, top, tray);
+	if (c === target) return;
+	const light = target.globalAlpha;
+	c.globalCompositeOperation = 'source-atop';
+	c.globalAlpha = 1 - light;
+	c.fillRect(0, 0, c.canvas.width, c.canvas.height);
+	c.globalAlpha = 1;
+	c.globalCompositeOperation = 'source-over';
+	target.globalAlpha = 1;
+	target.drawImage(c.canvas, x - u, y - v);
+	target.globalAlpha = light;
 }
