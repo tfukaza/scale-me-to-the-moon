@@ -35,7 +35,11 @@ it('keeps the Staff measurements, signed parcels and stable menus across all eig
 			const fail = run(card, card.start, seed);
 			expect(fail.checks.every(passes)).toBe(false);
 			expect(win.checks.every(passes)).toBe(true);
-			expect(win.checks.map((c) => c.value)).toEqual(original.targets.map((t) => baseline.metrics[t.metric]));
+			// Matching the installed API's 40 ms processor budget takes two
+			// 20 ms steps. The first reference win needs only Clone.
+			const equivalent = i === 4 ? run(card, [0, 1, 2, 0, 1, 0, 0, 1, 1], seed) : win;
+			expect(equivalent.checks.map((c) => c.value)).toEqual(original.targets.map((t) => baseline.metrics[t.metric]));
+			if (i === 4) expect(win.checks.map((c) => c.value)).toEqual([12, 360, 1600, 31]);
 			for (const receipt of [win, fail]) {
 				const shipments = receipt.marks.filter((m) => m.slip);
 				expect(shipments).toHaveLength(card.load.orders.length);
@@ -166,7 +170,7 @@ it('traces polling volume at close using every issued GET, independently of the 
 });
 
 it('separates stale citations, missing authorisation on a hit and slow scans', () => {
-	expect(numbers(4, { 4: 0 })).toMatchObject({ 'Latency p95 (ms)': 960 });
+	expect(numbers(4, { 4: 0 })).toMatchObject({ 'Latency p95 (ms)': 940 });
 	expect(numbers(4, { 2: 1 })).toMatchObject({ Tokens: 3200 });
 	for (const j of [0, 1])
 		expect(numbers(5, { [j]: 0 })).toMatchObject({ 'Private passages': 2, 'Stale citations': 0 });

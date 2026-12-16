@@ -78,3 +78,25 @@ it('puts the actual lookup between the two tools only for a Clone-led miss', () 
 		play([1, 1, 2, 1, 1, 1, 0, 1, 1]).flights.legs.some((f) => f.mark.from === 4 && f.mark.pad === 5),
 	).toBe(false);
 });
+
+it('charges the specific chambers visited on a warm hit, a cold miss and a stopped lookup', () => {
+	const draft = (pins: readonly number[]) => play(pins).receipt.marks.filter((m) => m.key === 6);
+	const intervals = (rows: ReturnType<typeof draft>) => rows.flatMap((m) => m.localWork ?? []);
+	const access = draft(safe);
+	expect(intervals(access)).toEqual([{ start: 3219, end: 3239 }]);
+	expect(access.some((m) => m.pad === 3)).toBe(false);
+	expect(access.at(-1)).toMatchObject({ at: 3243, stage: 'Refused' });
+	for (const pins of [unsafe, parallel]) {
+		const hit = draft(pins);
+		expect(intervals(hit)).toEqual([{ start: 3219, end: 3239 }]);
+		expect(hit.at(-1)).toMatchObject({ at: 3255, diagnosis: { summary: expect.stringMatching(/Redis hit skipped Filter/) } });
+		const cold = [...pins];
+		cold[2] = 0;
+		const miss = draft(cold);
+		expect(intervals(miss)).toEqual([{ start: 3219, end: 3239 }, { start: 3251, end: 3271 }]);
+		expect(miss.find((m) => m.pad === 3)).toMatchObject({ at: 3243, until: 3247 });
+		expect(miss.find((m) => m.from === 3)?.at).toBe(3251);
+		expect(miss.find((m) => m.stage === 'Refused')).toMatchObject({ at: 3275, slip: { complete: true } });
+		expect(miss.some((m) => m.pad === 5)).toBe(false);
+	}
+});

@@ -1,3 +1,4 @@
+import { ModuleLine, type ModuleStage, type ModuleInterval } from '../game/resources/module-line';
 import { Engine } from '../game/engine/engine';
 import { Reservations } from '../game/resources/reservations';
 import { fill, lookup } from '../game/resources/cache';
@@ -22,7 +23,22 @@ export interface SearchVisit {
 	readonly finish: number;
 	readonly returned: number;
 }
+// The application chooses which steps a hit, miss or refusal needs.
+// An optional remote visit follows the CPU that requested it.
+interface SearchStop {
+	readonly cpu: number;
+	readonly probe: boolean;
+}
+type SearchPath = readonly SearchStop[];
+export interface SearchProgram {
+	readonly stages: readonly ModuleStage[];
+	readonly hit: SearchPath;
+	readonly miss: SearchPath;
+	readonly refusal: SearchPath;
+}
+const answerLookupMs = 12;
 export interface SearchTiming {
+	readonly localWork?: readonly ModuleInterval[];
 	readonly appEnd: number;
 	readonly cache?: SearchVisit;
 	readonly source?: SearchVisit;
@@ -35,9 +51,10 @@ export interface SearchTiming {
  * goes to storage, and the final fill travels alongside the client reply. */
 export function searchTiming(
 	at: number,
-	plan: { cache: boolean; index: boolean; checkHits: boolean; probeFirst?: boolean },
+	plan: { cache: boolean; index: boolean; checkHits: boolean },
 	cached: boolean,
 	denied: boolean,
+	modules?: { program: SearchProgram; line: ModuleLine },
 ): SearchTiming {
 	const visit = (depart: number, span: number): SearchVisit => ({
 		depart,
@@ -45,19 +62,33 @@ export function searchTiming(
 		finish: depart + span - hop,
 		returned: depart + span,
 	});
-	const ready = at + hop + 40;
-	// A Clone in the lead bay probes Redis between the two halves of
-	// the same 40 ms of local work. A miss can only advance after it returns.
-	const cache = plan.cache && !(denied && plan.checkHits)
-		? visit(ready - (plan.probeFirst ? 20 : 0), 12)
-		: undefined;
-	// A refusal before lookup keeps the API's response deadline. It
-	// occupies the API alone and neither reads nor refreshes Redis.
-	const afterCheck = ready + (plan.cache ? 12 : 0);
-	const source = denied || cached ? undefined : visit(afterCheck, plan.index ? 320 : 900);
-	const reply = source?.returned ?? afterCheck;
-	const appEnd = plan.probeFirst && cache ? afterCheck : (cache?.depart ?? source?.depart ?? reply);
-	return { appEnd, cache, source, reply, end: reply + hop };
+	let localWork: ModuleInterval[] | undefined;
+	let cache: SearchVisit | undefined;
+	let appEnd: number;
+	if (modules) {
+		const { program, line } = modules;
+		const path = denied ? program.refusal : cached ? program.hit : program.miss;
+		localWork = [];
+		appEnd = at + hop;
+		for (const stop of path) {
+			const step = line.reserveStage(stop.cpu, Math.max(appEnd, cache?.returned ?? 0));
+			localWork.push(step);
+			appEnd = step.end;
+			if (stop.probe) cache = visit(appEnd, answerLookupMs);
+		}
+	} else {
+		// A fixed-service API has a single quoted budget. Its response
+		// window includes the lookup allowance even on an early refusal.
+		appEnd = at + hop + 40;
+		if (plan.cache) {
+			if (denied && plan.checkHits) appEnd += answerLookupMs;
+			else cache = visit(appEnd, answerLookupMs);
+		}
+	}
+	const ready = Math.max(appEnd, cache?.returned ?? 0);
+	const source = denied || cached ? undefined : visit(ready, plan.index ? 320 : 900);
+	const reply = source?.returned ?? ready;
+	return { appEnd, localWork, cache, source, reply, end: reply + hop };
 }
 
 // Optional observations carry the actual reservation and lookup result to replay.
@@ -97,7 +128,7 @@ export interface Workload {
 	change?: { at: number; revoked: number; edited: number; lag: number };
 	route: readonly string[];
 	checkHits: boolean;
-	probeFirst?: boolean;
+	localSearch?: SearchProgram;
 	read: 'deny' | 'member' | 'open';
 	slots: readonly string[];
 	lease: number;
@@ -135,6 +166,7 @@ export class AIWorkload {
 	private readonly delays: number[] = [];
 	private readonly first: number[] = [];
 	private readonly lanes = new Reservations<number>();
+	private readonly modules?: { program: SearchProgram; line: ModuleLine };
 
 	private readonly busyWindows: { start: number; end: number }[] = [];
 	private outputTokens = 0;
@@ -163,6 +195,8 @@ export class AIWorkload {
 			seed,
 			{ durationMs: plan.duration },
 		);
+		if (plan.kind === 'search' && plan.localSearch)
+			this.modules = { program: plan.localSearch, line: new ModuleLine(plan.localSearch.stages) };
 		this.fleet = plan.slots.slice();
 		for (const id of this.fleet) this.counts.set(id, (this.counts.get(id) ?? 0) + 1);
 		if (plan.loseSlot && this.fleet.length) {
@@ -225,6 +259,8 @@ export class AIWorkload {
 		if (answer && (!this.plan.invalidate || answer.current === this.sourceRevision(answer.key))) {
 			stored = { key: answer.key, version: answer.version, expires: r.end + this.plan.ttl };
 			fill(this.answers, answer.key, stored, r.end, defaultCachePolicy.entries);
+			if (this.modules && this.plan.cache)
+				this.traffic.leg({ id: r.id + 1, kind: 'job' }, this.plan.route[1], this.plan.cache, r.end - hop, r.end);
 		}
 		this.plan.observe?.finish(r.id, r.end, stored);
 		const m = this.readings;
@@ -243,12 +279,9 @@ export class AIWorkload {
 		const packet = { id: i + 1, kind: 'job' as const };
 		const t = this.traffic,
 			m = this.readings;
-		t.leg(packet, fiber, app, at, at + 4);
-		t.stay(packet, app, at + 4, at + 4, at + 44);
+		t.leg(packet, fiber, app, at, at + hop);
+		if (pool) t.stay(packet, app, at + hop, at + hop, at + 44);
 		const { archive, output, label, key } = this.plan.requests[i];
-		const input = kind === 'inference' ? this.source(!archive)?.id : target;
-		if (!input) return;
-		t.leg(packet, app, input, at + 44, at + 48);
 		const r: Result = { id: i, start: at, end: at + 48, first: 0, label: '', detail: '', correct: true };
 		if (kind === 'search') {
 			const revoked = !!change && key === change.revoked && at >= change.at;
@@ -259,27 +292,46 @@ export class AIWorkload {
 			const deny = blocked && (this.plan.checkHits || !cached);
 			const timing = searchTiming(
 				at,
-				{ cache: !!cache, index: !!index, checkHits: this.plan.checkHits, probeFirst: this.plan.probeFirst },
+				{ cache: !!cache, index: !!index, checkHits: this.plan.checkHits },
 				cached,
 				deny,
+				this.modules,
 			);
 			r.label = label;
-			// The installed workshop records coarse, one-way service budgets.
-			// Keep its original intervals while the pallet observer receives
-			// the individual request, service and return legs within each one.
-			const sourceAt = timing.source ? timing.source.depart + hop : timing.end;
-			if (cache) {
-				t.leg(packet, app, cache, r.end, r.end + 4);
-				t.stay(packet, cache, r.end + 4, r.end + 4, sourceAt);
+			if (timing.localWork) {
+				// Record only the visits that actually ran, even when a
+				// refusal short-circuits both remote destinations.
+				let arrival = at + hop;
+				for (const { start, end } of timing.localWork) {
+					t.stay(packet, app, arrival, start, end);
+					arrival = end;
+					const probe = timing.cache;
+					if (cache && probe?.depart === end)
+						arrival = t.visit(packet, app, cache, end, probe.finish - probe.start);
+				}
+				const origin = timing.source;
+				if (origin) t.visit(packet, app, index ?? target, origin.depart, origin.finish - origin.start);
+				t.leg(packet, fiber, app, timing.reply, timing.end, true);
+			} else {
+				// The installed equipment simulator records one-way service
+				// budgets. Keep its original traffic journal for old replays.
+				t.stay(packet, app, at + hop, at + hop, at + 44);
+				t.leg(packet, app, target, at + 44, at + 48);
+				const sourceAt = timing.source ? timing.source.start : timing.end;
+				if (cache) {
+					t.leg(packet, app, cache, r.end, r.end + hop);
+					t.stay(packet, cache, r.end + hop, r.end + hop, sourceAt);
+				}
+				if (timing.source && index) {
+					t.leg(packet, app, index, sourceAt, sourceAt + hop);
+					t.stay(packet, index, sourceAt + hop, sourceAt + hop, timing.end);
+				}
+				t.stay(packet, target, at + 48, at + 48, at + 48 + (index || cached ? 0 : 900));
 			}
 			r.end = timing.end;
 			const current = this.sourceRevision(key);
 			const version = cached ? copy.version : key === change?.edited && index ? this.indexed : current;
 			if (timing.source) {
-				if (index) {
-					t.leg(packet, app, index, sourceAt, sourceAt + 4);
-					t.stay(packet, index, sourceAt + 4, sourceAt + 4, r.end);
-				}
 				m.Tokens += 400;
 				if (cache) r.generated = { key, version, current };
 			}
@@ -293,10 +345,10 @@ export class AIWorkload {
 				: revoked
 					? 'Private draft'
 					: (cached ? 'Cache' : index ? 'Index' : 'Scan') + ' v' + version;
-			t.stay(packet, target, at + 48, at + 48, at + 48 + (index || cached ? 0 : 900));
 		} else {
 			const source = this.source(!archive);
 			if (!source) return;
+			t.leg(packet, app, source.id, at + 44, at + 48);
 			const slot = this.slot(source);
 			if (slot < 0) return;
 			const batch = this.counts.get(this.fleet[slot])! >= 2;

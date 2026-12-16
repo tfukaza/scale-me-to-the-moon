@@ -1,3 +1,4 @@
+import type { SearchProgram } from '../../campaign/ai-workload';
 import { deckTiles } from './placement';
 import { toolAt, type Platform } from './platform';
 import type { Mark, Socket } from './types';
@@ -27,9 +28,34 @@ export function accessLayout(host: Platform, pins: readonly number[]): AccessLay
 
 export function accessPath(layout: AccessLayout, saved: boolean, refused: boolean): Mark['accessPath'] {
 	if (layout.chain === 'filter') return { first: 'filter', next: refused ? undefined : 'clone', refused };
-	if (layout.chain === 'clone') return { first: 'clone', next: saved ? undefined : 'filter', refused };
-	if (layout.filter && !saved) return { first: 'filter', refused };
-	if (layout.clone) return { first: 'clone', refused };
+	if (layout.clone) return { first: 'clone', next: layout.filter && !saved ? 'filter' : undefined, refused };
+	if (layout.filter) return { first: 'filter', refused };
+}
+
+export interface AccessCosts {
+	readonly filter: number;
+	readonly clone: number;
+	readonly forward: number;
+}
+
+/** A split layout sends a miss back through the host inlet. Only the
+ * linked layout can pass the same tray over a physical joint. Both
+ * layouts have to wait for the lookup before acting on its result. */
+export function accessProgram(layout: AccessLayout, costs: AccessCosts): SearchProgram {
+	const cpu = { filter: 0, clone: 1, forward: 2 };
+	function path(saved: boolean, denied: boolean) {
+		const route = accessPath(layout, saved, denied);
+		const first = route?.first ?? 'forward';
+		const stops = [{ cpu: cpu[first], probe: first === 'clone' }];
+		if (route?.next) stops.push({ cpu: cpu[route.next], probe: route.next === 'clone' });
+		return stops;
+	}
+	return {
+		stages: [costs.filter, costs.clone, costs.forward].map((serviceMs) => ({ serviceMs })),
+		hit: path(true, false),
+		miss: path(false, false),
+		refusal: path(false, true),
+	};
 }
 
 /** Restore the two former policy controls as a physical layout. Leave

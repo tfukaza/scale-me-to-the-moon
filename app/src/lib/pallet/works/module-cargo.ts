@@ -85,13 +85,13 @@ export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, hold:
 		end: number,
 		input: number,
 		output?: number,
-		options?: { centered?: boolean; maxTravel?: number; fromStack?: boolean; handoff?: boolean },
+		options?: { centered?: boolean; fromStack?: boolean; handoff?: boolean },
 	) {
 		const start = Math.max(at, busy.get(i) ?? 0);
 		if (start >= end || i < 0) return;
 		busy.set(i, end);
 		const exit = output !== undefined && !options?.handoff;
-		const travel = Math.min(options?.maxTravel ?? 400, (end - start) * (options?.centered || !exit ? 0.62 : 0.36));
+		const travel = Math.min(400, (end - start) * (options?.centered || !exit ? 0.62 : 0.36));
 		const mid = options?.centered ? start : start + travel;
 		const done = exit ? end - travel : end;
 		slide(i, start, mid, input, -0.5, 0, options?.fromStack ? 'stack' : undefined);
@@ -146,39 +146,42 @@ export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, hold:
 	for (const m of receipt.marks) {
 		const { pad, at, until, request } = m;
 		if (m.accessPath && until !== undefined) {
-			// One measured CPU reservation, even when the playhead changes
-			// speed halfway through it. A lookup carries the request only:
-			// the answer is still at the cache or has yet to be generated.
 			const { first, next, refused, probe } = m.accessPath;
 			const input = slot(pad, first);
 			if (input < 0) continue;
 			const output = next ? slot(pad, next) : -1;
 			const column = (m.stockKey ?? m.key) % 3;
-			const start = screen(at);
+			const [head, tail] = m.localWork ?? [];
+			const start = screen(head?.start ?? at);
 			const end = screen(until);
+			const queued = start > screen(at);
+			if (queued) stack(input, screen(at), start, column, false);
 			const chained = output >= 0 && output !== input;
 			const target = chained ? output : input;
 			let enter = start;
+			let fromStack = queued;
 			if (chained) {
-				// A Clone-first decision has to wait for the actual miss.
-				// Keep the packet under the idle head until the probe returns.
-				const seam = probe ? screen(probe.returned) : start + (end - start) * 0.4;
-				const stop = probe ? screen(probe.depart) : seam;
-				work(input, start, stop, column);
+				// A miss reaches the second motor only after the actual
+				// cache return. The first motor is idle during the probe.
+				const stop = screen(head?.end ?? probe?.depart ?? until);
+				const seam = probe ? screen(probe.returned) : stop;
+				const begin = tail ? screen(tail.start) : seam;
+				work(input, start, stop, column, undefined, { fromStack });
 				access(input, start, stop, 'stroke');
 				slide(input, stop, seam, column, 0, 0);
-				enter = pass(input, seam, end, column);
+				fromStack = begin > seam;
+				enter = pass(input, seam, fromStack ? begin : end, column, fromStack);
 				access(input, seam, enter, 'pass');
-				access(output, seam, end, 'stroke');
+				if (fromStack) stack(output, enter, begin, column, true);
+				enter = Math.max(enter, begin);
+				access(output, begin, end, 'stroke');
 			} else access(input, start, end, 'stroke');
-			// A direct hit bypasses the next tool. The packet stays inside
-			// its own chamber instead of sliding into a skipped Filter.
-			// Follow the scanner for the whole solo stroke. Unlike a worker
-			// waiting on storage, it has no off-platform wait in this visit.
-			const center = chained
-				? work(target, enter, end, column, refused ? undefined : column, { centered: true })
-				: work(target, enter, end, column, undefined, { maxTravel: end - enter });
-			// Let the scanner reach the stopped packet before the lamp trips.
+			// A solo lookup dispatches through its own lift. A refused
+			// request stays under the scanner until the reply is printed.
+			const center = work(target, enter, end, column, refused ? undefined : column, {
+				centered: chained && !fromStack,
+				fromStack,
+			});
 			if (refused && center !== undefined)
 				access(target, Math.max(center, start + (end - start) * 0.6), end, 'blocked');
 		} else if (m.routeVia && until !== undefined) {

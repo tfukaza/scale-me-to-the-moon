@@ -223,3 +223,26 @@ it('replays the same receipts for renamed inputs, uneven clock steps and seeded 
 	expect(a.purges).toEqual(b.purges);
 	expect(a.run.metrics()).toEqual(b.run.metrics());
 });
+
+it('releases the first CPU during a remote probe and never books the second CPU for a hit', () => {
+	const probe = { cpu: 0, probe: true };
+	const check = { cpu: 1, probe: false };
+	const localSearch = {
+		stages: [{ serviceMs: 3 }, { serviceMs: 7 }],
+		hit: [probe],
+		miss: [probe, check],
+		refusal: [probe, check],
+	};
+	const { run, reads } = search([request(0), request(0), request(400)], { localSearch, checkHits: false });
+	run.advanceTo(1000);
+	expect(reads.map((m) => m.timing.localWork)).toEqual([
+		[{ start: 4, end: 7 }, { start: 19, end: 26 }],
+		[{ start: 7, end: 10 }, { start: 26, end: 33 }],
+		[{ start: 404, end: 407 }],
+	]);
+	expect(reads.map((m) => m.end)).toEqual([350, 357, 423]);
+	expect(run.traffic.legs.filter((l) => l.id === 3).map((l) => [l.t0, l.t1, l.reply])).toEqual([
+		[400, 404, false], [407, 411, false], [415, 419, true], [419, 423, true],
+	]);
+	expect(run.metrics().Tokens).toBe(800);
+});

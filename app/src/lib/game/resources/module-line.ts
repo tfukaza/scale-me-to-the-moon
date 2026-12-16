@@ -22,8 +22,17 @@ export class ModuleLine {
 
 	/** The input rack frees its place on admission to the first CPU.
 	 * Waiting between modules never occupies that CPU or the input rack. */
-	hasRoom(at: number, places: number) {
-		return this.cpus.free(0) <= at + places * this.stages[0].serviceMs;
+	hasRoom(at: number, places: number, cpu = 0) {
+		return this.cpus.free(cpu) <= at + places * this.stages[cpu].serviceMs;
+	}
+
+	/** Conditional paths submit only visited stops. Each CPU sees
+	 * arrivals in order. Time off the deck occupies no local slot. */
+	reserveStage(cpu: number, at: number): ModuleInterval {
+		const stage = this.stages[cpu];
+		if (!stage) throw new RangeError('A stop must use an installed CPU.');
+		const start = this.cpus.reserve(cpu, at, stage.serviceMs);
+		return { start, end: start + stage.serviceMs };
 	}
 
 	reserve(at: number) {
@@ -31,11 +40,10 @@ export class ModuleLine {
 		let end = at;
 		let waitMs = 0;
 		for (let i = 0; i < this.stages.length; i++) {
-			const { serviceMs } = this.stages[i];
-			const start = this.cpus.reserve(i, end, serviceMs);
-			waitMs += start - end;
-			end = start + serviceMs;
-			localWork.push({ start, end });
+			const step = this.reserveStage(i, end);
+			waitMs += step.start - end;
+			end = step.end;
+			localWork.push(step);
 		}
 		return { start: localWork[0].start, end, lane: 0, localWork, waitMs };
 	}

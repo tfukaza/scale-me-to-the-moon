@@ -27,6 +27,16 @@ it('pipelines three unequal operations with FIFO service on each CPU', () => {
 	expect(line.reserve(40)).toMatchObject({ start: 40, end: 51, waitMs: 0 });
 });
 
+it('admits a returning parcel at its own CPU without reserving the other stops', () => {
+	const line = new ModuleLine([{ serviceMs: 3 }, { serviceMs: 7 }]);
+	expect(line.reserveStage(1, 4)).toEqual({ start: 4, end: 11 });
+	expect(line.hasRoom(4, 0, 1)).toBe(false);
+	expect(line.hasRoom(4, 0)).toBe(true);
+	expect(line.reserveStage(0, 4)).toEqual({ start: 4, end: 7 });
+	expect(line.reserveStage(1, 7)).toEqual({ start: 11, end: 18 });
+	expect(() => line.reserveStage(2, 7)).toThrow(RangeError);
+});
+
 it('preserves the incoming revision and dispatches an ordinary record after its final local step', () => {
 	const requests = [{ at: 0, key: 7 }, { at: 0, key: 7, put: 9 }, { at: 0, key: 7 }];
 	const plan = { ...stockRoute, localStages: [{ serviceMs: 3 }, { serviceMs: 7 }] };

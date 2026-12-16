@@ -67,7 +67,7 @@ it('stops a refused request at the Filter and lets a cached hit skip the same Fi
 	const unsafe = new Playback(shift, missOnly);
 	const hit = unsafe.receipt.marks.find((m) => m.key === work.key && m.accessPath)!;
 	const bypass = unsafe.moduleTrace!.at(hit.until! - 0.01);
-	expect(bypass.sockets[1]).toMatchObject({ blocked: false, cargo: { to: 0 }, signal: 0 });
+	expect(bypass.sockets[1]).toMatchObject({ blocked: false, cargo: { to: 0.5 }, signal: 0 });
 	expect(bypass.sockets[7].phase).toBe(0);
 	const leak = unsafe.receipt.marks.find((m) => m.key === work.key && m.slip)!;
 	expect(leak.op).toBe('drop');
@@ -131,4 +131,33 @@ it('fits the access selector to the Filter and gives the Clone a separate saved-
 		expect(copies.outputs).toEqual(['peer', 'reply']);
 		expect(fittingPose(copies, 3, true)).not.toBe(fittingPose(copies, 0, true));
 	}
+});
+
+it('waits for the real miss before activating a separate Filter, with no transfer across the gap', () => {
+	const play = new Playback(shift, [1, 0, 0, 1, 1, 1, 1, 2, 0]);
+	const trace = play.moduleTrace!;
+	expect(trace.at(3238).sockets[1].phase).toBeGreaterThan(0);
+	for (const t of [3239, 3248, 3250.999]) {
+		const f = trace.at(t);
+		expect(f.sockets[1].phase).toBe(0);
+		expect(f.sockets[7]).toMatchObject({ phase: 0, blocked: false });
+		expect(f.sockets[1].transfer).toBeUndefined();
+	}
+	expect(trace.at(3251).sockets[7].phase).toBe(1);
+	expect(trace.at(3269).sockets[7].blocked).toBe(true);
+	expect(trace.at(3271).sockets[7].phase).toBe(0);
+	expect(trace.at(3248).sockets[7].blocked).toBe(false);
+});
+
+it('hands the tray between adjacent motors on the actual CPU boundary', () => {
+	const p = new Playback(shift, direct);
+	const motion = p.moduleTrace!;
+	for (const t of [3312, 3328, 3330.999]) {
+		const frame = motion.at(t);
+		expect(frame.sockets[1].phase).toBeGreaterThan(0);
+		expect(frame.sockets[7].phase).toBe(0);
+	}
+	expect(motion.at(3331).sockets[1].transfer).toBeDefined();
+	expect(motion.at(3331).sockets[7].phase).toBe(1);
+	expect(motion.at(3351).sockets[7].phase).toBe(0);
 });

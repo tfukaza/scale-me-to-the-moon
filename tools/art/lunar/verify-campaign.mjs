@@ -105,7 +105,7 @@ async function checkAccess(pad) {
 	await tap(front);
 	assert.match(await policy.getAttribute('aria-label'), /Members → Deny all/);
 	await finish(false);
-	assert.match(await brief.innerText(), /Private draft leaked via Redis/);
+	assert.match(await brief.innerText(), /Redis hit skipped Filter/);
 	assert.match(await page.locator('.machine.miss').innerText(), /Node.js/);
 
 	// Same membership policy, different path through the same machines.
@@ -115,17 +115,18 @@ async function checkAccess(pad) {
 	await finish(true);
 	// The revoked draft stops at Filter. The public nozzle lookup
 	// crosses the same Filter and continues to Clone.
-	await seek(3254);
+	await seek(3236);
 	assert.match(await left.getAttribute('aria-label'), /Blocked/);
 	assert.equal(await front.getAttribute('data-working'), null);
-	await seek(3316);
+	await seek(3328);
 	assert.match(await policy.getAttribute('class'), /\bchecking\b/);
-	await seek(3350);
+	assert.equal(await front.getAttribute('data-working'), null);
+	await seek(3332);
 	assert.doesNotMatch(await policy.getAttribute('class'), /\bchecking\b/);
 	assert.match(await front.getAttribute('aria-label'), /Working/);
 	await move(pad, 2, 1);
 	await finish(false);
-	assert.match(await brief.innerText(), /Private draft leaked via Redis/);
+	assert.match(await brief.innerText(), /Redis hit skipped Filter/);
 	await hit('Undo');
 	// Either rear mount can feed the front. Removing Clone bypasses
 	// Redis entirely; correct but repeated generations cost more.

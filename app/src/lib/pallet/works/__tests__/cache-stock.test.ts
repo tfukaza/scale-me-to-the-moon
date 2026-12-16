@@ -90,9 +90,12 @@ it('removes only the edited Staff answer and separates a refusal, a fresh genera
 	expect(cache.shelf).toMatchObject([row(2), row(3)]);
 	p.seek(2000);
 	expect(cache.shelf).toMatchObject([row(1), row(3)]);
-	p.seek(3267);
+	p.seek(3238);
 	expect(cache.work).toBeUndefined();
-	expect(p.stations[1].work?.mark).toMatchObject({ stage: 'Refused', stockKey: 1 });
+	expect(p.stations[1].work?.mark).toMatchObject({ stage: 'Processing', stockKey: 1 });
+	p.seek(3243);
+	expect(p.stations[1].work).toBeUndefined();
+	expect(p.receipt.marks.find((m) => m.key === 6 && m.slip)).toMatchObject({ stage: 'Refused', at: 3243 });
 	expect(p.flights.legs.some((f) => f.mark.key === 6 && f.mark.pad === 3)).toBe(false);
 	p.seek(3355);
 	expect(cache.work?.mark).toMatchObject({ op: 'read', stockKey: 2, version: undefined, until: 3359 });
@@ -130,8 +133,8 @@ it('expires a short-lived Staff answer without another visit and preserves a hit
 	if (card.load.kind !== 'search') throw Error('Expected a search');
 	const first = card.load.orders[0];
 	for (const lead of [0, 1]) {
-		// Seed 7143 admits the two orders at the stated time and 5 ms later.
-		const load = { ...card.load, orders: [first, { ...first, at: 2475 - lead }] };
+		// Clone alone fills at 460 ms. The second admission includes 5 ms of jitter.
+		const load = { ...card.load, orders: [first, { ...first, at: 2455 - lead }] };
 		const r = staffAI.run({ ...card, load }, [0, 0, 0, 0, 1, 0, 0], 7143);
 		const lookup = r.marks.find((m) => m.pad === 3 && m.key === 2 && m.op === 'read')!;
 		expect(lookup.version).toBe(lead ? 1 : undefined);

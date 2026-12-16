@@ -4,7 +4,7 @@ import type { Target } from '../../campaign/runtime';
 import { live } from '../../game/resources/cache';
 import { inspectOrder, piece, requestSlip, type Piece } from '../../game/resources/order';
 import type { Orders, StationSettings } from './staff-ai';
-import { accessPath, type AccessLayout } from './access-layout';
+import { accessProgram, accessPath, type AccessLayout } from './access-layout';
 import { Dock } from './staff-ai-trace';
 import type { Fitted, Mark } from './types';
 
@@ -113,6 +113,8 @@ export function runOrders(
 				request = dock.request(key),
 				stockKey = requests[i].key;
 			const path = layout && accessPath(layout, cached, denied);
+			const localWork = timing.localWork;
+			const split = !layout?.chain && path?.next && timing.cache && localWork?.[1];
 			dock.mark({
 				at: request.at + 4,
 				from: 0,
@@ -120,15 +122,18 @@ export function runOrders(
 				key,
 				stockKey,
 				op: 'work',
-				until: timing.appEnd,
+				until: split ? localWork[0].end : timing.appEnd,
+				localWork: split ? [localWork[0]] : localWork,
 				accessPath: path && {
-					...path,
+					first: path.first,
+					next: split ? undefined : path.next,
+					refused: !split && path.refused,
 					restricted: revoked,
-					probe: layout?.chain === 'clone' ? timing.cache : undefined,
+					probe: layout?.chain === 'clone' && path.next ? timing.cache : undefined,
 				},
 				request,
-				stage: denied ? 'Refused' : 'Processing',
-				text: 'Node.js · ' + request.address + (denied ? ' · Access refused' : ''),
+				stage: 'Processing',
+				text: 'Node.js · ' + request.address,
 			});
 			if (timing.cache) {
 				const { start, finish, returned, depart } = timing.cache;
@@ -157,6 +162,20 @@ export function runOrders(
 					text: hit ? 'Redis · ' + request.address + ' v' + hit.version : 'Redis miss · ' + request.address,
 				});
 			}
+			if (split && timing.cache && path?.next)
+				dock.mark({
+					at: timing.cache.returned,
+					pad: 1,
+					key,
+					stockKey,
+					op: 'work',
+					until: split.end,
+					localWork: [split],
+					accessPath: { first: path.next, refused: denied, restricted: revoked },
+					request,
+					stage: 'Processing',
+					text: 'Miss · check membership',
+				});
 			if (timing.source) {
 				const { start, finish, returned, depart } = timing.source;
 				const pad = s.index ? 5 : 2;
@@ -290,8 +309,13 @@ export function runOrders(
 				};
 				m.stockKey = requests[i].key;
 				if (!denied) m.version = revision;
-				if (denied !== revoked) m.diagnosis = { pad: 1, summary: request.address + ' · ' + outcome };
-				else if (!denied && revision !== current)
+				if (denied !== revoked) {
+					const skipped = revoked && cached && layout?.filter && !layout.checkHits;
+					m.diagnosis = {
+						pad: 1,
+						summary: skipped ? 'Private draft leaked · Redis hit skipped Filter' : request.address + ' · ' + outcome,
+					};
+				} else if (!denied && revision !== current)
 					m.diagnosis = { pad: cached ? 3 : s.index ? 5 : 2, summary: request.address + ' · ' + outcome };
 				if (stored) {
 					const fill = dock.mark({
@@ -385,7 +409,7 @@ export function runOrders(
 			log: s.log ? '4' : undefined,
 			resume: s.resume,
 			checkHits: layout?.checkHits ?? false,
-			probeFirst: layout?.chain === 'clone',
+			localSearch: layout && load.localMs ? accessProgram(layout, load.localMs) : undefined,
 			read: layout?.filter ? s.access : 'open',
 			ttl: s.ttl,
 			invalidate: s.invalidate,

@@ -5,7 +5,7 @@ import { piece } from '../../game/resources/order';
 import { deck, fit, socket, wired, type Port } from './fitting';
 import { runChecks } from './staff-ai-agents';
 import { runOrders } from './staff-ai-requests';
-import { accessLayout } from './access-layout';
+import { accessLayout, type AccessCosts } from './access-layout';
 import { modulePins } from './modules';
 import { platformsFor } from './platform';
 import type { Line, OrderCard } from './types';
@@ -63,6 +63,7 @@ export interface Batch {
 }
 export interface Orders {
 	kind: 'search' | 'inference';
+	localMs?: AccessCosts;
 	change?: { at: number; revoked: number; edited: number; lag: number };
 	loseSlot: boolean;
 	orders: { at: number; stamp: Piece; amount: number }[];
@@ -202,7 +203,7 @@ function accessBay(left: boolean): Port<StationSettings> {
 	return {
 		pad: 1,
 		title: left ? 'CPU 1' : 'CPU 2',
-		help: 'Clone looks for a saved answer. Filter checks membership where the request reaches it.',
+		help: 'Filter and Clone each take 20 ms here. A saved hit can skip a later Filter.',
 		parts: tools.map(() => ({})),
 		options: parts,
 		module: { input: 'access-cpu', tools, parts, sprites: tools.map((tool) => sprites[tool]) },
@@ -403,6 +404,7 @@ function orders(kind: Orders['kind'], stress: boolean): Orders {
 	const search = kind === 'search';
 	return {
 		kind,
+		localMs: search ? { filter: 20, clone: 20, forward: 5 } : undefined,
 		loseSlot: !search && stress,
 		change: search && stress ? { at: 2000, revoked: 1, edited: 2, lag: 400 } : undefined,
 		orders: Array.from({ length: 12 }, (_, i) => {
