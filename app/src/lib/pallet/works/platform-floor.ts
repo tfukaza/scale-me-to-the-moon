@@ -3,7 +3,7 @@ import type { Point } from '../../game/polyline';
 import { cargoArt, tray } from '../cargo';
 import { cargoPosition, type ModuleFrame } from './module-trace';
 import { platformMount as mount, mounts, tierRise, toolAt, type Platform } from './platform';
-import { deckTiles } from './placement';
+import { deckTiles, type MountRoute } from './placement';
 import { fittings, fittingPose } from './module-fittings';
 import type { OrderCard } from './types';
 import {
@@ -21,6 +21,7 @@ type Pen = CanvasRenderingContext2D;
 export type MountMark = 'selected' | 'hover' | 'available' | undefined;
 export interface PlacementPreview {
 	readonly marks: ReadonlyMap<number, readonly MountMark[]>;
+	readonly routes?: ReadonlyMap<number, readonly (MountRoute | undefined)[]>;
 	readonly pins?: readonly number[];
 }
 
@@ -35,6 +36,37 @@ function corners(c: Pen, x: number, y: number, color: string, length: number) {
 			c.fillRect(x + sign * (41 - n) - 1, y - d - 1, 3, 2);
 			c.fillRect(x + sign * n, y - 24 + d - 1, 2, 2);
 			c.fillRect(x + sign * n, y + 24 - d - 1, 2, 2);
+		}
+	}
+}
+
+// Stencil the empty lip of the plate. Twin strokes follow the two
+// independent lanes. A single arrow crosses the joint toward the front.
+function routeMark(c: Pen, x: number, y: number, tile: number, route: MountRoute, color: string) {
+	const split = route === 'independent';
+	const right = split ? tile === 1 : route === 'from-right' || route === 'to-front-right';
+	const sign = right ? -1 : 1;
+	// Leave the cross clear and tuck the tip inside the vacant well.
+	const reach = tile === 2 ? -17 : 21;
+	const length = split || tile === 2 ? 12 : 10;
+	const tipX = x + sign * reach;
+	const tipY = y + Math.round((7 * reach) / 12);
+	for (let rim = 1; rim >= 0; rim--) {
+		c.fillStyle = rim ? '#10202b' : color;
+		const size = 3 + 2 * rim;
+		const offset = 1 + rim;
+		for (let n = 0; n <= length; n++) {
+			const d = Math.round((n * 7) / 12);
+			if (split) {
+				c.fillRect(x + sign * (n - 22) - offset, y + 4 + d - offset, size, size);
+				c.fillRect(x + sign * (n - 28) - offset, y + 8 + d - offset, size, size);
+			} else {
+				const px = tipX - sign * n - offset;
+				const py = tipY - d - offset;
+				c.fillRect(px, py, size, size);
+				c.fillRect(px, tipY - Math.round(n / 7) - offset, size, size);
+				c.fillRect(tipX - sign * Math.round(n / 4) - offset, py, size, size);
+			}
 		}
 	}
 }
@@ -298,10 +330,12 @@ export function platformFloor(
 			} else c.drawImage(img, 304, 1088, 48, 48, x - 24, y + 8, 48, 48);
 		}
 		const marks = preview?.marks.get(pad);
+		const routes = preview?.routes?.get(pad);
 		for (let i = 0; i < mounts.length; i++) {
 			const item = sockets[i];
-			const failed = !ghost && !!item && (state.refused || frame.sockets[item.bay.index].blocked);
 			const mark = marks?.[i];
+			// A failed tool can still be a legal swap destination.
+			const failed = !mark && !ghost && !!item && (state.refused || frame.sockets[item.bay.index].blocked);
 			if (!mark && !failed) continue;
 			const color = failed
 				? '#ff9783'
@@ -310,7 +344,11 @@ export function platformFloor(
 					: mark === 'hover'
 						? '#a4e3ff'
 						: '#79e6b2';
-			corners(c, x + mounts[i].x, y + mounts[i].y - 4, color, mark === 'available' ? 9 : 16);
+			const cx = x + mounts[i].x,
+				cy = y + mounts[i].y - 4;
+			corners(c, cx, cy, color, mark === 'available' ? 9 : 16);
+			const route = routes?.[i];
+			if (mark && route && !item && !ghost) routeMark(c, cx, cy, i, route, color);
 		}
 		if (stacked) c.restore();
 	};

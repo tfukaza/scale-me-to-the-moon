@@ -129,6 +129,32 @@ it('holds the fleet fixed during the host loss rematch and rewards placement', (
 	expect(run(interruptedBurstWin)).toEqual([100, 8, 5.92]);
 	expect(run([4, 0, 3, 2, 2, 2])).toEqual([100, 6, 5.92]);
 });
+it('points a lease overrun at the editable host and includes idle charges only within rent', () => {
+	const reserved = play(9, [1, 1, 1, 0, 1, 2]);
+	expect(reserved.checks.map((c) => c.value)).toEqual([100, 8, 9.16]);
+	const lease = reserved.checks.at(-1)!;
+	expect(lease.target).toBe(7);
+	expect(reserved.checks.map(passes)).toEqual([true, true, false]);
+	expect(reserved.marks[lease.focus!]).toMatchObject({
+		at: reserved.duration,
+		pad: 4,
+		text: '9.16 cr · Rent 8.16 (1.6 idle) · Purchase 1',
+	});
+	// Keep the workers, slot count and start time fixed. Both other terms meet the promises.
+	expect(values(9, [0, 1, 1, 0, 1, 2])).toEqual([100, 8, 6.28]);
+	expect(values(9, [4, 1, 1, 0, 1, 2])).toEqual([100, 8, 4.44]);
+});
+it('keeps multiple hosts on one fleet ledger and separates circuit fees from traffic', () => {
+	const regional = play(6);
+	const bill = regional.marks[regional.checks.at(-1)!.focus!];
+	expect(bill.stage).toBe('Ledger');
+	expect(bill.diagnosis).toBeUndefined();
+	expect(bill.text).toBe('8.49 cr · Rent 1.8 (0.26 idle) · Purchase 3 · Link fees 1 · Transfer 2.69');
+	const offline = play(6, [0, 0, 1, 1, 2, 0, 1]);
+	const unused = offline.marks[offline.checks.at(-1)!.focus!];
+	expect(unused.text).toContain('Link fees 1');
+	expect(unused.text).not.toContain('Transfer');
+});
 it('surfaces the rapid shortage and includes obligations after the final day', () => {
 	const multi = play(12, cards[12].start);
 	expect(multi.checks[1].value).toBe(192);

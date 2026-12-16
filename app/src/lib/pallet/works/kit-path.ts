@@ -100,7 +100,7 @@ function shelfName(origin: number, load: KitCard['load'], split: boolean) {
 }
 function inspect(trial: PacketLine, card: KitCard) {
 	const complete = new Set<Demand>();
-	const saves = new Map<number, { name: string; host: string; order: Inspection }>();
+	const saves = new Map<number, { origin: number; name: string; host: string; order: Inspection }>();
 	const split = card.load.secondary !== undefined && !card.fixed.copy && card.load.lag === undefined;
 	const edge = card.load.edge !== undefined;
 	function request(d: Demand) {
@@ -152,7 +152,7 @@ function inspect(trial: PacketLine, card: KitCard) {
 						: 'Host A · ';
 		const address = edge ? ' · ' + trial.address(d) : '';
 		if (d.put && !echoed && row)
-			saves.set(d.key, { name: shelf + ' v' + row.version + address, host, order: result.order });
+			saves.set(d.key, { origin, name: shelf + ' v' + row.version + address, host, order: result.order });
 		const stamp = split && d.parcel ? families[d.parcel.stamp] + ' stamp · ' : '';
 		const save = !d.put ? saves.get(d.key) : undefined;
 		if (save)
@@ -161,6 +161,23 @@ function inspect(trial: PacketLine, card: KitCard) {
 				text: save.host + 'Kit ' + (d.key + 1) + ' · ' + stamp + 'Save receipt · ' + save.name,
 				order: save.order,
 			};
+		// The Filter may already be stamping another tray when this read returns.
+		if (
+			split &&
+			save &&
+			d.parcel &&
+			!result.slip.complete &&
+			save.origin !== origin &&
+			mark.from !== undefined
+		) {
+			const owner = shelfName(save.origin, card.load, split);
+			mark.routeFault = { kind: 'owner', pad: mark.from };
+			mark.routeStamp = d.parcel.stamp;
+			mark.diagnosis = {
+				pad: mark.from,
+				summary: families[d.parcel.stamp] + ' · Saved at ' + owner + ' → Read at ' + shelf,
+			};
+		}
 		const prior = save && (split || !result.slip.complete) ? 'Saved at ' + save.name + ' → ' : '';
 		const query = card.showQuery && trial.queries.get(d);
 		const probe = trial.probes.get(d);

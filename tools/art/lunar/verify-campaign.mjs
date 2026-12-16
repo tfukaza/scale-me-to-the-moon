@@ -230,8 +230,19 @@ try {
 		assert.equal(await page.locator('h1').innerText(), plan.title);
 		await tally(i);
 		// Let the direct-read build continue into the busier launch workload.
-		if (plan.key === 'kits/celebrity/2') await checkDirect();
-		else await hit('Starter');
+		if (plan.key === 'kits/celebrity/2') {
+			await checkDirect();
+			// A touch player sees the two possible connections before committing either.
+			await pick('[data-module-part="Clone"]');
+			assert.equal(await tile(1, 0).getAttribute('data-mount-route'), 'independent');
+			assert.equal(await tile(1, 2).getAttribute('data-mount-route'), 'from-right');
+			assert.match(await tile(1, 0).getAttribute('aria-label'), /Clone \+ Filter/);
+			assert.match(await tile(1, 2).getAttribute('aria-label'), /Filter → Clone/);
+			assert.match(await page.locator('.caption .visible').innerText(), /Chain at front/);
+			await pick('[data-module-part="Clone"]');
+			assert.equal(await page.locator('[data-mount-route]').count(), 0);
+			await checkDirect();
+		} else await hit('Starter');
 		if (phone && plan.key === 'kits/celebrity/2')
 			await page.locator('main.flight').evaluate((floor) => floor.scrollTo(0, floor.scrollHeight));
 		await finish(false);
@@ -342,6 +353,14 @@ try {
 			await stamps(2, 15);
 			await finish(false);
 			assert.match(await page.locator('.inspect').innerText(), /Owner A.*Owner B/);
+			assert.match(await page.locator('.machine.miss').innerText(), /Node.js/);
+			await hit('Trace');
+			assert.equal(await page.locator('[data-reading]').getAttribute('data-stamp'), '2-1');
+			const traced = await page.getByRole('slider', { name: 'Replay', exact: true }).inputValue();
+			assert.equal(Number(traced), 253);
+			// At the same time a different, live capsule request is being stamped.
+			await seek(253);
+			assert.equal(await page.locator('[data-reading]').getAttribute('data-stamp'), '2-8');
 			await stamps(2, 15);
 			await finish(true);
 			await tally(i + 1);
@@ -377,6 +396,25 @@ try {
 			await tally(0);
 		}
 		if (plan.key === 'kits/celebrity/2') await checkLaunchReaders();
+		if (plan.key === 'kits/capacity-plan/3') {
+			if (open !== -1) await hit('Close parts');
+			await pick('[data-pad="2"]');
+			await pick('[data-slot="0"]');
+			await pick('[data-part="2"]'); // Keep four rentals warm across three forecasts.
+			await hit('Close parts');
+			await finish(false);
+			assert.match(await brief.innerText(), /Mean 9062.33 cr/);
+			for (const trace of [false, true]) {
+				if (trace) await hit('Trace');
+				if (trace) await hit('Inspect receipt');
+				else await pick('.ticket .inspect');
+				const bill = page.locator('dialog[open] .entry.chosen');
+				assert.match(await bill.innerText(), /Billing[\s\S]+Mean 9062.33 cr · Expected 8634 · Slow 7862 · Rapid 10691/);
+				assert.equal(await brief.locator('canvas').count(), 0);
+				await hit('Close receipts');
+			}
+			await hit('Undo');
+		}
 		await finish(true);
 		if (plan.key === 'kits/celebrity/1') {
 			await checkDirect();

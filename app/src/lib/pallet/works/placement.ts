@@ -24,6 +24,28 @@ export function deckTiles(host: Platform, pins: readonly number[]): readonly (Ba
 	return [a, b, undefined];
 }
 
+export type MountRoute = 'independent' | 'from-left' | 'from-right' | 'to-front-left' | 'to-front-right';
+
+/** Show the result of one legal edit, including which end feeds the other.
+ * Side-by-side means no physical handoff. Individual machines can still
+ * need a peer to do useful work, e.g. a Router waiting for tags. */
+export function placementPlan(host: Platform, pins: readonly number[]) {
+	const [left, right, front] = deckTiles(host, pins).map((b) =>
+		b && toolAt(b, pins[b.index]) !== 'empty' ? b.module.parts[pins[b.index]] : '',
+	);
+	const routes: (MountRoute | undefined)[] = [];
+	let label = front || left || right || 'Clear mount';
+	if (front && (left || right)) {
+		label = (left || right) + ' → ' + front;
+		routes[2] = left ? 'from-left' : 'from-right';
+		routes[left ? 0 : 1] = left ? 'to-front-left' : 'to-front-right';
+	} else if (left && right) {
+		label = left + ' + ' + right;
+		routes[0] = routes[1] = 'independent';
+	}
+	return { label, routes };
+}
+
 function contents(host: Platform, pins: readonly number[]) {
 	return deckTiles(host, pins).map((bay) => (bay ? toolAt(bay, pins[bay.index]) : 'empty'));
 }

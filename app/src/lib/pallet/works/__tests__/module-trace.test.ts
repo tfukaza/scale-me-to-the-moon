@@ -3,7 +3,7 @@ import { extras, kitShifts } from '../catalog';
 import { platform } from '../kit-platform';
 import { cargoPosition, ModuleTrace, type ModuleFrame } from '../module-trace';
 import { runModules } from '../modules';
-import { Playback } from '../playback';
+import { evidence, Playback } from '../playback';
 import { ReplayPace } from '../replay-pace';
 
 const first = kitShifts.find((s) => s.key === 'kits/first-server/1')!;
@@ -160,6 +160,48 @@ describe('Node.js pallet paths', () => {
 		const missing = new Playback(shift, [1, 10, 10, 2, 0, 2]);
 		expect(missing.receipt.marks[missing.problem].routeFault).toMatchObject({ kind: 'missing', pad: 1 });
 		expect(missing.receipt.marks[missing.problem].routeFault?.output).toBeUndefined();
+	});
+
+	it.each([
+		{ layout: 1, filter: 3, put: 5, read: 10, saved: 'Owner B', queried: 'Owner A' },
+		{ layout: 2, filter: 4, put: 10, read: 5, saved: 'Owner A', queried: 'Owner B' },
+	])(
+		'traces a misrouted lookup to its own empty stamp on Filter $filter',
+		({ layout, filter, put, read, saved, queried }) => {
+			const shift = kitShifts.find((s) => s.key === 'kits/sharding/1')!;
+			const play = new Playback(shift, [1, put, read, layout, layout, layout]);
+			expect(play.receipt.checks[0].value).toBe(8);
+			const miss = play.receipt.marks[play.problem];
+			expect(miss.routeFault).toEqual({ kind: 'owner', pad: 1 });
+			expect(miss.routeStamp).toBe(0);
+			expect(evidence(miss)).toBe('Nose cone · Saved at ' + saved + ' → Read at ' + queried);
+			expect(miss.text).toContain('Saved at ' + saved + ' v2 → ' + queried + ' · no matching kit');
+			expect(miss.input?.text).toContain('Save receipt · ' + saved + ' v2');
+			for (const time of [play.receipt.duration, miss.at]) {
+				play.seek(time, play.problem);
+				expect(play.modules!.sockets[filter].stamp).toEqual({ loaded: false, part: 0 });
+				expect(play.modules!.sockets.some((s) => s.blocked)).toBe(false);
+			}
+			// Without a selected receipt the Filter is already handling a capsule.
+			expect(at(play, miss.at).sockets[filter].stamp).toEqual({ loaded: false, part: 3 });
+			expect(at(play, 0).sockets[filter].stamp).toBeUndefined();
+		},
+	);
+
+	it('does not blame the stamp rule for a slow disk or a missing fiber', () => {
+		const shift = kitShifts.find((s) => s.key === 'kits/sharding/1')!;
+		for (const [mask, score] of [
+			[5, 12],
+			[0, 2],
+		]) {
+			const play = new Playback(shift, [1, mask, mask, 1, 1, 1]);
+			expect(play.receipt.checks[0].value).toBe(score);
+			expect(play.receipt.marks.some((m) => m.diagnosis || m.routeFault)).toBe(false);
+		}
+		const disconnected = new Playback(shift, [0, 5, 10, 1, 1, 1]);
+		expect(evidence(disconnected.receipt.marks[disconnected.problem])).toBe(
+			'B disconnected · A only · 85 ms · late',
+		);
 	});
 
 	it('keeps the idle fiber to a bare platform until its Router is unplugged', () => {

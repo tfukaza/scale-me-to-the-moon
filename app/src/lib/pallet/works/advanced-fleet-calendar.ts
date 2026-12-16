@@ -477,6 +477,7 @@ class Lots {
 		s.mark(s.duration, 1, 'work', 0, text);
 		const ledger = s.mark(s.duration, 3, 'write', 0, bill, 2);
 		return {
+			forecast: name,
 			first: first!,
 			service,
 			missing: delivered ?? service,
@@ -501,7 +502,7 @@ export function runCalendar(card: Calendar, pins: readonly number[], seed: numbe
 	const results = ledgers.map((l) => l.report());
 	const metrics = trial.metrics();
 	const expensive = results.reduce((a, b) => (a.report.cost > b.report.cost ? a : b));
-	const cost = card.demand ? expensive.report.cost : metrics.cost;
+	const cost = Math.round((card.demand ? expensive.report.cost : metrics.cost) * 1e7) / 1e7;
 	const delivered = Math.min(...results.map((r) => r.delivered));
 	const worst = results.find((r) => r.report.service === metrics.service);
 	const longest = results.find((r) => r.report.longest === metrics.longest);
@@ -509,7 +510,16 @@ export function runCalendar(card: Calendar, pins: readonly number[], seed: numbe
 	if (worst?.service) slip.focus.set('service', worst.service);
 	if (longest?.service) slip.focus.set('longest', longest.service);
 	if (missing?.missing) slip.focus.set('delivered', missing.missing);
-	slip.focus.set('cost', expensive.ledger);
+	// A portfolio has one budget verdict. Keep each itemized bill, then
+	// trace the same aggregate the player is graded on when the season ends.
+	let bill = expensive.ledger;
+	if (results.length > 1) {
+		const basis = card.demand ? 'Highest' : 'Mean';
+		const charges = results.map((r) => r.forecast + ' ' + decimal(r.report.cost));
+		const summary = [basis + ' ' + decimal(cost) + ' cr', ...charges].join(' · ');
+		bill = slip.mark(slip.duration, expensive.ledger.pad, 'work', 0, summary);
+	}
+	slip.focus.set('cost', bill);
 	slip.review = { box: expensive.first, note: results.map((r) => r.bill).join(' ') };
-	return slip.receipt(card.targets, { ...metrics, cost: Math.round(cost * 1e7) / 1e7, delivered });
+	return slip.receipt(card.targets, { ...metrics, cost, delivered });
 }

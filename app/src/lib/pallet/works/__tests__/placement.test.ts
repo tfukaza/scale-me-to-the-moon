@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { gradKits, juniorKits } from '../catalog';
 import { matchAndAssemble, platform } from '../kit-platform';
 import { runModules } from '../modules';
-import { deckTiles, placeTool, type Tile } from '../placement';
+import { deckTiles, placementPlan, placeTool, type Tile } from '../placement';
 import { platformsFor, toolAt, type Platform } from '../platform';
 import type { PlatformModule } from '../platform-art';
 import { passes, Playback } from '../playback';
@@ -84,6 +84,29 @@ it('lets the front work alone and accepts a new upstream tool on either side', (
 	const duplicates = placeTool([2, 0, 2, 0, 1, 1, 0, 0, 0], readers, 0, 'filter')!;
 	expect(landing.measure(duplicates).review?.note).toContain('48 DB lookups');
 	expect(placeTool(duplicates, readers, 2, move(readers, 0))).toBeUndefined();
+});
+
+it('previews both directions and the independent seats from the same pins used for a drop', () => {
+	const initial = Object.freeze([2, 0, 2, 0, 1, 1, 0, 0, 0]);
+	const separate = placeTool(initial, readers, 0, 'clone')!;
+	expect(placementPlan(readers, initial).routes).toEqual([]);
+	expect(placementPlan(readers, separate)).toEqual({
+		label: 'Clone + Filter',
+		routes: ['independent', 'independent'],
+	});
+	const direct = placeTool(separate, readers, 2, move(readers, 0))!;
+	const stale = placeTool(separate, readers, 2, move(readers, 1))!;
+	expect(placementPlan(readers, direct)).toEqual({
+		label: 'Filter → Clone',
+		routes: [undefined, 'to-front-right', 'from-right'],
+	});
+	expect(placementPlan(readers, stale)).toEqual({
+		label: 'Clone → Filter',
+		routes: ['to-front-left', undefined, 'from-left'],
+	});
+	expect(landing.measure(direct).checks.every(passes)).toBe(true);
+	expect(landing.measure(stale).checks[0].value).toBe(66.67);
+	expect(placementPlan(stamps, [1, 10, 10, 1, 1, 1]).label).toBe('Filter → Router');
 });
 
 it('uses the existing local CPU queues and keeps ordinary package orders independent', () => {

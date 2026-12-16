@@ -13,7 +13,7 @@
 		type Bay,
 		type Platform,
 	} from './platform';
-	import { deckTiles, placeTool, type Tile } from './placement';
+	import { deckTiles, placementPlan, placeTool, type MountRoute, type Tile } from './placement';
 	import { chambers } from './platform-art';
 	import type { PlacementPreview, MountMark } from './platform-floor';
 	import { passes } from './playback';
@@ -184,23 +184,45 @@
 	});
 	// Preview a physical layout on the floor. Simulated work stays on
 	// the installed equipment until a valid drop commits the whole move.
-	const nextLayout = $derived(hover && project(hover));
+	// Compute all valid destinations once per selection. Touch has no hover
+	// phase, so the open mounts show the resulting routes before a tap.
+	const choices = $derived.by(() => {
+		const options = new Map<Spot, { pins: number[]; label: string; route?: MountRoute }>();
+		if (disabled || (!target && !picked)) return options;
+		for (const { spots, movable } of decks) {
+			if (!movable) continue;
+			for (const spot of spots) {
+				const next = project(spot);
+				if (!next) continue;
+				const to = target?.tool === 'empty' ? target : spot;
+				const plan = placementPlan(to.host, next);
+				options.set(spot, { pins: next, label: plan.label, route: plan.routes[to.tile] });
+			}
+		}
+		return options;
+	});
+	const proposed = $derived(hover && choices.get(hover));
 	$effect(() => {
 		if (disabled || (!target && !picked && !hover)) {
 			preview = undefined;
 			return;
 		}
 		const marks = new Map<number, MountMark[]>();
+		const routes = new Map<number, (MountRoute | undefined)[]>();
 		for (const { host, spots, movable } of decks) {
 			if (!movable) continue;
 			marks.set(
 				host.pad,
 				spots.map((spot) =>
-					spot === target ? 'selected' : spot === hover ? 'hover' : accepts(spot) ? 'available' : undefined,
+					spot === target ? 'selected' : spot === hover ? 'hover' : choices.has(spot) ? 'available' : undefined,
 				),
 			);
+			routes.set(
+				host.pad,
+				spots.map((spot) => (spot.tool === 'empty' ? choices.get(spot)?.route : undefined)),
+			);
 		}
-		preview = { marks, pins: nextLayout };
+		preview = { marks, routes, pins: proposed?.pins };
 	});
 	function install(spot: Spot, p: Part) {
 		if (spot.host.bays[0].patch >= 0) {
@@ -274,37 +296,34 @@
 		if (id === 'store') return 'Store · save kit';
 		if (id === 'clone') return readers ? 'Clone · crew box' : 'Clone · copy stored kit';
 		if (id === 'filter') {
-			if (readers) return 'Filter · workshops';
+			if (readers) return 'Filter · live launches';
 			return stampRouter ? 'Filter · mark for B' : 'Filter · find blueprints';
 		}
 		if (id === 'assemble') return 'Assembler · pack parts';
 		return '';
 	}
 	function describe() {
-		if (tip) return purpose(tip.id) || (tip.id === 'empty' ? 'Clear a mount' : tip.name);
 		if (notice) return notice;
 		if (leadPreview >= 0) return card.sockets[leadPreview].title + ' → A / B';
-		if (hover && nextLayout) {
-			const settings = nextLayout;
-			const cells = deckTiles(hover.host, settings);
-			const names = cells.map((b) =>
-				b && toolAt(b, settings[b.index]) !== 'empty' ? b.module.parts[settings[b.index]] : '',
-			);
-			const side = names[0] || names[1];
-			if (names[2] && side) return side + ' → ' + names[2];
-			if (names[0] && names[1]) return names[0] + ' + ' + names[1];
-			return names[2] || side || 'Clear mount';
-		}
+		if (proposed) return proposed.label;
 		if (picked) {
 			if (picked.id === 'empty') return 'Clear a mount';
-			if (decks.some((d) => d.movable) && picked.id !== 'router' && !readers)
-				return picked.name + ' · Front chains · sides split';
+			if (decks.some((d) => d.movable) && !(picked.id === 'router' && !stampRouter)) {
+				const tool = readers ? purpose(picked.id) : picked.name;
+				const openFront = decks.some((d) => d.movable && !d.full && d.spots[2].tool === 'empty');
+				return openFront ? tool + ' · Chain at front' : tool;
+			}
 			return purpose(picked.id) || 'Fit ' + picked.name;
 		}
+		if (tip) return purpose(tip.id) || (tip.id === 'empty' ? 'Clear a mount' : tip.name);
 		if (target?.tool === 'empty')
 			return decks.some((d) => d.host === target?.host && d.movable && d.full)
 				? 'Move a module here'
 				: 'Choose a module';
+		if (target && target.host.bays[0].patch >= 0) {
+			const { label, routes } = placementPlan(target.host, pins);
+			if (routes.length) return label + (routes[2] ? ' · Move or swap' : ' · Chain at front');
+		}
 		if (target)
 			return (
 				purpose(target.tool) ||
@@ -381,7 +400,8 @@
 					{@const { bay: b, tile, tool } = spot}
 					{@const i = b?.index}
 					{@const current = i === undefined ? undefined : activity?.sockets[i]}
-					{@const fits = accepts(spot)}
+					{@const plan = choices.get(spot)}
+					{@const fits = movable ? !!plan : accepts(spot)}
 					{@const dispatch = isDispatch(b?.module.input)}
 					{@const vacant = tool === 'empty'}
 					{@const status = state?.offline
@@ -426,7 +446,8 @@
 								: 'top'
 							: undefined}
 						data-selected={(i !== undefined && worker === i) || undefined}
-						aria-label={label}
+						data-mount-route={vacant && plan?.route ? plan.route : undefined}
+						aria-label={plan ? label + ' · Place ' + plan.label : label}
 						aria-pressed={target === spot}
 						title={label +
 							(movable
@@ -796,6 +817,10 @@
 			bottom: 60px;
 			height: 48px;
 			border-block-width: 1px 2px;
+		}
+		.caption span {
+			bottom: calc(100% + 3px);
+			padding-block: 1px;
 		}
 		.part {
 			width: 44px;

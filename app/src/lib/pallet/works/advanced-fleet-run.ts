@@ -173,6 +173,18 @@ function reads(card: Cluster, run: InfrastructureRun, s: Slip) {
 	};
 }
 
+/** Point to an editable lease when there is only one. Multiple hosts or
+ * circuits share one bill, with no evidence that a particular one is wrong. */
+function leasePad(card: Cluster) {
+	let pad: number | undefined;
+	for (const socket of card.sockets) {
+		if (socket.parts.length < 2 || !socket.parts.some((p) => p.hosts || p.reserve || p.links)) continue;
+		if (pad !== undefined && pad !== socket.pad) return;
+		pad = socket.pad;
+	}
+	return pad;
+}
+
 export function runCluster(card: Cluster, pins: readonly number[], seed: number) {
 	const plan = installed(card, pins);
 	const demand = {
@@ -284,7 +296,21 @@ export function runCluster(card: Cluster, pins: readonly number[], seed: number)
 	]
 		.filter(Boolean)
 		.join(' ');
-	s.focus.set('cost', s.mark(s.duration, card.hostPads[0], 'work', 0, note));
+	// The ledger includes idle capacity in rent. Each installed circuit
+	// contributes one fixed credit even when it carried no traffic.
+	const charges = [
+		f.cost + ' cr',
+		f.rent ? 'Rent ' + f.rent + (f.idle ? ' (' + f.idle + ' idle)' : '') : '',
+		f.purchase ? 'Purchase ' + f.purchase : '',
+		f.storage ? 'Storage ' + f.storage : '',
+		f.managed ? 'Managed ' + f.managed : '',
+		f.links.length ? 'Link fees ' + f.links.length : '',
+		f.transfer ? 'Transfer ' + f.transfer : '',
+	].filter(Boolean);
+	const pad = leasePad(card);
+	const bill = s.mark(s.duration, pad ?? 0, 'work', 0, charges.join(' · '));
+	if (pad === undefined) bill.stage = 'Ledger';
+	s.focus.set('cost', bill);
 	if (s.review) s.review.note = note;
 	return s.receipt(card.targets, { ...f, trial, completed });
 }

@@ -7,19 +7,22 @@ import { resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { site } from './campaign-site.mjs';
 
-const chain = process.argv[2] === 'chain';
+const touch = process.argv[2] === 'touch';
+const chain = touch || process.argv[2] === 'chain';
 const path = resolve(
 	import.meta.dirname,
 	'../../../docs/game/recordings/',
-	chain ? 'launch-chain.mp4' : 'launch-readers.mp4',
+	touch ? 'placement-touch.mp4' : chain ? 'launch-chain.mp4' : 'launch-readers.mp4',
 );
 const fps = 20;
 const browser = await chromium.launch();
 try {
 	const page = await browser.newPage(
-		chain
-			? { viewport: { width: 1200, height: 880 }, deviceScaleFactor: 1.5 }
-			: { viewport: { width: 1300, height: 1024 } },
+		touch
+			? { viewport: { width: 400, height: 896 }, deviceScaleFactor: 2.5, hasTouch: true }
+			: chain
+				? { viewport: { width: 1200, height: 880 }, deviceScaleFactor: 1.5 }
+				: { viewport: { width: 1300, height: 1024 } },
 	);
 	await page.routeWebSocket('**/*', () => {});
 	await page.clock.install({ time: new Date('2026-01-01T10:00:00Z') });
@@ -65,6 +68,12 @@ try {
 	}
 	async function change(control) {
 		const key = page.locator(control);
+		if (touch) {
+			await key.tap();
+			await page.waitForTimeout(220);
+			await show(fps);
+			return;
+		}
 		await key.hover();
 		await show(6);
 		await key.click();
@@ -76,7 +85,10 @@ try {
 		await show(fps);
 		await page.locator('.result summary').click();
 		assert.match(await page.locator('.result').innerText(), evidence);
-		await page.locator('.result p').nth(1).evaluate((line) => line.scrollIntoView({ block: 'end' }));
+		await page
+			.locator('.result p')
+			.nth(1)
+			.evaluate((line) => line.scrollIntoView({ block: 'end' }));
 		await show(fps * 3);
 		await page.evaluate(() => window.scrollTo(0, 0));
 	}
@@ -99,7 +111,10 @@ try {
 		await show(fps);
 	}
 	async function showChain() {
-		const hit = (name) => page.getByRole('button', { name, exact: true }).click();
+		const hit = (name) => {
+			const button = page.getByRole('button', { name, exact: true });
+			return touch ? button.tap() : button.click();
+		};
 		// The dock describes the current tray even when the full inspector is closed.
 		const tray = () => page.locator('#packet-description').textContent();
 		const toFront = async (from) => {
@@ -113,15 +128,30 @@ try {
 			else assert.match(await page.locator('.brief').innerText(), /Missing #11/);
 		};
 		// Establish the successful parallel build, then try each reader in front.
-		for (const control of [...split, ...addClone]) await page.locator(control).click();
-		await page.locator('[data-switch="5"]').click();
+		const controls = [...split, ...addClone, '[data-switch="5"]'];
+		for (const control of controls) {
+			if (touch) {
+				await change(control);
+				if (control === addClone[0]) {
+					assert.equal(await page.locator(tile(0)).getAttribute('data-mount-route'), 'independent');
+					assert.equal(await page.locator(tile(2)).getAttribute('data-mount-route'), 'from-right');
+				}
+			} else await page.locator(control).click();
+		}
 		await finish(true);
 		await show(1.5 * fps);
 		await toFront(1);
 		await finish(false);
 		await show(2 * fps);
-		await change('[aria-label="Undo"]');
-		await toFront(0);
+		if (touch) {
+			// A full tray skipped Filter. Exchange both occupied mounts in one gesture.
+			await change(tile(0));
+			await change(tile(2));
+			assert.match(await page.locator(tile(2)).getAttribute('aria-label'), /Filter → Clone/);
+		} else {
+			await change('[aria-label="Undo"]');
+			await toFront(0);
+		}
 		await hit('▶ Run');
 		// Skip the initial publication. Record the actual 1× run continuously
 		// from the first read through the next workshop's new launch.

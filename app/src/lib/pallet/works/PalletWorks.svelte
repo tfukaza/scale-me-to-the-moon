@@ -37,7 +37,7 @@
 	} from '$lib/pallet/works/playback';
 	import { frames as pieces } from '$lib/pallet/works/parts.json';
 	import { examine, geometry, worksArt, printFloor } from '$lib/pallet/works/floor';
-	import type { Receipt } from '$lib/pallet/works/types';
+	import type { Mark, Receipt } from '$lib/pallet/works/types';
 	import { names } from '$lib/pallet/works/packages';
 	import parts from '$lib/pallet/works/switchbank.json';
 	import WorkshopSky from './WorkshopSky.svelte';
@@ -83,6 +83,7 @@
 		unit = pixels / dpr;
 	}
 	function zoomPacket() {
+		if (!magnify && logEntry) return receipts();
 		showGoals = collapsed = false;
 		magnify = !magnify;
 		resize();
@@ -152,6 +153,9 @@
 	}
 	const cpuLease = $derived(modules ? receipt.checks.find((c) => c.resource === 'cpu') : undefined);
 	const moduleFrame = $derived.by(() => {
+		// Trace and free scrubbing can land at the very same millisecond.
+		void stepped;
+		void at;
 		void time;
 		return play.modules;
 	});
@@ -230,8 +234,28 @@
 	const showTrace = $derived(details || (!running && (time > 0 || stepped || end || benchmark === receipt)));
 	const compact = $derived(!!campaign && !magnify && !!card.cargo);
 	const showingResult = $derived(end && !stepped && play.resultBox >= 0);
-	const selectedMark = $derived(showingResult ? play.resultBox : at);
-	const pickedOrder = $derived(!running && stamp?.order && stamp.at === time);
+	const incident = $derived(receipt.marks[play.problem]);
+	// A traced delivery keeps its own evidence, even when several replies share a timestamp.
+	const fault = $derived(
+		campaign && !running
+			? stepped && stamp && (missed(stamp) || (benchmark === receipt && !play.passed && at === play.problem))
+				? stamp
+				: end && !stepped && !play.passed
+					? incident
+					: undefined
+			: undefined,
+	);
+	// A bill, queue or outage has a journal entry of its own. The previous
+	// package may belong to another customer, or even another forecast.
+	const logEntry = $derived.by(() => {
+		if (!campaign || running || card.cargo !== 'order') return;
+		const entry = fault ?? (stepped ? stamp : undefined);
+		return entry?.order ? undefined : entry;
+	});
+	const selectedMark = $derived(showingResult ? play.resultBox : logEntry && !stepped ? play.problem : at);
+	const fleetBill = (m: Mark) => m.stage === 'Ledger' && m.op === 'work' && !m.order;
+	const stationName = (m: Mark) => (fleetBill(m) ? 'Fleet' : card.pads[m.pad].name);
+	const pickedOrder = $derived(!running && stepped && stamp?.order && stamp.at === time);
 	const pending = $derived(time < receipt.duration && !pickedOrder ? play.pendingOrder : undefined);
 	const displayed = $derived.by(() => {
 		if (pending) return;
@@ -312,23 +336,15 @@
 									? 'Lookup stamps · ' + delivery?.text
 									: (input?.text ?? delivery?.text),
 	);
-	const earlier = $derived(replies.findLast((i) => (pending ? i <= at : i < (displayed ?? -1))));
-	const later = $derived(replies.find((i) => i > selectedMark));
-	const incident = $derived(receipt.marks[play.problem]);
-	// A traced delivery keeps its own evidence, even when several replies share a timestamp.
-	const fault = $derived(
-		campaign && !running
-			? stepped && stamp && (missed(stamp) || (benchmark === receipt && !play.passed && at === play.problem))
-				? stamp
-				: end && !stepped && !play.passed
-					? incident
-					: undefined
-			: undefined,
+	const earlier = $derived(
+		replies.findLast((i) => (logEntry ? i < selectedMark : pending ? i <= at : i < (displayed ?? -1))),
 	);
+	const later = $derived(replies.find((i) => i > selectedMark));
 	const result = $derived(end || (benchmark === receipt && !!fault && at === play.problem));
 	const faultPad = $derived.by(() => {
 		if (!fault) return;
 		if (fault.diagnosis) return fault.diagnosis.pad;
+		if (fleetBill(fault)) return;
 		if (fault.routeFault) return fault.routeFault.pad;
 		const serving = play.moduleTrace?.worker(fault);
 		return (
@@ -414,11 +430,12 @@
 		inside = false;
 		running = false;
 		time = Math.min(receipt.duration, Math.max(0, t));
-		at = index ?? play.at(time);
+		at = index ?? (time === 0 && card.cargo === 'order' ? -1 : play.at(time));
 		clock.reset(time);
-		play.seek(time, at);
+		play.seek(time, stepped ? at : -1);
 		render?.(time, reduced);
 		if (end) benchmark = receipt;
+		if (magnify && logEntry) zoomPacket();
 		if (end && play.passed && !completed.includes(shift.key)) {
 			completed = [...completed, shift.key];
 			saveBuild();
@@ -689,7 +706,7 @@
 	});
 	$effect(() => {
 		if (!running) {
-			play.seek(time, at);
+			play.seek(time, stepped ? at : -1);
 			render?.(time, reduced);
 		}
 	});
@@ -940,11 +957,12 @@
 	</div>
 	<div class="row measure">
 		{#if campaign && card.cargo}
-			<span hidden id="packet-description">{items || description || 'Requested parts'}</span>
+			<span hidden id="packet-description">{logEntry?.text || items || description || 'Requested parts'}</span
+			>
 			<button
 				class:chosen={magnify}
-				title={magnify ? 'Back to floor' : 'Inspect pallet'}
-				aria-label={magnify ? 'Back to floor' : 'Enlarge packet'}
+				title={magnify ? 'Back to floor' : logEntry ? 'Inspect receipt' : 'Inspect pallet'}
+				aria-label={magnify ? 'Back to floor' : logEntry ? 'Inspect receipt' : 'Enlarge packet'}
 				aria-describedby="packet-description"
 				onclick={zoomPacket}><PixelIcon name="Search" size={18} /></button
 			>
@@ -1151,9 +1169,16 @@
 									disabled={earlier === undefined}
 									onclick={() => jump(earlier!)}>‹</button
 								>
-								<button class="inspect" class:missed={!!fault} onclick={zoomPacket} title="Inspect pallet">
+								<button
+									class="inspect"
+									class:missed={!!fault}
+									onclick={zoomPacket}
+									title={logEntry ? 'Inspect receipt' : 'Inspect pallet'}
+								>
 									{#if fault}
 										{evidence(fault)}
+									{:else if logEntry}
+										{logEntry.text}
 									{:else if worker !== undefined && delivery}
 										{@const cpu = card.sockets[worker]}
 										{card.pads[cpu.pad].name}{lowerWorker ? ' · Lower' : ''} · {cpu.title} · {timestamp(
@@ -1708,7 +1733,7 @@
 							>{card.pads[delivery.pad].name} · {timestamp(delivery.at)}</strong
 						>
 						{delivery.text}
-					{:else if stamp}<strong>{card.pads[stamp.pad].name} · {timestamp(stamp.at)}</strong> {stamp.text}
+					{:else if stamp}<strong>{stationName(stamp)} · {timestamp(stamp.at)}</strong> {stamp.text}
 					{:else}Tap a + machine, then tap or drag a part to fit it.{#if card.sockets.some((s) => s.jack !== undefined)}
 							{' '}Drag between machines to connect or cut fiber.{/if}{/if}
 				</p>
@@ -1829,7 +1854,7 @@
 					class:chosen={i === selectedMark}
 					onclick={() => jump(i)}
 				>
-					<small>{timestamp(m.at)} · {card.pads[m.pad].name}</small>{m.text}
+					<small>{timestamp(m.at)} · {stationName(m)}</small>{m.text}
 				</button>
 			{/each}
 		{/if}
@@ -2744,7 +2769,9 @@
 			padding-top: 8px;
 		}
 		.flight.stocked {
-			--dock: 112px;
+			/* Keep the placement hint clear of the lowest editable machine.
+			   Reserve its line before the first tap, so the board stays still. */
+			--dock: 133px;
 		}
 		.flight .stage {
 			width: 100%;

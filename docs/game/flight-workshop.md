@@ -60,9 +60,10 @@ The [pacing test](../../app/src/lib/pallet/works/__tests__/replay-pace.test.ts) 
 
 [Watch parcels pass through three pairs of modules at 1×](recordings/through.mp4) · [Edit a stack from its roof](recordings/floors.mp4)
 
-In **Two owners**, the CPU labs and the Junior launch log, each Node.js platform has three mounts and room for two modules. Placement sets the local path.
+In **Two owners**, the CPU labs and the Junior launch log, each Node.js platform has three mounts and room for two modules. Placement sets the local path. [Watch the same two readers run in parallel and in both orders on a phone](recordings/placement-touch.mp4).
 
 - Modules on **opposite corners** work independently. Modules sharing an edge pass results from **side → front**. Either side works. A lone front module can run by itself.
+- Select a module to preview its destinations. Two mint strokes on an empty socket keep the tools separate. An arrow points from one chamber into the next. An occupied socket can still accept a swap after a failed run.
 - Drag a module to a lit mount or tap the module and destination. Drop onto another module to swap. A rack part replaces the occupant. **−** clears a mount. **Esc** cancels. **Undo** restores the entire move, even across hosts.
 - Watch one parcel enter the Filter, pass under its scanning head and cross the joint. A busy receiver stacks up to three visible trays at its inlet. The queue can be deeper. Moving a module leaves the external fiber routes alone.
 - The Filter's raised stops follow the selected stamp families for the current read or write. The Router raises one arm for the chosen owner. A linked Assembler gains a feeder for matches and still accepts direct packages. Clone has a separate side pickup for the saved record. A full tray can pass it with the pickup idle.
@@ -86,7 +87,7 @@ Earlier saves keep their measurements. A hand-wired chain puts its receiver in f
 | Opposite partitions on saves and lookups | 8/12 |
 | Same two families to B on both rows, Filter → Router | 12/12 |
 
-The first late reply with both side mounts occupied arrives at 117 ms, 85 ms after the request. **Trace** keeps the late nozzle stamp in view while the machine handles the next capsule. Six balanced partitions pass with Filter on either side. The grader checks each returned kit and its deadline.
+The first late reply with both side mounts occupied arrives at 117 ms, 85 ms after the request. **Trace** keeps the late nozzle stamp in view while the machine handles the next capsule. With opposite partitions, **Trace** pins the empty nose cone stamp on the failed read at 253 ms. Move the slider to the same instant to see the capsule being processed then. Six balanced partitions pass with Filter on either side. The grader checks each returned kit and its deadline.
 
 In the working pair, a large box carries a write and a slim packet carries a read. Both tools share the first Node.js reservation from 4 to 9 ms. For the first reservation, 5 simulated ms play in 1.2 seconds at 1×. The parcel starts crossing at 6.5 ms, reaches the Router center at 8 ms and exits at 9 ms. That crossing takes 360 ms on screen. It adds no network time. The fiber delivers the call at 13 ms. The ticket printer stays idle during the write, then feeds the receipt from 49 to 53 ms.
 
@@ -209,6 +210,8 @@ The index saves read work but adds 10 ms per insert in this model. The lift carr
 - On [Landing day](http://localhost:5173/campaign?chapter=celebrity&goal=2), Clone can fill the tray before Filter checks the workshops. If that skips a needed launch, Trace lights the skipped reader. A full, correct tray passes.
 - In [The launch archive](http://localhost:5173/campaign?chapter=video-site), blueprint p95 is 240 ms. The example delivery takes 274 ms, including 217 ms queued at Node.js A. Doubling the primary leaves p95 at 240 ms. Doubling the app instead brings it to 105 ms.
 - In [Count the launches](http://localhost:5173/campaign?chapter=video-site&goal=4), PostgreSQL refuses the hot row at 16 ms. Node.js spent 3 ms waiting. The predicted wait for the lock never elapsed. Kafka alone logs the stamp but leaves the batch uncounted. With ClickHouse consuming the log the delay is 1 s. Inspect the paper stamp on the Order tab.
+- In [Three sales forecasts](http://localhost:5173/campaign?chapter=capacity-plan&goal=3), raise the rental limit to 18 and compare warm floors of zero and four. The mean rises from 7,617.67 to 9,062.33 credits, over the 8,900 limit. Select the bill to see all three forecasts in the journal. For a highest-bill goal the journal uses the largest charge.
+- In [An export rush](http://localhost:5173/campaign?chapter=hybrid-migration), start H2 at 2 s with four slots, two app Pods and four workers. The reserved plan costs 9.16 credits. Keeping the workload and the same capacity, committed costs 6.28 and owned costs 4.44. All three finish eight packages in this run. Idle rent is included in the displayed rent.
 
 ## What the player sees and what is measured
 
@@ -239,6 +242,7 @@ node tools/art/lunar/verify-mounts.mjs
 node tools/art/lunar/verify-floors.mjs
 node tools/art/lunar/record-pace.mjs through
 node tools/art/lunar/record-pace.mjs floors
+node tools/art/lunar/record-fanout.mjs touch
 node tools/art/lunar/bake-platform.mjs --verify
 node tools/art/lunar/record-campaign.mjs
 ```
