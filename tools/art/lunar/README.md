@@ -10,6 +10,10 @@ With the game running, run `node verify-animation.mjs --desktop` from this direc
 
 Run `node verify-crafting.mjs` to check both storage layouts, the edit stepper and all five optional shifts. Capture the [shared nozzle](../../../docs/game/recordings/rocket-crafting.mp4) with `node record-pace.mjs crafting` or the [two spare engines](../../../docs/game/recordings/repairs-first.mp4) with `node record-pace.mjs repairs`. Each clip shows the failed design followed by a full 1× launch after a change to one socket.
 
+`node verify-packing.mjs` checks when the seal on the carton meets the lowest Assembler die pixels. It samples the running deck at 1× in both orientations, including arrivals from the queue. Recreate the [chained modules](../../../docs/game/recordings/chain.mp4) with `node record-pace.mjs chain`.
+
+`node bake-uplink.mjs --verify` checks the three serializer plates against the camera that registered the crane's carrier. Each place stays occupied through the end of its send. Paper stubs move to the three side pockets as the fiber lights. `node verify-sender.mjs` checks both kinds of rejection, a paused burst and a full delivery. Recreate the [same burst at each capacity](../../../docs/game/recordings/sender-buffer.mp4) with `node record-pace.mjs sender`.
+
 ## Release artwork
 
 Use the [machine catalog](http://localhost:5173/preview/factory-art/catalog) to inspect the technology, service and factory rows. Switch between idle, work and overload. Compare all four heights and try each pressure with and without effects. Use **Game** in the [interactive study](http://localhost:5173/preview/factory-art?scene=priority) for the real cable routing and motion sheets. Check [Dispatch desk](http://localhost:5173/workshops/new-grad/dispatch) and [Guestbook](http://localhost:5173/workshops/new-grad/guestbook) for spacing, labels and actual workloads.

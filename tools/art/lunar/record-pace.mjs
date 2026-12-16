@@ -37,6 +37,7 @@ const modes = [
 	'rockets',
 	'repairs',
 	'modem',
+	'sender',
 ];
 if (!modes.includes(name)) throw Error('Choose ' + modes.join(', '));
 mkdirSync(output, { recursive: true });
@@ -70,6 +71,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	const phone = { deviceScaleFactor: 2, viewport: { width: 390, height: 844 }, hasTouch: true };
 	const port = {deviceScaleFactor:1.25, viewport:{width:1360,height:816}};
 	const camera =
+		name === 'sender' ? { deviceScaleFactor: 1.25, viewport: { width: 1440, height: 900 } } :
 		name === 'modem' ? port : name === 'jobs' ? phone : name === 'opener' ? opener : floors ? tower : pad ? close : adjacent ? deck : wide;
 	const page = await browser.newPage(
 		name === 'crafting' || name === 'repairs' ? { viewport: { width: 1360, height: 840 }, deviceScaleFactor: 1 } : camera,
@@ -96,6 +98,11 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	// Anchor to the installed platform's nameplate. Keep the native pixel
 	// grid, including the fiber approaches and the entire return jack.
 	let crop;
+	if (name === 'sender') {
+		// Keep both sides of the fiber visible, including the sender
+		// capacity and the Node.js intake, at the native desktop pitch.
+		crop = { x: 80, y: 256, width: 856, height: 440 };
+	}
 	const abovePlate = name === 'cores' && clip === 'chain' ? 196 : towerHeight;
 	if (pad) {
 		const plate = await page.locator(`[data-pad="${pad}"]`).boundingBox();
@@ -162,7 +169,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	);
 	const done = once(encoder, 'exit');
 	try {
-		if (!build && !closeup && !floors && name !== 'modem' && name !== 'crafting' && name !== 'repairs')
+		if (!build && !closeup && !floors && name !== 'modem' && name !== 'sender' && name !== 'crafting' && name !== 'repairs')
 			await page.getByRole('button', { name: '▶ Run', exact: true }).evaluate((b) => b.click());
 		if (skip) await page.clock.runFor(skip * 1000);
 		// Start both runs at 1×. Then use Replay to follow just the first job.
@@ -181,7 +188,8 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 					console.log(clip, stop, await page.locator('.cutaway canvas').getAttribute('aria-label'));
 				}
 			}
-			if(name === 'modem' && f === fps) await page.getByRole('button',{name:'▶ Run',exact:true}).click();
+			if ((name === 'modem' || name === 'sender') && f === fps)
+				await page.getByRole('button', { name: '▶ Run', exact: true }).click();
 			if (name === 'crafting') await craft(page, f);
 			if (name === 'repairs') await repair(page, f);
 			if (name === 'platform') await demonstrate(page, f);
@@ -546,6 +554,10 @@ try {
 	} else if (name === 'crafting') {
 		await film('product-catalog', 2, 42, { extra: true, pins: [0, 0, 0, 0], clip: 'nozzle' });
 		await stitch(['nozzle'], 'rocket-crafting');
+	} else if (name === 'sender') {
+		for (const [i, clip] of ['two', 'four', 'eight'].entries())
+			await film('request-path', 2, i === 2 ? 7 : 4, { pins: [2, 1, 2, i], clip });
+		await stitch(['two', 'four', 'eight'], 'sender-buffer');
 	} else if (name === 'modem') {
 		await film('first-server',1,13);
 		await film('catalog',1,6);
