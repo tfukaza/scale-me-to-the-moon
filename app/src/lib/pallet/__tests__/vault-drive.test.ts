@@ -125,6 +125,30 @@ it('seats the same registered box in the side drawer under its occluding housing
 	expect(restore).toHaveBeenCalledOnce();
 });
 
+it('keeps each occupied drive lit through closed-door pickup and exchange, including on rewind', () => {
+	const { ctx, drawImage } = drawing();
+	const read: Mark = { at: 28, until: 60, pad: 2, diskLane: 1, op: 'read', key: 1, text: '' };
+	const write: Mark = { ...read, diskLane: 2, op: 'write', version: 2 };
+	const { parked, positions } = atlas.magazine;
+	const art = {} as HTMLImageElement;
+	const windows = (at: number, still = false) => {
+		drawImage.mockClear();
+		drawDrives(ctx, art, 0, 16, [undefined, read, write, undefined], at, still);
+		return drawImage.mock.calls
+			.filter(([image]) => image === art)
+			.filter((_, i) => i % 2)
+			.map((call) => call.slice(1, 5));
+	};
+	const idle = parked.slice(0, 4);
+	const lit = (step: number) => [positions[0][step].slice(0, 4), positions[1][step].slice(0, 4), idle];
+	expect(windows(27.9)).toEqual([idle, idle, idle]);
+	for (const time of [28, 31.9, 44, 59.9]) expect(windows(time)).toEqual(lit(0));
+	expect(windows(60)).toEqual([idle, idle, idle]);
+	expect(windows(44)).toEqual(lit(0));
+	expect(windows(44, true)).toEqual(lit(5));
+	expect(windows(60, true)).toEqual([idle, idle, idle]);
+});
+
 it('parks on a miss, accepts applied and promoted writes, and leaves generic vaults intact', () => {
 	expect(pose('idle')[2]).toEqual(atlas.drive[0]);
 	expect(pose('miss')[2]).toEqual(atlas.drive[0]);

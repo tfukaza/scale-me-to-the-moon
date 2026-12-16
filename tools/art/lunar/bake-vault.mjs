@@ -27,9 +27,10 @@ try {
 	const offsets = await page.evaluate(async () => (await import('/pallet-vault.js')).magazineMounts());
 	const positions = [[], []];
 	const pockets = [];
-	for (let step = 1; step <= 5; step++) {
+	for (let step = 0; step <= 5; step++) {
 		positions[0].push(await drawer(false, step));
 		positions[1].push(await drawer(true, step));
+		if (step === 0) continue;
 		const opening = await page.evaluate(
 			async (step) => (await import('/pallet-vault.js')).magazineOpening(step),
 			step,
@@ -38,6 +39,11 @@ try {
 	}
 	for (const column of [0, 132]) checkOpening(pockets, column);
 	const parked = await drawer(null, 0);
+	// At full retraction the moving strip is behind the wall. The fixed
+	// window alone must still distinguish both jobs from a vacant drive.
+	const windows = [parked, positions[0][0], positions[1][0]];
+	for (const [i, pose] of windows.entries())
+		assert.ok(!windows.slice(0, i).some((other) => pose.data.equals(other.data)), 'Hidden disk window');
 	const casing = housing([parked, ...positions.flat()]);
 	info.magazine = {
 		offsets,

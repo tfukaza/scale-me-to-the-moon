@@ -24,8 +24,12 @@ export function waitingPickup(job?: Mark) {
 }
 // The side presses work independently. A read goes in empty and comes out
 // with a clone. A write drops its load inside. A miss stays empty throughout.
+function engaged(job: Mark | undefined, now: number): job is Mark & { until: number } {
+	return job?.until !== undefined && now >= job.at && now < job.until;
+}
+
 export function drawerReach(job: Mark | undefined, now: number, still: boolean) {
-	if (!job || !job.until || now < job.at || now >= job.until) return 0;
+	if (!engaged(job, now)) return 0;
 	const t = (now - job.at) / (job.until - job.at);
 	// One outward stroke on each side of the transfer. Retract behind the
 	// hatch at admission, exchange and release, even for back-to-back work.
@@ -34,7 +38,7 @@ export function drawerReach(job: Mark | undefined, now: number, still: boolean) 
 }
 
 export function drawerLoad(job: Mark, now: number) {
-	if (!job.until || now < job.at || now >= job.until) return 0;
+	if (!engaged(job, now)) return 0;
 	const received = now - job.at >= (job.until - job.at) / 2;
 	return (job.op === 'write') !== received ? job.version ?? 0 : 0;
 }
@@ -86,11 +90,16 @@ export function drawDrives(
 	for (let i = 1; i < drives.length && i <= offsets.length; i++) {
 		const base = y + offsets[i - 1];
 		const job = drives[i];
-		const reach = drawerReach(job, now, still);
-		const write = job?.op === 'write';
 		stamp(ctx, art, x, base, casing);
-		stamp(ctx, art, x, base, reach ? positions[Number(write)][reach - 1] : parked);
-		if (!job) continue;
+		if (!engaged(job, now)) {
+			stamp(ctx, art, x, base, parked);
+			continue;
+		}
+		// The carriage retracts during the exchange, but this disk is busy
+		// until its reservation ends. Keep its fixed window lit throughout.
+		const reach = drawerReach(job, now, still);
+		const write = job.op === 'write';
+		stamp(ctx, art, x, base, positions[Number(write)][reach]);
 		const key = job.stockKey ?? job.key;
 		const version = drawerLoad(job, now);
 		if (reach && version) {
@@ -103,7 +112,7 @@ export function drawDrives(
 			box(ctx, x + center[0], base + datum + center[1] + 7, key, version);
 			ctx.restore();
 		}
-		if (!still && job.until && waitingPickup(job)) {
+		if (!still && waitingPickup(job)) {
 			const t = (now - job.at) / (job.until - job.at);
 			if (t >= 0 && t < 0.125) {
 				// The side feed is below the apron. Seat the waiting carrier

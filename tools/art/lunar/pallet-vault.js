@@ -395,6 +395,23 @@ export function magazineMounts() {
 
 const mask = new T.MeshBasicMaterial({ colorWrite: false });
 const light = new T.MeshBasicMaterial();
+const readGlass = lamp(0x8ad9ff);
+const writeGlass = lamp(0x94e7b6);
+
+// A recessed glass window remains visible when the roller carriage is
+// inside the vault. One wide bar tracks reads, a split pair tracks writes.
+function driveWindow({ profile, block, shaft, box }, z, y, write) {
+	const surround = panel(0, 0, 16, 17, 2);
+	surround.holes.push(panel(0, 0, 12, 9, 1.2));
+	profile(surround, 52, z + 17.2, y + 13, 2.4, blue);
+	block(52, z + 17.1, y + 8, 13, 0.3, 10, recess);
+	for (const x of [47, 57])
+		for (const h of [6.6, 19.4]) shaft(x, z + 19.8, y + h, 1.1, 0.9, shoe);
+	if (write === null) return;
+	if (write) {
+		for (const h of [10, 14]) box(52, z + 17.6, y + h, 9.6, 0.5, 2.3, writeGlass);
+	} else box(52, z + 17.6, y + 11, 9.6, 0.5, 4, readGlass);
+}
 
 export function magazineFrame(write, step, reverse = false) {
 	return magazine(write, step, reverse, false).data;
@@ -426,9 +443,7 @@ function magazine(write, step, reverse, opening) {
 			// Rolled cover, inspection slots and the far end of the return spring.
 			for (const offset of [-8, -4, 0, 4, 8])
 				block(51.5, z + offset, y + 25.2, 8, 1.8, 0.35, navy);
-			block(52, z + 17, y + 6, 12, 1.3, 14, cobalt);
-			for (const height of [8, 18]) shaft(52, z + 17.8, y + height, 1.2, 0.8, shoe);
-			block(52, z + 17.8, y + 11, 10, 1, 3.8, casting);
+			driveWindow(m, z, y, write);
 			for (const d of [-1, 1]) {
 				block(52, z + d * 15, y + 3, 17, 3.9, 20, navy);
 				block(61, z + d * 15, y + 3, 2.4, 3.9, 20, blue);
@@ -437,7 +452,7 @@ function magazine(write, step, reverse, opening) {
 			}
 			block(x, z, y + 3.2, 20, 19, 2.7, pewter);
 			block(x + 10, z, y + 2.8, 1.8, 19.5, 4, iron);
-			box(x + 11, z, y + 3.6, 0.8, 14, 2.1, busy ? lamp(write ? 0x94e7b6 : 0x8ad9ff) : casting);
+			box(x + 11, z, y + 3.6, 0.8, 14, 2.1, busy ? (write ? writeGlass : readGlass) : casting);
 			for (const d of [-8, -4, 0, 4, 8]) shaft(x + d, z, y + 6, 1, 18, iron);
 			for (let i = start; i < first(); i++) {
 				scene.children[i].renderOrder = reverse ? first() - i : i;
