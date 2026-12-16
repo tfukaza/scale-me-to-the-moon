@@ -69,12 +69,35 @@ async function bench(width, height, deviceScaleFactor) {
 	await hit('Goal 2');
 	await text('One shared nozzle');
 	assert.equal(await page.locator('[data-switch="1"]').getAttribute('aria-pressed'), 'true');
+	await page.goto(site + '/campaign?chapter=indexes&goal=1&extra=1', { waitUntil: 'networkidle' });
+	await finish(false, 71);
+	await change(1);
+	await finish(true, 296);
+	await change(1);
+	await change(2);
+	await finish(true, 264);
+	const times = () => page.locator('#recipe-times').innerText();
+	assert.match(await times(), /15 → 29 ms/);
+	assert.match(await times(), /296 → 264 ms/);
+	await hit('Next lab →');
+	await finish(false, 60);
+	await change(4);
+	await finish(true, 48);
+	assert.match(await times(), /36 → 100 ms/);
+	assert.match(await times(), /264 → 252 ms/);
+	assert.match(await times(), /60 → 48 ms/);
+	await hit('Undo');
+	await finish(false, 60);
+	await change(4);
+	await finish(true, 48);
+	await page.reload({ waitUntil: 'networkidle' });
+	assert.equal(await page.locator('[data-switch="4"]').getAttribute('aria-pressed'), 'true');
 	await page.close();
 	console.log(
 		width,
 		height,
 		deviceScaleFactor,
-		'Three shifts, waits, edits, nested records and restored build passed.',
+		'Five shifts, alternate wins, waits, edits, nested records and restored build passed.',
 	);
 }
 try {

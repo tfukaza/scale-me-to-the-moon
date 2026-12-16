@@ -173,6 +173,9 @@ export function geometry(
 	const aisle = 197 + 14 + Math.ceil((banks ? 140 : 70) / unit);
 	// The crane roof needs 200 native pixels above its anchor on a phone.
 	const clearance = count === 5 && crane ? 54 : 0;
+	const recipeBank = banks && crane && count === 3;
+	// Leave the fixed ticket and bottom transport on screen during edits.
+	const rackHeight = recipeBank ? Math.max(305, Math.min(365, Math.floor((height - 204) / unit))) : 365;
 	const h = alignedSpan(
 		count === 6
 			? compact
@@ -195,7 +198,7 @@ export function geometry(
 						? Math.max(465, 134 + 172 + Math.ceil((rail ? 162 : 118) / unit) + foot)
 						: 465
 					: moduleRoom === undefined || count !== 3 || crane
-						? 365
+						? rackHeight
 						: Math.max(280, Math.min(365, Math.floor(moduleRoom / unit))),
 		unit,
 	);
@@ -204,7 +207,6 @@ export function geometry(
 	const pt = (x: number, y: number) => ({ x: Math.round(x), y: Math.round(y) });
 	// A recipe has two touch sockets and the assembled output. Stagger
 	// the press and the store on narrow decks so the sockets clear the ram.
-	const recipeBank = banks && crane && count === 3;
 	const paired = compact && recipeBank;
 	const left = Math.max(83, w * 0.19, banks ? Math.ceil((paired ? 84 : 74) / unit) : 0),
 		right = w - left;
@@ -827,7 +829,7 @@ export function examine(
 				tray,
 				!!play.edit || saved || !reply,
 				pose,
-				input && !play.edit ? art.all[partArt] : undefined,
+				(input || tray.engineOnly) && !play.edit ? art.all[partArt] : undefined,
 			);
 		}
 		openCase(

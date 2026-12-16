@@ -65,6 +65,7 @@ export type FloorControl =
 			kind: 'switch';
 			label: string;
 			settings?: readonly string[];
+			output?: 'engine' | 'rocket';
 			ingredient?: { part: 'engine' | 'cone' | 'tank' | 'nozzle'; into: 'engine' | 'rocket' };
 	  }
 	| {

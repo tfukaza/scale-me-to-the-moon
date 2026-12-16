@@ -36,7 +36,32 @@ export async function prepareModels(source: HTMLImageElement) {
 	return image;
 }
 
-const wells = [0, 1, 4, 5, 8, 9];
+// The physical sockets are already sorted from the rear of the gantry
+// to its near lip. Interleave the repair crew's two berths at that depth.
+const wells = [0, 1, 4, 5, 8, 9]
+	.map((slot, index) => ({ slot, index, spare: false }))
+	.concat([2, 7].map((slot, index) => ({ slot, index, spare: true })))
+	.sort((a, b) => a.slot - b.slot);
+
+// A finished item rises through the receiver. Crop its lower edge at the
+// socket, keeping every pixel at its original pitch and the foot fixed.
+function liftFrames([u, v, width, height, x, y]: number[]) {
+	return [1, 0.8, 0.55, 0.3, 0.1, 0].map((fraction) => {
+		const drop = Math.round((height - 6) * fraction);
+		return [u, v, width, height - drop, x, y + drop];
+	});
+}
+const engineLift = engines.map(liftFrames);
+const rocketLift = rockets.map((poses) => liftFrames(poses[5]));
+
+function delivery(tray: ModelTray, index: number, phase: number) {
+	const model = tray.models[index];
+	if (model === undefined || model < 0) return;
+	if (!tray.recipe && !tray.engineOnly) return rockets[model][phase];
+	// Each recipe delivery updates just its own well. The rest are seated.
+	const pose = tray.inspected.includes(index) ? phase : 5;
+	return (tray.engineOnly ? engineLift : rocketLift)[model][pose];
+}
 
 // Two banks, cones behind engines. The fixed badges stay at the foot of each clamp.
 const seats = [
@@ -84,7 +109,6 @@ export function modelCase(
 	}
 	for (const row of tray.rows) {
 		const [dx, dy] = drawer.sockets[row.id];
-		const model = tray.models[row.id];
 		const at = center + dx,
 			top = base + dy;
 		if (rows) {
@@ -98,9 +122,11 @@ export function modelCase(
 				);
 			stamp(c, models, at, top - 24, tray.linkedLeft ? links[row.left] : cones[row.left]);
 			stamp(c, models, at, top, tray.linkedRight ? links[row.right] : engines[row.right]);
-		} else if (model >= 0) {
+		} else {
+			const item = delivery(tray, row.id, phase);
+			if (!item) continue;
 			stamp(c, sheet, at, base, drawer.good);
-			stamp(c, models, at, top, rockets[model][phase]);
+			stamp(c, models, at, top, item);
 		}
 	}
 }
@@ -118,17 +144,22 @@ export function modelDeck(
 	const top = y - (masters ? 58 : 137);
 	stamp(c, sheet, x, top, frames[0][0]);
 	if (!tray) return;
-	for (let i = 0; i < wells.length; i++) {
-		const [dx, dy] = masters ? seats[i] : sockets[wells[i]];
-		if (masters) {
+	if (masters) {
+		for (let i = 0; i < seats.length; i++) {
+			const [dx, dy] = seats[i];
 			const id = Math.floor(i / 2);
 			const item = i % 2 ? engines[tray.right[id]] : cones[tray.left[id]];
 			const lift = tray.socket === i ? 6 + pose : tray.edit ? 0 : pose;
 			stamp(c, models, x + dx, top + dy - lift, item);
 			stamp(c, models, x + dx, top + dy + 8, links[id]);
-		} else {
-			const model = tray.models[i];
-			if (model >= 0) stamp(c, models, x + dx, top + dy, rockets[model][pose]);
 		}
+		return;
+	}
+	for (const { slot, index, spare } of wells) {
+		const [dx, dy] = sockets[slot];
+		if (spare === !!tray.engineOnly) {
+			const item = delivery(tray, index, pose);
+			if (item) stamp(c, models, x + dx, top + dy, item);
+		} else if (spare && tray.spares) stamp(c, models, x + dx, top + dy, engines[tray.spares[index]]);
 	}
 }

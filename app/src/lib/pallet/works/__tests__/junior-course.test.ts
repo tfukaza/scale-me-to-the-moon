@@ -64,7 +64,7 @@ it('offers three independent rematches without replacing the underlying goal or 
 		'viral-link/1': [2, 0, 0, 0, 0],
 		'celebrity/2': [2, 1, 2, 2, 1, 1],
 	};
-	const rematches = juniorKits.filter((s) => extras.has(s));
+	const rematches = juniorKits.filter((s) => extras.get(s)?.card.sockets === s.card.sockets);
 	expect(rematches).toHaveLength(3);
 	for (const base of rematches) {
 		const next = extras.get(base)!;
@@ -73,5 +73,19 @@ it('offers three independent rematches without replacing the underlying goal or 
 		expect(urlFor(next)).toContain('&extra=1');
 		expect(next.measure(juniorWins[key]).checks.every(passes)).toBe(false);
 		expect(next.measure(designs[key]).checks.every(passes)).toBe(true);
+	}
+});
+
+it('keeps both repair benches independent of the Junior reader and its saved layout', () => {
+	const benches = juniorKits.filter(s => extras.has(s) && extras.get(s)!.card.sockets !== s.card.sockets);
+	expect(benches.map(s => s.key)).toEqual(['kits/indexes/1', 'kits/indexes/2']);
+	for (const base of benches) {
+		const lab = extras.get(base)!;
+		expect(lab.key).toBe(base.key + '/extra');
+		expect(urlFor(lab)).toContain('&extra=1');
+		expect(lab.card.sockets).toHaveLength(5);
+		expect(lab.card.sockets).toBe(extras.get(benches[0])!.card.sockets);
+		expect(lab.measure(lab.card.start).checks.every(passes)).toBe(false);
+		expect(base.measure(juniorWins[base.key.slice(5)]).checks.every(passes)).toBe(true);
 	}
 });

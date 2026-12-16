@@ -22,6 +22,12 @@
 
 	const first = $derived(card.controls?.[slots[0]]);
 	const recipe = $derived(first?.kind === 'switch' ? first.ingredient : undefined);
+	const fittedOutput = $derived(
+		slots.some((i) => {
+			const control = card.controls?.[i];
+			return control?.kind === 'switch' && control.output;
+		}),
+	);
 	const filter = $derived(slots.find((i) => card.controls?.[i].kind === 'filter'));
 	const rail = $derived(filter === undefined ? undefined : card.controls?.[filter]);
 	const switches = $derived(slots.filter((i) => card.controls?.[i].kind === 'switch'));
@@ -90,7 +96,7 @@
 				{@const value = pins[i]}
 				{#if control?.kind === 'switch'}
 					{@const next = (value + 1) % socket.options.length}
-					{#if recipe && i !== slots[0]}<b aria-hidden="true">+</b>{/if}
+					{#if recipe && i !== slots[0]}<b aria-hidden="true">{control.output ? '→' : '+'}</b>{/if}
 					<button
 						class:lit={!!value}
 						class:inset={filter !== undefined}
@@ -100,7 +106,9 @@
 						title={socket.help}
 						onclick={() => place(i, next)}
 					>
-						{#if control.ingredient}
+						{#if control.output}
+							<div class="piece"><RecipeIcon kind={control.output} /></div>
+						{:else if control.ingredient}
 							<div class="piece"><RecipeIcon kind={control.ingredient.part} /></div>
 						{/if}
 						<small>{control.label}</small>
@@ -111,7 +119,7 @@
 					</button>
 				{/if}
 			{/each}
-			{#if recipe}
+			{#if recipe && !fittedOutput}
 				{@const output = recipe.into}
 				<b aria-hidden="true">→</b>
 				<div class="product" role="img" aria-label={output} title={output}>

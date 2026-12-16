@@ -19,10 +19,13 @@ export interface ModelTray {
 		readonly affected: number;
 		readonly reads: number;
 	};
+	readonly engineOnly?: boolean;
+	/** Standalone components already delivered alongside this order. */
+	readonly spares?: readonly number[];
 	readonly models: readonly number[];
 	readonly description: string;
 	readonly inspected: readonly number[];
-	readonly edit?: 'master' | 'copy' | 'index' | 'commit';
+	readonly edit?: 'refresh' | 'master' | 'copy' | 'index' | 'commit';
 	readonly socket?: number;
 }
 export interface Joint {
@@ -79,7 +82,7 @@ export interface Mark {
 	comparison?: Joint;
 	models?: ModelTray;
 	component?: number;
-	assembly?: 'engine' | 'rocket';
+	assembly?: 'engine' | 'rocket' | 'stored';
 	/** Slots with a physical item that failed the revision check. */
 	stale?: readonly number[];
 	/** Contents of this customer's saved box before serving this exact request. */

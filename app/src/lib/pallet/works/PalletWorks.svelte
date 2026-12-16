@@ -30,6 +30,7 @@
 	} from '$lib/pallet/works/catalog';
 	import {
 		Playback,
+		amount,
 		comparison,
 		evidence,
 		measure,
@@ -384,6 +385,7 @@
 			.join(' · '),
 	);
 	const recipe = $derived(play.preview?.models?.recipe);
+	const spare = $derived(!!delivery?.models?.engineOnly && !stamp?.models?.edit);
 	const committedAt = $derived(recipe ? receipt.marks.find((m) => m.models?.edit === 'commit')?.at : undefined);
 	const editing = $derived(!!stamp?.models?.edit);
 	const viewingRows = $derived(card.cargo === 'models' && (editing || saved || !delivery));
@@ -401,8 +403,8 @@
 			: editing
 				? stamp?.text
 				: viewingRows
-					? inside && recipe
-						? recipe.engines.length + (play.preview?.models?.linkedRight ? ' shared engine rows' : ' embedded engines')
+					? (inside || spare) && recipe
+						? (delivery?.models?.recipe ?? recipe).engines.length + (spare || play.preview?.models?.linkedRight ? ' shared engine rows' : ' embedded engines')
 						: (delivery?.models ?? play.preview?.models)?.description
 					: saved && delivery?.stored
 						? delivery.stored.text
@@ -947,7 +949,9 @@
 					<p>{receipt.review.note}</p>
 				{/if}
 				{#if !play.passed && incident && evidence(incident) !== incident.text}<p>{incident.text}</p>{/if}
-				<p>{goalText(check)} · {prior ? measure(prior) + ' → ' : ''}{measure(check)}</p>
+				{#if !recipe || !compact}
+					<p>{goalText(check)} · {prior ? measure(prior) + ' → ' : ''}{measure(check)}</p>
+				{/if}
 				{@render review()}
 			</details>
 		{:else}
@@ -1098,6 +1102,7 @@
 {/snippet}
 
 <main use:pixelDensity class:above class:flight={!!campaign} class:stocked={modules && !magnify}>
+	<div class="ticket-space" class:reserve={recipe && compact && !details}>
 	<div class="console" class:collapsed class:compact>
 		<header>
 			{#if !campaign}{@render chapterPicker()}{/if}
@@ -1240,9 +1245,29 @@
 				<div class="order">
 					{#if campaign && !magnify}
 						<div class="ticket">
-							<button class="target" onclick={targets} aria-label="Targets" title="Targets">
+							<button class="target" onclick={targets} aria-label="Targets" title="Targets"
+								aria-describedby={recipe ? 'recipe-times' : undefined}>
 								<PixelIcon name="Crosshair" size={18} />
-								{#if result}
+								{#if recipe}
+									<span id="recipe-times" class="timings" class:reported={result}>
+										{#each receipt.checks as c, i}
+											{#if c.unit === 'ms' || (result && !passes(c))}
+												{#if result}
+													{@const before = previous?.checks[i]}
+													<span class:good={passes(c)} class:missed={!passes(c)} title={goalText(c)}>
+														<span>{passes(c) ? '✓' : '×'} {c.name}</span>
+														<span>
+															{#if before}<span class="prior">{amount(before.value) + ' → '}</span>{/if}{measure(c)}
+															{#if !passes(c)}{c.max ? ' > ' : ' < '}{measure(c, c.target)}{/if}
+														</span>
+													</span>
+												{:else}
+													<span>{goalText(c)}</span>
+												{/if}
+											{/if}
+										{/each}
+									</span>
+								{:else if result}
 									<span class:good={play.passed} class:missed={!play.passed}>
 										{play.passed ? '✓' : '×'}
 										{outcome(check)}
@@ -1254,7 +1279,7 @@
 											· {goalText(receipt.checks[1])}{/if}
 									</span>
 								{/if}
-								{#if receipt.checks.length > 1 && (result || details)}
+								{#if !recipe && receipt.checks.length > 1 && (result || details)}
 									<span class="checks" aria-hidden="true">
 										{#each receipt.checks as c}
 											<span class:met={result && passes(c)} class:short={result && !passes(c)}></span>
@@ -1455,6 +1480,7 @@
 							>
 						{:else if card.cargo === 'models'}
 							<div class="row comparison">
+								{#if !spare}
 								<button
 									class:chosen={viewingRows && !inside}
 									aria-pressed={viewingRows && !inside}
@@ -1464,10 +1490,11 @@
 										inside = false;
 									}}>{recipe ? 'Rocket plan' : 'Blueprint rows'}</button
 								>
+								{/if}
 								{#if recipe}
 									<button
-										class:chosen={viewingRows && inside}
-										aria-pressed={viewingRows && inside}
+										class:chosen={viewingRows && (inside || spare)}
+										aria-pressed={viewingRows && (inside || spare)}
 										onclick={() => {
 											if (running) seek(clock.playhead);
 											saved = inside = true;
@@ -1488,9 +1515,9 @@
 							<small
 								>{viewingRows
 									? recipe
-										? (inside ? 'Tank above nozzle.' : 'Cone above engine.') + ' A tag fetches a row by key.'
+										? (inside || spare ? 'Tank above nozzle.' : 'Cone above engine.') + ' A tag fetches a row by key.'
 										: 'Blue lights show rows read. A tag links to the parts table.'
-									: recipe ? 'Each lit well is a delivered rocket.' : 'Each lit well is a matching model. Compare the first and last deliveries.'}</small
+									: spare ? 'The repair shop ordered engines without cones.' : recipe ? 'Each lit well is a delivered rocket.' : 'Each lit well is a matching model. Compare the first and last deliveries.'}</small
 							>
 						{:else if card.cargo === 'parts'}
 							<div class="row comparison">
@@ -1533,6 +1560,7 @@
 			{#if !campaign || magnify}<button onclick={targets}>Targets</button>{/if}
 		</div>
 		{#if cue && selected < 0}<WorkshopCue {cue} ready={!!art && opened} />{/if}
+	</div>
 	</div>
 	{#if campaign}
 		<div class="transport">{@render transport()}</div>
@@ -2138,6 +2166,32 @@
 		text-align: left;
 		padding: 3px 0;
 		font: var(--game-reading);
+	}
+	.timings {
+		display: flex;
+		flex-wrap: wrap;
+		column-gap: 12px;
+		font: var(--game-label);
+	}
+	.timings.reported {
+		display: grid;
+		row-gap: 2px;
+	}
+	.timings.reported > span {
+		display: flex;
+		justify-content: space-between;
+		gap: 6px;
+		white-space: nowrap;
+	}
+	.timings .prior {
+		color: var(--lunar-muted);
+	}
+	.ticket:has(.timings) .advance {
+		padding-inline: 5px;
+		font: var(--game-label);
+	}
+	.ticket .target:has(.timings) {
+		gap: 3px;
 	}
 	.checks {
 		display: flex;
@@ -2782,6 +2836,18 @@
 	}
 	.flight:not(.stocked) .platform :global([data-stock]) {
 		display: none;
+	}
+	.ticket-space {
+		display: contents;
+	}
+	@media (min-width: 960px) {
+		/* The before/after rows may wrap. Keep the press on its original
+		   deck coordinate as each receipt arrives and the clocks settle. */
+		.ticket-space.reserve:not(:has(details[open])) {
+			display: block;
+			flex: 0 0 124px;
+			min-height: 0;
+		}
 	}
 	.flight .console {
 		flex: none;

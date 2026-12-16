@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { crafting } from '../crafting';
+import { crafting, repairsLab } from '../crafting';
 import { extras, kitShifts } from '../catalog';
 import { passes, Playback } from '../playback';
 import { assemble } from '../assembler';
@@ -134,4 +134,59 @@ it('keeps the engine registered on the anvil between strokes and clears idle jaw
 	expect(ready.slice(1, 5)).toEqual(engines[1].slice(0, 4));
 	expect(draw(0, 'rocket')[1]).toEqual(ready);
 	expect(draw(5, 'rocket')[0].slice(1, 5)).toEqual(rockets[4][5].slice(0, 4));
+});
+
+it('trades launch time for a smaller write and switches to stored engines for urgent repairs', () => {
+	const [first, express] = repairsLab.cards;
+	const fits = [
+		[0, 1, 0, 0, 0],
+		[0, 0, 1, 0, 0],
+		[0, 0, 1, 0, 1],
+	];
+	expect(cost(first, fits[0])).toEqual([15, 296, 0]);
+	expect(cost(first, fits[1])).toEqual([29, 264, 0]);
+	expect(cost(first, fits[2])).toEqual([93, 252, 0]);
+	expect(cost(express, fits[0])).toEqual([50, 296, 0, 92]);
+	expect(cost(express, fits[1])).toEqual([36, 264, 0, 60]);
+	expect(cost(express, fits[2])).toEqual([100, 252, 0, 48]);
+	expect(cost(express, [0, 1, 0, 0, 1])).toEqual([158, 156, 0, 48]);
+	for (const card of repairsLab.cards) {
+		const lab = extras.get(kitShifts.find((s) => s.card.id === card.id && s.card.goal === card.goal)!)!;
+		expect(lab.card).toBe(card);
+		const passing = [];
+		for (let mask = 0; mask < 32; mask++) {
+			const pins = card.sockets.map((_, i) => (mask >> i) & 1);
+			const play = new Playback(lab, pins);
+			const replies = play.receipt.marks.filter((m) => m.slip);
+			expect(replies).toHaveLength(9);
+			expect(replies.every((m) => m.slip!.complete)).toBe(true);
+			expect(replies.filter((m) => m.models?.engineOnly)).toHaveLength(2);
+			expect(replies.at(-1)!.models!.spares).toEqual(replies[2].models!.models.slice(0, 2));
+			expect(replies.at(-1)!.models!.models.every((m) => m >= 0)).toBe(true);
+			expect(play.pace.length).toBeLessThanOrEqual(24001);
+			if (play.passed) passing.push(pins);
+		}
+		expect(passing).toEqual(card === first ? fits.slice(0, 2) : [fits[2]]);
+	}
+});
+
+it('charges for a single batch refresh, reuses it across both consumers and leaves a trace on overload', () => {
+	const card = repairsLab.cards[1];
+	const saved = solve(card, [0, 0, 1, 0, 1]);
+	const strokes = saved.marks.filter((m) => m.assembly);
+	expect(strokes.filter((m) => m.assembly === 'engine').map((m) => [m.at, m.until])).toEqual([
+		[168, 180],
+		[180, 192],
+	]);
+	expect(strokes.filter((m) => m.assembly === 'stored')).toHaveLength(7);
+	expect(saved.marks.filter((m) => m.models?.engineOnly).map((m) => m.at)).toEqual([392, 408]);
+	expect(saved.marks.filter((m) => m.op === 'write').map((m) => m.at)).toEqual([196, 203, 210, 217]);
+	const burden = solve(card, [0, 1, 0, 0, 1]);
+	expect(burden.marks[burden.checks[0].focus!].models?.edit).toBe('refresh');
+	expect(burden.marks.filter((m) => m.op === 'write')).toHaveLength(10);
+	expect(solve({ ...card, id: 'book-club', title: 'Reprint', goal: 24 }, [0, 0, 1, 0, 1])).toEqual(saved);
+	expect(solve({ ...card, goals: [['spares', 'Repair', 47, true, 'ms']] }, [0, 0, 1, 0, 1]).marks).toEqual(
+		saved.marks,
+	);
+	expect(solve(rush, flat).marks.some((m) => m.text === 'Crew 6 · Press busy · 40 ms')).toBe(true);
 });

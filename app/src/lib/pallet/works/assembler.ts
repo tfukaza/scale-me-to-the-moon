@@ -16,7 +16,7 @@ export function assemble(
 	model: number,
 	phase: number,
 	materials?: HTMLImageElement,
-	stage?: 'engine' | 'rocket',
+	stage?: 'engine' | 'rocket' | 'stored',
 ) {
 	const sequence = stage === 'engine' ? engine : stage === 'rocket' ? rocket : undefined;
 	const pose = phase < 0 ? 0 : (sequence?.[phase] ?? phase + 1);
