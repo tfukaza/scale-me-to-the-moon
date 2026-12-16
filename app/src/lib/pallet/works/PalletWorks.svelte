@@ -873,17 +873,17 @@
 				busy: () => true,
 				traffic: () => undefined,
 				advance: (t) => {
-					const n = Math.min(receipt.duration, t);
-					play.seek(n);
-					render?.(n, reduced);
-					if (n === receipt.duration) finish();
-					return n;
-				},
-				changed: () => {
-					if (running) {
-						time = clock.playhead;
-						at = play.at(time);
+					if (t >= receipt.duration) {
+						finish();
+						return receipt.duration;
 					}
+					// The overlaid module lights and the inspector belong to
+					// the same frame as the cargo underneath them.
+					play.seek(t);
+					time = t;
+					at = play.at(t);
+					render?.(t, reduced);
+					return t;
 				},
 			},
 			clock,

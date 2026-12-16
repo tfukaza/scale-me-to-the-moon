@@ -1,4 +1,5 @@
 import { LinkMotion, paintLead } from './link-motion';
+import { AnimationFrames } from '../ui/animation-frames';
 import { padFilm, padSteps } from './yard-atlas';
 import { lifeUrl, paintLife } from './life';
 import { deckTileSheet, deckRepeatSheet, deckShadowSheet, stampShadow } from './deck-sprites';
@@ -276,9 +277,8 @@ async function drawCanvasFloor(
 		ctx.restore();
 	}
 	let oldRatio = 0;
-	let elapsedMs = 0,
-		last = 0,
-		raf = 0;
+	let elapsedMs = 0, raf = 0;
+	const frames = new AnimationFrames();
 	const motion = new FloorMotion();
 	const links = new LinkMotion();
 	const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -392,11 +392,15 @@ async function drawCanvasFloor(
 		ctx.drawImage(preview, Math.round(ghost.x) - 68, Math.round(ghost.y) - 100 - mountRise);
 		ctx.globalAlpha = 1;
 	}
-	function draw(now: number) {
+	function draw(timestamp: number) {
 		if (!singleFrame) raf = requestAnimationFrame(draw);
-		if (last && now - last < 1000 / 30 - 1) return;
-		const dt = last ? Math.min(100, now - last) : 0;
-		last = now;
+		const now = frames.sample(timestamp);
+		if (now === undefined) return;
+		const dt = Math.min(100, frames.elapsedMs);
+		// The interval just completed ran at the previous speed. Sample
+		// the title's recorded traffic, cable work and hardware together.
+		if (lastFrame && !lastFrame.paused && !(lastFrame.stillTraffic ?? reduced.matches))
+			elapsedMs += motionStep(dt, lastFrame.speed);
 		const f = frame(elapsedMs),
 			v = f.frame;
 		const still = f.stillTraffic ?? reduced.matches;
@@ -513,7 +517,6 @@ async function drawCanvasFloor(
 		oldView = v;
 		ctx.setTransform(1, 0, 0, 1, 0, 0);
 		ctx.clearRect(0, 0, width, height);
-		if (!f.paused && !still) elapsedMs += motionStep(dt, f.speed);
 		motion.update(f.nodes, now, elapsedMs, still, f.paused && f.animatePausedWarnings ? now : elapsedMs, f.paused);
 		// A wide deck can cross in front of the long drop. Tuck the hanging
 		// section behind the deck and draw the moving jib with the machines.
@@ -545,7 +548,7 @@ async function drawCanvasFloor(
 		integratedArt = f.art;
 		painter.pulse = f.art ? pulse : undefined;
 		if (!still) f.art?.admissions(ctx);
-		playback.paint({ routes: f.art ? f.routes : links.connected, nodes: f.nodes, traffic: f.traffic, playhead,
+		playback.paint({ routes: f.art ? f.routes : links.connected, nodes: f.nodes, traffic: f.traffic, playhead, realNow: now,
 			previous: Number.isNaN(drawnPlayhead) || playhead < drawnPlayhead ? f.clock?.previous ?? playhead : drawnPlayhead, scale, still, integrated: !!f.art, pulseDuration: f.art?.pulseDuration }, painter);
 		drawnPlayhead = playhead;
 		const emphasis = reduced.matches ? 1 : 0.72 + 0.28 * Math.cos(now * Math.PI / 650);

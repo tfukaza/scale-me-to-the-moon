@@ -1,6 +1,7 @@
 <script lang="ts">
 	import '../../../factory.css';
 	import { onMount } from 'svelte';
+	import { AnimationFrames } from '$lib/ui/animation-frames';
 	import { devicePixelRatio } from 'svelte/reactivity/window';
 	import PixelIcon from '$lib/factory/PixelIcon.svelte';
 	import { exhaustSheet, foundationSheet, mountRise, type Pressure } from '$lib/factory/floor-exhaust';
@@ -189,15 +190,14 @@
 			speed = sequence && slow ? 0.25 : 1;
 		void seek;
 		const urls = new Set([deckShadowSheet, handoffSheet, foundationSheet, exhaustSheet, liftSheet, ...items.map(({ sprite }) => sequence ? lifeUrl(sprite.model) : sprite.motionUrl)]);
+		const frames = new AnimationFrames();
 		let raf = 0,
-			last = 0,
 			disposed = false;
-		function draw(now: number) {
+		function draw(timestamp: number) {
 			if (disposed) return;
 			if (!frozen) raf = requestAnimationFrame(draw);
-			if (last && now - last < 32) return;
-			if (last) elapsed += speed * Math.min(100, now - last);
-			last = now;
+			if (frames.sample(timestamp) === undefined) return;
+			elapsed += speed * Math.min(100, frames.elapsedMs);
 			paint(items, still, exhaust);
 		}
 		Promise.all([...urls].map(load)).then(

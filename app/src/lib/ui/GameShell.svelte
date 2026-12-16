@@ -337,7 +337,7 @@
 		advance: target => player ? player.advance(target) : live ? live.advance(target) : target,
 		changed() {
 			showMeasurement();
-			live?.changed();
+			live?.changed?.();
 		},
 	}, clock).stop);
 

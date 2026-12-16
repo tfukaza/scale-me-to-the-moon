@@ -1,4 +1,5 @@
 import { padSteps } from './yard-atlas';
+import { AnimationFrames } from '../ui/animation-frames';
 import { LinkMotion, type Lead } from './link-motion';
 import { machineSprites } from './machine-sprites';
 import { lifeUrl, lifeAlpha } from './life';
@@ -403,9 +404,9 @@ export async function drawGpuFloor(
 	};
 	let index = 0,
 		elapsedMs = 0,
-		last = 0,
 		raf = 0,
 		stopped = false;
+	const frames = new AnimationFrames();
 	const motion = new FloorMotion();
 	const links = new LinkMotion();
 	const oldPads: Sprite[] = [];
@@ -598,13 +599,16 @@ export async function drawGpuFloor(
 		sprite.position.set(Math.round(x) - 12, Math.round(y) - 12);
 		index++;
 	}
-	function draw(now: number) {
+	function draw(timestamp: number) {
+		raf = requestAnimationFrame(draw);
+		const now = frames.sample(timestamp);
+		if (now === undefined) return;
+		const dt = Math.min(100, frames.elapsedMs);
+		if (previous && !previous.paused && !(previous.stillTraffic ?? reduced.matches))
+			elapsedMs += motionStep(dt, previous.speed);
 		const f = frame(),
 			v = f.frame,
 			scale = f.scale ?? 1;
-		const dt = last ? Math.min(100, now - last) : 0;
-		last = now;
-		raf = requestAnimationFrame(draw);
 		const still = f.stillTraffic ?? reduced.matches;
 		// A host without its own clock shows its model's latest moment.
 		const playhead = f.clock?.playhead ?? f.traffic?.now ?? 0;
@@ -648,7 +652,6 @@ export async function drawGpuFloor(
 			previous.destination !== f.destination
 		)
 			syncOverlay(f);
-		if (!f.paused && !(f.stillTraffic ?? reduced.matches)) elapsedMs += motionStep(dt, f.speed);
 		motion.update(f.nodes, now, elapsedMs, still, f.paused && f.animatePausedWarnings ? now : elapsedMs, f.paused);
 		// The live Equipment has already been removed. Its final pixels remain
 		// depth-sorted with the surviving machines until the collapse finishes.
@@ -677,7 +680,7 @@ export async function drawGpuFloor(
 		streakWidth = Math.max(2, Math.round(3 / Math.min(1, scale)));
 		streaks.clear();
 		counts.clear();
-		playback.paint({ routes: links.connected, nodes: f.nodes, traffic: f.traffic, playhead,
+		playback.paint({ routes: links.connected, nodes: f.nodes, traffic: f.traffic, playhead, realNow: now,
 			previous: Number.isNaN(drawnPlayhead) || playhead < drawnPlayhead ? f.clock?.previous ?? playhead : drawnPlayhead, scale, still, slots: f.slots }, painter);
 		drawnPlayhead = playhead;
 		for (const [id, pose] of motion.poses) {

@@ -1,5 +1,6 @@
 import { PaceClock, trafficAhead, type ReplayScale } from '../game/pace';
 import type { TrafficView } from '../game/traffic';
+import { AnimationFrames } from './animation-frames';
 
 export interface PacedModel {
 	/** False while paused: the playhead stands still. */
@@ -16,7 +17,7 @@ export interface PacedModel {
 	/** Runs the model until it covers `target` simulated ms and returns how far it got. */
 	advance(target: number): number;
 	/** Tells the UI the model changed. Called at most every `uiIntervalMs`. */
-	changed(): void;
+	changed?(): void;
 	/** Presentation only. Lets a paused edit settle on the existing frame loop. */
 	present?(now: number): void;
 }
@@ -38,21 +39,22 @@ const uiIntervalMs = 100;
  * stepped just far enough to cover it, and the floor plays the traffic record at the playhead.
  */
 export function startPaceLoop(model: PacedModel, clock = new PaceClock()) {
-	let raf = 0, last = 0, notified = 0, dirty = false;
-	function frame(now: number) {
+	const frames = new AnimationFrames();
+	let raf = 0, notified = 0, dirty = false;
+	function frame(timestamp: number) {
 		raf = requestAnimationFrame(frame);
-		const dt = last ? now - last : 0;
-		last = now;
+		const now = frames.sample(timestamp);
+		if (now === undefined) return;
 		if (model.active()) {
 			const busy = model.busy?.() ?? trafficAhead(model.traffic(), clock.playhead);
-			const target = clock.advance(dt, model.pace(), model.speed(), busy);
+			const target = clock.advance(frames.elapsedMs, model.pace(), model.speed(), busy);
 			const reached = model.advance(target);
 			clock.hold(reached);
 			dirty = true;
 		} else clock.previous = clock.playhead;
 		model.present?.(now);
-		if (dirty && now - notified >= uiIntervalMs) {
-			notified = now;
+		if (dirty && model.changed && Math.round(now) - notified >= uiIntervalMs) {
+			notified = Math.round(now);
 			dirty = false;
 			model.changed();
 		}
