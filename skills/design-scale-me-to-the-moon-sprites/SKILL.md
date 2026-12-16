@@ -70,6 +70,10 @@ Check two different failures separately.
 
 ### Check the handoff in the running game
 
+Compare an isolated load with Celery at 1×. Watch the edge of the box as it crosses the lip. Sample at the shared recorder cadence, including the frames immediately after pickup and before release. A lift with many baked poses can still skip the entire visible portion of its stroke in a single frame. Budget motion by the projected distance the cargo travels. Check a revised carton with its taller seal and a shallow empty pallet.
+
+Repeat with a second launch, a waiter already at the outlet and a rapid burst. Keep permanent hardware on the machine between visits. A queued outbound copy should emerge from the dispatch jaw and clear before its successor rises. Keep customer input and replica dispatch separate. For short reservations, adjust the shared replay mapping. Hold simulation times, data publication and receipts fixed. A repeating stroke for rapid identical hits must stop at a miss, eviction or change of revision. See [the desktop close-ups](../../docs/game/recordings/machine-handoffs.mp4).
+
 1. At 1×, follow a single recorded request from the incoming fiber through the tool to the outgoing pulse. Capture consecutive frames before, during and after arrival, pickup, contact with the next tool and exit. Include a partly hidden load at each open port. If a whole box appears or vanishes on the exposed bed, check the endpoints of the stroke. Raise or lower it through a registered opening behind the lip. Preserve its native size, tape and orientation.
 2. At the shared contact, sample one pixel where the load covers the rear bed and a second where a front arm covers the load. Compare with the same pixels of the individual sprites. The load should cross the joint once without diving into either lift. Check both diagonals with a full carton and an empty tray. On **Two owners**, the first successful Filter → Router save enters at 4 ms, reaches the joint at 7.25 ms and leaves at 9 ms.
 3. Repeat with overlapping work and a backlog. Freeze as the bottom tray moves out. The waiting tray above it must stay visible, then settle by the departing tray's thickness. Check the same load immediately before and after service begins. A tray already waiting on the surface should slide in from that spot. Test an idle neighbor, a busy neighbor and both floors of a stack.
@@ -120,6 +124,15 @@ Exaggerate the main action with anticipation, a readable extended pose and recov
 For RabbitMQ, keep crates in arrival order. FIFO feeds the oldest crate into the end chute. When jobs can leave out of order, lift the same chassis over a continuous recessed rim. Open the support under the selected crate at its recorded slot, let it fall behind the lip, then close the gap. Nearby crates must keep their identities. Use the broker's recorded departures even when several workers take jobs together. Never infer selection from a tape color or a change in depth. Handle immediate handoffs, delayed jobs and overflow without inventing a visible departure.
 
 Drive poses from the existing clock, service and traffic snapshots. A visual fall may overlap an outgoing pulse. Keep counts, ordering, timing and outcomes in the shared simulation. Never add a scene timer or advance simulation in the painter.
+
+### Give moving parts weight
+
+Start with the load and the point that stops it. Let a loaded lift gather speed, brake as it reaches the stop and settle into its guides. A Celery die can compress its spring on contact. A feeder can give a small kick when a heavy carton seats. A lighter empty pallet should barely disturb the same mechanism. Choose one clear reaction per action.
+
+- **Use a short, damped jolt.** At 30 fps try a two-pixel overshoot in the direction of travel, one pixel back toward the stop, then a one-pixel rebound and rest. Keep the reaction within four to six frames. Try a smaller one-pixel shiver on a latch or gauge when a press closes. Quiet moments make the next impact readable. Skip the rebound when the next handoff would cut it short.
+- **Keep the force local.** Move the supported carton and its shoe together. Let a spring, pointer or hinged cover react a frame later. Keep the floor, feet, fixed casing, jacks, cables, neighbors and camera planted. Bake the moving surfaces with their real guides and pivots. Preserve the registered opening and the occlusion of the near lip at both extremes.
+- **Tie the impulse to contact.** Derive every pose from the shared playhead and the actual pickup, stop or release. Suppress the shake for reduced motion. Never use random per-frame jitter. A steady machine under load should read differently from a fault or sustained overload.
+- **Review at game size.** Watch an idle interval, an empty return, a full load and two closely spaced jobs. Pause on the impact, step back and inspect it again. The reaction must settle without a sliding base, a second apparent delivery or a wandering tape mark. Check the PostgreSQL dispatch jaw in `record-pace.mjs handoffs`.
 
 ## Budget the baked art
 

@@ -63,13 +63,31 @@ The original replay fit most runs into 8.5 seconds. A 4 ms fiber crossing in a s
 | Winning build | Simulated duration | Previous first full hop on screen | Revised first full hop | Revised run at 1× |
 | --- | ---: | ---: | ---: | ---: |
 | The new nozzle | 228 ms | 149 ms | 320 ms | 18.24 s |
-| Edge CDN, goal 2 | 356 ms | 96 ms | 320 ms | 22.44 s |
+| Edge CDN, goal 2 | 357 ms | 96 ms | 320 ms | 24 s |
 | Landing day | 6 s | 5.7 ms | 320 ms | 24 s |
 | Video site, goal 6 | 30 s | 1.1 ms | 320 ms | 24 s |
 
-Short runs play at a steady pace. Longer runs give the first complete trip on each route and the first short request more time. **»** beside the simulated time means the replay is moving faster between those detailed stretches. Compare latency using the printed milliseconds. A fading trace shows where a fast burst just went. Simultaneous requests stay simultaneous, so pause and use the arrows beside the ticket to step between deliveries. The tray selector inside the magnified view shows more items in the same delivery. Changing playback speed scales the same sequence. **Finish** still jumps straight to the outcome. Calendar boards retain 250 ms per simulated day.
+The opener runs at a steady pace. The first crossing of each route, short pickups and replica writes get a closer look when needed. **»** beside the simulated time means the replay is moving faster between those detailed stretches. Compare latency using the printed milliseconds. A fading trace shows where a fast burst just went. Simultaneous requests stay simultaneous, so pause and use the arrows beside the ticket to step between deliveries. The tray selector inside the magnified view shows more items in the same delivery. Changing playback speed scales the same sequence. **Finish** still jumps straight to the outcome. Calendar boards retain 250 ms per simulated day.
 
-The [pacing test](../../app/src/lib/pallet/works/__tests__/replay-pace.test.ts) exercises a starter and a passing design for each of 116 goals. Of the 210 non-calendar runs, 198 have a full crossing. The shortest first crossing plays for 290 ms. Eleven runs have only instantaneous transfers and the opening starter has no cable. The average non-calendar replay lasts 20.8 seconds, with a ceiling of 24 seconds at 1×. A useful human playtest is whether a new player can point to the first write, the acknowledgement and a subsequent clone without pausing.
+The [pacing test](../../app/src/lib/pallet/works/__tests__/replay-pace.test.ts) exercises a starter and a passing design for each of 116 goals. Of the 210 non-calendar runs, 198 have a full crossing. The shortest first crossing plays for 320 ms. Eleven runs have only instantaneous transfers and the opening starter has no cable. The average non-calendar replay lasts 20.9 seconds, with a ceiling of 24 seconds at 1×. A useful human playtest is whether a new player can point to the first write, the acknowledgement and a subsequent clone without pausing.
+
+### Following one carton
+
+[Watch the close-ups at 1×](recordings/machine-handoffs.mp4). Each cut moves the camera to another machine. The writer and replica shots overlap in time to show both ends. As on Celery, look for the lip hiding part of the load on the way in and on the way out.
+
+| Clip time | What to follow |
+| --- | --- |
+| 0–5 s | Store accepts the sealed carton. The PostgreSQL fork lifts it through a hollow carriage. The upper shelf leaves the revision seal visible. The largest observed rise across the first two sampled frames fell from 18 to 9 art pixels on Store and from 23 to 9 on the returning Clone. |
+| 5–7 s | Watch the second kit at the launch dock. At 65 simulated ms it previously appeared in a single frame. The lift now carries it through nine frames. |
+| 7–13 s | The PostgreSQL dispatch jaw raises one copy at a time. At about 8 seconds the sprung shoe rises two pixels past its stop and settles with the carton. The second commit at 110 simulated ms leaves the first carton in place. The jaw clears as the fiber lights at 125 ms. |
+| 13–15 s | At the replica, follow the copy onto the shelf and the empty carriage back. Applying the change still takes 129–132 simulated ms. Replay shows the full stroke in 36 frames, up from seven. |
+| 15–20 s | A loaded pallet rises from the CDN socket to fill the shelf. On the next hit an empty pallet rises, takes a duplicate and descends. The original stays put. |
+
+On desktop, the first 1 ms lookup and fill each get about 19 frames. The fill uses its real port reservation and the shelf changes on commit. Rapid runs of the same key, slot and revision can share a repeating stroke. In **One busy blueprint** the journal keeps all 80 hits in the first burst from 858 to 937 ms and all 80 returns from 867 to 946 ms.
+
+In [Two owners](http://localhost:5173/campaign?chapter=sharding) the Filter and Router keep the original handoff time. Both orientations lower the carton through four or more clipped positions before it leaves at 9 ms.
+
+Reproduce the close-ups with `node tools/art/lunar/record-pace.mjs handoffs`. The [machine tests](../../app/src/lib/pallet/works/__tests__/handoffs.test.ts) check rewind, overlapping commits and stock publication. The [platform tests](../../app/src/lib/pallet/works/__tests__/chamber-lift.test.ts) sample both diagonals at the recorder cadence.
 
 ## Which copy left the shelf?
 
@@ -78,10 +96,10 @@ The [pacing test](../../app/src/lib/pallet/works/__tests__/replay-pace.test.ts) 
 | ID shelf | Current reads within 200 ms | What to trace |
 | --- | ---: | --- |
 | Bypass | 124/162 | The request sent at 911 ms spends 183 ms waiting on shard 1. It arrives 3 ms late. All those reads still have the same owner. |
-| Connect and Keep | 81/162 | The first reply to the second crowd arrives in 16 ms, carrying the old cone. Redis still holds v1. |
-| Connect and Evict | 162/162 | At 1,444 ms the claw takes the old carton off the rack and swings it into the side jaws. The next lookup goes to PostgreSQL. A fresh carton arrives at Redis at 1,820 ms. |
+| Connect and Keep | 81/162 | The first reply to the second crowd arrives in 17 ms, carrying the old cone. Redis still holds v1. |
+| Connect and Evict | 162/162 | The eviction commits at 1,445 ms. The claw takes the old carton off the rack and swings it into the side jaws. The next lookup goes to PostgreSQL. The fresh carton reaches Redis at 1,821 ms and commits at 1,822 ms. |
 
-The recording skips one quiet second between the first crowd and the edit. Watch the single stripe become a double stripe on the replacement. The cold read takes 28 ms. **Inspect return** shows the next crew reusing v2 in 16 ms. **Longest wait** can lead to a different request anywhere in that run.
+The recording skips the quiet gap between the first crowd and the edit. Watch the seal on the replacement. The cold read takes 30 ms. **Inspect return** shows the next crew reusing v2 in 17 ms. **Longest wait** can lead to a different request anywhere in that run.
 
 Where signals cross, cream requests and cyan replies travel on separate strands in the same jacket. The four simulated milliseconds per hop stay fixed. The two exposed pockets show recently handled records. During a burst the claw demonstrates representative pickups while the journal retains the individual results. Expiry can clear a pocket without another visit. An explicit eviction moves a carton only if that copy was visible.
 

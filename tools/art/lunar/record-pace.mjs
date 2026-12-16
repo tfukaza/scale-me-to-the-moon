@@ -32,6 +32,7 @@ const modes = [
 	'cores',
 	'printer',
 	'cache',
+	'handoffs',
 	'access',
 	'crafting',
 	'rockets',
@@ -69,7 +70,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 				? { width: 1160, height: 826 }
 				: { width: 980, height: 936 },
 	};
-	const close = ['hosts', 'writes', 'rockets', 'stale'].includes(name)
+	const close = ['hosts', 'writes', 'rockets', 'stale', 'handoffs'].includes(name)
 		? { deviceScaleFactor: 3, viewport: { width: 1440, height: 900 } }
 		: name === 'cores'
 			? { deviceScaleFactor: 2, viewport: { width: 930, height: 812 } }
@@ -81,7 +82,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	const port = {deviceScaleFactor:1.25, viewport:{width:1360,height:816}};
 	const camera =
 		name === 'sites' ? { deviceScaleFactor: 1.25, viewport: { width: 1440, height: 880 } } :
-		name === 'stale' ? close :
+		name === 'stale' || name === 'handoffs' ? close :
 		name === 'sender' ? { deviceScaleFactor: 1.25, viewport: { width: 1440, height: 900 } } :
 		name === 'modem' ? port : name === 'jobs' ? phone : name === 'opener' ? opener : floors ? tower : pad ? close : adjacent ? deck : wide;
 	const page = await browser.newPage(
@@ -120,7 +121,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 		crop = { x: 80, y: 256, width: 856, height: 440 };
 	}
 	const abovePlate = name === 'cores' && clip === 'chain' ? 196 : towerHeight;
-	if (pad) {
+	if (pad !== undefined) {
 		const plate = await page.locator(`[data-pad="${pad}"]`).boundingBox();
 		if (!plate) throw Error('Missing machine');
 		crop = {
@@ -130,6 +131,14 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 			height: floors ? 320 : 225,
 		};
 		if (name === 'dispatch') crop.y -= 11; // Include both route badges.
+		if (name === 'handoffs') {
+			crop = {
+				x: Math.round(plate.x + plate.width / 2) - 180,
+				y: Math.round(plate.y) - 290,
+				width: 360,
+				height: 348,
+			};
+		}
 		if (name === 'rockets') {
 			crop = {
 				x: Math.round(plate.x + plate.width / 2) - 128,
@@ -573,12 +582,23 @@ try {
 		await film('product-catalog', 2, 3, { ...setup, clip: 'first', skip: 1.7 });
 		await film('product-catalog', 2, 10.5, { ...setup, clip: 'batch', skip: 11.5 });
 		await stitch(['first', 'batch'], 'rocket-press');
+	} else if (name === 'handoffs') {
+		// Native desktop close-ups. Preserve the complete entry and exit
+		// around each cut, including the switch between two queued copies.
+		await film('first-server', 1, 1.5, { pad: 1, clip: 'store' });
+		await film('first-server', 1, 3.5, { pad: 2, skip: 0.7, clip: 'hoist' });
+		await film('breaking-news', 1, 2, { pad: 0, pins: [0, 0, 0, 0], skip: 4.5, clip: 'socket' });
+		await film('breaking-news', 1, 3, { pad: 2, pins: [0, 0, 0, 0], skip: 3, clip: 'dispatch' });
+		await film('breaking-news', 1, 3, { pad: 2, pins: [0, 0, 0, 0], skip: 8.5, clip: 'exchange' });
+		await film('breaking-news', 1, 2, { pad: 3, pins: [0, 0, 0, 0], skip: 10, clip: 'receiver' });
+		await film('edge-cdn', 1, 5, { pad: 3, skip: 4, clip: 'fill' });
+		await stitch(['store', 'hoist', 'socket', 'dispatch', 'exchange', 'receiver', 'fill'], 'machine-handoffs');
 	} else if (name === 'sites') {
 		// Compare the same first write on both settings. Keep the printer
 		// and both shelves in frame through the acknowledgment and cut.
 		await film('breaking-news', 1, 3, { pins: [0, 0, 0, 0], skip: 3, clip: 'local' });
 		await film('breaking-news', 1, 3, { pins: [1, 0, 0, 0], skip: 3, clip: 'held' });
-		await film('breaking-news', 1, 3, { pins: [1, 0, 0, 0], skip: 9.5, clip: 'round-trip' });
+		await film('breaking-news', 1, 4, { pins: [1, 0, 0, 0], skip: 9.5, clip: 'round-trip' });
 		await film('breaking-news', 2, 9, { pins: [1, 1, 0, 0], skip: 5, clip: 'severed' });
 		await stitch(['local', 'held', 'round-trip', 'severed'], 'replica-ack');
 	} else if (name === 'stale') {
@@ -663,7 +683,7 @@ try {
 	} else if (name === 'cache') {
 		// Follow the same shelf through both bursts. Only the quiet gap
 		// between the first burst and the edit is cut.
-		await film('viral-link', 2, 6, { clip: 'original', pad: 3, skip: 9 });
+		await film('viral-link', 2, 7, { clip: 'original', pad: 3, skip: 7.7 });
 		await film('viral-link', 2, 8, { clip: 'replacement', pad: 3, skip: 16 });
 		await stitch(['original', 'replacement'], 'redis-revision');
 	} else if (name === 'printer') {
