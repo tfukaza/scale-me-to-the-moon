@@ -109,6 +109,24 @@ export interface Trace {
 	ms: number;
 	ok: boolean;
 }
+/** The station to inspect for a failed request or a slow successful one.
+ * Rejections carry the wait the station predicted, never time spent there.
+ * A return can fail upstream of the final successful operation. */
+export function serviceFocus(trace: Trace) {
+	if (!trace.ok) {
+		const rejection = trace.steps.find(step => step.rejected);
+		if (rejection) return rejection;
+		const lost = trace.replies?.find(hop => hop.lost);
+		if (lost) return trace.steps.findLast(step => step.name === lost.from);
+		return trace.steps.at(-1);
+	}
+	let longest: Trace['steps'][number] | undefined;
+	for (const step of trace.steps) {
+		if (!step.rejected && step.wait > (longest?.wait ?? 0)) longest = step;
+	}
+	return longest;
+}
+
 export function traceOutcome(trace: Trace) {
 	if (trace.ok && trace.expectedDataset && trace.dataset !== trace.expectedDataset) return 'Wrong dataset';
 	if (trace.ok) return trace.stale ? 'Stale reply' : 'Reply received';

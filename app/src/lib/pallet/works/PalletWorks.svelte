@@ -9,6 +9,7 @@
 	import FloorControls from './FloorControls.svelte';
 	import GameWindow from '$lib/ui/GameWindow.svelte';
 	import { mountShellLoop } from '$lib/ui/GameShell.svelte';
+	import { packetContents } from '$lib/game/packet-mark';
 	import { PaceClock } from '$lib/game/pace';
 	import { alignedSpan, pixelDensity } from '$lib/factory/pixel-density';
 	import {
@@ -256,7 +257,7 @@
 			.slice(orderPage * 6, orderPage * 6 + 6)
 			.flatMap((w) => {
 				const p = showingOrder ? w.wanted : w.actual;
-				if ((pending ?? delivery ?? play.preview)?.contents === 'receipts') {
+				if (packetContents(pending ?? delivery ?? play.preview, showingOrder) === 'receipts') {
 					if (!p) return w.wanted ? ['Empty'] : [];
 					const via = p.via === 'secondary' ? 'box' : p.via === 'cache' ? 'Redis' : 'direct';
 					return [
@@ -327,6 +328,7 @@
 	const result = $derived(end || (benchmark === receipt && !!fault && at === play.problem));
 	const faultPad = $derived.by(() => {
 		if (!fault) return;
+		if (fault.diagnosis) return fault.diagnosis.pad;
 		if (fault.routeFault) return fault.routeFault.pad;
 		const serving = play.moduleTrace?.worker(fault);
 		return (

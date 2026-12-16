@@ -247,17 +247,15 @@ function launchRead(page: FeedPage, entry: Mark, plan: StationPlan) {
 	const inspection = inspectPage(wanted, actual, page.at - page.sent, deadline);
 	Object.assign(entry, inspection);
 	const examined = page.box?.examined ?? 0;
-	const read =
-		plan.list && !(page.chain?.full && page.chain.first === 'direct')
-			? examined + (examined === 1 ? ' row examined' : ' rows examined')
-			: 'skipped';
+	const cloned = plan.list && !(page.chain?.full && page.chain.first === 'direct');
+	const read = cloned ? examined + (examined === 1 ? ' row examined' : ' rows examined') : 'skipped';
 	entry.input = {
 		label: 'Crew box',
 		text: 'Crew ' + crew + ' · ' + saved.length + ' saved · ' + read,
 		order: inspectOrder(saved, saved).order,
 		empty: 'Empty box',
 	};
-	if (plan.list) entry.text += ' · ' + read;
+	if (cloned) entry.text += ' · ' + read;
 	if (!inspection.slip.complete) entry.text += ' · ' + inspection.slip.matched + ' in place';
 }
 
@@ -344,8 +342,14 @@ function unpack(page: FeedPage, batch: Feed, plan: StationPlan, tape: Tape) {
 				stock[source.author] + (source.returned !== undefined ? ' outdated' : ' missing') + ' · ' + reason;
 		} else {
 			let cause = 'Copy not ready at read';
-			if (page.chain?.full) cause = 'Full tray skipped ' + (page.chain.first === 'list' ? 'Filter' : 'Clone');
-			else if (page.hits.has(source.author)) {
+			const direct = plan.readSizes?.includes(audience) ?? audience > plan.readAbove;
+			// A full tray can also be correct. Only flag a bypass when the
+			// skipped reader covered this workshop or held the missing receipt.
+			if (page.chain?.full && (page.chain.first === 'list' ? direct : page.box?.ids.includes(gap.id))) {
+				const tool = page.chain.first === 'list' ? 'filter' : 'clone';
+				fault = { pad: 1, kind: 'skipped', source: tool };
+				cause = 'Full tray skipped ' + (tool === 'filter' ? 'Filter' : 'Clone');
+			} else if (page.hits.has(source.author)) {
 				const empty = batch.orders ? 'an empty stack' : 'an empty list';
 				cause = 'Redis still holds ' + (source.pulled?.map((n) => '#' + n).join(', ') || empty);
 			} else if (!prepared) cause = batch.orders ? 'No copy or workshop lookup' : 'No copy or author lookup';
@@ -356,8 +360,7 @@ function unpack(page: FeedPage, batch: Feed, plan: StationPlan, tape: Tape) {
 			detail = 'Missing #' + gap.id + ' · ' + reach + ' · ' + cause;
 			// Diagnose a disconnected source only when it would have served
 			// the missing ID. A slow copy or stale Redis entry is a different fault.
-			if (batch.readers && source.pulled === undefined) {
-				const direct = plan.readSizes?.includes(audience) ?? audience > plan.readAbove;
+			if (!fault && batch.readers && source.pulled === undefined) {
 				const tool = !plan.list && page.box?.ids.includes(gap.id) ? 'clone' : direct ? 'filter' : undefined;
 				if (tool && !batch.readers[tool]?.connected) {
 					const output = batch.readers[tool]?.output;

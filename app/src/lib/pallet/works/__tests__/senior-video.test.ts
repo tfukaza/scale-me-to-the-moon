@@ -2,7 +2,8 @@ import { expect, it } from 'vitest';
 import { videoActs, videoMetrics as m } from '../../../campaign/video-acts';
 import type { Trace } from '../../../factory/workload';
 import { Slip } from '../fleet-model';
-import { passes } from '../playback';
+import { packetContents } from '../../../game/packet-mark';
+import { evidence, passes } from '../playback';
 import { seniorVideo as archive } from '../senior-video';
 import { ArchiveOrders, lostAfterReceipt } from '../senior-video-orders';
 import { seniorVideoWins as wins } from './senior-video-wins';
@@ -12,6 +13,39 @@ const testBuild = (i: number, changes: Record<number, number> = {}) =>
 	run(cards[i], Object.assign([...wins[i]], changes), 7143);
 const values = (i: number, changes: Record<number, number> = {}) =>
 	testBuild(i, changes).checks.map((c) => c.value);
+
+function firstMiss(r: ReturnType<typeof testBuild>) {
+	return r.marks[r.checks.find((check) => !passes(check))!.focus!];
+}
+
+it('locates the example queue separately from the percentile and physical delivery', () => {
+	const r = testBuild(0, { 1: 0, 3: 1 });
+	expect(r.checks[0].value).toBe(240);
+	const slow = firstMiss(r);
+	expect(slow.pad).toBe(0);
+	expect(slow.diagnosis?.pad).toBe(1);
+	expect(evidence(slow)).toBe('Model 67 · 274 ms · Node.js A queue 217 ms');
+	expect(slow.text).toContain('Node.js A (217 ms waiting) → PostgreSQL');
+});
+
+it('separates the elapsed wait from the refused lock and tracks a lost upstream reply', () => {
+	for (const seed of [7143, 4919]) {
+		const blocked = firstMiss(run(cards[3], cards[3].start, seed));
+		expect(blocked.pad).toBe(0);
+		expect(blocked.diagnosis?.pad).toBe(2);
+		expect(blocked.request?.object).toBe('Receipt');
+		expect(packetContents(blocked, true)).toBe('receipts');
+		expect(packetContents(blocked, false)).toBe('receipts');
+		expect(evidence(blocked)).toContain('would time out waiting for the row lock on model 0');
+		const ms = Math.round(blocked.at - blocked.request!.at);
+		expect(blocked.text).toContain(
+			ms + ' ms · Cloudflare → Node.js A (' + (seed === 7143 ? 3 : 1) + ' ms waiting) → PostgreSQL (refused)',
+		);
+		const offline = firstMiss(run(cards[4], cards[4].start, seed));
+		expect(offline.diagnosis?.pad).toBe(1);
+		expect(evidence(offline)).toContain('Node.js A');
+	}
+});
 
 for (const [i, card] of cards.entries()) {
 	it(card.title + ' keeps the floor and breaks the previous design', () => {
@@ -55,6 +89,8 @@ it('runs three physical parts through RabbitMQ, FFmpeg and S3 after the early re
 	const first = r.marks.find((x) => x.stage === 'Queued')!;
 	expect(first.request?.order.actual.map((p) => p.part)).toEqual([0, 4, 2]);
 	expect(first.order?.actual).toHaveLength(1);
+	expect(packetContents(first, true)).toBeUndefined();
+	expect(packetContents(first, false)).toBe('receipts');
 	const ready = r.marks.find((x) => x.stage === 'Stored' && x.request?.at === first.request!.at)!;
 	expect(ready.request).toEqual(first.request);
 	expect(ready.order?.actual).toEqual(first.request?.order.actual);
@@ -81,6 +117,8 @@ it('counts completed batches separately from log acknowledgements and critical r
 	expect(noReader.review?.note).toContain('0 stamps counted');
 	expect(noReader.review?.box.request?.object).toBe('Receipt');
 	expect(noReader.review?.box.stage).toBe('Ledger');
+	expect(firstMiss(noReader).diagnosis?.pad).toBe(5);
+	expect(evidence(firstMiss(noReader))).toBe('Stamp logged · No batch counted');
 	expect(testBuild(3).review?.note).toContain('2774 stamps counted');
 	expect(values(3, { 8: 0 })[3]).toBe(38.3);
 });

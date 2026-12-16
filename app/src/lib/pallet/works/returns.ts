@@ -32,15 +32,18 @@ export function receiptRack(
 	top: number,
 	card: Mark | undefined,
 	phase: number,
+	input?: Mark['order'],
 ) {
 	stamp(c, sheet, x, top, frames[0][0]);
-	if (!card?.slip) return;
-	const { bays, late } = card.slip;
+	// The incoming stamp is already on the carrier. Only the real reply
+	// can light delivery sources, missing slots or deadline markers.
+	const bays = card?.slip?.bays ?? input?.actual;
+	if (!bays) return;
 	for (let i = 0; i < bays.length && i < sockets.length; i++) {
 		const [dx, dy] = sockets[i];
 		stamp(c, sheet, x + dx, top + dy, frames[skin[bays[i].via]][phase]);
 	}
-	if (late) stamp(c, sheet, x - 39, top - 5, frames[5][phase]);
+	if (card?.slip?.late) stamp(c, sheet, x - 39, top - 5, frames[5][phase]);
 }
 
 export const partArt = '/machines/pallet-parts.png';

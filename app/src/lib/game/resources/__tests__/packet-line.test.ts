@@ -1,6 +1,21 @@
 import { expect, it } from 'vitest';
 import { PacketLine, stockRoute, type Demand } from '../packet-line';
 
+it('keeps overlapping reads and writes of one key distinct through pool and disk waits', () => {
+	const requests = [
+		{ at: 0, key: 7 },
+		{ at: 0, key: 7, put: 2 },
+		{ at: 0, key: 7 },
+		{ at: 0, key: 7, put: 3 },
+	];
+	const run = new PacketLine({ requests }, { ...stockRoute, api: 4, pool: 2 }, 7143).finish();
+	const queued = run.marks.filter((m) => m.op === 'wait');
+	const contents = (pad: number) => queued.filter((m) => m.pad === pad).map((m) => m.waitingFor);
+	expect(contents(1)).toEqual(['read', 'write']);
+	expect(contents(2)).toEqual(['write', 'read', 'write']);
+	expect(run.received.map((r) => r.row?.version)).toEqual([1, 2, 2, 3]);
+});
+
 it('records the destination of simultaneous office-directory reads and writes on the dispatching service', () => {
 	// The even office goes to B and the odd one to A. Swapping only the
 	// lookup rule misses both records without moving either stored row.

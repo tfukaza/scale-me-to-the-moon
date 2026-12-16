@@ -1,7 +1,7 @@
 import { stamp } from '../cargo';
 import { pixelDigits } from '../../factory/traffic-playback';
 import { paper } from '../receipts.json';
-import type { Joint } from '../../game/packet-mark';
+import { packetContents, type Joint } from '../../game/packet-mark';
 import type { Mark } from './types';
 import drawer from './case.json';
 import { frames, ghosts } from './parts.json';
@@ -41,7 +41,7 @@ export function openCase(
 			if (!well) break;
 			const [dx, dy] = drawer.sockets[i];
 			const item = saved ? well.wanted : well.actual;
-			if (mark?.contents === 'receipts') {
+			if (packetContents(mark, saved) === 'receipts') {
 				if (!item && !well.wanted) continue;
 				const light = !item ? drawer.empty : saved || well.fits ? drawer[item.via] : drawer.reject;
 				stamp(c, sheet, center + dx, datum, light);

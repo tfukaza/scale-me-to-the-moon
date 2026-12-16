@@ -275,6 +275,9 @@ export class ModuleTrace {
 			const fault = mark.routeFault;
 			if (!fault) continue;
 			const filter = slot(fault.pad, 'filter');
+			// A skipped reader is identified by its role, so the same receipt
+			// still locates it when the chain is mounted on the opposite side.
+			const output = fault.kind === 'skipped' && fault.source ? slot(fault.pad, fault.source) : fault.output;
 			const stamp =
 				mark.routeStamp === undefined
 					? undefined
@@ -285,7 +288,7 @@ export class ModuleTrace {
 			const inspect = (at: number) => {
 				const frame = this.at(at);
 				const sockets = frame.sockets.map((bay, i) => {
-					const lamp = fault.output === undefined ? bay.blocked : i === fault.output;
+					const lamp = output === undefined ? bay.blocked : i === output;
 					if (i === filter) return { ...bay, stamp, blocked: lamp };
 					return bay.blocked === lamp ? bay : { ...bay, blocked: lamp };
 				});

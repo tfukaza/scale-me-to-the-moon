@@ -1,6 +1,6 @@
 import { videoMetrics as m } from '../../campaign/video-acts';
 import { transcodeMs } from '../../factory/media-jobs';
-import type { Trace } from '../../factory/workload';
+import { serviceFocus, type Trace } from '../../factory/workload';
 import { piece, requestSlip } from '../../game/resources/order';
 import type { Supply } from '../../game/resources/packing-slip';
 import type { Slip } from './fleet-model';
@@ -28,6 +28,12 @@ const pad: Partial<Record<NonNullable<Trace['steps'][number]['kind']>, number>> 
 	stream: 5,
 	olap: 5,
 };
+type Visit = Trace['steps'][number];
+const visitName = (step: Visit) => (step.kind === 'replica' ? 'Replica B' : step.name);
+function describeVisit(step: Visit) {
+	if (step.rejected) return visitName(step) + ' (refused)';
+	return visitName(step) + (step.wait ? ' (' + Math.round(step.wait) + ' ms waiting)' : '');
+}
 function shipment(s: Slip, t: Trace, card: ArchiveCard) {
 	const at = origin(t),
 		key = t.key,
@@ -60,12 +66,14 @@ function shipment(s: Slip, t: Trace, card: ArchiveCard) {
 		: read
 			? [piece(t.op === 'page' ? 0 : 3, key, t.op === 'page' ? t.version : 1, via)]
 			: wanted;
-	const path = t.steps
-		.slice(1)
-		.map((step) => (step.kind === 'replica' ? 'Replica B' : step.name))
-		.join(' → ');
-	const delay = t.steps.reduce((total, step) => total + step.wait, 0);
-	const reason = t.failure?.replace('video ', 'model ') ?? 'No reply.';
+	const path = t.steps.slice(1).map(describeVisit).join(' → ');
+	// Admission refused the predicted wait. Keep the raw engine journal
+	// intact, and describe the decision at the time it was made.
+	const reason =
+		t.failure
+			?.replace('video ', 'model ')
+			.replace('timed out waiting for the row lock', 'would time out waiting for the row lock') ??
+		'No reply.';
 	const message = !t.ok
 		? (stored ? 'Lost after receipt. ' : t.op === 'upload' ? 'No build receipt. ' : '') + reason
 		: early
@@ -79,16 +87,8 @@ function shipment(s: Slip, t: Trace, card: ArchiveCard) {
 					: read
 						? 'Copy delivered.'
 						: 'Built inline and stored.';
-	const text =
-		label +
-		' · ' +
-		message +
-		' ' +
-		elapsed(t) +
-		' ms' +
-		(delay ? ' (' + Math.round(delay) + ' ms waiting)' : '') +
-		' · ' +
-		path;
+	const duration = elapsed(t) + ' ms';
+	const text = label + ' · ' + message + ' ' + duration + (path ? ' · ' + path : '');
 	if (stored) {
 		const start = t.start - transcodeMs(t.sizeMB ?? 0);
 		s.mark(
@@ -136,6 +136,20 @@ function shipment(s: Slip, t: Trace, card: ArchiveCard) {
 		text,
 		stored || !station ? undefined : 1,
 	);
+	if (stamp || early) reply.contents = 'receipts';
+	// The customer still receives the reply at the dock. Point the player
+	// to its own service history, not the last machine to finish another job.
+	const visit = serviceFocus(t);
+	const where = visit?.kind && pad[visit.kind];
+	if (visit && where !== undefined && !t.ok) {
+		reply.diagnosis = { pad: where, summary: message };
+	} else if (visit && where !== undefined && read) {
+		reply.diagnosis = {
+			pad: where,
+			summary:
+				label + ' · ' + duration + ' · ' + visitName(visit) + ' queue ' + Math.round(visit.wait) + ' ms',
+		};
+	}
 	return pack(
 		reply,
 		request,
@@ -210,7 +224,17 @@ export class ArchiveOrders {
 		focus(m.uploadsFailed, this.failed.get('upload') ?? this.failed.get('store'));
 		focus(lostAfterReceipt, this.failed.get('store'));
 		focus(m.failed, this.failed.get('view') ?? this.failed.values().next().value);
-		focus(m.countDelay, this.worst.get('count') ?? this.failed.get('view') ?? this.first.get('view'));
+		const count =
+			this.worst.get('count') ??
+			this.failed.get('count') ??
+			this.failed.get('view') ??
+			this.first.get('view');
+		focus(m.countDelay, count);
+		// An acknowledged stamp without a consumed batch is not a slow
+		// response. Let the player follow the unfinished work to the log.
+		const logged = box(count);
+		if (logged && count?.ok && count.op === 'view' && source(count) === 'stream' && !r[m.viewsCounted])
+			logged.diagnosis = { pad: 5, summary: 'Stamp logged · No batch counted' };
 		focus(m.readyP95, lag('store') ?? lag('upload'));
 		if (pending) {
 			const t = box(pending)!;

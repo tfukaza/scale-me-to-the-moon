@@ -55,7 +55,7 @@ it('lets a full tray bypass a source without inspecting the expected IDs', () =>
 	expect(full[0].order?.actual).toHaveLength(10);
 	expect(full[0].order?.actual.map((p) => p.key)).not.toContain(11);
 	expect(r.marks.filter((m) => m.slip && !m.slip.complete)).toHaveLength(16);
-	expect(evidence(r.marks[run.problem])).toContain('Missing #11');
+	expect(evidence(r.marks[run.problem])).toBe('Crew 1 · Missing #11 · Full tray skipped Filter');
 	expect(r.marks[run.problem].text.match(/full tray skipped/gi)).toHaveLength(1);
 	const flip = [2, 2, 2, 0, 1, 1, 2, 0, 2];
 	expect(landing.measure(flip)).toEqual(r);
@@ -66,6 +66,54 @@ it('lets a full tray bypass a source without inspecting the expected IDs', () =>
 		sockets: board.sockets.map((s) => ({ ...s, title: '?' })),
 	};
 	expect(juniorLine.run(changed, boxFirst, 7143)).toEqual(juniorLine.run(board, boxFirst, 7143));
+});
+
+it('lights only the skipped reader at Finish and Trace, including a mirrored build', () => {
+	for (const [pins, filter] of [
+		[boxFirst, 6],
+		[[2, 2, 2, 0, 1, 1, 2, 0, 2], 1],
+	] as const) {
+		const play = new Playback(landing, pins);
+		const failure = play.receipt.marks[play.problem];
+		expect(failure.at).toBe(4428);
+		expect(failure.routeFault).toEqual({ kind: 'skipped', pad: 1, source: 'filter' });
+		const lit = () => play.modules!.sockets.flatMap((s, i) => (s.blocked ? [i] : []));
+		play.seek(play.receipt.duration);
+		expect(lit()).toEqual([filter]);
+		play.seek(failure.at, play.problem);
+		expect(lit()).toEqual([filter]);
+		// Scrubbing to the same instant shows concurrent work, not a selected fault.
+		play.seek(failure.at);
+		expect(lit()).toEqual([]);
+	}
+});
+
+it('marks a skipped Clone only when its saved box held the missing launch', () => {
+	if (board.load.mode !== 'projection') throw Error();
+	// Nine direct workshops fill the first tray. The next wave also
+	// needs a new launch from the one small workshop saved on write.
+	const load = { ...board.load.load, audiences: [16, ...Array(9).fill(256)], writers: [1, 0, 1], burst: 1 };
+	const card = { ...board, load: { ...board.load, load } };
+	const { marks } = juniorLine.run(card, directFirst, 7143);
+	const deliveries = marks.filter((m) => m.slip);
+	expect(marks.filter((m) => m.handoff?.full)).toHaveLength(6);
+	expect(deliveries.filter((m) => m.slip?.complete)).toHaveLength(2);
+	for (const m of deliveries) {
+		if (m.slip?.complete) expect(m.routeFault).toBeUndefined();
+		else {
+			expect(m.routeFault).toEqual({ kind: 'skipped', pad: 1, source: 'clone' });
+			expect(evidence(m)).toContain('Missing #12 · Full tray skipped Clone');
+		}
+	}
+});
+
+it('does not blame a bypassed Filter that was configured to read no workshops', () => {
+	const { marks } = landing.measure([2, 1, 4, 0, 1, 1, 0, 2, 0]);
+	const full = marks.find((m) => m.handoff?.full)!;
+	const reply = marks.find((m) => m.slip && m.request === full.request)!;
+	expect(reply.text).toContain('No copy or workshop lookup');
+	expect(reply.routeFault).toBeUndefined();
+	expect(evidence(reply)).not.toContain('skipped');
 });
 
 it('keeps a loop, an empty destination and a loose return from running lookups', () => {

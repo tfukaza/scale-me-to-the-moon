@@ -116,7 +116,8 @@ function run(c: Card, pins: readonly number[], seed: number) {
 		const begin = trial.lanes.reserve(2, arrive, work);
 		const done = begin + work;
 		if (begin > arrive)
-			trial.mark(arrive, 2, 'wait', crew, 'Wait ' + (begin - arrive) + ' ms for PostgreSQL', 1, begin);
+			trial.mark(arrive, 2, 'wait', crew, 'Wait ' + (begin - arrive) + ' ms for PostgreSQL', 1, begin).waitingFor =
+				'read';
 		const label =
 			(result.indexed ? 'Index' : 'Scan') +
 			' · ' +

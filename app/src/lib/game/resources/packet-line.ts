@@ -433,20 +433,25 @@ export class PacketLine {
 		this.stats.poolWait = Math.max(this.stats.poolWait, grant.start - t);
 		this.stats.diskWait = Math.max(this.stats.diskWait, slot.start - grant.start);
 		const service = ms(slot.end - slot.start);
+		const operation = d.put ? 'write' : 'read';
 		if (slot.start > t) {
 			const pool = ms(grant.start - t),
 				processor = ms(slot.start - grant.start);
 			const label = 'Pallet ' + (d.key + 1) + ' · Pool wait ' + pool + ' ms. Disk wait ' + processor + ' ms.';
-			this.mark(
+			const waiting = this.mark(
 				pool ? pad : target,
 				'wait',
 				d.key,
 				label,
 				pool ? undefined : source,
 				pool ? grant.start : slot.start,
-			).queue = { pool, processor, service };
+			);
+			waiting.queue = { pool, processor, service };
+			waiting.waitingFor = operation;
 			if (pool && processor)
-				this.at(grant.start, () => this.mark(target, 'wait', d.key, label, source, slot.start));
+				this.at(grant.start, () => {
+					this.mark(target, 'wait', d.key, label, source, slot.start).waitingFor = operation;
+				});
 		}
 		const code = this.address(d);
 		this.at(slot.start, () => {
@@ -454,7 +459,7 @@ export class PacketLine {
 			this.queries.set(d, { busy, serviceMs: service });
 			const mark = this.mark(
 				target,
-				d.put ? 'write' : 'read',
+				operation,
 				d.key,
 				'Pallet ' +
 					(d.key + 1) +

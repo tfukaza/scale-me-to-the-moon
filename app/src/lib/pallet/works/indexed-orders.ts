@@ -55,7 +55,10 @@ export function runIndexed(card: IndexedCard, pins: readonly number[], seed: num
 		const work = units * p.unit;
 		const start = t.lanes.reserve(node, t.now, work);
 		const label = 'Shard ' + (node + 1) + ' · ';
-		if (start > t.now) t.mark(t.now, 2, 'wait', key, label + (start - t.now) + ' ms in queue', 1, start);
+		if (start > t.now) {
+			const wait = t.mark(t.now, 2, 'wait', key, label + (start - t.now) + ' ms in queue', 1, start);
+			if (op !== 'copy') wait.waitingFor = op;
+		}
 		const action = op === 'write' ? 'store row' : op === 'copy' ? 'update index' : 'read';
 		t.mark(start, 2, op, key, label + action + ' · ' + work + ' ms', 1, start + work);
 		return start + work;

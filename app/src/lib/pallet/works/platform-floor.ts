@@ -131,9 +131,13 @@ export function platformFloor(
 				direction(frame, 1),
 			);
 			for (let i = 0; i < paths.length; i++) {
-				const loaded = bays[i].module.input === 'loaded';
-				drawCable(c, all[cableSheet], paths[i], frame.sockets[bays[i].index].phase ? '#cef8e6' : '#90b5d2');
-				tray(c, x + (i ? 92 : -92), y - 6, 0, 1, loaded, loaded);
+				const write = bays[i].module.input === 'loaded';
+				const active = frame.sockets[bays[i].index].phase > 0;
+				drawCable(c, all[cableSheet], paths[i], active ? '#cef8e6' : '#90b5d2');
+				// The red and blue seats identify the lanes while idle. Store
+				// carries its own load on the lift. Echo leaves it at the inlet.
+				const held = write && active && tools[i] === 'echo';
+				tray(c, x + (i ? 92 : -92), y - 6, 0, 1, held, write);
 			}
 		};
 	}

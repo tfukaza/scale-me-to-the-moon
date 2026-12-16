@@ -562,21 +562,16 @@ export function readRequests(t: Trial, w: Wiring, q: Queries) {
 				'Request ' + (i + 1) + ' · ' + action,
 				controller === 0 ? undefined : 0,
 			);
-			if (start > at + 4)
-				t.mark(at + 4, pad, 'wait', key, 'Queued for ' + (start - at - 4) + ' ms', controller, start);
+			const operation = action === 'checkout' ? 'write' : 'read';
+			if (start > at + 4) {
+				const wait = t.mark(at + 4, pad, 'wait', key, 'Queued for ' + (start - at - 4) + ' ms', controller, start);
+				wait.waitingFor = operation;
+			}
 			t.at(
 				start,
 				() => {
 					const result = 'inspect' in plan ? plan.inspect() : plan;
-					t.mark(
-						start,
-						pad,
-						action === 'checkout' ? 'write' : 'read',
-						key,
-						result.text,
-						controller,
-						start + plan.work,
-					);
+					t.mark(start, pad, operation, key, result.text, controller, start + plan.work);
 					const inspected =
 						result.kit &&
 						(result.kit.ordered ? inspectPage : inspectOrder)(

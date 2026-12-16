@@ -13,6 +13,7 @@ import { cargoDeck, ingredientRack, partArt, jointArt, returnArt, receive } from
 import { loom } from './loom';
 import { paintSorter } from '../../factory/floor-conveyor';
 import { floorAspectRatio } from '../../factory/isometric';
+import { packetContents } from '../../game/packet-mark';
 import { messageHopMs } from '../../game/traffic';
 import { departure } from './replay-pace';
 import { vault, vaultArt } from '../vault';
@@ -23,7 +24,7 @@ import { fiber } from '../fiber';
 import { dock, dockSlot, tray, box, stamp } from '../cargo';
 import type { Point } from '../../game/polyline';
 import type { Playback } from './playback';
-import type { Pad } from './types';
+import type { Mark, Pad } from './types';
 import parts from './switchbank.json';
 import { alignedSpan } from '../../factory/pixel-density';
 import { deckTileSheet } from '../../factory/deck-sprites';
@@ -236,6 +237,21 @@ export function geometry(
 	}
 	return { unit, b, positions };
 }
+// A lookup brings its address on an empty tray. Only the lift can
+// fill it. Other waits keep their cartons, including queued writes.
+export function waitingStack(c: CanvasRenderingContext2D, x: number, y: number, waiting: readonly Mark[]) {
+	for (let j = 0; j < Math.min(3, waiting.length); j++) {
+		const mark = waiting[j];
+		if (mark.waitingFor === 'read') {
+			tray(c, x, y, mark.key % 3, 1, false, false);
+			y -= 7;
+		} else {
+			box(c, x, y, mark.key % 3, 1);
+			y -= 11;
+		}
+	}
+}
+
 const noop = () => {};
 export function printFloor(
 	canvas: HTMLCanvasElement,
@@ -441,7 +457,7 @@ export function printFloor(
 									play.dispatched,
 									reply,
 									step,
-									play.preview?.contents,
+									packetContents(play.preview, true),
 								);
 								break;
 							}
@@ -628,8 +644,12 @@ export function printFloor(
 					}
 				c.globalAlpha = 1;
 				if (s.kind !== 'queue' && s.kind !== 'app') {
-					for (let j = 0; j < Math.min(3, s.waiting.length); j++)
-						box(c, x - 51, y + 13 - 11 * j, s.waiting[j].key % 3, 1);
+					if (s.waiting.length) {
+						// Keep the top tray clear of the fork. The warehouse landing
+						// is one tray pitch (32 across, 19 down) from its lift.
+						const warehouse = s.kind === 'store' || s.kind === 'replica';
+						waitingStack(c, x - (warehouse ? 67 : 51), y + (warehouse ? 10 : 13), s.waiting);
+					}
 					if (s.reject) {
 						const f = reduced ? 0.55 : (now - s.reject.at) / span;
 						box(c, x - 54 - Math.round(17 * f), y + 11 + Math.round(43 * f * f), s.reject.key % 3, 2);

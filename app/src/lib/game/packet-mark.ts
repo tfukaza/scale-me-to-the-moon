@@ -43,6 +43,8 @@ export interface Mark {
 	order?: Inspection;
 	/** Ordered paper records use their stamped key instead of a part silhouette. */
 	contents?: 'receipts';
+	/** Evidence to inspect at the responsible station. The delivery keeps its real endpoint. */
+	diagnosis?: { readonly pad: number; readonly summary: string };
 	/** A sampled input to this delivery, kept distinct from the customer's verdict. */
 	input?: { label: string; text: string; order: Inspection; empty?: string };
 	band?: number;
@@ -63,6 +65,8 @@ export interface Mark {
 	/** Actual exposed stock after a cache mutation or when a storage slot opens. */
 	shelf?: readonly { key: number; version: number }[];
 	queue?: { pool: number; processor: number; service: number };
+	/** The storage operation requested at admission, before the row is looked up. */
+	waitingFor?: 'read' | 'write';
 	/** Physical CPU socket reserved on this pad, zero-based even across empty bays. */
 	cpu?: number;
 	/** Destination chosen at dispatch, before the next machine admits the call. */
@@ -78,7 +82,7 @@ export interface Mark {
 	/** Origin of a failed delivery. The receipt itself still arrives at the dock. */
 	routeFault?: {
 		pad: number;
-		kind: 'reversed' | 'missing' | 'duplicate' | 'unwired' | 'owner';
+		kind: 'reversed' | 'missing' | 'duplicate' | 'unwired' | 'owner' | 'skipped';
 		output?: number;
 		source?: 'filter' | 'clone';
 	};
@@ -94,4 +98,11 @@ export interface Mark {
 	until?: number; // end of sustained work, optional
 	/** Records the outcome of an earlier timed operation without starting another one. */
 	completesService?: boolean;
+}
+
+/** Uploading parts can return a paper receipt. A slip on the return leg
+ * must never replace the contents of the original request. */
+export function packetContents(mark: Mark | undefined, outgoing: boolean) {
+	if (outgoing && mark?.request && mark.request.object !== 'Receipt') return undefined;
+	return mark?.contents;
 }

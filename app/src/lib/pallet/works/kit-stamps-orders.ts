@@ -281,7 +281,7 @@ function rush(t: Trial, p: Plan, wave: NonNullable<Desk['wave']>, bins: Inventor
 					'Counter busy for ' + (start - at - 2 * hop) + ' ms',
 					gateway,
 					start,
-				);
+				).waitingFor = 'read';
 			t.at(start, () => {
 				const kit = inspectOrder([item], missing ? [] : bins.clone(key), elapsed, 200);
 				t.count(redirect ? 'redirects' : 'orders', Number(kit.slip.complete && !kit.slip.late));

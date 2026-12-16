@@ -17,6 +17,7 @@ export const passes = (check: Check) =>
 export const amount = (v: number) => (Number.isFinite(v) ? String(Number(v.toFixed(2))) : '—');
 /** Keep the full event in the log. Only shorten a failure when its cause is known from the delivery. */
 export function evidence(mark: Mark): string {
+	if (mark.diagnosis) return mark.diagnosis.summary;
 	const { request, slip, order, text } = mark;
 	if (!request?.recipient || !slip || mark.op !== 'reply' || (slip.complete && !slip.late)) return text;
 	let reason = request.recipient;
@@ -26,6 +27,8 @@ export function evidence(mark: Mark): string {
 		const missing = order.wanted.find((p) => !order.actual.some((a) => p.part === a.part && p.key === a.key));
 		if (!missing) return text;
 		reason += ' · Missing #' + missing.key;
+		if (mark.routeFault?.kind === 'skipped' && mark.routeFault.source)
+			reason += ' · Full tray skipped ' + (mark.routeFault.source === 'filter' ? 'Filter' : 'Clone');
 	}
 	if (slip.late) {
 		const ms = slip.lateByMs;

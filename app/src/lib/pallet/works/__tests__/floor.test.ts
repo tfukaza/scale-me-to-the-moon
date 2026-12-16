@@ -1,5 +1,24 @@
-import { expect, it } from 'vitest';
-import { geometry } from '../floor';
+import { expect, it, vi } from 'vitest';
+import { geometry, waitingStack } from '../floor';
+import type { Mark } from '../types';
+
+it('stacks a shallow read tray between a write carton and an unclassified parcel', () => {
+	const drawImage = vi.fn<(image: CanvasImageSource, ...coords: number[]) => void>();
+	const pen: Pick<CanvasRenderingContext2D, 'drawImage'> = { drawImage };
+	const wait: Mark = { pad: 2, at: 10, until: 30, op: 'wait', key: 1, text: '' };
+	waitingStack(pen as CanvasRenderingContext2D, 100, 100, [
+		{ ...wait, waitingFor: 'write' },
+		{ ...wait, waitingFor: 'read' },
+		wait,
+		{ ...wait, waitingFor: 'read' },
+	]);
+	// Same address, distinct atlas rows. The fourth wait is behind the visible stack.
+	expect(drawImage.mock.calls.map(([, column, row, , , , y]) => [column, row, y])).toEqual([
+		[44, 224, 65],
+		[44, 260, 55],
+		[44, 224, 47],
+	]);
+});
 
 it.each([
 	[320, 720, 2],
