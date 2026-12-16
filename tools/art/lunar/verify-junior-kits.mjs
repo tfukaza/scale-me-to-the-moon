@@ -12,6 +12,8 @@ async function run(width, height, deviceScaleFactor) {
 		reducedMotion: 'reduce',
 	});
 	const errors = [];
+	// Keep the same running build while other desktop checks edit the checkout.
+	await page.routeWebSocket('**/*', () => {});
 	page.on('pageerror', (err) => errors.push(err.message));
 	page.on('console', (message) => {
 		if (message.type() === 'error') errors.push(message.text());

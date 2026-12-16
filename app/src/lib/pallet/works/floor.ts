@@ -340,6 +340,7 @@ export function printFloor(
 	const order = coords.map((_, i) => i).sort((i, j) => coords[i].y - coords[j].y);
 	const storage = coords.map(({ x, y }) => intake(c, all[statusArt], all[receiptArt], x, y, 'pallet'));
 	const lines = new Map<number, ReturnType<typeof fiber>>();
+	const links = new Map<number, ReturnType<ReturnType<typeof fiber>['switchable']>>();
 	const aprons = coords.map((): (() => void)[] => []);
 	const platforms = new Map<number, ReturnType<typeof platformFloor>>();
 	for (const platform of platformsFor(shift.card))
@@ -369,7 +370,8 @@ export function printFloor(
 			runs[k],
 			play.flights.duplex.has(key),
 		);
-		cable.install();
+		if (play.flights.cuts.has(key)) links.set(key, cable.switchable());
+		else cable.install();
 		if (platforms.has(i)) aprons[i].push(() => cable.frontPlug(c, false));
 		if (platforms.has(j)) aprons[j].push(() => cable.frontPlug(c, true));
 		lines.set(key, cable);
@@ -475,9 +477,11 @@ export function printFloor(
 	return (now: number, reduced: boolean, preview?: PlacementPreview) => {
 		if (surface) c.clearRect(0, 0, b.w, b.h);
 		c.drawImage(ground, 0, 0);
+		for (const [key, draw] of links) draw(c, play.flights.disconnected(key, now));
 		const screen = play.pace.screenAt(now);
 		const t = reduced ? 0 : screen;
 		for (const f of play.flights.visible) {
+			if (play.flights.disconnected(f.cable, now)) continue;
 			const palette = play.flights.duplex.has(f.cable) ? duplexLight : light;
 			lines.get(f.cable)?.pulse(
 				c, f.elapsed, f.reverse, f.mixed ? palette.fault : palette[f.hue], f.strength,
@@ -780,8 +784,8 @@ export function printFloor(
 						const warehouse = s.kind === 'store' || s.kind === 'replica';
 						waitingStack(c, x + (warehouse ? waitingDock.x : -51), y + (warehouse ? waitingDock.y : 13), s.waiting);
 					}
-					// A refused receipt trips the dock's empty stop. No parcel was ejected.
-					if (s.reject && !(s.kind === 'client' && s.reject.contents === 'receipts')) {
+					// Rejected receipts and obsolete parts stay in the dock's latches.
+					if (s.reject && !(s.kind === 'client' && (s.reject.contents === 'receipts' || s.reject.stale?.length))) {
 						const f = reduced ? 0.55 : (now - s.reject.at) / span;
 						box(c, x - 54 - Math.round(17 * f), y + 11 + Math.round(43 * f * f), s.reject.key % 3, 2);
 					}

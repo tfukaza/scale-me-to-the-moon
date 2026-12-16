@@ -73,7 +73,9 @@ export function connections(
 	traffic = trafficMarks(receipt),
 ) {
 	const pairs = new Map<number, [number, number]>();
-	for (const { from, pad } of traffic) {
+	for (const m of traffic) {
+		const { pad } = m;
+		const from = m.cutFrom ?? m.from;
 		if (
 			from === undefined ||
 			from === pad ||
@@ -198,7 +200,7 @@ export class StationView {
 		this.pickup = this.worker?.pickup ?? [];
 		let previousWrite: Stroke | undefined;
 		for (const receipt of marks) {
-			if (receipt.pad !== indexOnDeck) continue;
+			if (receipt.pad !== indexOnDeck || receipt.cutFrom !== undefined || receipt.cutAt !== undefined) continue;
 			const m = receipt;
 			// A measured service always occupies its real interval. Brief
 			// acknowledgement strokes should finish before the next handoff.

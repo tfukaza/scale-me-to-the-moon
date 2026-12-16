@@ -10,7 +10,8 @@ export function trafficMarks(receipt: Receipt): readonly Mark[] {
 	for (const fitting of receipt.fitted ?? []) if (fitting.activity) logs.add(fitting.activity);
 	if (!logs.size) return receipt.marks;
 	const marks = new Set(receipt.marks);
-	for (const log of logs) for (const m of log) if (m.from !== undefined) marks.add(m);
+	for (const log of logs) for (const m of log)
+		if (m.from !== undefined || m.cutFrom !== undefined) marks.add(m);
 	// Journal order is also the stable route order for the installed cables.
 	return [...marks];
 }
@@ -51,6 +52,7 @@ export interface Flight {
 export class FlightTrace {
 	readonly legs: Flight[] = [];
 	readonly visible: Flight[] = [];
+	readonly cuts = new Map<number, Mark[]>();
 	/** Light two strands only where traffic actually crosses in flight. */
 	readonly duplex = new Set<number>();
 	private time = -Infinity;
@@ -62,6 +64,12 @@ export class FlightTrace {
 	) {
 		for (const m of marks) {
 			const { from, pad } = m;
+			if (m.cutFrom !== undefined) {
+				const key = Math.min(m.cutFrom, pad) * 10 + Math.max(m.cutFrom, pad);
+				if (!this.cuts.has(key)) this.cuts.set(key, []);
+				this.cuts.get(key)!.push(m);
+				continue;
+			}
 			if (from === undefined || from === pad) continue;
 			const start = departure(m),
 				end = arrival(m);
@@ -96,8 +104,14 @@ export class FlightTrace {
 			if (f.start === f.end) continue;
 			const lane = 2 * f.cable + Number(f.reverse);
 			if ((ends.get(lane ^ 1) ?? 0) > f.start) this.duplex.add(f.cable);
-			ends.set(lane, Math.max(f.end, ends.get(lane) ?? 0));
+			ends.set(lane, Math.max(f.mark.cutAt ?? f.end, ends.get(lane) ?? 0));
 		}
+	}
+
+	disconnected(key: number, now: number) {
+		const cuts = this.cuts.get(key);
+		if (cuts) for (const cut of cuts) if (cut.at <= now && now < (cut.until ?? Infinity)) return true;
+		return false;
 	}
 
 	seek(now: number) {
@@ -117,6 +131,7 @@ export class FlightTrace {
 				prior &&
 				prior.start === f.start &&
 				prior.end === f.end &&
+				prior.mark.cutAt === f.mark.cutAt &&
 				prior.cable === f.cable &&
 				prior.reverse === f.reverse
 			) {
@@ -136,6 +151,7 @@ export class FlightTrace {
 		}
 		let size = 0;
 		for (const f of this.visible) {
+			if (f.mark.cutAt !== undefined && now >= f.mark.cutAt) continue;
 			const fade = Math.max(0, (screen - f.landed) / f.hold);
 			if (fade >= 1) continue;
 			f.hue = f.refusedAt !== undefined && now >= f.refusedAt ? 'fault' : f.emitted;

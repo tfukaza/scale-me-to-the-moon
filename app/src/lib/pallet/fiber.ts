@@ -102,16 +102,50 @@ export function fiber(
 		if (frontOnly && facing !== 'right' && facing !== 'bottom') return;
 		ctx.drawImage(images[jackSprite(facing, false)], p.x - jackOrigin.x, p.y - jackOrigin.y);
 	}
+	function install(ctx = c, color = jacket) {
+		drawCable(ctx, images[cableSheet], points, color);
+		plug(false, ctx);
+		plug(true, ctx);
+	}
 	return {
 		// Wide platforms cover the rear jacks, but a jack on the apron
 		// belongs in front of the base, like the plug on a rackmount.
 		frontPlug(ctx: Pen, end: boolean) {
 			plug(end, ctx, true);
 		},
-		install() {
-			drawCable(c, images[cableSheet], points, jacket);
-			plug(false);
-			plug(true);
+		install,
+		/** Only a fiber with a measured fault needs a replaceable jacket.
+		 * Cut its own plane so the deck and crossing fibers stay intact. */
+		switchable() {
+			const xs = points.map((p) => p.x), ys = points.map((p) => p.y);
+			const x = Math.min(...xs) - 32, y = Math.min(...ys) - 32;
+			function layer(broken: boolean) {
+				const plane = document.createElement('canvas');
+				plane.width = Math.max(...xs) - x + 32;
+				plane.height = Math.max(...ys) - y + 32;
+				const pen = plane.getContext('2d')!;
+				pen.imageSmoothingEnabled = false;
+				pen.translate(-x, -y);
+				install(pen, broken ? '#dc5e52' : jacket);
+				if (broken && samples.length >= 32) {
+					const middle = Math.floor(samples.length / 2);
+					// Remove a short sleeve along the same curve used by the pulses.
+					for (let i = middle - 5; i <= middle + 5; i++)
+						pen.clearRect(samples[i].x - 5, samples[i].y - 5, 11, 11);
+					for (const i of [middle - 11, middle + 11]) {
+						const tip = samples[i];
+						pen.fillStyle = '#242932';
+						pen.fillRect(tip.x - 3, tip.y - 3, 7, 7);
+						pen.fillStyle = '#ff695e';
+						pen.fillRect(tip.x - 2, tip.y - 2, 5, 5);
+						pen.fillStyle = '#ffe9c4';
+						pen.fillRect(tip.x - 1, tip.y - 1, 3, 3);
+					}
+				}
+				return plane;
+			}
+			const intact = layer(false), severed = layer(true);
+			return (ctx: Pen, cut: boolean) => ctx.drawImage(cut ? severed : intact, x, y);
 		},
 		pulse(
 			ctx: Pen,

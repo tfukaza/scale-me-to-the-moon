@@ -2100,6 +2100,11 @@
 			{#each campaign ? receipt.marks.slice(0, at + 1) : receipt.marks as m, i}
 				<button
 					class="entry"
+					data-op={m.op}
+					data-at={m.at}
+					data-station={m.pad}
+					data-stage={m.stage}
+					data-commit={m.completesService}
 					class:missed={missed(m)}
 					class:chosen={i === selectedMark}
 					onclick={() => jump(i)}

@@ -40,6 +40,27 @@ it('uses the recorded flight instead of assuming the last four milliseconds of a
 	}
 });
 
+it('stops a severed pulse where it was cut without lighting the far socket', () => {
+	const trace = new FlightTrace([{ ...packet, cutAt: 8 }], pace);
+	for (const t of [7, 8, 12, 7, 12]) {
+		trace.seek(t);
+		expect(trace.visible.length).toBe(Number(t < 8));
+		if (t < 8) expect(trace.visible[0].elapsed).toBeCloseTo(messageHopMs / 2);
+	}
+});
+
+it('isolates a broken fiber from an offline writer including during rewind', () => {
+	const play = run('breaking-news/3');
+	for (const at of [0, 149, 150, 229, 230, 260, 300, 165, 335]) {
+		play.seek(at);
+		expect(play.flights.disconnected(23, at)).toBe(at >= 150 && at < 230);
+		expect(play.flights.disconnected(12, at)).toBe(false);
+		expect(play.stations[3].loss).toBeUndefined();
+		expect(!!play.stations[2].loss).toBe(at >= 260);
+	}
+	expect(play.flights.legs.some((f) => f.mark.op === 'off')).toBe(false);
+});
+
 it('keeps distinct jobs with the same key while merging repeated references to one sampled transfer', () => {
 	const other = { ...packet, deliveryId: 15 };
 	const reverse: Mark = { ...packet, from: 1, pad: 0, op: 'reply' };

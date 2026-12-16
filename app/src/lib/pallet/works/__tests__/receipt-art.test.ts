@@ -7,11 +7,13 @@ import drawer from '../case.json';
 import { campaign } from '../course';
 import { jobStamp } from '../job-stamp';
 import { juniorLine } from '../junior-line';
+import { juniorRecords } from '../junior-records';
 import { Playback } from '../playback';
+import { frames as pieces } from '../parts.json';
 import { frames } from '../returns.json';
 import type { Mark } from '../types';
 import { uplink } from '../uplink';
-import { frames as liftFrames } from '../uplink.json';
+import { frames as liftFrames, sockets } from '../uplink.json';
 import { builds } from './course-fixture';
 import { lineWins } from './junior-line-fixture';
 
@@ -134,6 +136,58 @@ it('an echo without storage still trips both missing-part stops', () => {
 	expect(run.liftReply?.stage).toBeUndefined();
 	expect(dock.sprites(machine)).toEqual([liftFrames[10].slice(0, 4)]);
 	expect(dock.sprites(rack)).toEqual([frames[4][5].slice(0, 4), frames[4][5].slice(0, 4)]);
+});
+
+it('clamps just the old tank on its own moving socket, including when rewinding', () => {
+	const shift = campaign.find((s) => s.key === 'kits/product-catalog/3')!;
+	const stale = new Playback(shift, [33, 2, 0]);
+	const dock = (run: Playback, at: number, moving = true) => {
+		const view = paint();
+		view.dock(run, at, moving);
+		return view;
+	};
+	expect(dock(stale, 239).sprites(rack)).toEqual([]);
+	const trace = dock(stale, 240, false);
+	expect(stale.liftReply?.stale).toEqual([2]);
+	const [dx, dy] = sockets[5][2];
+	const expected = (sheet: HTMLImageElement, frame: number[]) => {
+		const [sx, sy, w, h, u, v] = frame;
+		return [sheet, sx, sy, w, h, 160 + dx + u, 150 + dy + v - 16, w, h];
+	};
+	expect(trace.pen.drawImage.mock.calls.slice(-3)).toEqual([
+		expected(rack, frames[6][5]),
+		expected(parts, pieces[4][5]),
+		expected(rack, frames[7][5]),
+	]);
+	const up = dock(stale, 252);
+	expect(up.sprites(rack)).toEqual(trace.sprites(rack));
+	expect(dock(stale, 290).sprites(rack)).toEqual([]);
+	expect(dock(stale, 252).pen.drawImage.mock.calls).toEqual(up.pen.drawImage.mock.calls);
+	for (const mode of [0, 2]) {
+		const fresh = dock(new Playback(shift, [33, mode, 1]), 264, false);
+		expect(fresh.sprites(parts)).toEqual(trace.sprites(parts));
+		expect(fresh.sprites(rack)).toEqual([]);
+	}
+});
+
+it('clamps the stale price returned after an in-flight fill overtakes eviction', () => {
+	const auction = juniorRecords.cards.find((s) => s.id === 'auction-night' && s.goal === 2)!;
+	if (auction.work.op !== 'guard') throw Error('Expected bids');
+	const reads = [
+		{ at: 129, key: 0, expected: 60 },
+		{ at: 129, key: 0, expected: 60 },
+		{ at: 140, key: 0, expected: 80 },
+	];
+	const work = { ...auction.work, reads };
+	const r = juniorRecords.run({ ...auction, work }, [3, 1, 1, 1, 1], 7143);
+	const stale = r.marks.find((m) => m.request?.at === 140)!;
+	expect(stale.order?.actual[0]).toMatchObject({ revision: 60, via: 'cache' });
+	const view = paint();
+	view.lift(stale, true);
+	expect(view.sprites(rack)).toEqual([]);
+	view.lift(stale);
+	expect(view.sprites(rack)).toEqual([frames[6][5].slice(0, 4), frames[7][5].slice(0, 4)]);
+	expect(view.sprites(parts)).toEqual([pieces[4][5].slice(0, 4)]);
 });
 
 it('raises all ten receipts with their sources, without revealing the delivery on dispatch', () => {

@@ -150,9 +150,14 @@ export function uplink(
 	for (let i = 0; i < nests.length && i < order.wells.length; i++) {
 		const well = order.wells[i];
 		const [dx, dy] = nests[i];
+		// The jaws bolt onto the carriage. An obsolete part rises between
+		// them, behind the near lip. A missing part still gets an empty stop.
+		const stale = well.actual && delivery?.stale?.includes(i);
+		if (stale) stamp(c, returns, x + dx, y + dy, stops[6][step]);
 		if (drop) aperture(c, x + dx, y - 16 + dy, 14);
 		if (well.actual) stamp(c, parts, x + dx, y + dy + drop, pieces[well.actual.part][step]);
 		else if (well.wanted) stamp(c, returns, x + dx, y + dy + drop, stops[4][step]);
 		if (drop) c.restore();
+		if (stale) stamp(c, returns, x + dx, y + dy, stops[7][step]);
 	}
 }
