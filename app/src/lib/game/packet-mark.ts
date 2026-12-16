@@ -8,6 +8,17 @@ export interface ModelTray {
 	readonly right: readonly number[];
 	readonly linkedLeft: boolean;
 	readonly linkedRight: boolean;
+	/** Components of the inner assembly. A number is the key index on a
+	 * metal tag. Absent fields contain a copy of the part. */
+	readonly recipe?: {
+		readonly engines: readonly { tank?: number; nozzle?: number }[];
+		readonly focus?: number;
+		readonly changes: readonly ('tank' | 'nozzle' | 'cone')[];
+		readonly engineWrites: number;
+		readonly productWrites: number;
+		readonly affected: number;
+		readonly reads: number;
+	};
 	readonly models: readonly number[];
 	readonly description: string;
 	readonly inspected: readonly number[];
@@ -68,6 +79,7 @@ export interface Mark {
 	comparison?: Joint;
 	models?: ModelTray;
 	component?: number;
+	assembly?: 'engine' | 'rocket';
 	/** Slots with a physical item that failed the revision check. */
 	stale?: readonly number[];
 	/** Contents of this customer's saved box before serving this exact request. */

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { readFilter } from './platform';
 	import type { OrderCard } from './types';
+	import RecipeIcon from './RecipeIcon.svelte';
 	import { frames } from './parts.json';
 
 	let {
@@ -19,6 +20,8 @@
 		compact: boolean;
 	} = $props();
 
+	const first = $derived(card.controls?.[slots[0]]);
+	const recipe = $derived(first?.kind === 'switch' ? first.ingredient : undefined);
 	const filter = $derived(slots.find((i) => card.controls?.[i].kind === 'filter'));
 	const rail = $derived(filter === undefined ? undefined : card.controls?.[filter]);
 	const switches = $derived(slots.filter((i) => card.controls?.[i].kind === 'switch'));
@@ -80,13 +83,14 @@
 		</div>
 	{/if}
 	{#if switches.length}
-		<div class="switches">
+		<div class="switches" class:recipe={!!recipe}>
 			{#each switches as i}
 				{@const socket = card.sockets[i]}
 				{@const control = card.controls?.[i]}
 				{@const value = pins[i]}
 				{#if control?.kind === 'switch'}
 					{@const next = (value + 1) % socket.options.length}
+					{#if recipe && i !== slots[0]}<b aria-hidden="true">+</b>{/if}
 					<button
 						class:lit={!!value}
 						class:inset={filter !== undefined}
@@ -96,11 +100,24 @@
 						title={socket.help}
 						onclick={() => place(i, next)}
 					>
+						{#if control.ingredient}
+							<div class="piece"><RecipeIcon kind={control.ingredient.part} /></div>
+						{/if}
 						<small>{control.label}</small>
-						<span>{control.settings?.[value] ?? socket.options[value]}</span>
+						<span class:tag={control.ingredient && value}>
+							{#if control.ingredient && value}<RecipeIcon kind="key" />{/if}
+							{control.settings?.[value] ?? socket.options[value]}
+						</span>
 					</button>
 				{/if}
 			{/each}
+			{#if recipe}
+				{@const output = recipe.into}
+				<b aria-hidden="true">→</b>
+				<div class="product" role="img" aria-label={output} title={output}>
+					<RecipeIcon kind={output} />
+				</div>
+			{/if}
 		</div>
 	{/if}
 </div>
@@ -220,5 +237,31 @@
 		flex-direction: row;
 		gap: 8px;
 		min-height: 34px;
+	}
+	.recipe {
+		align-items: center;
+		gap: 1px;
+	}
+	.switches.recipe button {
+		min-width: 50px;
+		padding-inline: 2px;
+	}
+	.tag {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+	}
+	.recipe b {
+		font: var(--game-label);
+		color: #a6c1cd;
+	}
+	.piece,
+	.product {
+		display: grid;
+		place-items: center;
+		height: calc(24 * var(--art-unit));
+	}
+	.product {
+		margin-inline: 3px;
 	}
 </style>

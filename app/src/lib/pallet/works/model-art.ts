@@ -3,6 +3,7 @@ import type { ModelTray } from '../../game/packet-mark';
 import { colorTape } from '../../factory/lunar-crates';
 import { cone, engines, rockets as shapes, links, height } from './models.json';
 import { frames, sockets } from './returns.json';
+import { frames as parts } from './parts.json';
 import drawer from './case.json';
 
 export const modelArt = '/machines/pallet-models.png';
@@ -58,10 +59,29 @@ export function modelCase(
 	tray: ModelTray,
 	rows: boolean,
 	phase: number,
+	ingredients?: Sheet,
 ) {
 	const base = Math.round(y) + drawer.offset + 16;
 	const center = Math.round(x);
 	stamp(c, sheet, center, base, drawer.case);
+	if (rows && ingredients && tray.recipe) {
+		// A key opens the shared row. Only an embedded engine occupies
+		// a separate well for every rocket on the rack.
+		const inner = tray.recipe;
+		for (let i = 0; i < inner.engines.length; i++) {
+			const [dx, dy] = drawer.sockets[i];
+			const at = center + dx,
+				top = base + dy;
+			const { tank, nozzle } = inner.engines[i];
+			if (i === inner.focus) stamp(c, sheet, at, base, drawer.primary);
+			if (tank === undefined) stamp(c, ingredients, at, top - 23, parts[4][5]);
+			else stamp(c, models, at, top - 23, links[tank]);
+			if (nozzle === undefined) stamp(c, ingredients, at, top, parts[2][5]);
+			else stamp(c, models, at, top, links[nozzle]);
+			if (tray.linkedRight) stamp(c, models, at, top + 16, links[i]);
+		}
+		return;
+	}
 	for (const row of tray.rows) {
 		const [dx, dy] = drawer.sockets[row.id];
 		const model = tray.models[row.id];

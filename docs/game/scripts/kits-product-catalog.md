@@ -17,3 +17,19 @@ RowStore holds the model slots. Shared Trial reservations govern reads and edits
 Add a dedicated well for each type the factory should keep. Test the capsule order before the new solar array arrives. A missing well discards that piece. Even an unused well takes space on every wide row. Compare the row you built with a second table or a flexible field using the same demand.
 
 The game charges four milliseconds per configured well on a fixed row, including empty wells. This isolates a width tradeoff. This workload leaves the physical storage of PostgreSQL null values out of scope. JSONB is the flexible example. The study does not benchmark database products.
+
+## Extra shifts at the rocket press
+
+Where should a shared part live? Six crews each want their own rocket. The press fits a tank to a nozzle, then adds a cone to the finished engine. One PostgreSQL database holds all the plans. Each socket in a plan can hold the piece itself or a tag with its key. A tag asks PostgreSQL for that row at build time. It still works inside a copied engine.
+
+First a cone changes. Two plans use it. Watch one rocket before the change, then the line of six orders. Can the last crew leave in 180 ms? Try changing just one socket. Compare how many rows each crew needs and how many rows the change touches.
+
+Next a nozzle changes. Both engine plans use it and each engine goes into three rockets. Saving the correction has to take just 15 ms. The crews will now wait 240 ms. Trace a copy from the nozzle through an engine to a rocket. Where could you stop the rewrite?
+
+Finally the nozzle and one tank change together. Three crews use that tank. Saving both corrections gets 36 ms. Try your previous design again. If you need two ingredients together, what else could you share?
+
+## Model and review notes
+
+Reuse the two-input press, blueprint drawer, shared clock, reservations, packing slips and the optional campaign bench. The shared record store owns nested copies, key resolution and atomic rewrites. The application reads one requested plan, reserves the PostgreSQL lane and the two assembly strokes, then compares actual ingredient identities and revisions against the order. Profiles supply recipes, orders, corrections and limits. The known dependencies charge 7 ms per distinct changed row. A keyed row costs 16 ms, a press stroke costs 12 ms and a fiber hop costs 4 ms. All costs are fictional. A key inside a copied document is resolved by the application. A separate table can enforce a foreign key. Neither needs another server.
+
+Every build reads a sample, waits for the transaction to finish and serves the same six crews together. The limits change grading only. Saving faster does not move the start of the rush. Keep delivery correctness separate from the choice of representation. Each shift adds pressure to the previous design while leaving the same four sockets available.

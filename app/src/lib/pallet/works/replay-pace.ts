@@ -105,6 +105,12 @@ export class ReplayPace implements ReplayScale {
 			if (probe && refill && refill.at - probe.at <= 100) cover(departure(probe), refill.at + settle, 2);
 		}
 		for (const m of marks) {
+			// An intermediate product can stay in the press for the next
+			// stroke. Follow the first of each kind even without a fiber hop.
+			if (m.assembly && m.until !== undefined && !seen.has(m.assembly)) {
+				seen.add(m.assembly);
+				cover(m.at, m.until, 2);
+			}
 			// A blocked lookup may have no downstream hop. Spend the same
 			// window on the restricted read when it bypasses the Filter.
 			if (m.accessPath && m.until !== undefined) {

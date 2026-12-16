@@ -36,9 +36,8 @@ function front(mesh) {
 	return mesh;
 }
 
-function tooling(m, index) {
+function tooling(m, index, [gap, lift, stroke], accessory) {
 	nodeRack(m, 1);
-	const [gap, lift, stroke] = stops[index];
 	const pin = bed + stroke * pixel;
 	const crown = bed + 69;
 	const signal = index >= 6 ? lamp(0xff493c) : index === 5 ? lamp(0x7eff97) : index ? lamp(0xffc060) : pewter;
@@ -73,6 +72,7 @@ function tooling(m, index) {
 		post(dx, inset, bed + rise, 9, 1, dark);
 		ring(dx, inset, bed + rise, gap ? 9 : 11, 1, gap ? nickel : edge);
 	}
+	accessory?.({ bed, inset, pixel, box, post, ring });
 
 	// A failed fit trips a sprung stop between the two ways. Leave it
 	// latched after the carriers separate so both keys remain inspectable.
@@ -113,6 +113,6 @@ function tooling(m, index) {
 	}
 }
 
-export function pressFrame(index) {
-	return releaseFrame((m) => tooling(m, index), 160, 176, 80, 122, 6).data;
+export function pressFrame(index, stop = stops[index], accessory) {
+	return releaseFrame((m) => tooling(m, index, stop, accessory), 160, 176, 80, 122, 6).data;
 }

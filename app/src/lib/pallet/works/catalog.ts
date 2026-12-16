@@ -1,4 +1,5 @@
 import { cronJobs } from './cron-jobs';
+import { crafting } from './crafting';
 import { blueprints } from './blueprints';
 import { kits, joins } from './packages';
 import { fleet } from './fleet';
@@ -100,7 +101,7 @@ const workshop = [
 	...register(juniorIndex),
 ];
 // A separate bench can change the available sockets without changing the core campaign.
-const benches = register(platformLab);
+const benches = [...register(platformLab), ...register(crafting)];
 export const kitShifts: Shift[] = shifts.map((s) => {
 	const entry = workshop.find((e) => e.card.id === s.card.id && e.card.goal === s.card.goal);
 	if (!entry) throw new Error('Missing kit board ' + s.key);

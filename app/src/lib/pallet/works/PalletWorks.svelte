@@ -9,6 +9,7 @@
 	import WorkshopCue from './WorkshopCue.svelte';
 	import type { Lesson, Cue } from './tutorial';
 	import { isDispatch, routePin, platformsFor, platformMount, readFilter, tierRise } from './platform';
+	import RecipeTrace from './RecipeTrace.svelte';
 	import FloorControls from './FloorControls.svelte';
 	import GameWindow from '$lib/ui/GameWindow.svelte';
 	import { mountShellLoop } from '$lib/ui/GameShell.svelte';
@@ -382,6 +383,8 @@
 			})
 			.join(' · '),
 	);
+	const recipe = $derived(play.preview?.models?.recipe);
+	const committedAt = $derived(recipe ? receipt.marks.find((m) => m.models?.edit === 'commit')?.at : undefined);
 	const editing = $derived(!!stamp?.models?.edit);
 	const viewingRows = $derived(card.cargo === 'models' && (editing || saved || !delivery));
 	const editSteps = $derived(receipt.marks.flatMap((m, i) => (m.models?.edit ? [i] : [])));
@@ -398,7 +401,9 @@
 			: editing
 				? stamp?.text
 				: viewingRows
-					? (delivery?.models ?? play.preview?.models)?.description
+					? inside && recipe
+						? recipe.engines.length + (play.preview?.models?.linkedRight ? ' shared engine rows' : ' embedded engines')
+						: (delivery?.models ?? play.preview?.models)?.description
 					: saved && delivery?.stored
 						? delivery.stored.text
 						: request
@@ -443,7 +448,7 @@
 			.filter((g) => g.card.id === card.id)
 			.map((g) => {
 				const lab = extras.get(g);
-				return shift.bonus && modules && lab?.card.sockets === card.sockets ? lab : g;
+				return shift.bonus && lab?.card.sockets === card.sockets ? lab : g;
 			}),
 	);
 	const groupGoals = $derived(compact && goals.length > 3);
@@ -1267,6 +1272,9 @@
 								>
 							{/if}
 						</div>
+						{#if recipe}
+							<RecipeTrace plan={recipe} saved={committedAt !== undefined && time >= committedAt} />
+						{/if}
 						{#if bill}
 							<div class="ticket stamp">
 								<button class="inspect missed" onclick={targets}
@@ -1309,7 +1317,10 @@
 									>›</button
 								>
 								{#if (end || returnToMiss) && !play.passed && play.problem >= 0 && (!stepped || at !== play.problem)}
-									<button data-trace onclick={() => jump(play.problem)} title="Trace the incident"
+									<button data-trace onclick={() => {
+										jump(play.problem);
+										if (incident?.models?.edit && !magnify) zoomPacket();
+									}} title="Trace the incident"
 										>Trace</button
 									>
 								{/if}
@@ -1440,33 +1451,46 @@
 								{#if nextStep !== undefined}<button onclick={() => jump(nextStep!)}>Next step</button
 									>{:else}<button onclick={() => jump(later!)}>After edit</button>{/if}
 							</div>
-							<small>Green marks the affected rows. Violet marks index work. Each fiber hop costs 4 ms.</small
+							<small>Green marks affected rows. {recipe ? 'One row costs 7 ms to save.' : 'Violet marks index work.'} Each fiber hop costs 4 ms.</small
 							>
 						{:else if card.cargo === 'models'}
 							<div class="row comparison">
 								<button
-									class:chosen={viewingRows}
-									aria-pressed={viewingRows}
+									class:chosen={viewingRows && !inside}
+									aria-pressed={viewingRows && !inside}
 									onclick={() => {
 										if (running) seek(clock.playhead);
 										saved = true;
-									}}>Blueprint rows</button
+										inside = false;
+									}}>{recipe ? 'Rocket plan' : 'Blueprint rows'}</button
 								>
+								{#if recipe}
+									<button
+										class:chosen={viewingRows && inside}
+										aria-pressed={viewingRows && inside}
+										onclick={() => {
+											if (running) seek(clock.playhead);
+											saved = inside = true;
+										}}>Inside engine</button
+									>
+								{/if}
 								<button
 									class:chosen={!viewingRows}
 									aria-pressed={!viewingRows}
 									onclick={() => {
 										if (running) seek(clock.playhead);
 										if (!delivery) jump(play.boxes[0]);
-										saved = false;
+										inside = saved = false;
 									}}>Delivery</button
 								>
 								<button aria-label="Inspect edit" onclick={() => jump(editSteps[0])}>Trace edit</button>
 							</div>
 							<small
 								>{viewingRows
-									? 'Blue lights show rows read. A tag links to the parts table.'
-									: 'Each lit well is a matching model. Compare the first and last deliveries.'}</small
+									? recipe
+										? (inside ? 'Tank above nozzle.' : 'Cone above engine.') + ' A tag fetches a row by key.'
+										: 'Blue lights show rows read. A tag links to the parts table.'
+									: recipe ? 'Each lit well is a delivered rocket.' : 'Each lit well is a matching model. Compare the first and last deliveries.'}</small
 							>
 						{:else if card.cargo === 'parts'}
 							<div class="row comparison">

@@ -202,7 +202,11 @@ export function geometry(
 	const b = board(w, h);
 	b.compact = compact;
 	const pt = (x: number, y: number) => ({ x: Math.round(x), y: Math.round(y) });
-	const left = Math.max(83, w * 0.19, banks ? Math.ceil(74 / unit) : 0),
+	// A recipe has two touch sockets and the assembled output. Stagger
+	// the press and the store on narrow decks so the sockets clear the ram.
+	const recipeBank = banks && crane && count === 3;
+	const paired = compact && recipeBank;
+	const left = Math.max(83, w * 0.19, banks ? Math.ceil((paired ? 84 : 74) / unit) : 0),
 		right = w - left;
 	let positions: Point[];
 	if (count === 6) {
@@ -229,7 +233,7 @@ export function geometry(
 			count === 2
 				? [pt(left, y + 28), pt(right, y + 51)]
 				: count === 3
-					? [pt(left, controls && !crane ? 148 : y + 37), pt(w / 2, h - 116), pt(right, y - 24)]
+					? [pt(left, controls && !crane ? 148 : y + 37), pt(paired ? Math.max(left, w * 0.31) : w / 2, h - 116), pt(right, y - 24)]
 					: count === 4
 						? [pt(left, y + 36), pt(left, h - 124), pt(right, y - 20), pt(right, h - 169)]
 						: [
@@ -257,8 +261,11 @@ export function geometry(
 	}
 	// The floor buttons are sized for fingertips in CSS pixels. Reserve
 	// their actual footprint even at fractional DPR on narrow screens.
-	const bottom = controls ? h - 37 - Math.ceil((banks ? 102 : 70) / unit) : h;
-	const inset = Math.max(80, Math.ceil((banks ? 74 : 56) / unit));
+	// The recipe icons scale with the native grid, while the labels and
+	// hit targets keep their screen height. Reserve both before snapping.
+	const mountHeight = recipeBank ? 82 + 24 * unit : banks ? 102 : 70;
+	const bottom = controls ? h - 37 - Math.ceil(mountHeight / unit) : h;
+	const inset = Math.max(80, Math.ceil((paired ? 84 : banks ? 74 : 56) / unit));
 	return { unit, b, positions: registerPads(b, positions, inset, bottom) };
 }
 // A lookup brings its address on an empty tray. Only the lift can
@@ -540,7 +547,7 @@ export function printFloor(
 									y,
 									card?.models,
 									false,
-									reduced || play.chosen?.slip
+									reduced || now >= receipt.duration || play.chosen?.slip
 										? 5
 										: Math.min(5, Math.floor(((now - (card?.at ?? 0)) * 10) / span)),
 								);
@@ -554,7 +561,7 @@ export function printFloor(
 									y,
 									card,
 									cargo === 'assemblies',
-									reduced || play.chosen?.slip
+									reduced || now >= receipt.duration || play.chosen?.slip
 										? 5
 										: Math.max(0, Math.min(5, Math.floor(((now - (card?.at ?? 0)) * 10) / span))),
 								);
@@ -578,15 +585,16 @@ export function printFloor(
 						}
 						case 'app': {
 							if (cargo === 'models') {
-								const current = m?.component ?? s.last?.component;
 								assemble(
 									c,
 									all[assemblerArt],
 									all[modelArt],
 									x,
 									y,
-									current ?? 0,
-									m?.component !== undefined ? phase : current !== undefined ? 5 : -1,
+									m?.component ?? 0,
+									m?.component !== undefined ? phase : -1,
+									partSheet,
+									m?.assembly,
 								);
 							} else if (cargo === 'parts')
 								replicate(c, all[replicatorArt], partSheet, x, y, m, phase);
@@ -807,7 +815,7 @@ export function examine(
 		const tray = play.edit?.models ?? reply?.models ?? play.preview?.models;
 		if (tray) {
 			const pose =
-				still || !reply || play.chosen?.slip
+				still || now >= play.receipt.duration || !reply || play.chosen?.slip
 					? 5
 					: Math.min(5, Math.floor(((now - reply.at) * 10) / play.span));
 			return modelCase(
@@ -819,6 +827,7 @@ export function examine(
 				tray,
 				!!play.edit || saved || !reply,
 				pose,
+				input && !play.edit ? art.all[partArt] : undefined,
 			);
 		}
 		openCase(

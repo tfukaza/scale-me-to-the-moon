@@ -61,7 +61,12 @@ export interface Socket {
  * A filter's pin order may include older presets used by saved builds. */
 export type FloorControl =
 	| { kind: 'module' }
-	| { kind: 'switch'; label: string; settings?: readonly string[] }
+	| {
+			kind: 'switch';
+			label: string;
+			settings?: readonly string[];
+			ingredient?: { part: 'engine' | 'cone' | 'tank' | 'nozzle'; into: 'engine' | 'rocket' };
+	  }
 	| {
 			kind: 'filter';
 			label: string;
