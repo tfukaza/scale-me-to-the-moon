@@ -101,6 +101,14 @@ Try disconnecting the express worker in [the review service](http://localhost:51
 
 Purple straps mean a delivery cannot run yet. In [the crash exercise](http://localhost:5173/campaign?chapter=agent-platform&goal=4), confirm after work and allow three attempts. The tank check returns to its original place at 656 ms and becomes eligible at 1,156 ms. Without saved checks the later tool call has to wait from 1,906 to 3,206 ms for its inputs to be rebuilt. With checkpoints its retry waits only 500 ms.
 
+## How many jobs are actually running?
+
+[Watch Blender B at 1×](recordings/optical-printer.mp4). In the first five seconds a single preview slot takes package 5 at 2,000 ms. The exposure ends at 2,500 ms. Watch the empty holder until the next preview arrives at 3,000 ms. **Base** means you have bought no extra slots. The slots you split off from the shared pool still work.
+
+The second run reserves two slots, adds two and lets idle workers help. Three thick packs are still under the lens when the red preview reaches the fourth holder. Its strip goes dark first. The other three stay lit. This design costs $41/hr against a $35/hr limit. The dedicated single slot passes at $29/hr.
+
+On [Landing day](http://localhost:5173/campaign?chapter=celebrity&goal=2), start with direct reads and trace the first late delivery. Crew 3 waited 182 ms for PostgreSQL and arrived 88 ms late. Compare the crew names when stepping through a chain. Eight crews can pass their trays between the two readers before the first result gets home.
+
 ## Follow a build from RabbitMQ to S3
 
 [Watch the 1× close-up](recordings/encode-and-store.mp4). The first seven seconds show a read and a build. The two closing shots compare four and six FFmpeg slots under the same surge.
@@ -115,6 +123,8 @@ Purple straps mean a delivery cannot run yet. In [the crash exercise](http://loc
 In [goal 2](http://localhost:5173/campaign?chapter=video-site&goal=2), set Node.js A to 1× and use Queue. With no workers, 72 jobs remain queued. With four slots, two builds are still running but the design passes at $51.64/hr. Six slots leave the same two late arrivals in progress and put the bill over budget.
 
 In [goal 6](http://localhost:5173/campaign?chapter=video-site&goal=6), four slots leave nine builds outstanding. Four are queued, four are encoding and one is being written. Trace model 982 and open **Receipt**. The crew already has the ticket. The write would finish less than a millisecond after close. Six slots clear the surge. The broker and encoder now replay every accepted build. Eight waiting boxes fit on each shelf. The number beside them counts additional jobs. The carriage exposes one active build at a time and the front lights show all busy slots. Trace still selects examples so individual jobs are easy to find.
+
+Follow model 265 in goal 2. The request reaches Node.js at 379 ms. The fiber carries it to RabbitMQ from about 418 to 422 ms. A free FFmpeg slot takes the job as soon as the broker accepts it. The acknowledgement returns through Node.js and reaches the crew at about 426 ms, long before S3 stores the output. Immediate pickups flash at the moment of transfer. Under heavy load some crossings are shorter than a frame. A fading trace stays on the receiving end of the cable. Changing its length leaves the timing unchanged.
 
 Compare [Premiere](http://localhost:5173/campaign?chapter=premiere&goal=2), where the upper shelf holds a local copy. Disconnect one private route. Both encoders can still finish at 4,000 ms, but only the connected copy reaches S3 at 4,004 ms. In [the render farm](http://localhost:5173/campaign?chapter=render-farm&goal=1), the late preview is intact. It waited 4,000 ms and took 500 ms to render. Reserving one slot protects previews at the same $29/hr.
 

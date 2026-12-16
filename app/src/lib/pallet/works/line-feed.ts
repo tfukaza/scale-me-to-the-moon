@@ -293,6 +293,7 @@ function handoff(page: FeedPage | PendingTransfer, tape: Tape, entry?: Mark) {
 	transfer.order = inspectOrder(pieces, pieces).order;
 	transfer.handoff = { source, by: entry?.at ?? tape.duration, full: chain.full };
 	transfer.request = entry?.request ?? crewRequest(page);
+	transfer.text = transfer.request.recipient + ' · ' + note;
 	return transfer.request;
 }
 
@@ -477,7 +478,7 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 	const replies = new Set<number>();
 	// The reply and DB service can land in different traffic windows.
 	// Attribute one batched lookup by packet ID, never by crew or timestamp.
-	const queries = new Map<number, Mark>();
+	const queries = new Map<number, { mark: Mark; wait: number }>();
 	const origins = new Map<number, Pick<Mark, 'readVia' | 'request'>>();
 	// A reader can start another visit before its first result is back.
 	// Carry the exact request through both DB legs, even across windows.
@@ -711,26 +712,48 @@ export function runFeed(batch: Feed, plan: StationPlan, seed: number, tape: Tape
 			}
 			if (stay.kind === 'read') {
 				const elapsed = stay.end - stay.start;
+				const wait = Math.max(0, stay.start - stay.arrive);
 				const work = launchOrders ? 'DB read ' + elapsed + ' ms' : elapsed / 10 + ' lookups';
 				const query = tape.record(
 					stay.start,
 					4,
 					'read',
 					key,
-					work + ' · Wait ' + Math.max(0, stay.start - stay.arrive) + ' ms',
+					work + ' · Wait ' + wait + ' ms',
 					1,
 					stay.end,
 				);
-				if (batch.readers && query) queries.set(stay.id, query);
+				if (batch.readers && query) queries.set(stay.id, { mark: query, wait });
 			}
 		}
 	}
 	// A slow second lookup must not erase a real first handoff. These
 	// transfers have no customer reply and remain absent from grading.
 	for (const pending of model.pendingTransfers()) rememberChain(pending.chain, handoff(pending, tape));
-	for (const [id, query] of queries) {
+	// Parallel readers share one batched query. Chained readers can wait
+	// twice, but only queries on this exact visit contribute to its delay.
+	const waits = new Map<NonNullable<Mark['request']>, number>();
+	for (const [id, { mark, wait }] of queries) {
 		const origin = origins.get(id);
-		if (origin) Object.assign(query, origin);
+		if (!origin) continue;
+		Object.assign(mark, origin);
+		const request = origin.request;
+		if (!request?.recipient) continue;
+		mark.text = request.recipient + ' · ' + mark.text;
+		if (wait) waits.set(request, (waits.get(request) ?? 0) + wait);
+	}
+	for (const reply of tape.marks) {
+		const { request, slip } = reply;
+		if (reply.op !== 'reply' || reply.routeFault || !request?.recipient || !slip?.complete || !slip.lateByMs)
+			continue;
+		const wait = waits.get(request);
+		// A scan may miss the deadline even with an empty queue.
+		if (!wait || wait < slip.lateByMs) continue;
+		reply.diagnosis = {
+			pad: 4,
+			summary: request.recipient + ' · DB wait ' + wait + ' ms · ' + slip.lateByMs + ' ms late',
+		};
+		reply.text += ' · PostgreSQL wait ' + wait + ' ms';
 	}
 	for (const [id, reader] of requests) {
 		if (!replies.has(id))

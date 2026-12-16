@@ -9,10 +9,14 @@ const detail = 80; // A 4 ms fiber crossing gets 320 ms at 1×.
 const inspection = 240; // Slow the first short dispatch enough to follow both tools.
 const settle = 8; // Up to 640 ms of screen time after a handoff.
 
+export function arrival(m: Mark) {
+	return m.arrived ?? m.at;
+}
 export function departure(m: Mark) {
 	// Some observations are simultaneous, including jobs already on the
 	// floor at zero. Never show a packet before its recorded dispatch.
-	return Math.max(0, m.at - messageHopMs, m.departed ?? 0, m.request?.at ?? 0);
+	const end = arrival(m);
+	return Math.min(end, Math.max(0, m.departed ?? Math.max(end - messageHopMs, m.request?.at ?? 0)));
 }
 
 interface Boundary {
@@ -87,9 +91,10 @@ export class ReplayPace implements ReplayScale {
 				const start = departure(m);
 				// A preloaded tray or a simultaneous observation has no
 				// complete flight to follow. Save the close look for one that does.
-				const fresh = m.at - start >= messageHopMs - 1e-7 && !seen.has(route);
+				const end = arrival(m);
+				const fresh = end - start >= messageHopMs - 1e-7 && !seen.has(route);
 				if (fresh) seen.add(route);
-				cover(start, m.at + settle, fresh ? 2 : 1);
+				cover(start, end + settle, fresh ? 2 : 1);
 			}
 			// A split lookup can span a whole queue of callers. Give its
 			// first transfer and follow-up service the same close look as a

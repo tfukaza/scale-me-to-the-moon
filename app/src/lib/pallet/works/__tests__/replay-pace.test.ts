@@ -4,7 +4,7 @@ import { sorterPose } from '../../../factory/lunar-transit';
 import { messageHopMs } from '../../../game/traffic';
 import { campaign } from '../course';
 import { Playback } from '../playback';
-import { departure, ReplayPace } from '../replay-pace';
+import { arrival, departure, ReplayPace } from '../replay-pace';
 import type { Mark } from '../types';
 import { builds } from './course-fixture';
 
@@ -95,7 +95,8 @@ it('charges no time for an empty recording and preserves 250 ms per calendar day
 });
 
 it('round-trips every board and preserves its verdict, even on rewind and fast-forward', () => {
-	let tracked = 0;
+	let crossings = 0;
+	let pickups = 0;
 	for (const board of campaign) {
 		for (const pins of [board.card.start, builds[board.key.slice(5)]]) {
 			const run = new Playback(board, pins);
@@ -111,13 +112,27 @@ it('round-trips every board and preserves its verdict, even on rewind and fast-f
 			}
 			if (duration < day) {
 				expect(pace.length, board.key).toBeLessThanOrEqual(24000.00001);
-				const first = marks.find(
-					(m) => m.from !== undefined && m.from !== m.pad && m.at - departure(m) >= messageHopMs,
-				);
+				const hops = marks.filter((m) => m.from !== undefined && m.from !== m.pad);
+				const first = hops.find((m) => arrival(m) - departure(m) >= messageHopMs);
 				if (first) {
-					const visible = pace.screenAt(first.at) - pace.screenAt(departure(first));
+					const visible = pace.screenAt(arrival(first)) - pace.screenAt(departure(first));
 					expect(visible, board.key).toBeGreaterThanOrEqual(250);
-					tracked++;
+					crossings++;
+				} else {
+					// Prefer a pickup during play. Some boards only dispatch at
+					// zero, where the parked preview precedes an explicit step.
+					const instant = hops.filter((m) => m.departed === arrival(m));
+					const pickup = instant.find((m) => arrival(m) > 0) ?? instant[0];
+					if (pickup) {
+						const time = arrival(pickup);
+						expect(departure(pickup), board.key).toBe(time);
+						run.seek(Math.max(0, time - 0.01));
+						expect(run.flights.visible.some((f) => f.mark === pickup), board.key).toBe(false);
+						run.seek(time, marks.indexOf(pickup));
+						const glow = run.flights.visible.find((f) => f.mark === pickup);
+						expect(glow?.strength, board.key).toBe(1);
+						pickups++;
+					}
 				}
 			} else expect(pace.length).toBeCloseTo((duration / day) * 250);
 			run.seek(duration);
@@ -133,5 +148,7 @@ it('round-trips every board and preserves its verdict, even on rewind and fast-f
 			expect(run.receipt).toBe(receipt);
 		}
 	}
-	expect(tracked).toBeGreaterThanOrEqual(200);
+	expect(crossings).toBeGreaterThan(0);
+	expect(pickups).toBeGreaterThan(0);
+	expect(crossings + pickups).toBeGreaterThanOrEqual(200);
 }, 30000);

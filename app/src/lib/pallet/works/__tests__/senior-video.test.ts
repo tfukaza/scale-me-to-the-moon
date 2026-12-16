@@ -137,9 +137,105 @@ it('keeps inline builds on Node.js, with no fake work after refusal or FFmpeg on
 	expect(cpu.until! - cpu.at).toBeCloseTo(340.909);
 	const commit = r.marks.find((m) => m.key === cpu.key && m.pad === 4 && m.op === 'write')!;
 	expect(commit.from).toBe(1);
+	expect(commit.departed).toBe(cpu.until);
+	expect(commit.arrived).toBeCloseTo(cpu.until! + 4);
 	expect(commit.at).toBeCloseTo(cpu.until! + 154);
+	const log = r.fitted![1].activity!;
+	const reply = log.find((m) => m.deliveryId === cpu.deliveryId && m.from === 4)!;
+	expect(reply.departed).toBe(commit.at);
+	expect(reply.at).toBeCloseTo(commit.at + 2);
+	expect(log.some((m) => m.pad === 3 || m.from === 3)).toBe(false);
 	const refused = r.marks.find((m) => m.text.includes('No build receipt.'))!;
 	expect(r.marks.filter((m) => m.key === refused.key && m.pad > 0).map((m) => m.op)).toEqual(['drop']);
+	expect(log.some((m) => m.deliveryId === refused.deliveryId && m.op === 'reply')).toBe(false);
+});
+
+it('distinguishes fiber arrival, broker admission, immediate pickup and the actual acknowledgement', () => {
+	const r = testBuild(1);
+	const log = r.fitted![1].activity!;
+	expect(log).toBe(r.fitted![3].activity);
+	expect(log).toBe(r.fitted![4].activity);
+	expect(log.every((m, i) => !i || m.at >= log[i - 1].at)).toBe(true);
+	const receipt = r.marks.find((m) => m.stage === 'Queued')!;
+	const job = log.filter((m) => m.deliveryId === receipt.deliveryId);
+	const [cpu, admission, pickup, ack, delivered, saving, commit] = job;
+	expect(cpu).toMatchObject({ key: 265, from: 0, pad: 1, departed: 375, arrived: 379 });
+	expect(cpu.at).toBeCloseTo(390.364);
+	expect(admission.departed).toBe(cpu.until);
+	expect(admission.arrived).toBeCloseTo(421.636);
+	expect(admission.at).toBeCloseTo(422.136);
+	expect(pickup).toMatchObject({ from: 3, pad: 4, departed: admission.at, at: admission.at });
+	expect(ack).toMatchObject({ from: 3, pad: 1, op: 'reply', departed: admission.at });
+	expect(ack.at).toBeCloseTo(424.136);
+	expect(delivered.departed).toBe(ack.at);
+	expect(delivered.arrived).toBeCloseTo(426.136);
+	expect(delivered.at).toBe(426); // The original rounded customer result is kept.
+	expect(delivered).toBe(receipt);
+	expect(r.marks).not.toContain(ack);
+	expect(saving.from).toBeUndefined(); // FFmpeg and S3 share a pad.
+	expect(saving.departed).toBe(pickup.until);
+	expect(saving.arrived).toBeCloseTo(1146.136);
+	expect(saving.at).toBeCloseTo(1146.864);
+	expect(commit.at).toBe(saving.until);
+});
+
+it('carries exactly one set of input and return hops for each accepted job through the surge', () => {
+	for (const [i, pins, count, dispatched] of [
+		[1, wins[1], 72, 72],
+		[5, cards[5].start, 170, 166],
+		[5, wins[5], 167, 167],
+	] as const) {
+		const p = replay(cards[i], pins);
+		const r = p.receipt;
+		const log = r.fitted![1].activity!;
+		const hops = log.filter((m) => m.deliveryId !== undefined && m.from !== undefined);
+		const flights = p.flights.legs.filter((f) => f.mark.deliveryId !== undefined);
+		expect(flights).toHaveLength(count * 4 + dispatched);
+		expect(new Set(flights.map((f) => f.mark)).size).toBe(hops.length);
+		expect(flights.every((f) => p.wires.some(([a, b]) => f.cable === 10 * a + b))).toBe(true);
+		for (const m of r.marks) {
+			if (m.deliveryId !== undefined && m.from !== undefined) expect(hops).toContain(m);
+		}
+		for (const [from, pad] of [
+			[0, 1],
+			[1, 3],
+			[3, 1],
+			[1, 0],
+		]) {
+			const path = hops.filter((m) => m.from === from && m.pad === pad);
+			expect(path).toHaveLength(count);
+			expect(new Set(path.map((m) => m.deliveryId)).size).toBe(count);
+			expect(path.every((m) => m.departed! < m.arrived!)).toBe(true);
+		}
+		const pickups = hops.filter((m) => m.from === 3 && m.pad === 4);
+		expect(pickups.every((m) => m.departed === m.at)).toBe(true);
+		expect(pickups).toHaveLength(dispatched);
+	}
+	const surge = testBuild(1).fitted![3].activity!.filter((m) => m.key === 228);
+	const waiting = surge.find((m) => m.from === 1 && m.pad === 3)!;
+	const taken = surge.find((m) => m.from === 3 && m.pad === 4)!;
+	expect(waiting.at).toBeCloseTo(4005.136);
+	expect(taken.at).toBeCloseTo(4058.136);
+	expect(taken.departed).toBe(waiting.until);
+});
+
+it('lights the real cable only at dispatch, including the unsampled second upload', () => {
+	const p = replay(cards[1], wins[1]);
+	for (const [id, start] of [
+		[24, 422.136],
+		[56, 922.136],
+	]) {
+		const pulse = (from: number, pad: number) =>
+			p.flights.visible.find((f) => f.mark.deliveryId === id && f.mark.from === from && f.mark.pad === pad);
+		p.seek(start - 2);
+		expect(pulse(1, 3)?.cable).toBe(13);
+		expect(pulse(3, 4)).toBeUndefined();
+		p.seek(start + 1);
+		expect(pulse(3, 4)?.cable).toBe(34);
+		expect(pulse(3, 1)).toMatchObject({ cable: 13, reverse: true, hue: 'reply' });
+		p.seek(start - 2);
+		expect(pulse(3, 4)).toBeUndefined();
+	}
 });
 
 it('separates the closing backlog into untouched, active and storing builds without a phantom write', () => {
@@ -172,10 +268,18 @@ it('replays all queue admissions and pickups without extra customer stops or a l
 	const arrivals = log.filter((m) => m.pad === 3 && m.op === 'wait');
 	expect(arrivals).toHaveLength(72);
 	expect(new Set(arrivals.map((m) => m.deliveryId)).size).toBe(72);
-	expect(log.filter((m) => m.from === 3)).toHaveLength(0);
+	expect(log.filter((m) => m.from === 3 && m.pad === 4)).toHaveLength(0);
+	expect(log.filter((m) => m.from === 3 && m.pad === 1 && m.op === 'reply')).toHaveLength(72);
 	expect(receipt.marks.filter((m) => m.stage === 'Queued').length).toBeLessThan(12);
 	expect(idle.pace.length).toBeCloseTo(24000);
-	for (const [at, count] of [[0, 0], [5000, 17], [18000, 52], [24000, 72], [3200, 7], [24000, 72]]) {
+	for (const [at, count] of [
+		[0, 0],
+		[5000, 17],
+		[18000, 52],
+		[24000, 72],
+		[3200, 7],
+		[24000, 72],
+	]) {
 		idle.seek(at);
 		expect(line.depth).toBe(count);
 		expect(idle.stations[4].encoder?.lights).toBe(0);
@@ -212,8 +316,13 @@ it('keeps separate deliveries for identical models on one FIFO, including at the
 	expect(work.map((m) => m.deliveryId)).toEqual(arrivals.slice(0, 84).map((m) => m.deliveryId));
 	expect(work.every((m, i) => m.at === arrivals[i].until)).toBe(true);
 	expect(p.receipt.marks.length).toBeLessThan(400);
-	expect(log.length).toBeLessThan(4 * arrivals.length + 30);
-	for (const [at, count] of [[30000, 87], [5000, 16], [9000, 28], [30000, 87]]) {
+	expect(log.length).toBeLessThan(7 * arrivals.length + p.receipt.marks.length);
+	for (const [at, count] of [
+		[30000, 87],
+		[5000, 16],
+		[9000, 28],
+		[30000, 87],
+	]) {
 		p.seek(at);
 		const line = p.stations[3].line;
 		const picked = work.filter((m) => m.at <= at).length;
@@ -270,7 +379,7 @@ it('traces worker contention to the sample’s own measured broker wait, separat
 	expect(job.diagnosis).toEqual({ pad: 4, summary: '#777 · 15.47 s waiting for FFmpeg' });
 	const events = r.fitted![3].activity!.filter((m) => m.deliveryId === job.deliveryId);
 	const accepted = events.find((m) => m.pad === 3)!;
-	const pickup = events.find((m) => m.from === 3)!;
+	const pickup = events.find((m) => m.from === 3 && m.pad === 4)!;
 	expect(pickup.at - accepted.at).toBeCloseTo(15466.75);
 	expect(job.text).toContain('16369 ms');
 	expect(job.text).toContain('15467 ms in RabbitMQ');

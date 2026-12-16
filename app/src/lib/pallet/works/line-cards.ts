@@ -308,7 +308,7 @@ const farm = {
 			'extra',
 			'Extra slots',
 			'Add capacity to the preview lane, or the common pool if shared. Each adds $6/hr.',
-			['None', 0],
+			['Base', 0],
 			['+1', 1],
 			['+2', 2],
 		),

@@ -4,6 +4,30 @@ import { passes } from '../playback';
 
 const landing = juniorLine.cards.find((card) => card.id === 'celebrity' && card.goal === 2)!;
 
+it('attributes contention to the delayed visit, including both waits on a chained read', () => {
+	const { marks } = juniorLine.run(landing, [2, 1, 2, 0, 1, 0, 0, 0, 2], 7143);
+	const first = marks.find((m) => m.slip)!;
+	expect(first.diagnosis).toEqual({ pad: 4, summary: 'Crew 1 · DB wait 64 ms · 48 ms late' });
+	const queries = marks.filter((m) => m.op === 'read' && m.pad === 4 && m.request === first.request);
+	expect(queries.map((m) => m.text)).toEqual([
+		'Crew 1 · DB read 10 ms · Wait 2 ms',
+		'Crew 1 · DB read 150 ms · Wait 62 ms',
+	]);
+	expect(marks.filter((m) => m.handoff).slice(0, 2).map((m) => m.text)).toEqual([
+		'Crew 1 · Filter → Clone · 1 on tray',
+		'Crew 2 · Filter → Clone · 1 on tray',
+	]);
+});
+
+it('does not blame the queue when a single scan alone takes longer than the deadline', () => {
+	const { marks } = juniorLine.run(landing, [2, 1, 0, 0, 1, 0], 7143);
+	const first = marks.find((m) => m.slip)!;
+	expect(first.slip).toMatchObject({ complete: true, lateByMs: 58 });
+	const query = marks.find((m) => m.pad === 4 && m.op === 'read' && m.request === first.request)!;
+	expect(query.text).toBe('Crew 1 · DB read 240 ms · Wait 2 ms');
+	expect(first.diagnosis).toBeUndefined();
+});
+
 it('distinguishes row work from lookup count when scanning and indexing the same crew boxes', () => {
 	for (const seed of [7143, 4919]) {
 		const scan = juniorLine.run(landing, [2, 1, 2, 0, 1, 0], seed);

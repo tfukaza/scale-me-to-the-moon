@@ -59,6 +59,18 @@ Look at the dark opening, the parts inside it and the edge that passes in front 
 
 Use `panel()` from `mechanics.js` to form a rounded plate or cut a window through an extrusion with `shape.holes`. On the right wall the horizontal coordinate increases toward negative Z. Check clearance through the whole stroke and inspect how much of the moving part the near edge covers from the game camera.
 
+### Blender optical printer
+
+Rebuild the campaign printer with `node bake-printer.mjs`. Use `--verify` to reverse opaque draw order before reduction, check the plate against its guides and front lip and compare the shipped atlas and manifest. The gallery and printer share the Blender hood in `storage.js`. The printer turns its bench 45 degrees in model space so four identical exposed holders can share registered assets.
+
+| Installed state | At rest | On pickup | When demand exceeds capacity |
+| --- | --- | --- | --- |
+| Capped | Steel cover | No carrier | Work stays on the source queue |
+| Open, one to four slots | Each installed well exposes two guides | A single plate or thick pack enters the assigned well, moves under the scanner and sinks behind its own front wall | Busy slots keep their original packs while waiting jobs accumulate at RabbitMQ |
+| Two source queues | One lens per allowed source, primary nearest | Only the actual pickup source flashes | A borrowed final holds its slot to completion |
+
+Run `node record-pace.mjs printer` to compare one reserved slot with three long jobs and a simultaneous preview. Use `node record-pace.mjs queues` for dispatch and the Celery intake. Both capture the campaign at 1×.
+
 ### RabbitMQ conveyor configurations
 
 Keep **Mixed arrivals** and two workers selected to compare the same jobs in all three modes. About one second into [Urgent first](http://localhost:5173/preview/factory-art?scene=priority), the second and fifth waiting crates lift on opposite sides and drop through the rim. [Inspect the raised conveyor](http://localhost:5173/preview/factory-art/clockwork?model=rabbitPriority) to see both pairs of rollers open.

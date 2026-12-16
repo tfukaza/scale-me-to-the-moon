@@ -3,6 +3,7 @@ import { platformFloor, type PlacementPreview } from './platform-floor';
 import { chamberArt, platformArt, couplingArt, supportArt, fittingArt } from './platform-art';
 import { uplink, uplinkArt } from './uplink';
 import { encoderArt, encoderFloor } from './encoder-floor';
+import { printerArt, printerFloor } from './printer-floor';
 import { assemble, assemblerArt } from './assembler';
 import { modelCase, modelDeck, modelArt } from './model-art';
 import { assets, board, deck, type Board, type YardArt } from '../scene';
@@ -17,8 +18,7 @@ import { usesRim } from '../../factory/lunar-transit';
 import { paintSorter } from '../../factory/floor-conveyor';
 import { floorAspectRatio } from '../../factory/isometric';
 import { packetContents } from '../../game/packet-mark';
-import { messageHopMs } from '../../game/traffic';
-import { departure } from './replay-pace';
+
 import { vault, vaultArt } from '../vault';
 import { drawEdge, edgeArt } from '../edge';
 import { intake, statusArt } from '../status-art';
@@ -40,7 +40,7 @@ const drawerTravel = [0, 2, 4, 5, 4, 2];
 const types = new Map([
 	['MySQL', 'mysql'],
 	['FFmpeg', 'ffmpeg'],
-	['Blender', 'blender'],
+	['Blender', printerArt],
 	['S3', 's3'],
 	['Kafka', 'kafka'],
 	['Render farm', 'ffmpeg'],
@@ -259,6 +259,13 @@ export function waitingStack(c: CanvasRenderingContext2D, x: number, y: number, 
 	}
 }
 
+const light = {
+	fault: '#ff695e',
+	reply: '#a5edff',
+	urgent: '#f2a8ab',
+	job: '#82e5c4',
+	request: '#d2d9ce',
+};
 const noop = () => {};
 export function printFloor(
 	canvas: HTMLCanvasElement,
@@ -320,6 +327,7 @@ export function printFloor(
 			platforms.has(i) ||
 			receipt.fitted?.[i]?.offline ||
 			stations[i].encoder ||
+			faces[i] === printerArt ||
 			sources[i]?.length ||
 			(stations[i].broker && usesRim(stations[i].line))
 		)
@@ -407,39 +415,18 @@ export function printFloor(
 		c.drawImage(ground, 0, 0);
 		const screen = play.pace.screenAt(now);
 		const t = reduced ? 0 : screen / 8;
-		const hold = 210;
-		const oldest = play.pace.simulatedAt(screen - hold);
-		const end = cargo === 'order' && now === 0 && !play.chosen ? -1 : play.at(now + messageHopMs);
-		for (let k = end; k >= 0; k--) {
-			const mark = receipt.marks[k];
-			const { at, pad, from, op } = mark;
-			if (at < oldest) break;
-			if (from === undefined || from === pad) continue;
-			const start = departure(mark);
-			if (now < start) continue;
-			const arrival = play.pace.screenAt(at);
-			const travel = arrival - play.pace.screenAt(start);
-			const fade = Math.max(0, (screen - arrival) / hold);
-			// A fast burst can begin and end between frames. Leave the
-			// crossed path lit behind its arrival, never ahead of it.
-			const trail = Math.max(0, 1 - travel / 180) * (1 - fade);
-			lines
-				.get(Math.min(pad, from) * 10 + Math.max(pad, from))
-				?.pulse(
-					c,
-					now >= at ? messageHopMs + fade * 6 : messageHopMs * ((now - start) / (at - start)),
-					from > pad,
-					op === 'drop' ? '#ff695e' : op === 'reply' ? '#a5edff' : '#d2d9ce',
-					trail,
-				);
+		for (const f of play.flights.visible) {
+			lines.get(f.cable)?.pulse(c, f.elapsed, f.reverse, light[f.hue], f.strength);
 		}
 		for (const i of order) {
 			const { x, y } = coords[i],
 				s = stations[i],
-				m = s.work?.mark;
+				m = s.worker ? s.worker.active : s.work?.mark;
 			const active = !!m,
 				failed = !!s.reject || !!s.loss;
-			const ratio = s.work && m ? Math.min(0.999, Math.max(0, (now - m.at) / (s.work.until - m.at))) : 0;
+			const ratio =
+				s.worker?.ratio ??
+				(s.work && m ? Math.min(0.999, Math.max(0, (now - m.at) / (s.work.until - m.at))) : 0);
 			const platform = platforms.get(i);
 			if (platform && play.modules) {
 				platform(play.modules, reduced, preview, screen);
@@ -452,6 +439,8 @@ export function printFloor(
 				if (s.loss) c.globalAlpha = 0.4;
 				const skin = faces[i];
 				if (s.encoder) encoderFloor(c, all[encoderArt], x, y, s.encoder, screen, play.pace, reduced);
+				else if (skin === printerArt)
+					printerFloor(c, all[printerArt], x, y, inUse?.tier ?? 1, s.worker, reduced);
 				else if (skin) film(skin, x, y, t, active, failed);
 				else
 					switch (s.kind) {
@@ -711,7 +700,7 @@ export function printFloor(
 				for (let k = 0; k < inputs.length; k++) {
 					const lane = inputs[k];
 					const lit = !reduced && now < receipt.duration && screen - play.pace.screenAt(s.pickup[lane]) < 420;
-					frame(c, 3 + lane + (lit ? 2 : 0), x + 26 + k * 18, y - 10 - k * 10);
+					frame(c, 3 + lane + (lit ? 2 : 0), x + 15 + k * 28, y - 4 - k * 16);
 				}
 			}
 			for (const p of plugs[i]) {

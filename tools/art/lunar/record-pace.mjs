@@ -27,12 +27,14 @@ const modes = [
 	'jobs',
 	'encoder',
 	'queues',
+	'printer',
 ];
 if (!modes.includes(name)) throw Error('Choose ' + modes.join(', '));
 mkdirSync(output, { recursive: true });
 const browser = await chromium.launch();
 const fps = 25;
 const towerHeight = name === 'queues' ? 304 : 246;
+const followPlate = ['encoder', 'queues', 'printer'].includes(name);
 const swap = name === 'swap';
 const adjacent = name === 'adjacent';
 const floors = name === 'floors';
@@ -88,7 +90,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 			width: 400,
 			height: floors ? 320 : 225,
 		};
-		if (name === 'encoder' || name === 'queues') {
+		if (followPlate) {
 			crop = {
 				x: Math.round(plate.x + plate.width / 2) - 154,
 				y: Math.round(plate.y) - towerHeight,
@@ -187,7 +189,7 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 			await page.clock.runFor(1000 / fps);
 			// The result strip can move the entire floor. Keep the camera
 			// registered to the same label through the final handoff.
-			if (name === 'encoder' || name === 'queues') {
+			if (followPlate) {
 				const plate = await page.locator('[data-pad="' + pad + '"]').boundingBox();
 				assert(plate && crop);
 				crop.x = Math.round(plate.x + plate.width / 2) - crop.width / 2;
@@ -458,7 +460,13 @@ async function compare() {
 	console.log(path);
 }
 try {
-	if (name === 'queues') {
+	if (name === 'printer') {
+		// One reserved socket, then three long renders overlapping
+		// with the preview in the fourth socket of an over-budget build.
+		await film('render-farm', 1, 5, { pad: 3, clip: 'dedicated' });
+		await film('render-farm', 1, 6, { pad: 3, clip: 'loaded', pins: [2, 1, 1, 2] });
+		await stitch(['dedicated', 'loaded'], 'optical-printer');
+	} else if (name === 'queues') {
 		// A dedicated lane with and without borrowing, then weighted dispatch
 		// from a single line. The crop stays registered to RabbitMQ.
 		await film('render-farm', 1, 6, { pad: 1, clip: 'borrow', pins: [1, 0, 1, 0] });

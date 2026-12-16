@@ -38,7 +38,9 @@ export class BrokerTrace {
 		const pending = this.lines.map(() => new Map<number, Parcel[]>());
 		const first = this.lines.map(() => new Map<number, number>());
 		const events = marks
-			.filter((m) => (m.pad === pad && m.op === 'wait') || (m.pad !== pad && m.from === pad))
+			.filter(
+				(m) => (m.pad === pad && m.op === 'wait') || (m.pad !== pad && m.from === pad && m.op !== 'reply'),
+			)
 			.map((m) => ({ m, arrival: m.pad === pad, at: m.pad === pad ? m.at : (m.departed ?? m.at) }))
 			.sort((a, b) => a.at - b.at || Number(b.arrival) - Number(a.arrival));
 		for (const { m, arrival, at } of events) {

@@ -1190,6 +1190,8 @@
 										)}
 									{:else if delivery?.handoff || (delivery?.stage === 'Ledger' && delivery.contents === 'receipts')}
 										{delivery.text}
+									{:else if delivery?.request?.recipient}
+										{delivery.request.recipient} · {delivery.stage ?? 'Delivery'} · {timestamp(delivery.at)}
 									{:else if delivery}
 										{delivery.stage ?? 'Delivery'} · {timestamp(delivery.at)}
 									{:else}

@@ -8,6 +8,8 @@ import { ModuleTrace, type ModuleFrame } from './module-trace';
 import type { Receipt, Mark, Check, Machine, Fitted } from './types';
 import { Intake, spillDuration } from '../progress';
 import { BrokerTrace } from './broker-trace';
+import { WorkerTrace } from './worker-trace';
+import { FlightTrace, trafficMarks } from './flight-trace';
 import { QueueLine } from '../../game/resources/broker';
 import type { TrafficStay } from '../../game/traffic';
 import type { Tray, Item } from '../yard';
@@ -58,9 +60,14 @@ export const timestamp = (n: number) =>
 		? Math.floor(n / day) + ' d ' + Math.floor((n % day) / 3600000) + ' h elapsed'
 		: amount(n) + ' ms';
 const shape = (m: Mark) => Math.abs(Math.floor(m.key)) % 3;
-export function connections(receipt: Receipt, shift: Shift, pins: readonly number[]) {
+export function connections(
+	receipt: Receipt,
+	shift: Shift,
+	pins: readonly number[],
+	traffic = trafficMarks(receipt),
+) {
 	const pairs = new Map<number, [number, number]>();
-	for (const { from, pad } of receipt.marks) {
+	for (const { from, pad } of traffic) {
 		if (
 			from === undefined ||
 			from === pad ||
@@ -123,8 +130,8 @@ export class StationView {
 	readonly intake = new Intake();
 	readonly line: QueueLine;
 	readonly broker?: BrokerTrace;
-	/** Last worker pickup from each physical source, including direct handoffs. */
-	readonly pickup = [-Infinity, -Infinity];
+	readonly worker?: WorkerTrace;
+	readonly pickup: readonly number[];
 	private readonly stays: TrafficStay[] = [];
 	private readonly strokes: Stroke[] = [];
 	private index = 0;
@@ -146,6 +153,11 @@ export class StationView {
 	) {
 		if (kind === 'queue') this.broker = new BrokerTrace(indexOnDeck, marks, fitted);
 		this.line = this.broker?.lines[0] ?? new QueueLine();
+		if (kind === 'worker' && !encoder) {
+			const trace = new WorkerTrace(indexOnDeck, marks, pace);
+			if (trace.measured) this.worker = trace;
+		}
+		this.pickup = this.worker?.pickup ?? [];
 		for (const receipt of marks) {
 			if (receipt.pad !== indexOnDeck) continue;
 			const m = receipt;
@@ -189,10 +201,10 @@ export class StationView {
 	}
 	seek(now: number) {
 		this.encoder?.seek(now);
+		this.worker?.seek(now);
 		this.broker?.seek(now);
 		if (now < this.time) {
 			this.index = this.shelf.length = 0;
-			this.pickup.fill(-Infinity);
 			this.work = this.reject = this.last = this.loss = undefined;
 		}
 		this.time = now;
@@ -200,7 +212,6 @@ export class StationView {
 			const s = this.strokes[this.index++],
 				m = s.mark;
 			this.last = m;
-			if (m.op === 'work' && m.lane !== undefined) this.pickup[m.lane] = m.at;
 			if (m.wipe) {
 				this.shelf.length = 0;
 				this.work = undefined;
@@ -256,6 +267,7 @@ export class Playback {
 	readonly receipt: Receipt;
 	readonly span: number;
 	readonly pace: ReplayPace;
+	readonly flights: FlightTrace;
 	readonly moduleTrace?: ModuleTrace;
 	modules?: ModuleFrame;
 	readonly passed: boolean;
@@ -297,7 +309,9 @@ export class Playback {
 		if (shift.card.sockets.some((s) => s.module))
 			this.moduleTrace = new ModuleTrace(shift.card, r, pins, this.pace);
 		this.passed = r.checks.every(passes);
-		this.wires = connections(r, shift, pins);
+		const traffic = trafficMarks(r);
+		this.wires = connections(r, shift, pins, traffic);
+		this.flights = new FlightTrace(traffic, this.pace);
 		this.pinsByPad = shift.card.pads.map((pad, i) =>
 			shift.card.sockets.flatMap((s, j) => (s.pad === (pad.settingsFrom ?? i) ? [j] : [])),
 		);
@@ -442,6 +456,7 @@ export class Playback {
 		const selected =
 			this.chosen ?? (now >= this.receipt.duration ? this.receipt.marks[this.resultBox] : undefined);
 		this.modules = this.moduleTrace?.at(previewing ? -Infinity : now, selected);
+		this.flights.seek(previewing ? -Infinity : now);
 		for (const station of this.stations) station.seek(previewing ? -Infinity : now);
 	}
 }

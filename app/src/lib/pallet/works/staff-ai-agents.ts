@@ -179,6 +179,7 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 				departed: at,
 				op: 'work',
 				until: Math.min(duration, at + length),
+				serviceEnd: at + length > duration ? at + length : undefined,
 				text,
 			});
 			if (throttled) dock.sample('Provider retries', m);

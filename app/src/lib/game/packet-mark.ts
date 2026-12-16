@@ -100,9 +100,15 @@ export interface Mark {
 	key: number; // trays use 3 shapes, any nonnegative integer
 	text: string; // physical explanation of this particular event
 	departed?: number; // recorded pickup time at the source when the transfer has its own leg
+	/** Fiber arrival, when the observation at this station is recorded after a wait or service. */
+	arrived?: number;
 	from?: number; // fiber from another pad for this handoff
 	version?: number;
 	until?: number; // end of sustained work, optional
+	/** Actual due time if the journal interval stops at the closing bell. */
+	serviceEnd?: number;
+	/** Local hardware slot chosen by the worker pool. */
+	workerSlot?: number;
 	/** Records the outcome of an earlier timed operation without starting another one. */
 	completesService?: boolean;
 }

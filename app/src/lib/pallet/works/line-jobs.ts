@@ -86,6 +86,9 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 	// across every handoff and retry, even when a slot helps the other queue.
 	function identify(mark: Mark | undefined, job: Parcel, source: Queue) {
 		if (!mark) return;
+		// This queue hands jobs directly to free slots in the same
+		// engine event. Never send them down a fiber before admission.
+		if (mark.from !== undefined) mark.departed = mark.at;
 		mark.deliveryId = job.id;
 		mark.lane = lane(source);
 		if ((mark.op === 'wait' || mark.op === 'work') && job.kind === batch.priority) mark.urgent = true;
@@ -179,6 +182,8 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 				const info = w.credit ? ' · Try ' + job.attempts : ' · Wait ' + (at - job.eligible) + ' ms';
 				const pickup = tape.record(at, pad, 'work', w.key, label + turn + info, 1, at + service);
 				identify(pickup, job, source);
+				if (pickup) pickup.workerSlot = slot.index;
+				if (pickup && at + service > batch.duration) pickup.serviceEnd = at + service;
 				if (plan.confirm === 'handoff')
 					identify(tape.record(at, 1, 'reply', w.key, 'ACK before write #' + w.key, pad), job, source);
 				schedule(at + service, pump);

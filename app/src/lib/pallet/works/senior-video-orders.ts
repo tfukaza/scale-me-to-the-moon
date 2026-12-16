@@ -6,7 +6,7 @@ import type { TrafficView } from '../../game/traffic';
 import { Slip } from './fleet-model';
 import { jobStamp } from './job-stamp';
 import { pack } from './fleet-orders';
-import { ArchiveActivity, recordWrite, type Activity } from './senior-video-activity';
+import { ArchiveActivity, type Activity } from './senior-video-activity';
 import type { ArchiveCard } from './senior-video-line';
 import type { Mark } from './types';
 
@@ -49,6 +49,7 @@ function shipment(s: Slip, t: Trace, card: ArchiveCard, visitTimes: Activity, up
 	const stamp = t.op === 'view';
 	const stored = t.op === 'store';
 	const early = t.op === 'upload' && kind === 'broker';
+	const accepted = t.op === 'upload' && t.ok;
 	const raw = card.raw.map((id) => piece(id, key));
 	const input = read ? [] : stamp ? [piece(5, key)] : raw;
 	const request = requestSlip(
@@ -104,24 +105,24 @@ function shipment(s: Slip, t: Trace, card: ArchiveCard, visitTimes: Activity, up
 		const app = t.steps.find((x) => x.kind === 'app');
 		if (app?.rejected) {
 			record(finish, 1, 'drop', key, app.name + ' refused ' + label, 0);
-		} else if (app) {
+		} else if (app && !accepted) {
 			const hop = t.replies?.find((reply) => reply.from === app.name);
-			const inline = t.op === 'upload' && kind === 'object';
-			record(
+			const handled = record(
 				cpu?.start ?? (hop ? Math.min(finish, hop.at) : finish),
 				1,
 				'work',
 				key,
-				app.name + (inline ? ' built inline · ' : ' handled ') + label,
+				app.name + ' handled ' + label,
 				0,
 				cpu?.end,
 			);
+			if (cpu?.input) Object.assign(handled, cpu.input);
 		}
 	}
-	if (station === 4 && object && !stored) {
-		if (read) record(object.end, 4, 'read', key, label + ' · S3 read', 1);
-		else recordWrite(s, t, object, request, true);
-	} else if (station > 1 && !stored && !(early && t.ok)) {
+	if (read && station === 4 && object) {
+		const fetch = record(object.end, 4, 'read', key, label + ' · S3 read', 1);
+		if (object.input) Object.assign(fetch, object.input);
+	} else if (station > 1 && !stored && !accepted) {
 		const hop = t.replies?.findLast((reply) => reply.from === t.steps.at(-1)?.name);
 		record(
 			hop ? Math.min(finish, hop.at) : finish,
@@ -138,7 +139,7 @@ function shipment(s: Slip, t: Trace, card: ArchiveCard, visitTimes: Activity, up
 		!t.ok ? 'drop' : stored && !object ? 'write' : 'reply',
 		key,
 		text,
-		stored || !station ? undefined : 1,
+		stored || !station || t.op === 'upload' ? undefined : 1,
 	);
 	if (stored && object) reply.completesService = true;
 	if (stamp || early) reply.contents = 'receipts';
@@ -208,8 +209,8 @@ export class ArchiveOrders {
 			if (!this.failed.has(op)) this.failed.set(op, t);
 			return;
 		}
-		if (op === 'upload' && source(t) === 'broker') {
-			this.outstanding.set(t.start, t);
+		if (op === 'upload') {
+			if (source(t) === 'broker') this.outstanding.set(t.start, t);
 			this.receipts.set(t.start, t);
 		}
 		if (!this.first.has(op)) this.first.set(op, t);
@@ -262,12 +263,11 @@ export class ArchiveOrders {
 			s.mark(cut.until * 1000, 0, 'work', 0, cut.site + ' back online.');
 		}
 		const box = (t?: Trace) => t && outcomes.get(t);
-		// One job produces at most four machine events. Only examples enter
+		// One job produces at most seven machine events. Only examples enter
 		// the customer's replay, keeping the timeline and the stops unchanged.
 		const background = new Slip(s.duration);
 		for (const [at, upload] of this.receipts) {
-			const sample = box(upload);
-			this.activity.recordJob(sample ? s : background, upload, this.stores.get(at), sample?.request);
+			this.activity.recordJob(s, background, upload, this.stores.get(at), box(upload));
 		}
 		for (const [t, mark] of outcomes) {
 			if (t.op !== 'store') continue;

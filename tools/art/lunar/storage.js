@@ -672,16 +672,8 @@ function mysql(m, q) {
 	return relief(m, q, 22, -20, 46, teal);
 }
 
-function blender(m, q) {
-	const orange = 0xe87b37;
-	m.skid(orange);
-	const y = disks(m, q, iron, 1, 27),
-		f = bench(m, 0.67);
-	// Articulated optical head. The three branches of the orange casting
-	// are light guides. The inner gimbal pivots on a horizontal trunnion.
-	f.box(0, -11, y, 12, 8, 28, iron);
-	f.axle(0, -7, 53, 6, 18, pewter);
-	const rotate = -0.11 + 0.68 * q.stroke + 0.14 * q.idle + 0.07 * q.shake;
+// The campaign optical printer and the gallery model share the cast hood.
+export function blenderHood() {
 	const shape = new T.Shape();
 	shape.moveTo(-16, 10);
 	shape.lineTo(-28, 10);
@@ -696,6 +688,20 @@ function blender(m, q) {
 	shape.bezierCurveTo(-35, -14, -39, -9, -35, -6);
 	shape.closePath();
 	shape.holes.push(circle(11.7));
+	return shape;
+}
+
+function blender(m, q) {
+	const orange = 0xe87b37;
+	m.skid(orange);
+	const y = disks(m, q, iron, 1, 27),
+		f = bench(m, 0.67);
+	// Articulated optical head. The three branches of the orange casting
+	// are light guides. The inner gimbal pivots on a horizontal trunnion.
+	f.box(0, -11, y, 12, 8, 28, iron);
+	f.axle(0, -7, 53, 6, 18, pewter);
+	const rotate = -0.11 + 0.68 * q.stroke + 0.14 * q.idle + 0.07 * q.shake;
+	const shape = blenderHood();
 	f.plate(shape, 0, -5, 53, 12, orange, rotate);
 	f.axle(0, 0, 53, 11.6, 13, iron);
 	f.axle(0, 5, 53, 11.5, 4, ivory);
