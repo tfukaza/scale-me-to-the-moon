@@ -10,10 +10,15 @@
 		time: number;
 	} = $props();
 	const sample = $derived(plan.editModel ?? 0);
+	const preparing = $derived(plan.rebuilds && !saved && (!revision || time < (revision.queued ?? revision.write)));
 </script>
 
 <div class="change">
-	{#if revision}
+	{#if preparing}
+		Press <span role="img" aria-label={plan.rebuilds + (plan.rebuilds === 1 ? ' engine' : ' engines')}>
+			{plan.rebuilds}<RecipeIcon {sample} kind="engine" />
+		</span> → Save
+	{:else if revision}
 		{time >= revision.committed ? 'Saved' : time >= revision.write ? 'Saving'
 			: revision.queued !== undefined && time >= revision.queued ? 'Save queued' : 'Replace'}
 	{:else}
@@ -51,7 +56,7 @@
 			>
 		{/if}
 		<small>{plan.reads} {plan.reads === 1 ? 'row' : 'rows'} / rocket</small>
-	{:else}
+	{:else if !preparing}
 		→ <span role="img" aria-label={plan.affected + ' rockets'}
 			>{plan.affected}<RecipeIcon {sample} kind="rocket" /></span
 		>

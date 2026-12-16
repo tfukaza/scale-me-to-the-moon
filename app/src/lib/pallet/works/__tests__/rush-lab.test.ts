@@ -14,12 +14,32 @@ it('checks each spare and rocket against the new spec, including unchanged order
 	expect(receipt.checks.map((c) => c.value)).toEqual([4, 70, 178]);
 	const [warmup, first, second, ...rockets] = receipt.marks.filter((m) => m.slip);
 	expect(warmup.slip?.complete).toBe(true);
+	expect(first.models?.recipe).toMatchObject({ withdrawal: warmup.models!.models[0], rebuilds: 1 });
+	expect([warmup, second, ...rockets].every((m) => m.models?.recipe?.withdrawal === undefined)).toBe(true);
 	expect(first.diagnosis?.summary).toBe('Repair 1 · tank v1 · need v2');
 	expect(second.models?.recipe).toMatchObject({ rejected: [0], unchanged: true });
 	expect(rockets.map((m) => m.slip?.complete)).toEqual([false, false, false, true, true, true]);
 	expect(rockets.at(-1)?.models?.recipe).toMatchObject({ rejectedSpares: [0], rejected: [0, 1, 2] });
 	expect(first.at).toBe(188);
 	expect(receipt.marks[receipt.checks[0].focus!]).toBe(first);
+});
+
+it('tags the parts actually picked up, even if a correction commits before inspection', () => {
+	const tanks = (pins: readonly number[]) => {
+		const receipt = run(tank, pins);
+		const [warmup, a, b] = receipt.marks.filter((m) => m.slip);
+		const saved = receipt.marks.find((m) => m.models?.edit === 'commit')!;
+		const versions = [warmup, a, b, saved].map((m) => m.models!.recipe!.engines.map((r) => r.tankRevision));
+		return { versions, rebuilds: a.models!.recipe!.rebuilds };
+	};
+	const old = tanks(tank.start);
+	expect(old.versions[1]).toEqual([1, 2]);
+	expect(old.versions[2]).toEqual([1, 2]);
+	expect(old.versions[3]).toEqual([2, 2, 2, 2, 2, 2]);
+	expect(tanks(shared)).toEqual({ versions: [[1, 2], [2, 2], [2, 2], [2, 2]], rebuilds: 0 });
+	const later = run(pair, prepared).marks.find((m) => m.models?.engineOnly)!.models!.recipe!;
+	expect(later.rebuilds).toBe(2);
+	expect(later.engines.map((r) => r.nozzleRevision)).toEqual([2, 2]);
 });
 
 it('sees the entire committed batch at an equal service boundary, including orders sent while writing', () => {

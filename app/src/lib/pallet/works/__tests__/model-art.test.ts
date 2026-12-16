@@ -114,6 +114,37 @@ it('shows the selected rocket in the controls, retaining its nose for a spare or
 	expect(recipeModel(preview, { ...received, engineOnly: true })).toBe(5);
 });
 
+it('unloads the preflight rocket through its original socket without adding it to the two-spare inspection', () => {
+	const base = {} as HTMLImageElement;
+	const models = {} as HTMLImageElement;
+	const drawImage = vi.fn<(image: CanvasImageSource, ...args: number[]) => void>();
+	const pen = { drawImage } as unknown as CanvasRenderingContext2D;
+	const first: ModelTray = {
+		rows: [{ id: 0, left: 0, right: 0 }],
+		left: [], right: [], linkedLeft: false, linkedRight: false, models: [0], inspected: [0], description: '',
+		engineOnly: true,
+		recipe: { engines: [], changes: [], engineWrites: 0, productWrites: 0, affected: 0, reads: 1, withdrawal: 0 },
+	};
+	function draw(tray: ModelTray, pose: number, paint: typeof modelCase = modelDeck) {
+		drawImage.mockClear();
+		paint(pen, base, models, 0, 0, tray, false, pose);
+		return drawImage.mock.calls.filter(([image]) => image === models).map(([, ...rect]) => rect);
+	}
+	const [preflight] = draw({ ...first, recipe: undefined, engineOnly: false }, 5);
+	const atArrival = draw(first, 0);
+	expect(atArrival[0]).toEqual(preflight);
+	expect(draw(first, 0, modelCase)).toHaveLength(1);
+	for (let pose = 1; pose < 5; pose++) {
+		const [rocket, engine] = draw(first, pose);
+		expect(rocket[3]).toBeLessThan(draw(first, pose - 1)[0][3]);
+		expect(rocket[4]).toBe(preflight[4]);
+		expect(rocket[5] + rocket[7]).toBe(preflight[5] + preflight[7]);
+		expect(engine[3]).toBeGreaterThan(atArrival[1][3]);
+	}
+	expect(draw(first, 5)).toHaveLength(1);
+	expect(draw(first, 0)).toEqual(atArrival);
+});
+
 it('touches opaque metal at every seated flange and nose, excluding the translucent edge', () => {
 	const lift = engine.find((step) => step.joined && !step.sink)!;
 	for (const part of engines) expect(poses[lift.pose].ram).toBe(-part[5] - outlineRadius);

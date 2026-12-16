@@ -11,12 +11,22 @@ export interface ModelTray {
 	/** Components of the inner assembly. A number is the key index on a
 	 * metal tag. Absent fields contain a copy of the part. */
 	readonly recipe?: {
-		readonly engines: readonly { tank?: number; nozzle?: number }[];
+		readonly engines: readonly {
+			tank?: number;
+			nozzle?: number;
+			/** Resolved part revisions at pickup, independent of the row keys. */
+			tankRevision: number;
+			nozzleRevision: number;
+		}[];
 		readonly focus?: number;
 		/** Delivered wells that failed inspection, retained as the next crew arrives. */
 		readonly rejected?: readonly number[];
 		readonly rejectedSpares?: readonly number[];
 		readonly unchanged?: boolean;
+		/** Preflight rocket lowering in the rear well as the first spare arrives. */
+		readonly withdrawal?: number;
+		/** Changed engines that the press must finish before sending this write. */
+		readonly rebuilds?: number;
 		/** The same affected plan resolved in this version of the inventory. */
 		readonly editModel?: number;
 		readonly changes: readonly ('tank' | 'nozzle' | 'cone')[];
@@ -122,6 +132,8 @@ export interface Mark {
 	batch?: { readonly index: number; readonly total: number };
 	/** Physical CPU socket reserved on this pad, zero-based even across empty bays. */
 	cpu?: number;
+	/** Host attachment occupied by this exact service interval. */
+	localWorkKind?: 'sqlite' | 'ffmpeg' | 'celery' | 'blender';
 	/** Destination chosen at dispatch, before the next machine admits the call. */
 	routeTo?: number;
 	/** Address stamp read at dispatch, even on an empty pallet. */

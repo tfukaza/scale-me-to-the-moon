@@ -68,7 +68,7 @@ it('shows keys one level down, traces all distinct rewrites and retains the befo
 	const keyed = solve(nozzle, nested);
 	const before = keyed.marks.find((m) => m.slip)!.models!;
 	expect(before.models).toEqual([3, -1, -1, -1, -1, -1]);
-	expect(before.recipe!.engines[0]).toEqual({ tank: undefined, nozzle: 0 });
+	expect(before.recipe!.engines[0]).toEqual({ tank: undefined, nozzle: 0, tankRevision: 1, nozzleRevision: 1 });
 	expect(before.linkedRight).toBe(false);
 	expect(before.recipe!.engines).toHaveLength(6);
 	const common = solve(nozzle, shared).marks.at(-1)!.models!;

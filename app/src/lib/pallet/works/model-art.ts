@@ -1,6 +1,7 @@
 import { stamp } from '../cargo';
 import type { ModelTray } from '../../game/packet-mark';
 import { colorTape } from '../../factory/lunar-crates';
+import { pixelDigits } from '../../factory/traffic-playback';
 import { cone, engines, rockets as shapes, links, height, outlineRadius } from './models.json';
 import { frames, sockets } from './returns.json';
 import { cargoSockets } from './returns';
@@ -87,6 +88,24 @@ const seats = [
 ];
 type Pen = CanvasRenderingContext2D;
 type Sheet = HTMLImageElement;
+/** A stamped revision sits beside the resolved part. Keep the silver
+ * pips on the left exclusively for keys into the component table. */
+function version(c: Pen, x: number, y: number, revision: number) {
+	const ink = c.fillStyle;
+	const text = String(revision);
+	const width = 7 + 4 * text.length;
+	c.fillStyle = '#5b6d72';
+	c.fillRect(x, y, width, 9);
+	c.fillStyle = '#18232f';
+	c.fillRect(x, y + 1, width, 7);
+	c.fillStyle = '#a6c1c7';
+	c.fillRect(x + 2, y + 4, 1, 2);
+	c.fillRect(x + 4, y + 4, 1, 2);
+	c.fillRect(x + 3, y + 6, 1, 1);
+	c.fillStyle = '#e3ecd9';
+	pixelDigits(c, text, x + 6, y + 2, 1);
+	c.fillStyle = ink;
+}
 /** Two components occupy one bay. A referenced field is a metal key with one to three pips. */
 export function modelCase(
 	c: Pen,
@@ -110,12 +129,14 @@ export function modelCase(
 			const [dx, dy] = drawer.sockets[i];
 			const at = center + dx,
 				top = base + dy;
-			const { tank, nozzle } = inner.engines[i];
+			const { tank, nozzle, tankRevision, nozzleRevision } = inner.engines[i];
 			if (i === inner.focus) stamp(c, sheet, at, base, drawer.primary);
 			if (tank === undefined) stamp(c, ingredients, at, top - 23, parts[4][5]);
 			else stamp(c, models, at, top - 23, links[tank]);
 			if (nozzle === undefined) stamp(c, ingredients, at, top, parts[2][5]);
 			else stamp(c, models, at, top, links[nozzle]);
+			version(c, at + 10, top - 51, tankRevision);
+			version(c, at + 10, top - 31, nozzleRevision);
 			if (tray.linkedRight) stamp(c, models, at, top + 16, links[i]);
 		}
 		return;
@@ -171,6 +192,13 @@ export function modelDeck(
 			stamp(c, models, x + dx, top + dy + 8, links[id]);
 		}
 		return;
+	}
+	// The old rocket leaves on the rear lift while the new motor rises
+	// in front. It belongs to the prior shipment, never this inspection.
+	const outgoing = tray.recipe?.withdrawal;
+	if (outgoing !== undefined && pose < 5) {
+		const [dx, dy] = sockets[cargoSockets[0]];
+		stamp(c, models, x + dx, top + dy, rocketLift[outgoing][5 - pose]);
 	}
 	const berths = tray.engineOnly || tray.spares?.length ? repairWells : wells;
 	for (const { slot, index, spare } of berths) {

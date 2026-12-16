@@ -257,28 +257,29 @@ function run(c: Card, pins: readonly number[], seed: number) {
 			const engine = expected.get(plan.inputs![1])!;
 			return plan.id === id || plan.inputs!.includes(id) || engine.inputs!.includes(id) ? [j] : [];
 		});
-	const engineRows = (keys: readonly number[]) =>
-		keys.map((id) => {
-			const [tank, nozzle] = expected.get(id)!.inputs!;
-			return {
-				tank: layout.tank ? tanks.indexOf(tank) : undefined,
-				nozzle: layout.nozzle ? nozzles.indexOf(nozzle) : undefined,
-			};
-		});
-	const masters = engineRows(engines);
 	const affectedPlans = new Set(edit.writes.flatMap(affected));
 	// Follow one affected plan through the edit, even if the component is
 	// stored by key and a different rocket is the next to leave the dock.
 	const example = affectedPlans.values().next().value ?? 0;
 	const recipe = {
 		changes,
-		engines: layout.engine ? masters : engineRows(plans.map((plan) => plan.inputs![1])),
+		rebuilds: edit.refresh.length,
 		affected: affectedPlans.size,
 		engineWrites: edit.writes.filter((id) => engines.includes(id)).length,
 		productWrites: edit.writes.filter((id) => c.orders.includes(id)).length,
 	};
 	function snapshot() {
 		let editModel: number | undefined;
+		const masters = engines.map((id) => {
+			const [tank, nozzle] = store.read(id).product.parts!;
+			return {
+				tank: layout.tank ? tanks.indexOf(tank.id) : undefined,
+				nozzle: layout.nozzle ? nozzles.indexOf(nozzle.id) : undefined,
+				tankRevision: tank.revision,
+				nozzleRevision: nozzle.revision,
+			};
+		});
+		const contents = layout.engine ? masters : plans.map((plan) => masters[engines.indexOf(plan.inputs![1])]);
 		const rows = plans.map((row, id) => {
 			const [cone, engine] = row.inputs!;
 			const product = store.read(row.id).product;
@@ -290,18 +291,19 @@ function run(c: Card, pins: readonly number[], seed: number) {
 				right: layout.engine ? engines.indexOf(engine) : value.engine,
 			};
 		});
-		return {
+		const tray = {
 			rows,
 			left: [],
 			right: [],
 			linkedLeft: layout.cone,
 			linkedRight: layout.engine,
-			recipe: { ...recipe, editModel, reads: store.read(c.orders[0]).keys.length },
+			recipe: { ...recipe, engines: contents, editModel, reads: store.read(c.orders[0]).keys.length },
 			models: rows.map(() => -1),
 			inspected: [] as number[],
 			description:
 				'Rocket · Cone ' + (layout.cone ? 'key' : 'copy') + ' + engine ' + (layout.engine ? 'key' : 'copy'),
 		} satisfies ModelTray;
+		return { tray, masters };
 	}
 	/** Each actual stroke owns a CPU interval. Saved products with no
 	 * remaining strokes still need the return hop from PostgreSQL. */
@@ -343,6 +345,7 @@ function run(c: Card, pins: readonly number[], seed: number) {
 	}
 	// Keep one immutable view per committed inventory for in-flight replies.
 	let inventory = snapshot();
+	let preflight: number | undefined;
 	let firstRead: number | undefined;
 	let queued: number | undefined;
 	let writeStart: number | undefined;
@@ -363,7 +366,7 @@ function run(c: Card, pins: readonly number[], seed: number) {
 			const work = workById.get(id)!;
 			trial.service(2, arrived, work, (begin, done) => {
 				if (!probe) firstRead ??= begin;
-				const tray = inventory;
+				const { tray, masters } = inventory;
 				const requested = order(id, probe);
 				const { product, keys, strokes } = store.read(id);
 				const lookup = keys.map((k) => expected.get(k)!.kind).join(' + ');
@@ -422,6 +425,8 @@ function run(c: Card, pins: readonly number[], seed: number) {
 					);
 					const result = dock.receive(i, requested, product, model);
 					const rejectedSpares = spares?.rejections();
+					const withdrawal = engineOnly ? preflight : undefined;
+					preflight = probe && c.spares?.length ? model : undefined;
 					const unchanged = !!c.required && !probe && !needsChange(requested);
 					reply.diagnosis = {
 						pad: 2,
@@ -438,8 +443,9 @@ function run(c: Card, pins: readonly number[], seed: number) {
 							...(result.rejected && { rejected: result.rejected }),
 							...(rejectedSpares && { rejectedSpares }),
 							...(unchanged && { unchanged }),
+							...(withdrawal !== undefined && { withdrawal }),
 							reads: keys.length,
-							engines: engineOnly ? masters : recipe.engines,
+							engines: engineOnly ? masters : tray.recipe.engines,
 							focus: engineOnly ? engines.indexOf(id) : layout.engine ? tray.rows[i].right : i,
 						},
 						engineOnly,
@@ -462,7 +468,7 @@ function run(c: Card, pins: readonly number[], seed: number) {
 	trial.at(0, () => launch(0, [c.orders[0]], undefined, true));
 	trial.at(c.editAt, () => {
 		if (!change.size) return;
-		const before = inventory;
+		const before = inventory.tray;
 		let firstStep: Mark | undefined;
 		function wait(arrival: number, begin: number, operation: 'read' | 'write') {
 			if (begin === arrival) return;
@@ -546,7 +552,7 @@ function run(c: Card, pins: readonly number[], seed: number) {
 								' ms',
 							2,
 						);
-						confirmation.models = { ...inventory, edit: 'commit' };
+						confirmation.models = { ...inventory.tray, edit: 'commit' };
 						trial.count('save', save);
 					},
 					'delivery',
