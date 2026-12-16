@@ -349,7 +349,8 @@ export class PacketLine {
 		if (waited) this.appWait.set(d, waited);
 		if (slot.start > t) {
 			// Keep the reservation for this call, even if later calls reuse its key.
-			const wait = this.mark(pad, 'wait', d.key, 'Wait ' + ms(slot.start - t) + ' ms for an app slot.', 0, slot.start);
+			const label = 'Pallet ' + (d.key + 1) + ' · Wait ' + ms(slot.start - t) + ' ms for an app slot.';
+			const wait = this.mark(pad, 'wait', d.key, label, 0, slot.start);
 			wait.workerSlot = slot.lane;
 			wait.waitingFor = d.put ? 'write' : 'read';
 			wait.version = d.put;

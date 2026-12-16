@@ -214,16 +214,20 @@ function inspect(trial: PacketLine, card: KitCard) {
 		if (
 			query && !d.put && !mark.diagnosis && mark.from !== undefined && result.slip.complete && result.slip.late
 		) {
-			// Only point at a single observed queue that covers the miss. A slow
-			// service can exceed the deadline without any waiting at all.
-			const { appWait, poolWait, diskWait } = query;
-			const wait = Math.max(appWait, poolWait, diskWait);
+			// Follow this request's longest queue only when it covers the miss
+			// on its own. Keep smaller waits visible on the same ticket.
+			const waits = [
+				{ place: 'App', pad: mark.from, ms: query.appWait },
+				{ place: 'Pool', pad: mark.from, ms: query.poolWait },
+				{ place: 'Disk', pad: origin, ms: query.diskWait },
+			].filter((w) => w.ms > 0).sort((a, b) => b.ms - a.ms);
+			const [longest, second] = waits;
 			const late = elapsed - card.limit;
-			if (wait >= late && Number(appWait > 0) + Number(poolWait > 0) + Number(diskWait > 0) === 1) {
-				const place = appWait ? 'App' : poolWait ? 'Pool' : 'Disk';
+			if (longest && longest.ms >= late && (!second || waitLabel(longest.ms) !== waitLabel(second.ms))) {
+				const detail = waits.map((w, i) => w.place + (i ? ' ' : ' wait ') + waitLabel(w.ms)).join(' + ');
 				mark.diagnosis = {
-					pad: diskWait ? origin : mark.from,
-					summary: `Kit ${d.key + 1} · ${place} wait ${waitLabel(wait)} · ${waitLabel(late)} late`,
+					pad: longest.pad,
+					summary: `Kit ${d.key + 1} · ${detail} · ${waitLabel(late)} late`,
 				};
 			}
 		}

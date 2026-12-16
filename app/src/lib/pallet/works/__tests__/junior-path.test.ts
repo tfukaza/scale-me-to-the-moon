@@ -46,7 +46,7 @@ it('locates the same late clone at the queue that actually held its request', ()
 	}
 });
 
-it('keeps a pool wait at the app and avoids assigning mixed waits to one machine', () => {
+it('keeps a pool wait at the app and includes the same pallet’s earlier CPU wait', () => {
 	const base = path('on-call/2');
 	const card = { ...base, fixed: { ...base.fixed, pool: 1 } };
 	const pooled = juniorPath.run(card, card.start, 7143);
@@ -55,8 +55,49 @@ it('keeps a pool wait at the app and avoids assigning mixed waits to one machine
 	});
 	const requests = card.load.requests.slice(0, 3).map((d) => ({ ...d, at: 0 }));
 	const mixed = juniorPath.run({ ...card, load: { ...card.load, requests } }, [0, 0], 7143);
-	expect(mixed.marks.some((m) => m.slip?.late)).toBe(true);
-	expect(mixed.marks.some((m) => m.diagnosis)).toBe(false);
+	expect(mixed.marks.filter((m) => m.slip?.late).map((m) => m.diagnosis)).toEqual([
+		{ pad: 1, summary: 'Kit 2 · Pool wait 23 ms + App 7 ms · 1 ms late' },
+		{ pad: 1, summary: 'Kit 3 · Pool wait 46 ms + App 14 ms · 31 ms late' },
+	]);
+});
+
+it('leaves tied queues and waits that only cover the miss together unattributed', () => {
+	const card = path('on-call/2');
+	const requests = card.load.requests.slice(0, 2).map((d) => ({ ...d, at: 0 }));
+	const late = (diskMs: number, limit: number) => {
+		const load = { ...card.load, requests, diskMs };
+		const r = juniorPath.run({ ...card, load, limit }, [0, 0], 7143);
+		return r.marks.find((m) => m.slip?.late)!;
+	};
+	// Both queues hold the second pallet 7 ms. Either exceeds the 2 ms miss.
+	const tied = late(14, 49);
+	expect(tied.slip?.lateByMs).toBe(2);
+	expect(tied.diagnosis).toBeUndefined();
+	const partial = late(30, 57);
+	expect(partial.slip?.lateByMs).toBe(26);
+	expect(partial.diagnosis).toBeUndefined();
+	expect(late(30, 82).diagnosis).toEqual({ pad: 2, summary: 'Kit 2 · Disk wait 23 ms + App 7 ms · 1 ms late' });
+});
+
+it('follows the measured bottleneck when scaling launch workers and disk lanes separately', () => {
+	const card = path('app-outages/2');
+	const starter = juniorPath.run(card, card.start, 7143);
+	expect(starter.checks[0].value).toBe(2);
+	const miss = starter.marks[starter.checks[0].focus!];
+	expect(miss).toMatchObject({
+		key: 2, at: 142, request: { at: 20 },
+		diagnosis: { pad: 3, summary: 'Kit 3 · App wait 40 ms + Disk 4 ms · 22 ms late' },
+	});
+	expect(starter.marks.filter((m) => m.op === 'wait' && m.key === miss.key && m.at < miss.at)).toMatchObject([
+		{ pad: 3, at: 24, until: 64, text: 'Pallet 3 · Wait 40 ms for an app slot.' },
+		{ pad: 2, at: 98, until: 102 },
+	]);
+	const firstMiss = (pins: number[]) => run('app-outages/2', pins).marks.find((m) => m.slip?.late)?.diagnosis;
+	expect(firstMiss([1, 1, 0, 1])).toEqual({ pad: 3, summary: 'Kit 3 · App wait 40 ms · 18 ms late' });
+	expect(firstMiss([2, 2, 2, 0])).toEqual({ pad: 2, summary: 'Kit 3 · Disk wait 44 ms · 22 ms late' });
+	const clear = run('app-outages/2', [2, 2, 2, 2]);
+	expect(clear.checks[0].value).toBe(12);
+	expect(clear.marks.some((m) => m.diagnosis)).toBe(false);
 });
 
 it('judges both the contents and the reply deadline before crediting replication', () => {
