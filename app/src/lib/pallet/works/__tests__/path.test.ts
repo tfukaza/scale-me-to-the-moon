@@ -41,6 +41,23 @@ path.cards.forEach((c, i) =>
 );
 
 const get = (key: string) => shifts.find((s) => s.key === key)!;
+it('pays for every cold lookup and fill when twenty customers request twenty distinct items', () => {
+	const catalog = get('midnight-drop/1');
+	for (const pool of [2, 3]) {
+		const direct = catalog.measure([2, pool, 0, 0]);
+		expect(direct.checks.every(passes)).toBe(true);
+		expect(direct.marks.some((m) => m.cacheWork)).toBe(false);
+		for (const purge of [0, 1]) {
+			const cold = catalog.measure([2, pool, 1, purge]);
+			const cache = cold.marks.filter((m) => m.cacheWork);
+			expect(cache.filter((m) => m.op === 'read')).toHaveLength(20);
+			expect(cache.filter((m) => m.op === 'copy')).toHaveLength(20);
+			expect(cold.checks[0].value).toBe(16);
+			expect(cold.checks[1].value).toBe(direct.checks[1].value);
+		}
+	}
+});
+
 it('shows the new edition at commit and leaves it in place during a read', () => {
 	const p = new Playback(get('first-server/1'), [1, 1, 1]);
 	for (const [time, v] of [
