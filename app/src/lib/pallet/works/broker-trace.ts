@@ -37,6 +37,7 @@ export class BrokerTrace {
 		// where one exists. One business key can have several waiting jobs.
 		const pending = this.lines.map(() => new Map<number, Parcel[]>());
 		const first = this.lines.map(() => new Map<number, number>());
+		const pickup = this.lines.map(() => -Infinity);
 		const events = marks
 			.filter(
 				(m) => (m.pad === pad && m.op === 'wait') || (m.pad !== pad && m.from === pad && m.op !== 'reply'),
@@ -55,6 +56,8 @@ export class BrokerTrace {
 					position: first[lane].get(key) ?? this.moves.length,
 					id: m.deliveryId ?? this.moves.length + 1,
 					key: m.key,
+					stockKey: m.stockKey,
+					version: m.version,
 					kind: m.urgent ? 'urgent' : 'waiting',
 					eligible: m.retryAt ?? at,
 					attempts: 0,
@@ -68,7 +71,13 @@ export class BrokerTrace {
 				if (parcel.eligible > at) this.moves.push({ at: parcel.eligible, operation: 'ready', parcel, lane });
 			} else {
 				const parcel = queued.get(key)?.shift();
-				if (parcel) this.moves.push({ at, operation: 'take', parcel, lane });
+				if (!parcel) continue;
+				// A FIFO queue can feed several consumers in one dispatch.
+				// Fit the same independent gates as a priority bank, leaving
+				// its actual FIFO order and simultaneous pickup times intact.
+				if (pickup[lane] === at) this.lines[lane].parallelPickup = true;
+				pickup[lane] = at;
+				this.moves.push({ at, operation: 'take', parcel, lane });
 			}
 		}
 		this.moves.sort((a, b) => a.at - b.at);

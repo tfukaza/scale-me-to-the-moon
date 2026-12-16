@@ -1,3 +1,6 @@
+/** Physical contacts per tile. This only sets the packing of the artwork. */
+export const fiberPitchLimit = 6;
+
 /** A physical fiber has the same key in both directions. Keep the short
  * identifiers for single-digit pads. Larger endpoints own disjoint ranges
  * starting at n², so 0–12 and 1–2 can coexist on the same floor. */

@@ -40,11 +40,16 @@ it('requires at least 48 working encoders to serve a cut and can meet that bound
 	expect(numbers(win)).toEqual([96, 96, 324]);
 	const results = card.pools.flatMap(p => jobsAt(win, p.store, 'write'));
 	expect(results).toHaveLength(192);
+	expect(results.every(m => m.product === 'encoded')).toBe(true);
+	const writes = card.pools.flatMap(p => jobsAt(win, p.store, 'wait'));
+	expect(writes.filter(m => m.waitingFor === 'write' && m.product === 'encoded')).toHaveLength(192);
 	expect(new Set(results.map(r => r.deliveryId)).size).toBe(192);
 	for (const group of card.pools) {
 		for (const w of group.workers) {
 			if (!pins[w.localPin]) continue;
-			expect(jobsAt(win, w.pad, 'work').map(m => m.at)).toEqual([4, 108, 604, 708]);
+			const input = jobsAt(win, w.pad, 'work');
+			expect(input.every(m => !m.product)).toBe(true);
+			expect(input.map(m => m.at)).toEqual([4, 108, 604, 708]);
 			const short = shift.measure(dismantle(card, pins, w.pad));
 			expect(short.connected).toBe(63);
 			expect(short.checks[0].value).toBeLessThanOrEqual(94);

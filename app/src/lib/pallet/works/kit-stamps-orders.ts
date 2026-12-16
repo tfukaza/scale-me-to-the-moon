@@ -120,7 +120,8 @@ function check(t: Trial, p: Plan, load: Desk, bins: Inventory) {
 		};
 		if (!bypass)
 			t.at(at + hop, () => {
-				t.mark(t.now, gateway, 'work', part, title + (direct ? ' · direct cable out, using gateway' : ''), 0);
+				t.mark(t.now, gateway, 'work', part, title + (direct ? ' · direct cable out, using gateway' : ''), 0)
+					.gate = block ? 'refuse' : 'forward';
 				if (block) answer([], gateway, 'Gateway withheld plan');
 			});
 		if (block) continue;
@@ -132,7 +133,7 @@ function check(t: Trial, p: Plan, load: Desk, bins: Inventory) {
 			const respond = (items: Piece[], reason: string) => {
 				if (bypass) return answer(items, service, reason);
 				t.at(t.now + hop, () => {
-					t.mark(t.now, gateway, 'reply', part, reason, service);
+					t.mark(t.now, gateway, 'reply', part, reason, service).gate = 'return';
 					answer(items, gateway, reason);
 				});
 			};
@@ -198,7 +199,8 @@ function route(t: Trial, p: Plan, { counters, requests }: NonNullable<Desk['serv
 	for (const [i, requested] of requests.entries()) {
 		const at = i * 30;
 		const { machine, key, missing } = counterFor(p, requested, counters);
-		t.mark(at + hop, gateway, 'work', requested.part, 'Sort ' + requested.key, 0);
+		t.mark(at + hop, gateway, 'work', requested.part, 'Sort ' + requested.key, 0)
+			.gate = missing ? 'unwired' : 'forward';
 		t.at(at + 2 * hop, () => {
 			const actual = missing ? [] : bins.clone(key);
 			const kit = inspectOrder([requested], actual);
@@ -207,7 +209,7 @@ function route(t: Trial, p: Plan, { counters, requests }: NonNullable<Desk['serv
 				: 'Counter ' + (machine === service ? 'A' : 'B') + ' sent ' + (actual[0]?.key ?? 'nothing');
 			if (!missing) {
 				t.mark(t.now, machine, 'read', requested.part, detail, gateway);
-				t.mark(t.now + hop, gateway, 'reply', requested.part, detail, machine);
+				t.mark(t.now + hop, gateway, 'reply', requested.part, detail, machine).gate = 'return';
 			}
 			t.count('routes', Number(kit.slip.complete));
 			Object.assign(
@@ -247,7 +249,7 @@ function rush(t: Trial, p: Plan, wave: NonNullable<Desk['wave']>, bins: Inventor
 			address.part,
 			admitted + ' redirects admitted · ' + (links - admitted) + ' refused',
 			0,
-		);
+		).gate = admitted === links ? 'forward' : admitted || orders ? 'split' : 'refuse';
 		// Follow one actual refusal separately from the sampled successful
 		// deliveries. Its tray never entered the service queue.
 		if (!w && admitted < links) {
@@ -299,7 +301,7 @@ function rush(t: Trial, p: Plan, wave: NonNullable<Desk['wave']>, bins: Inventor
 						' ms in line';
 				if (!missing) {
 					t.mark(start, machine, 'read', item.part, detail, gateway, done);
-					t.mark(done + hop, gateway, 'reply', item.part, detail, machine);
+					t.mark(done + hop, gateway, 'reply', item.part, detail, machine).gate = 'return';
 				}
 				const result = t.mark(done + 2 * hop, 0, kit.slip.complete ? 'reply' : 'drop', item.part, detail, gateway);
 				Object.assign(result, kit);

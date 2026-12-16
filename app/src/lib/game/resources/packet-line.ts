@@ -365,6 +365,8 @@ export class PacketLine {
 			this.stats.refused++;
 			const drop = this.mark(pad, 'drop', d.key, 'All slots and waiting sockets are full.', 0);
 			drop.bufferFull = 'intake';
+			drop.waitingFor = d.put ? 'write' : 'read';
+			drop.version = d.put;
 			this.blocked.set(d, drop);
 			return;
 		}

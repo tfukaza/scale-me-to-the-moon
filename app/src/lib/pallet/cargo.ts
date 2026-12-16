@@ -1,6 +1,6 @@
 // Orthographic foundry sprites. Rebuild with tools/art/lunar/bake-pallet.mjs.
 // Screen coordinates use native art pixels. All cargo mounts are bottom centre.
-import { prepareColors } from './cargo-colors';
+import { finishIndex, prepareColors } from './cargo-colors';
 type Pen = CanvasRenderingContext2D;
 
 /** Mask a vertical lift with the two near edges of its projected opening.
@@ -48,13 +48,14 @@ export function dock(c: Pen, x: number, y: number, count: number) {
 // Slips, original cartons and revised cartons use the same record finish.
 // Family stamps select tools. The record key travels with the physical load.
 export function cargoColumn(key: number, loaded: boolean, version = 1) {
-	return (key % 3) + (loaded ? (version >= 2 ? 6 : 3) : 0);
+	return finishIndex(key) + (loaded ? (version >= 2 ? 6 : 3) : 0);
 }
 
-export function box(c: Pen, x: number, y: number, key: number, version: number) {
+export function box(c: Pen, x: number, y: number, key: number, version: number, encoded = false) {
 	// The rack compares full record IDs. Only the artwork repeats every three parts.
 	const index = cargoColumn(key, true, version) - 3;
 	c.drawImage(sheet, index * 44, 224, 44, 36, x - 22, y - 35, 44, 36);
+	if (encoded) c.drawImage(sheet, 176, 332, 44, 36, x - 22, y - 35, 44, 36);
 }
 
 export function tray(
@@ -66,14 +67,14 @@ export function tray(
 	loaded: boolean,
 	write: boolean,
 ) {
-	const index = (key % 3) + (write ? 3 : 0);
+	const index = finishIndex(key) + (write ? 3 : 0);
 	c.drawImage(sheet, index * 44, 260, 44, 36, x - 22, y - 34, 44, 36);
 	if (loaded) box(c, x, y - 7, key, version);
 }
 
 /** Incoming request slip on a shallow carrier. Its record still lives in storage. */
 export function packet(c: Pen, x: number, y: number, key: number, write: boolean) {
-	const index = (key % 3) + (write ? 3 : 0);
+	const index = finishIndex(key) + (write ? 3 : 0);
 	c.drawImage(sheet, index * 44, 296, 44, 36, x - 22, y - 29, 44, 36);
 }
 

@@ -1,4 +1,4 @@
-import { spillDuration, type Intake } from './progress';
+import { spillDuration, type Intake, type IntakeStay } from './progress';
 import { stamp, box } from './cargo';
 import tickets from './receipts.json';
 import parts from './status.json';
@@ -61,15 +61,17 @@ export function intake(
 	readLoad: 'claim' | 'pallet' = 'claim',
 ) {
 	const rack = parts.intake;
+	function load(order: IntakeStay, u: number, v: number) {
+		const key = Number(order.key) - 1;
+		if (order.kind !== 'read') box(c, u, v - 16, key, order.version ?? 1);
+		else if (readLoad === 'pallet') stamp(c, sheet, u, v, rack.pallet[key]);
+		else claim(c, paper, u, v - 16, key);
+	}
 	return (view: Intake, now: number, still: boolean) => {
 		stamp(c, sheet, x, y, rack.bed[0]);
 		for (let k = Math.min(view.waiting.length, rack.slots.length) - 1; k >= 0; k--) {
-			const [dx, dy] = rack.slots[k],
-				order = view.waiting[k],
-				key = Number(order.key) - 1;
-			if (order.kind !== 'read') box(c, x + dx, y - 16 + dy, key, 1);
-			else if (readLoad === 'pallet') stamp(c, sheet, x + dx, y + dy, rack.pallet[key]);
-			else claim(c, paper, x + dx, y - 16 + dy, key);
+			const [dx, dy] = rack.slots[k];
+			load(view.waiting[k], x + dx, y + dy);
 		}
 		stamp(c, sheet, x, y, rack.lip[0]);
 		const newest = view.refused.at(-1);
@@ -81,8 +83,11 @@ export function intake(
 			const t = (now - rejected.arrive) / spillDuration;
 			const dx = rack.ejector[0] - Math.round(21 * Math.min(1, 3 * t) + 10 * t);
 			const dy = rack.ejector[1] + Math.round(-9 * t + 77 * t * t);
-			const pose = 2 * Math.round(t * 8) + Number(rejected.key) - 1;
-			stamp(c, sheet, x + dx, y + dy, rack.drop[pose]);
+			if (rejected.refusedAtIntake && readLoad === 'pallet') load(rejected, x + dx, y + dy);
+			else {
+				const pose = 2 * Math.round(t * 8) + ((Number(rejected.key) - 1) % 2);
+				stamp(c, sheet, x + dx, y + dy, rack.drop[pose]);
+			}
 		}
 	};
 }

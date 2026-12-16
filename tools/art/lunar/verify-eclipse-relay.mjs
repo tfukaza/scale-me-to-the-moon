@@ -74,11 +74,31 @@ try {
 	await result(64, 96, 96, 324);
 	assert.equal(await page.locator('[data-pad]').count(), 64);
 	assert.equal(await page.evaluate(() => localStorage.getItem('moon-rocket-campaign-v1')), null);
+	// Service switches group existing lines only. They must survive a
+	// reload without changing the bill, deadline, simulation or verdict.
+	const bay = n => page.locator('[data-switch-owner="0"][data-bay="' + n + '"]');
+	const time = () => page.getByRole('slider', { name: 'Replay' }).inputValue();
+	const original = await time();
+	for (const n of [0, 2]) {
+		await click('Switch');
+		await pad(0).click();
+		await bay(n).click();
+		assert.equal(await time(), original);
+	}
+	await result(64, 96, 96, 324);
+	await page.reload({ waitUntil: 'networkidle' });
+	await click('Remove building or cable');
+	assert.equal(await page.locator('[data-switch-owner]').count(), 2);
+	await bay(0).click();
+	await click('Undo');
+	await click('Remove building or cable');
+	assert.equal(await page.locator('[data-switch-owner]').count(), 2);
+	await click('Remove building or cable');
+	await result(64, 96, 96, 324);
 	await click('Replay');
 	const floor = ['.field canvas'];
 	await sample(page, floor, 2350);
 	await click('Pause');
-	const time = () => page.getByRole('slider', { name: 'Replay' }).inputValue();
 	const at = await time();
 	await sample(page, floor, 420, true);
 	assert.equal(await time(), at);

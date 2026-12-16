@@ -26,7 +26,8 @@ try {
 		}, [key, gap, turn, plug]);
 		const src = PNG.sync.read(Buffer.from(data, 'base64'));
 		const image = raster(src, 6, 'Joint ' + key + ' ' + gap);
-		return atlas.add(gap < 0 ? image : outlineCargo(image));
+		// The loose badges and bands travel on the same carriers as the joints.
+		return atlas.add(outlineCargo(image));
 	}
 	// Keep the original six deck/inspection stops within the finer stroke.
 	const travel = [14, 12, 8, 4, 1, 0];

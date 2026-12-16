@@ -1,4 +1,5 @@
-import { drawCable, cableJackFacing, jackSprite, jackOrigin, cableSheet } from '../factory/ethernet-jack';
+import { drawFiber } from './fiber-material';
+import { cableJackFacing, jackSprite, jackOrigin, cableSheet } from '../factory/ethernet-jack';
 import type { Point } from '../game/polyline';
 import { messageHopMs } from '../game/traffic';
 import { raisedCable } from '../factory/floor-cable';
@@ -85,16 +86,35 @@ function strands(samples: readonly Point[]) {
 	return { forward, back };
 }
 
+/** Individual leads keep the native plugs and elbows. A loom can supply
+ * a separate optical path through the common sleeves it paints once. */
+export interface FiberRun {
+	readonly mounts: Point[];
+	readonly pts: Point[];
+	readonly leads: Point[][];
+}
+type Path = readonly Point[] | FiberRun;
+function resolved(path: Path) {
+	return 'pts' in path ? path : raisedCable(path);
+}
+
 /** The geometry only determines where to draw the optical core. */
 export function fiber(
 	c: Pen,
 	images: Record<string, HTMLImageElement>,
 	jacket: string,
-	path: readonly Point[],
+	path: Path,
 	duplex = false,
+	trunk?: { path: Path; first: boolean },
 ) {
-	const { mounts: points, pts: curve } = raisedCable(path);
-	const samples = cableSamples(curve);
+	const { mounts: points, pts: curve } = resolved(path);
+	// The branch owns the physical plugs and cut handle. Light traverses
+	// both sections of the original fiber during the same measured hop.
+	const lead = trunk && resolved(trunk.path).pts;
+	const samples = cableSamples(lead
+		? trunk.first ? [...lead, ...curve] : [...curve, ...lead.slice().reverse()]
+		: curve);
+	const branch = trunk ? cableSamples(curve) : samples;
 	const pair = duplex ? strands(samples) : undefined;
 	const middle = Math.floor(samples.length / 2);
 	const tips = [middle - 11, middle + 11];
@@ -105,12 +125,15 @@ export function fiber(
 		ctx.drawImage(images[jackSprite(facing, false)], p.x - jackOrigin.x, p.y - jackOrigin.y);
 	}
 	function install(ctx = c, color = jacket) {
-		drawCable(ctx, images[cableSheet], points, color);
+		if ('leads' in path && color === jacket) {
+			for (const part of path.leads) drawFiber(ctx, images[cableSheet], part, color);
+		} else drawFiber(ctx, images[cableSheet], points, color);
 		plug(false, ctx);
 		plug(true, ctx);
 	}
 	return {
 		midpoint: samples[middle],
+		branch,
 		// Wide platforms cover the rear jacks, but a jack on the apron
 		// belongs in front of the base, like the plug on a rackmount.
 		frontPlug(ctx: Pen, end: boolean) {

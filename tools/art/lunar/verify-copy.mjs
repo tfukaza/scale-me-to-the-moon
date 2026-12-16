@@ -93,24 +93,30 @@ function sampleDeck() {
 	const pen = canvas.getContext('2d');
 	function colors(dx, dy, width, height) {
 		const d = pen.getImageData(x + dx, y + dy, width, height).data;
-		let coral = 0, mint = 0, paper = 0;
+		// Match the painted inks directly. The timber and the kraft board
+		// both have red highlights, but neither has the revision lamp.
+		let coral = 0, mint = 0, paper = 0, seal = 0, lamp = 0;
 		for (let i = 0; i < d.length; i += 4) {
-			const r = d[i], g = d[i + 1], b = d[i + 2];
-			if (r >= 150 && r > g * 1.24 && r > b * 1.2) coral++;
-			if (g > 180 && g > r * 1.15 && g > b * 0.98) mint++;
-			if (r >= 110 && g >= 100 && b < g && b < r) paper++;
+			const ink = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2];
+			if (ink === 0xff816e) coral++;
+			if (ink === 0x8adfc0) mint++;
+			if (ink === 0xf3e7c9 || ink === 0xdbd0af) paper++;
+			if (ink === 0xf24c4a || ink === 0xd5594c) seal++;
+			if (ink === 0x81e7a3 || ink === 0x8cead5) lamp++;
 		}
-		return { coral, mint, paper };
+		return { coral, mint, paper, seal, lamp };
 	}
 	return {
 		at: document.querySelector('input[aria-label="Replay"]').valueAsNumber,
 		inlets: [-1, 1].map((side) => ({
-			stop: colors(side * 24 - 12, -29, 24, 24).coral > 20,
-			seal: colors(side * 48 - 22, -79, 44, 44).coral > 10,
+			// Sixteen red pixels on the left stop and seventeen on the right
+			// remain visible through the plugged-in leads.
+			stop: colors(side * 24 - 12, -29, 24, 24).seal >= 16,
+			seal: colors(side * 48 - 22, -79, 44, 44).seal > 10,
 		})),
 		plates: [-48, 48].map((dx) => Array.from(pen.getImageData(x + dx - 25, y - 39, 19, 10).data).join()),
 		leads: [-47, 13].map((dx) => colors(dx, -3, 34, 23)),
-		printer: { paper: colors(-6, 1, 12, 18).paper, lamp: colors(1, 18, 6, 5).mint },
+		printer: { paper: colors(-6, 1, 12, 18).paper, lamp: colors(6, 14, 6, 8).lamp },
 	};
 }
 

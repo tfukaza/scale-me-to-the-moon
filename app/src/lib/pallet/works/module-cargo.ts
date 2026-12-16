@@ -256,7 +256,7 @@ export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, bypas
 		} else if (m.routeVia && until !== undefined) {
 			const filter = slot(pad, 'filter');
 			const router = slot(pad, 'router');
-			const column = cargoColumn(m.key, m.op === 'write', m.version);
+			const column = cargoColumn(m.stockKey ?? m.key, m.op === 'write', m.version);
 			const first = m.localWork?.[0];
 			const next = m.localWork?.[1];
 			if (first && next && m.routeVia === 'filter-router' && router >= 0 && filter >= 0 && m.routeTo !== undefined) {
@@ -307,7 +307,7 @@ export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, bypas
 			// scalable banks. The database still owns the result until reply.
 			const i = slot(pad, m.op === 'write' ? 'loaded' : 'empty');
 			if (i < 0) continue;
-			const column = cargoColumn(m.key, m.op === 'write', m.version);
+			const column = cargoColumn(m.stockKey ?? m.key, m.op === 'write', m.version);
 			// No stamp or lookup on Echo. The unchanged tray crosses both
 			// arrow plates without stopping under the arch.
 			if (bypass(i)) slide(i, screen(at), screen(until), column, -0.5, 0.5);
@@ -320,7 +320,7 @@ export function traceCargo(receipt: Receipt, pace: ReplayPace, slot: Slot, bypas
 			if (i < 0) continue;
 			// A stale copy is still cargo. Use its own seal even when the
 			// customer's inspection ultimately rejects the delivery.
-			const column = cargoColumn(m.key, true, m.order.actual[0].revision);
+			const column = cargoColumn(m.stockKey ?? m.key, true, m.order.actual[0].revision);
 			// The motor already ran for the request. The returned copy
 			// crosses the idle bed continuously on the way to the printer.
 			work(i, screen(departure(m)), screen(at), column, column, { returning: true });

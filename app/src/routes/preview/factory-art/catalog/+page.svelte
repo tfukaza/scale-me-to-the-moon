@@ -228,6 +228,8 @@
 			<h1>Machine catalog</h1>
 		</div>
 		<nav aria-label="Art studies">
+			<a href="/preview/cargo">Cargo register <PixelIcon name="ArrowUpRight" /></a>
+			<a href="/preview/fibers">Fiber bundles <PixelIcon name="ArrowUpRight" /></a>
 			<a href="/preview/factory-art">Live floor <PixelIcon name="ArrowUpRight" /></a>
 			<a href="/preview/factory-art/clockwork?model=crane">Crane modem <PixelIcon name="ArrowUpRight" /></a>
 		</nav>

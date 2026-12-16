@@ -141,7 +141,8 @@ function filter({ box, post, shaft }, phase, split, route, sweep) {
 // Hydraulic press with a stepped cast column. The dies close on the parcel
 // without driving their working face through the load or its carrier.
 function assemble({ box, post, shaft }, phase, split, route, sweep) {
-	const h = sweep === undefined ? [47, 43, 38, 34, 36, 44][phase] : 47 - 13 * sweep;
+	// Leave the raised revision tab visible under the closed shoe.
+	const h = sweep === undefined ? [47, 43, 39, 36, 37, 44][phase] : 47 - 11 * sweep;
 	box(0, -20.5, 24, 23, 13, 28, violet);
 	box(0, -20, 51, 26, 15, 4, steel);
 	for (const s of [-1, 1]) {

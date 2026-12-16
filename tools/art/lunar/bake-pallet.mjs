@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
 import { artStudio, bayer } from './studio.mjs';
+import { outlineCargo } from './cargo-outline.mjs';
 import { raster } from './raster.mjs';
 import assert from 'node:assert/strict';
 process.chdir(import.meta.dirname);
@@ -11,19 +12,28 @@ const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
 try {
 	const page = await artStudio(browser);
 	const scale = 6;
-	async function render(type, index, mask) {
+	async function render(type, index, mask, reverse = false) {
 		const data = await page.evaluate(
 			async (args) => (await import('/pallet.js')).bakeCargo(...args),
-			[type, index, scale, mask],
+			[type, index, scale, mask, reverse],
 		);
-		return PNG.sync.read(Buffer.from(data, 'base64'));
+		const frame = PNG.sync.read(Buffer.from(data, 'base64'));
+		if (process.argv.includes('--verify') && !reverse && (type === 'box' || type === 'tray' || type === 'film')) {
+			const back = await render(type, index, mask, true);
+			assert.ok(frame.data.equals(back.data), `Depth conflict on ${type} ${index} ${mask ?? 'base'}`);
+		}
+		return frame;
 	}
 	async function add(type, index, x, y) {
 		const cell = raster(await render(type, index), scale, type + ' ' + index);
+		// Give each independent load its own fading edge, never a second
+		// border around a sticker or a material channel on the same load.
+		if (type !== 'dock' && type !== 'film') outlineCargo(cell);
 		assert.ok(x + cell.width <= sheet.width && y + cell.height <= sheet.height);
 		PNG.bitblt(cell, sheet, 0, 0, cell.width, cell.height, x, y);
 	}
 	await add('dock', 3, 0, 0);
+	await add('film', 0, 176, 332);
 	for (let i = 0; i < 4; i++) await add('fitting', i, 44 * i, 332);
 	await add('dock', 8, 0, 112);
 	await add('dock', 9, 144, 112);
@@ -45,6 +55,10 @@ try {
 						}
 					}
 				if (count < scale * scale * 0.42) continue;
+				// Supersampling can include tape in a mostly empty edge cell.
+				// Never tint transparent contact ink while recoloring the load.
+				const template = tag === 'band' ? x - 44 : 0;
+				if (sheet.data[4 * ((y + v) * sheet.width + template + u) + 3] !== 255) continue;
 				const out = ((y + v) * sheet.width + x + u) * 4;
 				const dither = (bayer[(u % 4) + (v % 4) * 4] - 7.5) * 2;
 				sheet.data[out + channel] = tag === 'band' && type !== 'tray'

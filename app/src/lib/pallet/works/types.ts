@@ -1,5 +1,6 @@
 import type { Image } from '../../game/infrastructure/plan';
 import type { Mark } from '../../game/packet-mark';
+import type { Schedule } from './schedule-trace';
 import type { DispatchPolicy } from '../../game/work-queue';
 export type { Mark };
 /** Each station owns physical sockets. A pin's value is its position, independent of translated labels. */
@@ -158,6 +159,7 @@ export interface Line<T extends OrderCard = OrderCard> {
 }
 
 export interface Fitted {
+	schedule?: Schedule;
 	/** Actual cluster placement after each change, in host capacity units. */
 	host?: {
 		capacity: number;

@@ -2,8 +2,15 @@ import { colorTape } from '../factory/lunar-crates';
 
 // One template per silhouette. The material mask follows each template.
 // Column two packs the three die-cut shapes into R, G and B respectively.
-const tape = [0x1dafa0, 0xd45a59, 0xb380e6];
-const seals = [0x70f9df, 0xff9a92, 0xdaaaff];
+export const cargoFinishes = [
+	{ color: 'Teal', shape: 'Diamond', tape: 0x1dafa0, seal: 0x70f9df },
+	{ color: 'Coral', shape: 'Circle', tape: 0xd45a59, seal: 0xff9a92 },
+	{ color: 'Violet', shape: 'Triangle', tape: 0xb380e6, seal: 0xdaaaff },
+] as const;
+
+export function finishIndex(key: number) {
+	return Math.abs(Math.floor(key)) % cargoFinishes.length;
+}
 const w = 44,
 	h = 36;
 type Pixels = Uint8ClampedArray;
@@ -16,11 +23,11 @@ export function finishCargo(
 	lamp: boolean,
 	write: boolean,
 ) {
-	if (!lamp || write) colorTape(pixels, band, lamp ? 0xe17069 : tape[key]);
+	if (!lamp || write) colorTape(pixels, band, lamp ? 0xe17069 : cargoFinishes[key].tape);
 	if (!dies) return;
 	for (let i = 0; i < pixels.length; i += 4) {
 		if (!pixels[i + 3] || !dies[i + 3]) continue;
-		const tone = dies[i + key] ? seals[key] : 0x16242e;
+		const tone = dies[i + key] ? cargoFinishes[key].seal : 0x16242e;
 		pixels[i] = tone >> 16;
 		pixels[i + 1] = (tone >> 8) & 255;
 		pixels[i + 2] = tone & 255;
@@ -49,7 +56,7 @@ export function prepareColors(image: HTMLImageElement) {
 			const base = write && !lamp ? 3 * w : 0;
 			const band = c.getImageData(base + w, row, w, h);
 			// Repaint the template last, so it supplies the same lighting to all three finishes.
-			for (let key = 2; key >= 0; key--) {
+			for (let key = cargoFinishes.length - 1; key >= 0; key--) {
 				const frame = c.getImageData(base, row, w, h);
 				finishCargo(frame.data, band.data, dies, key, lamp, write);
 				c.putImageData(frame, ((write ? 3 : 0) + key) * w, row);

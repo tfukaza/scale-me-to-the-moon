@@ -3,6 +3,7 @@ import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
 import { artStudio } from './studio.mjs';
 import { raster } from './raster.mjs';
+import { outlineCargo } from './cargo-outline.mjs';
 import assert from 'node:assert/strict';
 import { YardSheet } from './yard-sheet.mjs';
 process.chdir(import.meta.dirname);
@@ -24,7 +25,9 @@ try {
 				async (args) => (await import('/pallet-intake.js')).intakeFrame(...args),
 				[part, i],
 			);
-			row.push(atlas.add(raster(PNG.sync.read(Buffer.from(data, 'base64')), 6, part + ' ' + i)));
+			const cell = raster(PNG.sync.read(Buffer.from(data, 'base64')), 6, part + ' ' + i);
+			if (part === 'pallet' || part === 'drop') outlineCargo(cell);
+			row.push(atlas.add(cell));
 		}
 		frames.intake[part] = row;
 	}
@@ -34,7 +37,10 @@ try {
 				async (args) => (await import('/pallet-status.js')).statusFrame(...args),
 				[site, ...args],
 			);
-			return atlas.add(raster(PNG.sync.read(Buffer.from(data, 'base64')), 6, site + ' ' + args));
+			const cell = raster(PNG.sync.read(Buffer.from(data, 'base64')), 6, site + ' ' + args);
+			// Only the filed sheets are loose. The hinged state leaves belong to the rack.
+			if (typeof args[1] === 'number') outlineCargo(cell);
+			return atlas.add(cell);
 		};
 		const body = await render();
 		const leaves = [];

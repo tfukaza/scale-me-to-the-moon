@@ -58,7 +58,17 @@ it.each([true, false])('holds a disconnected reader and preserves the edited she
 		p.seek(now);
 		drawImage.mockClear();
 		logFloor(c, reel, file, 0, 0, log, p.pace.screenAt(now), p.pace, reduced);
-		return drawImage.mock.calls.filter(([img]) => img === file).map(([, x, y]) => x / 96 + (y / 64) * 6);
+		return drawImage.mock.calls.filter(([img]) => img === file).map(([, x, y, w, h, dx, dy, dw, dh]) => {
+			const slot = Math.floor(x / 96) + Math.floor(y / 64) * 6;
+			// Only tickets are cropped. Preserve every ink pixel's registration
+			// behind the front roller at each rise and settle pose.
+			if (slot >= 2 && slot < 18) {
+				// A two-pixel soft outline surrounds the native 16 × 28 strip.
+				expect([w, h, dw, dh]).toEqual([20, 32, 20, 32]);
+				expect([dx, dy]).toEqual([x % 96 - 48, y % 64 - 64]);
+			}
+			return slot;
+		});
 	}
 	expect(frames(2003)).toEqual([22, 0, 1]);
 	expect(frames(2004)).toContain(23);

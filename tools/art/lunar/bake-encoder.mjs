@@ -16,6 +16,7 @@ const atlas = new YardSheet();
 const layers = {};
 try {
 	const page = await artStudio(browser);
+	frames.mounts = await page.evaluate(() => import('/pallet-encoder.js').then((m) => m.encoderMounts()));
 	for (const [id, count] of Object.entries({
 		body: 3,
 		transport: 13,
@@ -50,17 +51,34 @@ function overlap(layer, mask) {
 	for (let i = 3; i < layer.data.length; i += 4) if (layer.data[i] && mask.data[i]) count++;
 	return count;
 }
-for (const [i, shoe] of layers.shoe.entries()) {
-	const total = overlap(shoe, shoe);
-	const edge = overlap(shoe, layers.lip[0]);
-	const head = overlap(shoe, layers.transport[i + 1]);
-	assert.ok(overlap(shoe, layers.body[2]) > total / 2, 'Detached carriage at ' + i);
-	assert.ok(edge > 40 && (edge + head) * 2 < total, 'Carriage occlusion at ' + i);
-	if (i === 5) assert.ok(head > 120, 'Shutter missed the load');
+// Composite only in this validation copy, never in the shipped machine.
+// Only solid paint counts towards clearances. The soft rim can cross a lip.
+const cargo = PNG.sync.read(readFileSync('../../../app/static/machines/pallet-yard.png'));
+function loaded(layer, [dx, dy], sx) {
+	const copy = new PNG({ width: layer.width, height: layer.height });
+	layer.data.copy(copy.data);
+	for (let y = 0; y < 36; y++) for (let x = 0; x < 44; x++) {
+		if (cargo.data[4 * (sx + x + (224 + y) * cargo.width) + 3] !== 255) continue;
+		const p = 80 + dx + x - 22 + (122 + dy + y - 28) * copy.width;
+		copy.data[4 * p + 3] = 255;
+	}
+	return copy;
 }
-for (const lift of layers.out) {
-	const hidden = overlap(lift, layers.cap[0]);
-	assert.ok(hidden > 80 && hidden * 2 < overlap(lift, lift), 'Output seat overlap');
+for (const sx of [0, 132]) {
+	for (const [i, shoe] of layers.shoe.entries()) {
+		const load = loaded(shoe, frames.mounts.input[i], sx);
+		const total = overlap(load, load);
+		const edge = overlap(load, layers.lip[0]);
+		const head = overlap(load, layers.transport[i + 1]);
+		assert.ok(overlap(shoe, layers.body[2]) > overlap(shoe, shoe) / 2, 'Detached carriage at ' + i);
+		assert.ok(edge > 40 && (edge + head) * 2 < total, 'Carriage occlusion at ' + i);
+		if (i === 5) assert.ok(head > 90, 'Shutter missed the load');
+	}
+	for (const [i, lift] of layers.out.entries()) {
+		const shelf = i ? loaded(lift, frames.mounts.output[i], sx) : lift;
+		const hidden = overlap(shelf, layers.cap[0]);
+		assert.ok(hidden > 80 && hidden * 2 < overlap(shelf, shelf), 'Output seat overlap');
+	}
 }
 const sheet = atlas.pack(512);
 if (process.argv.includes('--verify')) {

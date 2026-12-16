@@ -4,7 +4,8 @@ import { Playback } from '../playback';
 import { WorkerTrace } from '../worker-trace';
 import { EncoderTrace } from '../encoder';
 import type { Mark } from '../types';
-import { taskFloor } from '../task-machine';
+import { celeryFloor, taskFloor } from '../task-machine';
+import mounts from '../celery.json';
 import { machines } from '../local-machine.json';
 import bench from '../task-machine.json';
 
@@ -108,4 +109,25 @@ it('uses the observed stock identity without restarting the tool for delivery or
 	expect(sample(work, 0)).toBeUndefined();
 	expect(sample({ ...work, op: 'reply' })).toBeUndefined();
 	expect(sample({ ...work, completesService: true })).toBeUndefined();
+});
+
+it('keeps the same carton under the Celery jaw and behind the outlet on both delivery classes', () => {
+	const { pen, drawImage } = canvas();
+	const sheet = {} as HTMLImageElement;
+	const job: Mark = { key: 1, stockKey: 2, version: 2, at: 0, pad: 2, op: 'work', text: 'stamp' };
+	for (const urgent of [false, true]) {
+		for (let step = 1; step < 24; step++) {
+			drawImage.mockClear();
+			celeryFloor(pen, sheet, 100, 100, { ...job, urgent }, step / 24, false);
+			const [back, load, front] = drawImage.mock.calls;
+			expect(back[0]).toBe(sheet);
+			expect(load.slice(1, 5)).toEqual([220, 224, 44, 36]);
+			const [x, y, u, v] = mounts[step];
+			expect(load.slice(5)).toEqual([100 + x - 22, 100 + y - 28, 44, 36]);
+			expect(front).toEqual([sheet, u, v, 44, 36, ...load.slice(5)]);
+		}
+	}
+	drawImage.mockClear();
+	celeryFloor(pen, sheet, 100, 100, undefined, 0, true);
+	expect(drawImage).toHaveBeenCalledTimes(1);
 });

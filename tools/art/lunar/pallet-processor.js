@@ -51,8 +51,8 @@ function support(m, tier) {
 			face(a, 0, 34.4, y + 2, 32, 1, rise - 4, sage);
 			face(a, 0, 35, y + 5, 26, 0.8, 4, black);
 			for (let j = -2; j <= 2; j++) face(a, j * 5, 35.6, y + 6, 3, 1, 1.5, j === 0 ? lamp(0x97debb) : steel);
-			for (const sign of [-1, 1]) face(a, sign * 17.8, 35, y, 2, 2.6, rise, steel);
-			face(a, 0, 34, y + rise - 1, 39, 2, 1, nickel);
+			for (const sign of [-1, 1]) face(a, sign * 17.8, 35, y, 2, 2.6, rise - 1.1, steel);
+			face(a, 0, 34.2, y + rise - 1.1, 39, 2, 1.15, nickel);
 		}
 	}
 }
@@ -154,15 +154,15 @@ function casing(m, vent, alarm) {
 	for (const x of [0, 22]) m.block(x, 7, 26, 2.2, 22, 5, steel);
 }
 
-function processor(m, pose, cargo) {
+function processor(m, pose) {
 	const active = pose >= 0,
 		alarm = pose === -2;
-	const travel = active ? ease(pose / 6) - ease((pose - 18) / 6) : 0;
+	const deck = table(pose);
 	const turn = active ? tau * ease((pose - 3) / 18) : 0;
 	casing(m, alarm ? 3 : pose === -3 ? 1 : 0, alarm);
 	const cx = -14,
 		z = -17,
-		h = 58;
+		h = 64;
 	const pinX = cx + 8 * Math.sin(turn),
 		pinY = h + 8 * Math.cos(turn);
 	// Bearings recessed behind a silver crank disc. The follower is constrained
@@ -180,67 +180,60 @@ function processor(m, pose, cargo) {
 	m.shaft(cx, z + 6, h, 3, 2, nickel);
 	m.block(7, -11, 30, 14, 11, 10, iron);
 	for (const x of [3, 11]) {
-		m.post(x, -10, 38, 2.1, 34, nickel);
+		m.post(x, -10, 38, 2.1, 40, nickel);
 		m.post(x, -10, 38, 3, 4, steel);
-		m.post(x, -10, 65, 3, 6, gun);
+		m.post(x, -10, 71, 3, 6, gun);
 	}
-	m.block(7, -10, 71, 18, 10, 5, steel);
-	m.block(7, -10, 76, 18, 10, 1, nickel);
-	for (const x of [1, 13]) m.post(x, -10, 77, 1.4, 1.2, iron);
-	m.block(7, -9, pinY - 4, 14, 10, 8, gun);
+	m.block(7, -10, 77, 18, 10, 5, steel);
+	m.block(7, -10, 82, 18, 10, 1, nickel);
+	for (const x of [1, 13]) m.post(x, -10, 83, 1.4, 1.2, iron);
+	m.block(7, -9, pinY - 4.1, 14.2, 10.2, 8.2, gun);
 	m.block(7, -4, pinY - 3, 13, 1.4, 6, nickel);
 	for (const dy of [-4, 2]) m.block(-10, -9, pinY + dy, 31, 4, 2, polish);
-	for (const x of [-25, 1]) m.block(x, -9, pinY - 3, 2, 4, 6, steel);
+	for (const x of [-25, 1]) m.block(x, -8.8, pinY - 3.15, 2, 4, 6.3, steel);
 	m.shaft(pinX, -9, pinY, 2.05, 9, nickel);
 	m.shaft(pinX, -4, pinY, 3, 1.5, gun);
 	m.shaft(pinX, -3, pinY, 1.45, 1.4, polish);
-	// Cantilever die. The lower face touches the top of the cartridge at pose 12.
+	// The independent moving shoe has a graphite seat and two nickel rails.
+	// The slot is empty in every frame. Its load comes from the cargo atlas.
+	m.block(11, 8, deck - 3, 20, 17, 3, steel);
+	m.block(11, 8, deck, 18, 16, 0.7, black);
+	for (const x of [1, 21]) m.block(x, 8, deck, 1.4, 16, 1.6, polish);
+}
+
+function table(pose) {
+	return pose < 0 ? 10 : 10 + 25 * (ease(pose / 6) - ease((pose - 17) / 6));
+}
+
+// The die and cantilever cross in front of the rising cargo. Retain
+// the camera registration of the crank in both passes.
+function die(m, pose) {
+	const pinY = 64 + 8 * Math.cos(tau * ease((pose - 3) / 18));
 	m.strut([7, -5, pinY], [11, 8, pinY], 3.8, steel, 6);
 	m.post(11, 8, pinY - 4, 5, 6, iron);
 	m.post(11, 8, pinY + 2, 3.5, 1.75, nickel);
-	m.post(11, 8, pinY + 3.75, 2.35, 0.5, alarm ? lamp(0xff5742) : active ? lamp(0x83eac2) : black);
+	m.post(11, 8, pinY + 3.75, 2.35, 0.5, pose === -2 ? lamp(0xff5742) : pose >= 0 ? lamp(0x83eac2) : black);
 	m.block(11, 8, pinY - 5, 13, 10, 1.3, nickel);
-	const deck = 13 + 22 * travel;
-	m.block(11, 8, deck - 3, 18, 16, 3, steel);
-	if (active && cargo === 'receipt') {
-		// The die meets a platen. A paper counterfoil feeds out of its
-		// front slot, clear of the die, then descends behind the near lip.
-		m.block(11, 7, deck, 14, 11, 9, iron);
-		m.block(11, 7, deck + 9, 15, 12, 1, steel);
-		m.block(11, 14, deck, 17, 3, 3, black);
-		const paper = 9 + 7 * ease((pose - 4) / 4);
-		m.box(11, 14, deck + 3, 14, 0.9, paper - 3, lamp(0xf3ead5));
-		for (const line of [3, 6])
-			m.box(11, 14.55, deck + paper - line, 10, 0.2, 1.45, lamp(iron));
-		if (pose >= 12) m.box(13, 14.55, deck + paper - 10, 5, 0.2, 2.8, lamp(0x176346));
-	} else if (active && cargo === 'read') {
-		// A read arrives with an open tray. The scanner meets its raised side
-		// guides. Only the customer dock shows the contents of a later reply.
-		m.block(11, 8, deck, 16, 13, 2.5, steel);
-		m.block(11, 8, deck + 2.5, 13, 11, 1, black);
-		for (const x of [4.5, 17.5]) {
-			m.block(x, 8, deck + 2, 3, 13, 7, 0x497697);
-			m.block(x, 8, deck + 9, 3, 13, 1, polish);
-		}
-		for (const z of [2.5, 13.5]) m.block(11, z, deck + 2, 11, 2, 2, 0x86cce4);
-	} else if (active) {
-		m.block(11, 8, deck, 16, 13, 8.6, iron);
-		m.block(11, 8, deck + 0.6, 15.8, 13.6, 7.6, 0xb4bdb9);
-		m.block(11, 8, deck + 8.6, 16, 13, 1.4, polish);
-		for (const x of [6, 16]) {
-			m.block(x, 8, deck + 0.5, 2, 14, 9.6, oxide);
-			m.block(x, 8, deck + 10.1, 2, 13, 0.2, 0xe85239);
-		}
-	}
 }
-export function bakeProcessor(pose, tier, cargo) {
+
+export function processorMounts() {
+	const slope = 14 / 24;
+	return Array.from({ length: 24 }, (_, i) =>
+		[11, Math.round(8 * slope - (table(i) + 0.7) * Math.sqrt(1 - slope * slope))]);
+}
+export function bakeProcessor(pose, tier, head, reverse) {
 	return releaseFrame(
 		(m, first, move, scene) => {
 			const start = first();
 			if (tier) support(m, tier);
-			else processor(m, pose, cargo);
+			else if (head) die(m, pose);
+			else {
+				processor(m, pose);
+				if (pose < 0) die(m, pose);
+			}
 			for (let i = start; i < scene.children.length; i++) {
 				const mesh = scene.children[i];
+				mesh.renderOrder = reverse ? scene.children.length - i : i;
 				mesh.position.applyAxisAngle(new T.Vector3(0, 1, 0), Math.PI / 4);
 				mesh.rotateOnWorldAxis(new T.Vector3(0, 1, 0), Math.PI / 4);
 			}

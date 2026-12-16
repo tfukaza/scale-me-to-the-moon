@@ -1,6 +1,7 @@
-import { stamp } from '../cargo';
+import { box, stamp } from '../cargo';
 import type { EncoderTrace } from './encoder';
 import type { ReplayPace } from './replay-pace';
+import { taskProgress } from './task-machine';
 import frames from './encoder.json';
 
 export const encoderArt = '/machines/pallet-encoder.png';
@@ -28,12 +29,15 @@ export function encoderFloor(
 	// screen time. Sweep the head evenly between the same endpoints.
 	let phase = 5;
 	if (active && !reduced) {
-		const start = pace.screenAt(active.at);
-		const span = pace.screenAt(active.until!) - start;
-		phase = Math.min(11, Math.floor((12 * (screen - start)) / span));
+		const ratio = taskProgress(active, trace.visibleSince ?? active.at, pace, screen);
+		phase = Math.min(11, Math.floor(12 * ratio));
 	}
 	stamp(c, sheet, x, y, frames.body[!slots ? 0 : archive ? 2 : 1]);
 	stamp(c, sheet, x, y, frames.out[lift]);
+	if (stored) {
+		const [u, v] = frames.mounts.output[lift];
+		box(c, x + u, y - 16 + v + 7, stored.stockKey ?? stored.key, stored.version ?? 1, stored.product === 'encoded');
+	}
 	stamp(c, sheet, x, y, frames.cap[reject ? 3 : reading ? 2 : age < 580 ? 1 : 0]);
 	if (saving) {
 		const elapsed = screen - pace.screenAt(saving.at);
@@ -44,7 +48,11 @@ export function encoderFloor(
 		const pull = reduced ? 3 : Math.floor(Math.min(readAge, 440 - readAge) / 56);
 		stamp(c, sheet, x, y, frames.drawer[pull]);
 	}
-	if (active) stamp(c, sheet, x, y, frames.shoe[phase]);
+	if (active) {
+		stamp(c, sheet, x, y, frames.shoe[phase]);
+		const [u, v] = frames.mounts.input[phase];
+		box(c, x + u, y - 16 + v + 7, active.stockKey ?? active.key, active.version ?? 1);
+	}
 	if (slots) stamp(c, sheet, x, y, frames.transport[active ? phase + 1 : 0]);
 	stamp(c, sheet, x, y, frames.lip[0]);
 	for (let n = 0; n < slots; n++) stamp(c, sheet, x, y, frames.ports[n + (trace.lights & (1 << n) ? 8 : 0)]);

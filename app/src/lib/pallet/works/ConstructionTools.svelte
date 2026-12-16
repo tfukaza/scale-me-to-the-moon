@@ -6,11 +6,15 @@
 	import { buildingTiles } from './workshop-deck';
 	import { waitingApron } from '../vault';
 	import { lots, nearest, type CutHandle, type Floor, type Layout, type Tool } from './construction';
+	import type { FiberSwitch } from './fiber-switches';
 	import { printFloor } from './floor';
 	import { rigFor } from './modem';
 	import type { Playback } from './playback';
 
-	let { floor, base, play, art, layout, field, tool, start, choose, put, cut, cuts, cutting = $bindable(-1), platforms, tutorial }: {
+	let { ghosts, switches, fitSwitch, floor, base, play, art, layout, field, tool, start, choose, put, cut, cuts, cutting = $bindable(-1), platforms, tutorial }: {
+		ghosts?: readonly FiberSwitch[];
+		switches: readonly FiberSwitch[];
+		fitSwitch: (s: FiberSwitch) => void;
 		floor: Floor & { camera: WorkshopCamera };
 		base: Floor;
 		play: Playback;
@@ -32,6 +36,54 @@
 	const unit = $derived(floor.unit);
 	const camera = $derived(floor.camera);
 	const selected = $derived(typeof tool === 'number' ? tool : -1);
+	// Split overlapping pointer targets at the midpoint between marks.
+	// Clip the actual buttons so hover, clicks and keyboard focus all use
+	// the same cable. No geometry work during pointer movement or playback.
+	const reach = 20; // CSS pixels from the cut mark
+	const centers = $derived.by(() => {
+		if (!cuts.length) return [];
+		const all = cuts.map(c => c.point);
+		for (const s of switches) all.push({ x: s.x, y: s.y - groundOffset - 9 });
+		// Nameplates are screen controls with their own wrapping and offsets.
+		// Keep their centers and the machine bodies reachable on crowded decks.
+		const bounds = field.getBoundingClientRect();
+		for (const label of field.querySelectorAll<HTMLElement>('[data-pad]:enabled')) {
+			const r = label.getBoundingClientRect();
+			all.push({
+				x: (r.left + r.width / 2 - bounds.left) / unit,
+				y: (r.top + r.height / 2 - bounds.top) / unit,
+			}, floor.positions[Number(label.dataset.pad)]);
+		}
+		return all;
+	});
+	function cutArea(at: Point) {
+		let corners = [
+			{ x: -reach, y: -reach }, { x: reach, y: -reach },
+			{ x: reach, y: reach }, { x: -reach, y: reach },
+		];
+		for (const p of centers) {
+			if (p === at) continue;
+			const dx = (p.x - at.x) * unit, dy = (p.y - at.y) * unit;
+			const half = (dx * dx + dy * dy) / 2;
+			if (half >= reach * (Math.abs(dx) + Math.abs(dy))) continue;
+			const kept: Point[] = [];
+			let a = corners[corners.length - 1];
+			let da = a.x * dx + a.y * dy - half;
+			for (const b of corners) {
+				const db = b.x * dx + b.y * dy - half;
+				if ((da > 0) !== (db > 0)) {
+					const t = da / (da - db);
+					kept.push({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) });
+				}
+				if (db <= 0) kept.push(b);
+				a = b;
+				da = db;
+			}
+			corners = kept;
+		}
+		return 'polygon(' + corners.map(p => (p.x + reach) + 'px ' + (p.y + reach) + 'px').join(',') + ')';
+	}
+	const targetCable = $derived(cutting < 0 ? undefined : cuts.find(c => c.index === cutting));
 	function sample(i: number, point: Point) {
 		const positions = floor.positions.slice();
 		positions[i] = point;
@@ -131,7 +183,9 @@
 	});
 	const tip = $derived(
 		selected >= 0 ? 'Place ' + card.pads[selected].name :
-		tool === 'remove' ? 'Choose a building or cable to remove' :
+		tool === 'remove' ? targetCable ? 'Cut ' + targetCable.label : 'Choose a building or cable to remove' :
+		tool === 'switch' ? start < 0 ? 'Choose a machine with several fibers' :
+			'Place a 1×1 switch · ' + (ghosts?.[0]?.peers.length ?? 0) + ' fibers · No extra delay or rent' :
 		tool === 'fiber' ? start < 0 ? 'Pick the first machine' : card.pads[start].name + ' → Pick the other end' : ''
 	);
 </script>
@@ -157,9 +211,19 @@
 		{/if}
 	</button>
 {/if}
+{#each tool === 'remove' ? switches : ghosts ?? [] as s}
+	{@const action = tool === 'remove' ? 'Remove' : 'Place'}
+	{@const group = s.peers.map(i => card.pads[i].name).join(', ')}
+	<button class="switch" data-switch-owner={s.owner} data-bay={s.bay}
+		aria-label={action + ' switch · ' + card.pads[s.owner].name + ' · ' + group}
+		title={action + ' switch · ' + group}
+		style:left={s.x * unit + 'px'} style:top={(s.y - groundOffset - 9) * unit + 'px'}
+		onclick={() => fitSwitch(s)}></button>
+{/each}
 {#each cuts as cable}
 	<button class="cut" data-cut={cable.index} aria-label={'Cut ' + cable.label}
 		style:left={cable.point.x * unit + 'px'} style:top={cable.point.y * unit + 'px'}
+		style:width={reach * 2 + 'px'} style:height={reach * 2 + 'px'} style:clip-path={cutArea(cable.point)}
 		onpointermove={() => (cutting = cable.index)} onpointerleave={() => (cutting = -1)}
 		onfocus={() => (cutting = cable.index)} onblur={() => (cutting = -1)}
 		onclick={() => cut(cable.index)}></button>
@@ -175,7 +239,7 @@
 	{/each}
 {/if}
 <nav aria-label="Construction">
-	{#if tip && !tutorial}<output>{tip}</output>{/if}
+	{#if tip && (!tutorial || targetCable)}<output class:danger={targetCable}>{tip}</output>{/if}
 	{#each layout as site, i}
 		{#if !site && !card.site}
 			{@const name = card.pads[i].name}
@@ -188,6 +252,12 @@
 	{/each}
 	<button data-fiber aria-label="Fiber" title="Fiber · select two machines" aria-pressed={tool === 'fiber'}
 		onclick={() => choose('fiber')}><PixelIcon name="Cable" size={18} /><span>Fiber</span></button>
+	{#if card.site}
+		<button data-switch-tool aria-label="Switch" title="Bundle adjacent fibers · no extra delay or rent"
+			aria-pressed={tool === 'switch'} onclick={() => choose('switch')}>
+			<PixelIcon name="Workflow" size={18} /><span>Switch</span>
+		</button>
+	{/if}
 	<button data-remove aria-label="Remove building or cable" title="Remove building or cable"
 		aria-pressed={tool === 'remove'} onclick={() => choose('remove')}><PixelIcon name="Trash2" size={18} /></button>
 </nav>
@@ -230,7 +300,18 @@
 		background: #132b39da;
 		color: #b7dee7;
 	}
+	button.switch:is(:enabled, :hover) {
+		position: absolute;
+		z-index: 3;
+		transform: translate(-50%, -50%);
+		width: calc(58 * var(--art-unit));
+		height: calc(48 * var(--art-unit));
+		background: transparent;
+		border: 0;
+		cursor: crosshair;
+	}
 	.foot, .cut { position: absolute; transform: translate(-50%, -50%); z-index: 2; }
+	.cut { z-index: 3; }
 	.foot {
 		width: calc(134 * var(--art-unit));
 		height: calc(84 * var(--art-unit));
@@ -255,5 +336,6 @@
 		position: absolute; bottom: calc(100% + 6px); width: max-content;
 		pointer-events: none; padding: 4px 8px; color: var(--lunar-mint);
 	}
+	output.danger { color: var(--lunar-coral); }
 	@media (max-width: 1160px) { span { display: none; } }
 </style>

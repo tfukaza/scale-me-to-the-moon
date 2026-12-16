@@ -2,7 +2,7 @@ import { ModuleLine, type ModuleStage, type ModuleInterval } from '../game/resou
 import { Engine } from '../game/engine/engine';
 import { Reservations } from '../game/resources/reservations';
 import { fill, lookup } from '../game/resources/cache';
-import { messageHopMs as hop, type Packet } from '../game/traffic';
+import { messageHopMs as hop, type Packet, type TrafficLeg } from '../game/traffic';
 import { defaultCachePolicy } from '../factory/cache-policy';
 import type { FloorState } from '../factory/floor-state';
 
@@ -67,9 +67,10 @@ export interface WorkObserver {
 		hit: StoredAnswer | undefined,
 		timing: SearchTiming,
 	): void;
-	reserved(id: number, queue: string, worker: string, start: number, first: number, end: number): void;
+	reserved(id: number, queue: string, worker: string, start: number, first: number, end: number, workerSlot: number): void;
 	finish(id: number, end: number, stored?: StoredAnswer): void;
 	purge?(key: number, at: number, removed?: StoredAnswer): void;
+	published?(append: Readonly<TrafficLeg>, until: number, index: string, delivery?: Readonly<TrafficLeg>): void;
 	lost(worker: string): void;
 }
 export interface Workload {
@@ -77,6 +78,8 @@ export interface Workload {
 	sources: Source[];
 	index?: string;
 	log?: string;
+	/** The application publishes by default. Change capture publishes at the source database. */
+	logSource?: string;
 	resume: boolean;
 	cache?: string;
 	ttl: number;
@@ -138,6 +141,7 @@ export class AIWorkload {
 	private indexed = 1;
 	private readonly counts = new Map<string, number>();
 	private readonly fleet: string[];
+	private readonly localSlots: number[];
 	constructor(
 		private readonly plan: Workload,
 		seed: number,
@@ -166,6 +170,14 @@ export class AIWorkload {
 			this.counts.set(lost, this.counts.get(lost)! - 1);
 			plan.observe?.lost(lost);
 		}
+		// The observer needs the socket within the selected host, including
+		// after a slot loss. Preserve the scheduler's existing lane order.
+		const next = new Map<string, number>();
+		this.localSlots = this.fleet.map(host => {
+			const slot = next.get(host) ?? 0;
+			next.set(host, slot + 1);
+			return slot;
+		});
 		const change = plan.change;
 		if (change)
 			this.engine.schedule(change.at, {
@@ -176,14 +188,16 @@ export class AIWorkload {
 						this.answers.delete(change.edited);
 						plan.observe?.purge?.(change.edited, change.at, removed);
 					}
-					if (plan.log && plan.index && plan.route[1]) {
-						const packet = { id: 99, kind: 'edit' as const };
-						this.traffic.leg(packet, plan.route[1], plan.log, change.at, change.at + 4);
-						this.traffic.stay(packet, plan.log, change.at + 4, change.at + 4, change.at + change.lag);
-						if (plan.resume) {
-							this.traffic.leg(packet, plan.log, plan.index, change.at + change.lag, change.at + change.lag + 4);
-							this.engine.schedule(change.at + change.lag + 4, { resume: () => (this.indexed = this.version) });
-						}
+					const source = plan.logSource ?? plan.route[1];
+					if (plan.log && plan.index && source) {
+						const packet: Packet = { id: 99, kind: 'edit', key: change.edited };
+						const append = this.traffic.leg(packet, source, plan.log, change.at, change.at + hop);
+						const until = change.at + change.lag;
+						this.traffic.stay(packet, plan.log, append.t1, append.t1, until);
+						const delivery = plan.resume
+							? this.traffic.leg(packet, plan.log, plan.index, until, until + hop) : undefined;
+						if (delivery) this.engine.schedule(delivery.t1, { resume: () => (this.indexed = this.version) });
+						plan.observe?.published?.(append, until, plan.index, delivery);
 					}
 				},
 			});
@@ -260,7 +274,7 @@ export class AIWorkload {
 			r.label = archive ? 'Archive' : 'Chat';
 			r.end = this.reserve(i + 100, r.end, prefill + decode, source, slot);
 			r.first = r.end - decode;
-			this.plan.observe?.reserved(i, source.id, this.fleet[slot], r.first - prefill - 4, r.first, r.end);
+			this.plan.observe?.reserved(i, source.id, this.fleet[slot], r.first - prefill - 4, r.first, r.end, this.localSlots[slot]);
 			if (!archive) this.engine.schedule(r.first, { token: r.first - at });
 			m.Tokens += output + (archive ? 1200 : 100);
 			this.outputTokens += output;

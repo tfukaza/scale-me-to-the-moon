@@ -2,6 +2,7 @@ import { isDispatch } from './platform';
 import { wirePairs } from './construction';
 import { cableKey } from './cable-key';
 import { BucketTrace } from './bucket-trace';
+import { ScheduleTrace } from './schedule-trace';
 import { MySQLTrace } from './mysql-trace';
 import { LocalFlow } from './local-flow';
 import { localBays } from './local-bay';
@@ -12,7 +13,7 @@ import { ReplayPace } from './replay-pace';
 import { EncoderTrace } from './encoder';
 import { ModuleTrace, type ModuleFrame } from './module-trace';
 import type { Receipt, Mark, Check, Machine, Fitted } from './types';
-import { Intake, spillDuration } from '../progress';
+import { Intake, spillDuration, type IntakeStay } from '../progress';
 import { DockTrace } from './dock-trace';
 import { SenderTrace } from './sender-trace';
 import { LogTrace } from './log-trace';
@@ -21,7 +22,6 @@ import { CoreTrace } from './cores';
 import { WorkerTrace } from './worker-trace';
 import { FlightTrace, trafficMarks } from './flight-trace';
 import { QueueLine } from '../../game/resources/broker';
-import type { TrafficStay } from '../../game/traffic';
 import type { Tray, Item } from '../yard';
 import type { EdgeRelease } from '../edge';
 import { live } from '../../game/resources/cache';
@@ -161,10 +161,11 @@ export class StationView {
 	readonly log?: LogTrace;
 	readonly worker?: WorkerTrace;
 	readonly bucket?: BucketTrace;
+	readonly schedule?: ScheduleTrace;
 	readonly mysql?: MySQLTrace;
 	readonly cores?: CoreTrace;
 	readonly pickup: readonly number[];
-	private readonly stays: TrafficStay[] = [];
+	private readonly stays: IntakeStay[] = [];
 	private readonly strokes: Stroke[] = [];
 	private readonly fills: Stroke[] = [];
 	private fillIndex = 0;
@@ -207,6 +208,7 @@ export class StationView {
 			for (let i = 0; i < Math.max(1, this.localCpus.length); i++) this.feeds.push(new LocalFlow(pace));
 		}
 		if (fitted?.bucketSources && pace) this.bucket = new BucketTrace(indexOnDeck, marks, pace, fitted.bucketSources);
+		if (fitted && pace) this.schedule = ScheduleTrace.from(fitted, marks, pace);
 		if (kind === 'store' && pace && marks.some(m => m.pad === indexOnDeck && m.stock))
 			this.mysql = new MySQLTrace(indexOnDeck, marks, pace);
 		this.initialShelf = fitted?.initialShelf ?? [];
@@ -290,10 +292,10 @@ export class StationView {
 				this.stays.push({
 					id: this.stays.length,
 					node: 'api',
-					// The intake and module deck share all three parcel shapes.
-					// Only the ejection animation has a two-column sprite sheet.
-					key: 1 + (m.op === 'drop' ? shape(m) % 2 : shape(m)),
-					kind: m.waitingFor === 'read' ? 'read' : 'edit',
+					key: 1 + shape(m),
+					kind: m.waitingFor === 'read' || (!m.waitingFor && m.request?.operation === 'Read') ? 'read' : 'edit',
+					version: m.version ?? m.request?.order.actual[0]?.revision,
+					refusedAtIntake: m.bufferFull === 'intake',
 					arrive: m.at,
 					start: until,
 					end: until,
@@ -348,6 +350,7 @@ export class StationView {
 	seek(now: number) {
 		this.encoder?.seek(now);
 		this.bucket?.seek(now);
+		this.schedule?.seek(now);
 		this.mysql?.seek(now);
 		this.worker?.seek(now);
 		this.cores?.seek(now);
@@ -467,6 +470,10 @@ export class StationView {
 		for (let i = 0; i < this.index; i++) {
 			const s = this.strokes[i];
 			if (s.mark.op !== 'wait' || s.until <= now) continue;
+			// The active upload belongs to its drum window. Only work that
+			// has not acquired that lane still occupies the intake rack.
+			if (this.bucket && s.mark.waitingFor === 'write' && s.mark.queue &&
+				now >= s.mark.at + s.mark.queue.processor) continue;
 			if (s.dispatchAt === undefined) this.waiting.push(s.mark);
 			else if (s.dispatchAt <= now) this.outgoing = s;
 		}

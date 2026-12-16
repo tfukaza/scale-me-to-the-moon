@@ -52,6 +52,7 @@ it('runs one legible sweep between measured pickup and release, then closes the 
 		const pose = view(run, now);
 		expect(trace.active).toBe(work);
 		expect(pose).toContainEqual(crop(frames.shoe[i]));
+		expect(pose).toContainEqual([44, 224, 44, 36]);
 		expect(pose).toContainEqual(crop(frames.transport[i + 1]));
 		expect(pose).toContainEqual(crop(frames.out[0]));
 		expect(view(run, now, true)).toContainEqual(crop(frames.shoe[5]));
@@ -64,6 +65,7 @@ it('runs one legible sweep between measured pickup and release, then closes the 
 	expect(trace.stored).toBeUndefined();
 	expect(pending).toContainEqual(crop(frames.drawer[7]));
 	expect(view(run, write.until!)).toContainEqual(crop(frames.out[1]));
+	expect(view(run, write.until!)).toContainEqual([44, 224, 44, 36]);
 	expect(trace.stored?.key).toBe(work.key);
 	expect(run.liftReply?.key).not.toBe(work.key);
 	expect(view(run, write.at)).toEqual(pending);

@@ -51,6 +51,7 @@ export function runOrders(
 	const observations = new Map<Mark, StoredAnswer>();
 	const duration = 12000;
 	const dock = new Dock(duration);
+	const writer = 2;
 	const fitted: Fitted[] = search
 		? [{}, {}, {}, { offline: !cache }, { offline: !s.log, retainedLog: true }, { offline: !s.index }]
 		: [{}, {}, {}, { tier: s.slots }, {}, { tier: s.spare, offline: !s.spare }];
@@ -178,7 +179,7 @@ export function runOrders(
 				});
 			if (timing.source) {
 				const { start, finish, returned, depart } = timing.source;
-				const pad = s.index ? 5 : 2;
+				const pad = s.index ? 5 : writer;
 				const m = dock.mark({
 					key,
 					stockKey,
@@ -218,7 +219,7 @@ export function runOrders(
 				text: removed ? 'Discard old nozzle answer' : 'No saved answer to discard',
 			});
 		},
-		reserved(i, queue, worker, start, first, end) {
+		reserved(i, queue, worker, start, first, end, workerSlot) {
 			const key = i + 1,
 				request = dock.request(key),
 				arrive = request.at + 48;
@@ -238,6 +239,9 @@ export function runOrders(
 			if (start + 4 >= duration) return;
 			dock.mark({
 				at: start + 4,
+				workerSlot,
+				serviceEnd: end,
+				firstTokenAt: first,
 				key,
 				from,
 				pad,
@@ -358,25 +362,14 @@ export function runOrders(
 				if (!archive) dock.sample('Chat', m, first - request.at);
 			}
 		},
-	};
-	if (change) {
-		const key = change.edited;
-		dock.mark({
-			at: change.at,
-			pad: 2,
-			key,
-			stockKey: key,
-			op: 'write',
-			version: 2,
-			text: 'Nozzle now v2 · draft access revoked',
-		});
-		if (s.log && s.index) {
-			const until = change.at + change.lag;
+		published(append, until, index, delivery) {
+			const key = Number(append.key);
 			const edit = { entry: 1, slot: 0, retained: 1 };
 			dock.mark({
-				at: change.at + 4,
-				pad: 4,
-				from: 1,
+				at: append.t1,
+				departed: append.t0,
+				pad: Number(append.to),
+				from: Number(append.from),
 				key,
 				op: 'wait',
 				until,
@@ -385,17 +378,30 @@ export function runOrders(
 				text: 'Edit waits in Kafka during disconnect',
 			});
 			dock.mark({
-				at: s.resume ? until + 4 : until,
-				pad: 5,
-				from: s.resume ? 4 : undefined,
+				at: delivery?.t1 ?? until,
+				pad: Number(index),
+				from: delivery ? Number(delivery.from) : undefined,
 				key,
-				op: s.resume ? 'write' : 'drop',
-				departed: s.resume ? until : undefined,
-				log: { action: s.resume ? 'pickup' : 'skip', ...edit },
-				version: s.resume ? 2 : 1,
-				text: s.resume ? 'Index applies nozzle v2' : 'Reader skipped edit · index still v1',
+				op: delivery ? 'write' : 'drop',
+				departed: delivery?.t0,
+				log: { action: delivery ? 'pickup' : 'skip', ...edit },
+				version: delivery ? 2 : 1,
+				text: delivery ? 'Index applies nozzle v2' : 'Reader skipped edit · index still v1',
 			});
-		}
+		},
+	};
+	if (change) {
+		const key = change.edited;
+		fitted[writer].initialShelf = [{ key, version: 1 }];
+		dock.mark({
+			at: change.at,
+			pad: writer,
+			key,
+			stockKey: key,
+			op: 'write',
+			version: 2,
+			text: 'External edit · nozzle v2 · draft access revoked',
+		});
 	}
 	const run = new AIWorkload(
 		{
@@ -408,7 +414,8 @@ export function runOrders(
 			lease,
 			slots,
 			observe: trace,
-			route: ['0', '1', '2'],
+			route: ['0', '1', String(writer)],
+			logSource: String(writer),
 			cache: cache ? '3' : undefined,
 			index: s.index ? '5' : undefined,
 			log: s.log ? '4' : undefined,

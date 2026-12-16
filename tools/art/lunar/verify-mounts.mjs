@@ -43,18 +43,21 @@ function checkSeam(side, check) {
 	const direction = side > 0 ? 8 : 0;
 	const box = pixel(cargo, 132 + 22, 224 + 20);
 	const bed = pixel(chambers, 52 - side * 24, direction * 112 + 69);
-	const edge = pixel(cargo, 132 + 22 - side * 11, 224 + 20);
+	// The paper label and punched side of the carton have different
+	// silhouettes. Use the outermost opaque column on each side.
+	const reach = side > 0 ? 11 : 10;
+	const edge = pixel(cargo, 132 + 22 - side * reach, 224 + 20);
 	// Router at 7.25 ms, 30% through the 6.5–9 ms job. The near arm
-	// covers the eleventh column of the box in both orientations.
+	// covers this edge in both orientations.
 	const [x, y, w, h, dx, dy] = motion.solo.front[Number(side > 0)][11];
-	const u = side * 13 - dx, v = -37 - dy;
+	const u = side * (24 - reach) - dx, v = -37 - dy;
 	assert(u >= 0 && u < w && v >= 0 && v < h);
 	const arm = pixel(chambers, x + u, y + v);
 	for (const layer of [box, bed, edge, arm]) assert.equal(layer & 255, 255);
 	assert.notEqual(box, bed);
 	assert.notEqual(arm, edge);
 	check(side * 24, -34, box, 'parcel over Filter bed');
-	check(side * 13, -34, arm, 'Router arm over parcel');
+	check(side * (24 - reach), -34, arm, 'Router arm over parcel');
 }
 
 // Compare a patch of actual screenshot pixels to each native canvas

@@ -5,6 +5,8 @@
 	import PixelIcon from '$lib/factory/PixelIcon.svelte';
 	import type { PlacementPreview } from './platform-floor';
 	import CoreMounts from './CoreMounts.svelte';
+	import { fiberPitchLimit } from './cable-key';
+	import { switchSites, toggleSwitch, type FiberSwitch } from './fiber-switches';
 	import ConstructionTools from './ConstructionTools.svelte';
 	import { foundations, inventory, dismantle, sitePlan, wireSlot, type CutHandle, type Floor, type Layout, type Tool } from './construction';
 	import { buildingTiles, taskFootprint } from './workshop-deck';
@@ -167,6 +169,10 @@
 	const modules = $derived(!!campaign && card.sockets.some((s) => !!s.module));
 	const hosts = $derived(platformsFor(card));
 	const building = $derived(!!campaign && card.sockets.some((s) => s.jack !== undefined));
+	// Lessons can start with no source on the deck. A disconnected dock
+	// can lose a pallet, but nothing can leave a dock that is not built.
+	const missingDock = $derived(!!lesson && card.pads.some(p => p.kind === 'client') &&
+		!card.pads.some((p, i) => p.kind === 'client' && layout[i]));
 	const movable = $derived(inventory(card));
 	const attached = $derived(new Set(play.wires.flat()));
 	const stock = $derived(modules && !magnify && !details && !running && (!building || modulePad >= 0));
@@ -200,6 +206,17 @@
 	}
 	const direct = $derived(!!campaign && !!card.controls && !details);
 	const wiring = $derived(tool === 'fiber');
+	const fittings = $derived(switchSites(play, layout, floor.positions));
+	const ghosts = $derived(tool === 'switch' ? fittings.choices.filter(s => s.owner === linkSlot) : undefined);
+	const switchable = $derived(new Set(fittings.choices.map(s => s.owner)));
+	function fitSwitch(s: FiberSwitch) {
+		history.push({ play, layout });
+		if (history.length > 32) history.shift();
+		undoCount = history.length;
+		layout = toggleSwitch(layout, s);
+		clearTool();
+		saveBuild();
+	}
 	const operable = $derived(play.pinsByPad.map((indices) =>
 		indices.filter((j) => {
 			const s = card.sockets[j];
@@ -527,6 +544,7 @@
 		);
 	});
 	function canWire(i: number) {
+		if (tool === 'switch') return switchable.has(i);
 		if (!wiring) return false;
 		if (linkSlot >= 0) return fiberSlot(linkSlot, i) >= 0;
 		return card.sockets.some((s) => s.jack !== undefined && (s.pad === i || s.jack === i)
@@ -544,7 +562,7 @@
 			if (cue?.target === '[data-pad="' + i + '"]') return 'available';
 			if (hover === i && (tool === undefined || canWire(i))) return 'hover';
 			if (faultPad === i) return 'remove';
-			if (card.site && linkSlot >= 0 && canWire(i) && play.pins[fiberSlot(linkSlot, i)]) return 'remove';
+			if (card.site && wiring && linkSlot >= 0 && canWire(i) && play.pins[fiberSlot(linkSlot, i)]) return 'remove';
 			if (canWire(i) || outputs?.includes(i) || (source >= 0 && fiberSlot(source, i) >= 0)) return 'available';
 		});
 	});
@@ -805,6 +823,10 @@
 		place(index, play.pins[index] ? 0 : 1);
 	}
 	function focus(i: number) {
+		if (tool === 'switch') {
+			linkSlot = linkSlot === i ? -1 : i;
+			return;
+		}
 		if (tool === undefined && toggleRoute(i)) return;
 		if (wiring) {
 			if (linkSlot === i) linkSlot = -1;
@@ -863,7 +885,10 @@
 		undoCount = history.length;
 		previous = benchmark;
 		clearTool();
-		install(last.play, end ? 0 : time, last.layout);
+		if (last.play === play) {
+			layout = last.layout;
+			saveBuild();
+		} else install(last.play, end ? 0 : time, last.layout);
 	}
 	function jump(i: number) {
 		dismiss();
@@ -953,6 +978,9 @@
 		const draw = printFloor(canvas, floor.b, floor, a, p, deckSurface, {
 			layout: building ? layout : undefined,
 			candidate,
+			switches: fittings.installed,
+			ghosts,
+			removing: tool === 'remove',
 			cuts: tool === 'remove' ? handles : undefined,
 		});
 		cuts = handles;
@@ -1212,7 +1240,8 @@
 {#snippet transport()}
 	<div class="row">
 		{#if campaign}{@render chapterPicker()}{/if}
-		<button class="play" disabled={!art} onclick={toggle} aria-label={action} title={action}>
+		<button class="play" disabled={!art || missingDock} onclick={toggle} aria-label={action}
+			title={missingDock ? 'Place the launch dock first' : action}>
 			{#if campaign}<PixelIcon
 					name={running ? 'Pause' : end ? 'Replay' : 'Play'}
 					size={18}
@@ -1258,6 +1287,7 @@
 			</output>
 			<input
 				aria-label="Replay"
+				disabled={missingDock}
 				type="range"
 				min="0"
 				max={receipt.duration}
@@ -1268,8 +1298,8 @@
 		</div>
 		<button
 			class="finish"
-			disabled={!art}
-			title="Finish"
+			disabled={!art || missingDock}
+			title={missingDock ? 'Place the launch dock first' : 'Finish'}
 			aria-label="Finish"
 			onclick={() => {
 				clearTool();
@@ -1849,7 +1879,7 @@
 						class:fixed
 						class:quiet={!building && fixed && !details && !receipt.fitted?.[i]?.offline}
 						aria-label={pad.name +
-							(removing ? ' · Remove' : wiring || (card.site && !details) ? ' · Fiber' : building && mountedHost ? ' · Modules' : receiver >= 0
+							(removing ? ' · Remove' : tool === 'switch' ? ' · Bundle fibers' : wiring || (card.site && !details) ? ' · Fiber' : building && mountedHost ? ' · Modules' : receiver >= 0
 								? connected
 									? ' · Unplug'
 									: ' · Connect'
@@ -1878,7 +1908,7 @@
 									floor.b.compact ? field.clientWidth * 0.43 : field.clientWidth * 0.205,
 								)) + 'px'}
 						onclick={() => focus(i)}
-						draggable={!running &&
+						draggable={!running && tool !== 'switch' &&
 							card.sockets.some((s) => s.jack !== undefined && (s.pad === i || s.jack === i))}
 						ondragstart={(event) => grab(event, i)}
 						ondragend={() => (source = -1)}
@@ -1898,7 +1928,7 @@
 									? '× '
 									: ''}{pad.name}</span
 						>
-						{#if card.site && endpoint && linkSlot >= 0}
+						{#if card.site && wiring && endpoint && linkSlot >= 0}
 							{@const lead = fiberSlot(linkSlot, i)}
 							{@const price = card.sockets[lead].subscriptionRent}
 							<small class="loads" class:missed={!!play.pins[lead]}>
@@ -1925,7 +1955,7 @@
 								>{pins.map(mounted).join(' · ')}</small
 							>{/if}
 					</button>
-					{#if direct && pins.length}
+					{#if direct && pins.length && tool !== 'remove'}
 						<div
 							class="mounts"
 							style:left={Math.round(p.x * floor.unit) + 'px'}
@@ -1942,7 +1972,7 @@
 								compact={floor.b.compact || floor.b.w * floor.unit < 960}
 							/>
 						</div>
-					{:else if campaign && !details && ports[i].length}
+					{:else if campaign && !details && ports[i].length && tool !== 'remove'}
 						<div
 							class="mounts"
 							style:left={Math.round(p.x * floor.unit + (inlineJack ? 53 : sideDial ? -95 : 0)) + 'px'}
@@ -2012,7 +2042,7 @@
 					></button>
 				{/if}
 				{#if building && !running && !details && !magnify && !panel && selected < 0 && modulePad < 0}
-					<ConstructionTools {floor} base={baseFloor} {play} {art} {layout} {field} {tool}
+					<ConstructionTools {ghosts} switches={fittings.installed} {fitSwitch} {floor} base={baseFloor} {play} {art} {layout} {field} {tool}
 						start={linkSlot} choose={chooseTool} {put} {cut} {cuts} bind:cutting platforms={platformPads} tutorial={!!tutorial} />
 				{/if}
 				{#if campaign && processors && !running && !details && !magnify && !panel && selected < 0}
@@ -2330,6 +2360,7 @@
 	>
 		{#if panel === 'targets' || (!campaign && panel === 'receipts')}
 			{#if campaign}<p>{card.brief}</p>{/if}
+			{#if card.site}<p>Optional · Choose Switch, select a busy machine and place the switch in a lit spot. One trunk bundles up to {fiberPitchLimit - 1} nearby fibers. Remove restores direct runs. Timing, capacity and rent stay the same.</p>{/if}
 			{#if card.site && end && play.passed}<p>{card.lesson}</p>{/if}
 			<h3>Shipment targets</h3>
 			{#each receipt.checks as c, i}

@@ -3,6 +3,10 @@ import { campaign } from '../course';
 import { kitShifts } from '../catalog';
 import { Playback } from '../playback';
 import { podRack } from '../pod-rack';
+import { prepareCargo } from '../../cargo';
+import type { Fitted, Mark } from '../types';
+import { WorkerTrace } from '../worker-trace';
+import { shuttle } from '../pod-rack.json';
 import { base, boot, clamp, head, support, empty, web, video, agent, sidecar, fault, upgrade } from '../pod-rack.json';
 
 const chapter = (key: string) => kitShifts.find((s) => s.key === 'kits/' + key)!;
@@ -12,7 +16,7 @@ function rack(play: Playback, pad: number) {
 	const draw = podRack(play.receipt.fitted![pad].host!, station.worker);
 	const sheet = {} as HTMLImageElement;
 	const drawImage = vi.fn<(image: CanvasImageSource, ...coords: number[]) => void>();
-	const c = { drawImage } as unknown as CanvasRenderingContext2D;
+	const c = { drawImage, save() {}, beginPath() {}, rect() {}, clip() {}, restore() {} } as unknown as CanvasRenderingContext2D;
 	return (at: number, reduced = false) => {
 		play.seek(at);
 		drawImage.mockClear();
@@ -26,6 +30,41 @@ function rack(play: Playback, pad: number) {
 }
 
 const tile = (sprite: number[]) => sprite.slice(0, 2).join('/');
+
+it('hands off the tracked revision through the assigned socket and two wells, including rewind', () => {
+	const pod = { id: 12, slot: 4, offset: 1, units: 1, ready: true };
+	const host: NonNullable<Fitted['host']> = {
+		capacity: 2, placements: [{ at: 0, pods: [pod] }], busy: [[2, 8, 4]],
+	};
+	const job: Mark = { at: 20, until: 120, pad: 2, op: 'work', workerSlot: 4, key: 7, stockKey: 2, version: 3, text: '' };
+	const worker = new WorkerTrace(2, [job]);
+	const paint = podRack(host, worker);
+	const caseArt = {} as HTMLImageElement, rackArt = {} as HTMLImageElement;
+	prepareCargo(caseArt);
+	const drawImage = vi.fn<(image: CanvasImageSource, ...coords: number[]) => void>();
+	const c = { drawImage, save() {}, beginPath() {}, rect() {}, clip() {}, restore() {} } as unknown as CanvasRenderingContext2D;
+	function frame(at: number, waiting: Mark[] = []) {
+		worker.seek(at);
+		drawImage.mockClear();
+		paint(c, rackArt, 0, 0, at, false, waiting);
+		return drawImage.mock.calls;
+	}
+	const cases = (at: number, waiting?: Mark[]) => frame(at, waiting).filter(([art]) => art === caseArt);
+	const booting: Mark = { at: 0, pad: 2, op: 'wait', key: 0, text: 'Host starting' };
+	expect(cases(0, [booting])).toHaveLength(0);
+	expect(cases(5)).toHaveLength(0);
+	expect(frame(5).slice(-2).map(([, u, v]) => [u, v])).toEqual(shuttle.map(s => s.slice(0, 2)));
+	expect(cases(19, [{ ...job, op: 'wait', stage: 'Queued' }])[0][5]).toBe(-24 - 22);
+	expect(cases(19, [{ ...job, op: 'wait', waitingFor: 'read' }]).map(([, u, v]) => [u, v]))
+		.toEqual([[2 * 44, 260]]);
+	expect(cases(26)[0][5]).toBe(-24 - 22);
+	const moving = frame(70);
+	expect(moving.slice(-3).map(([art]) => art === caseArt)).toEqual([false, true, false]);
+	expect(cases(70)[0].slice(1, 6)).toEqual([5 * 44, 224, 44, 36, 12 - 22]);
+	expect(cases(114)[0][5]).toBe(24 - 22);
+	expect(cases(120)).toHaveLength(0);
+	expect(frame(70)).toEqual(moving);
+});
 
 it.each([
 	{ pins: [2, 0], pods: 1, blades: 3, completed: 2 },

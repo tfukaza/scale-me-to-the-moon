@@ -177,7 +177,10 @@ function visit(tape: Tape, job: Job, pad: number, from: number, depart: number, 
 		waiting ? undefined : from, slot.end,
 	);
 	if (read && !waiting) read.departed = depart;
-	if (read && slot.apiFull !== undefined) read.bufferFull = 'intake';
+	if (read && slot.apiFull !== undefined) {
+		read.bufferFull = 'intake';
+		read.waitingFor = 'read';
+	}
 }
 
 function statusReply(mark: Mark, job: Job, poll: Poll, last: boolean) {

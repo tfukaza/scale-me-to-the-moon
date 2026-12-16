@@ -3,7 +3,7 @@ import { iron, dark, nickel, pewter, ivory, mint, ice, tau, lamp, ease, panel } 
 
 // A forged C-frame forms the worker's silhouette. Three fluted lift rods
 // emerge from a celery-green ram. A job rides between two elevator wells.
-export function celery(m, phase, { idle = 0, shake = 0 } = {}) {
+export function celery(m, phase, { idle = 0, shake = 0, clearance = 0 } = {}) {
 	const {
 		profile,
 		block,
@@ -28,7 +28,7 @@ export function celery(m, phase, { idle = 0, shake = 0 } = {}) {
 	// 24 poses give the elevator, rollers, press and free fall separate beats.
 	const t = phase / 24;
 	const down = Math.min(1, ease((phase - 9) / 3) - ease((phase - 13) / 3) + 0.23 * idle + Math.abs(shake) * 0.18);
-	const slider = 53 - 14 * down;
+	const slider = 53 - (14 - clearance) * down;
 	skid(enamel);
 	// End the motor casting at the inner wall of the crankcase.
 	casting(-30, -30, 12, 49, 48, 16, 5, shade);

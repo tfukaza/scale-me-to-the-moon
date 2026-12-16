@@ -1,7 +1,8 @@
-import { floorAspectRatio, pickRim, rimPoint } from '../../factory/isometric';
-import { pointInside, routeAround, type Footprint } from '../../factory/cable-router';
+import { floorAspectRatio, pickRim, rimPoint, rimSides } from '../../factory/isometric';
+import { pointInside, routeAround, type Footprint, type Side } from '../../factory/cable-router';
 import { machineRadius, tileSize } from '../../factory/topology';
 import type { Point } from '../../game/polyline';
+import { fiberPitchLimit } from './cable-key';
 import { WorkshopCamera } from './workshop-camera';
 import { groundOffset, nodeFootprint, taskFootprint } from './workshop-deck';
 
@@ -21,30 +22,13 @@ function tidy(points: Point[]) {
 function box({ x, y }: Point, r: number): Footprint {
 	return { left: x - r, right: x + r, top: y - r, bottom: y + r };
 }
-function sleeves(path: Point[]) {
-	return path.slice(1).map((p, i) => ({
-		left: Math.min(p.x, path[i].x), right: Math.max(p.x, path[i].x),
-		top: Math.min(p.y, path[i].y), bottom: Math.max(p.y, path[i].y),
-	}));
-}
-function crossings(a: Footprint[], b: Footprint[]) {
-	let count = 0;
-	for (const s of a) for (const t of b)
-		if (s.left <= t.right && s.right >= t.left && s.top <= t.bottom && s.bottom >= t.top)
-			count += 1 + Math.max(0, Math.min(s.right, t.right) - Math.max(s.left, t.left),
-				Math.min(s.bottom, t.bottom) - Math.max(s.top, t.top)) / pitch;
-	return count;
-}
-function distance(route: Point[]) {
-	return route.reduce((d, p, n) =>
-		n ? d + Math.abs(p.x - route[n - 1].x) + Math.abs(p.y - route[n - 1].y) : 0, 0);
-}
-
 // A* visits the same junction from several headings. Index the occupied
 // half-tile edges once instead of scanning every sleeve on every step.
-// A shared vertex can be a clean crossing. A shared edge hides a pulse.
+// Crossing a strand costs nothing. Running along it saves a little floor.
 function aisles(bounds: Footprint, aprons: Footprint[]) {
-	const apron = 1, horizontal = 2, vertical = 4, junction = 8;
+	// Each vertex owns the two positive-going edges. Three bits per
+	// edge count fibers in either direction. A crossing stays independent.
+	const apron = 64, horizontal = 1, vertical = 8;
 	const width = 2 * Math.ceil(bounds.right / pitch) + 1;
 	const zero = (width * width - 1) / 2;
 	const cells = new Uint8Array(width * width);
@@ -54,21 +38,20 @@ function aisles(bounds: Footprint, aprons: Footprint[]) {
 			for (let x = Math.floor(area.left / pitch); x * pitch < area.right + pitch; x++)
 				cells[zero + y * width + x] = apron;
 	}
-	function reserve(path: Point[]) {
-		for (let k = 1; k < path.length; k++) {
-			const a = index(path[k - 1]), b = index(path[k]);
-			const stride = path[k - 1].x === path[k].x ? width : 1;
-			for (let n = Math.min(a, b); n < Math.max(a, b); n += stride)
-				cells[n] |= junction | (stride === 1 ? horizontal : vertical);
-			cells[Math.max(a, b)] |= junction;
-		}
+	function reserve(from: Point, to: Point) {
+		const a = index(from), b = index(to);
+		const stride = from.x === to.x ? width : 1;
+		for (let n = Math.min(a, b); n < Math.max(a, b); n += stride)
+			cells[n] += stride === 1 ? horizontal : vertical;
 	}
-	function cost(a: Point, b: Point) {
+	function cost(a: Point, b: Point, tight = false) {
 		const u = index(a), v = index(b);
-		const taken = cells[Math.min(u, v)] & (a.x === b.x ? vertical : horizontal);
-		// A crossing costs less than going behind a label. Prefer a
-		// detour around a machine to sharing an edge with another line.
-		return (taken ? 20 : cells[u] & junction ? 3 : 0) + (cells[u] & apron ? 8 : 0);
+		const cell = cells[Math.min(u, v)];
+		const count = (a.x === b.x ? cell >> 3 : cell) & 7;
+		if (count >= fiberPitchLimit) return Infinity;
+		// Charge only new stretches of floor. The small surcharge breaks
+		// ties in favor of a bundle without sending short runs on detours.
+		return (count ? 0 : 0.5) + (!tight && (cells[u] & apron) ? 16 : 0);
 	}
 	return { reserve, cost };
 }
@@ -84,8 +67,10 @@ export function loom(
 	receivers?: readonly boolean[],
 	tasks?: ReadonlySet<number>,
 	camera = new WorkshopCamera({ w: width, h: height }),
+	switches: readonly { readonly owner: number }[] = [],
 ) {
 	if (!pairs.length) return [];
+	const switchStart = coords.length - switches.length;
 	// The router measures a tile in topology units. Its bends and the
 	// machines share the same projection even with an odd-sized field.
 	const local = (x: number, y: number) => {
@@ -95,20 +80,20 @@ export function loom(
 	const screen = (p: Point) => camera.project({ u: p.x / tileSize, v: p.y / tileSize, z: 0 });
 	// Three-tile pads and four-tile platforms share a ground plane.
 	// raisedCable lifts the entire run including its two jacks.
-	const radius = (i: number) => (platforms?.has(i) ? nodeFootprint.tiles * pitch : tasks?.has(i) ? taskFootprint.tiles * pitch : machineRadius);
+	const radius = (i: number) => i >= switchStart ? pitch : (platforms?.has(i) ? nodeFootprint.tiles * pitch : tasks?.has(i) ? taskFootprint.tiles * pitch : machineRadius);
 	const centres = coords.map(({ x, y }) => local(x, y - groundOffset));
 	const neighbors = coords.map((): number[] => []);
 	for (const [i, j] of pairs) {
 		neighbors[i].push(j);
 		neighbors[j].push(i);
 	}
-	const facingSide = (i: number, j: number) => {
+	const preferredSide = (i: number, j: number) => {
 		const a = centres[i], b = centres[j];
 		const du = b.x - a.x, dv = b.y - a.y;
 		// Corner-to-corner pads can lack room for opposing leads. Turn
 		// one jack onto the adjoining wall, regardless of link direction.
 		if (
-			i > j &&
+			i < switchStart && i > j &&
 			Math.max(Math.abs(du), Math.abs(dv)) < radius(i) + radius(j) + 2 * pitch &&
 			Math.min(Math.abs(du), Math.abs(dv)) >= Math.max(radius(i), radius(j)) + pitch
 		) {
@@ -117,16 +102,45 @@ export function loom(
 		}
 		return pickRim(a, radius(i), b).side;
 	};
+	// One jack per half-tile. Reserve the switch owner's wall first.
+	// Fill the wall centers before using the two outer front corners.
+	const outlets = neighbors.map((peers, i) => {
+		const owner = switches[i - switchStart]?.owner;
+		const slots = 2 * radius(i) / pitch - 1;
+		const ports = new Map<number, Side>();
+		const used = { left: 0, right: 0, top: 0, bottom: 0 };
+		peers.sort((a, b) => Number(b === owner) - Number(a === owner) || a - b);
+		for (const j of peers) {
+			const side = preferredSide(i, j);
+			if (used[side] < slots) {
+				ports.set(j, side);
+				used[side]++;
+			}
+		}
+		for (const j of peers) {
+			if (ports.has(j)) continue;
+			const a = centres[i], b = centres[j];
+			const score = { left: a.x - b.x, right: b.x - a.x, top: a.y - b.y, bottom: b.y - a.y };
+			let free = rimSides.filter(s => used[s] < slots);
+			if (!free.length && i >= switchStart)
+				free = rimSides.filter(s => (s === 'bottom' || s === 'right') && used[s] < 2);
+			const side = free.sort((u, v) => score[v] - score[u])[0] ?? preferredSide(i, j);
+			ports.set(j, side);
+			used[side]++;
+		}
+		return ports;
+	});
 	const jack = (i: number, j: number) => {
 		const a = centres[i];
-		const side = facingSide(i, j);
-		const peers = neighbors[i].filter((k) => facingSide(i, k) === side);
+		const side = outlets[i].get(j)!;
+		const peers = neighbors[i].filter((k) => outlets[i].get(k) === side);
 		const axis = side === 'right' || side === 'left' ? 'y' : 'x';
-		peers.sort((u, v) => centres[u][axis] - centres[v][axis] || u - v);
-		// Keep an empty half-tile at each corner. Spread sparse jacks
-		// apart, then pack densely enough for five peers on a short wall.
+		const owner = switches[i - switchStart]?.owner;
+		peers.sort((u, v) => Number(u === owner) - Number(v === owner) || centres[u][axis] - centres[v][axis] || u - v);
+		// Ordinary machines leave a half-tile clear at each corner.
+		// Switches can use the two ends of the front rim for extra leads.
 		const span = peers.length - 1;
-		const reach = Math.min(span, radius(i) / pitch - 1);
+		const reach = i >= switchStart ? span : Math.min(span, radius(i) / pitch - 1);
 		// On a short front wall, the middle and outer slots leave the
 		// controls below clear. Only use the inner corner when necessary.
 		const front = !platforms?.has(i) && (side === 'bottom' || side === 'right');
@@ -159,9 +173,8 @@ export function loom(
 		};
 	};
 	const inside = ({ x, y }: Point) => x >= 16 && x <= width - 16 && y >= 24 && y <= height - 20;
-	// Only small boards can afford exhaustive rerouting. On a busy
-	// floor keep the label strips soft and reserve edges on the first pass.
-	const refine = coords.length <= 12;
+	// Allow tight routes to approach the more compact labels on wide floors.
+	const compact = switchStart <= 12;
 	// The nameplate and switch row start 37px below an ordinary pad.
 	// Cover their projected rectangle with overlapping deck diamonds.
 	// Include both endpoints, where a returning loop can hide the pulse.
@@ -170,8 +183,8 @@ export function loom(
 	const reach = Math.min(54, Math.max(36, width / 8 - 12));
 	const bottom = Math.min(126, Math.max(104, 37 + width / 6));
 	const aprons = coords.flatMap(({ x, y }, i) => {
-		if (platforms?.has(i)) return [];
-		if (!refine) {
+		if (platforms?.has(i) || i >= switchStart) return [];
+		if (!compact) {
 			// Wide floors have a compact label. Standalone tasks leave
 			// the lane underneath free for a route to the next bank.
 			const tags = [-36, 0, 36].map((dx) => box(local(x + dx, y + 54), pitch / 2));
@@ -187,13 +200,19 @@ export function loom(
 	});
 	const bounds = box({ x: 0, y: 0 }, width + height);
 	const lanes = aisles(bounds, aprons);
-	const protectedAreas: Footprint[][] = [];
-	function routePair(i: number, j: number, index: number) {
-		const src = jack(i, j),
-			dest = jack(j, i);
+	// A jack's short straight lead cannot move. Reserve these first so
+	// through traffic never consumes the last slot beside a connector.
+	const ends = pairs.map(([i, j]) => {
+		const src = jack(i, j), dest = jack(j, i);
+		lanes.reserve(src.base, src.lead);
+		lanes.reserve(dest.base, dest.lead);
+		return { src, dest };
+	});
+	function routePair(index: number) {
+		const [i, j] = pairs[index];
+		const { src, dest } = ends[index];
 		// Both leads extend at least one half-tile outside the apron.
-		// Keep a crowded run from curling back under
-		// its own machine when it tries to avoid a neighboring cable.
+		// Keep a crowded run from curling back under its own machine.
 		const endpoints = [box(centres[i], radius(i)), box(centres[j], radius(j))];
 		const obstacles: Footprint[] = [];
 		const pads: Footprint[] = [];
@@ -203,14 +222,16 @@ export function loom(
 			if (k === i || k === j) continue;
 			pads.push(box(center, radius(k)));
 			rims.push(box(center, radius(k) - pitch));
+			if (k >= switchStart) continue;
 			// A cable behind the nameplate of an intervening host appears to
 			// terminate on it. Reserve its apron on the first routing attempt.
 			if (platforms?.has(k)) {
 				for (let x = -64; x <= 112; x += 44)
 					labels.push(box(local(coords[k].x + x, coords[k].y + 79), 39));
 			}
-			// Also keep out from behind the head and its hood.
-			obstacles.push(box(local(coords[k].x, coords[k].y - 81), refine || tasks?.has(k) ? 37 : 60));
+			// Keep clear of the hood, including the router's own half-tile
+			// margin. A wider exclusion seals the aisle beside a switch.
+			obstacles.push(box(local(coords[k].x, coords[k].y - 81), compact || tasks?.has(k) ? 37 : radius(k)));
 		}
 		// Favor the aisle between the two machines so paired runs don't
 		// cross and recross. Long vertical spans need room to turn.
@@ -222,10 +243,9 @@ export function loom(
 			return lanes.cost(a, b) + (!inside(q) ? 25 : q.x < left - slack || q.x > right + slack ? 3 : 0);
 		};
 		const machines = pads.concat(obstacles);
-		if (refine) protectedAreas[index] = endpoints.concat(machines, labels);
 		const candidates = [machines, pads];
 		if (labels.length) candidates.unshift(machines.concat(labels));
-		if (refine && aprons.length) {
+		if (compact && aprons.length) {
 			candidates.unshift(machines.concat(aprons));
 			if (labels.length) candidates.unshift(machines.concat(labels, aprons));
 		}
@@ -233,23 +253,22 @@ export function loom(
 		// Let the run share that aisle before crossing another pad.
 		candidates.push(rims, []);
 		for (const places of candidates) {
-			// Once the aisle fills, prefer a shared bend to a hidden run.
 			const path = routeAround(src.lead, src.side, dest.lead, dest.side, endpoints.concat(places), {
 				bounds,
 				originX: 0,
 				originY: 0,
 				pitch,
 				// Prefer fewer elbows when following many strands at once.
-				bend: refine ? 60 : 10 * pitch,
+				bend: compact ? 60 : 10 * pitch,
 				congested: places === rims
-					? (a, b) => !inside(screen(a)) || !inside(screen(b))
+					? (a, b) => lanes.cost(a, b, true) + (!inside(screen(a)) || !inside(screen(b)) ? 8 : 0)
 					: cost,
 			});
 			if (!path) continue;
 			const route = [src.base, ...path, dest.base];
 			const result = tidy(route);
 			if (result.every((p) => inside(screen(p)))) {
-				lanes.reserve(result);
+				for (let k = 1; k < path.length; k++) lanes.reserve(path[k - 1], path[k]);
 				return result;
 			}
 		}
@@ -271,42 +290,6 @@ export function loom(
 	// Reserve the same physical strands regardless of who spoke first.
 	const order = pairs.map((_, n) => n).sort((a, b) => pairs[a][0] - pairs[b][0] || pairs[a][1] - pairs[b][1]);
 	const routes: Point[][] = [];
-	for (const k of order) routes[k] = routePair(pairs[k][0], pairs[k][1], k);
-	// Once all sockets are pinned, untangle repeated crossings without
-	// disturbing a neighboring link. Only accept a short, clear alternative.
-	if (!refine) return routes.map((path) => path.map(screen));
-	const spans = routes.map(sleeves);
-	for (const k of order) {
-		const [i, j] = pairs[k];
-		const before = spans.map((other, n) => n === k ? 0 : crossings(spans[k], other));
-		if (!before.some((count) => count > 1)) continue;
-		const src = jack(i, j), dest = jack(j, i);
-		const walls = protectedAreas[k];
-		// Keep the full control bank near stacked platforms. Elsewhere
-		// the rail directly below each nameplate is enough.
-		if (coords.some((_, n) => platforms?.has(n))) walls.push(...aprons);
-		else for (const p of coords) for (const dx of [-36, 0, 36])
-			for (const dy of [54, 86]) walls.push(box(local(p.x + dx, p.y + dy), pitch));
-		const neighbors = spans.flatMap((run, n) => n === k ? [] : run);
-		// A diagonal pair may have to cross once. Keep the other runs
-		// expensive even if treating them as walls left no direct path.
-		for (const obstacles of [walls.concat(neighbors), walls]) {
-			const path = routeAround(src.lead, src.side, dest.lead, dest.side, obstacles, {
-				bounds, originX: 0, originY: 0, pitch, bend: 60,
-				congested: (a, b) => !inside(screen(a)) || !inside(screen(b)) ||
-					(obstacles === walls && neighbors.some((s) => pointInside(a, s, 1) || pointInside(b, s, 1))),
-			});
-			if (!path) continue;
-			const candidate = tidy([src.base, ...path, dest.base]);
-			if (candidate.length > routes[k].length || distance(candidate) > distance(routes[k]) + tileSize) continue;
-			if (!candidate.every((p) => inside(screen(p)))) continue;
-			const next = sleeves(candidate);
-			const after = spans.map((other, n) => n === k ? 0 : crossings(next, other));
-			if (after.some((c, n) => c > before[n]) || !after.some((c, n) => c < before[n])) continue;
-			routes[k] = candidate;
-			spans[k] = next;
-			break;
-		}
-	}
+	for (const k of order) routes[k] = routePair(k);
 	return routes.map((path) => path.map(screen));
 }

@@ -37,6 +37,9 @@ function bed(m) {
 	for (const u of seats) {
 		face(m, u, 0, 15, 16, 10, 1, iron);
 		face(m, u, 0, 16, 14, 5, 1, dark);
+		// Steel runners stay bolted to the rack even when the bay is vacant.
+		// Their top is six units above the seat registered by mounts().
+		for (const x of [-5, 5]) face(m, u + x, 0, 16, 3, 12, 5, iron);
 	}
 	for (const u of [-27, -9, 9, 27]) {
 		face(m, u, 0, 14, 2, 18, 4, nickel);
@@ -81,9 +84,8 @@ export function intakeFrame(part, step) {
 	return releaseFrame(
 		(m, head, move, scene) => {
 			if (part === 'pallet') {
-				// The 18-unit pitch leaves a 16-unit well between dividers.
-				// Runners raise the open deck above the fixed retaining lip.
-				for (const x of [-5, 5]) m.block(x, 0, 2, 3, 12, 4, iron);
+				// Independent cargo cell. The shared pallet is cast at native
+				// resolution for the 16-unit gap between adjacent dividers.
 				const start = head();
 				skid(m, step, false);
 				for (const mesh of scene.children.slice(start)) {

@@ -96,7 +96,7 @@ function drums(m, frame) {
 		f.axle(u + Math.cos(a) * 12.8, -9.8, 75 + Math.sin(a) * 12.8, 1.7, 1.3, bone);
 	}
 	// The shutter is raised between passes, and lowers over the stock at mid stroke.
-	const down = frame < 0 ? 0 : reach[frame];
+	const down = frame < 0 ? 0 : reach[frame] * 1.24;
 	const y = 55 - down;
 	m.block(-1, 13, y, 15, 13, 7, enamel);
 	m.block(-1, 23, y + 1.5, 20, 14, 5.2, iron);
@@ -140,21 +140,20 @@ function drawer(m, step) {
 	m.block(x, z, 20.8, 1.4, 25, 6.6, steel);
 	m.box(x + 1, z, 23, 1, 14, 2.4, saving ? lamp(0xffd0a8) : live);
 }
-function parcel(m, x, z, y, finished) {
-	m.block(x, z, y, 19, 18, 1.4, ink);
-	m.block(x, z, y + 1.4, 18.7, 17.7, 12.5, finished ? bone : 0xc59a73);
-	m.block(x, z, y + 13.9, 19.2, 18.2, 2.1, finished ? bone : 0xe8cfac);
-	for (const sign of [-1, 1]) {
-		m.block(x + 5.5 * sign, z, y + 1.1, 2, 18.6, 15.4, finished ? enamel : oxide);
-		m.block(x + 9.47 * sign, z, y + 5.4, 0.8, 8, 4, steel);
-	}
-	m.block(x, z + 9.1, y + 5, 5.6, 0.9, 5.6, finished ? blue : bone);
+// Register the shared cargo at the actual height of the shoe and output
+// plate. The two projections use the same 24:14 camera as releaseFrame.
+export function encoderMounts() {
+	const sin = 14 / 24, cos = Math.sqrt(1 - sin * sin);
+	const anchor = (x, z, y) => [Math.round((x - z) / Math.SQRT2), Math.round((x + z) * sin / Math.SQRT2 - y * cos)];
+	return {
+		input: stroke.map((x) => anchor(x, 22, 27.5)),
+		output: Array.from({ length: 6 }, (_, i) => anchor(...port, 38.2 + i * 1.9 + 2.1)),
+	};
 }
 function carriage(m, i) {
 	const x = stroke[i];
 	m.block(x, 22, 24.8, 25, 23, 1.8, pewter);
 	m.block(x, 22, 26.6, 23, 22, 0.9, dark);
-	parcel(m, x, 22, 27.5, false);
 }
 function shelf(m, index) {
 	const [x, z] = port;
@@ -162,7 +161,6 @@ function shelf(m, index) {
 	m.block(x, z, 38, 20, 21, h - 38 + 0.2, steel);
 	m.block(x, z, h + 0.2, 25.5, 25.5, 1.4, pewter);
 	m.block(x, z, h + 1.6, 23.6, 23.6, 0.5, dark);
-	if (index > 0) parcel(m, x, z, h + 2.1, true);
 }
 function rim(m, pose) {
 	const [x, z] = port;

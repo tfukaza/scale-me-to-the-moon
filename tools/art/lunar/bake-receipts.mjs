@@ -4,6 +4,7 @@ import { PNG } from 'pngjs';
 import { artStudio } from './studio.mjs';
 import { stableFrame } from './bake-cutaway.mjs';
 import { raster } from './raster.mjs';
+import { outlineCargo, outlineRadius } from './cargo-outline.mjs';
 import assert from 'node:assert/strict';
 import { YardSheet } from './yard-sheet.mjs';
 process.chdir(import.meta.dirname);
@@ -15,6 +16,7 @@ const atlas = new YardSheet();
 try {
 	const page = await artStudio(browser);
 	frames.slots = await page.evaluate(async () => (await import('/pallet-receipts.js')).positions());
+	frames.paperPadding = outlineRadius;
 	for (const [part, count] of Object.entries({ paper: 4, press: 21, lip: 1, catch: 2, jaws: 7 })) {
 		const row = (frames[part] = []);
 		for (let i = 0; i < count; i++) {
@@ -22,7 +24,9 @@ try {
 				async (args) => (await import('/pallet-receipts.js')).receiptFrame(...args),
 				[part, i],
 			);
-			row.push(atlas.add(raster(PNG.sync.read(Buffer.from(data, 'base64')), 6, part + ' ' + i)));
+			const cell = raster(PNG.sync.read(Buffer.from(data, 'base64')), 6, part + ' ' + i);
+			if (part === 'paper') outlineCargo(cell);
+			row.push(atlas.add(cell));
 		}
 	}
 	// Every face has the same base and clears the adjacent drawer slots.
@@ -35,6 +39,15 @@ try {
 			[label],
 			'Job receipt ' + label,
 		);
+		if (label !== 'Empty') {
+			const paper = await stableFrame(
+				page,
+				([state, reverse]) => import('/pallet-job-slip.js').then((m) => m.jobFrame(state, reverse, true)),
+				[label],
+				'Job paper ' + label,
+			);
+			outlineCargo(cell, paper);
+		}
 		assert.ok(!visible.some((data) => cell.data.equals(data)), 'Indistinct job receipt ' + label);
 		visible.push(cell.data);
 		const rect = atlas.add(cell);

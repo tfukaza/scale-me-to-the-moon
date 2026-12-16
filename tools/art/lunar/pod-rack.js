@@ -6,9 +6,28 @@ const paint = 0x38679d;
 const green = 0x357467;
 const signal = 0x94ffe1;
 
-function chassis({ block, box, post }, wide) {
+function chassis({ block, box, post, shaft }, wide) {
 	const a = wide ? 46 : 34;
-	block(0, 0, 3, 55, 55, 6, dark);
+	// Enclose both feed wells inside the host flange. The pod sockets
+	// stay on the same twist locks above the recessed steel apron.
+	const half = 12 * Math.SQRT2;
+	const edge = 3 * half + 12;
+	const width = a + edge, depth = 35 + edge;
+	const cx = (edge - a) / 2, cz = (edge - 35) / 2;
+	block(cx, cz, 2, width, depth, 3.15, dark);
+	block(cx, cz, 5, width - 1.2, depth - 1.2, 3, pewter);
+	block(cx, cz, 8, width - 3.5, depth - 3.5, 1.12, iron);
+	for (const right of [false, true]) {
+		const x = right ? 3 * half : half, z = right ? half : 3 * half;
+		block(x, z, 9, 22.3, 22.3, 1, dark);
+		for (let i = -2; i <= 2; i++)
+			shaft(x + (right ? 0 : 4 * i), z + (right ? 4 * i : 0), 11.18, 1.5, 17, i % 2 ? pewter : iron, right);
+		for (const side of [-1, 1]) block(x + (right ? 0 : side * 10), z + (right ? side * 10 : 0),
+			10, right ? 20 : 2, right ? 2 : 20, 3, nickel);
+	}
+	for (let i = -2; i <= 2; i++) {
+		block(3 * half + i * 3, 3 * half, 9, 1.6, 13, 1, dark);
+	}
 	block(0, 0, 9, a * 2, 70, 3, iron);
 	block(0, 0, 12, a * 2, 70, 3, pewter);
 	block(0, 0, 15, a * 2 - 2, 68, 1, dark);
@@ -21,6 +40,29 @@ function chassis({ block, box, post }, wide) {
 		box(i * 11, 35.4, 10.5, 7, 1, 2, paint);
 		box(a + 0.4, i * 11, 10.5, 1, 7, 2, paint);
 	}
+}
+
+// The gripper and the stops are empty mechanisms. The registered
+// package or read tray is inserted between these planes at playback.
+function shuttle({ block }, front) {
+	if (!front) {
+		block(0, 0, 0, 19, 19, 1.4, dark);
+		block(0, 0, 1.4, 17, 17, 1, pewter);
+		block(0, 0, 2.4, 15, 15, 1, iron);
+	}
+	const sign = front ? 1 : -1;
+	for (const side of [false, true]) {
+		const x = side ? sign * 9 : 0, z = side ? 0 : sign * 9;
+		block(x, z, 1.5, side ? 2 : 9, side ? 9 : 2, 4.5, paint);
+		block(x, z, 6, side ? 2 : 9, side ? 9 : 2, 1, nickel);
+		block(x, z, 7, side ? 1 : 4, side ? 4 : 1, 0.8, lamp(signal));
+	}
+}
+
+function ram({ post }) {
+	post(0, 0, -41, 3.6, 40, nickel);
+	post(0, 0, -5, 4.7, 5, iron);
+	for (const y of [-32, -19, -8]) post(0, 0, y, 4, 2, pewter);
 }
 
 // One retaining bar across the two front feet ties the logging spool
@@ -118,6 +160,8 @@ export function rack(type, pose, reverse) {
 	return releaseFrame((m, count, _move, scene) => {
 		const start = count();
 		if (type === 'base') chassis(m, pose);
+		else if (type === 'shuttle') shuttle(m, pose);
+		else if (type === 'ram') ram(m);
 		else if (type === 'clamp') clamp(m, pose);
 		else unit(m, type, pose);
 		for (let i = start; i < count(); i++) scene.children[i].renderOrder = reverse ? count() - i : i;

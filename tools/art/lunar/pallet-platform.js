@@ -1,6 +1,6 @@
 // Field-replaceable Node.js modules. The bays and the turret on the service
 // spine share a flush mounting plane. No stretching or re-projection at runtime.
-import { Shape } from 'three';
+import { Shape, Vector3 } from 'three';
 import { releaseFrame } from './models.js';
 import { finish } from './clockwork.js';
 import { lamp, panel, tau } from './mechanics.js';
@@ -329,13 +329,8 @@ function shoe(m, enamel, phase) {
 	m.box(24.5, 24.5, 8.4, 8, 3, 5, phase ? lamp(0x84ecc6) : finish(steel)).rotation.y = Math.PI / 4;
 }
 
-function parcel(m, x, z, h, stripe) {
-	m.block(x, z, h, 14, 13, 8, nickel);
-	m.block(x, z, h + 8, 15, 14, 1.7, chalk);
-	for (const s of [-1, 1]) m.block(x + s * 4.5, z, h, 2.4, 14.5, 10, stripe);
-}
-
-// The front fitting is deliberately low. A receipt emerges between rollers.
+// The front fitting is deliberately low. Only the feed carriage travels
+// with this casting. The floor clips a shared receipt between its rollers.
 // A tripped relay has a transverse red safety cover in place of a slip.
 function reply(m, phase) {
 	m.post(0, 0, 0, 15.5, 2.7, ink);
@@ -348,9 +343,7 @@ function reply(m, phase) {
 		m.block(0, 0, 11, 21, 9, 4, carmine);
 		m.block(0, 0, 15, 14, 3, 0.8, chalk);
 	} else if (phase) {
-		const h = [0, 5, 11, 16, 15, 8][phase];
-		m.block(0, 0, 9, 12, 1.5, h, chalk);
-		for (let i = 0; i < h - 3; i += 3) m.block(-1, 1, 9 + h - i - 2, 8, 0.5, 1, sage);
+		m.block((phase - 3) * 2.8, 3, 10, 3.6, 2.8, 2, nickel);
 		m.box(8, 3, 10, 3, 3, 2, lamp(0x8becbd));
 	}
 }
@@ -375,10 +368,7 @@ function printer(m, phase) {
 		m.block(0, 0, 10.5, 15, 9, 3.5, carmine);
 		m.block(0, 0, 14, 10, 2, 0.8, chalk);
 	} else if (phase) {
-		const height = [0, 4, 8, 11, 9, 6][phase];
-		m.block(0, 0, 9.6, 10, 1.25, height, chalk);
-		for (let n = 2; n < height - 1; n += 3)
-			m.block(-0.5, 0.72, 9.6 + height - n, n === 2 ? 7 : 5, 0.4, 1.1, pine);
+		m.block((phase - 3) * 2.4, 2.9, 10, 3, 2.6, 2, nickel);
 		m.drum(8, 0, 9.9, 1.35, 0.9, lamp(0x8bf7d8));
 	}
 }
@@ -464,12 +454,7 @@ function assemble(m, phase) {
 		m.block(k * (gap + 6), 6, 18, 5, 16, 9, aubergine);
 		m.block(k * (gap + 6), 6, 27, 5, 16, 1.5, nickel);
 		m.shaft(k * (gap + 6), 14, 23, 1.25, 1.5, steel);
-		if (phase === 1 || phase === 2 || phase === 3) {
-			m.block(k * gap, 6, 18, 6.7, 13, 8, k === -1 ? steel : nickel);
-			m.block(k * gap, 6, 26, 6.7, 13, 1, chalk);
-		}
 	}
-	if (phase === 4 || phase === 5) parcel(m, phase === 4 ? 0 : 6, 6, 18, aubergine);
 }
 
 // A write feeds a cartridge onto the carriage and into the open rack.
@@ -492,7 +477,7 @@ function store(m, phase) {
 		m.post(20, z, 19, 1.2, 29, steel);
 		m.post(20, z, 47, 1.75, 3, nickel);
 	}
-	const lift = [17, 17, 20, 24.5, 24.5, 20][phase];
+	const lift = [17, 17, 20, 24.5, 23, 20][phase];
 	for (const x of [-15, 15]) {
 		m.post(x, 9, 16, 1.8, 30, nickel);
 		m.post(x, 9, 45, 2.4, 3, slate);
@@ -506,7 +491,6 @@ function store(m, phase) {
 	for (let i = -1; i <= 1; i++)
 		m.shaft(0, 9 + i * 4.7, lift + 4.45, 1.55, 19, i ? steel : slate, true);
 	for (const side of [-1, 1]) m.block(11.4 * side, 9, lift + 4, 1.7, 16, 2, nickel);
-	if (phase > 0 && phase < 5) parcel(m, 0, [0, 18, 13, 9, 1][phase], lift + 6, ocean);
 }
 
 // The left reader scans an empty request. Only the returning edition
@@ -737,6 +721,7 @@ const builders = {
 	filter,
 	store,
 };
+const upright = new Vector3(0, 1, 0);
 export function platformFrame(row, phase, width, height, ox, oy, size, route, reverse = false) {
 	return releaseFrame(
 		(m, first, move, scene) => {
@@ -744,6 +729,11 @@ export function platformFrame(row, phase, width, height, ox, oy, size, route, re
 			builders[row](m, phase, route);
 			// Bake smaller, separately lit stock models at their native density.
 			for (let n = start; n < scene.children.length; ++n) {
+				// Register the roller mouth to the shared face-on receipt.
+				if (row === 'return' || row === 'printer') {
+					scene.children[n].position.applyAxisAngle(upright, Math.PI / 4);
+					scene.children[n].rotateOnWorldAxis(upright, Math.PI / 4);
+				}
 				if (row === 'paired' || row === 'clone' || row === 'spindle' || row === 'interlock' || row === 'equalizer')
 					scene.children[n].renderOrder = reverse ? scene.children.length - n : n;
 				if (size === 1) continue;

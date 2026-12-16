@@ -94,11 +94,11 @@ function reader(m) {
 	pivot.rotation.y = yaw;
 }
 
-export function jobFrame(state, reverse) {
+export function jobFrame(state, reverse, paperOnly = false) {
 	return releaseFrame(
 		(m, next, move, scene) => {
 			const base = next();
-			reader(m);
+			if (!paperOnly) reader(m);
 			const front = next();
 			if (state !== 'Empty') {
 				m.block(0, -0.8, 6, 21.6, 1.6, 27.8, dark);
@@ -108,15 +108,17 @@ export function jobFrame(state, reverse) {
 			}
 			// The metal jaw overlaps the foot of the paper in depth.
 			// An empty lookup trips the red stop and raises no ticket.
-			for (const s of [-1, 1]) {
-				m.block(11.1 * s, 0, 5.6, 2.7, 7.5, 4.5, pewter);
-				m.block(11.1 * s, 0.44, 9.6, 2.1, 5.2, 1.6, nickel);
-			}
-			m.block(0, 2.2, 5.7, 19.4, 1.6, 2.7, pewter);
-			m.block(0, 3.1, 7.5, 18, 0.7, 1.2, nickel);
-			if (state === 'Empty') {
-				m.block(0, 0, 7.3, 19, 3.4, 9, 0x983932);
-				m.box(0, 1.9, 12, 12, 0.6, 2.2, lamp(0xffdad0));
+			if (!paperOnly) {
+				for (const s of [-1, 1]) {
+					m.block(11.1 * s, 0, 5.6, 2.7, 7.5, 4.5, pewter);
+					m.block(11.1 * s, 0.44, 9.6, 2.1, 5.2, 1.6, nickel);
+				}
+				m.block(0, 2.2, 5.7, 19.4, 1.6, 2.7, pewter);
+				m.block(0, 3.1, 7.5, 18, 0.7, 1.2, nickel);
+				if (state === 'Empty') {
+					m.block(0, 0, 7.3, 19, 3.4, 9, 0x983932);
+					m.box(0, 1.9, 12, 12, 0.6, 2.2, lamp(0xffdad0));
+				}
 			}
 			for (let n = base; n < scene.children.length; n++) {
 				const mesh = scene.children[n];

@@ -40,6 +40,7 @@ function recordWrite(s: Slip, t: Trace, object: Interval, request?: RequestSlip,
 	if (object.start <= s.duration) {
 		const write = s.mark(object.start, 4, 'wait', t.key, label + ' · S3 writing', undefined, object.end);
 		if (inlineHost === undefined) Object.assign(write, object.input);
+		write.product = 'encoded';
 		write.deliveryId = t.id;
 		write.request = request;
 		write.order = request?.order;
@@ -49,6 +50,7 @@ function recordWrite(s: Slip, t: Trace, object: Interval, request?: RequestSlip,
 	if (object.end <= s.duration) {
 		const commit = s.mark(object.end, 4, 'write', t.key, label + ' · S3 stored');
 		if (inlineHost !== undefined && object.input) Object.assign(commit, { from: inlineHost }, object.input);
+		commit.product = 'encoded';
 		commit.deliveryId = t.id;
 	}
 }

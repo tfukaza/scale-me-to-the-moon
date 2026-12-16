@@ -1,4 +1,5 @@
 import { celery } from './dispatch.js';
+import { lamp } from './mechanics.js';
 import { clockwork } from './clockwork.js';
 import { releaseFrame } from './models.js';
 
@@ -23,37 +24,36 @@ const materials = new Map([
 	[0xffce91, 0xc6cacc],
 ]);
 const variants = new Map();
-const tape = [new Map(), new Map()];
+// Keep the pneumatic timing and the original press cam. For the workshop,
+// a slightly shorter throw fits a full-size shared carton. The proxy used
+// to measure occlusion is never part of the hardware sheet.
 export function dispatchFrame(name, step, reverse = false) {
-	return releaseFrame(
+	const matte = name === 'matte';
+	let mount;
+	const frame = releaseFrame(
 		(m, count, move, scene) => {
 			const first = count();
-			const express = name === 'express';
-			if (name === 'celery' || express) celery(m, step);
+			let load;
+			function crate(x, z, y) {
+				const sin = 14 / 24;
+				mount = [
+					Math.round((x - z) / Math.SQRT2),
+					Math.round((x + z) * sin / Math.SQRT2 - y * Math.sqrt(1 - sin * sin)),
+				];
+				if (!matte) return;
+				const floor = Math.max(y, 7);
+				if (y + 14.4 > floor)
+					load = m.box(x, z, floor, 17.5, 17.5, y + 14.4 - floor, lamp(0xffffff));
+			}
+			if (name === 'celery' || matte) celery({ ...m, crate }, step, { clearance: 5.1 });
 			else clockwork(m, name, step);
 			for (const mesh of scene.children.slice(first)) {
-				const source = mesh.material;
-				// Repaint the actual incoming straps. The ram, elevator and
-				// gravity chute retain their original depth and clipping planes.
-				if (mesh.userData.tape && step <= 12) {
-					const colors = tape[Number(express)];
-					if (!colors.has(source)) {
-						const stripe = source.clone();
-						stripe.color.setHex(express ? 0xc33341 : 0x208d83);
-						colors.set(source, stripe);
-					}
-					mesh.material = colors.get(source);
-					// Split the urgent lid strap around a bare strip of nickel.
-					if (express && mesh.geometry.parameters.depth > 1) {
-						const offset = mesh.geometry.parameters.depth * mesh.scale.z * 0.3;
-						mesh.scale.z *= 0.4;
-						const other = mesh.clone();
-						mesh.position.z -= offset;
-						other.position.z += offset;
-						scene.add(other);
-					}
+				if (matte) {
+					if (mesh !== load) mesh.material = lamp(0);
+					else mesh.renderOrder = reverse ? -1 : 1;
 					continue;
 				}
+				const source = mesh.material;
 				const paint = materials.get(source.color.getHex());
 				if (!paint) continue;
 				if (!variants.has(source)) {
@@ -63,15 +63,7 @@ export function dispatchFrame(name, step, reverse = false) {
 				}
 				mesh.material = variants.get(source);
 			}
-			// Verify the straps against the entire unchanged machine in
-			// both orders, including the recessed wall and closing die.
-			for (const part of scene.children.slice(first))
-				if (part.userData.tape) part.renderOrder = reverse ? -1 : 1;
-		},
-		160,
-		160,
-		80,
-		110,
-		6,
-	).data;
+		}, 160, 160, 80, 110, 6,
+	);
+	return matte ? { data: frame.data, mount } : frame.data;
 }

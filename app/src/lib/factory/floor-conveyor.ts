@@ -1,6 +1,6 @@
 import { corner, crate, rim, track, strokes } from './lunar-atlas.json';
-import { crates, gates, sorterPose, usesRim, type CrateMount, type MotionRate, type Stamp } from './lunar-transit';
-import { crateSheets, type CrateFinish, type CrateKind } from './lunar-crates';
+import { crates, gates, sorterPose, usesRim, type CrateMount, type CrateStamp, type MotionRate, type Stamp } from './lunar-transit';
+import { crateSheets } from './lunar-crates';
 import type { QueueLine } from '../game/resources/broker';
 import { pixelCount } from './traffic-playback';
 
@@ -20,11 +20,12 @@ export function paintSorter(ctx: Context, sheet: HTMLImageElement, line: Pick<Qu
 
 // Fixed rails stay on the pad. A priority conveyor raises the body and
 // opens its individual roller pairs at the broker's recorded pickup slots.
-export async function conveyorPainter(conveyor: HTMLImageElement, treatment: string, finish?: CrateFinish) {
-	const packets = await crateSheets('strip', finish);
+export async function conveyorPainter(conveyor: HTMLImageElement, treatment: string, cargo?: CrateStamp) {
+	const column = treatment === 'Dither' ? 2 : Number(treatment === 'Flat');
+	const packet = cargo ?? stripPacket(await crateSheets('strip'), column);
 	let lower: ReturnType<typeof paintRail> | undefined;
 	return {
-		...paintRail(conveyor, treatment, packets),
+		...paintRail(conveyor, column, packet),
 		get lower() {
 			if (lower) return lower;
 			// Only a stacked broker needs the second strip. Keep the crate
@@ -37,7 +38,7 @@ export async function conveyorPainter(conveyor: HTMLImageElement, treatment: str
 			const frame = ctx.getImageData(0, 0, sheet.width, sheet.height);
 			shadeLowerRail(frame.data, frame.width);
 			ctx.putImageData(frame, 0, 0);
-			return (lower = paintRail(sheet, treatment, packets));
+			return (lower = paintRail(sheet, column, packet));
 		},
 	};
 }
@@ -65,9 +66,27 @@ export function shadeLowerRail(pixels: Uint8ClampedArray, width: number) {
 	}
 }
 
-function paintRail(conveyor: CanvasImageSource, treatment: string, packets: Awaited<ReturnType<typeof crateSheets>>) {
-	const dither = treatment === 'Dither';
-	const column = dither ? 2 : Number(treatment === 'Flat');
+// The original art study uses a small wooden tipping crate. A workshop
+// supplies the same parcel renderer as its workers and stores instead.
+function stripPacket(packets: Awaited<ReturnType<typeof crateSheets>>, column: number): CrateStamp {
+	return (ctx, kind, x, y, phase, sink) => {
+		const drop = Math.round(sink);
+		const height = drop ? crate.origin[1] + 4 - drop : crate.size;
+		ctx.drawImage(
+			packets[kind],
+			(column === 2 ? phase : strokes + 1 + column) * crate.size,
+			0,
+			crate.size,
+			height,
+			Math.round(x) - crate.origin[0],
+			Math.round(y) - crate.origin[1] + drop,
+			crate.size,
+			height
+		);
+	};
+}
+
+function paintRail(conveyor: CanvasImageSource, column: number, packet: CrateStamp) {
 	function railing(ctx: Context, x: number, y: number, front: boolean) {
 		ctx.drawImage(
 			conveyor,
@@ -85,7 +104,7 @@ function paintRail(conveyor: CanvasImageSource, treatment: string, packets: Awai
 		const w = rim.gate.size;
 		ctx.drawImage(
 			conveyor,
-			(dither ? phase : strokes + 1 + column) * w,
+			(column === 2 ? phase : strokes + 1 + column) * w,
 			rim.height * 2 + (side === 'right' ? w : 0),
 			w,
 			w,
@@ -93,21 +112,6 @@ function paintRail(conveyor: CanvasImageSource, treatment: string, packets: Awai
 			Math.round(y) - rim.gate.originY,
 			w,
 			w
-		);
-	};
-	const packet: Stamp<Context, CrateKind> = (ctx, kind, x, y, phase = 0, sink = 0) => {
-		const drop = Math.round(sink);
-		const height = drop ? crate.origin[1] + 4 - drop : crate.size;
-		ctx.drawImage(
-			packets[kind],
-			(dither ? phase : strokes + 1 + column) * crate.size,
-			0,
-			crate.size,
-			height,
-			Math.round(x) - crate.origin[0],
-			Math.round(y) - crate.origin[1] + drop,
-			crate.size,
-			height
 		);
 	};
 	return {

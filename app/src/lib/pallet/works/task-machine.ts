@@ -5,6 +5,7 @@ import type { ReplayScale } from '../../game/pace';
 import type { Mark } from './types';
 import tools from './local-machine.json';
 import bench from './task-machine.json';
+import mounts from './celery.json';
 
 export const taskArt = '/machines/pallet-task.png';
 
@@ -16,6 +17,31 @@ const gateY = [-9, -3, 3, 9];
 function ease(t: number) {
 	const p = Math.max(0, Math.min(1, t));
 	return p * p * (3 - 2 * p);
+}
+
+// A second slot may already be busy when the visible bed clears. Give
+// its parcel a full journey during the remaining measured service.
+export function taskProgress(
+	load: Mark, visibleSince: number, pace: ReplayScale, screen: number,
+) {
+	const start = pace.screenAt(visibleSince);
+	const end = pace.screenAt(load.serviceEnd ?? load.until!);
+	return end <= start ? 1 : Math.max(0, Math.min(1, (screen - start) / (end - start)));
+}
+
+/** The same carton arrives at the press, goes under the die and drops
+ * through the outlet. Only metal in front of that carton is restored. */
+export function celeryFloor(
+	c: CanvasRenderingContext2D, sheet: HTMLImageElement, x: number, y: number,
+	job: Mark | undefined, ratio: number, reduced: boolean,
+) {
+	const step = job ? (reduced ? 12 : Math.min(23, Math.floor(24 * ratio))) : 0;
+	const index = 36 + step;
+	c.drawImage(sheet, (index % 6) * 160, Math.floor(index / 6) * 160, 160, 160, x - 80, y - 110, 160, 160);
+	if (!step || !job) return;
+	const [dx, dy, left, top] = mounts[step];
+	box(c, x + dx, y + dy + 7, job.stockKey ?? job.key, job.version ?? 1);
+	c.drawImage(sheet, left, top, 44, 36, x + dx - 22, y + dy - 28, 44, 36);
 }
 
 /** Follow the two perpendicular roller beds. The cargo's bottom centre
@@ -57,11 +83,8 @@ export function taskFloor(
 	const load = encoder ? encoder.active : worker ? worker.active : observed;
 	const visibleSince = encoder?.visibleSince ?? worker?.visibleSince;
 	let phase = load && slots ? worker?.ratio ?? activity : -1;
-	if (load && visibleSince !== undefined && pace && screen !== undefined) {
-		const start = pace.screenAt(visibleSince);
-		const end = pace.screenAt(load.serviceEnd ?? load.until!);
-		phase = end <= start ? 1 : Math.max(0, Math.min(1, (screen - start) / (end - start)));
-	}
+	if (load && visibleSince !== undefined && pace && screen !== undefined)
+		phase = taskProgress(load, visibleSince, pace, screen);
 	if (phase >= 0 && reduced) phase = 0.5;
 	stamp(c, sheet, x, y, bench.body[0]);
 	if (slots && load && phase >= 0) shuttle(c, x, y, load, phase);

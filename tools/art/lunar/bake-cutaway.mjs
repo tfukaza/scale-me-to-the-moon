@@ -11,6 +11,7 @@ import { YardSheet } from './yard-sheet.mjs';
 const width = 104,
 	height = 112;
 function silhouettes() {
+	// Only solid paint counts towards clearances. The soft rim can cross a lip.
 	const cargo = PNG.sync.read(readFileSync('../../../app/static/machines/pallet-yard.png'));
 	return [
 		[224, 28, 0],
@@ -20,7 +21,7 @@ function silhouettes() {
 		const offsets = [];
 		for (let y = 0; y < 36; y++)
 			for (let x = 0; x < 44; x++)
-				if (cargo.data[(sx + x + (sy + y) * cargo.width) * 4 + 3]) offsets.push(x - 22 + width * (y - rise));
+				if (cargo.data[(sx + x + (sy + y) * cargo.width) * 4 + 3] === 255) offsets.push(x - 22 + width * (y - rise));
 		assert.ok(offsets.length, 'Missing cargo silhouette at ' + sy);
 		return offsets;
 	});

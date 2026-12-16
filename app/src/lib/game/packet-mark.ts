@@ -57,6 +57,9 @@ export interface Joint {
 	readonly details: string;
 }
 export interface Mark {
+	/** Recorded at the decision point. A refusal at a later service
+	 * returns through an open gate and is not a refusal here. */
+	gate?: 'forward' | 'refuse' | 'unwired' | 'split' | 'return';
 	/** Sender ownership ends when serialization completes, before the fiber hop. */
 	adapter?: { readonly slot: number; readonly start: number; readonly end: number };
 	roundTripMs?: number;
@@ -118,6 +121,8 @@ export interface Mark {
 	purge?: boolean;
 	/** Physical record identity when key tracks an individual request or delivery. */
 	stockKey?: number;
+	/** The observed contents after a transform, independent of storage and revision. */
+	product?: 'encoded';
 	/** A conditional row change takes effect only at the end of the visit.
 	 * A rejected ticket leaves the current hold intact. */
 	stock?: {
@@ -218,6 +223,8 @@ export interface Mark {
 	serviceEnd?: number;
 	/** Local hardware slot chosen by the worker pool. */
 	workerSlot?: number;
+	/** The decoder can start streaming while the same slot remains occupied. */
+	firstTokenAt?: number;
 	/** Records the outcome of an earlier timed operation without starting another one. */
 	completesService?: boolean;
 }

@@ -5,9 +5,9 @@ import type { geometry } from './floor';
 
 /** Relative half-tile coordinates keep saves independent of camera size.
  * A null slot is an unbuilt machine. Fixed infrastructure uses its home. */
-export type Site = Point | null;
+export type Site = (Point & { readonly switches?: readonly number[] }) | null;
 export type Layout = readonly Site[];
-export type Tool = number | 'fiber' | 'remove' | undefined;
+export type Tool = number | 'switch' | 'fiber' | 'remove' | undefined;
 export interface CutHandle {
 	readonly index: number;
 	readonly point: Point;
@@ -40,7 +40,10 @@ export function foundations(card: OrderCard, pins: readonly number[], saved?: La
 		}
 	});
 	return card.pads.map((_, i) => {
-		if (!movable.has(i)) return home;
+		if (!movable.has(i)) {
+			const switches = saved?.[i]?.switches;
+			return switches ? { ...home, switches } : home;
+		}
 		const prior = saved?.[i];
 		if (prior) return prior;
 		return fitted.has(i) ? home : null;
@@ -50,7 +53,10 @@ export function foundations(card: OrderCard, pins: readonly number[], saved?: La
 export function validLayout(data: unknown, size: number): data is Layout {
 	const valid = (v: number) => Number.isInteger(v) && Math.abs(v) <= 32;
 	return Array.isArray(data) && data.length === size &&
-		data.every((p) => p === null || (p && valid(p.x) && valid(p.y) && (p.x + p.y) % 2 === 0));
+		data.every((p) => p === null || (p && valid(p.x) && valid(p.y) && (p.x + p.y) % 2 === 0 &&
+			(p.switches === undefined || (Array.isArray(p.switches) && p.switches.length <= 4 &&
+				new Set(p.switches).size === p.switches.length &&
+				p.switches.every((b: number) => Number.isInteger(b) && b >= 0 && b < 4)))));
 }
 
 // Modules ship with the deck's original configuration (including

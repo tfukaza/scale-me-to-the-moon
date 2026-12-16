@@ -7,6 +7,9 @@ export interface Delivery {
 	readonly kind: string;
 	/** Work that shares a key is handed out one piece at a time, in order, when the queue orders by key. */
 	readonly key: string | number;
+	/** A queued record can differ from the key used to serialize deliveries. */
+	readonly stockKey?: number;
+	readonly version?: number;
 	/** The earliest moment the queue may hand it out. */
 	eligible: number;
 	/** How many times a worker has taken it. */
@@ -134,7 +137,7 @@ export class BrokerQueue<J extends Delivery> {
 
 function queueSample() {
 	return Array.from({ length: 8 }, () => ({
-		id: -1, kind: '', delayed: false, from: -1, movedAt: -Infinity, order: 0,
+		id: -1, stockKey: 0, version: 1, kind: '', delayed: false, from: -1, movedAt: -Infinity, order: 0,
 	}));
 }
 
@@ -146,6 +149,8 @@ export class QueueLine {
 	intake?: { readonly from: string; readonly cable: string };
 	/** Multiple queues share one sorter head, with a gate for each slot. */
 	sharedHead = false;
+	/** One line can also release a whole batch to parallel consumers. */
+	parallelPickup = false;
 	policy: Readonly<DispatchPolicy> = fifo;
 	lastAdmission = -Infinity;
 	lastDispatch = -Infinity;
@@ -189,6 +194,8 @@ export class QueueLine {
 			if (!next) continue;
 			const from = this.positions.get(job.id) ?? -1;
 			next.id = job.id;
+			next.stockKey = job.stockKey ?? (typeof job.key === 'number' ? job.key : job.id);
+			next.version = job.version ?? 1;
 			next.kind = job.kind;
 			next.delayed = job.eligible > at;
 			if (from === i) {

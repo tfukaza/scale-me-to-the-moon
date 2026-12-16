@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { BucketTrace } from '../bucket-trace';
 import { campaign } from '../course';
-import { Playback } from '../playback';
+import { Playback, StationView } from '../playback';
 import { ReplayPace } from '../replay-pace';
 import type { Mark } from '../types';
 import { builds } from './course-fixture';
@@ -15,6 +15,7 @@ it('stores two private uploads together after both four-ms hops, then leaves the
 	expect(run.passed).toBe(true);
 	expect(run.receipt.checks.map((c) => c.value)).toEqual([2, 2, 16]);
 	const store = run.stations[4].bucket!;
+	expect(run.receipt.marks.filter(m => m.op === 'write' && m.pad === 4 && m.product === 'encoded')).toHaveLength(2);
 	for (const t of [0, 4000, 4003, 4004, 4008, 6000, 4003, 4004]) {
 		run.seek(t);
 		if (t < 4004) expect(store.stored).toEqual([undefined, undefined]);
@@ -64,5 +65,28 @@ it('keeps the latest revision in its own window regardless of journal order', ()
 		expect(store.progress).toEqual([1, 1]);
 		store.seek(30);
 		expect(store.stored).toEqual([second, first]);
+	}
+});
+
+it('moves a parcel off the rack only when its upload lane starts and keeps both windows independent', () => {
+	const marks: Mark[] = [];
+	for (let i = 0; i < 3; i++) {
+		const wait = i === 2 ? 12 : 0;
+		const job = { pad: 0, key: i + 1, diskLane: i % 2, text: 'write' };
+		marks.push({ ...job, op: 'wait', at: 108, until: 120 + wait, waitingFor: 'write',
+			queue: { processor: wait, pool: 0, service: 12 } });
+		marks.push({ ...job, op: 'write', at: 120 + wait });
+	}
+	marks.sort((a, b) => a.at - b.at);
+	const pace = new ReplayPace({ duration: 600, marks });
+	const store = new StationView('store', 0, 12, marks, pace, undefined, { bucketSources: [], diskLanes: 2 });
+	const windows = store.bucket!;
+	for (const time of [114, 126, 132, 114]) {
+		store.seek(time);
+		expect(store.waiting.map((m) => m.key)).toEqual(time < 120 ? [3] : []);
+		expect(windows.showing.map((m) => m?.key)).toEqual(time < 120 ? [1, 2] : [3, 2]);
+		expect(windows.progress[0]).toBeCloseTo(time < 132 ? 0.5 : 1);
+		expect(windows.stored.map((m) => m?.key)).toEqual(time < 120 ? [undefined, undefined] : time < 132 ? [1, 2] : [3, 2]);
+		if (time === 126) expect(windows.leaving[0]?.key).toBe(1);
 	}
 });

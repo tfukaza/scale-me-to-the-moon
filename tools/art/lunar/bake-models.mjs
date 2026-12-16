@@ -30,7 +30,8 @@ try {
 	}
 	async function cell(style, index, frame = 5) {
 		const image = await render(style, index, frame, false);
-		const pad = style === 'link' || style === 'ghost' ? 0 : outlineRadius;
+		// A key in a linked row is real cargo. Only empty slots stay uninked.
+		const pad = style === 'ghost' ? 0 : outlineRadius;
 		const rect = atlas.add(pad ? outlineCargo(image) : image);
 		if (style === 'rocket' || style === 'cone') masks.set(rect, await render(style, index, frame, true));
 		assert(rect[2] - 2 * pad <= 16, 'Too wide for carrier');

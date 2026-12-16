@@ -65,7 +65,7 @@ export class CoreTrace {
 				// sends a receipt. Nothing allocates another CPU for either.
 				const read = m.request ? m.request.operation === 'Read' : bank.tool === 'clone';
 				const start = pace.screenAt(departure(m)), end = pace.screenAt(m.at);
-				const column = cargoColumn(m.key, read && !!m.version, m.version);
+				const column = cargoColumn(m.stockKey ?? m.key, read && !!m.version, m.version);
 				// Two sight glasses sample simultaneous returns. Additional
 				// replies still light the printer without jumping into view.
 				const side = start >= free[0] ? 0 : start >= free[1] ? 1 : undefined;
@@ -81,7 +81,7 @@ export class CoreTrace {
 			const fromStack = !wait && pending.delete(m.workerSlot + '/' + m.at);
 			if (wait) pending.add(m.workerSlot + '/' + m.until);
 			const cargo = {
-				column: cargoColumn(m.key, write, m.version),
+				column: cargoColumn(m.stockKey ?? m.key, write, m.version),
 				start: pace.screenAt(m.at),
 				end: pace.screenAt(m.until),
 				from: -0.5,

@@ -4,6 +4,7 @@ import { raisedCable } from '../../../factory/floor-cable';
 import type { Point } from '../../../game/polyline';
 import { cableSamples } from '../../fiber';
 import { waitingDock } from '../../vault';
+import { fiberPitchLimit } from '../cable-key';
 import { loom } from '../loom';
 import { geometry } from '../floor';
 import { relayLab } from '../eclipse-relay';
@@ -16,7 +17,27 @@ function halfTiles(w: number, h: number, { x, y }: Point) {
 	return { x: down + across, y: down - across };
 }
 
-it('keeps 168 fibers distinct and registered on the full broadcast floor when pickup order changes', () => {
+// Count runs along each half-tile edge in each direction. A crossing shares no edge.
+function aisleLoads(paths: Point[][]) {
+	const steps = new Map<string, number[]>();
+	for (const path of paths) {
+		for (let i = 1; i < path.length; i++) {
+			const a = path[i - 1], b = path[i];
+			const reverse = a.x > b.x;
+			const left = reverse ? b : a, right = reverse ? a : b;
+			const dy = left.y < right.y ? 7 : -7;
+			for (let x = left.x, y = left.y; x < right.x; x += 12, y += dy) {
+				const key = [x, y, dy].join();
+				const count = steps.get(key) ?? [0, 0];
+				count[Number(reverse)]++;
+				steps.set(key, count);
+			}
+		}
+	}
+	return [...steps.values()];
+}
+
+it('bundles 168 fibers while keeping distinct jacks on the full floor regardless of pickup order', () => {
 	const shift = relayLab[0];
 	const { pads, site, sockets } = shift.card;
 	// Wire every possible local and borrowed pickup, including idle inputs.
@@ -32,8 +53,7 @@ it('keeps 168 fibers distinct and registered on the full broadcast floor when pi
 	expect(wires).toHaveLength(168);
 	const paths = loom(b.w, b.h, positions, wires, undefined, undefined, tasks);
 	expect(loom(b.w, b.h, positions, [...wires].reverse(), undefined, undefined, tasks).reverse()).toEqual(paths);
-	const jacks = new Set<string>(), steps = new Set<string>();
-	let count = 0;
+	const jacks = new Set<string>();
 	for (const [index, path] of paths.entries()) {
 		const route = path.map((p) => halfTiles(b.w, b.h, p));
 		for (const [end, pad] of wires[index].entries()) {
@@ -45,17 +65,26 @@ it('keeps 168 fibers distinct and registered on the full broadcast floor when pi
 		for (let k = 1; k < route.length; k++) {
 			const a = route[k - 1], z = route[k];
 			expect(seats.some((s) => segmentCrosses(a, z, s))).toBe(false);
-			// A perpendicular crossing shares a vertex, never an edge.
-			const horizontal = a.y === z.y;
-			const start = horizontal ? a.x : a.y, end = horizontal ? z.x : z.y;
-			for (let u = Math.min(start, end); u < Math.max(start, end); u++) {
-				steps.add([horizontal, horizontal ? a.y : a.x, u].join());
-				count++;
-			}
 		}
 	}
 	expect(jacks.size).toBe(2 * wires.length);
-	expect(steps.size).toBe(count);
+	const loads = aisleLoads(paths).map(([a, b]) => a + b);
+	expect(Math.max(...loads)).toBeLessThanOrEqual(fiberPitchLimit);
+	// At least a fifth of the half-tile runs reuse a strand's corridor.
+	expect(loads.length).toBeLessThan(loads.reduce((sum, load) => sum + load, 0) * 0.8);
+});
+
+it('sends a seventh strand around a full aisle even when the other six run both ways', () => {
+	const pad = (u: number, v: number) => ({ x: 800 + 12 * (u - v), y: 656 + 7 * (u + v) });
+	const offsets = [-18, -6, 6, 18];
+	const coords = [-28, 28].flatMap((u) => offsets.map((v) => pad(u, v)));
+	const pairs: [number, number][] = [];
+	for (let i = 0; i < 4; i++) for (let j = 4; j < 8; j++)
+		pairs.push((i + j) % 2 ? [i, j] : [j, i]);
+	const paths = loom(1600, 1280, coords, pairs);
+	const loads = aisleLoads(paths);
+	expect(loads.every(([a, b]) => a + b <= fiberPitchLimit)).toBe(true);
+	expect(loads.some(([a, b]) => a && b && a + b === fiberPitchLimit)).toBe(true);
 });
 
 it('registers the fiber on the wall of a host, a worker platform and each task base', () => {
@@ -119,6 +148,18 @@ it('gives five fibers distinct half-tile jacks on one wall', () => {
 	);
 });
 
+it('uses an adjacent wall for excess branches instead of doubling up a jack', () => {
+	const pad = (u: number, v: number) => ({ x: 600 + 12 * (u - v), y: 416 + 7 * (u + v) });
+	const peers = [-24, -16, -8, 0, 8, 16, 24].map((v) => pad(16, v));
+	const pairs: [number, number][] = peers.map((_, i) => [0, i + 1]);
+	const coords = [pad(-16, 0), ...peers];
+	const paths = loom(1200, 800, coords, pairs);
+	const jacks = paths.map((path) => halfTiles(1200, 800, path[0]));
+	expect(jacks.filter((p) => p.x === -13)).toHaveLength(5);
+	expect(new Set(jacks.map((p) => [p.x, p.y].join())).size).toBe(peers.length);
+	expect(loom(1200, 800, coords, [...pairs].reverse()).reverse()).toEqual(paths);
+});
+
 it.each([
 	[840, 600, 1.25], [1280, 720, 1], [1360, 810, 1.25], [1420, 880, 2],
 ])('leaves the waiting trays and the PostgreSQL jack visible at %i × %i DPR %f', (w, h, dpr) => {
@@ -140,27 +181,13 @@ it('leaves each wall normally when two pads touch at a corner', () => {
 	expect(reverse).toEqual([...forward].reverse());
 });
 
-it('separates a GPU upload from its reply and only crosses once on a diagonal return', () => {
-	// 1440 × 900 desktop, 1250 CSS pixels between the workshop margins.
+it('leaves separate GPU runs direct and bundles a diagonal return', () => {
 	const { b, positions } = geometry(1250, 900, 1.25, 6, false, true);
-	const points = (path: Point[]) => {
-		const vertices = new Set<string>();
-		for (let i = 1; i < path.length; i++) {
-			const a = path[i - 1], z = path[i];
-			const steps = Math.abs(z.x - a.x) / 12;
-			for (let j = 0; j <= steps; j++)
-				vertices.add([a.x + (z.x - a.x) * j / steps, a.y + (z.y - a.y) * j / steps].join());
-		}
-		return vertices;
-	};
-	const shared = (a: Point[], z: Point[]) => {
-		const first = points(a);
-		return [...points(z)].filter((p) => first.has(p));
-	};
 	const farm = loom(b.w, b.h, positions, [[0, 1], [1, 2], [0, 2]]);
-	expect(shared(farm[1], farm[2])).toHaveLength(0);
+	expect(aisleLoads([farm[1], farm[2]]).every(([a, b]) => a + b === 1)).toBe(true);
 	const serving = loom(b.w, b.h, positions, [[0, 1], [1, 2], [2, 3], [0, 3]]);
-	expect(shared(serving[1], serving[3])).toHaveLength(1);
+	const shared = aisleLoads([serving[1], serving[3]]).filter(([a, b]) => a + b === 2);
+	expect(shared.length).toBeGreaterThan(1);
 });
 
 it.each([

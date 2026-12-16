@@ -13,7 +13,7 @@ export function bucketFloor(
 	stamp(c, art, x, y, frames.body[0]);
 	const base = y - groundOffset;
 	for (let i = 0; i < 2; i++) {
-		const m = bucket.stored[i];
+		const m = bucket.showing[i];
 		if (m) {
 			const p = reduced ? 1 : bucket.progress[i];
 			const center = x + (i ? 24 : -24);
@@ -27,14 +27,19 @@ export function bucketFloor(
 				c.rect(center + u, base - 38, 1, 40 + lip);
 			}
 			c.clip();
-			box(c, center, base + foot, m.key, m.version ?? 1);
+			const previous = bucket.leaving[i];
+			if (previous && lift < 1) {
+				const exit = -3 - Math.round(36 * lift * lift * (3 - 2 * lift));
+				box(c, center, base + exit, previous.stockKey ?? previous.key, previous.version ?? 1, previous.product === 'encoded');
+			}
+			box(c, center, base + foot, m.stockKey ?? m.key, m.version ?? 1, m.product === 'encoded');
 			c.restore();
 		}
 	}
 	stamp(c, art, x, y, frames.rim[0]);
 	for (let i = 0; i < 2; i++) {
 		const p = reduced ? 1 : bucket.progress[i];
-		const grip = bucket.stored[i] ? 1 + Math.min(4, Math.floor(p * 5)) : 0;
+		const grip = bucket.showing[i] ? 1 + Math.min(4, Math.floor(p * 5)) : 0;
 		stamp(c, art, x, y, (i ? frames.right : frames.left)[grip]);
 	}
 }

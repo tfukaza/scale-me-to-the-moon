@@ -12,10 +12,13 @@ import { chamberArt, platformArt, couplingArt, supportArt, fittingArt } from './
 import { logArt, logFloor } from './log-floor';
 import { modem, modemArt } from './modem';
 import { uplink, uplinkArt } from './uplink';
+import { gpuFloor, gpuArt } from './gpu-floor';
+import { gateArt, gateFloor } from './gate-floor';
+import { wanArt, wanFloor } from './wan-floor';
 import { encoderArt, encoderFloor } from './encoder-floor';
 import { bucketArt, bucketFloor } from './bucket';
 import { mysqlArt, mysqlFloor } from './mysql';
-import { taskArt, taskFloor } from './task-machine';
+import { celeryFloor, taskArt, taskFloor, taskProgress } from './task-machine';
 import { printerArt } from './printer-floor';
 import { assemble, assemblerArt } from './assembler';
 import { modelCase, modelDeck, modelArt, prepareModels } from './model-art';
@@ -24,10 +27,14 @@ import { caseArt, openCase } from './case';
 import { press, pressArt } from './press';
 import { processor, processorArt } from './processor';
 import { podArt, podRack } from './pod-rack';
+import { scheduleFloor } from './schedule-floor';
 import { coreFloor, coreLayout, intakeArt } from './core-floor';
 import { replicate, replicatorArt } from './replicator';
 import { cargoDeck, ingredientRack, partArt, jointArt, returnArt, receive } from './returns';
+import { cutSites, fiberColors, planFibers } from './fiber-bundles';
+import { crossingDepth } from './fiber-depth';
 import { loom } from './loom';
+import { branchWires, switchBody, switchShadow, switchSheet, type FiberSwitch } from './fiber-switches';
 import { cableKey } from './cable-key';
 import { rim } from '../../factory/lunar-atlas.json';
 import { usesRim } from '../../factory/lunar-transit';
@@ -40,6 +47,7 @@ import { drawEdge, edgeArt } from '../edge';
 import { dispatchCopy } from './replication-floor';
 import { intake, statusArt } from '../status-art';
 import { receiptArt } from '../receipt-art';
+import { messageHopMs } from '../../game/traffic';
 import { fiber } from '../fiber';
 import { dock, dockSlot, tray, box, stamp } from '../cargo';
 import type { Point } from '../../game/polyline';
@@ -67,12 +75,16 @@ const types = new Map([
 	['Rentals', 'node-cloud'],
 	['Depot', 'node-server'],
 	['NGINX', 'nginx'],
+	['WAN', wanArt],
+	['GPU', gpuArt],
 	['Billing', 'terminal'],
+	['OTel', 'otel'],
 	['Firewall', 'nftables'],
 	['Gateway', 'envoy'],
 ]);
 const groundTypes = new Set(['node-cloud', 'node-server', 'terminal']);
 function filmFor(pad: Pad) {
+	if (pad.name === 'GPU pool') return 'node-server';
 	if (pad.kind === 'cron') return 'terminal';
 	return types.get(pad.name) ?? types.get(pad.name.split(' ')[0]);
 }
@@ -83,6 +95,7 @@ export async function worksArt() {
 		[
 			bank,
 			deckTileSheet,
+			switchSheet,
 			platformArt,
 			localArt,
 			taskArt,
@@ -96,6 +109,8 @@ export async function worksArt() {
 			modemArt,
 			logArt,
 			mysqlArt,
+			gateArt,
+			gpuArt,
 			encoderArt,
 			processorArt,
 			podArt,
@@ -345,7 +360,10 @@ export function printFloor(
 	art: YardArt,
 	play: Playback,
 	surface?: HTMLCanvasElement,
-	{ layout, sample, candidate, cuts }: {
+	{ layout, sample, candidate, cuts, switches = [], ghosts, removing }: {
+		switches?: readonly FiberSwitch[];
+		ghosts?: readonly FiberSwitch[];
+		removing?: boolean;
 		layout?: Layout;
 		sample?: number;
 		candidate?: [number, number];
@@ -398,6 +416,7 @@ export function printFloor(
 	const storage = coords.map(({ x, y }) => intake(c, all[statusArt], all[receiptArt], x, y, 'pallet'));
 	const lines = new Map<number, ReturnType<typeof fiber>>();
 	const links = new Map<number, ReturnType<ReturnType<typeof fiber>['switchable']>>();
+	const fixed = new Map<number, (ctx: CanvasRenderingContext2D) => void>();
 	const aprons = coords.map((): (() => void)[] => []);
 	const platforms = new Map<number, ReturnType<typeof platformFloor>>();
 	const outlets = new Map<number, number>();
@@ -426,13 +445,33 @@ export function printFloor(
 		if (size === 4) decks.add(i);
 		if (size === 2) tasks.add(i);
 	}
-	const runs = loom(b.w, b.h, coords, wires, decks, postgres, tasks, camera);
+	const routed = branchWires(coords, wires, switches);
+	const routes = loom(b.w, b.h, routed.coords, routed.pairs, decks, postgres, tasks, camera, switches);
+	const [teal, blue, copper] = fiberColors;
+	const jackets = wires.map(([i, j]) =>
+		stations[j].kind === 'queue' ? copper : stations[i].kind === 'store' ? teal : blue);
+	const sleeves: (string | undefined)[] = [...jackets];
+	const branches: Parameters<typeof cutSites>[0] = [];
+	const cutLines = new Map<number, ReturnType<typeof fiber>>();
+	for (const [k, [i, j]] of wires.entries()) {
+		const key = cableKey(i, j);
+		const trunk = routed.trunk.get(key);
+		if (trunk !== undefined) sleeves[trunk] ??= jackets[k];
+		if (play.flights.cuts.has(key) || (planned >= 0 && wireSlot(shift.card, i, j, receipt.fitted) === planned))
+			sleeves[k] = undefined;
+	}
+	const ids = wires.map(([i, j]) => cableKey(i, j));
+	for (const { owner, bay } of switches) ids.push(-1 - 4 * owner - bay);
+	const loomPlan = planFibers(routes, sleeves, ids);
+	const runs = loomPlan.paths;
+	const lamps = new Uint8Array(switches.length);
+	const switchPlugs = switches.map((): (() => void)[] => []);
 	// A machine can stand on the floor before being plugged in. Nothing
 	// runs on an unpowered installation. Its idle housing remains visible.
 	const unplugged = (i: number) => !!receipt.fitted?.[i]?.offline && !layout?.[i] && sample === undefined;
 	if (sample !== undefined) a.clearRect(0, 0, b.w, b.h);
 	if (surface) {
-		workshopDeck(surface, all[deckTileSheet], b, coords, decks, runs, port, tasks);
+		workshopDeck(surface, all[deckTileSheet], b, coords, decks, routes, port, tasks);
 		a.clearRect(0, 0, b.w, b.h);
 	}
 	for (const i of order) {
@@ -443,14 +482,24 @@ export function printFloor(
 		if (stations[i].broker && !usesRim(stations[i].line))
 			a.drawImage(all.foundation, 160, 0, 160, 160, x - 80, y - 126, 160, 160);
 	}
+	for (const [n, s] of switches.entries()) {
+		switchShadow(a, s);
+		const cable = fiber(a, all, sleeves[wires.length + n] ?? '#b2c4ba', runs[wires.length + n]);
+		const id = ids[wires.length + n];
+		fixed.set(id, ctx => { cable.install(ctx); loomPlan.paint(ctx, all, id); });
+		aprons[s.owner].push(() => cable.frontPlug(c, false));
+		switchPlugs[n].push(() => cable.frontPlug(c, true));
+	}
 	for (const [k, [i, j]] of wires.entries()) {
 		const key = cableKey(i, j);
+		const trunk = routed.trunk.get(key);
 		const cable = fiber(
 			a,
 			all,
-			stations[j].kind === 'queue' ? '#bda89e' : stations[i].kind === 'store' ? '#5ce3bb' : '#9bcaeb',
+			jackets[k],
 			runs[k],
 			play.flights.duplex.has(key),
+			trunk === undefined ? undefined : { path: runs[trunk], first: routed.pairs[trunk][0] === i },
 		);
 		const index = wireSlot(shift.card, i, j, receipt.fitted);
 		if (planned >= 0 && index === planned) {
@@ -462,20 +511,31 @@ export function printFloor(
 			a.restore();
 			continue;
 		}
-		if (play.flights.cuts.has(key)) links.set(key, cable.switchable());
-		else cable.install();
-		if (decks.has(i) || tasks.has(i) || stations[i].bucket) aprons[i].push(() => cable.frontPlug(c, false));
-		if (decks.has(j) || tasks.has(j) || stations[j].bucket) aprons[j].push(() => cable.frontPlug(c, true));
+		if (play.flights.cuts.has(key)) {
+			links.set(key, cable.switchable());
+		} else fixed.set(key, ctx => { cable.install(ctx); loomPlan.paint(ctx, all, key); });
+		const [from, to] = routed.pairs[k];
+		if (from >= coords.length) switchPlugs[from - coords.length].push(() => cable.frontPlug(c, false));
+		else if (decks.has(i) || tasks.has(i) || stations[i].bucket) aprons[i].push(() => cable.frontPlug(c, false));
+		if (to >= coords.length) switchPlugs[to - coords.length].push(() => cable.frontPlug(c, true));
+		else if (decks.has(j) || tasks.has(j) || stations[j].bucket) aprons[j].push(() => cable.frontPlug(c, true));
 		// Use the same routed strand for the cut marker and its hit area.
-		if (cuts) {
-			const point = cable.impact(false, 0.5);
-			if (point && index >= 0 && play.pins[index]) {
-				const label = shift.card.pads[i].name + ' → ' + shift.card.pads[j].name;
-				cuts.push({ index, point, label });
-			}
+		if (cuts && cable.branch.length && index >= 0 && play.pins[index]) {
+			const label = shift.card.pads[i].name + ' → ' + shift.card.pads[j].name;
+			branches.push({ index, label, samples: cable.branch });
+			cutLines.set(index, cable);
 		}
 		lines.set(key, cable);
 	}
+	const depth = crossingDepth(routes, ids, fixed, links, b.w, b.h);
+	for (const [key, install] of fixed) {
+		const behind = depth.clip(a, key);
+		install(a);
+		if (behind) a.restore();
+	}
+	const failedLinks = new Set<number>();
+	const severed = (key: number) => failedLinks.has(key);
+	if (cuts) cuts.push(...cutSites(branches, coords, switches));
 	const dockBays = coords.map(({ x, y }) => [dockSlot(x, y, 0), dockSlot(x, y, 1)]);
 	const moduleBank = shift.card.sockets.some((s) => s.module);
 	const split = stations.some((s) => s.broker?.lines.length === 2);
@@ -485,7 +545,7 @@ export function printFloor(
 		// already occupy the front service wall.
 		if (
 			platforms.has(i) || play.bays[i] ||
-			racks[i] ||
+			racks[i] || faces[i] === 'nginx' || faces[i] === gpuArt || faces[i] === wanArt ||
 			// The service hatches replace the generic strip of fitted parts.
 			(postgres[i] && receipt.fitted?.[i]?.diskLanes) ||
 			stations[i].kind === 'cache' ||
@@ -494,6 +554,7 @@ export function printFloor(
 			stations[i].bucket ||
 			stations[i].log ||
 			stations[i].mysql ||
+			stations[i].schedule ||
 			tasks.has(i) ||
 			receipt.fitted?.[i]?.slotSources ||
 			sources[i]?.length ||
@@ -527,7 +588,7 @@ export function printFloor(
 			moduleBank &&
 			count === 2 &&
 			wires.some(([from, to], k) => {
-				const tip = i === from ? runs[k][0] : i === to ? runs[k].at(-1) : undefined;
+				const tip = i === from ? routes[k][0] : i === to ? routes[k].at(-1) : undefined;
 				return tip && Math.round(tip.x) === railX && Math.round(tip.y) === railY - 16;
 			});
 		return modules
@@ -606,24 +667,54 @@ export function printFloor(
 	return (now: number, reduced: boolean, preview?: PlacementPreview, marks?: readonly (Highlight | undefined)[], cutting = -1, seat = -1) => {
 		if (surface) c.clearRect(0, 0, b.w, b.h);
 		c.drawImage(ground, 0, 0);
-		for (const [key, draw] of links) draw(c, play.flights.disconnected(key, now));
+		failedLinks.clear();
+		for (const key of links.keys()) if (play.flights.disconnected(key, now)) failedLinks.add(key);
+		for (const [key, draw] of links) {
+			const behind = depth.clip(c, key, severed);
+			draw(c, severed(key));
+			if (behind) c.restore();
+		}
+		if (cutting >= 0) cutLines.get(cutting)?.install(c, '#ff907f');
 		if (cuts) for (const { index, point } of cuts) {
 			registration(c, point.x, point.y, 22, index === cutting ? 'selected' : 'remove');
 		}
 		const screen = play.pace.screenAt(now);
 		const t = reduced ? 0 : screen;
+		lamps.fill(0);
 		for (const f of play.flights.visible) {
 			if (play.flights.disconnected(f.cable, now)) continue;
+			const trunk = routed.trunk.get(f.cable);
+			if (trunk !== undefined) lamps[trunk - wires.length] = reduced ? 1 : 1 + Math.min(2, Math.floor(f.elapsed * 3 / messageHopMs));
 			const palette = play.flights.duplex.has(f.cable) ? duplexLight : light;
+			const behind = depth.clip(c, f.cable, severed);
+			const behindTrunk = trunk !== undefined && depth.clip(c, ids[trunk], severed);
 			lines.get(f.cable)?.pulse(
 				c, f.elapsed, f.reverse, f.mixed ? palette.fault : palette[f.hue], f.strength,
 				f.mixed ? palette.reply : undefined,
 			);
+			if (behindTrunk) c.restore();
+			if (behind) c.restore();
+		}
+		// A socket sits in the service aisle, clear of the full-size
+		// housings. The cover masks the connection between the two leads.
+		for (let n = 0; n < switches.length; n++) {
+			const s = switches[n];
+			switchBody(c, all[switchSheet], s, lamps[n]);
+			for (const plug of switchPlugs[n]) plug();
+			if (removing) registration(c, s.x, s.y - groundOffset, 28, 'remove');
+		}
+		if (ghosts) for (const s of ghosts) {
+			switchBody(c, all[switchSheet], s, 0, true);
+			registration(c, s.x, s.y - groundOffset, 28, 'available');
 		}
 		for (const hit of play.flights.impacts) {
 			if (hit.cable === undefined) continue;
 			const tip = lines.get(hit.cable)?.impact(hit.reverse, hit.progress);
-			if (tip) paintPacketBurst(c, tip.x, tip.y, hit.age, reduced);
+			if (tip) {
+				const behind = depth.clip(c, hit.cable, severed);
+				paintPacketBurst(c, tip.x, tip.y, hit.age, reduced);
+				if (behind) c.restore();
+			}
 		}
 		for (const i of order) {
 			const { x, y } = coords[i],
@@ -662,16 +753,23 @@ export function printFloor(
 				else if (tasks.has(i))
 					taskFloor(c, all[taskArt], all[localArt], x, y, skin === printerArt ? 'blender' : 'ffmpeg',
 						inUse?.tier ?? 1, s.worker, reduced, active ? ratio : -1, s.encoder, screen, play.pace, m);
+				else if (skin === gpuArt && !inUse?.host)
+					gpuFloor(c, all[gpuArt], x, y, inUse?.tier ?? 0, s.worker, now, screen, reduced);
+				else if (skin === 'nginx')
+					gateFloor(c, all[gateArt], x, y, s.last, now, reduced);
+				else if (skin === wanArt)
+					wanFloor(c, all[wanArt], x, y, i, !!play.pins[play.pinsByPad[i][0]], play.flights, now, reduced);
 				else if (s.mysql) mysqlFloor(c, all[mysqlArt], x, y, s.mysql, reduced);
 				else if (s.bucket) bucketFloor(c, all[bucketArt], x, y, s.bucket, reduced);
 				else if (s.encoder) encoderFloor(c, all[encoderArt], x, y, s.encoder, screen, play.pace, reduced);
-				else if (skin === 'elasticsearch' && active)
-					// One lens sweep per observed lookup, including a paused or rewound search.
+				else if (s.schedule)
+					scheduleFloor(c, all[podArt], all[receiptArt], x, y, s.schedule, reduced, now >= receipt.duration, film);
+				else if ((skin === 'elasticsearch' || skin === 'otel') && active)
+					// One lens sweep per observed lookup or log entry, including when rewound.
 					film(skin, x, y, phase, true, failed);
 				else if (racks[i]) {
 					film('node-server', x, y, machineColumn(t, active), active, failed);
-					if (!s.loss) racks[i]!(c, all[podArt], x, y, now, reduced);
-					if (!s.loss && s.kind === 'app' && s.waiting.length) waitingStack(c, x - 51, y + 13, s.waiting);
+					if (!s.loss) racks[i]!(c, all[podArt], x, y, now, reduced, s.waiting);
 				}
 				else if (skin) film(skin, x, y, machineColumn(t, active), active, failed);
 				else
@@ -794,6 +892,7 @@ export function printFloor(
 									failed,
 									reduced,
 									m,
+									all[receiptArt],
 								);
 							else if (inUse?.tier && inUse.tier > 1)
 								film('nodejs-' + Math.min(4, inUse.tier), x, y, machineColumn(t, active), active, failed);
@@ -916,20 +1015,18 @@ export function printFloor(
 							);
 							break;
 						case 'worker':
-							if (cargo === 'order') {
-								const step = active ? (reduced ? 12 : Math.floor(24 * ratio)) : 0;
-								// Direct handoffs still carry the selected class up
-								// the elevator. Both emerge strapped blue after the die.
-								const index = m?.urgent && step >= 1 && step <= 12 ? 59 + step : 36 + step;
-								action(index, x, y - 32);
+							if (cargo === 'order' || /^Celery\b/.test(shift.card.pads[i].name)) {
+								const progress = m && s.worker?.visibleSince !== undefined
+									? taskProgress(m, s.worker.visibleSince, play.pace, screen) : ratio;
+								celeryFloor(c, all[dispatch], x, y - 32, m, progress, reduced);
 							} else machine('celery', x, y - 16, active, t, failed);
 							break;
 					}
 				c.globalAlpha = 1;
 				// An installed serializer already owns the waiting and spilled
 				// loads. Never draw a second generic stack on the other side.
-				if (s.kind !== 'queue' && s.kind !== 'app' && !s.encoder && !(s.kind === 'client' && play.dock?.sender)) {
-					if (s.waiting.length) {
+				if (s.kind !== 'queue' && s.kind !== 'app' && !s.encoder && !s.schedule && !(s.kind === 'client' && play.dock?.sender)) {
+					if (s.waiting.length && !racks[i]) {
 						// Keep the top tray clear of the fork. The warehouse landing
 						// is one tray pitch (32 across, 19 down) from its lift.
 						const warehouse = s.kind === 'store' || s.kind === 'replica';
@@ -939,7 +1036,7 @@ export function printFloor(
 					// Rejected receipts and obsolete parts stay in the dock's latches.
 					if (s.reject && !(s.kind === 'client' && (s.reject.contents === 'receipts' || s.reject.stale?.length))) {
 						const f = reduced ? 0.55 : (now - s.reject.at) / span;
-						box(c, x - 54 - Math.round(17 * f), y + 11 + Math.round(43 * f * f), s.reject.key % 3, 2);
+						box(c, x - 54 - Math.round(17 * f), y + 11 + Math.round(43 * f * f), s.reject.stockKey ?? s.reject.key, s.reject.version ?? 1);
 					}
 				}
 			}

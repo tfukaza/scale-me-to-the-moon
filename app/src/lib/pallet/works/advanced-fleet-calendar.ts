@@ -13,6 +13,7 @@ import type { ServiceDemand } from '../../game/resources/service-line';
 import { inspectOrder, piece, requestSlip } from '../../game/resources/order';
 import { deck, fit, mount, positions } from './fitting';
 import { Slip, type Fixture } from './fleet-model';
+import { CalendarJournal } from './schedule-trace';
 import { pack } from './fleet-orders';
 import type { Mark } from './types';
 
@@ -299,6 +300,7 @@ function decimal(v: number) {
 /** One real hourly cohort per demand wave, plus each wave's worst admission and publication gaps.
  * The service may split one lot over several hours. Only whole units fill the visible wells. */
 class Lots {
+	readonly journal = new CalendarJournal();
 	private readonly due = new Map<
 		number,
 		{ wanted: number; accepted: number; published: number; pods: number; end: number }
@@ -335,6 +337,7 @@ class Lots {
 	}
 	after(at: number) {
 		const f = this.fleet;
+		this.journal.record(at, f);
 		const row = this.due.get(at / hour)!;
 		row.pods = f.running;
 		row.accepted = f.accepted - this.accepted;
@@ -478,6 +481,7 @@ class Lots {
 		const ledger = s.mark(s.duration, 3, 'write', 0, bill, 2);
 		return {
 			forecast: name,
+			journal: this.journal,
 			first: first!,
 			service,
 			missing: delivered ?? service,
@@ -521,5 +525,7 @@ export function runCalendar(card: Calendar, pins: readonly number[], seed: numbe
 	}
 	slip.focus.set('cost', bill);
 	slip.review = { box: expensive.first, note: results.map((r) => r.bill).join(' ') };
-	return slip.receipt(card.targets, { ...metrics, cost, delivered });
+	// The same forecast supplies the example shipment and the machines.
+	// Keep the portfolio's mean or maximum in the graded ledger above.
+	return slip.receipt(card.targets, { ...metrics, cost, delivered }, expensive.journal.fittings(card.pads));
 }

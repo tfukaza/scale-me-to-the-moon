@@ -1,7 +1,7 @@
-import { stamp } from '../cargo';
-import type { Fitted } from './types';
+import { aperture, box, stamp, tray } from '../cargo';
+import type { Fitted, Mark } from './types';
 import type { WorkerTrace } from './worker-trace';
-import { agent, base, boot, clamp, empty, fault, head, sidecar, support, upgrade, video, web } from './pod-rack.json';
+import { agent, base, boot, clamp, empty, fault, head, ram, shuttle, sidecar, support, upgrade, video, web } from './pod-rack.json';
 
 export const podArt = '/machines/pallet-pods.png';
 type Host = NonNullable<Fitted['host']>;
@@ -34,6 +34,52 @@ class Visits {
 		const [start, end] = times[this.cursor];
 		return now >= start && now < end ? (now - start) / (end - start) : -1;
 	}
+}
+
+function parcel(c: CanvasRenderingContext2D, x: number, y: number, job: Mark) {
+	const key = job.stockKey ?? job.key;
+	if (job.waitingFor === 'read') tray(c, x, y, key, 1, false, false);
+	else box(c, x, y, key, job.version ?? 1);
+}
+
+// Centers of the two recessed beds on the host flange, relative to its
+// twist locks. Lift clear of the blades before traversing the two deck axes.
+const port = 24, bed = 28 - 12;
+function ease(t: number) {
+	const u = Math.min(1, Math.max(0, t));
+	return u * u * (3 - 2 * u);
+}
+
+function feed(
+	c: CanvasRenderingContext2D, sheet: HTMLImageElement, x: number, mount: number,
+	dx: number, dy: number, progress: number, job?: Mark,
+) {
+	const exit = progress > 0.5;
+	const phase = exit ? 1 - progress : progress;
+	const start = exit ? port : -port;
+	// Project the shuttle movement onto the rack axes (12 across, 7 down).
+	const across = (dx - start) / 12, down = (dy - 28) / 7;
+	const u = (across + down) * 0.5 * ease((phase - (exit ? 0.18 : 0.28)) / 0.1);
+	const v = (down - across) * 0.5 * ease((phase - (exit ? 0.28 : 0.18)) / 0.1);
+	const rise = 12 + 31 * ease((phase - 0.08) / 0.10) - 9 * ease((phase - 0.38) / 0.07);
+	const cx = x + start + Math.round(12 * (u - v));
+	const cy = mount + 28 + Math.round(7 * (u + v) - rise);
+	const sink = Math.round(30 * (1 - ease(phase / 0.08)));
+	if (sink >= 30) return;
+	if (sink) aperture(c, cx, cy - 16, 12);
+	// Expose only the ram between the carriage floor and the contact
+	// below it. The drive retracts as its foot reaches the higher blades.
+	const extension = Math.round(rise - 12 - 22 * ease((phase - 0.16) / 0.12));
+	if (extension > 0) {
+		const crop = ram[0][3] - extension + ram[0][5];
+		stamp(c, sheet, cx, cy - crop, ram[0], crop);
+	}
+	stamp(c, sheet, cx, cy + sink, shuttle[0]);
+	// Web service intervals have a physical CPU but no package identity.
+	// Only tracked jobs carry a carton between the two mechanical layers.
+	if (job) parcel(c, cx, cy + sink - 16 + 7 - 3, job);
+	stamp(c, sheet, cx, cy + sink, shuttle[1]);
+	if (sink) c.restore();
 }
 
 // The housing bolts to the existing server's four twist locks. One round
@@ -72,21 +118,40 @@ export function podRack(host: Host, worker?: WorkerTrace) {
 					if (dy > mate.dy) bar = clamp[dx < mate.dx ? 2 : cols <= 3 ? 1 : 0];
 				}
 			}
-			return { dx, dy, index, bar, cells: housing(pod, slot, host.assembly), cpu: visits.get(index) };
+			const socket = pod?.ready && !pod.failed && slot === pod.offset;
+			return { dx, dy, index, bar, socket, cells: housing(pod, slot, host.assembly), cpu: visits.get(index) };
 		});
 		return { at, blades };
 	});
 	let i = 0;
-	return (c: CanvasRenderingContext2D, sheet: HTMLImageElement, x: number, y: number, now: number, still: boolean) => {
+	return (c: CanvasRenderingContext2D, sheet: HTMLImageElement, x: number, y: number, now: number, still: boolean,
+		waiting?: readonly Mark[]) => {
 		while (i && poses[i].at > now) i--;
 		while (i + 1 < poses.length && poses[i + 1].at <= now) i++;
 		// stamp() already includes the common sixteen-pixel deck rise.
 		const mount = y - 38;
 		stamp(c, sheet, x, mount, base[Number(wide)]);
-		for (const { dx, dy, index, cells, cpu, bar } of poses[i].blades) {
+		let destination: (typeof poses)[number]['blades'][number] | undefined;
+		let job: Mark | undefined;
+		let phase = 0;
+		for (const blade of poses[i].blades) {
+			const { dx, dy, index, cells, cpu, bar } = blade;
 			let pose = 0;
 			if (cells.length > 1) {
 				const progress = cpu?.phase(now) ?? -1;
+				if (blade.socket) {
+					const active = worker?.slots[index];
+					// One transfer head per rack. All other occupied blades
+					// still cycle independently for their full reservation.
+					if (active && worker && (!job || active.at < job.at ||
+						(active.at === job.at && index < (job.workerSlot ?? Infinity)))) {
+						destination = blade;
+						job = active;
+						phase = worker.progress[index];
+					} else if (!destination && progress >= 0) {
+						destination = blade;
+					}
+				}
 				if (progress >= 0) pose = cells.length === 2 ? 1 : still ? 5 : 1 + Math.min(7, Math.floor(progress * 8));
 				else if (worker?.slots[index]) {
 					const travel = (worker.progress[index] * 6) % 1;
@@ -96,5 +161,18 @@ export function podRack(host: Host, worker?: WorkerTrace) {
 			stamp(c, sheet, x + dx, mount + dy, cells[pose]);
 			if (bar) stamp(c, sheet, x + dx, mount + dy, bar);
 		}
+		if (waiting) {
+			let stop = mount - 16 + bed + 7, shown = 0;
+			for (const mark of waiting) {
+				// A host boot also emits a wait, but has no incoming parcel.
+				if (!mark.waitingFor && !mark.queue && mark.stage !== 'Queued' && mark.workerSlot === undefined &&
+					mark.deliveryId === undefined && mark.stockKey === undefined && !mark.request) continue;
+				parcel(c, x - port, stop, mark);
+				stop -= mark.waitingFor === 'read' ? 7 : 11;
+				if (++shown === 3) break;
+			}
+		}
+		if (destination) feed(c, sheet, x, mount, destination.dx, destination.dy,
+			still || !job ? 0.5 : phase, job);
 	};
 }

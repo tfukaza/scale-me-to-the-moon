@@ -2,6 +2,8 @@ import type { LogTrace } from './log-trace';
 import { machineColumn } from '../../factory/machine-cycle';
 import type { ReplayPace } from './replay-pace';
 import { elapsedFrames } from '../../ui/animation-frames';
+import { stamp } from '../cargo';
+import logPaper from './log-paper.json';
 
 export const logArt = '/machines/pallet-log.png';
 
@@ -73,12 +75,12 @@ export function logFloor(
 			height = Math.min(4, Math.floor(Math.max(0, age) / 70));
 			if (green & (1 << slot)) height += Math.round(3 * Math.sin((Math.PI * elapsed) / 600));
 		}
-		frame(c, file, x, y, 2 + 8 * slot + height);
+		stamp(c, file, x, y, logPaper[slot][height]);
 	}
 	if (active && !reduced && elapsed < 360) {
 		for (const event of log.events) {
 			if (event.action !== 'expire' || event.entry < 1 || event.entry > 2) continue;
-			frame(c, file, x, y, 2 + 8 * (event.entry - 1) + 4 - Math.floor(elapsed / 72));
+			stamp(c, file, x, y, logPaper[event.entry - 1][4 - Math.floor(elapsed / 72)]);
 		}
 	}
 	frame(c, file, x, y, 1);

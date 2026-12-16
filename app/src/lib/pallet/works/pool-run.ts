@@ -31,6 +31,7 @@ export interface PoolCard extends OrderCard {
 	budget: number;
 	duration: number;
 	unitName: string;
+	product?: Mark['product'];
 }
 
 interface Job extends Delivery {
@@ -114,13 +115,13 @@ export function runPool(card: PoolCard, pins: readonly number[], seed: number): 
 		const { start, end, lane } = slot;
 		job.upload = record(job, {
 			pad: store, op: 'wait', at, from: pad, departed: at - messageHopMs, arrived: at,
-			until: Math.min(end, card.duration), stage: 'Held', waitingFor: 'write', diskLane: lane,
+			until: Math.min(end, card.duration), stage: 'Held', product: card.product, waitingFor: 'write', diskLane: lane,
 			queue: { pool: 0, processor: start - at, service: end - start },
 			text: card.pads[store].name + ' · ' + (start - at) + ' ms waiting · ' + card.writeMs + ' ms writing',
 		});
 		schedule(end, (done) => {
 			job.result = record(job, {
-				pad: store, op: 'write', at: done, stage: 'Stored', diskLane: lane, completesService: true,
+				pad: store, op: 'write', at: done, stage: 'Stored', product: card.product, diskLane: lane, completesService: true,
 				text: card.unitName + ' #' + job.id + ' saved at ' + card.pads[store].name + ' in ' + (done - job.eligible) + ' ms',
 			});
 		});

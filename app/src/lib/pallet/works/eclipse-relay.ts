@@ -74,7 +74,7 @@ export const eclipseRelay: PoolCard = {
 		{ name: 'Second cut', at: 600, counts: [10, 14, 12, 12, 8, 16, 14, 10] },
 	],
 	serviceMs: 100, writeMs: 12, deadlineMs: 272, duration: 1200,
-	workerRent: 6, laneRent: 4, budget: 324, unitName: 'Clip',
+	workerRent: 6, laneRent: 4, budget: 324, unitName: 'Clip', product: 'encoded',
 };
 
 export const relayLab: Shift[] = [{

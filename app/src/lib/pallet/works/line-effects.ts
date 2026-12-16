@@ -287,6 +287,7 @@ export class Effects {
 			}
 			if (this.batch.publish !== undefined) {
 				output.stage = 'Encoded';
+				output.product = 'encoded';
 				output.text += ' · ' + (pad === 2 ? 'Encoder A' : 'Encoder B');
 			} else if (this.plan.discipline === 'fifo') output.stage = 'Result';
 		}
@@ -317,6 +318,7 @@ export class Effects {
 				if (mark) {
 					this.trace(job, mark, copy);
 					mark.stage = 'Stored';
+					mark.product = 'encoded';
 					mark.input = local;
 					this.tape.review = { box: mark };
 				}

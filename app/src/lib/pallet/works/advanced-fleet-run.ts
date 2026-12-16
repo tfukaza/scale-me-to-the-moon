@@ -7,6 +7,7 @@ import { cableKey } from './cable-key';
 import { pack } from './fleet-orders';
 import type { Cluster } from './advanced-fleet-cluster';
 import { HostedPods, occupants } from './hosted-pods';
+import type { ScheduleEntry } from './schedule-trace';
 import type { Mark } from './types';
 
 /** Apply independent equipment edits before mounting the real cluster. */
@@ -437,6 +438,13 @@ export function runCluster(card: Cluster, pins: readonly number[], seed: number)
 	const run = new InfrastructureRun(plan, demand, seed);
 	const s = new Slip(demand.duration * 1000);
 	const hosts = new HostedPods(run, card.pads.length, card.hostPads);
+	const timers = run.controller.groups.flatMap(group => {
+		const pad = card.workerPads?.[group.spec.service];
+		if (pad === undefined || card.pads[pad].kind !== 'cron') return [];
+		const entries: ScheduleEntry[] = [];
+		hosts.fitted[pad].schedule = { kind: 'controller', entries };
+		return group.spec.controller === 'CronJob' ? [{ group, entries }] : [];
+	});
 	const close = card.batches ? jobs(card, run, s, hosts) : undefined;
 	const calls = reads(card, run, s, hosts);
 	if (card.fiber)
@@ -446,6 +454,13 @@ export function runCluster(card: Cluster, pins: readonly number[], seed: number)
 	for (let second = 0; second < demand.duration; second++) {
 		const at = 1000 * second;
 		run.advanceTo(at + 1);
+		// The controller issues a worker even if no packet is waiting.
+		// Dispatch and completion stay on the separate job trace.
+		for (const { group, entries } of timers) {
+			const previous = entries.at(-1);
+			if (previous?.value !== group.due || previous.waiting !== group.pending.length)
+				entries.push({ at, value: group.due, waiting: group.pending.length });
+		}
 		const frame = run.snapshot();
 		for (const node of frame.nodes) {
 			const pad = hosts.pads.get(node.id)!;

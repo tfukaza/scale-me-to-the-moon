@@ -12,6 +12,7 @@ import {
 } from '../../game/resources/portfolio';
 import { deck, fit, mount, positions } from './fitting';
 import { Slip, type Fixture } from './fleet-model';
+import { CalendarJournal } from './schedule-trace';
 import { inspectOrder, piece, requestSlip } from '../../game/resources/order';
 import { pack } from './fleet-orders';
 
@@ -335,6 +336,7 @@ export function calendarRun(card: CalendarCard, pins: readonly number[], seed: n
 	// All Junior schedules have one forecast. The portfolio is the only source of
 	// elapsed hours, bills, host starts, demand, published work and readiness.
 	const waves = new Map(fleet.forecast.waves);
+	const journal = new CalendarJournal();
 	const lots = card.lot === undefined ? undefined : new LotLedger(s, card.lot, demand?.deadline);
 	if (lots && fleet.flow) fleet.flow.onPublish = lots.publish;
 	let previousPods = -1;
@@ -376,6 +378,7 @@ export function calendarRun(card: CalendarCard, pins: readonly number[], seed: n
 		}
 		lots?.open(start, demandAt(fleet.forecast, Math.floor(start / day) + 1));
 		run.step();
+		journal.record(start, fleet);
 		if (lots) {
 			lots.close(fleet.accepted, fleet.running);
 			if (fleet.running !== previousPods) {
@@ -497,5 +500,5 @@ export function calendarRun(card: CalendarCard, pins: readonly number[], seed: n
 		bill.stage = 'Ledger';
 		s.focus.set('cost', bill);
 	}
-	return s.receipt(card.targets, { ...trial.metrics(), delivered: fleet.flow?.report().delivered ?? 0 });
+	return s.receipt(card.targets, { ...trial.metrics(), delivered: fleet.flow?.report().delivered ?? 0 }, journal.fittings(card.pads));
 }

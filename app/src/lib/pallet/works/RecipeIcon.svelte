@@ -19,7 +19,7 @@
 <i
 	aria-hidden="true"
 	class:model
-	style:margin-block={kind === 'key' ? undefined : 'calc(-' + outlineRadius + ' * var(--art-unit))'}
+	style:margin-block={'calc(-' + outlineRadius + ' * var(--art-unit))'}
 	style:width={'calc(' + rect[2] + ' * var(--art-unit))'}
 	style:height={'calc(' + rect[3] + ' * var(--art-unit))'}
 	style:background-position={'calc(-' +

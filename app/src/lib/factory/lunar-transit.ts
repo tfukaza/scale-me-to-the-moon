@@ -77,7 +77,7 @@ export function intakeLight(ctx: Surface, run: ReturnType<typeof fiberRun>, line
 }
 
 export function usesRim(line: QueueLine) {
-	return line.sharedHead || line.policy.discipline !== 'fifo' || line.policy.ordering === 'keyed';
+	return line.sharedHead || line.parallelPickup || line.policy.discipline !== 'fifo' || line.policy.ordering === 'keyed';
 }
 
 // The worker may take several jobs in the same round. Index each gate by
@@ -104,12 +104,16 @@ export function gates<Context>(
 }
 
 export type CrateMount = (id: number, x: number, y: number) => void;
+export type CrateStamp<Context = Surface> = (
+	ctx: Context, kind: CrateKind, x: number, y: number, phase: number, sink: number,
+	job: Readonly<QueueLine['places'][number]>,
+) => void;
 
 /** Place on the two roller runs, turning on the corner plate. No pose history
  * lives in the painter. Pause, replay and redraw all sample the same clock. */
 export function crates<Context>(
 	ctx: Context,
-	stamp: Stamp<Context, CrateKind>,
+	stamp: CrateStamp<Context>,
 	line: QueueLine,
 	x: number,
 	y: number,
@@ -147,6 +151,7 @@ export function crates<Context>(
 					y + p[1] + Math.min(6, dy),
 					0,
 					Math.max(0, dy - 6),
+					departing,
 				);
 				if (dy < 7) mount?.(departing.id, x + p[0], y + p[1] + dy);
 				continue;
@@ -169,7 +174,7 @@ export function crates<Context>(
 		const px = origin[0] + distance * (fresh ? t : smooth(t));
 		const py = t === 1 ? target[1] : t === 0 ? origin[1] : corner[1] - (Math.abs(px) * 14) / 24;
 		const sink = !still && fresh ? 13 * (1 - clamp(elapsed / emergeMs)) : 0;
-		stamp(ctx, nameFor(job.kind, job.delayed), x + px, y + py, 0, sink);
+		stamp(ctx, nameFor(job.kind, job.delayed), x + px, y + py, 0, sink, job);
 		if (sink < 7) mount?.(job.id, x + px, y + py + sink);
 	}
 	if (still || raised) return;
@@ -182,7 +187,7 @@ export function crates<Context>(
 		const px = p[0] + (outlet[0] - p[0]) * t;
 		const py = p[1] + (outlet[1] - p[1]) * t - 4 * t * (1 - t) * (12 + Math.abs(outlet[0] - p[0]) * 0.15);
 		const sink = 15 * clamp((elapsed - 232) / 98) ** 2;
-		stamp(ctx, nameFor(job.kind, job.delayed), x + px, y + py, Math.round(strokes * clamp(elapsed / 320)), sink);
+		stamp(ctx, nameFor(job.kind, job.delayed), x + px, y + py, Math.round(strokes * clamp(elapsed / 320)), sink, job);
 		if (sink < 7) mount?.(job.id, x + px, y + py + sink);
 	}
 }

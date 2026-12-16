@@ -2,6 +2,7 @@ import { registration } from './registration';
 import { cableCurve, cableSheet, drawCable } from '../../factory/ethernet-jack';
 import type { Point } from '../../game/polyline';
 import { cargoArt } from '../cargo';
+import { printTicket, receiptArt } from '../receipt-art';
 import { cargoSheet } from '../cargo-colors';
 import { cableSamples } from '../fiber';
 import { cargoPosition, visibleSlips, type Bay, type ModuleFrame } from './module-trace';
@@ -24,6 +25,12 @@ import {
 } from './platform-art';
 
 type Pen = CanvasRenderingContext2D;
+
+// The two print heads have different stops. Expose the same native ticket
+// above either roller, without squeezing its artwork to fit the stroke.
+const ticketLift = [0, 4, 10, 15, 12, 5];
+const compactLift = [0, 3, 7, 10, 8, 4];
+
 export type MountMark = 'selected' | 'hover' | 'available' | undefined;
 export interface PlacementPreview {
 	readonly marks: ReadonlyMap<number, readonly MountMark[]>;
@@ -247,7 +254,7 @@ export function platformFloor(
 		const dispatch = isDispatch(bays[0].module.input);
 		const tools = bays.map((b) => toolAt(b, pins[b.index]));
 		const beds = tools.map((tool, i) => {
-			if (tool !== 'store' && tool !== 'clone' && tool !== 'echo' && tool !== 'router') return;
+			if (tool === 'empty') return;
 			const cx = x + mounts[i].x, cy = y + mounts[i].y;
 			// Echo has two arrow plates on its exposed face. Both tools
 			// face the same way. Their load crosses only the short bypass.
@@ -265,7 +272,7 @@ export function platformFloor(
 			const a = left.phase, b = right.phase;
 			// An Echo uses the return path without producing a receipt.
 			const echo = left.reply?.echo || right.reply?.echo;
-			const reply = gate >= 0 ? (pins[gate] ? (echo ? 0 : frame.sockets[gate].phase) : -1) : state.returning ? 3 : 0;
+			const reply = gate >= 0 ? (pins[gate] ? (echo ? 0 : frame.sockets[gate].phase) : -1) : state.returnPhase;
 			if (dispatch) {
 				c.drawImage(img, 0, 1088, 256, 160, x - 128, y - 101, 256, 160);
 				c.drawImage(img, 416, 1504, 64, 64, x - 32, y - 109, 64, 64);
@@ -344,6 +351,9 @@ export function platformFloor(
 					const core = cores[i];
 					for (let j = 1; j < core.length - 1; j++) c.fillRect(core[j].x, core[j].y, 2, 2);
 				}
+			}
+			if (!state.offline && reply > 0) {
+				printTicket(c, all[receiptArt], x, y + mount.reply - 8, ticketLift[reduced ? 2 : reply]);
 			}
 		};
 	}
@@ -595,6 +605,7 @@ export function deckPainter(
 					48,
 					48,
 				);
+				if (reply > 1 && reply < 7) printTicket(c, all[receiptArt], x, y + 32, compactLift[reply - 1]);
 			} else if (!state.returns) c.drawImage(img, 304, 1088, 48, 48, x - 24, y + 8, 48, 48);
 			if (lower) shade?.paint(target);
 		}

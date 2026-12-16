@@ -77,6 +77,8 @@ try {
 	await tap(page.getByRole('link', { name: 'Play Tutorial' }));
 	await follow.waitFor();
 	assert.equal(await follow.getAttribute('data-build'), '0');
+	for (const control of ['.play', '.finish', 'input[aria-label="Replay"]'])
+		assert(await page.locator('.transport ' + control).isDisabled(), 'No playback before placing a dock');
 	await hit('Lessons');
 	const keys = await page.locator('[data-lesson]').evaluateAll((nodes) => nodes.map((e) => e.dataset.lesson));
 	const count = keys.length;
@@ -140,6 +142,12 @@ try {
 			}
 			if (index === 1) {
 				assert(await follow.evaluate((e, s) => e.matches(s), guided[i]), label + ' instead of ' + guided[i]);
+				if (i === 2) {
+					// A real sender with a missing wire is a useful failed experiment.
+					assert(await page.locator('.transport .play').isEnabled());
+					assert(await page.locator('.transport .finish').isEnabled());
+					assert(await page.locator('.transport input[aria-label="Replay"]').isEnabled());
+				}
 				steps++;
 				if (i === 2 || i === build.length + firstLink.length) {
 					// Reload after picking the next tool. The previous machine or cable

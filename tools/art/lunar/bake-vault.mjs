@@ -12,6 +12,7 @@ const poses = [];
 const drives = [];
 const path = '../../../app/static/machines/pallet-vault.png';
 const manifest = '../../../app/src/lib/pallet/vault.json';
+// Only solid paint counts towards clearances. The soft rim can cross a lip.
 const cargo = PNG.sync.read(readFileSync('../../../app/static/machines/pallet-yard.png'));
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 const info = { positions: [] };
@@ -146,7 +147,7 @@ function checkSeal(face) {
 		for (let y = 0; y < 36; y++)
 			for (let x = 0; x < 44; x++) {
 				const head = 4 * ((224 + y) * cargo.width + x) + 3;
-				if (cargo.data[head] || !cargo.data[head + 132 * 4]) continue;
+				if (cargo.data[head] === 255 || cargo.data[head + 132 * 4] !== 255) continue;
 				const dx = u + x - 22, dy = v + y - 28;
 				if (dy < info.lintel.edge[dx - info.lintel.x]) continue;
 				if (!face.data[4 * ((dy + 122) * face.width + dx + 80) + 3]) visible++;
@@ -168,7 +169,7 @@ function receiver(mouth, table, record) {
 		let distance = 0;
 		for (let x = 0; x < 44; x++)
 			for (let y = 0; y < 36; y++) {
-				if (!cargo.data[4 * ((row + y) * cargo.width + column + x) + 3]) continue;
+				if (cargo.data[4 * ((row + y) * cargo.width + column + x) + 3] !== 255) continue;
 				assert.ok(top + y <= edge[x], 'Receiver obstructs raised cargo');
 				distance = Math.max(distance, edge[x] - top - y + 1);
 			}
@@ -212,7 +213,7 @@ function checkOpening(pockets, column) {
 	const outline = [];
 	for (let x = 0; x < 44; x++)
 		for (let y = 0; y < 36; y++)
-			if (cargo.data[4 * ((224 + y) * cargo.width + column + x) + 3]) outline.push([x - 22, y - 28]);
+			if (cargo.data[4 * ((224 + y) * cargo.width + column + x) + 3] === 255) outline.push([x - 22, y - 28]);
 	let visible = 0;
 	for (const { center: [u, v], runs } of pockets) {
 		const count = outline.filter(([x, y]) => {

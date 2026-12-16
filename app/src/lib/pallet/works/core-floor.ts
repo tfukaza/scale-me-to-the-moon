@@ -57,7 +57,7 @@ export function coreFloor(
 			const dx = 88 + Math.round((31 + (mark.key % 2) * 11) * t);
 			const dy = -54 + Math.round((44 - (mark.key % 2) * 7) * t * t);
 			c.globalAlpha = still ? alpha : alpha * Math.min(1, (intakeSpillMs - age) / 190);
-			packet(c, x - dx, y + dy, mark.key, mark.request ? mark.request.operation !== 'Read' : tool === 'store');
+			packet(c, x - dx, y + dy, mark.stockKey ?? mark.key, mark.request ? mark.request.operation !== 'Read' : tool === 'store');
 		}
 		c.globalAlpha = alpha;
 		paint(frame, reduced, preview, screen);

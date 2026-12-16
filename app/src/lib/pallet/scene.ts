@@ -9,6 +9,7 @@ import { edgeArt, drawEdge, swing } from './edge';
 import { packet, prepareCargo, cargoArt, dock, dockSlot, tray, box } from './cargo';
 import type { CrateFinish } from '../factory/lunar-crates';
 import { conveyorPainter, paintSorter } from '../factory/floor-conveyor';
+import { queueCarton } from './queue-carton';
 import { paintSheet, paintCell } from '../factory/yard-paint';
 import { deckShadowSheet, deckVariant, stampShadow } from '../factory/deck-sprites';
 import { rim } from '../factory/lunar-atlas.json';
@@ -61,7 +62,7 @@ export async function assets(crateFinish?: CrateFinish) {
 		}),
 	);
 	prepareCargo(all[cargoArt]);
-	return { all, conveyor: await conveyorPainter(all['rabbit-rim'], 'Dither', crateFinish) };
+	return { all, conveyor: await conveyorPainter(all['rabbit-rim'], 'Dither', crateFinish === 'steel' ? queueCarton : undefined) };
 }
 export interface Board {
 	w: number;

@@ -7,11 +7,18 @@ import parts from './receipts.json';
 type Pen = CanvasRenderingContext2D;
 export const receiptArt = '/machines/pallet-receipts.png';
 
-// Only the portion above the rail is visible as the paper comes out.
+// The stroke measures solid paper. Keep its top shadow above the sheet
+// and the bottom shadow inside the slot, behind the rollers.
+export function printTicket(c: Pen, img: HTMLImageElement, x: number, lip: number, rise: number, mark = 0) {
+	if (rise <= 0) return;
+	const [sx, sy, w, , dx] = parts.paper[mark];
+	const height = rise + parts.paperPadding;
+	c.drawImage(img, sx, sy, w, height, x + dx, lip - height, w, height);
+}
+
 function slip(c: Pen, img: HTMLImageElement, x: number, lip: number, mark: number, fraction: number) {
-	const [sx, sy, w, h, dx] = parts.paper[mark];
-	const height = Math.round(h * Math.min(1, Math.max(0, fraction)));
-	if (height) c.drawImage(img, sx, sy, w, height, x + dx, lip - height, w, height);
+	const h = parts.paper[mark][3] - 2 * parts.paperPadding;
+	printTicket(c, img, x, lip, Math.round(h * Math.min(1, Math.max(0, fraction))), mark);
 }
 
 export function catchSlip(
