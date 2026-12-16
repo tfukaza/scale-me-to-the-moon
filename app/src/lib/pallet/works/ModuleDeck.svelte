@@ -408,13 +408,15 @@
 						? 'Offline'
 						: current?.blocked
 							? 'Blocked'
-							: current?.phase
-								? 'Working'
-								: i !== undefined && worker === i
-									? lowerWorker
-										? 'Selected receipt · Lower'
-										: 'Selected receipt'
-									: ''}
+							: current?.reply?.copy
+								? 'Returning copy'
+								: current?.phase
+									? 'Working'
+									: i !== undefined && worker === i
+										? lowerWorker
+											? 'Selected receipt · Lower'
+											: 'Selected receipt'
+										: ''}
 					{@const label =
 						tileTitle(spot) +
 						(status ? ' · ' + status : '') +
@@ -439,6 +441,7 @@
 							(b.unplug === 1 ? pins[b.patch] !== b.unplug : pins[b.patch] === b.link)) ||
 							undefined}
 						data-working={(!vacant && current?.phase) || undefined}
+						data-returning={current?.reply ? (current.reply.copy ? 'copy' : 'reply') : undefined}
 						data-queued={current?.queued || undefined}
 						data-selected-floor={i !== undefined && worker === i
 							? lowerWorker

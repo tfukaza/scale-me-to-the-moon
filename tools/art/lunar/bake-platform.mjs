@@ -5,25 +5,25 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
 import { artStudio, enamel, nearest } from './studio.mjs';
-import { raster } from './raster.mjs';
-import { cutawaySheets } from './bake-cutaway.mjs';
+import { cutawaySheets, stableFrame } from './bake-cutaway.mjs';
 
 process.chdir(import.meta.dirname);
 const path = '../../../app/static/machines/pallet-platform.png';
 const stockPath = '../../../app/static/machines/pallet-platform-stock.png';
 const stock = new PNG({ width: 240, height: 44 });
-const atlas = new PNG({ width: 480, height: 1408 });
+const atlas = new PNG({ width: 480, height: 1504 });
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 let cutaways;
 try {
 	const page = await artStudio(browser);
 	async function bake(row, phase, x, y, w, h, ox, oy, sheet = atlas, size = 1, route = 'both') {
-		const data = await page.evaluate(
+		const frame = await stableFrame(
+			page,
 			async (args) => (await import('/pallet-platform.js')).platformFrame(...args),
 			[row, phase, w, h, ox, oy, size, route],
+			'Node.js platform ' + row + '/' + phase + '/' + route,
+			row === 'clone',
 		);
-		const src = PNG.sync.read(Buffer.from(data, 'base64'));
-		const frame = raster(src, 6, 'Node.js platform ' + row + '/' + phase);
 		PNG.bitblt(frame, sheet, 0, 0, w, h, x, y);
 		return frame.data;
 	}
@@ -61,6 +61,13 @@ try {
 			assert.ok(!frames.some((f) => pixels.equals(f)), row + ' missing stroke ' + phase);
 			frames.push(pixels);
 			if (!phase) maintenance(row, i, pixels, 0, 160 + i * 96);
+		}
+		if (row === 'clone') {
+			for (let phase = 1; phase <= 5; ++phase) {
+				const pixels = await bake(row, phase, 80 * (phase - 1), 1408, 80, 96, 40, 72, atlas, 1, 'return');
+				assert.ok(!frames.some((f) => pixels.equals(f)), 'Missing return head stroke ' + phase);
+				frames.push(pixels);
+			}
 		}
 	}
 	// Keep the old mount registration and atlas offsets. Only the six

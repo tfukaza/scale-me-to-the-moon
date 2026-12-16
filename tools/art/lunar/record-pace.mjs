@@ -23,6 +23,7 @@ const modes = [
 	'mounts',
 	'through',
 	'floors',
+	'opener',
 ];
 if (!modes.includes(name)) throw Error('Choose ' + modes.join(', '));
 mkdirSync(output, { recursive: true });
@@ -47,7 +48,9 @@ async function film(chapter, goal, sec, { extra = false, pins, skip = 0, clip = 
 	const close = { deviceScaleFactor: 4, viewport: { width: 1060, height: 976 } };
 	const deck = { deviceScaleFactor: 1.5, viewport: { width: 1200, height: 880 } };
 	const tower = { deviceScaleFactor: 4, viewport: { width: 1360, height: 747 } };
-	const page = await browser.newPage(floors ? tower : pad ? close : adjacent ? deck : wide);
+	const opener = { deviceScaleFactor: 2, viewport: { width: 960, height: 540 } };
+	const camera = name === 'opener' ? opener : floors ? tower : pad ? close : adjacent ? deck : wide;
+	const page = await browser.newPage(camera);
 	const path = site + '/campaign?chapter=' + chapter + '&goal=' + goal + (extra ? '&extra=1' : '');
 	const key = chapter + '/' + goal;
 	await page.routeWebSocket('**/*', () => {});
@@ -418,7 +421,11 @@ async function compare() {
 	console.log(path);
 }
 try {
-	if (name === 'compare') await compare();
+	if (name === 'opener') {
+		// All three journeys, at the same rate a player sees on Run.
+		await film('first-server', 1, 20);
+		await stitch(['first-server'], 'save-and-clone');
+	} else if (name === 'compare') await compare();
 	else if (adjacent) await film('sharding', 1, 17, { pins: [1, 10, 10, 1, 1, 0] });
 	else if (name === 'chain') await chain();
 	else if (floors) {

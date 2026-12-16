@@ -91,7 +91,18 @@ try {
 	await seek(6, [2]);
 	await seek(31, []); // PostgreSQL owns the pallet during disk service.
 	await seek(51, [4]);
+	assert.deepEqual(await slots('[data-returning="reply"]'), [2]);
 	await seek(81, [3]);
+	assert.deepEqual(await slots('[data-returning]'), []);
+	await seek(121, []); // The result is still in flight from the shelf.
+	assert.deepEqual(await slots('[data-returning]'), []);
+	await seek(126, [4]);
+	assert.deepEqual(await slots('[data-returning="copy"]'), [3]);
+	assert.match(await bay(3).getAttribute('aria-label'), /Returning copy/);
+	await seek(128, []);
+	assert.deepEqual(await slots('[data-returning]'), []);
+	await seek(82, [3]); // Scrubbing back cannot leave the copy on the reader.
+	assert.deepEqual(await slots('[data-returning]'), []);
 	await finish(true);
 
 	await hit('Chapters');

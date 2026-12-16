@@ -227,6 +227,42 @@ describe('Node.js pallet paths', () => {
 		expect(working(at(play, 128))).toEqual([]);
 	});
 
+	it('separates the empty read stroke, waiting on the shelf, a returning copy and delivery', () => {
+		const play = new Playback(first, [1, 1, 1, 1, 1]);
+		expect(at(play, 49).sockets[loaded].reply).toBeDefined();
+		expect(at(play, 52.99).sockets[loaded].reply?.copy).toBeUndefined();
+		for (const t of [53, 79, 82, 84, 88, 120, 123.99, 128, 140, 188.99, 193]) {
+			expect(at(play, t).sockets.every((s) => !s.reply)).toBe(true);
+		}
+		for (const t of [124, 127.99, 189, 192.99, 125]) {
+			const frame = at(play, t);
+			expect(frame.sockets[empty].reply?.copy).toEqual({ key: 0, version: 2 });
+			expect(frame.sockets[loaded].reply).toBeUndefined();
+			expect(working(frame)).toEqual([gate]);
+		}
+		expect(at(play, 82).sockets[empty].reply).toBeUndefined();
+	});
+
+	it('lights an echo without cargo and shows the old edition if the update never reached storage', () => {
+		const echo = new Playback(first, [1, 1, 1, 0, 1]);
+		expect(at(echo, 84).sockets[empty].reply).toBeDefined();
+		expect(at(echo, 84).sockets[empty].reply?.copy).toBeUndefined();
+		const stale = new Playback(first, [1, 1, 0, 1, 1]);
+		expect(at(stale, 124).sockets[empty].reply?.copy?.version).toBe(1);
+		expect(stale.passed).toBe(false);
+		const read = stale.receipt.marks.find((m) => m.request?.operation === 'Read')!;
+		const miss = { ...read, order: { wanted: read.order!.wanted, actual: [], wells: [] } };
+		const trace = new ModuleTrace(first.card, { ...stale.receipt, marks: [miss] }, stale.pins, stale.pace);
+		expect(trace.at(124).sockets[empty].reply?.copy).toBeUndefined();
+		for (const pins of [[1, 0, 1, 1, 1], [1, 1, 1, 1, 0]]) {
+			const blocked = new Playback(first, pins);
+			expect(blocked.passed).toBe(false);
+			for (const mark of blocked.receipt.marks) {
+				expect(at(blocked, mark.at).sockets.every((s) => !s.reply)).toBe(true);
+			}
+		}
+	});
+
 	it('shows the echo returning immediately, even though the shipment fails inspection', () => {
 		const play = new Playback(first, [1, 1, 0, 0, 1]);
 		expect(working(at(play, 8))).toEqual([loaded]);

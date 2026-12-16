@@ -1,6 +1,7 @@
-import { cableSheet, drawCable } from '../../factory/ethernet-jack';
+import { cableCurve, cableSheet, drawCable } from '../../factory/ethernet-jack';
 import type { Point } from '../../game/polyline';
 import { cargoArt, tray } from '../cargo';
+import { cableSamples } from '../fiber';
 import { cargoPosition, type ModuleFrame } from './module-trace';
 import { platformMount as mount, mounts, tierRise, toolAt, type Platform } from './platform';
 import { deckTiles, type MountRoute } from './placement';
@@ -143,6 +144,7 @@ export function platformFloor(
 	if (bays[0].patch < 0) {
 		const tools = bays.map((b) => toolAt(b, pins[b.index]));
 		const paths = gate >= 0 ? [-1, 1].map((side) => replyPath(x, y, side)) : [];
+		const cores = paths.map((path) => cableSamples(cableCurve(path)));
 		return (frame: ModuleFrame, reduced: boolean) => {
 			const state = frame.hosts[pad];
 			const a = frame.sockets[bays[0].index].phase,
@@ -161,15 +163,25 @@ export function platformFloor(
 				state.offline,
 				direction(frame, 0),
 				direction(frame, 1),
+				frame.sockets[bays[1].index].reply?.copy ? (reduced ? 3 : reply) : 0,
 			);
 			for (let i = 0; i < paths.length; i++) {
 				const write = bays[i].module.input === 'loaded';
-				const active = frame.sockets[bays[i].index].phase > 0;
-				drawCable(c, all[cableSheet], paths[i], active ? '#cef8e6' : '#90b5d2');
-				// The red and blue seats identify the lanes while idle. Store
-				// carries its own load on the lift. Echo leaves it at the inlet.
-				const held = write && active && tools[i] === 'echo';
-				tray(c, x + (i ? 92 : -92), y - 6, 0, 1, held, write);
+				const current = frame.sockets[bays[i].index];
+				const leg = current.reply;
+				drawCable(c, all[cableSheet], paths[i], leg ? '#cef8e6' : '#90b5d2');
+				// The local lead indicates which socket is driving the printer.
+				// Only the outbound fiber carries a moving message to the dock.
+				if (leg) {
+					c.fillStyle = '#8adfc0';
+					const core = cores[i];
+					for (let j = 1; j < core.length - 1; j++) c.fillRect(core[j].x, core[j].y, 2, 2);
+				}
+				// The Store lift takes its load inside. Echo keeps the incoming
+				// box at the inlet. A read exposes only the edition sent back.
+				const held = write && current.phase > 0 && tools[i] === 'echo';
+				const copy = leg?.copy;
+				tray(c, x + (i ? 92 : -92), y - 6, copy?.key ?? 0, copy?.version ?? 1, held || !!copy, write);
 			}
 		};
 	}

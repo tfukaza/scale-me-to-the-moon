@@ -14,6 +14,8 @@ interface FloorBay extends MachineCargo {
 	blocked: boolean;
 	destinations: number[];
 	stamp?: { loaded: boolean; part: number };
+	/** A reply leaving this bay, independent of the next CPU reservation. */
+	reply?: { copy?: { key: number; version: number } };
 }
 interface Bay extends FloorBay {
 	lower?: FloorBay;
@@ -130,6 +132,23 @@ export class ModuleTrace {
 		);
 		for (const m of receipt.marks) {
 			const { pad, at, until, request, routeTo } = m;
+			// Drive the local return lead from the actual outgoing message.
+			// Parsing an empty request, echoing it and failing to reach a store
+			// all look alike at admission. None provides a kit to put on a tray.
+			if (m.from !== undefined && m.from !== pad && request && m.slip && slot(m.from, 'return') >= 0) {
+				const read = request.operation === 'Read';
+				const i = slot(m.from, read ? 'empty' : 'loaded');
+				if (i >= 0 && (m.op === 'reply' || m.op === 'drop')) {
+					const start = departure(m);
+					const returned = read && m.order?.actual[0];
+					const reply = {
+						copy: returned ? { key: m.key % 3, version: returned.revision } : undefined,
+					};
+					hold(start, at, (f) => {
+						f.sockets[i].reply = reply;
+					});
+				}
+			}
 			if (m.op === 'off' && until !== undefined) {
 				hold(at, until, (f) => {
 					f.hosts[pad].offline = true;

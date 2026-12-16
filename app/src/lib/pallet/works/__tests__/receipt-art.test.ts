@@ -4,10 +4,14 @@ import { pixelDigits } from '../../../factory/traffic-playback';
 import { paper as stamps } from '../../receipts.json';
 import { openCase } from '../case';
 import drawer from '../case.json';
+import { campaign } from '../course';
 import { juniorLine } from '../junior-line';
+import { Playback } from '../playback';
 import { frames } from '../returns.json';
 import type { Mark } from '../types';
 import { uplink } from '../uplink';
+import { frames as liftFrames } from '../uplink.json';
+import { builds } from './course-fixture';
 import { lineWins } from './junior-line-fixture';
 
 const card = juniorLine.cards.find((c) => c.id === 'celebrity' && c.goal === 2)!;
@@ -23,7 +27,12 @@ function paint() {
 	const pen: Pick<CanvasRenderingContext2D, 'drawImage' | 'fillRect'> = { drawImage, fillRect };
 	const c = pen as CanvasRenderingContext2D;
 	return {
-		lift: (m: Mark, waiting = false) => uplink(c, machine, parts, rack, 160, 150, m, waiting ? undefined : m, 5),
+		lift: (m: Mark, waiting = false) =>
+			uplink(c, machine, parts, rack, 160, 150, m, waiting ? undefined : m, 5, 0),
+		dock: (run: Playback, now: number) => {
+			run.seek(now);
+			uplink(c, machine, parts, rack, 160, 150, run.dispatched, run.liftReply, 5, now);
+		},
 		inspect: (m: Mark, page = 0) => openCase(c, machine, parts, rack, paper, 160, 52, m, [], undefined, 5, false, page),
 		sprites: (sheet: HTMLImageElement) => drawImage.mock.calls
 			.filter(([sprite]) => sprite === sheet)
@@ -31,6 +40,40 @@ function paint() {
 		ink: fillRect.mock.calls,
 	};
 }
+
+it('clears the outgoing lift, prints a save receipt and raises parts only on readback', () => {
+	const run = new Playback(campaign[0], builds['first-server/1']);
+	const dock = (at: number, count: number) => {
+		const view = paint();
+		view.dock(run, at);
+		expect(view.sprites(parts)).toHaveLength(count);
+		return view;
+	};
+	dock(0, 2);
+	dock(1, 0);
+	dock(52, 0);
+	const saved = dock(53, 0);
+	expect(saved.sprites(machine)).toEqual([liftFrames[5].slice(0, 4)]);
+	expect(run.liftReply?.stage).toBe('Save receipt');
+	saved.inspect(run.liftReply!);
+	expect(saved.sprites(parts)).toHaveLength(2);
+	dock(75, 0);
+	dock(127, 0);
+	dock(128, 2);
+	dock(140, 0);
+	dock(193, 2);
+	dock(53, 0);
+	dock(0, 2);
+});
+
+it('an echo without storage still trips both missing-part stops', () => {
+	const run = new Playback(campaign[0], [1, 1, 0, 1, 1]);
+	const dock = paint();
+	dock.dock(run, run.receipt.marks[run.boxes[0]].at);
+	expect(run.liftReply?.stage).toBeUndefined();
+	expect(dock.sprites(machine)).toEqual([liftFrames[10].slice(0, 4)]);
+	expect(dock.sprites(rack)).toEqual([frames[4][5].slice(0, 4), frames[4][5].slice(0, 4)]);
+});
 
 it('raises all ten receipts with their sources, without revealing the delivery on dispatch', () => {
 	const page = delivery();

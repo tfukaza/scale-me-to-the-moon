@@ -27,13 +27,14 @@ export interface Joint {
 }
 export interface Mark {
 	request?: RequestSlip;
-	/** A ledger observation or work still at the factory is distinct from a shipment. */
+	/** A ledger observation, work in progress or a save receipt is distinct from a shipment. */
 	stage?:
 		| 'Incoming'
 		| 'Ledger'
 		| 'Handoff'
 		| 'Held'
 		| 'Stored'
+		| 'Save receipt'
 		| 'Processing'
 		| 'Refused'
 		| 'Encoded'

@@ -241,7 +241,7 @@ async function course(width, height, deviceScaleFactor) {
 				await click(
 					order
 						.locator('.comparison button')
-						.filter({ hasText: /^(Delivery|Held|Processing|Refused|Encoded|Blocked|Stored)$/ }),
+						.filter({ hasText: /^(Delivery|Held|Processing|Refused|Encoded|Blocked|Stored|Save receipt)$/ }),
 				);
 				await press('Finish');
 			}

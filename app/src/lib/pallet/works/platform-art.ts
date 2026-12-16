@@ -47,11 +47,14 @@ function paintTool(
 	phase: number,
 	offline: boolean,
 	route: PlatformRoute,
+	copyPhase: number,
 ) {
 	if (module === 'empty') return;
 	const row = rows[module];
 	if (offline) {
 		c.drawImage(img, 256 + (row % 3) * 72, 640 + Math.floor(row / 3) * 80, 72, 80, x - 36, y - 63, 72, 80);
+	} else if (module === 'clone' && copyPhase) {
+		c.drawImage(img, 80 * (copyPhase - 1), 1408, 80, 96, x - 40, y - 72, 80, 96);
 	} else if (module === 'router') {
 		// A mounted switch without a lead has both contacts parked.
 		if (route === 'unwired') c.drawImage(img, 400, 48, 80, 96, x - 40, y - 72, 80, 96);
@@ -72,10 +75,11 @@ export function paintPlatform(
 	offline: boolean,
 	leftRoute: PlatformRoute = 'both',
 	rightRoute: PlatformRoute = 'both',
+	copyPhase = 0,
 ) {
 	c.drawImage(img, 0, offline ? 640 : 0, 256, 160, x - 128, y - 101, 256, 160);
-	paintTool(c, img, x - 48, y - 25, left, leftPhase, offline, leftRoute);
-	paintTool(c, img, x + 48, y - 25, right, rightPhase, offline, rightRoute);
+	paintTool(c, img, x - 48, y - 25, left, leftPhase, offline, leftRoute, 0);
+	paintTool(c, img, x + 48, y - 25, right, rightPhase, offline, rightRoute, copyPhase);
 	if (offline) c.drawImage(img, 304, 96, 48, 48, x - 24, y - 103, 48, 48);
 	// The inner receiver lies 24 pixels inboard of each bay center.
 	c.drawImage(img, 256, 96, 20, 20, x - 34, y - 27, 20, 20);

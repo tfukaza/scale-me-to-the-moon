@@ -151,8 +151,10 @@ function inspect(trial: PacketLine, card: KitCard) {
 						? 'Host B · '
 						: 'Host A · ';
 		const address = edge ? ' · ' + trial.address(d) : '';
-		if (d.put && !echoed && row)
+		if (d.put && !echoed && row) {
+			if (result.slip.complete && mark.op === 'reply') mark.stage = 'Save receipt';
 			saves.set(d.key, { origin, name: shelf + ' v' + row.version + address, host, order: result.order });
+		}
 		const stamp = split && d.parcel ? families[d.parcel.stamp] + ' stamp · ' : '';
 		const save = !d.put ? saves.get(d.key) : undefined;
 		if (save)

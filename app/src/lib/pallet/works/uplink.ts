@@ -19,12 +19,17 @@ export function uplink(
 	preview: Mark | undefined,
 	delivery: Mark | undefined,
 	phase: number,
+	now: number,
 	idleContents?: Mark['contents'],
 ) {
-	const order = delivery ? delivery.order : preview?.request?.order;
 	const bad = delivery?.slip && (!delivery.slip.complete || delivery.slip.late);
 	const step = delivery ? phase : 0;
 	stamp(c, machine, x, y, frames[step && bad ? step + 5 : step]);
+	// A save prints proof of the committed parts. Only a clone brings them back.
+	if (delivery?.stage === 'Save receipt') return;
+	// Keep the dispatch inspectable in transit, but clear its physical lift.
+	const request = preview?.request;
+	const order = delivery ? delivery.order : request && now <= request.at ? request.order : undefined;
 	const nests = sockets[step];
 	const load = delivery ?? preview;
 	if ((load ? packetContents(load, !delivery) : idleContents) === 'receipts') {

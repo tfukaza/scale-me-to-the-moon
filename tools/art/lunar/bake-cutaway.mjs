@@ -133,11 +133,11 @@ async function couplingSheet(page, dim) {
 
 // A coincident face can change the selected colour of an entire art pixel
 // when model order changes. Compare supersamples *before* palette reduction.
-async function stableFrame(page, render, args, label) {
+export async function stableFrame(page, render, args, label, checkDepth = true) {
 	const sample = async (reverse) =>
 		PNG.sync.read(Buffer.from(await page.evaluate(render, [...args, reverse]), 'base64'));
 	const source = await sample(false);
-	if (process.argv.includes('--verify')) {
+	if (checkDepth && process.argv.includes('--verify')) {
 		const reversed = await sample(true);
 		assert.ok(source.data.equals(reversed.data), 'Order-dependent depth in ' + label);
 	}

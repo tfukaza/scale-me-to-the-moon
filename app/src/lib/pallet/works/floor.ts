@@ -457,6 +457,7 @@ export function printFloor(
 									play.dispatched,
 									reply,
 									step,
+									now,
 									packetContents(play.preview, true),
 								);
 								break;

@@ -347,9 +347,11 @@ function store(m, phase) {
 	if (phase > 0 && phase < 5) parcel(m, 0, phase === 4 ? 0 : 10, lift + 4, ocean);
 }
 
-// A source remains on its table under the two optics. The second table
-// surfaces with a copy, then returns to the well behind the front edge.
-function clone(m, phase) {
+// The left reader scans an empty request. Only the returning edition
+// drives the right head. The one real copy rides the outboard blue tray,
+// never a second, permanent copy baked into the idling tool.
+function clone(m, phase, route) {
+	const output = route === 'return';
 	shoe(m, jade, phase);
 	m.block(0, -13, 16, 39, 12, 13, pine);
 	for (const side of [-1, 1]) {
@@ -358,11 +360,12 @@ function clone(m, phase) {
 		m.post(x, -11, 28, 7.2, 15, jade);
 		m.post(x, -11, 43, 7, 1.5, nickel);
 		m.block(x, -2, 39, 11, 20, 6, sage);
-		const k = (side < 0 ? [0, 5, 10, 3, 1, 0] : [0, 1, 3, 10, 6, 1])[phase];
+		const active = (side > 0) === output;
+		const k = active ? [0, 5, 11, 13, 8, 2][phase] : 0;
 		m.post(x, 7, 36 - k, 4.5, 5 + k, nickel);
 		m.post(x, 7, 36, 8.6, 10, jade);
 		m.post(x, 7, 37, 8.8, 1.2, steel);
-		m.post(x, 7, 43, 8.8, 1.3, pine);
+		m.post(x, 7, 43, 9.15, 1.3, pine);
 		m.post(x, 7, 46, 8.8, 1, nickel);
 		m.post(x, 7, 47, 6, 1, pine);
 		m.drum(x, 7, 48, 4.5, 1, k > 4 ? lamp(0x8afada) : finish(green));
@@ -370,9 +373,10 @@ function clone(m, phase) {
 		m.drum(x, 7, 33 - k, 5.6, 1.2, k > 4 ? lamp(0xb1ffe5) : finish(sage));
 		m.block(x, 7, 16.3, 17, 17, 1, steel);
 		m.block(x, 7, 17.3, 15, 15, 1, ink);
+		// Recessed glass between the runners catches the descending lens.
+		for (const rail of [-6, 6]) m.block(x + rail, 7, 18.3, 1.5, 14, 1.1, nickel);
+		m.box(x, 7, 18.3, 9, 13, 0.8, k > 4 ? lamp(0x8afada) : finish(sage));
 	}
-	parcel(m, -10, 7, 18.3, jade);
-	if (phase >= 3) parcel(m, 10, 7, phase === 3 ? 13 : phase === 4 ? 18.3 : 14, jade);
 }
 
 // Bypass loop. No package is made, so the telltale runs back to its inlet.
@@ -547,14 +551,15 @@ const builders = {
 	filter,
 	store,
 };
-export function platformFrame(row, phase, width, height, ox, oy, size, route) {
+export function platformFrame(row, phase, width, height, ox, oy, size, route, reverse = false) {
 	return releaseFrame(
 		(m, first, move, scene) => {
 			const start = first();
 			builders[row](m, phase, route);
 			// Bake smaller, separately lit stock models at their native density.
-			if (size === 1) return;
 			for (let n = start; n < scene.children.length; ++n) {
+				if (row === 'clone') scene.children[n].renderOrder = reverse ? scene.children.length - n : n;
+				if (size === 1) continue;
 				scene.children[n].position.multiplyScalar(size);
 				scene.children[n].scale.multiplyScalar(size);
 			}
