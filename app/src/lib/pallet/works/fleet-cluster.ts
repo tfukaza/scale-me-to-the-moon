@@ -4,7 +4,7 @@ import { InfrastructureRun, type InfrastructureFrame } from '../../game/infrastr
 import { HostedPods } from './hosted-pods';
 import type { Mark } from './types';
 import { piece, requestSlip, type Piece, type RequestSlip } from '../../game/resources/order';
-import { pack } from './fleet-orders';
+import { pack, PackageNumbers } from './fleet-orders';
 import { deck, fit, mount, positions } from './fitting';
 import { Slip, type Fixture } from './fleet-model';
 
@@ -30,28 +30,28 @@ const size = pin(
 	2,
 	'units',
 	'Units per Pod',
-	'Each FFmpeg Pod takes one file. Four units halve the time for that file.',
+	'Each unit reserves one slot on the host. A worker with four units finishes one file in half the time.',
 	positions([1, 2, 4, 5, 10]),
 );
 const copies = pin(
 	1,
 	'replicas',
 	'Pods',
-	'Each Pod occupies its full footprint on one machine. A Pod that cannot fit waits.',
+	'Each Pod runs one FFmpeg worker in a container. It takes one file at a time. All its slots must fit on one host.',
 	positions([1, 2, 4, 5, 10]),
 );
 const web = pin(
 	1,
 	'replicas',
 	'Base Pods',
-	'Each ready copy can handle 88 seat checks per second. A new copy takes one second to start.',
+	'Each Pod runs one Node.js container in one host slot. It starts in 1 s and handles 88 seat checks per second.',
 	positions([1, 2, 3, 4]),
 );
 const spread = pin(
 	1,
 	'spread',
 	'Place Pods',
-	'Pack onto the busiest machine or favor a different host or power supply.',
+	'Kubernetes places each Pod on one host. Pack fills the busiest host first. Host spreads copies across machines. Zone favors separate power supplies.',
 	[
 		['Pack', 'pack'],
 		['Host', 'host'],
@@ -120,6 +120,7 @@ const limit = pin(
 	'Cap extra copies requested by the autoscaler. Base Pods are always requested.',
 	positions([2, 3, 4, 6, 10]),
 );
+for (const port of [size, copies, web, limit, on, off]) port.dialLabel = true;
 
 function thresholds(t: Targets): ClusterCard['targets'] {
 	const out: Array<ClusterCard['targets'][number]> = [];
@@ -244,8 +245,14 @@ function setup(card: ClusterCard, pins: readonly number[]) {
 }
 
 /** Read placement just after each controller tick. Only transitions create marks. */
-function placement(s: Slip, frame: InfrastructureFrame, plan: Infrastructure, prior?: InfrastructureFrame) {
-	const at = frame.now;
+function placement(
+	s: Slip,
+	frame: InfrastructureFrame,
+	plan: Infrastructure,
+	at: number,
+	inactive: (Mark | undefined)[],
+	prior?: InfrastructureFrame,
+) {
 	for (const [i, n] of frame.nodes.entries()) {
 		const h = plan.hosts[i],
 			old = prior?.nodes[i],
@@ -258,9 +265,15 @@ function placement(s: Slip, frame: InfrastructureFrame, plan: Infrastructure, pr
 		)
 			continue;
 		const label = h.id + ' · zone ' + h.zone;
-		if (n.phase === 'offline') s.mark(at, pad, 'off', i, label + ' lost power. Its Pods left service.');
+		// Power can return long before a host is ready to accept Pods.
+		// End the previous phase on the observed tick, including interrupted boots.
+		const last = inactive[i];
+		if (last) last.until = at;
+		inactive[i] = undefined;
+		if (n.phase === 'offline')
+			inactive[i] = s.mark(at, pad, 'off', i, label + ' lost power. Its Pods left service.');
 		else if (n.phase === 'starting')
-			s.mark(
+			inactive[i] = s.mark(
 				at,
 				pad,
 				'wait',
@@ -269,7 +282,8 @@ function placement(s: Slip, frame: InfrastructureFrame, plan: Infrastructure, pr
 				undefined,
 				Math.min(at + 1000 * n.seconds, s.duration),
 			);
-		else if (n.phase === 'idle') s.mark(at, pad, 'off', i, label + ' is idle and not leased.');
+		else if (n.phase === 'idle')
+			inactive[i] = s.mark(at, pad, 'off', i, label + ' is idle and not leased.');
 		else
 			s.mark(
 				at,
@@ -281,7 +295,7 @@ function placement(s: Slip, frame: InfrastructureFrame, plan: Infrastructure, pr
 					n.used +
 					'/' +
 					n.size +
-					' units occupied. ' +
+					' slots occupied. ' +
 					ready +
 					' of ' +
 					n.pods.length +
@@ -413,14 +427,8 @@ function traceRows(s: Slip, run: InfrastructureRun, second: number, packages?: M
 type Shipment = NonNullable<ClusterCard['shipment']>;
 
 class AssemblyOrders {
-	// Engine IDs also count provisioned Pods. Customers keep their package
-	// numbers when the player changes capacity and replays the same batch.
-	private readonly labels = new Map<number, number>();
+	readonly numbers = new PackageNumbers();
 	private readonly active = new Map<number, Mark>();
-	numberFor(id: number) {
-		if (!this.labels.has(id)) this.labels.set(id, this.labels.size + 1);
-		return this.labels.get(id)!;
-	}
 	start(work: Mark) {
 		this.active.set(work.key, work);
 	}
@@ -469,13 +477,22 @@ class AssemblyOrders {
 			this.s.focus.set('first', mark);
 		}
 	}
-	close() {
+	close(frame: InfrastructureFrame) {
+		const group = frame.groups[0];
+		const host = frame.nodes.length === 1 ? frame.nodes[0] : undefined;
+		// Show the scheduler's last observation beside the missed order.
+		// Only report a slot total if all the Pods compete for one machine.
+		const capacity = host ? host.id + ' · ' + host.used + '/' + host.size + ' slots · ' : '';
+		const blocked = group.pending
+			? capacity + group.ready + '/' + group.desired + ' Pods ready · ' + group.pending + ' pending'
+			: '';
 		for (const key of this.pending.keys()) {
 			const work = this.active.get(key);
 			const pad = work?.pad ?? 0;
 			const reason = work ? 'Still processing' : 'Waiting in RabbitMQ';
 			const mark = this.s.mark(this.s.duration, pad, 'drop', key, 'Package ' + key + ' · ' + reason);
-			mark.diagnosis = { pad, summary: mark.text };
+			// A package still in RabbitMQ must keep pointing to the queue.
+			mark.diagnosis = { pad, summary: work && blocked ? blocked : mark.text };
 			this.finish(mark);
 		}
 	}
@@ -522,7 +539,7 @@ function traceJobs(
 	const units = run.plan.workloads[0].units;
 	for (const stay of run.traffic.stays) {
 		if (stay.kind !== 'job') continue;
-		const key = orders?.numberFor(stay.id) ?? stay.id;
+		const key = orders?.numbers.numberFor(stay.id) ?? stay.id;
 		if (stay.node.startsWith('queue-')) {
 			if (inWindow(stay.arrive)) {
 				const queue = s.mark(
@@ -600,7 +617,7 @@ export function clusterRun(card: ClusterCard, pins: readonly number[], seed: num
 		run.onJob = (event, id, _time, _service, _host, pod) => {
 			if (event === 'assigned' && pod !== undefined) assigned.set(id, hosts.slot(pod));
 		};
-	hosts.fitted[1].tier = tier(plan.workloads[0].replicas);
+	// Replicas occupy the racks. Changing their count leaves the service machine unchanged.
 	for (let i = 2; i < hosts.fitted.length; i++) {
 		const fitting = hosts.fitted[i];
 		if (!fitting.host) fitting.offline = true;
@@ -624,6 +641,7 @@ export function clusterRun(card: ClusterCard, pins: readonly number[], seed: num
 		);
 
 	let previous: InfrastructureFrame | undefined;
+	const inactive: (Mark | undefined)[] = [];
 	let served = 0;
 	for (let second = 0; second < d.duration; second++) {
 		run.advanceTo(second * 1000 + 1);
@@ -631,7 +649,7 @@ export function clusterRun(card: ClusterCard, pins: readonly number[], seed: num
 		// The controller places whole Pods on its second boundary. Record
 		// those decisions before jobs start, even on a partly empty host.
 		for (const node of now.nodes) hosts.record(node, second * 1000);
-		placement(s, now, plan, previous);
+		placement(s, now, plan, second * 1000, inactive, previous);
 		if (now.waiting !== previous?.waiting && (now.waiting || previous?.waiting))
 			s.mark(
 				now.now,
@@ -668,8 +686,8 @@ export function clusterRun(card: ClusterCard, pins: readonly number[], seed: num
 				}
 		previous = now;
 	}
-	orders?.close();
 	const final = run.snapshot();
+	orders?.close(final);
 	const receipt = s.receipt(
 		card.targets,
 		{

@@ -33,7 +33,7 @@ const truck: LineCard = {
 	...dispatch,
 	cargo: 'order',
 	title: 'Shuttle pickup',
-	promise: '7 nozzles in 2 s · 5 tanks in 6 s',
+	promise: '7 nozzles ≤ 2 s each · 5 tanks ≤ 6 s each',
 	brief:
 		'Eight tanks wait. Two urgent nozzles arrive each second from 1 to 5 s. Each Celery worker finishes one part a second. Get 7 nozzles ready within 2 s each and 5 tanks within 6 s.',
 	lesson:

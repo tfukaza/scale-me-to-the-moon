@@ -70,6 +70,35 @@ it('charges for actual parts but requires the whole requested package', () => {
 	expect(boxes(play('shared-machine/2')).filter((m) => m.stage === 'Result')).toHaveLength(10);
 });
 
+it('explains why a second requested Pod gains no throughput on a full host', () => {
+	const single = play('shared-machine/2', [4, 0]);
+	const double = play('shared-machine/2', [4, 1]);
+	expect(single.checks[0].value).toBe(3);
+	expect(double.checks[0].value).toBe(3);
+	const miss = (r: Receipt) => r.marks[r.checks[0].focus!];
+	expect(miss(single).diagnosis?.summary).toContain('Still processing');
+	expect(miss(double).diagnosis).toEqual({ pad: 2, summary: 'H1 · 10/10 slots · 1/2 Pods ready · 1 pending' });
+	expect(miss(double).text).toContain('Package 4');
+	const queued = boxes(double).filter((m) => m.stage === 'Held' && m.pad === 0);
+	expect(queued).toHaveLength(6);
+	expect(queued.every((m) => m.diagnosis?.pad === 0 && m.diagnosis.summary.includes('RabbitMQ'))).toBe(true);
+	expect(play('shared-machine/2').checks[0].value).toBe(10);
+});
+
+it('labels the Pod controls and adds copies to host slots without growing the service tower', () => {
+	for (const card of juniorFleet.cards) {
+		if (card.kind !== 'cluster') continue;
+		for (const socket of card.sockets) if (socket.dial) expect(socket.dialLabel).toBe(true);
+	}
+	const single = play('keep-three/1', [0, 1, 0]);
+	const pair = play('keep-three/1', [1, 1, 0]);
+	const packed = play('keep-three/1', [1, 0, 0]);
+	expect([single, pair, packed].map((r) => r.checks.every(passes))).toEqual([false, true, false]);
+	expect(pair.fitted![1].tier).toBe(single.fitted![1].tier);
+	expect(pair.fitted![3].host!.placements[0].pods).toHaveLength(1);
+	expect(packed.fitted![3].host!.placements[0].pods).toHaveLength(0);
+});
+
 it('requires the requested blueprint revision even when healthy Pods return on time', () => {
 	const card = byName.get('keep-three/2')!;
 	if (card.kind !== 'cluster') throw Error('Expected Pod placement');

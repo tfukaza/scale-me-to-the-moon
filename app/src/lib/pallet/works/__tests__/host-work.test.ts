@@ -27,7 +27,7 @@ for (const [id, machine, cost] of [
 		expect(metrics([0, 0, 1, 1, 0])).toEqual([4, 3, 14]);
 		const fast = run([0, 0, 1, 1, 2]);
 		expect(fast.marks.find(m => m.key === 3 && m.pad === 2 && m.op === 'work')?.text)
-			.toContain('Wait ' + (cost / 2 + 4) + ' ms');
+			.toContain('Picked up after ' + (cost / 2 + 4) + ' ms');
 		expect(metrics([0, 0, 2, 1, 0])).toEqual([4, 4, 20]);
 	});
 	it('reserves equal work per piece, with a real accept and broker trip', () => {

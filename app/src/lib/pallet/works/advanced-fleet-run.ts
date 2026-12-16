@@ -4,7 +4,7 @@ import { connects, type Transit } from '../../game/infrastructure/regions';
 import { piece, requestSlip, type Piece, type RequestSlip } from '../../game/resources/order';
 import { Slip } from './fleet-model';
 import { cableKey } from './cable-key';
-import { pack } from './fleet-orders';
+import { pack, PackageNumbers } from './fleet-orders';
 import type { Cluster } from './advanced-fleet-cluster';
 import { HostedPods, occupants } from './hosted-pods';
 import type { ScheduleEntry } from './schedule-trace';
@@ -78,11 +78,12 @@ function backlog(
 
 /** Measure one customer job across redeliveries. Only a settled output can earn credit. */
 function jobs(card: Cluster, run: InfrastructureRun, slip: Slip, hosts: HostedPods) {
+	const numbers = new PackageNumbers();
 	const parcels = new Map<number, Parcel>();
 	const interruptions = new Map<string, Mark>();
 	let completed = 0;
 	const queue = card.queue!;
-	function finish(id: number, parcel: Parcel, at: number, from?: number) {
+	function finish(parcel: Parcel, at: number, from?: number) {
 		const arrived = from !== undefined;
 		const contents = arrived ? parcel.request.order.actual : [];
 		const mark = pack(
@@ -90,7 +91,7 @@ function jobs(card: Cluster, run: InfrastructureRun, slip: Slip, hosts: HostedPo
 				at,
 				0,
 				arrived ? 'reply' : 'drop',
-				id,
+				parcel.step.key,
 				parcel.request.address + (arrived ? ' finished at ' + at + ' ms.' : ' still owed at close.'),
 				from,
 			),
@@ -115,15 +116,16 @@ function jobs(card: Cluster, run: InfrastructureRun, slip: Slip, hosts: HostedPo
 	run.onJob = (event, id, at, service, node, pod, start, due) => {
 		const machine = hosts.pads.get(node ?? '');
 		const worker = card.workerPads?.[service] ?? machine;
-		const label = service + ' #' + id;
+		const key = numbers.numberFor(id);
+		const label = service + ' #' + key;
 		if (event === 'queued') {
 			const batch = card.batches![service];
-			const incoming = batch.contents.map((part) => piece(part, id));
-			const step = slip.mark(at, queue, 'wait', id, label + ' waiting in RabbitMQ.', 0, slip.duration);
+			const incoming = batch.contents.map((part) => piece(part, key));
+			const step = slip.mark(at, queue, 'wait', key, label + ' waiting in RabbitMQ.', 0, slip.duration);
 			parcels.set(id, {
 				service,
 				request: requestSlip(at, 'Create', 'Package', label, incoming),
-				wanted: batch.wanted.map((part) => piece(part, id)),
+				wanted: batch.wanted.map((part) => piece(part, key)),
 				step,
 			});
 			return;
@@ -134,9 +136,9 @@ function jobs(card: Cluster, run: InfrastructureRun, slip: Slip, hosts: HostedPo
 			// The scheduler reserves a Pod at dispatch. Its motor starts
 			// after the actual four-millisecond transfer to the host.
 			if (worker !== machine)
-				slip.mark(at, worker!, 'work', id, label + ' dispatched to ' + node + '.', queue);
+				slip.mark(at, worker!, 'work', key, label + ' dispatched to ' + node + '.', queue);
 			parcel.step = slip.mark(
-				start!, machine!, 'work', id, node + ' received ' + label + '.',
+				start!, machine!, 'work', key, node + ' received ' + label + '.',
 				worker === machine ? queue : worker, slip.duration,
 			);
 			parcel.step.departed = at;
@@ -147,7 +149,7 @@ function jobs(card: Cluster, run: InfrastructureRun, slip: Slip, hosts: HostedPo
 				at,
 				queue,
 				'wait',
-				id,
+				key,
 				label + ' interrupted on ' + node + '. Same stamp back in the queue.',
 				worker,
 				slip.duration,
@@ -158,12 +160,12 @@ function jobs(card: Cluster, run: InfrastructureRun, slip: Slip, hosts: HostedPo
 			}
 		} else {
 			if (node) hosts.released(node, at);
-			finish(id, parcel, at, worker);
+			finish(parcel, at, worker);
 			parcels.delete(id);
 		}
 	};
 	return () => {
-		for (const [id, parcel] of parcels) finish(id, parcel, slip.duration);
+		for (const parcel of parcels.values()) finish(parcel, slip.duration);
 		return completed;
 	};
 }

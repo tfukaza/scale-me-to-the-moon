@@ -116,6 +116,25 @@ it('keeps a surviving Pod ready while the evacuated Pod starts on H2', () => {
 	}
 });
 
+it('restores power to an empty rack before its host can serve again, even on rewind', () => {
+	const play = new Playback(chapter('keep-three/1'), [3, 0, 0]);
+	const h1 = play.stations[2];
+	const frame = rack(play, 2);
+	expect(frame(5999).filter((s) => web.map(tile).includes(s))).toHaveLength(2);
+	expect(h1.loss).toBeUndefined();
+	frame(6000);
+	expect(h1.loss).toMatchObject({ at: 6000, until: 12000 });
+	expect(frame(12000)).toEqual([tile(base[0]), tile(empty[0]), tile(empty[0])]);
+	expect(h1.loss).toBeUndefined();
+	expect(h1.waiting[0].text).toContain('8 s until ready');
+	frame(11999);
+	expect(h1.loss?.op).toBe('off');
+	expect(h1.waiting).toHaveLength(0);
+	frame(14500);
+	expect(h1.loss).toBeUndefined();
+	expect(h1.waiting).toHaveLength(1);
+});
+
 it('fits the third socket on a wide H2 plate throughout startup', () => {
 	const frame = rack(new Playback(chapter('opening-night/1'), [3, 0, 4, 1, 1, 1]), 3);
 	expect(frame(7999)).toEqual([tile(base[1]), ...Array(3).fill(tile(boot[0]))]);

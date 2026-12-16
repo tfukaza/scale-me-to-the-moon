@@ -189,7 +189,7 @@ export function runJobs(batch: Batch, plan: StationPlan, seed: number, tape: Tap
 				if (job.queued) job.queued.until = job.queued.at < at ? at : undefined;
 				const label = w.kind + ' #' + w.key;
 				const turn = source.lastTurn < 0 ? '' : ' · Turn ' + (source.lastTurn + 1);
-				const info = w.credit ? ' · Try ' + job.attempts : ' · Wait ' + ms(at - job.eligible) + ' ms';
+				const info = w.credit ? ' · Try ' + job.attempts : ' · Picked up after ' + ms(at - job.eligible) + ' ms';
 				const done = at + transfer + service;
 				const receive = (arrival: number) => {
 					const pickup = tape.record(arrival, pad, 'work', w.key, label + turn + info, 1, done);

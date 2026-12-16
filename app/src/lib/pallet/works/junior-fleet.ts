@@ -15,31 +15,31 @@ const loads: Record<string, ClusterOrder[]> = {
 	'shared-machine': [
 		[
 			'One urgent launch',
-			'RabbitMQ gets one five-part launch package at 1 s. One unit processes a part in 2 s. Fit Pods on a ten-unit host and finish by 6.1 s.',
+			'At 1 s RabbitMQ gets one job to assemble five launch parts. Each Pod runs one worker. H1 has ten slots. One unit takes one slot and processes a part in 2 s. Finish by 6.1 s.',
 			{ ...assemblies, due: 6100 },
 		],
 		[
 			'Ten launches',
-			'Ten crews send five parts each at 1 s. Each Pod handles one package at a time. Finish all ten on the same ten units by 12 s.',
+			'Ten crews send five parts each at 1 s. Each worker assembles one package at a time. Fit the Pods into H1’s ten slots and finish all ten packages by 12 s.',
 			{ ...assemblies, due: 12000 },
 		],
 	],
 	'keep-three': [
 		[
 			'A host goes dark',
-			'170 crews a second want a Sky blueprint within 200 ms. H1 loses power from 6 to 12 s. Each host has space for two Node.js Pods.',
+			'170 crews a second want a Sky blueprint within 200 ms. Each host fits two Node.js Pods. H1 loses power at 6 s. Power returns at 12 s, then H1 takes 8 s to boot.',
 			web,
 		],
 		[
 			'A zone goes dark',
-			'160 crews a second want a Sky blueprint within 200 ms. Zone A goes dark from 6 to 12 s. H1 uses A. Decide which hosts can answer.',
+			'160 crews a second want a Sky blueprint within 200 ms. H1 uses zone A. The zone loses power from 6 to 12 s. Affected hosts need another 8 s to boot.',
 			web,
 		],
 	],
 	'recover-data': [
 		[
 			'Find package 17',
-			'Save a capsule and solar array at 2 s. Read package 17 at 6 and 10 s. The process crashes at 4 s. The whole Pod leaves at 7 s. Only H1 is installed.',
+			'Save a capsule and solar array at 2 s. Read package 17 at 6 and 10 s. The database container restarts in its Pod at 4 s. Kubernetes replaces the Pod at 7 s. Only H1 is installed.',
 			disk,
 		],
 		[

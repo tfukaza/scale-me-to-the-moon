@@ -94,6 +94,19 @@ it('keeps the original package and charges work for actual contents', () => {
 	expect(spot.marks.filter((m) => m.request)).toHaveLength(6);
 	expect(spot.marks.some((m) => m.text.includes('interrupted'))).toBe(true);
 });
+it('keeps the same six customer numbers through provisioning, dispatch, reclaim and delivery', () => {
+	for (const pins of [cards[0].start, [1, 0, 1, 2, 0, 0, 0], [1, 1, 1, 1, 0, 0, 0], [1, 1, 1, 2, 0, 0, 0]]) {
+		const { marks } = play(0, pins);
+		const shipped = marks.filter((m) => m.request);
+		expect(shipped.map((m) => m.key).sort()).toEqual([1, 2, 3, 4, 5, 6]);
+		for (const m of shipped) {
+			expect(m.request!.address).toBe('video #' + m.key);
+			const history = marks.filter((step) => step.text.includes(m.request!.address));
+			expect(history[0].text).toContain('waiting in RabbitMQ');
+			expect(history.every((step) => step.key === m.key)).toBe(true);
+		}
+	}
+});
 it('separates recurrent worker availability from logging and from arrivals', () => {
 	expect(values(1)).toEqual([100, 10, 3400, 7.7]);
 	expect(values(1, [1, 1, 1, 2, 1, 0, 2])).toEqual([100, 8, 3400, 7.7]);

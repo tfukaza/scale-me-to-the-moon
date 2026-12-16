@@ -230,6 +230,7 @@ const nightDesk: StampCard[] = [
 		...night,
 		goal: 2,
 		title: 'Two worker badges',
+		promise: '8 deliveries · ' + audit.length + ' permission checks',
 		brief:
 			'Keep eight deliveries working. Stock checks and edits go to desk A. Only job A may clone the tank report. Job B works at another shop. Only Ada can replace the cone.',
 		lesson:
@@ -242,6 +243,7 @@ const nightDesk: StampCard[] = [
 		...night,
 		goal: 3,
 		title: 'Address rush',
+		promise: '30 redirects · 18 cones in 200 ms each',
 		brief:
 			'Each second 41 redirects reach A before two cone orders go through the sorter. Over ten waves, deliver 30 address capsules and 18 cones within 200 ms each. Keep routing and permissions intact.',
 		lesson:
