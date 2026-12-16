@@ -330,7 +330,7 @@
 			"Stale citations": 0,
 			"Private passages": 0
 		},
-		"digest": "97e46eef5cdabeec"
+		"digest": "78567d937711320e"
 	},
 	"knowledge-assistant-launch | - | starter | 4919": {
 		"passed": false,
@@ -343,7 +343,7 @@
 			"Stale citations": 0,
 			"Private passages": 0
 		},
-		"digest": "c71815ef8bfaeb4e"
+		"digest": "9ed92c9334d8311b"
 	},
 	"knowledge-assistant-launch | - | solved | 7143": {
 		"passed": true,
@@ -356,7 +356,7 @@
 			"Stale citations": 0,
 			"Private passages": 0
 		},
-		"digest": "5bd7476db3e193f9"
+		"digest": "25689a7bdf582b5f"
 	},
 	"knowledge-assistant-launch | - | solved | 4919": {
 		"passed": true,
@@ -369,7 +369,7 @@
 			"Stale citations": 0,
 			"Private passages": 0
 		},
-		"digest": "65eef86da4ceca37"
+		"digest": "8747ab7bcfbf8f4f"
 	},
 	"knowledge-assistant-incident | - | starter | 7143": {
 		"passed": false,
@@ -382,7 +382,7 @@
 			"Stale citations": 2,
 			"Private passages": 2
 		},
-		"digest": "29af0eb218d60f8b"
+		"digest": "c8522a1fa189fe47"
 	},
 	"knowledge-assistant-incident | - | starter | 4919": {
 		"passed": false,
@@ -395,7 +395,7 @@
 			"Stale citations": 2,
 			"Private passages": 2
 		},
-		"digest": "06c1f3b2232bf765"
+		"digest": "8886e71fb62f9aee"
 	},
 	"knowledge-assistant-incident | - | solved | 7143": {
 		"passed": true,
@@ -408,7 +408,7 @@
 			"Stale citations": 0,
 			"Private passages": 0
 		},
-		"digest": "1de9b52c56adb983"
+		"digest": "6189ca11046b121c"
 	},
 	"knowledge-assistant-incident | - | solved | 4919": {
 		"passed": true,
@@ -421,7 +421,7 @@
 			"Stale citations": 0,
 			"Private passages": 0
 		},
-		"digest": "fce5b22c5deb33f3"
+		"digest": "21ac8e11c5a953eb"
 	},
 	"llm-serving-launch | - | starter | 7143": {
 		"passed": false,

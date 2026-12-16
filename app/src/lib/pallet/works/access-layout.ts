@@ -43,11 +43,12 @@ export interface AccessCosts {
  * layouts have to wait for the lookup before acting on its result. */
 export function accessProgram(layout: AccessLayout, costs: AccessCosts): SearchProgram {
 	const cpu = { filter: 0, clone: 1, forward: 2 };
+	const stop = (tool: keyof typeof cpu) => ({ cpu: cpu[tool], probe: tool === 'clone', check: tool === 'filter' });
 	function path(saved: boolean, denied: boolean) {
 		const route = accessPath(layout, saved, denied);
 		const first = route?.first ?? 'forward';
-		const stops = [{ cpu: cpu[first], probe: first === 'clone' }];
-		if (route?.next) stops.push({ cpu: cpu[route.next], probe: route.next === 'clone' });
+		const stops = [stop(first)];
+		if (route?.next) stops.push(stop(route.next));
 		return stops;
 	}
 	return {

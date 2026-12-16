@@ -132,13 +132,15 @@ it('expires a short-lived Staff answer without another visit and preserves a hit
 	const card = staffAI.cards[4];
 	if (card.load.kind !== 'search') throw Error('Expected a search');
 	const first = card.load.orders[0];
-	for (const lead of [0, 1]) {
-		// Clone alone fills at 460 ms. The second admission includes 5 ms of jitter.
-		const load = { ...card.load, orders: [first, { ...first, at: 2455 - lead }] };
+	for (const lead of [1, 0, -27]) {
+		// Clone alone fills at 460 ms. The next probe reaches Redis
+		// after 5 ms of jitter, two 4 ms flights and 20 ms at Clone.
+		const load = { ...card.load, orders: [first, { ...first, at: 2427 - lead }] };
 		const r = staffAI.run({ ...card, load }, [0, 0, 0, 0, 1, 0, 0], 7143);
 		const lookup = r.marks.find((m) => m.pad === 3 && m.key === 2 && m.op === 'read')!;
-		expect(lookup.version).toBe(lead ? 1 : undefined);
-		expect(lookup.shelf).toHaveLength(lead);
+		expect(lookup.at).toBe(2460 - lead);
+		expect(lookup.version).toBe(lead > 0 ? 1 : undefined);
+		expect(lookup.shelf).toHaveLength(lead > 0 ? 1 : 0);
 	}
 });
 

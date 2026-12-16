@@ -66,22 +66,26 @@ function search(requests: Workload['requests'], settings: Partial<Workload> = {}
 }
 
 it('charges every overlapping miss and exposes only completed answers, including at the fill timestamp', () => {
-	const { run, reads, fills } = search([0, 100, 379, 380, 381].map((at) => request(at)));
+	// The probe reaches Redis 48 ms after arrival. Request 2 gets a
+	// miss at 379 ms, but request 3 sees the completed fill at 380 ms.
+	const { run, reads, fills } = search([0, 100, 331, 332, 379].map((at) => request(at)));
 	run.advanceTo(380);
 	expect(fills).toEqual([]);
-	expect(run.metrics()).toMatchObject({ Tokens: 1200, 'Correct outcomes': 0 });
-	run.advanceTo(382);
+	// The third miss has not reached the index yet.
+	expect(run.metrics()).toMatchObject({ Tokens: 800, 'Correct outcomes': 0 });
+	run.advanceTo(381);
 	expect(fills).toEqual([{ id: 0, end: 380, stored: { key: 57, version: 1, expires: 1380 } }]);
-	expect(reads.map((r) => [r.cached, r.end])).toEqual([
-		[false, 380],
-		[false, 480],
-		[false, 759],
-		[true, 440],
-		[true, 441],
+	expect(reads.find((r) => r.id === 3)?.hit).toEqual(fills[0].stored);
+	run.advanceTo(428);
+	expect([...reads].sort((a, b) => a.id - b.id).map((r) => [r.timing.cache?.start, r.cached, r.end])).toEqual([
+		[48, false, 380],
+		[148, false, 480],
+		[379, false, 711],
+		[380, true, 392],
+		[427, true, 439],
 	]);
-	expect(reads[3].hit).toEqual(fills[0].stored);
 	run.advanceTo(3000);
-	expect(fills.map((f) => f.end)).toEqual([380, 480, 759]);
+	expect(fills.map((f) => f.end)).toEqual([380, 480, 711]);
 	expect(run.metrics()).toMatchObject({ Tokens: 1200, 'Correct outcomes': 5, 'Latency p95 (ms)': 380 });
 });
 
@@ -118,11 +122,13 @@ it('evicts an existing answer before same-time reads and still exposes a stale s
 });
 
 it('starts TTL at completed scan and never writes on a denial, unavailable cache or unfinished request', () => {
-	const requests = [request(0), request(1959), request(1960)];
+	const requests = [request(0), request(1911), request(1912), request(1959)];
 	const { run, reads, fills } = search(requests, { index: undefined });
 	run.advanceTo(3000);
-	expect(reads.map((r) => r.cached)).toEqual([false, true, false]);
-	expect(fills.map((f) => f.stored.expires)).toEqual([1960, 3920]);
+	expect(reads.map((r) => [r.timing.cache?.start, r.cached])).toEqual([
+		[48, false], [1959, true], [1960, false], [2007, false],
+	]);
+	expect(fills.map((f) => f.stored.expires)).toEqual([1960, 3872, 3919]);
 	for (const settings of [{ read: 'deny' as const }, { cache: undefined }, { duration: 380 }]) {
 		const trial = search(requests, settings);
 		trial.run.advanceTo(3000);
@@ -135,7 +141,7 @@ it('does not displace another live answer to reserve a future fill', () => {
 	const warm = Array.from({ length: defaultCachePolicy.entries }, (_, key) => request(0, key));
 	const { run, reads } = search([...warm, request(381, 100), request(382, 0), request(762, 1)]);
 	run.advanceTo(3000);
-	expect(reads.slice(-3).map((r) => r.cached)).toEqual([false, true, false]);
+	expect(reads.slice(-3).sort((a, b) => a.id - b.id).map((r) => r.cached)).toEqual([false, true, false]);
 });
 
 it('fits both return legs and a concurrent fill inside the measured lookup cost', () => {
@@ -245,4 +251,79 @@ it('releases the first CPU during a remote probe and never books the second CPU 
 		[400, 404, false], [407, 411, false], [415, 419, true], [419, 423, true],
 	]);
 	expect(run.metrics().Tokens).toBe(800);
+});
+
+const probe = { cpu: 0, probe: true };
+const check = { cpu: 1, probe: false, check: true };
+const cloneFirst = {
+	stages: [{ serviceMs: 20 }, { serviceMs: 20 }],
+	hit: [probe],
+	miss: [probe, check],
+	refusal: [probe, check],
+};
+
+it.each([
+	[332, 360, false, 380, true],
+	[1332, 1360, true, 1380, false],
+] as const)('samples the cache after waiting for a busy Clone at %i ms', (arrival, early, first, late, second) => {
+	// The first result is stored at 380 ms and expires at 1380 ms.
+	// Both later requests arrive together. Only the second waits for CPU.
+	const { run, reads, fills } = search([request(0), request(arrival), request(arrival)], {
+		localSearch: cloneFirst,
+		checkHits: false,
+	});
+	run.advanceTo(3000);
+	expect(fills[0].stored.expires).toBe(1380);
+	for (const [id, at, cached] of [[1, early, first], [2, late, second]] as const) {
+		const read = reads.find((r) => r.id === id)!;
+		expect(read.timing.cache?.start).toBe(at);
+		expect(read.cached).toBe(cached);
+		expect(read.timing.localWork).toHaveLength(cached ? 1 : 2);
+		expect(read.timing.localWork?.[0].start).toBe(at - 24);
+		expect(read.end).toBe(at + (cached ? 12 : 352));
+	}
+	expect(run.metrics()).toMatchObject({ Tokens: 800, 'Correct outcomes': 3 });
+});
+
+it.each([8, 9])('applies an edit at the probe and checks the index on its own leg after %i ms lag', (lag) => {
+	const change = { at: 500, edited: 57, revoked: 66, lag };
+	const { run, reads, fills, purges } = search([request(0), request(452)], { change });
+	run.advanceTo(3000);
+	expect(purges[0].removed).toBe(fills[0].stored);
+	expect(reads[1]).toMatchObject({
+		cached: false,
+		current: 2,
+		version: lag === 8 ? 2 : 1,
+		timing: { cache: { start: 500 }, source: { start: 512 } },
+	});
+	expect(run.metrics()['Stale citations']).toBe(lag === 8 ? 0 : 1);
+});
+
+it('preserves a selected answer during a purge but a queued caller must fetch the edited source', () => {
+	const { run, reads, purges } = search([request(0), request(470), request(470)], {
+		localSearch: cloneFirst,
+		checkHits: false,
+		change: { at: 500, edited: 57, revoked: 66, lag: 10 },
+	});
+	run.advanceTo(3000);
+	expect(reads[1]).toMatchObject({ hit: purges[0].removed, current: 1, end: 510 });
+	expect(reads[2]).toMatchObject({ cached: false, version: 2, current: 2, timing: { cache: { start: 518 } } });
+	expect(run.metrics()['Stale citations']).toBe(0);
+});
+
+it('checks membership when Filter starts and keeps a refused caller away from Redis', () => {
+	const localSearch = { ...cloneFirst, hit: [check, probe], miss: [check, probe], refusal: [check] };
+	const { run, reads } = search([request(0), request(476), request(476)], {
+		localSearch,
+		change: { at: 500, edited: 66, revoked: 57, lag: 10 },
+	});
+	run.advanceTo(3000);
+	const allowed = reads.find((r) => r.id === 1)!;
+	expect(allowed.timing.localWork?.[0]).toEqual({ start: 480, end: 500 });
+	expect(allowed.cached).toBe(true);
+	const refused = reads.find((r) => r.id === 2)!;
+	expect(refused.timing.localWork).toEqual([{ start: 500, end: 520 }]);
+	expect(refused.timing.cache).toBeUndefined();
+	expect(refused.timing.source).toBeUndefined();
+	expect(run.metrics()).toMatchObject({ 'Correct outcomes': 3, 'Private passages': 0, Tokens: 400 });
 });

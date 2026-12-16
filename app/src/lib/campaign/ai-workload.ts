@@ -2,7 +2,7 @@ import { ModuleLine, type ModuleStage, type ModuleInterval } from '../game/resou
 import { Engine } from '../game/engine/engine';
 import { Reservations } from '../game/resources/reservations';
 import { fill, lookup } from '../game/resources/cache';
-import { messageHopMs as hop } from '../game/traffic';
+import { messageHopMs as hop, type Packet } from '../game/traffic';
 import { defaultCachePolicy } from '../factory/cache-policy';
 import type { FloorState } from '../factory/floor-state';
 
@@ -28,6 +28,7 @@ export interface SearchVisit {
 interface SearchStop {
 	readonly cpu: number;
 	readonly probe: boolean;
+	readonly check?: boolean;
 }
 type SearchPath = readonly SearchStop[];
 export interface SearchProgram {
@@ -46,49 +47,9 @@ export interface SearchTiming {
 	readonly end: number;
 }
 
-/** The quoted lookup costs include both fiber legs. Cache admission is
- * decided from the request snapshot. Its result returns before a miss
- * goes to storage, and the final fill travels alongside the client reply. */
-export function searchTiming(
-	at: number,
-	plan: { cache: boolean; index: boolean; checkHits: boolean },
-	cached: boolean,
-	denied: boolean,
-	modules?: { program: SearchProgram; line: ModuleLine },
-): SearchTiming {
-	const visit = (depart: number, span: number): SearchVisit => ({
-		depart,
-		start: depart + hop,
-		finish: depart + span - hop,
-		returned: depart + span,
-	});
-	let localWork: ModuleInterval[] | undefined;
-	let cache: SearchVisit | undefined;
-	let appEnd: number;
-	if (modules) {
-		const { program, line } = modules;
-		const path = denied ? program.refusal : cached ? program.hit : program.miss;
-		localWork = [];
-		appEnd = at + hop;
-		for (const stop of path) {
-			const step = line.reserveStage(stop.cpu, Math.max(appEnd, cache?.returned ?? 0));
-			localWork.push(step);
-			appEnd = step.end;
-			if (stop.probe) cache = visit(appEnd, answerLookupMs);
-		}
-	} else {
-		// A fixed-service API has a single quoted budget. Its response
-		// window includes the lookup allowance even on an early refusal.
-		appEnd = at + hop + 40;
-		if (plan.cache) {
-			if (denied && plan.checkHits) appEnd += answerLookupMs;
-			else cache = visit(appEnd, answerLookupMs);
-		}
-	}
-	const ready = Math.max(appEnd, cache?.returned ?? 0);
-	const source = denied || cached ? undefined : visit(ready, plan.index ? 320 : 900);
-	const reply = source?.returned ?? ready;
-	return { appEnd, localWork, cache, source, reply, end: reply + hop };
+/** Quoted service spans include both fiber legs. */
+function visit(depart: number, span: number): SearchVisit {
+	return { depart, start: depart + hop, finish: depart + span - hop, returned: depart + span };
 }
 
 // Optional observations carry the actual reservation and lookup result to replay.
@@ -228,8 +189,7 @@ export class AIWorkload {
 			});
 
 		this.readings['Lease ($/hr)'] = plan.lease;
-		// A search samples the source and cache at admission. At equal
-		// times apply the scheduled edit and completed fills before reads.
+		// All search samples run after same-time edits and deliveries.
 		for (let i = 0; i < plan.requests.length; i++)
 			this.engine.schedule(
 				plan.requests[i].at + Math.floor(this.engine.random() * plan.jitter),
@@ -255,7 +215,7 @@ export class AIWorkload {
 		const answer = r.generated;
 		let stored: StoredAnswer | undefined;
 		// A purge fences generations already in flight for this key. Compare
-		// the source at admission, not the revision a lagging index returned.
+		// the source at lookup, not the revision a lagging index returned.
 		if (answer && (!this.plan.invalidate || answer.current === this.sourceRevision(answer.key))) {
 			stored = { key: answer.key, version: answer.version, expires: r.end + this.plan.ttl };
 			fill(this.answers, answer.key, stored, r.end, defaultCachePolicy.entries);
@@ -272,7 +232,7 @@ export class AIWorkload {
 	}
 	private arrive(at: number, i: number) {
 		this.plan.observe?.arrive(i, at);
-		const { route, kind, change } = this.plan;
+		const { route, kind } = this.plan;
 		const [fiber, app, target] = route;
 		const pool = kind === 'inference';
 		if (!target || (pool && !this.fleet.length)) return;
@@ -284,67 +244,9 @@ export class AIWorkload {
 		const { archive, output, label, key } = this.plan.requests[i];
 		const r: Result = { id: i, start: at, end: at + 48, first: 0, label: '', detail: '', correct: true };
 		if (kind === 'search') {
-			const revoked = !!change && key === change.revoked && at >= change.at;
-			const { cache, index } = this.plan;
-			const blocked = this.plan.read === 'deny' || (revoked && this.plan.read === 'member');
-			const copy = cache && !(blocked && this.plan.checkHits) ? lookup(this.answers, key, at) : undefined;
-			const cached = !!copy;
-			const deny = blocked && (this.plan.checkHits || !cached);
-			const timing = searchTiming(
-				at,
-				{ cache: !!cache, index: !!index, checkHits: this.plan.checkHits },
-				cached,
-				deny,
-				this.modules,
-			);
 			r.label = label;
-			if (timing.localWork) {
-				// Record only the visits that actually ran, even when a
-				// refusal short-circuits both remote destinations.
-				let arrival = at + hop;
-				for (const { start, end } of timing.localWork) {
-					t.stay(packet, app, arrival, start, end);
-					arrival = end;
-					const probe = timing.cache;
-					if (cache && probe?.depart === end)
-						arrival = t.visit(packet, app, cache, end, probe.finish - probe.start);
-				}
-				const origin = timing.source;
-				if (origin) t.visit(packet, app, index ?? target, origin.depart, origin.finish - origin.start);
-				t.leg(packet, fiber, app, timing.reply, timing.end, true);
-			} else {
-				// The installed equipment simulator records one-way service
-				// budgets. Keep its original traffic journal for old replays.
-				t.stay(packet, app, at + hop, at + hop, at + 44);
-				t.leg(packet, app, target, at + 44, at + 48);
-				const sourceAt = timing.source ? timing.source.start : timing.end;
-				if (cache) {
-					t.leg(packet, app, cache, r.end, r.end + hop);
-					t.stay(packet, cache, r.end + hop, r.end + hop, sourceAt);
-				}
-				if (timing.source && index) {
-					t.leg(packet, app, index, sourceAt, sourceAt + hop);
-					t.stay(packet, index, sourceAt + hop, sourceAt + hop, timing.end);
-				}
-				t.stay(packet, target, at + 48, at + 48, at + 48 + (index || cached ? 0 : 900));
-			}
-			r.end = timing.end;
-			const current = this.sourceRevision(key);
-			const version = cached ? copy.version : key === change?.edited && index ? this.indexed : current;
-			if (timing.source) {
-				m.Tokens += 400;
-				if (cache) r.generated = { key, version, current };
-			}
-			this.plan.observe?.lookup(i, revoked, deny, cached, version, current, r.end, copy, timing);
-			if (revoked && !deny) m['Private passages']++;
-			if (!deny && version !== current) m['Stale citations']++;
-			r.correct = revoked ? deny : !deny && version === current;
-			if (r.correct) m['Correct decisions (%)'] = round((++this.hits * 100) / this.plan.requests.length);
-			r.detail = deny
-				? 'Denied'
-				: revoked
-					? 'Private draft'
-					: (cached ? 'Cache' : index ? 'Index' : 'Scan') + ' v' + version;
+			this.search(r, packet, key);
+			return;
 		} else {
 			const source = this.source(!archive);
 			if (!source) return;
@@ -367,6 +269,106 @@ export class AIWorkload {
 			r.detail = 'First +' + (r.first - at) + ' ms';
 		}
 		this.engine.schedule(r.end, { result: r });
+	}
+	private search(r: Result, packet: Packet, key: number) {
+		const { cache, index, change, read, checkHits, route, observe } = this.plan;
+		const [fiber, app, target] = route;
+		const t = this.traffic;
+		const modules = this.modules;
+		const localWork: ModuleInterval[] | undefined = modules ? [] : undefined;
+		const restricted = (at: number) => !!change && key === change.revoked && at >= change.at;
+		const sample = (at: number, resume: () => void) => this.engine.schedule(at, { resume }, 'sample');
+		let revoked = restricted(r.start);
+		const blocked = () => read === 'deny' || (revoked && read === 'member');
+		let appEnd = r.start + hop;
+		let probe: SearchVisit | undefined;
+		let hit: StoredAnswer | undefined;
+		let checkedRevision: number | undefined;
+
+		const resolve = (timing: SearchTiming, denied: boolean) => {
+			const m = this.readings;
+			const current = checkedRevision ?? this.sourceRevision(key);
+			const version = hit?.version ?? (key === change?.edited && index ? this.indexed : current);
+			r.end = timing.end;
+			if (timing.source) {
+				m.Tokens += 400;
+				if (cache) r.generated = { key, version, current };
+			}
+			observe?.lookup(r.id, revoked, denied, !!hit, version, current, r.end, hit, timing);
+			if (revoked && !denied) m['Private passages']++;
+			if (!denied && version !== current) m['Stale citations']++;
+			r.correct = revoked ? denied : !denied && version === current;
+			if (r.correct) m['Correct decisions (%)'] = round((++this.hits * 100) / this.plan.requests.length);
+			r.detail = denied
+				? 'Denied'
+				: revoked
+					? 'Private draft'
+					: (hit ? 'Cache' : index ? 'Index' : 'Scan') + ' v' + version;
+			this.engine.schedule(r.end, { result: r });
+		};
+		const respond = () => {
+			const denied = blocked() && (checkHits || !hit);
+			const ready = Math.max(appEnd, probe?.returned ?? 0);
+			const source = denied || hit ? undefined : visit(ready, index ? 320 : 900);
+			const reply = source?.returned ?? ready;
+			const timing = { appEnd, localWork, cache: probe, source, reply, end: reply + hop };
+			if (modules) {
+				if (source) t.visit(packet, app, index ?? target, source.depart, source.finish - source.start);
+				t.leg(packet, fiber, app, reply, timing.end, true);
+			} else {
+				// Keep the installed equipment simulator's one-way traffic journal.
+				const sourceAt = source?.start ?? timing.end;
+				if (cache && probe) {
+					t.leg(packet, app, cache, r.end, r.end + hop);
+					t.stay(packet, cache, r.end + hop, r.end + hop, sourceAt);
+				}
+				if (source && index) {
+					t.leg(packet, app, index, sourceAt, sourceAt + hop);
+					t.stay(packet, index, sourceAt + hop, sourceAt + hop, timing.end);
+				}
+				t.stay(packet, target, r.end, r.end, r.end + (index || hit ? 0 : 900));
+			}
+			if (source) sample(source.start, () => resolve(timing, denied));
+			else resolve(timing, denied);
+		};
+
+		// Only reserve the common prefix before the probe. Later stages
+		// compete for their CPUs when the real miss returns to the host.
+		const lookupAnswer = (server: string) => {
+			const remote = visit(appEnd, answerLookupMs);
+			probe = remote;
+			if (modules) t.visit(packet, app, server, appEnd, remote.finish - remote.start);
+			sample(remote.start, () => {
+				hit = lookup(this.answers, key, remote.start);
+				// An answer already on the return fiber survives a purge.
+				if (hit) checkedRevision = this.sourceRevision(key);
+				if (modules) sample(remote.returned, () => next(remote.returned));
+				else respond();
+			});
+		};
+		const next = (arrival: number) => {
+			if (!modules || !localWork) return respond();
+			const { program, line } = modules;
+			const path = hit ? program.hit : blocked() ? program.refusal : program.miss;
+			const stop = path[localWork.length];
+			if (!stop) return respond();
+			const step = line.reserveStage(stop.cpu, arrival);
+			localWork.push(step);
+			appEnd = step.end;
+			t.stay(packet, app, arrival, step.start, step.end);
+			if (stop.check) sample(step.start, () => (revoked = restricted(step.start)));
+			if (stop.probe && cache) lookupAnswer(cache);
+			else sample(step.end, () => next(step.end));
+		};
+		if (modules) return next(appEnd);
+
+		// Fixed-service APIs include the lookup allowance on an early refusal.
+		appEnd += 40;
+		t.stay(packet, app, r.start + hop, r.start + hop, appEnd);
+		t.leg(packet, app, target, appEnd, appEnd + hop);
+		if (cache && !(blocked() && checkHits)) return lookupAnswer(cache);
+		if (cache) appEnd += answerLookupMs;
+		respond();
 	}
 	private source(urgent: boolean) {
 		for (const q of this.plan.sources)
