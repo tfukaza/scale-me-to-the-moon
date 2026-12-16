@@ -358,6 +358,23 @@ try {
 		if (phone && plan.key === 'kits/celebrity/2')
 			await page.locator('main.flight').evaluate((floor) => floor.scrollTo(0, floor.scrollHeight));
 		await finish(false);
+		if (!phone && plan.key === 'kits/overnight-farm/2') {
+			// Opening the lower fitter scrolls this desktop floor. The receipt
+			// is beside the header, higher than the order it belongs to.
+			const size = page.viewportSize();
+			await page.setViewportSize({ width: 1440, height: 900 });
+			await pick('[data-pad="5"]');
+			await hit('Sidecar');
+			await hit('Close parts');
+			await finish(false);
+			assert.match(await page.locator('.inspect').innerText(), /sidecars/);
+			for (const selector of ['.console header', '.ticket.stamp']) {
+				const rect = await page.locator(selector).boundingBox();
+				assert(rect && rect.y >= -1, selector + ' clipped after Finish');
+			}
+			await page.setViewportSize(size);
+			await hit('Starter');
+		}
 		if (plan.key === 'kits/celebrity/2') {
 			assert.match(await brief.innerText(), /25%/);
 			const order = await brief.locator('.order').boundingBox();

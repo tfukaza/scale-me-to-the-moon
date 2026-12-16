@@ -564,12 +564,13 @@
 	function finish() {
 		showGoals = collapsed = false;
 		seek(receipt.duration);
-		// The playbar stays on screen while editing the last machine on a phone.
-		// Only reveal the verdict if it scrolled away. Keep manual scrubbing in place.
+		// Fitting a machine can scroll the header away. On wide floors the
+		// receipt sits beside that header, above the order. Reveal both on
+		// Finish, keeping manual scrubbing in place.
 		if (campaign && !magnify)
 			void tick().then(() => {
-				const ticket = brief?.querySelector('.order');
-				if (ticket && ticket.getBoundingClientRect().top < 0) ticket.scrollIntoView({ block: 'start' });
+				const hud = brief?.parentElement;
+				if (hud && hud.getBoundingClientRect().top < 0) hud.scrollIntoView({ block: 'start' });
 			});
 	}
 	function install(p: Playback, t = 0) {
@@ -1373,7 +1374,8 @@
 										{card.pads[cpu.pad].name}{lowerWorker ? ' · Lower' : ''} · {cpu.title} · {timestamp(
 											delivery.at,
 										)}
-									{:else if delivery?.handoff || (delivery?.stage === 'Ledger' && (delivery.contents === 'receipts' ||
+									{:else if delivery?.handoff || (delivery?.stage === 'Stored' && delivery.op === 'drop' && delivery.input) ||
+										(delivery?.stage === 'Ledger' && (delivery.contents === 'receipts' ||
 										(delivery.request?.operation === 'Create' && delivery.request.object === 'Receipt' && delivery.slip)))}
 										{delivery.text}
 									{:else if delivery?.request?.recipient}
