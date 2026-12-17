@@ -29,6 +29,8 @@ export function occupants(node: Node) {
 export class HostedPods {
 	readonly pads = new Map<string, number>();
 	private readonly slots = new Map<number, number>();
+	private readonly serving = new Map<number, number>();
+	private entering?: number;
 	private readonly controllers = new Map<string, { pad: number; reason?: () => string; initialVersion?: number }>();
 	readonly fitted: Fitted[];
 
@@ -47,8 +49,26 @@ export class HostedPods {
 		}
 		run.onService = (pod, node, start, end) => {
 			const pad = this.pads.get(node);
-			if (pad !== undefined) this.fitted[pad].host!.busy!.push([start, end, this.slot(pod)]);
+			const delivery = this.entering;
+			this.entering = undefined;
+			if (pad === undefined) return;
+			const slot = this.slot(pod);
+			this.fitted[pad].host!.busy!.push([start, end, slot]);
+			if (delivery !== undefined) this.serving.set(delivery, slot);
 		};
+	}
+
+	/** InfrastructureRun issues the admitted stay and its service reservation
+	 * together. Bind by delivery, since even the full interval can coincide
+	 * on two Pods. A refusal has no corresponding reservation. */
+	admitted(id: number) {
+		this.entering = id;
+	}
+
+	finishRead(id: number) {
+		const slot = this.serving.get(id);
+		this.serving.delete(id);
+		return slot;
 	}
 
 	template(id: string, pad: number) {

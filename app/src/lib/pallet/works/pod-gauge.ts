@@ -1,13 +1,13 @@
 import type { Playback } from './playback';
 import { rackDemand } from './rack-demand';
-import { podRack, rackMounts } from './pod-rack';
+import { podRack, rackSurface, rackMounts } from './pod-rack';
 import type { Fitted, PodState, Socket } from './types';
 import { atOffset, groundOffset, halfTile, type Foundation, type WorkshopCamera } from './workshop-camera';
 
 /** The two-slot rack has a two-tile service lid, 38 pixels above the
  * deck plus 20 for the blades. Its target leaves the power tap exposed. */
 export function rackRoof(camera: WorkshopCamera, base: Foundation) {
-	const { x, y } = camera.anchor(atOffset(base, 0, 0, groundOffset + 38 + 20));
+	const { x, y } = rackSurface(camera, base, 'lid');
 	const width = 8 * halfTile.x, height = 8 * halfTile.y;
 	return { x: x - width / 2, y: y - height / 2, width, height };
 }
@@ -64,10 +64,9 @@ export function podGauge(camera: WorkshopCamera, base: Foundation, sockets: read
 	}
 	// A controller occupies the rear two rows. Keep the front two for
 	// the stamps. H1 has the same pattern raised on its service shelf.
-	const { x, y } = camera.anchor(axis === 'units' ? base : atOffset(base, 0, 1, 0));
-	const rise = axis === 'units' ? groundOffset + 38 + 20 : groundOffset + 17;
+	const { x, y } = axis === 'units' ? rackSurface(camera, base, 'lid') : camera.anchor(atOffset(base, 0, 1, groundOffset + 17));
 	const cells = rackMounts(stops.at(-1)!).map(({ dx, dy, slot }) => ({
-		x: x + dx, y: y - rise + dy, slot,
+		x: x + dx, y: y + dy, slot,
 	}));
 	const choices = stops.map((count, value): Detent => {
 		const first = stops[value - 1] ?? 0;

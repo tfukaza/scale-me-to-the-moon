@@ -66,6 +66,7 @@ function readDeadline(run: InfrastructureRun, service: string | undefined, at: n
 interface ReadTrace {
 	route: Pick<Mark, 'loss' | 'from' | 'departed' | 'cutAt'>;
 	wait?: number;
+	service?: Mark;
 }
 
 /** One public leg each way. The reader hands the call to its selected host
@@ -91,18 +92,22 @@ function traceRead(
 	visit.departed = arrive;
 	visit.deliveryId = id;
 	if (stay.rejected) return { route: { loss: { kind: 'refused', at: arrive, from: host } } };
+	let service = visit;
 	if (waited) {
 		visit.waitingFor = 'read';
-		const service = s.mark(start, host, 'read', id, label + ' · waited ' + ms(start - arrive), undefined, end);
+		service = s.mark(start, host, 'read', id, label + ' · waited ' + ms(start - arrive), undefined, end);
 		service.deliveryId = id;
 	}
 	const reply = run.traffic.legs.findLast((l) => l.id === id && l.reply && l.from === entrance);
-	if (!reply) return;
+	// A host can lose power after admitting a wait and before returning
+	// the data. Retain that queue observation exactly once without a flight.
+	if (!reply) return { route: {}, service, wait: start - arrive };
 	const output = s.mark(reply.t0, reader.pad, 'reply', id, label + ' · return from ' + call.to, host);
 	output.departed = reply.t0;
 	output.deliveryId = id;
 	return {
 		route: { from: reader.pad, departed: reply.t0, cutAt: reply.lost ? reply.t1 : undefined },
+		service,
 		wait: start - arrive,
 	};
 }
@@ -129,6 +134,7 @@ export function observeReads(
 		const log = hosts.fitted[pad].admissions ??= { reached: 0, waited: 0, refused: 0, events: [] };
 		const { id, arrive: at, start } = stay;
 		log.reached++;
+		if (!stay.rejected) hosts.admitted(id);
 		if (stay.rejected) {
 			log.refused++;
 			log.events.push({ at, pad, key: id, deliveryId: id, op: 'drop', text: model + ' refused',
@@ -141,6 +147,7 @@ export function observeReads(
 		}
 	};
 	run.onResponse = (at, end, version, home, _logged, _want, id, _cached, _blocked, _entry, refusedBy) => {
+		const slot = id === undefined ? undefined : hosts.finishRead(id);
 		const ok = version === revision;
 		if (ok) correct++;
 		const waited = id !== undefined && waiting.delete(id);
@@ -162,6 +169,18 @@ export function observeReads(
 		const sent = (id === undefined ? 'requested at ' : 'sent at ') + ms(at);
 		const label = model + ' · ' + sent;
 		const trace = id !== undefined && home ? traceRead(s, run, hosts, reader, id, home, label) : undefined;
+		const service = trace?.service;
+		if (service && slot !== undefined && id !== undefined && version !== undefined) {
+			service.workerSlot = slot;
+			// Follow an opening delivery, the first queued one and the next
+			// queued one after a refusal. All reservations drive their fans.
+			const host = hosts.fitted[service.pad].host!;
+			const reads = host.reads ??= [];
+			if ((!reads.length || firstWait) && service.until !== undefined && service.until > service.at &&
+				(!reads.length || reads[reads.length - 1].end <= service.at)) {
+				reads.push({ id, slot, start: service.at, end: service.until, queued: !!trace.wait, version });
+			}
+		}
 		if (id !== undefined && (trace?.wait || trace?.route.loss)) traced.add(id);
 		const m = s.mark(end, reader.client, version === undefined ? 'drop' : 'reply', id ?? sample, text);
 		if (id !== undefined) m.deliveryId = id;

@@ -160,7 +160,7 @@ export class ReplayPace implements ReplayScale {
 	private readonly detailRate: number;
 	readonly length: number;
 
-	constructor({ duration, marks }: Pick<Receipt, 'duration' | 'marks'>) {
+	constructor({ duration, marks, fitted }: Pick<Receipt, 'duration' | 'marks' | 'fitted'>) {
 		// Compare an actual refusal with the next tray that crosses the
 		// same platform. A cache bypass or an independent reader has no
 		// handoff to show. Borrow from quiet gaps, keeping both scans legible.
@@ -183,6 +183,15 @@ export class ReplayPace implements ReplayScale {
 		const cache = duration < day ? cacheWindows(marks) : [];
 		const short = duration * detail <= maxRun;
 		const strokes = duration < day && !short ? strokeWindows(marks) : [];
+		// A short read after a long wait can disappear between two frames.
+		// Give its actual service interval a turn on the transfer head. Keep
+		// parallel work synchronized and leave the wait outside this window.
+		if (duration < day && !short && fitted) for (const { host } of fitted) {
+			if (!host?.reads) continue;
+			for (const { start, end } of host.reads)
+				if (end > start && end - start <= 40)
+					strokes.push({ start, end, target: Math.min(1200, readerDetail * (end - start)) });
+		}
 		// Pay for the close look out of quiet time. Do not collapse the
 		// four-ms fiber hops that explain where the load came from.
 		const quiet = normalRun - (restricted ? accessBudget : 0) - contrast;

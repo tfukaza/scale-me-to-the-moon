@@ -1,6 +1,6 @@
-import { rackEdge } from './pod-rack';
+import { rackEdge, rackSurface } from './pod-rack';
 import type { Fitted } from './types';
-import { atOffset, groundOffset, halfTile, type Foundation, type WorkshopCamera } from './workshop-camera';
+import { halfTile, type Foundation, type WorkshopCamera } from './workshop-camera';
 
 type Host = NonNullable<Fitted['host']>;
 type Placement = Host['placements'][number];
@@ -66,8 +66,7 @@ export function rackDemand(camera: WorkshopCamera, base: Foundation, host: Host)
 	const { end, returning } = rackEdge(host.capacity);
 	// The scheduler packs from the first mount. The final mount remains
 	// open on a partial fit, even when other Pods change places on release.
-	// The empty contacts sit 16 native pixels above the 38-pixel chassis.
-	const lid = camera.anchor(atOffset(base, 0, 0, groundOffset + 38 + 16));
+	const lid = rackSurface(camera, base, 'socket');
 	const gauges = new Map<number, ReturnType<typeof outline>>();
 	for (const state of placements) {
 		const units = shortfall(state);

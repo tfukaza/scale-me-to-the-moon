@@ -198,6 +198,8 @@ export interface Fitted {
 		power?: { id: string; zone: string };
 		assembly?: boolean;
 		busy?: [start: number, end: number, slot: number][];
+		/** Representative reads with a measured reservation and a returned revision. */
+		reads?: { id: number; slot: number; start: number; end: number; queued: boolean; version: number }[];
 		placements: {
 			at: number;
 			phase: HostPhase;

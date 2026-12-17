@@ -1,5 +1,5 @@
-import { aperture, box, boxSeat, stamp, tray } from '../cargo';
-import { groundOffset, halfTile } from './workshop-camera';
+import { aperture, box, boxSeat, stamp, tray, traySeat } from '../cargo';
+import { atOffset, groundOffset, halfTile, type Foundation, type WorkshopCamera } from './workshop-camera';
 import type { Fitted, Mark } from './types';
 import type { WorkerTrace } from './worker-trace';
 import { agent, base, boot, bootSupport, clamp, empty, fault, head, ram, shuttle, sidecar, support, upgrade, video, web } from './pod-rack.json';
@@ -7,6 +7,7 @@ import { agent, base, boot, bootSupport, clamp, empty, fault, head, ram, shuttle
 export const podArt = '/machines/pallet-pods.png';
 type Host = NonNullable<Fitted['host']>;
 type Pod = Host['placements'][number]['pods'][number];
+type Read = NonNullable<Host['reads']>[number];
 
 interface Rail {
 	x: number;
@@ -50,8 +51,11 @@ function podRim(pod: Pod, slot: number, cols: number, rows: number) {
 	if (!right) edge(u1 - depth, u1 + depth, 2 * depth, -1, false);
 	// Keep the metal rim registered to its own generation until the Pod
 	// leaves the rack. A drain keeps its original housing and closes intake.
-	const light = pod.failed ? '#ff9182' : pod.draining ? '#e1ba7e' : pod.ready && pod.version === 2 ? '#88f2d5' : '#d5ddd4';
-	const dark = pod.failed ? '#cc504c' : pod.draining ? '#a58053' : pod.ready && pod.version === 2 ? '#43b699' : '#99ada5';
+	const web = pod.ready && pod.image === 'nodejs';
+	const light = pod.failed ? '#ff9182' : pod.draining ? '#e1ba7e' : pod.ready && pod.version === 2 ? '#88f2d5'
+		: web ? '#9ad9f1' : '#ded9c8';
+	const dark = pod.failed ? '#cc504c' : pod.draining ? '#a58053' : pod.ready && pod.version === 2 ? '#43b699'
+		: web ? '#508aac' : '#a9a597';
 	return { rear, lit, shaded, light, dark };
 }
 
@@ -101,14 +105,23 @@ function parcel(c: CanvasRenderingContext2D, x: number, y: number, job: Mark) {
 
 // Centers of the two recessed beds on the host flange, relative to its
 // twist locks. Lift clear of the blades before traversing the two deck axes.
-const port = 24, bed = 28 - 12, rackRise = 38;
+const rackRise = 38;
+const rackPlane = { socket: 16, lid: 20 };
+const port = 2 * halfTile.x, apron = 4 * halfTile.y, rollers = 12, bed = apron - rollers;
+
+/** Both the selection surface and the open contacts ride on the same
+ * chassis. The blade cap is four native pixels above an empty contact. */
+export function rackSurface(camera: WorkshopCamera, base: Foundation, surface: keyof typeof rackPlane) {
+	return camera.anchor(atOffset(base, 0, 0, groundOffset + rackRise + rackPlane[surface]));
+}
+
 // The first tray rests on the receiving shoe. A refused one leaves at
 // its outer edge. Register the spark there and clear the stack above it.
 export const rackIntake = {
 	x: -port,
-	y: -rackRise - groundOffset + bed + 7,
+	y: -rackRise - groundOffset + bed + traySeat,
 	edge: -port - halfTile.x,
-	labelRise: 4 * halfTile.y,
+	labelRise: 14 * halfTile.y,
 	// Keep rejected reads beside the intake when the rear row already
 	// carries a pending footprint and a worker is handling a carton.
 	labelShoulder: -4 * halfTile.x,
@@ -118,34 +131,77 @@ function ease(t: number) {
 	return u * u * (3 - 2 * u);
 }
 
+const trayPitch = 4;
+function intakePile(c: CanvasRenderingContext2D, x: number, mount: number, waiting?: readonly Mark[]) {
+	if (!waiting) return 0;
+	const left = x + rackIntake.x;
+	let stop = mount + rackRise + rackIntake.y;
+	// Present the oldest of the next three trays on top. A boot wait
+	// and a pending Pod have no physical cargo.
+	let count = 0;
+	while (count < 3 && waiting[count]?.waitingFor === 'read') count++;
+	for (let i = count - 1; i >= 0; i--) {
+		parcel(c, left, stop, waiting[i]);
+		stop -= trayPitch;
+	}
+	for (let i = count; count < 3 && i < waiting.length; i++) {
+		const mark = waiting[i];
+		if (!mark.waitingFor && !mark.queue && mark.stage !== 'Queued' && mark.workerSlot === undefined &&
+			mark.deliveryId === undefined && mark.stockKey === undefined && !mark.request) continue;
+		parcel(c, left, stop, mark);
+		stop -= mark.waitingFor === 'read' ? trayPitch : 11;
+		count++;
+	}
+	return count;
+}
+
 function feed(
 	c: CanvasRenderingContext2D, sheet: HTMLImageElement, x: number, mount: number,
-	dx: number, dy: number, progress: number, job?: Mark,
+	dx: number, dy: number, progress: number, job?: Mark, read?: Read, waiting?: readonly Mark[],
 ) {
 	const exit = progress > 0.5;
 	const phase = exit ? 1 - progress : progress;
 	const start = exit ? port : -port;
-	// Project the shuttle movement onto the rack axes (12 across, 7 down).
-	const across = (dx - start) / 12, down = (dy - 28) / 7;
+	// Both endpoints are the same half-tile mounts as the blade bed.
+	const across = (dx - start) / halfTile.x, down = (dy - apron) / halfTile.y;
 	const u = (across + down) * 0.5 * ease((phase - (exit ? 0.18 : 0.28)) / 0.1);
 	const v = (down - across) * 0.5 * ease((phase - (exit ? 0.28 : 0.18)) / 0.1);
-	const rise = 12 + 31 * ease((phase - 0.08) / 0.10) - 9 * ease((phase - 0.38) / 0.07);
-	const cx = x + start + Math.round(12 * (u - v));
-	const cy = mount + 28 + Math.round(7 * (u + v) - rise);
-	const sink = Math.round(30 * (1 - ease(phase / 0.08)));
-	if (sink >= 30) return;
-	if (sink) aperture(c, cx, cy - 16, 12);
+	const pickup = read?.queued && !exit;
+	// The low reader impeller clears the carriage one half-step
+	// below a fully extended worker. Keep the load within that envelope.
+	const travel = read ? 31 - halfTile.y : 31;
+	const rise = rollers + travel * ease((phase - 0.08) / 0.10) -
+		(travel - (read ? 19 : 22)) * ease((phase - 0.38) / 0.07);
+	const cx = x + start + Math.round(halfTile.x * (u - v));
+	const cy = mount + apron + Math.round(halfTile.y * (u + v) - rise);
+	const sink = pickup ? 0 : Math.round(30 * (1 - ease(phase / 0.08)));
 	// Expose only the ram between the carriage floor and the contact
 	// below it. The drive retracts as its foot reaches the higher blades.
-	const extension = Math.round(rise - 12 - 22 * ease((phase - 0.16) / 0.12));
+	const extension = Math.round(rise - rollers - (read ? 15 : 22) * ease((phase - 0.16) / 0.12));
 	if (extension > 0) {
 		const crop = ram[0][3] - extension + ram[0][5];
 		stamp(c, sheet, cx, cy - crop, ram[0], crop);
 	}
+	// The parked stack hides the ram but sits behind the traveling jaws.
+	const pile = intakePile(c, x, mount, waiting);
+	if (sink >= 30) return;
+	if (sink) aperture(c, cx, cy - groundOffset, halfTile.x);
 	stamp(c, sheet, cx, cy + sink, shuttle[0]);
-	// Web service intervals have a physical CPU but no package identity.
-	// Only tracked jobs carry a carton between the two mechanical layers.
-	if (job) parcel(c, cx, cy + sink - 16 + 7 - 3, job);
+	const seat = cy + sink - groundOffset - 3;
+	if (job) parcel(c, cx, seat + boxSeat, job);
+	if (read) {
+		// A queued pallet is already above the rollers. Raise it from the
+		// pile, then reveal its copy through the bed at the serving head.
+		const lift = pickup ? Math.round((Math.min(2, pile) * trayPitch - 3) * (1 - ease(phase / 0.16))) : 0;
+		const y = seat + traySeat - lift;
+		tray(c, cx, y, read.id, read.version, false, false);
+		const depth = Math.round(26 * (1 - ease((progress - 0.4) / 0.2)));
+		if (depth < 26) {
+			if (depth) aperture(c, cx, y - 7 - boxSeat, halfTile.x);
+			box(c, cx, y - 7 + depth, read.id, read.version);
+			if (depth) c.restore();
+		}
+	}
 	stamp(c, sheet, cx, cy + sink, shuttle[1]);
 	if (sink) c.restore();
 }
@@ -229,6 +285,7 @@ export function podRack(host: Host, worker?: WorkerTrace) {
 		return { at, blades };
 	});
 	let i = 0;
+	const reads = host.reads ?? [];
 	return (c: CanvasRenderingContext2D, sheet: HTMLImageElement, x: number, y: number, now: number, still: boolean,
 		waiting?: readonly Mark[]) => {
 		while (i && poses[i].at > now) i--;
@@ -237,23 +294,30 @@ export function podRack(host: Host, worker?: WorkerTrace) {
 		const mount = y - rackRise;
 		stamp(c, sheet, x, mount, base[Number(wide)]);
 		let destination: (typeof poses)[number]['blades'][number] | undefined;
-		let job: Mark | undefined;
+		let job: Mark | undefined, read: Read | undefined;
+		// There is one transfer head on the rack. Follow its specific
+		// delivery even if a second lane on the same Pod starts later.
+		for (const visit of reads) {
+			if (visit.start > now) break;
+			if (visit.end > now) { read = visit; break; }
+		}
 		let phase = 0;
 		for (const blade of poses[i].blades) {
 			const { dx, dy, index, cells, cpu, bar, frame } = blade;
 			let pose = 0;
+			const serving = read?.slot === index ? read : undefined;
 			if (cells.length > 1) {
-				const progress = cpu?.phase(now) ?? -1;
+				const progress = serving ? (now - serving.start) / (serving.end - serving.start) : cpu?.phase(now) ?? -1;
 				if (blade.socket && !blade.processor) {
 					const active = worker?.slots[index];
-					// General service racks have one traveling transfer head.
-					if (active && worker && (!job || active.at < job.at ||
+					if (serving) {
+						destination = blade;
+						phase = progress;
+					} else if (!read && active && worker && (!job || active.at < job.at ||
 						(active.at === job.at && index < (job.workerSlot ?? Infinity)))) {
 						destination = blade;
 						job = active;
 						phase = worker.progress[index];
-					} else if (!destination && progress >= 0) {
-						destination = blade;
 					}
 				}
 				if (progress >= 0) pose = cells.length === 2 ? 1 : still ? 5 : 1 + Math.min(7, Math.floor(progress * 8));
@@ -267,23 +331,13 @@ export function podRack(host: Host, worker?: WorkerTrace) {
 			if (blade.processor && worker?.slots[index])
 				well(c, x + dx, mount + dy, cells[pose][5], still ? 0.5 : worker.progress[index], worker.slots[index]!);
 			if (frame) {
-				rail(c, x + dx, mount + dy, frame.lit, frame.light);
-				rail(c, x + dx, mount + dy, frame.shaded, frame.dark);
+				rail(c, x + dx, mount + dy, frame.lit, serving ? '#cafff0' : frame.light);
+				rail(c, x + dx, mount + dy, frame.shaded, serving ? '#64ecce' : frame.dark);
 			}
 			if (bar) stamp(c, sheet, x + dx, mount + dy, bar);
 		}
-		if (waiting) {
-			let stop = y + rackIntake.y, shown = 0;
-			for (const mark of waiting) {
-				// A host boot also emits a wait, but has no incoming parcel.
-				if (!mark.waitingFor && !mark.queue && mark.stage !== 'Queued' && mark.workerSlot === undefined &&
-					mark.deliveryId === undefined && mark.stockKey === undefined && !mark.request) continue;
-				parcel(c, x + rackIntake.x, stop, mark);
-				stop -= mark.waitingFor === 'read' ? 7 : 11;
-				if (++shown === 3) break;
-			}
-		}
 		if (destination) feed(c, sheet, x, mount, destination.dx, destination.dy,
-			still || !job ? 0.5 : phase, job);
+			still ? (read ? (phase >= 0.5 ? 0.6 : 0.4) : 0.5) : phase, job, read, waiting);
+		else intakePile(c, x, mount, waiting);
 	};
 }

@@ -82,8 +82,13 @@ export function lossLabels(c: LabelPen) {
 			if (age < 0 || age >= lossHoldMs) return;
 			const digits = String(count);
 			const width = 40 + 8 * digits.length;
-			const left = Math.max(0, Math.min(c.canvas.width - width, Math.round(x) - width / 2));
 			let top = Math.max(0, Math.round(y) - 43);
+			// Against the top edge the badge cannot rise above the intake.
+			// Extend it to the side, keeping its pointer on the same contact
+			// as more digits arrive. Leave the space above the load clear.
+			const anchor = Math.round(x);
+			const offset = top >= 16 ? width / 2 : anchor >= width - 6 ? width - 6 : 6;
+			const left = Math.max(0, Math.min(c.canvas.width - width, anchor - offset));
 			let below = false;
 			for (let i = 0; i < used; i++) {
 				const other = rows[i];
@@ -101,7 +106,7 @@ export function lossLabels(c: LabelPen) {
 			const ink = c.fillStyle;
 			const alpha = c.globalAlpha;
 			if (!still) c.globalAlpha *= Math.min(1, (lossHoldMs - age) / 200);
-			const tip = left + width / 2;
+			const tip = Math.max(left + 6, Math.min(left + width - 6, anchor));
 			c.fillStyle = '#101e27';
 			c.fillRect(left + 1, top, width - 2, 16);
 			c.fillRect(left, top + 1, width, 14);
