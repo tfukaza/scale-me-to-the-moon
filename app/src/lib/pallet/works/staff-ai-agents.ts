@@ -18,6 +18,7 @@ const names = ['', 'Cone check', 'Nozzle check', 'Tank check', 'Tool call', 'Pub
 const parts = [0, 2, 4];
 const task = (payload: readonly Piece[]): 'review' | 'dispute' | 'refund' =>
 	payload[0].part === 0 ? 'review' : payload[0].part === 3 ? 'dispute' : 'refund';
+const jobLabels = { review: 'Review', dispute: 'Capsule', refund: 'Fin' };
 const review = 'Review max (ms)',
 	support = 'Support max (ms)',
 	lag = 'Visibility max (ms)';
@@ -59,7 +60,7 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 	const requests = load.orders.map(({ at, parts, interrupt }, i) => {
 		const key = i + 1,
 			kind = task(parts);
-		const request = requestSlip(at, 'Create', 'Package', kind + ' #' + key, parts);
+		const request = requestSlip(at, 'Create', 'Package', jobLabels[kind] + ' #' + key, parts);
 		dock.offer(key, request, 'Submit ' + request.address);
 		return { start: at, kind, interrupt };
 	});
@@ -82,7 +83,7 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 		const host = work.pad === 1 ? 'Node.js' : 'Celery';
 		work.diagnosis = {
 			pad: work.pad,
-			summary: host + ' · ' + kind + ' jobs · ' + spend[kind] + ' tokens',
+			summary: host + ' · ' + jobLabels[kind] + ' jobs · ' + spend[kind] + ' tokens',
 		};
 		dock.sample('Tokens', work, spend[kind]);
 	}
@@ -249,6 +250,7 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 				row = stamps[key - 1];
 			row.set(step, piece(parts[step - 1], request.at));
 			const order = snapshot([...row.values()]);
+			const checkpoint = name(key, step) + ' · ' + row.size + '/3 in ' + (s.durable ? 'PostgreSQL' : 'RAM');
 			dock.mark({
 				at,
 				key,
@@ -258,7 +260,8 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 				stage: 'Ledger',
 				request,
 				order,
-				text: name(key, step) + ' · ' + row.size + '/3 in ' + (s.durable ? 'PostgreSQL' : 'RAM'),
+				text: checkpoint,
+				deliverySummary: checkpoint,
 			});
 		},
 		crash(key, at, step, saved, retry) {
@@ -279,6 +282,7 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 				order: snapshot(s.durable ? current : []),
 				input: { label: 'Before crash', text: 'Completed checks', order: snapshot(current) },
 				text: check + ' interrupted · ' + saved + ' saved · ' + outcome,
+				deliverySummary: check + (retry ? ' · ' + saved + ' saved' : ' lost') + ' · ' + outcome,
 			});
 			dock.sample('Crash', m, saved);
 			if (!retry) {
@@ -324,6 +328,7 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 				{ storeAt: 4 },
 			);
 			if (departed !== undefined) Object.assign(m, { departed, arrived });
+			m.deliverySummary = request.address + ' · saved in ' + elapsed + ' ms';
 			const serial = kind === 'review' && !s.parallel;
 			const path = serial ? 'Checks in order' : local ? 'Node.js' : 'Celery';
 			m.diagnosis = {
