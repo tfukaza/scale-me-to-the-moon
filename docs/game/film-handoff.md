@@ -41,4 +41,29 @@ First-time agent review of the two archive goals found the stale upload and anon
 
 Repeated the six goals in desktop Chromium. Paused, rewound and resized between 1,376 × 808 and 1,024 × 620 at 1.25 device scale. Restoring the same instant reproduced the same canvas pixels at the cut, dispatch, film lift and late S3 receipt. A separate playback audit covered 144 archive settings and 1,296 builds across the first two screening goals. Across 3,471 job dispatches and 22,080 sampled public returns there were no extra timed cable trips. The 36 and 12 winning builds respectively stayed unchanged. The focused suite passed 19 checks and the production build succeeded.
 
-At 6,001 ms in the last goal the render host is offline, three Pods are pending and the separate app host is about to deliver kit #8 at 6,008 ms. At normal zoom the little app rack makes that distinction hard to read. Check whether players can identify the working export slot, idle capacity and logging overhead directly from the host before opening a receipt.
+## Which host is still working?
+
+[Compare two sidecars with a single agent](recordings/spools.mp4). At four seconds the same workload restarts with a DaemonSet. Count the blue fans, paper rolls and violet press on Node.js at lower left. A single roll clamped to a fan costs one additional slot per Pod. The free-standing twin reel costs one slot on the host. A roll advances on confirmed logs, including replies outside the sampled journal. It never receives a second delivery over the network.
+
+The four- and five-seat racks now use both rows. Each host shows occupied slots over capacity. Both controls name the platform they configure. Exports shows its interval in violet, or a continuous loop for a resident worker. Printing a work order and picking up a carton are separate events. A pending request for a Pod takes no slot. The pending count now appears at its controller.
+
+Try these changes in [Kits for the audience](http://localhost:5173/campaign?chapter=launch-screenings&goal=2) with three GPU Pods on the owned host. All four designs finish ten packages.
+
+| App slots | Export worker | Logging | Timely replies | Logs |
+| ---: | --- | --- | ---: | ---: |
+| 4 | Always | DaemonSet | 3,400 | 0 |
+| 5 | Always | DaemonSet | 3,400 | 3,400 |
+| 5 | Every 5 s | DaemonSet | 3,400 | 3,400 |
+| 5 | Every 5 s | Sidecar | 3,024 | 3,024 |
+
+In the first row OTel requests a Pod that cannot fit. In the last row two web Pods and their sidecars take four seats. When the export worker leaves, the single free seat cannot house a third pair.
+
+[Follow kit #8 during the outage](recordings/kit-eight.mp4). At 6,001 ms in the cheaper screening the GPU host is offline. On the separate Node.js host the violet press still has the carton. The kit rises at Crews at 6,008 ms. The eight simulated milliseconds between the cut and delivery previously took 3.5 ms to play. Now they take 850 ms at 1×, followed by the actual return. The full replay still lasts 24 seconds and every deadline stays the same. Both videos use desktop captures at 1× and 30 fps with deliberate seeks and pauses.
+
+### Follow-up checks
+
+An agent entering from the home screen could fit the GPU using the keyboard but could not tell which platform the two remote controls affected. This was first-time agent feedback. Independent human feedback is still pending. Separate artwork and simulation reviews covered the seven-seat bend, retimed delivery and collector ownership.
+
+Across 1,944 builds of goals 2–4 with seed 7143, all 3,855,600 recorded logs matched their ready collector and reply time. The four-seat subset included 81,216 failed reads and no false prints. Goals 2, 3 and 4 had 12, 6 and 1 winning builds. Checked 1,152 projected mount round trips and 136 control centers. Reversing the draw order in the Pod bake preserved the image. All 19 focused tests, type checks and the build passed.
+
+Desktop Chromium repeated the missed kit and the winning change, pause, resume, rewind and reduced motion. Restoring the 1,376 × 808 viewport at 1.25 device scale reproduced the same pixels at 2,420 and 6,001 ms. One desktop issue remains. At 1,024 × 768 the bottom row fits at 1.25 device scale but its labels land at y = 919 at scales 1 and 2. Keyboard focus and scrolling reach it at the expense of the goal.
