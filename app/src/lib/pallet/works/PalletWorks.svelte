@@ -476,6 +476,7 @@
 	const bill = $derived(end && !stepped && !play.passed ? check.bill : undefined);
 	const showTrace = $derived(details || (!running && (time > 0 || stepped || end || benchmark === receipt)));
 	const compact = $derived(!!campaign && !magnify && !!card.cargo);
+	const twoRows = $derived(!!campaign && !card.site && card.cargo === 'order' && card.pads.length >= 5);
 	const showingResult = $derived(end && !stepped && play.resultBox >= 0);
 	const incident = $derived(receipt.marks[play.problem]);
 	// Browsing a successful receipt or scrubbing away from a failed read
@@ -918,6 +919,20 @@
 		clearTool();
 		place(index, play.pins[index] ? 0 : 1);
 	}
+	function openMachine(i: number, keyboard: boolean) {
+		focus(i);
+		if (keyboard && selected === i) void tick().then(() => {
+			if (selected !== i || !bench) return;
+			const choice = bench.querySelector<HTMLButtonElement>('.choices button[aria-pressed="true"]')
+				?? bench.querySelector<HTMLButtonElement>('button:enabled');
+			choice?.focus();
+		});
+	}
+	function closeParts() {
+		const machine = selected;
+		clearTool();
+		void tick().then(() => field?.querySelector<HTMLButtonElement>('[data-pad="' + machine + '"]')?.focus());
+	}
 	function focus(i: number) {
 		if (tool === 'switch') {
 			linkSlot = linkSlot === i ? -1 : i;
@@ -1229,6 +1244,7 @@
 		if (e.key === 'Escape' && !panel) {
 			if (showGoals) showGoals = false;
 			else if (magnify) zoomPacket();
+			else if (selected >= 0) closeParts();
 			else clearTool();
 		}
 		if (campaign && !panel && !e.repeat && e.key === 'Alt') {
@@ -1431,7 +1447,8 @@
 {/snippet}
 
 <main style:--recipe-sheet={recipeSheet} use:pixelDensity class:above class:expanse={!!card.site} class:flight={!!campaign} class:stocked={stock}>
-	<div class="ticket-space" class:sharing={sharedRack} class:stamped={!!minimum} class:reserve={(recipe || hasPodPanels || sizing) && compact && !details}>
+	<div class="ticket-space" class:sharing={sharedRack} class:stamped={!!minimum} class:twoRows
+		class:reserve={compact && (twoRows || ((recipe || hasPodPanels || sizing) && !details))}>
 	<div class="console" class:collapsed class:compact>
 		{#if card.site}
 			<header>
@@ -2056,7 +2073,7 @@
 									Math.max(111, 145 * floor.unit),
 									floor.b.compact ? field.clientWidth * 0.43 : field.clientWidth * 0.205,
 								)) + 'px'}
-						onclick={() => focus(i)}
+						onclick={(e) => openMachine(i, e.detail === 0)}
 						draggable={!running && tool !== 'switch' && hasJack(card, receipt.fitted, i)}
 						ondragstart={(event) => grab(event, i)}
 						ondragend={() => (source = -1)}
@@ -2320,7 +2337,7 @@
 				{#if campaign && (socket || bay)}<button class:chosen={info} aria-pressed={info} onclick={() => (info = !info)}
 						>How it works</button
 					>{/if}
-				<button class="close" aria-label="Close parts" onclick={() => (selected = slot = -1)}>×</button>
+				<button class="close" aria-label="Close parts" onclick={closeParts}>×</button>
 			</div>
 			{#if dispatches}
 				{#if dispatches.length}
@@ -3678,6 +3695,74 @@
 		margin: 6px auto;
 		position: relative;
 		flex: none;
+	}
+	@media (min-width: 1008px) {
+		/* Keep 42 half-tile pairs across for the crane and the far rack.
+		   Quantize the available width, never the art or its hit targets. */
+		.twoRows ~ .stage {
+			min-width: 1008px;
+			width: round(down, min(94vw, 1320px, (100dvh - 168px) * 1.7), 24px);
+		}
+		.twoRows.reserve:not(:has(details[open])) {
+			/* 554px of machinery plus the dock and top inset. */
+			flex-basis: clamp(92px, 100dvh - 628px, 136px);
+		}
+		.twoRows.reserve .console.compact {
+			width: 512px;
+		}
+		/* While fitting a machine, borrow the receipt's place beside the
+		   goal. The board and its controls stay on the same pixel. */
+		.twoRows.reserve:not(:has(details[open])):has(~ .fitter) .ticket.stamp {
+			display: none;
+		}
+		.twoRows.reserve:not(:has(details[open])) ~ .fitter {
+			position: absolute;
+			z-index: 3;
+			top: 12px;
+			right: 1vw;
+			width: min(680px, 98% - 524px);
+			max-height: calc(100% - 24px);
+			overflow: auto;
+			margin: 0;
+			padding: 7px 48px 7px 9px;
+			border: 1px solid var(--lunar-rim);
+			display: flex;
+			flex-wrap: wrap;
+			align-items: center;
+			gap: 6px;
+
+			& > .row:first-of-type, & > .rack {
+				display: contents;
+			}
+			& button {
+				padding-inline: 6px;
+			}
+			& .close {
+				position: absolute;
+				top: 7px;
+				right: 8px;
+				min-width: 34px;
+			}
+			& .choices {
+				flex: 1 0 auto;
+				max-width: 100%;
+			}
+			& .row button:not([data-slot], .close) {
+				order: 1;
+			}
+			& .rack p {
+				order: 2;
+				width: 100%;
+				font: var(--game-label);
+				line-height: 1.5;
+			}
+		}
+	}
+	@media (min-width: 1008px) and (max-height: 763px) {
+		/* The full assignment remains in Targets on shallow desktops. */
+		.twoRows.reserve .order > small {
+			display: none;
+		}
 	}
 	.flight .controls .slip {
 		background: var(--lunar-panel);
