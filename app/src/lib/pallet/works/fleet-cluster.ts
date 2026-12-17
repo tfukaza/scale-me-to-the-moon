@@ -1,7 +1,9 @@
 import { clusterById, type Targets } from '../../campaign/infrastructure';
 import type { Demand, HostPlan, Infrastructure, WorkloadPlan } from '../../game/infrastructure/plan';
+import { unitsOf } from '../../game/infrastructure/capacity';
 import { InfrastructureRun, type InfrastructureFrame } from '../../game/infrastructure/runtime';
 import { HostedPods } from './hosted-pods';
+import { observeReads, type Reader } from './cluster-reads';
 import type { Mark } from './types';
 import { piece, requestSlip, type Piece, type RequestSlip } from '../../game/resources/order';
 import { pack, PackageNumbers } from './fleet-orders';
@@ -19,6 +21,9 @@ export interface ClusterCard extends Fixture<Placement, Reading> {
 	kind: 'cluster';
 	plan: Infrastructure;
 	demand: Demand;
+	/** Bind the controls by workload identity when a second service shares the hosts. */
+	primary?: string;
+	reader?: Reader;
 	shipment?:
 		| { kind: 'assembly'; wanted: readonly number[]; contents: readonly number[]; msPerPart: number; due: number }
 		| { kind: 'lookup'; model: string; revision: number; parts: readonly number[] }
@@ -238,8 +243,9 @@ export const clusterCards: ClusterCard[] = [
 
 function setup(card: ClusterCard, pins: readonly number[]) {
 	const plan = structuredClone(card.plan);
-	const w = plan.workloads[0],
-		h = plan.hosts[1];
+	const w = card.primary === undefined ? plan.workloads[0] : plan.workloads.find(t => t.id === card.primary);
+	if (!w) throw new Error('Missing workload for the adjustable Pod template');
+	const h = plan.hosts[1];
 	const settings = fit<Placement>(
 		{ ...w, zone: h?.zone ?? 'A', start: h?.start ?? 'always', from: h?.from ?? 0, until: h?.until ?? 60 },
 		card.sockets,
@@ -248,7 +254,7 @@ function setup(card: ClusterCard, pins: readonly number[]) {
 	const { units, replicas, spread, volume, autoscale, max, zone, start, from, until } = settings;
 	Object.assign(w, { units, replicas, spread, volume, autoscale, max });
 	if (h) Object.assign(h, { zone, start, from, until });
-	return plan;
+	return { plan, primary: w };
 }
 
 /** Hosts can share a zone even when just one of them lost power. */
@@ -259,10 +265,7 @@ function outage(run: InfrastructureRun, h: HostPlan, at: number) {
 	return h.id + ' offline.';
 }
 
-/** A Pod with a slot can still be starting. Only unplaced requests are pending. */
-function podStatus(run: InfrastructureRun, pending: number) {
-	let starting = 0;
-	for (const pod of run.controller.pods.values()) if (pod.phase === 'starting') starting++;
+function podStatus(starting: number, pending: number) {
 	return (starting ? ' · ' + starting + ' starting' : '') + (pending ? ' · ' + pending + ' pending' : '');
 }
 
@@ -271,6 +274,8 @@ function placement(
 	s: Slip,
 	frame: InfrastructureFrame,
 	run: InfrastructureRun,
+	hosts: HostedPods,
+	primary: WorkloadPlan,
 	at: number,
 	inactive: (Mark | undefined)[],
 	prior?: InfrastructureFrame,
@@ -322,30 +327,28 @@ function placement(
 					' of ' +
 					n.pods.length +
 					' Pods ready.',
-				1,
+				frame.groups.length === 1 ? 1 : undefined,
 			);
 	}
-	if (frame.desired !== prior?.desired || frame.ready !== prior.ready || frame.pending !== prior.pending) {
-		const reason = frame.groups[0].reason;
-		s.mark(
-			at,
-			1,
-			frame.pending ? 'wait' : 'work',
-			frame.ready,
-			frame.ready +
-				' of ' +
-				frame.desired +
-				' requested Pods ready' +
-				podStatus(run, frame.pending) +
-				(frame.pending ? '. ' + reason : '.'),
-		);
+	// A reader scaling up does not change the worker's desired count.
+	// Use the per-template record that the floor can also seek.
+	for (const group of frame.groups) {
+		const pad = hosts.templatePad(group.id);
+		if (pad === undefined) continue;
+		const state = hosts.fitted[pad].controller?.at(-1);
+		if (state?.at !== at) continue;
+		const { pending, ready, starting, desired, reason } = state;
+		s.mark(at, pad, pending ? 'wait' : 'work', ready,
+			ready + ' of ' + desired + ' requested Pods ready' + podStatus(starting, pending) +
+			(pending ? '. ' + reason : '.'));
 	}
+	// Aggregate fault counters identify a workload only on a single-template rack.
+	if (frame.groups.length !== 1) return;
 	if (frame.crashes !== (prior?.crashes ?? 0))
 		s.mark(at, 1, 'off', 0, 'Process crashed. The Pod restarts with its own disk.');
 	const removed = frame.replacements - (prior?.replacements ?? 0);
 	if (removed) {
-		const w = plan.workloads[0];
-		const local = w.image === 'postgresql' && !w.volume;
+		const local = primary.image === 'postgresql' && !primary.volume;
 		const removal = s.mark(
 			at,
 			1,
@@ -353,7 +356,7 @@ function placement(
 			1,
 			local
 				? 'Pod removed. Its local disk left with it.'
-				: removed + (removed === 1 ? ' Pod removed' : ' Pods removed') + podStatus(run, frame.pending) + '.',
+				: removed + (removed === 1 ? ' Pod removed' : ' Pods removed') + podStatus(hosts.fitted[1].controller?.at(-1)?.starting ?? 0, frame.pending) + '.',
 		);
 		if (local) removal.wipe = true;
 	}
@@ -532,8 +535,8 @@ class AssemblyOrders {
 			this.s.focus.set('first', mark);
 		}
 	}
-	close(frame: InfrastructureFrame) {
-		const group = frame.groups[0];
+	close(frame: InfrastructureFrame, workload: string) {
+		const group = frame.groups.find(g => g.id === workload)!;
 		const host = frame.nodes.length === 1 ? frame.nodes[0] : undefined;
 		// Show the scheduler's last observation beside the missed order.
 		// Only report a slot total if all the Pods compete for one machine.
@@ -553,71 +556,18 @@ class AssemblyOrders {
 	}
 }
 
-/** Name the supply only when every rack really lost that feed. A busy
- * service can miss its first deadline well before any outage occurs. */
-function lookupMiss(run: InfrastructureRun, at: number, refusedBy?: string, powerPad?: number): Mark['diagnosis'] {
-	const { groups, nodes } = run.controller;
-	if (groups.length !== 1) return;
-	const group = groups[0];
-	const ready = group.ready;
-	if (refusedBy === group.spec.id) {
-		const wave = run.demand.requests?.find((r) => at >= r.at * 1000 && at < r.until * 1000);
-		const load = ready + (ready === 1 ? ' Pod busy' : ' Pods busy');
-		return { pad: 1, summary: load + (wave ? ' · cannot meet ' + wave.deadline + ' ms' : '') };
-	}
-	if (ready) return;
-	const feed = nodes[0]?.spec;
-	if (powerPad !== undefined && feed && nodes.length > 1 &&
-		run.network.down('zone', feed.region + '/' + feed.zone, at) &&
-		nodes.every((n) => n.phase === 'offline' && n.spec.region === feed.region && n.spec.zone === feed.zone))
-		return { pad: powerPad, summary: 'Zone ' + feed.zone + ' off · ' + nodes.length + ' hosts · 0 ready Pods' };
-	return { pad: 1, summary: '0/' + group.desired + ' Pods ready' + podStatus(run, group.pending.length) };
-}
-
-/** Keep one actual success and one miss per second. Every visit still counts. */
-function traceRequests(s: Slip, run: InfrastructureRun, plan: Extract<Shipment, { kind: 'lookup' }>, powerPad?: number) {
-	const wanted = plan.parts.map((part) => piece(part, plan.model, plan.revision));
-	const samples = new Set<number>();
-	let correct = 0;
-	run.onResponse = (at, end, version, _home, _logged, _want, _id, _cached, _blocked, _entry, refusedBy) => {
-		const ok = version === plan.revision;
-		if (ok) correct++;
-		const id = 2 * Math.floor(at / 1000) + Number(ok);
-		if (samples.has(id)) return;
-		samples.add(id);
-		const elapsed = Number((end - at).toFixed(2));
-		const text =
-			version === undefined
-				? end === at
-					? 'No ready Pod for this read.'
-					: 'Read failed after ' + elapsed + ' ms.'
-				: plan.model + ' v' + version + ' returned in ' + elapsed + ' ms.';
-		const m = s.mark(end, 0, version ? 'reply' : 'drop', id, text, version ? 1 : undefined);
-		const actual = version ? plan.parts.map((part) => piece(part, plan.model, version)) : [];
-		pack(m, requestSlip(at, 'Read', 'Blueprint', plan.model), wanted, actual, version ? 'Result' : 'Blocked');
-		if (!ok) {
-			m.diagnosis = version === undefined ? lookupMiss(run, at, refusedBy, powerPad) :
-				{ pad: 1, summary: plan.model + ' v' + version + ' · expected v' + plan.revision };
-			const prior = s.focus.get('service');
-			if (!prior || (!prior.diagnosis && m.diagnosis)) s.focus.set('service', m);
-		}
-		if (ok && !s.review) s.review = { box: m };
-	};
-	return () => correct;
-}
-
 function traceJobs(
 	s: Slip,
 	run: InfrastructureRun,
 	second: number,
 	waiting: Map<number, Mark>,
 	assigned: Map<number, number>,
+	units: number,
 	orders?: AssemblyOrders,
 ) {
 	const subject = orders ? 'Package ' : 'File ';
 	const start = second * 1000;
 	const inWindow = (at: number) => at >= start && at < start + 1000;
-	const units = run.plan.workloads[0].units;
 	for (const stay of run.traffic.stays) {
 		if (stay.kind !== 'job') continue;
 		const key = orders?.numbers.numberFor(stay.id) ?? stay.id;
@@ -679,7 +629,7 @@ function traceJobs(
 }
 
 export function clusterRun(card: ClusterCard, pins: readonly number[], seed: number) {
-	const plan = setup(card, pins);
+	const { plan, primary } = setup(card, pins);
 	const shipment = card.shipment;
 	const d =
 		shipment?.kind === 'assembly'
@@ -696,14 +646,23 @@ export function clusterRun(card: ClusterCard, pins: readonly number[], seed: num
 	const waiting = new Map<number, Mark>();
 	const orders = shipment?.kind === 'assembly' ? new AssemblyOrders(s, shipment) : undefined;
 	const packages = shipment?.kind === 'row' ? new MountedPackages(run, shipment) : undefined;
-	const replies = shipment?.kind === 'lookup'
-		? traceRequests(s, run, shipment, card.sockets.find((s) => s.powerZones)?.pad)
-		: undefined;
+	const reader = card.reader ?? (shipment?.kind === 'lookup'
+		? { workload: primary.id, pad: 1, client: 0, blueprint: shipment }
+		: undefined);
 	const tier = (n: number) => (n >= 4 ? 4 : n >= 2 ? 2 : 1);
 	const assigned = new Map<number, number>();
 	const queueDepth = new Map<number, number>();
 	const hosts = new HostedPods(run, card.pads.length, plan.hosts.map((_, i) => i + 2));
-	hosts.template(plan.workloads[0].id, 1);
+	hosts.template(primary.id, 1);
+	if (reader && reader.workload !== primary.id) {
+		const spec = plan.workloads.find(w => w.id === reader.workload);
+		if (!spec) throw new Error('Missing blueprint reader workload');
+		hosts.template(spec.id, reader.pad);
+		hosts.fitted[reader.pad].fixedPods = {
+			units: unitsOf(spec), base: spec.replicas, maximum: spec.autoscale ? spec.max : spec.replicas,
+		};
+	}
+	const replies = reader && observeReads(s, run, hosts, reader, card.sockets.find((s) => s.powerZones)?.pad);
 	if (d.jobs)
 		run.onJob = (event, id, at, _service, _host, pod) => {
 			if (event === 'assigned' && pod !== undefined) assigned.set(id, hosts.slot(pod));
@@ -712,7 +671,7 @@ export function clusterRun(card: ClusterCard, pins: readonly number[], seed: num
 			if (event !== 'done') queueDepth.set(at, run.waiting);
 		};
 	// Replicas occupy the racks. Changing their count leaves the service machine unchanged.
-	for (let i = 2; i < hosts.fitted.length; i++) {
+	for (let i = 2; i < 2 + plan.hosts.length; i++) {
 		const fitting = hosts.fitted[i];
 		if (!fitting.host) fitting.offline = true;
 		else {
@@ -723,14 +682,14 @@ export function clusterRun(card: ClusterCard, pins: readonly number[], seed: num
 	for (const wave of d.requests ?? [])
 		s.mark(
 			wave.at * 1000,
-			1,
+			reader?.pad ?? 1,
 			'read',
 			wave.at,
 			wave.rate +
 				(shipment ? ' blueprint reads per second until ' : ' seat checks per second until ') +
 				wave.until +
 				' s.',
-			0,
+			reader ? undefined : 0,
 			wave.until * 1000,
 		);
 
@@ -744,7 +703,7 @@ export function clusterRun(card: ClusterCard, pins: readonly number[], seed: num
 		// those decisions before jobs start, even on a partly empty host.
 		hosts.recordControllers(now, second * 1000);
 		for (const node of now.nodes) hosts.record(node, second * 1000);
-		placement(s, now, run, second * 1000, inactive, previous);
+		placement(s, now, run, hosts, primary, second * 1000, inactive, previous);
 		run.advanceTo((second + 1) * 1000);
 		const end = run.snapshot();
 		if (end.total > now.total || end.served > served) {
@@ -752,20 +711,20 @@ export function clusterRun(card: ClusterCard, pins: readonly number[], seed: num
 			served = end.served;
 			s.mark(
 				end.now,
-				0,
+				reader?.client ?? 0,
 				count ? 'reply' : 'drop',
 				second,
 				count + ' timely replies in this second. ' + end.served + '/' + end.total + ' returned so far.',
-				1,
+				reader ? undefined : 1,
 			);
 		}
 		if (d.records) traceRows(s, run, second, packages);
-		if (d.jobs) traceJobs(s, run, second, waiting, assigned, orders);
+		if (d.jobs) traceJobs(s, run, second, waiting, assigned, primary.units, orders);
 		if (d.requests)
 			for (const [i, n] of end.nodes.entries())
 				if (n.ingress) {
 					s.mark(end.now, i + 2, 'read', second,
-						n.id + ' · ' + second + '–' + (second + 1) + ' s · ' + n.ingress + ' requests received', 1);
+						n.id + ' · ' + second + '–' + (second + 1) + ' s · ' + n.ingress + ' requests received', reader ? undefined : 1);
 				}
 		previous = now;
 	}
@@ -777,7 +736,7 @@ export function clusterRun(card: ClusterCard, pins: readonly number[], seed: num
 		priorDepth = depth;
 	}
 	const final = run.snapshot();
-	orders?.close(final);
+	orders?.close(final, primary.id);
 	const receipt = s.receipt(
 		card.targets,
 		{
@@ -789,6 +748,14 @@ export function clusterRun(card: ClusterCard, pins: readonly number[], seed: num
 		},
 		hosts.finish(),
 	);
+	// When a broker and a client share the journal, the first physical kit
+	// can be visible before the crew has even sent its first lookup.
+	if (orders && reader) {
+		const stops: number[] = [];
+		for (const [i, m] of receipt.marks.entries())
+			if (m.slip || (m.stage === 'Queued' && m.order)) stops.push(i);
+		receipt.stops = stops;
+	}
 	// Running charges include boot and all reserved slots, even during a lull.
 	const cost = card.targets.findIndex(([metric]) => metric === 'cost');
 	if (cost >= 0)

@@ -30,7 +30,8 @@ import { caseArt, openCase } from './case';
 import { press, pressArt } from './press';
 import { processor, processorArt } from './processor';
 import { powerTap, paintPowerTap } from './power-tap';
-import { paintStamps, podGauge, type PodPreview } from './pod-gauge';
+import { fixedStamps, paintStamps, podGauge, type PodPreview } from './pod-gauge';
+import { rackDemand } from './rack-demand';
 import { podArt, podRack, rackIntake } from './pod-rack';
 import { scheduleFloor } from './schedule-floor';
 import { coreFloor, coreLayout, intakeArt } from './core-floor';
@@ -395,6 +396,11 @@ export function printFloor(
 	const brokers = stations.map((s, i) => s.broker && registerBroker(camera, foundations[i], s.broker));
 	const taps = foundations.map(base => powerTap(camera, base, receipt.fitted?.[base.pad]?.host, shift.card.sockets));
 	const gauges = foundations.map((base) => podGauge(camera, base, shift.card.sockets));
+	const displays = foundations.map(base => fixedStamps(camera, base, receipt.fitted?.[base.pad]?.fixedPods));
+	const shortages = foundations.map(base => {
+		const host = receipt.fitted?.[base.pad]?.host;
+		return host && rackDemand(camera, base, host);
+	});
 	const panels = foundations.map((base) => podPanel(camera, base, shift.card.sockets));
 	const faces = shift.card.pads.map(filmFor);
 	const racks = stations.map((station, i) => {
@@ -765,10 +771,11 @@ export function printFloor(
 				if (outage && !play.bays[i]) c.globalAlpha = 0.4;
 				const skin = faces[i];
 				const bay = play.bays[i];
-				if (inUse?.controller && (gauge || panels[i] || s.kind === 'worker')) {
+				if (inUse?.controller && (gauge || displays[i] || panels[i] || s.kind === 'worker')) {
 					// The controller issues placements. It never consumes the queue's cargo.
-					const issuing = !!(projection?.controller ?? s.pods)?.starting;
-					film('kube-service', gauge?.motor.x ?? x, gauge?.motor.y ?? y - 14, machineColumn(t, issuing), issuing, false);
+					const issuing = !!(projection?.templates[i] ?? s.pods)?.starting;
+					const motor = (gauge ?? displays[i])?.motor;
+					film('kube-service', motor?.x ?? x, motor?.y ?? y - 14, machineColumn(t, issuing), issuing, false);
 				} else if (bay) {
 					localDecks[i]!(bay.installed ? bay.machine : undefined, reduced,
 						active && !m.localWorkKind ? ratio : -1);
@@ -795,8 +802,13 @@ export function printFloor(
 				else if (racks[i]) {
 					film('node-server', x, y, machineColumn(t, active), active, outage || !!s.reject);
 					if (!outage) {
-						if (previewRack && projection) previewRack.paint(c, all[podArt], x, y, projection.at, true);
-						else racks[i]!(c, all[podArt], x, y, now, reduced, s.waiting);
+						if (previewRack && projection) {
+							previewRack.paint(c, all[podArt], x, y, projection.at, true);
+							previewRack.demand?.(c, projection.at);
+						} else {
+							racks[i]!(c, all[podArt], x, y, now, reduced, s.waiting);
+							shortages[i]?.(c, now);
+						}
 					}
 					c.globalAlpha = 1;
 					if (taps[i]) paintPowerTap(c, taps[i]!, outage);
@@ -1065,7 +1077,8 @@ export function printFloor(
 				}
 			}
 			if (gauge && gauge.axis !== 'units')
-				paintStamps(c, gauge, projection?.pins ?? play.pins, projection?.controller ?? s.pods ?? inUse?.controller?.[0]);
+				paintStamps(c, gauge, projection?.pins ?? play.pins, projection?.templates[i] ?? s.pods ?? inUse?.controller?.[0]);
+			displays[i]?.paint(c, projection?.templates[i] ?? s.pods ?? inUse?.controller?.[0]);
 			const seats = panels[i];
 			if (seats) paintPodPanel(c, seats, play.pins, s.pods);
 			if (s.loss) c.globalAlpha = 0.4;
@@ -1109,8 +1122,11 @@ export function printFloor(
 				const tip = progress === undefined ? line?.midpoint : line?.impact(reverse, progress);
 				if (tip) labels.draw(tip.x, tip.y, count, screen - start, reduced);
 			} else if (layout?.[pad] !== null) {
-				const above = racks[pad] ? rackIntake.labelRise : 0;
-				labels.draw(contactX(pad, output), contactY(pad) - above, count, screen - start, reduced);
+				const wait = stations[pad].reservation?.waiting;
+				const blocked = wait && wait.free > 0 && wait.units > wait.free;
+				const above = racks[pad] && !blocked ? rackIntake.labelRise : 0;
+				const side = racks[pad] && blocked ? rackIntake.labelShoulder : 0;
+				labels.draw(contactX(pad, output) + side, contactY(pad) - above, count, screen - start, reduced);
 			}
 		}
 	};

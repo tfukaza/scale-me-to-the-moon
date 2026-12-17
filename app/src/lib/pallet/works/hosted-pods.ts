@@ -123,22 +123,27 @@ export class HostedPods {
 		if (pad === undefined) return;
 		const placements = this.fitted[pad].host!.placements;
 		const last = placements.at(-1);
+		const shortage = this.shortage((spec) => this.controllers.has(spec.id));
+		const owner = shortage && this.templatePad(shortage.spec.id);
+		const waiting = shortage?.pad === pad && owner !== undefined
+			? { units: shortage.needed, free: node.size - node.used, pad: owner } : undefined;
 		const prior = last?.pods;
 		if (
-			last?.phase === node.phase && prior && prior.length === node.pods.length && node.pods.every((p, i) =>
+			last?.phase === node.phase && last.waiting?.pad === waiting?.pad &&
+			last.waiting?.units === waiting?.units && prior && prior.length === node.pods.length && node.pods.every((p, i) =>
 				p.id === prior[i].id && p.offset === prior[i].offset && p.units === prior[i].units &&
 				p.version === prior[i].version && (p.phase === 'ready') === prior[i].ready &&
 				(p.phase === 'failed') === prior[i].failed && (p.phase === 'draining') === prior[i].draining)
 		) return;
-		const pods = node.pods.map(({ id, offset, units, phase, image, sidecar, version }) => ({
-			id, slot: this.slot(id), offset, units, image, sidecar, version,
+		const pods = node.pods.map(({ id, group, offset, units, phase, image, sidecar, version }) => ({
+			id, group, slot: this.slot(id), offset, units, image, sidecar, version,
 			ready: phase === 'ready', failed: phase === 'failed', draining: phase === 'draining',
 		}));
 		// Several Jobs may release their units in the very same instant.
 		if (placements.at(-1)?.at === at) placements.pop();
 		let draining = 0;
 		for (const pod of pods) if (pod.draining) draining++;
-		placements.push({ at, phase: node.phase, used: node.used, draining, pods });
+		placements.push({ at, phase: node.phase, used: node.used, draining, waiting, pods });
 	}
 
 	/** Job completions can fall between two controller reconciliations. */
@@ -151,7 +156,7 @@ export class HostedPods {
 
 	/** Only blame space if the scheduler has a pending Pod and just one
 	 * eligible host. A full host elsewhere may never have been a candidate. */
-	conflict(match: (spec: WorkloadPlan) => boolean): Mark['diagnosis'] {
+	shortage(match: (spec: WorkloadPlan) => boolean) {
 		const controller = this.run.controller;
 		const groups = controller.groups.filter((g) => g.pending.length && match(g.spec));
 		if (groups.length !== 1) return;
@@ -164,6 +169,13 @@ export class HostedPods {
 		if (needed <= pool.size - pool.used) return;
 		const pad = this.pads.get(pool.spec.id);
 		if (pad === undefined) return;
+		return { pad, spec, version, needed, pool };
+	}
+
+	conflict(match: (spec: WorkloadPlan) => boolean): Mark['diagnosis'] {
+		const shortage = this.shortage(match);
+		if (!shortage) return;
+		const { pad, spec, version, needed, pool } = shortage;
 		const node = this.run.snapshot().nodes.find((n) => n.id === pool.spec.id)!;
 		const task = spec.controller === 'DaemonSet' ? 'DaemonSet'
 			: version !== spec.version ? 'Rollout' : names[spec.image];

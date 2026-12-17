@@ -309,7 +309,9 @@ export class StationView {
 				previousWrite = stroke;
 				previousWrite.bank = bank;
 			}
-			if (kind === 'app' && !m.loss && (m.op === 'wait' || m.op === 'drop'))
+			// A controller waiting to place a Pod has no customer carton on its intake.
+			if (kind === 'app' && !m.loss && (!this.controller || m.waitingFor || m.request) &&
+				(m.op === 'wait' || m.op === 'drop'))
 				this.stays.push({
 					id: this.stays.length,
 					node: 'api',

@@ -109,6 +109,9 @@ export const rackIntake = {
 	y: -rackRise - groundOffset + bed + 7,
 	edge: -port - halfTile.x,
 	labelRise: 4 * halfTile.y,
+	// Keep rejected reads beside the intake when the rear row already
+	// carries a pending footprint and a worker is handling a carton.
+	labelShoulder: -4 * halfTile.x,
 };
 function ease(t: number) {
 	const u = Math.min(1, Math.max(0, t));
@@ -178,6 +181,15 @@ export function rackMounts(count: number) {
 		const v = row * 2 - (rows - 1);
 		return { slot, dx: (u - v) * halfTile.x, dy: (u + v) * halfTile.y };
 	});
+}
+
+/** The last contacts and their pitch, in physical slot order. A claim
+ * follows the same bend as the rows of blades, including the return. */
+export function rackEdge(count: number) {
+	const mounts = rackMounts(count);
+	const returning = rackColumns(count) < count;
+	const width = Math.abs(mounts[1].dx - mounts[0].dx) / 2;
+	return { mounts, end: mounts[count - 1], returning, width };
 }
 
 // The housing bolts to the existing server's four twist locks. One round

@@ -1,6 +1,7 @@
 import type { Playback } from './playback';
+import { rackDemand } from './rack-demand';
 import { podRack, rackMounts } from './pod-rack';
-import type { PodState, Socket } from './types';
+import type { Fitted, PodState, Socket } from './types';
 import { atOffset, groundOffset, halfTile, type Foundation, type WorkshopCamera } from './workshop-camera';
 
 /** The two-slot rack has a two-tile service lid, 38 pixels above the
@@ -25,20 +26,35 @@ export interface Detent {
 	readonly clip: string;
 }
 
+function stampRow(camera: WorkshopCamera, base: Foundation, count: number) {
+	return Array.from({ length: count }, (_, slot) => ({
+		...camera.anchor(atOffset(base, slot - (count - 1) / 2, 1, groundOffset + 17)), slot,
+	}));
+}
+
+/** A fixed template shows the controller's requests without offering
+ * a second set of handles for changing the worker's reservations. */
+export function fixedStamps(camera: WorkshopCamera, base: Foundation, template?: Fitted['fixedPods']) {
+	if (!template) return;
+	const cells = stampRow(camera, base, Math.min(4, template.maximum));
+	return {
+		motor: camera.anchor(atOffset(base, 0, -1, 14)),
+		paint: (c: Pen, pods?: PodState) => paintDies(c, cells, template.base, true, pods),
+	};
+}
+
 /** Each detent covers a continuous part of one physical row. The back
  * five blades run left to right, the front five return in reverse. */
 export function podGauge(camera: WorkshopCamera, base: Foundation, sockets: readonly Socket[]) {
 	const index = sockets.findIndex(s => s.pad === base.pad && s.podGauge);
 	if (index < 0) return;
-	const { axis, stops } = sockets[index].podGauge!;
+	const { axis, stops, unitLabel = 'Pod' } = sockets[index].podGauge!;
 	const motor = camera.anchor(atOffset(base, 0, -1, 14));
 	if (axis === 'minimum') {
 		// One whole tile per die. Project each center directly so a drag
 		// follows the same four faces even at a fractional display density.
 		const width = halfTile.x * 4, height = halfTile.y * 4;
-		const cells = stops.map((_, slot) => ({
-			...camera.anchor(atOffset(base, slot - (stops.length - 1) / 2, 1, groundOffset + 17)), slot,
-		}));
+		const cells = stampRow(camera, base, stops.length);
 		const choices = cells.map(({ x, y, slot }): Detent => ({
 			index, value: slot, count: stops[slot], axis, title: 'Base Pods · ' + stops[slot],
 			x: x - width / 2, y: y - height / 2, width, height,
@@ -64,7 +80,7 @@ export function podGauge(camera: WorkshopCamera, base: Foundation, sockets: read
 		const v = 100 - u;
 		return {
 			index, value, count, axis,
-			title: axis === 'units' ? count + (count === 1 ? ' slot per Pod' : ' slots per Pod')
+			title: axis === 'units' ? count + (count === 1 ? ' slot per ' : ' slots per ') + unitLabel
 				: 'Request ' + count + (count === 1 ? ' Pod' : ' Pods'),
 			x: (a.x + b.x - width) / 2, y: (a.y + b.y - height) / 2,
 			width, height, clip: `polygon(${v}% 0, 100% ${u}%, ${u}% 100%, 0 ${v}%)`,
@@ -77,20 +93,19 @@ export type PodGauge = NonNullable<ReturnType<typeof podGauge>>;
 
 /** Get placements at the edit instant from the same measured run used for play.
  * A drag owns only this preview, without advancing or editing the live board. */
-export function tryFit(play: Playback, choice: Detent, at = 0) {
+export function tryFit(play: Playback, choice: Detent, at: number, camera: WorkshopCamera, bases: readonly Foundation[]) {
 	if (play.pins[choice.index] === choice.value) return;
 	const pins = play.pins.with(choice.index, choice.value);
 	const fitted = play.shift.measure(pins).fitted!;
-	const controller = fitted.find(s => s.controller)?.controller?.findLast(state => state.at <= at);
-	if (!controller) return;
+	const templates = fitted.map(s => s.controller?.findLast(state => state.at <= at));
 	// Each host owns its own reservations and power state. Starting a rental
 	// in the preview must not depend on whether it was leased in the live run.
-	const hosts = fitted.map(({ host }) => {
+	const hosts = fitted.map(({ host }, pad) => {
 		if (!host || !host.placements.length) return;
 		const reservation = host.placements.findLast(state => state.at <= at);
-		return { reservation, paint: podRack(host) };
+		return { reservation, paint: podRack(host), demand: rackDemand(camera, bases[pad], host) };
 	});
-	return { pins, controller, hosts, at };
+	return { pins, templates, hosts, at };
 }
 
 export type PodPreview = ReturnType<typeof tryFit>;
@@ -150,9 +165,12 @@ function die(status: Stamp, wide: boolean) {
 
 export function paintStamps(c: Pen, gauge: PodGauge, pins: readonly number[], pods?: PodState) {
 	const copies = gauge.stops[pins[gauge.index]];
-	const wide = gauge.axis === 'minimum';
+	paintDies(c, gauge.cells, copies, gauge.axis === 'minimum', pods);
+}
+
+function paintDies(c: Pen, cells: PodGauge['cells'], copies: number, wide: boolean, pods?: PodState) {
 	const dies = wide ? service : stamps;
-	for (const cell of gauge.cells) {
+	for (const cell of cells) {
 		// The minimum is a policy. A scale-down can leave more ready Pods
 		// than requested until the next release. Keep their dies visible.
 		const state: Stamp = pods && cell.slot < pods.ready ? 'ready'

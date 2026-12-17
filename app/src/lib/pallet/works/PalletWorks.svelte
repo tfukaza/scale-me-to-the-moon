@@ -74,7 +74,7 @@
 	import { chapterIndex, chapterMatches } from './chapter-index';
 	import { record, resume } from './progress';
 
-	let { campaign: course, tutorial, lab = false }: { campaign?: readonly Shift[]; tutorial?: readonly Lesson[]; lab?: boolean } =
+	let { campaign: course, tutorial, storage, lab = false }: { campaign?: readonly Shift[]; tutorial?: readonly Lesson[]; storage?: Pick<Storage, 'getItem' | 'setItem'>; lab?: boolean } =
 		$props();
 	const campaign = $derived(tutorial ?? course);
 	const lesson = $derived(tutorial?.find((s) => s === shift));
@@ -186,15 +186,15 @@
 	let projection = $state.raw<PodPreview>();
 	function gaugePreview(choice?: Detent) {
 		if (choice && running) seek(clock.playhead);
-		projection = choice ? tryFit(play, choice, end ? 0 : time) : undefined;
+		projection = choice ? tryFit(play, choice, end ? 0 : time, floor.camera, floor.bases) : undefined;
 	}
 	function reservationAt(pad: number) {
 		void time;
 		return projection?.hosts[pad]?.reservation ?? play.stations[pad].reservation;
 	}
 	function podState(pad: number) {
-		if (gauges[pad] && gauges[pad].axis !== 'units') {
-			if (projection) return projection.controller;
+		if (gauges[pad] && gauges[pad].axis !== 'units' || play.receipt.fitted?.[pad]?.fixedPods) {
+			if (projection) return projection.templates[pad];
 			if (!time) return play.receipt.fitted?.[pad]?.controller?.[0];
 		}
 		void time;
@@ -210,6 +210,7 @@
 	let shift = $derived(play.shift),
 		card = $derived(shift.card),
 		receipt = $derived(play.receipt);
+	const sharedRack = $derived(sizing && receipt.fitted?.some(s => s.fixedPods));
 	const shifts = $derived(
 		campaign ?? (shift.level ? (shift.rank === 'Junior' ? juniorKits : gradKits) : playable),
 	);
@@ -742,7 +743,7 @@
 			if (building) layouts.set(shift.key, layout);
 		}
 		try {
-			completed = record(localStorage, shift, pins, completed, boards, lab ? 'lab' : !!tutorial, building ? layout : undefined);
+			completed = record(storage ?? localStorage, shift, pins, completed, boards, lab ? 'lab' : !!tutorial, building ? layout : undefined);
 			stored = true;
 		} catch {
 			stored = false;
@@ -1125,7 +1126,7 @@
 		let recent: Shift | undefined;
 		if (campaign) {
 			try {
-				const data = resume(localStorage, boards, lab ? 'lab' : !!tutorial);
+				const data = resume(storage ?? localStorage, boards, lab ? 'lab' : !!tutorial);
 				completed = data.completed;
 				memory = data.builds;
 				layouts = data.layouts;
@@ -1299,7 +1300,7 @@
 										? 'Trace gap'
 										: incident.slip.late
 											? 'Trace late reply'
-											: 'Trace lookup'
+											: incident.request?.operation === 'Read' ? 'Trace lookup' : 'Trace delivery'
 									: 'Trace incident'}</button
 			>{/if}
 	</div>
@@ -1423,7 +1424,7 @@
 {/snippet}
 
 <main style:--recipe-sheet={recipeSheet} use:pixelDensity class:above class:expanse={!!card.site} class:flight={!!campaign} class:stocked={stock}>
-	<div class="ticket-space" class:stamped={!!minimum} class:reserve={(recipe || hasPodPanels || sizing) && compact && !details}>
+	<div class="ticket-space" class:sharing={sharedRack} class:stamped={!!minimum} class:reserve={(recipe || hasPodPanels || sizing) && compact && !details}>
 	<div class="console" class:collapsed class:compact>
 		{#if card.site}
 			<header>
@@ -1729,6 +1730,7 @@
 						{/if}
 						{#if hint && !lesson}<small>{hint}</small>
 						{:else if newRoute}<small>{newRoute.size} crews · {newRoute.label}</small>
+						{:else if sharedRack && !time && !running && !details}<small>{card.brief}</small>
 						{:else if carry && !tutorial && !time && !running}<small>{carry}</small>
 						{:else if details && !running}<small>{card.brief}</small>{/if}
 					{:else}
@@ -1964,6 +1966,7 @@
 					{@const tap = taps[i]}
 					{@const gauge = gauges[i]}
 					{@const rack = sizing ? receipt.fitted?.[i]?.host : undefined}
+					{@const fixedUnits = receipt.fitted?.[i]?.fixedPods?.units}
 					{@const reservation = rack && reservationAt(i)}
 					{@const used = reservation?.used}
 					{@const base = gauge?.axis === 'minimum'}
@@ -1987,7 +1990,7 @@
 						!details &&
 						ports[i].length === 1 &&
 						hosts.some((h) => h.secondary === ports[i][0])}
-					{@const labelY = (p.y + (mountedHost ? platformMount.label : taskPeer ? 16 : 37)) * floor.unit}
+					{@const labelY = (p.y + (mountedHost ? platformMount.label : taskPeer ? 16 : sharedRack && rack ? 23 : 37)) * floor.unit}
 					{@const labelLeft = Math.round(Math.max(
 						(stampFloor || readFloor) && floor.b.compact ? 56 : 0,
 						p.x * floor.unit - (inlineJack ? 21 : 0),
@@ -2001,7 +2004,7 @@
 					{#if layout[i]}
 					<button
 						class="machine"
-						class:gauged={!!gauge || !!rack}
+						class:gauged={!!gauge || !!rack || !!fixedUnits}
 						class:shaped={crane || !!broker || warehouse || press}
 						class:taskPair={!!taskPeer}
 						class:localHost={!!play.bays[i]}
@@ -2020,7 +2023,7 @@
 						class:active={moduleFrame?.hosts[i]?.working ?? (stamp?.pad === i && time > 0)}
 						class:outage={outage(i)}
 						class:fixed
-						class:quiet={!building && fixed && !rack && !details && !receipt.fitted?.[i]?.offline}
+						class:quiet={!building && fixed && !sizing && !details && !receipt.fitted?.[i]?.offline}
 						aria-label={pad.name +
 							(removing ? ' · Remove' : tool === 'switch' ? ' · Bundle fibers' : wiring || (card.site && !details) ? ' · Fiber' : building && mountedHost ? ' · Modules' : receiver >= 0
 								? connected
@@ -2084,9 +2087,11 @@
 									: ''
 								: faultPad === i
 									? '× '
-									: ''}{pad.name}{#if base && pods}
+									: ''}{pad.name}{#if (base || fixedUnits) && pods}
 								{' · '}{pods.ready} ready{#if pods.starting}{' · '}{pods.starting} starting{/if}
-							{/if}{#if pods?.pending}<span class="pending">{' · '}{pods.pending} pending</span>{:else if rack && used !== undefined}{' · '}{used}/{rack.capacity}{#if minimum && reservation}
+							{/if}{#if pods?.pending}<span class="pending">{' · '}{pods.pending} pending</span>{:else if rack && used !== undefined}{' · '}{used}/{rack.capacity}{#if reservation?.waiting && sharedRack}
+								<span class="pending">{' · '}{reservation.waiting.free} free</span>
+							{:else if minimum && reservation}
 								{#if reservation.phase === 'starting'}{' · '}Booting{:else if reservation.phase === 'idle'}{' · '}Idle{:else if reservation.phase !== 'ready'}{' · '}Offline{:else if reservation.draining}{' · '}{reservation.draining} draining{/if}
 							{/if}{/if}</span
 						>
@@ -2096,9 +2101,11 @@
 								{#if base && pods}
 									{projection ? '→ ' : !time ? 'Drag across · ' : ''}{amount} base Pod{amount === 1 ? '' : 's'}{#if time || projection || pods.desired !== amount}{' · '}{pods.desired} desired{/if}
 								{:else}
-									{projection ? '→ ' : !time ? 'Drag across · ' : ''}{amount} {gauge.axis === 'units' ? (amount === 1 ? 'slot' : 'slots') + '/Pod' : amount === 1 ? 'Pod' : 'Pods'}
+									{projection ? '→ ' : !time ? 'Drag across · ' : ''}{amount} {gauge.axis === 'units' ? (amount === 1 ? 'slot/' : 'slots/') + (card.sockets[gauge.index].podGauge?.unitLabel ?? 'Pod') : amount === 1 ? 'Pod' : 'Pods'}
 								{/if}
 							</small>
+						{:else if fixedUnits}
+							<small class="hardware">{fixedUnits} {fixedUnits === 1 ? 'slot' : 'slots'}/Pod</small>
 						{:else if pods?.rollout}
 							<small class="hardware" class:pending={!!pods.failed}>{pods.rollout}</small>
 						{:else if panelSeats}
@@ -3550,6 +3557,11 @@
 	@media (min-width: 960px) and (max-height: 650px) {
 		.ticket-space.stamped.reserve:not(:has(details[open])) {
 			flex-basis: clamp(0px, 100dvh - 500px, 124px);
+		}
+	}
+	@media (min-width: 960px) and (max-height: 720px) {
+		.ticket-space.sharing.reserve:not(:has(details[open])) {
+			flex-basis: clamp(0px, 100dvh - 575px, 124px);
 		}
 	}
 	.flight .console {

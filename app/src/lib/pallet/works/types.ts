@@ -20,7 +20,7 @@ export interface Socket {
 	/** The control is bolted to either the host or the workload template. */
 	podControl?: 'hardware' | 'purchase' | 'toleration' | 'parallel';
 	/** Physical detents. The caption may be localized independently of these values. */
-	podGauge?: { axis: 'copies' | 'units' | 'minimum'; stops: readonly number[] };
+	podGauge?: { axis: 'copies' | 'units' | 'minimum'; stops: readonly number[]; unitLabel?: string };
 	/** Physical power feeds, in pin order. Captions can be localized. */
 	powerZones?: readonly string[];
 	/** The same routing choice controls the local module and the remote path. */
@@ -189,6 +189,8 @@ export interface Fitted {
 	 * admission that started later, never a refusal or a late reply. */
 	admissions?: { reached: number; waited: number; refused: number; events: Mark[] };
 	controller?: PodState[];
+	/** Reservation for each copy of a fixed service sharing a variable rack. */
+	fixedPods?: { units: number; base: number; maximum: number };
 	schedule?: Schedule;
 	/** Actual cluster placement after each change, in host capacity units. */
 	host?: {
@@ -201,8 +203,10 @@ export interface Fitted {
 			phase: HostPhase;
 			draining: number;
 			used?: number;
+			waiting?: { units: number; free: number; pad: number };
 			pods: readonly {
 				id: number;
+				group: string;
 				slot: number;
 				offset: number;
 				units: number;
