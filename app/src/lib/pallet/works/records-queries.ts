@@ -2,8 +2,10 @@ import {
 	inspectOrder,
 	inspectPage,
 	piece,
+	referenceWell,
 	requestSlip,
 	type Piece,
+	type RecordKey,
 	type RequestSlip,
 } from '../../game/resources/order';
 import { packPage } from '../../game/resources/packing-slip';
@@ -58,7 +60,7 @@ export interface Queries {
 type Result = {
 	issue?: (at: number) => RequestSlip;
 	rollback?: boolean;
-	selection?: { address: string; stamps: readonly Piece[] };
+	selection?: { address: string; stamps: readonly RecordKey[] };
 	packageId?: number;
 	input?: Mark['input'];
 	page?: { wanted: number[]; got: number[]; monthStart: number };
@@ -244,7 +246,8 @@ function both(t: Trial, w: Wiring, data: NonNullable<Queries['search']>): Read {
 			intersect: 'Intersect',
 			composite: 'Paired lookup',
 		}[method];
-		const filters = [piece(0, kit.keys[0]), piece(2, kit.keys[1])];
+		const stamps = [{ part: 0, key: kit.keys[0] }, { part: 2, key: kit.keys[1] }];
+		const filters = stamps.map(({ part, key }) => piece(part, key));
 		const model = (id: number) => piece(kit.model, id);
 		const wanted = rows.flatMap(([a, b], id) => (a === kit.keys[0] && b === kit.keys[1] ? [model(id)] : []));
 		// Preserve row boundaries. A nozzle from one candidate cannot repair another.
@@ -257,7 +260,7 @@ function both(t: Trial, w: Wiring, data: NonNullable<Queries['search']>): Read {
 			})),
 		);
 		return {
-			selection: { address: 'catalog · match both stamps', stamps: filters },
+			selection: { address: 'catalog · match both stamps', stamps },
 			work: Math.ceil(plan.work),
 			kit: { wanted, actual: plan.found.map(model) },
 			input: {
@@ -426,7 +429,7 @@ function pages(t: Trial, w: Wiring, data: FieldData, writesInFlight: Mark[]) {
 				const actual = plan.found.map((row) => piece(part, row.id, 1, w.index ? 'secondary' : 'primary'));
 				return {
 					work: 2 * plan.rows + 4,
-					selection: { address: 'catalog · newest five', stamps: [piece(kit.shared, requested)] },
+					selection: { address: 'catalog · newest five', stamps: [{ part: kit.shared, key: requested }] },
 					kit: { wanted, actual },
 					text:
 						'Tank ' +
@@ -625,13 +628,13 @@ export function readRequests(t: Trial, w: Wiring, q: Queries) {
 						Object.assign(delivery, inspected);
 						if (result.issue) delivery.request = result.issue(at);
 						else if (result.selection)
-							delivery.request = requestSlip(
+							delivery.request = {
 								at,
-								'Read',
-								'Blueprint',
-								result.selection.address,
-								result.selection.stamps,
-							);
+								operation: 'Read',
+								object: 'Blueprint',
+								address: result.selection.address,
+								order: { actual: [], wanted: [], wells: result.selection.stamps.map(referenceWell) },
+							};
 						else if (result.packageId !== undefined)
 							delivery.request = requestSlip(at, 'Read', 'Package', String(result.packageId));
 						if (result.rollback) delivery.stage = 'Ledger';

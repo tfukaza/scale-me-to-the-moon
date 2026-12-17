@@ -14,11 +14,23 @@ export function piece(part: number, key: Piece['key'], revision = 1, via: Supply
 	return { part, key, revision, via };
 }
 
+/** A lookup key has no product revision. An omitted part identifies a whole linked row. */
+export interface RecordKey {
+	readonly key: number;
+	readonly part?: number;
+}
+
 interface Well {
+	readonly reference?: RecordKey;
 	readonly wanted?: Piece;
 	readonly actual?: Piece;
 	readonly fits: boolean;
 }
+// A reference occupies a well but can never count as a delivered part.
+export function referenceWell(reference: RecordKey): Well {
+	return { reference, fits: true };
+}
+
 export interface Inspection {
 	readonly wanted: readonly Piece[];
 	readonly actual: readonly Piece[];

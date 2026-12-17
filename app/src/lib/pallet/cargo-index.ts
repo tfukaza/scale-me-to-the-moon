@@ -13,6 +13,7 @@ import { stampPart } from './works/loose-part';
 import { coupled, tags, bands } from './works/joints.json';
 import { cones, engines, modelArt, prepareModels, rockets } from './works/model-art';
 import { links } from './works/models.json';
+import { stampKey } from './works/record-key';
 import { frames as returns } from './works/returns.json';
 import { localArt } from './works/local-machine';
 import { icons, brake } from './works/local-machine.json';
@@ -144,8 +145,11 @@ export const cargoIndex: readonly CargoFamily[] = [
 	},
 	{
 		name: 'Shared row keys', shelf: 'Records', source: 'models', change: 'Shape',
-		note: 'The pips identify a row in the parts table. The assembler must read that row to obtain the part.',
-		samples: links.map((cell, i) => frames('Reference ' + (i + 1), [cell])),
+		note: 'Pips identify a shared part. A numbered plate points to a linked row. A lookup fetches the contents.',
+		samples: [
+			...links.map((cell, i) => frames('Reference ' + (i + 1), [cell])),
+			{ name: 'Linked row', poses: 1, paint: (c, sheet, x, y) => stampKey(c, sheet, x, y + 16, { key: 216 }) },
+		],
 	},
 	{
 		name: 'Loose parts', shelf: 'Parts', source: 'parts', change: 'Shape',

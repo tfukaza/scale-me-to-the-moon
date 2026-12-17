@@ -3,7 +3,7 @@ import { CacheService } from '../../game/resources/cache';
 import { Reservations } from '../../game/resources/reservations';
 import type { Mark, Receipt } from './types';
 import { fit, socket as mount, type Port as Pin } from './fitting';
-import { inspectOrder, piece, type Piece } from '../../game/resources/order';
+import { inspectOrder, piece, referenceWell, type Piece } from '../../game/resources/order';
 export { deck as pads } from './fitting';
 
 /** The application reads machine settings, never card titles, pad names or chapter IDs. */
@@ -65,6 +65,9 @@ export function storedRow(
 ): NonNullable<Mark['input']> {
 	const parts = linked ? [] : [...fields];
 	if (embedded) parts.push(piece(tank, owner, embedded));
+	const order = inspectOrder(parts, parts).order;
+	if (linked) order.wells.unshift(referenceWell({ key: id }));
+	if (!embedded) order.wells.push(referenceWell({ part: tank, key: owner }));
 	return {
 		label: 'Stored row',
 		text:
@@ -73,7 +76,7 @@ export function storedRow(
 			' · ' +
 			(linked ? 'Pair in linked row · ' : '') +
 			(embedded ? 'Embedded tank ' + owner + ' v' + embedded : 'Tank tag ' + owner),
-		order: inspectOrder(parts, parts).order,
+		order,
 	};
 }
 

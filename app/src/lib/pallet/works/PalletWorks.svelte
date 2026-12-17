@@ -531,6 +531,10 @@
 		order?.wells
 			.slice(orderPage * 6, orderPage * 6 + 6)
 			.flatMap((w) => {
+				if (w.reference) {
+					const { part, key } = w.reference;
+					return [(part === undefined ? 'Linked row ' : names[part] + ' tag ') + key];
+				}
 				const p = showingOrder ? w.wanted : w.actual;
 				if (p?.stamp || packetContents(pending ?? delivery ?? play.preview, showingOrder) === 'receipts') {
 					if (!p) return w.wanted ? ['Empty'] : [];
@@ -952,6 +956,15 @@
 			layout = last.layout;
 			saveBuild();
 		} else install(last.play, end ? 0 : time, last.layout);
+	}
+	// Keep like-for-like comparisons open when stepping through the tray.
+	// An event without that view falls back to its own delivery.
+	function browseBox(i: number) {
+		const row = !!input;
+		const order = saved && card.cargo === 'order';
+		jump(i);
+		if (row && receipt.marks[i]?.input) inside = true;
+		if (order && receipt.marks[i]?.request) saved = true;
 	}
 	function jump(i: number) {
 		dismiss();
@@ -1507,7 +1520,7 @@
 							<button
 								disabled={(previousPair ?? earlier) === undefined}
 								aria-label={play.steps.length ? 'Previous pair' : 'Previous box'}
-								onclick={() => jump((previousPair ?? earlier)!)}>‹</button
+								onclick={() => browseBox((previousPair ?? earlier)!)}>‹</button
 							>
 							<button onclick={zoomPacket}
 								>{joint
@@ -1542,7 +1555,7 @@
 							<button
 								disabled={(delivery ? later : (nextPair ?? later)) === undefined}
 								aria-label={nextPair !== undefined && !delivery ? 'Next pair' : 'Next box'}
-								onclick={() => jump(delivery ? later! : (nextPair ?? later)!)}>›</button
+								onclick={() => browseBox(delivery ? later! : (nextPair ?? later)!)}>›</button
 							>
 							{#if !campaign}
 								{#if end}<button

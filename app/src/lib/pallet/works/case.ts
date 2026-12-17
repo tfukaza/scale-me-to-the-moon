@@ -6,6 +6,7 @@ import type { Mark } from './types';
 import drawer from './case.json';
 import { film, frames, ghosts } from './parts.json';
 import { stampPart } from './loose-part';
+import { stampKey } from './record-key';
 import { coupled, tags, bands } from './joints.json';
 
 export const caseArt = '/machines/pallet-case.png';
@@ -21,6 +22,7 @@ export function openCase(
 	parts: HTMLImageElement,
 	joints: HTMLImageElement,
 	receipts: HTMLImageElement,
+	models: HTMLImageElement,
 	x: number,
 	y: number,
 	mark: Mark | undefined,
@@ -59,6 +61,11 @@ export function openCase(
 			const well = order.wells[i + orderPage * drawer.sockets.length];
 			if (!well) break;
 			const [dx, dy] = drawer.sockets[i];
+			if (well.reference) {
+				stamp(c, sheet, center + dx, datum, drawer.primary);
+				stampKey(c, models, center + dx, datum + dy, well.reference);
+				continue;
+			}
 			const item = saved ? well.wanted : well.actual;
 			if (item?.stamp || packetContents(mark, saved) === 'receipts') {
 				if (!item && !well.wanted) continue;

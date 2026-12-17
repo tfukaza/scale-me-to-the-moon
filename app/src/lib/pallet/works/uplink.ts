@@ -5,6 +5,7 @@ import type { SenderTrace } from './sender-trace';
 import { frames, sockets, holds, cassettes, landing, prints } from './uplink.json';
 import { film } from './parts.json';
 import { stampPart } from './loose-part';
+import { stampKey } from './record-key';
 import { frames as stops } from './returns.json';
 import { receiptRack } from './returns';
 import { packetContents, type Mark } from '../../game/packet-mark';
@@ -115,6 +116,7 @@ export function uplink(
 	parts: HTMLImageElement,
 	returns: HTMLImageElement,
 	paper: HTMLImageElement,
+	models: HTMLImageElement,
 	x: number,
 	y: number,
 	preview: Mark | undefined,
@@ -201,6 +203,7 @@ export function uplink(
 		if (stale) stamp(c, returns, x + dx, y + dy, stops[6][step]);
 		if (drop) aperture(c, x + dx, y - groundOffset + dy, 14);
 		if (rendered) stamp(c, parts, x + dx, y + dy + drop, film[step]);
+		else if (well.reference) stampKey(c, models, x + dx, y + dy + drop, well.reference);
 		else if (well.actual) stampPart(c, parts, x + dx, y + dy + drop, well.actual.part, step, well.actual.revision);
 		else if (well.wanted) stamp(c, returns, x + dx, y + dy + drop, stops[4][step]);
 		if (drop) c.restore();

@@ -12,7 +12,7 @@ const up = new T.Vector3(0, 1, 0);
 
 // Reference cards sit on the same tray as a loose nose cone. The enamel
 // pips face the operator and remain bright against the recessed channel.
-function link(m, index) {
+function link(m, pips) {
 	const plate = (x, y, width, height, depth, forward, material) => {
 		const tile = m.box(x, 0, 5 + y - height / 2, width, depth, height, material);
 		tile.rotation.set(-tilt, Math.PI / 4, 0, 'YXZ');
@@ -21,11 +21,12 @@ function link(m, index) {
 	};
 	plate(0, 0, 14, 10, 2, 0, nickel);
 	plate(0, 0, 12, 7, 0.6, 1.2, dark);
-	for (let i = 0; i <= index; i++) plate(4 * i - 2 * index, 0, 2.5, 4, 0.45, 1.65, lamp(0x7cfcff));
+	for (let i = 0; i < pips; i++) plate(4 * i - 2 * (pips - 1), 0, 2.5, 4, 0.45, 1.65, lamp(0x7cfcff));
 }
 
 function launcher(m, style, index, frame) {
-	if (style === 'link') return link(m, index);
+	if (style === 'link') return link(m, index + 1);
+	if (style === 'key') return link(m, 0);
 	const ghost = style === 'ghost';
 	const engine = index % 3;
 	const ivory = 0xfff8df;

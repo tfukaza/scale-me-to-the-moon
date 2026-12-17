@@ -16,7 +16,7 @@ const rockets = [],
 	engines = [],
 	ghosts = [],
 	links = [];
-let cone;
+let cone, keyPlate;
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 try {
 	const page = await artStudio(browser);
@@ -38,6 +38,8 @@ try {
 		assert(rect[3] - 2 * pad <= (frame === 5 ? 26 : 36), 'Too tall for carrier');
 		return rect;
 	}
+	// One unprinted plate fits any numeric row key. Add digits at playback.
+	keyPlate = await cell('key', 0);
 	cone = await cell('cone', 0);
 	for (let i = 0; i < 3; i++) {
 		engines.push(await cell('engine', i));
@@ -81,7 +83,7 @@ for (const { rect, left, top } of atlas.cells) {
 		}
 	assert(painted > 40 && painted < 90, 'Check cone enamel coverage at ' + rect + ' (' + painted + ')');
 }
-const json = JSON.stringify({ height: body.height, outlineRadius, rockets, cone, engines, ghosts, links }) + '\n';
+const json = JSON.stringify({ height: body.height, outlineRadius, rockets, cone, engines, ghosts, links, keyPlate }) + '\n';
 if (process.argv.includes('--verify')) {
 	const file = PNG.sync.read(readFileSync(image));
 	assert.equal(file.width, sheet.width);
