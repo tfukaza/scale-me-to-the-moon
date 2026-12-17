@@ -5,7 +5,7 @@ import { fifo } from '../../game/work-queue';
 import { inspectOrder, piece, requestSlip, type Piece } from '../../game/resources/order';
 import type { Batch, StationSettings } from './staff-ai';
 import { jobStamp, type JobState } from './job-stamp';
-import { Dock } from './staff-ai-trace';
+import { Dock, PlatformTransfers } from './staff-ai-trace';
 import type { Mark } from './types';
 
 const jobStates = new Map<string, JobState>([
@@ -65,6 +65,7 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 		return { start: at, kind, interrupt };
 	});
 	const held = new Map<number, Mark>();
+	const transfers = new PlatformTransfers(dock);
 	// Backoff changes the queue, without issuing another customer receipt.
 	const retries: Mark[] = [];
 	const stamps = load.orders.map(() => new Map<number, Piece>());
@@ -73,6 +74,10 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 		step === 5 ? dock.request(key).address : names[step] + ' #' + key;
 	const ticket = (key: number, step: number) => key * 10 + step;
 	const paid = new Map<number, number>();
+	const dispatched = new Map<number, Mark>();
+	const interrupted = new Map<number, Mark>();
+	const refusals = new Map<number, { first: Mark; count: number }>();
+	let restartedChecks = 0;
 	const perCheck = s.context ? 200 : 400;
 	let checks = 0;
 	// Token costs accrue on each paid start, including interrupted checks.
@@ -199,21 +204,21 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 		},
 		enqueue(key, step, at, queue) {
 			const id = ticket(key, step);
-			held.set(
-				id,
-				dock.mark({
-					at,
-					key: id,
-					pad: 2,
-					from: 1,
-					deliveryId: id,
-					lane: queue === main.id ? 0 : 1,
-					op: 'wait',
-					until: duration,
-					urgent: requests[key - 1].kind === 'dispute',
-					text: 'Queued · ' + name(key, step),
-				}),
-			);
+			const mark = dock.mark({
+				at,
+				key: id,
+				pad: 2,
+				deliveryId: id,
+				lane: queue === main.id ? 0 : 1,
+				op: 'wait',
+				until: duration,
+				urgent: requests[key - 1].kind === 'dispute',
+				text: 'Queued · ' + name(key, step),
+			});
+			held.set(id, mark);
+			// One submission can fan out into several broker jobs. Follow-up
+			// steps and reconstruction do not submit the request again.
+			transfers.submission(key, mark);
 		},
 		requeue(key, step, at, queue, eligible) {
 			const id = ticket(key, step);
@@ -229,12 +234,16 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 				urgent: requests[key - 1].kind === 'dispute',
 				text: 'Retry · ' + name(key, step),
 			};
+			const failure = interrupted.get(id);
+			if (failure && failure.retryAt === undefined) failure.retryAt = eligible;
 			held.set(id, mark);
 			retries.push(mark);
 		},
 		ready(key, step, at) {
 			const mark = held.get(ticket(key, step));
 			if (mark) mark.retryAt = at;
+			const failure = interrupted.get(ticket(key, step));
+			if (failure) failure.retryAt = at;
 		},
 		dispatch(key, step, at, length, throttled, workerId, slot) {
 			const id = ticket(key, step),
@@ -246,7 +255,7 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 			const workerSlot = (workerId === worker.id ? 0 : worker.level) + slot;
 			const intake = (slotSources[workerSlot] === 0 ? 'Main ' : 'Express ') + (slot + 1);
 			const text = name(key, step) + ' · ' + intake +
-				(throttled ? ' · provider full, retry in 150 ms' : ' · ' + length + ' ms');
+				(throttled ? ' · provider full · ' + length + ' ms backoff' : ' · ' + length + ' ms');
 			const m = dock.mark({
 				at: at + 4,
 				key: id,
@@ -262,8 +271,32 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 				serviceEnd: at + length > duration ? at + length : undefined,
 				text,
 			});
-			if (throttled) dock.sample('Provider retries', m);
-			else if (step <= 3) {
+			dispatched.set(id, m);
+			if (throttled) {
+				m.stage = 'Blocked';
+				m.request = dock.request(key);
+				m.order = step <= 3 ? snapshot([piece(parts[step - 1], m.request.at)]) : m.request.order;
+				m.deliverySummary = text;
+				const previous = refusals.get(key);
+				if (previous) previous.count++;
+				else refusals.set(key, { first: m, count: 1 });
+				dock.sample('Provider retries', m);
+				return;
+			}
+			const failure = interrupted.get(id);
+			if (failure) {
+				// The cooldown permits recovery to begin. A full pool or
+				// missing inputs can keep this particular job waiting longer.
+				if (step <= 3) restartedChecks++;
+				const retry = name(key, step) + ' · picked up again after ' + (at - failure.at) + ' ms';
+				m.request = dock.request(key);
+				m.order = snapshot([...stamps[key - 1].values()]);
+				m.stage = 'Processing';
+				m.deliverySummary = retry;
+				m.text = retry + ' · ' + intake;
+				interrupted.delete(id);
+			}
+			if (step <= 3) {
 				checks++;
 				charge(key, m, perCheck);
 				if (s.context)
@@ -284,11 +317,10 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 			row.set(step, piece(parts[step - 1], request.at));
 			const order = snapshot([...row.values()]);
 			const checkpoint = name(key, step) + ' · ' + row.size + '/3 in ' + (s.durable ? 'PostgreSQL' : 'RAM');
-			dock.mark({
+			const mark = dock.mark({
 				at,
 				key,
 				pad: s.durable ? 4 : 3,
-				from: s.durable ? 3 : undefined,
 				op: 'write',
 				stage: 'Ledger',
 				request,
@@ -296,12 +328,18 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 				text: checkpoint,
 				deliverySummary: checkpoint,
 			});
+			if (s.durable) transfers.commit(mark);
 		},
 		crash(key, at, step, saved, retry) {
 			const current = [...stamps[key - 1].values()];
 			const check = name(key, step);
+			const id = ticket(key, step);
+			const job = dispatched.get(id);
+			// Clear all volatile evidence together. A later rebuild must
+			// not briefly restore the other lost stamps as it replays one.
+			if (!s.durable) stamps[key - 1].clear();
 			const outcome = retry
-				? 'retry in 500 ms'
+				? 'requeued'
 				: s.ack === 'handoff'
 					? 'confirmed at pickup'
 					: 'attempts exhausted';
@@ -310,6 +348,10 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 				key,
 				pad: 3,
 				op: 'drop',
+				deliveryId: id,
+				workerSlot: job?.workerSlot,
+				lane: job?.lane,
+				stockKey: id,
 				stage: 'Held',
 				request: dock.request(key),
 				order: snapshot(s.durable ? current : []),
@@ -317,6 +359,7 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 				text: check + ' interrupted · ' + saved + ' saved · ' + outcome,
 				deliverySummary: check + (retry ? ' · ' + saved + ' saved' : ' lost') + ' · ' + outcome,
 			});
+			if (retry) interrupted.set(id, m);
 			dock.sample('Crash', m, saved);
 			if (!retry) {
 				// Keep the deadline slip, but rewind to the moment redelivery became impossible.
@@ -334,7 +377,8 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 				op: 'work',
 				stage: 'Processing',
 				request: dock.request(key),
-				order: snapshot([...stamps[key - 1].values()]),
+				order: snapshot([piece(parts[step - 1], dock.request(key).at)]),
+				deliverySummary: name(key, step) + ' · redo lost check',
 				text: name(key, step) + ' must repeat · checkpoint missing',
 			});
 			dock.sample('Repeated checks', mark);
@@ -360,13 +404,24 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 				request.address + ' · saved in ' + elapsed + ' ms · ' + cost + ' tokens',
 				{ storeAt: 4 },
 			);
-			if (departed !== undefined) Object.assign(m, { departed, arrived });
+			if (local) Object.assign(m, { departed, arrived });
+			else {
+				m.from = undefined;
+				transfers.commit(m);
+			}
 			m.deliverySummary = request.address + ' · saved in ' + elapsed + ' ms';
 			const serial = kind === 'review' && !s.parallel;
 			const path = serial ? 'Checks in order' : local ? 'Node.js' : 'Celery';
+			const denied = refusals.get(key);
+			const blocked = denied?.count ?? 0;
+			if (denied?.first.order) m.input = {
+				label: 'Provider full', at: denied.first.at, order: denied.first.order,
+				text: denied.first.text + ' · striped stop',
+			};
 			m.diagnosis = {
-				pad: serial || local ? 1 : 3,
-				summary: request.address + ' · ' + path + ' · saved in ' + elapsed + ' ms',
+				pad: blocked ? 3 : serial || local ? 1 : 3,
+				summary: request.address + ' · ' + (blocked ? blocked + (blocked === 1 ? ' provider retry' : ' provider retries') : path) +
+					' · saved in ' + elapsed + ' ms',
 			};
 			dock.sample(kind === 'review' ? review : support, m, elapsed);
 		},
@@ -398,7 +453,7 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 		},
 		seed,
 	);
-	run.advanceTo(duration);
+	transfers.observe(run, app.id, db.id, workers, queues, activity.get(4)!);
 	dock.pending((key) => {
 		const request = dock.request(key);
 		const reason =
@@ -422,9 +477,15 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 		dock.sample('Status reads', tally, reads);
 	}
 	const note = [m['Correct outcomes'] + ' saved', m.Tokens + ' tokens'];
-	if (checks) note.push(checks + (checks === 1 ? ' check' : ' checks') + ' × ' + perCheck +
+	if (m['Provider retries']) note.push(m['Provider retries'] + ' provider retries (outside broker limit)');
+	if (restartedChecks) note.push(restartedChecks + ' interrupted ' + (restartedChecks === 1 ? 'check' : 'checks') + ' retried');
+	if (interrupted.size || restartedChecks || m['Repeated checks'])
+		note.push(m['Repeated checks'] + ' completed checks redone');
+	if (checks && !restartedChecks && !m['Provider retries']) note.push(checks + (checks === 1 ? ' check' : ' checks') + ' × ' + perCheck +
 		(s.context ? ' with Redis' : ' without shared context'));
-	if (load.clients) note.push(m['Status reads'] + ' status reads');
+	if (m['Recovery (ms)'] && !interrupted.size)
+		note.push('Work resumed within ' + m['Recovery (ms)'] + ' ms');
+	else if (load.clients) note.push(m['Status reads'] + ' status reads');
 	const receipt = dock.report(
 		goals,
 		m,

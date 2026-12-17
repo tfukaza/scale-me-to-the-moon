@@ -95,6 +95,7 @@ function strokeWindows(marks: readonly Mark[], passes: LocalPasses) {
 		if (ack) stroke(m.until, arrival(ack));
 	};
 	let firstChain: number | undefined, firstReturn: number | undefined;
+	let recoveries = 0;
 	for (const m of marks) {
 		// A commit and a withdrawal can be only a round trip apart.
 		// Show the actual inward and outward strokes of the same fork.
@@ -107,6 +108,13 @@ function strokeWindows(marks: readonly Mark[], passes: LocalPasses) {
 		if (m.withdrawal && m.until !== undefined && !example.has('withdrawal')) {
 			example.add('withdrawal');
 			storageStroke(m);
+		}
+		// Show the first pair of crash holds on the measured clock. A
+		// provider refusal occupies its socket and has no such queue wait.
+		if (recoveries < 2 && m.op === 'drop' && m.workerSlot !== undefined &&
+			m.retryAt !== undefined && Number.isFinite(m.retryAt) && m.retryAt > m.at) {
+			stroke(m.at, m.retryAt, 1100);
+			recoveries++;
 		}
 		// Keep the short lookups legible when they follow a much longer
 		// job. The wait, intake and work all refer to the same reservation.

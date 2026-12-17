@@ -2,6 +2,7 @@ import { aperture, box, boxSeat, stamp } from '../cargo';
 import { atOffset, groundOffset, type WorkshopCamera, type WorldPoint } from './workshop-camera';
 import type { StationView } from './playback';
 import type { WorkerTrace } from './worker-trace';
+import { paintPacketBurst } from './packet-burst';
 import type { EncoderTrace } from './encoder';
 import type { ReplayScale } from '../../game/pace';
 import type { Mark } from './types';
@@ -46,27 +47,28 @@ export function registerCelery(camera: WorkshopCamera, base: WorldPoint) {
 	const pivot = camera.anchor(atOffset(base, 0, 0, 32));
 	const poses = mounts.map(([dx, dy, left, top], step) => {
 		const seat = step ? { x: pivot.x + dx, y: pivot.y + dy + boxSeat, left, top } : undefined;
-		return { frame: pressFrames[step], seat };
+		return { frame: pressFrames[step], seat, step };
 	});
-	return { pivot, poses };
+	// Same half-tile lens mounts as the service wall. The moving
+	// catches sit behind the glass, fixed to the deck even on recoil.
+	const main = [0, 1, 2].map(slot => camera.anchor(atOffset(base, 1, 0.5 - slot, 7)));
+	const express = camera.anchor(atOffset(base, -0.5, 1, 7));
+	return { pivot, poses, main, express };
 }
 
 type Press = ReturnType<typeof registerCelery>;
 
 // The drawing and the hit area must both restart from the first visible
 // frame if overlapping jobs pass the press from one worker slot to another.
-export function celeryProgress(station: Pick<StationView, 'worker' | 'work'>, now: number, pace: ReplayScale) {
+type PressMotion = number | Pick<WorkerTrace, 'travel' | 'slots' | 'progress' | 'alarms' | 'screen'>;
+export function celeryProgress(station: Pick<StationView, 'worker' | 'work'>, now: number, _pace: ReplayScale): PressMotion {
 	const { worker, work } = station;
-	if (worker) {
-		const since = worker.visibleSince;
-		return worker.active && since !== undefined
-			? taskProgress(worker.active, since, pace, pace.screenAt(now))
-			: worker.ratio;
-	}
+	if (worker) return worker;
 	return work ? Math.min(0.999, Math.max(0, (now - work.mark.at) / (work.until - work.mark.at))) : 0;
 }
 
-export function celeryPose(press: Press, job: Mark | undefined, ratio: number, reduced: boolean) {
+export function celeryPose(press: Press, job: Mark | undefined, motion: PressMotion, reduced: boolean) {
+	const ratio = typeof motion === 'number' ? motion : motion.travel;
 	const count = press.poses.length;
 	const step = job ? Math.min(count - 1, Math.floor(count * (reduced ? 0.5 : ratio))) : 0;
 	return press.poses[step];
@@ -76,13 +78,38 @@ export function celeryPose(press: Press, job: Mark | undefined, ratio: number, r
  * through the outlet. Only metal in front of that carton is restored. */
 export function celeryFloor(
 	c: CanvasRenderingContext2D, sheet: HTMLImageElement, press: Press,
-	job: Mark | undefined, ratio: number, reduced: boolean,
+	job: Mark | undefined, motion: PressMotion, reduced: boolean,
 ) {
-	const { frame, seat } = celeryPose(press, job, ratio, reduced);
+	const { frame, seat, step: pressStep } = celeryPose(press, job, motion, reduced);
 	stamp(c, sheet, press.pivot.x, press.pivot.y, frame);
-	if (!seat || !job) return;
-	box(c, seat.x, seat.y, job.stockKey ?? job.key, job.version ?? 1);
-	c.drawImage(sheet, seat.left, seat.top, 44, 36, seat.x - 22, seat.y - 35, 44, 36);
+	if (seat && job) {
+		box(c, seat.x, seat.y, job.stockKey ?? job.key, job.version ?? 1);
+		c.drawImage(sheet, seat.left, seat.top, 44, 36, seat.x - 22, seat.y - 35, 44, 36);
+	}
+	if (typeof motion === 'number') return;
+	for (let i = 0; i < motion.slots.length; i++) {
+		const stop = motion.alarms[i];
+		const blocked = motion.slots[i];
+		if (!stop && blocked?.stage !== 'Blocked') continue;
+		const lamp = (stop?.mark ?? blocked)?.lane === 1 ? press.express : press.main[i];
+		if (!lamp) continue;
+		const age = stop ? motion.screen - stop.start : 0;
+		const state = !stop ? 0 : stop.mark.retryAt === undefined ? 1 : 2;
+		const progress = motion.progress[i];
+		const t = stop ? Math.min(age, stop.end - motion.screen) / 120 : Math.min(progress, 1 - progress) * 6;
+		// The first catch shares clearance with the outlet. Retract
+		// into its guides as the basket passes below the front lip.
+		const clearance = lamp === press.main[0] ? Math.min(4, 24 - pressStep) : 4;
+		const step = reduced ? 4 : Math.min(clearance, Math.max(1, Math.floor(5 * t)));
+		c.drawImage(sheet, 528 + 32 * (step + (state === 1 ? 5 : 0)), state === 2 ? 1636 : 1600,
+			32, 36, lamp.x - 16, lamp.y - 27, 32, 36);
+		if (stop && state === 1) {
+			// A hidden parallel job breaks at its own socket. Never eject
+			// the unrelated load passing through the visible press.
+			const die = stop.visible && press.poses[12].seat;
+			paintPacketBurst(c, die ? die.x : lamp.x, die ? die.y - boxSeat : lamp.y - 12, age, reduced);
+		}
+	}
 }
 
 /** Follow the two perpendicular roller beds. The cargo's bottom centre

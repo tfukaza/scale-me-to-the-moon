@@ -423,7 +423,9 @@ export class StationView {
 				this.drives.fill(undefined);
 			} else if (m.op === 'drop') {
 				// A later timeout report must not eject another physical box.
-				if (!m.loss) this.reject = m;
+				// A press interruption is visible on its socket. A requeued
+				// delivery already belongs to the broker at this instant.
+				if (!m.loss && !this.worker?.reports(m)) this.reject = m;
 			} else if (m.op !== 'wait') {
 				if (this.loss && this.loss.until === undefined) this.loss = undefined;
 				if (m.diskLane !== undefined) this.drives[m.diskLane] = m;

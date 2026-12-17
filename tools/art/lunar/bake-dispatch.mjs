@@ -1,4 +1,4 @@
-import { writeFileSync, readFileSync } from 'node:fs';
+import { writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
 import { artStudio } from './studio.mjs';
@@ -58,6 +58,20 @@ try {
 			else mounts.push([]);
 		}
 	}
+	// Beside the 12 × 44 press masks, reserve five rising poses for each
+	// socket indicator. The bearing is (16,27) in every 32 × 36 cell.
+	for (const [state, name] of ['backoff', 'loss', 'requeue'].entries()) {
+		let previous;
+		for (let step = 0; step < 5; step++) {
+			const src = await stableFrame(page,
+				(args) => import('/pallet-breaker.js').then((m) => m.breakerFrame(...args)),
+				[state, step], name + ' ' + step);
+			if (previous) assert(!src.data.equals(previous.data), 'Frozen ' + name + ' lift');
+			previous = src;
+			const left = 528 + 32 * (step + (state === 1 ? 5 : 0));
+			PNG.bitblt(src, sheet, 0, 0, 32, 36, left, state === 2 ? 1636 : 1600);
+		}
+	}
 } finally {
 	await browser.close();
 }
@@ -67,5 +81,5 @@ if (process.argv.includes('--verify')) {
 	assert.equal(readFileSync(manifest, 'utf8'), json);
 } else {
 	writeFileSync(path, PNG.sync.write(sheet));
-	writeFileSync(manifest, json);
+	if (!existsSync(manifest) || readFileSync(manifest, 'utf8') !== json) writeFileSync(manifest, json);
 }
