@@ -552,7 +552,7 @@
 						names[p.part] +
 						' ' +
 						p.key +
-						(p.revision === 1 && (input || request || lookupStamps) ? '' : ' v' + p.revision) +
+						(p.revision === 1 && (request || lookupStamps) ? '' : ' v' + p.revision) +
 						(!showingOrder && !input && !w.fits && w.wanted
 							? ' (need ' +
 								(w.wanted.part === p.part && w.wanted.key === p.key

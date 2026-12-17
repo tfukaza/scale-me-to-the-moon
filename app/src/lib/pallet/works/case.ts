@@ -5,6 +5,7 @@ import { packetContents, type Joint } from '../../game/packet-mark';
 import type { Mark } from './types';
 import drawer from './case.json';
 import { film, frames, ghosts } from './parts.json';
+import { stampPart } from './loose-part';
 import { coupled, tags, bands } from './joints.json';
 
 export const caseArt = '/machines/pallet-case.png';
@@ -85,7 +86,7 @@ export function openCase(
 			if (item) {
 				const light = saved ? drawer.primary : well.fits && !dropped ? drawer[item.via] : drawer.reject;
 				stamp(c, sheet, center + dx, datum, light);
-				stamp(c, parts, center + dx, datum + dy, frames[item.part][5]);
+				stampPart(c, parts, center + dx, datum + dy, item.part, 5, item.revision);
 			} else if (!saved && well.wanted) {
 				stamp(c, sheet, center + dx, datum, drawer.empty);
 				stamp(c, parts, center + dx, datum + dy, ghosts[well.wanted.part]);

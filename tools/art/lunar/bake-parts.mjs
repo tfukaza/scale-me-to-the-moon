@@ -13,7 +13,8 @@ const manifest = '../../../app/src/lib/pallet/works/parts.json';
 const atlas = new YardSheet();
 const prints = new YardSheet();
 const frames = [],
-	ghosts = [];
+	ghosts = [],
+	tankBands = [];
 let film;
 let names;
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
@@ -21,10 +22,10 @@ try {
 	const page = await artStudio(browser);
 	names = await page.evaluate(async () => (await import('/pallet-parts.js')).names);
 	assert.equal(names.length, 6);
-	async function render(index, step, loadOnly = false) {
+	async function render(index, step, loadOnly = false, mask = false) {
 		const data = await page.evaluate(
 			async (args) => (await import('/pallet-parts.js')).partFrame(...args),
-			[index, step, loadOnly],
+			[index, step, loadOnly, mask],
 		);
 		const src = PNG.sync.read(Buffer.from(data, 'base64'));
 		return raster(src, 6, (names[index] ?? 'Film') + ' ' + step);
@@ -32,7 +33,21 @@ try {
 	async function cell(index, step, sheet = atlas) {
 		const image = await render(index, step);
 		if (step >= 0) outlineCargo(image, await render(index, step, true));
-		return sheet.add(image);
+		const rect = sheet.add(image);
+		if (index === 4 && step === 0) {
+			// The bottle translates by exactly one pixel per pose. A single
+			// grayscale inlay follows the top of every trimmed lift frame.
+			const mask = await render(index, step, false, true);
+			const { left, top } = sheet.cells.at(-1);
+			for (let y = 0; y < rect[3]; y++)
+				for (let x = 0; x < rect[2]; x++) {
+					const p = 4 * ((top + y) * image.width + left + x);
+					if (mask.data[p] < 128) continue;
+					const light = Math.max(image.data[p], image.data[p + 1], image.data[p + 2]);
+					tankBands.push([x, y, Math.min(255, 115 + Math.round(light * 0.8))]);
+				}
+		}
+		return rect;
 	}
 	async function lift(i, sheet) {
 		const row = [];
@@ -62,7 +77,7 @@ const sheet = new PNG({ width: stock.width, height: stock.height + strip.height 
 PNG.bitblt(stock, sheet, 0, 0, stock.width, stock.height, 0, 0);
 PNG.bitblt(strip, sheet, 0, 0, strip.width, strip.height, 0, stock.height);
 for (const cell of film) cell[1] += stock.height;
-const json = JSON.stringify({ frames, ghosts, names, film }) + '\n';
+const json = JSON.stringify({ frames, ghosts, names, film, tankBands }) + '\n';
 if (process.argv.includes('--verify')) {
 	const file = PNG.sync.read(readFileSync(image));
 	assert.equal(file.width, sheet.width);

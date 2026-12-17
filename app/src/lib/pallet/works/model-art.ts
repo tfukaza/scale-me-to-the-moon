@@ -5,7 +5,7 @@ import { pixelDigits } from '../../factory/traffic-playback';
 import { cone, engines, rockets as shapes, links, height, outlineRadius } from './models.json';
 import { frames, sockets } from './returns.json';
 import { cargoSockets } from './returns';
-import { frames as parts } from './parts.json';
+import { stampPart } from './loose-part';
 import drawer from './case.json';
 
 export const modelArt = '/machines/pallet-models.png';
@@ -131,9 +131,9 @@ export function modelCase(
 				top = base + dy;
 			const { tank, nozzle, tankRevision, nozzleRevision } = inner.engines[i];
 			if (i === inner.focus) stamp(c, sheet, at, base, drawer.primary);
-			if (tank === undefined) stamp(c, ingredients, at, top - 23, parts[4][5]);
+			if (tank === undefined) stampPart(c, ingredients, at, top - 23, 4, 5, tankRevision);
 			else stamp(c, models, at, top - 23, links[tank]);
-			if (nozzle === undefined) stamp(c, ingredients, at, top, parts[2][5]);
+			if (nozzle === undefined) stampPart(c, ingredients, at, top, 2, 5, nozzleRevision);
 			else stamp(c, models, at, top, links[nozzle]);
 			version(c, at + 10, top - 51, tankRevision);
 			version(c, at + 10, top - 31, nozzleRevision);

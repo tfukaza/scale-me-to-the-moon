@@ -85,15 +85,22 @@ function capsule(m, y) {
 	m.post(0, 0, y + 17.2, 2, 0.4, nickel);
 }
 
-function tank(m, y) {
+function tank(m, y, mask = false) {
 	// A horizontal pressure bottle with domed endcaps on saddles. Its
 	// handwheel clears the raised coupling die at every mating position.
 	const yaw = front - 0.065;
-	const lathe = (profile, color) => {
+	const lathe = (profile, color, band = false) => {
 		const part = shell(m, y + 6.35, profile, color);
 		turn(part, yaw).rotation.z = -Math.PI / 2;
+		part.userData.band = band;
 	};
-	lathe([[5.5, -5], [5.5, 5]], teal);
+	if (mask) {
+		// Split the skin at the paint boundaries only for the ID pass.
+		// The valve, straps and saddles still occlude the enamel.
+		const cuts = [-5, -3.65, -1.65, 1.65, 3.65, 5];
+		for (let i = 1; i < cuts.length; i++)
+			lathe([[5.5, cuts[i - 1]], [5.5, cuts[i]]], teal, i === 2 || i === 4);
+	} else lathe([[5.5, -5], [5.5, 5]], teal);
 	for (const s of [-1, 1]) {
 		const cap = [[5.5, 5], [5.3, 6.5], [4.5, 8], [3, 9.1], [1.5, 9.6], [0, 9.8]];
 		lathe(s > 0 ? cap : cap.map(([r, x]) => [r, -x]).reverse(), porcelain);
@@ -263,7 +270,7 @@ function clearance(scene, first, floor, limit) {
 	}
 }
 
-export function partFrame(index, frame, loadOnly = false) {
+export function partFrame(index, frame, loadOnly = false, mask = false) {
 	return releaseFrame(
 		(m, count, _, scene) => {
 			const first = count();
@@ -278,7 +285,10 @@ export function partFrame(index, frame, loadOnly = false) {
 				m.post(0, 0, 1, 5.3, height - 1.9, iron);
 				m.post(0, 0, height - 1.1, 7, 1.1, pewter);
 			}
-			parts[index](m, height);
+			parts[index](m, height, mask);
+			if (mask)
+				for (const mesh of scene.children.slice(first))
+					mesh.material = lamp(mesh.userData.band ? 0xffffff : 0x000000);
 			clearance(scene, first, height, 18);
 		},
 		160,

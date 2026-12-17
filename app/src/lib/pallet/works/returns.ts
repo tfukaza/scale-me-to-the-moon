@@ -1,4 +1,5 @@
 import { frames as pieces, ghosts } from './parts.json';
+import { stampPart } from './loose-part';
 import type { Joint } from '../../game/packet-mark';
 import { coupled, tags, bands } from './joints.json';
 import { stamp } from '../cargo';
@@ -99,7 +100,7 @@ export function cargoDeck(
 		if (m?.order) {
 			const well = m.order.wells[i];
 			if (!well) break;
-			if (well.actual) stamp(c, parts, x + dx, top + dy, pieces[well.actual.part][5]);
+			if (well.actual) stampPart(c, parts, x + dx, top + dy, well.actual.part, 5, well.actual.revision);
 			else stamp(c, sheet, x + dx, top + dy, frames[4][5]);
 			continue;
 		}

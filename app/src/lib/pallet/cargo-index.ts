@@ -9,6 +9,7 @@ import { jobs, paper } from './receipts.json';
 import status from './status.json';
 import { partArt, jointArt, returnArt } from './works/returns';
 import { film, frames as parts, names, ghosts } from './works/parts.json';
+import { stampPart } from './works/loose-part';
 import { coupled, tags, bands } from './works/joints.json';
 import { cones, engines, modelArt, prepareModels, rockets } from './works/model-art';
 import { links } from './works/models.json';
@@ -148,8 +149,14 @@ export const cargoIndex: readonly CargoFamily[] = [
 	},
 	{
 		name: 'Loose parts', shelf: 'Parts', source: 'parts', change: 'Shape',
-		note: 'Each part has its own silhouette. The six poses show a part rising on its support.',
-		samples: parts.map((poses, i) => frames(names[i], poses)),
+		note: 'Twin ivory bands travel with a revised tank. The latch on the well shows whether it fits the order.',
+		samples: [
+			...parts.map((poses, i) => frames(names[i], poses)),
+			{
+				name: 'Fuel tank · revised', poses: parts[4].length,
+				paint: (c, sheet, x, y, pose) => stampPart(c, sheet, x, y + 16, 4, pose, 2),
+			},
+		],
 	},
 	{
 		name: 'Missing parts', shelf: 'Parts', source: 'parts', change: 'State',

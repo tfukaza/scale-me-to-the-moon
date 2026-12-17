@@ -3,7 +3,8 @@ import { aperture, packet, stamp } from '../cargo';
 import type { DockTrace } from './dock-trace';
 import type { SenderTrace } from './sender-trace';
 import { frames, sockets, holds, cassettes, landing, prints } from './uplink.json';
-import { film, frames as pieces } from './parts.json';
+import { film } from './parts.json';
+import { stampPart } from './loose-part';
 import { frames as stops } from './returns.json';
 import { receiptRack } from './returns';
 import { packetContents, type Mark } from '../../game/packet-mark';
@@ -85,7 +86,7 @@ function receiveCopy(
 		const stale = mark.stale?.includes(i);
 		if (stale) stamp(c, returns, x + u, y + v, stops[6][0]);
 		if (drop) aperture(c, x + u, y - groundOffset + v, 14);
-		stamp(c, parts, x + u, y + v + drop, pieces[items[i].part][0]);
+		stampPart(c, parts, x + u, y + v + drop, items[i].part, 0, items[i].revision);
 		if (drop) c.restore();
 		if (stale) stamp(c, returns, x + u, y + v, stops[7][0]);
 	}
@@ -200,7 +201,7 @@ export function uplink(
 		if (stale) stamp(c, returns, x + dx, y + dy, stops[6][step]);
 		if (drop) aperture(c, x + dx, y - groundOffset + dy, 14);
 		if (rendered) stamp(c, parts, x + dx, y + dy + drop, film[step]);
-		else if (well.actual) stamp(c, parts, x + dx, y + dy + drop, pieces[well.actual.part][step]);
+		else if (well.actual) stampPart(c, parts, x + dx, y + dy + drop, well.actual.part, step, well.actual.revision);
 		else if (well.wanted) stamp(c, returns, x + dx, y + dy + drop, stops[4][step]);
 		if (drop) c.restore();
 		if (stale) stamp(c, returns, x + dx, y + dy, stops[7][step]);
