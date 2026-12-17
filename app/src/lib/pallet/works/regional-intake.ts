@@ -13,6 +13,7 @@ interface Load {
  * Record service admissions at their respective mouths before the journal
  * samples responses. DNS misses and severed flights never enter this count. */
 export class RegionalIntake {
+	private readonly longestWait = new Map<number, { pad: number; at: number; until: number }>();
 	private readonly loads = new Map<number, Load>();
 	private readonly refused = new Map<number, Load>();
 
@@ -41,16 +42,21 @@ export class RegionalIntake {
 			this.refused.set(id, load);
 		} else if (start > arrive) {
 			load.count.waited++;
-			load.count.events.push({
+			const wait = {
 				at: arrive, until: start, pad, key: id, deliveryId: id, op: 'wait', waitingFor: 'read',
 				text: '#' + id + ' · waiting for a Pod',
-			});
+			} satisfies Mark;
+			load.count.events.push(wait);
+			const prior = this.longestWait.get(id);
+			if (!prior || start - arrive > prior.until - prior.at) this.longestWait.set(id, wait);
 		}
 	}
 
-	/** A sampled failure retains its customer timestamp. Other refusals
-	 * still count at the receiving station, without extra journal stops. */
-	refusal(id: number, at: number, sample?: Mark) {
+	/** Retire queue evidence on every response, including unsampled successes.
+	 * A refusal occurs at arrival, before the receiving Pod reserves any time. */
+	response(id: number, at: number, sample?: Mark, privateDeadline?: number) {
+		const wait = this.longestWait.get(id);
+		this.longestWait.delete(id);
 		const load = this.refused.get(id);
 		if (!load) return;
 		this.refused.delete(id);
@@ -63,7 +69,15 @@ export class RegionalIntake {
 		sample.loss = loss;
 		const name = this.card.pads[pad].name;
 		sample.diagnosis = { pad, summary: name + ' · Pod refused #' + id };
-		sample.text = name + ' · #' + id + ' refused · Too little time for a Pod to finish';
+		if (privateDeadline !== undefined) {
+			const prior = wait
+				? this.card.pads[wait.pad].name + ' queue ' + Number((wait.until - wait.at).toFixed(2)) + ' ms'
+				: 'No earlier Pod wait';
+			const left = Number((privateDeadline - at).toFixed(2));
+			sample.text = prior + ' · ' + name + ' refused #' + id + ' with ' + left + ' ms left';
+		} else {
+			sample.text = name + ' · #' + id + ' refused · Too little time for a Pod to finish';
+		}
 		load.first ??= sample;
 	}
 

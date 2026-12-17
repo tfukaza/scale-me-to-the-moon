@@ -225,7 +225,7 @@ function dependencies(card: Cluster, run: InfrastructureRun, s: Slip, hosts: Hos
 	const { dns, wan, destination } = fiber;
 	const activity: Mark[] = [];
 	hosts.fitted[wan].activity = hosts.fitted[destination].activity = activity;
-	type Hop = { entrance: number; at: number; flight: Transit; reply: boolean; cut: boolean };
+	type Hop = { entrance: number; at: number; flight: Transit; reply: boolean; cut: boolean; deadline: number };
 	const pending = new Map<number, Hop[]>();
 	const introduced = new Set<number>();
 	run.onDependency = (id, region, at, flight, reply, deadline) => {
@@ -233,7 +233,7 @@ function dependencies(card: Cluster, run: InfrastructureRun, s: Slip, hosts: Hos
 		if (entrance === undefined) return;
 		const hops = pending.get(id) ?? [];
 		const cut = flight.interrupted !== undefined && flight.interrupted < deadline;
-		hops.push({ entrance, at, flight, reply, cut });
+		hops.push({ entrance, at, flight, reply, cut, deadline });
 		pending.set(id, hops);
 	};
 	function observe(id: number, sample: boolean, end: number) {
@@ -338,7 +338,7 @@ function reads(card: Cluster, run: InfrastructureRun, s: Slip, hosts: HostedPods
 		const stamp = key + '/' + home + '/' + version + '/' + logged + '/' + want + '/' + cachedAddress + '/' + source + '/' + refusedBy;
 		const hop = id === undefined ? undefined : calls?.observe(id, !seen.has(stamp), end);
 		if (seen.has(stamp)) {
-			if (id !== undefined && refusedBy !== undefined) intake.refusal(id, end);
+			if (card.fiber && id !== undefined) intake.response(id, end);
 			return;
 		}
 		seen.add(stamp);
@@ -403,7 +403,7 @@ function reads(card: Cluster, run: InfrastructureRun, s: Slip, hosts: HostedPods
 				if (leg.lost) arrival.cutAt = leg.t1;
 			}
 		}
-		if (id !== undefined && refusedBy !== undefined) intake.refusal(id, end, m);
+		if (ticket !== undefined) intake.response(ticket, end, m, hop?.deadline);
 		if (lost && home && wave && card.fiber && !m.diagnosis)
 			m.diagnosis = dependencyFault(card.fiber, run.plan, wave, home, end - at);
 		if (home && wave && !m.diagnosis && (lost || (want !== undefined && want !== version)))
