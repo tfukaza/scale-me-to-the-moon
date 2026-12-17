@@ -87,12 +87,33 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 		};
 		dock.sample('Tokens', work, spend[kind]);
 	}
+	// Follow one observer in the journal. The floor still carries every query
+	// and its reply, including lookups that race the initial registration.
+	const activity = new Map<number, Mark[]>([[0, []], [1, []], [4, []]]);
+	function transfer(client: number | undefined, mark: Mark) {
+		if (client !== undefined && client !== 0) activity.get(mark.pad)!.push(mark);
+		else dock.mark(mark);
+	}
 	const trace: PlatformObserver = {
-		register(key, departed, arrived, at, until) {
-			if (at >= duration) return;
+		firstByte(key, departed, at) {
 			dock.mark({
-				key, at, until, departed, arrived, pad: 1, from: 0, op: 'work',
-				text: 'Register ' + dock.request(key).address,
+				key, at, departed, pad: 1, from: 0, op: 'read',
+				text: 'First byte · ' + dock.request(key).address,
+			});
+		},
+		visit(key, node, departed, arrived, at, until, client) {
+			if (at >= duration) return;
+			const sql = node === db.id, read = client !== undefined;
+			transfer(client, {
+				key, at, until, departed, arrived, pad: sql ? 4 : 1, from: sql ? 1 : 0,
+				op: read ? 'read' : sql ? 'write' : 'work',
+				text: read ? 'Check ID #' + key : sql ? 'Save ID #' + key : 'Register ' + dock.request(key).address,
+			});
+		},
+		statusReturn(key, client, departed, at, status) {
+			transfer(client, {
+				key, at, departed, pad: 1, from: 4, op: 'reply',
+				text: 'PostgreSQL · ID #' + key + ' · ' + status,
 			});
 		},
 		local(key, batch, ready, at, until) {
@@ -114,10 +135,11 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 			});
 			charge(key, work, refundModel.tokensPerBatch);
 		},
-		ack(key, at) {
+		ack(key, at, departed) {
 			const request = dock.request(key);
 			const mark = dock.mark({
 				at,
+				departed,
 				key,
 				pad: 0,
 				from: 1,
@@ -131,11 +153,17 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 			mark.diagnosis = { pad: 1, summary: mark.text };
 			dock.sample('POST max (ms)', mark, at - request.at);
 		},
-		poll(key, client, at, end, status) {
+		poll(key, client, at, end, status, departed) {
 			const done = finished.get(key),
 				delay = done === undefined ? 0 : end - done;
 			// Keep every final observation and the first observer's intermediate reads.
-			if (client !== 0 && status !== 'completed') return;
+			if (client !== 0 && status !== 'completed') {
+				transfer(client, {
+					key, at: end, departed, pad: 0, from: 1, op: status === 'unknown' ? 'drop' : 'reply',
+					text: 'GET #' + key + ' · ' + status,
+				});
+				return;
+			}
 			// A crew already holds this ID when it polls, even if the record
 			// doesn't exist yet. Only the response can reveal the job state.
 			const request = requestSlip(at, 'Read', 'Receipt', 'Job ' + key, [jobStamp(key)]);
@@ -144,6 +172,7 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 			const m = dock.mark({
 				key,
 				at: end,
+				departed,
 				pad: 0,
 				from: 1,
 				op: status === 'unknown' ? 'drop' : 'reply',
@@ -392,11 +421,11 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 		goals,
 		m,
 		[
-			{},
-			{ tier: s.cpu },
+			{ activity: activity.get(0) },
+			{ tier: s.cpu, activity: activity.get(1) },
 			{ lanes: s.split || s.spare ? 2 : 1, policy: fifo, activity: retries.length ? retries : undefined },
 			{ tier: slotSources.length, slotSources },
-			{},
+			{ activity: activity.get(4) },
 			{ offline: !s.context },
 		],
 		load.orders.some((o) => o.interrupt) ? 'Crash' : load.clients ? lag : review,
@@ -406,5 +435,7 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 		for (const m of receipt.marks) if (m.pad === 2 || m.from === 2) retries.push(m);
 		retries.sort((a, b) => a.at - b.at);
 	}
+	for (const m of receipt.marks) activity.get(m.pad)?.push(m);
+	for (const log of activity.values()) log.sort((a, b) => a.at - b.at);
 	return receipt;
 }

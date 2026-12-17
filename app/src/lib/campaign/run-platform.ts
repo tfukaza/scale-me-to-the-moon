@@ -3,6 +3,7 @@ import type { Trace } from '../factory/workload';
 import { Engine } from '../game/engine/engine';
 import type { ServiceState } from '../game/engine/kernel';
 import { steadyService } from '../game/engine/service';
+import { messageHopMs } from '../game/traffic';
 import { serveInTurn, serviceRate } from '../game/stations/processor';
 import { BrokerQueue, type BrokerRules, type Delivery } from '../game/resources/broker';
 import { ConfirmationJoin } from '../game/resources/workflow';
@@ -23,10 +24,12 @@ interface Api {
 }
 // Replay receives primitive snapshots only. It never holds live jobs or mutable run state.
 export interface PlatformObserver {
-	register?(id: number, sent: number, arrived: number, start: number, end: number): void;
+	firstByte?(id: number, sent: number, arrived: number): void;
+	visit?(id: number, node: string, sent: number, arrived: number, start: number, end: number, client?: number): void;
+	statusReturn?(id: number, client: number, sent: number, arrived: number, status: string): void;
 	local?(id: number, batch: number, ready: number, start: number, end: number): void;
-	ack(id: number, at: number): void;
-	poll(id: number, client: number, at: number, end: number, status: string): void;
+	ack(id: number, at: number, departed?: number): void;
+	poll(id: number, client: number, at: number, end: number, status: string, departed: number): void;
 	enqueue(id: number, step: number, at: number, queue: string): void;
 	requeue?(id: number, step: number, at: number, queue: string, eligible: number): void;
 	ready?(id: number, step: number, at: number): void;
@@ -135,39 +138,68 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 		traffic.stay(t, node.id, at, slot.start, slot.end);
 		return slot;
 	}
+	function hop(t: Trace, from: string, to: string, at: number, reply: boolean, done: Event['run']) {
+		const arrival = at + messageHopMs;
+		if (reply) {
+			traffic.countReply(from + '>' + to);
+			traffic.leg(t, from, to, at, arrival, true);
+		} else leg(t, from, to, at, arrival);
+		schedule(arrival, done);
+	}
+	const inlet = p.gateway ?? p.fiber;
+	function incoming(t: Trace, at: number, done: Event['run']) {
+		if (p.gateway) hop(t, p.fiber, p.gateway, at, false, done);
+		else done(at);
+	}
+	function respond(t: Trace, a: Api, at: number, done: (end: number, departed: number) => void) {
+		hop(t, inlet, a.node.id, at, true, (time) => {
+			if (p.gateway) hop(t, p.fiber, p.gateway, time, true, (end) => done(end, time));
+			else done(time, at);
+		});
+	}
 	function process(
-		r: Run,
+		t: Trace,
 		from: string,
 		node: Machine,
 		start: number,
 		ms: number,
-		read: boolean,
 		done: (end: number, arrived: number) => void,
+		visit?: PlatformObserver['visit'],
+		client?: number,
 	) {
-		const t = trace(r, start, read),
-			at = start + 4;
-		leg(t, from, node.id, start, at);
-		schedule(at, (time) => {
+		hop(t, from, node.id, start, false, (time) => {
 			const slot = reserve(t, node, time, ms);
 			if (!slot) return;
-			if (node === r.api.node && !read) p.observe?.register?.(r.id, start, time, slot.start, slot.end);
+			visit?.(t.key, node.id, start, time, slot.start, slot.end, client);
 			schedule(slot.end, (end) => done(end, time));
 		});
 	}
-	function request(r: Run, a: Api, at: number, read: boolean, done: Event['run']) {
-		if (p.gateway) leg(trace(r, at, read), p.fiber, p.gateway, at, at + 4);
-		process(r, p.gateway ?? p.fiber, a.node, at + (p.gateway ? 4 : 0), read ? 12 : 20, read, (end) => {
-			if (a.db) process(r, a.node.id, a.db, end, 2, read, done);
-			else if (read) unknown++;
-			else r.cause = 'No run store';
+	function request(r: Run, a: Api, t: Trace, done: Event['run'], client?: number) {
+		const read = t.kind === 'read';
+		incoming(t, t.start, (sent) => {
+			process(t, inlet, a.node, sent, read ? 12 : 20, (end) => {
+				if (a.db) process(t, a.node.id, a.db, end, 2, done, p.observe?.visit, client);
+				else if (read) done(end);
+				else r.cause = 'No run store';
+			}, p.observe?.visit, client);
 		});
 	}
 	function poll(r: Run, at: number, client: number) {
-		const a = api();
+		const a = api(), t = trace(r, at, true);
 		gets++;
-		request(r, a, at, true, (end) => {
-			const status = a.db === r.api.db ? r.state : 'unknown';
-			p.observe?.poll(r.id, client, at, end, status);
+		request(r, a, t, (readAt) => {
+			// A commit during either return hop cannot change the answer already read.
+			const status = a.db && a.db === r.api.db ? r.state : 'unknown';
+			const saved = status === 'unknown' ? 0 : r.saved.size;
+			const reply = (time: number) => respond(t, a, time, (end, departed) => received(end, departed, status, saved));
+			if (a.db) hop(t, a.node.id, a.db.id, readAt, true, (time) => {
+				p.observe?.statusReturn?.(r.id, client, readAt, time, status);
+				reply(time);
+			});
+			else reply(readAt);
+		}, client);
+		function received(end: number, departed: number, status: string, saved: number) {
+			p.observe?.poll(r.id, client, at, end, status, departed);
 			if (status === 'unknown') unknown++;
 			if (client === 0 && r.id <= 2 && exchanges.length < 120)
 				exchanges.push([
@@ -175,18 +207,18 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 					'GET /runs/' + r.id,
 					status === 'unknown' ? '404' : '200',
 					status,
-					String(r.saved.size),
+					String(saved),
 				]);
 			if (status === 'completed') {
 				r.seen++;
 				r.lag = Math.max(r.lag, end - r.done!);
 			} else if (status !== 'failed')
 				schedule(end + (p.backoff && status === 'queued' ? 1500 : p.interval), (t) => poll(r, t, client));
-		});
+		}
 	}
-	function ack(r: Run, at: number) {
+	function ack(r: Run, at: number, departed?: number) {
 		r.ack = at;
-		p.observe?.ack(r.id, at);
+		p.observe?.ack(r.id, at, departed);
 		if (p.clients && r.id <= 2)
 			exchanges.push([
 				String(Math.round(at)),
@@ -217,7 +249,7 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 		});
 		schedule(slot.end, (end) => {
 			if (batch < refundModel.batches) localBatch(r, end, batch + 1);
-			else process(r, api.id, r.api.db!, end, 2, false, (at, arrived) => complete(r, at, end, arrived));
+			else process(trace(r, end), api.id, r.api.db!, end, 2, (at, arrived) => complete(r, at, end, arrived));
 		});
 	}
 	function enqueue(r: Run, step: number, at: number) {
@@ -267,7 +299,7 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 			else if (!r.api.parallel) enqueue(r, step + 1, time);
 			dispatch(time);
 		};
-		if (r.api.durable || step === 5) process(r, node, r.api.db!, at, 2, false, advance);
+		if (r.api.durable || step === 5) process(trace(r, at), node, r.api.db!, at, 2, advance);
 		else advance(at);
 	}
 	// Checks 1–3 join before the tool (4). Publication (5) commits the final result.
@@ -373,9 +405,17 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 				cause: '',
 			};
 			runs.push(r);
-			if (a.mode === 'Before handoff') ack(r, start);
-			// An acknowledgement on the first byte races the creation of the run record.
-			request(r, a, start + 32, false, (end) => {
+			// The header can make a round trip while the body is still being sent.
+			// Only the complete submission reserves registration time on the API.
+			if (a.mode === 'Before handoff') {
+				const header = trace(r, start);
+				incoming(header, start, (sent) => hop(header, inlet, a.node.id, sent, false, (arrived) => {
+					p.observe?.firstByte?.(r.id, sent, arrived);
+					respond(header, a, arrived, (time, departed) => ack(r, time, departed));
+				}));
+			}
+			schedule(start + 32, (at) => request(r, a, trace(r, at), register));
+			function register(end: number) {
 				r.state = 'queued';
 				const lane = r.kind === 'review' ? 'Background' : r.kind === 'dispute' ? 'Urgent' : 'Routine';
 				const q = p.queues.find((q) => a.queues.includes(q.id) && q.lanes.includes(lane));
@@ -398,7 +438,7 @@ export function runPlatform(p: Platform, seed: number): PlayableModel {
 					r.state = 'failed';
 					r.cause = 'No matching queue';
 				}
-			});
+			}
 		});
 	}
 	function metrics() {
