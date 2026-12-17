@@ -58,6 +58,16 @@ export const records: Line<RecordCard> = {
 			}
 		}
 		if (work.op === 'read' && work.fields?.kit) {
+			// Grade the save receipt against the same bound shown in Targets.
+			// Its measured time and contents are independent of the promise.
+			const save = receipt.checks.find((_, i) => card.targets[i][0] === 'ack');
+			if (save?.max && save.focus !== undefined) {
+				const ack = receipt.marks[save.focus];
+				const over = save.value - save.target;
+				if (ack.slip && over > 0) ack.slip = { ...ack.slip, late: true, lateByMs: over };
+				ack.deliverySummary = 'Tank ' + ack.key + ' saved · ' + save.value + ' ms' +
+					(over > 0 ? ' · ' + over + ' ms late' : '');
+			}
 			const box = receipt.marks.find((m) => m.input);
 			const notes: string[] = [];
 			if (count('ownerOffered'))

@@ -384,7 +384,9 @@ function pages(t: Trial, w: Wiring, data: FieldData, writesInFlight: Mark[]) {
 						'Tank ' + edited + ' v2 confirmed at ' + done + ' ms · ' + (writes - i - 1) + ' copies pending',
 						2,
 					);
-					Object.assign(receipt, inspectOrder([part], [actual], done, 200));
+					// The update has its own promise. The read deadline applies
+					// only to the later kit and list requests.
+					Object.assign(receipt, inspectOrder([part], [actual]));
 					receipt.request = requestSlip(0, 'Update', 'Blueprint', '· tank ' + edited, [part]);
 					// Only the master and copies already written held up this receipt.
 					receipt.diagnosis = {
@@ -653,6 +655,14 @@ export function readRequests(t: Trial, w: Wiring, q: Queries) {
 								};
 								t.sample('stale', delivery);
 							}
+						}
+						if (inspected.slip.complete && inspected.slip.late && result.packageId !== undefined) {
+							const queued = start - at - 4;
+							delivery.diagnosis = {
+								pad,
+								summary: 'Kit ' + result.packageId + ' · ' +
+									(queued > 0 ? queued + ' ms queued · ' : '') + delay + ' ms total',
+							};
 						}
 					}
 					if (result.page && controller === 1) {
