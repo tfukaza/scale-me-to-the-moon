@@ -223,7 +223,7 @@ export class StationView {
 	) {
 		this.localCpus.length = this.laneProgress.length = fitted?.localCpus ?? 0;
 		if (localBay && pace) {
-			for (let i = 0; i < Math.max(1, this.localCpus.length); i++) this.feeds.push(new LocalFlow(pace));
+			for (let i = 0; i < Math.max(1, this.localCpus.length); i++) this.feeds.push(new LocalFlow(pace, pace.passes));
 		}
 		if (fitted?.bucketSources && pace) this.bucket = new BucketTrace(indexOnDeck, marks, pace, fitted.bucketSources);
 		this.controller = fitted?.controller;
@@ -519,9 +519,16 @@ export class StationView {
 		if (this.kind === 'app') this.intake.read(this.stays, now);
 		for (let i = 0; i < this.feeds.length; i++) {
 			const stroke = this.localCpus.length ? this.localCpus[i] : this.local ?? this.work;
-			const first = this.waiting[0];
-			const holding = !this.loss && i === (first?.hostVisit?.lane ?? 0);
-			this.feeds[i].seek(this.loss ? undefined : stroke, holding ? first : undefined, now);
+			let held: Mark | undefined, under: Mark | undefined;
+			if (!this.loss) for (const wait of this.waiting) {
+				if ((wait.hostVisit?.lane ?? 0) !== i) continue;
+				if (held) {
+					under = wait;
+					break;
+				}
+				held = wait;
+			}
+			this.feeds[i].seek(this.loss ? undefined : stroke, held, now, under);
 		}
 	}
 	get rejectionTime() {

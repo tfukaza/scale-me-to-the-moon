@@ -1,5 +1,6 @@
 import type { ReplayScale } from '../../game/pace';
 import { messageHopMs } from '../../game/traffic';
+import { LocalPasses } from './local-passes';
 import type { Mark, Receipt } from './types';
 
 const day = 86_400_000;
@@ -76,11 +77,13 @@ function cacheWindows(marks: readonly Mark[]) {
 	return count > 24 ? visits.filter((v) => v.target === cacheStroke) : visits;
 }
 
-// A second pass shows where pipelining starts. Keep the close look on
-// the actual stages, never on a queue or a lookup between the two tools.
-function strokeWindows(marks: readonly Mark[]) {
+// Detail belongs to observed intervals. A queue at a local brake
+// gets its own window, separate from processing inside the tool.
+function strokeWindows(marks: readonly Mark[], passes: LocalPasses) {
 	const windows: { start: number; end: number; target: number }[] = [];
 	const example = new Set<string>();
+	const featured = new Set<NonNullable<Mark['hostVisit']>>();
+	const occupied = new Map<string, number>();
 	const stroke = (start: number, end: number, target = 320) => {
 		if (end > start) windows.push({ start, end, target: Math.min(target, readerDetail * (end - start)) });
 	};
@@ -108,11 +111,35 @@ function strokeWindows(marks: readonly Mark[]) {
 		// Keep the short lookups legible when they follow a much longer
 		// job. The wait, intake and work all refer to the same reservation.
 		const visit = m.hostVisit;
-		if (visit && m.at === visit.start && visit.end - visit.start <= 40)
-			stroke(visit.start, visit.end, 600);
-		if (m.localWorkKind && m.until !== undefined && !example.has(m.localWorkKind)) {
+		// Give the first actual two-tray stack time to register at 1×.
+		// Waiting on an independent floor does not raise this brake.
+		if (visit && m.op === 'wait' && m.until !== undefined && !example.has('stack')) {
+			const stop = m.pad + '/' + visit.lane;
+			const release = occupied.get(stop);
+			if (release !== undefined && release > m.at && m.until > m.at) {
+				example.add('stack');
+				stroke(m.at, Math.min(release, m.until), 650);
+			}
+			occupied.set(stop, m.until);
+		}
+		// Let a viewer follow one interrupted and one uninterrupted pass
+		// through a tool. The queue occupies its own measured interval.
+		const next = visit && passes.next.get(visit);
+		if (visit && next && m.localWorkKind) {
+			const sample = m.localWorkKind + (next.start > visit.end ? '-wait' : '-continue');
+			if (!example.has(sample)) {
+				example.add(sample);
+				featured.add(visit);
+				featured.add(next);
+				stroke(visit.end, next.start, 750);
+			}
+		}
+		if (m.localWorkKind && m.until !== undefined &&
+			(!example.has(m.localWorkKind) || (visit && featured.has(visit)))) {
 			example.add(m.localWorkKind);
 			stroke(m.at, m.until, 1000);
+		} else if (visit && m.at === visit.start && visit.end - visit.start <= 40) {
+			stroke(visit.start, visit.end, 600);
 		}
 		if (m.localWork && m.localWork.length > 1 && !example.has('chain')) {
 			if (firstChain === undefined) firstChain = m.localWork[0].start;
@@ -159,6 +186,7 @@ export class ReplayPace implements ReplayScale {
 	private readonly rates: number[];
 	private readonly detailRate: number;
 	readonly length: number;
+	readonly passes: LocalPasses;
 
 	constructor({ duration, marks, fitted }: Pick<Receipt, 'duration' | 'marks' | 'fitted'>) {
 		// Compare an actual refusal with the next tray that crosses the
@@ -182,7 +210,8 @@ export class ReplayPace implements ReplayScale {
 		const contrast = allowed ? Math.min(accessBudget, (allowed.until! - departure(allowed)) * detail) : 0;
 		const cache = duration < day ? cacheWindows(marks) : [];
 		const short = duration * detail <= maxRun;
-		const strokes = duration < day && !short ? strokeWindows(marks) : [];
+		this.passes = new LocalPasses(marks);
+		const strokes = duration < day && !short ? strokeWindows(marks, this.passes) : [];
 		// A short read after a long wait can disappear between two frames.
 		// Give its actual service interval a turn on the transfer head. Keep
 		// parallel work synchronized and leave the wait outside this window.

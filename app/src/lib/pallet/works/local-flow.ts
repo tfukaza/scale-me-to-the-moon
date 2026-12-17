@@ -1,4 +1,5 @@
 import type { ReplayScale } from '../../game/pace';
+import type { LocalPasses } from './local-passes';
 import type { Mark } from './types';
 
 interface Visit { mark: Mark; until: number }
@@ -13,14 +14,33 @@ export class LocalFlow {
 	read = false;
 	loaded = false;
 	hold = 0;
+	below = 0;
 	brake = 0;
 	waiting?: Mark;
+	under?: Mark;
+	raise = 0;
+	departing = 0;
+	inside = false;
+	press = -1;
+	film = false;
 
-	constructor(private readonly pace: ReplayScale) {}
+	constructor(private readonly pace: ReplayScale, private readonly passes: LocalPasses) {}
 
-	seek(stroke: Visit | undefined, queued: Mark | undefined, now: number) {
-		this.inlet = this.outlet = -1;
+	private approach(wait: Mark, time: number, since: number, ramp: number) {
+		// Returning work already travelled to the brake in the previous
+		// stroke. A new tray rises even if it starts under another one.
+		return ramp > 0 && !(wait.hostVisit && this.passes.previous.has(wait.hostVisit))
+			? Math.min(1, (time - since) / ramp) : 1;
+	}
+
+	seek(stroke: Visit | undefined, queued: Mark | undefined, now: number, under?: Mark) {
+		this.inlet = this.outlet = this.press = -1;
+		this.film = false;
 		this.waiting = queued;
+		this.under = under;
+		this.raise = this.below = 0;
+		this.departing = 0;
+		this.inside = false;
 		this.key = 0;
 		this.version = 1;
 		this.read = this.loaded = false;
@@ -30,7 +50,13 @@ export class LocalFlow {
 			const since = this.pace.screenAt(queued.at);
 			const release = this.pace.screenAt(queued.until);
 			const ramp = Math.min(160, (release - since) / 2);
-			this.hold = ramp > 0 ? Math.min(1, (time - since) / ramp) : 1;
+			this.hold = this.approach(queued, time, since, ramp);
+			if (under?.until !== undefined) {
+				const arrival = this.pace.screenAt(under.at);
+				const lift = Math.min(160, (this.pace.screenAt(under.until) - arrival) / 2);
+				this.below = this.approach(under, time, arrival, lift);
+				this.raise = this.approach(under, time, arrival, Math.min(lift, release - arrival));
+			}
 			// Retract the gate just before pickup. A host failure never opens it.
 			this.brake = queued.hostVisit?.start === queued.until && ramp > 0
 				? Math.min(this.hold, (release - time) / Math.min(100, ramp)) : this.hold;
@@ -49,6 +75,42 @@ export class LocalFlow {
 		// A forwarded lookup still needs its row from storage. Only a
 		// completed local lookup or a known revision can fill that pallet.
 		this.loaded = !this.read || visit?.action === 'read' || !!m.version;
+		// A registration or status read uses the inner well while a local
+		// batch owns the stop. It cannot come up through the waiting job.
+		this.inside = !visit && !!queued;
+		this.film = !!visit && this.passes.prints.has(visit);
+		if (visit && m.localWorkKind === 'celery') {
+			// One ticket passes under the die. Adjacent batches keep it there.
+			// When the CPU yields, the lift backs out to the brake instead of
+			// dispatching a finished job and fetching a second one.
+			const before = this.passes.previous.get(visit);
+			const next = this.passes.next.get(visit);
+			const t = (time - start) / (end - start);
+			const entry = before && before.end === visit.start ? 0 : 0.24;
+			const exit = next && next.start === visit.end ? 1 : 0.76;
+			if (t < entry) {
+				this.inlet = (visit.arrived < visit.start ? 0.75 : 1) * (1 - t / entry);
+				// Feed the oldest off the top. A younger job may have
+				// arrived after pickup, in which case no lift was needed.
+				if (queued && queued.at <= visit.start && visit.arrived < visit.start)
+					this.departing = Math.max(0, Math.min(1, (this.inlet - 0.33) * 4));
+			} else if (t >= exit) {
+				const distance = (t - exit) / (1 - exit);
+				if (next) {
+					this.inlet = 0.75 * distance;
+					// The older tray rises as the returning one noses
+					// under it. Both stay visible during the wait.
+					if (queued && (queued.until ?? 0) >= visit.end)
+						this.raise = Math.min(1, Math.max(0, (distance - 0.25) * 2.6));
+				} else this.outlet = distance;
+			} else {
+				const run = (t - entry) / (exit - entry);
+				const from = entry ? 0 : 0.5;
+				const to = !next ? 1 : exit < 1 ? 0 : 0.5;
+				this.press = run < 0.5 ? from + (0.5 - from) * run * 2 : 0.5 + (to - 0.5) * (run * 2 - 1);
+			}
+			return;
+		}
 		const half = (end - start) * 0.5;
 		const travel = Math.min(390, half * 0.73);
 		const transfer = Math.min(175, half * 0.27);

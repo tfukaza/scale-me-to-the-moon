@@ -73,6 +73,8 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 		step === 5 ? dock.request(key).address : names[step] + ' #' + key;
 	const ticket = (key: number, step: number) => key * 10 + step;
 	const paid = new Map<number, number>();
+	const perCheck = s.context ? 200 : 400;
+	let checks = 0;
 	// Token costs accrue on each paid start, including interrupted checks.
 	// Show the largest contributor by request kind at the work that spent it.
 	const spend = { refund: 0, dispute: 0, review: 0 };
@@ -124,6 +126,7 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 				const wait = Math.min(duration, at) - ready;
 				dock.mark({
 					key, at: ready, until: ready + wait, pad: 1, op: 'wait', stage: 'Queued', request, hostVisit,
+					order: request.order,
 					text: label + ' · Node.js queue ' + wait + ' ms',
 				});
 			}
@@ -142,7 +145,8 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 				departed,
 				key,
 				pad: 0,
-				from: 1,
+				// An ID issued at enqueue or completion has no observed return trip.
+				from: departed === undefined ? undefined : 1,
 				op: 'reply',
 				stage: 'Ledger',
 				contents: 'receipts',
@@ -260,8 +264,8 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 			});
 			if (throttled) dock.sample('Provider retries', m);
 			else if (step <= 3) {
-				const cost = s.context ? 200 : 400;
-				charge(key, m, cost);
+				checks++;
+				charge(key, m, perCheck);
 				if (s.context)
 					dock.mark({
 						at: at + 8,
@@ -269,7 +273,7 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 						pad: 5,
 						from: 3,
 						op: 'read',
-						text: 'Shared review context · ' + cost + ' tokens',
+						text: 'Shared review context · ' + perCheck + ' tokens',
 					});
 			} else if (requests[key - 1].kind !== 'review') charge(key, m, 600);
 		},
@@ -417,6 +421,10 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 		});
 		dock.sample('Status reads', tally, reads);
 	}
+	const note = [m['Correct outcomes'] + ' saved', m.Tokens + ' tokens'];
+	if (checks) note.push(checks + (checks === 1 ? ' check' : ' checks') + ' × ' + perCheck +
+		(s.context ? ' with Redis' : ' without shared context'));
+	if (load.clients) note.push(m['Status reads'] + ' status reads');
 	const receipt = dock.report(
 		goals,
 		m,
@@ -429,7 +437,7 @@ export function runChecks(load: Batch, s: StationSettings, goals: readonly Targe
 			{ offline: !s.context },
 		],
 		load.orders.some((o) => o.interrupt) ? 'Crash' : load.clients ? lag : review,
-		m['Correct outcomes'] + ' saved · ' + m.Tokens + ' tokens · ' + m['Status reads'] + ' status reads',
+		note.join(' · '),
 	);
 	if (retries.length) {
 		for (const m of receipt.marks) if (m.pad === 2 || m.from === 2) retries.push(m);

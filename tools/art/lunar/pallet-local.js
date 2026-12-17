@@ -2,6 +2,7 @@
 // use their full-size jigs, resized in the foundry before illumination.
 import { atAxis, rollerSteel } from './pallet-cutaway.js';
 import { releaseFrame } from './models.js';
+import { projectPoint } from './infrastructure.js';
 import { storage } from './storage.js';
 import { celery } from './dispatch.js';
 import { sqlite } from './guestbook.js';
@@ -173,12 +174,22 @@ function ledger(m, phase) {
 	}, phase / 2, false);
 }
 
-function press(m, phase) {
+function press(m, phase, crate) {
 	// Extend the lower steel skid to carry the two projecting lifts.
 	m.plate(79, 2, finish(ink), 2);
 	m.plate(78, 4, finish(pewter), 1.75);
+	// The cam's wells overhang this smaller skid. Box in their open sides
+	// so the slip drops behind solid steel, even on the last falling pose.
+	for (const side of [-1, 1]) {
+		for (const [x, z, w, d] of [[40, 30.6, 21.6, 2], [50, 19.6, 2, 20]]) {
+			m.block(side * x, z, 0.5, w, d, 14.5, iron);
+			m.block(side * x, z, 15, w, d, 1.3, pewter);
+		}
+	}
+	// The 7.85-unit courier case must clear the lowered die at 0.72 scale.
 	celery({
 		...m,
+		crate,
 		profile(shape, x, z, y, depth, c, side) {
 			const cheek = m.profile(shape, x, z, y, depth, c, side);
 			if (c === 0x98c859) {
@@ -193,7 +204,7 @@ function press(m, phase) {
 			if (r === 2.7) return m.post(x, z, y, r, Math.max(0.1, h - 0.6), c);
 			return m.post(x, z, y, r, h, c);
 		},
-	}, phase);
+	}, phase, { clearance: 2.5 });
 }
 
 function media(m, id, phase) {
@@ -210,16 +221,24 @@ function media(m, id, phase) {
 	}
 }
 
-export function localFrame(id, phase, icon, reverse) {
+export function localFrame(id, phase, icon, reverse, matte = false) {
 	const deck = id === 'deck' || id === 'empty' || id === 'brake';
-	return releaseFrame((m, count, move, scene) => {
+	let mount, proxy;
+	const frame = releaseFrame((m, count, move, scene) => {
 		const start = count();
 		const scale = deck ? 1 : (icon ? 0.43 : 1) *
 			(id === 'celery' ? 0.72 : id === 'sqlite' ? 1.02 : 0.87);
 		if (id === 'brake') brake(m, phase);
 		else if (deck) chassis(m, id === 'empty');
 		else if (id === 'sqlite') ledger(m, phase);
-		else if (id === 'celery') press(m, phase);
+		else if (id === 'celery') press(m, phase, (x, z, y, kind, size, tip, floor) => {
+			// The shared cam owns the trajectory. Only the depth pass gets
+			// a stand-in for the independent, native-size request slip.
+			if (!matte) return;
+			mount = projectPoint(x * scale, z * scale, y * scale);
+			const base = Math.max(floor, y);
+			proxy = m.box(x, z, base, 13 / scale, 13 / scale, y + 8 / scale - base, lamp(0xffffff));
+		});
 		else media(m, id, phase);
 		for (let i = start; i < count(); i++) {
 			const mesh = scene.children[i];
@@ -233,9 +252,14 @@ export function localFrame(id, phase, icon, reverse) {
 			refinish(mesh);
 			mesh.position.multiplyScalar(scale);
 			mesh.scale.multiplyScalar(scale);
+			if (matte) {
+				if (mesh !== proxy) mesh.material = lamp(0);
+				continue;
+			}
 			if (mesh.material.clippingPlanes)
 				mesh.material.clippingPlanes[0].constant = -7 * scale;
 		}
 	}, icon ? 48 : deck ? 208 : 160, icon ? 40 : deck ? 192 : 176,
-		icon ? 24 : deck ? 104 : 80, icon ? 29 : 122, 6).data;
+		icon ? 24 : deck ? 104 : 80, icon ? 29 : 122, 6);
+	return matte ? { mount, data: frame.data } : frame.data;
 }
