@@ -37,3 +37,25 @@ The first recording showed only one loss at 6,720 ms. The journal had sampled on
 - **Independent human feedback** is pending. Ask a player which service owns the amber outline and why finishing the first kit sooner can reduce the number of replies.
 
 The desktop build completed, the type check was clean and all 14 focused engine and rendering checks passed. The comparison above is a separate playtest. No test cases or campaign saves were added.
+
+## From the stack to the right blade
+
+[Watch the rack at 1×](recordings/rack-return.mp4). The 12-second, 360-frame recording uses a 2× nearest-neighbor crop. It opens on a direct read, jumps to the first refusal at 3.43 s, pauses on the lifted copy at 5.47 s and rewinds to the 5 s placement at 7.7 s. The last edit makes room for the third reader. The earlier recording above preserves the first experiment.
+
+In the original replay, a stationary empty carriage covered the first busy fan in drawing order. In the five-slot starter that was mount 7. The Sky order sent at 6,653.33 ms actually ran on **mount 5**. A second call started on the same Pod at 6,838.24 ms, before this one finished. A third reader request waited for space while the two installed readers handled the burst.
+
+| Clock | Physical evidence |
+| --- | --- |
+| 6,833.54 ms | The next pallet is at the top of the left intake. The second kit occupies the rear well. |
+| 6,833.55 ms | The reader on mounts 5–6 takes that pallet. Its head sits 12 pixels right and 21 down from the plate center. The reader on 7–8 keeps working. |
+| 6,840 ms | The same pallet holds its copy. The ram passes behind the parked trays and the near jaw covers the moving load. |
+| 6,844.91 ms | The load clears the right rollers. The measured return reaches the crew at 6,848.91 ms. |
+
+The cluster observer pairs each admission with the engine’s corresponding Pod reservation before sampling receipts. A simultaneous pair can have identical start and end times on different Pods. The rack follows the recorded owner through placement changes. The shared player gives an opening read, the first queued read and the first queued success after refusal room to move. Each 11.36 ms example now plays for 36 frames at 1×. Other traffic still drives each fan, the queue and the loss count. The run still lasts 24 seconds on screen.
+
+### Verification and remaining questions
+
+- **Agent playtests** found the idle carriage, the ram crossing trays and the loss badge clipping a carton. Rechecked the top edge at 2,454.39 ms in Launch control on 1440 × 900 and 1024 × 620 desktops. The label obscured eight pixels before the correction and zero afterward. Holding the clock and seeking away and back across a resize gave matching foreground pixels on both rack shapes at DPR 1.25. A live pause held 6,840.17 ms and resumed past delivery.
+- **Engine comparisons** covered all 25 builds twice, with 96,426 accepted services, 24,034 refusals and 80 featured transfers. Only the two previous designs passed. A separate synthetic run matched 1,584 pairs with identical times. A power cut at 3 s left 99 distinct waits for 100 arrivals, including just one wait for the read sent at 2,870 ms and no invented return. The current 15 engine and rendering checks passed, the type check was clean and production built.
+- **Campaign and Tutorial**. One Pod in Launch control delivered 59.49% on time and two delivered 100% at equal cost. Launch archive moved from 240 to 105 ms at p95 by doubling Site A. Tutorial 20 delivered one timely lookup on one floor, zero after increasing CPU to 3×, then four on three 1× floors. In Control room, a local Celery module, concurrent checks and a second main slot cut 9,000 tokens to 6,600. This partial design still missed the 4,800 limit. The [earlier run with Redis](relay-playtest.md#control-room) gives the comparison.
+- **Independent human feedback** remains open. See whether a new player can distinguish one waiting Pod, three visible pallet samples and an increasing number of rejected reads without opening a receipt.
