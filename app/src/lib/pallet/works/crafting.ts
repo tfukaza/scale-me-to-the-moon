@@ -1,5 +1,6 @@
 import { RecipeStore, type Assembly, type Ingredient } from '../../game/resources/recipe-store';
 import { RecipeDock } from './recipe-dock';
+import { engineRecipes } from './engine-recipe';
 import { messageHopMs as hop } from '../../game/traffic';
 import type { ModelTray } from '../../game/packet-mark';
 import { fit, deck, socket, type Port } from './fitting';
@@ -193,9 +194,14 @@ const lateRush: Card = {
 };
 export const rushLab: Line<Card> = { cards: [tankChange, lateRush], run };
 
-function engineShape(product: Assembly<Kind>) {
+function engineRecipe(product: Assembly<Kind>) {
 	const [tank, nozzle] = product.parts!;
-	return tank.revision + nozzle.revision - 2;
+	const index = engineRecipes.findIndex((r) => r.tank === tank.revision && r.nozzle === nozzle.revision);
+	if (index < 0) throw new RangeError('Unknown engine recipe');
+	return index;
+}
+function engineShape(product: Assembly<Kind>) {
+	return engineRecipes[engineRecipe(product)].housing;
 }
 function shape(product: Assembly<Kind>) {
 	const [cone, engine] = product.parts!;
@@ -312,7 +318,7 @@ function run(c: Card, pins: readonly number[], seed: number) {
 		key: number,
 		actor: string,
 		engine: boolean,
-		model: number,
+		component: number,
 		pickup: boolean,
 		transfer = false,
 	) {
@@ -340,7 +346,7 @@ function run(c: Card, pins: readonly number[], seed: number) {
 		// A stored engine arrives on the second carrier. A freshly pressed
 		// engine stays on the anvil between the two strokes.
 		mark.assembly = engine ? 'engine' : transfer ? 'rocket' : 'stored';
-		mark.component = model;
+		mark.component = component;
 		return mark;
 	}
 	// Keep one immutable view per committed inventory for in-flight replies.
@@ -402,7 +408,9 @@ function run(c: Card, pins: readonly number[], seed: number) {
 						let ready = trial.now;
 						if (!strokes.length) trial.mark(ready, 1, 'reply', key, 'Collect saved engine', 2, ready);
 						for (const [j, stroke] of strokes.entries()) {
-							const step = press(ready, key, crew, stroke.kind === 'engine', model, j === 0, j > 0);
+							const motor = stroke.kind === 'engine';
+							const component = motor ? engineRecipe(engineOnly ? product : product.parts![1]) : model;
+							const step = press(ready, key, crew, motor, component, j === 0, j > 0);
 							if (j + 1 < strokes.length) step.holdAssembly = true;
 							if (engineOnly && last) trial.sample(metric, step);
 							ready = step.until!;
@@ -582,7 +590,7 @@ function run(c: Card, pins: readonly number[], seed: number) {
 				() => {
 					let ready = trial.now;
 					for (const [i, part] of edit.refresh.entries()) {
-						const stroke = press(ready, 0, 'Refresh', true, engineShape(part), i === 0);
+						const stroke = press(ready, 0, 'Refresh', true, engineRecipe(part), i === 0);
 						stroke.models = { ...before, inspected: affected(part.id), edit: 'refresh' };
 						ready = stroke.until!;
 					}

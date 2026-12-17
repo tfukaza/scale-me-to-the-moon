@@ -1,4 +1,5 @@
-import { frames as parts } from './parts.json';
+import { engineRecipes } from './engine-recipe';
+import { stampPart } from './loose-part';
 import { stamp } from '../cargo';
 import { frames, offset, poses, engine, rocket, stored, idle } from './assembler.json';
 import { cones, engines, rockets } from './model-art';
@@ -29,14 +30,15 @@ export function assemble(
 	const { pose, gap, upper, lower, frame, joined, sink, release } = sequence[index];
 	const { right } = poses[pose];
 	const bed = top + offset;
-	const motor = model % engines.length;
+	const recipe = stage === 'engine' ? engineRecipes[model] : undefined;
+	const motor = recipe?.housing ?? model % engines.length;
 	stamp(c, sheet, x, top, frames[pose]);
 	if (joined) {
 		stamp(c, models, x, bed, stage === 'engine' ? engines[motor] : rockets[model][frame], hold ? sink : release);
-	} else if (stage === 'engine') {
+	} else if (recipe) {
 		if (!materials) return;
-		stamp(c, materials, x - gap, bed - Math.max(0, upper), parts[4][1], Math.max(0, -upper));
-		stamp(c, materials, x + right, bed, parts[2][1], lower);
+		stampPart(c, materials, x - gap, bed - Math.max(0, upper), 4, 1, recipe.tank, Math.max(0, -upper));
+		stampPart(c, materials, x + right, bed, 2, 1, recipe.nozzle, lower);
 	} else {
 		stamp(c, models, x - gap, bed - Math.max(0, upper), cones[Math.floor(model / engines.length)], Math.max(0, -upper));
 		stamp(c, models, x + right, bed, engines[motor], lower);
