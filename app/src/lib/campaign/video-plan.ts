@@ -1,7 +1,7 @@
 import { egressHourly } from '../factory/class-stats';
 import type { Trace } from '../factory/workload';
 import type { SiteOutage } from '../game/engine/faults';
-import { classPercentile as percentile, classRun } from './class-run';
+import { classPercentile as percentile, classRun, jobsSent } from './class-run';
 import type { Installation } from './equipment';
 import type { SimulationPlan } from './simulation-profile';
 import { webInterval, webPace, webSpeeds } from './simulation-profile';
@@ -68,6 +68,8 @@ export function videoPlan(act: VideoAct, board: Installation, seed: number, obse
 		sim.workloadReplyObserved = trace => { record?.(trace); observe(trace); };
 	}
 	const duration = act.seconds * 1000;
+	// A submission still waiting for a reply has no completed trace.
+	const uploads = jobsSent(act, 'upload');
 	// Pages, segments and view events can arrive in the same wave. Show one marker.
 	const waves = new Map<number, string>();
 	for (const request of act.classes) {
@@ -88,6 +90,7 @@ export function videoPlan(act: VideoAct, board: Installation, seed: number, obse
 			[m.uploadP95]: percentile(stats, 'upload', 95),
 			[m.uploadsStored]: stats.ready,
 			[m.uploadsFailed]: stats.failed('upload') + stats.lostAfterReceipt,
+			[m.uploadsAwaitingReceipt]: sim.now < duration ? NaN : uploads - stats.completed('upload'),
 			[m.uploadsProcessing]: Math.max(0, received - stats.ready - stats.lostAfterReceipt),
 			[m.readyP95]: stats.ready ? Math.round(stats.readyPercentile(95) / 100) / 10 : NaN,
 			[m.viewsCounted]: stats.viewsCounted,

@@ -49,6 +49,7 @@ export const videoMetrics = {
 	uploadP95: 'Upload reply p95 (ms)',
 	uploadsStored: 'Uploads ready to play',
 	uploadsFailed: 'Uploads failed',
+	uploadsAwaitingReceipt: 'Uploads awaiting a receipt at close',
 	uploadsProcessing: 'Uploads still processing',
 	readyP95: 'Upload ready p95 (s)',
 	viewsCounted: 'Views counted',

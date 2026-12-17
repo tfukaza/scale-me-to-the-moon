@@ -1,18 +1,10 @@
-import { classArrivals } from '../factory/workload';
-import { classRun } from './class-run';
+import { classRun, jobsSent } from './class-run';
 import type { Installation } from './equipment';
 import { renderMetrics as m, type RenderAct } from './render-acts';
 import type { SimulationPlan } from './simulation-profile';
 import { webInterval, webPace, webSpeeds } from './simulation-profile';
 
-/** How many jobs of class `id` the act sends in its first `seconds` (the whole run by default). */
-export function jobsSent(act: RenderAct, id: string, seconds = act.seconds) {
-	const c = act.classes.find(c => c.id === id);
-	if (!c) return 0;
-	let sent = 0;
-	for (let sec = 0; sec < Math.min(seconds, act.seconds); sec++) sent += classArrivals(c, sec);
-	return sent;
-}
+export { jobsSent };
 
 /** Seconds to one decimal place. */
 const seconds = (ms: number) => Math.round(ms / 100) / 10;

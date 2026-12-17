@@ -1723,7 +1723,7 @@
 								)} · {measure(check)}
 								{#if shift.level && play.passed}
 									{#each receipt.checks as c}{#if c !== check && !c.max}
-											· {c.name} {measure(c)} / {measure(c, c.target)}{/if}{/each}
+											· {c.name} {measure(c)} ≥ {measure(c, c.target)}{/if}{/each}
 								{/if}
 							</p>
 							{#if receipt.review?.note && (!receipt.review.onlyHere || receipt.review.box === delivery)}<small

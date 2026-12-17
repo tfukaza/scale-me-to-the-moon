@@ -3,7 +3,7 @@ import { Factory } from '../factory/engine';
 import { newService } from '../factory/service';
 import type { FloorState } from '../factory/floor-state';
 import type { Board, Machine, Offer } from '../factory/topology';
-import type { RequestClass, Trace } from '../factory/workload';
+import { classArrivals, type RequestClass, type Trace } from '../factory/workload';
 import type { SiteOutage } from '../game/engine/faults';
 import { lease, type Installation } from './equipment';
 import { webBoard } from './installed-systems';
@@ -65,6 +65,15 @@ export interface ClassProfile {
 	/** Most the floor may cost per hour. */
 	readonly budget: number;
 	readonly classes: readonly RequestClass[];
+}
+
+/** How many jobs of class `id` the act sends in its first `seconds` (the whole run by default). */
+export function jobsSent(act: { readonly classes: readonly RequestClass[]; readonly seconds: number }, id: string, seconds = act.seconds) {
+	const c = act.classes.find(c => c.id === id);
+	if (!c) return 0;
+	let sent = 0;
+	for (let sec = 0; sec < Math.min(seconds, act.seconds); sec++) sent += classArrivals(c, sec);
+	return sent;
 }
 
 /** A request class's percentile, or NaN before any of its requests has replied, so an empty run never passes. */

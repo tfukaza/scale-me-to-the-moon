@@ -366,22 +366,20 @@ export class ArchiveOrders {
 					: this.first.get(card.review);
 		const example = box(review) ?? box(stored) ?? box(this.first.get('page'));
 		if (example) {
-			const note =
-				r[m.uploadsStored] +
-				' builds ready · ' +
-				r[m.uploadsProcessing] +
-				' unfinished · ' +
-				(r[m.uploadsFailed] - r[lostAfterReceipt]) +
-				' failed before receipt · ' +
-				r[lostAfterReceipt] +
-				' lost after receipt' +
-				(card.load.classes.some((c) => c.op === 'view')
-					? ' · ' + r[m.viewsCounted] + ' stamps counted'
-					: '') +
-				' · $' +
-				r[m.egress] +
-				'/hr S3 transfers.';
-			s.review = { box: example, note };
+			const waiting = r[m.uploadsAwaitingReceipt];
+			const working = r[m.uploadsProcessing];
+			const lost = r[lostAfterReceipt];
+			const refused = r[m.uploadsFailed] - lost;
+			const ready = r[m.uploadsStored];
+			const offered = ready + working + waiting + refused + lost;
+			const status = [ready + '/' + offered + ' builds ready'];
+			if (waiting) status.push(waiting + ' awaiting receipt');
+			if (working) status.push(working + ' unfinished after receipt');
+			if (refused) status.push(refused + ' failed before receipt');
+			if (lost) status.push(lost + ' lost after receipt');
+			if (card.load.classes.some((c) => c.op === 'view')) status.push(r[m.viewsCounted] + ' stamps counted');
+			status.push('$' + r[m.egress] + '/hr S3 transfers.');
+			s.review = { box: example, note: status.join(' · ') };
 		}
 		return background.receipt([], {}).marks;
 	}
