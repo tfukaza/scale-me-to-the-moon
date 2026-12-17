@@ -85,11 +85,19 @@ function backlog(
 	return { pad, summary: capacity + ' · ' + completed + ' done · #' + parcel.step.key + ' ' + state };
 }
 
+// Hardware is editable. The scheduler's immutable host id can still
+// say GPU when this run has no accelerator installed.
+function hostLabel(card: Pick<Cluster, 'sockets' | 'hostPads' | 'pads'>, run: InfrastructureRun, pad: number, id: string) {
+	if (!card.sockets.some((socket) => socket.pad === pad && socket.podControl === 'hardware')) return id;
+	const hardware = run.plan.hosts[card.hostPads.indexOf(pad)];
+	return card.pads[pad].name + (hardware.gpu ? ' · GPU' : ' · CPU');
+}
+
 /** Measure one customer job across redeliveries. Only a settled output can earn credit. */
 function jobs(card: Cluster, run: InfrastructureRun, slip: Slip, hosts: HostedPods) {
 	const numbers = new PackageNumbers();
 	const parcels = new Map<number, Parcel>();
-	const interruptions = new Map<string, Mark>();
+	const interruptions = new Map<string, { at: number; pad: number }>();
 	let completed = 0;
 	const queue = card.queue!;
 	function finish(parcel: Parcel, at: number, from?: number) {
@@ -109,19 +117,26 @@ function jobs(card: Cluster, run: InfrastructureRun, slip: Slip, hosts: HostedPo
 			contents,
 			arrived ? 'Result' : 'Held',
 		);
+		// Settlement is observed locally, without another network leg.
+		if (arrived) mark.departed = at;
+		mark.deliveryId = parcel.step.deliveryId;
 		if (mark.slip?.complete) {
 			const product = card.batches![parcel.service].product;
-			if (product) mark.product = product;
+			if (product) mark.product = parcel.step.product = product;
+			else mark.deliverySummary = 'Package #' + mark.key + ' in ' + (at - parcel.request.at) + ' ms';
 			completed++;
 			slip.review = { box: mark };
 		} else {
 			mark.op = 'drop';
 			if (arrived) mark.text = parcel.request.address + ' finished with the wrong parts.';
 			else mark.diagnosis = backlog(run, hosts, card.workerPads?.[parcel.service], parcel);
-			// A requeued job can finish ahead of another that never started.
-			// Trace the actual interrupted job without relabelling the one still owed.
-			const retry = !arrived && interruptions.get(parcel.service);
-			if (!slip.focus.has('completed')) slip.focus.set('completed', retry || mark);
+			// A requeued job may already have finished. Keep the receipt on
+			// the order still owed and point back to the interrupted host.
+			const cut = interruptions.get(parcel.service);
+			if (cut && parcel.step.op === 'wait') {
+				mark.diagnosis = { pad: cut.pad, summary: '#' + mark.key + ' queued · host lost at ' + cut.at / 1000 + ' s' };
+			}
+			if (!slip.focus.has('completed')) slip.focus.set('completed', mark);
 		}
 	}
 	run.onJob = (event, id, at, service, node, pod, start, due) => {
@@ -133,6 +148,9 @@ function jobs(card: Cluster, run: InfrastructureRun, slip: Slip, hosts: HostedPo
 			const batch = card.batches![service];
 			const incoming = batch.contents.map((part) => piece(part, key));
 			const step = slip.mark(at, queue, 'wait', key, label + ' waiting in RabbitMQ.', 0, slip.duration);
+			// The workload starts at admission, already inside the broker.
+			step.departed = at;
+			step.deliveryId = id;
 			const request = requestSlip(at, 'Create', 'Package', label, incoming);
 			step.inFlight = request;
 			parcels.set(id, {
@@ -148,34 +166,40 @@ function jobs(card: Cluster, run: InfrastructureRun, slip: Slip, hosts: HostedPo
 		if (event === 'assigned') {
 			// The scheduler reserves a Pod at dispatch. Its motor starts
 			// after the actual four-millisecond transfer to the host.
+			const host = hostLabel(card, run, machine!, node!);
+			// A controller schedules the work. The only data transfer
+			// recorded by the broker goes straight to the chosen host.
 			if (worker !== machine)
-				slip.mark(at, worker!, 'work', key, label + ' dispatched to ' + node + '.', queue).inFlight = parcel.request;
-			parcel.step = slip.mark(
-				start!, machine!, 'work', key, node + ' received ' + label + '.',
-				worker === machine ? queue : worker, slip.duration,
-			);
+				slip.mark(at, worker!, 'work', key, label + ' dispatched to ' + host + '.').inFlight = parcel.request;
+			parcel.step = slip.mark(start!, machine!, 'work', key, host + ' received ' + label + '.', queue, slip.duration);
+			parcel.step.deliveryId = id;
 			parcel.step.departed = at;
 			parcel.step.inFlight = parcel.request;
 			parcel.due = due;
 			if (pod !== undefined) parcel.step.workerSlot = hosts.slot(pod);
 		} else if (event === 'retry') {
+			// The broker still owns the unacknowledged delivery. No packet
+			// travels back from a powerless host. Preserve FIFO position.
+			parcel.step.stage = 'Held';
 			parcel.step = slip.mark(
 				at,
 				queue,
 				'wait',
 				key,
-				label + ' interrupted on ' + node + '. Same stamp back in the queue.',
-				worker,
+				label + ' interrupted on ' + hostLabel(card, run, machine!, node!) + '. Same stamp back in the queue.',
+				undefined,
 				slip.duration,
 			);
+			parcel.step.deliveryId = id;
+			parcel.step.retryAt = at;
 			parcel.step.inFlight = parcel.request;
 			if (machine !== undefined && !interruptions.has(service)) {
 				parcel.step.diagnosis = { pad: machine, summary: label + ' interrupted · ' + at / 1000 + ' s' };
-				interruptions.set(service, parcel.step);
+				interruptions.set(service, { at, pad: machine });
 			}
 		} else {
 			if (node) hosts.released(node, at);
-			finish(parcel, at, worker);
+			finish(parcel, at, machine);
 			parcels.delete(id);
 		}
 	};
@@ -422,7 +446,9 @@ function reads(card: Cluster, run: InfrastructureRun, s: Slip, hosts: HostedPods
 		if (lost && (!s.focus.has('service') || (closed && !s.focus.get('service')?.diagnosis)))
 			s.focus.set('service', m);
 		if (card.logPad !== undefined && !lost) {
-			if (logged) s.mark(end, card.logPad, 'write', key, 'Reply logged on the serving host.', service);
+			// The response confirms a host-local log. A sidecar or agent
+			// never sends the request down a second, imaginary cable.
+			if (logged) s.mark(end, card.logPad, 'write', key, 'Reply logged on the serving host.');
 			else if (!s.focus.has('logged')) {
 				m.diagnosis ??= hosts.conflict((w) => w.region === home && w.image === 'otel');
 				s.focus.set('logged', m);
@@ -508,7 +534,7 @@ export function runCluster(card: Cluster, pins: readonly number[], seed: number)
 				pad,
 				node.phase === 'ready' || node.phase === 'starting' ? 'work' : 'off',
 				second,
-				node.id +
+				hostLabel(card, run, pad, node.id) +
 					' ' +
 					(reclaimed ? 'Spot reclaimed' : node.phase === 'starting' ? 'booting · ' + node.seconds + ' s until ready' : node.phase) +
 					' · ' +

@@ -193,13 +193,13 @@ export function uplink(
 	}
 	if (drop === 28) return;
 	const rendered = delivery?.product === 'rendered';
-	const count = rendered ? Math.min(1, order.wells.length) : order.wells.length;
+	const count = rendered ? (dock?.filmsAt(delivery.at) ?? Math.min(1, order.wells.length)) : order.wells.length;
 	for (let i = 0; i < nests.length && i < count; i++) {
 		const well = order.wells[i];
 		const [dx, dy] = nests[i];
 		// The jaws bolt onto the carriage. An obsolete part rises between
 		// them, behind the near lip. A missing part still gets an empty stop.
-		const stale = well.actual && delivery?.stale?.includes(i);
+		const stale = well?.actual && delivery?.stale?.includes(i);
 		if (stale) stamp(c, returns, x + dx, y + dy, stops[6][step]);
 		if (drop) aperture(c, x + dx, y - groundOffset + dy, 14);
 		if (rendered) stamp(c, parts, x + dx, y + dy + drop, film[step]);

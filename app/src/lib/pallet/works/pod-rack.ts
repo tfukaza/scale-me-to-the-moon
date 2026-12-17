@@ -212,12 +212,20 @@ function feed(
 function well(
 	c: CanvasRenderingContext2D, x: number, y: number, top: number, progress: number, job: Mark,
 ) {
-	const lift = ease(Math.min(progress, 1 - progress) / 0.075);
+	// A power cut stops the processor under load. Only a finished
+	// stroke lowers the carton through the outlet. The film seal is
+	// pressed on the same keyed carton inside the masked chamber.
+	const exit = job.stage === 'Held' || job.serviceEnd !== undefined ? 1 : 1 - progress;
+	const seal = job.product === 'rendered';
+	const press = seal ? Math.abs(progress - 0.72) : 1;
+	const lift = ease(Math.min(progress, exit, press) / 0.075);
 	if (!lift) return;
 	const lip = y - groundOffset - 22;
 	const contact = y - groundOffset + top + 4;
 	if (lift < 1) aperture(c, x, lip, 12);
-	parcel(c, x, Math.round(lip + 18 + (contact - lip - 18) * lift) + boxSeat, job);
+	const seat = Math.round(lip + 18 + (contact - lip - 18) * lift) + boxSeat;
+	if (seal && progress > 0.72) box(c, x, seat, job.stockKey ?? job.key, job.version ?? 1, true);
+	else parcel(c, x, seat, job);
 	if (lift < 1) c.restore();
 }
 

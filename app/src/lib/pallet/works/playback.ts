@@ -538,6 +538,25 @@ export class StationView {
 	}
 }
 
+const blockedOrder = (m: Mark) => !m.slip && m.op === 'drop' && m.stage === 'Blocked' && !!m.request && !!m.order;
+
+/** Keep the order identity on the ticket. A stored copy can arrive late even
+ * when the local work met its deadline. Leave the measured receipt intact. */
+function orderCaptions(receipt: Receipt): Receipt {
+	let marks: Mark[] | undefined;
+	let review = receipt.review;
+	for (const [i, m] of receipt.marks.entries()) {
+		if (m.deliverySummary || !m.order) continue;
+		if (!blockedOrder(m) && !(m.op === 'write' && m.stage === 'Stored' && m.slip)) continue;
+		const late = m.slip?.lateByMs;
+		const text = late && late > 0 ? m.text + ' · ' + amount(late) + ' ms late' : m.text;
+		marks ??= receipt.marks.slice();
+		marks[i] = { ...m, text, deliverySummary: text };
+		if (review?.box === m) review = { ...review, box: marks[i] };
+	}
+	return marks ? { ...receipt, marks, review } : receipt;
+}
+
 /** The floor only plays a completed measurement. Rewinding reconstructs the
  * sampled racks from the same finite log. No gameplay or grading runs here. */
 export class Playback {
@@ -593,7 +612,7 @@ export class Playback {
 		saved: readonly number[],
 	) {
 		const pins = (this.pins = modulePins(shift.card.sockets, saved));
-		const r = (this.receipt = shift.measure(pins));
+		const r = (this.receipt = orderCaptions(shift.measure(pins)));
 		this.span = Math.max(12, r.duration / 32);
 		this.pace = new ReplayPace(r);
 		if (shift.card.sockets.some((s) => s.module))
@@ -645,7 +664,9 @@ export class Playback {
 		}
 		this.drawerRows = shift.card.cargo === 'order' ? 1 : 2;
 		for (const [i, m] of r.marks.entries()) {
-			if (m.slip) this.boxes.push(i);
+			// A blocked submission is inspectable even if it never reached a
+			// worker and therefore has no packing slip or client reply.
+			if (m.slip || blockedOrder(m)) this.boxes.push(i);
 			if (
 				(m.order?.wells.length ?? 0) > 3 ||
 				(m.request?.order.wells.length ?? 0) > 3 ||
@@ -679,18 +700,21 @@ export class Playback {
 				const original = m.slip && (m.from === client || !this.clientReplies.length || update);
 				if (m.pad === client || original || offer) this.dispatches.push(m);
 			}
-			// A platform accepts simultaneous calls. Show the first dispatched
-			// request in each wave even if another CPU returns sooner. The
-			// receipt list below stays in measured completion order.
-			if (shift.card.sockets.some((s) => s.patch)) {
+			// A platform or broker accepts simultaneous calls. Follow the
+			// first admission through redelivery even if a neighbour finishes
+			// sooner. The receipt list stays in measured completion order.
+			const queueInput = (m: Mark) => m.op === 'wait' && m.inFlight?.at === m.at &&
+				m.retryAt === undefined && shift.card.pads[m.pad]?.kind === 'queue';
+			if (shift.card.sockets.some((s) => s.patch) || r.marks.some(queueInput)) {
 				const arrivals = new Map<Mark['request'], number>();
 				for (const m of r.marks) {
-					if (m.stage === 'Incoming' && m.request && !arrivals.has(m.request))
-						arrivals.set(m.request, arrivals.size);
+					const input = m.stage === 'Incoming' ? m.request : queueInput(m) ? m.inFlight : undefined;
+					if (input && !arrivals.has(input)) arrivals.set(input, arrivals.size);
 				}
 				this.dispatches.sort(
 					(a, b) =>
-						a.request!.at - b.request!.at || (arrivals.get(a.request) ?? 0) - (arrivals.get(b.request) ?? 0),
+						a.request!.at - b.request!.at ||
+						(arrivals.get(a.request) ?? arrivals.size) - (arrivals.get(b.request) ?? arrivals.size),
 				);
 				let n = 0;
 				for (const m of this.dispatches) {

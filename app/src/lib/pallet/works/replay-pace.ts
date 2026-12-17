@@ -96,7 +96,16 @@ function strokeWindows(marks: readonly Mark[], passes: LocalPasses) {
 	};
 	let firstChain: number | undefined, firstReturn: number | undefined;
 	let recoveries = 0;
+	let filmWaves = 0, lastFilm = -Infinity;
 	for (const m of marks) {
+		// Web replies can take the lift immediately after a long render.
+		// Show the first few actual prints rising and clearing, once per
+		// timestamp even when several Pods finish together.
+		if (filmWaves < 3 && m.at > lastFilm && m.op === 'reply' && m.product === 'rendered' && m.slip?.complete) {
+			stroke(m.at, m.at + settle, 960);
+			lastFilm = m.at;
+			filmWaves++;
+		}
 		// A commit and a withdrawal can be only a round trip apart.
 		// Show the actual inward and outward strokes of the same fork.
 		if (m.completesService && m.stage === 'Stored' && m.stockKey !== undefined && !example.has('commit')) {

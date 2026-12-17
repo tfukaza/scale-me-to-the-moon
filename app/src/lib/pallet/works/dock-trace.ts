@@ -20,6 +20,7 @@ export class DockTrace {
 	next = Infinity;
 	private readonly calls: Counterfoil[] = [];
 	private readonly handoffs: number[];
+	private readonly films = new Map<number, number>();
 	private first = 0;
 	private cursor = 0;
 	private time = -Infinity;
@@ -38,6 +39,11 @@ export class DockTrace {
 			if (!returned && !accepted && !refused) continue;
 			if (returned && m.order) handoffs.add(m.at);
 			if (!request || seen.has(request)) continue;
+			// One projection print per confirmed return, independent of
+			// how many source parts that request contained. Other replies
+			// at this instant keep their own inspection and printer pose.
+			if (!sender && returned && m.op === 'reply' && m.product === 'rendered' && m.order?.wells.length && m.slip?.complete)
+				this.films.set(m.at, (this.films.get(m.at) ?? 0) + 1);
 			handoffs.add(request.at);
 			if (request.at >= m.at) continue;
 			seen.add(request);
@@ -55,6 +61,10 @@ export class DockTrace {
 			free[slot] = until;
 			this.calls.push({ request, until, visibleAt, slot, band: (request.order.actual[0]?.part ?? 0) % 3 });
 		}
+	}
+
+	filmsAt(at: number) {
+		return this.films.get(at);
 	}
 
 	seek(now: number) {
