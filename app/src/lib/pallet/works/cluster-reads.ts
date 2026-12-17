@@ -118,9 +118,27 @@ export function observeReads(
 	const wanted = parts.map((part) => piece(part, model, revision));
 	const samples = new Set<number>();
 	const waiting = new Set<number>();
+	// The inspector samples receipts. The rack still sees every admission,
+	// including waits that outlive the observation window.
+	const traced = new Set<number>();
 	let queuedSuccess = false, refusedAt: number | undefined, correct = 0;
 	run.onAdmission = (stay, _region, entry) => {
-		if (entry && !queuedSuccess && stay.start > stay.arrive) waiting.add(stay.id);
+		if (!entry) return;
+		const pad = hosts.pads.get(stay.node);
+		if (pad === undefined) return;
+		const log = hosts.fitted[pad].admissions ??= { reached: 0, waited: 0, refused: 0, events: [] };
+		const { id, arrive: at, start } = stay;
+		log.reached++;
+		if (stay.rejected) {
+			log.refused++;
+			log.events.push({ at, pad, key: id, deliveryId: id, op: 'drop', text: model + ' refused',
+				loss: { kind: 'refused', from: pad, at } });
+		} else if (start > at) {
+			if (!queuedSuccess) waiting.add(id);
+			log.waited++;
+			log.events.push({ at, until: start, pad, key: id, deliveryId: id, op: 'wait',
+				waitingFor: 'read', text: model + ' · waiting for a reader Pod' });
+		}
 	};
 	run.onResponse = (at, end, version, home, _logged, _want, id, _cached, _blocked, _entry, refusedBy) => {
 		const ok = version === revision;
@@ -144,6 +162,7 @@ export function observeReads(
 		const sent = (id === undefined ? 'requested at ' : 'sent at ') + ms(at);
 		const label = model + ' · ' + sent;
 		const trace = id !== undefined && home ? traceRead(s, run, hosts, reader, id, home, label) : undefined;
+		if (id !== undefined && (trace?.wait || trace?.route.loss)) traced.add(id);
 		const m = s.mark(end, reader.client, version === undefined ? 'drop' : 'reply', id ?? sample, text);
 		if (id !== undefined) m.deliveryId = id;
 		if (trace) Object.assign(m, trace.route);
@@ -172,5 +191,16 @@ export function observeReads(
 		}
 		if (ok && !s.review) s.review = { box: m };
 	};
-	return () => correct;
+	return () => {
+		// A detailed journey already contains its own wait or impact. Keep
+		// just the supplementary events on the host, in arrival order.
+		for (const { admissions } of hosts.fitted) {
+			if (!admissions) continue;
+			const { events } = admissions;
+			let n = 0;
+			for (const event of events) if (!traced.has(event.key)) events[n++] = event;
+			events.length = n;
+		}
+		return correct;
+	};
 }
