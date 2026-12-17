@@ -72,15 +72,19 @@ export function resume(
 export function record(
 	storage: Pick<Storage, 'getItem' | 'setItem'>,
 	board: Shift,
-	pins: readonly number[],
+	pins: readonly number[] | undefined,
 	completed: readonly string[],
 	boards: readonly Shift[],
 	slot: SaveSlot = false,
 	layout?: Layout,
 ) {
 	const progress = resume(storage, boards, slot);
-	progress.builds.set(board.key, pins);
-	if (layout) progress.layouts.set(board.key, layout);
+	// Opening a goal updates Continue without committing an inherited
+	// installation. Save a real edit and its foundations as one checkpoint.
+	if (pins) {
+		progress.builds.set(board.key, pins);
+		if (layout) progress.layouts.set(board.key, layout);
+	}
 	const wins = [...new Set([...progress.completed, ...completed])];
 	storage.setItem(
 		saveKey(slot),

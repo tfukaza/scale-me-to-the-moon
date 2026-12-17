@@ -88,6 +88,7 @@
 		}) ?? [],
 	);
 	let stored = $state(false);
+	let restored = $state(false);
 	let memory = new Map<string, readonly number[]>();
 	const clock = new PaceClock();
 	let field = $state<HTMLDivElement>()!;
@@ -720,12 +721,15 @@
 		baseFloor = { ...roomPlan, tiles: card.pads.map((p, i) => hosts.some((h) => h.pad === i) ? 4 : buildingTiles(p)) };
 		if (!magnify && ((stampFloor && floor.b.compact) || readFloor)) unit = floor.unit;
 	}
-	function saveBuild() {
+	function saveBuild(visitOnly = false) {
 		if (!campaign) return;
-		memory.set(shift.key, play.pins);
-		if (building) layouts.set(shift.key, layout);
+		const pins = visitOnly ? undefined : play.pins;
+		if (pins) {
+			memory.set(shift.key, pins);
+			if (building) layouts.set(shift.key, layout);
+		}
 		try {
-			completed = record(localStorage, shift, play.pins, completed, boards, lab ? 'lab' : !!tutorial, building ? layout : undefined);
+			completed = record(localStorage, shift, pins, completed, boards, lab ? 'lab' : !!tutorial, building ? layout : undefined);
 			stored = true;
 		} catch {
 			stored = false;
@@ -761,7 +765,7 @@
 				if (hud && hud.getBoundingClientRect().top < 0) hud.scrollIntoView({ block: 'start' });
 			});
 	}
-	function install(p: Playback, t = 0, sites = layout) {
+	function install(p: Playback, t = 0, sites = layout, intent: 'visit' | 'edit' = 'visit') {
 		projection = undefined;
 		// The original comparison bench has no construction tray. Keep
 		// every machine accessible there even with all fibers unplugged.
@@ -785,7 +789,11 @@
 		if (end) benchmark = receipt;
 		if (!campaign && end && play.passed && !completed.includes(shift.key))
 			completed = [...completed, shift.key];
-		saveBuild();
+		// Scenario goals inherit the closest earlier checkpoint until an
+		// edit or a first win. Practice boards keep independent saves.
+		const preview = intent === 'visit' && 'premise' in shift;
+		restored = preview && memory.has(shift.key);
+		saveBuild(preview);
 	}
 	function open(s: Shift, advancing = false) {
 		dismiss();
@@ -793,7 +801,7 @@
 		clearTool();
 		magnify = false;
 		showGoals = collapsed = false;
-		memory.set(shift.key, play.pins);
+		if (!campaign) memory.set(shift.key, play.pins);
 		selected = slot = -1;
 		benchmark = previous = undefined;
 		history = [];
@@ -845,13 +853,13 @@
 		if (campaign) field.closest('main')?.scrollTo(0, 0);
 		else if (s.level || cronLab.includes(s)) window.scrollTo(0, 0);
 	}
-	function restart(pins: readonly number[] = card.start) {
+	function restart(pins: readonly number[] = card.start, sites: Layout = []) {
 		history.push({ play, layout });
 		if (history.length > 32) history.shift();
 		undoCount = history.length;
 		previous = benchmark;
 		clearTool();
-		install(new Playback(shift, pins), 0, []);
+		install(new Playback(shift, pins), 0, sites, 'edit');
 		selected = slot = -1;
 	}
 	function place(index: number, value: number) {
@@ -944,7 +952,7 @@
 		if (history.length > 32) history.shift();
 		undoCount = history.length;
 		previous = benchmark;
-		install(fresh, end || sites !== layout || (lesson && benchmark === receipt) ? 0 : time, sites);
+		install(fresh, end || sites !== layout || (lesson && benchmark === receipt) ? 0 : time, sites, 'edit');
 	}
 	function undo() {
 		const last = history.pop();
@@ -955,7 +963,7 @@
 		if (last.play === play) {
 			layout = last.layout;
 			saveBuild();
-		} else install(last.play, end ? 0 : time, last.layout);
+		} else install(last.play, end ? 0 : time, last.layout, 'edit');
 	}
 	// Keep like-for-like comparisons open when stepping through the tray.
 	// An event without that view falls back to its own delivery.
@@ -1701,6 +1709,9 @@
 							</div>
 						{/if}
 						{#if end}{@render verdict()}{/if}
+						{#if restored && carry && !time && !running}
+							<small>{carry}</small>
+						{/if}
 						{#if hint && !lesson}<small>{hint}</small>
 						{:else if newRoute}<small>{newRoute.size} crews · {newRoute.label}</small>
 						{:else if carry && !tutorial && !time && !running}<small>{carry}</small>
@@ -2471,7 +2482,7 @@
 					<a href="/workshops/eclipse-relay">Eclipse relay · Stress lab</a>
 					{#if cpuLab}<button onclick={() => cpuLab && open(cpuLab)}>Node.js CPU lab</button>{/if}
 					{#if reusable}
-						<button onclick={() => { dismiss(); restart(reusable); }}>Try prior build</button>
+						<button onclick={() => { dismiss(); restart(reusable, layouts.get(previousShift.key)); }}>Try prior build</button>
 					{/if}
 					{#if shift.bonus}<button onclick={() => open(base)}>Original load</button>{/if}
 				</nav>
