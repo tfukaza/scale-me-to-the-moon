@@ -97,6 +97,20 @@ class Visits {
 	}
 }
 
+// The collector has no CPU reservation. Its roll advances only for
+// confirmed logs, including those omitted from the sampled journal.
+class PaperRoll {
+	readonly prints: number[] = [];
+	private cursor = -1;
+
+	pose(now: number, still: boolean) {
+		while (this.cursor >= 0 && this.prints[this.cursor] > now) this.cursor--;
+		while (this.cursor + 1 < this.prints.length && this.prints[this.cursor + 1] <= now) this.cursor++;
+		if (this.cursor < 0 || now - this.prints[this.cursor] > 80) return 0;
+		return still ? 5 : 1 + this.cursor % 8;
+	}
+}
+
 function parcel(c: CanvasRenderingContext2D, x: number, y: number, job: Mark) {
 	const key = job.stockKey ?? job.key;
 	if (job.waitingFor === 'read') tray(c, x, y, key, 1, false, false);
@@ -230,7 +244,9 @@ function well(
 }
 
 function rackColumns(count: number) {
-	return count > 5 ? Math.ceil(count / 2) : count;
+	// Use both rows before switching to narrower half-tile blades.
+	// Three web Pods can then face a worker and its host logger.
+	return count > 3 ? Math.ceil(count / 2) : count;
 }
 
 // Project every blade once for the art and for the on-deck placement targets.
@@ -264,6 +280,11 @@ export function podRack(host: Host, worker?: WorkerTrace) {
 	const cols = rackColumns(count);
 	const rows = Math.ceil(count / cols);
 	const wide = count >= 3;
+	const rolls = new Map<number, PaperRoll>();
+	for (const [at, slot] of host.prints ?? []) {
+		if (!rolls.has(slot)) rolls.set(slot, new PaperRoll());
+		rolls.get(slot)!.prints.push(at);
+	}
 	const visits = new Map<number, Visits>();
 	for (const interval of host.busy ?? []) {
 		const slot = interval[2];
@@ -288,7 +309,10 @@ export function podRack(host: Host, worker?: WorkerTrace) {
 			const socket = pod?.ready && !pod.failed && slot === pod.offset;
 			const frame = pod && podRim(pod, slot, cols, rows);
 			const processor = socket && pod.image === 'ffmpeg';
-			return { dx, dy, index, bar, socket, processor, frame, cells: housing(pod, slot, host.assembly), cpu: visits.get(index) };
+			const cells = housing(pod, slot, host.assembly);
+			const logger = cells === sidecar || cells === agent;
+			return { dx, dy, index, bar, socket, processor, frame, cells,
+				roll: logger ? rolls.get(index) : undefined, cpu: logger ? undefined : visits.get(index) };
 		});
 		return { at, blades };
 	});
@@ -314,7 +338,8 @@ export function podRack(host: Host, worker?: WorkerTrace) {
 			const { dx, dy, index, cells, cpu, bar, frame } = blade;
 			let pose = 0;
 			const serving = read?.slot === index ? read : undefined;
-			if (cells.length > 1) {
+			if (blade.roll) pose = blade.roll.pose(now, still);
+			else if (cells.length > 1 && cells !== sidecar && cells !== agent) {
 				const progress = serving ? (now - serving.start) / (serving.end - serving.start) : cpu?.phase(now) ?? -1;
 				if (blade.socket && !blade.processor) {
 					const active = worker?.slots[index];
@@ -328,7 +353,7 @@ export function podRack(host: Host, worker?: WorkerTrace) {
 						phase = worker.progress[index];
 					}
 				}
-				if (progress >= 0) pose = cells.length === 2 ? 1 : still ? 5 : 1 + Math.min(7, Math.floor(progress * 8));
+				if (progress >= 0) pose = still ? 5 : 1 + Math.min(7, Math.floor(progress * 8));
 				else if (worker?.slots[index]) {
 					const travel = (worker.progress[index] * 6) % 1;
 					pose = still ? 5 : 1 + Math.round(7 * (1 - Math.abs(2 * travel - 1)));

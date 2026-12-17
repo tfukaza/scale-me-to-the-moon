@@ -12,6 +12,8 @@ export interface ScheduleEntry {
 
 export interface Schedule {
 	readonly kind: 'rentals' | 'billing' | 'depot' | 'controller' | 'source';
+	/** Seconds between worker orders. Zero keeps a worker resident. */
+	readonly every?: number;
 	readonly entries: readonly ScheduleEntry[];
 }
 
@@ -59,6 +61,7 @@ export class CalendarJournal {
 export class ScheduleTrace {
 	private cursor = -1;
 	readonly kind: Schedule['kind'];
+	readonly every?: number;
 	private readonly entries: Schedule['entries'];
 	current?: ScheduleEntry;
 	previous?: ScheduleEntry;
@@ -66,6 +69,7 @@ export class ScheduleTrace {
 
 	constructor(schedule: Schedule, private readonly pace: ReplayPace) {
 		this.kind = schedule.kind;
+		this.every = schedule.every;
 		this.entries = schedule.entries;
 	}
 

@@ -30,7 +30,9 @@ export class HostedPods {
 	readonly pads = new Map<string, number>();
 	private readonly slots = new Map<number, number>();
 	private readonly serving = new Map<number, number>();
+	private readonly collectors = new Map<number, { pad: number; slot: number }>();
 	private entering?: number;
+	private logging = false;
 	private readonly controllers = new Map<string, { pad: number; reason?: () => string; initialVersion?: number }>();
 	readonly fitted: Fitted[];
 
@@ -65,9 +67,24 @@ export class HostedPods {
 		this.entering = id;
 	}
 
-	finishRead(id: number) {
+	/** Preserve the intake observer. Only an accepted request owns a
+	 * reservation and a failed response never advances a paper roll. */
+	observeLogs() {
+		this.logging = true;
+		const observe = this.run.onAdmission;
+		this.run.onAdmission = (stay, region, entry) => {
+			observe?.(stay, region, entry);
+			if (entry && !stay.rejected) this.admitted(stay.id);
+		};
+	}
+
+	finishRead(id: number, printedAt?: number) {
 		const slot = this.serving.get(id);
 		this.serving.delete(id);
+		if (printedAt !== undefined && slot !== undefined) {
+			const owner = this.collectors.get(slot);
+			if (owner) (this.fitted[owner.pad].host!.prints ??= []).push([printedAt, owner.slot]);
+		}
 		return slot;
 	}
 
@@ -159,6 +176,16 @@ export class HostedPods {
 			id, group, slot: this.slot(id), offset, units, image, sidecar, version,
 			ready: phase === 'ready', failed: phase === 'failed', draining: phase === 'draining',
 		}));
+		if (this.logging) {
+			// A sidecar shares the serving Pod's identity. An independent
+			// collector follows its own Pod when the host repacks the row.
+			if (prior) for (const pod of prior) this.collectors.delete(pod.slot);
+			const agent = pods.find((p) => p.image === 'otel' && p.ready);
+			for (const pod of pods) {
+				const owner = pod.sidecar ? pod : agent;
+				if (owner && pod.ready) this.collectors.set(pod.slot, { pad, slot: owner.slot });
+			}
+		}
 		// Several Jobs may release their units in the very same instant.
 		if (placements.at(-1)?.at === at) placements.pop();
 		let draining = 0;

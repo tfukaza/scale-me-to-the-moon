@@ -353,7 +353,11 @@ function reads(card: Cluster, run: InfrastructureRun, s: Slip, hosts: HostedPods
 	const seen = new Set<string>();
 	const calls = dependencies(card, run, s, hosts);
 	const intake = new RegionalIntake(card, run, hosts.fitted);
+	if (card.logPad !== undefined) hosts.observeLogs();
 	run.onResponse = (at, end, version, home, logged, want, id, cachedAddress, blockedPath, entryWorkload, refusedBy) => {
+		// Retire the actual reservation before sampling the inspection journal.
+		if (card.logPad !== undefined && id !== undefined)
+			hosts.finishRead(id, logged && version !== undefined ? end : undefined);
 		const key = Math.floor(at / 1000);
 		// Two Deployments can serve the same edition even after rollout. Keep
 		// their samples separate and follow the actual dispatch, not the timer.
@@ -495,7 +499,10 @@ export function runCluster(card: Cluster, pins: readonly number[], seed: number)
 		const pad = card.workerPads?.[group.spec.service];
 		if (pad === undefined || card.pads[pad].kind !== 'cron') return [];
 		const entries: ScheduleEntry[] = [];
-		hosts.fitted[pad].schedule = { kind: 'controller', entries };
+		hosts.fitted[pad].schedule = {
+			kind: 'controller', entries,
+			every: group.spec.controller === 'CronJob' ? group.spec.every : 0,
+		};
 		return group.spec.controller === 'CronJob' ? [{ group, entries }] : [];
 	});
 	const close = card.batches ? jobs(card, run, s, hosts) : undefined;

@@ -97,7 +97,20 @@ function strokeWindows(marks: readonly Mark[], passes: LocalPasses) {
 	let firstChain: number | undefined, firstReturn: number | undefined;
 	let recoveries = 0;
 	let filmWaves = 0, lastFilm = -Infinity;
+	let outage: Mark | undefined;
 	for (const m of marks) {
+		// The other host can complete a job only a few milliseconds
+		// after a power loss. Keep both its last stroke and the actual
+		// handoff visible before the next customer occupies the lift.
+		if (m.op === 'off' && !example.has('survivor')) outage = m;
+		if (outage && m.op === 'reply' && m.slip?.complete && m.deliveryId !== undefined &&
+			m.departed === m.at && m.from !== undefined && m.from !== outage.pad &&
+			m.request && m.request.at < outage.at && m.at > outage.at && m.at - outage.at <= 2 * settle) {
+			stroke(outage.at, m.at, 850);
+			stroke(m.at, m.at + settle, 880);
+			example.add('survivor');
+			outage = undefined;
+		}
 		// Web replies can take the lift immediately after a long render.
 		// Show the first few actual prints rising and clearing, once per
 		// timestamp even when several Pods finish together.

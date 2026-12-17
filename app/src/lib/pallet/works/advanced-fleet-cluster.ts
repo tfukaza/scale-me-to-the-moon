@@ -67,17 +67,17 @@ function rack(name: string, width: number, index: number, region = 'West') {
 }
 const batch = (contents: number[], ms: number): Batch => ({ wanted: [...contents], contents, ms });
 const farm: Installation = {
-	pads: deck(
-		['client', 'Crews'],
-		['queue', 'RabbitMQ'],
-		['worker', 'Render host'],
-		['app', 'Node.js'],
-		['cron', 'Exports'],
-		['store', 'OTel'],
-		['app', 'Kubernetes Job'],
-	),
+	pads: [
+		{ kind: 'client', name: 'Crews' },
+		{ kind: 'queue', name: 'RabbitMQ' },
+		{ kind: 'worker', name: 'Render host' },
+		{ kind: 'app', name: 'Node.js' },
+		{ kind: 'cron', name: 'Exports', controlHost: 3 },
+		{ kind: 'store', name: 'OTel', controlHost: 3 },
+		{ kind: 'app', name: 'Kubernetes Job' },
+	],
 	previousPadCount: 6,
-	templatePads: { master: 6 },
+	templatePads: { master: 6, reel: 4, agent: 5 },
 	// The queue link and return fiber remain installed when no Pod can start.
 	links: [[0, 1], [1, 2], [2, 0], [6, 2]],
 	hosts: [{ ...rack('GPU', 3, 0), pool: 'render', taint: 'NoSchedule' }, rack('Apps', 5, 1)],

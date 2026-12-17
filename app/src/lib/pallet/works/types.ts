@@ -9,6 +9,9 @@ export type Machine = 'client' | 'app' | 'queue' | 'worker' | 'store' | 'cache' 
 export interface Pad {
 	/** A scheduling template and its row of Pod stamps share a platform. */
 	templateDeck?: boolean;
+	/** The platform targeted by this control. It can be out of free
+	 * slots even though the controller itself has room. */
+	controlHost?: number;
 	kind: Machine;
 	name: string;
 	/** Another instance of the same application can edit its shared configuration. */
@@ -198,6 +201,8 @@ export interface Fitted {
 		power?: { id: string; zone: string };
 		assembly?: boolean;
 		busy?: [start: number, end: number, slot: number][];
+		/** Confirmed replies and the physical collector on this host. */
+		prints?: [at: number, slot: number][];
 		/** Representative reads with a measured reservation and a returned revision. */
 		reads?: { id: number; slot: number; start: number; end: number; queued: boolean; version: number }[];
 		placements: {

@@ -10,12 +10,12 @@ type Pen = CanvasRenderingContext2D;
 // The controller and the billing printer use the terminal's existing
 // phosphor surface, carriage and rear roll. Register the raster columns
 // against the glass, one native pixel at a time on its 24:14 projection.
-function display(c: Pen, x: number, y: number, value: string, blocked: boolean) {
+function display(c: Pen, x: number, y: number, value: string, blocked: boolean, worker = false) {
 	const left = x - 22;
 	const top = y - 81;
 	const baseline = (u: number) => top + Math.round(u * 14 / 24);
 	for (let i = 0; i < 27; i++) {
-		c.fillStyle = i % 3 ? '#103b39' : '#143f3e';
+		c.fillStyle = worker ? (i % 3 ? '#34253f' : '#3e2f4c') : (i % 3 ? '#103b39' : '#143f3e');
 		c.fillRect(left + i, baseline(i), 1, 17);
 	}
 	const scale = value.length <= 3 ? 2 : 1;
@@ -27,10 +27,24 @@ function display(c: Pen, x: number, y: number, value: string, blocked: boolean) 
 				c.fillRect(left + i, baseline(i) + dy, 1, h);
 		},
 	};
-	c.fillStyle = blocked ? '#ffd88b' : '#a7ffcb';
+	c.fillStyle = blocked ? '#ffd88b' : worker ? '#f0c0ff' : '#a7ffcb';
+	// A resident worker has no timer. Show a continuous loop in the
+	// same violet phosphor as the press, without printing timed orders.
+	if (value === '∞') {
+		for (let dx = -5; dx <= 5; dx++) {
+			const dy = Math.min(Math.abs(dx), 5 - Math.abs(dx));
+			sink.fillRect(12 + 2 * dx, 7 - 2 * dy, 2, 3);
+			sink.fillRect(12 + 2 * dx, 7 + 2 * dy, 2, 3);
+		}
+		return;
+	}
 	const v = scale === 2 ? 4 : 6;
 	for (const char of value) {
-		if (char === '.') sink.fillRect(u, v + 4 * scale, scale, scale);
+		if (char === 's') {
+			for (let row = 0; row <= 6; row += 3) sink.fillRect(u, v + 2 + row, 5, 2);
+			sink.fillRect(u, v + 4, 2, 1);
+			sink.fillRect(u + 3, v + 7, 2, 1);
+		} else if (char === '.') sink.fillRect(u, v + 4 * scale, scale, scale);
 		else pixelDigits(sink, char, u, v, scale);
 		u += 4 * scale;
 	}
@@ -102,10 +116,13 @@ export function scheduleFloor(
 	film(casing, x, y, moving && !still ? Math.floor(progress * 6) : 0, moving, false);
 	const ink = c.fillStyle;
 	if (host) socket(c, pods, x, y, trace, still);
+	else if (trace.every === 0) display(c, x, y, '∞', false, true);
+	else if (trace.every && !current) display(c, x, y, trace.every + 's', false, true);
 	else if (current) {
 		const held = !!current.waiting;
 		const issued = kind !== 'controller' || current.value !== previous?.value;
-		display(c, x, y, String(current.value), held);
+		const value = trace.every ? trace.every + 's' : String(current.value);
+		display(c, x, y, value, held, kind === 'controller');
 		// A charge remains printed through close. A task order clears the
 		// roller after issue unless the controller still needs a host.
 		if (billing || held || (issued && progress < 1)) {

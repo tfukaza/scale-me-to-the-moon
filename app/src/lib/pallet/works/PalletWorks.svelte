@@ -169,6 +169,12 @@
 	const floor = $derived(sitePlan(baseFloor, layout));
 	const panels = $derived(floor.bases.map((base) => podPanel(floor.camera, base, card.sockets)));
 	const hasPodPanels = $derived(panels.some(Boolean));
+	const sharedControls = $derived.by(() => {
+		const host = card.pads.find(p => p.controlHost !== undefined)?.controlHost;
+		if (host === undefined) return;
+		const names = card.pads.filter(p => p.controlHost === host).map(p => p.name);
+		return names.join(' and ') + ' share slots on ' + card.pads[host].name + '.';
+	});
 	const taps = $derived(floor.bases.map(base =>
 		powerTap(floor.camera, base, receipt.fitted?.[base.pad]?.host, card.sockets)));
 	const gauges = $derived(floor.bases.map((base) => podGauge(floor.camera, base, card.sockets)));
@@ -193,7 +199,8 @@
 		return projection?.hosts[pad]?.reservation ?? play.stations[pad].reservation;
 	}
 	function podState(pad: number) {
-		if (gauges[pad] && gauges[pad].axis !== 'units' || play.receipt.fitted?.[pad]?.fixedPods) {
+		if (gauges[pad] && gauges[pad].axis !== 'units' || play.receipt.fitted?.[pad]?.fixedPods ||
+			card.pads[pad].controlHost !== undefined) {
 			if (projection) return projection.templates[pad];
 			if (!time) return play.receipt.fitted?.[pad]?.controller?.[0];
 		}
@@ -1965,7 +1972,7 @@
 					{@const panelSeats = panels[i]}
 					{@const tap = taps[i]}
 					{@const gauge = gauges[i]}
-					{@const rack = sizing ? receipt.fitted?.[i]?.host : undefined}
+					{@const rack = sizing || hasPodPanels ? receipt.fitted?.[i]?.host : undefined}
 					{@const fixedUnits = receipt.fitted?.[i]?.fixedPods?.units}
 					{@const reservation = rack && reservationAt(i)}
 					{@const used = reservation?.used}
@@ -2124,6 +2131,11 @@
 										{/if}
 									{/each}
 								{/if}
+							</small>
+						{:else if pad.controlHost !== undefined && pins.length === 1 && !details}
+							<small class="hardware" style:white-space="nowrap">
+								<span>{card.pads[pad.controlHost].name}</span>
+								<span>{card.sockets[pins[0]].options[play.pins[pins[0]]]}</span>
 							</small>
 						{:else if staleRoute?.pad === i && !tool && !details}
 							<small class="receipt-route" id="receipt-route-hint"><PixelIcon name="Receipt" size={14} />{staleRoute.title}</small>
@@ -2456,6 +2468,7 @@
 					{:else if stamp}<strong>{stationName(stamp)} · {timestamp(stamp.at)}</strong> {entryText(stamp)}
 					{:else if minimum}Drag across the service stamps to set Base Pods. Kubernetes chooses their hosts.
 					{:else if sizing}Drag across the stamps to request Pods. Drag across H1 to set slots per Pod.
+					{:else if hasPodPanels && sharedControls}{sharedControls} Stamp the Job to request Pods.
 					{:else if hasPodPanels}Flip the switches on the host and Job. Drag across the Job stamps to request Pods.
 					{:else}Tap a + machine, then tap or drag a part to fit it.{#if card.sockets.some((s) => s.jack !== undefined)}
 							{' '}Drag between machines to connect or cut fiber.{/if}{/if}
