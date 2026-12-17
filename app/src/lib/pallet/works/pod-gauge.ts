@@ -3,6 +3,14 @@ import { podRack, rackMounts } from './pod-rack';
 import type { PodState, Socket } from './types';
 import { atOffset, groundOffset, halfTile, type Foundation, type WorkshopCamera } from './workshop-camera';
 
+/** The two-slot rack has a two-tile service lid, 38 pixels above the
+ * deck plus 20 for the blades. Its target leaves the power tap exposed. */
+export function rackRoof(camera: WorkshopCamera, base: Foundation) {
+	const { x, y } = camera.anchor(atOffset(base, 0, 0, groundOffset + 38 + 20));
+	const width = 8 * halfTile.x, height = 8 * halfTile.y;
+	return { x: x - width / 2, y: y - height / 2, width, height };
+}
+
 type Gauge = NonNullable<Socket['podGauge']>;
 export interface Detent {
 	readonly index: number;
@@ -23,10 +31,24 @@ export function podGauge(camera: WorkshopCamera, base: Foundation, sockets: read
 	const index = sockets.findIndex(s => s.pad === base.pad && s.podGauge);
 	if (index < 0) return;
 	const { axis, stops } = sockets[index].podGauge!;
+	const motor = camera.anchor(atOffset(base, 0, -1, 14));
+	if (axis === 'minimum') {
+		// One whole tile per die. Project each center directly so a drag
+		// follows the same four faces even at a fractional display density.
+		const width = halfTile.x * 4, height = halfTile.y * 4;
+		const cells = stops.map((_, slot) => ({
+			...camera.anchor(atOffset(base, slot - (stops.length - 1) / 2, 1, groundOffset + 17)), slot,
+		}));
+		const choices = cells.map(({ x, y, slot }): Detent => ({
+			index, value: slot, count: stops[slot], axis, title: 'Base Pods · ' + stops[slot],
+			x: x - width / 2, y: y - height / 2, width, height,
+			clip: 'polygon(50% 0, 100% 50%, 50% 100%, 0 50%)',
+		}));
+		return { axis, index, stops, choices, motor, cells };
+	}
 	// A controller occupies the rear two rows. Keep the front two for
 	// the stamps. H1 has the same pattern raised on its service shelf.
 	const { x, y } = camera.anchor(axis === 'units' ? base : atOffset(base, 0, 1, 0));
-	const motor = camera.anchor(atOffset(base, 0, -1, 0));
 	const rise = axis === 'units' ? groundOffset + 38 + 20 : groundOffset + 17;
 	const cells = rackMounts(stops.at(-1)!).map(({ dx, dy, slot }) => ({
 		x: x + dx, y: y - rise + dy, slot,
@@ -53,28 +75,34 @@ export function podGauge(camera: WorkshopCamera, base: Foundation, sockets: read
 
 export type PodGauge = NonNullable<ReturnType<typeof podGauge>>;
 
-/** Get an opening placement from the same measured run used for play.
+/** Get placements at the edit instant from the same measured run used for play.
  * A drag owns only this preview, without advancing or editing the live board. */
 export function tryFit(play: Playback, choice: Detent, at = 0) {
 	if (play.pins[choice.index] === choice.value) return;
 	const pins = play.pins.with(choice.index, choice.value);
 	const fitted = play.shift.measure(pins).fitted!;
 	const controller = fitted.find(s => s.controller)?.controller?.findLast(state => state.at <= at);
-	const host = fitted.find(s => s.host)?.host;
-	if (!controller || !host) return;
-	return { pins, controller, host: podRack(host), at,
-		used: host.placements.findLast(state => state.at <= at)?.used };
+	if (!controller) return;
+	// Each host owns its own reservations and power state. Starting a rental
+	// in the preview must not depend on whether it was leased in the live run.
+	const hosts = fitted.map(({ host }) => {
+		if (!host || !host.placements.length) return;
+		const reservation = host.placements.findLast(state => state.at <= at);
+		return { reservation, paint: podRack(host) };
+	});
+	return { pins, controller, hosts, at };
 }
 
 export type PodPreview = ReturnType<typeof tryFit>;
 
 type Pen = CanvasRenderingContext2D;
 type Stamp = 'vacant' | 'requested' | 'ready' | 'pending';
-const stamps: Partial<Record<Stamp, HTMLCanvasElement>> = {};
-function die(status: Stamp) {
+type Dies = Partial<Record<Stamp, HTMLCanvasElement>>;
+const stamps: Dies = {}, service: Dies = {};
+function die(status: Stamp, wide: boolean) {
 	const canvas = document.createElement('canvas');
-	canvas.width = 36;
-	canvas.height = 30;
+	canvas.width = wide ? 48 : 36;
+	canvas.height = wide ? 34 : 30;
 	const c = canvas.getContext('2d')!;
 	// A half-tile by one-tile shoe, with recessed holes when empty.
 	function face(x: number, y: number, u: number, v: number, ink: string) {
@@ -86,6 +114,15 @@ function die(status: Stamp) {
 			const bottom = Math.round((2 * high - col) * halfTile.y / halfTile.x);
 			c.fillRect(x + col, y + top, 1, bottom - top);
 		}
+	}
+	if (wide) {
+		face(24, 5, 24, 24, '#081322');
+		face(24, 3, 24, 24, '#394c5e');
+		face(24, 2, 23, 23, '#96a5a2');
+		face(24, 3, 21, 21, '#34485b');
+		face(32, 10, 7, 18, '#1b2b3c');
+		face(32, 12, 4, 14, status === 'ready' ? '#81dab8' : status === 'pending' ? '#efad84' : '#65839a');
+		c.translate(2, -2);
 	}
 	face(24, 8, 12, 24, '#0a131d');
 	face(24, 6, 12, 24, '#697c87');
@@ -113,11 +150,22 @@ function die(status: Stamp) {
 
 export function paintStamps(c: Pen, gauge: PodGauge, pins: readonly number[], pods?: PodState) {
 	const copies = gauge.stops[pins[gauge.index]];
+	const wide = gauge.axis === 'minimum';
+	const dies = wide ? service : stamps;
 	for (const cell of gauge.cells) {
-		const state: Stamp = cell.slot >= copies ? 'vacant'
-			: pods && cell.slot < pods.ready ? 'ready'
-			: pods && cell.slot >= pods.desired - pods.pending && cell.slot < pods.desired ? 'pending'
-			: 'requested';
-		c.drawImage(stamps[state] ??= die(state), cell.x - 18, cell.y - 16);
+		// The minimum is a policy. A scale-down can leave more ready Pods
+		// than requested until the next release. Keep their dies visible.
+		const state: Stamp = pods && cell.slot < pods.ready ? 'ready'
+			: pods && cell.slot < pods.ready + pods.starting ? 'requested'
+			: pods && cell.slot < pods.ready + pods.starting + pods.pending ? 'pending'
+			: cell.slot < copies ? 'requested' : 'vacant';
+		c.drawImage(dies[state] ??= die(state, wide), cell.x - (wide ? 24 : 18), cell.y - 16);
+		if (wide && cell.slot < copies) {
+			// Retaining pin on the near edge marks the fixed floor.
+			c.fillStyle = '#0c1620';
+			c.fillRect(cell.x - 10, cell.y + 4, 6, 5);
+			c.fillStyle = '#faf5d1';
+			c.fillRect(cell.x - 9, cell.y + 5, 4, 3);
+		}
 	}
 }

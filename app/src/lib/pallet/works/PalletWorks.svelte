@@ -28,7 +28,7 @@
 	import { powerTap } from './power-tap';
 	import PodTargets from './PodTargets.svelte';
 	import PodGaugeTargets from './PodGaugeTargets.svelte';
-	import { podGauge, tryFit, type Detent, type PodPreview } from './pod-gauge';
+	import { podGauge, rackRoof, tryFit, type Detent, type PodPreview } from './pod-gauge';
 	import { podPanel } from './pod-panel';
 	import type { Lesson, Cue } from './tutorial';
 	import { isDispatch, routePin, platformsFor, platformMount, readFilter, tierRise } from './platform';
@@ -173,16 +173,27 @@
 		powerTap(floor.camera, base, receipt.fitted?.[base.pad]?.host, card.sockets)));
 	const gauges = $derived(floor.bases.map((base) => podGauge(floor.camera, base, card.sockets)));
 	const sizing = $derived(gauges.some(Boolean));
+	const minimum = $derived(gauges.find(g => g?.axis === 'minimum'));
+	// Pod placement belongs to the scheduler. Both lids point to the same
+	// service, while the side of the rental keeps its own lease controls.
+	function revealStamps() {
+		if (!minimum) return;
+		if (running) seek(clock.playhead);
+		selected = slot = -1;
+		const count = minimum.stops[play.pins[minimum.index]];
+		field.querySelector<HTMLButtonElement>('[data-gauge="minimum-' + count + '"]')?.focus();
+	}
 	let projection = $state.raw<PodPreview>();
 	function gaugePreview(choice?: Detent) {
-		projection = choice && !running ? tryFit(play, choice, end ? 0 : time) : undefined;
+		if (choice && running) seek(clock.playhead);
+		projection = choice ? tryFit(play, choice, end ? 0 : time) : undefined;
 	}
-	function reservedSlots(pad: number) {
+	function reservationAt(pad: number) {
 		void time;
-		return projection?.used ?? play.stations[pad].reserved;
+		return projection?.hosts[pad]?.reservation ?? play.stations[pad].reservation;
 	}
 	function podState(pad: number) {
-		if (gauges[pad]?.axis === 'copies') {
+		if (gauges[pad] && gauges[pad].axis !== 'units') {
 			if (projection) return projection.controller;
 			if (!time) return play.receipt.fitted?.[pad]?.controller?.[0];
 		}
@@ -254,6 +265,8 @@
 	function outage(i: number) {
 		// Playback mutates station observations in place on every seek.
 		void time;
+		const phase = minimum && reservationAt(i)?.phase;
+		if (phase) return phase === 'offline' || phase === 'unavailable';
 		return moduleFrame?.hosts[i]?.offline || !!play.stations[i].loss;
 	}
 	const direct = $derived(!!campaign && !!card.controls && !details);
@@ -917,6 +930,8 @@
 			return;
 		}
 		if (tool !== undefined) return;
+		if (minimum && receipt.fitted?.[i]?.host && !operable[i].length && !details)
+			return revealStamps();
 		if (running) seek(clock.playhead);
 		hint = '';
 		if (platform && !details && platformPads.has(i)) {
@@ -1408,7 +1423,7 @@
 {/snippet}
 
 <main style:--recipe-sheet={recipeSheet} use:pixelDensity class:above class:expanse={!!card.site} class:flight={!!campaign} class:stocked={stock}>
-	<div class="ticket-space" class:reserve={(recipe || hasPodPanels || sizing) && compact && !details}>
+	<div class="ticket-space" class:stamped={!!minimum} class:reserve={(recipe || hasPodPanels || sizing) && compact && !details}>
 	<div class="console" class:collapsed class:compact>
 		{#if card.site}
 			<header>
@@ -1948,8 +1963,10 @@
 					{@const panelSeats = panels[i]}
 					{@const tap = taps[i]}
 					{@const gauge = gauges[i]}
-					{@const rack = gauge && receipt.fitted?.[i]?.host}
-					{@const used = rack && reservedSlots(i)}
+					{@const rack = sizing ? receipt.fitted?.[i]?.host : undefined}
+					{@const reservation = rack && reservationAt(i)}
+					{@const used = reservation?.used}
+					{@const base = gauge?.axis === 'minimum'}
 					{@const endpoint = canWire(i)}
 					{@const removing = tool === 'remove' && movable.has(i)}
 					{@const fixed = !pins.length && !play.bays[i]}
@@ -1984,7 +2001,7 @@
 					{#if layout[i]}
 					<button
 						class="machine"
-						class:gauged={!!gauge}
+						class:gauged={!!gauge || !!rack}
 						class:shaped={crane || !!broker || warehouse || press}
 						class:taskPair={!!taskPeer}
 						class:localHost={!!play.bays[i]}
@@ -2003,7 +2020,7 @@
 						class:active={moduleFrame?.hosts[i]?.working ?? (stamp?.pad === i && time > 0)}
 						class:outage={outage(i)}
 						class:fixed
-						class:quiet={!building && fixed && !details && !receipt.fitted?.[i]?.offline}
+						class:quiet={!building && fixed && !rack && !details && !receipt.fitted?.[i]?.offline}
 						aria-label={pad.name +
 							(removing ? ' · Remove' : tool === 'switch' ? ' · Bundle fibers' : wiring || (card.site && !details) ? ' · Fiber' : building && mountedHost ? ' · Modules' : receiver >= 0
 								? connected
@@ -2040,6 +2057,13 @@
 						ondragleave={() => (hover = -1)}
 						ondrop={(e) => drop(e, i)}
 					>
+						{#if gauge && gauge.axis !== 'units'}
+							<!-- Keep the policy control on the wheel, including its top
+							     above the ordinary machine hit area. -->
+							<span class="pod-motor"
+								style:left={'calc(50% + ' + (gauge.motor.x * floor.unit - labelLeft) + 'px)'}
+								style:top={gauge.motor.y * floor.unit - labelTop + 'px'}></span>
+						{/if}
 						{#if crane}
 							<CraneTarget camera={floor.camera} base={floor.bases[i]} left={labelLeft} top={labelTop}
 								images={art.all} {play} now={time} {reduced} />
@@ -2060,12 +2084,20 @@
 									: ''
 								: faultPad === i
 									? '× '
-									: ''}{pad.name}{#if pods?.pending}<span class="pending">{' · '}{pods.pending} pending</span>{:else if rack && used !== undefined}{' · '}{used}/{rack.capacity}{/if}</span
+									: ''}{pad.name}{#if base && pods}
+								{' · '}{pods.ready} ready{#if pods.starting}{' · '}{pods.starting} starting{/if}
+							{/if}{#if pods?.pending}<span class="pending">{' · '}{pods.pending} pending</span>{:else if rack && used !== undefined}{' · '}{used}/{rack.capacity}{#if minimum && reservation}
+								{#if reservation.phase === 'starting'}{' · '}Booting{:else if reservation.phase === 'idle'}{' · '}Idle{:else if reservation.phase !== 'ready'}{' · '}Offline{:else if reservation.draining}{' · '}{reservation.draining} draining{/if}
+							{/if}{/if}</span
 						>
 						{#if gauge}
 							{@const amount = gauge.stops[(projection?.pins ?? play.pins)[gauge.index]]}
 							<small class="hardware">
-								{projection ? '→ ' : !time ? '↑ Drag · ' : ''}{amount} {gauge.axis === 'units' ? (amount === 1 ? 'slot' : 'slots') + '/Pod' : amount === 1 ? 'Pod' : 'Pods'}
+								{#if base && pods}
+									{projection ? '→ ' : !time ? 'Drag across · ' : ''}{amount} base Pod{amount === 1 ? '' : 's'}{#if time || projection || pods.desired !== amount}{' · '}{pods.desired} desired{/if}
+								{:else}
+									{projection ? '→ ' : !time ? 'Drag across · ' : ''}{amount} {gauge.axis === 'units' ? (amount === 1 ? 'slot' : 'slots') + '/Pod' : amount === 1 ? 'Pod' : 'Pods'}
+								{/if}
 							</small>
 						{:else if pods?.rollout}
 							<small class="hardware" class:pending={!!pods.failed}>{pods.rollout}</small>
@@ -2116,6 +2148,14 @@
 								>{pins.map(mounted).join(' · ')}</small
 							>{/if}
 					</button>
+					{#if rack && minimum && !tool}
+						{@const lid = rackRoof(floor.camera, floor.bases[i])}
+						<button class="rack-lid"
+							style:left={lid.x * floor.unit + 'px'} style:top={lid.y * floor.unit + 'px'}
+							style:width={lid.width * floor.unit + 'px'} style:height={lid.height * floor.unit + 'px'}
+							aria-label={pad.name + ' · Show Base Pods'} title="Set Base Pods on the service"
+							onclick={revealStamps}></button>
+					{/if}
 					{#if tap && !tool}
 						<PowerTapTarget {tap} {place} />
 					{/if}
@@ -2407,6 +2447,7 @@
 						>
 						{delivery.text}
 					{:else if stamp}<strong>{stationName(stamp)} · {timestamp(stamp.at)}</strong> {entryText(stamp)}
+					{:else if minimum}Drag across the service stamps to set Base Pods. Kubernetes chooses their hosts.
 					{:else if sizing}Drag across the stamps to request Pods. Drag across H1 to set slots per Pod.
 					{:else if hasPodPanels}Flip the switches on the host and Job. Drag across the Job stamps to request Pods.
 					{:else}Tap a + machine, then tap or drag a part to fit it.{#if card.sockets.some((s) => s.jack !== undefined)}
@@ -3189,6 +3230,27 @@
 		color: #c3d0dc;
 		border-color: transparent;
 	}
+	.machine .pod-motor {
+		position: absolute;
+		display: block;
+		transform: translate(-50%, -100%);
+		width: calc(90 * var(--art-unit));
+		height: calc(96 * var(--art-unit));
+		clip-path: polygon(22% 14%, 48% 0, 68% 0, 84% 14%, 100% 71%, 100% 77%,
+			55% 100%, 40% 100%, 0 76%, 0 70%, 15% 61%, 15% 28%);
+	}
+	.field .rack-lid {
+		position: absolute;
+		z-index: 2;
+		padding: 0;
+		border: 0;
+		background: transparent;
+		clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+		cursor: pointer;
+	}
+	.field .rack-lid:is(:hover, :focus-visible) {
+		background: #a4e3ff40;
+	}
 	.field .local-seat:is(:enabled, :hover, :focus-visible) {
 		position: absolute;
 		transform: translate(-50%, -50%);
@@ -3481,6 +3543,13 @@
 			display: block;
 			flex: 0 0 124px;
 			min-height: 0;
+		}
+	}
+	/* Leave the H2 power block above the transport on shallow desks.
+	   The goal occupies the empty far corner of this two-rack deck. */
+	@media (min-width: 960px) and (max-height: 650px) {
+		.ticket-space.stamped.reserve:not(:has(details[open])) {
+			flex-basis: clamp(0px, 100dvh - 500px, 124px);
 		}
 	}
 	.flight .console {

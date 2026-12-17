@@ -85,19 +85,20 @@ export class HostedPods {
 			const reason = (pending && template.reason?.()) || fullReason;
 			const states = this.fitted[template.pad].controller!;
 			const last = states.at(-1);
-			let rollout: string | undefined, failed: number | undefined;
+			// Count actual starts. During scale-down the ready population can
+			// exceed the desired count, and an unplaced Pod has no host yet.
+			let boots = 0, original = 0, starting = 0, retiring = 0;
+			let rollout: string | undefined, failed = 0;
+			for (const node of frame.nodes) for (const pod of node.pods) {
+				if (pod.group !== id) continue;
+				if (pod.phase === 'ready') original += Number(pod.version !== version);
+				else if (pod.phase === 'failed') failed++;
+				else if (pod.phase === 'starting') {
+					boots++;
+					starting = pod.version;
+				} else retiring = pod.version;
+			}
 			if (template.initialVersion !== undefined) {
-				// Read the serving mix, not just the Deployment target. Two ready
-				// Pods can hide both a stuck release and a successful handover.
-				let original = 0, starting = 0, retiring = 0;
-				failed = 0;
-				for (const node of frame.nodes) for (const pod of node.pods) {
-					if (pod.group !== id) continue;
-					if (pod.phase === 'ready') original += Number(pod.version !== version);
-					else if (pod.phase === 'failed') failed++;
-					else if (pod.phase === 'starting') starting = pod.version;
-					else retiring = pod.version;
-				}
 				rollout = original ? original + '×v' + template.initialVersion : '';
 				if (ready > original) rollout += (rollout ? ' · ' : '') + (ready - original) + '×v' + version;
 				const detail = failed ? 'v' + version + ' failed' : starting ? 'v' + starting + ' boot'
@@ -105,10 +106,10 @@ export class HostedPods {
 				if (detail) rollout += (rollout ? ' · ' : '') + detail;
 				else if (pending) rollout += (rollout ? ' → ' : '') + 'v' + version;
 			}
-			if (last && last.ready === ready && last.desired === desired &&
+			if (last && last.ready === ready && last.starting === boots && last.desired === desired &&
 				last.pending === pending && last.reason === reason && last.rollout === rollout && last.failed === failed) continue;
 			if (last?.at === at) states.pop();
-			states.push({ at, desired, ready, pending, reason, rollout, failed });
+			states.push({ at, desired, ready, starting: boots, pending, reason, rollout, failed });
 		}
 	}
 
@@ -121,9 +122,10 @@ export class HostedPods {
 		const pad = this.pads.get(node.id);
 		if (pad === undefined) return;
 		const placements = this.fitted[pad].host!.placements;
-		const prior = placements.at(-1)?.pods;
+		const last = placements.at(-1);
+		const prior = last?.pods;
 		if (
-			prior && prior.length === node.pods.length && node.pods.every((p, i) =>
+			last?.phase === node.phase && prior && prior.length === node.pods.length && node.pods.every((p, i) =>
 				p.id === prior[i].id && p.offset === prior[i].offset && p.units === prior[i].units &&
 				p.version === prior[i].version && (p.phase === 'ready') === prior[i].ready &&
 				(p.phase === 'failed') === prior[i].failed && (p.phase === 'draining') === prior[i].draining)
@@ -134,7 +136,9 @@ export class HostedPods {
 		}));
 		// Several Jobs may release their units in the very same instant.
 		if (placements.at(-1)?.at === at) placements.pop();
-		placements.push({ at, used: node.used, pods });
+		let draining = 0;
+		for (const pod of pods) if (pod.draining) draining++;
+		placements.push({ at, phase: node.phase, used: node.used, draining, pods });
 	}
 
 	/** Job completions can fall between two controller reconciliations. */

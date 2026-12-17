@@ -16,6 +16,9 @@
 	}
 	function start(event: PointerEvent, choice: Detent) {
 		if (event.button !== 0) return;
+		event.preventDefault();
+		if (document.activeElement instanceof HTMLButtonElement && document.activeElement.hasAttribute('data-gauge'))
+			document.activeElement.blur();
 		pointer = event.pointerId;
 		preview(choice);
 	}
@@ -58,5 +61,5 @@
 	}
 	button:hover { background: #a4e3ff55; }
 	button:active { cursor: grabbing; }
-	button:focus-visible { background: #c0ffcd95; outline: none; }
+	button:focus { background: #c0ffcd70; outline: none; }
 </style>

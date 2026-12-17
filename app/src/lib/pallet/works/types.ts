@@ -1,3 +1,4 @@
+import type { HostPhase } from '../../game/infrastructure/capacity';
 import type { Image } from '../../game/infrastructure/plan';
 import type { Mark } from '../../game/packet-mark';
 import type { Schedule } from './schedule-trace';
@@ -19,7 +20,7 @@ export interface Socket {
 	/** The control is bolted to either the host or the workload template. */
 	podControl?: 'hardware' | 'purchase' | 'toleration' | 'parallel';
 	/** Physical detents. The caption may be localized independently of these values. */
-	podGauge?: { axis: 'copies' | 'units'; stops: readonly number[] };
+	podGauge?: { axis: 'copies' | 'units' | 'minimum'; stops: readonly number[] };
 	/** Physical power feeds, in pin order. Captions can be localized. */
 	powerZones?: readonly string[];
 	/** The same routing choice controls the local module and the remote path. */
@@ -175,6 +176,7 @@ export interface Line<T extends OrderCard = OrderCard> {
 export interface PodState {
 	at: number;
 	desired: number;
+	starting: number;
 	ready: number;
 	pending: number;
 	reason: string;
@@ -196,6 +198,8 @@ export interface Fitted {
 		busy?: [start: number, end: number, slot: number][];
 		placements: {
 			at: number;
+			phase: HostPhase;
+			draining: number;
 			used?: number;
 			pods: readonly {
 				id: number;

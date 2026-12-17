@@ -44,13 +44,15 @@ const copies = pin(
 size.dial = copies.dial = false;
 size.podGauge = { axis: 'units', stops: sizes };
 copies.podGauge = { axis: 'copies', stops: sizes };
+const minimum = [1, 2, 3, 4] as const;
 const web = pin(
 	1,
 	'replicas',
 	'Base Pods',
 	'Each Pod runs one Node.js container in one host slot. It starts in 1 s and handles 88 seat checks per second.',
-	positions([1, 2, 3, 4]),
+	positions(minimum),
 );
+web.podGauge = { axis: 'minimum', stops: minimum };
 const spread = pin(
 	1,
 	'spread',

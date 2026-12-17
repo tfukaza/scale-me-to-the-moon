@@ -757,15 +757,18 @@ export function printFloor(
 			}
 			const inUse = receipt.fitted?.[i];
 			const gauge = gauges[i];
+			const previewRack = projection?.hosts[i];
+			const rackPhase = (previewRack?.reservation ?? s.reservation)?.phase;
+			const outage = rackPhase ? rackPhase === 'offline' || rackPhase === 'unavailable' : !!s.loss;
 			const phase = active ? (reduced ? 2 : Math.floor(ratio * 6)) : 0;
 			if (!unplugged(i)) {
-				if (s.loss && !play.bays[i]) c.globalAlpha = 0.4;
+				if (outage && !play.bays[i]) c.globalAlpha = 0.4;
 				const skin = faces[i];
 				const bay = play.bays[i];
-				if (inUse?.controller && (panels[i] || s.kind === 'worker')) {
+				if (inUse?.controller && (gauge || panels[i] || s.kind === 'worker')) {
 					// The controller issues placements. It never consumes the queue's cargo.
-					const issuing = !!s.pods && s.pods.desired > s.pods.ready + s.pods.pending;
-					film('kube-service', gauge?.motor.x ?? x, (gauge?.motor.y ?? y) - 14, machineColumn(t, issuing), issuing, false);
+					const issuing = !!(projection?.controller ?? s.pods)?.starting;
+					film('kube-service', gauge?.motor.x ?? x, gauge?.motor.y ?? y - 14, machineColumn(t, issuing), issuing, false);
 				} else if (bay) {
 					localDecks[i]!(bay.installed ? bay.machine : undefined, reduced,
 						active && !m.localWorkKind ? ratio : -1);
@@ -790,10 +793,13 @@ export function printFloor(
 					// One lens sweep per observed lookup or log entry, including when rewound.
 					film(skin, x, y, phase, true, failed);
 				else if (racks[i]) {
-					film('node-server', x, y, machineColumn(t, active), active, failed);
-					if (gauge && projection) projection.host(c, all[podArt], x, y, projection.at, true);
-					else if (!s.loss) racks[i]!(c, all[podArt], x, y, now, reduced, s.waiting);
-					if (taps[i]) paintPowerTap(c, taps[i]!, !!s.loss);
+					film('node-server', x, y, machineColumn(t, active), active, outage || !!s.reject);
+					if (!outage) {
+						if (previewRack && projection) previewRack.paint(c, all[podArt], x, y, projection.at, true);
+						else racks[i]!(c, all[podArt], x, y, now, reduced, s.waiting);
+					}
+					c.globalAlpha = 1;
+					if (taps[i]) paintPowerTap(c, taps[i]!, outage);
 				}
 				else if (skin) film(skin, x, y, machineColumn(t, active), active, failed);
 				else
@@ -1058,7 +1064,7 @@ export function printFloor(
 					}
 				}
 			}
-			if (gauge?.axis === 'copies')
+			if (gauge && gauge.axis !== 'units')
 				paintStamps(c, gauge, projection?.pins ?? play.pins, projection?.controller ?? s.pods ?? inUse?.controller?.[0]);
 			const seats = panels[i];
 			if (seats) paintPodPanel(c, seats, play.pins, s.pods);

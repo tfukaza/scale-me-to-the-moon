@@ -168,7 +168,7 @@ export class StationView {
 	private position = -1;
 	private readonly rack?: Fitted['host'];
 	private placement = -1;
-	reserved?: number;
+	reservation?: NonNullable<Fitted['host']>['placements'][number];
 	pods?: PodState;
 	readonly mysql?: MySQLTrace;
 	readonly cores?: CoreTrace;
@@ -228,7 +228,7 @@ export class StationView {
 		if (fitted?.bucketSources && pace) this.bucket = new BucketTrace(indexOnDeck, marks, pace, fitted.bucketSources);
 		this.controller = fitted?.controller;
 		this.rack = fitted?.host;
-		this.reserved = this.rack?.placements[0]?.at === 0 ? this.rack.placements[0].used : undefined;
+		this.reservation = this.rack?.placements[0]?.at === 0 ? this.rack.placements[0] : undefined;
 		if (fitted && pace) this.schedule = ScheduleTrace.from(fitted, marks, pace);
 		if (kind === 'store' && pace && marks.some(m => m.pad === indexOnDeck && m.stock))
 			this.mysql = new MySQLTrace(indexOnDeck, marks, pace);
@@ -379,7 +379,7 @@ export class StationView {
 			const history = this.rack.placements;
 			while (this.placement >= 0 && history[this.placement].at > at) this.placement--;
 			while (this.placement + 1 < history.length && history[this.placement + 1].at <= at) this.placement++;
-			this.reserved = history[this.placement]?.used;
+			this.reservation = history[this.placement];
 		}
 		if (this.controller) {
 			const states = this.controller;
